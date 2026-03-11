@@ -1,0 +1,37 @@
+<svg width="128" height="128" viewBox="0 0 128 128"
+     xmlns="http://www.w3.org/2000/svg">
+
+  <!-- Background -->
+  <rect x="4" y="4" width="120" height="120" rx="16"
+        fill="#0F1418"
+        stroke="#2ED6CE"
+        stroke-width="4"/>
+
+  <!-- Left node -->
+  <circle cx="36" cy="64" r="10" fill="#1DA7A1"/>
+  <circle cx="36" cy="64" r="14" fill="none" stroke="#2ED6CE" stroke-width="2"/>
+
+  <!-- Right node -->
+  <circle cx="92" cy="64" r="10" fill="#1DA7A1"/>
+  <circle cx="92" cy="64" r="14" fill="none" stroke="#2ED6CE" stroke-width="2"/>
+
+  <!-- Center node -->
+  <circle cx="64" cy="64" r="12" fill="#2ECC71"/>
+  <circle cx="64" cy="64" r="18" fill="none" stroke="#2ECC71" stroke-width="2"/>
+
+  <!-- Lines -->
+  <line x1="46" y1="64" x2="52" y2="64" stroke="#2ED6CE" stroke-width="3"/>
+  <line x1="76" y1="64" x2="82" y2="64" stroke="#2ED6CE" stroke-width="3"/>
+
+  <!-- Arrows -->
+  <polygon points="52,60 60,64 52,68" fill="#2ED6CE"/>
+  <polygon points="76,60 68,64 76,68" fill="#2ED6CE"/>
+
+  <!-- Check mark -->
+  <path d="M58 66 L62 70 L70 58"
+        fill="none"
+        stroke="#0F1418"
+        stroke-width="3"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+</svg>
