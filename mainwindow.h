@@ -67,6 +67,12 @@ private:
 
     // 辅助性函数
     void saveNetConfig();
+    QString ipConfigFilePath() const;
+    void switchChannel(int channelIndex); // 0~3
+    QJsonObject readIpConfigFile(QString *errorOut = nullptr) const;
+    bool writeIpConfigFile(const QJsonObject &root, QString *errorOut = nullptr) const;
+    QJsonObject uiToChannelJson() const;
+    void channelJsonToUi(const QJsonObject &channelObj);
 
 private slots:
     void slot_dataverify();     // 数据校验页面的按钮点击槽
@@ -98,4 +104,6 @@ private:
 
     // SCD 导入过程中临时保存的 IED 列表（用于导入选择界面）
     QList<QStandardItem*> m_importedIedItems;
+
+    int m_currentChannelIndex = 0; // 0~3
 };
