@@ -5,7 +5,8 @@
 #include "page_importscd.h"
 #include "./include/constexpr_string.h"
 #include "./include/network_helper.h"
-#include "./include/pointnamematcher.h"
+#include "./include/powerdictmanager.h"
+#include "./include/powerpointenginepro.h"
 #include "./delegate/flowalarmdelegate.h"
 #include "cimeparser.h"
 #include "rcdparser.h"
@@ -150,6 +151,11 @@ void MainWindow::initPage1()
             return;
         }
 
+        if (!ScdParser::isValidFile(selectedFile)) {
+            QMessageBox::warning(this, "提示", "选择的文件不是规范的SCD文件！");
+            return;
+        }
+
         m_selected_SCDFile = selectedFile;
 
         // 1. 创建进度框
@@ -255,6 +261,11 @@ void MainWindow::initPage1()
             // QMessageBox::warning(this, "提示", "请选择有效的RCD文件！");
             ui->lbl_isimport_rcd->setText("未导入RCD文件");
             ui->lbl_isimport_rcd->setToolTip("");
+            return;
+        }
+
+        if (!RcdParser::isValidFile(selectedFile)) {
+            QMessageBox::warning(this, "提示", "选择的文件不是规范的RCD文件！");
             return;
         }
 
@@ -1130,6 +1141,8 @@ void MainWindow::slot_dataverify(){
     auto delegate = dynamic_cast<FlowAlarmDelegate*>(ui->tbw_dataverify->itemDelegate());
 
     // 遍历表格进行对比校验
+    PowerDictManager::instance().load("./dict");
+    PowerPointEnginePro::init();
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         // 1. 首先比对表格中的点号，以主站点号为基准，如果RCD点号或者CIME点号与其不匹配，则把校验结果那一列填充成"不匹配"，备注那一列填充成"点号不匹配"，整行背景设置为红色
         QString main_point = ui->tbw_dataverify->item(row, 0)->text();
@@ -1146,11 +1159,19 @@ void MainWindow::slot_dataverify(){
         QString main_name = ui->tbw_dataverify->item(row, 1)->text();
         QString cime_name = ui->tbw_dataverify->item(row, 3)->text();
         QString rcd_name = ui->tbw_dataverify->item(row, 5)->text();
-        int simi_cime = PointNameMatcher::matchScore(main_name, cime_name);
-        int simi_rcd = PointNameMatcher::matchScore(main_name, rcd_name);
-        if(simi_cime < 80 || simi_rcd < 80){
+
+        auto results = PowerPointEnginePro::autoMatch(QStringList() << main_name, QStringList() << cime_name);
+        if(results.size() == 0) {
             ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("不匹配"));
-            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem("点号不匹配"));
+            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem("名称不匹配"));
+            delegate->addAlarmRow(row);
+            continue;
+        }
+
+        results = PowerPointEnginePro::autoMatch(QStringList() << main_name, QStringList() << rcd_name);
+        if(results.size() == 0) {
+            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem("名称不匹配"));
             delegate->addAlarmRow(row);
             continue;
         }

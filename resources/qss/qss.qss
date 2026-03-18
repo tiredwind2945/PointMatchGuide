@@ -360,3 +360,65 @@ QLineEdit:focus {
     border: 1px solid #66d0ff;
     background-color: #132235;
 }
+
+
+/**********************************************************
+ * QListWidget / QListView 样式 - 高亮选中边框
+ **********************************************************/
+QListWidget,
+QListView {
+    background-color: #0f1c2c;
+    border: 1px solid #2f6db5;
+    color: #e6eef8;
+    alternate-background-color: #132235;
+    padding: 2px;
+    outline: none; /* 去掉默认焦点边框 */
+}
+
+/* 单行项 */
+QListWidget::item,
+QListView::item {
+    padding: 6px 12px;
+    border-radius: 6px;
+    margin: 1px 0px;
+}
+
+/* 悬停 */
+QListWidget::item:hover,
+QListView::item:hover {
+    background-color: #1a3556;
+    color: #ffffff;
+}
+
+/* 选中 */
+QListWidget::item:selected,
+QListView::item:selected {
+    /* 背景渐变 + 明亮边框 */
+    background: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 #3f82d9,
+        stop:1 #2f6db5
+    );
+    color: #ffffff;
+    border: 2px solid #66d0ff;  /* 亮蓝边框，突出选中 */
+    border-radius: 6px;          /* 保留圆角 */
+}
+
+/* 选中 + 悬停 */
+QListWidget::item:selected:hover,
+QListView::item:selected:hover {
+    background: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 #66aaff,
+        stop:1 #3f82d9
+    );
+    border: 2px solid #99e0ff;  /* 悬停时边框更亮 */
+}
+
+/* 禁用状态 */
+QListWidget::item:disabled,
+QListView::item:disabled {
+    color: #6c7a8f;
+    background-color: #0b1622;
+    border: 1px solid #44566f;
+}

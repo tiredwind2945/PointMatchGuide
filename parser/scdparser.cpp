@@ -13,6 +13,26 @@ ScdParser::~ScdParser()
 {
 }
 
+bool ScdParser::isValidFile(const QString &filePath)
+{
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return false;
+
+    QXmlStreamReader reader(&file);
+    while (!reader.atEnd() && !reader.hasError()) {
+        QXmlStreamReader::TokenType token = reader.readNext();
+        if (token == QXmlStreamReader::StartElement) {
+            if (reader.name().toString().compare("SCL", Qt::CaseInsensitive) == 0) {
+                return true;
+            } else {
+                return false;
+            }
+        }
+    }
+    return false;
+}
+
 bool ScdParser::parse(const QString &filePath)
 {
     QFile file(filePath);

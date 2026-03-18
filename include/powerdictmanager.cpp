@@ -1,0 +1,61 @@
+#include "powerdictmanager.h"
+#include <QFile>
+#include <QTextStream>
+
+PowerDictManager& PowerDictManager::instance()
+{
+    static PowerDictManager inst;
+    return inst;
+}
+
+void PowerDictManager::load(const QString& dir)
+{
+    loadSet(dir + "/device.dict", deviceSet);
+    loadSet(dir + "/state.dict", stateSet);
+    loadSet(dir + "/phase.dict", phaseSet);
+    loadSet(dir + "/measure.dict", measureSet);
+    loadSynonym(dir + "/synonym.dict");
+}
+
+void PowerDictManager::loadSet(const QString& file,QSet<QString>& set)
+{
+    QFile f(file);
+    if(!f.open(QIODevice::ReadOnly)) return;
+
+    QTextStream in(&f);
+    while(!in.atEnd())
+    {
+        QString line = in.readLine().trimmed();
+        if(!line.isEmpty())
+            set.insert(line);
+    }
+}
+
+void PowerDictManager::loadSynonym(const QString& file)
+{
+    QFile f(file);
+    if(!f.open(QIODevice::ReadOnly)) return;
+
+    QTextStream in(&f);
+    while(!in.atEnd())
+    {
+        QString line = in.readLine().trimmed();
+        if(line.contains("="))
+        {
+            auto parts = line.split("=");
+            synonymMap[parts[0]] = parts[1];
+        }
+    }
+}
+
+bool PowerDictManager::isDevice(const QString& w) const { return deviceSet.contains(w); }
+bool PowerDictManager::isState(const QString& w) const { return stateSet.contains(w); }
+bool PowerDictManager::isPhase(const QString& w) const { return phaseSet.contains(w); }
+bool PowerDictManager::isMeasure(const QString& w) const { return measureSet.contains(w); }
+
+QString PowerDictManager::normalize(const QString& w) const
+{
+    if(synonymMap.contains(w))
+        return synonymMap[w];
+    return w;
+}

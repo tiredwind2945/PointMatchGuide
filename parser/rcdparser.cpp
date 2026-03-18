@@ -6,6 +6,31 @@
 #include <QSet>
 #include <QRegularExpression>
 
+bool RcdParser::isValidFile(const QString &filePath)
+{
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return false;
+    }
+
+    QTextStream in(&file);
+    in.setCodec("UTF-8");
+
+    int lineCount = 0;
+    while (!in.atEnd() && lineCount < 1000) {
+        QString line = in.readLine().trimmed();
+        if (line.startsWith("<!Entity=RCD", Qt::CaseInsensitive)) {
+            return true;
+        }
+        if (line == "<遥信转发信息>" || line == "<遥测转发信息>") {
+            return true;
+        }
+        lineCount++;
+    }
+    
+    return false;
+}
+
 bool RcdParser::parse(const QString& filePath)
 {
     QFile file(filePath);

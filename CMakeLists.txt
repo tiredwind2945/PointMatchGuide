@@ -43,6 +43,7 @@ find_package(Qt5 REQUIRED COMPONENTS
     Xml
     Network
     WebSockets
+    Concurrent
 )
 
 # =========================
@@ -73,6 +74,10 @@ set(PROJECT_SOURCES
     page_importscd.h
     page_importscd.cpp
     parser/scdworker.h
+    include/powerdictmanager.h
+    include/powerdictmanager.cpp
+    include/powerpointenginepro.h
+    include/powerpointenginepro.cpp
 )
 
 # =========================
@@ -109,6 +114,7 @@ target_link_libraries(pointmatchguide
         Qt5::Xml
         Qt5::Network
         Qt5::WebSockets
+        Qt5::Concurrent
         # QXlsx::QXlsx
 )
 

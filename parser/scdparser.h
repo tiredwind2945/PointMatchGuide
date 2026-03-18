@@ -103,6 +103,7 @@ public:
     ScdParser();
     ~ScdParser();
 
+    static bool isValidFile(const QString& filePath);
     bool parse(const QString& filePath);
 
     QVector<SubstationInfo> getSubstations() const { return m_substations; }

@@ -51,6 +51,7 @@ struct YCInfo {
 class RcdParser
 {
 public:
+    static bool isValidFile(const QString& filePath);
     bool parse(const QString& filePath);
 
     QVector<YXInfo> yxList() const { return m_yxList; }
