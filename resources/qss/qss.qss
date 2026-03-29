@@ -14,15 +14,20 @@ QFrame {
     background-color: #132235;   /* 工业蓝底 */
     border: 2px solid #2f6db5;   /* 主工业蓝 */
     border-radius: 12px;
-    padding: 10px;
+    padding: 2px;                /* 减小内边距，防止挤压内容 */
     margin: 5px;
+}
+
+/* 针对 page_3 这种配置面板中的 Frame 进行特殊处理 */
+QFrame[name^="frame_"] {
+    padding: 5px;
 }
 
 /**********************************************************
  * Label
  **********************************************************/
 QLabel {
-    color: #e6eef8;
+    color: #e6eef8 !important;   /* 强制使用浅色，防止颜色继承错误 */
     border: none;
     background: transparent;
 }

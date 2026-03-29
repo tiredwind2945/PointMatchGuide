@@ -11,7 +11,16 @@ project(PointMatchGuide
 # - 如需输出到共享目录（例如 ../../dep/bin），请在配置时显式指定：
 #   cmake -S . -B build -DPOINTMATCHGUIDE_BIN_DIR=/usr/wiscom/tools/naritool/dep/bin
 # =========================
-set(POINTMATCHGUIDE_BIN_DIR "${CMAKE_BINARY_DIR}/bin" CACHE PATH "Runtime output directory for pointmatchguide")
+get_filename_component(POINTMATCHGUIDE_BIN_DIR
+    "${CMAKE_BINARY_DIR}/../../../dep/bin"
+    REALPATH
+)
+
+set(POINTMATCHGUIDE_BIN_DIR
+    "${POINTMATCHGUIDE_BIN_DIR}"
+    CACHE PATH "Runtime output directory for pointmatchguide"
+)
+#set(POINTMATCHGUIDE_BIN_DIR "../../../${CMAKE_BINARY_DIR}/dep/bin" CACHE PATH "Runtime output directory for pointmatchguide")
 file(MAKE_DIRECTORY "${POINTMATCHGUIDE_BIN_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${POINTMATCHGUIDE_BIN_DIR}")
 foreach(cfg DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)

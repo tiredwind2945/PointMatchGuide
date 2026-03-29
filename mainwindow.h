@@ -66,19 +66,25 @@ private:
     void refreshDataVerifyTableCime();                   // 根据选择的 CIME 文件路径，重新读一遍再刷新数据校验表格   
 
     // 辅助性函数
-    void saveNetConfig();
-    QString ipConfigFilePath() const;
-    void switchChannel(int channelIndex); // 0~3
-    QJsonObject readIpConfigFile(QString *errorOut = nullptr) const;
-    bool writeIpConfigFile(const QJsonObject &root, QString *errorOut = nullptr) const;
+    QString ipConfigFilePath104() const;
+    QString ipConfigFilePath61850() const;
+    QJsonObject readIpConfigFile104(QString *errorOut = nullptr) const;
+    QJsonObject readIpConfigFile61850(QString *errorOut = nullptr) const;
+    bool writeIpConfigFile104(const QJsonObject &root, QString *errorOut = nullptr) const;
+    bool writeIpConfigFile61850(const QJsonObject &root, QString *errorOut = nullptr) const;
     QJsonObject uiToChannelJson() const;
     void channelJsonToUi(const QJsonObject &channelObj);
 
 private slots:
+    void saveNetConfig104();
+    void saveNetConfig61850();
+    void switchChannel(int channelIndex); // 0~3
+    void switchChannel_61850(int channelIndex); // 0~1
     void slot_dataverify();     // 数据校验页面的按钮点击槽
     void onSimuYXClicked();     // 104手动模拟遥信按钮点击槽
     void onSimuYCClicked();     // 104手动模拟遥测按钮点击槽
-    void slot_substationnetcard_changed(const QString &netcard);    // 主站网卡改变时，刷新界面上的IP/MASK/GATE信息
+    void slot_104_netcard_changed(const QString &netcard);    // 104网卡改变时，刷新界面上的IP/MASK/GATE信息
+    void slot_61850_netcard_changed(const QString &netcard);       // 61850网卡改变时，刷新界面上的IP/MASK/GATE信息
     void slot_messageReceived(MessageNano msgna);                   // netbridge 消息接收槽
 
 private:
@@ -97,6 +103,8 @@ private:
 
     // netbridge接口
     netbridge_client *m_client=nullptr;
+    int m_currentChannelIndex = 0;
+    int m_current61850ChannelIndex = 0;
 
     // 定时器
     QTimer *m_timer;
@@ -104,6 +112,4 @@ private:
 
     // SCD 导入过程中临时保存的 IED 列表（用于导入选择界面）
     QList<QStandardItem*> m_importedIedItems;
-
-    int m_currentChannelIndex = 0; // 0~3
 };

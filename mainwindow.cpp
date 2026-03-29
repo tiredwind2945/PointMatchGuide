@@ -79,8 +79,8 @@ void MainWindow::initUI()
     this->initPage3();
     this->initPage4();
 
-    ui->cmb_substation_netcard->setCurrentIndex(-1);
-    ui->cmb_substation_netcard->setCurrentIndex(0);
+    ui->cmb_104_netcard->setCurrentIndex(0);
+    ui->cmb_61850_netcard->setCurrentIndex(0);
 
     // signal-slot
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
@@ -366,40 +366,31 @@ void MainWindow::initPage2()
 void MainWindow::initPage3()
 {
     // IP设置页面
-    ui->le_mainstation_ip->setPlaceholderText("请输入IP地址");
-    ui->le_mainstation_port->setPlaceholderText("请输入端口号");
-    ui->le_substation_ip->setPlaceholderText("请输入IP地址");
-    ui->le_substation_mask->setPlaceholderText("请输入子网掩码");
-    ui->le_substation_gateway->setPlaceholderText("请输入网关");
-    ui->le_substation_port->setPlaceholderText("请输入端口号");
+    ui->le_104_remote_ip->setPlaceholderText("请输入IP地址");
+    ui->le_104_remote_port->setPlaceholderText("请输入端口号");
+    ui->le_104_ip->setPlaceholderText("请输入IP地址");
+    ui->le_104_mask->setPlaceholderText("请输入子网掩码");
+    ui->le_104_gateway->setPlaceholderText("请输入网关");
 
     // 名称输入限制：中英文、数字、下划线、括号、短横线、空格，长度适中
     QRegExp nameRegex("[\\u4e00-\\u9fa5A-Za-z0-9_\\- ()]{1,32}");
     QRegExpValidator *nameValidator = new QRegExpValidator(nameRegex, this);
-    ui->le_mainstation_name->setValidator(nameValidator);
-    ui->le_substation_name->setValidator(nameValidator);
 
-    // 电压等级常用值（下拉）
-    ui->cmb_mainstation_voltagelevel->clear();
-    ui->cmb_mainstation_voltagelevel->addItems(QStringList()
-        << "10kV" << "35kV" << "66kV" << "110kV" << "220kV" << "330kV" << "500kV" << "750kV" << "1000kV");
-    ui->cmb_mainstation_voltagelevel->setCurrentText("110kV");
-
+    // 网卡下拉框
     QRegExp ipRegex(
             "^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
     QRegExpValidator *ipValidator = new QRegExpValidator(ipRegex, this);
-    ui->le_substation_ip->setValidator(ipValidator);
-    ui->le_substation_mask->setValidator(ipValidator);
-    ui->le_substation_gateway->setValidator(ipValidator);
-    ui->le_mainstation_ip->setValidator(ipValidator);
-    ui->cmb_substation_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    ui->le_104_ip->setValidator(ipValidator);
+    ui->le_104_mask->setValidator(ipValidator);
+    ui->le_104_gateway->setValidator(ipValidator);
+    ui->le_104_remote_ip->setValidator(ipValidator);
+    ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
 
     QIntValidator *portValidator = new QIntValidator(1, 65535, this);
-    ui->le_mainstation_port->setValidator(portValidator);
-    ui->le_substation_port->setValidator(portValidator);
+    ui->le_104_remote_port->setValidator(portValidator);
 
     // 通道按钮互斥（兼容历史 objectName：btn_channelX / channelX）
     auto getChannelBtn = [this](int idx) -> QPushButton* {
@@ -418,10 +409,10 @@ void MainWindow::initPage3()
     }
 
     // signal-slot
-    connect(ui->btn_saveconfig, &QPushButton::clicked, this, [=](){
-        this->saveNetConfig();
-    });
-    connect(ui->cmb_substation_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_substationnetcard_changed);
+    connect(ui->btn_save_104_netconfig, &QPushButton::clicked, this, &MainWindow::saveNetConfig104);
+    connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_104_netcard_changed);
+    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    connect(ui->cmb_61850_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_61850_netcard_changed);
 
     // 选中通道高亮（用 :checked 样式即可区分）
     const QString channelBtnStyle = R"(
@@ -432,6 +423,8 @@ void MainWindow::initPage3()
         if(auto *b = this->findChild<QPushButton*>(QString("btn_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
         if(auto *b = this->findChild<QPushButton*>(QString("channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
     }
+    ui->btn_61850_channel1->setStyleSheet(channelBtnStyle);
+    ui->btn_61850_channel2->setStyleSheet(channelBtnStyle);
 
     connect(channelGroup, &QButtonGroup::idClicked, this, [=](int id){
         this->switchChannel(id);
@@ -440,6 +433,17 @@ void MainWindow::initPage3()
     // 默认选中通道一并加载配置
     if(auto *b1 = getChannelBtn(1)) b1->setChecked(true);
     this->switchChannel(0);
+
+    // 61850
+    auto bg_61850 = new QButtonGroup(this);
+    bg_61850->addButton(ui->btn_61850_channel1, 0);
+    bg_61850->addButton(ui->btn_61850_channel2, 1);
+    ui->btn_61850_channel1->setChecked(true);
+    connect(bg_61850, QOverload<int>::of(&QButtonGroup::idClicked), this, &MainWindow::switchChannel_61850);
+    connect(ui->btn_save_61850_netconfig, &QPushButton::clicked, this, &MainWindow::saveNetConfig61850);
+
+    // init
+    switchChannel_61850(0);
 }
 
 void MainWindow::initPage4()
@@ -811,17 +815,31 @@ void MainWindow::onSimuYCClicked()
     m_client->publish(TopicReq_simu104AI_Analog, "json", json.toJson());
 }
 
-void MainWindow::slot_substationnetcard_changed(const QString &netcard)
+void MainWindow::slot_104_netcard_changed(const QString &netcard)
 {
     WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
     if (info.valid) {
-        ui->le_substation_ip->setText(info.ip);
-        ui->le_substation_mask->setText(info.netmask);
-        ui->le_substation_gateway->setText(info.gateway);
+        ui->le_104_ip->setText(info.ip);
+        ui->le_104_mask->setText(info.netmask);
+        ui->le_104_gateway->setText(info.gateway);
     } else {
-        ui->le_substation_ip->clear();
-        ui->le_substation_mask->clear();
-        ui->le_substation_gateway->clear();
+        ui->le_104_ip->clear();
+        ui->le_104_mask->clear();
+        ui->le_104_gateway->clear();
+    }
+}
+
+void MainWindow::slot_61850_netcard_changed(const QString &netcard)
+{
+    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (info.valid) {
+        ui->le_61850_ip->setText(info.ip);
+        ui->le_61850_mask->setText(info.netmask);
+        ui->le_61850_gateway->setText(info.gateway);
+    } else {
+        ui->le_61850_ip->clear();
+        ui->le_61850_mask->clear();
+        ui->le_61850_gateway->clear();
     }
 }
 
@@ -885,36 +903,28 @@ void MainWindow::slot_messageReceived(MessageNano msgna)
     }
 }
 
-void MainWindow::saveNetConfig()
+void MainWindow::saveNetConfig104()
 {
     // 1. 必填项校验：任意为空则禁止保存
-    const QString mainName   = ui->le_mainstation_name->text().trimmed();
-    const QString mainVolt   = ui->cmb_mainstation_voltagelevel->currentText().trimmed();
-    const QString mainIp     = ui->le_mainstation_ip->text().trimmed();
-    const QString mainPort   = ui->le_mainstation_port->text().trimmed();
+    const QString remoteIp     = ui->le_104_remote_ip->text().trimmed();
+    const QString remotePort   = ui->le_104_remote_port->text().trimmed();
 
-    const QString subName    = ui->le_substation_name->text().trimmed();
-    const QString subIp      = ui->le_substation_ip->text().trimmed();
-    const QString subMask    = ui->le_substation_mask->text().trimmed();
-    const QString subGateway = ui->le_substation_gateway->text().trimmed();
-    const QString subPort    = ui->le_substation_port->text().trimmed();
-    const QString netcard    = ui->cmb_substation_netcard->currentText().trimmed();
+    const QString subIp      = ui->le_104_ip->text().trimmed();
+    const QString subMask    = ui->le_104_mask->text().trimmed();
+    const QString subGateway = ui->le_104_gateway->text().trimmed();
+    const QString netcard    = ui->cmb_104_netcard->currentText().trimmed();
 
     QStringList missing;
     auto require = [&](const QString &value, const QString &label){
         if(value.isEmpty()) missing << label;
     };
 
-    require(mainName,   "主站名称");
-    require(mainVolt,   "电压等级");
-    require(mainIp,     "主站IP");
-    require(mainPort,   "主站端口");
-    require(subName,    "厂站名称");
-    require(subIp,      "厂站IP地址");
-    require(subMask,    "厂站子网掩码");
-    require(subGateway, "厂站网关");
-    require(subPort,    "厂站端口");
-    require(netcard,    "网卡");
+    require(remoteIp,     "远动IP");
+    require(remotePort,   "远动端口号");
+    require(subIp,      "本机IP地址");
+    require(subMask,    "本机子网掩码");
+    require(subGateway, "本机网关");
+    require(netcard,    "本机网卡");
 
     if(!missing.isEmpty()) {
         QMessageBox::warning(this, "错误",
@@ -923,9 +933,8 @@ void MainWindow::saveNetConfig()
     }
 
     // 2. 继续走 JSON 保存逻辑
-    // 保存页面配置到 JSON：pointmatch-ipconfig.json
     QString err;
-    QJsonObject root = this->readIpConfigFile(&err);
+    QJsonObject root = this->readIpConfigFile104(&err);
     if(!err.isEmpty()) {
         QMessageBox::warning(this, "错误", QString("读取配置文件失败：%1").arg(err));
         return;
@@ -939,50 +948,110 @@ void MainWindow::saveNetConfig()
 
     channels[m_currentChannelIndex] = this->uiToChannelJson();
     root["channels"] = channels;
-    root["version"] = 1;
     root["lastChannel"] = m_currentChannelIndex;
+    root["version"] = 1;
 
-    if(!this->writeIpConfigFile(root, &err)) {
+    if(!this->writeIpConfigFile104(root, &err)) {
         QMessageBox::warning(this, "错误", QString("保存配置文件失败：%1").arg(err));
         return;
     }
-    QMessageBox::information(this, "提示", "配置已保存。");
+    QMessageBox::information(this, "提示", "104 网络配置已保存。");
 }
 
-QString MainWindow::ipConfigFilePath() const
+void MainWindow::saveNetConfig61850()
 {
-    // 可执行程序目录：<app>/bin
-    // 目标目录：<app>/bin/../../etc/pointmatch-ipconfig.json
+    // 1. 必填项校验
+    const QString remoteIp   = ui->le_61850_remote_ip->text().trimmed();
+    const QString remotePort = ui->le_61850_remote_port->text().trimmed();
+    const QString localIp    = ui->le_61850_ip->text().trimmed();
+    const QString localMask  = ui->le_61850_mask->text().trimmed();
+    const QString localGate  = ui->le_61850_gateway->text().trimmed();
+    const QString netcard    = ui->cmb_61850_netcard->currentText().trimmed();
+
+    QStringList missing;
+    auto require = [&](const QString &value, const QString &label){
+        if(value.isEmpty()) missing << label;
+    };
+
+    require(remoteIp,   "远动IP");
+    require(remotePort, "远动端口号");
+    require(localIp,    "本机IP地址");
+    require(localMask,  "本机子网掩码");
+    require(localGate,  "本机网关");    
+    require(netcard,    "本机网卡");
+
+    if(!missing.isEmpty()) {
+        QMessageBox::warning(this, "错误",
+                             QString("以下字段不能为空：%1").arg(missing.join("、")));
+        return;
+    }
+
+    // 2. 保存逻辑
+    QString err;
+    QJsonObject root = this->readIpConfigFile61850(&err);
+    if(!err.isEmpty()) {
+        QMessageBox::warning(this, "错误", QString("读取配置文件失败：%1").arg(err));
+        return;
+    }
+
+    // 61850 channels
+    QJsonArray channels_61850 = root.value("channels_61850").toArray();
+    while(channels_61850.size() < 2) {
+        channels_61850.append(QJsonObject());
+    }
+    QJsonObject channel_61850;
+    channel_61850["netcard"] = netcard;
+    channel_61850["ip"] = localIp;
+    channel_61850["mask"] = localMask;
+    channel_61850["gateway"] = localGate;
+    channel_61850["remote_ip"] = remoteIp;
+    channel_61850["port"] = remotePort;
+    channels_61850[m_current61850ChannelIndex] = channel_61850;
+    root["channels_61850"] = channels_61850;
+    root["version"] = 1;
+
+    if(!this->writeIpConfigFile61850(root, &err)) {
+        QMessageBox::warning(this, "错误", QString("保存配置文件失败：%1").arg(err));
+        return;
+    }
+    QMessageBox::information(this, "提示", "61850 网络配置已保存。");
+}
+
+QString MainWindow::ipConfigFilePath104() const
+{
     const QString appDir = QCoreApplication::applicationDirPath();
     QDir dir(appDir);
     QString etcDir = QDir::cleanPath(dir.filePath("../../etc"));
-    return QDir(etcDir).filePath("pointmatch-ipconfig.json");
+    return QDir(etcDir).filePath("pointmatch-104-config.json");
 }
 
-QJsonObject MainWindow::readIpConfigFile(QString *errorOut) const
+QString MainWindow::ipConfigFilePath61850() const
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    QDir dir(appDir);
+    QString etcDir = QDir::cleanPath(dir.filePath("../../etc"));
+    return QDir(etcDir).filePath("pointmatch-61850-config.json");
+}
+
+QJsonObject MainWindow::readIpConfigFile104(QString *errorOut) const
 {
     if(errorOut) *errorOut = "";
 
-    QFile f(this->ipConfigFilePath());
+    QFile f(this->ipConfigFilePath104());
     if(!f.exists()) {
-        // 不存在就返回一个空骨架
         QJsonObject root;
         root["version"] = 1;
         QJsonArray channels;
         for(int i = 0; i < 4; ++i) {
             QJsonObject main;
-            main["name"] = QString("主站%1").arg(i + 1);
-            main["voltageLevel"] = "110kV";
             main["ip"] = "";
             main["port"] = "2404";
 
             QJsonObject sub;
-            sub["name"] = QString("厂站%1").arg(i + 1);
             sub["netcard"] = "";
             sub["ip"] = "";
             sub["mask"] = "";
             sub["gateway"] = "";
-            sub["port"] = "2404";
 
             QJsonObject channel;
             channel["mainstation"] = main;
@@ -1009,27 +1078,78 @@ QJsonObject MainWindow::readIpConfigFile(QString *errorOut) const
     return doc.object();
 }
 
-bool MainWindow::writeIpConfigFile(const QJsonObject &root, QString *errorOut) const
+QJsonObject MainWindow::readIpConfigFile61850(QString *errorOut) const
 {
     if(errorOut) *errorOut = "";
 
-    const QString cfgPath = this->ipConfigFilePath();
-    QDir etcDir(QFileInfo(cfgPath).absolutePath());
-    if(!etcDir.exists()) {
-        if(!etcDir.mkpath(".")) {
-            if(errorOut) *errorOut = "无法创建 etc 目录";
-            return false;
+    QFile f(this->ipConfigFilePath61850());
+    if(!f.exists()) {
+        QJsonObject root;
+        root["version"] = 1;
+        QJsonArray channels;
+        for(int i = 0; i < 2; ++i) {
+            QJsonObject ch;
+            ch["netcard"] = "";
+            ch["ip"] = "";
+            ch["mask"] = "";
+            ch["gateway"] = "";
+            ch["remote_ip"] = "";
+            ch["port"] = "102";
+            channels.append(ch);
         }
+        root["channels_61850"] = channels;
+        return root;
     }
 
+    if(!f.open(QIODevice::ReadOnly)) {
+        if(errorOut) *errorOut = f.errorString();
+        return QJsonObject();
+    }
+
+    const QByteArray data = f.readAll();
+    QJsonParseError pe;
+    QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+    if(pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        if(errorOut) *errorOut = pe.errorString();
+        return QJsonObject();
+    }
+    return doc.object();
+}
+
+bool MainWindow::writeIpConfigFile104(const QJsonObject &root, QString *errorOut) const
+{
+    if(errorOut) *errorOut = "";
+    const QString cfgPath = this->ipConfigFilePath104();
+    QDir etcDir(QFileInfo(cfgPath).absolutePath());
+    if(!etcDir.exists() && !etcDir.mkpath(".")) {
+        if(errorOut) *errorOut = "无法创建 etc 目录";
+        return false;
+    }
     QFile f(cfgPath);
     if(!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         if(errorOut) *errorOut = f.errorString();
         return false;
     }
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    f.close();
+    return true;
+}
 
-    QJsonDocument doc(root);
-    f.write(doc.toJson(QJsonDocument::Indented));
+bool MainWindow::writeIpConfigFile61850(const QJsonObject &root, QString *errorOut) const
+{
+    if(errorOut) *errorOut = "";
+    const QString cfgPath = this->ipConfigFilePath61850();
+    QDir etcDir(QFileInfo(cfgPath).absolutePath());
+    if(!etcDir.exists() && !etcDir.mkpath(".")) {
+        if(errorOut) *errorOut = "无法创建 etc 目录";
+        return false;
+    }
+    QFile f(cfgPath);
+    if(!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if(errorOut) *errorOut = f.errorString();
+        return false;
+    }
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
     f.close();
     return true;
 }
@@ -1037,24 +1157,14 @@ bool MainWindow::writeIpConfigFile(const QJsonObject &root, QString *errorOut) c
 QJsonObject MainWindow::uiToChannelJson() const
 {
     QJsonObject main;
-    main["name"] = ui->le_mainstation_name->text().trimmed();
-    main["voltageLevel"] = ui->cmb_mainstation_voltagelevel->currentText().trimmed();
-    main["ip"] = ui->le_mainstation_ip->text().trimmed();
-    {
-        const QString p = ui->le_mainstation_port->text().trimmed();
-        main["port"] = p.isEmpty() ? "2404" : p;
-    }
+    main["ip"] = ui->le_104_remote_ip->text().trimmed();
+    main["port"] = ui->le_104_remote_port->text().trimmed();
 
     QJsonObject sub;
-    sub["name"] = ui->le_substation_name->text().trimmed();
-    sub["netcard"] = ui->cmb_substation_netcard->currentText().trimmed();
-    sub["ip"] = ui->le_substation_ip->text().trimmed();
-    sub["mask"] = ui->le_substation_mask->text().trimmed();
-    sub["gateway"] = ui->le_substation_gateway->text().trimmed();
-    {
-        const QString p = ui->le_substation_port->text().trimmed();
-        sub["port"] = p.isEmpty() ? "2404" : p;
-    }
+    sub["netcard"] = ui->cmb_104_netcard->currentText().trimmed();
+    sub["ip"] = ui->le_104_ip->text().trimmed();
+    sub["mask"] = ui->le_104_mask->text().trimmed();
+    sub["gateway"] = ui->le_104_gateway->text().trimmed();
 
     QJsonObject channel;
     channel["mainstation"] = main;
@@ -1067,31 +1177,21 @@ void MainWindow::channelJsonToUi(const QJsonObject &channelObj)
     const QJsonObject main = channelObj.value("mainstation").toObject();
     const QJsonObject sub = channelObj.value("substation").toObject();
 
-    const QString mainName = main.value("name").toString("主站A");
-    const QString voltage = main.value("voltageLevel").toString("110kV");
     const QString mainIp = main.value("ip").toString();
     const QString mainPort = main.value("port").toString("2404");
 
-    ui->le_mainstation_name->setText(mainName);
-    if(ui->cmb_mainstation_voltagelevel->findText(voltage) < 0 && !voltage.isEmpty()) {
-        ui->cmb_mainstation_voltagelevel->addItem(voltage);
-    }
-    ui->cmb_mainstation_voltagelevel->setCurrentText(voltage.isEmpty() ? "110kV" : voltage);
-    ui->le_mainstation_ip->setText(mainIp);
-    ui->le_mainstation_port->setText(mainPort);
-
-    ui->le_substation_name->setText(sub.value("name").toString("厂站A"));
+    ui->le_104_remote_ip->setText(mainIp);
+    ui->le_104_remote_port->setText(mainPort);
 
     const QString netcard = sub.value("netcard").toString();
     if(!netcard.isEmpty()) {
-        const int idx = ui->cmb_substation_netcard->findText(netcard);
-        if(idx >= 0) ui->cmb_substation_netcard->setCurrentIndex(idx);
+        const int idx = ui->cmb_104_netcard->findText(netcard);
+        if(idx >= 0) ui->cmb_104_netcard->setCurrentIndex(idx);
     }
 
-    ui->le_substation_ip->setText(sub.value("ip").toString());
-    ui->le_substation_mask->setText(sub.value("mask").toString());
-    ui->le_substation_gateway->setText(sub.value("gateway").toString());
-    ui->le_substation_port->setText(sub.value("port").toString("2404"));
+    ui->le_104_ip->setText(sub.value("ip").toString());
+    ui->le_104_mask->setText(sub.value("mask").toString());
+    ui->le_104_gateway->setText(sub.value("gateway").toString());
 }
 
 void MainWindow::switchChannel(int channelIndex)
@@ -1100,7 +1200,7 @@ void MainWindow::switchChannel(int channelIndex)
     m_currentChannelIndex = channelIndex;
 
     QString err;
-    QJsonObject root = this->readIpConfigFile(&err);
+    QJsonObject root = this->readIpConfigFile104(&err);
     if(!err.isEmpty()) {
         // 读取失败不阻断切换，只提示
         QMessageBox::warning(this, "错误", QString("读取配置文件失败：%1").arg(err));
@@ -1114,6 +1214,36 @@ void MainWindow::switchChannel(int channelIndex)
 
     const QJsonObject channelObj = channels[channelIndex].toObject();
     this->channelJsonToUi(channelObj);
+}
+
+void MainWindow::switchChannel_61850(int channelIndex)
+{
+    if(channelIndex < 0 || channelIndex > 1) return;
+    m_current61850ChannelIndex = channelIndex;
+
+    QString err;
+    QJsonObject root = this->readIpConfigFile61850(&err);
+    if(!err.isEmpty()) {
+        QMessageBox::warning(this, "错误", QString("读取配置文件失败：%1").arg(err));
+        return;
+    }
+
+    QJsonArray channels = root.value("channels_61850").toArray();
+    while(channels.size() < 2) {
+        channels.append(QJsonObject());
+    }
+
+    const QJsonObject channelObj = channels[channelIndex].toObject();
+    const QString netcard = channelObj.value("netcard").toString();
+    if(!netcard.isEmpty()) {
+        const int idx = ui->cmb_61850_netcard->findText(netcard);
+        if(idx >= 0) ui->cmb_61850_netcard->setCurrentIndex(idx);
+    }
+    ui->le_61850_ip->setText(channelObj.value("ip").toString());
+    ui->le_61850_mask->setText(channelObj.value("mask").toString());
+    ui->le_61850_gateway->setText(channelObj.value("gateway").toString());
+    ui->le_61850_remote_ip->setText(channelObj.value("remote_ip").toString());
+    ui->le_61850_remote_port->setText(channelObj.value("port").toString("102"));
 }
 
 void MainWindow::slot_dataverify(){
@@ -1144,7 +1274,7 @@ void MainWindow::slot_dataverify(){
     PowerDictManager::instance().load("./dict");
     PowerPointEnginePro::init();
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-        // 1. 首先比对表格中的点号，以主站点号为基准，如果RCD点号或者CIME点号与其不匹配，则把校验结果那一列填充成"不匹配"，备注那一列填充成"点号不匹配"，整行背景设置为红色
+        // 1. 首先比对表格中的点号，以远动点号为基准，如果RCD点号或者CIME点号与其不匹配，则把校验结果那一列填充成"不匹配"，备注那一列填充成"点号不匹配"，整行背景设置为红色
         QString main_point = ui->tbw_dataverify->item(row, 0)->text();
         QString cime_point = ui->tbw_dataverify->item(row, 2)->text();
         QString rcd_point = ui->tbw_dataverify->item(row, 4)->text();
@@ -1155,7 +1285,7 @@ void MainWindow::slot_dataverify(){
             continue;
         }
 
-        // 2. 然后对比表格中的名称，以主站名称为基准，如果RCD点名称或者CIME名称与其没有百分之80以上的相似度（模糊匹配），则把校验结果那一列填充成"不匹配"，备注那一列填充成"名称不匹配"，整行背景设置为红色
+        // 2. 然后对比表格中的名称，以远动名称为基准，如果RCD点名称或者CIME名称与其没有百分之80以上的相似度（模糊匹配），则把校验结果那一列填充成"不匹配"，备注那一列填充成"名称不匹配"，整行背景设置为红色
         QString main_name = ui->tbw_dataverify->item(row, 1)->text();
         QString cime_name = ui->tbw_dataverify->item(row, 3)->text();
         QString rcd_name = ui->tbw_dataverify->item(row, 5)->text();
