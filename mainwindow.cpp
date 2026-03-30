@@ -442,6 +442,9 @@ void MainWindow::initPage3()
     connect(bg_61850, QOverload<int>::of(&QButtonGroup::idClicked), this, &MainWindow::switchChannel_61850);
     connect(ui->btn_save_61850_netconfig, &QPushButton::clicked, this, &MainWindow::saveNetConfig61850);
 
+    connect(ui->btn_test104, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
+    connect(ui->btn_test61850, &QPushButton::clicked, this, &MainWindow::slot_test_61850_connection);
+
     // init
     switchChannel_61850(0);
 }
@@ -1329,4 +1332,50 @@ void MainWindow::slot_dataverify(){
         // 最后把校验结果那一列填充成匹配
         ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("匹配"));
     }
+}
+
+void MainWindow::slot_test_104_connection()
+{
+    QString remoteIp = ui->le_104_remote_ip->text().trimmed();
+    int remotePort = ui->le_104_remote_port->text().trimmed().toInt();
+
+    if (remoteIp.isEmpty() || remotePort <= 0) {
+        QMessageBox::warning(this, "测试连接", "请输入有效的远动IP地址和端口号！");
+        return;
+    }
+
+    QTcpSocket *socket = new QTcpSocket(this);
+    socket->connectToHost(remoteIp, remotePort);
+
+    // 设置超时处理
+    if (socket->waitForConnected(3000)) {
+        QMessageBox::information(this, "测试连接", QString("104连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+        socket->disconnectFromHost();
+    } else {
+        QMessageBox::critical(this, "测试连接", QString("104连接测试失败！\n原因: %1").arg(socket->errorString()));
+    }
+    socket->deleteLater();
+}
+
+void MainWindow::slot_test_61850_connection()
+{
+    QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
+    int remotePort = ui->le_61850_remote_port->text().trimmed().toInt();
+
+    if (remoteIp.isEmpty() || remotePort <= 0) {
+        QMessageBox::warning(this, "测试连接", "请输入有效的远动IP地址和端口号！");
+        return;
+    }
+
+    QTcpSocket *socket = new QTcpSocket(this);
+    socket->connectToHost(remoteIp, remotePort);
+
+    // 设置超时处理
+    if (socket->waitForConnected(3000)) {
+        QMessageBox::information(this, "测试连接", QString("61850连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+        socket->disconnectFromHost();
+    } else {
+        QMessageBox::critical(this, "测试连接", QString("61850连接测试失败！\n原因: %1").arg(socket->errorString()));
+    }
+    socket->deleteLater();
 }

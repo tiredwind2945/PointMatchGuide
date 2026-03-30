@@ -961,6 +961,19 @@
           <item>
            <layout class="QHBoxLayout" name="_4">
             <item>
+             <widget class="QPushButton" name="btn_test104">
+              <property name="minimumSize">
+               <size>
+                <width>120</width>
+                <height>36</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>测试连接</string>
+              </property>
+             </widget>
+            </item>
+            <item>
              <spacer name="horizontalSpacer_4">
               <property name="orientation">
                <enum>Qt::Horizontal</enum>
@@ -1393,6 +1406,19 @@
           </item>
           <item>
            <layout class="QHBoxLayout" name="horizontalLayout_8">
+            <item>
+             <widget class="QPushButton" name="btn_test61850">
+              <property name="minimumSize">
+               <size>
+                <width>120</width>
+                <height>36</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>测试连接</string>
+              </property>
+             </widget>
+            </item>
             <item>
              <spacer name="horizontalSpacer_8">
               <property name="orientation">

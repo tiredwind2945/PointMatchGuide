@@ -3,6 +3,7 @@
 #include "netbridge_const.h"
 #include <QWidget>
 #include <QPointer>
+#include <QTcpSocket>
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -86,6 +87,8 @@ private slots:
     void slot_104_netcard_changed(const QString &netcard);    // 104网卡改变时，刷新界面上的IP/MASK/GATE信息
     void slot_61850_netcard_changed(const QString &netcard);       // 61850网卡改变时，刷新界面上的IP/MASK/GATE信息
     void slot_messageReceived(MessageNano msgna);                   // netbridge 消息接收槽
+    void slot_test_104_connection();                                // 测试104连接
+    void slot_test_61850_connection();                              // 测试61850连接
 
 private:
     Ui::MainWindow *ui;
