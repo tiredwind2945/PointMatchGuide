@@ -84,11 +84,13 @@ private slots:
     void slot_dataverify();     // 数据校验页面的按钮点击槽
     void onSimuYXClicked();     // 104手动模拟遥信按钮点击槽
     void onSimuYCClicked();     // 104手动模拟遥测按钮点击槽
-    void slot_104_netcard_changed(const QString &netcard);    // 104网卡改变时，刷新界面上的IP/MASK/GATE信息
-    void slot_61850_netcard_changed(const QString &netcard);       // 61850网卡改变时，刷新界面上的IP/MASK/GATE信息
+    void slot_104_netcard_changed(const QString &netcard);          // 104网卡改变时，刷新界面上的IP/MASK/GATE信息
+    void slot_61850_netcard_changed(const QString &netcard);        // 61850网卡改变时，刷新界面上的IP/MASK/GATE信息
     void slot_messageReceived(MessageNano msgna);                   // netbridge 消息接收槽
     void slot_test_104_connection();                                // 测试104连接
     void slot_test_61850_connection();                              // 测试61850连接
+    void slot_set_104_net();                                        // 设置104网络
+    void slot_set_61850_net();                                      // 设置61850网络
 
 private:
     Ui::MainWindow *ui;

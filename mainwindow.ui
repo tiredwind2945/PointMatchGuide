@@ -638,6 +638,9 @@
           <item>
            <widget class="QFrame" name="frame_104_remote">
             <layout class="QVBoxLayout" name="mainVBox">
+             <property name="bottomMargin">
+              <number>16</number>
+             </property>
              <item>
               <widget class="QLabel" name="mainTitle">
                <property name="font">
@@ -742,12 +745,45 @@
                </item>
               </layout>
              </item>
+             <item>
+              <layout class="QHBoxLayout" name="horizontalLayout_4">
+               <item>
+                <spacer name="horizontalSpacer_9">
+                 <property name="orientation">
+                  <enum>Qt::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>40</width>
+                   <height>20</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="btn_save_104_netconfig">
+                 <property name="minimumSize">
+                  <size>
+                   <width>120</width>
+                   <height>36</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>保存配置</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
             </layout>
            </widget>
           </item>
           <item>
            <widget class="QFrame" name="frame_104">
             <layout class="QVBoxLayout" name="subVBox">
+             <property name="bottomMargin">
+              <number>16</number>
+             </property>
              <item>
               <widget class="QLabel" name="subTitle">
                <property name="font">
@@ -859,6 +895,48 @@
               </layout>
              </item>
              <item>
+              <layout class="QHBoxLayout" name="hbox_104_mask">
+               <item>
+                <widget class="QLabel" name="label_mask">
+                 <property name="sizePolicy">
+                  <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                   <horstretch>0</horstretch>
+                   <verstretch>0</verstretch>
+                  </sizepolicy>
+                 </property>
+                 <property name="minimumSize">
+                  <size>
+                   <width>100</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                 <property name="maximumSize">
+                  <size>
+                   <width>100</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>子网掩码：</string>
+                 </property>
+                 <property name="alignment">
+                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QLineEdit" name="le_104_mask">
+                 <property name="minimumSize">
+                  <size>
+                   <width>0</width>
+                   <height>30</height>
+                  </size>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
               <layout class="QHBoxLayout" name="hbox_104_gateway">
                <item>
                 <widget class="QLabel" name="label_gateway">
@@ -901,42 +979,33 @@
               </layout>
              </item>
              <item>
-              <layout class="QHBoxLayout" name="hbox_104_mask">
+              <layout class="QHBoxLayout" name="hbox_104_setnet">
                <item>
-                <widget class="QLabel" name="label_mask">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
+                <spacer name="horizontalSpacer_104_setnet">
+                 <property name="orientation">
+                  <enum>Qt::Horizontal</enum>
                  </property>
-                 <property name="minimumSize">
+                 <property name="sizeType">
+                  <enum>QSizePolicy::Expanding</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
                   <size>
                    <width>100</width>
-                   <height>30</height>
+                   <height>20</height>
                   </size>
                  </property>
-                 <property name="maximumSize">
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="btn_set_104_net">
+                 <property name="minimumSize">
                   <size>
-                   <width>100</width>
-                   <height>30</height>
+                   <width>120</width>
+                   <height>36</height>
                   </size>
                  </property>
                  <property name="text">
-                  <string>子网掩码：</string>
-                 </property>
-                 <property name="alignment">
-                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QLineEdit" name="le_104_mask">
-                 <property name="minimumSize">
-                  <size>
-                   <width>0</width>
-                   <height>30</height>
-                  </size>
+                  <string>设置网络</string>
                  </property>
                 </widget>
                </item>
@@ -985,19 +1054,6 @@
                </size>
               </property>
              </spacer>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_save_104_netconfig">
-              <property name="minimumSize">
-               <size>
-                <width>120</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>保存</string>
-              </property>
-             </widget>
             </item>
            </layout>
           </item>
@@ -1093,6 +1149,9 @@
           <item>
            <widget class="QFrame" name="frame_61850_remote">
             <layout class="QVBoxLayout" name="verticalLayout_6">
+             <property name="bottomMargin">
+              <number>16</number>
+             </property>
              <item>
               <widget class="QLabel" name="lbl_61850_main_title">
                <property name="font">
@@ -1197,12 +1256,45 @@
                </item>
               </layout>
              </item>
+             <item>
+              <layout class="QHBoxLayout" name="horizontalLayout_7">
+               <item>
+                <spacer name="horizontalSpacer_10">
+                 <property name="orientation">
+                  <enum>Qt::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>40</width>
+                   <height>20</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="btn_save_61850_netconfig">
+                 <property name="minimumSize">
+                  <size>
+                   <width>120</width>
+                   <height>36</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>保存配置</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
             </layout>
            </widget>
           </item>
           <item>
            <widget class="QFrame" name="frame_61850">
             <layout class="QVBoxLayout" name="verticalLayout_5">
+             <property name="bottomMargin">
+              <number>16</number>
+             </property>
              <item>
               <widget class="QLabel" name="lbl_61850_sub_title">
                <property name="font">
@@ -1388,6 +1480,39 @@
                </item>
               </layout>
              </item>
+             <item>
+              <layout class="QHBoxLayout" name="hbox_61850_setnet">
+               <item>
+                <spacer name="horizontalSpacer_61850_setnet">
+                 <property name="orientation">
+                  <enum>Qt::Horizontal</enum>
+                 </property>
+                 <property name="sizeType">
+                  <enum>QSizePolicy::Expanding</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>100</width>
+                   <height>20</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="btn_set_61850_net">
+                 <property name="minimumSize">
+                  <size>
+                   <width>120</width>
+                   <height>36</height>
+                  </size>
+                 </property>
+                 <property name="text">
+                  <string>设置网络</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
             </layout>
            </widget>
           </item>
@@ -1431,19 +1556,6 @@
                </size>
               </property>
              </spacer>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_save_61850_netconfig">
-              <property name="minimumSize">
-               <size>
-                <width>120</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>保存</string>
-              </property>
-             </widget>
             </item>
            </layout>
           </item>

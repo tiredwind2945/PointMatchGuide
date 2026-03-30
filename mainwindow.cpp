@@ -42,6 +42,7 @@
 #include <qpushbutton.h>
 #include <qset.h>
 #include <QProgressDialog>
+#include <unistd.h>
 
 
 MainWindow *MainWindow::mainwindow_pointer = nullptr;
@@ -79,9 +80,6 @@ void MainWindow::initUI()
     this->initPage3();
     this->initPage4();
 
-    ui->cmb_104_netcard->setCurrentIndex(0);
-    ui->cmb_61850_netcard->setCurrentIndex(0);
-
     // signal-slot
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
         ui->stepBar->setCurrentStep(step);
@@ -89,6 +87,11 @@ void MainWindow::initUI()
 
         if(step == 2)
             this->refreshDataVerifyTable();
+        
+        // if(step == 3) {
+        //     this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+        //     this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
+        // }
     });
     
     connect(ui->btn_mainpage, &QPushButton::clicked, this, [=](){
@@ -387,10 +390,27 @@ void MainWindow::initPage3()
     ui->le_104_mask->setValidator(ipValidator);
     ui->le_104_gateway->setValidator(ipValidator);
     ui->le_104_remote_ip->setValidator(ipValidator);
-    ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
-
+    
+    ui->le_61850_ip->setValidator(ipValidator);
+    ui->le_61850_mask->setValidator(ipValidator);
+    ui->le_61850_gateway->setValidator(ipValidator);
+    ui->le_61850_remote_ip->setValidator(ipValidator);
+    
     QIntValidator *portValidator = new QIntValidator(1, 65535, this);
     ui->le_104_remote_port->setValidator(portValidator);
+    ui->le_61850_remote_port->setValidator(portValidator);
+
+    // 监听输入框变化，重置样式
+    auto resetStyle = [](QLineEdit* le) {
+        QObject::connect(le, &QLineEdit::textChanged, [le]() {
+            le->setStyleSheet("");
+        });
+    };
+    QList<QLineEdit*> list_le = {
+        ui->le_104_remote_ip, ui->le_104_remote_port, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+        ui->le_61850_remote_ip, ui->le_61850_remote_port, ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway
+    };
+    for(auto le : list_le) resetStyle(le);
 
     // 通道按钮互斥（兼容历史 objectName：btn_channelX / channelX）
     auto getChannelBtn = [this](int idx) -> QPushButton* {
@@ -411,8 +431,11 @@ void MainWindow::initPage3()
     // signal-slot
     connect(ui->btn_save_104_netconfig, &QPushButton::clicked, this, &MainWindow::saveNetConfig104);
     connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_104_netcard_changed);
-    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
     connect(ui->cmb_61850_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_61850_netcard_changed);
+
+    // add items after connect
+    ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
 
     // 选中通道高亮（用 :checked 样式即可区分）
     const QString channelBtnStyle = R"(
@@ -444,6 +467,8 @@ void MainWindow::initPage3()
 
     connect(ui->btn_test104, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
     connect(ui->btn_test61850, &QPushButton::clicked, this, &MainWindow::slot_test_61850_connection);
+    connect(ui->btn_set_104_net, &QPushButton::clicked, this, &MainWindow::slot_set_104_net);
+    connect(ui->btn_set_61850_net, &QPushButton::clicked, this, &MainWindow::slot_set_61850_net);
 
     // init
     switchChannel_61850(0);
@@ -908,30 +933,22 @@ void MainWindow::slot_messageReceived(MessageNano msgna)
 
 void MainWindow::saveNetConfig104()
 {
-    // 1. 必填项校验：任意为空则禁止保存
-    const QString remoteIp     = ui->le_104_remote_ip->text().trimmed();
-    const QString remotePort   = ui->le_104_remote_port->text().trimmed();
-
-    const QString subIp      = ui->le_104_ip->text().trimmed();
-    const QString subMask    = ui->le_104_mask->text().trimmed();
-    const QString subGateway = ui->le_104_gateway->text().trimmed();
-    const QString netcard    = ui->cmb_104_netcard->currentText().trimmed();
-
-    QStringList missing;
-    auto require = [&](const QString &value, const QString &label){
-        if(value.isEmpty()) missing << label;
+    // 1. 合法性校验 (只校验远动连接信息)
+    bool allValid = true;
+    auto validate = [&](QLineEdit* le) {
+        if (!le->hasAcceptableInput() || le->text().trimmed().isEmpty()) {
+            le->setStyleSheet("border: 1px solid red;");
+            allValid = false;
+        } else {
+            le->setStyleSheet("");
+        }
     };
 
-    require(remoteIp,     "远动IP");
-    require(remotePort,   "远动端口号");
-    require(subIp,      "本机IP地址");
-    require(subMask,    "本机子网掩码");
-    require(subGateway, "本机网关");
-    require(netcard,    "本机网卡");
+    validate(ui->le_104_remote_ip);
+    validate(ui->le_104_remote_port);
 
-    if(!missing.isEmpty()) {
-        QMessageBox::warning(this, "错误",
-                             QString("以下字段不能为空：%1").arg(missing.join("、")));
+    if (!allValid) {
+        QMessageBox::warning(this, "错误", "104 远动连接信息不合法，请检查标红字段！");
         return;
     }
 
@@ -963,31 +980,28 @@ void MainWindow::saveNetConfig104()
 
 void MainWindow::saveNetConfig61850()
 {
-    // 1. 必填项校验
-    const QString remoteIp   = ui->le_61850_remote_ip->text().trimmed();
-    const QString remotePort = ui->le_61850_remote_port->text().trimmed();
-    const QString localIp    = ui->le_61850_ip->text().trimmed();
-    const QString localMask  = ui->le_61850_mask->text().trimmed();
-    const QString localGate  = ui->le_61850_gateway->text().trimmed();
-    const QString netcard    = ui->cmb_61850_netcard->currentText().trimmed();
-
-    QStringList missing;
-    auto require = [&](const QString &value, const QString &label){
-        if(value.isEmpty()) missing << label;
+    // 1. 合法性校验 (只校验远动连接信息)
+    bool allValid = true;
+    auto validate = [&](QLineEdit* le) {
+        if (!le->hasAcceptableInput() || le->text().trimmed().isEmpty()) {
+            le->setStyleSheet("border: 1px solid red;");
+            allValid = false;
+        } else {
+            le->setStyleSheet("");
+        }
     };
 
-    require(remoteIp,   "远动IP");
-    require(remotePort, "远动端口号");
-    require(localIp,    "本机IP地址");
-    require(localMask,  "本机子网掩码");
-    require(localGate,  "本机网关");    
-    require(netcard,    "本机网卡");
+    validate(ui->le_61850_remote_ip);
+    validate(ui->le_61850_remote_port);
 
-    if(!missing.isEmpty()) {
-        QMessageBox::warning(this, "错误",
-                             QString("以下字段不能为空：%1").arg(missing.join("、")));
+    if (!allValid) {
+        QMessageBox::warning(this, "错误", "61850 远动连接信息不合法，请检查标红字段！");
         return;
     }
+
+    const QString remoteIp   = ui->le_61850_remote_ip->text().trimmed();
+    const QString remotePort = ui->le_61850_remote_port->text().trimmed();
+    const QString netcard    = ui->cmb_61850_netcard->currentText().trimmed();
 
     // 2. 保存逻辑
     QString err;
@@ -1002,22 +1016,26 @@ void MainWindow::saveNetConfig61850()
     while(channels_61850.size() < 2) {
         channels_61850.append(QJsonObject());
     }
-    QJsonObject channel_61850;
-    channel_61850["netcard"] = netcard;
-    channel_61850["ip"] = localIp;
-    channel_61850["mask"] = localMask;
-    channel_61850["gateway"] = localGate;
-    channel_61850["remote_ip"] = remoteIp;
-    channel_61850["port"] = remotePort;
-    channels_61850[m_current61850ChannelIndex] = channel_61850;
+    QJsonObject remote;
+    remote["ip"] = remoteIp;
+    remote["port"] = remotePort;
+
+    QJsonObject local;
+    local["netcard"] = netcard;
+
+    QJsonObject channel;
+    channel["remote"] = remote;
+    channel["local"] = local;
+    channels_61850[m_current61850ChannelIndex] = channel;
     root["channels_61850"] = channels_61850;
+    root["lastChannel"] = m_current61850ChannelIndex;
     root["version"] = 1;
 
     if(!this->writeIpConfigFile61850(root, &err)) {
         QMessageBox::warning(this, "错误", QString("保存配置文件失败：%1").arg(err));
         return;
     }
-    QMessageBox::information(this, "提示", "61850 网络配置已保存。");
+    QMessageBox::information(this, "提示", "61850 远动配置已保存。");
 }
 
 QString MainWindow::ipConfigFilePath104() const
@@ -1046,19 +1064,16 @@ QJsonObject MainWindow::readIpConfigFile104(QString *errorOut) const
         root["version"] = 1;
         QJsonArray channels;
         for(int i = 0; i < 4; ++i) {
-            QJsonObject main;
-            main["ip"] = "";
-            main["port"] = "2404";
+            QJsonObject remote;
+            remote["ip"] = "";
+            remote["port"] = "2404";
 
-            QJsonObject sub;
-            sub["netcard"] = "";
-            sub["ip"] = "";
-            sub["mask"] = "";
-            sub["gateway"] = "";
+            QJsonObject local;
+            local["netcard"] = "";
 
             QJsonObject channel;
-            channel["mainstation"] = main;
-            channel["substation"] = sub;
+            channel["remote"] = remote;
+            channel["local"] = local;
             channels.append(channel);
         }
         root["channels"] = channels;
@@ -1091,16 +1106,20 @@ QJsonObject MainWindow::readIpConfigFile61850(QString *errorOut) const
         root["version"] = 1;
         QJsonArray channels;
         for(int i = 0; i < 2; ++i) {
-            QJsonObject ch;
-            ch["netcard"] = "";
-            ch["ip"] = "";
-            ch["mask"] = "";
-            ch["gateway"] = "";
-            ch["remote_ip"] = "";
-            ch["port"] = "102";
-            channels.append(ch);
+            QJsonObject remote;
+            remote["ip"] = "";
+            remote["port"] = "102";
+
+            QJsonObject local;
+            local["netcard"] = "";
+
+            QJsonObject channel;
+            channel["remote"] = remote;
+            channel["local"] = local;
+            channels.append(channel);
         }
         root["channels_61850"] = channels;
+        root["lastChannel"] = 0;
         return root;
     }
 
@@ -1159,42 +1178,47 @@ bool MainWindow::writeIpConfigFile61850(const QJsonObject &root, QString *errorO
 
 QJsonObject MainWindow::uiToChannelJson() const
 {
-    QJsonObject main;
-    main["ip"] = ui->le_104_remote_ip->text().trimmed();
-    main["port"] = ui->le_104_remote_port->text().trimmed();
+    QJsonObject remote;
+    remote["ip"] = ui->le_104_remote_ip->text().trimmed();
+    remote["port"] = ui->le_104_remote_port->text().trimmed();
 
-    QJsonObject sub;
-    sub["netcard"] = ui->cmb_104_netcard->currentText().trimmed();
-    sub["ip"] = ui->le_104_ip->text().trimmed();
-    sub["mask"] = ui->le_104_mask->text().trimmed();
-    sub["gateway"] = ui->le_104_gateway->text().trimmed();
+    QJsonObject local;
+    local["netcard"] = ui->cmb_104_netcard->currentText().trimmed();
 
     QJsonObject channel;
-    channel["mainstation"] = main;
-    channel["substation"] = sub;
+    channel["remote"] = remote;
+    channel["local"] = local;
     return channel;
 }
 
 void MainWindow::channelJsonToUi(const QJsonObject &channelObj)
 {
-    const QJsonObject main = channelObj.value("mainstation").toObject();
-    const QJsonObject sub = channelObj.value("substation").toObject();
+    const QJsonObject remote = channelObj.value("remote").toObject();
+    const QJsonObject local = channelObj.value("local").toObject();
 
-    const QString mainIp = main.value("ip").toString();
-    const QString mainPort = main.value("port").toString("2404");
+    const QString remoteIp = remote.value("ip").toString();
+    const QString remotePort = remote.value("port").toString("2404");
 
-    ui->le_104_remote_ip->setText(mainIp);
-    ui->le_104_remote_port->setText(mainPort);
+    ui->le_104_remote_ip->setText(remoteIp);
+    ui->le_104_remote_port->setText(remotePort);
 
-    const QString netcard = sub.value("netcard").toString();
+    const QString netcard = local.value("netcard").toString();
+    QStringList cards = WISCOM::NETWORK::getAllNetworkCards();
     if(!netcard.isEmpty()) {
         const int idx = ui->cmb_104_netcard->findText(netcard);
-        if(idx >= 0) ui->cmb_104_netcard->setCurrentIndex(idx);
+        if(idx >= 0) {
+            ui->cmb_104_netcard->setCurrentIndex(idx);
+            this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+        } else if(!cards.isEmpty()) {
+            ui->cmb_104_netcard->setCurrentIndex(0);
+            this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+        }
+    } else {
+        if(!cards.isEmpty()) {
+            ui->cmb_104_netcard->setCurrentIndex(0);
+            this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+        }
     }
-
-    ui->le_104_ip->setText(sub.value("ip").toString());
-    ui->le_104_mask->setText(sub.value("mask").toString());
-    ui->le_104_gateway->setText(sub.value("gateway").toString());
 }
 
 void MainWindow::switchChannel(int channelIndex)
@@ -1217,6 +1241,7 @@ void MainWindow::switchChannel(int channelIndex)
 
     const QJsonObject channelObj = channels[channelIndex].toObject();
     this->channelJsonToUi(channelObj);
+    ui->btn_test104->setToolTip(QString("测试通道%1的104连接").arg(m_currentChannelIndex + 1));
 }
 
 void MainWindow::switchChannel_61850(int channelIndex)
@@ -1237,16 +1262,35 @@ void MainWindow::switchChannel_61850(int channelIndex)
     }
 
     const QJsonObject channelObj = channels[channelIndex].toObject();
-    const QString netcard = channelObj.value("netcard").toString();
-    if(!netcard.isEmpty()) {
-        const int idx = ui->cmb_61850_netcard->findText(netcard);
-        if(idx >= 0) ui->cmb_61850_netcard->setCurrentIndex(idx);
+    const QJsonObject local = channelObj.value("local").toObject();
+    const QString savedNetcard = local.value("netcard").toString();
+
+    QStringList cards = WISCOM::NETWORK::getAllNetworkCards();
+    if(!savedNetcard.isEmpty()) {
+        const int idx = ui->cmb_61850_netcard->findText(savedNetcard);
+        if(idx >= 0) {
+            ui->cmb_61850_netcard->setCurrentIndex(idx);
+            this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
+        } else if(!cards.isEmpty()) {
+            int def = cards.size() >= 2 ? 1 : 0;
+            ui->cmb_61850_netcard->setCurrentIndex(def);
+            this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
+        }
+    } else {
+        if(!cards.isEmpty()) {
+            int def = cards.size() >= 2 ? 1 : 0;
+            ui->cmb_61850_netcard->setCurrentIndex(def);
+            this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
+        }
     }
-    ui->le_61850_ip->setText(channelObj.value("ip").toString());
-    ui->le_61850_mask->setText(channelObj.value("mask").toString());
-    ui->le_61850_gateway->setText(channelObj.value("gateway").toString());
-    ui->le_61850_remote_ip->setText(channelObj.value("remote_ip").toString());
-    ui->le_61850_remote_port->setText(channelObj.value("port").toString("102"));
+
+    const QJsonObject remote = channelObj.value("remote").toObject();
+    const QString remote_ip = remote.value("ip").toString();
+    const QString port = remote.value("port").toString("102");
+    
+    ui->le_61850_remote_ip->setText(remote_ip);
+    ui->le_61850_remote_port->setText(port);
+    ui->btn_test61850->setToolTip(QString("测试通道%1的61850连接").arg(m_current61850ChannelIndex + 1));
 }
 
 void MainWindow::slot_dataverify(){
@@ -1378,4 +1422,118 @@ void MainWindow::slot_test_61850_connection()
         QMessageBox::critical(this, "测试连接", QString("61850连接测试失败！\n原因: %1").arg(socket->errorString()));
     }
     socket->deleteLater();
+}
+
+void MainWindow::slot_set_104_net()
+{
+    QString netcard = ui->cmb_104_netcard->currentText();
+    QString ip = ui->le_104_ip->text().trimmed();
+    QString mask = ui->le_104_mask->text().trimmed();
+    QString gateway = ui->le_104_gateway->text().trimmed();
+
+    if (netcard.isEmpty()) {
+        QMessageBox::warning(this, "设置网络", "请选择要设置的网卡！");
+        return;
+    }
+    if (ip.isEmpty() || !ui->le_104_ip->hasAcceptableInput()) {
+        ui->le_104_ip->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "IP地址不合法！");
+        return;
+    }
+    if (mask.isEmpty() || !ui->le_104_mask->hasAcceptableInput()) {
+        ui->le_104_mask->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "子网掩码不合法！");
+        return;
+    }
+    if (!gateway.isEmpty() && !ui->le_104_gateway->hasAcceptableInput()) {
+        ui->le_104_gateway->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "网关地址不合法！");
+        return;
+    }
+
+    QString msg = QString("确定要设置网卡 %1 的网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard).arg(ip).arg(mask);
+    if (!gateway.isEmpty()) {
+        msg += "\n网关: " + gateway;
+    }
+
+    if (QMessageBox::question(this, "设置网络", msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+    bool success = false;
+    QString errorMsg;
+    if (geteuid() != 0) {
+        QMessageBox::warning(this, "权限不足", "当前用户没有管理员权限，无法设置网络！");
+        return;
+    }
+    if (os.id == "kylin" || os.id == "kylin-v10") {
+        success = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
+    } else {
+        success = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
+    }
+
+    if (success) {
+        QMessageBox::information(this, "设置网络", "网络设置成功！");
+        this->slot_104_netcard_changed(netcard);
+    } else {
+        QMessageBox::critical(this, "设置网络", "网络设置失败！" + (errorMsg.isEmpty() ? "" : ("\n原因: " + errorMsg)));
+    }
+}
+
+void MainWindow::slot_set_61850_net()
+{
+    QString netcard = ui->cmb_61850_netcard->currentText();
+    QString ip = ui->le_61850_ip->text().trimmed();
+    QString mask = ui->le_61850_mask->text().trimmed();
+    QString gateway = ui->le_61850_gateway->text().trimmed();
+
+    if (netcard.isEmpty()) {
+        QMessageBox::warning(this, "设置网络", "请选择要设置的网卡！");
+        return;
+    }
+    if (ip.isEmpty() || !ui->le_61850_ip->hasAcceptableInput()) {
+        ui->le_61850_ip->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "IP地址不合法！");
+        return;
+    }
+    if (mask.isEmpty() || !ui->le_61850_mask->hasAcceptableInput()) {
+        ui->le_61850_mask->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "子网掩码不合法！");
+        return;
+    }
+    if (!gateway.isEmpty() && !ui->le_61850_gateway->hasAcceptableInput()) {
+        ui->le_61850_gateway->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "网关地址不合法！");
+        return;
+    }
+
+    QString msg = QString("确定要设置网卡 %1 的网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard).arg(ip).arg(mask);
+    if (!gateway.isEmpty()) {
+        msg += "\n网关: " + gateway;
+    }
+
+    if (QMessageBox::question(this, "设置网络", msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+    bool success = false;
+    QString errorMsg;
+    if (geteuid() != 0) {
+        QMessageBox::warning(this, "权限不足", "当前用户没有管理员权限，无法设置网络！");
+        return;
+    }
+    if (os.id == "kylin" || os.id == "kylin-v10") {
+        success = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
+    } else {
+        success = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
+    }
+
+    if (success) {
+        QMessageBox::information(this, "设置网络", "网络设置成功！");
+        this->slot_61850_netcard_changed(netcard);
+    } else {
+        QMessageBox::critical(this, "设置网络", "网络设置失败！" + (errorMsg.isEmpty() ? "" : ("\n原因: " + errorMsg)));
+    }
 }
