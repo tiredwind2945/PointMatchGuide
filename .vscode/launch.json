@@ -11,7 +11,8 @@
       "preLaunchTask": "cmake: build",
       "stopAtEntry": false,
       "externalConsole": false,
-      "MIMode": "gdb"
+      "MIMode": "gdb",
+      "visualizerFile": "/home/epacs/.trae-server/data/User/workspaceStorage/725a711a17d2ba8a08aa94e66978eb34-1/tonka3000.qtvsctools/qt.natvis.xml"
     }
   ]
 }
