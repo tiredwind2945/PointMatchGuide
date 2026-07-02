@@ -179,55 +179,75 @@ void ScdParser::parsePoint()
                     for (int m = 0; m < lnNodes.count(); ++m)
                         lnList.append(lnNodes.at(m).toElement());
 
+                    // 辅助 lambda: 从 FCDA 元素解析一个 Point
+                    auto parseFcda = [&](const QDomElement &fcdaElem) {
+                        Point point;
+                        point.iedName = ied.name;
+                        point.ldInst  = fcdaElem.attribute("ldInst");
+                        point.lnClass = fcdaElem.attribute("lnClass");
+                        point.lnInst  = fcdaElem.attribute("lnInst");
+                        point.doName  = fcdaElem.attribute("doName");
+                        point.daName  = fcdaElem.attribute("daName");
+                        point.prefix  = fcdaElem.attribute("prefix");
+                        point.fc      = fcdaElem.attribute("fc");
+
+                        // 生成完整 reference
+                        QString da = point.daName;
+                        if (da.isEmpty() && (point.fc == "ST" || point.fc == "MX"))
+                            da = "stVal";
+
+                        point.reference =
+                              point.iedName
+                            + point.ldInst + "/"
+                            + point.prefix
+                            + point.lnClass + point.lnInst
+                            + "$" + point.fc
+                            + "$" + point.doName
+                            + "$" + da;
+
+                        if (!seenReferences.contains(point.reference))
+                        {
+                            seenReferences.insert(point.reference);
+                            ied.points.append(point);
+                        }
+                    };
+
                     for (const QDomElement &lnElem : lnList)
                     {
                         QString lnClass = lnElem.attribute("lnClass");
                         QString lnInst  = lnElem.attribute("inst");
                         QString lnName  = lnClass + lnInst;
 
+                        // --- 1. DataSet -> FCDA ---
                         QDomNodeList dsNodes = lnElem.elementsByTagName("DataSet");
                         for (int d = 0; d < dsNodes.count(); ++d)
                         {
                             QDomElement dsElem = dsNodes.at(d).toElement();
-
                             QDomNodeList fcdaNodes = dsElem.elementsByTagName("FCDA");
-
                             for (int f = 0; f < fcdaNodes.count(); ++f)
-                            {
-                                QDomElement fcdaElem = fcdaNodes.at(f).toElement();
+                                parseFcda(fcdaNodes.at(f).toElement());
+                        }
 
-                                Point point;
-                                point.iedName = ied.name;
-                                point.ldInst  = fcdaElem.attribute("ldInst");
-                                point.lnClass = fcdaElem.attribute("lnClass");
-                                point.lnInst  = fcdaElem.attribute("lnInst");
-                                point.doName  = fcdaElem.attribute("doName");
-                                point.daName  = fcdaElem.attribute("daName");
-                                point.prefix  = fcdaElem.attribute("prefix");
-                                point.fc      = fcdaElem.attribute("fc");
+                        // --- 2. ReportControl -> TrgOps -> FCDA ---
+                        QDomNodeList rcNodes = lnElem.elementsByTagName("ReportControl");
+                        for (int r = 0; r < rcNodes.count(); ++r)
+                        {
+                            QDomElement rcElem = rcNodes.at(r).toElement();
+                            QDomElement trgOps = rcElem.firstChildElement("TrgOps");
+                            if (trgOps.isNull()) continue;
+                            QDomNodeList fcdaNodes = trgOps.elementsByTagName("FCDA");
+                            for (int f = 0; f < fcdaNodes.count(); ++f)
+                                parseFcda(fcdaNodes.at(f).toElement());
+                        }
 
-                                // 生成完整 reference
-                                QString da = point.daName;
-                                // 如果daName为空，并且fc=ST，则daName的值变成stVal
-                                if (da.isEmpty() && (point.fc == "ST" || point.fc == "MX"))
-                                    da = "stVal";
-
-                                point.reference =
-                                      point.iedName //+ "/"
-                                    + point.ldInst + "/"
-                                    + point.prefix 
-                                    + point.lnClass + point.lnInst
-                                    + "$" + point.fc
-                                    + "$" + point.doName
-                                    + "$" + da;
-
-                                // 检查是否重复
-                                if (!seenReferences.contains(point.reference))
-                                {
-                                    seenReferences.insert(point.reference);
-                                    ied.points.append(point);
-                                }
-                            }
+                        // --- 3. GSEControl -> FCDA ---
+                        QDomNodeList gseNodes = lnElem.elementsByTagName("GSEControl");
+                        for (int g = 0; g < gseNodes.count(); ++g)
+                        {
+                            QDomElement gseElem = gseNodes.at(g).toElement();
+                            QDomNodeList fcdaNodes = gseElem.elementsByTagName("FCDA");
+                            for (int f = 0; f < fcdaNodes.count(); ++f)
+                                parseFcda(fcdaNodes.at(f).toElement());
                         }
                     }
                 }

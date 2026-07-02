@@ -2,7 +2,6 @@
 #include <QFile>
 #include <QTextStream>
 #include <QDebug>
-#include <QRegExp>
 #include <QSet>
 #include <QRegularExpression>
 
@@ -14,7 +13,8 @@ bool RcdParser::isValidFile(const QString &filePath)
     }
 
     QTextStream in(&file);
-    in.setCodec("UTF-8");
+    // Qt5 默认 UTF-8，Qt6 已移除 setCodec
+    // in.setCodec("UTF-8");
 
     int lineCount = 0;
     while (!in.atEnd() && lineCount < 1000) {
@@ -40,7 +40,8 @@ bool RcdParser::parse(const QString& filePath)
     }
 
     QTextStream in(&file);
-    in.setCodec("UTF-8");
+    // Qt5 默认 UTF-8，Qt6 已移除 setCodec
+    // in.setCodec("UTF-8");
 
     m_yxList.clear();
     m_ycList.clear();
@@ -100,7 +101,7 @@ bool RcdParser::parse(const QString& filePath)
 void RcdParser::parseHeader(const QString& line)
 {
     QString headerLine = line.mid(1).trimmed();
-    m_headers = headerLine.split(QRegExp("\\s+"), Qt::SkipEmptyParts);
+    m_headers = headerLine.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
 }
 
 void RcdParser::parseData(const QString& line)

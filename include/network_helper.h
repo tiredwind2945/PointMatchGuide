@@ -73,20 +73,24 @@ namespace WISCOM::NETWORK
     }
 
     inline bool restartInterface(const QString &iface){
-        QString downCmd = QString("ifdown %1").arg(iface);
-        int ret = system(downCmd.toUtf8().constData());
-        if (ret != 0) {
-            qWarning() << "Failed to bring down interface" << iface;
-            // 注意：有时 ifdown 返回非0也不影响 ifup，可视情况忽略
+        QProcess downProc;
+        downProc.start("ifdown", {iface});
+        downProc.waitForFinished(10000);
+        // 注意：有时 ifdown 返回非0也不影响 ifup，可视情况忽略
+        if (downProc.exitCode() != 0) {
+            qWarning() << "ifdown exit code:" << downProc.exitCode()
+                       << downProc.readAllStandardError().trimmed();
         }
 
         // 等3秒，确保网卡完全关闭
         std::this_thread::sleep_for(std::chrono::seconds(3));
 
-        QString upCmd = QString("ifup %1").arg(iface);
-        ret = system(upCmd.toUtf8().constData());
-        if (ret != 0) {
-            qWarning() << "Failed to bring up interface" << iface;
+        QProcess upProc;
+        upProc.start("ifup", {iface});
+        upProc.waitForFinished(10000);
+        if (upProc.exitCode() != 0) {
+            qWarning() << "Failed to bring up interface" << iface
+                       << upProc.readAllStandardError().trimmed();
             return false;
         }
 
@@ -368,9 +372,11 @@ namespace WISCOM::NETWORK
             QString ipStr = ips[i].trimmed();
             if (ipExists(netcard, ipStr)) continue; // 已存在跳过
             QString addr = ipStr + "/" + QString::number(cidr);
-            QString cmd = QString("ip addr add %1 dev %2").arg(addr).arg(netcard);
-            int ret = system(cmd.toUtf8().constData());
-            if (ret != 0) return fail("添加 secondary IP 失败: " + addr);
+            QProcess ipProc;
+            ipProc.start("ip", {"addr", "add", addr, "dev", netcard});
+            ipProc.waitForFinished(10000);
+            if (ipProc.exitCode() != 0)
+                return fail("添加 secondary IP 失败: " + addr + " - " + ipProc.readAllStandardError().trimmed());
         }
 
         return true;

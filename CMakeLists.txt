@@ -1,37 +1,25 @@
 cmake_minimum_required(VERSION 3.14)
-
 project(PointMatchGuide
     VERSION 0.1
     LANGUAGES CXX
 )
 
-get_filename_component(POINTMATCHGUIDE_BIN_DIR
-    "${CMAKE_BINARY_DIR}/../../../dep/bin"
-    REALPATH
-)
-
-set(POINTMATCHGUIDE_BIN_DIR
-    "${POINTMATCHGUIDE_BIN_DIR}"
-    CACHE PATH "Runtime output directory for pointmatchguide"
-)
-
-file(MAKE_DIRECTORY "${POINTMATCHGUIDE_BIN_DIR}")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${POINTMATCHGUIDE_BIN_DIR}")
-foreach(cfg DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
-    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${cfg} "${POINTMATCHGUIDE_BIN_DIR}")
-endforeach()
-
+# 设置目标生成位置
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../dep/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../dep/bin)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../dep/lib)
+# 设置C++标准
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)	# # 导出编译数据库，供 clangd、AI、静态分析工具使用
+set(CMAKE_INCLUDE_CURRENT_DIR ON)   	# 让 moc/uic 能找到当前目录头文件
+# 设置Qt的moc/uic/rcc文件自动输出
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-
-# 让 moc/uic 能找到当前目录头文件
-set(CMAKE_INCLUDE_CURRENT_DIR ON)
-
+# 查找 Qt5 模块
 find_package(Qt5 REQUIRED COMPONENTS
     Widgets
     Xml
@@ -40,59 +28,56 @@ find_package(Qt5 REQUIRED COMPONENTS
     Concurrent
 )
 
-set(PROJECT_SOURCES
+# 源代码文件
+set(SRC_FILES
     main.cpp
     mainwindow.cpp
-    mainwindow.h
-    mainwindow.ui
-    pointmatchguide.qrc
-
-    custom_widgets/stepbar.h
-    custom_widgets/stepbar.cpp
-
-    parser/scdparser.h
-    parser/scdparser.cpp
-    parser/cimeparser.h
-    parser/cimeparser.cpp
-    parser/rcdparser.h
-    parser/rcdparser.cpp
-    parser/xlsxparser.h
-    parser/xlsxparser.cpp
-
-    page_61850.h
     page_61850.cpp
-    page_61850.ui
-    page_importscd.h
     page_importscd.cpp
-    parser/scdworker.h
-    include/powerdictmanager.h
     include/powerdictmanager.cpp
-    include/powerpointenginepro.h
     include/powerpointenginepro.cpp
 )
-
-# 可执行文件
-add_executable(pointmatchguide
-    ${PROJECT_SOURCES}
+set(PARSER_FILES
+    parser/scdworker.h
+    parser/scdparser.cpp
+    parser/cimeparser.cpp
+    parser/rcdparser.cpp
+    parser/xlsxparser.cpp
 )
-
-set_target_properties(pointmatchguide PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${POINTMATCHGUIDE_BIN_DIR}"
+set(CUSTOM_WIDGET_FILES
+    custom_widgets/stepbar.cpp
+)
+set(UI_FILES
+    mainwindow.ui
+    page_61850.ui
+)
+set(RESOURCE_FILES
+    pointmatchguide.qrc
+)
+add_executable(pointmatchguide
+    ${SRC_FILES}
+    ${UI_FILES}
+    ${PARSER_FILES}
+    ${CUSTOM_WIDGET_FILES}
+    ${RESOURCE_FILES}
 )
 
 # 第三方头文件
 target_include_directories(pointmatchguide
     PRIVATE
-        ./include
-        ./parser
-        /usr/wiscom/tools/naritool/inc
+        ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/parser
+        ${PROJECT_SOURCE_DIR}/custom_widgets
+        ${PROJECT_SOURCE_DIR}/iec104
+        ${PROJECT_SOURCE_DIR}/delegate
+        ${PROJECT_SOURCE_DIR}/../../inc
         /usr/wiscom/vobs/common/3rdparty/QXlsx/header
 )
 
 # 链接库
 target_link_libraries(pointmatchguide
     PRIVATE
-        /usr/wiscom/tools/naritool/dep/bin/libmms_bridgeapi.so
+        ${PROJECT_SOURCE_DIR}/../../dep/bin/libmms_bridgeapi.so
         /home/epacs/epacs5000/sys/libQXlsx.so
 
         Qt5::Widgets
@@ -101,10 +86,4 @@ target_link_libraries(pointmatchguide
         Qt5::WebSockets
         Qt5::Concurrent
         # QXlsx::QXlsx
-)
-
-# 平台属性（保留，不影响 Linux）
-set_target_properties(pointmatchguide PROPERTIES
-    MACOSX_BUNDLE TRUE
-    WIN32_EXECUTABLE TRUE
 )

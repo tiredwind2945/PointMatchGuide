@@ -16,7 +16,6 @@ public:
         m_timer = new QTimer(this);
 
         connect(m_timer, &QTimer::timeout, this, [=]() {
-
             if (m_alarmRows.isEmpty())
                 return;
 
@@ -28,19 +27,25 @@ public:
             m_table->viewport()->update();
         });
 
-        m_timer->start(40); // 25fps
+        // timer 初始不启动，有告警行时才启动
+        // m_timer->start(40);
     }
 
     // ===== 添加告警行 =====
     void addAlarmRow(int row)
     {
+        bool wasEmpty = m_alarmRows.isEmpty();
         m_alarmRows.insert(row);
+        if (wasEmpty)
+            m_timer->start(40); // 从无到有，启动动画
     }
 
     // ===== 取消告警行 =====
     void removeAlarmRow(int row)
     {
         m_alarmRows.remove(row);
+        if (m_alarmRows.isEmpty())
+            m_timer->stop();
         m_table->viewport()->update();
     }
 
@@ -48,6 +53,7 @@ public:
     void clearAlarm()
     {
         m_alarmRows.clear();
+        m_timer->stop();
         m_table->viewport()->update();
     }
 

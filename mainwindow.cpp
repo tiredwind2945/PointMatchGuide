@@ -14,33 +14,30 @@
 #include "netbridge.h"
 #include "scdworker.h"
 
-#include <qcoreapplication.h>
-#include <qdatetime.h>
-#include <qdebug.h>
-#include <qevent.h>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QFileDialog>
 #include <QDateTime>
 #include <QDebug>
 #include <QMessageBox>
 #include <QProcess>
-#include <QRegExp>
-#include <QRegExpValidator>
+#include <QRegularExpressionValidator>
 #include <QThread>
 #include <QHostAddress>
 #include <QSettings>
 #include <QFile>
 #include <QDir>
+#include <QFileInfo>
+#include <QtGlobal>
 #include <QJsonDocument>
-#include <QButtonGroup>
-#include <qfileinfo.h>
-#include <qglobal.h>
-#include <qjsonobject.h>
-#include <qlineedit.h>
-#include <qlist.h>
+#include <QJsonObject>
 #include <QJsonArray>
+#include <QButtonGroup>
+#include <QLineEdit>
+#include <QList>
 #include <QStandardItemModel>
-#include <qpushbutton.h>
-#include <qset.h>
+#include <QPushButton>
+#include <QSet>
 #include <QProgressDialog>
 #include <unistd.h>
 
@@ -376,16 +373,16 @@ void MainWindow::initPage3()
     ui->le_104_gateway->setPlaceholderText("请输入网关");
 
     // 名称输入限制：中英文、数字、下划线、括号、短横线、空格，长度适中
-    QRegExp nameRegex("[\\u4e00-\\u9fa5A-Za-z0-9_\\- ()]{1,32}");
-    QRegExpValidator *nameValidator = new QRegExpValidator(nameRegex, this);
+    QRegularExpression nameRegex("[\\u4e00-\\u9fa5A-Za-z0-9_\\- ()]{1,32}");
+    QRegularExpressionValidator *nameValidator = new QRegularExpressionValidator(nameRegex, this);
 
     // 网卡下拉框
-    QRegExp ipRegex(
+    QRegularExpression ipRegex(
             "^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
-    QRegExpValidator *ipValidator = new QRegExpValidator(ipRegex, this);
+    QRegularExpressionValidator *ipValidator = new QRegularExpressionValidator(ipRegex, this);
     ui->le_104_ip->setValidator(ipValidator);
     ui->le_104_mask->setValidator(ipValidator);
     ui->le_104_gateway->setValidator(ipValidator);
@@ -1296,8 +1293,8 @@ void MainWindow::switchChannel_61850(int channelIndex)
 void MainWindow::slot_dataverify(){
     // 首先清空之前的校验结果和备注，并把背景色恢复默认
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-        ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem(""));  // 校验结果
-        ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(""));  // 备注
+        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(""));  // 校验结果
+        ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(""));  // 备注
         for(int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
             ui->tbw_dataverify->item(row, col)->setBackground(Qt::white);
         }
@@ -1326,8 +1323,8 @@ void MainWindow::slot_dataverify(){
         QString cime_point = ui->tbw_dataverify->item(row, 2)->text();
         QString rcd_point = ui->tbw_dataverify->item(row, 4)->text();
         if(main_point != rcd_point || main_point != cime_point) {
-            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("不匹配"));
-            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem("点号不匹配"));
+            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("点号不匹配"));
             delegate->addAlarmRow(row);
             continue;
         }
@@ -1339,16 +1336,16 @@ void MainWindow::slot_dataverify(){
 
         auto results = PowerPointEnginePro::autoMatch(QStringList() << main_name, QStringList() << cime_name);
         if(results.size() == 0) {
-            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("不匹配"));
-            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem("名称不匹配"));
+            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("名称不匹配"));
             delegate->addAlarmRow(row);
             continue;
         }
 
         results = PowerPointEnginePro::autoMatch(QStringList() << main_name, QStringList() << rcd_name);
         if(results.size() == 0) {
-            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("不匹配"));
-            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem("名称不匹配"));
+            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("名称不匹配"));
             delegate->addAlarmRow(row);
             continue;
         }
@@ -1356,8 +1353,8 @@ void MainWindow::slot_dataverify(){
         // 3. 判断rcd中的reference是否包含在scd内，不包含则把校验结果那一列填充成"不匹配"，备注那一列填充成"名称不匹配"，整行背景设置为红色
         QString rcd_ref = ui->tbw_dataverify->item(row, 3)->toolTip();
         if(!scd_refs.contains(rcd_ref)) {
-            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("不匹配"));
-            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem("RCD reference未在SCD中找到"));
+            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("RCD reference未在SCD中找到"));
             delegate->addAlarmRow(row);
             continue;
         }
@@ -1366,15 +1363,15 @@ void MainWindow::slot_dataverify(){
         QStringList merged_refs = ui->tbw_dataverify->item(row, 2)->data(Qt::UserRole).toStringList();
         for(const QString &ref : merged_refs) {
             if(!scd_refs.contains(ref)) {
-                ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("不匹配"));
-                ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem("合并计算量未在SCD中找到"));
+                ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+                ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("合并计算量未在SCD中找到"));
                 delegate->addAlarmRow(row);
                 break;
             }
         }
 
         // 最后把校验结果那一列填充成匹配
-        ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("匹配"));
+        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("匹配"));
     }
 }
 
