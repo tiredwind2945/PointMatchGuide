@@ -87,3 +87,10 @@ target_link_libraries(pointmatchguide
         Qt5::Concurrent
         # QXlsx::QXlsx
 )
+
+# 配置完成后自动将 compile_commands.json 链接到源码目录（供 clangd 使用）
+execute_process(
+    COMMAND ${CMAKE_COMMAND} -E create_symlink
+        "${CMAKE_BINARY_DIR}/compile_commands.json"
+        "${CMAKE_SOURCE_DIR}/compile_commands.json"
+)

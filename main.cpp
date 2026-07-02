@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+
 #include <QFile>
 #include <QDebug>
 #include <QTextCodec>

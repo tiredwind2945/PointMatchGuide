@@ -18,8 +18,11 @@ QFrame {
     margin: 5px;
 }
 
-/* 针对 page_3 这种配置面板中的 Frame 进行特殊处理 */
-QFrame[name^="frame_"] {
+/* 配置面板中的 Frame 特殊处理 */
+QFrame[name="frame_page3"],
+QFrame[name="frame_config"],
+QFrame[name="frame_104"],
+QFrame[name="frame_61850"] {
     padding: 5px;
 }
 
@@ -129,19 +132,17 @@ QTableView QHeaderView::section {
     border: 1px solid #2f6db5;
 
     min-height: 32px;
-    max-height: 32px;
     padding: 4px 8px;
     margin: 0px;
-    border-left: none;
 
     font-size: 13px;
     font-weight: bold;
     color: #e6eef8;
 }
 
-/* 表头文字兜底 */
-QTableWidget QHeaderView::section::text,
-QTableView QHeaderView::section::text {
+/* 表头文字颜色继承 */
+QTableWidget QHeaderView::section,
+QTableView QHeaderView::section {
     color: #e6eef8;
 }
 
@@ -194,7 +195,6 @@ QTabWidget QFrame {
 QTabWidget::pane {
     border: 2px solid #2f6db5;
     border-radius: 10px;
-    border: none;
     background-color: #132235;
     padding: 4px;
     margin-top: -2px;
@@ -232,7 +232,7 @@ QTabBar::tab:hover {
 /* 选中 Tab */
 QTabBar::tab:selected {
     background-color: #2f6db5;
-    color: #0b1622;
+    color: #ffffff;
     border-color: #4fc3ff;
 }
 
@@ -426,4 +426,63 @@ QListView::item:disabled {
     color: #6c7a8f;
     background-color: #0b1622;
     border: 1px solid #44566f;
+}
+
+/**********************************************************
+ * QScrollBar（深色主题适配）
+ **********************************************************/
+QScrollBar:vertical {
+    background: #0f1c2c;
+    width: 10px;
+    margin: 0px;
+    border: none;
+}
+QScrollBar::handle:vertical {
+    background: #2f6db5;
+    border-radius: 5px;
+    min-height: 30px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #3f82d9;
+}
+QScrollBar::handle:vertical:pressed {
+    background: #245a96;
+}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0px;
+    background: none;
+    border: none;
+}
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {
+    background: none;
+}
+
+QScrollBar:horizontal {
+    background: #0f1c2c;
+    height: 10px;
+    margin: 0px;
+    border: none;
+}
+QScrollBar::handle:horizontal {
+    background: #2f6db5;
+    border-radius: 5px;
+    min-width: 30px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: #3f82d9;
+}
+QScrollBar::handle:horizontal:pressed {
+    background: #245a96;
+}
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {
+    width: 0px;
+    background: none;
+    border: none;
+}
+QScrollBar::add-page:horizontal,
+QScrollBar::sub-page:horizontal {
+    background: none;
 }
