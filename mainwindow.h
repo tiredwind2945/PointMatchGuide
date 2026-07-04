@@ -91,6 +91,7 @@ private slots:
     void slot_test_61850_connection();                              // 测试61850连接
     void slot_set_104_net();                                        // 设置104网络
     void slot_set_61850_net();                                      // 设置61850网络
+    void slot_openUserManager();                                    // 打开用户管理
 
 private:
     Ui::MainWindow *ui;

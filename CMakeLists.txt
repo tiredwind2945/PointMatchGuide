@@ -26,6 +26,7 @@ find_package(Qt5 REQUIRED COMPONENTS
     Network
     WebSockets
     Concurrent
+    Sql
 )
 
 # 源代码文件
@@ -36,6 +37,9 @@ set(SRC_FILES
     page_importscd.cpp
     include/powerdictmanager.cpp
     include/powerpointenginepro.cpp
+    include/dbmanager.cpp
+    include/logindialog.cpp
+    include/usermanagerdialog.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h
@@ -85,6 +89,7 @@ target_link_libraries(pointmatchguide
         Qt5::Network
         Qt5::WebSockets
         Qt5::Concurrent
+        Qt5::Sql
         # QXlsx::QXlsx
 )
 

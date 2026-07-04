@@ -7,6 +7,7 @@
 #include "./include/network_helper.h"
 #include "./include/powerdictmanager.h"
 #include "./include/powerpointenginepro.h"
+#include "./include/usermanagerdialog.h"
 #include "./delegate/flowalarmdelegate.h"
 #include "cimeparser.h"
 #include "rcdparser.h"
@@ -65,9 +66,14 @@ void MainWindow::initUI()
     this->setWindowTitle("自动对点向导");
     this->setWindowIcon(QIcon(":/resources/appicon.svg"));
     ui->lbl_logo->setPixmap(QPixmap(":/resources/stategrid_h1_white.svg").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    // temp hide
-    ui->btn_manager->hide();
+    // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
+
+    // 用户管理按钮
+    if (ui->btn_manager) {
+        ui->btn_manager->setText("用户管理");
+        ui->btn_manager->show();
+    }
 
     ui->stepBar->setStepCount(5);
     ui->stepBar->setStepTitles(QStringList() << "数据导入" << "静态校验" << "通道建立" << "模拟子站" << "查看报告");
@@ -78,6 +84,8 @@ void MainWindow::initUI()
     this->initPage4();
 
     // signal-slot
+    connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openUserManager);
+
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
         ui->stepBar->setCurrentStep(step);
         ui->stk_main->setCurrentIndex(step - 1);
@@ -1533,4 +1541,10 @@ void MainWindow::slot_set_61850_net()
     } else {
         QMessageBox::critical(this, "设置网络", "网络设置失败！" + (errorMsg.isEmpty() ? "" : ("\n原因: " + errorMsg)));
     }
+}
+
+void MainWindow::slot_openUserManager()
+{
+    UserManagerDialog dlg(this);
+    dlg.exec();
 }

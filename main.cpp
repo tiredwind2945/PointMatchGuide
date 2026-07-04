@@ -1,11 +1,14 @@
 #include "mainwindow.h"
+#include "dbmanager.h"
+#include "logindialog.h"
 
 #include <QApplication>
-
 #include <QFile>
 #include <QDebug>
 #include <QTextCodec>
 #include <QDateTime>
+#include <QDir>
+#include <QMessageBox>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -31,6 +34,21 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(app_name);
     QCoreApplication::setOrganizationName("Wiscom System");
     QCoreApplication::setApplicationVersion(version_str);
+
+    // 初始化数据库
+    QString dbPath = QCoreApplication::applicationDirPath() + "/users.db";
+    if (!DBManager::instance().init(dbPath)) {
+        QMessageBox::critical(nullptr, "数据库错误", "无法初始化用户数据库，程序将退出。");
+        return 1;
+    }
+
+    // 登录验证
+    // LoginDialog loginDlg;
+    // if (loginDlg.exec() != QDialog::Accepted) {
+    //     qDebug() << "User cancelled login";
+    //     return 0;
+    // }
+    // qDebug() << "User logged in:" << loginDlg.loggedInUser().username;
 
     MainWindow w;
 

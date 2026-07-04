@@ -119,4 +119,5 @@ private:
     QDomDocument m_doc;
     QVector<SubstationInfo> m_substations;
     QVector<IEDInfo> m_ieds;
+    QMap<QString, QDomElement> m_iedElements;   // IED name → DOM element（O(1)查找）
 };

@@ -3,7 +3,7 @@
 #include <QFile>
 #include <QXmlStreamReader>
 #include <QtXml/QDomDocument>
-#include <qdebug.h>
+#include <QDebug>
 
 ScdParser::ScdParser()
 {
@@ -118,13 +118,16 @@ void ScdParser::parseSubStation()
 void ScdParser::parseIED()
 {
     m_ieds.clear();
+    m_iedElements.clear();
 
     QDomNodeList iedNodes = m_doc.elementsByTagName("IED");
     for (int i = 0; i < iedNodes.count(); ++i) {
         QDomElement iedElem = iedNodes.at(i).toElement();
+        QString name = iedElem.attribute("name");
+        m_iedElements.insert(name, iedElem);
 
         IEDInfo ied;
-        ied.name = iedElem.attribute("name");
+        ied.name = name;
         ied.manufacturer = iedElem.attribute("manufacturer");
         ied.desc = iedElem.attribute("desc");
 
@@ -142,113 +145,145 @@ void ScdParser::parseIED()
 
 void ScdParser::parsePoint()
 {
-    QDomNodeList iedNodes = m_doc.elementsByTagName("IED");
-
     for (IEDInfo &ied : m_ieds)
     {
         QSet<QString> seenReferences;
 
-        for (int i = 0; i < iedNodes.count(); ++i)
+        // O(1) 通过 m_iedElements 直接找到 DOM 元素
+        QDomElement iedElem = m_iedElements.value(ied.name);
+        if (iedElem.isNull())
+            continue;
+
+        // 辅助 lambda: 从 FCDA 元素解析一个 Point
+        auto parseFcda = [&](const QDomElement &fcdaElem) {
+            Point point;
+            point.iedName = ied.name;
+            point.ldInst  = fcdaElem.attribute("ldInst");
+            point.lnClass = fcdaElem.attribute("lnClass");
+            point.lnInst  = fcdaElem.attribute("lnInst");
+            point.doName  = fcdaElem.attribute("doName");
+            point.daName  = fcdaElem.attribute("daName");
+            point.prefix  = fcdaElem.attribute("prefix");
+            point.fc      = fcdaElem.attribute("fc");
+            point.desc    = fcdaElem.attribute("desc");
+            point.cdc     = fcdaElem.attribute("cdc");
+
+            // 生成完整 reference
+            QString da = point.daName;
+            if (da.isEmpty())
+                da = (point.fc == "ST" || point.fc == "MX") ? "stVal" : "";
+
+            point.reference =
+                  point.iedName
+                + point.ldInst + "/"
+                + point.prefix
+                + point.lnClass + point.lnInst
+                + "$" + point.fc
+                + "$" + point.doName
+                + "$" + da;
+
+            if (!seenReferences.contains(point.reference))
+            {
+                seenReferences.insert(point.reference);
+                ied.points.append(point);
+            }
+        };
+
+        // 辅助 lambda: 从 ExtRef 元素解析一个 Point
+        auto parseExtRef = [&](const QDomElement &extRef) {
+            // ExtRef 表示本 IED 从外部 IED 引用的点
+            Point point;
+            point.iedName = extRef.attribute("iedName");      // 源 IED
+            point.ldInst  = extRef.attribute("ldInst");
+            point.lnClass = extRef.attribute("lnClass");
+            point.lnInst  = extRef.attribute("lnInst");
+            point.doName  = extRef.attribute("doName");
+            point.daName  = extRef.attribute("daName");
+            point.prefix  = extRef.attribute("prefix");
+            point.fc      = "";
+            point.desc    = extRef.attribute("desc");
+
+            QString da = point.daName;
+            if (da.isEmpty())
+                da = ((point.fc.isEmpty() || point.fc == "ST") ? "stVal" : "");
+
+            point.reference =
+                  point.iedName
+                + point.ldInst + "/"
+                + point.prefix
+                + point.lnClass + point.lnInst
+                + "$" + point.fc
+                + "$" + point.doName
+                + "$" + da;
+
+            if (!seenReferences.contains(point.reference))
+            {
+                seenReferences.insert(point.reference);
+                ied.points.append(point);
+            }
+        };
+
+        QDomNodeList apNodes = iedElem.elementsByTagName("AccessPoint");
+        for (int j = 0; j < apNodes.count(); ++j)
         {
-            QDomElement iedElem = iedNodes.at(i).toElement();
-            if (iedElem.attribute("name") != ied.name)
+            QDomElement apElem = apNodes.at(j).toElement();
+            QDomElement serverElem = apElem.firstChildElement("Server");
+            if (serverElem.isNull())
                 continue;
 
-            QDomNodeList apNodes = iedElem.elementsByTagName("AccessPoint");
-            for (int j = 0; j < apNodes.count(); ++j)
+            QDomNodeList ldNodes = serverElem.elementsByTagName("LDevice");
+            for (int k = 0; k < ldNodes.count(); ++k)
             {
-                QDomElement apElem = apNodes.at(j).toElement();
-                QDomElement serverElem = apElem.firstChildElement("Server");
-                if (serverElem.isNull())
-                    continue;
+                QDomElement ldElem = ldNodes.at(k).toElement();
+                QString ldInst = ldElem.attribute("inst");
 
-                QDomNodeList ldNodes = serverElem.elementsByTagName("LDevice");
-                for (int k = 0; k < ldNodes.count(); ++k)
+                // 收集 LN 和 LN0（仅直接子节点，避免递归误抓）
+                QList<QDomElement> lnList;
+                QDomNode lnChild = ldElem.firstChild();
+                while (!lnChild.isNull()) {
+                    QDomElement e = lnChild.toElement();
+                    if (!e.isNull() && (e.tagName() == "LN" || e.tagName() == "LN0"))
+                        lnList.append(e);
+                    lnChild = lnChild.nextSibling();
+                }
+
+                for (const QDomElement &lnElem : lnList)
                 {
-                    QDomElement ldElem = ldNodes.at(k).toElement();
-                    QString ldInst = ldElem.attribute("inst");
+                    // --- 1. DataSet -> FCDA ---
+                    QDomNodeList dsNodes = lnElem.elementsByTagName("DataSet");
+                    for (int d = 0; d < dsNodes.count(); ++d) {
+                        QDomElement dsElem = dsNodes.at(d).toElement();
+                        QDomNodeList fcdaNodes = dsElem.elementsByTagName("FCDA");
+                        for (int f = 0; f < fcdaNodes.count(); ++f)
+                            parseFcda(fcdaNodes.at(f).toElement());
+                    }
 
-                    // LN0 也可能有 DataSet
-                    QList<QDomElement> lnList;
+                    // --- 2. ReportControl -> TrgOps -> FCDA ---
+                    QDomNodeList rcNodes = lnElem.elementsByTagName("ReportControl");
+                    for (int r = 0; r < rcNodes.count(); ++r) {
+                        QDomElement rcElem = rcNodes.at(r).toElement();
+                        QDomElement trgOps = rcElem.firstChildElement("TrgOps");
+                        if (trgOps.isNull()) continue;
+                        QDomNodeList fcdaNodes = trgOps.elementsByTagName("FCDA");
+                        for (int f = 0; f < fcdaNodes.count(); ++f)
+                            parseFcda(fcdaNodes.at(f).toElement());
+                    }
 
-                    QDomElement ln0 = ldElem.firstChildElement("LN0");
-                    if (!ln0.isNull())
-                        lnList.append(ln0);
+                    // --- 3. GSEControl -> FCDA ---
+                    QDomNodeList gseNodes = lnElem.elementsByTagName("GSEControl");
+                    for (int g = 0; g < gseNodes.count(); ++g) {
+                        QDomElement gseElem = gseNodes.at(g).toElement();
+                        QDomNodeList fcdaNodes = gseElem.elementsByTagName("FCDA");
+                        for (int f = 0; f < fcdaNodes.count(); ++f)
+                            parseFcda(fcdaNodes.at(f).toElement());
+                    }
 
-                    QDomNodeList lnNodes = ldElem.elementsByTagName("LN");
-                    for (int m = 0; m < lnNodes.count(); ++m)
-                        lnList.append(lnNodes.at(m).toElement());
-
-                    // 辅助 lambda: 从 FCDA 元素解析一个 Point
-                    auto parseFcda = [&](const QDomElement &fcdaElem) {
-                        Point point;
-                        point.iedName = ied.name;
-                        point.ldInst  = fcdaElem.attribute("ldInst");
-                        point.lnClass = fcdaElem.attribute("lnClass");
-                        point.lnInst  = fcdaElem.attribute("lnInst");
-                        point.doName  = fcdaElem.attribute("doName");
-                        point.daName  = fcdaElem.attribute("daName");
-                        point.prefix  = fcdaElem.attribute("prefix");
-                        point.fc      = fcdaElem.attribute("fc");
-
-                        // 生成完整 reference
-                        QString da = point.daName;
-                        if (da.isEmpty() && (point.fc == "ST" || point.fc == "MX"))
-                            da = "stVal";
-
-                        point.reference =
-                              point.iedName
-                            + point.ldInst + "/"
-                            + point.prefix
-                            + point.lnClass + point.lnInst
-                            + "$" + point.fc
-                            + "$" + point.doName
-                            + "$" + da;
-
-                        if (!seenReferences.contains(point.reference))
-                        {
-                            seenReferences.insert(point.reference);
-                            ied.points.append(point);
-                        }
-                    };
-
-                    for (const QDomElement &lnElem : lnList)
-                    {
-                        QString lnClass = lnElem.attribute("lnClass");
-                        QString lnInst  = lnElem.attribute("inst");
-                        QString lnName  = lnClass + lnInst;
-
-                        // --- 1. DataSet -> FCDA ---
-                        QDomNodeList dsNodes = lnElem.elementsByTagName("DataSet");
-                        for (int d = 0; d < dsNodes.count(); ++d)
-                        {
-                            QDomElement dsElem = dsNodes.at(d).toElement();
-                            QDomNodeList fcdaNodes = dsElem.elementsByTagName("FCDA");
-                            for (int f = 0; f < fcdaNodes.count(); ++f)
-                                parseFcda(fcdaNodes.at(f).toElement());
-                        }
-
-                        // --- 2. ReportControl -> TrgOps -> FCDA ---
-                        QDomNodeList rcNodes = lnElem.elementsByTagName("ReportControl");
-                        for (int r = 0; r < rcNodes.count(); ++r)
-                        {
-                            QDomElement rcElem = rcNodes.at(r).toElement();
-                            QDomElement trgOps = rcElem.firstChildElement("TrgOps");
-                            if (trgOps.isNull()) continue;
-                            QDomNodeList fcdaNodes = trgOps.elementsByTagName("FCDA");
-                            for (int f = 0; f < fcdaNodes.count(); ++f)
-                                parseFcda(fcdaNodes.at(f).toElement());
-                        }
-
-                        // --- 3. GSEControl -> FCDA ---
-                        QDomNodeList gseNodes = lnElem.elementsByTagName("GSEControl");
-                        for (int g = 0; g < gseNodes.count(); ++g)
-                        {
-                            QDomElement gseElem = gseNodes.at(g).toElement();
-                            QDomNodeList fcdaNodes = gseElem.elementsByTagName("FCDA");
-                            for (int f = 0; f < fcdaNodes.count(); ++f)
-                                parseFcda(fcdaNodes.at(f).toElement());
-                        }
+                    // --- 4. Inputs -> ExtRef（跨 IED 引用点）---
+                    QDomElement inputs = lnElem.firstChildElement("Inputs");
+                    if (!inputs.isNull()) {
+                        QDomNodeList extRefNodes = inputs.elementsByTagName("ExtRef");
+                        for (int x = 0; x < extRefNodes.count(); ++x)
+                            parseExtRef(extRefNodes.at(x).toElement());
                     }
                 }
             }
