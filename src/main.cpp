@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
 #include "logindialog.h"
+#include "projectmanagerdialog.h"
 
 #include <QApplication>
 #include <QFile>
@@ -66,6 +67,15 @@ int main(int argc, char *argv[])
     // qDebug() << "User logged in:" << loginDlg.loggedInUser().username;
 
     MainWindow w;
+
+    // 启动时弹出项目管理器
+    ProjectManagerDialog pmDlg(&w);
+    if (pmDlg.exec() == QDialog::Accepted) {
+        int id = pmDlg.selectedProjectId();
+        if (id > 0) {
+            w.loadProjectContext(pmDlg.selectedProject());
+        }
+    }
 
     // set qss style
     QFile file(":/resources/qss/qss.qss");
