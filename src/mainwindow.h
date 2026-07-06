@@ -118,4 +118,8 @@ private:
 
     // SCD 导入过程中临时保存的 IED 列表（用于导入选择界面）
     QList<QStandardItem*> m_importedIedItems;
+
+    // SCD 导入过程中收集的工程元数据（用于写入数据库 project 表）
+    QString m_importedSubstationDesc;
+    QStringList m_importedManufacturers;
 };

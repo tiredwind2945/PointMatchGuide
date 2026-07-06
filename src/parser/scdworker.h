@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QSet>
 #include <QStandardItem>
 #include "scdparser.h"
 
@@ -19,6 +20,10 @@ signals:
     void sendSubstationName(const QString &name);
     void validationResult(QVector<ScdValidationItem> items);
 
+    // ---- 工程元数据（用于写入数据库 project 表）----
+    void substationReady(const QString &name, const QString &desc);
+    void iedManufacturers(const QStringList &manufacturers);
+
 public slots:
     void process() {
         ScdParser parser;
@@ -36,6 +41,7 @@ public slots:
         if(!ls_substation.isEmpty()) {
             SubstationInfo sub = ls_substation.first();
             emit sendSubstationName(sub.name);
+            emit substationReady(sub.name, sub.desc);   // 用于写入数据库
         }
 
         // 获取IED列表并填充树模型
@@ -73,6 +79,17 @@ public slots:
             data_map["point"] = pointList;
             tree_item->setData(data_map);
             emit appendIED(tree_item);
+        }
+
+        // 收集去重后的厂商列表（用于写入数据库 project.manufacturer）
+        {
+            QSet<QString> uniqueManufacturers;
+            for (const auto &ied : ls_ied) {
+                if (!ied.manufacturer.isEmpty())
+                    uniqueManufacturers.insert(ied.manufacturer);
+            }
+            if (!uniqueManufacturers.isEmpty())
+                emit iedManufacturers(uniqueManufacturers.values());
         }
 
         // 详细校验

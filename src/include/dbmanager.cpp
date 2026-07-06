@@ -62,19 +62,54 @@ void DBManager::createTables()
         qCritical() << "Create users table failed:" << query.lastError().text();
     }
 
-    const QString sqlFiles = R"(
-        CREATE TABLE IF NOT EXISTS imported_files (
-            substation_name TEXT PRIMARY KEY,
-            scd_path   TEXT,
-            cime_path  TEXT,
-            excel_path TEXT,
-            rcd_path   TEXT,
-            created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
-            updated_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+    // ---- project 表（工程元数据）----
+    const QString sqlProject = R"(
+        CREATE TABLE IF NOT EXISTS project (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            name            TEXT NOT NULL,
+            station_name    TEXT NOT NULL,
+            voltage_level   TEXT,
+            manufacturer    TEXT,
+            description     TEXT,
+            scd_path        TEXT,
+            rcd_path        TEXT,
+            cime_path       TEXT,
+            point_table_path TEXT,
+            create_time     DATETIME DEFAULT CURRENT_TIMESTAMP,
+            update_time     DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     )";
-    if (!query.exec(sqlFiles)) {
-        qCritical() << "Create imported_files table failed:" << query.lastError().text();
+    if (!query.exec(sqlProject)) {
+        qCritical() << "Create project table failed:" << query.lastError().text();
+    }
+
+    // ---- communication_config 表（通信配置）----
+    const QString sqlComm = R"(
+        CREATE TABLE IF NOT EXISTS communication_config (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id      INTEGER NOT NULL UNIQUE,
+
+            up_protocol     INTEGER DEFAULT 1,
+            up_local_ip     TEXT,
+            up_local_port   INTEGER,
+            up_remote_ip    TEXT,
+            up_remote_port  INTEGER,
+
+            down_protocol   INTEGER DEFAULT 2,
+            down_local_ip   TEXT,
+            down_local_port INTEGER,
+            down_remote_ip  TEXT,
+            down_remote_port INTEGER,
+
+            monitor_ip      TEXT,
+
+            update_time     DATETIME DEFAULT CURRENT_TIMESTAMP,
+
+            FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
+        )
+    )";
+    if (!query.exec(sqlComm)) {
+        qCritical() << "Create communication_config table failed:" << query.lastError().text();
     }
 }
 
@@ -169,46 +204,169 @@ QVector<UserInfo> DBManager::getAllUsers()
     return users;
 }
 
-bool DBManager::saveImportedFiles(const ImportedFiles &files)
+// ============================================================================
+// project / communication_config 表操作
+// ============================================================================
+
+int DBManager::saveProject(const ProjectInfo &proj)
+{
+    // UPSERT: 按 station_name 匹配，存在则更新
+    QSqlQuery query(m_db);
+    query.prepare(R"(
+        INSERT INTO project (name, station_name, voltage_level, manufacturer,
+                             description, scd_path, rcd_path, cime_path,
+                             point_table_path, update_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(station_name) DO UPDATE SET
+            name            = excluded.name,
+            voltage_level   = excluded.voltage_level,
+            manufacturer    = excluded.manufacturer,
+            description     = excluded.description,
+            scd_path        = excluded.scd_path,
+            rcd_path        = excluded.rcd_path,
+            cime_path       = excluded.cime_path,
+            point_table_path = excluded.point_table_path,
+            update_time     = CURRENT_TIMESTAMP
+    )");
+    query.addBindValue(proj.name);
+    query.addBindValue(proj.stationName);
+    query.addBindValue(proj.voltageLevel);
+    query.addBindValue(proj.manufacturer);
+    query.addBindValue(proj.description);
+    query.addBindValue(proj.scdPath);
+    query.addBindValue(proj.rcdPath);
+    query.addBindValue(proj.cimePath);
+    query.addBindValue(proj.excelPath);
+
+    if (!query.exec()) {
+        qWarning() << "Save project failed:" << query.lastError().text();
+        return -1;
+    }
+
+    // 返回 project_id（新增则 lastInsertId，已有则查回来）
+    if (query.numRowsAffected() > 0) {
+        // 尝试取 lastInsertId（仅 INSERT 有效）
+        QVariant lastId = query.lastInsertId();
+        if (lastId.isValid() && lastId.toLongLong() > 0)
+            return lastId.toInt();
+    }
+
+    // fallback: 按站名查 ID
+    query.prepare("SELECT id FROM project WHERE station_name = ?");
+    query.addBindValue(proj.stationName);
+    if (query.exec() && query.next())
+        return query.value(0).toInt();
+
+    return -1;
+}
+
+bool DBManager::saveCommConfig(const CommConfig &cfg)
 {
     QSqlQuery query(m_db);
     query.prepare(R"(
-        INSERT INTO imported_files (substation_name, scd_path, cime_path, excel_path, rcd_path, updated_at)
-        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(substation_name) DO UPDATE SET
-            scd_path   = excluded.scd_path,
-            cime_path  = excluded.cime_path,
-            excel_path = excluded.excel_path,
-            rcd_path   = excluded.rcd_path,
-            updated_at = CURRENT_TIMESTAMP
+        INSERT INTO communication_config (
+            project_id, up_local_ip, up_local_port, up_remote_ip, up_remote_port,
+            down_local_ip, down_local_port, down_remote_ip, down_remote_port,
+            monitor_ip, update_time
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(project_id) DO UPDATE SET
+            up_local_ip     = excluded.up_local_ip,
+            up_local_port   = excluded.up_local_port,
+            up_remote_ip    = excluded.up_remote_ip,
+            up_remote_port  = excluded.up_remote_port,
+            down_local_ip   = excluded.down_local_ip,
+            down_local_port = excluded.down_local_port,
+            down_remote_ip  = excluded.down_remote_ip,
+            down_remote_port = excluded.down_remote_port,
+            monitor_ip      = excluded.monitor_ip,
+            update_time     = CURRENT_TIMESTAMP
     )");
-    query.addBindValue(files.substationName);
-    query.addBindValue(files.scdPath);
-    query.addBindValue(files.cimePath);
-    query.addBindValue(files.excelPath);
-    query.addBindValue(files.rcdPath);
+    query.addBindValue(cfg.projectId);
+    query.addBindValue(cfg.upLocalIp);
+    query.addBindValue(cfg.upLocalPort);
+    query.addBindValue(cfg.upRemoteIp);
+    query.addBindValue(cfg.upRemotePort);
+    query.addBindValue(cfg.downLocalIp);
+    query.addBindValue(cfg.downLocalPort);
+    query.addBindValue(cfg.downRemoteIp);
+    query.addBindValue(cfg.downRemotePort);
+    query.addBindValue(cfg.monitorIp);
 
     if (!query.exec()) {
-        qWarning() << "Save imported files failed:" << query.lastError().text();
+        qWarning() << "Save comm config failed:" << query.lastError().text();
         return false;
     }
     return true;
 }
 
-ImportedFiles DBManager::loadImportedFiles(const QString &substationName)
+ProjectInfo DBManager::loadProject(int id)
 {
-    ImportedFiles files;
-    files.substationName = substationName;
-
+    ProjectInfo proj;
     QSqlQuery query(m_db);
-    query.prepare("SELECT scd_path, cime_path, excel_path, rcd_path FROM imported_files WHERE substation_name = ?");
-    query.addBindValue(substationName);
+    query.prepare("SELECT id, name, station_name, voltage_level, manufacturer, "
+                  "description, scd_path, rcd_path, cime_path, point_table_path "
+                  "FROM project WHERE id = ?");
+    query.addBindValue(id);
 
     if (query.exec() && query.next()) {
-        files.scdPath   = query.value(0).toString();
-        files.cimePath  = query.value(1).toString();
-        files.excelPath = query.value(2).toString();
-        files.rcdPath   = query.value(3).toString();
+        proj.id           = query.value(0).toInt();
+        proj.name         = query.value(1).toString();
+        proj.stationName  = query.value(2).toString();
+        proj.voltageLevel = query.value(3).toString();
+        proj.manufacturer = query.value(4).toString();
+        proj.description  = query.value(5).toString();
+        proj.scdPath      = query.value(6).toString();
+        proj.rcdPath      = query.value(7).toString();
+        proj.cimePath     = query.value(8).toString();
+        proj.excelPath    = query.value(9).toString();
     }
-    return files;
+    return proj;
+}
+
+ProjectInfo DBManager::loadProjectByStation(const QString &name)
+{
+    ProjectInfo proj;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id, name, station_name, voltage_level, manufacturer, "
+                  "description, scd_path, rcd_path, cime_path, point_table_path "
+                  "FROM project WHERE station_name = ?");
+    query.addBindValue(name);
+
+    if (query.exec() && query.next()) {
+        proj.id           = query.value(0).toInt();
+        proj.name         = query.value(1).toString();
+        proj.stationName  = query.value(2).toString();
+        proj.voltageLevel = query.value(3).toString();
+        proj.manufacturer = query.value(4).toString();
+        proj.description  = query.value(5).toString();
+        proj.scdPath      = query.value(6).toString();
+        proj.rcdPath      = query.value(7).toString();
+        proj.cimePath     = query.value(8).toString();
+        proj.excelPath    = query.value(9).toString();
+    }
+    return proj;
+}
+
+CommConfig DBManager::loadCommConfig(int projectId)
+{
+    CommConfig cfg;
+    cfg.projectId = projectId;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT up_local_ip, up_local_port, up_remote_ip, up_remote_port, "
+                  "down_local_ip, down_local_port, down_remote_ip, down_remote_port, "
+                  "monitor_ip FROM communication_config WHERE project_id = ?");
+    query.addBindValue(projectId);
+
+    if (query.exec() && query.next()) {
+        cfg.upLocalIp     = query.value(0).toString();
+        cfg.upLocalPort   = query.value(1).toInt();
+        cfg.upRemoteIp    = query.value(2).toString();
+        cfg.upRemotePort  = query.value(3).toInt();
+        cfg.downLocalIp   = query.value(4).toString();
+        cfg.downLocalPort = query.value(5).toInt();
+        cfg.downRemoteIp  = query.value(6).toString();
+        cfg.downRemotePort = query.value(7).toInt();
+        cfg.monitorIp     = query.value(8).toString();
+    }
+    return cfg;
 }

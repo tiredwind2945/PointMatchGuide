@@ -11,12 +11,38 @@ struct UserInfo {
     QString role;
 };
 
-struct ImportedFiles {
-    QString substationName;
-    QString scdPath;
-    QString cimePath;
-    QString excelPath;
-    QString rcdPath;
+// 工程表结构（对应 project 表）
+struct ProjectInfo {
+    int id = 0;
+    QString name;           // 工程名称
+    QString stationName;    // 变电站名称
+    QString voltageLevel;   // 电压等级（SCD 中无此字段，留待手动填写）
+    QString manufacturer;   // 厂商（从各 IED 的 manufacturer 合并去重）
+    QString description;    // 工程描述（取自 Substation.desc）
+    QString scdPath;        // SCD 文件路径
+    QString rcdPath;        // RCD 文件路径
+    QString cimePath;       // CIME 文件路径
+    QString excelPath;      // 主站点表路径
+};
+
+// 通信配置结构（对应 communication_config 表）
+struct CommConfig {
+    int projectId = 0;
+
+    // A网口（模拟主站 IEC104）
+    QString upLocalIp;
+    int     upLocalPort = 0;
+    QString upRemoteIp;
+    int     upRemotePort = 0;
+
+    // B网口（模拟保护测控 61850）
+    QString downLocalIp;
+    int     downLocalPort = 0;
+    QString downRemoteIp;
+    int     downRemotePort = 0;
+
+    // C网口（监控后台）
+    QString monitorIp;
 };
 
 class DBManager
@@ -32,8 +58,12 @@ public:
     bool deleteUser(int userId);
     QVector<UserInfo> getAllUsers();
 
-    bool saveImportedFiles(const ImportedFiles &files);
-    ImportedFiles loadImportedFiles(const QString &substationName);
+    // ---- project / communication_config 表操作 ----
+    int  saveProject(const ProjectInfo &proj);              // INSERT OR UPDATE，返回 project_id
+    bool saveCommConfig(const CommConfig &cfg);             // INSERT OR REPLACE
+    ProjectInfo loadProject(int id);                        // 按 ID 查询
+    ProjectInfo loadProjectByStation(const QString &name);  // 按站名查询
+    CommConfig  loadCommConfig(int projectId);
 
 private:
     DBManager() = default;
