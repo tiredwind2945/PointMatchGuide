@@ -5,7 +5,7 @@
 #include <QApplication>
 #include <QFile>
 #include <QDebug>
-#include <QTextCodec>
+
 #include <QDateTime>
 #include <QDir>
 #include <QMessageBox>
@@ -18,7 +18,7 @@ int main(int argc, char *argv[])
 {
     qputenv("QT_STYLE_OVERRIDE", 0);
     QApplication a(argc, argv);
-    QTextCodec::setCodecForLocale(QTextCodec::codecForName("UTF-8"));
+    // UTF-8 默认编码，无需显式设置（QTextCodec 在 Qt 5.15 已弃用）
 
 #ifdef Q_OS_WIN
     AllocConsole();

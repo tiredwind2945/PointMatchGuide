@@ -230,8 +230,8 @@ void RcdParser::resolveAlias(const QString &alias, QStringList &result, QSet<QSt
             resolveAlias(token, result, visited);
     }
 
+    // QList::toSet / QSet::toList 在 Qt 5.14 已弃用
     if (!result.isEmpty()) {
-        QSet<QString> uniqueSet = result.toSet();
-        result = uniqueSet.toList();
+        result = QSet<QString>(result.begin(), result.end()).values();
     }
 }
