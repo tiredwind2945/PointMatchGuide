@@ -21,19 +21,26 @@ bool CIMEParser::isValidFile(const QString &filePath)
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         return false;
 
-    QTextStream in(&file);
-    // CIME 文件可能带 BOM，不设置 codec 让 Qt 自动检测
-
-    int lineCount = 0;
-    while (!in.atEnd() && lineCount < 500) {
-        QString line = in.readLine().trimmed();
-        if (line.contains("<Substation::SB>") ||
-            line.contains("<FesYC::SB>") ||
-            line.contains("<FesYX::SB>")) {
-            return true;
+    auto checkEnc = [&](const QString &enc) -> bool {
+        if (!file.seek(0)) return false;
+        QTextStream in(&file);
+        in.setCodec(enc.toUtf8().constData());
+        int lineCount = 0;
+        while (!in.atEnd() && lineCount < 500) {
+            QString line = in.readLine().trimmed();
+            if (line.contains("<Substation::SB>") ||
+                line.contains("<FesYC::SB>") ||
+                line.contains("<FesYX::SB>")) {
+                return true;
+            }
+            lineCount++;
         }
-        lineCount++;
-    }
+        return false;
+    };
+
+    if (checkEnc("UTF-8")) return true;
+    if (checkEnc("GBK"))   return true;
+    if (checkEnc("GB18030")) return true;
     return false;
 }
 

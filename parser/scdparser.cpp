@@ -4,6 +4,8 @@
 #include <QXmlStreamReader>
 #include <QtXml/QDomDocument>
 #include <QDebug>
+#include <QSet>
+#include <QPair>
 
 ScdParser::ScdParser()
 {
@@ -50,6 +52,13 @@ bool ScdParser::parse(const QString &filePath)
     }
 
     file.close();
+
+    // 验证根元素
+    QDomElement root = m_doc.documentElement();
+    if (root.tagName() != "SCL") {
+        qCritical() << "Root element is not SCL:" << root.tagName();
+        return false;
+    }
 
     parseSubStation();
     parseIED();
@@ -293,6 +302,14 @@ void ScdParser::parsePoint()
 
 void ScdParser::parseCommunication()
 {
+    // 建立 AccessPoint 快速索引: (iedName, apName) → AccessPointInfo*
+    QMap<QPair<QString,QString>, AccessPointInfo*> apIndex;
+    for (IEDInfo &ied : m_ieds) {
+        for (AccessPointInfo &ap : ied.accessPoints) {
+            apIndex.insert({ied.name, ap.name}, &ap);
+        }
+    }
+
     QDomNodeList capNodes = m_doc.elementsByTagName("ConnectedAP");
     for (int i = 0; i < capNodes.count(); ++i) {
         QDomElement cap = capNodes.at(i).toElement();
@@ -300,32 +317,21 @@ void ScdParser::parseCommunication()
         QString iedName = cap.attribute("iedName");
         QString apName  = cap.attribute("apName");
 
+        AccessPointInfo *ap = apIndex.value({iedName, apName});
+        if (!ap)
+            continue;
+
         QDomElement addr = cap.firstChildElement("Address");
         if (addr.isNull())
             continue;
 
-        QString ip, subnet, gateway;
         QDomNodeList pList = addr.elementsByTagName("P");
         for (int k = 0; k < pList.count(); ++k) {
             QDomElement p = pList.at(k).toElement();
             QString type = p.attribute("type");
-            if (type == "IP") ip = p.text();
-            else if (type == "IP-SUBNET") subnet = p.text();
-            else if (type == "IP-GATEWAY") gateway = p.text();
-        }
-
-        // === 关键：双键匹配 ===
-        for (IEDInfo &ied : m_ieds) {
-            if (ied.name != iedName)
-                continue;
-
-            for (AccessPointInfo &ap : ied.accessPoints) {
-                if (ap.name == apName) {
-                    ap.ip = ip;
-                    ap.subnet = subnet;
-                    ap.gateway = gateway;
-                }
-            }
+            if (type == "IP")         ap->ip = p.text();
+            else if (type == "IP-SUBNET")  ap->subnet = p.text();
+            else if (type == "IP-GATEWAY") ap->gateway = p.text();
         }
     }
 }
