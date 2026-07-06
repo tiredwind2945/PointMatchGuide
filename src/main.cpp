@@ -37,10 +37,24 @@ int main(int argc, char *argv[])
 
     // 初始化数据库
     QString dbPath = QCoreApplication::applicationDirPath() + "/users.db";
+    if (!QFile::exists(dbPath)) {
+        // 从资源文件复制模板数据库
+        if (!QFile::copy(":/resources/users.db", dbPath)) {
+            QMessageBox::critical(nullptr, "数据库错误", "无法创建用户数据库文件。");
+            return 1;
+        }
+        // 设置读写权限
+        QFile::setPermissions(dbPath,
+            QFile::ReadOwner | QFile::WriteOwner |
+            QFile::ReadGroup | QFile::WriteGroup |
+            QFile::ReadOther);
+    }
     if (!DBManager::instance().init(dbPath)) {
         QMessageBox::critical(nullptr, "数据库错误", "无法初始化用户数据库，程序将退出。");
         return 1;
     }
+    // 登录禁用期间默认当前用户为 admin
+    DBManager::instance().setCurrentUser(1);
 
     // 登录验证
     // LoginDialog loginDlg;
@@ -48,6 +62,7 @@ int main(int argc, char *argv[])
     //     qDebug() << "User cancelled login";
     //     return 0;
     // }
+    // DBManager::instance().setCurrentUser(loginDlg.loggedInUser().id);
     // qDebug() << "User logged in:" << loginDlg.loggedInUser().username;
 
     MainWindow w;

@@ -5,9 +5,9 @@ project(PointMatchGuide
 )
 
 # 设置目标生成位置
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../dep/bin)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../dep/bin)
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../dep/lib)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../../dep/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../../dep/bin)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../../dep/lib)
 # 设置C++标准
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,6 +40,8 @@ set(SRC_FILES
     include/dbmanager.cpp
     include/logindialog.cpp
     include/usermanagerdialog.cpp
+    include/projectmanagerdialog.cpp
+    include/projecteditdialog.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h
@@ -74,14 +76,14 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/custom_widgets
         ${PROJECT_SOURCE_DIR}/iec104
         ${PROJECT_SOURCE_DIR}/delegate
-        ${PROJECT_SOURCE_DIR}/../../inc
+        ${PROJECT_SOURCE_DIR}/../../../inc
         /usr/wiscom/vobs/common/3rdparty/QXlsx/header
 )
 
 # 链接库
 target_link_libraries(pointmatchguide
     PRIVATE
-        ${PROJECT_SOURCE_DIR}/../../dep/bin/libmms_bridgeapi.so
+        ${PROJECT_SOURCE_DIR}/../../../dep/bin/libmms_bridgeapi.so
         /home/epacs/epacs5000/sys/libQXlsx.so
 
         Qt5::Widgets

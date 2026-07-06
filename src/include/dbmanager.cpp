@@ -67,7 +67,7 @@ void DBManager::createTables()
         CREATE TABLE IF NOT EXISTS project (
             id              INTEGER PRIMARY KEY AUTOINCREMENT,
             name            TEXT NOT NULL,
-            station_name    TEXT NOT NULL,
+            station_name    TEXT NOT NULL UNIQUE,
             voltage_level   TEXT,
             manufacturer    TEXT,
             description     TEXT,
@@ -176,6 +176,11 @@ bool DBManager::addUser(const QString &username, const QString &password, const 
 
 bool DBManager::deleteUser(int userId)
 {
+    if (userId == m_currentUserId) {
+        qWarning() << "Cannot delete current user:" << userId;
+        return false;
+    }
+
     QSqlQuery query(m_db);
     query.prepare("DELETE FROM users WHERE id = ?");
     query.addBindValue(userId);
@@ -369,4 +374,42 @@ CommConfig DBManager::loadCommConfig(int projectId)
         cfg.monitorIp     = query.value(8).toString();
     }
     return cfg;
+}
+
+QVector<ProjectInfo> DBManager::getAllProjects()
+{
+    QVector<ProjectInfo> projects;
+    QSqlQuery query(m_db);
+    query.exec("SELECT id, name, station_name, voltage_level, manufacturer, "
+               "description, scd_path, rcd_path, cime_path, point_table_path, "
+               "create_time FROM project ORDER BY update_time DESC");
+
+    while (query.next()) {
+        ProjectInfo p;
+        p.id           = query.value(0).toInt();
+        p.name         = query.value(1).toString();
+        p.stationName  = query.value(2).toString();
+        p.voltageLevel = query.value(3).toString();
+        p.manufacturer = query.value(4).toString();
+        p.description  = query.value(5).toString();
+        p.scdPath      = query.value(6).toString();
+        p.rcdPath      = query.value(7).toString();
+        p.cimePath     = query.value(8).toString();
+        p.excelPath    = query.value(9).toString();
+        projects.append(p);
+    }
+    return projects;
+}
+
+bool DBManager::deleteProject(int projectId)
+{
+    QSqlQuery query(m_db);
+    query.prepare("DELETE FROM project WHERE id = ?");
+    query.addBindValue(projectId);
+    if (!query.exec()) {
+        qWarning() << "Delete project failed:" << query.lastError().text();
+        return false;
+    }
+    // 外键 ON DELETE CASCADE 会自动清理 communication_config
+    return true;
 }

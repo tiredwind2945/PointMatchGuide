@@ -15,6 +15,8 @@
 #include "xlsxparser.h"
 #include "netbridge.h"
 #include "scdworker.h"
+#include "projectmanagerdialog.h"
+#include "projecteditdialog.h"
 
 #include <QCoreApplication>
 #include <QEvent>
@@ -70,9 +72,9 @@ void MainWindow::initUI()
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
 
-    // 用户管理按钮
+    // 项目管理按钮
     if (ui->btn_manager) {
-        ui->btn_manager->setText("用户管理");
+        ui->btn_manager->setText("项目管理");
         ui->btn_manager->show();
     }
 
@@ -85,7 +87,7 @@ void MainWindow::initUI()
     this->initPage4();
 
     // signal-slot
-    connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openUserManager);
+    connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openProjectManager);
 
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
         ui->stepBar->setCurrentStep(step);
@@ -1665,4 +1667,57 @@ void MainWindow::slot_openUserManager()
 {
     UserManagerDialog dlg(this);
     dlg.exec();
+}
+
+void MainWindow::slot_openProjectManager()
+{
+    ProjectManagerDialog dlg(this);
+    if (dlg.exec() == QDialog::Accepted) {
+        int id = dlg.selectedProjectId();
+        if (id > 0) {
+            loadProjectContext(dlg.selectedProject());
+        }
+    }
+}
+
+void MainWindow::loadProjectContext(const ProjectInfo &proj)
+{
+    m_currentProjectId = proj.id;
+
+    // 更新窗口标题
+    QString title = "自动对点向导";
+    if (!proj.name.isEmpty())
+        title += " — " + proj.name;
+    this->setWindowTitle(title);
+
+    // 恢复已保存的文件路径
+    m_selected_SCDFile  = proj.scdPath;
+    m_selected_RCDFile  = proj.rcdPath;
+    m_selected_CIMEFile = proj.cimePath;
+    m_selected_ExcelFile = proj.excelPath;
+
+    // 更新 UI 标签
+    auto updateLabel = [this](const QString &objName, const QString &filePath) {
+        auto *lbl = this->findChild<QLabel*>(objName);
+        if (!lbl) return;
+        if (!filePath.isEmpty() && QFile::exists(filePath)) {
+            lbl->setText("当前已导入");
+            lbl->setToolTip(filePath);
+        } else {
+            lbl->setText("未导入");
+            lbl->setToolTip("");
+        }
+    };
+    updateLabel("lbl_isimport_scd",  proj.scdPath);
+    updateLabel("lbl_isimport_rcd",  proj.rcdPath);
+    updateLabel("lbl_isimport_cime", proj.cimePath);
+    updateLabel("lbl_isimport_excel", proj.excelPath);
+
+    // 如果已有 SCD 路径，更新厂站名
+    if (!proj.stationName.isEmpty()) {
+        auto *lblStation = this->findChild<QLabel*>("lbl_substation");
+        if (lblStation) lblStation->setText(proj.stationName);
+    }
+
+    qDebug() << "Project loaded:" << proj.id << proj.name;
 }

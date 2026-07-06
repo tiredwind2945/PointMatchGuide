@@ -58,12 +58,17 @@ public:
     bool deleteUser(int userId);
     QVector<UserInfo> getAllUsers();
 
+    void setCurrentUser(int userId) { m_currentUserId = userId; }
+    int  currentUserId() const { return m_currentUserId; }
+
     // ---- project / communication_config 表操作 ----
     int  saveProject(const ProjectInfo &proj);              // INSERT OR UPDATE，返回 project_id
     bool saveCommConfig(const CommConfig &cfg);             // INSERT OR REPLACE
     ProjectInfo loadProject(int id);                        // 按 ID 查询
     ProjectInfo loadProjectByStation(const QString &name);  // 按站名查询
     CommConfig  loadCommConfig(int projectId);
+    QVector<ProjectInfo> getAllProjects();                  // 获取全部工程列表
+    bool deleteProject(int projectId);                      // 删除工程
 
 private:
     DBManager() = default;
@@ -76,4 +81,5 @@ private:
 
     QSqlDatabase m_db;
     bool m_initialized = false;
+    int  m_currentUserId = 0;
 };

@@ -15,6 +15,7 @@ class Page_61850;
 class QStandardItemModel;
 class QStandardItem;
 class netbridge_client;
+struct ProjectInfo;
 
 struct OsInfo {
     QString id;          // debian / ubuntu / kylin
@@ -36,6 +37,7 @@ public:
     void initPage2();       // 数据校验页面   
     void initPage3();       // ip设置页面
     void initPage4();       // 数据模拟页面
+    void loadProjectContext(const ProjectInfo &proj);  // 加载工程上下文
 
     netbridge_client *getNetBridge(){
         return m_client;
@@ -92,6 +94,7 @@ private slots:
     void slot_set_104_net();                                        // 设置104网络
     void slot_set_61850_net();                                      // 设置61850网络
     void slot_openUserManager();                                    // 打开用户管理
+    void slot_openProjectManager();                                 // 打开项目管理
 
 private:
     Ui::MainWindow *ui;
@@ -118,6 +121,9 @@ private:
 
     // SCD 导入过程中临时保存的 IED 列表（用于导入选择界面）
     QList<QStandardItem*> m_importedIedItems;
+
+    // 当前工程 ID
+    int m_currentProjectId = 0;
 
     // SCD 导入过程中收集的工程元数据（用于写入数据库 project 表）
     QString m_importedSubstationDesc;

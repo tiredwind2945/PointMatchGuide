@@ -125,6 +125,8 @@ void UserManagerDialog::onDeleteUser()
         if (DBManager::instance().deleteUser(userId)) {
             refreshTable();
             QMessageBox::information(this, "提示", "用户已删除");
+        } else {
+            QMessageBox::warning(this, "错误", "不能删除当前登录用户");
         }
     }
 }
