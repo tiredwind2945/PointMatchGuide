@@ -7,6 +7,7 @@
 #include "./include/network_helper.h"
 #include "./include/powerdictmanager.h"
 #include "./include/powerpointenginepro.h"
+#include "./include/dbmanager.h"
 #include "./include/usermanagerdialog.h"
 #include "./delegate/flowalarmdelegate.h"
 #include "cimeparser.h"
@@ -115,6 +116,10 @@ void MainWindow::initNetbridge()
 void MainWindow::initPage1()
 {
     connect(ui->btn_importExcel, &QPushButton::clicked, this, [=](){
+        if (m_selected_SCDFile.isEmpty()) {
+            QMessageBox::warning(this, "提示", "请先导入SCD文件！");
+            return;
+        }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择EXCEL文件"), lastDir, "EXCEL文件(*.xlsx *.XLSX *.xls *.XLS)");
         if(!QFileInfo(selectedFile).isFile()) {
@@ -126,14 +131,23 @@ void MainWindow::initPage1()
 
         m_selected_ExcelFile = selectedFile;
         ui->lbl_isimport_excel->setText("当前已导入");
+        DBManager::instance().saveImportedFiles({
+            ui->lbl_substation->text(),
+            m_selected_SCDFile, m_selected_CIMEFile,
+            m_selected_ExcelFile, m_selected_RCDFile
+        });
         ui->lbl_isimport_excel->setToolTip(selectedFile);
         QMessageBox::information(this, "提示", "EXCEL文件导入成功！");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
     connect(ui->btn_importCIME, &QPushButton::clicked, this, [=](){
+        if (m_selected_SCDFile.isEmpty()) {
+            QMessageBox::warning(this, "提示", "请先导入SCD文件！");
+            return;
+        }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择CIME文件"), lastDir, "CIME点表(*.cime);(*.CIME)");
+        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择CIME文件"), lastDir, "CIME点表(*.cime *.CIME)");
         if(!QFileInfo(selectedFile).isFile()){
             // QMessageBox::warning(this, "提示", "请选择有效的CIME文件！");
             ui->lbl_isimport_cime->setText("未导入CIME文件");
@@ -143,6 +157,11 @@ void MainWindow::initPage1()
 
         m_selected_CIMEFile = selectedFile;
         ui->lbl_isimport_cime->setText("当前已导入");
+        DBManager::instance().saveImportedFiles({
+            ui->lbl_substation->text(),
+            m_selected_SCDFile, m_selected_CIMEFile,
+            m_selected_ExcelFile, m_selected_RCDFile
+        });
         ui->lbl_isimport_cime->setToolTip(selectedFile);
         QMessageBox::information(this, "提示", "CIME文件导入成功！");
         QFileInfo info(selectedFile);
@@ -151,7 +170,7 @@ void MainWindow::initPage1()
 
     connect(ui->btn_importSCD, &QPushButton::clicked, this, [=](){
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择SCD文件"), lastDir, "SCD文件(*.scd);(*.SCD)");
+        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择SCD文件"), lastDir, "SCD文件(*.scd *.SCD)");
         if(!QFileInfo(selectedFile).isFile()){
             // QMessageBox::warning(this, "提示", "请选择有效的SCD文件！");
             ui->lbl_isimport_scd->setText("未导入SCD文件");
@@ -281,7 +300,14 @@ void MainWindow::initPage1()
 
                 // 根据最终导入的 IED 更新 61850 页面 SCD 信息
                 m_page61850->setSCDInfo(selectedFile);
-                
+
+                // 保存文件路径到数据库
+                DBManager::instance().saveImportedFiles({
+                    ui->lbl_substation->text(),
+                    m_selected_SCDFile, m_selected_CIMEFile,
+                    m_selected_ExcelFile, m_selected_RCDFile
+                });
+
                 // 给netbridge发送scd路径，让其去解析
                 QJsonObject json;
                 json["filePath"] = selectedFile;
@@ -307,8 +333,12 @@ void MainWindow::initPage1()
     });
 
     connect(ui->btn_importRCD, &QPushButton::clicked, this, [=](){
+        if (m_selected_SCDFile.isEmpty()) {
+            QMessageBox::warning(this, "提示", "请先导入SCD文件！");
+            return;
+        }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择RCD文件"), lastDir, "RCD文件(*.rcd);(*.RCD)");
+        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择RCD文件"), lastDir, "RCD文件(*.rcd *.RCD)");
         if(!QFileInfo(selectedFile).isFile()){
             // QMessageBox::warning(this, "提示", "请选择有效的RCD文件！");
             ui->lbl_isimport_rcd->setText("未导入RCD文件");
@@ -323,8 +353,12 @@ void MainWindow::initPage1()
 
         m_selected_RCDFile = selectedFile;
         this->refreshSimuTable();
-
         ui->lbl_isimport_rcd->setText("当前已导入");
+        DBManager::instance().saveImportedFiles({
+            ui->lbl_substation->text(),
+            m_selected_SCDFile, m_selected_CIMEFile,
+            m_selected_ExcelFile, m_selected_RCDFile
+        });
         ui->lbl_isimport_rcd->setToolTip(selectedFile);
         QMessageBox::information(this, "提示", "RCD文件导入成功！");
         QFileInfo info(selectedFile);

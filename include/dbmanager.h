@@ -11,6 +11,14 @@ struct UserInfo {
     QString role;
 };
 
+struct ImportedFiles {
+    QString substationName;
+    QString scdPath;
+    QString cimePath;
+    QString excelPath;
+    QString rcdPath;
+};
+
 class DBManager
 {
 public:
@@ -23,6 +31,9 @@ public:
     bool addUser(const QString &username, const QString &password, const QString &role);
     bool deleteUser(int userId);
     QVector<UserInfo> getAllUsers();
+
+    bool saveImportedFiles(const ImportedFiles &files);
+    ImportedFiles loadImportedFiles(const QString &substationName);
 
 private:
     DBManager() = default;

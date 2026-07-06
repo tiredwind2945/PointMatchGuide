@@ -48,7 +48,8 @@ void DBManager::close()
 void DBManager::createTables()
 {
     QSqlQuery query(m_db);
-    const QString sql = R"(
+
+    const QString sqlUsers = R"(
         CREATE TABLE IF NOT EXISTS users (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             username    TEXT NOT NULL UNIQUE,
@@ -57,8 +58,23 @@ void DBManager::createTables()
             created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     )";
-    if (!query.exec(sql)) {
-        qCritical() << "Create table failed:" << query.lastError().text();
+    if (!query.exec(sqlUsers)) {
+        qCritical() << "Create users table failed:" << query.lastError().text();
+    }
+
+    const QString sqlFiles = R"(
+        CREATE TABLE IF NOT EXISTS imported_files (
+            substation_name TEXT PRIMARY KEY,
+            scd_path   TEXT,
+            cime_path  TEXT,
+            excel_path TEXT,
+            rcd_path   TEXT,
+            created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    )";
+    if (!query.exec(sqlFiles)) {
+        qCritical() << "Create imported_files table failed:" << query.lastError().text();
     }
 }
 
@@ -151,4 +167,48 @@ QVector<UserInfo> DBManager::getAllUsers()
         users.append(u);
     }
     return users;
+}
+
+bool DBManager::saveImportedFiles(const ImportedFiles &files)
+{
+    QSqlQuery query(m_db);
+    query.prepare(R"(
+        INSERT INTO imported_files (substation_name, scd_path, cime_path, excel_path, rcd_path, updated_at)
+        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(substation_name) DO UPDATE SET
+            scd_path   = excluded.scd_path,
+            cime_path  = excluded.cime_path,
+            excel_path = excluded.excel_path,
+            rcd_path   = excluded.rcd_path,
+            updated_at = CURRENT_TIMESTAMP
+    )");
+    query.addBindValue(files.substationName);
+    query.addBindValue(files.scdPath);
+    query.addBindValue(files.cimePath);
+    query.addBindValue(files.excelPath);
+    query.addBindValue(files.rcdPath);
+
+    if (!query.exec()) {
+        qWarning() << "Save imported files failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+ImportedFiles DBManager::loadImportedFiles(const QString &substationName)
+{
+    ImportedFiles files;
+    files.substationName = substationName;
+
+    QSqlQuery query(m_db);
+    query.prepare("SELECT scd_path, cime_path, excel_path, rcd_path FROM imported_files WHERE substation_name = ?");
+    query.addBindValue(substationName);
+
+    if (query.exec() && query.next()) {
+        files.scdPath   = query.value(0).toString();
+        files.cimePath  = query.value(1).toString();
+        files.excelPath = query.value(2).toString();
+        files.rcdPath   = query.value(3).toString();
+    }
+    return files;
 }

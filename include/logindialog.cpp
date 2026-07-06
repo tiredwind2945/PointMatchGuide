@@ -54,18 +54,12 @@ LoginDialog::LoginDialog(QWidget *parent)
     auto *loginBtn = new QPushButton("登  录");
     loginBtn->setFixedWidth(100);
     loginBtn->setDefault(true);
-    loginBtn->setStyleSheet(
-        "QPushButton { background-color: #2f6db5; color: white; border: none;"
-        "  border-radius: 6px; padding: 8px 16px; font-weight: bold; }"
-        "QPushButton:hover { background-color: #3f82d9; }");
+    loginBtn->setObjectName("loginBtn");
     btnLayout->addWidget(loginBtn);
 
     auto *cancelBtn = new QPushButton("取  消");
     cancelBtn->setFixedWidth(100);
-    cancelBtn->setStyleSheet(
-        "QPushButton { background-color: #555; color: white; border: none;"
-        "  border-radius: 6px; padding: 8px 16px; }"
-        "QPushButton:hover { background-color: #777; }");
+    cancelBtn->setObjectName("cancelBtn");
     btnLayout->addWidget(cancelBtn);
 
     btnLayout->addStretch();

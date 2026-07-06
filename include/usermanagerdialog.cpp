@@ -40,24 +40,15 @@ UserManagerDialog::UserManagerDialog(QWidget *parent)
     btnLayout->addStretch();
 
     m_btnAdd = new QPushButton("新增用户");
-    m_btnAdd->setStyleSheet(
-        "QPushButton { background-color: #2ecc71; color: white; border: none;"
-        "  border-radius: 6px; padding: 8px 16px; font-weight: bold; min-width: 80px; }"
-        "QPushButton:hover { background-color: #27ae60; }");
+    m_btnAdd->setObjectName("addUserBtn");
     btnLayout->addWidget(m_btnAdd);
 
     m_btnDelete = new QPushButton("删除用户");
-    m_btnDelete->setStyleSheet(
-        "QPushButton { background-color: #e74c3c; color: white; border: none;"
-        "  border-radius: 6px; padding: 8px 16px; font-weight: bold; min-width: 80px; }"
-        "QPushButton:hover { background-color: #c0392b; }");
+    m_btnDelete->setObjectName("deleteUserBtn");
     btnLayout->addWidget(m_btnDelete);
 
     auto *closeBtn = new QPushButton("关  闭");
-    closeBtn->setStyleSheet(
-        "QPushButton { background-color: #555; color: white; border: none;"
-        "  border-radius: 6px; padding: 8px 16px; min-width: 80px; }"
-        "QPushButton:hover { background-color: #777; }");
+    closeBtn->setObjectName("cancelBtn");
     btnLayout->addWidget(closeBtn);
 
     btnLayout->addStretch();

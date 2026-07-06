@@ -156,6 +156,154 @@
       </property>
       <layout class="QVBoxLayout" name="verticalLayout_3">
        <item>
+        <widget class="QFrame" name="scdFrame">
+         <layout class="QVBoxLayout" name="scdVBox">
+          <item>
+           <layout class="QHBoxLayout" name="_13">
+            <item>
+             <widget class="QLabel" name="scdLabel">
+              <property name="text">
+               <string>SCD文件:</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_importSCD">
+              <property name="minimumSize">
+               <size>
+                <width>0</width>
+                <height>36</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>导入</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_viewSCD">
+              <property name="minimumSize">
+               <size>
+                <width>0</width>
+                <height>36</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>查看</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="label_2">
+              <property name="text">
+               <string/>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="label_3">
+              <property name="text">
+               <string/>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_isimport_scd">
+              <property name="text">
+               <string>当前未导入</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <widget class="QLabel" name="scdDesc">
+            <property name="text">
+             <string>变电站配置描述文件，描述所有IED的实例配置和通讯参数、IED之间的通讯配置以及变电站一次系统结构</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QFrame" name="rcdFrame">
+         <layout class="QVBoxLayout" name="rcdVBox">
+          <item>
+           <layout class="QHBoxLayout" name="_12">
+            <item>
+             <widget class="QLabel" name="rcdLabel">
+              <property name="text">
+               <string>RCD文件:</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_importRCD">
+              <property name="minimumSize">
+               <size>
+                <width>0</width>
+                <height>36</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>导入</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_viewRCD">
+              <property name="minimumSize">
+               <size>
+                <width>0</width>
+                <height>36</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>查看</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="label_6">
+              <property name="text">
+               <string/>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="label_5">
+              <property name="text">
+               <string/>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_isimport_rcd">
+              <property name="text">
+               <string>当前未导入</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <widget class="QLabel" name="rcdDesc">
+            <property name="text">
+             <string>变电站网关机(远动机)配置文件，描述站内设备模型、通信配置、61850 数据对象 </string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <widget class="QFrame" name="xlsxFrame">
          <layout class="QVBoxLayout" name="designVBox_2">
           <item>
@@ -294,154 +442,6 @@
            <widget class="QLabel" name="designDesc">
             <property name="text">
              <string>CIME 文件是电力自动化系统中用于汇总和定义全站测控点信息的点表文件，用于实现设备数据模型与后台监控、规约通信及数据库之间的统一映射。</string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QFrame" name="scdFrame">
-         <layout class="QVBoxLayout" name="scdVBox">
-          <item>
-           <layout class="QHBoxLayout" name="_13">
-            <item>
-             <widget class="QLabel" name="scdLabel">
-              <property name="text">
-               <string>SCD文件:</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_importSCD">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>导入</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_viewSCD">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>查看</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_2">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_3">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="lbl_isimport_scd">
-              <property name="text">
-               <string>当前未导入</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <widget class="QLabel" name="scdDesc">
-            <property name="text">
-             <string>变电站配置描述文件，描述所有IED的实例配置和通讯参数、IED之间的通讯配置以及变电站一次系统结构，由系统集成商完成。</string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QFrame" name="rcdFrame">
-         <layout class="QVBoxLayout" name="rcdVBox">
-          <item>
-           <layout class="QHBoxLayout" name="_12">
-            <item>
-             <widget class="QLabel" name="rcdLabel">
-              <property name="text">
-               <string>RCD文件:</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_importRCD">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>导入</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_viewRCD">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>查看</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_6">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_5">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="lbl_isimport_rcd">
-              <property name="text">
-               <string>当前未导入</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <widget class="QLabel" name="rcdDesc">
-            <property name="text">
-             <string>变电站网关机(远动机)配置文件，请联系站端后台人员获取(先导入SCD文件)。</string>
             </property>
             <property name="wordWrap">
              <bool>true</bool>
