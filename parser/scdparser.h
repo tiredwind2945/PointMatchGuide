@@ -97,8 +97,6 @@ struct PointRow
 };
 
 
-class ScdParser
-{
 struct ScdValidationItem {
     enum Severity { Info, Warning, Error };
     Severity severity;

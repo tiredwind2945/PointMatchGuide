@@ -255,7 +255,7 @@ void MainWindow::initPage1()
                     Page_ImportSCD dlg(m_importedIedItems, this);
                     if (dlg.exec() == QDialog::Accepted) {
                         QList<QStandardItem*> selected = dlg.selectedItems();
-                        QSet<QStandardItem*> selectedSet = QSet<QStandardItem*>::fromList(selected);
+                        QSet<QStandardItem*> selectedSet(selected.begin(), selected.end());
 
                         // 把选中的 IED 添加到 61850 页面
                         for (QStandardItem *item : selected) {
