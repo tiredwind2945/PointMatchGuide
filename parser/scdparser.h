@@ -99,6 +99,14 @@ struct PointRow
 
 class ScdParser
 {
+struct ScdValidationItem {
+    enum Severity { Info, Warning, Error };
+    Severity severity;
+    QString message;
+};
+
+class ScdParser
+{
 public:
     ScdParser();
     ~ScdParser();
@@ -108,6 +116,9 @@ public:
 
     QVector<SubstationInfo> getSubstations() const { return m_substations; }
     const QVector<IEDInfo>& getIED() const { return m_ieds; }
+
+    // 详细校验：parse 后调用，返回所有发现的问题（含 Info/Warning/Error）
+    QVector<ScdValidationItem> validate() const;
 
 private:
     void parseSubStation();

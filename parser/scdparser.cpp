@@ -300,6 +300,117 @@ void ScdParser::parsePoint()
     }
 }
 
+QVector<ScdValidationItem> ScdParser::validate() const
+{
+    QVector<ScdValidationItem> items;
+    auto add = [&](ScdValidationItem::Severity s, const QString &msg) {
+        items.append({s, msg});
+    };
+
+    // 1. Header
+    QDomElement root = m_doc.documentElement();
+    QDomElement header = root.firstChildElement("Header");
+    if (header.isNull()) {
+        add(ScdValidationItem::Warning, "SCD 文件缺少 <Header> 元素，文件可能不完整");
+    } else {
+        QString hdrVer = header.attribute("version");
+        QString hdrRev = header.attribute("revision");
+        QString hdrTool = header.attribute("toolID");
+        add(ScdValidationItem::Info,
+            QString("Header: version=%1, revision=%2, tool=%3")
+                .arg(hdrVer.isEmpty() ? "?" : hdrVer,
+                     hdrRev.isEmpty() ? "?" : hdrRev,
+                     hdrTool.isEmpty() ? "?" : hdrTool));
+    }
+
+    // 2. Substation
+    if (m_substations.isEmpty()) {
+        add(ScdValidationItem::Warning, "未找到 <Substation> 节点（IED-only 工程可忽略）");
+    } else {
+        add(ScdValidationItem::Info,
+            QString("共 %1 个厂站").arg(m_substations.size()));
+        for (const auto &sub : m_substations) {
+            if (sub.name.isEmpty() || sub.name == "UNKNOWN_STATION")
+                add(ScdValidationItem::Warning, "厂站名称为空，使用 Header.Text 作为默认名称");
+        }
+    }
+
+    // 3. IED
+    if (m_ieds.isEmpty()) {
+        add(ScdValidationItem::Error, "SCD 文件中未找到任何 <IED>，无法导入");
+        return items;
+    }
+    add(ScdValidationItem::Info, QString("共 %1 个 IED").arg(m_ieds.size()));
+
+    int iedWithoutAp = 0, iedWithoutPoint = 0, iedTotal = 0;
+    for (const auto &ied : m_ieds) {
+        iedTotal++;
+        if (ied.name.isEmpty()) {
+            add(ScdValidationItem::Error, "存在名称为空的 IED");
+            continue;
+        }
+        if (ied.accessPoints.isEmpty()) {
+            iedWithoutAp++;
+            add(ScdValidationItem::Warning,
+                QString("IED \"%1\" 没有 <AccessPoint>，无法连接").arg(ied.name));
+        } else {
+            int apWithIp = 0;
+            for (const auto &ap : ied.accessPoints) {
+                if (!ap.ip.isEmpty()) apWithIp++;
+            }
+            if (apWithIp == 0 && !ied.accessPoints.isEmpty()) {
+                add(ScdValidationItem::Warning,
+                    QString("IED \"%1\" 的 AccessPoint 均未配置 IP 地址，请检查通信配置")
+                        .arg(ied.name));
+            }
+        }
+        if (ied.points.isEmpty()) {
+            iedWithoutPoint++;
+            add(ScdValidationItem::Warning,
+                QString("IED \"%1\" 未解析出任何点位（无 DataSet/FCDA 或未选中）")
+                    .arg(ied.name));
+        } else {
+            int yx = 0, yc = 0, other = 0;
+            for (const auto &pt : ied.points) {
+                if (pt.fc == "ST") yx++;
+                else if (pt.fc == "MX") yc++;
+                else other++;
+            }
+            add(ScdValidationItem::Info,
+                QString("IED \"%1\": %2 个点（遥信 %3, 遥测 %4, 其他 %5）")
+                    .arg(ied.name).arg(ied.points.size()).arg(yx).arg(yc).arg(other));
+        }
+    }
+
+    if (iedWithoutAp > 0) {
+        add(ScdValidationItem::Warning,
+            QString("%1/%2 个 IED 没有 AccessPoint").arg(iedWithoutAp).arg(iedTotal));
+    }
+
+    // 4. Communication
+    QDomNodeList capNodes = m_doc.elementsByTagName("ConnectedAP");
+    if (capNodes.isEmpty()) {
+        add(ScdValidationItem::Warning, "未找到 <Communication>/<ConnectedAP>，通信配置可能缺失");
+    } else {
+        add(ScdValidationItem::Info,
+            QString("共 %1 个 ConnectedAP 条目").arg(capNodes.size()));
+    }
+
+    // 5. DataTypeTemplates
+    QDomNodeList lnodeTypes = m_doc.elementsByTagName("LNodeType");
+    QDomNodeList doTypes = m_doc.elementsByTagName("DOType");
+    QDomNodeList daTypes = m_doc.elementsByTagName("DAType");
+    add(ScdValidationItem::Info,
+        QString("数据类型模板: %1 LNodeType, %2 DOType, %3 DAType")
+            .arg(lnodeTypes.size()).arg(doTypes.size()).arg(daTypes.size()));
+
+    if (lnodeTypes.isEmpty() && doTypes.isEmpty()) {
+        add(ScdValidationItem::Warning, "缺少 <DataTypeTemplates>，点类型可能无法解析");
+    }
+
+    return items;
+}
+
 void ScdParser::parseCommunication()
 {
     // 建立 AccessPoint 快速索引: (iedName, apName) → AccessPointInfo*

@@ -196,13 +196,57 @@ void MainWindow::initPage1()
             ui->lbl_substation->setText(name);
         });
 
+        // 校验结果暂存（在 finished 中统一显示）
+        QVector<ScdValidationItem> validationItems;
+        connect(worker, &ScdWorker::validationResult, this, [&](QVector<ScdValidationItem> items) {
+            validationItems = items;
+        });
+
         // 6. 完成处理
         connect(worker, &ScdWorker::finished, this, [=](bool ok, const QString& err) {
             progress->close();
             if (ok) {
                 ui->lbl_isimport_scd->setText("当前已导入");
                 ui->lbl_isimport_scd->setToolTip(selectedFile);
-                QMessageBox::information(this, "提示", "SCD文件导入成功！");
+
+                // 显示校验结果摘要
+                if (!validationItems.isEmpty()) {
+                    int errors = 0, warnings = 0, infos = 0;
+                    QStringList errorMsgs, warnMsgs, infoMsgs;
+                    for (const auto &v : validationItems) {
+                        if (v.severity == ScdValidationItem::Error)   { errors++; errorMsgs.append(v.message); }
+                        else if (v.severity == ScdValidationItem::Warning) { warnings++; warnMsgs.append(v.message); }
+                        else { infos++; infoMsgs.append(v.message); }
+                    }
+
+                    QString summary;
+                    summary += QString("SCD 文件解析完成，共 %1 条校验结果：\n\n").arg(validationItems.size());
+
+                    if (infoMsgs.size() > 0)
+                        summary += "ℹ️ 信息 (" + QString::number(infoMsgs.size()) + "条):\n  " + infoMsgs.join("\n  ") + "\n\n";
+                    if (warnMsgs.size() > 0)
+                        summary += "⚠️ 警告 (" + QString::number(warnMsgs.size()) + "条):\n  " + warnMsgs.join("\n  ") + "\n\n";
+                    if (errorMsgs.size() > 0)
+                        summary += "❌ 错误 (" + QString::number(errorMsgs.size()) + "条):\n  " + errorMsgs.join("\n  ") + "\n\n";
+
+                    summary += "是否继续导入？";
+                    auto ret = QMessageBox::question(this, "SCD 校验结果", summary,
+                                                     QMessageBox::Yes | QMessageBox::No);
+                    if (ret == QMessageBox::No) {
+                        // 用户取消导入
+                        ui->lbl_isimport_scd->setText("未导入SCD文件");
+                        ui->lbl_isimport_scd->setToolTip("");
+                        m_selected_SCDFile.clear();
+                        // 清理 IED 列表
+                        for (QStandardItem *item : qAsConst(m_importedIedItems))
+                            delete item;
+                        m_importedIedItems.clear();
+                        progress->close();
+                        thread->quit();
+                        return;
+                    }
+                }
+
                 QFileInfo info(selectedFile);
                 QSettings().setValue("LastOpenDir", info.absolutePath());
 

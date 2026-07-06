@@ -17,6 +17,7 @@ signals:
 
     void appendIED(QStandardItem *tree_item);
     void sendSubstationName(const QString &name);
+    void validationResult(QVector<ScdValidationItem> items);
 
 public slots:
     void process() {
@@ -73,6 +74,11 @@ public slots:
             tree_item->setData(data_map);
             emit appendIED(tree_item);
         }
+
+        // 详细校验
+        emit progressText("正在校验 SCD 内容...");
+        auto validationItems = parser.validate();
+        emit validationResult(validationItems);
 
         emit progressText("解析完成");
         emit finished(true, "");
