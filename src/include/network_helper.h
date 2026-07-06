@@ -1,0 +1,478 @@
+#pragma once
+
+#include <QStringList>
+#include <QDir>
+#include <QFileInfoList>
+#include <QFile>
+#include <QTextStream>
+#include <QProcess>
+#include <QHostAddress>
+#include <QDebug>
+#include <qglobal.h>
+#include <thread>
+#include <chrono>
+#include <QRegularExpression>
+
+namespace WISCOM::NETWORK
+{
+    // 结构体定义 ------------------------------------------------------------------
+    struct OsInfo {
+        QString id;          // debian / ubuntu / kylin
+        QString versionId;   // 8 / 20.04 / V3.4
+        QString name;        // Debian GNU/Linux / Ubuntu / Kylin OS
+    };
+    struct NetcardInfo {
+        QString ip;
+        QString netmask;
+        QString gateway;
+        bool valid = false;
+    };
+    // endl 结构体定义 -------------------------------------------------------------
+
+    inline OsInfo getOSInfo() {
+        OsInfo info;
+        QFile file("/etc/os-release");
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            return info;
+
+        QTextStream in(&file);
+        while (!in.atEnd()) {
+            QString line = in.readLine().trimmed();
+            if (line.startsWith("#") || !line.contains("="))
+                continue;
+
+            QStringList parts = line.split("=", Qt::KeepEmptyParts);
+            QString key = parts[0];
+            QString value = parts[1].remove("\"");
+
+            if (key == "ID")
+                info.id = value;
+            else if (key == "VERSION_ID")
+                info.versionId = value;
+            else if (key == "NAME")
+                info.name = value;
+        }
+        return info;
+    }
+
+    inline QStringList getAllNetworkCards() {
+        QStringList netcards;
+#ifdef Q_OS_LINUX
+        QDir dir("/sys/class/net");
+        if (!dir.exists())
+            return netcards;
+
+        QFileInfoList list = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+        for (const QFileInfo &info : list) {
+            QString name = info.fileName();
+            if (name != "lo")
+                netcards << name;
+        }
+#endif
+        return netcards;
+    }
+
+    inline bool restartInterface(const QString &iface){
+        QProcess downProc;
+        downProc.start("ifdown", {iface});
+        downProc.waitForFinished(10000);
+        // 注意：有时 ifdown 返回非0也不影响 ifup，可视情况忽略
+        if (downProc.exitCode() != 0) {
+            qWarning() << "ifdown exit code:" << downProc.exitCode()
+                       << downProc.readAllStandardError().trimmed();
+        }
+
+        // 等3秒，确保网卡完全关闭
+        std::this_thread::sleep_for(std::chrono::seconds(3));
+
+        QProcess upProc;
+        upProc.start("ifup", {iface});
+        upProc.waitForFinished(10000);
+        if (upProc.exitCode() != 0) {
+            qWarning() << "Failed to bring up interface" << iface
+                       << upProc.readAllStandardError().trimmed();
+            return false;
+        }
+
+        qDebug() << "Interface" << iface << "restarted successfully";
+        return true;
+    }
+
+    inline bool ipExists(const QString &iface, const QString &ip){
+        QProcess proc;
+        proc.start("ip", {"addr", "show", "dev", iface});
+        proc.waitForFinished();
+        QString out = proc.readAllStandardOutput();
+        return out.contains(ip);
+    }
+
+    inline bool isGatewayMatchIp(const QString &ipStr, const QString &gatewayStr){
+        QStringList ipParts = ipStr.split('.');
+        QStringList gwParts = gatewayStr.split('.');
+
+        if(ipParts.size() != 4 || gwParts.size() != 4)
+            return false;
+
+        // 只比较前三段
+        for(int i = 0; i < 3; ++i) {
+            if(ipParts[i] != gwParts[i])
+                return false;
+        }
+        return true;
+    }
+
+    // 把 CIDR 前缀长度（如 24）转换成点分十进制子网掩码
+    inline QString cidrToNetmask(int cidr) {
+        if (cidr < 0 || cidr > 32)
+            return QString();
+
+        quint32 mask = cidr == 0 ? 0 : (~0u << (32 - cidr));
+        return QString("%1.%2.%3.%4")
+                .arg((mask >> 24) & 0xFF)
+                .arg((mask >> 16) & 0xFF)
+                .arg((mask >> 8) & 0xFF)
+                .arg(mask & 0xFF);
+    }
+    // 把点分十进制子网掩码（如 255.255.255.0）转换成 CIDR 前缀长度（如 24）
+    inline int netmaskToCidr(const QString &netmask){
+        QHostAddress addr;
+        if (!addr.setAddress(netmask))
+            return -1;
+
+        quint32 mask = addr.toIPv4Address();
+
+        quint32 inv = ~mask;
+        if ((inv & (inv + 1)) != 0)
+            return -1;
+
+        return __builtin_popcount(mask); // GCC / Clang
+    }
+   
+    inline NetcardInfo getNetcardInfoByName(const QString &netcard) {
+        NetcardInfo info;
+
+        QProcess proc;
+        proc.start("nmcli", QStringList()
+                << "device"
+                << "show"
+                << netcard);
+
+        if (!proc.waitForFinished(3000))
+            return info;
+
+        QString output = proc.readAllStandardOutput();
+
+        QString ipWithCidr;
+        for (const QString &line : output.split('\n')) {
+            QString trimmed = line.trimmed();
+
+            if (trimmed.startsWith("IP4.ADDRESS")) {
+                // 可能是 IP4.ADDRESS[1]:192.168.1.101/24
+                ipWithCidr = trimmed.section(':', 1).trimmed();
+            }
+            else if (trimmed.startsWith("IP4.GATEWAY")) {
+                info.gateway = trimmed.section(':', 1).trimmed();
+            }
+        }
+
+        if (ipWithCidr.isEmpty())
+            return info;
+
+        QStringList parts = ipWithCidr.split('/');
+        if (parts.size() != 2)
+            return info;
+
+        info.ip = parts[0];
+        info.netmask = cidrToNetmask(parts[1].toInt());
+        info.valid = true;
+
+        return info;
+    }
+
+    // nmcli中根据网卡名获取实际的连接名称
+    inline QString getNmConnectionName(const QString &iface){
+        QProcess proc;
+
+        // 优先找活动连接
+        proc.start("nmcli", {"-t", "-f", "NAME,DEVICE", "connection", "show", "--active"});
+        proc.waitForFinished();
+        QString out = proc.readAllStandardOutput();
+        for (const QString &line : out.split('\n')) {
+            QStringList parts = line.split(':');
+            if (parts.size() == 2 && parts[1] == iface)
+                return parts[0];
+        }
+
+        // 再找所有连接
+        proc.start("nmcli", {"-t", "-f", "NAME,DEVICE", "connection", "show"});
+        proc.waitForFinished();
+        out = proc.readAllStandardOutput();
+        for (const QString &line : out.split('\n')) {
+            QStringList parts = line.split(':');
+            if (parts.size() == 2 && parts[1] == iface)
+                return parts[0];
+        }
+
+        return QString();
+    }
+
+
+    // Linx 6.0.80网络设置 --------------------------------------------------------------
+    inline bool updateInterfacesFile(const QString &iface, const QString &newConfig)
+    {
+        QString filename = "/etc/network/interfaces";
+
+        QFile file(filename);
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            return false;
+        }
+
+        QString content = file.readAll();
+        file.close();
+
+        // 删除旧的 iface 配置块
+        QRegularExpression blockRegex(
+            QString(R"(auto\s+%1\s+[\s\S]*?(?=(\nauto\s+\w+)|\Z))")
+            .arg(iface)
+        );
+
+        content.replace(blockRegex, "");
+        // 清理可能产生的多余空行
+        content.replace(QRegularExpression("\n{3,}"), "\n\n");
+
+        // 写回文件
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+            return false;
+        }
+
+        QTextStream out(&file);
+        out << content.trimmed() << "\n\n";
+        out << newConfig;
+
+        file.close();
+        return true;
+    }
+
+    inline bool setNetConfig_Linx(const QString &netcard,
+                               const QStringList &ips,
+                               const QString &netmask,
+                               const QString &gateway = "")
+    {
+        if (ips.isEmpty())
+            return false;
+
+        QString config;
+
+        config += "# network interface config\n";
+
+        config += QString("auto %1\n").arg(netcard);
+        config += QString("iface %1 inet static\n").arg(netcard);
+        config += QString("    address %1\n").arg(ips.first());
+        config += QString("    netmask %1\n").arg(netmask);
+
+        if (!gateway.isEmpty()) {
+            if (isGatewayMatchIp(ips.first(), gateway))
+                config += QString("    gateway %1\n").arg(gateway);
+        }
+
+        config += "\n";
+
+        for (int i = 1; i < ips.size(); ++i) {
+            QString alias = QString("%1:%2").arg(netcard).arg(i);
+
+            config += QString("auto %1\n").arg(alias);
+            config += QString("iface %1 inet static\n").arg(alias);
+            config += QString("    address %1\n").arg(ips[i]);
+            config += QString("    netmask %1\n\n").arg(netmask);
+        }
+
+        return updateInterfacesFile(netcard, config) &&
+            restartInterface(netcard);
+    }
+
+    inline bool setDHCPDebian8(const QString &iface) {
+        QString filename = "/etc/network/interfaces";
+        QFile file(filename);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+            qWarning() << "Cannot open interfaces file for writing";
+            return false;
+        }
+
+        QTextStream out(&file);
+        out << "# loopback interface\n";
+        out << "auto lo\n";
+        out << "iface lo inet loopback\n\n";
+
+        // 写 DHCP
+        out << QString("auto %1\n").arg(iface);
+        out << QString("iface %1 inet dhcp\n").arg(iface);
+        out << "\n";
+
+        file.close();
+        return restartInterface(iface);
+    }
+
+    // 银河麒麟 V10 网络设置 --------------------------------------------------------------
+    inline bool setNetConfig_Kylin(const QString &netcard, const QStringList &ips, const QString &netmask, const QString &gateway, QString *errorMsg) {
+        auto fail = [&](const QString &msg) {
+            if (errorMsg) *errorMsg = msg;
+            qWarning() << msg;
+            return false;
+        };
+
+        if (ips.isEmpty()) return fail("IP 列表为空");
+
+        int cidr = netmaskToCidr(netmask);
+        if (cidr <= 0) return fail("子网掩码不合法");
+
+        QString conn = getNmConnectionName(netcard);
+        if (conn.isEmpty()) return fail("未找到 NM 连接对应网卡");
+
+        QProcess proc;
+        // proc.start("rm", QStringList() << "-rf" << "/var/lib/NetworkManager/*");
+        // if(!proc.waitForFinished()) {
+        //     qDebug() << "Failed to remove NetworkManager cache";
+        //     return false;
+        // }
+
+        auto runNmcli = [&](const QStringList &args) -> bool {
+            proc.start("nmcli", args);
+            if (!proc.waitForFinished(10000)) return fail("nmcli 执行超时");
+            if (proc.exitCode() != 0)
+                return fail(proc.readAllStandardError().trimmed());
+            return true;
+        };
+
+        // 设置主 IP
+        // 组主 IP
+        QString mainAddr = ips.first().trimmed() + "/" + QString::number(cidr);
+        QString gw = gateway.trimmed();   // 可以是空字符串
+        if(!isGatewayMatchIp(ips.first().trimmed(), gw))
+            gw = "";
+
+        // 一次性设置 method + address + gateway（关键）
+        if (!runNmcli({
+                "connection", "modify", conn,
+                "ipv4.method", "manual",
+                "ipv4.addresses", mainAddr,
+                "ipv4.gateway", gw
+            }))
+            return false;
+
+        // 设置网关（空字符串也可以）
+        if (!runNmcli({"connection", "modify", conn, "ipv4.gateway", gw}))
+            return false;
+
+        // 重启连接
+        if (!runNmcli({"connection", "down", conn})) return false;
+        if (!runNmcli({"connection", "up", conn})) return false;
+
+        // 添加 secondary IP
+        for (int i = 1; i < ips.size(); ++i) {
+            QString ipStr = ips[i].trimmed();
+            if (ipExists(netcard, ipStr)) continue; // 已存在跳过
+            QString addr = ipStr + "/" + QString::number(cidr);
+            QProcess ipProc;
+            ipProc.start("ip", {"addr", "add", addr, "dev", netcard});
+            ipProc.waitForFinished(10000);
+            if (ipProc.exitCode() != 0)
+                return fail("添加 secondary IP 失败: " + addr + " - " + ipProc.readAllStandardError().trimmed());
+        }
+
+        return true;
+    }
+
+    inline bool setDHCPKylinV10(const QString &netcard){
+        QString conn = getNmConnectionName(netcard);
+        if (conn.isEmpty())
+            return false;
+
+        QProcess proc;
+        auto runNmcli = [&](const QStringList &args) -> bool {
+            proc.start("nmcli", args);
+            if (!proc.waitForFinished(10000))
+                return false;
+            if (proc.exitCode() != 0) {
+                qWarning() << proc.readAllStandardError().trimmed();
+                return false;
+            }
+            return true;
+        };
+
+        // 切换为 DHCP
+        if (!runNmcli({"connection", "modify", conn,
+                    "ipv4.method", "auto"}))
+            return false;
+
+        // 清空静态配置（关键）
+        if (!runNmcli({"connection", "modify", conn, "ipv4.addresses", ""}))
+            return false;
+
+        if (!runNmcli({"connection", "modify", conn, "ipv4.gateway", ""}))
+            return false;
+
+        // 重启连接
+        if (!runNmcli({"connection", "down", conn}))
+            return false;
+
+        if (!runNmcli({"connection", "up", conn}))
+            return false;
+
+        return true;
+    }
+
+
+    // Ubuntu 20.04 网络设置 --------------------------------------------------------------
+    inline bool setNetConfig_Ubuntu(const QString &netcard, const QString &ip, const QString &netmask, const QString &gateway) {
+        // 1. 掩码转 CIDR
+        int cidr = netmaskToCidr(netmask);
+        if (cidr <= 0) {
+            qWarning() << "Invalid netmask:" << netmask;
+            return false;
+        }
+
+        // 2. netplan 文件路径（建议统一一个）
+        QString netplanFile = "/etc/netplan/01-netcfg.yaml";
+
+        // 3. 生成 YAML 内容
+        QString content;
+        content += "network:\n";
+        content += "  version: 2\n";
+        content += "  renderer: networkd\n";
+        content += "  ethernets:\n";
+        content += "    " + netcard + ":\n";
+        content += "      dhcp4: no\n";
+        content += "      addresses:\n";
+        content += "        - " + ip + "/" + QString::number(cidr) + "\n";
+        content += "      gateway4: " + gateway + "\n";
+
+        // 4. 备份原文件
+        if (QFile::exists(netplanFile)) {
+            QFile::copy(netplanFile, netplanFile + ".bak");
+        }
+
+        // 5. 写入文件
+        QFile file(netplanFile);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            qWarning() << "Cannot open netplan file for writing";
+            return false;
+        }
+
+        QTextStream out(&file);
+        out << content;
+        file.close();
+
+        // 6. 应用 netplan
+        QProcess proc;
+        proc.start("netplan", QStringList() << "apply");
+        proc.waitForFinished();
+
+        if (proc.exitCode() != 0) {
+            qWarning() << "Failed to apply netplan:" << proc.readAllStandardError().trimmed();
+            return false;
+        }
+
+        qDebug() << "Netplan applied successfully with content:\n" << content;
+        return true;
+    }
+}

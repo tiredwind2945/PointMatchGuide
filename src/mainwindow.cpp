@@ -1,0 +1,1628 @@
+#include "mainwindow.h"
+#include "./ui_mainwindow.h"
+#include "netbridge_const.h"
+#include "page_61850.h"
+#include "page_importscd.h"
+#include "./include/constexpr_string.h"
+#include "./include/network_helper.h"
+#include "./include/powerdictmanager.h"
+#include "./include/powerpointenginepro.h"
+#include "./include/dbmanager.h"
+#include "./include/usermanagerdialog.h"
+#include "./delegate/flowalarmdelegate.h"
+#include "cimeparser.h"
+#include "rcdparser.h"
+#include "xlsxparser.h"
+#include "netbridge.h"
+#include "scdworker.h"
+
+#include <QCoreApplication>
+#include <QEvent>
+#include <QFileDialog>
+#include <QDateTime>
+#include <QDebug>
+#include <QMessageBox>
+#include <QProcess>
+#include <QRegularExpressionValidator>
+#include <QThread>
+#include <QHostAddress>
+#include <QSettings>
+#include <QFile>
+#include <QDir>
+#include <QFileInfo>
+#include <QtGlobal>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QButtonGroup>
+#include <QLineEdit>
+#include <QList>
+#include <QStandardItemModel>
+#include <QPushButton>
+#include <QSet>
+#include <QProgressDialog>
+#include <unistd.h>
+
+
+MainWindow *MainWindow::mainwindow_pointer = nullptr;
+MainWindow::MainWindow(QWidget *parent)
+    : QWidget(parent)
+    , ui(new Ui::MainWindow)
+{
+    ui->setupUi(this);
+    mainwindow_pointer = this;
+    
+    this->initUI();
+    this->initNetbridge();
+}
+
+MainWindow::~MainWindow()
+{
+    delete m_page61850;
+    delete ui;
+}
+
+void MainWindow::initUI()
+{
+    this->setWindowTitle("自动对点向导");
+    this->setWindowIcon(QIcon(":/resources/appicon.svg"));
+    ui->lbl_logo->setPixmap(QPixmap(":/resources/stategrid_h1_white.svg").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    // temp hide (保留 btn_login 隐藏)
+    ui->btn_login->hide();
+
+    // 用户管理按钮
+    if (ui->btn_manager) {
+        ui->btn_manager->setText("用户管理");
+        ui->btn_manager->show();
+    }
+
+    ui->stepBar->setStepCount(5);
+    ui->stepBar->setStepTitles(QStringList() << "数据导入" << "静态校验" << "通道建立" << "模拟子站" << "查看报告");
+
+    this->initPage1();
+    this->initPage2();
+    this->initPage3();
+    this->initPage4();
+
+    // signal-slot
+    connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openUserManager);
+
+    connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
+        ui->stepBar->setCurrentStep(step);
+        ui->stk_main->setCurrentIndex(step - 1);
+
+        if(step == 2)
+            this->refreshDataVerifyTable();
+        
+        // if(step == 3) {
+        //     this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+        //     this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
+        // }
+    });
+    
+    connect(ui->btn_mainpage, &QPushButton::clicked, this, [=](){
+    });
+}
+
+void MainWindow::initNetbridge()
+{
+    if(m_client == nullptr) {
+        QStringList topics = QStringList() <<  TopicRes_simu104AI_All << TopicRes_simu104AI_ParseRcd << TopicGetAllValRes << TopicParseScdRes << TopicSetDiRes;
+        m_client = new netbridge_client("PointMatchGuide", QUrl(BRIDGE_URL), topics, this);
+        connect(m_client, &netbridge_client::onMessageReceived, this, &MainWindow::slot_messageReceived);
+    }
+}
+
+void MainWindow::initPage1()
+{
+    connect(ui->btn_importExcel, &QPushButton::clicked, this, [=](){
+        if (m_selected_SCDFile.isEmpty()) {
+            QMessageBox::warning(this, "提示", "请先导入SCD文件！");
+            return;
+        }
+        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择EXCEL文件"), lastDir, "EXCEL文件(*.xlsx *.XLSX *.xls *.XLS)");
+        if(!QFileInfo(selectedFile).isFile()) {
+            // QMessageBox::warning(this, "提示", "请选择有效的EXCEL文件！");
+            ui->lbl_isimport_excel->setText("未导入EXCEL文件");
+            ui->lbl_isimport_excel->setToolTip("");
+            return;
+        }
+
+        m_selected_ExcelFile = selectedFile;
+        ui->lbl_isimport_excel->setText("当前已导入");
+        DBManager::instance().saveImportedFiles({
+            ui->lbl_substation->text(),
+            m_selected_SCDFile, m_selected_CIMEFile,
+            m_selected_ExcelFile, m_selected_RCDFile
+        });
+        ui->lbl_isimport_excel->setToolTip(selectedFile);
+        QMessageBox::information(this, "提示", "EXCEL文件导入成功！");
+        QFileInfo info(selectedFile);
+        QSettings().setValue("LastOpenDir", info.absolutePath());
+    });
+    connect(ui->btn_importCIME, &QPushButton::clicked, this, [=](){
+        if (m_selected_SCDFile.isEmpty()) {
+            QMessageBox::warning(this, "提示", "请先导入SCD文件！");
+            return;
+        }
+        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择CIME文件"), lastDir, "CIME点表(*.cime *.CIME)");
+        if(!QFileInfo(selectedFile).isFile()){
+            // QMessageBox::warning(this, "提示", "请选择有效的CIME文件！");
+            ui->lbl_isimport_cime->setText("未导入CIME文件");
+            ui->lbl_isimport_cime->setToolTip("");
+            return;
+        }
+
+        m_selected_CIMEFile = selectedFile;
+        ui->lbl_isimport_cime->setText("当前已导入");
+        DBManager::instance().saveImportedFiles({
+            ui->lbl_substation->text(),
+            m_selected_SCDFile, m_selected_CIMEFile,
+            m_selected_ExcelFile, m_selected_RCDFile
+        });
+        ui->lbl_isimport_cime->setToolTip(selectedFile);
+        QMessageBox::information(this, "提示", "CIME文件导入成功！");
+        QFileInfo info(selectedFile);
+        QSettings().setValue("LastOpenDir", info.absolutePath());
+    });
+
+    connect(ui->btn_importSCD, &QPushButton::clicked, this, [=](){
+        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择SCD文件"), lastDir, "SCD文件(*.scd *.SCD)");
+        if(!QFileInfo(selectedFile).isFile()){
+            // QMessageBox::warning(this, "提示", "请选择有效的SCD文件！");
+            ui->lbl_isimport_scd->setText("未导入SCD文件");
+            ui->lbl_isimport_scd->setToolTip("");
+            return;
+        }
+
+        if (!ScdParser::isValidFile(selectedFile)) {
+            QMessageBox::warning(this, "提示", "选择的文件不是规范的SCD文件！");
+            return;
+        }
+
+        m_selected_SCDFile = selectedFile;
+
+        // 1. 创建进度框
+        QProgressDialog *progress = new QProgressDialog("正在加载SCD文件...", QString(), 0, 0, this);
+        progress->setWindowModality(Qt::WindowModal);
+        progress->setCancelButton(nullptr);   // 不允许取消
+        progress->setMinimumDuration(0);
+        progress->show();
+
+        // 2.创建线程
+        QThread *thread = new QThread(this);
+        ScdWorker* worker = new ScdWorker(selectedFile);
+        worker->moveToThread(thread);
+
+        // 清空上一次导入过程中暂存的 IED
+        m_importedIedItems.clear();
+
+        // 3. 线程启动
+        connect(thread, &QThread::started, worker, &ScdWorker::process);
+
+        // 4. 更新提示文字
+        connect(worker, &ScdWorker::progressText, progress, &QProgressDialog::setLabelText);
+
+        // 5. 数据处理（在工作线程中解析完成后，通过信号把 IED 逐个抛回主线程，这里先暂存，等待用户选择）
+        connect(worker, &ScdWorker::appendIED, this, [=](QStandardItem *tree_item) {
+            m_importedIedItems.append(tree_item);
+        });
+        connect(worker, &ScdWorker::sendSubstationName, this, [=](const QString &name) {
+            // 获取厂站名
+            ui->lbl_substation->setText(name);
+        });
+
+        // 校验结果暂存（在 finished 中统一显示）
+        QVector<ScdValidationItem> validationItems;
+        connect(worker, &ScdWorker::validationResult, this, [&](QVector<ScdValidationItem> items) {
+            validationItems = items;
+        });
+
+        // 6. 完成处理
+        connect(worker, &ScdWorker::finished, this, [=](bool ok, const QString& err) {
+            progress->close();
+            if (ok) {
+                ui->lbl_isimport_scd->setText("当前已导入");
+                ui->lbl_isimport_scd->setToolTip(selectedFile);
+
+                // 显示校验结果摘要
+                if (!validationItems.isEmpty()) {
+                    int errors = 0, warnings = 0, infos = 0;
+                    QStringList errorMsgs, warnMsgs, infoMsgs;
+                    for (const auto &v : validationItems) {
+                        if (v.severity == ScdValidationItem::Error)   { errors++; errorMsgs.append(v.message); }
+                        else if (v.severity == ScdValidationItem::Warning) { warnings++; warnMsgs.append(v.message); }
+                        else { infos++; infoMsgs.append(v.message); }
+                    }
+
+                    QString summary;
+                    summary += QString("SCD 文件解析完成，共 %1 条校验结果：\n\n").arg(validationItems.size());
+
+                    if (infoMsgs.size() > 0)
+                        summary += "ℹ️ 信息 (" + QString::number(infoMsgs.size()) + "条):\n  " + infoMsgs.join("\n  ") + "\n\n";
+                    if (warnMsgs.size() > 0)
+                        summary += "⚠️ 警告 (" + QString::number(warnMsgs.size()) + "条):\n  " + warnMsgs.join("\n  ") + "\n\n";
+                    if (errorMsgs.size() > 0)
+                        summary += "❌ 错误 (" + QString::number(errorMsgs.size()) + "条):\n  " + errorMsgs.join("\n  ") + "\n\n";
+
+                    summary += "是否继续导入？";
+                    auto ret = QMessageBox::question(this, "SCD 校验结果", summary,
+                                                     QMessageBox::Yes | QMessageBox::No);
+                    if (ret == QMessageBox::No) {
+                        // 用户取消导入
+                        ui->lbl_isimport_scd->setText("未导入SCD文件");
+                        ui->lbl_isimport_scd->setToolTip("");
+                        m_selected_SCDFile.clear();
+                        // 清理 IED 列表
+                        for (QStandardItem *item : qAsConst(m_importedIedItems))
+                            delete item;
+                        m_importedIedItems.clear();
+                        progress->close();
+                        thread->quit();
+                        return;
+                    }
+                }
+
+                QFileInfo info(selectedFile);
+                QSettings().setValue("LastOpenDir", info.absolutePath());
+
+                // 弹出 IED 选择界面，由用户决定导入哪些 IED
+                if (!m_importedIedItems.isEmpty()) {
+                    Page_ImportSCD dlg(m_importedIedItems, this);
+                    if (dlg.exec() == QDialog::Accepted) {
+                        QList<QStandardItem*> selected = dlg.selectedItems();
+                        QSet<QStandardItem*> selectedSet(selected.begin(), selected.end());
+
+                        // 把选中的 IED 添加到 61850 页面
+                        for (QStandardItem *item : selected) {
+                            if (item) {
+                                m_page61850->addIEDTreeItem(item);
+                            }
+                        }
+
+                        // 未被选中的 IED 手动释放
+                        for (QStandardItem *item : qAsConst(m_importedIedItems)) {
+                            if (item && !selectedSet.contains(item)) {
+                                delete item;
+                            }
+                        }
+                    } else {
+                        // 取消导入，则释放所有暂存 IED
+                        for (QStandardItem *item : qAsConst(m_importedIedItems)) {
+                            delete item;
+                        }
+                    }
+                    m_importedIedItems.clear();
+                }
+
+                // 根据最终导入的 IED 更新 61850 页面 SCD 信息
+                m_page61850->setSCDInfo(selectedFile);
+
+                // 保存文件路径到数据库
+                DBManager::instance().saveImportedFiles({
+                    ui->lbl_substation->text(),
+                    m_selected_SCDFile, m_selected_CIMEFile,
+                    m_selected_ExcelFile, m_selected_RCDFile
+                });
+
+                // 给netbridge发送scd路径，让其去解析
+                QJsonObject json;
+                json["filePath"] = selectedFile;
+                m_client->publish(TopicParseScd, json);
+            }
+
+            // 如果解析失败，同样需要清理暂存的 IED
+            if (!ok && !m_importedIedItems.isEmpty()) {
+                for (QStandardItem *item : qAsConst(m_importedIedItems)) {
+                    delete item;
+                }
+                m_importedIedItems.clear();
+            }
+
+            thread->quit();
+        });
+
+        // 6. 自动释放
+        connect(worker, &ScdWorker::finished, worker, &QObject::deleteLater);
+        connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+
+        thread->start();
+    });
+
+    connect(ui->btn_importRCD, &QPushButton::clicked, this, [=](){
+        if (m_selected_SCDFile.isEmpty()) {
+            QMessageBox::warning(this, "提示", "请先导入SCD文件！");
+            return;
+        }
+        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择RCD文件"), lastDir, "RCD文件(*.rcd *.RCD)");
+        if(!QFileInfo(selectedFile).isFile()){
+            // QMessageBox::warning(this, "提示", "请选择有效的RCD文件！");
+            ui->lbl_isimport_rcd->setText("未导入RCD文件");
+            ui->lbl_isimport_rcd->setToolTip("");
+            return;
+        }
+
+        if (!RcdParser::isValidFile(selectedFile)) {
+            QMessageBox::warning(this, "提示", "选择的文件不是规范的RCD文件！");
+            return;
+        }
+
+        m_selected_RCDFile = selectedFile;
+        this->refreshSimuTable();
+        ui->lbl_isimport_rcd->setText("当前已导入");
+        DBManager::instance().saveImportedFiles({
+            ui->lbl_substation->text(),
+            m_selected_SCDFile, m_selected_CIMEFile,
+            m_selected_ExcelFile, m_selected_RCDFile
+        });
+        ui->lbl_isimport_rcd->setToolTip(selectedFile);
+        QMessageBox::information(this, "提示", "RCD文件导入成功！");
+        QFileInfo info(selectedFile);
+        QSettings().setValue("LastOpenDir", info.absolutePath());
+    });
+
+    connect(ui->btn_viewExcel, &QPushButton::clicked, this, [=](){
+        if(QFileInfo(m_selected_ExcelFile).isFile()) {
+            QProcess::startDetached("xdg-open", QStringList() << m_selected_ExcelFile);
+        } else {
+            QMessageBox::warning(this, "提示", "未选择EXCEL文件！");
+        }
+    });
+    connect(ui->btn_viewCIME, &QPushButton::clicked, this, [=](){
+        if(QFileInfo(m_selected_CIMEFile).isFile()) {
+            QProcess::startDetached("xdg-open", QStringList() << m_selected_CIMEFile);
+        } else {
+            QMessageBox::warning(this, "提示", "未选择CIME文件！");
+        }
+    });
+    connect(ui->btn_viewSCD, &QPushButton::clicked, this, [=](){
+        if(QFileInfo(m_selected_SCDFile).isFile()) {
+            QProcess::startDetached("xdg-open", QStringList() << m_selected_SCDFile);
+        } else {
+            QMessageBox::warning(this, "提示", "未选择SCD文件！");
+        }
+    });
+    connect(ui->btn_viewRCD, &QPushButton::clicked, this, [=](){
+        if(QFileInfo(m_selected_RCDFile).isFile()) {
+            QProcess::startDetached("xdg-open", QStringList() << m_selected_RCDFile);
+        } else {
+            QMessageBox::warning(this, "提示", "未选择RCD文件！");
+        }
+    });
+}
+
+void MainWindow::initPage2()
+{
+    // 初始化数据校验表格
+    ui->tbw_dataverify->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_DATAVERIFY.size());
+    ui->tbw_dataverify->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_DATAVERIFY);
+    ui->tbw_dataverify->verticalHeader()->setVisible(false);
+    ui->tbw_dataverify->setAlternatingRowColors(true);
+    ui->tbw_dataverify->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tbw_dataverify->setEditTriggers(QAbstractItemView::DoubleClicked);
+    ui->tbw_dataverify->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    ui->tbw_dataverify->horizontalHeader()->setStretchLastSection(true);
+    ui->tbw_dataverify->setEditTriggers(QAbstractItemView::NoEditTriggers); // 整个表格不可编辑
+    // 为告警列设置delegate
+    FlowAlarmDelegate *delegate = new FlowAlarmDelegate(ui->tbw_dataverify);
+    ui->tbw_dataverify->setItemDelegate(delegate);
+
+    // signal-slot
+    connect(ui->btn_dataverify, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
+    connect(ui->btn_exportpage2, &QPushButton::clicked, this, [=](){
+        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+        QString savePath = QFileDialog::getSaveFileName(this, tr("保存校验结果"), lastDir + "/校验结果.xlsx", "Excel文件(*.xlsx)");
+        if(!savePath.isEmpty()) {
+            XlsxParser::exportDataTable(savePath, ui->tbw_dataverify);
+            QMessageBox::information(this, "提示", "校验结果导出成功！");
+
+            QFileInfo info(savePath);
+            QSettings().setValue("LastOpenDir", info.absolutePath());
+        }
+    });
+    connect(ui->rdo_all_page2, &QRadioButton::toggled, this, [=](bool checked){
+        if(checked) {
+            for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+                ui->tbw_dataverify->setRowHidden(row, false);
+            }
+        }
+    });
+    connect(ui->rdo_yx_page2, &QRadioButton::toggled, this, [=](bool checked){
+        if(checked) {
+            for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+                bool is_yx = ui->tbw_dataverify->item(row, 4)->text() == "遥信";
+                ui->tbw_dataverify->setRowHidden(row, !is_yx);
+            }
+        }
+    });
+    connect(ui->rdo_yc_page2, &QRadioButton::toggled, this, [=](bool checked){
+        if(checked) {
+            for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+                bool is_yc = ui->tbw_dataverify->item(row, 4)->text() == "遥测";
+                ui->tbw_dataverify->setRowHidden(row, !is_yc);
+            }
+        }
+    });
+}
+
+void MainWindow::initPage3()
+{
+    // IP设置页面
+    ui->le_104_remote_ip->setPlaceholderText("请输入IP地址");
+    ui->le_104_remote_port->setPlaceholderText("请输入端口号");
+    ui->le_104_ip->setPlaceholderText("请输入IP地址");
+    ui->le_104_mask->setPlaceholderText("请输入子网掩码");
+    ui->le_104_gateway->setPlaceholderText("请输入网关");
+
+    // 名称输入限制：中英文、数字、下划线、括号、短横线、空格，长度适中
+    QRegularExpression nameRegex("[\\u4e00-\\u9fa5A-Za-z0-9_\\- ()]{1,32}");
+    QRegularExpressionValidator *nameValidator = new QRegularExpressionValidator(nameRegex, this);
+
+    // 网卡下拉框
+    QRegularExpression ipRegex(
+            "^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
+    QRegularExpressionValidator *ipValidator = new QRegularExpressionValidator(ipRegex, this);
+    ui->le_104_ip->setValidator(ipValidator);
+    ui->le_104_mask->setValidator(ipValidator);
+    ui->le_104_gateway->setValidator(ipValidator);
+    ui->le_104_remote_ip->setValidator(ipValidator);
+    
+    ui->le_61850_ip->setValidator(ipValidator);
+    ui->le_61850_mask->setValidator(ipValidator);
+    ui->le_61850_gateway->setValidator(ipValidator);
+    ui->le_61850_remote_ip->setValidator(ipValidator);
+    
+    QIntValidator *portValidator = new QIntValidator(1, 65535, this);
+    ui->le_104_remote_port->setValidator(portValidator);
+    ui->le_61850_remote_port->setValidator(portValidator);
+
+    // 监听输入框变化，重置样式
+    auto resetStyle = [](QLineEdit* le) {
+        QObject::connect(le, &QLineEdit::textChanged, [le]() {
+            le->setStyleSheet("");
+        });
+    };
+    QList<QLineEdit*> list_le = {
+        ui->le_104_remote_ip, ui->le_104_remote_port, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+        ui->le_61850_remote_ip, ui->le_61850_remote_port, ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway
+    };
+    for(auto le : list_le) resetStyle(le);
+
+    // 通道按钮互斥（兼容历史 objectName：btn_channelX / channelX）
+    auto getChannelBtn = [this](int idx) -> QPushButton* {
+        const QString n1 = QString("btn_channel%1").arg(idx);
+        const QString n2 = QString("channel%1").arg(idx);
+        if(auto *b = this->findChild<QPushButton*>(n1)) return b;
+        return this->findChild<QPushButton*>(n2);
+    };
+
+    auto *channelGroup = new QButtonGroup(this);
+    channelGroup->setExclusive(true);
+    for(int i = 1; i <= 4; ++i) {
+        if(auto *b = getChannelBtn(i)) {
+            channelGroup->addButton(b, i - 1);
+        }
+    }
+
+    // signal-slot
+    connect(ui->btn_save_104_netconfig, &QPushButton::clicked, this, &MainWindow::saveNetConfig104);
+    connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_104_netcard_changed);
+    connect(ui->cmb_61850_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_61850_netcard_changed);
+
+    // add items after connect
+    ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+
+    // 选中通道高亮（用 :checked 样式即可区分）
+    const QString channelBtnStyle = R"(
+        QPushButton { padding: 6px 14px; border-radius: 6px; border: 1px solid #B7B7B7; }
+        QPushButton:checked { background: #1976D2; color: white; border: 1px solid #1976D2; font-weight: 700; }
+    )";
+    for(int i = 1; i <= 4; ++i) {
+        if(auto *b = this->findChild<QPushButton*>(QString("btn_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
+        if(auto *b = this->findChild<QPushButton*>(QString("channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
+    }
+    ui->btn_61850_channel1->setStyleSheet(channelBtnStyle);
+    ui->btn_61850_channel2->setStyleSheet(channelBtnStyle);
+
+    connect(channelGroup, &QButtonGroup::idClicked, this, [=](int id){
+        this->switchChannel(id);
+    });
+
+    // 默认选中通道一并加载配置
+    if(auto *b1 = getChannelBtn(1)) b1->setChecked(true);
+    this->switchChannel(0);
+
+    // 61850
+    auto bg_61850 = new QButtonGroup(this);
+    bg_61850->addButton(ui->btn_61850_channel1, 0);
+    bg_61850->addButton(ui->btn_61850_channel2, 1);
+    ui->btn_61850_channel1->setChecked(true);
+    connect(bg_61850, QOverload<int>::of(&QButtonGroup::idClicked), this, &MainWindow::switchChannel_61850);
+    connect(ui->btn_save_61850_netconfig, &QPushButton::clicked, this, &MainWindow::saveNetConfig61850);
+
+    connect(ui->btn_test104, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
+    connect(ui->btn_test61850, &QPushButton::clicked, this, &MainWindow::slot_test_61850_connection);
+    connect(ui->btn_set_104_net, &QPushButton::clicked, this, &MainWindow::slot_set_104_net);
+    connect(ui->btn_set_61850_net, &QPushButton::clicked, this, &MainWindow::slot_set_61850_net);
+
+    // init
+    switchChannel_61850(0);
+}
+
+void MainWindow::initPage4()
+{
+    // 初始化Page_61850界面
+     m_page61850 = new Page_61850();
+     m_page61850->hide();
+
+    // 初始化遥信表
+    ui->tbw_simu_yx->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104.size());
+    ui->tbw_simu_yx->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104);
+    ui->tbw_simu_yx->verticalHeader()->setVisible(false);
+    ui->tbw_simu_yx->setAlternatingRowColors(true);
+    ui->tbw_simu_yx->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tbw_simu_yx->setEditTriggers(QAbstractItemView::DoubleClicked);
+    ui->tbw_simu_yx->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    ui->tbw_simu_yx->horizontalHeader()->setStretchLastSection(true);
+
+    // 初始化遥测表
+    ui->tbw_simu_yc->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104.size());
+    ui->tbw_simu_yc->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104);
+    ui->tbw_simu_yc->verticalHeader()->setVisible(false);
+    ui->tbw_simu_yc->setAlternatingRowColors(true);
+    ui->tbw_simu_yc->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tbw_simu_yc->setEditTriggers(QAbstractItemView::DoubleClicked);
+    ui->tbw_simu_yc->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    ui->tbw_simu_yc->horizontalHeader()->setStretchLastSection(true);
+
+    // 初始化定时器
+    m_timer = new QTimer(this);
+    m_timer->setInterval(3000);
+    //m_timer->start();
+
+    // signal-slot
+    connect(m_timer, &QTimer::timeout, this, [=](){
+        ui->btn_getdata->click();
+    });
+    connect(ui->btn_getdata, &QPushButton::clicked, this, [=](){
+        QFileInfo fi(m_selected_RCDFile);
+        if(fi.exists() && fi.isFile()) {
+            QJsonObject data;
+            data["filePath"] = m_selected_RCDFile;
+            // 发送104解析RCD请求到netbridge
+            m_client->publish(TopicReq_simu104AI_ParseRcd, data);
+        }
+    });
+
+    connect(ui->btn_61850, &QPushButton::clicked, this, [=](){
+        m_page61850->show();
+    });
+    connect(ui->btn_simu_focusupdate, &QPushButton::clicked, this, [=](){
+        ui->tbw_simu_yc->setFocus();
+    });
+    connect(ui->le_simu_search, &QLineEdit::textChanged, [=](const QString &text){
+        // 如果搜索文本为空，则显示所有行
+        if(text.isEmpty()) {
+            for(int row = 0; row < ui->tbw_simu_yx->rowCount(); ++row) {
+                ui->tbw_simu_yx->setRowHidden(row, false);
+            }
+            for(int row = 0; row < ui->tbw_simu_yc->rowCount(); ++row) {
+                ui->tbw_simu_yc->setRowHidden(row, false);
+            }
+            return;
+        }
+
+        // 如果遥信遥测的名称列中包含搜索文本，则显示该行，否则隐藏
+        for(int row = 0; row < ui->tbw_simu_yx->rowCount(); ++row) {
+            bool match = ui->tbw_simu_yx->item(row, 2)->text().contains(text, Qt::CaseInsensitive);
+            ui->tbw_simu_yx->setRowHidden(row, !match);
+        }
+        for(int row = 0; row < ui->tbw_simu_yc->rowCount(); ++row) {
+            bool match = ui->tbw_simu_yc->item(row, 2)->text().contains(text, Qt::CaseInsensitive);
+            ui->tbw_simu_yc->setRowHidden(row, !match);
+        }
+    });
+}
+
+void MainWindow::addRowYX(int row,
+                        int point,
+                        const QString &name,
+                        qlonglong quality,
+                        int value,
+                        const QString &recvTime)
+{
+    ui->tbw_simu_yx->insertRow(row);
+
+    QTableWidgetItem *checkItem = new QTableWidgetItem;                                                    // 起始（复选框）
+    checkItem->setCheckState(Qt::Unchecked);
+    ui->tbw_simu_yx->setItem(row, 0, checkItem);
+    ui->tbw_simu_yx->setItem(row, 1, new QTableWidgetItem(QString::number(point)));     // 点号
+    ui->tbw_simu_yx->setItem(row, 2, new QTableWidgetItem(name));                       // 通信名称
+    ui->tbw_simu_yx->setItem(row, 3, new QTableWidgetItem(QString::number(quality)));   // 质量
+    ui->tbw_simu_yx->setItem(row, 4, new QTableWidgetItem(value));
+    ui->tbw_simu_yx->setItem(row, 5, new QTableWidgetItem(recvTime));
+
+    // 手动模拟按钮
+    // QPushButton *btn = new QPushButton("模拟");
+    // btn->setProperty("row", row);
+    // connect(btn, &QPushButton::clicked, this, &MainWindow::onSimuYXClicked);
+    // ui->tbw_simu_yx->setCellWidget(row, 9, btn);
+}
+
+void MainWindow::addRowYC(int row,
+                        int point,
+                        const QString &name,
+                        qlonglong quality,
+                        float value,
+                        const QString &recvTime)
+{
+    ui->tbw_simu_yc->insertRow(row);
+
+    QTableWidgetItem *checkItem = new QTableWidgetItem;                                                 // 起始（复选框）
+    checkItem->setCheckState(Qt::Unchecked);
+    ui->tbw_simu_yc->setItem(row, 0, checkItem);
+    ui->tbw_simu_yc->setItem(row, 1, new QTableWidgetItem(QString::number(point)));   // 点号
+    ui->tbw_simu_yc->setItem(row, 2, new QTableWidgetItem(name));                     // 通信名称
+    ui->tbw_simu_yc->setItem(row, 3, new QTableWidgetItem(QString::number(quality))); // 质量
+    ui->tbw_simu_yc->setItem(row, 4, new QTableWidgetItem(QString::number(value)));   // 遥测值
+    ui->tbw_simu_yc->setItem(row, 5, new QTableWidgetItem(recvTime));
+
+    // 手动模拟按钮
+    // QPushButton *btn = new QPushButton("模拟");
+    // btn->setProperty("row", row);
+    // connect(btn, &QPushButton::clicked, this, &MainWindow::onSimuYCClicked);
+    // ui->tbw_simu_yc->setCellWidget(row, 9, btn);
+}
+
+void MainWindow::refreshSimuTable()
+{   
+    RcdParser parser;
+    parser.parse(m_selected_RCDFile);
+
+    // 清空表格
+    ui->tbw_simu_yx->setRowCount(0);
+    ui->tbw_simu_yc->setRowCount(0); 
+
+    // 填充遥信表格
+    auto time_now = QDateTime::currentDateTime().toString("HH:mm:ss");
+    for(int i = 0; i < parser.yxList().size(); ++i) {
+        const auto& yx = parser.yxList().at(i);
+        this->addRowYX(i, yx.yxNo, yx.des, 0, 0, "");
+    }
+    ui->tbw_simu_yx->resizeColumnsToContents();
+
+    // 填充遥测表格
+    for(int i = 0; i < parser.ycList().size(); ++i) {
+        const auto& yc = parser.ycList().at(i);
+        this->addRowYC(i, yc.ycNo, yc.des, 0, 0, "");
+    }
+    ui->tbw_simu_yc->resizeColumnsToContents();
+}
+
+void MainWindow::refreshSimuTableYX(const QVariantList &ls_yx)
+{
+    if(ls_yx.size() - 1 == ui->tbw_simu_yx->rowCount()) {
+        for(int row = 0; row < ui->tbw_simu_yx->rowCount(); ++row) {
+            auto _map = ls_yx[row].toMap();
+            ui->tbw_simu_yx->item(row, 2)->setToolTip(_map["ref"].toString());
+            ui->tbw_simu_yx->item(row, 3)->setText(_map["quality"].toString());
+            ui->tbw_simu_yx->item(row, 4)->setText(_map["value"].toString());
+            ui->tbw_simu_yx->item(row, 5)->setText(_map["time"].toString());
+        }
+    }
+
+    ui->tbw_simu_yx->resizeColumnToContents(3);
+    ui->tbw_simu_yx->resizeColumnToContents(4);
+    ui->tbw_simu_yx->resizeColumnToContents(5);
+}
+
+void MainWindow::refreshSimuTableYC(const QVariantList &ls_yc)
+{
+    if(ls_yc.size() - 1 == ui->tbw_simu_yc->rowCount()) {       // 多了一个合成点
+        for(int row = 0; row < ui->tbw_simu_yc->rowCount(); ++row) {
+            auto _map = ls_yc[row].toMap();
+            ui->tbw_simu_yc->item(row, 2)->setToolTip(_map["ref"].toString());
+            ui->tbw_simu_yc->item(row, 3)->setText(_map["quality"].toString());
+            ui->tbw_simu_yc->item(row, 4)->setText(_map["value"].toString());
+            ui->tbw_simu_yc->item(row, 5)->setText(_map["time"].toString());
+        }
+    }
+
+    ui->tbw_simu_yc->resizeColumnToContents(3);
+    ui->tbw_simu_yc->resizeColumnToContents(4);
+    ui->tbw_simu_yc->resizeColumnToContents(5);
+}
+
+void MainWindow::refreshDataVerifyTable(){
+    ui->tbw_dataverify->setRowCount(0);
+    ui->lbl_dataverify_count->setText("共0个点（0遥信，0遥测）");
+
+    this->refreshDataVerifyTableExcel();
+    this->refreshDataVerifyTableCime();
+    this->refreshDataVerifyTableRcd();
+}
+
+void MainWindow::refreshDataVerifyTableExcel(){
+    // 判断m_selected_EcxelFile是否有效，无效则弹窗警告用户需要先导EXCEL文件
+    if(!QFileInfo(m_selected_ExcelFile).isFile()) {
+        qDebug() << "No valid XLSX file selected.";
+        QMessageBox::warning(this, "警告", "请先导入有效的EXCEL文件！");
+        return;
+    }
+
+    XlsxParser xlsx_parser;
+    auto ls_yx = xlsx_parser.getYXPoints(m_selected_ExcelFile);
+    auto ls_yc = xlsx_parser.getYCPoints(m_selected_ExcelFile);
+
+    int main_yx_count = ls_yx.count();
+    int main_yc_count = ls_yc.count();
+    if(main_yx_count != 0 || main_yc_count != 0) {
+        ui->lbl_dataverify_count->setText(QString("共%1个点（%2遥信，%3遥测）").arg(main_yx_count + main_yc_count).arg(main_yx_count).arg(main_yc_count));
+        ui->tbw_dataverify->setRowCount(main_yx_count + main_yc_count);
+
+        int row = 0;
+        for(int i = 0; i < ls_yx.size(); ++i) {
+            const auto &yx = ls_yx.at(i);
+            ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(QString::number(yx.id)));
+            ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(yx.name + yx.desc));
+            ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem("遥信")); 
+            row++;
+        }
+        for(int i = 0; i < ls_yc.size(); ++i) {
+            const auto &yc = ls_yc.at(i);
+            ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(QString::number(yc.id)));
+            ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(yc.name + yc.desc));
+            ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem("遥测"));
+            row++;
+        }
+        ui->tbw_dataverify->resizeColumnsToContents();
+    }
+    
+    // 测试用
+    // auto delegate = dynamic_cast<FlowAlarmDelegate*>(ui->tbw_dataverify->itemDelegate());
+    // if(delegate) {
+    //     delegate->addAlarmRow(2);
+    //     delegate->addAlarmRow(3);
+    //     delegate->addAlarmRow(4);
+    // }
+}
+
+void MainWindow::refreshDataVerifyTableRcd(){
+    if(ui->tbw_dataverify->rowCount() == 0) {
+        qDebug() << "Data verify table is empty, cannot refresh with RCD data.";
+        return;
+    }
+
+    // 判断m_selected_RCDFile是否有效，无效则弹窗警告用户需要先导入RCD文件
+    if(!QFileInfo(m_selected_RCDFile).isFile()) {
+        qDebug() << "No valid RCD file selected.";
+        QMessageBox::warning(this, "警告", "请先导入有效的RCD文件！");
+        return;
+    }
+
+    // 填充数据验证表格
+    int rcd_yx_count = 0, rcd_yc_count = 0;
+    RcdParser rcd_parser;
+    if(rcd_parser.parse(m_selected_RCDFile)) {
+        auto ls_yx = rcd_parser.yxList();
+        auto ls_yc = rcd_parser.ycList();
+        rcd_yx_count = ls_yx.size();
+        rcd_yc_count = ls_yc.size();
+
+        if(rcd_yx_count + rcd_yc_count != ui->tbw_dataverify->rowCount()) {
+            qDebug() << "Data count mismatch between CIME and RCD files.";
+            QMessageBox::warning(this, "数据校验", "XLSX文件和RCD文件中的点数量不匹配，请检查文件内容！");
+            return;
+        }
+
+        int row = 0;
+        for(int i = 0; i < rcd_yx_count; i++){
+            const auto &yx = rcd_parser.yxList().at(i);
+            ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(QString::number(yx.yxNo)));     // RCD点号
+            ui->tbw_dataverify->item(row, 2)->setData(Qt::UserRole, yx.mergedReferences);
+            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(yx.des));                       // RCD点名称
+            ui->tbw_dataverify->item(row, 3)->setToolTip(yx.reference);
+            row++;
+        }
+        for(int i = 0; i < rcd_yc_count; i++){
+            const auto &yc = rcd_parser.ycList().at(i);
+            ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(QString::number(yc.ycNo)));     // RCD点号
+            ui->tbw_dataverify->item(row, 2)->setData(Qt::UserRole, yc.mergedReferences);
+            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(yc.des));                       // RCD点名称
+            ui->tbw_dataverify->item(row, 3)->setToolTip(yc.reference);
+            row++;
+        }
+        ui->tbw_dataverify->resizeColumnsToContents();
+    }
+}
+
+void MainWindow::refreshDataVerifyTableCime(){
+    if(ui->tbw_dataverify->rowCount() == 0) {
+        qDebug() << "Data verify table is empty, cannot refresh with CIME data.";
+        return;
+    }
+
+    // 判断m_selected_CIMEFile是否有效，无效则弹窗警告用户需要先导入CIME文件
+    if(!QFileInfo(m_selected_CIMEFile).isFile()) {
+        qDebug() << "No valid CIME file selected.";
+        QMessageBox::warning(this, "警告", "请先导入有效的CIME文件！");
+        return;
+    }
+
+    // 填充数据验证表格
+    CIMEParser cime_parser;
+    if(cime_parser.parseFile(m_selected_CIMEFile)) {
+        auto sub_data = cime_parser.substations();
+        if(sub_data.isEmpty()) {
+            qDebug() << "No substation data found in CIME file.";
+            return;
+        }
+
+        auto s = sub_data.first();
+        auto ls_yx = s.yxPoints;
+        auto ls_yc = s.ycPoints;
+        int cime_yx_count = ls_yx.size();
+        int cime_yc_count = ls_yc.size();
+
+        if(cime_yx_count + cime_yc_count != ui->tbw_dataverify->rowCount()) {
+            qDebug() << "Data count mismatch between EXCEL and CIME files.";
+            QMessageBox::warning(this, "数据校验", "XLSX文件和CIME文件中的点数量不匹配，请检查文件内容！");
+            return;
+        }
+
+        int row = 0;
+        for(int i = 0; i < cime_yx_count; ++i) { 
+            const auto &yx = ls_yx.at(i);
+            ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(yx.mRID));     // CIME点号
+            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(yx.name));     // CIME点名称
+            row++;
+        }
+        for(int i = 0; i < cime_yc_count; ++i) { 
+            const auto &yc = ls_yc.at(i);
+            ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(yc.mRID));     // CIME点号
+            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(yc.name));     // CIME点名称
+            row++;
+        }
+        ui->tbw_dataverify->resizeColumnsToContents();
+    }
+}
+
+void MainWindow::onSimuYXClicked()
+{
+    QPushButton *btn = qobject_cast<QPushButton *>(sender());
+    if (!btn) return;
+
+    // 通过 netbridge 发布遥信模拟数据
+    int row = btn->property("row").toInt();
+    QVariantMap map;
+    map["ref"] = ui->tbw_simu_yx->item(row, 2)->toolTip();
+    map["nodeType"] = "遥信";
+    map["value"] = ui->tbw_simu_yx->item(row, 8)->text().toInt();
+
+    auto json = QJsonDocument::fromVariant(map);
+    m_client->publish(TopicReq_simu104AI_Status, "json", json.toJson());
+}
+
+void MainWindow::onSimuYCClicked()
+{
+    QPushButton *btn = qobject_cast<QPushButton *>(sender());
+    if (!btn) return;
+
+    // 通过 netbridge 发布遥测模拟数据
+    int row = btn->property("row").toInt();
+    QVariantMap map;
+    map["ref"] = ui->tbw_simu_yc->item(row, 2)->toolTip();
+    map["nodeType"] = "遥测";
+    map["value"] = ui->tbw_simu_yc->item(row, 8)->text();
+    auto json = QJsonDocument::fromVariant(map);
+    m_client->publish(TopicReq_simu104AI_Analog, "json", json.toJson());
+}
+
+void MainWindow::slot_104_netcard_changed(const QString &netcard)
+{
+    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (info.valid) {
+        ui->le_104_ip->setText(info.ip);
+        ui->le_104_mask->setText(info.netmask);
+        ui->le_104_gateway->setText(info.gateway);
+    } else {
+        ui->le_104_ip->clear();
+        ui->le_104_mask->clear();
+        ui->le_104_gateway->clear();
+    }
+}
+
+void MainWindow::slot_61850_netcard_changed(const QString &netcard)
+{
+    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (info.valid) {
+        ui->le_61850_ip->setText(info.ip);
+        ui->le_61850_mask->setText(info.netmask);
+        ui->le_61850_gateway->setText(info.gateway);
+    } else {
+        ui->le_61850_ip->clear();
+        ui->le_61850_mask->clear();
+        ui->le_61850_gateway->clear();
+    }
+}
+
+void MainWindow::slot_messageReceived(MessageNano msgna)
+{
+    QJsonDocument jsonDocument = QJsonDocument::fromJson(msgna.msg.data.toLocal8Bit().data());
+    if(jsonDocument.isNull()){
+       qDebug()<<"cart parse json object";
+       return;
+    }
+    if(m_client == nullptr){
+       qDebug()<<"m_client is nullptr";
+       return;
+    }
+    
+    if(msgna.topic == TopicRes_simu104AI_ParseRcd) {         // 发送104解析RCD请求到netbridge
+        m_client->publish(TopicReq_simu104AI_All, QJsonObject());
+    }
+    else if(msgna.topic == TopicRes_simu104AI_All) {         // 获取netbridge中所有模拟点数据
+        auto all_map = jsonDocument.object().toVariantMap();
+        auto _data = all_map["data"].toMap();
+        auto ls_analog = _data["analog"].toList();
+        auto ls_status = _data["status"].toList();
+        // 104模拟界面刷新数据
+        this->refreshSimuTableYX(ls_status);
+        this->refreshSimuTableYC(ls_analog);
+    }
+    else if(msgna.topic == TopicParseScdRes) {
+        // m_client->publish(TopicGetAllRef, QJsonObject());
+        qDebug() << "------------------------SCD parse success, start netbridge service ------------------------";
+        m_client->publish(TopicStart, QJsonObject());
+    }
+    else if(msgna.topic == TopicGetAllValRes) {
+        qDebug() << "------------------------Received values from netbridge, refresh 61850 page------------------------";
+        auto all_map = jsonDocument.object().toVariantMap();
+        auto _data = all_map["data"].toList();
+        m_page61850->updateSimuDataByRef(_data);
+    }
+    // 61850遥信遥测上送返回值
+    else if(msgna.topic == TopicSetDiRes) { // 错误码200成功，400失败
+        auto status = jsonDocument.object().value("code").toInt();
+        if(status == 200) {
+            qDebug() << "遥信模拟成功！";
+
+            // QMessageBox::information(this, "提示", "遥信模拟成功！");
+        } else if(status == 400) {
+            qDebug() << "遥信模拟失败！";
+            
+            // QMessageBox::warning(this, "提示", "遥信模拟失败！");
+        }
+    }
+    else if(msgna.topic == TopicSetAiRes) {
+        auto status = jsonDocument.object().value("code").toInt();
+        if(status == 200) {
+            qDebug() << "遥测模拟成功！";
+            // QMessageBox::information(this, "提示", "遥测模拟成功！");
+        } else if(status == 400) {
+            qDebug() << "遥测模拟失败！";
+            // QMessageBox::warning(this, "提示", "遥测模拟失败！"); 
+        }
+    }
+}
+
+void MainWindow::saveNetConfig104()
+{
+    // 1. 合法性校验 (只校验远动连接信息)
+    bool allValid = true;
+    auto validate = [&](QLineEdit* le) {
+        if (!le->hasAcceptableInput() || le->text().trimmed().isEmpty()) {
+            le->setStyleSheet("border: 1px solid red;");
+            allValid = false;
+        } else {
+            le->setStyleSheet("");
+        }
+    };
+
+    validate(ui->le_104_remote_ip);
+    validate(ui->le_104_remote_port);
+
+    if (!allValid) {
+        QMessageBox::warning(this, "错误", "104 远动连接信息不合法，请检查标红字段！");
+        return;
+    }
+
+    // 2. 继续走 JSON 保存逻辑
+    QString err;
+    QJsonObject root = this->readIpConfigFile104(&err);
+    if(!err.isEmpty()) {
+        QMessageBox::warning(this, "错误", QString("读取配置文件失败：%1").arg(err));
+        return;
+    }
+
+    // channels 数组
+    QJsonArray channels = root.value("channels").toArray();
+    while(channels.size() < 4) {
+        channels.append(QJsonObject());
+    }
+
+    channels[m_currentChannelIndex] = this->uiToChannelJson();
+    root["channels"] = channels;
+    root["lastChannel"] = m_currentChannelIndex;
+    root["version"] = 1;
+
+    if(!this->writeIpConfigFile104(root, &err)) {
+        QMessageBox::warning(this, "错误", QString("保存配置文件失败：%1").arg(err));
+        return;
+    }
+    QMessageBox::information(this, "提示", "104 网络配置已保存。");
+}
+
+void MainWindow::saveNetConfig61850()
+{
+    // 1. 合法性校验 (只校验远动连接信息)
+    bool allValid = true;
+    auto validate = [&](QLineEdit* le) {
+        if (!le->hasAcceptableInput() || le->text().trimmed().isEmpty()) {
+            le->setStyleSheet("border: 1px solid red;");
+            allValid = false;
+        } else {
+            le->setStyleSheet("");
+        }
+    };
+
+    validate(ui->le_61850_remote_ip);
+    validate(ui->le_61850_remote_port);
+
+    if (!allValid) {
+        QMessageBox::warning(this, "错误", "61850 远动连接信息不合法，请检查标红字段！");
+        return;
+    }
+
+    const QString remoteIp   = ui->le_61850_remote_ip->text().trimmed();
+    const QString remotePort = ui->le_61850_remote_port->text().trimmed();
+    const QString netcard    = ui->cmb_61850_netcard->currentText().trimmed();
+
+    // 2. 保存逻辑
+    QString err;
+    QJsonObject root = this->readIpConfigFile61850(&err);
+    if(!err.isEmpty()) {
+        QMessageBox::warning(this, "错误", QString("读取配置文件失败：%1").arg(err));
+        return;
+    }
+
+    // 61850 channels
+    QJsonArray channels_61850 = root.value("channels_61850").toArray();
+    while(channels_61850.size() < 2) {
+        channels_61850.append(QJsonObject());
+    }
+    QJsonObject remote;
+    remote["ip"] = remoteIp;
+    remote["port"] = remotePort;
+
+    QJsonObject local;
+    local["netcard"] = netcard;
+
+    QJsonObject channel;
+    channel["remote"] = remote;
+    channel["local"] = local;
+    channels_61850[m_current61850ChannelIndex] = channel;
+    root["channels_61850"] = channels_61850;
+    root["lastChannel"] = m_current61850ChannelIndex;
+    root["version"] = 1;
+
+    if(!this->writeIpConfigFile61850(root, &err)) {
+        QMessageBox::warning(this, "错误", QString("保存配置文件失败：%1").arg(err));
+        return;
+    }
+    QMessageBox::information(this, "提示", "61850 远动配置已保存。");
+}
+
+QString MainWindow::ipConfigFilePath104() const
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    QDir dir(appDir);
+    QString etcDir = QDir::cleanPath(dir.filePath("../../etc"));
+    return QDir(etcDir).filePath("pointmatch-104-config.json");
+}
+
+QString MainWindow::ipConfigFilePath61850() const
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    QDir dir(appDir);
+    QString etcDir = QDir::cleanPath(dir.filePath("../../etc"));
+    return QDir(etcDir).filePath("pointmatch-61850-config.json");
+}
+
+QJsonObject MainWindow::readIpConfigFile104(QString *errorOut) const
+{
+    if(errorOut) *errorOut = "";
+
+    QFile f(this->ipConfigFilePath104());
+    if(!f.exists()) {
+        QJsonObject root;
+        root["version"] = 1;
+        QJsonArray channels;
+        for(int i = 0; i < 4; ++i) {
+            QJsonObject remote;
+            remote["ip"] = "";
+            remote["port"] = "2404";
+
+            QJsonObject local;
+            local["netcard"] = "";
+
+            QJsonObject channel;
+            channel["remote"] = remote;
+            channel["local"] = local;
+            channels.append(channel);
+        }
+        root["channels"] = channels;
+        root["lastChannel"] = 0;
+        return root;
+    }
+
+    if(!f.open(QIODevice::ReadOnly)) {
+        if(errorOut) *errorOut = f.errorString();
+        return QJsonObject();
+    }
+
+    const QByteArray data = f.readAll();
+    QJsonParseError pe;
+    QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+    if(pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        if(errorOut) *errorOut = pe.errorString();
+        return QJsonObject();
+    }
+    return doc.object();
+}
+
+QJsonObject MainWindow::readIpConfigFile61850(QString *errorOut) const
+{
+    if(errorOut) *errorOut = "";
+
+    QFile f(this->ipConfigFilePath61850());
+    if(!f.exists()) {
+        QJsonObject root;
+        root["version"] = 1;
+        QJsonArray channels;
+        for(int i = 0; i < 2; ++i) {
+            QJsonObject remote;
+            remote["ip"] = "";
+            remote["port"] = "102";
+
+            QJsonObject local;
+            local["netcard"] = "";
+
+            QJsonObject channel;
+            channel["remote"] = remote;
+            channel["local"] = local;
+            channels.append(channel);
+        }
+        root["channels_61850"] = channels;
+        root["lastChannel"] = 0;
+        return root;
+    }
+
+    if(!f.open(QIODevice::ReadOnly)) {
+        if(errorOut) *errorOut = f.errorString();
+        return QJsonObject();
+    }
+
+    const QByteArray data = f.readAll();
+    QJsonParseError pe;
+    QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+    if(pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        if(errorOut) *errorOut = pe.errorString();
+        return QJsonObject();
+    }
+    return doc.object();
+}
+
+bool MainWindow::writeIpConfigFile104(const QJsonObject &root, QString *errorOut) const
+{
+    if(errorOut) *errorOut = "";
+    const QString cfgPath = this->ipConfigFilePath104();
+    QDir etcDir(QFileInfo(cfgPath).absolutePath());
+    if(!etcDir.exists() && !etcDir.mkpath(".")) {
+        if(errorOut) *errorOut = "无法创建 etc 目录";
+        return false;
+    }
+    QFile f(cfgPath);
+    if(!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if(errorOut) *errorOut = f.errorString();
+        return false;
+    }
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    f.close();
+    return true;
+}
+
+bool MainWindow::writeIpConfigFile61850(const QJsonObject &root, QString *errorOut) const
+{
+    if(errorOut) *errorOut = "";
+    const QString cfgPath = this->ipConfigFilePath61850();
+    QDir etcDir(QFileInfo(cfgPath).absolutePath());
+    if(!etcDir.exists() && !etcDir.mkpath(".")) {
+        if(errorOut) *errorOut = "无法创建 etc 目录";
+        return false;
+    }
+    QFile f(cfgPath);
+    if(!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if(errorOut) *errorOut = f.errorString();
+        return false;
+    }
+    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    f.close();
+    return true;
+}
+
+QJsonObject MainWindow::uiToChannelJson() const
+{
+    QJsonObject remote;
+    remote["ip"] = ui->le_104_remote_ip->text().trimmed();
+    remote["port"] = ui->le_104_remote_port->text().trimmed();
+
+    QJsonObject local;
+    local["netcard"] = ui->cmb_104_netcard->currentText().trimmed();
+
+    QJsonObject channel;
+    channel["remote"] = remote;
+    channel["local"] = local;
+    return channel;
+}
+
+void MainWindow::channelJsonToUi(const QJsonObject &channelObj)
+{
+    const QJsonObject remote = channelObj.value("remote").toObject();
+    const QJsonObject local = channelObj.value("local").toObject();
+
+    const QString remoteIp = remote.value("ip").toString();
+    const QString remotePort = remote.value("port").toString("2404");
+
+    ui->le_104_remote_ip->setText(remoteIp);
+    ui->le_104_remote_port->setText(remotePort);
+
+    const QString netcard = local.value("netcard").toString();
+    QStringList cards = WISCOM::NETWORK::getAllNetworkCards();
+    if(!netcard.isEmpty()) {
+        const int idx = ui->cmb_104_netcard->findText(netcard);
+        if(idx >= 0) {
+            ui->cmb_104_netcard->setCurrentIndex(idx);
+            this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+        } else if(!cards.isEmpty()) {
+            ui->cmb_104_netcard->setCurrentIndex(0);
+            this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+        }
+    } else {
+        if(!cards.isEmpty()) {
+            ui->cmb_104_netcard->setCurrentIndex(0);
+            this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+        }
+    }
+}
+
+void MainWindow::switchChannel(int channelIndex)
+{
+    if(channelIndex < 0 || channelIndex > 3) return;
+    m_currentChannelIndex = channelIndex;
+
+    QString err;
+    QJsonObject root = this->readIpConfigFile104(&err);
+    if(!err.isEmpty()) {
+        // 读取失败不阻断切换，只提示
+        QMessageBox::warning(this, "错误", QString("读取配置文件失败：%1").arg(err));
+        return;
+    }
+
+    QJsonArray channels = root.value("channels").toArray();
+    while(channels.size() < 4) {
+        channels.append(QJsonObject());
+    }
+
+    const QJsonObject channelObj = channels[channelIndex].toObject();
+    this->channelJsonToUi(channelObj);
+    ui->btn_test104->setToolTip(QString("测试通道%1的104连接").arg(m_currentChannelIndex + 1));
+}
+
+void MainWindow::switchChannel_61850(int channelIndex)
+{
+    if(channelIndex < 0 || channelIndex > 1) return;
+    m_current61850ChannelIndex = channelIndex;
+
+    QString err;
+    QJsonObject root = this->readIpConfigFile61850(&err);
+    if(!err.isEmpty()) {
+        QMessageBox::warning(this, "错误", QString("读取配置文件失败：%1").arg(err));
+        return;
+    }
+
+    QJsonArray channels = root.value("channels_61850").toArray();
+    while(channels.size() < 2) {
+        channels.append(QJsonObject());
+    }
+
+    const QJsonObject channelObj = channels[channelIndex].toObject();
+    const QJsonObject local = channelObj.value("local").toObject();
+    const QString savedNetcard = local.value("netcard").toString();
+
+    QStringList cards = WISCOM::NETWORK::getAllNetworkCards();
+    if(!savedNetcard.isEmpty()) {
+        const int idx = ui->cmb_61850_netcard->findText(savedNetcard);
+        if(idx >= 0) {
+            ui->cmb_61850_netcard->setCurrentIndex(idx);
+            this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
+        } else if(!cards.isEmpty()) {
+            int def = cards.size() >= 2 ? 1 : 0;
+            ui->cmb_61850_netcard->setCurrentIndex(def);
+            this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
+        }
+    } else {
+        if(!cards.isEmpty()) {
+            int def = cards.size() >= 2 ? 1 : 0;
+            ui->cmb_61850_netcard->setCurrentIndex(def);
+            this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
+        }
+    }
+
+    const QJsonObject remote = channelObj.value("remote").toObject();
+    const QString remote_ip = remote.value("ip").toString();
+    const QString port = remote.value("port").toString("102");
+    
+    ui->le_61850_remote_ip->setText(remote_ip);
+    ui->le_61850_remote_port->setText(port);
+    ui->btn_test61850->setToolTip(QString("测试通道%1的61850连接").arg(m_current61850ChannelIndex + 1));
+}
+
+void MainWindow::slot_dataverify(){
+    // 首先清空之前的校验结果和备注，并把背景色恢复默认
+    for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(""));  // 校验结果
+        ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(""));  // 备注
+        for(int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
+            ui->tbw_dataverify->item(row, col)->setBackground(Qt::white);
+        }
+    }
+
+    // 判断要导入的四个文件是否为空，如果有任意一个文件为空，则弹窗提示用户需要先导入
+    if(!QFileInfo(m_selected_ExcelFile).isFile() ||
+       !QFileInfo(m_selected_CIMEFile).isFile() ||
+       !QFileInfo(m_selected_SCDFile).isFile() ||
+       !QFileInfo(m_selected_RCDFile).isFile()) {
+        QMessageBox::warning(this, "警告", "请先导入EXCEL、CIME、SCD和RCD文件！");
+        return;
+    }
+
+    // 获取scd中的所有reference
+    QSet<QString> scd_refs = m_page61850->getScdReferences();
+    // 获取delegate指针，用于后续设置单元格背景色
+    auto delegate = dynamic_cast<FlowAlarmDelegate*>(ui->tbw_dataverify->itemDelegate());
+
+    // 遍历表格进行对比校验
+    PowerDictManager::instance().load("./dict");
+    PowerPointEnginePro::init();
+    for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+        // 1. 首先比对表格中的点号，以远动点号为基准，如果RCD点号或者CIME点号与其不匹配，则把校验结果那一列填充成"不匹配"，备注那一列填充成"点号不匹配"，整行背景设置为红色
+        QString main_point = ui->tbw_dataverify->item(row, 0)->text();
+        QString cime_point = ui->tbw_dataverify->item(row, 2)->text();
+        QString rcd_point = ui->tbw_dataverify->item(row, 4)->text();
+        if(main_point != rcd_point || main_point != cime_point) {
+            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("点号不匹配"));
+            delegate->addAlarmRow(row);
+            continue;
+        }
+
+        // 2. 然后对比表格中的名称，以远动名称为基准，如果RCD点名称或者CIME名称与其没有百分之80以上的相似度（模糊匹配），则把校验结果那一列填充成"不匹配"，备注那一列填充成"名称不匹配"，整行背景设置为红色
+        QString main_name = ui->tbw_dataverify->item(row, 1)->text();
+        QString cime_name = ui->tbw_dataverify->item(row, 3)->text();
+        QString rcd_name = ui->tbw_dataverify->item(row, 5)->text();
+
+        auto results = PowerPointEnginePro::autoMatch(QStringList() << main_name, QStringList() << cime_name);
+        if(results.size() == 0) {
+            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("名称不匹配"));
+            delegate->addAlarmRow(row);
+            continue;
+        }
+
+        results = PowerPointEnginePro::autoMatch(QStringList() << main_name, QStringList() << rcd_name);
+        if(results.size() == 0) {
+            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("名称不匹配"));
+            delegate->addAlarmRow(row);
+            continue;
+        }
+
+        // 3. 判断rcd中的reference是否包含在scd内，不包含则把校验结果那一列填充成"不匹配"，备注那一列填充成"名称不匹配"，整行背景设置为红色
+        QString rcd_ref = ui->tbw_dataverify->item(row, 3)->toolTip();
+        if(!scd_refs.contains(rcd_ref)) {
+            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+            ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("RCD reference未在SCD中找到"));
+            delegate->addAlarmRow(row);
+            continue;
+        }
+
+        // 4. 判断rcd中的reference是否包含合并计算量的reference，如果合并计算量的reference不在scd中，则把校验结果那一列填充成"不匹配"，备注那一列填充成"合并计算量未在SCD中找到"，整行背景设置为红色
+        QStringList merged_refs = ui->tbw_dataverify->item(row, 2)->data(Qt::UserRole).toStringList();
+        for(const QString &ref : merged_refs) {
+            if(!scd_refs.contains(ref)) {
+                ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
+                ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("合并计算量未在SCD中找到"));
+                delegate->addAlarmRow(row);
+                break;
+            }
+        }
+
+        // 最后把校验结果那一列填充成匹配
+        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("匹配"));
+    }
+}
+
+void MainWindow::slot_test_104_connection()
+{
+    QString remoteIp = ui->le_104_remote_ip->text().trimmed();
+    int remotePort = ui->le_104_remote_port->text().trimmed().toInt();
+
+    if (remoteIp.isEmpty() || remotePort <= 0) {
+        QMessageBox::warning(this, "测试连接", "请输入有效的远动IP地址和端口号！");
+        return;
+    }
+
+    QTcpSocket *socket = new QTcpSocket(this);
+    socket->connectToHost(remoteIp, remotePort);
+
+    // 设置超时处理
+    if (socket->waitForConnected(3000)) {
+        QMessageBox::information(this, "测试连接", QString("104连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+        socket->disconnectFromHost();
+    } else {
+        QMessageBox::critical(this, "测试连接", QString("104连接测试失败！\n原因: %1").arg(socket->errorString()));
+    }
+    socket->deleteLater();
+}
+
+void MainWindow::slot_test_61850_connection()
+{
+    QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
+    int remotePort = ui->le_61850_remote_port->text().trimmed().toInt();
+
+    if (remoteIp.isEmpty() || remotePort <= 0) {
+        QMessageBox::warning(this, "测试连接", "请输入有效的远动IP地址和端口号！");
+        return;
+    }
+
+    QTcpSocket *socket = new QTcpSocket(this);
+    socket->connectToHost(remoteIp, remotePort);
+
+    // 设置超时处理
+    if (socket->waitForConnected(3000)) {
+        QMessageBox::information(this, "测试连接", QString("61850连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+        socket->disconnectFromHost();
+    } else {
+        QMessageBox::critical(this, "测试连接", QString("61850连接测试失败！\n原因: %1").arg(socket->errorString()));
+    }
+    socket->deleteLater();
+}
+
+void MainWindow::slot_set_104_net()
+{
+    QString netcard = ui->cmb_104_netcard->currentText();
+    QString ip = ui->le_104_ip->text().trimmed();
+    QString mask = ui->le_104_mask->text().trimmed();
+    QString gateway = ui->le_104_gateway->text().trimmed();
+
+    if (netcard.isEmpty()) {
+        QMessageBox::warning(this, "设置网络", "请选择要设置的网卡！");
+        return;
+    }
+    if (ip.isEmpty() || !ui->le_104_ip->hasAcceptableInput()) {
+        ui->le_104_ip->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "IP地址不合法！");
+        return;
+    }
+    if (mask.isEmpty() || !ui->le_104_mask->hasAcceptableInput()) {
+        ui->le_104_mask->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "子网掩码不合法！");
+        return;
+    }
+    if (!gateway.isEmpty() && !ui->le_104_gateway->hasAcceptableInput()) {
+        ui->le_104_gateway->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "网关地址不合法！");
+        return;
+    }
+
+    QString msg = QString("确定要设置网卡 %1 的网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard).arg(ip).arg(mask);
+    if (!gateway.isEmpty()) {
+        msg += "\n网关: " + gateway;
+    }
+
+    if (QMessageBox::question(this, "设置网络", msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+    bool success = false;
+    QString errorMsg;
+    if (geteuid() != 0) {
+        QMessageBox::warning(this, "权限不足", "当前用户没有管理员权限，无法设置网络！");
+        return;
+    }
+    if (os.id == "kylin" || os.id == "kylin-v10") {
+        success = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
+    } else {
+        success = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
+    }
+
+    if (success) {
+        QMessageBox::information(this, "设置网络", "网络设置成功！");
+        this->slot_104_netcard_changed(netcard);
+    } else {
+        QMessageBox::critical(this, "设置网络", "网络设置失败！" + (errorMsg.isEmpty() ? "" : ("\n原因: " + errorMsg)));
+    }
+}
+
+void MainWindow::slot_set_61850_net()
+{
+    QString netcard = ui->cmb_61850_netcard->currentText();
+    QString ip = ui->le_61850_ip->text().trimmed();
+    QString mask = ui->le_61850_mask->text().trimmed();
+    QString gateway = ui->le_61850_gateway->text().trimmed();
+
+    if (netcard.isEmpty()) {
+        QMessageBox::warning(this, "设置网络", "请选择要设置的网卡！");
+        return;
+    }
+    if (ip.isEmpty() || !ui->le_61850_ip->hasAcceptableInput()) {
+        ui->le_61850_ip->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "IP地址不合法！");
+        return;
+    }
+    if (mask.isEmpty() || !ui->le_61850_mask->hasAcceptableInput()) {
+        ui->le_61850_mask->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "子网掩码不合法！");
+        return;
+    }
+    if (!gateway.isEmpty() && !ui->le_61850_gateway->hasAcceptableInput()) {
+        ui->le_61850_gateway->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "网关地址不合法！");
+        return;
+    }
+
+    QString msg = QString("确定要设置网卡 %1 的网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard).arg(ip).arg(mask);
+    if (!gateway.isEmpty()) {
+        msg += "\n网关: " + gateway;
+    }
+
+    if (QMessageBox::question(this, "设置网络", msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+    bool success = false;
+    QString errorMsg;
+    if (geteuid() != 0) {
+        QMessageBox::warning(this, "权限不足", "当前用户没有管理员权限，无法设置网络！");
+        return;
+    }
+    if (os.id == "kylin" || os.id == "kylin-v10") {
+        success = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
+    } else {
+        success = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
+    }
+
+    if (success) {
+        QMessageBox::information(this, "设置网络", "网络设置成功！");
+        this->slot_61850_netcard_changed(netcard);
+    } else {
+        QMessageBox::critical(this, "设置网络", "网络设置失败！" + (errorMsg.isEmpty() ? "" : ("\n原因: " + errorMsg)));
+    }
+}
+
+void MainWindow::slot_openUserManager()
+{
+    UserManagerDialog dlg(this);
+    dlg.exec();
+}
