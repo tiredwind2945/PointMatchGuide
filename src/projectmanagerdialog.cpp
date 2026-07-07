@@ -22,15 +22,15 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     }
 
     // 信号连接
-    connect(ui->projectList, &QListWidget::currentRowChanged, this, [this](int row) {
+    connect(ui->project_list, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row >= 0 && row < m_projects.size())
             showProjectDetail(row);
     });
-    connect(ui->projectList, &QListWidget::itemDoubleClicked, this, &ProjectManagerDialog::onDoubleClicked);
-    connect(ui->btnNewProject,    &QPushButton::clicked, this, &ProjectManagerDialog::onNewProject);
-    connect(ui->btnDeleteProject, &QPushButton::clicked, this, &ProjectManagerDialog::onDeleteProject);
-    connect(ui->btnOpenProject, &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
-    connect(ui->btnMainPage,         &QPushButton::clicked, this, &QDialog::reject);
+    connect(ui->project_list, &QListWidget::itemDoubleClicked, this, &ProjectManagerDialog::onDoubleClicked);
+    connect(ui->btn_newproject,    &QPushButton::clicked, this, &ProjectManagerDialog::onNewProject);
+    connect(ui->btn_deleteproject, &QPushButton::clicked, this, &ProjectManagerDialog::onDeleteProject);
+    connect(ui->btn_openproject, &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
+    connect(ui->btn_mainpage,         &QPushButton::clicked, this, &QDialog::reject);
 
     refreshProjectList();
 }
@@ -49,31 +49,31 @@ void ProjectManagerDialog::closeEvent(QCloseEvent *event)
 void ProjectManagerDialog::refreshProjectList()
 {
     m_projects = DBManager::instance().getAllProjects();
-    ui->projectList->clear();
+    ui->project_list->clear();
 
     for (const auto &p : m_projects) {
         QString display = p.name;
         if (!p.voltageLevel.isEmpty())
             display += "  (" + p.voltageLevel + ")";
-        auto *item = new QListWidgetItem(display, ui->projectList);
+        auto *item = new QListWidgetItem(display, ui->project_list);
         item->setToolTip(QString("站: %1\n创建: %2").arg(p.stationName, p.description));
     }
 
     if (!m_projects.isEmpty()) {
-        ui->projectList->setCurrentRow(0);
+        ui->project_list->setCurrentRow(0);
     } else {
-        ui->lblDetailTitle->setText("欢迎使用自动对点向导");
-        ui->lblStationVal->setText("还没有工程，点击左上角 \"新建工程\" 开始");
-        ui->lblVoltageVal->setText("");
-        ui->lblManufacturerVal->setText("");
-        ui->lblDescVal->setText("");
-        ui->lblScdPathVal->setText("");
-        ui->lblRcdPathVal->setText("");
-        ui->lblExcelPathVal->setText("");
-        ui->lblCimePathVal->setText("");
-        ui->lblCreateTimeVal->setText("");
-        ui->btnDeleteProject->setEnabled(false);
-        ui->btnOpenProject->setEnabled(false);
+        ui->lbl_detailtitle->setText("欢迎使用自动对点向导");
+        ui->lbl_stationval->setText("还没有工程，点击左上角 \"新建工程\" 开始");
+        ui->lbl_voltageval->setText("");
+        ui->lbl_manufacturerval->setText("");
+        ui->lbl_descval->setText("");
+        ui->lbl_scdpathval->setText("");
+        ui->lbl_rcdpathval->setText("");
+        ui->lbl_excelpathval->setText("");
+        ui->lbl_cimepathval->setText("");
+        ui->lbl_createtimeval->setText("");
+        ui->btn_deleteproject->setEnabled(false);
+        ui->btn_openproject->setEnabled(false);
     }
 }
 
@@ -83,19 +83,19 @@ void ProjectManagerDialog::showProjectDetail(int index)
 
     const auto &p = m_projects[index];
 
-    ui->lblDetailTitle->setText(p.name);
-    ui->lblStationVal->setText(p.stationName.isEmpty() ? "—" : p.stationName);
-    ui->lblVoltageVal->setText(p.voltageLevel.isEmpty() ? "—" : p.voltageLevel);
-    ui->lblManufacturerVal->setText(p.manufacturer.isEmpty() ? "—" : p.manufacturer);
-    ui->lblDescVal->setText(p.description.isEmpty() ? "—" : p.description);
-    ui->lblScdPathVal->setText(p.scdPath.isEmpty()   ? "—" : p.scdPath);
-    ui->lblRcdPathVal->setText(p.rcdPath.isEmpty()   ? "—" : p.rcdPath);
-    ui->lblExcelPathVal->setText(p.excelPath.isEmpty() ? "—" : p.excelPath);
-    ui->lblCimePathVal->setText(p.cimePath.isEmpty()  ? "—" : p.cimePath);
-    ui->lblCreateTimeVal->setText("—");
+    ui->lbl_detailtitle->setText(p.name);
+    ui->lbl_stationval->setText(p.stationName.isEmpty() ? "—" : p.stationName);
+    ui->lbl_voltageval->setText(p.voltageLevel.isEmpty() ? "—" : p.voltageLevel);
+    ui->lbl_manufacturerval->setText(p.manufacturer.isEmpty() ? "—" : p.manufacturer);
+    ui->lbl_descval->setText(p.description.isEmpty() ? "—" : p.description);
+    ui->lbl_scdpathval->setText(p.scdPath.isEmpty()   ? "—" : p.scdPath);
+    ui->lbl_rcdpathval->setText(p.rcdPath.isEmpty()   ? "—" : p.rcdPath);
+    ui->lbl_excelpathval->setText(p.excelPath.isEmpty() ? "—" : p.excelPath);
+    ui->lbl_cimepathval->setText(p.cimePath.isEmpty()  ? "—" : p.cimePath);
+    ui->lbl_createtimeval->setText("—");
 
-    ui->btnDeleteProject->setEnabled(true);
-    ui->btnOpenProject->setEnabled(true);
+    ui->btn_deleteproject->setEnabled(true);
+    ui->btn_openproject->setEnabled(true);
 }
 
 void ProjectManagerDialog::onNewProject()
@@ -108,7 +108,7 @@ void ProjectManagerDialog::onNewProject()
             refreshProjectList();
             for (int i = 0; i < m_projects.size(); ++i) {
                 if (m_projects[i].id == id) {
-                    ui->projectList->setCurrentRow(i);
+                    ui->project_list->setCurrentRow(i);
                     break;
                 }
             }
@@ -120,7 +120,7 @@ void ProjectManagerDialog::onNewProject()
 
 void ProjectManagerDialog::onOpenProject()
 {
-    int row = ui->projectList->currentRow();
+    int row = ui->project_list->currentRow();
     if (row < 0 || row >= m_projects.size()) {
         QMessageBox::information(this, "提示", "请先选择一个工程");
         return;
@@ -132,7 +132,7 @@ void ProjectManagerDialog::onOpenProject()
 
 void ProjectManagerDialog::onDeleteProject()
 {
-    int row = ui->projectList->currentRow();
+    int row = ui->project_list->currentRow();
     if (row < 0 || row >= m_projects.size()) return;
 
     const auto &p = m_projects[row];

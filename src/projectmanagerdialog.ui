@@ -19,7 +19,7 @@
   <property name="windowTitle">
    <string>项目管理</string>
   </property>
-  <layout class="QVBoxLayout" name="verticalLayout_2">
+  <layout class="QVBoxLayout" name="vertical_layout">
    <property name="spacing">
     <number>12</number>
    </property>
@@ -36,9 +36,9 @@
     <number>12</number>
    </property>
    <item>
-    <layout class="QHBoxLayout" name="headerLayout">
+    <layout class="QHBoxLayout" name="header_layout">
      <item>
-      <widget class="QLabel" name="lblHeader">
+      <widget class="QLabel" name="lbl_header">
        <property name="sizePolicy">
         <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
          <horstretch>0</horstretch>
@@ -54,7 +54,7 @@
       </widget>
      </item>
      <item>
-      <spacer name="headerSpacer">
+      <spacer name="header_spacer">
        <property name="orientation">
         <enum>Qt::Horizontal</enum>
        </property>
@@ -67,7 +67,7 @@
       </spacer>
      </item>
      <item>
-      <widget class="QPushButton" name="btnNewProject">
+      <widget class="QPushButton" name="btn_newproject">
        <property name="sizePolicy">
         <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
          <horstretch>0</horstretch>
@@ -89,7 +89,7 @@
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btnMainPage">
+      <widget class="QPushButton" name="btn_mainpage">
        <property name="toolTip">
         <string>直接进入主页</string>
        </property>
@@ -124,14 +124,14 @@
      <property name="orientation">
       <enum>Qt::Horizontal</enum>
      </property>
-     <widget class="QGroupBox" name="leftGroup">
+     <widget class="QGroupBox" name="left_group">
       <property name="title">
        <string>最近工程</string>
       </property>
       <property name="stretch" stdset="0">
        <number>4</number>
       </property>
-      <layout class="QVBoxLayout" name="leftGroupLayout">
+      <layout class="QVBoxLayout" name="left_grouplayout">
        <property name="leftMargin">
         <number>0</number>
        </property>
@@ -145,7 +145,7 @@
         <number>0</number>
        </property>
        <item>
-        <widget class="QListWidget" name="projectList">
+        <widget class="QListWidget" name="project_list">
          <property name="styleSheet">
           <string notr="true">border: none; border-radius: 0; background: transparent;</string>
          </property>
@@ -153,7 +153,7 @@
        </item>
       </layout>
      </widget>
-     <widget class="QGroupBox" name="rightGroup">
+     <widget class="QGroupBox" name="right_group">
       <property name="sizePolicy">
        <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
         <horstretch>0</horstretch>
@@ -166,7 +166,7 @@
       <property name="stretch" stdset="0">
        <number>6</number>
       </property>
-      <layout class="QVBoxLayout" name="rightGroupLayout" stretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0">
+      <layout class="QVBoxLayout" name="right_grouplayout" stretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0">
        <property name="spacing">
         <number>0</number>
        </property>
@@ -183,7 +183,7 @@
         <number>8</number>
        </property>
        <item>
-        <widget class="QLabel" name="lblDetailTitle">
+        <widget class="QLabel" name="lbl_detailtitle">
          <property name="styleSheet">
           <string notr="true">font-size: 18px; font-weight: bold;</string>
          </property>
@@ -193,9 +193,9 @@
         </widget>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowStation">
+        <layout class="QHBoxLayout" name="row_station">
          <item>
-          <widget class="QLabel" name="lblStationTag">
+          <widget class="QLabel" name="lbl_stationtag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -214,7 +214,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblStationVal">
+          <widget class="QLabel" name="lbl_stationval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -235,9 +235,9 @@
         </layout>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowVoltage">
+        <layout class="QHBoxLayout" name="row_voltage">
          <item>
-          <widget class="QLabel" name="lblVoltageTag">
+          <widget class="QLabel" name="lbl_voltagetag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -256,7 +256,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblVoltageVal">
+          <widget class="QLabel" name="lbl_voltageval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -277,9 +277,9 @@
         </layout>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowManufacturer">
+        <layout class="QHBoxLayout" name="row_manufacturer">
          <item>
-          <widget class="QLabel" name="lblManufacturerTag">
+          <widget class="QLabel" name="lbl_manufacturertag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -298,7 +298,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblManufacturerVal">
+          <widget class="QLabel" name="lbl_manufacturerval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -319,9 +319,9 @@
         </layout>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowDesc">
+        <layout class="QHBoxLayout" name="row_desc">
          <item>
-          <widget class="QLabel" name="lblDescTag">
+          <widget class="QLabel" name="lbl_desctag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -340,7 +340,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblDescVal">
+          <widget class="QLabel" name="lbl_descval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -361,7 +361,7 @@
         </layout>
        </item>
        <item>
-        <widget class="QFrame" name="detailFrame">
+        <widget class="QFrame" name="detail_frame">
          <property name="frameShape">
           <enum>QFrame::HLine</enum>
          </property>
@@ -371,9 +371,9 @@
         </widget>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowScdPath">
+        <layout class="QHBoxLayout" name="row_scdpath">
          <item>
-          <widget class="QLabel" name="lblScdPathTag">
+          <widget class="QLabel" name="lbl_scdpathtag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -392,7 +392,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblScdPathVal">
+          <widget class="QLabel" name="lbl_scdpathval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -413,9 +413,9 @@
         </layout>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowRcdPath">
+        <layout class="QHBoxLayout" name="row_rcdpath">
          <item>
-          <widget class="QLabel" name="lblRcdPathTag">
+          <widget class="QLabel" name="lbl_rcdpathtag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -434,7 +434,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblRcdPathVal">
+          <widget class="QLabel" name="lbl_rcdpathval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -455,9 +455,9 @@
         </layout>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowExcelPath">
+        <layout class="QHBoxLayout" name="row_excelpath">
          <item>
-          <widget class="QLabel" name="lblExcelPathTag">
+          <widget class="QLabel" name="lbl_excelpathtag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -476,7 +476,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblExcelPathVal">
+          <widget class="QLabel" name="lbl_excelpathval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -497,9 +497,9 @@
         </layout>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowCimePath">
+        <layout class="QHBoxLayout" name="row_cimepath">
          <item>
-          <widget class="QLabel" name="lblCimePathTag">
+          <widget class="QLabel" name="lbl_cimepathtag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -518,7 +518,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblCimePathVal">
+          <widget class="QLabel" name="lbl_cimepathval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -539,7 +539,7 @@
         </layout>
        </item>
        <item>
-        <widget class="QFrame" name="detailFrame2">
+        <widget class="QFrame" name="detail_frame2">
          <property name="frameShape">
           <enum>QFrame::HLine</enum>
          </property>
@@ -549,9 +549,9 @@
         </widget>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="rowCreateTime">
+        <layout class="QHBoxLayout" name="row_createtime">
          <item>
-          <widget class="QLabel" name="lblCreateTimeTag">
+          <widget class="QLabel" name="lbl_createtimetag">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -570,7 +570,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QLabel" name="lblCreateTimeVal">
+          <widget class="QLabel" name="lbl_createtimeval">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
              <horstretch>0</horstretch>
@@ -591,7 +591,7 @@
         </layout>
        </item>
        <item>
-        <spacer name="rightSpacer">
+        <spacer name="right_spacer">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
          </property>
@@ -607,7 +607,7 @@
         </spacer>
        </item>
        <item>
-        <layout class="QHBoxLayout" name="actionLayout">
+        <layout class="QHBoxLayout" name="action_layout">
          <property name="spacing">
           <number>12</number>
          </property>
@@ -615,7 +615,7 @@
           <enum>QLayout::SetMinimumSize</enum>
          </property>
          <item>
-          <spacer name="actionSpacer">
+          <spacer name="action_spacer">
            <property name="orientation">
             <enum>Qt::Horizontal</enum>
            </property>
@@ -628,7 +628,7 @@
           </spacer>
          </item>
          <item>
-          <widget class="QPushButton" name="btnDeleteProject">
+          <widget class="QPushButton" name="btn_deleteproject">
            <property name="minimumSize">
             <size>
              <width>0</width>
@@ -641,7 +641,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QPushButton" name="btnOpenProject">
+          <widget class="QPushButton" name="btn_openproject">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
              <horstretch>0</horstretch>
