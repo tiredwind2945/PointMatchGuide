@@ -188,6 +188,25 @@ void MainWindow::initPage1()
     });
 
     connect(ui->btn_importSCD, &QPushButton::clicked, this, [=](){
+        // 未打开工程时，弹出新建工程对话框
+        if (m_currentProjectId == 0) {
+            ProjectEditDialog dlg(this);
+            if (dlg.exec() == QDialog::Accepted) {
+                ProjectInfo proj = dlg.projectInfo();
+                int id = DBManager::instance().saveProject(proj);
+                if (id > 0) {
+                    proj.id = id;
+                    loadProjectContext(proj);
+                    // 继续执行后面的 SCD 导入流程
+                } else {
+                    QMessageBox::warning(this, "错误", "保存工程失败（站名可能重复）");
+                    return;
+                }
+            } else {
+                return;
+            }
+        }
+
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择SCD文件"), lastDir, "SCD文件(*.scd *.SCD)");
         if(!QFileInfo(selectedFile).isFile()){
@@ -1700,28 +1719,40 @@ void MainWindow::loadProjectContext(const ProjectInfo &proj)
         title += " — " + proj.name;
     this->setWindowTitle(title);
 
-    // 恢复已保存的文件路径
-    m_selected_SCDFile  = proj.scdPath;
-    m_selected_RCDFile  = proj.rcdPath;
-    m_selected_CIMEFile = proj.cimePath;
-    m_selected_ExcelFile = proj.excelPath;
-
-    // 更新 UI 标签
-    auto updateLabel = [this](const QString &objName, const QString &filePath) {
-        auto *lbl = this->findChild<QLabel*>(objName);
-        if (!lbl) return;
-        if (!filePath.isEmpty() && QFile::exists(filePath)) {
-            lbl->setText("当前已导入");
-            lbl->setToolTip(filePath);
+    // 恢复已保存的文件路径，并检测文件是否真实存在
+    auto checkFile = [&](const QString &path, const QString &objName,
+                         QString &memberVar, auto updateDbFn) {
+        if (path.isEmpty()) {
+            memberVar.clear();
+            auto *lbl = this->findChild<QLabel*>(objName);
+            if (lbl) { lbl->setText("未导入"); lbl->setToolTip(""); }
+            return;
+        }
+        if (QFile::exists(path)) {
+            memberVar = path;
+            auto *lbl = this->findChild<QLabel*>(objName);
+            if (lbl) { lbl->setText("当前已导入"); lbl->setToolTip(path); }
         } else {
-            lbl->setText("未导入");
-            lbl->setToolTip("");
+            memberVar.clear();
+            auto *lbl = this->findChild<QLabel*>(objName);
+            if (lbl) {
+                lbl->setText("未导入");
+                lbl->setToolTip("");
+                lbl->setStyleSheet("color: red;");
+            }
+            updateDbFn(proj.id, QString());
         }
     };
-    updateLabel("lbl_isimport_scd",  proj.scdPath);
-    updateLabel("lbl_isimport_rcd",  proj.rcdPath);
-    updateLabel("lbl_isimport_cime", proj.cimePath);
-    updateLabel("lbl_isimport_excel", proj.excelPath);
+
+    auto &db = DBManager::instance();
+    checkFile(proj.scdPath,  "lbl_isimport_scd",  m_selected_SCDFile,
+              [&](int id, const QString &v) { db.updateProjectScdPath(id, v); });
+    checkFile(proj.rcdPath,  "lbl_isimport_rcd",  m_selected_RCDFile,
+              [&](int id, const QString &v) { db.updateProjectRcdPath(id, v); });
+    checkFile(proj.cimePath, "lbl_isimport_cime", m_selected_CIMEFile,
+              [&](int id, const QString &v) { db.updateProjectCimePath(id, v); });
+    checkFile(proj.excelPath, "lbl_isimport_excel", m_selected_ExcelFile,
+              [&](int id, const QString &v) { db.updateProjectExcelPath(id, v); });
 
     // 如果已有 SCD 路径，更新厂站名
     if (!proj.stationName.isEmpty()) {

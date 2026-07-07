@@ -425,6 +425,45 @@ bool DBManager::updateProjectScdPath(int projectId, const QString &scdPath)
     return true;
 }
 
+bool DBManager::updateProjectRcdPath(int projectId, const QString &rcdPath)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE project SET rcd_path = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?");
+    query.addBindValue(rcdPath);
+    query.addBindValue(projectId);
+    if (!query.exec()) {
+        qWarning() << "Update RCD path failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool DBManager::updateProjectCimePath(int projectId, const QString &cimePath)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE project SET cime_path = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?");
+    query.addBindValue(cimePath);
+    query.addBindValue(projectId);
+    if (!query.exec()) {
+        qWarning() << "Update CIME path failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool DBManager::updateProjectExcelPath(int projectId, const QString &excelPath)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE project SET point_table_path = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?");
+    query.addBindValue(excelPath);
+    query.addBindValue(projectId);
+    if (!query.exec()) {
+        qWarning() << "Update Excel path failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
 bool DBManager::deleteProject(int projectId)
 {
     QSqlQuery query(m_db);

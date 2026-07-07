@@ -49,7 +49,7 @@ ProjectManagerDialog::~ProjectManagerDialog()
 void ProjectManagerDialog::closeEvent(QCloseEvent *event)
 {
     Q_UNUSED(event);
-    std::exit(0);
+    reject();
 }
 
 void ProjectManagerDialog::refreshProjectList()
