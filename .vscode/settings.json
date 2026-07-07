@@ -1,5 +1,5 @@
 {
-    "cmake.generator": "Unix Makefiles",
+    "cmake.generator": "Ninja",
     "cmake.buildDirectory": "${workspaceFolder}/../../.build/${workspaceFolderBasename}",
     "cmake.sourceDirectory": "${workspaceFolder}/src",
 }

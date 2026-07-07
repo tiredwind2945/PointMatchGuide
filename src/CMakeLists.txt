@@ -35,13 +35,13 @@ set(SRC_FILES
     mainwindow.cpp
     page_61850.cpp
     page_importscd.cpp
-    include/powerdictmanager.cpp
-    include/powerpointenginepro.cpp
-    include/dbmanager.cpp
-    include/logindialog.cpp
-    include/usermanagerdialog.cpp
-    include/projectmanagerdialog.cpp
-    include/projecteditdialog.cpp
+    powerdictmanager.cpp
+    powerpointenginepro.cpp
+    dbmanager.cpp
+    logindialog.cpp
+    usermanagerdialog.cpp
+    projectmanagerdialog.cpp
+    projecteditdialog.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h
@@ -56,6 +56,7 @@ set(CUSTOM_WIDGET_FILES
 set(UI_FILES
     mainwindow.ui
     page_61850.ui
+    projectmanagerdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
