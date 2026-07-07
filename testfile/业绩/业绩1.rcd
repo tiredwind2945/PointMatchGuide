@@ -1,0 +1,1958 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<E>
+<变电站 name="金智科技" link="转发表">
+<版本信息>
+@ sn model_type version manufacturer
+//序号 模型类型 版本号 制造厂商
+# 1 SCD 1.0 WISCOM
+# 2 RCD 1.0 WISCOM
+</版本信息>
+<合并计算参与量信息>
+@	sn	reference	des	alias
+//	序号	IEC61850路径名	中文描述	别名
+</合并计算参与量信息>
+<合并计算生成量>
+@	sn	merge_des	data_id	alias	expression	type	private
+//	序号	合成信息中文描述	本地标识	别名	表达式	合成信息类型	私有信息
+</合并计算生成量>
+<遥信转发信息>
+@	sn	yx_no	reference	des	alias	type	negative	timeTag	private
+//	序号	遥信点号	IEC61850路径名	中文描述	别名	遥信类型	极性	是否带时标	私有信息
+#	1	1		备用空点2_CT断线1		SinglePoint	Positive	true	NULL
+#	2	2		监控主机_Acc_Acc 事故总		SinglePoint	Positive	true	NULL
+#	3	3		全站异常总		SinglePoint	Positive	true	NULL
+#	4	4		110kV祁业1C057线事故信号		SinglePoint	Positive	true	NULL
+#	5	5		110kV祁业1C057线异常信号		SinglePoint	Positive	true	NULL
+#	6	6	PL1101CTRL/CSWI1$ST$Pos$stVal	[110kV祁业1C057]断路器合位		SinglePoint	Positive	true	NULL
+#	7	7	PL1101CTRL/CSWI7$ST$Pos$stVal	[110kV祁业1C057]电压互感器隔离刀闸FES位置		SinglePoint	Positive	true	NULL
+#	8	8	PL1101CTRL/CSWI4$ST$Pos$stVal	[110kV祁业1C057]线路侧隔离刀闸DS2位置		SinglePoint	Positive	true	NULL
+#	9	9	PL1101CTRL/CSWI2$ST$Pos$stVal	[110kV祁业1C057]母线侧隔离刀闸DS1位置		SinglePoint	Positive	true	NULL
+#	10	10	PL1101CTRL/CSWI6$ST$Pos$stVal	[110kV祁业1C057]线路快速接地刀闸DS3位置		SinglePoint	Positive	true	NULL
+#	11	11	PL1101CTRL/CSWI5$ST$Pos$stVal	[110kV祁业1C057]线路侧接地刀闸ES2位置		SinglePoint	Positive	true	NULL
+#	12	12	PL1101CTRL/CSWI3$ST$Pos$stVal	[110kV祁业1C057]母线侧接地刀闸ES1位置		SinglePoint	Positive	true	NULL
+#	13	13		110kV祁业1C057_断路器就地操作		SinglePoint	Positive	true	NULL
+#	14	14		110kV祁业1C057_刀闸就地操作		SinglePoint	Positive	true	NULL
+#	15	15		110kV祁业1C057_其他气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	16	16		110kV祁业1C057_断路器气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	17	17		110kV祁业1C057_断路器气室SF6气压低闭锁		SinglePoint	Positive	true	NULL
+#	18	18		110kV祁业1C057_控制回路断线		SinglePoint	Positive	true	NULL
+#	19	19		110kV祁业1C057_断路器弹簧未储能		SinglePoint	Positive	true	NULL
+#	20	20		110kV祁业1C057_断路器储能超时		SinglePoint	Positive	true	NULL
+#	21	21		备用空点1_硬开入状态05		SinglePoint	Positive	true	NULL
+#	22	22		110kV祁业1C057_电气联锁解除		SinglePoint	Positive	true	NULL
+#	23	23		110kV祁业1C057_验电器故障告警		SinglePoint	Positive	true	NULL
+#	24	24		110kV祁业1C057_线路有电信号		SinglePoint	Positive	true	NULL
+#	25	25		110kV祁业1C057_电度表故障信号		SinglePoint	Positive	true	NULL
+#	26	26		110kV祁业1C057线纵差保护信号		SinglePoint	Positive	true	NULL
+#	27	27		110kV祁业1C057线距离保护1段		SinglePoint	Positive	true	NULL
+#	28	28		110kV祁业1C057线距离保护2段		SinglePoint	Positive	true	NULL
+#	29	29		110kV祁业1C057_零序过流Ⅰ段动作		SinglePoint	Positive	true	NULL
+#	30	30		110kV祁业1C057_零序过流Ⅱ段动作		SinglePoint	Positive	true	NULL
+#	31	31		110kV祁业1C057_重合闸动作		SinglePoint	Positive	true	NULL
+#	32	32		110kV祁业1C057线PT断线		SinglePoint	Positive	true	NULL
+#	33	33		110kV祁业1C057线CT断线		SinglePoint	Positive	true	NULL
+#	34	34	PL1101	110kV祁业1C057_网络状态1		SinglePoint	Negative	true	NULL
+#	35	35	CG1102CTRL/BinInGGIO1$ST$Ind5$stVal	全站公用测控2_110kV #1线路GIS汇控柜保测装置空气开关跳闸		SinglePoint	Positive	true	NULL
+#	36	36	CG1102CTRL/BinInGGIO1$ST$Ind4$stVal	全站公用测控2_110kV #1线路GIS汇柜保测装置保护装置故障()		SinglePoint	Positive	true	NULL
+#	37	37	PL1101PROT/GGIO1$ST$Alm7$stVal	110kV祁业1C057_通道故障		SinglePoint	Positive	true	NULL
+#	38	38		110kV祁业1C057_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	39	39		110kV祁业1C057_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	40	40		备用空点1_硬开入状态06		SinglePoint	Positive	true	NULL
+#	41	41		备用空点1_硬开入状态07		SinglePoint	Positive	true	NULL
+#	42	42	PL1101CTRL/GGIO2$ST$Ind15$stVal	110kV祁业1C057_交流电源失电		SinglePoint	Positive	true	NULL
+#	43	43	PL1101CTRL/GGIO2$ST$Ind14$stVal	110kV祁业1C057_直流电源失电		SinglePoint	Positive	true	NULL
+#	44	44		备用空点1_硬开入状态24		SinglePoint	Positive	true	NULL
+#	45	45		110kV备2线事故信号		SinglePoint	Positive	true	NULL
+#	46	46		110kV备2线异常信号		SinglePoint	Positive	true	NULL
+#	47	47	PL1102CTRL/CBCSWI1$ST$Pos$stVal	[110kV备2]断路器位置		SinglePoint	Positive	true	NULL
+#	48	48	PL1102CTRL/CSWI7$ST$Pos$stVal	[110kV备2]电压互感器隔离刀闸FES位置		SinglePoint	Positive	true	NULL
+#	49	49	PL1102CTRL/CSWI4$ST$Pos$stVal	[110kV备2]线路侧隔离刀闸DS2位置		SinglePoint	Positive	true	NULL
+#	50	50	PL1102CTRL/CSWI2$ST$Pos$stVal	[110kV备2]母线侧隔离刀闸DS1位置		SinglePoint	Positive	true	NULL
+#	51	51	PL1102CTRL/CSWI6$ST$Pos$stVal	[110kV备2]线路快速接地刀闸DS3位置		SinglePoint	Positive	true	NULL
+#	52	52	PL1102CTRL/CSWI5$ST$Pos$stVal	[110kV备2]线路侧接地刀闸ES2位置		SinglePoint	Positive	true	NULL
+#	53	53	PL1102CTRL/CSWI3$ST$Pos$stVal	[110kV备2]母线侧接地刀闸ES1位置		SinglePoint	Positive	true	NULL
+#	54	54		110kV备2_断路器就地操作		SinglePoint	Positive	true	NULL
+#	55	55	PL1102CTRL/BinInGGIO1$ST$Ind32$stVal	110kV备2_刀闸就地操作		SinglePoint	Positive	true	NULL
+#	56	56	PL1102CTRL/BinInGGIO2$ST$Ind4$stVal	110kV备2_其他气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	57	57	PL1102CTRL/BinInGGIO2$ST$Ind3$stVal	110kV备2_断路器气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	58	58	PL1102CTRL/BinInGGIO1$ST$Ind31$stVal	110kV备2_断路器气室SF6气压低闭锁		SinglePoint	Positive	true	NULL
+#	59	59		110kV备2_控制回路断线		SinglePoint	Positive	true	NULL
+#	60	60	PL1102CTRL/BinInGGIO1$ST$Ind30$stVal	110kV备2_断路器弹簧未储能		SinglePoint	Positive	true	NULL
+#	61	61	PL1102CTRL/BinInGGIO2$ST$Ind1$stVal	110kV备2_断路器储能超时		SinglePoint	Positive	true	NULL
+#	62	62		备用空点1_硬开入状态08		SinglePoint	Positive	true	NULL
+#	63	63	PL1102CTRL/BinInGGIO2$ST$Ind2$stVal	110kV备2_电气联锁解除		SinglePoint	Positive	true	NULL
+#	64	64	PL1102CTRL/BinInGGIO1$ST$Ind26$stVal	110kV备2_验电器故障告警		SinglePoint	Positive	true	NULL
+#	65	65	PL1102CTRL/BinInGGIO1$ST$Ind27$stVal	110kV备2_线路有电信号		SinglePoint	Positive	true	NULL
+#	66	66	PL1102CTRL/BinInGGIO2$ST$Ind10$stVal	110kV备2_电度表故障信号		SinglePoint	Positive	true	NULL
+#	67	67	PL1102PROT/CarDifPDIF1$ST$Op$general	110kV备2_纵联差动保护动作		SinglePoint	Positive	true	NULL
+#	68	68		110kV备2线距离保护1段		SinglePoint	Positive	true	NULL
+#	69	69		110kV备2线距离保护2段		SinglePoint	Positive	true	NULL
+#	70	70	PL1102PROT/ZerPTOC1$ST$Op$general	110kV备2_零序过流Ⅰ段动作		SinglePoint	Positive	true	NULL
+#	71	71	PL1102PROT/ZerPTOC2$ST$Op$general	110kV备2_零序过流Ⅱ段动作		SinglePoint	Positive	true	NULL
+#	72	72	PL1102PROT/jzRREC1$ST$Op$general	110kV备2_重合闸动作		SinglePoint	Positive	true	NULL
+#	73	73		110kV备2线PT断线		SinglePoint	Positive	true	NULL
+#	74	74		110kV备2线CT断线		SinglePoint	Positive	true	NULL
+#	75	75	PL1102	110kV备2_网络状态1		SinglePoint	Negative	true	NULL
+#	76	76	CG1102CTRL/BinInGGIO1$ST$Ind7$stVal	全站公用测控2_110kV #2线路GIS汇控柜保测装置空气开关跳闸		SinglePoint	Positive	true	NULL
+#	77	77	CG1102CTRL/BinInGGIO1$ST$Ind6$stVal	全站公用测控2_110kV #2线路GIS汇控柜保测装置保护装置故障()		SinglePoint	Positive	true	NULL
+#	78	78	PL1102LD0/WARGGIO1$ST$Alm7$stVal	110kV备2_通道故障		SinglePoint	Positive	true	NULL
+#	79	79	PL1102PROT/LLN0$ST$FuncEna6$stVal	110kV备2_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	80	80		110kV备2_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	81	81		备用空点1_硬开入状态09		SinglePoint	Positive	true	NULL
+#	82	82		备用空点1_硬开入状态10		SinglePoint	Positive	true	NULL
+#	83	83	PL1102CTRL/BinInGGIO2$ST$Ind6$stVal	110kV备2_交流电源失电		SinglePoint	Positive	true	NULL
+#	84	84	PL1102CTRL/BinInGGIO2$ST$Ind5$stVal	110kV备2_直流电源失电		SinglePoint	Positive	true	NULL
+#	85	85		110kV备4线事故信号		SinglePoint	Positive	true	NULL
+#	86	86		110kV备4线异常信号		SinglePoint	Positive	true	NULL
+#	87	87	PL1103CTRL/CBCSWI1$ST$Pos$stVal	[110kV备4]断路器位置		SinglePoint	Positive	true	NULL
+#	88	88	PL1103CTRL/CSWI7$ST$Pos$stVal	[110kV备4]电压互感器隔离刀闸FES位置		SinglePoint	Positive	true	NULL
+#	89	89	PL1103CTRL/CSWI4$ST$Pos$stVal	[110kV备4]线路侧隔离刀闸DS2位置		SinglePoint	Positive	true	NULL
+#	90	90	PL1103CTRL/CSWI2$ST$Pos$stVal	[110kV备4]母线侧隔离刀闸DS1位置		SinglePoint	Positive	true	NULL
+#	91	91	PL1103CTRL/CSWI6$ST$Pos$stVal	[110kV备4]线路快速接地刀闸DS3位置		SinglePoint	Positive	true	NULL
+#	92	92	PL1103CTRL/CSWI5$ST$Pos$stVal	[110kV备4]线路侧接地刀闸ES2位置		SinglePoint	Positive	true	NULL
+#	93	93	PL1103CTRL/CSWI3$ST$Pos$stVal	[110kV备4]母线侧接地刀闸ES1位置		SinglePoint	Positive	true	NULL
+#	94	94		110kV备4_断路器就地操作		SinglePoint	Positive	true	NULL
+#	95	95	PL1103CTRL/BinInGGIO1$ST$Ind32$stVal	110kV备4_刀闸就地操作		SinglePoint	Positive	true	NULL
+#	96	96	PL1103CTRL/BinInGGIO2$ST$Ind4$stVal	110kV备4_其他气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	97	97	PL1103CTRL/BinInGGIO2$ST$Ind3$stVal	110kV备4_断路器气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	98	98	PL1103CTRL/BinInGGIO1$ST$Ind31$stVal	110kV备4_断路器气室SF6气压低闭锁		SinglePoint	Positive	true	NULL
+#	99	99	PL1103LD0/WARGGIO2$ST$Alm3$stVal	110kV备4_控制回路断线		SinglePoint	Positive	true	NULL
+#	100	100	PL1103CTRL/BinInGGIO1$ST$Ind30$stVal	110kV备4_断路器弹簧未储能		SinglePoint	Positive	true	NULL
+#	101	101	PL1103CTRL/BinInGGIO2$ST$Ind1$stVal	110kV备4_断路器储能超时		SinglePoint	Positive	true	NULL
+#	102	102		备用空点1_硬开入状态11		SinglePoint	Positive	true	NULL
+#	103	103	PL1103CTRL/BinInGGIO2$ST$Ind2$stVal	110kV备4_电气联锁解除		SinglePoint	Positive	true	NULL
+#	104	104	PL1103CTRL/BinInGGIO1$ST$Ind26$stVal	110kV备4_验电器故障告警		SinglePoint	Positive	true	NULL
+#	105	105	PL1103CTRL/BinInGGIO1$ST$Ind27$stVal	110kV备4_线路有电信号		SinglePoint	Positive	true	NULL
+#	106	106	PL1103CTRL/BinInGGIO2$ST$Ind10$stVal	110kV备4_电度表故障信号		SinglePoint	Positive	true	NULL
+#	107	107	PL1103PROT/CarDifPDIF1$ST$Op$general	110kV备4_纵联差动保护动作		SinglePoint	Positive	true	NULL
+#	108	108		110kV备4线距离保护1段		SinglePoint	Positive	true	NULL
+#	109	109		110kV备4线距离保护2段		SinglePoint	Positive	true	NULL
+#	110	110	PL1103PROT/ZerPTOC1$ST$Op$general	110kV备4_零序过流Ⅰ段动作		SinglePoint	Positive	true	NULL
+#	111	111		110kV备4_零序过流Ⅱ段动作		SinglePoint	Positive	true	NULL
+#	112	112	PL1103PROT/jzRREC1$ST$Op$general	110kV备4_重合闸动作		SinglePoint	Positive	true	NULL
+#	113	113		110kV备4线PT断线		SinglePoint	Positive	true	NULL
+#	114	114		110kV备4线CT断线		SinglePoint	Positive	true	NULL
+#	115	115	PL1103	110kV备4_网络状态1		SinglePoint	Negative	true	NULL
+#	116	116	CG1102CTRL/BinInGGIO1$ST$Ind9$stVal	全站公用测控2_110kV #3线路GIS汇控柜保测装置空气开关跳闸		SinglePoint	Positive	true	NULL
+#	117	117	CG1102CTRL/BinInGGIO1$ST$Ind8$stVal	全站公用测控2_110kV #3线路GIS汇控柜保测装置保护装置故障()		SinglePoint	Positive	true	NULL
+#	118	118	PL1103LD0/WARGGIO1$ST$Alm7$stVal	110kV备4_通道故障		SinglePoint	Positive	true	NULL
+#	119	119	PL1103PROT/LLN0$ST$FuncEna6$stVal	110kV备4_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	120	120		110kV备4_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	121	121		备用空点1_硬开入状态12		SinglePoint	Positive	true	NULL
+#	122	122		备用空点1_硬开入状态13		SinglePoint	Positive	true	NULL
+#	123	123	PL1103CTRL/BinInGGIO2$ST$Ind6$stVal	110kV备4_交流电源失电		SinglePoint	Positive	true	NULL
+#	124	124	PL1103CTRL/BinInGGIO2$ST$Ind5$stVal	110kV备4_直流电源失电		SinglePoint	Positive	true	NULL
+#	125	125		110kV祁业1C058线事故信号		SinglePoint	Positive	true	NULL
+#	126	126		110kV祁业1C058线异常信号		SinglePoint	Positive	true	NULL
+#	127	127	PL1104CTRL/CSWI1$ST$Pos$stVal	[110kV祁业1C058]断路器位置		SinglePoint	Positive	true	NULL
+#	128	128	PL1104CTRL/CSWI7$ST$Pos$stVal	[110kV祁业1C058]电压互感器隔离刀闸FES位置		SinglePoint	Positive	true	NULL
+#	129	129	PL1104CTRL/CSWI4$ST$Pos$stVal	[110kV祁业1C058]线路侧隔离刀闸DS2位置		SinglePoint	Positive	true	NULL
+#	130	130	PL1104CTRL/CSWI2$ST$Pos$stVal	[110kV祁业1C058]母线侧隔离刀闸DS1位置		SinglePoint	Positive	true	NULL
+#	131	131	PL1104CTRL/CSWI6$ST$Pos$stVal	[110kV祁业1C058]线路快速接地刀闸DS3位置		SinglePoint	Positive	true	NULL
+#	132	132	PL1104CTRL/CSWI5$ST$Pos$stVal	[110kV祁业1C058]线路侧接地刀闸ES2位置		SinglePoint	Positive	true	NULL
+#	133	133	PL1104CTRL/CSWI3$ST$Pos$stVal	[110kV祁业1C058]母线侧接地刀闸ES1位置		SinglePoint	Positive	true	NULL
+#	134	134		110kV祁业1C058_断路器就地操作		SinglePoint	Positive	true	NULL
+#	135	135	PL1104CTRL/GGIO2$ST$Ind9$stVal	110kV祁业1C058_刀闸就地操作		SinglePoint	Positive	true	NULL
+#	136	136	PL1104CTRL/GGIO2$ST$Ind13$stVal	110kV祁业1C058_其他气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	137	137	PL1104CTRL/GGIO2$ST$Ind12$stVal	110kV祁业1C058_断路器气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	138	138	PL1104CTRL/GGIO2$ST$Ind8$stVal	110kV祁业1C058_断路器气室SF6气压低闭锁		SinglePoint	Positive	true	NULL
+#	139	139	PL1104PROT/GGIO1$ST$Alm9$stVal	110kV祁业1C058_控制回路断线		SinglePoint	Positive	true	NULL
+#	140	140	PL1104CTRL/GGIO2$ST$Ind7$stVal	110kV祁业1C058_断路器弹簧未储能		SinglePoint	Positive	true	NULL
+#	141	141	PL1104CTRL/GGIO2$ST$Ind10$stVal	110kV祁业1C058_断路器储能超时		SinglePoint	Positive	true	NULL
+#	142	142		备用空点1_硬开入状态14		SinglePoint	Positive	true	NULL
+#	143	143	PL1104CTRL/GGIO2$ST$Ind11$stVal	110kV祁业1C058_电气联锁解除		SinglePoint	Positive	true	NULL
+#	144	144	PL1104CTRL/GGIO2$ST$Ind3$stVal	110kV祁业1C058_验电器故障告警		SinglePoint	Positive	true	NULL
+#	145	145	PL1104CTRL/GGIO2$ST$Ind4$stVal	110kV祁业1C058_线路有电信号		SinglePoint	Positive	true	NULL
+#	146	146	PL1104CTRL/GGIO2$ST$Ind23$stVal	110kV祁业1C058_电度表故障信号		SinglePoint	Positive	true	NULL
+#	147	147		110kV祁业1C058线纵差保护信号		SinglePoint	Positive	true	NULL
+#	148	148		110kV祁业1C058线距离保护1段		SinglePoint	Positive	true	NULL
+#	149	149		110kV祁业1C058线距离保护2段		SinglePoint	Positive	true	NULL
+#	150	150	PL1104PROT/ZerPTOC1$ST$Op$general	110kV祁业1C058_零序过流Ⅰ段动作		SinglePoint	Positive	true	NULL
+#	151	151	PL1104PROT/ZerPTOC2$ST$Op$general	110kV祁业1C058_零序过流Ⅱ段动作		SinglePoint	Positive	true	NULL
+#	152	152	PL1104PROT/RREC1$ST$Op$general	110kV祁业1C058_重合闸动作		SinglePoint	Positive	true	NULL
+#	153	153		110kV祁业1C058线PT断线		SinglePoint	Positive	true	NULL
+#	154	154		110kV祁业1C058线CT断线		SinglePoint	Positive	true	NULL
+#	155	155	PL1104	110kV祁业1C058_网络状态1		SinglePoint	Negative	true	NULL
+#	156	156	CG1102CTRL/BinInGGIO1$ST$Ind11$stVal	全站公用测控2_110kV #4线路GIS汇控柜保测装置空气开关跳闸		SinglePoint	Positive	true	NULL
+#	157	157	CG1102CTRL/BinInGGIO1$ST$Ind10$stVal	全站公用测控2_110kV #4线路GIS汇控柜保测装置保护装置故障()		SinglePoint	Positive	true	NULL
+#	158	158	PL1104PROT/GGIO1$ST$Alm7$stVal	110kV祁业1C058_通道故障		SinglePoint	Positive	true	NULL
+#	159	159		110kV祁业1C058_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	160	160		110kV祁业1C058_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	161	161		备用空点1_硬开入状态15		SinglePoint	Positive	true	NULL
+#	162	162		备用空点1_硬开入状态16		SinglePoint	Positive	true	NULL
+#	163	163	PL1104CTRL/GGIO2$ST$Ind15$stVal	110kV祁业1C058_交流电源失电		SinglePoint	Positive	true	NULL
+#	164	164	PL1104CTRL/GGIO2$ST$Ind14$stVal	110kV祁业1C058_直流电源失电		SinglePoint	Positive	true	NULL
+#	165	165		110kV备6线事故信号		SinglePoint	Positive	true	NULL
+#	166	166		110kV备6线异常信号		SinglePoint	Positive	true	NULL
+#	167	167	PL1105CTRL/CBCSWI1$ST$Pos$stVal	[110kV备6]断路器位置		SinglePoint	Positive	true	NULL
+#	168	168	PL1105CTRL/CSWI7$ST$Pos$stVal	[110kV备6]电压互感器隔离刀闸FES位置		SinglePoint	Positive	true	NULL
+#	169	169	PL1105CTRL/CSWI4$ST$Pos$stVal	[110kV备6]线路侧隔离刀闸DS2位置		SinglePoint	Positive	true	NULL
+#	170	170	PL1105CTRL/CSWI2$ST$Pos$stVal	[110kV备6]母线侧隔离刀闸DS1位置		SinglePoint	Positive	true	NULL
+#	171	171	PL1105CTRL/CSWI6$ST$Pos$stVal	[110kV备6]线路快速接地刀闸DS3位置		SinglePoint	Positive	true	NULL
+#	172	172	PL1105CTRL/CSWI5$ST$Pos$stVal	[110kV备6]线路侧接地刀闸ES2位置		SinglePoint	Positive	true	NULL
+#	173	173	PL1105CTRL/CSWI3$ST$Pos$stVal	[110kV备6]母线侧接地刀闸ES1位置		SinglePoint	Positive	true	NULL
+#	174	174		110kV备6_断路器就地操作		SinglePoint	Positive	true	NULL
+#	175	175	PL1105CTRL/BinInGGIO1$ST$Ind32$stVal	110kV备6_刀闸就地操作		SinglePoint	Positive	true	NULL
+#	176	176	PL1105CTRL/BinInGGIO2$ST$Ind4$stVal	110kV备6_其他气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	177	177	PL1105CTRL/BinInGGIO2$ST$Ind3$stVal	110kV备6_断路器气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	178	178	PL1105CTRL/BinInGGIO1$ST$Ind31$stVal	110kV备6_断路器气室SF6气压低闭锁		SinglePoint	Positive	true	NULL
+#	179	179	PL1105LD0/WARGGIO2$ST$Alm3$stVal	110kV备6_控制回路断线		SinglePoint	Positive	true	NULL
+#	180	180	PL1105CTRL/BinInGGIO1$ST$Ind30$stVal	110kV备6_断路器弹簧未储能		SinglePoint	Positive	true	NULL
+#	181	181	PL1105CTRL/BinInGGIO2$ST$Ind1$stVal	110kV备6_断路器储能超时		SinglePoint	Positive	true	NULL
+#	182	182		备用空点1_硬开入状态17		SinglePoint	Positive	true	NULL
+#	183	183	PL1105CTRL/BinInGGIO2$ST$Ind2$stVal	110kV备6_电气联锁解除		SinglePoint	Positive	true	NULL
+#	184	184	PL1105CTRL/BinInGGIO1$ST$Ind26$stVal	110kV备6_验电器故障告警		SinglePoint	Positive	true	NULL
+#	185	185	PL1105CTRL/BinInGGIO1$ST$Ind27$stVal	110kV备6_线路有电信号		SinglePoint	Positive	true	NULL
+#	186	186	PL1105CTRL/BinInGGIO2$ST$Ind10$stVal	110kV备6_电度表故障信号		SinglePoint	Positive	true	NULL
+#	187	187	PL1105PROT/CarDifPDIF1$ST$Op$general	110kV备6_纵联差动保护动作		SinglePoint	Positive	true	NULL
+#	188	188		110kV备6线距离保护1段		SinglePoint	Positive	true	NULL
+#	189	189		110kV备6线距离保护2段		SinglePoint	Positive	true	NULL
+#	190	190	PL1105PROT/ZerPTOC1$ST$Op$general	110kV备6_零序过流Ⅰ段动作		SinglePoint	Positive	true	NULL
+#	191	191	PL1105PROT/ZerPTOC2$ST$Op$general	110kV备6_零序过流Ⅱ段动作		SinglePoint	Positive	true	NULL
+#	192	192	PL1105PROT/jzRREC1$ST$Op$general	110kV备6_重合闸动作		SinglePoint	Positive	true	NULL
+#	193	193		110kV备6线PT断线		SinglePoint	Positive	true	NULL
+#	194	194		110kV备6线CT断线		SinglePoint	Positive	true	NULL
+#	195	195	PL1105	110kV备6_网络状态1		SinglePoint	Negative	true	NULL
+#	196	196	CG1102CTRL/BinInGGIO1$ST$Ind13$stVal	全站公用测控2_110kV #5线路GIS汇控柜保测装置空气开关跳闸		SinglePoint	Positive	true	NULL
+#	197	197	CG1102CTRL/BinInGGIO1$ST$Ind12$stVal	全站公用测控2_110kV #5线路GIS汇控柜保测装置保护装置故障()		SinglePoint	Positive	true	NULL
+#	198	198	PL1105LD0/WARGGIO1$ST$Alm7$stVal	110kV备6_通道故障		SinglePoint	Positive	true	NULL
+#	199	199	PL1105PROT/LLN0$ST$FuncEna6$stVal	110kV备6_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	200	200		110kV备6_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	201	201		备用空点1_硬开入状态18		SinglePoint	Positive	true	NULL
+#	202	202		备用空点1_硬开入状态19		SinglePoint	Positive	true	NULL
+#	203	203	PL1105CTRL/BinInGGIO2$ST$Ind6$stVal	110kV备6_交流电源失电		SinglePoint	Positive	true	NULL
+#	204	204	PL1105CTRL/BinInGGIO2$ST$Ind5$stVal	110kV备6_直流电源失电		SinglePoint	Positive	true	NULL
+#	205	205		110kV备8线事故信号		SinglePoint	Positive	true	NULL
+#	206	206		110kV备8线异常信号		SinglePoint	Positive	true	NULL
+#	207	207	PL1106CTRL/CBCSWI1$ST$Pos$stVal	[110kV备8]断路器位置		SinglePoint	Positive	true	NULL
+#	208	208	PL1106CTRL/CSWI7$ST$Pos$stVal	[110kV备8]电压互感器隔离刀闸FES位置		SinglePoint	Positive	true	NULL
+#	209	209	PL1106CTRL/CSWI4$ST$Pos$stVal	[110kV备8]线路侧隔离刀闸DS2位置		SinglePoint	Positive	true	NULL
+#	210	210	PL1106CTRL/CSWI2$ST$Pos$stVal	[110kV备8]母线侧隔离刀闸DS1位置		SinglePoint	Positive	true	NULL
+#	211	211	PL1106CTRL/CSWI6$ST$Pos$stVal	[110kV备8]线路快速接地刀闸DS3位置		SinglePoint	Positive	true	NULL
+#	212	212	PL1106CTRL/CSWI5$ST$Pos$stVal	[110kV备8]线路侧接地刀闸ES2位置		SinglePoint	Positive	true	NULL
+#	213	213	PL1106CTRL/CSWI3$ST$Pos$stVal	[110kV备8]母线侧接地刀闸ES1位置		SinglePoint	Positive	true	NULL
+#	214	214		110kV备8_断路器就地操作		SinglePoint	Positive	true	NULL
+#	215	215	PL1106CTRL/BinInGGIO1$ST$Ind32$stVal	110kV备8_刀闸就地操作		SinglePoint	Positive	true	NULL
+#	216	216	PL1106CTRL/BinInGGIO2$ST$Ind4$stVal	110kV备8_其他气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	217	217	PL1106CTRL/BinInGGIO2$ST$Ind3$stVal	110kV备8_断路器气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	218	218	PL1106CTRL/BinInGGIO1$ST$Ind31$stVal	110kV备8_断路器SF6气压低闭锁		SinglePoint	Positive	true	NULL
+#	219	219	PL1106LD0/WARGGIO2$ST$Alm3$stVal	110kV备8_控制回路断线		SinglePoint	Positive	true	NULL
+#	220	220	PL1106CTRL/BinInGGIO1$ST$Ind30$stVal	110kV备8_断路器弹簧未储能		SinglePoint	Positive	true	NULL
+#	221	221	PL1106CTRL/BinInGGIO2$ST$Ind1$stVal	110kV备8_断路器储能超时		SinglePoint	Positive	true	NULL
+#	222	222		备用空点1_硬开入状态20		SinglePoint	Positive	true	NULL
+#	223	223	PL1106CTRL/BinInGGIO2$ST$Ind2$stVal	110kV备8_电气联锁解除		SinglePoint	Positive	true	NULL
+#	224	224	PL1106CTRL/BinInGGIO1$ST$Ind26$stVal	110kV备8_验电器故障告警		SinglePoint	Positive	true	NULL
+#	225	225	PL1106CTRL/BinInGGIO1$ST$Ind27$stVal	110kV备8_线路有电信号		SinglePoint	Positive	true	NULL
+#	226	226	PL1106CTRL/BinInGGIO2$ST$Ind10$stVal	110kV备8_电度表故障信号		SinglePoint	Positive	true	NULL
+#	227	227	PL1106PROT/CarDifPDIF1$ST$Op$general	110kV备8_纵联差动保护动作		SinglePoint	Positive	true	NULL
+#	228	228		110kV备8线距离保护1段		SinglePoint	Positive	true	NULL
+#	229	229		110kV备8线距离保护2段		SinglePoint	Positive	true	NULL
+#	230	230	PL1106PROT/ZerPTOC1$ST$Op$general	110kV备8_零序过流Ⅰ段动作		SinglePoint	Positive	true	NULL
+#	231	231	PL1106PROT/ZerPTOC2$ST$Op$general	110kV备8_零序过流Ⅱ段动作		SinglePoint	Positive	true	NULL
+#	232	232	PL1106PROT/jzRREC1$ST$Op$general	110kV备8_重合闸动作		SinglePoint	Positive	true	NULL
+#	233	233		110kV备8线PT断线		SinglePoint	Positive	true	NULL
+#	234	234		110kV备8线CT断线		SinglePoint	Positive	true	NULL
+#	235	235	PL1106	110kV备8_网络状态1		SinglePoint	Negative	true	NULL
+#	236	236	CG1102CTRL/BinInGGIO1$ST$Ind15$stVal	全站公用测控2_110kV #6线路GIS汇控柜保测装置空气开关跳闸		SinglePoint	Positive	true	NULL
+#	237	237	CG1102CTRL/BinInGGIO1$ST$Ind14$stVal	全站公用测控2_110kV #6线路GIS汇控柜保测装置保护装置故障()		SinglePoint	Positive	true	NULL
+#	238	238	PL1106LD0/WARGGIO1$ST$Alm7$stVal	110kV备8_通道故障		SinglePoint	Positive	true	NULL
+#	239	239	PL1106PROT/LLN0$ST$FuncEna6$stVal	110kV备8_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	240	240		110kV备8_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	241	241		备用空点1_硬开入状态21		SinglePoint	Positive	true	NULL
+#	242	242		备用空点1_硬开入状态22		SinglePoint	Positive	true	NULL
+#	243	243	PL1106CTRL/BinInGGIO2$ST$Ind6$stVal	110kV备8_交流电源失电		SinglePoint	Positive	true	NULL
+#	244	244	PL1106CTRL/BinInGGIO2$ST$Ind5$stVal	110kV备8_直流电源失电		SinglePoint	Positive	true	NULL
+#	245	245		备用空点1_硬开入状态23		SinglePoint	Positive	true	NULL
+#	246	246		#1主变事故信号		SinglePoint	Positive	true	NULL
+#	247	247		#1主变110kV异常信号		SinglePoint	Positive	true	NULL
+#	248	248	CT1101CTRL/BinInGGIO1$ST$Ind5$stVal	[#1主变]断路器合位		SinglePoint	Positive	true	NULL
+#	249	249	CT1101CTRL/BinInGGIO2$ST$Ind16$stVal	[#1主变]主变110kV侧中性点地刀合位		SinglePoint	Positive	true	NULL
+#	250	250	CT1101CTRL/BinInGGIO1$ST$Ind19$stVal	[#1主变]ES02接地刀闸合位		SinglePoint	Positive	true	NULL
+#	251	251	CT1101CTRL/BinInGGIO1$ST$Ind21$stVal	[#1主变]ES03接地刀闸合位		SinglePoint	Positive	true	NULL
+#	252	252	CT1101CTRL/BinInGGIO1$ST$Ind15$stVal	[#1主变]ES01接地刀闸合位		SinglePoint	Positive	true	NULL
+#	253	253	CT1101CTRL/BinInGGIO1$ST$Ind17$stVal	[#1主变]主变侧隔离刀闸DS02合位		SinglePoint	Positive	true	NULL
+#	254	254	CT1101CTRL/BinInGGIO1$ST$Ind13$stVal	[#1主变]母线侧隔离刀闸DS01合位		SinglePoint	Positive	true	NULL
+#	255	255		#1主变110kV侧测控_断路器就地信号		SinglePoint	Positive	true	NULL
+#	256	256	CT1101CTRL/BinInGGIO2$ST$Ind3$stVal	#1主变110kV侧测控_刀闸就地操作		SinglePoint	Positive	true	NULL
+#	257	257	CT1101CTRL/BinInGGIO2$ST$Ind17$stVal	#1主变110kV侧测控_主变110kV侧中性点地刀就地控制		SinglePoint	Positive	true	NULL
+#	258	258	CT1101CTRL/BinInGGIO2$ST$Ind18$stVal	#1主变110kV侧测控_主变110kV侧中性点空开故障		SinglePoint	Positive	true	NULL
+#	259	259	CT1101CTRL/BinInGGIO2$ST$Ind19$stVal	#1主变110kV侧测控_主变110kV侧中性点电动机保护器故障		SinglePoint	Positive	true	NULL
+#	260	260	CT1101CTRL/BinInGGIO2$ST$Ind7$stVal	#1主变110kV侧测控_其他气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	261	261	CT1101CTRL/BinInGGIO2$ST$Ind6$stVal	#1主变110kV侧测控_断路器气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	262	262	CT1101CTRL/BinInGGIO2$ST$Ind2$stVal	#1主变110kV侧测控_断路器气室SF6气压低闭锁		SinglePoint	Positive	true	NULL
+#	263	263	CT1101CTRL/BinInGGIO3$ST$Ind17$stVal	#1主变110kV侧测控_控制回路断线		SinglePoint	Positive	true	NULL
+#	264	264	CT1101CTRL/BinInGGIO2$ST$Ind1$stVal	#1主变110kV侧测控_断路器弹簧未储能		SinglePoint	Positive	true	NULL
+#	265	265	CT1101CTRL/BinInGGIO2$ST$Ind4$stVal	#1主变110kV侧测控_断路器储能超时		SinglePoint	Positive	true	NULL
+#	266	266		备用空点1_硬开入状态25		SinglePoint	Positive	true	NULL
+#	267	267	CT1101CTRL/BinInGGIO2$ST$Ind5$stVal	#1主变110kV侧测控_电气联锁解除		SinglePoint	Positive	true	NULL
+#	268	268	CT1101CTRL/BinInGGIO1$ST$Ind29$stVal	#1主变110kV侧测控_验电器故障告警		SinglePoint	Positive	true	NULL
+#	269	269	CT1101CTRL/BinInGGIO1$ST$Ind31$stVal	#1主变110kV侧测控_带电显示高压有电信号		SinglePoint	Positive	true	NULL
+#	270	270	CT1101CTRL/BinInGGIO2$ST$Ind14$stVal	#1主变110kV侧测控_有载调压开关动作未完成		SinglePoint	Positive	true	NULL
+#	271	271	CT1101CTRL/BinInGGIO2$ST$Ind12$stVal	#1主变110kV侧测控_有载调压分接头变换中		SinglePoint	Positive	true	NULL
+#	272	272	CT1101CTRL/BinInGGIO2$ST$Ind13$stVal	#1主变110kV侧测控_有载调压就地控制		SinglePoint	Positive	true	NULL
+#	273	273	CT1101CTRL/BinInGGIO2$ST$Ind11$stVal	#1主变110kV侧测控_有载调压电机空开跳闸		SinglePoint	Positive	true	NULL
+#	274	274	CT1101CTRL/BinInGGIO2$ST$Ind28$stVal	#1主变110kV侧测控_小电阻空开失电		SinglePoint	Positive	true	NULL
+#	275	275	CT1101CTRL/BinInGGIO2$ST$Ind30$stVal	#1主变110kV侧测控_小电阻高温		SinglePoint	Positive	true	NULL
+#	276	276	PT1101FPROT/GGIO5$ST$Op$general	#1主变非电量保护_ 本体重瓦斯		SinglePoint	Positive	true	NULL
+#	277	277	PT1101FPROT/GGIO11$ST$Op$general	#1主变非电量保护_本体轻瓦斯		SinglePoint	Positive	true	NULL
+#	278	278	PT1101FPROT/GGIO10$ST$Op$general	#1主变非电量保护_本体压力释放		SinglePoint	Positive	true	NULL
+#	279	279		备用空点1_硬开入状态26		SinglePoint	Positive	true	NULL
+#	280	280	PT1101FPROT/GGIO6$ST$Op$general	#1主变非电量保护_油温高跳闸		SinglePoint	Positive	true	NULL
+#	281	281	PT1101FPROT/GGIO8$ST$Op$general	#1主变非电量保护_油温高报警		SinglePoint	Positive	true	NULL
+#	282	282		#1主变本体油位异常		SinglePoint	Positive	true	NULL
+#	283	283	CT1101CTRL/BinInGGIO2$ST$Ind22$stVal	#1主变110kV侧测控_非电量装置故障或告警		SinglePoint	Positive	true	NULL
+#	284	284	PT1101FPROT/GGIO9$ST$Op$general	#1主变非电量保护_调压重瓦斯		SinglePoint	Positive	true	NULL
+#	285	285	PT1101FPROT/GGIO12$ST$Op$general	#1主变非电量保护_调压轻瓦斯		SinglePoint	Positive	true	NULL
+#	286	286		备用空点1_硬开入状态27		SinglePoint	Positive	true	NULL
+#	287	287		#1主变有载油位异常		SinglePoint	Positive	true	NULL
+#	288	288		#1主变差动保护		SinglePoint	Positive	true	NULL
+#	289	289		#1主变110kV过流保护		SinglePoint	Positive	true	NULL
+#	290	290		#1主变110kV零流保护		SinglePoint	Positive	true	NULL
+#	291	291		#1主变低压侧零流一段		SinglePoint	Positive	true	NULL
+#	292	292		#1主变低压侧零流二段		SinglePoint	Positive	true	NULL
+#	293	293		#1主变充电保护		SinglePoint	Positive	true	NULL
+#	294	294		#1主变过负荷告警		SinglePoint	Positive	true	NULL
+#	295	295		#1主变PT断线		SinglePoint	Positive	true	NULL
+#	296	296		#1主变CT断线		SinglePoint	Positive	true	NULL
+#	297	297		#1主变保护通讯中断		SinglePoint	Positive	true	NULL
+#	298	298	CT1101CTRL/BinInGGIO2$ST$Ind24$stVal	#1主变110kV侧测控_主变保护A套故障异常		SinglePoint	Positive	true	NULL
+#	299	299	CT1101CTRL/BinInGGIO2$ST$Ind25$stVal	#1主变110kV侧测控_主变保护B套故障异常		SinglePoint	Positive	true	NULL
+#	300	300	CT1101CTRL/BinInGGIO2$ST$Ind26$stVal	#1主变110kV侧测控_110kV间隔层交换机故障异常		SinglePoint	Positive	true	NULL
+#	301	301	CT1101	#1主变110kV侧测控_网络状态1		SinglePoint	Negative	true	NULL
+#	302	302	CG1102CTRL/BinInGGIO1$ST$Ind16$stVal	全站公用测控2_110kV #1主变GIS汇控柜测控装置故障、运行异常		SinglePoint	Positive	true	NULL
+#	303	303	CG1102CTRL/BinInGGIO1$ST$Ind17$stVal	全站公用测控2_110kV #1主变GIS汇控柜测控装置空气开关跳闸		SinglePoint	Positive	true	NULL
+#	304	304	CT1101CTRL/BinInGGIO1$ST$Ind2$stVal	#1主变110kV侧测控_就地状态		SinglePoint	Positive	true	NULL
+#	305	305		备用空点1_硬开入状态28		SinglePoint	Positive	true	NULL
+#	306	306		备用空点1_硬开入状态29		SinglePoint	Positive	true	NULL
+#	307	307	CT1101CTRL/BinInGGIO2$ST$Ind9$stVal	#1主变110kV侧测控_交流电源失电		SinglePoint	Positive	true	NULL
+#	308	308	CT1101CTRL/BinInGGIO2$ST$Ind8$stVal	#1主变110kV侧测控_直流电源失电		SinglePoint	Positive	true	NULL
+#	309	309		#1主变10kV一段异常信号		SinglePoint	Positive	true	NULL
+#	310	310	CT1001CTRL/GGIO1$ST$Ind2$stVal	[#1主变一段低压侧]断路器合位		SinglePoint	Positive	true	NULL
+#	311	311	CT1001CTRL/GGIO1$ST$Ind4$stVal	[#1主变一段低压侧]手车工作位置		SinglePoint	Positive	true	NULL
+#	312	312		#1主变10kV一段测控_远方操作		SinglePoint	Negative	true	NULL
+#	313	313	CT1001CTRL/GGIO2$ST$Ind3$stVal	#1主变10kV一段测控_控回断线		SinglePoint	Positive	true	NULL
+#	314	314	CT1001LD0/WARGGIO2$ST$Alm1$stVal	#1主变10kV一段测控_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	315	315	CT1001CTRL/GGIO2$ST$Ind7$stVal	#1主变10kV一段测控_风机故障告警		SinglePoint	Positive	true	NULL
+#	316	316	CT1001CTRL/GGIO2$ST$Ind1$stVal	#1主变10kV一段测控_温控器断线报警		SinglePoint	Positive	true	NULL
+#	317	317	CT1001PROT/BinInGGIO2$ST$Ind7$stVal	#1主变10kV一段测控_检修状态硬压板		SinglePoint	Positive	true	NULL
+#	318	318	CT1001	#1主变10kV一段测控_网络状态1		SinglePoint	Negative	true	NULL
+#	319	319	NULL	#1主变10kV 1空开故障跳闸		SinglePoint	Positive	true	NULL
+#	320	320		备用空点1_硬开入状态30		SinglePoint	Positive	true	NULL
+#	321	321		#1主变10kV二段异常信号		SinglePoint	Positive	true	NULL
+#	322	322	CT1002CTRL/GGIO1$ST$Ind2$stVal	[#1主变二段低压侧]断路器合位		SinglePoint	Positive	true	NULL
+#	323	323	CT1002CTRL/GGIO1$ST$Ind4$stVal	[#1主变二段低压侧]手车工作位置		SinglePoint	Positive	true	NULL
+#	324	324		#1主变10kV二段测控_远方操作		SinglePoint	Negative	true	NULL
+#	325	325	CT1002CTRL/GGIO2$ST$Ind3$stVal	#1主变10kV二段测控_控回断线		SinglePoint	Positive	true	NULL
+#	326	326	CT1002LD0/WARGGIO2$ST$Alm1$stVal	#1主变10kV二段测控_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	327	327	CT1002CTRL/GGIO2$ST$Ind7$stVal	#1主变10kV二段测控_风机故障报警		SinglePoint	Positive	true	NULL
+#	328	328	CT1002CTRL/GGIO2$ST$Ind1$stVal	#1主变10kV二段测控_温控器断线报警		SinglePoint	Positive	true	NULL
+#	329	329	CT1002PROT/BinInGGIO2$ST$Ind7$stVal	#1主变10kV二段测控_检修状态硬压板		SinglePoint	Positive	true	NULL
+#	330	330	CT1002	#1主变10kV二段测控_网络状态1		SinglePoint	Negative	true	NULL
+#	331	331		#1主变10kV二段测控空开故障跳闸		SinglePoint	Positive	true	NULL
+#	332	332		#2主变事故信号		SinglePoint	Positive	true	NULL
+#	333	333		#2主变110kV异常信号		SinglePoint	Positive	true	NULL
+#	334	334	CT1102CTRL/BinInGGIO1$ST$Ind5$stVal	[#2主变]断路器合位		SinglePoint	Positive	true	NULL
+#	335	335	CT1102CTRL/BinInGGIO2$ST$Ind16$stVal	[#2主变]主变110kV侧中性点地刀合位		SinglePoint	Positive	true	NULL
+#	336	336	CT1102CTRL/BinInGGIO1$ST$Ind19$stVal	[#2主变]ES02接地刀闸合位		SinglePoint	Positive	true	NULL
+#	337	337	CT1102CTRL/BinInGGIO1$ST$Ind21$stVal	[#2主变]ES03接地刀闸合位		SinglePoint	Positive	true	NULL
+#	338	338	CT1102CTRL/BinInGGIO1$ST$Ind15$stVal	[#2主变]ES01接地刀闸合位		SinglePoint	Positive	true	NULL
+#	339	339	CT1102CTRL/BinInGGIO1$ST$Ind17$stVal	[#2主变]主变侧隔离刀闸DS02合位		SinglePoint	Positive	true	NULL
+#	340	340	CT1102CTRL/BinInGGIO1$ST$Ind13$stVal	[#2主变]母线侧隔离刀闸DS01合位		SinglePoint	Positive	true	NULL
+#	341	341		#2主变110kV侧测控_断路器就地信号		SinglePoint	Positive	true	NULL
+#	342	342	CT1102CTRL/BinInGGIO2$ST$Ind3$stVal	#2主变110kV侧测控_刀闸就地操作		SinglePoint	Positive	true	NULL
+#	343	343	CT1102CTRL/BinInGGIO2$ST$Ind17$stVal	#2主变110kV侧测控_主变110kV侧中性点地刀就地控制		SinglePoint	Positive	true	NULL
+#	344	344	CT1102CTRL/BinInGGIO2$ST$Ind18$stVal	#2主变110kV侧测控_主变110kV侧中性点空开故障		SinglePoint	Positive	true	NULL
+#	345	345	CT1102CTRL/BinInGGIO2$ST$Ind19$stVal	#2主变110kV侧测控_主变110kV侧中性点电动机保护器故障		SinglePoint	Positive	true	NULL
+#	346	346	CT1102CTRL/BinInGGIO2$ST$Ind7$stVal	#2主变110kV侧测控_其他气室SF6气压低告警		SinglePoint	Positive	true	NULL
+#	347	347	CT1102CTRL/BinInGGIO2$ST$Ind6$stVal	#2主变110kV侧测控_断路器气室SF6低气压告警		SinglePoint	Positive	true	NULL
+#	348	348	CT1102CTRL/BinInGGIO2$ST$Ind2$stVal	#2主变110kV侧测控_断路器气室SF6气压低闭锁		SinglePoint	Positive	true	NULL
+#	349	349	CT1102CTRL/BinInGGIO3$ST$Ind17$stVal	#2主变110kV侧测控_控制回路断线		SinglePoint	Positive	true	NULL
+#	350	350	CT1102CTRL/BinInGGIO2$ST$Ind1$stVal	#2主变110kV侧测控_断路器弹簧未储能		SinglePoint	Positive	true	NULL
+#	351	351	CT1102CTRL/BinInGGIO2$ST$Ind4$stVal	#2主变110kV侧测控_断路器储能超时		SinglePoint	Positive	true	NULL
+#	352	352		备用空点1_硬开入状态31		SinglePoint	Positive	true	NULL
+#	353	353	CT1102CTRL/BinInGGIO2$ST$Ind5$stVal	#2主变110kV侧测控_电气联锁解除		SinglePoint	Positive	true	NULL
+#	354	354	CT1102CTRL/BinInGGIO1$ST$Ind29$stVal	#2主变110kV侧测控_验电器故障告警		SinglePoint	Positive	true	NULL
+#	355	355	CT1102CTRL/BinInGGIO1$ST$Ind31$stVal	#2主变110kV侧测控_带电显示高压有电信号		SinglePoint	Positive	true	NULL
+#	356	356	CT1102CTRL/BinInGGIO2$ST$Ind14$stVal	#2主变110kV侧测控_有载调压开关动作未完成		SinglePoint	Positive	true	NULL
+#	357	357	CT1102CTRL/BinInGGIO2$ST$Ind12$stVal	#2主变110kV侧测控_有载调压分接头变换中		SinglePoint	Positive	true	NULL
+#	358	358	CT1102CTRL/BinInGGIO2$ST$Ind13$stVal	#2主变110kV侧测控_有载调压就地控制		SinglePoint	Positive	true	NULL
+#	359	359	CT1102CTRL/BinInGGIO2$ST$Ind11$stVal	#2主变110kV侧测控_有载调压电机空开跳闸		SinglePoint	Positive	true	NULL
+#	360	360	CT1102CTRL/BinInGGIO2$ST$Ind28$stVal	#2主变110kV侧测控_小电阻空开失电		SinglePoint	Positive	true	NULL
+#	361	361	CT1102CTRL/BinInGGIO2$ST$Ind30$stVal	#2主变110kV侧测控_小电阻高温		SinglePoint	Positive	true	NULL
+#	362	362	PT1102FPROT/GGIO5$ST$Op$general	#2主变非电量保护_本体重瓦斯		SinglePoint	Positive	true	NULL
+#	363	363	PT1102FPROT/GGIO11$ST$Op$general	#2主变非电量保护_本体轻瓦斯		SinglePoint	Positive	true	NULL
+#	364	364	PT1102FPROT/GGIO10$ST$Op$general	#2主变非电量保护_本体压力释放		SinglePoint	Positive	true	NULL
+#	365	365		备用空点1_硬开入状态32		SinglePoint	Positive	true	NULL
+#	366	366	PT1102FPROT/GGIO6$ST$Op$general	#2主变非电量保护_油温高跳闸		SinglePoint	Positive	true	NULL
+#	367	367	PT1102FPROT/GGIO8$ST$Op$general	#2主变非电量保护_油温高报警		SinglePoint	Positive	true	NULL
+#	368	368		#2主变本体油位异常		SinglePoint	Positive	true	NULL
+#	369	369	CT1102CTRL/BinInGGIO2$ST$Ind22$stVal	#2主变110kV侧测控_非电量装置故障或告警		SinglePoint	Positive	true	NULL
+#	370	370	PT1102FPROT/GGIO9$ST$Op$general	#2主变非电量保护_调压重瓦斯		SinglePoint	Positive	true	NULL
+#	371	371	PT1102FPROT/GGIO12$ST$Op$general	#2主变非电量保护_调压轻瓦斯		SinglePoint	Positive	true	NULL
+#	372	372		备用空点1_硬开入状态33		SinglePoint	Positive	true	NULL
+#	373	373		#2主变有载油位异常		SinglePoint	Positive	true	NULL
+#	374	374		#2主变差动保护		SinglePoint	Positive	true	NULL
+#	375	375		#2主变110kV过流保护		SinglePoint	Positive	true	NULL
+#	376	376		#2主变110kV零流保护		SinglePoint	Positive	true	NULL
+#	377	377		#2主变低压侧零流一段		SinglePoint	Positive	true	NULL
+#	378	378		#2主变低压侧零流二段		SinglePoint	Positive	true	NULL
+#	379	379		#2主变充电保护		SinglePoint	Positive	true	NULL
+#	380	380		#2主变过负荷告警		SinglePoint	Positive	true	NULL
+#	381	381		#2主变PT断线		SinglePoint	Positive	true	NULL
+#	382	382		#2主变CT断线		SinglePoint	Positive	true	NULL
+#	383	383		#2主变保护通讯中断		SinglePoint	Positive	true	NULL
+#	384	384	CT1102CTRL/BinInGGIO2$ST$Ind24$stVal	#2主变110kV侧测控_主变保护A套故障异常		SinglePoint	Positive	true	NULL
+#	385	385	CT1102CTRL/BinInGGIO2$ST$Ind25$stVal	#2主变110kV侧测控_主变保护B套故障异常		SinglePoint	Positive	true	NULL
+#	386	386	CT1102CTRL/BinInGGIO2$ST$Ind26$stVal	#2主变110kV侧测控_110kV间隔层交换机故障异常		SinglePoint	Positive	true	NULL
+#	387	387	CT1102	#2主变110kV侧测控_网络状态1		SinglePoint	Negative	true	NULL
+#	388	388	CG1102CTRL/BinInGGIO1$ST$Ind18$stVal	全站公用测控2_110kV #2主变GIS汇控柜测控装置故障、运行异常		SinglePoint	Positive	true	NULL
+#	389	389	CG1102CTRL/BinInGGIO1$ST$Ind19$stVal	全站公用测控2_110kV #2主变GIS汇控柜测控装置空气开关跳闸		SinglePoint	Positive	true	NULL
+#	390	390	CT1102CTRL/BinInGGIO1$ST$Ind2$stVal	#2主变110kV侧测控_就地状态		SinglePoint	Positive	true	NULL
+#	391	391		备用空点1_硬开入状态34		SinglePoint	Positive	true	NULL
+#	392	392		备用空点1_硬开入状态35		SinglePoint	Positive	true	NULL
+#	393	393	CT1102CTRL/BinInGGIO2$ST$Ind9$stVal	#2主变110kV侧测控_交流电源失电		SinglePoint	Positive	true	NULL
+#	394	394	CT1102CTRL/BinInGGIO2$ST$Ind8$stVal	#2主变110kV侧测控_直流电源失电		SinglePoint	Positive	true	NULL
+#	395	395		#2主变10kV三段异常信号		SinglePoint	Positive	true	NULL
+#	396	396	CT1003CTRL/GGIO1$ST$Ind2$stVal	[#2主变三段低压侧]断路器合位		SinglePoint	Positive	true	NULL
+#	397	397	CT1003CTRL/GGIO1$ST$Ind4$stVal	[#2主变三段低压侧]手车工作位置		SinglePoint	Positive	true	NULL
+#	398	398		#2主变10kV三段测控_远方操作		SinglePoint	Negative	true	NULL
+#	399	399	CT1003CTRL/GGIO2$ST$Ind3$stVal	#2主变10kV三段测控_控回断线		SinglePoint	Positive	true	NULL
+#	400	400	CT1003LD0/WARGGIO2$ST$Alm1$stVal	#2主变10kV三段测控_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	401	401	CT1003CTRL/GGIO2$ST$Ind7$stVal	#2主变10kV三段测控_风机故障报警		SinglePoint	Positive	true	NULL
+#	402	402	CT1003CTRL/GGIO2$ST$Ind1$stVal	#2主变10kV三段测控_温控器断线报警		SinglePoint	Positive	true	NULL
+#	403	403	CT1003PROT/BinInGGIO2$ST$Ind7$stVal	#2主变10kV三段测控_检修状态硬压板		SinglePoint	Positive	true	NULL
+#	404	404	CT1003	#2主变10kV三段测控_网络状态1		SinglePoint	Negative	true	NULL
+#	405	405		#2主变10kV三段测控空开故障跳闸		SinglePoint	Positive	true	NULL
+#	406	406		备用空点1_硬开入状态37		SinglePoint	Positive	true	NULL
+#	407	407		#2主变10kV四段异常信号		SinglePoint	Positive	true	NULL
+#	408	408	CT1004CTRL/GGIO1$ST$Ind2$stVal	[#2主变四段低压侧]断路器合位		SinglePoint	Positive	true	NULL
+#	409	409	CT1004CTRL/GGIO1$ST$Ind4$stVal	[#2主变四段低压侧]手车工作位置		SinglePoint	Positive	true	NULL
+#	410	410		#2主变10kV四段测控_远方操作		SinglePoint	Negative	true	NULL
+#	411	411	CT1004CTRL/GGIO2$ST$Ind3$stVal	#2主变10kV四段测控_控回断线		SinglePoint	Positive	true	NULL
+#	412	412	CT1004LD0/WARGGIO2$ST$Alm1$stVal	#2主变10kV四段测控_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	413	413	CT1004CTRL/GGIO2$ST$Ind7$stVal	#2主变10kV四段测控_风机故障报警		SinglePoint	Positive	true	NULL
+#	414	414	CT1004CTRL/GGIO2$ST$Ind1$stVal	#2主变10kV四段测控_温控器断线报警		SinglePoint	Positive	true	NULL
+#	415	415	CT1004PROT/BinInGGIO2$ST$Ind7$stVal	#2主变10kV四段测控_检修状态硬压板		SinglePoint	Positive	true	NULL
+#	416	416	CT1004	#2主变10kV四段测控_网络状态1		SinglePoint	Negative	true	NULL
+#	417	417		#2主变10kV四段测控空开故障跳闸		SinglePoint	Positive	true	NULL
+#	418	418		10kV业1间隔事故信号		SinglePoint	Positive	true	NULL
+#	419	419		10kV业1间隔异常信号		SinglePoint	Positive	true	NULL
+#	420	420	PL1011CTRL/GGIO1$ST$Ind2$stVal	[10kV业1]断路器合位		SinglePoint	Positive	true	NULL
+#	421	421	PL1011CTRL/GGIO1$ST$Ind4$stVal	[10kV业1]手车工作位置		SinglePoint	Positive	true	NULL
+#	422	422	PL1011CTRL/GGIO1$ST$Ind6$stVal	[10kV业1]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	423	423		10kV业1_远方操作		SinglePoint	Negative	true	NULL
+#	424	424	PL1011LD0/WARGGIO2$ST$Alm1$stVal	10kV业1_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	425	425	PL1011CTRL/GGIO2$ST$Ind3$stVal	10kV业1_控回断线		SinglePoint	Positive	true	NULL
+#	426	426	PL1011CTRL/GGIO2$ST$Ind1$stVal	10kV业1_温控器断线报警		SinglePoint	Positive	true	NULL
+#	427	427		10kV业1纵差保护动作		SinglePoint	Positive	true	NULL
+#	428	428		10kV业1间隔零流保护		SinglePoint	Positive	true	NULL
+#	429	429		10kV业1间隔过流保护		SinglePoint	Positive	true	NULL
+#	430	430	PL1011PROT/chRREC1$ST$Op$general	10kV业1_重合闸动作		SinglePoint	Positive	true	NULL
+#	431	431		10kV业1前加速保护动作		SinglePoint	Positive	true	NULL
+#	432	432	PL1011PROT/jzPTRC2$ST$Op$general	10kV业1_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	433	433	PL1011PROT/dpPTUF1$ST$Op$general	10kV业1_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	434	434	PL1011LD0/WARGGIO2$ST$Alm2$stVal	10kV业1_CT断线		SinglePoint	Positive	true	NULL
+#	435	435	PL1011LD0/WARGGIO1$ST$Alm5$stVal	10kV业1_PT断线		SinglePoint	Positive	true	NULL
+#	436	436	PL1011	10kV业1_网络状态1		SinglePoint	Negative	true	NULL
+#	437	437	PL1011LD0/WARGGIO2$ST$Alm4$stVal	10kV业1_通道告警		SinglePoint	Positive	true	NULL
+#	438	438		10kV业1_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	439	439		10kV业1_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	440	440		10kV业1交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	441	441	PL1011CTRL/GGIO2$ST$Ind5$stVal	10kV业1_电能表报警		SinglePoint	Positive	true	NULL
+#	442	442		10kV业2间隔事故信号		SinglePoint	Positive	true	NULL
+#	443	443		10kV业2间隔异常信号		SinglePoint	Positive	true	NULL
+#	444	444	PL1012CTRL/GGIO1$ST$Ind2$stVal	[10kV业2]断路器合位		SinglePoint	Positive	true	NULL
+#	445	445	PL1012CTRL/GGIO1$ST$Ind4$stVal	[10kV业2]手车工作位置		SinglePoint	Positive	true	NULL
+#	446	446	PL1012CTRL/GGIO1$ST$Ind6$stVal	[10kV业2]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	447	447		10kV业2_远方操作		SinglePoint	Negative	true	NULL
+#	448	448	PL1012LD0/WARGGIO2$ST$Alm1$stVal	10kV业2_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	449	449	PL1012CTRL/GGIO2$ST$Ind3$stVal	10kV业2_控回断线		SinglePoint	Positive	true	NULL
+#	450	450	PL1012CTRL/GGIO2$ST$Ind1$stVal	10kV业2_温控器断线报警		SinglePoint	Positive	true	NULL
+#	451	451		10kV业2纵差保护动作		SinglePoint	Positive	true	NULL
+#	452	452		10kV业2间隔零流保护		SinglePoint	Positive	true	NULL
+#	453	453		10kV业2间隔过流保护		SinglePoint	Positive	true	NULL
+#	454	454	PL1012PROT/chRREC1$ST$Op$general	10kV业2_重合闸动作		SinglePoint	Positive	true	NULL
+#	455	455		10kV业2前加速保护动作		SinglePoint	Positive	true	NULL
+#	456	456	PL1012PROT/jzPTRC2$ST$Op$general	10kV业2_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	457	457	PL1012PROT/dpPTUF1$ST$Op$general	10kV业2_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	458	458	PL1012LD0/WARGGIO2$ST$Alm2$stVal	10kV业2_CT断线		SinglePoint	Positive	true	NULL
+#	459	459	PL1012LD0/WARGGIO1$ST$Alm5$stVal	10kV业2_PT断线		SinglePoint	Positive	true	NULL
+#	460	460	PL1012	10kV业2_网络状态1		SinglePoint	Negative	true	NULL
+#	461	461	PL1012LD0/WARGGIO2$ST$Alm4$stVal	10kV业2_通道告警		SinglePoint	Positive	true	NULL
+#	462	462		10kV业2_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	463	463		10kV业2_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	464	464		10kV业2交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	465	465	PL1012CTRL/GGIO2$ST$Ind5$stVal	10kV业2_电能表报警		SinglePoint	Positive	true	NULL
+#	466	466		10kV业3间隔事故信号		SinglePoint	Positive	true	NULL
+#	467	467		10kV业3间隔异常信号		SinglePoint	Positive	true	NULL
+#	468	468	PL1013CTRL/GGIO1$ST$Ind2$stVal	[10kV业3]断路器合位		SinglePoint	Positive	true	NULL
+#	469	469	PL1013CTRL/GGIO1$ST$Ind4$stVal	[10kV业3]手车工作位置		SinglePoint	Positive	true	NULL
+#	470	470	PL1013CTRL/GGIO1$ST$Ind6$stVal	[10kV业3]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	471	471		10kV业3_远方操作		SinglePoint	Negative	true	NULL
+#	472	472	PL1013LD0/WARGGIO2$ST$Alm1$stVal	10kV业3_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	473	473	PL1013CTRL/GGIO2$ST$Ind3$stVal	10kV业3_控回断线		SinglePoint	Positive	true	NULL
+#	474	474	PL1013CTRL/GGIO2$ST$Ind1$stVal	10kV业3_温控器断线报警		SinglePoint	Positive	true	NULL
+#	475	475		10kV业3纵差保护动作		SinglePoint	Positive	true	NULL
+#	476	476		10kV业3间隔零流保护		SinglePoint	Positive	true	NULL
+#	477	477		10kV业3间隔过流保护		SinglePoint	Positive	true	NULL
+#	478	478	PL1013PROT/chRREC1$ST$Op$general	10kV业3_重合闸动作		SinglePoint	Positive	true	NULL
+#	479	479		10kV业3前加速保护动作		SinglePoint	Positive	true	NULL
+#	480	480	PL1013PROT/jzPTRC2$ST$Op$general	10kV业3_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	481	481	PL1013PROT/dpPTUF1$ST$Op$general	10kV业3_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	482	482	PL1013LD0/WARGGIO2$ST$Alm2$stVal	10kV业3_CT断线		SinglePoint	Positive	true	NULL
+#	483	483	PL1013LD0/WARGGIO1$ST$Alm5$stVal	10kV业3_PT断线		SinglePoint	Positive	true	NULL
+#	484	484	PL1013	10kV业3_网络状态1		SinglePoint	Negative	true	NULL
+#	485	485	PL1013LD0/WARGGIO2$ST$Alm4$stVal	10kV业3_通道告警		SinglePoint	Positive	true	NULL
+#	486	486		10kV业3_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	487	487		10kV业3_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	488	488		10kV业3交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	489	489	PL1013CTRL/GGIO2$ST$Ind5$stVal	10kV业3_电能表报警		SinglePoint	Positive	true	NULL
+#	490	490		10kV业4间隔事故信号		SinglePoint	Positive	true	NULL
+#	491	491		10kV业4间隔异常信号		SinglePoint	Positive	true	NULL
+#	492	492	PL1014CTRL/GGIO1$ST$Ind2$stVal	[10kV业4]断路器合位		SinglePoint	Positive	true	NULL
+#	493	493	PL1014CTRL/GGIO1$ST$Ind4$stVal	[10kV业4]手车工作位置		SinglePoint	Positive	true	NULL
+#	494	494	PL1014CTRL/GGIO1$ST$Ind6$stVal	[10kV业4]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	495	495		10kV业4_远方操作		SinglePoint	Negative	true	NULL
+#	496	496	PL1014LD0/WARGGIO2$ST$Alm1$stVal	10kV业4_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	497	497	PL1014CTRL/GGIO2$ST$Ind3$stVal	10kV业4_控回断线		SinglePoint	Positive	true	NULL
+#	498	498	PL1014CTRL/GGIO2$ST$Ind1$stVal	10kV业4_温控器断线报警		SinglePoint	Positive	true	NULL
+#	499	499		10kV业4纵差保护动作		SinglePoint	Positive	true	NULL
+#	500	500		10kV业4间隔零流保护		SinglePoint	Positive	true	NULL
+#	501	501		10kV业4间隔过流保护		SinglePoint	Positive	true	NULL
+#	502	502	PL1014PROT/chRREC1$ST$Op$general	10kV业4_重合闸动作		SinglePoint	Positive	true	NULL
+#	503	503		10kV业4前加速保护动作		SinglePoint	Positive	true	NULL
+#	504	504	PL1014PROT/jzPTRC2$ST$Op$general	10kV业4_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	505	505	PL1014PROT/dpPTUF1$ST$Op$general	10kV业4_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	506	506	PL1014LD0/WARGGIO2$ST$Alm2$stVal	10kV业4_CT断线		SinglePoint	Positive	true	NULL
+#	507	507	PL1014LD0/WARGGIO1$ST$Alm5$stVal	10kV业4_PT断线		SinglePoint	Positive	true	NULL
+#	508	508	PL1014	10kV业4_网络状态1		SinglePoint	Negative	true	NULL
+#	509	509	PL1014LD0/WARGGIO2$ST$Alm4$stVal	10kV业4_通道告警		SinglePoint	Positive	true	NULL
+#	510	510		10kV业4_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	511	511		10kV业4_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	512	512		10kV业4交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	513	513	PL1014CTRL/GGIO2$ST$Ind5$stVal	10kV业4_电能表报警		SinglePoint	Positive	true	NULL
+#	514	514		10kV业5间隔事故信号		SinglePoint	Positive	true	NULL
+#	515	515		10kV业5间隔异常信号		SinglePoint	Positive	true	NULL
+#	516	516	PL1015CTRL/GGIO1$ST$Ind2$stVal	[10kV业5]断路器合位		SinglePoint	Positive	true	NULL
+#	517	517	PL1015CTRL/GGIO1$ST$Ind4$stVal	[10kV业5]手车工作位置		SinglePoint	Positive	true	NULL
+#	518	518	PL1015CTRL/GGIO1$ST$Ind6$stVal	[10kV业5]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	519	519		10kV业5_远方操作		SinglePoint	Negative	true	NULL
+#	520	520	PL1015LD0/WARGGIO2$ST$Alm1$stVal	10kV业5_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	521	521	PL1015CTRL/GGIO2$ST$Ind3$stVal	10kV业5_控回断线		SinglePoint	Positive	true	NULL
+#	522	522	PL1015CTRL/GGIO2$ST$Ind1$stVal	10kV业5_温控器断线报警		SinglePoint	Positive	true	NULL
+#	523	523		10kV业5纵差保护动作		SinglePoint	Positive	true	NULL
+#	524	524		10kV业5间隔零流保护		SinglePoint	Positive	true	NULL
+#	525	525		10kV业5间隔过流保护		SinglePoint	Positive	true	NULL
+#	526	526	PL1015PROT/chRREC1$ST$Op$general	10kV业5_重合闸动作		SinglePoint	Positive	true	NULL
+#	527	527		10kV业5前加速保护动作		SinglePoint	Positive	true	NULL
+#	528	528	PL1015PROT/jzPTRC2$ST$Op$general	10kV业5_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	529	529	PL1015PROT/dpPTUF1$ST$Op$general	10kV业5_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	530	530	PL1015LD0/WARGGIO2$ST$Alm2$stVal	10kV业5_CT断线		SinglePoint	Positive	true	NULL
+#	531	531	PL1015LD0/WARGGIO1$ST$Alm5$stVal	10kV业5_PT断线		SinglePoint	Positive	true	NULL
+#	532	532	PL1015	10kV业5_网络状态1		SinglePoint	Negative	true	NULL
+#	533	533	PL1015LD0/WARGGIO2$ST$Alm4$stVal	10kV业5_通道告警		SinglePoint	Positive	true	NULL
+#	534	534		10kV业5_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	535	535		10kV业5_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	536	536		10kV业5交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	537	537	PL1015CTRL/GGIO2$ST$Ind5$stVal	10kV业5_电能表报警		SinglePoint	Positive	true	NULL
+#	538	538		10kV业6间隔事故信号		SinglePoint	Positive	true	NULL
+#	539	539		10kV业6间隔异常信号		SinglePoint	Positive	true	NULL
+#	540	540	PL1016CTRL/GGIO1$ST$Ind2$stVal	[10kV业6]断路器合位		SinglePoint	Positive	true	NULL
+#	541	541	PL1016CTRL/GGIO1$ST$Ind4$stVal	[10kV业6]手车工作位置		SinglePoint	Positive	true	NULL
+#	542	542	PL1016CTRL/GGIO1$ST$Ind6$stVal	[10kV业6]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	543	543		10kV业6_远方操作		SinglePoint	Negative	true	NULL
+#	544	544	PL1016LD0/WARGGIO2$ST$Alm1$stVal	10kV业6_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	545	545	PL1016CTRL/GGIO2$ST$Ind3$stVal	10kV业6_控回断线		SinglePoint	Positive	true	NULL
+#	546	546	PL1016CTRL/GGIO2$ST$Ind1$stVal	10kV业6_温控器断线报警		SinglePoint	Positive	true	NULL
+#	547	547		10kV业6纵差保护动作		SinglePoint	Positive	true	NULL
+#	548	548		10kV业6间隔零流保护		SinglePoint	Positive	true	NULL
+#	549	549		10kV业6间隔过流保护		SinglePoint	Positive	true	NULL
+#	550	550	PL1016PROT/chRREC1$ST$Op$general	10kV业6_重合闸动作		SinglePoint	Positive	true	NULL
+#	551	551		10kV业6前加速保护动作		SinglePoint	Positive	true	NULL
+#	552	552	PL1016PROT/jzPTRC2$ST$Op$general	10kV业6_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	553	553	PL1016PROT/dpPTUF1$ST$Op$general	10kV业6_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	554	554	PL1016LD0/WARGGIO2$ST$Alm2$stVal	10kV业6_CT断线		SinglePoint	Positive	true	NULL
+#	555	555	PL1016LD0/WARGGIO1$ST$Alm5$stVal	10kV业6_PT断线		SinglePoint	Positive	true	NULL
+#	556	556	PL1016	10kV业6_网络状态1		SinglePoint	Negative	true	NULL
+#	557	557	PL1016LD0/WARGGIO2$ST$Alm4$stVal	10kV业6_通道告警		SinglePoint	Positive	true	NULL
+#	558	558		10kV业6_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	559	559		10kV业6_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	560	560		10kV业6交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	561	561	PL1016CTRL/GGIO2$ST$Ind5$stVal	10kV业6_电能表报警		SinglePoint	Positive	true	NULL
+#	562	562		10kV业7间隔事故信号		SinglePoint	Positive	true	NULL
+#	563	563		10kV业7间隔异常信号		SinglePoint	Positive	true	NULL
+#	564	564	PL1017CTRL/GGIO1$ST$Ind2$stVal	[10kV业7]断路器合位		SinglePoint	Positive	true	NULL
+#	565	565	PL1017CTRL/GGIO1$ST$Ind4$stVal	[10kV业7]手车工作位置		SinglePoint	Positive	true	NULL
+#	566	566	PL1017CTRL/GGIO1$ST$Ind6$stVal	[10kV业7]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	567	567		10kV业7_远方操作		SinglePoint	Negative	true	NULL
+#	568	568	PL1017LD0/WARGGIO2$ST$Alm1$stVal	10kV业7_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	569	569	PL1017CTRL/GGIO2$ST$Ind3$stVal	10kV业7_控回断线		SinglePoint	Positive	true	NULL
+#	570	570	PL1017CTRL/GGIO2$ST$Ind1$stVal	10kV业7_温控器故障报警		SinglePoint	Positive	true	NULL
+#	571	571		10kV业7纵差保护动作		SinglePoint	Positive	true	NULL
+#	572	572		10kV业7间隔零流保护		SinglePoint	Positive	true	NULL
+#	573	573		10kV业7间隔过流保护		SinglePoint	Positive	true	NULL
+#	574	574	PL1017PROT/chRREC1$ST$Op$general	10kV业7_重合闸动作		SinglePoint	Positive	true	NULL
+#	575	575		10kV业7前加速保护动作		SinglePoint	Positive	true	NULL
+#	576	576	PL1017PROT/jzPTRC2$ST$Op$general	10kV业7_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	577	577	PL1017PROT/dpPTUF1$ST$Op$general	10kV业7_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	578	578	PL1017LD0/WARGGIO2$ST$Alm2$stVal	10kV业7_CT断线		SinglePoint	Positive	true	NULL
+#	579	579	PL1017LD0/WARGGIO1$ST$Alm5$stVal	10kV业7_PT断线		SinglePoint	Positive	true	NULL
+#	580	580	PL1017	10kV业7_网络状态1		SinglePoint	Negative	true	NULL
+#	581	581	PL1017LD0/WARGGIO2$ST$Alm4$stVal	10kV业7_通道告警		SinglePoint	Positive	true	NULL
+#	582	582		10kV业7_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	583	583		10kV业7_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	584	584		10kV业7交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	585	585	PL1017CTRL/GGIO2$ST$Ind5$stVal	10kV业7_电能表报警		SinglePoint	Positive	true	NULL
+#	586	586		10kV业8间隔事故信号		SinglePoint	Positive	true	NULL
+#	587	587		10kV业8间隔异常信号		SinglePoint	Positive	true	NULL
+#	588	588	PL1018CTRL/GGIO1$ST$Ind2$stVal	[10kV业8]断路器合位		SinglePoint	Positive	true	NULL
+#	589	589	PL1018CTRL/GGIO1$ST$Ind4$stVal	[10kV业8]手车工作位置		SinglePoint	Positive	true	NULL
+#	590	590	PL1018CTRL/GGIO1$ST$Ind6$stVal	[10kV业8]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	591	591		10kV业8_远方操作		SinglePoint	Negative	true	NULL
+#	592	592	PL1018LD0/WARGGIO2$ST$Alm1$stVal	10kV业8_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	593	593	PL1018CTRL/GGIO2$ST$Ind3$stVal	10kV业8_控回断线		SinglePoint	Positive	true	NULL
+#	594	594	PL1018CTRL/GGIO2$ST$Ind1$stVal	10kV业8_温控器断线报警		SinglePoint	Positive	true	NULL
+#	595	595		10kV业8纵差保护动作		SinglePoint	Positive	true	NULL
+#	596	596		10kV业8间隔零流保护		SinglePoint	Positive	true	NULL
+#	597	597		10kV业8间隔过流保护		SinglePoint	Positive	true	NULL
+#	598	598	PL1018PROT/chRREC1$ST$Op$general	10kV业8_重合闸动作		SinglePoint	Positive	true	NULL
+#	599	599		10kV业8前加速保护动作		SinglePoint	Positive	true	NULL
+#	600	600	PL1018PROT/jzPTRC2$ST$Op$general	10kV业8_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	601	601	PL1018PROT/dpPTUF1$ST$Op$general	10kV业8_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	602	602	PL1018LD0/WARGGIO2$ST$Alm2$stVal	10kV业8_CT断线		SinglePoint	Positive	true	NULL
+#	603	603	PL1018LD0/WARGGIO1$ST$Alm5$stVal	10kV业8_PT断线		SinglePoint	Positive	true	NULL
+#	604	604	PL1018	10kV业8_网络状态1		SinglePoint	Negative	true	NULL
+#	605	605	PL1018LD0/WARGGIO2$ST$Alm4$stVal	10kV业8_通道告警		SinglePoint	Positive	true	NULL
+#	606	606		10kV业8_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	607	607		10kV业8_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	608	608		10kV业8交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	609	609	PL1018CTRL/GGIO2$ST$Ind5$stVal	10kV业8_电能表报警		SinglePoint	Positive	true	NULL
+#	610	610		10kV业9间隔事故信号		SinglePoint	Positive	true	NULL
+#	611	611		10kV业9间隔异常信号		SinglePoint	Positive	true	NULL
+#	612	612	PL1021CTRL/GGIO1$ST$Ind2$stVal	10kV业9_断路器合位		SinglePoint	Positive	true	NULL
+#	613	613	PL1021CTRL/GGIO1$ST$Ind4$stVal	[10kV业9]手车工作位置		SinglePoint	Positive	true	NULL
+#	614	614	PL1021CTRL/GGIO1$ST$Ind6$stVal	[10kV业9]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	615	615		10kV业9_远方操作		SinglePoint	Negative	true	NULL
+#	616	616	PL1021LD0/WARGGIO2$ST$Alm1$stVal	10kV业9_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	617	617	PL1021CTRL/GGIO2$ST$Ind3$stVal	10kV业9_控回断线		SinglePoint	Positive	true	NULL
+#	618	618	PL1021CTRL/GGIO2$ST$Ind1$stVal	10kV业9_温控器断线报警		SinglePoint	Positive	true	NULL
+#	619	619		10kV业9纵差保护动作		SinglePoint	Positive	true	NULL
+#	620	620		10kV业9间隔零流保护		SinglePoint	Positive	true	NULL
+#	621	621		10kV业9间隔过流保护		SinglePoint	Positive	true	NULL
+#	622	622	PL1021PROT/chRREC1$ST$Op$general	10kV业9_重合闸动作		SinglePoint	Positive	true	NULL
+#	623	623		10kV业9前加速保护动作		SinglePoint	Positive	true	NULL
+#	624	624	PL1021PROT/jzPTRC2$ST$Op$general	10kV业9_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	625	625	PL1021PROT/dpPTUF1$ST$Op$general	10kV业9_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	626	626	PL1021LD0/WARGGIO2$ST$Alm2$stVal	10kV业9_CT断线		SinglePoint	Positive	true	NULL
+#	627	627	PL1021LD0/WARGGIO1$ST$Alm5$stVal	10kV业9_PT断线		SinglePoint	Positive	true	NULL
+#	628	628	PL1021	10kV业9_网络状态1		SinglePoint	Negative	true	NULL
+#	629	629	PL1021LD0/WARGGIO2$ST$Alm4$stVal	10kV业9_通道告警		SinglePoint	Positive	true	NULL
+#	630	630		10kV业9_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	631	631		10kV业9_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	632	632		10kV业9交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	633	633	PL1021CTRL/GGIO2$ST$Ind5$stVal	10kV业9_电能表报警		SinglePoint	Positive	true	NULL
+#	634	634		10kV业10间隔事故信号		SinglePoint	Positive	true	NULL
+#	635	635		10kV业10间隔异常信号		SinglePoint	Positive	true	NULL
+#	636	636	PL1022CTRL/GGIO1$ST$Ind2$stVal	[10kV业10]断路器合位		SinglePoint	Positive	true	NULL
+#	637	637	PL1022CTRL/GGIO1$ST$Ind4$stVal	[10kV业10]手车工作位置		SinglePoint	Positive	true	NULL
+#	638	638	PL1022CTRL/GGIO1$ST$Ind6$stVal	[10kV业10]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	639	639		10kV业10_远方操作		SinglePoint	Negative	true	NULL
+#	640	640	PL1022LD0/WARGGIO2$ST$Alm1$stVal	10kV业10_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	641	641	PL1022CTRL/GGIO2$ST$Ind3$stVal	10kV业10_控回断线		SinglePoint	Positive	true	NULL
+#	642	642	PL1022CTRL/GGIO2$ST$Ind1$stVal	10kV业10_温控器断线报警		SinglePoint	Positive	true	NULL
+#	643	643		10kV业10纵差保护动作		SinglePoint	Positive	true	NULL
+#	644	644		10kV业10间隔零流保护		SinglePoint	Positive	true	NULL
+#	645	645		10kV业10间隔过流保护		SinglePoint	Positive	true	NULL
+#	646	646	PL1022PROT/chRREC1$ST$Op$general	10kV业10_重合闸动作		SinglePoint	Positive	true	NULL
+#	647	647		10kV业10前加速保护动作		SinglePoint	Positive	true	NULL
+#	648	648	PL1022PROT/jzPTRC2$ST$Op$general	10kV业10_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	649	649	PL1022PROT/dpPTUF1$ST$Op$general	10kV业10_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	650	650	PL1022LD0/WARGGIO2$ST$Alm2$stVal	10kV业10_CT断线		SinglePoint	Positive	true	NULL
+#	651	651	PL1022LD0/WARGGIO1$ST$Alm5$stVal	10kV业10_PT断线		SinglePoint	Positive	true	NULL
+#	652	652	PL1022	10kV业10_网络状态1		SinglePoint	Negative	true	NULL
+#	653	653	PL1022LD0/WARGGIO2$ST$Alm4$stVal	10kV业10_通道告警		SinglePoint	Positive	true	NULL
+#	654	654		10kV业10_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	655	655		10kV业10_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	656	656		10kV业10交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	657	657	PL1022CTRL/GGIO2$ST$Ind5$stVal	10kV业10_电能表报警		SinglePoint	Positive	true	NULL
+#	658	658		10kV业11间隔事故信号		SinglePoint	Positive	true	NULL
+#	659	659		10kV业11间隔异常信号		SinglePoint	Positive	true	NULL
+#	660	660	PL1023CTRL/GGIO1$ST$Ind2$stVal	[10kV业11]断路器合位		SinglePoint	Positive	true	NULL
+#	661	661	PL1023CTRL/GGIO1$ST$Ind4$stVal	[10kV业11]手车工作位置		SinglePoint	Positive	true	NULL
+#	662	662	PL1023CTRL/GGIO1$ST$Ind6$stVal	[10kV业11]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	663	663		10kV业11_远方操作		SinglePoint	Negative	true	NULL
+#	664	664	PL1023LD0/WARGGIO2$ST$Alm1$stVal	10kV业11_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	665	665	PL1023CTRL/GGIO2$ST$Ind3$stVal	10kV业11_控回断线		SinglePoint	Positive	true	NULL
+#	666	666	PL1023CTRL/GGIO2$ST$Ind1$stVal	10kV业11_温控器断线报警		SinglePoint	Positive	true	NULL
+#	667	667		10kV业11纵差保护动作		SinglePoint	Positive	true	NULL
+#	668	668		10kV业11间隔零流保护		SinglePoint	Positive	true	NULL
+#	669	669		10kV业11间隔过流保护		SinglePoint	Positive	true	NULL
+#	670	670	PL1023PROT/chRREC1$ST$Op$general	10kV业11_重合闸动作		SinglePoint	Positive	true	NULL
+#	671	671		10kV业11前加速保护动作		SinglePoint	Positive	true	NULL
+#	672	672	PL1023PROT/jzPTRC2$ST$Op$general	10kV业11_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	673	673	PL1023PROT/dpPTUF1$ST$Op$general	10kV业11_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	674	674	PL1023LD0/WARGGIO2$ST$Alm2$stVal	10kV业11_CT断线		SinglePoint	Positive	true	NULL
+#	675	675	PL1023LD0/WARGGIO1$ST$Alm5$stVal	10kV业11_PT断线		SinglePoint	Positive	true	NULL
+#	676	676	PL1023	10kV业11_网络状态1		SinglePoint	Negative	true	NULL
+#	677	677	PL1023LD0/WARGGIO2$ST$Alm4$stVal	10kV业11_通道告警		SinglePoint	Positive	true	NULL
+#	678	678		10kV业11_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	679	679		10kV业11_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	680	680		10kV业11交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	681	681	PL1023CTRL/GGIO2$ST$Ind5$stVal	10kV业11_电能表报警		SinglePoint	Positive	true	NULL
+#	682	682		10kV业12间隔事故信号		SinglePoint	Positive	true	NULL
+#	683	683		10kV业12间隔异常信号		SinglePoint	Positive	true	NULL
+#	684	684	PL1024CTRL/GGIO1$ST$Ind2$stVal	[10kV业12]断路器合位		SinglePoint	Positive	true	NULL
+#	685	685	PL1024CTRL/GGIO1$ST$Ind4$stVal	[10kV业12]手车工作位置		SinglePoint	Positive	true	NULL
+#	686	686	PL1024CTRL/GGIO1$ST$Ind6$stVal	[10kV业12]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	687	687		10kV业12_远方操作		SinglePoint	Negative	true	NULL
+#	688	688	PL1024LD0/WARGGIO2$ST$Alm1$stVal	10kV业12_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	689	689	PL1024CTRL/GGIO2$ST$Ind3$stVal	10kV业12_控回断线		SinglePoint	Positive	true	NULL
+#	690	690	PL1024CTRL/GGIO2$ST$Ind1$stVal	10kV业12_温控器断线报警		SinglePoint	Positive	true	NULL
+#	691	691		10kV业12纵差保护动作		SinglePoint	Positive	true	NULL
+#	692	692		10kV业12间隔零流保护		SinglePoint	Positive	true	NULL
+#	693	693		10kV业12间隔过流保护		SinglePoint	Positive	true	NULL
+#	694	694	PL1024PROT/chRREC1$ST$Op$general	10kV业12_重合闸动作		SinglePoint	Positive	true	NULL
+#	695	695		10kV业12前加速保护动作		SinglePoint	Positive	true	NULL
+#	696	696	PL1024PROT/jzPTRC2$ST$Op$general	10kV业12_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	697	697	PL1024PROT/dpPTUF1$ST$Op$general	10kV业12_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	698	698	PL1024LD0/WARGGIO2$ST$Alm2$stVal	10kV业12_CT断线		SinglePoint	Positive	true	NULL
+#	699	699	PL1024LD0/WARGGIO1$ST$Alm5$stVal	10kV业12_PT断线		SinglePoint	Positive	true	NULL
+#	700	700	PL1024	10kV业12_网络状态1		SinglePoint	Negative	true	NULL
+#	701	701	PL1024LD0/WARGGIO2$ST$Alm4$stVal	10kV业12_通道告警		SinglePoint	Positive	true	NULL
+#	702	702		10kV业12_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	703	703		10kV业12_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	704	704		10kV业12交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	705	705	PL1024CTRL/GGIO2$ST$Ind5$stVal	10kV业12_电能表报警		SinglePoint	Positive	true	NULL
+#	706	706		10kV业13间隔事故信号		SinglePoint	Positive	true	NULL
+#	707	707		10kV业13间隔异常信号		SinglePoint	Positive	true	NULL
+#	708	708	PL1025CTRL/GGIO1$ST$Ind2$stVal	[10kV业13]断路器合位		SinglePoint	Positive	true	NULL
+#	709	709	PL1025CTRL/GGIO1$ST$Ind4$stVal	[10kV业13]手车工作位置		SinglePoint	Positive	true	NULL
+#	710	710	PL1025CTRL/GGIO1$ST$Ind6$stVal	[10kV业13]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	711	711		10kV业13_远方操作		SinglePoint	Negative	true	NULL
+#	712	712	PL1025LD0/WARGGIO2$ST$Alm1$stVal	10kV业13_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	713	713	PL1025CTRL/GGIO2$ST$Ind3$stVal	10kV业13_控回断线		SinglePoint	Positive	true	NULL
+#	714	714	PL1025CTRL/GGIO2$ST$Ind1$stVal	10kV业13_温控器断线报警		SinglePoint	Positive	true	NULL
+#	715	715		10kV业13纵差保护动作		SinglePoint	Positive	true	NULL
+#	716	716		10kV业13间隔零流保护		SinglePoint	Positive	true	NULL
+#	717	717		10kV业13间隔过流保护		SinglePoint	Positive	true	NULL
+#	718	718	PL1025PROT/chRREC1$ST$Op$general	10kV业13_重合闸动作		SinglePoint	Positive	true	NULL
+#	719	719		10kV业13前加速保护动作		SinglePoint	Positive	true	NULL
+#	720	720	PL1025PROT/jzPTRC2$ST$Op$general	10kV业13_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	721	721	PL1025PROT/dpPTUF1$ST$Op$general	10kV业13_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	722	722	PL1025LD0/WARGGIO2$ST$Alm2$stVal	10kV业13_CT断线		SinglePoint	Positive	true	NULL
+#	723	723	PL1025LD0/WARGGIO1$ST$Alm5$stVal	10kV业13_PT断线		SinglePoint	Positive	true	NULL
+#	724	724	PL1025	10kV业13_网络状态1		SinglePoint	Negative	true	NULL
+#	725	725	PL1025LD0/WARGGIO2$ST$Alm4$stVal	10kV业13_通道告警		SinglePoint	Positive	true	NULL
+#	726	726		10kV业13_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	727	727		10kV业13_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	728	728		10kV业13交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	729	729	PL1025CTRL/GGIO2$ST$Ind5$stVal	10kV业13_电能表报警		SinglePoint	Positive	true	NULL
+#	730	730		10kV业14间隔事故信号		SinglePoint	Positive	true	NULL
+#	731	731		10kV业14间隔异常信号		SinglePoint	Positive	true	NULL
+#	732	732	PL1026CTRL/GGIO1$ST$Ind2$stVal	[10kV业14]断路器合位		SinglePoint	Positive	true	NULL
+#	733	733	PL1026CTRL/GGIO1$ST$Ind4$stVal	[10kV业14]手车工作位置		SinglePoint	Positive	true	NULL
+#	734	734	PL1026CTRL/GGIO1$ST$Ind6$stVal	[10kV业14]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	735	735		10kV业14_远方操作		SinglePoint	Negative	true	NULL
+#	736	736	PL1026LD0/WARGGIO2$ST$Alm1$stVal	10kV业14_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	737	737	PL1026CTRL/GGIO2$ST$Ind3$stVal	10kV业14_控回断线		SinglePoint	Positive	true	NULL
+#	738	738	PL1026CTRL/GGIO2$ST$Ind1$stVal	10kV业14_温控器断线报警		SinglePoint	Positive	true	NULL
+#	739	739		10kV业14纵差保护动作		SinglePoint	Positive	true	NULL
+#	740	740		10kV业14间隔零流保护		SinglePoint	Positive	true	NULL
+#	741	741		10kV业14间隔过流保护		SinglePoint	Positive	true	NULL
+#	742	742	PL1026PROT/chRREC1$ST$Op$general	10kV业14_重合闸动作		SinglePoint	Positive	true	NULL
+#	743	743		10kV业14前加速保护动作		SinglePoint	Positive	true	NULL
+#	744	744	PL1026PROT/jzPTRC2$ST$Op$general	10kV业14_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	745	745	PL1026PROT/dpPTUF1$ST$Op$general	10kV业14_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	746	746	PL1026LD0/WARGGIO2$ST$Alm2$stVal	10kV业14_CT断线		SinglePoint	Positive	true	NULL
+#	747	747	PL1026LD0/WARGGIO1$ST$Alm5$stVal	10kV业14_PT断线		SinglePoint	Positive	true	NULL
+#	748	748	PL1026	10kV业14_网络状态1		SinglePoint	Negative	true	NULL
+#	749	749	PL1026LD0/WARGGIO2$ST$Alm4$stVal	10kV业14_通道告警		SinglePoint	Positive	true	NULL
+#	750	750		10kV业14_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	751	751		10kV业14_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	752	752		10kV业14交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	753	753	PL1026CTRL/GGIO2$ST$Ind5$stVal	10kV业14_电能表报警		SinglePoint	Positive	true	NULL
+#	754	754	NULL	10kV业15间隔事故信号		SinglePoint	Positive	true	NULL
+#	755	755	NULL	10kV业15间隔异常信号		SinglePoint	Positive	true	NULL
+#	756	756	PL1028CTRL/GGIO1$ST$Ind2$stVal	[10kV业15]断路器合位		SinglePoint	Positive	true	NULL
+#	757	757	PL1028CTRL/GGIO1$ST$Ind4$stVal	[10kV业15]手车工作位置		SinglePoint	Positive	true	NULL
+#	758	758	PL1028CTRL/GGIO1$ST$Ind6$stVal	[10kV业15]接地刀闸位置		SinglePoint	Positive	true	NULL
+#	759	759		10kV业15_远方操作		SinglePoint	Negative	true	NULL
+#	760	760	PL1028LD0/WARGGIO2$ST$Alm1$stVal	10kV业15_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	761	761	PL1028CTRL/GGIO2$ST$Ind3$stVal	10kV业15_控回断线		SinglePoint	Positive	true	NULL
+#	762	762	PL1028CTRL/GGIO2$ST$Ind1$stVal	10kV业15_温控器断线报警		SinglePoint	Positive	true	NULL
+#	763	763	NULL	10kV业15纵差保护动作		SinglePoint	Positive	true	NULL
+#	764	764	NULL	10kV业15间隔零流保护		SinglePoint	Positive	true	NULL
+#	765	765	NULL	10kV业15间隔过流保护		SinglePoint	Positive	true	NULL
+#	766	766	PL1028PROT/chRREC1$ST$Op$general	10kV业15_重合闸动作		SinglePoint	Positive	true	NULL
+#	767	767	NULL	10kV业15前加速保护动作		SinglePoint	Positive	true	NULL
+#	768	768	PL1028PROT/jzPTRC2$ST$Op$general	10kV业15_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	769	769	PL1028PROT/dpPTUF1$ST$Op$general	10kV业15_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	770	770	PL1028LD0/WARGGIO2$ST$Alm2$stVal	10kV业15_CT断线		SinglePoint	Positive	true	NULL
+#	771	771	PL1028LD0/WARGGIO1$ST$Alm5$stVal	10kV业15_PT断线		SinglePoint	Positive	true	NULL
+#	772	772	NULL	10kV业15_网络状态1		SinglePoint	Negative	true	NULL
+#	773	773	PL1028LD0/WARGGIO2$ST$Alm4$stVal	10kV业15_通道告警		SinglePoint	Positive	true	NULL
+#	774	774		10kV业15_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	775	775		10kV业15_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	776	776	NULL	10kV业15交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	777	777	PL1028CTRL/GGIO2$ST$Ind5$stVal	10kV业15_电能表报警		SinglePoint	Positive	true	NULL
+#	778	778	NULL	10kV业16间隔事故信号		SinglePoint	Positive	true	NULL
+#	779	779	NULL	10kV业16间隔异常信号		SinglePoint	Positive	true	NULL
+#	780	780		[10kV业16]断路器合位		SinglePoint	Positive	true	NULL
+#	781	781	PL1027CTRL/GGIO1$ST$Ind4$stVal	[10kV业16]手车工作位置		SinglePoint	Positive	true	NULL
+#	782	782	PL1027CTRL/GGIO1$ST$Ind6$stVal	[10kV业16]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	783	783		10kV业16_远方操作		SinglePoint	Negative	true	NULL
+#	784	784	PL1027LD0/WARGGIO2$ST$Alm1$stVal	10kV业16_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	785	785	PL1027CTRL/GGIO2$ST$Ind3$stVal	10kV业16_控回断线		SinglePoint	Positive	true	NULL
+#	786	786	PL1027CTRL/GGIO2$ST$Ind1$stVal	10kV业16_温控器断线报警		SinglePoint	Positive	true	NULL
+#	787	787	NULL	10kV业16纵差保护动作		SinglePoint	Positive	true	NULL
+#	788	788	NULL	10kV业16间隔零流保护		SinglePoint	Positive	true	NULL
+#	789	789	NULL	10kV业16间隔过流保护		SinglePoint	Positive	true	NULL
+#	790	790	PL1027PROT/chRREC1$ST$Op$general	10kV业16_重合闸动作		SinglePoint	Positive	true	NULL
+#	791	791	NULL	10kV业16前加速保护动作		SinglePoint	Positive	true	NULL
+#	792	792	PL1027PROT/jzPTRC2$ST$Op$general	10kV业16_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	793	793	PL1027PROT/dpPTUF1$ST$Op$general	10kV业16_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	794	794	PL1027LD0/WARGGIO2$ST$Alm2$stVal	10kV业16_CT断线		SinglePoint	Positive	true	NULL
+#	795	795	PL1027LD0/WARGGIO1$ST$Alm5$stVal	10kV业16_PT断线		SinglePoint	Positive	true	NULL
+#	796	796	NULL	10kV业16_网络状态1		SinglePoint	Negative	true	NULL
+#	797	797	PL1027LD0/WARGGIO2$ST$Alm4$stVal	10kV业16_通道告警		SinglePoint	Positive	true	NULL
+#	798	798		10kV业16_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	799	799		10kV业16_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	800	800	NULL	10kV业16交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	801	801	PL1027CTRL/GGIO2$ST$Ind5$stVal	10kV业16_电能表报警		SinglePoint	Positive	true	NULL
+#	802	802		10kV业17间隔事故信号		SinglePoint	Positive	true	NULL
+#	803	803		10kV业17间隔异常信号		SinglePoint	Positive	true	NULL
+#	804	804	PL1031CTRL/GGIO1$ST$Ind2$stVal	[10kV业17]断路器合位		SinglePoint	Positive	true	NULL
+#	805	805	PL1031CTRL/GGIO1$ST$Ind4$stVal	[10kV业17]手车工作位置		SinglePoint	Positive	true	NULL
+#	806	806	PL1031CTRL/GGIO1$ST$Ind6$stVal	[10kV业17]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	807	807		10kV业17_远方操作		SinglePoint	Negative	true	NULL
+#	808	808	PL1031LD0/WARGGIO2$ST$Alm1$stVal	10kV业17_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	809	809	PL1031CTRL/GGIO2$ST$Ind3$stVal	10kV业17_控回断线		SinglePoint	Positive	true	NULL
+#	810	810	PL1031CTRL/GGIO2$ST$Ind1$stVal	10kV业17_温控器断线报警		SinglePoint	Positive	true	NULL
+#	811	811		10kV业17纵差保护动作		SinglePoint	Positive	true	NULL
+#	812	812		10kV业17间隔零流保护		SinglePoint	Positive	true	NULL
+#	813	813		10kV业17间隔过流保护		SinglePoint	Positive	true	NULL
+#	814	814	PL1031PROT/chRREC1$ST$Op$general	10kV业17_重合闸动作		SinglePoint	Positive	true	NULL
+#	815	815		10kV业17前加速保护动作		SinglePoint	Positive	true	NULL
+#	816	816	PL1031PROT/jzPTRC2$ST$Op$general	10kV业17_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	817	817	PL1031PROT/dpPTUF1$ST$Op$general	10kV业17_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	818	818	PL1031LD0/WARGGIO2$ST$Alm2$stVal	10kV业17_CT断线		SinglePoint	Positive	true	NULL
+#	819	819	PL1031LD0/WARGGIO1$ST$Alm5$stVal	10kV业17_PT断线		SinglePoint	Positive	true	NULL
+#	820	820	PL1031	10kV业17_网络状态1		SinglePoint	Negative	true	NULL
+#	821	821	PL1031LD0/WARGGIO2$ST$Alm4$stVal	10kV业17_通道告警		SinglePoint	Positive	true	NULL
+#	822	822		10kV业17_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	823	823		10kV业17_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	824	824		10kV业17交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	825	825	PL1031CTRL/GGIO2$ST$Ind5$stVal	10kV业17_电能表报警		SinglePoint	Positive	true	NULL
+#	826	826		10kV业18间隔事故信号		SinglePoint	Positive	true	NULL
+#	827	827		10kV业18间隔异常信号		SinglePoint	Positive	true	NULL
+#	828	828	PL1032CTRL/GGIO1$ST$Ind2$stVal	[10kV业18]断路器合位		SinglePoint	Positive	true	NULL
+#	829	829	PL1032CTRL/GGIO1$ST$Ind4$stVal	[10kV业18]手车工作位置		SinglePoint	Positive	true	NULL
+#	830	830	PL1032CTRL/GGIO1$ST$Ind6$stVal	[10kV业18]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	831	831		10kV业18_远方操作		SinglePoint	Negative	true	NULL
+#	832	832	PL1032LD0/WARGGIO2$ST$Alm1$stVal	10kV业18_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	833	833	PL1032CTRL/GGIO2$ST$Ind3$stVal	10kV业18_控回断线		SinglePoint	Positive	true	NULL
+#	834	834	PL1032CTRL/GGIO2$ST$Ind1$stVal	10kV业18_温控器断线报警		SinglePoint	Positive	true	NULL
+#	835	835		10kV业18纵差保护动作		SinglePoint	Positive	true	NULL
+#	836	836		10kV业18间隔零流保护		SinglePoint	Positive	true	NULL
+#	837	837		10kV业18间隔过流保护		SinglePoint	Positive	true	NULL
+#	838	838	PL1032PROT/chRREC1$ST$Op$general	10kV业18_重合闸动作		SinglePoint	Positive	true	NULL
+#	839	839		10kV业18前加速保护动作		SinglePoint	Positive	true	NULL
+#	840	840	PL1032PROT/jzPTRC2$ST$Op$general	10kV业18_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	841	841	PL1032PROT/dpPTUF1$ST$Op$general	10kV业18_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	842	842	PL1032LD0/WARGGIO2$ST$Alm2$stVal	10kV业18_CT断线		SinglePoint	Positive	true	NULL
+#	843	843	PL1032LD0/WARGGIO1$ST$Alm5$stVal	10kV业18_PT断线		SinglePoint	Positive	true	NULL
+#	844	844	PL1032	10kV业18_网络状态1		SinglePoint	Negative	true	NULL
+#	845	845	PL1032LD0/WARGGIO2$ST$Alm4$stVal	10kV业18_通道告警		SinglePoint	Positive	true	NULL
+#	846	846		10kV业18_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	847	847		10kV业18_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	848	848		10kV业18交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	849	849	PL1032CTRL/GGIO2$ST$Ind5$stVal	10kV业18_电能表报警		SinglePoint	Positive	true	NULL
+#	850	850		10kV业19间隔事故信号		SinglePoint	Positive	true	NULL
+#	851	851		10kV业19间隔异常信号		SinglePoint	Positive	true	NULL
+#	852	852	PL1033CTRL/GGIO1$ST$Ind2$stVal	[10kV业19]断路器合位		SinglePoint	Positive	true	NULL
+#	853	853	PL1033CTRL/GGIO1$ST$Ind4$stVal	[10kV业19]手车工作位置		SinglePoint	Positive	true	NULL
+#	854	854	PL1033CTRL/GGIO1$ST$Ind6$stVal	[10kV业19]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	855	855		10kV业19_远方操作		SinglePoint	Negative	true	NULL
+#	856	856	PL1033LD0/WARGGIO2$ST$Alm1$stVal	10kV业19_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	857	857	PL1033CTRL/GGIO2$ST$Ind3$stVal	10kV业19_控回断线		SinglePoint	Positive	true	NULL
+#	858	858	PL1033CTRL/GGIO2$ST$Ind1$stVal	10kV业19_温控器断线报警		SinglePoint	Positive	true	NULL
+#	859	859		10kV业19纵差保护动作		SinglePoint	Positive	true	NULL
+#	860	860		10kV业19间隔零流保护		SinglePoint	Positive	true	NULL
+#	861	861		10kV业19间隔过流保护		SinglePoint	Positive	true	NULL
+#	862	862	PL1033PROT/chRREC1$ST$Op$general	10kV业19_重合闸动作		SinglePoint	Positive	true	NULL
+#	863	863		10kV业19前加速保护动作		SinglePoint	Positive	true	NULL
+#	864	864	PL1033PROT/jzPTRC2$ST$Op$general	10kV业19_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	865	865	PL1033PROT/dpPTUF1$ST$Op$general	10kV业19_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	866	866	PL1033LD0/WARGGIO2$ST$Alm2$stVal	10kV业19_CT断线		SinglePoint	Positive	true	NULL
+#	867	867	PL1033LD0/WARGGIO1$ST$Alm5$stVal	10kV业19_PT断线		SinglePoint	Positive	true	NULL
+#	868	868	PL1033	10kV业19_网络状态1		SinglePoint	Negative	true	NULL
+#	869	869	PL1033LD0/WARGGIO2$ST$Alm4$stVal	10kV业19_通道告警		SinglePoint	Positive	true	NULL
+#	870	870		10kV业19_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	871	871		10kV业19_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	872	872		10kV业19交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	873	873	PL1033CTRL/GGIO2$ST$Ind5$stVal	10kV业19_电能表报警		SinglePoint	Positive	true	NULL
+#	874	874		10kV业20间隔事故信号		SinglePoint	Positive	true	NULL
+#	875	875		10kV业20间隔异常信号		SinglePoint	Positive	true	NULL
+#	876	876	PL1034CTRL/GGIO1$ST$Ind2$stVal	[10kV业20]断路器合位		SinglePoint	Positive	true	NULL
+#	877	877	PL1034CTRL/GGIO1$ST$Ind4$stVal	[10kV业20]手车工作位置		SinglePoint	Positive	true	NULL
+#	878	878	PL1034CTRL/GGIO1$ST$Ind6$stVal	[10kV业20]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	879	879		10kV业20_远方操作		SinglePoint	Negative	true	NULL
+#	880	880	PL1034LD0/WARGGIO2$ST$Alm1$stVal	10kV业20_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	881	881	PL1034CTRL/GGIO2$ST$Ind3$stVal	10kV业20_控回断线		SinglePoint	Positive	true	NULL
+#	882	882	PL1034CTRL/GGIO2$ST$Ind1$stVal	10kV业20_温控器断线报警		SinglePoint	Positive	true	NULL
+#	883	883		10kV业20纵差保护动作		SinglePoint	Positive	true	NULL
+#	884	884		10kV业20间隔零流保护		SinglePoint	Positive	true	NULL
+#	885	885		10kV业20间隔过流保护		SinglePoint	Positive	true	NULL
+#	886	886	PL1034PROT/chRREC1$ST$Op$general	10kV业20_重合闸动作		SinglePoint	Positive	true	NULL
+#	887	887		10kV业20前加速保护动作		SinglePoint	Positive	true	NULL
+#	888	888	PL1034PROT/jzPTRC2$ST$Op$general	10kV业20_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	889	889	PL1034PROT/dpPTUF1$ST$Op$general	10kV业20_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	890	890	PL1034LD0/WARGGIO2$ST$Alm2$stVal	10kV业20_CT断线		SinglePoint	Positive	true	NULL
+#	891	891	PL1034LD0/WARGGIO1$ST$Alm5$stVal	10kV业20_PT断线		SinglePoint	Positive	true	NULL
+#	892	892	PL1034	10kV业20_网络状态1		SinglePoint	Negative	true	NULL
+#	893	893	PL1034LD0/WARGGIO2$ST$Alm4$stVal	10kV业20_通道告警		SinglePoint	Positive	true	NULL
+#	894	894		10kV业20_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	895	895	PL1034PROT/LLN0$ST$FuncEna2$stVal	10kV业20_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	896	896		10kV业20交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	897	897	PL1034CTRL/GGIO2$ST$Ind5$stVal	10kV业20_电能表报警		SinglePoint	Positive	true	NULL
+#	898	898		10kV业21间隔事故信号		SinglePoint	Positive	true	NULL
+#	899	899		10kV业21间隔异常信号		SinglePoint	Positive	true	NULL
+#	900	900	PL1035CTRL/GGIO1$ST$Ind2$stVal	[10kV业21]断路器合位		SinglePoint	Positive	true	NULL
+#	901	901	PL1035CTRL/GGIO1$ST$Ind4$stVal	[10kV业21]手车工作位置		SinglePoint	Positive	true	NULL
+#	902	902	PL1035CTRL/GGIO1$ST$Ind6$stVal	[10kV业21]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	903	903	PL1035PROT/BinInGGIO2$ST$Ind5$stVal	10kV业21_远方操作		SinglePoint	Negative	true	NULL
+#	904	904	PL1035LD0/WARGGIO2$ST$Alm1$stVal	10kV业21_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	905	905	PL1035CTRL/GGIO2$ST$Ind3$stVal	10kV业21_控回断线		SinglePoint	Positive	true	NULL
+#	906	906	PL1035CTRL/GGIO2$ST$Ind1$stVal	10kV业21_温控器断线报警		SinglePoint	Positive	true	NULL
+#	907	907		10kV业21纵差保护动作		SinglePoint	Positive	true	NULL
+#	908	908		10kV业21间隔零流保护		SinglePoint	Positive	true	NULL
+#	909	909		10kV业21间隔过流保护		SinglePoint	Positive	true	NULL
+#	910	910	PL1035PROT/chRREC1$ST$Op$general	10kV业21_重合闸动作		SinglePoint	Positive	true	NULL
+#	911	911		10kV业21前加速保护动作		SinglePoint	Positive	true	NULL
+#	912	912	PL1035PROT/jzPTRC2$ST$Op$general	10kV业21_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	913	913	PL1035PROT/dpPTUF1$ST$Op$general	10kV业21_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	914	914	PL1035LD0/WARGGIO2$ST$Alm2$stVal	10kV业21_CT断线		SinglePoint	Positive	true	NULL
+#	915	915	PL1035LD0/WARGGIO1$ST$Alm5$stVal	10kV业21_PT断线		SinglePoint	Positive	true	NULL
+#	916	916	PL1035	10kV业21_网络状态1		SinglePoint	Negative	true	NULL
+#	917	917	PL1035LD0/WARGGIO2$ST$Alm4$stVal	10kV业21_通道告警		SinglePoint	Positive	true	NULL
+#	918	918	PL1035PROT/BinInGGIO3$ST$Ind2$stVal	10kV业21_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	919	919	PL1035PROT/LLN0$ST$FuncEna2$stVal	10kV业21_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	920	920		10kV业21交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	921	921	PL1035CTRL/GGIO2$ST$Ind5$stVal	10kV业21_电能表报警		SinglePoint	Positive	true	NULL
+#	922	922		10kV业22间隔事故信号		SinglePoint	Positive	true	NULL
+#	923	923		10kV业22间隔异常信号		SinglePoint	Positive	true	NULL
+#	924	924	PL1036CTRL/GGIO1$ST$Ind2$stVal	[10kV业22]断路器合位		SinglePoint	Positive	true	NULL
+#	925	925	PL1036CTRL/GGIO1$ST$Ind4$stVal	[10kV业22]手车工作位置		SinglePoint	Positive	true	NULL
+#	926	926	PL1036CTRL/GGIO1$ST$Ind6$stVal	[10kV业22]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	927	927	PL1036PROT/BinInGGIO2$ST$Ind5$stVal	10kV业22_远方操作		SinglePoint	Negative	true	NULL
+#	928	928	PL1036LD0/WARGGIO2$ST$Alm1$stVal	10kV业22_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	929	929	PL1036CTRL/GGIO2$ST$Ind3$stVal	10kV业22_控回断线		SinglePoint	Positive	true	NULL
+#	930	930	PL1036CTRL/GGIO2$ST$Ind1$stVal	10kV业22_温控器断线报警		SinglePoint	Positive	true	NULL
+#	931	931		10kV业22纵差保护动作		SinglePoint	Positive	true	NULL
+#	932	932		10kV业22间隔零流保护		SinglePoint	Positive	true	NULL
+#	933	933		10kV业22间隔过流保护		SinglePoint	Positive	true	NULL
+#	934	934	PL1036PROT/chRREC1$ST$Op$general	10kV业22_重合闸动作		SinglePoint	Positive	true	NULL
+#	935	935		10kV业22前加速保护动作		SinglePoint	Positive	true	NULL
+#	936	936	PL1036PROT/jzPTRC2$ST$Op$general	10kV业22_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	937	937	PL1036PROT/dpPTUF1$ST$Op$general	10kV业22_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	938	938	PL1036LD0/WARGGIO2$ST$Alm2$stVal	10kV业22_CT断线		SinglePoint	Positive	true	NULL
+#	939	939	PL1036LD0/WARGGIO1$ST$Alm5$stVal	10kV业22_PT断线		SinglePoint	Positive	true	NULL
+#	940	940	PL1036	10kV业22_网络状态1		SinglePoint	Negative	true	NULL
+#	941	941	PL1036LD0/WARGGIO2$ST$Alm4$stVal	10kV业22_通道告警		SinglePoint	Positive	true	NULL
+#	942	942	PL1036PROT/BinInGGIO3$ST$Ind2$stVal	10kV业22_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	943	943	PL1036PROT/LLN0$ST$FuncEna2$stVal	10kV业22_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	944	944		10kV业22交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	945	945	PL1036CTRL/GGIO2$ST$Ind5$stVal	10kV业22_电能表报警		SinglePoint	Positive	true	NULL
+#	946	946		10kV业23间隔事故信号		SinglePoint	Positive	true	NULL
+#	947	947		10kV业23间隔异常信号		SinglePoint	Positive	true	NULL
+#	948	948	PL1037CTRL/GGIO1$ST$Ind2$stVal	[10kV业23]断路器合位		SinglePoint	Positive	true	NULL
+#	949	949	PL1037CTRL/GGIO1$ST$Ind4$stVal	[10kV业23]手车工作位置		SinglePoint	Positive	true	NULL
+#	950	950	PL1037CTRL/GGIO1$ST$Ind6$stVal	[10kV业23]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	951	951	PL1037PROT/BinInGGIO2$ST$Ind5$stVal	10kV业23_远方操作		SinglePoint	Negative	true	NULL
+#	952	952	PL1037LD0/WARGGIO2$ST$Alm1$stVal	10kV业23_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	953	953	PL1037CTRL/GGIO2$ST$Ind3$stVal	10kV业23_控回断线		SinglePoint	Positive	true	NULL
+#	954	954	PL1037CTRL/GGIO2$ST$Ind1$stVal	10kV业23_温控器断线报警		SinglePoint	Positive	true	NULL
+#	955	955		10kV业23纵差保护动作		SinglePoint	Positive	true	NULL
+#	956	956		10kV业23间隔零流保护		SinglePoint	Positive	true	NULL
+#	957	957		10kV业23间隔过流保护		SinglePoint	Positive	true	NULL
+#	958	958	PL1037PROT/chRREC1$ST$Op$general	10kV业23_重合闸动作		SinglePoint	Positive	true	NULL
+#	959	959		10kV业23前加速保护动作		SinglePoint	Positive	true	NULL
+#	960	960	PL1037PROT/jzPTRC2$ST$Op$general	10kV业23_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	961	961	PL1037PROT/dpPTUF1$ST$Op$general	10kV业23_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	962	962	PL1037LD0/WARGGIO2$ST$Alm2$stVal	10kV业23_CT断线		SinglePoint	Positive	true	NULL
+#	963	963	PL1037LD0/WARGGIO1$ST$Alm5$stVal	10kV业23_PT断线		SinglePoint	Positive	true	NULL
+#	964	964	PL1037	10kV业23_网络状态1		SinglePoint	Negative	true	NULL
+#	965	965	PL1037LD0/WARGGIO2$ST$Alm4$stVal	10kV业23_通道告警		SinglePoint	Positive	true	NULL
+#	966	966	PL1037PROT/BinInGGIO3$ST$Ind2$stVal	10kV业23_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	967	967	PL1037PROT/LLN0$ST$FuncEna2$stVal	10kV业23_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	968	968		10kV业23交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	969	969	PL1037CTRL/GGIO2$ST$Ind5$stVal	10kV业23_电能表报警		SinglePoint	Positive	true	NULL
+#	970	970		10kV业24间隔事故信号		SinglePoint	Positive	true	NULL
+#	971	971		10kV业24间隔异常信号		SinglePoint	Positive	true	NULL
+#	972	972	PL1038CTRL/GGIO1$ST$Ind2$stVal	[10kV业24]断路器合位		SinglePoint	Positive	true	NULL
+#	973	973	PL1038CTRL/GGIO1$ST$Ind4$stVal	[10kV业24]手车工作位置		SinglePoint	Positive	true	NULL
+#	974	974	PL1038CTRL/GGIO1$ST$Ind6$stVal	[10kV业24]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	975	975	PL1038PROT/BinInGGIO2$ST$Ind5$stVal	10kV业24_远方操作		SinglePoint	Negative	true	NULL
+#	976	976	PL1038LD0/WARGGIO2$ST$Alm1$stVal	10kV业24_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	977	977	PL1038CTRL/GGIO2$ST$Ind3$stVal	10kV业24_控回断线		SinglePoint	Positive	true	NULL
+#	978	978	PL1038CTRL/GGIO2$ST$Ind1$stVal	10kV业24_温控器断线报警		SinglePoint	Positive	true	NULL
+#	979	979		10kV业24纵差保护动作		SinglePoint	Positive	true	NULL
+#	980	980		10kV业24间隔零流保护		SinglePoint	Positive	true	NULL
+#	981	981		10kV业24间隔过流保护		SinglePoint	Positive	true	NULL
+#	982	982	PL1038PROT/chRREC1$ST$Op$general	10kV业24_重合闸动作		SinglePoint	Positive	true	NULL
+#	983	983		10kV业24前加速保护动作		SinglePoint	Positive	true	NULL
+#	984	984	PL1038PROT/jzPTRC2$ST$Op$general	10kV业24_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	985	985	PL1038PROT/dpPTUF1$ST$Op$general	10kV业24_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	986	986	PL1038LD0/WARGGIO2$ST$Alm2$stVal	10kV业24_CT断线		SinglePoint	Positive	true	NULL
+#	987	987	PL1038LD0/WARGGIO1$ST$Alm5$stVal	10kV业24_PT断线		SinglePoint	Positive	true	NULL
+#	988	988	PL1038	10kV业24_网络状态1		SinglePoint	Negative	true	NULL
+#	989	989	PL1038LD0/WARGGIO2$ST$Alm4$stVal	10kV业24_通道告警		SinglePoint	Positive	true	NULL
+#	990	990	PL1038PROT/BinInGGIO3$ST$Ind2$stVal	10kV业24_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	991	991	PL1038PROT/LLN0$ST$FuncEna2$stVal	10kV业24_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	992	992		10kV业24交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	993	993	PL1038CTRL/GGIO2$ST$Ind5$stVal	10kV业24_电能表报警		SinglePoint	Positive	true	NULL
+#	994	994		10kV业25间隔事故信号		SinglePoint	Positive	true	NULL
+#	995	995		10kV业25间隔异常信号		SinglePoint	Positive	true	NULL
+#	996	996	PL1041CTRL/GGIO1$ST$Ind2$stVal	[10kV业25]断路器合位		SinglePoint	Positive	true	NULL
+#	997	997	PL1041CTRL/GGIO1$ST$Ind4$stVal	[10kV业25]手车工作位置		SinglePoint	Positive	true	NULL
+#	998	998	PL1041CTRL/GGIO1$ST$Ind6$stVal	[10kV业25]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	999	999	PL1041PROT/BinInGGIO2$ST$Ind5$stVal	10kV业25_远方操作		SinglePoint	Negative	true	NULL
+#	1000	1000	PL1041LD0/WARGGIO2$ST$Alm1$stVal	10kV业25_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1001	1001	PL1041CTRL/GGIO2$ST$Ind3$stVal	10kV业25_控回断线		SinglePoint	Positive	true	NULL
+#	1002	1002	PL1041CTRL/GGIO2$ST$Ind1$stVal	10kV业25_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1003	1003		10kV业25纵差保护动作		SinglePoint	Positive	true	NULL
+#	1004	1004		10kV业25间隔零流保护		SinglePoint	Positive	true	NULL
+#	1005	1005		10kV业25间隔过流保护		SinglePoint	Positive	true	NULL
+#	1006	1006	PL1041PROT/chRREC1$ST$Op$general	10kV业25_重合闸动作		SinglePoint	Positive	true	NULL
+#	1007	1007		10kV业25前加速保护动作		SinglePoint	Positive	true	NULL
+#	1008	1008	PL1041PROT/jzPTRC2$ST$Op$general	10kV业25_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	1009	1009	PL1041PROT/dpPTUF1$ST$Op$general	10kV业25_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	1010	1010	PL1041LD0/WARGGIO2$ST$Alm2$stVal	10kV业25_CT断线		SinglePoint	Positive	true	NULL
+#	1011	1011	PL1041LD0/WARGGIO1$ST$Alm5$stVal	10kV业25_PT断线		SinglePoint	Positive	true	NULL
+#	1012	1012	PL1041	10kV业25_网络状态1		SinglePoint	Negative	true	NULL
+#	1013	1013	PL1041LD0/WARGGIO2$ST$Alm4$stVal	10kV业25_通道告警		SinglePoint	Positive	true	NULL
+#	1014	1014	PL1041PROT/BinInGGIO3$ST$Ind2$stVal	10kV业25_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	1015	1015	PL1041PROT/LLN0$ST$FuncEna2$stVal	10kV业25_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	1016	1016		10kV业25交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1017	1017	PL1041CTRL/GGIO2$ST$Ind5$stVal	10kV业25_电能表报警		SinglePoint	Positive	true	NULL
+#	1018	1018		10kV业26间隔事故信号		SinglePoint	Positive	true	NULL
+#	1019	1019		10kV业26间隔异常信号		SinglePoint	Positive	true	NULL
+#	1020	1020	PL1042CTRL/GGIO1$ST$Ind2$stVal	[10kV业26]断路器合位		SinglePoint	Positive	true	NULL
+#	1021	1021	PL1042CTRL/GGIO1$ST$Ind4$stVal	[10kV业26]手车工作位置		SinglePoint	Positive	true	NULL
+#	1022	1022	PL1042CTRL/GGIO1$ST$Ind6$stVal	[10kV业26]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1023	1023	PL1042PROT/BinInGGIO2$ST$Ind5$stVal	10kV业26_远方操作		SinglePoint	Negative	true	NULL
+#	1024	1024	PL1042LD0/WARGGIO2$ST$Alm1$stVal	10kV业26_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1025	1025	PL1042CTRL/GGIO2$ST$Ind3$stVal	10kV业26_控回断线		SinglePoint	Positive	true	NULL
+#	1026	1026	PL1042CTRL/GGIO2$ST$Ind1$stVal	10kV业26_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1027	1027		10kV业26纵差保护动作		SinglePoint	Positive	true	NULL
+#	1028	1028		10kV业26间隔零流保护		SinglePoint	Positive	true	NULL
+#	1029	1029		10kV业26间隔过流保护		SinglePoint	Positive	true	NULL
+#	1030	1030	PL1042PROT/chRREC1$ST$Op$general	10kV业26_重合闸动作		SinglePoint	Positive	true	NULL
+#	1031	1031		10kV业26前加速保护动作		SinglePoint	Positive	true	NULL
+#	1032	1032	PL1042PROT/jzPTRC2$ST$Op$general	10kV业26_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	1033	1033	PL1042PROT/dpPTUF1$ST$Op$general	10kV业26_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	1034	1034	PL1042LD0/WARGGIO2$ST$Alm2$stVal	10kV业26_CT断线		SinglePoint	Positive	true	NULL
+#	1035	1035	PL1042LD0/WARGGIO1$ST$Alm5$stVal	10kV业26_PT断线		SinglePoint	Positive	true	NULL
+#	1036	1036	PL1042	10kV业26_网络状态1		SinglePoint	Negative	true	NULL
+#	1037	1037	PL1042LD0/WARGGIO2$ST$Alm4$stVal	10kV业26_通道告警		SinglePoint	Positive	true	NULL
+#	1038	1038	PL1042PROT/BinInGGIO3$ST$Ind2$stVal	10kV业26_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	1039	1039	PL1042PROT/LLN0$ST$FuncEna2$stVal	10kV业26_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	1040	1040		10kV业26交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1041	1041	PL1042CTRL/GGIO2$ST$Ind5$stVal	10kV业26_电能表报警		SinglePoint	Positive	true	NULL
+#	1042	1042		10kV业27间隔事故信号		SinglePoint	Positive	true	NULL
+#	1043	1043		10kV业27间隔异常信号		SinglePoint	Positive	true	NULL
+#	1044	1044	PL1043CTRL/GGIO1$ST$Ind2$stVal	[10kV业27]断路器合位		SinglePoint	Positive	true	NULL
+#	1045	1045	PL1043CTRL/GGIO1$ST$Ind4$stVal	[10kV业27]手车工作位置		SinglePoint	Positive	true	NULL
+#	1046	1046	PL1043CTRL/GGIO1$ST$Ind6$stVal	[10kV业27]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1047	1047	PL1043PROT/BinInGGIO2$ST$Ind5$stVal	10kV业27_远方操作		SinglePoint	Negative	true	NULL
+#	1048	1048	PL1043LD0/WARGGIO2$ST$Alm1$stVal	10kV业27_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1049	1049	PL1043CTRL/GGIO2$ST$Ind3$stVal	10kV业27_控回断线		SinglePoint	Positive	true	NULL
+#	1050	1050	PL1043CTRL/GGIO2$ST$Ind1$stVal	10kV业27_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1051	1051		10kV业27纵差保护动作		SinglePoint	Positive	true	NULL
+#	1052	1052		10kV业27间隔零流保护		SinglePoint	Positive	true	NULL
+#	1053	1053		10kV业27间隔过流保护		SinglePoint	Positive	true	NULL
+#	1054	1054	PL1043PROT/chRREC1$ST$Op$general	10kV业27_重合闸动作		SinglePoint	Positive	true	NULL
+#	1055	1055		10kV业27前加速保护动作		SinglePoint	Positive	true	NULL
+#	1056	1056	PL1043PROT/jzPTRC2$ST$Op$general	10kV业27_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	1057	1057	PL1043PROT/dpPTUF1$ST$Op$general	10kV业27_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	1058	1058	PL1043LD0/WARGGIO2$ST$Alm2$stVal	10kV业27_CT断线		SinglePoint	Positive	true	NULL
+#	1059	1059	PL1043LD0/WARGGIO1$ST$Alm5$stVal	10kV业27_PT断线		SinglePoint	Positive	true	NULL
+#	1060	1060	PL1043	10kV业27_网络状态1		SinglePoint	Negative	true	NULL
+#	1061	1061	PL1043LD0/WARGGIO2$ST$Alm4$stVal	10kV业27_通道告警		SinglePoint	Positive	true	NULL
+#	1062	1062	PL1043PROT/BinInGGIO3$ST$Ind2$stVal	10kV业27_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	1063	1063	PL1043PROT/LLN0$ST$FuncEna2$stVal	10kV业27_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	1064	1064		10kV业27交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1065	1065	PL1043CTRL/GGIO2$ST$Ind5$stVal	10kV业27_电能表报警		SinglePoint	Positive	true	NULL
+#	1066	1066		10kV业28间隔事故信号		SinglePoint	Positive	true	NULL
+#	1067	1067		10kV业28间隔异常信号		SinglePoint	Positive	true	NULL
+#	1068	1068	PL1044CTRL/GGIO1$ST$Ind2$stVal	[10kV业28]断路器合位		SinglePoint	Positive	true	NULL
+#	1069	1069	PL1044CTRL/GGIO1$ST$Ind4$stVal	[10kV业28]手车工作位置		SinglePoint	Positive	true	NULL
+#	1070	1070	PL1044CTRL/GGIO1$ST$Ind6$stVal	[10kV业28]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1071	1071	PL1044PROT/BinInGGIO2$ST$Ind5$stVal	10kV业28_远方操作		SinglePoint	Negative	true	NULL
+#	1072	1072	PL1044LD0/WARGGIO2$ST$Alm1$stVal	10kV业28_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1073	1073	PL1044CTRL/GGIO2$ST$Ind3$stVal	10kV业28_控回断线		SinglePoint	Positive	true	NULL
+#	1074	1074	PL1044CTRL/GGIO2$ST$Ind1$stVal	10kV业28_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1075	1075		10kV业28纵差保护动作		SinglePoint	Positive	true	NULL
+#	1076	1076		10kV业28间隔零流保护		SinglePoint	Positive	true	NULL
+#	1077	1077		10kV业28间隔过流保护		SinglePoint	Positive	true	NULL
+#	1078	1078	PL1044PROT/chRREC1$ST$Op$general	10kV业28_重合闸动作		SinglePoint	Positive	true	NULL
+#	1079	1079		10kV业28前加速保护动作		SinglePoint	Positive	true	NULL
+#	1080	1080	PL1044PROT/jzPTRC2$ST$Op$general	10kV业28_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	1081	1081	PL1044PROT/dpPTUF1$ST$Op$general	10kV业28_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	1082	1082	PL1044LD0/WARGGIO2$ST$Alm2$stVal	10kV业28_CT断线		SinglePoint	Positive	true	NULL
+#	1083	1083	PL1044LD0/WARGGIO1$ST$Alm5$stVal	10kV业28_PT断线		SinglePoint	Positive	true	NULL
+#	1084	1084	PL1044	10kV业28_网络状态1		SinglePoint	Negative	true	NULL
+#	1085	1085	PL1044LD0/WARGGIO2$ST$Alm4$stVal	10kV业28_通道告警		SinglePoint	Positive	true	NULL
+#	1086	1086	PL1044PROT/BinInGGIO3$ST$Ind2$stVal	10kV业28_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	1087	1087	PL1044PROT/LLN0$ST$FuncEna2$stVal	10kV业28_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	1088	1088		10kV业28交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1089	1089	PL1044CTRL/GGIO2$ST$Ind5$stVal	10kV业28_电能表报警		SinglePoint	Positive	true	NULL
+#	1090	1090		10kV业29间隔事故信号		SinglePoint	Positive	true	NULL
+#	1091	1091		10kV业29间隔异常信号		SinglePoint	Positive	true	NULL
+#	1092	1092	PL1045CTRL/GGIO1$ST$Ind2$stVal	[10kV业29]断路器合位		SinglePoint	Positive	true	NULL
+#	1093	1093	PL1045CTRL/GGIO1$ST$Ind4$stVal	[10kV业29]手车工作位置		SinglePoint	Positive	true	NULL
+#	1094	1094	PL1045CTRL/GGIO1$ST$Ind6$stVal	[10kV业29]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1095	1095	PL1045PROT/BinInGGIO2$ST$Ind5$stVal	10kV业29_远方操作		SinglePoint	Negative	true	NULL
+#	1096	1096	PL1045LD0/WARGGIO2$ST$Alm1$stVal	10kV业29_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1097	1097	PL1045CTRL/GGIO2$ST$Ind3$stVal	10kV业29_控回断线		SinglePoint	Positive	true	NULL
+#	1098	1098	PL1045CTRL/GGIO2$ST$Ind1$stVal	10kV业29_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1099	1099		10kV业29纵差保护动作		SinglePoint	Positive	true	NULL
+#	1100	1100		10kV业29间隔零流保护		SinglePoint	Positive	true	NULL
+#	1101	1101		10kV业29间隔过流保护		SinglePoint	Positive	true	NULL
+#	1102	1102	PL1045PROT/chRREC1$ST$Op$general	10kV业29_重合闸动作		SinglePoint	Positive	true	NULL
+#	1103	1103		10kV业29前加速保护动作		SinglePoint	Positive	true	NULL
+#	1104	1104	PL1045PROT/jzPTRC2$ST$Op$general	10kV业29_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	1105	1105	PL1045PROT/dpPTUF1$ST$Op$general	10kV业29_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	1106	1106	PL1045LD0/WARGGIO2$ST$Alm2$stVal	10kV业29_CT断线		SinglePoint	Positive	true	NULL
+#	1107	1107	PL1045LD0/WARGGIO1$ST$Alm5$stVal	10kV业29_PT断线		SinglePoint	Positive	true	NULL
+#	1108	1108	PL1045	10kV业29_网络状态1		SinglePoint	Negative	true	NULL
+#	1109	1109	PL1045LD0/WARGGIO2$ST$Alm4$stVal	10kV业29_通道告警		SinglePoint	Positive	true	NULL
+#	1110	1110	PL1045PROT/BinInGGIO3$ST$Ind2$stVal	10kV业29_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	1111	1111	PL1045PROT/LLN0$ST$FuncEna2$stVal	10kV业29_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	1112	1112		10kV业29交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1113	1113	PL1045CTRL/GGIO2$ST$Ind5$stVal	10kV业29_电能表报警		SinglePoint	Positive	true	NULL
+#	1114	1114		10kV业30间隔事故信号		SinglePoint	Positive	true	NULL
+#	1115	1115		10kV业30间隔异常信号		SinglePoint	Positive	true	NULL
+#	1116	1116	PL1046CTRL/GGIO1$ST$Ind2$stVal	[10kV业30]断路器合位		SinglePoint	Positive	true	NULL
+#	1117	1117	PL1046CTRL/GGIO1$ST$Ind4$stVal	[10kV业30]手车工作位置		SinglePoint	Positive	true	NULL
+#	1118	1118	PL1046CTRL/GGIO1$ST$Ind6$stVal	[10kV业30]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1119	1119	PL1046PROT/BinInGGIO2$ST$Ind5$stVal	10kV业30_远方操作		SinglePoint	Negative	true	NULL
+#	1120	1120	PL1046LD0/WARGGIO2$ST$Alm1$stVal	10kV业30_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1121	1121	PL1046CTRL/GGIO2$ST$Ind3$stVal	10kV业30_控回断线		SinglePoint	Positive	true	NULL
+#	1122	1122	PL1046CTRL/GGIO2$ST$Ind1$stVal	10kV业30_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1123	1123		10kV业30纵差保护动作		SinglePoint	Positive	true	NULL
+#	1124	1124		10kV业30间隔零流保护		SinglePoint	Positive	true	NULL
+#	1125	1125		10kV业30间隔过流保护		SinglePoint	Positive	true	NULL
+#	1126	1126	PL1046PROT/chRREC1$ST$Op$general	10kV业30_重合闸动作		SinglePoint	Positive	true	NULL
+#	1127	1127		10kV业30前加速保护动作		SinglePoint	Positive	true	NULL
+#	1128	1128	PL1046PROT/jzPTRC2$ST$Op$general	10kV业30_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	1129	1129	PL1046PROT/dpPTUF1$ST$Op$general	10kV业30_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	1130	1130	PL1046LD0/WARGGIO2$ST$Alm2$stVal	10kV业30_CT断线		SinglePoint	Positive	true	NULL
+#	1131	1131	PL1046LD0/WARGGIO1$ST$Alm5$stVal	10kV业30_PT断线		SinglePoint	Positive	true	NULL
+#	1132	1132	PL1046	10kV业30_网络状态1		SinglePoint	Negative	true	NULL
+#	1133	1133	PL1046LD0/WARGGIO2$ST$Alm4$stVal	10kV业30_通道告警		SinglePoint	Positive	true	NULL
+#	1134	1134	PL1046PROT/BinInGGIO3$ST$Ind2$stVal	10kV业30_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	1135	1135	PL1046PROT/LLN0$ST$FuncEna2$stVal	10kV业30_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	1136	1136		10kV业30交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1137	1137	PL1046CTRL/GGIO2$ST$Ind5$stVal	10kV业30_电能表报警		SinglePoint	Positive	true	NULL
+#	1138	1138		10kV业31间隔事故信号		SinglePoint	Positive	true	NULL
+#	1139	1139		10kV业31间隔异常信号		SinglePoint	Positive	true	NULL
+#	1140	1140	PL1047CTRL/GGIO1$ST$Ind2$stVal	[10kV业31]断路器合位		SinglePoint	Positive	true	NULL
+#	1141	1141	PL1047CTRL/GGIO1$ST$Ind4$stVal	[10kV业31]手车工作工作		SinglePoint	Positive	true	NULL
+#	1142	1142	PL1047CTRL/GGIO1$ST$Ind6$stVal	[10kV业31]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1143	1143	PL1047PROT/BinInGGIO2$ST$Ind5$stVal	10kV业31_远方操作		SinglePoint	Negative	true	NULL
+#	1144	1144	PL1047LD0/WARGGIO2$ST$Alm1$stVal	10kV业31_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1145	1145	PL1047CTRL/GGIO2$ST$Ind3$stVal	10kV业31_控回断线		SinglePoint	Positive	true	NULL
+#	1146	1146	PL1047CTRL/GGIO2$ST$Ind1$stVal	10kV业31_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1147	1147		10kV业31纵差保护动作		SinglePoint	Positive	true	NULL
+#	1148	1148		10kV业31间隔零流保护		SinglePoint	Positive	true	NULL
+#	1149	1149		10kV业31间隔过流保护		SinglePoint	Positive	true	NULL
+#	1150	1150	PL1047PROT/chRREC1$ST$Op$general	10kV业31_重合闸动作		SinglePoint	Positive	true	NULL
+#	1151	1151		10kV业31前加速保护动作		SinglePoint	Positive	true	NULL
+#	1152	1152	PL1047PROT/jzPTRC2$ST$Op$general	10kV业31_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	1153	1153	PL1047PROT/dpPTUF1$ST$Op$general	10kV业31_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	1154	1154	PL1047LD0/WARGGIO2$ST$Alm2$stVal	10kV业31_CT断线		SinglePoint	Positive	true	NULL
+#	1155	1155	PL1047LD0/WARGGIO1$ST$Alm5$stVal	10kV业31_PT断线		SinglePoint	Positive	true	NULL
+#	1156	1156	PL1047	10kV业31_网络状态1		SinglePoint	Negative	true	NULL
+#	1157	1157	PL1047LD0/WARGGIO2$ST$Alm4$stVal	10kV业31_通道告警		SinglePoint	Positive	true	NULL
+#	1158	1158	PL1047PROT/BinInGGIO3$ST$Ind2$stVal	10kV业31_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	1159	1159	PL1047PROT/LLN0$ST$FuncEna2$stVal	10kV业31_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	1160	1160		10kV业31交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1161	1161	PL1047CTRL/GGIO2$ST$Ind5$stVal	10kV业31_电能表报警		SinglePoint	Positive	true	NULL
+#	1162	1162		10kV业32间隔事故信号		SinglePoint	Positive	true	NULL
+#	1163	1163		10kV业32间隔异常信号		SinglePoint	Positive	true	NULL
+#	1164	1164	PL1048CTRL/GGIO1$ST$Ind2$stVal	[10kV业32]断路器合位		SinglePoint	Positive	true	NULL
+#	1165	1165	PL1048CTRL/GGIO1$ST$Ind4$stVal	[10kV业32]手车工作位置		SinglePoint	Positive	true	NULL
+#	1166	1166	PL1048CTRL/GGIO1$ST$Ind6$stVal	[10kV业32]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1167	1167	PL1048PROT/BinInGGIO2$ST$Ind5$stVal	10kV业32_远方操作		SinglePoint	Negative	true	NULL
+#	1168	1168	PL1048LD0/WARGGIO2$ST$Alm1$stVal	10kV业32_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1169	1169	PL1048CTRL/GGIO2$ST$Ind3$stVal	10kV业32_控回断线		SinglePoint	Positive	true	NULL
+#	1170	1170	PL1048CTRL/GGIO2$ST$Ind1$stVal	10kV业32_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1171	1171		10kV业32纵差保护动作		SinglePoint	Positive	true	NULL
+#	1172	1172		10kV业32间隔零流保护		SinglePoint	Positive	true	NULL
+#	1173	1173		10kV业32间隔过流保护		SinglePoint	Positive	true	NULL
+#	1174	1174	PL1048PROT/chRREC1$ST$Op$general	10kV业32_重合闸动作		SinglePoint	Positive	true	NULL
+#	1175	1175		10kV业32前加速保护动作		SinglePoint	Positive	true	NULL
+#	1176	1176	PL1048PROT/jzPTRC2$ST$Op$general	10kV业32_间歇性接地保护动作		SinglePoint	Positive	true	NULL
+#	1177	1177	PL1048PROT/dpPTUF1$ST$Op$general	10kV业32_低频减载保护动作		SinglePoint	Positive	true	NULL
+#	1178	1178	PL1048LD0/WARGGIO2$ST$Alm2$stVal	10kV业32_CT断线		SinglePoint	Positive	true	NULL
+#	1179	1179	PL1048LD0/WARGGIO1$ST$Alm5$stVal	10kV业32_PT断线		SinglePoint	Positive	true	NULL
+#	1180	1180	PL1048	10kV业32_网络状态1		SinglePoint	Negative	true	NULL
+#	1181	1181	PL1048LD0/WARGGIO2$ST$Alm4$stVal	10kV业32_通道告警		SinglePoint	Positive	true	NULL
+#	1182	1182	PL1048PROT/BinInGGIO3$ST$Ind2$stVal	10kV业32_重合闸充电完成		SinglePoint	Positive	true	NULL
+#	1183	1183	PL1048PROT/LLN0$ST$FuncEna2$stVal	10kV业32_停用重合闸软压板		SinglePoint	Positive	true	NULL
+#	1184	1184		10kV业32交直流空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1185	1185	PL1048CTRL/GGIO2$ST$Ind5$stVal	10kV业32_电能表报警		SinglePoint	Positive	true	NULL
+#	1186	1186		10kV二三分段事故信号		SinglePoint	Positive	true	NULL
+#	1187	1187		10kV二三分段异常信号		SinglePoint	Positive	true	NULL
+#	1188	1188	PE1001CTRL/GGIO1$ST$Ind2$stVal	[10kV二三分段]断路器合位		SinglePoint	Positive	true	NULL
+#	1189	1189	PE1001CTRL/GGIO1$ST$Ind4$stVal	[10kV二三分段]手车工作位置		SinglePoint	Positive	true	NULL
+#	1190	1190	PE1001CTRL/GGIO2$ST$Ind7$stVal	[10kV二三分段]引线柜手车工作位置		SinglePoint	Positive	true	NULL
+#	1191	1191	PE1001PROT/bhGGIO2$ST$Ind4$stVal	10kV二三分段保护_远方操作		SinglePoint	Negative	true	NULL
+#	1192	1192	PE1001CTRL/GGIO2$ST$Ind2$stVal	10kV二三分段保护_控回断线		SinglePoint	Positive	true	NULL
+#	1193	1193	PE1001LD0/ALMGGIO1$ST$Alm3$stVal	10kV二三分段保护_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1194	1194	PE1001CTRL/GGIO1$ST$Ind7$stVal	10kV二三分段保护_加热器故障报警		SinglePoint	Positive	true	NULL
+#	1195	1195	PE1001CTRL/GGIO1$ST$Ind6$stVal	10kV二三分段保护_风机故障报警		SinglePoint	Positive	true	NULL
+#	1196	1196	PE1001CTRL/GGIO3$ST$Ind1$stVal	10kV二三分段保护_引线柜加热器报警		SinglePoint	Positive	true	NULL
+#	1197	1197	PE1001CTRL/GGIO3$ST$Ind$stVal	10kV二三分段保护_引线柜风机故障报警		SinglePoint	Positive	true	NULL
+#	1198	1198	PZ1001PROT/ztGAPC1$ST$Op$general	10kV二三段备自投_跳电源1断路器		SinglePoint	Positive	true	NULL
+#	1199	1199	PZ1001PROT/ztGAPC2$ST$Op$general	10kV二三段备自投_跳电源2断路器		SinglePoint	Positive	true	NULL
+#	1200	1200	PZ1001PROT/ztGAPC3$ST$Op$general	10kV二三段备自投_合分段断路器		SinglePoint	Positive	true	NULL
+#	1201	1201	PZ1001PROT/ztGAPC4$ST$Op$general	10kV二三段备自投_后加速动作		SinglePoint	Positive	true	NULL
+#	1202	1202		10kV二三分段充电保护动作		SinglePoint	Positive	true	NULL
+#	1203	1203	PZ1001LD0/WarnAlmGGIO2$ST$Alm3$stVal	10kV二三段备自投_Ⅰ段自投未准备		SinglePoint	Positive	true	NULL
+#	1204	1204	PZ1001LD0/WarnAlmGGIO2$ST$Alm4$stVal	10kV二三段备自投_Ⅱ段自投未准备		SinglePoint	Positive	true	NULL
+#	1205	1205	PZ1001PROT/BinInGGIO3$ST$Ind$stVal	10kV二三段备自投_远方操作		SinglePoint	Positive	true	NULL
+#	1206	1206	PZ1001PROT/BinInGGIO2$ST$Ind5$stVal	10kV二三段备自投_方式1投入		SinglePoint	Positive	true	NULL
+#	1207	1207	PZ1001PROT/BinInGGIO2$ST$Ind7$stVal	10kV二三段备自投_方式2投入		SinglePoint	Positive	true	NULL
+#	1208	1208	PZ1001PROT/LLN0$ST$FuncEna2$stVal	10kV二三段备自投_方式1软压板		SinglePoint	Positive	true	NULL
+#	1209	1209	PZ1001PROT/LLN0$ST$FuncEna3$stVal	10kV二三段备自投_方式2软压板		SinglePoint	Positive	true	NULL
+#	1210	1210	PE1001PROT/LLN0$ST$FuncEna1$stVal	10kV二三分段保护_充电保护软压板		SinglePoint	Positive	true	NULL
+#	1211	1211	PZ1001	10kV二三段备自投_网络状态1		SinglePoint	Negative	true	NULL
+#	1212	1212	D76CTRL/BinInGGIO2$ST$Ind6$stVal	备用空点1_硬开入状态38		SinglePoint	Positive	true	NULL
+#	1213	1213	PE1001	10kV二三分段保护_网络状态1		SinglePoint	Negative	true	NULL
+#	1214	1214	D76CTRL/BinInGGIO2$ST$Ind7$stVal	备用空点1_硬开入状态39		SinglePoint	Positive	true	NULL
+#	1215	1215		10kV二三分段柜内空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1216	1216	D76CTRL/BinInGGIO2$ST$Ind8$stVal	备用空点1_硬开入状态40		SinglePoint	Positive	true	NULL
+#	1217	1217		10kV二三分段引线柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1218	1218		10kV一四分段事故信号		SinglePoint	Positive	true	NULL
+#	1219	1219		10kV一四分段异常信号		SinglePoint	Positive	true	NULL
+#	1220	1220	PE1002CTRL/GGIO1$ST$Ind2$stVal	[10kV一四分段]断路器合位		SinglePoint	Positive	true	NULL
+#	1221	1221	PE1002CTRL/GGIO1$ST$Ind4$stVal	[10kV一四分段]手车工作位置		SinglePoint	Positive	true	NULL
+#	1222	1222	PE1002CTRL/GGIO1$ST$Ind5$stVal	10kV一四分段保护_手车试验位置		SinglePoint	Positive	true	NULL
+#	1223	1223	PE1002CTRL/GGIO2$ST$Ind7$stVal	[10kV一四分段]引线柜手车工作位置		SinglePoint	Positive	true	NULL
+#	1224	1224	PE1002CTRL/GGIO2$ST$Ind6$stVal	10kV一四分段保护_引线柜手车试验位置		SinglePoint	Positive	true	NULL
+#	1225	1225	PE1002CTRL/GGIO1$ST$Ind1$stVal	10kV一四分段保护_就地操作		SinglePoint	Positive	true	NULL
+#	1226	1226	PE1002PROT/bhGGIO2$ST$Ind4$stVal	10kV一四分段保护_远方操作		SinglePoint	Positive	true	NULL
+#	1227	1227	PE1002CTRL/GGIO2$ST$Ind2$stVal	10kV一四分段保护_控回断线		SinglePoint	Positive	true	NULL
+#	1228	1228	PE1002LD0/ALMGGIO1$ST$Alm3$stVal	10kV一四分段保护_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1229	1229	PE1002CTRL/GGIO1$ST$Ind7$stVal	10kV一四分段保护_加热器故障报警		SinglePoint	Positive	true	NULL
+#	1230	1230	PE1002CTRL/GGIO1$ST$Ind6$stVal	10kV一四分段保护_风机故障报警		SinglePoint	Positive	true	NULL
+#	1231	1231	PE1002CTRL/GGIO3$ST$Ind1$stVal	10kV一四分段保护_引线柜加热器报警		SinglePoint	Positive	true	NULL
+#	1232	1232	PE1002CTRL/GGIO3$ST$Ind$stVal	10kV一四分段保护_引线柜风机故障报警		SinglePoint	Positive	true	NULL
+#	1233	1233	PZ1002PROT/ztGAPC1$ST$Op$general	10kV一四段备自投_跳电源1断路器		SinglePoint	Positive	true	NULL
+#	1234	1234	PZ1002PROT/ztGAPC2$ST$Op$general	10kV一四段备自投_跳电源2断路器		SinglePoint	Positive	true	NULL
+#	1235	1235	PZ1002PROT/ztGAPC3$ST$Op$general	10kV一四段备自投_合分段断路器		SinglePoint	Positive	true	NULL
+#	1236	1236	PZ1002PROT/ztGAPC4$ST$Op$general	10kV一四段备自投_后加速动作		SinglePoint	Positive	true	NULL
+#	1237	1237		10kV一四分段充电保护动作		SinglePoint	Positive	true	NULL
+#	1238	1238	PZ1002LD0/WarnAlmGGIO2$ST$Alm3$stVal	10kV一四段备自投_Ⅰ段自投未准备		SinglePoint	Positive	true	NULL
+#	1239	1239	PZ1002LD0/WarnAlmGGIO2$ST$Alm4$stVal	10kV一四段备自投_Ⅱ段自投未准备		SinglePoint	Positive	true	NULL
+#	1240	1240	PZ1002PROT/BinInGGIO3$ST$Ind$stVal	10kV一四段备自投_远方操作		SinglePoint	Positive	true	NULL
+#	1241	1241	PZ1002PROT/BinInGGIO2$ST$Ind5$stVal	10kV一四段备自投_方式1投入		SinglePoint	Positive	true	NULL
+#	1242	1242	PZ1002PROT/BinInGGIO2$ST$Ind7$stVal	10kV一四段备自投_方式2投入		SinglePoint	Positive	true	NULL
+#	1243	1243	PZ1002PROT/LLN0$ST$FuncEna2$stVal	10kV一四段备自投_方式1软压板		SinglePoint	Positive	true	NULL
+#	1244	1244	PZ1002PROT/LLN0$ST$FuncEna3$stVal	10kV一四段备自投_方式2软压板		SinglePoint	Positive	true	NULL
+#	1245	1245	PE1002PROT/LLN0$ST$FuncEna1$stVal	10kV一四分段保护_充电保护软压板		SinglePoint	Positive	true	NULL
+#	1246	1246	PZ1002	10kV一四段备自投_网络状态1		SinglePoint	Negative	true	NULL
+#	1247	1247	D76CTRL/BinInGGIO2$ST$Ind9$stVal	备用空点1_硬开入状态41		SinglePoint	Positive	true	NULL
+#	1248	1248	PE1002	10kV一四分段保护_网络状态1		SinglePoint	Negative	true	NULL
+#	1249	1249	D76CTRL/BinInGGIO2$ST$Ind10$stVal	备用空点1_硬开入状态42		SinglePoint	Positive	true	NULL
+#	1250	1250		10kV一四分段柜内空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1251	1251	D76CTRL/BinInGGIO2$ST$Ind11$stVal	备用空点1_硬开入状态43		SinglePoint	Positive	true	NULL
+#	1252	1252		10kV一四分段引线柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1253	1253		10kV一母PT事故信号		SinglePoint	Positive	true	NULL
+#	1254	1254		10kV一母PT异常信号		SinglePoint	Positive	true	NULL
+#	1255	1255	CM1001CTRL/BinInGGIO1$ST$Ind7$stVal	[10kV一母压变]避雷器手车工作位		SinglePoint	Positive	true	NULL
+#	1256	1256	CM1001CTRL/BinInGGIO1$ST$Ind5$stVal	[10kV一母压变]PT手车工作位		SinglePoint	Positive	true	NULL
+#	1257	1257	CM1001CTRL/BinInGGIO1$ST$Ind22$stVal	10kV一段母线测控_温控报警		SinglePoint	Positive	true	NULL
+#	1258	1258		10kV一母PT低压保护动作		SinglePoint	Positive	true	NULL
+#	1259	1259		10kV一母PT低频保护动作		SinglePoint	Positive	true	NULL
+#	1260	1260	CM1001CTRL/BinInGGIO1$ST$Ind23$stVal	10kV一段母线测控_一段低频装置故障		SinglePoint	Positive	true	NULL
+#	1261	1261	D76CTRL/BinInGGIO2$ST$Ind12$stVal	备用空点1_硬开入状态44		SinglePoint	Positive	true	NULL
+#	1262	1262	DP1001PROT/PTPTOV1$ST$Op$general	10kV一段低频减载_3U0报警		SinglePoint	Positive	true	NULL
+#	1263	1263	CM1001	10kV一段母线测控_网络状态1		SinglePoint	Negative	true	NULL
+#	1264	1264	D76CTRL/BinInGGIO2$ST$Ind13$stVal	备用空点1_硬开入状态45		SinglePoint	Positive	true	NULL
+#	1265	1265	CM1001CTRL/BinInGGIO1$ST$Ind4$stVal	10kV一段母线测控_压变小母线空开跳闸		SinglePoint	Positive	true	NULL
+#	1266	1266		10kV一母PT柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1267	1267		10kV二母PT事故信号		SinglePoint	Positive	true	NULL
+#	1268	1268		10kV二母PT异常信号		SinglePoint	Positive	true	NULL
+#	1269	1269	CM1002CTRL/BinInGGIO1$ST$Ind7$stVal	[10kV二母压变]避雷器手车工作位		SinglePoint	Positive	true	NULL
+#	1270	1270	CM1002CTRL/BinInGGIO1$ST$Ind5$stVal	[10kV二母压变]PT手车工作位		SinglePoint	Positive	true	NULL
+#	1271	1271	CM1002CTRL/BinInGGIO1$ST$Ind22$stVal	10kV二段母线测控_温控报警		SinglePoint	Positive	true	NULL
+#	1272	1272		10kV二母PT低压保护动作		SinglePoint	Positive	true	NULL
+#	1273	1273		10kV二母PT低频保护动作		SinglePoint	Positive	true	NULL
+#	1274	1274	CM1002CTRL/BinInGGIO1$ST$Ind23$stVal	10kV二段母线测控_二段低频装置故障		SinglePoint	Positive	true	NULL
+#	1275	1275	D76CTRL/BinInGGIO2$ST$Ind14$stVal	备用空点1_硬开入状态46		SinglePoint	Positive	true	NULL
+#	1276	1276	DP1002PROT/PTPTOV1$ST$Op$general	10kV二段低频减载_3U0报警		SinglePoint	Positive	true	NULL
+#	1277	1277	CM1002	10kV二段母线测控_网络状态1		SinglePoint	Negative	true	NULL
+#	1278	1278	D76CTRL/BinInGGIO2$ST$Ind15$stVal	备用空点1_硬开入状态47		SinglePoint	Positive	true	NULL
+#	1279	1279	CM1002CTRL/BinInGGIO1$ST$Ind4$stVal	10kV二段母线测控_压变小母线空开跳闸		SinglePoint	Positive	true	NULL
+#	1280	1280		10kV二母PT柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1281	1281		10kV三母PT事故信号		SinglePoint	Positive	true	NULL
+#	1282	1282		10kV三母PT异常信号		SinglePoint	Positive	true	NULL
+#	1283	1283	CM1003CTRL/BinInGGIO1$ST$Ind7$stVal	[10kV三母压变]避雷器手车工作位		SinglePoint	Positive	true	NULL
+#	1284	1284	CM1003CTRL/BinInGGIO1$ST$Ind5$stVal	[10kV三母压变]PT手车工作位		SinglePoint	Positive	true	NULL
+#	1285	1285	CM1003CTRL/BinInGGIO1$ST$Ind22$stVal	10kV三段母线测控_温控报警		SinglePoint	Positive	true	NULL
+#	1286	1286		10kV三母PT低压保护动作		SinglePoint	Positive	true	NULL
+#	1287	1287		10kV三母PT低频保护动作		SinglePoint	Positive	true	NULL
+#	1288	1288	CM1003CTRL/BinInGGIO1$ST$Ind23$stVal	10kV三段母线测控_三段低频装置故障		SinglePoint	Positive	true	NULL
+#	1289	1289	D76CTRL/BinInGGIO2$ST$Ind16$stVal	备用空点1_硬开入状态48		SinglePoint	Positive	true	NULL
+#	1290	1290	DP1003PROT/PTPTOV1$ST$Op$general	10kV三段低频减载_3U0报警		SinglePoint	Positive	true	NULL
+#	1291	1291	CM1003	10kV三段母线测控_网络状态1		SinglePoint	Negative	true	NULL
+#	1292	1292	D76CTRL/BinInGGIO2$ST$Ind17$stVal	备用空点1_硬开入状态49		SinglePoint	Positive	true	NULL
+#	1293	1293	CM1003CTRL/BinInGGIO1$ST$Ind4$stVal	10kV三段母线测控_压变小母线空开跳闸		SinglePoint	Positive	true	NULL
+#	1294	1294		10kV三母PT柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1295	1295		10kV四母PT事故信号		SinglePoint	Positive	true	NULL
+#	1296	1296		10kV四母PT异常信号		SinglePoint	Positive	true	NULL
+#	1297	1297	CM1004CTRL/BinInGGIO1$ST$Ind7$stVal	[10kV四母压变]避雷器手车工作位		SinglePoint	Positive	true	NULL
+#	1298	1298	CM1004CTRL/BinInGGIO1$ST$Ind5$stVal	[10kV四母压变]PT手车工作位		SinglePoint	Positive	true	NULL
+#	1299	1299	CM1004CTRL/BinInGGIO1$ST$Ind22$stVal	10kV四段母线测控_温控报警		SinglePoint	Positive	true	NULL
+#	1300	1300		10kV四母PT低压保护动作		SinglePoint	Positive	true	NULL
+#	1301	1301		10kV四母PT低频保护动作		SinglePoint	Positive	true	NULL
+#	1302	1302	CM1004CTRL/BinInGGIO1$ST$Ind23$stVal	10kV四段母线测控_四段低频装置故障		SinglePoint	Positive	true	NULL
+#	1303	1303	D76CTRL/BinInGGIO2$ST$Ind18$stVal	备用空点1_硬开入状态50		SinglePoint	Positive	true	NULL
+#	1304	1304	DP1004PROT/PTPTOV1$ST$Op$general	10kV四段低频减载_3U0报警		SinglePoint	Positive	true	NULL
+#	1305	1305	CM1004	10kV四段母线测控_网络状态1		SinglePoint	Negative	true	NULL
+#	1306	1306	D76CTRL/BinInGGIO2$ST$Ind19$stVal	备用空点1_硬开入状态51		SinglePoint	Positive	true	NULL
+#	1307	1307	CM1004CTRL/BinInGGIO1$ST$Ind4$stVal	10kV四段母线测控_压变小母线空开跳闸		SinglePoint	Positive	true	NULL
+#	1308	1308		10kV四母PT柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1309	1309		10kV1号电容器事故信号		SinglePoint	Positive	true	NULL
+#	1310	1310		10kV1号电容器异常信号		SinglePoint	Positive	true	NULL
+#	1311	1311	PC1001CTRL/GGIO1$ST$Ind2$stVal	[10kV1号电容器]断路器合位		SinglePoint	Positive	true	NULL
+#	1312	1312	PC1001CTRL/GGIO1$ST$Ind4$stVal	[10kV1号电容器]手车工作位置		SinglePoint	Positive	true	NULL
+#	1313	1313	PC1001CTRL/GGIO1$ST$Ind6$stVal	[10kV1号电容器]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1314	1314	PC1001CTRL/GGIO3$ST$Ind$stVal	[10kV1号电容器]本体接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1315	1315	PC1001CTRL/GGIO2$ST$Ind6$stVal	[10kV1号电容器]本体隔离刀闸合位		SinglePoint	Positive	true	NULL
+#	1316	1316	PC1001PROT/bhGGIO1$ST$Ind5$stVal	10kV1号电容器_远方操作		SinglePoint	Negative	true	NULL
+#	1317	1317	PC1001CTRL/GGIO2$ST$Ind3$stVal	10kV1号电容器_控回断线		SinglePoint	Positive	true	NULL
+#	1318	1318	PC1001LD0/ALMGGIO1$ST$Alm3$stVal	10kV1号电容器_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1319	1319	PC1001CTRL/GGIO2$ST$Ind1$stVal	10kV1号电容器_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1320	1320		10kV1号电容器过流保护		SinglePoint	Positive	true	NULL
+#	1321	1321		10kV1号电容器零流保护		SinglePoint	Positive	true	NULL
+#	1322	1322	PC1001PROT/bphPTUV1$ST$Op$general	10kV1号电容器_不平衡电压保护动作		SinglePoint	Positive	true	NULL
+#	1323	1323	PC1001PROT/PhPTUV1$ST$Op$general	10kV1号电容器_过电压保护动作		SinglePoint	Positive	true	NULL
+#	1324	1324	PC1001PROT/PhPTUV2$ST$Op$general	10kV1号电容器_低电压保护动作		SinglePoint	Positive	true	NULL
+#	1325	1325	PC1001	10kV1号电容器_网络状态1		SinglePoint	Negative	true	NULL
+#	1326	1326	D76CTRL/BinInGGIO2$ST$Ind20$stVal	备用空点1_硬开入状态52		SinglePoint	Positive	true	NULL
+#	1327	1327		10kV1号电容器柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1328	1328	PC1001CTRL/GGIO2$ST$Ind7$stVal	10kV1号电容器_电容器组空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1329	1329	PC1001CTRL/GGIO3$ST$Ind1$stVal	10kV1号电容器_电能表告警		SinglePoint	Positive	true	NULL
+#	1330	1330		10kV2号电容器事故信号		SinglePoint	Positive	true	NULL
+#	1331	1331		10kV2号电容器异常信号		SinglePoint	Positive	true	NULL
+#	1332	1332	PC1002CTRL/GGIO1$ST$Ind2$stVal	[10kV2号电容器]断路器合位		SinglePoint	Positive	true	NULL
+#	1333	1333	PC1002CTRL/GGIO1$ST$Ind4$stVal	[10kV2号电容器]手车工作位置		SinglePoint	Positive	true	NULL
+#	1334	1334	PC1002CTRL/GGIO1$ST$Ind6$stVal	[10kV2号电容器]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1335	1335	PC1002CTRL/GGIO3$ST$Ind$stVal	[10kV2号电容器]本体接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1336	1336	PC1002CTRL/GGIO2$ST$Ind6$stVal	[10kV2号电容器]本体隔离刀闸合位		SinglePoint	Positive	true	NULL
+#	1337	1337	PC1002PROT/bhGGIO1$ST$Ind5$stVal	10kV2号电容器_远方操作		SinglePoint	Negative	true	NULL
+#	1338	1338	PC1002CTRL/GGIO2$ST$Ind3$stVal	10kV2号电容器_控回断线		SinglePoint	Positive	true	NULL
+#	1339	1339	PC1002LD0/ALMGGIO1$ST$Alm3$stVal	10kV2号电容器_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1340	1340	PC1002CTRL/GGIO2$ST$Ind1$stVal	10kV2号电容器_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1341	1341		10kV2号电容器过流保护		SinglePoint	Positive	true	NULL
+#	1342	1342		10kV2号电容器零流保护		SinglePoint	Positive	true	NULL
+#	1343	1343	PC1002PROT/bphPTUV1$ST$Op$general	10kV2号电容器_不平衡电压保护动作		SinglePoint	Positive	true	NULL
+#	1344	1344	PC1002PROT/PhPTUV1$ST$Op$general	10kV2号电容器_过电压保护动作		SinglePoint	Positive	true	NULL
+#	1345	1345	PC1002PROT/PhPTUV2$ST$Op$general	10kV2号电容器_低电压保护动作		SinglePoint	Positive	true	NULL
+#	1346	1346	PC1002	10kV2号电容器_网络状态1		SinglePoint	Negative	true	NULL
+#	1347	1347	D76CTRL/BinInGGIO2$ST$Ind21$stVal	备用空点1_硬开入状态53		SinglePoint	Positive	true	NULL
+#	1348	1348		10kV2号电容器柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1349	1349	PC1002CTRL/GGIO2$ST$Ind7$stVal	10kV2号电容器_电容器组空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1350	1350	PC1002CTRL/GGIO3$ST$Ind1$stVal	10kV2号电容器_电能表报警		SinglePoint	Positive	true	NULL
+#	1351	1351		10kV3号电容器事故信号		SinglePoint	Positive	true	NULL
+#	1352	1352		10kV3号电容器异常信号		SinglePoint	Positive	true	NULL
+#	1353	1353	PC1003CTRL/GGIO1$ST$Ind2$stVal	[10kV3号电容器]断路器合位		SinglePoint	Positive	true	NULL
+#	1354	1354	PC1003CTRL/GGIO1$ST$Ind4$stVal	[10kV3号电容器]手车工作位置		SinglePoint	Positive	true	NULL
+#	1355	1355	PC1003CTRL/GGIO1$ST$Ind6$stVal	[10kV3号电容器]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1356	1356	PC1003CTRL/GGIO3$ST$Ind$stVal	[10kV3号电容器]本体接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1357	1357	PC1003CTRL/GGIO2$ST$Ind6$stVal	[10kV3号电容器]本体隔离刀闸合位		SinglePoint	Positive	true	NULL
+#	1358	1358	PC1003PROT/bhGGIO1$ST$Ind5$stVal	10kV3号电容器_远方操作		SinglePoint	Negative	true	NULL
+#	1359	1359	PC1003CTRL/GGIO2$ST$Ind3$stVal	10kV3号电容器_控回断线		SinglePoint	Positive	true	NULL
+#	1360	1360	PC1003LD0/ALMGGIO1$ST$Alm3$stVal	10kV3号电容器_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1361	1361	PC1003CTRL/GGIO2$ST$Ind1$stVal	10kV3号电容器_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1362	1362		10kV3号电容器过流保护		SinglePoint	Positive	true	NULL
+#	1363	1363		10kV3号电容器零流保护		SinglePoint	Positive	true	NULL
+#	1364	1364	PC1003PROT/bphPTUV1$ST$Op$general	10kV3号电容器_不平衡电压保护动作		SinglePoint	Positive	true	NULL
+#	1365	1365	PC1003PROT/PhPTUV1$ST$Op$general	10kV3号电容器_过电压保护动作		SinglePoint	Positive	true	NULL
+#	1366	1366	PC1003PROT/PhPTUV2$ST$Op$general	10kV3号电容器_低电压保护动作		SinglePoint	Positive	true	NULL
+#	1367	1367	PC1003	10kV3号电容器_网络状态1		SinglePoint	Negative	true	NULL
+#	1368	1368	D76CTRL/BinInGGIO2$ST$Ind22$stVal	备用空点1_硬开入状态54		SinglePoint	Positive	true	NULL
+#	1369	1369		10kV3号电容器柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1370	1370	PC1003CTRL/GGIO2$ST$Ind7$stVal	10kV3号电容器_电容器组空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1371	1371	PC1003CTRL/GGIO3$ST$Ind1$stVal	10kV3号电容器_电能表报警		SinglePoint	Positive	true	NULL
+#	1372	1372		10kV4号电容器事故信号		SinglePoint	Positive	true	NULL
+#	1373	1373		10kV4号电容器异常信号		SinglePoint	Positive	true	NULL
+#	1374	1374	PC1004CTRL/GGIO1$ST$Ind2$stVal	[10kV4号电容器]断路器合位		SinglePoint	Positive	true	NULL
+#	1375	1375	PC1004CTRL/GGIO1$ST$Ind4$stVal	[10kV4号电容器]手车工作位置		SinglePoint	Positive	true	NULL
+#	1376	1376	PC1004CTRL/GGIO1$ST$Ind6$stVal	[10kV4号电容器]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1377	1377	PC1004CTRL/GGIO3$ST$Ind$stVal	[10kV4号电容器]本体接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1378	1378	PC1004CTRL/GGIO2$ST$Ind6$stVal	[10kV4号电容器]本体隔离刀闸合位		SinglePoint	Positive	true	NULL
+#	1379	1379	PC1004PROT/bhGGIO1$ST$Ind5$stVal	10kV4号电容器_远方操作		SinglePoint	Negative	true	NULL
+#	1380	1380	PC1004CTRL/GGIO2$ST$Ind3$stVal	10kV4号电容器_控回断线		SinglePoint	Positive	true	NULL
+#	1381	1381	PC1004LD0/ALMGGIO1$ST$Alm3$stVal	10kV4号电容器_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1382	1382	PC1004CTRL/GGIO2$ST$Ind1$stVal	10kV4号电容器_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1383	1383		10kV4号电容器过流保护		SinglePoint	Positive	true	NULL
+#	1384	1384		10kV4号电容器零流保护		SinglePoint	Positive	true	NULL
+#	1385	1385	PC1004PROT/bphPTUV1$ST$Op$general	10kV4号电容器_不平衡电压保护动作		SinglePoint	Positive	true	NULL
+#	1386	1386	PC1004PROT/PhPTUV1$ST$Op$general	10kV4号电容器_过电压保护动作		SinglePoint	Positive	true	NULL
+#	1387	1387	PC1004PROT/PhPTUV2$ST$Op$general	10kV4号电容器_低电压保护动作		SinglePoint	Positive	true	NULL
+#	1388	1388	PC1004	10kV4号电容器_网络状态1		SinglePoint	Negative	true	NULL
+#	1389	1389	D76CTRL/BinInGGIO2$ST$Ind23$stVal	备用空点1_硬开入状态55		SinglePoint	Positive	true	NULL
+#	1390	1390		10kV4号电容器柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1391	1391	PC1004CTRL/GGIO2$ST$Ind7$stVal	10kV4号电容器_电容器组空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1392	1392	PC1004CTRL/GGIO3$ST$Ind1$stVal	10kV4号电容器_电能表报警		SinglePoint	Positive	true	NULL
+#	1393	1393		10kV1号电抗器事故信号		SinglePoint	Positive	true	NULL
+#	1394	1394		10kV1号电抗器异常信号		SinglePoint	Positive	true	NULL
+#	1395	1395	PR1001CTRL/BinInGGIO1$ST$Ind3$stVal	[10kV1号电抗器]断路器合位		SinglePoint	Positive	true	NULL
+#	1396	1396	PR1001CTRL/BinInGGIO1$ST$Ind5$stVal	[10kV1号电抗器]手车工作位置		SinglePoint	Positive	true	NULL
+#	1397	1397	PR1001CTRL/BinInGGIO1$ST$Ind7$stVal	[10kV1号电抗器]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1398	1398	D76CTRL/BinInGGIO2$ST$Ind24$stVal	备用空点1_硬开入状态56		SinglePoint	Positive	true	NULL
+#	1399	1399	D76CTRL/BinInGGIO2$ST$Ind25$stVal	备用空点1_硬开入状态57		SinglePoint	Positive	true	NULL
+#	1400	1400	PR1001LD0/WAlmGGIO1$ST$Alm8$stVal	10kV1号电抗器_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1401	1401	PR1001CTRL/BinInGGIO2$ST$Ind4$stVal	10kV1号电抗器_控回断线		SinglePoint	Positive	true	NULL
+#	1402	1402	PR1001CTRL/BinInGGIO2$ST$Ind2$stVal	10kV1号电抗器_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1403	1403	PR1001PROT/BinInGGIO2$ST$Ind6$stVal	10kV1号电抗器_远方操作		SinglePoint	Negative	true	NULL
+#	1404	1404		10kV1号电抗器过流保护		SinglePoint	Positive	true	NULL
+#	1405	1405		10kV1号电抗器零流保护		SinglePoint	Positive	true	NULL
+#	1406	1406	PR1001PROT/BLPDIF1$ST$Op$general	10kV1号电抗器_差动保护动作		SinglePoint	Positive	true	NULL
+#	1407	1407	PR1001PROT/trPFEM1$ST$Op$general	10kV1号电抗器_重瓦斯动作		SinglePoint	Positive	true	NULL
+#	1408	1408	PR1001CTRL/BinInGGIO2$ST$Ind5$stVal	10kV1号电抗器_油位异常报警		SinglePoint	Positive	true	NULL
+#	1409	1409	PR1001CTRL/BinInGGIO2$ST$Ind6$stVal	10kV1号电抗器_轻瓦斯报警		SinglePoint	Positive	true	NULL
+#	1410	1410	PR1001CTRL/BinInGGIO2$ST$Ind7$stVal	10kV1号电抗器_油面超温报警		SinglePoint	Positive	true	NULL
+#	1411	1411	PR1001CTRL/BinInGGIO2$ST$Ind8$stVal	10kV1号电抗器_压力释放跳闸告警		SinglePoint	Positive	true	NULL
+#	1412	1412	NULL	10kV1号电抗器柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1413	1413	PR1001PROT/BinInGGIO2$ST$Ind5$stVal	10kV1号电抗器_电度表故障告警		SinglePoint	Positive	true	NULL
+#	1414	1414		10kV2号电抗器事故信号		SinglePoint	Positive	true	NULL
+#	1415	1415		10kV2号电抗器异常信号		SinglePoint	Positive	true	NULL
+#	1416	1416	PR1002CTRL/BinInGGIO1$ST$Ind3$stVal	[10kV2号电抗器]断路器合位		SinglePoint	Positive	true	NULL
+#	1417	1417	PR1002CTRL/BinInGGIO1$ST$Ind5$stVal	[10kV2号电抗器]手车工作位置		SinglePoint	Positive	true	NULL
+#	1418	1418	PR1002CTRL/BinInGGIO1$ST$Ind7$stVal	[10kV2号电抗器]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1419	1419	D76CTRL/BinInGGIO2$ST$Ind27$stVal	备用空点1_硬开入状态59		SinglePoint	Positive	true	NULL
+#	1420	1420	D76CTRL/BinInGGIO2$ST$Ind28$stVal	备用空点1_硬开入状态60		SinglePoint	Positive	true	NULL
+#	1421	1421	PR1002LD0/WAlmGGIO1$ST$Alm8$stVal	10kV2号电抗器_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1422	1422	PR1002CTRL/BinInGGIO2$ST$Ind4$stVal	10kV2号电抗器_控回断线		SinglePoint	Positive	true	NULL
+#	1423	1423	PR1002CTRL/BinInGGIO2$ST$Ind2$stVal	10kV2号电抗器_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1424	1424	PR1002PROT/BinInGGIO2$ST$Ind6$stVal	10kV2号电抗器_远方操作		SinglePoint	Negative	true	NULL
+#	1425	1425		10kV2号电抗器过流保护		SinglePoint	Positive	true	NULL
+#	1426	1426		10kV2号电抗器零流保护		SinglePoint	Positive	true	NULL
+#	1427	1427	PR1002PROT/BLPDIF1$ST$Op$general	10kV2号电抗器_差动保护动作		SinglePoint	Positive	true	NULL
+#	1428	1428	PR1002PROT/trPFEM1$ST$Op$general	10kV2号电抗器_重瓦斯动作		SinglePoint	Positive	true	NULL
+#	1429	1429	PR1002CTRL/BinInGGIO2$ST$Ind5$stVal	10kV2号电抗器_油位异常报警		SinglePoint	Positive	true	NULL
+#	1430	1430	PR1002CTRL/BinInGGIO2$ST$Ind6$stVal	10kV2号电抗器_轻瓦斯报警		SinglePoint	Positive	true	NULL
+#	1431	1431	PR1002CTRL/BinInGGIO2$ST$Ind7$stVal	10kV2号电抗器_油面超温告警		SinglePoint	Positive	true	NULL
+#	1432	1432	PR1002CTRL/BinInGGIO2$ST$Ind8$stVal	10kV2号电抗器_压力释放跳闸告警		SinglePoint	Positive	true	NULL
+#	1433	1433		10kV2号电抗器柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1434	1434	PR1002PROT/BinInGGIO2$ST$Ind5$stVal	10kV2号电抗器_电度表故障告警		SinglePoint	Positive	true	NULL
+#	1435	1435		10kV1号站用变事故信号		SinglePoint	Positive	true	NULL
+#	1436	1436		10kV1号站用变异常信号		SinglePoint	Positive	true	NULL
+#	1437	1437	PS1001CTRL/GGIO1$ST$Ind2$stVal	[10kV1号站用变]断路器合位		SinglePoint	Positive	true	NULL
+#	1438	1438	PS1001CTRL/GGIO1$ST$Ind4$stVal	[10kV1号站用变]手车工作位置		SinglePoint	Positive	true	NULL
+#	1439	1439	PS1001CTRL/GGIO1$ST$Ind6$stVal	[10kV1号站用变]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1440	1440	PS1001PROT/BinInGGIO2$ST$Ind5$stVal	10kV1号站用变_远方操作		SinglePoint	Negative	true	NULL
+#	1441	1441	PS1001CTRL/GGIO2$ST$Ind3$stVal	10kV1号站用变_控回断线		SinglePoint	Positive	true	NULL
+#	1442	1442	PS1001LD0/WARGGIO2$ST$Alm1$stVal	10kV1号站用变_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1443	1443	PS1001CTRL/GGIO2$ST$Ind1$stVal	10kV1号站用变_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1444	1444		10kV1号站用变过流保护		SinglePoint	Positive	true	NULL
+#	1445	1445		10kV1号站用变零流保护		SinglePoint	Positive	true	NULL
+#	1446	1446	PS1001	10kV1号站用变_网络状态1		SinglePoint	Negative	true	NULL
+#	1447	1447		10kV1号站用变柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1448	1448	PS1001CTRL/GGIO2$ST$Ind5$stVal	10kV1号站用变_电能表报警		SinglePoint	Positive	true	NULL
+#	1449	1449		10kV2号站用变事故信号		SinglePoint	Positive	true	NULL
+#	1450	1450		10kV2号站用变异常信号		SinglePoint	Positive	true	NULL
+#	1451	1451	PS1002CTRL/GGIO1$ST$Ind2$stVal	[10kV2号站用变]断路器合位		SinglePoint	Positive	true	NULL
+#	1452	1452	PS1002CTRL/GGIO1$ST$Ind4$stVal	[10kV2号站用变]手车工作位置		SinglePoint	Positive	true	NULL
+#	1453	1453	PS1002CTRL/GGIO1$ST$Ind6$stVal	[10kV2号站用变]接地刀闸合位		SinglePoint	Positive	true	NULL
+#	1454	1454	PS1002PROT/BinInGGIO2$ST$Ind5$stVal	10kV2号站用变_远方操作		SinglePoint	Negative	true	NULL
+#	1455	1455	PS1002CTRL/GGIO2$ST$Ind3$stVal	10kV2号站用变_控回断线		SinglePoint	Positive	true	NULL
+#	1456	1456	PS1002LD0/WARGGIO2$ST$Alm1$stVal	10kV2号站用变_弹簧未储能告警		SinglePoint	Positive	true	NULL
+#	1457	1457	PS1002CTRL/GGIO2$ST$Ind1$stVal	10kV2号站用变_温控器断线报警		SinglePoint	Positive	true	NULL
+#	1458	1458		10kV2号站用变过流保护		SinglePoint	Positive	true	NULL
+#	1459	1459		10kV2号站用变零流保护		SinglePoint	Positive	true	NULL
+#	1460	1460	PS1002	10kV2号站用变_网络状态1		SinglePoint	Negative	true	NULL
+#	1461	1461		10kV2号站用变柜内空开跳闸		SinglePoint	Positive	true	NULL
+#	1462	1462	PS1002CTRL/GGIO2$ST$Ind5$stVal	10kV2号站用变_电能表报警		SinglePoint	Positive	true	NULL
+#	1463	1463	CG1101CTRL/BinInGGIO1$ST$Ind4$stVal	全站公用测控1_监控主机柜1数据通讯网关机闭锁		SinglePoint	Positive	true	NULL
+#	1464	1464	CG1101CTRL/BinInGGIO1$ST$Ind5$stVal	全站公用测控1_监控主机柜1通讯管理机就地		SinglePoint	Positive	true	NULL
+#	1465	1465	CG1101CTRL/BinInGGIO1$ST$Ind6$stVal	全站公用测控1_监控主机柜1通信管理机闭锁		SinglePoint	Positive	true	NULL
+#	1466	1466	CG1101CTRL/BinInGGIO1$ST$Ind7$stVal	全站公用测控1_监控主机柜1交换机故障告警		SinglePoint	Positive	true	NULL
+#	1467	1467	CG1101CTRL/BinInGGIO1$ST$Ind8$stVal	全站公用测控1_监控主机柜1空开跳闸		SinglePoint	Positive	true	NULL
+#	1468	1468	CG1101CTRL/BinInGGIO1$ST$Ind9$stVal	全站公用测控1_监控主机柜2数据通信网关机闭锁		SinglePoint	Positive	true	NULL
+#	1469	1469	CG1101CTRL/BinInGGIO1$ST$Ind10$stVal	全站公用测控1_监控主机柜2空开跳闸		SinglePoint	Positive	true	NULL
+#	1470	1470	CG1101CTRL/BinInGGIO1$ST$Ind13$stVal	全站公用测控1_综合应用服务器柜空开跳闸		SinglePoint	Positive	true	NULL
+#	1471	1471	CG1101CTRL/BinInGGIO1$ST$Ind14$stVal	全站公用测控1_10KV间隔层交换机柜交换机故障告警		SinglePoint	Positive	true	NULL
+#	1472	1472	CG1101CTRL/BinInGGIO1$ST$Ind15$stVal	全站公用测控1_10kV间隔层交换机柜空开跳闸		SinglePoint	Positive	true	NULL
+#	1473	1473	CG1101CTRL/BinInGGIO1$ST$Ind16$stVal	全站公用测控1_10kV间隔层交换机柜时钟对时故障		SinglePoint	Positive	true	NULL
+#	1474	1474	CG1101CTRL/BinInGGIO1$ST$Ind17$stVal	全站公用测控1_主时钟对时柜空开故障		SinglePoint	Positive	true	NULL
+#	1475	1475	CG1101CTRL/BinInGGIO1$ST$Ind18$stVal	全站公用测控1_主时钟对时柜时钟系统故障		SinglePoint	Positive	true	NULL
+#	1476	1476		网络分析柜装置故障及异常		SinglePoint	Positive	true	NULL
+#	1477	1477	CG1101CTRL/BinInGGIO1$ST$Ind23$stVal	全站公用测控1_网络分析柜空开故障		SinglePoint	Positive	true	NULL
+#	1478	1478	CG1101CTRL/BinInGGIO1$ST$Ind24$stVal	全站公用测控1_防误主机柜空开故障		SinglePoint	Positive	true	NULL
+#	1479	1479	CG1101CTRL/BinInGGIO1$ST$Ind25$stVal	全站公用测控1_故障录波屏录波异常及告警		SinglePoint	Positive	true	NULL
+#	1480	1480	CG1101CTRL/BinInGGIO1$ST$Ind26$stVal	全站公用测控1_故障录波屏录波启动		SinglePoint	Positive	true	NULL
+#	1481	1481	CG1101CTRL/BinInGGIO1$ST$Ind27$stVal	全站公用测控1_故障录波屏空开跳闸		SinglePoint	Positive	true	NULL
+#	1482	1482	CG1101CTRL/BinInGGIO1$ST$Ind28$stVal	全站公用测控1_110kV I母差保护动作		SinglePoint	Positive	true	NULL
+#	1483	1483	CG1101CTRL/BinInGGIO1$ST$Ind29$stVal	全站公用测控1_110kV I母母差CT/PT断线		SinglePoint	Positive	true	NULL
+#	1484	1484	CG1101CTRL/BinInGGIO1$ST$Ind30$stVal	全站公用测控1_110KVI 母母差保护运行异常		SinglePoint	Positive	true	NULL
+#	1485	1485	CG1101CTRL/BinInGGIO1$ST$Ind31$stVal	全站公用测控1_110kV I母母差保护屏空开故障		SinglePoint	Positive	true	NULL
+#	1486	1486	CG1101CTRL/BinInGGIO2$ST$Ind2$stVal	全站公用测控1_110kV II母母差保护动作		SinglePoint	Positive	true	NULL
+#	1487	1487	CG1101CTRL/BinInGGIO2$ST$Ind1$stVal	全站公用测控1_110kV II母母差CT/PT断线		SinglePoint	Positive	true	NULL
+#	1488	1488	CG1101CTRL/BinInGGIO1$ST$Ind32$stVal	全站公用测控1_110KV II母差保护运行异常		SinglePoint	Positive	true	NULL
+#	1489	1489	CG1101CTRL/BinInGGIO2$ST$Ind3$stVal	全站公用测控1_110KV II母母差保护屏空开故障		SinglePoint	Positive	true	NULL
+#	1490	1490	CG1101CTRL/BinInGGIO2$ST$Ind4$stVal	全站公用测控1_主变电度表屏电度表报警		SinglePoint	Positive	true	NULL
+#	1491	1491		主电度表屏空开故障跳闸		SinglePoint	Positive	true	NULL
+#	1492	1492	NULL	一体化电源蓄电池故障		SinglePoint	Positive	true	NULL
+#	1493	1493	CG1101CTRL/BinInGGIO2$ST$Ind21$stVal	全站公用测控1_交流监控器故障		SinglePoint	Positive	true	NULL
+#	1494	1494	CG1101CTRL/BinInGGIO2$ST$Ind14$stVal	全站公用测控1_交流系统故障		SinglePoint	Positive	true	NULL
+#	1495	1495	NULL	一体化电源直流监视器故障		SinglePoint	Positive	true	NULL
+#	1496	1496	NULL	一体化电源直流系统故障		SinglePoint	Positive	true	NULL
+#	1497	1497	CG1101CTRL/BinInGGIO2$ST$Ind15$stVal	全站公用测控1_UPS系统故障		SinglePoint	Positive	true	NULL
+#	1498	1498	CG1101CTRL/BinInGGIO2$ST$Ind17$stVal	全站公用测控1_通信系统故障		SinglePoint	Positive	true	NULL
+#	1499	1499	CG1101CTRL/BinInGGIO2$ST$Ind28$stVal	全站公用测控1_数字孪生屏空开跳闸		SinglePoint	Positive	true	NULL
+#	1500	1500	CG1102CTRL/BinInGGIO1$ST$Ind21$stVal	全站公用测控2_10kV I1段测控电源空开跳闸		SinglePoint	Positive	true	NULL
+#	1501	1501	CG1102CTRL/BinInGGIO1$ST$Ind20$stVal	全站公用测控2_10kV I1段微机装置故障及失电		SinglePoint	Positive	true	NULL
+#	1502	1502	CG1102CTRL/BinInGGIO1$ST$Ind23$stVal	全站公用测控2_10kV I2段测控电源空开跳闸		SinglePoint	Positive	true	NULL
+#	1503	1503	CG1102CTRL/BinInGGIO1$ST$Ind22$stVal	全站公用测控2_10kV I2段微机装置故障及失电		SinglePoint	Positive	true	NULL
+#	1504	1504	CG1102CTRL/BinInGGIO1$ST$Ind25$stVal	全站公用测控2_10kV II1段测控电源空开跳闸		SinglePoint	Positive	true	NULL
+#	1505	1505	CG1102CTRL/BinInGGIO1$ST$Ind24$stVal	全站公用测控2_10kV II1段微机装置故障及失电		SinglePoint	Positive	true	NULL
+#	1506	1506	CG1102CTRL/BinInGGIO1$ST$Ind27$stVal	全站公用测控2_10kV II2段测控电源空开跳闸		SinglePoint	Positive	true	NULL
+#	1507	1507	CG1102CTRL/BinInGGIO1$ST$Ind26$stVal	全站公用测控2_10kV II2段微机装置故障及失电		SinglePoint	Positive	true	NULL
+#	1508	1508	CG1102CTRL/BinInGGIO1$ST$Ind29$stVal	全站公用测控2_#1站用变负荷开关合位		SinglePoint	Positive	true	NULL
+#	1509	1509	CG1102CTRL/BinInGGIO1$ST$Ind30$stVal	全站公用测控2_#1站用变接地开关合位		SinglePoint	Positive	true	NULL
+#	1510	1510	CG1102CTRL/BinInGGIO1$ST$Ind28$stVal	全站公用测控2_#1站用变熔丝熔断信号		SinglePoint	Positive	true	NULL
+#	1511	1511	CG1102CTRL/BinInGGIO1$ST$Ind31$stVal	全站公用测控2_#1站用变电源开关故障		SinglePoint	Positive	true	NULL
+#	1512	1512	CG1102CTRL/BinInGGIO2$ST$Ind1$stVal	全站公用测控2_#2站用变负荷开关合位		SinglePoint	Positive	true	NULL
+#	1513	1513	CG1102CTRL/BinInGGIO2$ST$Ind2$stVal	全站公用测控2_#2站用变接地开关合位		SinglePoint	Positive	true	NULL
+#	1514	1514	CG1102CTRL/BinInGGIO1$ST$Ind32$stVal	全站公用测控2_#2站用变熔丝熔断信号		SinglePoint	Positive	true	NULL
+#	1515	1515	CG1102CTRL/BinInGGIO2$ST$Ind3$stVal	全站公用测控2_#2站用变电源开关故障		SinglePoint	Positive	true	NULL
+#	1516	1516	CG1102CTRL/BinInGGIO2$ST$Ind4$stVal	全站公用测控2_智能辅助控制系统屏(一)空开跳闸信号		SinglePoint	Positive	true	NULL
+#	1517	1517	CG1102CTRL/BinInGGIO2$ST$Ind5$stVal	全站公用测控2_智能辅助控制系统屏(二)空开跳闸信号		SinglePoint	Positive	true	NULL
+#	1518	1518	CG1102CTRL/BinInGGIO2$ST$Ind6$stVal	全站公用测控2_智能辅助控制系统屏(二)辅控装置失电故障()		SinglePoint	Positive	true	NULL
+#	1519	1519	CG1102CTRL/BinInGGIO2$ST$Ind7$stVal	全站公用测控2_火灾报警		SinglePoint	Positive	true	NULL
+#	1520	1520	CG1102CTRL/BinInGGIO2$ST$Ind8$stVal	全站公用测控2_消防设备动作及故障信号		SinglePoint	Positive	true	NULL
+#	1521	1521	D76CTRL/BinInGGIO2$ST$Ind30$stVal	备用空点1_硬开入状态62		SinglePoint	Positive	true	NULL
+#	1522	1522	D76CTRL/BinInGGIO2$ST$Ind31$stVal	备用空点1_硬开入状态63		SinglePoint	Positive	true	NULL
+#	1523	1523	D76CTRL/BinInGGIO2$ST$Ind32$stVal	备用空点1_硬开入状态64		SinglePoint	Positive	true	NULL
+#	1524	1524	D76CTRL/BinInGGIO3$ST$Ind1$stVal	备用空点1_硬开入状态65		SinglePoint	Positive	true	NULL
+#	1525	1525		公用测控装置空开跳闸		SinglePoint	Positive	true	NULL
+#	1526	1526		公用测控装置闭锁告警		SinglePoint	Positive	true	NULL
+#	1527	1527	D76CTRL/BinInGGIO3$ST$Ind2$stVal	备用空点1_硬开入状态66		SinglePoint	Positive	true	NULL
+</遥信转发信息>
+<遥测转发信息>
+@	sn	yc_no	reference	des	alias	type	timeTag	factor	offset	threshold	private
+//	序号	遥测点号	IEC61850路径名	中文描述	别名	遥测类型	是否带时标	系数	基准值	死区	私有信息
+#	1	1	D76MEAS/LinMMXU1$MX$Hz$mag	备用空点1_F		(null)	false	1.000	0.000	1.000	NULL
+#	2	2	PL1101MEAS/BusMMXU1$MX$TotW$mag	110kV祁业1C057_有功功率		(null)	false	1.000	0.000	1.000	NULL
+#	3	3	PL1101MEAS/BusMMXU1$MX$TotVAr$mag	110kV祁业1C057_无功功率		(null)	false	1.000	0.000	1.000	NULL
+#	4	4	PL1101MEAS/BusMMXU1$MX$A$phsA$cVal$mag	110kV祁业1C057_A相测量电流Ia幅值		(null)	false	1.000	0.000	1.000	NULL
+#	5	5	PL1101MEAS/BusMMXU1$MX$A$phsB$cVal$mag	110kV祁业1C057_B相测量电流Ib幅值		(null)	false	1.000	0.000	1.000	NULL
+#	6	6	PL1101MEAS/BusMMXU1$MX$A$phsC$cVal$mag	110kV祁业1C057_C相测量电流Ic幅值		(null)	false	1.000	0.000	1.000	NULL
+#	7	7	PL1102MEAS/LinMMXU1$MX$TotW$mag	110kV备2_测量有功		(null)	false	1.000	0.000	1.000	NULL
+#	8	8	PL1102MEAS/LinMMXU1$MX$TotVAr$mag	110kV备2_测量无功		(null)	false	1.000	0.000	1.000	NULL
+#	9	9	PL1102MEAS/LinMMXU1$MX$A$phsA$cVal$mag	110kV备2_A相测量A相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	10	10	PL1102MEAS/LinMMXU1$MX$A$phsB$cVal$mag	110kV备2_B相测量B相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	11	11	PL1102MEAS/LinMMXU1$MX$A$phsC$cVal$mag	110kV备2_C相测量C相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	12	12	PL1103MEAS/LinMMXU1$MX$TotW$mag	110kV备4_测量有功		(null)	false	1.000	0.000	1.000	NULL
+#	13	13	PL1103MEAS/LinMMXU1$MX$TotVAr$mag	110kV备4_测量无功		(null)	false	1.000	0.000	1.000	NULL
+#	14	14	PL1103MEAS/LinMMXU1$MX$A$phsA$cVal$mag	110kV备4_A相测量A相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	15	15	PL1103MEAS/LinMMXU1$MX$A$phsB$cVal$mag	110kV备4_B相测量B相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	16	16	PL1103MEAS/LinMMXU1$MX$A$phsC$cVal$mag	110kV备4_C相测量C相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	17	17		#1主变档位		(null)	false	1.000	0.000	1.000	NULL
+#	18	18	CG1101MEAS/DCGGIO1$MX$Ain1$mag	全站公用测控1_#1主变油面温度1		(null)	false	1.000	0.000	1.000	NULL
+#	19	19	CT1101MEAS/CBMMXU1$MX$A$phsA$cVal$mag	#1主变110kV侧测控_A相Ia1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	20	20	CT1101MEAS/CBMMXU1$MX$A$phsB$cVal$mag	#1主变110kV侧测控_B相Ib1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	21	21	CT1101MEAS/CBMMXU1$MX$A$phsC$cVal$mag	#1主变110kV侧测控_C相Ic1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	22	22	CT1001MEAS/MMXU2$MX$TotW$mag	#1主变10kV一段测控_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	23	23	CT1001MEAS/MMXU2$MX$TotVAr$mag	#1主变10kV一段测控_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	24	24	CT1001MEAS/MMXU2$MX$A$phsA$cVal$mag	#1主变10kV一段测控_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	25	25	CT1001MEAS/MMXU2$MX$A$phsB$cVal$mag	#1主变10kV一段测控_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	26	26	CT1001MEAS/MMXU2$MX$A$phsC$cVal$mag	#1主变10kV一段测控_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	27	27	CT1001MEAS/MMXU1$MX$TotPF$mag	#1主变10kV一段测控_测量_功率因数COS		(null)	false	1.000	0.000	1.000	NULL
+#	28	28	CT1002MEAS/MMXU2$MX$TotW$mag	#1主变10kV二段测控_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	29	29	CT1002MEAS/MMXU2$MX$TotVAr$mag	#1主变10kV二段测控_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	30	30	CT1002MEAS/MMXU2$MX$A$phsA$cVal$mag	#1主变10kV二段测控_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	31	31	CT1002MEAS/MMXU2$MX$A$phsB$cVal$mag	#1主变10kV二段测控_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	32	32	CT1002MEAS/MMXU2$MX$A$phsC$cVal$mag	#1主变10kV二段测控_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	33	33	CT1002MEAS/MMXU1$MX$TotPF$mag	#1主变10kV二段测控_测量_功率因数COS		(null)	false	1.000	0.000	1.000	NULL
+#	34	34	PL1104MEAS/BusMMXU1$MX$TotW$mag	110kV祁业1C058_有功功率		(null)	false	1.000	0.000	1.000	NULL
+#	35	35	PL1104MEAS/BusMMXU1$MX$TotVAr$mag	110kV祁业1C058_无功功率		(null)	false	1.000	0.000	1.000	NULL
+#	36	36	PL1104MEAS/BusMMXU1$MX$A$phsA$cVal$mag	110kV祁业1C058_A相测量电流Ia幅值		(null)	false	1.000	0.000	1.000	NULL
+#	37	37	PL1104MEAS/BusMMXU1$MX$A$phsB$cVal$mag	110kV祁业1C058_B相测量电流Ib幅值		(null)	false	1.000	0.000	1.000	NULL
+#	38	38	PL1104MEAS/BusMMXU1$MX$A$phsC$cVal$mag	110kV祁业1C058_C相测量电流Ic幅值		(null)	false	1.000	0.000	1.000	NULL
+#	39	39	PL1105MEAS/LinMMXU1$MX$TotW$mag	110kV备6_测量有功		(null)	false	1.000	0.000	1.000	NULL
+#	40	40	PL1105MEAS/LinMMXU1$MX$TotVAr$mag	110kV备6_测量无功		(null)	false	1.000	0.000	1.000	NULL
+#	41	41	PL1105MEAS/LinMMXU1$MX$A$phsA$cVal$mag	110kV备6_A相测量A相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	42	42	PL1105MEAS/LinMMXU1$MX$A$phsB$cVal$mag	110kV备6_B相测量B相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	43	43	PL1105MEAS/LinMMXU1$MX$A$phsC$cVal$mag	110kV备6_C相测量C相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	44	44	PL1106MEAS/LinMMXU1$MX$TotW$mag	110kV备8_测量有功		(null)	false	1.000	0.000	1.000	NULL
+#	45	45	PL1106MEAS/LinMMXU1$MX$TotVAr$mag	110kV备8_测量无功		(null)	false	1.000	0.000	1.000	NULL
+#	46	46	PL1106MEAS/LinMMXU1$MX$A$phsA$cVal$mag	110kV备8_A相测量A相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	47	47	PL1106MEAS/LinMMXU1$MX$A$phsB$cVal$mag	110kV备8_B相测量B相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	48	48	PL1106MEAS/LinMMXU1$MX$A$phsC$cVal$mag	110kV备8_C相测量C相电流幅值		(null)	false	1.000	0.000	1.000	NULL
+#	49	49		#2主变档位		(null)	false	1.000	0.000	1.000	NULL
+#	50	50	CG1102MEAS/DCGGIO1$MX$Ain1$mag	全站公用测控2_#2主变油面温度1		(null)	false	1.000	0.000	1.000	NULL
+#	51	51	CT1102MEAS/CBMMXU1$MX$A$phsA$cVal$mag	#2主变110kV侧测控_A相Ia1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	52	52	CT1102MEAS/CBMMXU1$MX$A$phsB$cVal$mag	#2主变110kV侧测控_B相Ib1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	53	53	CT1102MEAS/CBMMXU1$MX$A$phsC$cVal$mag	#2主变110kV侧测控_C相Ic1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	54	54	CT1003MEAS/MMXU2$MX$TotW$mag	#2主变10kV三段测控_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	55	55	CT1003MEAS/MMXU2$MX$TotVAr$mag	#2主变10kV三段测控_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	56	56	CT1003MEAS/MMXU2$MX$A$phsA$cVal$mag	#2主变10kV三段测控_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	57	57	CT1003MEAS/MMXU2$MX$A$phsB$cVal$mag	#2主变10kV三段测控_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	58	58	CT1003MEAS/MMXU2$MX$A$phsC$cVal$mag	#2主变10kV三段测控_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	59	59	CT1003MEAS/MMXU1$MX$TotPF$mag	#2主变10kV三段测控_测量_功率因数COS		(null)	false	1.000	0.000	1.000	NULL
+#	60	60	CT1004MEAS/MMXU2$MX$TotW$mag	#2主变10kV四段测控_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	61	61	CT1004MEAS/MMXU2$MX$TotVAr$mag	#2主变10kV四段测控_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	62	62	CT1004MEAS/MMXU2$MX$A$phsA$cVal$mag	#2主变10kV四段测控_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	63	63	CT1004MEAS/MMXU2$MX$A$phsB$cVal$mag	#2主变10kV四段测控_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	64	64	CT1004MEAS/MMXU2$MX$A$phsC$cVal$mag	#2主变10kV四段测控_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	65	65	CT1004MEAS/MMXU1$MX$TotPF$mag	#2主变10kV四段测控_测量_功率因数COS		(null)	false	1.000	0.000	1.000	NULL
+#	66	66	PL1011MEAS/MMXU2$MX$TotW$mag	10kV业1_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	67	67	PL1011MEAS/MMXU2$MX$TotVAr$mag	10kV业1_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	68	68	PL1011MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业1_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	69	69	PL1011MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业1_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	70	70	PL1011MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业1_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	71	71	PL1012MEAS/MMXU2$MX$TotW$mag	10kV业2_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	72	72	PL1012MEAS/MMXU2$MX$TotVAr$mag	10kV业2_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	73	73	PL1012MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业2_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	74	74	PL1012MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业2_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	75	75	PL1012MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业2_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	76	76	PL1013MEAS/MMXU2$MX$TotW$mag	10kV业3_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	77	77	PL1013MEAS/MMXU2$MX$TotVAr$mag	10kV业3_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	78	78	PL1013MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业3_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	79	79	PL1013MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业3_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	80	80	PL1013MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业3_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	81	81	PL1014MEAS/MMXU2$MX$TotW$mag	10kV业4_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	82	82	PL1014MEAS/MMXU2$MX$TotVAr$mag	10kV业4_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	83	83	PL1014MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业4_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	84	84	PL1014MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业4_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	85	85	PL1014MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业4_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	86	86	PL1015MEAS/MMXU2$MX$TotW$mag	10kV业5_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	87	87	PL1015MEAS/MMXU2$MX$TotVAr$mag	10kV业5_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	88	88	PL1015MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业5_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	89	89	PL1015MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业5_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	90	90	PL1015MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业5_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	91	91	PL1016MEAS/MMXU2$MX$TotW$mag	10kV业6_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	92	92	PL1016MEAS/MMXU2$MX$TotVAr$mag	10kV业6_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	93	93	PL1016MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业6_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	94	94	PL1016MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业6_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	95	95	PL1016MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业6_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	96	96	PL1017MEAS/MMXU2$MX$TotW$mag	10kV业7_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	97	97	PL1017MEAS/MMXU2$MX$TotVAr$mag	10kV业7_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	98	98	PL1017MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业7_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	99	99	PL1017MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业7_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	100	100	PL1017MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业7_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	101	101	PL1018MEAS/MMXU2$MX$TotW$mag	10kV业8_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	102	102	PL1018MEAS/MMXU2$MX$TotVAr$mag	10kV业8_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	103	103	PL1018MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业8_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	104	104	PL1018MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业8_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	105	105	PL1018MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业8_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	106	106	PL1021MEAS/MMXU2$MX$TotW$mag	10kV业9_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	107	107	PL1021MEAS/MMXU2$MX$TotVAr$mag	10kV业9_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	108	108	PL1021MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业9_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	109	109	PL1021MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业9_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	110	110	PL1021MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业9_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	111	111	PL1022MEAS/MMXU2$MX$TotW$mag	10kV业10_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	112	112	PL1022MEAS/MMXU2$MX$TotVAr$mag	10kV业10_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	113	113	PL1022MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业10_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	114	114	PL1022MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业10_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	115	115	PL1022MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业10_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	116	116	PL1023MEAS/MMXU2$MX$TotW$mag	10kV业11_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	117	117	PL1023MEAS/MMXU2$MX$TotVAr$mag	10kV业11_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	118	118	PL1023MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业11_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	119	119	PL1023MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业11_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	120	120	PL1023MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业11_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	121	121	PL1024MEAS/MMXU2$MX$TotW$mag	10kV业12_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	122	122	PL1024MEAS/MMXU2$MX$TotVAr$mag	10kV业12_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	123	123	PL1024MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业12_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	124	124	PL1024MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业12_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	125	125	PL1024MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业12_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	126	126	PL1025MEAS/MMXU2$MX$TotW$mag	10kV业13_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	127	127	PL1025MEAS/MMXU2$MX$TotVAr$mag	10kV业13_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	128	128	PL1025MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业13_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	129	129	PL1025MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业13_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	130	130	PL1025MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业13_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	131	131	PL1026MEAS/MMXU2$MX$TotW$mag	10kV业14_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	132	132	PL1026MEAS/MMXU2$MX$TotVAr$mag	10kV业14_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	133	133	PL1026MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业14_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	134	134	PL1026MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业14_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	135	135	PL1026MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业14_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	136	136	PL1028MEAS/MMXU2$MX$TotW$mag	10kV业15_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	137	137	PL1028MEAS/MMXU2$MX$TotVAr$mag	10kV业15_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	138	138	PL1028MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业15_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	139	139	PL1028MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业15_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	140	140	PL1028MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业15_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	141	141	PL1027MEAS/MMXU2$MX$TotW$mag	10kV业16_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	142	142	PL1027MEAS/MMXU2$MX$TotVAr$mag	10kV业16_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	143	143	PL1027MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业16_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	144	144	PL1027MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业16_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	145	145	PL1027MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业16_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	146	146	PL1031MEAS/MMXU2$MX$TotW$mag	10kV业17_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	147	147	PL1031MEAS/MMXU2$MX$TotVAr$mag	10kV业17_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	148	148	PL1031MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业17_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	149	149	PL1031MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业17_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	150	150	PL1031MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业17_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	151	151	PL1032MEAS/MMXU2$MX$TotW$mag	10kV业18_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	152	152	PL1032MEAS/MMXU2$MX$TotVAr$mag	10kV业18_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	153	153	PL1032MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业18_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	154	154	PL1032MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业18_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	155	155	PL1032MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业18_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	156	156	PL1033MEAS/MMXU2$MX$TotW$mag	10kV业19_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	157	157	PL1033MEAS/MMXU2$MX$TotVAr$mag	10kV业19_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	158	158	PL1033MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业19_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	159	159	PL1033MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业19_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	160	160	PL1033MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业19_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	161	161	PL1034MEAS/MMXU2$MX$TotW$mag	10kV业20_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	162	162	PL1034MEAS/MMXU2$MX$TotVAr$mag	10kV业20_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	163	163	PL1034MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业20_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	164	164	PL1034MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业20_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	165	165	PL1034MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业20_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	166	166	PL1035MEAS/MMXU2$MX$TotW$mag	10kV业21_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	167	167	PL1035MEAS/MMXU2$MX$TotVAr$mag	10kV业21_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	168	168	PL1035MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业21_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	169	169	PL1035MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业21_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	170	170	PL1035MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业21_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	171	171	PL1036MEAS/MMXU2$MX$TotW$mag	10kV业22_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	172	172	PL1036MEAS/MMXU2$MX$TotVAr$mag	10kV业22_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	173	173	PL1036MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业22_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	174	174	PL1036MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业22_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	175	175	PL1036MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业22_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	176	176	PL1037MEAS/MMXU2$MX$TotW$mag	10kV业23_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	177	177	PL1037MEAS/MMXU2$MX$TotVAr$mag	10kV业23_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	178	178	PL1037MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业23_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	179	179	PL1037MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业23_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	180	180	PL1037MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业23_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	181	181	PL1038MEAS/MMXU2$MX$TotW$mag	10kV业24_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	182	182	PL1038MEAS/MMXU2$MX$TotVAr$mag	10kV业24_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	183	183	PL1038MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业24_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	184	184	PL1038MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业24_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	185	185	PL1038MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业24_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	186	186	PL1041MEAS/MMXU2$MX$TotW$mag	10kV业25_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	187	187	PL1041MEAS/MMXU2$MX$TotVAr$mag	10kV业25_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	188	188	PL1041MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业25_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	189	189	PL1041MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业25_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	190	190	PL1041MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业25_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	191	191	PL1042MEAS/MMXU2$MX$TotW$mag	10kV业26_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	192	192	PL1042MEAS/MMXU2$MX$TotVAr$mag	10kV业26_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	193	193	PL1042MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业26_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	194	194	PL1042MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业26_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	195	195	PL1042MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业26_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	196	196	PL1043MEAS/MMXU2$MX$TotW$mag	10kV业27_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	197	197	PL1043MEAS/MMXU2$MX$TotVAr$mag	10kV业27_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	198	198	PL1043MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业27_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	199	199	PL1043MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业27_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	200	200	PL1043MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业27_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	201	201	PL1044MEAS/MMXU2$MX$TotW$mag	10kV业28_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	202	202	PL1044MEAS/MMXU2$MX$TotVAr$mag	10kV业28_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	203	203	PL1044MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业28_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	204	204	PL1044MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业28_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	205	205	PL1044MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业28_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	206	206	PL1045MEAS/MMXU2$MX$TotW$mag	10kV业29_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	207	207	PL1045MEAS/MMXU2$MX$TotVAr$mag	10kV业29_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	208	208	PL1045MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业29_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	209	209	PL1045MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业29_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	210	210	PL1045MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业29_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	211	211	PL1046MEAS/MMXU2$MX$TotW$mag	10kV业30_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	212	212	PL1046MEAS/MMXU2$MX$TotVAr$mag	10kV业30_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	213	213	PL1046MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业30_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	214	214	PL1046MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业30_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	215	215	PL1046MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业30_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	216	216	PL1047MEAS/MMXU2$MX$TotW$mag	10kV业31_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	217	217	PL1047MEAS/MMXU2$MX$TotVAr$mag	10kV业31_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	218	218	PL1047MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业31_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	219	219	PL1047MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业31_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	220	220	PL1047MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业31_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	221	221	PL1048MEAS/MMXU2$MX$TotW$mag	10kV业32_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	222	222	PL1048MEAS/MMXU2$MX$TotVAr$mag	10kV业32_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	223	223	PL1048MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV业32_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	224	224	PL1048MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV业32_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	225	225	PL1048MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV业32_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	226	226	PE1001MEAS/MMXU2$MX$TotW$mag	10kV二三分段保护_测量_有功功率一次值		(null)	false	1.000	0.000	1.000	NULL
+#	227	227	PE1001MEAS/MMXU2$MX$TotVAr$mag	10kV二三分段保护_测量_无功功率一次值		(null)	false	1.000	0.000	1.000	NULL
+#	228	228	PE1001MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV二三分段保护_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	229	229	PE1001MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV二三分段保护_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	230	230	PE1001MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV二三分段保护_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	231	231	PE1002MEAS/MMXU2$MX$TotW$mag	10kV一四分段保护_测量_有功功率一次值		(null)	false	1.000	0.000	1.000	NULL
+#	232	232	PE1002MEAS/MMXU2$MX$TotVAr$mag	10kV一四分段保护_测量_无功功率一次值		(null)	false	1.000	0.000	1.000	NULL
+#	233	233	PE1002MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV一四分段保护_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	234	234	PE1002MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV一四分段保护_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	235	235	PE1002MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV一四分段保护_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	236	236	CM1001MEAS/BusMMXU1$MX$PPV$phsAB$cVal$mag	10kV一段母线测控_AB相Uab1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	237	237	CM1001MEAS/BusMMXU1$MX$PPV$phsBC$cVal$mag	10kV一段母线测控_BC相Ubc1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	238	238	CM1001MEAS/BusMMXU1$MX$PPV$phsCA$cVal$mag	10kV一段母线测控_CA相Uca1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	239	239	CM1001MEAS/BusMMXU1$MX$PhV$neut$cVal$mag	10kV一段母线测控_零序3U01幅值		(null)	false	1.000	0.000	1.000	NULL
+#	240	240	CM1002MEAS/BusMMXU1$MX$PPV$phsAB$cVal$mag	10kV二段母线测控_AB相Uab1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	241	241	CM1002MEAS/BusMMXU1$MX$PPV$phsBC$cVal$mag	10kV二段母线测控_BC相Ubc1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	242	242	CM1002MEAS/BusMMXU1$MX$PPV$phsCA$cVal$mag	10kV二段母线测控_CA相Uca1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	243	243	CM1002MEAS/BusMMXU1$MX$PhV$neut$cVal$mag	10kV二段母线测控_零序3U01幅值		(null)	false	1.000	0.000	1.000	NULL
+#	244	244	CM1003MEAS/BusMMXU1$MX$PPV$phsAB$cVal$mag	10kV三段母线测控_AB相Uab1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	245	245	CM1003MEAS/BusMMXU1$MX$PPV$phsBC$cVal$mag	10kV三段母线测控_BC相Ubc1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	246	246	CM1003MEAS/BusMMXU1$MX$PPV$phsCA$cVal$mag	10kV三段母线测控_CA相Uca1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	247	247	CM1003MEAS/BusMMXU1$MX$PhV$neut$cVal$mag	10kV三段母线测控_零序3U01幅值		(null)	false	1.000	0.000	1.000	NULL
+#	248	248	CM1004MEAS/BusMMXU1$MX$PPV$phsAB$cVal$mag	10kV四段母线测控_AB相Uab1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	249	249	CM1004MEAS/BusMMXU1$MX$PPV$phsBC$cVal$mag	10kV四段母线测控_BC相Ubc1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	250	250	CM1004MEAS/BusMMXU1$MX$PPV$phsCA$cVal$mag	10kV四段母线测控_CA相Uca1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	251	251	CM1004MEAS/BusMMXU1$MX$PhV$neut$cVal$mag	10kV四段母线测控_零序3U01幅值		(null)	false	1.000	0.000	1.000	NULL
+#	252	252	PC1001MEAS/MMXU2$MX$TotVAr$mag	10kV1号电容器_测量_无功功率一次值		(null)	false	1.000	0.000	1.000	NULL
+#	253	253	PC1001MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV1号电容器_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	254	254	PC1002MEAS/MMXU2$MX$TotVAr$mag	10kV2号电容器_测量_无功功率一次值		(null)	false	1.000	0.000	1.000	NULL
+#	255	255	PC1002MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV2号电容器_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	256	256	PC1003MEAS/MMXU2$MX$TotVAr$mag	10kV3号电容器_测量_无功功率一次值		(null)	false	1.000	0.000	1.000	NULL
+#	257	257	PC1003MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV3号电容器_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	258	258	PC1004MEAS/MMXU2$MX$TotVAr$mag	10kV4号电容器_测量_无功功率一次值		(null)	false	1.000	0.000	1.000	NULL
+#	259	259	PC1004MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV4号电容器_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	260	260	PR1001MEAS/LinMMXU2$MX$TotVAr$mag	10kV1号电抗器_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	261	261	PR1001MEAS/LinMMXU2$MX$A$phsB$cVal$mag	10kV1号电抗器_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	262	262	PR1002MEAS/LinMMXU2$MX$TotVAr$mag	10kV2号电抗器_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	263	263	PR1002MEAS/LinMMXU2$MX$A$phsB$cVal$mag	10kV2号电抗器_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	264	264	PS1001MEAS/MMXU2$MX$TotW$mag	10kV1号站用变_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	265	265	PS1001MEAS/MMXU2$MX$TotVAr$mag	10kV1号站用变_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	266	266	PS1001MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV1号站用变_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	267	267	PS1001MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV1号站用变_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	268	268	PS1001MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV1号站用变_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	269	269	PS1002MEAS/MMXU2$MX$TotW$mag	10kV2号站用变_测量一次值_有功功率P		(null)	false	1.000	0.000	1.000	NULL
+#	270	270	PS1002MEAS/MMXU2$MX$TotVAr$mag	10kV2号站用变_测量一次值_无功功率Q		(null)	false	1.000	0.000	1.000	NULL
+#	271	271	PS1002MEAS/MMXU2$MX$A$phsA$cVal$mag	10kV2号站用变_A相MIa幅值		(null)	false	1.000	0.000	1.000	NULL
+#	272	272	PS1002MEAS/MMXU2$MX$A$phsB$cVal$mag	10kV2号站用变_B相MIb幅值		(null)	false	1.000	0.000	1.000	NULL
+#	273	273	PS1002MEAS/MMXU2$MX$A$phsC$cVal$mag	10kV2号站用变_C相MIc幅值		(null)	false	1.000	0.000	1.000	NULL
+#	274	274	CG1102MEAS/CBMMXU1$MX$PhV$phsA$cVal$mag	全站公用测控2_1#交流进线测量电压A相Ua1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	275	275	CG1102MEAS/CBMMXU1$MX$PhV$phsB$cVal$mag	全站公用测控2_1#交流进线测量电压B相Ub1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	276	276	CG1102MEAS/CBMMXU1$MX$PhV$phsC$cVal$mag	全站公用测控2_1#交流进线测量电压C相Uc1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	277	277	ATCZBLSY/DCBSGGIO1$MX$AnIn1$mag	一体化电源_并联电池系统1#控制母线电压		(null)	false	1.000	0.000	1.000	NULL
+#	278	278	CG1101MEAS/CBMMXU1$MX$A$phsA$cVal$mag	全站公用测控1_1#交流进线测量电流A相Ia1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	279	279	CG1101MEAS/CBMMXU1$MX$A$phsB$cVal$mag	全站公用测控1_1#交流进线测量电流B相Ib1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	280	280	CG1101MEAS/CBMMXU1$MX$A$phsC$cVal$mag	全站公用测控1_1#交流进线测量电流C相Ic1幅值		(null)	false	1.000	0.000	1.000	NULL
+#	281	281	ATCZBLSY/DCBSGGIO1$MX$AnIn6$mag	一体化电源_并联电池系统1#控制母线电流		(null)	false	1.000	0.000	1.000	NULL
+</遥测转发信息>
+<遥控转发信息>
+@	sn	yk_no	reference	des	type	overtime	controlMode	associatedLockPoint	associatedLockSate	private
+//	序号	遥控点号	IEC61850路径名	中文描述	遥控类型	遥控超时	遥控模式	关联闭锁遥信	闭锁遥信所处状态	私有信息
+#	1	1	D76CTRL/CSWI2$CO$Pos$Oper	备用空点1_对象02	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	2	2	PL1101CTRL/CSWI1$CO$Pos$Oper	110kV祁业1C057_断路器遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	3	3	PL1101CTRL/CSWI4$CO$Pos$Oper	110kV祁业1C057_DS2遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	4	4	PL1101CTRL/CSWI2$CO$Pos$Oper	110kV祁业1C057_DS1遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	5	5	PL1101PROT/RREC1$CO$StopRecEna$Oper	110kV祁业1C057_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	6	6	PL1102CTRL/CBCSWI1$CO$Pos$Oper	110kV备2_断路器遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	7	7	PL1102CTRL/CSWI4$CO$Pos$Oper	110kV备2_DS2遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	8	8	PL1102CTRL/CSWI2$CO$Pos$Oper	110kV备2_DS1遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	9	9	PL1102PROT/LLN0$CO$FuncEna6$Oper	110kV备2_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	10	10	PL1103CTRL/CBCSWI1$CO$Pos$Oper	110kV备4_断路器遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	11	11	PL1103CTRL/CSWI4$CO$Pos$Oper	110kV备4_DS2遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	12	12	PL1103CTRL/CSWI2$CO$Pos$Oper	110kV备4_DS1遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	13	13	PL1103PROT/LLN0$CO$FuncEna6$Oper	110kV备4_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	14	14	CT1101CTRL/ATCC1$CO$TapChg$Oper	#1主变110kV侧测控_第一组档位	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	15	15	CT1101CTRL/CBCSWI1$CO$Pos$Oper	#1主变110kV侧测控_断路器遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	16	16	CT1101CTRL/CSWI3$CO$Pos$Oper	#1主变110kV侧测控_DS02遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	17	17	CT1101CTRL/CSWI2$CO$Pos$Oper	#1主变110kV侧测控_DS01遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	18	18	CT1001CTRL/CBCSWI1$CO$Pos$Oper	#1主变10kV一段测控_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	19	19	CT1002CTRL/CBCSWI1$CO$Pos$Oper	#1主变10kV二段测控_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	20	20	PL1104CTRL/CSWI1$CO$Pos$Oper	110kV祁业1C058_断路器遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	21	21	PL1104CTRL/CSWI4$CO$Pos$Oper	110kV祁业1C058_DS2遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	22	22	PL1104CTRL/CSWI2$CO$Pos$Oper	110kV祁业1C058_DS1遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	23	23	PL1104PROT/RREC1$CO$StopRecEna$Oper	110kV祁业1C058_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	24	24	PL1105CTRL/CBCSWI1$CO$Pos$Oper	110kV备6_断路器遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	25	25	PL1105CTRL/CSWI4$CO$Pos$Oper	110kV备6_DS2遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	26	26	PL1105CTRL/CSWI2$CO$Pos$Oper	110kV备6_DS1遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	27	27	PL1105PROT/LLN0$CO$FuncEna6$Oper	110kV备6_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	28	28	PL1106CTRL/CBCSWI1$CO$Pos$Oper	110kV备8_断路器遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	29	29	PL1106CTRL/CSWI4$CO$Pos$Oper	110kV备8_DS2遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	30	30	PL1106CTRL/CSWI2$CO$Pos$Oper	110kV备8_DS1遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	31	31	PL1106PROT/LLN0$CO$FuncEna6$Oper	110kV备8_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	32	32	CT1102CTRL/ATCC1$CO$TapChg$Oper	#2主变110kV侧测控_第一组档位	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	33	33	CT1102CTRL/CBCSWI1$CO$Pos$Oper	#2主变110kV侧测控_断路器遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	34	34	CT1102CTRL/CSWI3$CO$Pos$Oper	#2主变110kV侧测控_DS02遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	35	35	CT1102CTRL/CSWI2$CO$Pos$Oper	#2主变110kV侧测控_DS01遥控	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	36	36	CT1003CTRL/CBCSWI1$CO$Pos$Oper	#2主变10kV三段测控_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	37	37	CT1004CTRL/CBCSWI1$CO$Pos$Oper	#2主变10kV四段测控_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	38	38	PL1011CTRL/CBCSWI1$CO$Pos$Oper	10kV业1_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	39	39	PL1011PROT/LLN0$CO$FuncEna2$Oper	10kV业1_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	40	40	PL1012CTRL/CBCSWI1$CO$Pos$Oper	10kV业2_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	41	41	PL1012PROT/LLN0$CO$FuncEna2$Oper	10kV业2_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	42	42	PL1013CTRL/CBCSWI1$CO$Pos$Oper	10kV业3_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	43	43	PL1013PROT/LLN0$CO$FuncEna2$Oper	10kV业3_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	44	44	PL1014CTRL/CBCSWI1$CO$Pos$Oper	10kV业4_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	45	45	PL1014PROT/LLN0$CO$FuncEna2$Oper	10kV业4_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	46	46	PL1015CTRL/CBCSWI1$CO$Pos$Oper	10kV业5_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	47	47	PL1015PROT/LLN0$CO$FuncEna2$Oper	10kV业5_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	48	48	PL1016CTRL/CBCSWI1$CO$Pos$Oper	10kV业6_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	49	49	PL1016PROT/LLN0$CO$FuncEna2$Oper	10kV业6_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	50	50	PL1017CTRL/CBCSWI1$CO$Pos$Oper	10kV业7_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	51	51	PL1017PROT/LLN0$CO$FuncEna2$Oper	10kV业7_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	52	52	PL1018CTRL/CBCSWI1$CO$Pos$Oper	10kV业8_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	53	53	PL1018PROT/LLN0$CO$FuncEna2$Oper	10kV业8_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	54	54	PL1021CTRL/CBCSWI1$CO$Pos$Oper	10kV业9_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	55	55	PL1021PROT/LLN0$CO$FuncEna2$Oper	10kV业9_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	56	56	PL1022CTRL/CBCSWI1$CO$Pos$Oper	10kV业10_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	57	57	PL1022PROT/LLN0$CO$FuncEna2$Oper	10kV业10_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	58	58	PL1023CTRL/CBCSWI1$CO$Pos$Oper	10kV业11_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	59	59	PL1023PROT/LLN0$CO$FuncEna2$Oper	10kV业11_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	60	60	PL1024CTRL/CBCSWI1$CO$Pos$Oper	10kV业12_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	61	61	PL1024PROT/LLN0$CO$FuncEna2$Oper	10kV业12_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	62	62	PL1025CTRL/CBCSWI1$CO$Pos$Oper	10kV业13_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	63	63	PL1025PROT/LLN0$CO$FuncEna2$Oper	10kV业13_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	64	64	PL1026CTRL/CBCSWI1$CO$Pos$Oper	10kV业14_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	65	65	PL1026PROT/LLN0$CO$FuncEna2$Oper	10kV业14_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	66	66	PL1028CTRL/CBCSWI1$CO$Pos$Oper	10kV业15_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	67	67	PL1028PROT/LLN0$CO$FuncEna2$Oper	10kV业15_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	68	68	PL1027CTRL/CBCSWI1$CO$Pos$Oper	10kV业16_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	69	69	PL1027PROT/LLN0$CO$FuncEna2$Oper	10kV业16_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	70	70	PL1031CTRL/CBCSWI1$CO$Pos$Oper	10kV业17_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	71	71	PL1031PROT/LLN0$CO$FuncEna2$Oper	10kV业17_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	72	72	PL1032CTRL/CBCSWI1$CO$Pos$Oper	10kV业18_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	73	73	PL1032PROT/LLN0$CO$FuncEna2$Oper	10kV业18_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	74	74	PL1033CTRL/CBCSWI1$CO$Pos$Oper	10kV业19_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	75	75	PL1033PROT/LLN0$CO$FuncEna2$Oper	10kV业19_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	76	76	PL1034CTRL/CBCSWI1$CO$Pos$Oper	10kV业20_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	77	77	PL1034PROT/LLN0$CO$FuncEna2$Oper	10kV业20_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	78	78	PL1035CTRL/CBCSWI1$CO$Pos$Oper	10kV业21_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	79	79	PL1035PROT/LLN0$CO$FuncEna2$Oper	10kV业21_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	80	80	PL1036CTRL/CBCSWI1$CO$Pos$Oper	10kV业22_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	81	81	PL1036PROT/LLN0$CO$FuncEna2$Oper	10kV业22_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	82	82	PL1037CTRL/CBCSWI1$CO$Pos$Oper	10kV业23_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	83	83	PL1037PROT/LLN0$CO$FuncEna2$Oper	10kV业23_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	84	84	PL1038CTRL/CBCSWI1$CO$Pos$Oper	10kV业24_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	85	85	PL1038PROT/LLN0$CO$FuncEna2$Oper	10kV业24_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	86	86	PL1041CTRL/CBCSWI1$CO$Pos$Oper	10kV业25_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	87	87	PL1041PROT/LLN0$CO$FuncEna2$Oper	10kV业25_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	88	88	PL1042CTRL/CBCSWI1$CO$Pos$Oper	10kV业26_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	89	89	PL1042PROT/LLN0$CO$FuncEna2$Oper	10kV业26_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	90	90	PL1043CTRL/CBCSWI1$CO$Pos$Oper	10kV业27_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	91	91	PL1043PROT/LLN0$CO$FuncEna2$Oper	10kV业27_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	92	92	PL1044CTRL/CBCSWI1$CO$Pos$Oper	10kV业28_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	93	93	PL1044PROT/LLN0$CO$FuncEna2$Oper	10kV业28_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	94	94	PL1045CTRL/CBCSWI1$CO$Pos$Oper	10kV业29_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	95	95	PL1045PROT/LLN0$CO$FuncEna2$Oper	10kV业29_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	96	96	PL1046CTRL/CBCSWI1$CO$Pos$Oper	10kV业30_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	97	97	PL1046PROT/LLN0$CO$FuncEna2$Oper	10kV业30_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	98	98	PL1047CTRL/CBCSWI1$CO$Pos$Oper	10kV业31_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	99	99	PL1047PROT/LLN0$CO$FuncEna2$Oper	10kV业31_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	100	100	PL1048CTRL/CBCSWI1$CO$Pos$Oper	10kV业32_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	101	101	PL1048PROT/LLN0$CO$FuncEna2$Oper	10kV业32_停用重合闸软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	102	102	PE1001CTRL/CBCSWI1$CO$Pos$Oper	10kV二三分段保护_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	103	103	PE1002CTRL/CBCSWI1$CO$Pos$Oper	10kV一四分段保护_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	104	104	PZ1001PROT/LLN0$CO$FuncEna2$Oper	10kV二三段备自投_方式1软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	105	105	PZ1001PROT/LLN0$CO$FuncEna3$Oper	10kV二三段备自投_方式2软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	106	106	PZ1002PROT/LLN0$CO$FuncEna2$Oper	10kV一四段备自投_方式1软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	107	107	PZ1002PROT/LLN0$CO$FuncEna3$Oper	10kV一四段备自投_方式2软压板	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	108	108	PC1001CTRL/CBCSWI1$CO$Pos$Oper	10kV1号电容器_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	109	109	PC1002CTRL/CBCSWI1$CO$Pos$Oper	10kV2号电容器_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	110	110	PC1003CTRL/CBCSWI1$CO$Pos$Oper	10kV3号电容器_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	111	111	PC1004CTRL/CBCSWI1$CO$Pos$Oper	10kV4号电容器_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	112	112	PR1001CTRL/CBCSWI1$CO$Pos$Oper	10kV1号电抗器_断路器控制	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	113	113	PR1002CTRL/CBCSWI1$CO$Pos$Oper	10kV2号电抗器_断路器控制	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	114	114	PS1001CTRL/CBCSWI1$CO$Pos$Oper	10kV1号站用变_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+#	115	115	PS1002CTRL/CBCSWI1$CO$Pos$Oper	10kV2号站用变_断路器强合	DoublePoint	60000	SelectBeforeOperateControl	NULL	None	NULL
+</遥控转发信息>
+<遥调转发信息>
+@	sn	yt_no	reference	des	type	factor	offset	overtime	controlMode	associatedPoint	private
+//	序号	遥调点号	IEC61850路径名	中文描述	类型	系数	基准值	遥调超时	遥调模式	关联遥测点	私有信息
+</遥调转发信息>
+</变电站>
+</E>
