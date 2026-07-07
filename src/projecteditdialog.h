@@ -27,6 +27,7 @@ private:
     QComboBox  *m_cmbVoltage     = nullptr;
     QLineEdit  *m_editManufacturer = nullptr;
     QTextEdit  *m_editDesc       = nullptr;
+    ProjectInfo m_origProj;         // 编辑模式下的原始工程数据（用于保留对话框未显示的字段）
 
     int m_editId = 0;   // 0 = 新建, >0 = 编辑
 };

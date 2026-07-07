@@ -23,6 +23,7 @@ struct ProjectInfo {
     QString rcdPath;        // RCD 文件路径
     QString cimePath;       // CIME 文件路径
     QString excelPath;      // 主站点表路径
+    QString createTime;     // 创建时间
 };
 
 // 通信配置结构（对应 communication_config 表）

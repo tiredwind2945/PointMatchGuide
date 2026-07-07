@@ -24,6 +24,8 @@ private slots:
     void onNewProject();
     void onOpenProject();
     void onDeleteProject();
+    void onEditProject();
+    void onContextMenu(const QPoint &pos);
     void onDoubleClicked(QListWidgetItem *item);
     void closeEvent(QCloseEvent *event) override;
 

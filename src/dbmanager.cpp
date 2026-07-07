@@ -406,6 +406,7 @@ QVector<ProjectInfo> DBManager::getAllProjects()
         p.rcdPath      = query.value(7).toString();
         p.cimePath     = query.value(8).toString();
         p.excelPath    = query.value(9).toString();
+        p.createTime   = query.value(10).toString();
         projects.append(p);
     }
     return projects;

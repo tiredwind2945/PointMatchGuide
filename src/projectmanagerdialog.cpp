@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <QFile>
+#include <QMenu>
 #include <QMessageBox>
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
@@ -31,6 +32,11 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     connect(ui->btn_deleteproject, &QPushButton::clicked, this, &ProjectManagerDialog::onDeleteProject);
     connect(ui->btn_openproject, &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
     connect(ui->btn_mainpage,         &QPushButton::clicked, this, &QDialog::reject);
+
+    // 右键菜单
+    ui->project_list->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->project_list, &QWidget::customContextMenuRequested,
+            this, &ProjectManagerDialog::onContextMenu);
 
     refreshProjectList();
 }
@@ -92,7 +98,7 @@ void ProjectManagerDialog::showProjectDetail(int index)
     ui->lbl_rcdpathval->setText(p.rcdPath.isEmpty()   ? "—" : p.rcdPath);
     ui->lbl_excelpathval->setText(p.excelPath.isEmpty() ? "—" : p.excelPath);
     ui->lbl_cimepathval->setText(p.cimePath.isEmpty()  ? "—" : p.cimePath);
-    ui->lbl_createtimeval->setText("—");
+    ui->lbl_createtimeval->setText(p.createTime.isEmpty() ? "—" : p.createTime);
 
     ui->btn_deleteproject->setEnabled(true);
     ui->btn_openproject->setEnabled(true);
@@ -147,6 +153,45 @@ void ProjectManagerDialog::onDeleteProject()
             QMessageBox::warning(this, "错误", "删除工程失败");
         }
     }
+}
+
+void ProjectManagerDialog::onEditProject()
+{
+    int row = ui->project_list->currentRow();
+    if (row < 0 || row >= m_projects.size()) {
+        QMessageBox::information(this, "提示", "请先选择一个工程");
+        return;
+    }
+
+    ProjectEditDialog dlg(m_projects[row], this);
+    if (dlg.exec() == QDialog::Accepted) {
+        ProjectInfo p = dlg.projectInfo();
+        if (DBManager::instance().saveProject(p) > 0) {
+            refreshProjectList();
+            for (int i = 0; i < m_projects.size(); ++i) {
+                if (m_projects[i].id == p.id) {
+                    ui->project_list->setCurrentRow(i);
+                    break;
+                }
+            }
+        } else {
+            QMessageBox::warning(this, "错误", "保存工程失败（站名可能重复）");
+        }
+    }
+}
+
+void ProjectManagerDialog::onContextMenu(const QPoint &pos)
+{
+    QListWidgetItem *item = ui->project_list->itemAt(pos);
+    if (!item) return;
+
+    // 选中右键点击的项
+    ui->project_list->setCurrentItem(item);
+
+    QMenu menu(this);
+    QAction *actEdit = menu.addAction("编辑工程详情");
+    connect(actEdit, &QAction::triggered, this, &ProjectManagerDialog::onEditProject);
+    menu.exec(ui->project_list->mapToGlobal(pos));
 }
 
 void ProjectManagerDialog::onDoubleClicked(QListWidgetItem *item)

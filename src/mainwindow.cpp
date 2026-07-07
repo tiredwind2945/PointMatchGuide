@@ -115,6 +115,9 @@ void MainWindow::initNetbridge()
     }
 }
 
+// 前向声明：从 SCD 文件名中提取电压等级
+static QString detectVoltageLevelFromFileName(const QString &filePath);
+
 void MainWindow::initPage1()
 {
     connect(ui->btn_importExcel, &QPushButton::clicked, this, [=](){
@@ -134,8 +137,10 @@ void MainWindow::initPage1()
         m_selected_ExcelFile = selectedFile;
         ui->lbl_isimport_excel->setText("当前已导入");
         {
-            ProjectInfo proj;
-            proj.name        = ui->lbl_substation->text();
+            // 先加载已存在的工程记录，保留电压等级等字段
+            ProjectInfo proj = DBManager::instance().loadProjectByStation(ui->lbl_substation->text());
+            if (proj.name.isEmpty())
+                proj.name = ui->lbl_substation->text();
             proj.stationName = ui->lbl_substation->text();
             proj.scdPath     = m_selected_SCDFile;
             proj.cimePath    = m_selected_CIMEFile;
@@ -165,8 +170,10 @@ void MainWindow::initPage1()
         m_selected_CIMEFile = selectedFile;
         ui->lbl_isimport_cime->setText("当前已导入");
         {
-            ProjectInfo proj;
-            proj.name        = ui->lbl_substation->text();
+            // 先加载已存在的工程记录，保留电压等级等字段
+            ProjectInfo proj = DBManager::instance().loadProjectByStation(ui->lbl_substation->text());
+            if (proj.name.isEmpty())
+                proj.name = ui->lbl_substation->text();
             proj.stationName = ui->lbl_substation->text();
             proj.scdPath     = m_selected_SCDFile;
             proj.cimePath    = m_selected_CIMEFile;
@@ -330,6 +337,7 @@ void MainWindow::initPage1()
                     ProjectInfo proj;
                     proj.name         = ui->lbl_substation->text();
                     proj.stationName  = ui->lbl_substation->text();
+                    proj.voltageLevel = detectVoltageLevelFromFileName(m_selected_SCDFile);
                     proj.description  = m_importedSubstationDesc;
                     proj.manufacturer = m_importedManufacturers.join("; ");
                     proj.scdPath      = m_selected_SCDFile;
@@ -392,8 +400,10 @@ void MainWindow::initPage1()
         this->refreshSimuTable();
         ui->lbl_isimport_rcd->setText("当前已导入");
         {
-            ProjectInfo proj;
-            proj.name        = ui->lbl_substation->text();
+            // 先加载已存在的工程记录，保留电压等级等字段
+            ProjectInfo proj = DBManager::instance().loadProjectByStation(ui->lbl_substation->text());
+            if (proj.name.isEmpty())
+                proj.name = ui->lbl_substation->text();
             proj.stationName = ui->lbl_substation->text();
             proj.scdPath     = m_selected_SCDFile;
             proj.cimePath    = m_selected_CIMEFile;
@@ -1720,4 +1730,32 @@ void MainWindow::loadProjectContext(const ProjectInfo &proj)
     }
 
     qDebug() << "Project loaded:" << proj.id << proj.name;
+}
+
+// 从 SCD 文件名中提取电压等级（如 35kV、110kV、220kV 等）
+static QString detectVoltageLevelFromFileName(const QString &filePath)
+{
+    QFileInfo fi(filePath);
+    QString fileName = fi.completeBaseName(); // 不含路径和后缀
+
+    // 按优先级从高到低匹配已知电压等级
+    static const QVector<QString> knownLevels = {
+        "1000kV", "750kV", "500kV", "330kV", "220kV",
+        "110kV", "66kV", "35kV", "20kV", "10kV", "6kV", "3kV"
+    };
+
+    for (const QString &level : knownLevels) {
+        if (fileName.contains(level, Qt::CaseInsensitive)) {
+            return level;
+        }
+    }
+
+    // 更通用的匹配：任何数字后跟 kV（如 ±800kV 等特殊电压）
+    QRegularExpression re(R"((\d+(?:\.\d+)?)\s*kv)", QRegularExpression::CaseInsensitiveOption);
+    QRegularExpressionMatch match = re.match(fileName);
+    if (match.hasMatch()) {
+        return match.captured(0).toUpper(); // 统一转大写
+    }
+
+    return QString();
 }

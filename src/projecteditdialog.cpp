@@ -16,6 +16,7 @@ ProjectEditDialog::ProjectEditDialog(QWidget *parent)
 
 ProjectEditDialog::ProjectEditDialog(const ProjectInfo &proj, QWidget *parent)
     : QDialog(parent)
+    , m_origProj(proj)
 {
     initUI();
     setWindowTitle("编辑工程");
@@ -26,9 +27,12 @@ ProjectEditDialog::ProjectEditDialog(const ProjectInfo &proj, QWidget *parent)
     m_editManufacturer->setText(proj.manufacturer);
     m_editDesc->setPlainText(proj.description);
 
-    // 电压等级下拉选中
+    // 电压等级下拉选中（找不到则直接设文本，因为可编辑）
     int idx = m_cmbVoltage->findText(proj.voltageLevel);
-    if (idx >= 0) m_cmbVoltage->setCurrentIndex(idx);
+    if (idx >= 0)
+        m_cmbVoltage->setCurrentIndex(idx);
+    else
+        m_cmbVoltage->setCurrentText(proj.voltageLevel);
 }
 
 void ProjectEditDialog::initUI()
@@ -105,6 +109,12 @@ ProjectInfo ProjectEditDialog::projectInfo() const
     p.voltageLevel = m_cmbVoltage->currentText().trimmed();
     p.manufacturer = m_editManufacturer->text().trimmed();
     p.description  = m_editDesc->toPlainText().trimmed();
+    // 保留编辑时不显示的字段
+    p.scdPath      = m_origProj.scdPath;
+    p.rcdPath      = m_origProj.rcdPath;
+    p.cimePath     = m_origProj.cimePath;
+    p.excelPath    = m_origProj.excelPath;
+    p.createTime   = m_origProj.createTime;
     return p;
 }
 
