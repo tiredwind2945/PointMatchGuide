@@ -3,4 +3,4 @@
 build/
 CMakeLists.txt.user*
 .vs/
-out/
+src/compile_commands.json
