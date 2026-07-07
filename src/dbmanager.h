@@ -63,6 +63,7 @@ public:
 
     // ---- project / communication_config 表操作 ----
     int  saveProject(const ProjectInfo &proj);              // INSERT OR UPDATE，返回 project_id
+    bool updateProjectScdPath(int projectId, const QString &scdPath);
     bool saveCommConfig(const CommConfig &cfg);             // INSERT OR REPLACE
     ProjectInfo loadProject(int id);                        // 按 ID 查询
     ProjectInfo loadProjectByStation(const QString &name);  // 按站名查询

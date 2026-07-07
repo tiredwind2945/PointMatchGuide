@@ -2,6 +2,7 @@
 #include "ui_projectmanagerdialog.h"
 #include "projecteditdialog.h"
 
+#include <cstdlib>
 #include <QFile>
 #include <QMessageBox>
 
@@ -11,6 +12,7 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
 {
     ui->setupUi(this);
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
+    ui->splitter->setSizes({3000, 6000});
 
     // 设置样式表
     QFile styleFile(":/resources/qss/qss.qss");
@@ -26,10 +28,9 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     });
     connect(ui->projectList, &QListWidget::itemDoubleClicked, this, &ProjectManagerDialog::onDoubleClicked);
     connect(ui->btnNewProject,    &QPushButton::clicked, this, &ProjectManagerDialog::onNewProject);
-    connect(ui->btnOpenProject,   &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
     connect(ui->btnDeleteProject, &QPushButton::clicked, this, &ProjectManagerDialog::onDeleteProject);
-    connect(ui->btnConfirmProject, &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
-    connect(ui->btnClose,         &QPushButton::clicked, this, &QDialog::reject);
+    connect(ui->btnOpenProject, &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
+    connect(ui->btnMainPage,         &QPushButton::clicked, this, &QDialog::reject);
 
     refreshProjectList();
 }
@@ -37,6 +38,12 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
 ProjectManagerDialog::~ProjectManagerDialog()
 {
     delete ui;
+}
+
+void ProjectManagerDialog::closeEvent(QCloseEvent *event)
+{
+    Q_UNUSED(event);
+    std::exit(0);
 }
 
 void ProjectManagerDialog::refreshProjectList()
@@ -62,10 +69,11 @@ void ProjectManagerDialog::refreshProjectList()
         ui->lblDescVal->setText("");
         ui->lblScdPathVal->setText("");
         ui->lblRcdPathVal->setText("");
+        ui->lblExcelPathVal->setText("");
         ui->lblCimePathVal->setText("");
         ui->lblCreateTimeVal->setText("");
         ui->btnDeleteProject->setEnabled(false);
-        ui->btnConfirmProject->setEnabled(false);
+        ui->btnOpenProject->setEnabled(false);
     }
 }
 
@@ -80,13 +88,14 @@ void ProjectManagerDialog::showProjectDetail(int index)
     ui->lblVoltageVal->setText(p.voltageLevel.isEmpty() ? "—" : p.voltageLevel);
     ui->lblManufacturerVal->setText(p.manufacturer.isEmpty() ? "—" : p.manufacturer);
     ui->lblDescVal->setText(p.description.isEmpty() ? "—" : p.description);
-    ui->lblScdPathVal->setText(p.scdPath.isEmpty()  ? "—" : p.scdPath);
-    ui->lblRcdPathVal->setText(p.rcdPath.isEmpty()  ? "—" : p.rcdPath);
-    ui->lblCimePathVal->setText(p.cimePath.isEmpty() ? "—" : p.cimePath);
+    ui->lblScdPathVal->setText(p.scdPath.isEmpty()   ? "—" : p.scdPath);
+    ui->lblRcdPathVal->setText(p.rcdPath.isEmpty()   ? "—" : p.rcdPath);
+    ui->lblExcelPathVal->setText(p.excelPath.isEmpty() ? "—" : p.excelPath);
+    ui->lblCimePathVal->setText(p.cimePath.isEmpty()  ? "—" : p.cimePath);
     ui->lblCreateTimeVal->setText("—");
 
     ui->btnDeleteProject->setEnabled(true);
-    ui->btnConfirmProject->setEnabled(true);
+    ui->btnOpenProject->setEnabled(true);
 }
 
 void ProjectManagerDialog::onNewProject()

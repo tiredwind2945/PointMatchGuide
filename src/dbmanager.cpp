@@ -29,9 +29,19 @@ bool DBManager::init(const QString &dbPath)
         qCritical() << "Failed to open database:" << m_db.lastError().text();
         return false;
     }
+    // 启用外键约束（SQLite 默认关闭）
+    {
+        QSqlQuery q(m_db);
+        q.exec("PRAGMA foreign_keys = ON");
+    }
 
     qDebug() << "Database opened:" << dbPath;
     createTables();
+    // 兼容旧库：确保 project.name 有唯一索引（ON CONFLICT(name) 依赖它）
+    {
+        QSqlQuery q(m_db);
+        q.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_project_name ON project(name)");
+    }
     seedSampleUsers();
     m_initialized = true;
     return true;
@@ -66,8 +76,8 @@ void DBManager::createTables()
     const QString sqlProject = R"(
         CREATE TABLE IF NOT EXISTS project (
             id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            name            TEXT NOT NULL,
-            station_name    TEXT NOT NULL UNIQUE,
+            name            TEXT NOT NULL UNIQUE,
+            station_name    TEXT NOT NULL,
             voltage_level   TEXT,
             manufacturer    TEXT,
             description     TEXT,
@@ -222,7 +232,7 @@ int DBManager::saveProject(const ProjectInfo &proj)
                              description, scd_path, rcd_path, cime_path,
                              point_table_path, update_time)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(station_name) DO UPDATE SET
+        ON CONFLICT(name) DO UPDATE SET
             name            = excluded.name,
             voltage_level   = excluded.voltage_level,
             manufacturer    = excluded.manufacturer,
@@ -257,7 +267,7 @@ int DBManager::saveProject(const ProjectInfo &proj)
     }
 
     // fallback: 按站名查 ID
-    query.prepare("SELECT id FROM project WHERE station_name = ?");
+    query.prepare("SELECT id FROM project WHERE name = ?");
     query.addBindValue(proj.stationName);
     if (query.exec() && query.next())
         return query.value(0).toInt();
@@ -399,6 +409,19 @@ QVector<ProjectInfo> DBManager::getAllProjects()
         projects.append(p);
     }
     return projects;
+}
+
+bool DBManager::updateProjectScdPath(int projectId, const QString &scdPath)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE project SET scd_path = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?");
+    query.addBindValue(scdPath);
+    query.addBindValue(projectId);
+    if (!query.exec()) {
+        qWarning() << "Update SCD path failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 bool DBManager::deleteProject(int projectId)

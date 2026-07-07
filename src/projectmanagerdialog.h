@@ -25,6 +25,7 @@ private slots:
     void onOpenProject();
     void onDeleteProject();
     void onDoubleClicked(QListWidgetItem *item);
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     void refreshProjectList();
