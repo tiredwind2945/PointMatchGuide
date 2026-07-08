@@ -81,7 +81,7 @@ void DBManager::createTables()
             voltage_level   TEXT,
             manufacturer    TEXT,
             description     TEXT,
-            scd_path        TEXT,
+            scd_path        TEXT NOT NULL,
             rcd_path        TEXT,
             cime_path       TEXT,
             point_table_path TEXT,
@@ -99,17 +99,17 @@ void DBManager::createTables()
             id              INTEGER PRIMARY KEY AUTOINCREMENT,
             project_id      INTEGER NOT NULL UNIQUE,
 
-            up_protocol     INTEGER DEFAULT 1,
-            up_local_ip     TEXT,
-            up_local_port   INTEGER,
-            up_remote_ip    TEXT,
-            up_remote_port  INTEGER,
+            master_protocol     INTEGER DEFAULT 1,
+            master_local_ip     TEXT,
+            master_local_port   INTEGER,
+            master_remote_ip    TEXT,
+            master_remote_port  INTEGER,
 
-            down_protocol   INTEGER DEFAULT 2,
-            down_local_ip   TEXT,
-            down_local_port INTEGER,
-            down_remote_ip  TEXT,
-            down_remote_port INTEGER,
+            device_protocol     INTEGER DEFAULT 2,
+            device_local_ip     TEXT,
+            device_local_port   INTEGER,
+            device_remote_ip    TEXT,
+            device_remote_port  INTEGER,
 
             monitor_ip      TEXT,
 
@@ -280,31 +280,31 @@ bool DBManager::saveCommConfig(const CommConfig &cfg)
     QSqlQuery query(m_db);
     query.prepare(R"(
         INSERT INTO communication_config (
-            project_id, up_local_ip, up_local_port, up_remote_ip, up_remote_port,
-            down_local_ip, down_local_port, down_remote_ip, down_remote_port,
+            project_id, master_local_ip, master_local_port, master_remote_ip, master_remote_port,
+            device_local_ip, device_local_port, device_remote_ip, device_remote_port,
             monitor_ip, update_time
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(project_id) DO UPDATE SET
-            up_local_ip     = excluded.up_local_ip,
-            up_local_port   = excluded.up_local_port,
-            up_remote_ip    = excluded.up_remote_ip,
-            up_remote_port  = excluded.up_remote_port,
-            down_local_ip   = excluded.down_local_ip,
-            down_local_port = excluded.down_local_port,
-            down_remote_ip  = excluded.down_remote_ip,
-            down_remote_port = excluded.down_remote_port,
-            monitor_ip      = excluded.monitor_ip,
-            update_time     = CURRENT_TIMESTAMP
+            master_local_ip     = excluded.master_local_ip,
+            master_local_port   = excluded.master_local_port,
+            master_remote_ip    = excluded.master_remote_ip,
+            master_remote_port  = excluded.master_remote_port,
+            device_local_ip     = excluded.device_local_ip,
+            device_local_port   = excluded.device_local_port,
+            device_remote_ip    = excluded.device_remote_ip,
+            device_remote_port  = excluded.device_remote_port,
+            monitor_ip          = excluded.monitor_ip,
+            update_time         = CURRENT_TIMESTAMP
     )");
     query.addBindValue(cfg.projectId);
-    query.addBindValue(cfg.upLocalIp);
-    query.addBindValue(cfg.upLocalPort);
-    query.addBindValue(cfg.upRemoteIp);
-    query.addBindValue(cfg.upRemotePort);
-    query.addBindValue(cfg.downLocalIp);
-    query.addBindValue(cfg.downLocalPort);
-    query.addBindValue(cfg.downRemoteIp);
-    query.addBindValue(cfg.downRemotePort);
+    query.addBindValue(cfg.masterLocalIp);
+    query.addBindValue(cfg.masterLocalPort);
+    query.addBindValue(cfg.masterRemoteIp);
+    query.addBindValue(cfg.masterRemotePort);
+    query.addBindValue(cfg.deviceLocalIp);
+    query.addBindValue(cfg.deviceLocalPort);
+    query.addBindValue(cfg.deviceRemoteIp);
+    query.addBindValue(cfg.deviceRemotePort);
     query.addBindValue(cfg.monitorIp);
 
     if (!query.exec()) {
@@ -367,21 +367,21 @@ CommConfig DBManager::loadCommConfig(int projectId)
     CommConfig cfg;
     cfg.projectId = projectId;
     QSqlQuery query(m_db);
-    query.prepare("SELECT up_local_ip, up_local_port, up_remote_ip, up_remote_port, "
-                  "down_local_ip, down_local_port, down_remote_ip, down_remote_port, "
+    query.prepare("SELECT master_local_ip, master_local_port, master_remote_ip, master_remote_port, "
+                  "device_local_ip, device_local_port, device_remote_ip, device_remote_port, "
                   "monitor_ip FROM communication_config WHERE project_id = ?");
     query.addBindValue(projectId);
 
     if (query.exec() && query.next()) {
-        cfg.upLocalIp     = query.value(0).toString();
-        cfg.upLocalPort   = query.value(1).toInt();
-        cfg.upRemoteIp    = query.value(2).toString();
-        cfg.upRemotePort  = query.value(3).toInt();
-        cfg.downLocalIp   = query.value(4).toString();
-        cfg.downLocalPort = query.value(5).toInt();
-        cfg.downRemoteIp  = query.value(6).toString();
-        cfg.downRemotePort = query.value(7).toInt();
-        cfg.monitorIp     = query.value(8).toString();
+        cfg.masterLocalIp     = query.value(0).toString();
+        cfg.masterLocalPort   = query.value(1).toInt();
+        cfg.masterRemoteIp    = query.value(2).toString();
+        cfg.masterRemotePort  = query.value(3).toInt();
+        cfg.deviceLocalIp     = query.value(4).toString();
+        cfg.deviceLocalPort   = query.value(5).toInt();
+        cfg.deviceRemoteIp    = query.value(6).toString();
+        cfg.deviceRemotePort  = query.value(7).toInt();
+        cfg.monitorIp         = query.value(8).toString();
     }
     return cfg;
 }

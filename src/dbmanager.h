@@ -30,17 +30,17 @@ struct ProjectInfo {
 struct CommConfig {
     int projectId = 0;
 
-    // A网口（模拟主站 IEC104）
-    QString upLocalIp;
-    int     upLocalPort = 0;
-    QString upRemoteIp;
-    int     upRemotePort = 0;
+    // A网口（模拟调度主站 IEC104）
+    QString masterLocalIp;
+    int     masterLocalPort = 0;
+    QString masterRemoteIp;
+    int     masterRemotePort = 0;
 
     // B网口（模拟保护测控 61850）
-    QString downLocalIp;
-    int     downLocalPort = 0;
-    QString downRemoteIp;
-    int     downRemotePort = 0;
+    QString deviceLocalIp;
+    int     deviceLocalPort = 0;
+    QString deviceRemoteIp;
+    int     deviceRemotePort = 0;
 
     // C网口（监控后台）
     QString monitorIp;
