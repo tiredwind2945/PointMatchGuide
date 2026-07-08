@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QVector>
+#include <QVariant>
 #include <QSqlDatabase>
 
 struct UserInfo {
@@ -16,13 +17,9 @@ struct ProjectInfo {
     int id = 0;
     QString name;           // 工程名称
     QString stationName;    // 变电站名称
-    QString voltageLevel;   // 电压等级（SCD 中无此字段，留待手动填写）
-    QString manufacturer;   // 厂商（从各 IED 的 manufacturer 合并去重）
-    QString description;    // 工程描述（取自 Substation.desc）
-    QString scdPath;        // SCD 文件路径
-    QString rcdPath;        // RCD 文件路径
-    QString cimePath;       // CIME 文件路径
-    QString excelPath;      // 主站点表路径
+    QString voltageLevel;   // 电压等级
+    QString description;    // 工程描述
+    QString version;        // 工程版本
     QString createTime;     // 创建时间
 };
 
@@ -64,16 +61,25 @@ public:
 
     // ---- project / communication_config 表操作 ----
     int  saveProject(const ProjectInfo &proj);              // INSERT OR UPDATE，返回 project_id
-    bool updateProjectScdPath(int projectId, const QString &scdPath);
-    bool updateProjectRcdPath(int projectId, const QString &rcdPath);
-    bool updateProjectCimePath(int projectId, const QString &cimePath);
-    bool updateProjectExcelPath(int projectId, const QString &excelPath);
     bool saveCommConfig(const CommConfig &cfg);             // INSERT OR REPLACE
     ProjectInfo loadProject(int id);                        // 按 ID 查询
     ProjectInfo loadProjectByStation(const QString &name);  // 按站名查询
     CommConfig  loadCommConfig(int projectId);
     QVector<ProjectInfo> getAllProjects();                  // 获取全部工程列表
     bool deleteProject(int projectId);                      // 删除工程
+
+    // ---- project_file 表操作 ----
+    QString getNextFileVersion(int projectId, int fileType);
+    int  saveProjectFile(int projectId, int fileType,
+                         const QString &version,
+                         const QString &fileName,
+                         const QString &filePath,
+                         qint64 fileSize = 0,
+                         const QString &md5 = QString());
+    bool setProjectFileCurrent(int projectId, int fileType,
+                               int fileId);
+    QVector<QVariantMap> getProjectFiles(int projectId,
+                                          int fileType = 0);
 
     // ---- ied 表操作 ----
     int  saveIED(int projectId, const QString &name,

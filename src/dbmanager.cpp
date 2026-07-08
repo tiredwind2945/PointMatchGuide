@@ -64,11 +64,19 @@ void DBManager::close()
 
 void DBManager::createTables()
 {
-    // 从资源加载 init_database.sql 执行建表
-    QFile sqlFile(":/database/init_database.sql");
+    // 从源码目录加载 database/init_database.sql（开发阶段使用）
+    // 二进制路径: dep/bin/pointmatchguide
+    // SQL路径:    src/pointmatchguide/database/init_database.sql
+    QString sqlPath = QCoreApplication::applicationDirPath()
+                      + "/../../src/pointmatchguide/database/init_database.sql";
+    QFile sqlFile(sqlPath);
     if (!sqlFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qCritical() << "Cannot open init_database.sql resource";
-        return;
+        // fallback：尝试从工作目录加载
+        sqlFile.setFileName("database/init_database.sql");
+        if (!sqlFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            qCritical() << "Cannot open init_database.sql at" << sqlPath;
+            return;
+        }
     }
 
     QString sql = sqlFile.readAll();
@@ -196,55 +204,44 @@ int DBManager::saveProject(const ProjectInfo &proj)
     // UPSERT: 按 station_name 匹配，存在则更新
     QSqlQuery query(m_db);
     query.prepare(R"(
-        INSERT INTO project (name, station_name, voltage_level, manufacturer,
-                             description, scd_path, rcd_path, cime_path,
-                             point_table_path, update_time)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO project (name, station_name, voltage_level, description,
+                             version, update_time)
+        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(name) DO UPDATE SET
-            name            = excluded.name,
+            station_name    = excluded.station_name,
             voltage_level   = excluded.voltage_level,
-            manufacturer    = excluded.manufacturer,
             description     = excluded.description,
-            scd_path        = excluded.scd_path,
-            rcd_path        = excluded.rcd_path,
-            cime_path       = excluded.cime_path,
-            point_table_path = excluded.point_table_path,
+            version         = excluded.version,
             update_time     = CURRENT_TIMESTAMP
     )");
     query.addBindValue(proj.name);
     query.addBindValue(proj.stationName);
     query.addBindValue(proj.voltageLevel);
-    query.addBindValue(proj.manufacturer);
     query.addBindValue(proj.description);
-    query.addBindValue(proj.scdPath);
-    query.addBindValue(proj.rcdPath);
-    query.addBindValue(proj.cimePath);
-    query.addBindValue(proj.excelPath);
+    query.addBindValue(proj.version.isEmpty() ? "1.0" : proj.version);
 
     if (!query.exec()) {
         qWarning() << "Save project failed:" << query.lastError().text();
         return -1;
     }
 
-    // 返回 project_id（新增则 lastInsertId，已有则查回来）
-    if (query.numRowsAffected() > 0) {
-        // 尝试取 lastInsertId（仅 INSERT 有效）
-        QVariant lastId = query.lastInsertId();
-        if (lastId.isValid() && lastId.toLongLong() > 0) {
-            qDebug() << "=== saveProject via lastInsertId:" << lastId.toInt();
-            return lastId.toInt();
-        }
-    }
+    // 注意：在 SQLite 旧版本（< 3.37.2）中，UPSERT 触发 UPDATE 时
+    // lastInsertId() / last_insert_rowid() 不会返回被更新行的 rowid，
+    // 因此不能依赖它——始终通过 name 查询来获取正确的 project_id。
+    QVariant lastId = query.lastInsertId();
+    Q_UNUSED(lastId);
+    qDebug() << "=== saveProject debug: name=" << proj.name;
 
-    // fallback: 按工程名查 ID
+    // 按工程名查 ID（兼容 UPSERT 下 lastInsertId 可能错误的场景）
     query.prepare("SELECT id FROM project WHERE name = ?");
     query.addBindValue(proj.name);
     if (query.exec() && query.next()) {
-        qDebug() << "=== saveProject via fallback:" << query.value(0).toInt();
-        return query.value(0).toInt();
+        int id = query.value(0).toInt();
+        qDebug() << "=== saveProject via name lookup:" << id;
+        return id;
     }
 
-    qDebug() << "=== saveProject return -1 (all methods failed)";
+    qWarning() << "=== saveProject failed: cannot find project by name:" << proj.name;
     return -1;
 }
 
@@ -291,8 +288,8 @@ ProjectInfo DBManager::loadProject(int id)
 {
     ProjectInfo proj;
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, name, station_name, voltage_level, manufacturer, "
-                  "description, scd_path, rcd_path, cime_path, point_table_path "
+    query.prepare("SELECT id, name, station_name, voltage_level, description, "
+                  "version, create_time "
                   "FROM project WHERE id = ?");
     query.addBindValue(id);
 
@@ -301,12 +298,9 @@ ProjectInfo DBManager::loadProject(int id)
         proj.name         = query.value(1).toString();
         proj.stationName  = query.value(2).toString();
         proj.voltageLevel = query.value(3).toString();
-        proj.manufacturer = query.value(4).toString();
-        proj.description  = query.value(5).toString();
-        proj.scdPath      = query.value(6).toString();
-        proj.rcdPath      = query.value(7).toString();
-        proj.cimePath     = query.value(8).toString();
-        proj.excelPath    = query.value(9).toString();
+        proj.description  = query.value(4).toString();
+        proj.version      = query.value(5).toString();
+        proj.createTime   = query.value(6).toString();
     }
     return proj;
 }
@@ -315,8 +309,8 @@ ProjectInfo DBManager::loadProjectByStation(const QString &name)
 {
     ProjectInfo proj;
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, name, station_name, voltage_level, manufacturer, "
-                  "description, scd_path, rcd_path, cime_path, point_table_path "
+    query.prepare("SELECT id, name, station_name, voltage_level, description, "
+                  "version, create_time "
                   "FROM project WHERE station_name = ?");
     query.addBindValue(name);
 
@@ -325,12 +319,9 @@ ProjectInfo DBManager::loadProjectByStation(const QString &name)
         proj.name         = query.value(1).toString();
         proj.stationName  = query.value(2).toString();
         proj.voltageLevel = query.value(3).toString();
-        proj.manufacturer = query.value(4).toString();
-        proj.description  = query.value(5).toString();
-        proj.scdPath      = query.value(6).toString();
-        proj.rcdPath      = query.value(7).toString();
-        proj.cimePath     = query.value(8).toString();
-        proj.excelPath    = query.value(9).toString();
+        proj.description  = query.value(4).toString();
+        proj.version      = query.value(5).toString();
+        proj.createTime   = query.value(6).toString();
     }
     return proj;
 }
@@ -363,9 +354,9 @@ QVector<ProjectInfo> DBManager::getAllProjects()
 {
     QVector<ProjectInfo> projects;
     QSqlQuery query(m_db);
-    query.exec("SELECT id, name, station_name, voltage_level, manufacturer, "
-               "description, scd_path, rcd_path, cime_path, point_table_path, "
-               "create_time FROM project ORDER BY update_time DESC");
+    query.exec("SELECT id, name, station_name, voltage_level, description, "
+               "version, create_time "
+               "FROM project ORDER BY update_time DESC");
 
     while (query.next()) {
         ProjectInfo p;
@@ -373,68 +364,12 @@ QVector<ProjectInfo> DBManager::getAllProjects()
         p.name         = query.value(1).toString();
         p.stationName  = query.value(2).toString();
         p.voltageLevel = query.value(3).toString();
-        p.manufacturer = query.value(4).toString();
-        p.description  = query.value(5).toString();
-        p.scdPath      = query.value(6).toString();
-        p.rcdPath      = query.value(7).toString();
-        p.cimePath     = query.value(8).toString();
-        p.excelPath    = query.value(9).toString();
-        p.createTime   = query.value(10).toString();
+        p.description  = query.value(4).toString();
+        p.version      = query.value(5).toString();
+        p.createTime   = query.value(6).toString();
         projects.append(p);
     }
     return projects;
-}
-
-bool DBManager::updateProjectScdPath(int projectId, const QString &scdPath)
-{
-    QSqlQuery query(m_db);
-    query.prepare("UPDATE project SET scd_path = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?");
-    query.addBindValue(scdPath);
-    query.addBindValue(projectId);
-    if (!query.exec()) {
-        qWarning() << "Update SCD path failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
-}
-
-bool DBManager::updateProjectRcdPath(int projectId, const QString &rcdPath)
-{
-    QSqlQuery query(m_db);
-    query.prepare("UPDATE project SET rcd_path = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?");
-    query.addBindValue(rcdPath);
-    query.addBindValue(projectId);
-    if (!query.exec()) {
-        qWarning() << "Update RCD path failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
-}
-
-bool DBManager::updateProjectCimePath(int projectId, const QString &cimePath)
-{
-    QSqlQuery query(m_db);
-    query.prepare("UPDATE project SET cime_path = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?");
-    query.addBindValue(cimePath);
-    query.addBindValue(projectId);
-    if (!query.exec()) {
-        qWarning() << "Update CIME path failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
-}
-
-bool DBManager::updateProjectExcelPath(int projectId, const QString &excelPath)
-{
-    QSqlQuery query(m_db);
-    query.prepare("UPDATE project SET point_table_path = ?, update_time = CURRENT_TIMESTAMP WHERE id = ?");
-    query.addBindValue(excelPath);
-    query.addBindValue(projectId);
-    if (!query.exec()) {
-        qWarning() << "Update Excel path failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
 }
 
 bool DBManager::deleteProject(int projectId)
@@ -528,4 +463,143 @@ bool DBManager::savePoint(int projectId, int iedId,
         return false;
     }
     return true;
+}
+
+// ============================================================================
+// project_file 表操作
+// ============================================================================
+
+QString DBManager::getNextFileVersion(int projectId, int fileType)
+{
+    QSqlQuery query(m_db);
+    query.prepare("SELECT MAX(CAST(version AS REAL)) FROM project_file "
+                  "WHERE project_id = ? AND file_type = ?");
+    query.addBindValue(projectId);
+    query.addBindValue(fileType);
+
+    if (query.exec() && query.next() && !query.value(0).isNull()) {
+        double maxVer = query.value(0).toDouble();
+        int nextMajor = static_cast<int>(maxVer) + 1;
+        return QString::number(nextMajor);
+    }
+    // 没有历史版本，从 1 开始
+    return "1";
+}
+
+int DBManager::saveProjectFile(int projectId, int fileType,
+                               const QString &version,
+                               const QString &fileName,
+                               const QString &filePath,
+                               qint64 fileSize,
+                               const QString &md5)
+{
+    // 自动版本管理：当 version 为 "1.0"（旧代码硬编码值）时，自动获取下一个版本号
+    QString actualVersion = version;
+    if (actualVersion == "1.0") {
+        actualVersion = getNextFileVersion(projectId, fileType);
+        qDebug() << "=== saveProjectFile auto version:" << actualVersion;
+    } else if (actualVersion.isEmpty()) {
+        actualVersion = getNextFileVersion(projectId, fileType);
+    }
+
+    QSqlQuery query(m_db);
+    query.prepare(R"(
+        INSERT INTO project_file (project_id, file_type, version,
+                                  file_name, file_path, file_size, md5,
+                                  is_current, create_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
+        ON CONFLICT(project_id, file_type, version) DO UPDATE SET
+            file_name   = excluded.file_name,
+            file_path   = excluded.file_path,
+            file_size   = excluded.file_size,
+            md5         = excluded.md5,
+            is_current  = 1,
+            create_time = CURRENT_TIMESTAMP
+    )");
+    query.addBindValue(projectId);
+    query.addBindValue(fileType);
+    query.addBindValue(actualVersion);
+    query.addBindValue(fileName);
+    query.addBindValue(filePath);
+    query.addBindValue(fileSize);
+    query.addBindValue(md5);
+
+    if (!query.exec()) {
+        qWarning() << "Save project_file failed:" << query.lastError().text();
+        return -1;
+    }
+
+    qDebug() << "=== saveProjectFile success: projectId=" << projectId
+             << "fileName=" << fileName;
+
+    // 获取 upsert 后的记录 ID
+    int newId = query.lastInsertId().toInt();
+
+    // 将同类型其他版本的 is_current 置 0
+    QSqlQuery update(m_db);
+    update.prepare("UPDATE project_file SET is_current = 0 "
+                   "WHERE project_id = ? AND file_type = ? AND id != ?");
+    update.addBindValue(projectId);
+    update.addBindValue(fileType);
+    update.addBindValue(newId);
+    update.exec();
+
+    return newId;
+}
+
+bool DBManager::setProjectFileCurrent(int projectId, int fileType, int fileId)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE project_file SET is_current = 0 "
+                   "WHERE project_id = ? AND file_type = ?");
+    query.addBindValue(projectId);
+    query.addBindValue(fileType);
+    if (!query.exec()) {
+        qWarning() << "Clear current flag failed:" << query.lastError().text();
+        return false;
+    }
+
+    query.prepare("UPDATE project_file SET is_current = 1 WHERE id = ?");
+    query.addBindValue(fileId);
+    if (!query.exec()) {
+        qWarning() << "Set current flag failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+QVector<QVariantMap> DBManager::getProjectFiles(int projectId, int fileType)
+{
+    QVector<QVariantMap> result;
+    QSqlQuery query(m_db);
+
+    QString sql = "SELECT id, project_id, file_type, version, file_name, "
+                  "file_path, file_size, md5, is_current, create_time "
+                  "FROM project_file WHERE project_id = ?";
+    if (fileType > 0)
+        sql += " AND file_type = ?";
+    sql += " ORDER BY file_type, version DESC";
+
+    query.prepare(sql);
+    query.addBindValue(projectId);
+    if (fileType > 0)
+        query.addBindValue(fileType);
+
+    if (query.exec()) {
+        while (query.next()) {
+            QVariantMap row;
+            row["id"]         = query.value(0);
+            row["project_id"] = query.value(1);
+            row["file_type"]  = query.value(2);
+            row["version"]    = query.value(3);
+            row["file_name"]  = query.value(4);
+            row["file_path"]  = query.value(5);
+            row["file_size"]  = query.value(6);
+            row["md5"]        = query.value(7);
+            row["is_current"] = query.value(8);
+            row["create_time"]= query.value(9);
+            result.append(row);
+        }
+    }
+    return result;
 }

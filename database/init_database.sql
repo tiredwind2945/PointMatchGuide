@@ -32,42 +32,92 @@ CREATE TABLE IF NOT EXISTS project
 (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
 
-    -- 工程名称
+    -- 工程名称（唯一）
     name                TEXT NOT NULL UNIQUE,
 
-    -- 变电站名称（解析SCD获得）
+    -- 变电站名称
     station_name        TEXT NOT NULL,
 
-    -- 电压等级
+    -- 电压等级（如：500kV、220kV）
     voltage_level       TEXT,
-
-    -- 厂商（从各 IED 的 manufacturer 合并去重）
-    manufacturer        TEXT,
 
     -- 工程描述
     description         TEXT,
 
+    -- 当前工程版本（不是SCD版本）
+    version             TEXT DEFAULT '1.0',
+
+    create_time         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    update_time         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+--------------------------------------------------------
+-- 工程文件
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS project_file
+(
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+
     ----------------------------------------------------
-    -- 工程文件（建议保存相对路径）
+    -- 所属工程
     ----------------------------------------------------
-
-    -- SCD文件
-    scd_path            TEXT NOT NULL,
-
-    -- RCD文件（可为空）
-    rcd_path            TEXT,
-
-    -- CIME文件（可为空）
-    cime_path           TEXT,
-
-    -- 主站点表
-    point_table_path    TEXT,
+    project_id          INTEGER NOT NULL,
 
     ----------------------------------------------------
+    -- 文件类型
+    --
+    -- 1 SCD
+    -- 2 RCD
+    -- 3 CIME
+    -- 4 主站点表
+    -- 5 告警文件
+    -- 6 测试报告
+    ----------------------------------------------------
+    file_type           INTEGER NOT NULL,
 
-    create_time         DATETIME DEFAULT CURRENT_TIMESTAMP,
+    ----------------------------------------------------
+    -- 文件版本
+    ----------------------------------------------------
+    version             TEXT NOT NULL,
 
-    update_time         DATETIME DEFAULT CURRENT_TIMESTAMP
+    ----------------------------------------------------
+    -- 文件信息
+    ----------------------------------------------------
+    file_name           TEXT NOT NULL,
+
+    file_path           TEXT NOT NULL,
+
+    md5                 TEXT,
+
+    file_size           INTEGER,
+
+    ----------------------------------------------------
+    -- 是否当前版本
+    ----------------------------------------------------
+    is_current          INTEGER NOT NULL DEFAULT 1
+                            CHECK(is_current IN (0,1)),
+
+    remark              TEXT,
+
+    create_time         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    ----------------------------------------------------
+    -- 外键
+    ----------------------------------------------------
+    ----------------------------------------------------
+    -- 同一工程下，相同文件类型和版本不能重复
+    ----------------------------------------------------
+    UNIQUE(project_id, file_type, version),
+
+    ----------------------------------------------------
+    -- 外键
+    ----------------------------------------------------
+    CONSTRAINT fk_project_file_project
+        FOREIGN KEY(project_id)
+        REFERENCES project(id)
+        ON DELETE CASCADE
+        ON UPDATE CASCADE
 );
 
 --------------------------------------------------------
@@ -232,6 +282,12 @@ ON point(reference);
 
 CREATE INDEX IF NOT EXISTS idx_point_ioa
 ON point(ioa);
+
+CREATE INDEX IF NOT EXISTS idx_project_file_project
+ON project_file(project_id);
+
+CREATE INDEX IF NOT EXISTS idx_project_file_type
+ON project_file(project_id, file_type);
 
 CREATE INDEX IF NOT EXISTS idx_point_type
 ON point(point_type);

@@ -141,6 +141,9 @@ private:
     // SCD 校验结果
     QVector<ScdValidationItem> m_importedValidationItems;
 
+    // SCD 导入并发保护
+    bool m_scdImportInProgress = false;
+
     // SCD 导入内部流程
     void onScdImportFinished(bool ok, const QString &err,
                              const QString &filePath,

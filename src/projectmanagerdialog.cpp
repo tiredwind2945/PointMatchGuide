@@ -4,8 +4,11 @@
 
 #include <cstdlib>
 #include <QFile>
+#include <QFileInfo>
 #include <QMenu>
 #include <QMessageBox>
+#include <QSqlQuery>
+#include <QSqlDatabase>
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     : QDialog(parent)
@@ -92,13 +95,43 @@ void ProjectManagerDialog::showProjectDetail(int index)
     ui->lbl_detailtitle->setText(p.name);
     ui->lbl_stationval->setText(p.stationName.isEmpty() ? "—" : p.stationName);
     ui->lbl_voltageval->setText(p.voltageLevel.isEmpty() ? "—" : p.voltageLevel);
-    ui->lbl_manufacturerval->setText(p.manufacturer.isEmpty() ? "—" : p.manufacturer);
     ui->lbl_descval->setText(p.description.isEmpty() ? "—" : p.description);
-    ui->lbl_scdpathval->setText(p.scdPath.isEmpty()   ? "—" : p.scdPath);
-    ui->lbl_rcdpathval->setText(p.rcdPath.isEmpty()   ? "—" : p.rcdPath);
-    ui->lbl_excelpathval->setText(p.excelPath.isEmpty() ? "—" : p.excelPath);
-    ui->lbl_cimepathval->setText(p.cimePath.isEmpty()  ? "—" : p.cimePath);
     ui->lbl_createtimeval->setText(p.createTime.isEmpty() ? "—" : p.createTime);
+
+    // 从 project_file 表查询各类型文件的当前版本路径
+    auto &db = DBManager::instance();
+    auto showFilePath = [&](int fileType, QLabel *lbl) {
+        auto files = db.getProjectFiles(p.id, fileType);
+        QString path;
+        for (const auto &f : files) {
+            if (f["is_current"].toInt() == 1) {
+                path = f["file_path"].toString();
+                break;
+            }
+        }
+        if (path.isEmpty() && !files.isEmpty())
+            path = files.first()["file_path"].toString();
+        lbl->setText(path.isEmpty() ? "—" : path);
+    };
+
+    // 显示厂商信息（从 project 关联的 ied 表获取）
+    {
+        QSqlDatabase db = QSqlDatabase::database();
+        QSqlQuery q(db);
+        q.prepare("SELECT DISTINCT manufacturer FROM ied WHERE project_id = ? AND manufacturer IS NOT NULL AND manufacturer != ''");
+        q.addBindValue(p.id);
+        QStringList mfgs;
+        if (q.exec()) {
+            while (q.next())
+                mfgs << q.value(0).toString();
+        }
+        ui->lbl_manufacturerval->setText(mfgs.isEmpty() ? "—" : mfgs.join("; "));
+    }
+
+    showFilePath(1, ui->lbl_scdpathval);   // SCD
+    showFilePath(2, ui->lbl_rcdpathval);   // RCD
+    showFilePath(3, ui->lbl_cimepathval);  // CIME
+    showFilePath(4, ui->lbl_excelpathval); // 主站点表
 
     ui->btn_deleteproject->setEnabled(true);
     ui->btn_openproject->setEnabled(true);
@@ -111,6 +144,13 @@ void ProjectManagerDialog::onNewProject()
         ProjectInfo p = dlg.projectInfo();
         int id = DBManager::instance().saveProject(p);
         if (id > 0) {
+            // 如果对话框中有 SCD 文件，同步写入 project_file 表
+            QString scdPath = dlg.scdFilePath();
+            if (!scdPath.isEmpty()) {
+                DBManager::instance().saveProjectFile(
+                    id, 1 /* SCD */, "1.0",
+                    QFileInfo(scdPath).fileName(), scdPath);
+            }
             refreshProjectList();
             for (int i = 0; i < m_projects.size(); ++i) {
                 if (m_projects[i].id == id) {
@@ -167,6 +207,13 @@ void ProjectManagerDialog::onEditProject()
     if (dlg.exec() == QDialog::Accepted) {
         ProjectInfo p = dlg.projectInfo();
         if (DBManager::instance().saveProject(p) > 0) {
+            // 编辑时如果换了 SCD 文件，更新 project_file 表
+            QString scdPath = dlg.scdFilePath();
+            if (!scdPath.isEmpty()) {
+                DBManager::instance().saveProjectFile(
+                    p.id, 1 /* SCD */, "1.0",
+                    QFileInfo(scdPath).fileName(), scdPath);
+            }
             refreshProjectList();
             for (int i = 0; i < m_projects.size(); ++i) {
                 if (m_projects[i].id == p.id) {

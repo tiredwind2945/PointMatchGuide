@@ -37,12 +37,22 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion(version_str);
 
     // 初始化数据库
+    // 模板库路径（源码目录，仅用于首次复制）
+    QString templateDb = QCoreApplication::applicationDirPath()
+                         + "/../../src/pointmatchguide/database/pointmatchguide.db";
+    // 运行时数据库路径（可执行程序所在目录）
     QString dbPath = QCoreApplication::applicationDirPath() + "/pointmatchguide.db";
+
     if (!QFile::exists(dbPath)) {
-        // 从资源文件复制模板数据库
-        if (!QFile::copy(":/database/pointmatchguide.db", dbPath)) {
-            QMessageBox::critical(nullptr, "数据库错误", "无法创建用户数据库文件。");
-            return 1;
+        // 先尝试从源码模板库复制
+        if (QFile::exists(templateDb)) {
+            if (!QFile::copy(templateDb, dbPath)) {
+                QMessageBox::critical(nullptr, "数据库错误", "无法创建用户数据库文件。");
+                return 1;
+            }
+        } else {
+            // 模板库不存在，由 createTables() 通过 init_database.sql 建表
+            // 此时 dbPath 尚不存在，init() 中 SQLite 会自动创建空文件
         }
         // 设置读写权限
         QFile::setPermissions(dbPath,
@@ -75,10 +85,8 @@ int main(int argc, char *argv[])
         if (id > 0) {
             ProjectInfo proj = pmDlg.selectedProject();
             w.loadProjectContext(proj);
-            // 如果新建工程时选了SCD文件，且尚未导入IED数据，则触发导入
-            if (!proj.scdPath.isEmpty() && !DBManager::instance().hasProjectIEDs(id)) {
-                w.startScdImport(proj.scdPath);
-            }
+            // 注：loadProjectContext 已内部判断是否自动触发 SCD 导入
+            // 这里不再重复调用 startScdImport，避免并发线程竞态条件
         }
     }
 

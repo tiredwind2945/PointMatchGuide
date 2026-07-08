@@ -46,13 +46,17 @@ ProjectEditDialog::ProjectEditDialog(const ProjectInfo &proj, QWidget *parent)
     m_editId = proj.id;
     m_editName->setText(proj.name);
     m_editStation->setText(proj.stationName);
-    m_editManufacturer->setText(proj.manufacturer);
     m_editDesc->setPlainText(proj.description);
 
-    // 还原 SCD 路径
-    if (!proj.scdPath.isEmpty()) {
-        m_scdPath = proj.scdPath;
-        m_scdPathEdit->setText(proj.scdPath);
+    // 从 project_file 表查询 SCD 路径
+    auto files = DBManager::instance().getProjectFiles(proj.id, 1 /* SCD */);
+    for (const auto &f : files) {
+        if (f["is_current"].toInt() == 1 || m_scdPath.isEmpty()) {
+            m_scdPath = f["file_path"].toString();
+        }
+    }
+    if (!m_scdPath.isEmpty()) {
+        m_scdPathEdit->setText(m_scdPath);
         m_scdStatusLabel->setText("已选择");
         m_scdStatusLabel->setStyleSheet("color: green;");
     }
@@ -224,15 +228,8 @@ ProjectInfo ProjectEditDialog::projectInfo() const
     p.name         = m_editName->text().trimmed();
     p.stationName  = m_editStation->text().trimmed();
     p.voltageLevel = m_cmbVoltage->currentText().trimmed();
-    p.manufacturer = m_editManufacturer->text().trimmed();
     p.description  = m_editDesc->toPlainText().trimmed();
-    p.scdPath      = m_scdPath;
-    // 编辑模式下保留其他路径
-    if (m_scdPath.isEmpty())
-        p.scdPath = m_origProj.scdPath;
-    p.rcdPath      = m_origProj.rcdPath;
-    p.cimePath     = m_origProj.cimePath;
-    p.excelPath    = m_origProj.excelPath;
+    p.version      = m_origProj.version.isEmpty() ? "1.0" : m_origProj.version;
     p.createTime   = m_origProj.createTime;
     return p;
 }
