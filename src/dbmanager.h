@@ -79,6 +79,8 @@ public:
     int  saveIED(int projectId, const QString &name,
                  const QString &manufacturer, const QString &description,
                  const QString &accessPoint, const QString &ip);
+    bool hasProjectIEDs(int projectId);  // 检查工程是否已有 IED 数据
+    void deleteProjectIEDs(int projectId);  // 删除工程的所有 IED/point 数据
 
     // ---- point 表操作 ----
     bool savePoint(int projectId, int iedId,

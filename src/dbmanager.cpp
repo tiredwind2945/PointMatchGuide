@@ -477,6 +477,26 @@ int DBManager::saveIED(int projectId, const QString &name,
     return id;
 }
 
+bool DBManager::hasProjectIEDs(int projectId)
+{
+    QSqlQuery query(m_db);
+    query.prepare("SELECT COUNT(*) FROM ied WHERE project_id = ?");
+    query.addBindValue(projectId);
+    if (query.exec() && query.next())
+        return query.value(0).toInt() > 0;
+    return false;
+}
+
+void DBManager::deleteProjectIEDs(int projectId)
+{
+    QSqlQuery query(m_db);
+    // 外键 ON DELETE CASCADE 会自动删除关联的 point
+    query.prepare("DELETE FROM ied WHERE project_id = ?");
+    query.addBindValue(projectId);
+    if (!query.exec())
+        qWarning() << "Delete IEDs failed:" << query.lastError().text();
+}
+
 bool DBManager::savePoint(int projectId, int iedId,
                           const QString &name, const QString &description,
                           int pointType, const QString &fc,

@@ -75,8 +75,8 @@ int main(int argc, char *argv[])
         if (id > 0) {
             ProjectInfo proj = pmDlg.selectedProject();
             w.loadProjectContext(proj);
-            // 如果新建工程时选了SCD文件，触发导入
-            if (!proj.scdPath.isEmpty()) {
+            // 如果新建工程时选了SCD文件，且尚未导入IED数据，则触发导入
+            if (!proj.scdPath.isEmpty() && !DBManager::instance().hasProjectIEDs(id)) {
                 w.startScdImport(proj.scdPath);
             }
         }
