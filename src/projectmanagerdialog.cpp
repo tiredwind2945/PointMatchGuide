@@ -158,6 +158,18 @@ void ProjectManagerDialog::onNewProject()
                     break;
                 }
             }
+
+            // 询问是否立即打开此工程
+            auto ret = QMessageBox::question(this, "新建工程",
+                QString("工程 \"%1\" 创建成功！\n是否立即打开？").arg(p.name),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+            if (ret == QMessageBox::Yes) {
+                m_selectedId = id;
+                m_selectedProj = p;
+                m_selectedProj.id = id;
+                accept();
+                return;
+            }
         } else {
             QMessageBox::warning(this, "错误", "保存工程失败（站名可能重复）");
         }

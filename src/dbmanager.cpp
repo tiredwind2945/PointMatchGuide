@@ -97,6 +97,24 @@ void DBManager::createTables()
                            << "\n  SQL:" << trimmed.left(80);
         }
     }
+
+    // ---- 数据库迁移：补全旧版模板库缺失的列 ----
+    auto addColumnIfMissing = [&](const QString &table, const QString &colDef) {
+        QSqlQuery q(m_db);
+        q.exec(QString("SELECT COUNT(*) FROM pragma_table_info('%1') WHERE name='%2'")
+                   .arg(table, colDef.section(' ', 0, 0)));
+        if (q.next() && q.value(0).toInt() == 0) {
+            QString alterSql = QString("ALTER TABLE %1 ADD COLUMN %2").arg(table, colDef);
+            if (!q.exec(alterSql))
+                qWarning() << "Migration failed:" << q.lastError().text() << alterSql;
+        }
+    };
+    addColumnIfMissing("project", "version TEXT DEFAULT '1.0'");
+    addColumnIfMissing("project", "manufacturer TEXT");
+    addColumnIfMissing("project", "scd_path TEXT");
+    addColumnIfMissing("project", "rcd_path TEXT");
+    addColumnIfMissing("project", "cime_path TEXT");
+    addColumnIfMissing("project", "point_table_path TEXT");
 }
 
 void DBManager::seedSampleUsers()

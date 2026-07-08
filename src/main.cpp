@@ -37,9 +37,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion(version_str);
 
     // 初始化数据库
-    // 模板库路径（源码目录，仅用于首次复制）
-    QString templateDb = QCoreApplication::applicationDirPath()
-                         + "/../../src/pointmatchguide/database/pointmatchguide.db";
+    // 模板库路径（Qt 资源文件，仅用于首次复制）
+    QString templateDb = ":/database/pointmatchguide.db";
     // 运行时数据库路径（可执行程序所在目录）
     QString dbPath = QCoreApplication::applicationDirPath() + "/pointmatchguide.db";
 

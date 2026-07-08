@@ -225,8 +225,7 @@ void MainWindow::initPage1()
                 QFileInfo(scdFileToParse).fileName(), scdFileToParse);
             m_selected_SCDFile = scdFileToParse;
 
-            // 更新界面
-            ui->lbl_substation->clear();
+            // 更新界面（保留原有的工程名不变）
             QFileInfo info(scdFileToParse);
             QSettings().setValue("LastOpenDir", info.absolutePath());
         }
@@ -1685,9 +1684,11 @@ void MainWindow::startScdImport(const QString &filePath)
     connect(worker, &ScdWorker::appendIED, this, [=](QStandardItem *item) {
         m_importedIedItems.append(item);
     });
-    // 厂站名
+    // 厂站名（仅新建工程时使用 SCD 中的站名，已有工程保持项目名不变）
     connect(worker, &ScdWorker::sendSubstationName, this, [=](const QString &name) {
-        ui->lbl_substation->setText(name);
+        if (m_currentProjectId == 0) {
+            ui->lbl_substation->setText(name);
+        }
     });
     // 工程元数据
     connect(worker, &ScdWorker::substationReady, this, [=](const QString &name, const QString &desc) {
