@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QSet>
 #include <QStandardItem>
+#include <QDebug>
 #include "scdparser.h"
 
 class ScdWorker : public QObject
@@ -20,17 +21,22 @@ signals:
     void sendSubstationName(const QString &name);
     void validationResult(QVector<ScdValidationItem> items);
 
+    // ---- 解析后的完整 IED 数据（用于写入数据库 ied / point 表）----
+    void iedDataParsed(const QVector<IEDInfo> &iedList);
+
     // ---- 工程元数据（用于写入数据库 project 表）----
     void substationReady(const QString &name, const QString &desc);
     void iedManufacturers(const QStringList &manufacturers);
 
 public slots:
     void process() {
+        qDebug() << "=== ScdWorker::process started, file:" << m_filePath;
         ScdParser parser;
 
         emit progressText("正在解析 SCD 文件...");
 
         bool ok = parser.parse(m_filePath);
+        qDebug() << "=== ScdWorker::process parse result:" << ok;
         if (!ok) {
             emit finished(false, "SCD解析失败");
             return;
@@ -92,12 +98,18 @@ public slots:
                 emit iedManufacturers(uniqueManufacturers.values());
         }
 
+        // 发出完整 IED 数据（用于写入数据库 ied / point 表）
+        qDebug() << "=== ScdWorker: emitting iedDataParsed, IED count:" << ls_ied.size();
+        emit iedDataParsed(ls_ied);
+
         // 详细校验
         emit progressText("正在校验 SCD 内容...");
         auto validationItems = parser.validate();
+        qDebug() << "=== ScdWorker: validation items:" << validationItems.size();
         emit validationResult(validationItems);
 
         emit progressText("解析完成");
+        qDebug() << "=== ScdWorker: emitting finished(true)";
         emit finished(true, "");
     }
 

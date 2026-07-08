@@ -16,6 +16,9 @@ class QStandardItemModel;
 class QStandardItem;
 class netbridge_client;
 struct ProjectInfo;
+class QProgressDialog;
+class QThread;
+#include "parser/scdparser.h"
 
 struct OsInfo {
     QString id;          // debian / ubuntu / kylin
@@ -38,6 +41,9 @@ public:
     void initPage3();       // ip设置页面
     void initPage4();       // 数据模拟页面
     void loadProjectContext(const ProjectInfo &proj);  // 加载工程上下文
+
+    // 启动 SCD 解析与导入
+    void startScdImport(const QString &filePath);
 
     netbridge_client *getNetBridge(){
         return m_client;
@@ -122,10 +128,22 @@ private:
     // SCD 导入过程中临时保存的 IED 列表（用于导入选择界面）
     QList<QStandardItem*> m_importedIedItems;
 
+    // SCD 解析后的完整 IED 数据（用于写入数据库 ied / point 表）
+    QVector<IEDInfo> m_parsedIedData;
+
     // 当前工程 ID
     int m_currentProjectId = 0;
 
     // SCD 导入过程中收集的工程元数据（用于写入数据库 project 表）
     QString m_importedSubstationDesc;
     QStringList m_importedManufacturers;
+
+    // SCD 校验结果
+    QVector<ScdValidationItem> m_importedValidationItems;
+
+    // SCD 导入内部流程
+    void onScdImportFinished(bool ok, const QString &err,
+                             const QString &filePath,
+                             QProgressDialog *progress, QThread *thread);
+    void cleanupScdImport();
 };

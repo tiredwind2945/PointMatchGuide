@@ -37,10 +37,10 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion(version_str);
 
     // 初始化数据库
-    QString dbPath = QCoreApplication::applicationDirPath() + "/users.db";
+    QString dbPath = QCoreApplication::applicationDirPath() + "/pointmatchguide.db";
     if (!QFile::exists(dbPath)) {
         // 从资源文件复制模板数据库
-        if (!QFile::copy(":/resources/users.db", dbPath)) {
+        if (!QFile::copy(":/database/pointmatchguide.db", dbPath)) {
             QMessageBox::critical(nullptr, "数据库错误", "无法创建用户数据库文件。");
             return 1;
         }
@@ -73,7 +73,12 @@ int main(int argc, char *argv[])
     if (pmDlg.exec() == QDialog::Accepted) {
         int id = pmDlg.selectedProjectId();
         if (id > 0) {
-            w.loadProjectContext(pmDlg.selectedProject());
+            ProjectInfo proj = pmDlg.selectedProject();
+            w.loadProjectContext(proj);
+            // 如果新建工程时选了SCD文件，触发导入
+            if (!proj.scdPath.isEmpty()) {
+                w.startScdImport(proj.scdPath);
+            }
         }
     }
 

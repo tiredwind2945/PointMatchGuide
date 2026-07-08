@@ -188,6 +188,9 @@ void MainWindow::initPage1()
     });
 
     connect(ui->btn_importSCD, &QPushButton::clicked, this, [=](){
+        // 确定要解析的 SCD 文件路径
+        QString scdFileToParse;
+
         // 未打开工程时，弹出新建工程对话框
         if (m_currentProjectId == 0) {
             ProjectEditDialog dlg(this);
@@ -197,7 +200,8 @@ void MainWindow::initPage1()
                 if (id > 0) {
                     proj.id = id;
                     loadProjectContext(proj);
-                    // 继续执行后面的 SCD 导入流程
+                    // 如果用户在对话框中选了SCD文件，直接用它
+                    scdFileToParse = proj.scdPath;
                 } else {
                     QMessageBox::warning(this, "错误", "保存工程失败（站名可能重复）");
                     return;
@@ -207,193 +211,28 @@ void MainWindow::initPage1()
             }
         }
 
-        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-        QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择SCD文件"), lastDir, "SCD文件(*.scd *.SCD)");
-        if(!QFileInfo(selectedFile).isFile()){
-            // QMessageBox::warning(this, "提示", "请选择有效的SCD文件！");
-            ui->lbl_isimport_scd->setText("未导入SCD文件");
-            ui->lbl_isimport_scd->setToolTip("");
-            return;
+        // 还没有 SCD 文件路径（已有工程但未选SCD），弹窗选择
+        if (scdFileToParse.isEmpty()) {
+            qDebug() << "=== scdFileToParse is empty, opening file dialog";
+            QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+            scdFileToParse = QFileDialog::getOpenFileName(this, tr("选择SCD文件"), lastDir, "SCD文件(*.scd *.SCD)");
+            qDebug() << "=== scdFileToParse after dialog:" << scdFileToParse;
+            if (!QFileInfo(scdFileToParse).isFile()) {
+                ui->lbl_isimport_scd->setText("未导入SCD文件");
+                ui->lbl_isimport_scd->setToolTip("");
+                return;
+            }
         }
 
-        if (!ScdParser::isValidFile(selectedFile)) {
+        if (!ScdParser::isValidFile(scdFileToParse)) {
             QMessageBox::warning(this, "提示", "选择的文件不是规范的SCD文件！");
             return;
         }
 
-        m_selected_SCDFile = selectedFile;
+        m_selected_SCDFile = scdFileToParse;
 
-        // 1. 创建进度框
-        QProgressDialog *progress = new QProgressDialog("正在加载SCD文件...", QString(), 0, 0, this);
-        progress->setWindowModality(Qt::WindowModal);
-        progress->setCancelButton(nullptr);   // 不允许取消
-        progress->setMinimumDuration(0);
-        progress->show();
-
-        // 2.创建线程
-        QThread *thread = new QThread(this);
-        ScdWorker* worker = new ScdWorker(selectedFile);
-        worker->moveToThread(thread);
-
-        // 清空上一次导入过程中暂存的数据
-        m_importedIedItems.clear();
-        m_importedSubstationDesc.clear();
-        m_importedManufacturers.clear();
-
-        // 3. 线程启动
-        connect(thread, &QThread::started, worker, &ScdWorker::process);
-
-        // 4. 更新提示文字
-        connect(worker, &ScdWorker::progressText, progress, &QProgressDialog::setLabelText);
-
-        // 5. 数据处理（在工作线程中解析完成后，通过信号把 IED 逐个抛回主线程，这里先暂存，等待用户选择）
-        connect(worker, &ScdWorker::appendIED, this, [=](QStandardItem *tree_item) {
-            m_importedIedItems.append(tree_item);
-        });
-        connect(worker, &ScdWorker::sendSubstationName, this, [=](const QString &name) {
-            // 获取厂站名
-            ui->lbl_substation->setText(name);
-        });
-        // 收集工程元数据（用于写入数据库 project 表）
-        connect(worker, &ScdWorker::substationReady, this, [=](const QString &name, const QString &desc) {
-            Q_UNUSED(name);
-            m_importedSubstationDesc = desc;
-        });
-        connect(worker, &ScdWorker::iedManufacturers, this, [=](const QStringList &manufacturers) {
-            m_importedManufacturers = manufacturers;
-        });
-
-        // 校验结果暂存（在 finished 中统一显示）
-        QVector<ScdValidationItem> validationItems;
-        connect(worker, &ScdWorker::validationResult, this, [&](QVector<ScdValidationItem> items) {
-            validationItems = items;
-        });
-
-        // 6. 完成处理
-        connect(worker, &ScdWorker::finished, this, [=](bool ok, const QString& err) {
-            progress->close();
-            if (ok) {
-                ui->lbl_isimport_scd->setText("当前已导入");
-                ui->lbl_isimport_scd->setToolTip(selectedFile);
-
-                // 显示校验结果摘要
-                if (!validationItems.isEmpty()) {
-                    int errors = 0, warnings = 0, infos = 0;
-                    QStringList errorMsgs, warnMsgs, infoMsgs;
-                    for (const auto &v : validationItems) {
-                        if (v.severity == ScdValidationItem::Error)   { errors++; errorMsgs.append(v.message); }
-                        else if (v.severity == ScdValidationItem::Warning) { warnings++; warnMsgs.append(v.message); }
-                        else { infos++; infoMsgs.append(v.message); }
-                    }
-
-                    QString summary;
-                    summary += QString("SCD 文件解析完成，共 %1 条校验结果：\n\n").arg(validationItems.size());
-
-                    if (infoMsgs.size() > 0)
-                        summary += "ℹ️ 信息 (" + QString::number(infoMsgs.size()) + "条):\n  " + infoMsgs.join("\n  ") + "\n\n";
-                    if (warnMsgs.size() > 0)
-                        summary += "⚠️ 警告 (" + QString::number(warnMsgs.size()) + "条):\n  " + warnMsgs.join("\n  ") + "\n\n";
-                    if (errorMsgs.size() > 0)
-                        summary += "❌ 错误 (" + QString::number(errorMsgs.size()) + "条):\n  " + errorMsgs.join("\n  ") + "\n\n";
-
-                    summary += "是否继续导入？";
-                    auto ret = QMessageBox::question(this, "SCD 校验结果", summary,
-                                                     QMessageBox::Yes | QMessageBox::No);
-                    if (ret == QMessageBox::No) {
-                        // 用户取消导入
-                        ui->lbl_isimport_scd->setText("未导入SCD文件");
-                        ui->lbl_isimport_scd->setToolTip("");
-                        m_selected_SCDFile.clear();
-                        // 清理 IED 列表
-                        for (QStandardItem *item : qAsConst(m_importedIedItems))
-                            delete item;
-                        m_importedIedItems.clear();
-                        m_importedSubstationDesc.clear();
-                        m_importedManufacturers.clear();
-                        progress->close();
-                        thread->quit();
-                        return;
-                    }
-                }
-
-                QFileInfo info(selectedFile);
-                QSettings().setValue("LastOpenDir", info.absolutePath());
-
-                // 弹出 IED 选择界面，由用户决定导入哪些 IED
-                if (!m_importedIedItems.isEmpty()) {
-                    Page_ImportSCD dlg(m_importedIedItems, this);
-                    if (dlg.exec() == QDialog::Accepted) {
-                        QList<QStandardItem*> selected = dlg.selectedItems();
-                        QSet<QStandardItem*> selectedSet(selected.begin(), selected.end());
-
-                        // 把选中的 IED 添加到 61850 页面
-                        for (QStandardItem *item : selected) {
-                            if (item) {
-                                m_page61850->addIEDTreeItem(item);
-                            }
-                        }
-
-                        // 未被选中的 IED 手动释放
-                        for (QStandardItem *item : qAsConst(m_importedIedItems)) {
-                            if (item && !selectedSet.contains(item)) {
-                                delete item;
-                            }
-                        }
-                    } else {
-                        // 取消导入，则释放所有暂存 IED
-                        for (QStandardItem *item : qAsConst(m_importedIedItems)) {
-                            delete item;
-                        }
-                    }
-                    m_importedIedItems.clear();
-                }
-
-                // 根据最终导入的 IED 更新 61850 页面 SCD 信息
-                m_page61850->setSCDInfo(selectedFile);
-
-                // 保存工程元数据与文件路径到 project 表
-                {
-                    ProjectInfo proj;
-                    proj.name         = ui->lbl_substation->text();
-                    proj.stationName  = ui->lbl_substation->text();
-                    proj.voltageLevel = detectVoltageLevelFromFileName(m_selected_SCDFile);
-                    proj.description  = m_importedSubstationDesc;
-                    proj.manufacturer = m_importedManufacturers.join("; ");
-                    proj.scdPath      = m_selected_SCDFile;
-                    proj.cimePath     = m_selected_CIMEFile;
-                    proj.excelPath    = m_selected_ExcelFile;
-                    proj.rcdPath      = m_selected_RCDFile;
-                    int projectId = DBManager::instance().saveProject(proj);
-                    if (projectId > 0) {
-                        qDebug() << "Project saved with id:" << projectId
-                                 << "station:" << proj.stationName;
-                    }
-                }
-
-                // 给netbridge发送scd路径，让其去解析
-                QJsonObject json;
-                json["filePath"] = selectedFile;
-                m_client->publish(TopicParseScd, json);
-            }
-
-            // 如果解析失败，同样需要清理暂存的数据
-            if (!ok && !m_importedIedItems.isEmpty()) {
-                for (QStandardItem *item : qAsConst(m_importedIedItems)) {
-                    delete item;
-                }
-                m_importedIedItems.clear();
-                m_importedSubstationDesc.clear();
-                m_importedManufacturers.clear();
-            }
-
-            thread->quit();
-        });
-
-        // 6. 自动释放
-        connect(worker, &ScdWorker::finished, worker, &QObject::deleteLater);
-        connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-
-        thread->start();
+        // 启动 SCD 解析与导入
+        startScdImport(scdFileToParse);
     });
 
     connect(ui->btn_importRCD, &QPushButton::clicked, this, [=](){
@@ -1761,6 +1600,229 @@ void MainWindow::loadProjectContext(const ProjectInfo &proj)
     }
 
     qDebug() << "Project loaded:" << proj.id << proj.name;
+}
+
+// ============================================================================
+// SCD 解析与导入（在工作线程中解析，完成后写库）
+// ============================================================================
+void MainWindow::startScdImport(const QString &filePath)
+{
+    qDebug() << "=== startScdImport called, filePath:" << filePath;
+
+    // 注册跨线程信号需要的元类型
+    static bool registered = false;
+    if (!registered) {
+        qRegisterMetaType<QVector<IEDInfo>>("QVector<IEDInfo>");
+        qRegisterMetaType<QVector<ScdValidationItem>>("QVector<ScdValidationItem>");
+        registered = true;
+    }
+
+    // 清空上一次导入过程中暂存的数据
+    m_importedIedItems.clear();
+    m_importedSubstationDesc.clear();
+    m_importedManufacturers.clear();
+    m_parsedIedData.clear();
+    m_importedValidationItems.clear();
+
+    // 进度框
+    QProgressDialog *progress = new QProgressDialog("正在加载SCD文件...", QString(), 0, 0, this);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->show();
+
+    // 创建工作线程
+    QThread *thread = new QThread(this);
+    ScdWorker *worker = new ScdWorker(filePath);
+    worker->moveToThread(thread);
+
+    connect(thread, &QThread::started, worker, &ScdWorker::process);
+    connect(worker, &ScdWorker::progressText, progress, &QProgressDialog::setLabelText);
+
+    // 暂存 IED 树节点
+    connect(worker, &ScdWorker::appendIED, this, [=](QStandardItem *item) {
+        m_importedIedItems.append(item);
+    });
+    // 厂站名
+    connect(worker, &ScdWorker::sendSubstationName, this, [=](const QString &name) {
+        ui->lbl_substation->setText(name);
+    });
+    // 工程元数据
+    connect(worker, &ScdWorker::substationReady, this, [=](const QString &name, const QString &desc) {
+        Q_UNUSED(name);
+        m_importedSubstationDesc = desc;
+    });
+    connect(worker, &ScdWorker::iedManufacturers, this, [=](const QStringList &manufacturers) {
+        m_importedManufacturers = manufacturers;
+    });
+    // 完整 IED 数据（用于写 ied / point 表）
+    connect(worker, &ScdWorker::iedDataParsed, this, [=](const QVector<IEDInfo> &iedList) {
+        m_parsedIedData = iedList;
+    });
+    // 校验结果
+    connect(worker, &ScdWorker::validationResult, this, [=](const QVector<ScdValidationItem> &items) {
+        m_importedValidationItems = items;
+    });
+
+    // 解析完成
+    connect(worker, &ScdWorker::finished, this, [=](bool ok, const QString &err) {
+        onScdImportFinished(ok, err, filePath, progress, thread);
+    });
+
+    // 自动释放
+    connect(worker, &ScdWorker::finished, worker, &QObject::deleteLater);
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+
+    thread->start();
+    qDebug() << "=== startScdImport: thread started";
+}
+
+void MainWindow::onScdImportFinished(bool ok, const QString &err,
+                                      const QString &filePath,
+                                      QProgressDialog *progress, QThread *thread)
+{
+    qDebug() << "=== onScdImportFinished called, ok:" << ok << "err:" << err;
+    progress->close();
+    if (ok) {
+        ui->lbl_isimport_scd->setText("当前已导入");
+        ui->lbl_isimport_scd->setToolTip(filePath);
+
+        // 显示校验结果
+        if (!m_importedValidationItems.isEmpty()) {
+            int errors = 0, warnings = 0;
+            for (const auto &v : qAsConst(m_importedValidationItems)) {
+                if (v.severity == ScdValidationItem::Error)   errors++;
+                else if (v.severity == ScdValidationItem::Warning) warnings++;
+            }
+            if (errors > 0 || warnings > 0) {
+                QString msg;
+                if (errors > 0) msg += QString("❌ %1 个错误\n").arg(errors);
+                if (warnings > 0) msg += QString("⚠️ %1 个警告\n").arg(warnings);
+                QMessageBox::information(this, "SCD 校验结果", msg);
+            }
+        }
+
+        QFileInfo info(filePath);
+        QSettings().setValue("LastOpenDir", info.absolutePath());
+
+        // 保存工程元数据到 project 表
+        int projectId = -1;
+        {
+            ProjectInfo proj;
+            proj.name         = ui->lbl_substation->text();
+            proj.stationName  = ui->lbl_substation->text();
+            proj.voltageLevel = detectVoltageLevelFromFileName(m_selected_SCDFile);
+            proj.description  = m_importedSubstationDesc;
+            proj.manufacturer = m_importedManufacturers.join("; ");
+            proj.scdPath      = m_selected_SCDFile;
+            proj.cimePath     = m_selected_CIMEFile;
+            proj.excelPath    = m_selected_ExcelFile;
+            proj.rcdPath      = m_selected_RCDFile;
+            projectId = DBManager::instance().saveProject(proj);
+            qDebug() << "=== second saveProject returned:" << projectId;
+            if (projectId > 0) {
+                qDebug() << "Project saved with id:" << projectId
+                         << "station:" << proj.stationName;
+                m_currentProjectId = projectId;
+            } else {
+                qDebug() << "=== second saveProject FAILED";
+            }
+        }
+
+        // 弹出 IED 选择界面
+        QSet<QString> selectedIedNames;
+        if (!m_importedIedItems.isEmpty()) {
+            Page_ImportSCD dlg(m_importedIedItems, this);
+            if (dlg.exec() == QDialog::Accepted) {
+                QList<QStandardItem*> selected = dlg.selectedItems();
+                QSet<QStandardItem*> selectedSet(selected.begin(), selected.end());
+
+                for (QStandardItem *item : selected) {
+                    if (item) {
+                        m_page61850->addIEDTreeItem(item);
+                        selectedIedNames.insert(item->text());
+                    }
+                }
+                for (QStandardItem *item : qAsConst(m_importedIedItems)) {
+                    if (item && !selectedSet.contains(item))
+                        delete item;
+                }
+            } else {
+                for (QStandardItem *item : qAsConst(m_importedIedItems))
+                    delete item;
+            }
+            m_importedIedItems.clear();
+        }
+
+        // 将选中的 IED 及点位写入数据库
+        qDebug() << "=== IED save check: projectId =" << projectId
+                 << "selectedIedNames.size =" << selectedIedNames.size()
+                 << "m_parsedIedData.size =" << m_parsedIedData.size();
+        if (projectId > 0 && !selectedIedNames.isEmpty()) {
+            for (const IEDInfo &ied : qAsConst(m_parsedIedData)) {
+                if (!selectedIedNames.contains(ied.name))
+                    continue;
+
+                QString apName, apIp;
+                if (!ied.accessPoints.isEmpty()) {
+                    apName = ied.accessPoints.first().name;
+                    apIp   = ied.accessPoints.first().ip;
+                }
+
+                int iedId = DBManager::instance().saveIED(
+                    projectId, ied.name, ied.manufacturer,
+                    ied.desc, apName, apIp);
+                if (iedId < 0) {
+                    qWarning() << "Failed to save IED:" << ied.name;
+                    continue;
+                }
+
+                for (const Point &pt : ied.points) {
+                    int pointType = 0;
+                    if (pt.fc == "ST")       pointType = 1;
+                    else if (pt.fc == "MX")  pointType = 2;
+                    else if (pt.fc == "CO")  pointType = 3;
+                    else if (pt.fc == "SP")  pointType = 4;
+
+                    DBManager::instance().savePoint(
+                        projectId, iedId,
+                        pt.doName, pt.desc, pointType, pt.fc,
+                        pt.ldInst, pt.lnClass, pt.lnInst,
+                        pt.doName, pt.daName, pt.reference);
+                }
+                qDebug() << "Saved IED:" << ied.name
+                         << "points:" << ied.points.size();
+            }
+            m_parsedIedData.clear();
+        }
+
+        m_page61850->setSCDInfo(filePath);
+
+        QJsonObject json;
+        json["filePath"] = filePath;
+        m_client->publish(TopicParseScd, json);
+    }
+
+    if (!ok) {
+        QMessageBox::warning(this, "SCD导入失败", err.isEmpty() ? "SCD解析失败，请检查文件格式" : err);
+        cleanupScdImport();
+    }
+
+    thread->quit();
+    qDebug() << "=== SCD import finished, ok:" << ok;
+}
+
+void MainWindow::cleanupScdImport()
+{
+    if (!m_importedIedItems.isEmpty()) {
+        for (QStandardItem *item : qAsConst(m_importedIedItems))
+            delete item;
+        m_importedIedItems.clear();
+    }
+    m_importedSubstationDesc.clear();
+    m_importedManufacturers.clear();
+    m_parsedIedData.clear();
+    m_importedValidationItems.clear();
 }
 
 // 从 SCD 文件名中提取电压等级（如 35kV、110kV、220kV 等）

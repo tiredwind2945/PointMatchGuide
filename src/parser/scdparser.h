@@ -103,6 +103,9 @@ struct ScdValidationItem {
     QString message;
 };
 
+Q_DECLARE_METATYPE(QVector<IEDInfo>)
+Q_DECLARE_METATYPE(QVector<ScdValidationItem>)
+
 class ScdParser
 {
 public:

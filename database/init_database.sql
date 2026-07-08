@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS project
     -- 电压等级
     voltage_level       TEXT,
 
+    -- 厂商（从各 IED 的 manufacturer 合并去重）
+    manufacturer        TEXT,
+
     -- 工程描述
     description         TEXT,
 

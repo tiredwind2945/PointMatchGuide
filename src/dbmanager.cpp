@@ -4,6 +4,7 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QCoreApplication>
 
 DBManager& DBManager::instance()
@@ -42,6 +43,12 @@ bool DBManager::init(const QString &dbPath)
         QSqlQuery q(m_db);
         q.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_project_name ON project(name)");
     }
+    // 兼容旧库：为已有 project 表补充 manufacturer 列
+    {
+        QSqlQuery q(m_db);
+        q.exec("ALTER TABLE project ADD COLUMN manufacturer TEXT");
+        // 忽略错误（列已存在时 ALTER 会报错，不影响运行）
+    }
     seedSampleUsers();
     m_initialized = true;
     return true;
@@ -57,69 +64,30 @@ void DBManager::close()
 
 void DBManager::createTables()
 {
-    QSqlQuery query(m_db);
-
-    const QString sqlUsers = R"(
-        CREATE TABLE IF NOT EXISTS users (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            username    TEXT NOT NULL UNIQUE,
-            password    TEXT NOT NULL,
-            role        TEXT NOT NULL DEFAULT 'operator',
-            created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
-        )
-    )";
-    if (!query.exec(sqlUsers)) {
-        qCritical() << "Create users table failed:" << query.lastError().text();
+    // 从资源加载 init_database.sql 执行建表
+    QFile sqlFile(":/database/init_database.sql");
+    if (!sqlFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        qCritical() << "Cannot open init_database.sql resource";
+        return;
     }
 
-    // ---- project 表（工程元数据）----
-    const QString sqlProject = R"(
-        CREATE TABLE IF NOT EXISTS project (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            name            TEXT NOT NULL UNIQUE,
-            station_name    TEXT NOT NULL,
-            voltage_level   TEXT,
-            manufacturer    TEXT,
-            description     TEXT,
-            scd_path        TEXT NOT NULL,
-            rcd_path        TEXT,
-            cime_path       TEXT,
-            point_table_path TEXT,
-            create_time     DATETIME DEFAULT CURRENT_TIMESTAMP,
-            update_time     DATETIME DEFAULT CURRENT_TIMESTAMP
-        )
-    )";
-    if (!query.exec(sqlProject)) {
-        qCritical() << "Create project table failed:" << query.lastError().text();
-    }
+    QString sql = sqlFile.readAll();
+    sqlFile.close();
 
-    // ---- communication_config 表（通信配置）----
-    const QString sqlComm = R"(
-        CREATE TABLE IF NOT EXISTS communication_config (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            project_id      INTEGER NOT NULL UNIQUE,
+    // 按 ; 分割逐条执行
+    const QStringList statements = sql.split(';', Qt::SkipEmptyParts);
+    for (const QString &stmt : statements) {
+        QString trimmed = stmt.trimmed();
+        if (trimmed.isEmpty() || trimmed.startsWith("--"))
+            continue;
 
-            master_protocol     INTEGER DEFAULT 1,
-            master_local_ip     TEXT,
-            master_local_port   INTEGER,
-            master_remote_ip    TEXT,
-            master_remote_port  INTEGER,
-
-            device_protocol     INTEGER DEFAULT 2,
-            device_local_ip     TEXT,
-            device_local_port   INTEGER,
-            device_remote_ip    TEXT,
-            device_remote_port  INTEGER,
-
-            monitor_ip      TEXT,
-
-            update_time     DATETIME DEFAULT CURRENT_TIMESTAMP,
-
-            FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
-        )
-    )";
-    if (!query.exec(sqlComm)) {
-        qCritical() << "Create communication_config table failed:" << query.lastError().text();
+        QSqlQuery query(m_db);
+        if (!query.exec(trimmed)) {
+            // PRAGMA foreign_keys 可能已设置，跳过错误
+            if (!trimmed.startsWith("PRAGMA", Qt::CaseInsensitive))
+                qWarning() << "SQL exec failed:" << query.lastError().text()
+                           << "\n  SQL:" << trimmed.left(80);
+        }
     }
 }
 
@@ -262,16 +230,21 @@ int DBManager::saveProject(const ProjectInfo &proj)
     if (query.numRowsAffected() > 0) {
         // 尝试取 lastInsertId（仅 INSERT 有效）
         QVariant lastId = query.lastInsertId();
-        if (lastId.isValid() && lastId.toLongLong() > 0)
+        if (lastId.isValid() && lastId.toLongLong() > 0) {
+            qDebug() << "=== saveProject via lastInsertId:" << lastId.toInt();
             return lastId.toInt();
+        }
     }
 
-    // fallback: 按站名查 ID
+    // fallback: 按工程名查 ID
     query.prepare("SELECT id FROM project WHERE name = ?");
-    query.addBindValue(proj.stationName);
-    if (query.exec() && query.next())
+    query.addBindValue(proj.name);
+    if (query.exec() && query.next()) {
+        qDebug() << "=== saveProject via fallback:" << query.value(0).toInt();
         return query.value(0).toInt();
+    }
 
+    qDebug() << "=== saveProject return -1 (all methods failed)";
     return -1;
 }
 
@@ -474,5 +447,65 @@ bool DBManager::deleteProject(int projectId)
         return false;
     }
     // 外键 ON DELETE CASCADE 会自动清理 communication_config
+    return true;
+}
+
+int DBManager::saveIED(int projectId, const QString &name,
+                       const QString &manufacturer, const QString &description,
+                       const QString &accessPoint, const QString &ip)
+{
+    QSqlQuery query(m_db);
+    query.prepare(R"(
+        INSERT INTO ied (project_id, name, description, manufacturer, access_point, ip)
+        VALUES (?, ?, ?, ?, ?, ?)
+    )");
+    query.addBindValue(projectId);
+    query.addBindValue(name);
+    query.addBindValue(description);
+    query.addBindValue(manufacturer);
+    query.addBindValue(accessPoint);
+    query.addBindValue(ip);
+
+    if (!query.exec()) {
+        qWarning() << "Save IED failed:" << query.lastError().text();
+        qDebug() << "=== saveIED params: projectId=" << projectId
+                 << "name=" << name << "manufacturer=" << manufacturer;
+        return -1;
+    }
+    int id = query.lastInsertId().toInt();
+    qDebug() << "=== saveIED success: id=" << id << "name=" << name;
+    return id;
+}
+
+bool DBManager::savePoint(int projectId, int iedId,
+                          const QString &name, const QString &description,
+                          int pointType, const QString &fc,
+                          const QString &ldInst, const QString &lnClass,
+                          const QString &lnInst, const QString &doName,
+                          const QString &daName, const QString &reference)
+{
+    QSqlQuery query(m_db);
+    query.prepare(R"(
+        INSERT INTO point (project_id, ied_id, name, description, point_type, fc,
+                           ld_inst, ln_class, ln_inst, do_name, da_name, reference)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    )");
+    query.addBindValue(projectId);
+    query.addBindValue(iedId);
+    query.addBindValue(name);
+    query.addBindValue(description);
+    query.addBindValue(pointType);
+    query.addBindValue(fc);
+    query.addBindValue(ldInst);
+    query.addBindValue(lnClass);
+    query.addBindValue(lnInst);
+    query.addBindValue(doName);
+    query.addBindValue(daName);
+    query.addBindValue(reference);
+
+    if (!query.exec()) {
+        qWarning() << "Save point failed:" << query.lastError().text();
+        return false;
+    }
     return true;
 }

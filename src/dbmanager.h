@@ -75,6 +75,19 @@ public:
     QVector<ProjectInfo> getAllProjects();                  // 获取全部工程列表
     bool deleteProject(int projectId);                      // 删除工程
 
+    // ---- ied 表操作 ----
+    int  saveIED(int projectId, const QString &name,
+                 const QString &manufacturer, const QString &description,
+                 const QString &accessPoint, const QString &ip);
+
+    // ---- point 表操作 ----
+    bool savePoint(int projectId, int iedId,
+                   const QString &name, const QString &description,
+                   int pointType, const QString &fc,
+                   const QString &ldInst, const QString &lnClass,
+                   const QString &lnInst, const QString &doName,
+                   const QString &daName, const QString &reference);
+
 private:
     DBManager() = default;
     ~DBManager();
