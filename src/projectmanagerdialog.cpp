@@ -191,6 +191,9 @@ void ProjectManagerDialog::onContextMenu(const QPoint &pos)
     QMenu menu(this);
     QAction *actEdit = menu.addAction("编辑工程详情");
     connect(actEdit, &QAction::triggered, this, &ProjectManagerDialog::onEditProject);
+    menu.addSeparator();
+    QAction *actDelete = menu.addAction("删除工程");
+    connect(actDelete, &QAction::triggered, this, &ProjectManagerDialog::onDeleteProject);
     menu.exec(ui->project_list->mapToGlobal(pos));
 }
 
