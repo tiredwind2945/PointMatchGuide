@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
+#include "appconfig.h"
 #include "logindialog.h"
 #include "projectmanagerdialog.h"
 
@@ -35,6 +36,9 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(app_name);
     QCoreApplication::setOrganizationName("Wiscom System");
     QCoreApplication::setApplicationVersion(version_str);
+
+    // 初始化软件配置目录
+    AppConfig::instance().init();
 
     // 初始化数据库
     // 模板库路径（Qt 资源文件，仅用于首次复制）

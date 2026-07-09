@@ -12,6 +12,10 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../../dep/lib)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# MSVC 下将源文件编码统一为 UTF-8（解决中文注释/字符串乱码）
+if(MSVC)
+    add_compile_options("/utf-8")
+endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)	# # 导出编译数据库，供 clangd、AI、静态分析工具使用
 set(CMAKE_INCLUDE_CURRENT_DIR ON)   	# 让 moc/uic 能找到当前目录头文件
 # 设置Qt的moc/uic/rcc文件自动输出
@@ -43,6 +47,8 @@ set(SRC_FILES
     usermanagerdialog.cpp
     projectmanagerdialog.cpp
     projecteditdialog.cpp
+    projectmanager.cpp
+    include/appconfig.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h

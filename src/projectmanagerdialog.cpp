@@ -1,6 +1,8 @@
 #include "projectmanagerdialog.h"
 #include "ui_projectmanagerdialog.h"
 #include "projecteditdialog.h"
+#include "appconfig.h"
+#include "projectmanager.h"
 
 #include <cstdlib>
 #include <QFile>
@@ -144,12 +146,14 @@ void ProjectManagerDialog::onNewProject()
         ProjectInfo p = dlg.projectInfo();
         int id = DBManager::instance().saveProject(p);
         if (id > 0) {
-            // 如果对话框中有 SCD 文件，同步写入 project_file 表
+            // 如果对话框中有 SCD 文件，复制到工程目录
             QString scdPath = dlg.scdFilePath();
             if (!scdPath.isEmpty()) {
-                DBManager::instance().saveProjectFile(
-                    id, 1 /* SCD */, "1.0",
-                    QFileInfo(scdPath).fileName(), scdPath);
+                ProjectManager &pm = ProjectManager::instance();
+                QString projDir = AppConfig::instance().defaultProjectsDir() + p.name + "/";
+                pm.setProjectDir(projDir);
+                pm.ensureSubDir("files/scd");
+                pm.importFile(scdPath, ProjectManager::FT_SCD, id);
             }
             refreshProjectList();
             for (int i = 0; i < m_projects.size(); ++i) {
@@ -219,12 +223,14 @@ void ProjectManagerDialog::onEditProject()
     if (dlg.exec() == QDialog::Accepted) {
         ProjectInfo p = dlg.projectInfo();
         if (DBManager::instance().saveProject(p) > 0) {
-            // 编辑时如果换了 SCD 文件，更新 project_file 表
+            // 编辑时如果换了 SCD 文件，复制到工程目录
             QString scdPath = dlg.scdFilePath();
             if (!scdPath.isEmpty()) {
-                DBManager::instance().saveProjectFile(
-                    p.id, 1 /* SCD */, "1.0",
-                    QFileInfo(scdPath).fileName(), scdPath);
+                ProjectManager &pm = ProjectManager::instance();
+                QString projDir = AppConfig::instance().defaultProjectsDir() + p.name + "/";
+                pm.setProjectDir(projDir);
+                pm.ensureSubDir("files/scd");
+                pm.importFile(scdPath, ProjectManager::FT_SCD, p.id);
             }
             refreshProjectList();
             for (int i = 0; i < m_projects.size(); ++i) {

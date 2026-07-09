@@ -8,6 +8,8 @@
 #include "powerdictmanager.h"
 #include "powerpointenginepro.h"
 #include "dbmanager.h"
+#include "appconfig.h"
+#include "projectmanager.h"
 #include "usermanagerdialog.h"
 #include "./delegate/flowalarmdelegate.h"
 #include "cimeparser.h"
@@ -138,17 +140,23 @@ void MainWindow::initPage1()
             return;
         }
 
-        m_selected_ExcelFile = selectedFile;
-        ui->lbl_isimport_excel->setText("当前已导入");
-        {
-            ProjectInfo proj = DBManager::instance().loadProjectByStation(ui->lbl_substation->text());
-            if (proj.id > 0) {
-                DBManager::instance().saveProjectFile(
-                    proj.id, 4 /* 主站点表 */, "1.0",
-                    QFileInfo(selectedFile).fileName(), selectedFile);
-            }
+        // 复制文件到工程目录
+        QString copiedFile = selectedFile;
+        if (m_currentProjectId > 0) {
+            ProjectManager &pm = ProjectManager::instance();
+            ProjectInfo curProj = DBManager::instance().loadProject(m_currentProjectId);
+            pm.setProjectDir(AppConfig::instance().defaultProjectsDir() + curProj.name + "/");
+            pm.ensureSubDir("files/point");
+
+            QString destPath;
+            int fid = pm.importFile(selectedFile, ProjectManager::FT_POINT,
+                                    m_currentProjectId, &destPath);
+            if (fid > 0 && !destPath.isEmpty())
+                copiedFile = destPath;
         }
-        ui->lbl_isimport_excel->setToolTip(selectedFile);
+        m_selected_ExcelFile = copiedFile;
+        ui->lbl_isimport_excel->setText("当前已导入");
+        ui->lbl_isimport_excel->setToolTip(copiedFile);
         QMessageBox::information(this, "提示", "EXCEL文件导入成功！");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
@@ -167,17 +175,23 @@ void MainWindow::initPage1()
             return;
         }
 
-        m_selected_CIMEFile = selectedFile;
-        ui->lbl_isimport_cime->setText("当前已导入");
-        {
-            ProjectInfo proj = DBManager::instance().loadProjectByStation(ui->lbl_substation->text());
-            if (proj.id > 0) {
-                DBManager::instance().saveProjectFile(
-                    proj.id, 3 /* CIME */, "1.0",
-                    QFileInfo(selectedFile).fileName(), selectedFile);
-            }
+        // 复制文件到工程目录
+        QString copiedFile = selectedFile;
+        if (m_currentProjectId > 0) {
+            ProjectManager &pm = ProjectManager::instance();
+            ProjectInfo curProj = DBManager::instance().loadProject(m_currentProjectId);
+            pm.setProjectDir(AppConfig::instance().defaultProjectsDir() + curProj.name + "/");
+            pm.ensureSubDir("files/cime");
+
+            QString destPath;
+            int fid = pm.importFile(selectedFile, ProjectManager::FT_CIME,
+                                    m_currentProjectId, &destPath);
+            if (fid > 0 && !destPath.isEmpty())
+                copiedFile = destPath;
         }
-        ui->lbl_isimport_cime->setToolTip(selectedFile);
+        m_selected_CIMEFile = copiedFile;
+        ui->lbl_isimport_cime->setText("当前已导入");
+        ui->lbl_isimport_cime->setToolTip(copiedFile);
         QMessageBox::information(this, "提示", "CIME文件导入成功！");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
@@ -218,12 +232,8 @@ void MainWindow::initPage1()
             if (!QFileInfo(scdFileToParse).isFile())
                 return;
 
-            // 清除旧数据并更新工程文件记录
+            // 清除旧 IED/Point 数据（新文件稍后复制+解析）
             DBManager::instance().deleteProjectIEDs(m_currentProjectId);
-            DBManager::instance().saveProjectFile(
-                m_currentProjectId, 1 /* SCD */, "1.0",
-                QFileInfo(scdFileToParse).fileName(), scdFileToParse);
-            m_selected_SCDFile = scdFileToParse;
 
             // 更新界面（保留原有的工程名不变）
             QFileInfo info(scdFileToParse);
@@ -246,7 +256,31 @@ void MainWindow::initPage1()
             return;
         }
 
-        m_selected_SCDFile = scdFileToParse;
+        // 复制文件到工程目录（仅当有当前工程时）
+        if (m_currentProjectId > 0) {
+            ProjectManager &pm = ProjectManager::instance();
+            // 设置工程目录为 <defaultProjectsDir>/<projectName>/
+            ProjectInfo curProj = DBManager::instance().loadProject(m_currentProjectId);
+            QString projDir = AppConfig::instance().defaultProjectsDir()
+                              + curProj.name + "/";
+            pm.setProjectDir(projDir);
+            // 确保子目录存在
+            pm.ensureSubDir("files/scd");
+
+            QString copiedPath;
+            int fileId = pm.importFile(scdFileToParse, ProjectManager::FT_SCD,
+                                       m_currentProjectId, &copiedPath);
+            if (fileId > 0 && !copiedPath.isEmpty()) {
+                qDebug() << "SCD copied to project:" << copiedPath << "fileId:" << fileId;
+                m_selected_SCDFile = copiedPath;
+                scdFileToParse = copiedPath;
+            } else {
+                qWarning() << "Failed to copy SCD to project, using original path";
+                m_selected_SCDFile = scdFileToParse;
+            }
+        } else {
+            m_selected_SCDFile = scdFileToParse;
+        }
 
         // 启动 SCD 解析与导入
         startScdImport(scdFileToParse);
@@ -271,18 +305,24 @@ void MainWindow::initPage1()
             return;
         }
 
-        m_selected_RCDFile = selectedFile;
+        // 复制文件到工程目录
+        QString copiedFile = selectedFile;
+        if (m_currentProjectId > 0) {
+            ProjectManager &pm = ProjectManager::instance();
+            ProjectInfo curProj = DBManager::instance().loadProject(m_currentProjectId);
+            pm.setProjectDir(AppConfig::instance().defaultProjectsDir() + curProj.name + "/");
+            pm.ensureSubDir("files/rcd");
+
+            QString destPath;
+            int fid = pm.importFile(selectedFile, ProjectManager::FT_RCD,
+                                    m_currentProjectId, &destPath);
+            if (fid > 0 && !destPath.isEmpty())
+                copiedFile = destPath;
+        }
+        m_selected_RCDFile = copiedFile;
         this->refreshSimuTable();
         ui->lbl_isimport_rcd->setText("当前已导入");
-        {
-            ProjectInfo proj = DBManager::instance().loadProjectByStation(ui->lbl_substation->text());
-            if (proj.id > 0) {
-                DBManager::instance().saveProjectFile(
-                    proj.id, 2 /* RCD */, "1.0",
-                    QFileInfo(selectedFile).fileName(), selectedFile);
-            }
-        }
-        ui->lbl_isimport_rcd->setToolTip(selectedFile);
+        ui->lbl_isimport_rcd->setToolTip(copiedFile);
         QMessageBox::information(this, "提示", "RCD文件导入成功！");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());

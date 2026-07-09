@@ -96,12 +96,21 @@ public:
                    const QString &lnInst, const QString &doName,
                    const QString &daName, const QString &reference);
 
-private:
+    // ---- 查询方法 ----
+    /// 加载工程下所有 IED
+    QVector<QVariantMap> loadIeds(int projectId);
+    /// 加载指定 IED 的所有点
+    QVector<QVariantMap> loadPointsByIed(int iedId);
+    /// 加载工程下所有点
+    QVector<QVariantMap> loadPointsByProject(int projectId);
+
     DBManager() = default;
+    explicit DBManager(const QString &dbPath) { init(dbPath); }
     ~DBManager();
     DBManager(const DBManager&) = delete;
     DBManager& operator=(const DBManager&) = delete;
 
+private:
     void createTables();
     void seedSampleUsers();
 

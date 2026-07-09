@@ -621,3 +621,95 @@ QVector<QVariantMap> DBManager::getProjectFiles(int projectId, int fileType)
     }
     return result;
 }
+
+// ============================================================================
+// 查询方法
+// ============================================================================
+
+QVector<QVariantMap> DBManager::loadIeds(int projectId)
+{
+    QVector<QVariantMap> result;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id, name, description, manufacturer, access_point, ip "
+                  "FROM ied WHERE project_id = ? ORDER BY name");
+    query.addBindValue(projectId);
+
+    if (query.exec()) {
+        while (query.next()) {
+            QVariantMap ied;
+            ied["id"]           = query.value(0);
+            ied["name"]         = query.value(1);
+            ied["description"]  = query.value(2);
+            ied["manufacturer"] = query.value(3);
+            ied["access_point"] = query.value(4);
+            ied["ip"]           = query.value(5);
+            result.append(ied);
+        }
+    }
+    return result;
+}
+
+QVector<QVariantMap> DBManager::loadPointsByIed(int iedId)
+{
+    QVector<QVariantMap> result;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id, name, description, point_type, fc, "
+                  "ld_inst, ln_class, ln_inst, do_name, da_name, reference, "
+                  "ioa, master_name "
+                  "FROM point WHERE ied_id = ? ORDER BY id");
+    query.addBindValue(iedId);
+
+    if (query.exec()) {
+        while (query.next()) {
+            QVariantMap pt;
+            pt["id"]          = query.value(0);
+            pt["name"]        = query.value(1);
+            pt["description"] = query.value(2);
+            pt["point_type"]  = query.value(3);
+            pt["fc"]          = query.value(4);
+            pt["ld_inst"]     = query.value(5);
+            pt["ln_class"]    = query.value(6);
+            pt["ln_inst"]     = query.value(7);
+            pt["do_name"]     = query.value(8);
+            pt["da_name"]     = query.value(9);
+            pt["reference"]   = query.value(10);
+            pt["ioa"]         = query.value(11);
+            pt["master_name"] = query.value(12);
+            result.append(pt);
+        }
+    }
+    return result;
+}
+
+QVector<QVariantMap> DBManager::loadPointsByProject(int projectId)
+{
+    QVector<QVariantMap> result;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id, ied_id, name, description, point_type, fc, "
+                  "ld_inst, ln_class, ln_inst, do_name, da_name, reference, "
+                  "ioa, master_name "
+                  "FROM point WHERE project_id = ? ORDER BY ied_id, id");
+    query.addBindValue(projectId);
+
+    if (query.exec()) {
+        while (query.next()) {
+            QVariantMap pt;
+            pt["id"]          = query.value(0);
+            pt["ied_id"]      = query.value(1);
+            pt["name"]        = query.value(2);
+            pt["description"] = query.value(3);
+            pt["point_type"]  = query.value(4);
+            pt["fc"]          = query.value(5);
+            pt["ld_inst"]     = query.value(6);
+            pt["ln_class"]    = query.value(7);
+            pt["ln_inst"]     = query.value(8);
+            pt["do_name"]     = query.value(9);
+            pt["da_name"]     = query.value(10);
+            pt["reference"]   = query.value(11);
+            pt["ioa"]         = query.value(12);
+            pt["master_name"] = query.value(13);
+            result.append(pt);
+        }
+    }
+    return result;
+}
