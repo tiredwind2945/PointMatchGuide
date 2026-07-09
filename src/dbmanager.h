@@ -85,6 +85,7 @@ public:
     QVector<QVariantMap> loadAllPoints();
 
     bool updatePointIoa(const QString &reference, int ioa);
+    bool updatePointIoaByPrefix(const QString &refPrefix, int ioa);
     bool updatePointMasterName(const QString &reference, const QString &masterName);
 
 private:

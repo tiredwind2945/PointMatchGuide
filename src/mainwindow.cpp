@@ -327,6 +327,20 @@ void MainWindow::initPage1()
                     suffix.replace('$', '.');
                     return prefix + '$' + suffix;
                 };
+                // 从 RCD 引用中提取 LIKE 前缀用于模糊匹配
+                // RCD: CT3501AMEAS/CBMMXU1$MX$A$phsA$cVal$mag$f
+                // SCD: CT3501AMEAS/CBMMXU1$MX$A.phsA$mag
+                // LIKE: CT3501AMEAS/CBMMXU1$MX$A.phsA%
+                auto extractLikePrefix = [](const QString &ref) -> QString {
+                    if (!ref.contains('$')) return {};
+                    QStringList parts = ref.split('$');
+                    if (parts.size() < 4) return {};
+                    // parts[0]=IED+LD/LN  parts[1]=FC  parts[2]=DO  parts[3]=首个子属性
+                    QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
+                    if (!parts[3].isEmpty())
+                        base += '.' + parts[3];
+                    return base;
+                };
                 // 对单个引用尝试多种匹配策略
                 auto updateIoa = [&](const QString &ref, int ioa,
                                      const QStringList &fallbackRefs) -> bool {
@@ -339,13 +353,22 @@ void MainWindow::initPage1()
                     if (normalized != ref &&
                         DBManager::instance().updatePointIoa(normalized, ioa))
                         return true;
-                    // 策略 3: 使用展开后的合并计算引用
+                    // 策略 3: LIKE 前缀匹配（处理 SCD 与 RCD 的 DO/DA 拆分差异）
+                    QString prefix = extractLikePrefix(ref);
+                    if (!prefix.isEmpty() &&
+                        DBManager::instance().updatePointIoaByPrefix(prefix, ioa))
+                        return true;
+                    // 策略 4: 使用展开后的合并计算引用
                     for (const QString &fr : fallbackRefs) {
                         if (DBManager::instance().updatePointIoa(fr, ioa))
                             return true;
                         QString fn = normalizeRef(fr);
                         if (fn != fr &&
                             DBManager::instance().updatePointIoa(fn, ioa))
+                            return true;
+                        QString fp = extractLikePrefix(fr);
+                        if (!fp.isEmpty() &&
+                            DBManager::instance().updatePointIoaByPrefix(fp, ioa))
                             return true;
                     }
                     return false;

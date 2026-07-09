@@ -710,6 +710,25 @@ bool DBManager::updatePointIoa(const QString &reference, int ioa)
     return true;
 }
 
+bool DBManager::updatePointIoaByPrefix(const QString &refPrefix, int ioa)
+{
+    if (refPrefix.isEmpty()) return false;
+    QSqlQuery query(m_projectDb);
+    query.prepare("UPDATE point SET ioa = ? WHERE reference LIKE ?");
+    query.addBindValue(ioa);
+    query.addBindValue(refPrefix + "%");
+
+    if (!query.exec()) {
+        qWarning() << "Update point IOA by prefix failed:" << query.lastError().text();
+        return false;
+    }
+    if (query.numRowsAffected() == 0) {
+        qWarning() << "Update point IOA by prefix: no row matched for:" << refPrefix;
+        return false;
+    }
+    return true;
+}
+
 bool DBManager::updatePointMasterName(const QString &reference, const QString &masterName)
 {
     QSqlQuery query(m_projectDb);
