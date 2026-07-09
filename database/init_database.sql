@@ -1,6 +1,7 @@
 -- =====================================================
 -- PointMatchTool Database
 -- SQLite v1.0
+-- 完全遵循新架构设计，不保留旧表/旧字段
 -- =====================================================
 
 PRAGMA foreign_keys = ON;
@@ -40,6 +41,9 @@ CREATE TABLE IF NOT EXISTS project
 
     -- 电压等级（如：500kV、220kV）
     voltage_level       TEXT,
+
+    -- 厂商（从各 IED 的 manufacturer 合并去重后写入）
+    manufacturer        TEXT,
 
     -- 工程描述
     description         TEXT,

@@ -38,16 +38,10 @@ bool DBManager::init(const QString &dbPath)
 
     qDebug() << "Database opened:" << dbPath;
     createTables();
-    // 兼容旧库：确保 project.name 有唯一索引（ON CONFLICT(name) 依赖它）
+    // 确保唯一索引存在（UPSERT ON CONFLICT(name) 依赖它）
     {
         QSqlQuery q(m_db);
         q.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_project_name ON project(name)");
-    }
-    // 兼容旧库：为已有 project 表补充 manufacturer 列
-    {
-        QSqlQuery q(m_db);
-        q.exec("ALTER TABLE project ADD COLUMN manufacturer TEXT");
-        // 忽略错误（列已存在时 ALTER 会报错，不影响运行）
     }
     seedSampleUsers();
     m_initialized = true;
@@ -98,23 +92,6 @@ void DBManager::createTables()
         }
     }
 
-    // ---- 数据库迁移：补全旧版模板库缺失的列 ----
-    auto addColumnIfMissing = [&](const QString &table, const QString &colDef) {
-        QSqlQuery q(m_db);
-        q.exec(QString("SELECT COUNT(*) FROM pragma_table_info('%1') WHERE name='%2'")
-                   .arg(table, colDef.section(' ', 0, 0)));
-        if (q.next() && q.value(0).toInt() == 0) {
-            QString alterSql = QString("ALTER TABLE %1 ADD COLUMN %2").arg(table, colDef);
-            if (!q.exec(alterSql))
-                qWarning() << "Migration failed:" << q.lastError().text() << alterSql;
-        }
-    };
-    addColumnIfMissing("project", "version TEXT DEFAULT '1.0'");
-    addColumnIfMissing("project", "manufacturer TEXT");
-    addColumnIfMissing("project", "scd_path TEXT");
-    addColumnIfMissing("project", "rcd_path TEXT");
-    addColumnIfMissing("project", "cime_path TEXT");
-    addColumnIfMissing("project", "point_table_path TEXT");
 }
 
 void DBManager::seedSampleUsers()
@@ -222,12 +199,13 @@ int DBManager::saveProject(const ProjectInfo &proj)
     // UPSERT: 按 station_name 匹配，存在则更新
     QSqlQuery query(m_db);
     query.prepare(R"(
-        INSERT INTO project (name, station_name, voltage_level, description,
-                             version, update_time)
-        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO project (name, station_name, voltage_level, manufacturer,
+                             description, version, update_time)
+        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(name) DO UPDATE SET
             station_name    = excluded.station_name,
             voltage_level   = excluded.voltage_level,
+            manufacturer    = excluded.manufacturer,
             description     = excluded.description,
             version         = excluded.version,
             update_time     = CURRENT_TIMESTAMP
@@ -235,6 +213,7 @@ int DBManager::saveProject(const ProjectInfo &proj)
     query.addBindValue(proj.name);
     query.addBindValue(proj.stationName);
     query.addBindValue(proj.voltageLevel);
+    query.addBindValue(proj.manufacturer);
     query.addBindValue(proj.description);
     query.addBindValue(proj.version.isEmpty() ? "1.0" : proj.version);
 
@@ -306,8 +285,8 @@ ProjectInfo DBManager::loadProject(int id)
 {
     ProjectInfo proj;
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, name, station_name, voltage_level, description, "
-                  "version, create_time "
+    query.prepare("SELECT id, name, station_name, voltage_level, manufacturer, "
+                  "description, version, create_time "
                   "FROM project WHERE id = ?");
     query.addBindValue(id);
 
@@ -316,9 +295,10 @@ ProjectInfo DBManager::loadProject(int id)
         proj.name         = query.value(1).toString();
         proj.stationName  = query.value(2).toString();
         proj.voltageLevel = query.value(3).toString();
-        proj.description  = query.value(4).toString();
-        proj.version      = query.value(5).toString();
-        proj.createTime   = query.value(6).toString();
+        proj.manufacturer = query.value(4).toString();
+        proj.description  = query.value(5).toString();
+        proj.version      = query.value(6).toString();
+        proj.createTime   = query.value(7).toString();
     }
     return proj;
 }
@@ -327,8 +307,8 @@ ProjectInfo DBManager::loadProjectByStation(const QString &name)
 {
     ProjectInfo proj;
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, name, station_name, voltage_level, description, "
-                  "version, create_time "
+    query.prepare("SELECT id, name, station_name, voltage_level, manufacturer, "
+                  "description, version, create_time "
                   "FROM project WHERE station_name = ?");
     query.addBindValue(name);
 
@@ -337,9 +317,10 @@ ProjectInfo DBManager::loadProjectByStation(const QString &name)
         proj.name         = query.value(1).toString();
         proj.stationName  = query.value(2).toString();
         proj.voltageLevel = query.value(3).toString();
-        proj.description  = query.value(4).toString();
-        proj.version      = query.value(5).toString();
-        proj.createTime   = query.value(6).toString();
+        proj.manufacturer = query.value(4).toString();
+        proj.description  = query.value(5).toString();
+        proj.version      = query.value(6).toString();
+        proj.createTime   = query.value(7).toString();
     }
     return proj;
 }
@@ -372,8 +353,8 @@ QVector<ProjectInfo> DBManager::getAllProjects()
 {
     QVector<ProjectInfo> projects;
     QSqlQuery query(m_db);
-    query.exec("SELECT id, name, station_name, voltage_level, description, "
-               "version, create_time "
+    query.exec("SELECT id, name, station_name, voltage_level, manufacturer, "
+               "description, version, create_time "
                "FROM project ORDER BY update_time DESC");
 
     while (query.next()) {
@@ -382,9 +363,10 @@ QVector<ProjectInfo> DBManager::getAllProjects()
         p.name         = query.value(1).toString();
         p.stationName  = query.value(2).toString();
         p.voltageLevel = query.value(3).toString();
-        p.description  = query.value(4).toString();
-        p.version      = query.value(5).toString();
-        p.createTime   = query.value(6).toString();
+        p.manufacturer = query.value(4).toString();
+        p.description  = query.value(5).toString();
+        p.version      = query.value(6).toString();
+        p.createTime   = query.value(7).toString();
         projects.append(p);
     }
     return projects;
