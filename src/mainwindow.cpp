@@ -321,6 +321,29 @@ void MainWindow::initPage1()
                 copiedFile = destPath;
         }
         m_selected_RCDFile = copiedFile;
+
+        // 解析 RCD 文件，将点号（IOA）回写到 Point 表
+        if (m_currentProjectId > 0) {
+            qDebug() << "Writing RCD IOA to Point table...";
+            RcdParser rcdParser;
+            if (rcdParser.parse(copiedFile)) {
+                int matched = 0;
+                // 遥信
+                for (const YXInfo &yx : rcdParser.yxList()) {
+                    if (DBManager::instance().updatePointIoa(
+                            m_currentProjectId, yx.reference, yx.yxNo))
+                        matched++;
+                }
+                // 遥测
+                for (const YCInfo &yc : rcdParser.ycList()) {
+                    if (DBManager::instance().updatePointIoa(
+                            m_currentProjectId, yc.reference, yc.ycNo))
+                        matched++;
+                }
+                qDebug() << "RCD IOA matched:" << matched;
+            }
+        }
+
         this->refreshSimuTable();
         ui->lbl_isimport_rcd->setText("当前已导入");
         ui->lbl_isimport_rcd->setToolTip(copiedFile);

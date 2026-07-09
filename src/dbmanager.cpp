@@ -713,3 +713,42 @@ QVector<QVariantMap> DBManager::loadPointsByProject(int projectId)
     }
     return result;
 }
+
+// ============================================================================
+// 点表更新方法
+// ============================================================================
+
+bool DBManager::updatePointIoa(int projectId, const QString &reference, int ioa)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE point SET ioa = ? "
+                  "WHERE project_id = ? AND reference = ?");
+    query.addBindValue(ioa);
+    query.addBindValue(projectId);
+    query.addBindValue(reference);
+
+    if (!query.exec()) {
+        qWarning() << "Update point ioa failed:" << query.lastError().text();
+        return false;
+    }
+    if (query.numRowsAffected() == 0)
+        qDebug() << "No point matched for ioa update, ref:" << reference;
+    return true;
+}
+
+bool DBManager::updatePointMasterName(int projectId, const QString &reference,
+                                      const QString &masterName)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE point SET master_name = ? "
+                  "WHERE project_id = ? AND reference = ?");
+    query.addBindValue(masterName);
+    query.addBindValue(projectId);
+    query.addBindValue(reference);
+
+    if (!query.exec()) {
+        qWarning() << "Update point master_name failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}

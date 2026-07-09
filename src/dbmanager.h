@@ -104,6 +104,13 @@ public:
     /// 加载工程下所有点
     QVector<QVariantMap> loadPointsByProject(int projectId);
 
+    // ---- 点表更新方法 ----
+    /// 按 reference 更新 Point 的 ioa（RCD 点号）
+    bool updatePointIoa(int projectId, const QString &reference, int ioa);
+    /// 按 reference 更新 Point 的 master_name（主站点号/名称）
+    bool updatePointMasterName(int projectId, const QString &reference,
+                               const QString &masterName);
+
     DBManager() = default;
     explicit DBManager(const QString &dbPath) { init(dbPath); }
     ~DBManager();
