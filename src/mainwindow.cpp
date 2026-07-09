@@ -310,17 +310,55 @@ void MainWindow::initPage1()
             qDebug() << "Writing RCD IOA to Point table...";
             RcdParser rcdParser;
             if (rcdParser.parse(copiedFile)) {
+                // 将 RCD 引用格式转为 SCD 引用格式：
+                // RCD: ...$DO$SUB1$SUB2$SUB3  →  SCD: ...$DO$SUB1.SUB2.SUB3
+                auto normalizeRef = [](const QString &ref) -> QString {
+                    if (!ref.contains('$'))
+                        return ref;
+                    int dollarCount = ref.count('$');
+                    if (dollarCount <= 3)
+                        return ref;
+                    // 找到第 3 个 $（FC$DO 之后），其后的 $ 替换为 .
+                    int pos = -1;
+                    for (int i = 0; i < 3; ++i)
+                        pos = ref.indexOf('$', pos + 1);
+                    QString prefix = ref.left(pos);   // IED+LD/LN$FC$DO
+                    QString suffix = ref.mid(pos + 1); // SUB1$SUB2$SUB3...
+                    suffix.replace('$', '.');
+                    return prefix + '$' + suffix;
+                };
+                // 对单个引用尝试多种匹配策略
+                auto updateIoa = [&](const QString &ref, int ioa,
+                                     const QStringList &fallbackRefs) -> bool {
+                    if (ref.isEmpty()) return false;
+                    // 策略 1: 直接匹配
+                    if (DBManager::instance().updatePointIoa(ref, ioa))
+                        return true;
+                    // 策略 2: 归一化格式后匹配
+                    QString normalized = normalizeRef(ref);
+                    if (normalized != ref &&
+                        DBManager::instance().updatePointIoa(normalized, ioa))
+                        return true;
+                    // 策略 3: 使用展开后的合并计算引用
+                    for (const QString &fr : fallbackRefs) {
+                        if (DBManager::instance().updatePointIoa(fr, ioa))
+                            return true;
+                        QString fn = normalizeRef(fr);
+                        if (fn != fr &&
+                            DBManager::instance().updatePointIoa(fn, ioa))
+                            return true;
+                    }
+                    return false;
+                };
                 int matched = 0;
                 // 遥信
                 for (const YXInfo &yx : rcdParser.yxList()) {
-                    if (DBManager::instance().updatePointIoa(
-                            yx.reference, yx.yxNo))
+                    if (updateIoa(yx.reference, yx.yxNo, yx.mergedReferences))
                         matched++;
                 }
                 // 遥测
                 for (const YCInfo &yc : rcdParser.ycList()) {
-                    if (DBManager::instance().updatePointIoa(
-                            yc.reference, yc.ycNo))
+                    if (updateIoa(yc.reference, yc.ycNo, yc.mergedReferences))
                         matched++;
                 }
                 qDebug() << "RCD IOA matched:" << matched;
