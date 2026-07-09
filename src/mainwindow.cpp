@@ -234,6 +234,7 @@ void MainWindow::initPage1()
 
             // 清除旧 IED/Point 数据（新文件稍后复制+解析）
             DBManager::instance().deleteProjectIEDs(m_currentProjectId);
+            m_page61850->clearIEDTree();
 
             // 更新界面（保留原有的工程名不变）
             QFileInfo info(scdFileToParse);
@@ -1660,8 +1661,10 @@ void MainWindow::loadProjectContext(const ProjectInfo &proj)
     if (!m_selected_SCDFile.isEmpty() && !hasIeds) {
         qDebug() << "Auto-start SCD import for project:" << proj.id;
         startScdImport(m_selected_SCDFile);
-    } else if (!m_selected_SCDFile.isEmpty() && hasIeds) {
-        qDebug() << "Project already has IEDs, skip SCD import";
+    } else if (hasIeds) {
+        // 从数据库加载 IED/Point 数据，重建 61850 树（秒开）
+        qDebug() << "Loading IED tree from DB for project:" << proj.id;
+        m_page61850->loadFromDB(proj.id);
     } else {
         qDebug() << "No SCD file found for this project";
     }
@@ -1838,6 +1841,8 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
     // 弹出 IED 选择界面
     QSet<QString> selectedIedNames;
     if (!m_importedIedItems.isEmpty()) {
+        // 清空旧树，准备重建
+        m_page61850->clearIEDTree();
         Page_ImportSCD dlg(m_importedIedItems, this);
         if (dlg.exec() == QDialog::Accepted) {
             QList<QStandardItem*> selected = dlg.selectedItems();

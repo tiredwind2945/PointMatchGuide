@@ -3,6 +3,7 @@
 #include "ui_page_61850.h"
 #include "./include/constexpr_string.h"
 #include "mainwindow.h"
+#include "dbmanager.h"
 
 #include <QDebug>
 #include <qabstractitemview.h>
@@ -386,6 +387,83 @@ void Page_61850::addRowYC(int row, QString ldInst, QString lnClass, QString lnIn
 
 void Page_61850::addIEDTreeItem(QStandardItem *tree_item){
     m_treemodel_ied->appendRow(tree_item);
+}
+
+void Page_61850::clearIEDTree()
+{
+    m_treemodel_ied->clear();
+    ui->lbl_ied_num->setText("0");
+}
+
+void Page_61850::loadFromDB(int projectId)
+{
+    clearIEDTree();
+
+    QVector<QVariantMap> ieds = DBManager::instance().loadIeds(projectId);
+    qDebug() << "Loading IEDs from DB:" << ieds.size() << "for project" << projectId;
+
+    for (const QVariantMap &iedRow : qAsConst(ieds)) {
+        int dbIedId   = iedRow["id"].toInt();
+        QString name  = iedRow["name"].toString();
+        QString mfgr  = iedRow["manufacturer"].toString();
+        QString desc  = iedRow["description"].toString();
+        QString ap    = iedRow["access_point"].toString();
+        QString ip    = iedRow["ip"].toString();
+
+        // 构造与 ScdWorker 一致的 QVariantMap
+        QVariantMap dataMap;
+        dataMap["name"]         = name;
+        dataMap["ip"]           = ip.isEmpty() ? QStringList() : QStringList{ip};
+        dataMap["manufacturer"] = mfgr;
+        dataMap["desc"]         = desc;
+
+        // 查询该 IED 下的点
+        QVector<QVariantMap> pts = DBManager::instance().loadPointsByIed(dbIedId);
+        QVariantList pointList;
+        for (const QVariantMap &pt : qAsConst(pts)) {
+            QVariantMap pm;
+            pm["ldInst"]  = pt["ld_inst"];
+            pm["lnClass"] = pt["ln_class"];
+            pm["lnInst"]  = pt["ln_inst"];
+            pm["doName"]  = pt["do_name"];
+            pm["daName"]  = pt["da_name"];
+            pm["fc"]      = pt["fc"];
+
+            // reference 字段在 DB 中是 "reference"，但在 ScdWorker 中 key 是 "ref"
+            // 两者都存以保证兼容
+            QString ref = pt["reference"].toString();
+            pm["ref"]         = ref;
+            pm["reference"]   = ref;
+
+            pointList.append(pm);
+        }
+        dataMap["point"] = pointList;
+
+        // 构建树节点
+        auto *item = new QStandardItem(name);
+        item->setToolTip(QString("制造商: %1\n描述: %2").arg(mfgr, desc));
+        item->setData(dataMap);
+        m_treemodel_ied->appendRow(item);
+    }
+
+    ui->lbl_ied_num->setText(QString::number(m_treemodel_ied->rowCount()));
+
+    // 设置 SCD 信息（从 project_file 表查询当前 SCD）
+    auto files = DBManager::instance().getProjectFiles(projectId, 1 /* SCD */);
+    QString scdPath;
+    for (const auto &f : files) {
+        if (f["is_current"].toInt() == 1) {
+            scdPath = f["file_path"].toString();
+            break;
+        }
+    }
+    if (scdPath.isEmpty() && !files.isEmpty())
+        scdPath = files.first()["file_path"].toString();
+
+    m_current_scdfile = scdPath;
+    setSCDInfo(scdPath);
+
+    qDebug() << "IED tree rebuilt from DB, count:" << m_treemodel_ied->rowCount();
 }
 
 void Page_61850::onSimuYXClicked(){

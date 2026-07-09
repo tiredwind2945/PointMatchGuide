@@ -3,6 +3,8 @@
 #include <QWidget>
 #include <QPointer>
 #include <QStandardItemModel>
+#include <QStringList>
+#include <QVariantMap>
 #include <qvariant.h>
 
 namespace Ui {
@@ -23,6 +25,11 @@ public:
 
     void setSCDInfo(const QString &scd_path);
     void addIEDTreeItem(QStandardItem *tree_item);
+
+    /// 从数据库加载 IED/Point 数据并重建树
+    void loadFromDB(int projectId);
+    /// 清空 IED 树
+    void clearIEDTree();
 
     // 根据传入的reference和新的数值，更新表格中对应行的数值、质量、时标等信息
     void updateSimuDataByRef(const QVariantList &dataList);
