@@ -1939,6 +1939,10 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
 
         int iedIndex = 0;
         int savedCount = 0;
+
+        // 批量写入，用显式事务加速
+        QSqlDatabase::database("project_conn").transaction();
+
         for (const IEDInfo &ied : qAsConst(m_parsedIedData)) {
             if (!selectedIedNames.contains(ied.name))
                 continue;
@@ -1978,6 +1982,9 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
                      << "points:" << ied.points.size();
             savedCount++;
         }
+
+        QSqlDatabase::database("project_conn").commit();
+
         qDebug() << "=== DB write finished: savedCount=" << savedCount;
         m_parsedIedData.clear();
     }
