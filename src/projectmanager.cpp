@@ -85,7 +85,7 @@ QString ProjectManager::createProjectDirs(const QString &parentDir, const QStrin
 // 导入文件管理
 // ============================================================================
 
-int ProjectManager::importFile(const QString &srcPath, int fileType, int projectId,
+int ProjectManager::importFile(const QString &srcPath, int fileType,
                                QString *outDestPath)
 {
     if (m_projectDir.isEmpty()) {
@@ -100,7 +100,7 @@ int ProjectManager::importFile(const QString &srcPath, int fileType, int project
     }
 
     // 1. 确定下一版本号
-    QString version = DBManager::instance().getNextFileVersion(projectId, fileType);
+    QString version = DBManager::instance().getNextFileVersion(fileType);
 
     // 2. 构造目标路径：files/scd/N/filename.ext
     QString typeDir = fileTypeName(fileType).toLower();
@@ -134,7 +134,7 @@ int ProjectManager::importFile(const QString &srcPath, int fileType, int project
     // 6. 写入 project_file 表
     qint64 fileSize = srcInfo.size();
     int fileId = DBManager::instance().saveProjectFile(
-        projectId, fileType, version,
+        fileType, version,
         srcInfo.fileName(), destPath, fileSize, md5);
     if (fileId < 0) {
         qWarning() << "Failed to save project_file, cleaning up:" << destPath;

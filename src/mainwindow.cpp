@@ -194,15 +194,15 @@ void MainWindow::initPage1()
 
         // 复制文件到工程目录
         QString copiedFile = selectedFile;
-        if (m_currentProjectId > 0) {
+        if (!m_currentProjectDir.isEmpty()) {
             ProjectManager &pm = ProjectManager::instance();
-            ProjectInfo curProj = DBManager::instance().loadProject(m_currentProjectId);
-            pm.setProjectDir(AppConfig::instance().defaultProjectsDir() + curProj.name + "/");
+            // Project info from ini file
+            pm.setProjectDir(m_currentProjectDir);
             pm.ensureSubDir("files/point");
 
             QString destPath;
             int fid = pm.importFile(selectedFile, ProjectManager::FT_POINT,
-                                    m_currentProjectId, &destPath);
+                                    &destPath);
             if (fid > 0 && !destPath.isEmpty())
                 copiedFile = destPath;
         }
@@ -229,15 +229,15 @@ void MainWindow::initPage1()
 
         // 复制文件到工程目录
         QString copiedFile = selectedFile;
-        if (m_currentProjectId > 0) {
+        if (!m_currentProjectDir.isEmpty()) {
             ProjectManager &pm = ProjectManager::instance();
-            ProjectInfo curProj = DBManager::instance().loadProject(m_currentProjectId);
-            pm.setProjectDir(AppConfig::instance().defaultProjectsDir() + curProj.name + "/");
+            // Project info from ini file
+            pm.setProjectDir(m_currentProjectDir);
             pm.ensureSubDir("files/cime");
 
             QString destPath;
             int fid = pm.importFile(selectedFile, ProjectManager::FT_CIME,
-                                    m_currentProjectId, &destPath);
+                                    &destPath);
             if (fid > 0 && !destPath.isEmpty())
                 copiedFile = destPath;
         }
@@ -250,93 +250,50 @@ void MainWindow::initPage1()
     });
 
     connect(ui->btn_importSCD, &QPushButton::clicked, this, [=](){
-        // 确定要解析的 SCD 文件路径
-        QString scdFileToParse;
+        // 必须已打开工程才能导入SCD
+        if (m_currentProjectDir.isEmpty()) {
+            QMessageBox::information(this, "提示", "请先通过「项目管理」新建或打开一个工程。");
+            return;
+        }
 
-        if (m_currentProjectId == 0) {
-            // ---- 场景1：未打开工程 → 新建工程并导入SCD ----
-            ProjectEditDialog dlg(this);
-            if (dlg.exec() == QDialog::Accepted) {
-                ProjectInfo proj = dlg.projectInfo();
-                int id = DBManager::instance().saveProject(proj);
-                if (id > 0) {
-                    proj.id = id;
-                    loadProjectContext(proj);
-                    // 如果用户在对话框中选了SCD文件，直接用它
-                    scdFileToParse = dlg.scdFilePath();
-                } else {
-                    QMessageBox::warning(this, "错误", "保存工程失败（站名可能重复）");
-                    return;
-                }
-            } else {
-                return;
-            }
-        } else {
-            // ---- 场景2：已打开工程 → 替换SCD并重新导入 ----
+        QString scdFileToParse;
+        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+        scdFileToParse = QFileDialog::getOpenFileName(this, tr("选择SCD文件"), lastDir, "SCD文件(*.scd *.SCD)");
+        if (!QFileInfo(scdFileToParse).isFile())
+            return;
+
+        // 复制 SCD 文件到工程目录
+        QString destDir = m_currentProjectDir + "/files/scd/1";
+        QDir().mkpath(destDir);
+        QString destFile = destDir + "/" + QFileInfo(scdFileToParse).fileName();
+        if (QFile::exists(destFile))
+            QFile::remove(destFile);
+        if (!QFile::copy(scdFileToParse, destFile)) {
+            QMessageBox::warning(this, "错误", "无法复制SCD文件到工程目录");
+            return;
+        }
+
+        // 清除旧 IED/Point 数据
+        if (DBManager::instance().hasIEDs()) {
             auto ret = QMessageBox::question(this, "替换SCD",
                 "将替换当前工程的SCD文件并重新导入，已有IED数据将被清除。\n是否继续？",
                 QMessageBox::Yes | QMessageBox::No);
             if (ret != QMessageBox::Yes)
                 return;
-
-            QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-            scdFileToParse = QFileDialog::getOpenFileName(this, tr("选择新的SCD文件"), lastDir, "SCD文件(*.scd *.SCD)");
-            if (!QFileInfo(scdFileToParse).isFile())
-                return;
-
-            // 清除旧 IED/Point 数据（新文件稍后复制+解析）
-            DBManager::instance().deleteProjectIEDs(m_currentProjectId);
+            DBManager::instance().deleteAllIEDs();
             m_page61850->clearIEDTree();
-
-            // 更新界面（保留原有的工程名不变）
-            QFileInfo info(scdFileToParse);
-            QSettings().setValue("LastOpenDir", info.absolutePath());
         }
 
-        // 还没有 SCD 路径（场景1中用户没选SCD文件），弹窗选择
-        if (scdFileToParse.isEmpty()) {
-            QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-            scdFileToParse = QFileDialog::getOpenFileName(this, tr("选择SCD文件"), lastDir, "SCD文件(*.scd *.SCD)");
-            if (!QFileInfo(scdFileToParse).isFile()) {
-                ui->lbl_isimport_scd->setText("未导入SCD文件");
-                ui->lbl_isimport_scd->setToolTip("");
-                return;
-            }
-        }
+        // 记录到 project_file 表
+        DBManager::instance().saveProjectFile(
+            1 /* SCD */, "1.0",
+            QFileInfo(destFile).fileName(), destFile);
 
-        if (!ScdParser::isValidFile(scdFileToParse)) {
-            QMessageBox::warning(this, "提示", "选择的文件不是规范的SCD文件！");
-            return;
-        }
+        m_selected_SCDFile = destFile;
+        QSettings().setValue("LastOpenDir", QFileInfo(scdFileToParse).absolutePath());
 
-        // 复制文件到工程目录（仅当有当前工程时）
-        if (m_currentProjectId > 0) {
-            ProjectManager &pm = ProjectManager::instance();
-            // 设置工程目录为 <defaultProjectsDir>/<projectName>/
-            ProjectInfo curProj = DBManager::instance().loadProject(m_currentProjectId);
-            QString projDir = AppConfig::instance().defaultProjectsDir()
-                              + curProj.name + "/";
-            pm.setProjectDir(projDir);
-            // 确保子目录存在
-            pm.ensureSubDir("files/scd");
-
-            QString copiedPath;
-            int fileId = pm.importFile(scdFileToParse, ProjectManager::FT_SCD,
-                                       m_currentProjectId, &copiedPath);
-            if (fileId > 0 && !copiedPath.isEmpty()) {
-                qDebug() << "SCD copied to project:" << copiedPath << "fileId:" << fileId;
-                m_selected_SCDFile = copiedPath;
-                scdFileToParse = copiedPath;
-            } else {
-                qWarning() << "Failed to copy SCD to project, using original path";
-                m_selected_SCDFile = scdFileToParse;
-            }
-        } else {
-            m_selected_SCDFile = scdFileToParse;
-        }
-
-        // 启动 SCD 解析与导入
-        startScdImport(scdFileToParse);
+        // 触发解析
+        startScdImport(destFile);
     });
 
     connect(ui->btn_importRCD, &QPushButton::clicked, this, [=](){
@@ -360,22 +317,22 @@ void MainWindow::initPage1()
 
         // 复制文件到工程目录
         QString copiedFile = selectedFile;
-        if (m_currentProjectId > 0) {
+        if (!m_currentProjectDir.isEmpty()) {
             ProjectManager &pm = ProjectManager::instance();
-            ProjectInfo curProj = DBManager::instance().loadProject(m_currentProjectId);
-            pm.setProjectDir(AppConfig::instance().defaultProjectsDir() + curProj.name + "/");
+            // Project info from ini file
+            pm.setProjectDir(m_currentProjectDir);
             pm.ensureSubDir("files/rcd");
 
             QString destPath;
             int fid = pm.importFile(selectedFile, ProjectManager::FT_RCD,
-                                    m_currentProjectId, &destPath);
+                                    &destPath);
             if (fid > 0 && !destPath.isEmpty())
                 copiedFile = destPath;
         }
         m_selected_RCDFile = copiedFile;
 
         // 解析 RCD 文件，将点号（IOA）回写到 Point 表
-        if (m_currentProjectId > 0) {
+        if (!m_currentProjectDir.isEmpty()) {
             qDebug() << "Writing RCD IOA to Point table...";
             RcdParser rcdParser;
             if (rcdParser.parse(copiedFile)) {
@@ -383,13 +340,13 @@ void MainWindow::initPage1()
                 // 遥信
                 for (const YXInfo &yx : rcdParser.yxList()) {
                     if (DBManager::instance().updatePointIoa(
-                            m_currentProjectId, yx.reference, yx.yxNo))
+                            yx.reference, yx.yxNo))
                         matched++;
                 }
                 // 遥测
                 for (const YCInfo &yc : rcdParser.ycList()) {
                     if (DBManager::instance().updatePointIoa(
-                            m_currentProjectId, yc.reference, yc.ycNo))
+                            yc.reference, yc.ycNo))
                         matched++;
                 }
                 qDebug() << "RCD IOA matched:" << matched;
@@ -1668,28 +1625,33 @@ void MainWindow::slot_openUserManager()
 
 void MainWindow::slot_openProjectManager()
 {
+    // 关闭当前工程
+    if (!m_currentProjectDir.isEmpty())
+        closeCurrentProject();
+
     ProjectManagerDialog dlg(this);
     if (dlg.exec() == QDialog::Accepted) {
-        int id = dlg.selectedProjectId();
-        if (id > 0) {
-            loadProjectContext(dlg.selectedProject());
-            // 记录最近工程
-            ProjectInfo proj = dlg.selectedProject();
-            QString projDir = AppConfig::instance().defaultProjectsDir() + proj.name;
-            AppConfig::instance().pushRecentProject(projDir);
-            refreshRecentProjectsMenu();
+        QString path = dlg.selectedProjectPath();
+        if (!path.isEmpty()) {
+            if (DBManager::instance().openProject(path)) {
+                loadProjectContext(path);
+                DBManager::instance().addRecentProject(
+                    dlg.selectedProjectName(), path);
+                refreshRecentProjectsMenu();
+            }
         }
     }
 }
 
 void MainWindow::closeCurrentProject()
 {
-    if (m_currentProjectId == 0) {
+    if (m_currentProjectDir.isEmpty()) {
         qDebug() << "No project to close.";
         return;
     }
-    qDebug() << "Closing project:" << m_currentProjectId;
-    m_currentProjectId = 0;
+    qDebug() << "Closing project:" << m_currentProjectDir;
+    DBManager::instance().closeProject();
+    m_currentProjectDir.clear();
     m_selected_SCDFile.clear();
     m_selected_RCDFile.clear();
     m_selected_CIMEFile.clear();
@@ -1723,54 +1685,65 @@ void MainWindow::refreshRecentProjectsMenu()
 
     m_recentMenu->clear();
 
-    QStringList recent = AppConfig::instance().recentProjects();
+    QVector<RecentProject> recent = DBManager::instance().getRecentProjects();
     if (recent.isEmpty()) {
         m_recentMenu->addAction("（无）")->setEnabled(false);
         return;
     }
 
-    for (const QString &dir : recent) {
-        QAction *act = m_recentMenu->addAction(QDir(dir).dirName());
-        connect(act, &QAction::triggered, this, [this, dir]() {
-            // 尝试打开最近工程
-            ProjectInfo proj;
-            proj.name = QDir(dir).dirName();
-            // 从 DB 按名称查找
-            ProjectInfo loaded = DBManager::instance().loadProjectByStation(proj.name);
-            if (loaded.id > 0) {
-                loadProjectContext(loaded);
+    for (const auto &r : recent) {
+        if (!QDir(r.path).exists())
+            continue;
+        QAction *act = m_recentMenu->addAction(r.name);
+        connect(act, &QAction::triggered, this, [this, path = r.path]() {
+            if (QFile::exists(path + "/project.db")) {
+                DBManager::instance().openProject(path);
+                loadProjectContext(path);
             } else {
                 QMessageBox::information(this, "提示",
-                    QString("工程 \"%1\" 不存在或已被删除").arg(proj.name));
+                    "工程目录不存在或已损坏:\n" + path);
             }
         });
-        act->setToolTip(dir);
+        act->setToolTip(r.path);
     }
 
     m_recentMenu->addSeparator();
     QAction *actClear = m_recentMenu->addAction("清除历史");
     connect(actClear, &QAction::triggered, this, [this]() {
-        AppConfig::instance().clearRecentProjects();
+        // 清除所有最近工程记录
+        auto all = DBManager::instance().getRecentProjects();
+        for (const auto &r : all)
+            DBManager::instance().removeRecentProject(r.path);
         refreshRecentProjectsMenu();
     });
 }
 
-void MainWindow::loadProjectContext(const ProjectInfo &proj)
+void MainWindow::loadProjectContext(const QString &projectDir)
 {
-    m_currentProjectId = proj.id;
+    m_currentProjectDir = projectDir;
+
+    // 从 project_info.ini 读取工程名称
+    QSettings info(projectDir + "/project_info.ini", QSettings::IniFormat);
+    QString projName = info.value("Info/name").toString();
+    QString stationName = info.value("Info/stationName").toString();
 
     // 更新窗口标题
     QString title = "自动对点向导";
-    if (!proj.name.isEmpty())
-        title += " — " + proj.name;
+    if (!projName.isEmpty())
+        title += " — " + projName;
     this->setWindowTitle(title);
+
+    // 更新厂站名
+    if (!stationName.isEmpty()) {
+        auto *lblStation = this->findChild<QLabel*>("lbl_substation");
+        if (lblStation) lblStation->setText(stationName);
+    }
 
     // 从 project_file 表查询各类型文件的当前版本
     auto &db = DBManager::instance();
     auto loadFile = [&](int fileType, const QString &objName, QString &memberVar) {
         memberVar.clear();
-        auto files = db.getProjectFiles(proj.id, fileType);
-        // 找 is_current=1 的记录
+        auto files = db.getProjectFiles(fileType);
         QString filePath;
         for (const auto &f : files) {
             if (f["is_current"].toInt() == 1) {
@@ -1779,7 +1752,7 @@ void MainWindow::loadProjectContext(const ProjectInfo &proj)
             }
         }
         if (filePath.isEmpty() && !files.isEmpty())
-            filePath = files.first()["file_path"].toString(); // fallback 到最新
+            filePath = files.first()["file_path"].toString();
 
         auto *lbl = this->findChild<QLabel*>(objName);
         if (!filePath.isEmpty() && QFile::exists(filePath)) {
@@ -1800,29 +1773,22 @@ void MainWindow::loadProjectContext(const ProjectInfo &proj)
     loadFile(3 /* CIME */, "lbl_isimport_cime", m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, "lbl_isimport_excel", m_selected_ExcelFile);
 
-    // 如果已有 SCD 路径，更新厂站名
-    if (!proj.stationName.isEmpty()) {
-        auto *lblStation = this->findChild<QLabel*>("lbl_substation");
-        if (lblStation) lblStation->setText(proj.stationName);
-    }
-
     // 若工程有 SCD 文件但尚未解析过 IED，自动触发导入
-    bool hasIeds = DBManager::instance().hasProjectIEDs(proj.id);
-    qDebug() << "loadProjectContext: projectId=" << proj.id
+    bool hasIeds = db.hasIEDs();
+    qDebug() << "loadProjectContext: dir=" << projectDir
              << "scd=" << m_selected_SCDFile
              << "hasIeds=" << hasIeds;
     if (!m_selected_SCDFile.isEmpty() && !hasIeds) {
-        qDebug() << "Auto-start SCD import for project:" << proj.id;
+        qDebug() << "Auto-start SCD import";
         startScdImport(m_selected_SCDFile);
     } else if (hasIeds) {
-        // 从数据库加载 IED/Point 数据，重建 61850 树（秒开）
-        qDebug() << "Loading IED tree from DB for project:" << proj.id;
-        m_page61850->loadFromDB(proj.id);
+        qDebug() << "Loading IED tree from DB";
+        m_page61850->loadFromDB();
     } else {
         qDebug() << "No SCD file found for this project";
     }
 
-    qDebug() << "Project loaded:" << proj.id << proj.name;
+    qDebug() << "Project loaded:" << projectDir;
 }
 
 // ============================================================================
@@ -1831,7 +1797,7 @@ void MainWindow::loadProjectContext(const ProjectInfo &proj)
 void MainWindow::startScdImport(const QString &filePath)
 {
     qDebug() << "=== startScdImport called, filePath:" << filePath
-             << "m_currentProjectId=" << m_currentProjectId;
+             << "projectDir=" << m_currentProjectDir;
 
     // 并发保护：已有导入进行中，跳过
     if (m_scdImportInProgress) {
@@ -1882,7 +1848,7 @@ void MainWindow::startScdImport(const QString &filePath)
     });
     // 厂站名（仅新建工程时使用 SCD 中的站名，已有工程保持项目名不变）
     connect(worker, &ScdWorker::sendSubstationName, this, [=](const QString &name) {
-        if (m_currentProjectId == 0) {
+        if (m_currentProjectDir == 0) {
             ui->lbl_substation->setText(name);
         }
     });
@@ -1959,38 +1925,6 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
     QFileInfo info(filePath);
     QSettings().setValue("LastOpenDir", info.absolutePath());
 
-    // 保存/更新工程元数据到 project 表
-    // 优先使用 m_currentProjectId（已在 loadProjectContext 中设置），
-    // 避免通过 station_name 查找时因名称不匹配而创建重复工程
-    int projectId = m_currentProjectId;
-    if (projectId > 0) {
-        // 已有工程，更新电压等级和描述
-        ProjectInfo proj = DBManager::instance().loadProject(projectId);
-        proj.voltageLevel = detectVoltageLevelFromFileName(m_selected_SCDFile);
-        proj.description  = m_importedSubstationDesc;
-        projectId = DBManager::instance().saveProject(proj);
-        qDebug() << "=== update project returned:" << projectId;
-    } else {
-        // 没有当前工程，按站名查找
-        ProjectInfo proj = DBManager::instance().loadProjectByStation(ui->lbl_substation->text());
-        proj.name         = ui->lbl_substation->text();
-        proj.stationName  = ui->lbl_substation->text();
-        proj.voltageLevel = detectVoltageLevelFromFileName(m_selected_SCDFile);
-        proj.description  = m_importedSubstationDesc;
-        proj.version      = "1.0";
-        projectId = DBManager::instance().saveProject(proj);
-        qDebug() << "=== create project returned:" << projectId;
-    }
-    if (projectId > 0) {
-        m_currentProjectId = projectId;
-    } else {
-        qDebug() << "=== saveProject FAILED";
-    }
-
-    // 注：SCD 文件写入 project_file 表由各调用方负责
-    // （onNewProject / 导入SCD按钮），onScdImportFinished 不做重复写入。
-    // 旧 IED/Point 数据的清理也由按钮处理器中的 deleteProjectIEDs 完成。
-
     // 弹出 IED 选择界面
     QSet<QString> selectedIedNames;
     if (!m_importedIedItems.isEmpty()) {
@@ -2018,20 +1952,8 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
         m_importedIedItems.clear();
     }
 
-    // 将选中的 IED 及点位写入数据库
-    if (projectId > 0 && !selectedIedNames.isEmpty()) {
-        // 验证 project 记录是否存在
-        {
-            QSqlDatabase db = QSqlDatabase::database();
-            QSqlQuery checkProj(db);
-            checkProj.prepare("SELECT id, name FROM project WHERE id = ?");
-            checkProj.addBindValue(projectId);
-            bool projExists = checkProj.exec() && checkProj.next();
-            qDebug() << "=== DB write: projectId=" << projectId
-                     << "exists=" << projExists
-                     << "name=" << (projExists ? checkProj.value(1).toString() : "N/A");
-        }
-
+    // 将选中的 IED 及点位写入数据库（无 projectId，因为每个 DB 属于单一工程）
+    if (!selectedIedNames.isEmpty()) {
         qDebug() << "=== DB write: selectedIedNames.size=" << selectedIedNames.size()
                  << "m_parsedIedData.size=" << m_parsedIedData.size();
 
@@ -2058,7 +1980,7 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
             }
 
             int iedId = DBManager::instance().saveIED(
-                projectId, ied.name, ied.manufacturer,
+                ied.name, ied.manufacturer,
                 ied.desc, apName, apIp);
             if (iedId < 0) {
                 qWarning() << "Failed to save IED:" << ied.name;
@@ -2073,7 +1995,7 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
                 else if (pt.fc == "SP")  pointType = 4;
 
                 DBManager::instance().savePoint(
-                    projectId, iedId,
+                    iedId,
                     pt.doName, pt.desc, pointType, pt.fc,
                     pt.ldInst, pt.lnClass, pt.lnInst,
                     pt.doName, pt.daName, pt.reference);
@@ -2089,10 +2011,8 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
     progress->setLabelText("更新界面...");
     QApplication::processEvents();
 
-    qDebug() << "=== onScdImportFinished: projectId=" << projectId
-             << "selectedIeds=" << selectedIedNames.size()
-             << "parsedIeds=" << m_parsedIedData.size()
-             << "stationLabel=" << ui->lbl_substation->text();
+    qDebug() << "=== onScdImportFinished: selectedIeds=" << selectedIedNames.size()
+             << "parsedIeds=" << m_parsedIedData.size();
 
     m_page61850->setSCDInfo(filePath);
 

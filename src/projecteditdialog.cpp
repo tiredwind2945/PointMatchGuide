@@ -13,7 +13,6 @@
 #include <QDir>
 #include <QSet>
 
-// 从 SCD 文件名中提取电压等级
 static QString detectVoltageLevelFromFileName(const QString &filePath)
 {
     QFileInfo fi(filePath);
@@ -36,39 +35,6 @@ ProjectEditDialog::ProjectEditDialog(QWidget *parent)
     setWindowTitle("新建工程");
 }
 
-ProjectEditDialog::ProjectEditDialog(const ProjectInfo &proj, QWidget *parent)
-    : QDialog(parent)
-    , m_origProj(proj)
-{
-    initUI();
-    setWindowTitle("编辑工程");
-
-    m_editId = proj.id;
-    m_editName->setText(proj.name);
-    m_editStation->setText(proj.stationName);
-    m_editDesc->setPlainText(proj.description);
-
-    // 从 project_file 表查询 SCD 路径
-    auto files = DBManager::instance().getProjectFiles(proj.id, 1 /* SCD */);
-    for (const auto &f : files) {
-        if (f["is_current"].toInt() == 1 || m_scdPath.isEmpty()) {
-            m_scdPath = f["file_path"].toString();
-        }
-    }
-    if (!m_scdPath.isEmpty()) {
-        m_scdPathEdit->setText(m_scdPath);
-        m_scdStatusLabel->setText("已选择");
-        m_scdStatusLabel->setStyleSheet("color: green;");
-    }
-
-    // 电压等级下拉选中
-    int idx = m_cmbVoltage->findText(proj.voltageLevel);
-    if (idx >= 0)
-        m_cmbVoltage->setCurrentIndex(idx);
-    else
-        m_cmbVoltage->setCurrentText(proj.voltageLevel);
-}
-
 void ProjectEditDialog::initUI()
 {
     setFixedSize(520, 460);
@@ -78,7 +44,6 @@ void ProjectEditDialog::initUI()
     mainLayout->setSpacing(12);
     mainLayout->setContentsMargins(20, 16, 20, 16);
 
-    // ========== SCD 文件选择行 ==========
     auto *scdLayout = new QHBoxLayout();
     auto *scdLabel = new QLabel("SCD文件:");
     scdLabel->setStyleSheet("font-weight: bold;");
@@ -95,18 +60,15 @@ void ProjectEditDialog::initUI()
     scdLayout->addWidget(m_scdStatusLabel);
     mainLayout->addLayout(scdLayout);
 
-    // 分隔线
     auto *separator = new QLabel();
     separator->setFixedHeight(1);
     separator->setStyleSheet("background: #E0E0E0;");
     mainLayout->addWidget(separator);
 
-    // 标题
     auto *titleLabel = new QLabel("工程信息");
     titleLabel->setStyleSheet("font-size: 16px; font-weight: bold; color: #1976D2;");
     mainLayout->addWidget(titleLabel);
 
-    // 表单
     auto *form = new QFormLayout();
     form->setSpacing(8);
     form->setLabelAlignment(Qt::AlignRight);
@@ -137,20 +99,16 @@ void ProjectEditDialog::initUI()
     mainLayout->addLayout(form);
     mainLayout->addStretch();
 
-    // 按钮
     auto *btnLayout = new QHBoxLayout();
     btnLayout->addStretch();
-
     auto *btnCancel = new QPushButton("取消");
     btnCancel->setFixedWidth(80);
     btnLayout->addWidget(btnCancel);
-
     auto *btnOk = new QPushButton("确定");
     btnOk->setFixedWidth(80);
     btnOk->setDefault(true);
     btnOk->setStyleSheet("QPushButton { background: #1976D2; color: white; padding: 6px 16px; border-radius: 4px; }");
     btnLayout->addWidget(btnOk);
-
     mainLayout->addLayout(btnLayout);
 
     connect(btnOk, &QPushButton::clicked, this, &ProjectEditDialog::onAccept);
@@ -174,10 +132,7 @@ void ProjectEditDialog::onBrowseSCD()
     m_scdPathEdit->setText(selectedFile);
     m_scdStatusLabel->setText("已选择");
     m_scdStatusLabel->setStyleSheet("color: green;");
-
     QSettings().setValue("LastOpenDir", QFileInfo(selectedFile).absolutePath());
-
-    // 解析 SCD 并自动填充
     fillFromScd(selectedFile);
 }
 
@@ -187,7 +142,6 @@ void ProjectEditDialog::fillFromScd(const QString &scdPath)
     if (!parser.parse(scdPath))
         return;
 
-    // 1. 获取 Substation 信息
     auto substations = parser.getSubstations();
     if (!substations.isEmpty()) {
         const auto &sub = substations.first();
@@ -195,13 +149,10 @@ void ProjectEditDialog::fillFromScd(const QString &scdPath)
             m_editStation->setText(sub.name);
         if (m_editDesc->toPlainText().trimmed().isEmpty())
             m_editDesc->setPlainText(sub.desc);
-
-        // 工程名称默认用站名
         if (m_editName->text().trimmed().isEmpty())
             m_editName->setText(sub.name);
     }
 
-    // 2. 获取电压等级（从文件名推断）
     QString voltage = detectVoltageLevelFromFileName(scdPath);
     if (!voltage.isEmpty()) {
         int idx = m_cmbVoltage->findText(voltage);
@@ -211,7 +162,6 @@ void ProjectEditDialog::fillFromScd(const QString &scdPath)
             m_cmbVoltage->setCurrentText(voltage);
     }
 
-    // 3. 获取厂商列表（从各 IED 的 manufacturer 合并去重）
     QSet<QString> manufacturers;
     for (const auto &ied : parser.getIED()) {
         if (!ied.manufacturer.isEmpty())
@@ -221,18 +171,10 @@ void ProjectEditDialog::fillFromScd(const QString &scdPath)
         m_editManufacturer->setText(manufacturers.values().join("; "));
 }
 
-ProjectInfo ProjectEditDialog::projectInfo() const
-{
-    ProjectInfo p;
-    p.id           = m_editId;
-    p.name         = m_editName->text().trimmed();
-    p.stationName  = m_editStation->text().trimmed();
-    p.voltageLevel = m_cmbVoltage->currentText().trimmed();
-    p.description  = m_editDesc->toPlainText().trimmed();
-    p.version      = m_origProj.version.isEmpty() ? "1.0" : m_origProj.version;
-    p.createTime   = m_origProj.createTime;
-    return p;
-}
+QString ProjectEditDialog::projectName() const { return m_editName->text().trimmed(); }
+QString ProjectEditDialog::stationName() const { return m_editStation->text().trimmed(); }
+QString ProjectEditDialog::voltageLevel() const { return m_cmbVoltage->currentText().trimmed(); }
+QString ProjectEditDialog::description() const { return m_editDesc->toPlainText().trimmed(); }
 
 void ProjectEditDialog::onAccept()
 {

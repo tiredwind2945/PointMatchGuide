@@ -395,12 +395,12 @@ void Page_61850::clearIEDTree()
     ui->lbl_ied_num->setText("0");
 }
 
-void Page_61850::loadFromDB(int projectId)
+void Page_61850::loadFromDB()
 {
     clearIEDTree();
 
-    QVector<QVariantMap> ieds = DBManager::instance().loadIeds(projectId);
-    qDebug() << "Loading IEDs from DB:" << ieds.size() << "for project" << projectId;
+    QVector<QVariantMap> ieds = DBManager::instance().loadIeds();
+    qDebug() << "Loading IEDs from DB:" << ieds.size();
 
     for (const QVariantMap &iedRow : qAsConst(ieds)) {
         int dbIedId   = iedRow["id"].toInt();
@@ -429,8 +429,6 @@ void Page_61850::loadFromDB(int projectId)
             pm["daName"]  = pt["da_name"];
             pm["fc"]      = pt["fc"];
 
-            // reference 字段在 DB 中是 "reference"，但在 ScdWorker 中 key 是 "ref"
-            // 两者都存以保证兼容
             QString ref = pt["reference"].toString();
             pm["ref"]         = ref;
             pm["reference"]   = ref;
@@ -449,7 +447,7 @@ void Page_61850::loadFromDB(int projectId)
     ui->lbl_ied_num->setText(QString::number(m_treemodel_ied->rowCount()));
 
     // 设置 SCD 信息（从 project_file 表查询当前 SCD）
-    auto files = DBManager::instance().getProjectFiles(projectId, 1 /* SCD */);
+    auto files = DBManager::instance().getProjectFiles(1 /* SCD */);
     QString scdPath;
     for (const auto &f : files) {
         if (f["is_current"].toInt() == 1) {

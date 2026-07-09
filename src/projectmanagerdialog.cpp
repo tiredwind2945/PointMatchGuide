@@ -1,16 +1,21 @@
 #include "projectmanagerdialog.h"
 #include "ui_projectmanagerdialog.h"
 #include "projecteditdialog.h"
-#include "appconfig.h"
-#include "projectmanager.h"
+#include "dbmanager.h"
 
 #include <cstdlib>
 #include <QFile>
 #include <QFileInfo>
+#include <QDir>
 #include <QMenu>
 #include <QMessageBox>
+#include <QFileDialog>
+#include <QDateTime>
 #include <QSqlQuery>
 #include <QSqlDatabase>
+#include <QSettings>
+#include <QInputDialog>
+#include <QStandardPaths>
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     : QDialog(parent)
@@ -20,14 +25,12 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
     ui->splitter->setSizes({3000, 6000});
 
-    // 设置样式表
+    // 样式表
     QFile styleFile(":/resources/qss/qss.qss");
     if (styleFile.open(QIODevice::ReadOnly)) {
-        QString styleSheet = QLatin1String(styleFile.readAll());
-        this->setStyleSheet(styleSheet);
+        setStyleSheet(QLatin1String(styleFile.readAll()));
     }
 
-    // 信号连接
     connect(ui->project_list, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row >= 0 && row < m_projects.size())
             showProjectDetail(row);
@@ -35,10 +38,9 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     connect(ui->project_list, &QListWidget::itemDoubleClicked, this, &ProjectManagerDialog::onDoubleClicked);
     connect(ui->btn_newproject,    &QPushButton::clicked, this, &ProjectManagerDialog::onNewProject);
     connect(ui->btn_deleteproject, &QPushButton::clicked, this, &ProjectManagerDialog::onDeleteProject);
-    connect(ui->btn_openproject, &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
-    connect(ui->btn_mainpage,         &QPushButton::clicked, this, &QDialog::reject);
+    connect(ui->btn_openproject,   &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
+    connect(ui->btn_mainpage,      &QPushButton::clicked, this, &QDialog::reject);
 
-    // 右键菜单
     ui->project_list->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(ui->project_list, &QWidget::customContextMenuRequested,
             this, &ProjectManagerDialog::onContextMenu);
@@ -46,35 +48,46 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     refreshProjectList();
 }
 
-ProjectManagerDialog::~ProjectManagerDialog()
-{
-    delete ui;
-}
+ProjectManagerDialog::~ProjectManagerDialog() { delete ui; }
 
-void ProjectManagerDialog::closeEvent(QCloseEvent *event)
-{
-    Q_UNUSED(event);
-    reject();
-}
+void ProjectManagerDialog::closeEvent(QCloseEvent *event) { Q_UNUSED(event); reject(); }
 
 void ProjectManagerDialog::refreshProjectList()
 {
-    m_projects = DBManager::instance().getAllProjects();
+    m_projects.clear();
     ui->project_list->clear();
+
+    // 从 DBManager 的 config 库加载最近工程
+    auto recentList = DBManager::instance().getRecentProjects();
+    for (const auto &r : recentList) {
+        if (!QDir(r.path).exists())
+            continue;
+        ProjectItem item;
+        item.name = r.name;
+        item.path = r.path;
+        item.stationName = r.stationName;
+
+        QSettings info(r.path + "/project_info.ini", QSettings::IniFormat);
+        item.voltageLevel = info.value("Info/voltageLevel").toString();
+        item.description  = info.value("Info/description").toString();
+        item.createTime   = info.value("Info/createTime").toString();
+
+        m_projects.append(item);
+    }
 
     for (const auto &p : m_projects) {
         QString display = p.name;
         if (!p.voltageLevel.isEmpty())
             display += "  (" + p.voltageLevel + ")";
         auto *item = new QListWidgetItem(display, ui->project_list);
-        item->setToolTip(QString("站: %1\n创建: %2").arg(p.stationName, p.description));
+        item->setToolTip(QString("路径: %1\n站: %2").arg(p.path, p.stationName));
     }
 
     if (!m_projects.isEmpty()) {
         ui->project_list->setCurrentRow(0);
     } else {
         ui->lbl_detailtitle->setText("欢迎使用自动对点向导");
-        ui->lbl_stationval->setText("还没有工程，点击左上角 \"新建工程\" 开始");
+        ui->lbl_stationval->setText("点击左上角 \"新建工程\" 或 \"浏览工程目录\" 打开已有工程");
         ui->lbl_voltageval->setText("");
         ui->lbl_manufacturerval->setText("");
         ui->lbl_descval->setText("");
@@ -91,7 +104,6 @@ void ProjectManagerDialog::refreshProjectList()
 void ProjectManagerDialog::showProjectDetail(int index)
 {
     if (index < 0 || index >= m_projects.size()) return;
-
     const auto &p = m_projects[index];
 
     ui->lbl_detailtitle->setText(p.name);
@@ -100,82 +112,134 @@ void ProjectManagerDialog::showProjectDetail(int index)
     ui->lbl_descval->setText(p.description.isEmpty() ? "—" : p.description);
     ui->lbl_createtimeval->setText(p.createTime.isEmpty() ? "—" : p.createTime);
 
-    // 从 project_file 表查询各类型文件的当前版本路径
-    auto &db = DBManager::instance();
-    auto showFilePath = [&](int fileType, QLabel *lbl) {
-        auto files = db.getProjectFiles(p.id, fileType);
-        QString path;
-        for (const auto &f : files) {
-            if (f["is_current"].toInt() == 1) {
-                path = f["file_path"].toString();
-                break;
+    // 从 project.db 查询文件信息
+    QString dbPath = p.path + "/project.db";
+    if (QFile::exists(dbPath)) {
+        // 临时打开工程 DB 查询文件列表
+        QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "detail_query");
+        db.setDatabaseName(dbPath);
+        if (db.open()) {
+            auto getPath = [&](int fileType) -> QString {
+                QSqlQuery q(db);
+                q.prepare("SELECT file_path FROM project_file WHERE file_type = ? AND is_current = 1 LIMIT 1");
+                q.addBindValue(fileType);
+                if (q.exec() && q.next())
+                    return q.value(0).toString();
+                return {};
+            };
+            ui->lbl_scdpathval->setText(getPath(1).isEmpty() ? "—" : getPath(1));
+            ui->lbl_rcdpathval->setText(getPath(2).isEmpty() ? "—" : getPath(2));
+            ui->lbl_cimepathval->setText(getPath(3).isEmpty() ? "—" : getPath(3));
+            ui->lbl_excelpathval->setText(getPath(4).isEmpty() ? "—" : getPath(4));
+
+            // 厂商信息
+            {
+                QSqlQuery q(db);
+                q.exec("SELECT DISTINCT manufacturer FROM ied WHERE manufacturer IS NOT NULL AND manufacturer != ''");
+                QStringList mfgs;
+                while (q.next()) mfgs << q.value(0).toString();
+                ui->lbl_manufacturerval->setText(mfgs.isEmpty() ? "—" : mfgs.join("; "));
             }
+            db.close();
         }
-        if (path.isEmpty() && !files.isEmpty())
-            path = files.first()["file_path"].toString();
-        lbl->setText(path.isEmpty() ? "—" : path);
-    };
-
-    // 显示厂商信息（从 project 关联的 ied 表获取）
-    {
-        QSqlDatabase db = QSqlDatabase::database();
-        QSqlQuery q(db);
-        q.prepare("SELECT DISTINCT manufacturer FROM ied WHERE project_id = ? AND manufacturer IS NOT NULL AND manufacturer != ''");
-        q.addBindValue(p.id);
-        QStringList mfgs;
-        if (q.exec()) {
-            while (q.next())
-                mfgs << q.value(0).toString();
-        }
-        ui->lbl_manufacturerval->setText(mfgs.isEmpty() ? "—" : mfgs.join("; "));
+        QSqlDatabase::removeDatabase("detail_query");
+    } else {
+        ui->lbl_scdpathval->setText("—");
+        ui->lbl_rcdpathval->setText("—");
+        ui->lbl_excelpathval->setText("—");
+        ui->lbl_cimepathval->setText("—");
+        ui->lbl_manufacturerval->setText("—");
     }
-
-    showFilePath(1, ui->lbl_scdpathval);   // SCD
-    showFilePath(2, ui->lbl_rcdpathval);   // RCD
-    showFilePath(3, ui->lbl_cimepathval);  // CIME
-    showFilePath(4, ui->lbl_excelpathval); // 主站点表
 
     ui->btn_deleteproject->setEnabled(true);
     ui->btn_openproject->setEnabled(true);
 }
 
+bool ProjectManagerDialog::createProjectDir(const QString &parentDir, const QString &projectName)
+{
+    QDir dir(parentDir + "/" + projectName);
+    if (dir.exists()) {
+        QMessageBox::warning(this, "错误", "工程目录已存在:\n" + dir.absolutePath());
+        return false;
+    }
+    if (!dir.mkpath(".")) {
+        QMessageBox::warning(this, "错误", "无法创建工程目录:\n" + dir.absolutePath());
+        return false;
+    }
+    dir.mkdir("files/scd");
+    dir.mkdir("files/rcd");
+    dir.mkdir("files/cime");
+    dir.mkdir("files/point");
+    dir.mkdir("files/alarm");
+    dir.mkdir("report");
+    dir.mkdir("logs");
+    dir.mkdir("export");
+    dir.mkdir("temp");
+    return true;
+}
+
 void ProjectManagerDialog::onNewProject()
 {
     ProjectEditDialog dlg(this);
-    if (dlg.exec() == QDialog::Accepted) {
-        ProjectInfo p = dlg.projectInfo();
-        int id = DBManager::instance().saveProject(p);
-        if (id > 0) {
-            // 如果对话框中有 SCD 文件，复制到工程目录
-            QString scdPath = dlg.scdFilePath();
-            if (!scdPath.isEmpty()) {
-                ProjectManager &pm = ProjectManager::instance();
-                QString projDir = AppConfig::instance().defaultProjectsDir() + p.name + "/";
-                pm.setProjectDir(projDir);
-                pm.ensureSubDir("files/scd");
-                pm.importFile(scdPath, ProjectManager::FT_SCD, id);
-            }
-            refreshProjectList();
-            for (int i = 0; i < m_projects.size(); ++i) {
-                if (m_projects[i].id == id) {
-                    ui->project_list->setCurrentRow(i);
-                    break;
-                }
-            }
+    if (dlg.exec() != QDialog::Accepted)
+        return;
 
-            // 询问是否立即打开此工程
-            auto ret = QMessageBox::question(this, "新建工程",
-                QString("工程 \"%1\" 创建成功！\n是否立即打开？").arg(p.name),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
-            if (ret == QMessageBox::Yes) {
-                m_selectedId = id;
-                m_selectedProj = p;
-                m_selectedProj.id = id;
-                accept();
-                return;
-            }
-        } else {
-            QMessageBox::warning(this, "错误", "保存工程失败（站名可能重复）");
+    QString projName = dlg.projectName();
+    if (projName.isEmpty()) return;
+
+    // 选择父目录
+    QString lastProjectsDir = QSettings().value("ProjectsDir",
+        QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/PointMatchProjects").toString();
+    QString parentDir = QFileDialog::getExistingDirectory(this, "选择工程保存目录", lastProjectsDir);
+    if (parentDir.isEmpty()) return;
+    QSettings().setValue("ProjectsDir", parentDir);
+
+    // 创建目录结构
+    if (!createProjectDir(parentDir, projName))
+        return;
+
+    QString projectPath = parentDir + "/" + projName;
+
+    // 保存工程信息到 project_info.ini
+    QSettings info(projectPath + "/project_info.ini", QSettings::IniFormat);
+    info.setValue("Info/name", projName);
+    info.setValue("Info/stationName", dlg.stationName());
+    info.setValue("Info/voltageLevel", dlg.voltageLevel());
+    info.setValue("Info/description", dlg.description());
+    info.setValue("Info/createTime", QDateTime::currentDateTime().toString(Qt::ISODate));
+
+    // 创建空的 project.db（打开时自动建表）
+    // 直接用 SQLite 创建空库，后续 openProject 时会建表
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "new_project");
+        db.setDatabaseName(projectPath + "/project.db");
+        db.open();
+        db.close();
+        QSqlDatabase::removeDatabase("new_project");
+    }
+
+    // 复制 SCD 文件到工程目录
+    QString scdPath = dlg.scdFilePath();
+    if (!scdPath.isEmpty()) {
+        QString destDir = projectPath + "/files/scd/1";
+        QDir().mkpath(destDir);
+        QString destFile = destDir + "/" + QFileInfo(scdPath).fileName();
+        if (QFile::copy(scdPath, destFile)) {
+            // 保存到 project_file 表中
+            DBManager::instance().openProject(projectPath);
+            DBManager::instance().saveProjectFile(1, "1", QFileInfo(destFile).fileName(), destFile);
+            DBManager::instance().closeProject();
+        }
+    }
+
+    // 记录到最近工程
+    DBManager::instance().addRecentProject(projName, projectPath, dlg.stationName());
+
+    refreshProjectList();
+    for (int i = 0; i < m_projects.size(); ++i) {
+        if (m_projects[i].path == projectPath) {
+            ui->project_list->setCurrentRow(i);
+            break;
         }
     }
 }
@@ -187,8 +251,28 @@ void ProjectManagerDialog::onOpenProject()
         QMessageBox::information(this, "提示", "请先选择一个工程");
         return;
     }
-    m_selectedId = m_projects[row].id;
-    m_selectedProj = m_projects[row];
+    m_selectedPath = m_projects[row].path;
+    m_selectedName = m_projects[row].name;
+    accept();
+}
+
+void ProjectManagerDialog::onBrowseProject()
+{
+    QString dir = QFileDialog::getExistingDirectory(this, "选择工程目录");
+    if (dir.isEmpty()) return;
+
+    QString dbPath = dir + "/project.db";
+    if (!QFile::exists(dbPath)) {
+        QMessageBox::warning(this, "提示", "所选目录不是有效的工程目录（未找到 project.db）");
+        return;
+    }
+
+    // 尝试读取工程信息
+    QSettings info(dir + "/project_info.ini", QSettings::IniFormat);
+    QString name = info.value("Info/name", QDir(dir).dirName()).toString();
+
+    m_selectedPath = dir;
+    m_selectedName = name;
     accept();
 }
 
@@ -199,49 +283,12 @@ void ProjectManagerDialog::onDeleteProject()
 
     const auto &p = m_projects[row];
     auto ret = QMessageBox::question(this, "确认删除",
-        QString("确定要删除工程 \"%1\" 吗？\n此操作不可撤销，相关的通信配置也会一并删除。").arg(p.name),
+        QString("确定要从列表中移除工程 \"%1\" 吗？\n（工程文件不会被删除）").arg(p.name),
         QMessageBox::Yes | QMessageBox::No);
 
     if (ret == QMessageBox::Yes) {
-        if (DBManager::instance().deleteProject(p.id)) {
-            refreshProjectList();
-        } else {
-            QMessageBox::warning(this, "错误", "删除工程失败");
-        }
-    }
-}
-
-void ProjectManagerDialog::onEditProject()
-{
-    int row = ui->project_list->currentRow();
-    if (row < 0 || row >= m_projects.size()) {
-        QMessageBox::information(this, "提示", "请先选择一个工程");
-        return;
-    }
-
-    ProjectEditDialog dlg(m_projects[row], this);
-    if (dlg.exec() == QDialog::Accepted) {
-        ProjectInfo p = dlg.projectInfo();
-        if (DBManager::instance().saveProject(p) > 0) {
-            // 编辑时如果换了 SCD 文件，复制到工程目录
-            QString scdPath = dlg.scdFilePath();
-            if (!scdPath.isEmpty()) {
-                ProjectManager &pm = ProjectManager::instance();
-                QString projDir = AppConfig::instance().defaultProjectsDir() + p.name + "/";
-                pm.setProjectDir(projDir);
-                pm.ensureSubDir("files/scd");
-                pm.importFile(scdPath, ProjectManager::FT_SCD, p.id);
-            }
-            refreshProjectList();
-            for (int i = 0; i < m_projects.size(); ++i) {
-                if (m_projects[i].id == p.id) {
-                    ui->project_list->setCurrentRow(i);
-                    break;
-                }
-            }
-        } else {
-            QMessageBox::warning(this, "错误", "保存工程失败（站名可能重复）");
-        }
+        DBManager::instance().removeRecentProject(p.path);
+        refreshProjectList();
     }
 }
 
@@ -249,15 +296,10 @@ void ProjectManagerDialog::onContextMenu(const QPoint &pos)
 {
     QListWidgetItem *item = ui->project_list->itemAt(pos);
     if (!item) return;
-
-    // 选中右键点击的项
     ui->project_list->setCurrentItem(item);
 
     QMenu menu(this);
-    QAction *actEdit = menu.addAction("编辑工程详情");
-    connect(actEdit, &QAction::triggered, this, &ProjectManagerDialog::onEditProject);
-    menu.addSeparator();
-    QAction *actDelete = menu.addAction("删除工程");
+    QAction *actDelete = menu.addAction("从列表中移除");
     connect(actDelete, &QAction::triggered, this, &ProjectManagerDialog::onDeleteProject);
     menu.exec(ui->project_list->mapToGlobal(pos));
 }

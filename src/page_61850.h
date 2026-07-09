@@ -27,7 +27,7 @@ public:
     void addIEDTreeItem(QStandardItem *tree_item);
 
     /// 从数据库加载 IED/Point 数据并重建树
-    void loadFromDB(int projectId);
+    void loadFromDB();
     /// 清空 IED 树
     void clearIEDTree();
 

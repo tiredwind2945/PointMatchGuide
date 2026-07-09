@@ -60,7 +60,7 @@ public:
     /// @param projectId  工程 ID（DB 主键）
     /// @param outDestPath 可选输出参数，返回复制后的文件绝对路径
     /// @return project_file 记录的 id，失败返回 -1
-    int importFile(const QString &srcPath, int fileType, int projectId,
+    int importFile(const QString &srcPath, int fileType,
                    QString *outDestPath = nullptr);
 
     /// 获取导入文件在工程中的目标路径（不实际复制）

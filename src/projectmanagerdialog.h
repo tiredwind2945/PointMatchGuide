@@ -2,7 +2,7 @@
 
 #include <QDialog>
 #include <QListWidgetItem>
-#include "dbmanager.h"
+#include <QDir>
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -17,14 +17,14 @@ public:
     explicit ProjectManagerDialog(QWidget *parent = nullptr);
     ~ProjectManagerDialog();
 
-    int selectedProjectId() const { return m_selectedId; }
-    ProjectInfo selectedProject() const { return m_selectedProj; }
+    QString selectedProjectPath() const { return m_selectedPath; }
+    QString selectedProjectName() const { return m_selectedName; }
 
 private slots:
     void onNewProject();
     void onOpenProject();
     void onDeleteProject();
-    void onEditProject();
+    void onBrowseProject();
     void onContextMenu(const QPoint &pos);
     void onDoubleClicked(QListWidgetItem *item);
     void closeEvent(QCloseEvent *event) override;
@@ -32,10 +32,19 @@ private slots:
 private:
     void refreshProjectList();
     void showProjectDetail(int index);
+    bool createProjectDir(const QString &parentDir, const QString &projectName);
 
     Ui::ProjectManagerDialog *ui;
 
-    QVector<ProjectInfo> m_projects;
-    int m_selectedId = 0;
-    ProjectInfo m_selectedProj;
+    struct ProjectItem {
+        QString name;
+        QString path;       // 工程目录绝对路径
+        QString stationName;
+        QString voltageLevel;
+        QString description;
+        QString createTime;
+    };
+    QVector<ProjectItem> m_projects;
+    QString m_selectedPath;
+    QString m_selectedName;
 };
