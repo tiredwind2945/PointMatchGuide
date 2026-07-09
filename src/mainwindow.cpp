@@ -79,62 +79,8 @@ void MainWindow::initUI()
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
 
-    // 项目管理按钮
-    if (ui->btn_manager) {
-        ui->btn_manager->setText("项目管理");
-        ui->btn_manager->show();
-    }
-
-    // ---- 工程菜单按钮（QPushButton + QMenu 模拟下拉菜单）----
-    {
-        auto *btnProject = new QPushButton("工程", this);
-        auto *menuProject = new QMenu(btnProject);
-
-        // 新建工程
-        QAction *actNew = menuProject->addAction("新建工程");
-        connect(actNew, &QAction::triggered, this, [this]() {
-            slot_openProjectManager();
-            // 注：slot_openProjectManager 弹出对话框，
-            // 用户选择后会自动调 loadProjectContext
-        });
-
-        // 打开工程
-        QAction *actOpen = menuProject->addAction("打开工程");
-        connect(actOpen, &QAction::triggered, this, [this]() {
-            slot_openProjectManager();
-        });
-
-        // 关闭工程
-        QAction *actClose = menuProject->addAction("关闭工程");
-        connect(actClose, &QAction::triggered, this, [this]() {
-            closeCurrentProject();
-        });
-
-        menuProject->addSeparator();
-
-        // 最近打开（子菜单）
-        m_recentMenu = menuProject->addMenu("最近打开");
-        refreshRecentProjectsMenu();
-
-        menuProject->addSeparator();
-
-        // 退出
-        QAction *actExit = menuProject->addAction("退出");
-        connect(actExit, &QAction::triggered, this, []() {
-            QApplication::quit();
-        });
-
-        btnProject->setMenu(menuProject);
-        btnProject->setStyleSheet("padding: 4px 12px;");
-
-        // 插入到顶部栏（btn_manager 之前）
-        auto *topLayout = this->findChild<QHBoxLayout*>("horizontalLayout");
-        if (topLayout) {
-            // 插入到 spacer 和 btn_manager 之间（倒数第二个位置）
-            int insertIdx = qMax(0, topLayout->count() - 2);
-            topLayout->insertWidget(insertIdx, btnProject);
-        }
-    }
+    // ---- 最近工程菜单 ----
+    m_recentMenu = nullptr;
 
     ui->stepBar->setStepCount(5);
     ui->stepBar->setStepTitles(QStringList() << "数据导入" << "静态校验" << "通道建立" << "模拟子站" << "查看报告");
@@ -183,6 +129,13 @@ void MainWindow::initPage1()
             QMessageBox::warning(this, "提示", "请先导入SCD文件！");
             return;
         }
+        if (!m_selected_ExcelFile.isEmpty()) {
+            auto ret = QMessageBox::question(this, "替换文件",
+                "主站点表已导入，是否替换？",
+                QMessageBox::Yes | QMessageBox::No);
+            if (ret != QMessageBox::Yes)
+                return;
+        }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择EXCEL文件"), lastDir, "EXCEL文件(*.xlsx *.XLSX *.xls *.XLS)");
         if(!QFileInfo(selectedFile).isFile()) {
@@ -217,6 +170,13 @@ void MainWindow::initPage1()
         if (m_selected_SCDFile.isEmpty()) {
             QMessageBox::warning(this, "提示", "请先导入SCD文件！");
             return;
+        }
+        if (!m_selected_CIMEFile.isEmpty()) {
+            auto ret = QMessageBox::question(this, "替换文件",
+                "CIME点表已导入，是否替换？",
+                QMessageBox::Yes | QMessageBox::No);
+            if (ret != QMessageBox::Yes)
+                return;
         }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择CIME文件"), lastDir, "CIME点表(*.cime *.CIME)");
@@ -254,6 +214,13 @@ void MainWindow::initPage1()
         if (m_currentProjectDir.isEmpty()) {
             QMessageBox::information(this, "提示", "请先通过「项目管理」新建或打开一个工程。");
             return;
+        }
+        if (!m_selected_SCDFile.isEmpty()) {
+            auto ret = QMessageBox::question(this, "替换SCD",
+                "SCD文件已导入，重新导入将清除已有IED数据。\n是否继续？",
+                QMessageBox::Yes | QMessageBox::No);
+            if (ret != QMessageBox::Yes)
+                return;
         }
 
         QString scdFileToParse;
@@ -300,6 +267,13 @@ void MainWindow::initPage1()
         if (m_selected_SCDFile.isEmpty()) {
             QMessageBox::warning(this, "提示", "请先导入SCD文件！");
             return;
+        }
+        if (!m_selected_RCDFile.isEmpty()) {
+            auto ret = QMessageBox::question(this, "替换文件",
+                "RCD文件已导入，是否替换？",
+                QMessageBox::Yes | QMessageBox::No);
+            if (ret != QMessageBox::Yes)
+                return;
         }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString selectedFile = QFileDialog::getOpenFileName(this, tr("选择RCD文件"), lastDir, "RCD文件(*.rcd *.RCD)");

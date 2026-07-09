@@ -73,7 +73,7 @@
      <item>
       <widget class="QPushButton" name="btn_manager">
        <property name="text">
-        <string>模拟程序管理</string>
+        <string>项目管理</string>
        </property>
       </widget>
      </item>
