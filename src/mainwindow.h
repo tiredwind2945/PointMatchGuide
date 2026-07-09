@@ -3,6 +3,7 @@
 #include "netbridge_const.h"
 #include <QWidget>
 #include <QPointer>
+#include <QMenu>
 #include <QTcpSocket>
 
 QT_BEGIN_NAMESPACE
@@ -101,6 +102,8 @@ private slots:
     void slot_set_61850_net();                                      // 设置61850网络
     void slot_openUserManager();                                    // 打开用户管理
     void slot_openProjectManager();                                 // 打开项目管理
+    void closeCurrentProject();                                      // 关闭当前工程
+    void refreshRecentProjectsMenu();                                // 刷新最近工程菜单
 
 private:
     Ui::MainWindow *ui;
@@ -143,6 +146,9 @@ private:
 
     // SCD 导入并发保护
     bool m_scdImportInProgress = false;
+
+    // 最近工程菜单
+    QMenu *m_recentMenu = nullptr;
 
     // SCD 导入内部流程
     void onScdImportFinished(bool ok, const QString &err,

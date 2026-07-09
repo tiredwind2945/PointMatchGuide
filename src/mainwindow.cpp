@@ -20,6 +20,7 @@
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
 
+#include <QAction>
 #include <QCoreApplication>
 #include <QApplication>
 #include <QEvent>
@@ -82,6 +83,57 @@ void MainWindow::initUI()
     if (ui->btn_manager) {
         ui->btn_manager->setText("项目管理");
         ui->btn_manager->show();
+    }
+
+    // ---- 工程菜单按钮（QPushButton + QMenu 模拟下拉菜单）----
+    {
+        auto *btnProject = new QPushButton("工程", this);
+        auto *menuProject = new QMenu(btnProject);
+
+        // 新建工程
+        QAction *actNew = menuProject->addAction("新建工程");
+        connect(actNew, &QAction::triggered, this, [this]() {
+            slot_openProjectManager();
+            // 注：slot_openProjectManager 弹出对话框，
+            // 用户选择后会自动调 loadProjectContext
+        });
+
+        // 打开工程
+        QAction *actOpen = menuProject->addAction("打开工程");
+        connect(actOpen, &QAction::triggered, this, [this]() {
+            slot_openProjectManager();
+        });
+
+        // 关闭工程
+        QAction *actClose = menuProject->addAction("关闭工程");
+        connect(actClose, &QAction::triggered, this, [this]() {
+            closeCurrentProject();
+        });
+
+        menuProject->addSeparator();
+
+        // 最近打开（子菜单）
+        m_recentMenu = menuProject->addMenu("最近打开");
+        refreshRecentProjectsMenu();
+
+        menuProject->addSeparator();
+
+        // 退出
+        QAction *actExit = menuProject->addAction("退出");
+        connect(actExit, &QAction::triggered, this, []() {
+            QApplication::quit();
+        });
+
+        btnProject->setMenu(menuProject);
+        btnProject->setStyleSheet("padding: 4px 12px;");
+
+        // 插入到顶部栏（btn_manager 之前）
+        auto *topLayout = this->findChild<QHBoxLayout*>("horizontalLayout");
+        if (topLayout) {
+            // 插入到 spacer 和 btn_manager 之间（倒数第二个位置）
+            int insertIdx = qMax(0, topLayout->count() - 2);
+            topLayout->insertWidget(insertIdx, btnProject);
+        }
     }
 
     ui->stepBar->setStepCount(5);
@@ -1621,8 +1673,86 @@ void MainWindow::slot_openProjectManager()
         int id = dlg.selectedProjectId();
         if (id > 0) {
             loadProjectContext(dlg.selectedProject());
+            // 记录最近工程
+            ProjectInfo proj = dlg.selectedProject();
+            QString projDir = AppConfig::instance().defaultProjectsDir() + proj.name;
+            AppConfig::instance().pushRecentProject(projDir);
+            refreshRecentProjectsMenu();
         }
     }
+}
+
+void MainWindow::closeCurrentProject()
+{
+    if (m_currentProjectId == 0) {
+        qDebug() << "No project to close.";
+        return;
+    }
+    qDebug() << "Closing project:" << m_currentProjectId;
+    m_currentProjectId = 0;
+    m_selected_SCDFile.clear();
+    m_selected_RCDFile.clear();
+    m_selected_CIMEFile.clear();
+    m_selected_ExcelFile.clear();
+
+    // 清空 61850 页面
+    if (m_page61850)
+        m_page61850->clearIEDTree();
+
+    // 重置窗口标题
+    this->setWindowTitle("自动对点向导");
+
+    // 重置导入状态标签
+    ui->lbl_isimport_scd->setText("未导入SCD文件");
+    ui->lbl_isimport_scd->setToolTip("");
+    ui->lbl_isimport_rcd->setText("未导入RCD文件");
+    ui->lbl_isimport_rcd->setToolTip("");
+    ui->lbl_isimport_cime->setText("未导入CIME文件");
+    ui->lbl_isimport_cime->setToolTip("");
+    ui->lbl_isimport_excel->setText("未导入EXCEL文件");
+    ui->lbl_isimport_excel->setToolTip("");
+    ui->lbl_substation->setText("");
+
+    qDebug() << "Project closed.";
+}
+
+void MainWindow::refreshRecentProjectsMenu()
+{
+    if (!m_recentMenu)
+        return;
+
+    m_recentMenu->clear();
+
+    QStringList recent = AppConfig::instance().recentProjects();
+    if (recent.isEmpty()) {
+        m_recentMenu->addAction("（无）")->setEnabled(false);
+        return;
+    }
+
+    for (const QString &dir : recent) {
+        QAction *act = m_recentMenu->addAction(QDir(dir).dirName());
+        connect(act, &QAction::triggered, this, [this, dir]() {
+            // 尝试打开最近工程
+            ProjectInfo proj;
+            proj.name = QDir(dir).dirName();
+            // 从 DB 按名称查找
+            ProjectInfo loaded = DBManager::instance().loadProjectByStation(proj.name);
+            if (loaded.id > 0) {
+                loadProjectContext(loaded);
+            } else {
+                QMessageBox::information(this, "提示",
+                    QString("工程 \"%1\" 不存在或已被删除").arg(proj.name));
+            }
+        });
+        act->setToolTip(dir);
+    }
+
+    m_recentMenu->addSeparator();
+    QAction *actClear = m_recentMenu->addAction("清除历史");
+    connect(actClear, &QAction::triggered, this, [this]() {
+        AppConfig::instance().clearRecentProjects();
+        refreshRecentProjectsMenu();
+    });
 }
 
 void MainWindow::loadProjectContext(const ProjectInfo &proj)
