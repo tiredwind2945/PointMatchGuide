@@ -703,6 +703,10 @@ bool DBManager::updatePointIoa(const QString &reference, int ioa)
         qWarning() << "Update point IOA failed:" << query.lastError().text();
         return false;
     }
+    if (query.numRowsAffected() == 0) {
+        qWarning() << "Update point IOA: no row matched for reference:" << reference;
+        return false;
+    }
     return true;
 }
 
@@ -715,6 +719,10 @@ bool DBManager::updatePointMasterName(const QString &reference, const QString &m
 
     if (!query.exec()) {
         qWarning() << "Update point master_name failed:" << query.lastError().text();
+        return false;
+    }
+    if (query.numRowsAffected() == 0) {
+        qWarning() << "Update point master_name: no row matched for reference:" << reference;
         return false;
     }
     return true;
