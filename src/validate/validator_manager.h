@@ -21,6 +21,9 @@ public:
                          const RcdParser &rcdParser,
                          ValidateResult &result);
 
+    /// 执行主站点表合法性校核
+    void validatePointTable(const QString &filePath, ValidateResult &result);
+
     /// 执行全部校核（SCD + RCD + Mapping）
     void validateAll(const QVector<IEDInfo> &ieds,
                      const RcdParser &rcdParser,

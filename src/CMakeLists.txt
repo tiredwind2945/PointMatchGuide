@@ -61,6 +61,7 @@ set(VALIDATE_FILES
     validate/scd_validator.cpp
     validate/rcd_validator.cpp
     validate/mapping_validator.cpp
+    validate/pointtable_validator.cpp
     validate/validator_manager.cpp
 )
 set(CUSTOM_WIDGET_FILES

@@ -343,7 +343,8 @@ void DBManager::createProjectTables()
         "  da_name     TEXT,"
         "  reference   TEXT,"
         "  ioa         INTEGER,"
-        "  master_name TEXT,"
+        "  master_point_no   INTEGER,"
+        "  master_point_name TEXT,"
         "  remark      TEXT,"
         "  FOREIGN KEY(ied_id) REFERENCES ied(id) ON DELETE CASCADE"
         ")"
@@ -634,27 +635,29 @@ QVector<QVariantMap> DBManager::loadPointsByIed(int iedId)
     QSqlQuery query(m_projectDb);
     query.prepare(
         "SELECT id, ied_id, name, description, point_type, fc,"
-        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ioa, master_name"
+        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ioa,"
+        "  master_point_no, master_point_name"
         " FROM point WHERE ied_id = ? ORDER BY id"
     );
     query.addBindValue(iedId);
 
     while (query.next()) {
         QVariantMap pt;
-        pt["id"]          = query.value(0);
-        pt["ied_id"]      = query.value(1);
-        pt["name"]        = query.value(2);
-        pt["description"] = query.value(3);
-        pt["point_type"]  = query.value(4);
-        pt["fc"]          = query.value(5);
-        pt["ld_inst"]     = query.value(6);
-        pt["ln_class"]    = query.value(7);
-        pt["ln_inst"]     = query.value(8);
-        pt["do_name"]     = query.value(9);
-        pt["da_name"]     = query.value(10);
-        pt["reference"]   = query.value(11);
-        pt["ioa"]         = query.value(12);
-        pt["master_name"] = query.value(13);
+        pt["id"]              = query.value(0);
+        pt["ied_id"]          = query.value(1);
+        pt["name"]            = query.value(2);
+        pt["description"]     = query.value(3);
+        pt["point_type"]      = query.value(4);
+        pt["fc"]              = query.value(5);
+        pt["ld_inst"]         = query.value(6);
+        pt["ln_class"]        = query.value(7);
+        pt["ln_inst"]         = query.value(8);
+        pt["do_name"]         = query.value(9);
+        pt["da_name"]         = query.value(10);
+        pt["reference"]       = query.value(11);
+        pt["ioa"]             = query.value(12);
+        pt["master_point_no"]   = query.value(13);
+        pt["master_point_name"] = query.value(14);
         result.append(pt);
     }
     return result;
@@ -666,26 +669,28 @@ QVector<QVariantMap> DBManager::loadAllPoints()
     QSqlQuery query(m_projectDb);
     query.exec(
         "SELECT id, ied_id, name, description, point_type, fc,"
-        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ioa, master_name"
+        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ioa,"
+        "  master_point_no, master_point_name"
         " FROM point ORDER BY id"
     );
 
     while (query.next()) {
         QVariantMap pt;
-        pt["id"]          = query.value(0);
-        pt["ied_id"]      = query.value(1);
-        pt["name"]        = query.value(2);
-        pt["description"] = query.value(3);
-        pt["point_type"]  = query.value(4);
-        pt["fc"]          = query.value(5);
-        pt["ld_inst"]     = query.value(6);
-        pt["ln_class"]    = query.value(7);
-        pt["ln_inst"]     = query.value(8);
-        pt["do_name"]     = query.value(9);
-        pt["da_name"]     = query.value(10);
-        pt["reference"]   = query.value(11);
-        pt["ioa"]         = query.value(12);
-        pt["master_name"] = query.value(13);
+        pt["id"]              = query.value(0);
+        pt["ied_id"]          = query.value(1);
+        pt["name"]            = query.value(2);
+        pt["description"]     = query.value(3);
+        pt["point_type"]      = query.value(4);
+        pt["fc"]              = query.value(5);
+        pt["ld_inst"]         = query.value(6);
+        pt["ln_class"]        = query.value(7);
+        pt["ln_inst"]         = query.value(8);
+        pt["do_name"]         = query.value(9);
+        pt["da_name"]         = query.value(10);
+        pt["reference"]       = query.value(11);
+        pt["ioa"]             = query.value(12);
+        pt["master_point_no"]   = query.value(13);
+        pt["master_point_name"] = query.value(14);
         result.append(pt);
     }
     return result;
@@ -732,19 +737,41 @@ bool DBManager::updatePointIoaByPrefix(const QString &refPrefix, int ioa)
     return true;
 }
 
-bool DBManager::updatePointMasterName(const QString &reference, const QString &masterName)
+bool DBManager::updatePointMasterInfo(const QString &reference, int masterPointNo,
+                                       const QString &masterPointName)
 {
     QSqlQuery query(m_projectDb);
-    query.prepare("UPDATE point SET master_name = ? WHERE reference = ?");
-    query.addBindValue(masterName);
+    query.prepare("UPDATE point SET master_point_no = ?, master_point_name = ? WHERE reference = ?");
+    query.addBindValue(masterPointNo);
+    query.addBindValue(masterPointName);
     query.addBindValue(reference);
 
     if (!query.exec()) {
-        qWarning() << "Update point master_name failed:" << query.lastError().text();
+        qWarning() << "Update point master info failed:" << query.lastError().text();
         return false;
     }
     if (query.numRowsAffected() == 0) {
-        qWarning() << "Update point master_name: no row matched for reference:" << reference;
+        qWarning() << "Update point master info: no row matched for reference:" << reference;
+        return false;
+    }
+    return true;
+}
+
+bool DBManager::updatePointMasterInfoByIoa(int ioa, int masterPointNo,
+                                             const QString &masterPointName)
+{
+    QSqlQuery query(m_projectDb);
+    query.prepare("UPDATE point SET master_point_no = ?, master_point_name = ? WHERE ioa = ?");
+    query.addBindValue(masterPointNo);
+    query.addBindValue(masterPointName);
+    query.addBindValue(ioa);
+
+    if (!query.exec()) {
+        qWarning() << "Update point master info by IOA failed:" << query.lastError().text();
+        return false;
+    }
+    if (query.numRowsAffected() == 0) {
+        qWarning() << "Update point master info by IOA: no row matched for IOA:" << ioa;
         return false;
     }
     return true;

@@ -86,7 +86,10 @@ public:
 
     bool updatePointIoa(const QString &reference, int ioa);
     bool updatePointIoaByPrefix(const QString &refPrefix, int ioa);
-    bool updatePointMasterName(const QString &reference, const QString &masterName);
+    bool updatePointMasterInfo(const QString &reference, int masterPointNo,
+                                const QString &masterPointName);
+    bool updatePointMasterInfoByIoa(int ioa, int masterPointNo,
+                                     const QString &masterPointName);
 
 private:
     DBManager() = default;

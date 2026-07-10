@@ -16,14 +16,6 @@ class QStandardItem;
 class netbridge_client;
 class QProgressDialog;
 class QThread;
-class QLabel;
-class QTextBrowser;
-class QTableWidget;
-class QComboBox;
-class QPushButton;
-class QGroupBox;
-class QProgressBar;
-class QTreeWidget;
 class QTreeWidgetItem;
 #include "parser/scdparser.h"
 #include "validate/validate_types.h"
@@ -115,50 +107,12 @@ private:
                              QProgressDialog *progress, QThread *thread);
     void cleanupScdImport();
     void runValidateCheck();
+    void syncMasterInfoFromExcel();
     void filterFileValidateTable();
     void onFileTypeChanged(int index);
     void onValidateFile();
     void onExportValidateReport();
     void onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev);
-
-    // 校验界面控件（程序化创建）
-    // 校验总览页
-    QLabel       *m_lblOverviewProject   = nullptr;
-    QLabel       *m_lblOverviewTime      = nullptr;
-    QLabel       *m_lblOverviewScdVer    = nullptr;
-    QLabel       *m_lblOverviewRcdVer    = nullptr;
-    QLabel       *m_lblOverviewPointVer  = nullptr;
-    QLabel       *m_lblOverviewRate      = nullptr;
-    QProgressBar *m_progressOverview     = nullptr;
-    QLabel       *m_lblOverviewErr       = nullptr;
-    QLabel       *m_lblOverviewWarn      = nullptr;
-    QLabel       *m_lblOverviewPass      = nullptr;
-    QLabel       *m_lblModuleFile        = nullptr;
-    QLabel       *m_lblModuleMapping     = nullptr;
-    QLabel       *m_lblModuleComm        = nullptr;
-    QLabel       *m_lblModuleTest        = nullptr;
-    QLabel       *m_lblStatScdPoints     = nullptr;
-    QLabel       *m_lblStatRcdPoints     = nullptr;
-    QLabel       *m_lblStatPointPoints   = nullptr;
-    QLabel       *m_lblStatMapped        = nullptr;
-    QLabel       *m_lblStatUnmapped      = nullptr;
-    QLabel       *m_lblStatDuplicate     = nullptr;
-    QTableWidget *m_tbwRecentIssues      = nullptr;
-    // 文件校验页控件
-    QComboBox    *m_cmbFileType           = nullptr;
-    QPushButton  *m_btnValidateStart      = nullptr;
-    QPushButton  *m_btnValidateRerun      = nullptr;
-    QPushButton  *m_btnValidateExport     = nullptr;
-    QGroupBox    *m_groupFileInfo         = nullptr;
-    QLabel       *m_lblFilePath           = nullptr;
-    QLabel       *m_lblFileStatus         = nullptr;
-    QLabel       *m_lblFileError          = nullptr;
-    QLabel       *m_lblFileWarning        = nullptr;
-    QLabel       *m_lblFileInfo           = nullptr;
-    QProgressBar *m_progressBar           = nullptr;
-    QTreeWidget  *m_treeCategories        = nullptr;
-    QTextBrowser *m_txtCategoryDetail     = nullptr;
-    QTableWidget *m_tbwProblemList        = nullptr;
 
     // 缓存最新校核结果
     ValidateResult m_lastValidateResult;

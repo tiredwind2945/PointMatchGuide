@@ -2,6 +2,7 @@
 #include "scd_validator.h"
 #include "rcd_validator.h"
 #include "mapping_validator.h"
+#include "pointtable_validator.h"
 
 ValidatorManager::ValidatorManager()
 {
@@ -26,6 +27,13 @@ void ValidatorManager::validateMapping(const QVector<IEDInfo> &ieds,
                                         ValidateResult &result)
 {
     MappingValidator validator(ieds, rcdParser);
+    validator.validate(result);
+}
+
+void ValidatorManager::validatePointTable(const QString &filePath,
+                                           ValidateResult &result)
+{
+    PointTableValidator validator(filePath);
     validator.validate(result);
 }
 

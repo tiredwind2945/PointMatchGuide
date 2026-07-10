@@ -1680,6 +1680,34 @@ void MainWindow::runValidateCheck()
     ui->tab_vertify->setCurrentIndex(0);
 }
 
+void MainWindow::syncMasterInfoFromExcel()
+{
+    if (!DBManager::instance().isProjectOpen())
+        return;
+    if (m_selected_ExcelFile.isEmpty() || !QFile::exists(m_selected_ExcelFile))
+        return;
+
+    XlsxParser parser;
+    auto yxList = parser.parseFlexible(m_selected_ExcelFile, true);
+    auto ycList = parser.parseFlexible(m_selected_ExcelFile, false);
+
+    auto &db = DBManager::instance();
+    int updatedYx = 0, updatedYc = 0;
+
+    for (const auto &p : yxList) {
+        if (db.updatePointMasterInfoByIoa(p.id, p.id, p.signalName))
+            updatedYx++;
+    }
+    for (const auto &p : ycList) {
+        if (db.updatePointMasterInfoByIoa(p.id, p.id, p.signalName))
+            updatedYc++;
+    }
+
+    qDebug() << "[syncMasterInfoFromExcel] 遥信回写" << updatedYx
+             << "条，遥测回写" << updatedYc << "条，共"
+             << (updatedYx + updatedYc) << "条";
+}
+
 void MainWindow::filterFileValidateTable()
 {
     // 旧的过滤方法不再使用，保留空实现避免链接错误
@@ -1710,9 +1738,29 @@ void MainWindow::onValidateFile()
     switch (typeIdx) {
     case 0: category = "SCD"; break;
     case 1: category = "RCD"; break;
+    case 3: category = "PointTable"; break;
     default:
         QMessageBox::information(this, "提示", "该文件类型的专项校核尚未实现");
         return;
+    }
+
+    // 主站点表：实时运行校验，合并到缓存结果
+    if (typeIdx == 3) {
+        QString xlsxPath = m_selected_ExcelFile;
+        if (!QFile::exists(xlsxPath)) {
+            QMessageBox::warning(this, "提示", "请先导入主站点表文件");
+            return;
+        }
+        ValidatorManager vm;
+        ValidateResult ptResult;
+        vm.validatePointTable(xlsxPath, ptResult);
+        // 合并到全局结果（先移除旧的 PointTable 条目）
+        for (int i = m_lastValidateResult.items.size() - 1; i >= 0; --i) {
+            if (m_lastValidateResult.items[i].category == "PointTable")
+                m_lastValidateResult.items.removeAt(i);
+        }
+        for (const auto &item : ptResult.items)
+            m_lastValidateResult.addItem(item);
     }
 
     // 找到对应类别的条目
@@ -1801,26 +1849,56 @@ void MainWindow::onExportValidateReport()
 {
     QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
     QString savePath = QFileDialog::getSaveFileName(this, "导出校验报告",
-        lastDir + "/校验报告.xlsx", "Excel文件(*.xlsx)");
+        lastDir + "/校验报告.csv", "CSV文件(*.csv)");
     if (savePath.isEmpty()) return;
 
-    // 简单 CSV 导出
     QFile file(savePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
         QMessageBox::warning(this, "错误", "无法创建文件");
         return;
     }
+
     QTextStream out(&file);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     out.setCodec("UTF-8");
+#endif
+    // UTF-8 BOM：Excel 识别中文必需
+    out << QChar(0xFEFF);
+
+    // CSV 字段转义：含逗号/引号/换行时用双引号包裹
+    auto csvField = [](const QString &raw) -> QString {
+        if (raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r')) {
+            QString escaped(raw);
+            escaped.replace("\"", "\"\"");
+            return '"' + escaped + '"';
+        }
+        return raw;
+    };
+
     out << "等级,错误码,分类,对象,描述,建议\n";
-    for (const auto &item : m_lastValidateResult.items) {
-        out << item.level << ","
-            << item.code << ","
-            << item.category << ","
-            << item.objectName << ","
-            << item.description << ","
-            << item.suggestion << "\n";
+
+    // 只导出当前文件类型对应的分类结果（与界面上显示的一致）
+    int typeIdx = ui->cmb_file_type->currentIndex();
+    QString category;
+    switch (typeIdx) {
+    case 0: category = "SCD"; break;
+    case 1: category = "RCD"; break;
+    case 2: category = "CIME"; break;
+    case 3: category = "PointTable"; break;
+    default: category.clear(); break;
     }
+
+    for (const auto &item : m_lastValidateResult.items) {
+        if (!category.isEmpty() && item.category != category)
+            continue;
+        out << csvField(item.level) << ","
+            << csvField(item.code) << ","
+            << csvField(item.category) << ","
+            << csvField(item.objectName) << ","
+            << csvField(item.description) << ","
+            << csvField(item.suggestion) << "\n";
+    }
+
     file.close();
     QMessageBox::information(this, "提示", "校验报告已导出");
 }
@@ -2221,6 +2299,9 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     loadFile(2 /* RCD */,  "lbl_isimport_rcd",  m_selected_RCDFile);
     loadFile(3 /* CIME */, "lbl_isimport_cime", m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, "lbl_isimport_excel", m_selected_ExcelFile);
+
+    // 主站点表数据回写 point 表
+    syncMasterInfoFromExcel();
 
     // 若有文件丢失，弹窗提示
     if (!missingFiles.isEmpty()) {

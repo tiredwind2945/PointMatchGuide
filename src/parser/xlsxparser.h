@@ -3,18 +3,33 @@
 /******************************************************************************
  * EXCEL 文件解析器
  * 负责解析 EXCEL 文件，提取遥信、遥测信息
+ * 支持多种格式的主站点表：
+ *   - 简洁型（3列：点号/间隔/信号）
+ *   - 详细型（多列：序号/回路/信号名/装置/分类等）
  * *****************************************************************************/
 
 #include <QString>
 #include <QList>
+#include <QStringList>
 
 class QTableWidget;
 
+/// 基础点信息（向后兼容）
 struct XlsxPoint
 {
     int id = 0;             // 点号
     QString name;           // 间隔名称
     QString desc;           // 信号描述
+};
+
+/// 扩展点信息（灵活解析结果）
+struct XlsxPointEx
+{
+    int id = 0;             // 点号
+    QString bayName;        // 间隔/回路名称
+    QString signalName;     // 信号描述
+    QString device;         // 采样装置名称（可选）
+    QString category;       // 信号分类（可选）
 };
 
 class XlsxParser
@@ -25,11 +40,36 @@ public:
 
     static bool isValidFile(const QString &filePath, const QString &sheetName);
 
+    // ---- 保留：按固定模板解析（向后兼容） ----
     QList<XlsxPoint> parseSheet(const QString &filePath, const QString &sheetName,
                                 int headerRow = 1);
 
     static void exportDataTable(const QString &filePath, QTableWidget *table);
 
+    // ---- 保留：原接口，内部改为调用灵活解析 ----
     QList<XlsxPoint> getYXPoints(const QString &filePath);
     QList<XlsxPoint> getYCPoints(const QString &filePath);
+
+    // ---- 新增：灵活解析主站点表 ----
+    /// 自动检测表结构并解析遥信/遥测数据
+    QList<XlsxPointEx> parseFlexible(const QString &filePath, bool isYX);
+
+private:
+    /// 列映射配置
+    struct ColumnMap {
+        int headerRow = 0;      // 表头行号（1-based）
+        int dataStartRow = 0;   // 数据起始行号
+        int colId      = -1;    // 点号列
+        int colBay     = -1;    // 间隔/回路列
+        int colSignal  = -1;    // 信号名列
+        int colDevice  = -1;    // 装置列
+        int colCategory= -1;    // 信号分类列
+    };
+
+    /// 检测表结构
+    static ColumnMap detectLayout(const QString &filePath, const QString &sheetName);
+
+    /// 按关键词查找 Sheet（模糊匹配）
+    static QString findSheetByKeyword(const QStringList &sheetNames,
+                                      const QStringList &keywords);
 };
