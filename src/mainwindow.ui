@@ -472,21 +472,32 @@
          <property name="currentIndex">
           <number>0</number>
          </property>
-         <!-- 校验总览 -->
          <widget class="QWidget" name="tab_verifymain">
           <attribute name="title">
            <string>校验总览</string>
           </attribute>
           <layout class="QVBoxLayout" name="overviewLayout">
+           <property name="leftMargin">
+            <number>4</number>
+           </property>
+           <property name="topMargin">
+            <number>4</number>
+           </property>
+           <property name="rightMargin">
+            <number>4</number>
+           </property>
+           <property name="bottomMargin">
+            <number>4</number>
+           </property>
            <item>
             <layout class="QHBoxLayout" name="overviewTopBar">
              <item>
               <widget class="QLabel" name="lbl_overview_title">
-               <property name="text">
-                <string>校验总览</string>
-               </property>
                <property name="styleSheet">
                 <string>font-size:18px;font-weight:bold;</string>
+               </property>
+               <property name="text">
+                <string>校验总览</string>
                </property>
               </widget>
              </item>
@@ -494,6 +505,12 @@
               <spacer name="overviewTopSpacer">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
                </property>
               </spacer>
              </item>
@@ -512,16 +529,13 @@
               <string>当前工程健康状态</string>
              </property>
              <layout class="QVBoxLayout" name="healthLayout">
-              <property name="alignment">
-               <set>Qt::AlignCenter</set>
-              </property>
               <item>
                <widget class="QLabel" name="lbl_overview_rate">
-                <property name="text">
-                 <string>—</string>
-                </property>
                 <property name="styleSheet">
                  <string>font-size:28px;font-weight:bold;color:#1976D2;</string>
+                </property>
+                <property name="text">
+                 <string>—</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignCenter</set>
@@ -533,50 +547,13 @@
                 <property name="value">
                  <number>0</number>
                 </property>
-                <property name="fixedHeight">
-                 <number>24</number>
-                </property>
                 <property name="textVisible">
                  <bool>true</bool>
                 </property>
-               </widget>
-              </item>
-              <item>
-               <layout class="QHBoxLayout" name="healthCountRow">
-                <property name="alignment">
-                 <set>Qt::AlignCenter</set>
+                <property name="fixedHeight" stdset="0">
+                 <number>24</number>
                 </property>
-                <item>
-                 <widget class="QLabel" name="lbl_overview_err">
-                  <property name="text">
-                   <string>Error: 0</string>
-                  </property>
-                  <property name="styleSheet">
-                   <string>color:red;</string>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QLabel" name="lbl_overview_warn">
-                  <property name="text">
-                   <string>Warning: 0</string>
-                  </property>
-                  <property name="styleSheet">
-                   <string>color:orange;</string>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QLabel" name="lbl_overview_pass">
-                  <property name="text">
-                   <string>Pass: 0</string>
-                  </property>
-                  <property name="styleSheet">
-                   <string>color:green;</string>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
+               </widget>
               </item>
              </layout>
             </widget>
@@ -617,28 +594,28 @@
                   </property>
                  </widget>
                 </item>
-                <item row="1" column="2">
+                <item row="2" column="0">
                  <widget class="QLabel" name="lbl_pi_rcd">
                   <property name="text">
                    <string>RCD:</string>
                   </property>
                  </widget>
                 </item>
-                <item row="1" column="3">
+                <item row="2" column="1">
                  <widget class="QLabel" name="lbl_overview_rcdver">
                   <property name="text">
                    <string>—</string>
                   </property>
                  </widget>
                 </item>
-                <item row="2" column="0">
+                <item row="3" column="0">
                  <widget class="QLabel" name="lbl_pi_point">
                   <property name="text">
                    <string>主站点表:</string>
                   </property>
                  </widget>
                 </item>
-                <item row="2" column="1">
+                <item row="3" column="1">
                  <widget class="QLabel" name="lbl_overview_pointver">
                   <property name="text">
                    <string>—</string>
@@ -799,10 +776,41 @@
                <number>0</number>
               </property>
               <item>
+               <layout class="QHBoxLayout" name="healthCountRow">
+                <item>
+                 <widget class="QLabel" name="lbl_overview_err">
+                  <property name="styleSheet">
+                   <string>color:red;</string>
+                  </property>
+                  <property name="text">
+                   <string>Error: 0</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lbl_overview_warn">
+                  <property name="styleSheet">
+                   <string>color:orange;</string>
+                  </property>
+                  <property name="text">
+                   <string>Warning: 0</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lbl_overview_pass">
+                  <property name="styleSheet">
+                   <string>color:green;</string>
+                  </property>
+                  <property name="text">
+                   <string>Pass: 0</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+              <item>
                <widget class="QTableWidget" name="tbw_recent_issues">
-                <property name="maximumHeight">
-                 <number>150</number>
-                </property>
                 <column>
                  <property name="text">
                   <string>问题</string>
@@ -825,7 +833,6 @@
            </item>
           </layout>
          </widget>
-         <!-- 文件校验 -->
          <widget class="QWidget" name="tab_verifyfile">
           <attribute name="title">
            <string>文件校验</string>
@@ -890,6 +897,12 @@
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
                </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>0</width>
+                 <height>0</height>
+                </size>
+               </property>
               </spacer>
              </item>
             </layout>
@@ -928,7 +941,66 @@
                 </property>
                </widget>
               </item>
-              <item row="1" column="2">
+              <item row="2" column="0">
+               <widget class="QLabel" name="lbl_fv_progress_title">
+                <property name="text">
+                 <string>进度:</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0" colspan="2">
+               <widget class="QProgressBar" name="progress_fv">
+                <property name="value">
+                 <number>0</number>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QGroupBox" name="grp_fv_categories">
+             <property name="title">
+              <string>校验分类</string>
+             </property>
+             <layout class="QVBoxLayout" name="fvCategoriesLayout">
+              <item>
+               <widget class="QSplitter" name="splitter_fv">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <widget class="QTreeWidget" name="tree_fv_categories">
+                 <column>
+                  <property name="text">
+                   <string>校验分类</string>
+                  </property>
+                 </column>
+                </widget>
+                <widget class="QTextBrowser" name="txt_fv_detail"/>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QGroupBox" name="grp_fv_problems">
+             <property name="title">
+              <string>问题列表</string>
+             </property>
+             <layout class="QVBoxLayout" name="fvProblemsLayout">
+              <property name="leftMargin">
+               <number>0</number>
+              </property>
+              <property name="topMargin">
+               <number>0</number>
+              </property>
+              <property name="rightMargin">
+               <number>0</number>
+              </property>
+              <property name="bottomMargin">
+               <number>0</number>
+              </property>
+              <item>
                <layout class="QHBoxLayout" name="fvStatusCounts">
                 <item>
                  <widget class="QLabel" name="lbl_fv_err_title">
@@ -974,88 +1046,40 @@
                 </item>
                </layout>
               </item>
-              <item row="2" column="0">
-               <widget class="QLabel" name="lbl_fv_progress_title">
-                <property name="text">
-                 <string>进度:</string>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="1" colspan="2">
-               <widget class="QProgressBar" name="progress_fv">
-                <property name="value">
-                 <number>0</number>
-                </property>
+              <item>
+               <widget class="QTableWidget" name="tbw_fv_problems">
+                <column>
+                 <property name="text">
+                  <string>等级</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>错误码</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>对象</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>描述</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>操作</string>
+                 </property>
+                </column>
                </widget>
               </item>
              </layout>
             </widget>
            </item>
-           <item>
-            <widget class="QSplitter" name="splitter_fv">
-             <property name="orientation">
-              <enum>Qt::Horizontal</enum>
-             </property>
-             <widget class="QTreeWidget" name="tree_fv_categories">
-              <property name="minimumWidth">
-               <number>220</number>
-              </property>
-              <attribute name="headerLabel">
-               <string>校验分类</string>
-              </attribute>
-             </widget>
-             <widget class="QTextBrowser" name="txt_fv_detail">
-              <property name="minimumWidth">
-               <number>300</number>
-              </property>
-             </widget>
-            </widget>
-           </item>
-           <item>
-            <widget class="QLabel" name="lbl_fv_problems_title">
-             <property name="text">
-              <string>问题列表</string>
-             </property>
-             <property name="styleSheet">
-              <string>font-weight: bold;</string>
-             </property>
-            </widget>
-           </item>
-           <item>
-            <widget class="QTableWidget" name="tbw_fv_problems">
-             <property name="maximumHeight">
-              <number>180</number>
-             </property>
-             <column>
-              <property name="text">
-               <string>等级</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>错误码</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>对象</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>描述</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>操作</string>
-              </property>
-             </column>
-            </widget>
-           </item>
           </layout>
          </widget>
-         <!-- 一致性校验 -->
          <widget class="QWidget" name="tab_verifypoint">
           <attribute name="title">
            <string>一致性校验</string>

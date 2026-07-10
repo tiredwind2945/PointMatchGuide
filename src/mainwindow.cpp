@@ -1638,16 +1638,20 @@ void MainWindow::runValidateCheck()
         if (ui->lbl_module_test)    updateModule(ui->lbl_module_test,    "自动对点",     "Test");
 
         // 统计信息
-        int scdPts = 0, rcdPts = 0;
+        int scdPts = 0, rcdPts = 0, pointPts = 0;
         for (const auto &ied : DBManager::instance().loadIeds()) {
             scdPts += DBManager::instance().loadPointsByIed(ied["id"].toInt()).size();
         }
-        // RCD 点数来自已解析的表格数据
-        rcdPts = ui->tbw_dataverify->rowCount();
+        // RCD 点数来自已解析的 RCD 文件
+        if (rcdLoaded) {
+            rcdPts = rcdParser.yxList().size() + rcdParser.ycList().size();
+        }
+        // 主站点表点数来自数据校验表格（以 Excel 行数为基准）
+        pointPts = ui->tbw_dataverify->rowCount();
 
         if (ui->lbl_stat_scdpoints)   ui->lbl_stat_scdpoints->setText(QString::number(scdPts));
         if (ui->lbl_stat_rcdpoints)   ui->lbl_stat_rcdpoints->setText(QString::number(rcdPts));
-        if (ui->lbl_stat_pointpoints) ui->lbl_stat_pointpoints->setText(QString::number(rcdPts));
+        if (ui->lbl_stat_pointpoints) ui->lbl_stat_pointpoints->setText(QString::number(pointPts));
         if (ui->lbl_stat_mappedval)      ui->lbl_stat_mappedval->setText(QString::number(pass));
         if (ui->lbl_stat_unmappedval)    ui->lbl_stat_unmappedval->setText(QString::number(err));
         if (ui->lbl_stat_duplicateval)   ui->lbl_stat_duplicateval->setText("0");
@@ -1719,12 +1723,10 @@ void MainWindow::onValidateFile()
     }
     ui->progress_fv->setValue(50);
 
-    // 按分类整理
+    // 按规则编码分组（如 SCD001、SCD002...）
     m_categorizedResults.clear();
     for (const auto &item : items) {
-        // 提取分类名（如 "SCD001" → "IED名称检查"）
-        QString catName = item.title;
-        m_categorizedResults[catName].append(item);
+        m_categorizedResults[item.code].append(item);
     }
 
     // 更新统计
@@ -1740,17 +1742,35 @@ void MainWindow::onValidateFile()
     ui->lbl_fv_status->setText(err > 0 ? "校验未通过" : "校验通过");
     ui->lbl_fv_status->setStyleSheet(err > 0 ? "color:red;font-weight:bold;" : "color:green;font-weight:bold;");
 
-    // 填充分类树
+    // 填充分类树（按规则编码排序）
     ui->tree_fv_categories->clear();
-    for (auto it = m_categorizedResults.begin(); it != m_categorizedResults.end(); ++it) {
-        bool hasErr = false;
-        for (const auto &item : it.value()) {
-            if (item.level == "Error") { hasErr = true; break; }
+    ui->tree_fv_categories->setHeaderHidden(true);
+    QStringList codes = m_categorizedResults.keys();
+    std::sort(codes.begin(), codes.end());
+
+    for (const auto &code : codes) {
+        const auto &codeItems = m_categorizedResults[code];
+
+        // 判断该规则整体状态：有 Error → FAIL，有 Warning → WARNING，否则 PASS
+        bool hasIssue = false;
+        for (const auto &item : codeItems) {
+            if (item.level == "Error" || item.level == "Warning") {
+                hasIssue = true;
+                break;
+            }
         }
-        QString icon = hasErr ? "✗" : "✓";
-        auto *catItem = new QTreeWidgetItem(ui->tree_fv_categories,
-            {QString("%1 %2 (%3)").arg(icon, it.key()).arg(it.value().size())});
-        catItem->setData(0, Qt::UserRole, it.key());
+        // 取第一个非空标题作为显示名
+        QString title;
+        for (const auto &item : codeItems) {
+            if (!item.title.isEmpty()) {
+                title = item.title;
+                break;
+            }
+        }
+        QString icon = hasIssue ? "!" : "✓";
+        auto *treeItem = new QTreeWidgetItem(ui->tree_fv_categories,
+            {QString("%1 %2").arg(icon, title)});
+        treeItem->setData(0, Qt::UserRole, code);
     }
 
     ui->progress_fv->setValue(80);
@@ -1810,29 +1830,48 @@ void MainWindow::onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidge
     Q_UNUSED(prev);
     if (!current) return;
 
-    QString catName = current->data(0, Qt::UserRole).toString();
-    auto items = m_categorizedResults.value(catName);
+    QString code = current->data(0, Qt::UserRole).toString();
+    auto items = m_categorizedResults.value(code);
 
     QString html;
-    html += QString("<h3>%1</h3>").arg(catName);
-    html += QString("<p>共 %1 条结果</p>").arg(items.size());
-
     for (const auto &item : items) {
-        QString color = item.level == "Error" ? "red" :
-                        item.level == "Warning" ? "orange" : "green";
-        html += QString("<div style='margin:8px 0;padding:6px;border-left:4px solid %1;background:#f5f5f5;'>"
-                        "<b>[%2]</b> %3<br>"
-                        "<span style='color:%1;'>%4</span><br>"
-                        "<small>对象: %5</small><br>"
-                        "<small>建议: %6</small>"
-                        "</div>")
-                    .arg(color)
-                    .arg(item.code)
-                    .arg(item.title)
-                    .arg(item.description)
-                    .arg(item.objectName)
-                    .arg(item.suggestion);
+        // 确定结果等级
+        QString resultText;
+        QString resultColor;
+        if (item.level == "Error") {
+            resultText = "FAIL";
+            resultColor = "#E53935";
+        } else if (item.level == "Warning") {
+            resultText = "WARNING";
+            resultColor = "#FB8C00";
+        } else {
+            resultText = "PASS";
+            resultColor = "#43A047";
+        }
+
+        html += QString(
+            "<div style='margin:12px 0;padding:14px;border:1px solid #e0e0e0;border-radius:8px;'>"
+            "<div style='font-size:15px;font-weight:bold;margin-bottom:10px;color:#333;'>"
+            "Rule：%1 — %2</div>"
+            "<table style='width:100%;border-collapse:collapse;font-size:13px;'>"
+            "<tr><td style='width:72px;color:#888;vertical-align:top;padding:4px 0;'>结果：</td>"
+            "<td><span style='color:%3;font-weight:bold;'>%4</span></td></tr>"
+            "<tr><td style='color:#888;vertical-align:top;padding:4px 0;'>描述：</td>"
+            "<td style='color:#555;'>%5</td></tr>"
+            "<tr><td style='color:#888;vertical-align:top;padding:4px 0;'>建议：</td>"
+            "<td style='color:#555;'>%6</td></tr>"
+            "</table>"
+            "</div>"
+        ).arg(item.code, item.title, resultColor, resultText,
+              item.description, item.suggestion.isEmpty() ? "无" : item.suggestion);
     }
+
+    // 空状态
+    if (html.isEmpty()) {
+        html = "<div style='text-align:center;color:#999;margin-top:40px;font-size:14px;'>"
+               "请选择一个校验分类查看详情</div>";
+    }
+
     ui->txt_fv_detail->setHtml(html);
 }
 
