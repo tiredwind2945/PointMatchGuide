@@ -57,6 +57,12 @@ set(PARSER_FILES
     parser/rcdparser.cpp
     parser/xlsxparser.cpp
 )
+set(VALIDATE_FILES
+    validate/scd_validator.cpp
+    validate/rcd_validator.cpp
+    validate/mapping_validator.cpp
+    validate/validator_manager.cpp
+)
 set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
 )
@@ -72,6 +78,7 @@ add_executable(pointmatchguide
     ${SRC_FILES}
     ${UI_FILES}
     ${PARSER_FILES}
+    ${VALIDATE_FILES}
     ${CUSTOM_WIDGET_FILES}
     ${RESOURCE_FILES}
 )

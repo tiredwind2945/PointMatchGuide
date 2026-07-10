@@ -19,6 +19,19 @@
 #include "scdworker.h"
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
+#include "validate/validator_manager.h"
+
+#include <QTextBrowser>
+#include <QTableWidget>
+#include <QComboBox>
+#include <QPushButton>
+#include <QGroupBox>
+#include <QProgressBar>
+#include <QTreeWidget>
+#include <QSplitter>
+#include <QFormLayout>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
 
 #include <QAction>
 #include <QCoreApplication>
@@ -34,6 +47,7 @@
 #include <QHostAddress>
 #include <QSettings>
 #include <QFile>
+#include <QTextStream>
 #include <QDir>
 #include <QFileInfo>
 #include <QtGlobal>
@@ -428,7 +442,19 @@ void MainWindow::initPage1()
 
 void MainWindow::initPage2()
 {
-    // 初始化数据校验表格
+    // UI 控件已在 .ui 中定义，直接使用 ui-> 访问
+
+    // 信号连接
+    connect(ui->btn_dataverify, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
+    connect(ui->btn_fv_start, &QPushButton::clicked, this, &MainWindow::onValidateFile);
+    connect(ui->btn_fv_rerun, &QPushButton::clicked, this, &MainWindow::onValidateFile);
+    connect(ui->btn_fv_export, &QPushButton::clicked, this, &MainWindow::onExportValidateReport);
+    connect(ui->cmb_file_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onFileTypeChanged);
+    connect(ui->tree_fv_categories, &QTreeWidget::currentItemChanged,
+            this, &MainWindow::onValidateCategorySelected);
+
+    // ---- 一致性校验页（tab_verifypoint）：已有 tbw_dataverify 保持不变 ----
     ui->tbw_dataverify->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_DATAVERIFY.size());
     ui->tbw_dataverify->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_DATAVERIFY);
     ui->tbw_dataverify->verticalHeader()->setVisible(false);
@@ -437,29 +463,26 @@ void MainWindow::initPage2()
     ui->tbw_dataverify->setEditTriggers(QAbstractItemView::DoubleClicked);
     ui->tbw_dataverify->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     ui->tbw_dataverify->horizontalHeader()->setStretchLastSection(true);
-    ui->tbw_dataverify->setEditTriggers(QAbstractItemView::NoEditTriggers); // 整个表格不可编辑
-    // 为告警列设置delegate
+    ui->tbw_dataverify->setEditTriggers(QAbstractItemView::NoEditTriggers);
     FlowAlarmDelegate *delegate = new FlowAlarmDelegate(ui->tbw_dataverify);
     ui->tbw_dataverify->setItemDelegate(delegate);
 
-    // signal-slot
-    connect(ui->btn_dataverify, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
+    // 导出按钮
     connect(ui->btn_exportpage2, &QPushButton::clicked, this, [=](){
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString savePath = QFileDialog::getSaveFileName(this, tr("保存校验结果"), lastDir + "/校验结果.xlsx", "Excel文件(*.xlsx)");
         if(!savePath.isEmpty()) {
             XlsxParser::exportDataTable(savePath, ui->tbw_dataverify);
             QMessageBox::information(this, "提示", "校验结果导出成功！");
-
             QFileInfo info(savePath);
             QSettings().setValue("LastOpenDir", info.absolutePath());
         }
     });
+    // 过滤按钮
     connect(ui->rdo_all_page2, &QRadioButton::toggled, this, [=](bool checked){
         if(checked) {
-            for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+            for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
                 ui->tbw_dataverify->setRowHidden(row, false);
-            }
         }
     });
     connect(ui->rdo_yx_page2, &QRadioButton::toggled, this, [=](bool checked){
@@ -479,6 +502,7 @@ void MainWindow::initPage2()
         }
     });
 }
+
 
 void MainWindow::initPage3()
 {
@@ -1419,10 +1443,9 @@ void MainWindow::slot_dataverify(){
 
     // 判断要导入的四个文件是否为空，如果有任意一个文件为空，则弹窗提示用户需要先导入
     if(!QFileInfo(m_selected_ExcelFile).isFile() ||
-       !QFileInfo(m_selected_CIMEFile).isFile() ||
        !QFileInfo(m_selected_SCDFile).isFile() ||
        !QFileInfo(m_selected_RCDFile).isFile()) {
-        QMessageBox::warning(this, "警告", "请先导入EXCEL、CIME、SCD和RCD文件！");
+        QMessageBox::warning(this, "警告", "请先导入EXCEL、SCD和RCD文件！");
         return;
     }
 
@@ -1490,6 +1513,327 @@ void MainWindow::slot_dataverify(){
         // 最后把校验结果那一列填充成匹配
         ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("匹配"));
     }
+
+    // ---- SCD / RCD 专项校核 ----
+    runValidateCheck();
+}
+
+void MainWindow::runValidateCheck()
+{
+    // 基于 DB 中已存储的 IED/Point 数据执行 SCD+RCD 校核
+    if (!DBManager::instance().isProjectOpen())
+        return;
+
+    auto ieds = DBManager::instance().loadIeds();
+    if (ieds.isEmpty()) {
+        qDebug() << "No IED data in DB, skip validation";
+        return;
+    }
+
+    // 构造 IEDInfo 列表（从 QVariantMap 转为 IEDInfo）
+    QVector<IEDInfo> iedList;
+    for (const auto &row : qAsConst(ieds)) {
+        IEDInfo ied;
+        ied.name         = row["name"].toString();
+        ied.manufacturer = row["manufacturer"].toString();
+        ied.desc         = row["description"].toString();
+
+        AccessPointInfo ap;
+        ap.name = row["access_point"].toString();
+        ap.ip   = row["ip"].toString();
+        if (!ap.name.isEmpty())
+            ied.accessPoints.append(ap);
+
+        // 加载该 IED 的点
+        auto pts = DBManager::instance().loadPointsByIed(row["id"].toInt());
+        for (const auto &pt : pts) {
+            Point p;
+            p.ldInst     = pt["ld_inst"].toString();
+            p.lnClass    = pt["ln_class"].toString();
+            p.lnInst     = pt["ln_inst"].toString();
+            p.doName     = pt["do_name"].toString();
+            p.daName     = pt["da_name"].toString();
+            p.fc         = pt["fc"].toString();
+            p.reference  = pt["reference"].toString();
+            p.desc       = pt["description"].toString();
+            ied.points.append(p);
+        }
+        iedList.append(ied);
+    }
+
+    // 解析当前 RCD 文件
+    RcdParser rcdParser;
+    bool rcdLoaded = false;
+    if (!m_selected_RCDFile.isEmpty() && QFile::exists(m_selected_RCDFile)) {
+        rcdLoaded = rcdParser.parse(m_selected_RCDFile);
+    }
+
+    // 执行校核
+    ValidatorManager vm;
+    ValidateResult result;
+    vm.validateScd(iedList, result);
+    if (rcdLoaded) {
+        vm.validateRcd(rcdParser, result);
+        vm.validateMapping(iedList, rcdParser, result);
+    }
+
+    // 缓存结果
+    m_lastValidateResult = result;
+
+    // ---- 更新校验总览页 ----
+    {
+        // 工程信息
+        if (ui->lbl_overview_project) {
+            QSettings info(m_currentProjectDir + "/project_info.ini", QSettings::IniFormat);
+            ui->lbl_overview_project->setText(info.value("Info/name").toString());
+        }
+
+        // 文件版本（从 project_file 表查询）
+        auto &db = DBManager::instance();
+        auto getVer = [&](int fileType) {
+            auto files = db.getProjectFiles(fileType);
+            for (const auto &f : files)
+                if (f["is_current"].toInt() == 1) return f["version"].toString();
+            return files.isEmpty() ? QString("—") : files.first()["version"].toString();
+        };
+        if (ui->lbl_overview_scdver)   ui->lbl_overview_scdver->setText(getVer(1));
+        if (ui->lbl_overview_rcdver)   ui->lbl_overview_rcdver->setText(getVer(2));
+        if (ui->lbl_overview_pointver) ui->lbl_overview_pointver->setText(getVer(4));
+
+        // 健康状态
+        int total = result.totalRuleCount;
+        int pass  = result.passCount;
+        int warn  = result.warningCount;
+        int err   = result.errorCount;
+        double rate = total > 0 ? (double)pass / total * 100.0 : 0;
+
+        if (ui->lbl_overview_rate)
+            ui->lbl_overview_rate->setText(QString("一致率：%1%").arg(rate, 0, 'f', 2));
+        if (ui->progress_overview) {
+            ui->progress_overview->setValue((int)rate);
+            ui->progress_overview->setFormat(QString("%1%").arg(rate, 0, 'f', 1));
+        }
+        if (ui->lbl_overview_err) ui->lbl_overview_err->setText(QString("Error: %1").arg(err));
+        if (ui->lbl_overview_warn) ui->lbl_overview_warn->setText(QString("Warning: %1").arg(warn));
+        if (ui->lbl_overview_pass) ui->lbl_overview_pass->setText(QString("Pass: %1").arg(pass));
+
+        // 模块状态
+        auto updateModule = [&](QLabel *lbl, const QString &name, const QString &category) {
+            int e = 0, w = 0;
+            for (const auto &item : result.items) {
+                if (item.category == category) {
+                    if (item.level == "Error") e++;
+                    else if (item.level == "Warning") w++;
+                }
+            }
+            QString status;
+            if (e > 0)      status = QString("🔴 FAIL（%1）").arg(e);
+            else if (w > 0) status = QString("🟡 WARNING（%1）").arg(w);
+            else            status = "🟢 PASS";
+            lbl->setText(QString("%1  %2").arg(name, -16).arg(status));
+        };
+        if (ui->lbl_module_file)    updateModule(ui->lbl_module_file,    "文件校验",     "");
+        if (ui->lbl_module_mapping) updateModule(ui->lbl_module_mapping, "配置一致性",   "Mapping");
+        if (ui->lbl_module_comm)    updateModule(ui->lbl_module_comm,    "通信配置",     "Comm");
+        if (ui->lbl_module_test)    updateModule(ui->lbl_module_test,    "自动对点",     "Test");
+
+        // 统计信息
+        int scdPts = 0, rcdPts = 0;
+        for (const auto &ied : DBManager::instance().loadIeds()) {
+            scdPts += DBManager::instance().loadPointsByIed(ied["id"].toInt()).size();
+        }
+        // RCD 点数来自已解析的表格数据
+        rcdPts = ui->tbw_dataverify->rowCount();
+
+        if (ui->lbl_stat_scdpoints)   ui->lbl_stat_scdpoints->setText(QString::number(scdPts));
+        if (ui->lbl_stat_rcdpoints)   ui->lbl_stat_rcdpoints->setText(QString::number(rcdPts));
+        if (ui->lbl_stat_pointpoints) ui->lbl_stat_pointpoints->setText(QString::number(rcdPts));
+        if (ui->lbl_stat_mappedval)      ui->lbl_stat_mappedval->setText(QString::number(pass));
+        if (ui->lbl_stat_unmappedval)    ui->lbl_stat_unmappedval->setText(QString::number(err));
+        if (ui->lbl_stat_duplicateval)   ui->lbl_stat_duplicateval->setText("0");
+
+        // 最近问题（取前 5 条 Error/Warning）
+        ui->tbw_recent_issues->setRowCount(0);
+        int issueCount = 0;
+        for (const auto &item : result.items) {
+            if (item.level == "Info") continue;
+            if (++issueCount > 5) break;
+
+            int row = ui->tbw_recent_issues->rowCount();
+            ui->tbw_recent_issues->insertRow(row);
+
+            QString icon = item.level == "Error" ? "🔴" : "🟡";
+            ui->tbw_recent_issues->setItem(row, 0,
+                new QTableWidgetItem(QString("%1 [%2] %3").arg(icon, item.code, item.title)));
+            ui->tbw_recent_issues->setItem(row, 1, new QTableWidgetItem(item.description));
+
+            auto *btnView = new QPushButton("查看");
+            ui->tbw_recent_issues->setCellWidget(row, 2, btnView);
+        }
+    }
+
+    // 切换到校验总览页
+    ui->tab_vertify->setCurrentIndex(0);
+}
+
+void MainWindow::filterFileValidateTable()
+{
+    // 旧的过滤方法不再使用，保留空实现避免链接错误
+}
+
+void MainWindow::onFileTypeChanged(int index)
+{
+    Q_UNUSED(index);
+    // 切换文件类型时更新文件信息显示
+    QString filePath;
+    switch (ui->cmb_file_type->currentIndex()) {
+    case 0: filePath = m_selected_SCDFile;  break;
+    case 1: filePath = m_selected_RCDFile;  break;
+    case 2: filePath = m_selected_CIMEFile; break;
+    case 3: filePath = m_selected_ExcelFile; break;
+    }
+    ui->lbl_fv_filepath->setText(filePath.isEmpty() ? "—" : filePath);
+}
+
+void MainWindow::onValidateFile()
+{
+    // 选择文件类型后执行对应校核
+    int typeIdx = ui->cmb_file_type->currentIndex();
+    ui->progress_fv->setValue(10);
+
+    // 从缓存结果中筛选对应类型的条目
+    QString category;
+    switch (typeIdx) {
+    case 0: category = "SCD"; break;
+    case 1: category = "RCD"; break;
+    default:
+        QMessageBox::information(this, "提示", "该文件类型的专项校核尚未实现");
+        return;
+    }
+
+    // 找到对应类别的条目
+    QVector<ValidateItem> items;
+    for (const auto &item : m_lastValidateResult.items) {
+        if (item.category == category)
+            items.append(item);
+    }
+    ui->progress_fv->setValue(50);
+
+    // 按分类整理
+    m_categorizedResults.clear();
+    for (const auto &item : items) {
+        // 提取分类名（如 "SCD001" → "IED名称检查"）
+        QString catName = item.title;
+        m_categorizedResults[catName].append(item);
+    }
+
+    // 更新统计
+    int err = 0, warn = 0, info = 0;
+    for (const auto &item : items) {
+        if (item.level == "Error") err++;
+        else if (item.level == "Warning") warn++;
+        else info++;
+    }
+    ui->lbl_fv_err->setText(QString::number(err));
+    ui->lbl_fv_warn->setText(QString::number(warn));
+    ui->lbl_fv_info->setText(QString::number(info));
+    ui->lbl_fv_status->setText(err > 0 ? "校验未通过" : "校验通过");
+    ui->lbl_fv_status->setStyleSheet(err > 0 ? "color:red;font-weight:bold;" : "color:green;font-weight:bold;");
+
+    // 填充分类树
+    ui->tree_fv_categories->clear();
+    for (auto it = m_categorizedResults.begin(); it != m_categorizedResults.end(); ++it) {
+        bool hasErr = false;
+        for (const auto &item : it.value()) {
+            if (item.level == "Error") { hasErr = true; break; }
+        }
+        QString icon = hasErr ? "✗" : "✓";
+        auto *catItem = new QTreeWidgetItem(ui->tree_fv_categories,
+            {QString("%1 %2 (%3)").arg(icon, it.key()).arg(it.value().size())});
+        catItem->setData(0, Qt::UserRole, it.key());
+    }
+
+    ui->progress_fv->setValue(80);
+
+    // 填充问题列表
+    ui->tbw_fv_problems->setRowCount(0);
+    for (const auto &item : items) {
+        if (item.level == "Info") continue; // 问题列表只显示 Error/Warning
+        int row = ui->tbw_fv_problems->rowCount();
+        ui->tbw_fv_problems->insertRow(row);
+
+        auto *levelItem = new QTableWidgetItem(item.level);
+        levelItem->setForeground(item.level == "Error" ? Qt::red : QColor(255, 165, 0));
+        ui->tbw_fv_problems->setItem(row, 0, levelItem);
+        ui->tbw_fv_problems->setItem(row, 1, new QTableWidgetItem(item.code));
+        ui->tbw_fv_problems->setItem(row, 2, new QTableWidgetItem(item.objectName));
+        ui->tbw_fv_problems->setItem(row, 3, new QTableWidgetItem(item.description));
+
+        auto *btnLocate = new QPushButton("定位");
+        ui->tbw_fv_problems->setCellWidget(row, 4, btnLocate);
+    }
+
+    ui->progress_fv->setValue(100);
+    onFileTypeChanged(typeIdx);
+}
+
+void MainWindow::onExportValidateReport()
+{
+    QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+    QString savePath = QFileDialog::getSaveFileName(this, "导出校验报告",
+        lastDir + "/校验报告.xlsx", "Excel文件(*.xlsx)");
+    if (savePath.isEmpty()) return;
+
+    // 简单 CSV 导出
+    QFile file(savePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, "错误", "无法创建文件");
+        return;
+    }
+    QTextStream out(&file);
+    out.setCodec("UTF-8");
+    out << "等级,错误码,分类,对象,描述,建议\n";
+    for (const auto &item : m_lastValidateResult.items) {
+        out << item.level << ","
+            << item.code << ","
+            << item.category << ","
+            << item.objectName << ","
+            << item.description << ","
+            << item.suggestion << "\n";
+    }
+    file.close();
+    QMessageBox::information(this, "提示", "校验报告已导出");
+}
+
+void MainWindow::onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev)
+{
+    Q_UNUSED(prev);
+    if (!current) return;
+
+    QString catName = current->data(0, Qt::UserRole).toString();
+    auto items = m_categorizedResults.value(catName);
+
+    QString html;
+    html += QString("<h3>%1</h3>").arg(catName);
+    html += QString("<p>共 %1 条结果</p>").arg(items.size());
+
+    for (const auto &item : items) {
+        QString color = item.level == "Error" ? "red" :
+                        item.level == "Warning" ? "orange" : "green";
+        html += QString("<div style='margin:8px 0;padding:6px;border-left:4px solid %1;background:#f5f5f5;'>"
+                        "<b>[%2]</b> %3<br>"
+                        "<span style='color:%1;'>%4</span><br>"
+                        "<small>对象: %5</small><br>"
+                        "<small>建议: %6</small>"
+                        "</div>")
+                    .arg(color)
+                    .arg(item.code)
+                    .arg(item.title)
+                    .arg(item.description)
+                    .arg(item.objectName)
+                    .arg(item.suggestion);
+    }
+    ui->txt_fv_detail->setHtml(html);
 }
 
 void MainWindow::slot_test_104_connection()

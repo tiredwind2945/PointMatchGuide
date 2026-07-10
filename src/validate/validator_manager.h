@@ -1,0 +1,28 @@
+#pragma once
+
+#include "validate_types.h"
+#include "parser/scdparser.h"
+#include "parser/rcdparser.h"
+
+/// 校核管理器 - 统一调度所有 Validator
+class ValidatorManager
+{
+public:
+    ValidatorManager();
+
+    /// 执行 SCD 合法性校核
+    void validateScd(const QVector<IEDInfo> &ieds, ValidateResult &result);
+
+    /// 执行 RCD 合法性校核
+    void validateRcd(const RcdParser &rcdParser, ValidateResult &result);
+
+    /// 执行 SCD ↔ RCD 一致性校核
+    void validateMapping(const QVector<IEDInfo> &ieds,
+                         const RcdParser &rcdParser,
+                         ValidateResult &result);
+
+    /// 执行全部校核（SCD + RCD + Mapping）
+    void validateAll(const QVector<IEDInfo> &ieds,
+                     const RcdParser &rcdParser,
+                     ValidateResult &result);
+};
