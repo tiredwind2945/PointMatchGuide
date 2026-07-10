@@ -1776,16 +1776,47 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 从 project_file 表查询各类型文件的当前版本
     auto &db = DBManager::instance();
+    QStringList missingFiles;  // 记录丢失的文件名
     auto loadFile = [&](int fileType, const QString &objName, QString &memberVar) {
         memberVar.clear();
         auto files = db.getProjectFiles(fileType);
         QString filePath;
+        int currentId = 0;
         for (const auto &f : files) {
             if (f["is_current"].toInt() == 1) {
                 filePath = f["file_path"].toString();
+                currentId = f["id"].toInt();
                 break;
             }
         }
+
+        // 若 is_current 标记的文件已物理删除，自动清理
+        if (!filePath.isEmpty() && !QFile::exists(filePath)) {
+            qWarning() << "File marked as current but not found:" << filePath;
+            missingFiles << QFileInfo(filePath).fileName();
+
+            // 清除该记录的 is_current
+            db.setProjectFileCurrent(fileType, 0);
+
+            // 尝试找其他版本设为 current
+            for (const auto &f : files) {
+                int id = f["id"].toInt();
+                if (id != currentId && QFile::exists(f["file_path"].toString())) {
+                    db.setProjectFileCurrent(fileType, id);
+                    filePath = f["file_path"].toString();
+                    currentId = id;
+                    qDebug() << "Fallback to version:" << f["version"].toString();
+                    break;
+                }
+            }
+
+            // 没有可用版本，彻底清空
+            if (!QFile::exists(filePath)) {
+                filePath.clear();
+                currentId = 0;
+            }
+        }
+
         if (filePath.isEmpty() && !files.isEmpty())
             filePath = files.first()["file_path"].toString();
 
@@ -1807,6 +1838,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     loadFile(2 /* RCD */,  "lbl_isimport_rcd",  m_selected_RCDFile);
     loadFile(3 /* CIME */, "lbl_isimport_cime", m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, "lbl_isimport_excel", m_selected_ExcelFile);
+
+    // 若有文件丢失，弹窗提示
+    if (!missingFiles.isEmpty()) {
+        QMessageBox::warning(this, "文件丢失",
+            QString("以下文件已被删除，已自动清除记录：\n  %1\n\n请重新导入。")
+                .arg(missingFiles.join("\n  ")));
+    }
 
     // 若工程有 SCD 文件但尚未解析过 IED，自动触发导入
     bool hasIeds = db.hasIEDs();

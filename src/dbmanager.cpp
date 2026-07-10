@@ -486,6 +486,9 @@ bool DBManager::setProjectFileCurrent(int fileType, int fileId)
     query.addBindValue(fileType);
     query.exec();
 
+    if (fileId <= 0)
+        return true;  // 仅清除，不设新 current
+
     query.prepare("UPDATE project_file SET is_current = 1 WHERE id = ?");
     query.addBindValue(fileId);
     if (!query.exec()) {
