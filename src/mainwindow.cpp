@@ -176,6 +176,8 @@ void MainWindow::initPage1()
         m_selected_ExcelFile = copiedFile;
         ui->lbl_isimport_excel->setText("当前已导入");
         ui->lbl_isimport_excel->setToolTip(copiedFile);
+        // 若已导入 RCD（IOA 已填充），回写主站点表数据
+        syncMasterInfoFromExcel();
         QMessageBox::information(this, "提示", "EXCEL文件导入成功！");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
@@ -400,6 +402,8 @@ void MainWindow::initPage1()
                 }
                 qDebug() << "RCD IOA matched:" << matched;
             }
+            // IOA 已填充，回写主站点表数据
+            syncMasterInfoFromExcel();
         }
 
         this->refreshSimuTable();
@@ -1437,7 +1441,9 @@ void MainWindow::slot_dataverify(){
         ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(""));  // 校验结果
         ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(""));  // 备注
         for(int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
-            ui->tbw_dataverify->item(row, col)->setBackground(Qt::white);
+            QTableWidgetItem *it = ui->tbw_dataverify->item(row, col);
+            if (it)
+                it->setBackground(Qt::white);
         }
     }
 
@@ -1450,18 +1456,44 @@ void MainWindow::slot_dataverify(){
     }
 
     // 获取scd中的所有reference
+    if (!m_page61850) {
+        QMessageBox::warning(this, "错误", "页面未初始化");
+        return;
+    }
     QSet<QString> scd_refs = m_page61850->getScdReferences();
     // 获取delegate指针，用于后续设置单元格背景色
     auto delegate = dynamic_cast<FlowAlarmDelegate*>(ui->tbw_dataverify->itemDelegate());
+    if (!delegate) {
+        qWarning() << "FlowAlarmDelegate not found";
+        return;
+    }
 
     // 遍历表格进行对比校验
     PowerDictManager::instance().load("./dict");
     PowerPointEnginePro::init();
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+        // 安全获取单元格文本的辅助宏
+        auto cellText = [&](int col) -> QString {
+            auto *it = ui->tbw_dataverify->item(row, col);
+            return it ? it->text() : QString();
+        };
+        auto cellToolTip = [&](int col) -> QString {
+            auto *it = ui->tbw_dataverify->item(row, col);
+            return it ? it->toolTip() : QString();
+        };
+        auto cellData = [&](int col) -> QVariant {
+            auto *it = ui->tbw_dataverify->item(row, col);
+            return it ? it->data(Qt::UserRole) : QVariant();
+        };
+
+        QString main_point  = cellText(0);
+        QString main_name   = cellText(1);
+        QString cime_point  = cellText(2);
+        QString cime_name   = cellText(3);
+        QString rcd_point   = cellText(4);
+        QString rcd_name    = cellText(5);
+
         // 1. 首先比对表格中的点号，以远动点号为基准，如果RCD点号或者CIME点号与其不匹配，则把校验结果那一列填充成"不匹配"，备注那一列填充成"点号不匹配"，整行背景设置为红色
-        QString main_point = ui->tbw_dataverify->item(row, 0)->text();
-        QString cime_point = ui->tbw_dataverify->item(row, 2)->text();
-        QString rcd_point = ui->tbw_dataverify->item(row, 4)->text();
         if(main_point != rcd_point || main_point != cime_point) {
             ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
             ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("点号不匹配"));
@@ -1470,10 +1502,6 @@ void MainWindow::slot_dataverify(){
         }
 
         // 2. 然后对比表格中的名称，以远动名称为基准，如果RCD点名称或者CIME名称与其没有百分之80以上的相似度（模糊匹配），则把校验结果那一列填充成"不匹配"，备注那一列填充成"名称不匹配"，整行背景设置为红色
-        QString main_name = ui->tbw_dataverify->item(row, 1)->text();
-        QString cime_name = ui->tbw_dataverify->item(row, 3)->text();
-        QString rcd_name = ui->tbw_dataverify->item(row, 5)->text();
-
         auto results = PowerPointEnginePro::autoMatch(QStringList() << main_name, QStringList() << cime_name);
         if(results.size() == 0) {
             ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
@@ -1491,7 +1519,7 @@ void MainWindow::slot_dataverify(){
         }
 
         // 3. 判断rcd中的reference是否包含在scd内，不包含则把校验结果那一列填充成"不匹配"，备注那一列填充成"名称不匹配"，整行背景设置为红色
-        QString rcd_ref = ui->tbw_dataverify->item(row, 3)->toolTip();
+        QString rcd_ref = cellToolTip(3);
         if(!scd_refs.contains(rcd_ref)) {
             ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
             ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem("RCD reference未在SCD中找到"));
@@ -1500,7 +1528,7 @@ void MainWindow::slot_dataverify(){
         }
 
         // 4. 判断rcd中的reference是否包含合并计算量的reference，如果合并计算量的reference不在scd中，则把校验结果那一列填充成"不匹配"，备注那一列填充成"合并计算量未在SCD中找到"，整行背景设置为红色
-        QStringList merged_refs = ui->tbw_dataverify->item(row, 2)->data(Qt::UserRole).toStringList();
+        QStringList merged_refs = cellData(2).toStringList();
         for(const QString &ref : merged_refs) {
             if(!scd_refs.contains(ref)) {
                 ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem("不匹配"));
