@@ -13,6 +13,8 @@ void RcdValidator::validate(ValidateResult &result)
     auto yxList = m_parser.yxList();
     auto ycList = m_parser.ycList();
 
+    qDebug() << "[RcdValidator] YX:" << yxList.size() << "YC:" << ycList.size();
+
     result.addInfo("RCD", "RCD000", "开始校核",
                    QString("共 %1 个遥信, %2 个遥测").arg(yxList.size()).arg(ycList.size()));
 
@@ -23,10 +25,10 @@ void RcdValidator::validate(ValidateResult &result)
 
 void RcdValidator::checkIoaDuplicate(ValidateResult &result)
 {
-    QSet<int> ioaSet;
     int dupCount = 0;
 
-    auto check = [&](int ioa, const QString &ref, const QString &type) {
+    auto check = [&](int ioa, const QString &ref, const QString &type,
+                     QSet<int> &ioaSet) {
         if (ioa <= 0) return;
         if (ioaSet.contains(ioa)) {
             result.addError("RCD", "RCD001", "IOA 重复",
@@ -38,10 +40,16 @@ void RcdValidator::checkIoaDuplicate(ValidateResult &result)
         }
     };
 
-    for (const auto &yx : m_parser.yxList())
-        check(yx.yxNo, yx.reference, "遥信");
-    for (const auto &yc : m_parser.ycList())
-        check(yc.ycNo, yc.reference, "遥测");
+    {
+        QSet<int> yxSet;
+        for (const auto &yx : m_parser.yxList())
+            check(yx.yxNo, yx.reference, "遥信", yxSet);
+    }
+    {
+        QSet<int> ycSet;
+        for (const auto &yc : m_parser.ycList())
+            check(yc.ycNo, yc.reference, "遥测", ycSet);
+    }
 
     if (dupCount == 0)
         result.addInfo("RCD", "RCD001", "IOA 唯一", "所有 IOA 均无重复");

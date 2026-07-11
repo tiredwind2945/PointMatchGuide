@@ -121,15 +121,15 @@ void MappingValidator::checkFcConsistency(ValidateResult &result)
 
 void MappingValidator::checkIoaUnique(ValidateResult &result)
 {
-    QMap<int, QString> ioaMap;  // ioa -> first ref
     int dupCount = 0;
 
-    auto check = [&](int ioa, const QString &ref) {
+    auto check = [&](int ioa, const QString &ref,
+                     QMap<int, QString> &ioaMap, const QString &type) {
         if (ioa <= 0) return;
         if (ioaMap.contains(ioa)) {
             result.addError("Mapping", "MAP008", "IOA 重复",
-                            QString("IOA=%1 在 Reference \"%2\" 和 \"%3\" 中重复")
-                                .arg(ioa).arg(ioaMap[ioa]).arg(ref),
+                            QString("%1 IOA=%2 在 Reference \"%3\" 和 \"%4\" 中重复")
+                                .arg(type).arg(ioa).arg(ioaMap[ioa]).arg(ref),
                             QString::number(ioa), "RCD 中 IOA 必须唯一");
             dupCount++;
         } else {
@@ -137,10 +137,16 @@ void MappingValidator::checkIoaUnique(ValidateResult &result)
         }
     };
 
-    for (const auto &yx : m_rcdParser.yxList())
-        check(yx.yxNo, yx.reference);
-    for (const auto &yc : m_rcdParser.ycList())
-        check(yc.ycNo, yc.reference);
+    {
+        QMap<int, QString> yxMap;
+        for (const auto &yx : m_rcdParser.yxList())
+            check(yx.yxNo, yx.reference, yxMap, "遥信");
+    }
+    {
+        QMap<int, QString> ycMap;
+        for (const auto &yc : m_rcdParser.ycList())
+            check(yc.ycNo, yc.reference, ycMap, "遥测");
+    }
 }
 
 void MappingValidator::checkOrphanPoints(ValidateResult &result)

@@ -111,8 +111,10 @@ void MainWindow::initUI()
         ui->stepBar->setCurrentStep(step);
         ui->stk_main->setCurrentIndex(step - 1);
 
-        if(step == 2)
+        if(step == 2) {
             this->refreshDataVerifyTable();
+            this->runValidateCheck();
+        }
         
         // if(step == 3) {
         //     this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());

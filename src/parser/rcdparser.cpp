@@ -62,17 +62,17 @@ bool RcdParser::parse(const QString& filePath)
             if (line.isEmpty())
                 continue;
 
-            // 区块头（包容性匹配）
-            if (line.contains("遥信转发信息")) {
+            // 区块头（排除闭合标签，避免 </xxx> 被误匹配为开标签）
+            if (line.contains("遥信转发信息") && !line.contains("</")) {
                 m_currentSection = YX; m_headers.clear(); continue;
             }
-            if (line.contains("遥测转发信息")) {
+            if (line.contains("遥测转发信息") && !line.contains("</")) {
                 m_currentSection = YC; m_headers.clear(); continue;
             }
-            if (line.contains("合并计算生成量")) {
+            if (line.contains("合并计算生成量") && !line.contains("</")) {
                 m_currentSection = Generate; m_headers.clear(); continue;
             }
-            if (line.contains("合并计算参与量信息")) {
+            if (line.contains("合并计算参与量信息") && !line.contains("</")) {
                 m_currentSection = Participate; m_headers.clear(); continue;
             }
 
