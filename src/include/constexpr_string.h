@@ -12,5 +12,5 @@ namespace WISCOM::VAR
         << "reference" << "LDevice实例" << "LN类" << "LN实例" << "DO名称" << "DA名称" << "FC" << "数值" << "质量" << "时标" << "模拟值" << "模拟";
 
     inline const QStringList LBL_TABLEHEADERS_DATAVERIFY = QStringList()
-        << "主站点号" << "主站名称" << "CIME点号" << "CIME点名称" << "RCD点号" << "RCD点名称" << "点类型" << "校验结果" << "备注";
+        << "Reference" << "IOA" << "点号" << "点名" << "类型" << "状态";
 }
