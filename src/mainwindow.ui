@@ -843,33 +843,62 @@
              <item>
               <widget class="QLabel" name="lbl_fv_filetype">
                <property name="text">
-                <string>文件:</string>
+                <string>校验文件:</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QComboBox" name="cmb_file_type">
-               <item>
-                <property name="text">
-                 <string>SCD</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>RCD</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>CIME</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>主站点表</string>
-                </property>
-               </item>
+              <widget class="QCheckBox" name="chk_fv_scd">
+               <property name="text">
+                <string>SCD</string>
+               </property>
+               <property name="checked">
+                <bool>true</bool>
+               </property>
               </widget>
+             </item>
+             <item>
+              <widget class="QCheckBox" name="chk_fv_rcd">
+               <property name="text">
+                <string>RCD</string>
+               </property>
+               <property name="checked">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QCheckBox" name="chk_fv_cime">
+               <property name="text">
+                <string>CIME</string>
+               </property>
+               <property name="checked">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QCheckBox" name="chk_fv_pointtable">
+               <property name="text">
+                <string>主站点表</string>
+               </property>
+               <property name="checked">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_14">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
              </item>
              <item>
               <widget class="QPushButton" name="btn_fv_start">
@@ -892,19 +921,6 @@
                </property>
               </widget>
              </item>
-             <item>
-              <spacer name="fv_toolbar_spacer">
-               <property name="orientation">
-                <enum>Qt::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>0</width>
-                 <height>0</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
             </layout>
            </item>
            <item>
@@ -914,41 +930,83 @@
              </property>
              <layout class="QFormLayout" name="fvFileInfoLayout">
               <item row="0" column="0">
-               <widget class="QLabel" name="lbl_fv_path_title">
+               <widget class="QLabel" name="lbl_fv_scd_title">
                 <property name="text">
-                 <string>文件路径:</string>
+                 <string>SCD:</string>
                 </property>
                </widget>
               </item>
               <item row="0" column="1">
-               <widget class="QLabel" name="lbl_fv_filepath">
+               <widget class="QLabel" name="lbl_fv_scd_path">
                 <property name="text">
                  <string>—</string>
                 </property>
                </widget>
               </item>
               <item row="1" column="0">
+               <widget class="QLabel" name="lbl_fv_rcd_title">
+                <property name="text">
+                 <string>RCD:</string>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QLabel" name="lbl_fv_rcd_path">
+                <property name="text">
+                 <string>—</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="lbl_fv_cime_title">
+                <property name="text">
+                 <string>CIME:</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QLabel" name="lbl_fv_cime_path">
+                <property name="text">
+                 <string>—</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="lbl_fv_point_title">
+                <property name="text">
+                 <string>主站点表:</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QLabel" name="lbl_fv_point_path">
+                <property name="text">
+                 <string>—</string>
+                </property>
+               </widget>
+              </item>
+              <item row="4" column="0">
                <widget class="QLabel" name="lbl_fv_status_title">
                 <property name="text">
                  <string>状态:</string>
                 </property>
                </widget>
               </item>
-              <item row="1" column="1">
+              <item row="4" column="1">
                <widget class="QLabel" name="lbl_fv_status">
                 <property name="text">
                  <string>未校验</string>
                 </property>
                </widget>
               </item>
-              <item row="2" column="0">
+              <item row="5" column="0">
                <widget class="QLabel" name="lbl_fv_progress_title">
                 <property name="text">
                  <string>进度:</string>
                 </property>
                </widget>
               </item>
-              <item row="2" column="0" colspan="2">
+              <item row="5" column="0" colspan="2">
                <widget class="QProgressBar" name="progress_fv">
                 <property name="value">
                  <number>0</number>
@@ -959,33 +1017,9 @@
             </widget>
            </item>
            <item>
-            <widget class="QGroupBox" name="grp_fv_categories">
-             <property name="title">
-              <string>校验分类</string>
-             </property>
-             <layout class="QVBoxLayout" name="fvCategoriesLayout">
-              <item>
-               <widget class="QSplitter" name="splitter_fv">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <widget class="QTreeWidget" name="tree_fv_categories">
-                 <column>
-                  <property name="text">
-                   <string>校验分类</string>
-                  </property>
-                 </column>
-                </widget>
-                <widget class="QTextBrowser" name="txt_fv_detail"/>
-               </widget>
-              </item>
-             </layout>
-            </widget>
-           </item>
-           <item>
             <widget class="QGroupBox" name="grp_fv_problems">
              <property name="title">
-              <string>问题列表</string>
+              <string>校验结果</string>
              </property>
              <layout class="QVBoxLayout" name="fvProblemsLayout">
               <property name="leftMargin">
@@ -1002,6 +1036,72 @@
               </property>
               <item>
                <layout class="QHBoxLayout" name="fvStatusCounts">
+                <item>
+                 <widget class="QLabel" name="label_22">
+                  <property name="text">
+                   <string>文件类型：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QComboBox" name="cmb_filter_type">
+                  <item>
+                   <property name="text">
+                    <string>全部</string>
+                   </property>
+                  </item>
+                  <item>
+                   <property name="text">
+                    <string>SCD</string>
+                   </property>
+                  </item>
+                  <item>
+                   <property name="text">
+                    <string>RCD</string>
+                   </property>
+                  </item>
+                  <item>
+                   <property name="text">
+                    <string>CIME</string>
+                   </property>
+                  </item>
+                  <item>
+                   <property name="text">
+                    <string>主站点表</string>
+                   </property>
+                  </item>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="label_23">
+                  <property name="text">
+                   <string>关键字搜索：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLineEdit" name="le_filter">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>0</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <spacer name="horizontalSpacer_15">
+                  <property name="orientation">
+                   <enum>Qt::Horizontal</enum>
+                  </property>
+                  <property name="sizeHint" stdset="0">
+                   <size>
+                    <width>40</width>
+                    <height>20</height>
+                   </size>
+                  </property>
+                 </spacer>
+                </item>
                 <item>
                  <widget class="QLabel" name="lbl_fv_err_title">
                   <property name="text">
@@ -1050,6 +1150,16 @@
                <widget class="QTableWidget" name="tbw_fv_problems">
                 <column>
                  <property name="text">
+                  <string>分类</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>数据类型</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
                   <string>等级</string>
                  </property>
                 </column>
@@ -1066,11 +1176,6 @@
                 <column>
                  <property name="text">
                   <string>描述</string>
-                 </property>
-                </column>
-                <column>
-                 <property name="text">
-                  <string>操作</string>
                  </property>
                 </column>
                </widget>

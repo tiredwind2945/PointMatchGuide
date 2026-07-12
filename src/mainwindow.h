@@ -109,10 +109,11 @@ private:
     void runValidateCheck();
     void syncMasterInfoFromExcel();
     void filterFileValidateTable();
-    void onFileTypeChanged(int index);
+    void onFileTypeChanged();
     void onValidateFile();
     void onExportValidateReport();
     void onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev);
+    void applyFilter();
 
     // 缓存最新校核结果
     ValidateResult m_lastValidateResult;

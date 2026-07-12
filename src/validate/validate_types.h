@@ -13,6 +13,8 @@ struct ValidateItem
     QString description; // 详细描述
     QString objectName;  // 对象名称（IED名/Reference/IOA等）
     QString suggestion;  // 修复建议
+    int lineNumber = 0;  // 文件中的行号/记录序号
+    QString pointType;   // 数据类型：遥信 / 遥测
 };
 
 struct ValidateResult
@@ -33,20 +35,23 @@ struct ValidateResult
 
     void addError(const QString &cat, const QString &code,
                   const QString &title, const QString &desc,
-                  const QString &obj = {}, const QString &sug = {}) {
-        addItem({cat, "Error", code, title, desc, obj, sug});
+                  const QString &obj = {}, const QString &sug = {},
+                  int line = 0, const QString &pt = {}) {
+        addItem({cat, "Error", code, title, desc, obj, sug, line, pt});
     }
 
     void addWarning(const QString &cat, const QString &code,
                     const QString &title, const QString &desc,
-                    const QString &obj = {}, const QString &sug = {}) {
-        addItem({cat, "Warning", code, title, desc, obj, sug});
+                    const QString &obj = {}, const QString &sug = {},
+                    int line = 0, const QString &pt = {}) {
+        addItem({cat, "Warning", code, title, desc, obj, sug, line, pt});
     }
 
     void addInfo(const QString &cat, const QString &code,
                  const QString &title, const QString &desc,
-                 const QString &obj = {}, const QString &sug = {}) {
-        addItem({cat, "Info", code, title, desc, obj, sug});
+                 const QString &obj = {}, const QString &sug = {},
+                 int line = 0, const QString &pt = {}) {
+        addItem({cat, "Info", code, title, desc, obj, sug, line, pt});
     }
 
     void clear() {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "validate_types.h"
+#include "parser/xlsxparser.h"
 #include <QString>
 
 /// 主站点表（Excel）合法性校核
@@ -21,4 +22,7 @@ private:
     void checkPointRange(ValidateResult &result, bool isYX);
 
     const QString &m_filePath;
+    QList<XlsxPointEx> m_yxCache;  // 遥信缓存
+    QList<XlsxPointEx> m_ycCache;  // 遥测缓存
+    bool m_parsed = false;
 };

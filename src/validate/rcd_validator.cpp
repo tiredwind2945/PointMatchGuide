@@ -33,7 +33,8 @@ void RcdValidator::checkIoaDuplicate(ValidateResult &result)
         if (ioaSet.contains(ioa)) {
             result.addError("RCD", "RCD001", "IOA 重复",
                             QString("%1 IOA=%2 (ref=%3) 重复").arg(type).arg(ioa).arg(ref),
-                            QString::number(ioa), "请检查 RCD 文件，确保 IOA 唯一");
+                            QString::number(ioa), "请检查 RCD 文件，确保 IOA 唯一",
+                            ioa, type);
             dupCount++;
         } else {
             ioaSet.insert(ioa);
@@ -62,7 +63,8 @@ void RcdValidator::checkIoaRange(ValidateResult &result)
             result.addError("RCD", "RCD002", "IOA 越界",
                             QString("遥信 IOA=%1 (ref=%2) 超出有效范围 [1, 65535]")
                                 .arg(yx.yxNo).arg(yx.reference),
-                            QString::number(yx.yxNo), "请修正 RCD 中的 IOA 值");
+                            QString::number(yx.yxNo), "请修正 RCD 中的 IOA 值",
+                            yx.sn, "遥信");
         }
     }
     for (const auto &yc : m_parser.ycList()) {
@@ -70,7 +72,8 @@ void RcdValidator::checkIoaRange(ValidateResult &result)
             result.addError("RCD", "RCD002", "IOA 越界",
                             QString("遥测 IOA=%1 (ref=%2) 超出有效范围 [1, 65535]")
                                 .arg(yc.ycNo).arg(yc.reference),
-                            QString::number(yc.ycNo), "请修正 RCD 中的 IOA 值");
+                            QString::number(yc.ycNo), "请修正 RCD 中的 IOA 值",
+                            yc.sn, "遥测");
         }
     }
 }
@@ -87,14 +90,16 @@ void RcdValidator::checkRefFormat(ValidateResult &result)
         if (!yx.reference.isEmpty() && !refRe.match(yx.reference).hasMatch()) {
             result.addWarning("RCD", "RCD003", "引用格式异常",
                               QString("遥信 reference \"%1\" 格式异常").arg(yx.reference),
-                              yx.reference, "建议使用标准 IEC61850 引用格式");
+                              yx.reference, "建议使用标准 IEC61850 引用格式",
+                              yx.sn, "遥信");
         }
     }
     for (const auto &yc : m_parser.ycList()) {
         if (!yc.reference.isEmpty() && !refRe.match(yc.reference).hasMatch()) {
             result.addWarning("RCD", "RCD003", "引用格式异常",
                               QString("遥测 reference \"%1\" 格式异常").arg(yc.reference),
-                              yc.reference, "建议使用标准 IEC61850 引用格式");
+                              yc.reference, "建议使用标准 IEC61850 引用格式",
+                              yc.sn, "遥测");
         }
     }
 }

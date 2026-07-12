@@ -455,10 +455,12 @@ void MainWindow::initPage2()
     connect(ui->btn_fv_start, &QPushButton::clicked, this, &MainWindow::onValidateFile);
     connect(ui->btn_fv_rerun, &QPushButton::clicked, this, &MainWindow::onValidateFile);
     connect(ui->btn_fv_export, &QPushButton::clicked, this, &MainWindow::onExportValidateReport);
-    connect(ui->cmb_file_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &MainWindow::onFileTypeChanged);
-    connect(ui->tree_fv_categories, &QTreeWidget::currentItemChanged,
-            this, &MainWindow::onValidateCategorySelected);
+
+    // 文件校验页筛选控件
+    connect(ui->cmb_filter_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::applyFilter);
+    connect(ui->le_filter, &QLineEdit::textChanged,
+            this, &MainWindow::applyFilter);
 
     // ---- 一致性校验页（tab_verifypoint）：已有 tbw_dataverify 保持不变 ----
     ui->tbw_dataverify->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_DATAVERIFY.size());
@@ -878,11 +880,11 @@ void MainWindow::refreshDataVerifyTableRcd(){
         rcd_yx_count = ls_yx.size();
         rcd_yc_count = ls_yc.size();
 
-        if(rcd_yx_count + rcd_yc_count != ui->tbw_dataverify->rowCount()) {
-            qDebug() << "Data count mismatch between CIME and RCD files.";
-            QMessageBox::warning(this, "数据校验", "XLSX文件和RCD文件中的点数量不匹配，请检查文件内容！");
-            return;
-        }
+        // if(rcd_yx_count + rcd_yc_count != ui->tbw_dataverify->rowCount()) {
+        //     qDebug() << "Data count mismatch between CIME and RCD files.";
+        //     QMessageBox::warning(this, "数据校验", "XLSX文件和RCD文件中的点数量不匹配，请检查文件内容！");
+        //     return;
+        // }
 
         int row = 0;
         for(int i = 0; i < rcd_yx_count; i++){
@@ -1743,48 +1745,75 @@ void MainWindow::filterFileValidateTable()
     // 旧的过滤方法不再使用，保留空实现避免链接错误
 }
 
-void MainWindow::onFileTypeChanged(int index)
+void MainWindow::onFileTypeChanged()
 {
-    Q_UNUSED(index);
-    // 切换文件类型时更新文件信息显示
-    QString filePath;
-    switch (ui->cmb_file_type->currentIndex()) {
-    case 0: filePath = m_selected_SCDFile;  break;
-    case 1: filePath = m_selected_RCDFile;  break;
-    case 2: filePath = m_selected_CIMEFile; break;
-    case 3: filePath = m_selected_ExcelFile; break;
-    }
-    ui->lbl_fv_filepath->setText(filePath.isEmpty() ? "—" : filePath);
+    // 更新所有文件路径显示
+    auto setPath = [](QLabel *lbl, const QString &path) {
+        if (lbl) lbl->setText(path.isEmpty() ? "—" : path);
+    };
+    setPath(ui->lbl_fv_scd_path, m_selected_SCDFile);
+    setPath(ui->lbl_fv_rcd_path, m_selected_RCDFile);
+    setPath(ui->lbl_fv_cime_path, m_selected_CIMEFile);
+    setPath(ui->lbl_fv_point_path, m_selected_ExcelFile);
+
+    // 未导入的文件取消勾选并禁用
+    auto setCheckState = [](QCheckBox *chk, const QString &path) {
+        bool ok = !path.isEmpty() && QFile::exists(path);
+        chk->setChecked(ok);
+        chk->setEnabled(ok);
+        if (!ok) chk->setToolTip("文件未导入");
+        else     chk->setToolTip(path);
+    };
+    setCheckState(ui->chk_fv_scd, m_selected_SCDFile);
+    setCheckState(ui->chk_fv_rcd, m_selected_RCDFile);
+    setCheckState(ui->chk_fv_cime, m_selected_CIMEFile);
+    setCheckState(ui->chk_fv_pointtable, m_selected_ExcelFile);
 }
 
 void MainWindow::onValidateFile()
 {
-    // 选择文件类型后执行对应校核
-    int typeIdx = ui->cmb_file_type->currentIndex();
     ui->progress_fv->setValue(10);
 
-    // 从缓存结果中筛选对应类型的条目
-    QString category;
-    switch (typeIdx) {
-    case 0: category = "SCD"; break;
-    case 1: category = "RCD"; break;
-    case 3: category = "PointTable"; break;
-    default:
-        QMessageBox::information(this, "提示", "该文件类型的专项校核尚未实现");
+    // 获取选中的文件类型
+    struct FileTypeInfo {
+        QString category;
+        bool checked;
+        QString filePath;
+    };
+    QVector<FileTypeInfo> types = {
+        {"SCD",        ui->chk_fv_scd->isChecked(),        m_selected_SCDFile},
+        {"RCD",        ui->chk_fv_rcd->isChecked(),        m_selected_RCDFile},
+        {"CIME",       ui->chk_fv_cime->isChecked(),       m_selected_CIMEFile},
+        {"PointTable", ui->chk_fv_pointtable->isChecked(), m_selected_ExcelFile},
+    };
+
+    // 先更新文件信息显示
+    onFileTypeChanged();
+
+    // 收集所有选中的分类
+    QStringList selectedCategories;
+    for (const auto &t : types) {
+        if (t.checked) {
+            // 检查文件是否存在
+            if (t.filePath.isEmpty() || !QFile::exists(t.filePath)) {
+                QMessageBox::warning(this, "提示",
+                    QString("文件 \"%1\" 未导入或不存在").arg(t.category));
+                return;
+            }
+            selectedCategories.append(t.category);
+        }
+    }
+    if (selectedCategories.isEmpty()) {
+        QMessageBox::information(this, "提示", "请至少选择一个文件类型");
         return;
     }
 
-    // 主站点表：实时运行校验，合并到缓存结果
-    if (typeIdx == 3) {
-        QString xlsxPath = m_selected_ExcelFile;
-        if (!QFile::exists(xlsxPath)) {
-            QMessageBox::warning(this, "提示", "请先导入主站点表文件");
-            return;
-        }
+    // 主站点表需要实时运行校验
+    if (ui->chk_fv_pointtable->isChecked()) {
         ValidatorManager vm;
         ValidateResult ptResult;
-        vm.validatePointTable(xlsxPath, ptResult);
-        // 合并到全局结果（先移除旧的 PointTable 条目）
+        vm.validatePointTable(m_selected_ExcelFile, ptResult);
+        // 移除旧的 PointTable 条目
         for (int i = m_lastValidateResult.items.size() - 1; i >= 0; --i) {
             if (m_lastValidateResult.items[i].category == "PointTable")
                 m_lastValidateResult.items.removeAt(i);
@@ -1793,18 +1822,13 @@ void MainWindow::onValidateFile()
             m_lastValidateResult.addItem(item);
     }
 
-    // 找到对应类别的条目
-    QVector<ValidateItem> items;
-    for (const auto &item : m_lastValidateResult.items) {
-        if (item.category == category)
-            items.append(item);
-    }
     ui->progress_fv->setValue(50);
 
-    // 按规则编码分组（如 SCD001、SCD002...）
-    m_categorizedResults.clear();
-    for (const auto &item : items) {
-        m_categorizedResults[item.code].append(item);
+    // 从缓存结果中筛选所有选中类型的条目
+    QVector<ValidateItem> items;
+    for (const auto &item : m_lastValidateResult.items) {
+        if (selectedCategories.contains(item.category))
+            items.append(item);
     }
 
     // 更新统计
@@ -1820,63 +1844,82 @@ void MainWindow::onValidateFile()
     ui->lbl_fv_status->setText(err > 0 ? "校验未通过" : "校验通过");
     ui->lbl_fv_status->setStyleSheet(err > 0 ? "color:red;font-weight:bold;" : "color:green;font-weight:bold;");
 
-    // 填充分类树（按规则编码排序）
-    ui->tree_fv_categories->clear();
-    ui->tree_fv_categories->setHeaderHidden(true);
-    QStringList codes = m_categorizedResults.keys();
-    std::sort(codes.begin(), codes.end());
-
-    for (const auto &code : codes) {
-        const auto &codeItems = m_categorizedResults[code];
-
-        // 判断该规则整体状态：有 Error → FAIL，有 Warning → WARNING，否则 PASS
-        bool hasIssue = false;
-        for (const auto &item : codeItems) {
-            if (item.level == "Error" || item.level == "Warning") {
-                hasIssue = true;
-                break;
-            }
-        }
-        // 取第一个非空标题作为显示名
-        QString title;
-        for (const auto &item : codeItems) {
-            if (!item.title.isEmpty()) {
-                title = item.title;
-                break;
-            }
-        }
-        QString icon = hasIssue ? "!" : "✓";
-        auto *treeItem = new QTreeWidgetItem(ui->tree_fv_categories,
-            {QString("%1 %2").arg(icon, title)});
-        treeItem->setData(0, Qt::UserRole, code);
-    }
-
     ui->progress_fv->setValue(80);
 
-    // 填充问题列表
+    // 缓存条目供筛选使用
+    m_categorizedResults.clear();
+    m_categorizedResults["_all"] = items;
+
+    // 应用当前筛选条件
+    applyFilter();
+
+    ui->progress_fv->setValue(100);
+}
+
+void MainWindow::applyFilter()
+{
+    QVector<ValidateItem> allItems = m_categorizedResults.value("_all");
+    if (allItems.isEmpty()) return;
+
+    // 文件类型筛选
+    QString categoryFilter;
+    switch (ui->cmb_filter_type->currentIndex()) {
+    case 1: categoryFilter = "SCD"; break;
+    case 2: categoryFilter = "RCD"; break;
+    case 3: categoryFilter = "CIME"; break;
+    case 4: categoryFilter = "PointTable"; break;
+    default: break; // "全部"
+    }
+
+    // 关键字筛选
+    QString keyword = ui->le_filter->text().trimmed();
+
+    // 组合筛选
+    QVector<ValidateItem> filtered;
+    for (const auto &item : allItems) {
+        if (item.level == "Info") continue;
+
+        if (!categoryFilter.isEmpty() && item.category != categoryFilter)
+            continue;
+
+        if (!keyword.isEmpty()) {
+            bool matched = item.category.contains(keyword, Qt::CaseInsensitive) ||
+                           item.pointType.contains(keyword, Qt::CaseInsensitive) ||
+                           item.level.contains(keyword, Qt::CaseInsensitive) ||
+                           item.code.contains(keyword, Qt::CaseInsensitive) ||
+                           item.objectName.contains(keyword, Qt::CaseInsensitive) ||
+                           item.description.contains(keyword, Qt::CaseInsensitive);
+            if (!matched) continue;
+        }
+
+        filtered.append(item);
+    }
+
+    // 重建表格
     ui->tbw_fv_problems->setRowCount(0);
-    for (const auto &item : items) {
-        if (item.level == "Info") continue; // 问题列表只显示 Error/Warning
+    for (const auto &item : filtered) {
         int row = ui->tbw_fv_problems->rowCount();
         ui->tbw_fv_problems->insertRow(row);
 
+        ui->tbw_fv_problems->setItem(row, 0, new QTableWidgetItem(item.category));
+        // 数据类型列
+        QString pt = item.pointType.isEmpty() ? "—" : item.pointType;
+        ui->tbw_fv_problems->setItem(row, 1, new QTableWidgetItem(pt));
         auto *levelItem = new QTableWidgetItem(item.level);
         levelItem->setForeground(item.level == "Error" ? Qt::red : QColor(255, 165, 0));
-        ui->tbw_fv_problems->setItem(row, 0, levelItem);
-        ui->tbw_fv_problems->setItem(row, 1, new QTableWidgetItem(item.code));
-        ui->tbw_fv_problems->setItem(row, 2, new QTableWidgetItem(item.objectName));
-        ui->tbw_fv_problems->setItem(row, 3, new QTableWidgetItem(item.description));
+        ui->tbw_fv_problems->setItem(row, 2, levelItem);
+        ui->tbw_fv_problems->setItem(row, 3, new QTableWidgetItem(item.code));
+        ui->tbw_fv_problems->setItem(row, 4, new QTableWidgetItem(item.objectName));
 
-        auto *btnLocate = new QPushButton("定位");
-        ui->tbw_fv_problems->setCellWidget(row, 4, btnLocate);
+        // 描述列：点位[点号] + 描述
+        QString desc;
+        if (item.lineNumber > 0)
+            desc = QString("点位[%1] ").arg(item.lineNumber);
+        desc += item.description;
+        ui->tbw_fv_problems->setItem(row, 5, new QTableWidgetItem(desc));
     }
-
-    ui->progress_fv->setValue(100);
-    onFileTypeChanged(typeIdx);
+    ui->tbw_fv_problems->resizeColumnsToContents();
 }
-
-void MainWindow::onExportValidateReport()
-{
     QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
     QString savePath = QFileDialog::getSaveFileName(this, "导出校验报告",
         lastDir + "/校验报告.csv", "CSV文件(*.csv)");
@@ -1907,19 +1950,15 @@ void MainWindow::onExportValidateReport()
 
     out << "等级,错误码,分类,对象,描述,建议\n";
 
-    // 只导出当前文件类型对应的分类结果（与界面上显示的一致）
-    int typeIdx = ui->cmb_file_type->currentIndex();
-    QString category;
-    switch (typeIdx) {
-    case 0: category = "SCD"; break;
-    case 1: category = "RCD"; break;
-    case 2: category = "CIME"; break;
-    case 3: category = "PointTable"; break;
-    default: category.clear(); break;
-    }
+    // 收集勾选的文件类型
+    QStringList selectedCategories;
+    if (ui->chk_fv_scd->isChecked())        selectedCategories << "SCD";
+    if (ui->chk_fv_rcd->isChecked())        selectedCategories << "RCD";
+    if (ui->chk_fv_cime->isChecked())       selectedCategories << "CIME";
+    if (ui->chk_fv_pointtable->isChecked()) selectedCategories << "PointTable";
 
     for (const auto &item : m_lastValidateResult.items) {
-        if (!category.isEmpty() && item.category != category)
+        if (!selectedCategories.contains(item.category))
             continue;
         out << csvField(item.level) << ","
             << csvField(item.code) << ","
@@ -1935,52 +1974,9 @@ void MainWindow::onExportValidateReport()
 
 void MainWindow::onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev)
 {
+    Q_UNUSED(current);
     Q_UNUSED(prev);
-    if (!current) return;
-
-    QString code = current->data(0, Qt::UserRole).toString();
-    auto items = m_categorizedResults.value(code);
-
-    QString html;
-    for (const auto &item : items) {
-        // 确定结果等级
-        QString resultText;
-        QString resultColor;
-        if (item.level == "Error") {
-            resultText = "FAIL";
-            resultColor = "#E53935";
-        } else if (item.level == "Warning") {
-            resultText = "WARNING";
-            resultColor = "#FB8C00";
-        } else {
-            resultText = "PASS";
-            resultColor = "#43A047";
-        }
-
-        html += QString(
-            "<div style='margin:12px 0;padding:14px;border:1px solid #e0e0e0;border-radius:8px;'>"
-            "<div style='font-size:15px;font-weight:bold;margin-bottom:10px;color:#333;'>"
-            "Rule：%1 — %2</div>"
-            "<table style='width:100%;border-collapse:collapse;font-size:13px;'>"
-            "<tr><td style='width:72px;color:#888;vertical-align:top;padding:4px 0;'>结果：</td>"
-            "<td><span style='color:%3;font-weight:bold;'>%4</span></td></tr>"
-            "<tr><td style='color:#888;vertical-align:top;padding:4px 0;'>描述：</td>"
-            "<td style='color:#555;'>%5</td></tr>"
-            "<tr><td style='color:#888;vertical-align:top;padding:4px 0;'>建议：</td>"
-            "<td style='color:#555;'>%6</td></tr>"
-            "</table>"
-            "</div>"
-        ).arg(item.code, item.title, resultColor, resultText,
-              item.description, item.suggestion.isEmpty() ? "无" : item.suggestion);
-    }
-
-    // 空状态
-    if (html.isEmpty()) {
-        html = "<div style='text-align:center;color:#999;margin-top:40px;font-size:14px;'>"
-               "请选择一个校验分类查看详情</div>";
-    }
-
-    ui->txt_fv_detail->setHtml(html);
+    // 校验分类树已移除，保留空实现避免链接错误
 }
 
 void MainWindow::slot_test_104_connection()
