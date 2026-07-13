@@ -145,7 +145,7 @@
    <item>
     <widget class="QStackedWidget" name="stk_main">
      <property name="currentIndex">
-      <number>1</number>
+      <number>0</number>
      </property>
      <widget class="QWidget" name="page_1">
       <property name="sizePolicy">
@@ -470,7 +470,7 @@
        <item>
         <widget class="QTabWidget" name="tab_vertify">
          <property name="currentIndex">
-          <number>2</number>
+          <number>0</number>
          </property>
          <widget class="QWidget" name="tab_verifymain">
           <attribute name="title">
@@ -914,13 +914,6 @@
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_fv_rerun">
-               <property name="text">
-                <string>重新校验</string>
-               </property>
-              </widget>
-             </item>
-             <item>
               <widget class="QPushButton" name="btn_fv_export">
                <property name="text">
                 <string>导出报告</string>
@@ -1211,20 +1204,6 @@
               <number>6</number>
              </property>
              <item>
-              <widget class="QLabel" name="label_4">
-               <property name="text">
-                <string>总数：</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_dataverify_count">
-               <property name="text">
-                <string>TextLabel</string>
-               </property>
-              </widget>
-             </item>
-             <item>
               <spacer name="horizontalSpacer_6">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
@@ -1264,6 +1243,88 @@
              <property name="title">
               <string>点位信息</string>
              </property>
+             <layout class="QHBoxLayout" name="coherenceInfoLayout">
+              <item>
+               <widget class="QLabel" name="lbl_ci_total">
+                <property name="text">
+                 <string>总数：0</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLabel" name="lbl_ci_yx">
+                <property name="text">
+                 <string>遥信：0</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLabel" name="lbl_ci_yc">
+                <property name="text">
+                 <string>遥测：0</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="horizontalSpacer_16">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Minimum</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+              <item>
+               <widget class="QLabel" name="lbl_ci_pass">
+                <property name="styleSheet">
+                 <string>color:green;font-weight:bold;</string>
+                </property>
+                <property name="text">
+                 <string>通过：0</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLabel" name="lbl_ci_fail">
+                <property name="styleSheet">
+                 <string>color:red;font-weight:bold;</string>
+                </property>
+                <property name="text">
+                 <string>失败：0</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLabel" name="lbl_ci_rate">
+                <property name="styleSheet">
+                 <string>font-size:14px;font-weight:bold;color:#1976D2;</string>
+                </property>
+                <property name="text">
+                 <string>通过率：—</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="horizontalSpacer_18">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>0</width>
+                  <height>0</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+             </layout>
             </widget>
            </item>
            <item>

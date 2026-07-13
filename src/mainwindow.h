@@ -112,6 +112,7 @@ private:
     void onExportValidateReport();
     void onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev);
     void applyFilter();
+    void updateCoherenceStats();
 
     // 缓存最新校核结果
     ValidateResult m_lastValidateResult;

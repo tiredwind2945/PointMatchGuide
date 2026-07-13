@@ -112,6 +112,7 @@ void MainWindow::initUI()
         ui->stk_main->setCurrentIndex(step - 1);
 
         if(step == 2) {
+            this->onFileTypeChanged();
             this->runValidateCheck();
         }
         
@@ -454,7 +455,6 @@ void MainWindow::initPage2()
     connect(ui->btn_dataverify, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
     connect(ui->btn_verify_coherence, &QPushButton::clicked, this, &MainWindow::slot_verifyCoherence);
     connect(ui->btn_fv_start, &QPushButton::clicked, this, &MainWindow::onValidateFile);
-    connect(ui->btn_fv_rerun, &QPushButton::clicked, this, &MainWindow::onValidateFile);
     connect(ui->btn_fv_export, &QPushButton::clicked, this, &MainWindow::onExportValidateReport);
 
     // 文件校验页筛选控件
@@ -888,7 +888,6 @@ void MainWindow::refreshSimuTableYC(const QVariantList &ls_yc)
 
 void MainWindow::refreshDataVerifyTable(){
     ui->tbw_dataverify->setRowCount(0);
-    ui->lbl_dataverify_count->setText("共0个点（0遥信，0遥测）");
 
     // 以主站点表（Excel）为基准
     if (!QFileInfo(m_selected_ExcelFile).isFile()) {
@@ -984,9 +983,6 @@ void MainWindow::refreshDataVerifyTable(){
         else if (t == "遥测") ycCount++;
     }
 
-    ui->lbl_dataverify_count->setText(
-        QString("共%1个点（%2遥信，%3遥测）")
-            .arg(ui->tbw_dataverify->rowCount()).arg(yxCount).arg(ycCount));
     ui->tbw_dataverify->resizeColumnsToContents();
 }
 
@@ -1479,6 +1475,33 @@ void MainWindow::slot_dataverify(){
     runValidateCheck();
 }
 
+void MainWindow::updateCoherenceStats()
+{
+    int yxCount = 0, ycCount = 0, passCount = 0, failCount = 0;
+    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+        auto *typeItem = ui->tbw_dataverify->item(row, 2);
+        auto *statusItem = ui->tbw_dataverify->item(row, 7);
+        if (typeItem) {
+            if (typeItem->text() == "遥信") yxCount++;
+            else if (typeItem->text() == "遥测") ycCount++;
+        }
+        if (statusItem) {
+            if (statusItem->text().startsWith("√")) passCount++;
+            else if (statusItem->text().startsWith("×")) failCount++;
+        }
+    }
+    int total = yxCount + ycCount;
+    double rate = passCount + failCount > 0
+        ? (double)passCount / (passCount + failCount) * 100.0 : 0.0;
+
+    ui->lbl_ci_total->setText(QString("总数：%1").arg(total));
+    ui->lbl_ci_yx->setText(QString("遥信：%1").arg(yxCount));
+    ui->lbl_ci_yc->setText(QString("遥测：%1").arg(ycCount));
+    ui->lbl_ci_pass->setText(QString("通过：%1").arg(passCount));
+    ui->lbl_ci_fail->setText(QString("失败：%1").arg(failCount));
+    ui->lbl_ci_rate->setText(rate > 0 ? QString("通过率：%1%").arg(rate, 0, 'f', 1) : "通过率：—");
+}
+
 void MainWindow::slot_verifyCoherence()
 {
     // 清除上一次的告警动画
@@ -1560,6 +1583,9 @@ void MainWindow::slot_verifyCoherence()
     }
 
     ui->tbw_dataverify->resizeColumnsToContents();
+
+    // 刷新统计
+    updateCoherenceStats();
 }
 
 void MainWindow::runValidateCheck()
@@ -1806,7 +1832,6 @@ void MainWindow::onValidateFile()
     QStringList selectedCategories;
     for (const auto &t : types) {
         if (t.checked) {
-            // 检查文件是否存在
             if (t.filePath.isEmpty() || !QFile::exists(t.filePath)) {
                 QMessageBox::warning(this, "提示",
                     QString("文件 \"%1\" 未导入或不存在").arg(t.category));
@@ -2343,6 +2368,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 主站点表数据回写 point 表
     syncMasterInfoFromExcel();
+
+    // 预刷新一致性校验表格
+    refreshDataVerifyTable();
+    // 清空校验结果列
+    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
+        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(""));
+    updateCoherenceStats();
 
     // 若有文件丢失，弹窗提示
     if (!missingFiles.isEmpty()) {
