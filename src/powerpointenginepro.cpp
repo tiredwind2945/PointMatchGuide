@@ -155,14 +155,20 @@ double PowerPointEnginePro::match(const QString& a,const QString& b)
 
     double score = 0;
 
-    if(pa.bay == pb.bay && !pa.bay.isEmpty()) score += 0.30;
-    if(pa.line == pb.line && !pa.line.isEmpty()) score += 0.20;
+    if(pa.bay == pb.bay && !pa.bay.isEmpty()) score += 0.25;
+    if(pa.line == pb.line && !pa.line.isEmpty()) score += 0.15;
     if(pa.device == pb.device && !pa.device.isEmpty()) score += 0.20;
-    if(pa.state == pb.state && !pa.state.isEmpty()) score += 0.10;
+    if(pa.state == pb.state && !pa.state.isEmpty()) score += 0.15;
     if(pa.phase == pb.phase && !pa.phase.isEmpty()) score += 0.05;
 
-    // 字符串相似度兜底
-    score += similarity(a,b) * 0.15;
+    // 站名：一方有站名另一方没有时不扣分，都有且相同则加分
+    if(!pa.station.isEmpty() && !pb.station.isEmpty()) {
+        double stSim = PowerPointEnginePro::similarity(pa.station, pb.station);
+        if(stSim > 0.5) score += 0.15;
+    }
+
+    // 字符串相似度兜底（处理词典未覆盖词导致语义分偏低的情况）
+    score += similarity(a,b) * 0.40;
 
     return score;
 }

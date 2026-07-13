@@ -1517,7 +1517,6 @@ void MainWindow::slot_verifyCoherence()
         QMessageBox::warning(this, "错误", "页面未初始化");
         return;
     }
-    QSet<QString> scd_refs = m_page61850->getScdReferences();
     if (!delegate) {
         qWarning() << "FlowAlarmDelegate not found";
         return;
@@ -1528,10 +1527,6 @@ void MainWindow::slot_verifyCoherence()
         auto *it = ui->tbw_dataverify->item(row, col);
         return it ? it->text() : QString();
     };
-    auto cellToolTip = [&](int row, int col) -> QString {
-        auto *it = ui->tbw_dataverify->item(row, col);
-        return it ? it->toolTip() : QString();
-    };
 
     PowerDictManager::instance().load("./dict");
     PowerPointEnginePro::init();
@@ -1539,27 +1534,29 @@ void MainWindow::slot_verifyCoherence()
     int passCount = 0, failCount = 0;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名  5=SCD Reference  6=IED名称  7=校验结果
-        QString ref = cellToolTip(row, 5);  // SCD Reference
-        QString ioa = cellText(row, 3);     // IOA
+        QString masterName = cellText(row, 1);  // 主站点名称
+        QString ioa        = cellText(row, 3);  // IOA
+        QString rcdName    = cellText(row, 4);  // RCD点名
 
-        if (ref.isEmpty() && ioa.isEmpty()) {
-            ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("× 缺失"));
+        // 1. 有无 IOA
+        if (ioa.isEmpty()) {
+            ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("× 无对应点"));
             delegate->addAlarmRow(row);
             failCount++;
             continue;
         }
 
-        // 1. Reference 是否在 SCD 中
-        if (!scd_refs.contains(ref)) {
-            ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("× 缺失"));
+        // 2. 有 IOA，比对主站名称与 RCD 名称的相似度
+        double score = PowerPointEnginePro::match(masterName, rcdName);
+        if (score >= 0.5) {
+            ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("√ 匹配"));
+            passCount++;
+        } else {
+            ui->tbw_dataverify->setItem(row, statusCol,
+                new QTableWidgetItem(QString("× 名称不匹配(%1%)").arg(score * 100, 0, 'f', 0)));
             delegate->addAlarmRow(row);
             failCount++;
-            continue;
         }
-
-        // 全部通过
-        ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("√ PASS"));
-        passCount++;
     }
 
     ui->tbw_dataverify->resizeColumnsToContents();
