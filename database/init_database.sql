@@ -126,9 +126,11 @@ CREATE TABLE IF NOT EXISTS point
     do_name             TEXT,
     da_name             TEXT,
     reference           TEXT,
+    ied_name            TEXT,
 
     -- 对点信息
     ioa                 INTEGER,
+    rcd_point_name      TEXT,
     master_point_no     INTEGER,
     master_point_name   TEXT,
 

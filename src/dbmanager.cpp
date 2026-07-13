@@ -343,8 +343,10 @@ void DBManager::createProjectTables()
         "  da_name     TEXT,"
         "  reference   TEXT,"
         "  ioa         INTEGER,"
+        "  rcd_point_name TEXT,"
         "  master_point_no   INTEGER,"
         "  master_point_name TEXT,"
+        "  ied_name    TEXT,"
         "  remark      TEXT,"
         "  FOREIGN KEY(ied_id) REFERENCES ied(id) ON DELETE CASCADE"
         ")"
@@ -355,6 +357,15 @@ void DBManager::createProjectTables()
     query.exec("CREATE INDEX IF NOT EXISTS idx_point_reference ON point(reference)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_point_ioa ON point(ioa)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_point_type ON point(point_type)");
+
+    // ---- 迁移：为旧数据库补充新增列 ----
+    auto addColIfMissing = [&](const QString &colDef) {
+        if (!query.exec("ALTER TABLE point ADD COLUMN " + colDef)) {
+            // 列已存在时会失败，忽略即可
+        }
+    };
+    addColIfMissing("rcd_point_name TEXT");
+    addColIfMissing("ied_name TEXT");
 }
 
 
@@ -579,13 +590,14 @@ bool DBManager::savePoint(int iedId, const QString &name, const QString &descrip
                            int pointType, const QString &fc,
                            const QString &ldInst, const QString &lnClass,
                            const QString &lnInst, const QString &doName,
-                           const QString &daName, const QString &reference)
+                           const QString &daName, const QString &reference,
+                           const QString &iedName)
 {
     QSqlQuery query(m_projectDb);
     query.prepare(
         "INSERT INTO point (ied_id, name, description, point_type, fc,"
-        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ied_name)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     query.addBindValue(iedId);
     query.addBindValue(name);
@@ -598,6 +610,7 @@ bool DBManager::savePoint(int iedId, const QString &name, const QString &descrip
     query.addBindValue(doName);
     query.addBindValue(daName);
     query.addBindValue(reference);
+    query.addBindValue(iedName);
 
     if (!query.exec()) {
         qWarning() << "Save point failed:" << query.lastError().text();
@@ -636,7 +649,7 @@ QVector<QVariantMap> DBManager::loadPointsByIed(int iedId)
     query.prepare(
         "SELECT id, ied_id, name, description, point_type, fc,"
         "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ioa,"
-        "  master_point_no, master_point_name"
+        "  rcd_point_name, master_point_no, master_point_name, ied_name"
         " FROM point WHERE ied_id = ? ORDER BY id"
     );
     query.addBindValue(iedId);
@@ -656,8 +669,10 @@ QVector<QVariantMap> DBManager::loadPointsByIed(int iedId)
         pt["da_name"]         = query.value(10);
         pt["reference"]       = query.value(11);
         pt["ioa"]             = query.value(12);
-        pt["master_point_no"]   = query.value(13);
-        pt["master_point_name"] = query.value(14);
+        pt["rcd_point_name"]    = query.value(13);
+        pt["master_point_no"]   = query.value(14);
+        pt["master_point_name"] = query.value(15);
+        pt["ied_name"]          = query.value(16);
         result.append(pt);
     }
     return result;
@@ -670,7 +685,7 @@ QVector<QVariantMap> DBManager::loadAllPoints()
     query.exec(
         "SELECT id, ied_id, name, description, point_type, fc,"
         "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ioa,"
-        "  master_point_no, master_point_name"
+        "  rcd_point_name, master_point_no, master_point_name, ied_name"
         " FROM point ORDER BY id"
     );
 
@@ -689,8 +704,10 @@ QVector<QVariantMap> DBManager::loadAllPoints()
         pt["da_name"]         = query.value(10);
         pt["reference"]       = query.value(11);
         pt["ioa"]             = query.value(12);
-        pt["master_point_no"]   = query.value(13);
-        pt["master_point_name"] = query.value(14);
+        pt["rcd_point_name"]    = query.value(13);
+        pt["master_point_no"]   = query.value(14);
+        pt["master_point_name"] = query.value(15);
+        pt["ied_name"]          = query.value(16);
         result.append(pt);
     }
     return result;
@@ -700,12 +717,20 @@ QVector<QVariantMap> DBManager::loadAllPoints()
 // 点表更新方法
 // ====================================================================
 
-bool DBManager::updatePointIoa(const QString &reference, int ioa)
+bool DBManager::updatePointIoa(const QString &reference, int ioa,
+                                const QString &rcdName)
 {
     QSqlQuery query(m_projectDb);
-    query.prepare("UPDATE point SET ioa = ? WHERE reference = ?");
-    query.addBindValue(ioa);
-    query.addBindValue(reference);
+    if (rcdName.isEmpty()) {
+        query.prepare("UPDATE point SET ioa = ? WHERE reference = ?");
+        query.addBindValue(ioa);
+        query.addBindValue(reference);
+    } else {
+        query.prepare("UPDATE point SET ioa = ?, rcd_point_name = ? WHERE reference = ?");
+        query.addBindValue(ioa);
+        query.addBindValue(rcdName);
+        query.addBindValue(reference);
+    }
 
     if (!query.exec()) {
         qWarning() << "Update point IOA failed:" << query.lastError().text();

@@ -50,9 +50,6 @@ private:
     void refreshSimuTableYX(const QVariantList &ls_yx);
     void refreshSimuTableYC(const QVariantList &ls_yc);
     void refreshDataVerifyTable();
-    void refreshDataVerifyTableExcel();
-    void refreshDataVerifyTableRcd();
-    void refreshDataVerifyTableCime();
     QString ipConfigFilePath104() const;
     QString ipConfigFilePath61850() const;
     QJsonObject readIpConfigFile104(QString *errorOut = nullptr) const;
@@ -68,6 +65,7 @@ private slots:
     void switchChannel(int channelIndex);
     void switchChannel_61850(int channelIndex);
     void slot_dataverify();
+    void slot_verifyCoherence();
     void onSimuYXClicked();
     void onSimuYCClicked();
     void slot_104_netcard_changed(const QString &netcard);

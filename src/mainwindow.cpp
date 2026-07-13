@@ -360,15 +360,16 @@ void MainWindow::initPage1()
                 };
                 // 对单个引用尝试多种匹配策略
                 auto updateIoa = [&](const QString &ref, int ioa,
-                                     const QStringList &fallbackRefs) -> bool {
+                                     const QStringList &fallbackRefs,
+                                     const QString &rcdName) -> bool {
                     if (ref.isEmpty()) return false;
                     // 策略 1: 直接匹配
-                    if (DBManager::instance().updatePointIoa(ref, ioa))
+                    if (DBManager::instance().updatePointIoa(ref, ioa, rcdName))
                         return true;
                     // 策略 2: 归一化格式后匹配
                     QString normalized = normalizeRef(ref);
                     if (normalized != ref &&
-                        DBManager::instance().updatePointIoa(normalized, ioa))
+                        DBManager::instance().updatePointIoa(normalized, ioa, rcdName))
                         return true;
                     // 策略 3: LIKE 前缀匹配（处理 SCD 与 RCD 的 DO/DA 拆分差异）
                     QString prefix = extractLikePrefix(ref);
@@ -377,11 +378,11 @@ void MainWindow::initPage1()
                         return true;
                     // 策略 4: 使用展开后的合并计算引用
                     for (const QString &fr : fallbackRefs) {
-                        if (DBManager::instance().updatePointIoa(fr, ioa))
+                        if (DBManager::instance().updatePointIoa(fr, ioa, rcdName))
                             return true;
                         QString fn = normalizeRef(fr);
                         if (fn != fr &&
-                            DBManager::instance().updatePointIoa(fn, ioa))
+                            DBManager::instance().updatePointIoa(fn, ioa, rcdName))
                             return true;
                         QString fp = extractLikePrefix(fr);
                         if (!fp.isEmpty() &&
@@ -393,12 +394,12 @@ void MainWindow::initPage1()
                 int matched = 0;
                 // 遥信
                 for (const YXInfo &yx : rcdParser.yxList()) {
-                    if (updateIoa(yx.reference, yx.yxNo, yx.mergedReferences))
+                    if (updateIoa(yx.reference, yx.yxNo, yx.mergedReferences, yx.des))
                         matched++;
                 }
                 // 遥测
                 for (const YCInfo &yc : rcdParser.ycList()) {
-                    if (updateIoa(yc.reference, yc.ycNo, yc.mergedReferences))
+                    if (updateIoa(yc.reference, yc.ycNo, yc.mergedReferences, yc.des))
                         matched++;
                 }
                 qDebug() << "RCD IOA matched:" << matched;
@@ -451,7 +452,7 @@ void MainWindow::initPage2()
 
     // 信号连接
     connect(ui->btn_dataverify, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
-    connect(ui->btn_verify_coherence, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
+    connect(ui->btn_verify_coherence, &QPushButton::clicked, this, &MainWindow::slot_verifyCoherence);
     connect(ui->btn_fv_start, &QPushButton::clicked, this, &MainWindow::onValidateFile);
     connect(ui->btn_fv_rerun, &QPushButton::clicked, this, &MainWindow::onValidateFile);
     connect(ui->btn_fv_export, &QPushButton::clicked, this, &MainWindow::onExportValidateReport);
@@ -463,8 +464,9 @@ void MainWindow::initPage2()
             this, &MainWindow::applyFilter);
 
     // ---- 一致性校验页（tab_verifypoint）：已有 tbw_dataverify 保持不变 ----
-    ui->tbw_dataverify->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_DATAVERIFY.size());
-    ui->tbw_dataverify->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_DATAVERIFY);
+    QStringList headers = {"主站点号", "主站点名称", "类型", "IOA", "RCD点名", "SCD Reference", "IED名称", "校验结果"};
+    ui->tbw_dataverify->setColumnCount(headers.size());
+    ui->tbw_dataverify->setHorizontalHeaderLabels(headers);
     ui->tbw_dataverify->verticalHeader()->setVisible(true);
     ui->tbw_dataverify->setAlternatingRowColors(true);
     ui->tbw_dataverify->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -493,8 +495,8 @@ void MainWindow::initPage2()
             bool show = true;
 
             // 类型过滤
-            QString type = ui->tbw_dataverify->item(row, 4)
-                           ? ui->tbw_dataverify->item(row, 4)->text() : "";
+            QString type = ui->tbw_dataverify->item(row, 2)
+                           ? ui->tbw_dataverify->item(row, 2)->text() : "";
             if (ui->rdo_yx_page2->isChecked() && type != "遥信") show = false;
             if (ui->rdo_yc_page2->isChecked() && type != "遥测") show = false;
 
@@ -532,7 +534,7 @@ void MainWindow::initPage2()
 
     // 单击行显示详情
     connect(ui->tbw_dataverify, &QTableWidget::cellClicked, this, [=](int row, int) {
-        auto *refItem = ui->tbw_dataverify->item(row, 0);
+        auto *refItem = ui->tbw_dataverify->item(row, 5);
         if (!refItem) return;
         QString ref = refItem->text().trimmed();
         if (ref.isEmpty()) return;
@@ -888,143 +890,104 @@ void MainWindow::refreshDataVerifyTable(){
     ui->tbw_dataverify->setRowCount(0);
     ui->lbl_dataverify_count->setText("共0个点（0遥信，0遥测）");
 
-    this->refreshDataVerifyTableExcel();
-    this->refreshDataVerifyTableCime();
-    this->refreshDataVerifyTableRcd();
+    // 以主站点表（Excel）为基准
+    if (!QFileInfo(m_selected_ExcelFile).isFile()) {
+        qDebug() << "No Excel file selected.";
+        QMessageBox::warning(this, "警告", "请先导入主站点表！");
+        return;
+    }
+
+    XlsxParser parser;
+    auto yxList = parser.parseFlexible(m_selected_ExcelFile, true);
+    auto ycList = parser.parseFlexible(m_selected_ExcelFile, false);
+
+    int totalExcel = yxList.size() + ycList.size();
+    if (totalExcel == 0) {
+        qDebug() << "No points found in Excel file.";
+        return;
+    }
+
+    // 加载 DB 点，按 ioa 建立索引以便快速查找
+    QMap<int, QVariantMap> dbByIoa;
+    if (DBManager::instance().isProjectOpen()) {
+        auto allPoints = DBManager::instance().loadAllPoints();
+        for (const auto &pt : allPoints) {
+            int ioa = pt["ioa"].toInt();
+            if (ioa > 0)
+                dbByIoa[ioa] = pt;
+        }
+    }
+
+    // point_type → 中文
+    auto typeToString = [](int type) -> QString {
+        switch (type) {
+            case 1: return "遥信";
+            case 2: return "遥测";
+            case 3: return "遥控";
+            case 4: return "遥调";
+            default: return QString("未知(%1)").arg(type);
+        }
+    };
+
+    auto addRows = [&](const QList<XlsxPointEx> &list, const QString &typeName) {
+        for (const auto &excelPt : list) {
+            int row = ui->tbw_dataverify->rowCount();
+            ui->tbw_dataverify->insertRow(row);
+
+            // Col 0: 主站点号（始终来自 Excel）
+            ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(
+                QString::number(excelPt.id)));
+
+            // Col 1: 主站点名称（始终来自 Excel）
+            ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(
+                excelPt.signalName));
+
+            auto it = dbByIoa.find(excelPt.id);
+            if (it == dbByIoa.end())
+                continue; // DB 无映射，后几列为空
+
+            const QVariantMap &dbPt = it.value();
+
+            // Col 2: 类型
+            ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(typeName));
+
+            // Col 3: IOA
+            int ioa = dbPt["ioa"].toInt();
+            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(
+                QString::number(ioa)));
+
+            // Col 4: RCD点名
+            ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(
+                dbPt["rcd_point_name"].toString()));
+
+            // Col 5: SCD Reference
+            QString ref = dbPt["reference"].toString();
+            auto *refItem = new QTableWidgetItem(ref);
+            refItem->setToolTip(ref);
+            ui->tbw_dataverify->setItem(row, 5, refItem);
+
+            // Col 6: IED名称
+            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(
+                dbPt["ied_name"].toString()));
+        }
+    };
+
+    addRows(yxList, "遥信");
+    addRows(ycList, "遥测");
+
+    int yxCount = 0, ycCount = 0;
+    for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
+        auto *typeItem = ui->tbw_dataverify->item(r, 2);
+        if (!typeItem) continue;
+        QString t = typeItem->text();
+        if (t == "遥信") yxCount++;
+        else if (t == "遥测") ycCount++;
+    }
+
+    ui->lbl_dataverify_count->setText(
+        QString("共%1个点（%2遥信，%3遥测）")
+            .arg(ui->tbw_dataverify->rowCount()).arg(yxCount).arg(ycCount));
     ui->tbw_dataverify->resizeColumnsToContents();
-}
-
-void MainWindow::refreshDataVerifyTableExcel(){
-    if(!QFileInfo(m_selected_ExcelFile).isFile()) {
-        qDebug() << "No valid XLSX file selected.";
-        QMessageBox::warning(this, "警告", "请先导入有效的EXCEL文件！");
-        return;
-    }
-
-    XlsxParser xlsx_parser;
-    auto ls_yx = xlsx_parser.getYXPoints(m_selected_ExcelFile);
-    auto ls_yc = xlsx_parser.getYCPoints(m_selected_ExcelFile);
-
-    int main_yx_count = ls_yx.count();
-    int main_yc_count = ls_yc.count();
-    if(main_yx_count != 0 || main_yc_count != 0) {
-        ui->lbl_dataverify_count->setText(QString("共%1个点（%2遥信，%3遥测）").arg(main_yx_count + main_yc_count).arg(main_yx_count).arg(main_yc_count));
-        ui->tbw_dataverify->setRowCount(main_yx_count + main_yc_count);
-
-        int row = 0;
-        for(int i = 0; i < ls_yx.size(); ++i) {
-            const auto &yx = ls_yx.at(i);
-            // Col 2: 点号
-            ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(QString::number(yx.id)));
-            // Col 3: 点名
-            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(yx.name + yx.desc));
-            // Col 4: 类型
-            ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem("遥信"));
-            row++;
-        }
-        for(int i = 0; i < ls_yc.size(); ++i) {
-            const auto &yc = ls_yc.at(i);
-            ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(QString::number(yc.id)));
-            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(yc.name + yc.desc));
-            ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem("遥测"));
-            row++;
-        }
-    }
-}
-
-void MainWindow::refreshDataVerifyTableRcd(){
-    if(ui->tbw_dataverify->rowCount() == 0) {
-        qDebug() << "Data verify table is empty, cannot refresh with RCD data.";
-        return;
-    }
-
-    if(!QFileInfo(m_selected_RCDFile).isFile()) {
-        qDebug() << "No valid RCD file selected.";
-        QMessageBox::warning(this, "警告", "请先导入有效的RCD文件！");
-        return;
-    }
-
-    RcdParser rcd_parser;
-    if(rcd_parser.parse(m_selected_RCDFile)) {
-        auto ls_yx = rcd_parser.yxList();
-        auto ls_yc = rcd_parser.ycList();
-
-        int row = 0;
-        for(int i = 0; i < ls_yx.size() && row < ui->tbw_dataverify->rowCount(); i++){
-            const auto &yx = ls_yx.at(i);
-            // Col 0: Reference
-            auto *refItem = new QTableWidgetItem(yx.reference);
-            refItem->setToolTip(yx.reference);
-            refItem->setData(Qt::UserRole, yx.mergedReferences);
-            ui->tbw_dataverify->setItem(row, 0, refItem);
-            // Col 1: IOA
-            ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(QString::number(yx.yxNo)));
-            row++;
-        }
-        for(int i = 0; i < ls_yc.size() && row < ui->tbw_dataverify->rowCount(); i++){
-            const auto &yc = ls_yc.at(i);
-            auto *refItem = new QTableWidgetItem(yc.reference);
-            refItem->setToolTip(yc.reference);
-            refItem->setData(Qt::UserRole, yc.mergedReferences);
-            ui->tbw_dataverify->setItem(row, 0, refItem);
-            ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(QString::number(yc.ycNo)));
-            row++;
-        }
-    }
-}
-
-void MainWindow::refreshDataVerifyTableCime(){
-    if(ui->tbw_dataverify->rowCount() == 0) {
-        qDebug() << "Data verify table is empty, cannot refresh with CIME data.";
-        return;
-    }
-
-    if(!QFileInfo(m_selected_CIMEFile).isFile()) {
-        qDebug() << "No valid CIME file selected.";
-        QMessageBox::warning(this, "警告", "请先导入有效的CIME文件！");
-        return;
-    }
-
-    CIMEParser cime_parser;
-    if(cime_parser.parseFile(m_selected_CIMEFile)) {
-        auto sub_data = cime_parser.substations();
-        if(sub_data.isEmpty()) {
-            qDebug() << "No substation data found in CIME file.";
-            return;
-        }
-
-        auto s = sub_data.first();
-        auto ls_yx = s.yxPoints;
-        auto ls_yc = s.ycPoints;
-        int cime_yx_count = ls_yx.size();
-        int cime_yc_count = ls_yc.size();
-
-        if(cime_yx_count + cime_yc_count != ui->tbw_dataverify->rowCount()) {
-            qDebug() << "Data count mismatch between EXCEL and CIME files.";
-            QMessageBox::warning(this, "数据校验", "XLSX文件和CIME文件中的点数量不匹配，请检查文件内容！");
-            return;
-        }
-
-        int row = 0;
-        for(int i = 0; i < cime_yx_count; ++i) {
-            const auto &yx = ls_yx.at(i);
-            // Col 0: Reference (若 RCD 未覆盖则用 CIME 补充)
-            if (!ui->tbw_dataverify->item(row, 0) || ui->tbw_dataverify->item(row, 0)->text().isEmpty())
-                ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(yx.mRID));
-            // Col 3: 点名 (若 Excel 未覆盖则用 CIME 补充)
-            if (!ui->tbw_dataverify->item(row, 3) || ui->tbw_dataverify->item(row, 3)->text().isEmpty())
-                ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(yx.name));
-            row++;
-        }
-        for(int i = 0; i < cime_yc_count; ++i) {
-            const auto &yc = ls_yc.at(i);
-            if (!ui->tbw_dataverify->item(row, 0) || ui->tbw_dataverify->item(row, 0)->text().isEmpty())
-                ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(yc.mRID));
-            if (!ui->tbw_dataverify->item(row, 3) || ui->tbw_dataverify->item(row, 3)->text().isEmpty())
-                ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(yc.name));
-            row++;
-        }
-    }
 }
 
 void MainWindow::onSimuYXClicked()
@@ -1509,14 +1472,38 @@ void MainWindow::switchChannel_61850(int channelIndex)
 }
 
 void MainWindow::slot_dataverify(){
-    // 清空状态列 (Col 5)
+    // 先执行本页点位一致性校验
+    slot_verifyCoherence();
+
+    // ---- SCD / RCD 专项校核 ----
+    runValidateCheck();
+}
+
+void MainWindow::slot_verifyCoherence()
+{
+    // 清除上一次的告警动画
+    auto *delegate = dynamic_cast<FlowAlarmDelegate*>(ui->tbw_dataverify->itemDelegate());
+    if (delegate)
+        delegate->clearAlarm();
+
+    // 清空状态列 (Col 6)
+    int statusCol = 7;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-        ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem(""));
+        ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem(""));
         for(int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
             QTableWidgetItem *it = ui->tbw_dataverify->item(row, col);
             if (it)
                 it->setBackground(Qt::white);
         }
+    }
+
+    // 若表格为空，尝试从已导入的文件刷新数据
+    if (ui->tbw_dataverify->rowCount() == 0) {
+        refreshDataVerifyTable();
+    }
+    if (ui->tbw_dataverify->rowCount() == 0) {
+        QMessageBox::warning(this, "提示", "表格为空，请先在「数据导入」页导入文件。");
+        return;
     }
 
     if(!QFileInfo(m_selected_ExcelFile).isFile() ||
@@ -1531,7 +1518,6 @@ void MainWindow::slot_dataverify(){
         return;
     }
     QSet<QString> scd_refs = m_page61850->getScdReferences();
-    auto delegate = dynamic_cast<FlowAlarmDelegate*>(ui->tbw_dataverify->itemDelegate());
     if (!delegate) {
         qWarning() << "FlowAlarmDelegate not found";
         return;
@@ -1546,58 +1532,37 @@ void MainWindow::slot_dataverify(){
         auto *it = ui->tbw_dataverify->item(row, col);
         return it ? it->toolTip() : QString();
     };
-    auto cellData = [&](int row, int col) -> QVariant {
-        auto *it = ui->tbw_dataverify->item(row, col);
-        return it ? it->data(Qt::UserRole) : QVariant();
-    };
 
     PowerDictManager::instance().load("./dict");
     PowerPointEnginePro::init();
 
+    int passCount = 0, failCount = 0;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-        // 列布局: 0=Reference  1=IOA  2=点号  3=点名  4=类型  5=状态
-        QString ref      = cellToolTip(row, 0);  // Reference
-        QString ioa      = cellText(row, 1);     // IOA
-        QString ptNo     = cellText(row, 2);     // 点号
-        QString ptName   = cellText(row, 3);     // 点名
-        QString type     = cellText(row, 4);     // 类型
+        // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名  5=SCD Reference  6=IED名称  7=校验结果
+        QString ref = cellToolTip(row, 5);  // SCD Reference
+        QString ioa = cellText(row, 3);     // IOA
 
         if (ref.isEmpty() && ioa.isEmpty()) {
-            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("× 缺失"));
+            ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("× 缺失"));
             delegate->addAlarmRow(row);
+            failCount++;
             continue;
         }
 
         // 1. Reference 是否在 SCD 中
         if (!scd_refs.contains(ref)) {
-            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("× 缺失"));
+            ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("× 缺失"));
             delegate->addAlarmRow(row);
-            continue;
-        }
-
-        // 2. 合并计算量 Reference 检查
-        QStringList merged_refs = cellData(row, 0).toStringList();
-        bool mergedOk = true;
-        for(const QString &mr : merged_refs) {
-            if (!scd_refs.contains(mr)) {
-                mergedOk = false;
-                break;
-            }
-        }
-        if (!mergedOk) {
-            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("× 缺失"));
-            delegate->addAlarmRow(row);
+            failCount++;
             continue;
         }
 
         // 全部通过
-        ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem("√ PASS"));
+        ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("√ PASS"));
+        passCount++;
     }
 
     ui->tbw_dataverify->resizeColumnsToContents();
-
-    // ---- SCD / RCD 专项校核 ----
-    runValidateCheck();
 }
 
 void MainWindow::runValidateCheck()
@@ -2618,7 +2583,8 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
                     iedId,
                     pt.doName, pt.desc, pointType, pt.fc,
                     pt.ldInst, pt.lnClass, pt.lnInst,
-                    pt.doName, pt.daName, pt.reference);
+                    pt.doName, pt.daName, pt.reference,
+                    ied.name);
             }
             qDebug() << "Saved IED:" << ied.name
                      << "points:" << ied.points.size();

@@ -78,13 +78,15 @@ public:
                    int pointType, const QString &fc,
                    const QString &ldInst, const QString &lnClass,
                    const QString &lnInst, const QString &doName,
-                   const QString &daName, const QString &reference);
+                   const QString &daName, const QString &reference,
+                   const QString &iedName = QString());
 
     QVector<QVariantMap> loadIeds();
     QVector<QVariantMap> loadPointsByIed(int iedId);
     QVector<QVariantMap> loadAllPoints();
 
-    bool updatePointIoa(const QString &reference, int ioa);
+    bool updatePointIoa(const QString &reference, int ioa,
+                         const QString &rcdName = QString());
     bool updatePointIoaByPrefix(const QString &refPrefix, int ioa);
     bool updatePointMasterInfo(const QString &reference, int masterPointNo,
                                 const QString &masterPointName);
