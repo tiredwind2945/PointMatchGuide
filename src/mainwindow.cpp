@@ -112,7 +112,6 @@ void MainWindow::initUI()
         ui->stk_main->setCurrentIndex(step - 1);
 
         if(step == 2) {
-            this->refreshDataVerifyTable();
             this->runValidateCheck();
         }
         
@@ -452,6 +451,7 @@ void MainWindow::initPage2()
 
     // 信号连接
     connect(ui->btn_dataverify, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
+    connect(ui->btn_verify_coherence, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
     connect(ui->btn_fv_start, &QPushButton::clicked, this, &MainWindow::onValidateFile);
     connect(ui->btn_fv_rerun, &QPushButton::clicked, this, &MainWindow::onValidateFile);
     connect(ui->btn_fv_export, &QPushButton::clicked, this, &MainWindow::onExportValidateReport);
@@ -459,7 +459,7 @@ void MainWindow::initPage2()
     // 文件校验页筛选控件
     connect(ui->cmb_filter_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::applyFilter);
-    connect(ui->le_filter, &QLineEdit::textChanged,
+    connect(ui->le_filter_file, &QLineEdit::textChanged,
             this, &MainWindow::applyFilter);
 
     // ---- 一致性校验页（tab_verifypoint）：已有 tbw_dataverify 保持不变 ----
@@ -486,28 +486,108 @@ void MainWindow::initPage2()
             QSettings().setValue("LastOpenDir", info.absolutePath());
         }
     });
-    // 过滤按钮
-    connect(ui->rdo_all_page2, &QRadioButton::toggled, this, [=](bool checked){
-        if(checked) {
-            for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
-                ui->tbw_dataverify->setRowHidden(row, false);
+    // 过滤按钮（radio 切换时联动关键字搜索）
+    auto applyFilters = [this]() {
+        QString keyword = ui->le_filter_coherence->text().trimmed();
+        for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+            bool show = true;
+
+            // 类型过滤
+            QString type = ui->tbw_dataverify->item(row, 4)
+                           ? ui->tbw_dataverify->item(row, 4)->text() : "";
+            if (ui->rdo_yx_page2->isChecked() && type != "遥信") show = false;
+            if (ui->rdo_yc_page2->isChecked() && type != "遥测") show = false;
+
+            // 关键字过滤
+            if (show && !keyword.isEmpty()) {
+                bool kwMatch = false;
+                for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
+                    auto *item = ui->tbw_dataverify->item(row, col);
+                    if (item && item->text().contains(keyword, Qt::CaseInsensitive)) {
+                        kwMatch = true;
+                        break;
+                    }
+                }
+                if (!kwMatch) show = false;
+            }
+
+            ui->tbw_dataverify->setRowHidden(row, !show);
         }
+    };
+
+    connect(ui->rdo_all_page2, &QRadioButton::toggled, this, [=](bool checked){
+        if(checked) applyFilters();
     });
     connect(ui->rdo_yx_page2, &QRadioButton::toggled, this, [=](bool checked){
-        if(checked) {
-            for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-                bool is_yx = ui->tbw_dataverify->item(row, 4)->text() == "遥信";
-                ui->tbw_dataverify->setRowHidden(row, !is_yx);
-            }
-        }
+        if(checked) applyFilters();
     });
     connect(ui->rdo_yc_page2, &QRadioButton::toggled, this, [=](bool checked){
-        if(checked) {
-            for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-                bool is_yc = ui->tbw_dataverify->item(row, 4)->text() == "遥测";
-                ui->tbw_dataverify->setRowHidden(row, !is_yc);
+        if(checked) applyFilters();
+    });
+
+    // 关键字搜索过滤
+    connect(ui->le_filter_coherence, &QLineEdit::textChanged, this, [=](const QString &) {
+        applyFilters();
+    });
+
+    // 单击行显示详情
+    connect(ui->tbw_dataverify, &QTableWidget::cellClicked, this, [=](int row, int) {
+        auto *refItem = ui->tbw_dataverify->item(row, 0);
+        if (!refItem) return;
+        QString ref = refItem->text().trimmed();
+        if (ref.isEmpty()) return;
+
+        // 解析 Reference 格式: IEDNAME/LDINST$FC$DO$DA
+        // 或 IEDNAME/LDINST/LN$FC$DO$DA
+        QString iedName, ldInst, lnClass, fc, doName, daName;
+
+        // 尝试分解: 第一部分 IED, 第二部分 LD
+        int slash1 = ref.indexOf('/');
+        if (slash1 > 0) {
+            iedName = ref.left(slash1);
+            QString rest = ref.mid(slash1 + 1);
+
+            // 找第二个 / 或第一个 $
+            int slash2 = rest.indexOf('/');
+            int dollar  = rest.indexOf('$');
+
+            if (slash2 > 0 && (dollar < 0 || slash2 < dollar)) {
+                // 有 LN: IED/LD/LN$FC$DO$DA
+                ldInst = rest.left(slash2);
+                rest = rest.mid(slash2 + 1);
+            } else if (dollar > 0) {
+                // 无 LN: IED/LD$FC$DO$DA
+                ldInst = rest.left(dollar);
+                rest = rest.mid(dollar);
+            }
+
+            // 解析 $FC$DO$DA
+            QStringList parts = rest.split('$', Qt::SkipEmptyParts);
+            if (parts.size() >= 1) {
+                // 第一个可能是 LN 或 FC
+                // 如果前面没提取到 LN 且这部分不是 FC 关键字
+                static const QStringList fcKeys = {"ST","MX","CO","SP","SG","SE","RP","BR","LG"};
+                if (lnClass.isEmpty() && !fcKeys.contains(parts[0])) {
+                    lnClass = parts[0];
+                    parts.removeFirst();
+                }
+                if (parts.size() >= 1) fc = parts[0];
+                if (parts.size() >= 2) doName = parts[1];
+                if (parts.size() >= 3) daName = parts[2];
             }
         }
+
+        // 构建详情文本
+        QString detail;
+        detail += QString("Reference:\n%1\n\n").arg(ref);
+        if (!iedName.isEmpty())  detail += QString("IED:\n%1\n\n").arg(iedName);
+        if (!ldInst.isEmpty())   detail += QString("LDevice:\n%1\n\n").arg(ldInst);
+        if (!lnClass.isEmpty())  detail += QString("LN:\n%1\n\n").arg(lnClass);
+        if (!fc.isEmpty())       detail += QString("FC:\n%1\n\n").arg(fc);
+        if (!doName.isEmpty())   detail += QString("DO:\n%1\n\n").arg(doName);
+        if (!daName.isEmpty())   detail += QString("DA:\n%1").arg(daName);
+
+        QMessageBox::information(this, "点位详情", detail);
     });
 }
 
@@ -1842,7 +1922,7 @@ void MainWindow::applyFilter()
     }
 
     // 关键字筛选
-    QString keyword = ui->le_filter->text().trimmed();
+    QString keyword = ui->le_filter_coherence->text().trimmed();
 
     // 组合筛选
     QVector<ValidateItem> filtered;
