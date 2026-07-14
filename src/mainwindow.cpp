@@ -450,19 +450,44 @@ void MainWindow::initPage1()
 
 void MainWindow::initPage2()
 {
-    // 信号连接
+    // 总览页面 (tab_vertify)
     connect(ui->btn_dataverify, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
-    connect(ui->btn_verify_coherence, &QPushButton::clicked, this, &MainWindow::slot_verifyCoherence);
-    connect(ui->btn_vertify_file, &QPushButton::clicked, this, &MainWindow::onValidateFile);
-    connect(ui->btn_export_file, &QPushButton::clicked, this, &MainWindow::onExportValidateReport);
 
-    // 文件校验页筛选控件
+    // 文件校验页 (tab_vertifyfile)
+    connect(ui->btn_vertify_file, &QPushButton::clicked, this, &MainWindow::slot_vertifyfile);
+    connect(ui->btn_export_file, &QPushButton::clicked, this, [=](){
+        if (ui->tbw_fv_problems->rowCount() == 0) {
+            QMessageBox::information(this, "提示", "暂无校验结果，请先点击「开始校验」。");
+            return;
+        }
+        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+        QString savePath = QFileDialog::getSaveFileName(this, "导出校验报告",
+            lastDir + "/校验报告.xlsx", "Excel文件(*.xlsx)");
+        if (savePath.isEmpty()) return;
+        XlsxParser::exportDataTable(savePath, ui->tbw_fv_problems);
+        QMessageBox::information(this, "提示", "校验报告已导出");
+        QFileInfo info(savePath);
+        QSettings().setValue("LastOpenDir", info.absolutePath());
+    });
     connect(ui->cmb_filter_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::applyFilter);
     connect(ui->le_filter_file, &QLineEdit::textChanged,
             this, &MainWindow::applyFilter);
 
-    // ---- 一致性校验页（tab_verifypoint）
+    // 一致性校验页 (tab_verifycoherence)
+    connect(ui->btn_verify_coherence, &QPushButton::clicked, this, &MainWindow::slot_verifyCoherence);
+    connect(ui->btn_export_coherence, &QPushButton::clicked, this, [=](){
+        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+        QString savePath = QFileDialog::getSaveFileName(this, tr("保存校验结果"), lastDir + "/校验结果.xlsx", "Excel文件(*.xlsx)");
+        if(!savePath.isEmpty()) {
+            XlsxParser::exportDataTable(savePath, ui->tbw_dataverify);
+            QMessageBox::information(this, "提示", "校验结果导出成功！");
+            QFileInfo info(savePath);
+            QSettings().setValue("LastOpenDir", info.absolutePath());
+        }
+    });
+
+    // 点位映射表
     QStringList headers = {"主站点号", "主站点名称", "类型", "IOA", "RCD点名", "SCD Reference", "IED名称", "校验结果"};
     ui->tbw_dataverify->setColumnCount(headers.size());
     ui->tbw_dataverify->setHorizontalHeaderLabels(headers);
@@ -476,30 +501,17 @@ void MainWindow::initPage2()
     FlowAlarmDelegate *delegate = new FlowAlarmDelegate(ui->tbw_dataverify);
     ui->tbw_dataverify->setItemDelegate(delegate);
 
-    // 导出按钮
-    connect(ui->btn_export_coherence, &QPushButton::clicked, this, [=](){
-        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-        QString savePath = QFileDialog::getSaveFileName(this, tr("保存校验结果"), lastDir + "/校验结果.xlsx", "Excel文件(*.xlsx)");
-        if(!savePath.isEmpty()) {
-            XlsxParser::exportDataTable(savePath, ui->tbw_dataverify);
-            QMessageBox::information(this, "提示", "校验结果导出成功！");
-            QFileInfo info(savePath);
-            QSettings().setValue("LastOpenDir", info.absolutePath());
-        }
-    });
-    // 过滤按钮（radio 切换时联动关键字搜索）
+    // 过滤：Radio 切换 + 关键字搜索
     auto applyFilters = [this]() {
         QString keyword = ui->le_filter_coherence->text().trimmed();
         for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
             bool show = true;
 
-            // 类型过滤
             QString type = ui->tbw_dataverify->item(row, 2)
                            ? ui->tbw_dataverify->item(row, 2)->text() : "";
             if (ui->rdo_yx_page2->isChecked() && type != "遥信") show = false;
             if (ui->rdo_yc_page2->isChecked() && type != "遥测") show = false;
 
-            // 关键字过滤
             if (show && !keyword.isEmpty()) {
                 bool kwMatch = false;
                 for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
@@ -525,48 +537,37 @@ void MainWindow::initPage2()
     connect(ui->rdo_yc_page2, &QRadioButton::toggled, this, [=](bool checked){
         if(checked) applyFilters();
     });
-
-    // 关键字搜索过滤
     connect(ui->le_filter_coherence, &QLineEdit::textChanged, this, [=](const QString &) {
         applyFilters();
     });
 
-    // 单击行显示详情
+    // 单击行显示 Reference 详情
     connect(ui->tbw_dataverify, &QTableWidget::cellClicked, this, [=](int row, int) {
         auto *refItem = ui->tbw_dataverify->item(row, 5);
         if (!refItem) return;
         QString ref = refItem->text().trimmed();
         if (ref.isEmpty()) return;
 
-        // 解析 Reference 格式: IEDNAME/LDINST$FC$DO$DA
-        // 或 IEDNAME/LDINST/LN$FC$DO$DA
         QString iedName, ldInst, lnClass, fc, doName, daName;
 
-        // 尝试分解: 第一部分 IED, 第二部分 LD
         int slash1 = ref.indexOf('/');
         if (slash1 > 0) {
             iedName = ref.left(slash1);
             QString rest = ref.mid(slash1 + 1);
 
-            // 找第二个 / 或第一个 $
             int slash2 = rest.indexOf('/');
             int dollar  = rest.indexOf('$');
 
             if (slash2 > 0 && (dollar < 0 || slash2 < dollar)) {
-                // 有 LN: IED/LD/LN$FC$DO$DA
                 ldInst = rest.left(slash2);
                 rest = rest.mid(slash2 + 1);
             } else if (dollar > 0) {
-                // 无 LN: IED/LD$FC$DO$DA
                 ldInst = rest.left(dollar);
                 rest = rest.mid(dollar);
             }
 
-            // 解析 $FC$DO$DA
             QStringList parts = rest.split('$', Qt::SkipEmptyParts);
             if (parts.size() >= 1) {
-                // 第一个可能是 LN 或 FC
-                // 如果前面没提取到 LN 且这部分不是 FC 关键字
                 static const QStringList fcKeys = {"ST","MX","CO","SP","SG","SE","RP","BR","LG"};
                 if (lnClass.isEmpty() && !fcKeys.contains(parts[0])) {
                     lnClass = parts[0];
@@ -578,7 +579,6 @@ void MainWindow::initPage2()
             }
         }
 
-        // 构建详情文本
         QString detail;
         detail += QString("Reference:\n%1\n\n").arg(ref);
         if (!iedName.isEmpty())  detail += QString("IED:\n%1\n\n").arg(iedName);
@@ -1584,20 +1584,12 @@ void MainWindow::slot_verifyCoherence()
     updateCoherenceStats();
 }
 
-void MainWindow::runValidateCheck()
+QVector<IEDInfo> MainWindow::loadIedList()
 {
-    // 基于 DB 中已存储的 IED/Point 数据执行 SCD+RCD 校核
-    if (!DBManager::instance().isProjectOpen())
-        return;
-
-    auto ieds = DBManager::instance().loadIeds();
-    if (ieds.isEmpty()) {
-        qDebug() << "No IED data in DB, skip validation";
-        return;
-    }
-
-    // 构造 IEDInfo 列表（从 QVariantMap 转为 IEDInfo）
     QVector<IEDInfo> iedList;
+    auto ieds = DBManager::instance().loadIeds();
+    if (ieds.isEmpty()) return iedList;
+
     for (const auto &row : qAsConst(ieds)) {
         IEDInfo ied;
         ied.name         = row["name"].toString();
@@ -1610,22 +1602,38 @@ void MainWindow::runValidateCheck()
         if (!ap.name.isEmpty())
             ied.accessPoints.append(ap);
 
-        // 加载该 IED 的点
         auto pts = DBManager::instance().loadPointsByIed(row["id"].toInt());
         for (const auto &pt : pts) {
             Point p;
-            p.ldInst     = pt["ld_inst"].toString();
-            p.lnClass    = pt["ln_class"].toString();
-            p.lnInst     = pt["ln_inst"].toString();
-            p.doName     = pt["do_name"].toString();
-            p.daName     = pt["da_name"].toString();
-            p.fc         = pt["fc"].toString();
-            p.reference  = pt["reference"].toString();
-            p.desc       = pt["description"].toString();
+            p.ldInst    = pt["ld_inst"].toString();
+            p.lnClass   = pt["ln_class"].toString();
+            p.lnInst    = pt["ln_inst"].toString();
+            p.doName    = pt["do_name"].toString();
+            p.daName    = pt["da_name"].toString();
+            p.fc        = pt["fc"].toString();
+            p.reference = pt["reference"].toString();
+            p.desc      = pt["description"].toString();
             ied.points.append(p);
         }
         iedList.append(ied);
     }
+    return iedList;
+}
+
+void MainWindow::runValidateCheck()
+{
+    // 基于 DB 中已存储的 IED/Point 数据执行 SCD+RCD 校核
+    if (!DBManager::instance().isProjectOpen())
+        return;
+
+    auto ieds = DBManager::instance().loadIeds();
+    if (ieds.isEmpty()) {
+        qDebug() << "No IED data in DB, skip validation";
+        return;
+    }
+
+    // 构造 IEDInfo 列表
+    QVector<IEDInfo> iedList = loadIedList();
 
     // 解析当前 RCD 文件
     RcdParser rcdParser;
@@ -1768,11 +1776,6 @@ void MainWindow::syncMasterInfoFromExcel()
              << (updatedYx + updatedYc) << "条";
 }
 
-void MainWindow::filterFileValidateTable()
-{
-    // 旧的过滤方法不再使用，保留空实现避免链接错误
-}
-
 void MainWindow::onFileTypeChanged()
 {
     // 更新所有文件路径显示
@@ -1798,7 +1801,7 @@ void MainWindow::onFileTypeChanged()
     setCheckState(ui->chk_fv_pointtable, m_selected_ExcelFile);
 }
 
-void MainWindow::onValidateFile()
+void MainWindow::slot_vertifyfile()
 {
     // 获取选中的文件类型（先于 onFileTypeChanged 保存用户勾选状态）
     bool checkedSCD   = ui->chk_fv_scd->isChecked();
@@ -1855,35 +1858,9 @@ void MainWindow::onValidateFile()
 
     // SCD 校验
     if (selectedCategories.contains("SCD") && DBManager::instance().isProjectOpen()) {
-        auto ieds = DBManager::instance().loadIeds();
-        if (!ieds.isEmpty()) {
-            QVector<IEDInfo> iedList;
-            for (const auto &row : qAsConst(ieds)) {
-                IEDInfo ied;
-                ied.name         = row["name"].toString();
-                ied.manufacturer = row["manufacturer"].toString();
-                ied.desc         = row["description"].toString();
-                AccessPointInfo ap;
-                ap.name = row["access_point"].toString();
-                ap.ip   = row["ip"].toString();
-                if (!ap.name.isEmpty()) ied.accessPoints.append(ap);
-                auto pts = DBManager::instance().loadPointsByIed(row["id"].toInt());
-                for (const auto &pt : pts) {
-                    Point p;
-                    p.ldInst  = pt["ld_inst"].toString();
-                    p.lnClass = pt["ln_class"].toString();
-                    p.lnInst  = pt["ln_inst"].toString();
-                    p.doName  = pt["do_name"].toString();
-                    p.daName  = pt["da_name"].toString();
-                    p.fc      = pt["fc"].toString();
-                    p.reference = pt["reference"].toString();
-                    p.desc    = pt["description"].toString();
-                    ied.points.append(p);
-                }
-                iedList.append(ied);
-            }
+        QVector<IEDInfo> iedList = loadIedList();
+        if (!iedList.isEmpty())
             vm.validateScd(iedList, m_lastValidateResult);
-        }
     }
 
     // RCD 校验
@@ -1894,35 +1871,9 @@ void MainWindow::onValidateFile()
 
             // 如果同时选了 SCD，还做一致性校核
             if (selectedCategories.contains("SCD") && DBManager::instance().isProjectOpen()) {
-                auto ieds = DBManager::instance().loadIeds();
-                if (!ieds.isEmpty()) {
-                    QVector<IEDInfo> iedList;
-                    for (const auto &row : qAsConst(ieds)) {
-                        IEDInfo ied;
-                        ied.name = row["name"].toString();
-                        ied.manufacturer = row["manufacturer"].toString();
-                        ied.desc = row["description"].toString();
-                        AccessPointInfo ap;
-                        ap.name = row["access_point"].toString();
-                        ap.ip   = row["ip"].toString();
-                        if (!ap.name.isEmpty()) ied.accessPoints.append(ap);
-                        auto pts = DBManager::instance().loadPointsByIed(row["id"].toInt());
-                        for (const auto &pt : pts) {
-                            Point p;
-                            p.ldInst  = pt["ld_inst"].toString();
-                            p.lnClass = pt["ln_class"].toString();
-                            p.lnInst  = pt["ln_inst"].toString();
-                            p.doName  = pt["do_name"].toString();
-                            p.daName  = pt["da_name"].toString();
-                            p.fc      = pt["fc"].toString();
-                            p.reference = pt["reference"].toString();
-                            p.desc    = pt["description"].toString();
-                            ied.points.append(p);
-                        }
-                        iedList.append(ied);
-                    }
+                QVector<IEDInfo> iedList = loadIedList();
+                if (!iedList.isEmpty())
                     vm.validateMapping(iedList, rcdParser, m_lastValidateResult);
-                }
             }
         }
     }
@@ -2032,76 +1983,6 @@ void MainWindow::applyFilter()
         ui->tbw_fv_problems->setItem(row, 5, new QTableWidgetItem(desc));
     }
     ui->tbw_fv_problems->resizeColumnsToContents();
-}
-
-void MainWindow::onExportValidateReport()
-{
-    // 校验结果为空时提示
-    if (m_lastValidateResult.items.isEmpty()) {
-        QMessageBox::information(this, "提示", "暂无校验结果，请先点击「开始校验」。");
-        return;
-    }
-
-    QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-    QString savePath = QFileDialog::getSaveFileName(this, "导出校验报告",
-        lastDir + "/校验报告.csv", "CSV文件(*.csv)");
-    if (savePath.isEmpty()) return;
-
-    QFile file(savePath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::warning(this, "错误", "无法创建文件");
-        return;
-    }
-
-    // UTF-8 BOM（Excel 识别中文必需）
-    file.write("\xEF\xBB\xBF");
-
-    // CSV 字段转义
-    auto csvField = [](const QString &raw) -> QByteArray {
-        QByteArray escaped = raw.toUtf8();
-        if (raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r')) {
-            QByteArray quoted;
-            quoted += '"';
-            for (int i = 0; i < escaped.size(); ++i) {
-                char c = escaped[i];
-                if (c == '"') quoted += "\"\"";
-                else quoted += c;
-            }
-            quoted += '"';
-            return quoted;
-        }
-        return escaped;
-    };
-
-    auto writeLine = [&](const QByteArray &line) {
-        file.write(line);
-        file.write("\n");
-    };
-
-    writeLine(QByteArray("等级,错误码,分类,对象,描述,建议"));
-
-    // 收集勾选的文件类型
-    QStringList selectedCategories;
-    if (ui->chk_fv_scd->isChecked())        selectedCategories << "SCD";
-    if (ui->chk_fv_rcd->isChecked())        selectedCategories << "RCD";
-    if (ui->chk_fv_cime->isChecked())       selectedCategories << "CIME";
-    if (ui->chk_fv_pointtable->isChecked()) selectedCategories << "PointTable";
-
-    for (const auto &item : m_lastValidateResult.items) {
-        if (!selectedCategories.contains(item.category))
-            continue;
-        QByteArray line;
-        line += csvField(item.level) + ',' +
-                csvField(item.code) + ',' +
-                csvField(item.category) + ',' +
-                csvField(item.objectName) + ',' +
-                csvField(item.description) + ',' +
-                csvField(item.suggestion);
-        writeLine(line);
-    }
-
-    file.close();
-    QMessageBox::information(this, "提示", "校验报告已导出");
 }
 
 void MainWindow::onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev)

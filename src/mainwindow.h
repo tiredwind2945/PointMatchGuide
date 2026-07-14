@@ -104,12 +104,11 @@ private:
                              const QString &filePath,
                              QProgressDialog *progress, QThread *thread);
     void cleanupScdImport();
+    QVector<IEDInfo> loadIedList();
     void runValidateCheck();
     void syncMasterInfoFromExcel();
-    void filterFileValidateTable();
     void onFileTypeChanged();
-    void onValidateFile();
-    void onExportValidateReport();
+    void slot_vertifyfile();
     void onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev);
     void applyFilter();
     void updateCoherenceStats();
