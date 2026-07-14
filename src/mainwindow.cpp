@@ -114,6 +114,7 @@ void MainWindow::initUI()
 
         if(step == 2) {
             this->onFileTypeChanged();
+            this->refreshDataVerifyTable();
             this->runValidateCheck();
         }
         
@@ -488,9 +489,8 @@ void MainWindow::initPage2()
     });
 
     // 点位映射表
-    QStringList headers = {"主站点号", "主站点名称", "类型", "IOA", "RCD点名", "SCD Reference", "IED名称", "校验结果"};
-    ui->tbw_dataverify->setColumnCount(headers.size());
-    ui->tbw_dataverify->setHorizontalHeaderLabels(headers);
+    ui->tbw_dataverify->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE.size());
+    ui->tbw_dataverify->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE);
     ui->tbw_dataverify->verticalHeader()->setVisible(true);
     ui->tbw_dataverify->setAlternatingRowColors(true);
     ui->tbw_dataverify->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -526,6 +526,9 @@ void MainWindow::initPage2()
 
             ui->tbw_dataverify->setRowHidden(row, !show);
         }
+
+        // 切换筛选后刷新统计
+        updateCoherenceStats();
     };
 
     connect(ui->rdo_all_page2, &QRadioButton::toggled, this, [=](bool checked){
@@ -888,10 +891,9 @@ void MainWindow::refreshSimuTableYC(const QVariantList &ls_yc)
 void MainWindow::refreshDataVerifyTable(){
     ui->tbw_dataverify->setRowCount(0);
 
-    // 以主站点表（Excel）为基准
+    // 全量读取主站点表（Excel）作为对照组
     if (!QFileInfo(m_selected_ExcelFile).isFile()) {
         qDebug() << "No Excel file selected.";
-        QMessageBox::warning(this, "警告", "请先导入主站点表！");
         return;
     }
 
@@ -905,18 +907,17 @@ void MainWindow::refreshDataVerifyTable(){
         return;
     }
 
-    // 加载 DB 点，按 ioa 建立索引以便快速查找
-    QMap<int, QVariantMap> dbByIoa;
+    // 加载 DB 点，按 master_point_no 建立索引
+    QMap<int, QVariantMap> dbByMasterNo;
     if (DBManager::instance().isProjectOpen()) {
         auto allPoints = DBManager::instance().loadAllPoints();
         for (const auto &pt : allPoints) {
-            int ioa = pt["ioa"].toInt();
-            if (ioa > 0)
-                dbByIoa[ioa] = pt;
+            int mNo = pt["master_point_no"].toInt();
+            if (mNo > 0)
+                dbByMasterNo[mNo] = pt;
         }
     }
 
-    // point_type → 中文
     auto typeToString = [](int type) -> QString {
         switch (type) {
             case 1: return "遥信";
@@ -932,17 +933,18 @@ void MainWindow::refreshDataVerifyTable(){
             int row = ui->tbw_dataverify->rowCount();
             ui->tbw_dataverify->insertRow(row);
 
-            // Col 0: 主站点号（始终来自 Excel）
+            // Col 0: 主站点号（来自 Excel）
             ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(
                 QString::number(excelPt.id)));
 
-            // Col 1: 主站点名称（始终来自 Excel）
+            // Col 1: 主站点名称（来自 Excel）
             ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(
                 excelPt.signalName));
 
-            auto it = dbByIoa.find(excelPt.id);
-            if (it == dbByIoa.end())
-                continue; // DB 无映射，后几列为空
+            // 按 master_point_no 匹配 DB
+            auto it = dbByMasterNo.find(excelPt.id);
+            if (it == dbByMasterNo.end())
+                continue;
 
             const QVariantMap &dbPt = it.value();
 
@@ -952,7 +954,7 @@ void MainWindow::refreshDataVerifyTable(){
             // Col 3: IOA
             int ioa = dbPt["ioa"].toInt();
             ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(
-                QString::number(ioa)));
+                ioa > 0 ? QString::number(ioa) : ""));
 
             // Col 4: RCD点名
             ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(
@@ -1475,6 +1477,7 @@ void MainWindow::updateCoherenceStats()
 {
     int yxCount = 0, ycCount = 0, passCount = 0, failCount = 0;
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+        if (ui->tbw_dataverify->isRowHidden(row)) continue; // 只统计可见行
         auto *typeItem = ui->tbw_dataverify->item(row, 2);
         auto *statusItem = ui->tbw_dataverify->item(row, 7);
         if (typeItem) {
@@ -1567,7 +1570,7 @@ void MainWindow::slot_verifyCoherence()
 
         // 2. 有 IOA，比对主站名称与 RCD 名称的相似度
         double score = PowerPointEnginePro::match(masterName, rcdName);
-        if (score >= 0.5) {
+        if (score >= 0.2) {
             ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("√ 匹配"));
             passCount++;
         } else {
@@ -1763,10 +1766,12 @@ void MainWindow::syncMasterInfoFromExcel()
     int updatedYx = 0, updatedYc = 0;
 
     for (const auto &p : yxList) {
+        db.upsertMasterPoint(p.id, p.signalName); // 确保主站点数据独立存在
         if (db.updatePointMasterInfoByIoa(p.id, p.id, p.signalName))
             updatedYx++;
     }
     for (const auto &p : ycList) {
+        db.upsertMasterPoint(p.id, p.signalName);
         if (db.updatePointMasterInfoByIoa(p.id, p.id, p.signalName))
             updatedYc++;
     }

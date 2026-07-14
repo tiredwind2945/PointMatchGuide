@@ -92,6 +92,7 @@ public:
                                 const QString &masterPointName);
     bool updatePointMasterInfoByIoa(int ioa, int masterPointNo,
                                      const QString &masterPointName);
+    bool upsertMasterPoint(int masterPointNo, const QString &masterPointName);
 
 private:
     DBManager() = default;
