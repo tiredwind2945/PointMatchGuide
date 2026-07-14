@@ -907,14 +907,19 @@ void MainWindow::refreshDataVerifyTable(){
         return;
     }
 
-    // 加载 DB 点，按 master_point_no 建立索引
-    QMap<int, QVariantMap> dbByMasterNo;
+    // 加载 DB 点，按 ioa 建立索引，按类型分开（避免 YX 查到 YC 的点）
+    QMap<int, QVariantMap> dbByIoa_yx, dbByIoa_yc;
     if (DBManager::instance().isProjectOpen()) {
         auto allPoints = DBManager::instance().loadAllPoints();
         for (const auto &pt : allPoints) {
-            int mNo = pt["master_point_no"].toInt();
-            if (mNo > 0)
-                dbByMasterNo[mNo] = pt;
+            int ioa = pt["ioa"].toInt();
+            if (ioa <= 0)
+                continue;
+            int type = pt["point_type"].toInt();
+            if (type == 1)
+                dbByIoa_yx[ioa] = pt;
+            else if (type == 2)
+                dbByIoa_yc[ioa] = pt;
         }
     }
 
@@ -928,7 +933,8 @@ void MainWindow::refreshDataVerifyTable(){
         }
     };
 
-    auto addRows = [&](const QList<XlsxPointEx> &list, const QString &typeName) {
+    auto addRows = [&](const QList<XlsxPointEx> &list, const QString &typeName,
+                       const QMap<int, QVariantMap> &dbMap) {
         for (const auto &excelPt : list) {
             int row = ui->tbw_dataverify->rowCount();
             ui->tbw_dataverify->insertRow(row);
@@ -941,9 +947,9 @@ void MainWindow::refreshDataVerifyTable(){
             ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(
                 excelPt.signalName));
 
-            // 按 master_point_no 匹配 DB
-            auto it = dbByMasterNo.find(excelPt.id);
-            if (it == dbByMasterNo.end())
+            // 按 ioa 匹配同类型的 DB 点
+            auto it = dbMap.find(excelPt.id);
+            if (it == dbMap.end())
                 continue;
 
             const QVariantMap &dbPt = it.value();
@@ -972,8 +978,8 @@ void MainWindow::refreshDataVerifyTable(){
         }
     };
 
-    addRows(yxList, "遥信");
-    addRows(ycList, "遥测");
+    addRows(yxList, "遥信", dbByIoa_yx);
+    addRows(ycList, "遥测", dbByIoa_yc);
 
     int yxCount = 0, ycCount = 0;
     for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
@@ -1766,12 +1772,10 @@ void MainWindow::syncMasterInfoFromExcel()
     int updatedYx = 0, updatedYc = 0;
 
     for (const auto &p : yxList) {
-        db.upsertMasterPoint(p.id, p.signalName); // 确保主站点数据独立存在
         if (db.updatePointMasterInfoByIoa(p.id, p.id, p.signalName))
             updatedYx++;
     }
     for (const auto &p : ycList) {
-        db.upsertMasterPoint(p.id, p.signalName);
         if (db.updatePointMasterInfoByIoa(p.id, p.id, p.signalName))
             updatedYc++;
     }

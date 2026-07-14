@@ -802,26 +802,3 @@ bool DBManager::updatePointMasterInfoByIoa(int ioa, int masterPointNo,
     return true;
 }
 
-bool DBManager::upsertMasterPoint(int masterPointNo, const QString &masterPointName)
-{
-    // 先尝试更新已有记录
-    QSqlQuery query(m_projectDb);
-    query.prepare("UPDATE point SET master_point_name = ? WHERE master_point_no = ?");
-    query.addBindValue(masterPointName);
-    query.addBindValue(masterPointNo);
-
-    if (query.exec() && query.numRowsAffected() > 0)
-        return true;
-
-    // 不存在则插入新记录
-    query.prepare(
-        "INSERT INTO point (master_point_no, master_point_name) VALUES (?, ?)");
-    query.addBindValue(masterPointNo);
-    query.addBindValue(masterPointName);
-
-    if (!query.exec()) {
-        qWarning() << "Insert master point failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
-}

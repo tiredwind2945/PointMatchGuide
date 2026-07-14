@@ -1,8 +1,8 @@
-# Validate 模块设计（PointMatchTool）
+# Validate 模块设计（PointMatchGuide）
 
 ## 一、模块定位
 
-Validate 是 PointMatchTool 的核心业务模块。
+Validate 是 PointMatchGuide 的核心业务模块。
 
 它不是简单的"检查文件"，而是整个系统的**规则校核中心（Validation Engine）**。
 
