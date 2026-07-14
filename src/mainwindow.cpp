@@ -1810,8 +1810,6 @@ void MainWindow::onFileTypeChanged()
 
 void MainWindow::onValidateFile()
 {
-    ui->progress_fv->setValue(10);
-
     // 获取选中的文件类型
     struct FileTypeInfo {
         QString category;
@@ -1850,7 +1848,6 @@ void MainWindow::onValidateFile()
         ValidatorManager vm;
         ValidateResult ptResult;
         vm.validatePointTable(m_selected_ExcelFile, ptResult);
-        // 移除旧的 PointTable 条目
         for (int i = m_lastValidateResult.items.size() - 1; i >= 0; --i) {
             if (m_lastValidateResult.items[i].category == "PointTable")
                 m_lastValidateResult.items.removeAt(i);
@@ -1858,8 +1855,6 @@ void MainWindow::onValidateFile()
         for (const auto &item : ptResult.items)
             m_lastValidateResult.addItem(item);
     }
-
-    ui->progress_fv->setValue(50);
 
     // 从缓存结果中筛选所有选中类型的条目
     QVector<ValidateItem> items;
@@ -1878,10 +1873,6 @@ void MainWindow::onValidateFile()
     ui->lbl_fv_err->setText(QString::number(err));
     ui->lbl_fv_warn->setText(QString::number(warn));
     ui->lbl_fv_info->setText(QString::number(info));
-    ui->lbl_fv_status->setText(err > 0 ? "校验未通过" : "校验通过");
-    ui->lbl_fv_status->setStyleSheet(err > 0 ? "color:red;font-weight:bold;" : "color:green;font-weight:bold;");
-
-    ui->progress_fv->setValue(80);
 
     // 缓存条目供筛选使用
     m_categorizedResults.clear();
@@ -1889,8 +1880,6 @@ void MainWindow::onValidateFile()
 
     // 应用当前筛选条件
     applyFilter();
-
-    ui->progress_fv->setValue(100);
 }
 
 void MainWindow::applyFilter()
@@ -1966,29 +1955,37 @@ void MainWindow::onExportValidateReport()
     if (savePath.isEmpty()) return;
 
     QFile file(savePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    if (!file.open(QIODevice::WriteOnly)) {
         QMessageBox::warning(this, "错误", "无法创建文件");
         return;
     }
 
-    QTextStream out(&file);
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    out.setCodec("UTF-8");
-#endif
-    // UTF-8 BOM：Excel 识别中文必需
-    out << QChar(0xFEFF);
+    // UTF-8 BOM（Excel 识别中文必需）
+    file.write("\xEF\xBB\xBF");
 
-    // CSV 字段转义：含逗号/引号/换行时用双引号包裹
-    auto csvField = [](const QString &raw) -> QString {
+    // CSV 字段转义
+    auto csvField = [](const QString &raw) -> QByteArray {
+        QByteArray escaped = raw.toUtf8();
         if (raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r')) {
-            QString escaped(raw);
-            escaped.replace("\"", "\"\"");
-            return '"' + escaped + '"';
+            QByteArray quoted;
+            quoted += '"';
+            for (int i = 0; i < escaped.size(); ++i) {
+                char c = escaped[i];
+                if (c == '"') quoted += "\"\"";
+                else quoted += c;
+            }
+            quoted += '"';
+            return quoted;
         }
-        return raw;
+        return escaped;
     };
 
-    out << "等级,错误码,分类,对象,描述,建议\n";
+    auto writeLine = [&](const QByteArray &line) {
+        file.write(line);
+        file.write("\n");
+    };
+
+    writeLine(QByteArray("等级,错误码,分类,对象,描述,建议"));
 
     // 收集勾选的文件类型
     QStringList selectedCategories;
@@ -2000,12 +1997,14 @@ void MainWindow::onExportValidateReport()
     for (const auto &item : m_lastValidateResult.items) {
         if (!selectedCategories.contains(item.category))
             continue;
-        out << csvField(item.level) << ","
-            << csvField(item.code) << ","
-            << csvField(item.category) << ","
-            << csvField(item.objectName) << ","
-            << csvField(item.description) << ","
-            << csvField(item.suggestion) << "\n";
+        QByteArray line;
+        line += csvField(item.level) + ',' +
+                csvField(item.code) + ',' +
+                csvField(item.category) + ',' +
+                csvField(item.objectName) + ',' +
+                csvField(item.description) + ',' +
+                csvField(item.suggestion);
+        writeLine(line);
     }
 
     file.close();
