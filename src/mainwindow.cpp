@@ -1670,22 +1670,25 @@ void MainWindow::runValidateCheck()
         if (ui->lbl_overview_rcdver)   ui->lbl_overview_rcdver->setText(getVer(2));
         if (ui->lbl_overview_pointver) ui->lbl_overview_pointver->setText(getVer(4));
 
-        // 健康状态
-        int total = result.totalRuleCount;
-        int pass  = result.passCount;
-        int warn  = result.warningCount;
-        int err   = result.errorCount;
-        double rate = total > 0 ? (double)pass / total * 100.0 : 0;
+        // 健康状态（从 items 直接统计，排除 Info 级别的影响）
+        int realErr = 0, realWarn = 0, realPass = 0;
+        for (const auto &item : result.items) {
+            if (item.level == "Error")         realErr++;
+            else if (item.level == "Warning")  realWarn++;
+            else                               realPass++;
+        }
+        int realTotal = realErr + realWarn + realPass;
+        double rate = realTotal > 0 ? (double)realPass / realTotal * 100.0 : 100.0;
 
         if (ui->lbl_overview_rate)
             ui->lbl_overview_rate->setText(QString("一致率：%1%").arg(rate, 0, 'f', 2));
         if (ui->progress_overview) {
-            ui->progress_overview->setValue((int)rate);
+            ui->progress_overview->setValue(qBound(0, (int)rate, 100));
             ui->progress_overview->setFormat(QString("%1%").arg(rate, 0, 'f', 1));
         }
-        if (ui->lbl_overview_err) ui->lbl_overview_err->setText(QString("Error: %1").arg(err));
-        if (ui->lbl_overview_warn) ui->lbl_overview_warn->setText(QString("Warning: %1").arg(warn));
-        if (ui->lbl_overview_pass) ui->lbl_overview_pass->setText(QString("Pass: %1").arg(pass));
+        if (ui->lbl_overview_err)   ui->lbl_overview_err->setText(QString("Error: %1").arg(realErr));
+        if (ui->lbl_overview_warn)  ui->lbl_overview_warn->setText(QString("Warning: %1").arg(realWarn));
+        if (ui->lbl_overview_pass)  ui->lbl_overview_pass->setText(QString("Pass: %1").arg(realPass));
 
         // 模块状态
         auto updateModule = [&](QLabel *lbl, const QString &name, const QString &category) {
@@ -1702,8 +1705,8 @@ void MainWindow::runValidateCheck()
             else            status = "🟢 PASS";
             lbl->setText(QString("%1  %2").arg(name, -16).arg(status));
         };
-        if (ui->lbl_module_file)    updateModule(ui->lbl_module_file,    "文件校验",     "");
-        if (ui->lbl_module_mapping) updateModule(ui->lbl_module_mapping, "配置一致性",   "Mapping");
+        if (ui->lbl_module_file)    updateModule(ui->lbl_module_file,    "SCD校验",     "SCD");
+        if (ui->lbl_module_mapping) updateModule(ui->lbl_module_mapping, "SCD↔RCD一致性", "Mapping");
         if (ui->lbl_module_comm)    updateModule(ui->lbl_module_comm,    "通信配置",     "Comm");
         if (ui->lbl_module_test)    updateModule(ui->lbl_module_test,    "自动对点",     "Test");
 
@@ -1716,14 +1719,14 @@ void MainWindow::runValidateCheck()
         if (rcdLoaded) {
             rcdPts = rcdParser.yxList().size() + rcdParser.ycList().size();
         }
-        // 主站点表点数来自数据校验表格（以 Excel 行数为基准）
-        pointPts = ui->tbw_dataverify->rowCount();
+        // 主站点表点数从数据库读取
+        pointPts = DBManager::instance().loadAllPoints().size();
 
         if (ui->lbl_stat_scdpoints)   ui->lbl_stat_scdpoints->setText(QString::number(scdPts));
         if (ui->lbl_stat_rcdpoints)   ui->lbl_stat_rcdpoints->setText(QString::number(rcdPts));
         if (ui->lbl_stat_pointpoints) ui->lbl_stat_pointpoints->setText(QString::number(pointPts));
-        if (ui->lbl_stat_mappedval)      ui->lbl_stat_mappedval->setText(QString::number(pass));
-        if (ui->lbl_stat_unmappedval)    ui->lbl_stat_unmappedval->setText(QString::number(err));
+        if (ui->lbl_stat_mappedval)      ui->lbl_stat_mappedval->setText(QString::number(realPass));
+        if (ui->lbl_stat_unmappedval)    ui->lbl_stat_unmappedval->setText(QString::number(realErr));
         if (ui->lbl_stat_duplicateval)   ui->lbl_stat_duplicateval->setText("0");
 
         // 最近问题（取前 5 条 Error/Warning）
@@ -1810,21 +1813,33 @@ void MainWindow::onFileTypeChanged()
 
 void MainWindow::onValidateFile()
 {
-    // 获取选中的文件类型
+    // 获取选中的文件类型（先于 onFileTypeChanged 保存用户勾选状态）
+    bool checkedSCD   = ui->chk_fv_scd->isChecked();
+    bool checkedRCD   = ui->chk_fv_rcd->isChecked();
+    bool checkedCIME  = ui->chk_fv_cime->isChecked();
+    bool checkedPoint = ui->chk_fv_pointtable->isChecked();
+
+    // 更新文件路径显示（不会改变复选框状态）
+    auto setPath = [](QLabel *lbl, const QString &path) {
+        if (lbl) lbl->setText(path.isEmpty() ? "—" : path);
+    };
+    setPath(ui->lbl_fv_scd_path, m_selected_SCDFile);
+    setPath(ui->lbl_fv_rcd_path, m_selected_RCDFile);
+    setPath(ui->lbl_fv_cime_path, m_selected_CIMEFile);
+    setPath(ui->lbl_fv_point_path, m_selected_ExcelFile);
+
+    // 收集所有选中的分类（使用用户实际勾选状态）
     struct FileTypeInfo {
         QString category;
         bool checked;
         QString filePath;
     };
     QVector<FileTypeInfo> types = {
-        {"SCD",        ui->chk_fv_scd->isChecked(),        m_selected_SCDFile},
-        {"RCD",        ui->chk_fv_rcd->isChecked(),        m_selected_RCDFile},
-        {"CIME",       ui->chk_fv_cime->isChecked(),       m_selected_CIMEFile},
-        {"PointTable", ui->chk_fv_pointtable->isChecked(), m_selected_ExcelFile},
+        {"SCD",        checkedSCD,   m_selected_SCDFile},
+        {"RCD",        checkedRCD,   m_selected_RCDFile},
+        {"CIME",       checkedCIME,  m_selected_CIMEFile},
+        {"PointTable", checkedPoint, m_selected_ExcelFile},
     };
-
-    // 先更新文件信息显示
-    onFileTypeChanged();
 
     // 收集所有选中的分类
     QStringList selectedCategories;
@@ -1843,17 +1858,91 @@ void MainWindow::onValidateFile()
         return;
     }
 
-    // 主站点表需要实时运行校验
-    if (ui->chk_fv_pointtable->isChecked()) {
-        ValidatorManager vm;
-        ValidateResult ptResult;
-        vm.validatePointTable(m_selected_ExcelFile, ptResult);
-        for (int i = m_lastValidateResult.items.size() - 1; i >= 0; --i) {
-            if (m_lastValidateResult.items[i].category == "PointTable")
-                m_lastValidateResult.items.removeAt(i);
+    // 移除缓存中选中分类的旧结果，重新校验
+    for (int i = m_lastValidateResult.items.size() - 1; i >= 0; --i) {
+        if (selectedCategories.contains(m_lastValidateResult.items[i].category))
+            m_lastValidateResult.items.removeAt(i);
+    }
+
+    ValidatorManager vm;
+
+    // SCD 校验
+    if (selectedCategories.contains("SCD") && DBManager::instance().isProjectOpen()) {
+        auto ieds = DBManager::instance().loadIeds();
+        if (!ieds.isEmpty()) {
+            QVector<IEDInfo> iedList;
+            for (const auto &row : qAsConst(ieds)) {
+                IEDInfo ied;
+                ied.name         = row["name"].toString();
+                ied.manufacturer = row["manufacturer"].toString();
+                ied.desc         = row["description"].toString();
+                AccessPointInfo ap;
+                ap.name = row["access_point"].toString();
+                ap.ip   = row["ip"].toString();
+                if (!ap.name.isEmpty()) ied.accessPoints.append(ap);
+                auto pts = DBManager::instance().loadPointsByIed(row["id"].toInt());
+                for (const auto &pt : pts) {
+                    Point p;
+                    p.ldInst  = pt["ld_inst"].toString();
+                    p.lnClass = pt["ln_class"].toString();
+                    p.lnInst  = pt["ln_inst"].toString();
+                    p.doName  = pt["do_name"].toString();
+                    p.daName  = pt["da_name"].toString();
+                    p.fc      = pt["fc"].toString();
+                    p.reference = pt["reference"].toString();
+                    p.desc    = pt["description"].toString();
+                    ied.points.append(p);
+                }
+                iedList.append(ied);
+            }
+            vm.validateScd(iedList, m_lastValidateResult);
         }
-        for (const auto &item : ptResult.items)
-            m_lastValidateResult.addItem(item);
+    }
+
+    // RCD 校验
+    if (selectedCategories.contains("RCD")) {
+        RcdParser rcdParser;
+        if (rcdParser.parse(m_selected_RCDFile)) {
+            vm.validateRcd(rcdParser, m_lastValidateResult);
+
+            // 如果同时选了 SCD，还做一致性校核
+            if (selectedCategories.contains("SCD") && DBManager::instance().isProjectOpen()) {
+                auto ieds = DBManager::instance().loadIeds();
+                if (!ieds.isEmpty()) {
+                    QVector<IEDInfo> iedList;
+                    for (const auto &row : qAsConst(ieds)) {
+                        IEDInfo ied;
+                        ied.name = row["name"].toString();
+                        ied.manufacturer = row["manufacturer"].toString();
+                        ied.desc = row["description"].toString();
+                        AccessPointInfo ap;
+                        ap.name = row["access_point"].toString();
+                        ap.ip   = row["ip"].toString();
+                        if (!ap.name.isEmpty()) ied.accessPoints.append(ap);
+                        auto pts = DBManager::instance().loadPointsByIed(row["id"].toInt());
+                        for (const auto &pt : pts) {
+                            Point p;
+                            p.ldInst  = pt["ld_inst"].toString();
+                            p.lnClass = pt["ln_class"].toString();
+                            p.lnInst  = pt["ln_inst"].toString();
+                            p.doName  = pt["do_name"].toString();
+                            p.daName  = pt["da_name"].toString();
+                            p.fc      = pt["fc"].toString();
+                            p.reference = pt["reference"].toString();
+                            p.desc    = pt["description"].toString();
+                            ied.points.append(p);
+                        }
+                        iedList.append(ied);
+                    }
+                    vm.validateMapping(iedList, rcdParser, m_lastValidateResult);
+                }
+            }
+        }
+    }
+
+    // 主站点表校验
+    if (selectedCategories.contains("PointTable")) {
+        vm.validatePointTable(m_selected_ExcelFile, m_lastValidateResult);
     }
 
     // 从缓存结果中筛选所有选中类型的条目
@@ -1921,6 +2010,17 @@ void MainWindow::applyFilter()
         filtered.append(item);
     }
 
+    // 更新统计（根据当前筛选结果）
+    int fvErr = 0, fvWarn = 0, fvInfo = 0;
+    for (const auto &item : filtered) {
+        if (item.level == "Error")      fvErr++;
+        else if (item.level == "Warning") fvWarn++;
+        else fvInfo++;
+    }
+    ui->lbl_fv_err->setText(QString::number(fvErr));
+    ui->lbl_fv_warn->setText(QString::number(fvWarn));
+    ui->lbl_fv_info->setText(QString::number(fvInfo));
+
     // 重建表格
     ui->tbw_fv_problems->setRowCount(0);
     for (const auto &item : filtered) {
@@ -1949,6 +2049,12 @@ void MainWindow::applyFilter()
 
 void MainWindow::onExportValidateReport()
 {
+    // 校验结果为空时提示
+    if (m_lastValidateResult.items.isEmpty()) {
+        QMessageBox::information(this, "提示", "暂无校验结果，请先点击「开始校验」。");
+        return;
+    }
+
     QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
     QString savePath = QFileDialog::getSaveFileName(this, "导出校验报告",
         lastDir + "/校验报告.csv", "CSV文件(*.csv)");

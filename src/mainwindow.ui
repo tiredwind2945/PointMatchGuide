@@ -1170,11 +1170,32 @@
               <number>12</number>
              </property>
              <property name="leftMargin">
-              <number>6</number>
+              <number>0</number>
              </property>
              <property name="rightMargin">
-              <number>6</number>
+              <number>0</number>
              </property>
+             <item>
+              <widget class="QLabel" name="lbl_ci_yc">
+               <property name="text">
+                <string>遥测：0</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_ci_yx">
+               <property name="text">
+                <string>遥信：0</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_ci_total">
+               <property name="text">
+                <string>总数：0</string>
+               </property>
+              </widget>
+             </item>
              <item>
               <spacer name="horizontalSpacer_6">
                <property name="orientation">
@@ -1217,27 +1238,6 @@
              </property>
              <layout class="QHBoxLayout" name="coherenceInfoLayout">
               <item>
-               <widget class="QLabel" name="lbl_ci_total">
-                <property name="text">
-                 <string>总数：0</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_ci_yx">
-                <property name="text">
-                 <string>遥信：0</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_ci_yc">
-                <property name="text">
-                 <string>遥测：0</string>
-                </property>
-               </widget>
-              </item>
-              <item>
                <spacer name="horizontalSpacer_16">
                 <property name="orientation">
                  <enum>Qt::Horizontal</enum>
@@ -1252,36 +1252,6 @@
                  </size>
                 </property>
                </spacer>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_ci_pass">
-                <property name="styleSheet">
-                 <string>color:green;font-weight:bold;</string>
-                </property>
-                <property name="text">
-                 <string>通过：0</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_ci_fail">
-                <property name="styleSheet">
-                 <string>color:red;font-weight:bold;</string>
-                </property>
-                <property name="text">
-                 <string>失败：0</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_ci_rate">
-                <property name="styleSheet">
-                 <string>font-size:14px;font-weight:bold;color:#1976D2;</string>
-                </property>
-                <property name="text">
-                 <string>通过率：—</string>
-                </property>
-               </widget>
               </item>
               <item>
                <spacer name="horizontalSpacer_18">
@@ -1350,6 +1320,16 @@
                  </widget>
                 </item>
                 <item>
+                 <widget class="QLabel" name="label_24">
+                  <property name="text">
+                   <string>关键字搜索：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLineEdit" name="le_filter_coherence"/>
+                </item>
+                <item>
                  <spacer name="horizontalSpacer_17">
                   <property name="orientation">
                    <enum>Qt::Horizontal</enum>
@@ -1363,14 +1343,34 @@
                  </spacer>
                 </item>
                 <item>
-                 <widget class="QLabel" name="label_24">
+                 <widget class="QLabel" name="lbl_ci_pass">
+                  <property name="styleSheet">
+                   <string>color:green;font-weight:bold;</string>
+                  </property>
                   <property name="text">
-                   <string>关键字搜索：</string>
+                   <string>通过：0</string>
                   </property>
                  </widget>
                 </item>
                 <item>
-                 <widget class="QLineEdit" name="le_filter_coherence"/>
+                 <widget class="QLabel" name="lbl_ci_fail">
+                  <property name="styleSheet">
+                   <string>color:red;font-weight:bold;</string>
+                  </property>
+                  <property name="text">
+                   <string>失败：0</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lbl_ci_rate">
+                  <property name="styleSheet">
+                   <string>font-size:14px;font-weight:bold;color:#1976D2;</string>
+                  </property>
+                  <property name="text">
+                   <string>通过率：—</string>
+                  </property>
+                 </widget>
                 </item>
                </layout>
               </item>
