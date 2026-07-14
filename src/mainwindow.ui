@@ -527,308 +527,88 @@
             </layout>
            </item>
            <item>
-            <widget class="QGroupBox" name="grp_health">
+            <widget class="QGroupBox" name="grp_ov_info">
              <property name="title">
-              <string>当前工程健康状态</string>
+              <string>校验信息</string>
              </property>
-             <layout class="QVBoxLayout" name="healthLayout">
+             <layout class="QHBoxLayout" name="ovInfoLayout">
               <item>
-               <widget class="QLabel" name="lbl_overview_rate">
-                <property name="styleSheet">
-                 <string>font-size:28px;font-weight:bold;color:#1976D2;</string>
+               <widget class="QGroupBox" name="grp_ov_project">
+                <property name="title">
+                 <string>当前工程信息</string>
                 </property>
-                <property name="text">
-                 <string>—</string>
+                <property name="flat">
+                 <bool>true</bool>
                 </property>
-                <property name="alignment">
-                 <set>Qt::AlignCenter</set>
-                </property>
+                <layout class="QVBoxLayout" name="ovProjectLayout">
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_proj_title"><property name="text"><string>工程名称：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_project_name"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_station_title"><property name="text"><string>变电站：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_station_name"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_volt_title"><property name="text"><string>电压等级：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_voltage"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_mfgr_title"><property name="text"><string>厂家：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_manufacturer"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_ctime_title"><property name="text"><string>创建时间：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_create_time"><property name="text"><string>—</string></property></widget></item></layout></item>
+                </layout>
                </widget>
               </item>
               <item>
-               <widget class="QProgressBar" name="progress_overview">
-                <property name="value">
-                 <number>0</number>
+               <widget class="QGroupBox" name="grp_ov_files">
+                <property name="title">
+                 <string>文件状态</string>
                 </property>
-                <property name="textVisible">
+                <property name="flat">
                  <bool>true</bool>
                 </property>
-                <property name="fixedHeight" stdset="0">
-                 <number>24</number>
-                </property>
+                <layout class="QVBoxLayout" name="ovFilesLayout">
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_scds_title"><property name="text"><string>SCD：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_scd_status"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_rcds_title"><property name="text"><string>RCD：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_rcd_status"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_pts_title"><property name="text"><string>主站点表：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_point_status"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_scdv_title"><property name="text"><string>SCD版本：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_scd_ver"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_rcdv_title"><property name="text"><string>RCD版本：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_rcd_ver"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_impt_title"><property name="text"><string>导入时间：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_import_time"><property name="text"><string>—</string></property></widget></item></layout></item>
+                </layout>
                </widget>
               </item>
              </layout>
             </widget>
            </item>
            <item>
-            <layout class="QHBoxLayout" name="overviewMidRow">
-             <item>
-              <widget class="QGroupBox" name="grp_project_info">
-               <property name="title">
-                <string>工程信息</string>
-               </property>
-               <layout class="QFormLayout" name="projectInfoGrid">
-                <item row="0" column="0">
-                 <widget class="QLabel" name="lbl_pi_project">
-                  <property name="text">
-                   <string>工程:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="0" column="1">
-                 <widget class="QLabel" name="lbl_overview_project">
-                  <property name="text">
-                   <string>—</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="1" column="0">
-                 <widget class="QLabel" name="lbl_pi_scd">
-                  <property name="text">
-                   <string>SCD:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="1" column="1">
-                 <widget class="QLabel" name="lbl_overview_scdver">
-                  <property name="text">
-                   <string>—</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="0">
-                 <widget class="QLabel" name="lbl_pi_rcd">
-                  <property name="text">
-                   <string>RCD:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="1">
-                 <widget class="QLabel" name="lbl_overview_rcdver">
-                  <property name="text">
-                   <string>—</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="3" column="0">
-                 <widget class="QLabel" name="lbl_pi_point">
-                  <property name="text">
-                   <string>主站点表:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="3" column="1">
-                 <widget class="QLabel" name="lbl_overview_pointver">
-                  <property name="text">
-                   <string>—</string>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
-              </widget>
-             </item>
-             <item>
-              <widget class="QGroupBox" name="grp_module_status">
-               <property name="title">
-                <string>模块状态</string>
-               </property>
-               <layout class="QVBoxLayout" name="moduleStatusLayout">
-                <item>
-                 <widget class="QLabel" name="lbl_module_file">
-                  <property name="text">
-                   <string>文件校验          ⏳ 待执行</string>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QLabel" name="lbl_module_mapping">
-                  <property name="text">
-                   <string>配置一致性      ⏳ 待执行</string>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QLabel" name="lbl_module_comm">
-                  <property name="text">
-                   <string>通信配置          ⏳ 待执行</string>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QLabel" name="lbl_module_test">
-                  <property name="text">
-                   <string>自动对点          ⏳ 待执行</string>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
-              </widget>
-             </item>
-             <item>
-              <widget class="QGroupBox" name="grp_statistics">
-               <property name="title">
-                <string>统计信息</string>
-               </property>
-               <layout class="QFormLayout" name="statGrid">
-                <item row="0" column="0">
-                 <widget class="QLabel" name="lbl_stat_scd">
-                  <property name="text">
-                   <string>SCD点数:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="0" column="1">
-                 <widget class="QLabel" name="lbl_stat_scdpoints">
-                  <property name="text">
-                   <string>0</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="1" column="0">
-                 <widget class="QLabel" name="lbl_stat_rcd">
-                  <property name="text">
-                   <string>RCD点数:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="1" column="1">
-                 <widget class="QLabel" name="lbl_stat_rcdpoints">
-                  <property name="text">
-                   <string>0</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="0">
-                 <widget class="QLabel" name="lbl_stat_point">
-                  <property name="text">
-                   <string>主站点:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="2" column="1">
-                 <widget class="QLabel" name="lbl_stat_pointpoints">
-                  <property name="text">
-                   <string>0</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="3" column="0">
-                 <widget class="QLabel" name="lbl_stat_mapped">
-                  <property name="text">
-                   <string>已映射:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="3" column="1">
-                 <widget class="QLabel" name="lbl_stat_mappedval">
-                  <property name="text">
-                   <string>0</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="4" column="0">
-                 <widget class="QLabel" name="lbl_stat_unmapped">
-                  <property name="text">
-                   <string>未映射:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="4" column="1">
-                 <widget class="QLabel" name="lbl_stat_unmappedval">
-                  <property name="text">
-                   <string>0</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="5" column="0">
-                 <widget class="QLabel" name="lbl_stat_duplicate">
-                  <property name="text">
-                   <string>重复:</string>
-                  </property>
-                 </widget>
-                </item>
-                <item row="5" column="1">
-                 <widget class="QLabel" name="lbl_stat_duplicateval">
-                  <property name="text">
-                   <string>0</string>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
-              </widget>
-             </item>
-            </layout>
-           </item>
-           <item>
-            <widget class="QFrame" name="grp_recent_issues">
-             <property name="frameShape">
-              <enum>QFrame::NoFrame</enum>
+            <widget class="QGroupBox" name="grp_ov_result">
+             <property name="title">
+              <string>校验结果</string>
              </property>
-             <layout class="QVBoxLayout" name="recentIssuesLayout">
-              <property name="leftMargin">
-               <number>0</number>
-              </property>
-              <property name="topMargin">
-               <number>0</number>
-              </property>
-              <property name="rightMargin">
-               <number>0</number>
-              </property>
-              <property name="bottomMargin">
-               <number>0</number>
-              </property>
+             <layout class="QHBoxLayout" name="ovResultLayout">
               <item>
-               <layout class="QHBoxLayout" name="healthCountRow">
-                <item>
-                 <widget class="QLabel" name="lbl_overview_err">
-                  <property name="styleSheet">
-                   <string>color:red;</string>
-                  </property>
-                  <property name="text">
-                   <string>Error: 0</string>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QLabel" name="lbl_overview_warn">
-                  <property name="styleSheet">
-                   <string>color:orange;</string>
-                  </property>
-                  <property name="text">
-                   <string>Warning: 0</string>
-                  </property>
-                 </widget>
-                </item>
-                <item>
-                 <widget class="QLabel" name="lbl_overview_pass">
-                  <property name="styleSheet">
-                   <string>color:green;</string>
-                  </property>
-                  <property name="text">
-                   <string>Pass: 0</string>
-                  </property>
-                 </widget>
-                </item>
-               </layout>
+               <widget class="QGroupBox" name="grp_ov_file_result">
+                <property name="title">
+                 <string>文件校验结果</string>
+                </property>
+                <property name="flat">
+                 <bool>true</bool>
+                </property>
+                <layout class="QVBoxLayout" name="ovFileResLayout">
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_scdr_title"><property name="text"><string>SCD：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_scd_result"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_rcdr_title"><property name="text"><string>RCD：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_rcd_result"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_ptr_title"><property name="text"><string>主站点表：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_point_result"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_err_title"><property name="text"><string>错误：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_file_err"><property name="text"><string>0</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_warn_title"><property name="text"><string>警告：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_file_warn"><property name="text"><string>0</string></property></widget></item></layout></item>
+                </layout>
+               </widget>
               </item>
               <item>
-               <widget class="QTableWidget" name="tbw_recent_issues">
-                <column>
-                 <property name="text">
-                  <string>问题</string>
-                 </property>
-                </column>
-                <column>
-                 <property name="text">
-                  <string>描述</string>
-                 </property>
-                </column>
-                <column>
-                 <property name="text">
-                  <string>操作</string>
-                 </property>
-                </column>
+               <widget class="QGroupBox" name="grp_ov_coherence">
+                <property name="title">
+                 <string>一致性校验结果</string>
+                </property>
+                <property name="flat">
+                 <bool>true</bool>
+                </property>
+                <layout class="QVBoxLayout" name="ovCohLayout">
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_total_title"><property name="text"><string>主站点总数：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_total_points"><property name="text"><string>0</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_matched_title"><property name="text"><string>已匹配：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_matched"><property name="text"><string>0</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_unmatched_title"><property name="text"><string>未匹配：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_unmatched"><property name="text"><string>0</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_namesim_title"><property name="text"><string>名称相似：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_name_similar"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_namesus_title"><property name="text"><string>名称疑似：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_name_suspect"><property name="text"><string>—</string></property></widget></item></layout></item>
+                 <item><layout class="QHBoxLayout"><item><widget class="QLabel" name="lbl_ov_namediff_title"><property name="text"><string>名称不一致：</string></property><property name="styleSheet"><string>font-weight:bold;color:#555;</string></property></widget></item><item><widget class="QLabel" name="ov_name_diff"><property name="text"><string>—</string></property></widget></item></layout></item>
+                </layout>
                </widget>
               </item>
              </layout>
@@ -907,14 +687,14 @@
               </spacer>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_fv_start">
+              <widget class="QPushButton" name="btn_vertify_file">
                <property name="text">
                 <string>开始校验</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_fv_export">
+              <widget class="QPushButton" name="btn_export_file">
                <property name="text">
                 <string>导出报告</string>
                </property>
@@ -1217,7 +997,7 @@
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_exportpage2">
+              <widget class="QPushButton" name="btn_export_coherence">
                <property name="text">
                 <string>导出数据</string>
                </property>

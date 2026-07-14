@@ -27,6 +27,7 @@
 #include <QPushButton>
 #include <QGroupBox>
 #include <QProgressBar>
+#include <QProgressBar>
 #include <QTreeWidget>
 #include <QSplitter>
 #include <QFormLayout>
@@ -449,13 +450,11 @@ void MainWindow::initPage1()
 
 void MainWindow::initPage2()
 {
-    // UI 控件已在 .ui 中定义，直接使用 ui-> 访问
-
     // 信号连接
     connect(ui->btn_dataverify, &QPushButton::clicked, this, &MainWindow::slot_dataverify);
     connect(ui->btn_verify_coherence, &QPushButton::clicked, this, &MainWindow::slot_verifyCoherence);
-    connect(ui->btn_fv_start, &QPushButton::clicked, this, &MainWindow::onValidateFile);
-    connect(ui->btn_fv_export, &QPushButton::clicked, this, &MainWindow::onExportValidateReport);
+    connect(ui->btn_vertify_file, &QPushButton::clicked, this, &MainWindow::onValidateFile);
+    connect(ui->btn_export_file, &QPushButton::clicked, this, &MainWindow::onExportValidateReport);
 
     // 文件校验页筛选控件
     connect(ui->cmb_filter_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -463,7 +462,7 @@ void MainWindow::initPage2()
     connect(ui->le_filter_file, &QLineEdit::textChanged,
             this, &MainWindow::applyFilter);
 
-    // ---- 一致性校验页（tab_verifypoint）：已有 tbw_dataverify 保持不变 ----
+    // ---- 一致性校验页（tab_verifypoint）
     QStringList headers = {"主站点号", "主站点名称", "类型", "IOA", "RCD点名", "SCD Reference", "IED名称", "校验结果"};
     ui->tbw_dataverify->setColumnCount(headers.size());
     ui->tbw_dataverify->setHorizontalHeaderLabels(headers);
@@ -478,7 +477,7 @@ void MainWindow::initPage2()
     ui->tbw_dataverify->setItemDelegate(delegate);
 
     // 导出按钮
-    connect(ui->btn_exportpage2, &QPushButton::clicked, this, [=](){
+    connect(ui->btn_export_coherence, &QPushButton::clicked, this, [=](){
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString savePath = QFileDialog::getSaveFileName(this, tr("保存校验结果"), lastDir + "/校验结果.xlsx", "Excel文件(*.xlsx)");
         if(!savePath.isEmpty()) {
@@ -1468,10 +1467,7 @@ void MainWindow::switchChannel_61850(int channelIndex)
 }
 
 void MainWindow::slot_dataverify(){
-    // 先执行本页点位一致性校验
     slot_verifyCoherence();
-
-    // ---- SCD / RCD 专项校核 ----
     runValidateCheck();
 }
 
@@ -1650,15 +1646,34 @@ void MainWindow::runValidateCheck()
     // 缓存结果
     m_lastValidateResult = result;
 
-    // ---- 更新校验总览页 ----
+    // ---- 更新校验总览页（新布局） ----
     {
-        // 工程信息
-        if (ui->lbl_overview_project) {
-            QSettings info(m_currentProjectDir + "/project_info.ini", QSettings::IniFormat);
-            ui->lbl_overview_project->setText(info.value("Info/name").toString());
+        // 左上：工程信息
+        QSettings projInfo(m_currentProjectDir + "/project_info.ini", QSettings::IniFormat);
+        if (ui->ov_project_name)  ui->ov_project_name->setText(projInfo.value("Info/name").toString());
+        if (ui->ov_station_name)  ui->ov_station_name->setText(projInfo.value("Info/stationName").toString());
+        if (ui->ov_voltage)       ui->ov_voltage->setText(detectVoltageLevelFromFileName(m_selected_SCDFile));
+        if (ui->ov_manufacturer) {
+            QString mfgr = projInfo.value("Info/manufacturer").toString();
+            ui->ov_manufacturer->setText(mfgr.isEmpty() ? "—" : mfgr);
+        }
+        if (ui->ov_create_time) {
+            QString ct = projInfo.value("Info/createTime").toString();
+            ui->ov_create_time->setText(ct.isEmpty() ? "—" : ct);
         }
 
-        // 文件版本（从 project_file 表查询）
+        // 右上：文件状态
+        auto setFileStatus = [](QLabel *lbl, const QString &path) {
+            if (!lbl) return;
+            if (!path.isEmpty() && QFile::exists(path))
+                lbl->setText("✅ 已导入");
+            else
+                lbl->setText("❌ 未导入");
+        };
+        setFileStatus(ui->ov_scd_status, m_selected_SCDFile);
+        setFileStatus(ui->ov_rcd_status, m_selected_RCDFile);
+        setFileStatus(ui->ov_point_status, m_selected_ExcelFile);
+
         auto &db = DBManager::instance();
         auto getVer = [&](int fileType) {
             auto files = db.getProjectFiles(fileType);
@@ -1666,91 +1681,63 @@ void MainWindow::runValidateCheck()
                 if (f["is_current"].toInt() == 1) return f["version"].toString();
             return files.isEmpty() ? QString("—") : files.first()["version"].toString();
         };
-        if (ui->lbl_overview_scdver)   ui->lbl_overview_scdver->setText(getVer(1));
-        if (ui->lbl_overview_rcdver)   ui->lbl_overview_rcdver->setText(getVer(2));
-        if (ui->lbl_overview_pointver) ui->lbl_overview_pointver->setText(getVer(4));
+        if (ui->ov_scd_ver)  ui->ov_scd_ver->setText(getVer(1));
+        if (ui->ov_rcd_ver)  ui->ov_rcd_ver->setText(getVer(2));
+        if (ui->ov_import_time) ui->ov_import_time->setText(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm"));
 
-        // 健康状态（从 items 直接统计，排除 Info 级别的影响）
+        // 统计 Error / Warning / Pass（按 category）
+        int scdErr = 0, scdWarn = 0, scdPass = 0;
+        int rcdErr = 0, rcdWarn = 0, rcdPass = 0;
+        int ptErr = 0, ptWarn = 0, ptPass = 0;
+        for (const auto &item : result.items) {
+            if (item.category == "SCD") {
+                if (item.level == "Error") scdErr++;
+                else if (item.level == "Warning") scdWarn++;
+                else scdPass++;
+            } else if (item.category == "RCD") {
+                if (item.level == "Error") rcdErr++;
+                else if (item.level == "Warning") rcdWarn++;
+                else rcdPass++;
+            } else if (item.category == "PointTable") {
+                if (item.level == "Error") ptErr++;
+                else if (item.level == "Warning") ptWarn++;
+                else ptPass++;
+            }
+        }
+        auto fmtResult = [](int pass, int warn, int err) -> QString {
+            if (err > 0) return QString("❌ %1 条错误").arg(err);
+            if (warn > 0) return QString("⚠ %1 条警告").arg(warn);
+            return "✅ 通过";
+        };
+
+        // 左下：文件校验结果
+        if (ui->ov_scd_result)   ui->ov_scd_result->setText(fmtResult(scdPass, scdWarn, scdErr));
+        if (ui->ov_rcd_result)   ui->ov_rcd_result->setText(fmtResult(rcdPass, rcdWarn, rcdErr));
+        if (ui->ov_point_result) ui->ov_point_result->setText(fmtResult(ptPass, ptWarn, ptErr));
+        if (ui->ov_file_err)     ui->ov_file_err->setText(QString::number(scdErr + rcdErr + ptErr));
+        if (ui->ov_file_warn)    ui->ov_file_warn->setText(QString::number(scdWarn + rcdWarn + ptWarn));
+
+        // 右下：一致性校验结果
         int realErr = 0, realWarn = 0, realPass = 0;
         for (const auto &item : result.items) {
-            if (item.level == "Error")         realErr++;
-            else if (item.level == "Warning")  realWarn++;
-            else                               realPass++;
-        }
-        int realTotal = realErr + realWarn + realPass;
-        double rate = realTotal > 0 ? (double)realPass / realTotal * 100.0 : 100.0;
-
-        if (ui->lbl_overview_rate)
-            ui->lbl_overview_rate->setText(QString("一致率：%1%").arg(rate, 0, 'f', 2));
-        if (ui->progress_overview) {
-            ui->progress_overview->setValue(qBound(0, (int)rate, 100));
-            ui->progress_overview->setFormat(QString("%1%").arg(rate, 0, 'f', 1));
-        }
-        if (ui->lbl_overview_err)   ui->lbl_overview_err->setText(QString("Error: %1").arg(realErr));
-        if (ui->lbl_overview_warn)  ui->lbl_overview_warn->setText(QString("Warning: %1").arg(realWarn));
-        if (ui->lbl_overview_pass)  ui->lbl_overview_pass->setText(QString("Pass: %1").arg(realPass));
-
-        // 模块状态
-        auto updateModule = [&](QLabel *lbl, const QString &name, const QString &category) {
-            int e = 0, w = 0;
-            for (const auto &item : result.items) {
-                if (item.category == category) {
-                    if (item.level == "Error") e++;
-                    else if (item.level == "Warning") w++;
-                }
+            if (item.category == "Mapping") {
+                if (item.level == "Error")      realErr++;
+                else if (item.level == "Warning") realWarn++;
+                else realPass++;
             }
-            QString status;
-            if (e > 0)      status = QString("🔴 FAIL（%1）").arg(e);
-            else if (w > 0) status = QString("🟡 WARNING（%1）").arg(w);
-            else            status = "🟢 PASS";
-            lbl->setText(QString("%1  %2").arg(name, -16).arg(status));
-        };
-        if (ui->lbl_module_file)    updateModule(ui->lbl_module_file,    "SCD校验",     "SCD");
-        if (ui->lbl_module_mapping) updateModule(ui->lbl_module_mapping, "SCD↔RCD一致性", "Mapping");
-        if (ui->lbl_module_comm)    updateModule(ui->lbl_module_comm,    "通信配置",     "Comm");
-        if (ui->lbl_module_test)    updateModule(ui->lbl_module_test,    "自动对点",     "Test");
-
-        // 统计信息
-        int scdPts = 0, rcdPts = 0, pointPts = 0;
-        for (const auto &ied : DBManager::instance().loadIeds()) {
-            scdPts += DBManager::instance().loadPointsByIed(ied["id"].toInt()).size();
         }
-        // RCD 点数来自已解析的 RCD 文件
-        if (rcdLoaded) {
-            rcdPts = rcdParser.yxList().size() + rcdParser.ycList().size();
-        }
-        // 主站点表点数从数据库读取
-        pointPts = DBManager::instance().loadAllPoints().size();
+        int total = realErr + realWarn + realPass;
 
-        if (ui->lbl_stat_scdpoints)   ui->lbl_stat_scdpoints->setText(QString::number(scdPts));
-        if (ui->lbl_stat_rcdpoints)   ui->lbl_stat_rcdpoints->setText(QString::number(rcdPts));
-        if (ui->lbl_stat_pointpoints) ui->lbl_stat_pointpoints->setText(QString::number(pointPts));
-        if (ui->lbl_stat_mappedval)      ui->lbl_stat_mappedval->setText(QString::number(realPass));
-        if (ui->lbl_stat_unmappedval)    ui->lbl_stat_unmappedval->setText(QString::number(realErr));
-        if (ui->lbl_stat_duplicateval)   ui->lbl_stat_duplicateval->setText("0");
+        // 主站点点数从 tbw_dataverify 统计
+        int totalPoints = ui->tbw_dataverify->rowCount();
 
-        // 最近问题（取前 5 条 Error/Warning）
-        ui->tbw_recent_issues->setRowCount(0);
-        int issueCount = 0;
-        for (const auto &item : result.items) {
-            if (item.level == "Info") continue;
-            if (++issueCount > 5) break;
-
-            int row = ui->tbw_recent_issues->rowCount();
-            ui->tbw_recent_issues->insertRow(row);
-
-            QString icon = item.level == "Error" ? "🔴" : "🟡";
-            ui->tbw_recent_issues->setItem(row, 0,
-                new QTableWidgetItem(QString("%1 [%2] %3").arg(icon, item.code, item.title)));
-            ui->tbw_recent_issues->setItem(row, 1, new QTableWidgetItem(item.description));
-
-            auto *btnView = new QPushButton("查看");
-            ui->tbw_recent_issues->setCellWidget(row, 2, btnView);
-        }
+        if (ui->ov_total_points) ui->ov_total_points->setText(QString::number(totalPoints));
+        if (ui->ov_matched)     ui->ov_matched->setText(QString::number(realPass));
+        if (ui->ov_unmatched)   ui->ov_unmatched->setText(QString::number(realErr + realWarn));
+        if (ui->ov_name_similar)  ui->ov_name_similar->setText("—");
+        if (ui->ov_name_suspect)  ui->ov_name_suspect->setText("—");
+        if (ui->ov_name_diff)     ui->ov_name_diff->setText("—");
     }
-
-    // 切换到校验总览页
-    ui->tab_vertify->setCurrentIndex(0);
 }
 
 void MainWindow::syncMasterInfoFromExcel()
