@@ -107,6 +107,8 @@ private:
     QVector<IEDInfo> loadIedList();
     void runValidateCheck();
     void syncMasterInfoFromExcel();
+    void updateOverviewUI();
+    void updateOverviewTop();
     void onFileTypeChanged();
     void slot_vertifyfile();
     void onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev);
