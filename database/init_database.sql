@@ -73,6 +73,14 @@ CREATE TABLE IF NOT EXISTS communication_config
 --------------------------------------------------------
 -- 工程文件（导入的文件拷贝到工程目录后的记录）
 --------------------------------------------------------
+CREATE TABLE IF NOT EXISTS project
+(
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    description  TEXT,
+    created_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS project_file
 (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,9 +116,11 @@ CREATE TABLE IF NOT EXISTS ied
 --------------------------------------------------------
 -- 点表（统一点模型）
 --------------------------------------------------------
-CREATE TABLE IF NOT EXISTS point
+CREATE TABLE IF NOT EXISTS scd_point
 (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    project_id          INTEGER NOT NULL,
     ied_id              INTEGER,
 
     -- 基本信息
@@ -128,22 +138,175 @@ CREATE TABLE IF NOT EXISTS point
     reference           TEXT,
     ied_name            TEXT,
 
-    -- 对点信息
-    ioa                 INTEGER,
-    rcd_point_name      TEXT,
-    master_point_no     INTEGER,
-    master_point_name   TEXT,
-
     -- 扩展信息
     remark              TEXT,
 
-    FOREIGN KEY(ied_id) REFERENCES ied(id) ON DELETE CASCADE
+    FOREIGN KEY(project_id)
+        REFERENCES project(id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY(ied_id)
+        REFERENCES ied(id)
+        ON DELETE CASCADE,
+
+    UNIQUE(project_id, reference)
 );
 
 --------------------------------------------------------
--- 索引
+-- RCD点表
 --------------------------------------------------------
-CREATE INDEX IF NOT EXISTS idx_point_ied       ON point(ied_id);
-CREATE INDEX IF NOT EXISTS idx_point_reference ON point(reference);
-CREATE INDEX IF NOT EXISTS idx_point_ioa       ON point(ioa);
-CREATE INDEX IF NOT EXISTS idx_point_type      ON point(point_type);
+CREATE TABLE IF NOT EXISTS rcd_point
+(
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    project_id          INTEGER NOT NULL,
+
+    ----------------------------------------------------
+    -- 点信息
+    ----------------------------------------------------
+
+    point_no            INTEGER,
+
+    point_type          INTEGER,
+
+    name                TEXT,
+
+    description         TEXT,
+
+    alias               TEXT,
+
+    ----------------------------------------------------
+    -- IEC61850引用
+    ----------------------------------------------------
+
+    reference           TEXT,
+
+    ----------------------------------------------------
+    -- RCD属性
+    ----------------------------------------------------
+
+    negative            INTEGER,
+
+    time_tag            INTEGER,
+
+    private_info        TEXT,
+
+    remark              TEXT,
+
+    FOREIGN KEY(project_id)
+        REFERENCES project(id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_rcd_project
+ON rcd_point(project_id);
+
+CREATE INDEX IF NOT EXISTS idx_rcd_reference
+ON rcd_point(reference);
+
+CREATE INDEX IF NOT EXISTS idx_rcd_point_no
+ON rcd_point(point_no);
+
+--------------------------------------------------------
+-- 主站点表
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS master_point
+(
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    project_id          INTEGER NOT NULL,
+
+    ----------------------------------------------------
+    -- 主站信息
+    ----------------------------------------------------
+
+    master_point_no     INTEGER NOT NULL,
+
+    name                TEXT,
+
+    description         TEXT,
+
+    point_type          INTEGER,
+
+    ----------------------------------------------------
+    -- IEC104
+    ----------------------------------------------------
+
+    ioa                 INTEGER,
+
+    asdu                INTEGER,
+
+    remark              TEXT,
+
+    FOREIGN KEY(project_id)
+        REFERENCES project(id)
+        ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_master_project
+ON master_point(project_id);
+
+CREATE INDEX IF NOT EXISTS idx_master_no
+ON master_point(master_point_no);
+
+CREATE INDEX IF NOT EXISTS idx_master_ioa
+ON master_point(ioa);
+
+--------------------------------------------------------
+-- 对点关系表
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS point_mapping
+(
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    project_id          INTEGER NOT NULL,
+
+    ----------------------------------------------------
+    -- 三方关联
+    ----------------------------------------------------
+
+    scd_point_id        INTEGER,
+
+    rcd_point_id        INTEGER,
+
+    master_point_id     INTEGER,
+
+    ----------------------------------------------------
+    -- 对点结果
+    ----------------------------------------------------
+
+    mapping_status      INTEGER DEFAULT 0,
+
+    similarity          REAL DEFAULT 0,
+
+    remark              TEXT,
+
+    FOREIGN KEY(project_id)
+        REFERENCES project(id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY(scd_point_id)
+        REFERENCES scd_point(id)
+        ON DELETE SET NULL,
+
+    FOREIGN KEY(rcd_point_id)
+        REFERENCES rcd_point(id)
+        ON DELETE SET NULL,
+
+    FOREIGN KEY(master_point_id)
+        REFERENCES master_point(id)
+        ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mapping_project
+ON point_mapping(project_id);
+
+CREATE INDEX IF NOT EXISTS idx_mapping_scd
+ON point_mapping(scd_point_id);
+
+CREATE INDEX IF NOT EXISTS idx_mapping_rcd
+ON point_mapping(rcd_point_id);
+
+CREATE INDEX IF NOT EXISTS idx_mapping_master
+ON point_mapping(master_point_id);
+
