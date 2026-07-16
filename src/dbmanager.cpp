@@ -743,12 +743,19 @@ bool DBManager::updatePointIoa(const QString &reference, int ioa,
     return true;
 }
 
-bool DBManager::updatePointIoaByPrefix(const QString &refPrefix, int ioa)
+bool DBManager::updatePointIoaByPrefix(const QString &refPrefix, int ioa,
+                                         const QString &rcdName)
 {
     if (refPrefix.isEmpty()) return false;
     QSqlQuery query(m_projectDb);
-    query.prepare("UPDATE point SET ioa = ? WHERE reference LIKE ?");
-    query.addBindValue(ioa);
+    if (rcdName.isEmpty()) {
+        query.prepare("UPDATE point SET ioa = ? WHERE reference LIKE ?");
+        query.addBindValue(ioa);
+    } else {
+        query.prepare("UPDATE point SET ioa = ?, rcd_point_name = ? WHERE reference LIKE ?");
+        query.addBindValue(ioa);
+        query.addBindValue(rcdName);
+    }
     query.addBindValue(refPrefix + "%");
 
     if (!query.exec()) {

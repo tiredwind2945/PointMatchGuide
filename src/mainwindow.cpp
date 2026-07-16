@@ -377,7 +377,7 @@ void MainWindow::initPage1()
                     // 策略 3: LIKE 前缀匹配（处理 SCD 与 RCD 的 DO/DA 拆分差异）
                     QString prefix = extractLikePrefix(ref);
                     if (!prefix.isEmpty() &&
-                        DBManager::instance().updatePointIoaByPrefix(prefix, ioa))
+                        DBManager::instance().updatePointIoaByPrefix(prefix, ioa, rcdName))
                         return true;
                     // 策略 4: 使用展开后的合并计算引用
                     for (const QString &fr : fallbackRefs) {
@@ -389,7 +389,7 @@ void MainWindow::initPage1()
                             return true;
                         QString fp = extractLikePrefix(fr);
                         if (!fp.isEmpty() &&
-                            DBManager::instance().updatePointIoaByPrefix(fp, ioa))
+                            DBManager::instance().updatePointIoaByPrefix(fp, ioa, rcdName))
                             return true;
                     }
                     return false;

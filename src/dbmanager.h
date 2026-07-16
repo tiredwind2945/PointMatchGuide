@@ -87,7 +87,8 @@ public:
 
     bool updatePointIoa(const QString &reference, int ioa,
                          const QString &rcdName = QString());
-    bool updatePointIoaByPrefix(const QString &refPrefix, int ioa);
+    bool updatePointIoaByPrefix(const QString &refPrefix, int ioa,
+                         const QString &rcdName = QString());
     bool updatePointMasterInfo(const QString &reference, int masterPointNo,
                                 const QString &masterPointName);
     bool updatePointMasterInfoByIoa(int ioa, int masterPointNo,
