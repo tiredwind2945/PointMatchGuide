@@ -16,5 +16,5 @@ namespace WISCOM::VAR
 
     inline const QStringList LBL_TABLEHEADERS_COHERENCE = QStringList()
         << "主站点号" << "主站点名称" << "类型" << "IOA" << "RCD点名"
-        << "SCD Reference" << "IED名称" << "校验结果";
+        << "RCD Reference" << "SCD Reference" << "IED名称" << "校验结果";
 }

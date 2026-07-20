@@ -929,35 +929,48 @@ void MainWindow::refreshDataVerifyTable(){
         }
     };
 
-    // 辅助：通过 RCD reference 查找 SCD 点
+    // ---- RCD ↔ SCD 引用匹配策略 ----
+    // 参考: src/docs/匹配策略.md
     auto findScdByRcdRef = [&](const QString &rcdRef) -> ScdPointRecord {
         ScdPointRecord empty;
+        if (rcdRef.isEmpty()) return empty;
+
         // 策略 1: 精确匹配
-        auto it = scdByRef.find(rcdRef);
-        if (it != scdByRef.end()) return it.value();
-        // 策略 2: 归一化匹配
-        QString norm = rcdRef;
+        {
+            auto it = scdByRef.find(rcdRef);
+            if (it != scdByRef.end()) return it.value();
+        }
+
+        // 策略 2: 归一化匹配 — 将第 3 个 $ 后的 $ 替换为 .
         if (rcdRef.contains('$') && rcdRef.count('$') > 3) {
             int pos = -1;
-            for (int i = 0; i < 3; ++i) pos = rcdRef.indexOf('$', pos + 1);
-            QString prefix = rcdRef.left(pos);
-            QString suffix = rcdRef.mid(pos + 1);
-            suffix.replace('$', '.');
-            norm = prefix + '$' + suffix;
+            for (int i = 0; i < 3; ++i)
+                pos = rcdRef.indexOf('$', pos + 1);
+            QString norm = rcdRef.left(pos) + '$'
+                         + rcdRef.mid(pos + 1).replace('$', '.');
             if (norm != rcdRef) {
-                it = scdByRef.find(norm);
+                auto it = scdByRef.find(norm);
                 if (it != scdByRef.end()) return it.value();
             }
         }
-        // 策略 3: 在内存中遍历 SCD 做前缀匹配
+
+        // 策略 3: 前缀匹配 — 遍历 SCD 用 startsWith
         if (rcdRef.contains('$')) {
             QStringList parts = rcdRef.split('$');
             if (parts.size() >= 3) {
-                QString basePrefix = parts[0] + '$' + parts[1] + '$' + parts[2];
-                for (auto i = scdByRef.constBegin(); i != scdByRef.constEnd(); ++i) {
-                    if (i.key().startsWith(basePrefix))
-                        return i.value();
+                // 3a: IED/LD$FC$DO.首子属性（精确）
+                if (parts.size() >= 4 && !parts[3].isEmpty()) {
+                    QString prefix = parts[0] + '$' + parts[1] + '$' + parts[2]
+                                     + '.' + parts[3];
+                    for (auto i = scdByRef.constBegin(); i != scdByRef.constEnd(); ++i)
+                        if (i.key().startsWith(prefix))
+                            return i.value();
                 }
+                // 3b: IED/LD$FC$DO（宽泛 — 可能误匹配同 DO 下其他子属性）
+                QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
+                for (auto i = scdByRef.constBegin(); i != scdByRef.constEnd(); ++i)
+                    if (i.key().startsWith(base))
+                        return i.value();
             }
         }
         return empty;
@@ -974,10 +987,16 @@ void MainWindow::refreshDataVerifyTable(){
         ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(typeToString(ptType)));
         ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(QString::number(rcd.pointNo)));
         ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(rcd.description));
-        auto *refItem = new QTableWidgetItem(scd.reference);
-        refItem->setToolTip(scd.reference);
-        ui->tbw_dataverify->setItem(row, 5, refItem);
-        ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(scd.iedName));
+        // Col 5: RCD Reference
+        auto *rcdRefItem = new QTableWidgetItem(rcd.reference);
+        rcdRefItem->setToolTip(rcd.reference);
+        ui->tbw_dataverify->setItem(row, 5, rcdRefItem);
+        // Col 6: SCD Reference
+        auto *scdRefItem = new QTableWidgetItem(scd.reference);
+        scdRefItem->setToolTip(scd.reference);
+        ui->tbw_dataverify->setItem(row, 6, scdRefItem);
+        // Col 7: IED名称
+        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(scd.iedName));
     };
 
     // 以主站点表为基准（按类型分开匹配）
@@ -1497,9 +1516,9 @@ void MainWindow::slot_dataverify(){
         else if (item.level == "Warning") fileWarn++;
     }
     int cohPass = 0, cohFail = 0;
-    if (ui->tbw_dataverify->columnCount() > 7) {
+    if (ui->tbw_dataverify->columnCount() > 8) {
         for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-            auto *si = ui->tbw_dataverify->item(r, 7);
+            auto *si = ui->tbw_dataverify->item(r, 8);
             if (!si) continue;
             QString s = si->text();
             if (s.startsWith("√")) cohPass++;
@@ -1519,7 +1538,7 @@ void MainWindow::updateCoherenceStats()
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         if (ui->tbw_dataverify->isRowHidden(row)) continue; // 只统计可见行
         auto *typeItem = ui->tbw_dataverify->item(row, 2);
-        auto *statusItem = ui->tbw_dataverify->item(row, 7);
+        auto *statusItem = ui->tbw_dataverify->item(row, 8);
         if (typeItem) {
             if (typeItem->text() == "遥信") yxCount++;
             else if (typeItem->text() == "遥测") ycCount++;
@@ -1548,8 +1567,8 @@ void MainWindow::slot_verifyCoherence()
     if (delegate)
         delegate->clearAlarm();
 
-    // 清空状态列 (Col 7)
-    int statusCol = 7;
+    // 清空状态列 (Col 8)
+    int statusCol = 8;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem(""));
         for(int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
@@ -1592,7 +1611,7 @@ void MainWindow::slot_verifyCoherence()
     for (int row = 0; row < ui->tbw_dataverify->rowCount() && row < mappings.size(); ++row) {
         const auto &m = mappings[row];
 
-        // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名  5=SCD Reference  6=IED名称  7=校验结果
+        // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名  5=RCD Reference  6=SCD Reference  7=IED名称  8=校验结果
         QString masterName = ui->tbw_dataverify->item(row, 1)
                              ? ui->tbw_dataverify->item(row, 1)->text() : "";
         QString ioa        = ui->tbw_dataverify->item(row, 3)
@@ -2402,7 +2421,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     refreshDataVerifyTable();
     // 清空校验结果列
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
-        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(""));
+        ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(""));
     updateCoherenceStats();
 
     // 若有文件丢失，弹窗提示
