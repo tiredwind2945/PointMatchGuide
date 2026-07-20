@@ -907,10 +907,12 @@ void MainWindow::refreshDataVerifyTable(){
         return;
     }
 
-    // 2. 建立索引：RCD pointNo → RcdPointRecord
-    QMap<int, RcdPointRecord> rcdByNo;
-    for (const auto &r : rcdPts)
-        rcdByNo[r.pointNo] = r;
+    // 2. 建立索引：RCD pointNo → RcdPointRecord（按类型分开）
+    QMap<int, RcdPointRecord> rcdByNo_yx, rcdByNo_yc;
+    for (const auto &r : rcdPts) {
+        if (r.pointType == 1) rcdByNo_yx[r.pointNo] = r;
+        else rcdByNo_yc[r.pointNo] = r;
+    }
 
     // 3. 建立索引：SCD reference → ScdPointRecord
     QMap<QString, ScdPointRecord> scdByRef;
@@ -947,14 +949,15 @@ void MainWindow::refreshDataVerifyTable(){
                 if (it != scdByRef.end()) return it.value();
             }
         }
-        // 策略 3: LIKE 前缀匹配
+        // 策略 3: 在内存中遍历 SCD 做前缀匹配
         if (rcdRef.contains('$')) {
             QStringList parts = rcdRef.split('$');
-            if (parts.size() >= 4) {
-                QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
-                if (!parts[3].isEmpty()) base += '.' + parts[3];
-                auto matched = DBManager::instance().loadScdPointsByRefPrefix(0, base);
-                if (!matched.isEmpty()) return matched.first();
+            if (parts.size() >= 3) {
+                QString basePrefix = parts[0] + '$' + parts[1] + '$' + parts[2];
+                for (auto i = scdByRef.constBegin(); i != scdByRef.constEnd(); ++i) {
+                    if (i.key().startsWith(basePrefix))
+                        return i.value();
+                }
             }
         }
         return empty;
@@ -977,10 +980,12 @@ void MainWindow::refreshDataVerifyTable(){
         ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(scd.iedName));
     };
 
-    // 以主站点表为基准
+    // 以主站点表为基准（按类型分开匹配）
     for (const auto &mp : masterPts) {
-        auto rcdIt = rcdByNo.find(mp.masterPointNo);
-        if (rcdIt == rcdByNo.end()) continue;
+        // 根据主站点类型选对应的 RCD 索引
+        auto &rcdMap = (mp.pointType == 1) ? rcdByNo_yx : rcdByNo_yc;
+        auto rcdIt = rcdMap.find(mp.masterPointNo);
+        if (rcdIt == rcdMap.end()) continue;
         auto scd = findScdByRcdRef(rcdIt->reference);
         addRow(mp.masterPointNo, mp.name, mp.pointType, rcdIt.value(), scd);
     }
