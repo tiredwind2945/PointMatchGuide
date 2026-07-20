@@ -114,7 +114,9 @@ void MainWindow::initUI()
 
         if(step == 2) {
             this->onFileTypeChanged();
-            // 左上/右上显示工程信息和文件状态（轻量），左下/右下以及一致性校验表等待点击"开始校验"
+            // 刷新一致性校验表格
+            refreshDataVerifyTable();
+            updateCoherenceStats();
             updateOverviewTop();
         }
         
@@ -180,8 +182,48 @@ void MainWindow::initPage1()
         m_selected_ExcelFile = copiedFile;
         ui->lbl_isimport_excel->setText("当前已导入");
         ui->lbl_isimport_excel->setToolTip(copiedFile);
-        // 若已导入 RCD（IOA 已填充），回写主站点表数据
-        syncMasterInfoFromExcel();
+        // 解析 Excel 写入 master_point 表，并建立与 RCD 的映射
+        if (!m_currentProjectDir.isEmpty()) {
+            if (m_currentProjectId <= 0) {
+                QSettings info(m_currentProjectDir + "/project_info.ini", QSettings::IniFormat);
+                m_currentProjectId = DBManager::instance().ensureProject(
+                    info.value("Info/name").toString(),
+                    info.value("Info/stationName").toString());
+            }
+            XlsxParser parser;
+            auto yxList = parser.parseFlexible(copiedFile, true);
+            auto ycList = parser.parseFlexible(copiedFile, false);
+
+            // 先清空旧主站点数据（保留已有的 RCD→SCD 映射）
+            DBManager::instance().deleteMasterPoints(m_currentProjectId);
+
+            int saved = 0;
+            for (const auto &p : yxList) {
+                int id = DBManager::instance().saveMasterPoint(
+                    m_currentProjectId, p.id, p.signalName, p.signalName, 1, p.id, 0);
+                if (id > 0) saved++;
+            }
+            for (const auto &p : ycList) {
+                int id = DBManager::instance().saveMasterPoint(
+                    m_currentProjectId, p.id, p.signalName, p.signalName, 2, p.id, 0);
+                if (id > 0) saved++;
+            }
+            qDebug() << "Master points saved:" << saved;
+
+            // 对比前几个 IOA 和 RCD pointNo
+            auto rcdAll = DBManager::instance().loadAllRcdPoints();
+            auto masterAll = DBManager::instance().loadMasterPoints(m_currentProjectId);
+            QStringList ioaSample, rcdSample;
+            for (int i = 0; i < 5 && i < masterAll.size(); ++i)
+                ioaSample << QString::number(masterAll[i].ioa);
+            for (int i = 0; i < 5 && i < rcdAll.size(); ++i)
+                rcdSample << QString::number(rcdAll[i].pointNo);
+            qDebug() << "IOA sample:" << ioaSample
+                     << "RCD pointNo sample:" << rcdSample;
+
+            int mapped = DBManager::instance().buildMasterToRcdMapping(m_currentProjectId);
+            qDebug() << "Master→RCD auto mapping:" << mapped;
+        }
         QMessageBox::information(this, "提示", "EXCEL文件导入成功！");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
@@ -267,7 +309,7 @@ void MainWindow::initPage1()
                 QMessageBox::Yes | QMessageBox::No);
             if (ret != QMessageBox::Yes)
                 return;
-            DBManager::instance().deleteAllIEDs();
+            DBManager::instance().clearAllProjectData();
             m_page61850->clearIEDTree();
         }
 
@@ -325,90 +367,48 @@ void MainWindow::initPage1()
         }
         m_selected_RCDFile = copiedFile;
 
-        // 解析 RCD 文件，将点号（IOA）回写到 Point 表
+        // 解析 RCD 文件，写入 rcd_point 表
         if (!m_currentProjectDir.isEmpty()) {
-            qDebug() << "Writing RCD IOA to Point table...";
+            if (m_currentProjectId <= 0) {
+                QSettings info(m_currentProjectDir + "/project_info.ini", QSettings::IniFormat);
+                m_currentProjectId = DBManager::instance().ensureProject(
+                    info.value("Info/name").toString(),
+                    info.value("Info/stationName").toString());
+            }
+            qDebug() << "Saving RCD points to database... projectId=" << m_currentProjectId;
             RcdParser rcdParser;
             if (rcdParser.parse(copiedFile)) {
-                // 将 RCD 引用格式转为 SCD 引用格式：
-                // RCD: ...$DO$SUB1$SUB2$SUB3  →  SCD: ...$DO$SUB1.SUB2.SUB3
-                auto normalizeRef = [](const QString &ref) -> QString {
-                    if (!ref.contains('$'))
-                        return ref;
-                    int dollarCount = ref.count('$');
-                    if (dollarCount <= 3)
-                        return ref;
-                    // 找到第 3 个 $（FC$DO 之后），其后的 $ 替换为 .
-                    int pos = -1;
-                    for (int i = 0; i < 3; ++i)
-                        pos = ref.indexOf('$', pos + 1);
-                    QString prefix = ref.left(pos);   // IED+LD/LN$FC$DO
-                    QString suffix = ref.mid(pos + 1); // SUB1$SUB2$SUB3...
-                    suffix.replace('$', '.');
-                    return prefix + '$' + suffix;
-                };
-                // 从 RCD 引用中提取 LIKE 前缀用于模糊匹配
-                // RCD: CT3501AMEAS/CBMMXU1$MX$A$phsA$cVal$mag$f
-                // SCD: CT3501AMEAS/CBMMXU1$MX$A.phsA$mag
-                // LIKE: CT3501AMEAS/CBMMXU1$MX$A.phsA%
-                auto extractLikePrefix = [](const QString &ref) -> QString {
-                    if (!ref.contains('$')) return {};
-                    QStringList parts = ref.split('$');
-                    if (parts.size() < 4) return {};
-                    // parts[0]=IED+LD/LN  parts[1]=FC  parts[2]=DO  parts[3]=首个子属性
-                    QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
-                    if (!parts[3].isEmpty())
-                        base += '.' + parts[3];
-                    return base;
-                };
-                // 对单个引用尝试多种匹配策略
-                auto updateIoa = [&](const QString &ref, int ioa,
-                                     const QStringList &fallbackRefs,
-                                     const QString &rcdName) -> bool {
-                    if (ref.isEmpty()) return false;
-                    // 策略 1: 直接匹配
-                    if (DBManager::instance().updatePointIoa(ref, ioa, rcdName))
-                        return true;
-                    // 策略 2: 归一化格式后匹配
-                    QString normalized = normalizeRef(ref);
-                    if (normalized != ref &&
-                        DBManager::instance().updatePointIoa(normalized, ioa, rcdName))
-                        return true;
-                    // 策略 3: LIKE 前缀匹配（处理 SCD 与 RCD 的 DO/DA 拆分差异）
-                    QString prefix = extractLikePrefix(ref);
-                    if (!prefix.isEmpty() &&
-                        DBManager::instance().updatePointIoaByPrefix(prefix, ioa, rcdName))
-                        return true;
-                    // 策略 4: 使用展开后的合并计算引用
-                    for (const QString &fr : fallbackRefs) {
-                        if (DBManager::instance().updatePointIoa(fr, ioa, rcdName))
-                            return true;
-                        QString fn = normalizeRef(fr);
-                        if (fn != fr &&
-                            DBManager::instance().updatePointIoa(fn, ioa, rcdName))
-                            return true;
-                        QString fp = extractLikePrefix(fr);
-                        if (!fp.isEmpty() &&
-                            DBManager::instance().updatePointIoaByPrefix(fp, ioa, rcdName))
-                            return true;
-                    }
-                    return false;
-                };
-                int matched = 0;
-                // 遥信
+                // 先清空旧 RCD 数据和映射
+                DBManager::instance().deletePointMappings(m_currentProjectId);
+                DBManager::instance().deleteRcdPoints(m_currentProjectId);
+
+                int saved = 0;
+                // 遥信 (type=1)
                 for (const YXInfo &yx : rcdParser.yxList()) {
-                    if (updateIoa(yx.reference, yx.yxNo, yx.mergedReferences, yx.des))
-                        matched++;
+                    int id = DBManager::instance().saveRcdPoint(
+                        m_currentProjectId,
+                        yx.yxNo, 1,
+                        yx.des, yx.des, yx.alias,
+                        yx.reference, yx.negative.toInt(),
+                        yx.timeTag, yx.priv);
+                    if (id > 0) saved++;
                 }
-                // 遥测
+                // 遥测 (type=2)
                 for (const YCInfo &yc : rcdParser.ycList()) {
-                    if (updateIoa(yc.reference, yc.ycNo, yc.mergedReferences, yc.des))
-                        matched++;
+                    int id = DBManager::instance().saveRcdPoint(
+                        m_currentProjectId,
+                        yc.ycNo, 2,
+                        yc.des, yc.des, yc.alias,
+                        yc.reference, 0,
+                        yc.timeTag, yc.priv);
+                    if (id > 0) saved++;
                 }
-                qDebug() << "RCD IOA matched:" << matched;
+                qDebug() << "RCD points saved:" << saved;
+
+                // 自动建立 RCD → SCD 映射
+                int mapped = DBManager::instance().buildRcdToScdMapping(m_currentProjectId);
+                qDebug() << "RCD→SCD auto mapping:" << mapped;
             }
-            // IOA 已填充，回写主站点表数据
-            syncMasterInfoFromExcel();
         }
 
         this->refreshSimuTable();
@@ -891,37 +891,31 @@ void MainWindow::refreshSimuTableYC(const QVariantList &ls_yc)
 void MainWindow::refreshDataVerifyTable(){
     ui->tbw_dataverify->setRowCount(0);
 
-    // 全量读取主站点表（Excel）作为对照组
-    if (!QFileInfo(m_selected_ExcelFile).isFile()) {
-        qDebug() << "No Excel file selected.";
+    if (!DBManager::instance().isProjectOpen() || m_currentProjectId <= 0) {
+        qDebug() << "No project open.";
         return;
     }
 
-    XlsxParser parser;
-    auto yxList = parser.parseFlexible(m_selected_ExcelFile, true);
-    auto ycList = parser.parseFlexible(m_selected_ExcelFile, false);
+    // 1. 加载原始数据
+    auto masterPts = DBManager::instance().loadAllMasterPoints();
+    auto rcdPts    = DBManager::instance().loadAllRcdPoints();
+    auto scdPts    = DBManager::instance().loadAllScdPoints();
+    // 修复：改用 loadAllMasterPoints
 
-    int totalExcel = yxList.size() + ycList.size();
-    if (totalExcel == 0) {
-        qDebug() << "No points found in Excel file.";
+    if (masterPts.isEmpty() && rcdPts.isEmpty()) {
+        qDebug() << "No master or RCD data.";
         return;
     }
 
-    // 加载 DB 点，按 ioa 建立索引，按类型分开（避免 YX 查到 YC 的点）
-    QMap<int, QVariantMap> dbByIoa_yx, dbByIoa_yc;
-    if (DBManager::instance().isProjectOpen()) {
-        auto allPoints = DBManager::instance().loadAllPoints();
-        for (const auto &pt : allPoints) {
-            int ioa = pt["ioa"].toInt();
-            if (ioa <= 0)
-                continue;
-            int type = pt["point_type"].toInt();
-            if (type == 1)
-                dbByIoa_yx[ioa] = pt;
-            else if (type == 2)
-                dbByIoa_yc[ioa] = pt;
-        }
-    }
+    // 2. 建立索引：RCD pointNo → RcdPointRecord
+    QMap<int, RcdPointRecord> rcdByNo;
+    for (const auto &r : rcdPts)
+        rcdByNo[r.pointNo] = r;
+
+    // 3. 建立索引：SCD reference → ScdPointRecord
+    QMap<QString, ScdPointRecord> scdByRef;
+    for (const auto &s : scdPts)
+        scdByRef[s.reference] = s;
 
     auto typeToString = [](int type) -> QString {
         switch (type) {
@@ -933,61 +927,70 @@ void MainWindow::refreshDataVerifyTable(){
         }
     };
 
-    auto addRows = [&](const QList<XlsxPointEx> &list, const QString &typeName,
-                       const QMap<int, QVariantMap> &dbMap) {
-        for (const auto &excelPt : list) {
-            int row = ui->tbw_dataverify->rowCount();
-            ui->tbw_dataverify->insertRow(row);
-
-            // Col 0: 主站点号（来自 Excel）
-            ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(
-                QString::number(excelPt.id)));
-
-            // Col 1: 主站点名称（来自 Excel）
-            ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(
-                excelPt.signalName));
-
-            // 按 ioa 匹配同类型的 DB 点
-            auto it = dbMap.find(excelPt.id);
-            if (it == dbMap.end())
-                continue;
-
-            const QVariantMap &dbPt = it.value();
-
-            // Col 2: 类型
-            ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(typeName));
-
-            // Col 3: IOA
-            int ioa = dbPt["ioa"].toInt();
-            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(
-                ioa > 0 ? QString::number(ioa) : ""));
-
-            // Col 4: RCD点名
-            ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(
-                dbPt["rcd_point_name"].toString()));
-
-            // Col 5: SCD Reference
-            QString ref = dbPt["reference"].toString();
-            auto *refItem = new QTableWidgetItem(ref);
-            refItem->setToolTip(ref);
-            ui->tbw_dataverify->setItem(row, 5, refItem);
-
-            // Col 6: IED名称
-            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(
-                dbPt["ied_name"].toString()));
+    // 辅助：通过 RCD reference 查找 SCD 点
+    auto findScdByRcdRef = [&](const QString &rcdRef) -> ScdPointRecord {
+        ScdPointRecord empty;
+        // 策略 1: 精确匹配
+        auto it = scdByRef.find(rcdRef);
+        if (it != scdByRef.end()) return it.value();
+        // 策略 2: 归一化匹配
+        QString norm = rcdRef;
+        if (rcdRef.contains('$') && rcdRef.count('$') > 3) {
+            int pos = -1;
+            for (int i = 0; i < 3; ++i) pos = rcdRef.indexOf('$', pos + 1);
+            QString prefix = rcdRef.left(pos);
+            QString suffix = rcdRef.mid(pos + 1);
+            suffix.replace('$', '.');
+            norm = prefix + '$' + suffix;
+            if (norm != rcdRef) {
+                it = scdByRef.find(norm);
+                if (it != scdByRef.end()) return it.value();
+            }
         }
+        // 策略 3: LIKE 前缀匹配
+        if (rcdRef.contains('$')) {
+            QStringList parts = rcdRef.split('$');
+            if (parts.size() >= 4) {
+                QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
+                if (!parts[3].isEmpty()) base += '.' + parts[3];
+                auto matched = DBManager::instance().loadScdPointsByRefPrefix(0, base);
+                if (!matched.isEmpty()) return matched.first();
+            }
+        }
+        return empty;
     };
 
-    addRows(yxList, "遥信", dbByIoa_yx);
-    addRows(ycList, "遥测", dbByIoa_yc);
+    // 填充一行
+    auto addRow = [&](int pointNo, const QString &pointName, int pointType,
+                       const RcdPointRecord &rcd, const ScdPointRecord &scd) {
+        int row = ui->tbw_dataverify->rowCount();
+        ui->tbw_dataverify->insertRow(row);
+        ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(QString::number(pointNo)));
+        ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(pointName));
+        int ptType = scd.pointType > 0 ? scd.pointType : pointType;
+        ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(typeToString(ptType)));
+        ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(QString::number(rcd.pointNo)));
+        ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(rcd.description));
+        auto *refItem = new QTableWidgetItem(scd.reference);
+        refItem->setToolTip(scd.reference);
+        ui->tbw_dataverify->setItem(row, 5, refItem);
+        ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(scd.iedName));
+    };
 
-    int yxCount = 0, ycCount = 0;
-    for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-        auto *typeItem = ui->tbw_dataverify->item(r, 2);
-        if (!typeItem) continue;
-        QString t = typeItem->text();
-        if (t == "遥信") yxCount++;
-        else if (t == "遥测") ycCount++;
+    // 以主站点表为基准
+    for (const auto &mp : masterPts) {
+        auto rcdIt = rcdByNo.find(mp.masterPointNo);
+        if (rcdIt == rcdByNo.end()) continue;
+        auto scd = findScdByRcdRef(rcdIt->reference);
+        addRow(mp.masterPointNo, mp.name, mp.pointType, rcdIt.value(), scd);
+    }
+
+    // 若无主站点数据，以 RCD 为基准
+    if (masterPts.isEmpty()) {
+        for (const auto &rp : rcdPts) {
+            auto scd = findScdByRcdRef(rp.reference);
+            addRow(rp.pointNo, rp.description, rp.pointType, rp, scd);
+        }
     }
 
     ui->tbw_dataverify->resizeColumnsToContents();
@@ -1540,7 +1543,7 @@ void MainWindow::slot_verifyCoherence()
     if (delegate)
         delegate->clearAlarm();
 
-    // 清空状态列 (Col 6)
+    // 清空状态列 (Col 7)
     int statusCol = 7;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem(""));
@@ -1551,19 +1554,12 @@ void MainWindow::slot_verifyCoherence()
         }
     }
 
-    // 若表格为空，尝试从已导入的文件刷新数据
+    // 若表格为空，尝试刷新
     if (ui->tbw_dataverify->rowCount() == 0) {
         refreshDataVerifyTable();
     }
     if (ui->tbw_dataverify->rowCount() == 0) {
         QMessageBox::warning(this, "提示", "表格为空，请先在「数据导入」页导入文件。");
-        return;
-    }
-
-    if(!QFileInfo(m_selected_ExcelFile).isFile() ||
-       !QFileInfo(m_selected_SCDFile).isFile() ||
-       !QFileInfo(m_selected_RCDFile).isFile()) {
-        QMessageBox::warning(this, "警告", "请先导入EXCEL、SCD和RCD文件！");
         return;
     }
 
@@ -1576,46 +1572,71 @@ void MainWindow::slot_verifyCoherence()
         return;
     }
 
-    // 辅助：安全获取单元格内容
-    auto cellText = [&](int row, int col) -> QString {
-        auto *it = ui->tbw_dataverify->item(row, col);
-        return it ? it->text() : QString();
-    };
-
     PowerDictManager::instance().load("./dict");
     PowerPointEnginePro::init();
 
     int passCount = 0, failCount = 0;
-    for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-        // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名  5=SCD Reference  6=IED名称  7=校验结果
-        QString masterName = cellText(row, 1);  // 主站点名称
-        QString ioa        = cellText(row, 3);  // IOA
-        QString rcdName    = cellText(row, 4);  // RCD点名
 
-        // 1. 有无 IOA
-        if (ioa.isEmpty()) {
-            ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("× 无对应点"));
-            delegate->addAlarmRow(row);
-            failCount++;
-            continue;
+    if (m_currentProjectId <= 0) {
+        QMessageBox::warning(this, "错误", "工程未打开");
+        return;
+    }
+
+    auto mappings = DBManager::instance().loadPointMappings(m_currentProjectId);
+
+    for (int row = 0; row < ui->tbw_dataverify->rowCount() && row < mappings.size(); ++row) {
+        const auto &m = mappings[row];
+
+        // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名  5=SCD Reference  6=IED名称  7=校验结果
+        QString masterName = ui->tbw_dataverify->item(row, 1)
+                             ? ui->tbw_dataverify->item(row, 1)->text() : "";
+        QString ioa        = ui->tbw_dataverify->item(row, 3)
+                             ? ui->tbw_dataverify->item(row, 3)->text() : "";
+        QString rcdName    = ui->tbw_dataverify->item(row, 4)
+                             ? ui->tbw_dataverify->item(row, 4)->text() : "";
+
+        QStringList errors;
+
+        // 1. 检查是否有 SCD 关联
+        if (m.scdPointId <= 0) {
+            errors << "无SCD对应点";
         }
 
-        // 2. 有 IOA，比对主站名称与 RCD 名称的相似度
-        double score = PowerPointEnginePro::match(masterName, rcdName);
-        if (score >= 0.2) {
+        // 2. 检查是否有 RCD 关联
+        if (m.rcdPointId <= 0) {
+            errors << "无RCD对应点";
+        }
+
+        // 3. 检查是否有主站关联
+        if (m.masterPointId <= 0) {
+            errors << "无主站点对应";
+        }
+
+        // 4. 是否有关联 IOA
+        if (ioa.isEmpty()) {
+            errors << "无对应IOA";
+        }
+
+        // 5. 主站名称与 RCD 名称相似度
+        if (!masterName.isEmpty() && !rcdName.isEmpty()) {
+            double score = PowerPointEnginePro::match(masterName, rcdName);
+            if (score < 0.2) {
+                errors << QString("名称不匹配(%1%)").arg(score * 100, 0, 'f', 0);
+            }
+        }
+
+        if (errors.isEmpty()) {
             ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("√ 匹配"));
             passCount++;
         } else {
             ui->tbw_dataverify->setItem(row, statusCol,
-                new QTableWidgetItem(QString("× 名称不匹配(%1%)").arg(score * 100, 0, 'f', 0)));
+                new QTableWidgetItem("× " + errors.join("; ")));
             delegate->addAlarmRow(row);
             failCount++;
         }
     }
 
     ui->tbw_dataverify->resizeColumnsToContents();
-
-    // 刷新统计
     updateCoherenceStats();
 }
 
@@ -1793,30 +1814,8 @@ void MainWindow::updateOverviewUI()
 
 void MainWindow::syncMasterInfoFromExcel()
 {
-    if (!DBManager::instance().isProjectOpen())
-        return;
-    if (m_selected_ExcelFile.isEmpty() || !QFile::exists(m_selected_ExcelFile))
-        return;
-
-    XlsxParser parser;
-    auto yxList = parser.parseFlexible(m_selected_ExcelFile, true);
-    auto ycList = parser.parseFlexible(m_selected_ExcelFile, false);
-
-    auto &db = DBManager::instance();
-    int updatedYx = 0, updatedYc = 0;
-
-    for (const auto &p : yxList) {
-        if (db.updatePointMasterInfoByIoa(p.id, p.id, p.signalName))
-            updatedYx++;
-    }
-    for (const auto &p : ycList) {
-        if (db.updatePointMasterInfoByIoa(p.id, p.id, p.signalName))
-            updatedYc++;
-    }
-
-    qDebug() << "[syncMasterInfoFromExcel] 遥信回写" << updatedYx
-             << "条，遥测回写" << updatedYc << "条，共"
-             << (updatedYx + updatedYc) << "条";
+    // 已废弃：主站点表导入逻辑移至 btn_importExcel 按钮处理器
+    // 保留空函数防止编译错误
 }
 
 void MainWindow::onFileTypeChanged()
@@ -2230,6 +2229,7 @@ void MainWindow::closeCurrentProject()
     qDebug() << "Closing project:" << m_currentProjectDir;
     DBManager::instance().closeProject();
     m_currentProjectDir.clear();
+    m_currentProjectId = 0;
     m_selected_SCDFile.clear();
     m_selected_RCDFile.clear();
     m_selected_CIMEFile.clear();
@@ -2304,6 +2304,9 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     QSettings info(projectDir + "/project_info.ini", QSettings::IniFormat);
     QString projName = info.value("Info/name").toString();
     QString stationName = info.value("Info/stationName").toString();
+
+    // 初始化 project ID
+    m_currentProjectId = DBManager::instance().ensureProject(projName, stationName);
 
     // 更新窗口标题
     QString title = "自动对点向导";
@@ -2382,8 +2385,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     loadFile(3 /* CIME */, "lbl_isimport_cime", m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, "lbl_isimport_excel", m_selected_ExcelFile);
 
-    // 主站点表数据回写 point 表
-    syncMasterInfoFromExcel();
+    // 重建所有映射（若对应文件存在）
+    if (m_currentProjectId > 0) {
+        if (!m_selected_RCDFile.isEmpty())
+            DBManager::instance().buildRcdToScdMapping(m_currentProjectId);
+        if (!m_selected_ExcelFile.isEmpty())
+            DBManager::instance().buildMasterToRcdMapping(m_currentProjectId);
+    }
 
     // 预刷新一致性校验表格
     refreshDataVerifyTable();
@@ -2583,6 +2591,20 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
         qDebug() << "=== DB write: selectedIedNames.size=" << selectedIedNames.size()
                  << "m_parsedIedData.size=" << m_parsedIedData.size();
 
+        // 确保 project ID 已初始化
+        if (m_currentProjectId <= 0 && !m_currentProjectDir.isEmpty()) {
+            QSettings info(m_currentProjectDir + "/project_info.ini", QSettings::IniFormat);
+            m_currentProjectId = DBManager::instance().ensureProject(
+                info.value("Info/name").toString(),
+                info.value("Info/stationName").toString());
+        }
+        if (m_currentProjectId <= 0) {
+            qWarning() << "Cannot save SCD points: no valid project ID";
+            progress->close();
+            thread->quit();
+            return;
+        }
+
         progress->setLabelText(QString("正在写入 IED 数据（共 %1 个 IED）...")
                                .arg(selectedIedNames.size()));
         progress->setMaximum(selectedIedNames.size());
@@ -2624,8 +2646,8 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
                 else if (pt.fc == "CO")  pointType = 3;
                 else if (pt.fc == "SP")  pointType = 4;
 
-                DBManager::instance().savePoint(
-                    iedId,
+                DBManager::instance().saveScdPoint(
+                    m_currentProjectId, iedId,
                     pt.doName, pt.desc, pointType, pt.fc,
                     pt.ldInst, pt.lnClass, pt.lnInst,
                     pt.doName, pt.daName, pt.reference,

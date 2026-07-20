@@ -95,6 +95,7 @@ private:
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
     QString m_currentProjectDir;
+    int m_currentProjectId = 0;
     QString m_importedSubstationDesc;
     QStringList m_importedManufacturers;
     QVector<ScdValidationItem> m_importedValidationItems;

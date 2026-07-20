@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS ied
 );
 
 --------------------------------------------------------
--- 点表（统一点模型）
+-- SCD点表
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS scd_point
 (
@@ -158,39 +158,22 @@ CREATE TABLE IF NOT EXISTS scd_point
 CREATE TABLE IF NOT EXISTS rcd_point
 (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-
     project_id          INTEGER NOT NULL,
 
-    ----------------------------------------------------
     -- 点信息
-    ----------------------------------------------------
-
     point_no            INTEGER,
-
     point_type          INTEGER,
-
     name                TEXT,
-
     description         TEXT,
-
     alias               TEXT,
 
-    ----------------------------------------------------
     -- IEC61850引用
-    ----------------------------------------------------
-
     reference           TEXT,
-
-    ----------------------------------------------------
+    
     -- RCD属性
-    ----------------------------------------------------
-
     negative            INTEGER,
-
     time_tag            INTEGER,
-
     private_info        TEXT,
-
     remark              TEXT,
 
     FOREIGN KEY(project_id)
@@ -213,29 +196,17 @@ ON rcd_point(point_no);
 CREATE TABLE IF NOT EXISTS master_point
 (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-
     project_id          INTEGER NOT NULL,
 
-    ----------------------------------------------------
     -- 主站信息
-    ----------------------------------------------------
-
     master_point_no     INTEGER NOT NULL,
-
     name                TEXT,
-
     description         TEXT,
-
     point_type          INTEGER,
 
-    ----------------------------------------------------
     -- IEC104
-    ----------------------------------------------------
-
     ioa                 INTEGER,
-
     asdu                INTEGER,
-
     remark              TEXT,
 
     FOREIGN KEY(project_id)
@@ -253,49 +224,59 @@ CREATE INDEX IF NOT EXISTS idx_master_ioa
 ON master_point(ioa);
 
 --------------------------------------------------------
+-- CIME数据表
+--------------------------------------------------------
+CREATE TABLE cime_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cime_type VARCHAR(64) NOT NULL,        -- CIME数据类型，如 "ACLineDot" (交流线路端点)
+    mrid VARCHAR(64) NOT NULL UNIQUE,      -- 物理全局唯一标识 (mRID)
+    name VARCHAR(128),                     -- 中文原名
+    path_name VARCHAR(255) NOT NULL,       -- 标准带路径全名 (如：国调.华新换流站/500kV.华渡5115线)
+    substation_id VARCHAR(64),             -- 厂站标识 (Substation mRID)
+    voltage_level_id VARCHAR(64),          -- 电压等级标识 (VoltageLevel mRID)
+    bay_id VARCHAR(64),                    -- 所属间隔标识 (Bay mRID)
+    
+    -- 对应量测项的配置或默认值
+    p_measure REAL,                        -- 有功量测默认值/实时值
+    q_measure REAL,                        -- 无功量测默认值/实时值
+    i_measure REAL,                        -- 电流量测默认值/实时值
+    
+    file_md5 VARCHAR(32) NOT NULL,         -- CIME文件版本MD5
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+--------------------------------------------------------
 -- 对点关系表
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS point_mapping
 (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-
     project_id          INTEGER NOT NULL,
 
-    ----------------------------------------------------
     -- 三方关联
-    ----------------------------------------------------
+    scd_point_id INTEGER,                 -- 关联 scd_point.id (二次侧SCD)
+    rcd_point_id INTEGER,                 -- 关联 rcd_point.id (转发RCD)
+    master_point_id INTEGER,              -- 关联 master_point.id (主站侧)
+    cime_record_id INTEGER,               -- 关联 cime_records.id (一次模型侧，可为空)
 
-    scd_point_id        INTEGER,
+    -- 映射元数据
+    similarity REAL DEFAULT 0.0,          
+    mapping_status VARCHAR(32) NOT NULL,  -- 'AUTO', 'MANUAL', 'UNMAPPED'
+    operator_name VARCHAR(64),            
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
-    rcd_point_id        INTEGER,
-
-    master_point_id     INTEGER,
-
-    ----------------------------------------------------
-    -- 对点结果
-    ----------------------------------------------------
-
-    mapping_status      INTEGER DEFAULT 0,
-
-    similarity          REAL DEFAULT 0,
-
-    remark              TEXT,
-
-    FOREIGN KEY(project_id)
-        REFERENCES project(id)
-        ON DELETE CASCADE,
-
-    FOREIGN KEY(scd_point_id)
-        REFERENCES scd_point(id)
-        ON DELETE SET NULL,
-
-    FOREIGN KEY(rcd_point_id)
-        REFERENCES rcd_point(id)
-        ON DELETE SET NULL,
-
-    FOREIGN KEY(master_point_id)
-        REFERENCES master_point(id)
-        ON DELETE SET NULL
+    -- 对点测试结果
+    check_status VARCHAR(32) DEFAULT 'UNTESTED', 
+    last_test_time TIMESTAMP,             
+    test_value_sent VARCHAR(64),          
+    test_value_recv VARCHAR(64),          
+    test_error REAL,                      
+    notes TEXT,                           
+    
+    FOREIGN KEY (scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,
+    FOREIGN KEY (rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,
+    FOREIGN KEY (master_point_id) REFERENCES master_point(id) ON DELETE CASCADE,
+    FOREIGN KEY (cime_record_id) REFERENCES cime_records(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_mapping_project

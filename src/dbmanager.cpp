@@ -273,6 +273,7 @@ void DBManager::closeProject()
         m_projectOpen = false;
     }
     m_projectDir.clear();
+    m_currentProjectId = 0;
 
     // 移除连接名，避免下次 addDatabase 冲突
     if (QSqlDatabase::connectionNames().contains("project_conn"))
@@ -283,6 +284,19 @@ void DBManager::createProjectTables()
 {
     QSqlQuery query(m_projectDb);
 
+    query.exec("PRAGMA foreign_keys = ON");
+
+    // ---- 工程 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS project ("
+        "  id           INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  name         TEXT NOT NULL,"
+        "  description  TEXT,"
+        "  created_at   DATETIME DEFAULT CURRENT_TIMESTAMP"
+        ")"
+    );
+
+    // ---- 通信配置 ----
     query.exec(
         "CREATE TABLE IF NOT EXISTS communication_config ("
         "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -301,6 +315,7 @@ void DBManager::createProjectTables()
         ")"
     );
 
+    // ---- 工程文件 ----
     query.exec(
         "CREATE TABLE IF NOT EXISTS project_file ("
         "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -317,6 +332,7 @@ void DBManager::createProjectTables()
         ")"
     );
 
+    // ---- IED ----
     query.exec(
         "CREATE TABLE IF NOT EXISTS ied ("
         "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -328,9 +344,11 @@ void DBManager::createProjectTables()
         ")"
     );
 
+    // ---- SCD 点表 ----
     query.exec(
-        "CREATE TABLE IF NOT EXISTS point ("
+        "CREATE TABLE IF NOT EXISTS scd_point ("
         "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id  INTEGER NOT NULL,"
         "  ied_id      INTEGER,"
         "  name        TEXT,"
         "  description TEXT,"
@@ -342,30 +360,107 @@ void DBManager::createProjectTables()
         "  do_name     TEXT,"
         "  da_name     TEXT,"
         "  reference   TEXT,"
-        "  ioa         INTEGER,"
-        "  rcd_point_name TEXT,"
-        "  master_point_no   INTEGER,"
-        "  master_point_name TEXT,"
         "  ied_name    TEXT,"
         "  remark      TEXT,"
-        "  FOREIGN KEY(ied_id) REFERENCES ied(id) ON DELETE CASCADE"
+        "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY(ied_id) REFERENCES ied(id) ON DELETE CASCADE,"
+        "  UNIQUE(project_id, reference)"
+        ")"
+    );
+    query.exec("CREATE INDEX IF NOT EXISTS idx_scd_ref ON scd_point(reference)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_scd_project ON scd_point(project_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_scd_ied ON scd_point(ied_id)");
+
+    // ---- RCD 点表 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS rcd_point ("
+        "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id  INTEGER NOT NULL,"
+        "  point_no    INTEGER,"
+        "  point_type  INTEGER,"
+        "  name        TEXT,"
+        "  description TEXT,"
+        "  alias       TEXT,"
+        "  reference   TEXT,"
+        "  negative    INTEGER,"
+        "  time_tag    INTEGER,"
+        "  private_info TEXT,"
+        "  remark      TEXT,"
+        "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE"
+        ")"
+    );
+    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_project ON rcd_point(project_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no)");
+
+    // ---- 主站点表 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS master_point ("
+        "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id      INTEGER NOT NULL,"
+        "  master_point_no INTEGER NOT NULL,"
+        "  name            TEXT,"
+        "  description     TEXT,"
+        "  point_type      INTEGER,"
+        "  ioa             INTEGER,"
+        "  asdu            INTEGER,"
+        "  remark          TEXT,"
+        "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE"
+        ")"
+    );
+    query.exec("CREATE INDEX IF NOT EXISTS idx_master_project ON master_point(project_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_master_no ON master_point(master_point_no)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_master_ioa ON master_point(ioa)");
+
+    // ---- CIME 数据 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS cime_records ("
+        "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  cime_type       VARCHAR(64) NOT NULL,"
+        "  mrid            VARCHAR(64) NOT NULL UNIQUE,"
+        "  name            VARCHAR(128),"
+        "  path_name       VARCHAR(255) NOT NULL,"
+        "  substation_id   VARCHAR(64),"
+        "  voltage_level_id VARCHAR(64),"
+        "  bay_id          VARCHAR(64),"
+        "  p_measure       REAL,"
+        "  q_measure       REAL,"
+        "  i_measure       REAL,"
+        "  file_md5        VARCHAR(32) NOT NULL,"
+        "  updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
         ")"
     );
 
-    // 索引
-    query.exec("CREATE INDEX IF NOT EXISTS idx_point_ied ON point(ied_id)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_point_reference ON point(reference)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_point_ioa ON point(ioa)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_point_type ON point(point_type)");
-
-    // ---- 迁移：为旧数据库补充新增列 ----
-    auto addColIfMissing = [&](const QString &colDef) {
-        if (!query.exec("ALTER TABLE point ADD COLUMN " + colDef)) {
-            // 列已存在时会失败，忽略即可
-        }
-    };
-    addColIfMissing("rcd_point_name TEXT");
-    addColIfMissing("ied_name TEXT");
+    // ---- 点映射 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS point_mapping ("
+        "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id      INTEGER NOT NULL,"
+        "  scd_point_id    INTEGER,"
+        "  rcd_point_id    INTEGER,"
+        "  master_point_id INTEGER,"
+        "  cime_record_id  INTEGER,"
+        "  similarity      REAL DEFAULT 0.0,"
+        "  mapping_status  VARCHAR(32) NOT NULL DEFAULT 'UNMAPPED',"
+        "  operator_name   VARCHAR(64),"
+        "  updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+        "  check_status    VARCHAR(32) DEFAULT 'UNTESTED',"
+        "  last_test_time  TIMESTAMP,"
+        "  test_value_sent VARCHAR(64),"
+        "  test_value_recv VARCHAR(64),"
+        "  test_error      REAL,"
+        "  notes           TEXT,"
+        "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY(scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY(master_point_id) REFERENCES master_point(id) ON DELETE SET NULL,"
+        "  FOREIGN KEY(cime_record_id) REFERENCES cime_records(id) ON DELETE SET NULL"
+        ")"
+    );
+    query.exec("CREATE INDEX IF NOT EXISTS idx_map_project ON point_mapping(project_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_map_scd ON point_mapping(scd_point_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id)");
 }
 
 
@@ -544,6 +639,45 @@ QVector<QVariantMap> DBManager::getProjectFiles(int fileType)
 }
 
 // ====================================================================
+// Project
+// ====================================================================
+
+int DBManager::ensureProject(const QString &name, const QString &desc)
+{
+    QSqlQuery query(m_projectDb);
+    query.exec("SELECT id FROM project LIMIT 1");
+    if (query.next()) {
+        m_currentProjectId = query.value(0).toInt();
+    } else {
+        query.prepare("INSERT INTO project (name, description) VALUES (?, ?)");
+        query.addBindValue(name);
+        query.addBindValue(desc);
+        if (!query.exec()) {
+            qWarning() << "Create project failed:" << query.lastError().text();
+            return -1;
+        }
+        m_currentProjectId = query.lastInsertId().toInt();
+    }
+
+    // 始终执行迁移：将旧数据（project_id=0/NULL）更新为正确的 project_id
+    auto fixProjectId = [&](const QString &table) {
+        QSqlQuery upd(m_projectDb);
+        upd.prepare(QString("UPDATE %1 SET project_id = ? WHERE project_id IS NULL OR project_id = 0").arg(table));
+        upd.addBindValue(m_currentProjectId);
+        int affected = 0;
+        if (upd.exec()) affected = upd.numRowsAffected();
+        if (affected > 0)
+            qDebug() << "Migrated" << affected << "rows in" << table;
+    };
+    fixProjectId("point_mapping");
+    fixProjectId("scd_point");
+    fixProjectId("rcd_point");
+    fixProjectId("master_point");
+
+    return m_currentProjectId;
+}
+
+// ====================================================================
 // ied 表操作
 // ====================================================================
 
@@ -583,44 +717,7 @@ void DBManager::deleteAllIEDs()
 }
 
 // ====================================================================
-// point 表操作
-// ====================================================================
-
-bool DBManager::savePoint(int iedId, const QString &name, const QString &description,
-                           int pointType, const QString &fc,
-                           const QString &ldInst, const QString &lnClass,
-                           const QString &lnInst, const QString &doName,
-                           const QString &daName, const QString &reference,
-                           const QString &iedName)
-{
-    QSqlQuery query(m_projectDb);
-    query.prepare(
-        "INSERT INTO point (ied_id, name, description, point_type, fc,"
-        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ied_name)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    );
-    query.addBindValue(iedId);
-    query.addBindValue(name);
-    query.addBindValue(description);
-    query.addBindValue(pointType);
-    query.addBindValue(fc);
-    query.addBindValue(ldInst);
-    query.addBindValue(lnClass);
-    query.addBindValue(lnInst);
-    query.addBindValue(doName);
-    query.addBindValue(daName);
-    query.addBindValue(reference);
-    query.addBindValue(iedName);
-
-    if (!query.exec()) {
-        qWarning() << "Save point failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
-}
-
-// ====================================================================
-// 查询方法
+// 查询方法（保留：兼容 IED 树展示）
 // ====================================================================
 
 QVector<QVariantMap> DBManager::loadIeds()
@@ -647,165 +744,834 @@ QVector<QVariantMap> DBManager::loadPointsByIed(int iedId)
     QVector<QVariantMap> result;
     QSqlQuery query(m_projectDb);
     query.prepare(
-        "SELECT id, ied_id, name, description, point_type, fc,"
-        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ioa,"
-        "  rcd_point_name, master_point_no, master_point_name, ied_name"
-        " FROM point WHERE ied_id = ? ORDER BY id"
+        "SELECT id, ied_id, project_id, name, description, point_type, fc,"
+        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ied_name"
+        " FROM scd_point WHERE ied_id = ? ORDER BY id"
     );
     query.addBindValue(iedId);
 
     while (query.next()) {
         QVariantMap pt;
-        pt["id"]              = query.value(0);
-        pt["ied_id"]          = query.value(1);
-        pt["name"]            = query.value(2);
-        pt["description"]     = query.value(3);
-        pt["point_type"]      = query.value(4);
-        pt["fc"]              = query.value(5);
-        pt["ld_inst"]         = query.value(6);
-        pt["ln_class"]        = query.value(7);
-        pt["ln_inst"]         = query.value(8);
-        pt["do_name"]         = query.value(9);
-        pt["da_name"]         = query.value(10);
-        pt["reference"]       = query.value(11);
-        pt["ioa"]             = query.value(12);
-        pt["rcd_point_name"]    = query.value(13);
-        pt["master_point_no"]   = query.value(14);
-        pt["master_point_name"] = query.value(15);
-        pt["ied_name"]          = query.value(16);
+        pt["id"]          = query.value(0);
+        pt["ied_id"]      = query.value(1);
+        pt["project_id"]  = query.value(2);
+        pt["name"]        = query.value(3);
+        pt["description"] = query.value(4);
+        pt["point_type"]  = query.value(5);
+        pt["fc"]          = query.value(6);
+        pt["ld_inst"]     = query.value(7);
+        pt["ln_class"]    = query.value(8);
+        pt["ln_inst"]     = query.value(9);
+        pt["do_name"]     = query.value(10);
+        pt["da_name"]     = query.value(11);
+        pt["reference"]   = query.value(12);
+        pt["ied_name"]    = query.value(13);
         result.append(pt);
     }
     return result;
 }
 
-QVector<QVariantMap> DBManager::loadAllPoints()
+// ====================================================================
+// SCD Point CRUD
+// ====================================================================
+
+int DBManager::saveScdPoint(int projectId, int iedId,
+                             const QString &name, const QString &description,
+                             int pointType, const QString &fc,
+                             const QString &ldInst, const QString &lnClass,
+                             const QString &lnInst, const QString &doName,
+                             const QString &daName, const QString &reference,
+                             const QString &iedName)
 {
-    QVector<QVariantMap> result;
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "INSERT OR IGNORE INTO scd_point "
+        "  (project_id, ied_id, name, description, point_type, fc,"
+        "   ld_inst, ln_class, ln_inst, do_name, da_name, reference, ied_name)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(iedId);
+    query.addBindValue(name);
+    query.addBindValue(description);
+    query.addBindValue(pointType);
+    query.addBindValue(fc);
+    query.addBindValue(ldInst);
+    query.addBindValue(lnClass);
+    query.addBindValue(lnInst);
+    query.addBindValue(doName);
+    query.addBindValue(daName);
+    query.addBindValue(reference);
+    query.addBindValue(iedName);
+
+    if (!query.exec()) {
+        QString err = query.lastError().text();
+        qWarning() << "Save scd_point failed:" << err
+                   << "projectId=" << projectId << "ref=" << reference;
+        return -1;
+    }
+
+    int id = query.lastInsertId().toInt();
+    if (id == 0) {
+        // INSERT OR IGNORE 可能未插入（重复 reference），查一下已有 ID
+        query.prepare("SELECT id FROM scd_point WHERE project_id = ? AND reference = ?");
+        query.addBindValue(projectId);
+        query.addBindValue(reference);
+        if (query.exec() && query.next())
+            id = query.value(0).toInt();
+    }
+    return id;
+}
+
+QVector<ScdPointRecord> DBManager::loadScdPoints(int projectId)
+{
+    QVector<ScdPointRecord> result;
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "SELECT s.id, s.project_id, s.ied_id, s.name, s.description,"
+        "  s.point_type, s.fc, s.ld_inst, s.ln_class, s.ln_inst,"
+        "  s.do_name, s.da_name, s.reference, s.ied_name, s.remark"
+        " FROM scd_point s WHERE s.project_id = ? ORDER BY s.id"
+    );
+    query.addBindValue(projectId);
+
+    while (query.next()) {
+        ScdPointRecord r;
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.iedId       = query.value(2).toInt();
+        r.name        = query.value(3).toString();
+        r.description = query.value(4).toString();
+        r.pointType   = query.value(5).toInt();
+        r.fc          = query.value(6).toString();
+        r.ldInst      = query.value(7).toString();
+        r.lnClass     = query.value(8).toString();
+        r.lnInst      = query.value(9).toString();
+        r.doName      = query.value(10).toString();
+        r.daName      = query.value(11).toString();
+        r.reference   = query.value(12).toString();
+        r.iedName     = query.value(13).toString();
+        r.remark      = query.value(14).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+QVector<ScdPointRecord> DBManager::loadAllScdPoints()
+{
+    QVector<ScdPointRecord> result;
     QSqlQuery query(m_projectDb);
     query.exec(
-        "SELECT id, ied_id, name, description, point_type, fc,"
-        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ioa,"
-        "  rcd_point_name, master_point_no, master_point_name, ied_name"
-        " FROM point ORDER BY id"
+        "SELECT s.id, s.project_id, s.ied_id, s.name, s.description,"
+        "  s.point_type, s.fc, s.ld_inst, s.ln_class, s.ln_inst,"
+        "  s.do_name, s.da_name, s.reference, s.ied_name, s.remark"
+        " FROM scd_point s ORDER BY s.id"
     );
 
     while (query.next()) {
-        QVariantMap pt;
-        pt["id"]              = query.value(0);
-        pt["ied_id"]          = query.value(1);
-        pt["name"]            = query.value(2);
-        pt["description"]     = query.value(3);
-        pt["point_type"]      = query.value(4);
-        pt["fc"]              = query.value(5);
-        pt["ld_inst"]         = query.value(6);
-        pt["ln_class"]        = query.value(7);
-        pt["ln_inst"]         = query.value(8);
-        pt["do_name"]         = query.value(9);
-        pt["da_name"]         = query.value(10);
-        pt["reference"]       = query.value(11);
-        pt["ioa"]             = query.value(12);
-        pt["rcd_point_name"]    = query.value(13);
-        pt["master_point_no"]   = query.value(14);
-        pt["master_point_name"] = query.value(15);
-        pt["ied_name"]          = query.value(16);
-        result.append(pt);
+        ScdPointRecord r;
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.iedId       = query.value(2).toInt();
+        r.name        = query.value(3).toString();
+        r.description = query.value(4).toString();
+        r.pointType   = query.value(5).toInt();
+        r.fc          = query.value(6).toString();
+        r.ldInst      = query.value(7).toString();
+        r.lnClass     = query.value(8).toString();
+        r.lnInst      = query.value(9).toString();
+        r.doName      = query.value(10).toString();
+        r.daName      = query.value(11).toString();
+        r.reference   = query.value(12).toString();
+        r.iedName     = query.value(13).toString();
+        r.remark      = query.value(14).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+QVector<ScdPointRecord> DBManager::loadScdPointsByIed(int projectId, int iedId)
+{
+    QVector<ScdPointRecord> result;
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "SELECT s.id, s.project_id, s.ied_id, s.name, s.description,"
+        "  s.point_type, s.fc, s.ld_inst, s.ln_class, s.ln_inst,"
+        "  s.do_name, s.da_name, s.reference, s.ied_name, s.remark"
+        " FROM scd_point s WHERE s.project_id = ? AND s.ied_id = ? ORDER BY s.id"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(iedId);
+
+    while (query.next()) {
+        ScdPointRecord r;
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.iedId       = query.value(2).toInt();
+        r.name        = query.value(3).toString();
+        r.description = query.value(4).toString();
+        r.pointType   = query.value(5).toInt();
+        r.fc          = query.value(6).toString();
+        r.ldInst      = query.value(7).toString();
+        r.lnClass     = query.value(8).toString();
+        r.lnInst      = query.value(9).toString();
+        r.doName      = query.value(10).toString();
+        r.daName      = query.value(11).toString();
+        r.reference   = query.value(12).toString();
+        r.iedName     = query.value(13).toString();
+        r.remark      = query.value(14).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+ScdPointRecord DBManager::loadScdPointByRef(int projectId, const QString &reference)
+{
+    ScdPointRecord r;
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "SELECT s.id, s.project_id, s.ied_id, s.name, s.description,"
+        "  s.point_type, s.fc, s.ld_inst, s.ln_class, s.ln_inst,"
+        "  s.do_name, s.da_name, s.reference, s.ied_name, s.remark"
+        " FROM scd_point s WHERE s.project_id = ? AND s.reference = ?"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(reference);
+
+    if (query.exec() && query.next()) {
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.iedId       = query.value(2).toInt();
+        r.name        = query.value(3).toString();
+        r.description = query.value(4).toString();
+        r.pointType   = query.value(5).toInt();
+        r.fc          = query.value(6).toString();
+        r.ldInst      = query.value(7).toString();
+        r.lnClass     = query.value(8).toString();
+        r.lnInst      = query.value(9).toString();
+        r.doName      = query.value(10).toString();
+        r.daName      = query.value(11).toString();
+        r.reference   = query.value(12).toString();
+        r.iedName     = query.value(13).toString();
+        r.remark      = query.value(14).toString();
+    }
+    return r;
+}
+
+QVector<ScdPointRecord> DBManager::loadScdPointsByRefPrefix(int /*projectId*/, const QString &refPrefix)
+{
+    QVector<ScdPointRecord> result;
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "SELECT s.id, s.project_id, s.ied_id, s.name, s.description,"
+        "  s.point_type, s.fc, s.ld_inst, s.ln_class, s.ln_inst,"
+        "  s.do_name, s.da_name, s.reference, s.ied_name, s.remark"
+        " FROM scd_point s WHERE s.reference LIKE ?"
+        " ORDER BY s.id"
+    );
+    query.addBindValue(refPrefix + "%");
+
+    while (query.next()) {
+        ScdPointRecord r;
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.iedId       = query.value(2).toInt();
+        r.name        = query.value(3).toString();
+        r.description = query.value(4).toString();
+        r.pointType   = query.value(5).toInt();
+        r.fc          = query.value(6).toString();
+        r.ldInst      = query.value(7).toString();
+        r.lnClass     = query.value(8).toString();
+        r.lnInst      = query.value(9).toString();
+        r.doName      = query.value(10).toString();
+        r.daName      = query.value(11).toString();
+        r.reference   = query.value(12).toString();
+        r.iedName     = query.value(13).toString();
+        r.remark      = query.value(14).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+void DBManager::deleteScdPoints(int projectId)
+{
+    QSqlQuery query(m_projectDb);
+    query.prepare("DELETE FROM scd_point WHERE project_id = ?");
+    query.addBindValue(projectId);
+    query.exec();
+}
+
+// ====================================================================
+// RCD Point CRUD
+// ====================================================================
+
+int DBManager::saveRcdPoint(int projectId,
+                             int pointNo, int pointType,
+                             const QString &name, const QString &description,
+                             const QString &alias, const QString &reference,
+                             int negative, bool timeTag,
+                             const QString &privateInfo)
+{
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "INSERT INTO rcd_point "
+        "  (project_id, point_no, point_type, name, description, alias,"
+        "   reference, negative, time_tag, private_info)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(pointNo);
+    query.addBindValue(pointType);
+    query.addBindValue(name);
+    query.addBindValue(description);
+    query.addBindValue(alias);
+    query.addBindValue(reference);
+    query.addBindValue(negative);
+    query.addBindValue(timeTag ? 1 : 0);
+    query.addBindValue(privateInfo);
+
+    if (!query.exec()) {
+        QString err = query.lastError().text();
+        qWarning() << "Save rcd_point failed:" << err
+                   << "projectId=" << projectId << "pointNo=" << pointNo;
+        return -1;
+    }
+    return query.lastInsertId().toInt();
+}
+
+QVector<RcdPointRecord> DBManager::loadRcdPoints(int projectId)
+{
+    QVector<RcdPointRecord> result;
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "SELECT id, project_id, point_no, point_type, name, description,"
+        "  alias, reference, negative, time_tag, private_info, remark"
+        " FROM rcd_point WHERE project_id = ? ORDER BY point_no"
+    );
+    query.addBindValue(projectId);
+
+    while (query.next()) {
+        RcdPointRecord r;
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.pointNo     = query.value(2).toInt();
+        r.pointType   = query.value(3).toInt();
+        r.name        = query.value(4).toString();
+        r.description = query.value(5).toString();
+        r.alias       = query.value(6).toString();
+        r.reference   = query.value(7).toString();
+        r.negative    = query.value(8).toInt();
+        r.timeTag     = query.value(9).toInt() != 0;
+        r.privateInfo = query.value(10).toString();
+        r.remark      = query.value(11).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+QVector<RcdPointRecord> DBManager::loadAllRcdPoints()
+{
+    QVector<RcdPointRecord> result;
+    QSqlQuery query(m_projectDb);
+    query.exec(
+        "SELECT id, project_id, point_no, point_type, name, description,"
+        "  alias, reference, negative, time_tag, private_info, remark"
+        " FROM rcd_point ORDER BY point_no"
+    );
+
+    while (query.next()) {
+        RcdPointRecord r;
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.pointNo     = query.value(2).toInt();
+        r.pointType   = query.value(3).toInt();
+        r.name        = query.value(4).toString();
+        r.description = query.value(5).toString();
+        r.alias       = query.value(6).toString();
+        r.reference   = query.value(7).toString();
+        r.negative    = query.value(8).toInt();
+        r.timeTag     = query.value(9).toInt() != 0;
+        r.privateInfo = query.value(10).toString();
+        r.remark      = query.value(11).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+RcdPointRecord DBManager::loadRcdPointByPointNo(int projectId, int pointNo)
+{
+    RcdPointRecord r;
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "SELECT id, project_id, point_no, point_type, name, description,"
+        "  alias, reference, negative, time_tag, private_info, remark"
+        " FROM rcd_point WHERE project_id = ? AND point_no = ?"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(pointNo);
+
+    if (query.exec() && query.next()) {
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.pointNo     = query.value(2).toInt();
+        r.pointType   = query.value(3).toInt();
+        r.name        = query.value(4).toString();
+        r.description = query.value(5).toString();
+        r.alias       = query.value(6).toString();
+        r.reference   = query.value(7).toString();
+        r.negative    = query.value(8).toInt();
+        r.timeTag     = query.value(9).toInt() != 0;
+        r.privateInfo = query.value(10).toString();
+        r.remark      = query.value(11).toString();
+    }
+    return r;
+}
+
+void DBManager::deleteRcdPoints(int /*projectId*/)
+{
+    QSqlQuery q(m_projectDb);
+    q.exec("DELETE FROM rcd_point");
+    q.exec("DELETE FROM sqlite_sequence WHERE name='rcd_point'");
+}
+
+// ====================================================================
+// Master Point CRUD
+// ====================================================================
+
+int DBManager::saveMasterPoint(int projectId,
+                                int masterPointNo, const QString &name,
+                                const QString &description, int pointType,
+                                int ioa, int asdu)
+{
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "INSERT INTO master_point "
+        "  (project_id, master_point_no, name, description, point_type, ioa, asdu)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(masterPointNo);
+    query.addBindValue(name);
+    query.addBindValue(description);
+    query.addBindValue(pointType);
+    query.addBindValue(ioa);
+    query.addBindValue(asdu);
+
+    if (!query.exec()) {
+        qWarning() << "Save master_point failed:" << query.lastError().text();
+        return -1;
+    }
+    return query.lastInsertId().toInt();
+}
+
+QVector<MasterPointRecord> DBManager::loadMasterPoints(int /*projectId*/)
+{
+    QVector<MasterPointRecord> result;
+    QSqlQuery query(m_projectDb);
+    query.exec(
+        "SELECT id, project_id, master_point_no, name, description,"
+        "  point_type, ioa, asdu, remark"
+        " FROM master_point ORDER BY master_point_no"
+    );
+
+    while (query.next()) {
+        MasterPointRecord r;
+        r.id            = query.value(0).toInt();
+        r.projectId     = query.value(1).toInt();
+        r.masterPointNo = query.value(2).toInt();
+        r.name          = query.value(3).toString();
+        r.description   = query.value(4).toString();
+        r.pointType     = query.value(5).toInt();
+        r.ioa           = query.value(6).toInt();
+        r.asdu          = query.value(7).toInt();
+        r.remark        = query.value(8).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+QVector<MasterPointRecord> DBManager::loadAllMasterPoints()
+{
+    QVector<MasterPointRecord> result;
+    QSqlQuery query(m_projectDb);
+    query.exec(
+        "SELECT id, project_id, master_point_no, name, description,"
+        "  point_type, ioa, asdu, remark"
+        " FROM master_point ORDER BY master_point_no"
+    );
+
+    while (query.next()) {
+        MasterPointRecord r;
+        r.id            = query.value(0).toInt();
+        r.projectId     = query.value(1).toInt();
+        r.masterPointNo = query.value(2).toInt();
+        r.name          = query.value(3).toString();
+        r.description   = query.value(4).toString();
+        r.pointType     = query.value(5).toInt();
+        r.ioa           = query.value(6).toInt();
+        r.asdu          = query.value(7).toInt();
+        r.remark        = query.value(8).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+MasterPointRecord DBManager::loadMasterPointByIoa(int projectId, int ioa)
+{
+    MasterPointRecord r;
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "SELECT id, project_id, master_point_no, name, description,"
+        "  point_type, ioa, asdu, remark"
+        " FROM master_point WHERE project_id = ? AND ioa = ?"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(ioa);
+
+    if (query.exec() && query.next()) {
+        r.id            = query.value(0).toInt();
+        r.projectId     = query.value(1).toInt();
+        r.masterPointNo = query.value(2).toInt();
+        r.name          = query.value(3).toString();
+        r.description   = query.value(4).toString();
+        r.pointType     = query.value(5).toInt();
+        r.ioa           = query.value(6).toInt();
+        r.asdu          = query.value(7).toInt();
+        r.remark        = query.value(8).toString();
+    }
+    return r;
+}
+
+void DBManager::deleteMasterPoints(int /*projectId*/)
+{
+    QSqlQuery q(m_projectDb);
+    q.exec("DELETE FROM master_point");
+    q.exec("DELETE FROM sqlite_sequence WHERE name='master_point'");
+}
+
+// ====================================================================
+// CIME Records CRUD
+// ====================================================================
+
+int DBManager::saveCimeRecord(const QString &cimeType, const QString &mrid,
+                               const QString &name, const QString &pathName,
+                               const QString &substationId, const QString &voltageLevelId,
+                               const QString &bayId, const QString &fileMd5)
+{
+    QSqlQuery query(m_projectDb);
+    query.prepare(
+        "INSERT OR REPLACE INTO cime_records "
+        "  (cime_type, mrid, name, path_name, substation_id, voltage_level_id,"
+        "   bay_id, file_md5, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+    );
+    query.addBindValue(cimeType);
+    query.addBindValue(mrid);
+    query.addBindValue(name);
+    query.addBindValue(pathName);
+    query.addBindValue(substationId);
+    query.addBindValue(voltageLevelId);
+    query.addBindValue(bayId);
+    query.addBindValue(fileMd5);
+
+    if (!query.exec()) {
+        qWarning() << "Save cime_record failed:" << query.lastError().text();
+        return -1;
+    }
+    return query.lastInsertId().toInt();
+}
+
+QVector<CimeRecord> DBManager::loadCimeRecords(const QString &fileMd5)
+{
+    QVector<CimeRecord> result;
+    QSqlQuery query(m_projectDb);
+    QString sql = "SELECT id, cime_type, mrid, name, path_name, substation_id,"
+                  "  voltage_level_id, bay_id, p_measure, q_measure, i_measure,"
+                  "  file_md5, updated_at FROM cime_records";
+    if (!fileMd5.isEmpty())
+        sql += " WHERE file_md5 = ?";
+    sql += " ORDER BY name";
+
+    query.prepare(sql);
+    if (!fileMd5.isEmpty())
+        query.addBindValue(fileMd5);
+
+    while (query.next()) {
+        CimeRecord r;
+        r.id              = query.value(0).toInt();
+        r.cimeType        = query.value(1).toString();
+        r.mrid            = query.value(2).toString();
+        r.name            = query.value(3).toString();
+        r.pathName        = query.value(4).toString();
+        r.substationId    = query.value(5).toString();
+        r.voltageLevelId  = query.value(6).toString();
+        r.bayId           = query.value(7).toString();
+        r.pMeasure        = query.value(8).toDouble();
+        r.qMeasure        = query.value(9).toDouble();
+        r.iMeasure        = query.value(10).toDouble();
+        r.fileMd5         = query.value(11).toString();
+        r.updatedAt       = query.value(12).toString();
+        result.append(r);
     }
     return result;
 }
 
 // ====================================================================
-// 点表更新方法
+// Point Mapping CRUD
 // ====================================================================
 
-bool DBManager::updatePointIoa(const QString &reference, int ioa,
-                                const QString &rcdName)
+int DBManager::savePointMapping(int projectId,
+                                 int scdPointId, int rcdPointId,
+                                 int masterPointId, int cimeRecordId,
+                                 double similarity, const QString &mappingStatus)
 {
+    // 检查是否已存在（相同三元组，NULL 字段用 IS NULL 匹配）
+    QSqlQuery check(m_projectDb);
+    QString checkSql = "SELECT id FROM point_mapping WHERE project_id = ?"
+                       "  AND scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?";
+    check.prepare(checkSql);
+    check.addBindValue(projectId);
+    check.addBindValue(scdPointId > 0 ? scdPointId : QVariant());
+    check.addBindValue(rcdPointId > 0 ? rcdPointId : QVariant());
+    check.addBindValue(masterPointId > 0 ? masterPointId : QVariant());
+    if (check.exec() && check.next())
+        return check.value(0).toInt();  // 已存在
+
     QSqlQuery query(m_projectDb);
-    if (rcdName.isEmpty()) {
-        query.prepare("UPDATE point SET ioa = ? WHERE reference = ?");
-        query.addBindValue(ioa);
-        query.addBindValue(reference);
-    } else {
-        query.prepare("UPDATE point SET ioa = ?, rcd_point_name = ? WHERE reference = ?");
-        query.addBindValue(ioa);
-        query.addBindValue(rcdName);
-        query.addBindValue(reference);
-    }
+    query.prepare(
+        "INSERT INTO point_mapping "
+        "  (project_id, scd_point_id, rcd_point_id, master_point_id,"
+        "   cime_record_id, similarity, mapping_status)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(scdPointId > 0 ? scdPointId : QVariant());
+    query.addBindValue(rcdPointId > 0 ? rcdPointId : QVariant());
+    query.addBindValue(masterPointId > 0 ? masterPointId : QVariant());
+    query.addBindValue(cimeRecordId > 0 ? cimeRecordId : QVariant());
+    query.addBindValue(similarity);
+    query.addBindValue(mappingStatus);
 
     if (!query.exec()) {
-        qWarning() << "Update point IOA failed:" << query.lastError().text();
-        return false;
+        qWarning() << "Save point_mapping failed:" << query.lastError().text();
+        return -1;
     }
-    if (query.numRowsAffected() == 0) {
-        qWarning() << "Update point IOA: no row matched for reference:" << reference;
-        return false;
-    }
-    return true;
+    return query.lastInsertId().toInt();
 }
 
-bool DBManager::updatePointIoaByPrefix(const QString &refPrefix, int ioa,
-                                         const QString &rcdName)
+QVector<PointMappingRecord> DBManager::loadPointMappings(int projectId)
 {
-    if (refPrefix.isEmpty()) return false;
+    QVector<PointMappingRecord> result;
     QSqlQuery query(m_projectDb);
-    if (rcdName.isEmpty()) {
-        query.prepare("UPDATE point SET ioa = ? WHERE reference LIKE ?");
-        query.addBindValue(ioa);
-    } else {
-        query.prepare("UPDATE point SET ioa = ?, rcd_point_name = ? WHERE reference LIKE ?");
-        query.addBindValue(ioa);
-        query.addBindValue(rcdName);
-    }
-    query.addBindValue(refPrefix + "%");
+    query.prepare(
+        "SELECT m.id, m.project_id,"
+        "  m.scd_point_id, m.rcd_point_id, m.master_point_id, m.cime_record_id,"
+        "  m.similarity, m.mapping_status, m.operator_name, m.updated_at,"
+        "  m.check_status, m.last_test_time, m.test_value_sent, m.test_value_recv,"
+        "  m.test_error, m.notes,"
+        "  s.reference AS scd_ref, s.name AS scd_name, s.point_type AS scd_type,"
+        "  r.description AS rcd_name, r.point_no AS rcd_no,"
+        "  mp.name AS master_name, mp.master_point_no AS master_no,"
+        "  s.ied_name"
+        " FROM point_mapping m"
+        " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
+        " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
+        " LEFT JOIN master_point mp ON m.master_point_id = mp.id"
+        " WHERE m.project_id = ?"
+        " ORDER BY COALESCE(mp.master_point_no, r.point_no, s.id)"
+    );
+    query.addBindValue(projectId);
 
-    if (!query.exec()) {
-        qWarning() << "Update point IOA by prefix failed:" << query.lastError().text();
-        return false;
+    while (query.next()) {
+        PointMappingRecord r;
+        r.id             = query.value(0).toInt();
+        r.projectId      = query.value(1).toInt();
+        r.scdPointId     = query.value(2).toInt();
+        r.rcdPointId     = query.value(3).toInt();
+        r.masterPointId  = query.value(4).toInt();
+        r.cimeRecordId   = query.value(5).toInt();
+        r.similarity     = query.value(6).toDouble();
+        r.mappingStatus  = query.value(7).toString();
+        r.operatorName   = query.value(8).toString();
+        r.updatedAt      = query.value(9).toString();
+        r.checkStatus    = query.value(10).toString();
+        r.lastTestTime   = query.value(11).toString();
+        r.testValueSent  = query.value(12).toString();
+        r.testValueRecv  = query.value(13).toString();
+        r.testError      = query.value(14).toDouble();
+        r.notes          = query.value(15).toString();
+        // JOIN 填充的展示信息
+        r.scdReference   = query.value(16).toString();
+        r.scdPointName   = query.value(17).toString();
+        r.scdPointType   = query.value(18).toInt();
+        r.rcdPointName   = query.value(19).toString();
+        r.rcdPointNo     = query.value(20).toInt();
+        r.masterPointName= query.value(21).toString();
+        r.masterPointNo  = query.value(22).toInt();
+        r.iedName        = query.value(23).toString();
+        result.append(r);
     }
-    if (query.numRowsAffected() == 0) {
-        qWarning() << "Update point IOA by prefix: no row matched for:" << refPrefix;
-        return false;
-    }
-    return true;
+    return result;
 }
 
-bool DBManager::updatePointMasterInfo(const QString &reference, int masterPointNo,
-                                       const QString &masterPointName)
+bool DBManager::updateMappingCheckStatus(int mappingId, const QString &status)
 {
     QSqlQuery query(m_projectDb);
-    query.prepare("UPDATE point SET master_point_no = ?, master_point_name = ? WHERE reference = ?");
-    query.addBindValue(masterPointNo);
-    query.addBindValue(masterPointName);
-    query.addBindValue(reference);
-
-    if (!query.exec()) {
-        qWarning() << "Update point master info failed:" << query.lastError().text();
-        return false;
-    }
-    if (query.numRowsAffected() == 0) {
-        qWarning() << "Update point master info: no row matched for reference:" << reference;
-        return false;
-    }
-    return true;
+    query.prepare("UPDATE point_mapping SET check_status = ? WHERE id = ?");
+    query.addBindValue(status);
+    query.addBindValue(mappingId);
+    return query.exec();
 }
 
-bool DBManager::updatePointMasterInfoByIoa(int ioa, int masterPointNo,
-                                             const QString &masterPointName)
+bool DBManager::updateMappingNotes(int mappingId, const QString &notes)
 {
     QSqlQuery query(m_projectDb);
-    query.prepare("UPDATE point SET master_point_no = ?, master_point_name = ? WHERE ioa = ?");
-    query.addBindValue(masterPointNo);
-    query.addBindValue(masterPointName);
-    query.addBindValue(ioa);
+    query.prepare("UPDATE point_mapping SET notes = ? WHERE id = ?");
+    query.addBindValue(notes);
+    query.addBindValue(mappingId);
+    return query.exec();
+}
 
-    if (!query.exec()) {
-        qWarning() << "Update point master info by IOA failed:" << query.lastError().text();
-        return false;
+void DBManager::deletePointMappings(int /*projectId*/)
+{
+    QSqlQuery q(m_projectDb);
+    q.exec("DELETE FROM point_mapping");
+    q.exec("DELETE FROM sqlite_sequence WHERE name='point_mapping'");
+}
+
+void DBManager::clearAllProjectData()
+{
+    QSqlQuery q(m_projectDb);
+    // 按外键约束顺序删除：先删有外键引用的表
+    q.exec("DELETE FROM point_mapping");
+    q.exec("DELETE FROM scd_point");
+    q.exec("DELETE FROM rcd_point");
+    q.exec("DELETE FROM master_point");
+    q.exec("DELETE FROM cime_records");
+    q.exec("DELETE FROM ied");
+    // 重置自增计数器
+    q.exec("DELETE FROM sqlite_sequence");
+}
+
+// ====================================================================
+// 引用格式归一化（RCD → SCD）
+// ====================================================================
+
+QString DBManager::normalizeRcdRef(const QString &ref) const
+{
+    if (!ref.contains('$'))
+        return ref;
+    int dollarCount = ref.count('$');
+    if (dollarCount <= 3)
+        return ref;
+    int pos = -1;
+    for (int i = 0; i < 3; ++i)
+        pos = ref.indexOf('$', pos + 1);
+    QString prefix = ref.left(pos);
+    QString suffix = ref.mid(pos + 1);
+    suffix.replace('$', '.');
+    return prefix + '$' + suffix;
+}
+
+QString DBManager::extractLikePrefix(const QString &ref) const
+{
+    if (!ref.contains('$')) return {};
+    QStringList parts = ref.split('$');
+    if (parts.size() < 4) return {};
+    QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
+    if (!parts[3].isEmpty())
+        base += '.' + parts[3];
+    return base;
+}
+
+// ====================================================================
+// 自动映射
+// ====================================================================
+
+int DBManager::buildRcdToScdMapping(int projectId)
+{
+    // 全量加载（不按 project_id 过滤），避免新旧数据 project_id 不一致
+    auto scdPoints = loadAllScdPoints();
+    auto rcdPoints = loadAllRcdPoints();
+
+    // 建立 SCD reference → id 索引
+    QMap<QString, int> scdRefMap;
+    for (const auto &sp : scdPoints)
+        scdRefMap[sp.reference] = sp.id;
+
+    int count = 0;
+    for (const auto &rp : rcdPoints) {
+        if (rp.reference.isEmpty()) continue;
+
+        int scdId = 0;
+
+        // 策略 1: 精确匹配
+        auto it = scdRefMap.find(rp.reference);
+        if (it != scdRefMap.end()) {
+            scdId = it.value();
+        }
+
+        // 策略 2: 归一化后匹配
+        if (scdId == 0) {
+            QString norm = normalizeRcdRef(rp.reference);
+            if (norm != rp.reference) {
+                it = scdRefMap.find(norm);
+                if (it != scdRefMap.end())
+                    scdId = it.value();
+            }
+        }
+
+        // 策略 3: LIKE 前缀匹配
+        if (scdId == 0) {
+            QString prefix = extractLikePrefix(rp.reference);
+            if (!prefix.isEmpty()) {
+                auto matched = loadScdPointsByRefPrefix(projectId, prefix);
+                if (!matched.isEmpty())
+                    scdId = matched.first().id;
+            }
+        }
+
+        if (scdId > 0) {
+            int mid = savePointMapping(projectId, scdId, rp.id, 0, 0, 1.0, "AUTO");
+            if (mid > 0) count++;
+        }
     }
-    if (query.numRowsAffected() == 0) {
-        qWarning() << "Update point master info by IOA: no row matched for IOA:" << ioa;
-        return false;
+    return count;
+}
+
+int DBManager::buildMasterToRcdMapping(int projectId)
+{
+    auto masterPoints = loadMasterPoints(projectId);
+    auto rcdPoints = loadAllRcdPoints();
+
+    // 建立 RCD point_no → id 索引
+    QMap<int, int> rcdNoMap;
+    for (const auto &rp : rcdPoints)
+        rcdNoMap[rp.pointNo] = rp.id;
+
+    int count = 0;
+    for (const auto &mp : masterPoints) {
+        int rcdId = rcdNoMap.value(mp.ioa, 0);
+        if (rcdId == 0) continue;
+
+        // 查找该 RCD 点已有的映射（不按 project_id 过滤）
+        QSqlQuery query(m_projectDb);
+        query.prepare("SELECT id FROM point_mapping WHERE rcd_point_id = ? LIMIT 1");
+        query.addBindValue(rcdId);
+
+        if (query.exec() && query.next()) {
+            // 已有映射，关联主站点
+            int mappingId = query.value(0).toInt();
+            QSqlQuery upd(m_projectDb);
+            upd.prepare("UPDATE point_mapping SET master_point_id = ? WHERE id = ?");
+            upd.addBindValue(mp.id);
+            upd.addBindValue(mappingId);
+            if (upd.exec()) count++;
+        } else {
+            int mid = savePointMapping(projectId, 0, rcdId, mp.id, 0, 0.0, "AUTO");
+            if (mid > 0) count++;
+        }
     }
-    return true;
+    return count;
 }
 
