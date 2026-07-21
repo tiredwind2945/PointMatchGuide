@@ -501,6 +501,40 @@ void MainWindow::initPage2()
     FlowAlarmDelegate *delegate = new FlowAlarmDelegate(ui->tbw_dataverify);
     ui->tbw_dataverify->setItemDelegate(delegate);
 
+    // 右键表头：选择显示/隐藏列
+    auto *header = ui->tbw_dataverify->horizontalHeader();
+    header->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(header, &QHeaderView::customContextMenuRequested, this, [this, header](const QPoint &pos) {
+        QMenu menu;
+        auto headers = WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE;
+        for (int c = 0; c < headers.size(); ++c) {
+            QAction *act = menu.addAction(headers[c]);
+            act->setCheckable(true);
+            act->setChecked(!ui->tbw_dataverify->isColumnHidden(c));
+            connect(act, &QAction::toggled, this, [this, c](bool visible) {
+                ui->tbw_dataverify->setColumnHidden(c, !visible);
+            });
+        }
+        menu.exec(header->mapToGlobal(pos));
+    });
+
+    // 文件校验表格也加同样的功能
+    auto *fvHeader = ui->tbw_fv_problems->horizontalHeader();
+    fvHeader->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(fvHeader, &QHeaderView::customContextMenuRequested, this, [this, fvHeader](const QPoint &pos) {
+        QMenu menu;
+        QStringList fvHeaders = {"分类", "数据类型", "等级", "错误码", "对象", "描述"};
+        for (int c = 0; c < fvHeaders.size(); ++c) {
+            QAction *act = menu.addAction(fvHeaders[c]);
+            act->setCheckable(true);
+            act->setChecked(!ui->tbw_fv_problems->isColumnHidden(c));
+            connect(act, &QAction::toggled, this, [this, c](bool visible) {
+                ui->tbw_fv_problems->setColumnHidden(c, !visible);
+            });
+        }
+        menu.exec(fvHeader->mapToGlobal(pos));
+    });
+
     // 过滤：Radio 切换 + 关键字搜索
     auto applyFilters = [this]() {
         QString keyword = ui->le_filter_coherence->text().trimmed();
