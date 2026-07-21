@@ -1906,13 +1906,20 @@ void MainWindow::updateOverviewUI()
 
     // 右下：一致性校验结果（以 tbw_dataverify 状态列为准，与一致性校验页同步）
     int realPass = 0, realFail = 0;
-    if (ui->tbw_dataverify->columnCount() > 7) {
+    int simCnt = 0, suspectCnt = 0, diffCnt = 0;
+    if (ui->tbw_dataverify->columnCount() > 8) {
         for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-            auto *si = ui->tbw_dataverify->item(r, 7);
+            auto *si = ui->tbw_dataverify->item(r, 8);
             if (!si) continue;
             QString s = si->text();
-            if (s.startsWith("√")) realPass++;
-            else if (s.startsWith("×")) realFail++;
+            if (s.startsWith("√")) {
+                realPass++;
+                simCnt++;
+            } else if (s.startsWith("×")) {
+                realFail++;
+                if (s.contains("名称不匹配")) diffCnt++;
+                else suspectCnt++;
+            }
         }
     }
     int totalPoints = ui->tbw_dataverify->rowCount();
@@ -1920,9 +1927,9 @@ void MainWindow::updateOverviewUI()
     if (ui->ov_total_points) ui->ov_total_points->setText(QString::number(totalPoints));
     if (ui->ov_matched)     ui->ov_matched->setText(QString::number(realPass));
     if (ui->ov_unmatched)   ui->ov_unmatched->setText(QString::number(realFail));
-    if (ui->ov_name_similar)  ui->ov_name_similar->setText("—");
-    if (ui->ov_name_suspect)  ui->ov_name_suspect->setText("—");
-    if (ui->ov_name_diff)     ui->ov_name_diff->setText("—");
+    if (ui->ov_name_similar)  ui->ov_name_similar->setText(QString::number(simCnt));
+    if (ui->ov_name_suspect)  ui->ov_name_suspect->setText(QString::number(suspectCnt));
+    if (ui->ov_name_diff)     ui->ov_name_diff->setText(QString::number(diffCnt));
 }
 
 void MainWindow::syncMasterInfoFromExcel()
