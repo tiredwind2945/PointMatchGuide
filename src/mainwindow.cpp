@@ -1606,42 +1606,37 @@ void MainWindow::slot_verifyCoherence()
         return;
     }
 
-    auto mappings = DBManager::instance().loadPointMappings(m_currentProjectId);
+    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+        // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名
+        //          5=RCD Reference  6=SCD Reference  7=IED名称  8=校验结果
+        auto cellText = [&](int col) -> QString {
+            auto *it = ui->tbw_dataverify->item(row, col);
+            return it ? it->text().trimmed() : QString();
+        };
 
-    for (int row = 0; row < ui->tbw_dataverify->rowCount() && row < mappings.size(); ++row) {
-        const auto &m = mappings[row];
-
-        // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名  5=RCD Reference  6=SCD Reference  7=IED名称  8=校验结果
-        QString masterName = ui->tbw_dataverify->item(row, 1)
-                             ? ui->tbw_dataverify->item(row, 1)->text() : "";
-        QString ioa        = ui->tbw_dataverify->item(row, 3)
-                             ? ui->tbw_dataverify->item(row, 3)->text() : "";
-        QString rcdName    = ui->tbw_dataverify->item(row, 4)
-                             ? ui->tbw_dataverify->item(row, 4)->text() : "";
+        QString masterName = cellText(1);  // 主站点名称
+        QString ioa        = cellText(3);  // IOA
+        QString rcdName    = cellText(4);  // RCD点名
+        QString scdRef     = cellText(6);  // SCD Reference
 
         QStringList errors;
 
         // 1. 检查是否有 SCD 关联
-        if (m.scdPointId <= 0) {
+        if (scdRef.isEmpty()) {
             errors << "无SCD对应点";
         }
 
         // 2. 检查是否有 RCD 关联
-        if (m.rcdPointId <= 0) {
+        if (rcdName.isEmpty()) {
             errors << "无RCD对应点";
         }
 
-        // 3. 检查是否有主站关联
-        if (m.masterPointId <= 0) {
-            errors << "无主站点对应";
-        }
-
-        // 4. 是否有关联 IOA
+        // 3. 是否有关联 IOA
         if (ioa.isEmpty()) {
             errors << "无对应IOA";
         }
 
-        // 5. 主站名称与 RCD 名称相似度
+        // 4. 主站名称与 RCD 名称相似度
         if (!masterName.isEmpty() && !rcdName.isEmpty()) {
             double score = PowerPointEnginePro::match(masterName, rcdName);
             if (score < 0.2) {

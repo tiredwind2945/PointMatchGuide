@@ -26,7 +26,7 @@ struct Point
     QString iedName;     // IED名称
     QString ldInst;      // LDevice实例名
 
-    QString lnClass;     // 
+    QString lnClass;     // 逻辑节点类名，决定这个逻辑节点的功能类型（如 XCBR、MMXU、CSWI 等）
     QString lnInst;      // LN实例名
     QString doName;      // 数据对象名
     QString daName;      // 数据属性名
@@ -37,15 +37,6 @@ struct Point
 
     QString desc;        // 描述
     QString cdc;         // CDC类型（可选）
-
-    // 辅助函数：获取四遥类型
-    // QString pointType() const {
-    //     if (fc == "ST") return "YX";   // 遥信
-    //     if (fc == "MX") return "YC";   // 遥测
-    //     if (fc == "CO") return "YK";   // 遥控
-    //     if (fc == "SP") return "YT";   // 定值
-    //     return "UNKNOWN";
-    // }
 };
 
 struct IEDInfo {
