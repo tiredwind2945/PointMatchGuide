@@ -465,7 +465,38 @@ void MainWindow::initPage2()
         QString savePath = QFileDialog::getSaveFileName(this, "导出校验报告",
             lastDir + "/校验报告.xlsx", "Excel文件(*.xlsx)");
         if (savePath.isEmpty()) return;
-        XlsxParser::exportDataTable(savePath, ui->tbw_fv_problems);
+        {
+            // 收集统计：按分类+级别
+            QMap<QString, QMap<QString, int>> catLevelCnt;
+            int totalErr = 0, totalWarn = 0, totalInfo = 0;
+            for (int r = 0; r < ui->tbw_fv_problems->rowCount(); ++r) {
+                auto *catItem = ui->tbw_fv_problems->item(r, 0); // 分类
+                auto *lvItem  = ui->tbw_fv_problems->item(r, 2); // 级别
+                if (!catItem || !lvItem) continue;
+                QString cat = catItem->text();
+                QString lv  = lvItem->text();
+                catLevelCnt[cat][lv]++;
+                if (lv == "Error")   totalErr++;
+                else if (lv == "Warning") totalWarn++;
+                else totalInfo++;
+            }
+            QVariantMap fvStats;
+            fvStats["totalError"]   = totalErr;
+            fvStats["totalWarning"] = totalWarn;
+            fvStats["totalInfo"]    = totalInfo;
+            QVariantMap catsMap;
+            QStringList allCats = {"SCD", "RCD", "CIME", "PointTable"};
+            for (const auto &cat : allCats) {
+                QVariantMap cm;
+                cm["Error"]   = catLevelCnt.value(cat).value("Error", 0);
+                cm["Warning"] = catLevelCnt.value(cat).value("Warning", 0);
+                cm["Info"]    = catLevelCnt.value(cat).value("Info", 0);
+                catsMap[cat] = cm;
+            }
+            fvStats["cats"] = catsMap;
+
+            XlsxParser::exportValidationReport(savePath, ui->tbw_fv_problems, fvStats);
+        }
         QMessageBox::information(this, "提示", "校验报告已导出");
         QFileInfo info(savePath);
         QSettings().setValue("LastOpenDir", info.absolutePath());
@@ -481,7 +512,36 @@ void MainWindow::initPage2()
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString savePath = QFileDialog::getSaveFileName(this, tr("保存校验结果"), lastDir + "/校验结果.xlsx", "Excel文件(*.xlsx)");
         if(!savePath.isEmpty()) {
-            XlsxParser::exportDataTable(savePath, ui->tbw_dataverify);
+            // 收集统计数据
+            int yxTotal = 0, ycTotal = 0, yxPass = 0, ycPass = 0, yxFail = 0, ycFail = 0;
+            for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
+                if (ui->tbw_dataverify->isRowHidden(r)) continue;
+                auto *typeItem = ui->tbw_dataverify->item(r, 2);
+                auto *stItem   = ui->tbw_dataverify->item(r, 8);
+                if (!typeItem) continue;
+                bool isYx = (typeItem->text() == "遥信");
+                bool isYc = (typeItem->text() == "遥测");
+                if (isYx) yxTotal++;
+                if (isYc) ycTotal++;
+                if (stItem) {
+                    bool pass = stItem->text().startsWith("√");
+                    if (isYx) { if (pass) yxPass++; else yxFail++; }
+                    if (isYc) { if (pass) ycPass++; else ycFail++; }
+                }
+            }
+            QVariantMap stats;
+            stats["yxTotal"]   = yxTotal;
+            stats["ycTotal"]   = ycTotal;
+            stats["yxPass"]    = yxPass;
+            stats["ycPass"]    = ycPass;
+            stats["yxFail"]    = yxFail;
+            stats["ycFail"]    = ycFail;
+            stats["projectName"] = windowTitle().remove("自动对点向导 — ");
+            stats["scdFile"]   = m_selected_SCDFile;
+            stats["rcdFile"]   = m_selected_RCDFile;
+            stats["excelFile"] = m_selected_ExcelFile;
+
+            XlsxParser::exportCoherenceReport(savePath, ui->tbw_dataverify, stats);
             QMessageBox::information(this, "提示", "校验结果导出成功！");
             QFileInfo info(savePath);
             QSettings().setValue("LastOpenDir", info.absolutePath());

@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QTableWidget>
+#include <QDateTime>
 #include <QDebug>
 
 using namespace QXlsx;
@@ -125,6 +126,198 @@ void XlsxParser::exportDataTable(const QString &filePath, QTableWidget *table)
                 xlsx.write(row + 2, col + 1, item->text());
             }
         }
+    }
+
+    xlsx.saveAs(filePath);
+}
+
+void XlsxParser::exportCoherenceReport(const QString &filePath, QTableWidget *table,
+                                         const QVariantMap &stats)
+{
+    Document xlsx;
+
+    // ---- Sheet 1: 校验数据 ----
+    {
+        QString sheetName = "校验数据";
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+
+        // 写表头
+        for (int col = 0; col < table->columnCount(); ++col) {
+            auto *hdr = table->horizontalHeaderItem(col);
+            if (hdr && !table->isColumnHidden(col))
+                xlsx.write(1, col + 1, hdr->text());
+        }
+
+        // 写数据（跳过隐藏列）
+        for (int row = 0; row < table->rowCount(); ++row) {
+            if (table->isRowHidden(row)) continue;
+            int xlCol = 1;
+            for (int col = 0; col < table->columnCount(); ++col) {
+                if (table->isColumnHidden(col)) continue;
+                auto *item = table->item(row, col);
+                if (item) xlsx.write(row + 2, xlCol, item->text());
+                xlCol++;
+            }
+        }
+    }
+
+    // ---- Sheet 2: 统计汇总 ----
+    {
+        QString sheetName = "统计汇总";
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+
+        // 标题
+        xlsx.write(1, 1, "一致性校验统计报告");
+        // 合并标题行
+        // 表头
+        xlsx.write(3, 1, "统计项");
+        xlsx.write(3, 2, "遥信");
+        xlsx.write(3, 3, "遥测");
+        xlsx.write(3, 4, "合计");
+
+        // 从统计数据填充
+        int yxTotal   = stats.value("yxTotal", 0).toInt();
+        int ycTotal   = stats.value("ycTotal", 0).toInt();
+        int yxPass    = stats.value("yxPass", 0).toInt();
+        int ycPass    = stats.value("ycPass", 0).toInt();
+        int yxFail    = stats.value("yxFail", 0).toInt();
+        int ycFail    = stats.value("ycFail", 0).toInt();
+
+        auto pct = [](int pass, int total) -> QString {
+            return total > 0
+                ? QString("%1%").arg((double)pass / total * 100.0, 0, 'f', 1)
+                : "—";
+        };
+
+        struct Row { const char *label; int yx; int yc; };
+        Row rows[] = {
+            {"总点数",        yxTotal,       ycTotal},
+            {"通过数",        yxPass,        ycPass},
+            {"失败数",        yxFail,        ycFail},
+            {"通过率",        -1,            -1},  // 特殊处理
+        };
+
+        for (int i = 0; i < 4; ++i) {
+            int r = 4 + i;
+            xlsx.write(r, 1, rows[i].label);
+            if (i < 3) {
+                xlsx.write(r, 2, rows[i].yx);
+                xlsx.write(r, 3, rows[i].yc);
+                xlsx.write(r, 4, rows[i].yx + rows[i].yc);
+            } else {
+                // 通过率行
+                xlsx.write(r, 2, pct(yxPass, yxTotal));
+                xlsx.write(r, 3, pct(ycPass, ycTotal));
+                int total = yxTotal + ycTotal;
+                xlsx.write(r, 4, total > 0
+                    ? pct(yxPass + ycPass, total) : "—");
+            }
+        }
+
+        // 附加信息
+        int infoRow = 10;
+        xlsx.write(infoRow,     1, "生成时间");
+        xlsx.write(infoRow,     2, QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+        xlsx.write(infoRow + 1, 1, "工程名称");
+        xlsx.write(infoRow + 1, 2, stats.value("projectName").toString());
+        xlsx.write(infoRow + 2, 1, "SCD文件");
+        xlsx.write(infoRow + 2, 2, stats.value("scdFile").toString());
+        xlsx.write(infoRow + 3, 1, "RCD文件");
+        xlsx.write(infoRow + 3, 2, stats.value("rcdFile").toString());
+        xlsx.write(infoRow + 4, 1, "主站点表");
+        xlsx.write(infoRow + 4, 2, stats.value("excelFile").toString());
+    }
+
+    xlsx.saveAs(filePath);
+}
+
+void XlsxParser::exportValidationReport(const QString &filePath, QTableWidget *table,
+                                         const QVariantMap &stats)
+{
+    Document xlsx;
+
+    // ---- Sheet 1: 校验数据 ----
+    {
+        QString sheetName = "校验数据";
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+
+        for (int col = 0; col < table->columnCount(); ++col) {
+            auto *hdr = table->horizontalHeaderItem(col);
+            if (hdr && !table->isColumnHidden(col))
+                xlsx.write(1, col + 1, hdr->text());
+        }
+        for (int row = 0; row < table->rowCount(); ++row) {
+            if (table->isRowHidden(row)) continue;
+            int xlCol = 1;
+            for (int col = 0; col < table->columnCount(); ++col) {
+                if (table->isColumnHidden(col)) continue;
+                auto *item = table->item(row, col);
+                if (item) xlsx.write(row + 2, xlCol, item->text());
+                xlCol++;
+            }
+        }
+    }
+
+    // ---- Sheet 2: 统计汇总 ----
+    {
+        QString sheetName = "统计汇总";
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+
+        xlsx.write(1, 1, "文件校验统计报告");
+
+        // 表头：分类 | 错误 | 警告 | 信息 | 小计
+        xlsx.write(3, 1, "分类");
+        xlsx.write(3, 2, "错误(Error)");
+        xlsx.write(3, 3, "警告(Warning)");
+        xlsx.write(3, 4, "信息(Info)");
+        xlsx.write(3, 5, "小计");
+
+        // 读取统计数据
+        QVariantMap cats = stats.value("cats").toMap();
+        int totalErr = stats.value("totalError", 0).toInt();
+        int totalWarn = stats.value("totalWarning", 0).toInt();
+        int totalInfo = stats.value("totalInfo", 0).toInt();
+        int grandTotal = totalErr + totalWarn + totalInfo;
+
+        auto pct = [](int part, int total) -> QString {
+            return total > 0
+                ? QString("%1%").arg((double)part / total * 100.0, 0, 'f', 1)
+                : "—";
+        };
+
+        int row = 4;
+        QStringList catOrder = {"SCD", "RCD", "CIME", "PointTable"};
+        for (const auto &cat : catOrder) {
+            QVariantMap cm = cats.value(cat).toMap();
+            int e = cm.value("Error", 0).toInt();
+            int w = cm.value("Warning", 0).toInt();
+            int i = cm.value("Info", 0).toInt();
+            int sub = e + w + i;
+            xlsx.write(row, 1, cat);
+            xlsx.write(row, 2, QString::number(e) + " (" + pct(e, sub) + ")");
+            xlsx.write(row, 3, QString::number(w) + " (" + pct(w, sub) + ")");
+            xlsx.write(row, 4, QString::number(i) + " (" + pct(i, sub) + ")");
+            xlsx.write(row, 5, sub);
+            row++;
+        }
+
+        // 分隔行
+        row++;
+        // 汇总行
+        xlsx.write(row, 1, "汇总");
+        xlsx.write(row, 2, QString::number(totalErr) + " (" + pct(totalErr, grandTotal) + ")");
+        xlsx.write(row, 3, QString::number(totalWarn) + " (" + pct(totalWarn, grandTotal) + ")");
+        xlsx.write(row, 4, QString::number(totalInfo) + " (" + pct(totalInfo, grandTotal) + ")");
+        xlsx.write(row, 5, grandTotal);
+
+        // 附加信息
+        int infoRow = row + 2;
+        xlsx.write(infoRow,     1, "生成时间");
+        xlsx.write(infoRow,     2, QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
     }
 
     xlsx.saveAs(filePath);

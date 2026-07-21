@@ -11,6 +11,7 @@
 #include <QString>
 #include <QList>
 #include <QStringList>
+#include <QVariantMap>
 
 class QTableWidget;
 
@@ -45,6 +46,15 @@ public:
                                 int headerRow = 1);
 
     static void exportDataTable(const QString &filePath, QTableWidget *table);
+
+    /// 导出一致性校验报告（数据表 + 统计汇总页）
+    /// @param stats: {{"yxTotal", 100}, {"ycTotal", 200}, {"yxPass", 50}, ...}
+    static void exportCoherenceReport(const QString &filePath, QTableWidget *table,
+                                       const QVariantMap &stats);
+
+    /// 导出文件校验报告（数据表 + 按等级汇总）
+    static void exportValidationReport(const QString &filePath, QTableWidget *table,
+                                        const QVariantMap &stats);
 
     // ---- 保留：原接口，内部改为调用灵活解析 ----
     QList<XlsxPoint> getYXPoints(const QString &filePath);
