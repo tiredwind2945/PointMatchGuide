@@ -1956,7 +1956,7 @@
               </widget>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_104_gplot">
+              <widget class="QGraphicsView" name="lbl_104_gplot">
                <property name="sizePolicy">
                 <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
                  <horstretch>0</horstretch>
@@ -1975,14 +1975,23 @@
                <property name="frameShadow">
                 <enum>QFrame::Sunken</enum>
                </property>
-               <property name="alignment">
-                <set>Qt::AlignCenter</set>
+               <property name="horizontalScrollBarPolicy">
+                <enum>Qt::ScrollBarAlwaysOff</enum>
                </property>
-               <property name="scaledContents">
-                <bool>true</bool>
+               <property name="verticalScrollBarPolicy">
+                <enum>Qt::ScrollBarAlwaysOff</enum>
                </property>
-               <property name="text">
-                <string/>
+               <property name="backgroundBrush">
+                <brush brushstyle="SolidPattern">
+                 <color>
+                  <red>255</red>
+                  <green>255</green>
+                  <blue>255</blue>
+                 </color>
+                </brush>
+               </property>
+               <property name="viewportUpdateMode">
+                <enum>QGraphicsView::BoundingRectViewportUpdate</enum>
                </property>
               </widget>
              </item>

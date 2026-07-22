@@ -38,10 +38,14 @@
 #include <QCoreApplication>
 #include <QApplication>
 #include <QEvent>
+#include <QGraphicsScene>
+#include <QGraphicsSvgItem>
+#include <QGraphicsView>
 #include <QFileDialog>
 #include <QDateTime>
 #include <QDebug>
 #include <QMessageBox>
+#include <QPainter>
 #include <QProcess>
 #include <QRegularExpressionValidator>
 #include <QThread>
@@ -754,9 +758,28 @@ void MainWindow::initPage3()
         this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
 
     // 104 网络拓扑图
-    ui->lbl_104_gplot->setPixmap(QPixmap(":/resources/network_topology_104.svg"));
+    if (!m_104TopologyScene) {
+        m_104TopologyScene = new QGraphicsScene(this);
+        m_104TopologyItem = new QGraphicsSvgItem(QStringLiteral(":/resources/network_topology_104.svg"));
+        m_104TopologyScene->addItem(m_104TopologyItem);
+        m_104TopologyScene->setSceneRect(m_104TopologyItem->boundingRect());
+    }
+
+    ui->lbl_104_gplot->setScene(m_104TopologyScene);
+    ui->lbl_104_gplot->setFrameShape(QFrame::StyledPanel);
+    ui->lbl_104_gplot->setFrameShadow(QFrame::Sunken);
     ui->lbl_104_gplot->setAlignment(Qt::AlignCenter);
-    ui->lbl_104_gplot->setScaledContents(true);
+    ui->lbl_104_gplot->setBackgroundBrush(Qt::white);
+    ui->lbl_104_gplot->setRenderHint(QPainter::Antialiasing, true);
+    ui->lbl_104_gplot->setRenderHint(QPainter::TextAntialiasing, true);
+    ui->lbl_104_gplot->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    ui->lbl_104_gplot->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    ui->lbl_104_gplot->setTransformationAnchor(QGraphicsView::AnchorViewCenter);
+    ui->lbl_104_gplot->setResizeAnchor(QGraphicsView::AnchorViewCenter);
+    ui->lbl_104_gplot->setViewportUpdateMode(QGraphicsView::BoundingRectViewportUpdate);
+    ui->lbl_104_gplot->setDragMode(QGraphicsView::NoDrag);
+    ui->lbl_104_gplot->viewport()->installEventFilter(this);
+    ui->lbl_104_gplot->fitInView(m_104TopologyScene->sceneRect(), Qt::KeepAspectRatio);
 
     auto saveNetworkConfig = [this]() -> bool {
         QJsonObject root;
@@ -823,6 +846,18 @@ void MainWindow::initPage3()
         if(auto *b = this->findChild<QPushButton*>(QString("btn_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
         if(auto *b = this->findChild<QPushButton*>(QString("channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
     }
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (ui && ui->lbl_104_gplot
+        && (watched == ui->lbl_104_gplot || watched == ui->lbl_104_gplot->viewport())) {
+        if (event->type() == QEvent::Resize && m_104TopologyScene) {
+            ui->lbl_104_gplot->fitInView(m_104TopologyScene->sceneRect(), Qt::KeepAspectRatio);
+        }
+    }
+
+    return QWidget::eventFilter(watched, event);
 }
 
 void MainWindow::initPage4()

@@ -11,6 +11,9 @@ namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
 class Page_61850;
+class QEvent;
+class QGraphicsScene;
+class QGraphicsSvgItem;
 class QStandardItemModel;
 class QStandardItem;
 class netbridge_client;
@@ -42,6 +45,9 @@ public:
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
     netbridge_client *getNetBridge(){ return m_client; };
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void addRowYX(int row, int point, const QString &name, qlonglong quality, int value, const QString &recvTime);
@@ -84,6 +90,8 @@ private:
     QVector<ScdValidationItem> m_importedValidationItems;
     bool m_scdImportInProgress = false;
     QMenu *m_recentMenu = nullptr;
+    QGraphicsScene *m_104TopologyScene = nullptr;
+    QGraphicsSvgItem *m_104TopologyItem = nullptr;
     void onScdImportFinished(bool ok, const QString &err,
                              const QString &filePath,
                              QProgressDialog *progress, QThread *thread);

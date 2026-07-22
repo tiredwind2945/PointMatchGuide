@@ -32,6 +32,7 @@ find_package(Qt5 REQUIRED COMPONENTS
     WebSockets
     Concurrent
     Sql
+    Svg
 )
 
 # 源代码文件
@@ -109,6 +110,7 @@ target_link_libraries(pointmatchguide
         Qt5::WebSockets
         Qt5::Concurrent
         Qt5::Sql
+        Qt5::Svg
         # QXlsx::QXlsx
 )
 
