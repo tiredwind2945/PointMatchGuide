@@ -33,6 +33,8 @@
 #include <QFormLayout>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QDateTime>
+#include <QProcess>
 
 #include <QAction>
 #include <QCoreApplication>
@@ -41,6 +43,7 @@
 #include <QGraphicsScene>
 #include <QGraphicsSvgItem>
 #include <QGraphicsView>
+#include <QSvgRenderer>
 #include <QFileDialog>
 #include <QDateTime>
 #include <QDebug>
@@ -51,6 +54,7 @@
 #include <QThread>
 #include <QHostAddress>
 #include <QSettings>
+#include <QTimer>
 #include <QStandardPaths>
 #include <QFile>
 #include <QTextStream>
@@ -736,19 +740,39 @@ void MainWindow::initPage3()
 
     // 通道按钮互斥（兼容历史 objectName：btn_channelX / channelX）
     auto getChannelBtn = [this](int idx) -> QPushButton* {
-        const QString n1 = QString("btn_channel%1").arg(idx);
-        const QString n2 = QString("channel%1").arg(idx);
-        if(auto *b = this->findChild<QPushButton*>(n1)) return b;
-        return this->findChild<QPushButton*>(n2);
+        const QStringList names = {
+            QString("btn_104_channel%1").arg(idx),
+            QString("btn_channel%1").arg(idx),
+            QString("channel%1").arg(idx)
+        };
+        for (const QString &name : names) {
+            if (auto *b = this->findChild<QPushButton*>(name)) {
+                return b;
+            }
+        }
+        return nullptr;
     };
 
     auto *channelGroup = new QButtonGroup(this);
     channelGroup->setExclusive(true);
+    QPushButton *firstChannelBtn = nullptr;
     for(int i = 1; i <= 4; ++i) {
         if(auto *b = getChannelBtn(i)) {
             channelGroup->addButton(b, i - 1);
+            if (!firstChannelBtn) {
+                firstChannelBtn = b;
+            }
         }
     }
+
+    if (firstChannelBtn) {
+        firstChannelBtn->setChecked(true);
+        m_currentChannelIndex = 0;
+    }
+
+    connect(channelGroup, &QButtonGroup::idClicked, this, [this](int id) {
+        m_currentChannelIndex = id;
+    });
 
     // signal-slot
     ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
@@ -760,10 +784,9 @@ void MainWindow::initPage3()
     // 104 网络拓扑图
     if (!m_104TopologyScene) {
         m_104TopologyScene = new QGraphicsScene(this);
-        m_104TopologyItem = new QGraphicsSvgItem(QStringLiteral(":/resources/network_topology_104.svg"));
-        m_104TopologyScene->addItem(m_104TopologyItem);
-        m_104TopologyScene->setSceneRect(m_104TopologyItem->boundingRect());
     }
+    m_104TopologyScene->clear();
+    m_104TopologyScene->setSceneRect(0, 0, 900, 360);
 
     ui->lbl_104_gplot->setScene(m_104TopologyScene);
     ui->lbl_104_gplot->setFrameShape(QFrame::StyledPanel);
@@ -779,7 +802,27 @@ void MainWindow::initPage3()
     ui->lbl_104_gplot->setViewportUpdateMode(QGraphicsView::BoundingRectViewportUpdate);
     ui->lbl_104_gplot->setDragMode(QGraphicsView::NoDrag);
     ui->lbl_104_gplot->viewport()->installEventFilter(this);
-    ui->lbl_104_gplot->fitInView(m_104TopologyScene->sceneRect(), Qt::KeepAspectRatio);
+
+    connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this, &MainWindow::refresh104TopologyView);
+    connect(ui->le_104_ip, &QLineEdit::textChanged, this, &MainWindow::refresh104TopologyView);
+    connect(ui->le_104_mask, &QLineEdit::textChanged, this, &MainWindow::refresh104TopologyView);
+    connect(ui->le_104_remote_ip, &QLineEdit::textChanged, this, &MainWindow::refresh104TopologyView);
+    connect(ui->le_104_remote_port, &QLineEdit::textChanged, this, &MainWindow::refresh104TopologyView);
+
+    connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this, [this](const QString &netcard) {
+        refreshNetworkStatusWidget(ui->network_link_test_widget_104, netcard, ui->le_104_remote_ip->text().trimmed());
+    });
+    connect(ui->le_104_remote_ip, &QLineEdit::textChanged, this, [this](const QString &remoteIp) {
+        refreshNetworkStatusWidget(ui->network_link_test_widget_104, ui->cmb_104_netcard->currentText().trimmed(), remoteIp);
+    });
+
+    this->refresh104TopologyView();
+    refreshNetworkStatusWidget(ui->network_link_test_widget_104, ui->cmb_104_netcard->currentText().trimmed(), ui->le_104_remote_ip->text().trimmed());
+    QTimer::singleShot(0, this, [this]() {
+        if (ui && ui->lbl_104_gplot && m_104TopologyScene) {
+            ui->lbl_104_gplot->fitInView(m_104TopologyScene->sceneRect(), Qt::KeepAspectRatio);
+        }
+    });
 
     auto saveNetworkConfig = [this]() -> bool {
         QJsonObject root;
@@ -828,6 +871,8 @@ void MainWindow::initPage3()
     };
 
     connect(ui->btn_104_test, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
+    connect(ui->network_link_test_widget_104, &Network_LinkTest_Widget::testRequested,
+            this, &MainWindow::slot_test_104_ping);
     connect(ui->btn_save_netconfig, &QPushButton::clicked, this, [=]() {
         if (saveNetworkConfig())
             QMessageBox::information(this, "保存配置", "网络配置已保存。");
@@ -853,6 +898,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     if (ui && ui->lbl_104_gplot
         && (watched == ui->lbl_104_gplot || watched == ui->lbl_104_gplot->viewport())) {
         if (event->type() == QEvent::Resize && m_104TopologyScene) {
+            refresh104TopologyView();
             ui->lbl_104_gplot->fitInView(m_104TopologyScene->sceneRect(), Qt::KeepAspectRatio);
         }
     }
@@ -1185,6 +1231,119 @@ void MainWindow::slot_104_netcard_changed(const QString &netcard)
         ui->le_104_ip->clear();
         ui->le_104_mask->clear();
         ui->le_104_gateway->clear();
+    }
+    refresh104TopologyView();
+    refreshNetworkStatusWidget(ui->network_link_test_widget_104, netcard, ui->le_104_remote_ip->text().trimmed());
+}
+
+void MainWindow::refreshNetworkStatusWidget(Network_LinkTest_Widget *widget, const QString &netcard, const QString &remoteIp)
+{
+    if (!widget)
+        return;
+
+    QString trimmedNetcard = netcard.trimmed();
+    if (trimmedNetcard.isEmpty()) {
+        widget->setConnected(false);
+        widget->setMacAddress(QStringLiteral("未知"));
+        widget->setSpeedText(QStringLiteral("未知"));
+        widget->setSendCount(0);
+        widget->setRecvCount(0);
+        widget->setTargetItems({QStringLiteral("运动机入口设备"), QStringLiteral("主站控制中心"), QStringLiteral("自定义IP")});
+        widget->setTargetIp(remoteIp.trimmed());
+        return;
+    }
+
+    widget->setConnected(WISCOM::NETWORK::isNetcardUp(trimmedNetcard));
+    widget->setMacAddress(WISCOM::NETWORK::getNetcardMacAddress(trimmedNetcard));
+    widget->setSpeedText(WISCOM::NETWORK::getNetcardSpeed(trimmedNetcard));
+    widget->setSendCount(WISCOM::NETWORK::getNetcardTxBytes(trimmedNetcard));
+    widget->setRecvCount(WISCOM::NETWORK::getNetcardRxBytes(trimmedNetcard));
+    widget->setTargetItems({QStringLiteral("运动机入口设备"), QStringLiteral("主站控制中心"), QStringLiteral("自定义IP")});
+    widget->setTargetIp(remoteIp.trimmed());
+}
+
+void MainWindow::refresh104TopologyView()
+{
+    if (!m_104TopologyScene || !ui || !ui->lbl_104_gplot) {
+        return;
+    }
+
+    QString netcard = ui->cmb_104_netcard->currentText().trimmed();
+    QString localIp = ui->le_104_ip->text().trimmed();
+    QString mask = ui->le_104_mask->text().trimmed();
+    QString remoteIp = ui->le_104_remote_ip->text().trimmed();
+    QString remotePort = ui->le_104_remote_port->text().trimmed();
+    QString channelLabel = QString("通道%1").arg(m_currentChannelIndex + 1);
+
+    if (netcard.isEmpty()) netcard = QStringLiteral("未选择");
+    if (localIp.isEmpty()) localIp = QStringLiteral("未配置");
+    if (mask.isEmpty()) mask = QStringLiteral("未配置");
+    if (remoteIp.isEmpty()) remoteIp = QStringLiteral("未配置");
+    if (remotePort.isEmpty()) remotePort = QStringLiteral("未配置");
+
+    QString escapedNetcard = netcard.toHtmlEscaped();
+    QString escapedLocalIp = localIp.toHtmlEscaped();
+    QString escapedMask = mask.toHtmlEscaped();
+    QString escapedRemoteIp = remoteIp.toHtmlEscaped();
+    QString escapedRemotePort = remotePort.toHtmlEscaped();
+    QString escapedChannel = channelLabel.toHtmlEscaped();
+
+    QString svg = QString(R"(<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320" viewBox="0 0 640 320">
+        <rect x="0" y="0" width="640" height="320" rx="12" fill="#fcfdff" stroke="#eef3f7" stroke-width="1"/>
+        <text x="24" y="28" font-family="Arial,Microsoft YaHei,sans-serif" font-size="18" font-weight="700" fill="#1f6fb7">104 网络拓扑（当前配置）</text>
+        <text x="24" y="48" font-family="Arial,Microsoft YaHei,sans-serif" font-size="11" fill="#5b6b7a">网卡/地址/通道会随当前输入自动更新</text>
+
+        <rect x="32" y="74" width="180" height="112" rx="10" fill="#f8fbff" stroke="#2e86de" stroke-width="2"/>
+        <text x="48" y="102" font-family="Arial,Microsoft YaHei,sans-serif" font-size="12" font-weight="700" fill="#1b4f72">本机网络</text>
+        <text x="48" y="124" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">网卡: %1</text>
+        <text x="48" y="142" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">IP: %2</text>
+        <text x="48" y="160" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">掩码: %3</text>
+
+        <rect x="230" y="74" width="180" height="112" rx="10" fill="#f8fbff" stroke="#97a9ba" stroke-width="2"/>
+        <text x="246" y="102" font-family="Arial,Microsoft YaHei,sans-serif" font-size="12" font-weight="700" fill="#1b4f72">104 通道</text>
+        <text x="246" y="124" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">当前通道: %4</text>
+        <text x="246" y="142" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">连接状态: 已配置</text>
+        <text x="246" y="160" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">传输方向: 主站→终端</text>
+
+        <rect x="428" y="74" width="180" height="112" rx="10" fill="#f8fbff" stroke="#97a9ba" stroke-width="2"/>
+        <text x="444" y="102" font-family="Arial,Microsoft YaHei,sans-serif" font-size="12" font-weight="700" fill="#1b4f72">远动连接</text>
+        <text x="444" y="124" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">远端IP: %5</text>
+        <text x="444" y="142" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">端口: %6</text>
+        <text x="444" y="160" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">ASDU/COT: 1 / 1</text>
+
+        <line x1="212" y1="130" x2="230" y2="130" stroke="#1f6fb7" stroke-width="2"/>
+        <line x1="410" y1="130" x2="428" y2="130" stroke="#1f6fb7" stroke-width="2"/>
+        <circle cx="212" cy="130" r="4" fill="#1f6fb7"/>
+        <circle cx="410" cy="130" r="4" fill="#1f6fb7"/>
+        <text x="24" y="292" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#5b6b7a">当前配置已实时同步到拓扑视图</text>
+    </svg>)")
+        .arg(escapedNetcard)
+        .arg(escapedLocalIp)
+        .arg(escapedMask)
+        .arg(escapedChannel)
+        .arg(escapedRemoteIp)
+        .arg(escapedRemotePort);
+
+    if (m_104TopologyItem) {
+        m_104TopologyScene->removeItem(m_104TopologyItem);
+        delete m_104TopologyItem;
+        m_104TopologyItem = nullptr;
+    }
+
+    QSvgRenderer *renderer = new QSvgRenderer(svg.toUtf8(), this);
+    if (!renderer->isValid()) {
+        delete renderer;
+        return;
+    }
+
+    m_104TopologyItem = new QGraphicsSvgItem();
+    m_104TopologyItem->setSharedRenderer(renderer);
+    m_104TopologyScene->clear();
+    m_104TopologyScene->addItem(m_104TopologyItem);
+    m_104TopologyScene->setSceneRect(0, 0, 640, 320);
+
+    if (ui->lbl_104_gplot) {
+        ui->lbl_104_gplot->fitInView(m_104TopologyScene->sceneRect(), Qt::KeepAspectRatio);
     }
 }
 
@@ -1825,8 +1984,46 @@ void MainWindow::slot_test_104_connection()
     if (socket.waitForConnected(timeoutMs)) {
         QMessageBox::information(this, "测试连接", QString("104连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
         socket.disconnectFromHost();
+        if (socket.state() == QAbstractSocket::ConnectedState)
+            socket.waitForDisconnected(timeoutMs);
     } else {
         QMessageBox::critical(this, "测试连接", QString("104连接测试失败！\n原因: %1").arg(socket.errorString()));
+    }
+
+    refreshNetworkStatusWidget(ui->network_link_test_widget_104,
+                               ui->cmb_104_netcard->currentText().trimmed(),
+                               remoteIp);
+}
+
+void MainWindow::slot_test_104_ping(const QString &targetText, const QString &ipAddress)
+{
+    const QString ip = ipAddress.trimmed();
+    if (ip.isEmpty()) {
+        QMessageBox::warning(this, "Ping测试", "请输入要 ping 的目标 IP 地址。");
+        return;
+    }
+
+    QProcess ping;
+    ping.start("ping", {"-c", "1", "-W", "1", ip});
+    if (!ping.waitForFinished(5000)) {
+        ui->network_link_test_widget_104->appendLog(QString("[%1] Ping %2 (%3) 超时或启动失败。")
+                                                       .arg(QDateTime::currentDateTime().toString("hh:mm:ss"))
+                                                       .arg(targetText)
+                                                       .arg(ip));
+        return;
+    }
+
+    const bool success = (ping.exitStatus() == QProcess::NormalExit && ping.exitCode() == 0);
+    ui->network_link_test_widget_104->appendLog(QString("[%1] Ping %2 (%3) %4")
+                                                   .arg(QDateTime::currentDateTime().toString("hh:mm:ss"))
+                                                   .arg(targetText)
+                                                   .arg(ip)
+                                                   .arg(success ? QStringLiteral("成功") : QStringLiteral("失败")));
+    if (!success) {
+        const QString err = QString::fromUtf8(ping.readAllStandardError()).trimmed();
+        if (!err.isEmpty()) {
+            ui->network_link_test_widget_104->appendLog(QString("输出：%1").arg(err));
+        }
     }
 }
 

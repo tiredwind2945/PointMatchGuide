@@ -1568,9 +1568,9 @@
         <number>0</number>
        </property>
        <item>
-        <widget class="QTabWidget" name="tab_netconfig_bg">
+        <widget class="QTabWidget" name="tab_netconfig">
          <property name="currentIndex">
-          <number>0</number>
+          <number>2</number>
          </property>
          <widget class="QWidget" name="tab_netconfig_104">
           <attribute name="title">
@@ -1975,15 +1975,15 @@
                <property name="frameShadow">
                 <enum>QFrame::Sunken</enum>
                </property>
-               <property name="horizontalScrollBarPolicy">
+               <property name="verticalScrollBarPolicy">
                 <enum>Qt::ScrollBarAlwaysOff</enum>
                </property>
-               <property name="verticalScrollBarPolicy">
+               <property name="horizontalScrollBarPolicy">
                 <enum>Qt::ScrollBarAlwaysOff</enum>
                </property>
                <property name="backgroundBrush">
                 <brush brushstyle="SolidPattern">
-                 <color>
+                 <color alpha="0">
                   <red>255</red>
                   <green>255</green>
                   <blue>255</blue>
@@ -2304,7 +2304,7 @@
              </property>
              <layout class="QHBoxLayout" name="horizontalLayout_3">
               <item>
-               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_104"/>
+               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_104" native="true"/>
               </item>
              </layout>
             </widget>
@@ -2573,14 +2573,14 @@
              </property>
              <layout class="QHBoxLayout" name="horizontalLayout_7">
               <item>
-               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_61850"/>
+               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_61850" native="true"/>
               </item>
              </layout>
             </widget>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab_3">
+         <widget class="QWidget" name="tab_netconfig_bg">
           <attribute name="title">
            <string>监控后台通信</string>
           </attribute>

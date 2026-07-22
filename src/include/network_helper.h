@@ -189,6 +189,50 @@ namespace WISCOM::NETWORK
         return info;
     }
 
+    inline QString getNetcardMacAddress(const QString &netcard) {
+        QFile file(QStringLiteral("/sys/class/net/%1/address").arg(netcard));
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            return QStringLiteral("未知");
+        QString mac = QString::fromUtf8(file.readAll()).trimmed();
+        return mac.isEmpty() ? QStringLiteral("未知") : mac;
+    }
+
+    inline QString getNetcardSpeed(const QString &netcard) {
+        QFile file(QStringLiteral("/sys/class/net/%1/speed").arg(netcard));
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            return QStringLiteral("未知");
+        QString speed = QString::fromUtf8(file.readAll()).trimmed();
+        if (speed.isEmpty())
+            return QStringLiteral("未知");
+        return speed + QStringLiteral(" Mbps");
+    }
+
+    inline qint64 getNetcardTxBytes(const QString &netcard) {
+        QFile file(QStringLiteral("/sys/class/net/%1/statistics/tx_bytes").arg(netcard));
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            return 0;
+        bool ok = false;
+        qint64 value = QString::fromUtf8(file.readAll()).trimmed().toLongLong(&ok);
+        return ok ? value : 0;
+    }
+
+    inline qint64 getNetcardRxBytes(const QString &netcard) {
+        QFile file(QStringLiteral("/sys/class/net/%1/statistics/rx_bytes").arg(netcard));
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            return 0;
+        bool ok = false;
+        qint64 value = QString::fromUtf8(file.readAll()).trimmed().toLongLong(&ok);
+        return ok ? value : 0;
+    }
+
+    inline bool isNetcardUp(const QString &netcard) {
+        QFile file(QStringLiteral("/sys/class/net/%1/operstate").arg(netcard));
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            return false;
+        QString state = QString::fromUtf8(file.readAll()).trimmed();
+        return state == QLatin1String("up");
+    }
+
     // nmcli中根据网卡名获取实际的连接名称
     inline QString getNmConnectionName(const QString &iface){
         QProcess proc;

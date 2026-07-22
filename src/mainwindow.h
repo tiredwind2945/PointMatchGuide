@@ -11,6 +11,7 @@ namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
 class Page_61850;
+class Network_LinkTest_Widget;
 class QEvent;
 class QGraphicsScene;
 class QGraphicsSvgItem;
@@ -61,8 +62,11 @@ private slots:
     void onSimuYXClicked();
     void onSimuYCClicked();
     void slot_104_netcard_changed(const QString &netcard);
+    void refreshNetworkStatusWidget(Network_LinkTest_Widget *widget, const QString &netcard, const QString &remoteIp);
+    void refresh104TopologyView();
     void slot_messageReceived(MessageNano msgna);
     void slot_test_104_connection();
+    void slot_test_104_ping(const QString &targetText, const QString &ipAddress);
     void slot_set_104_net();
     void slot_openUserManager();
     void slot_openProjectManager();
