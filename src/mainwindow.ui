@@ -1918,7 +1918,7 @@ C网</string>
                       </widget>
                      </item>
                      <item>
-                      <widget class="QComboBox" name="cmb_104_netcard_2">
+                      <widget class="QComboBox" name="cmb_104_netcard">
                        <property name="sizePolicy">
                         <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                          <horstretch>0</horstretch>
@@ -1966,7 +1966,7 @@ C网</string>
                       </widget>
                      </item>
                      <item>
-                      <widget class="QLineEdit" name="le_104_ip_2">
+                      <widget class="QLineEdit" name="le_104_ip">
                        <property name="minimumSize">
                         <size>
                          <width>0</width>
@@ -2122,43 +2122,17 @@ C网</string>
                      </property>
                     </spacer>
                    </item>
-                   <item>
-                    <layout class="QHBoxLayout" name="hbox_104_setnet">
-                     <item>
-                      <spacer name="horizontalSpacer_104_setnet">
-                       <property name="orientation">
-                        <enum>Qt::Horizontal</enum>
-                       </property>
-                       <property name="sizeType">
-                        <enum>QSizePolicy::Expanding</enum>
-                       </property>
-                       <property name="sizeHint" stdset="0">
-                        <size>
-                         <width>100</width>
-                         <height>20</height>
-                        </size>
-                       </property>
-                      </spacer>
-                     </item>
-                     <item>
-                      <widget class="QPushButton" name="btn_set_104net">
-                       <property name="minimumSize">
-                        <size>
-                         <width>120</width>
-                         <height>36</height>
-                        </size>
-                       </property>
-                       <property name="text">
-                        <string>设置网络</string>
-                       </property>
-                      </widget>
-                     </item>
-                    </layout>
-                   </item>
                   </layout>
                  </widget>
                 </item>
                </layout>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_104_gplot">
+               <property name="text">
+                <string/>
+               </property>
               </widget>
              </item>
              <item>
@@ -2425,36 +2399,6 @@ C网</string>
                      </property>
                     </spacer>
                    </item>
-                   <item>
-                    <layout class="QHBoxLayout" name="horizontalLayout_4">
-                     <item>
-                      <spacer name="horizontalSpacer_9">
-                       <property name="orientation">
-                        <enum>Qt::Horizontal</enum>
-                       </property>
-                       <property name="sizeHint" stdset="0">
-                        <size>
-                         <width>40</width>
-                         <height>20</height>
-                        </size>
-                       </property>
-                      </spacer>
-                     </item>
-                     <item>
-                      <widget class="QPushButton" name="btn_save_104_netconfig">
-                       <property name="minimumSize">
-                        <size>
-                         <width>120</width>
-                         <height>36</height>
-                        </size>
-                       </property>
-                       <property name="text">
-                        <string>保存配置</string>
-                       </property>
-                      </widget>
-                     </item>
-                    </layout>
-                   </item>
                   </layout>
                  </widget>
                 </item>
@@ -2464,79 +2408,11 @@ C网</string>
             </layout>
            </item>
            <item>
-            <widget class="QGroupBox" name="groupBox_a_status">
+            <widget class="QGroupBox" name="grb_104_connstatus">
              <property name="title">
               <string>连接状态</string>
              </property>
-             <layout class="QHBoxLayout" name="horizontalLayout_3">
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_text">
-                <property name="text">
-                 <string>连接状态:</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_state">
-                <property name="text">
-                 <string>已连接</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <spacer name="horizontalSpacer_5">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>432</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_time_text">
-                <property name="text">
-                 <string>连接时间:</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_time">
-                <property name="text">
-                 <string>00:02:35</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <spacer name="horizontalSpacer_8">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
-               <widget class="QPushButton" name="btn_test_104net">
-                <property name="minimumSize">
-                 <size>
-                  <width>120</width>
-                  <height>36</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>测试连接</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
+             <layout class="QHBoxLayout" name="horizontalLayout_3"/>
             </widget>
            </item>
           </layout>
@@ -2557,7 +2433,7 @@ C网</string>
              <property name="orientation">
               <enum>Qt::Horizontal</enum>
              </property>
-             <widget class="QWidget" name="">
+             <widget class="QWidget" name="layoutWidget">
               <layout class="QVBoxLayout" name="verticalLayout_13">
                <item>
                 <widget class="QGroupBox" name="groupBox_b_iec61850">
@@ -2655,7 +2531,7 @@ C网</string>
                    </widget>
                   </item>
                   <item row="4" column="1">
-                   <widget class="QComboBox" name="comboBox_b_time_sync">
+                   <widget class="QComboBox" name="cmb_61850_timesync">
                     <property name="minimumSize">
                      <size>
                       <width>0</width>
@@ -2667,6 +2543,19 @@ C网</string>
                       <string>本地时钟</string>
                      </property>
                     </item>
+                   </widget>
+                  </item>
+                  <item row="5" column="0" colspan="2">
+                   <widget class="QLabel" name="lbl_61850_gplot">
+                    <property name="sizePolicy">
+                     <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+                      <horstretch>0</horstretch>
+                      <verstretch>0</verstretch>
+                     </sizepolicy>
+                    </property>
+                    <property name="text">
+                     <string/>
+                    </property>
                    </widget>
                   </item>
                  </layout>
@@ -3340,7 +3229,7 @@ C网</string>
            </spacer>
           </item>
           <item>
-           <widget class="QPushButton" name="btn_save">
+           <widget class="QPushButton" name="btn_save_netconfig">
             <property name="minimumSize">
              <size>
               <width>120</width>
@@ -3353,7 +3242,7 @@ C网</string>
            </widget>
           </item>
           <item>
-           <widget class="QPushButton" name="btn_apply">
+           <widget class="QPushButton" name="btn_apply_netconfig">
             <property name="minimumSize">
              <size>
               <width>120</width>
@@ -3362,19 +3251,6 @@ C网</string>
             </property>
             <property name="text">
              <string>应用配置</string>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="btn_cancel">
-            <property name="minimumSize">
-             <size>
-              <width>120</width>
-              <height>32</height>
-             </size>
-            </property>
-            <property name="text">
-             <string>取消</string>
             </property>
            </widget>
           </item>
