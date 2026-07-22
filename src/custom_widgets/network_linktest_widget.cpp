@@ -1,6 +1,6 @@
-#include "Network_LinkTest_Widget.h"
+#include "network_linktest_widget.h"
 
-#include "ui_Network_LinkTest_Widget.h"
+#include "ui_network_linktest_widget.h"
 
 #include <QDateTime>
 #include <QLocale>

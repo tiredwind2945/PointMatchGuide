@@ -1568,199 +1568,6 @@
         <number>0</number>
        </property>
        <item>
-        <widget class="QFrame" name="frame_flow">
-         <property name="frameShape">
-          <enum>QFrame::NoFrame</enum>
-         </property>
-         <layout class="QHBoxLayout" name="horizontalLayout_flow_2">
-          <property name="spacing">
-           <number>12</number>
-          </property>
-          <property name="leftMargin">
-           <number>0</number>
-          </property>
-          <property name="topMargin">
-           <number>0</number>
-          </property>
-          <property name="rightMargin">
-           <number>0</number>
-          </property>
-          <property name="bottomMargin">
-           <number>0</number>
-          </property>
-          <item>
-           <widget class="QFrame" name="frame_flow_a_2">
-            <property name="frameShape">
-             <enum>QFrame::StyledPanel</enum>
-            </property>
-            <layout class="QVBoxLayout" name="verticalLayout_flow_a_2">
-             <property name="leftMargin">
-              <number>12</number>
-             </property>
-             <property name="topMargin">
-              <number>10</number>
-             </property>
-             <property name="rightMargin">
-              <number>12</number>
-             </property>
-             <property name="bottomMargin">
-              <number>10</number>
-             </property>
-             <item>
-              <widget class="QLabel" name="lbl_flow_a_title_2">
-               <property name="text">
-                <string>A网 - 调度主站模拟</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_flow_a_desc_2">
-               <property name="text">
-                <string>模拟调度主站（IEC104客户端）
-连接运动机出口</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignCenter</set>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-          </item>
-          <item>
-           <widget class="QLabel" name="lbl_arrow_a_2">
-            <property name="minimumSize">
-             <size>
-              <width>90</width>
-              <height>60</height>
-             </size>
-            </property>
-            <property name="text">
-             <string>IEC104
-A网</string>
-            </property>
-            <property name="alignment">
-             <set>Qt::AlignCenter</set>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QFrame" name="frame_flow_b_2">
-            <property name="frameShape">
-             <enum>QFrame::StyledPanel</enum>
-            </property>
-            <layout class="QVBoxLayout" name="verticalLayout_flow_b_2">
-             <property name="leftMargin">
-              <number>12</number>
-             </property>
-             <property name="topMargin">
-              <number>10</number>
-             </property>
-             <property name="rightMargin">
-              <number>12</number>
-             </property>
-             <property name="bottomMargin">
-              <number>10</number>
-             </property>
-             <item>
-              <widget class="QLabel" name="lbl_flow_b_title_2">
-               <property name="text">
-                <string>B网 - 间隔层设备模拟</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_flow_b_desc_2">
-               <property name="text">
-                <string>模拟SCD中保护测控装置（IEC61850服务器）
-连接运动机入口</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignCenter</set>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-          </item>
-          <item>
-           <widget class="QLabel" name="lbl_arrow_b_2">
-            <property name="minimumSize">
-             <size>
-              <width>90</width>
-              <height>60</height>
-             </size>
-            </property>
-            <property name="text">
-             <string>数据传输
-C网</string>
-            </property>
-            <property name="alignment">
-             <set>Qt::AlignCenter</set>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QFrame" name="frame_flow_c_2">
-            <property name="frameShape">
-             <enum>QFrame::StyledPanel</enum>
-            </property>
-            <layout class="QVBoxLayout" name="verticalLayout_flow_c_2">
-             <property name="leftMargin">
-              <number>12</number>
-             </property>
-             <property name="topMargin">
-              <number>10</number>
-             </property>
-             <property name="rightMargin">
-              <number>12</number>
-             </property>
-             <property name="bottomMargin">
-              <number>10</number>
-             </property>
-             <item>
-              <widget class="QLabel" name="lbl_flow_c_title_2">
-               <property name="text">
-                <string>C网 - 监控后台通信</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignCenter</set>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_flow_c_desc_2">
-               <property name="text">
-                <string>发送数据至监控后台
-用于告警验证</string>
-               </property>
-               <property name="alignment">
-                <set>Qt::AlignCenter</set>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-            </layout>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
         <widget class="QTabWidget" name="tab_netconfig_bg">
          <property name="currentIndex">
           <number>0</number>
@@ -1787,6 +1594,13 @@ C网</string>
              <property name="bottomMargin">
               <number>0</number>
              </property>
+             <item>
+              <widget class="QLabel" name="label_4">
+               <property name="text">
+                <string>通道切换：</string>
+               </property>
+              </widget>
+             </item>
              <item>
               <widget class="QPushButton" name="btn_104_channel1">
                <property name="minimumSize">
@@ -1854,6 +1668,19 @@ C网</string>
                </property>
               </widget>
              </item>
+             <item>
+              <spacer name="horizontalSpacer_4">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
             </layout>
            </item>
            <item>
@@ -1868,7 +1695,7 @@ C网</string>
                  <widget class="QFrame" name="frame_104">
                   <layout class="QVBoxLayout" name="subVBox">
                    <property name="bottomMargin">
-                    <number>16</number>
+                    <number>9</number>
                    </property>
                    <item>
                     <widget class="QLabel" name="subTitle">
@@ -1899,13 +1726,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -1947,13 +1774,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -1992,13 +1819,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -2034,13 +1861,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -2076,13 +1903,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -2145,7 +1972,7 @@ C网</string>
                  <widget class="QFrame" name="frame_104_remote">
                   <layout class="QVBoxLayout" name="mainVBox">
                    <property name="bottomMargin">
-                    <number>16</number>
+                    <number>9</number>
                    </property>
                    <item>
                     <widget class="QLabel" name="mainTitle">
@@ -2176,13 +2003,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -2218,13 +2045,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -2263,13 +2090,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -2308,13 +2135,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -2353,13 +2180,13 @@ C网</string>
                        </property>
                        <property name="minimumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
                        <property name="maximumSize">
                         <size>
-                         <width>100</width>
+                         <width>108</width>
                          <height>30</height>
                         </size>
                        </property>
@@ -2408,16 +2235,7 @@ C网</string>
             </layout>
            </item>
            <item>
-            <widget class="QGroupBox" name="grb_104_connstatus">
-             <property name="title">
-              <string>连接状态</string>
-             </property>
-             <layout class="QHBoxLayout" name="horizontalLayout_3">
-              <item>
-               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_104"/>
-              </item>
-             </layout>
-            </widget>
+            <widget class="Network_LinkTest_Widget" name="network_link_test_widget_104" native="true"/>
            </item>
           </layout>
          </widget>
@@ -2677,16 +2495,7 @@ C网</string>
             </widget>
            </item>
            <item>
-            <widget class="QGroupBox" name="grb_61850_status">
-             <property name="title">
-              <string>连接状态</string>
-             </property>
-             <layout class="QHBoxLayout" name="horizontalLayout_7">
-              <item>
-               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_61850"/>
-              </item>
-             </layout>
-            </widget>
+            <widget class="Network_LinkTest_Widget" name="network_link_test_widget_61850" native="true"/>
            </item>
           </layout>
          </widget>
@@ -2817,39 +2626,6 @@ C网</string>
                   </property>
                  </widget>
                 </item>
-                <item row="7" column="0" colspan="2">
-                 <layout class="QHBoxLayout" name="hbox_104_setnet_2">
-                  <item>
-                   <spacer name="horizontalSpacer_104_setnet_2">
-                    <property name="orientation">
-                     <enum>Qt::Horizontal</enum>
-                    </property>
-                    <property name="sizeType">
-                     <enum>QSizePolicy::Expanding</enum>
-                    </property>
-                    <property name="sizeHint" stdset="0">
-                     <size>
-                      <width>100</width>
-                      <height>20</height>
-                     </size>
-                    </property>
-                   </spacer>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="btn_set_bg_net">
-                    <property name="minimumSize">
-                     <size>
-                      <width>120</width>
-                      <height>36</height>
-                     </size>
-                    </property>
-                    <property name="text">
-                     <string>设置网络</string>
-                    </property>
-                   </widget>
-                  </item>
-                 </layout>
-                </item>
                 <item row="6" column="1">
                  <spacer name="verticalSpacer_4">
                   <property name="orientation">
@@ -2872,6 +2648,23 @@ C网</string>
                 <string/>
                </property>
                <layout class="QFormLayout" name="formLayout_c_backend">
+                <item row="0" column="0" colspan="2">
+                 <widget class="QLabel" name="subTitle_3">
+                  <property name="font">
+                   <font>
+                    <pointsize>16</pointsize>
+                    <weight>75</weight>
+                    <bold>true</bold>
+                   </font>
+                  </property>
+                  <property name="text">
+                   <string>后台通信配置</string>
+                  </property>
+                  <property name="alignment">
+                   <set>Qt::AlignCenter</set>
+                  </property>
+                 </widget>
+                </item>
                 <item row="1" column="0">
                  <widget class="QLabel" name="lbl_c_backend_ip">
                   <property name="text">
@@ -2994,39 +2787,6 @@ C网</string>
                   </property>
                  </widget>
                 </item>
-                <item row="8" column="0" colspan="2">
-                 <layout class="QHBoxLayout" name="hbox_104_setnet_3">
-                  <item>
-                   <spacer name="horizontalSpacer_104_setnet_3">
-                    <property name="orientation">
-                     <enum>Qt::Horizontal</enum>
-                    </property>
-                    <property name="sizeType">
-                     <enum>QSizePolicy::Expanding</enum>
-                    </property>
-                    <property name="sizeHint" stdset="0">
-                     <size>
-                      <width>100</width>
-                      <height>20</height>
-                     </size>
-                    </property>
-                   </spacer>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="btn_save_bg_netconfig">
-                    <property name="minimumSize">
-                     <size>
-                      <width>120</width>
-                      <height>36</height>
-                     </size>
-                    </property>
-                    <property name="text">
-                     <string>保存配置</string>
-                    </property>
-                   </widget>
-                  </item>
-                 </layout>
-                </item>
                 <item row="7" column="1">
                  <spacer name="verticalSpacer_5">
                   <property name="orientation">
@@ -3040,103 +2800,13 @@ C网</string>
                   </property>
                  </spacer>
                 </item>
-                <item row="0" column="0" colspan="2">
-                 <widget class="QLabel" name="subTitle_3">
-                  <property name="font">
-                   <font>
-                    <pointsize>16</pointsize>
-                    <weight>75</weight>
-                    <bold>true</bold>
-                   </font>
-                  </property>
-                  <property name="text">
-                   <string>后台通信配置</string>
-                  </property>
-                  <property name="alignment">
-                   <set>Qt::AlignCenter</set>
-                  </property>
-                 </widget>
-                </item>
                </layout>
               </widget>
              </item>
             </layout>
            </item>
            <item>
-            <widget class="QGroupBox" name="groupBox_a_status_3">
-             <property name="title">
-              <string>连接状态</string>
-             </property>
-             <layout class="QHBoxLayout" name="horizontalLayout_14">
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_text_3">
-                <property name="text">
-                 <string>连接状态:</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_state_3">
-                <property name="text">
-                 <string>已连接</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <spacer name="horizontalSpacer_10">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>432</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_time_text_3">
-                <property name="text">
-                 <string>连接时间:</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_time_3">
-                <property name="text">
-                 <string>00:02:35</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <spacer name="horizontalSpacer_16">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
-               <widget class="QPushButton" name="btn_test_bgnet">
-                <property name="minimumSize">
-                 <size>
-                  <width>120</width>
-                  <height>36</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>测试连接</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </widget>
+            <widget class="Network_LinkTest_Widget" name="network_link_test_widget_bg" native="true"/>
            </item>
           </layout>
          </widget>
@@ -3545,7 +3215,7 @@ C网</string>
   <customwidget>
    <class>Network_LinkTest_Widget</class>
    <extends>QWidget</extends>
-   <header>custom_widgets/Network_LinkTest_Widget.h</header>
+   <header>custom_widgets/network_linktest_widget.h</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

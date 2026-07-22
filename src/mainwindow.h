@@ -47,34 +47,17 @@ private:
     void addRowYX(int row, int point, const QString &name, qlonglong quality, int value, const QString &recvTime);
     void addRowYC(int row, int point, const QString &name, qlonglong quality, float value, const QString &recvTime);
     void refreshSimuTable();
-    void refreshSimuTableYX(const QVariantList &ls_yx);
-    void refreshSimuTableYC(const QVariantList &ls_yc);
     void refreshDataVerifyTable();
-    QString ipConfigFilePath104() const;
-    QString ipConfigFilePath61850() const;
-    QJsonObject readIpConfigFile104(QString *errorOut = nullptr) const;
-    QJsonObject readIpConfigFile61850(QString *errorOut = nullptr) const;
-    bool writeIpConfigFile104(const QJsonObject &root, QString *errorOut = nullptr) const;
-    bool writeIpConfigFile61850(const QJsonObject &root, QString *errorOut = nullptr) const;
-    QJsonObject uiToChannelJson() const;
-    void channelJsonToUi(const QJsonObject &channelObj);
 
 private slots:
-    void saveNetConfig104();
-    void saveNetConfig61850();
-    void switchChannel(int channelIndex);
-    void switchChannel_61850(int channelIndex);
     void slot_dataverify();
     void slot_verifyCoherence();
     void onSimuYXClicked();
     void onSimuYCClicked();
     void slot_104_netcard_changed(const QString &netcard);
-    void slot_61850_netcard_changed(const QString &netcard);
     void slot_messageReceived(MessageNano msgna);
     void slot_test_104_connection();
-    void slot_test_61850_connection();
     void slot_set_104_net();
-    void slot_set_61850_net();
     void slot_openUserManager();
     void slot_openProjectManager();
     void closeCurrentProject();

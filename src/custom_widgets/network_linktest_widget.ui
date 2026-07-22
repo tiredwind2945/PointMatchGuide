@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>760</width>
-    <height>260</height>
+    <width>945</width>
+    <height>240</height>
    </rect>
   </property>
   <property name="minimumSize">
@@ -20,89 +20,60 @@
    <string>网卡状态与连通性测试</string>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout_root">
+   <property name="spacing">
+    <number>6</number>
+   </property>
    <property name="leftMargin">
-    <number>10</number>
+    <number>6</number>
    </property>
    <property name="topMargin">
-    <number>10</number>
+    <number>6</number>
    </property>
    <property name="rightMargin">
-    <number>10</number>
+    <number>6</number>
    </property>
    <property name="bottomMargin">
-    <number>10</number>
-   </property>
-   <property name="spacing">
-    <number>8</number>
+    <number>6</number>
    </property>
    <item>
     <layout class="QHBoxLayout" name="horizontalLayout_main">
      <property name="spacing">
-      <number>8</number>
+      <number>12</number>
      </property>
      <item>
-      <widget class="QGroupBox" name="gb_status">
+      <widget class="QGroupBox" name="grb_status">
        <property name="title">
         <string>网卡状态</string>
        </property>
        <layout class="QGridLayout" name="gridLayout_status">
         <property name="leftMargin">
-         <number>12</number>
+         <number>6</number>
         </property>
         <property name="topMargin">
-         <number>14</number>
+         <number>6</number>
         </property>
         <property name="rightMargin">
-         <number>12</number>
+         <number>6</number>
         </property>
         <property name="bottomMargin">
-         <number>12</number>
+         <number>6</number>
         </property>
-        <property name="horizontalSpacing">
-         <number>12</number>
+        <property name="spacing">
+         <number>6</number>
         </property>
-        <property name="verticalSpacing">
-         <number>10</number>
-        </property>
+        <item row="2" column="0">
+         <widget class="QLabel" name="lbl_speed">
+          <property name="text">
+           <string>当前速度:</string>
+          </property>
+         </widget>
+        </item>
         <item row="0" column="0">
          <widget class="QLabel" name="lbl_conn_status">
           <property name="text">
            <string>连接状态:</string>
           </property>
          </widget>
-        </item>
-        <item row="0" column="1">
-         <layout class="QHBoxLayout" name="horizontalLayout_conn">
-          <property name="spacing">
-           <number>8</number>
-          </property>
-          <item>
-           <widget class="QLabel" name="lbl_status_dot">
-            <property name="minimumSize">
-             <size>
-              <width>14</width>
-              <height>14</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>14</width>
-              <height>14</height>
-             </size>
-            </property>
-            <property name="text">
-             <string/>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QLabel" name="lbl_conn_status_value">
-            <property name="text">
-             <string>已连接</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
         </item>
         <item row="1" column="0">
          <widget class="QLabel" name="lbl_mac">
@@ -111,24 +82,17 @@
           </property>
          </widget>
         </item>
-        <item row="1" column="1">
-         <widget class="QLabel" name="lbl_mac_value">
-          <property name="text">
-           <string>00-0C-29-3E-7F-1A</string>
-          </property>
-         </widget>
-        </item>
-        <item row="2" column="0">
-         <widget class="QLabel" name="lbl_speed">
-          <property name="text">
-           <string>当前速度:</string>
-          </property>
-         </widget>
-        </item>
         <item row="2" column="1">
          <widget class="QLabel" name="lbl_speed_value">
           <property name="text">
            <string>1.0 Gbps</string>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QLabel" name="lbl_mac_value">
+          <property name="text">
+           <string>00-0C-29-3E-7F-1A</string>
           </property>
          </widget>
         </item>
@@ -182,33 +146,96 @@
           </item>
          </layout>
         </item>
+        <item row="0" column="1">
+         <layout class="QHBoxLayout" name="horizontalLayout_conn">
+          <property name="spacing">
+           <number>8</number>
+          </property>
+          <item>
+           <widget class="QLabel" name="lbl_status_dot">
+            <property name="minimumSize">
+             <size>
+              <width>14</width>
+              <height>14</height>
+             </size>
+            </property>
+            <property name="maximumSize">
+             <size>
+              <width>14</width>
+              <height>14</height>
+             </size>
+            </property>
+            <property name="text">
+             <string/>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lbl_conn_status_value">
+            <property name="text">
+             <string>已连接</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </item>
+        <item row="4" column="0">
+         <spacer name="verticalSpacer">
+          <property name="orientation">
+           <enum>Qt::Vertical</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>40</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
        </layout>
       </widget>
      </item>
      <item>
-      <widget class="QGroupBox" name="gb_test">
+      <widget class="QGroupBox" name="grb_test">
        <property name="title">
         <string>网络连通性测试</string>
        </property>
        <layout class="QGridLayout" name="gridLayout_test">
         <property name="leftMargin">
-         <number>12</number>
+         <number>6</number>
         </property>
         <property name="topMargin">
-         <number>14</number>
+         <number>6</number>
         </property>
         <property name="rightMargin">
-         <number>12</number>
+         <number>6</number>
         </property>
         <property name="bottomMargin">
-         <number>12</number>
+         <number>6</number>
         </property>
-        <property name="horizontalSpacing">
-         <number>10</number>
+        <property name="spacing">
+         <number>6</number>
         </property>
-        <property name="verticalSpacing">
-         <number>8</number>
-        </property>
+        <item row="1" column="2">
+         <widget class="QPushButton" name="btn_test">
+          <property name="minimumSize">
+           <size>
+            <width>68</width>
+            <height>30</height>
+           </size>
+          </property>
+          <property name="text">
+           <string>测试</string>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QLineEdit" name="le_ip">
+          <property name="text">
+           <string>192.168.2.1</string>
+          </property>
+         </widget>
+        </item>
         <item row="0" column="0">
          <widget class="QLabel" name="lbl_target">
           <property name="text">
@@ -216,7 +243,27 @@
           </property>
          </widget>
         </item>
-        <item row="0" column="1" colspan="2">
+        <item row="1" column="0">
+         <widget class="QLabel" name="lbl_ip">
+          <property name="text">
+           <string>IP地址:</string>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="0" colspan="3">
+         <widget class="QTextEdit" name="pte_log">
+          <property name="minimumSize">
+           <size>
+            <width>0</width>
+            <height>100</height>
+           </size>
+          </property>
+          <property name="readOnly">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
          <widget class="QComboBox" name="cb_target">
           <item>
            <property name="text">
@@ -235,44 +282,20 @@
           </item>
          </widget>
         </item>
-        <item row="1" column="0">
-         <widget class="QLabel" name="lbl_ip">
-          <property name="text">
-           <string>IP地址:</string>
-          </property>
-         </widget>
-        </item>
-        <item row="1" column="1">
-         <widget class="QLineEdit" name="le_ip">
-          <property name="text">
-           <string>192.168.2.1</string>
-          </property>
-         </widget>
-        </item>
-        <item row="1" column="2">
-         <widget class="QPushButton" name="btn_test">
-          <property name="minimumSize">
-           <size>
-            <width>68</width>
-            <height>30</height>
-           </size>
-          </property>
-          <property name="text">
-           <string>测试</string>
-          </property>
-         </widget>
-        </item>
-        <item row="2" column="0" colspan="3">
-         <widget class="QTextEdit" name="pte_log">
-          <property name="minimumHeight">
-           <number>120</number>
-          </property>
-          <property name="readOnly">
-           <bool>true</bool>
-          </property>
-         </widget>
-        </item>
        </layout>
+      </widget>
+     </item>
+     <item>
+      <widget class="QGroupBox" name="grb_msg">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+       <property name="title">
+        <string>报文</string>
+       </property>
       </widget>
      </item>
     </layout>
