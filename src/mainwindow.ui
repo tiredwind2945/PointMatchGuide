@@ -2412,7 +2412,11 @@ C网</string>
              <property name="title">
               <string>连接状态</string>
              </property>
-             <layout class="QHBoxLayout" name="horizontalLayout_3"/>
+             <layout class="QHBoxLayout" name="horizontalLayout_3">
+              <item>
+               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_104"/>
+              </item>
+             </layout>
             </widget>
            </item>
           </layout>
@@ -2673,51 +2677,13 @@ C网</string>
             </widget>
            </item>
            <item>
-            <widget class="QGroupBox" name="groupBox_a_status_2">
+            <widget class="QGroupBox" name="grb_61850_status">
              <property name="title">
               <string>连接状态</string>
              </property>
              <layout class="QHBoxLayout" name="horizontalLayout_7">
               <item>
-               <widget class="QLabel" name="lbl_a_conn_text_2">
-                <property name="text">
-                 <string>连接状态:</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_state_2">
-                <property name="text">
-                 <string>已连接</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <spacer name="horizontalSpacer_7">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>999</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_time_text_2">
-                <property name="text">
-                 <string>连接时间:</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_a_conn_time_2">
-                <property name="text">
-                 <string>00:02:35</string>
-                </property>
-               </widget>
+               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_61850"/>
               </item>
              </layout>
             </widget>
@@ -3574,6 +3540,12 @@ C网</string>
    <class>StepBar</class>
    <extends>QWidget</extends>
    <header>custom_widgets/stepbar.h</header>
+   <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>Network_LinkTest_Widget</class>
+   <extends>QWidget</extends>
+   <header>custom_widgets/Network_LinkTest_Widget.h</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

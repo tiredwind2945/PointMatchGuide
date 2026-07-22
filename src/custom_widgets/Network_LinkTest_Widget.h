@@ -6,17 +6,17 @@
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
-class NetworkLinkTestWidget;
+class Network_LinkTest_Widget;
 }
 QT_END_NAMESPACE
 
-class NetworkLinkTestWidget : public QWidget
+class Network_LinkTest_Widget : public QWidget
 {
     Q_OBJECT
 
 public:
-    explicit NetworkLinkTestWidget(QWidget *parent = nullptr);
-    ~NetworkLinkTestWidget() override;
+    explicit Network_LinkTest_Widget(QWidget *parent = nullptr);
+    ~Network_LinkTest_Widget() override;
 
     void setConnected(bool connected);
     void setMacAddress(const QString &macAddress);
@@ -32,7 +32,7 @@ signals:
     void testRequested(const QString &targetText, const QString &ipAddress);
 
 private:
-    Ui::NetworkLinkTestWidget *ui;
+    Ui::Network_LinkTest_Widget *ui;
 };
 
 #endif // NETWORK_LINK_TEST_WIDGET_H

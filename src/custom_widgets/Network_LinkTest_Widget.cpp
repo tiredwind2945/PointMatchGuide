@@ -1,16 +1,17 @@
-#include "network_link_test_widget.h"
+#include "Network_LinkTest_Widget.h"
 
-#include "ui_network_link_test_widget.h"
+#include "ui_Network_LinkTest_Widget.h"
 
 #include <QDateTime>
 #include <QLocale>
 
-NetworkLinkTestWidget::NetworkLinkTestWidget(QWidget *parent)
+Network_LinkTest_Widget::Network_LinkTest_Widget(QWidget *parent)
     : QWidget(parent)
-    , ui(new Ui::NetworkLinkTestWidget)
+    , ui(new Ui::Network_LinkTest_Widget)
 {
     ui->setupUi(this);
 
+    // 默认先显示在线态，放到主界面里时不会出现空白状态。
     setConnected(true);
     ui->lbl_status_dot->setStyleSheet("background:#32a852;border-radius:7px;");
 
@@ -25,12 +26,12 @@ NetworkLinkTestWidget::NetworkLinkTestWidget(QWidget *parent)
     });
 }
 
-NetworkLinkTestWidget::~NetworkLinkTestWidget()
+Network_LinkTest_Widget::~Network_LinkTest_Widget()
 {
     delete ui;
 }
 
-void NetworkLinkTestWidget::setConnected(bool connected)
+void Network_LinkTest_Widget::setConnected(bool connected)
 {
     ui->lbl_conn_status_value->setText(connected ? QStringLiteral("已连接") : QStringLiteral("未连接"));
     ui->lbl_status_dot->setStyleSheet(connected
@@ -38,43 +39,43 @@ void NetworkLinkTestWidget::setConnected(bool connected)
                                           : QStringLiteral("background:#d84b4b;border-radius:7px;"));
 }
 
-void NetworkLinkTestWidget::setMacAddress(const QString &macAddress)
+void Network_LinkTest_Widget::setMacAddress(const QString &macAddress)
 {
     ui->lbl_mac_value->setText(macAddress);
 }
 
-void NetworkLinkTestWidget::setSpeedText(const QString &speedText)
+void Network_LinkTest_Widget::setSpeedText(const QString &speedText)
 {
     ui->lbl_speed_value->setText(speedText);
 }
 
-void NetworkLinkTestWidget::setSendCount(qint64 count)
+void Network_LinkTest_Widget::setSendCount(qint64 count)
 {
     ui->lbl_send_value->setText(QLocale().toString(count));
 }
 
-void NetworkLinkTestWidget::setRecvCount(qint64 count)
+void Network_LinkTest_Widget::setRecvCount(qint64 count)
 {
     ui->lbl_recv_value->setText(QLocale().toString(count));
 }
 
-void NetworkLinkTestWidget::setTargetItems(const QStringList &items)
+void Network_LinkTest_Widget::setTargetItems(const QStringList &items)
 {
     ui->cb_target->clear();
     ui->cb_target->addItems(items);
 }
 
-void NetworkLinkTestWidget::setTargetIp(const QString &ip)
+void Network_LinkTest_Widget::setTargetIp(const QString &ip)
 {
     ui->le_ip->setText(ip);
 }
 
-void NetworkLinkTestWidget::appendLog(const QString &line)
+void Network_LinkTest_Widget::appendLog(const QString &line)
 {
     ui->pte_log->append(line);
 }
 
-void NetworkLinkTestWidget::clearLog()
+void Network_LinkTest_Widget::clearLog()
 {
     ui->pte_log->clear();
 }

@@ -66,6 +66,7 @@ set(VALIDATE_FILES
 )
 set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
+    custom_widgets/Network_LinkTest_Widget.cpp
 )
 set(UI_FILES
     mainwindow.ui
