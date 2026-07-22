@@ -1957,6 +1957,30 @@
              </item>
              <item>
               <widget class="QLabel" name="lbl_104_gplot">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+               <property name="minimumSize">
+                <size>
+                 <width>420</width>
+                 <height>260</height>
+                </size>
+               </property>
+               <property name="frameShape">
+                <enum>QFrame::StyledPanel</enum>
+               </property>
+               <property name="frameShadow">
+                <enum>QFrame::Sunken</enum>
+               </property>
+               <property name="alignment">
+                <set>Qt::AlignCenter</set>
+               </property>
+               <property name="scaledContents">
+                <bool>true</bool>
+               </property>
                <property name="text">
                 <string/>
                </property>
@@ -2207,7 +2231,37 @@
                         </size>
                        </property>
                        <property name="text">
-                        <string>2404</string>
+                        <string>3000</string>
+                       </property>
+                      </widget>
+                     </item>
+                    </layout>
+                   </item>
+                   <item>
+                    <layout class="QHBoxLayout" name="horizontalLayout_14">
+                     <item>
+                      <spacer name="horizontalSpacer_104_test">
+                       <property name="orientation">
+                        <enum>Qt::Horizontal</enum>
+                       </property>
+                       <property name="sizeHint" stdset="0">
+                        <size>
+                         <width>40</width>
+                         <height>20</height>
+                        </size>
+                       </property>
+                      </spacer>
+                     </item>
+                     <item>
+                      <widget class="QPushButton" name="btn_104_test">
+                       <property name="minimumSize">
+                        <size>
+                         <width>120</width>
+                         <height>32</height>
+                        </size>
+                       </property>
+                       <property name="text">
+                        <string>测试连接</string>
                        </property>
                       </widget>
                      </item>
@@ -2235,7 +2289,16 @@
             </layout>
            </item>
            <item>
-            <widget class="Network_LinkTest_Widget" name="network_link_test_widget_104" native="true"/>
+            <widget class="QGroupBox" name="grb_104_connstatus">
+             <property name="title">
+              <string>连接状态</string>
+             </property>
+             <layout class="QHBoxLayout" name="horizontalLayout_3">
+              <item>
+               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_104"/>
+              </item>
+             </layout>
+            </widget>
            </item>
           </layout>
          </widget>
@@ -2495,7 +2558,16 @@
             </widget>
            </item>
            <item>
-            <widget class="Network_LinkTest_Widget" name="network_link_test_widget_61850" native="true"/>
+            <widget class="QGroupBox" name="grb_61850_status">
+             <property name="title">
+              <string>连接状态</string>
+             </property>
+             <layout class="QHBoxLayout" name="horizontalLayout_7">
+              <item>
+               <widget class="Network_LinkTest_Widget" name="network_link_test_widget_61850"/>
+              </item>
+             </layout>
+            </widget>
            </item>
           </layout>
          </widget>

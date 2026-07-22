@@ -1,4 +1,4 @@
-#include "mainwindow.h"
+﻿#include "mainwindow.h"
 #include "./ui_mainwindow.h"
 #include "netbridge_const.h"
 #include "page_61850.h"
@@ -47,6 +47,7 @@
 #include <QThread>
 #include <QHostAddress>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QFile>
 #include <QTextStream>
 #include <QDir>
@@ -747,6 +748,71 @@ void MainWindow::initPage3()
 
     // signal-slot
     ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_104_netcard_changed);
+
+    if (!ui->cmb_104_netcard->currentText().isEmpty())
+        this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
+
+    // 104 网络拓扑图
+    ui->lbl_104_gplot->setPixmap(QPixmap(":/resources/network_topology_104.svg"));
+    ui->lbl_104_gplot->setAlignment(Qt::AlignCenter);
+    ui->lbl_104_gplot->setScaledContents(true);
+
+    auto saveNetworkConfig = [this]() -> bool {
+        QJsonObject root;
+
+        QJsonObject cfg104;
+        cfg104["netcard"] = ui->cmb_104_netcard->currentText();
+        cfg104["ip"] = ui->le_104_ip->text().trimmed();
+        cfg104["mask"] = ui->le_104_mask->text().trimmed();
+        cfg104["gateway"] = ui->le_104_gateway->text().trimmed();
+        cfg104["mtu"] = ui->le_104_mtu->text().trimmed().toInt();
+        cfg104["remote_ip"] = ui->le_104_remote_ip->text().trimmed();
+        cfg104["remote_port"] = ui->le_104_remote_port->text().trimmed().toInt();
+        cfg104["asdu"] = ui->le_104_asdu->text().trimmed().toInt();
+        cfg104["cot"] = ui->le_104_cot->text().trimmed().toInt();
+        cfg104["timeout"] = ui->le_104_timeout->text().trimmed().toInt();
+        cfg104["channel"] = m_currentChannelIndex + 1;
+        root["104"] = cfg104;
+
+        QJsonObject cfg61850;
+        cfg61850["port"] = ui->le_61850_port->text().trimmed().toInt();
+        cfg61850["connnum"] = ui->le_61850_connnum->text().trimmed().toInt();
+        cfg61850["goose"] = ui->chk_b_goose->isChecked();
+        cfg61850["sv"] = ui->chk_b_sv->isChecked();
+        cfg61850["timesync"] = ui->cmb_61850_timesync->currentText();
+        cfg61850["subnet"] = ui->cmb_61850_subnet->currentText();
+        root["61850"] = cfg61850;
+
+        QString cfgDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+        if (cfgDir.isEmpty())
+            cfgDir = QDir::homePath() + "/.pointmatchguide";
+        QDir().mkpath(cfgDir);
+
+        const QString filePath = cfgDir + "/network_config.json";
+        QFile file(filePath);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            QMessageBox::warning(this, "保存配置", "无法写入网络配置文件。");
+            return false;
+        }
+        file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+        file.close();
+
+        ui->lbl_footer_cfg->setText(QString("配置文件： %1").arg(QFileInfo(filePath).fileName()));
+        ui->lbl_footer_save->setText(QString("上次保存时间： %1")
+                                         .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss")));
+        return true;
+    };
+
+    connect(ui->btn_104_test, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
+    connect(ui->btn_save_netconfig, &QPushButton::clicked, this, [=]() {
+        if (saveNetworkConfig())
+            QMessageBox::information(this, "保存配置", "网络配置已保存。");
+    });
+    connect(ui->btn_apply_netconfig, &QPushButton::clicked, this, [=]() {
+        if (saveNetworkConfig())
+            this->slot_set_104_net();
+    });
 
     // 选中通道高亮（用 :checked 样式即可区分）
     const QString channelBtnStyle = R"(
@@ -1708,23 +1774,25 @@ void MainWindow::slot_test_104_connection()
 {
     QString remoteIp = ui->le_104_remote_ip->text().trimmed();
     int remotePort = ui->le_104_remote_port->text().trimmed().toInt();
+    int timeoutMs = ui->le_104_timeout->text().trimmed().toInt();
+    if (timeoutMs <= 0)
+        timeoutMs = 3000;
 
     if (remoteIp.isEmpty() || remotePort <= 0) {
         QMessageBox::warning(this, "测试连接", "请输入有效的远动IP地址和端口号！");
         return;
     }
 
-    QTcpSocket *socket = new QTcpSocket(this);
-    socket->connectToHost(remoteIp, remotePort);
+    QTcpSocket socket;
+    socket.connectToHost(remoteIp, remotePort);
 
-    // 设置超时处理
-    if (socket->waitForConnected(3000)) {
+    // 使用页面里的超时时间，避免和 UI 配置脱节。
+    if (socket.waitForConnected(timeoutMs)) {
         QMessageBox::information(this, "测试连接", QString("104连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
-        socket->disconnectFromHost();
+        socket.disconnectFromHost();
     } else {
-        QMessageBox::critical(this, "测试连接", QString("104连接测试失败！\n原因: %1").arg(socket->errorString()));
+        QMessageBox::critical(this, "测试连接", QString("104连接测试失败！\n原因: %1").arg(socket.errorString()));
     }
-    socket->deleteLater();
 }
 
 void MainWindow::slot_set_104_net()

@@ -62,6 +62,7 @@
         <file>resources/appicon.svg</file>
         <file>resources/stategrid_h1_green.svg</file>
         <file>resources/stategrid_h1_white.svg</file>
+        <file>resources/network_topology_104.svg</file>
         <file alias="database/pointmatchguide.db">../database/pointmatchguide.db</file>
         <file alias="database/init_database.sql">../database/init_database.sql</file>
     </qresource>
