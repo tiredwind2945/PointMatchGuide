@@ -63,7 +63,6 @@ private slots:
     void onSimuYCClicked();
     void slot_104_netcard_changed(const QString &netcard);
     void refreshNetworkStatusWidget(Network_LinkTest_Widget *widget, const QString &netcard, const QString &remoteIp);
-    void refresh104TopologyView();
     void slot_messageReceived(MessageNano msgna);
     void slot_test_104_connection();
     void slot_test_104_ping(const QString &targetText, const QString &ipAddress);
@@ -94,8 +93,6 @@ private:
     QVector<ScdValidationItem> m_importedValidationItems;
     bool m_scdImportInProgress = false;
     QMenu *m_recentMenu = nullptr;
-    QGraphicsScene *m_104TopologyScene = nullptr;
-    QGraphicsSvgItem *m_104TopologyItem = nullptr;
     void onScdImportFinished(bool ok, const QString &err,
                              const QString &filePath,
                              QProgressDialog *progress, QThread *thread);
