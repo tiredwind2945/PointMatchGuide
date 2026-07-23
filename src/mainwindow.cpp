@@ -1289,33 +1289,42 @@ void MainWindow::refresh104TopologyView()
     QString escapedChannel = channelLabel.toHtmlEscaped();
 
     QString svg = QString(R"(<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320" viewBox="0 0 640 320">
+        <defs>
+            <marker id="arrowUp" markerWidth="10" markerHeight="8" refX="5" refY="8" orient="auto">
+                <polygon points="0,8 5,0 10,8" fill="#2e86de"/>
+            </marker>
+            <marker id="arrowDown" markerWidth="10" markerHeight="8" refX="5" refY="0" orient="auto">
+                <polygon points="0,0 5,8 10,0" fill="#e67e22"/>
+            </marker>
+        </defs>
         <rect x="0" y="0" width="640" height="320" rx="12" fill="#fcfdff" stroke="#eef3f7" stroke-width="1"/>
-        <text x="24" y="28" font-family="Arial,Microsoft YaHei,sans-serif" font-size="18" font-weight="700" fill="#1f6fb7">104 网络拓扑（当前配置）</text>
+        <text x="24" y="28" font-family="Arial,Microsoft YaHei,sans-serif" font-size="18" font-weight="700" fill="#1f6fb7">104 通信拓扑（当前配置）</text>
         <text x="24" y="48" font-family="Arial,Microsoft YaHei,sans-serif" font-size="11" fill="#5b6b7a">网卡/地址/通道会随当前输入自动更新</text>
 
-        <rect x="32" y="74" width="180" height="112" rx="10" fill="#f8fbff" stroke="#2e86de" stroke-width="2"/>
-        <text x="48" y="102" font-family="Arial,Microsoft YaHei,sans-serif" font-size="12" font-weight="700" fill="#1b4f72">本机网络</text>
-        <text x="48" y="124" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">网卡: %1</text>
-        <text x="48" y="142" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">IP: %2</text>
-        <text x="48" y="160" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">掩码: %3</text>
+        <!-- 调度主站模拟（IEC104 Client） -->
+        <rect x="170" y="62" width="300" height="82" rx="10" fill="#e8f4fd" stroke="#2e86de" stroke-width="2"/>
+        <text x="320" y="92" font-family="Arial,Microsoft YaHei,sans-serif" font-size="15" font-weight="700" fill="#1b4f72" text-anchor="middle">调度主站模拟</text>
+        <text x="320" y="118" font-family="Arial,Microsoft YaHei,sans-serif" font-size="13" fill="#2e86de" text-anchor="middle">IEC104 Client</text>
 
-        <rect x="230" y="74" width="180" height="112" rx="10" fill="#f8fbff" stroke="#97a9ba" stroke-width="2"/>
-        <text x="246" y="102" font-family="Arial,Microsoft YaHei,sans-serif" font-size="12" font-weight="700" fill="#1b4f72">104 通道</text>
-        <text x="246" y="124" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">当前通道: %4</text>
-        <text x="246" y="142" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">连接状态: 已配置</text>
-        <text x="246" y="160" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">传输方向: 主站→终端</text>
+        <!-- 连接线 -->
+        <line x1="320" y1="144" x2="320" y2="178" stroke="#2e86de" stroke-width="2" marker-end="url(#arrowDown)"/>
+        <line x1="320" y1="178" x2="320" y2="144" stroke="#e67e22" stroke-width="2" marker-end="url(#arrowUp)"/>
 
-        <rect x="428" y="74" width="180" height="112" rx="10" fill="#f8fbff" stroke="#97a9ba" stroke-width="2"/>
-        <text x="444" y="102" font-family="Arial,Microsoft YaHei,sans-serif" font-size="12" font-weight="700" fill="#1b4f72">远动连接</text>
-        <text x="444" y="124" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">远端IP: %5</text>
-        <text x="444" y="142" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">端口: %6</text>
-        <text x="444" y="160" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#334e68">ASDU/COT: 1 / 1</text>
+        <!-- 中间双向箭头标签 -->
+        <rect x="276" y="152" width="88" height="22" rx="11" fill="#1f6fb7"/>
+        <text x="320" y="167" font-family="Arial,Microsoft YaHei,sans-serif" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">数据交换</text>
 
-        <line x1="212" y1="130" x2="230" y2="130" stroke="#1f6fb7" stroke-width="2"/>
-        <line x1="410" y1="130" x2="428" y2="130" stroke="#1f6fb7" stroke-width="2"/>
-        <circle cx="212" cy="130" r="4" fill="#1f6fb7"/>
-        <circle cx="410" cy="130" r="4" fill="#1f6fb7"/>
-        <text x="24" y="292" font-family="Arial,Microsoft YaHei,sans-serif" font-size="10" fill="#5b6b7a">当前配置已实时同步到拓扑视图</text>
+        <!-- 远动机（IEC104 Server） -->
+        <rect x="170" y="186" width="300" height="82" rx="10" fill="#fef9e7" stroke="#e67e22" stroke-width="2"/>
+        <text x="320" y="216" font-family="Arial,Microsoft YaHei,sans-serif" font-size="15" font-weight="700" fill="#7d4e1b" text-anchor="middle">远动机</text>
+        <text x="320" y="242" font-family="Arial,Microsoft YaHei,sans-serif" font-size="13" fill="#e67e22" text-anchor="middle">IEC104 Server</text>
+
+        <!-- 底部配置信息 -->
+        <rect x="24" y="278" width="592" height="30" rx="6" fill="#f4f6f8" stroke="#e2e8f0" stroke-width="1"/>
+        <text x="36" y="297" font-family="Arial,Microsoft YaHei,sans-serif" font-size="11" fill="#475569">通道: %4</text>
+        <text x="140" y="297" font-family="Arial,Microsoft YaHei,sans-serif" font-size="11" fill="#475569">网卡: %1</text>
+        <text x="280" y="297" font-family="Arial,Microsoft YaHei,sans-serif" font-size="11" fill="#475569">本机: %2</text>
+        <text x="400" y="297" font-family="Arial,Microsoft YaHei,sans-serif" font-size="11" fill="#475569">远端: %5:%6</text>
     </svg>)")
         .arg(escapedNetcard)
         .arg(escapedLocalIp)

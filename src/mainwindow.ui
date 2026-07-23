@@ -1570,7 +1570,7 @@
        <item>
         <widget class="QTabWidget" name="tab_netconfig">
          <property name="currentIndex">
-          <number>2</number>
+          <number>0</number>
          </property>
          <widget class="QWidget" name="tab_netconfig_104">
           <attribute name="title">
