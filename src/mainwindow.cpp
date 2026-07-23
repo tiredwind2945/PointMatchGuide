@@ -20,40 +20,21 @@
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
 #include "validate/validator_manager.h"
-
-#include <QTextBrowser>
-#include <QTableWidget>
+    // 同步刷新状态窗口
+    refresh104TopologyView();
+    refreshNetworkStatusWidget(netcard, ui->le_104_remote_ip->text().trimmed());
 #include <QComboBox>
-#include <QPushButton>
-#include <QGroupBox>
-#include <QProgressBar>
-#include <QProgressBar>
-#include <QTreeWidget>
-#include <QSplitter>
-#include <QFormLayout>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QDateTime>
-#include <QProcess>
+void MainWindow::refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp)
+{
+    QString trimmedNetcard = netcard.trimmed();
+    if (trimmedNetcard.isEmpty()) {
+        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("未连接"));
+        return;
+    }
 
-#include <QAction>
-#include <QCoreApplication>
-#include <QApplication>
-#include <QEvent>
-#include <QGraphicsScene>
-#include <QGraphicsSvgItem>
-#include <QGraphicsView>
-#include <QSvgRenderer>
-#include <QFileDialog>
-#include <QDateTime>
-#include <QDebug>
-#include <QMessageBox>
-#include <QPainter>
-#include <QProcess>
-#include <QRegularExpressionValidator>
-#include <QThread>
-#include <QHostAddress>
-#include <QSettings>
+    bool isUp = WISCOM::NETWORK::isNetcardUp(trimmedNetcard);
+    if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(isUp ? QStringLiteral("已连接") : QStringLiteral("未连接"));
+}
 #include <QTimer>
 #include <QStandardPaths>
 #include <QFile>
@@ -738,15 +719,16 @@ void MainWindow::initPage3()
     };
     for(auto le : list_le) resetStyle(le);
 
-    // 通道按钮互斥（兼容历史 objectName：btn_channelX / channelX）
-    auto getChannelBtn = [this](int idx) -> QPushButton* {
+    // 通道按钮互斥（UI 使用的是 QRadioButton，搜索旧命名以兼容）
+    auto getChannelRadio = [this](int idx) -> QAbstractButton* {
         const QStringList names = {
+            QString("rdo_104_channel%1").arg(idx),
             QString("btn_104_channel%1").arg(idx),
             QString("btn_channel%1").arg(idx),
             QString("channel%1").arg(idx)
         };
         for (const QString &name : names) {
-            if (auto *b = this->findChild<QPushButton*>(name)) {
+            if (auto *b = this->findChild<QAbstractButton*>(name)) {
                 return b;
             }
         }
@@ -755,13 +737,11 @@ void MainWindow::initPage3()
 
     auto *channelGroup = new QButtonGroup(this);
     channelGroup->setExclusive(true);
-    QPushButton *firstChannelBtn = nullptr;
-    for(int i = 1; i <= 4; ++i) {
-        if(auto *b = getChannelBtn(i)) {
+    QAbstractButton *firstChannelBtn = nullptr;
+    for (int i = 1; i <= 4; ++i) {
+        if (auto *b = getChannelRadio(i)) {
             channelGroup->addButton(b, i - 1);
-            if (!firstChannelBtn) {
-                firstChannelBtn = b;
-            }
+            if (!firstChannelBtn) firstChannelBtn = b;
         }
     }
 
@@ -780,8 +760,6 @@ void MainWindow::initPage3()
 
     if (!ui->cmb_104_netcard->currentText().isEmpty())
         this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
-
-    refreshNetworkStatusWidget(ui->network_link_test_widget_104, ui->cmb_104_netcard->currentText().trimmed(), ui->le_104_remote_ip->text().trimmed());
 
     auto saveNetworkConfig = [this]() -> bool {
         QJsonObject root;
@@ -823,15 +801,17 @@ void MainWindow::initPage3()
         file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
         file.close();
 
-        ui->lbl_footer_cfg->setText(QString("配置文件： %1").arg(QFileInfo(filePath).fileName()));
+        ui->lbl_footer_status->setText(QString("配置文件： %1").arg(QFileInfo(filePath).fileName()));
         ui->lbl_footer_save->setText(QString("上次保存时间： %1")
                                          .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss")));
         return true;
     };
 
     connect(ui->btn_conn_test, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
-    connect(ui->network_link_test_widget_104, &Network_LinkTest_Widget::testRequested,
-            this, &MainWindow::slot_test_104_ping);
+    // 组内“测试连接”按钮（在 grb_netconfig_104 内）也绑定到相同的测试槽
+    if (auto *b = this->findChild<QPushButton*>(QStringLiteral("btn_conntest_104"))) {
+        connect(b, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
+    }
     connect(ui->btn_save_netconfig, &QPushButton::clicked, this, [=]() {
         if (saveNetworkConfig())
             QMessageBox::information(this, "保存配置", "网络配置已保存。");
@@ -1183,33 +1163,25 @@ void MainWindow::slot_104_netcard_changed(const QString &netcard)
         ui->le_104_mask->clear();
         ui->le_104_gateway->clear();
     }
-    refreshNetworkStatusWidget(ui->network_link_test_widget_104, netcard, ui->le_104_remote_ip->text().trimmed());
+    // 同步刷新状态窗口
+    refresh104TopologyView();
+    refreshNetworkStatusWidget(netcard, ui->le_104_remote_ip->text().trimmed());
 }
-
-void MainWindow::refreshNetworkStatusWidget(Network_LinkTest_Widget *widget, const QString &netcard, const QString &remoteIp)
+void MainWindow::refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp)
 {
-    if (!widget)
-        return;
-
     QString trimmedNetcard = netcard.trimmed();
     if (trimmedNetcard.isEmpty()) {
-        widget->setConnected(false);
-        widget->setMacAddress(QStringLiteral("未知"));
-        widget->setSpeedText(QStringLiteral("未知"));
-        widget->setSendCount(0);
-        widget->setRecvCount(0);
-        widget->setTargetItems({QStringLiteral("运动机入口设备"), QStringLiteral("主站控制中心"), QStringLiteral("自定义IP")});
-        widget->setTargetIp(remoteIp.trimmed());
+        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("未连接"));
         return;
     }
-
-    widget->setConnected(WISCOM::NETWORK::isNetcardUp(trimmedNetcard));
-    widget->setMacAddress(WISCOM::NETWORK::getNetcardMacAddress(trimmedNetcard));
-    widget->setSpeedText(WISCOM::NETWORK::getNetcardSpeed(trimmedNetcard));
-    widget->setSendCount(WISCOM::NETWORK::getNetcardTxBytes(trimmedNetcard));
-    widget->setRecvCount(WISCOM::NETWORK::getNetcardRxBytes(trimmedNetcard));
-    widget->setTargetItems({QStringLiteral("运动机入口设备"), QStringLiteral("主站控制中心"), QStringLiteral("自定义IP")});
-    widget->setTargetIp(remoteIp.trimmed());
+    bool isUp = WISCOM::NETWORK::isNetcardUp(trimmedNetcard);
+    if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(isUp ? QStringLiteral("已连接") : QStringLiteral("未连接"));
+    // 更新统计显示（如果需要展示总 TX/RX，可在这里更新相应 UI）
+    if (ui) {
+        qint64 tx = WISCOM::NETWORK::getNetcardTxBytes(trimmedNetcard);
+        qint64 rx = WISCOM::NETWORK::getNetcardRxBytes(trimmedNetcard);
+        ui->lbl_footer_save->setText(QString("TX:%1 RX:%2").arg(QLocale().toString(tx)).arg(QLocale().toString(rx)));
+    }
 }
 
 void MainWindow::slot_messageReceived(MessageNano msgna)
@@ -1851,45 +1823,42 @@ void MainWindow::slot_test_104_connection()
         socket.disconnectFromHost();
         if (socket.state() == QAbstractSocket::ConnectedState)
             socket.waitForDisconnected(timeoutMs);
+        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("已连接"));
     } else {
         QMessageBox::critical(this, "测试连接", QString("104连接测试失败！\n原因: %1").arg(socket.errorString()));
+        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("未连接"));
     }
-
-    refreshNetworkStatusWidget(ui->network_link_test_widget_104,
-                               ui->cmb_104_netcard->currentText().trimmed(),
-                               remoteIp);
 }
 
 void MainWindow::slot_test_104_ping(const QString &targetText, const QString &ipAddress)
 {
     const QString ip = ipAddress.trimmed();
     if (ip.isEmpty()) {
-        QMessageBox::warning(this, "Ping测试", "请输入要 ping 的目标 IP 地址。");
+        if (ui && ui->lbl_footer_status)
+            ui->lbl_footer_status->setText(QString("[%1] Ping 失败：空 IP 地址").arg(QDateTime::currentDateTime().toString("hh:mm:ss")));
         return;
     }
 
     QProcess ping;
-    ping.start("ping", {"-c", "1", "-W", "1", ip});
+    ping.start("ping", QStringList() << "-c" << "1" << "-W" << "1" << ip);
     if (!ping.waitForFinished(5000)) {
-        ui->network_link_test_widget_104->appendLog(QString("[%1] Ping %2 (%3) 超时或启动失败。")
-                                                       .arg(QDateTime::currentDateTime().toString("hh:mm:ss"))
-                                                       .arg(targetText)
-                                                       .arg(ip));
+        if (ui && ui->lbl_footer_status)
+            ui->lbl_footer_status->setText(QString("[%1] Ping %2 (%3) 超时或启动失败。")
+                                               .arg(QDateTime::currentDateTime().toString("hh:mm:ss"))
+                                               .arg(targetText)
+                                               .arg(ip));
+        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("未连接"));
         return;
     }
 
     const bool success = (ping.exitStatus() == QProcess::NormalExit && ping.exitCode() == 0);
-    ui->network_link_test_widget_104->appendLog(QString("[%1] Ping %2 (%3) %4")
-                                                   .arg(QDateTime::currentDateTime().toString("hh:mm:ss"))
-                                                   .arg(targetText)
-                                                   .arg(ip)
-                                                   .arg(success ? QStringLiteral("成功") : QStringLiteral("失败")));
-    if (!success) {
-        const QString err = QString::fromUtf8(ping.readAllStandardError()).trimmed();
-        if (!err.isEmpty()) {
-            ui->network_link_test_widget_104->appendLog(QString("输出：%1").arg(err));
-        }
-    }
+    if (ui && ui->lbl_footer_status)
+        ui->lbl_footer_status->setText(QString("[%1] Ping %2 (%3) %4")
+                                           .arg(QDateTime::currentDateTime().toString("hh:mm:ss"))
+                                           .arg(targetText)
+                                           .arg(ip)
+                                           .arg(success ? QStringLiteral("成功") : QStringLiteral("失败")));
+    if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(success ? QStringLiteral("已连接") : QStringLiteral("未连接"));
 }
 
 void MainWindow::slot_set_104_net()
