@@ -887,7 +887,7 @@ void MainWindow::initPage3()
     });
 
     // 后台网卡下拉
-    ui->comboBox_c_nic->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    ui->cmb_backend_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
@@ -2584,13 +2584,13 @@ void MainWindow::loadChannel104ConfigToUI(int projectId, int channelIndex)
 void MainWindow::saveCurrentChannelBackendConfig(int projectId, int channelIndex)
 {
     ChannelBackendConfig cfg;
-    cfg.netcard    = ui->comboBox_c_nic->currentText();
-    cfg.ip         = ui->le_c_ip->text().trimmed();
-    cfg.mask       = ui->le_c_mask->text().trimmed();
-    cfg.gateway    = ui->le_c_gateway->text().trimmed();
-    cfg.remoteIp   = ui->le_c_backend_ip->text().trimmed();
-    cfg.remotePort = ui->le_c_backend_port->text().trimmed().toInt();
-    cfg.timeout    = ui->le_c_interval->text().trimmed().toInt();
+    cfg.netcard    = ui->cmb_backend_netcard->currentText();
+    cfg.ip         = ui->le_backend_ip->text().trimmed();
+    cfg.mask       = ui->le_backend_mask->text().trimmed();
+    cfg.gateway    = ui->le_backend_gateway->text().trimmed();
+    cfg.remoteIp   = ui->le_backend_remoteip->text().trimmed();
+    cfg.remotePort = ui->le_backend_remoteport->text().trimmed().toInt();
+    cfg.timeout    = ui->le_backend_timeout->text().trimmed().toInt();
     DBManager::instance().saveChannelBackendConfig(projectId, channelIndex + 1, cfg);
 }
 
@@ -2598,18 +2598,18 @@ void MainWindow::loadChannelBackendConfigToUI(int projectId, int channelIndex)
 {
     ChannelBackendConfig cfg = DBManager::instance().loadChannelBackendConfig(projectId, channelIndex + 1);
 
-    QSignalBlocker blocker(ui->comboBox_c_nic);
-    int netcardIdx = ui->comboBox_c_nic->findText(cfg.netcard);
+    QSignalBlocker blocker(ui->cmb_backend_netcard);
+    int netcardIdx = ui->cmb_backend_netcard->findText(cfg.netcard);
     if (netcardIdx >= 0)
-        ui->comboBox_c_nic->setCurrentIndex(netcardIdx);
+        ui->cmb_backend_netcard->setCurrentIndex(netcardIdx);
     blocker.unblock();
 
-    ui->le_c_ip->setText(cfg.ip);
-    ui->le_c_mask->setText(cfg.mask);
-    ui->le_c_gateway->setText(cfg.gateway);
-    ui->le_c_backend_ip->setText(cfg.remoteIp);
-    ui->le_c_backend_port->setText(QString::number(cfg.remotePort));
-    ui->le_c_interval->setText(QString::number(cfg.timeout));
+    ui->le_backend_ip->setText(cfg.ip);
+    ui->le_backend_mask->setText(cfg.mask);
+    ui->le_backend_gateway->setText(cfg.gateway);
+    ui->le_backend_remoteip->setText(cfg.remoteIp);
+    ui->le_backend_remoteport->setText(QString::number(cfg.remotePort));
+    ui->le_backend_timeout->setText(QString::number(cfg.timeout));
 }
 
 void MainWindow::loadProtocol61850ConfigToUI(int projectId)
