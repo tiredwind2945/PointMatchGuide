@@ -811,7 +811,6 @@ void MainWindow::initPage3()
 
         QJsonObject cfg61850;
         cfg61850["port"] = ui->le_61850_port->text().trimmed().toInt();
-        cfg61850["connnum"] = ui->le_61850_connnum->text().trimmed().toInt();
         cfg61850["goose"] = ui->chk_b_goose->isChecked();
         cfg61850["sv"] = ui->chk_b_sv->isChecked();
         cfg61850["timesync"] = ui->cmb_61850_timesync->currentText();

@@ -1874,10 +1874,10 @@
                 </property>
                </widget>
               </item>
-              </layout>
-             </item>
-             <item>
-              <spacer name="verticalSpacer_5">
+             </layout>
+            </item>
+            <item>
+             <spacer name="verticalSpacer_5">
               <property name="orientation">
                <enum>Qt::Vertical</enum>
               </property>
@@ -2287,49 +2287,10 @@
                 </property>
                </widget>
               </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QHBoxLayout" name="horizontalLayout_16">
-              <item>
-               <widget class="QLabel" name="lbl_b_conn">
-                <property name="minimumSize">
-                 <size>
-                  <width>108</width>
-                  <height>0</height>
-                 </size>
-                </property>
-                <property name="maximumSize">
-                 <size>
-                  <width>108</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>最大连接数:</string>
-                </property>
-                <property name="alignment">
-                 <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLineEdit" name="le_61850_connnum">
-                <property name="minimumSize">
-                 <size>
-                  <width>0</width>
-                  <height>24</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>200</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QHBoxLayout" name="horizontalLayout_18">
+              </layout>
+             </item>
+             <item>
+              <layout class="QHBoxLayout" name="horizontalLayout_18">
               <item>
                <widget class="QLabel" name="lbl_b_time_sync">
                 <property name="minimumSize">
@@ -2659,7 +2620,7 @@
                </widget>
               </item>
               <item>
-               <widget class="QComboBox" name="comboBox_c_nic">
+               <widget class="QComboBox" name="cmb_backend_netcard">
                 <property name="sizePolicy">
                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                   <horstretch>0</horstretch>
@@ -2701,7 +2662,7 @@
                </widget>
               </item>
               <item>
-               <widget class="QLineEdit" name="le_c_ip">
+               <widget class="QLineEdit" name="le_backend_ip">
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -2743,7 +2704,7 @@
                </widget>
               </item>
               <item>
-               <widget class="QLineEdit" name="le_c_mask">
+               <widget class="QLineEdit" name="le_backend_mask">
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -2785,7 +2746,7 @@
                </widget>
               </item>
               <item>
-               <widget class="QLineEdit" name="le_c_gateway">
+               <widget class="QLineEdit" name="le_backend_gateway">
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -2800,10 +2761,10 @@
                 </property>
                </widget>
               </item>
-              </layout>
-             </item>
-             <item>
-              <spacer name="verticalSpacer_4">
+             </layout>
+            </item>
+            <item>
+             <spacer name="verticalSpacer_4">
               <property name="orientation">
                <enum>Qt::Vertical</enum>
               </property>
@@ -2867,11 +2828,11 @@
                   <height>24</height>
                  </size>
                 </property>
-                <property name="text">
-                 <string>IEC61850 MMS</string>
-                </property>
                 <property name="styleSheet">
                  <string notr="true">color: #2196F3; font-weight: bold;</string>
+                </property>
+                <property name="text">
+                 <string>IEC61850 MMS</string>
                 </property>
                </widget>
               </item>
@@ -2902,7 +2863,7 @@
                </widget>
               </item>
               <item>
-               <widget class="QLineEdit" name="le_c_backend_ip">
+               <widget class="QLineEdit" name="le_backend_remoteip">
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -2944,58 +2905,58 @@
                </widget>
               </item>
               <item>
-                <widget class="QLineEdit" name="le_c_backend_port">
-                 <property name="minimumSize">
-                  <size>
-                   <width>0</width>
-                   <height>24</height>
-                  </size>
-                 </property>
-                 <property name="text">
-                  <string>102</string>
-                 </property>
+               <widget class="QLineEdit" name="le_backend_remoteport">
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>24</height>
+                 </size>
+                </property>
+                <property name="text">
+                 <string>102</string>
+                </property>
                 <property name="cursorPosition">
                  <number>0</number>
                 </property>
                </widget>
               </item>
-              </layout>
-             </item>
-             <item>
-              <layout class="QHBoxLayout" name="horizontalLayout_31">
+             </layout>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="horizontalLayout_31">
               <item>
                <widget class="QLabel" name="lbl_c_interval">
-                 <property name="minimumSize">
-                  <size>
-                   <width>100</width>
-                   <height>0</height>
-                  </size>
-                 </property>
-                 <property name="maximumSize">
-                  <size>
-                   <width>100</width>
-                   <height>16777215</height>
-                  </size>
-                 </property>
-                 <property name="text">
-                  <string>连接超时(秒):</string>
-                 </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>100</width>
+                  <height>0</height>
+                 </size>
+                </property>
+                <property name="maximumSize">
+                 <size>
+                  <width>100</width>
+                  <height>16777215</height>
+                 </size>
+                </property>
+                <property name="text">
+                 <string>连接超时(秒):</string>
+                </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                 </property>
                </widget>
               </item>
               <item>
-                <widget class="QLineEdit" name="le_c_interval">
-                 <property name="minimumSize">
-                  <size>
-                   <width>0</width>
-                   <height>24</height>
-                  </size>
-                 </property>
-                 <property name="text">
-                  <string>10</string>
-                 </property>
+               <widget class="QLineEdit" name="le_backend_timeout">
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>24</height>
+                 </size>
+                </property>
+                <property name="text">
+                 <string>10</string>
+                </property>
                 <property name="cursorPosition">
                  <number>0</number>
                 </property>
@@ -3028,7 +2989,7 @@
               <item>
                <widget class="QLabel" name="lbl_connstatus_backend">
                 <property name="text">
-                 <string>TextLabel</string>
+                 <string/>
                 </property>
                </widget>
               </item>
@@ -3469,7 +3430,7 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_backend"/>
   <buttongroup name="rdogroup_104"/>
+  <buttongroup name="rdogroup_backend"/>
  </buttongroups>
 </ui>
