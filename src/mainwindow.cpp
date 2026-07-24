@@ -704,7 +704,7 @@ void MainWindow::initPage3()
     ui->le_104_mask->setPlaceholderText("请输入子网掩码");
     ui->le_104_gateway->setPlaceholderText("请输入网关");
     ui->le_104_asdu->setPlaceholderText("请输入ASDU地址");
-    ui->le_104_cot->setPlaceholderText("请输入COT发送间隔");
+    ui->le_104_cot->setPlaceholderText("请输入周期发送间隔");
     ui->le_104_timeout->setPlaceholderText("请输入超时时间(ms)");
 
     // 名称输入限制：中英文、数字、下划线、括号、短横线、空格，长度适中
@@ -802,7 +802,7 @@ void MainWindow::initPage3()
         if (!validateNotEmpty(ui->le_104_remote_ip, "远动IP地址")) return false;
         if (!validateNotEmpty(ui->le_104_remote_port, "远动端口号")) return false;
         if (!validateNotEmpty(ui->le_104_asdu, "ASDU地址")) return false;
-        if (!validateNotEmpty(ui->le_104_cot, "COT发送间隔")) return false;
+        if (!validateNotEmpty(ui->le_104_cot, "周期发送间隔")) return false;
 
         if (!DBManager::instance().isProjectOpen()) {
             QMessageBox::warning(this, "保存配置", "请先打开工程！");

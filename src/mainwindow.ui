@@ -1603,11 +1603,11 @@
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="text">
-                 <string>通道一</string>
+                 <string>通道1</string>
                 </property>
                 <property name="checkable">
                  <bool>true</bool>
@@ -1625,11 +1625,11 @@
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="text">
-                 <string>通道二</string>
+                 <string>通道2</string>
                 </property>
                 <property name="checkable">
                  <bool>true</bool>
@@ -1647,11 +1647,11 @@
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="text">
-                 <string>通道三</string>
+                 <string>通道3</string>
                 </property>
                 <property name="checkable">
                  <bool>true</bool>
@@ -1666,11 +1666,11 @@
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="text">
-                 <string>通道四</string>
+                 <string>通道4</string>
                 </property>
                 <property name="checkable">
                  <bool>true</bool>
@@ -1704,7 +1704,7 @@
               <item>
                <widget class="QLabel" name="label_11">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -1712,13 +1712,13 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
@@ -1752,7 +1752,7 @@
               <item>
                <widget class="QLabel" name="label_ip">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -1760,13 +1760,13 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
@@ -1797,7 +1797,7 @@
               <item>
                <widget class="QLabel" name="label_gateway">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -1805,13 +1805,13 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
@@ -1839,7 +1839,7 @@
               <item>
                <widget class="QLabel" name="label_mask">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -1847,13 +1847,13 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
@@ -1914,7 +1914,7 @@
               <item>
                <widget class="QLabel" name="label_10">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -1922,13 +1922,13 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
@@ -1959,7 +1959,7 @@
               <item>
                <widget class="QLabel" name="label_27">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -1967,17 +1967,17 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
-                 <string>连接超时时间：</string>
+                 <string>超时时间：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2004,7 +2004,7 @@
               <item>
                <widget class="QLabel" name="label_mainIp">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -2012,13 +2012,13 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
@@ -2046,7 +2046,7 @@
               <item>
                <widget class="QLabel" name="label_25">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -2054,13 +2054,13 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
@@ -2091,7 +2091,7 @@
               <item>
                <widget class="QLabel" name="label_26">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -2099,17 +2099,17 @@
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="maximumSize">
                  <size>
                   <width>100</width>
-                  <height>30</height>
+                  <height>16777215</height>
                  </size>
                 </property>
                 <property name="text">
-                 <string>COT发送间隔：</string>
+                 <string>周期发送间隔(ms)：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2117,16 +2117,16 @@
                </widget>
               </item>
               <item>
-                <widget class="QLineEdit" name="le_104_cot">
-                 <property name="minimumSize">
-                  <size>
-                   <width>0</width>
-                   <height>24</height>
-                  </size>
-                 </property>
-                 <property name="text">
-                  <string>5000</string>
-                 </property>
+               <widget class="QLineEdit" name="le_104_cot">
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>24</height>
+                 </size>
+                </property>
+                <property name="text">
+                 <string>5000</string>
+                </property>
                </widget>
               </item>
              </layout>
@@ -2156,7 +2156,7 @@
               <item>
                <widget class="QLabel" name="lbl_connstatus_104">
                 <property name="text">
-                 <string>TextLabel</string>
+                 <string/>
                 </property>
                </widget>
               </item>
@@ -2177,8 +2177,8 @@
                <widget class="QPushButton" name="btn_conntest_104">
                 <property name="minimumSize">
                  <size>
-                  <width>120</width>
-                  <height>32</height>
+                  <width>0</width>
+                  <height>0</height>
                  </size>
                 </property>
                 <property name="text">
@@ -2207,6 +2207,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_3">
               <item>
                <widget class="QLabel" name="lbl_b_version">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>108</width>
@@ -2254,6 +2260,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_14">
               <item>
                <widget class="QLabel" name="lbl_b_mms">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>108</width>
@@ -2287,12 +2299,18 @@
                 </property>
                </widget>
               </item>
-              </layout>
-             </item>
-             <item>
-              <layout class="QHBoxLayout" name="horizontalLayout_18">
+             </layout>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="horizontalLayout_18">
               <item>
                <widget class="QLabel" name="lbl_b_time_sync">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>108</width>
@@ -2380,6 +2398,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_19">
               <item>
                <widget class="QLabel" name="lbl_scd_file">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>108</width>
@@ -2422,6 +2446,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_20">
               <item>
                <widget class="QLabel" name="lbl_subnet">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>108</width>
@@ -2599,6 +2629,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_21">
               <item>
                <widget class="QLabel" name="lbl_c_nic">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
@@ -2641,6 +2677,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_22">
               <item>
                <widget class="QLabel" name="lbl_c_ip">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
@@ -2683,6 +2725,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_23">
               <item>
                <widget class="QLabel" name="lbl_c_mask">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
@@ -2725,6 +2773,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_24">
               <item>
                <widget class="QLabel" name="lbl_c_gateway">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
@@ -2800,6 +2854,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_proto_c">
               <item>
                <widget class="QLabel" name="lbl_c_protocol_label">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
@@ -2813,7 +2873,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>协议类型:</string>
+                 <string>协议类型：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2842,6 +2902,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_26">
               <item>
                <widget class="QLabel" name="lbl_c_backend_ip">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
@@ -2855,7 +2921,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>后台IP地址:</string>
+                 <string>后台IP地址：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2884,6 +2950,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_27">
               <item>
                <widget class="QLabel" name="lbl_c_backend_port">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
@@ -2897,7 +2969,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>端口:</string>
+                 <string>端口：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2926,6 +2998,12 @@
              <layout class="QHBoxLayout" name="horizontalLayout_31">
               <item>
                <widget class="QLabel" name="lbl_c_interval">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>100</width>
@@ -2939,7 +3017,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>连接超时(秒):</string>
+                 <string>连接超时(秒)：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -3430,7 +3508,7 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="rdogroup_backend"/>
+  <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>
