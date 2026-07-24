@@ -101,6 +101,43 @@ struct CimeRecord {
     QString updatedAt;
 };
 
+/// IEC104 通道配置
+struct Channel104Config {
+    int channelNo = 1;
+    QString netcard;
+    QString ip;
+    QString mask;
+    QString gateway;
+    QString remoteIp;
+    int remotePort = 2404;
+    int timeout = 3000;
+    int asdu = 1;
+    int cot = 5000;
+};
+
+/// 后台通道配置（IEC61850 MMS）
+struct ChannelBackendConfig {
+    int channelNo = 1;
+    QString netcard;
+    QString ip;
+    QString mask;
+    QString gateway;
+    QString remoteIp;
+    int remotePort = 102;
+    int timeout = 10;
+};
+
+/// IEC61850 协议配置
+struct Protocol61850Config {
+    QString version = "Edition 2";
+    int mmsPort = 102;
+    QString timesync = "本地时钟";
+    bool gooseEnabled = true;
+    bool svEnabled = true;
+    QString scdFile;
+    QString subnet;
+};
+
 /// 点映射
 struct PointMappingRecord {
     int id = 0;
@@ -164,6 +201,18 @@ public:
 
     bool saveCommConfig(const CommConfig &cfg);
     CommConfig loadCommConfig();
+
+    // ---- IEC104 通道配置 ----
+    bool saveChannel104Config(int projectId, int channelNo, const Channel104Config &cfg);
+    Channel104Config loadChannel104Config(int projectId, int channelNo);
+
+    // ---- 后台通道配置 ----
+    bool saveChannelBackendConfig(int projectId, int channelNo, const ChannelBackendConfig &cfg);
+    ChannelBackendConfig loadChannelBackendConfig(int projectId, int channelNo);
+
+    // ---- IEC61850 协议配置 ----
+    bool saveProtocol61850Config(int projectId, const Protocol61850Config &cfg);
+    Protocol61850Config loadProtocol61850Config(int projectId);
 
     QString getNextFileVersion(int fileType);
     int  saveProjectFile(int fileType, const QString &version,

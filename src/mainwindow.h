@@ -75,6 +75,13 @@ private slots:
     void refreshRecentProjectsMenu();
     void updateConnStatus104(const QString &status);
 
+    // 通道配置 存储/加载 辅助函数
+    void saveCurrentChannel104Config(int projectId, int channelIndex);
+    void loadChannel104ConfigToUI(int projectId, int channelIndex);
+    void saveCurrentChannelBackendConfig(int projectId, int channelIndex);
+    void loadChannelBackendConfigToUI(int projectId, int channelIndex);
+    void loadProtocol61850ConfigToUI(int projectId);
+
 private:
     Ui::MainWindow *ui;
     static MainWindow *mainwindow_pointer;
@@ -86,6 +93,7 @@ private:
     netbridge_client *m_client=nullptr;
     int m_currentChannelIndex = 0;
     int m_current61850ChannelIndex = 0;
+    int m_currentBackendChannelIndex = 0;
     QTimer *m_timer;
     QTcpSocket *m_testSocket = nullptr;
     QTimer *m_testTimeoutTimer = nullptr;

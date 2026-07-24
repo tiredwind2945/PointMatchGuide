@@ -764,8 +764,18 @@ void MainWindow::initPage3()
         m_currentChannelIndex = 0;
     }
 
+    // 通道切换：保存当前通道，加载目标通道
     connect(channelGroup, &QButtonGroup::idClicked, this, [this](int id) {
+        if (!DBManager::instance().isProjectOpen()) {
+            m_currentChannelIndex = id;
+            return;
+        }
+        int projectId = DBManager::instance().currentProjectId();
+        // 保存当前通道
+        this->saveCurrentChannel104Config(projectId, m_currentChannelIndex);
+        // 切换并加载新通道
         m_currentChannelIndex = id;
+        this->loadChannel104ConfigToUI(projectId, id);
     });
 
     // signal-slot
@@ -794,46 +804,37 @@ void MainWindow::initPage3()
         if (!validateNotEmpty(ui->le_104_asdu, "ASDU地址")) return false;
         if (!validateNotEmpty(ui->le_104_cot, "COT发送间隔")) return false;
 
-        QJsonObject root;
-
-        QJsonObject cfg104;
-        cfg104["netcard"] = ui->cmb_104_netcard->currentText();
-        cfg104["ip"] = ui->le_104_ip->text().trimmed();
-        cfg104["mask"] = ui->le_104_mask->text().trimmed();
-        cfg104["gateway"] = ui->le_104_gateway->text().trimmed();
-        cfg104["remote_ip"] = ui->le_104_remote_ip->text().trimmed();
-        cfg104["remote_port"] = ui->le_104_remote_port->text().trimmed().toInt();
-        cfg104["asdu"] = ui->le_104_asdu->text().trimmed().toInt();
-        cfg104["cot"] = ui->le_104_cot->text().trimmed().toInt();
-        cfg104["timeout"] = ui->le_104_timeout->text().trimmed().toInt();
-        cfg104["channel"] = m_currentChannelIndex + 1;
-        root["104"] = cfg104;
-
-        QJsonObject cfg61850;
-        cfg61850["port"] = ui->le_61850_port->text().trimmed().toInt();
-        cfg61850["goose"] = ui->chk_b_goose->isChecked();
-        cfg61850["sv"] = ui->chk_b_sv->isChecked();
-        cfg61850["timesync"] = ui->cmb_61850_timesync->currentText();
-        cfg61850["subnet"] = ui->cmb_61850_subnet->currentText();
-        root["61850"] = cfg61850;
-
-        QString cfgDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-        if (cfgDir.isEmpty())
-            cfgDir = QDir::homePath() + "/.pointmatchguide";
-        QDir().mkpath(cfgDir);
-
-        const QString filePath = cfgDir + "/network_config.json";
-        QFile file(filePath);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            QMessageBox::warning(this, "保存配置", "无法写入网络配置文件。");
+        if (!DBManager::instance().isProjectOpen()) {
+            QMessageBox::warning(this, "保存配置", "请先打开工程！");
             return false;
         }
-        file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-        file.close();
+        int projectId = DBManager::instance().currentProjectId();
 
-        ui->lbl_footer_status->setText(QString("配置文件： %1").arg(QFileInfo(filePath).fileName()));
-        ui->lbl_footer_save->setText(QString("上次保存时间： %1")
-                                         .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss")));
+        // 保存 IEC104 当前通道配置
+        Channel104Config cfg104;
+        cfg104.netcard    = ui->cmb_104_netcard->currentText();
+        cfg104.ip         = ui->le_104_ip->text().trimmed();
+        cfg104.mask       = ui->le_104_mask->text().trimmed();
+        cfg104.gateway    = ui->le_104_gateway->text().trimmed();
+        cfg104.remoteIp   = ui->le_104_remote_ip->text().trimmed();
+        cfg104.remotePort = ui->le_104_remote_port->text().trimmed().toInt();
+        cfg104.asdu       = ui->le_104_asdu->text().trimmed().toInt();
+        cfg104.cot        = ui->le_104_cot->text().trimmed().toInt();
+        cfg104.timeout    = ui->le_104_timeout->text().trimmed().toInt();
+        DBManager::instance().saveChannel104Config(projectId, m_currentChannelIndex + 1, cfg104);
+
+        // 保存 IEC61850 配置
+        Protocol61850Config cfg61850;
+        cfg61850.mmsPort      = ui->le_61850_port->text().trimmed().toInt();
+        cfg61850.gooseEnabled = ui->chk_b_goose->isChecked();
+        cfg61850.svEnabled    = ui->chk_b_sv->isChecked();
+        cfg61850.timesync     = ui->cmb_61850_timesync->currentText();
+        cfg61850.subnet       = ui->cmb_61850_subnet->currentText();
+        DBManager::instance().saveProtocol61850Config(projectId, cfg61850);
+
+        ui->lbl_footer_status->setText(QString("工程: %1 / 通道%2 已保存")
+                                           .arg(QDir(DBManager::instance().currentProjectDir()).dirName())
+                                           .arg(m_currentChannelIndex + 1));
         return true;
     };
 
@@ -854,7 +855,39 @@ void MainWindow::initPage3()
     )";
     for(int i = 1; i <= 4; ++i) {
         if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_104_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
+        if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_backend_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
     }
+
+    // 后台通道切换
+    auto getBackendChannelRadio = [this](int idx) -> QAbstractButton* {
+        return this->findChild<QAbstractButton*>(QString("rdo_backend_channel%1").arg(idx));
+    };
+    auto *backendGroup = new QButtonGroup(this);
+    backendGroup->setExclusive(true);
+    QAbstractButton *firstBackendBtn = nullptr;
+    for (int i = 1; i <= 4; ++i) {
+        if (auto *b = getBackendChannelRadio(i)) {
+            backendGroup->addButton(b, i - 1);
+            if (!firstBackendBtn) firstBackendBtn = b;
+        }
+    }
+    if (firstBackendBtn) {
+        firstBackendBtn->setChecked(true);
+        m_currentBackendChannelIndex = 0;
+    }
+    connect(backendGroup, &QButtonGroup::idClicked, this, [this](int id) {
+        if (!DBManager::instance().isProjectOpen()) {
+            m_currentBackendChannelIndex = id;
+            return;
+        }
+        int projectId = DBManager::instance().currentProjectId();
+        this->saveCurrentChannelBackendConfig(projectId, m_currentBackendChannelIndex);
+        m_currentBackendChannelIndex = id;
+        this->loadChannelBackendConfigToUI(projectId, id);
+    });
+
+    // 后台网卡下拉
+    ui->comboBox_c_nic->addItems(WISCOM::NETWORK::getAllNetworkCards());
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
@@ -2197,6 +2230,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         qDebug() << "No SCD file found for this project";
     }
 
+    // 加载网络配置
+    if (m_currentProjectId > 0) {
+        loadChannel104ConfigToUI(m_currentProjectId, m_currentChannelIndex);
+        loadChannelBackendConfigToUI(m_currentProjectId, m_currentBackendChannelIndex);
+        loadProtocol61850ConfigToUI(m_currentProjectId);
+    }
+
     qDebug() << "Project loaded:" << projectDir;
 }
 
@@ -2495,4 +2535,96 @@ static QString detectVoltageLevelFromFileName(const QString &filePath)
     }
 
     return QString();
+}
+
+// ====================================================================
+// 通道配置 存储/加载 辅助函数
+// ====================================================================
+
+void MainWindow::saveCurrentChannel104Config(int projectId, int channelIndex)
+{
+    Channel104Config cfg;
+    cfg.netcard    = ui->cmb_104_netcard->currentText();
+    cfg.ip         = ui->le_104_ip->text().trimmed();
+    cfg.mask       = ui->le_104_mask->text().trimmed();
+    cfg.gateway    = ui->le_104_gateway->text().trimmed();
+    cfg.remoteIp   = ui->le_104_remote_ip->text().trimmed();
+    cfg.remotePort = ui->le_104_remote_port->text().trimmed().toInt();
+    cfg.asdu       = ui->le_104_asdu->text().trimmed().toInt();
+    cfg.cot        = ui->le_104_cot->text().trimmed().toInt();
+    cfg.timeout    = ui->le_104_timeout->text().trimmed().toInt();
+    DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg);
+}
+
+void MainWindow::loadChannel104ConfigToUI(int projectId, int channelIndex)
+{
+    Channel104Config cfg = DBManager::instance().loadChannel104Config(projectId, channelIndex + 1);
+
+    // 设置网卡（先断开信号避免触发刷新）
+    QSignalBlocker blocker(ui->cmb_104_netcard);
+    int netcardIdx = ui->cmb_104_netcard->findText(cfg.netcard);
+    if (netcardIdx >= 0)
+        ui->cmb_104_netcard->setCurrentIndex(netcardIdx);
+    blocker.unblock();
+
+    ui->le_104_ip->setText(cfg.ip);
+    ui->le_104_mask->setText(cfg.mask);
+    ui->le_104_gateway->setText(cfg.gateway);
+    ui->le_104_remote_ip->setText(cfg.remoteIp);
+    ui->le_104_remote_port->setText(QString::number(cfg.remotePort));
+    ui->le_104_asdu->setText(QString::number(cfg.asdu));
+    ui->le_104_cot->setText(QString::number(cfg.cot));
+    ui->le_104_timeout->setText(QString::number(cfg.timeout));
+
+    // 手动触发网卡信息刷新
+    if (!cfg.netcard.isEmpty())
+        slot_104_netcard_changed(cfg.netcard);
+}
+
+void MainWindow::saveCurrentChannelBackendConfig(int projectId, int channelIndex)
+{
+    ChannelBackendConfig cfg;
+    cfg.netcard    = ui->comboBox_c_nic->currentText();
+    cfg.ip         = ui->le_c_ip->text().trimmed();
+    cfg.mask       = ui->le_c_mask->text().trimmed();
+    cfg.gateway    = ui->le_c_gateway->text().trimmed();
+    cfg.remoteIp   = ui->le_c_backend_ip->text().trimmed();
+    cfg.remotePort = ui->le_c_backend_port->text().trimmed().toInt();
+    cfg.timeout    = ui->le_c_interval->text().trimmed().toInt();
+    DBManager::instance().saveChannelBackendConfig(projectId, channelIndex + 1, cfg);
+}
+
+void MainWindow::loadChannelBackendConfigToUI(int projectId, int channelIndex)
+{
+    ChannelBackendConfig cfg = DBManager::instance().loadChannelBackendConfig(projectId, channelIndex + 1);
+
+    QSignalBlocker blocker(ui->comboBox_c_nic);
+    int netcardIdx = ui->comboBox_c_nic->findText(cfg.netcard);
+    if (netcardIdx >= 0)
+        ui->comboBox_c_nic->setCurrentIndex(netcardIdx);
+    blocker.unblock();
+
+    ui->le_c_ip->setText(cfg.ip);
+    ui->le_c_mask->setText(cfg.mask);
+    ui->le_c_gateway->setText(cfg.gateway);
+    ui->le_c_backend_ip->setText(cfg.remoteIp);
+    ui->le_c_backend_port->setText(QString::number(cfg.remotePort));
+    ui->le_c_interval->setText(QString::number(cfg.timeout));
+}
+
+void MainWindow::loadProtocol61850ConfigToUI(int projectId)
+{
+    Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
+
+    ui->le_61850_port->setText(QString::number(cfg.mmsPort));
+    ui->chk_b_goose->setChecked(cfg.gooseEnabled);
+    ui->chk_b_sv->setChecked(cfg.svEnabled);
+
+    int timesyncIdx = ui->cmb_61850_timesync->findText(cfg.timesync);
+    if (timesyncIdx >= 0)
+        ui->cmb_61850_timesync->setCurrentIndex(timesyncIdx);
+
+    int subnetIdx = ui->cmb_61850_subnet->findText(cfg.subnet);
+    if (subnetIdx >= 0)
+        ui->cmb_61850_subnet->setCurrentIndex(subnetIdx);
 }
