@@ -771,6 +771,12 @@ void MainWindow::initPage3()
         int projectId = DBManager::instance().currentProjectId();
         // 保存当前通道
         this->saveCurrentChannel104Config(projectId, m_currentChannelIndex);
+        // 切换前断开旧通道连接，重置状态
+        if (m_104Connected) {
+            m_testSocket->disconnectFromHost();
+            m_104Connected = false;
+            updateConnStatus104("未连接");
+        }
         // 切换并加载新通道
         m_currentChannelIndex = id;
         this->loadChannel104ConfigToUI(projectId, id);
@@ -835,6 +841,9 @@ void MainWindow::initPage3()
         }
         DBManager::instance().saveProtocol61850Config(projectId, cfg61850);
 
+        // 保存后台通道当前配置
+        this->saveCurrentChannelBackendConfig(projectId, m_currentBackendChannelIndex);
+
         ui->lbl_footer_status->setText(QString("工程: %1 / 通道%2 已保存")
                                            .arg(QDir(DBManager::instance().currentProjectDir()).dirName())
                                            .arg(m_currentChannelIndex + 1));
@@ -888,6 +897,12 @@ void MainWindow::initPage3()
         }
         int projectId = DBManager::instance().currentProjectId();
         this->saveCurrentChannelBackendConfig(projectId, m_currentBackendChannelIndex);
+        // 切换前断开旧通道连接，重置状态
+        if (m_backendConnected) {
+            m_backendTestSocket->disconnectFromHost();
+            m_backendConnected = false;
+            updateConnStatusBackend("未连接");
+        }
         m_currentBackendChannelIndex = id;
         this->loadChannelBackendConfigToUI(projectId, id);
     });
@@ -1136,11 +1151,17 @@ void MainWindow::refreshDataVerifyTable(){
         return;
     }
 
-    // 1. 加载原始数据
     auto masterPts = DBManager::instance().loadAllMasterPoints();
     auto rcdPts    = DBManager::instance().loadAllRcdPoints();
     auto scdPts    = DBManager::instance().loadAllScdPoints();
-    // 修复：改用 loadAllMasterPoints
+
+    refreshDataVerifyTable(masterPts, rcdPts, scdPts);
+}
+
+void MainWindow::refreshDataVerifyTable(const QVector<MasterPointRecord> &masterPts,
+                                        const QVector<RcdPointRecord> &rcdPts,
+                                        const QVector<ScdPointRecord> &scdPts){
+    ui->tbw_dataverify->setRowCount(0);
 
     if (masterPts.isEmpty() && rcdPts.isEmpty()) {
         qDebug() << "No master or RCD data.";
@@ -1462,11 +1483,13 @@ void MainWindow::slot_verifyCoherence()
         refreshDataVerifyTable();
     }
     if (ui->tbw_dataverify->rowCount() == 0) {
+        updateCoherenceStats();
         QMessageBox::warning(this, "提示", "表格为空，请先在「数据导入」页导入文件。");
         return;
     }
 
     if (!m_page61850) {
+        updateCoherenceStats();
         QMessageBox::warning(this, "错误", "页面未初始化");
         return;
     }
@@ -1480,6 +1503,7 @@ void MainWindow::slot_verifyCoherence()
     int passCount = 0, failCount = 0;
 
     if (m_currentProjectId <= 0) {
+        updateCoherenceStats();
         QMessageBox::warning(this, "错误", "工程未打开");
         return;
     }
@@ -1655,15 +1679,18 @@ void MainWindow::updateOverviewUI()
     // 右下：一致性校验结果（由 updateCoherenceStats() 缓存，与一致性校验页同步）
     int realPass = m_coherencePassCount;
     int realFail = m_coherenceFailCount;
-    int simCnt = m_coherencePassCount;
     int suspectCnt = m_coherenceSuspectCount;
     int diffCnt = m_coherenceDiffCount;
-    int totalPoints = ui->tbw_dataverify->rowCount();
+    int totalPoints = 0;
+    for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
+        if (!ui->tbw_dataverify->isRowHidden(r)) totalPoints++;
+    }
 
     if (ui->ov_total_points) ui->ov_total_points->setText(QString::number(totalPoints));
     if (ui->ov_matched)     ui->ov_matched->setText(QString::number(realPass));
     if (ui->ov_unmatched)   ui->ov_unmatched->setText(QString::number(realFail));
-    if (ui->ov_name_similar)  ui->ov_name_similar->setText(QString::number(simCnt));
+    // 名称相似 = 已通过名称匹配校验的点位数（pass 要求名称相似度 ≥ 0.2）
+    if (ui->ov_name_similar)  ui->ov_name_similar->setText(QString::number(realPass));
     if (ui->ov_name_suspect)  ui->ov_name_suspect->setText(QString::number(suspectCnt));
     if (ui->ov_name_diff)     ui->ov_name_diff->setText(QString::number(diffCnt));
 }
@@ -1851,11 +1878,15 @@ void MainWindow::applyFilter()
     }
 
     // 更新统计（根据当前筛选结果）
-    int fvErr = 0, fvWarn = 0, fvInfo = 0;
+    int fvErr = 0, fvWarn = 0;
     for (const auto &item : filtered) {
         if (item.level == "Error")      fvErr++;
         else if (item.level == "Warning") fvWarn++;
-        else fvInfo++;
+    }
+    // Info 条目不参与表格筛选，统计从全量数据中获取
+    int fvInfo = 0;
+    for (const auto &item : allItems) {
+        if (item.level == "Info") fvInfo++;
     }
     ui->lbl_fv_err->setText(QString::number(fvErr));
     ui->lbl_fv_warn->setText(QString::number(fvWarn));
@@ -2169,6 +2200,12 @@ void MainWindow::closeCurrentProject()
     m_selected_CIMEFile.clear();
     m_selected_ExcelFile.clear();
     m_validatedCategories.clear();
+    m_lastValidateResult.clear();
+    m_categorizedResults.clear();
+    m_coherencePassCount = 0;
+    m_coherenceFailCount = 0;
+    m_coherenceSuspectCount = 0;
+    m_coherenceDiffCount = 0;
 
     // 清空 61850 页面
     if (m_page61850)
@@ -2234,6 +2271,12 @@ void MainWindow::refreshRecentProjectsMenu()
 void MainWindow::loadProjectContext(const QString &projectDir)
 {
     m_validatedCategories.clear();
+    m_lastValidateResult.clear();
+    m_categorizedResults.clear();
+    m_coherencePassCount = 0;
+    m_coherenceFailCount = 0;
+    m_coherenceSuspectCount = 0;
+    m_coherenceDiffCount = 0;
     m_currentProjectDir = projectDir;
 
     // 从 project_info.ini 读取工程名称
@@ -2321,16 +2364,26 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     loadFile(3 /* CIME */, "lbl_isimport_cime", m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, "lbl_isimport_excel", m_selected_ExcelFile);
 
-    // 重建所有映射（若对应文件存在）
+    // 重建所有映射（若对应文件存在）—— 统一加载一次，避免重复查询
     if (m_currentProjectId > 0) {
-        if (!m_selected_RCDFile.isEmpty())
-            DBManager::instance().buildRcdToScdMapping(m_currentProjectId);
-        if (!m_selected_ExcelFile.isEmpty())
-            DBManager::instance().buildMasterToRcdMapping(m_currentProjectId);
-    }
+        auto scdPoints    = DBManager::instance().loadAllScdPoints();
+        auto rcdPoints    = DBManager::instance().loadAllRcdPoints();
+        auto masterPoints = DBManager::instance().loadAllMasterPoints();
 
-    // 预刷新一致性校验表格
-    refreshDataVerifyTable();
+        if (!m_selected_RCDFile.isEmpty())
+            DBManager::instance().buildRcdToScdMapping(m_currentProjectId, scdPoints, rcdPoints);
+        if (!m_selected_ExcelFile.isEmpty()) {
+            // buildMasterToRcdMapping 需要按项目过滤的主站点，从全量数据中筛选
+            QVector<MasterPointRecord> projectMaster;
+            for (const auto &mp : masterPoints)
+                if (mp.projectId == m_currentProjectId)
+                    projectMaster.append(mp);
+            DBManager::instance().buildMasterToRcdMapping(m_currentProjectId, projectMaster, rcdPoints);
+        }
+
+        // 预刷新一致性校验表格（复用已加载数据）
+        refreshDataVerifyTable(masterPoints, rcdPoints, scdPoints);
+    }
     // 清空校验结果列
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
         ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(""));

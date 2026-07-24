@@ -277,8 +277,16 @@ public:
     // ---- 自动映射 ----
     /// 根据 reference 匹配 RCD → SCD，生成 point_mapping
     int buildRcdToScdMapping(int projectId);
+    /// 重载：接受预加载数据，避免重复查询
+    int buildRcdToScdMapping(int projectId,
+                             const QVector<ScdPointRecord> &scdPoints,
+                             const QVector<RcdPointRecord> &rcdPoints);
     /// 根据 IOA 匹配 Master → RCD，生成 point_mapping
     int buildMasterToRcdMapping(int projectId);
+    /// 重载：接受预加载数据，避免重复查询
+    int buildMasterToRcdMapping(int projectId,
+                                const QVector<MasterPointRecord> &masterPoints,
+                                const QVector<RcdPointRecord> &rcdPoints);
 
 private:
     DBManager() = default;

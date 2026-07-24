@@ -1658,10 +1658,15 @@ QString DBManager::extractLikePrefix(const QString &ref) const
 
 int DBManager::buildRcdToScdMapping(int projectId)
 {
-    // 全量加载（不按 project_id 过滤），避免新旧数据 project_id 不一致
     auto scdPoints = loadAllScdPoints();
     auto rcdPoints = loadAllRcdPoints();
+    return buildRcdToScdMapping(projectId, scdPoints, rcdPoints);
+}
 
+int DBManager::buildRcdToScdMapping(int projectId,
+                                     const QVector<ScdPointRecord> &scdPoints,
+                                     const QVector<RcdPointRecord> &rcdPoints)
+{
     // 建立 SCD reference → id 索引
     QMap<QString, int> scdRefMap;
     for (const auto &sp : scdPoints)
@@ -1711,7 +1716,13 @@ int DBManager::buildMasterToRcdMapping(int projectId)
 {
     auto masterPoints = loadMasterPoints(projectId);
     auto rcdPoints = loadAllRcdPoints();
+    return buildMasterToRcdMapping(projectId, masterPoints, rcdPoints);
+}
 
+int DBManager::buildMasterToRcdMapping(int projectId,
+                                        const QVector<MasterPointRecord> &masterPoints,
+                                        const QVector<RcdPointRecord> &rcdPoints)
+{
     // 建立 RCD point_no → id 索引
     QMap<int, int> rcdNoMap;
     for (const auto &rp : rcdPoints)

@@ -1574,7 +1574,7 @@
         <number>6</number>
        </property>
        <item>
-        <layout class="QHBoxLayout" name="horizontalLayout_5">
+        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="1,1,1">
          <property name="spacing">
           <number>24</number>
          </property>
@@ -1587,7 +1587,7 @@
             </sizepolicy>
            </property>
            <property name="title">
-            <string>主站模拟通道</string>
+            <string>主站模拟通道 - 104</string>
            </property>
            <layout class="QVBoxLayout" name="verticalLayout_5">
             <item>
@@ -1604,6 +1604,19 @@
               <property name="bottomMargin">
                <number>0</number>
               </property>
+              <item>
+               <spacer name="horizontalSpacer_8">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
               <item>
                <widget class="QRadioButton" name="rdo_104_channel1">
                 <property name="minimumSize">
@@ -1685,6 +1698,19 @@
                  <string notr="true">rdogroup_104</string>
                 </attribute>
                </widget>
+              </item>
+              <item>
+               <spacer name="horizontalSpacer_9">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
               </item>
              </layout>
             </item>
@@ -2091,9 +2117,9 @@
                </widget>
               </item>
              </layout>
-             </item>
-             <item>
-              <spacer name="verticalSpacer_3">
+            </item>
+            <item>
+             <spacer name="verticalSpacer_3">
               <property name="orientation">
                <enum>Qt::Vertical</enum>
               </property>
@@ -2161,7 +2187,7 @@
             </sizepolicy>
            </property>
            <property name="title">
-            <string>间隔层设备模拟通道</string>
+            <string>间隔层设备模拟通道 - 61850</string>
            </property>
            <layout class="QVBoxLayout" name="verticalLayout_2">
             <item>
@@ -2323,7 +2349,7 @@
               <property name="sizeHint" stdset="0">
                <size>
                 <width>20</width>
-                <height>6</height>
+                <height>12</height>
                </size>
               </property>
              </spacer>
@@ -2437,14 +2463,17 @@
             <item>
              <widget class="QTableWidget" name="tableWidget_ied">
               <property name="styleSheet">
-               <string notr="true">QHeaderView::section { border: none; background: transparent; } QTableWidget { border: none; }</string>
+               <string notr="true">QHeaderView{ background: transparent; }
+QHeaderView::section { border: none; background: transparent; } 
+QTableCornerButton::section{ background: transparent; border: none; }
+QTableWidget { border: none;  background: transparent; }</string>
               </property>
               <property name="columnCount">
                <number>3</number>
               </property>
               <column>
                <property name="text">
-                <string>选择</string>
+                <string> </string>
                </property>
               </column>
               <column>
@@ -2471,7 +2500,7 @@
             </sizepolicy>
            </property>
            <property name="title">
-            <string>后台连接通道</string>
+            <string>后台连接通道 - 61850</string>
            </property>
            <layout class="QVBoxLayout" name="verticalLayout_17">
             <item>
@@ -2485,6 +2514,19 @@
               <property name="rightMargin">
                <number>6</number>
               </property>
+              <item>
+               <spacer name="horizontalSpacer_10">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
               <item>
                <widget class="QRadioButton" name="rdo_backend_channel1">
                 <property name="text">
@@ -2519,7 +2561,7 @@
                </widget>
               </item>
               <item>
-               <widget class="QRadioButton" name="rdo_backend_channel3_2">
+               <widget class="QRadioButton" name="rdo_backend_channel4">
                 <property name="text">
                  <string>通道4</string>
                 </property>
@@ -2527,6 +2569,19 @@
                  <string notr="true">rdogroup_backend</string>
                 </attribute>
                </widget>
+              </item>
+              <item>
+               <spacer name="horizontalSpacer_16">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
               </item>
              </layout>
             </item>
@@ -3433,7 +3488,7 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="rdogroup_backend"/>
+  <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>

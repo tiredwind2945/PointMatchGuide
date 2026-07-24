@@ -22,6 +22,7 @@ class QProgressDialog;
 class QThread;
 class QTreeWidgetItem;
 #include "parser/scdparser.h"
+#include "dbmanager.h"
 #include "validate/validate_types.h"
 
 struct OsInfo {
@@ -55,6 +56,9 @@ private:
     void addRowYC(int row, int point, const QString &name, qlonglong quality, float value, const QString &recvTime);
     void refreshSimuTable();
     void refreshDataVerifyTable();
+    void refreshDataVerifyTable(const QVector<MasterPointRecord> &masterPts,
+                                const QVector<RcdPointRecord> &rcdPts,
+                                const QVector<ScdPointRecord> &scdPts);
 
 private slots:
     void slot_dataverify();
