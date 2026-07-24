@@ -64,12 +64,16 @@ private slots:
     void refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp);
     void slot_messageReceived(MessageNano msgna);
     void slot_test_104_connection();
+    void onTestConnectionConnected();
+    void onTestConnectionError(QAbstractSocket::SocketError error);
+    void onTestConnectionTimeout();
     void slot_test_104_ping(const QString &targetText, const QString &ipAddress);
     void slot_set_104_net();
     void slot_openUserManager();
     void slot_openProjectManager();
     void closeCurrentProject();
     void refreshRecentProjectsMenu();
+    void updateConnStatus104(const QString &status);
 
 private:
     Ui::MainWindow *ui;
@@ -83,6 +87,9 @@ private:
     int m_currentChannelIndex = 0;
     int m_current61850ChannelIndex = 0;
     QTimer *m_timer;
+    QTcpSocket *m_testSocket = nullptr;
+    QTimer *m_testTimeoutTimer = nullptr;
+    bool m_104Connected = false;
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
     QString m_currentProjectDir;

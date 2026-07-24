@@ -20,20 +20,32 @@
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
 #include "validate/validator_manager.h"
-    // 同步刷新状态窗口
-    refresh104TopologyView();
-    refreshNetworkStatusWidget(netcard, ui->le_104_remote_ip->text().trimmed());
 #include <QComboBox>
+#include <QMessageBox>
+#include <QSettings>
+#include <QFileDialog>
+#include <QThread>
+
+
 void MainWindow::refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp)
 {
+    Q_UNUSED(remoteIp);
     QString trimmedNetcard = netcard.trimmed();
     if (trimmedNetcard.isEmpty()) {
-        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("未连接"));
+        m_104Connected = false;
+        updateConnStatus104("未连接");
         return;
     }
 
     bool isUp = WISCOM::NETWORK::isNetcardUp(trimmedNetcard);
-    if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(isUp ? QStringLiteral("已连接") : QStringLiteral("未连接"));
+    if (!isUp) {
+        m_104Connected = false;
+        updateConnStatus104("网卡未就绪");
+    } else if (!m_104Connected) {
+        // 网卡在线但尚未完成TCP测试，显示网卡状态而非"已连接"
+        updateConnStatus104("网卡就绪");
+    }
+    // 若 m_104Connected 为 true，保持"已连接"不变，不覆盖测试结果
 }
 #include <QTimer>
 #include <QStandardPaths>
@@ -109,11 +121,6 @@ void MainWindow::initUI()
             updateCoherenceStats();
             updateOverviewTop();
         }
-        
-        // if(step == 3) {
-        //     this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
-        //     this->slot_61850_netcard_changed(ui->cmb_61850_netcard->currentText());
-        // }
     });
     
     connect(ui->btn_mainpage, &QPushButton::clicked, this, [=](){
@@ -682,12 +689,24 @@ void MainWindow::initPage2()
 
 void MainWindow::initPage3()
 {
+    // 异步连接测试 socket
+    m_testSocket = new QTcpSocket(this);
+    m_testTimeoutTimer = new QTimer(this);
+    m_testTimeoutTimer->setSingleShot(true);
+    connect(m_testSocket, &QTcpSocket::connected, this, &MainWindow::onTestConnectionConnected);
+    connect(m_testSocket, &QTcpSocket::errorOccurred, this, &MainWindow::onTestConnectionError);
+    connect(m_testTimeoutTimer, &QTimer::timeout, this, &MainWindow::onTestConnectionTimeout);
+
     // IP设置页面
     ui->le_104_remote_ip->setPlaceholderText("请输入IP地址");
     ui->le_104_remote_port->setPlaceholderText("请输入端口号");
     ui->le_104_ip->setPlaceholderText("请输入IP地址");
     ui->le_104_mask->setPlaceholderText("请输入子网掩码");
     ui->le_104_gateway->setPlaceholderText("请输入网关");
+    ui->le_104_mtu->setPlaceholderText("请输入MTU");
+    ui->le_104_asdu->setPlaceholderText("请输入ASDU地址");
+    ui->le_104_cot->setPlaceholderText("请输入COT发送间隔");
+    ui->le_104_timeout->setPlaceholderText("请输入超时时间(ms)");
 
     // 名称输入限制：中英文、数字、下划线、括号、短横线、空格，长度适中
     QRegularExpression nameRegex("[\\u4e00-\\u9fa5A-Za-z0-9_\\- ()]{1,32}");
@@ -708,6 +727,13 @@ void MainWindow::initPage3()
     QIntValidator *portValidator = new QIntValidator(1, 65535, this);
     ui->le_104_remote_port->setValidator(portValidator);
 
+    QIntValidator *intValidator = new QIntValidator(1, 65535, this);
+    ui->le_104_mtu->setValidator(intValidator);
+    ui->le_104_asdu->setValidator(intValidator);
+    ui->le_104_cot->setValidator(intValidator);
+    QIntValidator *timeoutValidator = new QIntValidator(100, 60000, this);
+    ui->le_104_timeout->setValidator(timeoutValidator);
+
     // 监听输入框变化，重置样式
     auto resetStyle = [](QLineEdit* le) {
         QObject::connect(le, &QLineEdit::textChanged, [le]() {
@@ -715,24 +741,14 @@ void MainWindow::initPage3()
         });
     };
     QList<QLineEdit*> list_le = {
-        ui->le_104_remote_ip, ui->le_104_remote_port, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway
+        ui->le_104_remote_ip, ui->le_104_remote_port, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+        ui->le_104_mtu, ui->le_104_asdu, ui->le_104_cot, ui->le_104_timeout
     };
     for(auto le : list_le) resetStyle(le);
 
-    // 通道按钮互斥（UI 使用的是 QRadioButton，搜索旧命名以兼容）
+    // 通道按钮互斥
     auto getChannelRadio = [this](int idx) -> QAbstractButton* {
-        const QStringList names = {
-            QString("rdo_104_channel%1").arg(idx),
-            QString("btn_104_channel%1").arg(idx),
-            QString("btn_channel%1").arg(idx),
-            QString("channel%1").arg(idx)
-        };
-        for (const QString &name : names) {
-            if (auto *b = this->findChild<QAbstractButton*>(name)) {
-                return b;
-            }
-        }
-        return nullptr;
+        return this->findChild<QAbstractButton*>(QString("rdo_104_channel%1").arg(idx));
     };
 
     auto *channelGroup = new QButtonGroup(this);
@@ -762,6 +778,24 @@ void MainWindow::initPage3()
         this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
 
     auto saveNetworkConfig = [this]() -> bool {
+        // 必填字段校验
+        auto validateNotEmpty = [this](QLineEdit *le, const QString &label) -> bool {
+            if (le->text().trimmed().isEmpty()) {
+                le->setStyleSheet("border: 1px solid red;");
+                QMessageBox::warning(this, "保存配置", QString("%1 不能为空！").arg(label));
+                le->setFocus();
+                return false;
+            }
+            return true;
+        };
+
+        if (!validateNotEmpty(ui->le_104_ip, "本机IP地址")) return false;
+        if (!validateNotEmpty(ui->le_104_mask, "子网掩码")) return false;
+        if (!validateNotEmpty(ui->le_104_remote_ip, "远动IP地址")) return false;
+        if (!validateNotEmpty(ui->le_104_remote_port, "远动端口号")) return false;
+        if (!validateNotEmpty(ui->le_104_asdu, "ASDU地址")) return false;
+        if (!validateNotEmpty(ui->le_104_cot, "COT发送间隔")) return false;
+
         QJsonObject root;
 
         QJsonObject cfg104;
@@ -808,10 +842,7 @@ void MainWindow::initPage3()
     };
 
     connect(ui->btn_conn_test, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
-    // 组内“测试连接”按钮（在 grb_netconfig_104 内）也绑定到相同的测试槽
-    if (auto *b = this->findChild<QPushButton*>(QStringLiteral("btn_conntest_104"))) {
-        connect(b, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
-    }
+    connect(ui->btn_conntest_104, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
     connect(ui->btn_save_netconfig, &QPushButton::clicked, this, [=]() {
         if (saveNetworkConfig())
             QMessageBox::information(this, "保存配置", "网络配置已保存。");
@@ -821,14 +852,12 @@ void MainWindow::initPage3()
             this->slot_set_104_net();
     });
 
-    // 选中通道高亮（用 :checked 样式即可区分）
     const QString channelBtnStyle = R"(
         QPushButton { padding: 6px 14px; border-radius: 6px; border: 1px solid #B7B7B7; }
         QPushButton:checked { background: #1976D2; color: white; border: 1px solid #1976D2; font-weight: 700; }
     )";
     for(int i = 1; i <= 4; ++i) {
-        if(auto *b = this->findChild<QPushButton*>(QString("btn_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
-        if(auto *b = this->findChild<QPushButton*>(QString("channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
+        if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_104_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
     }
 }
 
@@ -1163,27 +1192,18 @@ void MainWindow::slot_104_netcard_changed(const QString &netcard)
         ui->le_104_mask->clear();
         ui->le_104_gateway->clear();
     }
+
+    // 刷新 MTU
+    QFile mtuFile(QStringLiteral("/sys/class/net/%1/mtu").arg(netcard.trimmed()));
+    if (mtuFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        int mtu = QString::fromUtf8(mtuFile.readAll()).trimmed().toInt();
+        if (mtu > 0)
+            ui->le_104_mtu->setText(QString::number(mtu));
+    }
+
     // 同步刷新状态窗口
-    refresh104TopologyView();
     refreshNetworkStatusWidget(netcard, ui->le_104_remote_ip->text().trimmed());
 }
-void MainWindow::refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp)
-{
-    QString trimmedNetcard = netcard.trimmed();
-    if (trimmedNetcard.isEmpty()) {
-        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("未连接"));
-        return;
-    }
-    bool isUp = WISCOM::NETWORK::isNetcardUp(trimmedNetcard);
-    if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(isUp ? QStringLiteral("已连接") : QStringLiteral("未连接"));
-    // 更新统计显示（如果需要展示总 TX/RX，可在这里更新相应 UI）
-    if (ui) {
-        qint64 tx = WISCOM::NETWORK::getNetcardTxBytes(trimmedNetcard);
-        qint64 rx = WISCOM::NETWORK::getNetcardRxBytes(trimmedNetcard);
-        ui->lbl_footer_save->setText(QString("TX:%1 RX:%2").arg(QLocale().toString(tx)).arg(QLocale().toString(rx)));
-    }
-}
-
 void MainWindow::slot_messageReceived(MessageNano msgna)
 {
     QJsonDocument jsonDocument = QJsonDocument::fromJson(msgna.msg.data.toLocal8Bit().data());
@@ -1814,20 +1834,61 @@ void MainWindow::slot_test_104_connection()
         return;
     }
 
-    QTcpSocket socket;
-    socket.connectToHost(remoteIp, remotePort);
-
-    // 使用页面里的超时时间，避免和 UI 配置脱节。
-    if (socket.waitForConnected(timeoutMs)) {
-        QMessageBox::information(this, "测试连接", QString("104连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
-        socket.disconnectFromHost();
-        if (socket.state() == QAbstractSocket::ConnectedState)
-            socket.waitForDisconnected(timeoutMs);
-        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("已连接"));
-    } else {
-        QMessageBox::critical(this, "测试连接", QString("104连接测试失败！\n原因: %1").arg(socket.errorString()));
-        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("未连接"));
+    // 关闭上次未完成的连接
+    if (m_testSocket->state() != QAbstractSocket::UnconnectedState) {
+        m_testSocket->abort();
     }
+    m_testTimeoutTimer->stop();
+
+    updateConnStatus104("测试中...");
+    m_testSocket->connectToHost(remoteIp, remotePort);
+    m_testTimeoutTimer->start(timeoutMs);
+}
+
+void MainWindow::onTestConnectionConnected()
+{
+    m_testTimeoutTimer->stop();
+    QString remoteIp = ui->le_104_remote_ip->text().trimmed();
+    int remotePort = ui->le_104_remote_port->text().trimmed().toInt();
+
+    m_testSocket->disconnectFromHost();
+    if (m_testSocket->state() == QAbstractSocket::ConnectedState)
+        m_testSocket->waitForDisconnected(1000);
+
+    m_104Connected = true;
+    updateConnStatus104("已连接");
+    QMessageBox::information(this, "测试连接",
+        QString("104连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+}
+
+void MainWindow::onTestConnectionError(QAbstractSocket::SocketError error)
+{
+    Q_UNUSED(error);
+    m_testTimeoutTimer->stop();
+    m_104Connected = false;
+    updateConnStatus104("未连接");
+    QMessageBox::critical(this, "测试连接",
+        QString("104连接测试失败！\n原因: %1").arg(m_testSocket->errorString()));
+}
+
+void MainWindow::onTestConnectionTimeout()
+{
+    m_testSocket->abort();
+    m_104Connected = false;
+    updateConnStatus104("未连接");
+    QMessageBox::critical(this, "测试连接", "104连接测试超时！");
+}
+
+void MainWindow::updateConnStatus104(const QString &status)
+{
+    if (!ui || !ui->lbl_connstatus_104) return;
+    ui->lbl_connstatus_104->setText(status);
+    if (status == "已连接")
+        ui->lbl_connstatus_104->setStyleSheet("color: green; font-weight: bold;");
+    else if (status == "未连接")
+        ui->lbl_connstatus_104->setStyleSheet("color: red;");
+    else
+        ui->lbl_connstatus_104->setStyleSheet("color: orange;");
 }
 
 void MainWindow::slot_test_104_ping(const QString &targetText, const QString &ipAddress)
@@ -1847,7 +1908,6 @@ void MainWindow::slot_test_104_ping(const QString &targetText, const QString &ip
                                                .arg(QDateTime::currentDateTime().toString("hh:mm:ss"))
                                                .arg(targetText)
                                                .arg(ip));
-        if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(QStringLiteral("未连接"));
         return;
     }
 
@@ -1858,7 +1918,6 @@ void MainWindow::slot_test_104_ping(const QString &targetText, const QString &ip
                                            .arg(targetText)
                                            .arg(ip)
                                            .arg(success ? QStringLiteral("成功") : QStringLiteral("失败")));
-    if (ui && ui->lbl_connstatus_104) ui->lbl_connstatus_104->setText(success ? QStringLiteral("已连接") : QStringLiteral("未连接"));
 }
 
 void MainWindow::slot_set_104_net()
@@ -1901,7 +1960,8 @@ void MainWindow::slot_set_104_net()
     bool success = false;
     QString errorMsg;
     if (geteuid() != 0) {
-        QMessageBox::warning(this, "权限不足", "当前用户没有管理员权限，无法设置网络！");
+        QMessageBox::warning(this, "权限不足",
+            "当前用户没有管理员权限，无法应用网络设置。\n\n配置已保存到本地，可使用 sudo 运行本程序后再点击「应用配置」。");
         return;
     }
     if (os.id == "kylin" || os.id == "kylin-v10") {
@@ -1913,6 +1973,9 @@ void MainWindow::slot_set_104_net()
     if (success) {
         QMessageBox::information(this, "设置网络", "网络设置成功！");
         this->slot_104_netcard_changed(netcard);
+        // 应用后重置连接状态，需重新测试连接
+        m_104Connected = false;
+        updateConnStatus104("网卡就绪");
     } else {
         QMessageBox::critical(this, "设置网络", "网络设置失败！" + (errorMsg.isEmpty() ? "" : ("\n原因: " + errorMsg)));
     }

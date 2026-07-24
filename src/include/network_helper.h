@@ -151,41 +151,36 @@ namespace WISCOM::NETWORK
     inline NetcardInfo getNetcardInfoByName(const QString &netcard) {
         NetcardInfo info;
 
+        // 使用通用 ip 命令读取网卡信息，兼容所有 Linux 发行版
         QProcess proc;
-        proc.start("nmcli", QStringList()
-                << "device"
-                << "show"
-                << netcard);
-
+        proc.start("ip", QStringList() << "addr" << "show" << "dev" << netcard);
         if (!proc.waitForFinished(3000))
             return info;
 
         QString output = proc.readAllStandardOutput();
+        QRegularExpression reIpv4(
+            R"(inet\s+(\d+\.\d+\.\d+\.\d+)/(\d+))");
+        QRegularExpression reGateway(
+            R"(default\s+via\s+(\d+\.\d+\.\d+\.\d+))");
 
-        QString ipWithCidr;
-        for (const QString &line : output.split('\n')) {
-            QString trimmed = line.trimmed();
-
-            if (trimmed.startsWith("IP4.ADDRESS")) {
-                // 可能是 IP4.ADDRESS[1]:192.168.1.101/24
-                ipWithCidr = trimmed.section(':', 1).trimmed();
-            }
-            else if (trimmed.startsWith("IP4.GATEWAY")) {
-                info.gateway = trimmed.section(':', 1).trimmed();
-            }
+        // 读取第一个 IPv4 地址
+        QRegularExpressionMatch matchIp = reIpv4.match(output);
+        if (matchIp.hasMatch()) {
+            info.ip = matchIp.captured(1);
+            info.netmask = cidrToNetmask(matchIp.captured(2).toInt());
         }
 
-        if (ipWithCidr.isEmpty())
-            return info;
+        // 读取默认网关（从 route 信息中获取）
+        QProcess routeProc;
+        routeProc.start("ip", QStringList() << "route" << "show" << "dev" << netcard);
+        if (routeProc.waitForFinished(3000)) {
+            QString routeOutput = routeProc.readAllStandardOutput();
+            QRegularExpressionMatch matchGw = reGateway.match(routeOutput);
+            if (matchGw.hasMatch())
+                info.gateway = matchGw.captured(1);
+        }
 
-        QStringList parts = ipWithCidr.split('/');
-        if (parts.size() != 2)
-            return info;
-
-        info.ip = parts[0];
-        info.netmask = cidrToNetmask(parts[1].toInt());
-        info.valid = true;
-
+        info.valid = !info.ip.isEmpty();
         return info;
     }
 
