@@ -703,7 +703,6 @@ void MainWindow::initPage3()
     ui->le_104_ip->setPlaceholderText("请输入IP地址");
     ui->le_104_mask->setPlaceholderText("请输入子网掩码");
     ui->le_104_gateway->setPlaceholderText("请输入网关");
-    ui->le_104_mtu->setPlaceholderText("请输入MTU");
     ui->le_104_asdu->setPlaceholderText("请输入ASDU地址");
     ui->le_104_cot->setPlaceholderText("请输入COT发送间隔");
     ui->le_104_timeout->setPlaceholderText("请输入超时时间(ms)");
@@ -728,7 +727,6 @@ void MainWindow::initPage3()
     ui->le_104_remote_port->setValidator(portValidator);
 
     QIntValidator *intValidator = new QIntValidator(1, 65535, this);
-    ui->le_104_mtu->setValidator(intValidator);
     ui->le_104_asdu->setValidator(intValidator);
     ui->le_104_cot->setValidator(intValidator);
     QIntValidator *timeoutValidator = new QIntValidator(100, 60000, this);
@@ -742,7 +740,7 @@ void MainWindow::initPage3()
     };
     QList<QLineEdit*> list_le = {
         ui->le_104_remote_ip, ui->le_104_remote_port, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
-        ui->le_104_mtu, ui->le_104_asdu, ui->le_104_cot, ui->le_104_timeout
+        ui->le_104_asdu, ui->le_104_cot, ui->le_104_timeout
     };
     for(auto le : list_le) resetStyle(le);
 
@@ -803,7 +801,6 @@ void MainWindow::initPage3()
         cfg104["ip"] = ui->le_104_ip->text().trimmed();
         cfg104["mask"] = ui->le_104_mask->text().trimmed();
         cfg104["gateway"] = ui->le_104_gateway->text().trimmed();
-        cfg104["mtu"] = ui->le_104_mtu->text().trimmed().toInt();
         cfg104["remote_ip"] = ui->le_104_remote_ip->text().trimmed();
         cfg104["remote_port"] = ui->le_104_remote_port->text().trimmed().toInt();
         cfg104["asdu"] = ui->le_104_asdu->text().trimmed().toInt();
@@ -1191,14 +1188,6 @@ void MainWindow::slot_104_netcard_changed(const QString &netcard)
         ui->le_104_ip->clear();
         ui->le_104_mask->clear();
         ui->le_104_gateway->clear();
-    }
-
-    // 刷新 MTU
-    QFile mtuFile(QStringLiteral("/sys/class/net/%1/mtu").arg(netcard.trimmed()));
-    if (mtuFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        int mtu = QString::fromUtf8(mtuFile.readAll()).trimmed().toInt();
-        if (mtu > 0)
-            ui->le_104_mtu->setText(QString::number(mtu));
     }
 
     // 同步刷新状态窗口
