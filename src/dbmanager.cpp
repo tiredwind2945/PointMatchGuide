@@ -296,25 +296,6 @@ void DBManager::createProjectTables()
         ")"
     );
 
-    // ---- 通信配置 ----
-    query.exec(
-        "CREATE TABLE IF NOT EXISTS communication_config ("
-        "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
-        "  master_protocol INTEGER DEFAULT 1,"
-        "  master_local_ip TEXT,"
-        "  master_local_port INTEGER,"
-        "  master_remote_ip TEXT,"
-        "  master_remote_port INTEGER,"
-        "  device_protocol INTEGER DEFAULT 2,"
-        "  device_local_ip TEXT,"
-        "  device_local_port INTEGER,"
-        "  device_remote_ip TEXT,"
-        "  device_remote_port INTEGER,"
-        "  monitor_ip      TEXT,"
-        "  update_time     DATETIME DEFAULT CURRENT_TIMESTAMP"
-        ")"
-    );
-
     // ---- 工程文件 ----
     query.exec(
         "CREATE TABLE IF NOT EXISTS project_file ("
@@ -516,71 +497,6 @@ void DBManager::createProjectTables()
         "  UNIQUE(project_id)"
         ")"
     );
-}
-
-
-// ====================================================================
-// communication_config 表操作
-// ====================================================================
-
-bool DBManager::saveCommConfig(const CommConfig &cfg)
-{
-    QSqlQuery query(m_projectDb);
-    query.prepare(
-        "INSERT INTO communication_config ("
-        "  master_local_ip, master_local_port, master_remote_ip, master_remote_port,"
-        "  device_local_ip, device_local_port, device_remote_ip, device_remote_port,"
-        "  monitor_ip, update_time"
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
-        " ON CONFLICT(ROWID) DO UPDATE SET"
-        "  master_local_ip=excluded.master_local_ip,"
-        "  master_local_port=excluded.master_local_port,"
-        "  master_remote_ip=excluded.master_remote_ip,"
-        "  master_remote_port=excluded.master_remote_port,"
-        "  device_local_ip=excluded.device_local_ip,"
-        "  device_local_port=excluded.device_local_port,"
-        "  device_remote_ip=excluded.device_remote_ip,"
-        "  device_remote_port=excluded.device_remote_port,"
-        "  monitor_ip=excluded.monitor_ip,"
-        "  update_time=CURRENT_TIMESTAMP"
-    );
-    query.addBindValue(cfg.masterLocalIp);
-    query.addBindValue(cfg.masterLocalPort);
-    query.addBindValue(cfg.masterRemoteIp);
-    query.addBindValue(cfg.masterRemotePort);
-    query.addBindValue(cfg.deviceLocalIp);
-    query.addBindValue(cfg.deviceLocalPort);
-    query.addBindValue(cfg.deviceRemoteIp);
-    query.addBindValue(cfg.deviceRemotePort);
-    query.addBindValue(cfg.monitorIp);
-
-    if (!query.exec()) {
-        qWarning() << "Save comm config failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
-}
-
-CommConfig DBManager::loadCommConfig()
-{
-    CommConfig cfg;
-    QSqlQuery query(m_projectDb);
-    query.exec("SELECT master_local_ip, master_local_port, master_remote_ip, master_remote_port,"
-               "  device_local_ip, device_local_port, device_remote_ip, device_remote_port,"
-               "  monitor_ip FROM communication_config LIMIT 1");
-
-    if (query.next()) {
-        cfg.masterLocalIp     = query.value(0).toString();
-        cfg.masterLocalPort   = query.value(1).toInt();
-        cfg.masterRemoteIp    = query.value(2).toString();
-        cfg.masterRemotePort  = query.value(3).toInt();
-        cfg.deviceLocalIp     = query.value(4).toString();
-        cfg.deviceLocalPort   = query.value(5).toInt();
-        cfg.deviceRemoteIp    = query.value(6).toString();
-        cfg.deviceRemotePort  = query.value(7).toInt();
-        cfg.monitorIp         = query.value(8).toString();
-    }
-    return cfg;
 }
 
 // ====================================================================

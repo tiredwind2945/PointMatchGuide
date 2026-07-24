@@ -24,17 +24,6 @@ struct RecentProject {
     QString lastOpenTime;
 };
 
-struct CommConfig {
-    QString masterLocalIp;
-    int     masterLocalPort = 0;
-    QString masterRemoteIp;
-    int     masterRemotePort = 0;
-    QString deviceLocalIp;
-    int     deviceLocalPort = 0;
-    QString deviceRemoteIp;
-    int     deviceRemotePort = 0;
-    QString monitorIp;
-};
 
 /// SCD 点表
 struct ScdPointRecord {
@@ -198,9 +187,6 @@ public:
     QString currentProjectDir() const { return m_projectDir; }
     int  currentProjectId() const { return m_currentProjectId; }
     int  ensureProject(const QString &name, const QString &desc = QString());
-
-    bool saveCommConfig(const CommConfig &cfg);
-    CommConfig loadCommConfig();
 
     // ---- IEC104 通道配置 ----
     bool saveChannel104Config(int projectId, int channelNo, const Channel104Config &cfg);
