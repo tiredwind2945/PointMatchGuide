@@ -493,6 +493,8 @@ void DBManager::createProjectTables()
         "  sv_enabled     INTEGER DEFAULT 1,"
         "  scd_file       TEXT    DEFAULT '',"
         "  subnet         TEXT    DEFAULT '',"
+        "  netcard        TEXT    DEFAULT '',"
+        "  selected_ieds  TEXT    DEFAULT '',"
         "  update_time    DATETIME DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(project_id)"
         ")"
@@ -509,13 +511,13 @@ bool DBManager::saveChannel104Config(int projectId, int channelNo, const Channel
     query.prepare(
         "INSERT INTO channel_104_config"
         "  (project_id, channel_no, netcard, ip, mask, gateway,"
-        "   remote_ip, remote_port, timeout, asdu, cot, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "   remote_ip, remote_port, timeout, asdu, update_time)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id, channel_no) DO UPDATE SET"
         "  netcard=excluded.netcard, ip=excluded.ip, mask=excluded.mask,"
         "  gateway=excluded.gateway, remote_ip=excluded.remote_ip,"
         "  remote_port=excluded.remote_port, timeout=excluded.timeout,"
-        "  asdu=excluded.asdu, cot=excluded.cot, update_time=CURRENT_TIMESTAMP"
+        "  asdu=excluded.asdu, update_time=CURRENT_TIMESTAMP"
     );
     query.addBindValue(projectId);
     query.addBindValue(channelNo);
@@ -527,7 +529,6 @@ bool DBManager::saveChannel104Config(int projectId, int channelNo, const Channel
     query.addBindValue(cfg.remotePort);
     query.addBindValue(cfg.timeout);
     query.addBindValue(cfg.asdu);
-    query.addBindValue(cfg.cot);
 
     if (!query.exec()) {
         qWarning() << "Save channel_104_config failed:" << query.lastError().text();
@@ -543,7 +544,7 @@ Channel104Config DBManager::loadChannel104Config(int projectId, int channelNo)
     QSqlQuery query(m_projectDb);
     query.prepare(
         "SELECT netcard, ip, mask, gateway, remote_ip, remote_port,"
-        "  timeout, asdu, cot"
+        "  timeout, asdu"
         " FROM channel_104_config WHERE project_id = ? AND channel_no = ?"
     );
     query.addBindValue(projectId);
@@ -558,7 +559,6 @@ Channel104Config DBManager::loadChannel104Config(int projectId, int channelNo)
         cfg.remotePort = query.value(5).toInt();
         cfg.timeout    = query.value(6).toInt();
         cfg.asdu       = query.value(7).toInt();
-        cfg.cot        = query.value(8).toInt();
     }
     return cfg;
 }
@@ -629,16 +629,22 @@ ChannelBackendConfig DBManager::loadChannelBackendConfig(int projectId, int chan
 bool DBManager::saveProtocol61850Config(int projectId, const Protocol61850Config &cfg)
 {
     QSqlQuery query(m_projectDb);
+
+    // 兼容旧表：尝试添加可能缺失的列
+    query.exec("ALTER TABLE protocol_61850_config ADD COLUMN netcard TEXT DEFAULT ''");
+    query.exec("ALTER TABLE protocol_61850_config ADD COLUMN selected_ieds TEXT DEFAULT ''");
+
     query.prepare(
         "INSERT INTO protocol_61850_config"
         "  (project_id, version, mms_port, timesync,"
-        "   goose_enabled, sv_enabled, scd_file, subnet, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "   goose_enabled, sv_enabled, scd_file, subnet, netcard, selected_ieds, update_time)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id) DO UPDATE SET"
         "  version=excluded.version, mms_port=excluded.mms_port,"
         "  timesync=excluded.timesync, goose_enabled=excluded.goose_enabled,"
         "  sv_enabled=excluded.sv_enabled, scd_file=excluded.scd_file,"
-        "  subnet=excluded.subnet, update_time=CURRENT_TIMESTAMP"
+        "  subnet=excluded.subnet, netcard=excluded.netcard,"
+        "  selected_ieds=excluded.selected_ieds, update_time=CURRENT_TIMESTAMP"
     );
     query.addBindValue(projectId);
     query.addBindValue(cfg.version);
@@ -648,6 +654,8 @@ bool DBManager::saveProtocol61850Config(int projectId, const Protocol61850Config
     query.addBindValue(cfg.svEnabled ? 1 : 0);
     query.addBindValue(cfg.scdFile);
     query.addBindValue(cfg.subnet);
+    query.addBindValue(cfg.netcard);
+    query.addBindValue(cfg.selectedIeds.join(","));
 
     if (!query.exec()) {
         qWarning() << "Save protocol_61850_config failed:" << query.lastError().text();
@@ -660,8 +668,14 @@ Protocol61850Config DBManager::loadProtocol61850Config(int projectId)
 {
     Protocol61850Config cfg;
     QSqlQuery query(m_projectDb);
+
+    // 兼容旧表：尝试添加可能缺失的列
+    query.exec("ALTER TABLE protocol_61850_config ADD COLUMN netcard TEXT DEFAULT ''");
+    query.exec("ALTER TABLE protocol_61850_config ADD COLUMN selected_ieds TEXT DEFAULT ''");
+
     query.prepare(
-        "SELECT version, mms_port, timesync, goose_enabled, sv_enabled, scd_file, subnet"
+        "SELECT version, mms_port, timesync, goose_enabled, sv_enabled,"
+        "  scd_file, subnet, netcard, selected_ieds"
         " FROM protocol_61850_config WHERE project_id = ?"
     );
     query.addBindValue(projectId);
@@ -674,6 +688,10 @@ Protocol61850Config DBManager::loadProtocol61850Config(int projectId)
         cfg.svEnabled     = query.value(4).toInt() != 0;
         cfg.scdFile       = query.value(5).toString();
         cfg.subnet        = query.value(6).toString();
+        cfg.netcard       = query.value(7).toString();
+        QString iedStr    = query.value(8).toString();
+        if (!iedStr.isEmpty())
+            cfg.selectedIeds = iedStr.split(",", Qt::SkipEmptyParts);
     }
     return cfg;
 }

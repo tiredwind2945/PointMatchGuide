@@ -122,7 +122,7 @@
        <property name="minimumSize">
         <size>
          <width>0</width>
-         <height>48</height>
+         <height>40</height>
         </size>
        </property>
       </widget>
@@ -144,8 +144,14 @@
    </item>
    <item>
     <widget class="QStackedWidget" name="stk_main">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
      <property name="currentIndex">
-      <number>2</number>
+      <number>0</number>
      </property>
      <widget class="QWidget" name="page_1">
       <property name="sizePolicy">
@@ -1570,7 +1576,7 @@
        <item>
         <layout class="QHBoxLayout" name="horizontalLayout_5">
          <property name="spacing">
-          <number>18</number>
+          <number>24</number>
          </property>
          <item>
           <widget class="QGroupBox" name="grb_netconfig_104">
@@ -1711,7 +1717,7 @@
                 </property>
                 <property name="minimumSize">
                  <size>
-                  <width>100</width>
+                  <width>108</width>
                   <height>0</height>
                  </size>
                 </property>
@@ -1759,7 +1765,7 @@
                 </property>
                 <property name="minimumSize">
                  <size>
-                  <width>100</width>
+                  <width>108</width>
                   <height>0</height>
                  </size>
                 </property>
@@ -1804,7 +1810,7 @@
                 </property>
                 <property name="minimumSize">
                  <size>
-                  <width>100</width>
+                  <width>108</width>
                   <height>0</height>
                  </size>
                 </property>
@@ -1846,7 +1852,7 @@
                 </property>
                 <property name="minimumSize">
                  <size>
-                  <width>100</width>
+                  <width>108</width>
                   <height>0</height>
                  </size>
                 </property>
@@ -1887,7 +1893,7 @@
               <property name="sizeHint" stdset="0">
                <size>
                 <width>20</width>
-                <height>18</height>
+                <height>6</height>
                </size>
               </property>
              </spacer>
@@ -1921,7 +1927,7 @@
                 </property>
                 <property name="minimumSize">
                  <size>
-                  <width>100</width>
+                  <width>108</width>
                   <height>0</height>
                  </size>
                 </property>
@@ -1966,7 +1972,7 @@
                 </property>
                 <property name="minimumSize">
                  <size>
-                  <width>100</width>
+                  <width>108</width>
                   <height>0</height>
                  </size>
                 </property>
@@ -2011,7 +2017,7 @@
                 </property>
                 <property name="minimumSize">
                  <size>
-                  <width>100</width>
+                  <width>108</width>
                   <height>0</height>
                  </size>
                 </property>
@@ -2053,7 +2059,7 @@
                 </property>
                 <property name="minimumSize">
                  <size>
-                  <width>100</width>
+                  <width>108</width>
                   <height>0</height>
                  </size>
                 </property>
@@ -2085,54 +2091,9 @@
                </widget>
               </item>
              </layout>
-            </item>
-            <item>
-             <layout class="QHBoxLayout" name="horizontalLayout_12">
-              <item>
-               <widget class="QLabel" name="label_26">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimumSize">
-                 <size>
-                  <width>100</width>
-                  <height>0</height>
-                 </size>
-                </property>
-                <property name="maximumSize">
-                 <size>
-                  <width>100</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>周期发送间隔(ms)：</string>
-                </property>
-                <property name="alignment">
-                 <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLineEdit" name="le_104_cot">
-                <property name="minimumSize">
-                 <size>
-                  <width>0</width>
-                  <height>24</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>5000</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <spacer name="verticalSpacer_3">
+             </item>
+             <item>
+              <spacer name="verticalSpacer_3">
               <property name="orientation">
                <enum>Qt::Vertical</enum>
               </property>
@@ -2226,7 +2187,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>IEC61850协议版本:</string>
+                 <string>协议版本：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2279,7 +2240,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>MMS端口:</string>
+                 <string>端口：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2302,60 +2263,20 @@
              </layout>
             </item>
             <item>
-             <layout class="QHBoxLayout" name="horizontalLayout_18">
-              <item>
-               <widget class="QLabel" name="lbl_b_time_sync">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimumSize">
-                 <size>
-                  <width>108</width>
-                  <height>0</height>
-                 </size>
-                </property>
-                <property name="maximumSize">
-                 <size>
-                  <width>108</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>时钟同步方式:</string>
-                </property>
-                <property name="alignment">
-                 <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QComboBox" name="cmb_61850_timesync">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimumSize">
-                 <size>
-                  <width>0</width>
-                  <height>24</height>
-                 </size>
-                </property>
-                <item>
-                 <property name="text">
-                  <string>本地时钟</string>
-                 </property>
-                </item>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
              <layout class="QHBoxLayout" name="horizontalLayout_17">
+              <item>
+               <spacer name="horizontalSpacer_5">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
               <item>
                <widget class="QCheckBox" name="chk_b_goose">
                 <property name="text">
@@ -2376,6 +2297,19 @@
                 </property>
                </widget>
               </item>
+              <item>
+               <spacer name="horizontalSpacer_7">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
              </layout>
             </item>
             <item>
@@ -2389,7 +2323,7 @@
               <property name="sizeHint" stdset="0">
                <size>
                 <width>20</width>
-                <height>12</height>
+                <height>6</height>
                </size>
               </property>
              </spacer>
@@ -2417,7 +2351,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>SCD文件:</string>
+                 <string>SCD文件：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2443,11 +2377,11 @@
              </layout>
             </item>
             <item>
-             <layout class="QHBoxLayout" name="horizontalLayout_20">
+             <layout class="QHBoxLayout" name="horizontalLayout_61850_netcard">
               <item>
-               <widget class="QLabel" name="lbl_subnet">
+               <widget class="QLabel" name="lbl_61850_netcard">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -2465,7 +2399,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>子网选择:</string>
+                 <string>绑定网卡：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -2473,7 +2407,7 @@
                </widget>
               </item>
               <item>
-               <widget class="QComboBox" name="cmb_61850_subnet">
+               <widget class="QComboBox" name="cmb_61850_netcard">
                 <property name="sizePolicy">
                  <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
                   <horstretch>0</horstretch>
@@ -2502,12 +2436,15 @@
             </item>
             <item>
              <widget class="QTableWidget" name="tableWidget_ied">
+              <property name="styleSheet">
+               <string notr="true">QHeaderView::section { border: none; background: transparent; } QTableWidget { border: none; }</string>
+              </property>
               <property name="columnCount">
-               <number>6</number>
+               <number>3</number>
               </property>
               <column>
                <property name="text">
-                <string>序号</string>
+                <string>选择</string>
                </property>
               </column>
               <column>
@@ -2517,22 +2454,7 @@
               </column>
               <column>
                <property name="text">
-                <string>逻辑节点</string>
-               </property>
-              </column>
-              <column>
-               <property name="text">
-                <string>模拟IP地址</string>
-               </property>
-              </column>
-              <column>
-               <property name="text">
-                <string>端口(IEC61850)</string>
-               </property>
-              </column>
-              <column>
-               <property name="text">
-                <string>状态</string>
+                <string>IP地址</string>
                </property>
               </column>
              </widget>
@@ -2828,7 +2750,7 @@
               <property name="sizeHint" stdset="0">
                <size>
                 <width>20</width>
-                <height>18</height>
+                <height>6</height>
                </size>
               </property>
              </spacer>
@@ -3017,7 +2939,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>连接超时(秒)：</string>
+                 <string>连接超时：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -3104,6 +3026,9 @@
           <enum>QFrame::NoFrame</enum>
          </property>
          <layout class="QHBoxLayout" name="horizontalLayout_footer">
+          <property name="spacing">
+           <number>12</number>
+          </property>
           <property name="leftMargin">
            <number>4</number>
           </property>
@@ -3508,7 +3433,7 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_backend"/>
   <buttongroup name="rdogroup_104"/>
+  <buttongroup name="rdogroup_backend"/>
  </buttongroups>
 </ui>

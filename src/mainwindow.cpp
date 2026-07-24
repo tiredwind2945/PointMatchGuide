@@ -704,7 +704,6 @@ void MainWindow::initPage3()
     ui->le_104_mask->setPlaceholderText("请输入子网掩码");
     ui->le_104_gateway->setPlaceholderText("请输入网关");
     ui->le_104_asdu->setPlaceholderText("请输入ASDU地址");
-    ui->le_104_cot->setPlaceholderText("请输入周期发送间隔");
     ui->le_104_timeout->setPlaceholderText("请输入超时时间(ms)");
 
     // 名称输入限制：中英文、数字、下划线、括号、短横线、空格，长度适中
@@ -728,7 +727,6 @@ void MainWindow::initPage3()
 
     QIntValidator *intValidator = new QIntValidator(1, 65535, this);
     ui->le_104_asdu->setValidator(intValidator);
-    ui->le_104_cot->setValidator(intValidator);
     QIntValidator *timeoutValidator = new QIntValidator(100, 60000, this);
     ui->le_104_timeout->setValidator(timeoutValidator);
 
@@ -740,7 +738,7 @@ void MainWindow::initPage3()
     };
     QList<QLineEdit*> list_le = {
         ui->le_104_remote_ip, ui->le_104_remote_port, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
-        ui->le_104_asdu, ui->le_104_cot, ui->le_104_timeout
+        ui->le_104_asdu, ui->le_104_timeout
     };
     for(auto le : list_le) resetStyle(le);
 
@@ -802,7 +800,6 @@ void MainWindow::initPage3()
         if (!validateNotEmpty(ui->le_104_remote_ip, "远动IP地址")) return false;
         if (!validateNotEmpty(ui->le_104_remote_port, "远动端口号")) return false;
         if (!validateNotEmpty(ui->le_104_asdu, "ASDU地址")) return false;
-        if (!validateNotEmpty(ui->le_104_cot, "周期发送间隔")) return false;
 
         if (!DBManager::instance().isProjectOpen()) {
             QMessageBox::warning(this, "保存配置", "请先打开工程！");
@@ -819,17 +816,23 @@ void MainWindow::initPage3()
         cfg104.remoteIp   = ui->le_104_remote_ip->text().trimmed();
         cfg104.remotePort = ui->le_104_remote_port->text().trimmed().toInt();
         cfg104.asdu       = ui->le_104_asdu->text().trimmed().toInt();
-        cfg104.cot        = ui->le_104_cot->text().trimmed().toInt();
         cfg104.timeout    = ui->le_104_timeout->text().trimmed().toInt();
         DBManager::instance().saveChannel104Config(projectId, m_currentChannelIndex + 1, cfg104);
 
         // 保存 IEC61850 配置
         Protocol61850Config cfg61850;
+        cfg61850.version      = ui->cmb_61850_version->currentText();
         cfg61850.mmsPort      = ui->le_61850_port->text().trimmed().toInt();
         cfg61850.gooseEnabled = ui->chk_b_goose->isChecked();
         cfg61850.svEnabled    = ui->chk_b_sv->isChecked();
-        cfg61850.timesync     = ui->cmb_61850_timesync->currentText();
-        cfg61850.subnet       = ui->cmb_61850_subnet->currentText();
+        cfg61850.scdFile      = m_selected_SCDFile;
+        cfg61850.netcard      = ui->cmb_61850_netcard->currentText();
+        // 收集勾选的 IED 名称
+        for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+            auto *chkItem = ui->tableWidget_ied->item(r, 0);
+            if (chkItem && chkItem->checkState() == Qt::Checked)
+                cfg61850.selectedIeds.append(ui->tableWidget_ied->item(r, 1)->text());
+        }
         DBManager::instance().saveProtocol61850Config(projectId, cfg61850);
 
         ui->lbl_footer_status->setText(QString("工程: %1 / 通道%2 已保存")
@@ -838,7 +841,10 @@ void MainWindow::initPage3()
         return true;
     };
 
-    connect(ui->btn_conn_test, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
+    connect(ui->btn_conn_test, &QPushButton::clicked, this, [this]() {
+        slot_test_104_connection();
+        slot_test_backend_connection();
+    });
     connect(ui->btn_conntest_104, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
     connect(ui->btn_save_netconfig, &QPushButton::clicked, this, [=]() {
         if (saveNetworkConfig())
@@ -886,8 +892,58 @@ void MainWindow::initPage3()
         this->loadChannelBackendConfigToUI(projectId, id);
     });
 
-    // 后台网卡下拉
+    // === 后台通道：placeholder / 校验 / resetStyle / 网卡联动 / 测试连接 ===
+    ui->le_backend_ip->setPlaceholderText("请输入IP地址");
+    ui->le_backend_mask->setPlaceholderText("请输入子网掩码");
+    ui->le_backend_gateway->setPlaceholderText("请输入网关");
+    ui->le_backend_remoteip->setPlaceholderText("请输入后台IP地址");
+    ui->le_backend_remoteport->setPlaceholderText("端口");
+    ui->le_backend_timeout->setPlaceholderText("超时(秒)");
+
+    QRegularExpression ipRegexBackend(
+            "^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
+    QRegularExpressionValidator *ipValidatorBackend = new QRegularExpressionValidator(ipRegexBackend, this);
+    ui->le_backend_ip->setValidator(ipValidatorBackend);
+    ui->le_backend_mask->setValidator(ipValidatorBackend);
+    ui->le_backend_gateway->setValidator(ipValidatorBackend);
+    ui->le_backend_remoteip->setValidator(ipValidatorBackend);
+
+    QIntValidator *portValidatorBackend = new QIntValidator(1, 65535, this);
+    ui->le_backend_remoteport->setValidator(portValidatorBackend);
+    QIntValidator *timeoutValidatorBackend = new QIntValidator(1, 600, this);
+    ui->le_backend_timeout->setValidator(timeoutValidatorBackend);
+
+    auto resetStyleBackend = [](QLineEdit *le) {
+        QObject::connect(le, &QLineEdit::textChanged, [le]() { le->setStyleSheet(""); });
+    };
+    QList<QLineEdit*> backendInputs = {
+        ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
+        ui->le_backend_remoteip, ui->le_backend_remoteport, ui->le_backend_timeout
+    };
+    for (auto le : backendInputs) resetStyleBackend(le);
+
+    // 后台网卡下拉 + 联动
     ui->cmb_backend_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    connect(ui->cmb_backend_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_backend_netcard_changed);
+
+    if (!ui->cmb_backend_netcard->currentText().isEmpty())
+        this->slot_backend_netcard_changed(ui->cmb_backend_netcard->currentText());
+
+    // 61850 绑定网卡下拉
+    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+
+    // 后台测试连接
+    m_backendTestSocket = new QTcpSocket(this);
+    m_backendTestTimer  = new QTimer(this);
+    m_backendTestTimer->setSingleShot(true);
+    connect(m_backendTestSocket, &QTcpSocket::connected, this, &MainWindow::onBackendTestConnected);
+    connect(m_backendTestSocket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::errorOccurred),
+            this, &MainWindow::onBackendTestError);
+    connect(m_backendTestTimer, &QTimer::timeout, this, &MainWindow::onBackendTestTimeout);
+    connect(ui->btn_conntest_backend, &QPushButton::clicked, this, &MainWindow::slot_test_backend_connection);
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
@@ -1912,6 +1968,88 @@ void MainWindow::updateConnStatus104(const QString &status)
         ui->lbl_connstatus_104->setStyleSheet("color: orange;");
 }
 
+// ======================== 后台通道 ========================
+
+void MainWindow::slot_backend_netcard_changed(const QString &netcard)
+{
+    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (info.valid) {
+        ui->le_backend_ip->setText(info.ip);
+        ui->le_backend_mask->setText(info.netmask);
+        ui->le_backend_gateway->setText(info.gateway);
+    } else {
+        ui->le_backend_ip->clear();
+        ui->le_backend_mask->clear();
+        ui->le_backend_gateway->clear();
+    }
+}
+
+void MainWindow::slot_test_backend_connection()
+{
+    QString remoteIp = ui->le_backend_remoteip->text().trimmed();
+    int remotePort = ui->le_backend_remoteport->text().trimmed().toInt();
+    int timeoutSec = ui->le_backend_timeout->text().trimmed().toInt();
+    if (timeoutSec <= 0) timeoutSec = 10;
+
+    if (remoteIp.isEmpty() || remotePort <= 0) {
+        QMessageBox::warning(this, "测试连接", "请输入有效的后台IP地址和端口号！");
+        return;
+    }
+
+    if (m_backendTestSocket->state() != QAbstractSocket::UnconnectedState)
+        m_backendTestSocket->abort();
+    m_backendTestTimer->stop();
+
+    updateConnStatusBackend("测试中...");
+    m_backendTestSocket->connectToHost(remoteIp, remotePort);
+    m_backendTestTimer->start(timeoutSec * 1000);
+}
+
+void MainWindow::onBackendTestConnected()
+{
+    m_backendTestTimer->stop();
+    QString remoteIp   = ui->le_backend_remoteip->text().trimmed();
+    int    remotePort  = ui->le_backend_remoteport->text().trimmed().toInt();
+
+    m_backendTestSocket->disconnectFromHost();
+    if (m_backendTestSocket->state() == QAbstractSocket::ConnectedState)
+        m_backendTestSocket->waitForDisconnected(1000);
+
+    m_backendConnected = true;
+    updateConnStatusBackend("已连接");
+    QMessageBox::information(this, "测试连接",
+        QString("后台连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+}
+
+void MainWindow::onBackendTestError(QAbstractSocket::SocketError)
+{
+    m_backendTestTimer->stop();
+    m_backendConnected = false;
+    updateConnStatusBackend("未连接");
+    QMessageBox::critical(this, "测试连接",
+        QString("后台连接测试失败！\n原因: %1").arg(m_backendTestSocket->errorString()));
+}
+
+void MainWindow::onBackendTestTimeout()
+{
+    m_backendTestSocket->abort();
+    m_backendConnected = false;
+    updateConnStatusBackend("未连接");
+    QMessageBox::critical(this, "测试连接", "后台连接测试超时！");
+}
+
+void MainWindow::updateConnStatusBackend(const QString &status)
+{
+    if (!ui || !ui->lbl_connstatus_backend) return;
+    ui->lbl_connstatus_backend->setText(status);
+    if (status == "已连接")
+        ui->lbl_connstatus_backend->setStyleSheet("color: green; font-weight: bold;");
+    else if (status == "未连接")
+        ui->lbl_connstatus_backend->setStyleSheet("color: red;");
+    else
+        ui->lbl_connstatus_backend->setStyleSheet("color: orange;");
+}
+
 void MainWindow::slot_test_104_ping(const QString &targetText, const QString &ipAddress)
 {
     const QString ip = ipAddress.trimmed();
@@ -2551,7 +2689,6 @@ void MainWindow::saveCurrentChannel104Config(int projectId, int channelIndex)
     cfg.remoteIp   = ui->le_104_remote_ip->text().trimmed();
     cfg.remotePort = ui->le_104_remote_port->text().trimmed().toInt();
     cfg.asdu       = ui->le_104_asdu->text().trimmed().toInt();
-    cfg.cot        = ui->le_104_cot->text().trimmed().toInt();
     cfg.timeout    = ui->le_104_timeout->text().trimmed().toInt();
     DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg);
 }
@@ -2573,7 +2710,6 @@ void MainWindow::loadChannel104ConfigToUI(int projectId, int channelIndex)
     ui->le_104_remote_ip->setText(cfg.remoteIp);
     ui->le_104_remote_port->setText(QString::number(cfg.remotePort));
     ui->le_104_asdu->setText(QString::number(cfg.asdu));
-    ui->le_104_cot->setText(QString::number(cfg.cot));
     ui->le_104_timeout->setText(QString::number(cfg.timeout));
 
     // 手动触发网卡信息刷新
@@ -2616,15 +2752,56 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
 {
     Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
 
+    int versionIdx = ui->cmb_61850_version->findText(cfg.version);
+    if (versionIdx >= 0)
+        ui->cmb_61850_version->setCurrentIndex(versionIdx);
+
     ui->le_61850_port->setText(QString::number(cfg.mmsPort));
     ui->chk_b_goose->setChecked(cfg.gooseEnabled);
     ui->chk_b_sv->setChecked(cfg.svEnabled);
 
-    int timesyncIdx = ui->cmb_61850_timesync->findText(cfg.timesync);
-    if (timesyncIdx >= 0)
-        ui->cmb_61850_timesync->setCurrentIndex(timesyncIdx);
+    // 网卡选择
+    {
+        QSignalBlocker blocker(ui->cmb_61850_netcard);
+        int netcardIdx = ui->cmb_61850_netcard->findText(cfg.netcard);
+        if (netcardIdx >= 0)
+            ui->cmb_61850_netcard->setCurrentIndex(netcardIdx);
+    }
 
-    int subnetIdx = ui->cmb_61850_subnet->findText(cfg.subnet);
-    if (subnetIdx >= 0)
-        ui->cmb_61850_subnet->setCurrentIndex(subnetIdx);
+    // SCD 文件路径
+    if (!cfg.scdFile.isEmpty() && QFile::exists(cfg.scdFile))
+        ui->le_netconfig_scdfile->setText(cfg.scdFile);
+    else if (!m_selected_SCDFile.isEmpty())
+        ui->le_netconfig_scdfile->setText(m_selected_SCDFile);
+    else
+        ui->le_netconfig_scdfile->clear();
+
+    // IED 表格与提示
+    QVector<IEDInfo> iedList = loadIedList();
+    int iedCount = iedList.size();
+    ui->lbl_iednum_hint->setText(QString("● 从SCD中加载%1个IED设备").arg(iedCount));
+
+    ui->tableWidget_ied->blockSignals(true);
+    ui->tableWidget_ied->setRowCount(iedCount);
+    ui->tableWidget_ied->setColumnCount(3);
+    ui->tableWidget_ied->setHorizontalHeaderLabels({"选择", "IED名称", "IP地址"});
+    for (int i = 0; i < iedCount; ++i) {
+        const IEDInfo &ied = iedList[i];
+        // 勾选列
+        auto *chkItem = new QTableWidgetItem();
+        chkItem->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
+        bool checked = cfg.selectedIeds.isEmpty() || cfg.selectedIeds.contains(ied.name);
+        chkItem->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
+        ui->tableWidget_ied->setItem(i, 0, chkItem);
+        // IED 名称
+        ui->tableWidget_ied->setItem(i, 1, new QTableWidgetItem(ied.name));
+        // IP 地址
+        QString ip;
+        if (!ied.accessPoints.isEmpty())
+            ip = ied.accessPoints.first().ip;
+        ui->tableWidget_ied->setItem(i, 2, new QTableWidgetItem(ip));
+    }
+    ui->tableWidget_ied->blockSignals(false);
+    ui->tableWidget_ied->horizontalHeader()->setStretchLastSection(true);
+    ui->tableWidget_ied->resizeColumnsToContents();
 }

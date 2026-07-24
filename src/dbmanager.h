@@ -101,7 +101,6 @@ struct Channel104Config {
     int remotePort = 2404;
     int timeout = 3000;
     int asdu = 1;
-    int cot = 5000;
 };
 
 /// 后台通道配置（IEC61850 MMS）
@@ -125,6 +124,8 @@ struct Protocol61850Config {
     bool svEnabled = true;
     QString scdFile;
     QString subnet;
+    QString netcard;
+    QStringList selectedIeds;   // 已勾选的IED名称列表
 };
 
 /// 点映射

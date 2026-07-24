@@ -69,6 +69,12 @@ private slots:
     void onTestConnectionTimeout();
     void slot_test_104_ping(const QString &targetText, const QString &ipAddress);
     void slot_set_104_net();
+    void slot_backend_netcard_changed(const QString &netcard);
+    void slot_test_backend_connection();
+    void onBackendTestConnected();
+    void onBackendTestError(QAbstractSocket::SocketError error);
+    void onBackendTestTimeout();
+    void updateConnStatusBackend(const QString &status);
     void slot_openUserManager();
     void slot_openProjectManager();
     void closeCurrentProject();
@@ -98,6 +104,9 @@ private:
     QTcpSocket *m_testSocket = nullptr;
     QTimer *m_testTimeoutTimer = nullptr;
     bool m_104Connected = false;
+    QTcpSocket *m_backendTestSocket = nullptr;
+    QTimer *m_backendTestTimer = nullptr;
+    bool m_backendConnected = false;
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
     QString m_currentProjectDir;

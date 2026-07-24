@@ -416,7 +416,7 @@ QLineEdit {
     background-color: #0a101f;
     border: 1px solid #1e4d7a;
     border-radius: 6px;
-    padding: 6px 10px;
+    padding: 4px 8px;
     color: #c8d6e5;
     selection-background-color: rgba(0, 180, 216, 0.3);
 }
@@ -437,26 +437,31 @@ QComboBox {
     background-color: #0a101f;
     border: 1px solid #1e4d7a;
     border-radius: 6px;
-    padding: 6px 10px;
+    padding: 4px 24px 4px 8px;
     color: #c8d6e5;
     min-height: 20px;
 }
 
 QComboBox:hover {
-    border: 1px solid #00b8d4;
+    border-color: #00b8d4;
 }
 
 QComboBox:focus {
-    border: 1px solid #00d4ff;
+    border-color: #00d4ff;
 }
 
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
     width: 24px;
-    border-left: 1px solid #1e4d7a;
-    border-top-right-radius: 6px;
-    border-bottom-right-radius: 6px;
+    border: 1px solid #1e4d7a;
+    border-radius: 0px;
+    background: transparent;
+}
+
+QComboBox::down-arrow {
+    width: 10px;
+    height: 10px;
 }
 
 QComboBox QAbstractItemView {
@@ -464,6 +469,7 @@ QComboBox QAbstractItemView {
     border: 1px solid #1e4d7a;
     color: #c8d6e5;
     selection-background-color: rgba(0, 180, 216, 0.25);
+    outline: none;
 }
 
 /**********************************************************
