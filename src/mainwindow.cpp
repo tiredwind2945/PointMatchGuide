@@ -944,6 +944,32 @@ void MainWindow::initPage3()
             this, &MainWindow::onBackendTestError);
     connect(m_backendTestTimer, &QTimer::timeout, this, &MainWindow::onBackendTestTimeout);
     connect(ui->btn_conntest_backend, &QPushButton::clicked, this, &MainWindow::slot_test_backend_connection);
+
+    // 连接断开时自动更新状态标签
+    connect(m_testSocket, &QTcpSocket::disconnected, this, [this]() {
+        m_104Connected = false;
+        updateConnStatus104("未连接");
+    });
+    connect(m_backendTestSocket, &QTcpSocket::disconnected, this, [this]() {
+        m_backendConnected = false;
+        updateConnStatusBackend("未连接");
+    });
+
+    // 连接监控定时器：每3秒检查一次 socket 状态，防止信号丢失
+    auto *connMonitor = new QTimer(this);
+    connect(connMonitor, &QTimer::timeout, this, [this]() {
+        // 104
+        if (m_104Connected && m_testSocket->state() != QAbstractSocket::ConnectedState) {
+            m_104Connected = false;
+            updateConnStatus104("未连接");
+        }
+        // 后台
+        if (m_backendConnected && m_backendTestSocket->state() != QAbstractSocket::ConnectedState) {
+            m_backendConnected = false;
+            updateConnStatusBackend("未连接");
+        }
+    });
+    connMonitor->start(3000);
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
@@ -1928,10 +1954,6 @@ void MainWindow::onTestConnectionConnected()
     QString remoteIp = ui->le_104_remote_ip->text().trimmed();
     int remotePort = ui->le_104_remote_port->text().trimmed().toInt();
 
-    m_testSocket->disconnectFromHost();
-    if (m_testSocket->state() == QAbstractSocket::ConnectedState)
-        m_testSocket->waitForDisconnected(1000);
-
     m_104Connected = true;
     updateConnStatus104("已连接");
     QMessageBox::information(this, "测试连接",
@@ -2010,10 +2032,6 @@ void MainWindow::onBackendTestConnected()
     m_backendTestTimer->stop();
     QString remoteIp   = ui->le_backend_remoteip->text().trimmed();
     int    remotePort  = ui->le_backend_remoteport->text().trimmed().toInt();
-
-    m_backendTestSocket->disconnectFromHost();
-    if (m_backendTestSocket->state() == QAbstractSocket::ConnectedState)
-        m_backendTestSocket->waitForDisconnected(1000);
 
     m_backendConnected = true;
     updateConnStatusBackend("已连接");
