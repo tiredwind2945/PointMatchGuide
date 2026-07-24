@@ -3,6 +3,7 @@
 #include "netbridge_const.h"
 #include <QWidget>
 #include <QPointer>
+#include <QSet>
 #include <QMenu>
 #include <QTcpSocket>
 
@@ -121,7 +122,6 @@ private:
                              QProgressDialog *progress, QThread *thread);
     void cleanupScdImport();
     QVector<IEDInfo> loadIedList();
-    void runValidateCheck();
     void syncMasterInfoFromExcel();
     void updateOverviewUI();
     void updateOverviewTop();
@@ -135,4 +135,10 @@ private:
     ValidateResult m_lastValidateResult;
     // 缓存按分类整理的结果
     QMap<QString, QVector<ValidateItem>> m_categorizedResults;
+    QSet<QString> m_validatedCategories;
+    // 一致性校验统计缓存
+    int m_coherencePassCount = 0;
+    int m_coherenceFailCount = 0;
+    int m_coherenceSuspectCount = 0;
+    int m_coherenceDiffCount = 0;
 };
