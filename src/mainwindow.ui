@@ -151,7 +151,7 @@
       </sizepolicy>
      </property>
      <property name="currentIndex">
-      <number>0</number>
+      <number>3</number>
      </property>
      <widget class="QWidget" name="page_1">
       <property name="sizePolicy">
@@ -2561,7 +2561,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                </widget>
               </item>
               <item>
-               <widget class="QRadioButton" name="rdo_backend_channel4">
+               <widget class="QRadioButton" name="rdo_backend_channel3_2">
                 <property name="text">
                  <string>通道4</string>
                 </property>
@@ -3123,8 +3123,21 @@ QTableWidget { border: none;  background: transparent; }</string>
             </property>
            </spacer>
           </item>
-           <item>
-            <widget class="QPushButton" name="btn_save_netconfig">
+          <item>
+           <widget class="QPushButton" name="btn_conn_test">
+            <property name="minimumSize">
+             <size>
+              <width>120</width>
+              <height>32</height>
+             </size>
+            </property>
+            <property name="text">
+             <string>测试连接</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_save_netconfig">
             <property name="minimumSize">
              <size>
               <width>120</width>
@@ -3227,13 +3240,13 @@ QTableWidget { border: none;  background: transparent; }</string>
         </layout>
        </item>
        <item>
-        <widget class="QTabWidget" name="tab_simusub">
+        <widget class="QTabWidget" name="tab_simu">
          <property name="currentIndex">
           <number>0</number>
          </property>
-         <widget class="QWidget" name="tab_simu_yx">
+         <widget class="QWidget" name="tab_simu_104">
           <attribute name="title">
-           <string>遥信</string>
+           <string>A网模拟 - IEC104主站</string>
           </attribute>
           <layout class="QVBoxLayout" name="verticalLayout_8">
            <property name="leftMargin">
@@ -3249,13 +3262,13 @@ QTableWidget { border: none;  background: transparent; }</string>
             <number>0</number>
            </property>
            <item>
-            <widget class="QTableWidget" name="tbw_simu_yx"/>
+            <widget class="QTableWidget" name="tbw_simu_104"/>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab_simu_yc">
+         <widget class="QWidget" name="tab_simu_61850">
           <attribute name="title">
-           <string>遥测</string>
+           <string>B网模拟 - IEC6850测控装置</string>
           </attribute>
           <layout class="QVBoxLayout" name="verticalLayout_7">
            <property name="leftMargin">
@@ -3271,7 +3284,7 @@ QTableWidget { border: none;  background: transparent; }</string>
             <number>0</number>
            </property>
            <item>
-            <widget class="QTableWidget" name="tbw_simu_yc"/>
+            <widget class="QTableWidget" name="tbw_simu_61850"/>
            </item>
           </layout>
          </widget>

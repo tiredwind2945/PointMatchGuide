@@ -1,6 +1,5 @@
 ﻿#include "mainwindow.h"
 #include "./ui_mainwindow.h"
-#include "netbridge_const.h"
 #include "page_61850.h"
 #include "page_importscd.h"
 #include "./include/constexpr_string.h"
@@ -15,7 +14,6 @@
 #include "cimeparser.h"
 #include "rcdparser.h"
 #include "xlsxparser.h"
-#include "netbridge.h"
 #include "scdworker.h"
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
@@ -80,7 +78,6 @@ MainWindow::MainWindow(QWidget *parent)
     mainwindow_pointer = this;
     
     this->initUI();
-    this->initNetbridge();
 }
 
 MainWindow::~MainWindow()
@@ -101,7 +98,7 @@ void MainWindow::initUI()
     m_recentMenu = nullptr;
 
     ui->stepBar->setStepCount(5);
-    ui->stepBar->setStepTitles(QStringList() << "数据导入" << "静态校验" << "通道建立" << "模拟子站" << "查看报告");
+    ui->stepBar->setStepTitles(QStringList() << "数据导入" << "静态校验" << "通道建立" << "数据模拟" << "查看报告");
 
     this->initPage1();
     this->initPage2();
@@ -126,15 +123,6 @@ void MainWindow::initUI()
     
     connect(ui->btn_mainpage, &QPushButton::clicked, this, [=](){
     });
-}
-
-void MainWindow::initNetbridge()
-{
-    if(m_client == nullptr) {
-        QStringList topics = QStringList() <<  TopicRes_simu104AI_All << TopicRes_simu104AI_ParseRcd << TopicGetAllValRes << TopicParseScdRes << TopicSetDiRes;
-        m_client = new netbridge_client("PointMatchGuide", QUrl(BRIDGE_URL), topics, this);
-        connect(m_client, &netbridge_client::onMessageReceived, this, &MainWindow::slot_messageReceived);
-    }
 }
 
 // 前向声明：从 SCD 文件名中提取电压等级
@@ -991,123 +979,54 @@ void MainWindow::initPage4()
      m_page61850 = new Page_61850();
      m_page61850->hide();
 
-    // 初始化遥信表
-    ui->tbw_simu_yx->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104.size());
-    ui->tbw_simu_yx->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104);
-    ui->tbw_simu_yx->verticalHeader()->setVisible(false);
-    ui->tbw_simu_yx->setAlternatingRowColors(true);
-    ui->tbw_simu_yx->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_simu_yx->setEditTriggers(QAbstractItemView::DoubleClicked);
-    ui->tbw_simu_yx->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    ui->tbw_simu_yx->horizontalHeader()->setStretchLastSection(true);
+    // 初始化遥104模拟表
+    ui->tbw_simu_104->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104.size());
+    ui->tbw_simu_104->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104);
+    ui->tbw_simu_104->verticalHeader()->setVisible(false);
+    ui->tbw_simu_104->setAlternatingRowColors(true);
+    ui->tbw_simu_104->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tbw_simu_104->setEditTriggers(QAbstractItemView::DoubleClicked);
+    ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    ui->tbw_simu_104->horizontalHeader()->setStretchLastSection(true);
 
     // 初始化遥测表
-    ui->tbw_simu_yc->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104.size());
-    ui->tbw_simu_yc->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104);
-    ui->tbw_simu_yc->verticalHeader()->setVisible(false);
-    ui->tbw_simu_yc->setAlternatingRowColors(true);
-    ui->tbw_simu_yc->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_simu_yc->setEditTriggers(QAbstractItemView::DoubleClicked);
-    ui->tbw_simu_yc->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    ui->tbw_simu_yc->horizontalHeader()->setStretchLastSection(true);
+    ui->tbw_simu_61850->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_SIMU61850.size());
+    ui->tbw_simu_61850->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_SIMU61850);
+    ui->tbw_simu_61850->verticalHeader()->setVisible(false);
+    ui->tbw_simu_61850->setAlternatingRowColors(true);
+    ui->tbw_simu_61850->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tbw_simu_61850->setEditTriggers(QAbstractItemView::DoubleClicked);
+    ui->tbw_simu_61850->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    ui->tbw_simu_61850->horizontalHeader()->setStretchLastSection(true);
 
     // 初始化定时器
     m_timer = new QTimer(this);
     m_timer->setInterval(3000);
     //m_timer->start();
-
-    // signal-slot
-    connect(m_timer, &QTimer::timeout, this, [=](){
-        ui->btn_getdata->click();
-    });
-    connect(ui->btn_getdata, &QPushButton::clicked, this, [=](){
-        QFileInfo fi(m_selected_RCDFile);
-        if(fi.exists() && fi.isFile()) {
-            QJsonObject data;
-            data["filePath"] = m_selected_RCDFile;
-            // 发送104解析RCD请求到netbridge
-            m_client->publish(TopicReq_simu104AI_ParseRcd, data);
-        }
-    });
-
-    connect(ui->btn_61850, &QPushButton::clicked, this, [=](){
-        m_page61850->show();
-    });
-    connect(ui->btn_simu_focusupdate, &QPushButton::clicked, this, [=](){
-        ui->tbw_simu_yc->setFocus();
-    });
-    connect(ui->le_simu_search, &QLineEdit::textChanged, [=](const QString &text){
-        // 如果搜索文本为空，则显示所有行
-        if(text.isEmpty()) {
-            for(int row = 0; row < ui->tbw_simu_yx->rowCount(); ++row) {
-                ui->tbw_simu_yx->setRowHidden(row, false);
-            }
-            for(int row = 0; row < ui->tbw_simu_yc->rowCount(); ++row) {
-                ui->tbw_simu_yc->setRowHidden(row, false);
-            }
-            return;
-        }
-
-        // 如果遥信遥测的名称列中包含搜索文本，则显示该行，否则隐藏
-        for(int row = 0; row < ui->tbw_simu_yx->rowCount(); ++row) {
-            bool match = ui->tbw_simu_yx->item(row, 2)->text().contains(text, Qt::CaseInsensitive);
-            ui->tbw_simu_yx->setRowHidden(row, !match);
-        }
-        for(int row = 0; row < ui->tbw_simu_yc->rowCount(); ++row) {
-            bool match = ui->tbw_simu_yc->item(row, 2)->text().contains(text, Qt::CaseInsensitive);
-            ui->tbw_simu_yc->setRowHidden(row, !match);
-        }
-    });
 }
 
-void MainWindow::addRowYX(int row,
-                        int point,
-                        const QString &name,
-                        qlonglong quality,
-                        int value,
-                        const QString &recvTime)
+void MainWindow::addRowYX(int row, const QString &yxNo, const QString &des,
+                          int quality, int value, const QString &recvTime)
 {
-    ui->tbw_simu_yx->insertRow(row);
-
-    QTableWidgetItem *checkItem = new QTableWidgetItem;                                                    // 起始（复选框）
-    checkItem->setCheckState(Qt::Unchecked);
-    ui->tbw_simu_yx->setItem(row, 0, checkItem);
-    ui->tbw_simu_yx->setItem(row, 1, new QTableWidgetItem(QString::number(point)));     // 点号
-    ui->tbw_simu_yx->setItem(row, 2, new QTableWidgetItem(name));                       // 通信名称
-    ui->tbw_simu_yx->setItem(row, 3, new QTableWidgetItem(QString::number(quality)));   // 质量
-    ui->tbw_simu_yx->setItem(row, 4, new QTableWidgetItem(value));
-    ui->tbw_simu_yx->setItem(row, 5, new QTableWidgetItem(recvTime));
-
-    // 手动模拟按钮
-    // QPushButton *btn = new QPushButton("模拟");
-    // btn->setProperty("row", row);
-    // connect(btn, &QPushButton::clicked, this, &MainWindow::onSimuYXClicked);
-    // ui->tbw_simu_yx->setCellWidget(row, 9, btn);
+    ui->tbw_simu_104->insertRow(row);
+    ui->tbw_simu_104->setItem(row, 0, new QTableWidgetItem(QString()));
+    ui->tbw_simu_104->setItem(row, 1, new QTableWidgetItem(yxNo));
+    ui->tbw_simu_104->setItem(row, 2, new QTableWidgetItem(des));
+    ui->tbw_simu_104->setItem(row, 3, new QTableWidgetItem(QString::number(quality)));
+    ui->tbw_simu_104->setItem(row, 4, new QTableWidgetItem(QString::number(value)));
+    ui->tbw_simu_104->setItem(row, 5, new QTableWidgetItem(recvTime));
 }
 
-void MainWindow::addRowYC(int row,
-                        int point,
-                        const QString &name,
-                        qlonglong quality,
-                        float value,
-                        const QString &recvTime)
+void MainWindow::addRowYC(int row, const QString &ycNo, const QString &des,
+                          int quality, int value, const QString &recvTime)
 {
-    ui->tbw_simu_yc->insertRow(row);
-
-    QTableWidgetItem *checkItem = new QTableWidgetItem;                                                 // 起始（复选框）
-    checkItem->setCheckState(Qt::Unchecked);
-    ui->tbw_simu_yc->setItem(row, 0, checkItem);
-    ui->tbw_simu_yc->setItem(row, 1, new QTableWidgetItem(QString::number(point)));   // 点号
-    ui->tbw_simu_yc->setItem(row, 2, new QTableWidgetItem(name));                     // 通信名称
-    ui->tbw_simu_yc->setItem(row, 3, new QTableWidgetItem(QString::number(quality))); // 质量
-    ui->tbw_simu_yc->setItem(row, 4, new QTableWidgetItem(QString::number(value)));   // 遥测值
-    ui->tbw_simu_yc->setItem(row, 5, new QTableWidgetItem(recvTime));
-
-    // 手动模拟按钮
-    // QPushButton *btn = new QPushButton("模拟");
-    // btn->setProperty("row", row);
-    // connect(btn, &QPushButton::clicked, this, &MainWindow::onSimuYCClicked);
-    // ui->tbw_simu_yc->setCellWidget(row, 9, btn);
+    ui->tbw_simu_61850->insertRow(row);
+    ui->tbw_simu_61850->setItem(row, 0, new QTableWidgetItem(QString()));
+    ui->tbw_simu_61850->setItem(row, 1, new QTableWidgetItem(ycNo));
+    ui->tbw_simu_61850->setItem(row, 2, new QTableWidgetItem(des));
+    ui->tbw_simu_61850->setItem(row, 3, new QTableWidgetItem(QString::number(quality)));
+    ui->tbw_simu_61850->setItem(row, 4, new QTableWidgetItem(QString::number(value)));
+    ui->tbw_simu_61850->setItem(row, 5, new QTableWidgetItem(recvTime));
 }
 
 void MainWindow::refreshSimuTable()
@@ -1116,23 +1035,23 @@ void MainWindow::refreshSimuTable()
     parser.parse(m_selected_RCDFile);
 
     // 清空表格
-    ui->tbw_simu_yx->setRowCount(0);
-    ui->tbw_simu_yc->setRowCount(0); 
+    ui->tbw_simu_104->setRowCount(0);
+    ui->tbw_simu_61850->setRowCount(0); 
 
     // 填充遥信表格
     auto time_now = QDateTime::currentDateTime().toString("HH:mm:ss");
     for(int i = 0; i < parser.yxList().size(); ++i) {
         const auto& yx = parser.yxList().at(i);
-        this->addRowYX(i, yx.yxNo, yx.des, 0, 0, "");
+        this->addRowYX(i, QString::number(yx.yxNo), yx.des, 0, 0, "");
     }
-    ui->tbw_simu_yx->resizeColumnsToContents();
+    ui->tbw_simu_104->resizeColumnsToContents();
 
     // 填充遥测表格
     for(int i = 0; i < parser.ycList().size(); ++i) {
         const auto& yc = parser.ycList().at(i);
-        this->addRowYC(i, yc.ycNo, yc.des, 0, 0, "");
+        this->addRowYC(i, QString::number(yc.ycNo), yc.des, 0, 0, "");
     }
-    ui->tbw_simu_yc->resizeColumnsToContents();
+    ui->tbw_simu_61850->resizeColumnsToContents();
 }
 
 
@@ -1274,37 +1193,6 @@ void MainWindow::refreshDataVerifyTable(const QVector<MasterPointRecord> &master
     ui->tbw_dataverify->resizeColumnsToContents();
 }
 
-void MainWindow::onSimuYXClicked()
-{
-    QPushButton *btn = qobject_cast<QPushButton *>(sender());
-    if (!btn) return;
-
-    // 通过 netbridge 发布遥信模拟数据
-    int row = btn->property("row").toInt();
-    QVariantMap map;
-    map["ref"] = ui->tbw_simu_yx->item(row, 2)->toolTip();
-    map["nodeType"] = "遥信";
-    map["value"] = ui->tbw_simu_yx->item(row, 8)->text().toInt();
-
-    auto json = QJsonDocument::fromVariant(map);
-    m_client->publish(TopicReq_simu104AI_Status, "json", json.toJson());
-}
-
-void MainWindow::onSimuYCClicked()
-{
-    QPushButton *btn = qobject_cast<QPushButton *>(sender());
-    if (!btn) return;
-
-    // 通过 netbridge 发布遥测模拟数据
-    int row = btn->property("row").toInt();
-    QVariantMap map;
-    map["ref"] = ui->tbw_simu_yc->item(row, 2)->toolTip();
-    map["nodeType"] = "遥测";
-    map["value"] = ui->tbw_simu_yc->item(row, 8)->text();
-    auto json = QJsonDocument::fromVariant(map);
-    m_client->publish(TopicReq_simu104AI_Analog, "json", json.toJson());
-}
-
 void MainWindow::slot_104_netcard_changed(const QString &netcard)
 {
     WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
@@ -1321,64 +1209,6 @@ void MainWindow::slot_104_netcard_changed(const QString &netcard)
     // 同步刷新状态窗口
     refreshNetworkStatusWidget(netcard, ui->le_104_remote_ip->text().trimmed());
 }
-void MainWindow::slot_messageReceived(MessageNano msgna)
-{
-    QJsonDocument jsonDocument = QJsonDocument::fromJson(msgna.msg.data.toLocal8Bit().data());
-    if(jsonDocument.isNull()){
-       qDebug()<<"cart parse json object";
-       return;
-    }
-    if(m_client == nullptr){
-       qDebug()<<"m_client is nullptr";
-       return;
-    }
-    
-    if(msgna.topic == TopicRes_simu104AI_ParseRcd) {         // 发送104解析RCD请求到netbridge
-        m_client->publish(TopicReq_simu104AI_All, QJsonObject());
-    }
-    else if(msgna.topic == TopicRes_simu104AI_All) {         // 获取netbridge中所有模拟点数据
-        auto all_map = jsonDocument.object().toVariantMap();
-        auto _data = all_map["data"].toMap();
-        auto ls_analog = _data["analog"].toList();
-        auto ls_status = _data["status"].toList();
-        // 104模拟界面刷新数据
-    }
-    else if(msgna.topic == TopicParseScdRes) {
-        // m_client->publish(TopicGetAllRef, QJsonObject());
-        qDebug() << "------------------------SCD parse success, start netbridge service ------------------------";
-        m_client->publish(TopicStart, QJsonObject());
-    }
-    else if(msgna.topic == TopicGetAllValRes) {
-        qDebug() << "------------------------Received values from netbridge, refresh 61850 page------------------------";
-        auto all_map = jsonDocument.object().toVariantMap();
-        auto _data = all_map["data"].toList();
-        m_page61850->updateSimuDataByRef(_data);
-    }
-    // 61850遥信遥测上送返回值
-    else if(msgna.topic == TopicSetDiRes) { // 错误码200成功，400失败
-        auto status = jsonDocument.object().value("code").toInt();
-        if(status == 200) {
-            qDebug() << "遥信模拟成功！";
-
-            // QMessageBox::information(this, "提示", "遥信模拟成功！");
-        } else if(status == 400) {
-            qDebug() << "遥信模拟失败！";
-            
-            // QMessageBox::warning(this, "提示", "遥信模拟失败！");
-        }
-    }
-    else if(msgna.topic == TopicSetAiRes) {
-        auto status = jsonDocument.object().value("code").toInt();
-        if(status == 200) {
-            qDebug() << "遥测模拟成功！";
-            // QMessageBox::information(this, "提示", "遥测模拟成功！");
-        } else if(status == 400) {
-            qDebug() << "遥测模拟失败！";
-            // QMessageBox::warning(this, "提示", "遥测模拟失败！"); 
-        }
-    }
-}
-
 void MainWindow::slot_dataverify(){
     m_validatedCategories.clear();
     m_lastValidateResult.clear();
@@ -2637,10 +2467,6 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
              << "parsedIeds=" << m_parsedIedData.size();
 
     m_page61850->setSCDInfo(filePath);
-
-    QJsonObject json;
-    json["filePath"] = filePath;
-    m_client->publish(TopicParseScd, json);
 
     progress->close();
     thread->quit();

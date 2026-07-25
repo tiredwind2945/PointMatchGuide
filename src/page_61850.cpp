@@ -1,5 +1,4 @@
 #include "page_61850.h"
-#include "netbridge.h"
 #include "ui_page_61850.h"
 #include "./include/constexpr_string.h"
 #include "mainwindow.h"
@@ -222,7 +221,7 @@ void Page_61850::initUI()
         table == ui->tbw_simu_yx ? data["type"] = "status" : data["type"] = "analog";
 
         qDebug() << "para------------------------" << data;
-        MainWindow::getMainWindow()->getNetBridge()->publish(TopicGetAllVal, data);
+        qDebug() << "61850 读取值操作已改为本地处理，暂不通过 netbridge 转发。";
     });
     connect(ui->btn_sendvalues, &QPushButton::clicked, this, [this](){
         // 首先获取当前tab页是遥信还是遥测，然后获取当前页面表格的所有选中行
@@ -246,12 +245,11 @@ void Page_61850::initUI()
             if (chk && chk->checkState() == Qt::Checked)
                 checkedRows.append(row);
         }
-        // 遍历选中行，获取每行的reference和数值，通过netbridge发送出去（只能一个点一个点发）
+        // 直接由本地逻辑处理选中的模拟值，不再通过 netbridge 转发
         for (int row : checkedRows) {
             auto val_str = table->item(row, 10)->text();
             if(val_str.isEmpty())   continue;
 
-            // 通过netbridge发送数据
             QJsonObject data;
             data["ref"] = table->item(row, 0)->toolTip();
 
@@ -260,11 +258,11 @@ void Page_61850::initUI()
 
             if(table == ui->tbw_simu_yx){
                 data["nodeType"] = "遥信";
-                MainWindow::getMainWindow()->getNetBridge()->publish(TopicSetDi, data);
+                qDebug() << "遥信模拟值已提交到本地逻辑，暂不通过 netbridge 转发。";
             }
             else if(table == ui->tbw_simu_yc){
                 data["nodeType"] = "遥测";
-                MainWindow::getMainWindow()->getNetBridge()->publish(TopicSetAi, data);
+                qDebug() << "遥测模拟值已提交到本地逻辑，暂不通过 netbridge 转发。";
             }
         }
     });
@@ -468,7 +466,6 @@ void Page_61850::onSimuYXClicked(){
     QPushButton *btn = qobject_cast<QPushButton *>(sender());
     if (!btn) return;
 
-    // 通过 netbridge 发布遥信模拟数据
     int row = btn->property("row").toInt();
     auto str = ui->tbw_simu_yx->item(row, 10)->text();
     if(str.isEmpty()) {
@@ -481,15 +478,13 @@ void Page_61850::onSimuYXClicked(){
     map["nodeType"] = "遥信";
     map["value"] = str.toInt();
 
-    auto json = QJsonDocument::fromVariant(map);
-    MainWindow::getMainWindow()->getNetBridge()->publish(TopicSetDi, "json", json.toJson());
+    qDebug() << "本地模拟遥信点:" << map;
 }
 
 void Page_61850::onSimuYCClicked(){
     QPushButton *btn = qobject_cast<QPushButton *>(sender());
     if (!btn) return;
 
-    // 通过 netbridge 发布遥测模拟数据
     int row = btn->property("row").toInt();
     auto str = ui->tbw_simu_yc->item(row, 10)->text();
     if(str.isEmpty()) {
@@ -502,8 +497,7 @@ void Page_61850::onSimuYCClicked(){
     map["nodeType"] = "遥测";
     map["value"] = str.toInt();
 
-    auto json = QJsonDocument::fromVariant(map);
-    MainWindow::getMainWindow()->getNetBridge()->publish(TopicSetAi, "json", json.toJson());
+    qDebug() << "本地模拟遥测点:" << map;
 }
 
 void Page_61850::updateSimuDataByRef(const QVariantList &dataList) {

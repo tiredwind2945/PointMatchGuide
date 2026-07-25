@@ -29,7 +29,6 @@ find_package(Qt5 REQUIRED COMPONENTS
     Widgets
     Xml
     Network
-    WebSockets
     Concurrent
     Sql
     Svg
@@ -100,13 +99,11 @@ target_include_directories(pointmatchguide
 # 链接库
 target_link_libraries(pointmatchguide
     PRIVATE
-        ${PROJECT_SOURCE_DIR}/../../../dep/bin/libmms_bridgeapi.so
         /home/epacs/epacs5000/sys/libQXlsx.so
 
         Qt5::Widgets
         Qt5::Xml
         Qt5::Network
-        Qt5::WebSockets
         Qt5::Concurrent
         Qt5::Sql
         Qt5::Svg

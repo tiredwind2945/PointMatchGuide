@@ -1,6 +1,5 @@
 #pragma once
 
-#include "netbridge_const.h"
 #include <QWidget>
 #include <QPointer>
 #include <QSet>
@@ -11,17 +10,16 @@ QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
-class Page_61850;
 class QEvent;
 class QGraphicsScene;
 class QGraphicsSvgItem;
 class QLineEdit;
 class QStandardItemModel;
 class QStandardItem;
-class netbridge_client;
 class QProgressDialog;
 class QThread;
 class QTreeWidgetItem;
+class Page_61850;
 #include "parser/scdparser.h"
 #include "dbmanager.h"
 #include "validate/validate_types.h"
@@ -40,22 +38,22 @@ public:
     ~MainWindow();
     static MainWindow *getMainWindow(){ return mainwindow_pointer; }
     void initUI();
-    void initNetbridge();
     void initPage1();
     void initPage2();
     void initPage3();
     void initPage4();
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
-    netbridge_client *getNetBridge(){ return m_client; };
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    void addRowYX(int row, int point, const QString &name, qlonglong quality, int value, const QString &recvTime);
-    void addRowYC(int row, int point, const QString &name, qlonglong quality, float value, const QString &recvTime);
     void refreshSimuTable();
+    void addRowYX(int row, const QString &yxNo, const QString &des,
+                 int quality, int value, const QString &recvTime);
+    void addRowYC(int row, const QString &ycNo, const QString &des,
+                 int quality, int value, const QString &recvTime);
     void refreshDataVerifyTable();
     void refreshDataVerifyTable(const QVector<MasterPointRecord> &masterPts,
                                 const QVector<RcdPointRecord> &rcdPts,
@@ -64,11 +62,8 @@ private:
 private slots:
     void slot_dataverify();
     void slot_verifyCoherence();
-    void onSimuYXClicked();
-    void onSimuYCClicked();
     void slot_104_netcard_changed(const QString &netcard);
     void refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp);
-    void slot_messageReceived(MessageNano msgna);
     void slot_test_104_connection();
     void onTestConnectionConnected();
     void onTestConnectionError(QAbstractSocket::SocketError error);
@@ -106,8 +101,7 @@ private:
     QString m_selected_CIMEFile;
     QString m_selected_ExcelFile;
     QString m_selected_RCDFile;
-    Page_61850 *m_page61850 = nullptr;
-    netbridge_client *m_client=nullptr;
+
     int m_currentChannelIndex = 0;
     int m_current61850ChannelIndex = 0;
     int m_currentBackendChannelIndex = 0;
@@ -124,6 +118,7 @@ private:
     int m_currentProjectId = 0;
     QString m_importedSubstationDesc;
     QStringList m_importedManufacturers;
+    Page_61850 *m_page61850 = nullptr;
     QVector<ScdValidationItem> m_importedValidationItems;
     bool m_scdImportInProgress = false;
     QMenu *m_recentMenu = nullptr;
