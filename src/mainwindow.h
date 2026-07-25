@@ -15,6 +15,7 @@ class Page_61850;
 class QEvent;
 class QGraphicsScene;
 class QGraphicsSvgItem;
+class QLineEdit;
 class QStandardItemModel;
 class QStandardItem;
 class netbridge_client;
@@ -72,7 +73,6 @@ private slots:
     void onTestConnectionConnected();
     void onTestConnectionError(QAbstractSocket::SocketError error);
     void onTestConnectionTimeout();
-    void slot_test_104_ping(const QString &targetText, const QString &ipAddress);
     void slot_set_104_net();
     void slot_backend_netcard_changed(const QString &netcard);
     void slot_test_backend_connection();
@@ -93,6 +93,12 @@ private slots:
     void loadChannelBackendConfigToUI(int projectId, int channelIndex);
     void loadProtocol61850ConfigToUI(int projectId);
 
+    // 独立保存函数（返回空=成功，非空=错误信息）
+    QString saveSection104(int projectId);
+    QString saveSection61850(int projectId);
+    QString saveSectionBackend(int projectId);
+    bool validateNotEmpty(QLineEdit *le, const QString &label);
+
 private:
     Ui::MainWindow *ui;
     static MainWindow *mainwindow_pointer;
@@ -112,6 +118,8 @@ private:
     QTcpSocket *m_backendTestSocket = nullptr;
     QTimer *m_backendTestTimer = nullptr;
     bool m_backendConnected = false;
+    bool m_batchTesting = false;
+    QString m_batchTestReport;
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
     QString m_currentProjectDir;
