@@ -790,12 +790,6 @@ void MainWindow::initPage3()
     if (!ui->cmb_104_netcard->currentText().isEmpty())
         this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
 
-    connect(ui->btn_conn_test, &QPushButton::clicked, this, [this]() {
-        m_batchTesting = true;
-        m_batchTestReport.clear();
-        // 顺序测试：104 → backend（在 104 完成回调中接力）
-        slot_test_104_connection();
-    });
     connect(ui->btn_conntest_104, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
     connect(ui->btn_save_netconfig, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
@@ -1957,12 +1951,6 @@ void MainWindow::onTestConnectionConnected()
     m_104Connected = true;
     updateConnStatus104("已连接");
 
-    if (m_batchTesting) {
-        m_batchTestReport += "✅ 104 连接测试成功\n";
-        // 接力测试后台连接
-        QTimer::singleShot(0, this, &MainWindow::slot_test_backend_connection);
-        return;
-    }
     QMessageBox::information(this, "测试连接",
         QString("104连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
 }
@@ -1974,11 +1962,6 @@ void MainWindow::onTestConnectionError(QAbstractSocket::SocketError error)
     m_104Connected = false;
     updateConnStatus104("未连接");
 
-    if (m_batchTesting) {
-        m_batchTestReport += "❌ 104 连接测试失败：" + m_testSocket->errorString() + "\n";
-        QTimer::singleShot(0, this, &MainWindow::slot_test_backend_connection);
-        return;
-    }
     QMessageBox::critical(this, "测试连接",
         QString("104连接测试失败！\n原因: %1").arg(m_testSocket->errorString()));
 }
@@ -1989,11 +1972,6 @@ void MainWindow::onTestConnectionTimeout()
     m_104Connected = false;
     updateConnStatus104("未连接");
 
-    if (m_batchTesting) {
-        m_batchTestReport += "⏱ 104 连接测试超时\n";
-        QTimer::singleShot(0, this, &MainWindow::slot_test_backend_connection);
-        return;
-    }
     QMessageBox::critical(this, "测试连接", "104连接测试超时！");
 }
 
@@ -2055,12 +2033,6 @@ void MainWindow::onBackendTestConnected()
     m_backendConnected = true;
     updateConnStatusBackend("已连接");
 
-    if (m_batchTesting) {
-        m_batchTestReport += "✅ 后台连接测试成功\n";
-        m_batchTesting = false;
-        QMessageBox::information(this, "批量测试结果", m_batchTestReport);
-        return;
-    }
     QMessageBox::information(this, "测试连接",
         QString("后台连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
 }
@@ -2071,12 +2043,6 @@ void MainWindow::onBackendTestError(QAbstractSocket::SocketError)
     m_backendConnected = false;
     updateConnStatusBackend("未连接");
 
-    if (m_batchTesting) {
-        m_batchTestReport += "❌ 后台连接测试失败：" + m_backendTestSocket->errorString() + "\n";
-        m_batchTesting = false;
-        QMessageBox::warning(this, "批量测试结果", m_batchTestReport);
-        return;
-    }
     QMessageBox::critical(this, "测试连接",
         QString("后台连接测试失败！\n原因: %1").arg(m_backendTestSocket->errorString()));
 }
@@ -2087,12 +2053,6 @@ void MainWindow::onBackendTestTimeout()
     m_backendConnected = false;
     updateConnStatusBackend("未连接");
 
-    if (m_batchTesting) {
-        m_batchTestReport += "⏱ 后台连接测试超时\n";
-        m_batchTesting = false;
-        QMessageBox::warning(this, "批量测试结果", m_batchTestReport);
-        return;
-    }
     QMessageBox::critical(this, "测试连接", "后台连接测试超时！");
 }
 

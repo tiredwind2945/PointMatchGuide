@@ -3123,21 +3123,8 @@ QTableWidget { border: none;  background: transparent; }</string>
             </property>
            </spacer>
           </item>
-          <item>
-           <widget class="QPushButton" name="btn_conn_test">
-            <property name="minimumSize">
-             <size>
-              <width>120</width>
-              <height>32</height>
-             </size>
-            </property>
-            <property name="text">
-             <string>测试连接</string>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="btn_save_netconfig">
+           <item>
+            <widget class="QPushButton" name="btn_save_netconfig">
             <property name="minimumSize">
              <size>
               <width>120</width>

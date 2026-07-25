@@ -118,8 +118,6 @@ private:
     QTcpSocket *m_backendTestSocket = nullptr;
     QTimer *m_backendTestTimer = nullptr;
     bool m_backendConnected = false;
-    bool m_batchTesting = false;
-    QString m_batchTestReport;
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
     QString m_currentProjectDir;
