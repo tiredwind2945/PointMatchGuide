@@ -71,11 +71,16 @@ set(MODEL_FILES
     models/simu_table_model.cpp
     models/simu104_model.cpp
     models/simu104_filter_proxy.cpp
+    models/simu61850_model.cpp
+    models/simu61850_filter_proxy.cpp
 )
 set(IEC104_CLIENT_FILES
     iec104/iec104client.cpp
     iec104/iec104connection.cpp
     iec104/iec104server.cpp
+)
+set(IEC61850_FILES
+    iec61850/iec61850server.cpp
 )
 set(SIMU104_FILES
     simu104_send_dialog.cpp
@@ -95,6 +100,7 @@ add_executable(pointmatchguide
     ${CUSTOM_WIDGET_FILES}
     ${MODEL_FILES}
     ${IEC104_CLIENT_FILES}
+    ${IEC61850_FILES}
     ${SIMU104_FILES}
     ${RESOURCE_FILES}
 )
@@ -107,6 +113,7 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/custom_widgets
         ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/iec104
+        ${PROJECT_SOURCE_DIR}/iec61850
         ${PROJECT_SOURCE_DIR}/delegate
         ${PROJECT_SOURCE_DIR}/../../../inc
         /usr/wiscom/vobs/common/3rdparty/QXlsx/header

@@ -1,0 +1,332 @@
+#include "simu61850_model.h"
+#include "dbmanager.h"
+#include <QSet>
+#include <QColor>
+#include <QtMath>
+
+const QStringList Simu61850Model::s_headers =
+    QStringList() << "点名称" << "IED" << "LN" << "FC"
+                  << "Reference" << "类型" << "当前值"
+                  << "模拟值" << "品质" << "更新时间";
+
+Simu61850Model::Simu61850Model(QObject *parent)
+    : QAbstractTableModel(parent)
+{
+}
+
+int Simu61850Model::rowCount(const QModelIndex &parent) const
+{
+    Q_UNUSED(parent);
+    return m_points.size();
+}
+
+int Simu61850Model::columnCount(const QModelIndex &parent) const
+{
+    Q_UNUSED(parent);
+    return ColCount;
+}
+
+QVariant Simu61850Model::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() >= m_points.size())
+        return {};
+
+    const auto &pt = m_points[index.row()];
+    int col = index.column();
+
+    if (role == Qt::DisplayRole || role == Qt::EditRole) {
+        switch (col) {
+        case ColName:    return pt.desc.isEmpty() ? pt.reference : pt.desc;
+        case ColIED:     return pt.iedName;
+        case ColLN:      return pt.lnClass + pt.lnInst;
+        case ColFC:      return pt.fc;
+        case ColRef:     return pt.reference;
+        case ColType:    return pt.pointType == 1 ? "遥信" : "遥测";
+        case ColValue:
+            if (pt.pointType == 1)
+                return pt.currentValue.toBool() ? "合" : "分";
+            else
+                return pt.currentValue.toDouble();
+        case ColSimValue:
+            if (pt.pointType == 1)
+                return pt.simValue.toBool() ? "合" : "分";
+            else
+                return pt.simValue.toDouble();
+        case ColQuality: return pt.quality == 0 ? "GOOD" : "BAD";
+        case ColTime:    return pt.updateTime.isValid()
+                               ? pt.updateTime.toString("HH:mm:ss") : "";
+        }
+    }
+
+    // 当前值列居中对齐
+    if (role == Qt::TextAlignmentRole && (col == ColValue || col == ColSimValue))
+        return Qt::AlignCenter;
+
+    // 未运行的 IED 行灰色
+    if (role == Qt::ForegroundRole && !pt.running)
+        return QColor(Qt::gray);
+
+    return {};
+}
+
+bool Simu61850Model::setData(const QModelIndex &index, const QVariant &value, int role)
+{
+    if (!index.isValid() || role != Qt::EditRole || index.row() >= m_points.size())
+        return false;
+
+    int row = index.row();
+    int col = index.column();
+
+    if (col == ColSimValue) {
+        Simu61850Point &pt = m_points[row];
+        pt.simValue = value;
+        emit dataChanged(index, index, {Qt::DisplayRole});
+        return true;
+    }
+
+    return false;
+}
+
+Qt::ItemFlags Simu61850Model::flags(const QModelIndex &index) const
+{
+    if (!index.isValid())
+        return Qt::NoItemFlags;
+
+    Qt::ItemFlags f = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
+    // 模拟值列可编辑
+    if (index.column() == ColSimValue)
+        f |= Qt::ItemIsEditable;
+    return f;
+}
+
+QVariant Simu61850Model::headerData(int section, Qt::Orientation orientation, int role) const
+{
+    if (role != Qt::DisplayRole)
+        return {};
+    if (orientation == Qt::Horizontal && section >= 0 && section < s_headers.size())
+        return s_headers[section];
+    if (orientation == Qt::Vertical)
+        return section + 1;
+    return {};
+}
+
+// ================= 数据加载 =================
+void Simu61850Model::loadFromDB(int projectId)
+{
+    beginResetModel();
+    m_points.clear();
+
+    auto scdPoints = DBManager::instance().loadScdPoints(projectId);
+
+    for (const auto &sp : scdPoints) {
+        Simu61850Point pt;
+        pt.iedName   = sp.iedName;
+        pt.lnClass   = sp.lnClass;
+        pt.lnInst    = sp.lnInst;
+        pt.fc        = sp.fc;
+        pt.doName    = sp.doName;
+        pt.daName    = sp.daName;
+        pt.reference = sp.reference;
+        pt.desc      = sp.description;
+        pt.cdc       = sp.remark;
+        pt.pointType = sp.pointType;
+        pt.quality   = 0;
+        pt.updateTime = QDateTime::currentDateTime();
+
+        // 初始值
+        if (sp.pointType == 1) {
+            pt.currentValue = false;
+            pt.simValue = false;
+        } else {
+            pt.currentValue = 0.0;
+            pt.simValue = 0.0;
+        }
+
+        m_points.append(pt);
+    }
+
+    // 按 IED + reference 排序
+    std::sort(m_points.begin(), m_points.end(),
+              [](const Simu61850Point &a, const Simu61850Point &b) {
+                  if (a.iedName != b.iedName) return a.iedName < b.iedName;
+                  return a.reference < b.reference;
+              });
+
+    endResetModel();
+}
+
+// ================= 值操作 =================
+void Simu61850Model::toggleYX(int row)
+{
+    if (row < 0 || row >= m_points.size()) return;
+    Simu61850Point &pt = m_points[row];
+    if (pt.pointType != 1) return;
+
+    bool oldVal = pt.currentValue.toBool();
+    bool newVal = !oldVal;
+
+    pt.currentValue = newVal;
+    pt.quality = 0;
+    pt.updateTime = QDateTime::currentDateTime();
+
+    QModelIndex idx = index(row, ColValue);
+    emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+    QModelIndex timeIdx = index(row, ColTime);
+    emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+    emit pointChanged(pt.iedName, pt.reference, newVal, 0);
+}
+
+void Simu61850Model::setYCSimValue(int row, double value)
+{
+    if (row < 0 || row >= m_points.size()) return;
+    Simu61850Point &pt = m_points[row];
+    if (pt.pointType != 2) return;
+
+    pt.simValue = value;
+    pt.currentValue = value;
+    pt.quality = 0;
+    pt.updateTime = QDateTime::currentDateTime();
+
+    QModelIndex valIdx = index(row, ColValue);
+    emit dataChanged(valIdx, valIdx, {Qt::DisplayRole});
+
+    QModelIndex simIdx = index(row, ColSimValue);
+    emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
+
+    QModelIndex timeIdx = index(row, ColTime);
+    emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+    emit pointChanged(pt.iedName, pt.reference, value, 0);
+}
+
+void Simu61850Model::setCurrentValue(int row, const QVariant &value)
+{
+    if (row < 0 || row >= m_points.size()) return;
+    Simu61850Point &pt = m_points[row];
+
+    pt.currentValue = value;
+    pt.quality = 0;
+    pt.updateTime = QDateTime::currentDateTime();
+
+    QModelIndex idx = index(row, ColValue);
+    emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+    QModelIndex timeIdx = index(row, ColTime);
+    emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+}
+
+void Simu61850Model::autoStep(int row, double step, double minVal, double maxVal)
+{
+    if (row < 0 || row >= m_points.size()) return;
+    Simu61850Point &pt = m_points[row];
+    if (pt.pointType != 2) return;
+
+    double cur = pt.currentValue.toDouble();
+    double next = cur + step;
+
+    // 边界回绕
+    if (next > maxVal) next = minVal;
+    if (next < minVal) next = maxVal;
+
+    setYCSimValue(row, next);
+}
+
+int Simu61850Model::findRowByRef(const QString &ref) const
+{
+    for (int i = 0; i < m_points.size(); ++i) {
+        if (m_points[i].reference == ref)
+            return i;
+    }
+    return -1;
+}
+
+int Simu61850Model::findRowByIedRef(const QString &ied, const QString &ref) const
+{
+    for (int i = 0; i < m_points.size(); ++i) {
+        if (m_points[i].iedName == ied && m_points[i].reference == ref)
+            return i;
+    }
+    return -1;
+}
+
+int Simu61850Model::yxCount() const
+{
+    int cnt = 0;
+    for (const auto &pt : m_points)
+        if (pt.pointType == 1) cnt++;
+    return cnt;
+}
+
+int Simu61850Model::ycCount() const
+{
+    int cnt = 0;
+    for (const auto &pt : m_points)
+        if (pt.pointType == 2) cnt++;
+    return cnt;
+}
+
+QStringList Simu61850Model::uniqueIEDNames() const
+{
+    QSet<QString> names;
+    for (const auto &pt : m_points)
+        if (!pt.iedName.isEmpty()) names.insert(pt.iedName);
+    QStringList list = names.values();
+    list.sort();
+    return list;
+}
+
+QStringList Simu61850Model::uniqueFCs() const
+{
+    QSet<QString> fcs;
+    for (const auto &pt : m_points)
+        if (!pt.fc.isEmpty()) fcs.insert(pt.fc);
+    QStringList list = fcs.values();
+    list.sort();
+    return list;
+}
+
+void Simu61850Model::resetAllYX()
+{
+    for (int i = 0; i < m_points.size(); ++i) {
+        if (m_points[i].pointType == 1 && m_points[i].currentValue.toBool()) {
+            m_points[i].currentValue = false;
+            m_points[i].quality = 0;
+            m_points[i].updateTime = QDateTime::currentDateTime();
+
+            QModelIndex idx = index(i, ColValue);
+            emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+            QModelIndex timeIdx = index(i, ColTime);
+            emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+            emit pointChanged(m_points[i].iedName, m_points[i].reference, false, 0);
+        }
+    }
+}
+
+void Simu61850Model::resetAllValues()
+{
+    for (int i = 0; i < m_points.size(); ++i) {
+        Simu61850Point &pt = m_points[i];
+        if (pt.pointType == 1) {
+            pt.currentValue = false;
+            pt.simValue = false;
+        } else {
+            pt.currentValue = 0.0;
+            pt.simValue = 0.0;
+        }
+        pt.quality = 0;
+        pt.updateTime = QDateTime::currentDateTime();
+
+        QModelIndex idx = index(i, ColValue);
+        emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+        QModelIndex simIdx = index(i, ColSimValue);
+        emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
+
+        QModelIndex timeIdx = index(i, ColTime);
+        emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+    }
+}

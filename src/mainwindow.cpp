@@ -20,6 +20,7 @@
 #include "projecteditdialog.h"
 #include "simu104_send_dialog.h"
 #include "models/simu104_filter_proxy.h"
+#include "models/simu61850_filter_proxy.h"
 #include "validate/validator_manager.h"
 #include <QComboBox>
 #include <QMessageBox>
@@ -27,6 +28,16 @@
 #include <QFileDialog>
 #include <QThread>
 #include <QDateTime>
+#include <QRadioButton>
+#include <QInputDialog>
+#include <QSplitter>
+#include <QTreeView>
+#include <QStandardItemModel>
+#include <QHeaderView>
+#include <QListWidget>
+#include <QFileInfo>
+#include <QRandomGenerator>
+#include <QtMath>
 
 
 void MainWindow::refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp)
@@ -1083,6 +1094,38 @@ void MainWindow::initPage4()
         if (m_104Client && m_104Client->isConnected())
             updateSimu104StatsBar();
     });
+
+    // ===== IEC61850 Server =====
+    m_61850Server = new Iec61850Server(this);
+
+    connect(m_61850Server, &Iec61850Server::stateChanged,
+            this, &MainWindow::onSimu61850ServerStateChanged);
+    connect(m_61850Server, &Iec61850Server::clientConnected,
+            this, &MainWindow::onSimu61850ClientConnected);
+    connect(m_61850Server, &Iec61850Server::clientDisconnected,
+            this, &MainWindow::onSimu61850ClientDisconnected);
+    connect(m_61850Server, &Iec61850Server::reportSent,
+            this, &MainWindow::onSimu61850ReportSent);
+    connect(m_61850Server, &Iec61850Server::eventOccurred,
+            this, &MainWindow::loadSimu61850Events);
+
+    // ===== 61850 点表 Model + Proxy =====
+    m_simu61850Model = new Simu61850Model(this);
+    m_simu61850Proxy = new Simu61850FilterProxy(this);
+    m_simu61850Proxy->setSourceModel(m_simu61850Model);
+
+    // 数据变化 → 触发 Report
+    connect(m_simu61850Model, &Simu61850Model::pointChanged,
+            this, &MainWindow::onSimu61850PointChanged);
+
+    // ===== 构建 61850 UI =====
+    buildSimu61850UI();
+
+    // ===== 自动模拟定时器 =====
+    m_61850AutoTimer = new QTimer(this);
+    m_61850AutoTimer->setInterval(1000);
+    connect(m_61850AutoTimer, &QTimer::timeout,
+            this, &MainWindow::onSimu61850AutoTick);
 }
 
 // ================= A网模拟 Slots =================
@@ -1346,6 +1389,678 @@ void MainWindow::loadSimu104Events(const QString &event)
     ui->lw_simu104_events->addItem(QString("[%1] %2").arg(timestamp, event));
     // 自动滚动到底部
     ui->lw_simu104_events->scrollToBottom();
+}
+
+// ====================================================================
+// B网模拟（IEC61850）实现
+// ====================================================================
+
+void MainWindow::buildSimu61850UI()
+{
+    // 找到 tab_simu_61850 的 layout
+    auto *tab = ui->tab_simu_61850;
+    auto *tabLayout = qobject_cast<QVBoxLayout *>(tab->layout());
+    if (!tabLayout) return;
+
+    // ===== 顶部：状态栏 =====
+    auto *statusBar = new QHBoxLayout;
+    m_61850StatusLbl = new QLabel("● 已停止");
+    m_61850StatusLbl->setStyleSheet("color: red; font-weight: bold;");
+    statusBar->addWidget(m_61850StatusLbl);
+    statusBar->addStretch();
+
+    auto *btnStart = new QPushButton("启动61850服务");
+    auto *btnStop = new QPushButton("停止61850服务");
+    auto *btnReload = new QPushButton("重新加载SCD");
+    statusBar->addWidget(btnStart);
+    statusBar->addWidget(btnStop);
+    statusBar->addWidget(btnReload);
+    tabLayout->addLayout(statusBar);
+
+    // ===== 统计栏 =====
+    m_61850StatsLbl = new QLabel("SCD：---   IED：0   Client：0   Report：0");
+    tabLayout->addWidget(m_61850StatsLbl);
+
+    // ===== 中间：左IED树 + 右点表 =====
+    auto *splitter = new QSplitter(Qt::Horizontal);
+
+    // 左侧：IED 树
+    auto *leftWidget = new QWidget;
+    auto *leftLayout = new QVBoxLayout(leftWidget);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->addWidget(new QLabel("IED列表"));
+
+    auto *leIedSearch = new QLineEdit;
+    leIedSearch->setPlaceholderText("搜索IED...");
+    leftLayout->addWidget(leIedSearch);
+
+    m_61850IedTree = new QTreeView;
+    m_61850IedModel = new QStandardItemModel(m_61850IedTree);
+    m_61850IedModel->setHorizontalHeaderLabels({"IED名称", "状态"});
+    m_61850IedTree->setModel(m_61850IedModel);
+    m_61850IedTree->setHeaderHidden(true);
+    m_61850IedTree->setMinimumWidth(180);
+    leftLayout->addWidget(m_61850IedTree);
+
+    splitter->addWidget(leftWidget);
+
+    // 右侧：点表 + 过滤栏 + 操作按钮
+    auto *rightWidget = new QWidget;
+    auto *rightLayout = new QVBoxLayout(rightWidget);
+    rightLayout->setContentsMargins(0, 0, 0, 0);
+
+    // 过滤栏
+    auto *filterBar = new QHBoxLayout;
+    filterBar->addWidget(new QLabel("IED:"));
+    auto *cmbIed = new QComboBox;
+    cmbIed->addItem("全部");
+    cmbIed->setObjectName("cmb_simu61850_ied");
+    filterBar->addWidget(cmbIed);
+
+    filterBar->addWidget(new QLabel("类型:"));
+    auto *cmbType = new QComboBox;
+    cmbType->addItems({"全部", "遥信", "遥测"});
+    cmbType->setObjectName("cmb_simu61850_type");
+    filterBar->addWidget(cmbType);
+
+    filterBar->addWidget(new QLabel("FC:"));
+    auto *cmbFc = new QComboBox;
+    cmbFc->addItem("全部");
+    cmbFc->setObjectName("cmb_simu61850_fc");
+    filterBar->addWidget(cmbFc);
+
+    filterBar->addWidget(new QLabel("搜索:"));
+    auto *leSearch = new QLineEdit;
+    leSearch->setPlaceholderText("名称/Reference...");
+    leSearch->setObjectName("le_simu61850_search");
+    filterBar->addWidget(leSearch);
+
+    auto *btnQuery = new QPushButton("查询");
+    auto *btnRefresh = new QPushButton("刷新");
+    filterBar->addWidget(btnQuery);
+    filterBar->addWidget(btnRefresh);
+    filterBar->addStretch();
+    rightLayout->addLayout(filterBar);
+
+    // 点表
+    auto *tableView = new QTableView;
+    tableView->setModel(m_simu61850Proxy);
+    tableView->setObjectName("tbv_simu61850");
+    tableView->verticalHeader()->setVisible(false);
+    tableView->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    tableView->horizontalHeader()->setStretchLastSection(true);
+    tableView->setColumnWidth(Simu61850Model::ColName, 120);
+    tableView->setColumnWidth(Simu61850Model::ColIED, 80);
+    tableView->setColumnWidth(Simu61850Model::ColLN, 70);
+    tableView->setColumnWidth(Simu61850Model::ColFC, 40);
+    tableView->setColumnWidth(Simu61850Model::ColRef, 180);
+    tableView->setColumnWidth(Simu61850Model::ColType, 50);
+    tableView->setColumnWidth(Simu61850Model::ColValue, 70);
+    tableView->setColumnWidth(Simu61850Model::ColSimValue, 70);
+    tableView->setColumnWidth(Simu61850Model::ColQuality, 50);
+    rightLayout->addWidget(tableView);
+
+    splitter->addWidget(rightWidget);
+    splitter->setStretchFactor(0, 1);
+    splitter->setStretchFactor(1, 3);
+    tabLayout->addWidget(splitter);
+
+    // ===== 底部：模拟控制 + 事件日志 =====
+    auto *bottomSplitter = new QSplitter(Qt::Horizontal);
+
+    // 模拟控制
+    auto *ctrlWidget = new QWidget;
+    auto *ctrlLayout = new QVBoxLayout(ctrlWidget);
+    ctrlLayout->setContentsMargins(4, 4, 4, 4);
+    ctrlLayout->addWidget(new QLabel("模拟控制"));
+
+    // 遥信快捷操作
+    auto *yxLayout = new QHBoxLayout;
+    yxLayout->addWidget(new QLabel("遥信点:"));
+    auto *leYxRef = new QLineEdit;
+    leYxRef->setPlaceholderText("Reference");
+    leYxRef->setObjectName("le_simu61850_yx_ref");
+    yxLayout->addWidget(leYxRef);
+    auto *btnYxToggle = new QPushButton("变位");
+    yxLayout->addWidget(btnYxToggle);
+    ctrlLayout->addLayout(yxLayout);
+
+    // 遥测快捷操作
+    auto *ycLayout = new QHBoxLayout;
+    ycLayout->addWidget(new QLabel("遥测点:"));
+    auto *leYcRef = new QLineEdit;
+    leYcRef->setPlaceholderText("Reference");
+    leYcRef->setObjectName("le_simu61850_yc_ref");
+    ycLayout->addWidget(leYcRef);
+    ycLayout->addWidget(new QLabel("值:"));
+    auto *leYcVal = new QLineEdit;
+    leYcVal->setObjectName("le_simu61850_yc_val");
+    ycLayout->addWidget(leYcVal);
+    auto *btnYcSend = new QPushButton("发送");
+    ycLayout->addWidget(btnYcSend);
+    ctrlLayout->addLayout(ycLayout);
+
+    // 批量操作
+    auto *batchLayout = new QHBoxLayout;
+    auto *btnResetYX = new QPushButton("全部遥信复位");
+    auto *btnResetAll = new QPushButton("全部恢复默认");
+    auto *btnSendAll = new QPushButton("全部发送");
+    batchLayout->addWidget(btnResetYX);
+    batchLayout->addWidget(btnResetAll);
+    batchLayout->addWidget(btnSendAll);
+    ctrlLayout->addLayout(batchLayout);
+
+    // 自动模拟
+    ctrlLayout->addWidget(new QLabel("--- 自动模拟 ---"));
+    auto *autoLayout = new QHBoxLayout;
+    autoLayout->addWidget(new QLabel("模式:"));
+    auto *rbManual = new QRadioButton("手动");
+    auto *rbPeriodic = new QRadioButton("周期");
+    auto *rbRandom = new QRadioButton("随机");
+    auto *rbSine = new QRadioButton("正弦");
+    rbManual->setChecked(true);
+    rbManual->setObjectName("rb_simu61850_manual");
+    rbPeriodic->setObjectName("rb_simu61850_periodic");
+    rbRandom->setObjectName("rb_simu61850_random");
+    rbSine->setObjectName("rb_simu61850_sine");
+    autoLayout->addWidget(rbManual);
+    autoLayout->addWidget(rbPeriodic);
+    autoLayout->addWidget(rbRandom);
+    autoLayout->addWidget(rbSine);
+    ctrlLayout->addLayout(autoLayout);
+
+    auto *paramLayout = new QHBoxLayout;
+    paramLayout->addWidget(new QLabel("周期(ms):"));
+    auto *lePeriod = new QLineEdit("1000");
+    lePeriod->setObjectName("le_simu61850_period");
+    lePeriod->setMaximumWidth(60);
+    paramLayout->addWidget(lePeriod);
+    paramLayout->addWidget(new QLabel("步长:"));
+    auto *leStep = new QLineEdit("1.0");
+    leStep->setObjectName("le_simu61850_step");
+    leStep->setMaximumWidth(50);
+    paramLayout->addWidget(leStep);
+    paramLayout->addWidget(new QLabel("最小:"));
+    auto *leMin = new QLineEdit("0");
+    leMin->setObjectName("le_simu61850_min");
+    leMin->setMaximumWidth(50);
+    paramLayout->addWidget(leMin);
+    paramLayout->addWidget(new QLabel("最大:"));
+    auto *leMax = new QLineEdit("300");
+    leMax->setObjectName("le_simu61850_max");
+    leMax->setMaximumWidth(50);
+    paramLayout->addWidget(leMax);
+    ctrlLayout->addLayout(paramLayout);
+
+    auto *autoBtnLayout = new QHBoxLayout;
+    auto *btnAutoStart = new QPushButton("开始自动模拟");
+    auto *btnAutoStop = new QPushButton("停止自动模拟");
+    autoBtnLayout->addWidget(btnAutoStart);
+    autoBtnLayout->addWidget(btnAutoStop);
+    ctrlLayout->addLayout(autoBtnLayout);
+    ctrlLayout->addStretch();
+
+    bottomSplitter->addWidget(ctrlWidget);
+
+    // 通信事件日志
+    auto *eventWidget = new QWidget;
+    auto *eventLayout = new QVBoxLayout(eventWidget);
+    eventLayout->setContentsMargins(4, 4, 4, 4);
+
+    auto *eventHeader = new QHBoxLayout;
+    eventHeader->addWidget(new QLabel("通信事件"));
+    eventHeader->addStretch();
+    auto *btnClearEvents = new QPushButton("清除");
+    btnClearEvents->setMaximumWidth(50);
+    eventHeader->addWidget(btnClearEvents);
+    eventLayout->addLayout(eventHeader);
+
+    auto *lwEvents = new QListWidget;
+    lwEvents->setObjectName("lw_simu61850_events");
+    eventLayout->addWidget(lwEvents);
+
+    bottomSplitter->addWidget(eventWidget);
+    bottomSplitter->setStretchFactor(0, 1);
+    bottomSplitter->setStretchFactor(1, 2);
+    tabLayout->addWidget(bottomSplitter);
+
+    // ===== 信号连接 =====
+    connect(btnStart, &QPushButton::clicked, this, &MainWindow::onSimu61850Start);
+    connect(btnStop, &QPushButton::clicked, this, &MainWindow::onSimu61850Stop);
+    connect(btnReload, &QPushButton::clicked, this, &MainWindow::onSimu61850ReloadSCD);
+    connect(tableView, &QTableView::doubleClicked, this, &MainWindow::onSimu61850TableDoubleClicked);
+    connect(btnQuery, &QPushButton::clicked, this, &MainWindow::onSimu61850FilterChanged);
+    connect(btnRefresh, &QPushButton::clicked, this, [this]() {
+        if (m_currentProjectId > 0) {
+            m_simu61850Model->loadFromDB(m_currentProjectId);
+            populateIedTree();
+            onSimu61850FilterChanged();
+        }
+    });
+    connect(btnClearEvents, &QPushButton::clicked, this, &MainWindow::onSimu61850ClearEvents);
+    connect(m_61850IedTree, &QTreeView::clicked, this, &MainWindow::onSimu61850IedClicked);
+
+    // 过滤栏信号
+    connect(cmbIed, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
+            this, &MainWindow::onSimu61850FilterChanged);
+    connect(cmbType, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
+            this, &MainWindow::onSimu61850FilterChanged);
+    connect(cmbFc, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
+            this, &MainWindow::onSimu61850FilterChanged);
+    connect(leSearch, &QLineEdit::textChanged, this, &MainWindow::onSimu61850FilterChanged);
+    connect(leIedSearch, &QLineEdit::textChanged, this, [this](const QString &text) {
+        if (!m_61850IedModel) return;
+        for (int i = 0; i < m_61850IedModel->rowCount(); ++i) {
+            auto *item = m_61850IedModel->item(i);
+            m_61850IedTree->setRowHidden(i, QModelIndex(), !text.isEmpty() &&
+                !item->text().toLower().contains(text.toLower()));
+        }
+    });
+
+    // 遥信变位
+    connect(btnYxToggle, &QPushButton::clicked, this, [this, leYxRef]() {
+        if (!m_simu61850Model) return;
+        QString ref = leYxRef->text().trimmed();
+        if (ref.isEmpty()) return;
+        int row = m_simu61850Model->findRowByRef(ref);
+        if (row >= 0) {
+            m_simu61850Model->toggleYX(row);
+            loadSimu61850Events(QString("变位 %1").arg(ref));
+        }
+    });
+
+    // 遥测发送
+    connect(btnYcSend, &QPushButton::clicked, this, [this, leYcRef, leYcVal]() {
+        if (!m_simu61850Model) return;
+        QString ref = leYcRef->text().trimmed();
+        if (ref.isEmpty()) return;
+        bool ok;
+        double val = leYcVal->text().toDouble(&ok);
+        if (!ok) return;
+        int row = m_simu61850Model->findRowByRef(ref);
+        if (row >= 0) {
+            m_simu61850Model->setYCSimValue(row, val);
+            loadSimu61850Events(QString("遥测 %1 = %2").arg(ref).arg(val));
+        }
+    });
+
+    // 批量操作
+    connect(btnResetYX, &QPushButton::clicked, this, &MainWindow::onSimu61850ResetAllYX);
+    connect(btnResetAll, &QPushButton::clicked, this, &MainWindow::onSimu61850ResetAllValues);
+    connect(btnSendAll, &QPushButton::clicked, this, [this]() {
+        if (!m_simu61850Model || !m_61850Server || !m_61850Server->isRunning()) return;
+        for (int i = 0; i < m_simu61850Model->pointCount(); ++i) {
+            const auto &pt = m_simu61850Model->pointAt(i);
+            m_61850Server->onDataChanged(pt.iedName, pt.reference, pt.currentValue, pt.quality);
+        }
+        loadSimu61850Events("全部发送");
+    });
+
+    // 自动模拟
+    connect(btnAutoStart, &QPushButton::clicked, this, &MainWindow::onSimu61850AutoStart);
+    connect(btnAutoStop, &QPushButton::clicked, this, &MainWindow::onSimu61850AutoStop);
+}
+
+// ================= IED 树填充 =================
+void MainWindow::populateIedTree()
+{
+    if (!m_61850IedModel || !m_simu61850Model) return;
+
+    m_61850IedModel->clear();
+    m_61850IedModel->setHorizontalHeaderLabels({"IED名称", "状态"});
+
+    auto ieds = m_simu61850Model->uniqueIEDNames();
+    for (const auto &ied : ieds) {
+        auto *item = new QStandardItem(ied);
+        item->setEditable(false);
+        auto *statusItem = new QStandardItem("运行");
+        statusItem->setEditable(false);
+        statusItem->setForeground(QBrush(Qt::darkGreen));
+        m_61850IedModel->appendRow({item, statusItem});
+    }
+
+    // 更新 IED 过滤下拉
+    auto *cmbIed = ui->tab_simu_61850->findChild<QComboBox *>("cmb_simu61850_ied");
+    if (cmbIed) {
+        cmbIed->blockSignals(true);
+        QString prev = cmbIed->currentText();
+        cmbIed->clear();
+        cmbIed->addItem("全部");
+        for (const auto &ied : ieds)
+            cmbIed->addItem(ied);
+        int idx = cmbIed->findText(prev);
+        cmbIed->setCurrentIndex(idx >= 0 ? idx : 0);
+        cmbIed->blockSignals(false);
+    }
+
+    // 更新 FC 过滤下拉
+    auto *cmbFc = ui->tab_simu_61850->findChild<QComboBox *>("cmb_simu61850_fc");
+    if (cmbFc) {
+        cmbFc->blockSignals(true);
+        QString prev = cmbFc->currentText();
+        cmbFc->clear();
+        cmbFc->addItem("全部");
+        for (const auto &fc : m_simu61850Model->uniqueFCs())
+            cmbFc->addItem(fc);
+        int idx = cmbFc->findText(prev);
+        cmbFc->setCurrentIndex(idx >= 0 ? idx : 0);
+        cmbFc->blockSignals(false);
+    }
+}
+
+// ================= 61850 UI 更新 =================
+void MainWindow::updateSimu61850StatusBar()
+{
+    if (!m_61850StatusLbl || !m_61850Server) return;
+
+    switch (m_61850Server->state()) {
+    case Iec61850Server::Running:
+        m_61850StatusLbl->setText("● 运行中");
+        m_61850StatusLbl->setStyleSheet("color: green; font-weight: bold;");
+        break;
+    case Iec61850Server::Starting:
+        m_61850StatusLbl->setText("● 启动中...");
+        m_61850StatusLbl->setStyleSheet("color: orange; font-weight: bold;");
+        break;
+    case Iec61850Server::Stopped:
+        m_61850StatusLbl->setText("● 已停止");
+        m_61850StatusLbl->setStyleSheet("color: red; font-weight: bold;");
+        break;
+    }
+}
+
+void MainWindow::updateSimu61850StatsBar()
+{
+    if (!m_61850StatsLbl || !m_61850Server) return;
+
+    QString scdFile = "---";
+    int projectId = DBManager::instance().isProjectOpen()
+                     ? DBManager::instance().currentProjectId() : 0;
+    if (projectId > 0) {
+        auto cfg = DBManager::instance().loadProtocol61850Config(projectId);
+        if (!cfg.scdFile.isEmpty())
+            scdFile = QFileInfo(cfg.scdFile).fileName();
+    }
+
+    int iedCount = m_simu61850Model ? m_simu61850Model->uniqueIEDNames().size() : 0;
+
+    QString stats = QString("SCD：%1   IED：%2   Client：%3   Report：%4   GOOSE：%5")
+        .arg(scdFile)
+        .arg(iedCount)
+        .arg(m_61850Server->clientCount())
+        .arg(m_61850Server->reportCount())
+        .arg(m_61850Server->gooseCount());
+    m_61850StatsLbl->setText(stats);
+}
+
+void MainWindow::loadSimu61850Events(const QString &event)
+{
+    auto *lw = ui->tab_simu_61850->findChild<QListWidget *>("lw_simu61850_events");
+    if (!lw) return;
+    QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
+    lw->addItem(QString("[%1] %2").arg(timestamp, event));
+    lw->scrollToBottom();
+}
+
+// ================= 61850 Slots =================
+void MainWindow::onSimu61850Start()
+{
+    if (!m_61850Server) return;
+
+    int projectId = DBManager::instance().isProjectOpen()
+                     ? DBManager::instance().currentProjectId() : 0;
+    auto cfg = DBManager::instance().loadProtocol61850Config(projectId);
+
+    QString ip = cfg.netcard.isEmpty() ? "0.0.0.0" : cfg.netcard;
+    int port = cfg.mmsPort > 0 ? cfg.mmsPort : 102;
+
+    // 加载点表
+    if (m_currentProjectId > 0) {
+        m_simu61850Model->loadFromDB(m_currentProjectId);
+        populateIedTree();
+        onSimu61850FilterChanged();
+    }
+
+    m_61850Server->setPointModel(m_simu61850Model);
+    m_61850Server->startServer(ip, port);
+    updateSimu61850StatusBar();
+    updateSimu61850StatsBar();
+}
+
+void MainWindow::onSimu61850Stop()
+{
+    if (m_61850Server)
+        m_61850Server->stopServer();
+    updateSimu61850StatusBar();
+    updateSimu61850StatsBar();
+}
+
+void MainWindow::onSimu61850ReloadSCD()
+{
+    if (m_currentProjectId > 0) {
+        m_simu61850Model->loadFromDB(m_currentProjectId);
+        populateIedTree();
+        onSimu61850FilterChanged();
+        loadSimu61850Events("SCD 数据已重新加载");
+    }
+}
+
+void MainWindow::onSimu61850TableDoubleClicked(const QModelIndex &index)
+{
+    if (!m_simu61850Model || !m_61850Server || !m_61850Server->isRunning()) {
+        QMessageBox::information(this, "61850模拟",
+            "请先启动61850服务！");
+        return;
+    }
+
+    int row = m_simu61850Proxy->mapToSource(index).row();
+    const auto &pt = m_simu61850Model->pointAt(row);
+
+    if (pt.pointType == 1) {
+        // 遥信变位
+        m_simu61850Model->toggleYX(row);
+    } else if (pt.pointType == 2) {
+        // 遥测：弹出输入框
+        bool ok;
+        double val = QInputDialog::getDouble(this, "发送遥测",
+            QString("Reference: %1\n当前值: %2").arg(pt.reference)
+            .arg(pt.currentValue.toDouble()),
+            pt.currentValue.toDouble(), -100000, 100000, 2, &ok);
+        if (ok) {
+            m_simu61850Model->setYCSimValue(row, val);
+        }
+    }
+}
+
+void MainWindow::onSimu61850FilterChanged()
+{
+    if (!m_simu61850Proxy) return;
+
+    auto *tab = ui->tab_simu_61850;
+    auto *leSearch = tab->findChild<QLineEdit *>("le_simu61850_search");
+    auto *cmbType = tab->findChild<QComboBox *>("cmb_simu61850_type");
+    auto *cmbIed = tab->findChild<QComboBox *>("cmb_simu61850_ied");
+    auto *cmbFc = tab->findChild<QComboBox *>("cmb_simu61850_fc");
+
+    if (leSearch) m_simu61850Proxy->setSearchText(leSearch->text());
+
+    if (cmbType) {
+        int typeFilter = 0;
+        if (cmbType->currentText() == "遥信") typeFilter = 1;
+        else if (cmbType->currentText() == "遥测") typeFilter = 2;
+        m_simu61850Proxy->setTypeFilter(typeFilter);
+    }
+
+    if (cmbIed) m_simu61850Proxy->setIEDFilter(cmbIed->currentText());
+    if (cmbFc) m_simu61850Proxy->setFCFilter(cmbFc->currentText());
+
+    updateSimu61850StatsBar();
+}
+
+void MainWindow::onSimu61850ClearEvents()
+{
+    auto *lw = ui->tab_simu_61850->findChild<QListWidget *>("lw_simu61850_events");
+    if (lw) lw->clear();
+}
+
+void MainWindow::onSimu61850IedClicked(const QModelIndex &index)
+{
+    if (!m_61850IedModel || !m_simu61850Proxy) return;
+
+    QString iedName = m_61850IedModel->itemFromIndex(index)->text();
+
+    // 过滤该 IED 的点
+    m_simu61850Proxy->setIEDFilter(iedName);
+
+    // 更新 IED 下拉
+    auto *cmbIed = ui->tab_simu_61850->findChild<QComboBox *>("cmb_simu61850_ied");
+    if (cmbIed) {
+        int idx = cmbIed->findText(iedName);
+        if (idx >= 0) cmbIed->setCurrentIndex(idx);
+    }
+
+    loadSimu61850Events(QString("选中 IED: %1").arg(iedName));
+}
+
+void MainWindow::onSimu61850ServerStateChanged(Iec61850Server::ServerState state)
+{
+    updateSimu61850StatusBar();
+    updateSimu61850StatsBar();
+}
+
+void MainWindow::onSimu61850ClientConnected(const QString &ip)
+{
+    updateSimu61850StatsBar();
+    loadSimu61850Events(QString("Client 连接: %1").arg(ip));
+}
+
+void MainWindow::onSimu61850ClientDisconnected(const QString &ip)
+{
+    updateSimu61850StatsBar();
+    loadSimu61850Events(QString("Client 断开: %1").arg(ip));
+}
+
+void MainWindow::onSimu61850ReportSent(const QString &ied, const QString &ref)
+{
+    updateSimu61850StatsBar();
+}
+
+void MainWindow::onSimu61850PointChanged(const QString &ied, const QString &ref,
+                                         const QVariant &value, quint8 quality)
+{
+    Q_UNUSED(quality);
+    if (m_61850Server && m_61850Server->isRunning()) {
+        m_61850Server->onDataChanged(ied, ref, value, quality);
+    }
+
+    QString valStr;
+    if (value.type() == QVariant::Bool)
+        valStr = value.toBool() ? "合" : "分";
+    else
+        valStr = QString::number(value.toDouble(), 'f', 2);
+
+    loadSimu61850Events(QString("%1 [%2] = %3").arg(ied, ref, valStr));
+}
+
+// ================= 自动模拟 =================
+void MainWindow::onSimu61850AutoStart()
+{
+    auto *tab = ui->tab_simu_61850;
+    auto *rbPeriodic = tab->findChild<QRadioButton *>("rb_simu61850_periodic");
+    auto *rbRandom = tab->findChild<QRadioButton *>("rb_simu61850_random");
+    auto *rbSine = tab->findChild<QRadioButton *>("rb_simu61850_sine");
+    auto *lePeriod = tab->findChild<QLineEdit *>("le_simu61850_period");
+    auto *leStep = tab->findChild<QLineEdit *>("le_simu61850_step");
+    auto *leMin = tab->findChild<QLineEdit *>("le_simu61850_min");
+    auto *leMax = tab->findChild<QLineEdit *>("le_simu61850_max");
+
+    bool autoMode = (rbPeriodic && rbPeriodic->isChecked()) ||
+                    (rbRandom && rbRandom->isChecked()) ||
+                    (rbSine && rbSine->isChecked());
+    if (!autoMode) return;
+
+    // 获取当前选中的行
+    auto *tableView = tab->findChild<QTableView *>("tbv_simu61850");
+    if (!tableView) return;
+    QModelIndexList sel = tableView->selectionModel()->selectedRows();
+    if (sel.isEmpty()) {
+        QMessageBox::information(this, "自动模拟", "请先在表格中选择一个遥测点！");
+        return;
+    }
+
+    int sourceRow = m_simu61850Proxy->mapToSource(sel.first()).row();
+    const auto &pt = m_simu61850Model->pointAt(sourceRow);
+    if (pt.pointType != 2) {
+        QMessageBox::information(this, "自动模拟", "请选择遥测点！");
+        return;
+    }
+
+    m_61850AutoRow = sourceRow;
+    if (leStep) m_61850AutoStep = leStep->text().toDouble();
+    if (leMin) m_61850AutoMin = leMin->text().toDouble();
+    if (leMax) m_61850AutoMax = leMax->text().toDouble();
+
+    int period = 1000;
+    if (lePeriod) period = lePeriod->text().toInt();
+    m_61850AutoTimer->setInterval(period);
+    m_61850AutoTimer->start();
+
+    loadSimu61850Events(QString("开始自动模拟: %1").arg(pt.reference));
+}
+
+void MainWindow::onSimu61850AutoStop()
+{
+    m_61850AutoTimer->stop();
+    m_61850AutoRow = -1;
+    loadSimu61850Events("停止自动模拟");
+}
+
+void MainWindow::onSimu61850AutoTick()
+{
+    if (m_61850AutoRow < 0 || !m_simu61850Model) return;
+
+    auto *tab = ui->tab_simu_61850;
+    auto *rbRandom = tab->findChild<QRadioButton *>("rb_simu61850_random");
+    auto *rbSine = tab->findChild<QRadioButton *>("rb_simu61850_sine");
+
+    double cur = m_simu61850Model->pointAt(m_61850AutoRow).currentValue.toDouble();
+    double next = cur;
+
+    if (rbRandom && rbRandom->isChecked()) {
+        // 随机变化
+        double range = m_61850AutoMax - m_61850AutoMin;
+        next = m_61850AutoMin + QRandomGenerator::global()->generateDouble() * range;
+    } else if (rbSine && rbSine->isChecked()) {
+        // 正弦变化
+        static int tick = 0;
+        double mid = (m_61850AutoMax + m_61850AutoMin) / 2.0;
+        double amp = (m_61850AutoMax - m_61850AutoMin) / 2.0;
+        next = mid + amp * qSin(tick * 0.1);
+        tick++;
+    } else {
+        // 周期递增
+        next = cur + m_61850AutoStep;
+        if (next > m_61850AutoMax) next = m_61850AutoMin;
+    }
+
+    m_simu61850Model->setYCSimValue(m_61850AutoRow, next);
+}
+
+// ================= 批量操作 =================
+void MainWindow::onSimu61850ResetAllYX()
+{
+    if (m_simu61850Model) {
+        m_simu61850Model->resetAllYX();
+        loadSimu61850Events("全部遥信复位");
+    }
+}
+
+void MainWindow::onSimu61850ResetAllValues()
+{
+    if (m_simu61850Model) {
+        m_simu61850Model->resetAllValues();
+        loadSimu61850Events("全部恢复默认值");
+    }
 }
 
 void MainWindow::refreshDataVerifyTable(){

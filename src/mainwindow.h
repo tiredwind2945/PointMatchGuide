@@ -15,17 +15,23 @@ class QGraphicsScene;
 class QGraphicsSvgItem;
 class QLineEdit;
 class Simu104FilterProxy;
+class Simu61850FilterProxy;
+class QTreeView;
 class QStandardItemModel;
 class QStandardItem;
 class QProgressDialog;
 class QThread;
 class QTreeWidgetItem;
+class QLabel;
 #include "parser/scdparser.h"
 #include "dbmanager.h"
 #include "validate/validate_types.h"
 #include "models/simu_table_model.h"
 #include "models/simu104_model.h"
+#include "models/simu61850_model.h"
+#include "models/simu61850_filter_proxy.h"
 #include "iec104/iec104client.h"
+#include "iec61850/iec61850server.h"
 
 struct OsInfo {
     QString id;
@@ -110,7 +116,7 @@ private:
     QTcpSocket *m_backendTestSocket = nullptr;
     QTimer *m_backendTestTimer = nullptr;
     bool m_backendConnected = false;
-    SimuTableModel *m_simu61850Model = nullptr;
+    SimuTableModel *m_simu61850TableModel = nullptr;
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
     QString m_currentProjectDir;
@@ -173,4 +179,50 @@ private slots:
     void onSimu104RCPreset();
     void onSimu104RCExec();
     void onSimu104RCCancel();
+
+private:
+    // ===== B网模拟 (61850 Server) =====
+    Iec61850Server *m_61850Server = nullptr;
+    Simu61850Model *m_simu61850Model = nullptr;
+    Simu61850FilterProxy *m_simu61850Proxy = nullptr;
+    QTimer *m_61850AutoTimer = nullptr;
+    int m_61850AutoRow = -1;
+    double m_61850AutoStep = 1.0;
+    double m_61850AutoMin = 0.0;
+    double m_61850AutoMax = 300.0;
+
+    // 61850 UI 组件（程序创建）
+    QTreeView *m_61850IedTree = nullptr;
+    QStandardItemModel *m_61850IedModel = nullptr;
+    QLabel *m_61850StatusLbl = nullptr;
+    QLabel *m_61850StatsLbl = nullptr;
+
+    void buildSimu61850UI();
+    void updateSimu61850StatusBar();
+    void updateSimu61850StatsBar();
+    void loadSimu61850Events(const QString &event);
+    void populateIedTree();
+
+private slots:
+    // B网模拟 slots
+    void onSimu61850Start();
+    void onSimu61850Stop();
+    void onSimu61850ReloadSCD();
+    void onSimu61850TableDoubleClicked(const QModelIndex &index);
+    void onSimu61850FilterChanged();
+    void onSimu61850ClearEvents();
+    void onSimu61850IedClicked(const QModelIndex &index);
+    void onSimu61850ServerStateChanged(Iec61850Server::ServerState state);
+    void onSimu61850ClientConnected(const QString &ip);
+    void onSimu61850ClientDisconnected(const QString &ip);
+    void onSimu61850ReportSent(const QString &ied, const QString &ref);
+    void onSimu61850PointChanged(const QString &ied, const QString &ref,
+                                  const QVariant &value, quint8 quality);
+    // 自动模拟
+    void onSimu61850AutoStart();
+    void onSimu61850AutoStop();
+    void onSimu61850AutoTick();
+    // 批量操作
+    void onSimu61850ResetAllYX();
+    void onSimu61850ResetAllValues();
 };

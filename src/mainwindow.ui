@@ -3535,7 +3535,7 @@ QTableWidget { border: none;  background: transparent; }</string>
          </widget>
          <widget class="QWidget" name="tab_simu_61850">
           <attribute name="title">
-           <string>B网模拟 - IEC6850测控装置</string>
+           <string>B网模拟 - IEC61850测控装置</string>
           </attribute>
           <layout class="QVBoxLayout" name="verticalLayout_7">
            <property name="leftMargin">
@@ -3550,9 +3550,6 @@ QTableWidget { border: none;  background: transparent; }</string>
            <property name="bottomMargin">
             <number>0</number>
            </property>
-           <item>
-            <widget class="QTableWidget" name="tbw_simu_61850"/>
-           </item>
           </layout>
          </widget>
         </widget>
@@ -3755,7 +3752,7 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_backend"/>
   <buttongroup name="rdogroup_104"/>
+  <buttongroup name="rdogroup_backend"/>
  </buttongroups>
 </ui>
