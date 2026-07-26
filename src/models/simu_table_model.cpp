@@ -73,8 +73,12 @@ void SimuTableModel::setRowCount(int rows)
     if (rows > m_rows.size()) {
         beginInsertRows(QModelIndex(), m_rows.size(), rows - 1);
         int cols = m_headers.size();
-        for (int i = m_rows.size(); i < rows; ++i)
-            m_rows.append(QStringList(cols, QString()));
+        for (int i = m_rows.size(); i < rows; ++i) {
+            QStringList row;
+            for (int c = 0; c < cols; ++c)
+                row += QString();
+            m_rows.append(row);
+        }
         endInsertRows();
     } else if (rows < m_rows.size()) {
         beginRemoveRows(QModelIndex(), rows, m_rows.size() - 1);
