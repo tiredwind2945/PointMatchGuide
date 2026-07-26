@@ -29,6 +29,7 @@ find_package(Qt5 REQUIRED COMPONENTS
     Widgets
     Xml
     Network
+    WebSockets
     Concurrent
     Sql
     Svg
@@ -38,7 +39,6 @@ find_package(Qt5 REQUIRED COMPONENTS
 set(SRC_FILES
     main.cpp
     mainwindow.cpp
-    page_61850.cpp
     page_importscd.cpp
     powerdictmanager.cpp
     powerpointenginepro.cpp
@@ -67,9 +67,11 @@ set(VALIDATE_FILES
 set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
 )
+set(MODEL_FILES
+    models/simu_table_model.cpp
+)
 set(UI_FILES
     mainwindow.ui
-    page_61850.ui
     projectmanagerdialog.ui
 )
 set(RESOURCE_FILES
@@ -81,6 +83,7 @@ add_executable(pointmatchguide
     ${PARSER_FILES}
     ${VALIDATE_FILES}
     ${CUSTOM_WIDGET_FILES}
+    ${MODEL_FILES}
     ${RESOURCE_FILES}
 )
 
@@ -90,6 +93,7 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/include
         ${PROJECT_SOURCE_DIR}/parser
         ${PROJECT_SOURCE_DIR}/custom_widgets
+        ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/iec104
         ${PROJECT_SOURCE_DIR}/delegate
         ${PROJECT_SOURCE_DIR}/../../../inc
@@ -104,6 +108,7 @@ target_link_libraries(pointmatchguide
         Qt5::Widgets
         Qt5::Xml
         Qt5::Network
+        Qt5::WebSockets
         Qt5::Concurrent
         Qt5::Sql
         Qt5::Svg

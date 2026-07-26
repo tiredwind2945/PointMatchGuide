@@ -19,10 +19,10 @@ class QStandardItem;
 class QProgressDialog;
 class QThread;
 class QTreeWidgetItem;
-class Page_61850;
 #include "parser/scdparser.h"
 #include "dbmanager.h"
 #include "validate/validate_types.h"
+#include "models/simu_table_model.h"
 
 struct OsInfo {
     QString id;
@@ -49,11 +49,6 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    void refreshSimuTable();
-    void addRowYX(int row, const QString &yxNo, const QString &des,
-                 int quality, int value, const QString &recvTime);
-    void addRowYC(int row, const QString &ycNo, const QString &des,
-                 int quality, int value, const QString &recvTime);
     void refreshDataVerifyTable();
     void refreshDataVerifyTable(const QVector<MasterPointRecord> &masterPts,
                                 const QVector<RcdPointRecord> &rcdPts,
@@ -112,13 +107,14 @@ private:
     QTcpSocket *m_backendTestSocket = nullptr;
     QTimer *m_backendTestTimer = nullptr;
     bool m_backendConnected = false;
+    SimuTableModel *m_simu104Model = nullptr;
+    SimuTableModel *m_simu61850Model = nullptr;
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
     QString m_currentProjectDir;
     int m_currentProjectId = 0;
     QString m_importedSubstationDesc;
     QStringList m_importedManufacturers;
-    Page_61850 *m_page61850 = nullptr;
     QVector<ScdValidationItem> m_importedValidationItems;
     bool m_scdImportInProgress = false;
     QMenu *m_recentMenu = nullptr;
@@ -127,12 +123,10 @@ private:
                              QProgressDialog *progress, QThread *thread);
     void cleanupScdImport();
     QVector<IEDInfo> loadIedList();
-    void syncMasterInfoFromExcel();
     void updateOverviewUI();
     void updateOverviewTop();
     void onFileTypeChanged();
     void slot_vertifyfile();
-    void onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev);
     void applyFilter();
     void updateCoherenceStats();
 

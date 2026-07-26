@@ -1,6 +1,6 @@
 ﻿#include "mainwindow.h"
 #include "./ui_mainwindow.h"
-#include "page_61850.h"
+#include "netbridge_const.h"
 #include "page_importscd.h"
 #include "./include/constexpr_string.h"
 #include "./include/network_helper.h"
@@ -14,6 +14,7 @@
 #include "cimeparser.h"
 #include "rcdparser.h"
 #include "xlsxparser.h"
+#include "netbridge.h"
 #include "scdworker.h"
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
@@ -82,7 +83,6 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
-    delete m_page61850;
     delete ui;
 }
 
@@ -94,11 +94,10 @@ void MainWindow::initUI()
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
 
-    // ---- 最近工程菜单 ----
     m_recentMenu = nullptr;
 
     ui->stepBar->setStepCount(5);
-    ui->stepBar->setStepTitles(QStringList() << "数据导入" << "静态校验" << "通道建立" << "数据模拟" << "查看报告");
+    ui->stepBar->setStepTitles(WISCOM::VAR::LS_STEPBAR_TITLE);
 
     this->initPage1();
     this->initPage2();
@@ -119,9 +118,6 @@ void MainWindow::initUI()
             updateCoherenceStats();
             updateOverviewTop();
         }
-    });
-    
-    connect(ui->btn_mainpage, &QPushButton::clicked, this, [=](){
     });
 }
 
@@ -296,7 +292,6 @@ void MainWindow::initPage1()
             if (ret != QMessageBox::Yes)
                 return;
             DBManager::instance().clearAllProjectData();
-            m_page61850->clearIEDTree();
         }
 
         // 记录到 project_file 表
@@ -397,7 +392,6 @@ void MainWindow::initPage1()
             }
         }
 
-        this->refreshSimuTable();
         ui->lbl_isimport_rcd->setText("当前已导入");
         ui->lbl_isimport_rcd->setToolTip(copiedFile);
         QMessageBox::information(this, "提示", "RCD文件导入成功！");
@@ -975,13 +969,9 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 
 void MainWindow::initPage4()
 {
-    // 初始化Page_61850界面
-     m_page61850 = new Page_61850();
-     m_page61850->hide();
-
     // 初始化遥104模拟表
-    ui->tbw_simu_104->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104.size());
-    ui->tbw_simu_104->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104);
+    m_simu104Model = new SimuTableModel(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104, this);
+    ui->tbw_simu_104->setModel(m_simu104Model);
     ui->tbw_simu_104->verticalHeader()->setVisible(false);
     ui->tbw_simu_104->setAlternatingRowColors(true);
     ui->tbw_simu_104->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -990,8 +980,8 @@ void MainWindow::initPage4()
     ui->tbw_simu_104->horizontalHeader()->setStretchLastSection(true);
 
     // 初始化遥测表
-    ui->tbw_simu_61850->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_SIMU61850.size());
-    ui->tbw_simu_61850->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_SIMU61850);
+    m_simu61850Model = new SimuTableModel(WISCOM::VAR::LBL_TABLEHEADERS_SIMU61850, this);
+    ui->tbw_simu_61850->setModel(m_simu61850Model);
     ui->tbw_simu_61850->verticalHeader()->setVisible(false);
     ui->tbw_simu_61850->setAlternatingRowColors(true);
     ui->tbw_simu_61850->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -1004,56 +994,6 @@ void MainWindow::initPage4()
     m_timer->setInterval(3000);
     //m_timer->start();
 }
-
-void MainWindow::addRowYX(int row, const QString &yxNo, const QString &des,
-                          int quality, int value, const QString &recvTime)
-{
-    ui->tbw_simu_104->insertRow(row);
-    ui->tbw_simu_104->setItem(row, 0, new QTableWidgetItem(QString()));
-    ui->tbw_simu_104->setItem(row, 1, new QTableWidgetItem(yxNo));
-    ui->tbw_simu_104->setItem(row, 2, new QTableWidgetItem(des));
-    ui->tbw_simu_104->setItem(row, 3, new QTableWidgetItem(QString::number(quality)));
-    ui->tbw_simu_104->setItem(row, 4, new QTableWidgetItem(QString::number(value)));
-    ui->tbw_simu_104->setItem(row, 5, new QTableWidgetItem(recvTime));
-}
-
-void MainWindow::addRowYC(int row, const QString &ycNo, const QString &des,
-                          int quality, int value, const QString &recvTime)
-{
-    ui->tbw_simu_61850->insertRow(row);
-    ui->tbw_simu_61850->setItem(row, 0, new QTableWidgetItem(QString()));
-    ui->tbw_simu_61850->setItem(row, 1, new QTableWidgetItem(ycNo));
-    ui->tbw_simu_61850->setItem(row, 2, new QTableWidgetItem(des));
-    ui->tbw_simu_61850->setItem(row, 3, new QTableWidgetItem(QString::number(quality)));
-    ui->tbw_simu_61850->setItem(row, 4, new QTableWidgetItem(QString::number(value)));
-    ui->tbw_simu_61850->setItem(row, 5, new QTableWidgetItem(recvTime));
-}
-
-void MainWindow::refreshSimuTable()
-{   
-    RcdParser parser;
-    parser.parse(m_selected_RCDFile);
-
-    // 清空表格
-    ui->tbw_simu_104->setRowCount(0);
-    ui->tbw_simu_61850->setRowCount(0); 
-
-    // 填充遥信表格
-    auto time_now = QDateTime::currentDateTime().toString("HH:mm:ss");
-    for(int i = 0; i < parser.yxList().size(); ++i) {
-        const auto& yx = parser.yxList().at(i);
-        this->addRowYX(i, QString::number(yx.yxNo), yx.des, 0, 0, "");
-    }
-    ui->tbw_simu_104->resizeColumnsToContents();
-
-    // 填充遥测表格
-    for(int i = 0; i < parser.ycList().size(); ++i) {
-        const auto& yc = parser.ycList().at(i);
-        this->addRowYC(i, QString::number(yc.ycNo), yc.des, 0, 0, "");
-    }
-    ui->tbw_simu_61850->resizeColumnsToContents();
-}
-
 
 void MainWindow::refreshDataVerifyTable(){
     ui->tbw_dataverify->setRowCount(0);
@@ -1209,6 +1149,7 @@ void MainWindow::slot_104_netcard_changed(const QString &netcard)
     // 同步刷新状态窗口
     refreshNetworkStatusWidget(netcard, ui->le_104_remote_ip->text().trimmed());
 }
+
 void MainWindow::slot_dataverify(){
     m_validatedCategories.clear();
     m_lastValidateResult.clear();
@@ -1311,11 +1252,6 @@ void MainWindow::slot_verifyCoherence()
         return;
     }
 
-    if (!m_page61850) {
-        updateCoherenceStats();
-        QMessageBox::warning(this, "错误", "页面未初始化");
-        return;
-    }
     if (!delegate) {
         qWarning() << "FlowAlarmDelegate not found";
     }
@@ -1420,7 +1356,6 @@ QVector<IEDInfo> MainWindow::loadIedList()
     return iedList;
 }
 
-
 void MainWindow::updateOverviewTop()
 {
     // 左上：工程信息
@@ -1516,12 +1451,6 @@ void MainWindow::updateOverviewUI()
     if (ui->ov_name_similar)  ui->ov_name_similar->setText(QString::number(realPass));
     if (ui->ov_name_suspect)  ui->ov_name_suspect->setText(QString::number(suspectCnt));
     if (ui->ov_name_diff)     ui->ov_name_diff->setText(QString::number(diffCnt));
-}
-
-void MainWindow::syncMasterInfoFromExcel()
-{
-    // 已废弃：主站点表导入逻辑移至 btn_importExcel 按钮处理器
-    // 保留空函数防止编译错误
 }
 
 void MainWindow::onFileTypeChanged()
@@ -1741,13 +1670,6 @@ void MainWindow::applyFilter()
     ui->tbw_fv_problems->resizeColumnsToContents();
 }
 
-void MainWindow::onValidateCategorySelected(QTreeWidgetItem *current, QTreeWidgetItem *prev)
-{
-    Q_UNUSED(current);
-    Q_UNUSED(prev);
-    // 校验分类树已移除，保留空实现避免链接错误
-}
-
 void MainWindow::slot_test_104_connection()
 {
     QString remoteIp = ui->le_104_remote_ip->text().trimmed();
@@ -1816,8 +1738,6 @@ void MainWindow::updateConnStatus104(const QString &status)
     else
         ui->lbl_connstatus_104->setStyleSheet("color: orange;");
 }
-
-// ======================== 后台通道 ========================
 
 void MainWindow::slot_backend_netcard_changed(const QString &netcard)
 {
@@ -2006,10 +1926,6 @@ void MainWindow::closeCurrentProject()
     m_coherenceFailCount = 0;
     m_coherenceSuspectCount = 0;
     m_coherenceDiffCount = 0;
-
-    // 清空 61850 页面
-    if (m_page61850)
-        m_page61850->clearIEDTree();
 
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");
@@ -2206,7 +2122,6 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         startScdImport(m_selected_SCDFile);
     } else if (hasIeds) {
         qDebug() << "Loading IED tree from DB";
-        m_page61850->loadFromDB();
     } else {
         qDebug() << "No SCD file found for this project";
     }
@@ -2358,8 +2273,6 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
     // 弹出 IED 选择界面
     QSet<QString> selectedIedNames;
     if (!m_importedIedItems.isEmpty()) {
-        // 清空旧树，准备重建
-        m_page61850->clearIEDTree();
         Page_ImportSCD dlg(m_importedIedItems, this);
         if (dlg.exec() == QDialog::Accepted) {
             QList<QStandardItem*> selected = dlg.selectedItems();
@@ -2367,7 +2280,6 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
 
             for (QStandardItem *item : selected) {
                 if (item) {
-                    m_page61850->addIEDTreeItem(item);
                     selectedIedNames.insert(item->text());
                 }
             }
@@ -2465,8 +2377,6 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
 
     qDebug() << "=== onScdImportFinished: selectedIeds=" << selectedIedNames.size()
              << "parsedIeds=" << m_parsedIedData.size();
-
-    m_page61850->setSCDInfo(filePath);
 
     progress->close();
     thread->quit();

@@ -78,13 +78,6 @@
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btn_mainpage">
-       <property name="text">
-        <string>主页</string>
-       </property>
-      </widget>
-     </item>
-     <item>
       <widget class="QToolButton" name="btn_login">
        <property name="text">
         <string>运维</string>
@@ -2473,7 +2466,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </property>
               <column>
                <property name="text">
-                <string> </string>
+                <string/>
                </property>
               </column>
               <column>
@@ -3182,64 +3175,6 @@ QTableWidget { border: none;  background: transparent; }</string>
         <number>9</number>
        </property>
        <item>
-        <layout class="QHBoxLayout" name="horizontalLayout_page4">
-         <property name="leftMargin">
-          <number>6</number>
-         </property>
-         <property name="rightMargin">
-          <number>6</number>
-         </property>
-         <item>
-          <widget class="QPushButton" name="btn_61850">
-           <property name="text">
-            <string>61850界面</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <spacer name="horizontalSpacer_13">
-           <property name="orientation">
-            <enum>Qt::Horizontal</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>40</width>
-             <height>20</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-         <item>
-          <widget class="QPushButton" name="btn_getdata">
-           <property name="text">
-            <string>总召</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="btn_simu_focusupdate">
-           <property name="text">
-            <string>聚焦更新</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="label_8">
-           <property name="text">
-            <string/>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLineEdit" name="le_simu_search">
-           <property name="toolTip">
-            <string>根据点名称搜索</string>
-           </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
         <widget class="QTabWidget" name="tab_simu">
          <property name="currentIndex">
           <number>0</number>
@@ -3248,21 +3183,60 @@ QTableWidget { border: none;  background: transparent; }</string>
           <attribute name="title">
            <string>A网模拟 - IEC104主站</string>
           </attribute>
-          <layout class="QVBoxLayout" name="verticalLayout_8">
-           <property name="leftMargin">
-            <number>0</number>
-           </property>
-           <property name="topMargin">
-            <number>0</number>
-           </property>
-           <property name="rightMargin">
-            <number>0</number>
-           </property>
-           <property name="bottomMargin">
-            <number>0</number>
-           </property>
+          <layout class="QVBoxLayout" name="verticalLayout_6">
            <item>
-            <widget class="QTableWidget" name="tbw_simu_104"/>
+            <layout class="QHBoxLayout" name="horizontalLayout_page4">
+             <property name="leftMargin">
+              <number>6</number>
+             </property>
+             <property name="rightMargin">
+              <number>6</number>
+             </property>
+             <item>
+              <spacer name="horizontalSpacer_13">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_getdata">
+               <property name="text">
+                <string>总召</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_simu_focusupdate">
+               <property name="text">
+                <string>聚焦更新</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_8">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLineEdit" name="le_simu_search">
+               <property name="toolTip">
+                <string>根据点名称搜索</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+             <widget class="QTableView" name="tbw_simu_104"/>
            </item>
           </layout>
          </widget>
@@ -3284,7 +3258,7 @@ QTableWidget { border: none;  background: transparent; }</string>
             <number>0</number>
            </property>
            <item>
-            <widget class="QTableWidget" name="tbw_simu_61850"/>
+             <widget class="QTableView" name="tbw_simu_61850"/>
            </item>
           </layout>
          </widget>
@@ -3488,7 +3462,7 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_backend"/>
   <buttongroup name="rdogroup_104"/>
+  <buttongroup name="rdogroup_backend"/>
  </buttongroups>
 </ui>
