@@ -14,3 +14,11 @@ constexpr quint8 COT_ACT_CON  = 7;
 constexpr quint8 COT_ACT_TERM = 10;
 constexpr quint8 COT_SPONT    = 3;
 constexpr quint8 COT_INTROGEN = 20;
+
+// U帧控制字
+constexpr quint8 U_STARTDT_ACT = 0x07;
+constexpr quint8 U_STARTDT_CON = 0x0B;
+constexpr quint8 U_STOPDT_ACT  = 0x13;
+constexpr quint8 U_STOPDT_CON  = 0x23;
+constexpr quint8 U_TESTFR_ACT  = 0x43;
+constexpr quint8 U_TESTFR_CON  = 0x83;

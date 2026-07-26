@@ -1,0 +1,75 @@
+#pragma once
+
+#include <QAbstractTableModel>
+#include <QDateTime>
+#include <QVector>
+#include <QString>
+
+/// 104 主站模拟点表行数据
+struct Simu104Point {
+    int ioa = 0;
+    int masterPointNo = 0;
+    QString masterName;
+    QString iedName;
+    int pointType = 0;          // 1=遥信 2=遥测
+    QString currentValue;       // 遥信: "合"/"分", 遥测: "126.35"
+    QString quality;            // "GOOD" / "BAD"
+    QDateTime updateTime;
+};
+
+/// 104 主站模拟点表 Model (8列)
+class Simu104Model : public QAbstractTableModel
+{
+    Q_OBJECT
+public:
+    enum Column {
+        ColIOA = 0,
+        ColPointNo,
+        ColName,
+        ColIED,
+        ColType,
+        ColValue,
+        ColQuality,
+        ColTime,
+        ColCount
+    };
+
+    explicit Simu104Model(QObject *parent = nullptr);
+
+    // QAbstractTableModel interface
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    int columnCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+    bool setData(const QModelIndex &index, const QVariant &value, int role = Qt::EditRole) override;
+    Qt::ItemFlags flags(const QModelIndex &index) const override;
+    QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const override;
+
+    /// 从数据库加载所有点
+    void loadFromDB(int projectId);
+
+    /// 更新遥信值
+    void updateYXValue(int ioa, bool on);
+
+    /// 更新遥测值
+    void updateYCValue(int ioa, float value);
+
+    /// 按 IOA 查找行号，找不到返回 -1
+    int findRowByIOA(int ioa) const;
+
+    /// 获取指定行数据（带越界保护）
+    const Simu104Point &pointAt(int row) const {
+        static const Simu104Point empty;
+        return (row >= 0 && row < m_points.size()) ? m_points[row] : empty;
+    }
+
+    int pointCount() const { return m_points.size(); }
+    int yxCount() const;
+    int ycCount() const;
+
+    /// 返回所有去重的 IED 名称
+    QStringList uniqueIEDNames() const;
+
+private:
+    QVector<Simu104Point> m_points;
+    static const QStringList s_headers;
+};

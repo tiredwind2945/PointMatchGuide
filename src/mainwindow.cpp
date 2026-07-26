@@ -18,6 +18,8 @@
 #include "scdworker.h"
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
+#include "simu104_send_dialog.h"
+#include "models/simu104_filter_proxy.h"
 #include "validate/validator_manager.h"
 #include <QComboBox>
 #include <QMessageBox>
@@ -969,30 +971,381 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 
 void MainWindow::initPage4()
 {
-    // 初始化遥104模拟表
-    m_simu104Model = new SimuTableModel(WISCOM::VAR::LBL_TABLEHEADERS_SIMU104, this);
-    ui->tbw_simu_104->setModel(m_simu104Model);
+    // ===== IEC104 Client =====
+    m_104Client = new Iec104Client(this);
+
+    connect(m_104Client, &Iec104Client::stateChanged,
+            this, &MainWindow::onSimu104ClientStateChanged);
+    connect(m_104Client, &Iec104Client::eventOccurred,
+            this, &MainWindow::onSimu104ClientEvent);
+    connect(m_104Client, &Iec104Client::yxDataReceived,
+            this, &MainWindow::onSimu104YXReceived);
+    connect(m_104Client, &Iec104Client::ycDataReceived,
+            this, &MainWindow::onSimu104YCReceived);
+
+    // ===== 104 点表 Model + Proxy =====
+    m_simu104Model = new Simu104Model(this);
+    m_simu104Proxy = new Simu104FilterProxy(this);
+    m_simu104Proxy->setSourceModel(m_simu104Model);
+
+    ui->tbw_simu_104->setModel(m_simu104Proxy);
     ui->tbw_simu_104->verticalHeader()->setVisible(false);
-    ui->tbw_simu_104->setAlternatingRowColors(true);
-    ui->tbw_simu_104->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_simu_104->setEditTriggers(QAbstractItemView::DoubleClicked);
     ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     ui->tbw_simu_104->horizontalHeader()->setStretchLastSection(true);
+    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColIOA, 60);
+    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColPointNo, 80);
+    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColName, 140);
+    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColIED, 80);
+    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColType, 60);
+    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColValue, 80);
+    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColQuality, 60);
 
-    // 初始化遥测表
-    m_simu61850Model = new SimuTableModel(WISCOM::VAR::LBL_TABLEHEADERS_SIMU61850, this);
-    ui->tbw_simu_61850->setModel(m_simu61850Model);
-    ui->tbw_simu_61850->verticalHeader()->setVisible(false);
-    ui->tbw_simu_61850->setAlternatingRowColors(true);
-    ui->tbw_simu_61850->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_simu_61850->setEditTriggers(QAbstractItemView::DoubleClicked);
-    ui->tbw_simu_61850->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    ui->tbw_simu_61850->horizontalHeader()->setStretchLastSection(true);
+    connect(ui->tbw_simu_104, &QTableView::doubleClicked,
+            this, &MainWindow::onSimu104TableDoubleClicked);
 
-    // 初始化定时器
-    m_timer = new QTimer(this);
-    m_timer->setInterval(3000);
-    //m_timer->start();
+    // ===== 筛选栏 =====
+    ui->cmb_simu104_type->addItems({"全部", "遥信", "遥测"});
+    ui->cmb_simu104_ied->addItem("全部");
+
+    connect(ui->le_simu104_search, &QLineEdit::textChanged,
+            this, &MainWindow::onSimu104FilterChanged);
+    connect(ui->cmb_simu104_type, &QComboBox::currentTextChanged,
+            this, &MainWindow::onSimu104FilterChanged);
+    connect(ui->cmb_simu104_ied, &QComboBox::currentTextChanged,
+            this, &MainWindow::onSimu104FilterChanged);
+    connect(ui->btn_simu104_query, &QPushButton::clicked,
+            this, &MainWindow::onSimu104FilterChanged);
+    connect(ui->btn_simu104_refresh, &QPushButton::clicked, this, [this]() {
+        if (m_currentProjectId > 0) {
+            m_simu104Model->loadFromDB(m_currentProjectId);
+
+            // 更新 IED 下拉列表
+            ui->cmb_simu104_ied->blockSignals(true);
+            QString prevIed = ui->cmb_simu104_ied->currentText();
+            ui->cmb_simu104_ied->clear();
+            ui->cmb_simu104_ied->addItem("全部");
+            for (const auto &name : m_simu104Model->uniqueIEDNames())
+                ui->cmb_simu104_ied->addItem(name);
+            // 尝试恢复之前的选择
+            int idx = ui->cmb_simu104_ied->findText(prevIed);
+            ui->cmb_simu104_ied->setCurrentIndex(idx >= 0 ? idx : 0);
+            ui->cmb_simu104_ied->blockSignals(false);
+
+            onSimu104FilterChanged();
+            updateSimu104StatsBar();
+        }
+    });
+
+    // ===== 事件日志清除按钮 =====
+    auto *eventsGroupLayout = qobject_cast<QVBoxLayout *>(ui->grb_simu104_events->layout());
+    if (eventsGroupLayout) {
+        auto *hdrLayout = new QHBoxLayout;
+        auto *btnClearEvents = new QPushButton("清除");
+        btnClearEvents->setMaximumWidth(50);
+        btnClearEvents->setToolTip("清除事件日志");
+        hdrLayout->addStretch();
+        hdrLayout->addWidget(btnClearEvents);
+        eventsGroupLayout->insertLayout(0, hdrLayout);
+        connect(btnClearEvents, &QPushButton::clicked,
+                this, &MainWindow::onSimu104ClearEvents);
+    }
+
+    // ===== 连接按钮 =====
+    connect(ui->btn_simu104_connect, &QPushButton::clicked,
+            this, &MainWindow::onSimu104Connect);
+    connect(ui->btn_simu104_disconnect, &QPushButton::clicked,
+            this, &MainWindow::onSimu104Disconnect);
+    connect(ui->btn_simu104_reconnect, &QPushButton::clicked,
+            this, &MainWindow::onSimu104Reconnect);
+
+    // ===== 104 操作按钮 =====
+    connect(ui->btn_simu104_gi, &QPushButton::clicked,
+            this, &MainWindow::onSimu104GI);
+    connect(ui->btn_simu104_timesync, &QPushButton::clicked,
+            this, &MainWindow::onSimu104TimeSync);
+    connect(ui->btn_simu104_testframe, &QPushButton::clicked,
+            this, &MainWindow::onSimu104TestFrame);
+    connect(ui->btn_simu104_reset, &QPushButton::clicked,
+            this, &MainWindow::onSimu104LinkReset);
+
+    // ===== 遥控按钮 =====
+    connect(ui->btn_simu104_rc_preset, &QPushButton::clicked,
+            this, &MainWindow::onSimu104RCPreset);
+    connect(ui->btn_simu104_rc_exec, &QPushButton::clicked,
+            this, &MainWindow::onSimu104RCExec);
+    connect(ui->btn_simu104_rc_cancel, &QPushButton::clicked,
+            this, &MainWindow::onSimu104RCCancel);
+
+    // ===== 在线时间定时器（仅更新 stats bar） =====
+    m_104OnlineTimer = new QTimer(this);
+    m_104OnlineTimer->setInterval(1000);
+    connect(m_104OnlineTimer, &QTimer::timeout, this, [this]() {
+        if (m_104Client && m_104Client->isConnected())
+            updateSimu104StatsBar();
+    });
+}
+
+// ================= A网模拟 Slots =================
+
+void MainWindow::onSimu104Connect()
+{
+    if (!m_104Client) return;
+    // 从通道配置读取远动地址
+    int projectId = DBManager::instance().isProjectOpen()
+                     ? DBManager::instance().currentProjectId() : 0;
+    Channel104Config cfg = DBManager::instance().loadChannel104Config(projectId, m_currentChannelIndex + 1);
+    if (cfg.remoteIp.isEmpty() || cfg.remotePort <= 0) {
+        QMessageBox::warning(this, "连接", "请先在通道建立页配置远动IP和端口！");
+        return;
+    }
+    m_104Client->connectTo(cfg.remoteIp, cfg.remotePort);
+}
+
+void MainWindow::onSimu104Disconnect()
+{
+    if (m_104Client)
+        m_104Client->disconnect();
+}
+
+void MainWindow::onSimu104Reconnect()
+{
+    if (m_104Client)
+        m_104Client->reconnect();
+}
+
+void MainWindow::onSimu104GI()
+{
+    if (m_104Client && m_104Client->isConnected())
+        m_104Client->sendGeneralInterrogation();
+}
+
+void MainWindow::onSimu104TimeSync()
+{
+    if (m_104Client && m_104Client->isConnected())
+        m_104Client->sendClockSync();
+}
+
+void MainWindow::onSimu104TestFrame()
+{
+    if (m_104Client && m_104Client->isConnected())
+        m_104Client->sendTestFrame();
+}
+
+void MainWindow::onSimu104LinkReset()
+{
+    if (m_104Client && m_104Client->isConnected())
+        m_104Client->sendLinkReset();
+}
+
+void MainWindow::onSimu104RCPreset()
+{
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::information(this, "遥控", "请先建立104连接");
+        return;
+    }
+    bool ok = false;
+    int ioa = ui->le_simu104_rc_ioa->text().toInt(&ok);
+    if (!ok || ioa <= 0) {
+        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA");
+        return;
+    }
+    m_104Client->sendRemoteSelect(static_cast<quint16>(ioa));
+    loadSimu104Events(QString("遥控预置 IOA=%1").arg(ioa));
+}
+
+void MainWindow::onSimu104RCExec()
+{
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::information(this, "遥控", "请先建立104连接");
+        return;
+    }
+    bool ok = false;
+    int ioa = ui->le_simu104_rc_ioa->text().toInt(&ok);
+    if (!ok || ioa <= 0) {
+        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA");
+        return;
+    }
+    m_104Client->sendRemoteExecute(static_cast<quint16>(ioa));
+    loadSimu104Events(QString("遥控执行 IOA=%1").arg(ioa));
+}
+
+void MainWindow::onSimu104RCCancel()
+{
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::information(this, "遥控", "请先建立104连接");
+        return;
+    }
+    bool ok = false;
+    int ioa = ui->le_simu104_rc_ioa->text().toInt(&ok);
+    if (!ok || ioa <= 0) {
+        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA");
+        return;
+    }
+    m_104Client->sendRemoteCancel(static_cast<quint16>(ioa));
+    loadSimu104Events(QString("遥控取消 IOA=%1").arg(ioa));
+}
+
+void MainWindow::onSimu104TableDoubleClicked(const QModelIndex &index)
+{
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::information(this, "104模拟",
+            QString::fromUtf8("请先在状态栏点击「连接」，建立104通信后再双击发送数据。"));
+        return;
+    }
+
+    int row = m_simu104Proxy->mapToSource(index).row();
+    const auto &pt = m_simu104Model->pointAt(row);
+
+    if (pt.pointType == 1) {
+        // 遥信
+        bool on = false;
+        if (Simu104SendDialog::sendYX(this, pt.ioa, on)) {
+            m_104Client->sendYX(pt.ioa, on);
+            m_simu104Model->updateYXValue(pt.ioa, on);
+            updateSimu104StatsBar();
+        }
+    } else if (pt.pointType == 2) {
+        // 遥测
+        float value = 0.0f;
+        if (Simu104SendDialog::sendYC(this, pt.ioa, value)) {
+            m_104Client->sendYC(pt.ioa, value);
+            m_simu104Model->updateYCValue(pt.ioa, value);
+            updateSimu104StatsBar();
+        }
+    }
+}
+
+void MainWindow::onSimu104ClientEvent(const QString &event)
+{
+    loadSimu104Events(event);
+}
+
+void MainWindow::onSimu104ClientStateChanged(Iec104Client::ConnState state)
+{
+    updateSimu104ConnStatus(state);
+    if (state == Iec104Client::Connected) {
+        m_104OnlineTimer->start();
+    } else {
+        m_104OnlineTimer->stop();
+    }
+    updateSimu104StatsBar();
+}
+
+void MainWindow::onSimu104YXReceived(quint16 ioa, bool value, quint8 quality)
+{
+    Q_UNUSED(quality);
+    m_simu104Model->updateYXValue(ioa, value);
+    updateSimu104StatsBar();
+}
+
+void MainWindow::onSimu104YCReceived(quint16 ioa, float value, quint8 quality)
+{
+    Q_UNUSED(quality);
+    m_simu104Model->updateYCValue(ioa, value);
+    updateSimu104StatsBar();
+}
+
+void MainWindow::onSimu104FilterChanged()
+{
+    if (!m_simu104Proxy) return;
+
+    // 搜索文本
+    m_simu104Proxy->setSearchText(ui->le_simu104_search->text());
+
+    // 类型筛选
+    QString typeText = ui->cmb_simu104_type->currentText();
+    int typeFilter = 0; // 全部
+    if (typeText == "遥信") typeFilter = 1;
+    else if (typeText == "遥测") typeFilter = 2;
+    m_simu104Proxy->setTypeFilter(typeFilter);
+
+    // IED 筛选
+    m_simu104Proxy->setIEDFilter(ui->cmb_simu104_ied->currentText());
+
+    updateSimu104StatsBar();
+}
+
+void MainWindow::onSimu104ClearEvents()
+{
+    if (ui->lw_simu104_events)
+        ui->lw_simu104_events->clear();
+}
+
+// ================= UI 更新 =================
+
+void MainWindow::updateSimu104InfoBar()
+{
+    if (!m_104Client) return;
+
+    QString projectName = DBManager::instance().isProjectOpen()
+                          ? QDir(DBManager::instance().currentProjectDir()).dirName() : "---";
+
+    int projectId = DBManager::instance().isProjectOpen()
+                     ? DBManager::instance().currentProjectId() : 0;
+    Channel104Config cfg = DBManager::instance().loadChannel104Config(projectId, m_currentChannelIndex + 1);
+
+    qint64 sec = m_104Client->onlineSeconds();
+    int h = sec / 3600;
+    int m = (sec % 3600) / 60;
+    int s = sec % 60;
+
+    QString info = QString("工程：%1    本机：%2    对端：%3:%4    在线：%5    TX：%6    RX：%7")
+        .arg(projectName)
+        .arg(cfg.ip)
+        .arg(cfg.remoteIp).arg(cfg.remotePort)
+        .arg(QString("%1:%2:%3").arg(h, 2, 10, QChar('0'))
+                                  .arg(m, 2, 10, QChar('0'))
+                                  .arg(s, 2, 10, QChar('0')))
+        .arg(m_104Client->txCount())
+        .arg(m_104Client->rxCount());
+
+    // lbl_simu104_info 未在 UI 中定义，暂写入事件日志
+    loadSimu104Events(info);
+}
+
+void MainWindow::updateSimu104StatsBar()
+{
+    if (!m_104Client || !ui->lbl_simu104_stats) return;
+
+    QString status = m_104Client->isConnected() ? "已连接" : "已断开";
+
+    QString stats = QString("当前连接：%1    发送报文：%2    接收报文：%3    遥信点数：%4    遥测点数：%5")
+        .arg(status)
+        .arg(m_104Client->txCount())
+        .arg(m_104Client->rxCount())
+        .arg(m_simu104Model ? m_simu104Model->yxCount() : 0)
+        .arg(m_simu104Model ? m_simu104Model->ycCount() : 0);
+
+    ui->lbl_simu104_stats->setText(stats);
+}
+
+void MainWindow::updateSimu104ConnStatus(Iec104Client::ConnState state)
+{
+    if (!ui->lbl_simu104_connstatus) return;
+
+    switch (state) {
+    case Iec104Client::Connected:
+        ui->lbl_simu104_connstatus->setText("● 已连接");
+        ui->lbl_simu104_connstatus->setStyleSheet("color: green; font-weight: bold;");
+        break;
+    case Iec104Client::Connecting:
+        ui->lbl_simu104_connstatus->setText("● 连接中...");
+        ui->lbl_simu104_connstatus->setStyleSheet("color: orange; font-weight: bold;");
+        break;
+    case Iec104Client::Disconnected:
+        ui->lbl_simu104_connstatus->setText("● 已断开");
+        ui->lbl_simu104_connstatus->setStyleSheet("color: red; font-weight: bold;");
+        break;
+    }
+}
+
+void MainWindow::loadSimu104Events(const QString &event)
+{
+    if (!ui->lw_simu104_events) return;
+    QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
+    ui->lw_simu104_events->addItem(QString("[%1] %2").arg(timestamp, event));
+    // 自动滚动到底部
+    ui->lw_simu104_events->scrollToBottom();
 }
 
 void MainWindow::refreshDataVerifyTable(){
@@ -1927,6 +2280,10 @@ void MainWindow::closeCurrentProject()
     m_coherenceSuspectCount = 0;
     m_coherenceDiffCount = 0;
 
+    // 清空 A网模拟点表
+    if (m_simu104Model)
+        m_simu104Model->loadFromDB(0);
+
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");
 
@@ -2104,6 +2461,10 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
         ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(""));
     updateCoherenceStats();
+
+    // 加载 A网模拟点表
+    if (m_simu104Model && m_currentProjectId > 0)
+        m_simu104Model->loadFromDB(m_currentProjectId);
 
     // 若有文件丢失，弹窗提示
     if (!missingFiles.isEmpty()) {

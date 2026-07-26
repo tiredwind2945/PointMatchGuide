@@ -3,31 +3,19 @@
 #include <QObject>
 #include <QTcpSocket>
 #include <QTimer>
-#include <QtGlobal>
+#include "iec104defs.h"
 
-// ================= IEC104 常量 =================
+class Simu104Model;
 
-// Type Identification
-constexpr quint8 M_SP_NA_1 = 1;    // 单点遥信
-constexpr quint8 M_ME_NA_1 = 9;    // 归一化遥测
-constexpr quint8 C_SC_NA_1 = 45;   // 单点遥控
-constexpr quint8 C_IC_NA_1 = 100;  // 总召
-constexpr quint8 C_CS_NA_1 = 103;  // 对时
-
-// Cause of Transmission
-constexpr quint8 COT_SPONT    = 3;
-constexpr quint8 COT_ACT      = 6;
-constexpr quint8 COT_ACT_CON  = 7;
-constexpr quint8 COT_ACT_TERM = 10;
-constexpr quint8 COT_INTROGEN = 20;
-
-// ================= 类定义 =================
-
+/// IEC 104 服务端单连接处理
 class Iec104Connection : public QObject
 {
     Q_OBJECT
 public:
     explicit Iec104Connection(QTcpSocket *socket, QObject *parent = nullptr);
+
+    /// 设置点表模型，总召时从模型读取数据
+    void setPointModel(Simu104Model *model);
 
 signals:
     void disconnected();
@@ -47,6 +35,7 @@ private:
 
     // Frame send
     void sendIFrame(const QByteArray &asdu);
+    void sendSFrame();
     void sendUStartDTCon();
     void sendTestFR();
 
@@ -63,8 +52,14 @@ private:
     // 对时
     void handleTimeSync(const QByteArray &asdu);
 
+    // 发送单点遥信帧
+    void sendSingleYX(quint16 ioa, bool spi, quint8 asduAddr);
+    // 发送归一化遥测帧
+    void sendNormalizedYC(quint16 ioa, qint16 nva, quint8 asduAddr);
+
 private:
     QTcpSocket *m_socket = nullptr;
+    Simu104Model *m_pointModel = nullptr;
 
     QTimer m_t1;
     QTimer m_t2;
@@ -72,4 +67,6 @@ private:
 
     quint16 m_sendSeq = 0;
     quint16 m_recvSeq = 0;
+
+    QByteArray m_recvBuffer;
 };

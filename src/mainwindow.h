@@ -14,6 +14,7 @@ class QEvent;
 class QGraphicsScene;
 class QGraphicsSvgItem;
 class QLineEdit;
+class Simu104FilterProxy;
 class QStandardItemModel;
 class QStandardItem;
 class QProgressDialog;
@@ -23,6 +24,8 @@ class QTreeWidgetItem;
 #include "dbmanager.h"
 #include "validate/validate_types.h"
 #include "models/simu_table_model.h"
+#include "models/simu104_model.h"
+#include "iec104/iec104client.h"
 
 struct OsInfo {
     QString id;
@@ -107,7 +110,6 @@ private:
     QTcpSocket *m_backendTestSocket = nullptr;
     QTimer *m_backendTestTimer = nullptr;
     bool m_backendConnected = false;
-    SimuTableModel *m_simu104Model = nullptr;
     SimuTableModel *m_simu61850Model = nullptr;
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
@@ -140,4 +142,35 @@ private:
     int m_coherenceFailCount = 0;
     int m_coherenceSuspectCount = 0;
     int m_coherenceDiffCount = 0;
+
+    // ===== A网模拟 (104主站) =====
+    Iec104Client *m_104Client = nullptr;
+    Simu104Model *m_simu104Model = nullptr;
+    Simu104FilterProxy *m_simu104Proxy = nullptr;
+    QTimer *m_104OnlineTimer = nullptr;
+
+    void updateSimu104InfoBar();
+    void updateSimu104StatsBar();
+    void updateSimu104ConnStatus(Iec104Client::ConnState state);
+    void loadSimu104Events(const QString &event);
+
+private slots:
+    // A网模拟 slots
+    void onSimu104Connect();
+    void onSimu104Disconnect();
+    void onSimu104Reconnect();
+    void onSimu104GI();
+    void onSimu104TimeSync();
+    void onSimu104TestFrame();
+    void onSimu104LinkReset();
+    void onSimu104TableDoubleClicked(const QModelIndex &index);
+    void onSimu104ClientEvent(const QString &event);
+    void onSimu104ClientStateChanged(Iec104Client::ConnState state);
+    void onSimu104YXReceived(quint16 ioa, bool value, quint8 quality);
+    void onSimu104YCReceived(quint16 ioa, float value, quint8 quality);
+    void onSimu104FilterChanged();
+    void onSimu104ClearEvents();
+    void onSimu104RCPreset();
+    void onSimu104RCExec();
+    void onSimu104RCCancel();
 };

@@ -69,6 +69,16 @@ set(CUSTOM_WIDGET_FILES
 )
 set(MODEL_FILES
     models/simu_table_model.cpp
+    models/simu104_model.cpp
+    models/simu104_filter_proxy.cpp
+)
+set(IEC104_CLIENT_FILES
+    iec104/iec104client.cpp
+    iec104/iec104connection.cpp
+    iec104/iec104server.cpp
+)
+set(SIMU104_FILES
+    simu104_send_dialog.cpp
 )
 set(UI_FILES
     mainwindow.ui
@@ -84,6 +94,8 @@ add_executable(pointmatchguide
     ${VALIDATE_FILES}
     ${CUSTOM_WIDGET_FILES}
     ${MODEL_FILES}
+    ${IEC104_CLIENT_FILES}
+    ${SIMU104_FILES}
     ${RESOURCE_FILES}
 )
 

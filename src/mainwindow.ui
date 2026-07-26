@@ -3183,15 +3183,82 @@ QTableWidget { border: none;  background: transparent; }</string>
           <attribute name="title">
            <string>A网模拟 - IEC104主站</string>
           </attribute>
-          <layout class="QVBoxLayout" name="verticalLayout_6">
+          <layout class="QVBoxLayout" name="verticalLayout_simu104">
+           <property name="spacing">
+            <number>4</number>
+           </property>
            <item>
-            <layout class="QHBoxLayout" name="horizontalLayout_page4">
-             <property name="leftMargin">
-              <number>6</number>
+            <layout class="QHBoxLayout" name="hl_simu104_status">
+             <property name="spacing">
+              <number>12</number>
              </property>
-             <property name="rightMargin">
-              <number>6</number>
-             </property>
+             <item>
+              <widget class="QLabel" name="lbl_simu104_connstatus">
+               <property name="styleSheet">
+                <string notr="true">font-weight: bold;</string>
+               </property>
+               <property name="text">
+                <string>● 已断开</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="hl_simu104_status_spacer">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_8">
+               <property name="text">
+                <string>本机IP：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_simu104_ip">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_18">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeType">
+                <enum>QSizePolicy::Minimum</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>24</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_26">
+               <property name="text">
+                <string>对端IP：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_simu104_remoteip">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
              <item>
               <spacer name="horizontalSpacer_13">
                <property name="orientation">
@@ -3206,37 +3273,263 @@ QTableWidget { border: none;  background: transparent; }</string>
               </spacer>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_getalldata_104">
+              <widget class="QPushButton" name="btn_simu104_connect">
                <property name="text">
-                <string>总召</string>
+                <string>连接</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_focusupdate_104">
+              <widget class="QPushButton" name="btn_simu104_disconnect">
                <property name="text">
-                <string>聚焦更新</string>
+                <string>断开</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QLabel" name="label_8">
+              <widget class="QPushButton" name="btn_simu104_reconnect">
                <property name="text">
-                <string/>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLineEdit" name="le_simu_search">
-               <property name="toolTip">
-                <string>根据点名称搜索</string>
+                <string>重连</string>
                </property>
               </widget>
              </item>
             </layout>
            </item>
            <item>
-            <widget class="QTableWidget" name="tbw_simu_104"/>
+            <layout class="QHBoxLayout" name="hl_simu104_filter">
+             <property name="spacing">
+              <number>8</number>
+             </property>
+             <item>
+              <widget class="QLineEdit" name="le_simu104_search">
+               <property name="placeholderText">
+                <string>搜索 IOA / 名称</string>
+               </property>
+               <property name="clearButtonEnabled">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="cmb_simu104_type">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="cmb_simu104_ied">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_simu104_query">
+               <property name="text">
+                <string>查询</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_simu104_refresh">
+               <property name="text">
+                <string>刷新</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QTableView" name="tbw_simu_104">
+             <property name="alternatingRowColors">
+              <bool>true</bool>
+             </property>
+             <property name="selectionBehavior">
+              <enum>QAbstractItemView::SelectRows</enum>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QSplitter" name="spl_simu104_bottom">
+             <property name="orientation">
+              <enum>Qt::Horizontal</enum>
+             </property>
+             <property name="childrenCollapsible">
+              <bool>false</bool>
+             </property>
+             <widget class="QWidget" name="w_simu104_ops">
+              <layout class="QVBoxLayout" name="vl_simu104_ops">
+               <item>
+                <widget class="QGroupBox" name="grb_simu104_ops">
+                 <property name="title">
+                  <string>104操作</string>
+                 </property>
+                 <layout class="QVBoxLayout" name="vl_simu104_ops_inner">
+                  <item>
+                   <layout class="QHBoxLayout" name="hl_simu104_ops_btns">
+                    <item>
+                     <widget class="QPushButton" name="btn_simu104_gi">
+                      <property name="minimumSize">
+                       <size>
+                        <width>60</width>
+                        <height>0</height>
+                       </size>
+                      </property>
+                      <property name="text">
+                       <string>总召</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QPushButton" name="btn_simu104_timesync">
+                      <property name="text">
+                       <string>时钟同步</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QPushButton" name="btn_simu104_testframe">
+                      <property name="text">
+                       <string>测试帧</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QPushButton" name="btn_simu104_reset">
+                      <property name="text">
+                       <string>链路复位</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <spacer name="hl_simu104_ops_spacer">
+                      <property name="orientation">
+                       <enum>Qt::Horizontal</enum>
+                      </property>
+                      <property name="sizeHint" stdset="0">
+                       <size>
+                        <width>40</width>
+                        <height>20</height>
+                       </size>
+                      </property>
+                     </spacer>
+                    </item>
+                   </layout>
+                  </item>
+                  <item>
+                   <layout class="QHBoxLayout" name="hl_simu104_rc">
+                    <item>
+                     <widget class="QLabel" name="lbl_simu104_rc_ioa_label">
+                      <property name="text">
+                       <string>遥控 IOA：</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QLineEdit" name="le_simu104_rc_ioa">
+                      <property name="maximumSize">
+                       <size>
+                        <width>80</width>
+                        <height>16777215</height>
+                       </size>
+                      </property>
+                      <property name="placeholderText">
+                       <string>IOA</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QPushButton" name="btn_simu104_rc_preset">
+                      <property name="text">
+                       <string>预置</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QPushButton" name="btn_simu104_rc_exec">
+                      <property name="text">
+                       <string>执行</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QPushButton" name="btn_simu104_rc_cancel">
+                      <property name="text">
+                       <string>取消</string>
+                      </property>
+                     </widget>
+                    </item>
+                    <item>
+                     <spacer name="horizontalSpacer_21">
+                      <property name="orientation">
+                       <enum>Qt::Horizontal</enum>
+                      </property>
+                      <property name="sizeHint" stdset="0">
+                       <size>
+                        <width>40</width>
+                        <height>20</height>
+                       </size>
+                      </property>
+                     </spacer>
+                    </item>
+                   </layout>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+               <item>
+                <spacer name="vl_simu104_ops_spacer">
+                 <property name="orientation">
+                  <enum>Qt::Vertical</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>20</width>
+                   <height>40</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+              </layout>
+             </widget>
+             <widget class="QWidget" name="w_simu104_events">
+              <layout class="QVBoxLayout" name="vl_simu104_events">
+               <item>
+                <widget class="QGroupBox" name="grb_simu104_events">
+                 <property name="title">
+                  <string>通信事件</string>
+                 </property>
+                 <layout class="QVBoxLayout" name="vl_simu104_events_inner">
+                  <item>
+                   <widget class="QListWidget" name="lw_simu104_events">
+                    <property name="alternatingRowColors">
+                     <bool>true</bool>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="lbl_simu104_stats">
+             <property name="styleSheet">
+              <string notr="true">color: #555; font-size: 11px; border-top: 1px solid #ddd; padding-top: 4px;</string>
+             </property>
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
            </item>
           </layout>
          </widget>
@@ -3462,7 +3755,7 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="rdogroup_backend"/>
+  <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>
