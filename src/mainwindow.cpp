@@ -924,7 +924,7 @@ void MainWindow::initPage3()
             QMessageBox::warning(this, "后台应用配置", "后台配置保存失败:\n" + err);
             return;
         }
-        this->slot_set_backend_net();
+        QMessageBox::information(this, "后台应用配置", "后台配置已保存。");
     });
 
     const QString channelBtnStyle = R"(
@@ -3078,14 +3078,12 @@ void MainWindow::slot_set_backend_net()
     WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
 
     if (geteuid() != 0) {
-        // 提权前先检查 OS 是否支持
         if (os.id != "kylin" && os.id != "kylin-v10" && os.id != "ubuntu" && os.id != "linx") {
             QMessageBox::warning(this, "设置网络",
                 QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
             return;
         }
 
-        // 非 root → 写临时 JSON，通过 pkexec 提权执行
         QJsonObject obj;
         obj["netcard"] = netcard;
         obj["ip"]      = ip;
@@ -3110,7 +3108,6 @@ void MainWindow::slot_set_backend_net()
         QMessageBox::information(this, "设置网络",
             "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
 
-        // 轮询检查 IP 是否设置成功
         auto *pollTimer = new QTimer(this);
         pollTimer->setInterval(500);
         int elapsed = 0;
