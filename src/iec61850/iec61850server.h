@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <QByteArray>
 #include <QVector>
+#include <QMap>
 #include <QMutex>
 #include "models/simu61850_model.h"
 
@@ -58,9 +59,10 @@ private slots:
     void onClientDisconnected();
 
 private:
+    void processPdu(QTcpSocket *client, const QByteArray &pdu, quint8 pduType);
     void handleMmsAssociate(QTcpSocket *client, const QByteArray &pdu);
-    void handleMmsRead(QTcpSocket *client, const QByteArray &pdu);
-    void handleMmsWrite(QTcpSocket *client, const QByteArray &pdu);
+    void handleMmsRead(QTcpSocket *client, const QByteArray &pdu, int invokeId);
+    void handleMmsWrite(QTcpSocket *client, const QByteArray &pdu, int invokeId);
     void sendMmsResponse(QTcpSocket *client, quint32 invokeId, const QByteArray &payload);
     void sendReport(const QString &ied, const QString &ref,
                     const QVariant &value, quint8 quality);
@@ -71,10 +73,12 @@ private:
     QByteArray berEncodeVisibleString(const QString &s);
     QByteArray berEncodeUnsigned(int val);
     QByteArray berEncodeInteger(int val);
+    QByteArray berEncodeBoolean(bool val);
 
     QTcpServer *m_server = nullptr;
     Simu61850Model *m_pointModel = nullptr;
     QVector<QTcpSocket *> m_clients;
+    QMap<QTcpSocket *, QByteArray> m_recvBuffers;  // 每客户端TCP接收缓冲区
     ServerState m_state = Stopped;
     quint32 m_reportCount = 0;
     quint32 m_gooseCount = 0;

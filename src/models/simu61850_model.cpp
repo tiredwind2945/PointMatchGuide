@@ -93,9 +93,12 @@ Qt::ItemFlags Simu61850Model::flags(const QModelIndex &index) const
         return Qt::NoItemFlags;
 
     Qt::ItemFlags f = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
-    // 模拟值列可编辑
-    if (index.column() == ColSimValue)
-        f |= Qt::ItemIsEditable;
+    // 模拟值列可编辑，但遥信点(pointType==1)禁止编辑模拟值
+    if (index.column() == ColSimValue) {
+        int row = index.row();
+        if (row >= 0 && row < m_points.size() && m_points[row].pointType != 1)
+            f |= Qt::ItemIsEditable;
+    }
     return f;
 }
 
@@ -206,6 +209,7 @@ void Simu61850Model::setCurrentValue(int row, const QVariant &value)
     if (row < 0 || row >= m_points.size()) return;
     Simu61850Point &pt = m_points[row];
 
+    QVariant oldVal = pt.currentValue;
     pt.currentValue = value;
     pt.quality = 0;
     pt.updateTime = QDateTime::currentDateTime();
@@ -215,6 +219,9 @@ void Simu61850Model::setCurrentValue(int row, const QVariant &value)
 
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+    if (oldVal != value)
+        emit pointChanged(pt.iedName, pt.reference, value, 0);
 }
 
 void Simu61850Model::autoStep(int row, double step, double minVal, double maxVal)
@@ -310,6 +317,7 @@ void Simu61850Model::resetAllValues()
 {
     for (int i = 0; i < m_points.size(); ++i) {
         Simu61850Point &pt = m_points[i];
+        QVariant oldVal = pt.currentValue;
         if (pt.pointType == 1) {
             pt.currentValue = false;
             pt.simValue = false;
@@ -328,5 +336,8 @@ void Simu61850Model::resetAllValues()
 
         QModelIndex timeIdx = index(i, ColTime);
         emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+        if (oldVal != pt.currentValue)
+            emit pointChanged(pt.iedName, pt.reference, pt.currentValue, 0);
     }
 }

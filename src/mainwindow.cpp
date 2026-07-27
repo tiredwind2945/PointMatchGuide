@@ -1799,6 +1799,9 @@ void MainWindow::loadSimu61850Events(const QString &event)
     if (!lw) return;
     QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
     lw->addItem(QString("[%1] %2").arg(timestamp, event));
+    // 事件列表上限1000条
+    while (lw->count() > 1000)
+        delete lw->takeItem(0);
     lw->scrollToBottom();
 }
 
@@ -1811,17 +1814,23 @@ void MainWindow::onSimu61850Start()
                      ? DBManager::instance().currentProjectId() : 0;
     auto cfg = DBManager::instance().loadProtocol61850Config(projectId);
 
-    QString ip = cfg.netcard.isEmpty() ? "0.0.0.0" : cfg.netcard;
+    QString ip;
+    if (!cfg.netcard.isEmpty()) {
+        WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(cfg.netcard);
+        ip = nci.valid ? nci.ip : cfg.netcard;
+    }
+    if (ip.isEmpty()) ip = "0.0.0.0";
     int port = cfg.mmsPort > 0 ? cfg.mmsPort : 102;
 
     // 加载点表
-    if (m_currentProjectId > 0) {
+    if (m_currentProjectId > 0 && m_simu61850Model) {
         m_simu61850Model->loadFromDB(m_currentProjectId);
         populateIedTree();
         onSimu61850FilterChanged();
     }
 
-    m_61850Server->setPointModel(m_simu61850Model);
+    if (m_simu61850Model)
+        m_61850Server->setPointModel(m_simu61850Model);
     m_61850Server->startServer(ip, port);
     updateSimu61850StatusBar();
     updateSimu61850StatsBar();
@@ -1829,6 +1838,8 @@ void MainWindow::onSimu61850Start()
 
 void MainWindow::onSimu61850Stop()
 {
+    if (m_61850AutoTimer) m_61850AutoTimer->stop();
+    m_61850AutoRow = -1;
     if (m_61850Server)
         m_61850Server->stopServer();
     updateSimu61850StatusBar();
@@ -1837,7 +1848,9 @@ void MainWindow::onSimu61850Stop()
 
 void MainWindow::onSimu61850ReloadSCD()
 {
-    if (m_currentProjectId > 0) {
+    if (m_currentProjectId > 0 && m_simu61850Model) {
+        if (m_61850AutoTimer) m_61850AutoTimer->stop();
+        m_61850AutoRow = -1;
         m_simu61850Model->loadFromDB(m_currentProjectId);
         populateIedTree();
         onSimu61850FilterChanged();
@@ -1907,7 +1920,10 @@ void MainWindow::onSimu61850IedClicked(const QModelIndex &index)
 {
     if (!m_61850IedModel || !m_simu61850Proxy) return;
 
-    QString iedName = m_61850IedModel->itemFromIndex(index)->text();
+    QString iedName;
+    if (auto *item = m_61850IedModel->itemFromIndex(index))
+        iedName = item->text();
+    if (iedName.isEmpty()) return;
 
     // 过滤该 IED 的点
     m_simu61850Proxy->setIEDFilter(iedName);
@@ -1954,7 +1970,7 @@ void MainWindow::onSimu61850PointChanged(const QString &ied, const QString &ref,
     }
 
     QString valStr;
-    if (value.type() == QVariant::Bool)
+    if (value.userType() == QMetaType::Bool)
         valStr = value.toBool() ? "合" : "分";
     else
         valStr = QString::number(value.toDouble(), 'f', 2);
@@ -1974,6 +1990,7 @@ void MainWindow::onSimu61850AutoStart()
     auto *leMin = tab->findChild<QLineEdit *>("le_simu61850_min");
     auto *leMax = tab->findChild<QLineEdit *>("le_simu61850_max");
 
+    if (!m_simu61850Model || !m_simu61850Proxy) return;
     bool autoMode = (rbPeriodic && rbPeriodic->isChecked()) ||
                     (rbRandom && rbRandom->isChecked()) ||
                     (rbSine && rbSine->isChecked());
@@ -1996,6 +2013,7 @@ void MainWindow::onSimu61850AutoStart()
     }
 
     m_61850AutoRow = sourceRow;
+    m_61850AutoTick = 0;
     if (leStep) m_61850AutoStep = leStep->text().toDouble();
     if (leMin) m_61850AutoMin = leMin->text().toDouble();
     if (leMax) m_61850AutoMax = leMax->text().toDouble();
@@ -2012,6 +2030,7 @@ void MainWindow::onSimu61850AutoStop()
 {
     m_61850AutoTimer->stop();
     m_61850AutoRow = -1;
+    m_61850AutoTick = 0;
     loadSimu61850Events("停止自动模拟");
 }
 
@@ -2032,11 +2051,10 @@ void MainWindow::onSimu61850AutoTick()
         next = m_61850AutoMin + QRandomGenerator::global()->generateDouble() * range;
     } else if (rbSine && rbSine->isChecked()) {
         // 正弦变化
-        static int tick = 0;
         double mid = (m_61850AutoMax + m_61850AutoMin) / 2.0;
         double amp = (m_61850AutoMax - m_61850AutoMin) / 2.0;
-        next = mid + amp * qSin(tick * 0.1);
-        tick++;
+        next = mid + amp * qSin(m_61850AutoTick * 0.1);
+        m_61850AutoTick++;
     } else {
         // 周期递增
         next = cur + m_61850AutoStep;
@@ -2998,6 +3016,13 @@ void MainWindow::closeCurrentProject()
     // 清空 A网模拟点表
     if (m_simu104Model)
         m_simu104Model->loadFromDB(0);
+
+    // 停止 B网61850 服务与自动模拟
+    if (m_61850AutoTimer) m_61850AutoTimer->stop();
+    m_61850AutoRow = -1;
+    if (m_61850Server) m_61850Server->stopServer();
+    if (m_simu61850Model) m_simu61850Model->loadFromDB(0);
+    if (m_61850IedModel) m_61850IedModel->clear();
 
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");

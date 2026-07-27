@@ -187,6 +187,7 @@ private:
     Simu61850FilterProxy *m_simu61850Proxy = nullptr;
     QTimer *m_61850AutoTimer = nullptr;
     int m_61850AutoRow = -1;
+    int m_61850AutoTick = 0;
     double m_61850AutoStep = 1.0;
     double m_61850AutoMin = 0.0;
     double m_61850AutoMax = 300.0;
