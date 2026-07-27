@@ -69,6 +69,9 @@ public:
     /// 返回所有去重的 IED 名称
     QStringList uniqueIEDNames() const;
 
+signals:
+    void pointChanged(int ioa, const QString &value);
+
 private:
     QVector<Simu104Point> m_points;
     static const QStringList s_headers;

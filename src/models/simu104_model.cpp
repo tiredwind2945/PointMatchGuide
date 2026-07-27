@@ -139,6 +139,8 @@ void Simu104Model::updateYXValue(int ioa, bool on)
 
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+    emit pointChanged(ioa, m_points[row].currentValue);
 }
 
 void Simu104Model::updateYCValue(int ioa, float value)
@@ -155,6 +157,8 @@ void Simu104Model::updateYCValue(int ioa, float value)
 
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+    emit pointChanged(ioa, m_points[row].currentValue);
 }
 
 int Simu104Model::findRowByIOA(int ioa) const
