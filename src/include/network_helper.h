@@ -462,7 +462,7 @@ namespace WISCOM::NETWORK
     }
 
 
-    // Ubuntu 网络设置（支持 20.04+，含 netplan）----------------------------------------------
+    // Ubuntu 网络设置（支持 20.04+，优先用 nmcli，回退到 netplan）------------------
     inline QStringList findNetplanFiles() {
         QDir dir("/etc/netplan");
         QStringList filters;
@@ -475,6 +475,20 @@ namespace WISCOM::NETWORK
         return result;
     }
 
+    /// 从已有 netplan 文件中读取 renderer（默认 NetworkManager）
+    inline QString detectNetplanRenderer(const QString &netplanFile) {
+        QFile f(netplanFile);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            return "NetworkManager";
+        QString content = QString::fromUtf8(f.readAll());
+        // 匹配 "renderer: xxx"（顶层或缩进均可）
+        QRegularExpression re("^\\s*renderer:\\s*(\\S+)", QRegularExpression::MultilineOption);
+        auto match = re.match(content);
+        if (match.hasMatch())
+            return match.captured(1).trimmed();
+        return "NetworkManager";
+    }
+
     inline bool setNetConfig_Ubuntu(const QString &netcard, const QString &ip, const QString &netmask, const QString &gateway) {
         // 1. 掩码转 CIDR
         int cidr = netmaskToCidr(netmask);
@@ -483,73 +497,132 @@ namespace WISCOM::NETWORK
             return false;
         }
 
-        // 2. 自动检测已有的 netplan 文件，不存在则用默认名称
-        QStringList existingFiles = findNetplanFiles();
-        QString netplanFile;
-        if (!existingFiles.isEmpty()) {
-            netplanFile = existingFiles.first();
-            qDebug() << "Using existing netplan file:" << netplanFile;
-        } else {
-            netplanFile = "/etc/netplan/01-netcfg.yaml";
+        // 2. 优先尝试 nmcli（Ubuntu 20.04+ 默认使用 NetworkManager）
+        bool hasNmcli = QProcess::execute("nmcli", {"--version"}) == 0;
+
+        if (hasNmcli) {
+            qDebug() << "Using nmcli to configure" << netcard;
+
+            // 查找对应的 NetworkManager 连接名
+            QProcess listProc;
+            listProc.start("nmcli", {"-t", "-f", "NAME,DEVICE", "connection", "show"});
+            listProc.waitForFinished(5000);
+            QString connName;
+            QString listOut = QString::fromUtf8(listProc.readAllStandardOutput());
+            for (const QString &line : listOut.split('\n', Qt::SkipEmptyParts)) {
+                QStringList parts = line.split(':');
+                if (parts.size() >= 2 && parts.last().trimmed() == netcard) {
+                    connName = parts.first().trimmed();
+                    break;
+                }
+            }
+
+            if (connName.isEmpty()) {
+                // 没找到已有连接，创建一个新的
+                connName = netcard + "-static";
+                QProcess addProc;
+                addProc.start("nmcli", {"connection", "add", "type", "ethernet",
+                                         "con-name", connName, "ifname", netcard});
+                addProc.waitForFinished(5000);
+                if (addProc.exitCode() != 0) {
+                    qWarning() << "nmcli connection add failed:" << addProc.readAllStandardError().trimmed();
+                    // 回退到 netplan
+                    goto try_netplan;
+                }
+            }
+
+            // 关闭 DHCP
+            QProcess::execute("nmcli", {"connection", "modify", connName, "ipv4.method", "manual"});
+
+            // 设置 IP + CIDR
+            QString addr = ip + "/" + QString::number(cidr);
+            QProcess::execute("nmcli", {"connection", "modify", connName, "ipv4.addresses", addr});
+
+            // 设置网关
+            if (!gateway.trimmed().isEmpty())
+                QProcess::execute("nmcli", {"connection", "modify", connName, "ipv4.gateway", gateway.trimmed()});
+
+            // 激活连接
+            QProcess upProc;
+            upProc.start("nmcli", {"connection", "up", connName});
+            upProc.waitForFinished(15000);
+
+            if (upProc.exitCode() == 0) {
+                qDebug() << "nmcli: connection" << connName << "activated on" << netcard;
+                return true;
+            } else {
+                qWarning() << "nmcli connection up failed:" << upProc.readAllStandardError().trimmed();
+                // 回退到 netplan
+            }
         }
 
-        // 3. 生成 YAML 内容（用 routes 替代已弃用的 gateway4，兼容新版 netplan）
-        QString content;
-        QString indent = "  ";
-        content += "network:\n";
-        content += indent + "version: 2\n";
-        content += indent + "renderer: networkd\n";
-        content += indent + "ethernets:\n";
-        content += indent + indent + netcard + ":\n";
-        content += indent + indent + indent + "dhcp4: no\n";
-        content += indent + indent + indent + "addresses:\n";
-        content += indent + indent + indent + indent + "- " + ip + "/" + QString::number(cidr) + "\n";
+try_netplan:
+        // 3. 回退：netplan 方式
+        {
+            QStringList existingFiles = findNetplanFiles();
+            QString netplanFile;
+            if (!existingFiles.isEmpty()) {
+                netplanFile = existingFiles.first();
+                qDebug() << "Using existing netplan file:" << netplanFile;
+            } else {
+                netplanFile = "/etc/netplan/01-netcfg.yaml";
+            }
 
-        if (!gateway.trimmed().isEmpty()) {
-            // 新版 netplan 用 routes 语法
-            content += indent + indent + indent + "routes:\n";
-            content += indent + indent + indent + indent + "- to: default\n";
-            content += indent + indent + indent + indent + "  via: " + gateway.trimmed() + "\n";
+            // 检测已有 renderer（保留原配置的 renderer）
+            QString renderer = detectNetplanRenderer(netplanFile);
+
+            // 生成 YAML 内容
+            QString content;
+            QString indent = "  ";
+            content += "network:\n";
+            content += indent + "version: 2\n";
+            content += indent + "renderer: " + renderer + "\n";
+            content += indent + "ethernets:\n";
+            content += indent + indent + netcard + ":\n";
+            content += indent + indent + indent + "dhcp4: no\n";
+            content += indent + indent + indent + "addresses:\n";
+            content += indent + indent + indent + indent + "- " + ip + "/" + QString::number(cidr) + "\n";
+
+            if (!gateway.trimmed().isEmpty()) {
+                content += indent + indent + indent + "routes:\n";
+                content += indent + indent + indent + indent + "- to: default\n";
+                content += indent + indent + indent + indent + "  via: " + gateway.trimmed() + "\n";
+            }
+
+            // 4. 备份原文件
+            if (QFile::exists(netplanFile)) {
+                QString bakFile = netplanFile + ".bak." + QDateTime::currentDateTime().toString("yyyyMMddHHmmss");
+                QFile::copy(netplanFile, bakFile);
+                qDebug() << "Backed up" << netplanFile << "to" << bakFile;
+            }
+
+            // 5. 写入文件
+            QFile file(netplanFile);
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+                qWarning() << "Cannot open netplan file for writing:" << netplanFile;
+                return false;
+            }
+
+            QTextStream out(&file);
+            out << content;
+            file.close();
+
+            // 6. 设置文件权限（netplan 要求 600）
+            file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+
+            // 7. 应用 netplan
+            QProcess proc;
+            proc.start("netplan", QStringList() << "apply");
+            proc.waitForFinished(30000);
+
+            if (proc.exitCode() != 0) {
+                QString err = proc.readAllStandardError().trimmed();
+                qWarning() << "Failed to apply netplan:" << err;
+                return false;
+            }
         }
 
-        // 可选：添加 DNS（为空时保留注释）
-        content += indent + indent + indent + "#nameservers:\n";
-        content += indent + indent + indent + "#  addresses: [8.8.8.8, 1.1.1.1]\n";
-
-        // 4. 备份原文件
-        if (QFile::exists(netplanFile)) {
-            QString bakFile = netplanFile + ".bak." + QDateTime::currentDateTime().toString("yyyyMMddHHmmss");
-            QFile::copy(netplanFile, bakFile);
-            qDebug() << "Backed up" << netplanFile << "to" << bakFile;
-        }
-
-        // 5. 写入文件
-        QFile file(netplanFile);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            qWarning() << "Cannot open netplan file for writing:" << netplanFile;
-            return false;
-        }
-
-        QTextStream out(&file);
-        out << content;
-        file.close();
-
-        // 6. 设置文件权限（netplan 要求 600）
-        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
-
-        // 7. 应用 netplan
-        QProcess proc;
-        proc.start("netplan", QStringList() << "apply");
-        proc.waitForFinished(30000);
-
-        if (proc.exitCode() != 0) {
-            QString err = proc.readAllStandardError().trimmed();
-            qWarning() << "Failed to apply netplan:" << err;
-            // 尝试 netplan try（如有语法问题可回滚），但 apply 失败直接报错
-            return false;
-        }
-
-        qDebug() << "Netplan applied successfully with:\n" << content;
+        qDebug() << "Network configured successfully for" << netcard;
         return true;
     }
 }
