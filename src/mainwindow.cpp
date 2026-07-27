@@ -75,6 +75,7 @@ void MainWindow::refreshNetworkStatusWidget(const QString &netcard, const QStrin
 #include <QList>
 #include <QStandardItemModel>
 #include <QPushButton>
+#include <QProcess>
 #include <QSet>
 #include <QProgressDialog>
 #include <QSqlQuery>
@@ -121,6 +122,14 @@ void MainWindow::initUI()
     connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openProjectManager);
 
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
+        // 离开通道建立页时自动保存，防止未保存的配置丢失
+        if (ui->stk_main->currentIndex() == 2 && DBManager::instance().isProjectOpen()) {
+            int projectId = DBManager::instance().currentProjectId();
+            this->saveSection104(projectId);
+            this->saveSection61850(projectId);
+            this->saveSectionBackend(projectId);
+        }
+
         ui->stepBar->setCurrentStep(step);
         ui->stk_main->setCurrentIndex(step - 1);
 
@@ -768,8 +777,8 @@ void MainWindow::initPage3()
         // 保存当前通道
         this->saveCurrentChannel104Config(projectId, m_currentChannelIndex);
         // 切换前断开旧通道连接，重置状态
-        if (m_104Connected) {
-            m_testSocket->disconnectFromHost();
+        if (m_testSocket->state() != QAbstractSocket::UnconnectedState) {
+            m_testSocket->abort();
             m_104Connected = false;
             updateConnStatus104("未连接");
         }
@@ -786,65 +795,44 @@ void MainWindow::initPage3()
         this->slot_104_netcard_changed(ui->cmb_104_netcard->currentText());
 
     connect(ui->btn_conntest_104, &QPushButton::clicked, this, &MainWindow::slot_test_104_connection);
-    connect(ui->btn_save_netconfig, &QPushButton::clicked, this, [this]() {
+    connect(ui->btn_netconfig_104, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
-            QMessageBox::warning(this, "保存配置", "请先打开工程！");
+            QMessageBox::warning(this, "104应用配置", "请先打开工程！");
             return;
         }
         int projectId = DBManager::instance().currentProjectId();
-
-        QStringList errors;
-        QString err;
-
-        err = this->saveSection104(projectId);
-        if (!err.isEmpty()) errors << ("[104] " + err);
-
-        err = this->saveSection61850(projectId);
-        if (!err.isEmpty()) errors << ("[61850] " + err);
-
-        err = this->saveSectionBackend(projectId);
-        if (!err.isEmpty()) errors << ("[后台] " + err);
-
-        if (errors.isEmpty()) {
-            ui->lbl_footer_status->setText(QString("工程: %1 / 通道%2 已保存")
-                                               .arg(QDir(DBManager::instance().currentProjectDir()).dirName())
-                                               .arg(m_currentChannelIndex + 1));
-            ui->lbl_footer_save->setText("上次保存时间：" + QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"));
-            QMessageBox::information(this, "保存配置", "网络配置已保存。");
-        } else {
-            QMessageBox::warning(this, "保存配置",
-                "部分配置保存失败：\n" + errors.join("\n"));
+        QString err = this->saveSection104(projectId);
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, "104应用配置", "104配置保存失败:\n" + err);
+            return;
         }
+        this->slot_set_104_net();
     });
-    connect(ui->btn_apply_netconfig, &QPushButton::clicked, this, [this]() {
+    connect(ui->btn_netconfig_61850, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
-            QMessageBox::warning(this, "保存配置", "请先打开工程！");
+            QMessageBox::warning(this, "61850保存配置", "请先打开工程！");
             return;
         }
         int projectId = DBManager::instance().currentProjectId();
-
-        QStringList errors;
-        QString err;
-
-        err = this->saveSection104(projectId);
-        if (!err.isEmpty()) errors << ("[104] " + err);
-
-        err = this->saveSection61850(projectId);
-        if (!err.isEmpty()) errors << ("[61850] " + err);
-
-        err = this->saveSectionBackend(projectId);
-        if (!err.isEmpty()) errors << ("[后台] " + err);
-
-        if (errors.isEmpty()) {
-            ui->lbl_footer_status->setText(QString("工程: %1 / 通道%2 已保存")
-                                               .arg(QDir(DBManager::instance().currentProjectDir()).dirName())
-                                               .arg(m_currentChannelIndex + 1));
-            ui->lbl_footer_save->setText("上次保存时间：" + QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"));
-            this->slot_set_104_net();
-        } else {
-            QMessageBox::warning(this, "保存配置",
-                "部分配置保存失败：\n" + errors.join("\n"));
+        QString err = this->saveSection61850(projectId);
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, "61850保存配置", "61850配置保存失败:\n" + err);
+            return;
         }
+        QMessageBox::information(this, "61850保存配置", "61850配置已保存。");
+    });
+    connect(ui->btn_netconfig_backend, &QPushButton::clicked, this, [this]() {
+        if (!DBManager::instance().isProjectOpen()) {
+            QMessageBox::warning(this, "后台应用配置", "请先打开工程！");
+            return;
+        }
+        int projectId = DBManager::instance().currentProjectId();
+        QString err = this->saveSectionBackend(projectId);
+        if (!err.isEmpty()) {
+            QMessageBox::warning(this, "后台应用配置", "后台配置保存失败:\n" + err);
+            return;
+        }
+        this->slot_set_backend_net();
     });
 
     const QString channelBtnStyle = R"(
@@ -881,8 +869,8 @@ void MainWindow::initPage3()
         int projectId = DBManager::instance().currentProjectId();
         this->saveCurrentChannelBackendConfig(projectId, m_currentBackendChannelIndex);
         // 切换前断开旧通道连接，重置状态
-        if (m_backendConnected) {
-            m_backendTestSocket->disconnectFromHost();
+        if (m_backendTestSocket->state() != QAbstractSocket::UnconnectedState) {
+            m_backendTestSocket->abort();
             m_backendConnected = false;
             updateConnStatusBackend("未连接");
         }
@@ -998,6 +986,11 @@ void MainWindow::initPage4()
     m_simu104Model = new Simu104Model(this);
     m_simu104Proxy = new Simu104FilterProxy(this);
     m_simu104Proxy->setSourceModel(m_simu104Model);
+
+    connect(m_simu104Model, &Simu104Model::pointChanged,
+            this, [this](int ioa, const QString &val) {
+        loadSimu104Events(QString("IOA=%1 值=%2").arg(ioa).arg(val));
+    });
 
     ui->tbw_simu_104->setModel(m_simu104Proxy);
     ui->tbw_simu_104->verticalHeader()->setVisible(false);
@@ -1118,8 +1111,8 @@ void MainWindow::initPage4()
     connect(m_simu61850Model, &Simu61850Model::pointChanged,
             this, &MainWindow::onSimu61850PointChanged);
 
-    // ===== 构建 61850 UI =====
-    buildSimu61850UI();
+    // ===== 61850 信号连接 + 视图配置 =====
+    connectSimu61850Signals();
 
     // ===== 自动模拟定时器 =====
     m_61850AutoTimer = new QTimer(this);
@@ -1395,299 +1388,90 @@ void MainWindow::loadSimu104Events(const QString &event)
 // B网模拟（IEC61850）实现
 // ====================================================================
 
-void MainWindow::buildSimu61850UI()
+void MainWindow::connectSimu61850Signals()
 {
-    // 找到 tab_simu_61850 的 layout
-    auto *tab = ui->tab_simu_61850;
-    auto *tabLayout = qobject_cast<QVBoxLayout *>(tab->layout());
-    if (!tabLayout) return;
-
-    // ===== 顶部：状态栏 =====
-    auto *statusBar = new QHBoxLayout;
-    m_61850StatusLbl = new QLabel("● 已停止");
-    m_61850StatusLbl->setStyleSheet("color: red; font-weight: bold;");
-    statusBar->addWidget(m_61850StatusLbl);
-    statusBar->addStretch();
-
-    auto *btnStart = new QPushButton("启动61850服务");
-    auto *btnStop = new QPushButton("停止61850服务");
-    auto *btnReload = new QPushButton("重新加载SCD");
-    statusBar->addWidget(btnStart);
-    statusBar->addWidget(btnStop);
-    statusBar->addWidget(btnReload);
-    tabLayout->addLayout(statusBar);
-
-    // ===== 统计栏 =====
-    m_61850StatsLbl = new QLabel("SCD：---   IED：0   Client：0   Report：0");
-    tabLayout->addWidget(m_61850StatsLbl);
-
-    // ===== 中间：左IED树 + 右点表 =====
-    auto *splitter = new QSplitter(Qt::Horizontal);
-
-    // 左侧：IED 树
-    auto *leftWidget = new QWidget;
-    auto *leftLayout = new QVBoxLayout(leftWidget);
-    leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->addWidget(new QLabel("IED列表"));
-
-    auto *leIedSearch = new QLineEdit;
-    leIedSearch->setPlaceholderText("搜索IED...");
-    leftLayout->addWidget(leIedSearch);
-
-    m_61850IedTree = new QTreeView;
-    m_61850IedModel = new QStandardItemModel(m_61850IedTree);
+    // IED 模型创建并绑定到 UI 中的 QTreeView
+    m_61850IedModel = new QStandardItemModel(ui->tv_61850_ied);
     m_61850IedModel->setHorizontalHeaderLabels({"IED名称", "状态"});
-    m_61850IedTree->setModel(m_61850IedModel);
-    m_61850IedTree->setHeaderHidden(true);
-    m_61850IedTree->setMinimumWidth(180);
-    leftLayout->addWidget(m_61850IedTree);
+    ui->tv_61850_ied->setModel(m_61850IedModel);
+    ui->tv_61850_ied->setHeaderHidden(true);
 
-    splitter->addWidget(leftWidget);
+    // 点表模型绑定
+    ui->tbv_61850->setModel(m_simu61850Proxy);
+    ui->tbv_61850->verticalHeader()->setVisible(false);
+    ui->tbv_61850->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    ui->tbv_61850->horizontalHeader()->setStretchLastSection(true);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColName, 120);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColIED, 80);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColLN, 70);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColFC, 40);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColRef, 180);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColType, 50);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColValue, 70);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColSimValue, 70);
+    ui->tbv_61850->setColumnWidth(Simu61850Model::ColQuality, 50);
 
-    // 右侧：点表 + 过滤栏 + 操作按钮
-    auto *rightWidget = new QWidget;
-    auto *rightLayout = new QVBoxLayout(rightWidget);
-    rightLayout->setContentsMargins(0, 0, 0, 0);
+    // 过滤下拉初始项
+    ui->cmb_61850_ied->addItem("全部");
+    ui->cmb_61850_type->addItems({"全部", "遥信", "遥测"});
+    ui->cmb_61850_fc->addItem("全部");
 
-    // 过滤栏
-    auto *filterBar = new QHBoxLayout;
-    filterBar->addWidget(new QLabel("IED:"));
-    auto *cmbIed = new QComboBox;
-    cmbIed->addItem("全部");
-    cmbIed->setObjectName("cmb_simu61850_ied");
-    filterBar->addWidget(cmbIed);
-
-    filterBar->addWidget(new QLabel("类型:"));
-    auto *cmbType = new QComboBox;
-    cmbType->addItems({"全部", "遥信", "遥测"});
-    cmbType->setObjectName("cmb_simu61850_type");
-    filterBar->addWidget(cmbType);
-
-    filterBar->addWidget(new QLabel("FC:"));
-    auto *cmbFc = new QComboBox;
-    cmbFc->addItem("全部");
-    cmbFc->setObjectName("cmb_simu61850_fc");
-    filterBar->addWidget(cmbFc);
-
-    filterBar->addWidget(new QLabel("搜索:"));
-    auto *leSearch = new QLineEdit;
-    leSearch->setPlaceholderText("名称/Reference...");
-    leSearch->setObjectName("le_simu61850_search");
-    filterBar->addWidget(leSearch);
-
-    auto *btnQuery = new QPushButton("查询");
-    auto *btnRefresh = new QPushButton("刷新");
-    filterBar->addWidget(btnQuery);
-    filterBar->addWidget(btnRefresh);
-    filterBar->addStretch();
-    rightLayout->addLayout(filterBar);
-
-    // 点表
-    auto *tableView = new QTableView;
-    tableView->setModel(m_simu61850Proxy);
-    tableView->setObjectName("tbv_simu61850");
-    tableView->verticalHeader()->setVisible(false);
-    tableView->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    tableView->horizontalHeader()->setStretchLastSection(true);
-    tableView->setColumnWidth(Simu61850Model::ColName, 120);
-    tableView->setColumnWidth(Simu61850Model::ColIED, 80);
-    tableView->setColumnWidth(Simu61850Model::ColLN, 70);
-    tableView->setColumnWidth(Simu61850Model::ColFC, 40);
-    tableView->setColumnWidth(Simu61850Model::ColRef, 180);
-    tableView->setColumnWidth(Simu61850Model::ColType, 50);
-    tableView->setColumnWidth(Simu61850Model::ColValue, 70);
-    tableView->setColumnWidth(Simu61850Model::ColSimValue, 70);
-    tableView->setColumnWidth(Simu61850Model::ColQuality, 50);
-    rightLayout->addWidget(tableView);
-
-    splitter->addWidget(rightWidget);
-    splitter->setStretchFactor(0, 1);
-    splitter->setStretchFactor(1, 3);
-    tabLayout->addWidget(splitter);
-
-    // ===== 底部：模拟控制 + 事件日志 =====
-    auto *bottomSplitter = new QSplitter(Qt::Horizontal);
-
-    // 模拟控制
-    auto *ctrlWidget = new QWidget;
-    auto *ctrlLayout = new QVBoxLayout(ctrlWidget);
-    ctrlLayout->setContentsMargins(4, 4, 4, 4);
-    ctrlLayout->addWidget(new QLabel("模拟控制"));
-
-    // 遥信快捷操作
-    auto *yxLayout = new QHBoxLayout;
-    yxLayout->addWidget(new QLabel("遥信点:"));
-    auto *leYxRef = new QLineEdit;
-    leYxRef->setPlaceholderText("Reference");
-    leYxRef->setObjectName("le_simu61850_yx_ref");
-    yxLayout->addWidget(leYxRef);
-    auto *btnYxToggle = new QPushButton("变位");
-    yxLayout->addWidget(btnYxToggle);
-    ctrlLayout->addLayout(yxLayout);
-
-    // 遥测快捷操作
-    auto *ycLayout = new QHBoxLayout;
-    ycLayout->addWidget(new QLabel("遥测点:"));
-    auto *leYcRef = new QLineEdit;
-    leYcRef->setPlaceholderText("Reference");
-    leYcRef->setObjectName("le_simu61850_yc_ref");
-    ycLayout->addWidget(leYcRef);
-    ycLayout->addWidget(new QLabel("值:"));
-    auto *leYcVal = new QLineEdit;
-    leYcVal->setObjectName("le_simu61850_yc_val");
-    ycLayout->addWidget(leYcVal);
-    auto *btnYcSend = new QPushButton("发送");
-    ycLayout->addWidget(btnYcSend);
-    ctrlLayout->addLayout(ycLayout);
-
-    // 批量操作
-    auto *batchLayout = new QHBoxLayout;
-    auto *btnResetYX = new QPushButton("全部遥信复位");
-    auto *btnResetAll = new QPushButton("全部恢复默认");
-    auto *btnSendAll = new QPushButton("全部发送");
-    batchLayout->addWidget(btnResetYX);
-    batchLayout->addWidget(btnResetAll);
-    batchLayout->addWidget(btnSendAll);
-    ctrlLayout->addLayout(batchLayout);
-
-    // 自动模拟
-    ctrlLayout->addWidget(new QLabel("--- 自动模拟 ---"));
-    auto *autoLayout = new QHBoxLayout;
-    autoLayout->addWidget(new QLabel("模式:"));
-    auto *rbManual = new QRadioButton("手动");
-    auto *rbPeriodic = new QRadioButton("周期");
-    auto *rbRandom = new QRadioButton("随机");
-    auto *rbSine = new QRadioButton("正弦");
-    rbManual->setChecked(true);
-    rbManual->setObjectName("rb_simu61850_manual");
-    rbPeriodic->setObjectName("rb_simu61850_periodic");
-    rbRandom->setObjectName("rb_simu61850_random");
-    rbSine->setObjectName("rb_simu61850_sine");
-    autoLayout->addWidget(rbManual);
-    autoLayout->addWidget(rbPeriodic);
-    autoLayout->addWidget(rbRandom);
-    autoLayout->addWidget(rbSine);
-    ctrlLayout->addLayout(autoLayout);
-
-    auto *paramLayout = new QHBoxLayout;
-    paramLayout->addWidget(new QLabel("周期(ms):"));
-    auto *lePeriod = new QLineEdit("1000");
-    lePeriod->setObjectName("le_simu61850_period");
-    lePeriod->setMaximumWidth(60);
-    paramLayout->addWidget(lePeriod);
-    paramLayout->addWidget(new QLabel("步长:"));
-    auto *leStep = new QLineEdit("1.0");
-    leStep->setObjectName("le_simu61850_step");
-    leStep->setMaximumWidth(50);
-    paramLayout->addWidget(leStep);
-    paramLayout->addWidget(new QLabel("最小:"));
-    auto *leMin = new QLineEdit("0");
-    leMin->setObjectName("le_simu61850_min");
-    leMin->setMaximumWidth(50);
-    paramLayout->addWidget(leMin);
-    paramLayout->addWidget(new QLabel("最大:"));
-    auto *leMax = new QLineEdit("300");
-    leMax->setObjectName("le_simu61850_max");
-    leMax->setMaximumWidth(50);
-    paramLayout->addWidget(leMax);
-    ctrlLayout->addLayout(paramLayout);
-
-    auto *autoBtnLayout = new QHBoxLayout;
-    auto *btnAutoStart = new QPushButton("开始自动模拟");
-    auto *btnAutoStop = new QPushButton("停止自动模拟");
-    autoBtnLayout->addWidget(btnAutoStart);
-    autoBtnLayout->addWidget(btnAutoStop);
-    ctrlLayout->addLayout(autoBtnLayout);
-    ctrlLayout->addStretch();
-
-    bottomSplitter->addWidget(ctrlWidget);
-
-    // 通信事件日志
-    auto *eventWidget = new QWidget;
-    auto *eventLayout = new QVBoxLayout(eventWidget);
-    eventLayout->setContentsMargins(4, 4, 4, 4);
-
-    auto *eventHeader = new QHBoxLayout;
-    eventHeader->addWidget(new QLabel("通信事件"));
-    eventHeader->addStretch();
-    auto *btnClearEvents = new QPushButton("清除");
-    btnClearEvents->setMaximumWidth(50);
-    eventHeader->addWidget(btnClearEvents);
-    eventLayout->addLayout(eventHeader);
-
-    auto *lwEvents = new QListWidget;
-    lwEvents->setObjectName("lw_simu61850_events");
-    eventLayout->addWidget(lwEvents);
-
-    bottomSplitter->addWidget(eventWidget);
-    bottomSplitter->setStretchFactor(0, 1);
-    bottomSplitter->setStretchFactor(1, 2);
-    tabLayout->addWidget(bottomSplitter);
+    // Splitter 拉伸比
+    ui->spl_61850_main->setStretchFactor(0, 1);
+    ui->spl_61850_main->setStretchFactor(1, 3);
+    ui->spl_61850_bottom->setStretchFactor(0, 1);
+    ui->spl_61850_bottom->setStretchFactor(1, 2);
 
     // ===== 信号连接 =====
-    connect(btnStart, &QPushButton::clicked, this, &MainWindow::onSimu61850Start);
-    connect(btnStop, &QPushButton::clicked, this, &MainWindow::onSimu61850Stop);
-    connect(btnReload, &QPushButton::clicked, this, &MainWindow::onSimu61850ReloadSCD);
-    connect(tableView, &QTableView::doubleClicked, this, &MainWindow::onSimu61850TableDoubleClicked);
-    connect(btnQuery, &QPushButton::clicked, this, &MainWindow::onSimu61850FilterChanged);
-    connect(btnRefresh, &QPushButton::clicked, this, [this]() {
-        if (m_currentProjectId > 0) {
+    connect(ui->btn_61850_start, &QPushButton::clicked, this, &MainWindow::onSimu61850Start);
+    connect(ui->btn_61850_stop, &QPushButton::clicked, this, &MainWindow::onSimu61850Stop);
+    connect(ui->btn_61850_reload, &QPushButton::clicked, this, &MainWindow::onSimu61850ReloadSCD);
+    connect(ui->tbv_61850, &QTableView::doubleClicked, this, &MainWindow::onSimu61850TableDoubleClicked);
+    connect(ui->btn_61850_query, &QPushButton::clicked, this, &MainWindow::onSimu61850FilterChanged);
+    connect(ui->btn_61850_refresh, &QPushButton::clicked, this, [this]() {
+        if (m_currentProjectId > 0 && m_simu61850Model) {
             m_simu61850Model->loadFromDB(m_currentProjectId);
             populateIedTree();
             onSimu61850FilterChanged();
         }
     });
-    connect(btnClearEvents, &QPushButton::clicked, this, &MainWindow::onSimu61850ClearEvents);
-    connect(m_61850IedTree, &QTreeView::clicked, this, &MainWindow::onSimu61850IedClicked);
+
+    // 服务错误信号
+    if (m_61850Server) {
+        connect(m_61850Server, &Iec61850Server::errorOccurred,
+                this, [this](const QString &err) {
+            loadSimu61850Events("错误: " + err);
+        });
+    }
+    connect(ui->btn_61850_clear_events, &QPushButton::clicked, this, &MainWindow::onSimu61850ClearEvents);
+    connect(ui->tv_61850_ied, &QTreeView::clicked, this, &MainWindow::onSimu61850IedClicked);
 
     // 过滤栏信号
-    connect(cmbIed, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
+    connect(ui->cmb_61850_ied, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
             this, &MainWindow::onSimu61850FilterChanged);
-    connect(cmbType, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
+    connect(ui->cmb_61850_type, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
             this, &MainWindow::onSimu61850FilterChanged);
-    connect(cmbFc, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
+    connect(ui->cmb_61850_fc, QOverload<const QString &>::of(&QComboBox::currentTextChanged),
             this, &MainWindow::onSimu61850FilterChanged);
-    connect(leSearch, &QLineEdit::textChanged, this, &MainWindow::onSimu61850FilterChanged);
-    connect(leIedSearch, &QLineEdit::textChanged, this, [this](const QString &text) {
+    connect(ui->le_61850_search, &QLineEdit::textChanged, this, &MainWindow::onSimu61850FilterChanged);
+    connect(ui->le_61850_ied_search, &QLineEdit::textChanged, this, [this](const QString &text) {
         if (!m_61850IedModel) return;
         for (int i = 0; i < m_61850IedModel->rowCount(); ++i) {
             auto *item = m_61850IedModel->item(i);
-            m_61850IedTree->setRowHidden(i, QModelIndex(), !text.isEmpty() &&
+            ui->tv_61850_ied->setRowHidden(i, QModelIndex(), !text.isEmpty() &&
                 !item->text().toLower().contains(text.toLower()));
         }
     });
 
-    // 遥信变位
-    connect(btnYxToggle, &QPushButton::clicked, this, [this, leYxRef]() {
-        if (!m_simu61850Model) return;
-        QString ref = leYxRef->text().trimmed();
-        if (ref.isEmpty()) return;
-        int row = m_simu61850Model->findRowByRef(ref);
-        if (row >= 0) {
-            m_simu61850Model->toggleYX(row);
-            loadSimu61850Events(QString("变位 %1").arg(ref));
-        }
-    });
-
-    // 遥测发送
-    connect(btnYcSend, &QPushButton::clicked, this, [this, leYcRef, leYcVal]() {
-        if (!m_simu61850Model) return;
-        QString ref = leYcRef->text().trimmed();
-        if (ref.isEmpty()) return;
-        bool ok;
-        double val = leYcVal->text().toDouble(&ok);
-        if (!ok) return;
-        int row = m_simu61850Model->findRowByRef(ref);
-        if (row >= 0) {
-            m_simu61850Model->setYCSimValue(row, val);
-            loadSimu61850Events(QString("遥测 %1 = %2").arg(ref).arg(val));
-        }
-    });
+    // 表格右键菜单
+    ui->tbv_61850->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->tbv_61850, &QTreeView::customContextMenuRequested,
+            this, &MainWindow::onSimu61850TableContextMenu);
 
     // 批量操作
-    connect(btnResetYX, &QPushButton::clicked, this, &MainWindow::onSimu61850ResetAllYX);
-    connect(btnResetAll, &QPushButton::clicked, this, &MainWindow::onSimu61850ResetAllValues);
-    connect(btnSendAll, &QPushButton::clicked, this, [this]() {
+    connect(ui->btn_61850_reset_yx, &QPushButton::clicked, this, &MainWindow::onSimu61850ResetAllYX);
+    connect(ui->btn_61850_reset_all, &QPushButton::clicked, this, &MainWindow::onSimu61850ResetAllValues);
+    connect(ui->btn_61850_send_all, &QPushButton::clicked, this, [this]() {
         if (!m_simu61850Model || !m_61850Server || !m_61850Server->isRunning()) return;
         for (int i = 0; i < m_simu61850Model->pointCount(); ++i) {
             const auto &pt = m_simu61850Model->pointAt(i);
@@ -1697,8 +1481,8 @@ void MainWindow::buildSimu61850UI()
     });
 
     // 自动模拟
-    connect(btnAutoStart, &QPushButton::clicked, this, &MainWindow::onSimu61850AutoStart);
-    connect(btnAutoStop, &QPushButton::clicked, this, &MainWindow::onSimu61850AutoStop);
+    connect(ui->btn_61850_auto_start, &QPushButton::clicked, this, &MainWindow::onSimu61850AutoStart);
+    connect(ui->btn_61850_auto_stop, &QPushButton::clicked, this, &MainWindow::onSimu61850AutoStop);
 }
 
 // ================= IED 树填充 =================
@@ -1720,7 +1504,7 @@ void MainWindow::populateIedTree()
     }
 
     // 更新 IED 过滤下拉
-    auto *cmbIed = ui->tab_simu_61850->findChild<QComboBox *>("cmb_simu61850_ied");
+    auto *cmbIed = ui->cmb_61850_ied;
     if (cmbIed) {
         cmbIed->blockSignals(true);
         QString prev = cmbIed->currentText();
@@ -1734,7 +1518,7 @@ void MainWindow::populateIedTree()
     }
 
     // 更新 FC 过滤下拉
-    auto *cmbFc = ui->tab_simu_61850->findChild<QComboBox *>("cmb_simu61850_fc");
+    auto *cmbFc = ui->cmb_61850_fc;
     if (cmbFc) {
         cmbFc->blockSignals(true);
         QString prev = cmbFc->currentText();
@@ -1751,27 +1535,29 @@ void MainWindow::populateIedTree()
 // ================= 61850 UI 更新 =================
 void MainWindow::updateSimu61850StatusBar()
 {
-    if (!m_61850StatusLbl || !m_61850Server) return;
+    auto *lbl = ui->lbl_61850_status;
+    if (!lbl || !m_61850Server) return;
 
     switch (m_61850Server->state()) {
     case Iec61850Server::Running:
-        m_61850StatusLbl->setText("● 运行中");
-        m_61850StatusLbl->setStyleSheet("color: green; font-weight: bold;");
+        lbl->setText("● 运行中");
+        lbl->setStyleSheet("color: green; font-weight: bold;");
         break;
     case Iec61850Server::Starting:
-        m_61850StatusLbl->setText("● 启动中...");
-        m_61850StatusLbl->setStyleSheet("color: orange; font-weight: bold;");
+        lbl->setText("● 启动中...");
+        lbl->setStyleSheet("color: orange; font-weight: bold;");
         break;
     case Iec61850Server::Stopped:
-        m_61850StatusLbl->setText("● 已停止");
-        m_61850StatusLbl->setStyleSheet("color: red; font-weight: bold;");
+        lbl->setText("● 已停止");
+        lbl->setStyleSheet("color: red; font-weight: bold;");
         break;
     }
 }
 
 void MainWindow::updateSimu61850StatsBar()
 {
-    if (!m_61850StatsLbl || !m_61850Server) return;
+    auto *lbl = ui->lbl_61850_stats;
+    if (!lbl || !m_61850Server) return;
 
     QString scdFile = "---";
     int projectId = DBManager::instance().isProjectOpen()
@@ -1790,18 +1576,22 @@ void MainWindow::updateSimu61850StatsBar()
         .arg(m_61850Server->clientCount())
         .arg(m_61850Server->reportCount())
         .arg(m_61850Server->gooseCount());
-    m_61850StatsLbl->setText(stats);
+    lbl->setText(stats);
 }
 
 void MainWindow::loadSimu61850Events(const QString &event)
 {
-    auto *lw = ui->tab_simu_61850->findChild<QListWidget *>("lw_simu61850_events");
+    auto *lw = ui->lw_61850_events;
     if (!lw) return;
     QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
     lw->addItem(QString("[%1] %2").arg(timestamp, event));
-    // 事件列表上限1000条
-    while (lw->count() > 1000)
-        delete lw->takeItem(0);
+    // 事件列表上限1000条，批量清理
+    if (lw->count() > 1000) {
+        lw->blockSignals(true);
+        while (lw->count() > 900)
+            delete lw->takeItem(0);
+        lw->blockSignals(false);
+    }
     lw->scrollToBottom();
 }
 
@@ -1831,7 +1621,10 @@ void MainWindow::onSimu61850Start()
 
     if (m_simu61850Model)
         m_61850Server->setPointModel(m_simu61850Model);
-    m_61850Server->startServer(ip, port);
+    if (!m_61850Server->startServer(ip, port)) {
+        QMessageBox::warning(this, "61850服务",
+            "61850服务启动失败，请检查IP和端口配置！");
+    }
     updateSimu61850StatusBar();
     updateSimu61850StatsBar();
 }
@@ -1885,15 +1678,56 @@ void MainWindow::onSimu61850TableDoubleClicked(const QModelIndex &index)
     }
 }
 
+void MainWindow::onSimu61850TableContextMenu(const QPoint &pos)
+{
+    if (!m_simu61850Model) return;
+
+    QModelIndex index = ui->tbv_61850->indexAt(pos);
+    if (!index.isValid()) return;
+
+    int row = m_simu61850Proxy->mapToSource(index).row();
+    const auto &pt = m_simu61850Model->pointAt(row);
+
+    QMenu menu(this);
+    QAction *actChange = nullptr;
+
+    if (pt.pointType == 1) {
+        // 遥信点 → 变位
+        actChange = menu.addAction(QString("变位  %1").arg(pt.reference));
+    } else if (pt.pointType == 2) {
+        // 遥测点 → 赋值
+        actChange = menu.addAction(QString("赋值  %1").arg(pt.reference));
+    }
+
+    if (!actChange) return;
+
+    QAction *selected = menu.exec(ui->tbv_61850->viewport()->mapToGlobal(pos));
+    if (!selected) return;
+
+    if (pt.pointType == 1) {
+        m_simu61850Model->toggleYX(row);
+        loadSimu61850Events(QString("变位 %1").arg(pt.reference));
+    } else if (pt.pointType == 2) {
+        bool ok;
+        double val = QInputDialog::getDouble(this, "遥测赋值",
+            QString("Reference: %1\n当前值: %2").arg(pt.reference)
+            .arg(pt.currentValue.toDouble()),
+            pt.currentValue.toDouble(), -100000, 100000, 2, &ok);
+        if (ok) {
+            m_simu61850Model->setYCSimValue(row, val);
+            loadSimu61850Events(QString("遥测 %1 = %2").arg(pt.reference).arg(val));
+        }
+    }
+}
+
 void MainWindow::onSimu61850FilterChanged()
 {
     if (!m_simu61850Proxy) return;
 
-    auto *tab = ui->tab_simu_61850;
-    auto *leSearch = tab->findChild<QLineEdit *>("le_simu61850_search");
-    auto *cmbType = tab->findChild<QComboBox *>("cmb_simu61850_type");
-    auto *cmbIed = tab->findChild<QComboBox *>("cmb_simu61850_ied");
-    auto *cmbFc = tab->findChild<QComboBox *>("cmb_simu61850_fc");
+    auto *leSearch = ui->le_61850_search;
+    auto *cmbType = ui->cmb_61850_type;
+    auto *cmbIed = ui->cmb_61850_ied;
+    auto *cmbFc = ui->cmb_61850_fc;
 
     if (leSearch) m_simu61850Proxy->setSearchText(leSearch->text());
 
@@ -1912,7 +1746,7 @@ void MainWindow::onSimu61850FilterChanged()
 
 void MainWindow::onSimu61850ClearEvents()
 {
-    auto *lw = ui->tab_simu_61850->findChild<QListWidget *>("lw_simu61850_events");
+    auto *lw = ui->lw_61850_events;
     if (lw) lw->clear();
 }
 
@@ -1920,16 +1754,16 @@ void MainWindow::onSimu61850IedClicked(const QModelIndex &index)
 {
     if (!m_61850IedModel || !m_simu61850Proxy) return;
 
-    QString iedName;
-    if (auto *item = m_61850IedModel->itemFromIndex(index))
-        iedName = item->text();
+    // 始终取第0列（IED名称），避免点击"状态"列时误取
+    QModelIndex nameIndex = m_61850IedModel->index(index.row(), 0);
+    QString iedName = m_61850IedModel->data(nameIndex, Qt::DisplayRole).toString();
     if (iedName.isEmpty()) return;
 
     // 过滤该 IED 的点
     m_simu61850Proxy->setIEDFilter(iedName);
 
     // 更新 IED 下拉
-    auto *cmbIed = ui->tab_simu_61850->findChild<QComboBox *>("cmb_simu61850_ied");
+    auto *cmbIed = ui->cmb_61850_ied;
     if (cmbIed) {
         int idx = cmbIed->findText(iedName);
         if (idx >= 0) cmbIed->setCurrentIndex(idx);
@@ -1964,7 +1798,6 @@ void MainWindow::onSimu61850ReportSent(const QString &ied, const QString &ref)
 void MainWindow::onSimu61850PointChanged(const QString &ied, const QString &ref,
                                          const QVariant &value, quint8 quality)
 {
-    Q_UNUSED(quality);
     if (m_61850Server && m_61850Server->isRunning()) {
         m_61850Server->onDataChanged(ied, ref, value, quality);
     }
@@ -1981,24 +1814,30 @@ void MainWindow::onSimu61850PointChanged(const QString &ied, const QString &ref,
 // ================= 自动模拟 =================
 void MainWindow::onSimu61850AutoStart()
 {
-    auto *tab = ui->tab_simu_61850;
-    auto *rbPeriodic = tab->findChild<QRadioButton *>("rb_simu61850_periodic");
-    auto *rbRandom = tab->findChild<QRadioButton *>("rb_simu61850_random");
-    auto *rbSine = tab->findChild<QRadioButton *>("rb_simu61850_sine");
-    auto *lePeriod = tab->findChild<QLineEdit *>("le_simu61850_period");
-    auto *leStep = tab->findChild<QLineEdit *>("le_simu61850_step");
-    auto *leMin = tab->findChild<QLineEdit *>("le_simu61850_min");
-    auto *leMax = tab->findChild<QLineEdit *>("le_simu61850_max");
+    auto *rbPeriodic = ui->rb_61850_periodic;
+    auto *rbRandom = ui->rb_61850_random;
+    auto *rbSine = ui->rb_61850_sine;
+    auto *lePeriod = ui->le_61850_period;
+    auto *leStep = ui->le_61850_step;
+    auto *leMin = ui->le_61850_min;
+    auto *leMax = ui->le_61850_max;
 
     if (!m_simu61850Model || !m_simu61850Proxy) return;
+
+    // 检查服务是否运行
+    if (!m_61850Server || !m_61850Server->isRunning()) {
+        QMessageBox::information(this, "自动模拟", "请先启动61850服务！");
+        return;
+    }
+
     bool autoMode = (rbPeriodic && rbPeriodic->isChecked()) ||
                     (rbRandom && rbRandom->isChecked()) ||
                     (rbSine && rbSine->isChecked());
     if (!autoMode) return;
 
     // 获取当前选中的行
-    auto *tableView = tab->findChild<QTableView *>("tbv_simu61850");
-    if (!tableView) return;
+    auto *tableView = ui->tbv_61850;
+    if (!tableView || !tableView->selectionModel()) return;
     QModelIndexList sel = tableView->selectionModel()->selectedRows();
     if (sel.isEmpty()) {
         QMessageBox::information(this, "自动模拟", "请先在表格中选择一个遥测点！");
@@ -2014,12 +1853,17 @@ void MainWindow::onSimu61850AutoStart()
 
     m_61850AutoRow = sourceRow;
     m_61850AutoTick = 0;
-    if (leStep) m_61850AutoStep = leStep->text().toDouble();
-    if (leMin) m_61850AutoMin = leMin->text().toDouble();
-    if (leMax) m_61850AutoMax = leMax->text().toDouble();
+
+    // 校验参数，防止空字符串或非法值
+    m_61850AutoStep = (leStep && !leStep->text().isEmpty()) ? leStep->text().toDouble() : 1.0;
+    m_61850AutoMin  = (leMin  && !leMin->text().isEmpty())  ? leMin->text().toDouble()  : 0.0;
+    m_61850AutoMax  = (leMax  && !leMax->text().isEmpty())  ? leMax->text().toDouble()  : 300.0;
+    if (m_61850AutoMin >= m_61850AutoMax) m_61850AutoMax = m_61850AutoMin + 1.0;
+    if (qFuzzyIsNull(m_61850AutoStep)) m_61850AutoStep = 1.0;
 
     int period = 1000;
-    if (lePeriod) period = lePeriod->text().toInt();
+    if (lePeriod && !lePeriod->text().isEmpty()) period = lePeriod->text().toInt();
+    if (period <= 0) period = 1000;
     m_61850AutoTimer->setInterval(period);
     m_61850AutoTimer->start();
 
@@ -2028,7 +1872,8 @@ void MainWindow::onSimu61850AutoStart()
 
 void MainWindow::onSimu61850AutoStop()
 {
-    m_61850AutoTimer->stop();
+    if (m_61850AutoTimer && m_61850AutoTimer->isActive())
+        m_61850AutoTimer->stop();
     m_61850AutoRow = -1;
     m_61850AutoTick = 0;
     loadSimu61850Events("停止自动模拟");
@@ -2038,9 +1883,15 @@ void MainWindow::onSimu61850AutoTick()
 {
     if (m_61850AutoRow < 0 || !m_simu61850Model) return;
 
-    auto *tab = ui->tab_simu_61850;
-    auto *rbRandom = tab->findChild<QRadioButton *>("rb_simu61850_random");
-    auto *rbSine = tab->findChild<QRadioButton *>("rb_simu61850_sine");
+    // 校验行号有效性
+    if (m_61850AutoRow >= m_simu61850Model->pointCount()) {
+        m_61850AutoTimer->stop();
+        m_61850AutoRow = -1;
+        return;
+    }
+
+    auto *rbRandom = ui->rb_61850_random;
+    auto *rbSine = ui->rb_61850_sine;
 
     double cur = m_simu61850Model->pointAt(m_61850AutoRow).currentValue.toDouble();
     double next = cur;
@@ -2769,6 +2620,12 @@ void MainWindow::slot_test_104_connection()
         return;
     }
 
+    // 防止重复点击：测试期间禁用按钮
+    ui->btn_conntest_104->setEnabled(false);
+
+    // 重置测试标志
+    m_104TestPassed = false;
+
     // 关闭上次未完成的连接
     if (m_testSocket->state() != QAbstractSocket::UnconnectedState) {
         m_testSocket->abort();
@@ -2783,22 +2640,38 @@ void MainWindow::slot_test_104_connection()
 void MainWindow::onTestConnectionConnected()
 {
     m_testTimeoutTimer->stop();
+
+    // 标记测试已通过，防止后续 errorOccurred 误弹失败弹窗
+    m_104TestPassed = true;
+
+    // 恢复按钮状态
+    ui->btn_conntest_104->setEnabled(true);
+
     QString remoteIp = ui->le_104_remote_ip->text().trimmed();
     int remotePort = ui->le_104_remote_port->text().trimmed().toInt();
-
-    m_104Connected = true;
-    updateConnStatus104("已连接");
-
     QMessageBox::information(this, "测试连接",
         QString("104连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+
+    // 测试完成，断开 socket（测试探针不保持长连接），避免后续 disconnected 信号误将状态翻为"未连接"
+    m_104Connected = false;
+    m_testSocket->disconnectFromHost();
+    updateConnStatus104("未连接");
 }
 
 void MainWindow::onTestConnectionError(QAbstractSocket::SocketError error)
 {
     Q_UNUSED(error);
     m_testTimeoutTimer->stop();
+
+    // 如果测试已通过，忽略连接建立后的后续错误（如连接被重置）
+    if (m_104TestPassed)
+        return;
+
     m_104Connected = false;
     updateConnStatus104("未连接");
+
+    // 恢复按钮状态
+    ui->btn_conntest_104->setEnabled(true);
 
     QMessageBox::critical(this, "测试连接",
         QString("104连接测试失败！\n原因: %1").arg(m_testSocket->errorString()));
@@ -2808,7 +2681,15 @@ void MainWindow::onTestConnectionTimeout()
 {
     m_testSocket->abort();
     m_104Connected = false;
+
+    // 如果测试已通过（极少情况），忽略超时
+    if (m_104TestPassed)
+        return;
+
     updateConnStatus104("未连接");
+
+    // 恢复按钮状态
+    ui->btn_conntest_104->setEnabled(true);
 
     QMessageBox::critical(this, "测试连接", "104连接测试超时！");
 }
@@ -2851,6 +2732,12 @@ void MainWindow::slot_test_backend_connection()
         return;
     }
 
+    // 防止重复点击：测试期间禁用按钮
+    ui->btn_conntest_backend->setEnabled(false);
+
+    // 重置测试标志
+    m_backendTestPassed = false;
+
     if (m_backendTestSocket->state() != QAbstractSocket::UnconnectedState)
         m_backendTestSocket->abort();
     m_backendTestTimer->stop();
@@ -2863,21 +2750,37 @@ void MainWindow::slot_test_backend_connection()
 void MainWindow::onBackendTestConnected()
 {
     m_backendTestTimer->stop();
+
+    // 标记测试已通过，防止后续 errorOccurred 误弹失败弹窗
+    m_backendTestPassed = true;
+
+    // 恢复按钮状态
+    ui->btn_conntest_backend->setEnabled(true);
+
     QString remoteIp   = ui->le_backend_remoteip->text().trimmed();
     int    remotePort  = ui->le_backend_remoteport->text().trimmed().toInt();
-
-    m_backendConnected = true;
-    updateConnStatusBackend("已连接");
-
     QMessageBox::information(this, "测试连接",
         QString("后台连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+
+    // 测试完成，断开 socket（测试探针不保持长连接）
+    m_backendConnected = false;
+    m_backendTestSocket->disconnectFromHost();
+    updateConnStatusBackend("未连接");
 }
 
 void MainWindow::onBackendTestError(QAbstractSocket::SocketError)
 {
     m_backendTestTimer->stop();
+
+    // 如果测试已通过，忽略连接建立后的后续错误
+    if (m_backendTestPassed)
+        return;
+
     m_backendConnected = false;
     updateConnStatusBackend("未连接");
+
+    // 恢复按钮状态
+    ui->btn_conntest_backend->setEnabled(true);
 
     QMessageBox::critical(this, "测试连接",
         QString("后台连接测试失败！\n原因: %1").arg(m_backendTestSocket->errorString()));
@@ -2887,7 +2790,15 @@ void MainWindow::onBackendTestTimeout()
 {
     m_backendTestSocket->abort();
     m_backendConnected = false;
+
+    // 如果测试已通过，忽略超时
+    if (m_backendTestPassed)
+        return;
+
     updateConnStatusBackend("未连接");
+
+    // 恢复按钮状态
+    ui->btn_conntest_backend->setEnabled(true);
 
     QMessageBox::critical(this, "测试连接", "后台连接测试超时！");
 }
@@ -2941,27 +2852,186 @@ void MainWindow::slot_set_104_net()
     }
 
     WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
-    bool success = false;
-    QString errorMsg;
+
     if (geteuid() != 0) {
-        QMessageBox::warning(this, "权限不足",
-            "当前用户没有管理员权限，无法应用网络设置。\n\n配置已保存到本地，可使用 sudo 运行本程序后再点击「应用配置」。");
+        // 提权前先检查 OS 是否支持
+        if (os.id != "kylin" && os.id != "kylin-v10" && os.id != "ubuntu" && os.id != "linx") {
+            QMessageBox::warning(this, "设置网络",
+                QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
+            return;
+        }
+
+        // 非 root → 写临时 JSON，通过 pkexec 提权执行
+        QJsonObject obj;
+        obj["netcard"] = netcard;
+        obj["ip"]      = ip;
+        obj["mask"]    = mask;
+        obj["gateway"] = gateway;
+        obj["osId"]    = os.id;
+
+        QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                          + "/pmg_net104.json";
+        QFile f(tmpFile);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(QJsonDocument(obj).toJson());
+            f.close();
+        }
+
+        QString appPath = QCoreApplication::applicationFilePath();
+        if (!QProcess::startDetached("pkexec", {appPath, "--apply-net-104", tmpFile})) {
+            QMessageBox::warning(this, "权限不足",
+                "无法通过 pkexec 提权，请使用 sudo 运行本程序后重试。");
+            return;
+        }
+        QMessageBox::information(this, "设置网络",
+            "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
         return;
     }
-    if (os.id == "kylin" || os.id == "kylin-v10") {
-        success = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
+
+    if (os.id == "kylin") {
+        QString errorMsg;
+        bool ok = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
+        if (ok) {
+            QMessageBox::information(this, "设置网络", "网络设置成功！");
+            this->slot_104_netcard_changed(netcard);
+            m_104Connected = false;
+            updateConnStatus104("网卡就绪");
+        } else {
+            QMessageBox::critical(this, "设置网络", "网络设置失败！\n原因: " + errorMsg);
+        }
+    } else if (os.id == "ubuntu") {
+        bool ok = WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway);
+        if (ok) {
+            QMessageBox::information(this, "设置网络", "网络设置成功！");
+            this->slot_104_netcard_changed(netcard);
+            m_104Connected = false;
+            updateConnStatus104("网卡就绪");
+        } else {
+            QMessageBox::critical(this, "设置网络", "网络设置失败！");
+        }
+    } else if (os.id == "Linx") {
+        bool ok = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
+        if (ok) {
+            QMessageBox::information(this, "设置网络", "网络设置成功！");
+            this->slot_104_netcard_changed(netcard);
+            m_104Connected = false;
+            updateConnStatus104("网卡就绪");
+        } else {
+            QMessageBox::critical(this, "设置网络", "网络设置失败！");
+        }
     } else {
-        success = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
+        QMessageBox::warning(this, "设置网络",
+            QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
+    }
+}
+
+void MainWindow::slot_set_backend_net()
+{
+    QString netcard = ui->cmb_backend_netcard->currentText();
+    QString ip = ui->le_backend_ip->text().trimmed();
+    QString mask = ui->le_backend_mask->text().trimmed();
+    QString gateway = ui->le_backend_gateway->text().trimmed();
+
+    if (netcard.isEmpty()) {
+        QMessageBox::warning(this, "设置网络", "请选择要设置的网卡！");
+        return;
+    }
+    if (ip.isEmpty() || !ui->le_backend_ip->hasAcceptableInput()) {
+        ui->le_backend_ip->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "后台本机IP地址不合法！");
+        return;
+    }
+    if (mask.isEmpty() || !ui->le_backend_mask->hasAcceptableInput()) {
+        ui->le_backend_mask->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "后台子网掩码不合法！");
+        return;
+    }
+    if (!gateway.isEmpty() && !ui->le_backend_gateway->hasAcceptableInput()) {
+        ui->le_backend_gateway->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "设置网络", "后台网关地址不合法！");
+        return;
     }
 
-    if (success) {
-        QMessageBox::information(this, "设置网络", "网络设置成功！");
-        this->slot_104_netcard_changed(netcard);
-        // 应用后重置连接状态，需重新测试连接
-        m_104Connected = false;
-        updateConnStatus104("网卡就绪");
+    QString msg = QString("确定要设置网卡 %1 的后台网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard).arg(ip).arg(mask);
+    if (!gateway.isEmpty()) {
+        msg += "\n网关: " + gateway;
+    }
+
+    if (QMessageBox::question(this, "设置网络", msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+
+    if (geteuid() != 0) {
+        // 提权前先检查 OS 是否支持
+        if (os.id != "kylin" && os.id != "kylin-v10" && os.id != "ubuntu" && os.id != "linx") {
+            QMessageBox::warning(this, "设置网络",
+                QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
+            return;
+        }
+
+        // 非 root → 写临时 JSON，通过 pkexec 提权执行
+        QJsonObject obj;
+        obj["netcard"] = netcard;
+        obj["ip"]      = ip;
+        obj["mask"]    = mask;
+        obj["gateway"] = gateway;
+        obj["osId"]    = os.id;
+
+        QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                          + "/pmg_netbackend.json";
+        QFile f(tmpFile);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(QJsonDocument(obj).toJson());
+            f.close();
+        }
+
+        QString appPath = QCoreApplication::applicationFilePath();
+        if (!QProcess::startDetached("pkexec", {appPath, "--apply-net-backend", tmpFile})) {
+            QMessageBox::warning(this, "权限不足",
+                "无法通过 pkexec 提权，请使用 sudo 运行本程序后重试。");
+            return;
+        }
+        QMessageBox::information(this, "设置网络",
+            "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
+        return;
+    }
+
+    if (os.id == "kylin" || os.id == "kylin-v10") {
+        QString errorMsg;
+        bool ok = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
+        if (ok) {
+            QMessageBox::information(this, "设置网络", "后台网络设置成功！");
+            this->slot_backend_netcard_changed(netcard);
+            m_backendConnected = false;
+            updateConnStatusBackend("网卡就绪");
+        } else {
+            QMessageBox::critical(this, "设置网络", "后台网络设置失败！\n原因: " + errorMsg);
+        }
+    } else if (os.id == "ubuntu") {
+        bool ok = WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway);
+        if (ok) {
+            QMessageBox::information(this, "设置网络", "后台网络设置成功！");
+            this->slot_backend_netcard_changed(netcard);
+            m_backendConnected = false;
+            updateConnStatusBackend("网卡就绪");
+        } else {
+            QMessageBox::critical(this, "设置网络", "后台网络设置失败！");
+        }
+    } else if (os.id == "linx") {
+        bool ok = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
+        if (ok) {
+            QMessageBox::information(this, "设置网络", "后台网络设置成功！");
+            this->slot_backend_netcard_changed(netcard);
+            m_backendConnected = false;
+            updateConnStatusBackend("网卡就绪");
+        } else {
+            QMessageBox::critical(this, "设置网络", "后台网络设置失败！");
+        }
     } else {
-        QMessageBox::critical(this, "设置网络", "网络设置失败！" + (errorMsg.isEmpty() ? "" : ("\n原因: " + errorMsg)));
+        QMessageBox::warning(this, "设置网络",
+            QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
     }
 }
 
@@ -3013,7 +3083,9 @@ void MainWindow::closeCurrentProject()
     m_coherenceSuspectCount = 0;
     m_coherenceDiffCount = 0;
 
-    // 清空 A网模拟点表
+    // 清空 A网模拟点表，断开104连接
+    if (m_104Client) m_104Client->disconnect();
+    if (m_104OnlineTimer) m_104OnlineTimer->stop();
     if (m_simu104Model)
         m_simu104Model->loadFromDB(0);
 
@@ -3023,6 +3095,10 @@ void MainWindow::closeCurrentProject()
     if (m_61850Server) m_61850Server->stopServer();
     if (m_simu61850Model) m_simu61850Model->loadFromDB(0);
     if (m_61850IedModel) m_61850IedModel->clear();
+    // 清空 IED/FC 过滤下拉
+    if (ui->cmb_61850_ied) { ui->cmb_61850_ied->blockSignals(true); ui->cmb_61850_ied->clear(); ui->cmb_61850_ied->addItem("全部"); ui->cmb_61850_ied->blockSignals(false); }
+    if (ui->cmb_61850_fc) { ui->cmb_61850_fc->blockSignals(true); ui->cmb_61850_fc->clear(); ui->cmb_61850_fc->addItem("全部"); ui->cmb_61850_fc->blockSignals(false); }
+    if (ui->cmb_61850_type) { ui->cmb_61850_type->blockSignals(true); ui->cmb_61850_type->clear(); ui->cmb_61850_type->addItems({"全部", "遥信", "遥测"}); ui->cmb_61850_type->blockSignals(false); }
 
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");
@@ -3205,6 +3281,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     // 加载 A网模拟点表
     if (m_simu104Model && m_currentProjectId > 0)
         m_simu104Model->loadFromDB(m_currentProjectId);
+
+    // 加载 B网61850模拟点表 + IED树
+    if (m_simu61850Model && m_currentProjectId > 0) {
+        m_simu61850Model->loadFromDB(m_currentProjectId);
+        populateIedTree();
+        onSimu61850FilterChanged();
+    }
 
     // 若有文件丢失，弹窗提示
     if (!missingFiles.isEmpty()) {
@@ -3539,7 +3622,8 @@ void MainWindow::saveCurrentChannel104Config(int projectId, int channelIndex)
     cfg.remoteIp   = ui->le_104_remote_ip->text().trimmed();
     cfg.remotePort = ui->le_104_remote_port->text().trimmed().toInt();
     cfg.asdu       = ui->le_104_asdu->text().trimmed().toInt();
-    cfg.timeout    = ui->le_104_timeout->text().trimmed().toInt();
+    int timeout    = ui->le_104_timeout->text().trimmed().toInt();
+    cfg.timeout    = (timeout > 0) ? timeout : 3000;
     DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg);
 }
 
@@ -3597,6 +3681,17 @@ void MainWindow::loadChannelBackendConfigToUI(int projectId, int channelIndex)
     ui->le_backend_remoteip->setText(cfg.remoteIp);
     ui->le_backend_remoteport->setText(QString::number(cfg.remotePort));
     ui->le_backend_timeout->setText(QString::number(cfg.timeout));
+
+    // 刷新连接状态标签（切换通道后需重置为未连接）
+    if (!m_backendConnected)
+        updateConnStatusBackend("未连接");
+
+    // 刷新网卡状态
+    if (!cfg.netcard.isEmpty()) {
+        bool isUp = WISCOM::NETWORK::isNetcardUp(cfg.netcard);
+        if (!isUp)
+            updateConnStatusBackend("网卡未就绪");
+    }
 }
 
 void MainWindow::loadProtocol61850ConfigToUI(int projectId)
@@ -3680,6 +3775,13 @@ QString MainWindow::saveSection104(int projectId)
     if (!validateNotEmpty(ui->le_104_remote_port, "远动端口号")) return "远动端口号未填写";
     if (!validateNotEmpty(ui->le_104_asdu, "ASDU地址")) return "ASDU地址未填写";
     if (!validateNotEmpty(ui->le_104_timeout, "超时时间")) return "超时时间未填写";
+    // gateway非空时校验合法性
+    if (!ui->le_104_gateway->text().trimmed().isEmpty() && !ui->le_104_gateway->hasAcceptableInput()) {
+        ui->le_104_gateway->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "保存配置", "网关地址格式不合法！");
+        ui->le_104_gateway->setFocus();
+        return "网关地址格式不合法";
+    }
 
     Channel104Config cfg104;
     cfg104.netcard    = ui->cmb_104_netcard->currentText();
@@ -3700,6 +3802,9 @@ QString MainWindow::saveSection61850(int projectId)
     if (!validateNotEmpty(ui->le_61850_port, "61850端口号")) return "61850端口号未填写";
 
     Protocol61850Config cfg61850;
+    // 先加载已有配置，保留无UI控件的字段（timesync/subnet）
+    if (DBManager::instance().isProjectOpen())
+        cfg61850 = DBManager::instance().loadProtocol61850Config(projectId);
     cfg61850.version      = ui->cmb_61850_version->currentText();
     cfg61850.mmsPort      = ui->le_61850_port->text().trimmed().toInt();
     cfg61850.gooseEnabled = ui->chk_b_goose->isChecked();
@@ -3708,8 +3813,9 @@ QString MainWindow::saveSection61850(int projectId)
     cfg61850.netcard      = ui->cmb_61850_netcard->currentText();
     for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
         auto *chkItem = ui->tableWidget_ied->item(r, 0);
-        if (chkItem && chkItem->checkState() == Qt::Checked)
-            cfg61850.selectedIeds.append(ui->tableWidget_ied->item(r, 1)->text());
+        auto *nameItem = ui->tableWidget_ied->item(r, 1);
+        if (chkItem && chkItem->checkState() == Qt::Checked && nameItem)
+            cfg61850.selectedIeds.append(nameItem->text());
     }
     if (!DBManager::instance().saveProtocol61850Config(projectId, cfg61850))
         return "数据库写入失败";
@@ -3718,8 +3824,24 @@ QString MainWindow::saveSection61850(int projectId)
 
 QString MainWindow::saveSectionBackend(int projectId)
 {
+    if (!validateNotEmpty(ui->le_backend_ip, "本机IP地址")) return "本机IP地址未填写";
+    if (!validateNotEmpty(ui->le_backend_mask, "子网掩码")) return "子网掩码未填写";
     if (!validateNotEmpty(ui->le_backend_remoteip, "后台IP地址")) return "后台IP地址未填写";
     if (!validateNotEmpty(ui->le_backend_remoteport, "后台端口号")) return "后台端口号未填写";
+    if (!validateNotEmpty(ui->le_backend_timeout, "超时时间")) return "超时时间未填写";
+    // 非空字段校验合法性
+    if (!ui->le_backend_ip->text().trimmed().isEmpty() && !ui->le_backend_ip->hasAcceptableInput()) {
+        ui->le_backend_ip->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "保存配置", "本机IP地址格式不合法！");
+        ui->le_backend_ip->setFocus();
+        return "本机IP地址格式不合法";
+    }
+    if (!ui->le_backend_gateway->text().trimmed().isEmpty() && !ui->le_backend_gateway->hasAcceptableInput()) {
+        ui->le_backend_gateway->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(this, "保存配置", "网关地址格式不合法！");
+        ui->le_backend_gateway->setFocus();
+        return "网关地址格式不合法";
+    }
 
     this->saveCurrentChannelBackendConfig(projectId, m_currentBackendChannelIndex);
     return {};

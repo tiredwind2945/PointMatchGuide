@@ -73,6 +73,7 @@ private slots:
     void onTestConnectionError(QAbstractSocket::SocketError error);
     void onTestConnectionTimeout();
     void slot_set_104_net();
+    void slot_set_backend_net();
     void slot_backend_netcard_changed(const QString &netcard);
     void slot_test_backend_connection();
     void onBackendTestConnected();
@@ -113,10 +114,11 @@ private:
     QTcpSocket *m_testSocket = nullptr;
     QTimer *m_testTimeoutTimer = nullptr;
     bool m_104Connected = false;
+    bool m_104TestPassed = false;
     QTcpSocket *m_backendTestSocket = nullptr;
     QTimer *m_backendTestTimer = nullptr;
     bool m_backendConnected = false;
-    SimuTableModel *m_simu61850TableModel = nullptr;
+    bool m_backendTestPassed = false;
     QList<QStandardItem*> m_importedIedItems;
     QVector<IEDInfo> m_parsedIedData;
     QString m_currentProjectDir;
@@ -192,13 +194,10 @@ private:
     double m_61850AutoMin = 0.0;
     double m_61850AutoMax = 300.0;
 
-    // 61850 UI 组件（程序创建）
-    QTreeView *m_61850IedTree = nullptr;
+    // 61850 UI 组件（模型由代码创建，视图在 UI 文件中）
     QStandardItemModel *m_61850IedModel = nullptr;
-    QLabel *m_61850StatusLbl = nullptr;
-    QLabel *m_61850StatsLbl = nullptr;
 
-    void buildSimu61850UI();
+    void connectSimu61850Signals();
     void updateSimu61850StatusBar();
     void updateSimu61850StatsBar();
     void loadSimu61850Events(const QString &event);
@@ -210,6 +209,7 @@ private slots:
     void onSimu61850Stop();
     void onSimu61850ReloadSCD();
     void onSimu61850TableDoubleClicked(const QModelIndex &index);
+    void onSimu61850TableContextMenu(const QPoint &pos);
     void onSimu61850FilterChanged();
     void onSimu61850ClearEvents();
     void onSimu61850IedClicked(const QModelIndex &index);

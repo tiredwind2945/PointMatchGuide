@@ -2,6 +2,7 @@
 #include "projectmanagerdialog.h"
 #include "logindialog.h"
 #include "dbmanager.h"
+#include "include/network_helper.h"
 
 #include <QApplication>
 #include <QDir>
@@ -11,9 +12,51 @@
 #include <QStandardPaths>
 #include <QDateTime>
 #include <QDebug>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+// 通过 pkexec 提权执行网络设置后，由该函数读取临时文件并实际调用系统接口
+static bool applyNetConfigFromJson(const QString &jsonPath)
+{
+    QFile f(jsonPath);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    f.close();
+    QFile::remove(jsonPath);
+    if (!doc.isObject())
+        return false;
+
+    QJsonObject obj = doc.object();
+    QString netcard = obj.value("netcard").toString();
+    QString ip      = obj.value("ip").toString();
+    QString mask    = obj.value("mask").toString();
+    QString gateway = obj.value("gateway").toString();
+    QString osId    = obj.value("osId").toString();
+
+    if (osId == "kylin" || osId == "kylin-v10") {
+        QString errMsg;
+        return WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errMsg) ? 0 : 1;
+    } else if (osId == "ubuntu") {
+        return WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway) ? 0 : 1;
+    } else if (osId == "linx") {
+        return WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway) ? 0 : 1;
+    }
+    return 1;
+}
 
 int main(int argc, char *argv[])
 {
+    // ---- pkexec 提权处理：网络设置（无窗口，静默执行后退出）----
+    if (argc >= 3) {
+        QString arg1 = QString::fromLocal8Bit(argv[1]);
+        if (arg1 == "--apply-net-104" || arg1 == "--apply-net-backend") {
+            QCoreApplication a(argc, argv);
+            bool ok = applyNetConfigFromJson(QString::fromLocal8Bit(argv[2]));
+            return ok ? 0 : 1;
+        }
+    }
+
     // 防止在有些系统上高分屏下界面太小
 #if QT_VERSION >= QT_VERSION_CHECK(5, 6, 0)
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
