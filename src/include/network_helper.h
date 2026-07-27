@@ -12,6 +12,7 @@
 #include <thread>
 #include <chrono>
 #include <QRegularExpression>
+#include <QDateTime>
 
 namespace WISCOM::NETWORK
 {
@@ -461,7 +462,19 @@ namespace WISCOM::NETWORK
     }
 
 
-    // Ubuntu 20.04 网络设置 --------------------------------------------------------------
+    // Ubuntu 网络设置（支持 20.04+，含 netplan）----------------------------------------------
+    inline QStringList findNetplanFiles() {
+        QDir dir("/etc/netplan");
+        QStringList filters;
+        filters << "*.yaml" << "*.yml";
+        QStringList files = dir.entryList(filters, QDir::Files, QDir::Name);
+        // 按名称排序，优先用第一个
+        QStringList result;
+        for (const auto &f : files)
+            result << dir.absoluteFilePath(f);
+        return result;
+    }
+
     inline bool setNetConfig_Ubuntu(const QString &netcard, const QString &ip, const QString &netmask, const QString &gateway) {
         // 1. 掩码转 CIDR
         int cidr = netmaskToCidr(netmask);
@@ -470,30 +483,50 @@ namespace WISCOM::NETWORK
             return false;
         }
 
-        // 2. netplan 文件路径（建议统一一个）
-        QString netplanFile = "/etc/netplan/01-netcfg.yaml";
+        // 2. 自动检测已有的 netplan 文件，不存在则用默认名称
+        QStringList existingFiles = findNetplanFiles();
+        QString netplanFile;
+        if (!existingFiles.isEmpty()) {
+            netplanFile = existingFiles.first();
+            qDebug() << "Using existing netplan file:" << netplanFile;
+        } else {
+            netplanFile = "/etc/netplan/01-netcfg.yaml";
+        }
 
-        // 3. 生成 YAML 内容
+        // 3. 生成 YAML 内容（用 routes 替代已弃用的 gateway4，兼容新版 netplan）
         QString content;
+        QString indent = "  ";
         content += "network:\n";
-        content += "  version: 2\n";
-        content += "  renderer: networkd\n";
-        content += "  ethernets:\n";
-        content += "    " + netcard + ":\n";
-        content += "      dhcp4: no\n";
-        content += "      addresses:\n";
-        content += "        - " + ip + "/" + QString::number(cidr) + "\n";
-        content += "      gateway4: " + gateway + "\n";
+        content += indent + "version: 2\n";
+        content += indent + "renderer: networkd\n";
+        content += indent + "ethernets:\n";
+        content += indent + indent + netcard + ":\n";
+        content += indent + indent + indent + "dhcp4: no\n";
+        content += indent + indent + indent + "addresses:\n";
+        content += indent + indent + indent + indent + "- " + ip + "/" + QString::number(cidr) + "\n";
+
+        if (!gateway.trimmed().isEmpty()) {
+            // 新版 netplan 用 routes 语法
+            content += indent + indent + indent + "routes:\n";
+            content += indent + indent + indent + indent + "- to: default\n";
+            content += indent + indent + indent + indent + "  via: " + gateway.trimmed() + "\n";
+        }
+
+        // 可选：添加 DNS（为空时保留注释）
+        content += indent + indent + indent + "#nameservers:\n";
+        content += indent + indent + indent + "#  addresses: [8.8.8.8, 1.1.1.1]\n";
 
         // 4. 备份原文件
         if (QFile::exists(netplanFile)) {
-            QFile::copy(netplanFile, netplanFile + ".bak");
+            QString bakFile = netplanFile + ".bak." + QDateTime::currentDateTime().toString("yyyyMMddHHmmss");
+            QFile::copy(netplanFile, bakFile);
+            qDebug() << "Backed up" << netplanFile << "to" << bakFile;
         }
 
         // 5. 写入文件
         QFile file(netplanFile);
         if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            qWarning() << "Cannot open netplan file for writing";
+            qWarning() << "Cannot open netplan file for writing:" << netplanFile;
             return false;
         }
 
@@ -501,17 +534,22 @@ namespace WISCOM::NETWORK
         out << content;
         file.close();
 
-        // 6. 应用 netplan
+        // 6. 设置文件权限（netplan 要求 600）
+        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+
+        // 7. 应用 netplan
         QProcess proc;
         proc.start("netplan", QStringList() << "apply");
-        proc.waitForFinished();
+        proc.waitForFinished(30000);
 
         if (proc.exitCode() != 0) {
-            qWarning() << "Failed to apply netplan:" << proc.readAllStandardError().trimmed();
+            QString err = proc.readAllStandardError().trimmed();
+            qWarning() << "Failed to apply netplan:" << err;
+            // 尝试 netplan try（如有语法问题可回滚），但 apply 失败直接报错
             return false;
         }
 
-        qDebug() << "Netplan applied successfully with content:\n" << content;
+        qDebug() << "Netplan applied successfully with:\n" << content;
         return true;
     }
 }
