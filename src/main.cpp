@@ -14,6 +14,7 @@
 #include <QDebug>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 
 // 通过 pkexec 提权执行网络设置后，由该函数读取临时文件并实际调用系统接口
 static bool applyNetConfigFromJson(const QString &jsonPath)
@@ -45,6 +46,32 @@ static bool applyNetConfigFromJson(const QString &jsonPath)
     return 1;
 }
 
+// pkexec 提权：为 61850 网卡批量绑定 IED IP
+static bool applyIedIPsFromJson(const QString &jsonPath)
+{
+    QFile f(jsonPath);
+    if (!f.open(QIODevice::ReadOnly))
+        return false;
+    QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    f.close();
+    QFile::remove(jsonPath);
+    if (!doc.isObject())
+        return false;
+
+    QJsonObject obj = doc.object();
+    QString netcard = obj.value("netcard").toString();
+    QJsonArray ipArr = obj.value("iedIPs").toArray();
+    QStringList iedIPs;
+    for (const auto &v : ipArr)
+        iedIPs << v.toString();
+
+    QString errMsg;
+    bool ok = WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errMsg);
+    if (!ok)
+        qWarning() << "addIedIPs failed:" << errMsg;
+    return ok;
+}
+
 int main(int argc, char *argv[])
 {
     // ---- pkexec 提权处理：网络设置（无窗口，静默执行后退出）----
@@ -53,6 +80,11 @@ int main(int argc, char *argv[])
         if (arg1 == "--apply-net-104" || arg1 == "--apply-net-backend") {
             QCoreApplication a(argc, argv);
             bool ok = applyNetConfigFromJson(QString::fromLocal8Bit(argv[2]));
+            return ok ? 0 : 1;
+        }
+        if (arg1 == "--apply-net-61850") {
+            QCoreApplication a(argc, argv);
+            bool ok = applyIedIPsFromJson(QString::fromLocal8Bit(argv[2]));
             return ok ? 0 : 1;
         }
     }

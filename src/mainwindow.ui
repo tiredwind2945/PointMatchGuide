@@ -2515,7 +2515,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                  </size>
                 </property>
                 <property name="text">
-                 <string>保存配置</string>
+                 <string>应用配置</string>
                 </property>
                </widget>
               </item>
@@ -4236,8 +4236,8 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="rdogroup_backend"/>
+  <buttongroup name="rdogroup_104"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
  </buttongroups>
 </ui>

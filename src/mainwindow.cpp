@@ -819,7 +819,99 @@ void MainWindow::initPage3()
             QMessageBox::warning(this, "61850保存配置", "61850配置保存失败:\n" + err);
             return;
         }
-        QMessageBox::information(this, "61850保存配置", "61850配置已保存。");
+
+        // 收集选中 IED 的 IP 地址
+        QString netcard = ui->cmb_61850_netcard->currentText();
+        if (netcard.isEmpty()) {
+            QMessageBox::information(this, "61850保存配置", "61850配置已保存。（未选择网卡，跳过IP绑定）");
+            return;
+        }
+
+        QStringList iedIPs;
+        for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+            auto *chkItem = ui->tableWidget_ied->item(r, 0);
+            auto *ipItem  = ui->tableWidget_ied->item(r, 2);
+            if (chkItem && chkItem->checkState() == Qt::Checked && ipItem) {
+                QString ip = ipItem->text().trimmed();
+                if (!ip.isEmpty())
+                    iedIPs << ip;
+            }
+        }
+
+        if (iedIPs.isEmpty()) {
+            QMessageBox::information(this, "61850保存配置", "61850配置已保存。（无选中IED IP，跳过IP绑定）");
+            return;
+        }
+
+        WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+
+        if (geteuid() != 0) {
+            // 非 root → pkexec 提权
+            if (os.id != "ubuntu" && os.id != "kylin" && os.id != "kylin-v10" && os.id != "linx") {
+                QMessageBox::warning(this, "61850设置IP",
+                    QString("当前操作系统 (%1) 不支持自动设置IP。\n配置已保存，请手动绑定 IED IP。").arg(os.name));
+                return;
+            }
+
+            QJsonObject obj;
+            obj["netcard"] = netcard;
+            obj["osId"]    = os.id;
+            QJsonArray ipArr;
+            for (const auto &ip : iedIPs)
+                ipArr.append(ip);
+            obj["iedIPs"] = ipArr;
+
+            QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                              + "/pmg_net61850.json";
+            QFile f(tmpFile);
+            if (f.open(QIODevice::WriteOnly)) {
+                f.write(QJsonDocument(obj).toJson());
+                f.close();
+            }
+
+            QString appPath = QCoreApplication::applicationFilePath();
+            if (!QProcess::startDetached("pkexec", {appPath, "--apply-net-61850", tmpFile})) {
+                QMessageBox::warning(this, "权限不足",
+                    "无法通过 pkexec 提权，请使用 sudo 运行本程序后重试。\n配置已保存。");
+                return;
+            }
+            QMessageBox::information(this, "61850设置IP",
+                QString("61850配置已保存。\n正在为网卡 %1 绑定 %2 个 IED IP，请在认证窗口输入密码。")
+                    .arg(netcard).arg(iedIPs.size()));
+
+            // 轮询检查
+            auto *pollTimer = new QTimer(this);
+            pollTimer->setInterval(500);
+            int elapsed = 0;
+            connect(pollTimer, &QTimer::timeout, this, [this, pollTimer, netcard, iedIPs, elapsed]() mutable {
+                elapsed += 500;
+                // 检查第一个 IP 是否已绑定
+                if (!iedIPs.isEmpty() && WISCOM::NETWORK::ipExists(netcard, iedIPs.first())) {
+                    pollTimer->stop();
+                    pollTimer->deleteLater();
+                    QMessageBox::information(this, "61850设置IP",
+                        QString("已成功为网卡 %1 绑定 %2 个 IED IP。").arg(netcard).arg(iedIPs.size()));
+                } else if (elapsed >= 15000) {
+                    pollTimer->stop();
+                    pollTimer->deleteLater();
+                    QMessageBox::warning(this, "61850设置IP",
+                        "等待超时，IP 绑定可能未完成。\n请检查认证或手动设置。");
+                }
+            });
+            pollTimer->start();
+            return;
+        }
+
+        // root 直接执行
+        QString errorMsg;
+        bool ok = WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errorMsg);
+        if (ok) {
+            QMessageBox::information(this, "61850设置IP",
+                QString("61850配置已保存，已为网卡 %1 绑定 %2 个 IED IP。").arg(netcard).arg(iedIPs.size()));
+        } else {
+            QMessageBox::warning(this, "61850设置IP",
+                "61850配置已保存，但 IP 绑定失败：\n" + errorMsg);
+        }
     });
     connect(ui->btn_netconfig_backend, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {

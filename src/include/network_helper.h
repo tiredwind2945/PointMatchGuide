@@ -625,4 +625,78 @@ try_netplan:
         qDebug() << "Network configured successfully for" << netcard;
         return true;
     }
+
+    /// 为指定网卡批量添加 IED IP（61850 间隔层设备模拟）
+    inline bool addIedIPs(const QString &netcard, const QStringList &iedIPs, QString *errorMsg = nullptr) {
+        if (iedIPs.isEmpty()) return true;
+
+        // 查找网卡对应的 NetworkManager 连接名
+        QProcess listProc;
+        listProc.start("nmcli", {"-t", "-f", "NAME,DEVICE", "connection", "show"});
+        listProc.waitForFinished(5000);
+        QString connName;
+        QString listOut = QString::fromUtf8(listProc.readAllStandardOutput());
+        for (const QString &line : listOut.split('\n', Qt::SkipEmptyParts)) {
+            QStringList parts = line.split(':');
+            if (parts.size() >= 2 && parts.last().trimmed() == netcard) {
+                connName = parts.first().trimmed();
+                break;
+            }
+        }
+
+        if (connName.isEmpty()) {
+            // 创建新连接
+            connName = netcard + "-61850";
+            QProcess addProc;
+            addProc.start("nmcli", {"connection", "add", "type", "ethernet",
+                                     "con-name", connName, "ifname", netcard});
+            addProc.waitForFinished(5000);
+            if (addProc.exitCode() != 0) {
+                if (errorMsg) *errorMsg = addProc.readAllStandardError().trimmed();
+                return false;
+            }
+        }
+
+        // 先获取当前已有的 addresses
+        QProcess getProc;
+        getProc.start("nmcli", {"-t", "-f", "ipv4.addresses", "connection", "show", connName});
+        getProc.waitForFinished(5000);
+        QString existingAddrs = QString::fromUtf8(getProc.readAllStandardOutput()).trimmed();
+
+        // 合并：保留已有 addresses + 新增 IED IP
+        QStringList allAddrs;
+        if (!existingAddrs.isEmpty())
+            allAddrs << existingAddrs;
+
+        for (const QString &ip : iedIPs) {
+            QString trimmed = ip.trimmed();
+            if (trimmed.isEmpty()) continue;
+            // 如果 IP 已存在则跳过
+            if (allAddrs.contains(trimmed)) continue;
+            // 自动补 /24（如果没带掩码）
+            if (!trimmed.contains('/'))
+                trimmed += "/24";
+            allAddrs << trimmed;
+        }
+
+        if (allAddrs.isEmpty()) return true;
+
+        // 设置地址列表
+        QString addrStr = allAddrs.join(", ");
+        QProcess::execute("nmcli", {"connection", "modify", connName, "ipv4.addresses", addrStr});
+        QProcess::execute("nmcli", {"connection", "modify", connName, "ipv4.method", "manual"});
+
+        // 激活连接
+        QProcess upProc;
+        upProc.start("nmcli", {"connection", "up", connName});
+        upProc.waitForFinished(15000);
+
+        if (upProc.exitCode() != 0) {
+            if (errorMsg) *errorMsg = upProc.readAllStandardError().trimmed();
+            return false;
+        }
+
+        qDebug() << "Added IED IPs to" << netcard << ":" << allAddrs;
+        return true;
+    }
 }
