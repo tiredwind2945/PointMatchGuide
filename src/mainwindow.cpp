@@ -2886,23 +2886,27 @@ void MainWindow::slot_set_104_net()
         QMessageBox::information(this, "设置网络",
             "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
 
-        // 延迟检查 IP 是否设置成功
-        QTimer::singleShot(8000, this, [this, netcard, ip]() {
-            bool isUp = WISCOM::NETWORK::isNetcardUp(netcard);
-            bool ipOk = WISCOM::NETWORK::ipExists(netcard, ip);
-            if (ipOk) {
+        // 轮询检查 IP 是否设置成功（每500ms检查一次，最多等15秒）
+        auto *pollTimer = new QTimer(this);
+        pollTimer->setInterval(500);
+        int elapsed = 0;
+        connect(pollTimer, &QTimer::timeout, this, [this, pollTimer, netcard, ip, elapsed]() mutable {
+            elapsed += 500;
+            if (WISCOM::NETWORK::ipExists(netcard, ip)) {
+                pollTimer->stop();
+                pollTimer->deleteLater();
                 QMessageBox::information(this, "设置网络", "网络设置成功！");
                 slot_104_netcard_changed(netcard);
                 m_104Connected = false;
                 updateConnStatus104("网卡就绪");
-            } else if (isUp) {
+            } else if (elapsed >= 15000) {
+                pollTimer->stop();
+                pollTimer->deleteLater();
                 QMessageBox::warning(this, "设置网络",
-                    "网卡已就绪但 IP 地址未生效。\n请检查设置或手动确认。");
-            } else {
-                QMessageBox::warning(this, "设置网络",
-                    "网络设置可能未完成。\n请检查认证是否成功，或手动设置网卡。");
+                    "等待超时，网络设置可能未完成。\n请检查认证是否成功，或手动设置网卡。");
             }
         });
+        pollTimer->start();
         return;
     }
 
@@ -3014,19 +3018,27 @@ void MainWindow::slot_set_backend_net()
         QMessageBox::information(this, "设置网络",
             "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
 
-        // 延迟检查 IP 是否设置成功
-        QTimer::singleShot(8000, this, [this, netcard, ip]() {
-            bool ipOk = WISCOM::NETWORK::ipExists(netcard, ip);
-            if (ipOk) {
+        // 轮询检查 IP 是否设置成功
+        auto *pollTimer = new QTimer(this);
+        pollTimer->setInterval(500);
+        int elapsed = 0;
+        connect(pollTimer, &QTimer::timeout, this, [this, pollTimer, netcard, ip, elapsed]() mutable {
+            elapsed += 500;
+            if (WISCOM::NETWORK::ipExists(netcard, ip)) {
+                pollTimer->stop();
+                pollTimer->deleteLater();
                 QMessageBox::information(this, "设置网络", "后台网络设置成功！");
                 slot_backend_netcard_changed(netcard);
                 m_backendConnected = false;
                 updateConnStatusBackend("网卡就绪");
-            } else {
+            } else if (elapsed >= 15000) {
+                pollTimer->stop();
+                pollTimer->deleteLater();
                 QMessageBox::warning(this, "设置网络",
-                    "网络设置可能未完成。\n请检查认证是否成功，或手动设置网卡。");
+                    "等待超时，网络设置可能未完成。\n请检查认证是否成功，或手动设置网卡。");
             }
         });
+        pollTimer->start();
         return;
     }
 
