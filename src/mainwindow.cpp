@@ -1173,12 +1173,10 @@ void MainWindow::initPage4()
             this, &MainWindow::onSimu104LinkReset);
 
     // ===== 遥控按钮 =====
-    connect(ui->btn_simu104_rc_preset, &QPushButton::clicked,
+    connect(ui->btn_simu104_yk_preset, &QPushButton::clicked,
             this, &MainWindow::onSimu104RCPreset);
-    connect(ui->btn_simu104_rc_exec, &QPushButton::clicked,
+    connect(ui->btn_simu104_yk_exec, &QPushButton::clicked,
             this, &MainWindow::onSimu104RCExec);
-    connect(ui->btn_simu104_rc_cancel, &QPushButton::clicked,
-            this, &MainWindow::onSimu104RCCancel);
 
     // ===== 在线时间定时器（仅更新 stats bar） =====
     m_104OnlineTimer = new QTimer(this);
@@ -1254,26 +1252,38 @@ void MainWindow::onSimu104Reconnect()
 
 void MainWindow::onSimu104GI()
 {
-    if (m_104Client && m_104Client->isConnected())
-        m_104Client->sendGeneralInterrogation();
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::warning(this, "提示", "请先建立104连接");
+        return;
+    }
+    m_104Client->sendGeneralInterrogation();
 }
 
 void MainWindow::onSimu104TimeSync()
 {
-    if (m_104Client && m_104Client->isConnected())
-        m_104Client->sendClockSync();
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::warning(this, "提示", "请先建立104连接");
+        return;
+    }
+    m_104Client->sendClockSync();
 }
 
 void MainWindow::onSimu104TestFrame()
 {
-    if (m_104Client && m_104Client->isConnected())
-        m_104Client->sendTestFrame();
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::warning(this, "提示", "请先建立104连接");
+        return;
+    }
+    m_104Client->sendTestFrame();
 }
 
 void MainWindow::onSimu104LinkReset()
 {
-    if (m_104Client && m_104Client->isConnected())
-        m_104Client->sendLinkReset();
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::warning(this, "提示", "请先建立104连接");
+        return;
+    }
+    m_104Client->sendLinkReset();
 }
 
 void MainWindow::onSimu104RCPreset()
@@ -1283,9 +1293,9 @@ void MainWindow::onSimu104RCPreset()
         return;
     }
     bool ok = false;
-    int ioa = ui->le_simu104_rc_ioa->text().toInt(&ok);
-    if (!ok || ioa <= 0) {
-        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA");
+    int ioa = ui->le_simu104_yk_ioa->text().toInt(&ok);
+    if (!ok || ioa <= 0 || ioa > 65535) {
+        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA（1-65535）");
         return;
     }
     m_104Client->sendRemoteSelect(static_cast<quint16>(ioa));
@@ -1299,30 +1309,15 @@ void MainWindow::onSimu104RCExec()
         return;
     }
     bool ok = false;
-    int ioa = ui->le_simu104_rc_ioa->text().toInt(&ok);
-    if (!ok || ioa <= 0) {
-        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA");
+    int ioa = ui->le_simu104_yk_ioa->text().toInt(&ok);
+    if (!ok || ioa <= 0 || ioa > 65535) {
+        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA（1-65535）");
         return;
     }
     m_104Client->sendRemoteExecute(static_cast<quint16>(ioa));
     loadSimu104Events(QString("遥控执行 IOA=%1").arg(ioa));
 }
 
-void MainWindow::onSimu104RCCancel()
-{
-    if (!m_104Client || !m_104Client->isConnected()) {
-        QMessageBox::information(this, "遥控", "请先建立104连接");
-        return;
-    }
-    bool ok = false;
-    int ioa = ui->le_simu104_rc_ioa->text().toInt(&ok);
-    if (!ok || ioa <= 0) {
-        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA");
-        return;
-    }
-    m_104Client->sendRemoteCancel(static_cast<quint16>(ioa));
-    loadSimu104Events(QString("遥控取消 IOA=%1").arg(ioa));
-}
 
 void MainWindow::onSimu104TableDoubleClicked(const QModelIndex &index)
 {

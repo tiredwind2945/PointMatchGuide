@@ -180,7 +180,6 @@ private slots:
     void onSimu104ClearEvents();
     void onSimu104RCPreset();
     void onSimu104RCExec();
-    void onSimu104RCCancel();
 
 private:
     // ===== B网模拟 (61850 Server) =====
