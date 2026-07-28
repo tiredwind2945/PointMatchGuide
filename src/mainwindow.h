@@ -158,7 +158,6 @@ private:
     QTimer *m_104OnlineTimer = nullptr;
 
     void updateSimu104IpLabels();
-    void updateSimu104StatsBar();
     void updateSimu104ConnStatus(Iec104Client::ConnState state);
     void loadSimu104Events(const QString &event);
 
@@ -180,6 +179,8 @@ private slots:
     void onSimu104ClearEvents();
     void onSimu104RCPreset();
     void onSimu104RCExec();
+    void onSimu104YTPreset();
+    void onSimu104YTExec();
 
 private:
     // ===== B网模拟 (61850 Server) =====

@@ -1178,6 +1178,12 @@ void MainWindow::initPage4()
     connect(ui->btn_simu104_yk_exec, &QPushButton::clicked,
             this, &MainWindow::onSimu104RCExec);
 
+    // ===== 遥调按钮 =====
+    connect(ui->btn_simu104_yt_preset, &QPushButton::clicked,
+            this, &MainWindow::onSimu104YTPreset);
+    connect(ui->btn_simu104_yt_exec, &QPushButton::clicked,
+            this, &MainWindow::onSimu104YTExec);
+
     // ===== 在线时间定时器（仅更新 stats bar） =====
     m_104OnlineTimer = new QTimer(this);
     m_104OnlineTimer->setInterval(1000);
@@ -1316,6 +1322,40 @@ void MainWindow::onSimu104RCExec()
     }
     m_104Client->sendRemoteExecute(static_cast<quint16>(ioa));
     loadSimu104Events(QString("遥控执行 IOA=%1").arg(ioa));
+}
+
+void MainWindow::onSimu104YTPreset()
+{
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::information(this, "遥调", "请先建立104连接");
+        return;
+    }
+    bool ok = false;
+    int ioa = ui->le_simu104_yt_ioa->text().toInt(&ok);
+    if (!ok || ioa <= 0 || ioa > 65535) {
+        QMessageBox::warning(this, "遥调", "请输入有效的遥调IOA（1-65535）");
+        return;
+    }
+    double value = ui->sp_simu104_control_val->value();
+    m_104Client->sendRemoteSelect(static_cast<quint16>(ioa), value);
+    loadSimu104Events(QString("遥调预置 IOA=%1 值=%2").arg(ioa).arg(value));
+}
+
+void MainWindow::onSimu104YTExec()
+{
+    if (!m_104Client || !m_104Client->isConnected()) {
+        QMessageBox::information(this, "遥调", "请先建立104连接");
+        return;
+    }
+    bool ok = false;
+    int ioa = ui->le_simu104_yt_ioa->text().toInt(&ok);
+    if (!ok || ioa <= 0 || ioa > 65535) {
+        QMessageBox::warning(this, "遥调", "请输入有效的遥调IOA（1-65535）");
+        return;
+    }
+    double value = ui->sp_simu104_control_val->value();
+    m_104Client->sendRemoteExecute(static_cast<quint16>(ioa), value);
+    loadSimu104Events(QString("遥调执行 IOA=%1 值=%2").arg(ioa).arg(value));
 }
 
 

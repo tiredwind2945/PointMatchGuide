@@ -3765,13 +3765,13 @@ QTableWidget { border: none;  background: transparent; }</string>
              </item>
             </layout>
            </item>
-           <item>
-            <widget class="QLabel" name="lbl_61850_stats">
-             <property name="text">
-              <string>SCD：---   IED：0   Client：0   Report：0</string>
-             </property>
-            </widget>
-           </item>
+<item>
+                    <widget class="QLabel" name="lbl_61850_stats">
+                     <property name="text">
+                      <string>SCD：---   IED：0   Client：0   Report：0   GOOSE：0</string>
+                     </property>
+                    </widget>
+                   </item>
            <item>
             <widget class="QSplitter" name="spl_61850_main">
              <property name="orientation">
@@ -4061,23 +4061,23 @@ QTableWidget { border: none;  background: transparent; }</string>
                      </widget>
                     </item>
                     <item>
-                     <widget class="QLineEdit" name="le_61850_period">
-                      <property name="minimumSize">
-                       <size>
-                        <width>80</width>
-                        <height>0</height>
-                       </size>
-                      </property>
-                      <property name="maximumSize">
-                       <size>
-                        <width>60</width>
-                        <height>16777215</height>
-                       </size>
-                      </property>
-                      <property name="text">
-                       <string>1000</string>
-                      </property>
-                     </widget>
+<widget class="QLineEdit" name="le_61850_period">
+                       <property name="minimumSize">
+                        <size>
+                         <width>60</width>
+                         <height>0</height>
+                        </size>
+                       </property>
+                       <property name="maximumSize">
+                        <size>
+                         <width>80</width>
+                         <height>16777215</height>
+                        </size>
+                       </property>
+                       <property name="text">
+                        <string>1000</string>
+                       </property>
+                      </widget>
                     </item>
                     <item>
                      <widget class="QLabel" name="lbl_61850_step_label">
@@ -4087,23 +4087,23 @@ QTableWidget { border: none;  background: transparent; }</string>
                      </widget>
                     </item>
                     <item>
-                     <widget class="QLineEdit" name="le_61850_step">
-                      <property name="minimumSize">
-                       <size>
-                        <width>80</width>
-                        <height>0</height>
-                       </size>
-                      </property>
-                      <property name="maximumSize">
-                       <size>
-                        <width>50</width>
-                        <height>16777215</height>
-                       </size>
-                      </property>
-                      <property name="text">
-                       <string>1.0</string>
-                      </property>
-                     </widget>
+<widget class="QLineEdit" name="le_61850_step">
+                       <property name="minimumSize">
+                        <size>
+                         <width>50</width>
+                         <height>0</height>
+                        </size>
+                       </property>
+                       <property name="maximumSize">
+                        <size>
+                         <width>80</width>
+                         <height>16777215</height>
+                        </size>
+                       </property>
+                       <property name="text">
+                        <string>1.0</string>
+                       </property>
+                      </widget>
                     </item>
                     <item>
                      <widget class="QLabel" name="lbl_61850_min_label">
@@ -4113,23 +4113,23 @@ QTableWidget { border: none;  background: transparent; }</string>
                      </widget>
                     </item>
                     <item>
-                     <widget class="QLineEdit" name="le_61850_min">
-                      <property name="minimumSize">
-                       <size>
-                        <width>80</width>
-                        <height>0</height>
-                       </size>
-                      </property>
-                      <property name="maximumSize">
-                       <size>
-                        <width>50</width>
-                        <height>16777215</height>
-                       </size>
-                      </property>
-                      <property name="text">
-                       <string>0</string>
-                      </property>
-                     </widget>
+<widget class="QLineEdit" name="le_61850_min">
+                       <property name="minimumSize">
+                        <size>
+                         <width>50</width>
+                         <height>0</height>
+                        </size>
+                       </property>
+                       <property name="maximumSize">
+                        <size>
+                         <width>80</width>
+                         <height>16777215</height>
+                        </size>
+                       </property>
+                       <property name="text">
+                        <string>0</string>
+                       </property>
+                      </widget>
                     </item>
                     <item>
                      <widget class="QLabel" name="lbl_61850_max_label">
@@ -4139,23 +4139,23 @@ QTableWidget { border: none;  background: transparent; }</string>
                      </widget>
                     </item>
                     <item>
-                     <widget class="QLineEdit" name="le_61850_max">
-                      <property name="minimumSize">
-                       <size>
-                        <width>80</width>
-                        <height>0</height>
-                       </size>
-                      </property>
-                      <property name="maximumSize">
-                       <size>
-                        <width>50</width>
-                        <height>16777215</height>
-                       </size>
-                      </property>
-                      <property name="text">
-                       <string>300</string>
-                      </property>
-                     </widget>
+<widget class="QLineEdit" name="le_61850_max">
+                       <property name="minimumSize">
+                        <size>
+                         <width>50</width>
+                         <height>0</height>
+                        </size>
+                       </property>
+                       <property name="maximumSize">
+                        <size>
+                         <width>80</width>
+                         <height>16777215</height>
+                        </size>
+                       </property>
+                       <property name="text">
+                        <string>300</string>
+                       </property>
+                      </widget>
                     </item>
                     <item>
                      <spacer name="horizontalSpacer_24">
