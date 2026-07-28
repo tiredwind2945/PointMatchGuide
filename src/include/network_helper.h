@@ -627,6 +627,180 @@ try_netplan:
         return true;
     }
 
+    // ---- DHCP 设置（按 OS 分发）------------------------------------------------------
+
+    /// Ubuntu DHCP 设置（优先 nmcli，回退 netplan）
+    inline bool setDHCPUbuntu(const QString &netcard) {
+        // 1. 优先 nmcli（Ubuntu Desktop 默认使用 NetworkManager）
+        bool hasNmcli = QProcess::execute("nmcli", {"--version"}) == 0;
+        if (hasNmcli) {
+            // 查找 netcard 对应的 NetworkManager 连接名
+            QProcess listProc;
+            listProc.start("nmcli", {"-t", "-f", "NAME,DEVICE", "connection", "show"});
+            listProc.waitForFinished(5000);
+            QString connName;
+            QString listOut = QString::fromUtf8(listProc.readAllStandardOutput());
+            for (const QString &line : listOut.split('\n', Qt::SkipEmptyParts)) {
+                QStringList parts = line.split(':');
+                if (parts.size() >= 2 && parts.last().trimmed() == netcard) {
+                    connName = parts.first().trimmed();
+                    break;
+                }
+            }
+
+            if (connName.isEmpty()) {
+                qWarning() << "No NM connection found for" << netcard;
+                return false;
+            }
+
+            // 将连接改为 DHCP（auto）
+            QProcess modProc;
+            modProc.start("nmcli", {"connection", "modify", connName,
+                                     "ipv4.method", "auto",
+                                     "ipv4.addresses", "",
+                                     "ipv4.gateway", ""});
+            modProc.waitForFinished(10000);
+            if (modProc.exitCode() != 0) {
+                qWarning() << "nmcli modify DHCP failed:" << modProc.readAllStandardError().trimmed();
+                return false;
+            }
+
+            // 重启连接
+            QProcess downProc;
+            downProc.start("nmcli", {"connection", "down", connName});
+            downProc.waitForFinished(10000);
+
+            QProcess upProc;
+            upProc.start("nmcli", {"connection", "up", connName});
+            upProc.waitForFinished(15000);
+            if (upProc.exitCode() != 0) {
+                qWarning() << "nmcli connection up failed:" << upProc.readAllStandardError().trimmed();
+                return false;
+            }
+
+            qDebug() << "DHCP set via nmcli for" << netcard;
+            return true;
+        }
+
+        // 2. 回退 netplan（保留其他接口的现有配置）
+        QStringList existingFiles = findNetplanFiles();
+        QString netplanFile;
+        if (!existingFiles.isEmpty()) {
+            netplanFile = existingFiles.first();
+        } else {
+            netplanFile = "/etc/netplan/01-netcfg.yaml";
+        }
+
+        // 读取原配置，仅替换目标网卡为 DHCP，保留其他接口
+        QString origContent;
+        QFile existingFile(netplanFile);
+        if (existingFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            origContent = QString::fromUtf8(existingFile.readAll());
+            existingFile.close();
+        }
+
+        // 备份原文件
+        if (QFile::exists(netplanFile)) {
+            QString bakFile = netplanFile + ".bak." + QDateTime::currentDateTime().toString("yyyyMMddHHmmss");
+            QFile::copy(netplanFile, bakFile);
+        }
+
+        // 从原内容中检测 renderer
+        QString renderer = "networkd";
+        if (!origContent.isEmpty())
+            renderer = detectNetplanRenderer(netplanFile);
+
+        QString indent = "  ";
+        QString dhcpBlock;
+        dhcpBlock += indent + indent + netcard + ":\n";
+        dhcpBlock += indent + indent + indent + "dhcp4: true\n";
+
+        QString content;
+        if (origContent.isEmpty()) {
+            // 无原文件，新建
+            content += "network:\n";
+            content += indent + "version: 2\n";
+            content += indent + "renderer: " + renderer + "\n";
+            content += indent + "ethernets:\n";
+            content += dhcpBlock;
+        } else {
+            // 用原内容，但将当前网卡替换为 DHCP 配置
+            content = origContent;
+
+            // 按行扫描，找到网卡段起始和结束行
+            QStringList lines = content.split('\n');
+            int startLine = -1, endLine = lines.size();
+            QRegularExpression netcardRe(
+                QString("^%1%1%2:").arg(QRegularExpression::escape(indent))
+                                   .arg(QRegularExpression::escape(netcard)));
+
+            for (int i = 0; i < lines.size(); ++i) {
+                if (netcardRe.match(lines[i]).hasMatch()) {
+                    startLine = i;
+                    for (int j = i + 1; j < lines.size(); ++j) {
+                        QString t = lines[j].trimmed();
+                        if (t.isEmpty()) continue;
+                        // 顶级键（缩进为0）或新网卡段（缩进==indent长度）
+                        if (!lines[j].startsWith(' ')) {
+                            endLine = j;
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+
+            if (startLine >= 0) {
+                // 替换网卡段
+                lines.erase(lines.begin() + startLine, lines.begin() + endLine);
+                QString is = QString(indent.length() * 2, ' ');
+                lines.insert(lines.begin() + startLine,
+                             is + netcard + ":");
+                lines.insert(lines.begin() + startLine + 1,
+                             is + indent + "dhcp4: true");
+                content = lines.join('\n');
+            } else {
+                // 原文件没有该网卡，在 ethernets: 后插入
+                QRegularExpression ethernetsRe(
+                    QString("^(%1ethernets:)").arg(QRegularExpression::escape(indent)),
+                    QRegularExpression::MultilineOption);
+                content.replace(ethernetsRe, "\\1\n" + dhcpBlock);
+            }
+        }
+
+        QFile file(netplanFile);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            qWarning() << "Cannot open netplan file for writing:" << netplanFile;
+            return false;
+        }
+        QTextStream out(&file);
+        out << content;
+        file.close();
+        file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+
+        QProcess proc;
+        proc.start("netplan", QStringList() << "apply");
+        proc.waitForFinished(30000);
+        if (proc.exitCode() != 0) {
+            qWarning() << "Failed to apply netplan DHCP:" << proc.readAllStandardError().trimmed();
+            return false;
+        }
+        return true;
+    }
+
+    /// 通用 DHCP 设置（按 OS 分发）
+    inline bool setDHCPNetcard(const QString &netcard, const QString &osId) {
+        if (osId == "kylin" || osId == "kylin-v10") {
+            return setDHCPKylinV10(netcard);
+        } else if (osId == "ubuntu") {
+            return setDHCPUbuntu(netcard);
+        } else if (osId == "linx") {
+            return setDHCPDebian8(netcard);
+        }
+        qWarning() << "Unknown OS for DHCP:" << osId;
+        return false;
+    }
+
     /// 为指定网卡批量添加 IED IP（61850 间隔层设备模拟）
     /// 需要 root 权限（在 pkexec 上下文中调用）
     inline bool addIedIPs(const QString &netcard, const QStringList &iedIPs, QString *errorMsg = nullptr) {

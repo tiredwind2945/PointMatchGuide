@@ -823,7 +823,7 @@ void MainWindow::initPage3()
         // 收集选中 IED 的 IP 地址
         QString netcard = ui->cmb_61850_netcard->currentText();
         if (netcard.isEmpty()) {
-            QMessageBox::information(this, "61850保存配置", "61850配置已保存。（未选择网卡，跳过IP绑定）");
+            QMessageBox::information(this, "61850保存配置", "61850配置已保存。（未选择网卡，跳过网络设置）");
             return;
         }
 
@@ -839,23 +839,23 @@ void MainWindow::initPage3()
         }
 
         if (iedIPs.isEmpty()) {
-            QMessageBox::information(this, "61850保存配置", "61850配置已保存。（无选中IED IP，跳过IP绑定）");
+            QMessageBox::information(this, "61850保存配置", "61850配置已保存。（无选中IED IP，跳过网络设置）");
             return;
         }
 
         WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+        if (os.id != "ubuntu" && os.id != "kylin" && os.id != "kylin-v10" && os.id != "linx") {
+            QMessageBox::warning(this, "61850设置网络",
+                QString("当前操作系统 (%1) 不支持自动设置网络。\n配置已保存，请手动配置。").arg(os.name));
+            return;
+        }
 
         if (geteuid() != 0) {
-            // 非 root → pkexec 提权
-            if (os.id != "ubuntu" && os.id != "kylin" && os.id != "kylin-v10" && os.id != "linx") {
-                QMessageBox::warning(this, "61850设置IP",
-                    QString("当前操作系统 (%1) 不支持自动设置IP。\n配置已保存，请手动绑定 IED IP。").arg(os.name));
-                return;
-            }
-
+            // 非 root → pkexec 提权：DHCP + 添加 IED IP
             QJsonObject obj;
             obj["netcard"] = netcard;
             obj["osId"]    = os.id;
+            obj["dhcp"]    = true;
             QJsonArray ipArr;
             for (const auto &ip : iedIPs)
                 ipArr.append(ip);
@@ -875,26 +875,25 @@ void MainWindow::initPage3()
                     "无法通过 pkexec 提权，请使用 sudo 运行本程序后重试。\n配置已保存。");
                 return;
             }
-            QMessageBox::information(this, "61850设置IP",
-                QString("61850配置已保存。\n正在为网卡 %1 绑定 %2 个 IED IP，请在认证窗口输入密码。")
+            QMessageBox::information(this, "61850设置网络",
+                QString("61850配置已保存。\n即将设置网卡 %1 为 DHCP 并绑定 %2 个 IED IP，请在认证窗口输入密码。")
                     .arg(netcard).arg(iedIPs.size()));
 
-            // 轮询检查
+            // 轮询检查 IP 是否已绑定
             auto *pollTimer = new QTimer(this);
             pollTimer->setInterval(500);
             int elapsed = 0;
             connect(pollTimer, &QTimer::timeout, this, [this, pollTimer, netcard, iedIPs, elapsed]() mutable {
                 elapsed += 500;
-                // 检查第一个 IP 是否已绑定
                 if (!iedIPs.isEmpty() && WISCOM::NETWORK::ipExists(netcard, iedIPs.first())) {
                     pollTimer->stop();
                     pollTimer->deleteLater();
-                    QMessageBox::information(this, "61850设置IP",
-                        QString("已成功为网卡 %1 绑定 %2 个 IED IP。").arg(netcard).arg(iedIPs.size()));
-                } else if (elapsed >= 15000) {
+                    QMessageBox::information(this, "61850设置网络",
+                        QString("网卡 %1 已设为 DHCP，并成功绑定 %2 个 IED IP。").arg(netcard).arg(iedIPs.size()));
+                } else if (elapsed >= 20000) {
                     pollTimer->stop();
                     pollTimer->deleteLater();
-                    QMessageBox::warning(this, "61850设置IP",
+                    QMessageBox::warning(this, "61850设置网络",
                         "等待超时，IP 绑定可能未完成。\n请检查认证或手动设置。");
                 }
             });
@@ -902,15 +901,19 @@ void MainWindow::initPage3()
             return;
         }
 
-        // root 直接执行
+        // root 直接执行：DHCP → 添加 IED IP
+        if (!WISCOM::NETWORK::setDHCPNetcard(netcard, os.id)) {
+            QMessageBox::warning(this, "61850设置网络", "DHCP 设置失败，IED IP 未绑定。");
+            return;
+        }
+
         QString errorMsg;
-        bool ok = WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errorMsg);
-        if (ok) {
-            QMessageBox::information(this, "61850设置IP",
-                QString("61850配置已保存，已为网卡 %1 绑定 %2 个 IED IP。").arg(netcard).arg(iedIPs.size()));
+        if (WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errorMsg)) {
+            QMessageBox::information(this, "61850设置网络",
+                QString("网卡 %1 已设为 DHCP，并成功绑定 %2 个 IED IP。").arg(netcard).arg(iedIPs.size()));
         } else {
-            QMessageBox::warning(this, "61850设置IP",
-                "61850配置已保存，但 IP 绑定失败：\n" + errorMsg);
+            QMessageBox::warning(this, "61850设置网络",
+                "DHCP 设置成功，但 IED IP 绑定失败：\n" + errorMsg);
         }
     });
     connect(ui->btn_netconfig_backend, &QPushButton::clicked, this, [this]() {

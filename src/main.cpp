@@ -60,11 +60,22 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
 
     QJsonObject obj = doc.object();
     QString netcard = obj.value("netcard").toString();
+    QString osId    = obj.value("osId").toString();
+    bool dhcp       = obj.value("dhcp").toBool(false);
     QJsonArray ipArr = obj.value("iedIPs").toArray();
     QStringList iedIPs;
     for (const auto &v : ipArr)
         iedIPs << v.toString();
 
+    // 1. 先设置 DHCP
+    if (dhcp) {
+        if (!WISCOM::NETWORK::setDHCPNetcard(netcard, osId)) {
+            qWarning() << "setDHCPNetcard failed for" << netcard;
+            return false;
+        }
+    }
+
+    // 2. 再添加 IED IP
     QString errMsg;
     bool ok = WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errMsg);
     if (!ok)
