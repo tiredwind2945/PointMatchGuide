@@ -40,7 +40,7 @@ QVariant Simu104Model::data(const QModelIndex &index, int role) const
         case ColType:     return pt.pointType == 1 ? "遥信" : "遥测";
         case ColValue:    return pt.currentValue;
         case ColQuality:  return pt.quality;
-        case ColTime:     return pt.updateTime.isValid() ? pt.updateTime.toString("HH:mm:ss") : "";
+        case ColTime:     return pt.updateTime.isValid() ? pt.updateTime.toString("HH:mm:ss.zzz") : "";
         }
     }
 
@@ -106,13 +106,9 @@ void Simu104Model::loadFromDB(int projectId)
         pt.iedName        = masterIdToIed.value(mp.id);
         pt.pointType      = mp.pointType;
         pt.quality        = "GOOD";
-        pt.updateTime     = QDateTime::currentDateTime();
-
-        // 初始值
-        if (mp.pointType == 1)
-            pt.currentValue = "分";
-        else
-            pt.currentValue = "0.00";
+        // 初始值/时间为空，等总召或自发数据填充
+        pt.currentValue   = QString();
+        pt.updateTime     = QDateTime();
 
         m_points.append(pt);
     }

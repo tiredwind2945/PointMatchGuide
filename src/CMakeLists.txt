@@ -76,8 +76,6 @@ set(MODEL_FILES
 )
 set(IEC104_CLIENT_FILES
     iec104/iec104client.cpp
-    iec104/iec104connection.cpp
-    iec104/iec104server.cpp
 )
 set(IEC61850_FILES
     iec61850/iec61850server.cpp

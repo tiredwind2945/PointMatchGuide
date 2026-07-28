@@ -1,6 +1,7 @@
 #include "iec104client.h"
 #include "iec104defs.h"
 #include <QDebug>
+#include <cstring>
 
 // ================= 构造 =================
 Iec104Client::Iec104Client(QObject *parent)
@@ -304,16 +305,19 @@ void Iec104Client::processApdu(const QByteArray &data)
 
     // I-frame: ctrl1 bit0 == 0
     if ((ctrl1 & 0x01) == 0x00) {
+        // 服务端发送序号（bytes 2-3）：当前帧序号 → 更新我方接收确认
         quint16 sendSeq = static_cast<quint16>(
             (static_cast<quint8>(ctrl2) << 8)
             | (ctrl1 & 0xFE)) >> 1;
-        Q_UNUSED(sendSeq);
+        m_recvSeq = sendSeq + 1;
 
-        // 更新接收序列号（bytes 4-5）
-        quint16 recvSeq = static_cast<quint16>(
+        // 服务端接收序号（bytes 4-5）：服务端已收到我方哪些帧
+        // 若 >= m_sendSeq，说明我方发送的帧已被确认，停止 T1
+        quint16 serverRecvSeq = static_cast<quint16>(
             static_cast<quint8>(data.at(4))
             | (static_cast<quint8>(data.at(5)) << 8)) >> 1;
-        m_recvSeq = recvSeq + 1;
+        if (serverRecvSeq >= m_sendSeq)
+            m_t1.stop();
 
         quint8 apduLen = static_cast<quint8>(data.at(1));
         QByteArray asdu = data.mid(6, apduLen - 4);
@@ -356,31 +360,99 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
     if (asdu.size() < 6)
         return;
 
-    quint8 type = static_cast<quint8>(asdu.at(0));
-    quint8 cot  = static_cast<quint8>(asdu.at(2)) & 0x3F;
+    quint8 type  = static_cast<quint8>(asdu.at(0));
+    quint8 vsq   = static_cast<quint8>(asdu.at(1));
+    quint8 cot   = static_cast<quint8>(asdu.at(2)) & 0x3F;
     quint8 asduAddr = static_cast<quint8>(asdu.at(4));
 
     Q_UNUSED(asduAddr);
 
+    int objCount  = vsq & 0x7F;       // 低 7 位：对象数量
+    bool seqMode  = (vsq & 0x80) != 0; // 最高位：SQ（连续/单个）
+
+    qDebug() << "handleIFrame: type=" << type << "cot=" << cot
+             << "vsq=0x" << Qt::hex << vsq << Qt::dec
+             << "sq=" << seqMode << "count=" << objCount
+             << "size=" << asdu.size();
+
+    int dataPos   = 5;                 // 数据起始位置（跳过 TI+VSQ+COT(2)+ADDR(2)）
+
     if (type == M_SP_NA_1) {
-        // 单点遥信 ASDU: [0]TI [1]VSQ [2]COT [3]AddrH [4]AddrL [5]IOA0 [6]IOA1 [7]IOA2 [8]SPI [9]QDS
-        if (asdu.size() >= 10) {
-            quint16 ioa = static_cast<quint8>(asdu.at(5))
-                        | (static_cast<quint8>(asdu.at(6)) << 8);
-            bool value = static_cast<quint8>(asdu.at(8)) & 0x01;
-            quint8 quality = static_cast<quint8>(asdu.at(9)) & 0xF0;
+        // 单点遥信: IOA(3) + SPI(1) + QDS(1)
+        if (objCount <= 0) objCount = 1;
+        quint16 baseIoa = 0;
+        for (int i = 0; i < objCount; ++i) {
+            int needBytes = (i == 0 || !seqMode) ? 5 : 2;
+            if (dataPos + needBytes > asdu.size()) break;
+
+            if (!seqMode || i == 0) {
+                baseIoa = static_cast<quint8>(asdu.at(dataPos))
+                        | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8);
+                dataPos += 3;
+            }
+
+            bool value = static_cast<quint8>(asdu.at(dataPos)) & 0x01;
+            quint8 quality = static_cast<quint8>(asdu.at(dataPos + 1)) & 0xF0;
+            dataPos += 2;
+
+            quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
+
+            qDebug() << "  YX: ioa=" << ioa << "value=" << value;
             emit yxDataReceived(ioa, value, quality);
         }
     } else if (type == M_ME_NA_1) {
-        // 归一化遥测 ASDU: [0]TI [1]VSQ [2]COT [3]AddrH [4]AddrL [5]IOA0 [6]IOA1 [7]IOA2 [8]NVA_L [9]NVA_H [10]QDS
-        if (asdu.size() >= 11) {
-            quint16 ioa = static_cast<quint8>(asdu.at(5))
-                        | (static_cast<quint8>(asdu.at(6)) << 8);
+        // 归一化遥测: IOA(3) + NVA(2) + QDS(1)
+        if (objCount <= 0) objCount = 1;
+        quint16 baseIoa = 0;
+        for (int i = 0; i < objCount; ++i) {
+            int needBytes = (i == 0 || !seqMode) ? 6 : 3;
+            if (dataPos + needBytes > asdu.size()) break;
+
+            if (!seqMode || i == 0) {
+                baseIoa = static_cast<quint8>(asdu.at(dataPos))
+                        | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8);
+                dataPos += 3;
+            }
+
             qint16 nva = static_cast<qint16>(
-                static_cast<quint8>(asdu.at(8))
-                | (static_cast<quint8>(asdu.at(9)) << 8));
+                static_cast<quint8>(asdu.at(dataPos))
+                | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8));
             float value = static_cast<float>(nva);
-            quint8 quality = static_cast<quint8>(asdu.at(10));
+            quint8 quality = static_cast<quint8>(asdu.at(dataPos + 2));
+            dataPos += 3;
+
+            quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
+
+            qDebug() << "  YC: ioa=" << ioa << "nva=" << nva;
+            emit ycDataReceived(ioa, value, quality);
+        }
+    } else if (type == M_ME_NC_1) {
+        // 短浮点遥测: IOA(3) + IEEE754 float(4) + QDS(1)
+        if (objCount <= 0) objCount = 1;
+        quint16 baseIoa = 0;
+        for (int i = 0; i < objCount; ++i) {
+            int needBytes = (i == 0 || !seqMode) ? 8 : 5;
+            if (dataPos + needBytes > asdu.size()) break;
+
+            if (!seqMode || i == 0) {
+                baseIoa = static_cast<quint8>(asdu.at(dataPos))
+                        | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8);
+                dataPos += 3;
+            }
+
+            // IEEE 754 32-bit float (小端序)
+            quint32 raw = static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos)))
+                        | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 1))) << 8)
+                        | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 2))) << 16)
+                        | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 3))) << 24);
+            float value;
+            memcpy(&value, &raw, sizeof(value));
+            quint8 quality = static_cast<quint8>(asdu.at(dataPos + 4));
+            dataPos += 5;
+
+            quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
+
+            qDebug() << "  YC(float): ioa=" << ioa << "value=" << value;
             emit ycDataReceived(ioa, value, quality);
         }
     } else if (type == C_IC_NA_1 && cot == COT_ACT_TERM) {

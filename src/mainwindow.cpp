@@ -1082,6 +1082,13 @@ void MainWindow::initPage4()
         loadSimu104Events(QString("IOA=%1 值=%2").arg(ioa).arg(val));
     });
 
+    // 总召结束后强制刷新视图
+    connect(m_104Client, &Iec104Client::generalInterrogationComplete,
+            this, [this]() {
+        if (m_simu104Proxy)
+            m_simu104Proxy->refresh();
+    });
+
     ui->tbw_simu_104->setModel(m_simu104Proxy);
     ui->tbw_simu_104->verticalHeader()->setVisible(false);
     ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);

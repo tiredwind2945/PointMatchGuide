@@ -14,6 +14,9 @@ public:
     void setTypeFilter(int pointType);   // 0=全部 1=遥信 2=遥测
     void setIEDFilter(const QString &ied);
 
+    /// 强制刷新过滤/排序映射，触发视图重绘
+    void refresh() { invalidateFilter(); }
+
 protected:
     bool filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const override;
 
