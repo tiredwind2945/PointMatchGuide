@@ -157,7 +157,7 @@ private:
     Simu104FilterProxy *m_simu104Proxy = nullptr;
     QTimer *m_104OnlineTimer = nullptr;
 
-    void updateSimu104InfoBar();
+    void updateSimu104IpLabels();
     void updateSimu104StatsBar();
     void updateSimu104ConnStatus(Iec104Client::ConnState state);
     void loadSimu104Events(const QString &event);

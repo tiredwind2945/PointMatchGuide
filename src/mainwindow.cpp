@@ -122,14 +122,6 @@ void MainWindow::initUI()
     connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openProjectManager);
 
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
-        // 离开通道建立页时自动保存，防止未保存的配置丢失
-        if (ui->stk_main->currentIndex() == 2 && DBManager::instance().isProjectOpen()) {
-            int projectId = DBManager::instance().currentProjectId();
-            this->saveSection104(projectId);
-            this->saveSection61850(projectId);
-            this->saveSectionBackend(projectId);
-        }
-
         ui->stepBar->setCurrentStep(step);
         ui->stk_main->setCurrentIndex(step - 1);
 
@@ -139,6 +131,9 @@ void MainWindow::initUI()
             refreshDataVerifyTable();
             updateCoherenceStats();
             updateOverviewTop();
+        } else if(step == 4) {
+            // 进入数据模拟页时刷新 104 通道 IP 标签
+            this->updateSimu104IpLabels();
         }
     });
 }
@@ -1115,6 +1110,9 @@ void MainWindow::initPage4()
     connect(ui->btn_simu104_query, &QPushButton::clicked,
             this, &MainWindow::onSimu104FilterChanged);
     connect(ui->btn_simu104_refresh, &QPushButton::clicked, this, [this]() {
+        // 刷新 IP 标签
+        updateSimu104IpLabels();
+
         if (m_currentProjectId > 0) {
             m_simu104Model->loadFromDB(m_currentProjectId);
 
@@ -1221,6 +1219,9 @@ void MainWindow::initPage4()
 void MainWindow::onSimu104Connect()
 {
     if (!m_104Client) return;
+    // 进入连接前刷新 IP 标签
+    updateSimu104IpLabels();
+
     // 从通道配置读取远动地址
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
@@ -1404,50 +1405,22 @@ void MainWindow::onSimu104ClearEvents()
 
 // ================= UI 更新 =================
 
-void MainWindow::updateSimu104InfoBar()
+/// 从 DB 加载当前 104 通道配置并更新 IP 标签
+void MainWindow::updateSimu104IpLabels()
 {
-    if (!m_104Client) return;
-
-    QString projectName = DBManager::instance().isProjectOpen()
-                          ? QDir(DBManager::instance().currentProjectDir()).dirName() : "---";
-
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
     Channel104Config cfg = DBManager::instance().loadChannel104Config(projectId, m_currentChannelIndex + 1);
 
-    qint64 sec = m_104Client->onlineSeconds();
-    int h = sec / 3600;
-    int m = (sec % 3600) / 60;
-    int s = sec % 60;
-
-    QString info = QString("工程：%1    本机：%2    对端：%3:%4    在线：%5    TX：%6    RX：%7")
-        .arg(projectName)
-        .arg(cfg.ip)
-        .arg(cfg.remoteIp).arg(cfg.remotePort)
-        .arg(QString("%1:%2:%3").arg(h, 2, 10, QChar('0'))
-                                  .arg(m, 2, 10, QChar('0'))
-                                  .arg(s, 2, 10, QChar('0')))
-        .arg(m_104Client->txCount())
-        .arg(m_104Client->rxCount());
-
-    // lbl_simu104_info 未在 UI 中定义，暂写入事件日志
-    loadSimu104Events(info);
+    if (ui->lbl_simu104_ip)
+        ui->lbl_simu104_ip->setText(cfg.ip.isEmpty() ? "---" : cfg.ip);
+    if (ui->lbl_simu104_remoteip)
+        ui->lbl_simu104_remoteip->setText(cfg.remoteIp.isEmpty() ? "---" : cfg.remoteIp);
 }
 
 void MainWindow::updateSimu104StatsBar()
 {
-    if (!m_104Client || !ui->lbl_simu104_stats) return;
-
-    QString status = m_104Client->isConnected() ? "已连接" : "已断开";
-
-    QString stats = QString("当前连接：%1    发送报文：%2    接收报文：%3    遥信点数：%4    遥测点数：%5")
-        .arg(status)
-        .arg(m_104Client->txCount())
-        .arg(m_104Client->rxCount())
-        .arg(m_simu104Model ? m_simu104Model->yxCount() : 0)
-        .arg(m_simu104Model ? m_simu104Model->ycCount() : 0);
-
-    ui->lbl_simu104_stats->setText(stats);
+    // 信息栏已从 UI 移除
 }
 
 void MainWindow::updateSimu104ConnStatus(Iec104Client::ConnState state)
@@ -1702,7 +1675,11 @@ void MainWindow::onSimu61850Start()
     QString ip;
     if (!cfg.netcard.isEmpty()) {
         WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(cfg.netcard);
-        ip = nci.valid ? nci.ip : cfg.netcard;
+        if (nci.valid) {
+            ip = nci.ip;
+        } else {
+            loadSimu61850Events(QString("警告: 网卡 %1 未找到或无有效IP，将绑定 0.0.0.0").arg(cfg.netcard));
+        }
     }
     if (ip.isEmpty()) ip = "0.0.0.0";
     int port = cfg.mmsPort > 0 ? cfg.mmsPort : 102;
@@ -1718,7 +1695,7 @@ void MainWindow::onSimu61850Start()
         m_61850Server->setPointModel(m_simu61850Model);
     if (!m_61850Server->startServer(ip, port)) {
         QMessageBox::warning(this, "61850服务",
-            "61850服务启动失败，请检查IP和端口配置！");
+            QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n请检查网卡IP和端口配置。").arg(ip).arg(port));
     }
     updateSimu61850StatusBar();
     updateSimu61850StatsBar();
