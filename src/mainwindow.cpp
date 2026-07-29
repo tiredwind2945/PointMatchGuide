@@ -38,7 +38,7 @@
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QtMath>
-
+#include <QClipboard>
 
 void MainWindow::refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp)
 {
@@ -1062,7 +1062,6 @@ void MainWindow::initPage4()
 {
     // ===== IEC104 Client =====
     m_104Client = new Iec104Client(this);
-
     connect(m_104Client, &Iec104Client::stateChanged,
             this, &MainWindow::onSimu104ClientStateChanged);
     connect(m_104Client, &Iec104Client::eventOccurred,
@@ -1085,22 +1084,15 @@ void MainWindow::initPage4()
     // 总召结束后强制刷新视图
     connect(m_104Client, &Iec104Client::generalInterrogationComplete,
             this, [this]() {
-        if (m_simu104Proxy)
+        if (m_simu104Proxy){
             m_simu104Proxy->refresh();
+            ui->tbw_simu_104->resizeColumnsToContents();
+        }
     });
 
     ui->tbw_simu_104->setModel(m_simu104Proxy);
     ui->tbw_simu_104->verticalHeader()->setVisible(false);
-    ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    ui->tbw_simu_104->horizontalHeader()->setStretchLastSection(true);
-    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColIOA, 60);
-    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColPointNo, 80);
-    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColName, 140);
-    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColIED, 80);
-    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColType, 60);
-    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColValue, 80);
-    ui->tbw_simu_104->setColumnWidth(Simu104Model::ColQuality, 60);
-
+    ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     connect(ui->tbw_simu_104, &QTableView::doubleClicked,
             this, &MainWindow::onSimu104TableDoubleClicked);
 
@@ -1122,6 +1114,7 @@ void MainWindow::initPage4()
 
         if (m_currentProjectId > 0) {
             m_simu104Model->loadFromDB(m_currentProjectId);
+            ui->tbw_simu_104->resizeColumnsToContents();
 
             // 更新 IED 下拉列表
             ui->cmb_simu104_ied->blockSignals(true);
@@ -1139,19 +1132,24 @@ void MainWindow::initPage4()
         }
     });
 
-    // ===== 事件日志清除按钮 =====
-    auto *eventsGroupLayout = qobject_cast<QVBoxLayout *>(ui->grb_simu104_events->layout());
-    if (eventsGroupLayout) {
-        auto *hdrLayout = new QHBoxLayout;
-        auto *btnClearEvents = new QPushButton("清除");
-        btnClearEvents->setMaximumWidth(50);
-        btnClearEvents->setToolTip("清除事件日志");
-        hdrLayout->addStretch();
-        hdrLayout->addWidget(btnClearEvents);
-        eventsGroupLayout->insertLayout(0, hdrLayout);
-        connect(btnClearEvents, &QPushButton::clicked,
-                this, &MainWindow::onSimu104ClearEvents);
-    }
+    // ===== 事件日志右键菜单 =====
+    ui->lw_simu104_events->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->lw_simu104_events, &QListWidget::customContextMenuRequested,
+            this, [this](const QPoint &pos) {
+        QMenu menu;
+        QAction *actCopy = menu.addAction("复制");
+        QAction *actClear = menu.addAction("清空");
+
+        QAction *selected = menu.exec(ui->lw_simu104_events->viewport()->mapToGlobal(pos));
+        if (selected == actCopy) {
+            QListWidgetItem *item = ui->lw_simu104_events->itemAt(pos);
+            if (item) {
+                QApplication::clipboard()->setText(item->text());
+            }
+        } else if (selected == actClear) {
+            ui->lw_simu104_events->clear();
+        }
+    });
 
     // ===== 连接按钮 =====
     connect(ui->btn_simu104_connect, &QPushButton::clicked,
@@ -3407,8 +3405,10 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     updateCoherenceStats();
 
     // 加载 A网模拟点表
-    if (m_simu104Model && m_currentProjectId > 0)
+    if (m_simu104Model && m_currentProjectId > 0){
         m_simu104Model->loadFromDB(m_currentProjectId);
+        ui->tbw_simu_104->resizeColumnsToContents();
+    }
 
     // 加载 B网61850模拟点表 + IED树
     if (m_simu61850Model && m_currentProjectId > 0) {
