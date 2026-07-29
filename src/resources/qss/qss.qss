@@ -159,7 +159,7 @@ QTableView {
 
 QTableWidget::item,
 QTableView::item {
-    padding: 3px 8px;
+    padding: 4px 12px;
     border: none;
 }
 
@@ -167,8 +167,6 @@ QTableWidget::item:selected,
 QTableView::item:selected {
     background-color: rgba(0, 180, 216, 0.3);
     color: #ffffff;
-    border: 1px solid rgba(0, 212, 255, 0.4);
-    border-radius: 4px;
 }
 
 /* 表头 */

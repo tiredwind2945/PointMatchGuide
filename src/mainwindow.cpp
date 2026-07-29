@@ -1094,7 +1094,6 @@ void MainWindow::initPage4()
     });
 
     ui->tbw_simu_104->setModel(m_simu104Proxy);
-    ui->tbw_simu_104->verticalHeader()->setVisible(false);
     ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     connect(ui->tbw_simu_104, &QTableView::doubleClicked,
             this, &MainWindow::onSimu104TableDoubleClicked);
