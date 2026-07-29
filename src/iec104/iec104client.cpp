@@ -101,11 +101,12 @@ void Iec104Client::sendClockSync(quint8 asdu)
     qint16 ms = now.time().second() * 1000 + now.time().msec();
     a.append(char(ms & 0xFF));                       // 毫秒低
     a.append(char((ms >> 8) & 0xFF));                // 毫秒高
-    a.append(char(now.time().minute()));
-    a.append(char(now.time().hour()));
-    a.append(char(now.date().dayOfWeek()));           // 星期
-    a.append(char(now.date().day()));
-    a.append(char(now.date().month()));
+    a.append(char(now.time().minute()));              // 分钟
+    a.append(char(now.time().hour()));                // 小时
+    a.append(char(((now.date().dayOfWeek() % 7) & 0x07)   // 星期(低3位)
+               | ((now.date().day() & 0x1F) << 3)));     // 日(高5位)
+    a.append(char(now.date().month()));              // 月
+    a.append(char(now.date().year() % 100));          // 年
 
     sendIFrame(a);
     emit eventOccurred("发送时钟同步");
@@ -375,24 +376,15 @@ void Iec104Client::processApdu(const QByteArray &data)
 
 void Iec104Client::handleUFrame(quint8 ctrl1)
 {
-    if (ctrl1 == U_STARTDT_ACT) {
-        sendStartDTCon();
+    if (ctrl1 == U_STARTDT_CON) {
         m_startdtConfirmed = true;
         setState(Connected);
-        emit eventOccurred("收到 STARTDT，连接就绪");
+        emit eventOccurred("STARTDT 确认");
     } else if (ctrl1 == U_TESTFR_ACT) {
         sendUFrame(U_TESTFR_CON);
         emit eventOccurred("收到测试帧，回复确认");
     } else if (ctrl1 == U_TESTFR_CON) {
         emit eventOccurred("收到测试帧确认");
-    } else if (ctrl1 == U_STARTDT_CON) {
-        m_startdtConfirmed = true;
-        setState(Connected);
-        emit eventOccurred("STARTDT 确认");
-    } else if (ctrl1 == U_STOPDT_ACT) {
-        sendUFrame(U_STOPDT_CON);
-        setState(Disconnected);
-        emit eventOccurred("收到停止激活");
     } else if (ctrl1 == U_STOPDT_CON) {
         setState(Disconnected);
         emit eventOccurred("停止确认");
@@ -462,7 +454,7 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             qint16 nva = static_cast<qint16>(
                 static_cast<quint8>(asdu.at(dataPos))
                 | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8));
-            float value = static_cast<float>(nva);
+            float value = static_cast<float>(nva) / 32767.0f;
             quint8 quality = static_cast<quint8>(asdu.at(dataPos + 2));
             dataPos += 3;
 
