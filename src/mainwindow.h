@@ -155,7 +155,7 @@ private:
     Iec104Client *m_104Client = nullptr;
     Simu104Model *m_simu104Model = nullptr;
     Simu104FilterProxy *m_simu104Proxy = nullptr;
-    QTimer *m_104OnlineTimer = nullptr;
+
 
     void updateSimu104IpLabels();
     void updateSimu104ConnStatus(Iec104Client::ConnState state);

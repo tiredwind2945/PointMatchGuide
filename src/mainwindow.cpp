@@ -1136,7 +1136,6 @@ void MainWindow::initPage4()
             ui->cmb_simu104_ied->blockSignals(false);
 
             onSimu104FilterChanged();
-            updateSimu104StatsBar();
         }
     });
 
@@ -1183,14 +1182,6 @@ void MainWindow::initPage4()
             this, &MainWindow::onSimu104YTPreset);
     connect(ui->btn_simu104_yt_exec, &QPushButton::clicked,
             this, &MainWindow::onSimu104YTExec);
-
-    // ===== 在线时间定时器（仅更新 stats bar） =====
-    m_104OnlineTimer = new QTimer(this);
-    m_104OnlineTimer->setInterval(1000);
-    connect(m_104OnlineTimer, &QTimer::timeout, this, [this]() {
-        if (m_104Client && m_104Client->isConnected())
-            updateSimu104StatsBar();
-    });
 
     // ===== IEC61850 Server =====
     m_61850Server = new Iec61850Server(this);
@@ -1376,7 +1367,6 @@ void MainWindow::onSimu104TableDoubleClicked(const QModelIndex &index)
         if (Simu104SendDialog::sendYX(this, pt.ioa, on)) {
             m_104Client->sendYX(pt.ioa, on);
             m_simu104Model->updateYXValue(pt.ioa, on);
-            updateSimu104StatsBar();
         }
     } else if (pt.pointType == 2) {
         // 遥测
@@ -1384,7 +1374,6 @@ void MainWindow::onSimu104TableDoubleClicked(const QModelIndex &index)
         if (Simu104SendDialog::sendYC(this, pt.ioa, value)) {
             m_104Client->sendYC(pt.ioa, value);
             m_simu104Model->updateYCValue(pt.ioa, value);
-            updateSimu104StatsBar();
         }
     }
 }
@@ -1397,26 +1386,18 @@ void MainWindow::onSimu104ClientEvent(const QString &event)
 void MainWindow::onSimu104ClientStateChanged(Iec104Client::ConnState state)
 {
     updateSimu104ConnStatus(state);
-    if (state == Iec104Client::Connected) {
-        m_104OnlineTimer->start();
-    } else {
-        m_104OnlineTimer->stop();
-    }
-    updateSimu104StatsBar();
 }
 
 void MainWindow::onSimu104YXReceived(quint16 ioa, bool value, quint8 quality)
 {
     Q_UNUSED(quality);
     m_simu104Model->updateYXValue(ioa, value);
-    updateSimu104StatsBar();
 }
 
 void MainWindow::onSimu104YCReceived(quint16 ioa, float value, quint8 quality)
 {
     Q_UNUSED(quality);
     m_simu104Model->updateYCValue(ioa, value);
-    updateSimu104StatsBar();
 }
 
 void MainWindow::onSimu104FilterChanged()
@@ -1435,8 +1416,6 @@ void MainWindow::onSimu104FilterChanged()
 
     // IED 筛选
     m_simu104Proxy->setIEDFilter(ui->cmb_simu104_ied->currentText());
-
-    updateSimu104StatsBar();
 }
 
 void MainWindow::onSimu104ClearEvents()
@@ -1458,11 +1437,6 @@ void MainWindow::updateSimu104IpLabels()
         ui->lbl_simu104_ip->setText(cfg.ip.isEmpty() ? "---" : cfg.ip);
     if (ui->lbl_simu104_remoteip)
         ui->lbl_simu104_remoteip->setText(cfg.remoteIp.isEmpty() ? "---" : cfg.remoteIp);
-}
-
-void MainWindow::updateSimu104StatsBar()
-{
-    // 信息栏已从 UI 移除
 }
 
 void MainWindow::updateSimu104ConnStatus(Iec104Client::ConnState state)
@@ -3240,7 +3214,6 @@ void MainWindow::closeCurrentProject()
 
     // 清空 A网模拟点表，断开104连接
     if (m_104Client) m_104Client->disconnect();
-    if (m_104OnlineTimer) m_104OnlineTimer->stop();
     if (m_simu104Model)
         m_simu104Model->loadFromDB(0);
 
