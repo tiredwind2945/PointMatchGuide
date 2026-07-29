@@ -5,24 +5,29 @@
 #include <QSet>
 #include <QMenu>
 #include <QTcpSocket>
+#include <functional>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
+// 前向声明
 class QEvent;
 class QGraphicsScene;
 class QGraphicsSvgItem;
 class QLineEdit;
-class Simu104FilterProxy;
-class Simu61850FilterProxy;
+class QComboBox;
+class QLabel;
 class QTreeView;
 class QStandardItemModel;
 class QStandardItem;
 class QProgressDialog;
 class QThread;
 class QTreeWidgetItem;
-class QLabel;
+class Simu104FilterProxy;
+class Simu61850FilterProxy;
+
+// 项目内头文件
 #include "parser/scdparser.h"
 #include "dbmanager.h"
 #include "validate/validate_types.h"
@@ -42,10 +47,15 @@ struct OsInfo {
 class MainWindow : public QWidget
 {
     Q_OBJECT
+
+    // ====================================================================
+    //  公开接口
+    // ====================================================================
 public:
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
-    static MainWindow *getMainWindow(){ return mainwindow_pointer; }
+    static MainWindow *getMainWindow() { return mainwindow_pointer; }
+
     void initUI();
     void initPage1();
     void initPage2();
@@ -57,15 +67,82 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
+    // ====================================================================
+    //  私有方法
+    // ====================================================================
 private:
+    // ---- 工程 / 页面 ----
+    void onFileTypeChanged();
+    void closeCurrentProject();
+    void refreshRecentProjectsMenu();
+
+    // ---- SCD 导入 ----
+    void onScdImportFinished(bool ok, const QString &err,
+                             const QString &filePath,
+                             QProgressDialog *progress, QThread *thread);
+    void cleanupScdImport();
+    QVector<IEDInfo> loadIedList();
+
+    // ---- 文件校验 & 一致性校验 ----
     void refreshDataVerifyTable();
     void refreshDataVerifyTable(const QVector<MasterPointRecord> &masterPts,
                                 const QVector<RcdPointRecord> &rcdPts,
                                 const QVector<ScdPointRecord> &scdPts);
+    void slot_vertifyfile();
+    void applyFilter();
+    void updateCoherenceStats();
+    void updateOverviewUI();
+    void updateOverviewTop();
 
+    // ---- 通道配置 存储/加载 ----
+    void saveCurrentChannel104Config(int projectId, int channelIndex);
+    void loadChannel104ConfigToUI(int projectId, int channelIndex);
+    void saveCurrentChannelBackendConfig(int projectId, int channelIndex);
+    void loadChannelBackendConfigToUI(int projectId, int channelIndex);
+    void loadProtocol61850ConfigToUI(int projectId);
+    QString saveSection104(int projectId);
+    QString saveSection61850(int projectId);
+    QString saveSectionBackend(int projectId);
+    bool validateNotEmpty(QLineEdit *le, const QString &label);
+
+    // ---- 网络配置（抽取 slot_set_*_net 公共逻辑） ----
+    struct NetConfigArgs {
+        QComboBox   *netcardCmb;
+        QLineEdit   *ipLe;
+        QLineEdit   *maskLe;
+        QLineEdit   *gatewayLe;
+        QString      label;          // 用于错误提示，如 "后台本机"
+        QString      tmpFilePrefix;  // 如 "pmg_net104"
+        QString      pkexecArg;      // 如 "--apply-net-104"
+        QString      tag;            // 对话框标题，如 "设置网络"
+        std::function<void(const QString &netcard)> onSuccess;
+        std::function<void(const QString &status)> onStatusUpdate;
+        bool *connectedFlag;
+    };
+    void applyNetConfig(const NetConfigArgs &args);
+
+    // ---- A网模拟 (104 主站) ----
+    void updateSimu104IpLabels();
+    void updateSimu104ConnStatus(Iec104Client::ConnState state);
+    void loadSimu104Events(const QString &event);
+
+    // ---- B网模拟 (61850 Server) ----
+    void connectSimu61850Signals();
+    void updateSimu61850StatusBar();
+    void updateSimu61850StatsBar();
+    void loadSimu61850Events(const QString &event);
+    void populateIedTree();
+
+    // ====================================================================
+    //  私有槽函数
+    // ====================================================================
 private slots:
+    // ---- 页面 2：校核 ----
     void slot_dataverify();
     void slot_verifyCoherence();
+
+    // ---- 页面 3：通道建立 ----
+    // 104 通道
     void slot_104_netcard_changed(const QString &netcard);
     void refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp);
     void slot_test_104_connection();
@@ -73,96 +150,20 @@ private slots:
     void onTestConnectionError(QAbstractSocket::SocketError error);
     void onTestConnectionTimeout();
     void slot_set_104_net();
-    void slot_set_backend_net();
+    void updateConnStatus104(const QString &status);
+    // 后台通道
     void slot_backend_netcard_changed(const QString &netcard);
     void slot_test_backend_connection();
     void onBackendTestConnected();
     void onBackendTestError(QAbstractSocket::SocketError error);
     void onBackendTestTimeout();
+    void slot_set_backend_net();
     void updateConnStatusBackend(const QString &status);
+    // 项目管理
     void slot_openUserManager();
     void slot_openProjectManager();
-    void closeCurrentProject();
-    void refreshRecentProjectsMenu();
-    void updateConnStatus104(const QString &status);
 
-    // 通道配置 存储/加载 辅助函数
-    void saveCurrentChannel104Config(int projectId, int channelIndex);
-    void loadChannel104ConfigToUI(int projectId, int channelIndex);
-    void saveCurrentChannelBackendConfig(int projectId, int channelIndex);
-    void loadChannelBackendConfigToUI(int projectId, int channelIndex);
-    void loadProtocol61850ConfigToUI(int projectId);
-
-    // 独立保存函数（返回空=成功，非空=错误信息）
-    QString saveSection104(int projectId);
-    QString saveSection61850(int projectId);
-    QString saveSectionBackend(int projectId);
-    bool validateNotEmpty(QLineEdit *le, const QString &label);
-
-private:
-    Ui::MainWindow *ui;
-    static MainWindow *mainwindow_pointer;
-    QString m_selected_SCDFile;
-    QString m_selected_CIMEFile;
-    QString m_selected_ExcelFile;
-    QString m_selected_RCDFile;
-
-    int m_currentChannelIndex = 0;
-    int m_current61850ChannelIndex = 0;
-    int m_currentBackendChannelIndex = 0;
-    QTimer *m_timer;
-    QTcpSocket *m_testSocket = nullptr;
-    QTimer *m_testTimeoutTimer = nullptr;
-    bool m_104Connected = false;
-    bool m_104TestPassed = false;
-    QTcpSocket *m_backendTestSocket = nullptr;
-    QTimer *m_backendTestTimer = nullptr;
-    bool m_backendConnected = false;
-    bool m_backendTestPassed = false;
-    QList<QStandardItem*> m_importedIedItems;
-    QVector<IEDInfo> m_parsedIedData;
-    QString m_currentProjectDir;
-    int m_currentProjectId = 0;
-    QString m_importedSubstationDesc;
-    QStringList m_importedManufacturers;
-    QVector<ScdValidationItem> m_importedValidationItems;
-    bool m_scdImportInProgress = false;
-    QMenu *m_recentMenu = nullptr;
-    void onScdImportFinished(bool ok, const QString &err,
-                             const QString &filePath,
-                             QProgressDialog *progress, QThread *thread);
-    void cleanupScdImport();
-    QVector<IEDInfo> loadIedList();
-    void updateOverviewUI();
-    void updateOverviewTop();
-    void onFileTypeChanged();
-    void slot_vertifyfile();
-    void applyFilter();
-    void updateCoherenceStats();
-
-    // 缓存最新校核结果
-    ValidateResult m_lastValidateResult;
-    // 缓存按分类整理的结果
-    QMap<QString, QVector<ValidateItem>> m_categorizedResults;
-    QSet<QString> m_validatedCategories;
-    // 一致性校验统计缓存
-    int m_coherencePassCount = 0;
-    int m_coherenceFailCount = 0;
-    int m_coherenceSuspectCount = 0;
-    int m_coherenceDiffCount = 0;
-
-    // ===== A网模拟 (104主站) =====
-    Iec104Client *m_104Client = nullptr;
-    Simu104Model *m_simu104Model = nullptr;
-    Simu104FilterProxy *m_simu104Proxy = nullptr;
-
-
-    void updateSimu104IpLabels();
-    void updateSimu104ConnStatus(Iec104Client::ConnState state);
-    void loadSimu104Events(const QString &event);
-
-private slots:
-    // A网模拟 slots
+    // ---- 页面 4：A网模拟 (104 主站) ----
     void onSimu104Connect();
     void onSimu104Disconnect();
     void onSimu104Reconnect();
@@ -182,29 +183,7 @@ private slots:
     void onSimu104YTPreset();
     void onSimu104YTExec();
 
-private:
-    // ===== B网模拟 (61850 Server) =====
-    Iec61850Server *m_61850Server = nullptr;
-    Simu61850Model *m_simu61850Model = nullptr;
-    Simu61850FilterProxy *m_simu61850Proxy = nullptr;
-    QTimer *m_61850AutoTimer = nullptr;
-    int m_61850AutoRow = -1;
-    int m_61850AutoTick = 0;
-    double m_61850AutoStep = 1.0;
-    double m_61850AutoMin = 0.0;
-    double m_61850AutoMax = 300.0;
-
-    // 61850 UI 组件（模型由代码创建，视图在 UI 文件中）
-    QStandardItemModel *m_61850IedModel = nullptr;
-
-    void connectSimu61850Signals();
-    void updateSimu61850StatusBar();
-    void updateSimu61850StatsBar();
-    void loadSimu61850Events(const QString &event);
-    void populateIedTree();
-
-private slots:
-    // B网模拟 slots
+    // ---- 页面 4：B网模拟 (61850 Server) ----
     void onSimu61850Start();
     void onSimu61850Stop();
     void onSimu61850ReloadSCD();
@@ -219,11 +198,77 @@ private slots:
     void onSimu61850ReportSent(const QString &ied, const QString &ref);
     void onSimu61850PointChanged(const QString &ied, const QString &ref,
                                   const QVariant &value, quint8 quality);
-    // 自动模拟
     void onSimu61850AutoStart();
     void onSimu61850AutoStop();
     void onSimu61850AutoTick();
-    // 批量操作
     void onSimu61850ResetAllYX();
     void onSimu61850ResetAllValues();
+
+    // ====================================================================
+    //  成员变量
+    // ====================================================================
+private:
+    Ui::MainWindow *ui;
+    static MainWindow *mainwindow_pointer;
+
+    // ---- 工程状态 ----
+    QString m_currentProjectDir;
+    int m_currentProjectId = 0;
+
+    // ---- 导入的文件路径 ----
+    QString m_selected_SCDFile;
+    QString m_selected_CIMEFile;
+    QString m_selected_ExcelFile;
+    QString m_selected_RCDFile;
+
+    // ---- SCD 导入暂存 ----
+    QList<QStandardItem*> m_importedIedItems;
+    QVector<IEDInfo> m_parsedIedData;
+    QString m_importedSubstationDesc;
+    QStringList m_importedManufacturers;
+    QVector<ScdValidationItem> m_importedValidationItems;
+    bool m_scdImportInProgress = false;
+
+    // ---- 最近工程菜单 ----
+    QMenu *m_recentMenu = nullptr;
+
+    // ---- 校验缓存 ----
+    ValidateResult m_lastValidateResult;
+    QMap<QString, QVector<ValidateItem>> m_categorizedResults;
+    QSet<QString> m_validatedCategories;
+    int m_coherencePassCount = 0;
+    int m_coherenceFailCount = 0;
+    int m_coherenceSuspectCount = 0;
+    int m_coherenceDiffCount = 0;
+
+    // ---- 通道建立页 ----
+    int m_currentChannelIndex = 0;
+    int m_currentBackendChannelIndex = 0;
+    // 104 连接测试
+    QTcpSocket *m_testSocket = nullptr;
+    QTimer *m_testTimeoutTimer = nullptr;
+    bool m_104Connected = false;
+    bool m_104TestPassed = false;
+    // 后台连接测试
+    QTcpSocket *m_backendTestSocket = nullptr;
+    QTimer *m_backendTestTimer = nullptr;
+    bool m_backendConnected = false;
+    bool m_backendTestPassed = false;
+
+    // ---- A网模拟 (104 主站) ----
+    Iec104Client *m_104Client = nullptr;
+    Simu104Model *m_simu104Model = nullptr;
+    Simu104FilterProxy *m_simu104Proxy = nullptr;
+
+    // ---- B网模拟 (61850 Server) ----
+    Iec61850Server *m_61850Server = nullptr;
+    Simu61850Model *m_simu61850Model = nullptr;
+    Simu61850FilterProxy *m_simu61850Proxy = nullptr;
+    QTimer *m_61850AutoTimer = nullptr;
+    int m_61850AutoRow = -1;
+    int m_61850AutoTick = 0;
+    double m_61850AutoStep = 1.0;
+    double m_61850AutoMin = 0.0;
+    double m_61850AutoMax = 300.0;
+    QStandardItemModel *m_61850IedModel = nullptr;
 };

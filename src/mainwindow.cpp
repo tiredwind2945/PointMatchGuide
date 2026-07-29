@@ -2159,23 +2159,6 @@ void MainWindow::refreshDataVerifyTable(const QVector<MasterPointRecord> &master
     ui->tbw_dataverify->resizeColumnsToContents();
 }
 
-void MainWindow::slot_104_netcard_changed(const QString &netcard)
-{
-    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-    if (info.valid) {
-        ui->le_104_ip->setText(info.ip);
-        ui->le_104_mask->setText(info.netmask);
-        ui->le_104_gateway->setText(info.gateway);
-    } else {
-        ui->le_104_ip->clear();
-        ui->le_104_mask->clear();
-        ui->le_104_gateway->clear();
-    }
-
-    // 同步刷新状态窗口
-    refreshNetworkStatusWidget(netcard, ui->le_104_remote_ip->text().trimmed());
-}
-
 void MainWindow::slot_dataverify(){
     m_validatedCategories.clear();
     m_lastValidateResult.clear();
@@ -2696,6 +2679,23 @@ void MainWindow::applyFilter()
     ui->tbw_fv_problems->resizeColumnsToContents();
 }
 
+void MainWindow::slot_104_netcard_changed(const QString &netcard)
+{
+    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (info.valid) {
+        ui->le_104_ip->setText(info.ip);
+        ui->le_104_mask->setText(info.netmask);
+        ui->le_104_gateway->setText(info.gateway);
+    } else {
+        ui->le_104_ip->clear();
+        ui->le_104_mask->clear();
+        ui->le_104_gateway->clear();
+    }
+
+    // 同步刷新状态窗口
+    refreshNetworkStatusWidget(netcard, ui->le_104_remote_ip->text().trimmed());
+}
+
 void MainWindow::slot_test_104_connection()
 {
     QString remoteIp = ui->le_104_remote_ip->text().trimmed();
@@ -2904,103 +2904,86 @@ void MainWindow::updateConnStatusBackend(const QString &status)
         ui->lbl_connstatus_backend->setStyleSheet("color: orange;");
 }
 
-void MainWindow::slot_set_104_net()
+// ================= 网络配置 — 抽离公共逻辑 =================
+
+void MainWindow::applyNetConfig(const NetConfigArgs &args)
 {
-    QString netcard = ui->cmb_104_netcard->currentText();
-    QString ip = ui->le_104_ip->text().trimmed();
-    QString mask = ui->le_104_mask->text().trimmed();
-    QString gateway = ui->le_104_gateway->text().trimmed();
+    QString netcard = args.netcardCmb->currentText();
+    QString ip   = args.ipLe->text().trimmed();
+    QString mask = args.maskLe->text().trimmed();
+    QString gw   = args.gatewayLe->text().trimmed();
 
     if (netcard.isEmpty()) {
-        QMessageBox::warning(this, "设置网络", "请选择要设置的网卡！");
+        QMessageBox::warning(this, args.tag, "请选择要设置的网卡！");
         return;
     }
-    if (ip.isEmpty() || !ui->le_104_ip->hasAcceptableInput()) {
-        ui->le_104_ip->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(this, "设置网络", "IP地址不合法！");
-        return;
-    }
-    if (mask.isEmpty() || !ui->le_104_mask->hasAcceptableInput()) {
-        ui->le_104_mask->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(this, "设置网络", "子网掩码不合法！");
-        return;
-    }
-    if (!gateway.isEmpty() && !ui->le_104_gateway->hasAcceptableInput()) {
-        ui->le_104_gateway->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(this, "设置网络", "网关地址不合法！");
-        return;
-    }
+    auto markRed = [](QLineEdit *le) { le->setStyleSheet("border: 1px solid red;"); };
+    QString ipLabel = args.label.isEmpty() ? "IP地址" : args.label + "IP地址";
 
-    QString msg = QString("确定要设置网卡 %1 的网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard).arg(ip).arg(mask);
-    if (!gateway.isEmpty()) {
-        msg += "\n网关: " + gateway;
-    }
+    if (ip.isEmpty() || !args.ipLe->hasAcceptableInput())   { markRed(args.ipLe);   QMessageBox::warning(this, args.tag, ipLabel + "不合法！"); return; }
+    if (mask.isEmpty() || !args.maskLe->hasAcceptableInput()) { markRed(args.maskLe); QMessageBox::warning(this, args.tag, "子网掩码不合法！"); return; }
+    if (!gw.isEmpty() && !args.gatewayLe->hasAcceptableInput()) { markRed(args.gatewayLe); QMessageBox::warning(this, args.tag, "网关地址不合法！"); return; }
 
-    // 检测当前 IP，若已匹配则跳过设置
+    // 检测当前 IP 是否已匹配
     WISCOM::NETWORK::NetcardInfo curInfo = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-    if (curInfo.valid && curInfo.ip == ip && curInfo.netmask == mask && curInfo.gateway == gateway) {
-        m_104Connected = false;
-        updateConnStatus104("网卡就绪");
-        QMessageBox::information(this, "设置网络", "网卡 IP 已匹配，无需重复设置。");
+    if (curInfo.valid && curInfo.ip == ip && curInfo.netmask == mask && curInfo.gateway == gw) {
+        if (args.connectedFlag) *args.connectedFlag = false;
+        args.onStatusUpdate("网卡就绪");
+        QMessageBox::information(this, args.tag, "网卡 IP 已匹配，无需重复设置。");
         return;
     }
 
-    if (QMessageBox::question(this, "设置网络", msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+    QString msg = QString("确定要设置网卡 %1 的网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard, ip, mask);
+    if (!gw.isEmpty()) msg += "\n网关: " + gw;
+    if (QMessageBox::question(this, args.tag, msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
         return;
-    }
 
     WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
 
     if (geteuid() != 0) {
-        // 提权前先检查 OS 是否支持
         if (os.id != "kylin" && os.id != "kylin-v10" && os.id != "ubuntu" && os.id != "linx") {
-            QMessageBox::warning(this, "设置网络",
+            QMessageBox::warning(this, args.tag,
                 QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
             return;
         }
 
-        // 非 root → 写临时 JSON，通过 pkexec 提权执行
         QJsonObject obj;
         obj["netcard"] = netcard;
         obj["ip"]      = ip;
         obj["mask"]    = mask;
-        obj["gateway"] = gateway;
+        obj["gateway"] = gw;
         obj["osId"]    = os.id;
 
         QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-                          + "/pmg_net104.json";
+                          + "/" + args.tmpFilePrefix + ".json";
         QFile f(tmpFile);
-        if (f.open(QIODevice::WriteOnly)) {
-            f.write(QJsonDocument(obj).toJson());
-            f.close();
-        }
+        if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(obj).toJson()); f.close(); }
 
         QString appPath = QCoreApplication::applicationFilePath();
-        if (!QProcess::startDetached("pkexec", {appPath, "--apply-net-104", tmpFile})) {
-            QMessageBox::warning(this, "权限不足",
+        if (!QProcess::startDetached("pkexec", {appPath, args.pkexecArg, tmpFile})) {
+            QMessageBox::warning(this, args.tag,
                 "无法通过 pkexec 提权，请使用 sudo 运行本程序后重试。");
             return;
         }
-        QMessageBox::information(this, "设置网络",
+        QMessageBox::information(this, args.tag,
             "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
 
-        // 轮询检查 IP 是否设置成功（每500ms检查一次，最多等15秒）
         auto *pollTimer = new QTimer(this);
         pollTimer->setInterval(500);
         int elapsed = 0;
-        connect(pollTimer, &QTimer::timeout, this, [this, pollTimer, netcard, ip, elapsed]() mutable {
+        connect(pollTimer, &QTimer::timeout, this, [this, pollTimer, netcard, ip, args, elapsed]() mutable {
             elapsed += 500;
             if (WISCOM::NETWORK::ipExists(netcard, ip)) {
                 pollTimer->stop();
                 pollTimer->deleteLater();
-                QMessageBox::information(this, "设置网络", "网络设置成功！");
-                slot_104_netcard_changed(netcard);
-                m_104Connected = false;
-                updateConnStatus104("网卡就绪");
+                QMessageBox::information(this, args.tag, "网络设置成功！");
+                args.onSuccess(netcard);
+                if (args.connectedFlag) *args.connectedFlag = false;
+                args.onStatusUpdate("网卡就绪");
             } else if (elapsed >= 15000) {
                 pollTimer->stop();
                 pollTimer->deleteLater();
-                QMessageBox::warning(this, "设置网络",
+                QMessageBox::warning(this, args.tag,
                     "等待超时，网络设置可能未完成。\n请检查认证是否成功，或手动设置网卡。");
             }
         });
@@ -3008,170 +2991,47 @@ void MainWindow::slot_set_104_net()
         return;
     }
 
-    if (os.id == "kylin") {
-        QString errorMsg;
-        bool ok = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
-        if (ok) {
-            QMessageBox::information(this, "设置网络", "网络设置成功！");
-            this->slot_104_netcard_changed(netcard);
-            m_104Connected = false;
-            updateConnStatus104("网卡就绪");
-        } else {
-            QMessageBox::critical(this, "设置网络", "网络设置失败！\n原因: " + errorMsg);
+    // root 直接执行
+    auto doSet = [&]() -> bool {
+        if (os.id == "kylin" || os.id == "kylin-v10") {
+            QString err;
+            return WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gw, &err);
         }
-    } else if (os.id == "ubuntu") {
-        bool ok = WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway);
-        if (ok) {
-            QMessageBox::information(this, "设置网络", "网络设置成功！");
-            this->slot_104_netcard_changed(netcard);
-            m_104Connected = false;
-            updateConnStatus104("网卡就绪");
-        } else {
-            QMessageBox::critical(this, "设置网络", "网络设置失败！");
-        }
-    } else if (os.id == "Linx") {
-        bool ok = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
-        if (ok) {
-            QMessageBox::information(this, "设置网络", "网络设置成功！");
-            this->slot_104_netcard_changed(netcard);
-            m_104Connected = false;
-            updateConnStatus104("网卡就绪");
-        } else {
-            QMessageBox::critical(this, "设置网络", "网络设置失败！");
-        }
+        if (os.id == "ubuntu") return WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gw);
+        if (os.id == "linx")   return WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gw);
+        return false;
+    };
+
+    if (doSet()) {
+        QMessageBox::information(this, args.tag, "网络设置成功！");
+        args.onSuccess(netcard);
+        if (args.connectedFlag) *args.connectedFlag = false;
+        args.onStatusUpdate("网卡就绪");
     } else {
-        QMessageBox::warning(this, "设置网络",
-            QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
+        QMessageBox::critical(this, args.tag, "网络设置失败！");
     }
+}
+
+void MainWindow::slot_set_104_net()
+{
+    applyNetConfig({
+        ui->cmb_104_netcard, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+        QString(), "pmg_net104", "--apply-net-104", "设置网络",
+        [this](const QString &netcard) { slot_104_netcard_changed(netcard); },
+        [this](const QString &s) { updateConnStatus104(s); },
+        &m_104Connected
+    });
 }
 
 void MainWindow::slot_set_backend_net()
 {
-    QString netcard = ui->cmb_backend_netcard->currentText();
-    QString ip = ui->le_backend_ip->text().trimmed();
-    QString mask = ui->le_backend_mask->text().trimmed();
-    QString gateway = ui->le_backend_gateway->text().trimmed();
-
-    if (netcard.isEmpty()) {
-        QMessageBox::warning(this, "设置网络", "请选择要设置的网卡！");
-        return;
-    }
-    if (ip.isEmpty() || !ui->le_backend_ip->hasAcceptableInput()) {
-        ui->le_backend_ip->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(this, "设置网络", "后台本机IP地址不合法！");
-        return;
-    }
-    if (mask.isEmpty() || !ui->le_backend_mask->hasAcceptableInput()) {
-        ui->le_backend_mask->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(this, "设置网络", "后台子网掩码不合法！");
-        return;
-    }
-    if (!gateway.isEmpty() && !ui->le_backend_gateway->hasAcceptableInput()) {
-        ui->le_backend_gateway->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(this, "设置网络", "后台网关地址不合法！");
-        return;
-    }
-
-    QString msg = QString("确定要设置网卡 %1 的后台网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard).arg(ip).arg(mask);
-    if (!gateway.isEmpty()) {
-        msg += "\n网关: " + gateway;
-    }
-
-    if (QMessageBox::question(this, "设置网络", msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-        return;
-    }
-
-    WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
-
-    if (geteuid() != 0) {
-        if (os.id != "kylin" && os.id != "kylin-v10" && os.id != "ubuntu" && os.id != "linx") {
-            QMessageBox::warning(this, "设置网络",
-                QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
-            return;
-        }
-
-        QJsonObject obj;
-        obj["netcard"] = netcard;
-        obj["ip"]      = ip;
-        obj["mask"]    = mask;
-        obj["gateway"] = gateway;
-        obj["osId"]    = os.id;
-
-        QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-                          + "/pmg_netbackend.json";
-        QFile f(tmpFile);
-        if (f.open(QIODevice::WriteOnly)) {
-            f.write(QJsonDocument(obj).toJson());
-            f.close();
-        }
-
-        QString appPath = QCoreApplication::applicationFilePath();
-        if (!QProcess::startDetached("pkexec", {appPath, "--apply-net-backend", tmpFile})) {
-            QMessageBox::warning(this, "权限不足",
-                "无法通过 pkexec 提权，请使用 sudo 运行本程序后重试。");
-            return;
-        }
-        QMessageBox::information(this, "设置网络",
-            "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
-
-        auto *pollTimer = new QTimer(this);
-        pollTimer->setInterval(500);
-        int elapsed = 0;
-        connect(pollTimer, &QTimer::timeout, this, [this, pollTimer, netcard, ip, elapsed]() mutable {
-            elapsed += 500;
-            if (WISCOM::NETWORK::ipExists(netcard, ip)) {
-                pollTimer->stop();
-                pollTimer->deleteLater();
-                QMessageBox::information(this, "设置网络", "后台网络设置成功！");
-                slot_backend_netcard_changed(netcard);
-                m_backendConnected = false;
-                updateConnStatusBackend("网卡就绪");
-            } else if (elapsed >= 15000) {
-                pollTimer->stop();
-                pollTimer->deleteLater();
-                QMessageBox::warning(this, "设置网络",
-                    "等待超时，网络设置可能未完成。\n请检查认证是否成功，或手动设置网卡。");
-            }
-        });
-        pollTimer->start();
-        return;
-    }
-
-    if (os.id == "kylin" || os.id == "kylin-v10") {
-        QString errorMsg;
-        bool ok = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errorMsg);
-        if (ok) {
-            QMessageBox::information(this, "设置网络", "后台网络设置成功！");
-            this->slot_backend_netcard_changed(netcard);
-            m_backendConnected = false;
-            updateConnStatusBackend("网卡就绪");
-        } else {
-            QMessageBox::critical(this, "设置网络", "后台网络设置失败！\n原因: " + errorMsg);
-        }
-    } else if (os.id == "ubuntu") {
-        bool ok = WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway);
-        if (ok) {
-            QMessageBox::information(this, "设置网络", "后台网络设置成功！");
-            this->slot_backend_netcard_changed(netcard);
-            m_backendConnected = false;
-            updateConnStatusBackend("网卡就绪");
-        } else {
-            QMessageBox::critical(this, "设置网络", "后台网络设置失败！");
-        }
-    } else if (os.id == "linx") {
-        bool ok = WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
-        if (ok) {
-            QMessageBox::information(this, "设置网络", "后台网络设置成功！");
-            this->slot_backend_netcard_changed(netcard);
-            m_backendConnected = false;
-            updateConnStatusBackend("网卡就绪");
-        } else {
-            QMessageBox::critical(this, "设置网络", "后台网络设置失败！");
-        }
-    } else {
-        QMessageBox::warning(this, "设置网络",
-            QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
-    }
+    applyNetConfig({
+        ui->cmb_backend_netcard, ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
+        "后台本机", "pmg_netbackend", "--apply-net-backend", "设置网络",
+        [this](const QString &netcard) { slot_backend_netcard_changed(netcard); },
+        [this](const QString &s) { updateConnStatusBackend(s); },
+        &m_backendConnected
+    });
 }
 
 void MainWindow::slot_openUserManager()

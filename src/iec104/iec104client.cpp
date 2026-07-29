@@ -367,14 +367,8 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
 
     Q_UNUSED(asduAddr);
 
-    int objCount  = vsq & 0x7F;       // 低 7 位：对象数量
+    int objCount  = vsq & 0x7F;        // 低 7 位：对象数量
     bool seqMode  = (vsq & 0x80) != 0; // 最高位：SQ（连续/单个）
-
-    qDebug() << "handleIFrame: type=" << type << "cot=" << cot
-             << "vsq=0x" << Qt::hex << vsq << Qt::dec
-             << "sq=" << seqMode << "count=" << objCount
-             << "size=" << asdu.size();
-
     int dataPos   = 5;                 // 数据起始位置（跳过 TI+VSQ+COT(2)+ADDR(2)）
 
     if (type == M_SP_NA_1) {
@@ -396,8 +390,6 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             dataPos += 2;
 
             quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
-
-            qDebug() << "  YX: ioa=" << ioa << "value=" << value;
             emit yxDataReceived(ioa, value, quality);
         }
     } else if (type == M_ME_NA_1) {
@@ -422,8 +414,6 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             dataPos += 3;
 
             quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
-
-            qDebug() << "  YC: ioa=" << ioa << "nva=" << nva;
             emit ycDataReceived(ioa, value, quality);
         }
     } else if (type == M_ME_NC_1) {
@@ -451,8 +441,6 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             dataPos += 5;
 
             quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
-
-            qDebug() << "  YC(float): ioa=" << ioa << "value=" << value;
             emit ycDataReceived(ioa, value, quality);
         }
     } else if (type == C_IC_NA_1 && cot == COT_ACT_TERM) {
