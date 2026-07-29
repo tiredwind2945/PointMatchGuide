@@ -39,6 +39,7 @@
 #include <QRandomGenerator>
 #include <QtMath>
 #include <QClipboard>
+#include <qlist.h>
 
 void MainWindow::refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp)
 {
@@ -1060,6 +1061,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 
 void MainWindow::initPage4()
 {
+    ui->spl_simu104_bottom->setSizes(QList<int>() << 6000 << 6000);
+
     // ===== IEC104 Client =====
     m_104Client = new Iec104Client(this);
     connect(m_104Client, &Iec104Client::stateChanged,
@@ -2931,6 +2934,15 @@ void MainWindow::slot_set_104_net()
     QString msg = QString("确定要设置网卡 %1 的网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard).arg(ip).arg(mask);
     if (!gateway.isEmpty()) {
         msg += "\n网关: " + gateway;
+    }
+
+    // 检测当前 IP，若已匹配则跳过设置
+    WISCOM::NETWORK::NetcardInfo curInfo = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (curInfo.valid && curInfo.ip == ip && curInfo.netmask == mask && curInfo.gateway == gateway) {
+        m_104Connected = false;
+        updateConnStatus104("网卡就绪");
+        QMessageBox::information(this, "设置网络", "网卡 IP 已匹配，无需重复设置。");
+        return;
     }
 
     if (QMessageBox::question(this, "设置网络", msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
