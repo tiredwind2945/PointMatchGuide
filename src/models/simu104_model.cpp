@@ -121,13 +121,13 @@ void Simu104Model::loadFromDB(int projectId)
 }
 
 // ================= 值更新 =================
-void Simu104Model::updateYXValue(int ioa, bool on)
+void Simu104Model::updateYXValue(int ioa, bool on, quint8 quality)
 {
     int row = findRowByIOA(ioa);
     if (row < 0) return;
 
     m_points[row].currentValue = on ? "合" : "分";
-    m_points[row].quality = "GOOD";
+    m_points[row].quality = (quality & 0x01) ? "BAD" : "GOOD";
     m_points[row].updateTime = QDateTime::currentDateTime();
 
     QModelIndex idx = index(row, ColValue);
@@ -136,16 +136,19 @@ void Simu104Model::updateYXValue(int ioa, bool on)
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
+    QModelIndex qIdx = index(row, ColQuality);
+    emit dataChanged(qIdx, qIdx, {Qt::DisplayRole});
+
     emit pointChanged(ioa, m_points[row].currentValue);
 }
 
-void Simu104Model::updateYCValue(int ioa, float value)
+void Simu104Model::updateYCValue(int ioa, float value, quint8 quality)
 {
     int row = findRowByIOA(ioa);
     if (row < 0) return;
 
     m_points[row].currentValue = QString::number(value, 'f', 2);
-    m_points[row].quality = "GOOD";
+    m_points[row].quality = (quality & 0x01) ? "BAD" : "GOOD";
     m_points[row].updateTime = QDateTime::currentDateTime();
 
     QModelIndex idx = index(row, ColValue);
@@ -153,6 +156,9 @@ void Simu104Model::updateYCValue(int ioa, float value)
 
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+    QModelIndex qIdx = index(row, ColQuality);
+    emit dataChanged(qIdx, qIdx, {Qt::DisplayRole});
 
     emit pointChanged(ioa, m_points[row].currentValue);
 }

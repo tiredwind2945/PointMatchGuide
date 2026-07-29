@@ -30,6 +30,11 @@ Iec104Client::Iec104Client(QObject *parent)
     m_reconnectTimer.setInterval(5000);
     m_reconnectTimer.setSingleShot(true);
     connect(&m_reconnectTimer, &QTimer::timeout, this, &Iec104Client::onReconnectTimeout);
+
+    // 总召超时 30s
+    m_giTimer.setSingleShot(true);
+    m_giTimer.setInterval(30000);
+    connect(&m_giTimer, &QTimer::timeout, this, &Iec104Client::onGITimeout);
 }
 
 // ================= 连接管理 =================
@@ -68,12 +73,13 @@ void Iec104Client::sendGeneralInterrogation(quint8 asdu)
     a.append(char(COT_ACT));             // COT: 激活
     a.append(char(0));                   // 公共地址高
     a.append(char(asdu));                // 公共地址低 (ASDU)
-    a.append(char(0));                   // IOA 高
-    a.append(char(0));                   // IOA 中
     a.append(char(0));                   // IOA 低
+    a.append(char(0));                   // IOA 中
+    a.append(char(0));                   // IOA 高
     a.append(char(0x14));                // QOI = 20 (总召唤)
 
     sendIFrame(a);
+    m_giTimer.start();
     emit generalInterrogationStarted();
     emit eventOccurred("发送总召");
 }
@@ -113,8 +119,9 @@ void Iec104Client::sendTestFrame()
 
 void Iec104Client::sendLinkReset()
 {
+    m_linkResetPending = true;
     sendUFrame(U_STOPDT_ACT);
-    emit eventOccurred("发送停止激活");
+    emit eventOccurred("发送链路复位（停止数据）");
 }
 
 // ================= 遥信遥测 =================
@@ -148,8 +155,9 @@ void Iec104Client::sendYC(quint16 ioa, float value, quint8 asdu)
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
 
-    // NVA: 归一化值 (float → qint16)
-    qint16 nva = static_cast<qint16>(value);
+    // NVA: 归一化值 (float → qint16, 标度化转换 ±1.0 → ±32767)
+    float scaled = value * 32767.0f;
+    qint16 nva = static_cast<qint16>(qBound(-32767.0f, scaled, 32767.0f));
     a.append(char(nva & 0xFF));
     a.append(char((nva >> 8) & 0xFF));
     a.append(char(0));  // QDS: 品质
@@ -194,6 +202,32 @@ void Iec104Client::sendRemoteCancel(quint16, quint8)
     // 遥控取消在协议层没有单独帧，通过超时自动取消
 }
 
+// ================= 遥调 =================
+void Iec104Client::sendSetpointCommand(quint16 ioa, float value, quint8 asdu)
+{
+    QByteArray a;
+    a.append(char(C_SE_NC_1));           // TI: 短浮点设定命令
+    a.append(char(1));                   // VSQ
+    a.append(char(COT_ACT));             // COT: 激活
+    a.append(char(0));
+    a.append(char(asdu));
+    a.append(char(ioa & 0xFF));
+    a.append(char((ioa >> 8) & 0xFF));
+    a.append(char(0));
+
+    // IEEE 754 32-bit float
+    quint32 raw;
+    memcpy(&raw, &value, sizeof(raw));
+    a.append(char(raw & 0xFF));
+    a.append(char((raw >> 8) & 0xFF));
+    a.append(char((raw >> 16) & 0xFF));
+    a.append(char((raw >> 24) & 0xFF));
+
+    a.append(char(0));  // QDS: 品质
+    sendIFrame(a);
+    emit eventOccurred(QString("发送遥调 IOA=%1 值=%2").arg(ioa).arg(value, 0, 'f', 2));
+}
+
 // ================= 状态 =================
 qint64 Iec104Client::onlineSeconds() const
 {
@@ -216,9 +250,11 @@ void Iec104Client::reset()
     m_txCount = 0;
     m_rxCount = 0;
     m_startdtConfirmed = false;
+    m_linkResetPending = false;
     m_recvBuffer.clear();
     m_t1.stop();
     m_t3.stop();
+    m_giTimer.stop();
 }
 
 // ================= Socket 回调 =================
@@ -275,6 +311,14 @@ void Iec104Client::onSocketError(QAbstractSocket::SocketError error)
 {
     Q_UNUSED(error);
     m_lastError = m_socket->errorString();
+
+    // 自动重连：Connecting 阶段失败（连不上服务器），定时重试
+    if (m_state == Connecting && !m_remoteIp.isEmpty()) {
+        if (!m_reconnectTimer.isActive())
+            m_reconnectTimer.start();
+        return; // 重试中，不抛错误到 UI
+    }
+
     emit errorOccurred(m_lastError);
     emit eventOccurred("连接错误: " + m_lastError);
 }
@@ -352,6 +396,12 @@ void Iec104Client::handleUFrame(quint8 ctrl1)
     } else if (ctrl1 == U_STOPDT_CON) {
         setState(Disconnected);
         emit eventOccurred("停止确认");
+        // 若处于链路复位流程，收到 STOPDT_CON 后立即发起 STARTDT
+        if (m_linkResetPending) {
+            m_linkResetPending = false;
+            sendUFrame(U_STARTDT_ACT);
+            emit eventOccurred("链路复位（重新激活数据）");
+        }
     }
 }
 
@@ -371,40 +421,43 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
     bool seqMode  = (vsq & 0x80) != 0; // 最高位：SQ（连续/单个）
     int dataPos   = 5;                 // 数据起始位置（跳过 TI+VSQ+COT(2)+ADDR(2)）
 
+    // IOA 读取辅助：3 字节（24位），返回 quint32
+    auto readIoa = [&]() -> quint32 {
+        quint32 v = static_cast<quint8>(asdu.at(dataPos))
+                  | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8)
+                  | (static_cast<quint8>(asdu.at(dataPos + 2)) << 16);
+        dataPos += 3;
+        return v;
+    };
+
     if (type == M_SP_NA_1) {
         // 单点遥信: IOA(3) + SPI(1) + QDS(1)
         if (objCount <= 0) objCount = 1;
-        quint16 baseIoa = 0;
+        quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
             int needBytes = (i == 0 || !seqMode) ? 5 : 2;
             if (dataPos + needBytes > asdu.size()) break;
 
-            if (!seqMode || i == 0) {
-                baseIoa = static_cast<quint8>(asdu.at(dataPos))
-                        | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8);
-                dataPos += 3;
-            }
+            if (!seqMode || i == 0)
+                baseIoa = readIoa();
 
             bool value = static_cast<quint8>(asdu.at(dataPos)) & 0x01;
-            quint8 quality = static_cast<quint8>(asdu.at(dataPos + 1)) & 0xF0;
+            quint8 quality = static_cast<quint8>(asdu.at(dataPos + 1));
             dataPos += 2;
 
-            quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
-            emit yxDataReceived(ioa, value, quality);
+            quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
+            emit yxDataReceived(static_cast<quint16>(ioaSeq), value, quality);
         }
     } else if (type == M_ME_NA_1) {
         // 归一化遥测: IOA(3) + NVA(2) + QDS(1)
         if (objCount <= 0) objCount = 1;
-        quint16 baseIoa = 0;
+        quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
             int needBytes = (i == 0 || !seqMode) ? 6 : 3;
             if (dataPos + needBytes > asdu.size()) break;
 
-            if (!seqMode || i == 0) {
-                baseIoa = static_cast<quint8>(asdu.at(dataPos))
-                        | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8);
-                dataPos += 3;
-            }
+            if (!seqMode || i == 0)
+                baseIoa = readIoa();
 
             qint16 nva = static_cast<qint16>(
                 static_cast<quint8>(asdu.at(dataPos))
@@ -413,22 +466,19 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             quint8 quality = static_cast<quint8>(asdu.at(dataPos + 2));
             dataPos += 3;
 
-            quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
-            emit ycDataReceived(ioa, value, quality);
+            quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
+            emit ycDataReceived(static_cast<quint16>(ioaSeq), value, quality);
         }
     } else if (type == M_ME_NC_1) {
         // 短浮点遥测: IOA(3) + IEEE754 float(4) + QDS(1)
         if (objCount <= 0) objCount = 1;
-        quint16 baseIoa = 0;
+        quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
             int needBytes = (i == 0 || !seqMode) ? 8 : 5;
             if (dataPos + needBytes > asdu.size()) break;
 
-            if (!seqMode || i == 0) {
-                baseIoa = static_cast<quint8>(asdu.at(dataPos))
-                        | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8);
-                dataPos += 3;
-            }
+            if (!seqMode || i == 0)
+                baseIoa = readIoa();
 
             // IEEE 754 32-bit float (小端序)
             quint32 raw = static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos)))
@@ -440,10 +490,11 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             quint8 quality = static_cast<quint8>(asdu.at(dataPos + 4));
             dataPos += 5;
 
-            quint16 ioa = seqMode ? (baseIoa + i) : baseIoa;
-            emit ycDataReceived(ioa, value, quality);
+            quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
+            emit ycDataReceived(static_cast<quint16>(ioaSeq), value, quality);
         }
     } else if (type == C_IC_NA_1 && cot == COT_ACT_TERM) {
+        m_giTimer.stop();
         emit generalInterrogationComplete();
         emit eventOccurred("总召结束");
     } else if (type == C_SC_NA_1 && cot == COT_ACT_CON) {
@@ -546,4 +597,10 @@ void Iec104Client::onReconnectTimeout()
         emit eventOccurred("自动重连...");
         connectTo(m_remoteIp, m_remotePort);
     }
+}
+
+void Iec104Client::onGITimeout()
+{
+    emit generalInterrogationComplete();
+    emit eventOccurred("总召超时");
 }

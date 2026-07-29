@@ -177,7 +177,6 @@ private slots:
     void onSimu104YXReceived(quint16 ioa, bool value, quint8 quality);
     void onSimu104YCReceived(quint16 ioa, float value, quint8 quality);
     void onSimu104FilterChanged();
-    void onSimu104ClearEvents();
     void onSimu104RCPreset();
     void onSimu104RCExec();
     void onSimu104YTPreset();

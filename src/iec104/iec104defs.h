@@ -6,6 +6,7 @@ constexpr quint8 M_SP_NA_1 = 1;    // 单点遥信
 constexpr quint8 M_ME_NA_1 = 9;    // 归一化遥测
 constexpr quint8 M_ME_NC_1 = 13;   // 短浮点遥测
 constexpr quint8 C_SC_NA_1 = 45;   // 单点遥控
+constexpr quint8 C_SE_NC_1 = 50;   // 短浮点设定命令（遥调）
 constexpr quint8 C_IC_NA_1 = 100;  // 总召
 constexpr quint8 C_CS_NA_1 = 103;  // 对时
 

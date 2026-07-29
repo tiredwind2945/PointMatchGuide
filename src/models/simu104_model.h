@@ -48,10 +48,10 @@ public:
     void loadFromDB(int projectId);
 
     /// 更新遥信值
-    void updateYXValue(int ioa, bool on);
+    void updateYXValue(int ioa, bool on, quint8 quality = 0);
 
     /// 更新遥测值
-    void updateYCValue(int ioa, float value);
+    void updateYCValue(int ioa, float value, quint8 quality = 0);
 
     /// 按 IOA 查找行号，找不到返回 -1
     int findRowByIOA(int ioa) const;

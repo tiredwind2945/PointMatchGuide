@@ -1232,6 +1232,11 @@ void MainWindow::onSimu104Connect()
         QMessageBox::warning(this, "连接", "请先在通道建立页配置远动IP和端口！");
         return;
     }
+
+    // 连接前预加载点表，避免总召数据找不到对应行而被丢弃
+    if (m_currentProjectId > 0 && m_simu104Model)
+        m_simu104Model->loadFromDB(m_currentProjectId);
+
     m_104Client->connectTo(cfg.remoteIp, cfg.remotePort);
 }
 
@@ -1327,8 +1332,8 @@ void MainWindow::onSimu104YTPreset()
         QMessageBox::warning(this, "遥调", "请输入有效的遥调IOA（1-65535）");
         return;
     }
-    double value = ui->sp_simu104_control_val->value();
-    m_104Client->sendRemoteSelect(static_cast<quint16>(ioa), value);
+    float value = static_cast<float>(ui->sp_simu104_control_val->value());
+    m_104Client->sendSetpointCommand(static_cast<quint16>(ioa), value);
     loadSimu104Events(QString("遥调预置 IOA=%1 值=%2").arg(ioa).arg(value));
 }
 
@@ -1344,8 +1349,8 @@ void MainWindow::onSimu104YTExec()
         QMessageBox::warning(this, "遥调", "请输入有效的遥调IOA（1-65535）");
         return;
     }
-    double value = ui->sp_simu104_control_val->value();
-    m_104Client->sendRemoteExecute(static_cast<quint16>(ioa), value);
+    float value = static_cast<float>(ui->sp_simu104_control_val->value());
+    m_104Client->sendSetpointCommand(static_cast<quint16>(ioa), value);
     loadSimu104Events(QString("遥调执行 IOA=%1 值=%2").arg(ioa).arg(value));
 }
 
@@ -1390,14 +1395,12 @@ void MainWindow::onSimu104ClientStateChanged(Iec104Client::ConnState state)
 
 void MainWindow::onSimu104YXReceived(quint16 ioa, bool value, quint8 quality)
 {
-    Q_UNUSED(quality);
-    m_simu104Model->updateYXValue(ioa, value);
+    m_simu104Model->updateYXValue(ioa, value, quality);
 }
 
 void MainWindow::onSimu104YCReceived(quint16 ioa, float value, quint8 quality)
 {
-    Q_UNUSED(quality);
-    m_simu104Model->updateYCValue(ioa, value);
+    m_simu104Model->updateYCValue(ioa, value, quality);
 }
 
 void MainWindow::onSimu104FilterChanged()
@@ -1416,12 +1419,6 @@ void MainWindow::onSimu104FilterChanged()
 
     // IED 筛选
     m_simu104Proxy->setIEDFilter(ui->cmb_simu104_ied->currentText());
-}
-
-void MainWindow::onSimu104ClearEvents()
-{
-    if (ui->lw_simu104_events)
-        ui->lw_simu104_events->clear();
 }
 
 // ================= UI 更新 =================
@@ -1464,7 +1461,13 @@ void MainWindow::loadSimu104Events(const QString &event)
     if (!ui->lw_simu104_events) return;
     QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
     ui->lw_simu104_events->addItem(QString("[%1] %2").arg(timestamp, event));
-    // 自动滚动到底部
+    // 事件列表上限1000条，自动清理旧记录
+    if (ui->lw_simu104_events->count() > 1000) {
+        ui->lw_simu104_events->blockSignals(true);
+        while (ui->lw_simu104_events->count() > 900)
+            delete ui->lw_simu104_events->takeItem(0);
+        ui->lw_simu104_events->blockSignals(false);
+    }
     ui->lw_simu104_events->scrollToBottom();
 }
 
@@ -3376,7 +3379,7 @@ void MainWindow::startScdImport(const QString &filePath)
     });
     // 厂站名（仅新建工程时使用 SCD 中的站名，已有工程保持项目名不变）
     connect(worker, &ScdWorker::sendSubstationName, this, [=](const QString &name) {
-        if (m_currentProjectDir == 0) {
+        if (m_currentProjectDir.isEmpty()) {
             ui->lbl_substation->setText(name);
         }
     });

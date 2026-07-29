@@ -30,10 +30,13 @@ public:
     void sendYX(quint16 ioa, bool on, quint8 asdu = 1);
     void sendYC(quint16 ioa, float value, quint8 asdu = 1);
 
-    // 遥控（预留）
+    // 遥控
     void sendRemoteSelect(quint16 ioa, quint8 asdu = 1);
     void sendRemoteExecute(quint16 ioa, quint8 asdu = 1);
     void sendRemoteCancel(quint16 ioa, quint8 asdu = 1);
+
+    // 遥调（短浮点设定命令）
+    void sendSetpointCommand(quint16 ioa, float value, quint8 asdu = 1);
 
     // 状态查询
     ConnState state() const { return m_state; }
@@ -69,6 +72,7 @@ private slots:
     void onT1Timeout();
     void onT3Timeout();
     void onReconnectTimeout();
+    void onGITimeout();
 
 private:
     // APCI / ASDU 处理
@@ -94,6 +98,7 @@ private:
     QTimer m_t1;  // I帧确认超时
     QTimer m_t3;  // 链路空闲测试
     QTimer m_reconnectTimer;
+    QTimer m_giTimer; // 总召超时
 
     // 序列号
     quint16 m_sendSeq = 0;
@@ -102,6 +107,7 @@ private:
     // 状态
     ConnState m_state = Disconnected;
     bool m_startdtConfirmed = false;
+    bool m_linkResetPending = false;
 
     // 统计
     quint32 m_txCount = 0;
