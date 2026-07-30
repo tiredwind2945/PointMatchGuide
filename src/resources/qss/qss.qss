@@ -74,8 +74,8 @@ QPushButton {
     color: #0a0e17;
     border: 1px solid #00b8d4;
     border-radius: 8px;
-    padding: 6px 18px;
-    min-width: 80px;
+    padding: 4px 12px;
+    min-width: 60px;
     font-weight: bold;
 }
 

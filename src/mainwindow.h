@@ -166,6 +166,9 @@ private slots:
     void onBackendTestTimeout();
     void slot_set_backend_net();
     void updateConnStatusBackend(const QString &status);
+    // 61850 网卡
+    void slot_61850_netcard_changed(const QString &netcard);
+    void onTest61850ReadyRead();
     // 项目管理
     void slot_openUserManager();
     void slot_openProjectManager();
@@ -266,6 +269,7 @@ private:
     QTimer *m_61850TestTimer = nullptr;
     bool m_61850Connected = false;
     bool m_61850TestPassed = false;
+    bool m_61850TestMmsSent = false;
 
     // ---- A网模拟 (104 主站) ----
     Iec104Client *m_104Client = nullptr;

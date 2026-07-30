@@ -1011,6 +1011,7 @@ void MainWindow::initPage3()
 
     // 61850 绑定网卡下拉
     ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    connect(ui->cmb_61850_netcard, &QComboBox::currentTextChanged, this, &MainWindow::slot_61850_netcard_changed);
 
     // 61850 本机网络配置
     ui->le_61850_ip->setPlaceholderText("本机IP地址");
@@ -1065,6 +1066,7 @@ void MainWindow::initPage3()
     connect(m_61850TestSocket, &QTcpSocket::connected, this, &MainWindow::onTest61850Connected);
     connect(m_61850TestSocket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::errorOccurred),
             this, &MainWindow::onTest61850Error);
+    connect(m_61850TestSocket, &QTcpSocket::readyRead, this, &MainWindow::onTest61850ReadyRead);
     connect(m_61850TestTimer, &QTimer::timeout, this, &MainWindow::onTest61850Timeout);
     connect(ui->btn_conntest_61850, &QPushButton::clicked, this, &MainWindow::slot_test_61850_connection);
 
@@ -2817,6 +2819,7 @@ void MainWindow::slot_test_61850_connection()
 
     // 重置测试标志
     m_61850TestPassed = false;
+    m_61850TestMmsSent = false;
 
     // 关闭上次未完成的连接
     if (m_61850TestSocket->state() != QAbstractSocket::UnconnectedState) {
@@ -2831,23 +2834,55 @@ void MainWindow::slot_test_61850_connection()
 
 void MainWindow::onTest61850Connected()
 {
+    // TCP 已连接，发送 MMS Associate Request 验证 61850 协议
+    // MMS Confirmed Request (0xA0) + invokeId(1) + service(MMS_ASSOCIATE=0x01)
+    QByteArray mmsReq;
+    mmsReq.append(char(0xA0));                          // MMS_CONFIRMED_REQUEST
+    mmsReq.append(char(0x04));                          // BER length
+    mmsReq.append(char(0x02)); mmsReq.append(char(0x01)); mmsReq.append(char(0x01)); // invokeId=1
+    mmsReq.append(char(0x01));                          // service = MMS_ASSOCIATE
+
+    m_61850TestSocket->write(mmsReq);
+    m_61850TestSocket->flush();
+    m_61850TestMmsSent = true;
+
+    updateConnStatus61850("MMS 验证中...");
+}
+
+void MainWindow::onTest61850ReadyRead()
+{
+    if (!m_61850TestMmsSent) return;
+    m_61850TestMmsSent = false;
     m_61850TestTimer->stop();
 
-    // 标记测试已通过，防止后续 errorOccurred 误弹失败弹窗
-    m_61850TestPassed = true;
+    QByteArray resp = m_61850TestSocket->readAll();
 
-    // 恢复按钮状态
-    ui->btn_conntest_61850->setEnabled(true);
+    // 期望 MMS Confirmed Response (0xA1) + 至少2字节内容(结果+上下文ID)
+    if (resp.size() >= 3 && static_cast<quint8>(resp.at(0)) == 0xA1) {
+        // 标记测试已通过，防止后续 errorOccurred 误弹失败弹窗
+        m_61850TestPassed = true;
+        ui->btn_conntest_61850->setEnabled(true);
 
-    QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
-    int remotePort = ui->le_61850_remote_port->text().trimmed().toInt();
-    QMessageBox::information(this, "测试连接",
-        QString("61850连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+        QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
+        int remotePort = ui->le_61850_remote_port->text().trimmed().toInt();
+        QMessageBox::information(this, "测试连接",
+            QString("61850 协议连接测试成功！\n目标地址: %1:%2\nMMS 关联已建立。")
+                .arg(remoteIp).arg(remotePort));
 
-    // 测试完成，断开 socket（测试探针不保持长连接），避免后续 disconnected 信号误将状态翻为"未连接"
-    m_61850Connected = false;
-    m_61850TestSocket->disconnectFromHost();
-    updateConnStatus61850("未连接");
+        // 测试完成，断开 socket
+        m_61850Connected = false;
+        m_61850TestSocket->disconnectFromHost();
+        updateConnStatus61850("未连接");
+    } else {
+        // TCP 能连但 MMS 协议不匹配
+        m_61850TestSocket->abort();
+        m_61850Connected = false;
+        updateConnStatus61850("未连接");
+        ui->btn_conntest_61850->setEnabled(true);
+
+        QMessageBox::warning(this, "测试连接",
+            "TCP 连接成功，但未收到有效的 MMS 响应。\n请确认目标设备支持 IEC 61850 协议。");
+    }
 }
 
 void MainWindow::onTest61850Error(QAbstractSocket::SocketError error)
@@ -2966,6 +3001,20 @@ void MainWindow::slot_backend_netcard_changed(const QString &netcard)
         ui->le_backend_ip->clear();
         ui->le_backend_mask->clear();
         ui->le_backend_gateway->clear();
+    }
+}
+
+void MainWindow::slot_61850_netcard_changed(const QString &netcard)
+{
+    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (info.valid) {
+        ui->le_61850_ip->setText(info.ip);
+        ui->le_61850_mask->setText(info.netmask);
+        ui->le_61850_gateway->setText(info.gateway);
+    } else {
+        ui->le_61850_ip->clear();
+        ui->le_61850_mask->clear();
+        ui->le_61850_gateway->clear();
     }
 }
 
@@ -3891,6 +3940,10 @@ void MainWindow::loadChannel61850ConfigToUI(int projectId, int channelIndex)
     ui->le_61850_remote_ip->setText(ch.remoteIp);
     ui->le_61850_remote_port->setText(QString::number(ch.remotePort));
     ui->le_61850_timeout->setText(QString::number(ch.timeoutMs));
+
+    // 初始化为未连接状态
+    if (!m_61850Connected)
+        updateConnStatus61850("未连接");
 }
 
 void MainWindow::loadProtocol61850ConfigToUI(int projectId)
@@ -3922,6 +3975,7 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     ui->tableWidget_ied->setRowCount(iedCount);
     ui->tableWidget_ied->setColumnCount(3);
     ui->tableWidget_ied->setHorizontalHeaderLabels({"选择", "IED名称", "IP地址"});
+    ui->tableWidget_ied->verticalHeader()->hide();
     for (int i = 0; i < iedCount; ++i) {
         const IEDInfo &ied = iedList[i];
         // 勾选列

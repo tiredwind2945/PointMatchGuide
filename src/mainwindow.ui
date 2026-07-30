@@ -144,7 +144,7 @@
       </sizepolicy>
      </property>
      <property name="currentIndex">
-      <number>2</number>
+      <number>0</number>
      </property>
      <widget class="QWidget" name="page_1">
       <property name="sizePolicy">
@@ -1567,9 +1567,9 @@
         <number>6</number>
        </property>
        <item>
-        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="1,2,1">
+        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,0,0">
          <property name="spacing">
-          <number>24</number>
+          <number>18</number>
          </property>
          <item>
           <widget class="QGroupBox" name="grb_netconfig_104">
@@ -1601,10 +1601,10 @@
                <number>6</number>
               </property>
               <property name="leftMargin">
-               <number>6</number>
+               <number>0</number>
               </property>
               <property name="rightMargin">
-               <number>6</number>
+               <number>0</number>
               </property>
               <property name="bottomMargin">
                <number>0</number>
@@ -2183,7 +2183,7 @@
               <item>
                <widget class="QLabel" name="label_16">
                 <property name="text">
-                 <string>连接状态：</string>
+                 <string>状态:</string>
                 </property>
                </widget>
               </item>
@@ -2765,7 +2765,7 @@
                 <item>
                  <widget class="QLabel" name="label_29">
                   <property name="text">
-                   <string>连接状态：</string>
+                   <string>状态:</string>
                   </property>
                  </widget>
                 </item>
@@ -3065,6 +3065,12 @@
               </item>
               <item>
                <widget class="QTableWidget" name="tableWidget_ied">
+                <property name="minimumSize">
+                 <size>
+                  <width>300</width>
+                  <height>0</height>
+                 </size>
+                </property>
                 <property name="styleSheet">
                  <string notr="true">QHeaderView{ background: transparent; }
 QHeaderView::section { border: none; background: transparent; } 
@@ -3156,10 +3162,10 @@ QTableWidget { border: none;  background: transparent; }</string>
                <number>6</number>
               </property>
               <property name="leftMargin">
-               <number>6</number>
+               <number>0</number>
               </property>
               <property name="rightMargin">
-               <number>6</number>
+               <number>0</number>
               </property>
               <item>
                <spacer name="horizontalSpacer_10">
@@ -3684,7 +3690,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               <item>
                <widget class="QLabel" name="label_4">
                 <property name="text">
-                 <string>连接状态：</string>
+                 <string>状态</string>
                 </property>
                </widget>
               </item>
@@ -5276,9 +5282,9 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
+  <buttongroup name="rdogroup_104"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_backend"/>
   <buttongroup name="rdogroup_61850"/>
-  <buttongroup name="bgrp_61850_sim_mode"/>
-  <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>
