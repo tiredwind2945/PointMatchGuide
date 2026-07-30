@@ -56,6 +56,7 @@
 #include <QProgressDialog>
 #include <QSqlQuery>
 #include <QSqlDatabase>
+#include <QSqlError>
 #include <unistd.h>
 
 void MainWindow::refreshNetworkStatusWidget(const QString &netcard, bool *connectedFlag, QLabel *statusLabel)
@@ -1578,15 +1579,8 @@ void MainWindow::updateSimu61850StatsBar()
     if (!lbl || !m_61850Server) return;
 
     QString scdFile = "---";
-    int projectId = DBManager::instance().isProjectOpen()
-                     ? DBManager::instance().currentProjectId() : 0;
-    if (projectId > 0) {
-        QSqlQuery q;
-        q.prepare("SELECT scd_file FROM project WHERE id = ?");
-        q.addBindValue(projectId);
-        if (q.exec() && q.next())
-            scdFile = QFileInfo(q.value(0).toString()).fileName();
-    }
+    if (!m_selected_SCDFile.isEmpty())
+        scdFile = QFileInfo(m_selected_SCDFile).fileName();
 
     int iedCount = m_simu61850Model ? m_simu61850Model->uniqueIEDNames().size() : 0;
 
@@ -3362,13 +3356,10 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     if (!m_selected_SCDFile.isEmpty() && !hasIeds) {
         qDebug() << "Auto-start SCD import";
         startScdImport(m_selected_SCDFile);
-    } else {
-        // 已有 IED 数据，直接加载 B网61850模拟点表 + IED树
-        if (hasIeds && m_simu61850Model && m_currentProjectId > 0) {
-            m_simu61850Model->loadFromDB(m_currentProjectId);
-            populateIedTree();
-            onSimu61850FilterChanged();
-        }
+    } else if (m_simu61850Model && m_currentProjectId > 0) {
+        m_simu61850Model->loadFromDB(m_currentProjectId);
+        populateIedTree();
+        onSimu61850FilterChanged();
     }
 
     // 加载网络配置

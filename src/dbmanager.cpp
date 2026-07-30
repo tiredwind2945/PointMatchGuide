@@ -992,25 +992,25 @@ QVector<QVariantMap> DBManager::loadPointsByIed(int iedId)
         " FROM scd_point WHERE ied_id = ? ORDER BY id"
     );
     query.addBindValue(iedId);
-
-    while (query.next()) {
-        QVariantMap pt;
-        pt["id"]          = query.value(0);
-        pt["ied_id"]      = query.value(1);
-        pt["project_id"]  = query.value(2);
-        pt["name"]        = query.value(3);
-        pt["description"] = query.value(4);
-        pt["point_type"]  = query.value(5);
-        pt["fc"]          = query.value(6);
-        pt["ld_inst"]     = query.value(7);
-        pt["ln_class"]    = query.value(8);
-        pt["ln_inst"]     = query.value(9);
-        pt["do_name"]     = query.value(10);
-        pt["da_name"]     = query.value(11);
-        pt["reference"]   = query.value(12);
-        pt["ied_name"]    = query.value(13);
-        result.append(pt);
-    }
+    if (query.exec())
+        while (query.next()) {
+            QVariantMap pt;
+            pt["id"]          = query.value(0);
+            pt["ied_id"]      = query.value(1);
+            pt["project_id"]  = query.value(2);
+            pt["name"]        = query.value(3);
+            pt["description"] = query.value(4);
+            pt["point_type"]  = query.value(5);
+            pt["fc"]          = query.value(6);
+            pt["ld_inst"]     = query.value(7);
+            pt["ln_class"]    = query.value(8);
+            pt["ln_inst"]     = query.value(9);
+            pt["do_name"]     = query.value(10);
+            pt["da_name"]     = query.value(11);
+            pt["reference"]   = query.value(12);
+            pt["ied_name"]    = query.value(13);
+            result.append(pt);
+        }
     return result;
 }
 
@@ -1106,26 +1106,26 @@ QVector<ScdPointRecord> DBManager::loadScdPoints(int projectId)
         " FROM scd_point s WHERE s.project_id = ? ORDER BY s.id"
     );
     query.addBindValue(projectId);
-
-    while (query.next()) {
-        ScdPointRecord r;
-        r.id          = query.value(0).toInt();
-        r.projectId   = query.value(1).toInt();
-        r.iedId       = query.value(2).toInt();
-        r.name        = query.value(3).toString();
-        r.description = query.value(4).toString();
-        r.pointType   = query.value(5).toInt();
-        r.fc          = query.value(6).toString();
-        r.ldInst      = query.value(7).toString();
-        r.lnClass     = query.value(8).toString();
-        r.lnInst      = query.value(9).toString();
-        r.doName      = query.value(10).toString();
-        r.daName      = query.value(11).toString();
-        r.reference   = query.value(12).toString();
-        r.iedName     = query.value(13).toString();
-        r.remark      = query.value(14).toString();
-        result.append(r);
-    }
+    if (query.exec())
+        while (query.next()) {
+            ScdPointRecord r;
+            r.id          = query.value(0).toInt();
+            r.projectId   = query.value(1).toInt();
+            r.iedId       = query.value(2).toInt();
+            r.name        = query.value(3).toString();
+            r.description = query.value(4).toString();
+            r.pointType   = query.value(5).toInt();
+            r.fc          = query.value(6).toString();
+            r.ldInst      = query.value(7).toString();
+            r.lnClass     = query.value(8).toString();
+            r.lnInst      = query.value(9).toString();
+            r.doName      = query.value(10).toString();
+            r.daName      = query.value(11).toString();
+            r.reference   = query.value(12).toString();
+            r.iedName     = query.value(13).toString();
+            r.remark      = query.value(14).toString();
+            result.append(r);
+        }
     return result;
 }
 
@@ -1174,26 +1174,26 @@ QVector<ScdPointRecord> DBManager::loadScdPointsByIed(int projectId, int iedId)
     );
     query.addBindValue(projectId);
     query.addBindValue(iedId);
-
-    while (query.next()) {
-        ScdPointRecord r;
-        r.id          = query.value(0).toInt();
-        r.projectId   = query.value(1).toInt();
-        r.iedId       = query.value(2).toInt();
-        r.name        = query.value(3).toString();
-        r.description = query.value(4).toString();
-        r.pointType   = query.value(5).toInt();
-        r.fc          = query.value(6).toString();
-        r.ldInst      = query.value(7).toString();
-        r.lnClass     = query.value(8).toString();
-        r.lnInst      = query.value(9).toString();
-        r.doName      = query.value(10).toString();
-        r.daName      = query.value(11).toString();
-        r.reference   = query.value(12).toString();
-        r.iedName     = query.value(13).toString();
-        r.remark      = query.value(14).toString();
-        result.append(r);
-    }
+    if (query.exec())
+        while (query.next()) {
+            ScdPointRecord r;
+            r.id          = query.value(0).toInt();
+            r.projectId   = query.value(1).toInt();
+            r.iedId       = query.value(2).toInt();
+            r.name        = query.value(3).toString();
+            r.description = query.value(4).toString();
+            r.pointType   = query.value(5).toInt();
+            r.fc          = query.value(6).toString();
+            r.ldInst      = query.value(7).toString();
+            r.lnClass     = query.value(8).toString();
+            r.lnInst      = query.value(9).toString();
+            r.doName      = query.value(10).toString();
+            r.daName      = query.value(11).toString();
+            r.reference   = query.value(12).toString();
+            r.iedName     = query.value(13).toString();
+            r.remark      = query.value(14).toString();
+            result.append(r);
+        }
     return result;
 }
 
@@ -1242,26 +1242,26 @@ QVector<ScdPointRecord> DBManager::loadScdPointsByRefPrefix(int /*projectId*/, c
         " ORDER BY s.id"
     );
     query.addBindValue(refPrefix + "%");
-
-    while (query.next()) {
-        ScdPointRecord r;
-        r.id          = query.value(0).toInt();
-        r.projectId   = query.value(1).toInt();
-        r.iedId       = query.value(2).toInt();
-        r.name        = query.value(3).toString();
-        r.description = query.value(4).toString();
-        r.pointType   = query.value(5).toInt();
-        r.fc          = query.value(6).toString();
-        r.ldInst      = query.value(7).toString();
-        r.lnClass     = query.value(8).toString();
-        r.lnInst      = query.value(9).toString();
-        r.doName      = query.value(10).toString();
-        r.daName      = query.value(11).toString();
-        r.reference   = query.value(12).toString();
-        r.iedName     = query.value(13).toString();
-        r.remark      = query.value(14).toString();
-        result.append(r);
-    }
+    if (query.exec())
+        while (query.next()) {
+            ScdPointRecord r;
+            r.id          = query.value(0).toInt();
+            r.projectId   = query.value(1).toInt();
+            r.iedId       = query.value(2).toInt();
+            r.name        = query.value(3).toString();
+            r.description = query.value(4).toString();
+            r.pointType   = query.value(5).toInt();
+            r.fc          = query.value(6).toString();
+            r.ldInst      = query.value(7).toString();
+            r.lnClass     = query.value(8).toString();
+            r.lnInst      = query.value(9).toString();
+            r.doName      = query.value(10).toString();
+            r.daName      = query.value(11).toString();
+            r.reference   = query.value(12).toString();
+            r.iedName     = query.value(13).toString();
+            r.remark      = query.value(14).toString();
+            result.append(r);
+        }
     return result;
 }
 
@@ -1321,23 +1321,23 @@ QVector<RcdPointRecord> DBManager::loadRcdPoints(int projectId)
         " FROM rcd_point WHERE project_id = ? ORDER BY point_no"
     );
     query.addBindValue(projectId);
-
-    while (query.next()) {
-        RcdPointRecord r;
-        r.id          = query.value(0).toInt();
-        r.projectId   = query.value(1).toInt();
-        r.pointNo     = query.value(2).toInt();
-        r.pointType   = query.value(3).toInt();
-        r.name        = query.value(4).toString();
-        r.description = query.value(5).toString();
-        r.alias       = query.value(6).toString();
-        r.reference   = query.value(7).toString();
-        r.negative    = query.value(8).toInt();
-        r.timeTag     = query.value(9).toInt() != 0;
-        r.privateInfo = query.value(10).toString();
-        r.remark      = query.value(11).toString();
-        result.append(r);
-    }
+    if (query.exec())
+        while (query.next()) {
+            RcdPointRecord r;
+            r.id          = query.value(0).toInt();
+            r.projectId   = query.value(1).toInt();
+            r.pointNo     = query.value(2).toInt();
+            r.pointType   = query.value(3).toInt();
+            r.name        = query.value(4).toString();
+            r.description = query.value(5).toString();
+            r.alias       = query.value(6).toString();
+            r.reference   = query.value(7).toString();
+            r.negative    = query.value(8).toInt();
+            r.timeTag     = query.value(9).toInt() != 0;
+            r.privateInfo = query.value(10).toString();
+            r.remark      = query.value(11).toString();
+            result.append(r);
+        }
     return result;
 }
 
@@ -1567,24 +1567,24 @@ QVector<CimeRecord> DBManager::loadCimeRecords(const QString &fileMd5)
     query.prepare(sql);
     if (!fileMd5.isEmpty())
         query.addBindValue(fileMd5);
-
-    while (query.next()) {
-        CimeRecord r;
-        r.id              = query.value(0).toInt();
-        r.cimeType        = query.value(1).toString();
-        r.mrid            = query.value(2).toString();
-        r.name            = query.value(3).toString();
-        r.pathName        = query.value(4).toString();
-        r.substationId    = query.value(5).toString();
-        r.voltageLevelId  = query.value(6).toString();
-        r.bayId           = query.value(7).toString();
-        r.pMeasure        = query.value(8).toDouble();
-        r.qMeasure        = query.value(9).toDouble();
-        r.iMeasure        = query.value(10).toDouble();
-        r.fileMd5         = query.value(11).toString();
-        r.updatedAt       = query.value(12).toString();
-        result.append(r);
-    }
+    if (query.exec())
+        while (query.next()) {
+            CimeRecord r;
+            r.id              = query.value(0).toInt();
+            r.cimeType        = query.value(1).toString();
+            r.mrid            = query.value(2).toString();
+            r.name            = query.value(3).toString();
+            r.pathName        = query.value(4).toString();
+            r.substationId    = query.value(5).toString();
+            r.voltageLevelId  = query.value(6).toString();
+            r.bayId           = query.value(7).toString();
+            r.pMeasure        = query.value(8).toDouble();
+            r.qMeasure        = query.value(9).toDouble();
+            r.iMeasure        = query.value(10).toDouble();
+            r.fileMd5         = query.value(11).toString();
+            r.updatedAt       = query.value(12).toString();
+            result.append(r);
+        }
     return result;
 }
 
@@ -1653,36 +1653,36 @@ QVector<PointMappingRecord> DBManager::loadPointMappings(int projectId)
         " ORDER BY COALESCE(mp.master_point_no, r.point_no, s.id)"
     );
     query.addBindValue(projectId);
-
-    while (query.next()) {
-        PointMappingRecord r;
-        r.id             = query.value(0).toInt();
-        r.projectId      = query.value(1).toInt();
-        r.scdPointId     = query.value(2).toInt();
-        r.rcdPointId     = query.value(3).toInt();
-        r.masterPointId  = query.value(4).toInt();
-        r.cimeRecordId   = query.value(5).toInt();
-        r.similarity     = query.value(6).toDouble();
-        r.mappingStatus  = query.value(7).toString();
-        r.operatorName   = query.value(8).toString();
-        r.updatedAt      = query.value(9).toString();
-        r.checkStatus    = query.value(10).toString();
-        r.lastTestTime   = query.value(11).toString();
-        r.testValueSent  = query.value(12).toString();
-        r.testValueRecv  = query.value(13).toString();
-        r.testError      = query.value(14).toDouble();
-        r.notes          = query.value(15).toString();
-        // JOIN 填充的展示信息
-        r.scdReference   = query.value(16).toString();
-        r.scdPointName   = query.value(17).toString();
-        r.scdPointType   = query.value(18).toInt();
-        r.rcdPointName   = query.value(19).toString();
-        r.rcdPointNo     = query.value(20).toInt();
-        r.masterPointName= query.value(21).toString();
-        r.masterPointNo  = query.value(22).toInt();
-        r.iedName        = query.value(23).toString();
-        result.append(r);
-    }
+    if (query.exec())
+        while (query.next()) {
+            PointMappingRecord r;
+            r.id             = query.value(0).toInt();
+            r.projectId      = query.value(1).toInt();
+            r.scdPointId     = query.value(2).toInt();
+            r.rcdPointId     = query.value(3).toInt();
+            r.masterPointId  = query.value(4).toInt();
+            r.cimeRecordId   = query.value(5).toInt();
+            r.similarity     = query.value(6).toDouble();
+            r.mappingStatus  = query.value(7).toString();
+            r.operatorName   = query.value(8).toString();
+            r.updatedAt      = query.value(9).toString();
+            r.checkStatus    = query.value(10).toString();
+            r.lastTestTime   = query.value(11).toString();
+            r.testValueSent  = query.value(12).toString();
+            r.testValueRecv  = query.value(13).toString();
+            r.testError      = query.value(14).toDouble();
+            r.notes          = query.value(15).toString();
+            // JOIN 填充的展示信息
+            r.scdReference   = query.value(16).toString();
+            r.scdPointName   = query.value(17).toString();
+            r.scdPointType   = query.value(18).toInt();
+            r.rcdPointName   = query.value(19).toString();
+            r.rcdPointNo     = query.value(20).toInt();
+            r.masterPointName= query.value(21).toString();
+            r.masterPointNo  = query.value(22).toInt();
+            r.iedName        = query.value(23).toString();
+            result.append(r);
+        }
     return result;
 }
 

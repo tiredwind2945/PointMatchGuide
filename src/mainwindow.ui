@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1466</width>
+    <width>1280</width>
     <height>771</height>
    </rect>
   </property>
@@ -1610,19 +1610,6 @@
                <number>0</number>
               </property>
               <item>
-               <spacer name="horizontalSpacer_8">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
                <widget class="QRadioButton" name="rdo_104_channel1">
                 <property name="minimumSize">
                  <size>
@@ -1703,19 +1690,6 @@
                  <string notr="true">rdogroup_104</string>
                 </attribute>
                </widget>
-              </item>
-              <item>
-               <spacer name="horizontalSpacer_9">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
               </item>
              </layout>
             </item>
@@ -2279,19 +2253,6 @@
                  <number>0</number>
                 </property>
                 <item>
-                 <spacer name="horizontalSpacer_31">
-                  <property name="orientation">
-                   <enum>Qt::Horizontal</enum>
-                  </property>
-                  <property name="sizeHint" stdset="0">
-                   <size>
-                    <width>40</width>
-                    <height>20</height>
-                   </size>
-                  </property>
-                 </spacer>
-                </item>
-                <item>
                  <widget class="QRadioButton" name="rdo_61850_channel1">
                   <property name="minimumSize">
                    <size>
@@ -2372,19 +2333,6 @@
                    <string notr="true">rdogroup_61850</string>
                   </attribute>
                  </widget>
-                </item>
-                <item>
-                 <spacer name="horizontalSpacer_32">
-                  <property name="orientation">
-                   <enum>Qt::Horizontal</enum>
-                  </property>
-                  <property name="sizeHint" stdset="0">
-                   <size>
-                    <width>40</width>
-                    <height>20</height>
-                   </size>
-                  </property>
-                 </spacer>
                 </item>
                </layout>
               </item>
@@ -2837,13 +2785,13 @@
                   </property>
                   <property name="minimumSize">
                    <size>
-                    <width>108</width>
+                    <width>100</width>
                     <height>0</height>
                    </size>
                   </property>
                   <property name="maximumSize">
                    <size>
-                    <width>108</width>
+                    <width>100</width>
                     <height>16777215</height>
                    </size>
                   </property>
@@ -2890,13 +2838,13 @@
                   </property>
                   <property name="minimumSize">
                    <size>
-                    <width>108</width>
+                    <width>100</width>
                     <height>0</height>
                    </size>
                   </property>
                   <property name="maximumSize">
                    <size>
-                    <width>108</width>
+                    <width>100</width>
                     <height>16777215</height>
                    </size>
                   </property>
@@ -3017,13 +2965,13 @@
                   </property>
                   <property name="minimumSize">
                    <size>
-                    <width>108</width>
+                    <width>100</width>
                     <height>0</height>
                    </size>
                   </property>
                   <property name="maximumSize">
                    <size>
-                    <width>108</width>
+                    <width>100</width>
                     <height>16777215</height>
                    </size>
                   </property>
@@ -3168,19 +3116,6 @@ QTableWidget { border: none;  background: transparent; }</string>
                <number>0</number>
               </property>
               <item>
-               <spacer name="horizontalSpacer_10">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
                <widget class="QRadioButton" name="rdo_backend_channel1">
                 <property name="text">
                  <string>通道1</string>
@@ -3222,19 +3157,6 @@ QTableWidget { border: none;  background: transparent; }</string>
                  <string notr="true">rdogroup_backend</string>
                 </attribute>
                </widget>
-              </item>
-              <item>
-               <spacer name="horizontalSpacer_16">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
               </item>
              </layout>
             </item>
@@ -3766,11 +3688,11 @@ QTableWidget { border: none;  background: transparent; }</string>
        <item>
         <widget class="QTabWidget" name="tab_simu">
          <property name="currentIndex">
-          <number>1</number>
+          <number>0</number>
          </property>
          <widget class="QWidget" name="tab_simu_104">
           <attribute name="title">
-           <string>A网模拟 - IEC104主站</string>
+           <string>主站模拟</string>
           </attribute>
           <layout class="QVBoxLayout" name="verticalLayout_simu104">
            <property name="spacing">
@@ -4523,7 +4445,7 @@ QTableWidget { border: none;  background: transparent; }</string>
          </widget>
          <widget class="QWidget" name="tab_simu_61850">
           <attribute name="title">
-           <string>B网模拟 - IEC61850测控装置</string>
+           <string>间隔层设备模拟</string>
           </attribute>
           <layout class="QVBoxLayout" name="verticalLayout_7">
            <property name="leftMargin">
@@ -5041,6 +4963,19 @@ QTableWidget { border: none;  background: transparent; }</string>
                    </layout>
                   </item>
                   <item>
+                   <spacer name="verticalSpacer_7">
+                    <property name="orientation">
+                     <enum>Qt::Vertical</enum>
+                    </property>
+                    <property name="sizeHint" stdset="0">
+                     <size>
+                      <width>20</width>
+                      <height>40</height>
+                     </size>
+                    </property>
+                   </spacer>
+                  </item>
+                  <item>
                    <layout class="QHBoxLayout" name="hl_61850_auto_btns">
                     <item>
                      <spacer name="horizontalSpacer_25">
@@ -5070,19 +5005,6 @@ QTableWidget { border: none;  background: transparent; }</string>
                      </widget>
                     </item>
                    </layout>
-                  </item>
-                  <item>
-                   <spacer name="verticalSpacer_7">
-                    <property name="orientation">
-                     <enum>Qt::Vertical</enum>
-                    </property>
-                    <property name="sizeHint" stdset="0">
-                     <size>
-                      <width>20</width>
-                      <height>40</height>
-                     </size>
-                    </property>
-                   </spacer>
                   </item>
                  </layout>
                 </widget>
@@ -5127,6 +5049,11 @@ QTableWidget { border: none;  background: transparent; }</string>
             </widget>
            </item>
           </layout>
+         </widget>
+         <widget class="QWidget" name="tab">
+          <attribute name="title">
+           <string>后台通信</string>
+          </attribute>
          </widget>
         </widget>
        </item>
