@@ -3766,7 +3766,7 @@ QTableWidget { border: none;  background: transparent; }</string>
        <item>
         <widget class="QTabWidget" name="tab_simu">
          <property name="currentIndex">
-          <number>0</number>
+          <number>1</number>
          </property>
          <widget class="QWidget" name="tab_simu_104">
           <attribute name="title">
@@ -3774,7 +3774,19 @@ QTableWidget { border: none;  background: transparent; }</string>
           </attribute>
           <layout class="QVBoxLayout" name="verticalLayout_simu104">
            <property name="spacing">
-            <number>4</number>
+            <number>6</number>
+           </property>
+           <property name="leftMargin">
+            <number>6</number>
+           </property>
+           <property name="topMargin">
+            <number>6</number>
+           </property>
+           <property name="rightMargin">
+            <number>6</number>
+           </property>
+           <property name="bottomMargin">
+            <number>6</number>
            </property>
            <item>
             <layout class="QHBoxLayout" name="hl_simu104_status">
@@ -4515,16 +4527,16 @@ QTableWidget { border: none;  background: transparent; }</string>
           </attribute>
           <layout class="QVBoxLayout" name="verticalLayout_7">
            <property name="leftMargin">
-            <number>0</number>
+            <number>6</number>
            </property>
            <property name="topMargin">
-            <number>0</number>
+            <number>6</number>
            </property>
            <property name="rightMargin">
-            <number>0</number>
+            <number>6</number>
            </property>
            <property name="bottomMargin">
-            <number>0</number>
+            <number>6</number>
            </property>
            <item>
             <layout class="QHBoxLayout" name="hl_61850_status">
@@ -4540,6 +4552,47 @@ QTableWidget { border: none;  background: transparent; }</string>
              </item>
              <item>
               <spacer name="hl_61850_status_spacer">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_61850_ip_title">
+               <property name="text">
+                <string>本机IP：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_simu61850_ip">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_61850_remoteip_title">
+               <property name="text">
+                <string>对端IP：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_simu61850_remoteip">
+               <property name="text">
+                <string/>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_33">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
                </property>
@@ -4583,6 +4636,12 @@ QTableWidget { border: none;  background: transparent; }</string>
            </item>
            <item>
             <widget class="QSplitter" name="spl_61850_main">
+             <property name="sizePolicy">
+              <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+               <horstretch>0</horstretch>
+               <verstretch>0</verstretch>
+              </sizepolicy>
+             </property>
              <property name="orientation">
               <enum>Qt::Horizontal</enum>
              </property>
@@ -5054,19 +5113,6 @@ QTableWidget { border: none;  background: transparent; }</string>
                    </property>
                   </spacer>
                  </item>
-                 <item>
-                  <widget class="QPushButton" name="btn_61850_clear_events">
-                   <property name="maximumSize">
-                    <size>
-                     <width>50</width>
-                     <height>16777215</height>
-                    </size>
-                   </property>
-                   <property name="text">
-                    <string>清除</string>
-                   </property>
-                  </widget>
-                 </item>
                 </layout>
                </item>
                <item>
@@ -5282,9 +5328,9 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_backend"/>
+  <buttongroup name="rdogroup_61850"/>
   <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>

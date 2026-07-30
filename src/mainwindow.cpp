@@ -125,8 +125,9 @@ void MainWindow::initUI()
             updateCoherenceStats();
             updateOverviewTop();
         } else if(step == 4) {
-            // 进入数据模拟页时刷新 104 通道 IP 标签
+            // 进入数据模拟页时刷新通道 IP 标签
             this->updateSimu104IpLabels();
+            this->updateSimu61850IpLabels();
         }
     });
 }
@@ -1108,6 +1109,9 @@ void MainWindow::initPage4()
     // ===== 61850 信号连接 + 视图配置 =====
     connectSimu61850Signals();
 
+    // ===== 刷新 61850 IP 标签 =====
+    updateSimu61850IpLabels();
+
     // ===== 自动模拟定时器 =====
     m_61850AutoTimer = new QTimer(this);
     m_61850AutoTimer->setInterval(1000);
@@ -1335,6 +1339,19 @@ void MainWindow::updateSimu104IpLabels()
         ui->lbl_simu104_remoteip->setText(cfg.remoteIp.isEmpty() ? "---" : cfg.remoteIp);
 }
 
+void MainWindow::updateSimu61850IpLabels()
+{
+    int projectId = DBManager::instance().isProjectOpen()
+                     ? DBManager::instance().currentProjectId() : 0;
+    // 61850 通道配置：从表 channel_61850_config 加载第1通道的 localIp / remoteIp
+    Channel61850Config cfg = DBManager::instance().loadChannel61850Config(projectId, 1);
+
+    if (ui->lbl_simu61850_ip)
+        ui->lbl_simu61850_ip->setText(cfg.localIp.isEmpty() ? "---" : cfg.localIp);
+    if (ui->lbl_simu61850_remoteip)
+        ui->lbl_simu61850_remoteip->setText(cfg.remoteIp.isEmpty() ? "---" : cfg.remoteIp);
+}
+
 void MainWindow::updateSimu104ConnStatus(Iec104Client::ConnState state)
 {
     if (!ui->lbl_simu104_connstatus) return;
@@ -1415,6 +1432,7 @@ void MainWindow::connectSimu61850Signals()
     connect(ui->tbv_61850, &QTableView::doubleClicked, this, &MainWindow::onSimu61850TableDoubleClicked);
     connect(ui->btn_61850_query, &QPushButton::clicked, this, &MainWindow::onSimu61850FilterChanged);
     connect(ui->btn_61850_refresh, &QPushButton::clicked, this, [this]() {
+        updateSimu61850IpLabels();
         if (m_currentProjectId > 0 && m_simu61850Model) {
             m_simu61850Model->loadFromDB(m_currentProjectId);
             populateIedTree();
@@ -1429,7 +1447,21 @@ void MainWindow::connectSimu61850Signals()
             loadSimu61850Events("错误: " + err);
         });
     }
-    connect(ui->btn_61850_clear_events, &QPushButton::clicked, this, &MainWindow::onSimu61850ClearEvents);
+    // 事件日志右键菜单（参照 104 通信事件）
+    ui->lw_61850_events->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->lw_61850_events, &QListWidget::customContextMenuRequested,
+            this, [this](const QPoint &pos) {
+        QMenu menu;
+        QAction *actCopy = menu.addAction("复制");
+        QAction *actClear = menu.addAction("清空");
+        QAction *selected = menu.exec(ui->lw_61850_events->viewport()->mapToGlobal(pos));
+        if (selected == actCopy) {
+            QListWidgetItem *item = ui->lw_61850_events->itemAt(pos);
+            if (item) QApplication::clipboard()->setText(item->text());
+        } else if (selected == actClear) {
+            ui->lw_61850_events->clear();
+        }
+    });
     connect(ui->tv_61850_ied, &QTreeView::clicked, this, &MainWindow::onSimu61850IedClicked);
 
     // 过滤栏信号
@@ -1743,12 +1775,6 @@ void MainWindow::onSimu61850FilterChanged()
     if (cmbFc) m_simu61850Proxy->setFCFilter(cmbFc->currentText());
 
     updateSimu61850StatsBar();
-}
-
-void MainWindow::onSimu61850ClearEvents()
-{
-    auto *lw = ui->lw_61850_events;
-    if (lw) lw->clear();
 }
 
 void MainWindow::onSimu61850IedClicked(const QModelIndex &index)
@@ -3321,13 +3347,6 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         ui->tbw_simu_104->resizeColumnsToContents();
     }
 
-    // 加载 B网61850模拟点表 + IED树
-    if (m_simu61850Model && m_currentProjectId > 0) {
-        m_simu61850Model->loadFromDB(m_currentProjectId);
-        populateIedTree();
-        onSimu61850FilterChanged();
-    }
-
     // 若有文件丢失，弹窗提示
     if (!missingFiles.isEmpty()) {
         QMessageBox::warning(this, "文件丢失",
@@ -3343,10 +3362,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     if (!m_selected_SCDFile.isEmpty() && !hasIeds) {
         qDebug() << "Auto-start SCD import";
         startScdImport(m_selected_SCDFile);
-    } else if (hasIeds) {
-        qDebug() << "Loading IED tree from DB";
     } else {
-        qDebug() << "No SCD file found for this project";
+        // 已有 IED 数据，直接加载 B网61850模拟点表 + IED树
+        if (hasIeds && m_simu61850Model && m_currentProjectId > 0) {
+            m_simu61850Model->loadFromDB(m_currentProjectId);
+            populateIedTree();
+            onSimu61850FilterChanged();
+        }
     }
 
     // 加载网络配置
@@ -3604,6 +3626,19 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
 
     progress->close();
     thread->quit();
+
+    // 刷新 B 网模拟 61850 点表 + IED 树
+    if (m_simu61850Model && m_currentProjectId > 0) {
+        m_simu61850Model->loadFromDB(m_currentProjectId);
+        populateIedTree();
+        onSimu61850FilterChanged();
+        ui->tbv_61850->resizeColumnsToContents();
+    }
+
+    // 刷新第三页 61850 通道的 IED 表格
+    if (m_currentProjectId > 0)
+        loadProtocol61850ConfigToUI(m_currentProjectId);
+
     qDebug() << "=== SCD import finished, ok:" << ok;
 }
 

@@ -128,6 +128,7 @@ private:
 
     // ---- A网模拟 (104 主站) ----
     void updateSimu104IpLabels();
+    void updateSimu61850IpLabels();
     void updateSimu104ConnStatus(Iec104Client::ConnState state);
     void loadSimu104Events(const QString &event);
 
@@ -219,7 +220,6 @@ private slots:
     void onSimu61850TableDoubleClicked(const QModelIndex &index);
     void onSimu61850TableContextMenu(const QPoint &pos);
     void onSimu61850FilterChanged();
-    void onSimu61850ClearEvents();
     void onSimu61850IedClicked(const QModelIndex &index);
     void onSimu61850ServerStateChanged(Iec61850Server::ServerState state);
     void onSimu61850ClientConnected(const QString &ip);
