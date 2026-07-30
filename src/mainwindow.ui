@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1296</width>
+    <width>1466</width>
     <height>771</height>
    </rect>
   </property>
@@ -148,7 +148,7 @@
      </property>
      <widget class="QWidget" name="page_1">
       <property name="sizePolicy">
-       <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
         <horstretch>0</horstretch>
         <verstretch>0</verstretch>
        </sizepolicy>
@@ -5282,9 +5282,9 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_104"/>
+  <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_backend"/>
-  <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>
