@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <QVariant>
 #include <QSqlDatabase>
@@ -104,6 +105,16 @@ struct Channel104Config {
 };
 
 /// 后台通道配置（IEC61850 MMS）
+struct Channel61850Config {
+    int channelNo = 1;
+    QString localIp;
+    QString localMask;
+    QString localGateway;
+    QString remoteIp;
+    int remotePort = 102;
+    int timeoutMs = 5000;
+};
+
 struct ChannelBackendConfig {
     int channelNo = 1;
     QString netcard;
@@ -117,15 +128,16 @@ struct ChannelBackendConfig {
 
 /// IEC61850 协议配置
 struct Protocol61850Config {
+    int projectId = 0;
     QString version = "Edition 2";
     int mmsPort = 102;
-    QString timesync = "本地时钟";
+    QString timeSync = "本地时钟";
     bool gooseEnabled = true;
     bool svEnabled = true;
     QString scdFile;
     QString subnet;
     QString netcard;
-    QStringList selectedIeds;   // 已勾选的IED名称列表
+    QStringList selectedIeds;
 };
 
 /// 点映射
@@ -195,11 +207,15 @@ public:
 
     // ---- 后台通道配置 ----
     bool saveChannelBackendConfig(int projectId, int channelNo, const ChannelBackendConfig &cfg);
+    bool saveChannel61850Config(int projectId, int channelNo, const Channel61850Config &cfg);
+    QSqlDatabase projectDb() const { return m_projectDb; }
+    Channel61850Config loadChannel61850Config(int projectId, int channelNo);
     ChannelBackendConfig loadChannelBackendConfig(int projectId, int channelNo);
 
     // ---- IEC61850 协议配置 ----
     bool saveProtocol61850Config(int projectId, const Protocol61850Config &cfg);
     Protocol61850Config loadProtocol61850Config(int projectId);
+    
 
     QString getNextFileVersion(int fileType);
     int  saveProjectFile(int fileType, const QString &version,

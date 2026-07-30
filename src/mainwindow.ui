@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1280</width>
+    <width>1296</width>
     <height>771</height>
    </rect>
   </property>
@@ -1567,14 +1567,14 @@
         <number>6</number>
        </property>
        <item>
-        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,0,0">
+        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="1,2,1">
          <property name="spacing">
           <number>24</number>
          </property>
          <item>
           <widget class="QGroupBox" name="grb_netconfig_104">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+            <sizepolicy hsizetype="Minimum" vsizetype="Expanding">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
@@ -1634,6 +1634,9 @@
                  <string>通道1</string>
                 </property>
                 <property name="checkable">
+                 <bool>true</bool>
+                </property>
+                <property name="checked">
                  <bool>true</bool>
                 </property>
                 <attribute name="buttonGroup">
@@ -1766,7 +1769,7 @@
               <item>
                <widget class="QComboBox" name="cmb_104_netcard">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -1813,6 +1816,12 @@
               </item>
               <item>
                <widget class="QLineEdit" name="le_104_ip">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -1821,48 +1830,6 @@
                 </property>
                 <property name="text">
                  <string/>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QHBoxLayout" name="hbox_104_gateway">
-              <item>
-               <widget class="QLabel" name="label_gateway">
-                <property name="sizePolicy">
-                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
-                  <horstretch>0</horstretch>
-                  <verstretch>0</verstretch>
-                 </sizepolicy>
-                </property>
-                <property name="minimumSize">
-                 <size>
-                  <width>100</width>
-                  <height>0</height>
-                 </size>
-                </property>
-                <property name="maximumSize">
-                 <size>
-                  <width>100</width>
-                  <height>16777215</height>
-                 </size>
-                </property>
-                <property name="text">
-                 <string>网关：</string>
-                </property>
-                <property name="alignment">
-                 <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLineEdit" name="le_104_gateway">
-                <property name="minimumSize">
-                 <size>
-                  <width>0</width>
-                  <height>24</height>
-                 </size>
                 </property>
                </widget>
               </item>
@@ -1900,6 +1867,60 @@
               </item>
               <item>
                <widget class="QLineEdit" name="le_104_mask">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>24</height>
+                 </size>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="hbox_104_gateway">
+              <item>
+               <widget class="QLabel" name="label_gateway">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>100</width>
+                  <height>0</height>
+                 </size>
+                </property>
+                <property name="maximumSize">
+                 <size>
+                  <width>100</width>
+                  <height>16777215</height>
+                 </size>
+                </property>
+                <property name="text">
+                 <string>网关：</string>
+                </property>
+                <property name="alignment">
+                 <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLineEdit" name="le_104_gateway">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -1975,6 +1996,12 @@
               </item>
               <item>
                <widget class="QLineEdit" name="le_104_remote_port">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -2020,6 +2047,12 @@
               </item>
               <item>
                <widget class="QLineEdit" name="le_104_timeout">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -2065,6 +2098,12 @@
               </item>
               <item>
                <widget class="QLineEdit" name="le_104_remote_ip">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -2107,6 +2146,12 @@
               </item>
               <item>
                <widget class="QLineEdit" name="le_104_asdu">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -2196,7 +2241,7 @@
          <item>
           <widget class="QGroupBox" name="grb_netconfig_61850">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+            <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
@@ -2258,6 +2303,9 @@
                    <string>通道1</string>
                   </property>
                   <property name="checkable">
+                   <bool>true</bool>
+                  </property>
+                  <property name="checked">
                    <bool>true</bool>
                   </property>
                   <attribute name="buttonGroup">
@@ -2742,7 +2790,7 @@
                  </spacer>
                 </item>
                 <item>
-                 <widget class="QPushButton" name="btn_conntest_105">
+                 <widget class="QPushButton" name="btn_conntest_61850">
                   <property name="minimumSize">
                    <size>
                     <width>0</width>
@@ -3067,7 +3115,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                    </size>
                   </property>
                   <property name="text">
-                   <string>保存配置</string>
+                   <string>应用配置</string>
                   </property>
                  </widget>
                 </item>
@@ -3081,7 +3129,7 @@ QTableWidget { border: none;  background: transparent; }</string>
          <item>
           <widget class="QGroupBox" name="grb_netconfig_backend">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+            <sizepolicy hsizetype="Minimum" vsizetype="Expanding">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
@@ -3130,6 +3178,9 @@ QTableWidget { border: none;  background: transparent; }</string>
                <widget class="QRadioButton" name="rdo_backend_channel1">
                 <property name="text">
                  <string>通道1</string>
+                </property>
+                <property name="checked">
+                 <bool>true</bool>
                 </property>
                 <attribute name="buttonGroup">
                  <string notr="true">rdogroup_backend</string>
@@ -3231,7 +3282,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               <item>
                <widget class="QComboBox" name="cmb_backend_netcard">
                 <property name="sizePolicy">
-                 <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
                   <horstretch>0</horstretch>
                   <verstretch>0</verstretch>
                  </sizepolicy>
@@ -3278,6 +3329,12 @@ QTableWidget { border: none;  background: transparent; }</string>
               </item>
               <item>
                <widget class="QLineEdit" name="le_backend_ip">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -3320,6 +3377,12 @@ QTableWidget { border: none;  background: transparent; }</string>
               </item>
               <item>
                <widget class="QLineEdit" name="le_backend_mask">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -3362,6 +3425,12 @@ QTableWidget { border: none;  background: transparent; }</string>
               </item>
               <item>
                <widget class="QLineEdit" name="le_backend_gateway">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -3476,7 +3545,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                  </size>
                 </property>
                 <property name="text">
-                 <string>后台IP地址：</string>
+                 <string>IP地址：</string>
                 </property>
                 <property name="alignment">
                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -3485,6 +3554,12 @@ QTableWidget { border: none;  background: transparent; }</string>
               </item>
               <item>
                <widget class="QLineEdit" name="le_backend_remoteip">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -3527,6 +3602,12 @@ QTableWidget { border: none;  background: transparent; }</string>
               </item>
               <item>
                <widget class="QLineEdit" name="le_backend_remoteport">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -3569,6 +3650,12 @@ QTableWidget { border: none;  background: transparent; }</string>
               </item>
               <item>
                <widget class="QLineEdit" name="le_backend_timeout">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
                 <property name="minimumSize">
                  <size>
                   <width>0</width>
@@ -5190,8 +5277,8 @@ QTableWidget { border: none;  background: transparent; }</string>
  <connections/>
  <buttongroups>
   <buttongroup name="rdogroup_backend"/>
+  <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_104"/>
-  <buttongroup name="rdogroup_61850"/>
  </buttongroups>
 </ui>

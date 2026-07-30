@@ -99,6 +99,8 @@ private:
     void loadChannel104ConfigToUI(int projectId, int channelIndex);
     void saveCurrentChannelBackendConfig(int projectId, int channelIndex);
     void loadChannelBackendConfigToUI(int projectId, int channelIndex);
+    void saveCurrentChannel61850Config(int projectId, int channelIndex);
+    void loadChannel61850ConfigToUI(int projectId, int channelIndex);
     void loadProtocol61850ConfigToUI(int projectId);
     QString saveSection104(int projectId);
     QString saveSection61850(int projectId);
@@ -146,6 +148,11 @@ private slots:
     void slot_104_netcard_changed(const QString &netcard);
     void refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp);
     void slot_test_104_connection();
+    void slot_test_61850_connection();
+    void onTest61850Connected();
+    void onTest61850Error(QAbstractSocket::SocketError error);
+    void onTest61850Timeout();
+    void updateConnStatus61850(const QString &status);
     void onTestConnectionConnected();
     void onTestConnectionError(QAbstractSocket::SocketError error);
     void onTestConnectionTimeout();
@@ -243,6 +250,7 @@ private:
     // ---- 通道建立页 ----
     int m_currentChannelIndex = 0;
     int m_currentBackendChannelIndex = 0;
+    int m_current61850ChannelIndex = 0;
     // 104 连接测试
     QTcpSocket *m_testSocket = nullptr;
     QTimer *m_testTimeoutTimer = nullptr;
@@ -253,6 +261,11 @@ private:
     QTimer *m_backendTestTimer = nullptr;
     bool m_backendConnected = false;
     bool m_backendTestPassed = false;
+    // 61850 连接测试
+    QTcpSocket *m_61850TestSocket = nullptr;
+    QTimer *m_61850TestTimer = nullptr;
+    bool m_61850Connected = false;
+    bool m_61850TestPassed = false;
 
     // ---- A网模拟 (104 主站) ----
     Iec104Client *m_104Client = nullptr;

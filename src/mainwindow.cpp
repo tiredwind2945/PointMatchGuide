@@ -1012,10 +1012,61 @@ void MainWindow::initPage3()
     // 61850 绑定网卡下拉
     ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
 
+    // 61850 本机网络配置
+    ui->le_61850_ip->setPlaceholderText("本机IP地址");
+    ui->le_61850_mask->setPlaceholderText("子网掩码");
+    ui->le_61850_gateway->setPlaceholderText("默认网关");
+    ui->le_61850_ip->setValidator(ipValidator);
+    ui->le_61850_mask->setValidator(ipValidator);
+    ui->le_61850_gateway->setValidator(ipValidator);
+    for (auto le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway}) resetStyle(le);
+    // 61850 远动信息配置
+    ui->le_61850_remote_ip->setPlaceholderText("远动IP地址");
+    ui->le_61850_remote_port->setPlaceholderText("102");
+    ui->le_61850_timeout->setPlaceholderText("超时(ms)");
+    ui->le_61850_remote_ip->setValidator(ipValidator);
+    { QIntValidator *v = new QIntValidator(1, 65535, this); ui->le_61850_remote_port->setValidator(v); }
+    { QIntValidator *v = new QIntValidator(100, 60000, this); ui->le_61850_timeout->setValidator(v); }
+    for (auto le : {ui->le_61850_remote_ip, ui->le_61850_remote_port, ui->le_61850_timeout}) resetStyle(le);
     // 61850 端口校验
     ui->le_61850_port->setPlaceholderText("请输入端口号");
     QIntValidator *portValidator61850 = new QIntValidator(1, 65535, this);
     ui->le_61850_port->setValidator(portValidator61850);
+    // 61850 通道切换
+    {
+        auto *g = new QButtonGroup(this);
+        g->setExclusive(true);
+        QAbstractButton *first = nullptr;
+        for (int i = 1; i <= 4; ++i) {
+            if (auto *b = findChild<QAbstractButton*>(QString("rdo_61850_channel%1").arg(i))) {
+                g->addButton(b, i - 1);
+                if (!first) first = b;
+            }
+        }
+        if (first) { first->setChecked(true); m_current61850ChannelIndex = 0; }
+        connect(g, &QButtonGroup::idClicked, this, [this](int id) {
+            if (!DBManager::instance().isProjectOpen()) { m_current61850ChannelIndex = id; return; }
+            int pid = DBManager::instance().currentProjectId();
+            saveCurrentChannel61850Config(pid, m_current61850ChannelIndex);
+            // 切换前断开旧通道连接，重置状态
+            if (m_61850TestSocket && m_61850TestSocket->state() != QAbstractSocket::UnconnectedState) {
+                m_61850TestSocket->abort();
+                m_61850Connected = false;
+                updateConnStatus61850("未连接");
+            }
+            m_current61850ChannelIndex = id;
+            loadChannel61850ConfigToUI(pid, id);
+        });
+    }
+    // 61850 测试连接
+    m_61850TestSocket = new QTcpSocket(this);
+    m_61850TestTimer  = new QTimer(this);
+    m_61850TestTimer->setSingleShot(true);
+    connect(m_61850TestSocket, &QTcpSocket::connected, this, &MainWindow::onTest61850Connected);
+    connect(m_61850TestSocket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::errorOccurred),
+            this, &MainWindow::onTest61850Error);
+    connect(m_61850TestTimer, &QTimer::timeout, this, &MainWindow::onTest61850Timeout);
+    connect(ui->btn_conntest_61850, &QPushButton::clicked, this, &MainWindow::slot_test_61850_connection);
 
     // 后台测试连接
     m_backendTestSocket = new QTcpSocket(this);
@@ -1036,6 +1087,10 @@ void MainWindow::initPage3()
         m_backendConnected = false;
         updateConnStatusBackend("未连接");
     });
+    connect(m_61850TestSocket, &QTcpSocket::disconnected, this, [this]() {
+        m_61850Connected = false;
+        updateConnStatus61850("未连接");
+    });
 
     // 连接监控定时器：每3秒检查一次 socket 状态，防止信号丢失
     auto *connMonitor = new QTimer(this);
@@ -1049,6 +1104,11 @@ void MainWindow::initPage3()
         if (m_backendConnected && m_backendTestSocket->state() != QAbstractSocket::ConnectedState) {
             m_backendConnected = false;
             updateConnStatusBackend("未连接");
+        }
+        // 61850
+        if (m_61850Connected && m_61850TestSocket->state() != QAbstractSocket::ConnectedState) {
+            m_61850Connected = false;
+            updateConnStatus61850("未连接");
         }
     });
     connMonitor->start(3000);
@@ -1650,9 +1710,11 @@ void MainWindow::updateSimu61850StatsBar()
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
     if (projectId > 0) {
-        auto cfg = DBManager::instance().loadProtocol61850Config(projectId);
-        if (!cfg.scdFile.isEmpty())
-            scdFile = QFileInfo(cfg.scdFile).fileName();
+        QSqlQuery q;
+        q.prepare("SELECT scd_file FROM project WHERE id = ?");
+        q.addBindValue(projectId);
+        if (q.exec() && q.next())
+            scdFile = QFileInfo(q.value(0).toString()).fileName();
     }
 
     int iedCount = m_simu61850Model ? m_simu61850Model->uniqueIEDNames().size() : 0;
@@ -1689,19 +1751,28 @@ void MainWindow::onSimu61850Start()
 
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
-    auto cfg = DBManager::instance().loadProtocol61850Config(projectId);
-
+    QString netcard;
+    int mmsPort = 102;
+    {
+        QSqlQuery q;
+        q.prepare("SELECT netcard, mms_port FROM protocol_61850_config WHERE project_id = ?");
+        q.addBindValue(projectId);
+        if (q.exec() && q.next()) {
+            netcard = q.value(0).toString();
+            mmsPort = q.value(1).toInt();
+        }
+    }
     QString ip;
-    if (!cfg.netcard.isEmpty()) {
-        WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(cfg.netcard);
+    if (!netcard.isEmpty()) {
+        WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
         if (nci.valid) {
             ip = nci.ip;
         } else {
-            loadSimu61850Events(QString("警告: 网卡 %1 未找到或无有效IP，将绑定 0.0.0.0").arg(cfg.netcard));
+            loadSimu61850Events(QString("警告: 网卡 %1 未找到或无有效IP，将绑定 0.0.0.0").arg(netcard));
         }
     }
     if (ip.isEmpty()) ip = "0.0.0.0";
-    int port = cfg.mmsPort > 0 ? cfg.mmsPort : 102;
+    int port = mmsPort > 0 ? mmsPort : 102;
 
     // 加载点表
     if (m_currentProjectId > 0 && m_simu61850Model) {
@@ -2728,6 +2799,93 @@ void MainWindow::slot_test_104_connection()
     m_testTimeoutTimer->start(timeoutMs);
 }
 
+void MainWindow::slot_test_61850_connection()
+{
+    QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
+    int remotePort = ui->le_61850_remote_port->text().trimmed().toInt();
+    int timeoutMs = ui->le_61850_timeout->text().trimmed().toInt();
+    if (timeoutMs <= 0)
+        timeoutMs = 3000;
+
+    if (remoteIp.isEmpty() || remotePort <= 0) {
+        QMessageBox::warning(this, "测试连接", "请输入有效的61850远动IP和端口号！");
+        return;
+    }
+
+    // 防止重复点击：测试期间禁用按钮
+    ui->btn_conntest_61850->setEnabled(false);
+
+    // 重置测试标志
+    m_61850TestPassed = false;
+
+    // 关闭上次未完成的连接
+    if (m_61850TestSocket->state() != QAbstractSocket::UnconnectedState) {
+        m_61850TestSocket->abort();
+    }
+    m_61850TestTimer->stop();
+
+    updateConnStatus61850("测试中...");
+    m_61850TestSocket->connectToHost(remoteIp, remotePort);
+    m_61850TestTimer->start(timeoutMs);
+}
+
+void MainWindow::onTest61850Connected()
+{
+    m_61850TestTimer->stop();
+
+    // 标记测试已通过，防止后续 errorOccurred 误弹失败弹窗
+    m_61850TestPassed = true;
+
+    // 恢复按钮状态
+    ui->btn_conntest_61850->setEnabled(true);
+
+    QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
+    int remotePort = ui->le_61850_remote_port->text().trimmed().toInt();
+    QMessageBox::information(this, "测试连接",
+        QString("61850连接测试成功！\n目标地址: %1:%2").arg(remoteIp).arg(remotePort));
+
+    // 测试完成，断开 socket（测试探针不保持长连接），避免后续 disconnected 信号误将状态翻为"未连接"
+    m_61850Connected = false;
+    m_61850TestSocket->disconnectFromHost();
+    updateConnStatus61850("未连接");
+}
+
+void MainWindow::onTest61850Error(QAbstractSocket::SocketError error)
+{
+    Q_UNUSED(error);
+    m_61850TestTimer->stop();
+
+    // 如果测试已通过，忽略连接建立后的后续错误（如连接被重置）
+    if (m_61850TestPassed)
+        return;
+
+    m_61850Connected = false;
+    updateConnStatus61850("未连接");
+
+    // 恢复按钮状态
+    ui->btn_conntest_61850->setEnabled(true);
+
+    QMessageBox::critical(this, "测试连接",
+        QString("61850连接测试失败！\n原因: %1").arg(m_61850TestSocket->errorString()));
+}
+
+void MainWindow::onTest61850Timeout()
+{
+    m_61850TestSocket->abort();
+    m_61850Connected = false;
+
+    // 如果测试已通过（极少情况），忽略超时
+    if (m_61850TestPassed)
+        return;
+
+    updateConnStatus61850("未连接");
+
+    // 恢复按钮状态
+    ui->btn_conntest_61850->setEnabled(true);
+
+    QMessageBox::critical(this, "测试连接", "61850连接测试超时！");
+}
+
 void MainWindow::onTestConnectionConnected()
 {
     m_testTimeoutTimer->stop();
@@ -2904,6 +3062,18 @@ void MainWindow::updateConnStatusBackend(const QString &status)
         ui->lbl_connstatus_backend->setStyleSheet("color: red;");
     else
         ui->lbl_connstatus_backend->setStyleSheet("color: orange;");
+}
+
+void MainWindow::updateConnStatus61850(const QString &status)
+{
+    if (!ui || !ui->lbl_connstatus_61850) return;
+    ui->lbl_connstatus_61850->setText(status);
+    if (status == "已连接")
+        ui->lbl_connstatus_61850->setStyleSheet("color: green; font-weight: bold;");
+    else if (status == "未连接")
+        ui->lbl_connstatus_61850->setStyleSheet("color: red;");
+    else
+        ui->lbl_connstatus_61850->setStyleSheet("color: orange;");
 }
 
 // ================= 网络配置 — 抽离公共逻辑 =================
@@ -3316,6 +3486,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     if (m_currentProjectId > 0) {
         loadChannel104ConfigToUI(m_currentProjectId, m_currentChannelIndex);
         loadChannelBackendConfigToUI(m_currentProjectId, m_currentBackendChannelIndex);
+        loadChannel61850ConfigToUI(m_currentProjectId, m_current61850ChannelIndex);
         loadProtocol61850ConfigToUI(m_currentProjectId);
     }
 
@@ -3693,20 +3864,38 @@ void MainWindow::loadChannelBackendConfigToUI(int projectId, int channelIndex)
         bool isUp = WISCOM::NETWORK::isNetcardUp(cfg.netcard);
         if (!isUp)
             updateConnStatusBackend("网卡未就绪");
+        else if (!m_backendConnected)
+            updateConnStatusBackend("网卡就绪");
     }
+}
+
+void MainWindow::saveCurrentChannel61850Config(int projectId, int channelIndex)
+{
+    Channel61850Config cfg;
+    cfg.channelNo     = channelIndex + 1;
+    cfg.localIp       = ui->le_61850_ip->text().trimmed();
+    cfg.localMask     = ui->le_61850_mask->text().trimmed();
+    cfg.localGateway  = ui->le_61850_gateway->text().trimmed();
+    cfg.remoteIp      = ui->le_61850_remote_ip->text().trimmed();
+    cfg.remotePort    = ui->le_61850_remote_port->text().trimmed().toInt();
+    cfg.timeoutMs     = ui->le_61850_timeout->text().trimmed().toInt();
+    DBManager::instance().saveChannel61850Config(projectId, cfg.channelNo, cfg);
+}
+
+void MainWindow::loadChannel61850ConfigToUI(int projectId, int channelIndex)
+{
+    Channel61850Config ch = DBManager::instance().loadChannel61850Config(projectId, channelIndex + 1);
+    ui->le_61850_ip->setText(ch.localIp);
+    ui->le_61850_mask->setText(ch.localMask);
+    ui->le_61850_gateway->setText(ch.localGateway);
+    ui->le_61850_remote_ip->setText(ch.remoteIp);
+    ui->le_61850_remote_port->setText(QString::number(ch.remotePort));
+    ui->le_61850_timeout->setText(QString::number(ch.timeoutMs));
 }
 
 void MainWindow::loadProtocol61850ConfigToUI(int projectId)
 {
     Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
-
-    int versionIdx = ui->cmb_61850_version->findText(cfg.version);
-    if (versionIdx >= 0)
-        ui->cmb_61850_version->setCurrentIndex(versionIdx);
-
-    ui->le_61850_port->setText(QString::number(cfg.mmsPort));
-    ui->chk_b_goose->setChecked(cfg.gooseEnabled);
-    ui->chk_b_sv->setChecked(cfg.svEnabled);
 
     // 网卡选择
     {
@@ -3801,26 +3990,44 @@ QString MainWindow::saveSection104(int projectId)
 
 QString MainWindow::saveSection61850(int projectId)
 {
-    if (!validateNotEmpty(ui->le_61850_port, "61850端口号")) return "61850端口号未填写";
+    if (!validateNotEmpty(ui->le_61850_ip, "本机IP地址")) return "本机IP地址未填写";
+    if (!validateNotEmpty(ui->le_61850_mask, "子网掩码")) return "子网掩码未填写";
+    if (!validateNotEmpty(ui->le_61850_remote_ip, "远动IP地址")) return "远动IP地址未填写";
+    if (!validateNotEmpty(ui->le_61850_remote_port, "远动端口号")) return "远动端口号未填写";
+    if (!validateNotEmpty(ui->le_61850_timeout, "超时时间")) return "超时时间未填写";
 
-    Protocol61850Config cfg61850;
-    // 先加载已有配置，保留无UI控件的字段（timesync/subnet）
-    if (DBManager::instance().isProjectOpen())
-        cfg61850 = DBManager::instance().loadProtocol61850Config(projectId);
-    cfg61850.version      = ui->cmb_61850_version->currentText();
-    cfg61850.mmsPort      = ui->le_61850_port->text().trimmed().toInt();
-    cfg61850.gooseEnabled = ui->chk_b_goose->isChecked();
-    cfg61850.svEnabled    = ui->chk_b_sv->isChecked();
-    cfg61850.scdFile      = m_selected_SCDFile;
-    cfg61850.netcard      = ui->cmb_61850_netcard->currentText();
-    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
-        auto *chkItem = ui->tableWidget_ied->item(r, 0);
-        auto *nameItem = ui->tableWidget_ied->item(r, 1);
-        if (chkItem && chkItem->checkState() == Qt::Checked && nameItem)
-            cfg61850.selectedIeds.append(nameItem->text());
-    }
-    if (!DBManager::instance().saveProtocol61850Config(projectId, cfg61850))
+    Channel61850Config cfg;
+    cfg.channelNo     = m_current61850ChannelIndex + 1;
+    cfg.localIp       = ui->le_61850_ip->text().trimmed();
+    cfg.localMask     = ui->le_61850_mask->text().trimmed();
+    cfg.localGateway  = ui->le_61850_gateway->text().trimmed();
+    cfg.remoteIp      = ui->le_61850_remote_ip->text().trimmed();
+    cfg.remotePort    = ui->le_61850_remote_port->text().trimmed().toInt();
+    cfg.timeoutMs     = ui->le_61850_timeout->text().trimmed().toInt();
+    if (!DBManager::instance().saveChannel61850Config(projectId, cfg.channelNo, cfg))
         return "数据库写入失败";
+
+    // 保存协议级配置（网卡、SCD文件、IED选择）
+    Protocol61850Config protoCfg;
+    protoCfg.netcard    = ui->cmb_61850_netcard->currentText();
+    protoCfg.scdFile    = ui->le_netconfig_scdfile->text().trimmed();
+    protoCfg.version    = ui->cmb_61850_version->currentText();
+    protoCfg.mmsPort    = ui->le_61850_port->text().trimmed().toInt();
+    protoCfg.gooseEnabled = ui->chk_b_goose->isChecked();
+    protoCfg.svEnabled    = ui->chk_b_sv->isChecked();
+    {
+        QStringList selected;
+        for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+            auto *chkItem = ui->tableWidget_ied->item(r, 0);
+            auto *nameItem = ui->tableWidget_ied->item(r, 1);
+            if (chkItem && chkItem->checkState() == Qt::Checked && nameItem)
+                selected << nameItem->text();
+        }
+        protoCfg.selectedIeds = selected;
+    }
+    if (!DBManager::instance().saveProtocol61850Config(projectId, protoCfg))
+        return "协议配置写入失败";
+
     return {};
 }
 
@@ -3845,6 +4052,15 @@ QString MainWindow::saveSectionBackend(int projectId)
         return "网关地址格式不合法";
     }
 
-    this->saveCurrentChannelBackendConfig(projectId, m_currentBackendChannelIndex);
+    ChannelBackendConfig cfg;
+    cfg.netcard    = ui->cmb_backend_netcard->currentText();
+    cfg.ip         = ui->le_backend_ip->text().trimmed();
+    cfg.mask       = ui->le_backend_mask->text().trimmed();
+    cfg.gateway    = ui->le_backend_gateway->text().trimmed();
+    cfg.remoteIp   = ui->le_backend_remoteip->text().trimmed();
+    cfg.remotePort = ui->le_backend_remoteport->text().trimmed().toInt();
+    cfg.timeout    = ui->le_backend_timeout->text().trimmed().toInt();
+    if (!DBManager::instance().saveChannelBackendConfig(projectId, m_currentBackendChannelIndex + 1, cfg))
+        return "数据库写入失败";
     return {};
 }
