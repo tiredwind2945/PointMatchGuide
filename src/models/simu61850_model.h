@@ -109,5 +109,4 @@ signals:
 
 private:
     QVector<Simu61850Point> m_points;
-    static const QStringList s_headers;
 };

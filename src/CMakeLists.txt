@@ -68,7 +68,6 @@ set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
 )
 set(MODEL_FILES
-    models/simu_table_model.cpp
     models/simu104_model.cpp
     models/simu104_filter_proxy.cpp
     models/simu61850_model.cpp

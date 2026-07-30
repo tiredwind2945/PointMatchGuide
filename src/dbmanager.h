@@ -232,6 +232,7 @@ public:
     void deleteAllIEDs();
     QVector<QVariantMap> loadIeds();
     QVector<QVariantMap> loadPointsByIed(int iedId);  // 保留：兼容 IED 树展示
+    QVector<QVariantMap> loadAllPoints();
 
     // ---- SCD Point ----
     int  saveScdPoint(int projectId, int iedId,

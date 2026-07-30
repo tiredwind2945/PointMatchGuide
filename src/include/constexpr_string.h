@@ -10,8 +10,10 @@ namespace WISCOM::VAR
         // << "发送状态" << "发送时间"
         // << "模拟值" << "模拟";
 
-    inline const QStringList LBL_TABLEHEADERS_SIMU61850 = QStringList() 
-        << "reference" << "LDevice实例" << "LN类" << "LN实例" << "DO名称" << "DA名称" << "FC" << "数值" << "质量" << "时标" << "模拟值" << "模拟";
+    inline const QStringList LBL_TABLEHEADERS_SIMU61850 = QStringList()
+        << "点名称" << "IED" << "LN" << "FC"
+        << "Reference" << "类型" << "当前值"
+        << "模拟值" << "品质" << "更新时间";
 
     inline const QStringList LBL_TABLEHEADERS_61850 = LBL_TABLEHEADERS_SIMU61850;
 

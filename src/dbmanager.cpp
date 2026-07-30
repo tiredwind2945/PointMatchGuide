@@ -1014,6 +1014,35 @@ QVector<QVariantMap> DBManager::loadPointsByIed(int iedId)
     return result;
 }
 
+QVector<QVariantMap> DBManager::loadAllPoints()
+{
+    QVector<QVariantMap> result;
+    QSqlQuery query(m_projectDb);
+    query.exec(
+        "SELECT id, ied_id, project_id, name, description, point_type, fc,"
+        "  ld_inst, ln_class, ln_inst, do_name, da_name, reference, ied_name"
+        " FROM scd_point ORDER BY ied_id, id");
+    while (query.next()) {
+        QVariantMap pt;
+        pt["id"]          = query.value(0);
+        pt["ied_id"]      = query.value(1);
+        pt["project_id"]  = query.value(2);
+        pt["name"]        = query.value(3);
+        pt["description"] = query.value(4);
+        pt["point_type"]  = query.value(5);
+        pt["fc"]          = query.value(6);
+        pt["ld_inst"]     = query.value(7);
+        pt["ln_class"]    = query.value(8);
+        pt["ln_inst"]     = query.value(9);
+        pt["do_name"]     = query.value(10);
+        pt["da_name"]     = query.value(11);
+        pt["reference"]   = query.value(12);
+        pt["ied_name"]    = query.value(13);
+        result.append(pt);
+    }
+    return result;
+}
+
 // ====================================================================
 // SCD Point CRUD
 // ====================================================================

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QWidget>
-#include <QPointer>
 #include <QSet>
 #include <QMenu>
 #include <QTcpSocket>
@@ -18,6 +17,9 @@ class QGraphicsSvgItem;
 class QLineEdit;
 class QComboBox;
 class QLabel;
+class QPushButton;
+class QTimer;
+class QButtonGroup;
 class QTreeView;
 class QStandardItemModel;
 class QStandardItem;
@@ -31,7 +33,6 @@ class Simu61850FilterProxy;
 #include "parser/scdparser.h"
 #include "dbmanager.h"
 #include "validate/validate_types.h"
-#include "models/simu_table_model.h"
 #include "models/simu104_model.h"
 #include "models/simu61850_model.h"
 #include "models/simu61850_filter_proxy.h"
@@ -64,9 +65,6 @@ public:
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
 
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
-
     // ====================================================================
     //  私有方法
     // ====================================================================
@@ -95,6 +93,7 @@ private:
     void updateOverviewTop();
 
     // ---- 通道配置 存储/加载 ----
+    QButtonGroup *setupChannelGroup(const QString &radioPrefix, int *currentIndex);
     void saveCurrentChannel104Config(int projectId, int channelIndex);
     void loadChannel104ConfigToUI(int projectId, int channelIndex);
     void saveCurrentChannelBackendConfig(int projectId, int channelIndex);
@@ -120,6 +119,10 @@ private:
         std::function<void(const QString &netcard)> onSuccess;
         std::function<void(const QString &status)> onStatusUpdate;
         bool *connectedFlag;
+        // 61850 扩展
+        std::function<void(QJsonObject&)> extraJson;   // pkexec JSON 附加字段
+        std::function<void()> onAfterSuccess;           // 设置成功后的附加操作
+        int pollTimeoutMs = 15000;
     };
     void applyNetConfig(const NetConfigArgs &args);
 
@@ -144,31 +147,48 @@ private slots:
     void slot_verifyCoherence();
 
     // ---- 页面 3：通道建立 ----
-    // 104 通道
+    // ---- 页面 3：通道建立 ----
     void slot_104_netcard_changed(const QString &netcard);
-    void refreshNetworkStatusWidget(const QString &netcard, const QString &remoteIp);
+    void slot_backend_netcard_changed(const QString &netcard);
+    void slot_61850_netcard_changed(const QString &netcard);
+    void refreshNetworkStatusWidget(const QString &netcard, bool *connectedFlag, QLabel *statusLabel);
     void slot_test_104_connection();
     void slot_test_61850_connection();
+    void slot_test_backend_connection();
+    void slot_set_104_net();
+    void slot_set_backend_net();
+    void slot_set_61850_net();
+    // 61850 专有
     void onTest61850Connected();
     void onTest61850Error(QAbstractSocket::SocketError error);
     void onTest61850Timeout();
-    void updateConnStatus61850(const QString &status);
-    void onTestConnectionConnected();
-    void onTestConnectionError(QAbstractSocket::SocketError error);
-    void onTestConnectionTimeout();
-    void slot_set_104_net();
-    void updateConnStatus104(const QString &status);
-    // 后台通道
-    void slot_backend_netcard_changed(const QString &netcard);
-    void slot_test_backend_connection();
-    void onBackendTestConnected();
-    void onBackendTestError(QAbstractSocket::SocketError error);
-    void onBackendTestTimeout();
-    void slot_set_backend_net();
-    void updateConnStatusBackend(const QString &status);
-    // 61850 网卡
-    void slot_61850_netcard_changed(const QString &netcard);
     void onTest61850ReadyRead();
+    // 通用连接测试辅助
+    void onTestConnected(QPushButton *btn, QTcpSocket *socket,
+                         QLineEdit *ipLe, QLineEdit *portLe,
+                         bool *testPassed, bool *connected,
+                         QLabel *statusLabel, QTimer *timer,
+                         const QString &name);
+    void onTestError(QTimer *timer, QPushButton *btn,
+                     bool *testPassed, bool *connected,
+                     QLabel *statusLabel, QTcpSocket *socket,
+                     const QString &name);
+    void onTestTimeout(QTcpSocket *socket, QPushButton *btn,
+                       bool *testPassed, bool *connected,
+                       QLabel *statusLabel, const QString &name);
+    // 通道切换
+    void switchChannel(int id, int *currentIndex, QTcpSocket *socket,
+                       bool *connected, QLabel *statusLabel,
+                       std::function<void(int,int)> saveFn,
+                       std::function<void(int,int)> loadFn);
+    // 通用状态/连接辅助
+    void updateConnStatus(QLabel *label, const QString &status);
+    void fillNetcardInfo(const QString &netcard, QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe);
+    bool startConnectionTest(QLineEdit *ipLe, QLineEdit *portLe, int timeoutMs,
+                             QPushButton *btn, QTcpSocket *socket, QTimer *timer,
+                             bool *testPassedFlag, QLabel *statusLabel,
+                             const QString &title, bool *extraFlag = nullptr);
+    QStringList collectCheckedIedIPs();
     // 项目管理
     void slot_openUserManager();
     void slot_openProjectManager();

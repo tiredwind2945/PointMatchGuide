@@ -1,13 +1,9 @@
 #include "simu61850_model.h"
 #include "dbmanager.h"
+#include "../include/constexpr_string.h"
 #include <QSet>
 #include <QColor>
 #include <QtMath>
-
-const QStringList Simu61850Model::s_headers =
-    QStringList() << "点名称" << "IED" << "LN" << "FC"
-                  << "Reference" << "类型" << "当前值"
-                  << "模拟值" << "品质" << "更新时间";
 
 Simu61850Model::Simu61850Model(QObject *parent)
     : QAbstractTableModel(parent)
@@ -106,8 +102,8 @@ QVariant Simu61850Model::headerData(int section, Qt::Orientation orientation, in
 {
     if (role != Qt::DisplayRole)
         return {};
-    if (orientation == Qt::Horizontal && section >= 0 && section < s_headers.size())
-        return s_headers[section];
+    if (orientation == Qt::Horizontal && section >= 0 && section < WISCOM::VAR::LBL_TABLEHEADERS_SIMU61850.size())
+        return WISCOM::VAR::LBL_TABLEHEADERS_SIMU61850[section];
     if (orientation == Qt::Vertical)
         return section + 1;
     return {};
