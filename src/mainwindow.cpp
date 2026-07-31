@@ -3815,6 +3815,7 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     ui->tableWidget_ied->setColumnCount(3);
     ui->tableWidget_ied->setHorizontalHeaderLabels({"选择", "IED名称", "IP地址"});
     ui->tableWidget_ied->verticalHeader()->hide();
+    ui->tableWidget_ied->horizontalHeader()->hide();
     for (int i = 0; i < iedCount; ++i) {
         const IEDInfo &ied = iedList[i];
         // 勾选列
