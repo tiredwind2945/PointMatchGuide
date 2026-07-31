@@ -781,7 +781,17 @@ void MainWindow::initPage3()
         switchChannel(id, &m_currentChannelIndex, m_testSocket,
                       &m_104Connected, ui->lbl_connstatus_104,
                       [this](int pid, int idx) { saveCurrentChannel104Config(pid, idx); },
-                      [this](int pid, int idx) { loadChannel104ConfigToUI(pid, idx); });
+                      [this](int pid, int idx) { loadChannel104ConfigToUI(pid, idx); },
+                      [this]() {
+                          ui->le_104_ip->clear();
+                          ui->le_104_mask->clear();
+                          ui->le_104_gateway->clear();
+                          ui->le_104_remote_ip->clear();
+                          ui->le_104_remote_port->clear();
+                          ui->le_104_asdu->clear();
+                          ui->le_104_timeout->clear();
+                      },
+                      m_testTimeoutTimer, &m_104TestPassed, ui->btn_conntest_104);
     });
 
     // signal-slot
@@ -847,11 +857,13 @@ void MainWindow::initPage3()
     });
 
     const QString channelBtnStyle = R"(
-        QPushButton { padding: 6px 14px; border-radius: 6px; border: 1px solid #B7B7B7; }
-        QPushButton:checked { background: #1976D2; color: white; border: 1px solid #1976D2; font-weight: 700; }
+        QRadioButton { padding: 6px 14px; border-radius: 6px; border: 1px solid #B7B7B7; }
+        QRadioButton:checked { background: #1976D2; color: white; border: 1px solid #1976D2; font-weight: 700; }
+        QRadioButton::indicator { width: 0px; height: 0px; }
     )";
     for(int i = 1; i <= 4; ++i) {
         if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_104_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
+        if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_61850_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
         if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_backend_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
     }
 
@@ -861,7 +873,16 @@ void MainWindow::initPage3()
         switchChannel(id, &m_currentBackendChannelIndex, m_backendTestSocket,
                       &m_backendConnected, ui->lbl_connstatus_backend,
                       [this](int pid, int idx) { saveCurrentChannelBackendConfig(pid, idx); },
-                      [this](int pid, int idx) { loadChannelBackendConfigToUI(pid, idx); });
+                      [this](int pid, int idx) { loadChannelBackendConfigToUI(pid, idx); },
+                      [this]() {
+                          ui->le_backend_ip->clear();
+                          ui->le_backend_mask->clear();
+                          ui->le_backend_gateway->clear();
+                          ui->le_backend_remoteip->clear();
+                          ui->le_backend_remoteport->clear();
+                          ui->le_backend_timeout->clear();
+                      },
+                      m_backendTestTimer, &m_backendTestPassed, ui->btn_conntest_backend);
     });
 
     // === 后台通道：placeholder / 校验 / resetStyle / 网卡联动 / 测试连接 ===
@@ -918,7 +939,13 @@ void MainWindow::initPage3()
         switchChannel(id, &m_current61850ChannelIndex, m_61850TestSocket,
                       &m_61850Connected, ui->lbl_connstatus_61850,
                       [this](int pid, int idx) { saveCurrentChannel61850Config(pid, idx); },
-                      [this](int pid, int idx) { loadChannel61850ConfigToUI(pid, idx); });
+                      [this](int pid, int idx) { loadChannel61850ConfigToUI(pid, idx); },
+                      [this]() {
+                          ui->le_61850_remote_ip->clear();
+                          ui->le_61850_remote_port->clear();
+                          ui->le_61850_timeout->clear();
+                      },
+                      m_61850TestTimer, &m_61850TestPassed, ui->btn_conntest_61850);
     });
     // 61850 测试连接
     m_61850TestSocket = new QTcpSocket(this);
@@ -3174,19 +3201,32 @@ void MainWindow::slot_set_61850_net()
 void MainWindow::switchChannel(int id, int *currentIndex, QTcpSocket *socket,
                                 bool *connected, QLabel *statusLabel,
                                 std::function<void(int,int)> saveFn,
-                                std::function<void(int,int)> loadFn)
+                                std::function<void(int,int)> loadFn,
+                                std::function<void()> clearFn,
+                                QTimer *testTimer,
+                                bool *testPassed,
+                                QPushButton *testBtn)
 {
-    if (!DBManager::instance().isProjectOpen()) {
-        *currentIndex = id;
-        return;
-    }
-    int projectId = DBManager::instance().currentProjectId();
-    saveFn(projectId, *currentIndex);
+    // 取消进行中的连接测试：中止 socket、停止测试定时器并标记本次测试已结束，
+    // 避免 abort 触发的 errorOccurred/超时回调弹出误报的"测试失败/超时"弹窗。
     if (socket && socket->state() != QAbstractSocket::UnconnectedState) {
         socket->abort();
         *connected = false;
         updateConnStatus(statusLabel, "未连接");
+        if (testTimer) testTimer->stop();
+        if (testPassed) *testPassed = true;
+        if (testBtn) testBtn->setEnabled(true);
     }
+
+    if (!DBManager::instance().isProjectOpen()) {
+        *currentIndex = id;
+        // 无工程时没有通道配置可载入，清空通道字段，避免界面残留上一通道数据造成误解
+        if (clearFn) clearFn();
+        return;
+    }
+
+    int projectId = DBManager::instance().currentProjectId();
+    saveFn(projectId, *currentIndex);
     *currentIndex = id;
     loadFn(projectId, id);
 }
@@ -4139,6 +4179,10 @@ bool MainWindow::validateNotEmpty(QLineEdit *le, const QString &label)
 
 QString MainWindow::saveSection104(int projectId)
 {
+    if (ui->cmb_104_netcard->currentText().trimmed().isEmpty()) {
+        QMessageBox::warning(this, "保存配置", "请先选择网卡！");
+        return "网卡未选择";
+    }
     if (!validateNotEmpty(ui->le_104_ip, "本机IP地址")) return "本机IP地址未填写";
     if (!validateNotEmpty(ui->le_104_mask, "子网掩码")) return "子网掩码未填写";
     if (!validateNotEmpty(ui->le_104_remote_ip, "远动IP地址")) return "远动IP地址未填写";

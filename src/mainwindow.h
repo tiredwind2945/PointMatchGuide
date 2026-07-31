@@ -189,7 +189,11 @@ private slots:
     void switchChannel(int id, int *currentIndex, QTcpSocket *socket,
                        bool *connected, QLabel *statusLabel,
                        std::function<void(int,int)> saveFn,
-                       std::function<void(int,int)> loadFn);
+                       std::function<void(int,int)> loadFn,
+                       std::function<void()> clearFn = nullptr,
+                       QTimer *testTimer = nullptr,
+                       bool *testPassed = nullptr,
+                       QPushButton *testBtn = nullptr);
     // 通用状态/连接辅助
     void updateConnStatus(QLabel *label, const QString &status);
     void fillNetcardInfo(const QString &netcard, QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe);
