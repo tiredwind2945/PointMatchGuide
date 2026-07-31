@@ -1,6 +1,5 @@
 ﻿#include "mainwindow.h"
 #include "./ui_mainwindow.h"
-#include "netbridge_const.h"
 #include "page_importscd.h"
 #include "./include/constexpr_string.h"
 #include "./include/network_helper.h"
@@ -14,7 +13,6 @@
 #include "cimeparser.h"
 #include "rcdparser.h"
 #include "xlsxparser.h"
-#include "netbridge.h"
 #include "scdworker.h"
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
@@ -72,6 +70,60 @@ static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
     return (ipOk && maskOk) ? (ipVal & maskVal) : 0;
 }
 
+// 向事件列表追加一条带时间戳的记录，超出上限自动清理旧记录（104/61850 共用）
+static void appendEventToList(QListWidget *lw, const QString &event)
+{
+    if (!lw) return;
+    const QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
+    lw->addItem(QString("[%1] %2").arg(timestamp, event));
+    // 事件列表上限1000条，自动清理旧记录
+    if (lw->count() > 1000) {
+        lw->blockSignals(true);
+        while (lw->count() > 900)
+            delete lw->takeItem(0);
+        lw->blockSignals(false);
+    }
+    lw->scrollToBottom();
+}
+
+// 为事件日志列表挂接「复制/清空」右键菜单（104/61850 共用）
+static void setupEventListContextMenu(QListWidget *lw)
+{
+    lw->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(lw, &QListWidget::customContextMenuRequested, lw, [lw](const QPoint &pos) {
+        QMenu menu;
+        QAction *actCopy = menu.addAction("复制");
+        QAction *actClear = menu.addAction("清空");
+        QAction *selected = menu.exec(lw->viewport()->mapToGlobal(pos));
+        if (selected == actCopy) {
+            QListWidgetItem *item = lw->itemAt(pos);
+            if (item)
+                QApplication::clipboard()->setText(item->text());
+        } else if (selected == actClear) {
+            lw->clear();
+        }
+    });
+}
+
+// 为表格表头挂接「显示/隐藏列」右键菜单
+static void setupColumnHideMenu(QTableWidget *table, const QStringList &headers)
+{
+    auto *header = table->horizontalHeader();
+    header->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(header, &QHeaderView::customContextMenuRequested, table, [table, header, headers](const QPoint &pos) {
+        QMenu menu;
+        for (int c = 0; c < headers.size(); ++c) {
+            QAction *act = menu.addAction(headers[c]);
+            act->setCheckable(true);
+            act->setChecked(!table->isColumnHidden(c));
+            QObject::connect(act, &QAction::toggled, table, [table, c](bool visible) {
+                table->setColumnHidden(c, !visible);
+            });
+        }
+        menu.exec(header->mapToGlobal(pos));
+    });
+}
+
 void MainWindow::refreshNetworkStatusWidget(const QString &netcard, bool *connectedFlag, QLabel *statusLabel)
 {
     QString trimmedNetcard = netcard.trimmed();
@@ -88,6 +140,16 @@ void MainWindow::refreshNetworkStatusWidget(const QString &netcard, bool *connec
     } else if (!connectedFlag || !*connectedFlag) {
         updateConnStatus(statusLabel, "网卡就绪");
     }
+}
+
+// 网卡切换公共处理：无本机配置数据时自动回填网卡真实参数，并刷新连接状态
+void MainWindow::handleNetcardChanged(const QString &netcard, bool hasLocalNetData,
+                                      QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe,
+                                      bool *connectedFlag, QLabel *statusLabel)
+{
+    if (!hasLocalNetData)
+        fillNetcardInfo(netcard, ipLe, maskLe, gwLe);
+    refreshNetworkStatusWidget(netcard, connectedFlag, statusLabel);
 }
 
 
@@ -424,34 +486,20 @@ void MainWindow::initPage1()
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
 
-    connect(ui->btn_viewExcel, &QPushButton::clicked, this, [=](){
-        if(QFileInfo(m_selected_ExcelFile).isFile()) {
-            QProcess::startDetached("xdg-open", QStringList() << m_selected_ExcelFile);
-        } else {
-            QMessageBox::warning(this, "提示", "未选择EXCEL文件！");
-        }
-    });
-    connect(ui->btn_viewCIME, &QPushButton::clicked, this, [=](){
-        if(QFileInfo(m_selected_CIMEFile).isFile()) {
-            QProcess::startDetached("xdg-open", QStringList() << m_selected_CIMEFile);
-        } else {
-            QMessageBox::warning(this, "提示", "未选择CIME文件！");
-        }
-    });
-    connect(ui->btn_viewSCD, &QPushButton::clicked, this, [=](){
-        if(QFileInfo(m_selected_SCDFile).isFile()) {
-            QProcess::startDetached("xdg-open", QStringList() << m_selected_SCDFile);
-        } else {
-            QMessageBox::warning(this, "提示", "未选择SCD文件！");
-        }
-    });
-    connect(ui->btn_viewRCD, &QPushButton::clicked, this, [=](){
-        if(QFileInfo(m_selected_RCDFile).isFile()) {
-            QProcess::startDetached("xdg-open", QStringList() << m_selected_RCDFile);
-        } else {
-            QMessageBox::warning(this, "提示", "未选择RCD文件！");
-        }
-    });
+    connect(ui->btn_viewExcel, &QPushButton::clicked, this, [=](){ openExternalFile(m_selected_ExcelFile, "EXCEL"); });
+    connect(ui->btn_viewCIME, &QPushButton::clicked, this, [=](){ openExternalFile(m_selected_CIMEFile, "CIME"); });
+    connect(ui->btn_viewSCD,  &QPushButton::clicked, this, [=](){ openExternalFile(m_selected_SCDFile, "SCD"); });
+    connect(ui->btn_viewRCD,  &QPushButton::clicked, this, [=](){ openExternalFile(m_selected_RCDFile, "RCD"); });
+}
+
+// 用外部查看器打开已导入的文件
+void MainWindow::openExternalFile(const QString &path, const QString &name)
+{
+    if (QFileInfo(path).isFile()) {
+        QProcess::startDetached("xdg-open", QStringList() << path);
+    } else {
+        QMessageBox::warning(this, "提示", QString("未选择%1文件！").arg(name));
+    }
 }
 
 void MainWindow::initPage2()
@@ -567,38 +615,10 @@ void MainWindow::initPage2()
     ui->tbw_dataverify->setItemDelegate(delegate);
 
     // 右键表头：选择显示/隐藏列
-    auto *header = ui->tbw_dataverify->horizontalHeader();
-    header->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(header, &QHeaderView::customContextMenuRequested, this, [this, header](const QPoint &pos) {
-        QMenu menu;
-        auto headers = WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE;
-        for (int c = 0; c < headers.size(); ++c) {
-            QAction *act = menu.addAction(headers[c]);
-            act->setCheckable(true);
-            act->setChecked(!ui->tbw_dataverify->isColumnHidden(c));
-            connect(act, &QAction::toggled, this, [this, c](bool visible) {
-                ui->tbw_dataverify->setColumnHidden(c, !visible);
-            });
-        }
-        menu.exec(header->mapToGlobal(pos));
-    });
+    setupColumnHideMenu(ui->tbw_dataverify, WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE);
 
     // 文件校验表格也加同样的功能
-    auto *fvHeader = ui->tbw_fv_problems->horizontalHeader();
-    fvHeader->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(fvHeader, &QHeaderView::customContextMenuRequested, this, [this, fvHeader](const QPoint &pos) {
-        QMenu menu;
-        QStringList fvHeaders = {"分类", "数据类型", "等级", "错误码", "对象", "描述"};
-        for (int c = 0; c < fvHeaders.size(); ++c) {
-            QAction *act = menu.addAction(fvHeaders[c]);
-            act->setCheckable(true);
-            act->setChecked(!ui->tbw_fv_problems->isColumnHidden(c));
-            connect(act, &QAction::toggled, this, [this, c](bool visible) {
-                ui->tbw_fv_problems->setColumnHidden(c, !visible);
-            });
-        }
-        menu.exec(fvHeader->mapToGlobal(pos));
-    });
+    setupColumnHideMenu(ui->tbw_fv_problems, {"分类", "数据类型", "等级", "错误码", "对象", "描述"});
 
     // 过滤：Radio 切换 + 关键字搜索
     auto applyCoherenceFilter = [this]() {
@@ -856,17 +876,6 @@ void MainWindow::initPage3()
         QMessageBox::information(this, "后台应用配置", "后台配置已保存。");
     });
 
-    const QString channelBtnStyle = R"(
-        QRadioButton { padding: 6px 14px; border-radius: 6px; border: 1px solid #B7B7B7; }
-        QRadioButton:checked { background: #1976D2; color: white; border: 1px solid #1976D2; font-weight: 700; }
-        QRadioButton::indicator { width: 0px; height: 0px; }
-    )";
-    for(int i = 1; i <= 4; ++i) {
-        if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_104_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
-        if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_61850_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
-        if(auto *b = this->findChild<QAbstractButton*>(QString("rdo_backend_channel%1").arg(i))) b->setStyleSheet(channelBtnStyle);
-    }
-
     // 后台通道切换
     auto *backendGroup = setupChannelGroup("rdo_backend_channel", &m_currentBackendChannelIndex);
     connect(backendGroup, &QButtonGroup::idClicked, this, [this](int id) {
@@ -1102,39 +1111,14 @@ void MainWindow::initPage4()
             ui->tbw_simu_104->resizeColumnsToContents();
 
             // 更新 IED 下拉列表
-            ui->cmb_simu104_ied->blockSignals(true);
-            QString prevIed = ui->cmb_simu104_ied->currentText();
-            ui->cmb_simu104_ied->clear();
-            ui->cmb_simu104_ied->addItem("全部");
-            for (const auto &name : m_simu104Model->uniqueIEDNames())
-                ui->cmb_simu104_ied->addItem(name);
-            // 尝试恢复之前的选择
-            int idx = ui->cmb_simu104_ied->findText(prevIed);
-            ui->cmb_simu104_ied->setCurrentIndex(idx >= 0 ? idx : 0);
-            ui->cmb_simu104_ied->blockSignals(false);
+            reloadComboItems(ui->cmb_simu104_ied, m_simu104Model->uniqueIEDNames());
 
             onSimu104FilterChanged();
         }
     });
 
     // ===== 事件日志右键菜单 =====
-    ui->lw_simu104_events->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(ui->lw_simu104_events, &QListWidget::customContextMenuRequested,
-            this, [this](const QPoint &pos) {
-        QMenu menu;
-        QAction *actCopy = menu.addAction("复制");
-        QAction *actClear = menu.addAction("清空");
-
-        QAction *selected = menu.exec(ui->lw_simu104_events->viewport()->mapToGlobal(pos));
-        if (selected == actCopy) {
-            QListWidgetItem *item = ui->lw_simu104_events->itemAt(pos);
-            if (item) {
-                QApplication::clipboard()->setText(item->text());
-            }
-        } else if (selected == actClear) {
-            ui->lw_simu104_events->clear();
-        }
-    });
+    setupEventListContextMenu(ui->lw_simu104_events);
 
     // ===== 连接按钮 =====
     connect(ui->btn_simu104_connect, &QPushButton::clicked,
@@ -1274,71 +1258,39 @@ void MainWindow::onSimu104LinkReset()
     m_104Client->sendLinkReset();
 }
 
-void MainWindow::onSimu104RCPreset()
+// 遥控/遥调 预置或执行 公共逻辑（preset=预置, yt=遥调）
+void MainWindow::sendSimu104Control(bool preset, bool yt)
 {
+    const QString kind = yt ? "遥调" : "遥控";
     if (!m_104Client || !m_104Client->isConnected()) {
-        QMessageBox::information(this, "遥控", "请先建立104连接");
+        QMessageBox::information(this, kind, "请先建立104连接");
         return;
     }
+    QLineEdit *ioaLe = yt ? ui->le_simu104_yt_ioa : ui->le_simu104_yk_ioa;
     bool ok = false;
-    int ioa = ui->le_simu104_yk_ioa->text().toInt(&ok);
+    int ioa = ioaLe->text().toInt(&ok);
     if (!ok || ioa <= 0 || ioa > 65535) {
-        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA（1-65535）");
+        QMessageBox::warning(this, kind, QString("请输入有效的%1IOA（1-65535）").arg(kind));
         return;
     }
-    m_104Client->sendRemoteSelect(static_cast<quint16>(ioa));
-    loadSimu104Events(QString("遥控预置 IOA=%1").arg(ioa));
+    const QString op = preset ? "预置" : "执行";
+    if (yt) {
+        const float value = static_cast<float>(ui->sp_simu104_control_val->value());
+        m_104Client->sendSetpointCommand(static_cast<quint16>(ioa), value);
+        loadSimu104Events(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
+    } else {
+        if (preset)
+            m_104Client->sendRemoteSelect(static_cast<quint16>(ioa));
+        else
+            m_104Client->sendRemoteExecute(static_cast<quint16>(ioa));
+        loadSimu104Events(QString("%1%2 IOA=%3").arg(kind).arg(op).arg(ioa));
+    }
 }
 
-void MainWindow::onSimu104RCExec()
-{
-    if (!m_104Client || !m_104Client->isConnected()) {
-        QMessageBox::information(this, "遥控", "请先建立104连接");
-        return;
-    }
-    bool ok = false;
-    int ioa = ui->le_simu104_yk_ioa->text().toInt(&ok);
-    if (!ok || ioa <= 0 || ioa > 65535) {
-        QMessageBox::warning(this, "遥控", "请输入有效的遥控IOA（1-65535）");
-        return;
-    }
-    m_104Client->sendRemoteExecute(static_cast<quint16>(ioa));
-    loadSimu104Events(QString("遥控执行 IOA=%1").arg(ioa));
-}
-
-void MainWindow::onSimu104YTPreset()
-{
-    if (!m_104Client || !m_104Client->isConnected()) {
-        QMessageBox::information(this, "遥调", "请先建立104连接");
-        return;
-    }
-    bool ok = false;
-    int ioa = ui->le_simu104_yt_ioa->text().toInt(&ok);
-    if (!ok || ioa <= 0 || ioa > 65535) {
-        QMessageBox::warning(this, "遥调", "请输入有效的遥调IOA（1-65535）");
-        return;
-    }
-    float value = static_cast<float>(ui->sp_simu104_control_val->value());
-    m_104Client->sendSetpointCommand(static_cast<quint16>(ioa), value);
-    loadSimu104Events(QString("遥调预置 IOA=%1 值=%2").arg(ioa).arg(value));
-}
-
-void MainWindow::onSimu104YTExec()
-{
-    if (!m_104Client || !m_104Client->isConnected()) {
-        QMessageBox::information(this, "遥调", "请先建立104连接");
-        return;
-    }
-    bool ok = false;
-    int ioa = ui->le_simu104_yt_ioa->text().toInt(&ok);
-    if (!ok || ioa <= 0 || ioa > 65535) {
-        QMessageBox::warning(this, "遥调", "请输入有效的遥调IOA（1-65535）");
-        return;
-    }
-    float value = static_cast<float>(ui->sp_simu104_control_val->value());
-    m_104Client->sendSetpointCommand(static_cast<quint16>(ioa), value);
-    loadSimu104Events(QString("遥调执行 IOA=%1 值=%2").arg(ioa).arg(value));
-}
+void MainWindow::onSimu104RCPreset() { sendSimu104Control(true, false); }
+void MainWindow::onSimu104RCExec()   { sendSimu104Control(false, false); }
+void MainWindow::onSimu104YTPreset() { sendSimu104Control(true, true); }
+void MainWindow::onSimu104YTExec()   { sendSimu104Control(false, true); }
 
 
 void MainWindow::onSimu104TableDoubleClicked(const QModelIndex &index)
@@ -1459,17 +1411,7 @@ void MainWindow::updateSimu104ConnStatus(Iec104Client::ConnState state)
 
 void MainWindow::loadSimu104Events(const QString &event)
 {
-    if (!ui->lw_simu104_events) return;
-    QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
-    ui->lw_simu104_events->addItem(QString("[%1] %2").arg(timestamp, event));
-    // 事件列表上限1000条，自动清理旧记录
-    if (ui->lw_simu104_events->count() > 1000) {
-        ui->lw_simu104_events->blockSignals(true);
-        while (ui->lw_simu104_events->count() > 900)
-            delete ui->lw_simu104_events->takeItem(0);
-        ui->lw_simu104_events->blockSignals(false);
-    }
-    ui->lw_simu104_events->scrollToBottom();
+    appendEventToList(ui->lw_simu104_events, event);
 }
 
 // ====================================================================
@@ -1533,20 +1475,7 @@ void MainWindow::connectSimu61850Signals()
         });
     }
     // 事件日志右键菜单（参照 104 通信事件）
-    ui->lw_61850_events->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(ui->lw_61850_events, &QListWidget::customContextMenuRequested,
-            this, [this](const QPoint &pos) {
-        QMenu menu;
-        QAction *actCopy = menu.addAction("复制");
-        QAction *actClear = menu.addAction("清空");
-        QAction *selected = menu.exec(ui->lw_61850_events->viewport()->mapToGlobal(pos));
-        if (selected == actCopy) {
-            QListWidgetItem *item = ui->lw_61850_events->itemAt(pos);
-            if (item) QApplication::clipboard()->setText(item->text());
-        } else if (selected == actClear) {
-            ui->lw_61850_events->clear();
-        }
-    });
+    setupEventListContextMenu(ui->lw_61850_events);
     connect(ui->tv_61850_ied, &QTreeView::clicked, this, &MainWindow::onSimu61850IedClicked);
 
     // 过滤栏信号
@@ -1588,6 +1517,21 @@ void MainWindow::connectSimu61850Signals()
     connect(ui->btn_61850_auto_stop, &QPushButton::clicked, this, &MainWindow::onSimu61850AutoStop);
 }
 
+// 重建下拉项（首项"全部" + items），并尽量恢复原选中项
+void MainWindow::reloadComboItems(QComboBox *cmb, const QStringList &items)
+{
+    if (!cmb) return;
+    cmb->blockSignals(true);
+    const QString prev = cmb->currentText();
+    cmb->clear();
+    cmb->addItem("全部");
+    for (const auto &item : items)
+        cmb->addItem(item);
+    const int idx = cmb->findText(prev);
+    cmb->setCurrentIndex(idx >= 0 ? idx : 0);
+    cmb->blockSignals(false);
+}
+
 // ================= IED 树填充 =================
 void MainWindow::populateIedTree()
 {
@@ -1606,33 +1550,25 @@ void MainWindow::populateIedTree()
         m_61850IedModel->appendRow({item, statusItem});
     }
 
-    // 更新 IED 过滤下拉
-    auto *cmbIed = ui->cmb_61850_ied;
-    if (cmbIed) {
-        cmbIed->blockSignals(true);
-        QString prev = cmbIed->currentText();
-        cmbIed->clear();
-        cmbIed->addItem("全部");
-        for (const auto &ied : ieds)
-            cmbIed->addItem(ied);
-        int idx = cmbIed->findText(prev);
-        cmbIed->setCurrentIndex(idx >= 0 ? idx : 0);
-        cmbIed->blockSignals(false);
-    }
+    // 更新 IED / FC 过滤下拉
+    reloadComboItems(ui->cmb_61850_ied, ieds);
+    reloadComboItems(ui->cmb_61850_fc, m_simu61850Model->uniqueFCs());
+}
 
-    // 更新 FC 过滤下拉
-    auto *cmbFc = ui->cmb_61850_fc;
-    if (cmbFc) {
-        cmbFc->blockSignals(true);
-        QString prev = cmbFc->currentText();
-        cmbFc->clear();
-        cmbFc->addItem("全部");
-        for (const auto &fc : m_simu61850Model->uniqueFCs())
-            cmbFc->addItem(fc);
-        int idx = cmbFc->findText(prev);
-        cmbFc->setCurrentIndex(idx >= 0 ? idx : 0);
-        cmbFc->blockSignals(false);
-    }
+// 弹出遥测赋值对话框；确认则写入模拟值并返回 true（可选通过 outValue 回传输入值）
+bool MainWindow::askYCValue(int row, const QString &title, double *outValue)
+{
+    const auto &pt = m_simu61850Model->pointAt(row);
+    bool ok = false;
+    const double val = QInputDialog::getDouble(this, title,
+        QString("Reference: %1\n当前值: %2").arg(pt.reference)
+            .arg(pt.currentValue.toDouble()),
+        pt.currentValue.toDouble(), -100000, 100000, 2, &ok);
+    if (!ok)
+        return false;
+    m_simu61850Model->setYCSimValue(row, val);
+    if (outValue) *outValue = val;
+    return true;
 }
 
 // ================= 61850 UI 更新 =================
@@ -1679,18 +1615,7 @@ void MainWindow::updateSimu61850StatsBar()
 
 void MainWindow::loadSimu61850Events(const QString &event)
 {
-    auto *lw = ui->lw_61850_events;
-    if (!lw) return;
-    QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
-    lw->addItem(QString("[%1] %2").arg(timestamp, event));
-    // 事件列表上限1000条，批量清理
-    if (lw->count() > 1000) {
-        lw->blockSignals(true);
-        while (lw->count() > 900)
-            delete lw->takeItem(0);
-        lw->blockSignals(false);
-    }
-    lw->scrollToBottom();
+    appendEventToList(ui->lw_61850_events, event);
 }
 
 // ================= 61850 Slots =================
@@ -1771,14 +1696,7 @@ void MainWindow::onSimu61850TableDoubleClicked(const QModelIndex &index)
         m_simu61850Model->toggleYX(row);
     } else if (pt.pointType == 2) {
         // 遥测：弹出输入框
-        bool ok;
-        double val = QInputDialog::getDouble(this, "发送遥测",
-            QString("Reference: %1\n当前值: %2").arg(pt.reference)
-            .arg(pt.currentValue.toDouble()),
-            pt.currentValue.toDouble(), -100000, 100000, 2, &ok);
-        if (ok) {
-            m_simu61850Model->setYCSimValue(row, val);
-        }
+        askYCValue(row, "发送遥测");
     }
 }
 
@@ -1812,15 +1730,9 @@ void MainWindow::onSimu61850TableContextMenu(const QPoint &pos)
         m_simu61850Model->toggleYX(row);
         loadSimu61850Events(QString("变位 %1").arg(pt.reference));
     } else if (pt.pointType == 2) {
-        bool ok;
-        double val = QInputDialog::getDouble(this, "遥测赋值",
-            QString("Reference: %1\n当前值: %2").arg(pt.reference)
-            .arg(pt.currentValue.toDouble()),
-            pt.currentValue.toDouble(), -100000, 100000, 2, &ok);
-        if (ok) {
-            m_simu61850Model->setYCSimValue(row, val);
+        double val = 0.0;
+        if (askYCValue(row, "遥测赋值", &val))
             loadSimu61850Events(QString("遥测 %1 = %2").arg(pt.reference).arg(val));
-        }
     }
 }
 
@@ -2386,6 +2298,18 @@ QVector<IEDInfo> MainWindow::loadIedList()
     return iedList;
 }
 
+// 重置文件校验/一致性校验的缓存状态
+void MainWindow::resetValidationState()
+{
+    m_validatedCategories.clear();
+    m_lastValidateResult.clear();
+    m_categorizedResults.clear();
+    m_coherencePassCount = 0;
+    m_coherenceFailCount = 0;
+    m_coherenceSuspectCount = 0;
+    m_coherenceDiffCount = 0;
+}
+
 void MainWindow::updateOverviewTop()
 {
     // 左上：工程信息
@@ -2731,6 +2655,22 @@ void MainWindow::fillNetcardInfo(const QString &netcard, QLineEdit *ipLe, QLineE
     }
 }
 
+// 在下拉框中选择指定网卡；网卡不存在时提示并回退到当前项
+void MainWindow::selectNetcard(QComboBox *cmb, const QString &netcard)
+{
+    if (netcard.isEmpty())
+        return;
+    QSignalBlocker blocker(cmb);
+    const int idx = cmb->findText(netcard);
+    if (idx >= 0) {
+        cmb->setCurrentIndex(idx);
+    } else {
+        QMessageBox::warning(this, "网卡提示",
+            QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
+                .arg(netcard, cmb->currentText()));
+    }
+}
+
 // 当前 104 通道本机网络配置是否已有数据
 bool MainWindow::has104LocalNetData() const
 {
@@ -2768,10 +2708,9 @@ bool MainWindow::has61850LocalNetData() const
 
 void MainWindow::slot_104_netcard_changed(const QString &netcard)
 {
-    // 通道无本机配置数据时，自动回填所选网卡的真实 IP/掩码/网关
-    if (!has104LocalNetData())
-        fillNetcardInfo(netcard, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway);
-    refreshNetworkStatusWidget(netcard, &m_104Connected, ui->lbl_connstatus_104);
+    handleNetcardChanged(netcard, has104LocalNetData(),
+                         ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+                         &m_104Connected, ui->lbl_connstatus_104);
 }
 
 bool MainWindow::startConnectionTest(
@@ -2872,37 +2811,18 @@ void MainWindow::onTest61850ReadyRead()
 void MainWindow::onTest61850Error(QAbstractSocket::SocketError error)
 {
     Q_UNUSED(error);
-    m_61850TestTimer->stop();
-
-    // 如果测试已通过，忽略连接建立后的后续错误（如连接被重置）
-    if (m_61850TestPassed)
-        return;
-
-    m_61850Connected = false;
-    updateConnStatus(ui->lbl_connstatus_61850, "未连接");
-
-    // 恢复按钮状态
-    ui->btn_conntest_61850->setEnabled(true);
-
-    QMessageBox::critical(this, "测试连接",
-        QString("61850连接测试失败！\n原因: %1").arg(m_61850TestSocket->errorString()));
+    // 与 104/后台 共用通用错误处理（含"测试已通过则忽略"短路）
+    onTestError(m_61850TestTimer, ui->btn_conntest_61850,
+                &m_61850TestPassed, &m_61850Connected,
+                ui->lbl_connstatus_61850, m_61850TestSocket, "61850");
 }
 
 void MainWindow::onTest61850Timeout()
 {
-    m_61850TestSocket->abort();
-    m_61850Connected = false;
-
-    // 如果测试已通过（极少情况），忽略超时
-    if (m_61850TestPassed)
-        return;
-
-    updateConnStatus(ui->lbl_connstatus_61850, "未连接");
-
-    // 恢复按钮状态
-    ui->btn_conntest_61850->setEnabled(true);
-
-    QMessageBox::critical(this, "测试连接", "61850连接测试超时！");
+    // 与 104/后台 共用通用超时处理（含"测试已通过则忽略"短路）
+    onTestTimeout(m_61850TestSocket, ui->btn_conntest_61850,
+                  &m_61850TestPassed, &m_61850Connected,
+                  ui->lbl_connstatus_61850, "61850");
 }
 
 // ================= 共享连接测试回调 =================
@@ -2953,18 +2873,16 @@ void MainWindow::onTestTimeout(QTcpSocket *socket, QPushButton *btn,
 
 void MainWindow::slot_backend_netcard_changed(const QString &netcard)
 {
-    // 通道无本机配置数据时，自动回填所选网卡的真实 IP/掩码/网关
-    if (!hasBackendLocalNetData())
-        fillNetcardInfo(netcard, ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway);
-    refreshNetworkStatusWidget(netcard, &m_backendConnected, ui->lbl_connstatus_backend);
+    handleNetcardChanged(netcard, hasBackendLocalNetData(),
+                         ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
+                         &m_backendConnected, ui->lbl_connstatus_backend);
 }
 
 void MainWindow::slot_61850_netcard_changed(const QString &netcard)
 {
-    // 无本机配置数据时，自动回填所选网卡的真实 IP/掩码/网关
-    if (!has61850LocalNetData())
-        fillNetcardInfo(netcard, ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
-    refreshNetworkStatusWidget(netcard, &m_61850Connected, ui->lbl_connstatus_61850);
+    handleNetcardChanged(netcard, has61850LocalNetData(),
+                         ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
+                         &m_61850Connected, ui->lbl_connstatus_61850);
 }
 
 void MainWindow::slot_test_backend_connection()
@@ -3271,13 +3189,7 @@ void MainWindow::closeCurrentProject()
     m_selected_RCDFile.clear();
     m_selected_CIMEFile.clear();
     m_selected_ExcelFile.clear();
-    m_validatedCategories.clear();
-    m_lastValidateResult.clear();
-    m_categorizedResults.clear();
-    m_coherencePassCount = 0;
-    m_coherenceFailCount = 0;
-    m_coherenceSuspectCount = 0;
-    m_coherenceDiffCount = 0;
+    resetValidationState();
 
     // 清空 A网模拟点表，断开104连接
     if (m_104Client) m_104Client->disconnect();
@@ -3354,13 +3266,7 @@ void MainWindow::refreshRecentProjectsMenu()
 
 void MainWindow::loadProjectContext(const QString &projectDir)
 {
-    m_validatedCategories.clear();
-    m_lastValidateResult.clear();
-    m_categorizedResults.clear();
-    m_coherencePassCount = 0;
-    m_coherenceFailCount = 0;
-    m_coherenceSuspectCount = 0;
-    m_coherenceDiffCount = 0;
+    resetValidationState();
     m_currentProjectDir = projectDir;
 
     // 从 project_info.ini 读取工程名称
@@ -3843,15 +3749,7 @@ void MainWindow::loadChannel104ConfigToUI(int projectId, int channelIndex)
     Channel104Config cfg = DBManager::instance().loadChannel104Config(projectId, channelIndex + 1);
 
     // 设置网卡（先断开信号避免触发刷新）
-    QSignalBlocker blocker(ui->cmb_104_netcard);
-    int netcardIdx = ui->cmb_104_netcard->findText(cfg.netcard);
-    if (netcardIdx >= 0)
-        ui->cmb_104_netcard->setCurrentIndex(netcardIdx);
-    else if (!cfg.netcard.isEmpty())
-        QMessageBox::warning(this, "网卡提示",
-            QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
-                .arg(cfg.netcard, ui->cmb_104_netcard->currentText()));
-    blocker.unblock();
+    selectNetcard(ui->cmb_104_netcard, cfg.netcard);
 
     ui->le_104_ip->setText(cfg.ip);
     ui->le_104_mask->setText(cfg.mask);
@@ -3889,15 +3787,8 @@ void MainWindow::loadChannelBackendConfigToUI(int projectId, int channelIndex)
 {
     ChannelBackendConfig cfg = DBManager::instance().loadChannelBackendConfig(projectId, channelIndex + 1);
 
-    QSignalBlocker blocker(ui->cmb_backend_netcard);
-    int netcardIdx = ui->cmb_backend_netcard->findText(cfg.netcard);
-    if (netcardIdx >= 0)
-        ui->cmb_backend_netcard->setCurrentIndex(netcardIdx);
-    else if (!cfg.netcard.isEmpty())
-        QMessageBox::warning(this, "网卡提示",
-            QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
-                .arg(cfg.netcard, ui->cmb_backend_netcard->currentText()));
-    blocker.unblock();
+    // 设置网卡（先断开信号避免触发刷新）
+    selectNetcard(ui->cmb_backend_netcard, cfg.netcard);
 
     ui->le_backend_ip->setText(cfg.ip);
     ui->le_backend_mask->setText(cfg.mask);
@@ -4049,17 +3940,12 @@ void MainWindow::captureNet61850Fields(NetConfigPair &slot)
 // 把指定网络槽位的配置应用到界面（阻止网卡信号，避免自动回填覆盖本机 IP）
 void MainWindow::applyNet61850Fields(const NetConfigPair &slot)
 {
-    {
-        QSignalBlocker blocker(ui->cmb_61850_netcard);
-        int idx = ui->cmb_61850_netcard->findText(slot.netcard);
-        if (idx >= 0)
-            ui->cmb_61850_netcard->setCurrentIndex(idx);
-        else if (!slot.netcard.isEmpty())
-            QMessageBox::warning(this, "网卡提示",
-                QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
-                    .arg(slot.netcard, ui->cmb_61850_netcard->currentText()));
-        else
+    // 选择目标网络槽位的网卡；网卡为空或不存在时回退到第0项
+    if (slot.netcard.isEmpty()) {
+        if (ui->cmb_61850_netcard->count() > 0)
             ui->cmb_61850_netcard->setCurrentIndex(0);
+    } else {
+        selectNetcard(ui->cmb_61850_netcard, slot.netcard);
     }
     ui->le_61850_ip->setText(slot.ip);
     ui->le_61850_mask->setText(slot.mask);
