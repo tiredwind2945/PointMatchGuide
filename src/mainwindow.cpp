@@ -19,6 +19,7 @@
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
 #include "simu104_send_dialog.h"
+#include "protocol61850dialog.h"
 #include "models/simu104_filter_proxy.h"
 #include "models/simu61850_filter_proxy.h"
 #include "validate/validator_manager.h"
@@ -792,6 +793,20 @@ void MainWindow::initPage3()
         }
         this->slot_set_104_net();
     });
+    connect(ui->btn_netconfig_advanced, &QPushButton::clicked, this, [this]() {
+        // 弹出 61850 协议配置弹窗
+        Protocol61850Dialog dlg(this);
+        dlg.setVersion(m_61850Version);
+        dlg.setMmsPort(m_61850MmsPort);
+        dlg.setGooseEnabled(m_61850GooseEnabled);
+        dlg.setSvEnabled(m_61850SvEnabled);
+        if (dlg.exec() == QDialog::Accepted) {
+            m_61850Version       = dlg.version();
+            m_61850MmsPort       = dlg.mmsPort();
+            m_61850GooseEnabled  = dlg.gooseEnabled();
+            m_61850SvEnabled     = dlg.svEnabled();
+        }
+    });
     connect(ui->btn_netconfig_61850, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
             QMessageBox::warning(this, "61850保存配置", "请先打开工程！");
@@ -885,9 +900,6 @@ void MainWindow::initPage3()
     ui->le_61850_remote_port->setValidator(portValidator);
     { QIntValidator *v = new QIntValidator(100, 60000, this); ui->le_61850_timeout->setValidator(v); }
     for (auto le : {ui->le_61850_remote_ip, ui->le_61850_remote_port, ui->le_61850_timeout}) resetStyle(le);
-    // 61850 MMS 端口校验
-    ui->le_61850_port->setPlaceholderText("请输入端口号");
-    ui->le_61850_port->setValidator(portValidator);
     // 61850 通道切换
     auto *g = setupChannelGroup("rdo_61850_channel", &m_current61850ChannelIndex);
     connect(g, &QButtonGroup::idClicked, this, [this](int id) {
@@ -3789,6 +3801,12 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
 {
     Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
 
+    // 协议级配置（版本/端口/GOOSE/SV）保存到成员变量，供高级配置弹窗读取
+    m_61850Version       = cfg.version;
+    m_61850MmsPort       = cfg.mmsPort;
+    m_61850GooseEnabled  = cfg.gooseEnabled;
+    m_61850SvEnabled     = cfg.svEnabled;
+
     // 网卡选择
     {
         QSignalBlocker blocker(ui->cmb_61850_netcard);
@@ -3905,14 +3923,14 @@ QString MainWindow::saveSection61850(int projectId)
         return "数据库写入失败";
     }
 
-    // 保存协议级配置（网卡、SCD文件、IED选择）
+    // 保存协议级配置（网卡、SCD文件、IED选择、版本/端口/GOOSE/SV）
     Protocol61850Config protoCfg;
     protoCfg.netcard    = ui->cmb_61850_netcard->currentText();
     protoCfg.scdFile    = ui->le_netconfig_scdfile->text().trimmed();
-    protoCfg.version    = ui->cmb_61850_version->currentText();
-    protoCfg.mmsPort    = ui->le_61850_port->text().trimmed().toInt();
-    protoCfg.gooseEnabled = ui->chk_b_goose->isChecked();
-    protoCfg.svEnabled    = ui->chk_b_sv->isChecked();
+    protoCfg.version    = m_61850Version;
+    protoCfg.mmsPort    = m_61850MmsPort;
+    protoCfg.gooseEnabled = m_61850GooseEnabled;
+    protoCfg.svEnabled    = m_61850SvEnabled;
     {
         QStringList selected;
         for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {

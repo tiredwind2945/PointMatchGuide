@@ -48,6 +48,7 @@ set(SRC_FILES
     projectmanagerdialog.cpp
     projecteditdialog.cpp
     projectmanager.cpp
+    protocol61850dialog.cpp
     include/appconfig.cpp
 )
 set(PARSER_FILES

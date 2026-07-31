@@ -290,6 +290,11 @@ private:
     bool m_61850Connected = false;
     bool m_61850TestPassed = false;
     bool m_61850TestMmsSent = false;
+    // 61850 协议配置（由高级配置弹窗维护）
+    QString m_61850Version = "Edition 2";
+    int m_61850MmsPort = 102;
+    bool m_61850GooseEnabled = true;
+    bool m_61850SvEnabled = true;
 
     // ---- A网模拟 (104 主站) ----
     Iec104Client *m_104Client = nullptr;
