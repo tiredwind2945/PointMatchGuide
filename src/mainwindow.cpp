@@ -55,10 +55,12 @@
 #include <QProcess>
 #include <QSet>
 #include <QProgressDialog>
-#include <QSqlQuery>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <unistd.h>
+
+// IED 空选择哨兵：与“未配置（默认全选）”区分，避免全不选保存后重开变回全选
+static const QString NO_IED_SELECTED_SENTINEL = QStringLiteral("__NO_IED_SELECTED__");
 
 void MainWindow::refreshNetworkStatusWidget(const QString &netcard, bool *connectedFlag, QLabel *statusLabel)
 {
@@ -919,12 +921,12 @@ void MainWindow::initPage3()
     connect(m_61850TestTimer, &QTimer::timeout, this, &MainWindow::onTest61850Timeout);
     connect(ui->btn_conntest_61850, &QPushButton::clicked, this, &MainWindow::slot_test_61850_connection);
 
-    // 61850 A/B 网切换：刷新 IED 表 IP 列（仅在变为选中时刷新，避免重复）
+    // 61850 A/B 网切换：交换网卡+本机IP配置并刷新 IED 表 IP 列
     connect(ui->rdo_netconfig_61850_A, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) refreshIedIpColumn();
+        if (checked) switchNet61850Network(false);   // 切到 A 网
     });
     connect(ui->rdo_netconfig_61850_B, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) refreshIedIpColumn();
+        if (checked) switchNet61850Network(true);    // 切到 B 网
     });
 
     // 后台测试连接
@@ -1364,11 +1366,13 @@ void MainWindow::updateSimu61850IpLabels()
 {
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
-    // 61850 通道配置：从表 channel_61850_config 加载第1通道的 localIp / remoteIp
+    // 本机 IP 由协议配置按 A/B 网提供，远动 IP 从第 1 通道读取
+    Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
     Channel61850Config cfg = DBManager::instance().loadChannel61850Config(projectId, 1);
+    const QString localIp = (pcfg.netType == "B") ? pcfg.localIpB : pcfg.localIp;
 
     if (ui->lbl_simu61850_ip)
-        ui->lbl_simu61850_ip->setText(cfg.localIp.isEmpty() ? "---" : cfg.localIp);
+        ui->lbl_simu61850_ip->setText(localIp.isEmpty() ? "---" : localIp);
     if (ui->lbl_simu61850_remoteip)
         ui->lbl_simu61850_remoteip->setText(cfg.remoteIp.isEmpty() ? "---" : cfg.remoteIp);
 }
@@ -1636,17 +1640,10 @@ void MainWindow::onSimu61850Start()
 
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
-    QString netcard;
-    int mmsPort = 102;
-    {
-        QSqlQuery q;
-        q.prepare("SELECT netcard, mms_port FROM protocol_61850_config WHERE project_id = ?");
-        q.addBindValue(projectId);
-        if (q.exec() && q.next()) {
-            netcard = q.value(0).toString();
-            mmsPort = q.value(1).toInt();
-        }
-    }
+    // 读取已保存的 61850 协议配置（网卡与 MMS 端口），决定仿真服务绑定地址
+    Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
+    QString netcard = (cfg.netType == "B") ? cfg.netcardB : cfg.netcard;
+    int mmsPort = cfg.mmsPort;
     QString ip;
     if (!netcard.isEmpty()) {
         WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
@@ -3790,11 +3787,9 @@ void MainWindow::loadChannelBackendConfigToUI(int projectId, int channelIndex)
 
 void MainWindow::saveCurrentChannel61850Config(int projectId, int channelIndex)
 {
+    // 本机网卡/IP 由协议配置按 A/B 网管理，通道只保存远动侧配置
     Channel61850Config cfg;
     cfg.channelNo     = channelIndex + 1;
-    cfg.localIp       = ui->le_61850_ip->text().trimmed();
-    cfg.localMask     = ui->le_61850_mask->text().trimmed();
-    cfg.localGateway  = ui->le_61850_gateway->text().trimmed();
     cfg.remoteIp      = ui->le_61850_remote_ip->text().trimmed();
     cfg.remotePort    = ui->le_61850_remote_port->text().trimmed().toInt();
     cfg.timeoutMs     = ui->le_61850_timeout->text().trimmed().toInt();
@@ -3804,9 +3799,7 @@ void MainWindow::saveCurrentChannel61850Config(int projectId, int channelIndex)
 void MainWindow::loadChannel61850ConfigToUI(int projectId, int channelIndex)
 {
     Channel61850Config ch = DBManager::instance().loadChannel61850Config(projectId, channelIndex + 1);
-    ui->le_61850_ip->setText(ch.localIp);
-    ui->le_61850_mask->setText(ch.localMask);
-    ui->le_61850_gateway->setText(ch.localGateway);
+    // 本机网卡/IP 由协议配置按 A/B 网提供，这里只恢复远动侧配置
     ui->le_61850_remote_ip->setText(ch.remoteIp);
     ui->le_61850_remote_port->setText(QString::number(ch.remotePort));
     ui->le_61850_timeout->setText(QString::number(ch.timeoutMs));
@@ -3829,13 +3822,20 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     m_61850GooseEnabled  = cfg.gooseEnabled;
     m_61850SvEnabled     = cfg.svEnabled;
 
-    // 网卡选择
+    // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
     {
-        QSignalBlocker blocker(ui->cmb_61850_netcard);
-        int netcardIdx = ui->cmb_61850_netcard->findText(cfg.netcard);
-        if (netcardIdx >= 0)
-            ui->cmb_61850_netcard->setCurrentIndex(netcardIdx);
+        QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
+        QSignalBlocker blockerB(ui->rdo_netconfig_61850_B);
+        ui->rdo_netconfig_61850_A->setChecked(cfg.netType != "B");
+        ui->rdo_netconfig_61850_B->setChecked(cfg.netType == "B");
     }
+
+    // 填充 A/B 网各自的本机网卡与本机 IP 配置，并应用当前网络的字段
+    m_61850NetA = { cfg.netcard, cfg.localIp, cfg.localMask, cfg.localGateway };
+    m_61850NetB = { cfg.netcardB, cfg.localIpB, cfg.localMaskB, cfg.localGatewayB };
+    applyNet61850Fields(ui->rdo_netconfig_61850_B->isChecked() ? m_61850NetB : m_61850NetA);
+    refreshNetworkStatusWidget(ui->cmb_61850_netcard->currentText(),
+                               &m_61850Connected, ui->lbl_connstatus_61850);
 
     // SCD 文件路径
     if (!cfg.scdFile.isEmpty() && QFile::exists(cfg.scdFile))
@@ -3846,8 +3846,10 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
         ui->le_netconfig_scdfile->clear();
 
     // IED 表格（提示标签与行过滤由 refreshIedIpColumn 按当前网络统一处理）
-    QVector<IEDInfo> iedList = loadIedList();
-    int iedCount = iedList.size();
+    // 轻量读取 IED 名称与 A/B 网 IP（不加载点表）
+    const QVector<QVariantMap> iedRows = DBManager::instance().loadIeds();
+    const bool isB = ui->rdo_netconfig_61850_B->isChecked();
+    const int iedCount = iedRows.size();
 
     ui->tableWidget_ied->blockSignals(true);
     ui->tableWidget_ied->setRowCount(iedCount);
@@ -3856,17 +3858,24 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     ui->tableWidget_ied->verticalHeader()->hide();
     ui->tableWidget_ied->horizontalHeader()->hide();
     for (int i = 0; i < iedCount; ++i) {
-        const IEDInfo &ied = iedList[i];
+        const QString iedName = iedRows[i]["name"].toString();
+        const QString ip      = isB ? iedRows[i]["ip_b"].toString() : iedRows[i]["ip"].toString();
         // 勾选列
         auto *chkItem = new QTableWidgetItem();
         chkItem->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
-        bool checked = cfg.selectedIeds.isEmpty() || cfg.selectedIeds.contains(ied.name);
+        bool checked;
+        if (cfg.selectedIeds.isEmpty())
+            checked = true;   // 无配置 → 默认全选
+        else if (cfg.selectedIeds.size() == 1 && cfg.selectedIeds.first() == NO_IED_SELECTED_SENTINEL)
+            checked = false;  // 显式全不选（空选择哨兵）
+        else
+            checked = cfg.selectedIeds.contains(iedName);
         chkItem->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
         ui->tableWidget_ied->setItem(i, 0, chkItem);
         // IED 名称
-        ui->tableWidget_ied->setItem(i, 1, new QTableWidgetItem(ied.name));
+        ui->tableWidget_ied->setItem(i, 1, new QTableWidgetItem(iedName));
         // IP 地址（按当前选中的 A/B 网显示）
-        ui->tableWidget_ied->setItem(i, 2, new QTableWidgetItem(currentIedNetworkIp(ied)));
+        ui->tableWidget_ied->setItem(i, 2, new QTableWidgetItem(ip));
     }
     ui->tableWidget_ied->blockSignals(false);
     ui->tableWidget_ied->horizontalHeader()->setStretchLastSection(true);
@@ -3876,13 +3885,38 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     refreshIedIpColumn();
 }
 
-// 取当前选中网络（A网/B网）下 IED 的 IP
-QString MainWindow::currentIedNetworkIp(const IEDInfo &ied) const
+// 读取界面上的网卡与本机字段到指定网络槽位
+void MainWindow::captureNet61850Fields(NetConfigPair &slot)
 {
-    if (ied.accessPoints.isEmpty())
-        return {};
-    const AccessPointInfo &ap = ied.accessPoints.first();
-    return ui->rdo_netconfig_61850_B->isChecked() ? ap.ipB : ap.ip;
+    slot.netcard = ui->cmb_61850_netcard->currentText();
+    slot.ip      = ui->le_61850_ip->text().trimmed();
+    slot.mask    = ui->le_61850_mask->text().trimmed();
+    slot.gateway = ui->le_61850_gateway->text().trimmed();
+}
+
+// 把指定网络槽位的配置应用到界面（阻止网卡信号，避免自动回填覆盖本机 IP）
+void MainWindow::applyNet61850Fields(const NetConfigPair &slot)
+{
+    {
+        QSignalBlocker blocker(ui->cmb_61850_netcard);
+        int idx = ui->cmb_61850_netcard->findText(slot.netcard);
+        ui->cmb_61850_netcard->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
+    ui->le_61850_ip->setText(slot.ip);
+    ui->le_61850_mask->setText(slot.mask);
+    ui->le_61850_gateway->setText(slot.gateway);
+}
+
+// A/B 网切换：先保存当前界面值到离开的网络，再载入目标网络配置，最后刷新 IED 表
+void MainWindow::switchNet61850Network(bool toB)
+{
+    // 保存当前界面值到原网络槽位
+    NetConfigPair &leave = toB ? m_61850NetA : m_61850NetB;
+    captureNet61850Fields(leave);
+    // 载入目标网络配置
+    applyNet61850Fields(toB ? m_61850NetB : m_61850NetA);
+    // 刷新 IED 表 IP 列与行过滤
+    refreshIedIpColumn();
 }
 
 // A/B 网单选切换时，仅刷新 IP 列并按网络过滤行（保留勾选与名称，避免重建表格）
@@ -3896,9 +3930,16 @@ void MainWindow::refreshIedIpColumn()
     const QString netName = isB ? "B网" : "A网";
 
     // 按 IED 名称建立“当前网络 IP”映射（无该网 IP 的 IED 隐藏）
+    // 轻量读取 IED 名称与 IP，避免 loadIedList 全量加载点表
     QMap<QString, QString> ipMap;
-    for (const auto &ied : loadIedList())
-        ipMap[ied.name] = currentIedNetworkIp(ied);
+    const QVector<QVariantMap> iedRows = DBManager::instance().loadIeds();
+    for (const auto &row : iedRows) {
+        const QString name = row["name"].toString();
+        if (name.isEmpty())
+            continue;
+        const QString ip = isB ? row["ip_b"].toString() : row["ip"].toString();
+        ipMap.insert(name, ip);
+    }
 
     ui->tableWidget_ied->blockSignals(true);
     int visibleCount = 0;
@@ -3973,11 +4014,9 @@ QString MainWindow::saveSection61850(int projectId)
 
     QSqlDatabase::database("project_conn").transaction();
 
+    // 通道只保存远动侧配置（本机网卡/IP 由协议配置按 A/B 网管理）
     Channel61850Config cfg;
     cfg.channelNo     = m_current61850ChannelIndex + 1;
-    cfg.localIp       = ui->le_61850_ip->text().trimmed();
-    cfg.localMask     = ui->le_61850_mask->text().trimmed();
-    cfg.localGateway  = ui->le_61850_gateway->text().trimmed();
     cfg.remoteIp      = ui->le_61850_remote_ip->text().trimmed();
     cfg.remotePort    = ui->le_61850_remote_port->text().trimmed().toInt();
     cfg.timeoutMs     = ui->le_61850_timeout->text().trimmed().toInt();
@@ -3986,25 +4025,35 @@ QString MainWindow::saveSection61850(int projectId)
         return "数据库写入失败";
     }
 
-    // 保存协议级配置（网卡、SCD文件、IED选择、版本/端口/GOOSE/SV）
+    // 保存协议级配置（A/B 网卡+本机IP、SCD文件、IED选择、版本/端口/GOOSE/SV）
     Protocol61850Config protoCfg;
-    protoCfg.netcard    = ui->cmb_61850_netcard->currentText();
+    // 先把当前界面值固化到当前网络槽位（未切换过的网络使用内存槽位既有值）
+    captureNet61850Fields(ui->rdo_netconfig_61850_B->isChecked() ? m_61850NetB : m_61850NetA);
+    protoCfg.netcard    = m_61850NetA.netcard;
+    protoCfg.localIp    = m_61850NetA.ip;
+    protoCfg.localMask  = m_61850NetA.mask;
+    protoCfg.localGateway = m_61850NetA.gateway;
+    protoCfg.netcardB   = m_61850NetB.netcard;
+    protoCfg.localIpB   = m_61850NetB.ip;
+    protoCfg.localMaskB = m_61850NetB.mask;
+    protoCfg.localGatewayB = m_61850NetB.gateway;
     protoCfg.scdFile    = ui->le_netconfig_scdfile->text().trimmed();
     protoCfg.version    = m_61850Version;
     protoCfg.mmsPort    = m_61850MmsPort;
     protoCfg.gooseEnabled = m_61850GooseEnabled;
     protoCfg.svEnabled    = m_61850SvEnabled;
+    protoCfg.netType      = ui->rdo_netconfig_61850_B->isChecked() ? "B" : "A";
     {
+        // 勾选是跨 A/B 网共享的 IED 属性，保存全部行的勾选（含被过滤隐藏的行）
         QStringList selected;
         for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
-            // 跳过被 A/B 网过滤隐藏的 IED
-            if (ui->tableWidget_ied->isRowHidden(r)) continue;
             auto *chkItem = ui->tableWidget_ied->item(r, 0);
             auto *nameItem = ui->tableWidget_ied->item(r, 1);
             if (chkItem && chkItem->checkState() == Qt::Checked && nameItem)
                 selected << nameItem->text();
         }
-        protoCfg.selectedIeds = selected;
+        protoCfg.selectedIeds = selected.isEmpty()
+            ? QStringList{NO_IED_SELECTED_SENTINEL} : selected;
     }
     if (!DBManager::instance().saveProtocol61850Config(projectId, protoCfg)) {
         QSqlDatabase::database("project_conn").rollback();

@@ -45,6 +45,14 @@ struct OsInfo {
     QString name;
 };
 
+// 61850 A/B 网各自的本机网卡与本机 IP 配置（工程级，跨通道共享）
+struct NetConfigPair {
+    QString netcard;
+    QString ip;
+    QString mask;
+    QString gateway;
+};
+
 class MainWindow : public QWidget
 {
     Q_OBJECT
@@ -190,9 +198,12 @@ private slots:
                              bool *testPassedFlag, QLabel *statusLabel,
                              const QString &title, bool *extraFlag = nullptr);
     QStringList collectCheckedIedIPs();
-    // A/B 网切换：取当前网络下 IED 的 IP / 刷新 IP 列
-    QString currentIedNetworkIp(const IEDInfo &ied) const;
+    // A/B 网切换：刷新 IED 表 IP 列
     void refreshIedIpColumn();
+    // 61850 A/B 网本机网卡配置 存取
+    void captureNet61850Fields(NetConfigPair &slot);
+    void applyNet61850Fields(const NetConfigPair &slot);
+    void switchNet61850Network(bool toB);
     // 项目管理
     void slot_openUserManager();
     void slot_openProjectManager();
@@ -293,6 +304,9 @@ private:
     bool m_61850Connected = false;
     bool m_61850TestPassed = false;
     bool m_61850TestMmsSent = false;
+    // 61850 A/B 网各自的本机网卡与本机 IP（内存槽位，随 A/B 切换交换）
+    NetConfigPair m_61850NetA;
+    NetConfigPair m_61850NetB;
     // 61850 协议配置（由高级配置弹窗维护）
     QString m_61850Version = "Edition 2";
     int m_61850MmsPort = 102;

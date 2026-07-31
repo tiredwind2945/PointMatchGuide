@@ -529,6 +529,16 @@ void DBManager::createProjectTables()
     )");
 
     // ---- IEC61850 协议配置 ----
+    // 旧版 protocol_61850_config 表缺 A/B 网本机配置列，不做数据迁移：
+    // 检测到旧结构（缺 netcard_b 列）时 DROP 重建，历史配置数据全部丢弃。
+    {
+        QSqlQuery chk(m_projectDb);
+        if (!chk.exec("SELECT netcard_b FROM protocol_61850_config LIMIT 1")) {
+            query.exec("PRAGMA foreign_keys = OFF");
+            query.exec("DROP TABLE IF EXISTS protocol_61850_config");
+            query.exec("PRAGMA foreign_keys = ON");
+        }
+    }
     query.exec(
         "CREATE TABLE IF NOT EXISTS protocol_61850_config ("
         "  id             INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -541,6 +551,14 @@ void DBManager::createProjectTables()
         "  scd_file       TEXT    DEFAULT '',"
         "  subnet         TEXT    DEFAULT '',"
         "  netcard        TEXT    DEFAULT '',"
+        "  net_type       TEXT    DEFAULT 'A',"
+        "  local_ip       TEXT    DEFAULT '',"
+        "  local_mask     TEXT    DEFAULT '',"
+        "  local_gateway  TEXT    DEFAULT '',"
+        "  netcard_b      TEXT    DEFAULT '',"
+        "  local_ip_b     TEXT    DEFAULT '',"
+        "  local_mask_b   TEXT    DEFAULT '',"
+        "  local_gateway_b TEXT   DEFAULT '',"
         "  selected_ieds  TEXT    DEFAULT '',"
         "  update_time    DATETIME DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(project_id)"
@@ -736,13 +754,19 @@ bool DBManager::saveProtocol61850Config(int projectId, const Protocol61850Config
     query.prepare(
         "INSERT INTO protocol_61850_config"
         "  (project_id, version, mms_port, goose_enabled, sv_enabled,"
-        "   scd_file, netcard, selected_ieds, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "   scd_file, netcard, net_type, selected_ieds,"
+        "   local_ip, local_mask, local_gateway,"
+        "   netcard_b, local_ip_b, local_mask_b, local_gateway_b, update_time)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id) DO UPDATE SET"
         "  version=excluded.version, mms_port=excluded.mms_port,"
         "  goose_enabled=excluded.goose_enabled, sv_enabled=excluded.sv_enabled,"
         "  scd_file=excluded.scd_file, netcard=excluded.netcard,"
-        "  selected_ieds=excluded.selected_ieds, update_time=CURRENT_TIMESTAMP"
+        "  net_type=excluded.net_type, selected_ieds=excluded.selected_ieds,"
+        "  local_ip=excluded.local_ip, local_mask=excluded.local_mask,"
+        "  local_gateway=excluded.local_gateway, netcard_b=excluded.netcard_b,"
+        "  local_ip_b=excluded.local_ip_b, local_mask_b=excluded.local_mask_b,"
+        "  local_gateway_b=excluded.local_gateway_b, update_time=CURRENT_TIMESTAMP"
     );
     query.addBindValue(projectId);
     query.addBindValue(cfg.version);
@@ -751,7 +775,15 @@ bool DBManager::saveProtocol61850Config(int projectId, const Protocol61850Config
     query.addBindValue(cfg.svEnabled ? 1 : 0);
     query.addBindValue(cfg.scdFile);
     query.addBindValue(cfg.netcard);
+    query.addBindValue(cfg.netType.isEmpty() ? "A" : cfg.netType);
     query.addBindValue(cfg.selectedIeds.join(","));
+    query.addBindValue(cfg.localIp);
+    query.addBindValue(cfg.localMask);
+    query.addBindValue(cfg.localGateway);
+    query.addBindValue(cfg.netcardB);
+    query.addBindValue(cfg.localIpB);
+    query.addBindValue(cfg.localMaskB);
+    query.addBindValue(cfg.localGatewayB);
 
     if (!query.exec()) {
         qWarning() << "Save protocol_61850_config failed:" << query.lastError().text();
@@ -767,7 +799,9 @@ Protocol61850Config DBManager::loadProtocol61850Config(int projectId)
     QSqlQuery query(m_projectDb);
     query.prepare(
         "SELECT version, mms_port, goose_enabled, sv_enabled,"
-        "  scd_file, netcard, selected_ieds"
+        "  scd_file, netcard, net_type, selected_ieds,"
+        "  local_ip, local_mask, local_gateway,"
+        "  netcard_b, local_ip_b, local_mask_b, local_gateway_b"
         " FROM protocol_61850_config WHERE project_id = ?"
     );
     query.addBindValue(projectId);
@@ -779,9 +813,17 @@ Protocol61850Config DBManager::loadProtocol61850Config(int projectId)
         cfg.svEnabled     = query.value(3).toInt() != 0;
         cfg.scdFile       = query.value(4).toString();
         cfg.netcard       = query.value(5).toString();
-        QString iedsStr   = query.value(6).toString();
+        cfg.netType       = query.value(6).toString();
+        QString iedsStr   = query.value(7).toString();
         if (!iedsStr.isEmpty())
             cfg.selectedIeds = iedsStr.split(",", Qt::SkipEmptyParts);
+        cfg.localIp       = query.value(8).toString();
+        cfg.localMask     = query.value(9).toString();
+        cfg.localGateway  = query.value(10).toString();
+        cfg.netcardB      = query.value(11).toString();
+        cfg.localIpB      = query.value(12).toString();
+        cfg.localMaskB    = query.value(13).toString();
+        cfg.localGatewayB = query.value(14).toString();
     }
     return cfg;
 }

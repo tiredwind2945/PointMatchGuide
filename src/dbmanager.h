@@ -136,7 +136,17 @@ struct Protocol61850Config {
     bool svEnabled = true;
     QString scdFile;
     QString subnet;
-    QString netcard;
+    QString netcard;         // A 网网卡
+    QString netType = "A";   // 当前配置的 A/B 网：A 或 B
+    // A 网本机配置
+    QString localIp;
+    QString localMask;
+    QString localGateway;
+    // B 网网卡与本机配置（双网冗余时存在）
+    QString netcardB;
+    QString localIpB;
+    QString localMaskB;
+    QString localGatewayB;
     QStringList selectedIeds;
 };
 
