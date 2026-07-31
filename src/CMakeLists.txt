@@ -54,6 +54,7 @@ set(SRC_FILES
 set(PARSER_FILES
     parser/scdworker.h
     parser/scdparser.cpp
+    parser/CommunicationParser.cpp
     parser/cimeparser.cpp
     parser/rcdparser.cpp
     parser/xlsxparser.cpp

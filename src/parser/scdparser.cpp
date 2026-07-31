@@ -1,5 +1,7 @@
 #include "scdparser.h"
 
+#include "CommunicationParser.h"
+
 #include <QFile>
 #include <QXmlStreamReader>
 #include <QtXml/QDomDocument>
@@ -413,6 +415,12 @@ QVector<ScdValidationItem> ScdParser::validate() const
 
 void ScdParser::parseCommunication()
 {
+    // 用独立底层模块 CommunicationParser 解析 <Communication>（不含业务逻辑）
+    QDomElement comm = m_doc.documentElement().firstChildElement("Communication");
+    CommunicationParser commParser;
+    if (!commParser.parse(comm))
+        return;
+
     // 建立 AccessPoint 快速索引: (iedName, apName) → AccessPointInfo*
     QMap<QPair<QString,QString>, AccessPointInfo*> apIndex;
     for (IEDInfo &ied : m_ieds) {
@@ -421,46 +429,44 @@ void ScdParser::parseCommunication()
         }
     }
 
-    // 双网冗余时按文档顺序区分：第 1 个 <SubNetwork> 为 A 网，第 2 个为 B 网
-    // （SCD 可能含 GOOSE/MMS/SMV 等其它子网，从第 3 个起忽略，避免错误覆盖）
-    QDomNodeList commNodes = m_doc.elementsByTagName("Communication");
-    for (int c = 0; c < commNodes.count(); ++c) {
-        QDomElement comm = commNodes.at(c).toElement();
-        int netIndex = 0;
-        QDomElement sub = comm.firstChildElement("SubNetwork");
-        while (!sub.isNull()) {
-            // 是否写入 B 网字段（只有第 2 个子网才算 B 网）
-            bool isB = (netIndex == 1);
+    // 业务规则：只有“MMS 类且含 IP”的 <SubNetwork> 才参与 A/B 判定，
+    // 第 1 个此类子网为 A 网，第 2 个为 B 网；GOOSE/SMV 等子网一律不参与计数
+    const auto &subnetworks = commParser.communication().subnetworks;
+    int abIndex = 0;   // 参与 A/B 判定的子网计数
+    for (const auto &subInfo : subnetworks) {
+        // 非 MMS 类型（GOOSE/SMV 等）不参与 A/B 判定
+        if (!subInfo.type.contains("MMS", Qt::CaseInsensitive))
+            continue;
 
-            QDomElement cap = sub.firstChildElement("ConnectedAP");
-            while (!cap.isNull()) {
-                QString iedName = cap.attribute("iedName");
-                QString apName  = cap.attribute("apName");
-
-                AccessPointInfo *ap = apIndex.value({iedName, apName});
-                QDomElement addr = cap.firstChildElement("Address");
-                if (ap && !addr.isNull()) {
-                    QDomNodeList pList = addr.elementsByTagName("P");
-                    for (int k = 0; k < pList.count(); ++k) {
-                        QDomElement p = pList.at(k).toElement();
-                        QString type = p.attribute("type");
-                        if (isB) {
-                            if (type == "IP")              ap->ipB = p.text();
-                            else if (type == "IP-SUBNET")  ap->subnetB = p.text();
-                            else if (type == "IP-GATEWAY") ap->gatewayB = p.text();
-                        } else {
-                            if (type == "IP")              ap->ip = p.text();
-                            else if (type == "IP-SUBNET")  ap->subnet = p.text();
-                            else if (type == "IP-GATEWAY") ap->gateway = p.text();
-                        }
-                    }
-                }
-                cap = cap.nextSiblingElement("ConnectedAP");
-            }
-
-            ++netIndex;
-            sub = sub.nextSiblingElement("SubNetwork");
+        // 子网内没有任何 IP（纯 GOOSE/SV 组播）时不参与计数
+        bool hasIp = false;
+        for (const auto &capInfo : subInfo.connectedAPs) {
+            if (!capInfo.address.ip.isEmpty()) { hasIp = true; break; }
         }
+        if (!hasIp)
+            continue;
+
+        if (abIndex >= 2)
+            break;
+
+        const bool isB = (abIndex == 1);
+        for (const auto &capInfo : subInfo.connectedAPs) {
+            AccessPointInfo *ap = apIndex.value({capInfo.iedName, capInfo.apName});
+            if (!ap)
+                continue;
+
+            const AddressInfo &addr = capInfo.address;
+            if (isB) {
+                ap->ipB       = addr.ip;
+                ap->subnetB   = addr.subnet;
+                ap->gatewayB  = addr.gateway;
+            } else {
+                ap->ip        = addr.ip;
+                ap->subnet    = addr.subnet;
+                ap->gateway   = addr.gateway;
+            }
+        }
+        ++abIndex;
     }
 }
 
