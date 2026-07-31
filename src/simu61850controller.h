@@ -1,0 +1,73 @@
+#pragma once
+
+#include <QObject>
+#include "iec61850/iec61850server.h"
+
+QT_BEGIN_NAMESPACE
+namespace Ui { class MainWindow; }
+QT_END_NAMESPACE
+
+class MainWindow;
+class Simu61850Model;
+class Simu61850FilterProxy;
+class QStandardItemModel;
+class QTimer;
+
+// B 网模拟（IEC61850 Server）控制器
+// 职责：管理 61850 服务、点表模型/代理、IED 树及页面4 下半部分 UI 联动；
+//       通信与数据逻辑由 Iec61850Server / Simu61850Model 承担，本类仅做 UI 编排。
+class Simu61850Controller : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Simu61850Controller(Ui::MainWindow *ui, MainWindow *window);
+    ~Simu61850Controller() override;
+
+    void init();                     // 创建服务/模型/代理并绑定信号（initPage4 调用）
+    void reloadFromDB();             // 重新加载点表并刷新视图（打开工程/导入后调用）
+    void shutdown();                 // 停服务、清点表与下拉（关闭工程时调用）
+    void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
+    void setScdFile(const QString &path); // 同步当前 SCD 文件路径（供状态栏显示）
+
+private slots:
+    void onStart();
+    void onStop();
+    void onReloadSCD();
+    void onTableDoubleClicked(const QModelIndex &index);
+    void onTableContextMenu(const QPoint &pos);
+    void onFilterChanged();
+    void onIedClicked(const QModelIndex &index);
+    void onServerStateChanged(Iec61850Server::ServerState state);
+    void onClientConnected(const QString &ip);
+    void onClientDisconnected(const QString &ip);
+    void onReportSent(const QString &ied, const QString &ref);
+    void onPointChanged(const QString &ied, const QString &ref,
+                        const QVariant &value, quint8 quality);
+    void onAutoStart();
+    void onAutoStop();
+    void onAutoTick();
+    void onResetAllYX();
+    void onResetAllValues();
+
+private:
+    void appendEvent(const QString &event);
+    void updateStatusBar();
+    void updateStatsBar();
+    void populateIedTree();
+    bool askYCValue(int row, const QString &title, double *outValue = nullptr);
+
+    Ui::MainWindow *ui;
+    MainWindow *m_window;
+    QString m_scdFile;
+
+    Iec61850Server *m_server = nullptr;
+    Simu61850Model *m_model = nullptr;
+    Simu61850FilterProxy *m_proxy = nullptr;
+    QStandardItemModel *m_iedModel = nullptr;
+    QTimer *m_autoTimer = nullptr;
+    int m_autoRow = -1;
+    int m_autoTick = 0;
+    double m_autoStep = 1.0;
+    double m_autoMin = 0.0;
+    double m_autoMax = 300.0;
+};

@@ -1,0 +1,60 @@
+#pragma once
+
+#include <QObject>
+#include "iec104/iec104client.h"
+
+QT_BEGIN_NAMESPACE
+namespace Ui { class MainWindow; }
+QT_END_NAMESPACE
+
+class MainWindow;
+class Simu104Model;
+class Simu104FilterProxy;
+
+// A 网模拟（IEC104 主站）控制器
+// 职责：管理 104 客户端、点表模型/代理及页面4 上半部分 UI 联动；
+//       通信与数据逻辑由 Iec104Client / Simu104Model 承担，本类仅做 UI 编排。
+class Simu104Controller : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Simu104Controller(Ui::MainWindow *ui, MainWindow *window);
+    ~Simu104Controller() override;
+
+    void init();                     // 创建客户端/模型/代理并绑定信号（initPage4 调用）
+    void reloadFromDB();             // 重新加载点表并刷新视图（打开工程后调用）
+    void shutdown();                 // 断开连接并清空点表（关闭工程时调用）
+    void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
+    void setChannelIndex(int index); // 同步当前 104 通道索引
+
+private slots:
+    void onConnect();
+    void onDisconnect();
+    void onReconnect();
+    void onGI();
+    void onTimeSync();
+    void onTestFrame();
+    void onLinkReset();
+    void onRCPreset();
+    void onRCExec();
+    void onYTPreset();
+    void onYTExec();
+    void onTableDoubleClicked(const QModelIndex &index);
+    void onClientEvent(const QString &event);
+    void onClientStateChanged(Iec104Client::ConnState state);
+    void onYXReceived(quint16 ioa, bool value, quint8 quality);
+    void onYCReceived(quint16 ioa, float value, quint8 quality);
+    void onFilterChanged();
+
+private:
+    void appendEvent(const QString &event);
+    void sendControl(bool preset, bool yt);
+
+    Ui::MainWindow *ui;
+    MainWindow *m_window;
+    int m_channelIndex = 0;
+
+    Iec104Client *m_client = nullptr;
+    Simu104Model *m_model = nullptr;
+    Simu104FilterProxy *m_proxy = nullptr;
+};

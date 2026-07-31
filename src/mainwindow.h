@@ -24,6 +24,8 @@ class QProgressDialog;
 class QThread;
 class Simu104FilterProxy;
 class Simu61850FilterProxy;
+class Simu104Controller;
+class Simu61850Controller;
 
 // 项目内头文件
 #include "parser/scdparser.h"
@@ -139,21 +141,7 @@ private:
                               QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe,
                               bool *connectedFlag, QLabel *statusLabel);
 
-    // ---- A网模拟 (104 主站) ----
-    void updateSimu104IpLabels();
-    void updateSimu61850IpLabels();
-    void updateSimu104ConnStatus(Iec104Client::ConnState state);
-    void loadSimu104Events(const QString &event);
-    void sendSimu104Control(bool preset, bool yt);   // 遥控/遥调 预置或执行 公共逻辑
-
-    // ---- B网模拟 (61850 Server) ----
-    void connectSimu61850Signals();
-    void updateSimu61850StatusBar();
-    void updateSimu61850StatsBar();
-    void loadSimu61850Events(const QString &event);
-    void populateIedTree();
-    bool askYCValue(int row, const QString &title, double *outValue = nullptr);
-    void reloadComboItems(QComboBox *cmb, const QStringList &items);
+    // ---- A/B 网模拟（页面4）已拆分至 Simu104Controller / Simu61850Controller ----
 
     // ====================================================================
     //  私有槽函数
@@ -213,44 +201,7 @@ private slots:
     void slot_openUserManager();
     void slot_openProjectManager();
 
-    // ---- 页面 4：A网模拟 (104 主站) ----
-    void onSimu104Connect();
-    void onSimu104Disconnect();
-    void onSimu104Reconnect();
-    void onSimu104GI();
-    void onSimu104TimeSync();
-    void onSimu104TestFrame();
-    void onSimu104LinkReset();
-    void onSimu104TableDoubleClicked(const QModelIndex &index);
-    void onSimu104ClientEvent(const QString &event);
-    void onSimu104ClientStateChanged(Iec104Client::ConnState state);
-    void onSimu104YXReceived(quint16 ioa, bool value, quint8 quality);
-    void onSimu104YCReceived(quint16 ioa, float value, quint8 quality);
-    void onSimu104FilterChanged();
-    void onSimu104RCPreset();
-    void onSimu104RCExec();
-    void onSimu104YTPreset();
-    void onSimu104YTExec();
-
-    // ---- 页面 4：B网模拟 (61850 Server) ----
-    void onSimu61850Start();
-    void onSimu61850Stop();
-    void onSimu61850ReloadSCD();
-    void onSimu61850TableDoubleClicked(const QModelIndex &index);
-    void onSimu61850TableContextMenu(const QPoint &pos);
-    void onSimu61850FilterChanged();
-    void onSimu61850IedClicked(const QModelIndex &index);
-    void onSimu61850ServerStateChanged(Iec61850Server::ServerState state);
-    void onSimu61850ClientConnected(const QString &ip);
-    void onSimu61850ClientDisconnected(const QString &ip);
-    void onSimu61850ReportSent(const QString &ied, const QString &ref);
-    void onSimu61850PointChanged(const QString &ied, const QString &ref,
-                                  const QVariant &value, quint8 quality);
-    void onSimu61850AutoStart();
-    void onSimu61850AutoStop();
-    void onSimu61850AutoTick();
-    void onSimu61850ResetAllYX();
-    void onSimu61850ResetAllValues();
+    // ---- 页面4 A/B 网模拟槽已拆分至 Simu104Controller / Simu61850Controller ----
 
     // ====================================================================
     //  成员变量
@@ -318,20 +269,7 @@ private:
     bool m_61850TestPassed = false;
     bool m_61850TestMmsSent = false;
 
-    // ---- A网模拟 (104 主站) ----
-    Iec104Client *m_104Client = nullptr;
-    Simu104Model *m_simu104Model = nullptr;
-    Simu104FilterProxy *m_simu104Proxy = nullptr;
-
-    // ---- B网模拟 (61850 Server) ----
-    Iec61850Server *m_61850Server = nullptr;
-    Simu61850Model *m_simu61850Model = nullptr;
-    Simu61850FilterProxy *m_simu61850Proxy = nullptr;
-    QTimer *m_61850AutoTimer = nullptr;
-    int m_61850AutoRow = -1;
-    int m_61850AutoTick = 0;
-    double m_61850AutoStep = 1.0;
-    double m_61850AutoMin = 0.0;
-    double m_61850AutoMax = 300.0;
-    QStandardItemModel *m_61850IedModel = nullptr;
+    // ---- A/B 网模拟控制器（页面4） ----
+    Simu104Controller *m_simu104Ctrl = nullptr;
+    Simu61850Controller *m_simu61850Ctrl = nullptr;
 };

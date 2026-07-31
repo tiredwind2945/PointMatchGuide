@@ -1,0 +1,59 @@
+#pragma once
+
+#include <QListWidget>
+#include <QDateTime>
+#include <QMenu>
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
+
+// 向事件列表追加一条带时间戳的记录，超出上限自动清理旧记录（104/61850 共用）
+inline void appendEventToList(QListWidget *lw, const QString &event)
+{
+    if (!lw) return;
+    const QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
+    lw->addItem(QString("[%1] %2").arg(timestamp, event));
+    // 事件列表上限1000条，自动清理旧记录
+    if (lw->count() > 1000) {
+        lw->blockSignals(true);
+        while (lw->count() > 900)
+            delete lw->takeItem(0);
+        lw->blockSignals(false);
+    }
+    lw->scrollToBottom();
+}
+
+// 为事件日志列表挂接「复制/清空」右键菜单（104/61850 共用）
+inline void setupEventListContextMenu(QListWidget *lw)
+{
+    lw->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(lw, &QListWidget::customContextMenuRequested, lw, [lw](const QPoint &pos) {
+        QMenu menu;
+        QAction *actCopy = menu.addAction("复制");
+        QAction *actClear = menu.addAction("清空");
+        QAction *selected = menu.exec(lw->viewport()->mapToGlobal(pos));
+        if (selected == actCopy) {
+            QListWidgetItem *item = lw->itemAt(pos);
+            if (item)
+                QApplication::clipboard()->setText(item->text());
+        } else if (selected == actClear) {
+            lw->clear();
+        }
+    });
+}
+
+// 重建下拉项（首项"全部" + items），并尽量恢复原选中项
+inline void reloadComboItems(QComboBox *cmb, const QStringList &items)
+{
+    if (!cmb) return;
+    cmb->blockSignals(true);
+    const QString prev = cmb->currentText();
+    cmb->clear();
+    cmb->addItem("全部");
+    for (const auto &item : items)
+        cmb->addItem(item);
+    const int idx = cmb->findText(prev);
+    cmb->setCurrentIndex(idx >= 0 ? idx : 0);
+    cmb->blockSignals(false);
+}
