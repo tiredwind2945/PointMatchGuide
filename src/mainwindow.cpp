@@ -2671,9 +2671,46 @@ void MainWindow::fillNetcardInfo(const QString &netcard, QLineEdit *ipLe, QLineE
     }
 }
 
+// 当前 104 通道本机网络配置是否已有数据
+bool MainWindow::has104LocalNetData() const
+{
+    if (!DBManager::instance().isProjectOpen())
+        return false;
+    const int pid = DBManager::instance().currentProjectId();
+    const Channel104Config cfg = DBManager::instance().loadChannel104Config(pid, m_currentChannelIndex + 1);
+    return !cfg.netcard.isEmpty() || !cfg.ip.isEmpty()
+        || !cfg.mask.isEmpty() || !cfg.gateway.isEmpty();
+}
+
+// 当前后台通道本机网络配置是否已有数据
+bool MainWindow::hasBackendLocalNetData() const
+{
+    if (!DBManager::instance().isProjectOpen())
+        return false;
+    const int pid = DBManager::instance().currentProjectId();
+    const ChannelBackendConfig cfg = DBManager::instance().loadChannelBackendConfig(pid, m_currentBackendChannelIndex + 1);
+    return !cfg.netcard.isEmpty() || !cfg.ip.isEmpty()
+        || !cfg.mask.isEmpty() || !cfg.gateway.isEmpty();
+}
+
+// 61850 本机网络配置（A/B 网任一侧有数据即视为已配置，工程级存储）
+bool MainWindow::has61850LocalNetData() const
+{
+    if (!DBManager::instance().isProjectOpen())
+        return false;
+    const int pid = DBManager::instance().currentProjectId();
+    const Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(pid);
+    return !cfg.netcard.isEmpty() || !cfg.localIp.isEmpty()
+        || !cfg.localMask.isEmpty() || !cfg.localGateway.isEmpty()
+        || !cfg.netcardB.isEmpty() || !cfg.localIpB.isEmpty()
+        || !cfg.localMaskB.isEmpty() || !cfg.localGatewayB.isEmpty();
+}
+
 void MainWindow::slot_104_netcard_changed(const QString &netcard)
 {
-    fillNetcardInfo(netcard, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway);
+    // 通道无本机配置数据时，自动回填所选网卡的真实 IP/掩码/网关
+    if (!has104LocalNetData())
+        fillNetcardInfo(netcard, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway);
     refreshNetworkStatusWidget(netcard, &m_104Connected, ui->lbl_connstatus_104);
 }
 
@@ -2856,13 +2893,17 @@ void MainWindow::onTestTimeout(QTcpSocket *socket, QPushButton *btn,
 
 void MainWindow::slot_backend_netcard_changed(const QString &netcard)
 {
-    fillNetcardInfo(netcard, ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway);
+    // 通道无本机配置数据时，自动回填所选网卡的真实 IP/掩码/网关
+    if (!hasBackendLocalNetData())
+        fillNetcardInfo(netcard, ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway);
     refreshNetworkStatusWidget(netcard, &m_backendConnected, ui->lbl_connstatus_backend);
 }
 
 void MainWindow::slot_61850_netcard_changed(const QString &netcard)
 {
-    fillNetcardInfo(netcard, ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
+    // 无本机配置数据时，自动回填所选网卡的真实 IP/掩码/网关
+    if (!has61850LocalNetData())
+        fillNetcardInfo(netcard, ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
     refreshNetworkStatusWidget(netcard, &m_61850Connected, ui->lbl_connstatus_61850);
 }
 
@@ -3743,6 +3784,11 @@ void MainWindow::loadChannel104ConfigToUI(int projectId, int channelIndex)
     ui->le_104_asdu->setText(QString::number(cfg.asdu));
     ui->le_104_timeout->setText(QString::number(cfg.timeout));
 
+    // 通道无本机配置数据 → 自动回填所选网卡的真实参数
+    if (!has104LocalNetData())
+        fillNetcardInfo(ui->cmb_104_netcard->currentText(),
+                        ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway);
+
     // 刷新网卡状态（不触发 slot_104_netcard_changed，避免覆盖已从DB加载的ip/mask/gateway）
     if (!cfg.netcard.isEmpty())
         refreshNetworkStatusWidget(cfg.netcard, &m_104Connected, ui->lbl_connstatus_104);
@@ -3778,6 +3824,11 @@ void MainWindow::loadChannelBackendConfigToUI(int projectId, int channelIndex)
     ui->le_backend_remoteip->setText(cfg.remoteIp);
     ui->le_backend_remoteport->setText(QString::number(cfg.remotePort));
     ui->le_backend_timeout->setText(QString::number(cfg.timeout));
+
+    // 通道无本机配置数据 → 自动回填所选网卡的真实参数
+    if (!hasBackendLocalNetData())
+        fillNetcardInfo(ui->cmb_backend_netcard->currentText(),
+                        ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway);
 
     if (!cfg.netcard.isEmpty())
         refreshNetworkStatusWidget(cfg.netcard, &m_backendConnected, ui->lbl_connstatus_backend);
@@ -3834,6 +3885,10 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     m_61850NetA = { cfg.netcard, cfg.localIp, cfg.localMask, cfg.localGateway };
     m_61850NetB = { cfg.netcardB, cfg.localIpB, cfg.localMaskB, cfg.localGatewayB };
     applyNet61850Fields(ui->rdo_netconfig_61850_B->isChecked() ? m_61850NetB : m_61850NetA);
+    // 无本机配置数据 → 自动回填当前所选网卡的真实参数
+    if (!has61850LocalNetData())
+        fillNetcardInfo(ui->cmb_61850_netcard->currentText(),
+                        ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
     refreshNetworkStatusWidget(ui->cmb_61850_netcard->currentText(),
                                &m_61850Connected, ui->lbl_connstatus_61850);
 
@@ -3915,6 +3970,10 @@ void MainWindow::switchNet61850Network(bool toB)
     captureNet61850Fields(leave);
     // 载入目标网络配置
     applyNet61850Fields(toB ? m_61850NetB : m_61850NetA);
+    // 无本机配置数据时，切换后自动回填所选网卡的真实参数
+    if (!has61850LocalNetData())
+        fillNetcardInfo(ui->cmb_61850_netcard->currentText(),
+                        ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
     // 刷新 IED 表 IP 列与行过滤
     refreshIedIpColumn();
 }

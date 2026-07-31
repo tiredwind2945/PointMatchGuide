@@ -107,7 +107,7 @@
      <item>
       <widget class="StepBar" name="stepBar" native="true">
        <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+        <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
          <horstretch>0</horstretch>
          <verstretch>0</verstretch>
         </sizepolicy>
@@ -1567,14 +1567,14 @@
         <number>6</number>
        </property>
        <item>
-        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,0,0">
+        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,1,0">
          <property name="spacing">
           <number>18</number>
          </property>
          <item>
           <widget class="QGroupBox" name="grb_netconfig_104">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Minimum" vsizetype="Expanding">
+            <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
@@ -2929,7 +2929,7 @@ QTableWidget { border: none;  background: transparent; }</string>
          <item>
           <widget class="QGroupBox" name="grb_netconfig_backend">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Minimum" vsizetype="Expanding">
+            <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
@@ -5102,8 +5102,8 @@ QTableWidget { border: none;  background: transparent; }</string>
  <connections/>
  <buttongroups>
   <buttongroup name="rdogroup_backend"/>
-  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>

@@ -193,6 +193,10 @@ private slots:
     // 通用状态/连接辅助
     void updateConnStatus(QLabel *label, const QString &status);
     void fillNetcardInfo(const QString &netcard, QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe);
+    // 判断当前通道本机网络配置是否已有数据（网卡联动时决定是否自动回填所选网卡真实参数）
+    bool has104LocalNetData() const;
+    bool hasBackendLocalNetData() const;
+    bool has61850LocalNetData() const;
     bool startConnectionTest(QLineEdit *ipLe, QLineEdit *portLe, int timeoutMs,
                              QPushButton *btn, QTcpSocket *socket, QTimer *timer,
                              bool *testPassedFlag, QLabel *statusLabel,
