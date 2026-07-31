@@ -421,28 +421,45 @@ void ScdParser::parseCommunication()
         }
     }
 
-    QDomNodeList capNodes = m_doc.elementsByTagName("ConnectedAP");
-    for (int i = 0; i < capNodes.count(); ++i) {
-        QDomElement cap = capNodes.at(i).toElement();
+    // 双网冗余时按文档顺序区分：第 1 个 <SubNetwork> 为 A 网，第 2 个为 B 网
+    // （SCD 可能含 GOOSE/MMS/SMV 等其它子网，从第 3 个起忽略，避免错误覆盖）
+    QDomNodeList commNodes = m_doc.elementsByTagName("Communication");
+    for (int c = 0; c < commNodes.count(); ++c) {
+        QDomElement comm = commNodes.at(c).toElement();
+        int netIndex = 0;
+        QDomElement sub = comm.firstChildElement("SubNetwork");
+        while (!sub.isNull()) {
+            // 是否写入 B 网字段（只有第 2 个子网才算 B 网）
+            bool isB = (netIndex == 1);
 
-        QString iedName = cap.attribute("iedName");
-        QString apName  = cap.attribute("apName");
+            QDomElement cap = sub.firstChildElement("ConnectedAP");
+            while (!cap.isNull()) {
+                QString iedName = cap.attribute("iedName");
+                QString apName  = cap.attribute("apName");
 
-        AccessPointInfo *ap = apIndex.value({iedName, apName});
-        if (!ap)
-            continue;
+                AccessPointInfo *ap = apIndex.value({iedName, apName});
+                QDomElement addr = cap.firstChildElement("Address");
+                if (ap && !addr.isNull()) {
+                    QDomNodeList pList = addr.elementsByTagName("P");
+                    for (int k = 0; k < pList.count(); ++k) {
+                        QDomElement p = pList.at(k).toElement();
+                        QString type = p.attribute("type");
+                        if (isB) {
+                            if (type == "IP")              ap->ipB = p.text();
+                            else if (type == "IP-SUBNET")  ap->subnetB = p.text();
+                            else if (type == "IP-GATEWAY") ap->gatewayB = p.text();
+                        } else {
+                            if (type == "IP")              ap->ip = p.text();
+                            else if (type == "IP-SUBNET")  ap->subnet = p.text();
+                            else if (type == "IP-GATEWAY") ap->gateway = p.text();
+                        }
+                    }
+                }
+                cap = cap.nextSiblingElement("ConnectedAP");
+            }
 
-        QDomElement addr = cap.firstChildElement("Address");
-        if (addr.isNull())
-            continue;
-
-        QDomNodeList pList = addr.elementsByTagName("P");
-        for (int k = 0; k < pList.count(); ++k) {
-            QDomElement p = pList.at(k).toElement();
-            QString type = p.attribute("type");
-            if (type == "IP")         ap->ip = p.text();
-            else if (type == "IP-SUBNET")  ap->subnet = p.text();
-            else if (type == "IP-GATEWAY") ap->gateway = p.text();
+            ++netIndex;
+            sub = sub.nextSiblingElement("SubNetwork");
         }
     }
 }

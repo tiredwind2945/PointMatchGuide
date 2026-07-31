@@ -227,7 +227,10 @@ public:
     // ---- IED ----
     int  saveIED(const QString &name, const QString &manufacturer,
                  const QString &description, const QString &accessPoint,
-                 const QString &ip);
+                 const QString &ip, const QString &subnet = {},
+                 const QString &gateway = {},
+                 const QString &ipB = {}, const QString &subnetB = {},
+                 const QString &gatewayB = {});
     bool hasIEDs();
     void deleteAllIEDs();
     QVector<QVariantMap> loadIeds();

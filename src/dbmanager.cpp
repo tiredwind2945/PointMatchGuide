@@ -314,6 +314,16 @@ void DBManager::createProjectTables()
     );
 
     // ---- IED ----
+    // 旧版 ied 表缺少 A/B 网字段，不做数据迁移，历史数据全部丢弃后重建。
+    // 仅当表仍是旧结构（缺 ip_b 列）时重建一次，避免每次打开工程都清空数据。
+    {
+        QSqlQuery chk(m_projectDb);
+        if (!chk.exec("SELECT ip_b FROM ied LIMIT 1")) {
+            query.exec("PRAGMA foreign_keys = OFF");
+            query.exec("DROP TABLE IF EXISTS ied");
+            query.exec("PRAGMA foreign_keys = ON");
+        }
+    }
     query.exec(
         "CREATE TABLE IF NOT EXISTS ied ("
         "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -321,7 +331,12 @@ void DBManager::createProjectTables()
         "  description TEXT,"
         "  manufacturer TEXT,"
         "  access_point TEXT,"
-        "  ip          TEXT"
+        "  ip          TEXT,"
+        "  subnet      TEXT,"
+        "  gateway     TEXT,"
+        "  ip_b        TEXT,"
+        "  subnet_b    TEXT,"
+        "  gateway_b   TEXT"
         ")"
     );
 
@@ -926,18 +941,25 @@ int DBManager::ensureProject(const QString &name, const QString &desc)
 
 int DBManager::saveIED(const QString &name, const QString &manufacturer,
                         const QString &description, const QString &accessPoint,
-                        const QString &ip)
+                        const QString &ip, const QString &subnet, const QString &gateway,
+                        const QString &ipB, const QString &subnetB, const QString &gatewayB)
 {
     QSqlQuery query(m_projectDb);
     query.prepare(
-        "INSERT INTO ied (name, description, manufacturer, access_point, ip)"
-        " VALUES (?, ?, ?, ?, ?)"
+        "INSERT INTO ied (name, description, manufacturer, access_point,"
+        "  ip, subnet, gateway, ip_b, subnet_b, gateway_b)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     query.addBindValue(name);
     query.addBindValue(description);
     query.addBindValue(manufacturer);
     query.addBindValue(accessPoint);
     query.addBindValue(ip);
+    query.addBindValue(subnet);
+    query.addBindValue(gateway);
+    query.addBindValue(ipB);
+    query.addBindValue(subnetB);
+    query.addBindValue(gatewayB);
 
     if (!query.exec()) {
         qWarning() << "Save IED failed:" << query.lastError().text();
@@ -967,7 +989,9 @@ QVector<QVariantMap> DBManager::loadIeds()
 {
     QVector<QVariantMap> result;
     QSqlQuery query(m_projectDb);
-    query.exec("SELECT id, name, description, manufacturer, access_point, ip FROM ied ORDER BY name");
+    query.exec("SELECT id, name, description, manufacturer, access_point,"
+               "  ip, subnet, gateway, ip_b, subnet_b, gateway_b"
+               " FROM ied ORDER BY name");
 
     while (query.next()) {
         QVariantMap ied;
@@ -977,6 +1001,11 @@ QVector<QVariantMap> DBManager::loadIeds()
         ied["manufacturer"] = query.value(3);
         ied["access_point"] = query.value(4);
         ied["ip"]           = query.value(5);
+        ied["subnet"]       = query.value(6);
+        ied["gateway"]      = query.value(7);
+        ied["ip_b"]         = query.value(8);
+        ied["subnet_b"]     = query.value(9);
+        ied["gateway_b"]    = query.value(10);
         result.append(ied);
     }
     return result;

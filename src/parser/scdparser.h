@@ -16,9 +16,14 @@ struct SubstationInfo {
 
 struct AccessPointInfo {
     QString name;
+    // A 网（<Communication> 中第 1 个 <SubNetwork>）
     QString ip;
     QString subnet;
     QString gateway;
+    // B 网（第 2 个 <SubNetwork>，双网冗余时存在）
+    QString ipB;
+    QString subnetB;
+    QString gatewayB;
 };
 
 struct Point

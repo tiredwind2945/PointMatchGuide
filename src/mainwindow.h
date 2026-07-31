@@ -190,6 +190,9 @@ private slots:
                              bool *testPassedFlag, QLabel *statusLabel,
                              const QString &title, bool *extraFlag = nullptr);
     QStringList collectCheckedIedIPs();
+    // A/B 网切换：取当前网络下 IED 的 IP / 刷新 IP 列
+    QString currentIedNetworkIp(const IEDInfo &ied) const;
+    void refreshIedIpColumn();
     // 项目管理
     void slot_openUserManager();
     void slot_openProjectManager();

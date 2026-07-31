@@ -919,6 +919,14 @@ void MainWindow::initPage3()
     connect(m_61850TestTimer, &QTimer::timeout, this, &MainWindow::onTest61850Timeout);
     connect(ui->btn_conntest_61850, &QPushButton::clicked, this, &MainWindow::slot_test_61850_connection);
 
+    // 61850 A/B 网切换：刷新 IED 表 IP 列（仅在变为选中时刷新，避免重复）
+    connect(ui->rdo_netconfig_61850_A, &QRadioButton::toggled, this, [this](bool checked) {
+        if (checked) refreshIedIpColumn();
+    });
+    connect(ui->rdo_netconfig_61850_B, &QRadioButton::toggled, this, [this](bool checked) {
+        if (checked) refreshIedIpColumn();
+    });
+
     // 后台测试连接
     m_backendTestSocket = new QTcpSocket(this);
     m_backendTestTimer  = new QTimer(this);
@@ -2292,8 +2300,13 @@ QVector<IEDInfo> MainWindow::loadIedList()
         ied.desc         = row["description"].toString();
 
         AccessPointInfo ap;
-        ap.name = row["access_point"].toString();
-        ap.ip   = row["ip"].toString();
+        ap.name     = row["access_point"].toString();
+        ap.ip       = row["ip"].toString();
+        ap.subnet   = row["subnet"].toString();
+        ap.gateway  = row["gateway"].toString();
+        ap.ipB      = row["ip_b"].toString();
+        ap.subnetB  = row["subnet_b"].toString();
+        ap.gatewayB = row["gateway_b"].toString();
         if (!ap.name.isEmpty())
             ied.accessPoints.append(ap);
 
@@ -2634,6 +2647,8 @@ QStringList MainWindow::collectCheckedIedIPs()
 {
     QStringList ips;
     for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+        // 跳过被 A/B 网过滤隐藏的 IED，只收集当前网络的 IP
+        if (ui->tableWidget_ied->isRowHidden(r)) continue;
         auto *chkItem = ui->tableWidget_ied->item(r, 0);
         auto *ipItem  = ui->tableWidget_ied->item(r, 2);
         if (chkItem && chkItem->checkState() == Qt::Checked && ipItem) {
@@ -3582,15 +3597,22 @@ void MainWindow::onScdImportFinished(bool ok, const QString &err,
             progress->setValue(++iedIndex);
             QApplication::processEvents();
 
-            QString apName, apIp;
+            QString apName, apIp, apSubnet, apGateway, apIpB, apSubnetB, apGatewayB;
             if (!ied.accessPoints.isEmpty()) {
-                apName = ied.accessPoints.first().name;
-                apIp   = ied.accessPoints.first().ip;
+                const AccessPointInfo &ap = ied.accessPoints.first();
+                apName     = ap.name;
+                apIp       = ap.ip;
+                apSubnet   = ap.subnet;
+                apGateway  = ap.gateway;
+                apIpB      = ap.ipB;
+                apSubnetB  = ap.subnetB;
+                apGatewayB = ap.gatewayB;
             }
 
             int iedId = DBManager::instance().saveIED(
                 ied.name, ied.manufacturer,
-                ied.desc, apName, apIp);
+                ied.desc, apName, apIp,
+                apSubnet, apGateway, apIpB, apSubnetB, apGatewayB);
             if (iedId < 0) {
                 qWarning() << "Failed to save IED:" << ied.name;
                 continue;
@@ -3823,10 +3845,9 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     else
         ui->le_netconfig_scdfile->clear();
 
-    // IED 表格与提示
+    // IED 表格（提示标签与行过滤由 refreshIedIpColumn 按当前网络统一处理）
     QVector<IEDInfo> iedList = loadIedList();
     int iedCount = iedList.size();
-    ui->lbl_iednum_hint->setText(QString("● 从SCD中加载%1个IED设备").arg(iedCount));
 
     ui->tableWidget_ied->blockSignals(true);
     ui->tableWidget_ied->setRowCount(iedCount);
@@ -3844,15 +3865,57 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
         ui->tableWidget_ied->setItem(i, 0, chkItem);
         // IED 名称
         ui->tableWidget_ied->setItem(i, 1, new QTableWidgetItem(ied.name));
-        // IP 地址
-        QString ip;
-        if (!ied.accessPoints.isEmpty())
-            ip = ied.accessPoints.first().ip;
-        ui->tableWidget_ied->setItem(i, 2, new QTableWidgetItem(ip));
+        // IP 地址（按当前选中的 A/B 网显示）
+        ui->tableWidget_ied->setItem(i, 2, new QTableWidgetItem(currentIedNetworkIp(ied)));
     }
     ui->tableWidget_ied->blockSignals(false);
     ui->tableWidget_ied->horizontalHeader()->setStretchLastSection(true);
     ui->tableWidget_ied->resizeColumnsToContents();
+
+    // 按当前选中网络刷新 IP 列并过滤行
+    refreshIedIpColumn();
+}
+
+// 取当前选中网络（A网/B网）下 IED 的 IP
+QString MainWindow::currentIedNetworkIp(const IEDInfo &ied) const
+{
+    if (ied.accessPoints.isEmpty())
+        return {};
+    const AccessPointInfo &ap = ied.accessPoints.first();
+    return ui->rdo_netconfig_61850_B->isChecked() ? ap.ipB : ap.ip;
+}
+
+// A/B 网单选切换时，仅刷新 IP 列并按网络过滤行（保留勾选与名称，避免重建表格）
+void MainWindow::refreshIedIpColumn()
+{
+    if (!DBManager::instance().isProjectOpen())
+        return;
+
+    // 当前选中的网络
+    const bool isB = ui->rdo_netconfig_61850_B->isChecked();
+    const QString netName = isB ? "B网" : "A网";
+
+    // 按 IED 名称建立“当前网络 IP”映射（无该网 IP 的 IED 隐藏）
+    QMap<QString, QString> ipMap;
+    for (const auto &ied : loadIedList())
+        ipMap[ied.name] = currentIedNetworkIp(ied);
+
+    ui->tableWidget_ied->blockSignals(true);
+    int visibleCount = 0;
+    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+        auto *nameItem = ui->tableWidget_ied->item(r, 1);
+        if (!nameItem) continue;
+        QString ip = ipMap.value(nameItem->text());
+        ui->tableWidget_ied->setItem(r, 2, new QTableWidgetItem(ip));
+        // 当前网络无 IP 的 IED 行隐藏，避免 A/B 网混显
+        ui->tableWidget_ied->setRowHidden(r, ip.isEmpty());
+        if (!ip.isEmpty()) visibleCount++;
+    }
+    ui->tableWidget_ied->blockSignals(false);
+    ui->tableWidget_ied->resizeColumnsToContents();
+
+    // 提示标签同步当前网络与可见 IED 数
+    ui->lbl_iednum_hint->setText(QString("● %1共%2个IED设备").arg(netName).arg(visibleCount));
 }
 
 // ====================================================================
@@ -3934,6 +3997,8 @@ QString MainWindow::saveSection61850(int projectId)
     {
         QStringList selected;
         for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+            // 跳过被 A/B 网过滤隐藏的 IED
+            if (ui->tableWidget_ied->isRowHidden(r)) continue;
             auto *chkItem = ui->tableWidget_ied->item(r, 0);
             auto *nameItem = ui->tableWidget_ied->item(r, 1);
             if (chkItem && chkItem->checkState() == Qt::Checked && nameItem)
