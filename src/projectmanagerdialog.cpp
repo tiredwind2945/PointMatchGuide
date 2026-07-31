@@ -116,31 +116,34 @@ void ProjectManagerDialog::showProjectDetail(int index)
     QString dbPath = p.path + "/project.db";
     if (QFile::exists(dbPath)) {
         // 临时打开工程 DB 查询文件列表
-        QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "detail_query");
-        db.setDatabaseName(dbPath);
-        if (db.open()) {
-            auto getPath = [&](int fileType) -> QString {
-                QSqlQuery q(db);
-                q.prepare("SELECT file_path FROM project_file WHERE file_type = ? AND is_current = 1 LIMIT 1");
-                q.addBindValue(fileType);
-                if (q.exec() && q.next())
-                    return q.value(0).toString();
-                return {};
-            };
-            ui->lbl_scdpathval->setText(getPath(1).isEmpty() ? "—" : getPath(1));
-            ui->lbl_rcdpathval->setText(getPath(2).isEmpty() ? "—" : getPath(2));
-            ui->lbl_cimepathval->setText(getPath(3).isEmpty() ? "—" : getPath(3));
-            ui->lbl_excelpathval->setText(getPath(4).isEmpty() ? "—" : getPath(4));
+        // 作用域结束、db 句柄销毁后才可移除连接，否则 removeDatabase 会报警告
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "detail_query");
+            db.setDatabaseName(dbPath);
+            if (db.open()) {
+                auto getPath = [&](int fileType) -> QString {
+                    QSqlQuery q(db);
+                    q.prepare("SELECT file_path FROM project_file WHERE file_type = ? AND is_current = 1 LIMIT 1");
+                    q.addBindValue(fileType);
+                    if (q.exec() && q.next())
+                        return q.value(0).toString();
+                    return {};
+                };
+                ui->lbl_scdpathval->setText(getPath(1).isEmpty() ? "—" : getPath(1));
+                ui->lbl_rcdpathval->setText(getPath(2).isEmpty() ? "—" : getPath(2));
+                ui->lbl_cimepathval->setText(getPath(3).isEmpty() ? "—" : getPath(3));
+                ui->lbl_excelpathval->setText(getPath(4).isEmpty() ? "—" : getPath(4));
 
-            // 厂商信息
-            {
-                QSqlQuery q(db);
-                q.exec("SELECT DISTINCT manufacturer FROM ied WHERE manufacturer IS NOT NULL AND manufacturer != ''");
-                QStringList mfgs;
-                while (q.next()) mfgs << q.value(0).toString();
-                ui->lbl_manufacturerval->setText(mfgs.isEmpty() ? "—" : mfgs.join("; "));
+                // 厂商信息
+                {
+                    QSqlQuery q(db);
+                    q.exec("SELECT DISTINCT manufacturer FROM ied WHERE manufacturer IS NOT NULL AND manufacturer != ''");
+                    QStringList mfgs;
+                    while (q.next()) mfgs << q.value(0).toString();
+                    ui->lbl_manufacturerval->setText(mfgs.isEmpty() ? "—" : mfgs.join("; "));
+                }
+                db.close();
             }
-            db.close();
         }
         QSqlDatabase::removeDatabase("detail_query");
     } else {

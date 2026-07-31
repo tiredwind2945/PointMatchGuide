@@ -55,12 +55,22 @@
 #include <QProcess>
 #include <QSet>
 #include <QProgressDialog>
+#include <QMenu>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <unistd.h>
 
 // IED 空选择哨兵：与“未配置（默认全选）”区分，避免全不选保存后重开变回全选
 static const QString NO_IED_SELECTED_SENTINEL = QStringLiteral("__NO_IED_SELECTED__");
+
+// 计算 IPv4 网络号（ip & mask），用于校验本机 IP 是否属于所选网卡的网段
+static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
+{
+    bool ipOk = false, maskOk = false;
+    const quint32 ipVal   = QHostAddress(ip).toIPv4Address(&ipOk);
+    const quint32 maskVal = QHostAddress(mask).toIPv4Address(&maskOk);
+    return (ipOk && maskOk) ? (ipVal & maskVal) : 0;
+}
 
 void MainWindow::refreshNetworkStatusWidget(const QString &netcard, bool *connectedFlag, QLabel *statusLabel)
 {
@@ -926,7 +936,30 @@ void MainWindow::initPage3()
         if (checked) switchNet61850Network(false);   // 切到 A 网
     });
     connect(ui->rdo_netconfig_61850_B, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) switchNet61850Network(true);    // 切到 B 网
+        if (!checked) return;
+        // B 网依赖双网卡冗余，只有一个网卡时 B 网配置不可用，提示并退回 A 网
+        if (WISCOM::NETWORK::getNetworkCardsWithIp().size() < 2) {
+            QMessageBox::warning(this, "B 网配置", "当前仅有一个网卡，B 网配置不可用。");
+            QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
+            ui->rdo_netconfig_61850_A->setChecked(true);
+            return;
+        }
+        switchNet61850Network(true);    // 切到 B 网
+    });
+    // 只有一个网卡时直接置灰 B 网配置入口（启动时网卡列表只获取一次）
+    ui->rdo_netconfig_61850_B->setEnabled(WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2);
+
+    // IED 表格右键菜单：IP互换 / 复制
+    ui->tableWidget_ied->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->tableWidget_ied, &QTableWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QMenu menu(this);
+        QAction *actSwap = menu.addAction("IP互换");
+        QAction *actCopy = menu.addAction("复制");
+        QAction *chosen = menu.exec(ui->tableWidget_ied->viewport()->mapToGlobal(pos));
+        if (chosen == actSwap)
+            slot_swapIedAbIp();
+        else if (chosen == actCopy)
+            slot_copyIedTable();
     });
 
     // 后台测试连接
@@ -3774,6 +3807,10 @@ void MainWindow::loadChannel104ConfigToUI(int projectId, int channelIndex)
     int netcardIdx = ui->cmb_104_netcard->findText(cfg.netcard);
     if (netcardIdx >= 0)
         ui->cmb_104_netcard->setCurrentIndex(netcardIdx);
+    else if (!cfg.netcard.isEmpty())
+        QMessageBox::warning(this, "网卡提示",
+            QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
+                .arg(cfg.netcard, ui->cmb_104_netcard->currentText()));
     blocker.unblock();
 
     ui->le_104_ip->setText(cfg.ip);
@@ -3816,6 +3853,10 @@ void MainWindow::loadChannelBackendConfigToUI(int projectId, int channelIndex)
     int netcardIdx = ui->cmb_backend_netcard->findText(cfg.netcard);
     if (netcardIdx >= 0)
         ui->cmb_backend_netcard->setCurrentIndex(netcardIdx);
+    else if (!cfg.netcard.isEmpty())
+        QMessageBox::warning(this, "网卡提示",
+            QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
+                .arg(cfg.netcard, ui->cmb_backend_netcard->currentText()));
     blocker.unblock();
 
     ui->le_backend_ip->setText(cfg.ip);
@@ -3877,8 +3918,16 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     {
         QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
         QSignalBlocker blockerB(ui->rdo_netconfig_61850_B);
-        ui->rdo_netconfig_61850_A->setChecked(cfg.netType != "B");
-        ui->rdo_netconfig_61850_B->setChecked(cfg.netType == "B");
+        // 只有一张网卡时 B 网不可用，保存的 B 网配置退回 A 网
+        const bool useB = (cfg.netType == "B")
+            && (WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2);
+        // 退回 A 网时把 DB 中的 net_type 一并纠正，保证仿真等下游按 A 网取值
+        if (cfg.netType == "B" && !useB) {
+            cfg.netType = "A";
+            DBManager::instance().saveProtocol61850Config(projectId, cfg);
+        }
+        ui->rdo_netconfig_61850_A->setChecked(!useB);
+        ui->rdo_netconfig_61850_B->setChecked(useB);
     }
 
     // 填充 A/B 网各自的本机网卡与本机 IP 配置，并应用当前网络的字段
@@ -3909,6 +3958,9 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     ui->tableWidget_ied->blockSignals(true);
     ui->tableWidget_ied->setRowCount(iedCount);
     ui->tableWidget_ied->setColumnCount(3);
+    // 点击任意单元格即选中整行
+    ui->tableWidget_ied->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_ied->setSelectionMode(QAbstractItemView::SingleSelection);
     ui->tableWidget_ied->setHorizontalHeaderLabels({"选择", "IED名称", "IP地址"});
     ui->tableWidget_ied->verticalHeader()->hide();
     ui->tableWidget_ied->horizontalHeader()->hide();
@@ -3936,6 +3988,11 @@ void MainWindow::loadProtocol61850ConfigToUI(int projectId)
     ui->tableWidget_ied->horizontalHeader()->setStretchLastSection(true);
     ui->tableWidget_ied->resizeColumnsToContents();
 
+    for(int col = 0; col < ui->tableWidget_ied->columnCount(); ++col) {
+        int width = ui->tableWidget_ied->columnWidth(col);
+        ui->tableWidget_ied->setColumnWidth(col, width + 18); // 增加额外空间，避免内容被截断
+    }
+    
     // 按当前选中网络刷新 IP 列并过滤行
     refreshIedIpColumn();
 }
@@ -3955,7 +4012,14 @@ void MainWindow::applyNet61850Fields(const NetConfigPair &slot)
     {
         QSignalBlocker blocker(ui->cmb_61850_netcard);
         int idx = ui->cmb_61850_netcard->findText(slot.netcard);
-        ui->cmb_61850_netcard->setCurrentIndex(idx >= 0 ? idx : 0);
+        if (idx >= 0)
+            ui->cmb_61850_netcard->setCurrentIndex(idx);
+        else if (!slot.netcard.isEmpty())
+            QMessageBox::warning(this, "网卡提示",
+                QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
+                    .arg(slot.netcard, ui->cmb_61850_netcard->currentText()));
+        else
+            ui->cmb_61850_netcard->setCurrentIndex(0);
     }
     ui->le_61850_ip->setText(slot.ip);
     ui->le_61850_mask->setText(slot.mask);
@@ -4013,9 +4077,49 @@ void MainWindow::refreshIedIpColumn()
     }
     ui->tableWidget_ied->blockSignals(false);
     ui->tableWidget_ied->resizeColumnsToContents();
+    for(int col = 0; col < ui->tableWidget_ied->columnCount(); ++col) {
+        int width = ui->tableWidget_ied->columnWidth(col);
+        ui->tableWidget_ied->setColumnWidth(col, width + 18); // 增加额外空间，避免内容被截断
+    }
 
     // 提示标签同步当前网络与可见 IED 数
     ui->lbl_iednum_hint->setText(QString("● %1共%2个IED设备").arg(netName).arg(visibleCount));
+}
+
+// 右键菜单：互换全部 IED 的 A/B 网 IP（连同掩码/网关），并刷新当前网络显示
+void MainWindow::slot_swapIedAbIp()
+{
+    if (!DBManager::instance().isProjectOpen()) {
+        QMessageBox::warning(this, "IP互换", "请先打开工程！");
+        return;
+    }
+    if (QMessageBox::question(this, "IP互换",
+            "确定要互换全部 IED 的 A/B 网 IP 吗？\n互换后 A 网将显示原 B 网 IP，B 网将显示原 A 网 IP。",
+            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+        return;
+    if (!DBManager::instance().swapIedAbIp()) {
+        QMessageBox::warning(this, "IP互换", "IP 互换失败！");
+        return;
+    }
+    refreshIedIpColumn();
+}
+
+// 右键菜单：复制当前可见 IED 的名称与 IP 地址到剪贴板（每行：名称<TAB>IP）
+void MainWindow::slot_copyIedTable()
+{
+    QStringList lines;
+    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+        if (ui->tableWidget_ied->isRowHidden(r))
+            continue;
+        auto *nameItem = ui->tableWidget_ied->item(r, 1);
+        if (!nameItem)
+            continue;
+        auto *ipItem = ui->tableWidget_ied->item(r, 2);
+        lines << QString("%1\t%2").arg(nameItem->text(), ipItem ? ipItem->text() : QString());
+    }
+    QApplication::clipboard()->setText(lines.join("\n"));
+    QMessageBox::information(this, "复制",
+        QString("已复制 %1 行 IED 名称与 IP 地址。").arg(lines.size()));
 }
 
 // ====================================================================
@@ -4070,6 +4174,31 @@ QString MainWindow::saveSection61850(int projectId)
     if (!validateNotEmpty(ui->le_61850_remote_ip, "远动IP地址")) return "远动IP地址未填写";
     if (!validateNotEmpty(ui->le_61850_remote_port, "远动端口号")) return "远动端口号未填写";
     if (!validateNotEmpty(ui->le_61850_timeout, "超时时间")) return "超时时间未填写";
+
+    // 双网冗余要求 A/B 网各用一张网卡：仅在 B 网激活保存时校验两者网卡不能相同
+    if (ui->rdo_netconfig_61850_B->isChecked()) {
+        const QString aCard = m_61850NetA.netcard;
+        const QString bCard = ui->cmb_61850_netcard->currentText();
+        if (!aCard.isEmpty() && !bCard.isEmpty() && aCard == bCard) {
+            QMessageBox::warning(this, "保存配置", "A 网与 B 网网卡不能相同，请为 B 网选择另一张网卡。");
+            return "A/B 网网卡相同";
+        }
+    }
+
+    // 本机 IP 应属于所选网卡的真实网段（网卡能获取到 IP 时校验）
+    {
+        const QString netcard = ui->cmb_61850_netcard->currentText();
+        const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+        const QString ip   = ui->le_61850_ip->text().trimmed();
+        const QString mask = ui->le_61850_mask->text().trimmed();
+        if (nci.valid && calcNetworkAddr(ip, mask) != calcNetworkAddr(nci.ip, nci.netmask)) {
+            QMessageBox::StandardButton ret = QMessageBox::warning(this, "保存配置",
+                "本机 IP 不在所选网卡的真实网段内，继续保存将需要重新设置网卡 IP。\n\n是否仍要保存？",
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (ret != QMessageBox::Yes)
+                return "本机 IP 与网卡网段不匹配";
+        }
+    }
 
     QSqlDatabase::database("project_conn").transaction();
 

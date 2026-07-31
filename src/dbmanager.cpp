@@ -1023,6 +1023,21 @@ void DBManager::deleteAllIEDs()
     query.exec("DELETE FROM ied");
 }
 
+// 互换全部 IED 的 A/B 网信息（ip <-> ip_b，subnet <-> subnet_b，gateway <-> gateway_b）。
+// SQLite 的 UPDATE 各列右侧均取原行值，可安全完成整体互换。
+bool DBManager::swapIedAbIp()
+{
+    QSqlQuery query(m_projectDb);
+    if (!query.exec(
+            "UPDATE ied SET"
+            "  ip = ip_b, subnet = subnet_b, gateway = gateway_b,"
+            "  ip_b = ip, subnet_b = subnet, gateway_b = gateway")) {
+        qWarning() << "Swap IED A/B IP failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
 // ====================================================================
 // 查询方法（保留：兼容 IED 树展示）
 // ====================================================================

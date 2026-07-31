@@ -166,11 +166,12 @@ QTableView {
     border-radius: 8px;
     selection-background-color: rgba(0, 180, 216, 0.25);
     selection-color: #ffffff;
+    outline: none;
 }
 
 QTableWidget::item,
 QTableView::item {
-    padding: 4px 12px;
+    padding: 4px 9px;
     border: none;
 }
 
@@ -235,6 +236,7 @@ QTableView QPushButton {
     border-radius: 6px;
     padding: 4px 12px;
     min-width: 60px;
+    outline: none;
 }
 
 QTableWidget QPushButton:hover,

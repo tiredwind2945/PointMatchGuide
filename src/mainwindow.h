@@ -4,7 +4,7 @@
 #include <QSet>
 #include <QMenu>
 #include <QTcpSocket>
-#include <functional>
+
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -208,6 +208,9 @@ private slots:
     void captureNet61850Fields(NetConfigPair &slot);
     void applyNet61850Fields(const NetConfigPair &slot);
     void switchNet61850Network(bool toB);
+    // IED 表格右键菜单
+    void slot_swapIedAbIp();
+    void slot_copyIedTable();
     // 项目管理
     void slot_openUserManager();
     void slot_openProjectManager();

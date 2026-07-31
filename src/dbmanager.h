@@ -243,6 +243,7 @@ public:
                  const QString &gatewayB = {});
     bool hasIEDs();
     void deleteAllIEDs();
+    bool swapIedAbIp();
     QVector<QVariantMap> loadIeds();
     QVector<QVariantMap> loadPointsByIed(int iedId);  // 保留：兼容 IED 树展示
     QVector<QVariantMap> loadAllPoints();

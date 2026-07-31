@@ -186,6 +186,17 @@ namespace WISCOM::NETWORK
         return info;
     }
 
+    // 返回已配置 IPv4 地址的网卡列表（过滤 lo 及未配置 IP 的虚拟网卡）
+    inline QStringList getNetworkCardsWithIp() {
+        QStringList netcards;
+        for (const QString &name : getAllNetworkCards()) {
+            NetcardInfo info = getNetcardInfoByName(name);
+            if (info.valid)
+                netcards << name;
+        }
+        return netcards;
+    }
+
     inline QString getNetcardMacAddress(const QString &netcard) {
         QFile file(QStringLiteral("/sys/class/net/%1/address").arg(netcard));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
