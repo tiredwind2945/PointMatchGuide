@@ -358,9 +358,15 @@ void Iec104Client::onSocketError(QAbstractSocket::SocketError error)
 
     // 自动重连：Connecting 阶段失败（连不上服务器），定时重试
     if (m_state == Connecting && !m_remoteIp.isEmpty()) {
-        if (!m_userDisconnect && !m_reconnectTimer.isActive())
-            m_reconnectTimer.start();
-        return; // 重试中，不抛错误到 UI
+        if (!m_userDisconnect) {
+            // 回到已断开状态：界面停止"连接中..."并显示失败原因；
+            // 同时让 onReconnectTimeout 的 Disconnected 条件成立，自动重连才能真正生效
+            setState(Disconnected);
+            emit eventOccurred(QString("连接失败: %1，5秒后自动重连").arg(m_lastError));
+            if (!m_reconnectTimer.isActive())
+                m_reconnectTimer.start();
+        }
+        return;
     }
 
     emit errorOccurred(m_lastError);
