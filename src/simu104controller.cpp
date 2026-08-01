@@ -116,6 +116,9 @@ void Simu104Controller::init()
     QIntValidator *ioaValidator = new QIntValidator(1, 65535, this);
     ui->le_simu104_yk_ioa->setValidator(ioaValidator);
     ui->le_simu104_yt_ioa->setValidator(ioaValidator);
+
+    // 初始化连接状态 UI（断开：操作按钮禁用、状态标签置红）
+    onClientStateChanged(Iec104Client::Disconnected);
 }
 
 void Simu104Controller::setChannelIndex(int index)
@@ -140,6 +143,20 @@ void Simu104Controller::shutdown()
 {
     if (m_client) m_client->disconnect();
     if (m_model) m_model->loadFromDB(0);
+    // 清理筛选下拉，避免残留上一工程的 IED 项
+    if (ui->cmb_simu104_ied) {
+        ui->cmb_simu104_ied->blockSignals(true);
+        ui->cmb_simu104_ied->clear();
+        ui->cmb_simu104_ied->addItem("全部");
+        ui->cmb_simu104_ied->blockSignals(false);
+    }
+    if (ui->cmb_simu104_type) {
+        ui->cmb_simu104_type->blockSignals(true);
+        ui->cmb_simu104_type->clear();
+        ui->cmb_simu104_type->addItems({"全部", "遥信", "遥测"});
+        ui->cmb_simu104_type->blockSignals(false);
+    }
+    ui->le_simu104_search->clear();
 }
 
 void Simu104Controller::refreshIpLabels()
@@ -324,6 +341,15 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
     if (ui->btn_simu104_connect)    ui->btn_simu104_connect->setEnabled(!connected && !connecting);
     if (ui->btn_simu104_disconnect) ui->btn_simu104_disconnect->setEnabled(connected || connecting);
     if (ui->btn_simu104_reconnect)  ui->btn_simu104_reconnect->setEnabled(connected);
+
+    // 操作按钮（总召/时钟同步/测试帧/链路复位/遥控/遥调）仅连接后可用
+    const QList<QPushButton *> opButtons = {
+        ui->btn_simu104_gi, ui->btn_simu104_timesync, ui->btn_simu104_testframe,
+        ui->btn_simu104_reset, ui->btn_simu104_yk_preset, ui->btn_simu104_yk_exec,
+        ui->btn_simu104_yt_preset, ui->btn_simu104_yt_exec
+    };
+    for (auto *btn : opButtons)
+        if (btn) btn->setEnabled(connected);
 }
 
 void Simu104Controller::onYXReceived(quint16 ioa, bool value, quint8 quality)

@@ -918,6 +918,10 @@ void MainWindow::initPage3()
     // 61850 通道切换
     auto *g = setupChannelGroup("rdo_61850_channel", &m_current61850ChannelIndex);
     connect(g, &QButtonGroup::idClicked, this, [this](int id) {
+        if (m_simu61850Ctrl) {
+            m_simu61850Ctrl->setChannelIndex(id);
+            m_simu61850Ctrl->refreshIpLabels();
+        }
         switchChannel(id, &m_current61850ChannelIndex, m_61850TestSocket,
                       &m_61850Connected, ui->lbl_connstatus_61850,
                       [this](int pid, int idx) { saveCurrentChannel61850Config(pid, idx); },
@@ -2498,6 +2502,11 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         loadChannelBackendConfigToUI(m_currentProjectId, m_currentBackendChannelIndex);
         loadChannel61850ConfigToUI(m_currentProjectId, m_current61850ChannelIndex);
         loadProtocol61850ConfigToUI(m_currentProjectId);
+        // 同步当前通道索引到 61850 模拟，保证对端 IP 标签显示所选通道配置
+        if (m_simu61850Ctrl) {
+            m_simu61850Ctrl->setChannelIndex(m_current61850ChannelIndex);
+            m_simu61850Ctrl->refreshIpLabels();
+        }
     }
 
     qDebug() << "Project loaded:" << projectDir;

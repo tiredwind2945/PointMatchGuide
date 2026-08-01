@@ -3564,7 +3564,7 @@ QTableWidget { border: none;  background: transparent; }</string>
              <item>
               <widget class="QLabel" name="lbl_simu104_connstatus">
                <property name="styleSheet">
-                <string notr="true">font-weight: bold;</string>
+                <string notr="true">color: red; font-weight: bold;</string>
                </property>
                <property name="text">
                 <string>● 已断开</string>
@@ -3936,6 +3936,9 @@ QTableWidget { border: none;  background: transparent; }</string>
                            <property name="checked">
                             <bool>true</bool>
                            </property>
+                           <attribute name="buttonGroup">
+                            <string notr="true">bgrp_simu104_control</string>
+                           </attribute>
                           </widget>
                          </item>
                          <item>
@@ -3955,6 +3958,9 @@ QTableWidget { border: none;  background: transparent; }</string>
                            <property name="text">
                             <string>控合</string>
                            </property>
+                           <attribute name="buttonGroup">
+                            <string notr="true">bgrp_simu104_control</string>
+                           </attribute>
                           </widget>
                          </item>
                          <item>
@@ -5116,6 +5122,7 @@ QTableWidget { border: none;  background: transparent; }</string>
   <buttongroup name="rdogroup_backend"/>
   <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>

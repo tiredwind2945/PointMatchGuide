@@ -197,6 +197,11 @@ void Simu61850Controller::setScdFile(const QString &path)
     m_scdFile = path;
 }
 
+void Simu61850Controller::setChannelIndex(int index)
+{
+    m_channelIndex = index;
+}
+
 void Simu61850Controller::reloadFromDB()
 {
     if (!m_model) return;
@@ -242,9 +247,9 @@ void Simu61850Controller::refreshIpLabels()
 {
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
-    // 本机 IP 由协议配置按 A/B 网提供，远动 IP 从第 1 通道读取
+    // 本机 IP 由协议配置按 A/B 网提供，远动 IP 从当前所选通道读取
     const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
-    const Channel61850Config cfg = DBManager::instance().loadChannel61850Config(projectId, 1);
+    const Channel61850Config cfg = DBManager::instance().loadChannel61850Config(projectId, m_channelIndex + 1);
     const QString localIp = (pcfg.netType == "B") ? pcfg.localIpB : pcfg.localIp;
 
     if (ui->lbl_simu61850_ip)

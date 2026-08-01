@@ -26,7 +26,8 @@ public:
     void init();                     // 创建服务/模型/代理并绑定信号（initPage4 调用）
     void reloadFromDB();             // 重新加载点表并刷新视图（打开工程/导入后调用）
     void shutdown();                 // 停服务、清点表与下拉（关闭工程时调用）
-    void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
+    void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面/通道时调用）
+    void setChannelIndex(int index); // 同步当前 61850 通道索引
     void setScdFile(const QString &path); // 同步当前 SCD 文件路径（供状态栏显示）
     bool isServerRunning() const;    // 供"模拟值"列编辑委托判断
 
@@ -60,6 +61,7 @@ private:
     Ui::MainWindow *ui;
     MainWindow *m_window;
     QString m_scdFile;
+    int m_channelIndex = 0;
 
     Iec61850Server *m_server = nullptr;
     Simu61850Model *m_model = nullptr;
