@@ -134,8 +134,14 @@ public:
                            int masterPointId, int cimeRecordId,
                            double similarity, const QString &mappingStatus);
     QVector<PointMappingRecord> loadPointMappings(int projectId);
+    /// 更新一条映射的主站/RCD/SCD 关联（传 0/负值表示解除对应关联）
+    bool updateMappingLinks(int mappingId, int scdPointId, int rcdPointId, int masterPointId);
+    /// 更新映射状态（AUTO / MANUAL / UNMAPPED）
+    bool updateMappingStatus(int mappingId, const QString &status);
     bool updateMappingCheckStatus(int mappingId, const QString &status);
     bool updateMappingNotes(int mappingId, const QString &notes);
+    /// 删除单条映射
+    bool deletePointMapping(int mappingId);
     void deletePointMappings(int projectId);
 
     /// 清空当前工程的所有导入数据（IED、SCD点、RCD点、主站点、映射）

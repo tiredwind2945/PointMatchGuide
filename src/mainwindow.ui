@@ -1411,6 +1411,13 @@
                </property>
               </widget>
              </item>
+             <item>
+              <widget class="QPushButton" name="btn_mapping_manage">
+               <property name="text">
+                <string>映射管理</string>
+               </property>
+              </widget>
+             </item>
             </layout>
            </item>
            <item>
@@ -4309,7 +4316,7 @@ QTableWidget { border: none;  background: transparent; }</string>
          </widget>
          <widget class="QWidget" name="tab_simu_61850">
           <attribute name="title">
-           <string>间隔层设备模拟</string>
+           <string>61850装置模拟</string>
           </attribute>
           <layout class="QVBoxLayout" name="verticalLayout_7">
            <property name="leftMargin">

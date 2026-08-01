@@ -6,6 +6,7 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QMap>
+#include <QVariant>
 
 MappingStore::MappingStore(IedStore *iedStore)
     : m_iedStore(iedStore)
@@ -99,7 +100,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         "  s.reference AS scd_ref, s.name AS scd_name, s.point_type AS scd_type,"
         "  r.description AS rcd_name, r.point_no AS rcd_no,"
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
-        "  s.ied_name"
+        "  s.ied_name, mp.point_type AS master_type"
         " FROM point_mapping m"
         " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
         " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
@@ -136,6 +137,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.masterPointName= query.value(21).toString();
             r.masterPointNo  = query.value(22).toInt();
             r.iedName        = query.value(23).toString();
+            r.masterPointType= query.value(24).toInt();
             result.append(r);
         }
     return result;
@@ -147,6 +149,43 @@ bool MappingStore::updateMappingCheckStatus(int mappingId, const QString &status
     QSqlQuery query(m_db);
     query.prepare("UPDATE point_mapping SET check_status = ? WHERE id = ?");
     query.addBindValue(status);
+    query.addBindValue(mappingId);
+    return query.exec();
+}
+
+bool MappingStore::updateMappingLinks(int mappingId, int scdPointId, int rcdPointId, int masterPointId)
+{
+    QSqlQuery query(m_db);
+    query.prepare(
+        "UPDATE point_mapping SET scd_point_id=?, rcd_point_id=?, master_point_id=?,"
+        " updated_at=CURRENT_TIMESTAMP WHERE id=?");
+    const auto toVar = [](int id) {
+        return id > 0 ? QVariant(id) : QVariant(QVariant::Int);   // 0/负值 → SQL NULL
+    };
+    query.addBindValue(toVar(scdPointId));
+    query.addBindValue(toVar(rcdPointId));
+    query.addBindValue(toVar(masterPointId));
+    query.addBindValue(mappingId);
+    if (!query.exec()) {
+        qWarning() << "Update mapping links failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool MappingStore::updateMappingStatus(int mappingId, const QString &status)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE point_mapping SET mapping_status=?, updated_at=CURRENT_TIMESTAMP WHERE id=?");
+    query.addBindValue(status);
+    query.addBindValue(mappingId);
+    return query.exec();
+}
+
+bool MappingStore::deletePointMapping(int mappingId)
+{
+    QSqlQuery query(m_db);
+    query.prepare("DELETE FROM point_mapping WHERE id=?");
     query.addBindValue(mappingId);
     return query.exec();
 }

@@ -3,6 +3,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "dbmanager.h"
+#include "mappingmanagerdialog.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
 #include "cimeparser.h"
@@ -181,6 +182,15 @@ void ValidationController::init()
             QFileInfo info(savePath);
             QSettings().setValue("LastOpenDir", info.absolutePath());
         }
+    });
+    // 点映射人工修正入口
+    connect(ui->btn_mapping_manage, &QPushButton::clicked, this, [this]() {
+        if (!DBManager::instance().isProjectOpen()) {
+            QMessageBox::information(m_window, "映射管理", "请先打开工程！");
+            return;
+        }
+        MappingManagerDialog dlg(m_window);
+        dlg.exec();
     });
 
     // 点位映射表

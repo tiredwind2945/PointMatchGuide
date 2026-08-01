@@ -176,5 +176,6 @@ struct PointMappingRecord {
     int     rcdPointNo = 0;
     QString masterPointName;
     int     masterPointNo = 0;
+    int     masterPointType = 0;   // 1=遥信 2=遥测（用于类型筛选）
     QString iedName;
 };

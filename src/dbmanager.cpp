@@ -437,6 +437,16 @@ QVector<PointMappingRecord> DBManager::loadPointMappings(int projectId)
     return m_mappingStore.loadPointMappings(projectId);
 }
 
+bool DBManager::updateMappingLinks(int mappingId, int scdPointId, int rcdPointId, int masterPointId)
+{
+    return m_mappingStore.updateMappingLinks(mappingId, scdPointId, rcdPointId, masterPointId);
+}
+
+bool DBManager::updateMappingStatus(int mappingId, const QString &status)
+{
+    return m_mappingStore.updateMappingStatus(mappingId, status);
+}
+
 bool DBManager::updateMappingCheckStatus(int mappingId, const QString &status)
 {
     return m_mappingStore.updateMappingCheckStatus(mappingId, status);
@@ -445,6 +455,11 @@ bool DBManager::updateMappingCheckStatus(int mappingId, const QString &status)
 bool DBManager::updateMappingNotes(int mappingId, const QString &notes)
 {
     return m_mappingStore.updateMappingNotes(mappingId, notes);
+}
+
+bool DBManager::deletePointMapping(int mappingId)
+{
+    return m_mappingStore.deletePointMapping(mappingId);
 }
 
 void DBManager::deletePointMappings(int projectId)

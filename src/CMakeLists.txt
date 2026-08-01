@@ -60,6 +60,7 @@ set(SRC_FILES
     projectmanagerdialog.cpp
     projecteditdialog.cpp
     projectmanager.cpp
+    mappingmanagerdialog.cpp
     protocol61850dialog.cpp
 )
 set(PARSER_FILES
