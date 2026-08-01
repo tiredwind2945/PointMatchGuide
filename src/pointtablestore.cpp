@@ -390,6 +390,12 @@ QVector<CimeRecord> PointTableStore::loadCimeRecords(const QString &fileMd5)
     return result;
 }
 
+void PointTableStore::deleteCimeRecords()
+{
+    QSqlQuery q(m_db);
+    q.exec("DELETE FROM cime_records");
+}
+
 // ====================================================================
 // Point Mapping CRUD
 // ====================================================================

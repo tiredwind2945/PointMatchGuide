@@ -5,6 +5,7 @@
 #include "dbmanager.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
+#include "cimeparser.h"
 #include "powerdictmanager.h"
 #include "powerpointenginepro.h"
 #include "include/constexpr_string.h"
@@ -22,6 +23,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QColor>
 #include <QComboBox>
@@ -538,7 +540,21 @@ void ValidationController::runCoherenceCheck()
         qWarning() << "FlowAlarmDelegate not found";
     }
 
-    PowerDictManager::instance().load("./dict");
+    // 加载电力词典：部署目录优先（applicationDirPath/dict），兼容开发环境工作目录
+    const QStringList dictCandidates = {
+        QCoreApplication::applicationDirPath() + "/dict",
+        QDir::currentPath() + "/dict",
+    };
+    bool dictLoaded = false;
+    for (const auto &dir : dictCandidates) {
+        if (QDir(dir).exists()) {
+            PowerDictManager::instance().load(dir);
+            dictLoaded = true;
+            break;
+        }
+    }
+    if (!dictLoaded)
+        qWarning() << "电力词典目录未找到，点名校验将降级运行";
     PowerPointEnginePro::init();
 
     int passCount = 0, failCount = 0;
@@ -857,6 +873,26 @@ void ValidationController::runFileValidation()
                 if (!iedList.isEmpty())
                     vm.validateMapping(iedList, rcdParser, m_lastValidateResult);
             }
+        } else {
+            // 解析失败必须给出明确错误，避免"选了 RCD 却没有任何结果"
+            m_lastValidateResult.addError(
+                "RCD", "RCD000", "RCD文件解析失败",
+                "文件格式不正确或内容为空，请检查RCD文件后重试。",
+                QFileInfo(m_window->rcdFile()).fileName());
+        }
+    }
+
+    // CIME 校验
+    if (selectedCategories.contains("CIME")) {
+        CIMEParser cimeParser;
+        QString err;
+        if (cimeParser.parseFile(m_window->cimeFile(), &err)) {
+            vm.validateCime(cimeParser, m_lastValidateResult);
+        } else {
+            m_lastValidateResult.addError(
+                "CIME", "CIME000", "CIME文件解析失败",
+                err.isEmpty() ? "文件格式不正确或内容为空，请检查CIME文件后重试。" : err,
+                QFileInfo(m_window->cimeFile()).fileName());
         }
     }
 

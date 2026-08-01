@@ -61,7 +61,6 @@ set(SRC_FILES
     projecteditdialog.cpp
     projectmanager.cpp
     protocol61850dialog.cpp
-    include/appconfig.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h
@@ -76,6 +75,7 @@ set(VALIDATE_FILES
     validate/rcd_validator.cpp
     validate/mapping_validator.cpp
     validate/pointtable_validator.cpp
+    validate/cime_validator.cpp
     validate/validator_manager.cpp
 )
 set(CUSTOM_WIDGET_FILES

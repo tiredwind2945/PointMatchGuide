@@ -295,12 +295,12 @@ void Simu61850Controller::updateStatsBar()
 
     int iedCount = m_model ? m_model->uniqueIEDNames().size() : 0;
 
-    QString stats = QString("SCD：%1   IED：%2   Client：%3   Report：%4   GOOSE：%5")
+    // GOOSE 尚未实现，状态栏暂不展示该计数
+    QString stats = QString("SCD：%1   IED：%2   Client：%3   Report：%4")
         .arg(scdFile)
         .arg(iedCount)
         .arg(m_server->clientCount())
-        .arg(m_server->reportCount())
-        .arg(m_server->gooseCount());
+        .arg(m_server->reportCount());
     lbl->setText(stats);
 }
 
@@ -351,14 +351,33 @@ void Simu61850Controller::onStart()
 {
     if (!m_server) return;
 
-    int projectId = DBManager::instance().isProjectOpen()
-                     ? DBManager::instance().currentProjectId() : 0;
-    // 读取已保存的 61850 协议配置（网卡与 MMS 端口），决定仿真服务绑定地址
+    // 未打开工程时不允许启动：没有点表与配置，起一个空服务没有意义
+    if (!DBManager::instance().isProjectOpen()) {
+        QMessageBox::information(m_window, "61850服务", "请先打开工程！");
+        return;
+    }
+    int projectId = DBManager::instance().currentProjectId();
+
+    // 读取已保存的 61850 协议配置（网卡/本机IP/MMS端口），决定仿真服务绑定地址
     const Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
     QString netcard = (cfg.netType == "B") ? cfg.netcardB : cfg.netcard;
+    const QString localIp = (cfg.netType == "B") ? cfg.localIpB : cfg.localIp;
     int mmsPort = cfg.mmsPort;
+
+    // 优先绑定页面3 配置的本机 IP，保证页面显示与实际监听地址一致
     QString ip;
-    if (!netcard.isEmpty()) {
+    if (!localIp.isEmpty()) {
+        ip = localIp;
+        const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+        if (!nci.valid) {
+            appendEvent(QString("警告: 网卡 %1 未找到或无有效IP，将按配置IP %2 绑定")
+                            .arg(netcard, ip));
+        } else if (nci.ip != localIp) {
+            appendEvent(QString("警告: 网卡 %1 当前IP(%2)与配置IP(%3)不一致，将按配置IP绑定")
+                            .arg(netcard, nci.ip, localIp));
+        }
+    } else if (!netcard.isEmpty()) {
+        // 未配置本机 IP 时退回网卡当前 IP
         const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
         if (nci.valid) {
             ip = nci.ip;
@@ -398,9 +417,13 @@ void Simu61850Controller::onStop()
 
 void Simu61850Controller::onReloadSCD()
 {
-    int projectId = DBManager::instance().isProjectOpen()
-                     ? DBManager::instance().currentProjectId() : 0;
-    if (projectId > 0 && m_model) {
+    // 未打开工程时提示，避免按钮点击无任何反馈
+    if (!DBManager::instance().isProjectOpen()) {
+        QMessageBox::information(m_window, "重新加载SCD", "请先打开工程！");
+        return;
+    }
+    int projectId = DBManager::instance().currentProjectId();
+    if (m_model) {
         if (m_autoTimer) m_autoTimer->stop();
         m_autoRow = -1;
         m_model->loadFromDB(projectId);

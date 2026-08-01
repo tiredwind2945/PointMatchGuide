@@ -44,6 +44,7 @@ public:
                        const QString &substationId, const QString &voltageLevelId,
                        const QString &bayId, const QString &fileMd5);
     QVector<CimeRecord> loadCimeRecords(const QString &fileMd5 = QString());
+    void deleteCimeRecords();
 
     /// 清空本表族数据（rcd_point + master_point + cime_records）
     void clearAll();

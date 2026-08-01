@@ -13,7 +13,6 @@
 #include "powerdictmanager.h"
 #include "powerpointenginepro.h"
 #include "dbmanager.h"
-#include "appconfig.h"
 #include "projectmanager.h"
 #include "usermanagerdialog.h"
 #include "./delegate/flowalarmdelegate.h"

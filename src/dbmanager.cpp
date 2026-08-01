@@ -413,6 +413,11 @@ QVector<CimeRecord> DBManager::loadCimeRecords(const QString &fileMd5)
     return m_pointStore.loadCimeRecords(fileMd5);
 }
 
+void DBManager::deleteCimeRecords()
+{
+    m_pointStore.deleteCimeRecords();
+}
+
 // ====================================================================
 // 点映射 / 自动映射
 // ====================================================================

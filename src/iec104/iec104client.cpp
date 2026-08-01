@@ -107,7 +107,9 @@ void Iec104Client::sendClockSync(quint8 asdu)
     a.append(char((ms >> 8) & 0xFF));                // 毫秒高
     a.append(char(now.time().minute()));              // 分钟
     a.append(char(now.time().hour()));                // 小时
-    a.append(char(((now.date().dayOfWeek() % 7) & 0x07)   // 星期(低3位)
+    // 星期：Qt dayOfWeek() 1=周一…7=周日，与 CP56Time2a 定义一致；
+    // 直接用原值，周日必须是 7（取模会把 7 变成 0=“不采用”）
+    a.append(char((now.date().dayOfWeek() & 0x07)   // 星期(低3位)
                | ((now.date().day() & 0x1F) << 3)));     // 日(高5位)
     a.append(char(now.date().month()));              // 月
     a.append(char(now.date().year() % 100));          // 年
@@ -395,7 +397,8 @@ void Iec104Client::processApdu(const QByteArray &data)
         quint16 sendSeq = static_cast<quint16>(
             (static_cast<quint8>(ctrl2) << 8)
             | (ctrl1 & 0xFE)) >> 1;
-        m_recvSeq = sendSeq + 1;
+        // 15 位序号取模，回绕（32767 → 0）后内存值仍保持一致
+        m_recvSeq = (sendSeq + 1) & 0x7FFF;
 
         // 服务端接收序号（bytes 4-5）：服务端已收到我方哪些帧
         // 若 >= m_sendSeq，说明我方发送的帧已被确认，停止 T1
@@ -541,8 +544,10 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
 
 void Iec104Client::handleSFrame(quint16 recvSeq)
 {
-    Q_UNUSED(recvSeq);
-    m_t1.stop();
+    // 仅当服务端确认序号 ≥ 我方最新发送序号时才停止 T1；
+    // 直接停止会导致部分 I 帧未确认时确认超时检测失效
+    if (recvSeq >= m_sendSeq)
+        m_t1.stop();
 }
 
 // ================= 帧发送 =================
@@ -573,7 +578,8 @@ void Iec104Client::sendIFrame(const QByteArray &asdu)
 {
     QByteArray apdu = buildApdu(asdu);
     m_socket->write(apdu);
-    m_sendSeq++;
+    // IEC 104 序号为 15 位（0~32767）：递增后取模，保证内存比较在回绕后仍有效
+    m_sendSeq = (m_sendSeq + 1) & 0x7FFF;
     m_txCount++;
     m_t1.start();
     emit frameSent(apdu);

@@ -3,6 +3,7 @@
 #include "validate_types.h"
 #include "parser/scdparser.h"
 #include "parser/rcdparser.h"
+#include "parser/cimeparser.h"
 
 /// 校核管理器 - 统一调度所有 Validator
 class ValidatorManager
@@ -23,6 +24,9 @@ public:
 
     /// 执行主站点表合法性校核
     void validatePointTable(const QString &filePath, ValidateResult &result);
+
+    /// 执行 CIME 合法性校核
+    void validateCime(const CIMEParser &parser, ValidateResult &result);
 
     /// 执行全部校核（SCD + RCD + Mapping）
     void validateAll(const QVector<IEDInfo> &ieds,

@@ -7,6 +7,7 @@
 #include "projectmanager.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
+#include "cimeparser.h"
 #include "scdworker.h"
 
 #include <QMessageBox>
@@ -22,6 +23,7 @@
 #include <QFile>
 #include <QSet>
 #include <QSqlDatabase>
+#include <QCryptographicHash>
 #include <QDebug>
 
 ImportController::ImportController(Ui::MainWindow *ui, MainWindow *window)
@@ -153,7 +155,54 @@ void ImportController::init()
         m_window->setCimeFile(copiedFile);
         ui->lbl_isimport_cime->setText("当前已导入");
         ui->lbl_isimport_cime->setToolTip(copiedFile);
-        QMessageBox::information(m_window, "提示", "CIME文件导入成功！");
+
+        // 解析 CIME 文件并逐点写入 cime_records（遥信/遥测按类型入库）
+        bool parsed = true;
+        if (!m_window->projectDir().isEmpty()) {
+            QString fileMd5;
+            {
+                QFile f(copiedFile);
+                if (f.open(QIODevice::ReadOnly)) {
+                    QCryptographicHash hash(QCryptographicHash::Md5);
+                    while (!f.atEnd())
+                        hash.addData(f.read(64 * 1024));
+                    fileMd5 = hash.result().toHex().toLower();
+                }
+            }
+
+            CIMEParser cimeParser;
+            QString parseErr;
+            if (cimeParser.parseFile(copiedFile, &parseErr)) {
+                // 替换导入：先清空旧记录，避免新文件缺失的点残留
+                DBManager::instance().deleteCimeRecords();
+
+                const auto &subs = cimeParser.substations();
+                int saved = 0;
+                for (auto it = subs.constBegin(); it != subs.constEnd(); ++it) {
+                    const Substation &sub = it.value();
+                    const auto saveList = [&](const QList<FesPoint> &pts, const QString &type) {
+                        for (const auto &pt : pts) {
+                            int id = DBManager::instance().saveCimeRecord(
+                                type, pt.mRID, pt.name, sub.pathName, sub.mRID,
+                                QString(), QString(), fileMd5);
+                            if (id > 0) saved++;
+                        }
+                    };
+                    saveList(sub.yxPoints, "YX");
+                    saveList(sub.ycPoints, "YC");
+                }
+                qDebug() << "CIME records saved:" << saved << "fileMd5:" << fileMd5;
+            } else {
+                parsed = false;
+                qWarning() << "CIME parse failed:" << parseErr;
+            }
+        }
+
+        if (parsed)
+            QMessageBox::information(m_window, "提示", "CIME文件导入成功！");
+        else
+            QMessageBox::warning(m_window, "CIME导入",
+                "CIME文件已复制到工程目录，但解析失败，数据未入库。\n可到「静态校验」页查看详细错误。");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
@@ -294,6 +343,23 @@ void ImportController::init()
                 // 自动建立 RCD → SCD 映射
                 int mapped = DBManager::instance().buildRcdToScdMapping(m_window->projectId());
                 qDebug() << "RCD→SCD auto mapping:" << mapped;
+
+                // 重建 Master→RCD 映射：deletePointMappings 已清掉 Excel 导入建立的映射，
+                // 必须在会话内立即重建，否则主站↔RCD 关联丢失直到重开工程
+                {
+                    const auto rcdSaved = DBManager::instance().loadAllRcdPoints();
+                    auto masterAll = DBManager::instance().loadAllMasterPoints();
+                    QVector<MasterPointRecord> projectMaster;
+                    for (const auto &mp : masterAll) {
+                        if (mp.projectId == m_window->projectId())
+                            projectMaster.append(mp);
+                    }
+                    if (!projectMaster.isEmpty() && !rcdSaved.isEmpty()) {
+                        int mappedMaster = DBManager::instance().buildMasterToRcdMapping(
+                            m_window->projectId(), projectMaster, rcdSaved);
+                        qDebug() << "Master→RCD auto mapping:" << mappedMaster;
+                    }
+                }
             }
         }
 
@@ -557,6 +623,27 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
 
         qDebug() << "=== DB write finished: savedCount=" << savedCount;
         m_parsedIedData.clear();
+    }
+
+    // 重建点映射：重导 SCD 时 clearAllProjectData 已清空 point_mapping，
+    // 必须在会话内立即重建，否则 104 点表 IED 列与映射表为空直到重开工程
+    if (!selectedIedNames.isEmpty() && m_window->projectId() > 0) {
+        const auto scdPoints  = DBManager::instance().loadAllScdPoints();
+        const auto rcdPoints  = DBManager::instance().loadAllRcdPoints();
+        const auto masterAll  = DBManager::instance().loadAllMasterPoints();
+
+        if (!rcdPoints.isEmpty())
+            DBManager::instance().buildRcdToScdMapping(m_window->projectId(), scdPoints, rcdPoints);
+
+        QVector<MasterPointRecord> projectMaster;
+        for (const auto &mp : masterAll) {
+            if (mp.projectId == m_window->projectId())
+                projectMaster.append(mp);
+        }
+        if (!projectMaster.isEmpty() && !rcdPoints.isEmpty())
+            DBManager::instance().buildMasterToRcdMapping(m_window->projectId(), projectMaster, rcdPoints);
+
+        qDebug() << "=== SCD import: point mappings rebuilt";
     }
 
     progress->setLabelText("更新界面...");

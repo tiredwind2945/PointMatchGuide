@@ -126,6 +126,7 @@ public:
                          const QString &substationId, const QString &voltageLevelId,
                          const QString &bayId, const QString &fileMd5);
     QVector<CimeRecord> loadCimeRecords(const QString &fileMd5 = QString());
+    void deleteCimeRecords();
 
     // ---- Point Mapping ----
     int  savePointMapping(int projectId,
