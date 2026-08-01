@@ -311,8 +311,11 @@ void Iec104Client::onSocketReadyRead()
         }
 
         quint8 apduLen = static_cast<quint8>(m_recvBuffer.at(1));
-        if (apduLen < 4)
+        if (apduLen < 4) {
+            // 异常长度帧：清空缓冲，避免后续数据持续堆积导致卡死
+            m_recvBuffer.clear();
             return;
+        }
 
         int totalLen = apduLen + 2; // 0x68 + length + control fields + payload
         if (m_recvBuffer.size() < totalLen)

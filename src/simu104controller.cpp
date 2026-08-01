@@ -44,10 +44,8 @@ void Simu104Controller::init()
     m_proxy = new Simu104FilterProxy(this);
     m_proxy->setSourceModel(m_model);
 
-    connect(m_model, &Simu104Model::pointChanged,
-            this, [this](int ioa, const QString &val) {
-        appendEvent(QString("IOA=%1 值=%2").arg(ioa).arg(val));
-    });
+    // 注：点表值变化不再逐条记入事件日志——手动发送的日志由 Iec104Client::sendYX/sendYC 的
+    //     eventOccurred 提供，避免总召/遥测连续变化时事件列表被刷屏。
 
     // 总召结束后强制刷新视图
     connect(m_client, &Iec104Client::generalInterrogationComplete,

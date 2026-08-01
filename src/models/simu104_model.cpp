@@ -130,7 +130,7 @@ void Simu104Model::updateYXValue(int ioa, bool on, quint8 quality)
     if (row < 0) return;
 
     m_points[row].currentValue = on ? "合" : "分";
-    m_points[row].quality = (quality & 0x01) ? "BAD" : "GOOD";
+    m_points[row].quality = (quality & 0x10) ? "BAD" : "GOOD";   // IV(bit4)=无效
     m_points[row].updateTime = QDateTime::currentDateTime();
 
     QModelIndex idx = index(row, ColValue);
@@ -151,7 +151,7 @@ void Simu104Model::updateYCValue(int ioa, float value, quint8 quality)
     if (row < 0) return;
 
     m_points[row].currentValue = QString::number(value, 'f', 2);
-    m_points[row].quality = (quality & 0x01) ? "BAD" : "GOOD";
+    m_points[row].quality = (quality & 0x10) ? "BAD" : "GOOD";   // IV(bit4)=无效
     m_points[row].updateTime = QDateTime::currentDateTime();
 
     QModelIndex idx = index(row, ColValue);

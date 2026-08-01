@@ -374,9 +374,12 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
     if (pt.pointType == 1) {
         // 遥信变位
         m_model->toggleYX(row);
+        appendEvent(QString("变位 %1").arg(pt.reference));
     } else if (pt.pointType == 2) {
         // 遥测：弹出输入框
-        askYCValue(row, "发送遥测");
+        double val = 0.0;
+        if (askYCValue(row, "发送遥测", &val))
+            appendEvent(QString("遥测 %1 = %2").arg(pt.reference).arg(val));
     }
 }
 
@@ -491,17 +494,11 @@ void Simu61850Controller::onReportSent(const QString &ied, const QString &ref)
 void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
                                          const QVariant &value, quint8 quality)
 {
+    // 数据变化 → 发送 Report。不再逐条记日志，避免自动模拟/批量复位刷屏；
+    // 手动操作的日志由 onTableDoubleClicked / onTableContextMenu 显式记录
     if (m_server && m_server->isRunning()) {
         m_server->onDataChanged(ied, ref, value, quality);
     }
-
-    QString valStr;
-    if (value.userType() == QMetaType::Bool)
-        valStr = value.toBool() ? "合" : "分";
-    else
-        valStr = QString::number(value.toDouble(), 'f', 2);
-
-    appendEvent(QString("%1 [%2] = %3").arg(ied, ref, valStr));
 }
 
 void Simu61850Controller::onAutoStart()

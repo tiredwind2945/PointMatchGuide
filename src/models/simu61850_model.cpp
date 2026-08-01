@@ -48,7 +48,7 @@ QVariant Simu61850Model::data(const QModelIndex &index, int role) const
                 return pt.simValue.toBool() ? "合" : "分";
             else
                 return pt.simValue.toDouble();
-        case ColQuality: return pt.quality == 0 ? "GOOD" : "BAD";
+        case ColQuality: return (pt.quality & 0x10) ? "BAD" : "GOOD";   // IV(bit4)=无效
         case ColTime:    return pt.updateTime.isValid()
                                ? pt.updateTime.toString("HH:mm:ss") : "";
         }
@@ -74,9 +74,8 @@ bool Simu61850Model::setData(const QModelIndex &index, const QVariant &value, in
     int col = index.column();
 
     if (col == ColSimValue) {
-        Simu61850Point &pt = m_points[row];
-        pt.simValue = value;
-        emit dataChanged(index, index, {Qt::DisplayRole});
+        // 编辑模拟值 = 设置并发送：复用 setYCSimValue（同步 currentValue 并触发 Report）
+        setYCSimValue(row, value.toDouble());
         return true;
     }
 
@@ -118,6 +117,10 @@ void Simu61850Model::loadFromDB(int projectId)
     auto scdPoints = DBManager::instance().loadScdPoints(projectId);
 
     for (const auto &sp : scdPoints) {
+        // 仅展示遥信/遥测（类型 1/2），过滤遥控/定值等不可操作的点
+        if (sp.pointType != 1 && sp.pointType != 2)
+            continue;
+
         Simu61850Point pt;
         pt.iedName   = sp.iedName;
         pt.lnClass   = sp.lnClass;
