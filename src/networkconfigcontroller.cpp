@@ -57,6 +57,8 @@ void NetworkConfigController::init()
                       &m_104TestPassed, &m_104Connected,
                       ui->lbl_connstatus_104, "104");
     });
+    connect(ui->btn_conntest_104, &QPushButton::clicked,
+            this, &NetworkConfigController::test104Connection);
     ui->le_104_remote_ip->setPlaceholderText("请输入IP地址");
     ui->le_104_remote_port->setPlaceholderText("请输入端口号");
     ui->le_104_ip->setPlaceholderText("请输入IP地址");
