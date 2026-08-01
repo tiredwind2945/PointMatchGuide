@@ -3,187 +3,23 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
-#include <QVariant>
 #include <QSqlDatabase>
 
-// ====================================================================
-// 数据结构定义
-// ====================================================================
+#include "dbtypes.h"
+#include "configstore.h"
+#include "projectstore.h"
+#include "channelconfigstore.h"
+#include "iedstore.h"
+#include "pointtablestore.h"
+#include "mappingstore.h"
 
-struct UserInfo {
-    int id = 0;
-    QString username;
-    QString password;
-    QString role;
-};
-
-struct RecentProject {
-    int id = 0;
-    QString name;
-    QString path;
-    QString stationName;
-    QString lastOpenTime;
-};
-
-
-/// SCD 点表
-struct ScdPointRecord {
-    int id = 0;
-    int projectId = 0;
-    int iedId = 0;
-    QString name;
-    QString description;
-    int pointType = 0;       // 0=未知 1=遥信 2=遥测 3=遥控 4=遥调
-    QString fc;
-    QString ldInst;
-    QString lnClass;
-    QString lnInst;
-    QString doName;
-    QString daName;
-    QString reference;
-    QString iedName;
-    QString remark;
-};
-
-/// RCD 点表
-struct RcdPointRecord {
-    int id = 0;
-    int projectId = 0;
-    int pointNo = 0;
-    int pointType = 0;       // 1=遥信 2=遥测
-    QString name;
-    QString description;
-    QString alias;
-    QString reference;
-    int negative = 0;
-    bool timeTag = false;
-    QString privateInfo;
-    QString remark;
-};
-
-/// 主站点表
-struct MasterPointRecord {
-    int id = 0;
-    int projectId = 0;
-    int masterPointNo = 0;
-    QString name;
-    QString description;
-    int pointType = 0;       // 1=遥信 2=遥测
-    int ioa = 0;
-    int asdu = 0;
-    QString remark;
-};
-
-/// CIME 记录
-struct CimeRecord {
-    int id = 0;
-    QString cimeType;
-    QString mrid;
-    QString name;
-    QString pathName;
-    QString substationId;
-    QString voltageLevelId;
-    QString bayId;
-    double pMeasure = 0.0;
-    double qMeasure = 0.0;
-    double iMeasure = 0.0;
-    QString fileMd5;
-    QString updatedAt;
-};
-
-/// IEC104 通道配置
-struct Channel104Config {
-    int channelNo = 1;
-    QString netcard;
-    QString ip;
-    QString mask;
-    QString gateway;
-    QString remoteIp;
-    int remotePort = 2404;
-    int timeout = 3000;
-    int asdu = 1;
-};
-
-/// 后台通道配置（IEC61850 MMS）
-struct Channel61850Config {
-    int channelNo = 1;
-    QString localIp;
-    QString localMask;
-    QString localGateway;
-    QString remoteIp;
-    int remotePort = 102;
-    int timeoutMs = 5000;
-};
-
-struct ChannelBackendConfig {
-    int channelNo = 1;
-    QString netcard;
-    QString ip;
-    QString mask;
-    QString gateway;
-    QString remoteIp;
-    int remotePort = 102;
-    int timeout = 10;
-};
-
-/// IEC61850 协议配置
-struct Protocol61850Config {
-    int projectId = 0;
-    QString version = "Edition 2";
-    int mmsPort = 102;
-    QString timeSync = "本地时钟";
-    bool gooseEnabled = true;
-    bool svEnabled = true;
-    QString scdFile;
-    QString subnet;
-    QString netcard;         // A 网网卡
-    QString netType = "A";   // 当前配置的 A/B 网：A 或 B
-    // A 网本机配置
-    QString localIp;
-    QString localMask;
-    QString localGateway;
-    // B 网网卡与本机配置（双网冗余时存在）
-    QString netcardB;
-    QString localIpB;
-    QString localMaskB;
-    QString localGatewayB;
-    QStringList selectedIeds;
-};
-
-/// 点映射
-struct PointMappingRecord {
-    int id = 0;
-    int projectId = 0;
-    int scdPointId = 0;
-    int rcdPointId = 0;
-    int masterPointId = 0;
-    int cimeRecordId = 0;
-    double similarity = 0.0;
-    QString mappingStatus;   // AUTO / MANUAL / UNMAPPED
-    QString operatorName;
-    QString updatedAt;
-    QString checkStatus;     // UNTESTED / PASS / FAIL
-    QString lastTestTime;
-    QString testValueSent;
-    QString testValueRecv;
-    double testError = 0.0;
-    QString notes;
-
-    // 关联的展示信息（查询时 JOIN 填充）
-    QString scdReference;
-    QString scdPointName;
-    int     scdPointType = 0;
-    QString rcdPointName;
-    int     rcdPointNo = 0;
-    QString masterPointName;
-    int     masterPointNo = 0;
-    QString iedName;
-};
-
-// ====================================================================
-// DBManager
-// ====================================================================
-
+/// 数据库管理器（门面）
+///
+/// 职责收敛为：配置库/工程库连接的生命周期管理、当前用户与工程状态，
+/// 以及把具体 SQL 按表族委托给各 Store：
+///   ConfigStore（用户/最近工程）、ProjectStore（工程/工程文件）、
+///   ChannelConfigStore（通道/协议配置）、IedStore（IED/SCD 点）、
+///   PointTableStore（RCD/主站点/CIME）、MappingStore（点映射/自动映射）。
 class DBManager
 {
 public:
@@ -215,7 +51,7 @@ public:
     bool saveChannel104Config(int projectId, int channelNo, const Channel104Config &cfg);
     Channel104Config loadChannel104Config(int projectId, int channelNo);
 
-    // ---- 后台通道配置 ----
+    // ---- 后台/61850 通道配置 ----
     bool saveChannelBackendConfig(int projectId, int channelNo, const ChannelBackendConfig &cfg);
     bool saveChannel61850Config(int projectId, int channelNo, const Channel61850Config &cfg);
     QSqlDatabase projectDb() const { return m_projectDb; }
@@ -225,7 +61,6 @@ public:
     // ---- IEC61850 协议配置 ----
     bool saveProtocol61850Config(int projectId, const Protocol61850Config &cfg);
     Protocol61850Config loadProtocol61850Config(int projectId);
-    
 
     QString getNextFileVersion(int fileType);
     int  saveProjectFile(int fileType, const QString &version,
@@ -245,7 +80,7 @@ public:
     void deleteAllIEDs();
     bool swapIedAbIp();
     QVector<QVariantMap> loadIeds();
-    QVector<QVariantMap> loadPointsByIed(int iedId);  // 保留：兼容 IED 树展示
+    QVector<QVariantMap> loadPointsByIed(int iedId);
     QVector<QVariantMap> loadAllPoints();
 
     // ---- SCD Point ----
@@ -320,19 +155,10 @@ public:
                                 const QVector<RcdPointRecord> &rcdPoints);
 
 private:
-    DBManager() = default;
+    DBManager();
     ~DBManager();
     DBManager(const DBManager&) = delete;
     DBManager& operator=(const DBManager&) = delete;
-
-    void createConfigTables();
-    void createProjectTables();
-    void seedSampleUsers();
-
-    /// 归一化 RCD 引用格式 → SCD 引用格式
-    QString normalizeRcdRef(const QString &ref) const;
-    /// 提取 LIKE 前缀
-    QString extractLikePrefix(const QString &ref) const;
 
     QSqlDatabase m_configDb;
     QSqlDatabase m_projectDb;
@@ -342,4 +168,12 @@ private:
     bool m_projectOpen = false;
     int  m_currentUserId = 0;
     int  m_currentProjectId = 0;
+
+    // ---- 按表族拆分的存储（声明顺序即构造顺序）----
+    ConfigStore m_configStore;
+    ProjectStore m_projectStore;
+    ChannelConfigStore m_channelStore;
+    IedStore m_iedStore;
+    PointTableStore m_pointStore;
+    MappingStore m_mappingStore;   // 依赖 m_iedStore（构造时注入）
 };

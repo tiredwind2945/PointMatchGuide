@@ -1,0 +1,38 @@
+#pragma once
+
+#include <QSqlDatabase>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include "dbtypes.h"
+
+/// 配置库存储（config.db）：用户与最近工程
+///
+/// 只负责 users / recent_projects 两张表的建表与增删改查，
+/// 数据库连接句柄由外部（DBManager）注入。
+class ConfigStore
+{
+public:
+    ConfigStore() = default;
+
+    void setDatabase(const QSqlDatabase &db) { m_db = db; }
+
+    /// 创建 users / recent_projects 表
+    void createTables();
+
+    /// 首次启动时写入示例用户（admin/operator/viewer）
+    void seedSampleUsers();
+
+    bool login(const QString &username, const QString &password, UserInfo *out = nullptr);
+    bool addUser(const QString &username, const QString &password, const QString &role);
+    bool deleteUser(int userId);
+    QVector<UserInfo> getAllUsers();
+
+    int addRecentProject(const QString &name, const QString &path,
+                         const QString &stationName = QString());
+    QVector<RecentProject> getRecentProjects();
+    bool removeRecentProject(const QString &path);
+
+private:
+    QSqlDatabase m_db;
+};

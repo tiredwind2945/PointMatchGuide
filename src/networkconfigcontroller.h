@@ -113,6 +113,9 @@ private:
     void onBackendNetcardChanged(const QString &netcard);
     void on61850NetcardChanged(const QString &netcard);
 
+    /// 按当前网卡数量刷新 B 网入口可用状态（启动与网卡变化时调用）
+    void updateBnetEnablement();
+
     // ---- 连接测试入口 ----
     void test104Connection();
     void test61850Connection();
@@ -145,7 +148,6 @@ private:
         // 61850 扩展
         std::function<void(QJsonObject&)> extraJson;   // pkexec JSON 附加字段
         std::function<void()> onAfterSuccess;           // 设置成功后的附加操作
-        int pollTimeoutMs = 15000;
     };
 
     /// 校验输入并通过 pkexec 提权（或 root 直接）设置网卡 IP

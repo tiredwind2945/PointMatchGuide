@@ -40,15 +40,27 @@ static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
 
 void ChannelConfigController::saveCurrentChannel104Config(int projectId, int channelIndex)
 {
+    // 通道从未配置（关键字段全空）→ 不落库，避免空值覆盖已保存配置
+    const QString netcard  = ui->cmb_104_netcard->currentText().trimmed();
+    const QString ip       = ui->le_104_ip->text().trimmed();
+    const QString mask     = ui->le_104_mask->text().trimmed();
+    const QString gateway  = ui->le_104_gateway->text().trimmed();
+    const QString remoteIp = ui->le_104_remote_ip->text().trimmed();
+    const int remotePort   = ui->le_104_remote_port->text().trimmed().toInt();
+    const int asdu         = ui->le_104_asdu->text().trimmed().toInt();
+    const int timeout      = ui->le_104_timeout->text().trimmed().toInt();
+    if (ip.isEmpty() && mask.isEmpty() && remoteIp.isEmpty()
+        && remotePort <= 0 && asdu <= 0 && timeout <= 0)
+        return;
+
     Channel104Config cfg;
-    cfg.netcard    = ui->cmb_104_netcard->currentText();
-    cfg.ip         = ui->le_104_ip->text().trimmed();
-    cfg.mask       = ui->le_104_mask->text().trimmed();
-    cfg.gateway    = ui->le_104_gateway->text().trimmed();
-    cfg.remoteIp   = ui->le_104_remote_ip->text().trimmed();
-    cfg.remotePort = ui->le_104_remote_port->text().trimmed().toInt();
-    cfg.asdu       = ui->le_104_asdu->text().trimmed().toInt();
-    int timeout    = ui->le_104_timeout->text().trimmed().toInt();
+    cfg.netcard    = netcard;
+    cfg.ip         = ip;
+    cfg.mask       = mask;
+    cfg.gateway    = gateway;
+    cfg.remoteIp   = remoteIp;
+    cfg.remotePort = remotePort;
+    cfg.asdu       = asdu;
     cfg.timeout    = (timeout > 0) ? timeout : 3000;
     DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg);
 }
@@ -80,14 +92,25 @@ void ChannelConfigController::loadChannel104ConfigToUI(int projectId, int channe
 
 void ChannelConfigController::saveCurrentChannelBackendConfig(int projectId, int channelIndex)
 {
+    // 通道从未配置 → 不落库，避免空值覆盖已保存配置
+    const QString netcard  = ui->cmb_backend_netcard->currentText().trimmed();
+    const QString ip       = ui->le_backend_ip->text().trimmed();
+    const QString mask     = ui->le_backend_mask->text().trimmed();
+    const QString gateway  = ui->le_backend_gateway->text().trimmed();
+    const QString remoteIp = ui->le_backend_remoteip->text().trimmed();
+    const int remotePort   = ui->le_backend_remoteport->text().trimmed().toInt();
+    const int timeout      = ui->le_backend_timeout->text().trimmed().toInt();
+    if (ip.isEmpty() && mask.isEmpty() && remoteIp.isEmpty()
+        && remotePort <= 0 && timeout <= 0)
+        return;
+
     ChannelBackendConfig cfg;
-    cfg.netcard    = ui->cmb_backend_netcard->currentText();
-    cfg.ip         = ui->le_backend_ip->text().trimmed();
-    cfg.mask       = ui->le_backend_mask->text().trimmed();
-    cfg.gateway    = ui->le_backend_gateway->text().trimmed();
-    cfg.remoteIp   = ui->le_backend_remoteip->text().trimmed();
-    cfg.remotePort = ui->le_backend_remoteport->text().trimmed().toInt();
-    int timeout    = ui->le_backend_timeout->text().trimmed().toInt();
+    cfg.netcard    = netcard;
+    cfg.ip         = ip;
+    cfg.mask       = mask;
+    cfg.gateway    = gateway;
+    cfg.remoteIp   = remoteIp;
+    cfg.remotePort = remotePort;
     cfg.timeout    = (timeout > 0) ? timeout : 10;
     DBManager::instance().saveChannelBackendConfig(projectId, channelIndex + 1, cfg);
 }
@@ -120,11 +143,18 @@ void ChannelConfigController::loadChannelBackendConfigToUI(int projectId, int ch
 void ChannelConfigController::saveCurrentChannel61850Config(int projectId, int channelIndex)
 {
     // 本机网卡/IP 由协议配置按 A/B 网管理，通道只保存远动侧配置
+    const QString remoteIp  = ui->le_61850_remote_ip->text().trimmed();
+    const int remotePort    = ui->le_61850_remote_port->text().trimmed().toInt();
+    const int timeoutMs     = ui->le_61850_timeout->text().trimmed().toInt();
+    // 通道从未配置 → 不落库，避免空值覆盖已保存配置
+    if (remoteIp.isEmpty() && remotePort <= 0 && timeoutMs <= 0)
+        return;
+
     Channel61850Config cfg;
     cfg.channelNo     = channelIndex + 1;
-    cfg.remoteIp      = ui->le_61850_remote_ip->text().trimmed();
-    cfg.remotePort    = ui->le_61850_remote_port->text().trimmed().toInt();
-    cfg.timeoutMs     = ui->le_61850_timeout->text().trimmed().toInt();
+    cfg.remoteIp      = remoteIp;
+    cfg.remotePort    = remotePort;
+    cfg.timeoutMs     = timeoutMs;
     DBManager::instance().saveChannel61850Config(projectId, cfg.channelNo, cfg);
 }
 

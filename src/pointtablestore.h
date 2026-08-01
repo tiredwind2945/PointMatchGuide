@@ -1,0 +1,53 @@
+#pragma once
+
+#include <QSqlDatabase>
+#include <QString>
+#include <QVector>
+#include "dbtypes.h"
+
+/// RCD / 主站点 / CIME 点存储（project.db）：rcd_point / master_point / cime_records 表
+class PointTableStore
+{
+public:
+    PointTableStore() = default;
+
+    void setDatabase(const QSqlDatabase &db) { m_db = db; }
+
+    /// 创建 rcd_point / master_point / cime_records 表（含索引）
+    void createTables();
+
+    // ---- RCD Point ----
+    int saveRcdPoint(int projectId,
+                     int pointNo, int pointType,
+                     const QString &name, const QString &description,
+                     const QString &alias, const QString &reference,
+                     int negative, bool timeTag,
+                     const QString &privateInfo);
+    QVector<RcdPointRecord> loadRcdPoints(int projectId);
+    QVector<RcdPointRecord> loadAllRcdPoints();
+    RcdPointRecord loadRcdPointByPointNo(int projectId, int pointNo);
+    void deleteRcdPoints(int projectId);
+
+    // ---- Master Point ----
+    int saveMasterPoint(int projectId,
+                        int masterPointNo, const QString &name,
+                        const QString &description, int pointType,
+                        int ioa, int asdu);
+    QVector<MasterPointRecord> loadMasterPoints(int projectId);
+    QVector<MasterPointRecord> loadAllMasterPoints();
+    MasterPointRecord loadMasterPointByIoa(int projectId, int ioa);
+    void deleteMasterPoints(int projectId);
+
+    // ---- CIME ----
+    int saveCimeRecord(const QString &cimeType, const QString &mrid,
+                       const QString &name, const QString &pathName,
+                       const QString &substationId, const QString &voltageLevelId,
+                       const QString &bayId, const QString &fileMd5);
+    QVector<CimeRecord> loadCimeRecords(const QString &fileMd5 = QString());
+
+    /// 清空本表族数据（rcd_point + master_point + cime_records）
+    void clearAll();
+
+private:
+    QSqlDatabase m_db;
+};

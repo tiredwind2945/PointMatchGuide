@@ -1,0 +1,190 @@
+#include "projectstore.h"
+
+#include <QSqlQuery>
+#include <QSqlError>
+#include <QDebug>
+#include <QFileInfo>
+
+void ProjectStore::createTables()
+{
+    QSqlQuery query(m_db);
+
+    query.exec("PRAGMA foreign_keys = ON");
+
+    // ---- 工程 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS project ("
+        "  id           INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  name         TEXT NOT NULL,"
+        "  description  TEXT,"
+        "  created_at   DATETIME DEFAULT CURRENT_TIMESTAMP"
+        ")"
+    );
+
+    // ---- 工程文件 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS project_file ("
+        "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  file_type   INTEGER NOT NULL,"
+        "  version     TEXT NOT NULL,"
+        "  file_name   TEXT NOT NULL,"
+        "  file_path   TEXT NOT NULL,"
+        "  md5         TEXT,"
+        "  file_size   INTEGER,"
+        "  is_current  INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN (0,1)),"
+        "  remark      TEXT,"
+        "  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "  UNIQUE(file_type, version)"
+        ")"
+    );
+}
+
+QString ProjectStore::getNextFileVersion(int fileType)
+{
+    QSqlQuery query(m_db);
+    query.prepare("SELECT version FROM project_file WHERE file_type = ? ORDER BY version DESC LIMIT 1");
+    query.addBindValue(fileType);
+
+    if (query.exec() && query.next()) {
+        QString lastVer = query.value(0).toString();
+        bool ok = false;
+        int verNum = lastVer.toInt(&ok);
+        if (ok)
+            return QString::number(verNum + 1);
+    }
+    return "1";
+}
+
+
+int ProjectStore::saveProjectFile(int fileType, const QString &version,
+                                const QString &fileName, const QString &filePath,
+                                qint64 fileSize, const QString &md5)
+{
+    QString actualVersion = version;
+    if (actualVersion.isEmpty())
+        actualVersion = getNextFileVersion(fileType);
+
+    QSqlQuery query(m_db);
+    query.prepare(
+        "INSERT INTO project_file (file_type, version, file_name, file_path, file_size, md5,"
+        "  is_current, create_time)"
+        " VALUES (?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)"
+    );
+    query.addBindValue(fileType);
+    query.addBindValue(actualVersion);
+    query.addBindValue(fileName);
+    query.addBindValue(filePath);
+    query.addBindValue(fileSize);
+    query.addBindValue(md5);
+
+    if (!query.exec()) {
+        qWarning() << "Save project_file failed:" << query.lastError().text();
+        return -1;
+    }
+
+    int newId = query.lastInsertId().toInt();
+
+    // 同类型其他版本 is_current 置 0
+    QSqlQuery update(m_db);
+    update.prepare("UPDATE project_file SET is_current = 0 WHERE file_type = ? AND id != ?");
+    update.addBindValue(fileType);
+    update.addBindValue(newId);
+    update.exec();
+
+    return newId;
+}
+
+
+bool ProjectStore::setProjectFileCurrent(int fileType, int fileId)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE project_file SET is_current = 0 WHERE file_type = ?");
+    query.addBindValue(fileType);
+    query.exec();
+
+    if (fileId <= 0)
+        return true;  // 仅清除，不设新 current
+
+    query.prepare("UPDATE project_file SET is_current = 1 WHERE id = ?");
+    query.addBindValue(fileId);
+    if (!query.exec()) {
+        qWarning() << "Set current flag failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+
+QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType)
+{
+    QVector<QVariantMap> result;
+    QSqlQuery query(m_db);
+
+    QString sql = "SELECT id, file_type, version, file_name, file_path, file_size, md5, is_current, create_time "
+                  "FROM project_file";
+    if (fileType > 0)
+        sql += " WHERE file_type = ?";
+    sql += " ORDER BY file_type, version DESC";
+
+    query.prepare(sql);
+    if (fileType > 0)
+        query.addBindValue(fileType);
+
+    if (query.exec()) {
+        while (query.next()) {
+            QVariantMap row;
+            row["id"]         = query.value(0);
+            row["file_type"]  = query.value(1);
+            row["version"]    = query.value(2);
+            row["file_name"]  = query.value(3);
+            row["file_path"]  = query.value(4);
+            row["file_size"]  = query.value(5);
+            row["md5"]        = query.value(6);
+            row["is_current"] = query.value(7);
+            row["create_time"]= query.value(8);
+            result.append(row);
+        }
+    }
+    return result;
+}
+
+// ====================================================================
+// Project
+// ====================================================================
+
+
+int ProjectStore::ensureProject(const QString &name, const QString &desc)
+{
+    int projectId = 0;
+    QSqlQuery query(m_db);
+    query.exec("SELECT id FROM project LIMIT 1");
+    if (query.next()) {
+        projectId = query.value(0).toInt();
+    } else {
+        query.prepare("INSERT INTO project (name, description) VALUES (?, ?)");
+        query.addBindValue(name);
+        query.addBindValue(desc);
+        if (!query.exec()) {
+            qWarning() << "Create project failed:" << query.lastError().text();
+            return -1;
+        }
+        projectId = query.lastInsertId().toInt();
+    }
+
+    // 始终执行迁移：将旧数据（project_id=0/NULL）更新为正确的 project_id
+    auto fixProjectId = [&](const QString &table) {
+        QSqlQuery upd(m_db);
+        upd.prepare(QString("UPDATE %1 SET project_id = ? WHERE project_id IS NULL OR project_id = 0").arg(table));
+        upd.addBindValue(projectId);
+        int affected = 0;
+        if (upd.exec()) affected = upd.numRowsAffected();
+        if (affected > 0)
+            qDebug() << "Migrated" << affected << "rows in" << table;
+    };
+    fixProjectId("point_mapping");
+    fixProjectId("scd_point");
+    fixProjectId("rcd_point");
+    fixProjectId("master_point");
+
+    return projectId;
+}

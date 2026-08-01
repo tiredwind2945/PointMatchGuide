@@ -1,0 +1,294 @@
+#include "mappingstore.h"
+
+#include "iedstore.h"
+
+#include <QSqlQuery>
+#include <QSqlError>
+#include <QDebug>
+#include <QMap>
+
+MappingStore::MappingStore(IedStore *iedStore)
+    : m_iedStore(iedStore)
+{
+}
+void MappingStore::createTables()
+{
+    QSqlQuery query(m_db);
+    // ---- 点映射 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS point_mapping ("
+        "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id      INTEGER NOT NULL,"
+        "  scd_point_id    INTEGER,"
+        "  rcd_point_id    INTEGER,"
+        "  master_point_id INTEGER,"
+        "  cime_record_id  INTEGER,"
+        "  similarity      REAL DEFAULT 0.0,"
+        "  mapping_status  VARCHAR(32) NOT NULL DEFAULT 'UNMAPPED',"
+        "  operator_name   VARCHAR(64),"
+        "  updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+        "  check_status    VARCHAR(32) DEFAULT 'UNTESTED',"
+        "  last_test_time  TIMESTAMP,"
+        "  test_value_sent VARCHAR(64),"
+        "  test_value_recv VARCHAR(64),"
+        "  test_error      REAL,"
+        "  notes           TEXT,"
+        "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY(scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY(master_point_id) REFERENCES master_point(id) ON DELETE SET NULL,"
+        "  FOREIGN KEY(cime_record_id) REFERENCES cime_records(id) ON DELETE SET NULL"
+        ")"
+    );
+    query.exec("CREATE INDEX IF NOT EXISTS idx_map_project ON point_mapping(project_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_map_scd ON point_mapping(scd_point_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id)");
+}
+
+int MappingStore::savePointMapping(int projectId,
+                                 int scdPointId, int rcdPointId,
+                                 int masterPointId, int cimeRecordId,
+                                 double similarity, const QString &mappingStatus)
+{
+    // 检查是否已存在（相同三元组，NULL 字段用 IS NULL 匹配）
+    QSqlQuery check(m_db);
+    QString checkSql = "SELECT id FROM point_mapping WHERE project_id = ?"
+                       "  AND scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?";
+    check.prepare(checkSql);
+    check.addBindValue(projectId);
+    check.addBindValue(scdPointId > 0 ? scdPointId : QVariant());
+    check.addBindValue(rcdPointId > 0 ? rcdPointId : QVariant());
+    check.addBindValue(masterPointId > 0 ? masterPointId : QVariant());
+    if (check.exec() && check.next())
+        return check.value(0).toInt();  // 已存在
+
+    QSqlQuery query(m_db);
+    query.prepare(
+        "INSERT INTO point_mapping "
+        "  (project_id, scd_point_id, rcd_point_id, master_point_id,"
+        "   cime_record_id, similarity, mapping_status)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(scdPointId > 0 ? scdPointId : QVariant());
+    query.addBindValue(rcdPointId > 0 ? rcdPointId : QVariant());
+    query.addBindValue(masterPointId > 0 ? masterPointId : QVariant());
+    query.addBindValue(cimeRecordId > 0 ? cimeRecordId : QVariant());
+    query.addBindValue(similarity);
+    query.addBindValue(mappingStatus);
+
+    if (!query.exec()) {
+        qWarning() << "Save point_mapping failed:" << query.lastError().text();
+        return -1;
+    }
+    return query.lastInsertId().toInt();
+}
+
+
+QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
+{
+    QVector<PointMappingRecord> result;
+    QSqlQuery query(m_db);
+    query.prepare(
+        "SELECT m.id, m.project_id,"
+        "  m.scd_point_id, m.rcd_point_id, m.master_point_id, m.cime_record_id,"
+        "  m.similarity, m.mapping_status, m.operator_name, m.updated_at,"
+        "  m.check_status, m.last_test_time, m.test_value_sent, m.test_value_recv,"
+        "  m.test_error, m.notes,"
+        "  s.reference AS scd_ref, s.name AS scd_name, s.point_type AS scd_type,"
+        "  r.description AS rcd_name, r.point_no AS rcd_no,"
+        "  mp.name AS master_name, mp.master_point_no AS master_no,"
+        "  s.ied_name"
+        " FROM point_mapping m"
+        " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
+        " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
+        " LEFT JOIN master_point mp ON m.master_point_id = mp.id"
+        " WHERE m.project_id = ?"
+        " ORDER BY COALESCE(mp.master_point_no, r.point_no, s.id)"
+    );
+    query.addBindValue(projectId);
+    if (query.exec())
+        while (query.next()) {
+            PointMappingRecord r;
+            r.id             = query.value(0).toInt();
+            r.projectId      = query.value(1).toInt();
+            r.scdPointId     = query.value(2).toInt();
+            r.rcdPointId     = query.value(3).toInt();
+            r.masterPointId  = query.value(4).toInt();
+            r.cimeRecordId   = query.value(5).toInt();
+            r.similarity     = query.value(6).toDouble();
+            r.mappingStatus  = query.value(7).toString();
+            r.operatorName   = query.value(8).toString();
+            r.updatedAt      = query.value(9).toString();
+            r.checkStatus    = query.value(10).toString();
+            r.lastTestTime   = query.value(11).toString();
+            r.testValueSent  = query.value(12).toString();
+            r.testValueRecv  = query.value(13).toString();
+            r.testError      = query.value(14).toDouble();
+            r.notes          = query.value(15).toString();
+            // JOIN 填充的展示信息
+            r.scdReference   = query.value(16).toString();
+            r.scdPointName   = query.value(17).toString();
+            r.scdPointType   = query.value(18).toInt();
+            r.rcdPointName   = query.value(19).toString();
+            r.rcdPointNo     = query.value(20).toInt();
+            r.masterPointName= query.value(21).toString();
+            r.masterPointNo  = query.value(22).toInt();
+            r.iedName        = query.value(23).toString();
+            result.append(r);
+        }
+    return result;
+}
+
+
+bool MappingStore::updateMappingCheckStatus(int mappingId, const QString &status)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE point_mapping SET check_status = ? WHERE id = ?");
+    query.addBindValue(status);
+    query.addBindValue(mappingId);
+    return query.exec();
+}
+
+
+bool MappingStore::updateMappingNotes(int mappingId, const QString &notes)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE point_mapping SET notes = ? WHERE id = ?");
+    query.addBindValue(notes);
+    query.addBindValue(mappingId);
+    return query.exec();
+}
+
+
+void MappingStore::deletePointMappings(int /*projectId*/)
+{
+    QSqlQuery q(m_db);
+    q.exec("DELETE FROM point_mapping");
+    q.exec("DELETE FROM sqlite_sequence WHERE name='point_mapping'");
+}
+
+
+QString MappingStore::normalizeRcdRef(const QString &ref) const
+{
+    if (!ref.contains('$'))
+        return ref;
+    int dollarCount = ref.count('$');
+    if (dollarCount <= 3)
+        return ref;
+    int pos = -1;
+    for (int i = 0; i < 3; ++i)
+        pos = ref.indexOf('$', pos + 1);
+    QString prefix = ref.left(pos);
+    QString suffix = ref.mid(pos + 1);
+    suffix.replace('$', '.');
+    return prefix + '$' + suffix;
+}
+
+
+QString MappingStore::extractLikePrefix(const QString &ref) const
+{
+    if (!ref.contains('$')) return {};
+    QStringList parts = ref.split('$');
+    if (parts.size() < 4) return {};
+    QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
+    if (!parts[3].isEmpty())
+        base += '.' + parts[3];
+    return base;
+}
+
+// ====================================================================
+// 自动映射
+// ====================================================================
+
+
+int MappingStore::buildRcdToScdMapping(int projectId,
+                                     const QVector<ScdPointRecord> &scdPoints,
+                                     const QVector<RcdPointRecord> &rcdPoints)
+{
+    // 建立 SCD reference → id 索引
+    QMap<QString, int> scdRefMap;
+    for (const auto &sp : scdPoints)
+        scdRefMap[sp.reference] = sp.id;
+
+    int count = 0;
+    for (const auto &rp : rcdPoints) {
+        if (rp.reference.isEmpty()) continue;
+
+        int scdId = 0;
+
+        // 策略 1: 精确匹配
+        auto it = scdRefMap.find(rp.reference);
+        if (it != scdRefMap.end()) {
+            scdId = it.value();
+        }
+
+        // 策略 2: 归一化后匹配
+        if (scdId == 0) {
+            QString norm = normalizeRcdRef(rp.reference);
+            if (norm != rp.reference) {
+                it = scdRefMap.find(norm);
+                if (it != scdRefMap.end())
+                    scdId = it.value();
+            }
+        }
+
+        // 策略 3: LIKE 前缀匹配
+        if (scdId == 0) {
+            QString prefix = extractLikePrefix(rp.reference);
+            if (!prefix.isEmpty()) {
+                QVector<ScdPointRecord> matched;
+                if (!matched.isEmpty())
+                    scdId = matched.first().id;
+            }
+        }
+
+        if (scdId > 0) {
+            int mid = savePointMapping(projectId, scdId, rp.id, 0, 0, 1.0, "AUTO");
+            if (mid > 0) count++;
+        }
+    }
+    return count;
+}
+
+int MappingStore::buildMasterToRcdMapping(int projectId,
+                                        const QVector<MasterPointRecord> &masterPoints,
+                                        const QVector<RcdPointRecord> &rcdPoints)
+{
+    // 建立 RCD point_no → id 索引
+    QMap<int, int> rcdNoMap;
+    for (const auto &rp : rcdPoints)
+        rcdNoMap[rp.pointNo] = rp.id;
+
+    int count = 0;
+    for (const auto &mp : masterPoints) {
+        int rcdId = rcdNoMap.value(mp.ioa, 0);
+        if (rcdId == 0) continue;
+
+        // 查找该 RCD 点已有的映射（不按 project_id 过滤）
+        QSqlQuery query(m_db);
+        query.prepare("SELECT id FROM point_mapping WHERE rcd_point_id = ? LIMIT 1");
+        query.addBindValue(rcdId);
+
+        if (query.exec() && query.next()) {
+            // 已有映射，关联主站点
+            int mappingId = query.value(0).toInt();
+            QSqlQuery upd(m_db);
+            upd.prepare("UPDATE point_mapping SET master_point_id = ? WHERE id = ?");
+            upd.addBindValue(mp.id);
+            upd.addBindValue(mappingId);
+            if (upd.exec()) count++;
+        } else {
+            int mid = savePointMapping(projectId, 0, rcdId, mp.id, 0, 0.0, "AUTO");
+            if (mid > 0) count++;
+        }
+    }
+    return count;
+}
+// 清空本表族数据
+void MappingStore::clearAll()
+{
+    QSqlQuery q(m_db);
+    q.exec("DELETE FROM point_mapping");
+}

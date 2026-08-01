@@ -49,6 +49,12 @@ set(SRC_FILES
     powerdictmanager.cpp
     powerpointenginepro.cpp
     dbmanager.cpp
+    configstore.cpp
+    projectstore.cpp
+    channelconfigstore.cpp
+    iedstore.cpp
+    pointtablestore.cpp
+    mappingstore.cpp
     logindialog.cpp
     usermanagerdialog.cpp
     projectmanagerdialog.cpp

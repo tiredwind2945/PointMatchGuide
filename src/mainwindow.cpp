@@ -229,7 +229,8 @@ void MainWindow::initPage3()
             QMessageBox::warning(this, "后台应用配置", "后台配置保存失败:\n" + err);
             return;
         }
-        QMessageBox::information(this, "后台应用配置", "后台配置已保存。");
+        // 保存成功后实际设置后台网卡（原实现只保存不应用）
+        m_netConfigCtrl->applyNetConfigBackend();
     });
 
     // ---- 后台通道互斥组与切换 ----

@@ -1,0 +1,404 @@
+#include "pointtablestore.h"
+
+#include <QSqlQuery>
+#include <QSqlError>
+#include <QDebug>
+
+void PointTableStore::createTables()
+{
+    QSqlQuery query(m_db);
+    // ---- RCD 点表 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS rcd_point ("
+        "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id  INTEGER NOT NULL,"
+        "  point_no    INTEGER,"
+        "  point_type  INTEGER,"
+        "  name        TEXT,"
+        "  description TEXT,"
+        "  alias       TEXT,"
+        "  reference   TEXT,"
+        "  negative    INTEGER,"
+        "  time_tag    INTEGER,"
+        "  private_info TEXT,"
+        "  remark      TEXT,"
+        "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE"
+        ")"
+    );
+    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_project ON rcd_point(project_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no)");
+
+    // ---- 主站点表 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS master_point ("
+        "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id      INTEGER NOT NULL,"
+        "  master_point_no INTEGER NOT NULL,"
+        "  name            TEXT,"
+        "  description     TEXT,"
+        "  point_type      INTEGER,"
+        "  ioa             INTEGER,"
+        "  asdu            INTEGER,"
+        "  remark          TEXT,"
+        "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE"
+        ")"
+    );
+    query.exec("CREATE INDEX IF NOT EXISTS idx_master_project ON master_point(project_id)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_master_no ON master_point(master_point_no)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_master_ioa ON master_point(ioa)");
+
+    // ---- CIME 数据 ----
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS cime_records ("
+        "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  cime_type       VARCHAR(64) NOT NULL,"
+        "  mrid            VARCHAR(64) NOT NULL UNIQUE,"
+        "  name            VARCHAR(128),"
+        "  path_name       VARCHAR(255) NOT NULL,"
+        "  substation_id   VARCHAR(64),"
+        "  voltage_level_id VARCHAR(64),"
+        "  bay_id          VARCHAR(64),"
+        "  p_measure       REAL,"
+        "  q_measure       REAL,"
+        "  i_measure       REAL,"
+        "  file_md5        VARCHAR(32) NOT NULL,"
+        "  updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP"
+        ")"
+    );
+}
+
+int PointTableStore::saveRcdPoint(int projectId,
+                             int pointNo, int pointType,
+                             const QString &name, const QString &description,
+                             const QString &alias, const QString &reference,
+                             int negative, bool timeTag,
+                             const QString &privateInfo)
+{
+    QSqlQuery query(m_db);
+    query.prepare(
+        "INSERT INTO rcd_point "
+        "  (project_id, point_no, point_type, name, description, alias,"
+        "   reference, negative, time_tag, private_info)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(pointNo);
+    query.addBindValue(pointType);
+    query.addBindValue(name);
+    query.addBindValue(description);
+    query.addBindValue(alias);
+    query.addBindValue(reference);
+    query.addBindValue(negative);
+    query.addBindValue(timeTag ? 1 : 0);
+    query.addBindValue(privateInfo);
+
+    if (!query.exec()) {
+        QString err = query.lastError().text();
+        qWarning() << "Save rcd_point failed:" << err
+                   << "projectId=" << projectId << "pointNo=" << pointNo;
+        return -1;
+    }
+    return query.lastInsertId().toInt();
+}
+
+
+QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
+{
+    QVector<RcdPointRecord> result;
+    QSqlQuery query(m_db);
+    query.prepare(
+        "SELECT id, project_id, point_no, point_type, name, description,"
+        "  alias, reference, negative, time_tag, private_info, remark"
+        " FROM rcd_point WHERE project_id = ? ORDER BY point_no"
+    );
+    query.addBindValue(projectId);
+    if (query.exec())
+        while (query.next()) {
+            RcdPointRecord r;
+            r.id          = query.value(0).toInt();
+            r.projectId   = query.value(1).toInt();
+            r.pointNo     = query.value(2).toInt();
+            r.pointType   = query.value(3).toInt();
+            r.name        = query.value(4).toString();
+            r.description = query.value(5).toString();
+            r.alias       = query.value(6).toString();
+            r.reference   = query.value(7).toString();
+            r.negative    = query.value(8).toInt();
+            r.timeTag     = query.value(9).toInt() != 0;
+            r.privateInfo = query.value(10).toString();
+            r.remark      = query.value(11).toString();
+            result.append(r);
+        }
+    return result;
+}
+
+
+QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints()
+{
+    QVector<RcdPointRecord> result;
+    QSqlQuery query(m_db);
+    query.exec(
+        "SELECT id, project_id, point_no, point_type, name, description,"
+        "  alias, reference, negative, time_tag, private_info, remark"
+        " FROM rcd_point ORDER BY point_no"
+    );
+
+    while (query.next()) {
+        RcdPointRecord r;
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.pointNo     = query.value(2).toInt();
+        r.pointType   = query.value(3).toInt();
+        r.name        = query.value(4).toString();
+        r.description = query.value(5).toString();
+        r.alias       = query.value(6).toString();
+        r.reference   = query.value(7).toString();
+        r.negative    = query.value(8).toInt();
+        r.timeTag     = query.value(9).toInt() != 0;
+        r.privateInfo = query.value(10).toString();
+        r.remark      = query.value(11).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+
+RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo)
+{
+    RcdPointRecord r;
+    QSqlQuery query(m_db);
+    query.prepare(
+        "SELECT id, project_id, point_no, point_type, name, description,"
+        "  alias, reference, negative, time_tag, private_info, remark"
+        " FROM rcd_point WHERE project_id = ? AND point_no = ?"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(pointNo);
+
+    if (query.exec() && query.next()) {
+        r.id          = query.value(0).toInt();
+        r.projectId   = query.value(1).toInt();
+        r.pointNo     = query.value(2).toInt();
+        r.pointType   = query.value(3).toInt();
+        r.name        = query.value(4).toString();
+        r.description = query.value(5).toString();
+        r.alias       = query.value(6).toString();
+        r.reference   = query.value(7).toString();
+        r.negative    = query.value(8).toInt();
+        r.timeTag     = query.value(9).toInt() != 0;
+        r.privateInfo = query.value(10).toString();
+        r.remark      = query.value(11).toString();
+    }
+    return r;
+}
+
+
+void PointTableStore::deleteRcdPoints(int /*projectId*/)
+{
+    QSqlQuery q(m_db);
+    q.exec("DELETE FROM rcd_point");
+    q.exec("DELETE FROM sqlite_sequence WHERE name='rcd_point'");
+}
+
+// ====================================================================
+// Master Point CRUD
+// ====================================================================
+
+
+int PointTableStore::saveMasterPoint(int projectId,
+                                int masterPointNo, const QString &name,
+                                const QString &description, int pointType,
+                                int ioa, int asdu)
+{
+    QSqlQuery query(m_db);
+    query.prepare(
+        "INSERT INTO master_point "
+        "  (project_id, master_point_no, name, description, point_type, ioa, asdu)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(masterPointNo);
+    query.addBindValue(name);
+    query.addBindValue(description);
+    query.addBindValue(pointType);
+    query.addBindValue(ioa);
+    query.addBindValue(asdu);
+
+    if (!query.exec()) {
+        qWarning() << "Save master_point failed:" << query.lastError().text();
+        return -1;
+    }
+    return query.lastInsertId().toInt();
+}
+
+
+QVector<MasterPointRecord> PointTableStore::loadMasterPoints(int /*projectId*/)
+{
+    QVector<MasterPointRecord> result;
+    QSqlQuery query(m_db);
+    query.exec(
+        "SELECT id, project_id, master_point_no, name, description,"
+        "  point_type, ioa, asdu, remark"
+        " FROM master_point ORDER BY master_point_no"
+    );
+
+    while (query.next()) {
+        MasterPointRecord r;
+        r.id            = query.value(0).toInt();
+        r.projectId     = query.value(1).toInt();
+        r.masterPointNo = query.value(2).toInt();
+        r.name          = query.value(3).toString();
+        r.description   = query.value(4).toString();
+        r.pointType     = query.value(5).toInt();
+        r.ioa           = query.value(6).toInt();
+        r.asdu          = query.value(7).toInt();
+        r.remark        = query.value(8).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+
+QVector<MasterPointRecord> PointTableStore::loadAllMasterPoints()
+{
+    QVector<MasterPointRecord> result;
+    QSqlQuery query(m_db);
+    query.exec(
+        "SELECT id, project_id, master_point_no, name, description,"
+        "  point_type, ioa, asdu, remark"
+        " FROM master_point ORDER BY master_point_no"
+    );
+
+    while (query.next()) {
+        MasterPointRecord r;
+        r.id            = query.value(0).toInt();
+        r.projectId     = query.value(1).toInt();
+        r.masterPointNo = query.value(2).toInt();
+        r.name          = query.value(3).toString();
+        r.description   = query.value(4).toString();
+        r.pointType     = query.value(5).toInt();
+        r.ioa           = query.value(6).toInt();
+        r.asdu          = query.value(7).toInt();
+        r.remark        = query.value(8).toString();
+        result.append(r);
+    }
+    return result;
+}
+
+
+MasterPointRecord PointTableStore::loadMasterPointByIoa(int projectId, int ioa)
+{
+    MasterPointRecord r;
+    QSqlQuery query(m_db);
+    query.prepare(
+        "SELECT id, project_id, master_point_no, name, description,"
+        "  point_type, ioa, asdu, remark"
+        " FROM master_point WHERE project_id = ? AND ioa = ?"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(ioa);
+
+    if (query.exec() && query.next()) {
+        r.id            = query.value(0).toInt();
+        r.projectId     = query.value(1).toInt();
+        r.masterPointNo = query.value(2).toInt();
+        r.name          = query.value(3).toString();
+        r.description   = query.value(4).toString();
+        r.pointType     = query.value(5).toInt();
+        r.ioa           = query.value(6).toInt();
+        r.asdu          = query.value(7).toInt();
+        r.remark        = query.value(8).toString();
+    }
+    return r;
+}
+
+
+void PointTableStore::deleteMasterPoints(int /*projectId*/)
+{
+    QSqlQuery q(m_db);
+    q.exec("DELETE FROM master_point");
+    q.exec("DELETE FROM sqlite_sequence WHERE name='master_point'");
+}
+
+// ====================================================================
+// CIME Records CRUD
+// ====================================================================
+
+
+int PointTableStore::saveCimeRecord(const QString &cimeType, const QString &mrid,
+                               const QString &name, const QString &pathName,
+                               const QString &substationId, const QString &voltageLevelId,
+                               const QString &bayId, const QString &fileMd5)
+{
+    QSqlQuery query(m_db);
+    query.prepare(
+        "INSERT OR REPLACE INTO cime_records "
+        "  (cime_type, mrid, name, path_name, substation_id, voltage_level_id,"
+        "   bay_id, file_md5, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+    );
+    query.addBindValue(cimeType);
+    query.addBindValue(mrid);
+    query.addBindValue(name);
+    query.addBindValue(pathName);
+    query.addBindValue(substationId);
+    query.addBindValue(voltageLevelId);
+    query.addBindValue(bayId);
+    query.addBindValue(fileMd5);
+
+    if (!query.exec()) {
+        qWarning() << "Save cime_record failed:" << query.lastError().text();
+        return -1;
+    }
+    return query.lastInsertId().toInt();
+}
+
+
+QVector<CimeRecord> PointTableStore::loadCimeRecords(const QString &fileMd5)
+{
+    QVector<CimeRecord> result;
+    QSqlQuery query(m_db);
+    QString sql = "SELECT id, cime_type, mrid, name, path_name, substation_id,"
+                  "  voltage_level_id, bay_id, p_measure, q_measure, i_measure,"
+                  "  file_md5, updated_at FROM cime_records";
+    if (!fileMd5.isEmpty())
+        sql += " WHERE file_md5 = ?";
+    sql += " ORDER BY name";
+
+    query.prepare(sql);
+    if (!fileMd5.isEmpty())
+        query.addBindValue(fileMd5);
+    if (query.exec())
+        while (query.next()) {
+            CimeRecord r;
+            r.id              = query.value(0).toInt();
+            r.cimeType        = query.value(1).toString();
+            r.mrid            = query.value(2).toString();
+            r.name            = query.value(3).toString();
+            r.pathName        = query.value(4).toString();
+            r.substationId    = query.value(5).toString();
+            r.voltageLevelId  = query.value(6).toString();
+            r.bayId           = query.value(7).toString();
+            r.pMeasure        = query.value(8).toDouble();
+            r.qMeasure        = query.value(9).toDouble();
+            r.iMeasure        = query.value(10).toDouble();
+            r.fileMd5         = query.value(11).toString();
+            r.updatedAt       = query.value(12).toString();
+            result.append(r);
+        }
+    return result;
+}
+
+// ====================================================================
+// Point Mapping CRUD
+// ====================================================================
+
+// 清空本表族数据
+void PointTableStore::clearAll()
+{
+    QSqlQuery q(m_db);
+    q.exec("DELETE FROM rcd_point");
+    q.exec("DELETE FROM master_point");
+    q.exec("DELETE FROM cime_records");
+}
