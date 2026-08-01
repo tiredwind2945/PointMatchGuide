@@ -28,6 +28,7 @@ public:
     void shutdown();                 // 停服务、清点表与下拉（关闭工程时调用）
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
     void setScdFile(const QString &path); // 同步当前 SCD 文件路径（供状态栏显示）
+    bool isServerRunning() const;    // 供"模拟值"列编辑委托判断
 
 private slots:
     void onStart();

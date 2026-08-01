@@ -251,7 +251,7 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         m_client->sendSetpointCommand(static_cast<quint16>(ioa), value, preset);
         appendEvent(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
     } else {
-        // 控分/控合：读取单选按钮，默认控分（与 DCS=0 一致）
+        // 控分/控合：读取单选按钮，未选定时默认控分
         const bool close = ui->rdo_simu104_control_close->isChecked();
         if (preset)
             m_client->sendRemoteSelect(static_cast<quint16>(ioa), close);

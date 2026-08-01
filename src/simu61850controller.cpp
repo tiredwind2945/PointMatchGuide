@@ -21,6 +21,29 @@
 #include <QRandomGenerator>
 #include <QtMath>
 #include <QFileInfo>
+#include <QStyledItemDelegate>
+#include <QStyleOptionViewItem>
+#include <QIntValidator>
+#include <QDoubleValidator>
+
+// 控制"模拟值"列可编辑性：服务未运行时禁止编辑，与双击/右键的操作约束保持一致
+class SimValueEditDelegate : public QStyledItemDelegate
+{
+public:
+    explicit SimValueEditDelegate(Simu61850Controller *ctrl, QObject *parent = nullptr)
+        : QStyledItemDelegate(parent), m_ctrl(ctrl) {}
+
+    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
+                          const QModelIndex &index) const override
+    {
+        if (!m_ctrl->isServerRunning())
+            return nullptr;   // 服务未运行：禁止编辑模拟值
+        return QStyledItemDelegate::createEditor(parent, option, index);
+    }
+
+private:
+    Simu61850Controller *m_ctrl;
+};
 
 Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
@@ -81,11 +104,25 @@ void Simu61850Controller::init()
     ui->cmb_61850_type->addItems({"全部", "遥信", "遥测"});
     ui->cmb_61850_fc->addItem("全部");
 
-    // Splitter 拉伸比
+    // Splitter 拉伸比与初始大小
     ui->spl_61850_main->setStretchFactor(0, 1);
     ui->spl_61850_main->setStretchFactor(1, 3);
+    ui->spl_61850_main->setSizes(QList<int>() << 220 << 600);
     ui->spl_61850_bottom->setStretchFactor(0, 1);
     ui->spl_61850_bottom->setStretchFactor(1, 2);
+    ui->spl_61850_bottom->setSizes(QList<int>() << 500 << 400);
+
+    // 模拟值列：服务运行时才可编辑（与双击/右键操作约束统一）
+    ui->tbv_61850->setItemDelegateForColumn(Simu61850Model::ColSimValue,
+                                            new SimValueEditDelegate(this, ui->tbv_61850));
+
+    // 自动模拟参数输入校验
+    QIntValidator *periodValidator = new QIntValidator(1, 60000, this);
+    ui->le_61850_period->setValidator(periodValidator);
+    QDoubleValidator *dblValidator = new QDoubleValidator(-1e9, 1e9, 4, this);
+    ui->le_61850_step->setValidator(dblValidator);
+    ui->le_61850_min->setValidator(dblValidator);
+    ui->le_61850_max->setValidator(dblValidator);
 
     // ===== 信号连接 =====
     connect(ui->btn_61850_start, &QPushButton::clicked, this, &Simu61850Controller::onStart);
@@ -150,6 +187,9 @@ void Simu61850Controller::init()
 
     // ===== 刷新 61850 IP 标签 =====
     refreshIpLabels();
+
+    // 初始化操作按钮可用状态（服务初始为停止）
+    onServerStateChanged(m_server->state());
 }
 
 void Simu61850Controller::setScdFile(const QString &path)
@@ -257,6 +297,11 @@ void Simu61850Controller::updateStatsBar()
         .arg(m_server->reportCount())
         .arg(m_server->gooseCount());
     lbl->setText(stats);
+}
+
+bool Simu61850Controller::isServerRunning() const
+{
+    return m_server && m_server->isRunning();
 }
 
 void Simu61850Controller::populateIedTree()
@@ -386,6 +431,11 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
 void Simu61850Controller::onTableContextMenu(const QPoint &pos)
 {
     if (!m_model) return;
+    // 与双击一致：修改点数据需服务运行
+    if (!m_server || !m_server->isRunning()) {
+        QMessageBox::information(m_window, "61850模拟", "请先启动61850服务！");
+        return;
+    }
 
     QModelIndex index = ui->tbv_61850->indexAt(pos);
     if (!index.isValid()) return;
@@ -470,6 +520,14 @@ void Simu61850Controller::onServerStateChanged(Iec61850Server::ServerState state
     Q_UNUSED(state);
     updateStatusBar();
     updateStatsBar();
+
+    // 操作按钮随服务状态联动
+    const bool running  = m_server && m_server->isRunning();
+    const bool starting = m_server && m_server->state() == Iec61850Server::Starting;
+    if (ui->btn_61850_start)      ui->btn_61850_start->setEnabled(!running && !starting);
+    if (ui->btn_61850_stop)       ui->btn_61850_stop->setEnabled(running || starting);
+    if (ui->btn_61850_send_all)   ui->btn_61850_send_all->setEnabled(running);
+    if (ui->btn_61850_auto_start) ui->btn_61850_auto_start->setEnabled(running);
 }
 
 void Simu61850Controller::onClientConnected(const QString &ip)
@@ -522,7 +580,10 @@ void Simu61850Controller::onAutoStart()
     bool autoMode = (rbPeriodic && rbPeriodic->isChecked()) ||
                     (rbRandom && rbRandom->isChecked()) ||
                     (rbSine && rbSine->isChecked());
-    if (!autoMode) return;
+    if (!autoMode) {
+        QMessageBox::information(m_window, "自动模拟", "请先选择自动模拟模式（周期/随机/正弦）！");
+        return;
+    }
 
     // 获取当前选中的行
     auto *tableView = ui->tbv_61850;

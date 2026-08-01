@@ -183,8 +183,8 @@ void Iec104Client::sendRemoteSelect(quint16 ioa, bool close, quint8 asdu)
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
-    // SCO: DCS(bit3-4: 0=控分 1=控合) | S/E(bit0: 1=选择)
-    a.append(char(((close ? 1 : 0) << 3) | 0x01));
+    // SCO: DCS(bit4-5: 1=分 2=合) | S/E(bit0: 1=选择)
+    a.append(char(((close ? 2 : 1) << 4) | 0x01));
     sendIFrame(a);
     emit eventOccurred(QString("发送遥控选择 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
 }
@@ -200,8 +200,8 @@ void Iec104Client::sendRemoteExecute(quint16 ioa, bool close, quint8 asdu)
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
-    // SCO: DCS(bit3-4: 0=控分 1=控合) | S/E(bit0: 0=执行)
-    a.append(char(((close ? 1 : 0) << 3) | 0x00));
+    // SCO: DCS(bit4-5: 1=分 2=合) | S/E(bit0: 0=执行)
+    a.append(char(((close ? 2 : 1) << 4) | 0x00));
     sendIFrame(a);
     emit eventOccurred(QString("发送遥控执行 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
 }
@@ -223,8 +223,8 @@ void Iec104Client::sendSetpointCommand(quint16 ioa, float value, bool select, qu
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
-    // SEP: bit6 = S/E（1=选择/预置，0=执行），bit0-5 = 限定符(0)
-    a.append(char(select ? 0x40 : 0x00));
+    // SEP: bit0 = S/E（1=选择/预置，0=执行），bit1-7 = 限定符(0)
+    a.append(char(select ? 0x01 : 0x00));
 
     // IEEE 754 32-bit float (小端序)
     quint32 raw;
@@ -432,7 +432,7 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
 
     int objCount  = vsq & 0x7F;        // 低 7 位：对象数量
     bool seqMode  = (vsq & 0x80) != 0; // 最高位：SQ（连续/单个）
-    int dataPos   = 5;                 // 数据起始位置（跳过 TI+VSQ+COT(2)+ADDR(2)）
+    int dataPos   = 6;                 // 数据起始位置（跳过 TI+VSQ+COT(2)+CA(2)，标准 ASDU 头为 6 字节）
 
     // IOA 读取辅助：3 字节（24位），返回 quint32
     auto readIoa = [&]() -> quint32 {
