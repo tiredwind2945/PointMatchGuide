@@ -63,13 +63,10 @@ private:
     void handleMmsAssociate(QTcpSocket *client, const QByteArray &pdu);
     void handleMmsRead(QTcpSocket *client, const QByteArray &pdu, int invokeId);
     void handleMmsWrite(QTcpSocket *client, const QByteArray &pdu, int invokeId);
-    void sendMmsResponse(QTcpSocket *client, quint32 invokeId, const QByteArray &payload);
     void sendReport(const QString &ied, const QString &ref,
                     const QVariant &value, quint8 quality);
 
     // 简化的 BER 编解码
-    QByteArray berEncodeObjectHandle(const QString &domain, const QString &name);
-    QByteArray berEncodeData(const QVariant &value);
     QByteArray berEncodeVisibleString(const QString &s);
     QByteArray berEncodeUnsigned(int val);
     QByteArray berEncodeInteger(int val);

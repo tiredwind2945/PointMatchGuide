@@ -180,6 +180,28 @@ void Simu61850Model::toggleYX(int row)
     emit pointChanged(pt.iedName, pt.reference, newVal, 0);
 }
 
+void Simu61850Model::setYXValue(int row, bool value)
+{
+    if (row < 0 || row >= m_points.size()) return;
+    Simu61850Point &pt = m_points[row];
+    if (pt.pointType != 1) return;
+
+    if (pt.currentValue.toBool() == value)
+        return;   // 值未变化，不触发 Report
+
+    pt.currentValue = value;
+    pt.quality = 0;
+    pt.updateTime = QDateTime::currentDateTime();
+
+    QModelIndex idx = index(row, ColValue);
+    emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+    QModelIndex timeIdx = index(row, ColTime);
+    emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+    emit pointChanged(pt.iedName, pt.reference, value, 0);
+}
+
 void Simu61850Model::setYCSimValue(int row, double value)
 {
     if (row < 0 || row >= m_points.size()) return;

@@ -73,8 +73,9 @@ void Iec104Client::sendGeneralInterrogation(quint8 asdu)
     a.append(char(C_IC_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_ACT));             // COT: 激活
+    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(asdu));                // 公共地址低
     a.append(char(0));                   // 公共地址高
-    a.append(char(asdu));                // 公共地址低 (ASDU)
     a.append(char(0));                   // IOA 低
     a.append(char(0));                   // IOA 中
     a.append(char(0));                   // IOA 高
@@ -92,8 +93,9 @@ void Iec104Client::sendClockSync(quint8 asdu)
     a.append(char(C_CS_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_ACT));             // COT
-    a.append(char(0));
-    a.append(char(asdu));
+    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(asdu));                // 公共地址低
+    a.append(char(0));                   // 公共地址高
     a.append(char(0));                   // IOA = 0
     a.append(char(0));
     a.append(char(0));
@@ -134,8 +136,9 @@ void Iec104Client::sendYX(quint16 ioa, bool on, quint8 asdu)
     a.append(char(M_SP_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_SPONT));           // COT: 自发
-    a.append(char(0));
-    a.append(char(asdu));
+    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(asdu));                // 公共地址低
+    a.append(char(0));                   // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
@@ -152,8 +155,9 @@ void Iec104Client::sendYC(quint16 ioa, float value, quint8 asdu)
     a.append(char(M_ME_NC_1));           // TI: 短浮点遥测
     a.append(char(1));                   // VSQ
     a.append(char(COT_SPONT));           // COT: 自发
-    a.append(char(0));
-    a.append(char(asdu));
+    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(asdu));                // 公共地址低
+    a.append(char(0));                   // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
@@ -178,8 +182,9 @@ void Iec104Client::sendRemoteSelect(quint16 ioa, bool close, quint8 asdu)
     a.append(char(C_SC_NA_1));
     a.append(char(1));
     a.append(char(COT_ACT));
-    a.append(char(0));
-    a.append(char(asdu));
+    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(asdu));                // 公共地址低
+    a.append(char(0));                   // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
@@ -195,8 +200,9 @@ void Iec104Client::sendRemoteExecute(quint16 ioa, bool close, quint8 asdu)
     a.append(char(C_SC_NA_1));
     a.append(char(1));
     a.append(char(COT_ACT));
-    a.append(char(0));
-    a.append(char(asdu));
+    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(asdu));                // 公共地址低
+    a.append(char(0));                   // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
@@ -218,8 +224,9 @@ void Iec104Client::sendSetpointCommand(quint16 ioa, float value, bool select, qu
     a.append(char(C_SE_NC_1));           // TI: 短浮点设定命令
     a.append(char(1));                   // VSQ
     a.append(char(COT_ACT));             // COT: 激活
-    a.append(char(0));
-    a.append(char(asdu));
+    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(asdu));                // 公共地址低
+    a.append(char(0));                   // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
@@ -575,6 +582,11 @@ void Iec104Client::sendSFrame()
 
 QByteArray Iec104Client::buildApdu(const QByteArray &asdu)
 {
+    // APDU 头（6 字节）：
+    //   [0]   0x68 起始符
+    //   [1]   APDU 长度（= 控制域4字节 + ASDU）
+    //   [2-3] 发送序号（I 帧，低字节在前）
+    //   [4-5] 接收序号（低字节在前）
     QByteArray apdu;
     apdu.append(char(0x68));
     apdu.append(char(asdu.size() + 4));

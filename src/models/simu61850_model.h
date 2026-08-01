@@ -62,6 +62,9 @@ public:
     /// 遥信变位（合↔分）
     void toggleYX(int row);
 
+    /// 设置遥信值（供 MMS Write 落地使用）
+    void setYXValue(int row, bool value);
+
     /// 设置遥测模拟值
     void setYCSimValue(int row, double value);
 
