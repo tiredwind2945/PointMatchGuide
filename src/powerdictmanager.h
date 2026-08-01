@@ -11,7 +11,8 @@ public:
 
     static PowerDictManager& instance();
 
-    void load(const QString& dir);
+    /// 从 Qt 资源（:/dict/*.dict）加载词典，随程序打包、不依赖运行目录
+    void loadFromResources();
 
     bool isDevice(const QString& w) const;
     bool isState(const QString& w) const;

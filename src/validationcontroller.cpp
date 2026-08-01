@@ -540,21 +540,8 @@ void ValidationController::runCoherenceCheck()
         qWarning() << "FlowAlarmDelegate not found";
     }
 
-    // 加载电力词典：部署目录优先（applicationDirPath/dict），兼容开发环境工作目录
-    const QStringList dictCandidates = {
-        QCoreApplication::applicationDirPath() + "/dict",
-        QDir::currentPath() + "/dict",
-    };
-    bool dictLoaded = false;
-    for (const auto &dir : dictCandidates) {
-        if (QDir(dir).exists()) {
-            PowerDictManager::instance().load(dir);
-            dictLoaded = true;
-            break;
-        }
-    }
-    if (!dictLoaded)
-        qWarning() << "电力词典目录未找到，点名校验将降级运行";
+    // 电力词典已打入 Qt 资源（:/dict），随程序打包，不依赖运行目录
+    PowerDictManager::instance().loadFromResources();
     PowerPointEnginePro::init();
 
     int passCount = 0, failCount = 0;

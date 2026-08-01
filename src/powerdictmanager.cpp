@@ -8,13 +8,13 @@ PowerDictManager& PowerDictManager::instance()
     return inst;
 }
 
-void PowerDictManager::load(const QString& dir)
+void PowerDictManager::loadFromResources()
 {
-    loadSet(dir + "/device.dict", deviceSet);
-    loadSet(dir + "/state.dict", stateSet);
-    loadSet(dir + "/phase.dict", phaseSet);
-    loadSet(dir + "/measure.dict", measureSet);
-    loadSynonym(dir + "/synonym.dict");
+    loadSet(":/dict/device.dict", deviceSet);
+    loadSet(":/dict/state.dict", stateSet);
+    loadSet(":/dict/phase.dict", phaseSet);
+    loadSet(":/dict/measure.dict", measureSet);
+    loadSynonym(":/dict/synonym.dict");
 }
 
 void PowerDictManager::loadSet(const QString& file,QSet<QString>& set)
@@ -23,6 +23,7 @@ void PowerDictManager::loadSet(const QString& file,QSet<QString>& set)
     if(!f.open(QIODevice::ReadOnly)) return;
 
     QTextStream in(&f);
+    in.setCodec("UTF-8");   // 词典文件固定 UTF-8，避免随系统区域码误读
     while(!in.atEnd())
     {
         QString line = in.readLine().trimmed();
@@ -37,6 +38,7 @@ void PowerDictManager::loadSynonym(const QString& file)
     if(!f.open(QIODevice::ReadOnly)) return;
 
     QTextStream in(&f);
+    in.setCodec("UTF-8");   // 词典文件固定 UTF-8，避免随系统区域码误读
     while(!in.atEnd())
     {
         QString line = in.readLine().trimmed();
