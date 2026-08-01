@@ -39,6 +39,10 @@ find_package(Qt5 REQUIRED COMPONENTS
 set(SRC_FILES
     main.cpp
     mainwindow.cpp
+    importcontroller.cpp
+    validationcontroller.cpp
+    networkconfigcontroller.cpp
+    channelconfigcontroller.cpp
     simu104controller.cpp
     simu61850controller.cpp
     page_importscd.cpp

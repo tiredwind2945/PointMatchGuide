@@ -1,0 +1,63 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QList>
+#include <QVector>
+
+QT_BEGIN_NAMESPACE
+namespace Ui { class MainWindow; }
+QT_END_NAMESPACE
+
+class QProgressDialog;
+class QStandardItem;
+class QThread;
+class MainWindow;
+struct IEDInfo;
+struct ScdValidationItem;
+
+/// 数据导入控制器（页面1）
+///
+/// 职责：管理 SCD/RCD/CIME/主站点表的导入流程与 SCD 后台解析线程，
+///       文件复制入库、IED 选择与写库由本类统一编排。
+///       与 MainWindow 通过 getter/setter 交换工程状态，不持有业务层单例以外依赖。
+class ImportController : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ImportController(Ui::MainWindow *ui, MainWindow *window);
+
+    /// 绑定页面1 的导入按钮（initPage1 调用）
+    void init();
+
+    /// 异步解析 SCD 文件并写入 IED/Point 表（工作线程中执行）
+    void startScdImport(const QString &filePath);
+
+    /// 清空本次 SCD 导入的暂存数据
+    void cleanupScdImport();
+
+signals:
+    /// SCD 导入流程结束（成功或失败），主窗口据此刷新 61850 模拟与通道配置
+    void scdImportFinished(bool ok);
+
+private:
+    /// 用外部查看器打开已导入的文件
+    void openExternalFile(const QString &path, const QString &name);
+
+    /// SCD 解析线程结束后的收尾：选择 IED、写库、刷新界面
+    void onScdImportFinished(bool ok, const QString &err,
+                             const QString &filePath,
+                             QProgressDialog *progress, QThread *thread);
+
+    Ui::MainWindow *ui;
+    MainWindow *m_window;
+
+    // ---- SCD 导入暂存 ----
+    QList<QStandardItem*> m_importedIedItems;
+    QString m_importedSubstationDesc;
+    QStringList m_importedManufacturers;
+    QVector<IEDInfo> m_parsedIedData;
+    QVector<ScdValidationItem> m_importedValidationItems;
+    bool m_scdImportInProgress = false;
+};

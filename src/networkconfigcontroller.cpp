@@ -1,0 +1,975 @@
+#include "networkconfigcontroller.h"
+
+#include "mainwindow.h"
+#include "ui_mainwindow.h"
+#include "include/network_helper.h"
+#include "dbmanager.h"
+
+#include <QComboBox>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QLabel>
+#include <QTimer>
+#include <QTcpSocket>
+#include <QMessageBox>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
+#include <QIntValidator>
+#include <QMenu>
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QRandomGenerator>
+#include <QFile>
+#include <QDebug>
+#include <unistd.h>
+
+NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow *window)
+    : ui(ui)
+    , m_window(window)
+{
+}
+void NetworkConfigController::init()
+{
+    // 异步连接测试 socket（104）
+    m_testSocket = new QTcpSocket(this);
+    m_testTimeoutTimer = new QTimer(this);
+    m_testTimeoutTimer->setSingleShot(true);
+    connect(m_testSocket, &QTcpSocket::connected, this, [this]() {
+        onTestConnected(ui->btn_conntest_104, m_testSocket,
+                        ui->le_104_remote_ip, ui->le_104_remote_port,
+                        &m_104TestPassed, &m_104Connected,
+                        ui->lbl_connstatus_104, m_testTimeoutTimer, "104");
+    });
+    connect(m_testSocket, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError e) {
+        Q_UNUSED(e);
+        onTestError(m_testTimeoutTimer, ui->btn_conntest_104,
+                    &m_104TestPassed, &m_104Connected,
+                    ui->lbl_connstatus_104, m_testSocket, "104");
+    });
+    connect(m_testTimeoutTimer, &QTimer::timeout, this, [this]() {
+        onTestTimeout(m_testSocket, ui->btn_conntest_104,
+                      &m_104TestPassed, &m_104Connected,
+                      ui->lbl_connstatus_104, "104");
+    });
+    ui->le_104_remote_ip->setPlaceholderText("请输入IP地址");
+    ui->le_104_remote_port->setPlaceholderText("请输入端口号");
+    ui->le_104_ip->setPlaceholderText("请输入IP地址");
+    ui->le_104_mask->setPlaceholderText("请输入子网掩码");
+    ui->le_104_gateway->setPlaceholderText("请输入网关");
+    ui->le_104_asdu->setPlaceholderText("请输入ASDU地址");
+    ui->le_104_timeout->setPlaceholderText("请输入超时时间(ms)");
+
+    // 网卡下拉框
+    QRegularExpression ipRegex(
+            "^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+            "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
+    QRegularExpressionValidator *ipValidator = new QRegularExpressionValidator(ipRegex, this);
+    ui->le_104_ip->setValidator(ipValidator);
+    ui->le_104_mask->setValidator(ipValidator);
+    ui->le_104_gateway->setValidator(ipValidator);
+    ui->le_104_remote_ip->setValidator(ipValidator);
+    
+    QIntValidator *portValidator = new QIntValidator(1, 65535, this);
+    ui->le_104_remote_port->setValidator(portValidator);
+
+    QIntValidator *intValidator = new QIntValidator(1, 65535, this);
+    ui->le_104_asdu->setValidator(intValidator);
+    QIntValidator *timeoutValidator = new QIntValidator(100, 60000, this);
+    ui->le_104_timeout->setValidator(timeoutValidator);
+
+    // 监听输入框变化，重置样式
+    auto resetStyle = [](QLineEdit* le) {
+        QObject::connect(le, &QLineEdit::textChanged, [le]() {
+            le->setStyleSheet("");
+        });
+    };
+    QList<QLineEdit*> list_le = {
+        ui->le_104_remote_ip, ui->le_104_remote_port, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+        ui->le_104_asdu, ui->le_104_timeout
+    };
+    for(auto le : list_le) resetStyle(le);
+
+    ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this,
+            [this](const QString &netcard) { on104NetcardChanged(netcard); });
+
+    if (!ui->cmb_104_netcard->currentText().isEmpty())
+        this->on104NetcardChanged(ui->cmb_104_netcard->currentText());
+
+    // === 后台通道：placeholder / 校验 / resetStyle / 网卡联动 / 测试连接 ===
+    ui->le_backend_ip->setPlaceholderText("请输入IP地址");
+    ui->le_backend_mask->setPlaceholderText("请输入子网掩码");
+    ui->le_backend_gateway->setPlaceholderText("请输入网关");
+    ui->le_backend_remoteip->setPlaceholderText("请输入后台IP地址");
+    ui->le_backend_remoteport->setPlaceholderText("端口");
+    ui->le_backend_timeout->setPlaceholderText("超时(秒)");
+
+    ui->le_backend_ip->setValidator(ipValidator);
+    ui->le_backend_mask->setValidator(ipValidator);
+    ui->le_backend_gateway->setValidator(ipValidator);
+    ui->le_backend_remoteip->setValidator(ipValidator);
+
+    ui->le_backend_remoteport->setValidator(portValidator);
+    QIntValidator *timeoutValidatorBackend = new QIntValidator(1, 600, this);
+    ui->le_backend_timeout->setValidator(timeoutValidatorBackend);
+
+    for (auto le : {ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
+                    ui->le_backend_remoteip, ui->le_backend_remoteport, ui->le_backend_timeout})
+        resetStyle(le);
+
+    // 后台网卡下拉 + 联动
+    ui->cmb_backend_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    connect(ui->cmb_backend_netcard, &QComboBox::currentTextChanged, this,
+            [this](const QString &netcard) { onBackendNetcardChanged(netcard); });
+
+    if (!ui->cmb_backend_netcard->currentText().isEmpty())
+        this->onBackendNetcardChanged(ui->cmb_backend_netcard->currentText());
+
+    // 61850 绑定网卡下拉
+    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    connect(ui->cmb_61850_netcard, &QComboBox::currentTextChanged, this,
+            [this](const QString &netcard) { on61850NetcardChanged(netcard); });
+
+    // 61850 本机网络配置
+    ui->le_61850_ip->setPlaceholderText("本机IP地址");
+    ui->le_61850_mask->setPlaceholderText("子网掩码");
+    ui->le_61850_gateway->setPlaceholderText("默认网关");
+    ui->le_61850_ip->setValidator(ipValidator);
+    ui->le_61850_mask->setValidator(ipValidator);
+    ui->le_61850_gateway->setValidator(ipValidator);
+    for (auto le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway}) resetStyle(le);
+    // 61850 远动信息配置
+    ui->le_61850_remote_ip->setPlaceholderText("远动IP地址");
+    ui->le_61850_remote_port->setPlaceholderText("102");
+    ui->le_61850_timeout->setPlaceholderText("超时(ms)");
+    ui->le_61850_remote_ip->setValidator(ipValidator);
+    ui->le_61850_remote_port->setValidator(portValidator);
+    { QIntValidator *v = new QIntValidator(100, 60000, this); ui->le_61850_timeout->setValidator(v); }
+    for (auto le : {ui->le_61850_remote_ip, ui->le_61850_remote_port, ui->le_61850_timeout}) resetStyle(le);
+    // 61850 测试连接
+    m_61850TestSocket = new QTcpSocket(this);
+    m_61850TestTimer  = new QTimer(this);
+    m_61850TestTimer->setSingleShot(true);
+    connect(m_61850TestSocket, &QTcpSocket::connected, this, &NetworkConfigController::onTest61850Connected);
+    connect(m_61850TestSocket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::errorOccurred),
+            this, &NetworkConfigController::onTest61850Error);
+    connect(m_61850TestSocket, &QTcpSocket::readyRead, this, &NetworkConfigController::onTest61850ReadyRead);
+    connect(m_61850TestTimer, &QTimer::timeout, this, &NetworkConfigController::onTest61850Timeout);
+    connect(ui->btn_conntest_61850, &QPushButton::clicked, this, &NetworkConfigController::test61850Connection);
+
+    // 61850 A/B 网切换：交换网卡+本机IP配置并刷新 IED 表 IP 列
+    connect(ui->rdo_netconfig_61850_A, &QRadioButton::toggled, this, [this](bool checked) {
+        if (checked) switchNet61850Network(false);   // 切到 A 网
+    });
+    connect(ui->rdo_netconfig_61850_B, &QRadioButton::toggled, this, [this](bool checked) {
+        if (!checked) return;
+        // B 网依赖双网卡冗余，只有一个网卡时 B 网配置不可用，提示并退回 A 网
+        if (WISCOM::NETWORK::getNetworkCardsWithIp().size() < 2) {
+            QMessageBox::warning(m_window, "B 网配置", "当前仅有一个网卡，B 网配置不可用。");
+            QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
+            ui->rdo_netconfig_61850_A->setChecked(true);
+            return;
+        }
+        switchNet61850Network(true);    // 切到 B 网
+    });
+    // 只有一个网卡时直接置灰 B 网配置入口（启动时网卡列表只获取一次）
+    ui->rdo_netconfig_61850_B->setEnabled(WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2);
+    // IED 表格右键菜单：IP互换 / 复制
+    ui->tableWidget_ied->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->tableWidget_ied, &QTableWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QMenu menu(m_window);
+        QAction *actSwap = menu.addAction("IP互换");
+        QAction *actCopy = menu.addAction("复制");
+        QAction *chosen = menu.exec(ui->tableWidget_ied->viewport()->mapToGlobal(pos));
+        if (chosen == actSwap)
+            swapIedAbIp();
+        else if (chosen == actCopy)
+            copyIedTable();
+    });
+    // 后台测试连接
+    m_backendTestSocket = new QTcpSocket(this);
+    m_backendTestTimer  = new QTimer(this);
+    m_backendTestTimer->setSingleShot(true);
+    connect(m_backendTestSocket, &QTcpSocket::connected, this, [this]() {
+        onTestConnected(ui->btn_conntest_backend, m_backendTestSocket,
+                        ui->le_backend_remoteip, ui->le_backend_remoteport,
+                        &m_backendTestPassed, &m_backendConnected,
+                        ui->lbl_connstatus_backend, m_backendTestTimer, "后台");
+    });
+    connect(m_backendTestSocket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::errorOccurred),
+            this, [this](QAbstractSocket::SocketError e) {
+        Q_UNUSED(e);
+        onTestError(m_backendTestTimer, ui->btn_conntest_backend,
+                    &m_backendTestPassed, &m_backendConnected,
+                    ui->lbl_connstatus_backend, m_backendTestSocket, "后台");
+    });
+    connect(m_backendTestTimer, &QTimer::timeout, this, [this]() {
+        onTestTimeout(m_backendTestSocket, ui->btn_conntest_backend,
+                      &m_backendTestPassed, &m_backendConnected,
+                      ui->lbl_connstatus_backend, "后台");
+    });
+    connect(ui->btn_conntest_backend, &QPushButton::clicked, this, &NetworkConfigController::testBackendConnection);
+
+    // 连接断开时自动更新状态标签
+    auto onDisconnected = [this](QTcpSocket *sock, bool *flag, QLabel *label) {
+        connect(sock, &QTcpSocket::disconnected, this, [this, flag, label]() {
+            *flag = false;
+            updateConnStatus(label, "未连接");
+        });
+    };
+    onDisconnected(m_testSocket, &m_104Connected, ui->lbl_connstatus_104);
+    onDisconnected(m_backendTestSocket, &m_backendConnected, ui->lbl_connstatus_backend);
+    onDisconnected(m_61850TestSocket, &m_61850Connected, ui->lbl_connstatus_61850);
+    // 连接监控定时器：每3秒检查一次 socket 状态，防止信号丢失
+    auto *connMonitor = new QTimer(this);
+    connect(connMonitor, &QTimer::timeout, this, [this]() {
+        struct { bool *flag; QTcpSocket *sock; QLabel *lbl; } watches[] = {
+            {&m_104Connected, m_testSocket, ui->lbl_connstatus_104},
+            {&m_backendConnected, m_backendTestSocket, ui->lbl_connstatus_backend},
+            {&m_61850Connected, m_61850TestSocket, ui->lbl_connstatus_61850}
+        };
+        for (auto &w : watches) {
+            if (*w.flag && w.sock->state() != QAbstractSocket::ConnectedState) {
+                *w.flag = false;
+                updateConnStatus(w.lbl, "未连接");
+            }
+        }
+    });
+    connMonitor->start(3000);
+}
+
+void NetworkConfigController::refreshNetworkStatusWidget(const QString &netcard, bool *connectedFlag, QLabel *statusLabel)
+{
+    QString trimmedNetcard = netcard.trimmed();
+    if (trimmedNetcard.isEmpty()) {
+        if (connectedFlag) *connectedFlag = false;
+        updateConnStatus(statusLabel, "未连接");
+        return;
+    }
+
+    bool isUp = WISCOM::NETWORK::isNetcardUp(trimmedNetcard);
+    if (!isUp) {
+        if (connectedFlag) *connectedFlag = false;
+        updateConnStatus(statusLabel, "网卡未就绪");
+    } else if (!connectedFlag || !*connectedFlag) {
+        updateConnStatus(statusLabel, "网卡就绪");
+    }
+}
+
+void NetworkConfigController::handleNetcardChanged(const QString &netcard, bool hasLocalNetData,
+                                      QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe,
+                                      bool *connectedFlag, QLabel *statusLabel)
+{
+    if (!hasLocalNetData)
+        fillNetcardInfo(netcard, ipLe, maskLe, gwLe);
+    refreshNetworkStatusWidget(netcard, connectedFlag, statusLabel);
+}
+
+QStringList NetworkConfigController::collectCheckedIedIPs()
+{
+    QStringList ips;
+    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+        // 跳过被 A/B 网过滤隐藏的 IED，只收集当前网络的 IP
+        if (ui->tableWidget_ied->isRowHidden(r)) continue;
+        auto *chkItem = ui->tableWidget_ied->item(r, 0);
+        auto *ipItem  = ui->tableWidget_ied->item(r, 2);
+        if (chkItem && chkItem->checkState() == Qt::Checked && ipItem) {
+            QString ip = ipItem->text().trimmed();
+            if (!ip.isEmpty())
+                ips << ip;
+        }
+    }
+    return ips;
+}
+
+void NetworkConfigController::fillNetcardInfo(const QString &netcard, QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe)
+{
+    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (info.valid) {
+        ipLe->setText(info.ip);
+        maskLe->setText(info.netmask);
+        gwLe->setText(info.gateway);
+    } else {
+        ipLe->clear();
+        maskLe->clear();
+        gwLe->clear();
+    }
+}
+
+void NetworkConfigController::selectNetcard(QComboBox *cmb, const QString &netcard)
+{
+    if (netcard.isEmpty())
+        return;
+    QSignalBlocker blocker(cmb);
+    const int idx = cmb->findText(netcard);
+    if (idx >= 0) {
+        cmb->setCurrentIndex(idx);
+    } else {
+        QMessageBox::warning(m_window, "网卡提示",
+            QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
+                .arg(netcard, cmb->currentText()));
+    }
+}
+
+bool NetworkConfigController::has104LocalNetData() const
+{
+    if (!DBManager::instance().isProjectOpen())
+        return false;
+    const int pid = DBManager::instance().currentProjectId();
+    const Channel104Config cfg = DBManager::instance().loadChannel104Config(
+        pid, m_window->current104ChannelIndex() + 1);
+    return !cfg.netcard.isEmpty() || !cfg.ip.isEmpty()
+        || !cfg.mask.isEmpty() || !cfg.gateway.isEmpty();
+}
+
+bool NetworkConfigController::hasBackendLocalNetData() const
+{
+    if (!DBManager::instance().isProjectOpen())
+        return false;
+    const int pid = DBManager::instance().currentProjectId();
+    const ChannelBackendConfig cfg = DBManager::instance().loadChannelBackendConfig(
+        pid, m_window->currentBackendChannelIndex() + 1);
+    return !cfg.netcard.isEmpty() || !cfg.ip.isEmpty()
+        || !cfg.mask.isEmpty() || !cfg.gateway.isEmpty();
+}
+
+bool NetworkConfigController::has61850LocalNetData() const
+{
+    if (!DBManager::instance().isProjectOpen())
+        return false;
+    const int pid = DBManager::instance().currentProjectId();
+    const Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(pid);
+    return !cfg.netcard.isEmpty() || !cfg.localIp.isEmpty()
+        || !cfg.localMask.isEmpty() || !cfg.localGateway.isEmpty()
+        || !cfg.netcardB.isEmpty() || !cfg.localIpB.isEmpty()
+        || !cfg.localMaskB.isEmpty() || !cfg.localGatewayB.isEmpty();
+}
+
+void NetworkConfigController::on104NetcardChanged(const QString &netcard)
+{
+    handleNetcardChanged(netcard, has104LocalNetData(),
+                         ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+                         &m_104Connected, ui->lbl_connstatus_104);
+}
+
+bool NetworkConfigController::startConnectionTest(
+    QLineEdit *ipLe, QLineEdit *portLe, int timeoutMs,
+    QPushButton *btn, QTcpSocket *socket, QTimer *timer,
+    bool *testPassedFlag, QLabel *statusLabel,
+    const QString &title, bool *extraFlag)
+{
+    QString remoteIp = ipLe->text().trimmed();
+    int remotePort = portLe->text().trimmed().toInt();
+    if (remoteIp.isEmpty() || remotePort <= 0) {
+        QMessageBox::warning(m_window, "测试连接", QString("请输入有效的%1IP地址和端口号！").arg(title));
+        return false;
+    }
+    btn->setEnabled(false);
+    *testPassedFlag = false;
+    if (extraFlag) *extraFlag = false;
+    if (socket->state() != QAbstractSocket::UnconnectedState)
+        socket->abort();
+    timer->stop();
+    updateConnStatus(statusLabel, "测试中...");
+    socket->connectToHost(remoteIp, remotePort);
+    timer->start(timeoutMs);
+    return true;
+}
+
+void NetworkConfigController::test104Connection()
+{
+    int timeoutMs = ui->le_104_timeout->text().trimmed().toInt();
+    if (timeoutMs <= 0) timeoutMs = 3000;
+    startConnectionTest(ui->le_104_remote_ip, ui->le_104_remote_port, timeoutMs,
+        ui->btn_conntest_104, m_testSocket, m_testTimeoutTimer,
+        &m_104TestPassed, ui->lbl_connstatus_104, "远动");
+}
+
+void NetworkConfigController::test61850Connection()
+{
+    int timeoutMs = ui->le_61850_timeout->text().trimmed().toInt();
+    if (timeoutMs <= 0) timeoutMs = 3000;
+    startConnectionTest(ui->le_61850_remote_ip, ui->le_61850_remote_port, timeoutMs,
+        ui->btn_conntest_61850, m_61850TestSocket, m_61850TestTimer,
+        &m_61850TestPassed, ui->lbl_connstatus_61850, "61850", &m_61850TestMmsSent);
+}
+
+void NetworkConfigController::onTest61850Connected()
+{
+    // TCP 已连接，发送 MMS Associate Request 验证 61850 协议
+    // MMS Confirmed Request (0xA0) + invokeId(1) + service(MMS_ASSOCIATE=0x01)
+    QByteArray mmsReq;
+    mmsReq.append(char(0xA0));                          // MMS_CONFIRMED_REQUEST
+    mmsReq.append(char(0x04));                          // BER length
+    mmsReq.append(char(0x02)); mmsReq.append(char(0x01)); mmsReq.append(char(0x01)); // invokeId=1
+    mmsReq.append(char(0x01));                          // service = MMS_ASSOCIATE
+
+    m_61850TestSocket->write(mmsReq);
+    m_61850TestSocket->flush();
+    m_61850TestMmsSent = true;
+
+    updateConnStatus(ui->lbl_connstatus_61850, "MMS 验证中...");
+}
+
+void NetworkConfigController::onTest61850ReadyRead()
+{
+    if (!m_61850TestMmsSent) return;
+    m_61850TestMmsSent = false;
+    m_61850TestTimer->stop();
+
+    QByteArray resp = m_61850TestSocket->readAll();
+
+    // 期望 MMS Confirmed Response (0xA1) + 至少2字节内容(结果+上下文ID)
+    if (resp.size() >= 3 && static_cast<quint8>(resp.at(0)) == 0xA1) {
+        // 标记测试已通过，防止后续 errorOccurred 误弹失败弹窗
+        m_61850TestPassed = true;
+        ui->btn_conntest_61850->setEnabled(true);
+
+        QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
+        int remotePort = ui->le_61850_remote_port->text().trimmed().toInt();
+        QMessageBox::information(m_window, "测试连接",
+            QString("61850 协议连接测试成功！\n目标地址: %1:%2\nMMS 关联已建立。")
+                .arg(remoteIp).arg(remotePort));
+
+        // 标记连接成功，短暂显示"已连接"后断开
+        m_61850Connected = true;
+        updateConnStatus(ui->lbl_connstatus_61850, "已连接");
+        m_61850TestSocket->disconnectFromHost();
+    } else {
+        // TCP 能连但 MMS 协议不匹配
+        m_61850TestSocket->abort();
+        m_61850Connected = false;
+        updateConnStatus(ui->lbl_connstatus_61850, "未连接");
+        ui->btn_conntest_61850->setEnabled(true);
+
+        QMessageBox::warning(m_window, "测试连接",
+            "TCP 连接成功，但未收到有效的 MMS 响应。\n请确认目标设备支持 IEC 61850 协议。");
+    }
+}
+
+void NetworkConfigController::onTest61850Error(QAbstractSocket::SocketError error)
+{
+    Q_UNUSED(error);
+    // 与 104/后台 共用通用错误处理（含"测试已通过则忽略"短路）
+    onTestError(m_61850TestTimer, ui->btn_conntest_61850,
+                &m_61850TestPassed, &m_61850Connected,
+                ui->lbl_connstatus_61850, m_61850TestSocket, "61850");
+}
+
+void NetworkConfigController::onTest61850Timeout()
+{
+    // 与 104/后台 共用通用超时处理（含"测试已通过则忽略"短路）
+    onTestTimeout(m_61850TestSocket, ui->btn_conntest_61850,
+                  &m_61850TestPassed, &m_61850Connected,
+                  ui->lbl_connstatus_61850, "61850");
+}
+
+void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *socket,
+                                  QLineEdit *ipLe, QLineEdit *portLe,
+                                  bool *testPassed, bool *connected,
+                                  QLabel *statusLabel, QTimer *timer,
+                                  const QString &name)
+{
+    timer->stop();
+    *testPassed = true;
+    btn->setEnabled(true);
+    QString remoteIp = ipLe->text().trimmed();
+    int remotePort = portLe->text().trimmed().toInt();
+    QMessageBox::information(m_window, "测试连接",
+        QString("%1连接测试成功！\n目标地址: %2:%3").arg(name, remoteIp).arg(remotePort));
+    *connected = true;
+    updateConnStatus(statusLabel, "已连接");
+    socket->disconnectFromHost();
+}
+
+void NetworkConfigController::onTestError(QTimer *timer, QPushButton *btn,
+                              bool *testPassed, bool *connected,
+                              QLabel *statusLabel, QTcpSocket *socket,
+                              const QString &name)
+{
+    timer->stop();
+    if (*testPassed) return;
+    *connected = false;
+    updateConnStatus(statusLabel, "未连接");
+    btn->setEnabled(true);
+    QMessageBox::critical(m_window, "测试连接",
+        QString("%1连接测试失败！\n原因: %2").arg(name).arg(socket->errorString()));
+}
+
+void NetworkConfigController::onTestTimeout(QTcpSocket *socket, QPushButton *btn,
+                                bool *testPassed, bool *connected,
+                                QLabel *statusLabel, const QString &name)
+{
+    socket->abort();
+    *connected = false;
+    if (*testPassed) return;
+    updateConnStatus(statusLabel, "未连接");
+    btn->setEnabled(true);
+    QMessageBox::critical(m_window, "测试连接", QString("%1连接测试超时！").arg(name));
+}
+
+void NetworkConfigController::onBackendNetcardChanged(const QString &netcard)
+{
+    handleNetcardChanged(netcard, hasBackendLocalNetData(),
+                         ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
+                         &m_backendConnected, ui->lbl_connstatus_backend);
+}
+
+void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
+{
+    handleNetcardChanged(netcard, has61850LocalNetData(),
+                         ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
+                         &m_61850Connected, ui->lbl_connstatus_61850);
+}
+
+void NetworkConfigController::testBackendConnection()
+{
+    int timeoutSec = ui->le_backend_timeout->text().trimmed().toInt();
+    if (timeoutSec <= 0) timeoutSec = 10;
+    startConnectionTest(ui->le_backend_remoteip, ui->le_backend_remoteport, timeoutSec * 1000,
+        ui->btn_conntest_backend, m_backendTestSocket, m_backendTestTimer,
+        &m_backendTestPassed, ui->lbl_connstatus_backend, "后台");
+}
+
+void NetworkConfigController::updateConnStatus(QLabel *label, const QString &status)
+{
+    if (!label) return;
+    label->setText(status);
+    if (status == "已连接")
+        label->setStyleSheet("color: green; font-weight: bold;");
+    else if (status == "未连接")
+        label->setStyleSheet("color: red;");
+    else
+        label->setStyleSheet("color: orange;");
+}
+
+void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
+{
+    QString netcard = args.netcardCmb->currentText();
+    QString ip   = args.ipLe->text().trimmed();
+    QString mask = args.maskLe->text().trimmed();
+    QString gw   = args.gatewayLe->text().trimmed();
+
+    if (netcard.isEmpty()) {
+        QMessageBox::warning(m_window, args.tag, "请选择要设置的网卡！");
+        return;
+    }
+    auto markRed = [](QLineEdit *le) { le->setStyleSheet("border: 1px solid red;"); };
+    QString ipLabel = args.label.isEmpty() ? "IP地址" : args.label + "IP地址";
+
+    if (ip.isEmpty() || !args.ipLe->hasAcceptableInput())   { markRed(args.ipLe);   QMessageBox::warning(m_window, args.tag, ipLabel + "不合法！"); return; }
+    if (mask.isEmpty() || !args.maskLe->hasAcceptableInput()) { markRed(args.maskLe); QMessageBox::warning(m_window, args.tag, "子网掩码不合法！"); return; }
+    if (!gw.isEmpty() && !args.gatewayLe->hasAcceptableInput()) { markRed(args.gatewayLe); QMessageBox::warning(m_window, args.tag, "网关地址不合法！"); return; }
+
+    // 检测当前 IP 是否已匹配
+    WISCOM::NETWORK::NetcardInfo curInfo = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (curInfo.valid && curInfo.ip == ip && curInfo.netmask == mask && curInfo.gateway == gw) {
+        if (args.connectedFlag) *args.connectedFlag = false;
+        args.onStatusUpdate("网卡就绪");
+        QMessageBox::information(m_window, args.tag, "网卡 IP 已匹配，无需重复设置。");
+        return;
+    }
+
+    QString msg = QString("确定要设置网卡 %1 的网络信息吗？\n\nIP地址: %2\n子网掩码: %3").arg(netcard, ip, mask);
+    if (!gw.isEmpty()) msg += "\n网关: " + gw;
+    if (QMessageBox::question(m_window, args.tag, msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+        return;
+
+    WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+
+    if (geteuid() != 0) {
+        if (os.id != "kylin" && os.id != "kylin-v10" && os.id != "ubuntu" && os.id != "linx") {
+            QMessageBox::warning(m_window, args.tag,
+                QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
+            return;
+        }
+
+        QJsonObject obj;
+        obj["netcard"] = netcard;
+        obj["ip"]      = ip;
+        obj["mask"]    = mask;
+        obj["gateway"] = gw;
+        obj["osId"]    = os.id;
+        if (args.extraJson) args.extraJson(obj);
+
+        QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                          + "/" + args.tmpFilePrefix + "_"
+                          + QString::number(QRandomGenerator::global()->generate64(), 16)
+                          + ".json";
+        QFile f(tmpFile);
+        if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(obj).toJson()); f.close(); }
+
+        QString appPath = QCoreApplication::applicationFilePath();
+        if (!QProcess::startDetached("pkexec", {appPath, args.pkexecArg, tmpFile})) {
+            QMessageBox::warning(m_window, args.tag,
+                "无法通过 pkexec 提权，请使用 sudo 运行本程序后重试。");
+            return;
+        }
+        QMessageBox::information(m_window, args.tag,
+            "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
+
+        auto *pollTimer = new QTimer(this);
+        pollTimer->setInterval(500);
+        int elapsed = 0;
+        connect(pollTimer, &QTimer::timeout, this, [this, pollTimer, netcard, ip, args, elapsed]() mutable {
+            elapsed += 500;
+            if (WISCOM::NETWORK::ipExists(netcard, ip)) {
+                pollTimer->stop();
+                pollTimer->deleteLater();
+                QMessageBox::information(m_window, args.tag, "网络设置成功！");
+                args.onSuccess(netcard);
+                if (args.connectedFlag) *args.connectedFlag = false;
+                args.onStatusUpdate("网卡就绪");
+                if (args.onAfterSuccess) args.onAfterSuccess();
+            } else if (elapsed >= args.pollTimeoutMs) {
+                pollTimer->stop();
+                pollTimer->deleteLater();
+                QMessageBox::warning(m_window, args.tag,
+                    "等待超时，网络设置可能未完成。\n请检查认证是否成功，或手动设置网卡。");
+            }
+        });
+        pollTimer->start();
+        return;
+    }
+
+    // root 直接执行
+    auto doSet = [&]() -> bool {
+        if (os.id == "kylin" || os.id == "kylin-v10") {
+            QString err;
+            return WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gw, &err);
+        }
+        if (os.id == "ubuntu") return WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gw);
+        if (os.id == "linx")   return WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gw);
+        return false;
+    };
+
+    if (doSet()) {
+        QMessageBox::information(m_window, args.tag, "网络设置成功！");
+        args.onSuccess(netcard);
+        if (args.connectedFlag) *args.connectedFlag = false;
+        args.onStatusUpdate("网卡就绪");
+        if (args.onAfterSuccess) args.onAfterSuccess();
+    } else {
+        QMessageBox::critical(m_window, args.tag, "网络设置失败！");
+    }
+}
+
+void NetworkConfigController::applyNetConfig104()
+{
+    applyNetConfig({
+        ui->cmb_104_netcard, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+        QString(), "pmg_net104", "--apply-net-104", "设置网络",
+        [this](const QString &netcard) { on104NetcardChanged(netcard); },
+        [this](const QString &s) { updateConnStatus(ui->lbl_connstatus_104, s); },
+        &m_104Connected
+    });
+}
+
+void NetworkConfigController::applyNetConfigBackend()
+{
+    applyNetConfig({
+        ui->cmb_backend_netcard, ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
+        "后台本机", "pmg_netbackend", "--apply-net-backend", "设置网络",
+        [this](const QString &netcard) { onBackendNetcardChanged(netcard); },
+        [this](const QString &s) { updateConnStatus(ui->lbl_connstatus_backend, s); },
+        &m_backendConnected
+    });
+}
+
+void NetworkConfigController::applyNetConfig61850()
+{
+    QString netcard = ui->cmb_61850_netcard->currentText();
+    if (netcard.isEmpty()) {
+        QMessageBox::information(m_window, "61850保存配置", "61850配置已保存。（未选择网卡，跳过网络设置）");
+        return;
+    }
+
+    QString localIp   = ui->le_61850_ip->text().trimmed();
+    QString localMask = ui->le_61850_mask->text().trimmed();
+    QString localGw   = ui->le_61850_gateway->text().trimmed();
+    QStringList iedIPs = collectCheckedIedIPs();
+
+    // 检测当前网卡 IP 是否已匹配
+    WISCOM::NETWORK::NetcardInfo curInfo = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (curInfo.valid && curInfo.ip == localIp && curInfo.netmask == localMask
+        && (localGw.isEmpty() || curInfo.gateway == localGw)) {
+        if (iedIPs.isEmpty()) {
+            QMessageBox::information(m_window, "61850设置网络",
+                "网卡 IP 已匹配，且无选中 IED IP，无需设置。");
+            return;
+        }
+        if (geteuid() == 0) {
+            QString err;
+            if (WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err))
+                QMessageBox::information(m_window, "61850设置网络",
+                    QString("网卡 IP 已匹配，成功绑定 %1 个 IED IP。").arg(iedIPs.size()));
+            else
+                QMessageBox::warning(m_window, "61850设置网络", "IED IP 绑定失败：\n" + err);
+        } else {
+            QJsonObject obj;
+            obj["netcard"] = netcard;
+            obj["osId"]    = WISCOM::NETWORK::getOSInfo().id;
+            QJsonArray arr; for (const auto &ip : iedIPs) arr.append(ip);
+            obj["iedIPs"] = arr;
+            QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                              + "/pmg_net61850_"
+                              + QString::number(QRandomGenerator::global()->generate64(), 16)
+                              + ".json";
+            QFile f(tmpFile);
+            if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(obj).toJson()); f.close(); }
+            QString appPath = QCoreApplication::applicationFilePath();
+            if (!QProcess::startDetached("pkexec", {appPath, "--apply-net-61850", tmpFile}))
+                QMessageBox::warning(m_window, "权限不足", "无法通过 pkexec 提权。");
+            else
+                QMessageBox::information(m_window, "61850设置网络",
+                    QString("网卡 IP 已匹配，即将绑定 %1 个 IED IP，请在认证窗口输入密码。").arg(iedIPs.size()));
+        }
+        return;
+    }
+
+    // IP 不匹配 → 复用 applyNetConfig 设置 IP，成功后绑定 IED
+    applyNetConfig({
+        ui->cmb_61850_netcard, ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
+        "61850", "pmg_net61850", "--apply-net-61850", "61850设置网络",
+        [this](const QString &netcard) { on61850NetcardChanged(netcard); },
+        [this](const QString &s) { updateConnStatus(ui->lbl_connstatus_61850, s); },
+        &m_61850Connected,
+        [iedIPs](QJsonObject &obj) {   // extraJson
+            if (!iedIPs.isEmpty()) {
+                QJsonArray arr; for (const auto &ip : iedIPs) arr.append(ip);
+                obj["iedIPs"] = arr;
+            }
+        },
+        [netcard, iedIPs, this]() {     // onAfterSuccess
+            if (!iedIPs.isEmpty()) {
+                QString err;
+                if (!WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err))
+                    QMessageBox::warning(m_window, "61850设置网络", "IED IP 绑定失败：\n" + err);
+            }
+        },
+        20000                           // pollTimeoutMs
+    });
+}
+
+
+void NetworkConfigController::switchChannel(int id, int *currentIndex, QTcpSocket *socket,
+                                bool *connected, QLabel *statusLabel,
+                                std::function<void(int,int)> saveFn,
+                                std::function<void(int,int)> loadFn,
+                                std::function<void()> clearFn,
+                                QTimer *testTimer,
+                                bool *testPassed,
+                                QPushButton *testBtn)
+{
+    // 取消进行中的连接测试：中止 socket、停止测试定时器并标记本次测试已结束，
+    // 避免 abort 触发的 errorOccurred/超时回调弹出误报的"测试失败/超时"弹窗。
+    if (socket && socket->state() != QAbstractSocket::UnconnectedState) {
+        socket->abort();
+        *connected = false;
+        updateConnStatus(statusLabel, "未连接");
+        if (testTimer) testTimer->stop();
+        if (testPassed) *testPassed = true;
+        if (testBtn) testBtn->setEnabled(true);
+    }
+
+    if (!DBManager::instance().isProjectOpen()) {
+        *currentIndex = id;
+        // 无工程时没有通道配置可载入，清空通道字段，避免界面残留上一通道数据造成误解
+        if (clearFn) clearFn();
+        return;
+    }
+
+    int projectId = DBManager::instance().currentProjectId();
+    saveFn(projectId, *currentIndex);
+    *currentIndex = id;
+    loadFn(projectId, id);
+}
+
+void NetworkConfigController::captureNet61850Fields(NetConfigPair &slot)
+{
+    slot.netcard = ui->cmb_61850_netcard->currentText();
+    slot.ip      = ui->le_61850_ip->text().trimmed();
+    slot.mask    = ui->le_61850_mask->text().trimmed();
+    slot.gateway = ui->le_61850_gateway->text().trimmed();
+}
+
+void NetworkConfigController::applyNet61850Fields(const NetConfigPair &slot)
+{
+    // 选择目标网络槽位的网卡；网卡为空或不存在时回退到第0项
+    if (slot.netcard.isEmpty()) {
+        if (ui->cmb_61850_netcard->count() > 0)
+            ui->cmb_61850_netcard->setCurrentIndex(0);
+    } else {
+        selectNetcard(ui->cmb_61850_netcard, slot.netcard);
+    }
+    ui->le_61850_ip->setText(slot.ip);
+    ui->le_61850_mask->setText(slot.mask);
+    ui->le_61850_gateway->setText(slot.gateway);
+}
+
+void NetworkConfigController::switchNet61850Network(bool toB)
+{
+    // 保存当前界面值到原网络槽位
+    NetConfigPair &leave = toB ? m_61850NetA : m_61850NetB;
+    captureNet61850Fields(leave);
+    // 载入目标网络配置
+    applyNet61850Fields(toB ? m_61850NetB : m_61850NetA);
+    // 无本机配置数据时，切换后自动回填所选网卡的真实参数
+    if (!has61850LocalNetData())
+        fillNetcardInfo(ui->cmb_61850_netcard->currentText(),
+                        ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
+    // 刷新 IED 表 IP 列与行过滤
+    refreshIedIpColumn();
+}
+
+void NetworkConfigController::refreshIedIpColumn()
+{
+    if (!DBManager::instance().isProjectOpen())
+        return;
+
+    // 当前选中的网络
+    const bool isB = ui->rdo_netconfig_61850_B->isChecked();
+    const QString netName = isB ? "B网" : "A网";
+
+    // 按 IED 名称建立“当前网络 IP”映射（无该网 IP 的 IED 隐藏）
+    // 轻量读取 IED 名称与 IP，避免 loadIedList 全量加载点表
+    QMap<QString, QString> ipMap;
+    const QVector<QVariantMap> iedRows = DBManager::instance().loadIeds();
+    for (const auto &row : iedRows) {
+        const QString name = row["name"].toString();
+        if (name.isEmpty())
+            continue;
+        const QString ip = isB ? row["ip_b"].toString() : row["ip"].toString();
+        ipMap.insert(name, ip);
+    }
+
+    ui->tableWidget_ied->blockSignals(true);
+    int visibleCount = 0;
+    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+        auto *nameItem = ui->tableWidget_ied->item(r, 1);
+        if (!nameItem) continue;
+        QString ip = ipMap.value(nameItem->text());
+        ui->tableWidget_ied->setItem(r, 2, new QTableWidgetItem(ip));
+        // 当前网络无 IP 的 IED 行隐藏，避免 A/B 网混显
+        ui->tableWidget_ied->setRowHidden(r, ip.isEmpty());
+        if (!ip.isEmpty()) visibleCount++;
+    }
+    ui->tableWidget_ied->blockSignals(false);
+    ui->tableWidget_ied->resizeColumnsToContents();
+    for(int col = 0; col < ui->tableWidget_ied->columnCount(); ++col) {
+        int width = ui->tableWidget_ied->columnWidth(col);
+        ui->tableWidget_ied->setColumnWidth(col, width + 18); // 增加额外空间，避免内容被截断
+    }
+
+    // 提示标签同步当前网络与可见 IED 数
+    ui->lbl_iednum_hint->setText(QString("● %1共%2个IED设备").arg(netName).arg(visibleCount));
+}
+
+void NetworkConfigController::swapIedAbIp()
+{
+    if (!DBManager::instance().isProjectOpen()) {
+        QMessageBox::warning(m_window, "IP互换", "请先打开工程！");
+        return;
+    }
+    if (QMessageBox::question(m_window, "IP互换",
+            "确定要互换全部 IED 的 A/B 网 IP 吗？\n互换后 A 网将显示原 B 网 IP，B 网将显示原 A 网 IP。",
+            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+        return;
+    if (!DBManager::instance().swapIedAbIp()) {
+        QMessageBox::warning(m_window, "IP互换", "IP 互换失败！");
+        return;
+    }
+    refreshIedIpColumn();
+}
+
+void NetworkConfigController::copyIedTable()
+{
+    QStringList lines;
+    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+        if (ui->tableWidget_ied->isRowHidden(r))
+            continue;
+        auto *nameItem = ui->tableWidget_ied->item(r, 1);
+        if (!nameItem)
+            continue;
+        auto *ipItem = ui->tableWidget_ied->item(r, 2);
+        lines << QString("%1\t%2").arg(nameItem->text(), ipItem ? ipItem->text() : QString());
+    }
+    QApplication::clipboard()->setText(lines.join("\n"));
+    QMessageBox::information(m_window, "复制",
+        QString("已复制 %1 行 IED 名称与 IP 地址。").arg(lines.size()));
+}
+// 指定通道（0=104 1=后台 2=61850）的连接状态标签刷新
+void NetworkConfigController::refreshChannelStatus(int channel, const QString &netcard)
+{
+    bool *flag = nullptr;
+    QLabel *lbl = nullptr;
+    if (channel == 0)        { flag = &m_104Connected;     lbl = ui->lbl_connstatus_104; }
+    else if (channel == 1)   { flag = &m_backendConnected; lbl = ui->lbl_connstatus_backend; }
+    else                     { flag = &m_61850Connected;   lbl = ui->lbl_connstatus_61850; }
+    refreshNetworkStatusWidget(netcard, flag, lbl);
+}
+
+void NetworkConfigController::updateChannelConnStatus(int channel, const QString &status)
+{
+    QLabel *lbl = nullptr;
+    if (channel == 0)      lbl = ui->lbl_connstatus_104;
+    else if (channel == 1) lbl = ui->lbl_connstatus_backend;
+    else                   lbl = ui->lbl_connstatus_61850;
+    updateConnStatus(lbl, status);
+}
+
+void NetworkConfigController::switchChannel104(
+    int id, int *currentIndex,
+    const std::function<void(int,int)> &saveFn,
+    const std::function<void(int,int)> &loadFn,
+    const std::function<void()> &clearFn)
+{
+    switchChannel(id, currentIndex, m_testSocket, &m_104Connected, ui->lbl_connstatus_104,
+                  saveFn, loadFn, clearFn, m_testTimeoutTimer, &m_104TestPassed, ui->btn_conntest_104);
+}
+
+void NetworkConfigController::switchChannelBackend(
+    int id, int *currentIndex,
+    const std::function<void(int,int)> &saveFn,
+    const std::function<void(int,int)> &loadFn,
+    const std::function<void()> &clearFn)
+{
+    switchChannel(id, currentIndex, m_backendTestSocket, &m_backendConnected, ui->lbl_connstatus_backend,
+                  saveFn, loadFn, clearFn, m_backendTestTimer, &m_backendTestPassed, ui->btn_conntest_backend);
+}
+
+void NetworkConfigController::switchChannel61850(
+    int id, int *currentIndex,
+    const std::function<void(int,int)> &saveFn,
+    const std::function<void(int,int)> &loadFn,
+    const std::function<void()> &clearFn)
+{
+    switchChannel(id, currentIndex, m_61850TestSocket, &m_61850Connected, ui->lbl_connstatus_61850,
+                  saveFn, loadFn, clearFn, m_61850TestTimer, &m_61850TestPassed, ui->btn_conntest_61850);
+}
+
+void NetworkConfigController::setNetSlots(const NetConfigPair &a, const NetConfigPair &b)
+{
+    m_61850NetA = a;
+    m_61850NetB = b;
+}
+
+// 读取界面上的网卡与本机字段到当前网络槽位（isB=true 存 B 网）
+void NetworkConfigController::captureNetSlotFromUi(bool isB)
+{
+    captureNet61850Fields(isB ? m_61850NetB : m_61850NetA);
+}
+
+// 把当前网络槽位的配置应用到界面（useB=true 应用 B 网）
+void NetworkConfigController::applyNetSlotToUi(bool useB)
+{
+    applyNet61850Fields(useB ? m_61850NetB : m_61850NetA);
+}

@@ -1,0 +1,68 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+
+QT_BEGIN_NAMESPACE
+namespace Ui { class MainWindow; }
+QT_END_NAMESPACE
+
+class QLineEdit;
+class MainWindow;
+class NetworkConfigController;
+
+/// 通道配置控制器（页面3 通道部分）
+///
+/// 职责：104/后台/61850 通道配置的保存与回填、61850 协议级配置
+///       （版本/MMS端口/GOOSE/SV）。网络相关操作委托 NetworkConfigController。
+class ChannelConfigController : public QObject
+{
+public:
+    explicit ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
+                                     NetworkConfigController *network);
+
+    void saveCurrentChannel104Config(int projectId, int channelIndex);
+    void loadChannel104ConfigToUI(int projectId, int channelIndex);
+
+    void saveCurrentChannelBackendConfig(int projectId, int channelIndex);
+    void loadChannelBackendConfigToUI(int projectId, int channelIndex);
+
+    void saveCurrentChannel61850Config(int projectId, int channelIndex);
+    void loadChannel61850ConfigToUI(int projectId, int channelIndex);
+
+    /// 载入 61850 协议级配置（版本/端口/GOOSE/SV、A/B 网、SCD 文件、IED 表）
+    void loadProtocol61850ConfigToUI(int projectId);
+
+    /// 保存 104 通道配置；失败返回错误描述，成功返回空字符串
+    QString saveSection104(int projectId, int channelIndex);
+
+    /// 保存 61850 通道 + 协议级配置；失败返回错误描述，成功返回空字符串
+    QString saveSection61850(int projectId, int channelIndex);
+
+    /// 保存后台通道配置；失败返回错误描述，成功返回空字符串
+    QString saveSectionBackend(int projectId, int channelIndex);
+
+    // ---- 61850 协议级配置（高级配置弹窗读写）----
+    QString protocolVersion() const { return m_61850Version; }
+    void setProtocolVersion(const QString &v) { m_61850Version = v; }
+    int mmsPort() const { return m_61850MmsPort; }
+    void setMmsPort(int port) { m_61850MmsPort = port; }
+    bool gooseEnabled() const { return m_61850GooseEnabled; }
+    void setGooseEnabled(bool on) { m_61850GooseEnabled = on; }
+    bool svEnabled() const { return m_61850SvEnabled; }
+    void setSvEnabled(bool on) { m_61850SvEnabled = on; }
+
+private:
+    /// 校验输入框非空，为空时标红并弹窗提示
+    bool validateNotEmpty(QLineEdit *le, const QString &label);
+
+    Ui::MainWindow *ui;
+    MainWindow *m_window;
+    NetworkConfigController *m_network;
+
+    // ---- 61850 协议级配置（供高级配置弹窗/保存使用）----
+    QString m_61850Version = "Edition 2";
+    int m_61850MmsPort = 102;
+    bool m_61850GooseEnabled = true;
+    bool m_61850SvEnabled = true;
+};
