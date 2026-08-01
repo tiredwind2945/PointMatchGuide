@@ -30,13 +30,13 @@ public:
     void sendYX(quint16 ioa, bool on, quint8 asdu = 1);
     void sendYC(quint16 ioa, float value, quint8 asdu = 1);
 
-    // 遥控
-    void sendRemoteSelect(quint16 ioa, quint8 asdu = 1);
-    void sendRemoteExecute(quint16 ioa, quint8 asdu = 1);
+    // 遥控（close=true 表示控合，false 表示控分）
+    void sendRemoteSelect(quint16 ioa, bool close = false, quint8 asdu = 1);
+    void sendRemoteExecute(quint16 ioa, bool close = false, quint8 asdu = 1);
     void sendRemoteCancel(quint16 ioa, quint8 asdu = 1);
 
-    // 遥调（短浮点设定命令）
-    void sendSetpointCommand(quint16 ioa, float value, quint8 asdu = 1);
+    // 遥调（短浮点设定命令，select=true 表示预置/选择，false 表示执行）
+    void sendSetpointCommand(quint16 ioa, float value, bool select, quint8 asdu = 1);
 
     // 状态查询
     ConnState state() const { return m_state; }
@@ -108,6 +108,7 @@ private:
     ConnState m_state = Disconnected;
     bool m_startdtConfirmed = false;
     bool m_linkResetPending = false;
+    bool m_userDisconnect = false;   // 用户主动断开（不触发自动重连）
 
     // 统计
     quint32 m_txCount = 0;

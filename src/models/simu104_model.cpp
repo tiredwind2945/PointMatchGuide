@@ -98,6 +98,9 @@ void Simu104Model::loadFromDB(int projectId)
     for (const auto &mp : masterPts) {
         if (mp.projectId != projectId)
             continue;
+        // 仅展示遥信/遥测（类型 1/2），过滤遥控/遥调等
+        if (mp.pointType != 1 && mp.pointType != 2)
+            continue;
 
         Simu104Point pt;
         pt.ioa            = mp.ioa;

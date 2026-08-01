@@ -42,6 +42,7 @@ void Iec104Client::connectTo(const QString &ip, int port)
 {
     m_remoteIp = ip;
     m_remotePort = port;
+    m_userDisconnect = false;   // 新连接请求，取消主动断开标记
     reset();
     setState(Connecting);
     emit eventOccurred(QString("连接 %1:%2 ...").arg(ip).arg(port));
@@ -50,6 +51,7 @@ void Iec104Client::connectTo(const QString &ip, int port)
 
 void Iec104Client::disconnect()
 {
+    m_userDisconnect = true;    // 标记主动断开，onSocketDisconnected 不再自动重连
     m_reconnectTimer.stop();
     if (m_socket->state() != QAbstractSocket::UnconnectedState)
         m_socket->disconnectFromHost();
@@ -147,7 +149,7 @@ void Iec104Client::sendYX(quint16 ioa, bool on, quint8 asdu)
 void Iec104Client::sendYC(quint16 ioa, float value, quint8 asdu)
 {
     QByteArray a;
-    a.append(char(M_ME_NA_1));           // TI: 归一化遥测
+    a.append(char(M_ME_NC_1));           // TI: 短浮点遥测
     a.append(char(1));                   // VSQ
     a.append(char(COT_SPONT));           // COT: 自发
     a.append(char(0));
@@ -156,19 +158,21 @@ void Iec104Client::sendYC(quint16 ioa, float value, quint8 asdu)
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
 
-    // NVA: 归一化值 (float → qint16, 标度化转换 ±1.0 → ±32767)
-    float scaled = value * 32767.0f;
-    qint16 nva = static_cast<qint16>(qBound(-32767.0f, scaled, 32767.0f));
-    a.append(char(nva & 0xFF));
-    a.append(char((nva >> 8) & 0xFF));
-    a.append(char(0));  // QDS: 品质
+    // IEEE 754 32-bit float (小端序)
+    quint32 raw;
+    memcpy(&raw, &value, sizeof(raw));
+    a.append(char(raw & 0xFF));
+    a.append(char((raw >> 8) & 0xFF));
+    a.append(char((raw >> 16) & 0xFF));
+    a.append(char((raw >> 24) & 0xFF));
 
+    a.append(char(0));  // QDS: 品质
     sendIFrame(a);
     emit eventOccurred(QString("发送遥测 IOA=%1 值=%2").arg(ioa).arg(value, 0, 'f', 2));
 }
 
 // ================= 遥控（预留）==================
-void Iec104Client::sendRemoteSelect(quint16 ioa, quint8 asdu)
+void Iec104Client::sendRemoteSelect(quint16 ioa, bool close, quint8 asdu)
 {
     QByteArray a;
     a.append(char(C_SC_NA_1));
@@ -179,11 +183,13 @@ void Iec104Client::sendRemoteSelect(quint16 ioa, quint8 asdu)
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
-    a.append(char(0x80));  // SCO: select
+    // SCO: DCS(bit3-4: 0=控分 1=控合) | S/E(bit0: 1=选择)
+    a.append(char(((close ? 1 : 0) << 3) | 0x01));
     sendIFrame(a);
+    emit eventOccurred(QString("发送遥控选择 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
 }
 
-void Iec104Client::sendRemoteExecute(quint16 ioa, quint8 asdu)
+void Iec104Client::sendRemoteExecute(quint16 ioa, bool close, quint8 asdu)
 {
     QByteArray a;
     a.append(char(C_SC_NA_1));
@@ -194,8 +200,10 @@ void Iec104Client::sendRemoteExecute(quint16 ioa, quint8 asdu)
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
-    a.append(char(0x00));  // SCO: execute
+    // SCO: DCS(bit3-4: 0=控分 1=控合) | S/E(bit0: 0=执行)
+    a.append(char(((close ? 1 : 0) << 3) | 0x00));
     sendIFrame(a);
+    emit eventOccurred(QString("发送遥控执行 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
 }
 
 void Iec104Client::sendRemoteCancel(quint16, quint8)
@@ -204,7 +212,7 @@ void Iec104Client::sendRemoteCancel(quint16, quint8)
 }
 
 // ================= 遥调 =================
-void Iec104Client::sendSetpointCommand(quint16 ioa, float value, quint8 asdu)
+void Iec104Client::sendSetpointCommand(quint16 ioa, float value, bool select, quint8 asdu)
 {
     QByteArray a;
     a.append(char(C_SE_NC_1));           // TI: 短浮点设定命令
@@ -215,8 +223,10 @@ void Iec104Client::sendSetpointCommand(quint16 ioa, float value, quint8 asdu)
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
     a.append(char(0));
+    // SEP: bit6 = S/E（1=选择/预置，0=执行），bit0-5 = 限定符(0)
+    a.append(char(select ? 0x40 : 0x00));
 
-    // IEEE 754 32-bit float
+    // IEEE 754 32-bit float (小端序)
     quint32 raw;
     memcpy(&raw, &value, sizeof(raw));
     a.append(char(raw & 0xFF));
@@ -226,7 +236,8 @@ void Iec104Client::sendSetpointCommand(quint16 ioa, float value, quint8 asdu)
 
     a.append(char(0));  // QDS: 品质
     sendIFrame(a);
-    emit eventOccurred(QString("发送遥调 IOA=%1 值=%2").arg(ioa).arg(value, 0, 'f', 2));
+    emit eventOccurred(QString("发送遥调 %1 IOA=%2 值=%3")
+        .arg(select ? "预置" : "执行").arg(ioa).arg(value, 0, 'f', 2));
 }
 
 // ================= 状态 =================
@@ -264,6 +275,7 @@ void Iec104Client::onSocketConnected()
     reset();
     m_connectTime = QDateTime::currentDateTime();
     emit eventOccurred("TCP 已连接，发送 STARTDT");
+    m_t3.start();   // 启动链路空闲测试定时器（T3）
     sendStartDTAct();
 }
 
@@ -274,7 +286,13 @@ void Iec104Client::onSocketDisconnected()
     setState(Disconnected);
     emit eventOccurred("TCP 已断开");
 
-    // 自动重连
+    // 用户主动断开（disconnect）不再自动重连
+    if (m_userDisconnect) {
+        m_userDisconnect = false;
+        return;
+    }
+
+    // 异常断开 → 自动重连
     if (!m_remoteIp.isEmpty())
         m_reconnectTimer.start();
 }
@@ -315,7 +333,7 @@ void Iec104Client::onSocketError(QAbstractSocket::SocketError error)
 
     // 自动重连：Connecting 阶段失败（连不上服务器），定时重试
     if (m_state == Connecting && !m_remoteIp.isEmpty()) {
-        if (!m_reconnectTimer.isActive())
+        if (!m_userDisconnect && !m_reconnectTimer.isActive())
             m_reconnectTimer.start();
         return; // 重试中，不抛错误到 UI
     }

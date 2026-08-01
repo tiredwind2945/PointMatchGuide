@@ -3933,6 +3933,9 @@ QTableWidget { border: none;  background: transparent; }</string>
                            <property name="text">
                             <string>控分</string>
                            </property>
+                           <property name="checked">
+                            <bool>true</bool>
+                           </property>
                           </widget>
                          </item>
                          <item>
@@ -4074,7 +4077,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                             </size>
                            </property>
                            <property name="text">
-                            <string>遥控 IOA：</string>
+                            <string>遥测 IOA：</string>
                            </property>
                            <property name="alignment">
                             <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -4134,7 +4137,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                           </widget>
                          </item>
                          <item>
-                          <widget class="QSpinBox" name="sp_simu104_control_val">
+                          <widget class="QDoubleSpinBox" name="sp_simu104_control_val">
                            <property name="sizePolicy">
                             <sizepolicy hsizetype="Minimum" vsizetype="Minimum">
                              <horstretch>0</horstretch>
@@ -4152,6 +4155,15 @@ QTableWidget { border: none;  background: transparent; }</string>
                              <width>16777215</width>
                              <height>24</height>
                             </size>
+                           </property>
+                           <property name="decimals">
+                            <number>2</number>
+                           </property>
+                           <property name="minimum">
+                            <double>-100000.000000000000000</double>
+                           </property>
+                           <property name="maximum">
+                            <double>100000.000000000000000</double>
                            </property>
                           </widget>
                          </item>

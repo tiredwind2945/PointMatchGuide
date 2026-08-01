@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTableView>
+#include <QIntValidator>
 
 Simu104Controller::Simu104Controller(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
@@ -112,6 +113,11 @@ void Simu104Controller::init()
             this, &Simu104Controller::onYTPreset);
     connect(ui->btn_simu104_yt_exec, &QPushButton::clicked,
             this, &Simu104Controller::onYTExec);
+
+    // ===== 遥控/遥调 IOA 输入校验 =====
+    QIntValidator *ioaValidator = new QIntValidator(1, 65535, this);
+    ui->le_simu104_yk_ioa->setValidator(ioaValidator);
+    ui->le_simu104_yt_ioa->setValidator(ioaValidator);
 }
 
 void Simu104Controller::setChannelIndex(int index)
@@ -243,14 +249,17 @@ void Simu104Controller::sendControl(bool preset, bool yt)
     const QString op = preset ? "预置" : "执行";
     if (yt) {
         const float value = static_cast<float>(ui->sp_simu104_control_val->value());
-        m_client->sendSetpointCommand(static_cast<quint16>(ioa), value);
+        // 遥调：预置/执行 通过 SEP 的 S/E 位区分
+        m_client->sendSetpointCommand(static_cast<quint16>(ioa), value, preset);
         appendEvent(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
     } else {
+        // 控分/控合：读取单选按钮，默认控分（与 DCS=0 一致）
+        const bool close = ui->rdo_simu104_control_close->isChecked();
         if (preset)
-            m_client->sendRemoteSelect(static_cast<quint16>(ioa));
+            m_client->sendRemoteSelect(static_cast<quint16>(ioa), close);
         else
-            m_client->sendRemoteExecute(static_cast<quint16>(ioa));
-        appendEvent(QString("%1%2 IOA=%3").arg(kind).arg(op).arg(ioa));
+            m_client->sendRemoteExecute(static_cast<quint16>(ioa), close);
+        appendEvent(QString("%1%2 IOA=%3 %4").arg(kind).arg(op).arg(ioa).arg(close ? "控合" : "控分"));
     }
 }
 
@@ -310,6 +319,13 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
         ui->lbl_simu104_connstatus->setStyleSheet("color: red; font-weight: bold;");
         break;
     }
+
+    // 连接按钮随状态联动，避免重复点击
+    const bool connected  = (state == Iec104Client::Connected);
+    const bool connecting = (state == Iec104Client::Connecting);
+    if (ui->btn_simu104_connect)    ui->btn_simu104_connect->setEnabled(!connected && !connecting);
+    if (ui->btn_simu104_disconnect) ui->btn_simu104_disconnect->setEnabled(connected || connecting);
+    if (ui->btn_simu104_reconnect)  ui->btn_simu104_reconnect->setEnabled(connected);
 }
 
 void Simu104Controller::onYXReceived(quint16 ioa, bool value, quint8 quality)
