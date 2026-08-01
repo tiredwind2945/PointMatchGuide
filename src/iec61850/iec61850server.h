@@ -7,6 +7,7 @@
 #include <QByteArray>
 #include <QVector>
 #include <QMap>
+#include <QSet>
 #include <QMutex>
 #include "models/simu61850_model.h"
 
@@ -49,7 +50,8 @@ signals:
     void gooseSent(const QString &ied, const QString &ref);
 
 public slots:
-    /// 当模型数据变化时，发送 Report 给所有在线 Client
+    /// 当模型数据变化时，发送 Report 给所有在线 Client；
+    /// 无客户端时缓存最新值，客户端接入后补发
     void onDataChanged(const QString &ied, const QString &ref,
                        const QVariant &value, quint8 quality);
 
@@ -59,23 +61,44 @@ private slots:
     void onClientDisconnected();
 
 private:
+    // 待补发的数据变化（客户端离线期间发生）
+    struct PendingChange {
+        QString ied;
+        QString ref;
+        QVariant value;
+        quint8 quality;
+    };
+
     void processPdu(QTcpSocket *client, const QByteArray &pdu, quint8 pduType);
     void handleMmsAssociate(QTcpSocket *client, const QByteArray &pdu);
     void handleMmsRead(QTcpSocket *client, const QByteArray &pdu, int invokeId);
     void handleMmsWrite(QTcpSocket *client, const QByteArray &pdu, int invokeId);
+    void handleGetNameList(QTcpSocket *client, const QByteArray &pdu, int invokeId);
+    void handleMmsReadStandard(QTcpSocket *client, const QByteArray &pdu, int invokeId);
+    void handleMmsWriteStandard(QTcpSocket *client, const QByteArray &pdu, int invokeId);
+    void sendResponse(QTcpSocket *client, const QByteArray &pdu);
     void sendReport(const QString &ied, const QString &ref,
                     const QVariant &value, quint8 quality);
 
-    // 简化的 BER 编解码
-    QByteArray berEncodeVisibleString(const QString &s);
-    QByteArray berEncodeUnsigned(int val);
-    QByteArray berEncodeInteger(int val);
-    QByteArray berEncodeBoolean(bool val);
+    // 标准 MMS over TCP 传输（TPKT + COTP）
+    void processTpkt(QTcpSocket *client, const QByteArray &tpkt);
+    void handleAARQ(QTcpSocket *client, const QByteArray &aarq);
+    void handleMmsInitiate(QTcpSocket *client, const QByteArray &pdu);
+    quint8 pduType(const QByteArray &pdu) const;
+    QByteArray buildAARE(const QByteArray &appContextOid) const;
+    QByteArray buildMmsInitiateResponse(const QByteArray &request) const;
+    QByteArray wrapTpkt(const QByteArray &cotpPdu) const;
+    QByteArray wrapTpktData(const QByteArray &payload) const;
+
+    // 客户端接入时补发缓存的数据变化
+    void flushPendingTo(QTcpSocket *client);
 
     QTcpServer *m_server = nullptr;
     Simu61850Model *m_pointModel = nullptr;
     QVector<QTcpSocket *> m_clients;
     QMap<QTcpSocket *, QByteArray> m_recvBuffers;  // 每客户端TCP接收缓冲区
+    QSet<QTcpSocket *> m_tpktClients;              // 走 TPKT/COTP 传输的客户端
+    QVector<PendingChange> m_pendingChanges;       // 离线期间缓存的数据变化
     ServerState m_state = Stopped;
     quint32 m_reportCount = 0;
     quint32 m_gooseCount = 0;

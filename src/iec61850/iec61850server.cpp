@@ -20,6 +20,22 @@ static const quint8 MMS_READ               = 0x05;
 static const quint8 MMS_WRITE              = 0x06;
 static const quint8 MMS_GET_VARIABLE_ACCESS = 0x0A;
 
+// MMS 初始化请求/响应 (ISO 9506-6, 由 MMSp 编码)
+static const quint8 MMS_INITIATE_REQUEST  = 0x08;
+static const quint8 MMS_INITIATE_RESPONSE = 0x09;
+
+// TPKT (RFC 1006) / COTP (ISO 8073) 常量
+static const quint8 TPKT_VERSION          = 0x03;
+static const quint8 COTP_CONNECT_REQUEST  = 0xE0;
+static const quint8 COTP_CONNECT_CONFIRM  = 0xD0;
+static const quint8 COTP_DATA             = 0xF0;   // TPDU 头(1) + 4 字节 EOT/TPDU 号
+static const quint8 COTP_DATA_LEN         = 0x02;   // 5 字节 COTP 头(短格式 0x02)
+static const quint8 COTP_DISCONNECT       = 0x80;
+
+// ACSE 应用上下文 OID (MMS):
+// { iso(1) identified-organization(3) icd(10) mms(3) mms-app(0) amd1(1) }
+static const QByteArray MMS_APP_CONTEXT_OID = QByteArray::fromHex("06052B0A030001");
+
 Iec61850Server::Iec61850Server(QObject *parent)
     : QObject(parent)
 {
@@ -75,6 +91,8 @@ void Iec61850Server::stopServer()
     }
     m_clients.clear();
     m_recvBuffers.clear();
+    m_tpktClients.clear();
+    m_pendingChanges.clear();
 
     m_server->close();
     setState(Stopped);
@@ -140,32 +158,36 @@ static QPair<int, int> extractBerInteger(const QByteArray &data, int offset)
     return {lenConsumed + contentLen, val};
 }
 
-// 将 QVariant 编码为 MMS 数据值 TLV（tag + length + content）
-// 遥测(Double/Float) 使用 FloatingPoint(0x86, IEEE754 binary32)，避免截断小数
+// 将 QVariant 编码为标准 MMS Data 值 TLV (ISO 9506-2 Data ::= CHOICE)
+// boolean [2]=0x82 / integer [4]=0x84 / floating-point [6]=0x86 / visible-string [8]=0x88
 static QByteArray encodeMmsValue(const QVariant &value)
 {
     QByteArray out;
     const int typeId = value.userType();
 
     if (typeId == QMetaType::Bool) {
-        // MMS Boolean (0x83)
-        out.append(char(0x83));
+        // MMS boolean [2]: 0x82 01 <0x01|0x00>
+        out.append(char(0x82));
         out.append(char(0x01));
         out.append(value.toBool() ? char(0x01) : char(0x00));
     } else if (typeId == QMetaType::Double || typeId == QMetaType::Float) {
-        // MMS FloatingPoint (0x86): format=0 (IEEE754 binary32) + 4字节大端
-        out.append(char(0x86));
-        out.append(char(0x05));
-        out.append(char(0x00));   // format: IEEE754 single
+        // MMS floating-point [6]: FloatingPoint ::= SEQUENCE {
+        //   format [0] IMPLICIT OCTET STRING, mantissa [2] IMPLICIT INTEGER }
+        // IEEE754 binary32: format=8，mantissa=原始4字节
         const float fval = static_cast<float>(value.toDouble());
         quint32 raw;
         memcpy(&raw, &fval, sizeof(raw));
-        out.append(static_cast<char>((raw >> 24) & 0xFF));
-        out.append(static_cast<char>((raw >> 16) & 0xFF));
-        out.append(static_cast<char>((raw >> 8) & 0xFF));
-        out.append(static_cast<char>(raw & 0xFF));
+        QByteArray mantissa;
+        mantissa.append(static_cast<char>((raw >> 24) & 0xFF));
+        mantissa.append(static_cast<char>((raw >> 16) & 0xFF));
+        mantissa.append(static_cast<char>((raw >> 8) & 0xFF));
+        mantissa.append(static_cast<char>(raw & 0xFF));
+        out.append(char(0x86));
+        out.append(char(0x09));       // 内容长度: 01 01 08 02 04 + 4 = 9
+        out.append(QByteArray::fromHex("0101080204"));
+        out.append(mantissa);
     } else if (typeId == QMetaType::Int || typeId == QMetaType::LongLong) {
-        // MMS Integer (0x84): 带符号 BER Integer
+        // MMS integer [4]: 带符号 BER Integer
         out.append(char(0x84));
         qint32 intVal = static_cast<qint32>(value.toInt());
         QByteArray intBuf;
@@ -183,13 +205,132 @@ static QByteArray encodeMmsValue(const QVariant &value)
         out.append(berLengthEncode(intBuf.size()));
         out.append(intBuf);
     } else if (typeId == QMetaType::QString) {
-        // VisibleString (0x1A)
+        // MMS visible-string [8]: 0x88
         const QByteArray strBytes = value.toString().toUtf8();
-        out.append(char(0x1A));
+        out.append(char(0x88));
         out.append(berLengthEncode(strBytes.size()));
         out.append(strBytes);
     }
     return out;
+}
+
+// BER INTEGER 编码 invokeId（1 或 2 字节，MMS Unsigned32）
+static QByteArray encodeInvokeId(int invokeId)
+{
+    QByteArray out;
+    out.append(char(0x02));
+    if (invokeId >= 0 && invokeId <= 127) {
+        out.append(char(0x01));
+        out.append(static_cast<char>(invokeId));
+    } else {
+        out.append(char(0x02));
+        out.append(static_cast<char>((invokeId >> 8) & 0xFF));
+        out.append(static_cast<char>(invokeId & 0xFF));
+    }
+    return out;
+}
+
+// 从标准 MMS Read/Write 请求中解析 ObjectName.domainSpecific 的对象引用，
+// 返回 { domain(LDName), item }；解析失败返回空对
+static QPair<QString, QString> parseMmsObjectReference(const QByteArray &pdu)
+{
+    // ObjectName.domainSpecific [1] (0x81) 内连续两个 VisibleString (0x1A)
+    for (int i = 0; i + 2 < pdu.size(); ++i) {
+        if (static_cast<quint8>(pdu.at(i)) != 0x81) continue;
+        auto [lenConsumed, seqLen] = berDecodeLength(pdu, i + 1);
+        if (lenConsumed <= 0 || seqLen <= 0) continue;
+        int pos = i + 1 + lenConsumed;
+        const int end = pos + seqLen;
+        if (end > pdu.size()) continue;
+
+        // 读取一个 VisibleString
+        auto readVisibleString = [&](int &p, QString &out) -> bool {
+            if (p >= end || static_cast<quint8>(pdu.at(p)) != 0x1A) return false;
+            auto [lc, sl] = berDecodeLength(pdu, p + 1);
+            if (lc <= 0 || sl <= 0 || p + 1 + lc + sl > end) return false;
+            out = QString::fromUtf8(pdu.mid(p + 1 + lc, sl));
+            p += 1 + lc + sl;
+            return true;
+        };
+
+        QString domain, item;
+        if (readVisibleString(pos, domain) && readVisibleString(pos, item))
+            return {domain, item};
+    }
+    return {};
+}
+
+// 解析 offset 处的一个 MMS Data TLV 值（ISO 9506-2 Data），返回 QVariant
+static QVariant parseMmsDataValue(const QByteArray &pdu, int offset)
+{
+    if (offset < 0 || offset >= pdu.size()) return QVariant();
+    const quint8 tag = static_cast<quint8>(pdu.at(offset));
+    auto [lenConsumed, contentLen] = berDecodeLength(pdu, offset + 1);
+    if (lenConsumed <= 0 || contentLen < 0
+        || offset + 1 + lenConsumed + contentLen > pdu.size())
+        return QVariant();
+    const int valueStart = offset + 1 + lenConsumed;
+
+    switch (tag) {
+    case 0x82:   // boolean [2]
+        if (contentLen >= 1)
+            return static_cast<quint8>(pdu.at(valueStart)) != 0;
+        break;
+    case 0x84: { // integer [4]
+        qint32 iv = 0;
+        for (int k = 0; k < contentLen; ++k)
+            iv = (iv << 8) | static_cast<quint8>(pdu.at(valueStart + k));
+        if (contentLen < 4 && contentLen > 0
+            && (static_cast<quint8>(pdu.at(valueStart)) & 0x80))
+            iv |= (~0) << (contentLen * 8);
+        return iv;
+    }
+    case 0x85: { // unsigned [5]
+        quint32 uv = 0;
+        for (int k = 0; k < contentLen; ++k)
+            uv = (uv << 8) | static_cast<quint8>(pdu.at(valueStart + k));
+        return static_cast<int>(uv);
+    }
+    case 0x86:   // floating-point [6]: 取 mantissa [2] (02 04 <4字节>)
+    {
+        const int m = pdu.indexOf(QByteArray("\x02\x04", 2), valueStart);
+        if (m > valueStart && m + 6 <= pdu.size()) {
+            quint32 raw = 0;
+            for (int k = 0; k < 4; ++k)
+                raw = (raw << 8) | static_cast<quint8>(pdu.at(m + 2 + k));
+            float f;
+            memcpy(&f, &raw, sizeof(f));
+            return static_cast<double>(f);
+        }
+        break;
+    }
+    case 0x88:   // visible-string [8]
+        return QString::fromUtf8(pdu.mid(valueStart, contentLen));
+    default:
+        break;
+    }
+    return QVariant();
+}
+
+// 从 GetNameList 请求中解析 domainSpecific 对象作用域 [0](0x80) → [1](0x81)，
+// 未指定作用域（VMD 级）时返回空字符串
+static QString parseGetNameListDomain(const QByteArray &pdu)
+{
+    for (int i = 0; i + 2 < pdu.size(); ++i) {
+        if (static_cast<quint8>(pdu.at(i)) != 0x80) continue;   // objectScope [0]
+        auto [lenConsumed, contentLen] = berDecodeLength(pdu, i + 1);
+        if (lenConsumed <= 0 || contentLen <= 0
+            || i + 1 + lenConsumed + contentLen > pdu.size())
+            continue;
+        const int start = i + 1 + lenConsumed;
+        // domainSpecific [1] IMPLICIT Identifier（内容为原始字节）
+        if (start < pdu.size() && static_cast<quint8>(pdu.at(start)) == 0x81) {
+            auto [lc, sl] = berDecodeLength(pdu, start + 1);
+            if (lc > 0 && sl >= 0 && start + 1 + lc + sl <= pdu.size())
+                return QString::fromUtf8(pdu.mid(start + 1 + lc, sl));
+        }
+    }
+    return QString();
 }
 
 // ================= 连接处理 =================
@@ -223,16 +364,33 @@ void Iec61850Server::onClientReadyRead()
     // 追加到该客户端的接收缓冲区（处理 TCP 粘包/拆包）
     m_recvBuffers[client].append(client->readAll());
 
-    // 循环解析：每次尝试解析一个完整 PDU
     QByteArray &buf = m_recvBuffers[client];
     while (!buf.isEmpty()) {
-        quint8 pduType = static_cast<quint8>(buf.at(0));
+        const quint8 first = static_cast<quint8>(buf.at(0));
 
-        // 确定当前 PDU 的最小长度需求
+        // 首字节为 0x03 时按 TPKT 帧解析（标准 MMS over TCP，RFC 1006）
+        if (first == TPKT_VERSION) {
+            if (buf.size() < 4) break;   // TPKT 头不完整
+            const quint16 tpktLen = (static_cast<quint8>(buf.at(2)) << 8)
+                                    | static_cast<quint8>(buf.at(3));
+            if (tpktLen < 4) {           // 非法长度，丢弃重来
+                qDebug() << "61850 Invalid TPKT length";
+                buf.clear();
+                break;
+            }
+            if (buf.size() < tpktLen) break;   // 帧不完整，等待更多
+            const QByteArray tpkt = buf.left(tpktLen);
+            buf.remove(0, tpktLen);
+
+            m_tpktClients.insert(client);
+            processTpkt(client, tpkt);
+            continue;
+        }
+
+        // 兼容旧版：直接按原始 MMS PDU 解析（无 TPKT/COTP 头）
         int minLen = 3;  // type + length(至少1字节) + 至少1字节内容
-        if (buf.size() < minLen) break;  // 数据不足，等待更多
+        if (buf.size() < minLen) break;
 
-        // 解析 BER 长度
         int contentLen = 0;
         int lenBytes = 0;
         quint8 firstLenByte = static_cast<quint8>(buf.at(1));
@@ -246,33 +404,122 @@ void Iec61850Server::onClientReadyRead()
                 buf.clear();
                 break;
             }
-            if (buf.size() < 2 + numLenOctets) break;  // 长度字节不完整
-            for (int i = 0; i < numLenOctets; ++i) {
+            if (buf.size() < 2 + numLenOctets) break;
+            for (int i = 0; i < numLenOctets; ++i)
                 contentLen = (contentLen << 8) | static_cast<quint8>(buf.at(2 + i));
-            }
             lenBytes = numLenOctets;
         }
 
-        int totalPduLen = 1 + lenBytes + contentLen;  // type + length field + content
-        if (buf.size() < totalPduLen) break;  // PDU 不完整，等待更多
+        const int totalPduLen = 1 + lenBytes + contentLen;
+        if (buf.size() < totalPduLen) break;
 
-        // 提取完整 PDU
-        QByteArray pdu = buf.left(totalPduLen);
+        const QByteArray pdu = buf.left(totalPduLen);
         buf.remove(0, totalPduLen);
 
-        qDebug() << "61850 RX:" << pdu.size() << "bytes type:" << QString::number(pduType, 16);
-
-        processPdu(client, pdu, pduType);
+        qDebug() << "61850 RX:" << pdu.size() << "bytes type:" << QString::number(first, 16);
+        processPdu(client, pdu, first);
     }
+}
+
+// ================= TPKT / COTP 传输层处理 (RFC 1006) =================
+void Iec61850Server::processTpkt(QTcpSocket *client, const QByteArray &tpkt)
+{
+    // TPKT 头(4) + COTP 头: [LI(1)] [type+credit(1)] [...
+    if (tpkt.size() < 6) return;
+
+    const quint8 li = static_cast<quint8>(tpkt.at(4));
+    const quint8 type = static_cast<quint8>(tpkt.at(5));
+    const int dataStart = 5 + li;   // COTP 用户数据起始偏移（LI 计其后各字节）
+    if (dataStart < 6 || dataStart > tpkt.size()) return;
+
+    switch (type) {
+    case COTP_CONNECT_REQUEST: {   // CR: 0xE0，回应 CC
+        // CR 结构: [LI][E0][dst-ref(2)][src-ref(2)][class+options(1)][param...][userdata]
+        quint16 srcRef = 0;
+        if (tpkt.size() >= 10)
+            srcRef = (static_cast<quint8>(tpkt.at(8)) << 8)
+                     | static_cast<quint8>(tpkt.at(9));
+
+        // CC: [LI=6][D0][dst-ref=CR.src-ref][src-ref=0][class+options=0]
+        QByteArray cc;
+        cc.append(char(0x06));                    // COTP LI = 6
+        cc.append(char(COTP_CONNECT_CONFIRM));   // 0xD0
+        cc.append(static_cast<char>((srcRef >> 8) & 0xFF));
+        cc.append(static_cast<char>(srcRef & 0xFF));
+        cc.append(char(0x00));                    // 我方源引用
+        cc.append(char(0x00));                    // 源引用高字节
+        cc.append(char(0x00));                    // class + options (Class 0)
+        client->write(wrapTpkt(cc));
+
+        emit eventOccurred("COTP 连接建立 (Connect Confirm 已发送)");
+        break;
+    }
+    case COTP_DATA: {   // DT: 0xF0，解开 COTP 头后得到 MMS PDU
+        const QByteArray mms = tpkt.mid(dataStart);
+        if (mms.isEmpty()) break;
+        qDebug() << "61850 RX (MMS):" << mms.size() << "bytes type:"
+                 << QString::number(pduType(mms), 16);
+        processPdu(client, mms, pduType(mms));
+        break;
+    }
+    case COTP_DISCONNECT:   // DR: 0x80
+        client->disconnectFromHost();
+        break;
+    default:
+        qDebug() << "61850 Unknown COTP type:" << QString::number(type, 16);
+        break;
+    }
+}
+
+/// 取 MMS PDU 的类型字节（兼容按 [type] 为起始的解析）
+quint8 Iec61850Server::pduType(const QByteArray &pdu) const
+{
+    return pdu.isEmpty() ? 0 : static_cast<quint8>(pdu.at(0));
+}
+
+/// 将 COTP PDU 封装为 TPKT 帧（仅加 4 字节 TPKT 头，用于 CC 等控制 TPDU）
+QByteArray Iec61850Server::wrapTpkt(const QByteArray &cotpPdu) const
+{
+    QByteArray tpkt;
+    tpkt.append(char(TPKT_VERSION));   // 0x03
+    tpkt.append(char(0x00));
+    tpkt.append(static_cast<char>((4 + cotpPdu.size()) >> 8));
+    tpkt.append(static_cast<char>((4 + cotpPdu.size()) & 0xFF));
+    tpkt.append(cotpPdu);
+    return tpkt;
+}
+
+/// 将 MMS PDU 封装为 TPKT + COTP DT 帧
+QByteArray Iec61850Server::wrapTpktData(const QByteArray &payload) const
+{
+    QByteArray cotp;
+    cotp.append(char(0x02));           // COTP LI = 2（DT 短头）
+    cotp.append(char(COTP_DATA));      // 0xF0
+    cotp.append(char(0x80));           // EOT=1, TPDU-NR=0
+    cotp.append(payload);
+    return wrapTpkt(cotp);
 }
 
 void Iec61850Server::processPdu(QTcpSocket *client, const QByteArray &pdu, quint8 pduType)
 {
+    // ACSE AARQ（关联请求）: [APPLICATION 0] = 0x60
+    if (pduType == 0x60) {
+        handleAARQ(client, pdu);
+        return;
+    }
+
+    // MMS initiate-RequestPDU: MmsPdu [8] = 0xA8（无 invokeID）
+    if (pduType == 0xA8) {
+        handleMmsInitiate(client, pdu);
+        return;
+    }
+
     if (pduType == MMS_CONFIRMED_REQUEST) {
         // pdu: [type(1)] [BER-length] [invokeId-TLV] [serviceId(1)] [payload...]
         // invokeId 紧跟在 BER 长度字段之后，是 BER INTEGER
         if (pdu.size() < 3) return;
         auto [lenBytes, contentLen] = berDecodeLength(pdu, 1);
+        Q_UNUSED(contentLen);
         if (lenBytes <= 0) return;
 
         int invokeIdOffset = 1 + lenBytes;
@@ -284,23 +531,30 @@ void Iec61850Server::processPdu(QTcpSocket *client, const QByteArray &pdu, quint
         quint8 serviceId = static_cast<quint8>(pdu.at(serviceOffset));
 
         switch (serviceId) {
-        case MMS_ASSOCIATE:
+        case MMS_ASSOCIATE:   // 旧版自定义协议的 Associate 服务
             handleMmsAssociate(client, pdu);
             break;
-        case MMS_READ:
+        case MMS_READ:        // 旧版自定义协议的 Read 服务
             handleMmsRead(client, pdu, invokeId);
             break;
-        case MMS_WRITE:
+        case MMS_WRITE:       // 旧版自定义协议的 Write 服务
             handleMmsWrite(client, pdu, invokeId);
             break;
+        case 0xA1:            // 标准 MMS GetNameList（ConfirmedServiceRequest [1]）
+            handleGetNameList(client, pdu, invokeId);
+            break;
+        case 0xA4:            // 标准 MMS Read（[4]）
+            handleMmsReadStandard(client, pdu, invokeId);
+            break;
+        case 0xA5:            // 标准 MMS Write（[5]）
+            handleMmsWriteStandard(client, pdu, invokeId);
+            break;
+        case 0xA6:            // 标准 MMS GetVariableAccessAttributes（[6]）
         default:
-            qDebug() << "61850 Unknown MMS service:" << serviceId;
+            qDebug() << "61850 MMS service 未支持:"
+                     << QString::number(serviceId, 16);
             break;
         }
-    }
-    // ACSE Associate Request
-    else if (pduType == 0x61 || pduType == 0x62) {
-        handleMmsAssociate(client, pdu);
     }
     else {
         qDebug() << "61850 Unknown PDU type:" << QString::number(pduType, 16);
@@ -317,6 +571,7 @@ void Iec61850Server::onClientDisconnected()
         QMutexLocker lock(&m_mutex);
         m_clients.removeOne(client);
         m_recvBuffers.remove(client);
+        m_tpktClients.remove(client);
     }
     client->deleteLater();
 
@@ -328,8 +583,7 @@ void Iec61850Server::onClientDisconnected()
 void Iec61850Server::handleMmsAssociate(QTcpSocket *client, const QByteArray &pdu)
 {
     Q_UNUSED(pdu);
-    // MMS Association Response (简化版)
-    // [0xA1] [length] [result(0)] [presentation-context-ID(1)]
+    // 旧版自定义协议的 Associate 响应（兼容项目内的简化客户端）
     QByteArray payload;
     payload.append(char(0x00));  // associate-result: accepted
     payload.append(char(0x01));  // presentation-context-ID
@@ -340,7 +594,307 @@ void Iec61850Server::handleMmsAssociate(QTcpSocket *client, const QByteArray &pd
     resp.append(payload);
     client->write(resp);
 
-    emit eventOccurred("MMS Association 建立");
+    emit eventOccurred("MMS Association 建立(旧版协议)");
+
+    // 旧版客户端关联建立后，补发离线期间缓存的数据变化
+    flushPendingTo(client);
+}
+
+/// 从 ACSE AARQ 中提取 application-context-name 的 OID TLV（0x06 ...），
+/// 找不到时返回空
+static QByteArray extractAarqAppContextOid(const QByteArray &aarq)
+{
+    for (int i = 0; i + 1 < aarq.size(); ++i) {
+        if (static_cast<quint8>(aarq.at(i)) == 0x06) {
+            auto [lenConsumed, oidLen] = berDecodeLength(aarq, i + 1);
+            if (lenConsumed > 0 && oidLen > 0
+                && i + 1 + lenConsumed + oidLen <= aarq.size())
+                return aarq.mid(i, 1 + lenConsumed + oidLen);
+        }
+    }
+    return QByteArray();
+}
+
+// 标准 ACSE AARE 响应（ISO 9506-5）：回复真实客户端并建立 MMS 关联
+void Iec61850Server::handleAARQ(QTcpSocket *client, const QByteArray &aarq)
+{
+    const QByteArray oidTlv = extractAarqAppContextOid(aarq);
+    const QByteArray aare = buildAARE(oidTlv);
+    client->write(wrapTpktData(aare));
+
+    emit eventOccurred("ACSE Association 建立 (AARE 已发送)");
+}
+
+QByteArray Iec61850Server::buildAARE(const QByteArray &appContextOid) const
+{
+    QByteArray body;
+
+    // protocol-version [0] EXPLICIT BIT STRING { version0 }
+    body.append(QByteArray::fromHex("a00403020780"));
+
+    // application-context-name [1] EXPLICIT OBJECT IDENTIFIER（回显请求的 OID）
+    if (appContextOid.isEmpty()) {
+        // 未解析到 OID 时使用标准 MMS 应用上下文 1.3.10.3.0.1
+        body.append(char(0xA1));
+        body.append(berLengthEncode(MMS_APP_CONTEXT_OID.size()));
+        body.append(MMS_APP_CONTEXT_OID);
+    } else {
+        body.append(char(0xA1));
+        body.append(berLengthEncode(appContextOid.size()));
+        body.append(appContextOid);
+    }
+
+    // result [2] EXPLICIT INTEGER accepted(0)
+    body.append(QByteArray::fromHex("a203020100"));
+
+    // result-source-diagnostic [3] EXPLICIT
+    //   acse-service-user [1] INTEGER null(0) => a1 03 02 01 00
+    body.append(QByteArray::fromHex("a305a103020100"));
+
+    QByteArray aare;
+    aare.append(char(0x61));
+    aare.append(berLengthEncode(body.size()));
+    aare.append(body);
+    return aare;
+}
+
+// MMS initiate-RequestPDU（MmsPdu [8]，MMSp 编码）→ initiate-ResponsePDU
+void Iec61850Server::handleMmsInitiate(QTcpSocket *client, const QByteArray &pdu)
+{
+    const QByteArray resp = buildMmsInitiateResponse(pdu);
+    client->write(wrapTpktData(resp));
+
+    emit eventOccurred("MMS Initiate 完成 (Initiate-Response 已发送)");
+
+    // 标准客户端关联建立后，补发离线期间缓存的数据变化
+    flushPendingTo(client);
+}
+
+QByteArray Iec61850Server::buildMmsInitiateResponse(const QByteArray &request) const
+{
+    // 尝试从请求中提取 mmsInitRequestDetail [4]（0x84）并回显
+    QByteArray initDetail;
+    for (int i = 0; i + 1 < request.size(); ++i) {
+        if (static_cast<quint8>(request.at(i)) == 0x84) {
+            auto [lenConsumed, contentLen] = berDecodeLength(request, i + 1);
+            if (lenConsumed > 0 && contentLen > 0
+                && i + 1 + lenConsumed + contentLen <= request.size())
+                initDetail = request.mid(i, 1 + lenConsumed + contentLen);
+            break;
+        }
+    }
+    if (initDetail.isEmpty()) {
+        // 默认：mmsVersionNumber=1, proposedParameterCBB={0xFF,0xFF}
+        initDetail = QByteArray::fromHex("8409800101810300ffff");
+    }
+
+    // InitiateResponsePDU ::= [APPLICATION 0] IMPLICIT SEQUENCE
+    QByteArray body;
+    body.append(QByteArray::fromHex("80010a"));      // localDetail [0] = 10
+    body.append(QByteArray::fromHex("81020005"));    // negotiatedMaxServOutstandingCalling [1] = 5
+    body.append(QByteArray::fromHex("82020005"));    // negotiatedMaxServOutstandingCalled [2] = 5
+    body.append(QByteArray::fromHex("830105"));      // negotiatedDataStructureNestingLevel [3] = 5
+    body.append(initDetail);                         // mmsInitRequestDetail [4]（回显）
+
+    QByteArray mmpPdu;
+    mmpPdu.append(char(0x60));
+    mmpPdu.append(berLengthEncode(body.size()));
+    mmpPdu.append(body);
+
+    // MmsPdu 选择 [9] = initiate-ResponsePDU
+    QByteArray resp;
+    resp.append(char(0xA9));
+    resp.append(berLengthEncode(mmpPdu.size()));
+    resp.append(mmpPdu);
+    return resp;
+}
+
+// 标准 MMS GetNameList：返回真实域/变量列表（真实客户端据此发现设备后 Read/Write）
+void Iec61850Server::handleGetNameList(QTcpSocket *client, const QByteArray &pdu, int invokeId)
+{
+    const QString domain = parseGetNameListDomain(pdu);
+    QStringList names;
+
+    if (domain.isEmpty()) {
+        // VMD 作用域：返回所有去重的 LDName（domain）
+        QSet<QString> seen;
+        if (m_pointModel) {
+            for (const auto &pt : m_pointModel->points()) {
+                const QString ld = pt.reference.section('/', 0, 0);
+                if (!ld.isEmpty()) seen.insert(ld);
+            }
+        }
+        names = seen.values();
+        names.sort();
+    } else {
+        // 指定 domain：返回该 LD 下的所有 item（$ 路径），去重
+        QSet<QString> seen;
+        if (m_pointModel) {
+            for (const auto &pt : m_pointModel->points()) {
+                if (pt.reference.section('/', 0, 0) != domain) continue;
+                const QString item = pt.reference.section('/', 1);
+                if (!item.isEmpty()) seen.insert(item);
+            }
+        }
+        names = seen.values();
+        names.sort();
+    }
+
+    // GetNameListResponse [1] IMPLICIT SEQUENCE {
+    //   listOfIdentifier [0] IMPLICIT SEQUENCE OF Identifier,
+    //   moreFollows [1] IMPLICIT BOOLEAN FALSE }
+    QByteArray listBody;
+    for (const QString &name : qAsConst(names)) {
+        const QByteArray b = name.toUtf8();
+        listBody.append(char(0x1A));
+        listBody.append(berLengthEncode(b.size()));
+        listBody.append(b);
+    }
+
+    QByteArray listOfIdentifier;
+    listOfIdentifier.append(char(0x80));
+    listOfIdentifier.append(berLengthEncode(listBody.size()));
+    listOfIdentifier.append(listBody);
+
+    QByteArray moreFollows;
+    moreFollows.append(char(0x81));
+    moreFollows.append(char(0x01));
+    moreFollows.append(char(0x00));
+
+    QByteArray serviceBody;
+    serviceBody.append(listOfIdentifier);
+    serviceBody.append(moreFollows);
+
+    QByteArray serviceResp;
+    serviceResp.append(char(0xA1));       // GetNameListResponse [1]
+    serviceResp.append(berLengthEncode(serviceBody.size()));
+    serviceResp.append(serviceBody);
+
+    QByteArray payload;
+    payload.append(encodeInvokeId(invokeId));
+    payload.append(serviceResp);
+
+    QByteArray resp;
+    resp.append(char(MMS_CONFIRMED_RESPONSE));
+    resp.append(berLengthEncode(payload.size()));
+    resp.append(payload);
+    sendResponse(client, resp);
+}
+
+// 标准 MMS Read（serviceId 0xA4）：解析 domainSpecific 引用 → ReadResponsePDU
+void Iec61850Server::handleMmsReadStandard(QTcpSocket *client, const QByteArray &pdu, int invokeId)
+{
+    const auto [domain, item] = parseMmsObjectReference(pdu);
+    const QString ref = (domain.isEmpty() || item.isEmpty())
+                            ? QString() : domain + "/" + item;
+
+    int row = -1;
+    if (m_pointModel && !ref.isEmpty())
+        row = m_pointModel->findRowByRef(ref);
+
+    // ReadResult ::= CHOICE { success [0] IMPLICIT Data, accessError [1] }
+    QByteArray result;
+    if (row >= 0) {
+        const QByteArray data = encodeMmsValue(m_pointModel->pointAt(row).currentValue);
+        QByteArray success;
+        success.append(char(0xA0));
+        success.append(berLengthEncode(data.size()));
+        success.append(data);
+        result = success;
+    } else {
+        // accessError [1]: DataAccessError(object-nonexistent=0) => A1 03 0A 01 00
+        result = QByteArray::fromHex("a1030a0100");
+    }
+
+    // ReadResponsePDU [6] ::= SEQUENCE { readResult [1] IMPLICIT SEQUENCE OF ReadResult }
+    QByteArray readResult;
+    readResult.append(char(0xA1));
+    readResult.append(berLengthEncode(result.size()));
+    readResult.append(result);
+
+    QByteArray readResp;
+    readResp.append(char(0xA6));
+    readResp.append(berLengthEncode(readResult.size()));
+    readResp.append(readResult);
+
+    QByteArray payload;
+    payload.append(encodeInvokeId(invokeId));
+    payload.append(readResp);
+
+    QByteArray resp;
+    resp.append(char(MMS_CONFIRMED_RESPONSE));
+    resp.append(berLengthEncode(payload.size()));
+    resp.append(payload);
+    sendResponse(client, resp);
+
+    emit eventOccurred(QString("MMS Read %1 %2").arg(ref)
+                       .arg(row >= 0 ? "成功" : "失败(未找到点)"));
+}
+
+// 标准 MMS Write（serviceId 0xA5）：解析引用+值 → 落地模型 → WriteResponsePDU
+void Iec61850Server::handleMmsWriteStandard(QTcpSocket *client, const QByteArray &pdu, int invokeId)
+{
+    const auto [domain, item] = parseMmsObjectReference(pdu);
+    const QString ref = (domain.isEmpty() || item.isEmpty())
+                            ? QString() : domain + "/" + item;
+
+    // listOfValue [1] (0x81)：内容为 SEQUENCE OF Data，第一个元素即写入值；
+    // domainSpecific [1] 内容以 VisibleString(0x1A) 开头，不会误匹配
+    QVariant value;
+    for (int i = 0; i + 2 < pdu.size(); ++i) {
+        if (static_cast<quint8>(pdu.at(i)) != 0x81) continue;
+        auto [lenConsumed, contentLen] = berDecodeLength(pdu, i + 1);
+        if (lenConsumed <= 0 || contentLen <= 0 || i + 1 + lenConsumed >= pdu.size())
+            continue;
+        const int start = i + 1 + lenConsumed;
+        const quint8 t = static_cast<quint8>(pdu.at(start));
+        if (t == 0x82 || t == 0x84 || t == 0x85 || t == 0x86 || t == 0x88) {
+            value = parseMmsDataValue(pdu, start);
+            break;
+        }
+    }
+
+    // 落地：匹配点表并更新（触发 Report）
+    bool ok = false;
+    if (!ref.isEmpty() && value.isValid() && m_pointModel) {
+        const int row = m_pointModel->findRowByRef(ref);
+        if (row >= 0) {
+            const auto &pt = m_pointModel->pointAt(row);
+            if (pt.pointType == 1 && value.userType() == QMetaType::Bool) {
+                m_pointModel->setYXValue(row, value.toBool());
+                ok = true;
+            } else if (pt.pointType == 2) {
+                m_pointModel->setYCSimValue(row, value.toDouble());
+                ok = true;
+            }
+        }
+    }
+
+    // WriteResponsePDU [7] ::= IMPLICIT SEQUENCE OF DataAccessError（空=成功）
+    QByteArray writeResp = ok ? QByteArray::fromHex("a700")
+                              : QByteArray::fromHex("a7030a0100");
+
+    QByteArray payload;
+    payload.append(encodeInvokeId(invokeId));
+    payload.append(writeResp);
+
+    QByteArray resp;
+    resp.append(char(MMS_CONFIRMED_RESPONSE));
+    resp.append(berLengthEncode(payload.size()));
+    resp.append(payload);
+    sendResponse(client, resp);
+
+    emit eventOccurred(QString("MMS Write %1 值=%2 %3").arg(ref).arg(value.toString())
+                       .arg(ok ? "成功" : "失败(未找到点)"));
+}
+
+/// 按客户端类型发送 MMS 响应（标准 TPKT 客户端加 TPKT+DT 头）
+void Iec61850Server::sendResponse(QTcpSocket *client, const QByteArray &pdu)
+{
+    if (m_tpktClients.contains(client))
+        client->write(wrapTpktData(pdu));
+    else
+        client->write(pdu);
 }
 
 void Iec61850Server::handleMmsRead(QTcpSocket *client, const QByteArray &pdu, int invokeId)
@@ -480,119 +1034,154 @@ void Iec61850Server::handleMmsWrite(QTcpSocket *client, const QByteArray &pdu, i
 void Iec61850Server::onDataChanged(const QString &ied, const QString &ref,
                                    const QVariant &value, quint8 quality)
 {
-    if (m_state != Running || m_clients.isEmpty()) return;
+    if (m_state != Running) return;
+
+    // 无在线客户端时缓存数据变化，客户端接入后补发
+    if (m_clients.isEmpty()) {
+        PendingChange change;
+        change.ied = ied;
+        change.ref = ref;
+        change.value = value;
+        change.quality = quality;
+        m_pendingChanges.append(change);
+        return;
+    }
 
     sendReport(ied, ref, value, quality);
+}
+
+void Iec61850Server::flushPendingTo(QTcpSocket *client)
+{
+    if (client->state() != QAbstractSocket::ConnectedState) return;
+    if (m_pendingChanges.isEmpty()) return;
+
+    for (const auto &change : qAsConst(m_pendingChanges))
+        sendReport(change.ied, change.ref, change.value, change.quality);
+
+    const int count = m_pendingChanges.size();
+    // 补发完成后清空缓存，避免后续客户端重复收到过期数据
+    m_pendingChanges.clear();
+
+    emit eventOccurred(QString("已补发 %1 条离线期间缓存的数据变化").arg(count));
 }
 
 void Iec61850Server::sendReport(const QString &ied, const QString &ref,
                                 const QVariant &value, quint8 quality)
 {
-    Q_UNUSED(quality);
+    Q_UNUSED(ied);
+    // 标准 MMS InformationReport（ISO 9506-2 Unconfirmed-PDU [4] = 0xA4）
+    // 引用拆分为 domain(LDName) + item
+    const QString domain = ref.section('/', 0, 0);
+    const QString item   = ref.section('/', 1);
 
-    // 构造简化版 Report PDU
-    // 实际 IEC 61850 Report 使用 MMS Unconfirmed PDU + Report 类型
+    // invokeID (Unsigned32, BER INTEGER 4 字节)
+    QByteArray invokeId;
+    invokeId.append(char(0x02));
+    invokeId.append(char(0x04));
+    const quint32 seq = m_reportCount;
+    invokeId.append(static_cast<char>((seq >> 24) & 0xFF));
+    invokeId.append(static_cast<char>((seq >> 16) & 0xFF));
+    invokeId.append(static_cast<char>((seq >> 8) & 0xFF));
+    invokeId.append(static_cast<char>(seq & 0xFF));
+
+    // variableAccessSpecification [0]：domainSpecific 引用
+    const QByteArray dBytes = domain.toUtf8();
+    const QByteArray iBytes = item.toUtf8();
+    QByteArray dsBody;
+    dsBody.append(char(0x1A));
+    dsBody.append(berLengthEncode(dBytes.size()));
+    dsBody.append(dBytes);
+    dsBody.append(char(0x1A));
+    dsBody.append(berLengthEncode(iBytes.size()));
+    dsBody.append(iBytes);
+
+    QByteArray domainSpecific;
+    domainSpecific.append(char(0x81));              // domainSpecific [1]
+    domainSpecific.append(berLengthEncode(dsBody.size()));
+    domainSpecific.append(dsBody);
+
+    QByteArray name;
+    name.append(char(0xA0));                        // name [0] IMPLICIT ObjectName
+    name.append(berLengthEncode(domainSpecific.size()));
+    name.append(domainSpecific);
+
+    QByteArray listOfVariable;
+    listOfVariable.append(char(0xA0));              // listOfVariable [0] SEQUENCE OF
+    listOfVariable.append(berLengthEncode(name.size()));
+    listOfVariable.append(name);
+
+    QByteArray varAccessSpec;
+    varAccessSpec.append(char(0x80));               // variableAccessSpecification [0]
+    varAccessSpec.append(berLengthEncode(listOfVariable.size()));
+    varAccessSpec.append(listOfVariable);
+
+    // listOfAccessResult [1]：success Data = structure { value, quality, time }
+    QByteArray qualityData;
+    qualityData.append(char(0x85));                 // unsigned [5]
+    qualityData.append(char(0x01));
+    qualityData.append(static_cast<char>(quality & 0xFF));
+
+    const qint64 secs = QDateTime::currentSecsSinceEpoch();
+    QByteArray timeData;
+    timeData.append(char(0x84));                    // integer [4]
+    timeData.append(char(0x04));
+    timeData.append(static_cast<char>((secs >> 24) & 0xFF));
+    timeData.append(static_cast<char>((secs >> 16) & 0xFF));
+    timeData.append(static_cast<char>((secs >> 8) & 0xFF));
+    timeData.append(static_cast<char>(secs & 0xFF));
+
+    QByteArray structBody;
+    structBody.append(encodeMmsValue(value));
+    structBody.append(qualityData);
+    structBody.append(timeData);
+
+    QByteArray data;
+    data.append(char(0xA1));                        // structure [1]
+    data.append(berLengthEncode(structBody.size()));
+    data.append(structBody);
+
+    QByteArray success;
+    success.append(char(0xA0));                     // success [0] IMPLICIT Data
+    success.append(berLengthEncode(data.size()));
+    success.append(data);
+
+    QByteArray listOfAccessResult;
+    listOfAccessResult.append(char(0xA1));          // listOfAccessResult [1]
+    listOfAccessResult.append(berLengthEncode(success.size()));
+    listOfAccessResult.append(success);
+
+    // informationReport [0]
+    QByteArray infoBody;
+    infoBody.append(varAccessSpec);
+    infoBody.append(listOfAccessResult);
+
+    QByteArray infoReport;
+    infoReport.append(char(0xA0));
+    infoReport.append(berLengthEncode(infoBody.size()));
+    infoReport.append(infoBody);
+
+    // 组装 Unconfirmed-PDU
     QByteArray report;
+    report.append(char(MMS_UNCONFIRMED));           // 0xA4
+    QByteArray body;
+    body.append(invokeId);
+    body.append(infoReport);
+    report.append(berLengthEncode(body.size()));
+    report.append(body);
 
-    // MMS Unconfirmed PDU
-    report.append(char(MMS_UNCONFIRMED));
-
-    // unconfirmed-service (Report-TypeID + payload)
-    QByteArray payload;
-
-    // Report-TypeID
-    payload.append(char(0x00));
-
-    // IED 名称 (VisibleString)
-    QByteArray iedBytes = ied.toUtf8();
-    payload.append(char(0x1A));
-    payload.append(berLengthEncode(iedBytes.size()));
-    payload.append(iedBytes);
-
-    // Reference (VisibleString)
-    QByteArray refBytes = ref.toUtf8();
-    payload.append(char(0x1A));
-    payload.append(berLengthEncode(refBytes.size()));
-    payload.append(refBytes);
-
-    // 数据值（遥测走 FloatingPoint，避免小数被截断）
-    payload.append(encodeMmsValue(value));
-
-    // 编码 PDU 长度 + 组装完整 PDU
-    report.append(berLengthEncode(payload.size()));
-    report.append(payload);
-
-    // 发送给所有在线客户端
+    // 发送给所有在线客户端（标准 TPKT 客户端加 TPKT 头）
     QMutexLocker lock(&m_mutex);
     for (auto *client : qAsConst(m_clients)) {
         if (client->state() == QAbstractSocket::ConnectedState) {
-            client->write(report);
+            if (m_tpktClients.contains(client))
+                client->write(wrapTpktData(report));
+            else
+                client->write(report);
         }
     }
 
     m_reportCount++;
     emit reportSent(ied, ref);
-}
-
-QByteArray Iec61850Server::berEncodeVisibleString(const QString &s)
-{
-    QByteArray bytes = s.toUtf8();
-    QByteArray result;
-    result.append(char(0x1A));
-    result.append(berLengthEncode(bytes.size()));
-    result.append(bytes);
-    return result;
-}
-
-QByteArray Iec61850Server::berEncodeUnsigned(int val)
-{
-    QByteArray result;
-    result.append(char(0x84));
-    QByteArray valBuf;
-    if (val <= 0xFF) {
-        valBuf.append(static_cast<char>(val & 0xFF));
-    } else if (val <= 0xFFFF) {
-        valBuf.append(static_cast<char>((val >> 8) & 0xFF));
-        valBuf.append(static_cast<char>(val & 0xFF));
-    } else {
-        valBuf.append(static_cast<char>((val >> 24) & 0xFF));
-        valBuf.append(static_cast<char>((val >> 16) & 0xFF));
-        valBuf.append(static_cast<char>((val >> 8) & 0xFF));
-        valBuf.append(static_cast<char>(val & 0xFF));
-    }
-    result.append(berLengthEncode(valBuf.size()));
-    result.append(valBuf);
-    return result;
-}
-
-QByteArray Iec61850Server::berEncodeInteger(int val)
-{
-    QByteArray result;
-    result.append(char(0x85));
-    QByteArray valBuf;
-    if (val >= -128 && val <= 127) {
-        valBuf.append(static_cast<char>(val & 0xFF));
-    } else if (val >= -32768 && val <= 32767) {
-        valBuf.append(static_cast<char>((val >> 8) & 0xFF));
-        valBuf.append(static_cast<char>(val & 0xFF));
-    } else {
-        valBuf.append(static_cast<char>((val >> 24) & 0xFF));
-        valBuf.append(static_cast<char>((val >> 16) & 0xFF));
-        valBuf.append(static_cast<char>((val >> 8) & 0xFF));
-        valBuf.append(static_cast<char>(val & 0xFF));
-    }
-    result.append(berLengthEncode(valBuf.size()));
-    result.append(valBuf);
-    return result;
-}
-
-QByteArray Iec61850Server::berEncodeBoolean(bool val)
-{
-    QByteArray result;
-    result.append(char(0x83));
-    result.append(char(0x01));
-    result.append(val ? char(0xFF) : char(0x00));
-    return result;
 }
 
 // ================= 状态管理 =================

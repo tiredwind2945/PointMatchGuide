@@ -42,8 +42,8 @@ private slots:
     void onTableDoubleClicked(const QModelIndex &index);
     void onClientEvent(const QString &event);
     void onClientStateChanged(Iec104Client::ConnState state);
-    void onYXReceived(quint16 ioa, bool value, quint8 quality);
-    void onYCReceived(quint16 ioa, float value, quint8 quality);
+    void onYXReceived(quint32 ioa, bool value, quint8 quality);
+    void onYCReceived(quint32 ioa, float value, quint8 quality);
     void onFilterChanged();
 
 private:
@@ -57,4 +57,8 @@ private:
     Iec104Client *m_client = nullptr;
     Simu104Model *m_model = nullptr;
     Simu104FilterProxy *m_proxy = nullptr;
+
+    // 遥控/遥调"预置→执行"状态：-1 表示无待执行的预置
+    int m_pendingYkIoa = -1;
+    int m_pendingYtIoa = -1;
 };

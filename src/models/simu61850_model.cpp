@@ -245,6 +245,26 @@ void Simu61850Model::setCurrentValue(int row, const QVariant &value)
         emit pointChanged(pt.iedName, pt.reference, value, 0);
 }
 
+void Simu61850Model::setPointQuality(int row, bool bad)
+{
+    if (row < 0 || row >= m_points.size()) return;
+    Simu61850Point &pt = m_points[row];
+
+    const quint8 newQuality = bad ? (pt.quality | 0x10) : (pt.quality & ~0x10);
+    if (newQuality == pt.quality) return;
+
+    pt.quality = newQuality;
+    pt.updateTime = QDateTime::currentDateTime();
+
+    QModelIndex qIdx = index(row, ColQuality);
+    emit dataChanged(qIdx, qIdx, {Qt::DisplayRole});
+
+    QModelIndex timeIdx = index(row, ColTime);
+    emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
+
+    emit pointChanged(pt.iedName, pt.reference, pt.currentValue, pt.quality);
+}
+
 void Simu61850Model::autoStep(int row, double step, double minVal, double maxVal)
 {
     if (row < 0 || row >= m_points.size()) return;

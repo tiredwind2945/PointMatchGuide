@@ -71,6 +71,9 @@ public:
     /// 设置当前值（用于接收 Report 回写）
     void setCurrentValue(int row, const QVariant &value);
 
+    /// 设置品质（bad=true 置 IV 无效位并触发 Report）
+    void setPointQuality(int row, bool bad);
+
     /// 自动模拟：对指定行进行一步递增
     void autoStep(int row, double step, double minVal, double maxVal);
 

@@ -262,18 +262,33 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         return;
     }
     const QString op = preset ? "预置" : "执行";
+
     if (yt) {
+        // 执行前必须已对该 IOA 完成预置（选择-执行 状态机）
+        if (!preset && m_pendingYtIoa != ioa) {
+            QMessageBox::warning(m_window, kind,
+                QString("请先对 IOA=%1 执行遥调预置，再执行！").arg(ioa));
+            return;
+        }
         const float value = static_cast<float>(ui->sp_simu104_control_val->value());
         // 遥调：预置/执行 通过 SEP 的 S/E 位区分
         m_client->sendSetpointCommand(static_cast<quint16>(ioa), value, preset);
+        m_pendingYtIoa = preset ? ioa : -1;
         appendEvent(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
     } else {
+        // 执行前必须已对该 IOA 完成预置
+        if (!preset && m_pendingYkIoa != ioa) {
+            QMessageBox::warning(m_window, kind,
+                QString("请先对 IOA=%1 执行遥控预置，再执行！").arg(ioa));
+            return;
+        }
         // 控分/控合：读取单选按钮，未选定时默认控分
         const bool close = ui->rdo_simu104_control_close->isChecked();
         if (preset)
             m_client->sendRemoteSelect(static_cast<quint16>(ioa), close);
         else
             m_client->sendRemoteExecute(static_cast<quint16>(ioa), close);
+        m_pendingYkIoa = preset ? ioa : -1;
         appendEvent(QString("%1%2 IOA=%3 %4").arg(kind).arg(op).arg(ioa).arg(close ? "控合" : "控分"));
     }
 }
@@ -332,6 +347,9 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
     case Iec104Client::Disconnected:
         ui->lbl_simu104_connstatus->setText("● 已断开");
         ui->lbl_simu104_connstatus->setStyleSheet("color: red; font-weight: bold;");
+        // 连接断开后清除未完成的预置状态
+        m_pendingYkIoa = -1;
+        m_pendingYtIoa = -1;
         break;
     }
 
@@ -352,14 +370,14 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
         if (btn) btn->setEnabled(connected);
 }
 
-void Simu104Controller::onYXReceived(quint16 ioa, bool value, quint8 quality)
+void Simu104Controller::onYXReceived(quint32 ioa, bool value, quint8 quality)
 {
-    m_model->updateYXValue(ioa, value, quality);
+    m_model->updateYXValue(static_cast<int>(ioa), value, quality);
 }
 
-void Simu104Controller::onYCReceived(quint16 ioa, float value, quint8 quality)
+void Simu104Controller::onYCReceived(quint32 ioa, float value, quint8 quality)
 {
-    m_model->updateYCValue(ioa, value, quality);
+    m_model->updateYCValue(static_cast<int>(ioa), value, quality);
 }
 
 void Simu104Controller::onFilterChanged()

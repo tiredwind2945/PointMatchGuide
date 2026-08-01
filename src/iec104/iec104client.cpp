@@ -212,9 +212,22 @@ void Iec104Client::sendRemoteExecute(quint16 ioa, bool close, quint8 asdu)
     emit eventOccurred(QString("发送遥控执行 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
 }
 
-void Iec104Client::sendRemoteCancel(quint16, quint8)
+void Iec104Client::sendRemoteCancel(quint16 ioa, quint8 asdu)
 {
-    // 遥控取消在协议层没有单独帧，通过超时自动取消
+    // 遥控取消：COT=8(撤销) + C_SC_NA_1，SCO 的 DCS=0、S/E=0
+    QByteArray a;
+    a.append(char(C_SC_NA_1));
+    a.append(char(1));
+    a.append(char(COT_DEACT));           // COT: 撤销
+    a.append(char(0));                   // COT 高字节
+    a.append(char(asdu));                // 公共地址低
+    a.append(char(0));                   // 公共地址高
+    a.append(char(ioa & 0xFF));
+    a.append(char((ioa >> 8) & 0xFF));
+    a.append(char(0));
+    a.append(char(0x00));                // SCO: DCS=0(无), S/E=0
+    sendIFrame(a);
+    emit eventOccurred(QString("发送遥控取消 IOA=%1").arg(ioa));
 }
 
 // ================= 遥调 =================
@@ -466,7 +479,7 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             dataPos += 2;
 
             quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
-            emit yxDataReceived(static_cast<quint16>(ioaSeq), value, quality);
+            emit yxDataReceived(ioaSeq, value, quality);
         }
     } else if (type == M_ME_NA_1) {
         // 归一化遥测: IOA(3) + NVA(2) + QDS(1)
@@ -487,7 +500,7 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             dataPos += 3;
 
             quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
-            emit ycDataReceived(static_cast<quint16>(ioaSeq), value, quality);
+            emit ycDataReceived(ioaSeq, value, quality);
         }
     } else if (type == M_ME_NC_1) {
         // 短浮点遥测: IOA(3) + IEEE754 float(4) + QDS(1)
@@ -511,7 +524,7 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             dataPos += 5;
 
             quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
-            emit ycDataReceived(static_cast<quint16>(ioaSeq), value, quality);
+            emit ycDataReceived(ioaSeq, value, quality);
         }
     } else if (type == C_IC_NA_1 && cot == COT_ACT_TERM) {
         m_giTimer.stop();

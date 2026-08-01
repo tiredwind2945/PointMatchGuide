@@ -13,6 +13,7 @@ constexpr quint8 C_CS_NA_1 = 103;  // 对时
 // Cause of Transmission
 constexpr quint8 COT_ACT      = 6;
 constexpr quint8 COT_ACT_CON  = 7;
+constexpr quint8 COT_DEACT    = 8;
 constexpr quint8 COT_ACT_TERM = 10;
 constexpr quint8 COT_SPONT    = 3;
 constexpr quint8 COT_INTROGEN = 20;

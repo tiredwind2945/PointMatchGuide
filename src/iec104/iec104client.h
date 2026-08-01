@@ -53,9 +53,9 @@ signals:
     void frameReceived(const QByteArray &raw);
 
     // 遥信遥测接收（总召或自发）
-    void yxDataReceived(quint16 ioa, bool value, quint8 quality);
-    void ycDataReceived(quint16 ioa, float value, quint8 quality);
+    void yxDataReceived(quint32 ioa, bool value, quint8 quality);
 
+    void ycDataReceived(quint32 ioa, float value, quint8 quality);
     // 总召流程
     void generalInterrogationStarted();
     void generalInterrogationComplete();

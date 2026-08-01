@@ -461,8 +461,19 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
 
     if (!actChange) return;
 
+    // 品质模拟：GOOD ↔ BAD（置 IV 无效位）
+    const bool isBad = (pt.quality & 0x10) != 0;
+    QAction *actQuality = menu.addAction(isBad ? "恢复有效品质(GOOD)" : "模拟无效品质(BAD)");
+
     QAction *selected = menu.exec(ui->tbv_61850->viewport()->mapToGlobal(pos));
     if (!selected) return;
+
+    if (selected == actQuality) {
+        m_model->setPointQuality(row, !isBad);
+        appendEvent(QString("%1 品质: %2").arg(pt.reference)
+                    .arg(isBad ? "恢复GOOD" : "置为BAD(IV)"));
+        return;
+    }
 
     if (pt.pointType == 1) {
         m_model->toggleYX(row);
