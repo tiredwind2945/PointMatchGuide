@@ -1,6 +1,8 @@
 #include "mappingstore.h"
 
 #include "iedstore.h"
+#include "powerpointenginepro.h"
+#include "powerdictmanager.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -100,7 +102,8 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         "  s.reference AS scd_ref, s.name AS scd_name, s.point_type AS scd_type,"
         "  r.description AS rcd_name, r.point_no AS rcd_no,"
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
-        "  s.ied_name, mp.point_type AS master_type"
+        "  s.ied_name, mp.point_type AS master_type,"
+        "  mp.ioa AS master_ioa, r.reference AS rcd_ref"
         " FROM point_mapping m"
         " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
         " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
@@ -138,6 +141,8 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.masterPointNo  = query.value(22).toInt();
             r.iedName        = query.value(23).toString();
             r.masterPointType= query.value(24).toInt();
+            r.masterIoa      = query.value(25).toInt();
+            r.rcdReference   = query.value(26).toString();
             result.append(r);
         }
     return result;
@@ -198,6 +203,25 @@ bool MappingStore::updateMappingNotes(int mappingId, const QString &notes)
     query.addBindValue(notes);
     query.addBindValue(mappingId);
     return query.exec();
+}
+
+bool MappingStore::updateMappingTestResult(int mappingId, const QString &status,
+                                           const QString &sent, const QString &recv,
+                                           double error)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE point_mapping SET check_status=?, test_value_sent=?,"
+                  " test_value_recv=?, test_error=?, last_test_time=CURRENT_TIMESTAMP WHERE id=?");
+    query.addBindValue(status);
+    query.addBindValue(sent);
+    query.addBindValue(recv);
+    query.addBindValue(error);
+    query.addBindValue(mappingId);
+    if (!query.exec()) {
+        qWarning() << "Update mapping test result failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 
@@ -284,6 +308,16 @@ int MappingStore::buildRcdToScdMapping(int projectId,
         }
 
         if (scdId > 0) {
+            // 保护手动修正：该 RCD 点已有 MANUAL 映射时跳过自动重建，
+            // 避免自动生成的 AUTO 行与人工关联并存
+            QSqlQuery chk(m_db);
+            chk.prepare("SELECT id FROM point_mapping WHERE project_id=? AND rcd_point_id=?"
+                        " AND mapping_status='MANUAL' LIMIT 1");
+            chk.addBindValue(projectId);
+            chk.addBindValue(rp.id);
+            if (chk.exec() && chk.next())
+                continue;
+
             int mid = savePointMapping(projectId, scdId, rp.id, 0, 0, 1.0, "AUTO");
             if (mid > 0) count++;
         }
@@ -305,9 +339,11 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
         int rcdId = rcdNoMap.value(mp.ioa, 0);
         if (rcdId == 0) continue;
 
-        // 查找该 RCD 点已有的映射（不按 project_id 过滤）
+        // 查找该 RCD 点已有的映射（不按 project_id 过滤；
+        // 优先 MANUAL 行，避免把主站挂到自动重建的 AUTO 行上）
         QSqlQuery query(m_db);
-        query.prepare("SELECT id FROM point_mapping WHERE rcd_point_id = ? LIMIT 1");
+        query.prepare("SELECT id FROM point_mapping WHERE rcd_point_id = ?"
+                      " ORDER BY CASE WHEN mapping_status='MANUAL' THEN 0 ELSE 1 END, id LIMIT 1");
         query.addBindValue(rcdId);
 
         if (query.exec() && query.next()) {
@@ -325,6 +361,57 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
     }
     return count;
 }
+
+int MappingStore::buildControlMappings(int projectId,
+                                       const QVector<MasterPointRecord> &masterPoints,
+                                       const QVector<ScdPointRecord> &scdPoints)
+{
+    // 名称匹配依赖电力词典（幂等，重复加载无副作用）
+    PowerDictManager::instance().loadFromResources();
+    PowerPointEnginePro::init();
+
+    // SCD 遥控/遥调点（type 3=遥控 4=遥调）
+    QVector<ScdPointRecord> ctrlScds;
+    for (const auto &s : scdPoints)
+        if (s.pointType == 3 || s.pointType == 4)
+            ctrlScds.append(s);
+    if (ctrlScds.isEmpty())
+        return 0;
+
+    int count = 0;
+    for (const auto &mp : masterPoints) {
+        if (mp.projectId != projectId) continue;
+        if (mp.pointType != 3 && mp.pointType != 4) continue;
+        if (mp.name.isEmpty() && mp.description.isEmpty()) continue;
+
+        // 保护手动修正：该主站已有 MANUAL 映射时跳过
+        QSqlQuery chk(m_db);
+        chk.prepare("SELECT id FROM point_mapping WHERE project_id=? AND master_point_id=?"
+                    " AND mapping_status='MANUAL' LIMIT 1");
+        chk.addBindValue(projectId);
+        chk.addBindValue(mp.id);
+        if (chk.exec() && chk.next())
+            continue;
+
+        // 在 SCD 遥控点中找名称相似度最高者
+        int bestScd = 0;
+        double bestScore = 0.0;
+        for (const auto &s : ctrlScds) {
+            const double sc = PowerPointEnginePro::match(mp.name, s.description);
+            if (sc > bestScore) {
+                bestScore = sc;
+                bestScd = s.id;
+            }
+        }
+        if (bestScd <= 0 || bestScore < 0.6)
+            continue;
+
+        const int mid = savePointMapping(projectId, bestScd, 0, mp.id, 0, bestScore, "AUTO");
+        if (mid > 0) count++;
+    }
+    return count;
+}
+
 // 清空本表族数据
 void MappingStore::clearAll()
 {

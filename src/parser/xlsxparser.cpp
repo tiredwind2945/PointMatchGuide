@@ -465,6 +465,22 @@ XlsxParser::ColumnMap XlsxParser::detectLayout(const QString &filePath,
 
 QList<XlsxPointEx> XlsxParser::parseFlexible(const QString &filePath, bool isYX)
 {
+    QStringList keywords;
+    if (isYX)
+        keywords = QStringList() << "遥信表" << "遥信";
+    else
+        keywords = QStringList() << "遥测表" << "遥测";
+    return parseSheetFlexible(filePath, keywords);
+}
+
+QList<XlsxPointEx> XlsxParser::parseFlexibleControl(const QString &filePath)
+{
+    return parseSheetFlexible(filePath, QStringList() << "遥控表" << "遥控");
+}
+
+QList<XlsxPointEx> XlsxParser::parseSheetFlexible(const QString &filePath,
+                                                  const QStringList &keywords)
+{
     QList<XlsxPointEx> result;
 
     if (!QFile::exists(filePath))
@@ -474,12 +490,6 @@ QList<XlsxPointEx> XlsxParser::parseFlexible(const QString &filePath, bool isYX)
 
     // 1. 查找目标 Sheet
     QStringList sheetNames = xlsx.sheetNames();
-    QStringList keywords;
-    if (isYX)
-        keywords = QStringList() << "遥信表" << "遥信";
-    else
-        keywords = QStringList() << "遥测表" << "遥测";
-
     QString sheetName = findSheetByKeyword(sheetNames, keywords);
     if (sheetName.isEmpty())
         return result;

@@ -66,6 +66,8 @@ void Simu61850Controller::init()
             this, &Simu61850Controller::onClientDisconnected);
     connect(m_server, &Iec61850Server::reportSent,
             this, &Simu61850Controller::onReportSent);
+    connect(m_server, &Iec61850Server::mmsWriteReceived,
+            this, &Simu61850Controller::mmsWriteReceived);
     connect(m_server, &Iec61850Server::eventOccurred,
             this, &Simu61850Controller::appendEvent);
 
@@ -307,6 +309,24 @@ void Simu61850Controller::updateStatsBar()
 bool Simu61850Controller::isServerRunning() const
 {
     return m_server && m_server->isRunning();
+}
+
+bool Simu61850Controller::simulateYX(const QString &ref, bool on)
+{
+    if (!m_model) return false;
+    const int row = m_model->findRowByRef(ref);
+    if (row < 0) return false;
+    m_model->setYXValue(row, on);   // 值变化时触发 Report
+    return true;
+}
+
+bool Simu61850Controller::simulateYC(const QString &ref, double value)
+{
+    if (!m_model) return false;
+    const int row = m_model->findRowByRef(ref);
+    if (row < 0) return false;
+    m_model->setYCSimValue(row, value);   // 触发 Report
+    return true;
 }
 
 void Simu61850Controller::populateIedTree()

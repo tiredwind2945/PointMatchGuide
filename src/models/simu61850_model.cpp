@@ -37,14 +37,21 @@ QVariant Simu61850Model::data(const QModelIndex &index, int role) const
         case ColLN:      return pt.lnClass + pt.lnInst;
         case ColFC:      return pt.fc;
         case ColRef:     return pt.reference;
-        case ColType:    return pt.pointType == 1 ? "遥信" : "遥测";
+        case ColType: {
+            switch (pt.pointType) {
+            case 1: return "遥信";
+            case 2: return "遥测";
+            case 3: return "遥控";
+            default: return "遥调";
+            }
+        }
         case ColValue:
-            if (pt.pointType == 1)
+            if (pt.pointType == 1 || pt.pointType == 3)
                 return pt.currentValue.toBool() ? "合" : "分";
             else
                 return pt.currentValue.toDouble();
         case ColSimValue:
-            if (pt.pointType == 1)
+            if (pt.pointType == 1 || pt.pointType == 3)
                 return pt.simValue.toBool() ? "合" : "分";
             else
                 return pt.simValue.toDouble();
@@ -91,7 +98,8 @@ Qt::ItemFlags Simu61850Model::flags(const QModelIndex &index) const
     // 模拟值列可编辑，但遥信点(pointType==1)禁止编辑模拟值
     if (index.column() == ColSimValue) {
         int row = index.row();
-        if (row >= 0 && row < m_points.size() && m_points[row].pointType != 1)
+        // 仅遥测（2）允许直接编辑模拟值；遥控/遥调走 MMS Write 落地
+        if (row >= 0 && row < m_points.size() && m_points[row].pointType == 2)
             f |= Qt::ItemIsEditable;
     }
     return f;
@@ -117,8 +125,8 @@ void Simu61850Model::loadFromDB(int projectId)
     auto scdPoints = DBManager::instance().loadScdPoints(projectId);
 
     for (const auto &sp : scdPoints) {
-        // 仅展示遥信/遥测（类型 1/2），过滤遥控/定值等不可操作的点
-        if (sp.pointType != 1 && sp.pointType != 2)
+        // 展示遥信/遥测/遥控/遥调（1~4），过滤其他类型点
+        if (sp.pointType < 1 || sp.pointType > 4)
             continue;
 
         Simu61850Point pt;
@@ -162,7 +170,7 @@ void Simu61850Model::toggleYX(int row)
 {
     if (row < 0 || row >= m_points.size()) return;
     Simu61850Point &pt = m_points[row];
-    if (pt.pointType != 1) return;
+    if (pt.pointType != 1 && pt.pointType != 3) return;   // 遥信/遥控 bool 落地
 
     bool oldVal = pt.currentValue.toBool();
     bool newVal = !oldVal;
@@ -206,7 +214,7 @@ void Simu61850Model::setYCSimValue(int row, double value)
 {
     if (row < 0 || row >= m_points.size()) return;
     Simu61850Point &pt = m_points[row];
-    if (pt.pointType != 2) return;
+    if (pt.pointType != 2 && pt.pointType != 4) return;   // 遥测/遥调 double 落地
 
     pt.simValue = value;
     pt.currentValue = value;

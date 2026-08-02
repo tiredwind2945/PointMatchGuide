@@ -26,6 +26,19 @@ public:
     void shutdown();                 // 断开连接并清空点表（关闭工程时调用）
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
     void setChannelIndex(int index); // 同步当前 104 通道索引
+    bool isClientConnected() const;  // 104 客户端是否已连接（对点引擎链路检查用）
+
+    /// 下发遥控：选择+执行（对点引擎下行用；未连接返回 false）
+    bool sendRemoteControl(int ioa, bool close);
+
+    /// 下发遥调：预置+执行设定值（对点引擎下行用；未连接返回 false）
+    bool sendSetpoint(int ioa, double value);
+
+signals:
+    /// 收到遥信（对点引擎订阅：IOA/值/品质）
+    void yxReceived(quint32 ioa, bool value, quint8 quality);
+    /// 收到遥测（对点引擎订阅：IOA/值/品质）
+    void ycReceived(quint32 ioa, float value, quint8 quality);
 
 private slots:
     void onConnect();

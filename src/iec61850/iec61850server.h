@@ -48,6 +48,8 @@ signals:
     void errorOccurred(const QString &errorString);
     void reportSent(const QString &ied, const QString &ref);
     void gooseSent(const QString &ied, const QString &ref);
+    /// 远动 MMS Write 成功落地（遥信/遥控 bool、遥测/遥调 double），供对点引擎下行验证
+    void mmsWriteReceived(const QString &ref, const QVariant &value);
 
 public slots:
     /// 当模型数据变化时，发送 Report 给所有在线 Client；

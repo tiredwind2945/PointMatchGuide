@@ -12,6 +12,7 @@
 #include "iedstore.h"
 #include "pointtablestore.h"
 #include "mappingstore.h"
+#include "pointmatchconfigstore.h"
 
 /// 数据库管理器（门面）
 ///
@@ -140,9 +141,16 @@ public:
     bool updateMappingStatus(int mappingId, const QString &status);
     bool updateMappingCheckStatus(int mappingId, const QString &status);
     bool updateMappingNotes(int mappingId, const QString &notes);
+    /// 写回对点测试结果（状态/发送值/接收值/误差/时间）
+    bool updateMappingTestResult(int mappingId, const QString &status,
+                                 const QString &sent, const QString &recv, double error);
     /// 删除单条映射
     bool deletePointMapping(int mappingId);
     void deletePointMappings(int projectId);
+
+    // ---- 自动对点参数 ----
+    PointMatchConfig loadPointMatchConfig(int projectId);
+    bool savePointMatchConfig(int projectId, const PointMatchConfig &cfg);
 
     /// 清空当前工程的所有导入数据（IED、SCD点、RCD点、主站点、映射）
     void clearAllProjectData();
@@ -160,6 +168,8 @@ public:
     int buildMasterToRcdMapping(int projectId,
                                 const QVector<MasterPointRecord> &masterPoints,
                                 const QVector<RcdPointRecord> &rcdPoints);
+    /// 遥控/遥调点直连映射：主站点(3/4) ↔ SCD 遥控点，按名称匹配
+    int buildControlMappings(int projectId);
 
 private:
     DBManager();
@@ -183,4 +193,5 @@ private:
     IedStore m_iedStore;
     PointTableStore m_pointStore;
     MappingStore m_mappingStore;   // 依赖 m_iedStore（构造时注入）
+    PointMatchConfigStore m_pointMatchConfigStore;
 };

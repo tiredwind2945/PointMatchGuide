@@ -62,6 +62,11 @@ set(SRC_FILES
     projectmanager.cpp
     mappingmanagerdialog.cpp
     protocol61850dialog.cpp
+    pointmatchconfigdialog.cpp
+    pointmatchconfigstore.cpp
+    ptm_verifier.cpp
+    pointmatchengine.cpp
+    pointmatchdialog.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h

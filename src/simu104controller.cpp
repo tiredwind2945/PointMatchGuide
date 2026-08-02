@@ -126,6 +126,29 @@ void Simu104Controller::setChannelIndex(int index)
     m_channelIndex = index;
 }
 
+bool Simu104Controller::isClientConnected() const
+{
+    return m_client && m_client->isConnected();
+}
+
+bool Simu104Controller::sendRemoteControl(int ioa, bool close)
+{
+    if (!m_client || !m_client->isConnected()) return false;
+    m_client->sendRemoteSelect(static_cast<quint16>(ioa), close);
+    m_client->sendRemoteExecute(static_cast<quint16>(ioa), close);
+    return true;
+}
+
+bool Simu104Controller::sendSetpoint(int ioa, double value)
+{
+    if (!m_client || !m_client->isConnected()) return false;
+    m_client->sendSetpointCommand(static_cast<quint16>(ioa),
+                                  static_cast<float>(value), true);
+    m_client->sendSetpointCommand(static_cast<quint16>(ioa),
+                                  static_cast<float>(value), false);
+    return true;
+}
+
 void Simu104Controller::reloadFromDB()
 {
     if (!m_model) return;
@@ -373,11 +396,13 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
 void Simu104Controller::onYXReceived(quint32 ioa, bool value, quint8 quality)
 {
     m_model->updateYXValue(static_cast<int>(ioa), value, quality);
+    emit yxReceived(ioa, value, quality);   // 转发给对点引擎
 }
 
 void Simu104Controller::onYCReceived(quint32 ioa, float value, quint8 quality)
 {
     m_model->updateYCValue(static_cast<int>(ioa), value, quality);
+    emit ycReceived(ioa, value, quality);   // 转发给对点引擎
 }
 
 void Simu104Controller::onFilterChanged()

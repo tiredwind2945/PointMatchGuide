@@ -64,6 +64,9 @@ public:
     /// 自动检测表结构并解析遥信/遥测数据
     QList<XlsxPointEx> parseFlexible(const QString &filePath, bool isYX);
 
+    /// 自动检测表结构并解析遥控表（"遥控表/遥控" sheet，点号=序号）
+    QList<XlsxPointEx> parseFlexibleControl(const QString &filePath);
+
 private:
     /// 列映射配置
     struct ColumnMap {
@@ -82,4 +85,8 @@ private:
     /// 按关键词查找 Sheet（模糊匹配）
     static QString findSheetByKeyword(const QStringList &sheetNames,
                                       const QStringList &keywords);
+
+    /// 按关键词匹配 Sheet 并灵活解析（遥信/遥测/遥控共用主体）
+    static QList<XlsxPointEx> parseSheetFlexible(const QString &filePath,
+                                                 const QStringList &keywords);
 };

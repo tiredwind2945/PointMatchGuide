@@ -1,0 +1,75 @@
+#pragma once
+
+#include <QObject>
+#include <QVector>
+#include <QTimer>
+#include "ptm_types.h"
+#include "dbtypes.h"
+
+class Simu104Controller;
+class Simu61850Controller;
+
+/// 自动对点执行引擎（业务层，不依赖 UI）
+///
+/// 上行闭环：61850 装置模拟发送遥信/遥测 → 远动转发 → 104 主站模拟接收
+/// → 判定 → 写回 point_mapping。事件驱动：发送后订阅 104 接收信号，
+/// 单点超时由 QTimer 控制，失败按配置重试。
+class PointMatchEngine : public QObject
+{
+    Q_OBJECT
+public:
+    explicit PointMatchEngine(Simu104Controller *simu104,
+                              Simu61850Controller *simu61850,
+                              QObject *parent = nullptr);
+
+    bool isRunning() const { return m_running; }
+
+    /// 对点链路是否就绪（104 已连接且 61850 服务运行）
+    bool isLinkReady() const;
+
+public slots:
+    /// 开始执行：按范围/类型筛选映射，逐个对点
+    void start(int projectId, const QString &scope, int typeFilter);
+
+    /// 停止执行
+    void stop();
+
+signals:
+    void pointStarted(int index, int total, const QString &name);
+    void pointFinished(const PtmResult &result);
+    void finished(int total, int pass, int fail);
+
+private slots:
+    void on104YxReceived(quint32 ioa, bool value, quint8 quality);
+    void on104YcReceived(quint32 ioa, float value, quint8 quality);
+    void onMmsWriteReceived(const QString &ref, const QVariant &value);
+    void onTimeout();
+
+private:
+    void buildTasks(int projectId, const QString &scope, int typeFilter);
+    void startNext();
+    void sendCurrent();
+    void finishCurrent(const QString &status, const QString &sent,
+                       const QString &recv, double error, const QString &reason);
+    void saveResult(const PtmResult &r);
+
+    Simu104Controller *m_simu104 = nullptr;
+    Simu61850Controller *m_simu61850 = nullptr;
+
+    QVector<PtmTask> m_tasks;
+    int m_index = 0;
+    bool m_running = false;
+
+    // 当前点状态
+    PtmTask m_current;
+    int m_attempt = 0;
+    bool m_received = false;
+    QString m_sentText;
+    QTimer m_timeoutTimer;
+
+    // 对点参数
+    PointMatchConfig m_cfg;
+    int m_total = 0;
+    int m_pass = 0;
+    int m_fail = 0;
+};

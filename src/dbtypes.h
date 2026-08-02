@@ -177,5 +177,16 @@ struct PointMappingRecord {
     QString masterPointName;
     int     masterPointNo = 0;
     int     masterPointType = 0;   // 1=遥信 2=遥测（用于类型筛选）
+    int     masterIoa = 0;         // 主站 IOA（104 对点接收匹配用）
+    QString rcdReference;          // RCD 引用（展示/校验用）
     QString iedName;
+};
+
+/// 自动对点执行参数（每工程一行，存 point_match_config 表）
+struct PointMatchConfig {
+    double ycErrorThresholdPct = 0.5;   // 遥测误差阈值（%）
+    int    timeToleranceSec = 2;        // 收发时标允差（秒）
+    bool   requireQualityGood = true;   // 接收值品质必须 GOOD
+    int    timeoutMs = 5000;            // 单点等待超时（毫秒）
+    int    retryCount = 1;              // 失败重试次数
 };

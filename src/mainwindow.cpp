@@ -7,6 +7,9 @@
 #include "validationcontroller.h"
 #include "networkconfigcontroller.h"
 #include "channelconfigcontroller.h"
+#include "pointmatchconfigdialog.h"
+#include "pointmatchengine.h"
+#include "pointmatchdialog.h"
 #include "include/simuui_helper.h"
 #include "./include/constexpr_string.h"
 #include "./include/network_helper.h"
@@ -298,6 +301,27 @@ void MainWindow::initPage4()
         m_simu61850Ctrl->init();
         m_simu61850Ctrl->setScdFile(m_selected_SCDFile);
     }
+
+    // 自动对点参数设置入口（参数入库，供对点引擎运行时读取）
+    connect(ui->btn_ptm_config, &QPushButton::clicked, this, [this]() {
+        if (!DBManager::instance().isProjectOpen()) {
+            QMessageBox::information(this, "对点参数", "请先打开工程！");
+            return;
+        }
+        PointMatchConfigDialog dlg(this);
+        dlg.exec();
+    });
+
+    // 自动对点执行引擎（上行：61850 装置发 → 104 主站收）与入口
+    m_ptmEngine = new PointMatchEngine(m_simu104Ctrl, m_simu61850Ctrl, this);
+    connect(ui->btn_ptm_start, &QPushButton::clicked, this, [this]() {
+        if (!DBManager::instance().isProjectOpen()) {
+            QMessageBox::information(this, "自动对点", "请先打开工程！");
+            return;
+        }
+        PointMatchDialog dlg(m_ptmEngine, this);
+        dlg.exec();
+    });
 }
 
 void MainWindow::slot_openUserManager()
@@ -511,6 +535,9 @@ void MainWindow::loadProjectContext(const QString &projectDir)
                     projectMaster.append(mp);
             DBManager::instance().buildMasterToRcdMapping(m_currentProjectId, projectMaster, rcdPoints);
         }
+        // 遥控/遥调点直连映射（主站点 ↔ SCD 遥控点，按名称匹配）
+        if (!m_selected_ExcelFile.isEmpty())
+            DBManager::instance().buildControlMappings(m_currentProjectId);
 
         // 预刷新一致性校验表格（复用已加载数据）
         if (m_validationCtrl)

@@ -860,15 +860,19 @@ void Iec61850Server::handleMmsWriteStandard(QTcpSocket *client, const QByteArray
         const int row = m_pointModel->findRowByRef(ref);
         if (row >= 0) {
             const auto &pt = m_pointModel->pointAt(row);
-            if (pt.pointType == 1 && value.userType() == QMetaType::Bool) {
+            if ((pt.pointType == 1 || pt.pointType == 3)
+                && value.userType() == QMetaType::Bool) {
                 m_pointModel->setYXValue(row, value.toBool());
                 ok = true;
-            } else if (pt.pointType == 2) {
+            } else if (pt.pointType == 2 || pt.pointType == 4) {
                 m_pointModel->setYCSimValue(row, value.toDouble());
                 ok = true;
             }
         }
     }
+
+    if (ok)
+        emit mmsWriteReceived(ref, value);   // 供对点引擎下行验证
 
     // WriteResponsePDU [7] ::= IMPLICIT SEQUENCE OF DataAccessError（空=成功）
     QByteArray writeResp = ok ? QByteArray::fromHex("a700")

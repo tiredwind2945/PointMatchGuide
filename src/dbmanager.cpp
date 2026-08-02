@@ -153,6 +153,8 @@ bool DBManager::openProject(const QString &projectDir)
     m_pointStore.createTables();
     m_mappingStore.createTables();
     m_channelStore.createTables();
+    m_pointMatchConfigStore.setDatabase(m_projectDb);
+    m_pointMatchConfigStore.createTables();
 
     m_projectOpen = true;
     return true;
@@ -457,6 +459,13 @@ bool DBManager::updateMappingNotes(int mappingId, const QString &notes)
     return m_mappingStore.updateMappingNotes(mappingId, notes);
 }
 
+bool DBManager::updateMappingTestResult(int mappingId, const QString &status,
+                                        const QString &sent, const QString &recv,
+                                        double error)
+{
+    return m_mappingStore.updateMappingTestResult(mappingId, status, sent, recv, error);
+}
+
 bool DBManager::deletePointMapping(int mappingId)
 {
     return m_mappingStore.deletePointMapping(mappingId);
@@ -465,6 +474,16 @@ bool DBManager::deletePointMapping(int mappingId)
 void DBManager::deletePointMappings(int projectId)
 {
     m_mappingStore.deletePointMappings(projectId);
+}
+
+PointMatchConfig DBManager::loadPointMatchConfig(int projectId)
+{
+    return m_pointMatchConfigStore.load(projectId);
+}
+
+bool DBManager::savePointMatchConfig(int projectId, const PointMatchConfig &cfg)
+{
+    return m_pointMatchConfigStore.save(projectId, cfg);
 }
 
 /// 清空当前工程的所有导入数据（按外键约束顺序删除）
@@ -504,4 +523,10 @@ int DBManager::buildMasterToRcdMapping(int projectId,
                                        const QVector<RcdPointRecord> &rcdPoints)
 {
     return m_mappingStore.buildMasterToRcdMapping(projectId, masterPoints, rcdPoints);
+}
+
+int DBManager::buildControlMappings(int projectId)
+{
+    return m_mappingStore.buildControlMappings(projectId,
+                                               loadAllMasterPoints(), loadAllScdPoints());
 }

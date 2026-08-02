@@ -31,6 +31,9 @@ public:
     bool updateMappingStatus(int mappingId, const QString &status);
     bool updateMappingCheckStatus(int mappingId, const QString &status);
     bool updateMappingNotes(int mappingId, const QString &notes);
+    /// 写回对点测试结果（状态/发送值/接收值/误差/时间）
+    bool updateMappingTestResult(int mappingId, const QString &status,
+                                 const QString &sent, const QString &recv, double error);
     /// 删除单条映射
     bool deletePointMapping(int mappingId);
     void deletePointMappings(int projectId);
@@ -43,6 +46,10 @@ public:
     int buildMasterToRcdMapping(int projectId,
                                 const QVector<MasterPointRecord> &masterPoints,
                                 const QVector<RcdPointRecord> &rcdPoints);
+    /// 遥控/遥调点直连映射：主站点(3/4) ↔ SCD 遥控点(3/4)，按名称匹配（预加载数据）
+    int buildControlMappings(int projectId,
+                             const QVector<MasterPointRecord> &masterPoints,
+                             const QVector<ScdPointRecord> &scdPoints);
 
     /// 清空本表族数据（point_mapping）
     void clearAll();

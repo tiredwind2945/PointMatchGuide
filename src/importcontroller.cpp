@@ -82,6 +82,7 @@ void ImportController::init()
             XlsxParser parser;
             auto yxList = parser.parseFlexible(copiedFile, true);
             auto ycList = parser.parseFlexible(copiedFile, false);
+            auto ykList = parser.parseFlexibleControl(copiedFile);
 
             // 先清空旧主站点数据（保留已有的 RCD→SCD 映射）
             DBManager::instance().deleteMasterPoints(m_window->projectId());
@@ -95,6 +96,11 @@ void ImportController::init()
             for (const auto &p : ycList) {
                 int id = DBManager::instance().saveMasterPoint(
                     m_window->projectId(), p.id, p.signalName, p.signalName, 2, p.id, 0);
+                if (id > 0) saved++;
+            }
+            for (const auto &p : ykList) {
+                int id = DBManager::instance().saveMasterPoint(
+                    m_window->projectId(), p.id, p.signalName, p.signalName, 3, p.id, 0);
                 if (id > 0) saved++;
             }
             qDebug() << "Master points saved:" << saved;
@@ -112,6 +118,10 @@ void ImportController::init()
 
             int mapped = DBManager::instance().buildMasterToRcdMapping(m_window->projectId());
             qDebug() << "Master→RCD auto mapping:" << mapped;
+
+            // 遥控/遥调点没有 RCD 环节，按名称与 SCD 遥控点建立直连映射
+            int mappedCtrl = DBManager::instance().buildControlMappings(m_window->projectId());
+            qDebug() << "Master→SCD control mapping:" << mappedCtrl;
         }
         QMessageBox::information(m_window, "提示", "EXCEL文件导入成功！");
         QFileInfo info(selectedFile);

@@ -12,6 +12,7 @@ class ImportController;
 class ValidationController;
 class NetworkConfigController;
 class ChannelConfigController;
+class PointMatchEngine;
 class Simu104Controller;
 class Simu61850Controller;
 
@@ -98,6 +99,7 @@ private:
     ValidationController *m_validationCtrl = nullptr;
     NetworkConfigController *m_netConfigCtrl = nullptr;
     ChannelConfigController *m_channelCtrl = nullptr;
+    PointMatchEngine *m_ptmEngine = nullptr;
 
     // ---- A/B 网模拟控制器（页面4）----
     Simu104Controller *m_simu104Ctrl = nullptr;
