@@ -172,7 +172,14 @@ void Simu61850Controller::init()
     connect(ui->btn_61850_reset_yx, &QPushButton::clicked, this, &Simu61850Controller::onResetAllYX);
     connect(ui->btn_61850_reset_all, &QPushButton::clicked, this, &Simu61850Controller::onResetAllValues);
     connect(ui->btn_61850_send_all, &QPushButton::clicked, this, [this]() {
-        if (!m_model || !m_server || !m_server->isRunning()) return;
+        if (!m_model || !m_server || !m_server->isRunning()) {
+            QMessageBox::information(m_window, "全部发送", "请先启动61850服务！");
+            return;
+        }
+        if (QMessageBox::question(m_window, "全部发送",
+                QString("确定向全部 %1 个点发送当前值吗？").arg(m_model->pointCount()),
+                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+            return;
         for (int i = 0; i < m_model->pointCount(); ++i) {
             const auto &pt = m_model->pointAt(i);
             m_server->onDataChanged(pt.iedName, pt.reference, pt.currentValue, pt.quality);

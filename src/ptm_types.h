@@ -19,6 +19,8 @@ struct PtmResult
 {
     int mappingId = 0;
     QString name;             // 显示名（主站点名称）
+    int ioa = 0;              // 主站 IOA（定位用）
+    QString ref;              // SCD Reference（定位用）
     QString status;           // PASS / FAIL / TIMEOUT / SKIP
     QString sent;             // 发送值
     QString recv;             // 接收值

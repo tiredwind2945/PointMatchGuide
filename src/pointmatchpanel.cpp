@@ -67,9 +67,9 @@ PointMatchPanel::PointMatchPanel(PointMatchEngine *engine, QWidget *parent)
     linkRow->addStretch();
 
     m_table = new QTableWidget(this);
-    m_table->setColumnCount(7);
+    m_table->setColumnCount(9);
     m_table->setHorizontalHeaderLabels(
-        {"序号", "状态", "点名称", "发送值", "接收值", "误差(%)", "原因"});
+        {"序号", "状态", "点名称", "IOA", "Reference", "发送值", "接收值", "误差(%)", "原因"});
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setAlternatingRowColors(true);
@@ -154,6 +154,13 @@ void PointMatchPanel::onStart()
             "1. 请先在「主站模拟」tab 连接 104；\n"
             "2. 请启动「装置模拟」61850 服务，并确保远动装置已接入。");
         return;
+    }
+    // 远动未接入 61850 时所有点都会超时：警告但允许继续（可能是在等接入）
+    if (m_engine->serverClientCount() == 0) {
+        if (QMessageBox::question(this, "自动对点",
+                "当前 61850 服务没有在线 Client（远动可能未接入），对点将全部超时。\n仍要继续吗？",
+                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+            return;
     }
 
     m_table->setRowCount(0);
@@ -302,10 +309,12 @@ void PointMatchPanel::appendRow(const PtmResult &r)
     m_table->setItem(row, 0, noItem);
     m_table->setItem(row, 1, stItem);
     m_table->setItem(row, 2, new QTableWidgetItem(r.name));
-    m_table->setItem(row, 3, new QTableWidgetItem(r.sent));
-    m_table->setItem(row, 4, new QTableWidgetItem(r.recv));
-    m_table->setItem(row, 5, new QTableWidgetItem(r.error > 0 ? QString::number(r.error, 'f', 2) : ""));
-    m_table->setItem(row, 6, new QTableWidgetItem(r.reason));
+    m_table->setItem(row, 3, new QTableWidgetItem(r.ioa > 0 ? QString::number(r.ioa) : ""));
+    m_table->setItem(row, 4, new QTableWidgetItem(r.ref));
+    m_table->setItem(row, 5, new QTableWidgetItem(r.sent));
+    m_table->setItem(row, 6, new QTableWidgetItem(r.recv));
+    m_table->setItem(row, 7, new QTableWidgetItem(r.error > 0 ? QString::number(r.error, 'f', 2) : ""));
+    m_table->setItem(row, 8, new QTableWidgetItem(r.reason));
 
     m_table->resizeColumnsToContents();
     m_table->horizontalHeader()->setStretchLastSection(true);

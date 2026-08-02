@@ -47,11 +47,13 @@ public:
     /// 从数据库加载所有点
     void loadFromDB(int projectId);
 
-    /// 更新遥信值
-    void updateYXValue(int ioa, bool on, quint8 quality = 0);
+    /// 更新遥信值（ts 为帧内时标，无效时用本地接收时间）
+    void updateYXValue(int ioa, bool on, quint8 quality = 0,
+                       const QDateTime &ts = {});
 
-    /// 更新遥测值
-    void updateYCValue(int ioa, float value, quint8 quality = 0);
+    /// 更新遥测值（ts 为帧内时标，无效时用本地接收时间）
+    void updateYCValue(int ioa, float value, quint8 quality = 0,
+                       const QDateTime &ts = {});
 
     /// 按 IOA 查找行号，找不到返回 -1
     int findRowByIOA(int ioa) const;

@@ -133,8 +133,11 @@ void PointMatchEngine::resume()
 {
     if (!m_paused) return;
     m_paused = false;
-    if (m_running && !m_received)
-        m_timeoutTimer.start(m_cfg.timeoutMs);
+    if (m_running && !m_received) {
+        // 重发一个变化值（YX 交替反向、YC/YT 步进+1），
+        // 避免对端对"相同值"不重复上送导致等待卡死
+        sendCurrent();
+    }
 }
 
 bool PointMatchEngine::link104Connected() const
@@ -313,6 +316,8 @@ void PointMatchEngine::finishCurrent(const QString &status, const QString &sent,
     PtmResult r;
     r.mappingId = m_current.mappingId;
     r.name = m_current.name;
+    r.ioa = m_current.masterIoa;
+    r.ref = m_current.scdRef;
     r.status = status;
     r.sent = sent;
     r.recv = recv;
