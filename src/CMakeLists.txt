@@ -66,9 +66,9 @@ set(SRC_FILES
     pointmatchconfigstore.cpp
     ptm_verifier.cpp
     pointmatchengine.cpp
-    pointmatchpanel.cpp
+    pointmatchcontroller.cpp
     backendverifier.cpp
-    backendverifypanel.cpp
+    backendverifycontroller.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h

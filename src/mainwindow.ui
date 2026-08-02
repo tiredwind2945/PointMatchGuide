@@ -4938,8 +4938,172 @@ QTableWidget { border: none;  background: transparent; }</string>
            <property name="bottomMargin">
             <number>6</number>
            </property>
+           <item>
+            <layout class="QHBoxLayout" name="hl_ptm_link">
+             <item>
+              <widget class="QLabel" name="lbl_ptm_link104">
+               <property name="text">
+                <string>104：—</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_ptm_link61850">
+               <property name="text">
+                <string>61850服务：—</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_ptm_linkclient">
+               <property name="text">
+                <string>Client：0</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_ptm_linkreport">
+               <property name="text">
+                <string>Report：0</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="hl_ptm_link_spacer">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="hl_ptm_ctl">
+             <item>
+              <widget class="QLabel" name="lbl_ptm_scope">
+               <property name="text">
+                <string>范围:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="cmb_ptm_scope"/>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_ptm_type">
+               <property name="text">
+                <string>类型:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="cmb_ptm_type"/>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_ptm_testvalue">
+               <property name="text">
+                <string>测试值:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QDoubleSpinBox" name="spn_ptm_testvalue">
+               <property name="decimals">
+                <number>2</number>
+               </property>
+               <property name="minimum">
+                <double>-1000000.000000000000000</double>
+               </property>
+               <property name="maximum">
+                <double>1000000.000000000000000</double>
+               </property>
+               <property name="value">
+                <double>50.000000000000000</double>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="hl_ptm_ctl_spacer">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_ptm_start">
+               <property name="text">
+                <string>开始对点</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_ptm_pause">
+               <property name="text">
+                <string>暂停</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_ptm_stop">
+               <property name="text">
+                <string>停止</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_ptm_config">
+               <property name="text">
+                <string>对点参数</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_ptm_export">
+               <property name="text">
+                <string>导出结果</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="hl_ptm_progress">
+             <item>
+              <widget class="QProgressBar" name="prg_ptm_progress">
+               <property name="value">
+                <number>0</number>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_ptm_current">
+               <property name="text">
+                <string>就绪</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="tbw_ptm_result"/>
+           </item>
+           <item>
+            <widget class="QLabel" name="lbl_ptm_summary"/>
+           </item>
           </layout>
-         </widget>
+          </widget>
          <widget class="QWidget" name="tab_simu_backend">
           <attribute name="title">
            <string>后台验证</string>
@@ -4957,6 +5121,113 @@ QTableWidget { border: none;  background: transparent; }</string>
            <property name="bottomMargin">
             <number>6</number>
            </property>
+           <item>
+            <layout class="QHBoxLayout" name="hl_bv_ctl">
+             <item>
+              <widget class="QPushButton" name="btn_bv_import">
+               <property name="text">
+                <string>导入告警记录</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_bv_verify">
+               <property name="text">
+                <string>开始比对</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_bv_export">
+               <property name="text">
+                <string>导出比对结果</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="hl_bv_ctl_spacer">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_bv_threshold">
+               <property name="text">
+                <string>名称阈值:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QDoubleSpinBox" name="spn_bv_threshold">
+               <property name="decimals">
+                <number>2</number>
+               </property>
+               <property name="singleStep">
+                <double>0.050000000000000</double>
+               </property>
+               <property name="maximum">
+                <double>1.000000000000000</double>
+               </property>
+               <property name="value">
+                <double>0.500000000000000</double>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_bv_window">
+               <property name="text">
+                <string>时间窗:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QSpinBox" name="spn_bv_window">
+               <property name="suffix">
+                <string> 秒</string>
+               </property>
+               <property name="minimum">
+                <number>1</number>
+               </property>
+               <property name="maximum">
+                <number>3600</number>
+               </property>
+               <property name="value">
+                <number>60</number>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QLabel" name="lbl_bv_filestatus">
+             <property name="text">
+              <string>未导入告警文件</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="tbw_bv_events"/>
+           </item>
+           <item>
+            <widget class="QLabel" name="lbl_bv_resulttitle">
+             <property name="text">
+              <string>比对结果（装置发送 vs 后台显示）</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="tbw_bv_results"/>
+           </item>
+           <item>
+            <widget class="QLabel" name="lbl_bv_summary"/>
+           </item>
           </layout>
          </widget>
         </widget>
