@@ -1,0 +1,302 @@
+#include "reportpagecontroller.h"
+
+#include "mainwindow.h"
+#include "ui_mainwindow.h"
+#include "backendverifycontroller.h"
+#include "parser/xlsxparser.h"
+#include "reportpdfwriter.h"
+
+#include <QComboBox>
+#include <QLineEdit>
+#include <QLabel>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QHeaderView>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QSettings>
+#include <QDir>
+#include <QMessageBox>
+ReportPageController::ReportPageController(Ui::MainWindow *ui, MainWindow *window)
+    : QObject(window)
+    , ui(ui)
+    , m_window(window)
+{
+}
+
+void ReportPageController::init()
+{
+    // 类型统计表（5 列）与后台验证表（6 列）
+    ui->tbw_rpt_typestat->setColumnCount(5);
+    ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
+        {"类型", "总点数", "一致", "不一致", "通过率"});
+    ui->tbw_rpt_backend->setColumnCount(6);
+    ui->tbw_rpt_backend->setHorizontalHeaderLabels(
+        {"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"});
+    // 明细表 14 列，含后台验证结果列
+    ui->tbw_rpt_detail->setColumnCount(14);
+    ui->tbw_rpt_detail->setHorizontalHeaderLabels(
+        {"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
+         "误差(%)", "原因", "测试时间", "后台结果", "后台对象", "后台动作", "后台时间"});
+    for (auto *t : {ui->tbw_rpt_typestat, ui->tbw_rpt_backend, ui->tbw_rpt_detail}) {
+        t->setSelectionBehavior(QAbstractItemView::SelectRows);
+        t->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        t->setAlternatingRowColors(true);
+        t->horizontalHeader()->setStretchLastSection(true);
+        t->verticalHeader()->setVisible(false);
+    }
+    ui->cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
+                                  "TIMEOUT 超时", "后台一致", "后台可疑", "后台未找到"});
+    ui->cmb_rpt_type->addItems({"全部类型", "遥信", "遥测", "遥控", "遥调"});
+    connect(ui->le_rpt_filter, &QLineEdit::textChanged,
+            this, &ReportPageController::rebuildDetailTable);
+    connect(ui->cmb_rpt_status, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &ReportPageController::rebuildDetailTable);
+    connect(ui->cmb_rpt_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &ReportPageController::rebuildDetailTable);
+    connect(ui->btn_rpt_refresh, &QPushButton::clicked,
+            this, &ReportPageController::refresh);
+    connect(ui->btn_rpt_export_excel, &QPushButton::clicked,
+            this, &ReportPageController::onExportExcel);
+    connect(ui->btn_rpt_export_pdf, &QPushButton::clicked,
+            this, &ReportPageController::onExportPdf);
+}
+
+void ReportPageController::reset()
+{
+    m_data = ReportData();
+    ui->lbl_rpt_total->setText("0");
+    ui->lbl_rpt_pass->setText("0");
+    ui->lbl_rpt_fail->setText("0");
+    ui->lbl_rpt_rate->setText("—");
+    ui->lbl_rpt_backend->setText("0");
+    ui->rpt_info->setText("未生成报告（打开工程并完成对点后查看）");
+    ui->lbl_rpt_summary->clear();
+    ui->tbw_rpt_typestat->setRowCount(0);
+    ui->tbw_rpt_backend->setRowCount(0);
+    ui->tbw_rpt_detail->setRowCount(0);
+}
+
+void ReportPageController::refresh()
+{
+    // 未打开工程时显示占位提示
+    if (m_window->projectDir().isEmpty() || m_window->projectId() <= 0) {
+        reset();
+        return;
+    }
+    // 复用后台验证页已导入的告警记录与阈值参数，保证统计口径一致
+    QVector<HistoryEvent> events;
+    if (m_window->backendController())
+        events = m_window->backendController()->events();
+    m_data = ReportBuilder::build(
+        m_window->projectDir(), m_window->projectId(), events,
+        ui->spn_bv_threshold->value(), ui->spn_bv_window->value());
+    fillStatCards(); fillTypeTable(); fillBackendTable(); rebuildDetailTable();
+}
+
+void ReportPageController::fillStatCards()
+{
+    ui->lbl_rpt_total->setText(QString::number(m_data.total));
+    ui->lbl_rpt_pass->setText(QString::number(m_data.pass));
+    ui->lbl_rpt_fail->setText(QString::number(m_data.fail));
+    ui->lbl_rpt_rate->setText(m_data.total > 0
+        ? QString("%1%").arg(m_data.rate, 0, 'f', 1) : "—");
+    ui->lbl_rpt_backend->setText(QString::number(m_data.backendPass));
+    ui->grp_rpt_backend->setToolTip(QString("一致 %1，可疑 %2，未找到 %3")
+        .arg(m_data.backendPass).arg(m_data.backendSuspect).arg(m_data.backendNotFound));
+    QStringList info;
+    if (!m_data.projectName.isEmpty()) info << "工程：" + m_data.projectName;
+    if (!m_data.station.isEmpty()) info << "变电站：" + m_data.station;
+    if (!m_data.createTime.isEmpty()) info << "创建时间：" + m_data.createTime;
+    info << "生成时间：" + m_data.generatedTime;
+    if (!m_data.elapsed.isEmpty()) info << "对点耗时：" + m_data.elapsed;
+    ui->rpt_info->setText(info.join("　　"));
+}
+
+void ReportPageController::fillTypeTable()
+{
+    QTableWidget *table = ui->tbw_rpt_typestat;
+    table->setRowCount(0);
+    for (const auto &s : m_data.typeStats) {
+        const int row = table->rowCount();
+        table->insertRow(row);
+        table->setItem(row, 0, new QTableWidgetItem(s.type));
+        table->setItem(row, 1, new QTableWidgetItem(QString::number(s.total)));
+        table->setItem(row, 2, new QTableWidgetItem(QString::number(s.pass)));
+        table->setItem(row, 3, new QTableWidgetItem(QString::number(s.fail)));
+        table->setItem(row, 4, new QTableWidgetItem(
+            s.total > 0 ? QString("%1%").arg(s.rate, 0, 'f', 1) : "—"));
+    }
+    table->resizeColumnsToContents(); table->horizontalHeader()->setStretchLastSection(true);
+}
+
+void ReportPageController::fillBackendTable()
+{
+    QTableWidget *table = ui->tbw_rpt_backend;
+    table->setRowCount(0);
+    for (const auto &r : m_data.rows) {
+        if (r.backendStatus.isEmpty())
+            continue;
+        const int row = table->rowCount();
+        table->insertRow(row);
+        auto *stItem = new QTableWidgetItem(r.backendStatus);
+        if (r.backendStatus == "PASS") stItem->setForeground(Qt::darkGreen);
+        else if (r.backendStatus == "SUSPECT") stItem->setForeground(QColor(255, 140, 0));
+        else stItem->setForeground(Qt::red);
+        table->setItem(row, 0, stItem);
+        table->setItem(row, 1, new QTableWidgetItem(r.name));
+        table->setItem(row, 2, new QTableWidgetItem(
+            r.ioa > 0 ? QString::number(r.ioa) : ""));
+        table->setItem(row, 3, new QTableWidgetItem(r.backendObject));
+        table->setItem(row, 4, new QTableWidgetItem(r.backendAction));
+        table->setItem(row, 5, new QTableWidgetItem(r.backendTime));
+    }
+    table->resizeColumnsToContents(); table->horizontalHeader()->setStretchLastSection(true);
+}
+
+void ReportPageController::rebuildDetailTable()
+{
+    QTableWidget *table = ui->tbw_rpt_detail;
+    table->setRowCount(0);
+    int pass = 0, fail = 0;
+    for (const auto &r : m_data.rows) {
+        if (!filterRow(r)) continue;
+        appendRow(table, r, true);
+        if (r.status == "PASS") pass++; else fail++;
+    }
+    table->resizeColumnsToContents(); table->horizontalHeader()->setStretchLastSection(true);
+    ui->lbl_rpt_summary->setText(
+        QString("明细 %1 条：一致 %2，不一致 %3；后台验证：一致 %4，可疑 %5，未找到 %6")
+            .arg(table->rowCount()).arg(pass).arg(fail)
+            .arg(m_data.backendPass).arg(m_data.backendSuspect)
+            .arg(m_data.backendNotFound));
+}
+
+bool ReportPageController::filterRow(const ReportRow &r) const
+{
+    const QString kw = ui->le_rpt_filter->text().trimmed();
+    if (!kw.isEmpty() && !r.name.contains(kw, Qt::CaseInsensitive) &&
+        !r.ref.contains(kw, Qt::CaseInsensitive) &&
+        !r.reason.contains(kw, Qt::CaseInsensitive) &&
+        QString::number(r.ioa) != kw)
+        return false;
+    switch (ui->cmb_rpt_status->currentIndex()) {
+    case 1: if (r.status != "PASS") return false; break;
+    case 2: if (r.status != "FAIL") return false; break;
+    case 3: if (r.status != "TIMEOUT") return false; break;
+    case 4: if (r.backendStatus != "PASS") return false; break;
+    case 5: if (r.backendStatus != "SUSPECT") return false; break;
+    case 6: if (r.backendStatus != "NOT_FOUND") return false; break;
+    default: break;
+    }
+    const int typeIdx = ui->cmb_rpt_type->currentIndex();
+    if (typeIdx > 0 && r.type != ui->cmb_rpt_type->itemText(typeIdx))
+        return false;
+    return true;
+}
+
+void ReportPageController::appendRow(QTableWidget *table, const ReportRow &r, bool colored)
+{
+    const int row = table->rowCount();
+    table->insertRow(row);
+    auto *stItem = new QTableWidgetItem(r.status);
+    if (colored) {
+        if (r.status == "PASS") stItem->setForeground(Qt::darkGreen);
+        else stItem->setForeground(Qt::red);
+    }
+    table->setItem(row, 0, stItem);
+    table->setItem(row, 1, new QTableWidgetItem(r.name));
+    table->setItem(row, 2, new QTableWidgetItem(
+        r.ioa > 0 ? QString::number(r.ioa) : ""));
+    table->setItem(row, 3, new QTableWidgetItem(r.ref));
+    table->setItem(row, 4, new QTableWidgetItem(r.type));
+    table->setItem(row, 5, new QTableWidgetItem(r.sent));
+    table->setItem(row, 6, new QTableWidgetItem(r.recv));
+    table->setItem(row, 7, new QTableWidgetItem(
+        r.error > 0 ? QString::number(r.error, 'f', 2) : ""));
+    table->setItem(row, 8, new QTableWidgetItem(r.reason));
+    table->setItem(row, 9, new QTableWidgetItem(r.testTime));
+    auto *bsItem = new QTableWidgetItem(r.backendStatus);
+    if (colored) {
+        if (r.backendStatus == "PASS") bsItem->setForeground(Qt::darkGreen);
+        else if (r.backendStatus == "SUSPECT") bsItem->setForeground(QColor(255, 140, 0));
+        else if (!r.backendStatus.isEmpty()) bsItem->setForeground(Qt::red);
+    }
+    table->setItem(row, 10, bsItem);
+    table->setItem(row, 11, new QTableWidgetItem(r.backendObject));
+    table->setItem(row, 12, new QTableWidgetItem(r.backendAction));
+    table->setItem(row, 13, new QTableWidgetItem(r.backendTime));
+}
+
+void ReportPageController::onExportExcel()
+{
+    if (m_data.rows.isEmpty()) {
+        QMessageBox::information(m_window, "导出验收报告",
+            "暂无报告数据，请先打开工程并完成对点测试。");
+        return;
+    }
+    const QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+    const QString savePath = QFileDialog::getSaveFileName(
+        m_window, "导出验收报告", lastDir + "/验收报告.xlsx", "Excel文件(*.xlsx)");
+    if (savePath.isEmpty()) return;
+
+    // 汇总数据（键与 exportAcceptanceReport 约定一致）
+    QVariantMap stats;
+    stats["projectName"] = m_data.projectName;
+    stats["station"] = m_data.station;
+    stats["voltage"] = m_data.voltage;
+    stats["manufacturer"] = m_data.manufacturer;
+    stats["createTime"] = m_data.createTime;
+    stats["generatedTime"] = m_data.generatedTime;
+    stats["elapsed"] = m_data.elapsed;
+    stats["total"] = m_data.total;
+    stats["pass"] = m_data.pass;
+    stats["fail"] = m_data.fail;
+    stats["rate"] = QString("%1%").arg(m_data.rate, 0, 'f', 1);
+    stats["backendPass"] = m_data.backendPass;
+    stats["backendSuspect"] = m_data.backendSuspect;
+    stats["backendNotFound"] = m_data.backendNotFound;
+    QVariantList typeRows;
+    for (const auto &s : m_data.typeStats) {
+        QVariantMap tm;
+        tm["type"] = s.type;
+        tm["total"] = s.total;
+        tm["pass"] = s.pass;
+        tm["fail"] = s.fail;
+        tm["rate"] = QString("%1%").arg(s.rate, 0, 'f', 1);
+        typeRows.append(tm);
+    }
+    stats["typeRows"] = typeRows;
+    // 明细 Sheet 使用未过滤的全量数据
+    QTableWidget fullTable;
+    fullTable.setColumnCount(ui->tbw_rpt_detail->columnCount());
+    for (int c = 0; c < ui->tbw_rpt_detail->columnCount(); ++c)
+        fullTable.setHorizontalHeaderItem(
+            c, new QTableWidgetItem(ui->tbw_rpt_detail->horizontalHeaderItem(c)->text()));
+    for (const auto &r : m_data.rows)
+        appendRow(&fullTable, r, false);
+    XlsxParser::exportAcceptanceReport(savePath, &fullTable, stats);
+    QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
+    QMessageBox::information(m_window, "导出验收报告", "验收报告已导出到：\n" + savePath);
+}
+
+void ReportPageController::onExportPdf()
+{
+    if (m_data.rows.isEmpty()) {
+        QMessageBox::information(m_window, "导出验收报告",
+            "暂无报告数据，请先打开工程并完成对点测试。");
+        return;
+    }
+    const QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+    const QString savePath = QFileDialog::getSaveFileName(
+        m_window, "导出验收报告", lastDir + "/验收报告.pdf", "PDF文件(*.pdf)");
+    if (savePath.isEmpty()) return;
+    QString err;
+    if (!ReportPdfWriter::write(m_data, savePath, &err)) {
+        QMessageBox::warning(m_window, "导出验收报告", "PDF 导出失败：\n" + err);
+        return;
+    }
+    QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
+    QMessageBox::information(m_window, "导出验收报告", "PDF 已导出到：\n" + savePath);
+}

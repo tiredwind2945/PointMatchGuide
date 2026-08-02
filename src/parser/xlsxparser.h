@@ -55,7 +55,11 @@ public:
 
     /// 导出文件校验报告（数据表 + 按等级汇总）
     static void exportValidationReport(const QString &filePath, QTableWidget *table,
-                                        const QVariantMap &stats);
+                                       const QVariantMap &stats);
+
+    /// 导出验收报告（汇总页 + 失败/可疑明细页）
+    static void exportAcceptanceReport(const QString &filePath, QTableWidget *table,
+                                       const QVariantMap &stats);
 
     // ---- 保留：原接口，内部改为调用灵活解析 ----
     QList<XlsxPoint> getYXPoints(const QString &filePath);

@@ -1,0 +1,72 @@
+#pragma once
+
+#include <QString>
+#include <QVector>
+#include <QDateTime>
+#include "parser/historyeventparser.h"
+
+/// 验收报告中的类型统计
+struct ReportTypeStat
+{
+    QString type;            // 遥信/遥测/遥控/遥调
+    int total = 0;
+    int pass = 0;
+    int fail = 0;
+    double rate = 0.0;
+};
+
+/// 验收报告明细行（对点结果 + 后台验证结果）
+struct ReportRow
+{
+    QString status;          // PASS / FAIL / TIMEOUT
+    QString name;
+    int ioa = 0;
+    QString ref;
+    QString type;
+    QString sent;
+    QString recv;
+    double error = 0.0;
+    QString reason;          // 失败/超时原因
+    QString testTime;
+    // 后台验证列
+    QString backendStatus;   // PASS / SUSPECT / NOT_FOUND
+    QString backendObject;
+    QString backendAction;
+    QString backendTime;
+};
+
+/// 验收报告数据
+struct ReportData
+{
+    QString projectName;
+    QString station;
+    QString voltage;
+    QString manufacturer;
+    QString createTime;
+    QString generatedTime;
+    QString elapsed;         // 对点耗时
+
+    int total = 0;
+    int pass = 0;
+    int fail = 0;
+    double rate = 0.0;
+    int backendPass = 0;
+    int backendSuspect = 0;
+    int backendNotFound = 0;
+
+    QVector<ReportTypeStat> typeStats;
+    QVector<ReportRow> rows;
+};
+
+/// 验收报告构建器（纯逻辑，可测试）
+///
+/// 汇总工程信息、对点统计（point_mapping 结果）与后台侧验证结果，
+/// 供 page_5 展示与 Excel/PDF 导出使用。
+class ReportBuilder
+{
+public:
+    /// 构建报告数据；events 为空时后台验证列为空
+    static ReportData build(const QString &projectDir, int projectId,
+                            const QVector<HistoryEvent> &events,
+                            double nameThreshold = 0.5, int timeWindowSec = 60);
+};

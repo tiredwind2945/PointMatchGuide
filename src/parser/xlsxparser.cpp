@@ -234,7 +234,7 @@ void XlsxParser::exportCoherenceReport(const QString &filePath, QTableWidget *ta
 }
 
 void XlsxParser::exportValidationReport(const QString &filePath, QTableWidget *table,
-                                         const QVariantMap &stats)
+                                        const QVariantMap &stats)
 {
     Document xlsx;
 
@@ -318,6 +318,109 @@ void XlsxParser::exportValidationReport(const QString &filePath, QTableWidget *t
         int infoRow = row + 2;
         xlsx.write(infoRow,     1, "生成时间");
         xlsx.write(infoRow,     2, QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
+    }
+
+    xlsx.saveAs(filePath);
+}
+
+void XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *table,
+                                        const QVariantMap &stats)
+{
+    Document xlsx;
+
+    // ---- Sheet 1: 验收报告汇总 ----
+    {
+        QString sheetName = "验收报告";
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+
+        xlsx.write(1, 1, "变电站自动对点验收报告");
+        const QStringList keys = {"工程名称", "变电站", "电压等级", "厂家", "创建时间",
+                                  "报告生成时间", "对点耗时"};
+        const QStringList vals = {
+            stats.value("projectName").toString(),
+            stats.value("station").toString(),
+            stats.value("voltage").toString(),
+            stats.value("manufacturer").toString(),
+            stats.value("createTime").toString(),
+            stats.value("generatedTime").toString(),
+            stats.value("elapsed").toString(),
+        };
+        int r = 3;
+        for (int i = 0; i < keys.size(); ++i) {
+            xlsx.write(r, 1, keys[i]);
+            xlsx.write(r, 2, vals.value(i));
+            r++;
+        }
+
+        r += 1;
+        xlsx.write(r, 1, "统计");
+        xlsx.write(r, 2, "总点数");
+        xlsx.write(r, 3, "一致");
+        xlsx.write(r, 4, "不一致");
+        xlsx.write(r, 5, "通过率");
+        r++;
+        xlsx.write(r, 1, "对点结果");
+        xlsx.write(r, 2, stats.value("total").toInt());
+        xlsx.write(r, 3, stats.value("pass").toInt());
+        xlsx.write(r, 4, stats.value("fail").toInt());
+        xlsx.write(r, 5, stats.value("rate").toString());
+
+        r += 2;
+        xlsx.write(r, 1, "后台验证");
+        xlsx.write(r, 2, "一致");
+        xlsx.write(r, 3, "可疑");
+        xlsx.write(r, 4, "未找到");
+        r++;
+        xlsx.write(r, 1, "后台记录");
+        xlsx.write(r, 2, stats.value("backendPass").toInt());
+        xlsx.write(r, 3, stats.value("backendSuspect").toInt());
+        xlsx.write(r, 4, stats.value("backendNotFound").toInt());
+
+        r += 2;
+        xlsx.write(r, 1, "类型");
+        xlsx.write(r, 2, "总数");
+        xlsx.write(r, 3, "一致");
+        xlsx.write(r, 4, "不一致");
+        xlsx.write(r, 5, "通过率");
+        r++;
+        const QVariantList types = stats.value("typeRows").toList();
+        for (const auto &v : types) {
+            const QVariantMap tm = v.toMap();
+            xlsx.write(r, 1, tm.value("type").toString());
+            xlsx.write(r, 2, tm.value("total").toInt());
+            xlsx.write(r, 3, tm.value("pass").toInt());
+            xlsx.write(r, 4, tm.value("fail").toInt());
+            xlsx.write(r, 5, tm.value("rate").toString());
+            r++;
+        }
+    }
+
+    // ---- Sheet 2: 失败/可疑明细 ----
+    {
+        QString sheetName = "失败明细";
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+
+        if (table) {
+            for (int col = 0; col < table->columnCount(); ++col) {
+                auto *hdr = table->horizontalHeaderItem(col);
+                if (hdr && !table->isColumnHidden(col))
+                    xlsx.write(1, col + 1, hdr->text());
+            }
+            int xlRow = 2;
+            for (int row = 0; row < table->rowCount(); ++row) {
+                if (table->isRowHidden(row)) continue;
+                int xlCol = 1;
+                for (int col = 0; col < table->columnCount(); ++col) {
+                    if (table->isColumnHidden(col)) continue;
+                    auto *item = table->item(row, col);
+                    if (item) xlsx.write(xlRow, xlCol, item->text());
+                    xlCol++;
+                }
+                xlRow++;
+            }
+        }
     }
 
     xlsx.saveAs(filePath);

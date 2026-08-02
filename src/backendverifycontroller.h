@@ -26,6 +26,9 @@ public:
     /// 复位（切换/关闭工程时清空）
     void reset();
 
+    /// 当前导入的告警记录（供报告页后台验证统计使用）
+    QVector<HistoryEvent> events() const { return m_events; }
+
 private slots:
     void onImport();
     void onVerify();

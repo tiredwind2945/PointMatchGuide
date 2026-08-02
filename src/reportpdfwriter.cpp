@@ -1,0 +1,206 @@
+#include "reportpdfwriter.h"
+
+#include <QPdfWriter>
+#include <QPainter>
+#include <QFont>
+#include <QFontMetrics>
+#include <QPageSize>
+
+namespace {
+
+const int kMargin  = 40;   // 左右页边距
+const int kTop     = 52;   // 顶部起始
+const int kBottom  = 790;  // 底部边界（A4@100dpi 高约 842）
+
+/// 列宽：按比例分配可用宽度（最后一列补齐取整误差）
+QVector<int> calcWidths(const QVector<qreal> &fracs, int usable)
+{
+    QVector<int> w;
+    qreal sum = 0;
+    for (qreal f : fracs) sum += f;
+    int acc = 0;
+    for (int i = 0; i < fracs.size(); ++i) {
+        const int cw = (i == fracs.size() - 1)
+            ? usable - acc : qRound(usable * fracs[i] / sum);
+        w.append(cw);
+        acc += cw;
+    }
+    return w;
+}
+
+} // namespace
+
+bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
+                            QString *errorOut)
+{
+    QPdfWriter pdf(filePath);
+    pdf.setPageSize(QPageSize(QPageSize::A4));
+    pdf.setResolution(100);
+    pdf.setTitle("变电站自动对点验收报告");
+    pdf.setCreator("PointMatchGuide");
+
+    QPainter painter;
+    if (!painter.begin(&pdf)) {
+        if (errorOut) *errorOut = "无法创建 PDF 文件";
+        return false;
+    }
+
+    const QFont titleFont("Microsoft YaHei", 16, QFont::Bold);
+    const QFont sectionFont("Microsoft YaHei", 11, QFont::Bold);
+    const QFont baseFont("Microsoft YaHei", 9);
+    const QFont tableFont("Microsoft YaHei", 8);
+    const QFont smallFont("Microsoft YaHei", 7);
+    const int usable = pdf.width() - 2 * kMargin;
+
+    int y = kTop;
+
+    // 分页：结束当前页并开启新页
+    auto newPage = [&]() {
+        painter.end();
+        pdf.newPage();
+        painter.begin(&pdf);
+        y = kTop;
+    };
+    // 预留空间不足时自动分页
+    auto ensureSpace = [&](int need) {
+        if (y + need > kBottom) newPage();
+    };
+    // 段标题
+    auto sectionTitle = [&](const QString &s) {
+        ensureSpace(32);
+        painter.setFont(sectionFont);
+        painter.drawText(kMargin, y + 14, s);
+        y += 24;
+        painter.setPen(QPen(Qt::darkGray, 1));
+        painter.drawLine(kMargin, y, kMargin + usable, y);
+        y += 8;
+    };
+    // 键值行（工程信息）
+    auto kvRow = [&](const QString &k, const QString &v, int x, int w) {
+        painter.setFont(baseFont);
+        painter.drawText(x + 2, y + 13, k + "：");
+        const int vw = w - 6 - painter.fontMetrics().horizontalAdvance(k + "：");
+        painter.drawText(x + 4 + painter.fontMetrics().horizontalAdvance(k + "："),
+                         y + 13, painter.fontMetrics().elidedText(v, Qt::ElideRight, vw));
+        y += 19;
+    };
+    // 表头/表行（cells 与 widths 等长）
+    auto tableRow = [&](const QStringList &cells, const QVector<int> &widths,
+                        const QFont &f, bool header) {
+        ensureSpace(20);
+        const int h = 18;
+        painter.setFont(f);
+        const QFontMetrics fm(f);
+        int x = kMargin;
+        for (int i = 0; i < cells.size(); ++i) {
+            if (header)
+                painter.fillRect(x, y, widths[i], h, QColor(240, 242, 245));
+            painter.drawRect(x, y, widths[i], h);
+            const QString t = fm.elidedText(cells[i], Qt::ElideRight, widths[i] - 6);
+            painter.drawText(x + 3, y + (h - fm.height()) / 2 + fm.ascent(), t);
+            x += widths[i];
+        }
+        y += h;
+    };
+
+    // ================= 标题 =================
+    painter.setFont(titleFont);
+    const QString title = "变电站自动对点验收报告";
+    painter.drawText((pdf.width() - painter.fontMetrics().horizontalAdvance(title)) / 2,
+                     y + 18, title);
+    y += 26;
+    painter.setFont(baseFont);
+    painter.drawText(kMargin, y + 12,
+        "生成时间：" + data.generatedTime +
+        (data.elapsed.isEmpty() ? "" : "    对点耗时：" + data.elapsed));
+    y += 26;
+
+    // ================= 工程信息 =================
+    sectionTitle("一、工程信息");
+    const QStringList keys = {"工程名称", "变电站", "电压等级", "厂家",
+                              "创建时间", "报告生成时间"};
+    const QStringList vals = {data.projectName, data.station, data.voltage,
+                              data.manufacturer, data.createTime, data.generatedTime};
+    for (int i = 0; i < keys.size(); i += 2) {
+        const int half = usable / 2;
+        kvRow(keys[i], vals.value(i), kMargin, half - 8);
+        if (i + 1 < keys.size())
+            kvRow(keys[i + 1], vals.value(i + 1), kMargin + half, half - 8);
+        else
+            y -= 19;   // 最后一行只有左侧
+    }
+    y += 6;
+
+    // ================= 对点统计 =================
+    sectionTitle("二、对点统计");
+    const QVector<int> statW = calcWidths({0.2, 0.2, 0.2, 0.2, 0.2}, usable);
+    tableRow({"总点数", "一致", "不一致", "通过率", "后台一致"},
+             statW, tableFont, true);
+    tableRow({QString::number(data.total), QString::number(data.pass),
+              QString::number(data.fail),
+              data.total > 0 ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—",
+              QString::number(data.backendPass)},
+             statW, tableFont, false);
+    y += 6;
+
+    // ================= 后台验证统计 =================
+    sectionTitle("三、后台验证统计");
+    const QVector<int> bkStatW = calcWidths({0.34, 0.33, 0.33}, usable);
+    tableRow({"一致", "可疑", "未找到"}, bkStatW, tableFont, true);
+    tableRow({QString::number(data.backendPass),
+              QString::number(data.backendSuspect),
+              QString::number(data.backendNotFound)},
+             bkStatW, tableFont, false);
+    y += 6;
+
+    // ================= 类型统计 =================
+    sectionTitle("四、类型统计");
+    const QVector<int> typeW = calcWidths({0.2, 0.2, 0.2, 0.2, 0.2}, usable);
+    tableRow({"类型", "总点数", "一致", "不一致", "通过率"}, typeW, tableFont, true);
+    for (const auto &s : data.typeStats) {
+        tableRow({s.type, QString::number(s.total), QString::number(s.pass),
+                  QString::number(s.fail),
+                  s.total > 0 ? QString("%1%").arg(s.rate, 0, 'f', 1) : "—"},
+                 typeW, tableFont, false);
+    }
+    y += 6;
+
+    // ================= 后台验证明细 =================
+    sectionTitle("五、后台验证明细");
+    const QVector<int> backendW = calcWidths({0.12, 0.18, 0.08, 0.2, 0.16, 0.26}, usable);
+    tableRow({"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"},
+             backendW, smallFont, true);
+    int backendCount = 0;
+    for (const auto &r : data.rows) {
+        if (r.backendStatus.isEmpty()) continue;
+        tableRow({r.backendStatus, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
+                  r.backendObject, r.backendAction, r.backendTime},
+                 backendW, smallFont, false);
+        backendCount++;
+    }
+    if (backendCount == 0)
+        tableRow({"（未导入告警记录或未执行后台验证）", "", "", "", "", ""},
+                 backendW, smallFont, false);
+    y += 6;
+
+    // ================= 对点明细（含后台验证结果） =================
+    sectionTitle("六、对点明细（含后台验证结果）");
+    const QVector<int> detailW = calcWidths(
+        {0.06, 0.11, 0.05, 0.08, 0.05, 0.06, 0.06, 0.12, 0.07, 0.09, 0.07, 0.11},
+        usable);
+    tableRow({"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
+              "原因", "后台结果", "后台对象", "后台动作", "后台时间"},
+             detailW, smallFont, true);
+    for (const auto &r : data.rows) {
+        tableRow({r.status, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
+                  r.ref, r.type, r.sent, r.recv, r.reason, r.backendStatus,
+                  r.backendObject, r.backendAction, r.backendTime},
+                 detailW, smallFont, false);
+    }
+    if (data.rows.isEmpty())
+        tableRow({"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""},
+                 detailW, smallFont, false);
+
+    painter.end();
+    return true;
+}

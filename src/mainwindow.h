@@ -15,6 +15,7 @@ class ChannelConfigController;
 class PointMatchEngine;
 class PointMatchController;
 class BackendVerifyController;
+class ReportPageController;
 class Simu104Controller;
 class Simu61850Controller;
 
@@ -39,6 +40,7 @@ public:
     void initPage2();
     void initPage3();
     void initPage4();
+    void initPage5();
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
 
@@ -64,6 +66,7 @@ public:
 
     Simu104Controller *simu104Controller() const { return m_simu104Ctrl; }
     Simu61850Controller *simu61850Controller() const { return m_simu61850Ctrl; }
+    BackendVerifyController *backendController() const { return m_backendCtrl; }
 
 private:
     void closeCurrentProject();
@@ -104,6 +107,7 @@ private:
     PointMatchEngine *m_ptmEngine = nullptr;
     PointMatchController *m_ptmCtrl = nullptr;
     BackendVerifyController *m_backendCtrl = nullptr;
+    ReportPageController *m_reportCtrl = nullptr;
 
     // ---- A/B 网模拟控制器（页面4）----
     Simu104Controller *m_simu104Ctrl = nullptr;

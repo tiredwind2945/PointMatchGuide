@@ -69,6 +69,9 @@ set(SRC_FILES
     pointmatchcontroller.cpp
     backendverifier.cpp
     backendverifycontroller.cpp
+    reportbuilder.cpp
+    reportpagecontroller.cpp
+    reportpdfwriter.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h

@@ -10,6 +10,7 @@
 #include "pointmatchengine.h"
 #include "pointmatchcontroller.h"
 #include "backendverifycontroller.h"
+#include "reportpagecontroller.h"
 #include "include/simuui_helper.h"
 #include "./include/constexpr_string.h"
 #include "./include/network_helper.h"
@@ -122,6 +123,7 @@ void MainWindow::initUI()
     this->initPage2();
     this->initPage3();
     this->initPage4();
+    this->initPage5();
 
     // signal-slot
     connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openProjectManager);
@@ -141,6 +143,9 @@ void MainWindow::initUI()
             // 进入数据模拟页时刷新通道 IP 标签
             if (m_simu104Ctrl) m_simu104Ctrl->refreshIpLabels();
             if (m_simu61850Ctrl) m_simu61850Ctrl->refreshIpLabels();
+        } else if (step == 5) {
+            // 进入验收报告页时重新生成报告（对点/后台验证结果可能已变化）
+            if (m_reportCtrl) m_reportCtrl->refresh();
         }
     });
 }
@@ -312,6 +317,14 @@ void MainWindow::initPage4()
     m_backendCtrl->init();
 }
 
+void MainWindow::initPage5()
+{
+    // 验收报告控制器（页面5：统计展示 + Excel/PDF 导出）
+    m_reportCtrl = new ReportPageController(ui, this);
+    m_reportCtrl->init();
+    m_reportCtrl->refresh();
+}
+
 void MainWindow::slot_openUserManager()
 {
     UserManagerDialog dlg(this);
@@ -364,6 +377,7 @@ void MainWindow::closeCurrentProject()
     if (m_ptmEngine) m_ptmEngine->stop();
     if (m_ptmCtrl) m_ptmCtrl->reset();
     if (m_backendCtrl) m_backendCtrl->reset();
+    if (m_reportCtrl) m_reportCtrl->reset();
 
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");
@@ -580,6 +594,9 @@ void MainWindow::loadProjectContext(const QString &projectDir)
             m_simu61850Ctrl->refreshIpLabels();
         }
     }
+
+    // 刷新验收报告页（工程切换后统计随映射重建更新）
+    if (m_reportCtrl) m_reportCtrl->refresh();
 
     qDebug() << "Project loaded:" << projectDir;
 }
