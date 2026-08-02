@@ -68,6 +68,9 @@ public:
     /// 更新指定通道（0=104 1=后台 2=61850）的状态标签
     void updateChannelConnStatus(int channel, const QString &status);
 
+    /// 复位三个通道的连接测试状态与标签（关闭/切换工程时调用）
+    void resetChannelStates();
+
     // ---- 通道切换（内部使用各自的 socket/定时器/状态）----
     void switchChannel104(int id, int *currentIndex,
                           const std::function<void(int,int)> &saveFn,

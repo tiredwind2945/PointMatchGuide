@@ -53,8 +53,11 @@ public:
     void setSvEnabled(bool on) { m_61850SvEnabled = on; }
 
 private:
-    /// 校验输入框非空，为空时标红并弹窗提示
-    bool validateNotEmpty(QLineEdit *le, const QString &label);
+    /// 校验输入框非空且格式合法（hasAcceptableInput），不合法时标红并弹窗提示
+    bool validateInput(QLineEdit *le, const QString &label);
+
+    /// 静默校验（通道切换自动保存用）：字段为空或格式合法返回 true
+    bool isValidInput(QLineEdit *le) const;
 
     Ui::MainWindow *ui;
     MainWindow *m_window;

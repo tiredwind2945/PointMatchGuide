@@ -6,15 +6,13 @@
 #include "dbtypes.h"
 #include "refmatcher.h"
 
-class IedStore;
-
 /// 点映射存储（project.db）：point_mapping 表及自动映射算法
 ///
-/// 自动映射策略 3 需要按前缀查询 SCD 点，通过构造注入 IedStore 获取。
+/// 自动映射策略（精确/归一化/前缀）统一复用 RefMatcher 公共口径。
 class MappingStore
 {
 public:
-    explicit MappingStore(IedStore *iedStore = nullptr);
+    MappingStore() = default;
 
     void setDatabase(const QSqlDatabase &db) { m_db = db; }
 
@@ -57,5 +55,4 @@ public:
 
 private:
     QSqlDatabase m_db;
-    IedStore *m_iedStore = nullptr;
 };

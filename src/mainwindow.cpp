@@ -366,6 +366,9 @@ void MainWindow::closeCurrentProject()
     m_selected_CIMEFile.clear();
     m_selected_ExcelFile.clear();
     if (m_validationCtrl) m_validationCtrl->resetValidationState();
+    if (m_validationCtrl) m_validationCtrl->updateOverviewUI();
+    // 复位页面3 网络控制器的连接测试状态，避免跨工程残留"已连接"
+    if (m_netConfigCtrl) m_netConfigCtrl->resetChannelStates();
 
     // 清空 A网模拟（104）控制器
     if (m_simu104Ctrl) m_simu104Ctrl->shutdown();

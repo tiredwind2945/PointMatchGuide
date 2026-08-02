@@ -19,7 +19,6 @@ DBManager& DBManager::instance()
 }
 
 DBManager::DBManager()
-    : m_mappingStore(&m_iedStore)
 {
 }
 

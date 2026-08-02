@@ -52,6 +52,12 @@ void ChannelConfigController::saveCurrentChannel104Config(int projectId, int cha
     if (ip.isEmpty() && mask.isEmpty() && remoteIp.isEmpty()
         && remotePort <= 0 && asdu <= 0 && timeout <= 0)
         return;
+    // 中间态非法值（如未输完的 IP、越界端口）不入库，保留上次有效配置
+    if (!isValidInput(ui->le_104_ip) || !isValidInput(ui->le_104_mask)
+        || !isValidInput(ui->le_104_gateway) || !isValidInput(ui->le_104_remote_ip)
+        || !isValidInput(ui->le_104_remote_port) || !isValidInput(ui->le_104_asdu)
+        || !isValidInput(ui->le_104_timeout))
+        return;
 
     Channel104Config cfg;
     cfg.netcard    = netcard;
@@ -59,8 +65,8 @@ void ChannelConfigController::saveCurrentChannel104Config(int projectId, int cha
     cfg.mask       = mask;
     cfg.gateway    = gateway;
     cfg.remoteIp   = remoteIp;
-    cfg.remotePort = remotePort;
-    cfg.asdu       = asdu;
+    cfg.remotePort = remotePort > 0 ? remotePort : 2404;
+    cfg.asdu       = asdu > 0 ? asdu : 1;
     cfg.timeout    = (timeout > 0) ? timeout : 3000;
     DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg);
 }
@@ -103,6 +109,10 @@ void ChannelConfigController::saveCurrentChannelBackendConfig(int projectId, int
     if (ip.isEmpty() && mask.isEmpty() && remoteIp.isEmpty()
         && remotePort <= 0 && timeout <= 0)
         return;
+    if (!isValidInput(ui->le_backend_ip) || !isValidInput(ui->le_backend_mask)
+        || !isValidInput(ui->le_backend_gateway) || !isValidInput(ui->le_backend_remoteip)
+        || !isValidInput(ui->le_backend_remoteport) || !isValidInput(ui->le_backend_timeout))
+        return;
 
     ChannelBackendConfig cfg;
     cfg.netcard    = netcard;
@@ -110,7 +120,7 @@ void ChannelConfigController::saveCurrentChannelBackendConfig(int projectId, int
     cfg.mask       = mask;
     cfg.gateway    = gateway;
     cfg.remoteIp   = remoteIp;
-    cfg.remotePort = remotePort;
+    cfg.remotePort = remotePort > 0 ? remotePort : 2404;
     cfg.timeout    = (timeout > 0) ? timeout : 10;
     DBManager::instance().saveChannelBackendConfig(projectId, channelIndex + 1, cfg);
 }
@@ -149,12 +159,15 @@ void ChannelConfigController::saveCurrentChannel61850Config(int projectId, int c
     // 通道从未配置 → 不落库，避免空值覆盖已保存配置
     if (remoteIp.isEmpty() && remotePort <= 0 && timeoutMs <= 0)
         return;
+    if (!isValidInput(ui->le_61850_remote_ip) || !isValidInput(ui->le_61850_remote_port)
+        || !isValidInput(ui->le_61850_timeout))
+        return;
 
     Channel61850Config cfg;
     cfg.channelNo     = channelIndex + 1;
     cfg.remoteIp      = remoteIp;
-    cfg.remotePort    = remotePort;
-    cfg.timeoutMs     = timeoutMs;
+    cfg.remotePort    = remotePort > 0 ? remotePort : 102;
+    cfg.timeoutMs     = timeoutMs > 0 ? timeoutMs : 5000;
     DBManager::instance().saveChannel61850Config(projectId, cfg.channelNo, cfg);
 }
 
@@ -268,7 +281,7 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_network->refreshIedIpColumn();
 }
 
-bool ChannelConfigController::validateNotEmpty(QLineEdit *le, const QString &label)
+bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)
 {
     if (le->text().trimmed().isEmpty()) {
         le->setStyleSheet("border: 1px solid red;");
@@ -276,7 +289,19 @@ bool ChannelConfigController::validateNotEmpty(QLineEdit *le, const QString &lab
         le->setFocus();
         return false;
     }
+    if (!le->hasAcceptableInput()) {
+        le->setStyleSheet("border: 1px solid red;");
+        QMessageBox::warning(m_window, "保存配置", QString("%1 格式不合法！").arg(label));
+        le->setFocus();
+        return false;
+    }
     return true;
+}
+
+bool ChannelConfigController::isValidInput(QLineEdit *le) const
+{
+    // 空字段视为未填写（由"从未配置"守卫处理），非空时必须通过输入校验器
+    return le->text().trimmed().isEmpty() || le->hasAcceptableInput();
 }
 
 QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
@@ -285,12 +310,12 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
         QMessageBox::warning(m_window, "保存配置", "请先选择网卡！");
         return "网卡未选择";
     }
-    if (!validateNotEmpty(ui->le_104_ip, "本机IP地址")) return "本机IP地址未填写";
-    if (!validateNotEmpty(ui->le_104_mask, "子网掩码")) return "子网掩码未填写";
-    if (!validateNotEmpty(ui->le_104_remote_ip, "远动IP地址")) return "远动IP地址未填写";
-    if (!validateNotEmpty(ui->le_104_remote_port, "远动端口号")) return "远动端口号未填写";
-    if (!validateNotEmpty(ui->le_104_asdu, "ASDU地址")) return "ASDU地址未填写";
-    if (!validateNotEmpty(ui->le_104_timeout, "超时时间")) return "超时时间未填写";
+    if (!validateInput(ui->le_104_ip, "本机IP地址")) return "本机IP地址未填写或非法";
+    if (!validateInput(ui->le_104_mask, "子网掩码")) return "子网掩码未填写或非法";
+    if (!validateInput(ui->le_104_remote_ip, "远动IP地址")) return "远动IP地址未填写或非法";
+    if (!validateInput(ui->le_104_remote_port, "远动端口号")) return "远动端口号未填写或非法";
+    if (!validateInput(ui->le_104_asdu, "ASDU地址")) return "ASDU地址未填写或非法";
+    if (!validateInput(ui->le_104_timeout, "超时时间")) return "超时时间未填写或非法";
     // gateway非空时校验合法性
     if (!ui->le_104_gateway->text().trimmed().isEmpty() && !ui->le_104_gateway->hasAcceptableInput()) {
         ui->le_104_gateway->setStyleSheet("border: 1px solid red;");
@@ -315,11 +340,11 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
 
 QString ChannelConfigController::saveSection61850(int projectId, int channelIndex)
 {
-    if (!validateNotEmpty(ui->le_61850_ip, "本机IP地址")) return "本机IP地址未填写";
-    if (!validateNotEmpty(ui->le_61850_mask, "子网掩码")) return "子网掩码未填写";
-    if (!validateNotEmpty(ui->le_61850_remote_ip, "远动IP地址")) return "远动IP地址未填写";
-    if (!validateNotEmpty(ui->le_61850_remote_port, "远动端口号")) return "远动端口号未填写";
-    if (!validateNotEmpty(ui->le_61850_timeout, "超时时间")) return "超时时间未填写";
+    if (!validateInput(ui->le_61850_ip, "本机IP地址")) return "本机IP地址未填写或非法";
+    if (!validateInput(ui->le_61850_mask, "子网掩码")) return "子网掩码未填写或非法";
+    if (!validateInput(ui->le_61850_remote_ip, "远动IP地址")) return "远动IP地址未填写或非法";
+    if (!validateInput(ui->le_61850_remote_port, "远动端口号")) return "远动端口号未填写或非法";
+    if (!validateInput(ui->le_61850_timeout, "超时时间")) return "超时时间未填写或非法";
 
     // 双网冗余要求 A/B 网各用一张网卡：仅在 B 网激活保存时校验两者网卡不能相同
     if (ui->rdo_netconfig_61850_B->isChecked()) {
@@ -400,18 +425,12 @@ QString ChannelConfigController::saveSection61850(int projectId, int channelInde
 
 QString ChannelConfigController::saveSectionBackend(int projectId, int channelIndex)
 {
-    if (!validateNotEmpty(ui->le_backend_ip, "本机IP地址")) return "本机IP地址未填写";
-    if (!validateNotEmpty(ui->le_backend_mask, "子网掩码")) return "子网掩码未填写";
-    if (!validateNotEmpty(ui->le_backend_remoteip, "后台IP地址")) return "后台IP地址未填写";
-    if (!validateNotEmpty(ui->le_backend_remoteport, "后台端口号")) return "后台端口号未填写";
-    if (!validateNotEmpty(ui->le_backend_timeout, "超时时间")) return "超时时间未填写";
-    // 非空字段校验合法性
-    if (!ui->le_backend_ip->text().trimmed().isEmpty() && !ui->le_backend_ip->hasAcceptableInput()) {
-        ui->le_backend_ip->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(m_window, "保存配置", "本机IP地址格式不合法！");
-        ui->le_backend_ip->setFocus();
-        return "本机IP地址格式不合法";
-    }
+    if (!validateInput(ui->le_backend_ip, "本机IP地址")) return "本机IP地址未填写或非法";
+    if (!validateInput(ui->le_backend_mask, "子网掩码")) return "子网掩码未填写或非法";
+    if (!validateInput(ui->le_backend_remoteip, "后台IP地址")) return "后台IP地址未填写或非法";
+    if (!validateInput(ui->le_backend_remoteport, "后台端口号")) return "后台端口号未填写或非法";
+    if (!validateInput(ui->le_backend_timeout, "超时时间")) return "超时时间未填写或非法";
+    // 网关可空：非空时校验合法性
     if (!ui->le_backend_gateway->text().trimmed().isEmpty() && !ui->le_backend_gateway->hasAcceptableInput()) {
         ui->le_backend_gateway->setStyleSheet("border: 1px solid red;");
         QMessageBox::warning(m_window, "保存配置", "网关地址格式不合法！");

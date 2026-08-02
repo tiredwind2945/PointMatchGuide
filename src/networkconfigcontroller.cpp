@@ -139,6 +139,8 @@ void NetworkConfigController::init()
     ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
     connect(ui->cmb_61850_netcard, &QComboBox::currentTextChanged, this,
             [this](const QString &netcard) { on61850NetcardChanged(netcard); });
+    if (!ui->cmb_61850_netcard->currentText().isEmpty())
+        this->on61850NetcardChanged(ui->cmb_61850_netcard->currentText());
 
     // 61850 本机网络配置
     ui->le_61850_ip->setPlaceholderText("本机IP地址");
@@ -223,6 +225,9 @@ void NetworkConfigController::init()
     // 连接断开时自动更新状态标签
     auto onDisconnected = [this](QTcpSocket *sock, bool *flag, QLabel *label) {
         connect(sock, &QTcpSocket::disconnected, this, [this, flag, label]() {
+            // 测试成功后的主动断开保留"已连接"状态；异常断开/切换通道时由
+            // 调用方先置 false，这里才降级为"未连接"
+            if (flag && *flag) return;
             *flag = false;
             updateConnStatus(label, "未连接");
         });
@@ -256,6 +261,8 @@ void NetworkConfigController::handleNetcardChanged(const QString &netcard, bool 
                                       QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe,
                                       bool *connectedFlag, QLabel *statusLabel)
 {
+    // 更换网卡视为新的通信上下文：清除上一次测试的"已连接"状态
+    if (connectedFlag) *connectedFlag = false;
     if (!hasLocalNetData)
         fillNetcardInfo(netcard, ipLe, maskLe, gwLe);
     refreshNetworkStatusWidget(netcard, connectedFlag, statusLabel);
@@ -419,6 +426,7 @@ void NetworkConfigController::onTest61850ReadyRead()
     if (resp.size() >= 3 && static_cast<quint8>(resp.at(0)) == 0xA1) {
         // 标记测试已通过，防止后续 errorOccurred 误弹失败弹窗
         m_61850TestPassed = true;
+        m_61850Connected  = true;
         ui->btn_conntest_61850->setEnabled(true);
 
         QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
@@ -469,6 +477,7 @@ void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *sock
 {
     timer->stop();
     *testPassed = true;
+    *connected = true;   // 测试成功：保留"已连接"状态，直到通道/网卡切换
     btn->setEnabled(true);
     QString remoteIp = ipLe->text().trimmed();
     int remotePort = portLe->text().trimmed().toInt();
@@ -968,6 +977,16 @@ void NetworkConfigController::updateChannelConnStatus(int channel, const QString
     else if (channel == 1) lbl = ui->lbl_connstatus_backend;
     else                   lbl = ui->lbl_connstatus_61850;
     updateConnStatus(lbl, status);
+}
+
+void NetworkConfigController::resetChannelStates()
+{
+    m_104Connected = false;
+    m_backendConnected = false;
+    m_61850Connected = false;
+    updateConnStatus(ui->lbl_connstatus_104, "未连接");
+    updateConnStatus(ui->lbl_connstatus_backend, "未连接");
+    updateConnStatus(ui->lbl_connstatus_61850, "未连接");
 }
 
 void NetworkConfigController::switchChannel104(

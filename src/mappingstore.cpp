@@ -1,6 +1,5 @@
 #include "mappingstore.h"
 
-#include "iedstore.h"
 #include "powerpointenginepro.h"
 #include "powerdictmanager.h"
 
@@ -10,10 +9,6 @@
 #include <QMap>
 #include <QVariant>
 
-MappingStore::MappingStore(IedStore *iedStore)
-    : m_iedStore(iedStore)
-{
-}
 void MappingStore::createTables()
 {
     QSqlQuery query(m_db);
