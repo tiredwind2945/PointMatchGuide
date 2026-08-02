@@ -7,7 +7,6 @@
 #include "validationcontroller.h"
 #include "networkconfigcontroller.h"
 #include "channelconfigcontroller.h"
-#include "pointmatchconfigdialog.h"
 #include "pointmatchengine.h"
 #include "pointmatchpanel.h"
 #include "include/simuui_helper.h"
@@ -302,30 +301,11 @@ void MainWindow::initPage4()
         m_simu61850Ctrl->setScdFile(m_selected_SCDFile);
     }
 
-    // 自动对点参数设置入口（参数入库，供对点引擎运行时读取）
-    connect(ui->btn_ptm_config, &QPushButton::clicked, this, [this]() {
-        if (!DBManager::instance().isProjectOpen()) {
-            QMessageBox::information(this, "对点参数", "请先打开工程！");
-            return;
-        }
-        PointMatchConfigDialog dlg(this);
-        dlg.exec();
-    });
-
     // 自动对点执行引擎与常驻面板（页面4 "自动对点" tab）
     m_ptmEngine = new PointMatchEngine(m_simu104Ctrl, m_simu61850Ctrl, this);
     m_ptmPanel = new PointMatchPanel(m_ptmEngine, this);
     if (ui->vl_ptm)
         ui->vl_ptm->addWidget(m_ptmPanel);
-    connect(ui->btn_ptm_start, &QPushButton::clicked, this, [this]() {
-        if (!DBManager::instance().isProjectOpen()) {
-            QMessageBox::information(this, "自动对点", "请先打开工程！");
-            return;
-        }
-        // 切换到"自动对点"tab（非模态，模拟页可继续观察链路与事件）
-        if (ui->tab_simu_ptm)
-            ui->tab_simu->setCurrentWidget(ui->tab_simu_ptm);
-    });
 }
 
 void MainWindow::slot_openUserManager()
@@ -440,6 +420,7 @@ void MainWindow::refreshRecentProjectsMenu()
 void MainWindow::loadProjectContext(const QString &projectDir)
 {
     if (m_validationCtrl) m_validationCtrl->resetValidationState();
+    if (m_ptmPanel) m_ptmPanel->reset();   // 切换工程时清空上次对点结果
     m_currentProjectDir = projectDir;
 
     // 从 project_info.ini 读取工程名称

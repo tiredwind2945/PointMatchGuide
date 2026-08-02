@@ -35,7 +35,8 @@ bool PointMatchEngine::isLinkReady() const
 
 // ================= 执行调度 =================
 
-void PointMatchEngine::start(int projectId, const QString &scope, int typeFilter)
+void PointMatchEngine::start(int projectId, const QString &scope, int typeFilter,
+                             double testValue)
 {
     if (m_running) return;
     buildTasks(projectId, scope, typeFilter);
@@ -45,10 +46,32 @@ void PointMatchEngine::start(int projectId, const QString &scope, int typeFilter
     }
 
     m_cfg = DBManager::instance().loadPointMatchConfig(projectId);
+    m_testValue = testValue;
     m_running = true;
+    m_paused = false;
     m_index = 0;
     m_pass = m_fail = 0;
     startNext();
+}
+
+void PointMatchEngine::retest(int projectId, int mappingId, double testValue)
+{
+    if (m_running) return;
+    const auto mappings = DBManager::instance().loadPointMappings(projectId);
+    for (const auto &m : mappings) {
+        if (m.id != mappingId) continue;
+        PtmTask t;
+        if (!buildTaskFromMapping(m, t)) return;
+        m_cfg = DBManager::instance().loadPointMatchConfig(projectId);
+        m_testValue = testValue;
+        m_tasks = { t };
+        m_running = true;
+        m_paused = false;
+        m_index = 0;
+        m_pass = m_fail = 0;
+        startNext();
+        return;
+    }
 }
 
 void PointMatchEngine::buildTasks(int projectId, const QString &scope, int typeFilter)
@@ -66,19 +89,27 @@ void PointMatchEngine::buildTasks(int projectId, const QString &scope, int typeF
 
         const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
         if (typeFilter != 0 && type != typeFilter) continue;
-        if (type < 1 || type > 4) continue;            // 遥信/遥测/遥控/遥调
-        if (m.scdReference.isEmpty() || m.masterIoa <= 0) continue;
 
         PtmTask t;
-        t.mappingId  = m.id;
-        t.pointType  = type;
-        t.name       = !m.masterPointName.isEmpty() ? m.masterPointName : m.rcdPointName;
-        t.iedName    = m.iedName;
-        t.scdRef     = m.scdReference;
-        t.masterIoa  = m.masterIoa;
-        t.ratio      = m.masterRatio > 0 ? m.masterRatio : 1.0;
-        m_tasks.append(t);
+        if (buildTaskFromMapping(m, t))
+            m_tasks.append(t);
     }
+}
+
+bool PointMatchEngine::buildTaskFromMapping(const PointMappingRecord &m, PtmTask &t) const
+{
+    const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
+    if (type < 1 || type > 4) return false;              // 遥信/遥测/遥控/遥调
+    if (m.scdReference.isEmpty() || m.masterIoa <= 0) return false;
+
+    t.mappingId  = m.id;
+    t.pointType  = type;
+    t.name       = !m.masterPointName.isEmpty() ? m.masterPointName : m.rcdPointName;
+    t.iedName    = m.iedName;
+    t.scdRef     = m.scdReference;
+    t.masterIoa  = m.masterIoa;
+    t.ratio      = m.masterRatio > 0 ? m.masterRatio : 1.0;
+    return true;
 }
 
 void PointMatchEngine::stop()
@@ -86,7 +117,44 @@ void PointMatchEngine::stop()
     if (!m_running) return;
     m_timeoutTimer.stop();
     m_running = false;
+    m_paused = false;
     emit finished(m_total, m_pass, m_fail);
+}
+
+void PointMatchEngine::pause()
+{
+    if (m_running && !m_paused) {
+        m_paused = true;
+        m_timeoutTimer.stop();
+    }
+}
+
+void PointMatchEngine::resume()
+{
+    if (!m_paused) return;
+    m_paused = false;
+    if (m_running && !m_received)
+        m_timeoutTimer.start(m_cfg.timeoutMs);
+}
+
+bool PointMatchEngine::link104Connected() const
+{
+    return m_simu104 && m_simu104->isClientConnected();
+}
+
+bool PointMatchEngine::serverRunning() const
+{
+    return m_simu61850 && m_simu61850->isServerRunning();
+}
+
+int PointMatchEngine::serverClientCount() const
+{
+    return m_simu61850 ? m_simu61850->clientCount() : 0;
+}
+
+int PointMatchEngine::serverReportCount() const
+{
+    return m_simu61850 ? m_simu61850->reportCount() : 0;
 }
 
 void PointMatchEngine::startNext()
@@ -117,7 +185,7 @@ void PointMatchEngine::sendCurrent()
         m_simu61850->simulateYX(m_current.scdRef, on);
     } else if (m_current.pointType == 2) {
         // 遥测（上行）：发送主站期望的一次值 E，装置按变比反算二次值 E/ratio
-        const double primary = 50.0 + m_attempt;
+        const double primary = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(primary, 'f', 2);
         m_simu61850->simulateYC(m_current.scdRef, primary / m_current.ratio);
     } else if (m_current.pointType == 3) {
@@ -127,7 +195,7 @@ void PointMatchEngine::sendCurrent()
         m_simu104->sendRemoteControl(m_current.masterIoa, close);
     } else {
         // 遥调（下行）：预置→执行设定值
-        const double v = 50.0 + m_attempt;
+        const double v = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(v, 'f', 2);
         m_simu104->sendSetpoint(m_current.masterIoa, v);
     }
@@ -140,7 +208,7 @@ void PointMatchEngine::sendCurrent()
 void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality,
                                        const QDateTime &ts)
 {
-    if (!m_running || m_received) return;
+    if (!m_running || m_paused || m_received) return;
     if (static_cast<int>(ioa) != m_current.masterIoa) return;   // 忽略其他 IOA
 
     m_received = true;
@@ -164,7 +232,7 @@ void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality,
 void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality,
                                        const QDateTime &ts)
 {
-    if (!m_running || m_received) return;
+    if (!m_running || m_paused || m_received) return;
     if (static_cast<int>(ioa) != m_current.masterIoa) return;
 
     m_received = true;
@@ -189,7 +257,7 @@ void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality,
 
 void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &value)
 {
-    if (!m_running || m_received) return;
+    if (!m_running || m_paused || m_received) return;
     if (ref != m_current.scdRef) return;   // 忽略其他点
 
     m_received = true;
@@ -231,7 +299,7 @@ void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &va
 
 void PointMatchEngine::onTimeout()
 {
-    if (!m_running || m_received) return;
+    if (!m_running || m_paused || m_received) return;
     if (m_attempt <= m_cfg.retryCount) {
         sendCurrent();
     } else {

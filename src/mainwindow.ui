@@ -3539,37 +3539,6 @@ QTableWidget { border: none;  background: transparent; }</string>
         <number>9</number>
        </property>
        <item>
-        <layout class="QHBoxLayout" name="hl_page4_toolbar">
-         <item>
-          <spacer name="hl_page4_toolbar_spacer">
-           <property name="orientation">
-            <enum>Qt::Horizontal</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>40</width>
-             <height>20</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-         <item>
-          <widget class="QPushButton" name="btn_ptm_config">
-           <property name="text">
-            <string>对点参数</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="btn_ptm_start">
-           <property name="text">
-            <string>自动对点</string>
-           </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
         <widget class="QTabWidget" name="tab_simu">
          <property name="currentIndex">
           <number>0</number>

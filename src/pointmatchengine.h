@@ -30,10 +30,25 @@ public:
 
 public slots:
     /// 开始执行：按范围/类型筛选映射，逐个对点
-    void start(int projectId, const QString &scope, int typeFilter);
+    void start(int projectId, const QString &scope, int typeFilter, double testValue = 50.0);
+
+    /// 单点重测：只跑指定 mappingId 的点（结果写回并 emit finished）
+    void retest(int projectId, int mappingId, double testValue = 50.0);
 
     /// 停止执行
     void stop();
+
+    /// 暂停/继续当前点（暂停时忽略接收、停表；继续后重新计时等待）
+    void pause();
+    void resume();
+
+    bool isPaused() const { return m_paused; }
+
+    // ---- 链路状态查询（面板状态栏用）----
+    bool link104Connected() const;
+    bool serverRunning() const;
+    int  serverClientCount() const;
+    int  serverReportCount() const;
 
 signals:
     void pointStarted(int index, int total, const QString &name);
@@ -48,6 +63,7 @@ private slots:
 
 private:
     void buildTasks(int projectId, const QString &scope, int typeFilter);
+    bool buildTaskFromMapping(const PointMappingRecord &m, PtmTask &t) const;
     void startNext();
     void sendCurrent();
     void finishCurrent(const QString &status, const QString &sent,
@@ -69,6 +85,8 @@ private:
     bool m_received = false;
     QString m_sentText;
     QDateTime m_sentAt;
+    bool m_paused = false;
+    double m_testValue = 50.0;
     QTimer m_timeoutTimer;
 
     // 对点参数

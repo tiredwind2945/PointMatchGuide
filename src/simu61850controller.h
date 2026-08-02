@@ -31,6 +31,12 @@ public:
     void setScdFile(const QString &path); // 同步当前 SCD 文件路径（供状态栏显示）
     bool isServerRunning() const;    // 供"模拟值"列编辑委托判断
 
+    /// 在线 MMS 客户端数（对点面板链路状态用）
+    int clientCount() const;
+
+    /// 累计 Report 数（对点面板链路状态用）
+    int reportCount() const;
+
     /// 按 reference 模拟遥信变位（供自动对点引擎发送；找不到点返回 false）
     bool simulateYX(const QString &ref, bool on);
 

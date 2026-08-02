@@ -1,15 +1,23 @@
 #include "pointmatchpanel.h"
 
 #include "pointmatchengine.h"
+#include "pointmatchconfigdialog.h"
 #include "dbmanager.h"
+#include "parser/xlsxparser.h"
 
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QPushButton>
 #include <QProgressBar>
 #include <QLabel>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QHeaderView>
+#include <QTimer>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QSettings>
+#include <QDir>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QMessageBox>
@@ -23,9 +31,18 @@ PointMatchPanel::PointMatchPanel(PointMatchEngine *engine, QWidget *parent)
     m_type = new QComboBox(this);
     m_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
 
+    m_testValue = new QDoubleSpinBox(this);
+    m_testValue->setRange(-1000000.0, 1000000.0);
+    m_testValue->setDecimals(2);
+    m_testValue->setValue(50.0);
+
     m_btnStart = new QPushButton("开始对点", this);
     m_btnStop = new QPushButton("停止", this);
+    m_btnPause = new QPushButton("暂停", this);
+    m_btnConfig = new QPushButton("对点参数", this);
+    m_btnExport = new QPushButton("导出结果", this);
     m_btnStop->setEnabled(false);
+    m_btnPause->setEnabled(false);
 
     m_progress = new QProgressBar(this);
     m_progress->setRange(0, 100);
@@ -33,6 +50,21 @@ PointMatchPanel::PointMatchPanel(PointMatchEngine *engine, QWidget *parent)
     m_current = new QLabel("就绪", this);
     m_summary = new QLabel(this);
     m_summary->setStyleSheet("font-weight: bold;");
+
+    // ---- 链路状态行 ----
+    m_lblLink104 = new QLabel("104：—", this);
+    m_lblLink61850 = new QLabel("61850服务：—", this);
+    m_lblLinkClient = new QLabel("Client：0", this);
+    m_lblLinkReport = new QLabel("Report：0", this);
+    auto *linkRow = new QHBoxLayout;
+    linkRow->addWidget(m_lblLink104);
+    linkRow->addSpacing(16);
+    linkRow->addWidget(m_lblLink61850);
+    linkRow->addSpacing(16);
+    linkRow->addWidget(m_lblLinkClient);
+    linkRow->addSpacing(16);
+    linkRow->addWidget(m_lblLinkReport);
+    linkRow->addStretch();
 
     m_table = new QTableWidget(this);
     m_table->setColumnCount(7);
@@ -49,9 +81,14 @@ PointMatchPanel::PointMatchPanel(PointMatchEngine *engine, QWidget *parent)
     cfgRow->addWidget(m_scope);
     cfgRow->addWidget(new QLabel("类型:", this));
     cfgRow->addWidget(m_type);
+    cfgRow->addWidget(new QLabel("测试值:", this));
+    cfgRow->addWidget(m_testValue);
     cfgRow->addStretch();
     cfgRow->addWidget(m_btnStart);
+    cfgRow->addWidget(m_btnPause);
     cfgRow->addWidget(m_btnStop);
+    cfgRow->addWidget(m_btnConfig);
+    cfgRow->addWidget(m_btnExport);
 
     auto *statusRow = new QHBoxLayout;
     statusRow->addWidget(m_progress, 1);
@@ -59,6 +96,7 @@ PointMatchPanel::PointMatchPanel(PointMatchEngine *engine, QWidget *parent)
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->addLayout(linkRow);
     layout->addLayout(cfgRow);
     layout->addLayout(statusRow);
     layout->addWidget(m_table, 1);
@@ -66,12 +104,23 @@ PointMatchPanel::PointMatchPanel(PointMatchEngine *engine, QWidget *parent)
 
     connect(m_btnStart, &QPushButton::clicked, this, &PointMatchPanel::onStart);
     connect(m_btnStop, &QPushButton::clicked, this, &PointMatchPanel::onStop);
+    connect(m_btnPause, &QPushButton::clicked, this, &PointMatchPanel::onPause);
+    connect(m_btnConfig, &QPushButton::clicked, this, &PointMatchPanel::onConfig);
+    connect(m_btnExport, &QPushButton::clicked, this, &PointMatchPanel::onExport);
+    connect(m_table, &QTableWidget::cellDoubleClicked,
+            this, &PointMatchPanel::onTableDoubleClicked);
     connect(m_engine, &PointMatchEngine::pointStarted,
             this, &PointMatchPanel::onPointStarted);
     connect(m_engine, &PointMatchEngine::pointFinished,
             this, &PointMatchPanel::onPointFinished);
     connect(m_engine, &PointMatchEngine::finished,
             this, &PointMatchPanel::onFinished);
+
+    m_statusTimer = new QTimer(this);
+    m_statusTimer->setInterval(2000);
+    connect(m_statusTimer, &QTimer::timeout, this, &PointMatchPanel::refreshLinkStatus);
+    m_statusTimer->start();
+    refreshLinkStatus();
 }
 
 void PointMatchPanel::reset()
@@ -85,13 +134,20 @@ void PointMatchPanel::reset()
     m_summary->clear();
     m_btnStart->setEnabled(true);
     m_btnStop->setEnabled(false);
+    m_btnPause->setText("暂停");
+    m_btnPause->setEnabled(false);
+    refreshLinkStatus();
 }
+
+// ================= 控制 =================
 
 void PointMatchPanel::onStart()
 {
     if (!m_engine || m_engine->isRunning()) return;
-
-    // 链路就绪检查：104 已连接 + 61850 服务运行（远动需接入 B 网）
+    if (!DBManager::instance().isProjectOpen()) {
+        QMessageBox::information(this, "自动对点", "请先打开工程！");
+        return;
+    }
     if (!m_engine->isLinkReady()) {
         QMessageBox::warning(this, "自动对点",
             "对点链路未就绪：\n"
@@ -99,22 +155,21 @@ void PointMatchPanel::onStart()
             "2. 请启动「装置模拟」61850 服务，并确保远动装置已接入。");
         return;
     }
-    if (!DBManager::instance().isProjectOpen()) {
-        QMessageBox::information(this, "自动对点", "请先打开工程！");
-        return;
-    }
 
     m_table->setRowCount(0);
     m_finishedCount = 0;
     m_progress->setValue(0);
     m_summary->clear();
+    m_startTime = QDateTime::currentDateTime();
 
-    // 显式映射范围：全部/AUTO/MANUAL/UNMAPPED/仅未测/仅失败（复测失败点、断点续测）
     const QStringList scopeKeys = {"", "AUTO", "MANUAL", "UNMAPPED", "UNTESTED", "FAILED"};
     const QString scope = scopeKeys.value(m_scope->currentIndex());
     m_btnStart->setEnabled(false);
     m_btnStop->setEnabled(true);
-    m_engine->start(DBManager::instance().currentProjectId(), scope, m_type->currentIndex());
+    m_btnPause->setText("暂停");
+    m_btnPause->setEnabled(true);
+    m_engine->start(DBManager::instance().currentProjectId(),
+                    scope, m_type->currentIndex(), m_testValue->value());
 }
 
 void PointMatchPanel::onStop()
@@ -122,11 +177,74 @@ void PointMatchPanel::onStop()
     if (m_engine) m_engine->stop();
 }
 
+void PointMatchPanel::onPause()
+{
+    if (!m_engine || !m_engine->isRunning()) return;
+    if (m_engine->isPaused()) {
+        m_engine->resume();
+        m_btnPause->setText("暂停");
+    } else {
+        m_engine->pause();
+        m_btnPause->setText("继续");
+    }
+}
+
+void PointMatchPanel::onConfig()
+{
+    if (!DBManager::instance().isProjectOpen()) {
+        QMessageBox::information(this, "对点参数", "请先打开工程！");
+        return;
+    }
+    PointMatchConfigDialog dlg(this);
+    dlg.exec();
+}
+
+void PointMatchPanel::onExport()
+{
+    if (m_table->rowCount() == 0) {
+        QMessageBox::information(this, "导出结果", "暂无对点结果，请先执行对点。");
+        return;
+    }
+    const QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+    const QString savePath = QFileDialog::getSaveFileName(
+        this, "导出对点结果", lastDir + "/对点结果.xlsx", "Excel文件(*.xlsx)");
+    if (savePath.isEmpty()) return;
+    XlsxParser::exportDataTable(savePath, m_table);
+    QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
+    QMessageBox::information(this, "导出结果", "对点结果已导出。");
+}
+
+// ================= 进度与结果 =================
+
+void PointMatchPanel::onTableDoubleClicked(int row, int)
+{
+    if (!m_table->item(row, 0)) return;
+    if (m_engine && m_engine->isRunning()) {
+        QMessageBox::information(this, "单点重测", "请先停止当前对点，再双击重测单点。");
+        return;
+    }
+    const int mappingId = m_table->item(row, 0)->data(Qt::UserRole).toInt();
+    if (mappingId <= 0) return;
+
+    // 单点重测：结果会追加到结果表
+    if (DBManager::instance().isProjectOpen())
+        m_engine->retest(DBManager::instance().currentProjectId(),
+                         mappingId, m_testValue->value());
+}
+
 void PointMatchPanel::onPointStarted(int index, int total, const QString &name)
 {
     m_progress->setRange(0, total);
     m_progress->setValue(index - 1);
-    m_current->setText(QString("[%1/%2] %3").arg(index).arg(total).arg(name));
+
+    // 剩余时间预估：按已用时长外推
+    QString text = QString("[%1/%2] %3").arg(index).arg(total).arg(name);
+    if (index > 0 && m_startTime.isValid()) {
+        const qint64 elapsedMs = m_startTime.msecsTo(QDateTime::currentDateTime());
+        const qint64 remainSec = elapsedMs * (total - index + 1) / qMax(1, index) / 1000;
+        text += QString("  剩余约 %1s").arg(remainSec);
+    }
+    m_current->setText(text);
 }
 
 void PointMatchPanel::onPointFinished(const PtmResult &r)
@@ -140,10 +258,33 @@ void PointMatchPanel::onFinished(int total, int pass, int fail)
 {
     m_btnStart->setEnabled(true);
     m_btnStop->setEnabled(false);
+    m_btnPause->setText("暂停");
+    m_btnPause->setEnabled(false);
     m_current->setText("完成");
+
     const double rate = total > 0 ? 100.0 * pass / total : 0.0;
-    m_summary->setText(QString("共 %1 点，通过 %2，失败 %3，通过率 %4%")
-        .arg(total).arg(pass).arg(fail).arg(rate, 0, 'f', 1));
+    QString elapsed = "—";
+    if (m_startTime.isValid()) {
+        elapsed = QString::number(m_startTime.secsTo(QDateTime::currentDateTime())) + "s";
+    }
+    m_summary->setText(QString("共 %1 点，通过 %2，失败 %3，通过率 %4%，耗时 %5")
+        .arg(total).arg(pass).arg(fail).arg(rate, 0, 'f', 1).arg(elapsed));
+}
+
+void PointMatchPanel::refreshLinkStatus()
+{
+    if (!m_engine) return;
+    const bool c104 = m_engine->link104Connected();
+    const bool srv = m_engine->serverRunning();
+
+    m_lblLink104->setText(QString("104：%1").arg(c104 ? "已连接" : "未连接"));
+    m_lblLink104->setStyleSheet(c104 ? "color: green; font-weight: bold;"
+                                     : "color: red;");
+    m_lblLink61850->setText(QString("61850服务：%1").arg(srv ? "运行中" : "已停止"));
+    m_lblLink61850->setStyleSheet(srv ? "color: green; font-weight: bold;"
+                                      : "color: red;");
+    m_lblLinkClient->setText(QString("Client：%1").arg(m_engine->serverClientCount()));
+    m_lblLinkReport->setText(QString("Report：%1").arg(m_engine->serverReportCount()));
 }
 
 void PointMatchPanel::appendRow(const PtmResult &r)
@@ -156,7 +297,9 @@ void PointMatchPanel::appendRow(const PtmResult &r)
     else if (r.status == "TIMEOUT") stItem->setForeground(Qt::darkYellow);
     else stItem->setForeground(Qt::red);
 
-    m_table->setItem(row, 0, new QTableWidgetItem(QString::number(row + 1)));
+    auto *noItem = new QTableWidgetItem(QString::number(row + 1));
+    noItem->setData(Qt::UserRole, r.mappingId);   // 单点重测用
+    m_table->setItem(row, 0, noItem);
     m_table->setItem(row, 1, stItem);
     m_table->setItem(row, 2, new QTableWidgetItem(r.name));
     m_table->setItem(row, 3, new QTableWidgetItem(r.sent));

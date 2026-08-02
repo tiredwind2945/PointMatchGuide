@@ -311,6 +311,16 @@ bool Simu61850Controller::isServerRunning() const
     return m_server && m_server->isRunning();
 }
 
+int Simu61850Controller::clientCount() const
+{
+    return m_server ? m_server->clientCount() : 0;
+}
+
+int Simu61850Controller::reportCount() const
+{
+    return m_server ? m_server->reportCount() : 0;
+}
+
 bool Simu61850Controller::simulateYX(const QString &ref, bool on)
 {
     if (!m_model) return false;
