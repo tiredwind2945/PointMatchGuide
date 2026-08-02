@@ -1189,6 +1189,13 @@
                </property>
               </widget>
              </item>
+             <item>
+              <widget class="QPushButton" name="btn_file_diff">
+               <property name="text">
+                <string>文件对比</string>
+               </property>
+              </widget>
+             </item>
             </layout>
            </item>
            <item>

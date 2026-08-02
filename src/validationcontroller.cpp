@@ -13,6 +13,7 @@
 #include "delegate/flowalarmdelegate.h"
 #include "validate/validator_manager.h"
 #include "logging/logcategories.h"
+#include "filediffdialog.h"
 
 #include <QMessageBox>
 #include <QSettings>
@@ -137,6 +138,11 @@ void ValidationController::init()
         QMessageBox::information(m_window, "提示", "校验报告已导出");
         QFileInfo info(savePath);
         QSettings().setValue("LastOpenDir", info.absolutePath());
+    });
+    // SCD / RCD 文件版本对比
+    connect(ui->btn_file_diff, &QPushButton::clicked, this, [this]() {
+        FileDiffDialog dlg(m_window);
+        dlg.exec();
     });
     connect(ui->cmb_filter_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &ValidationController::applyFilter);

@@ -78,6 +78,7 @@ set(SRC_FILES
     logging/logmanager.cpp
     logging/logwindow.cpp
     filecontentdialog.cpp
+    filediffdialog.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h
