@@ -68,7 +68,6 @@
         <file>dict/phase.dict</file>
         <file>dict/measure.dict</file>
         <file>dict/synonym.dict</file>
-        <file alias="database/pointmatchguide.db">../database/pointmatchguide.db</file>
         <file alias="database/init_database.sql">../database/init_database.sql</file>
     </qresource>
 </RCC>

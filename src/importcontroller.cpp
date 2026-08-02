@@ -1,5 +1,6 @@
 #include "importcontroller.h"
 #include "logging/logcategories.h"
+#include "filecontentdialog.h"
 
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
@@ -381,19 +382,23 @@ void ImportController::init()
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
 
-    connect(ui->btn_viewExcel, &QPushButton::clicked, this, [=](){ openExternalFile(m_window->excelFile(), "EXCEL"); });
-    connect(ui->btn_viewCIME, &QPushButton::clicked, this, [=](){ openExternalFile(m_window->cimeFile(), "CIME"); });
-    connect(ui->btn_viewSCD,  &QPushButton::clicked, this, [=](){ openExternalFile(m_window->scdFile(), "SCD"); });
-    connect(ui->btn_viewRCD,  &QPushButton::clicked, this, [=](){ openExternalFile(m_window->rcdFile(), "RCD"); });
-}
-
-void ImportController::openExternalFile(const QString &path, const QString &name)
-{
-    if (QFileInfo(path).isFile()) {
-        QProcess::startDetached("xdg-open", QStringList() << path);
-    } else {
-        QMessageBox::warning(m_window, "提示", QString("未选择%1文件！").arg(name));
-    }
+    // 查看解析结果弹窗（替代外部打开原始文件）
+    const auto openContent = [this](FileContentMode mode) {
+        if (!DBManager::instance().isProjectOpen()) {
+            QMessageBox::information(m_window, "查看文件内容", "请先打开工程！");
+            return;
+        }
+        FileContentDialog dlg(mode, m_window);
+        dlg.exec();
+    };
+    connect(ui->btn_viewSCD,  &QPushButton::clicked, this,
+            [openContent]() { openContent(FileContentMode::Scd); });
+    connect(ui->btn_viewRCD,  &QPushButton::clicked, this,
+            [openContent]() { openContent(FileContentMode::Rcd); });
+    connect(ui->btn_viewExcel, &QPushButton::clicked, this,
+            [openContent]() { openContent(FileContentMode::Master); });
+    connect(ui->btn_viewCIME, &QPushButton::clicked, this,
+            [openContent]() { openContent(FileContentMode::Cime); });
 }
 
 void ImportController::startScdImport(const QString &filePath)
