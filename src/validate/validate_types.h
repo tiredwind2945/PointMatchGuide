@@ -23,13 +23,15 @@ struct ValidateResult
     int passCount = 0;
     int warningCount = 0;
     int errorCount = 0;
+    int infoCount = 0;   // Info 级条目单独计数，不再混入 passCount
     QVector<ValidateItem> items;
 
     void addItem(const ValidateItem &item) {
         items.append(item);
         totalRuleCount++;
-        if (item.level == "Error")   errorCount++;
+        if (item.level == "Error")     errorCount++;
         else if (item.level == "Warning") warningCount++;
+        else if (item.level == "Info") infoCount++;
         else passCount++;
     }
 
@@ -56,6 +58,6 @@ struct ValidateResult
 
     void clear() {
         items.clear();
-        totalRuleCount = passCount = warningCount = errorCount = 0;
+        totalRuleCount = passCount = warningCount = errorCount = infoCount = 0;
     }
 };

@@ -1,4 +1,5 @@
 #include "mapping_validator.h"
+#include "refmatcher.h"
 #include <QSet>
 #include <QMap>
 #include <QDebug>
@@ -48,27 +49,10 @@ QSet<QString> MappingValidator::buildRcdReferences() const
     return refs;
 }
 
-QString MappingValidator::normalizeRef(const QString &ref) const
-{
-    // 与 MappingStore::normalizeRcdRef 保持一致：
-    // "IED/LD$FC$DO$DA$X" → "IED/LD$FC$DO.DA.X"
-    if (!ref.contains('$') || ref.count('$') <= 3)
-        return ref;
-    int pos = -1;
-    for (int i = 0; i < 3; ++i)
-        pos = ref.indexOf('$', pos + 1);
-    QString suffix = ref.mid(pos + 1);
-    suffix.replace('$', '.');
-    return ref.left(pos) + '$' + suffix;
-}
-
 bool MappingValidator::isScdMatched(const QSet<QString> &scdRefs,
                                     const QString &rcdRef) const
 {
-    if (scdRefs.contains(rcdRef))
-        return true;
-    const QString norm = normalizeRef(rcdRef);
-    return norm != rcdRef && scdRefs.contains(norm);
+    return RefMatcher::scdContains(scdRefs, rcdRef);
 }
 
 void MappingValidator::checkIedExist(ValidateResult &result)
@@ -211,7 +195,7 @@ void MappingValidator::checkUnconfiguredPoints(ValidateResult &result)
     // RCD 引用连同其归一化形式都视为"已配置"，避免 $/点号 差异造成误报
     QSet<QString> rcdCovered = rcdRefs;
     for (const auto &ref : qAsConst(rcdRefs)) {
-        const QString norm = normalizeRef(ref);
+        const QString norm = RefMatcher::normalizeRcdRef(ref);
         if (norm != ref) rcdCovered.insert(norm);
     }
 

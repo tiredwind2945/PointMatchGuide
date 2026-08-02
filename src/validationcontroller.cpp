@@ -375,15 +375,26 @@ void ValidationController::runAllChecks(){
             if (ui->tbw_dataverify->isRowHidden(r)) continue;
             auto *si = ui->tbw_dataverify->item(r, 8);
             if (!si) continue;
-            QString s = si->text();
-            if (s.startsWith("√")) cohPass++;
-            else if (s.startsWith("×")) cohFail++;
+            const QString role = si->data(Qt::UserRole).toString();
+            if (role == "pass") cohPass++;
+            else if (role == "diff" || role == "suspect") cohFail++;
         }
     }
     QString msg;
     msg += QString("📄 文件校验：%1 条错误，%2 条警告\n").arg(fileErr).arg(fileWarn);
     msg += QString("🔗 一致性校验：%1 匹配，%2 不匹配")
                .arg(cohPass).arg(cohFail);
+    // 校验结论（门槛语义：存在错误时建议先修复）
+    QString gate = "— 未校验";
+    if (!m_validatedCategories.isEmpty() || cohPass > 0 || cohFail > 0) {
+        if (fileErr > 0 || cohFail > 0)
+            gate = "❌ 存在错误，建议修复后再进行模拟/对点";
+        else if (fileWarn > 0)
+            gate = "⚠ 存在警告，建议确认";
+        else
+            gate = "✅ 可进入下一步";
+    }
+    msg += "\n校验结论：" + gate;
     QMessageBox::information(m_window, "校验完成", msg);
 }
 
@@ -401,12 +412,12 @@ void ValidationController::updateCoherenceStats()
             else if (typeItem->text() == "遥测") ycCount++;
         }
         if (statusItem) {
-            QString s = statusItem->text();
-            if (s.startsWith("√")) {
+            const QString role = statusItem->data(Qt::UserRole).toString();
+            if (role == "pass") {
                 passCount++;
-            } else if (s.startsWith("×")) {
+            } else if (role == "diff" || role == "suspect") {
                 failCount++;
-                if (s.contains("名称不匹配")) diffCount++;
+                if (role == "diff") diffCount++;
                 else suspectCount++;
             }
         }
@@ -511,12 +522,18 @@ void ValidationController::runCoherenceCheck()
             }
         }
 
+        // 结构化结果存 UserRole：pass / diff（名称不匹配）/ suspect（其他缺项），
+        // 统计不再依赖状态文本，避免文案改动破坏口径
         if (errors.isEmpty()) {
-            ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem("√ 匹配"));
+            auto *stItem = new QTableWidgetItem("√ 匹配");
+            stItem->setData(Qt::UserRole, "pass");
+            ui->tbw_dataverify->setItem(row, statusCol, stItem);
             passCount++;
         } else {
-            ui->tbw_dataverify->setItem(row, statusCol,
-                new QTableWidgetItem("× " + errors.join("; ")));
+            auto *stItem = new QTableWidgetItem("× " + errors.join("; "));
+            stItem->setData(Qt::UserRole,
+                errors.contains("名称不匹配") ? "diff" : "suspect");
+            ui->tbw_dataverify->setItem(row, statusCol, stItem);
             if (delegate) delegate->addAlarmRow(row);
             failCount++;
         }
@@ -524,6 +541,23 @@ void ValidationController::runCoherenceCheck()
 
     ui->tbw_dataverify->resizeColumnsToContents();
     updateCoherenceStats();
+    // 一致性校验结果入库（供总览追溯最近校验时间）
+    if (m_window->projectId() > 0) {
+        int totalRows = 0;
+        for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r)
+            if (!ui->tbw_dataverify->isRowHidden(r)) totalRows++;
+        ValidationRecord rec;
+        rec.checkType = "coherence";
+        rec.errCount = failCount;
+        rec.warnCount = 0;
+        rec.infoCount = 0;
+        rec.totalCount = totalRows;
+        rec.passCount = passCount;
+        rec.failCount = failCount;
+        rec.rate = (passCount + failCount) > 0
+            ? 100.0 * passCount / (passCount + failCount) : 0.0;
+        DBManager::instance().saveValidationRecord(m_window->projectId(), rec);
+    }
     // 同步刷新总览页（一致性校验结果可能已变化）
     updateOverviewUI();
 }
@@ -698,6 +732,32 @@ void ValidationController::updateOverviewUI()
     if (ui->ov_name_similar)  ui->ov_name_similar->setText(QString::number(realPass));
     if (ui->ov_name_suspect)  ui->ov_name_suspect->setText(QString::number(suspectCnt));
     if (ui->ov_name_diff)     ui->ov_name_diff->setText(QString::number(diffCnt));
+
+    // 最近一次校验时间（从 validation_record 读取，可追溯）
+    if (ui->ov_check_time) {
+        if (m_window->projectId() > 0) {
+            const ValidationRecord last =
+                DBManager::instance().loadLastValidationRecord(m_window->projectId());
+            ui->ov_check_time->setText(last.id > 0 ? last.createdAt : "—");
+        } else {
+            ui->ov_check_time->setText("—");
+        }
+    }
+
+    // 校验结论（门槛语义：文件错误或一致性失败 → 不建议进入下一步）
+    const int totalErr = scdErr + rcdErr + ptErr + cimeErr;
+    const int totalWarn = scdWarn + rcdWarn + ptWarn + cimeWarn;
+    QString gate = "— 未校验";
+    if (!m_validatedCategories.isEmpty() || m_coherencePassCount > 0
+        || m_coherenceFailCount > 0) {
+        if (totalErr > 0 || m_coherenceFailCount > 0)
+            gate = "❌ 存在错误，建议修复后再进行模拟/对点";
+        else if (totalWarn > 0)
+            gate = "⚠ 存在警告，建议确认";
+        else
+            gate = "✅ 可进入下一步";
+    }
+    if (ui->ov_gate_result) ui->ov_gate_result->setText(gate);
 }
 
 void ValidationController::onFileTypeChanged()
@@ -861,6 +921,19 @@ void ValidationController::runFileValidation()
     ui->lbl_fv_err->setText(QString::number(err));
     ui->lbl_fv_warn->setText(QString::number(warn));
     ui->lbl_fv_info->setText(QString::number(info));
+    // 文件校验结果入库（供总览追溯最近校验时间）
+    if (m_window->projectId() > 0) {
+        ValidationRecord rec;
+        rec.checkType = "file";
+        rec.errCount = err;
+        rec.warnCount = warn;
+        rec.infoCount = info;
+        rec.totalCount = items.size();
+        rec.passCount = info;   // Info 级为"检查通过"类提示，计入通过数
+        rec.failCount = err;
+        rec.rate = items.isEmpty() ? 0.0 : 100.0 * info / items.size();
+        DBManager::instance().saveValidationRecord(m_window->projectId(), rec);
+    }
 
     // 缓存条目供筛选使用
     m_categorizedResults.clear();

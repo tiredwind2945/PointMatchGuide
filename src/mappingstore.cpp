@@ -234,34 +234,6 @@ void MappingStore::deletePointMappings(int /*projectId*/)
 }
 
 
-QString MappingStore::normalizeRcdRef(const QString &ref) const
-{
-    if (!ref.contains('$'))
-        return ref;
-    int dollarCount = ref.count('$');
-    if (dollarCount <= 3)
-        return ref;
-    int pos = -1;
-    for (int i = 0; i < 3; ++i)
-        pos = ref.indexOf('$', pos + 1);
-    QString prefix = ref.left(pos);
-    QString suffix = ref.mid(pos + 1);
-    suffix.replace('$', '.');
-    return prefix + '$' + suffix;
-}
-
-
-QString MappingStore::extractLikePrefix(const QString &ref) const
-{
-    if (!ref.contains('$')) return {};
-    QStringList parts = ref.split('$');
-    if (parts.size() < 4) return {};
-    QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
-    if (!parts[3].isEmpty())
-        base += '.' + parts[3];
-    return base;
-}
-
 // ====================================================================
 // 自动映射
 // ====================================================================
@@ -290,7 +262,7 @@ int MappingStore::buildRcdToScdMapping(int projectId,
 
         // 策略 2: 归一化后匹配
         if (scdId == 0) {
-            QString norm = normalizeRcdRef(rp.reference);
+            QString norm = RefMatcher::normalizeRcdRef(rp.reference);
             if (norm != rp.reference) {
                 it = scdRefMap.find(norm);
                 if (it != scdRefMap.end())
@@ -298,13 +270,16 @@ int MappingStore::buildRcdToScdMapping(int projectId,
             }
         }
 
-        // 策略 3: LIKE 前缀匹配
+        // 策略 3: 前缀匹配（与校验器共用 RefMatcher 前缀口径）
         if (scdId == 0) {
-            QString prefix = extractLikePrefix(rp.reference);
+            QString prefix = RefMatcher::extractLikePrefix(rp.reference);
             if (!prefix.isEmpty()) {
-                QVector<ScdPointRecord> matched;
-                if (!matched.isEmpty())
-                    scdId = matched.first().id;
+                for (const auto &sp : scdPoints) {
+                    if (sp.reference.startsWith(prefix)) {
+                        scdId = sp.id;
+                        break;
+                    }
+                }
             }
         }
 

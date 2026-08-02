@@ -72,6 +72,8 @@ set(SRC_FILES
     reportbuilder.cpp
     reportpagecontroller.cpp
     reportpdfwriter.cpp
+    refmatcher.cpp
+    validationstore.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h

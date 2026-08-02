@@ -4,6 +4,7 @@
 #include <QString>
 #include <QVector>
 #include "dbtypes.h"
+#include "refmatcher.h"
 
 class IedStore;
 
@@ -55,11 +56,6 @@ public:
     void clearAll();
 
 private:
-    /// 归一化 RCD 引用格式 → SCD 引用格式
-    QString normalizeRcdRef(const QString &ref) const;
-    /// 提取 LIKE 前缀
-    QString extractLikePrefix(const QString &ref) const;
-
     QSqlDatabase m_db;
     IedStore *m_iedStore = nullptr;
 };

@@ -12,8 +12,10 @@ PointTableValidator::PointTableValidator(const QString &filePath)
         XlsxParser parser;
         m_yxCache = parser.parseFlexible(filePath, true);
         m_ycCache = parser.parseFlexible(filePath, false);
+        m_ykCache = parser.parseFlexibleControl(filePath);
         m_parsed = true;
-        qDebug() << "[PointTableValidator] 解析完成 YX:" << m_yxCache.size() << "YC:" << m_ycCache.size();
+        qDebug() << "[PointTableValidator] 解析完成 YX:" << m_yxCache.size()
+                 << "YC:" << m_ycCache.size() << "YK:" << m_ykCache.size();
     }
 }
 
@@ -35,6 +37,9 @@ void PointTableValidator::validate(ValidateResult &result)
     checkEmptySignal(result, false);
     checkPointRange(result, true);
     checkPointRange(result, false);
+    checkControlTable(result);
+    checkControlDuplicate(result);
+    checkControlEmptySignal(result);
 }
 
 void PointTableValidator::checkFileExists(ValidateResult &result)
@@ -163,4 +168,53 @@ void PointTableValidator::checkPointRange(ValidateResult &result, bool isYX)
                    QString("%1点号范围").arg(type),
                    QString("点号范围: %1 ~ %2，共 %3 个")
                        .arg(minId).arg(maxId).arg(points.size()));
+}
+
+void PointTableValidator::checkControlTable(ValidateResult &result)
+{
+    if (m_ykCache.isEmpty()) {
+        // 遥控表为可选项（部分工程无遥控点），仅提示不报错
+        result.addInfo("PointTable", "PT007", "遥控表检查",
+                       "未解析到遥控表数据（若无遥控点可忽略）");
+        return;
+    }
+    result.addInfo("PointTable", "PT007", "遥控表检查",
+                   QString("已读取 %1 个遥控点").arg(m_ykCache.size()));
+}
+
+void PointTableValidator::checkControlDuplicate(ValidateResult &result)
+{
+    QSet<int> ids;
+    int dupCount = 0;
+    for (const auto &p : m_ykCache) {
+        if (ids.contains(p.id)) {
+            result.addError("PointTable", "PT008", "遥控点号重复",
+                            QString("遥控点号 %1 重复出现").arg(p.id),
+                            QString::number(p.id),
+                            "请检查 Excel 遥控表，确保点号唯一", p.id);
+            dupCount++;
+        } else {
+            ids.insert(p.id);
+        }
+    }
+    if (dupCount == 0 && !m_ykCache.isEmpty())
+        result.addInfo("PointTable", "PT008", "遥控点号唯一",
+                       QString("共 %1 个遥控点，点号均无重复").arg(m_ykCache.size()));
+}
+
+void PointTableValidator::checkControlEmptySignal(ValidateResult &result)
+{
+    int emptyCount = 0;
+    for (const auto &p : m_ykCache) {
+        if (p.signalName.trimmed().isEmpty()) {
+            result.addWarning("PointTable", "PT009", "遥控信号名为空",
+                              QString("遥控点号 %1 信号描述为空").arg(p.id),
+                              QString::number(p.id),
+                              "请补充遥控信号描述或标记为「备用」", p.id);
+            emptyCount++;
+        }
+    }
+    if (emptyCount == 0 && !m_ykCache.isEmpty())
+        result.addInfo("PointTable", "PT009", "遥控信号名检查",
+                       "所有遥控信号描述均非空");
 }

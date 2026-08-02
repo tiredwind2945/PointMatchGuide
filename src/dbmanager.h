@@ -13,6 +13,7 @@
 #include "pointtablestore.h"
 #include "mappingstore.h"
 #include "pointmatchconfigstore.h"
+#include "validationstore.h"
 
 /// 数据库管理器（门面）
 ///
@@ -171,6 +172,12 @@ public:
     /// 遥控/遥调点直连映射：主站点(3/4) ↔ SCD 遥控点，按名称匹配
     int buildControlMappings(int projectId);
 
+    // ---- 静态校验记录 ----
+    /// 写入一条校验记录（file/coherence），返回记录 id，失败返回 -1
+    int saveValidationRecord(int projectId, const ValidationRecord &rec);
+    /// 取最近一条校验记录（不限类型）
+    ValidationRecord loadLastValidationRecord(int projectId);
+
 private:
     DBManager();
     ~DBManager();
@@ -194,4 +201,5 @@ private:
     PointTableStore m_pointStore;
     MappingStore m_mappingStore;   // 依赖 m_iedStore（构造时注入）
     PointMatchConfigStore m_pointMatchConfigStore;
+    ValidationStore m_validationStore;
 };
