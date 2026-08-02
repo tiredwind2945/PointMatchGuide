@@ -60,6 +60,9 @@ void PointMatchEngine::buildTasks(int projectId, const QString &scope, int typeF
         if (scope == "AUTO" && m.mappingStatus != "AUTO") continue;
         if (scope == "MANUAL" && m.mappingStatus != "MANUAL") continue;
         if (scope == "UNMAPPED" && m.mappingStatus != "UNMAPPED") continue;
+        if (scope == "UNTESTED" && m.checkStatus != "UNTESTED") continue;
+        if (scope == "FAILED"
+            && m.checkStatus != "FAIL" && m.checkStatus != "TIMEOUT") continue;
 
         const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
         if (typeFilter != 0 && type != typeFilter) continue;
@@ -73,6 +76,7 @@ void PointMatchEngine::buildTasks(int projectId, const QString &scope, int typeF
         t.iedName    = m.iedName;
         t.scdRef     = m.scdReference;
         t.masterIoa  = m.masterIoa;
+        t.ratio      = m.masterRatio > 0 ? m.masterRatio : 1.0;
         m_tasks.append(t);
     }
 }
@@ -104,6 +108,7 @@ void PointMatchEngine::startNext()
 void PointMatchEngine::sendCurrent()
 {
     m_attempt++;
+    m_sentAt = QDateTime::currentDateTime();
 
     if (m_current.pointType == 1) {
         // 遥信：交替置合/分，保证每次都有变位事件
@@ -111,10 +116,10 @@ void PointMatchEngine::sendCurrent()
         m_sentText = on ? "合" : "分";
         m_simu61850->simulateYX(m_current.scdRef, on);
     } else if (m_current.pointType == 2) {
-        // 遥测：每次用可辨识的测试值（50 附近递增）
-        const double v = 50.0 + m_attempt;
-        m_sentText = QString::number(v, 'f', 2);
-        m_simu61850->simulateYC(m_current.scdRef, v);
+        // 遥测（上行）：发送主站期望的一次值 E，装置按变比反算二次值 E/ratio
+        const double primary = 50.0 + m_attempt;
+        m_sentText = QString::number(primary, 'f', 2);
+        m_simu61850->simulateYC(m_current.scdRef, primary / m_current.ratio);
     } else if (m_current.pointType == 3) {
         // 遥控（下行）：交替控合/控分，预置→执行
         const bool close = (m_attempt % 2 == 1);
@@ -132,7 +137,8 @@ void PointMatchEngine::sendCurrent()
 
 // ================= 接收与判定 =================
 
-void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality)
+void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality,
+                                       const QDateTime &ts)
 {
     if (!m_running || m_received) return;
     if (static_cast<int>(ioa) != m_current.masterIoa) return;   // 忽略其他 IOA
@@ -143,7 +149,9 @@ void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality)
     const QString recvText = value ? "合" : "分";
     const bool ok = PtmVerifier::verifyYX(m_sentText == "合", value, quality,
                                           m_cfg.requireQualityGood);
-    if (ok) {
+    if (ok && !timeOk(ts)) {
+        finishCurrent("FAIL", m_sentText, recvText, 0.0, "时标超差");
+    } else if (ok) {
         finishCurrent("PASS", m_sentText, recvText, 0.0, QString());
     } else if (m_attempt <= m_cfg.retryCount) {
         m_received = false;
@@ -153,7 +161,8 @@ void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality)
     }
 }
 
-void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality)
+void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality,
+                                       const QDateTime &ts)
 {
     if (!m_running || m_received) return;
     if (static_cast<int>(ioa) != m_current.masterIoa) return;
@@ -165,7 +174,9 @@ void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality)
     const double sent = m_sentText.toDouble();
     const bool ok = PtmVerifier::verifyYC(sent, value, m_cfg.ycErrorThresholdPct,
                                           quality, m_cfg.requireQualityGood, &err);
-    if (ok) {
+    if (ok && !timeOk(ts)) {
+        finishCurrent("FAIL", m_sentText, QString::number(value, 'f', 2), err, "时标超差");
+    } else if (ok) {
         finishCurrent("PASS", m_sentText, QString::number(value, 'f', 2), err, QString());
     } else if (m_attempt <= m_cfg.retryCount) {
         m_received = false;
@@ -202,7 +213,9 @@ void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &va
         double err = 0.0;
         const double sent = m_sentText.toDouble();
         const double recv = value.toDouble();
-        const bool ok = PtmVerifier::verifyYC(sent, recv, m_cfg.ycErrorThresholdPct,
+        // 遥调下发一次值，装置应收二次值 = 一次/变比
+        const double expect = sent / m_current.ratio;
+        const bool ok = PtmVerifier::verifyYC(expect, recv, m_cfg.ycErrorThresholdPct,
                                               0, false, &err);
         if (ok) {
             finishCurrent("PASS", m_sentText, QString::number(recv, 'f', 2), err, QString());
@@ -250,4 +263,11 @@ void PointMatchEngine::saveResult(const PtmResult &r)
 {
     DBManager::instance().updateMappingTestResult(
         r.mappingId, r.status, r.sent, r.recv, r.error);
+}
+
+bool PointMatchEngine::timeOk(const QDateTime &ts) const
+{
+    if (!ts.isValid())
+        return true;   // 帧内无时标：不判失败
+    return qAbs(m_sentAt.msecsTo(ts)) <= m_cfg.timeToleranceSec * 1000;
 }

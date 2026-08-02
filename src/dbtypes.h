@@ -70,6 +70,7 @@ struct MasterPointRecord {
     int pointType = 0;       // 1=遥信 2=遥测
     int ioa = 0;
     int asdu = 0;
+    double ratio = 1.0;      // 二次变比（遥测换算用，如 160）
     QString remark;
 };
 
@@ -178,6 +179,7 @@ struct PointMappingRecord {
     int     masterPointNo = 0;
     int     masterPointType = 0;   // 1=遥信 2=遥测（用于类型筛选）
     int     masterIoa = 0;         // 主站 IOA（104 对点接收匹配用）
+    double  masterRatio = 1.0;     // 主站遥测变比（对点换算用）
     QString rcdReference;          // RCD 引用（展示/校验用）
     QString iedName;
 };

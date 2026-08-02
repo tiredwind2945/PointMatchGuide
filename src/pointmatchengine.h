@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QVector>
 #include <QTimer>
+#include <QDateTime>
 #include "ptm_types.h"
 #include "dbtypes.h"
 
@@ -40,8 +41,8 @@ signals:
     void finished(int total, int pass, int fail);
 
 private slots:
-    void on104YxReceived(quint32 ioa, bool value, quint8 quality);
-    void on104YcReceived(quint32 ioa, float value, quint8 quality);
+    void on104YxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts);
+    void on104YcReceived(quint32 ioa, float value, quint8 quality, const QDateTime &ts);
     void onMmsWriteReceived(const QString &ref, const QVariant &value);
     void onTimeout();
 
@@ -52,6 +53,8 @@ private:
     void finishCurrent(const QString &status, const QString &sent,
                        const QString &recv, double error, const QString &reason);
     void saveResult(const PtmResult &r);
+    /// 时标允差判定：无时标（ts 无效）时不校验；有则 |发送时刻-接收时标| ≤ 配置
+    bool timeOk(const QDateTime &ts) const;
 
     Simu104Controller *m_simu104 = nullptr;
     Simu61850Controller *m_simu61850 = nullptr;
@@ -65,6 +68,7 @@ private:
     int m_attempt = 0;
     bool m_received = false;
     QString m_sentText;
+    QDateTime m_sentAt;
     QTimer m_timeoutTimer;
 
     // 对点参数

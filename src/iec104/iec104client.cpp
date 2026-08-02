@@ -447,6 +447,22 @@ void Iec104Client::handleUFrame(quint8 ctrl1)
     }
 }
 
+// 解析 CP56Time2a（7 字节）：毫秒(2)+分钟+小时+星期/日+月+年
+static QDateTime parseCp56Time2a(const QByteArray &d, int pos)
+{
+    if (pos + 7 > d.size())
+        return {};
+    const int ms     = static_cast<quint8>(d.at(pos))
+                     | (static_cast<quint8>(d.at(pos + 1)) << 8);
+    const int minute = static_cast<quint8>(d.at(pos + 2)) & 0x3F;
+    const int hour   = static_cast<quint8>(d.at(pos + 3)) & 0x1F;
+    const int dom    = (static_cast<quint8>(d.at(pos + 4)) >> 3) & 0x1F;
+    const int month  = static_cast<quint8>(d.at(pos + 5)) & 0x0F;
+    const int year   = static_cast<quint8>(d.at(pos + 6)) & 0x7F;
+    return QDateTime(QDate(2000 + year, month > 0 ? month : 1, dom > 0 ? dom : 1),
+                     QTime(hour, minute, ms / 1000, ms % 1000));
+}
+
 void Iec104Client::handleIFrame(const QByteArray &asdu)
 {
     if (asdu.size() < 6)
@@ -472,12 +488,13 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         return v;
     };
 
-    if (type == M_SP_NA_1) {
-        // 单点遥信: IOA(3) + SPI(1) + QDS(1)
+    if (type == M_SP_NA_1 || type == M_SP_TB_1) {
+        // 单点遥信: IOA(3) + SPI(1) + QDS(1) [+ CP56Time2a(7)]
+        const bool hasTs = (type == M_SP_TB_1);
         if (objCount <= 0) objCount = 1;
         quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
-            int needBytes = (i == 0 || !seqMode) ? 5 : 2;
+            const int needBytes = (i == 0 || !seqMode) ? (hasTs ? 11 : 5) : (hasTs ? 8 : 2);
             if (dataPos + needBytes > asdu.size()) break;
 
             if (!seqMode || i == 0)
@@ -487,53 +504,56 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             quint8 quality = static_cast<quint8>(asdu.at(dataPos + 1));
             dataPos += 2;
 
-            quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
-            emit yxDataReceived(ioaSeq, value, quality);
+            QDateTime ts;
+            if (hasTs && dataPos + 7 <= asdu.size()) {
+                ts = parseCp56Time2a(asdu, dataPos);
+                dataPos += 7;
+            }
+
+            const quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
+            emit yxDataReceived(ioaSeq, value, quality, ts);
         }
-    } else if (type == M_ME_NA_1) {
-        // 归一化遥测: IOA(3) + NVA(2) + QDS(1)
+    } else if (type == M_ME_NA_1 || type == M_ME_NB_1 || type == M_ME_NC_1
+               || type == M_ME_TD_1 || type == M_ME_TE_1 || type == M_ME_TF_1) {
+        // 遥测族：归一化 NVA(2)/短浮点 float(4) + QDS(1) [+ CP56Time2a(7)]
+        const bool isFloat = (type == M_ME_NC_1 || type == M_ME_TE_1 || type == M_ME_TF_1);
+        const bool hasTs   = (type == M_ME_TD_1 || type == M_ME_TE_1 || type == M_ME_TF_1);
         if (objCount <= 0) objCount = 1;
         quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
-            int needBytes = (i == 0 || !seqMode) ? 6 : 3;
+            const int valueBytes = isFloat ? 5 : 3;   // 值+品质
+            const int needBytes  = (i == 0 || !seqMode)
+                ? (valueBytes + 3 + (hasTs ? 7 : 0))
+                : (valueBytes + (hasTs ? 7 : 0));
             if (dataPos + needBytes > asdu.size()) break;
 
             if (!seqMode || i == 0)
                 baseIoa = readIoa();
 
-            qint16 nva = static_cast<qint16>(
-                static_cast<quint8>(asdu.at(dataPos))
-                | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8));
-            float value = static_cast<float>(nva) / 32767.0f;
-            quint8 quality = static_cast<quint8>(asdu.at(dataPos + 2));
-            dataPos += 3;
+            float value = 0.0f;
+            if (isFloat) {
+                quint32 raw = static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos)))
+                            | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 1))) << 8)
+                            | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 2))) << 16)
+                            | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 3))) << 24);
+                memcpy(&value, &raw, sizeof(value));
+            } else {
+                const qint16 nva = static_cast<qint16>(
+                    static_cast<quint8>(asdu.at(dataPos))
+                    | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8));
+                value = static_cast<float>(nva) / 32767.0f;
+            }
+            const quint8 quality = static_cast<quint8>(asdu.at(dataPos + (isFloat ? 4 : 2)));
+            dataPos += valueBytes;
 
-            quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
-            emit ycDataReceived(ioaSeq, value, quality);
-        }
-    } else if (type == M_ME_NC_1) {
-        // 短浮点遥测: IOA(3) + IEEE754 float(4) + QDS(1)
-        if (objCount <= 0) objCount = 1;
-        quint32 baseIoa = 0;
-        for (int i = 0; i < objCount; ++i) {
-            int needBytes = (i == 0 || !seqMode) ? 8 : 5;
-            if (dataPos + needBytes > asdu.size()) break;
+            QDateTime ts;
+            if (hasTs && dataPos + 7 <= asdu.size()) {
+                ts = parseCp56Time2a(asdu, dataPos);
+                dataPos += 7;
+            }
 
-            if (!seqMode || i == 0)
-                baseIoa = readIoa();
-
-            // IEEE 754 32-bit float (小端序)
-            quint32 raw = static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos)))
-                        | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 1))) << 8)
-                        | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 2))) << 16)
-                        | (static_cast<quint32>(static_cast<quint8>(asdu.at(dataPos + 3))) << 24);
-            float value;
-            memcpy(&value, &raw, sizeof(value));
-            quint8 quality = static_cast<quint8>(asdu.at(dataPos + 4));
-            dataPos += 5;
-
-            quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
-            emit ycDataReceived(ioaSeq, value, quality);
+            const quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
+            emit ycDataReceived(ioaSeq, value, quality, ts);
         }
     } else if (type == C_IC_NA_1 && cot == COT_ACT_TERM) {
         m_giTimer.stop();

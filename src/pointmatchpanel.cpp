@@ -1,4 +1,4 @@
-#include "pointmatchdialog.h"
+#include "pointmatchpanel.h"
 
 #include "pointmatchengine.h"
 #include "dbmanager.h"
@@ -13,17 +13,13 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QMessageBox>
-#include <QCloseEvent>
 
-PointMatchDialog::PointMatchDialog(PointMatchEngine *engine, QWidget *parent)
-    : QDialog(parent)
+PointMatchPanel::PointMatchPanel(PointMatchEngine *engine, QWidget *parent)
+    : QWidget(parent)
     , m_engine(engine)
 {
-    setWindowTitle("自动对点");
-    resize(900, 560);
-
     m_scope = new QComboBox(this);
-    m_scope->addItems({"全部", "仅AUTO", "仅MANUAL", "仅UNMAPPED"});
+    m_scope->addItems({"全部", "仅AUTO", "仅MANUAL", "仅UNMAPPED", "仅未测", "仅失败"});
     m_type = new QComboBox(this);
     m_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
 
@@ -62,22 +58,36 @@ PointMatchDialog::PointMatchDialog(PointMatchEngine *engine, QWidget *parent)
     statusRow->addWidget(m_current);
 
     auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(cfgRow);
     layout->addLayout(statusRow);
     layout->addWidget(m_table, 1);
     layout->addWidget(m_summary);
 
-    connect(m_btnStart, &QPushButton::clicked, this, &PointMatchDialog::onStart);
-    connect(m_btnStop, &QPushButton::clicked, this, &PointMatchDialog::onStop);
+    connect(m_btnStart, &QPushButton::clicked, this, &PointMatchPanel::onStart);
+    connect(m_btnStop, &QPushButton::clicked, this, &PointMatchPanel::onStop);
     connect(m_engine, &PointMatchEngine::pointStarted,
-            this, &PointMatchDialog::onPointStarted);
+            this, &PointMatchPanel::onPointStarted);
     connect(m_engine, &PointMatchEngine::pointFinished,
-            this, &PointMatchDialog::onPointFinished);
+            this, &PointMatchPanel::onPointFinished);
     connect(m_engine, &PointMatchEngine::finished,
-            this, &PointMatchDialog::onFinished);
+            this, &PointMatchPanel::onFinished);
 }
 
-void PointMatchDialog::onStart()
+void PointMatchPanel::reset()
+{
+    if (m_engine && m_engine->isRunning())
+        m_engine->stop();
+    m_table->setRowCount(0);
+    m_finishedCount = 0;
+    m_progress->setValue(0);
+    m_current->setText("就绪");
+    m_summary->clear();
+    m_btnStart->setEnabled(true);
+    m_btnStop->setEnabled(false);
+}
+
+void PointMatchPanel::onStart()
 {
     if (!m_engine || m_engine->isRunning()) return;
 
@@ -85,8 +95,12 @@ void PointMatchDialog::onStart()
     if (!m_engine->isLinkReady()) {
         QMessageBox::warning(this, "自动对点",
             "对点链路未就绪：\n"
-            "1. 请先在「数据模拟」页连接 104（主站模拟）；\n"
-            "2. 请启动 61850 服务（装置模拟），并确保远动装置已接入。");
+            "1. 请先在「主站模拟」tab 连接 104；\n"
+            "2. 请启动「装置模拟」61850 服务，并确保远动装置已接入。");
+        return;
+    }
+    if (!DBManager::instance().isProjectOpen()) {
+        QMessageBox::information(this, "自动对点", "请先打开工程！");
         return;
     }
 
@@ -95,33 +109,34 @@ void PointMatchDialog::onStart()
     m_progress->setValue(0);
     m_summary->clear();
 
-    const QString scope = m_scope->currentIndex() == 0 ? QString()
-        : m_scope->currentText().mid(2);   // "仅AUTO" → "AUTO"
+    // 显式映射范围：全部/AUTO/MANUAL/UNMAPPED/仅未测/仅失败（复测失败点、断点续测）
+    const QStringList scopeKeys = {"", "AUTO", "MANUAL", "UNMAPPED", "UNTESTED", "FAILED"};
+    const QString scope = scopeKeys.value(m_scope->currentIndex());
     m_btnStart->setEnabled(false);
     m_btnStop->setEnabled(true);
     m_engine->start(DBManager::instance().currentProjectId(), scope, m_type->currentIndex());
 }
 
-void PointMatchDialog::onStop()
+void PointMatchPanel::onStop()
 {
     if (m_engine) m_engine->stop();
 }
 
-void PointMatchDialog::onPointStarted(int index, int total, const QString &name)
+void PointMatchPanel::onPointStarted(int index, int total, const QString &name)
 {
     m_progress->setRange(0, total);
     m_progress->setValue(index - 1);
     m_current->setText(QString("[%1/%2] %3").arg(index).arg(total).arg(name));
 }
 
-void PointMatchDialog::onPointFinished(const PtmResult &r)
+void PointMatchPanel::onPointFinished(const PtmResult &r)
 {
     appendRow(r);
     m_finishedCount++;
     m_progress->setValue(m_finishedCount);
 }
 
-void PointMatchDialog::onFinished(int total, int pass, int fail)
+void PointMatchPanel::onFinished(int total, int pass, int fail)
 {
     m_btnStart->setEnabled(true);
     m_btnStop->setEnabled(false);
@@ -131,15 +146,7 @@ void PointMatchDialog::onFinished(int total, int pass, int fail)
         .arg(total).arg(pass).arg(fail).arg(rate, 0, 'f', 1));
 }
 
-void PointMatchDialog::closeEvent(QCloseEvent *event)
-{
-    // 运行中关闭对话框时停止引擎，避免后台继续写结果
-    if (m_engine && m_engine->isRunning())
-        m_engine->stop();
-    QDialog::closeEvent(event);
-}
-
-void PointMatchDialog::appendRow(const PtmResult &r)
+void PointMatchPanel::appendRow(const PtmResult &r)
 {
     const int row = m_table->rowCount();
     m_table->insertRow(row);

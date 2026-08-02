@@ -4952,10 +4952,24 @@ QTableWidget { border: none;  background: transparent; }</string>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab">
+         <widget class="QWidget" name="tab_simu_ptm">
           <attribute name="title">
-           <string>后台通信</string>
+           <string>自动对点</string>
           </attribute>
+          <layout class="QVBoxLayout" name="vl_ptm">
+           <property name="leftMargin">
+            <number>6</number>
+           </property>
+           <property name="topMargin">
+            <number>6</number>
+           </property>
+           <property name="rightMargin">
+            <number>6</number>
+           </property>
+           <property name="bottomMargin">
+            <number>6</number>
+           </property>
+          </layout>
          </widget>
         </widget>
        </item>

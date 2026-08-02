@@ -103,7 +103,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         "  r.description AS rcd_name, r.point_no AS rcd_no,"
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
         "  s.ied_name, mp.point_type AS master_type,"
-        "  mp.ioa AS master_ioa, r.reference AS rcd_ref"
+        "  mp.ioa AS master_ioa, r.reference AS rcd_ref, mp.ratio AS master_ratio"
         " FROM point_mapping m"
         " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
         " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
@@ -143,6 +143,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.masterPointType= query.value(24).toInt();
             r.masterIoa      = query.value(25).toInt();
             r.rcdReference   = query.value(26).toString();
+            r.masterRatio    = query.value(27).toDouble();
             result.append(r);
         }
     return result;

@@ -66,7 +66,7 @@ set(SRC_FILES
     pointmatchconfigstore.cpp
     ptm_verifier.cpp
     pointmatchengine.cpp
-    pointmatchdialog.cpp
+    pointmatchpanel.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h

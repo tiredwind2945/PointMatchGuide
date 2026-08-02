@@ -52,10 +52,12 @@ signals:
     void frameSent(const QByteArray &raw);
     void frameReceived(const QByteArray &raw);
 
-    // 遥信遥测接收（总召或自发）
-    void yxDataReceived(quint32 ioa, bool value, quint8 quality);
+    // 遥信遥测接收（总召或自发；ts 为帧内 CP56Time2a 时标，无时标类型时无效）
+    void yxDataReceived(quint32 ioa, bool value, quint8 quality,
+                        const QDateTime &ts = {});
 
-    void ycDataReceived(quint32 ioa, float value, quint8 quality);
+    void ycDataReceived(quint32 ioa, float value, quint8 quality,
+                        const QDateTime &ts = {});
     // 总召流程
     void generalInterrogationStarted();
     void generalInterrogationComplete();

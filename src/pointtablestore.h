@@ -32,7 +32,7 @@ public:
     int saveMasterPoint(int projectId,
                         int masterPointNo, const QString &name,
                         const QString &description, int pointType,
-                        int ioa, int asdu);
+                        int ioa, int asdu, double ratio = 1.0);
     QVector<MasterPointRecord> loadMasterPoints(int projectId);
     QVector<MasterPointRecord> loadAllMasterPoints();
     MasterPointRecord loadMasterPointByIoa(int projectId, int ioa);

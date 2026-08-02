@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QDateTime>
 #include "iec104/iec104client.h"
 
 QT_BEGIN_NAMESPACE
@@ -35,10 +36,10 @@ public:
     bool sendSetpoint(int ioa, double value);
 
 signals:
-    /// 收到遥信（对点引擎订阅：IOA/值/品质）
-    void yxReceived(quint32 ioa, bool value, quint8 quality);
-    /// 收到遥测（对点引擎订阅：IOA/值/品质）
-    void ycReceived(quint32 ioa, float value, quint8 quality);
+    /// 收到遥信（对点引擎订阅：IOA/值/品质/时标）
+    void yxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts = {});
+    /// 收到遥测（对点引擎订阅：IOA/值/品质/时标）
+    void ycReceived(quint32 ioa, float value, quint8 quality, const QDateTime &ts = {});
 
 private slots:
     void onConnect();
@@ -55,8 +56,8 @@ private slots:
     void onTableDoubleClicked(const QModelIndex &index);
     void onClientEvent(const QString &event);
     void onClientStateChanged(Iec104Client::ConnState state);
-    void onYXReceived(quint32 ioa, bool value, quint8 quality);
-    void onYCReceived(quint32 ioa, float value, quint8 quality);
+    void onYXReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts = {});
+    void onYCReceived(quint32 ioa, float value, quint8 quality, const QDateTime &ts = {});
     void onFilterChanged();
 
 private:

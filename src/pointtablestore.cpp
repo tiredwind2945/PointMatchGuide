@@ -40,6 +40,7 @@ void PointTableStore::createTables()
         "  point_type      INTEGER,"
         "  ioa             INTEGER,"
         "  asdu            INTEGER,"
+        "  ratio           REAL DEFAULT 1.0,"
         "  remark          TEXT,"
         "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE"
         ")"
@@ -47,6 +48,15 @@ void PointTableStore::createTables()
     query.exec("CREATE INDEX IF NOT EXISTS idx_master_project ON master_point(project_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_master_no ON master_point(master_point_no)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_master_ioa ON master_point(ioa)");
+
+    // 旧库迁移：master_point 缺 ratio 列时补列（SQLite 不支持 ADD COLUMN IF NOT EXISTS）
+    {
+        QSqlQuery chk(m_db);
+        if (!chk.exec("SELECT ratio FROM master_point LIMIT 1")) {
+            QSqlQuery alter(m_db);
+            alter.exec("ALTER TABLE master_point ADD COLUMN ratio REAL DEFAULT 1.0");
+        }
+    }
 
     // ---- CIME 数据 ----
     query.exec(
@@ -209,13 +219,13 @@ void PointTableStore::deleteRcdPoints(int /*projectId*/)
 int PointTableStore::saveMasterPoint(int projectId,
                                 int masterPointNo, const QString &name,
                                 const QString &description, int pointType,
-                                int ioa, int asdu)
+                                int ioa, int asdu, double ratio)
 {
     QSqlQuery query(m_db);
     query.prepare(
         "INSERT INTO master_point "
-        "  (project_id, master_point_no, name, description, point_type, ioa, asdu)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)"
+        "  (project_id, master_point_no, name, description, point_type, ioa, asdu, ratio)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     );
     query.addBindValue(projectId);
     query.addBindValue(masterPointNo);
@@ -224,6 +234,7 @@ int PointTableStore::saveMasterPoint(int projectId,
     query.addBindValue(pointType);
     query.addBindValue(ioa);
     query.addBindValue(asdu);
+    query.addBindValue(ratio);
 
     if (!query.exec()) {
         qWarning() << "Save master_point failed:" << query.lastError().text();
@@ -239,7 +250,7 @@ QVector<MasterPointRecord> PointTableStore::loadMasterPoints(int /*projectId*/)
     QSqlQuery query(m_db);
     query.exec(
         "SELECT id, project_id, master_point_no, name, description,"
-        "  point_type, ioa, asdu, remark"
+        "  point_type, ioa, asdu, ratio, remark"
         " FROM master_point ORDER BY master_point_no"
     );
 
@@ -253,7 +264,8 @@ QVector<MasterPointRecord> PointTableStore::loadMasterPoints(int /*projectId*/)
         r.pointType     = query.value(5).toInt();
         r.ioa           = query.value(6).toInt();
         r.asdu          = query.value(7).toInt();
-        r.remark        = query.value(8).toString();
+        r.ratio         = query.value(8).toDouble();
+        r.remark        = query.value(9).toString();
         result.append(r);
     }
     return result;
@@ -266,7 +278,7 @@ QVector<MasterPointRecord> PointTableStore::loadAllMasterPoints()
     QSqlQuery query(m_db);
     query.exec(
         "SELECT id, project_id, master_point_no, name, description,"
-        "  point_type, ioa, asdu, remark"
+        "  point_type, ioa, asdu, ratio, remark"
         " FROM master_point ORDER BY master_point_no"
     );
 
@@ -280,7 +292,8 @@ QVector<MasterPointRecord> PointTableStore::loadAllMasterPoints()
         r.pointType     = query.value(5).toInt();
         r.ioa           = query.value(6).toInt();
         r.asdu          = query.value(7).toInt();
-        r.remark        = query.value(8).toString();
+        r.ratio         = query.value(8).toDouble();
+        r.remark        = query.value(9).toString();
         result.append(r);
     }
     return result;

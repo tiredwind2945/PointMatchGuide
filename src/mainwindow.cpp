@@ -9,7 +9,7 @@
 #include "channelconfigcontroller.h"
 #include "pointmatchconfigdialog.h"
 #include "pointmatchengine.h"
-#include "pointmatchdialog.h"
+#include "pointmatchpanel.h"
 #include "include/simuui_helper.h"
 #include "./include/constexpr_string.h"
 #include "./include/network_helper.h"
@@ -312,15 +312,19 @@ void MainWindow::initPage4()
         dlg.exec();
     });
 
-    // 自动对点执行引擎（上行：61850 装置发 → 104 主站收）与入口
+    // 自动对点执行引擎与常驻面板（页面4 "自动对点" tab）
     m_ptmEngine = new PointMatchEngine(m_simu104Ctrl, m_simu61850Ctrl, this);
+    m_ptmPanel = new PointMatchPanel(m_ptmEngine, this);
+    if (ui->vl_ptm)
+        ui->vl_ptm->addWidget(m_ptmPanel);
     connect(ui->btn_ptm_start, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
             QMessageBox::information(this, "自动对点", "请先打开工程！");
             return;
         }
-        PointMatchDialog dlg(m_ptmEngine, this);
-        dlg.exec();
+        // 切换到"自动对点"tab（非模态，模拟页可继续观察链路与事件）
+        if (ui->tab_simu_ptm)
+            ui->tab_simu->setCurrentWidget(ui->tab_simu_ptm);
     });
 }
 
@@ -371,6 +375,10 @@ void MainWindow::closeCurrentProject()
 
     // 停止 B网模拟（61850）控制器
     if (m_simu61850Ctrl) m_simu61850Ctrl->shutdown();
+
+    // 停止自动对点引擎并复位面板
+    if (m_ptmEngine) m_ptmEngine->stop();
+    if (m_ptmPanel) m_ptmPanel->reset();
 
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");

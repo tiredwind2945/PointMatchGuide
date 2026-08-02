@@ -31,6 +31,7 @@ struct XlsxPointEx
     QString signalName;     // 信号描述
     QString device;         // 采样装置名称（可选）
     QString category;       // 信号分类（可选）
+    double ratio = 1.0;     // 二次变比（如 "800/5" → 160.0），仅遥测表有
 };
 
 class XlsxParser
@@ -77,6 +78,7 @@ private:
         int colSignal  = -1;    // 信号名列
         int colDevice  = -1;    // 装置列
         int colCategory= -1;    // 信号分类列
+        int colRatio   = -1;    // 二次变比列
     };
 
     /// 检测表结构

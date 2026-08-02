@@ -393,16 +393,18 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
         if (btn) btn->setEnabled(connected);
 }
 
-void Simu104Controller::onYXReceived(quint32 ioa, bool value, quint8 quality)
+void Simu104Controller::onYXReceived(quint32 ioa, bool value, quint8 quality,
+                                     const QDateTime &ts)
 {
     m_model->updateYXValue(static_cast<int>(ioa), value, quality);
-    emit yxReceived(ioa, value, quality);   // 转发给对点引擎
+    emit yxReceived(ioa, value, quality, ts);   // 转发给对点引擎
 }
 
-void Simu104Controller::onYCReceived(quint32 ioa, float value, quint8 quality)
+void Simu104Controller::onYCReceived(quint32 ioa, float value, quint8 quality,
+                                     const QDateTime &ts)
 {
     m_model->updateYCValue(static_cast<int>(ioa), value, quality);
-    emit ycReceived(ioa, value, quality);   // 转发给对点引擎
+    emit ycReceived(ioa, value, quality, ts);   // 转发给对点引擎
 }
 
 void Simu104Controller::onFilterChanged()

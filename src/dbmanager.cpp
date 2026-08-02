@@ -375,10 +375,10 @@ void DBManager::deleteRcdPoints(int projectId)
 int DBManager::saveMasterPoint(int projectId,
                                int masterPointNo, const QString &name,
                                const QString &description, int pointType,
-                               int ioa, int asdu)
+                               int ioa, int asdu, double ratio)
 {
     return m_pointStore.saveMasterPoint(projectId, masterPointNo, name, description,
-                                        pointType, ioa, asdu);
+                                        pointType, ioa, asdu, ratio);
 }
 
 QVector<MasterPointRecord> DBManager::loadMasterPoints(int projectId)

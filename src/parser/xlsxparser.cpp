@@ -416,6 +416,7 @@ XlsxParser::ColumnMap XlsxParser::detectLayout(const QString &filePath,
                                                 << "信号描述" << "信号名称" << "遥信量" << "遥测量" },
         { &ColumnMap::colDevice,  QStringList() << "采样装置名称" << "采样装置" },
         { &ColumnMap::colCategory,QStringList() << "信号分类" << "分类" },
+        { &ColumnMap::colRatio,   QStringList() << "二次变比" << "变比" },
     };
 
     for (int row = 1; row <= maxScanRows; ++row) {
@@ -518,6 +519,8 @@ QList<XlsxPointEx> XlsxParser::parseSheetFlexible(const QString &filePath,
             ? xlsx.read(row, cfg.colDevice + 1).toString().trimmed() : QString();
         QString catStr = (cfg.colCategory >= 0)
             ? xlsx.read(row, cfg.colCategory + 1).toString().trimmed() : QString();
+        QString ratioStr = (cfg.colRatio >= 0)
+            ? xlsx.read(row, cfg.colRatio + 1).toString().trimmed() : QString();
 
         if (idStr.isEmpty() && sigStr.isEmpty() && bayStr.isEmpty()) {
             consecutiveEmpty++;
@@ -558,6 +561,21 @@ QList<XlsxPointEx> XlsxParser::parseSheetFlexible(const QString &filePath,
         p.signalName = sigStr;
         p.device     = devStr;
         p.category   = catStr;
+        // 解析 "800/5" → 160.0；空/无效 → 1.0
+        p.ratio = 1.0;
+        if (ratioStr.contains('/')) {
+            const QStringList parts = ratioStr.split('/');
+            bool aOk = false, bOk = false;
+            const double a = parts.value(0).trimmed().toDouble(&aOk);
+            const double b = parts.value(1).trimmed().toDouble(&bOk);
+            if (aOk && bOk && b != 0.0)
+                p.ratio = a / b;
+        } else {
+            bool ok = false;
+            const double v = ratioStr.toDouble(&ok);
+            if (ok && v > 0.0)
+                p.ratio = v;
+        }
         result.append(p);
 
         row++;

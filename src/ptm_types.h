@@ -11,6 +11,7 @@ struct PtmTask
     QString iedName;
     QString scdRef;           // 61850 发送用 reference
     int masterIoa = 0;        // 104 接收匹配用 IOA
+    double ratio = 1.0;       // 主站遥测变比（二次↔一次换算）
 };
 
 /// 单点对点结果

@@ -95,7 +95,7 @@ void ImportController::init()
             }
             for (const auto &p : ycList) {
                 int id = DBManager::instance().saveMasterPoint(
-                    m_window->projectId(), p.id, p.signalName, p.signalName, 2, p.id, 0);
+                    m_window->projectId(), p.id, p.signalName, p.signalName, 2, p.id, 0, p.ratio);
                 if (id > 0) saved++;
             }
             for (const auto &p : ykList) {
