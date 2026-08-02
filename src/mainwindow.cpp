@@ -9,6 +9,7 @@
 #include "channelconfigcontroller.h"
 #include "pointmatchengine.h"
 #include "pointmatchpanel.h"
+#include "backendverifypanel.h"
 #include "include/simuui_helper.h"
 #include "./include/constexpr_string.h"
 #include "./include/network_helper.h"
@@ -306,6 +307,11 @@ void MainWindow::initPage4()
     m_ptmPanel = new PointMatchPanel(m_ptmEngine, this);
     if (ui->vl_ptm)
         ui->vl_ptm->addWidget(m_ptmPanel);
+
+    // 后台验证面板（页面4 "后台验证" tab：告警导入 + 后台侧比对）
+    m_backendPanel = new BackendVerifyPanel(this);
+    if (ui->vl_backend)
+        ui->vl_backend->addWidget(m_backendPanel);
 }
 
 void MainWindow::slot_openUserManager()
@@ -359,6 +365,7 @@ void MainWindow::closeCurrentProject()
     // 停止自动对点引擎并复位面板
     if (m_ptmEngine) m_ptmEngine->stop();
     if (m_ptmPanel) m_ptmPanel->reset();
+    if (m_backendPanel) m_backendPanel->reset();
 
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");
@@ -421,6 +428,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 {
     if (m_validationCtrl) m_validationCtrl->resetValidationState();
     if (m_ptmPanel) m_ptmPanel->reset();   // 切换工程时清空上次对点结果
+    if (m_backendPanel) m_backendPanel->reset();
     m_currentProjectDir = projectDir;
 
     // 从 project_info.ini 读取工程名称

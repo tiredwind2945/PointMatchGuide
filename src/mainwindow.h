@@ -14,6 +14,7 @@ class NetworkConfigController;
 class ChannelConfigController;
 class PointMatchEngine;
 class PointMatchPanel;
+class BackendVerifyPanel;
 class Simu104Controller;
 class Simu61850Controller;
 
@@ -102,6 +103,7 @@ private:
     ChannelConfigController *m_channelCtrl = nullptr;
     PointMatchEngine *m_ptmEngine = nullptr;
     PointMatchPanel *m_ptmPanel = nullptr;
+    BackendVerifyPanel *m_backendPanel = nullptr;
 
     // ---- A/B 网模拟控制器（页面4）----
     Simu104Controller *m_simu104Ctrl = nullptr;

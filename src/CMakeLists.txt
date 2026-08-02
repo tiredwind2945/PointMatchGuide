@@ -67,12 +67,15 @@ set(SRC_FILES
     ptm_verifier.cpp
     pointmatchengine.cpp
     pointmatchpanel.cpp
+    backendverifier.cpp
+    backendverifypanel.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h
     parser/scdparser.cpp
     parser/CommunicationParser.cpp
     parser/cimeparser.cpp
+    parser/historyeventparser.cpp
     parser/rcdparser.cpp
     parser/xlsxparser.cpp
 )
