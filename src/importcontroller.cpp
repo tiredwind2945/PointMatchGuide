@@ -126,6 +126,7 @@ void ImportController::init()
             qDebug() << "Master→SCD control mapping:" << mappedCtrl;
         }
         QMessageBox::information(m_window, "提示", "EXCEL文件导入成功！");
+        emit dataImported();
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
@@ -210,11 +211,13 @@ void ImportController::init()
             }
         }
 
-        if (parsed)
+        if (parsed) {
             QMessageBox::information(m_window, "提示", "CIME文件导入成功！");
-        else
+            emit dataImported();
+        } else {
             QMessageBox::warning(m_window, "CIME导入",
                 "CIME文件已复制到工程目录，但解析失败，数据未入库。\n可到「静态校验」页查看详细错误。");
+        }
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
@@ -378,6 +381,7 @@ void ImportController::init()
         ui->lbl_isimport_rcd->setText("当前已导入");
         ui->lbl_isimport_rcd->setToolTip(copiedFile);
         QMessageBox::information(m_window, "提示", "RCD文件导入成功！");
+        emit dataImported();
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
@@ -674,6 +678,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
     // 通知主窗口刷新 61850 模拟点表与第三页 61850 通道配置
     qCInfo(logImport, "SCD导入完成 IED=%d", m_parsedIedData.size());
     emit scdImportFinished(true);
+    emit dataImported();
     qDebug() << "=== SCD import finished, ok:" << ok;
 }
 

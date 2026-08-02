@@ -140,6 +140,21 @@ void MainWindow::initUI()
 
     // signal-slot
     connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openProjectManager);
+    // 任一文件导入成功后刷新引导横幅
+    connect(m_importCtrl, &ImportController::dataImported,
+            this, &MainWindow::updateImportReadyBanner);
+    // 导入页引导横幅：一键进入数据模拟（现场最常用页面）
+    connect(ui->btn_go_simu, &QPushButton::clicked, this, [this]() {
+        if (m_currentProjectId <= 0) {
+            QMessageBox::information(this, "进入数据模拟", "请先打开工程并导入文件。");
+            return;
+        }
+        ui->stepBar->setCurrentStep(4);
+        ui->stk_main->setCurrentIndex(3);
+        // 与 stepClicked(step==4) 保持一致：进入模拟页时刷新通道 IP 标签
+        if (m_simu104Ctrl) m_simu104Ctrl->refreshIpLabels();
+        if (m_simu61850Ctrl) m_simu61850Ctrl->refreshIpLabels();
+    });
     // 日志窗口入口
     connect(ui->btn_log, &QPushButton::clicked, this, [this]() {
         if (!m_logWindow)
@@ -153,7 +168,9 @@ void MainWindow::initUI()
         ui->stepBar->setCurrentStep(step);
         ui->stk_main->setCurrentIndex(step - 1);
 
-        if(step == 2) {
+        if (step == 1) {
+            updateImportReadyBanner();
+        } else if(step == 2) {
             if (m_validationCtrl) {
                 m_validationCtrl->onFileTypeChanged();
                 m_validationCtrl->refreshDataVerifyTable();
@@ -300,6 +317,17 @@ void MainWindow::initPage3()
 void MainWindow::startScdImport(const QString &filePath)
 {
     if (m_importCtrl) m_importCtrl->startScdImport(filePath);
+}
+
+void MainWindow::updateImportReadyBanner()
+{
+    // 三个核心文件均已导入（路径来自工程记录）时显示引导横幅；
+    // 数据模拟页可容纳解析失败的兜底场景（页面自行显示空表）
+    const bool ready = m_currentProjectId > 0
+        && !m_selected_SCDFile.isEmpty()
+        && !m_selected_RCDFile.isEmpty()
+        && !m_selected_ExcelFile.isEmpty();
+    ui->frame_import_ready->setVisible(ready);
 }
 
 QButtonGroup *MainWindow::setupChannelGroup(const QString &radioPrefix, int *currentIndex)
@@ -627,6 +655,8 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 刷新验收报告页（工程切换后统计随映射重建更新）
     if (m_reportCtrl) m_reportCtrl->refresh();
+    // 刷新导入页引导横幅（依据当前工程文件导入状态）
+    updateImportReadyBanner();
 
     qDebug() << "Project loaded:" << projectDir;
 }

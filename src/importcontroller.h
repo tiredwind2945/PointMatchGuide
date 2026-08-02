@@ -40,11 +40,10 @@ public:
 signals:
     /// SCD 导入流程结束（成功或失败），主窗口据此刷新 61850 模拟与通道配置
     void scdImportFinished(bool ok);
+    /// 任一文件导入成功（SCD/RCD/主站点表/CIME），主窗口据此刷新导入页引导横幅
+    void dataImported();
 
 private:
-    /// 用外部查看器打开已导入的文件
-    void openExternalFile(const QString &path, const QString &name);
-
     /// SCD 解析线程结束后的收尾：选择 IED、写库、刷新界面
     void onScdImportFinished(bool ok, const QString &err,
                              const QString &filePath,

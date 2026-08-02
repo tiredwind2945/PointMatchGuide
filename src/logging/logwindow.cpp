@@ -14,6 +14,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFile>
+#include <QTextStream>
 #include <QSettings>
 #include <QDir>
 #include <QMessageBox>

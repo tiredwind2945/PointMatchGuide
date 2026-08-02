@@ -162,6 +162,48 @@
       </property>
       <layout class="QVBoxLayout" name="verticalLayout_3">
        <item>
+        <widget class="QFrame" name="frame_import_ready">
+         <property name="visible">
+          <bool>false</bool>
+         </property>
+         <property name="styleSheet">
+          <string>background-color:#e8f4fd; border:1px solid #1e6fff; border-radius:6px;</string>
+         </property>
+         <layout class="QHBoxLayout" name="hl_import_ready">
+          <item>
+           <widget class="QLabel" name="lbl_import_ready_hint">
+            <property name="styleSheet">
+             <string>background:transparent; color:#0b4fb0; font-weight:bold;</string>
+            </property>
+            <property name="text">
+             <string>SCD / RCD / 主站点表均已导入，可直接开始数据模拟</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="hl_import_ready_spacer">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_go_simu">
+            <property name="text">
+             <string>进入数据模拟 →</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <widget class="QFrame" name="scdFrame">
          <layout class="QVBoxLayout" name="scdVBox">
           <item>
