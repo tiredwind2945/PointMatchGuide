@@ -4,3 +4,8 @@ build/
 CMakeLists.txt.user*
 .vs/
 src/compile_commands.json
+# SQLite 运行库不入库（由 database/init_database.sql 重建）
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

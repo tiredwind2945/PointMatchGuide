@@ -1,16 +1,20 @@
 -- =====================================================
 -- PointMatchGuide Database Schema
--- SQLite v1.0
+-- SQLite v2.0（与 src/ 下各 Store::createTables 完全对齐）
 --
 -- 应用程序使用两个独立的 SQLite 数据库：
 --   1. config.db  — 全局配置（用户、最近工程）
---   2. project.db — 工程数据（IED、点表、通信配置）
+--   2. project.db — 工程数据（IED、点表、映射、通道配置、校验记录）
+--
+-- 运行时会自动建表，本文件作为权威结构参考与初始化种子。
+-- 注意：ied / protocol_61850_config 若检测到旧结构，代码会 DROP 重建，
+--       本文件只描述当前目标结构。
 -- =====================================================
 
 PRAGMA foreign_keys = ON;
 
 -- =====================================================
--- 配置库 (config.db)
+-- 配置库 (config.db)  —— ConfigStore
 -- =====================================================
 
 --------------------------------------------------------
@@ -18,13 +22,13 @@ PRAGMA foreign_keys = ON;
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users
 (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    username            TEXT NOT NULL UNIQUE,
-    password            TEXT NOT NULL,
-    role                TEXT NOT NULL DEFAULT 'operator',
-    enable              INTEGER NOT NULL DEFAULT 1,
-    last_login_time     DATETIME,
-    created_at          DATETIME DEFAULT CURRENT_TIMESTAMP
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    username        TEXT NOT NULL UNIQUE,
+    password        TEXT NOT NULL,
+    role            TEXT NOT NULL DEFAULT 'operator',
+    enable          INTEGER NOT NULL DEFAULT 1,
+    last_login_time DATETIME,
+    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 --------------------------------------------------------
@@ -32,262 +36,318 @@ CREATE TABLE IF NOT EXISTS users
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS recent_projects
 (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    name                TEXT NOT NULL,
-    path                TEXT NOT NULL UNIQUE,
-    station_name        TEXT,
-    last_open_time      DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
--- =====================================================
--- 项目库 (project.db)
--- =====================================================
-
---------------------------------------------------------
--- 通信配置
---------------------------------------------------------
-CREATE TABLE IF NOT EXISTS communication_config
-(
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-
-    -- A网口（模拟调度主站）
-    master_protocol     INTEGER DEFAULT 1,
-    master_local_ip     TEXT,
-    master_local_port   INTEGER,
-    master_remote_ip    TEXT,
-    master_remote_port  INTEGER,
-
-    -- B网口（模拟保护测控）
-    device_protocol     INTEGER DEFAULT 2,
-    device_local_ip     TEXT,
-    device_local_port   INTEGER,
-    device_remote_ip    TEXT,
-    device_remote_port  INTEGER,
-
-    -- C网口（监控后台）
-    monitor_ip          TEXT,
-
-    update_time         DATETIME DEFAULT CURRENT_TIMESTAMP
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    name           TEXT NOT NULL,
+    path           TEXT NOT NULL UNIQUE,
+    station_name   TEXT,
+    last_open_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 --------------------------------------------------------
--- 工程文件（导入的文件拷贝到工程目录后的记录）
+-- 初始用户（与 ConfigStore::seedSampleUsers 一致）
+--------------------------------------------------------
+INSERT OR IGNORE INTO users (username, password, role) VALUES
+    ('admin',    'admin123', '管理员'),
+    ('operator', 'op123',    '操作员'),
+    ('viewer',   'view123',  '只读用户');
+
+-- =====================================================
+-- 工程库 (project.db)
+-- =====================================================
+
+--------------------------------------------------------
+-- 工程（ProjectStore）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS project
 (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    name         TEXT NOT NULL,
-    description  TEXT,
-    created_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    description TEXT,
+    created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+--------------------------------------------------------
+-- 工程文件（导入文件的拷贝记录，1 SCD / 2 RCD / 3 CIME /
+-- 4 主站点表 / 5 告警文件 / 6 测试报告）
+--------------------------------------------------------
 CREATE TABLE IF NOT EXISTS project_file
 (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-
-    -- 文件类型：1 SCD / 2 RCD / 3 CIME / 4 主站点表 / 5 告警文件 / 6 测试报告
-    file_type           INTEGER NOT NULL,
-    version             TEXT NOT NULL,
-    file_name           TEXT NOT NULL,
-    file_path           TEXT NOT NULL,
-    md5                 TEXT,
-    file_size           INTEGER,
-    is_current          INTEGER NOT NULL DEFAULT 1
-                            CHECK(is_current IN (0,1)),
-    remark              TEXT,
-    create_time         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_type   INTEGER NOT NULL,
+    version     TEXT NOT NULL,
+    file_name   TEXT NOT NULL,
+    file_path   TEXT NOT NULL,
+    md5         TEXT,
+    file_size   INTEGER,
+    is_current  INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN (0,1)),
+    remark      TEXT,
+    create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(file_type, version)
 );
 
 --------------------------------------------------------
--- IED 设备
+-- IED 设备（IedStore，含 A/B 双网字段）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS ied
 (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    name                TEXT NOT NULL,
-    description         TEXT,
-    manufacturer        TEXT,
-    access_point        TEXT,
-    ip                  TEXT
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT NOT NULL,
+    description  TEXT,
+    manufacturer TEXT,
+    access_point TEXT,
+    ip           TEXT,
+    subnet       TEXT,
+    gateway      TEXT,
+    ip_b         TEXT,
+    subnet_b     TEXT,
+    gateway_b    TEXT
 );
 
 --------------------------------------------------------
--- SCD点表
+-- SCD 点表
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS scd_point
 (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-
-    project_id          INTEGER NOT NULL,
-    ied_id              INTEGER,
-
-    -- 基本信息
-    name                TEXT,
-    description         TEXT,
-    point_type          INTEGER,
-    fc                  TEXT,
-
-    -- IEC61850 引用
-    ld_inst             TEXT,
-    ln_class            TEXT,
-    ln_inst             TEXT,
-    do_name             TEXT,
-    da_name             TEXT,
-    reference           TEXT,
-    ied_name            TEXT,
-
-    -- 扩展信息
-    remark              TEXT,
-
-    FOREIGN KEY(project_id)
-        REFERENCES project(id)
-        ON DELETE CASCADE,
-
-    FOREIGN KEY(ied_id)
-        REFERENCES ied(id)
-        ON DELETE CASCADE,
-
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL,
+    ied_id      INTEGER,
+    name        TEXT,
+    description TEXT,
+    point_type  INTEGER,
+    fc          TEXT,
+    ld_inst     TEXT,
+    ln_class    TEXT,
+    ln_inst     TEXT,
+    do_name     TEXT,
+    da_name     TEXT,
+    reference   TEXT,
+    ied_name    TEXT,
+    remark      TEXT,
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
+    FOREIGN KEY(ied_id) REFERENCES ied(id) ON DELETE CASCADE,
     UNIQUE(project_id, reference)
 );
 
+CREATE INDEX IF NOT EXISTS idx_scd_ref ON scd_point(reference);
+CREATE INDEX IF NOT EXISTS idx_scd_project ON scd_point(project_id);
+CREATE INDEX IF NOT EXISTS idx_scd_ied ON scd_point(ied_id);
+
 --------------------------------------------------------
--- RCD点表
+-- RCD 点表
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS rcd_point
 (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id          INTEGER NOT NULL,
-
-    -- 点信息
-    point_no            INTEGER,
-    point_type          INTEGER,
-    name                TEXT,
-    description         TEXT,
-    alias               TEXT,
-
-    -- IEC61850引用
-    reference           TEXT,
-    
-    -- RCD属性
-    negative            INTEGER,
-    time_tag            INTEGER,
-    private_info        TEXT,
-    remark              TEXT,
-
-    FOREIGN KEY(project_id)
-        REFERENCES project(id)
-        ON DELETE CASCADE
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL,
+    point_no    INTEGER,
+    point_type  INTEGER,
+    name        TEXT,
+    description TEXT,
+    alias       TEXT,
+    reference   TEXT,
+    negative    INTEGER,
+    time_tag    INTEGER,
+    private_info TEXT,
+    remark      TEXT,
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_rcd_project
-ON rcd_point(project_id);
-
-CREATE INDEX IF NOT EXISTS idx_rcd_reference
-ON rcd_point(reference);
-
-CREATE INDEX IF NOT EXISTS idx_rcd_point_no
-ON rcd_point(point_no);
+CREATE INDEX IF NOT EXISTS idx_rcd_project ON rcd_point(project_id);
+CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference);
+CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no);
 
 --------------------------------------------------------
--- 主站点表
+-- 主站点表（ratio 为遥测变比，对点换算用）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS master_point
 (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id          INTEGER NOT NULL,
-
-    -- 主站信息
-    master_point_no     INTEGER NOT NULL,
-    name                TEXT,
-    description         TEXT,
-    point_type          INTEGER,
-
-    -- IEC104
-    ioa                 INTEGER,
-    asdu                INTEGER,
-    remark              TEXT,
-
-    FOREIGN KEY(project_id)
-        REFERENCES project(id)
-        ON DELETE CASCADE
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id      INTEGER NOT NULL,
+    master_point_no INTEGER NOT NULL,
+    name            TEXT,
+    description     TEXT,
+    point_type      INTEGER,
+    ioa             INTEGER,
+    asdu            INTEGER,
+    ratio           REAL DEFAULT 1.0,
+    remark          TEXT,
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_master_project
-ON master_point(project_id);
-
-CREATE INDEX IF NOT EXISTS idx_master_no
-ON master_point(master_point_no);
-
-CREATE INDEX IF NOT EXISTS idx_master_ioa
-ON master_point(ioa);
+CREATE INDEX IF NOT EXISTS idx_master_project ON master_point(project_id);
+CREATE INDEX IF NOT EXISTS idx_master_no ON master_point(master_point_no);
+CREATE INDEX IF NOT EXISTS idx_master_ioa ON master_point(ioa);
 
 --------------------------------------------------------
--- CIME数据表
+-- CIME 数据表（一次模型侧）
 --------------------------------------------------------
-CREATE TABLE cime_records (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    cime_type VARCHAR(64) NOT NULL,        -- CIME数据类型，如 "ACLineDot" (交流线路端点)
-    mrid VARCHAR(64) NOT NULL UNIQUE,      -- 物理全局唯一标识 (mRID)
-    name VARCHAR(128),                     -- 中文原名
-    path_name VARCHAR(255) NOT NULL,       -- 标准带路径全名 (如：国调.华新换流站/500kV.华渡5115线)
-    substation_id VARCHAR(64),             -- 厂站标识 (Substation mRID)
-    voltage_level_id VARCHAR(64),          -- 电压等级标识 (VoltageLevel mRID)
-    bay_id VARCHAR(64),                    -- 所属间隔标识 (Bay mRID)
-    
-    -- 对应量测项的配置或默认值
-    p_measure REAL,                        -- 有功量测默认值/实时值
-    q_measure REAL,                        -- 无功量测默认值/实时值
-    i_measure REAL,                        -- 电流量测默认值/实时值
-    
-    file_md5 VARCHAR(32) NOT NULL,         -- CIME文件版本MD5
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS cime_records
+(
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    cime_type       VARCHAR(64) NOT NULL,
+    mrid            VARCHAR(64) NOT NULL UNIQUE,
+    name            VARCHAR(128),
+    path_name       VARCHAR(255) NOT NULL,
+    substation_id   VARCHAR(64),
+    voltage_level_id VARCHAR(64),
+    bay_id          VARCHAR(64),
+    p_measure       REAL,
+    q_measure       REAL,
+    i_measure       REAL,
+    file_md5        VARCHAR(32) NOT NULL,
+    updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 --------------------------------------------------------
--- 对点关系表
+-- 点映射（master 删除时映射保留为 NULL，人工关联优先）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS point_mapping
 (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id          INTEGER NOT NULL,
-
-    -- 三方关联
-    scd_point_id INTEGER,                 -- 关联 scd_point.id (二次侧SCD)
-    rcd_point_id INTEGER,                 -- 关联 rcd_point.id (转发RCD)
-    master_point_id INTEGER,              -- 关联 master_point.id (主站侧)
-    cime_record_id INTEGER,               -- 关联 cime_records.id (一次模型侧，可为空)
-
-    -- 映射元数据
-    similarity REAL DEFAULT 0.0,          
-    mapping_status VARCHAR(32) NOT NULL,  -- 'AUTO', 'MANUAL', 'UNMAPPED'
-    operator_name VARCHAR(64),            
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-    -- 对点测试结果
-    check_status VARCHAR(32) DEFAULT 'UNTESTED', 
-    last_test_time TIMESTAMP,             
-    test_value_sent VARCHAR(64),          
-    test_value_recv VARCHAR(64),          
-    test_error REAL,                      
-    notes TEXT,                           
-    
-    FOREIGN KEY (scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,
-    FOREIGN KEY (rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,
-    FOREIGN KEY (master_point_id) REFERENCES master_point(id) ON DELETE CASCADE,
-    FOREIGN KEY (cime_record_id) REFERENCES cime_records(id) ON DELETE SET NULL
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id      INTEGER NOT NULL,
+    scd_point_id    INTEGER,
+    rcd_point_id    INTEGER,
+    master_point_id INTEGER,
+    cime_record_id  INTEGER,
+    similarity      REAL DEFAULT 0.0,
+    mapping_status  VARCHAR(32) NOT NULL DEFAULT 'UNMAPPED',
+    operator_name   VARCHAR(64),
+    updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    check_status    VARCHAR(32) DEFAULT 'UNTESTED',
+    last_test_time  TIMESTAMP,
+    test_value_sent VARCHAR(64),
+    test_value_recv VARCHAR(64),
+    test_error      REAL,
+    notes           TEXT,
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
+    FOREIGN KEY(scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,
+    FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,
+    FOREIGN KEY(master_point_id) REFERENCES master_point(id) ON DELETE SET NULL,
+    FOREIGN KEY(cime_record_id) REFERENCES cime_records(id) ON DELETE SET NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_mapping_project
-ON point_mapping(project_id);
+CREATE INDEX IF NOT EXISTS idx_map_project ON point_mapping(project_id);
+CREATE INDEX IF NOT EXISTS idx_map_scd ON point_mapping(scd_point_id);
+CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id);
+CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id);
 
-CREATE INDEX IF NOT EXISTS idx_mapping_scd
-ON point_mapping(scd_point_id);
+--------------------------------------------------------
+-- IEC104 通道配置（每工程 4 通道）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS channel_104_config
+(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    channel_no  INTEGER NOT NULL DEFAULT 1,
+    netcard     TEXT DEFAULT '',
+    ip          TEXT DEFAULT '',
+    mask        TEXT DEFAULT '',
+    gateway     TEXT DEFAULT '',
+    remote_ip   TEXT DEFAULT '',
+    remote_port INTEGER DEFAULT 2404,
+    timeout     INTEGER DEFAULT 3000,
+    asdu        INTEGER DEFAULT 1,
+    cot         INTEGER DEFAULT 5000,
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(project_id, channel_no)
+);
 
-CREATE INDEX IF NOT EXISTS idx_mapping_rcd
-ON point_mapping(rcd_point_id);
+--------------------------------------------------------
+-- IEC61850 通道配置（远动侧）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS channel_61850_config
+(
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id    INTEGER NOT NULL,
+    channel_no    INTEGER NOT NULL DEFAULT 1,
+    local_ip      TEXT DEFAULT '',
+    local_mask    TEXT DEFAULT '',
+    local_gateway TEXT DEFAULT '',
+    remote_ip     TEXT DEFAULT '',
+    remote_port   INTEGER DEFAULT 102,
+    timeout_ms    INTEGER DEFAULT 5000,
+    update_time   DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(project_id, channel_no)
+);
 
-CREATE INDEX IF NOT EXISTS idx_mapping_master
-ON point_mapping(master_point_id);
+--------------------------------------------------------
+-- 监控后台通道配置
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS channel_backend_config
+(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    channel_no  INTEGER NOT NULL DEFAULT 1,
+    netcard     TEXT DEFAULT '',
+    ip          TEXT DEFAULT '',
+    mask        TEXT DEFAULT '',
+    gateway     TEXT DEFAULT '',
+    remote_ip   TEXT DEFAULT '',
+    remote_port INTEGER DEFAULT 102,
+    timeout     INTEGER DEFAULT 10,
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(project_id, channel_no)
+);
 
+--------------------------------------------------------
+-- IEC61850 协议级配置（版本/MMS端口/GOOSE/SV、A/B 网、IED 选择）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS protocol_61850_config
+(
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id      INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    version         TEXT DEFAULT 'Edition 2',
+    mms_port        INTEGER DEFAULT 102,
+    timesync        TEXT DEFAULT '本地时钟',
+    goose_enabled   INTEGER DEFAULT 1,
+    sv_enabled      INTEGER DEFAULT 1,
+    scd_file        TEXT DEFAULT '',
+    subnet          TEXT DEFAULT '',
+    netcard         TEXT DEFAULT '',
+    net_type        TEXT DEFAULT 'A',
+    local_ip        TEXT DEFAULT '',
+    local_mask      TEXT DEFAULT '',
+    local_gateway   TEXT DEFAULT '',
+    netcard_b       TEXT DEFAULT '',
+    local_ip_b      TEXT DEFAULT '',
+    local_mask_b    TEXT DEFAULT '',
+    local_gateway_b TEXT DEFAULT '',
+    selected_ieds   TEXT DEFAULT '',
+    update_time     DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(project_id)
+);
+
+--------------------------------------------------------
+-- 自动对点参数（每工程一行）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS point_match_config
+(
+    project_id             INTEGER PRIMARY KEY,
+    yc_error_threshold_pct REAL DEFAULT 0.5,
+    time_tolerance_sec     INTEGER DEFAULT 2,
+    require_quality_good   INTEGER DEFAULT 1,
+    timeout_ms             INTEGER DEFAULT 5000,
+    retry_count            INTEGER DEFAULT 1,
+    updated_at             DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+--------------------------------------------------------
+-- 静态校验记录（文件校验 / 一致性校验，供总览追溯）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS validation_record
+(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    check_type  TEXT NOT NULL,
+    err_count   INTEGER NOT NULL DEFAULT 0,
+    warn_count  INTEGER NOT NULL DEFAULT 0,
+    info_count  INTEGER NOT NULL DEFAULT 0,
+    total_count INTEGER NOT NULL DEFAULT 0,
+    pass_count  INTEGER NOT NULL DEFAULT 0,
+    fail_count  INTEGER NOT NULL DEFAULT 0,
+    rate        REAL NOT NULL DEFAULT 0,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_validation_project
+ON validation_record(project_id, id);
