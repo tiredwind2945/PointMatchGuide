@@ -11,6 +11,9 @@
 #include "pointmatchcontroller.h"
 #include "backendverifycontroller.h"
 #include "reportpagecontroller.h"
+#include "logging/logmanager.h"
+#include "logging/logwindow.h"
+#include "logging/logcategories.h"
 #include "include/simuui_helper.h"
 #include "./include/constexpr_string.h"
 #include "./include/network_helper.h"
@@ -77,6 +80,16 @@ MainWindow::MainWindow(QWidget *parent)
     ui->setupUi(this);
     mainwindow_pointer = this;
 
+    // 日志系统：全局消息处理器（无单例，实例归主窗口持有）
+    m_logManager = new LogManager(this);
+    m_logManager->install();
+    const QString logIni = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+                           + "/logging.ini";
+    if (QFile::exists(logIni))
+        m_logManager->loadRules(logIni);
+    qCInfo(logApp, "PointMatchGuide 启动 版本=%s",
+           qUtf8Printable(QCoreApplication::applicationVersion()));
+
     // 页面4 模拟控制器（持有 ui 与主窗口，供 104/61850 模拟页联动）
     m_simu104Ctrl = new Simu104Controller(ui, this);
     m_simu61850Ctrl = new Simu61850Controller(ui, this);
@@ -127,6 +140,14 @@ void MainWindow::initUI()
 
     // signal-slot
     connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openProjectManager);
+    // 日志窗口入口
+    connect(ui->btn_log, &QPushButton::clicked, this, [this]() {
+        if (!m_logWindow)
+            m_logWindow = new LogWindow(m_logManager, this);
+        m_logWindow->show();
+        m_logWindow->raise();
+        m_logWindow->activateWindow();
+    });
 
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
         ui->stepBar->setCurrentStep(step);
@@ -358,7 +379,9 @@ void MainWindow::closeCurrentProject()
         return;
     }
     qDebug() << "Closing project:" << m_currentProjectDir;
+    qCInfo(logProject, "关闭工程：%s", qUtf8Printable(m_currentProjectDir));
     DBManager::instance().closeProject();
+    if (m_logManager) m_logManager->setProjectDir(QString());
     m_currentProjectDir.clear();
     m_currentProjectId = 0;
     m_selected_SCDFile.clear();
@@ -445,11 +468,14 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     if (m_ptmCtrl) m_ptmCtrl->reset();   // 切换工程时清空上次对点结果
     if (m_backendCtrl) m_backendCtrl->reset();
     m_currentProjectDir = projectDir;
+    if (m_logManager) m_logManager->setProjectDir(projectDir);
 
     // 从 project_info.ini 读取工程名称
     QSettings info(projectDir + "/project_info.ini", QSettings::IniFormat);
     QString projName = info.value("Info/name").toString();
     QString stationName = info.value("Info/stationName").toString();
+    qCInfo(logProject, "打开工程：%s 名称=%s", qUtf8Printable(projectDir),
+           qUtf8Printable(projName));
 
     // 初始化 project ID
     m_currentProjectId = DBManager::instance().ensureProject(projName, stationName);

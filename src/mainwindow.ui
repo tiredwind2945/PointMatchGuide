@@ -78,6 +78,13 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="btn_log">
+       <property name="text">
+        <string>日志</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QToolButton" name="btn_login">
        <property name="text">
         <string>运维</string>

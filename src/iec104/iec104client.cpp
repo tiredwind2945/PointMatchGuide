@@ -1,5 +1,6 @@
 #include "iec104client.h"
 #include "iec104defs.h"
+#include "logging/logcategories.h"
 #include <QDebug>
 #include <cstring>
 
@@ -565,6 +566,8 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         emit eventOccurred("收到时钟同步确认");
     }
 
+    // 报文日志（hex 单帧一行；发布版默认 Info 级可用）
+    qCInfo(logCommPacket104, "RX %s", asdu.toHex(' ').toUpper().constData());
     emit frameReceived(asdu);
 }
 
@@ -597,6 +600,7 @@ void Iec104Client::sendUFrame(quint8 ctrl1)
     a.append(char(0x00));
     a.append(char(0x00));
     m_socket->write(a);
+    qCInfo(logCommPacket104, "TX %s", a.toHex(' ').toUpper().constData());
     m_txCount++;
 }
 
@@ -604,6 +608,7 @@ void Iec104Client::sendIFrame(const QByteArray &asdu)
 {
     QByteArray apdu = buildApdu(asdu);
     m_socket->write(apdu);
+    qCInfo(logCommPacket104, "TX %s", apdu.toHex(' ').toUpper().constData());
     // IEC 104 序号为 15 位（0~32767）：递增后取模，保证内存比较在回绕后仍有效
     m_sendSeq = (m_sendSeq + 1) & 0x7FFF;
     m_txCount++;
@@ -623,6 +628,7 @@ void Iec104Client::sendSFrame()
     a.append(char(recv & 0xFF));
     a.append(char((recv >> 8) & 0xFF));
     m_socket->write(a);
+    qCInfo(logCommPacket104, "TX %s", a.toHex(' ').toUpper().constData());
 }
 
 QByteArray Iec104Client::buildApdu(const QByteArray &asdu)

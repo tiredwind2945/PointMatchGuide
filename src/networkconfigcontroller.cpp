@@ -2,6 +2,7 @@
 
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
+#include "logging/logcategories.h"
 #include "include/network_helper.h"
 #include "dbmanager.h"
 
@@ -481,6 +482,8 @@ void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *sock
     btn->setEnabled(true);
     QString remoteIp = ipLe->text().trimmed();
     int remotePort = portLe->text().trimmed().toInt();
+    qCInfo(logComm, "连接测试成功 通道=%s 目标=%s:%d",
+           qUtf8Printable(name), qUtf8Printable(remoteIp), remotePort);
     QMessageBox::information(m_window, "测试连接",
         QString("%1连接测试成功！\n目标地址: %2:%3").arg(name, remoteIp).arg(remotePort));
     // 页面3 的 socket 仅为连通性探测，探测后即断开，不持有长连接状态
@@ -498,6 +501,8 @@ void NetworkConfigController::onTestError(QTimer *timer, QPushButton *btn,
     *connected = false;
     updateConnStatus(statusLabel, "未连接");
     btn->setEnabled(true);
+    qCCritical(logComm, "连接测试失败 通道=%s 原因=%s",
+               qUtf8Printable(name), qUtf8Printable(socket->errorString()));
     QMessageBox::critical(m_window, "测试连接",
         QString("%1连接测试失败！\n原因: %2").arg(name).arg(socket->errorString()));
 }
@@ -513,6 +518,7 @@ void NetworkConfigController::onTestTimeout(QTcpSocket *socket, QPushButton *btn
     *connected = false;
     updateConnStatus(statusLabel, "未连接");
     btn->setEnabled(true);
+    qCWarning(logComm, "连接测试超时 通道=%s", qUtf8Printable(name));
     QMessageBox::critical(m_window, "测试连接", QString("%1连接测试超时！").arg(name));
 }
 
@@ -583,6 +589,8 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     if (curInfo.valid && curInfo.ip == ip && curInfo.netmask == mask
         && (gw.isEmpty() || curInfo.gateway == gw)) {
         if (args.connectedFlag) *args.connectedFlag = false;
+        qCInfo(logComm, "网卡IP已匹配 网卡=%s IP=%s", qUtf8Printable(netcard),
+               qUtf8Printable(ip));
         args.onStatusUpdate("网卡就绪");
         QMessageBox::information(m_window, args.tag, "网卡 IP 已匹配，无需重复设置。");
         return;
@@ -629,13 +637,15 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         // 异步等待 pkexec 结束：通过退出码感知成功/失败，并在结束后清理临时文件
         auto *proc = new QProcess(this);
         connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-                this, [this, proc, tmpFile, netcard, args](int exitCode, QProcess::ExitStatus status) {
+                this, [this, proc, tmpFile, netcard, ip, args](int exitCode, QProcess::ExitStatus status) {
             proc->deleteLater();
             QFile::remove(tmpFile);   // helper 读取后也会删除，这里兜底清理
 
             // helper 仅在设置成功时返回 0，退出码即为权威结果
             const bool applied = (status == QProcess::NormalExit && exitCode == 0);
             if (applied) {
+                qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
+                       qUtf8Printable(ip));
                 QMessageBox::information(m_window, args.tag, "网络设置成功！");
                 args.onSuccess(netcard);
                 if (args.connectedFlag) *args.connectedFlag = false;
@@ -675,6 +685,8 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     };
 
     if (doSet()) {
+        qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
+               qUtf8Printable(ip));
         QMessageBox::information(m_window, args.tag, "网络设置成功！");
         args.onSuccess(netcard);
         if (args.connectedFlag) *args.connectedFlag = false;

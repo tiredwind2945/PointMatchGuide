@@ -1,4 +1,5 @@
 #include "iec61850server.h"
+#include "logging/logcategories.h"
 #include <QDebug>
 #include <cstring>
 
@@ -362,7 +363,10 @@ void Iec61850Server::onClientReadyRead()
     if (!client) return;
 
     // 追加到该客户端的接收缓冲区（处理 TCP 粘包/拆包）
-    m_recvBuffers[client].append(client->readAll());
+    const QByteArray chunk = client->readAll();
+    if (!chunk.isEmpty())
+        qCInfo(logCommPacketMms, "RX %s", chunk.toHex(' ').toUpper().constData());
+    m_recvBuffers[client].append(chunk);
 
     QByteArray &buf = m_recvBuffers[client];
     while (!buf.isEmpty()) {
@@ -421,6 +425,15 @@ void Iec61850Server::onClientReadyRead()
     }
 }
 
+void Iec61850Server::writeRaw(QTcpSocket *client, const QByteArray &raw)
+{
+    if (!client)
+        return;
+    client->write(raw);
+    if (!raw.isEmpty())
+        qCInfo(logCommPacketMms, "TX %s", raw.toHex(' ').toUpper().constData());
+}
+
 // ================= TPKT / COTP 传输层处理 (RFC 1006) =================
 void Iec61850Server::processTpkt(QTcpSocket *client, const QByteArray &tpkt)
 {
@@ -449,7 +462,7 @@ void Iec61850Server::processTpkt(QTcpSocket *client, const QByteArray &tpkt)
         cc.append(char(0x00));                    // 我方源引用
         cc.append(char(0x00));                    // 源引用高字节
         cc.append(char(0x00));                    // class + options (Class 0)
-        client->write(wrapTpkt(cc));
+        writeRaw(client, wrapTpkt(cc));
 
         emit eventOccurred("COTP 连接建立 (Connect Confirm 已发送)");
         break;
@@ -592,7 +605,7 @@ void Iec61850Server::handleMmsAssociate(QTcpSocket *client, const QByteArray &pd
     resp.append(char(MMS_CONFIRMED_RESPONSE));  // 0xA1
     resp.append(berLengthEncode(payload.size()));
     resp.append(payload);
-    client->write(resp);
+    writeRaw(client, resp);
 
     emit eventOccurred("MMS Association 建立(旧版协议)");
 
@@ -620,7 +633,7 @@ void Iec61850Server::handleAARQ(QTcpSocket *client, const QByteArray &aarq)
 {
     const QByteArray oidTlv = extractAarqAppContextOid(aarq);
     const QByteArray aare = buildAARE(oidTlv);
-    client->write(wrapTpktData(aare));
+    writeRaw(client, wrapTpktData(aare));
 
     emit eventOccurred("ACSE Association 建立 (AARE 已发送)");
 }
@@ -662,7 +675,7 @@ QByteArray Iec61850Server::buildAARE(const QByteArray &appContextOid) const
 void Iec61850Server::handleMmsInitiate(QTcpSocket *client, const QByteArray &pdu)
 {
     const QByteArray resp = buildMmsInitiateResponse(pdu);
-    client->write(wrapTpktData(resp));
+    writeRaw(client, wrapTpktData(resp));
 
     emit eventOccurred("MMS Initiate 完成 (Initiate-Response 已发送)");
 
@@ -896,9 +909,9 @@ void Iec61850Server::handleMmsWriteStandard(QTcpSocket *client, const QByteArray
 void Iec61850Server::sendResponse(QTcpSocket *client, const QByteArray &pdu)
 {
     if (m_tpktClients.contains(client))
-        client->write(wrapTpktData(pdu));
+        writeRaw(client, wrapTpktData(pdu));
     else
-        client->write(pdu);
+        writeRaw(client, pdu);
 }
 
 void Iec61850Server::handleMmsRead(QTcpSocket *client, const QByteArray &pdu, int invokeId)
@@ -947,7 +960,7 @@ void Iec61850Server::handleMmsRead(QTcpSocket *client, const QByteArray &pdu, in
     resp.append(char(MMS_CONFIRMED_RESPONSE));
     resp.append(berLengthEncode(payload.size()));
     resp.append(payload);
-    client->write(resp);
+    writeRaw(client, resp);
 }
 
 void Iec61850Server::handleMmsWrite(QTcpSocket *client, const QByteArray &pdu, int invokeId)
@@ -1031,7 +1044,7 @@ void Iec61850Server::handleMmsWrite(QTcpSocket *client, const QByteArray &pdu, i
     resp.append(char(MMS_CONFIRMED_RESPONSE));
     resp.append(berLengthEncode(payload.size()));
     resp.append(payload);
-    client->write(resp);
+    writeRaw(client, resp);
 }
 
 // ================= Report 发送 =================
@@ -1178,9 +1191,9 @@ void Iec61850Server::sendReport(const QString &ied, const QString &ref,
     for (auto *client : qAsConst(m_clients)) {
         if (client->state() == QAbstractSocket::ConnectedState) {
             if (m_tpktClients.contains(client))
-                client->write(wrapTpktData(report));
+                writeRaw(client, wrapTpktData(report));
             else
-                client->write(report);
+                writeRaw(client, report);
         }
     }
 

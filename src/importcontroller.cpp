@@ -1,4 +1,5 @@
 #include "importcontroller.h"
+#include "logging/logcategories.h"
 
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
@@ -666,6 +667,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
     thread->quit();
 
     // 通知主窗口刷新 61850 模拟点表与第三页 61850 通道配置
+    qCInfo(logImport, "SCD导入完成 IED=%d", m_parsedIedData.size());
     emit scdImportFinished(true);
     qDebug() << "=== SCD import finished, ok:" << ok;
 }

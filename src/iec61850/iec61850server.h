@@ -63,6 +63,9 @@ private slots:
     void onClientDisconnected();
 
 private:
+    /// 统一写出口：写 socket 并记录 MMS 报文日志（TX）
+    void writeRaw(QTcpSocket *client, const QByteArray &raw);
+
     // 待补发的数据变化（客户端离线期间发生）
     struct PendingChange {
         QString ied;

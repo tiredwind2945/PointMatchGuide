@@ -16,6 +16,8 @@ class PointMatchEngine;
 class PointMatchController;
 class BackendVerifyController;
 class ReportPageController;
+class LogManager;
+class LogWindow;
 class Simu104Controller;
 class Simu61850Controller;
 
@@ -67,6 +69,7 @@ public:
     Simu104Controller *simu104Controller() const { return m_simu104Ctrl; }
     Simu61850Controller *simu61850Controller() const { return m_simu61850Ctrl; }
     BackendVerifyController *backendController() const { return m_backendCtrl; }
+    LogManager *logManager() const { return m_logManager; }
 
 private:
     void closeCurrentProject();
@@ -108,6 +111,8 @@ private:
     PointMatchController *m_ptmCtrl = nullptr;
     BackendVerifyController *m_backendCtrl = nullptr;
     ReportPageController *m_reportCtrl = nullptr;
+    LogManager *m_logManager = nullptr;
+    LogWindow *m_logWindow = nullptr;
 
     // ---- A/B 网模拟控制器（页面4）----
     Simu104Controller *m_simu104Ctrl = nullptr;

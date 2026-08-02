@@ -74,6 +74,9 @@ set(SRC_FILES
     reportpdfwriter.cpp
     refmatcher.cpp
     validationstore.cpp
+    logging/logcategories.cpp
+    logging/logmanager.cpp
+    logging/logwindow.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h

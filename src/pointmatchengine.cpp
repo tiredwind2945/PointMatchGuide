@@ -1,4 +1,5 @@
 #include "pointmatchengine.h"
+#include "logging/logcategories.h"
 
 #include "simu104controller.h"
 #include "simu61850controller.h"
@@ -51,6 +52,8 @@ void PointMatchEngine::start(int projectId, const QString &scope, int typeFilter
     m_paused = false;
     m_index = 0;
     m_pass = m_fail = 0;
+    qCInfo(logPtm, "开始对点 点数=%d 范围=%s 类型=%d 测试值=%f",
+           m_tasks.size(), qUtf8Printable(scope), typeFilter, testValue);
     startNext();
 }
 
@@ -118,6 +121,7 @@ void PointMatchEngine::stop()
     m_timeoutTimer.stop();
     m_running = false;
     m_paused = false;
+    qCInfo(logPtm, "对点完成 总=%d 通过=%d 失败=%d", m_total, m_pass, m_fail);
     emit finished(m_total, m_pass, m_fail);
 }
 
@@ -164,6 +168,7 @@ void PointMatchEngine::startNext()
 {
     if (!m_running || m_index >= m_tasks.size()) {
         m_running = false;
+        qCInfo(logPtm, "对点完成 总=%d 通过=%d 失败=%d", m_total, m_pass, m_fail);
         emit finished(m_total, m_pass, m_fail);
         return;
     }

@@ -1,0 +1,63 @@
+#pragma once
+
+#include <QObject>
+#include <QDateTime>
+#include <QDate>
+#include <QFile>
+#include <QString>
+
+/// 日志管理器（Logger 核心，无 UI 依赖）
+///
+/// 职责：安装全局 Qt 消息处理器，按分类分流（系统/工程/通信报文），
+/// 格式化落盘（按天 + 按大小轮转），并向日志窗口发信号。
+/// 不使用单例：实例由 MainWindow 持有，install() 注册到全局 handler。
+class LogManager : public QObject
+{
+    Q_OBJECT
+public:
+    explicit LogManager(QObject *parent = nullptr);
+    ~LogManager() override;
+
+    /// 安装全局消息处理器（重复调用安全；析构自动卸载）
+    void install();
+    /// 卸载处理器并关闭所有日志文件
+    void uninstall();
+
+    /// 设置当前工程目录（打开工程时传入，关闭工程传空）
+    void setProjectDir(const QString &dir);
+
+    /// 加载 logging.ini 的 [rules] 段并应用到 QLoggingCategory 规则
+    void loadRules(const QString &iniPath);
+
+signals:
+    /// 系统日志消息（通信报文不发出此信号，避免刷屏）
+    void messageLogged(const QDateTime &time, int level,
+                       const QString &category, const QString &text);
+
+private:
+    friend void logMessageHandler(QtMsgType type,
+                                  const QMessageLogContext &ctx, const QString &msg);
+    void handleMessage(QtMsgType type, const QString &category, const QString &msg);
+
+    /// 写入系统日志（全局恒写；工程仅相关模块）
+    void writeSystemLog(int level, const QString &category, const QString &line);
+    /// 写入通信报文日志（按协议分文件）
+    void writePacketLog(const QString &proto, const QString &line);
+    /// 按天 + 按大小轮转后写入指定文件
+    void writeRotated(QFile *file, QDate *fileDate, const QString &dir,
+                      const QString &proto, const QString &line);
+
+    QString m_globalSystemDir;
+    QString m_globalPacketDir;
+    QString m_sysProjectDir;    // 空表示无工程
+    QString m_packetDir;        // 空或工程通信目录
+    QFile m_sysGlobalFile;
+    QFile m_sysProjectFile;
+    QFile m_packet104File;
+    QFile m_packetMmsFile;
+    QDate m_sysGlobalDate;
+    QDate m_sysProjectDate;
+    QDate m_packet104Date;
+    QDate m_packetMmsDate;
+    bool m_installed = false;
+};

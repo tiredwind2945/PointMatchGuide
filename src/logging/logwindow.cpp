@@ -1,0 +1,201 @@
+#include "logwindow.h"
+#include "logmanager.h"
+
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QHeaderView>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QCheckBox>
+#include <QPushButton>
+#include <QLabel>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFile>
+#include <QSettings>
+#include <QDir>
+#include <QMessageBox>
+#include <QColor>
+
+namespace {
+const char *kLevelNames[] = {"Debug", "Info", "Warning", "Error"};
+}
+
+LogWindow::LogWindow(LogManager *logger, QWidget *parent)
+    : QDialog(parent)
+    , m_logger(logger)
+{
+    setWindowTitle("系统日志");
+    resize(900, 500);
+
+    m_table = new QTableWidget(this);
+    m_table->setColumnCount(4);
+    m_table->setHorizontalHeaderLabels({"时间", "等级", "模块", "内容"});
+    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setAlternatingRowColors(true);
+    m_table->verticalHeader()->setVisible(false);
+
+    m_levelFilter = new QComboBox(this);
+    m_levelFilter->addItems({"全部等级", "Error", "Warning", "Info", "Debug"});
+    m_moduleFilter = new QComboBox(this);
+    m_moduleFilter->addItem("全部模块");
+    m_search = new QLineEdit(this);
+    m_search->setPlaceholderText("搜索内容关键字…");
+    m_autoScroll = new QCheckBox("自动滚动", this);
+    m_autoScroll->setChecked(true);
+
+    auto *btnClear = new QPushButton("清空视图", this);
+    auto *btnExport = new QPushButton("导出CSV", this);
+    auto *btnClose = new QPushButton("关闭", this);
+
+    auto *toolbar = new QHBoxLayout;
+    toolbar->addWidget(new QLabel("等级:", this));
+    toolbar->addWidget(m_levelFilter);
+    toolbar->addWidget(new QLabel("模块:", this));
+    toolbar->addWidget(m_moduleFilter);
+    toolbar->addWidget(m_search, 1);
+    toolbar->addWidget(m_autoScroll);
+    toolbar->addWidget(btnClear);
+    toolbar->addWidget(btnExport);
+    toolbar->addWidget(btnClose);
+
+    auto *root = new QVBoxLayout(this);
+    root->addLayout(toolbar);
+    root->addWidget(m_table, 1);
+
+    connect(m_levelFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &LogWindow::onFilterChanged);
+    connect(m_moduleFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &LogWindow::onFilterChanged);
+    connect(m_search, &QLineEdit::textChanged, this, &LogWindow::onFilterChanged);
+    connect(btnClear, &QPushButton::clicked, this, [this]() {
+        m_table->setRowCount(0);
+    });
+    connect(btnExport, &QPushButton::clicked, this, &LogWindow::onExport);
+    connect(btnClose, &QPushButton::clicked, this, &QDialog::accept);
+    connect(m_logger, &LogManager::messageLogged, this, &LogWindow::onMessage);
+}
+
+void LogWindow::onMessage(const QDateTime &time, int level,
+                          const QString &category, const QString &text)
+{
+    appendRow(time, level, category, text);
+    refreshModuleCombo();
+    if (m_autoScroll->isChecked())
+        m_table->scrollToBottom();
+}
+
+void LogWindow::appendRow(const QDateTime &time, int level,
+                          const QString &category, const QString &text)
+{
+    // 上限控制：超限时移除最旧一行
+    if (m_table->rowCount() >= kMaxRows)
+        m_table->removeRow(0);
+
+    const int row = m_table->rowCount();
+    m_table->insertRow(row);
+
+    auto *timeItem = new QTableWidgetItem(time.toString("HH:mm:ss.zzz"));
+    auto *levelItem = new QTableWidgetItem(QString::fromLatin1(kLevelNames[level]));
+    switch (level) {
+    case 3: levelItem->setForeground(Qt::red); break;
+    case 2: levelItem->setForeground(QColor(255, 140, 0)); break;
+    default: break;
+    }
+    auto *catItem = new QTableWidgetItem(category);
+    auto *textItem = new QTableWidgetItem(text);
+    textItem->setToolTip(text);
+    textItem->setData(Qt::UserRole, text);   // 搜索用原始文本
+
+    m_table->setItem(row, 0, timeItem);
+    m_table->setItem(row, 1, levelItem);
+    m_table->setItem(row, 2, catItem);
+    m_table->setItem(row, 3, textItem);
+    m_table->setRowHidden(row, !rowVisible(row));
+}
+
+void LogWindow::refreshModuleCombo()
+{
+    const QString current = m_moduleFilter->currentText();
+    // 从当前表格收集出现过的分类，增量刷新下拉
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        auto *it = m_table->item(r, 2);
+        if (it)
+            m_modules.insert(it->text());
+    }
+    QStringList sorted(m_modules.begin(), m_modules.end());
+    sorted.sort();
+    m_moduleFilter->blockSignals(true);
+    m_moduleFilter->clear();
+    m_moduleFilter->addItem("全部模块");
+    m_moduleFilter->addItems(sorted);
+    const int idx = m_moduleFilter->findText(current);
+    m_moduleFilter->setCurrentIndex(idx >= 0 ? idx : 0);
+    m_moduleFilter->blockSignals(false);
+}
+
+bool LogWindow::rowVisible(int row) const
+{
+    auto *levelItem = m_table->item(row, 1);
+    auto *catItem = m_table->item(row, 2);
+    auto *textItem = m_table->item(row, 3);
+    if (!levelItem || !catItem || !textItem)
+        return true;
+
+    const QString kw = m_search->text().trimmed();
+    if (!kw.isEmpty() && !textItem->data(Qt::UserRole).toString().contains(kw, Qt::CaseInsensitive))
+        return false;
+    const int levelIdx = m_levelFilter->currentIndex();
+    if (levelIdx > 0 && levelItem->text() != m_levelFilter->currentText())
+        return false;
+    const QString mod = m_moduleFilter->currentText();
+    if (mod != "全部模块" && catItem->text() != mod)
+        return false;
+    return true;
+}
+
+void LogWindow::onFilterChanged()
+{
+    for (int r = 0; r < m_table->rowCount(); ++r)
+        m_table->setRowHidden(r, !rowVisible(r));
+}
+
+void LogWindow::onExport()
+{
+    if (m_table->rowCount() == 0) {
+        QMessageBox::information(this, "导出日志", "当前没有可导出的日志。");
+        return;
+    }
+    const QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
+    const QString savePath = QFileDialog::getSaveFileName(
+        this, "导出日志", lastDir + "/系统日志.csv", "CSV文件(*.csv)");
+    if (savePath.isEmpty())
+        return;
+
+    QFile out(savePath);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QMessageBox::warning(this, "导出日志", "无法写入文件：" + savePath);
+        return;
+    }
+    QTextStream ts(&out);
+    ts.setCodec("UTF-8");
+    ts << "时间,等级,模块,内容\n";
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        if (m_table->isRowHidden(r))
+            continue;
+        QStringList cells;
+        for (int c = 0; c < 4; ++c) {
+            QString v = m_table->item(r, c) ? m_table->item(r, c)->text() : QString();
+            v.replace("\"", "\"\"");
+            cells << "\"" + v + "\"";
+        }
+        ts << cells.join(",") << "\n";
+    }
+    out.close();
+    QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
+    QMessageBox::information(this, "导出日志", "日志已导出到：\n" + savePath);
+}
