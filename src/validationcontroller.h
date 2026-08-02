@@ -13,9 +13,6 @@ namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
 class MainWindow;
-struct MasterPointRecord;
-struct RcdPointRecord;
-struct ScdPointRecord;
 
 /// 静态校验控制器（页面2）
 ///
@@ -34,11 +31,6 @@ public:
 
     /// 从数据库刷新一致性校验表格
     void refreshDataVerifyTable();
-
-    /// 使用预加载数据刷新一致性校验表格（避免重复查询）
-    void refreshDataVerifyTable(const QVector<MasterPointRecord> &masterPts,
-                                const QVector<RcdPointRecord> &rcdPts,
-                                const QVector<ScdPointRecord> &scdPts);
 
     /// 刷新一致性校验统计（总数/遥信/遥测/通过/失败/通过率）
     void updateCoherenceStats();

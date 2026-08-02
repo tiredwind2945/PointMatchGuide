@@ -828,6 +828,24 @@
                  <item>
                   <layout class="QHBoxLayout">
                    <item>
+                    <widget class="QLabel" name="lbl_ov_cimer_title">
+                     <property name="text">
+                      <string>CIME：</string>
+                     </property>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QLabel" name="ov_cime_result">
+                     <property name="text">
+                      <string>—</string>
+                     </property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </item>
+                 <item>
+                  <layout class="QHBoxLayout">
+                   <item>
                     <widget class="QLabel" name="lbl_ov_err_title">
                      <property name="text">
                       <string>错误：</string>

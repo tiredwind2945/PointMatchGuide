@@ -48,6 +48,29 @@ QSet<QString> MappingValidator::buildRcdReferences() const
     return refs;
 }
 
+QString MappingValidator::normalizeRef(const QString &ref) const
+{
+    // 与 MappingStore::normalizeRcdRef 保持一致：
+    // "IED/LD$FC$DO$DA$X" → "IED/LD$FC$DO.DA.X"
+    if (!ref.contains('$') || ref.count('$') <= 3)
+        return ref;
+    int pos = -1;
+    for (int i = 0; i < 3; ++i)
+        pos = ref.indexOf('$', pos + 1);
+    QString suffix = ref.mid(pos + 1);
+    suffix.replace('$', '.');
+    return ref.left(pos) + '$' + suffix;
+}
+
+bool MappingValidator::isScdMatched(const QSet<QString> &scdRefs,
+                                    const QString &rcdRef) const
+{
+    if (scdRefs.contains(rcdRef))
+        return true;
+    const QString norm = normalizeRef(rcdRef);
+    return norm != rcdRef && scdRefs.contains(norm);
+}
+
 void MappingValidator::checkIedExist(ValidateResult &result)
 {
     QSet<QString> iedNames;
@@ -79,7 +102,7 @@ void MappingValidator::checkReferenceExist(ValidateResult &result)
     auto rcdRefs = buildRcdReferences();
 
     for (const auto &ref : rcdRefs) {
-        if (!scdRefs.contains(ref)) {
+        if (!isScdMatched(scdRefs, ref)) {
             result.addError("Mapping", "MAP004", "Reference 在 SCD 中不存在",
                             QString("RCD 引用的 Reference \"%1\" 在 SCD 中未找到").arg(ref),
                             ref, "请确认 SCD 包含该数据点，或检查 RCD 引用是否正确");
@@ -156,7 +179,7 @@ void MappingValidator::checkOrphanPoints(ValidateResult &result)
 
     QSet<QString> orphanRefs;
     for (const auto &ref : rcdRefs) {
-        if (!scdRefs.contains(ref))
+        if (!isScdMatched(scdRefs, ref))
             orphanRefs.insert(ref);
     }
 
@@ -185,9 +208,16 @@ void MappingValidator::checkUnconfiguredPoints(ValidateResult &result)
     auto scdRefs = buildScdReferences();
     auto rcdRefs = buildRcdReferences();
 
+    // RCD 引用连同其归一化形式都视为"已配置"，避免 $/点号 差异造成误报
+    QSet<QString> rcdCovered = rcdRefs;
+    for (const auto &ref : qAsConst(rcdRefs)) {
+        const QString norm = normalizeRef(ref);
+        if (norm != ref) rcdCovered.insert(norm);
+    }
+
     QSet<QString> unconfigRefs;
     for (const auto &ref : scdRefs) {
-        if (!rcdRefs.contains(ref))
+        if (!rcdCovered.contains(ref))
             unconfigRefs.insert(ref);
     }
 

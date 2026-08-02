@@ -172,7 +172,10 @@ void ValidationController::init()
             stats["ycPass"]    = ycPass;
             stats["yxFail"]    = yxFail;
             stats["ycFail"]    = ycFail;
-            stats["projectName"] = m_window->windowTitle().remove("自动对点向导 — ");
+            // 工程名从工程信息文件读取，避免依赖窗口标题字符串
+            QSettings projInfo(m_window->projectDir() + "/project_info.ini",
+                               QSettings::IniFormat);
+            stats["projectName"] = projInfo.value("Info/name").toString();
             stats["scdFile"]   = m_window->scdFile();
             stats["rcdFile"]   = m_window->rcdFile();
             stats["excelFile"] = m_window->excelFile();
@@ -314,35 +317,6 @@ void ValidationController::refreshDataVerifyTable(){
         return;
     }
 
-    auto masterPts = DBManager::instance().loadAllMasterPoints();
-    auto rcdPts    = DBManager::instance().loadAllRcdPoints();
-    auto scdPts    = DBManager::instance().loadAllScdPoints();
-
-    refreshDataVerifyTable(masterPts, rcdPts, scdPts);
-}
-
-void ValidationController::refreshDataVerifyTable(const QVector<MasterPointRecord> &masterPts,
-                                        const QVector<RcdPointRecord> &rcdPts,
-                                        const QVector<ScdPointRecord> &scdPts){
-    ui->tbw_dataverify->setRowCount(0);
-
-    if (masterPts.isEmpty() && rcdPts.isEmpty()) {
-        qDebug() << "No master or RCD data.";
-        return;
-    }
-
-    // 2. 建立索引：RCD pointNo → RcdPointRecord（按类型分开）
-    QMap<int, RcdPointRecord> rcdByNo_yx, rcdByNo_yc;
-    for (const auto &r : rcdPts) {
-        if (r.pointType == 1) rcdByNo_yx[r.pointNo] = r;
-        else rcdByNo_yc[r.pointNo] = r;
-    }
-
-    // 3. 建立索引：SCD reference → ScdPointRecord
-    QMap<QString, ScdPointRecord> scdByRef;
-    for (const auto &s : scdPts)
-        scdByRef[s.reference] = s;
-
     auto typeToString = [](int type) -> QString {
         switch (type) {
             case 1: return "遥信";
@@ -353,92 +327,27 @@ void ValidationController::refreshDataVerifyTable(const QVector<MasterPointRecor
         }
     };
 
-    // ---- RCD ↔ SCD 引用匹配策略 ----
-    // 参考: src/docs/匹配策略.md
-    auto findScdByRcdRef = [&](const QString &rcdRef) -> ScdPointRecord {
-        ScdPointRecord empty;
-        if (rcdRef.isEmpty()) return empty;
-
-        // 策略 1: 精确匹配
-        {
-            auto it = scdByRef.find(rcdRef);
-            if (it != scdByRef.end()) return it.value();
-        }
-
-        // 策略 2: 归一化匹配 — 将第 3 个 $ 后的 $ 替换为 .
-        if (rcdRef.contains('$') && rcdRef.count('$') > 3) {
-            int pos = -1;
-            for (int i = 0; i < 3; ++i)
-                pos = rcdRef.indexOf('$', pos + 1);
-            QString norm = rcdRef.left(pos) + '$'
-                         + rcdRef.mid(pos + 1).replace('$', '.');
-            if (norm != rcdRef) {
-                auto it = scdByRef.find(norm);
-                if (it != scdByRef.end()) return it.value();
-            }
-        }
-
-        // 策略 3: 前缀匹配 — 遍历 SCD 用 startsWith
-        if (rcdRef.contains('$')) {
-            QStringList parts = rcdRef.split('$');
-            if (parts.size() >= 3) {
-                // 3a: IED/LD$FC$DO.首子属性（精确）
-                if (parts.size() >= 4 && !parts[3].isEmpty()) {
-                    QString prefix = parts[0] + '$' + parts[1] + '$' + parts[2]
-                                     + '.' + parts[3];
-                    for (auto i = scdByRef.constBegin(); i != scdByRef.constEnd(); ++i)
-                        if (i.key().startsWith(prefix))
-                            return i.value();
-                }
-                // 3b: IED/LD$FC$DO（宽泛 — 可能误匹配同 DO 下其他子属性）
-                QString base = parts[0] + '$' + parts[1] + '$' + parts[2];
-                for (auto i = scdByRef.constBegin(); i != scdByRef.constEnd(); ++i)
-                    if (i.key().startsWith(base))
-                        return i.value();
-            }
-        }
-        return empty;
-    };
-
-    // 填充一行
-    auto addRow = [&](int pointNo, const QString &pointName, int pointType,
-                       const RcdPointRecord &rcd, const ScdPointRecord &scd) {
-        int row = ui->tbw_dataverify->rowCount();
+    // 直接以 point_mapping（自动对点实际执行的映射）为基准构建表格，
+    // 保证静态校验看到的就是对点闭环会跑的关联，不再重复匹配原始表
+    const auto mappings = DBManager::instance().loadPointMappings(m_window->projectId());
+    for (const auto &m : mappings) {
+        const int row = ui->tbw_dataverify->rowCount();
         ui->tbw_dataverify->insertRow(row);
-        ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(QString::number(pointNo)));
-        ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(pointName));
-        int ptType = scd.pointType > 0 ? scd.pointType : pointType;
-        ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(typeToString(ptType)));
-        ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(QString::number(rcd.pointNo)));
-        ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(rcd.description));
-        // Col 5: RCD Reference
-        auto *rcdRefItem = new QTableWidgetItem(rcd.reference);
-        rcdRefItem->setToolTip(rcd.reference);
+        ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(
+            m.masterPointNo > 0 ? QString::number(m.masterPointNo) : ""));
+        ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.masterPointName));
+        const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
+        ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(typeToString(type)));
+        ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(
+            m.masterIoa > 0 ? QString::number(m.masterIoa) : ""));
+        ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(m.rcdPointName));
+        auto *rcdRefItem = new QTableWidgetItem(m.rcdReference);
+        rcdRefItem->setToolTip(m.rcdReference);
         ui->tbw_dataverify->setItem(row, 5, rcdRefItem);
-        // Col 6: SCD Reference
-        auto *scdRefItem = new QTableWidgetItem(scd.reference);
-        scdRefItem->setToolTip(scd.reference);
+        auto *scdRefItem = new QTableWidgetItem(m.scdReference);
+        scdRefItem->setToolTip(m.scdReference);
         ui->tbw_dataverify->setItem(row, 6, scdRefItem);
-        // Col 7: IED名称
-        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(scd.iedName));
-    };
-
-    // 以主站点表为基准（按类型分开匹配）
-    for (const auto &mp : masterPts) {
-        // 根据主站点类型选对应的 RCD 索引
-        auto &rcdMap = (mp.pointType == 1) ? rcdByNo_yx : rcdByNo_yc;
-        auto rcdIt = rcdMap.find(mp.masterPointNo);
-        if (rcdIt == rcdMap.end()) continue;
-        auto scd = findScdByRcdRef(rcdIt->reference);
-        addRow(mp.masterPointNo, mp.name, mp.pointType, rcdIt.value(), scd);
-    }
-
-    // 若无主站点数据，以 RCD 为基准
-    if (masterPts.isEmpty()) {
-        for (const auto &rp : rcdPts) {
-            auto scd = findScdByRcdRef(rp.reference);
-            addRow(rp.pointNo, rp.description, rp.pointType, rp, scd);
-        }
+        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(m.iedName));
     }
 
     ui->tbw_dataverify->resizeColumnsToContents();
@@ -480,10 +389,11 @@ void ValidationController::runAllChecks(){
 
 void ValidationController::updateCoherenceStats()
 {
-    int yxCount = 0, ycCount = 0, passCount = 0, failCount = 0;
+    int total = 0, yxCount = 0, ycCount = 0, passCount = 0, failCount = 0;
     int suspectCount = 0, diffCount = 0;
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         if (ui->tbw_dataverify->isRowHidden(row)) continue;
+        total++;
         auto *typeItem = ui->tbw_dataverify->item(row, 2);
         auto *statusItem = ui->tbw_dataverify->item(row, 8);
         if (typeItem) {
@@ -501,7 +411,6 @@ void ValidationController::updateCoherenceStats()
             }
         }
     }
-    int total = yxCount + ycCount;
     double rate = passCount + failCount > 0
         ? (double)passCount / (passCount + failCount) * 100.0 : 0.0;
 
@@ -571,28 +480,30 @@ void ValidationController::runCoherenceCheck()
         };
 
         QString masterName = cellText(1);  // 主站点名称
-        QString ioa        = cellText(3);  // IOA
+        const QString type = cellText(2);  // 类型（遥控/遥调为主站↔SCD 直连）
         QString rcdName    = cellText(4);  // RCD点名
         QString scdRef     = cellText(6);  // SCD Reference
 
         QStringList errors;
 
-        // 1. 检查是否有 SCD 关联
+        // 1. 检查是否有主站关联
+        if (masterName.isEmpty()) {
+            errors << "无主站关联";
+        }
+        // 2. 检查是否有 SCD 关联
         if (scdRef.isEmpty()) {
             errors << "无SCD对应点";
         }
-
-        // 2. 检查是否有 RCD 关联
-        if (rcdName.isEmpty()) {
+        // 3. 遥信/遥测要求 RCD 关联（遥控/遥调为直连映射，不要求 RCD）
+        if (type != "遥控" && type != "遥调" && rcdName.isEmpty()) {
             errors << "无RCD对应点";
         }
-
-        // 3. 是否有关联 IOA
-        if (ioa.isEmpty()) {
+        // 4. 是否有关联 IOA
+        if (cellText(3).isEmpty()) {
             errors << "无对应IOA";
         }
 
-        // 4. 主站名称与 RCD 名称相似度
+        // 5. 主站名称与 RCD 名称相似度
         if (!masterName.isEmpty() && !rcdName.isEmpty()) {
             double score = PowerPointEnginePro::match(masterName, rcdName);
             if (score < 0.2) {
@@ -613,6 +524,8 @@ void ValidationController::runCoherenceCheck()
 
     ui->tbw_dataverify->resizeColumnsToContents();
     updateCoherenceStats();
+    // 同步刷新总览页（一致性校验结果可能已变化）
+    updateOverviewUI();
 }
 
 QVector<IEDInfo> ValidationController::loadIedList()
@@ -711,7 +624,15 @@ void ValidationController::updateOverviewTop()
     };
     if (ui->ov_scd_ver)  ui->ov_scd_ver->setText(getVer(1));
     if (ui->ov_rcd_ver)  ui->ov_rcd_ver->setText(getVer(2));
-    if (ui->ov_import_time) ui->ov_import_time->setText(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm"));
+    // 导入时间：取当前版本文件的入库时间（无记录显示 —）
+    auto getImportTime = [&](int fileType) {
+        auto files = db.getProjectFiles(fileType);
+        for (const auto &f : files)
+            if (f["is_current"].toInt() == 1)
+                return f["create_time"].toString();
+        return files.isEmpty() ? QString("—") : files.first()["create_time"].toString();
+    };
+    if (ui->ov_import_time) ui->ov_import_time->setText(getImportTime(1));
 }
 
 void ValidationController::updateOverviewUI()
@@ -723,6 +644,7 @@ void ValidationController::updateOverviewUI()
     int scdErr = 0, scdWarn = 0, scdPass = 0;
     int rcdErr = 0, rcdWarn = 0, rcdPass = 0;
     int ptErr = 0, ptWarn = 0, ptPass = 0;
+    int cimeErr = 0, cimeWarn = 0, cimePass = 0;
     for (const auto &item : m_lastValidateResult.items) {
         if (item.category == "SCD") {
             if (item.level == "Error") scdErr++;
@@ -736,6 +658,10 @@ void ValidationController::updateOverviewUI()
             if (item.level == "Error") ptErr++;
             else if (item.level == "Warning") ptWarn++;
             else ptPass++;
+        } else if (item.category == "CIME") {
+            if (item.level == "Error") cimeErr++;
+            else if (item.level == "Warning") cimeWarn++;
+            else cimePass++;
         }
     }
     auto fmtResult = [this](const QString &cat, int pass, int warn, int err) -> QString {
@@ -749,8 +675,11 @@ void ValidationController::updateOverviewUI()
     if (ui->ov_scd_result)   ui->ov_scd_result->setText(fmtResult("SCD", scdPass, scdWarn, scdErr));
     if (ui->ov_rcd_result)   ui->ov_rcd_result->setText(fmtResult("RCD", rcdPass, rcdWarn, rcdErr));
     if (ui->ov_point_result) ui->ov_point_result->setText(fmtResult("PointTable", ptPass, ptWarn, ptErr));
-    if (ui->ov_file_err)     ui->ov_file_err->setText(QString::number(scdErr + rcdErr + ptErr));
-    if (ui->ov_file_warn)    ui->ov_file_warn->setText(QString::number(scdWarn + rcdWarn + ptWarn));
+    if (ui->ov_cime_result)  ui->ov_cime_result->setText(fmtResult("CIME", cimePass, cimeWarn, cimeErr));
+    if (ui->ov_file_err)     ui->ov_file_err->setText(
+        QString::number(scdErr + rcdErr + ptErr + cimeErr));
+    if (ui->ov_file_warn)    ui->ov_file_warn->setText(
+        QString::number(scdWarn + rcdWarn + ptWarn + cimeWarn));
 
     // 右下：一致性校验结果（由 updateCoherenceStats() 缓存，与一致性校验页同步）
     int realPass = m_coherencePassCount;
@@ -851,11 +780,24 @@ void ValidationController::runFileValidation()
 
     ValidatorManager vm;
 
-    // SCD 校验
-    if (selectedCategories.contains("SCD") && DBManager::instance().isProjectOpen()) {
-        QVector<IEDInfo> iedList = loadIedList();
-        if (!iedList.isEmpty())
-            vm.validateScd(iedList, m_lastValidateResult);
+    // SCD 校验（工程未打开或未解析出 IED 时给出明确错误，避免"假通过"）
+    if (selectedCategories.contains("SCD")) {
+        if (!DBManager::instance().isProjectOpen()) {
+            m_lastValidateResult.addError(
+                "SCD", "SCD900", "工程未打开",
+                "SCD 校验需要先打开工程并导入 SCD 文件。",
+                QFileInfo(m_window->scdFile()).fileName());
+        } else {
+            QVector<IEDInfo> iedList = loadIedList();
+            if (iedList.isEmpty()) {
+                m_lastValidateResult.addError(
+                    "SCD", "SCD901", "SCD 未解析出 IED",
+                    "数据库中没有 SCD 解析结果，请先在「数据导入」页导入并解析 SCD 文件。",
+                    QFileInfo(m_window->scdFile()).fileName());
+            } else {
+                vm.validateScd(iedList, m_lastValidateResult);
+            }
+        }
     }
 
     // RCD 校验
@@ -926,6 +868,8 @@ void ValidationController::runFileValidation()
 
     // 应用当前筛选条件
     applyFilter();
+    // 同步刷新总览页（文件校验结果可能已变化）
+    updateOverviewUI();
 }
 
 void ValidationController::applyFilter()
@@ -949,8 +893,6 @@ void ValidationController::applyFilter()
     // 组合筛选
     QVector<ValidateItem> filtered;
     for (const auto &item : allItems) {
-        if (item.level == "Info") continue;
-
         if (!categoryFilter.isEmpty() && item.category != categoryFilter)
             continue;
 
@@ -967,16 +909,12 @@ void ValidationController::applyFilter()
         filtered.append(item);
     }
 
-    // 更新统计（根据当前筛选结果）
-    int fvErr = 0, fvWarn = 0;
+    // 更新统计（根据当前筛选结果，Info 一并计入并在表格中展示）
+    int fvErr = 0, fvWarn = 0, fvInfo = 0;
     for (const auto &item : filtered) {
         if (item.level == "Error")      fvErr++;
         else if (item.level == "Warning") fvWarn++;
-    }
-    // Info 条目不参与表格筛选，统计从全量数据中获取
-    int fvInfo = 0;
-    for (const auto &item : allItems) {
-        if (item.level == "Info") fvInfo++;
+        else fvInfo++;
     }
     ui->lbl_fv_err->setText(QString::number(fvErr));
     ui->lbl_fv_warn->setText(QString::number(fvWarn));
@@ -993,7 +931,9 @@ void ValidationController::applyFilter()
         QString pt = item.pointType.isEmpty() ? "—" : item.pointType;
         ui->tbw_fv_problems->setItem(row, 1, new QTableWidgetItem(pt));
         auto *levelItem = new QTableWidgetItem(item.level);
-        levelItem->setForeground(item.level == "Error" ? Qt::red : QColor(255, 165, 0));
+        levelItem->setForeground(item.level == "Error" ? Qt::red
+                                : item.level == "Warning" ? QColor(255, 165, 0)
+                                : Qt::darkGray);
         ui->tbw_fv_problems->setItem(row, 2, levelItem);
         ui->tbw_fv_problems->setItem(row, 3, new QTableWidgetItem(item.code));
         ui->tbw_fv_problems->setItem(row, 4, new QTableWidgetItem(item.objectName));

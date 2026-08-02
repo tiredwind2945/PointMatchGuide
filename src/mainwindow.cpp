@@ -137,7 +137,7 @@ void MainWindow::initUI()
                 m_validationCtrl->onFileTypeChanged();
                 m_validationCtrl->refreshDataVerifyTable();
                 m_validationCtrl->updateCoherenceStats();
-                m_validationCtrl->updateOverviewTop();
+                m_validationCtrl->updateOverviewUI();
             }
         } else if(step == 4) {
             // 进入数据模拟页时刷新通道 IP 标签
@@ -548,14 +548,15 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         if (!m_selected_ExcelFile.isEmpty())
             DBManager::instance().buildControlMappings(m_currentProjectId);
 
-        // 预刷新一致性校验表格（复用已加载数据）
+        // 预刷新一致性校验表格（数据源为 point_mapping 实际映射）
         if (m_validationCtrl)
-            m_validationCtrl->refreshDataVerifyTable(masterPoints, rcdPoints, scdPoints);
+            m_validationCtrl->refreshDataVerifyTable();
     }
     // 清空校验结果列
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
         ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(""));
     if (m_validationCtrl) m_validationCtrl->updateCoherenceStats();
+    if (m_validationCtrl) m_validationCtrl->updateOverviewUI();
 
     // 加载 A网模拟点表
     if (m_simu104Ctrl) m_simu104Ctrl->reloadFromDB();

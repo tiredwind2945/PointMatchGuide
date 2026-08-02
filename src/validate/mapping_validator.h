@@ -35,4 +35,10 @@ private:
     QSet<QString> buildScdReferences() const;
     // 构建 RCD 所有 reference 集合
     QSet<QString> buildRcdReferences() const;
+
+    /// 归一化 RCD 引用（第 3 个 $ 之后的 $ 替换为 .，与自动映射策略一致）
+    QString normalizeRef(const QString &ref) const;
+
+    /// RCD 引用是否在 SCD 中存在（先精确、再归一化后精确）
+    bool isScdMatched(const QSet<QString> &scdRefs, const QString &rcdRef) const;
 };
