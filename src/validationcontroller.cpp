@@ -799,6 +799,9 @@ void ValidationController::markRowManuallyMatched(int row)
         QMessageBox::warning(m_window, "手动标记", "写入映射状态失败。");
         return;
     }
+    // 同步更新表格行内缓存的标记，否则重跑校验时读到的还是旧值
+    if (noItem)
+        noItem->setData(Qt::UserRole + 2, 1);
     // 重跑一致性校验：人工确认行按“✓ 人工确认”单列
     runCoherenceCheck();
 }
@@ -817,6 +820,8 @@ void ValidationController::clearRowManualMatch(int row)
         QMessageBox::warning(m_window, "取消人工确认", "写入映射状态失败。");
         return;
     }
+    if (noItem)
+        noItem->setData(Qt::UserRole + 2, 0);
     runCoherenceCheck();
 }
 
