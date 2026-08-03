@@ -8,6 +8,8 @@ class QComboBox;
 class QLineEdit;
 class QLabel;
 class QTableWidget;
+class QTabWidget;
+class QCheckBox;
 
 /// SCD / RCD 文件版本对比弹窗
 ///
@@ -19,12 +21,20 @@ class FileDiffDialog : public QDialog
 public:
     explicit FileDiffDialog(QWidget *parent = nullptr);
 
+    /// 关闭前复位输入法（见实现注释：百度/搜狗等中文输入法在窗口销毁时
+    /// 若仍持有输入上下文会崩溃并把进程带崩）
+    void done(int result) override;
+
 private slots:
     void onModeChanged(int index);
     void onBrowse(int which);
     void onVersionPicked(int which, int versionIndex);
     void onCompare();
     void onExport();
+    void onFetchRemoteRcd();
+    void onDiffTableRowClicked(int row, int column);
+    void onSideTableRowClicked(int row, int column);
+    void onDiffOnlyToggled(bool checked);
 
 private:
     /// 单个文件解析后的键值记录（key → 字段表）
@@ -45,6 +55,23 @@ private:
                      QVector<DiffRow> *rows) const;
     void refreshVersionCombo(QComboBox *combo, int fileType);
     static QString recordSummary(const QMap<QString, QString> &fields);
+    void rebuildTables();
+    void fillDiffList();
+    void fillSideBySide();
+    void applySideFilter();
+    void showDetailFor(const QString &key);
+
+    /// 远端 RCD 下载参数（FTP）
+    struct FtpSettings {
+        QString host;
+        quint16 port = 21;
+        QString user;
+        QString password;
+        QString remotePath;
+    };
+    bool askFtpSettings(FtpSettings *out) const;
+    bool downloadViaFtp(const FtpSettings &ftp, const QString &destPath,
+                        QString *err) const;
 
     QComboBox *m_mode;
     QComboBox *m_version1;
@@ -53,4 +80,11 @@ private:
     QLineEdit *m_path2;
     QLabel *m_summary;
     QTableWidget *m_table;
+    QTabWidget *m_tabs;
+    QTableWidget *m_sideTable;      // 并排对齐视图（少/多行自动补齐）
+    QTableWidget *m_detailTable;    // 选中差异行的新旧明细
+    QCheckBox *m_diffOnly;          // 并排视图"仅显示差异"
+    RecordMap m_oldMap;
+    RecordMap m_newMap;
+    QVector<DiffRow> m_rows;
 };

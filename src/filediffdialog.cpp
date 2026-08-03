@@ -14,12 +14,28 @@
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include <QFormLayout>
+#include <QTabWidget>
+#include <QSplitter>
+#include <QCheckBox>
+#include <QSpinBox>
+#include <QDialogButtonBox>
+#include <QUrl>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFile>
 #include <QSettings>
 #include <QDir>
+#include <QDateTime>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QApplication>
+#include <QGuiApplication>
 #include <QMessageBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMimeData>
 
 namespace {
 constexpr int kFileTypeScd = 1;   // project_file 表：1 SCD / 2 RCD
@@ -31,6 +47,52 @@ QColor diffColor(const QString &type)
     if (type == "删除") return Qt::red;
     return QColor(255, 140, 0);   // 修改
 }
+
+/// 支持拖入文件的路径输入框：把文件拖到输入框上即可自动填入路径
+class DropFileLineEdit : public QLineEdit
+{
+public:
+    explicit DropFileLineEdit(QWidget *parent = nullptr)
+        : QLineEdit(parent)
+    {
+        setAcceptDrops(true);
+        setReadOnly(true);
+        // 只读路径框无需中文输入，禁用输入法避免中文输入法在窗口销毁时崩溃
+        setAttribute(Qt::WA_InputMethodEnabled, false);
+    }
+
+protected:
+    void dragEnterEvent(QDragEnterEvent *event) override
+    {
+        if (event->mimeData()->hasUrls())
+            event->acceptProposedAction();
+    }
+
+    void dropEvent(QDropEvent *event) override
+    {
+        const auto urls = event->mimeData()->urls();
+        if (!urls.isEmpty()) {
+            const QString path = urls.first().toLocalFile();
+            if (!path.isEmpty())
+                setText(path);
+            event->acceptProposedAction();
+        }
+    }
+};
+
+/// 关闭前自动复位输入法的对话框基类（避免中文输入法在窗口销毁时崩溃）
+class ImeSafeDialog : public QDialog
+{
+public:
+    using QDialog::QDialog;
+
+protected:
+    void done(int result) override
+    {
+        QGuiApplication::inputMethod()->reset();
+        QDialog::done(result);
+    }
+};
 } // namespace
 
 FileDiffDialog::FileDiffDialog(QWidget *parent)
@@ -38,16 +100,17 @@ FileDiffDialog::FileDiffDialog(QWidget *parent)
 {
     setWindowTitle("SCD / RCD 文件对比");
     resize(980, 560);
+    // 允许最大化，便于查看大点表差异
+    setWindowFlags(windowFlags() | Qt::WindowMaximizeButtonHint);
+    setMinimumSize(760, 480);
 
     m_mode = new QComboBox(this);
     m_mode->addItems({"SCD文件对比", "RCD文件对比"});
 
     m_version1 = new QComboBox(this);
     m_version2 = new QComboBox(this);
-    m_path1 = new QLineEdit(this);
-    m_path2 = new QLineEdit(this);
-    m_path1->setReadOnly(true);
-    m_path2->setReadOnly(true);
+    m_path1 = new DropFileLineEdit(this);
+    m_path2 = new DropFileLineEdit(this);
     m_path1->setPlaceholderText("选择对比文件（旧/基准）…");
     m_path2->setPlaceholderText("选择对比文件（新/待查）…");
     auto *btnBrowse1 = new QPushButton("浏览…", this);
@@ -64,15 +127,18 @@ FileDiffDialog::FileDiffDialog(QWidget *parent)
 
     auto *btnCompare = new QPushButton("开始对比", this);
     auto *btnExport = new QPushButton("导出Excel", this);
+    auto *btnFtp = new QPushButton("获取远端RCD…", this);
     auto *btnClose = new QPushButton("关闭", this);
     m_summary = new QLabel(this);
 
     auto *btnRow = new QHBoxLayout;
     btnRow->addWidget(btnCompare);
     btnRow->addWidget(btnExport);
+    btnRow->addWidget(btnFtp);
     btnRow->addWidget(m_summary, 1);
     btnRow->addWidget(btnClose);
 
+    // 差异列表（逐字段）
     m_table = new QTableWidget(this);
     m_table->setColumnCount(6);
     m_table->setHorizontalHeaderLabels(
@@ -82,6 +148,43 @@ FileDiffDialog::FileDiffDialog(QWidget *parent)
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setAlternatingRowColors(true);
     m_table->verticalHeader()->setVisible(false);
+
+    // 并排对齐视图（少/多行自动补齐）
+    m_sideTable = new QTableWidget(this);
+    m_sideTable->setColumnCount(5);
+    m_sideTable->setHorizontalHeaderLabels(
+        {"状态", "对象(点号)", "类型", "旧文件内容", "新文件内容"});
+    m_sideTable->horizontalHeader()->setStretchLastSection(true);
+    m_sideTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_sideTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_sideTable->setAlternatingRowColors(true);
+    m_sideTable->verticalHeader()->setVisible(false);
+
+    m_diffOnly = new QCheckBox("仅显示差异", this);
+    m_diffOnly->setChecked(false);
+    auto *sideToolbar = new QHBoxLayout;
+    sideToolbar->addWidget(new QLabel("并排对比（旧文件 ↔ 新文件，缺失行自动补齐）", this));
+    sideToolbar->addStretch(1);
+    sideToolbar->addWidget(m_diffOnly);
+
+    auto *sidePage = new QWidget(this);
+    auto *sideLayout = new QVBoxLayout(sidePage);
+    sideLayout->setContentsMargins(0, 0, 0, 0);
+    sideLayout->addLayout(sideToolbar);
+    sideLayout->addWidget(m_sideTable, 1);
+
+    m_tabs = new QTabWidget(this);
+    m_tabs->addTab(m_table, "差异列表");
+    m_tabs->addTab(sidePage, "并排对比");
+
+    // 明细面板：点击差异行后显示该点完整新旧字段对比
+    m_detailTable = new QTableWidget(this);
+    m_detailTable->setColumnCount(3);
+    m_detailTable->setHorizontalHeaderLabels({"字段", "旧文件", "新文件"});
+    m_detailTable->horizontalHeader()->setStretchLastSection(true);
+    m_detailTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_detailTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_detailTable->verticalHeader()->setVisible(false);
 
     auto *root = new QVBoxLayout(this);
     {
@@ -94,7 +197,20 @@ FileDiffDialog::FileDiffDialog(QWidget *parent)
     root->addLayout(fileRow(m_version1, m_path1, btnBrowse1));
     root->addLayout(fileRow(m_version2, m_path2, btnBrowse2));
     root->addLayout(btnRow);
-    root->addWidget(m_table, 1);
+
+    // 上（对比表格）下（差异明细）用可拖动的分隔条，便于调整查看区域
+    auto *splitter = new QSplitter(Qt::Vertical, this);
+    splitter->addWidget(m_tabs);
+    auto *detailPanel = new QWidget(this);
+    auto *detailLayout = new QVBoxLayout(detailPanel);
+    detailLayout->setContentsMargins(0, 0, 0, 0);
+    detailLayout->addWidget(new QLabel("差异明细（点击上方差异行查看）", this));
+    detailLayout->addWidget(m_detailTable);
+    splitter->addWidget(detailPanel);
+    splitter->setStretchFactor(0, 1);
+    splitter->setStretchFactor(1, 0);
+    splitter->setSizes({700, 160});
+    root->addWidget(splitter, 1);
 
     connect(m_mode, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &FileDiffDialog::onModeChanged);
@@ -106,9 +222,25 @@ FileDiffDialog::FileDiffDialog(QWidget *parent)
             this, [this](int i) { onVersionPicked(2, i); });
     connect(btnCompare, &QPushButton::clicked, this, &FileDiffDialog::onCompare);
     connect(btnExport, &QPushButton::clicked, this, &FileDiffDialog::onExport);
+    connect(btnFtp, &QPushButton::clicked, this, &FileDiffDialog::onFetchRemoteRcd);
     connect(btnClose, &QPushButton::clicked, this, &QDialog::accept);
+    connect(m_table, &QTableWidget::cellClicked,
+            this, &FileDiffDialog::onDiffTableRowClicked);
+    connect(m_sideTable, &QTableWidget::cellClicked,
+            this, &FileDiffDialog::onSideTableRowClicked);
+    connect(m_diffOnly, &QCheckBox::toggled,
+            this, &FileDiffDialog::onDiffOnlyToggled);
 
     onModeChanged(0);
+}
+
+void FileDiffDialog::done(int result)
+{
+    // 修复 Windows 中文输入法兼容问题：百度/搜狗等输入法在对话框关闭、
+    // 输入框随窗口销毁时，若仍持有输入上下文/组合状态，会崩溃并拖垮进程。
+    // 在窗口销毁前复位输入法，丢弃未提交的输入状态。
+    QGuiApplication::inputMethod()->reset();
+    QDialog::done(result);
 }
 
 void FileDiffDialog::onModeChanged(int index)
@@ -121,6 +253,11 @@ void FileDiffDialog::onModeChanged(int index)
         onVersionPicked(1, 0);
     m_path2->clear();
     m_table->setRowCount(0);
+    m_sideTable->setRowCount(0);
+    m_detailTable->setRowCount(0);
+    m_oldMap.clear();
+    m_newMap.clear();
+    m_rows.clear();
     m_summary->clear();
 }
 
@@ -294,30 +431,177 @@ void FileDiffDialog::onCompare()
         return;
     }
 
-    QVector<DiffRow> rows;
-    computeDiff(oldMap, newMap, &rows);
+    m_oldMap = oldMap;
+    m_newMap = newMap;
+    m_rows.clear();
+    computeDiff(oldMap, newMap, &m_rows);
+    rebuildTables();
+}
 
+void FileDiffDialog::rebuildTables()
+{
     m_table->setRowCount(0);
+    fillDiffList();
+    fillSideBySide();
+    m_detailTable->setRowCount(0);
+
     int added = 0, removed = 0, modified = 0;
-    for (const auto &r : rows) {
+    for (const auto &r : m_rows) {
         if (r.diffType == "新增") added++;
         else if (r.diffType == "删除") removed++;
         else modified++;
+    }
+    m_summary->setText(QString("旧 %1 项，新 %2 项：新增 %3，删除 %4，修改 %5")
+                           .arg(m_oldMap.size()).arg(m_newMap.size())
+                           .arg(added).arg(removed).arg(modified));
+}
+
+void FileDiffDialog::fillDiffList()
+{
+    m_table->setRowCount(0);
+    for (const auto &r : m_rows) {
         const int row = m_table->rowCount();
         m_table->insertRow(row);
         auto *typeItem = new QTableWidgetItem(r.diffType);
         typeItem->setForeground(diffColor(r.diffType));
+        // DMA 风格：修改行标黄、新增标绿、删除标红
+        QColor bg;
+        if (r.diffType == "新增") bg = QColor(225, 250, 225);
+        else if (r.diffType == "删除") bg = QColor(255, 228, 228);
+        else bg = QColor(255, 250, 205);
+        typeItem->setBackground(bg);
         m_table->setItem(row, 0, typeItem);
-        m_table->setItem(row, 1, new QTableWidgetItem(r.key));
+        auto *keyItem = new QTableWidgetItem(r.key);
+        keyItem->setBackground(bg);
+        m_table->setItem(row, 1, keyItem);
         m_table->setItem(row, 2, new QTableWidgetItem(r.kind));
         m_table->setItem(row, 3, new QTableWidgetItem(r.field));
-        m_table->setItem(row, 4, new QTableWidgetItem(r.oldVal));
-        m_table->setItem(row, 5, new QTableWidgetItem(r.newVal));
+        auto *oldItem = new QTableWidgetItem(r.oldVal);
+        auto *newItem = new QTableWidgetItem(r.newVal);
+        oldItem->setBackground(bg);
+        newItem->setBackground(bg);
+        m_table->setItem(row, 4, oldItem);
+        m_table->setItem(row, 5, newItem);
     }
     m_table->resizeColumnsToContents();
-    m_summary->setText(QString("旧 %1 项，新 %2 项：新增 %3，删除 %4，修改 %5")
-                           .arg(oldMap.size()).arg(newMap.size())
-                           .arg(added).arg(removed).arg(modified));
+}
+
+void FileDiffDialog::fillSideBySide()
+{
+    m_sideTable->setRowCount(0);
+    // 键并集：仅存在于一边的行自动补齐（另一边留空）
+    QStringList keys;
+    for (auto it = m_oldMap.constBegin(); it != m_oldMap.constEnd(); ++it)
+        keys << it.key();
+    for (auto it = m_newMap.constBegin(); it != m_newMap.constEnd(); ++it)
+        if (!m_oldMap.contains(it.key()))
+            keys << it.key();
+    keys.sort();
+
+    for (const QString &key : qAsConst(keys)) {
+        const bool inOld = m_oldMap.contains(key);
+        const bool inNew = m_newMap.contains(key);
+        QString status = "一致";
+        if (!inOld) status = "新增";
+        else if (!inNew) status = "删除";
+        else if (m_oldMap.value(key) != m_newMap.value(key)) status = "修改";
+
+        const int row = m_sideTable->rowCount();
+        m_sideTable->insertRow(row);
+
+        QColor bg;
+        QColor fg = Qt::gray;
+        if (status == "新增") { bg = QColor(225, 250, 225); fg = QColor(0, 120, 0); }
+        else if (status == "删除") { bg = QColor(255, 228, 228); fg = QColor(190, 0, 0); }
+        else if (status == "修改") { bg = QColor(255, 250, 205); fg = QColor(180, 120, 0); }
+
+        auto *statusItem = new QTableWidgetItem(status);
+        statusItem->setForeground(fg);
+        statusItem->setBackground(bg);
+        auto *keyItem = new QTableWidgetItem(key);
+        keyItem->setBackground(bg);
+        keyItem->setData(Qt::UserRole, key);
+        m_sideTable->setItem(row, 0, statusItem);
+        m_sideTable->setItem(row, 1, keyItem);
+        m_sideTable->setItem(row, 2,
+            new QTableWidgetItem(inOld ? m_oldMap.value(key).value("类型")
+                                       : m_newMap.value(key).value("类型")));
+        auto *oldItem = new QTableWidgetItem(inOld ? recordSummary(m_oldMap.value(key)) : QString());
+        auto *newItem = new QTableWidgetItem(inNew ? recordSummary(m_newMap.value(key)) : QString());
+        oldItem->setBackground(bg);
+        newItem->setBackground(bg);
+        m_sideTable->setItem(row, 3, oldItem);
+        m_sideTable->setItem(row, 4, newItem);
+    }
+    m_sideTable->resizeColumnsToContents();
+    applySideFilter();
+}
+
+void FileDiffDialog::applySideFilter()
+{
+    for (int row = 0; row < m_sideTable->rowCount(); ++row) {
+        auto *it = m_sideTable->item(row, 0);
+        const bool show = !m_diffOnly->isChecked()
+                          || (it && it->text() != "一致");
+        m_sideTable->setRowHidden(row, !show);
+    }
+}
+
+void FileDiffDialog::onDiffTableRowClicked(int row, int)
+{
+    auto *keyItem = m_table->item(row, 1);
+    if (keyItem)
+        showDetailFor(keyItem->text());
+}
+
+void FileDiffDialog::onSideTableRowClicked(int row, int)
+{
+    auto *keyItem = m_sideTable->item(row, 1);
+    if (keyItem)
+        showDetailFor(keyItem->data(Qt::UserRole).toString());
+}
+
+void FileDiffDialog::onDiffOnlyToggled(bool)
+{
+    applySideFilter();
+}
+
+void FileDiffDialog::showDetailFor(const QString &key)
+{
+    m_detailTable->setRowCount(0);
+    if (key.isEmpty())
+        return;
+    const auto oldIt = m_oldMap.constFind(key);
+    const auto newIt = m_newMap.constFind(key);
+    if (oldIt == m_oldMap.constEnd() && newIt == m_newMap.constEnd())
+        return;
+
+    // 拷贝一份记录再遍历，避免对临时对象取 begin/end
+    const QMap<QString, QString> oldRec = oldIt != m_oldMap.constEnd() ? oldIt.value() : QMap<QString, QString>();
+    const QMap<QString, QString> newRec = newIt != m_newMap.constEnd() ? newIt.value() : QMap<QString, QString>();
+    QStringList fields;
+    for (auto f = oldRec.constBegin(); f != oldRec.constEnd(); ++f)
+        fields << f.key();
+    for (auto f = newRec.constBegin(); f != newRec.constEnd(); ++f)
+        if (!fields.contains(f.key()))
+            fields << f.key();
+
+    for (const QString &field : qAsConst(fields)) {
+        if (field == "类型")
+            continue;
+        const QString oldVal = oldRec.value(field);
+        const QString newVal = newRec.value(field);
+        const int row = m_detailTable->rowCount();
+        m_detailTable->insertRow(row);
+        m_detailTable->setItem(row, 0, new QTableWidgetItem(field));
+        m_detailTable->setItem(row, 1, new QTableWidgetItem(oldVal));
+        m_detailTable->setItem(row, 2, new QTableWidgetItem(newVal));
+        if (oldVal != newVal) {
+            for (int c = 0; c < 3; ++c)
+                m_detailTable->item(row, c)->setBackground(QColor(255, 250, 205));
+        }
+    }
+    m_detailTable->resizeColumnsToContents();
 }
 
 void FileDiffDialog::onExport()
@@ -334,4 +618,124 @@ void FileDiffDialog::onExport()
     XlsxParser::exportDataTable(savePath, m_table);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(this, "导出对比结果", "已导出到：\n" + savePath);
+}
+
+// ================= 获取远端 RCD（FTP）=================
+
+void FileDiffDialog::onFetchRemoteRcd()
+{
+    if (m_mode->currentIndex() != 1) {
+        QMessageBox::information(this, "获取远端RCD",
+            "请先在顶部切换到「RCD文件对比」模式。");
+        return;
+    }
+
+    FtpSettings ftp;
+    if (!askFtpSettings(&ftp))
+        return;
+
+    const QString dest = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                         + "/remote_rcd_" + QDateTime::currentDateTime().toString("yyyyMMddHHmmss")
+                         + ".rcd";
+    QString err;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool ok = downloadViaFtp(ftp, dest, &err);
+    QApplication::restoreOverrideCursor();
+    if (!ok) {
+        QFile::remove(dest);
+        QMessageBox::warning(this, "获取远端RCD", "下载失败：\n" + err);
+        return;
+    }
+
+    m_path2->setText(dest);
+    QMessageBox::information(this, "获取远端RCD",
+        QString("已从 %1 下载 RCD 到临时文件：\n%2\n\n点击「开始对比」即可与基准文件比对。")
+            .arg(ftp.host, dest));
+}
+
+bool FileDiffDialog::askFtpSettings(FtpSettings *out) const
+{
+    ImeSafeDialog dlg(const_cast<FileDiffDialog *>(this));
+    dlg.setWindowTitle("获取远端RCD（FTP）");
+    auto *form = new QFormLayout(&dlg);
+
+    auto *hostEdit = new QLineEdit(&dlg);
+    auto *portSpin = new QSpinBox(&dlg);
+    portSpin->setRange(1, 65535);
+    portSpin->setValue(21);
+    auto *userEdit = new QLineEdit(&dlg);
+    auto *passEdit = new QLineEdit(&dlg);
+    passEdit->setEchoMode(QLineEdit::Password);
+    auto *pathEdit = new QLineEdit(&dlg);
+    pathEdit->setPlaceholderText("远端 RCD 文件路径，如 /config/RCD.rcD");
+
+    form->addRow("FTP服务器:", hostEdit);
+    form->addRow("端口:", portSpin);
+    form->addRow("用户名:", userEdit);
+    form->addRow("密码:", passEdit);
+    form->addRow("远端文件路径:", pathEdit);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    // 记忆上次输入
+    QSettings s;
+    hostEdit->setText(s.value("FtpHost").toString());
+    portSpin->setValue(s.value("FtpPort", 21).toInt());
+    userEdit->setText(s.value("FtpUser").toString());
+    pathEdit->setText(s.value("FtpRemotePath").toString());
+
+    if (dlg.exec() != QDialog::Accepted)
+        return false;
+    if (hostEdit->text().trimmed().isEmpty() || pathEdit->text().trimmed().isEmpty()) {
+        QMessageBox::warning(const_cast<FileDiffDialog *>(this), "获取远端RCD",
+            "FTP 服务器与远端文件路径不能为空！");
+        return false;
+    }
+
+    out->host = hostEdit->text().trimmed();
+    out->port = static_cast<quint16>(portSpin->value());
+    out->user = userEdit->text().trimmed();
+    out->password = passEdit->text();
+    out->remotePath = pathEdit->text().trimmed();
+
+    s.setValue("FtpHost", out->host);
+    s.setValue("FtpPort", out->port);
+    s.setValue("FtpUser", out->user);
+    s.setValue("FtpRemotePath", out->remotePath);
+    return true;
+}
+
+bool FileDiffDialog::downloadViaFtp(const FtpSettings &ftp, const QString &destPath,
+                                    QString *err) const
+{
+    // 用系统 curl 下载（Windows 10+ 与主流 Linux 发行版均自带），避免引入 Qt FTP 依赖
+    QUrl url;
+    url.setScheme("ftp");
+    url.setHost(ftp.host);
+    url.setPort(ftp.port);
+    url.setPath(ftp.remotePath.startsWith('/') ? ftp.remotePath : "/" + ftp.remotePath);
+    if (!ftp.user.isEmpty())
+        url.setUserName(ftp.user);
+    if (!ftp.password.isEmpty())
+        url.setPassword(ftp.password);
+
+    QProcess proc;
+    proc.start("curl", {"-sS", "--connect-timeout", "10", "-o", destPath, url.toString()});
+    if (!proc.waitForStarted(5000)) {
+        if (err) *err = "无法启动 curl，请确认系统已安装 curl";
+        return false;
+    }
+    if (!proc.waitForFinished(60000)) {
+        proc.kill();
+        if (err) *err = "FTP 下载超时";
+        return false;
+    }
+    if (proc.exitCode() != 0) {
+        if (err) *err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+        return false;
+    }
+    return QFile::exists(destPath) && QFileInfo(destPath).size() > 0;
 }
