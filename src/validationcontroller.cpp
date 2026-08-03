@@ -158,30 +158,45 @@ void ValidationController::init()
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString savePath = QFileDialog::getSaveFileName(m_window, tr("保存校验结果"), lastDir + "/校验结果.xlsx", "Excel文件(*.xlsx)");
         if(!savePath.isEmpty()) {
-            // 收集统计数据
-            int yxTotal = 0, ycTotal = 0, yxPass = 0, ycPass = 0, yxFail = 0, ycFail = 0;
+            // 收集统计数据（与页面口径一致：通过/失败/人工确认/合成点/未检 按类型分类）
+            int total[5] = {0}, pass[5] = {0}, fail[5] = {0};
+            int manual[5] = {0}, synthetic[5] = {0}, unchecked[5] = {0};
             for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
                 if (ui->tbw_dataverify->isRowHidden(r)) continue;
                 auto *typeItem = ui->tbw_dataverify->item(r, 2);
                 auto *stItem   = ui->tbw_dataverify->item(r, 8);
                 if (!typeItem) continue;
-                bool isYx = (typeItem->text() == "遥信");
-                bool isYc = (typeItem->text() == "遥测");
-                if (isYx) yxTotal++;
-                if (isYc) ycTotal++;
-                if (stItem) {
-                    bool pass = stItem->text().startsWith("√");
-                    if (isYx) { if (pass) yxPass++; else yxFail++; }
-                    if (isYc) { if (pass) ycPass++; else ycFail++; }
+                int type = typeItem->data(Qt::UserRole).toInt();
+                if (type == 0)
+                    type = typeItem->data(Qt::UserRole + 1).toInt();
+                if (type < 1 || type > 4)
+                    continue;   // 未知类型不计入统计（表内仍保留）
+                total[type]++;
+                if (!stItem) { unchecked[type]++; continue; }
+                const QString role = stItem->data(Qt::UserRole).toString();
+                if (role == "pass") {
+                    pass[type]++;
+                } else if (role == "manual") {
+                    manual[type]++;
+                } else if (role == "synthetic") {
+                    synthetic[type]++;
+                } else if (role == "diff" || role == "suspect") {
+                    fail[type]++;
+                } else {
+                    unchecked[type]++;
                 }
             }
             QVariantMap stats;
-            stats["yxTotal"]   = yxTotal;
-            stats["ycTotal"]   = ycTotal;
-            stats["yxPass"]    = yxPass;
-            stats["ycPass"]    = ycPass;
-            stats["yxFail"]    = yxFail;
-            stats["ycFail"]    = ycFail;
+            const char *keys[4] = {"yx", "yc", "yk", "yt"};
+            for (int t = 1; t <= 4; ++t) {
+                const QString k(keys[t - 1]);
+                stats[k + "Total"]     = total[t];
+                stats[k + "Pass"]      = pass[t];
+                stats[k + "Fail"]      = fail[t];
+                stats[k + "Manual"]    = manual[t];
+                stats[k + "Synthetic"] = synthetic[t];
+                stats[k + "Unchecked"] = unchecked[t];
+            }
             // 工程名从工程信息文件读取，避免依赖窗口标题字符串
             QSettings projInfo(m_window->projectDir() + "/project_info.ini",
                                QSettings::IniFormat);

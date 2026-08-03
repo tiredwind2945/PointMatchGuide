@@ -171,53 +171,64 @@ void XlsxParser::exportCoherenceReport(const QString &filePath, QTableWidget *ta
         // 标题
         xlsx.write(1, 1, "一致性校验统计报告");
         // 合并标题行
-        // 表头
+        // 表头：遥信 / 遥测 / 遥控 / 遥调 / 合计
         xlsx.write(3, 1, "统计项");
         xlsx.write(3, 2, "遥信");
         xlsx.write(3, 3, "遥测");
-        xlsx.write(3, 4, "合计");
+        xlsx.write(3, 4, "遥控");
+        xlsx.write(3, 5, "遥调");
+        xlsx.write(3, 6, "合计");
 
-        // 从统计数据填充
-        int yxTotal   = stats.value("yxTotal", 0).toInt();
-        int ycTotal   = stats.value("ycTotal", 0).toInt();
-        int yxPass    = stats.value("yxPass", 0).toInt();
-        int ycPass    = stats.value("ycPass", 0).toInt();
-        int yxFail    = stats.value("yxFail", 0).toInt();
-        int ycFail    = stats.value("ycFail", 0).toInt();
+        // 从统计数据填充（键：yx/yc/yk/yt + Total/Pass/Fail/Manual/Synthetic/Unchecked）
+        const char *keys[4] = {"yx", "yc", "yk", "yt"};
+        int totalArr[4] = {0}, passArr[4] = {0}, failArr[4] = {0};
+        int manualArr[4] = {0}, syntheticArr[4] = {0}, uncheckedArr[4] = {0};
+        for (int i = 0; i < 4; ++i) {
+            const QString k(keys[i]);
+            totalArr[i]     = stats.value(k + "Total", 0).toInt();
+            passArr[i]      = stats.value(k + "Pass", 0).toInt();
+            failArr[i]      = stats.value(k + "Fail", 0).toInt();
+            manualArr[i]    = stats.value(k + "Manual", 0).toInt();
+            syntheticArr[i] = stats.value(k + "Synthetic", 0).toInt();
+            uncheckedArr[i] = stats.value(k + "Unchecked", 0).toInt();
+        }
 
-        auto pct = [](int pass, int total) -> QString {
-            return total > 0
-                ? QString("%1%").arg((double)pass / total * 100.0, 0, 'f', 1)
+        // 通过率口径与页面一致：通过 / (通过+失败)，合成点/人工确认/未检不计入分母
+        auto pct = [](int pass, int fail) -> QString {
+            const int denom = pass + fail;
+            return denom > 0
+                ? QString("%1%").arg((double)pass / denom * 100.0, 0, 'f', 1)
                 : "—";
         };
 
-        struct Row { const char *label; int yx; int yc; };
-        Row rows[] = {
-            {"总点数",        yxTotal,       ycTotal},
-            {"通过数",        yxPass,        ycPass},
-            {"失败数",        yxFail,        ycFail},
-            {"通过率",        -1,            -1},  // 特殊处理
-        };
-
-        for (int i = 0; i < 4; ++i) {
-            int r = 4 + i;
-            xlsx.write(r, 1, rows[i].label);
-            if (i < 3) {
-                xlsx.write(r, 2, rows[i].yx);
-                xlsx.write(r, 3, rows[i].yc);
-                xlsx.write(r, 4, rows[i].yx + rows[i].yc);
-            } else {
-                // 通过率行
-                xlsx.write(r, 2, pct(yxPass, yxTotal));
-                xlsx.write(r, 3, pct(ycPass, ycTotal));
-                int total = yxTotal + ycTotal;
-                xlsx.write(r, 4, total > 0
-                    ? pct(yxPass + ycPass, total) : "—");
+        auto writeRow = [&](int row, const QString &label, const int *vals, bool isPct) {
+            xlsx.write(row, 1, label);
+            int sumV = 0, sumP = 0, sumF = 0;
+            for (int c = 0; c < 4; ++c) {
+                if (isPct) {
+                    xlsx.write(row, c + 2, pct(passArr[c], failArr[c]));
+                    sumP += passArr[c];
+                    sumF += failArr[c];
+                } else {
+                    xlsx.write(row, c + 2, vals[c]);
+                    sumV += vals[c];
+                }
             }
-        }
+            if (isPct)
+                xlsx.write(row, 6, pct(sumP, sumF));
+            else
+                xlsx.write(row, 6, sumV);
+        };
+        writeRow(4,  "总点数", totalArr, false);
+        writeRow(5,  "通过数", passArr, false);
+        writeRow(6,  "失败数", failArr, false);
+        writeRow(7,  "人工确认", manualArr, false);
+        writeRow(8,  "合成点", syntheticArr, false);
+        writeRow(9,  "未检", uncheckedArr, false);
+        writeRow(10, "通过率", nullptr, true);
 
         // 附加信息
-        int infoRow = 10;
+        int infoRow = 13;
         xlsx.write(infoRow,     1, "生成时间");
         xlsx.write(infoRow,     2, QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
         xlsx.write(infoRow + 1, 1, "工程名称");
