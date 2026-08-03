@@ -313,16 +313,56 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
                                         const std::function<void(int, int)> &progress)
 {
     // 建立 RCD point_no → id 索引
-    QMap<int, int> rcdNoMap;
+    // RCD 的 point_no 按类型（遥信/遥测）分别编号（如遥信 1..1071、遥测 1..187），
+    // 主站点 ioa 同样按类型编号。必须按 (point_type, point_no) 匹配，
+    // 否则遥信/遥测同号点会互相串位；遥控/遥调（类型 3/4）在 RCD 中没有
+    // 对应环节，不参与本函数匹配，由 buildControlMappings 处理。
+    QMap<QPair<int, int>, int> rcdKeyMap;   // (point_type, point_no) -> rcd_point.id
     for (const auto &rp : rcdPoints)
-        rcdNoMap[rp.pointNo] = rp.id;
+        if (rp.pointType == 1 || rp.pointType == 2)
+            rcdKeyMap[{rp.pointType, rp.pointNo}] = rp.id;
+
+    // 兼容旧版本产生的错误关联：主站类型与 RCD 类型不一致的链接
+    // （如遥控误挂遥测、遥测备用位误挂遥信）一律解除，保留原有 RCD→SCD 关联，
+    // 随后按正确规则重建。
+    QSqlQuery heal(m_db);
+    heal.exec(
+        "UPDATE point_mapping SET master_point_id = NULL"
+        " WHERE rcd_point_id IS NOT NULL AND master_point_id IS NOT NULL"
+        "   AND EXISTS (SELECT 1 FROM master_point mp, rcd_point rp"
+        "               WHERE mp.id = point_mapping.master_point_id"
+        "                 AND rp.id = point_mapping.rcd_point_id"
+        "                 AND mp.point_type != rp.point_type)");
 
     int count = 0;
     const int total = masterPoints.size();
     for (int i = 0; i < total; ++i) {
         const auto &mp = masterPoints.at(i);
-        int rcdId = rcdNoMap.value(mp.ioa, 0);
-        if (rcdId == 0) continue;
+        // 遥控/遥调由 buildControlMappings（名称相似度）处理，这里跳过
+        if (mp.pointType != 1 && mp.pointType != 2)
+            continue;
+
+        int rcdId = rcdKeyMap.value({mp.pointType, mp.ioa}, 0);
+        if (rcdId == 0) {
+            // 该主站点在 RCD 中没有同类型同号点（如遥测 188..192 备用位），
+            // 落一条 UNMAPPED 记录，保证主站点在映射表中可见、可人工关联。
+            QSqlQuery chk(m_db);
+            chk.prepare("SELECT id FROM point_mapping WHERE project_id=? AND master_point_id=?"
+                        " AND mapping_status='MANUAL' LIMIT 1");
+            chk.addBindValue(projectId);
+            chk.addBindValue(mp.id);
+            if (!(chk.exec() && chk.next()))
+                savePointMapping(projectId, 0, 0, mp.id, 0, 0.0, "UNMAPPED");
+            continue;
+        }
+
+        // 该主站之前若以 UNMAPPED 占位（例如先前 RCD 缺此点），现已匹配，先移除占位行
+        QSqlQuery delUnmapped(m_db);
+        delUnmapped.prepare("DELETE FROM point_mapping WHERE project_id=? AND master_point_id=?"
+                            " AND mapping_status='UNMAPPED'");
+        delUnmapped.addBindValue(projectId);
+        delUnmapped.addBindValue(mp.id);
+        delUnmapped.exec();
 
         // 查找该 RCD 点已有的映射（不按 project_id 过滤；
         // 优先 MANUAL 行，避免把主站挂到自动重建的 AUTO 行上）
@@ -392,8 +432,20 @@ int MappingStore::buildControlMappings(int projectId,
                 bestScd = s.id;
             }
         }
-        if (bestScd <= 0 || bestScore < 0.6)
+        if (bestScd <= 0 || bestScore < 0.6) {
+            // 名称未匹配到 SCD 遥控点：落 UNMAPPED 行保证可见、可人工关联
+            // （顶部已跳过 MANUAL 行，savePointMapping 再按相同三元组去重）
+            savePointMapping(projectId, 0, 0, mp.id, 0, 0.0, "UNMAPPED");
             continue;
+        }
+
+        // 之前若以 UNMAPPED 占位，现已匹配到 SCD 遥控点，移除占位行
+        QSqlQuery delUnmapped(m_db);
+        delUnmapped.prepare("DELETE FROM point_mapping WHERE project_id=? AND master_point_id=?"
+                            " AND mapping_status='UNMAPPED'");
+        delUnmapped.addBindValue(projectId);
+        delUnmapped.addBindValue(mp.id);
+        delUnmapped.exec();
 
         const int mid = savePointMapping(projectId, bestScd, 0, mp.id, 0, bestScore, "AUTO");
         if (mid > 0) count++;
