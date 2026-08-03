@@ -69,9 +69,6 @@
 #include <QMenu>
 #include <QSqlDatabase>
 #include <QSqlError>
-#include <unistd.h>
-
-
 MainWindow *MainWindow::mainwindow_pointer = nullptr;
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent)
@@ -585,25 +582,30 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     loadFile(3 /* CIME */, "lbl_isimport_cime", m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, "lbl_isimport_excel", m_selected_ExcelFile);
 
-    // 重建所有映射（若对应文件存在）—— 统一加载一次，避免重复查询
+    // 映射已在导入时构建并落库：仅当工程尚无任何映射记录时才重建
+    // （旧工程升级/映射缺失等场景），避免每次打开都全量重算名称匹配导致卡顿
     if (m_currentProjectId > 0) {
-        auto scdPoints    = DBManager::instance().loadAllScdPoints();
-        auto rcdPoints    = DBManager::instance().loadAllRcdPoints();
-        auto masterPoints = DBManager::instance().loadAllMasterPoints();
+        if (!DBManager::instance().hasPointMappings(m_currentProjectId)) {
+            auto scdPoints    = DBManager::instance().loadAllScdPoints();
+            auto rcdPoints    = DBManager::instance().loadAllRcdPoints();
+            auto masterPoints = DBManager::instance().loadAllMasterPoints();
 
-        if (!m_selected_RCDFile.isEmpty())
-            DBManager::instance().buildRcdToScdMapping(m_currentProjectId, scdPoints, rcdPoints);
-        if (!m_selected_ExcelFile.isEmpty()) {
-            // buildMasterToRcdMapping 需要按项目过滤的主站点，从全量数据中筛选
             QVector<MasterPointRecord> projectMaster;
             for (const auto &mp : masterPoints)
                 if (mp.projectId == m_currentProjectId)
                     projectMaster.append(mp);
-            DBManager::instance().buildMasterToRcdMapping(m_currentProjectId, projectMaster, rcdPoints);
+
+            // 映射重建整体包进一个事务，避免逐条提交
+            QSqlDatabase::database("project_conn").transaction();
+            if (!m_selected_RCDFile.isEmpty())
+                DBManager::instance().buildRcdToScdMapping(m_currentProjectId, scdPoints, rcdPoints);
+            if (!m_selected_ExcelFile.isEmpty()) {
+                DBManager::instance().buildMasterToRcdMapping(m_currentProjectId, projectMaster, rcdPoints);
+                // 复用已加载的点表，避免 buildControlMappings 内部再次全表扫描
+                DBManager::instance().buildControlMappings(m_currentProjectId, projectMaster, scdPoints);
+            }
+            QSqlDatabase::database("project_conn").commit();
         }
-        // 遥控/遥调点直连映射（主站点 ↔ SCD 遥控点，按名称匹配）
-        if (!m_selected_ExcelFile.isEmpty())
-            DBManager::instance().buildControlMappings(m_currentProjectId);
 
         // 预刷新一致性校验表格（数据源为 point_mapping 实际映射）
         if (m_validationCtrl)

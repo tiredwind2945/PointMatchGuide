@@ -35,7 +35,10 @@ static bool applyNetConfigFromJson(const QString &jsonPath)
     QString gateway = obj.value("gateway").toString();
     QString osId    = obj.value("osId").toString();
 
-    if (osId == "kylin" || osId == "kylin-v10") {
+    if (osId == "windows") {
+        // Windows：netsh 设置静态 IP（本模式由 UAC 提权启动，具备管理员权限）
+        return WISCOM::NETWORK::setNetConfig_Windows(netcard, ip, mask, gateway) ? 0 : 1;
+    } else if (osId == "kylin" || osId == "kylin-v10") {
         QString errMsg;
         return WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errMsg) ? 0 : 1;
     } else if (osId == "ubuntu") {
@@ -71,7 +74,12 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
 
     // 1. 设置本机静态 IP（若提供了 ip/mask）
     if (!ip.isEmpty() && !mask.isEmpty()) {
-        if (osId == "kylin" || osId == "kylin-v10") {
+        if (osId == "windows") {
+            if (!WISCOM::NETWORK::setNetConfig_Windows(netcard, ip, mask, gateway)) {
+                qWarning() << "setNetConfig_Windows failed for" << netcard;
+                return false;
+            }
+        } else if (osId == "kylin" || osId == "kylin-v10") {
             QString errMsg;
             if (!WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errMsg)) {
                 qWarning() << "setNetConfig_Kylin failed:" << errMsg;

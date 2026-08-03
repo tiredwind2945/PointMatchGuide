@@ -79,6 +79,14 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
     connect(btnExport, &QPushButton::clicked, this, &LogWindow::onExport);
     connect(btnClose, &QPushButton::clicked, this, &QDialog::accept);
     connect(m_logger, &LogManager::messageLogged, this, &LogWindow::onMessage);
+
+    // 回填创建前的历史日志：messageLogged 信号不会重发，
+    // 窗口创建前的消息从 LogManager 的会话缓冲读取（否则弹窗打开时为空）
+    const auto history = m_logger->recentMessages();
+    for (const auto &e : history)
+        appendRow(e.time, e.level, e.category, e.text);
+    if (!history.isEmpty())
+        refreshModuleCombo();
 }
 
 void LogWindow::onMessage(const QDateTime &time, int level,

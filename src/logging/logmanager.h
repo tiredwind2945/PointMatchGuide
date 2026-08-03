@@ -5,6 +5,7 @@
 #include <QDate>
 #include <QFile>
 #include <QString>
+#include <QVector>
 
 /// 日志管理器（Logger 核心，无 UI 依赖）
 ///
@@ -15,6 +16,14 @@ class LogManager : public QObject
 {
     Q_OBJECT
 public:
+    /// 一条系统日志（供日志窗口打开时回填历史）
+    struct LogEntry {
+        QDateTime time;
+        int level = 0;      // 0=Debug 1=Info 2=Warning 3=Error
+        QString category;
+        QString text;
+    };
+
     explicit LogManager(QObject *parent = nullptr);
     ~LogManager() override;
 
@@ -28,6 +37,9 @@ public:
 
     /// 加载 logging.ini 的 [rules] 段并应用到 QLoggingCategory 规则
     void loadRules(const QString &iniPath);
+
+    /// 最近 N 条系统日志（会话内缓冲；日志窗口打开时用此回填，避免只显示打开后的消息）
+    QVector<LogEntry> recentMessages(int maxCount = 2000) const;
 
 signals:
     /// 系统日志消息（通信报文不发出此信号，避免刷屏）
@@ -59,5 +71,7 @@ private:
     QDate m_sysProjectDate;
     QDate m_packet104Date;
     QDate m_packetMmsDate;
+    /// 会话内最近日志环形缓冲（在 g_mutex 保护下读写）
+    QVector<LogEntry> m_recent;
     bool m_installed = false;
 };

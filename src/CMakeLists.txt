@@ -4,10 +4,11 @@ project(PointMatchGuide
     LANGUAGES CXX
 )
 
-# 设置目标生成位置
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../../dep/bin)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../../dep/bin)
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../../dep/lib)
+# 设置目标生成位置（可用 -DDEP_ROOT=... 覆盖；默认在仓库上级的 dep 目录）
+set(DEP_ROOT "${PROJECT_SOURCE_DIR}/../../../dep" CACHE PATH "依赖与产物输出根目录")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib)
 # 设置C++标准
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,8 +24,25 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-# 查找 Qt5 模块
-set(Qt5_DIR "/usr/wiscom/tools/Qt5.15.2/5.15.2/gcc_64/lib/cmake/Qt5")
+# 查找 Qt5 模块：不再硬编码路径。
+# 优先级：-DQt5_DIR / -DCMAKE_PREFIX_PATH > 平台已知安装位置回退
+if(NOT Qt5_DIR AND NOT CMAKE_PREFIX_PATH)
+    if(WIN32)
+        foreach(_qt_hint
+                "C:/Qt/5.15.2/msvc2019_64/lib/cmake/Qt5"
+                "C:/Qt/5.15.2/mingw81_64/lib/cmake/Qt5")
+            if(EXISTS "${_qt_hint}")
+                set(Qt5_DIR "${_qt_hint}")
+                break()
+            endif()
+        endforeach()
+    else()
+        # 麒麟/Ubuntu 部署机 Qt 安装位置
+        if(EXISTS "/usr/wiscom/tools/Qt5.15.2/5.15.2/gcc_64/lib/cmake/Qt5")
+            set(Qt5_DIR "/usr/wiscom/tools/Qt5.15.2/5.15.2/gcc_64/lib/cmake/Qt5")
+        endif()
+    endif()
+endif()
 find_package(Qt5 REQUIRED COMPONENTS
     Widgets
     Xml
@@ -34,6 +52,40 @@ find_package(Qt5 REQUIRED COMPONENTS
     Sql
     Svg
 )
+
+# ====================================================================
+# QXlsx 依赖：
+#   Windows：直接编译源码（开发机无预编译库，源码在仓库上级 vobs 目录）
+#   Linux：  使用部署机预编译库（/home/epacs/...）
+# ====================================================================
+set(QXLSX_SOURCE_DIR "" CACHE PATH "QXlsx 源码根目录（Windows 编译用）")
+if(WIN32)
+    if(NOT QXLSX_SOURCE_DIR)
+        set(QXLSX_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../3rdparty/QXlsx")
+    endif()
+    if(NOT EXISTS "${QXLSX_SOURCE_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR
+            "未找到 QXlsx 源码（${QXLSX_SOURCE_DIR}）。\n"
+            "请通过 -DQXLSX_SOURCE_DIR=... 指定 QXlsx 源码根目录。")
+    endif()
+    # 本机同时装有 Qt6，必须固定 QXlsx 使用 Qt5，避免 ABI 不匹配
+    set(QT_VERSION_MAJOR 5)
+    add_subdirectory(${QXLSX_SOURCE_DIR} ${CMAKE_BINARY_DIR}/qxlsx)
+else()
+    set(QXlsx_INCLUDE_DIR "" CACHE PATH "QXlsx 头文件目录（Linux）")
+    set(QXlsx_LIBRARY "" CACHE FILEPATH "QXlsx 库文件路径（Linux）")
+    if(NOT QXlsx_INCLUDE_DIR)
+        set(QXlsx_INCLUDE_DIR "/usr/wiscom/vobs/common/3rdparty/QXlsx/header")
+    endif()
+    if(NOT QXlsx_LIBRARY)
+        set(QXlsx_LIBRARY "/home/epacs/epacs5000/sys/libQXlsx.so")
+    endif()
+    if(NOT EXISTS "${QXlsx_INCLUDE_DIR}/xlsxdocument.h" OR NOT EXISTS "${QXlsx_LIBRARY}")
+        message(FATAL_ERROR
+            "未找到 QXlsx 头文件/库。\n"
+            "请通过 -DQXlsx_INCLUDE_DIR=... / -DQXlsx_LIBRARY=... 指定。")
+    endif()
+endif()
 
 # 源代码文件
 set(SRC_FILES
@@ -122,6 +174,7 @@ set(UI_FILES
 set(RESOURCE_FILES
     pointmatchguide.qrc
 )
+
 add_executable(pointmatchguide
     ${SRC_FILES}
     ${UI_FILES}
@@ -145,15 +198,19 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/iec104
         ${PROJECT_SOURCE_DIR}/iec61850
         ${PROJECT_SOURCE_DIR}/delegate
-        ${PROJECT_SOURCE_DIR}/../../../inc
-        /usr/wiscom/vobs/common/3rdparty/QXlsx/header
 )
+if(NOT WIN32)
+    target_include_directories(pointmatchguide PRIVATE ${QXlsx_INCLUDE_DIR})
+endif()
+# 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
+set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")
+if(EXISTS "${EXT_INC_DIR}")
+    target_include_directories(pointmatchguide PRIVATE ${EXT_INC_DIR})
+endif()
 
 # 链接库
 target_link_libraries(pointmatchguide
     PRIVATE
-        /home/epacs/epacs5000/sys/libQXlsx.so
-
         Qt5::Widgets
         Qt5::Xml
         Qt5::Network
@@ -161,12 +218,30 @@ target_link_libraries(pointmatchguide
         Qt5::Concurrent
         Qt5::Sql
         Qt5::Svg
-        # QXlsx::QXlsx
 )
+if(WIN32)
+    # Windows：QXlsx 由 add_subdirectory 提供；网络枚举（GetAdaptersAddresses）
+    # 与 UAC 提权（ShellExecuteW）需要系统库
+    target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx ws2_32 iphlpapi shell32 advapi32)
+else()
+    target_link_libraries(pointmatchguide PRIVATE ${QXlsx_LIBRARY})
+endif()
 
-# 配置完成后自动将 compile_commands.json 链接到源码目录（供 clangd 使用）
-execute_process(
-    COMMAND ${CMAKE_COMMAND} -E create_symlink
-        "${CMAKE_BINARY_DIR}/compile_commands.json"
-        "${CMAKE_SOURCE_DIR}/compile_commands.json"
-)
+# 配置完成后自动将 compile_commands.json 同步到源码目录（供 clangd 使用）
+if(WIN32)
+    # Windows 不支持 create_symlink（需要管理员/开发者模式），且该文件要到
+    # generate 阶段才生成，因此在构建完成后复制（VS 生成器不产出则跳过）
+    add_custom_command(TARGET pointmatchguide POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            -DSRC_CC=${CMAKE_BINARY_DIR}/compile_commands.json
+            -DDST_CC=${CMAKE_SOURCE_DIR}/compile_commands.json
+            -P ${CMAKE_SOURCE_DIR}/cmake/sync_compile_commands.cmake
+        COMMENT "同步 compile_commands.json 到源码目录"
+    )
+else()
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -E create_symlink
+            "${CMAKE_BINARY_DIR}/compile_commands.json"
+            "${CMAKE_SOURCE_DIR}/compile_commands.json"
+    )
+endif()

@@ -13,6 +13,25 @@
 #include <chrono>
 #include <QRegularExpression>
 #include <QDateTime>
+#include <QSysInfo>
+
+// Windows 网络枚举依赖 IP Helper API（iphlpapi）；
+// NOMINMAX 避免 windows.h 的 min/max 宏与 std::min/max 冲突
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <shellapi.h>
+#include <iphlpapi.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace WISCOM::NETWORK
 {
@@ -30,7 +49,100 @@ namespace WISCOM::NETWORK
     };
     // endl 结构体定义 -------------------------------------------------------------
 
+#ifdef Q_OS_WIN
+    /// Windows：适配器概要信息（FriendlyName 与「网络连接」面板 / netsh 命名一致）
+    struct WinAdapterInfo {
+        QString name;       // 友好名称（如 "以太网"）
+        QString ip;
+        QString netmask;
+        QString gateway;
+        QString mac;
+        bool up = false;
+        bool valid = false;
+    };
+
+    /// 枚举所有非回环、已配置 IPv4 的适配器（GetAdaptersAddresses，各查询函数共用）
+    inline QVector<WinAdapterInfo> winAdapters()
+    {
+        QVector<WinAdapterInfo> result;
+
+        ULONG bufLen = 0;
+        ULONG ret = GetAdaptersAddresses(AF_INET, 0, nullptr, nullptr, &bufLen);
+        if (ret != ERROR_BUFFER_OVERFLOW || bufLen == 0)
+            return result;
+
+        QVector<char> buffer(static_cast<int>(bufLen));
+        PIP_ADAPTER_ADDRESSES adapters = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data());
+        ret = GetAdaptersAddresses(AF_INET, 0, nullptr, adapters, &bufLen);
+        if (ret != NO_ERROR)
+            return result;
+
+        for (PIP_ADAPTER_ADDRESSES p = adapters; p != nullptr; p = p->Next) {
+            if (p->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
+                continue;
+
+            // 是否至少有一个 IPv4 单播地址
+            bool hasIpv4 = false;
+            for (PIP_ADAPTER_UNICAST_ADDRESS ua = p->FirstUnicastAddress;
+                 ua != nullptr; ua = ua->Next) {
+                if (ua->Address.lpSockaddr->sa_family == AF_INET) {
+                    hasIpv4 = true;
+                    break;
+                }
+            }
+            // 物理以太网卡即使暂时无 IP 也保留（便于在页面中看到并配置）
+            if (!hasIpv4 && p->IfType != IF_TYPE_ETHERNET_CSMACD)
+                continue;
+
+            WinAdapterInfo info;
+            info.name = QString::fromWCharArray(p->FriendlyName);
+            info.up = (p->OperStatus == IfOperStatusUp);
+
+            // MAC 地址
+            QStringList macParts;
+            for (DWORD i = 0; i < p->PhysicalAddressLength && i < 6; ++i)
+                macParts << QString::number(p->PhysicalAddress[i], 16).rightJustified(2, '0');
+            if (macParts.size() == 6)
+                info.mac = macParts.join(':').toUpper();
+
+            // 主 IPv4 地址 + 子网掩码（CIDR 前缀长度 → 点分十进制，内联计算避免依赖后续函数）
+            PIP_ADAPTER_UNICAST_ADDRESS ua = p->FirstUnicastAddress;
+            if (ua != nullptr && ua->Address.lpSockaddr->sa_family == AF_INET) {
+                sockaddr_in *sa = reinterpret_cast<sockaddr_in *>(ua->Address.lpSockaddr);
+                info.ip = QString::fromLatin1(inet_ntoa(sa->sin_addr));
+                const int cidr = static_cast<int>(ua->OnLinkPrefixLength);
+                const quint32 mask = (cidr <= 0) ? 0 : (~0u << (32 - cidr));
+                info.netmask = QString("%1.%2.%3.%4")
+                                   .arg((mask >> 24) & 0xFF)
+                                   .arg((mask >> 16) & 0xFF)
+                                   .arg((mask >> 8) & 0xFF)
+                                   .arg(mask & 0xFF);
+            }
+
+            // 默认网关
+            if (p->FirstGatewayAddress != nullptr
+                && p->FirstGatewayAddress->Address.lpSockaddr->sa_family == AF_INET) {
+                sockaddr_in *ga = reinterpret_cast<sockaddr_in *>(
+                    p->FirstGatewayAddress->Address.lpSockaddr);
+                info.gateway = QString::fromLatin1(inet_ntoa(ga->sin_addr));
+            }
+
+            info.valid = !info.ip.isEmpty();
+            result.append(info);
+        }
+        return result;
+    }
+#endif
+
     inline OsInfo getOSInfo() {
+#ifdef Q_OS_WIN
+        // Windows：统一标识为 windows，交由 setNetConfig_Windows 处理
+        OsInfo info;
+        info.id = "windows";
+        info.versionId = QString::number(QSysInfo::windowsVersion());
+        info.name = QSysInfo::prettyProductName();
+        return info;
+#else
         OsInfo info;
         QFile file("/etc/os-release");
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -54,11 +166,18 @@ namespace WISCOM::NETWORK
                 info.name = value;
         }
         return info;
+#endif
     }
 
     inline QStringList getAllNetworkCards() {
+#ifdef Q_OS_WIN
         QStringList netcards;
-#ifdef Q_OS_LINUX
+        const auto adapters = winAdapters();
+        for (const auto &a : adapters)
+            netcards << a.name;
+        return netcards;
+#else
+        QStringList netcards;
         QDir dir("/sys/class/net");
         if (!dir.exists())
             return netcards;
@@ -69,8 +188,8 @@ namespace WISCOM::NETWORK
             if (name != "lo")
                 netcards << name;
         }
-#endif
         return netcards;
+#endif
     }
 
     inline bool restartInterface(const QString &iface){
@@ -147,11 +266,29 @@ namespace WISCOM::NETWORK
         if ((inv & (inv + 1)) != 0)
             return -1;
 
-        return __builtin_popcount(mask); // GCC / Clang
+        // 统计 1 的位数（兼容 MSVC / GCC / Clang）
+        int count = 0;
+        for (quint32 v = mask; v != 0; v >>= 1)
+            count += static_cast<int>(v & 1u);
+        return count;
     }
-   
+
     inline NetcardInfo getNetcardInfoByName(const QString &netcard) {
         NetcardInfo info;
+
+#ifdef Q_OS_WIN
+        const auto adapters = winAdapters();
+        for (const auto &a : adapters) {
+            if (a.name == netcard && a.valid) {
+                info.ip = a.ip;
+                info.netmask = a.netmask;
+                info.gateway = a.gateway;
+                info.valid = true;
+                break;
+            }
+        }
+        return info;
+#else
 
         // 使用通用 ip 命令读取网卡信息，兼容所有 Linux 发行版
         QProcess proc;
@@ -184,6 +321,7 @@ namespace WISCOM::NETWORK
 
         info.valid = !info.ip.isEmpty();
         return info;
+#endif
     }
 
     // 返回已配置 IPv4 地址的网卡列表（过滤 lo 及未配置 IP 的虚拟网卡）
@@ -198,14 +336,27 @@ namespace WISCOM::NETWORK
     }
 
     inline QString getNetcardMacAddress(const QString &netcard) {
+#ifdef Q_OS_WIN
+        const auto adapters = winAdapters();
+        for (const auto &a : adapters)
+            if (a.name == netcard && !a.mac.isEmpty())
+                return a.mac;
+        return QStringLiteral("未知");
+#else
         QFile file(QStringLiteral("/sys/class/net/%1/address").arg(netcard));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
             return QStringLiteral("未知");
         QString mac = QString::fromUtf8(file.readAll()).trimmed();
         return mac.isEmpty() ? QStringLiteral("未知") : mac;
+#endif
     }
 
     inline QString getNetcardSpeed(const QString &netcard) {
+#ifdef Q_OS_WIN
+        Q_UNUSED(netcard);
+        // 速率查询依赖 GetIfEntry2，页面暂无展示需求，统一返回“未知”
+        return QStringLiteral("未知");
+#else
         QFile file(QStringLiteral("/sys/class/net/%1/speed").arg(netcard));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
             return QStringLiteral("未知");
@@ -213,32 +364,51 @@ namespace WISCOM::NETWORK
         if (speed.isEmpty())
             return QStringLiteral("未知");
         return speed + QStringLiteral(" Mbps");
+#endif
     }
 
     inline qint64 getNetcardTxBytes(const QString &netcard) {
+#ifdef Q_OS_WIN
+        Q_UNUSED(netcard);
+        return 0;
+#else
         QFile file(QStringLiteral("/sys/class/net/%1/statistics/tx_bytes").arg(netcard));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
             return 0;
         bool ok = false;
         qint64 value = QString::fromUtf8(file.readAll()).trimmed().toLongLong(&ok);
         return ok ? value : 0;
+#endif
     }
 
     inline qint64 getNetcardRxBytes(const QString &netcard) {
+#ifdef Q_OS_WIN
+        Q_UNUSED(netcard);
+        return 0;
+#else
         QFile file(QStringLiteral("/sys/class/net/%1/statistics/rx_bytes").arg(netcard));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
             return 0;
         bool ok = false;
         qint64 value = QString::fromUtf8(file.readAll()).trimmed().toLongLong(&ok);
         return ok ? value : 0;
+#endif
     }
 
     inline bool isNetcardUp(const QString &netcard) {
+#ifdef Q_OS_WIN
+        const auto adapters = winAdapters();
+        for (const auto &a : adapters)
+            if (a.name == netcard)
+                return a.up;
+        return false;
+#else
         QFile file(QStringLiteral("/sys/class/net/%1/operstate").arg(netcard));
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
             return false;
         QString state = QString::fromUtf8(file.readAll()).trimmed();
         return state == QLatin1String("up");
+#endif
     }
 
     // nmcli中根据网卡名获取实际的连接名称
@@ -817,6 +987,44 @@ try_netplan:
     inline bool addIedIPs(const QString &netcard, const QStringList &iedIPs, QString *errorMsg = nullptr) {
         if (iedIPs.isEmpty()) return true;
 
+#ifdef Q_OS_WIN
+        // Windows：netsh 添加辅助静态 IP（需管理员权限）
+        for (const QString &ip : iedIPs) {
+            const QString trimmed = ip.trimmed();
+            if (trimmed.isEmpty()) continue;
+            const QString pureIP = trimmed.contains('/') ? trimmed.section('/', 0, 0) : trimmed;
+            if (pureIP.isEmpty()) continue;
+
+            // 已存在则跳过（与网卡当前主地址比对）
+            bool exists = false;
+            const auto adapters = winAdapters();
+            for (const auto &a : adapters) {
+                if (a.name == netcard && a.ip == pureIP) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (exists) continue;
+
+            QProcess proc;
+            proc.start("netsh", {"interface", "ip", "add", "address",
+                                 "name=" + netcard, "addr=" + pureIP, "mask=255.255.255.0"});
+            if (!proc.waitForFinished(15000)) {
+                if (errorMsg) *errorMsg = QString("netsh 执行超时：%1").arg(pureIP);
+                return false;
+            }
+            if (proc.exitCode() != 0) {
+                QString err = QString::fromLocal8Bit(proc.readAllStandardError()).trimmed();
+                if (err.isEmpty())
+                    err = QString::fromLocal8Bit(proc.readAllStandardOutput()).trimmed();
+                if (errorMsg) *errorMsg = QString("添加辅助 IP %1 失败：%2").arg(pureIP, err);
+                return false;
+            }
+            qDebug() << "Added IED IP" << pureIP << "to" << netcard;
+        }
+        return true;
+#else
+
         // 获取网卡当前已有 IP，避免重复添加
         QProcess ipShow;
         ipShow.start("ip", {"-4", "-o", "addr", "show", "dev", netcard});
@@ -860,5 +1068,53 @@ try_netplan:
             qDebug() << "Total" << added.size() << "IED IPs added to" << netcard;
 
         return true;
+#endif
+    }
+
+    /// Windows：通过 netsh 设置静态 IP（需管理员权限，错误信息经 errorMsg 返回）
+    inline bool setNetConfig_Windows(const QString &netcard, const QString &ip,
+                                     const QString &netmask, const QString &gateway,
+                                     QString *errorMsg = nullptr)
+    {
+        QStringList args = {"interface", "ip", "set", "address",
+                            "name=" + netcard, "source=static",
+                            "addr=" + ip.trimmed(), "mask=" + netmask.trimmed()};
+        if (gateway.trimmed().isEmpty())
+            args << "gateway=none";
+        else
+            args << ("gateway=" + gateway.trimmed());
+
+        QProcess proc;
+        proc.start("netsh", args);
+        if (!proc.waitForFinished(20000)) {
+            if (errorMsg) *errorMsg = "netsh 执行超时";
+            return false;
+        }
+        if (proc.exitCode() != 0) {
+            QString err = QString::fromLocal8Bit(proc.readAllStandardError()).trimmed();
+            if (err.isEmpty())
+                err = QString::fromLocal8Bit(proc.readAllStandardOutput()).trimmed();
+            if (errorMsg) *errorMsg = err.isEmpty() ? "netsh 设置失败" : err;
+            return false;
+        }
+        return true;
+    }
+
+    /// 当前进程是否具备修改网络的权限（root / Windows 管理员）
+    inline bool isRoot() {
+#ifdef Q_OS_WIN
+        // IsUserAnAdmin 依赖 shellapi 且声明随 SDK 版本有差异，改用 TokenElevation 判断
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+            return false;
+        TOKEN_ELEVATION elev{};
+        DWORD size = 0;
+        const bool admin = GetTokenInformation(token, TokenElevation, &elev, sizeof(elev), &size)
+                           && elev.TokenIsElevated != 0;
+        CloseHandle(token);
+        return admin;
+#else
+        return ::geteuid() == 0;
+#endif
     }
 }

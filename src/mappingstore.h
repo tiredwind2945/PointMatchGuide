@@ -3,6 +3,7 @@
 #include <QSqlDatabase>
 #include <QString>
 #include <QVector>
+#include <functional>
 #include "dbtypes.h"
 #include "refmatcher.h"
 
@@ -24,6 +25,8 @@ public:
                          int masterPointId, int cimeRecordId,
                          double similarity, const QString &mappingStatus);
     QVector<PointMappingRecord> loadPointMappings(int projectId);
+    /// 工程是否已有映射记录（打开工程时判断是否需要重建，用轻量 COUNT/LIMIT 避免全表加载）
+    bool hasPointMappings(int projectId);
     /// 更新一条映射的主站/RCD/SCD 关联（传 0/负值表示解除对应关联，写入 NULL）
     bool updateMappingLinks(int mappingId, int scdPointId, int rcdPointId, int masterPointId);
     /// 更新映射状态（AUTO / MANUAL / UNMAPPED）
@@ -40,15 +43,18 @@ public:
     /// 根据 reference 匹配 RCD → SCD（预加载数据，避免重复查询）
     int buildRcdToScdMapping(int projectId,
                              const QVector<ScdPointRecord> &scdPoints,
-                             const QVector<RcdPointRecord> &rcdPoints);
+                             const QVector<RcdPointRecord> &rcdPoints,
+                             const std::function<void(int, int)> &progress = {});
     /// 根据 IOA 匹配 Master → RCD（预加载数据，避免重复查询）
     int buildMasterToRcdMapping(int projectId,
                                 const QVector<MasterPointRecord> &masterPoints,
-                                const QVector<RcdPointRecord> &rcdPoints);
+                                const QVector<RcdPointRecord> &rcdPoints,
+                                const std::function<void(int, int)> &progress = {});
     /// 遥控/遥调点直连映射：主站点(3/4) ↔ SCD 遥控点(3/4)，按名称匹配（预加载数据）
     int buildControlMappings(int projectId,
                              const QVector<MasterPointRecord> &masterPoints,
-                             const QVector<ScdPointRecord> &scdPoints);
+                             const QVector<ScdPointRecord> &scdPoints,
+                             const std::function<void(int, int)> &progress = {});
 
     /// 清空本表族数据（point_mapping）
     void clearAll();

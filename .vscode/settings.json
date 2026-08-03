@@ -1,5 +1,5 @@
 {
-    "cmake.generator": "Ninja",
-    "cmake.buildDirectory": "${workspaceFolder}/../../.build/${workspaceFolderBasename}",
+    "cmake.useCMakePresets": "always",
     "cmake.sourceDirectory": "${workspaceFolder}/src",
+    "cmake.configureOnOpen": true
 }

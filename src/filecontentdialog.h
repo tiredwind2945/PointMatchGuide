@@ -9,10 +9,12 @@ class QLabel;
 class QComboBox;
 class QLineEdit;
 class QSplitter;
-class ScdPointRecord;
-class RcdPointRecord;
-class MasterPointRecord;
-class CimeRecord;
+// 注意：这些类型在 dbtypes.h 中以 struct 定义，前向声明必须用 struct，
+// 否则 MSVC 会按 class 编名导致跨 TU 链接失败（GCC/Clang 不区分）
+struct ScdPointRecord;
+struct RcdPointRecord;
+struct MasterPointRecord;
+struct CimeRecord;
 
 /// 查看模式：SCD / RCD / 主站点表 / CIME
 enum class FileContentMode { Scd, Rcd, Master, Cime };

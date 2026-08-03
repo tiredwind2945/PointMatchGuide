@@ -1,0 +1,35 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "CMake 配置 (MSVC 2019)",
+            "type": "shell",
+            "command": "${workspaceFolder}\\.vscode\\configure_preset.cmd",
+            "problemMatcher": [],
+            "group": "build"
+        },
+        {
+            "label": "构建 (MSVC 2019)",
+            "type": "shell",
+            "command": "${workspaceFolder}\\.vscode\\build_preset.cmd",
+            "problemMatcher": [],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "运行 pointmatchguide",
+            "type": "shell",
+            "command": "d:\\dep\\bin\\pointmatchguide.exe",
+            "options": {
+                "cwd": "d:\\dep\\bin"
+            },
+            "problemMatcher": [],
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            }
+        }
+    ]
+}

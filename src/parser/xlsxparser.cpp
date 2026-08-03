@@ -492,14 +492,10 @@ QString XlsxParser::findSheetByKeyword(const QStringList &sheetNames,
     return {};
 }
 
-XlsxParser::ColumnMap XlsxParser::detectLayout(const QString &filePath,
-                                                 const QString &sheetName)
+XlsxParser::ColumnMap XlsxParser::detectLayout(QXlsx::Document &xlsx,
+                                               const QString &sheetName)
 {
     ColumnMap cfg;
-    if (!QFile::exists(filePath))
-        return cfg;
-
-    Document xlsx(filePath);
     if (!xlsx.selectSheet(sheetName))
         return cfg;
 
@@ -574,23 +570,40 @@ QList<XlsxPointEx> XlsxParser::parseFlexible(const QString &filePath, bool isYX)
         keywords = QStringList() << "遥信表" << "遥信";
     else
         keywords = QStringList() << "遥测表" << "遥测";
-    return parseSheetFlexible(filePath, keywords);
+    if (!QFile::exists(filePath))
+        return {};
+    Document xlsx(filePath);
+    return parseSheetFlexible(xlsx, keywords);
 }
 
 QList<XlsxPointEx> XlsxParser::parseFlexibleControl(const QString &filePath)
 {
-    return parseSheetFlexible(filePath, QStringList() << "遥控表" << "遥控");
+    if (!QFile::exists(filePath))
+        return {};
+    Document xlsx(filePath);
+    return parseSheetFlexible(xlsx, QStringList() << "遥控表" << "遥控");
 }
 
-QList<XlsxPointEx> XlsxParser::parseSheetFlexible(const QString &filePath,
+bool XlsxParser::parseAll(const QString &filePath,
+                          QList<XlsxPointEx> *yxList,
+                          QList<XlsxPointEx> *ycList,
+                          QList<XlsxPointEx> *ykList)
+{
+    if (!QFile::exists(filePath))
+        return false;
+
+    // 只打开/解压一次工作簿，依次解析三张表，避免重复开销
+    Document xlsx(filePath);
+    if (yxList) *yxList = parseSheetFlexible(xlsx, {"遥信表", "遥信"});
+    if (ycList) *ycList = parseSheetFlexible(xlsx, {"遥测表", "遥测"});
+    if (ykList) *ykList = parseSheetFlexible(xlsx, {"遥控表", "遥控"});
+    return true;
+}
+
+QList<XlsxPointEx> XlsxParser::parseSheetFlexible(QXlsx::Document &xlsx,
                                                   const QStringList &keywords)
 {
     QList<XlsxPointEx> result;
-
-    if (!QFile::exists(filePath))
-        return result;
-
-    Document xlsx(filePath);
 
     // 1. 查找目标 Sheet
     QStringList sheetNames = xlsx.sheetNames();
@@ -602,7 +615,7 @@ QList<XlsxPointEx> XlsxParser::parseSheetFlexible(const QString &filePath,
         return result;
 
     // 2. 自动检测表结构
-    ColumnMap cfg = detectLayout(filePath, sheetName);
+    ColumnMap cfg = detectLayout(xlsx, sheetName);
     if (cfg.colId < 0 || cfg.colSignal < 0) {
         qDebug() << "[XlsxParser] 未能检测到有效列映射，sheet:" << sheetName;
         return result;

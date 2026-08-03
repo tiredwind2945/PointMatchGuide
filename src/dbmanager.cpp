@@ -450,6 +450,11 @@ QVector<PointMappingRecord> DBManager::loadPointMappings(int projectId)
     return m_mappingStore.loadPointMappings(projectId);
 }
 
+bool DBManager::hasPointMappings(int projectId)
+{
+    return m_mappingStore.hasPointMappings(projectId);
+}
+
 bool DBManager::updateMappingLinks(int mappingId, int scdPointId, int rcdPointId, int masterPointId)
 {
     return m_mappingStore.updateMappingLinks(mappingId, scdPointId, rcdPointId, masterPointId);
@@ -517,9 +522,10 @@ int DBManager::buildRcdToScdMapping(int projectId)
 
 int DBManager::buildRcdToScdMapping(int projectId,
                                     const QVector<ScdPointRecord> &scdPoints,
-                                    const QVector<RcdPointRecord> &rcdPoints)
+                                    const QVector<RcdPointRecord> &rcdPoints,
+                                    const std::function<void(int, int)> &progress)
 {
-    return m_mappingStore.buildRcdToScdMapping(projectId, scdPoints, rcdPoints);
+    return m_mappingStore.buildRcdToScdMapping(projectId, scdPoints, rcdPoints, progress);
 }
 
 int DBManager::buildMasterToRcdMapping(int projectId)
@@ -531,13 +537,22 @@ int DBManager::buildMasterToRcdMapping(int projectId)
 
 int DBManager::buildMasterToRcdMapping(int projectId,
                                        const QVector<MasterPointRecord> &masterPoints,
-                                       const QVector<RcdPointRecord> &rcdPoints)
+                                       const QVector<RcdPointRecord> &rcdPoints,
+                                       const std::function<void(int, int)> &progress)
 {
-    return m_mappingStore.buildMasterToRcdMapping(projectId, masterPoints, rcdPoints);
+    return m_mappingStore.buildMasterToRcdMapping(projectId, masterPoints, rcdPoints, progress);
 }
 
 int DBManager::buildControlMappings(int projectId)
 {
     return m_mappingStore.buildControlMappings(projectId,
                                                loadAllMasterPoints(), loadAllScdPoints());
+}
+
+int DBManager::buildControlMappings(int projectId,
+                                    const QVector<MasterPointRecord> &masterPoints,
+                                    const QVector<ScdPointRecord> &scdPoints,
+                                    const std::function<void(int, int)> &progress)
+{
+    return m_mappingStore.buildControlMappings(projectId, masterPoints, scdPoints, progress);
 }

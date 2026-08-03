@@ -27,8 +27,8 @@
 #include <QStandardPaths>
 #include <QRandomGenerator>
 #include <QFile>
+#include <QDir>
 #include <QDebug>
-#include <unistd.h>
 
 NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow *window)
     : ui(ui)
@@ -601,9 +601,78 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     if (QMessageBox::question(m_window, args.tag, msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
         return;
 
+#ifdef Q_OS_WIN
+    // ================= Windows：netsh 设置（需管理员权限）=================
+    {
+        QJsonObject obj;
+        obj["netcard"] = netcard;
+        obj["ip"]      = ip;
+        obj["mask"]    = mask;
+        obj["gateway"] = gw;
+        obj["osId"]    = "windows";
+        if (args.extraJson) args.extraJson(obj);
+
+        // 已以管理员身份运行：直接执行 netsh
+        if (WISCOM::NETWORK::isRoot()) {
+            QString err;
+            if (WISCOM::NETWORK::setNetConfig_Windows(netcard, ip, mask, gw, &err)) {
+                qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
+                       qUtf8Printable(ip));
+                QMessageBox::information(m_window, args.tag, "网络设置成功！");
+                args.onSuccess(netcard);
+                if (args.connectedFlag) *args.connectedFlag = false;
+                args.onStatusUpdate("网卡就绪");
+                if (args.onAfterSuccess) args.onAfterSuccess();
+            } else {
+                QMessageBox::critical(m_window, args.tag,
+                                      QString("网络设置失败！\n%1").arg(err));
+            }
+            return;
+        }
+
+        // 非管理员：写临时 JSON，经 UAC 提权重启自身执行（与 Linux pkexec 模式对应）
+        QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                          + "/" + args.tmpFilePrefix + "_"
+                          + QString::number(QRandomGenerator::global()->generate64(), 16)
+                          + ".json";
+        QFile f(tmpFile);
+        if (!f.open(QIODevice::WriteOnly)) {
+            QMessageBox::warning(m_window, args.tag, "无法写入临时配置文件！");
+            return;
+        }
+        f.write(QJsonDocument(obj).toJson());
+        f.close();
+
+        const QString appPath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+        const QString cmdLine = QString("\"%1\" \"%2\"").arg(args.pkexecArg, tmpFile);
+        const std::wstring appW = appPath.toStdWString();
+        const std::wstring cmdW = cmdLine.toStdWString();
+        HINSTANCE hr = ShellExecuteW(nullptr, L"runas", appW.c_str(), cmdW.c_str(),
+                                     nullptr, SW_HIDE);
+        if (reinterpret_cast<qintptr>(hr) <= 32) {
+            QFile::remove(tmpFile);
+            QMessageBox::warning(m_window, args.tag,
+                "无法请求管理员权限（UAC）。\n请以管理员身份运行本程序，或手动配置网卡后重试。");
+            return;
+        }
+        QMessageBox::information(m_window, args.tag,
+            "已请求管理员权限，请在 UAC 弹窗中点击「是」。\n"
+            "设置完成后可点击「测试连接」验证连通性。");
+
+        // UAC 提权进程无退出码回传：短暂延迟后自动检测网卡 IP 是否已生效
+        QTimer::singleShot(4000, this, [this, args, netcard, ip, mask]() {
+            const auto cur = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+            if (cur.valid && cur.ip == ip && cur.netmask == mask) {
+                QMessageBox::information(m_window, args.tag, "网卡 IP 已生效。");
+                args.onStatusUpdate("网卡就绪");
+            }
+        });
+        return;
+    }
+#else
     WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
 
-    if (geteuid() != 0) {
+    if (!WISCOM::NETWORK::isRoot()) {
         if (os.id != "kylin" && os.id != "kylin-v10" && os.id != "ubuntu" && os.id != "linx") {
             QMessageBox::warning(m_window, args.tag,
                 QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
@@ -695,6 +764,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     } else {
         QMessageBox::critical(m_window, args.tag, "网络设置失败！");
     }
+#endif
 }
 
 void NetworkConfigController::applyNetConfig104()
@@ -741,7 +811,7 @@ void NetworkConfigController::applyNetConfig61850()
                 "网卡 IP 已匹配，且无选中 IED IP，无需设置。");
             return;
         }
-        if (geteuid() == 0) {
+        if (WISCOM::NETWORK::isRoot()) {
             QString err;
             if (WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err))
                 QMessageBox::information(m_window, "61850设置网络",
@@ -768,6 +838,24 @@ void NetworkConfigController::applyNetConfig61850()
             f.close();
             QString appPath = QCoreApplication::applicationFilePath();
 
+#ifdef Q_OS_WIN
+            // Windows：UAC 提权执行 --apply-net-61850（同时设置 IP + 绑定 IED IP）
+            const QString winPath = QDir::toNativeSeparators(appPath);
+            const QString cmdLine = QString("\"--apply-net-61850\" \"%1\"").arg(tmpFile);
+            const std::wstring appW = winPath.toStdWString();
+            const std::wstring cmdW = cmdLine.toStdWString();
+            HINSTANCE hr = ShellExecuteW(nullptr, L"runas", appW.c_str(), cmdW.c_str(),
+                                         nullptr, SW_HIDE);
+            if (reinterpret_cast<qintptr>(hr) <= 32) {
+                QFile::remove(tmpFile);
+                QMessageBox::warning(m_window, "61850设置网络",
+                    "无法请求管理员权限（UAC）。\n请以管理员身份运行本程序后重试。");
+            } else {
+                QMessageBox::information(m_window, "61850设置网络",
+                    QString("已请求管理员权限绑定 %1 个 IED IP，请在 UAC 弹窗中点击「是」。")
+                        .arg(iedIPs.size()));
+            }
+#else
             // 异步等待 pkexec 结束：通过退出码感知绑定成功/失败，并清理临时文件
             auto *proc = new QProcess(this);
             connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
@@ -793,6 +881,7 @@ void NetworkConfigController::applyNetConfig61850()
             proc->start("pkexec", {appPath, "--apply-net-61850", tmpFile});
             QMessageBox::information(m_window, "61850设置网络",
                 QString("网卡 IP 已匹配，即将绑定 %1 个 IED IP，请在认证窗口输入密码。").arg(iedIPs.size()));
+#endif
         }
         return;
     }

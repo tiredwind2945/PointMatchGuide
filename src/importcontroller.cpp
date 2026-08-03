@@ -73,7 +73,7 @@ void ImportController::init()
         m_window->setExcelFile(copiedFile);
         ui->lbl_isimport_excel->setText("当前已导入");
         ui->lbl_isimport_excel->setToolTip(copiedFile);
-        // 解析 Excel 写入 master_point 表，并建立与 RCD 的映射
+        // 解析 Excel 写入 master_point 表，并建立与 RCD 的映射（带进度框，避免界面卡顿）
         if (!m_window->projectDir().isEmpty()) {
             if (m_window->projectId() <= 0) {
                 QSettings info(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
@@ -81,52 +81,10 @@ void ImportController::init()
                     info.value("Info/name").toString(),
                     info.value("Info/stationName").toString()));
             }
-            XlsxParser parser;
-            auto yxList = parser.parseFlexible(copiedFile, true);
-            auto ycList = parser.parseFlexible(copiedFile, false);
-            auto ykList = parser.parseFlexibleControl(copiedFile);
-
-            // 先清空旧主站点数据（保留已有的 RCD→SCD 映射）
-            DBManager::instance().deleteMasterPoints(m_window->projectId());
-
-            int saved = 0;
-            for (const auto &p : yxList) {
-                int id = DBManager::instance().saveMasterPoint(
-                    m_window->projectId(), p.id, p.signalName, p.signalName, 1, p.id, 0);
-                if (id > 0) saved++;
-            }
-            for (const auto &p : ycList) {
-                int id = DBManager::instance().saveMasterPoint(
-                    m_window->projectId(), p.id, p.signalName, p.signalName, 2, p.id, 0, p.ratio);
-                if (id > 0) saved++;
-            }
-            for (const auto &p : ykList) {
-                int id = DBManager::instance().saveMasterPoint(
-                    m_window->projectId(), p.id, p.signalName, p.signalName, 3, p.id, 0);
-                if (id > 0) saved++;
-            }
-            qDebug() << "Master points saved:" << saved;
-
-            // 对比前几个 IOA 和 RCD pointNo
-            auto rcdAll = DBManager::instance().loadAllRcdPoints();
-            auto masterAll = DBManager::instance().loadMasterPoints(m_window->projectId());
-            QStringList ioaSample, rcdSample;
-            for (int i = 0; i < 5 && i < masterAll.size(); ++i)
-                ioaSample << QString::number(masterAll[i].ioa);
-            for (int i = 0; i < 5 && i < rcdAll.size(); ++i)
-                rcdSample << QString::number(rcdAll[i].pointNo);
-            qDebug() << "IOA sample:" << ioaSample
-                     << "RCD pointNo sample:" << rcdSample;
-
-            int mapped = DBManager::instance().buildMasterToRcdMapping(m_window->projectId());
-            qDebug() << "Master→RCD auto mapping:" << mapped;
-
-            // 遥控/遥调点没有 RCD 环节，按名称与 SCD 遥控点建立直连映射
-            int mappedCtrl = DBManager::instance().buildControlMappings(m_window->projectId());
-            qDebug() << "Master→SCD control mapping:" << mappedCtrl;
+            const bool ok = runExcelImport(copiedFile);
+            ui->lbl_isimport_excel->setText(ok ? "当前已导入" : "未导入EXCEL文件");
+            ui->lbl_isimport_excel->setToolTip(ok ? copiedFile : "");
         }
-        QMessageBox::information(m_window, "提示", "EXCEL文件导入成功！");
-        emit dataImported();
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
@@ -317,7 +275,8 @@ void ImportController::init()
         }
         m_window->setRcdFile(copiedFile);
 
-        // 解析 RCD 文件，写入 rcd_point 表
+        // 解析 RCD 文件，写入 rcd_point 表（带进度框，避免界面卡顿）
+        bool importOk = true;
         if (!m_window->projectDir().isEmpty()) {
             if (m_window->projectId() <= 0) {
                 QSettings info(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
@@ -325,63 +284,11 @@ void ImportController::init()
                     info.value("Info/name").toString(),
                     info.value("Info/stationName").toString()));
             }
-            qDebug() << "Saving RCD points to database... projectId=" << m_window->projectId();
-            RcdParser rcdParser;
-            if (rcdParser.parse(copiedFile)) {
-                // 先清空旧 RCD 数据和映射
-                DBManager::instance().deletePointMappings(m_window->projectId());
-                DBManager::instance().deleteRcdPoints(m_window->projectId());
-
-                int saved = 0;
-                // 遥信 (type=1)
-                for (const YXInfo &yx : rcdParser.yxList()) {
-                    int id = DBManager::instance().saveRcdPoint(
-                        m_window->projectId(),
-                        yx.yxNo, 1,
-                        yx.des, yx.des, yx.alias,
-                        yx.reference, yx.negative.toInt(),
-                        yx.timeTag, yx.priv);
-                    if (id > 0) saved++;
-                }
-                // 遥测 (type=2)
-                for (const YCInfo &yc : rcdParser.ycList()) {
-                    int id = DBManager::instance().saveRcdPoint(
-                        m_window->projectId(),
-                        yc.ycNo, 2,
-                        yc.des, yc.des, yc.alias,
-                        yc.reference, 0,
-                        yc.timeTag, yc.priv);
-                    if (id > 0) saved++;
-                }
-                qDebug() << "RCD points saved:" << saved;
-
-                // 自动建立 RCD → SCD 映射
-                int mapped = DBManager::instance().buildRcdToScdMapping(m_window->projectId());
-                qDebug() << "RCD→SCD auto mapping:" << mapped;
-
-                // 重建 Master→RCD 映射：deletePointMappings 已清掉 Excel 导入建立的映射，
-                // 必须在会话内立即重建，否则主站↔RCD 关联丢失直到重开工程
-                {
-                    const auto rcdSaved = DBManager::instance().loadAllRcdPoints();
-                    auto masterAll = DBManager::instance().loadAllMasterPoints();
-                    QVector<MasterPointRecord> projectMaster;
-                    for (const auto &mp : masterAll) {
-                        if (mp.projectId == m_window->projectId())
-                            projectMaster.append(mp);
-                    }
-                    if (!projectMaster.isEmpty() && !rcdSaved.isEmpty()) {
-                        int mappedMaster = DBManager::instance().buildMasterToRcdMapping(
-                            m_window->projectId(), projectMaster, rcdSaved);
-                        qDebug() << "Master→RCD auto mapping:" << mappedMaster;
-                    }
-                }
-            }
+            importOk = runRcdImport(copiedFile);
         }
 
-        ui->lbl_isimport_rcd->setText("当前已导入");
-        ui->lbl_isimport_rcd->setToolTip(copiedFile);
-        QMessageBox::information(m_window, "提示", "RCD文件导入成功！");
-        emit dataImported();
+        ui->lbl_isimport_rcd->setText(importOk ? "当前已导入" : "未导入RCD文件");
+        ui->lbl_isimport_rcd->setToolTip(importOk ? copiedFile : "");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
@@ -693,4 +600,243 @@ void ImportController::cleanupScdImport()
     m_importedManufacturers.clear();
     m_parsedIedData.clear();
     m_importedValidationItems.clear();
+}
+
+// ====================================================================
+// RCD / 主站点表导入（带进度框，分阶段刷新界面，避免导入期间整个工具卡顿）
+// ====================================================================
+
+bool ImportController::runRcdImport(const QString &copiedFile)
+{
+    if (m_rcdImportInProgress)
+        return false;
+    m_rcdImportInProgress = true;
+
+    const int projectId = m_window->projectId();
+    if (projectId <= 0) {
+        m_rcdImportInProgress = false;
+        QMessageBox::warning(m_window, "RCD导入", "工程未打开或工程 ID 无效，无法导入。");
+        return false;
+    }
+
+    // 进度框（无取消按钮；主窗口被模态遮挡，事件循环由 processEvents 手动刷新）
+    QProgressDialog progress("正在解析 RCD 文件...", QString(), 0, 0, m_window);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setCancelButton(nullptr);
+    progress.setMinimumDuration(0);
+    progress.show();
+    QApplication::processEvents();
+
+    auto &db = DBManager::instance();
+
+    // 1. 解析
+    RcdParser rcdParser;
+    if (!rcdParser.parse(copiedFile)) {
+        progress.close();
+        m_rcdImportInProgress = false;
+        QMessageBox::warning(m_window, "RCD导入",
+            "RCD 文件解析失败，数据未入库。\n可到「静态校验」页查看详细错误。");
+        return false;
+    }
+
+    // 2. 写库：清空旧数据 + 批量插入（显式事务，避免逐条提交导致卡顿）
+    const int totalPoints = rcdParser.yxList().size() + rcdParser.ycList().size();
+    progress.setMaximum(qMax(totalPoints, 1));
+    progress.setValue(0);
+    progress.setLabelText(QString("正在保存 RCD 点表（共 %1 点）...").arg(totalPoints));
+    QApplication::processEvents();
+
+    int saved = 0;
+    const auto tick = [&]() {
+        if ((++saved % 200) == 0 || saved == totalPoints) {
+            progress.setValue(saved);
+            QApplication::processEvents();
+        }
+    };
+
+    QSqlDatabase::database("project_conn").transaction();
+    db.deletePointMappings(projectId);
+    db.deleteRcdPoints(projectId);
+    for (const YXInfo &yx : rcdParser.yxList()) {
+        db.saveRcdPoint(projectId, yx.yxNo, 1, yx.des, yx.des, yx.alias,
+                        yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv);
+        tick();
+    }
+    for (const YCInfo &yc : rcdParser.ycList()) {
+        db.saveRcdPoint(projectId, yc.ycNo, 2, yc.des, yc.des, yc.alias,
+                        yc.reference, 0, yc.timeTag, yc.priv);
+        tick();
+    }
+    QSqlDatabase::database("project_conn").commit();
+
+    // 3. 重建映射（带进度回调，名称匹配等重活也能刷新界面）
+    const auto progressCb = [&](int done, int total) {
+        if (total <= 0) return;
+        progress.setValue(done);
+        if ((done % 200) == 0 || done == total)
+            QApplication::processEvents();
+    };
+
+    const auto scdPoints = db.loadAllScdPoints();
+    const auto rcdSaved  = db.loadAllRcdPoints();
+    int mapped = 0;
+    if (!rcdSaved.isEmpty() && !scdPoints.isEmpty()) {
+        progress.setLabelText("正在重建 RCD→SCD 映射...");
+        progress.setMaximum(rcdSaved.size());
+        progress.setValue(0);
+        QApplication::processEvents();
+        QSqlDatabase::database("project_conn").transaction();
+        mapped = db.buildRcdToScdMapping(projectId, scdPoints, rcdSaved, progressCb);
+        QSqlDatabase::database("project_conn").commit();
+    }
+
+    // 重建 Master→RCD：deletePointMappings 已清掉 Excel 导入建立的映射，
+    // 必须在会话内立即重建，否则主站↔RCD 关联丢失直到重开工程
+    const auto masterAll = db.loadAllMasterPoints();
+    QVector<MasterPointRecord> projectMaster;
+    for (const auto &mp : masterAll)
+        if (mp.projectId == projectId)
+            projectMaster.append(mp);
+    if (!projectMaster.isEmpty() && !rcdSaved.isEmpty()) {
+        progress.setLabelText("正在重建 主站→RCD 映射...");
+        progress.setMaximum(projectMaster.size());
+        progress.setValue(0);
+        QApplication::processEvents();
+        QSqlDatabase::database("project_conn").transaction();
+        db.buildMasterToRcdMapping(projectId, projectMaster, rcdSaved, progressCb);
+        QSqlDatabase::database("project_conn").commit();
+    }
+
+    // 遥控/遥调直连映射：deletePointMappings 同样清掉了主站↔SCD 遥控点映射，须一并重建
+    const auto scdAll = db.loadAllScdPoints();
+    if (!projectMaster.isEmpty() && !scdAll.isEmpty()) {
+        progress.setLabelText("正在匹配遥控/遥调点（名称相似度）...");
+        progress.setMaximum(projectMaster.size());
+        progress.setValue(0);
+        QApplication::processEvents();
+        QSqlDatabase::database("project_conn").transaction();
+        db.buildControlMappings(projectId, projectMaster, scdAll, progressCb);
+        QSqlDatabase::database("project_conn").commit();
+    }
+
+    qDebug() << "RCD import done: saved=" << saved << "mapped=" << mapped;
+    progress.close();
+    m_rcdImportInProgress = false;
+
+    QMessageBox::information(m_window, "提示", "RCD文件导入成功！");
+    emit dataImported();
+    return true;
+}
+
+bool ImportController::runExcelImport(const QString &copiedFile)
+{
+    if (m_excelImportInProgress)
+        return false;
+    m_excelImportInProgress = true;
+
+    const int projectId = m_window->projectId();
+    if (projectId <= 0) {
+        m_excelImportInProgress = false;
+        QMessageBox::warning(m_window, "主站点表导入", "工程未打开或工程 ID 无效，无法导入。");
+        return false;
+    }
+
+    QProgressDialog progress("正在解析主站点表...", QString(), 0, 0, m_window);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setCancelButton(nullptr);
+    progress.setMinimumDuration(0);
+    progress.show();
+    QApplication::processEvents();
+
+    auto &db = DBManager::instance();
+
+    // 1. 解析（一次打开工作簿，依次解析遥信/遥测/遥控三张表，避免重复解压）
+    QList<XlsxPointEx> yxList, ycList, ykList;
+    progress.setLabelText("正在解析遥信/遥测/遥控表...");
+    QApplication::processEvents();
+    if (!XlsxParser::parseAll(copiedFile, &yxList, &ycList, &ykList)) {
+        progress.close();
+        m_excelImportInProgress = false;
+        QMessageBox::warning(m_window, "主站点表导入",
+            "文件无法打开或不是有效的 Excel 文件。");
+        return false;
+    }
+    if (yxList.isEmpty() && ycList.isEmpty() && ykList.isEmpty()) {
+        progress.close();
+        m_excelImportInProgress = false;
+        QMessageBox::warning(m_window, "主站点表导入",
+            "未从文件中解析到有效的遥信/遥测/遥控数据。\n请检查 Sheet 名称与表头格式。");
+        return false;
+    }
+
+    // 2. 写库：先清空旧主站点数据（保留 RCD→SCD 映射），批量插入用事务
+    const int totalPoints = yxList.size() + ycList.size() + ykList.size();
+    progress.setMaximum(qMax(totalPoints, 1));
+    progress.setValue(0);
+    progress.setLabelText(QString("正在保存主站点表（共 %1 点）...").arg(totalPoints));
+    QApplication::processEvents();
+
+    int saved = 0;
+    const auto tick = [&]() {
+        if ((++saved % 200) == 0 || saved == totalPoints) {
+            progress.setValue(saved);
+            QApplication::processEvents();
+        }
+    };
+
+    QSqlDatabase::database("project_conn").transaction();
+    db.deleteMasterPoints(projectId);
+    for (const auto &p : yxList) {
+        db.saveMasterPoint(projectId, p.id, p.signalName, p.signalName, 1, p.id, 0);
+        tick();
+    }
+    for (const auto &p : ycList) {
+        db.saveMasterPoint(projectId, p.id, p.signalName, p.signalName, 2, p.id, 0, p.ratio);
+        tick();
+    }
+    for (const auto &p : ykList) {
+        db.saveMasterPoint(projectId, p.id, p.signalName, p.signalName, 3, p.id, 0);
+        tick();
+    }
+    QSqlDatabase::database("project_conn").commit();
+
+    // 3. 重建映射（带进度回调）
+    const auto progressCb = [&](int done, int total) {
+        if (total <= 0) return;
+        progress.setValue(done);
+        if ((done % 200) == 0 || done == total)
+            QApplication::processEvents();
+    };
+
+    const auto rcdAll    = db.loadAllRcdPoints();
+    const auto masterAll = db.loadMasterPoints(projectId);
+    if (!masterAll.isEmpty() && !rcdAll.isEmpty()) {
+        progress.setLabelText("正在重建 主站→RCD 映射...");
+        progress.setMaximum(masterAll.size());
+        progress.setValue(0);
+        QApplication::processEvents();
+        QSqlDatabase::database("project_conn").transaction();
+        db.buildMasterToRcdMapping(projectId, masterAll, rcdAll, progressCb);
+        QSqlDatabase::database("project_conn").commit();
+    }
+
+    // 遥控/遥调点没有 RCD 环节，按名称与 SCD 遥控点建立直连映射
+    const auto scdAll = db.loadAllScdPoints();
+    if (!masterAll.isEmpty() && !scdAll.isEmpty()) {
+        progress.setLabelText("正在匹配遥控/遥调点（名称相似度）...");
+        progress.setMaximum(masterAll.size());
+        progress.setValue(0);
+        QApplication::processEvents();
+        QSqlDatabase::database("project_conn").transaction();
+        db.buildControlMappings(projectId, masterAll, scdAll, progressCb);
+        QSqlDatabase::database("project_conn").commit();
+    }
+
+    qDebug() << "Excel import done: saved=" << saved;
+    progress.close();
+    m_excelImportInProgress = false;
+
+    QMessageBox::information(m_window, "提示", "EXCEL文件导入成功！");
+    emit dataImported();
+    return true;
 }

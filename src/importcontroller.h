@@ -49,6 +49,14 @@ private:
                              const QString &filePath,
                              QProgressDialog *progress, QThread *thread);
 
+    /// RCD 导入主流程（解析 + 写库 + 重建映射，带进度框；运行于 UI 线程但分阶段刷新界面）
+    /// @return true 表示解析并入库成功
+    bool runRcdImport(const QString &copiedFile);
+
+    /// 主站点表导入主流程（解析 + 写库 + 重建映射，带进度框）
+    /// @return true 表示解析并入库成功
+    bool runExcelImport(const QString &copiedFile);
+
     Ui::MainWindow *ui;
     MainWindow *m_window;
 
@@ -59,4 +67,6 @@ private:
     QVector<IEDInfo> m_parsedIedData;
     QVector<ScdValidationItem> m_importedValidationItems;
     bool m_scdImportInProgress = false;
+    bool m_rcdImportInProgress = false;
+    bool m_excelImportInProgress = false;
 };

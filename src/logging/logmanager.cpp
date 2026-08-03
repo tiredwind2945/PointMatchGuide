@@ -13,6 +13,7 @@ namespace {
 LogManager *g_logger = nullptr;   // 全局 handler 的注册目标（实例归 MainWindow 所有，非单例）
 QMutex g_mutex;                   // 消息处理器多线程安全
 constexpr qint64 kMaxLogBytes = 20 * 1024 * 1024;   // 单文件 20MB 轮转
+constexpr int kRecentLogLimit = 2000;               // 会话内日志缓冲上限
 
 int levelOf(QtMsgType type)
 {
@@ -146,10 +147,24 @@ void LogManager::handleMessage(QtMsgType type, const QString &category, const QS
                        + QString::fromLatin1(levelNameOf(type)) + " "
                        + category + " " + msg;
     writeSystemLog(level, category, line);
+
+    // 写入会话内缓冲（此处已处于 g_mutex 保护下），供日志窗口回填历史
+    if (m_recent.size() >= kRecentLogLimit)
+        m_recent.remove(0);
+    m_recent.append({now, level, category, msg});
+
     emit messageLogged(now, level, category, msg);
 
     if (type == QtFatalMsg)
         std::abort();
+}
+
+QVector<LogManager::LogEntry> LogManager::recentMessages(int maxCount) const
+{
+    QMutexLocker locker(&g_mutex);
+    if (maxCount <= 0 || m_recent.size() <= maxCount)
+        return m_recent;
+    return m_recent.mid(m_recent.size() - maxCount);
 }
 
 void LogManager::writeSystemLog(int level, const QString &category, const QString &line)

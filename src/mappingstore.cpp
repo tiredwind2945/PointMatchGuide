@@ -144,6 +144,13 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
     return result;
 }
 
+bool MappingStore::hasPointMappings(int projectId)
+{
+    QSqlQuery query(m_db);
+    query.prepare("SELECT 1 FROM point_mapping WHERE project_id = ? LIMIT 1");
+    query.addBindValue(projectId);
+    return query.exec() && query.next();
+}
 
 bool MappingStore::updateMappingCheckStatus(int mappingId, const QString &status)
 {
@@ -236,7 +243,8 @@ void MappingStore::deletePointMappings(int /*projectId*/)
 
 int MappingStore::buildRcdToScdMapping(int projectId,
                                      const QVector<ScdPointRecord> &scdPoints,
-                                     const QVector<RcdPointRecord> &rcdPoints)
+                                     const QVector<RcdPointRecord> &rcdPoints,
+                                     const std::function<void(int, int)> &progress)
 {
     // 建立 SCD reference → id 索引
     QMap<QString, int> scdRefMap;
@@ -244,7 +252,9 @@ int MappingStore::buildRcdToScdMapping(int projectId,
         scdRefMap[sp.reference] = sp.id;
 
     int count = 0;
-    for (const auto &rp : rcdPoints) {
+    const int total = rcdPoints.size();
+    for (int i = 0; i < total; ++i) {
+        const auto &rp = rcdPoints.at(i);
         if (rp.reference.isEmpty()) continue;
 
         int scdId = 0;
@@ -292,13 +302,15 @@ int MappingStore::buildRcdToScdMapping(int projectId,
             int mid = savePointMapping(projectId, scdId, rp.id, 0, 0, 1.0, "AUTO");
             if (mid > 0) count++;
         }
+        if (progress) progress(i + 1, total);
     }
     return count;
 }
 
 int MappingStore::buildMasterToRcdMapping(int projectId,
                                         const QVector<MasterPointRecord> &masterPoints,
-                                        const QVector<RcdPointRecord> &rcdPoints)
+                                        const QVector<RcdPointRecord> &rcdPoints,
+                                        const std::function<void(int, int)> &progress)
 {
     // 建立 RCD point_no → id 索引
     QMap<int, int> rcdNoMap;
@@ -306,7 +318,9 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
         rcdNoMap[rp.pointNo] = rp.id;
 
     int count = 0;
-    for (const auto &mp : masterPoints) {
+    const int total = masterPoints.size();
+    for (int i = 0; i < total; ++i) {
+        const auto &mp = masterPoints.at(i);
         int rcdId = rcdNoMap.value(mp.ioa, 0);
         if (rcdId == 0) continue;
 
@@ -329,13 +343,15 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
             int mid = savePointMapping(projectId, 0, rcdId, mp.id, 0, 0.0, "AUTO");
             if (mid > 0) count++;
         }
+        if (progress) progress(i + 1, total);
     }
     return count;
 }
 
 int MappingStore::buildControlMappings(int projectId,
                                        const QVector<MasterPointRecord> &masterPoints,
-                                       const QVector<ScdPointRecord> &scdPoints)
+                                       const QVector<ScdPointRecord> &scdPoints,
+                                       const std::function<void(int, int)> &progress)
 {
     // 名称匹配依赖电力词典（幂等，重复加载无副作用）
     PowerDictManager::instance().loadFromResources();
@@ -350,7 +366,9 @@ int MappingStore::buildControlMappings(int projectId,
         return 0;
 
     int count = 0;
-    for (const auto &mp : masterPoints) {
+    const int total = masterPoints.size();
+    for (int i = 0; i < total; ++i) {
+        const auto &mp = masterPoints.at(i);
         if (mp.projectId != projectId) continue;
         if (mp.pointType != 3 && mp.pointType != 4) continue;
         if (mp.name.isEmpty() && mp.description.isEmpty()) continue;
@@ -379,6 +397,7 @@ int MappingStore::buildControlMappings(int projectId,
 
         const int mid = savePointMapping(projectId, bestScd, 0, mp.id, 0, bestScore, "AUTO");
         if (mid > 0) count++;
+        if (progress) progress(i + 1, total);
     }
     return count;
 }

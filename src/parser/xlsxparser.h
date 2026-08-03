@@ -14,6 +14,7 @@
 #include <QVariantMap>
 
 class QTableWidget;
+namespace QXlsx { class Document; }
 
 /// 基础点信息（向后兼容）
 struct XlsxPoint
@@ -72,6 +73,13 @@ public:
     /// 自动检测表结构并解析遥控表（"遥控表/遥控" sheet，点号=序号）
     QList<XlsxPointEx> parseFlexibleControl(const QString &filePath);
 
+    /// 一次性打开工作簿解析 遥信/遥测/遥控 三张表
+    /// （避免对同一 xlsx 重复解压解析，主站点表导入使用）
+    static bool parseAll(const QString &filePath,
+                         QList<XlsxPointEx> *yxList,
+                         QList<XlsxPointEx> *ycList,
+                         QList<XlsxPointEx> *ykList);
+
 private:
     /// 列映射配置
     struct ColumnMap {
@@ -86,13 +94,13 @@ private:
     };
 
     /// 检测表结构
-    static ColumnMap detectLayout(const QString &filePath, const QString &sheetName);
+    static ColumnMap detectLayout(QXlsx::Document &xlsx, const QString &sheetName);
 
     /// 按关键词查找 Sheet（模糊匹配）
     static QString findSheetByKeyword(const QStringList &sheetNames,
                                       const QStringList &keywords);
 
     /// 按关键词匹配 Sheet 并灵活解析（遥信/遥测/遥控共用主体）
-    static QList<XlsxPointEx> parseSheetFlexible(const QString &filePath,
+    static QList<XlsxPointEx> parseSheetFlexible(QXlsx::Document &xlsx,
                                                  const QStringList &keywords);
 };
