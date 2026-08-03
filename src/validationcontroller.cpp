@@ -37,6 +37,8 @@
 #include <QLabel>
 #include <QDebug>
 #include <QTimer>
+#include <QProgressDialog>
+#include <QCoreApplication>
 
 ValidationController::ValidationController(Ui::MainWindow *ui, MainWindow *window)
     : ui(ui)
@@ -446,7 +448,7 @@ void ValidationController::updateCoherenceStats()
     int total = 0, checkedCount = 0, passCount = 0, failCount = 0;
     int syntheticCount = 0, manualCount = 0;
     int suspectCount = 0, diffCount = 0;
-    int typePass[5] = {0}, typeFail[5] = {0}, typeSynthetic[5] = {0};
+    int typePass[5] = {0}, typeFail[5] = {0};
     int failNoScd = 0, failName = 0, failRef = 0, failType = 0, failOther = 0;
     int yxCount = 0, ycCount = 0;
 
@@ -472,7 +474,6 @@ void ValidationController::updateCoherenceStats()
             if (type >= 1 && type <= 4) typePass[type]++;
         } else if (role == "synthetic") {
             syntheticCount++;
-            if (type >= 1 && type <= 4) typeSynthetic[type]++;
         } else if (role == "manual") {
             manualCount++;   // 人工确认：不计入自动通过率/失败
         } else if (role == "diff" || role == "suspect") {
@@ -506,12 +507,12 @@ void ValidationController::updateCoherenceStats()
     QStringList typeRates;
     for (int t = 1; t <= 4; ++t) {
         const int denom = typePass[t] + typeFail[t];
-        const int all = denom + typeSynthetic[t];
         const QString rateText = denom > 0
             ? QString("%1%").arg(100.0 * typePass[t] / denom, 0, 'f', 1) : "—";
+        // 括号内 = 通过/已检（与百分比口径一致；合成点另行列示）
         typeRates << QString("%1 %2（%3/%4）")
                          .arg(typeNames[t], rateText)
-                         .arg(typePass[t]).arg(all);
+                         .arg(typePass[t]).arg(denom);
     }
     if (ui->lbl_ci_rate_types)
         ui->lbl_ci_rate_types->setText(typeRates.join("　　"));
@@ -570,6 +571,13 @@ void ValidationController::runCoherenceCheck()
 
     int passCount = 0, failCount = 0, syntheticCount = 0, manualCount = 0;
 
+    // 大数据量校验进度反馈（点表上万行时名称匹配较耗时，避免界面无响应）
+    QProgressDialog progress(QStringLiteral("正在执行一致性校验..."), QString(),
+                             0, ui->tbw_dataverify->rowCount(), m_window);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(300);
+    progress.setValue(0);
+
     if (m_window->projectId() <= 0) {
         updateCoherenceStats();
         QMessageBox::warning(m_window, "错误", "工程未打开");
@@ -577,6 +585,10 @@ void ValidationController::runCoherenceCheck()
     }
 
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+        if (row % 50 == 0) {
+            progress.setValue(row);
+            QCoreApplication::processEvents();
+        }
         // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名
         //          5=RCD Reference  6=SCD Reference  7=IED名称  8=校验结果
         // 本页"人工确认"过的映射（manual_confirmed）直接判定为已确认，跳过自动规则；
@@ -666,8 +678,14 @@ void ValidationController::runCoherenceCheck()
         }
 
         // 7. 主站名称与 RCD 名称相似度
+        // RCD 描述常带装置前缀（"装置名_NULL_信号名"），先剥离前缀再比，
+        // 否则前缀噪音会显著拉低相似度
+        QString rcdNameForMatch = rcdName;
+        const int nullPos = rcdNameForMatch.indexOf("_NULL_");
+        if (nullPos >= 0)
+            rcdNameForMatch = rcdNameForMatch.mid(nullPos + 6);
         if (!masterName.isEmpty() && !rcdName.isEmpty()) {
-            double score = PowerPointEnginePro::match(masterName, rcdName);
+            double score = PowerPointEnginePro::match(masterName, rcdNameForMatch);
             if (score < 0.2) {
                 errors << QString("名称不匹配(%1%)").arg(score * 100, 0, 'f', 0);
             }
@@ -701,6 +719,7 @@ void ValidationController::runCoherenceCheck()
         }
     }
 
+    progress.setValue(ui->tbw_dataverify->rowCount());
     ui->tbw_dataverify->resizeColumnsToContents();
     updateCoherenceStats();
     // 一致性校验结果入库（供总览追溯最近校验时间）
@@ -758,6 +777,7 @@ void ValidationController::onDataVerifyContextMenu(const QPoint &pos)
         clearRowManualMatch(row);
     } else if (chosen == actManage) {
         MappingManagerDialog dlg(m_window);
+        dlg.locateMapping(mappingId);
         dlg.exec();
     }
 }
