@@ -252,12 +252,6 @@ void ValidationController::init()
     connect(ui->rdo_yc_page2, &QRadioButton::toggled, this, [=](bool checked){
         if(checked) applyCoherenceFilter();
     });
-    connect(ui->rdo_yk_page2, &QRadioButton::toggled, this, [=](bool checked){
-        if(checked) applyCoherenceFilter();
-    });
-    connect(ui->rdo_yt_page2, &QRadioButton::toggled, this, [=](bool checked){
-        if(checked) applyCoherenceFilter();
-    });
     connect(ui->le_filter_coherence, &QLineEdit::textChanged, this, [=](const QString &) {
         applyCoherenceFilter();
     });
@@ -395,8 +389,6 @@ void ValidationController::applyCoherenceFilter()
                              ? ui->tbw_dataverify->item(row, 2)->text() : QString();
         if (ui->rdo_yx_page2->isChecked() && type != "遥信") show = false;
         if (ui->rdo_yc_page2->isChecked() && type != "遥测") show = false;
-        if (ui->rdo_yk_page2->isChecked() && type != "遥控") show = false;
-        if (ui->rdo_yt_page2->isChecked() && type != "遥调") show = false;
         if (show && !keyword.isEmpty()) {
             bool kwMatch = false;
             for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
