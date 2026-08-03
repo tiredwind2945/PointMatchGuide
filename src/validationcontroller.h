@@ -65,6 +65,9 @@ private:
     /// 取消人工确认，恢复 AUTO 状态并重跑校验
     void clearRowManualMatch(int row);
 
+    /// 弹出该行 RCD Reference 的解析详情（单击延迟触发，双击优先定位映射）
+    void showReferenceDetail(int row);
+
     /// 从数据库组装 IED 列表（含 AccessPoint 与点位）
     QVector<IEDInfo> loadIedList();
 
@@ -79,4 +82,5 @@ private:
     int m_coherenceFailCount = 0;
     int m_coherenceSuspectCount = 0;
     int m_coherenceDiffCount = 0;
+    int m_detailRow = -1;   // 单击详情延迟触发的待显示行（双击时取消）
 };

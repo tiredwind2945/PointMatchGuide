@@ -14,6 +14,7 @@
 #include "validate/validator_manager.h"
 #include "logging/logcategories.h"
 #include "filediffdialog.h"
+#include "refmatcher.h"
 
 #include <QMessageBox>
 #include <QSettings>
@@ -35,6 +36,7 @@
 #include <QRadioButton>
 #include <QLabel>
 #include <QDebug>
+#include <QTimer>
 
 ValidationController::ValidationController(Ui::MainWindow *ui, MainWindow *window)
     : ui(ui)
@@ -270,55 +272,73 @@ void ValidationController::init()
         applyCoherenceFilter();
     });
 
-    // 单击行显示 Reference 详情
-    connect(ui->tbw_dataverify, &QTableWidget::cellClicked, this, [=](int row, int) {
-        auto *refItem = ui->tbw_dataverify->item(row, 5);
-        if (!refItem) return;
-        QString ref = refItem->text().trimmed();
-        if (ref.isEmpty()) return;
-
-        QString iedName, ldInst, lnClass, fc, doName, daName;
-
-        int slash1 = ref.indexOf('/');
-        if (slash1 > 0) {
-            iedName = ref.left(slash1);
-            QString rest = ref.mid(slash1 + 1);
-
-            int slash2 = rest.indexOf('/');
-            int dollar  = rest.indexOf('$');
-
-            if (slash2 > 0 && (dollar < 0 || slash2 < dollar)) {
-                ldInst = rest.left(slash2);
-                rest = rest.mid(slash2 + 1);
-            } else if (dollar > 0) {
-                ldInst = rest.left(dollar);
-                rest = rest.mid(dollar);
+    // 单击（延迟）显示 Reference 详情；双击定位到映射管理，避免两个弹窗同时弹出
+    connect(ui->tbw_dataverify, &QTableWidget::cellClicked, this, [this](int row, int) {
+        m_detailRow = row;
+        QTimer::singleShot(250, this, [this]() {
+            if (m_detailRow >= 0) {
+                const int r = m_detailRow;
+                m_detailRow = -1;
+                showReferenceDetail(r);
             }
-
-            QStringList parts = rest.split('$', Qt::SkipEmptyParts);
-            if (parts.size() >= 1) {
-                static const QStringList fcKeys = {"ST","MX","CO","SP","SG","SE","RP","BR","LG"};
-                if (lnClass.isEmpty() && !fcKeys.contains(parts[0])) {
-                    lnClass = parts[0];
-                    parts.removeFirst();
-                }
-                if (parts.size() >= 1) fc = parts[0];
-                if (parts.size() >= 2) doName = parts[1];
-                if (parts.size() >= 3) daName = parts[2];
-            }
-        }
-
-        QString detail;
-        detail += QString("Reference:\n%1\n\n").arg(ref);
-        if (!iedName.isEmpty())  detail += QString("IED:\n%1\n\n").arg(iedName);
-        if (!ldInst.isEmpty())   detail += QString("LDevice:\n%1\n\n").arg(ldInst);
-        if (!lnClass.isEmpty())  detail += QString("LN:\n%1\n\n").arg(lnClass);
-        if (!fc.isEmpty())       detail += QString("FC:\n%1\n\n").arg(fc);
-        if (!doName.isEmpty())   detail += QString("DO:\n%1\n\n").arg(doName);
-        if (!daName.isEmpty())   detail += QString("DA:\n%1").arg(daName);
-
-        QMessageBox::information(m_window, "点位详情", detail);
+        });
     });
+    connect(ui->tbw_dataverify, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        m_detailRow = -1;   // 取消单击延迟详情
+        auto *noItem = ui->tbw_dataverify->item(row, 0);
+        const int mappingId = noItem ? noItem->data(Qt::UserRole).toInt() : 0;
+        MappingManagerDialog dlg(m_window);
+        if (mappingId > 0)
+            dlg.locateMapping(mappingId);
+        dlg.exec();
+    });
+}
+
+void ValidationController::showReferenceDetail(int row)
+{
+    auto *refItem = ui->tbw_dataverify->item(row, 5);
+    if (!refItem)
+        return;
+    const QString ref = refItem->text().trimmed();
+    if (ref.isEmpty())
+        return;
+
+    QString iedName, ldInst, lnClass, fc, doName, daName;
+    const int slash1 = ref.indexOf('/');
+    if (slash1 > 0) {
+        iedName = ref.left(slash1);
+        QString rest = ref.mid(slash1 + 1);
+        const int slash2 = rest.indexOf('/');
+        const int dollar = rest.indexOf('$');
+        if (slash2 > 0 && (dollar < 0 || slash2 < dollar)) {
+            ldInst = rest.left(slash2);
+            rest = rest.mid(slash2 + 1);
+        } else if (dollar > 0) {
+            ldInst = rest.left(dollar);
+            rest = rest.mid(dollar);
+        }
+        QStringList parts = rest.split('$', Qt::SkipEmptyParts);
+        if (parts.size() >= 1) {
+            static const QStringList fcKeys = {"ST","MX","CO","SP","SG","SE","RP","BR","LG"};
+            if (lnClass.isEmpty() && !fcKeys.contains(parts[0])) {
+                lnClass = parts[0];
+                parts.removeFirst();
+            }
+            if (parts.size() >= 1) fc = parts[0];
+            if (parts.size() >= 2) doName = parts[1];
+            if (parts.size() >= 3) daName = parts[2];
+        }
+    }
+
+    QString detail;
+    detail += QString("Reference:\n%1\n\n").arg(ref);
+    if (!iedName.isEmpty()) detail += QString("IED:\n%1\n\n").arg(iedName);
+    if (!ldInst.isEmpty())  detail += QString("LDevice:\n%1\n\n").arg(ldInst);
+    if (!lnClass.isEmpty()) detail += QString("LN:\n%1\n\n").arg(lnClass);
+    if (!fc.isEmpty())      detail += QString("FC:\n%1\n\n").arg(fc);
+    if (!doName.isEmpty())  detail += QString("DO:\n%1\n\n").arg(doName);
+    if (!daName.isEmpty())  detail += QString("DA:\n%1").arg(daName);
+    QMessageBox::information(m_window, "点位详情", detail);
 }
 
 void ValidationController::refreshDataVerifyTable(){
@@ -352,8 +372,12 @@ void ValidationController::refreshDataVerifyTable(){
         noItem->setData(Qt::UserRole + 1, m.mappingStatus);
         ui->tbw_dataverify->setItem(row, 0, noItem);
         ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.masterPointName));
-        const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
-        ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(typeToString(type)));
+        auto *typeItem = new QTableWidgetItem(typeToString(
+            m.masterPointType != 0 ? m.masterPointType : m.scdPointType));
+        // 携带两侧原始类型，供"类型一致性"检查使用
+        typeItem->setData(Qt::UserRole, m.masterPointType);
+        typeItem->setData(Qt::UserRole + 1, m.scdPointType);
+        ui->tbw_dataverify->setItem(row, 2, typeItem);
         ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(
             m.masterIoa > 0 ? QString::number(m.masterIoa) : ""));
         ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(m.rcdPointName));
@@ -418,7 +442,7 @@ void ValidationController::runAllChecks(){
 
 void ValidationController::updateCoherenceStats()
 {
-    int total = 0, yxCount = 0, ycCount = 0, passCount = 0, failCount = 0;
+    int total = 0, checkedCount = 0, yxCount = 0, ycCount = 0, passCount = 0, failCount = 0;
     int suspectCount = 0, diffCount = 0;
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         if (ui->tbw_dataverify->isRowHidden(row)) continue;
@@ -432,8 +456,10 @@ void ValidationController::updateCoherenceStats()
         if (statusItem) {
             const QString role = statusItem->data(Qt::UserRole).toString();
             if (role == "pass") {
+                checkedCount++;
                 passCount++;
             } else if (role == "diff" || role == "suspect") {
+                checkedCount++;
                 failCount++;
                 if (role == "diff") diffCount++;
                 else suspectCount++;
@@ -448,7 +474,7 @@ void ValidationController::updateCoherenceStats()
     m_coherenceSuspectCount = suspectCount;
     m_coherenceDiffCount = diffCount;
 
-    ui->lbl_ci_total->setText(QString("总数：%1").arg(total));
+    ui->lbl_ci_total->setText(QString("总数：%1（已检 %2）").arg(total).arg(checkedCount));
     ui->lbl_ci_yx->setText(QString("遥信：%1").arg(yxCount));
     ui->lbl_ci_yc->setText(QString("遥测：%1").arg(ycCount));
     ui->lbl_ci_pass->setText(QString("通过：%1").arg(passCount));
@@ -516,13 +542,24 @@ void ValidationController::runCoherenceCheck()
             auto *it = ui->tbw_dataverify->item(row, col);
             return it ? it->text().trimmed() : QString();
         };
+        auto typeName = [](int t) -> QString {
+            switch (t) {
+            case 1: return "遥信";
+            case 2: return "遥测";
+            case 3: return "遥控";
+            case 4: return "遥调";
+            default: return QString("未知(%1)").arg(t);
+            }
+        };
 
         QString masterName = cellText(1);  // 主站点名称
         const QString type = cellText(2);  // 类型（遥控/遥调为主站↔SCD 直连）
         QString rcdName    = cellText(4);  // RCD点名
+        const QString rcdRef = cellText(5); // RCD Reference
         QString scdRef     = cellText(6);  // SCD Reference
 
         QStringList errors;
+        QStringList notes;   // 通过但附加说明（如引用归一化匹配）
 
         // 1. 检查是否有主站关联
         if (masterName.isEmpty()) {
@@ -541,7 +578,32 @@ void ValidationController::runCoherenceCheck()
             errors << "无对应IOA";
         }
 
-        // 5. 主站名称与 RCD 名称相似度
+        // 5. 类型一致性：主站定义类型 vs SCD 关联点类型
+        if (auto *typeItem = ui->tbw_dataverify->item(row, 2)) {
+            const int masterType = typeItem->data(Qt::UserRole).toInt();
+            const int scdType = typeItem->data(Qt::UserRole + 1).toInt();
+            if (masterType > 0 && scdType > 0 && masterType != scdType) {
+                errors << QString("类型不一致(主站=%1,SCD=%2)")
+                              .arg(typeName(masterType), typeName(scdType));
+            }
+        }
+
+        // 6. 引用关联强度：RCD Reference 与 SCD Reference 的匹配方式
+        if (!rcdRef.isEmpty() && !scdRef.isEmpty()) {
+            if (rcdRef == scdRef) {
+                // 精确匹配
+            } else if (RefMatcher::normalizeRcdRef(rcdRef) == scdRef) {
+                notes << "引用归一化匹配";
+            } else {
+                const QString prefix = RefMatcher::extractLikePrefix(rcdRef);
+                if (!prefix.isEmpty() && scdRef.startsWith(prefix))
+                    errors << "引用近似匹配";
+                else
+                    errors << "引用不匹配";
+            }
+        }
+
+        // 7. 主站名称与 RCD 名称相似度
         if (!masterName.isEmpty() && !rcdName.isEmpty()) {
             double score = PowerPointEnginePro::match(masterName, rcdName);
             if (score < 0.2) {
@@ -552,7 +614,8 @@ void ValidationController::runCoherenceCheck()
         // 结构化结果存 UserRole：pass / diff（名称不匹配）/ suspect（其他缺项），
         // 统计不再依赖状态文本，避免文案改动破坏口径
         if (errors.isEmpty()) {
-            auto *stItem = new QTableWidgetItem("√ 匹配");
+            auto *stItem = new QTableWidgetItem(
+                notes.isEmpty() ? "√ 匹配" : "√ 匹配（" + notes.join("；") + "）");
             stItem->setData(Qt::UserRole, "pass");
             ui->tbw_dataverify->setItem(row, statusCol, stItem);
             passCount++;

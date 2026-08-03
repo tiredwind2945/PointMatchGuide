@@ -20,6 +20,9 @@ class MappingManagerDialog : public QDialog
 public:
     explicit MappingManagerDialog(QWidget *parent = nullptr);
 
+    /// 定位并选中指定映射（用于一致性校验双击联动）；未找到时保持当前视图
+    void locateMapping(int mappingId);
+
 private slots:
     void refresh();        // 重新加载映射与点表
     void applyFilter();    // 按类型/关键字重建表格

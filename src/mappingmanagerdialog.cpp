@@ -123,6 +123,24 @@ void MappingManagerDialog::refresh()
     applyFilter();
 }
 
+void MappingManagerDialog::locateMapping(int mappingId)
+{
+    if (mappingId <= 0)
+        return;
+    // 清除筛选，保证目标行可见
+    m_search->clear();
+    m_typeFilter->setCurrentIndex(0);
+    applyFilter();
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        auto *idItem = m_table->item(r, 0);
+        if (!idItem || idItem->data(Qt::UserRole).toInt() != mappingId)
+            continue;
+        m_table->selectRow(r);
+        m_table->scrollToItem(m_table->item(r, 0), QAbstractItemView::PositionAtCenter);
+        break;
+    }
+}
+
 void MappingManagerDialog::fillPointCombos()
 {
     // 下拉不做类型过滤，保证任意映射都能回填显示
