@@ -31,6 +31,9 @@ public:
     bool updateMappingLinks(int mappingId, int scdPointId, int rcdPointId, int masterPointId);
     /// 更新映射状态（AUTO / MANUAL / UNMAPPED）
     bool updateMappingStatus(int mappingId, const QString &status);
+    /// 设置"人工确认已匹配"标记（一致性校验页专用，与映射管理 MANUAL 状态解耦）
+    bool setMappingManualConfirmed(int mappingId, bool confirmed,
+                                   const QString &operatorName);
     bool updateMappingCheckStatus(int mappingId, const QString &status);
     bool updateMappingNotes(int mappingId, const QString &notes);
     /// 写回对点测试结果（状态/发送值/接收值/误差/时间）

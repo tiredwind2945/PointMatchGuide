@@ -23,6 +23,7 @@ void MappingStore::createTables()
         "  cime_record_id  INTEGER,"
         "  similarity      REAL DEFAULT 0.0,"
         "  mapping_status  VARCHAR(32) NOT NULL DEFAULT 'UNMAPPED',"
+        "  manual_confirmed INTEGER DEFAULT 0,"
         "  operator_name   VARCHAR(64),"
         "  updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
         "  check_status    VARCHAR(32) DEFAULT 'UNTESTED',"
@@ -42,6 +43,28 @@ void MappingStore::createTables()
     query.exec("CREATE INDEX IF NOT EXISTS idx_map_scd ON point_mapping(scd_point_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id)");
+
+    // 旧库迁移：point_mapping 缺 manual_confirmed 列时补列
+    {
+        QSqlQuery chk(m_db);
+        if (!chk.exec("SELECT manual_confirmed FROM point_mapping LIMIT 1")) {
+            QSqlQuery alter(m_db);
+            alter.exec("ALTER TABLE point_mapping ADD COLUMN manual_confirmed INTEGER DEFAULT 0");
+        }
+    }
+}
+
+bool MappingStore::setMappingManualConfirmed(int mappingId, bool confirmed,
+                                             const QString &operatorName)
+{
+    QSqlQuery query(m_db);
+    query.prepare(
+        "UPDATE point_mapping SET manual_confirmed=?, operator_name=?,"
+        " updated_at=CURRENT_TIMESTAMP WHERE id=?");
+    query.addBindValue(confirmed ? 1 : 0);
+    query.addBindValue(operatorName);
+    query.addBindValue(mappingId);
+    return query.exec();
 }
 
 int MappingStore::savePointMapping(int projectId,
@@ -98,7 +121,8 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         "  r.description AS rcd_name, r.point_no AS rcd_no,"
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
         "  s.ied_name, mp.point_type AS master_type,"
-        "  mp.ioa AS master_ioa, r.reference AS rcd_ref, mp.ratio AS master_ratio"
+        "  mp.ioa AS master_ioa, r.reference AS rcd_ref, mp.ratio AS master_ratio,"
+        "  m.manual_confirmed"
         " FROM point_mapping m"
         " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
         " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
@@ -139,6 +163,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.masterIoa      = query.value(25).toInt();
             r.rcdReference   = query.value(26).toString();
             r.masterRatio    = query.value(27).toDouble();
+            r.manualConfirmed = query.value(28).toInt() != 0;
             result.append(r);
         }
     return result;

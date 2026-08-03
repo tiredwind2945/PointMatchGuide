@@ -160,6 +160,7 @@ struct PointMappingRecord {
     int cimeRecordId = 0;
     double similarity = 0.0;
     QString mappingStatus;   // AUTO / MANUAL / UNMAPPED
+    bool manualConfirmed = false;   // 一致性校验页"人工确认已匹配"（独立于映射管理 MANUAL）
     QString operatorName;
     QString updatedAt;
     QString checkStatus;     // UNTESTED / PASS / FAIL

@@ -72,6 +72,15 @@ bool DBManager::login(const QString &username, const QString &password, UserInfo
     return m_configStore.login(username, password, out);
 }
 
+QString DBManager::currentUsername()
+{
+    const auto users = m_configStore.getAllUsers();
+    for (const auto &u : users)
+        if (u.id == m_currentUserId)
+            return u.username;
+    return QStringLiteral("operator");
+}
+
 bool DBManager::addUser(const QString &username, const QString &password, const QString &role)
 {
     return m_configStore.addUser(username, password, role);
@@ -463,6 +472,12 @@ bool DBManager::updateMappingLinks(int mappingId, int scdPointId, int rcdPointId
 bool DBManager::updateMappingStatus(int mappingId, const QString &status)
 {
     return m_mappingStore.updateMappingStatus(mappingId, status);
+}
+
+bool DBManager::setMappingManualConfirmed(int mappingId, bool confirmed,
+                                          const QString &operatorName)
+{
+    return m_mappingStore.setMappingManualConfirmed(mappingId, confirmed, operatorName);
 }
 
 bool DBManager::updateMappingCheckStatus(int mappingId, const QString &status)

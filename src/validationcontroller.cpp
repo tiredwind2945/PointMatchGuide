@@ -370,6 +370,7 @@ void ValidationController::refreshDataVerifyTable(){
             m.masterPointNo > 0 ? QString::number(m.masterPointNo) : "");
         noItem->setData(Qt::UserRole, m.id);
         noItem->setData(Qt::UserRole + 1, m.mappingStatus);
+        noItem->setData(Qt::UserRole + 2, m.manualConfirmed ? 1 : 0);
         ui->tbw_dataverify->setItem(row, 0, noItem);
         ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.masterPointName));
         auto *typeItem = new QTableWidgetItem(typeToString(
@@ -442,7 +443,8 @@ void ValidationController::runAllChecks(){
 
 void ValidationController::updateCoherenceStats()
 {
-    int total = 0, checkedCount = 0, passCount = 0, failCount = 0, syntheticCount = 0;
+    int total = 0, checkedCount = 0, passCount = 0, failCount = 0;
+    int syntheticCount = 0, manualCount = 0;
     int suspectCount = 0, diffCount = 0;
     int typePass[5] = {0}, typeFail[5] = {0}, typeSynthetic[5] = {0};
     int failNoScd = 0, failName = 0, failRef = 0, failType = 0, failOther = 0;
@@ -471,6 +473,8 @@ void ValidationController::updateCoherenceStats()
         } else if (role == "synthetic") {
             syntheticCount++;
             if (type >= 1 && type <= 4) typeSynthetic[type]++;
+        } else if (role == "manual") {
+            manualCount++;   // 人工确认：不计入自动通过率/失败
         } else if (role == "diff" || role == "suspect") {
             checkedCount++; failCount++;
             if (type >= 1 && type <= 4) typeFail[type]++;
@@ -512,7 +516,9 @@ void ValidationController::updateCoherenceStats()
     if (ui->lbl_ci_rate_types)
         ui->lbl_ci_rate_types->setText(typeRates.join("　　"));
     if (ui->lbl_ci_synthetic)
-        ui->lbl_ci_synthetic->setText(QString("合成点：%1（不计入通过率）").arg(syntheticCount));
+        ui->lbl_ci_synthetic->setText(
+            QString("合成点：%1，人工确认：%2（均不计入通过率）")
+                .arg(syntheticCount).arg(manualCount));
     if (ui->lbl_ci_breakdown)
         ui->lbl_ci_breakdown->setText(
             QString("失败构成：无SCD %1，名称 %2，引用 %3，类型 %4，其他 %5")
@@ -562,7 +568,7 @@ void ValidationController::runCoherenceCheck()
     PowerDictManager::instance().loadFromResources();
     PowerPointEnginePro::init();
 
-    int passCount = 0, failCount = 0, syntheticCount = 0;
+    int passCount = 0, failCount = 0, syntheticCount = 0, manualCount = 0;
 
     if (m_window->projectId() <= 0) {
         updateCoherenceStats();
@@ -573,13 +579,17 @@ void ValidationController::runCoherenceCheck()
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名
         //          5=RCD Reference  6=SCD Reference  7=IED名称  8=校验结果
-        // 人工确认过的映射（MANUAL）直接判定为已匹配，跳过自动规则
+        // 本页"人工确认"过的映射（manual_confirmed）直接判定为已确认，跳过自动规则；
+        // 与映射管理里的 MANUAL 状态解耦：人工修正过的映射仍走自动校验
         auto *noItem = ui->tbw_dataverify->item(row, 0);
-        if (noItem && noItem->data(Qt::UserRole + 1).toString() == "MANUAL") {
-            auto *stItem = new QTableWidgetItem("√ 匹配（人工确认）");
-            stItem->setData(Qt::UserRole, "pass");
+        const bool manualConfirmed = noItem
+            && noItem->data(Qt::UserRole + 2).toInt() != 0;
+        if (manualConfirmed) {
+            auto *stItem = new QTableWidgetItem("✓ 人工确认");
+            stItem->setData(Qt::UserRole, "manual");
+            stItem->setData(Qt::UserRole + 1, "人工确认");
             ui->tbw_dataverify->setItem(row, statusCol, stItem);
-            passCount++;
+            manualCount++;
             continue;
         }
         auto cellText = [&](int col) -> QString {
@@ -731,14 +741,14 @@ void ValidationController::onDataVerifyContextMenu(const QPoint &pos)
 
     const QString name = ui->tbw_dataverify->item(row, 1)
                          ? ui->tbw_dataverify->item(row, 1)->text() : QString();
-    const QString mappingStatus = noItem->data(Qt::UserRole + 1).toString();
+    const bool manualConfirmed = noItem->data(Qt::UserRole + 2).toInt() != 0;
 
     QMenu menu(m_window);
     QAction *actMark = menu.addAction(
         name.isEmpty() ? "手动标记为已匹配（人工确认）"
                        : QString("手动标记为已匹配（人工确认）：%1").arg(name));
     QAction *actUnmark = menu.addAction("取消人工确认");
-    actUnmark->setEnabled(mappingStatus == "MANUAL");
+    actUnmark->setEnabled(manualConfirmed);
     QAction *actManage = menu.addAction("在映射管理中编辑…");
 
     QAction *chosen = menu.exec(ui->tbw_dataverify->viewport()->mapToGlobal(pos));
@@ -761,11 +771,23 @@ void ValidationController::markRowManuallyMatched(int row)
     if (mappingId <= 0)
         return;
 
-    if (!DBManager::instance().updateMappingStatus(mappingId, "MANUAL")) {
+    // 确认门槛：人工确认将跳过自动校验规则并计入"人工确认"（不计入自动通过率）
+    const QString name = ui->tbw_dataverify->item(row, 1)
+                         ? ui->tbw_dataverify->item(row, 1)->text() : QString();
+    const QString msg = name.isEmpty()
+        ? "确认该点位已人工验收匹配？\n将跳过自动校验规则，单独计入\"人工确认\"。"
+        : QString("确认该点位已人工验收匹配？\n点位：%1\n将跳过自动校验规则，单独计入\"人工确认\"。")
+              .arg(name);
+    if (QMessageBox::question(m_window, "人工确认", msg,
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+        return;
+
+    if (!DBManager::instance().setMappingManualConfirmed(
+            mappingId, true, DBManager::instance().currentUsername())) {
         QMessageBox::warning(m_window, "手动标记", "写入映射状态失败。");
         return;
     }
-    // 重跑一致性校验：MANUAL 行按“已匹配（人工确认）”通过
+    // 重跑一致性校验：人工确认行按“✓ 人工确认”单列
     runCoherenceCheck();
 }
 
@@ -778,7 +800,8 @@ void ValidationController::clearRowManualMatch(int row)
     if (mappingId <= 0)
         return;
 
-    if (!DBManager::instance().updateMappingStatus(mappingId, "AUTO")) {
+    if (!DBManager::instance().setMappingManualConfirmed(
+            mappingId, false, DBManager::instance().currentUsername())) {
         QMessageBox::warning(m_window, "取消人工确认", "写入映射状态失败。");
         return;
     }
