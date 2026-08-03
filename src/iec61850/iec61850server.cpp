@@ -1,5 +1,7 @@
 #include "iec61850server.h"
 #include "logging/logcategories.h"
+#include "include/network_helper.h"
+#include "privport.h"
 #include <QDebug>
 #include <cstring>
 
@@ -56,7 +58,7 @@ void Iec61850Server::setPointModel(Simu61850Model *model)
 }
 
 // ================= 启动/停止 =================
-bool Iec61850Server::startServer(const QString &ip, int port)
+bool Iec61850Server::startServer(const QString &ip, int port, QString *errMsg)
 {
     if (m_state == Running) return true;
 
@@ -68,17 +70,70 @@ bool Iec61850Server::startServer(const QString &ip, int port)
         m_server->close();
 
     QHostAddress addr(ip);
-    if (!m_server->listen(addr, port)) {
-        setState(Stopped);
-        QString err = QString("61850 Server 启动失败: %1").arg(m_server->errorString());
-        emit eventOccurred(err);
-        emit errorOccurred(err);
-        return false;
+    if (m_server->listen(addr, port)) {
+        setState(Running);
+        emit eventOccurred("61850 Server 已启动，等待 Client 连接...");
+        return true;
     }
 
+    // 原始失败原因
+    QString detail = m_server->errorString();
+    const bool addressInUse = m_server->serverError() == QAbstractSocket::AddressInUseError;
+
+    // 特权端口(<1024)、非占用、非 root 权限不足 → 自动 pkexec 提权绑定并接管监听 fd
+    const bool needPrivilege =
+#ifndef Q_OS_WIN
+            port > 0 && port < 1024 && !addressInUse
+            && !WISCOM::NETWORK::isRoot();
+#else
+            false;
+#endif
+    if (needPrivilege) {
+        emit eventOccurred(QString("端口 %1 为特权端口，正在请求授权提权绑定...").arg(port));
+        QString privErr;
+        const qintptr fd = PrivPort::bindPrivilegedPort(ip, static_cast<quint16>(port), &privErr);
+        if (fd > 0 && adoptListeningFd(fd))
+            return true;   // 提权成功后已接管监听 fd
+
+        detail = QString("端口 %1 特权绑定提权失败：%2")
+                     .arg(port).arg(privErr.isEmpty() ? m_server->errorString() : privErr);
+    } else if (addressInUse) {
+        detail = QString("端口 %1 已被占用。").arg(port);
+    } else if (port > 0 && port < 1024) {
+        detail = QString("端口 %1 为特权端口(<1024)，当前权限不足（%2）。"
+                         "请以管理员/root 运行，或在网络配置中改用 1024 以上端口。")
+                     .arg(port).arg(m_server->errorString());
+    }
+
+    setState(Stopped);
+    const QString err = QString("61850 Server 启动失败: %1")
+                            .arg(detail.isEmpty() ? m_server->errorString() : detail);
+    if (errMsg) *errMsg = err;
+    emit eventOccurred(err);
+    emit errorOccurred(err);
+    return false;
+}
+
+bool Iec61850Server::adoptListeningFd(qintptr socketDescriptor)
+{
+#ifdef Q_OS_WIN
+    Q_UNUSED(socketDescriptor);
+    return false;
+#else
+    if (m_state == Running)
+        return true;
+    if (m_server->isListening())
+        m_server->close();
+    if (!m_server->setSocketDescriptor(socketDescriptor)) {
+        setState(Stopped);
+        emit errorOccurred("61850 Server 接管监听句柄失败");
+        return false;
+    }
     setState(Running);
-    emit eventOccurred("61850 Server 已启动，等待 Client 连接...");
+    emit eventOccurred(QString("61850 Server 已通过提权启动(端口 %1)，等待 Client 连接...")
+                       .arg(m_server->serverPort()));
     return true;
+#endif
 }
 
 void Iec61850Server::stopServer()

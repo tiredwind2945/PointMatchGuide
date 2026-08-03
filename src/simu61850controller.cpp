@@ -432,11 +432,13 @@ void Simu61850Controller::onStart()
         onFilterChanged();
     }
 
+    QString errMsg;
     if (m_model)
         m_server->setPointModel(m_model);
-    if (!m_server->startServer(ip, port)) {
+    if (!m_server->startServer(ip, port, &errMsg)) {
         QMessageBox::warning(m_window, "61850服务",
-            QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n请检查网卡IP和端口配置。").arg(ip).arg(port));
+            QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
+                .arg(ip).arg(port).arg(errMsg));
     }
     updateStatusBar();
     updateStatsBar();

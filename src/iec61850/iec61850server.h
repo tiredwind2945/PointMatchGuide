@@ -29,9 +29,13 @@ public:
     /// 设置点表模型
     void setPointModel(Simu61850Model *model);
 
-    /// 启动/停止服务
-    bool startServer(const QString &ip, int port);
+    /// 启动服务；失败时通过 errMsg（若非空）返回详细原因。
+    /// 绑定特权端口(<1024)因权限失败时，内部自动触发 pkexec 提权绑定并接管监听 fd
+    bool startServer(const QString &ip, int port, QString *errMsg = nullptr);
     void stopServer();
+
+    /// 接管提权子进程通过 SCM_RIGHTS 传来的监听 fd（仅 Linux 使用）
+    bool adoptListeningFd(qintptr socketDescriptor);
 
     /// 状态查询
     ServerState state() const { return m_state; }

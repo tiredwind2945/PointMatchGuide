@@ -147,6 +147,7 @@ set(IEC104_CLIENT_FILES
 )
 set(IEC61850_FILES
     iec61850/iec61850server.cpp
+    iec61850/privport.cpp
 )
 set(SIMU104_FILES
     simu104_send_dialog.cpp
