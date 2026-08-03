@@ -1545,6 +1545,20 @@
                  </widget>
                 </item>
                 <item>
+                 <widget class="QRadioButton" name="rdo_yk_page2">
+                  <property name="text">
+                   <string>遥控</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QRadioButton" name="rdo_yt_page2">
+                  <property name="text">
+                   <string>遥调</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
                  <spacer name="horizontalSpacer_19">
                   <property name="orientation">
                    <enum>Qt::Horizontal</enum>

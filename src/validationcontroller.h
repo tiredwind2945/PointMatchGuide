@@ -58,6 +58,9 @@ private:
     /// 按类型/关键字筛选校验结果表格
     void applyFilter();
 
+    /// 按类型 Radio + 关键字筛选一致性校验表格（表格重建后需重新调用）
+    void applyCoherenceFilter();
+
     /// 一致性校验表格右键菜单：手动标记该点位已匹配（人工确认）
     void onDataVerifyContextMenu(const QPoint &pos);
     /// 将该行映射标记为 MANUAL（人工确认已匹配），并重跑校验按通过处理

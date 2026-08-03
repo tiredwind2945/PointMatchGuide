@@ -243,35 +243,6 @@ void ValidationController::init()
     setupColumnHideMenu(ui->tbw_fv_problems, {"分类", "数据类型", "等级", "错误码", "对象", "描述"});
 
     // 过滤：Radio 切换 + 关键字搜索
-    auto applyCoherenceFilter = [this]() {
-        QString keyword = ui->le_filter_coherence->text().trimmed();
-        for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-            bool show = true;
-
-            QString type = ui->tbw_dataverify->item(row, 2)
-                           ? ui->tbw_dataverify->item(row, 2)->text() : "";
-            if (ui->rdo_yx_page2->isChecked() && type != "遥信") show = false;
-            if (ui->rdo_yc_page2->isChecked() && type != "遥测") show = false;
-
-            if (show && !keyword.isEmpty()) {
-                bool kwMatch = false;
-                for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
-                    auto *item = ui->tbw_dataverify->item(row, col);
-                    if (item && item->text().contains(keyword, Qt::CaseInsensitive)) {
-                        kwMatch = true;
-                        break;
-                    }
-                }
-                if (!kwMatch) show = false;
-            }
-
-            ui->tbw_dataverify->setRowHidden(row, !show);
-        }
-
-        // 切换筛选后刷新统计
-        updateCoherenceStats();
-    };
-
     connect(ui->rdo_all_page2, &QRadioButton::toggled, this, [=](bool checked){
         if(checked) applyCoherenceFilter();
     });
@@ -279,6 +250,12 @@ void ValidationController::init()
         if(checked) applyCoherenceFilter();
     });
     connect(ui->rdo_yc_page2, &QRadioButton::toggled, this, [=](bool checked){
+        if(checked) applyCoherenceFilter();
+    });
+    connect(ui->rdo_yk_page2, &QRadioButton::toggled, this, [=](bool checked){
+        if(checked) applyCoherenceFilter();
+    });
+    connect(ui->rdo_yt_page2, &QRadioButton::toggled, this, [=](bool checked){
         if(checked) applyCoherenceFilter();
     });
     connect(ui->le_filter_coherence, &QLineEdit::textChanged, this, [=](const QString &) {
@@ -405,6 +382,35 @@ void ValidationController::refreshDataVerifyTable(){
     }
 
     ui->tbw_dataverify->resizeColumnsToContents();
+    // 重建后重应用当前筛选（radio/关键字），避免新表全量显示导致统计口径错乱
+    applyCoherenceFilter();
+}
+
+void ValidationController::applyCoherenceFilter()
+{
+    const QString keyword = ui->le_filter_coherence->text().trimmed();
+    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+        bool show = true;
+        const QString type = ui->tbw_dataverify->item(row, 2)
+                             ? ui->tbw_dataverify->item(row, 2)->text() : QString();
+        if (ui->rdo_yx_page2->isChecked() && type != "遥信") show = false;
+        if (ui->rdo_yc_page2->isChecked() && type != "遥测") show = false;
+        if (ui->rdo_yk_page2->isChecked() && type != "遥控") show = false;
+        if (ui->rdo_yt_page2->isChecked() && type != "遥调") show = false;
+        if (show && !keyword.isEmpty()) {
+            bool kwMatch = false;
+            for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
+                auto *item = ui->tbw_dataverify->item(row, col);
+                if (item && item->text().contains(keyword, Qt::CaseInsensitive)) {
+                    kwMatch = true;
+                    break;
+                }
+            }
+            if (!kwMatch) show = false;
+        }
+        ui->tbw_dataverify->setRowHidden(row, !show);
+    }
+    updateCoherenceStats();
 }
 
 void ValidationController::runAllChecks(){
@@ -600,6 +606,7 @@ void ValidationController::runCoherenceCheck()
             && noItem->data(Qt::UserRole + 2).toInt() != 0;
         if (manualConfirmed) {
             auto *stItem = new QTableWidgetItem("✓ 人工确认");
+            stItem->setForeground(QColor(0, 90, 180));
             stItem->setData(Qt::UserRole, "manual");
             stItem->setData(Qt::UserRole + 1, "人工确认");
             ui->tbw_dataverify->setItem(row, statusCol, stItem);
@@ -697,6 +704,7 @@ void ValidationController::runCoherenceCheck()
         // UserRole+1 存失败原因（| 分隔），供"失败构成"统计使用
         if (synthetic) {
             auto *stItem = new QTableWidgetItem("◌ 合成点（无SCD实体）");
+            stItem->setForeground(Qt::gray);
             stItem->setData(Qt::UserRole, "synthetic");
             stItem->setData(Qt::UserRole + 1, "合成点");
             ui->tbw_dataverify->setItem(row, statusCol, stItem);
@@ -706,12 +714,14 @@ void ValidationController::runCoherenceCheck()
         if (errors.isEmpty()) {
             auto *stItem = new QTableWidgetItem(
                 notes.isEmpty() ? "√ 匹配" : "√ 匹配（" + notes.join("；") + "）");
+            stItem->setForeground(Qt::darkGreen);
             stItem->setData(Qt::UserRole, "pass");
             stItem->setData(Qt::UserRole + 1, QString());
             ui->tbw_dataverify->setItem(row, statusCol, stItem);
             passCount++;
         } else {
             auto *stItem = new QTableWidgetItem("× " + errors.join("; "));
+            stItem->setForeground(Qt::red);
             stItem->setData(Qt::UserRole,
                 errors.contains("名称不匹配") ? "diff" : "suspect");
             stItem->setData(Qt::UserRole + 1, errors.join("|"));
