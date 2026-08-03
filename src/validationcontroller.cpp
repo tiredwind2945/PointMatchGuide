@@ -10,7 +10,6 @@
 #include "powerdictmanager.h"
 #include "powerpointenginepro.h"
 #include "include/constexpr_string.h"
-#include "delegate/flowalarmdelegate.h"
 #include "validate/validator_manager.h"
 #include "logging/logcategories.h"
 #include "filediffdialog.h"
@@ -217,9 +216,6 @@ void ValidationController::init()
     ui->tbw_dataverify->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     ui->tbw_dataverify->horizontalHeader()->setStretchLastSection(true);
     ui->tbw_dataverify->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    FlowAlarmDelegate *delegate = new FlowAlarmDelegate(ui->tbw_dataverify);
-    ui->tbw_dataverify->setItemDelegate(delegate);
-
     // 右键表头：选择显示/隐藏列
     setupColumnHideMenu(ui->tbw_dataverify, WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE);
 
@@ -535,11 +531,6 @@ void ValidationController::updateCoherenceStats()
 
 void ValidationController::runCoherenceCheck()
 {
-    // 清除上一次的告警动画
-    auto *delegate = dynamic_cast<FlowAlarmDelegate*>(ui->tbw_dataverify->itemDelegate());
-    if (delegate)
-        delegate->clearAlarm();
-
     // 清空状态列 (Col 8)
     int statusCol = 8;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
@@ -559,10 +550,6 @@ void ValidationController::runCoherenceCheck()
         updateCoherenceStats();
         QMessageBox::warning(m_window, "提示", "表格为空，请先在「数据导入」页导入文件。");
         return;
-    }
-
-    if (!delegate) {
-        qWarning() << "FlowAlarmDelegate not found";
     }
 
     // 电力词典已打入 Qt 资源（:/dict），随程序打包，不依赖运行目录
@@ -714,7 +701,12 @@ void ValidationController::runCoherenceCheck()
                 errors.contains("名称不匹配") ? "diff" : "suspect");
             stItem->setData(Qt::UserRole + 1, errors.join("|"));
             ui->tbw_dataverify->setItem(row, statusCol, stItem);
-            if (delegate) delegate->addAlarmRow(row);
+            // 失败行整行浅红背景（普通样式，不做闪烁动画）
+            const QColor rowRed(255, 218, 218);
+            for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
+                if (auto *it = ui->tbw_dataverify->item(row, col))
+                    it->setBackground(rowRed);
+            }
             failCount++;
         }
     }

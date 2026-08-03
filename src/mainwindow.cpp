@@ -22,7 +22,6 @@
 #include "dbmanager.h"
 #include "projectmanager.h"
 #include "usermanagerdialog.h"
-#include "./delegate/flowalarmdelegate.h"
 #include "cimeparser.h"
 #include "rcdparser.h"
 #include "xlsxparser.h"
