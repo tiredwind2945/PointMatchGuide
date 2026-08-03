@@ -1618,6 +1618,16 @@
                  </widget>
                 </item>
                 <item>
+                 <widget class="QLabel" name="lbl_ci_manual">
+                  <property name="styleSheet">
+                   <string>color:#005ab4;font-weight:bold;</string>
+                  </property>
+                  <property name="text">
+                   <string>人工确认：0</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
                  <widget class="QLabel" name="lbl_ci_rate">
                   <property name="styleSheet">
                    <string>font-size:14px;font-weight:bold;color:#1976D2;</string>

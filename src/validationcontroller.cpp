@@ -187,8 +187,8 @@ void ValidationController::init()
                 }
             }
             QVariantMap stats;
-            const char *keys[4] = {"yx", "yc", "yk", "yt"};
-            for (int t = 1; t <= 4; ++t) {
+            const char *keys[2] = {"yx", "yc"};
+            for (int t = 1; t <= 2; ++t) {
                 const QString k(keys[t - 1]);
                 stats[k + "Total"]     = total[t];
                 stats[k + "Pass"]      = pass[t];
@@ -519,10 +519,10 @@ void ValidationController::updateCoherenceStats()
     m_coherenceSuspectCount = suspectCount;
     m_coherenceDiffCount = diffCount;
 
-    // 分类型通过率：百分比 = 通过/(通过+失败)，括号内 = 通过/该类型总数(含合成点)
-    const QStringList typeNames = {"", "遥信", "遥测", "遥控", "遥调"};
+    // 分类型通过率（仅遥信/遥测）：百分比 = 通过/(通过+失败)，括号内 = 通过/已检
+    const QStringList typeNames = {"", "遥信", "遥测"};
     QStringList typeRates;
-    for (int t = 1; t <= 4; ++t) {
+    for (int t = 1; t <= 2; ++t) {
         const int denom = typePass[t] + typeFail[t];
         const QString rateText = denom > 0
             ? QString("%1%").arg(100.0 * typePass[t] / denom, 0, 'f', 1) : "—";
@@ -535,8 +535,9 @@ void ValidationController::updateCoherenceStats()
         ui->lbl_ci_rate_types->setText(typeRates.join("　　"));
     if (ui->lbl_ci_synthetic)
         ui->lbl_ci_synthetic->setText(
-            QString("合成点：%1，人工确认：%2（均不计入通过率）")
-                .arg(syntheticCount).arg(manualCount));
+            QString("合成点：%1（不计入通过率）").arg(syntheticCount));
+    if (ui->lbl_ci_manual)
+        ui->lbl_ci_manual->setText(QString("人工确认：%1").arg(manualCount));
     if (ui->lbl_ci_breakdown)
         ui->lbl_ci_breakdown->setText(
             QString("失败构成：无SCD %1，名称 %2，引用 %3，类型 %4，其他 %5")
