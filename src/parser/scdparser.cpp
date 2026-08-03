@@ -65,6 +65,7 @@ bool ScdParser::parse(const QString &filePath)
     parseSubStation();
     parseIED();
     parseCommunication();
+    m_gseControls.clear();
     parsePoint();
 
     return true;
@@ -165,6 +166,22 @@ void ScdParser::parsePoint()
         if (iedElem.isNull())
             continue;
 
+        // 辅助 lambda: 从 FCDA 元素生成完整 61850 引用（与模型 reference 格式一致）
+        auto fcdaRefOf = [](const QDomElement &fcdaElem, const QString &iedName) {
+            const QString ldInst  = fcdaElem.attribute("ldInst");
+            const QString prefix  = fcdaElem.attribute("prefix");
+            const QString lnClass = fcdaElem.attribute("lnClass");
+            const QString lnInst  = fcdaElem.attribute("lnInst");
+            const QString fc      = fcdaElem.attribute("fc");
+            const QString doName  = fcdaElem.attribute("doName");
+            QString da = fcdaElem.attribute("daName");
+            if (da.isEmpty())
+                da = (fc == "ST" || fc == "MX") ? "stVal" : "";
+            return iedName + ldInst + "/"
+                 + prefix + lnClass + lnInst
+                 + "$" + fc + "$" + doName + "$" + da;
+        };
+
         // 辅助 lambda: 从 FCDA 元素解析一个 Point
         auto parseFcda = [&](const QDomElement &fcdaElem) {
             Point point;
@@ -179,19 +196,7 @@ void ScdParser::parsePoint()
             point.desc    = fcdaElem.attribute("desc");
             point.cdc     = fcdaElem.attribute("cdc");
 
-            // 生成完整 reference
-            QString da = point.daName;
-            if (da.isEmpty())
-                da = (point.fc == "ST" || point.fc == "MX") ? "stVal" : "";
-
-            point.reference =
-                  point.iedName
-                + point.ldInst + "/"
-                + point.prefix
-                + point.lnClass + point.lnInst
-                + "$" + point.fc
-                + "$" + point.doName
-                + "$" + da;
+            point.reference = fcdaRefOf(fcdaElem, ied.name);
 
             if (!seenReferences.contains(point.reference))
             {
@@ -261,10 +266,13 @@ void ScdParser::parsePoint()
                 for (const QDomElement &lnElem : lnList)
                 {
                     // --- 1. DataSet -> FCDA ---
+                    // 同时建立 DataSet 名 → FCDA 映射，供 GSEControl 关联（GOOSE 仿真用）
+                    QMap<QString, QDomNodeList> dsFcdas;
                     QDomNodeList dsNodes = lnElem.elementsByTagName("DataSet");
                     for (int d = 0; d < dsNodes.count(); ++d) {
                         QDomElement dsElem = dsNodes.at(d).toElement();
                         QDomNodeList fcdaNodes = dsElem.elementsByTagName("FCDA");
+                        dsFcdas.insert(dsElem.attribute("name"), fcdaNodes);
                         for (int f = 0; f < fcdaNodes.count(); ++f)
                             parseFcda(fcdaNodes.at(f).toElement());
                     }
@@ -280,13 +288,28 @@ void ScdParser::parsePoint()
                             parseFcda(fcdaNodes.at(f).toElement());
                     }
 
-                    // --- 3. GSEControl -> FCDA ---
+                    // --- 3. GSEControl：收集控制块配置及其 DataSet 关联引用（GOOSE 仿真）---
                     QDomNodeList gseNodes = lnElem.elementsByTagName("GSEControl");
                     for (int g = 0; g < gseNodes.count(); ++g) {
                         QDomElement gseElem = gseNodes.at(g).toElement();
-                        QDomNodeList fcdaNodes = gseElem.elementsByTagName("FCDA");
+                        const QString cbName = gseElem.attribute("name");
+                        if (cbName.isEmpty())
+                            continue;
+                        GseControl gc;
+                        gc.iedName  = ied.name;
+                        gc.ldInst   = ldInst;
+                        gc.cbName   = cbName;
+                        gc.datSet   = gseElem.attribute("datSet");
+                        gc.appID    = gseElem.attribute("appID");
+                        gc.confRev  = gseElem.attribute("confRev").toUInt();
+                        if (gc.confRev == 0)
+                            gc.confRev = 1;
+
+                        const QDomNodeList fcdaNodes = dsFcdas.value(gc.datSet);
                         for (int f = 0; f < fcdaNodes.count(); ++f)
-                            parseFcda(fcdaNodes.at(f).toElement());
+                            gc.refs.append(fcdaRefOf(fcdaNodes.at(f).toElement(), ied.name));
+
+                        m_gseControls.append(gc);
                     }
 
                     // --- 4. Inputs -> ExtRef（跨 IED 引用点）---
@@ -420,6 +443,7 @@ void ScdParser::parseCommunication()
     CommunicationParser commParser;
     if (!commParser.parse(comm))
         return;
+    m_communication = commParser.communication();
 
     // 建立 AccessPoint 快速索引: (iedName, apName) → AccessPointInfo*
     QMap<QPair<QString,QString>, AccessPointInfo*> apIndex;

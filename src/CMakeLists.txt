@@ -149,6 +149,15 @@ set(IEC61850_FILES
     iec61850/iec61850server.cpp
     iec61850/privport.cpp
 )
+set(GSE_FILES
+    gse/goose_codec.cpp
+    gse/goose_root.cpp
+    gse/goose_socket.cpp
+    gse/goose_publisher.cpp
+    gse/goose_subscriber.cpp
+    gse/goose_builder.cpp
+    gse/goose_engine.cpp
+)
 set(SIMU104_FILES
     simu104_send_dialog.cpp
 )
@@ -170,6 +179,7 @@ add_executable(pointmatchguide
     ${MODEL_FILES}
     ${IEC104_CLIENT_FILES}
     ${IEC61850_FILES}
+    ${GSE_FILES}
     ${SIMU104_FILES}
     ${RESOURCE_FILES}
 )
@@ -183,6 +193,7 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/iec104
         ${PROJECT_SOURCE_DIR}/iec61850
+        ${PROJECT_SOURCE_DIR}/gse
         ${PROJECT_SOURCE_DIR}/delegate
 )
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）

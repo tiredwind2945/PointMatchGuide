@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QObject>
+#include <QMap>
 #include "iec61850/iec61850server.h"
+#include "gse/goose_types.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -12,6 +14,7 @@ class Simu61850Model;
 class Simu61850FilterProxy;
 class QStandardItemModel;
 class QTimer;
+class GooseEngine;
 
 // B 网模拟（IEC61850 Server）控制器
 // 职责：管理 61850 服务、点表模型/代理、IED 树及页面4 下半部分 UI 联动；
@@ -74,6 +77,10 @@ private:
     void populateIedTree();
     bool askYCValue(int row, const QString &title, double *outValue = nullptr);
 
+    // GOOSE 仿真：启动/停止（依赖 SCD 中的 GSEControl 与 Communication/GSE）
+    void startGoose(bool gooseEnabled, const QString &netcard);
+    void stopGoose();
+
     Ui::MainWindow *ui;
     MainWindow *m_window;
     QString m_scdFile;
@@ -89,4 +96,9 @@ private:
     double m_autoStep = 1.0;
     double m_autoMin = 0.0;
     double m_autoMax = 300.0;
+
+    GooseEngine *m_goose = nullptr;
+    QVector<GooseChannel> m_gooseChannels;
+    // 各 GOOSE 控制块最近一次接收的 stNum（仅 stNum 变化时记日志，避免心跳刷屏）
+    QMap<QString, quint32> m_gooseLastStNum;
 };

@@ -6,6 +6,10 @@
 #include "./include/network_helper.h"
 #include "models/simu61850_model.h"
 #include "models/simu61850_filter_proxy.h"
+#include "parser/scdparser.h"
+#include "gse/goose_engine.h"
+#include "gse/goose_builder.h"
+#include "gse/goose_socket.h"
 
 #include <QMessageBox>
 #include <QInputDialog>
@@ -229,6 +233,7 @@ void Simu61850Controller::shutdown()
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
     if (m_server) m_server->stopServer();
+    stopGoose();
     if (m_model) m_model->loadFromDB(0);
     if (m_iedModel) m_iedModel->clear();
     // 清空 IED/FC/类型过滤下拉
@@ -304,12 +309,16 @@ void Simu61850Controller::updateStatsBar()
 
     int iedCount = m_model ? m_model->uniqueIEDNames().size() : 0;
 
-    // GOOSE 尚未实现，状态栏暂不展示该计数
     QString stats = QString("SCD：%1   IED：%2   Client：%3   Report：%4")
         .arg(scdFile)
         .arg(iedCount)
         .arg(m_server->clientCount())
         .arg(m_server->reportCount());
+    if (m_goose && m_goose->isRunning()) {
+        stats += QString("   GOOSE发:%1 收:%2")
+                     .arg(m_goose->publishedCount())
+                     .arg(m_goose->receivedCount());
+    }
     lbl->setText(stats);
 }
 
@@ -440,6 +449,10 @@ void Simu61850Controller::onStart()
             QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
                 .arg(ip).arg(port).arg(errMsg));
     }
+
+    // GOOSE 仿真（与 MMS 服务共用网卡；未启用/无控制块时静默跳过）
+    startGoose(cfg.gooseEnabled, netcard);
+
     updateStatusBar();
     updateStatsBar();
 }
@@ -450,6 +463,7 @@ void Simu61850Controller::onStop()
     m_autoRow = -1;
     if (m_server)
         m_server->stopServer();
+    stopGoose();
     updateStatusBar();
     updateStatsBar();
 }
@@ -635,6 +649,10 @@ void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
     if (m_server && m_server->isRunning()) {
         m_server->onDataChanged(ied, ref, value, quality);
     }
+    // GOOSE 发布（仅当该点属于某个 GOOSE 数据集时才会触发变位报文）
+    if (m_goose && m_goose->isRunning()) {
+        m_goose->onPointChanged(ied, ref, value, quality);
+    }
 }
 
 void Simu61850Controller::onAutoStart()
@@ -757,4 +775,83 @@ void Simu61850Controller::onResetAllValues()
         m_model->resetAllValues();
         appendEvent("全部恢复默认值");
     }
+}
+
+void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
+{
+    if (!gooseEnabled) {
+        appendEvent("GOOSE: 协议配置未启用 GOOSE，跳过");
+        return;
+    }
+    if (m_scdFile.isEmpty()) {
+        appendEvent("GOOSE: 未配置 SCD 文件，跳过");
+        return;
+    }
+
+    // 重新解析 SCD，取 GOOSE 控制块与通信配置
+    ScdParser parser;
+    if (!parser.parse(m_scdFile)) {
+        appendEvent("GOOSE: SCD 解析失败，跳过");
+        return;
+    }
+    const QVector<GseControl> gcb = parser.gseControls();
+    if (gcb.isEmpty()) {
+        appendEvent("GOOSE: SCD 中未发现 GOOSE 控制块，跳过");
+        return;
+    }
+
+    QString buildErr;
+    m_gooseChannels = buildGooseChannels(gcb, parser.communication(), &buildErr);
+    if (m_gooseChannels.isEmpty()) {
+        appendEvent("GOOSE: 无可用 GOOSE 控制块，跳过");
+        return;
+    }
+
+    const QString srcMac = gooseInterfaceMac(netcard);
+    const QString effectiveSrcMac = srcMac.isEmpty()
+                                        ? QStringLiteral("02-00-00-00-00-01")   // 本地管理地址，防全零源 MAC
+                                        : srcMac;
+
+    auto *engine = new GooseEngine(this);
+    connect(engine, &GooseEngine::errorOccurred, this, [this](const QString &e) {
+        appendEvent("GOOSE错误: " + e);
+    });
+    connect(engine, &GooseEngine::published, this, [this](const QString &ref) {
+        appendEvent("GOOSE发布: " + ref);
+    });
+    connect(engine, &GooseEngine::pduReceived, this, [this](const GoosePdu &pdu) {
+        // 仅当 stNum 变化（数据变位/新会话）时记日志；同 stNum 的周期性重发（心跳）不刷屏
+        const quint32 last = m_gooseLastStNum.value(pdu.gocbRef);
+        if (pdu.stNum != last) {
+            m_gooseLastStNum.insert(pdu.gocbRef, pdu.stNum);
+            appendEvent(QString("GOOSE接收: %1 stNum=%2 sqNum=%3 数据集=%4 条目=%5")
+                            .arg(pdu.gocbRef).arg(pdu.stNum).arg(pdu.sqNum)
+                            .arg(pdu.datSet).arg(pdu.numDatSetEntries));
+        }
+    });
+
+    QString err;
+    if (!engine->start(netcard, effectiveSrcMac, m_gooseChannels, &err)) {
+        appendEvent("GOOSE: 启动失败 - " + err);
+        engine->deleteLater();
+        return;
+    }
+
+    m_goose = engine;
+    if (!buildErr.isEmpty())
+        appendEvent("GOOSE: " + buildErr);
+    appendEvent(QString("GOOSE: 已启动，%1 个控制块，网卡 %2")
+                    .arg(m_gooseChannels.size()).arg(netcard));
+    updateStatsBar();
+}
+
+void Simu61850Controller::stopGoose()
+{
+    if (m_goose) {
+        m_goose->stop();
+        delete m_goose;
+        m_goose = nullptr;
+    }
+    m_gooseChannels.clear();
+    m_gooseLastStNum.clear();
 }

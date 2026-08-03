@@ -25,6 +25,12 @@ private:
     bool parseConnectedAP(const QDomElement &capElement, SubNetworkInfo &subInfo);
     // 解析 <Address> 下的 <P> 节点（IP/子网/网关/MAC）
     void parseAddress(const QDomElement &addrElement, AddressInfo &addrInfo);
+    // 解析 <ConnectedAP> 下的 <GSE> 节点（GOOSE 通信参数，追加到 capInfo.gses）
+    void parseGse(const QDomElement &gseElement, ConnectedAPInfo &capInfo);
+    // 解析 <GSE>/<Address> 下的 <P> 节点（MAC/APPID/VLAN-ID/VLAN-PRIORITY）
+    void parseGseAddress(const QDomElement &addrElement, GseInfo &gseInfo);
+    // 解析 <MinTime>/<MaxTime> 元素（按 unit 换算为毫秒）
+    static quint32 parseTimeMillis(const QDomElement &timeElement);
 
 private:
     CommunicationInfo m_info;

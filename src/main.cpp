@@ -3,6 +3,7 @@
 #include "logindialog.h"
 #include "dbmanager.h"
 #include "iec61850/privport.h"
+#include "gse/goose_root.h"
 #include "include/network_helper.h"
 
 #include <QApplication>
@@ -125,6 +126,10 @@ int main(int argc, char *argv[])
         if (arg1 == "--bind-61850") {
             QCoreApplication a(argc, argv);
             return PrivPort::bindPortAsRoot(QString::fromLocal8Bit(argv[2]));
+        }
+        if (arg1 == "--goose-open") {
+            QCoreApplication a(argc, argv);
+            return GooseRoot::openSocketAsRoot(QString::fromLocal8Bit(argv[2]));
         }
     }
 

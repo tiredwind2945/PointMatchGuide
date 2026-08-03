@@ -6,6 +6,7 @@
 #include <QVariant>
 #include <QDateTime>
 #include <QtXml/QDomDocument>
+#include "CommunicationInfo.h"
 
 struct SubstationInfo {
     QString name;        // 站标识（系统内部用）
@@ -99,6 +100,18 @@ struct ScdValidationItem {
     QString message;
 };
 
+// GOOSE 控制块（GSEControl）信息：用于仿真发布 GOOSE 报文
+struct GseControl
+{
+    QString iedName;       // 发布 IED（GSEControl 所在 IED）
+    QString ldInst;        // LDevice 实例
+    QString cbName;        // GSEControl name（GOOSE 控制块名）
+    QString datSet;        // 关联 DataSet 名
+    QString appID;         // GSEControl 的 appID 属性
+    quint32 confRev = 1;   // 版本号
+    QStringList refs;      // DataSet 内 FCDA 的完整 61850 引用（与模型 reference 同格式）
+};
+
 Q_DECLARE_METATYPE(QVector<IEDInfo>)
 Q_DECLARE_METATYPE(QVector<ScdValidationItem>)
 
@@ -114,6 +127,12 @@ public:
     QVector<SubstationInfo> getSubstations() const { return m_substations; }
     const QVector<IEDInfo>& getIED() const { return m_ieds; }
 
+    /// GOOSE 控制块信息（parse 后有效，用于 GOOSE 仿真发布）
+    const QVector<GseControl> &gseControls() const { return m_gseControls; }
+
+    /// <Communication> 解析结果（含 GOOSE/GSE 通信参数，parse 后有效）
+    const CommunicationInfo &communication() const { return m_communication; }
+
     // 详细校验：parse 后调用，返回所有发现的问题（含 Info/Warning/Error）
     QVector<ScdValidationItem> validate() const;
 
@@ -127,5 +146,7 @@ private:
     QDomDocument m_doc;
     QVector<SubstationInfo> m_substations;
     QVector<IEDInfo> m_ieds;
+    QVector<GseControl> m_gseControls;
+    CommunicationInfo m_communication;
     QMap<QString, QDomElement> m_iedElements;   // IED name → DOM element（O(1)查找）
 };
