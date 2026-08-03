@@ -1115,6 +1115,10 @@ void Iec61850Server::onDataChanged(const QString &ied, const QString &ref,
         change.ref = ref;
         change.value = value;
         change.quality = quality;
+        // 限制离线缓存上限，避免无客户端长期自动模拟导致内存无限增长；超出时丢弃最旧记录
+        constexpr int kMaxPendingChanges = 1000;
+        if (m_pendingChanges.size() >= kMaxPendingChanges)
+            m_pendingChanges.removeFirst();
         m_pendingChanges.append(change);
         return;
     }

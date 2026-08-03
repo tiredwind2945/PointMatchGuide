@@ -620,18 +620,26 @@ void Simu61850Controller::onServerStateChanged(Iec61850Server::ServerState state
     if (ui->btn_61850_stop)       ui->btn_61850_stop->setEnabled(running || starting);
     if (ui->btn_61850_send_all)   ui->btn_61850_send_all->setEnabled(running);
     if (ui->btn_61850_auto_start) ui->btn_61850_auto_start->setEnabled(running);
+    // 自动模拟停止按钮仅在服务运行且自动模拟已启动时可用（onAutoStart/onAutoStop 会再调整）
+    if (ui->btn_61850_auto_stop)  ui->btn_61850_auto_stop->setEnabled(running);
+    // 批量复位按钮会触发变位（Report/GOOSE），仅在服务运行时可用
+    if (ui->btn_61850_reset_yx)   ui->btn_61850_reset_yx->setEnabled(running);
+    if (ui->btn_61850_reset_all)  ui->btn_61850_reset_all->setEnabled(running);
 }
 
 void Simu61850Controller::onClientConnected(const QString &ip)
 {
+    Q_UNUSED(ip);
+    // 日志由服务端 eventOccurred("Client 连接: ip") 统一输出，
+    // 此处仅刷新统计栏，避免重复记日志
     updateStatsBar();
-    appendEvent(QString("Client 连接: %1").arg(ip));
 }
 
 void Simu61850Controller::onClientDisconnected(const QString &ip)
 {
+    Q_UNUSED(ip);
+    // 日志由服务端 eventOccurred("Client 断开: ip") 统一输出
     updateStatsBar();
-    appendEvent(QString("Client 断开: %1").arg(ip));
 }
 
 void Simu61850Controller::onReportSent(const QString &ied, const QString &ref)
@@ -713,6 +721,8 @@ void Simu61850Controller::onAutoStart()
     m_autoTimer->setInterval(period);
     m_autoTimer->start();
 
+    if (ui->btn_61850_auto_stop) ui->btn_61850_auto_stop->setEnabled(true);
+
     appendEvent(QString("开始自动模拟: %1").arg(pt.reference));
 }
 
@@ -722,6 +732,7 @@ void Simu61850Controller::onAutoStop()
         m_autoTimer->stop();
     m_autoRow = -1;
     m_autoTick = 0;
+    if (ui->btn_61850_auto_stop) ui->btn_61850_auto_stop->setEnabled(false);
     appendEvent("停止自动模拟");
 }
 
