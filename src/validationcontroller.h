@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QString>
 #include <QVector>
+#include <QPoint>
 #include "validate/validate_types.h"
 #include "parser/scdparser.h"
 
@@ -56,6 +57,13 @@ private:
 
     /// 按类型/关键字筛选校验结果表格
     void applyFilter();
+
+    /// 一致性校验表格右键菜单：手动标记该点位已匹配（人工确认）
+    void onDataVerifyContextMenu(const QPoint &pos);
+    /// 将该行映射标记为 MANUAL（人工确认已匹配），并重跑校验按通过处理
+    void markRowManuallyMatched(int row);
+    /// 取消人工确认，恢复 AUTO 状态并重跑校验
+    void clearRowManualMatch(int row);
 
     /// 从数据库组装 IED 列表（含 AccessPoint 与点位）
     QVector<IEDInfo> loadIedList();

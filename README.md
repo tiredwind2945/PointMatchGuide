@@ -50,7 +50,6 @@ PointMatchGuide 的目标就是解决以上问题。
                     B 网口（本工具）
                           │
                  IEC61850 MMS Server
-                     （或104 Server）
                           │
                       远动装置
                           │

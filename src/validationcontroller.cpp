@@ -219,6 +219,11 @@ void ValidationController::init()
     // 右键表头：选择显示/隐藏列
     setupColumnHideMenu(ui->tbw_dataverify, WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE);
 
+    // 表格体右键菜单：手动标记该点位已匹配（人工确认）
+    ui->tbw_dataverify->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->tbw_dataverify, &QTableWidget::customContextMenuRequested,
+            this, &ValidationController::onDataVerifyContextMenu);
+
     // 文件校验表格也加同样的功能
     setupColumnHideMenu(ui->tbw_fv_problems, {"分类", "数据类型", "等级", "错误码", "对象", "描述"});
 
@@ -340,8 +345,12 @@ void ValidationController::refreshDataVerifyTable(){
     for (const auto &m : mappings) {
         const int row = ui->tbw_dataverify->rowCount();
         ui->tbw_dataverify->insertRow(row);
-        ui->tbw_dataverify->setItem(row, 0, new QTableWidgetItem(
-            m.masterPointNo > 0 ? QString::number(m.masterPointNo) : ""));
+        // 主站点号格同时携带映射 id 与映射状态，供右键“人工确认”使用
+        auto *noItem = new QTableWidgetItem(
+            m.masterPointNo > 0 ? QString::number(m.masterPointNo) : "");
+        noItem->setData(Qt::UserRole, m.id);
+        noItem->setData(Qt::UserRole + 1, m.mappingStatus);
+        ui->tbw_dataverify->setItem(row, 0, noItem);
         ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.masterPointName));
         const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
         ui->tbw_dataverify->setItem(row, 2, new QTableWidgetItem(typeToString(type)));
@@ -494,6 +503,15 @@ void ValidationController::runCoherenceCheck()
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名
         //          5=RCD Reference  6=SCD Reference  7=IED名称  8=校验结果
+        // 人工确认过的映射（MANUAL）直接判定为已匹配，跳过自动规则
+        auto *noItem = ui->tbw_dataverify->item(row, 0);
+        if (noItem && noItem->data(Qt::UserRole + 1).toString() == "MANUAL") {
+            auto *stItem = new QTableWidgetItem("√ 匹配（人工确认）");
+            stItem->setData(Qt::UserRole, "pass");
+            ui->tbw_dataverify->setItem(row, statusCol, stItem);
+            passCount++;
+            continue;
+        }
         auto cellText = [&](int col) -> QString {
             auto *it = ui->tbw_dataverify->item(row, col);
             return it ? it->text().trimmed() : QString();
@@ -569,6 +587,77 @@ void ValidationController::runCoherenceCheck()
     }
     // 同步刷新总览页（一致性校验结果可能已变化）
     updateOverviewUI();
+}
+
+// ================= 一致性校验：人工确认已匹配 =================
+
+void ValidationController::onDataVerifyContextMenu(const QPoint &pos)
+{
+    const int row = ui->tbw_dataverify->rowAt(pos.y());
+    if (row < 0)
+        return;
+
+    auto *noItem = ui->tbw_dataverify->item(row, 0);
+    const int mappingId = noItem ? noItem->data(Qt::UserRole).toInt() : 0;
+    if (mappingId <= 0) {
+        QMessageBox::information(m_window, "手动标记", "该行没有可标记的映射记录。");
+        return;
+    }
+
+    const QString name = ui->tbw_dataverify->item(row, 1)
+                         ? ui->tbw_dataverify->item(row, 1)->text() : QString();
+    const QString mappingStatus = noItem->data(Qt::UserRole + 1).toString();
+
+    QMenu menu(m_window);
+    QAction *actMark = menu.addAction(
+        name.isEmpty() ? "手动标记为已匹配（人工确认）"
+                       : QString("手动标记为已匹配（人工确认）：%1").arg(name));
+    QAction *actUnmark = menu.addAction("取消人工确认");
+    actUnmark->setEnabled(mappingStatus == "MANUAL");
+    QAction *actManage = menu.addAction("在映射管理中编辑…");
+
+    QAction *chosen = menu.exec(ui->tbw_dataverify->viewport()->mapToGlobal(pos));
+    if (chosen == actMark) {
+        markRowManuallyMatched(row);
+    } else if (chosen == actUnmark) {
+        clearRowManualMatch(row);
+    } else if (chosen == actManage) {
+        MappingManagerDialog dlg(m_window);
+        dlg.exec();
+    }
+}
+
+void ValidationController::markRowManuallyMatched(int row)
+{
+    auto *noItem = ui->tbw_dataverify->item(row, 0);
+    if (!noItem)
+        return;
+    const int mappingId = noItem->data(Qt::UserRole).toInt();
+    if (mappingId <= 0)
+        return;
+
+    if (!DBManager::instance().updateMappingStatus(mappingId, "MANUAL")) {
+        QMessageBox::warning(m_window, "手动标记", "写入映射状态失败。");
+        return;
+    }
+    // 重跑一致性校验：MANUAL 行按“已匹配（人工确认）”通过
+    runCoherenceCheck();
+}
+
+void ValidationController::clearRowManualMatch(int row)
+{
+    auto *noItem = ui->tbw_dataverify->item(row, 0);
+    if (!noItem)
+        return;
+    const int mappingId = noItem->data(Qt::UserRole).toInt();
+    if (mappingId <= 0)
+        return;
+
+    if (!DBManager::instance().updateMappingStatus(mappingId, "AUTO")) {
+        QMessageBox::warning(m_window, "取消人工确认", "写入映射状态失败。");
+        return;
+    }
+    runCoherenceCheck();
 }
 
 QVector<IEDInfo> ValidationController::loadIedList()
