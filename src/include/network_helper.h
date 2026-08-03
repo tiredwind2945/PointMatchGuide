@@ -11,6 +11,7 @@
 #include <qglobal.h>
 #include <thread>
 #include <chrono>
+#include <vector>
 #include <QRegularExpression>
 #include <QDateTime>
 #include <QSysInfo>
@@ -66,69 +67,103 @@ namespace WISCOM::NETWORK
     {
         QVector<WinAdapterInfo> result;
 
+        // 防御性上限：正常系统的适配器列表远小于 4MB，超限视为异常直接放弃
+        constexpr ULONG kMaxAdapterBuf = 4u * 1024u * 1024u;
+
+        // 1. 查询所需缓冲区大小（首次调用只取尺寸）
         ULONG bufLen = 0;
         ULONG ret = GetAdaptersAddresses(AF_INET, 0, nullptr, nullptr, &bufLen);
         if (ret != ERROR_BUFFER_OVERFLOW || bufLen == 0)
             return result;
-
-        QVector<char> buffer(static_cast<int>(bufLen));
-        PIP_ADAPTER_ADDRESSES adapters = reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data());
-        ret = GetAdaptersAddresses(AF_INET, 0, nullptr, adapters, &bufLen);
-        if (ret != NO_ERROR)
+        if (bufLen > kMaxAdapterBuf)
             return result;
 
-        for (PIP_ADAPTER_ADDRESSES p = adapters; p != nullptr; p = p->Next) {
-            if (p->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
-                continue;
+        // 2. 分配缓冲区并枚举；适配器列表可能在两次调用间变化，
+        //    遇到 ERROR_BUFFER_OVERFLOW 时用新大小重试（最多 3 次）
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            std::vector<char> buffer(static_cast<size_t>(bufLen));
+            PIP_ADAPTER_ADDRESSES adapters =
+                reinterpret_cast<PIP_ADAPTER_ADDRESSES>(buffer.data());
+            ULONG size = bufLen;
+            ret = GetAdaptersAddresses(AF_INET, 0, nullptr, adapters, &size);
+            if (ret == ERROR_BUFFER_OVERFLOW) {
+                bufLen = size;
+                if (bufLen == 0 || bufLen > kMaxAdapterBuf)
+                    return result;
+                continue;   // 扩容后重试
+            }
+            if (ret != NO_ERROR)
+                return result;
 
-            // 是否至少有一个 IPv4 单播地址
-            bool hasIpv4 = false;
-            for (PIP_ADAPTER_UNICAST_ADDRESS ua = p->FirstUnicastAddress;
-                 ua != nullptr; ua = ua->Next) {
-                if (ua->Address.lpSockaddr->sa_family == AF_INET) {
-                    hasIpv4 = true;
+            // 3. 遍历链表（每次取节点前校验指针位于缓冲区内，防止异常越界读取）
+            const char *bufBegin = buffer.data();
+            const char *bufEnd   = bufBegin + bufLen;
+            const auto inRange = [bufBegin, bufEnd](const void *p) {
+                const char *c = static_cast<const char *>(p);
+                return c >= bufBegin && c < bufEnd;
+            };
+
+            for (PIP_ADAPTER_ADDRESSES p = adapters; p != nullptr; p = p->Next) {
+                if (!inRange(p))
                     break;
+                if (p->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
+                    continue;
+
+                // 是否至少有一个 IPv4 单播地址
+                bool hasIpv4 = false;
+                for (PIP_ADAPTER_UNICAST_ADDRESS ua = p->FirstUnicastAddress;
+                     ua != nullptr; ua = ua->Next) {
+                    if (!inRange(ua) || ua->Address.lpSockaddr == nullptr)
+                        break;
+                    if (ua->Address.lpSockaddr->sa_family == AF_INET) {
+                        hasIpv4 = true;
+                        break;
+                    }
                 }
+                // 物理以太网卡即使暂时无 IP 也保留（便于在页面中看到并配置）
+                if (!hasIpv4 && p->IfType != IF_TYPE_ETHERNET_CSMACD)
+                    continue;
+
+                WinAdapterInfo info;
+                info.name = QString::fromWCharArray(p->FriendlyName);
+                info.up = (p->OperStatus == IfOperStatusUp);
+
+                // MAC 地址
+                QStringList macParts;
+                for (DWORD i = 0; i < p->PhysicalAddressLength && i < 6; ++i)
+                    macParts << QString::number(p->PhysicalAddress[i], 16).rightJustified(2, '0');
+                if (macParts.size() == 6)
+                    info.mac = macParts.join(':').toUpper();
+
+                // 主 IPv4 地址 + 子网掩码（CIDR 前缀长度 → 点分十进制，内联计算避免依赖后续函数）
+                PIP_ADAPTER_UNICAST_ADDRESS ua = p->FirstUnicastAddress;
+                if (ua != nullptr && inRange(ua) && ua->Address.lpSockaddr != nullptr
+                    && ua->Address.lpSockaddr->sa_family == AF_INET) {
+                    sockaddr_in *sa = reinterpret_cast<sockaddr_in *>(ua->Address.lpSockaddr);
+                    info.ip = QString::fromLatin1(inet_ntoa(sa->sin_addr));
+                    const int cidr = static_cast<int>(ua->OnLinkPrefixLength);
+                    const quint32 mask = (cidr <= 0) ? 0 : (~0u << (32 - cidr));
+                    info.netmask = QString("%1.%2.%3.%4")
+                                       .arg((mask >> 24) & 0xFF)
+                                       .arg((mask >> 16) & 0xFF)
+                                       .arg((mask >> 8) & 0xFF)
+                                       .arg(mask & 0xFF);
+                }
+
+                // 默认网关
+                if (p->FirstGatewayAddress != nullptr
+                    && inRange(p->FirstGatewayAddress)
+                    && p->FirstGatewayAddress->Address.lpSockaddr != nullptr
+                    && p->FirstGatewayAddress->Address.lpSockaddr->sa_family == AF_INET) {
+                    sockaddr_in *ga = reinterpret_cast<sockaddr_in *>(
+                        p->FirstGatewayAddress->Address.lpSockaddr);
+                    info.gateway = QString::fromLatin1(inet_ntoa(ga->sin_addr));
+                }
+
+                info.valid = !info.ip.isEmpty();
+                result.append(info);
             }
-            // 物理以太网卡即使暂时无 IP 也保留（便于在页面中看到并配置）
-            if (!hasIpv4 && p->IfType != IF_TYPE_ETHERNET_CSMACD)
-                continue;
-
-            WinAdapterInfo info;
-            info.name = QString::fromWCharArray(p->FriendlyName);
-            info.up = (p->OperStatus == IfOperStatusUp);
-
-            // MAC 地址
-            QStringList macParts;
-            for (DWORD i = 0; i < p->PhysicalAddressLength && i < 6; ++i)
-                macParts << QString::number(p->PhysicalAddress[i], 16).rightJustified(2, '0');
-            if (macParts.size() == 6)
-                info.mac = macParts.join(':').toUpper();
-
-            // 主 IPv4 地址 + 子网掩码（CIDR 前缀长度 → 点分十进制，内联计算避免依赖后续函数）
-            PIP_ADAPTER_UNICAST_ADDRESS ua = p->FirstUnicastAddress;
-            if (ua != nullptr && ua->Address.lpSockaddr->sa_family == AF_INET) {
-                sockaddr_in *sa = reinterpret_cast<sockaddr_in *>(ua->Address.lpSockaddr);
-                info.ip = QString::fromLatin1(inet_ntoa(sa->sin_addr));
-                const int cidr = static_cast<int>(ua->OnLinkPrefixLength);
-                const quint32 mask = (cidr <= 0) ? 0 : (~0u << (32 - cidr));
-                info.netmask = QString("%1.%2.%3.%4")
-                                   .arg((mask >> 24) & 0xFF)
-                                   .arg((mask >> 16) & 0xFF)
-                                   .arg((mask >> 8) & 0xFF)
-                                   .arg(mask & 0xFF);
-            }
-
-            // 默认网关
-            if (p->FirstGatewayAddress != nullptr
-                && p->FirstGatewayAddress->Address.lpSockaddr->sa_family == AF_INET) {
-                sockaddr_in *ga = reinterpret_cast<sockaddr_in *>(
-                    p->FirstGatewayAddress->Address.lpSockaddr);
-                info.gateway = QString::fromLatin1(inet_ntoa(ga->sin_addr));
-            }
-
-            info.valid = !info.ip.isEmpty();
-            result.append(info);
+            break;
         }
         return result;
     }

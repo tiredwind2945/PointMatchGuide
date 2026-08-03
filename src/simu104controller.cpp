@@ -4,10 +4,12 @@
 #include "dbmanager.h"
 #include "include/simuui_helper.h"
 #include "simu104_send_dialog.h"
+#include "logindialog.h"
 #include "models/simu104_model.h"
 #include "models/simu104_filter_proxy.h"
 
 #include <QMessageBox>
+#include <QMenu>
 #include <QHeaderView>
 #include <QComboBox>
 #include <QLineEdit>
@@ -60,6 +62,10 @@ void Simu104Controller::init()
     ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     connect(ui->tbw_simu_104, &QTableView::doubleClicked,
             this, &Simu104Controller::onTableDoubleClicked);
+    // 右键菜单：人工确认（已完成/未完成/清除）
+    ui->tbw_simu_104->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->tbw_simu_104, &QTableView::customContextMenuRequested,
+            this, &Simu104Controller::onTableContextMenu);
 
     // ===== 筛选栏 =====
     ui->cmb_simu104_type->addItems({"全部", "遥信", "遥测"});
@@ -286,6 +292,7 @@ void Simu104Controller::sendControl(bool preset, bool yt)
     }
     const QString op = preset ? "预置" : "执行";
 
+    QString sentDesc;
     if (yt) {
         // 执行前必须已对该 IOA 完成预置（选择-执行 状态机）
         if (!preset && m_pendingYtIoa != ioa) {
@@ -298,11 +305,17 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         m_client->sendSetpointCommand(static_cast<quint16>(ioa), value, preset);
         m_pendingYtIoa = preset ? ioa : -1;
         appendEvent(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
+        sentDesc = QString("遥调值=%1").arg(value);
     } else {
         // 执行前必须已对该 IOA 完成预置
         if (!preset && m_pendingYkIoa != ioa) {
             QMessageBox::warning(m_window, kind,
                 QString("请先对 IOA=%1 执行遥控预置，再执行！").arg(ioa));
+            return;
+        }
+        // 遥控操作存在风险：发送前需重新输入用户名密码（二次认证；60 秒内不重复询问）
+        if (!requireLoginReauth()) {
+            appendEvent(QString("遥控已取消（未通过二次认证）IOA=%1").arg(ioa));
             return;
         }
         // 控分/控合：读取单选按钮，未选定时默认控分
@@ -313,6 +326,20 @@ void Simu104Controller::sendControl(bool preset, bool yt)
             m_client->sendRemoteExecute(static_cast<quint16>(ioa), close);
         m_pendingYkIoa = preset ? ioa : -1;
         appendEvent(QString("%1%2 IOA=%3 %4").arg(kind).arg(op).arg(ioa).arg(close ? "控合" : "控分"));
+        sentDesc = close ? "控合" : "控分";
+    }
+
+    // 仅"执行"后询问现场响应（预置/选择不会动作现场设备）；
+    // 确认结果写回 point_mapping，验收报告页可见
+    if (!preset) {
+        const auto ans = QMessageBox::question(m_window, "现场确认",
+            QString("%1 %2 IOA=%3 已发送（%4）。现场设备是否响应正常？")
+                .arg(kind, op).arg(ioa).arg(sentDesc),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+        if (ans == QMessageBox::Yes)
+            writeManualResultToDb(ioa, "PASS", sentDesc);
+        else if (ans == QMessageBox::No)
+            writeManualResultToDb(ioa, "FAIL", sentDesc);
     }
 }
 
@@ -347,6 +374,91 @@ void Simu104Controller::onTableDoubleClicked(const QModelIndex &index)
             m_model->updateYCValue(pt.ioa, value);
         }
     }
+}
+
+// 右键菜单：人工确认工作流（已完成/未完成/清除）
+void Simu104Controller::onTableContextMenu(const QPoint &pos)
+{
+    const QModelIndex idx = ui->tbw_simu_104->indexAt(pos);
+    if (!idx.isValid())
+        return;
+    const int sourceRow = m_proxy->mapToSource(idx).row();
+    if (sourceRow < 0 || sourceRow >= m_model->pointCount())
+        return;
+
+    const auto &pt = m_model->pointAt(sourceRow);
+    QMenu menu(m_window);
+    QAction *actPass  = menu.addAction(QString("确认通过（已完成）：%1").arg(pt.masterName));
+    QAction *actFail  = menu.addAction("确认未通过（未完成）");
+    QAction *actClear = menu.addAction("清除确认");
+    QAction *chosen = menu.exec(ui->tbw_simu_104->viewport()->mapToGlobal(pos));
+    if (chosen == actPass)
+        confirmRow(sourceRow, true);
+    else if (chosen == actFail)
+        confirmRow(sourceRow, false);
+    else if (chosen == actClear)
+        clearManualResult(sourceRow);
+}
+
+void Simu104Controller::confirmRow(int sourceRow, bool pass)
+{
+    const auto &pt = m_model->pointAt(sourceRow);
+    m_model->setManualResult(sourceRow, pass ? "已完成" : "未完成");
+    writeManualResultToDb(pt.ioa, pass ? "PASS" : "FAIL", pt.currentValue);
+    appendEvent(QString("人工确认 IOA=%1 %2").arg(pt.ioa).arg(pass ? "已完成" : "未完成"));
+}
+
+void Simu104Controller::clearManualResult(int sourceRow)
+{
+    const auto &pt = m_model->pointAt(sourceRow);
+    m_model->setManualResult(sourceRow, QString());
+
+    const int projectId = DBManager::instance().isProjectOpen()
+                          ? DBManager::instance().currentProjectId() : 0;
+    if (projectId > 0) {
+        const auto mappings = DBManager::instance().loadPointMappings(projectId);
+        for (const auto &m : mappings) {
+            if (m.masterIoa == pt.ioa && m.id > 0) {
+                DBManager::instance().updateMappingCheckStatus(m.id, "UNTESTED");
+                break;
+            }
+        }
+    }
+    appendEvent(QString("清除人工确认 IOA=%1").arg(pt.ioa));
+}
+
+// 按 IOA 查找映射并写回测试结果（check_status / 接收值 / 测试时间），供验收报告使用
+void Simu104Controller::writeManualResultToDb(int ioa, const QString &status, const QString &recv)
+{
+    const int projectId = DBManager::instance().isProjectOpen()
+                          ? DBManager::instance().currentProjectId() : 0;
+    if (projectId <= 0)
+        return;
+
+    const auto mappings = DBManager::instance().loadPointMappings(projectId);
+    for (const auto &m : mappings) {
+        if (m.masterIoa == ioa && m.id > 0) {
+            // 人工确认无"发送值"，仅记录接收值与测试时间
+            DBManager::instance().updateMappingTestResult(m.id, status, QString(), recv, 0.0);
+            return;
+        }
+    }
+}
+
+// 遥控二次认证：弹登录框校验用户名密码；60 秒内已认证过则不重复询问
+bool Simu104Controller::requireLoginReauth()
+{
+    if (m_lastReauthTime.isValid()
+        && m_lastReauthTime.secsTo(QDateTime::currentDateTime()) < 60)
+        return true;
+
+    LoginDialog dlg(m_window);
+    dlg.setWindowTitle("遥控二次认证");
+    if (dlg.exec() != QDialog::Accepted)
+        return false;
+
+    m_lastReauthTime = QDateTime::currentDateTime();
+    return true;
 }
 
 void Simu104Controller::onClientEvent(const QString &event)

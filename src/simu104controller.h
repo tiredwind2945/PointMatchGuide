@@ -54,6 +54,7 @@ private slots:
     void onYTPreset();
     void onYTExec();
     void onTableDoubleClicked(const QModelIndex &index);
+    void onTableContextMenu(const QPoint &pos);
     void onClientEvent(const QString &event);
     void onClientStateChanged(Iec104Client::ConnState state);
     void onYXReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts = {});
@@ -63,6 +64,16 @@ private slots:
 private:
     void appendEvent(const QString &event);
     void sendControl(bool preset, bool yt);
+
+    // ---- 人工确认工作流 ----
+    /// 确认当前行（pass=true 已完成 / false 未完成），并写回 point_mapping
+    void confirmRow(int sourceRow, bool pass);
+    /// 清除当前行的人工确认（模型置空 + 映射状态回 UNTESTED）
+    void clearManualResult(int sourceRow);
+    /// 按 IOA 查找映射并写回测试结果（check_status / 接收值 / 测试时间）
+    void writeManualResultToDb(int ioa, const QString &status, const QString &recv);
+    /// 遥控二次认证：弹登录框校验用户名密码，通过返回 true
+    bool requireLoginReauth();
 
     Ui::MainWindow *ui;
     MainWindow *m_window;
@@ -75,4 +86,7 @@ private:
     // 遥控/遥调"预置→执行"状态：-1 表示无待执行的预置
     int m_pendingYkIoa = -1;
     int m_pendingYtIoa = -1;
+
+    // 遥控二次认证时间戳（60 秒内不重复询问）
+    QDateTime m_lastReauthTime;
 };

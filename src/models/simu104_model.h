@@ -15,9 +15,14 @@ struct Simu104Point {
     QString currentValue;       // 遥信: "合"/"分", 遥测: "126.35"
     QString quality;            // "GOOD" / "BAD"
     QDateTime updateTime;
+
+    // ---- 人工确认工作流（模拟主站接收侧）----
+    QDateTime actionTime;       // 遥信动作时间（最近一次"合"）
+    QDateTime resetTime;        // 遥信复归时间（最近一次"分"）
+    QString manualResult;       // 人工确认结果：""（未确认）/ 已完成 / 未完成
 };
 
-/// 104 主站模拟点表 Model (8列)
+/// 104 主站模拟点表 Model (11列)
 class Simu104Model : public QAbstractTableModel
 {
     Q_OBJECT
@@ -31,6 +36,9 @@ public:
         ColValue,
         ColQuality,
         ColTime,
+        ColActionTime,   // 动作时间（遥信）
+        ColResetTime,    // 复归时间（遥信）
+        ColManualResult, // 人工确认（已完成/未完成）
         ColCount
     };
 
@@ -54,6 +62,9 @@ public:
     /// 更新遥测值（ts 为帧内时标，无效时用本地接收时间）
     void updateYCValue(int ioa, float value, quint8 quality = 0,
                        const QDateTime &ts = {});
+
+    /// 设置人工确认结果（""=清除 / 已完成 / 未完成），刷新"人工确认"列
+    void setManualResult(int row, const QString &result);
 
     /// 按 IOA 查找行号，找不到返回 -1
     int findRowByIOA(int ioa) const;

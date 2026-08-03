@@ -119,7 +119,11 @@ MainWindow::~MainWindow()
 void MainWindow::initUI()
 {
     this->setWindowTitle("自动对点向导");
-    this->setWindowIcon(QIcon(":/resources/appicon.svg"));
+    // 窗口图标：SVG 必须先经 QPixmap 加载再包成 QIcon。
+    // 直接 QIcon("xxx.svg") 走 SVG 图标引擎（qsvgicon），在该 Qt 5.15.2 (msvc2019_64)
+    // 构建上会破坏堆导致启动闪退（已实测二分确认）；QPixmap 走图片格式插件（qsvg），
+    // 稳定可用（下方 logo 与 QSS 图片均走此路径）。
+    this->setWindowIcon(QIcon(QPixmap(":/resources/appicon.svg")));
     ui->lbl_logo->setPixmap(QPixmap(":/resources/stategrid_h1_white.svg").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();

@@ -176,6 +176,7 @@ set(RESOURCE_FILES
 )
 
 add_executable(pointmatchguide
+    WIN32
     ${SRC_FILES}
     ${UI_FILES}
     ${PARSER_FILES}
