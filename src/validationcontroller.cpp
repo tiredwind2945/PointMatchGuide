@@ -442,30 +442,53 @@ void ValidationController::runAllChecks(){
 
 void ValidationController::updateCoherenceStats()
 {
-    int total = 0, checkedCount = 0, yxCount = 0, ycCount = 0, passCount = 0, failCount = 0;
+    int total = 0, checkedCount = 0, passCount = 0, failCount = 0, syntheticCount = 0;
     int suspectCount = 0, diffCount = 0;
+    int typePass[5] = {0}, typeFail[5] = {0}, typeSynthetic[5] = {0};
+    int failNoScd = 0, failName = 0, failRef = 0, failType = 0, failOther = 0;
+    int yxCount = 0, ycCount = 0;
+
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         if (ui->tbw_dataverify->isRowHidden(row)) continue;
         total++;
         auto *typeItem = ui->tbw_dataverify->item(row, 2);
         auto *statusItem = ui->tbw_dataverify->item(row, 8);
+        // 类型：优先主站类型，其次 SCD 类型（1遥信 2遥测 3遥控 4遥调）
+        int type = 0;
         if (typeItem) {
+            type = typeItem->data(Qt::UserRole).toInt();
+            if (type == 0)
+                type = typeItem->data(Qt::UserRole + 1).toInt();
             if (typeItem->text() == "遥信") yxCount++;
             else if (typeItem->text() == "遥测") ycCount++;
         }
-        if (statusItem) {
-            const QString role = statusItem->data(Qt::UserRole).toString();
-            if (role == "pass") {
-                checkedCount++;
-                passCount++;
-            } else if (role == "diff" || role == "suspect") {
-                checkedCount++;
-                failCount++;
-                if (role == "diff") diffCount++;
-                else suspectCount++;
+        if (!statusItem)
+            continue;
+        const QString role = statusItem->data(Qt::UserRole).toString();
+        if (role == "pass") {
+            checkedCount++; passCount++;
+            if (type >= 1 && type <= 4) typePass[type]++;
+        } else if (role == "synthetic") {
+            syntheticCount++;
+            if (type >= 1 && type <= 4) typeSynthetic[type]++;
+        } else if (role == "diff" || role == "suspect") {
+            checkedCount++; failCount++;
+            if (type >= 1 && type <= 4) typeFail[type]++;
+            if (role == "diff") diffCount++;
+            else suspectCount++;
+            // 失败原因分布（与状态文本解耦，来自 UserRole+1 的结构化原因）
+            const QStringList reasons =
+                statusItem->data(Qt::UserRole + 1).toString().split('|', Qt::SkipEmptyParts);
+            for (const QString &r : reasons) {
+                if (r.contains("无SCD")) failNoScd++;
+                else if (r.contains("名称不匹配")) failName++;
+                else if (r.contains("引用")) failRef++;
+                else if (r.contains("类型不一致")) failType++;
+                else failOther++;
             }
         }
     }
+
     double rate = passCount + failCount > 0
         ? (double)passCount / (passCount + failCount) * 100.0 : 0.0;
 
@@ -473,6 +496,27 @@ void ValidationController::updateCoherenceStats()
     m_coherenceFailCount = failCount;
     m_coherenceSuspectCount = suspectCount;
     m_coherenceDiffCount = diffCount;
+
+    // 分类型通过率：百分比 = 通过/(通过+失败)，括号内 = 通过/该类型总数(含合成点)
+    const QStringList typeNames = {"", "遥信", "遥测", "遥控", "遥调"};
+    QStringList typeRates;
+    for (int t = 1; t <= 4; ++t) {
+        const int denom = typePass[t] + typeFail[t];
+        const int all = denom + typeSynthetic[t];
+        const QString rateText = denom > 0
+            ? QString("%1%").arg(100.0 * typePass[t] / denom, 0, 'f', 1) : "—";
+        typeRates << QString("%1 %2（%3/%4）")
+                         .arg(typeNames[t], rateText)
+                         .arg(typePass[t]).arg(all);
+    }
+    if (ui->lbl_ci_rate_types)
+        ui->lbl_ci_rate_types->setText(typeRates.join("　　"));
+    if (ui->lbl_ci_synthetic)
+        ui->lbl_ci_synthetic->setText(QString("合成点：%1（不计入通过率）").arg(syntheticCount));
+    if (ui->lbl_ci_breakdown)
+        ui->lbl_ci_breakdown->setText(
+            QString("失败构成：无SCD %1，名称 %2，引用 %3，类型 %4，其他 %5")
+                .arg(failNoScd).arg(failName).arg(failRef).arg(failType).arg(failOther));
 
     ui->lbl_ci_total->setText(QString("总数：%1（已检 %2）").arg(total).arg(checkedCount));
     ui->lbl_ci_yx->setText(QString("遥信：%1").arg(yxCount));
@@ -518,7 +562,7 @@ void ValidationController::runCoherenceCheck()
     PowerDictManager::instance().loadFromResources();
     PowerPointEnginePro::init();
 
-    int passCount = 0, failCount = 0;
+    int passCount = 0, failCount = 0, syntheticCount = 0;
 
     if (m_window->projectId() <= 0) {
         updateCoherenceStats();
@@ -557,6 +601,12 @@ void ValidationController::runCoherenceCheck()
         QString rcdName    = cellText(4);  // RCD点名
         const QString rcdRef = cellText(5); // RCD Reference
         QString scdRef     = cellText(6);  // SCD Reference
+
+        // 合成点判定：RCD 中的合并计算/虚装置点没有真实 SCD 实体，
+        // 单列提示、不计入通过率（DST/NULL 引用或"复合信号虚装置"描述）
+        const bool synthetic = (type == "遥信" || type == "遥测")
+            && (rcdRef.isEmpty() || rcdRef == "NULL" || rcdRef.startsWith("DST")
+                || rcdName.contains("复合信号虚装置") || rcdName.contains("合成"));
 
         QStringList errors;
         QStringList notes;   // 通过但附加说明（如引用归一化匹配）
@@ -614,17 +664,27 @@ void ValidationController::runCoherenceCheck()
         }
 
         // 结构化结果存 UserRole：pass / diff（名称不匹配）/ suspect（其他缺项），
-        // 统计不再依赖状态文本，避免文案改动破坏口径
+        // UserRole+1 存失败原因（| 分隔），供"失败构成"统计使用
+        if (synthetic) {
+            auto *stItem = new QTableWidgetItem("◌ 合成点（无SCD实体）");
+            stItem->setData(Qt::UserRole, "synthetic");
+            stItem->setData(Qt::UserRole + 1, "合成点");
+            ui->tbw_dataverify->setItem(row, statusCol, stItem);
+            syntheticCount++;
+            continue;
+        }
         if (errors.isEmpty()) {
             auto *stItem = new QTableWidgetItem(
                 notes.isEmpty() ? "√ 匹配" : "√ 匹配（" + notes.join("；") + "）");
             stItem->setData(Qt::UserRole, "pass");
+            stItem->setData(Qt::UserRole + 1, QString());
             ui->tbw_dataverify->setItem(row, statusCol, stItem);
             passCount++;
         } else {
             auto *stItem = new QTableWidgetItem("× " + errors.join("; "));
             stItem->setData(Qt::UserRole,
                 errors.contains("名称不匹配") ? "diff" : "suspect");
+            stItem->setData(Qt::UserRole + 1, errors.join("|"));
             ui->tbw_dataverify->setItem(row, statusCol, stItem);
             if (delegate) delegate->addAlarmRow(row);
             failCount++;

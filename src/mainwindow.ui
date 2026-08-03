@@ -1284,7 +1284,7 @@
                  </widget>
                 </item>
                 <item>
-                 <spacer name="horizontalSpacer_20">
+                 <spacer name="hl_ci_types_spacer">
                   <property name="orientation">
                    <enum>Qt::Horizontal</enum>
                   </property>
@@ -1610,6 +1610,56 @@
                   </property>
                   <property name="text">
                    <string>通过率：—</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+              <item>
+               <layout class="QHBoxLayout" name="hl_ci_types">
+                <property name="leftMargin">
+                 <number>12</number>
+                </property>
+                <property name="rightMargin">
+                 <number>12</number>
+                </property>
+                <item>
+                 <widget class="QLabel" name="lbl_ci_rate_types">
+                  <property name="styleSheet">
+                   <string>font-weight:bold;</string>
+                  </property>
+                  <property name="text">
+                   <string>遥信 —　遥测 —　遥控 —　遥调 —</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <spacer name="horizontalSpacer_20">
+                  <property name="orientation">
+                   <enum>Qt::Horizontal</enum>
+                  </property>
+                  <property name="sizeHint" stdset="0">
+                   <size>
+                    <width>40</width>
+                    <height>20</height>
+                   </size>
+                  </property>
+                 </spacer>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lbl_ci_synthetic">
+                  <property name="styleSheet">
+                   <string>color:#8b8b8b;</string>
+                  </property>
+                  <property name="text">
+                   <string>合成点：0</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lbl_ci_breakdown">
+                  <property name="text">
+                   <string>失败构成：—</string>
                   </property>
                  </widget>
                 </item>
