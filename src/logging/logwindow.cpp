@@ -29,7 +29,11 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
     , m_logger(logger)
 {
     setWindowTitle("系统日志");
+    // QDialog 默认窗口标志（Qt::Dialog）在 X11 下不可缩放且无最大化按钮，
+    // 改为独立窗口标志以支持拖拽缩放与最大化
+    setWindowFlags(Qt::Window);
     resize(900, 500);
+    setMinimumSize(600, 360);
 
     m_table = new QTableWidget(this);
     m_table->setColumnCount(4);

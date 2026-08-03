@@ -20,7 +20,11 @@ MappingManagerDialog::MappingManagerDialog(QWidget *parent)
     : QDialog(parent)
 {
     setWindowTitle("点映射人工修正");
+    // QDialog 默认窗口标志（Qt::Dialog）在 X11 下不可缩放且无最大化按钮，
+    // 改为独立窗口标志以支持拖拽缩放与最大化
+    setWindowFlags(Qt::Window);
     resize(1100, 640);
+    setMinimumSize(720, 420);
     buildUi();
     refresh();
 }

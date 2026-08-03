@@ -4,6 +4,8 @@ build/
 CMakeLists.txt.user*
 .vs/
 src/compile_commands.json
+# IDE/工具链自动生成的 CMake 预设（随机器生成，不入库）
+src/CMakePresets.json
 # SQLite 运行库不入库（由 database/init_database.sql 重建）
 *.db
 *.db-journal
