@@ -55,37 +55,21 @@ find_package(Qt5 REQUIRED COMPONENTS
 
 # ====================================================================
 # QXlsx 依赖：
-#   Windows：直接编译源码（开发机无预编译库，源码在仓库上级 vobs 目录）
-#   Linux：  使用部署机预编译库（/home/epacs/...）
+#   Windows/Linux：统一直接编译 3rdparty/QXlsx 源码
+#   （不再区分平台使用预编译库，保证开发环境与部署机一致）
 # ====================================================================
-set(QXLSX_SOURCE_DIR "" CACHE PATH "QXlsx 源码根目录（Windows 编译用）")
-if(WIN32)
-    if(NOT QXLSX_SOURCE_DIR)
-        set(QXLSX_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../3rdparty/QXlsx")
-    endif()
-    if(NOT EXISTS "${QXLSX_SOURCE_DIR}/CMakeLists.txt")
-        message(FATAL_ERROR
-            "未找到 QXlsx 源码（${QXLSX_SOURCE_DIR}）。\n"
-            "请通过 -DQXLSX_SOURCE_DIR=... 指定 QXlsx 源码根目录。")
-    endif()
-    # 本机同时装有 Qt6，必须固定 QXlsx 使用 Qt5，避免 ABI 不匹配
-    set(QT_VERSION_MAJOR 5)
-    add_subdirectory(${QXLSX_SOURCE_DIR} ${CMAKE_BINARY_DIR}/qxlsx)
-else()
-    set(QXlsx_INCLUDE_DIR "" CACHE PATH "QXlsx 头文件目录（Linux）")
-    set(QXlsx_LIBRARY "" CACHE FILEPATH "QXlsx 库文件路径（Linux）")
-    if(NOT QXlsx_INCLUDE_DIR)
-        set(QXlsx_INCLUDE_DIR "/usr/wiscom/vobs/common/3rdparty/QXlsx/header")
-    endif()
-    if(NOT QXlsx_LIBRARY)
-        set(QXlsx_LIBRARY "/home/epacs/epacs5000/sys/libQXlsx.so")
-    endif()
-    if(NOT EXISTS "${QXlsx_INCLUDE_DIR}/xlsxdocument.h" OR NOT EXISTS "${QXlsx_LIBRARY}")
-        message(FATAL_ERROR
-            "未找到 QXlsx 头文件/库。\n"
-            "请通过 -DQXlsx_INCLUDE_DIR=... / -DQXlsx_LIBRARY=... 指定。")
-    endif()
+set(QXLSX_SOURCE_DIR "" CACHE PATH "QXlsx 源码根目录")
+if(NOT QXLSX_SOURCE_DIR)
+    set(QXLSX_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../3rdparty/QXlsx")
 endif()
+if(NOT EXISTS "${QXLSX_SOURCE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "未找到 QXlsx 源码（${QXLSX_SOURCE_DIR}）。\n"
+        "请通过 -DQXLSX_SOURCE_DIR=... 指定 QXlsx 源码根目录。")
+endif()
+# 本机同时装有 Qt6，必须固定 QXlsx 使用 Qt5，避免 ABI 不匹配
+set(QT_VERSION_MAJOR 5)
+add_subdirectory(${QXLSX_SOURCE_DIR} ${CMAKE_BINARY_DIR}/qxlsx)
 
 # 源代码文件
 set(SRC_FILES
@@ -200,9 +184,6 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/iec61850
         ${PROJECT_SOURCE_DIR}/delegate
 )
-if(NOT WIN32)
-    target_include_directories(pointmatchguide PRIVATE ${QXlsx_INCLUDE_DIR})
-endif()
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
 set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")
 if(EXISTS "${EXT_INC_DIR}")
@@ -221,11 +202,12 @@ target_link_libraries(pointmatchguide
         Qt5::Svg
 )
 if(WIN32)
-    # Windows：QXlsx 由 add_subdirectory 提供；网络枚举（GetAdaptersAddresses）
+    # QXlsx 由 add_subdirectory 提供；网络枚举（GetAdaptersAddresses）
     # 与 UAC 提权（ShellExecuteW）需要系统库
     target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx ws2_32 iphlpapi shell32 advapi32)
 else()
-    target_link_libraries(pointmatchguide PRIVATE ${QXlsx_LIBRARY})
+    # QXlsx 与 Windows 一致，由 3rdparty/QXlsx 源码 add_subdirectory 提供
+    target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx)
 endif()
 
 # 配置完成后自动将 compile_commands.json 同步到源码目录（供 clangd 使用）
