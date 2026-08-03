@@ -589,6 +589,8 @@ void ValidationController::runCoherenceCheck()
         }
 
         // 6. 引用关联强度：RCD Reference 与 SCD Reference 的匹配方式
+        // 注意：SCD 与 RCD 的 reference 结构天然不同（$ 展开/点号、粒度差异），
+        // 精确/归一化/前缀三种都算合法关联——只对"三种都不匹配"判失败。
         if (!rcdRef.isEmpty() && !scdRef.isEmpty()) {
             if (rcdRef == scdRef) {
                 // 精确匹配
@@ -597,7 +599,7 @@ void ValidationController::runCoherenceCheck()
             } else {
                 const QString prefix = RefMatcher::extractLikePrefix(rcdRef);
                 if (!prefix.isEmpty() && scdRef.startsWith(prefix))
-                    errors << "引用近似匹配";
+                    notes << "引用近似匹配";   // 结构不同构时的正常匹配，仅提示
                 else
                     errors << "引用不匹配";
             }
