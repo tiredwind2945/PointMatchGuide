@@ -46,9 +46,6 @@ public:
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
 
-    /// 根据当前工程导入状态刷新页面1 的"进入数据模拟"引导横幅
-    void updateImportReadyBanner();
-
     // ====================================================================
     //  供控制器访问的工程上下文
     // ====================================================================
