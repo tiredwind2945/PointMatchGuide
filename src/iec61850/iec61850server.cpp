@@ -1242,8 +1242,10 @@ void Iec61850Server::handlePrivateFramedData(QTcpSocket *client,
         respBody = content;
     } else {
         if (!invokeField.isEmpty()) respBody.append(invokeField);
-        // 应答容器：请求用 0x31，响应用 0x32（厂商私有约定）
-        respBody.append(encodeTlv(0x32, buildPrivateDomainList(client)));
+        // 19 帧首条交互推断为厂商握手/探测，先按"同构镜像"回显请求体；
+        // 若客户端继续发后续请求，再按 GetNameList 语义扩展。
+        const QByteArray queryBody = tlvContent(query31);
+        respBody.append(encodeTlv(0x32, queryBody));
     }
 
     if (respBody.size() > 255) {
