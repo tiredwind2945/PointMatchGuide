@@ -1177,8 +1177,8 @@ void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
     flushPendingTo(client);
 }
 
-/// 构建私有 GetNameList 应答的域名称列表（当前连接 IED 的所有 LD）。
-/// 返回完整 LDName（如 CG3501LD0 / CG3501MEAS / CG3501CTRL），按标准 Identifier 编码：1A <len> <ASCII>；
+/// 构建私有 GetNameList 应答：标准 MMS GetNameListResponse 编码。
+/// 返回完整 LDName（如 CG3501LD0 / CG3501MEAS / CG3501CTRL）。
 /// 若未配置 IP→IED 映射则回退为全部域（仅在本机单装置仿真时可行）。
 QByteArray Iec61850Server::buildPrivateDomainList(QTcpSocket *client) const
 {
@@ -1195,16 +1195,28 @@ QByteArray Iec61850Server::buildPrivateDomainList(QTcpSocket *client) const
     QStringList names = seen.values();
     names.sort();
 
-    QByteArray body;
+    // listOfIdentifier [0] IMPLICIT SEQUENCE OF Identifier
+    QByteArray listBody;
     for (const QString &name : qAsConst(names)) {
         const QByteArray b = name.toUtf8();
-        body.append(char(0x1A));
-        body.append(berLengthEncode(b.size()));
-        body.append(b);
+        listBody.append(char(0x1A));
+        listBody.append(berLengthEncode(b.size()));
+        listBody.append(b);
     }
-    // 部分厂商客户端要求 GetNameList 应答末尾带 moreFollows=false（紧凑 0x00）
-    body.append(char(0x00));
-    return body;
+    QByteArray listOfIdentifier;
+    listOfIdentifier.append(char(0x80));
+    listOfIdentifier.append(berLengthEncode(listBody.size()));
+    listOfIdentifier.append(listBody);
+
+    // moreFollows [1] IMPLICIT BOOLEAN FALSE
+    listOfIdentifier.append(QByteArray::fromHex("810100"));
+
+    // GetNameListResponse [1]
+    QByteArray resp;
+    resp.append(char(0xA1));
+    resp.append(berLengthEncode(listOfIdentifier.size()));
+    resp.append(listOfIdentifier);
+    return resp;
 }
 
 /// 厂商私有数据帧 [19]：帧结构 [19][长度1字节][内容]。
