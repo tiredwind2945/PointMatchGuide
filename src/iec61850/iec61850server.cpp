@@ -954,13 +954,14 @@ QByteArray Iec61850Server::buildMmsInitiateResponse(const QByteArray &request) c
 }
 
 // ================= 厂商私有 0D 封装帧兼容 =================
-// 该类主站不在 COTP 之上直接发标准 ACSE AARQ，而是把整段关联报文嵌套进
-// 0D <len> 私有帧，内容逐层嵌套：
-//   05 OID / 14 / 33 / 34 / C1 { 31 { A0 03 80 01 01, A2 { 固定字段, 61 AARQ } } }
-// AARQ 内部又深度嵌套 MMS initiate-RequestPDU(A8)：
-//   61 30 02 01 01 A0 { 60 { ...ACSE字段..., BE { 28 { 02 01 03, A0 { A8 } } } } }
-// 服务端按同构镜像应答：各层固定字段原样回显，仅把 AARQ 替换为 AARE、
-// 把 A8 替换为 A9(initiate-ResponsePDU)、把 ACSE result 置为 accepted(0)。
+// 南瑞 NRJB 主站把整段关联报文嵌套进 0D <len> 私有帧，结构：
+//   05 / 14 / 33 / 34 / C1 { 31 { A0 03 80 01 01, A2 { 地址字段, 61 AARQ } } }
+// 其中 61 AARQ 内部：
+//   61 { 30 { 02 01 01, A0 { 60 { 80, A1(应用上下文), A2(被叫标题), A3(被叫限定),
+//                              A6(主叫标题), A7(主叫限定), BE(MMS initiate A8) } } } }
+// 服务端必须构造标准 AARE 而不是镜像：
+//   61 { 30 { 02 01 01, A0 { 60 { 80, A1(应用上下文), A2(result=0),
+//                              A3(diagnostics=0), BE(MMS initiate A9) } } } }
 
 /// 解析 data[offset..end) 内所有顶层 BER TLV。
 /// 注意：私有帧标记 C1 的长度字节是"原始单字节长度"(如 C1 A5=165)，
@@ -1053,42 +1054,58 @@ static QByteArray buildMirrorMmsInitiateResponse(const QByteArray &request)
     return encodeTlv(0xA9, fields);
 }
 
-/// 递归镜像私有 AARQ：原样回显各层 TLV，仅把 MMS initiate-RequestPDU(A8)
-/// 替换为 initiate-ResponsePDU(A9)、把 ACSE result(A3) 置为 accepted(0)
-static QByteArray mirrorAarqTree(const QByteArray &tlv)
+/// 从 AARQ(61) 构造标准 AARE(61)。
+/// 保留外层 61/30/02 01 01/A0/60 骨架，仅把 ACSE AARQ 字段替换为 AARE 字段：
+///   [0] protocol-version, [1] application-context-name（原样拷贝）
+///   [2] result = accepted(0)
+///   [3] result-source-diagnostics = acse-service-user(0)
+///   [30] user-information：MMS initiate-RequestPDU(A8) → ResponsePDU(A9)
+static QByteArray buildAareFromAarq(const QByteArray &aarqTlv)
 {
-    if (tlv.size() < 2) return tlv;
-    const quint8 tag = static_cast<quint8>(tlv.at(0));
+    // 61 { 30 { ... } }
+    const QByteArray seqTlv = tlvContent(aarqTlv);
+    QList<QByteArray> seqList;
+    parseTlvList(seqTlv, 0, seqTlv.size(), &seqList);
+    const QByteArray a0 = findTlv(seqList, 0xA0);
+    if (a0.isEmpty()) return QByteArray();
 
-    // MMS initiate-RequestPDU [8] → 响应
-    if (tag == 0xA8)
-        return buildMirrorMmsInitiateResponse(tlv);
+    // A0 { 60 { ACSE fields } }
+    const QByteArray acseSeqTlv = tlvContent(a0);
+    QList<QByteArray> acseList;
+    parseTlvList(acseSeqTlv, 0, acseSeqTlv.size(), &acseList);
 
-    // ACSE result [3]：保持镜像结构，值改为 accepted(0)
-    if (tag == 0xA3) {
-        const QByteArray c = tlvContent(tlv);
-        if (c.size() == 3 && static_cast<quint8>(c.at(0)) == 0x02
-            && static_cast<quint8>(c.at(1)) == 0x01) {
-            QByteArray accepted = c;
-            accepted[2] = char(0x00);
-            return encodeTlv(0xA3, accepted);
-        }
-        return tlv;
-    }
+    const QByteArray protoVer = findTlv(acseList, 0x80);
+    const QByteArray appContext = findTlv(acseList, 0xA1);
+    const QByteArray userInfo = findTlv(acseList, 0xBE);
+    if (appContext.isEmpty() || userInfo.isEmpty()) return QByteArray();
 
-    // 构造型容器：递归处理子元素后重组
-    if ((tag & 0x20) != 0) {
-        const QByteArray content = tlvContent(tlv);
-        QList<QByteArray> list;
-        parseTlvList(content, 0, content.size(), &list);
-        if (list.isEmpty()) return tlv;
-        QByteArray rebuilt;
-        for (const QByteArray &f : list)
-            rebuilt.append(mirrorAarqTree(f));
-        return encodeTlv(tag, rebuilt);
-    }
+    // 构造 MMS initiate-ResponsePDU(A9)，字段从请求原样回显
+    const QByteArray mmsReq = tlvContent(userInfo);
+    // userInfo = 28 { 02 01 03, A0 { A8 ... } }
+    QList<QByteArray> extList;
+    parseTlvList(mmsReq, 0, mmsReq.size(), &extList);
+    const QByteArray a0ext = findTlv(extList, 0xA0);
+    const QByteArray mmsInitReq = tlvContent(a0ext);   // A8 ...
+    const QByteArray mmsInitResp = buildMirrorMmsInitiateResponse(mmsInitReq);
+    // 重建 EXTERNAL [8]：indirect-reference 03 + single-ASN1-type [0] { A9 }
+    QByteArray extBody;
+    extBody.append(QByteArray::fromHex("020103"));     // indirect-reference INTEGER 3
+    extBody.append(encodeTlv(0xA0, mmsInitResp));
+    const QByteArray userInfoResp = encodeTlv(0xBE, encodeTlv(0x28, extBody));
 
-    return tlv;
+    // AARE 字段
+    QByteArray aareBody;
+    if (!protoVer.isEmpty()) aareBody.append(protoVer);
+    aareBody.append(appContext);
+    aareBody.append(encodeTlv(0xA2, QByteArray::fromHex("020100"))); // result accepted
+    aareBody.append(encodeTlv(0xA3, QByteArray::fromHex("020100"))); // diagnostics acse-service-user(0)
+    aareBody.append(userInfoResp);
+
+    // 重新组装 61 { 30 { 02 01 01, A0 { 60 { aareBody } } } }
+    QByteArray innerSeq;
+    innerSeq.append(QByteArray::fromHex("020101"));
+    innerSeq.append(encodeTlv(0xA0, encodeTlv(0x60, aareBody)));
+    return encodeTlv(0x61, encodeTlv(0x30, innerSeq));
 }
 
 void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
@@ -1133,8 +1150,8 @@ void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
         return;
     }
 
-    // 镜像 AARE（内含 A9 MMS initiate-Response）
-    const QByteArray aare = mirrorAarqTree(aarq);
+    // 构造标准 AARE（内含 A9 MMS initiate-Response）
+    const QByteArray aare = buildAareFromAarq(aarq);
 
     // 重组 A2：固定字段原样 + AARE 替换 AARQ
     QByteArray a2New;
@@ -1171,7 +1188,7 @@ void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
     frame.append(respContent);
 
     sendResponse(client, frame);
-    emit eventOccurred("私有 0D 帧关联应答已发送(镜像 AARE+MMS)");
+    emit eventOccurred("私有 0D 帧关联应答已发送(构造 AARE+MMS)");
 
     // 私有客户端关联建立后，补发离线期间缓存的数据变化
     flushPendingTo(client);
