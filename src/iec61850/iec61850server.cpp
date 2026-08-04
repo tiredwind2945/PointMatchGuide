@@ -1202,6 +1202,8 @@ QByteArray Iec61850Server::buildPrivateDomainList(QTcpSocket *client) const
         body.append(berLengthEncode(b.size()));
         body.append(b);
     }
+    // 部分厂商客户端要求 GetNameList 应答末尾带 moreFollows=false（紧凑 0x00）
+    body.append(char(0x00));
     return body;
 }
 
