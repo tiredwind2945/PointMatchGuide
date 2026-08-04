@@ -938,8 +938,10 @@ QByteArray Iec61850Server::buildMmsInitiateResponse(const QByteArray &request) c
     body.append(QByteArray::fromHex("830105"));      // negotiatedDataStructureNestingLevel [3] = 5
     body.append(initDetail);                         // mmsInitRequestDetail [4]（回显）
 
+    // MMS Initiate-ResponsePDU 在 MmsPdu 中的标签为 [9]（上下文标签），
+    // 对应 BER 0xA9；0x60 会被标准客户端识别为 [APPLICATION 0] 而解码失败。
     QByteArray mmpPdu;
-    mmpPdu.append(char(0x60));
+    mmpPdu.append(char(0xA9));
     mmpPdu.append(berLengthEncode(body.size()));
     mmpPdu.append(body);
 
