@@ -1178,7 +1178,7 @@ void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
 }
 
 /// 构建私有 GetNameList 应答的域名称列表（当前连接 IED 的所有 LD）。
-/// 返回裸 LD 实例名（如 LD0 / MEAS / CTRL），按标准 Identifier 编码：1A <len> <ASCII>；
+/// 返回完整 LDName（如 CG3501LD0 / CG3501MEAS / CG3501CTRL），按标准 Identifier 编码：1A <len> <ASCII>；
 /// 若未配置 IP→IED 映射则回退为全部域（仅在本机单装置仿真时可行）。
 QByteArray Iec61850Server::buildPrivateDomainList(QTcpSocket *client) const
 {
@@ -1188,11 +1188,8 @@ QByteArray Iec61850Server::buildPrivateDomainList(QTcpSocket *client) const
     if (m_pointModel) {
         for (const auto &pt : m_pointModel->points()) {
             if (!ied.isEmpty() && pt.iedName != ied) continue;
-            // reference 形如 "CG3501LD0/LLN0$ST$..."，前段去掉 IED 名即裸 LD 实例名
-            const QString fullLd = pt.reference.section('/', 0, 0);
-            if (!fullLd.startsWith(pt.iedName)) continue;
-            const QString ldInst = fullLd.mid(pt.iedName.length());
-            if (!ldInst.isEmpty()) seen.insert(ldInst);
+            const QString ld = pt.reference.section('/', 0, 0);
+            if (!ld.isEmpty()) seen.insert(ld);
         }
     }
     QStringList names = seen.values();
