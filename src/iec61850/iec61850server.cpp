@@ -44,7 +44,7 @@ static const quint8 COTP_DISCONNECT       = 0x80;
 
 // ACSE 应用上下文 OID (MMS):
 // { iso(1) identified-organization(3) icd(10) mms(3) mms-app(0) amd1(1) }
-static const QByteArray MMS_APP_CONTEXT_OID = QByteArray::fromHex("06052B0A030001");
+static const QByteArray MMS_APP_CONTEXT_OID = QByteArray::fromHex("0605284AA20203");
 
 Iec61850Server::Iec61850Server(QObject *parent)
     : QObject(parent)
@@ -756,33 +756,98 @@ void Iec61850Server::handleMmsAssociate(QTcpSocket *client, const QByteArray &pd
     flushPendingTo(client);
 }
 
-/// 从 ACSE AARQ 中提取 application-context-name 的 OID TLV（0x06 ...），
-/// 找不到时返回空
+
+
+/// 从 ACSE AARQ 中提取 application-context-name 的 OID TLV。
+/// 标准 AARQ 中 application-context-name 位于 [1] EXPLICIT 构造下，因此先定位 0xA1，
+/// 再在其内容中找 0x06 OBJECT IDENTIFIER；回显错误 OID 会导致客户端拒绝 AARE。
 static QByteArray extractAarqAppContextOid(const QByteArray &aarq)
 {
-    for (int i = 0; i + 1 < aarq.size(); ++i) {
-        if (static_cast<quint8>(aarq.at(i)) == 0x06) {
-            auto [lenConsumed, oidLen] = berDecodeLength(aarq, i + 1);
-            if (lenConsumed > 0 && oidLen > 0
-                && i + 1 + lenConsumed + oidLen <= aarq.size())
-                return aarq.mid(i, 1 + lenConsumed + oidLen);
+    for (int i = 0; i + 1 < aarq.size(); ) {
+        const quint8 tag = static_cast<quint8>(aarq.at(i));
+        auto [lenConsumed, contentLen] = berDecodeLength(aarq, i + 1);
+        if (lenConsumed <= 0 || contentLen < 0) break;
+        const int total = 1 + lenConsumed + contentLen;
+        if (total <= 0 || i + total > aarq.size()) break;
+
+        if (tag == 0xA1) {  // application-context-name [1] EXPLICIT
+            const QByteArray content = aarq.mid(i + 1 + lenConsumed, contentLen);
+            for (int j = 0; j + 1 < content.size(); ) {
+                const quint8 innerTag = static_cast<quint8>(content.at(j));
+                auto [lc, oidLen] = berDecodeLength(content, j + 1);
+                if (lc <= 0 || oidLen < 0) break;
+                if (innerTag == 0x06 && j + 1 + lc + oidLen <= content.size())
+                    return content.mid(j, 1 + lc + oidLen);
+                j += 1 + lc + oidLen;
+            }
         }
+        i += total;
     }
     return QByteArray();
 }
 
-// 标准 ACSE AARE 响应（ISO 9506-5）：回复真实客户端并建立 MMS 关联
+/// 从 ACSE AARQ 的 user-info [30] 中提取嵌套的 MMS initiate-RequestPDU（0xA8）。
+/// 标准 IEC 61850 客户端把 MMS Initiate 请求作为 AARQ user-info 里的 EXTERNAL 编码数据。
+static QByteArray extractAarqMmsInitiate(const QByteArray &aarq)
+{
+    for (int i = 0; i + 1 < aarq.size(); ) {
+        const quint8 tag = static_cast<quint8>(aarq.at(i));
+        auto [lenConsumed, contentLen] = berDecodeLength(aarq, i + 1);
+        if (lenConsumed <= 0 || contentLen < 0) break;
+        const int total = 1 + lenConsumed + contentLen;
+        if (total <= 0 || i + total > aarq.size()) break;
+
+        if (tag == 0xBE) {  // user-info [30] EXPLICIT
+            const QByteArray content = aarq.mid(i + 1 + lenConsumed, contentLen);
+            for (int j = 0; j + 1 < content.size(); ) {
+                const quint8 innerTag = static_cast<quint8>(content.at(j));
+                auto [lc, cl] = berDecodeLength(content, j + 1);
+                if (lc <= 0 || cl < 0) break;
+                if (innerTag == 0xA8 && j + 1 + lc + cl <= content.size())
+                    return content.mid(j, 1 + lc + cl);
+                j += 1 + lc + cl;
+            }
+        }
+        i += total;
+    }
+    return QByteArray();
+}
+
+// 标准 ACSE AARE 响应（ISO 9506-5）：回复真实客户端并建立 MMS 关联。
+// 若 AARQ 中已嵌套 MMS initiate-RequestPDU，则把 Initiate-ResponsePDU 嵌入 AARE 的
+// user-info [30] 中一并返回；否则仅返回 AARE，等待后续独立的 MMS Initiate。
 void Iec61850Server::handleAARQ(QTcpSocket *client, const QByteArray &aarq)
 {
     const QByteArray oidTlv = extractAarqAppContextOid(aarq);
-    const QByteArray aare = buildAARE(oidTlv);
+    const QByteArray mmsInitReq = extractAarqMmsInitiate(aarq);
+
+    QByteArray userInfo;
+    if (!mmsInitReq.isEmpty()) {
+        const QByteArray mmsInitResp = buildMmsInitiateResponse(mmsInitReq);
+        // user-info 内容：SEQUENCE OF EXTERNAL，此处只含一个 EXTERNAL [8]，
+        // 编码为 single-ASN1-type [0] = MMS Initiate-ResponsePDU。
+        QByteArray ext;
+        ext.append(char(0xA8));                     // EXTERNAL [8] constructed
+        ext.append(berLengthEncode(mmsInitResp.size()));
+        ext.append(mmsInitResp);
+        userInfo = ext;
+    }
+
+    const QByteArray aare = buildAARE(oidTlv, userInfo);
     // 按客户端传输类型应答：TPKT 客户端加 TPKT+DT 头，裸 MMS 客户端原样发送
     sendResponse(client, aare);
 
-    emit eventOccurred("ACSE Association 建立 (AARE 已发送)");
+    if (mmsInitReq.isEmpty()) {
+        emit eventOccurred("ACSE Association 建立 (AARE 已发送，等待独立 MMS Initiate)");
+    } else {
+        emit eventOccurred("ACSE Association 建立 (AARE 已携带 MMS Initiate-Response)");
+        // 关联完成，补发离线期间缓存的数据变化
+        flushPendingTo(client);
+    }
 }
 
-QByteArray Iec61850Server::buildAARE(const QByteArray &appContextOid) const
+QByteArray Iec61850Server::buildAARE(const QByteArray &appContextOid,
+                                     const QByteArray &userInfo) const
 {
     QByteArray body;
 
@@ -791,7 +856,7 @@ QByteArray Iec61850Server::buildAARE(const QByteArray &appContextOid) const
 
     // application-context-name [1] EXPLICIT OBJECT IDENTIFIER（回显请求的 OID）
     if (appContextOid.isEmpty()) {
-        // 未解析到 OID 时使用标准 MMS 应用上下文 1.3.10.3.0.1
+        // 未解析到 OID 时使用 IEC 61850 标准 MMS 应用上下文 1.0.9506.2.3
         body.append(char(0xA1));
         body.append(berLengthEncode(MMS_APP_CONTEXT_OID.size()));
         body.append(MMS_APP_CONTEXT_OID);
@@ -807,6 +872,13 @@ QByteArray Iec61850Server::buildAARE(const QByteArray &appContextOid) const
     // result-source-diagnostic [3] EXPLICIT
     //   acse-service-user [1] INTEGER null(0) => a1 03 02 01 00
     body.append(QByteArray::fromHex("a305a103020100"));
+
+    // user-info [30] EXPLICIT SEQUENCE OF EXTERNAL（仅在 AARQ 已嵌套 MMS Initiate 时携带）
+    if (!userInfo.isEmpty()) {
+        body.append(char(0xBE));
+        body.append(berLengthEncode(userInfo.size()));
+        body.append(userInfo);
+    }
 
     QByteArray aare;
     aare.append(char(0x61));

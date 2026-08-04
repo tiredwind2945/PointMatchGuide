@@ -105,7 +105,8 @@ private:
     /// 构建私有 GetNameList 应答的域名称列表（当前连接 IED 的所有 LD）
     QByteArray buildPrivateDomainList(QTcpSocket *client) const;
     quint8 pduType(const QByteArray &pdu) const;
-    QByteArray buildAARE(const QByteArray &appContextOid) const;
+    QByteArray buildAARE(const QByteArray &appContextOid,
+                         const QByteArray &userInfo = QByteArray()) const;
     QByteArray buildMmsInitiateResponse(const QByteArray &request) const;
     QByteArray wrapTpkt(const QByteArray &cotpPdu) const;
     QByteArray wrapTpktData(const QByteArray &payload) const;
