@@ -1228,8 +1228,8 @@ void Iec61850Server::handlePrivateFramedData(QTcpSocket *client,
         respBody = content;
     } else {
         if (!invokeField.isEmpty()) respBody.append(invokeField);
-        // 31 容器内的应答体：域名称列表
-        respBody.append(encodeTlv(0x31, buildPrivateDomainList(client)));
+        // 应答容器：请求用 0x31，响应用 0x32（厂商私有约定）
+        respBody.append(encodeTlv(0x32, buildPrivateDomainList(client)));
     }
 
     if (respBody.size() > 255) {
