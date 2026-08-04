@@ -94,6 +94,8 @@ private:
 
     // 标准 MMS over TCP 传输（TPKT + COTP）
     void processTpkt(QTcpSocket *client, const QByteArray &tpkt);
+    /// 根据 COTP 连接请求(CR，含 LI，不含 TPKT 头)构造 Connect Confirm(CC)
+    QByteArray buildCotpConnectConfirm(const QByteArray &cotpCr) const;
     void handleAARQ(QTcpSocket *client, const QByteArray &aarq);
     void handleMmsInitiate(QTcpSocket *client, const QByteArray &pdu);
     /// 厂商私有 0D 封装帧：整段关联报文嵌套在 0D <len> 头内，按同构镜像应答

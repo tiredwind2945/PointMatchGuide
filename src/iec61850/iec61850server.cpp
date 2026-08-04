@@ -451,6 +451,35 @@ void Iec61850Server::onClientReadyRead()
             continue;
         }
 
+        // 兼容不带 TPKT 头的裸 COTP 帧（部分主站/测试工具直接发 COTP）：
+        // CR/DR 按 LI 取完整帧并应答；DT 剥掉 COTP 头后由下面的裸 MMS(BER) 路径解析
+        if (first == COTP_CONNECT_REQUEST || first == COTP_CONNECT_CONFIRM
+            || first == COTP_DATA || first == COTP_DISCONNECT) {
+            if (buf.size() < 2) break;
+            const quint8 li = static_cast<quint8>(buf.at(0));
+            if (li < 1) {
+                qWarning() << "61850 Invalid bare COTP LI" << li;
+                buf.clear();
+                break;
+            }
+            if (1 + li > buf.size()) break;   // 帧不完整，等待更多数据
+            if (first == COTP_DATA) {
+                // 裸 DT：COTP 头仅 LI 长度，MMS 载荷留在缓冲区按裸 MMS(BER) 解析
+                buf.remove(0, 1 + li);
+                continue;
+            }
+            const QByteArray cotp = buf.left(1 + li);
+            buf.remove(0, 1 + li);
+            if (first == COTP_CONNECT_REQUEST) {
+                // 裸 CR：按对方封装回复裸 CC（不走 TPKT）
+                writeRaw(client, buildCotpConnectConfirm(cotp));
+                emit eventOccurred("COTP 连接建立 (裸 COTP Connect Confirm 已发送)");
+            } else if (first == COTP_DISCONNECT) {
+                client->disconnectFromHost();
+            }
+            continue;
+        }
+
         // 兼容旧版：直接按原始 MMS PDU 解析（无 TPKT/COTP 头）
         int minLen = 3;  // type + length(至少1字节) + 至少1字节内容
         if (buf.size() < minLen) break;
@@ -507,35 +536,8 @@ void Iec61850Server::processTpkt(QTcpSocket *client, const QByteArray &tpkt)
 
     switch (type) {
     case COTP_CONNECT_REQUEST: {   // CR: 0xE0，回应 CC
-        // CR 结构: [LI][E0][dst-ref(2)][src-ref(2)][class+options(1)][param...][userdata]
-        quint16 srcRef = 0;
-        if (tpkt.size() >= 10)
-            srcRef = (static_cast<quint8>(tpkt.at(8)) << 8)
-                     | static_cast<quint8>(tpkt.at(9));
-
-        // 我方源引用：取非零随机值，避免被严格客户端把 0 视为非法引用而拒绝
-        quint16 myRef = static_cast<quint16>(
-            QRandomGenerator::global()->bounded(1, 0x10000));
-
-        // CC: [D0][dst-ref=CR.src-ref][src-ref=我方非零][class+options][回显CR参数]
-        // 回显 TPDU 大小/正常包长/窗口参数完成 RFC1006 参数协商；
-        // 否则严格客户端会因未收到参数确认而拒绝 CC 并反复重连
-        QByteArray ccBody;
-        ccBody.append(char(COTP_CONNECT_CONFIRM));   // 0xD0
-        ccBody.append(static_cast<char>((srcRef >> 8) & 0xFF));
-        ccBody.append(static_cast<char>(srcRef & 0xFF));
-        ccBody.append(static_cast<char>((myRef >> 8) & 0xFF));
-        ccBody.append(static_cast<char>(myRef & 0xFF));
-        if (tpkt.size() >= 11)
-            ccBody.append(static_cast<char>(tpkt.at(10)));   // class + options 回显
-        if (tpkt.size() > 11)
-            ccBody.append(tpkt.mid(11));                     // 协商参数回显
-
-        QByteArray cc;
-        cc.append(char(ccBody.size()));            // COTP LI = 其后字节数
-        cc.append(ccBody);
-        writeRaw(client, wrapTpkt(cc));
-
+        // 统一走 buildCotpConnectConfirm，裸 COTP 与 TPKT 封装共用同一套 CC 构造
+        writeRaw(client, wrapTpkt(buildCotpConnectConfirm(tpkt.mid(4))));
         emit eventOccurred("COTP 连接建立 (Connect Confirm 已发送)");
         break;
     }
@@ -552,8 +554,47 @@ void Iec61850Server::processTpkt(QTcpSocket *client, const QByteArray &tpkt)
         break;
     default:
         qDebug() << "61850 Unknown COTP type:" << QString::number(type, 16);
+        emit eventOccurred(QString("收到未识别的 COTP 类型 0x%1，已忽略")
+                               .arg(type, 2, 16, QLatin1Char('0')));
         break;
     }
+}
+
+/// 根据 COTP 连接请求(CR)构造 Connect Confirm(CC)：
+/// CR 与 CC 共用同一套字段布局，标准 TPKT 封装与裸 COTP 均可复用。
+QByteArray Iec61850Server::buildCotpConnectConfirm(const QByteArray &cotpCr) const
+{
+    // cotpCr: [LI][E0][dst-ref(2)][src-ref(2)][class+options(1)][参数...][用户数据...]
+    if (cotpCr.size() < 2)
+        return QByteArray();
+
+    quint16 srcRef = 0;
+    if (cotpCr.size() >= 6)
+        srcRef = (static_cast<quint8>(cotpCr.at(4)) << 8)
+                 | static_cast<quint8>(cotpCr.at(5));
+
+    // 我方源引用：取非零随机值，避免被严格客户端把 0 视为非法引用而拒绝
+    quint16 myRef = static_cast<quint16>(
+        QRandomGenerator::global()->bounded(1, 0x10000));
+
+    // CC: [D0][dst-ref=CR.src-ref][src-ref=我方非零][class+options][回显CR参数]
+    // 回显 TPDU 大小/正常包长/窗口参数完成 RFC1006 参数协商；
+    // 否则严格客户端会因未收到参数确认而拒绝 CC 并反复重连
+    QByteArray ccBody;
+    ccBody.append(char(COTP_CONNECT_CONFIRM));   // 0xD0
+    ccBody.append(static_cast<char>((srcRef >> 8) & 0xFF));
+    ccBody.append(static_cast<char>(srcRef & 0xFF));
+    ccBody.append(static_cast<char>((myRef >> 8) & 0xFF));
+    ccBody.append(static_cast<char>(myRef & 0xFF));
+    if (cotpCr.size() >= 7)
+        ccBody.append(static_cast<char>(cotpCr.at(6)));   // class + options 回显
+    if (cotpCr.size() > 7)
+        ccBody.append(cotpCr.mid(7));                     // 协商参数回显
+
+    QByteArray cc;
+    cc.append(char(ccBody.size()));            // COTP LI = 其后字节数
+    cc.append(ccBody);
+    return cc;
 }
 
 /// 取 MMS PDU 的类型字节（兼容按 [type] 为起始的解析）
@@ -655,6 +696,8 @@ void Iec61850Server::processPdu(QTcpSocket *client, const QByteArray &pdu, quint
     }
     else {
         qDebug() << "61850 Unknown PDU type:" << QString::number(pduType, 16);
+        emit eventOccurred(QString("收到未识别的 PDU 类型 0x%1，已忽略")
+                               .arg(pduType, 2, 16, QLatin1Char('0')));
     }
 }
 
