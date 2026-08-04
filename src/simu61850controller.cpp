@@ -225,7 +225,16 @@ void Simu61850Controller::reloadFromDB()
     m_model->loadFromDB(projectId);
     populateIedTree();
     onFilterChanged();
+    autoResizeTableColumns();
+}
+
+void Simu61850Controller::autoResizeTableColumns()
+{
+    if (!ui->tbv_61850) return;
     ui->tbv_61850->resizeColumnsToContents();
+    // QSS 对单元格有 padding，自适应列宽会截断内容，因此每列再加宽补偿
+    for (int c = 0; c < ui->tbv_61850->horizontalHeader()->count(); ++c)
+        ui->tbv_61850->setColumnWidth(c, ui->tbv_61850->columnWidth(c) + 18);
 }
 
 void Simu61850Controller::shutdown()
@@ -375,6 +384,11 @@ void Simu61850Controller::populateIedTree()
     // 更新 IED / FC 过滤下拉
     reloadComboItems(ui->cmb_61850_ied, ieds);
     reloadComboItems(ui->cmb_61850_fc, m_model->uniqueFCs());
+
+    // IED 名称列按内容自适应并补偿 QSS padding，避免名称被截断
+    ui->tv_61850_ied->resizeColumnToContents(0);
+    ui->tv_61850_ied->setColumnWidth(0, ui->tv_61850_ied->columnWidth(0) + 18);
+    ui->tv_61850_ied->setColumnWidth(1, 60);
 }
 
 // 弹出遥测赋值对话框；确认则写入模拟值并返回 true（可选通过 outValue 回传输入值）
@@ -410,28 +424,22 @@ void Simu61850Controller::onStart()
     const QString localIp = (cfg.netType == "B") ? cfg.localIpB : cfg.localIp;
     int mmsPort = cfg.mmsPort;
 
-    // 优先绑定页面3 配置的本机 IP，保证页面显示与实际监听地址一致
-    QString ip;
+    // 监听所有网卡（0.0.0.0），保证本机任意地址（本机IP/127.0.0.1/网卡辅助IP）
+    // 的 MMS 端口都能被主站连接；配置的本机 IP 仅用于网卡一致性告警
+    QString ip = "0.0.0.0";
     if (!localIp.isEmpty()) {
-        ip = localIp;
         const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
         if (!nci.valid) {
-            appendEvent(QString("警告: 网卡 %1 未找到或无有效IP，将按配置IP %2 绑定")
-                            .arg(netcard, ip));
+            appendEvent(QString("警告: 网卡 %1 未找到或无有效IP，将监听所有网卡").arg(netcard));
         } else if (nci.ip != localIp) {
-            appendEvent(QString("警告: 网卡 %1 当前IP(%2)与配置IP(%3)不一致，将按配置IP绑定")
+            appendEvent(QString("警告: 网卡 %1 当前IP(%2)与配置IP(%3)不一致，将监听所有网卡")
                             .arg(netcard, nci.ip, localIp));
         }
     } else if (!netcard.isEmpty()) {
-        // 未配置本机 IP 时退回网卡当前 IP
         const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-        if (nci.valid) {
-            ip = nci.ip;
-        } else {
-            appendEvent(QString("警告: 网卡 %1 未找到或无有效IP，将绑定 0.0.0.0").arg(netcard));
-        }
+        if (!nci.valid)
+            appendEvent(QString("警告: 网卡 %1 未找到或无有效IP，将监听所有网卡").arg(netcard));
     }
-    if (ip.isEmpty()) ip = "0.0.0.0";
     int port = mmsPort > 0 ? mmsPort : 102;
 
     // 加载点表
@@ -439,19 +447,23 @@ void Simu61850Controller::onStart()
         m_model->loadFromDB(projectId);
         populateIedTree();
         onFilterChanged();
+        autoResizeTableColumns();
     }
 
     QString errMsg;
     if (m_model)
         m_server->setPointModel(m_model);
-    if (!m_server->startServer(ip, port, &errMsg)) {
+    const bool started = m_server->startServer(ip, port, &errMsg);
+    if (!started) {
         QMessageBox::warning(m_window, "61850服务",
             QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
                 .arg(ip).arg(port).arg(errMsg));
     }
 
-    // GOOSE 仿真（与 MMS 服务共用网卡；未启用/无控制块时静默跳过）
-    startGoose(cfg.gooseEnabled, netcard);
+    // GOOSE 仿真依赖 MMS 服务已正常运行：服务未启动成功时不再发起 GOOSE，
+    // 避免在 MMS 失败（端口占用/拒绝提权）的情况下再触发一次无意义的提权与发包
+    if (started)
+        startGoose(cfg.gooseEnabled, netcard);
 
     updateStatusBar();
     updateStatsBar();
@@ -482,6 +494,7 @@ void Simu61850Controller::onReloadSCD()
         m_model->loadFromDB(projectId);
         populateIedTree();
         onFilterChanged();
+        autoResizeTableColumns();
         appendEvent("SCD 数据已重新加载");
     }
 }
@@ -582,6 +595,7 @@ void Simu61850Controller::onFilterChanged()
     if (cmbIed) m_proxy->setIEDFilter(cmbIed->currentText());
     if (cmbFc) m_proxy->setFCFilter(cmbFc->currentText());
 
+    autoResizeTableColumns();
     updateStatsBar();
 }
 
@@ -790,6 +804,11 @@ void Simu61850Controller::onResetAllValues()
 
 void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
 {
+    // 重入保护：GOOSE 已在运行时直接忽略，避免重复创建引擎/重复打开原始套接字
+    if (m_goose && m_goose->isRunning()) {
+        appendEvent("GOOSE: 已在运行，忽略重复启动");
+        return;
+    }
     if (!gooseEnabled) {
         appendEvent("GOOSE: 协议配置未启用 GOOSE，跳过");
         return;
