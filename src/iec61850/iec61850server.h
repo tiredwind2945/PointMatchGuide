@@ -8,7 +8,7 @@
 #include <QVector>
 #include <QMap>
 #include <QSet>
-#include <QMutex>
+#include <QRecursiveMutex>
 #include "models/simu61850_model.h"
 
 class Simu61850Model;
@@ -113,6 +113,14 @@ private:
     // 客户端接入时补发缓存的数据变化
     void flushPendingTo(QTcpSocket *client);
 
+    /// 在线客户端的数据变化上报队列：避免同一事件循环内逐点发送
+    /// 造成 N 次独立写、阻塞 UI；队列经 0ms 单次定时器合并后统一发送
+    void flushReportQueue();
+
+    /// 构建单个 InformationReport PDU（seq 为该报告的 invokeID 序号）
+    QByteArray buildReport(const QString &ied, const QString &ref,
+                           const QVariant &value, quint8 quality, quint32 seq);
+
     QTcpServer *m_server = nullptr;
     Simu61850Model *m_pointModel = nullptr;
     QMap<QString, QString> m_iedByIp;              // IP → IED 名称（私有 GetNameList 域过滤）
@@ -120,10 +128,12 @@ private:
     QMap<QTcpSocket *, QByteArray> m_recvBuffers;  // 每客户端TCP接收缓冲区
     QSet<QTcpSocket *> m_tpktClients;              // 走 TPKT/COTP 传输的客户端
     QVector<PendingChange> m_pendingChanges;       // 离线期间缓存的数据变化
+    QVector<PendingChange> m_reportQueue;          // 在线客户端待发送的上报队列
+    QTimer m_reportFlushTimer;                     // 上报队列 0ms 合并定时器
     ServerState m_state = Stopped;
     quint32 m_reportCount = 0;
     quint32 m_gooseCount = 0;
-    QMutex m_mutex;
+    QRecursiveMutex m_mutex;
 
     void setState(ServerState s);
 };

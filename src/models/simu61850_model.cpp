@@ -119,6 +119,13 @@ QVariant Simu61850Model::headerData(int section, Qt::Orientation orientation, in
 // ================= 数据加载 =================
 void Simu61850Model::loadFromDB(int projectId)
 {
+    // 重载前按 (IED, reference) 缓存现有运行值，避免重载后静默清零；
+    // 点表重新导入时引用不变的点应保留当前值/模拟值/品质
+    QHash<QString, Simu61850Point> running;
+    running.reserve(m_points.size() * 2);
+    for (const auto &pt : qAsConst(m_points))
+        running.insert(pt.iedName + '\n' + pt.reference, pt);
+
     beginResetModel();
     m_points.clear();
 
@@ -143,13 +150,21 @@ void Simu61850Model::loadFromDB(int projectId)
         pt.quality   = 0;
         pt.updateTime = QDateTime::currentDateTime();
 
-        // 初始值
+        // 初始值（被重载的点若已有运行值则保留）
         if (sp.pointType == 1) {
             pt.currentValue = false;
             pt.simValue = false;
         } else {
             pt.currentValue = 0.0;
             pt.simValue = 0.0;
+        }
+
+        const auto oldIt = running.constFind(pt.iedName + '\n' + pt.reference);
+        if (oldIt != running.constEnd()) {
+            pt.currentValue = oldIt->currentValue;
+            pt.simValue     = oldIt->simValue;
+            pt.quality      = oldIt->quality;
+            pt.updateTime   = oldIt->updateTime;
         }
 
         m_points.append(pt);
@@ -162,6 +177,7 @@ void Simu61850Model::loadFromDB(int projectId)
                   return a.reference < b.reference;
               });
 
+    rebuildRefIndex();
     endResetModel();
 }
 
@@ -176,11 +192,15 @@ void Simu61850Model::toggleYX(int row)
     bool newVal = !oldVal;
 
     pt.currentValue = newVal;
+    pt.simValue = newVal;      // 与 setYCSimValue 一致：运行值同步模拟值
     pt.quality = 0;
     pt.updateTime = QDateTime::currentDateTime();
 
     QModelIndex idx = index(row, ColValue);
     emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+    QModelIndex simIdx = index(row, ColSimValue);
+    emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
 
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
@@ -198,11 +218,15 @@ void Simu61850Model::setYXValue(int row, bool value)
         return;   // 值未变化，不触发 Report
 
     pt.currentValue = value;
+    pt.simValue = value;       // 运行值同步模拟值，保证界面模拟值列一致
     pt.quality = 0;
     pt.updateTime = QDateTime::currentDateTime();
 
     QModelIndex idx = index(row, ColValue);
     emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+    QModelIndex simIdx = index(row, ColSimValue);
+    emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
 
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
@@ -291,11 +315,8 @@ void Simu61850Model::autoStep(int row, double step, double minVal, double maxVal
 
 int Simu61850Model::findRowByRef(const QString &ref) const
 {
-    for (int i = 0; i < m_points.size(); ++i) {
-        if (m_points[i].reference == ref)
-            return i;
-    }
-    return -1;
+    const auto it = m_refIndex.constFind(ref);
+    return (it != m_refIndex.constEnd()) ? it.value() : -1;
 }
 
 int Simu61850Model::findRowByIedRef(const QString &ied, const QString &ref) const
@@ -305,6 +326,18 @@ int Simu61850Model::findRowByIedRef(const QString &ied, const QString &ref) cons
             return i;
     }
     return -1;
+}
+
+// 重建 reference → 行号索引；重复引用保留首次出现的行（与旧线性查找语义一致）
+void Simu61850Model::rebuildRefIndex()
+{
+    m_refIndex.clear();
+    m_refIndex.reserve(m_points.size() * 2);
+    for (int i = 0; i < m_points.size(); ++i) {
+        const QString &ref = m_points[i].reference;
+        if (!ref.isEmpty() && !m_refIndex.contains(ref))
+            m_refIndex.insert(ref, i);
+    }
 }
 
 int Simu61850Model::yxCount() const
@@ -395,5 +428,6 @@ void Simu61850Model::clear()
 {
     beginResetModel();
     m_points.clear();
+    m_refIndex.clear();
     endResetModel();
 }

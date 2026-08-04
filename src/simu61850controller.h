@@ -4,6 +4,8 @@
 #include <QMap>
 #include "iec61850/iec61850server.h"
 #include "gse/goose_types.h"
+#include "parser/scdparser.h"
+#include "models/CommunicationInfo.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -103,4 +105,9 @@ private:
     QVector<GooseChannel> m_gooseChannels;
     // 各 GOOSE 控制块最近一次接收的 stNum（仅 stNum 变化时记日志，避免心跳刷屏）
     QMap<QString, quint32> m_gooseLastStNum;
+
+    // SCD 解析结果缓存：SCD 文件未变时跳过重复 DOM 解析，直接复用
+    QString m_cachedScdFile;
+    QVector<GseControl> m_cachedGcb;
+    CommunicationInfo m_cachedComm;
 };

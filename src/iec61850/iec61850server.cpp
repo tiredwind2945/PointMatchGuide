@@ -3,6 +3,8 @@
 #include "include/network_helper.h"
 #include "privport.h"
 #include <QDebug>
+#include <QTimer>
+#include <QMutexLocker>
 #include <QRandomGenerator>
 #include <cstring>
 
@@ -50,6 +52,12 @@ Iec61850Server::Iec61850Server(QObject *parent)
     m_server = new QTcpServer(this);
     connect(m_server, &QTcpServer::newConnection,
             this, &Iec61850Server::onNewConnection);
+
+    // 上报队列合并定时器：同一事件循环内的多次数据变化合并为一次发送
+    m_reportFlushTimer.setSingleShot(true);
+    m_reportFlushTimer.setInterval(0);
+    connect(&m_reportFlushTimer, &QTimer::timeout,
+            this, &Iec61850Server::flushReportQueue);
 }
 
 Iec61850Server::~Iec61850Server()
@@ -144,6 +152,10 @@ bool Iec61850Server::adoptListeningFd(qintptr socketDescriptor)
 void Iec61850Server::stopServer()
 {
     if (m_state == Stopped) return;
+
+    // 丢弃未发送的上报队列，停止合并定时器
+    m_reportFlushTimer.stop();
+    m_reportQueue.clear();
 
     // 关闭所有客户端连接
     for (auto *client : qAsConst(m_clients)) {
@@ -421,6 +433,10 @@ void Iec61850Server::onClientReadyRead()
 {
     auto *client = qobject_cast<QTcpSocket *>(sender());
     if (!client) return;
+
+    // 保护 m_recvBuffers/m_tpktClients 的并发访问；m_mutex 为递归锁，
+    // 解析路径内部 sendResponse/补发等若再取锁不会自锁
+    QMutexLocker lock(&m_mutex);
 
     // 追加到该客户端的接收缓冲区（处理 TCP 粘包/拆包）
     const QByteArray chunk = client->readAll();
@@ -760,7 +776,8 @@ void Iec61850Server::handleAARQ(QTcpSocket *client, const QByteArray &aarq)
 {
     const QByteArray oidTlv = extractAarqAppContextOid(aarq);
     const QByteArray aare = buildAARE(oidTlv);
-    writeRaw(client, wrapTpktData(aare));
+    // 按客户端传输类型应答：TPKT 客户端加 TPKT+DT 头，裸 MMS 客户端原样发送
+    sendResponse(client, aare);
 
     emit eventOccurred("ACSE Association 建立 (AARE 已发送)");
 }
@@ -802,7 +819,7 @@ QByteArray Iec61850Server::buildAARE(const QByteArray &appContextOid) const
 void Iec61850Server::handleMmsInitiate(QTcpSocket *client, const QByteArray &pdu)
 {
     const QByteArray resp = buildMmsInitiateResponse(pdu);
-    writeRaw(client, wrapTpktData(resp));
+    sendResponse(client, resp);
 
     emit eventOccurred("MMS Initiate 完成 (Initiate-Response 已发送)");
 
@@ -1066,7 +1083,7 @@ void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
     frame.append(static_cast<char>(respContent.size()));
     frame.append(respContent);
 
-    writeRaw(client, wrapTpktData(frame));
+    sendResponse(client, frame);
     emit eventOccurred("私有 0D 帧关联应答已发送(镜像 AARE+MMS)");
 
     // 私有客户端关联建立后，补发离线期间缓存的数据变化
@@ -1137,7 +1154,7 @@ void Iec61850Server::handlePrivateFramedData(QTcpSocket *client,
     frame.append(static_cast<char>(respBody.size()));
     frame.append(respBody);
 
-    writeRaw(client, wrapTpktData(frame));
+    sendResponse(client, frame);
     emit eventOccurred("私有 19 帧应答已发送(GetNameList 域列表)");
 }
 
@@ -1292,11 +1309,19 @@ void Iec61850Server::handleMmsWriteStandard(QTcpSocket *client, const QByteArray
         const int row = m_pointModel->findRowByRef(ref);
         if (row >= 0) {
             const auto &pt = m_pointModel->pointAt(row);
-            if ((pt.pointType == 1 || pt.pointType == 3)
-                && value.userType() == QMetaType::Bool) {
-                m_pointModel->setYXValue(row, value.toBool());
+            if (pt.pointType == 1 || pt.pointType == 3) {
+                // bool 落地：部分厂商以整型 0/1 发送布尔量，放宽类型判断
+                bool b = false;
+                if (value.userType() == QMetaType::Bool)
+                    b = value.toBool();
+                else if (value.canConvert<int>())
+                    b = value.toInt() != 0;
+                else
+                    b = value.toBool();   // 兜底（字符串 "true"/"false" 等）
+                m_pointModel->setYXValue(row, b);
                 ok = true;
             } else if (pt.pointType == 2 || pt.pointType == 4) {
+                // double 落地：任意数值类型均可转换
                 m_pointModel->setYCSimValue(row, value.toDouble());
                 ok = true;
             }
@@ -1487,6 +1512,7 @@ void Iec61850Server::onDataChanged(const QString &ied, const QString &ref,
         return;
     }
 
+    // 在线客户端：先入队，由 0ms 合并定时器统一发送，避免逐点多次系统调用
     sendReport(ied, ref, value, quality);
 }
 
@@ -1508,9 +1534,24 @@ void Iec61850Server::flushPendingTo(QTcpSocket *client)
 void Iec61850Server::sendReport(const QString &ied, const QString &ref,
                                 const QVariant &value, quint8 quality)
 {
+    // 在线客户端数据变化：追加到上报队列，合并定时器启动后统一发送
+    PendingChange change;
+    change.ied = ied;
+    change.ref = ref;
+    change.value = value;
+    change.quality = quality;
+    m_reportQueue.append(change);
+    if (!m_reportFlushTimer.isActive())
+        m_reportFlushTimer.start();
+}
+
+// 单个 InformationReport PDU 的完整 BER 编码（引用拆分为 domain + item）
+QByteArray Iec61850Server::buildReport(const QString &ied, const QString &ref,
+                                       const QVariant &value, quint8 quality,
+                                       quint32 seq)
+{
     Q_UNUSED(ied);
     // 标准 MMS InformationReport（ISO 9506-2 Unconfirmed-PDU [4] = 0xA4）
-    // 引用拆分为 domain(LDName) + item
     const QString domain = ref.section('/', 0, 0);
     const QString item   = ref.section('/', 1);
 
@@ -1518,7 +1559,6 @@ void Iec61850Server::sendReport(const QString &ied, const QString &ref,
     QByteArray invokeId;
     invokeId.append(char(0x02));
     invokeId.append(char(0x04));
-    const quint32 seq = m_reportCount;
     invokeId.append(static_cast<char>((seq >> 24) & 0xFF));
     invokeId.append(static_cast<char>((seq >> 16) & 0xFF));
     invokeId.append(static_cast<char>((seq >> 8) & 0xFF));
@@ -1609,19 +1649,40 @@ void Iec61850Server::sendReport(const QString &ied, const QString &ref,
     report.append(berLengthEncode(body.size()));
     report.append(body);
 
-    // 发送给所有在线客户端（标准 TPKT 客户端加 TPKT 头）
+    return report;
+}
+
+// 合并上报队列：把本事件循环内积累的数据变化一次性发送，避免逐点多次写 socket
+void Iec61850Server::flushReportQueue()
+{
+    if (m_state != Running) return;
+    if (m_reportQueue.isEmpty()) return;
+
+    // 分别组装 TPKT 与非 TPKT 客户端的聚合字节流（TCP 流式协议可安全拼接）
+    QByteArray rawStream;
+    QByteArray tpktStream;
+    for (const auto &change : qAsConst(m_reportQueue)) {
+        const QByteArray report = buildReport(change.ied, change.ref,
+                                              change.value, change.quality,
+                                              m_reportCount);
+        rawStream.append(report);
+        tpktStream.append(wrapTpktData(report));
+        // 每条报告独立递增序号（invokeID），统计栏仅依赖计数器，
+        // 逐条 emit 成本可忽略；此处不再逐条写日志
+        ++m_reportCount;
+        emit reportSent(change.ied, change.ref);
+    }
+    m_reportQueue.clear();
+
+    // 每个连接一次 write 调用；发送前加锁保护在线客户端集合
     QMutexLocker lock(&m_mutex);
     for (auto *client : qAsConst(m_clients)) {
-        if (client->state() == QAbstractSocket::ConnectedState) {
-            if (m_tpktClients.contains(client))
-                writeRaw(client, wrapTpktData(report));
-            else
-                writeRaw(client, report);
-        }
+        if (client->state() != QAbstractSocket::ConnectedState) continue;
+        if (m_tpktClients.contains(client))
+            writeRaw(client, tpktStream);
+        else
+            writeRaw(client, rawStream);
     }
-
-    m_reportCount++;
-    emit reportSent(ied, ref);
 }
 
 // ================= 状态管理 =================

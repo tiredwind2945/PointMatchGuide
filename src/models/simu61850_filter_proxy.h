@@ -11,7 +11,7 @@ public:
     explicit Simu61850FilterProxy(QObject *parent = nullptr);
 
     void setSearchText(const QString &text);
-    void setTypeFilter(int pointType);   // 0=全部 1=遥信 2=遥测
+    void setTypeFilter(int pointType);   // 0=全部 1=遥信 2=遥测 3=遥控 4=遥调
     void setIEDFilter(const QString &ied);
     void setFCFilter(const QString &fc);
 

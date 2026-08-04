@@ -107,7 +107,7 @@ void Simu61850Controller::init()
 
     // 过滤下拉初始项
     ui->cmb_61850_ied->addItem("全部");
-    ui->cmb_61850_type->addItems({"全部", "遥信", "遥测"});
+    ui->cmb_61850_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
     ui->cmb_61850_fc->addItem("全部");
 
     // Splitter 拉伸比与初始大小
@@ -222,6 +222,15 @@ void Simu61850Controller::reloadFromDB()
                      ? DBManager::instance().currentProjectId() : 0;
     if (projectId <= 0) return;
 
+    // 重载点表会重建行索引，自动模拟定位失效；先停止并复位，
+    // 与 onReloadSCD 保持一致，避免残留定时器在新行号上误动作
+    if (m_autoTimer) m_autoTimer->stop();
+    m_autoRow = -1;
+    m_autoTick = 0;
+
+    // SCD 可能已重新导入，使 GOOSE 解析缓存失效（下次启动时重新解析）
+    m_cachedScdFile.clear();
+
     m_model->loadFromDB(projectId);
     populateIedTree();
     onFilterChanged();
@@ -261,7 +270,7 @@ void Simu61850Controller::shutdown()
     if (ui->cmb_61850_type) {
         ui->cmb_61850_type->blockSignals(true);
         ui->cmb_61850_type->clear();
-        ui->cmb_61850_type->addItems({"全部", "遥信", "遥测"});
+        ui->cmb_61850_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
         ui->cmb_61850_type->blockSignals(false);
     }
 }
@@ -348,6 +357,8 @@ int Simu61850Controller::reportCount() const
 
 bool Simu61850Controller::simulateYX(const QString &ref, bool on)
 {
+    // 服务未运行时落地值不会对外生效，直接拒绝，避免界面值与实际不符
+    if (!isServerRunning()) return false;
     if (!m_model) return false;
     const int row = m_model->findRowByRef(ref);
     if (row < 0) return false;
@@ -357,6 +368,7 @@ bool Simu61850Controller::simulateYX(const QString &ref, bool on)
 
 bool Simu61850Controller::simulateYC(const QString &ref, double value)
 {
+    if (!isServerRunning()) return false;
     if (!m_model) return false;
     const int row = m_model->findRowByRef(ref);
     if (row < 0) return false;
@@ -505,6 +517,8 @@ void Simu61850Controller::onReloadSCD()
     if (m_model) {
         if (m_autoTimer) m_autoTimer->stop();
         m_autoRow = -1;
+        // SCD 已重新加载，GOOSE 解析缓存失效
+        m_cachedScdFile.clear();
         m_model->loadFromDB(projectId);
         populateIedTree();
         onFilterChanged();
@@ -524,12 +538,12 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
     int row = m_proxy->mapToSource(index).row();
     const auto &pt = m_model->pointAt(row);
 
-    if (pt.pointType == 1) {
-        // 遥信变位
+    if (pt.pointType == 1 || pt.pointType == 3) {
+        // 遥信/遥控：bool 变位落地
         m_model->toggleYX(row);
         appendEvent(QString("变位 %1").arg(pt.reference));
-    } else if (pt.pointType == 2) {
-        // 遥测：弹出输入框
+    } else if (pt.pointType == 2 || pt.pointType == 4) {
+        // 遥测/遥调：弹出输入框
         double val = 0.0;
         if (askYCValue(row, "发送遥测", &val))
             appendEvent(QString("遥测 %1 = %2").arg(pt.reference).arg(val));
@@ -554,11 +568,11 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
     QMenu menu(m_window);
     QAction *actChange = nullptr;
 
-    if (pt.pointType == 1) {
-        // 遥信点 → 变位
+    if (pt.pointType == 1 || pt.pointType == 3) {
+        // 遥信/遥控点 → 变位
         actChange = menu.addAction(QString("变位  %1").arg(pt.reference));
-    } else if (pt.pointType == 2) {
-        // 遥测点 → 赋值
+    } else if (pt.pointType == 2 || pt.pointType == 4) {
+        // 遥测/遥调点 → 赋值
         actChange = menu.addAction(QString("赋值  %1").arg(pt.reference));
     }
 
@@ -578,10 +592,10 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
         return;
     }
 
-    if (pt.pointType == 1) {
+    if (pt.pointType == 1 || pt.pointType == 3) {
         m_model->toggleYX(row);
         appendEvent(QString("变位 %1").arg(pt.reference));
-    } else if (pt.pointType == 2) {
+    } else if (pt.pointType == 2 || pt.pointType == 4) {
         double val = 0.0;
         if (askYCValue(row, "遥测赋值", &val))
             appendEvent(QString("遥测 %1 = %2").arg(pt.reference).arg(val));
@@ -603,13 +617,16 @@ void Simu61850Controller::onFilterChanged()
         int typeFilter = 0;
         if (cmbType->currentText() == "遥信") typeFilter = 1;
         else if (cmbType->currentText() == "遥测") typeFilter = 2;
+        else if (cmbType->currentText() == "遥控") typeFilter = 3;
+        else if (cmbType->currentText() == "遥调") typeFilter = 4;
         m_proxy->setTypeFilter(typeFilter);
     }
 
     if (cmbIed) m_proxy->setIEDFilter(cmbIed->currentText());
     if (cmbFc) m_proxy->setFCFilter(cmbFc->currentText());
 
-    autoResizeTableColumns();
+    // 过滤变化仅刷新视图，不再每次调整列宽（大点表下逐键触发 resize 会卡顿）；
+    // 列宽只在加载/重载完成时统一调整一次
     updateStatsBar();
 }
 
@@ -819,10 +836,15 @@ void Simu61850Controller::onResetAllValues()
 
 void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
 {
-    // 重入保护：GOOSE 已在运行时直接忽略，避免重复创建引擎/重复打开原始套接字
-    if (m_goose && m_goose->isRunning()) {
-        appendEvent("GOOSE: 已在运行，忽略重复启动");
-        return;
+    // 重入保护：GOOSE 正在运行时直接忽略，避免重复创建引擎/重复打开原始套接字
+    if (m_goose) {
+        if (m_goose->isRunning()) {
+            appendEvent("GOOSE: 已在运行，忽略重复启动");
+            return;
+        }
+        // 引擎对象仍存活但底层套接字已失效（如网卡变更/raw socket 失败）：
+        // 先完整清理旧引擎，防止重建时残留泄漏
+        stopGoose();
     }
     if (!gooseEnabled) {
         appendEvent("GOOSE: 协议配置未启用 GOOSE，跳过");
@@ -833,20 +855,33 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
         return;
     }
 
-    // 重新解析 SCD，取 GOOSE 控制块与通信配置
-    ScdParser parser;
-    if (!parser.parse(m_scdFile)) {
-        appendEvent("GOOSE: SCD 解析失败，跳过");
-        return;
+    // 解析 SCD，取 GOOSE 控制块与通信配置；
+    // SCD 文件未变化时复用上次解析结果，避免重复 DOM 解析
+    QVector<GseControl> gcb;
+    CommunicationInfo comm;
+    if (m_cachedScdFile == m_scdFile) {
+        gcb = m_cachedGcb;
+        comm = m_cachedComm;
+    } else {
+        ScdParser parser;
+        if (!parser.parse(m_scdFile)) {
+            appendEvent("GOOSE: SCD 解析失败，跳过");
+            return;
+        }
+        gcb = parser.gseControls();
+        comm = parser.communication();
+        // 缓存本次解析结果（与文件绑定，SCD 变更时下次重新解析）
+        m_cachedScdFile = m_scdFile;
+        m_cachedGcb = gcb;
+        m_cachedComm = comm;
     }
-    const QVector<GseControl> gcb = parser.gseControls();
     if (gcb.isEmpty()) {
         appendEvent("GOOSE: SCD 中未发现 GOOSE 控制块，跳过");
         return;
     }
 
     QString buildErr;
-    m_gooseChannels = buildGooseChannels(gcb, parser.communication(), &buildErr);
+    m_gooseChannels = buildGooseChannels(gcb, comm, &buildErr);
     if (m_gooseChannels.isEmpty()) {
         appendEvent("GOOSE: 无可用 GOOSE 控制块，跳过");
         return;

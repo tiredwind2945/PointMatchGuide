@@ -4,6 +4,7 @@
 #include <QVector>
 #include <QDateTime>
 #include <QMap>
+#include <QHash>
 #include "parser/scdparser.h"
 
 /// 61850 模拟点表行数据
@@ -117,5 +118,9 @@ signals:
                       const QVariant &value, quint8 quality);
 
 private:
+    /// 重建 reference → 行号索引（loadFromDB/clear 后调用）
+    void rebuildRefIndex();
+
     QVector<Simu61850Point> m_points;
+    QHash<QString, int> m_refIndex;   // reference → 行号，加速 MMS Read/Write 查找
 };
