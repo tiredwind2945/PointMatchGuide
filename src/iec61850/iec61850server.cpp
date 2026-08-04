@@ -818,22 +818,35 @@ static QByteArray extractAarqMmsInitiate(const QByteArray &aarq)
 // user-info [30] 中一并返回；否则仅返回 AARE，等待后续独立的 MMS Initiate。
 void Iec61850Server::handleAARQ(QTcpSocket *client, const QByteArray &aarq)
 {
+    qDebug() << "61850 AARQ RX:" << aarq.toHex(' ').toUpper();
+
     const QByteArray oidTlv = extractAarqAppContextOid(aarq);
     const QByteArray mmsInitReq = extractAarqMmsInitiate(aarq);
+
+    qDebug() << "61850 AARQ parsed: appContextOid=" << oidTlv.toHex(' ').toUpper()
+             << "hasMmsInitiate=" << !mmsInitReq.isEmpty();
 
     QByteArray userInfo;
     if (!mmsInitReq.isEmpty()) {
         const QByteArray mmsInitResp = buildMmsInitiateResponse(mmsInitReq);
-        // user-info 内容：SEQUENCE OF EXTERNAL，此处只含一个 EXTERNAL [8]，
-        // 编码为 single-ASN1-type [0] = MMS Initiate-ResponsePDU。
+        // user-info 内容：SEQUENCE OF EXTERNAL，此处只含一个 EXTERNAL [8]。
+        // 参照客户端常见编码：EXTERNAL 内包含 indirect-reference=3 与 single-ASN1-type[0]。
+        QByteArray encoding;
+        encoding.append(char(0xA0));                // encoding [3] -> single-ASN1-type [0]
+        encoding.append(berLengthEncode(mmsInitResp.size()));
+        encoding.append(mmsInitResp);
+
         QByteArray ext;
         ext.append(char(0xA8));                     // EXTERNAL [8] constructed
-        ext.append(berLengthEncode(mmsInitResp.size()));
-        ext.append(mmsInitResp);
+        ext.append(berLengthEncode(3 + encoding.size()));
+        ext.append(QByteArray::fromHex("020103"));  // indirect-reference INTEGER 3
+        ext.append(encoding);
         userInfo = ext;
     }
 
     const QByteArray aare = buildAARE(oidTlv, userInfo);
+    qDebug() << "61850 AARE TX:" << aare.toHex(' ').toUpper();
+
     // 按客户端传输类型应答：TPKT 客户端加 TPKT+DT 头，裸 MMS 客户端原样发送
     sendResponse(client, aare);
 
