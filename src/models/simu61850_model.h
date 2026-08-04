@@ -108,6 +108,9 @@ public:
     /// 全部恢复默认值
     void resetAllValues();
 
+    /// 清空所有点数据（不访问数据库，用于工程关闭时复位）
+    void clear();
+
 signals:
     /// 数据变化时发射，用于触发 Report
     void pointChanged(const QString &ied, const QString &ref,

@@ -243,7 +243,7 @@ void Simu61850Controller::shutdown()
     m_autoRow = -1;
     if (m_server) m_server->stopServer();
     stopGoose();
-    if (m_model) m_model->loadFromDB(0);
+    if (m_model) m_model->clear();
     if (m_iedModel) m_iedModel->clear();
     // 清空 IED/FC/类型过滤下拉
     if (ui->cmb_61850_ied) {
@@ -792,9 +792,10 @@ void Simu61850Controller::onAutoTick()
         next = mid + amp * qSin(m_autoTick * 0.1);
         m_autoTick++;
     } else {
-        // 周期递增
+        // 周期递增/递减
         next = cur + m_autoStep;
         if (next > m_autoMax) next = m_autoMin;
+        if (next < m_autoMin) next = m_autoMax;
     }
 
     m_model->setYCSimValue(m_autoRow, next);
@@ -893,7 +894,7 @@ void Simu61850Controller::stopGoose()
 {
     if (m_goose) {
         m_goose->stop();
-        delete m_goose;
+        m_goose->deleteLater();
         m_goose = nullptr;
     }
     m_gooseChannels.clear();
