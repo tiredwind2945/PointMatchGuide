@@ -132,8 +132,8 @@ struct Protocol61850Config {
     QString version = "Edition 2";
     int mmsPort = 102;
     QString timeSync = "本地时钟";
-    bool gooseEnabled = true;
-    bool svEnabled = true;
+    bool gooseEnabled = false;
+    bool svEnabled = false;
     QString scdFile;
     QString subnet;
     QString netcard;         // A 网网卡

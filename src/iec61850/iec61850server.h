@@ -29,6 +29,9 @@ public:
     /// 设置点表模型
     void setPointModel(Simu61850Model *model);
 
+    /// 设置 IP → IED 名称映射（用于私有 GetNameList 按连接地址过滤域列表）
+    void setIedByIpMap(const QMap<QString, QString> &map) { m_iedByIp = map; }
+
     /// 启动服务；失败时通过 errMsg（若非空）返回详细原因。
     /// 绑定特权端口(<1024)因权限失败时，内部自动触发 pkexec 提权绑定并接管监听 fd
     bool startServer(const QString &ip, int port, QString *errMsg = nullptr);
@@ -93,6 +96,12 @@ private:
     void processTpkt(QTcpSocket *client, const QByteArray &tpkt);
     void handleAARQ(QTcpSocket *client, const QByteArray &aarq);
     void handleMmsInitiate(QTcpSocket *client, const QByteArray &pdu);
+    /// 厂商私有 0D 封装帧：整段关联报文嵌套在 0D <len> 头内，按同构镜像应答
+    void handlePrivateFramedAssociate(QTcpSocket *client, const QByteArray &pdu);
+    /// 厂商私有 19 封装帧：数据请求嵌套在 19 <len> 头内（私有 GetNameList 等）
+    void handlePrivateFramedData(QTcpSocket *client, const QByteArray &pdu);
+    /// 构建私有 GetNameList 应答的域名称列表（当前连接 IED 的所有 LD）
+    QByteArray buildPrivateDomainList(QTcpSocket *client) const;
     quint8 pduType(const QByteArray &pdu) const;
     QByteArray buildAARE(const QByteArray &appContextOid) const;
     QByteArray buildMmsInitiateResponse(const QByteArray &request) const;
@@ -104,6 +113,7 @@ private:
 
     QTcpServer *m_server = nullptr;
     Simu61850Model *m_pointModel = nullptr;
+    QMap<QString, QString> m_iedByIp;              // IP → IED 名称（私有 GetNameList 域过滤）
     QVector<QTcpSocket *> m_clients;
     QMap<QTcpSocket *, QByteArray> m_recvBuffers;  // 每客户端TCP接收缓冲区
     QSet<QTcpSocket *> m_tpktClients;              // 走 TPKT/COTP 传输的客户端

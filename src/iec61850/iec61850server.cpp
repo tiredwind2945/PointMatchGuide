@@ -3,6 +3,7 @@
 #include "include/network_helper.h"
 #include "privport.h"
 #include <QDebug>
+#include <QRandomGenerator>
 #include <cstring>
 
 // MMS PDU 类型常量 (ISO 9506-1)
@@ -26,6 +27,10 @@ static const quint8 MMS_GET_VARIABLE_ACCESS = 0x0A;
 // MMS 初始化请求/响应 (ISO 9506-6, 由 MMSp 编码)
 static const quint8 MMS_INITIATE_REQUEST  = 0x08;
 static const quint8 MMS_INITIATE_RESPONSE = 0x09;
+
+// 部分厂商主站的私有关联帧：整段 ACSE AARQ + MMS initiate 嵌套在 0D <len> 头内
+static const quint8 PRIVATE_ASSOC_FRAME = 0x0D;
+static const quint8 PRIVATE_DATA_FRAME = 0x19;
 
 // TPKT (RFC 1006) / COTP (ISO 8073) 常量
 static const quint8 TPKT_VERSION          = 0x03;
@@ -508,15 +513,27 @@ void Iec61850Server::processTpkt(QTcpSocket *client, const QByteArray &tpkt)
             srcRef = (static_cast<quint8>(tpkt.at(8)) << 8)
                      | static_cast<quint8>(tpkt.at(9));
 
-        // CC: [LI=6][D0][dst-ref=CR.src-ref][src-ref=0][class+options=0]
+        // 我方源引用：取非零随机值，避免被严格客户端把 0 视为非法引用而拒绝
+        quint16 myRef = static_cast<quint16>(
+            QRandomGenerator::global()->bounded(1, 0x10000));
+
+        // CC: [D0][dst-ref=CR.src-ref][src-ref=我方非零][class+options][回显CR参数]
+        // 回显 TPDU 大小/正常包长/窗口参数完成 RFC1006 参数协商；
+        // 否则严格客户端会因未收到参数确认而拒绝 CC 并反复重连
+        QByteArray ccBody;
+        ccBody.append(char(COTP_CONNECT_CONFIRM));   // 0xD0
+        ccBody.append(static_cast<char>((srcRef >> 8) & 0xFF));
+        ccBody.append(static_cast<char>(srcRef & 0xFF));
+        ccBody.append(static_cast<char>((myRef >> 8) & 0xFF));
+        ccBody.append(static_cast<char>(myRef & 0xFF));
+        if (tpkt.size() >= 11)
+            ccBody.append(static_cast<char>(tpkt.at(10)));   // class + options 回显
+        if (tpkt.size() > 11)
+            ccBody.append(tpkt.mid(11));                     // 协商参数回显
+
         QByteArray cc;
-        cc.append(char(0x06));                    // COTP LI = 6
-        cc.append(char(COTP_CONNECT_CONFIRM));   // 0xD0
-        cc.append(static_cast<char>((srcRef >> 8) & 0xFF));
-        cc.append(static_cast<char>(srcRef & 0xFF));
-        cc.append(char(0x00));                    // 我方源引用
-        cc.append(char(0x00));                    // 源引用高字节
-        cc.append(char(0x00));                    // class + options (Class 0)
+        cc.append(char(ccBody.size()));            // COTP LI = 其后字节数
+        cc.append(ccBody);
         writeRaw(client, wrapTpkt(cc));
 
         emit eventOccurred("COTP 连接建立 (Connect Confirm 已发送)");
@@ -570,6 +587,18 @@ QByteArray Iec61850Server::wrapTpktData(const QByteArray &payload) const
 
 void Iec61850Server::processPdu(QTcpSocket *client, const QByteArray &pdu, quint8 pduType)
 {
+    // 厂商私有关联帧 [0D]：整段 ACSE AARQ + MMS initiate 嵌套在 0D <len> 头内
+    if (pduType == PRIVATE_ASSOC_FRAME) {
+        handlePrivateFramedAssociate(client, pdu);
+        return;
+    }
+
+    // 厂商私有数据帧 [19]：数据请求（私有 GetNameList 等）嵌套在 19 <len> 头内
+    if (pduType == PRIVATE_DATA_FRAME) {
+        handlePrivateFramedData(client, pdu);
+        return;
+    }
+
     // ACSE AARQ（关联请求）: [APPLICATION 0] = 0x60
     if (pduType == 0x60) {
         handleAARQ(client, pdu);
@@ -775,6 +804,298 @@ QByteArray Iec61850Server::buildMmsInitiateResponse(const QByteArray &request) c
     resp.append(berLengthEncode(mmpPdu.size()));
     resp.append(mmpPdu);
     return resp;
+}
+
+// ================= 厂商私有 0D 封装帧兼容 =================
+// 该类主站不在 COTP 之上直接发标准 ACSE AARQ，而是把整段关联报文嵌套进
+// 0D <len> 私有帧，内容逐层嵌套：
+//   05 OID / 14 / 33 / 34 / C1 { 31 { A0 03 80 01 01, A2 { 固定字段, 61 AARQ } } }
+// AARQ 内部又深度嵌套 MMS initiate-RequestPDU(A8)：
+//   61 30 02 01 01 A0 { 60 { ...ACSE字段..., BE { 28 { 02 01 03, A0 { A8 } } } } }
+// 服务端按同构镜像应答：各层固定字段原样回显，仅把 AARQ 替换为 AARE、
+// 把 A8 替换为 A9(initiate-ResponsePDU)、把 ACSE result 置为 accepted(0)。
+
+/// 解析 data[offset..end) 内所有顶层 BER TLV。
+/// 注意：私有帧标记 C1 的长度字节是"原始单字节长度"(如 C1 A5=165)，
+/// 而非 BER 长格式(高位置位会被误读为多字节长度)，需单独处理。
+static void parseTlvList(const QByteArray &data, int offset, int end,
+                         QList<QByteArray> *out)
+{
+    while (offset < end) {
+        if (offset + 1 >= end) break;
+        const quint8 tag = static_cast<quint8>(data.at(offset));
+        int lenConsumed = 0;
+        int contentLen = 0;
+        if (tag == 0xC1) {
+            lenConsumed = 1;
+            contentLen = static_cast<quint8>(data.at(offset + 1));
+        } else {
+            auto [lc, cl] = berDecodeLength(data, offset + 1);
+            lenConsumed = lc;
+            contentLen = cl;
+        }
+        if (lenConsumed <= 0 || contentLen < 0) break;
+        const int total = 1 + lenConsumed + contentLen;
+        if (total <= 0 || offset + total > end) break;
+        out->append(data.mid(offset, total));
+        offset += total;
+    }
+}
+
+/// 编码 tag + 内容为 BER TLV
+static QByteArray encodeTlv(quint8 tag, const QByteArray &content)
+{
+    QByteArray tlv;
+    tlv.append(static_cast<char>(tag));
+    tlv.append(berLengthEncode(content.size()));
+    tlv.append(content);
+    return tlv;
+}
+
+/// 私有帧标记 C1 的编码：原始单字节长度（非 BER 长格式），超 255 返回空
+static QByteArray encodeRawLenTlv(quint8 tag, const QByteArray &content)
+{
+    if (content.size() > 255) return QByteArray();
+    QByteArray tlv;
+    tlv.append(static_cast<char>(tag));
+    tlv.append(static_cast<char>(content.size()));
+    tlv.append(content);
+    return tlv;
+}
+
+/// 在 TLV 列表中按 tag 查找（首个匹配），返回完整 TLV 字节
+static QByteArray findTlv(const QList<QByteArray> &list, quint8 tag)
+{
+    for (const QByteArray &tlv : list)
+        if (!tlv.isEmpty() && static_cast<quint8>(tlv.at(0)) == tag)
+            return tlv;
+    return QByteArray();
+}
+
+/// 取 TLV 的内容（跳过 tag+长度头，兼容 C1 原始长度），失败返回空
+static QByteArray tlvContent(const QByteArray &tlv)
+{
+    if (tlv.size() < 2) return QByteArray();
+    const quint8 tag = static_cast<quint8>(tlv.at(0));
+    int lenConsumed = 0;
+    int contentLen = 0;
+    if (tag == 0xC1) {
+        lenConsumed = 1;
+        contentLen = static_cast<quint8>(tlv.at(1));
+    } else {
+        auto [lc, cl] = berDecodeLength(tlv, 1);
+        lenConsumed = lc;
+        contentLen = cl;
+    }
+    if (lenConsumed <= 0 || contentLen < 0
+        || 1 + lenConsumed + contentLen > tlv.size())
+        return QByteArray();
+    return tlv.mid(1 + lenConsumed, contentLen);
+}
+
+/// 请求 MMS initiate-RequestPDU(A8) → 响应 initiate-ResponsePDU(A9)，
+/// 各字段（localDetail/outstanding/nesting/initDetail）原样回显
+static QByteArray buildMirrorMmsInitiateResponse(const QByteArray &request)
+{
+    QByteArray fields;
+    const QByteArray content = tlvContent(request);
+    QList<QByteArray> list;
+    parseTlvList(content, 0, content.size(), &list);
+    for (const QByteArray &f : list)
+        fields.append(f);
+    return encodeTlv(0xA9, fields);
+}
+
+/// 递归镜像私有 AARQ：原样回显各层 TLV，仅把 MMS initiate-RequestPDU(A8)
+/// 替换为 initiate-ResponsePDU(A9)、把 ACSE result(A3) 置为 accepted(0)
+static QByteArray mirrorAarqTree(const QByteArray &tlv)
+{
+    if (tlv.size() < 2) return tlv;
+    const quint8 tag = static_cast<quint8>(tlv.at(0));
+
+    // MMS initiate-RequestPDU [8] → 响应
+    if (tag == 0xA8)
+        return buildMirrorMmsInitiateResponse(tlv);
+
+    // ACSE result [3]：保持镜像结构，值改为 accepted(0)
+    if (tag == 0xA3) {
+        const QByteArray c = tlvContent(tlv);
+        if (c.size() == 3 && static_cast<quint8>(c.at(0)) == 0x02
+            && static_cast<quint8>(c.at(1)) == 0x01) {
+            QByteArray accepted = c;
+            accepted[2] = char(0x00);
+            return encodeTlv(0xA3, accepted);
+        }
+        return tlv;
+    }
+
+    // 构造型容器：递归处理子元素后重组
+    if ((tag & 0x20) != 0) {
+        const QByteArray content = tlvContent(tlv);
+        QList<QByteArray> list;
+        parseTlvList(content, 0, content.size(), &list);
+        if (list.isEmpty()) return tlv;
+        QByteArray rebuilt;
+        for (const QByteArray &f : list)
+            rebuilt.append(mirrorAarqTree(f));
+        return encodeTlv(tag, rebuilt);
+    }
+
+    return tlv;
+}
+
+void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
+                                                  const QByteArray &pdu)
+{
+    // 帧结构: [0D][长度1字节][内容]
+    if (pdu.size() < 3) return;
+    if (static_cast<quint8>(pdu.at(0)) != PRIVATE_ASSOC_FRAME) return;
+    const int contentLen = static_cast<quint8>(pdu.at(1));
+    if (pdu.size() < 2 + contentLen) return;
+    const QByteArray content = pdu.mid(2, contentLen);
+
+    // 顶层：固定头元素 + C1 容器
+    QList<QByteArray> top;
+    parseTlvList(content, 0, content.size(), &top);
+    const QByteArray c1 = findTlv(top, 0xC1);
+    if (c1.isEmpty()) {
+        qWarning() << "61850 0D 帧未找到 C1 容器";
+        return;
+    }
+
+    // C1 -> 31 -> { A0 03 80 01 01, A2 { ... } }
+    const QByteArray c1Content = tlvContent(c1);
+    QList<QByteArray> c1List;
+    parseTlvList(c1Content, 0, c1Content.size(), &c1List);
+    const QByteArray r31 = findTlv(c1List, 0x31);
+    if (r31.isEmpty()) return;
+    const QByteArray r31Content = tlvContent(r31);
+    QList<QByteArray> r31List;
+    parseTlvList(r31Content, 0, r31Content.size(), &r31List);
+    const QByteArray a0Fixed = findTlv(r31List, 0xA0);
+    const QByteArray rA2 = findTlv(r31List, 0xA2);
+    if (rA2.isEmpty()) return;
+
+    // A2 内：固定字段 + 61 AARQ
+    const QByteArray a2Content = tlvContent(rA2);
+    QList<QByteArray> a2List;
+    parseTlvList(a2Content, 0, a2Content.size(), &a2List);
+    const QByteArray aarq = findTlv(a2List, 0x61);
+    if (aarq.isEmpty()) {
+        qWarning() << "61850 0D 帧未找到 AARQ(61)";
+        return;
+    }
+
+    // 镜像 AARE（内含 A9 MMS initiate-Response）
+    const QByteArray aare = mirrorAarqTree(aarq);
+
+    // 重组 A2：固定字段原样 + AARE 替换 AARQ
+    QByteArray a2New;
+    for (const QByteArray &tlv : a2List) {
+        if (static_cast<quint8>(tlv.at(0)) == 0x61)
+            a2New.append(aare);
+        else
+            a2New.append(tlv);
+    }
+
+    // 重组 31（A0 固定字段 + A2）→ C1 → 顶层
+    QByteArray r31New;
+    if (!a0Fixed.isEmpty()) r31New.append(a0Fixed);
+    r31New.append(encodeTlv(0xA2, a2New));
+    const QByteArray c1New = encodeRawLenTlv(0xC1, encodeTlv(0x31, r31New));
+    if (c1New.isEmpty()) return;
+
+    QByteArray respContent;
+    for (const QByteArray &tlv : top) {
+        if (static_cast<quint8>(tlv.at(0)) == 0xC1)
+            respContent.append(c1New);
+        else
+            respContent.append(tlv);
+    }
+
+    // 0D <len> 帧头（长度按单字节）
+    if (respContent.size() > 255) {
+        qWarning() << "61850 0D 应答帧过长:" << respContent.size();
+        return;
+    }
+    QByteArray frame;
+    frame.append(char(PRIVATE_ASSOC_FRAME));
+    frame.append(static_cast<char>(respContent.size()));
+    frame.append(respContent);
+
+    writeRaw(client, wrapTpktData(frame));
+    emit eventOccurred("私有 0D 帧关联应答已发送(镜像 AARE+MMS)");
+
+    // 私有客户端关联建立后，补发离线期间缓存的数据变化
+    flushPendingTo(client);
+}
+
+/// 构建私有 GetNameList 应答的域名称列表（当前连接 IED 的所有 LD）。
+/// 名称按标准 Identifier 编码：1A <len> <ASCII>；
+/// 若未配置 IP→IED 映射则回退为全部域（仅在本机单装置仿真时可行）。
+QByteArray Iec61850Server::buildPrivateDomainList(QTcpSocket *client) const
+{
+    QString ied = m_iedByIp.value(
+        client ? client->localAddress().toString() : QString());
+    QSet<QString> seen;
+    if (m_pointModel) {
+        for (const auto &pt : m_pointModel->points()) {
+            if (!ied.isEmpty() && pt.iedName != ied) continue;
+            const QString ld = pt.reference.section('/', 0, 0);
+            if (!ld.isEmpty()) seen.insert(ld);
+        }
+    }
+    QStringList names = seen.values();
+    names.sort();
+
+    QByteArray body;
+    for (const QString &name : qAsConst(names)) {
+        const QByteArray b = name.toUtf8();
+        body.append(char(0x1A));
+        body.append(berLengthEncode(b.size()));
+        body.append(b);
+    }
+    return body;
+}
+
+/// 厂商私有数据帧 [19]：帧结构 [19][长度1字节][内容]。
+/// 内容 = [11 01 <invokeId>] + [31 <len> <查询体>]（推断为私有 GetNameList，
+/// 查询体为对象类/作用域，应答返回域名称列表）。invokeId 原样回显。
+void Iec61850Server::handlePrivateFramedData(QTcpSocket *client,
+                                             const QByteArray &pdu)
+{
+    if (pdu.size() < 3) return;
+    if (static_cast<quint8>(pdu.at(0)) != PRIVATE_DATA_FRAME) return;
+    const int contentLen = static_cast<quint8>(pdu.at(1));
+    if (pdu.size() < 2 + contentLen) return;
+    const QByteArray content = pdu.mid(2, contentLen);
+
+    QList<QByteArray> top;
+    parseTlvList(content, 0, content.size(), &top);
+
+    QByteArray respBody;
+    const QByteArray invokeField = findTlv(top, 0x11);
+    const QByteArray query31 = findTlv(top, 0x31);
+    if (invokeField.isEmpty() && query31.isEmpty()) {
+        // 无法识别的私有帧：原样回显，保持会话推进
+        respBody = content;
+    } else {
+        if (!invokeField.isEmpty()) respBody.append(invokeField);
+        // 31 容器内的应答体：域名称列表
+        respBody.append(encodeTlv(0x31, buildPrivateDomainList(client)));
+    }
+
+    if (respBody.size() > 255) {
+        qWarning() << "61850 19 应答帧过长:" << respBody.size();
+        return;
+    }
+    QByteArray frame;
+    frame.append(char(PRIVATE_DATA_FRAME));
+    frame.append(static_cast<char>(respBody.size()));
+    frame.append(respBody);
+
+    writeRaw(client, wrapTpktData(frame));
+    emit eventOccurred("私有 19 帧应答已发送(GetNameList 域列表)");
 }
 
 // 标准 MMS GetNameList：返回真实域/变量列表（真实客户端据此发现设备后 Read/Write）

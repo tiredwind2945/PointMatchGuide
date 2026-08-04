@@ -423,6 +423,21 @@ QString ChannelConfigController::saveSection61850(int projectId, int channelInde
     return {};
 }
 
+QString ChannelConfigController::saveProtocol61850DialogSettings(int projectId)
+{
+    // 先读回已保存的协议配置，仅覆盖弹窗涉及的 4 个字段，其余（网卡/IP/SCD/IED）保持不变
+    Protocol61850Config protoCfg = DBManager::instance().loadProtocol61850Config(projectId);
+    protoCfg.version       = m_61850Version;
+    protoCfg.mmsPort       = m_61850MmsPort;
+    protoCfg.gooseEnabled  = m_61850GooseEnabled;
+    protoCfg.svEnabled     = m_61850SvEnabled;
+
+    // 直接落库：让弹窗"确定"立即生效，避免"取消勾选 GOOSE 未保存"导致启动时仍走 GOOSE 提权
+    if (!DBManager::instance().saveProtocol61850Config(projectId, protoCfg))
+        return "协议配置写入失败";
+    return {};
+}
+
 QString ChannelConfigController::saveSectionBackend(int projectId, int channelIndex)
 {
     if (!validateInput(ui->le_backend_ip, "本机IP地址")) return "本机IP地址未填写或非法";

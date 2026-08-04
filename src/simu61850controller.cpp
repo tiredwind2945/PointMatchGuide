@@ -453,6 +453,20 @@ void Simu61850Controller::onStart()
     QString errMsg;
     if (m_model)
         m_server->setPointModel(m_model);
+    if (m_server) {
+        // 私有 GetNameList 需按连接目的地址过滤出对应 IED 的域列表：
+        // 从工程 IED 表加载 IP→IED 映射（含 A/B 网两个地址）
+        QMap<QString, QString> iedByIp;
+        const auto iedRows = DBManager::instance().loadIeds();
+        for (const auto &iedRow : iedRows) {
+            const QString name = iedRow.value("name").toString();
+            const QString ip = iedRow.value("ip").toString();
+            const QString ipB = iedRow.value("ip_b").toString();
+            if (!name.isEmpty() && !ip.isEmpty()) iedByIp.insert(ip, name);
+            if (!name.isEmpty() && !ipB.isEmpty()) iedByIp.insert(ipB, name);
+        }
+        m_server->setIedByIpMap(iedByIp);
+    }
     const bool started = m_server->startServer(ip, port, &errMsg);
     if (!started) {
         QMessageBox::warning(m_window, "61850服务",

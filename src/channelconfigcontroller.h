@@ -52,6 +52,10 @@ public:
     bool svEnabled() const { return m_61850SvEnabled; }
     void setSvEnabled(bool on) { m_61850SvEnabled = on; }
 
+    /// 持久化协议弹窗配置（版本/MMS端口/GOOSE/SV），失败返回错误描述，成功返回空字符串。
+    /// 与 saveSection61850 的区别：只写协议级字段，不校验网卡网段、不触碰通道配置与网络设置
+    QString saveProtocol61850DialogSettings(int projectId);
+
 private:
     /// 校验输入框非空且格式合法（hasAcceptableInput），不合法时标红并弹窗提示
     bool validateInput(QLineEdit *le, const QString &label);
@@ -66,6 +70,6 @@ private:
     // ---- 61850 协议级配置（供高级配置弹窗/保存使用）----
     QString m_61850Version = "Edition 2";
     int m_61850MmsPort = 102;
-    bool m_61850GooseEnabled = true;
-    bool m_61850SvEnabled = true;
+    bool m_61850GooseEnabled = false;
+    bool m_61850SvEnabled = false;
 };

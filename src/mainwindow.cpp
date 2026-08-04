@@ -231,6 +231,15 @@ void MainWindow::initPage3()
             m_channelCtrl->setMmsPort(dlg.mmsPort());
             m_channelCtrl->setGooseEnabled(dlg.gooseEnabled());
             m_channelCtrl->setSvEnabled(dlg.svEnabled());
+            // 弹窗"确定"即持久化协议配置，取消勾选 GOOSE/SV 立即生效；
+            // 否则未点"保存并应用"时库中仍为旧值，启动 61850 会额外触发 GOOSE 提权
+            if (DBManager::instance().isProjectOpen()) {
+                const int projectId = DBManager::instance().currentProjectId();
+                const QString err = m_channelCtrl->saveProtocol61850DialogSettings(projectId);
+                if (!err.isEmpty())
+                    QMessageBox::warning(this, "61850协议配置",
+                                         "协议配置保存失败:\n" + err);
+            }
         }
     });
     connect(ui->btn_netconfig_61850, &QPushButton::clicked, this, [this]() {
