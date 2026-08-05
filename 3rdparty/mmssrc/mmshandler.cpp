@@ -23,6 +23,11 @@
 #include "acse2.h"
 #define PLATFORM_DIR_CONFIG "../etc"
 
+// mvl_cfg_info 是 SISCO 栈内部的全局配置指针（mvl_start_acse 用 chk_calloc 分配，
+// mvl_end_acse 不释放）；启停周期内由本模块负责释放，避免反复重启泄漏。
+extern MVL_CFG_INFO *mvl_cfg_info;
+static ST_CHAR *spareMem;   // 供 init_mem/mem_chk 错误处理使用的备用内存
+
 // —— 移植适配（pointmatchguide）——
 // 原实现以进程 CWD 为基准读取 ../etc/p61850.ini，启动方式不同会失效；
 // 改为相对可执行文件（<appDir>/../etc/p61850.ini，与 MMSServer::getPathByRootDir 一致）。
@@ -73,6 +78,20 @@ void MMSHandler::stopThread()
         // 拆除连接并终止 COPP，使后续 InitServer 可再次 mvl_start_acse 成功
         mvl_end_acse();
         m_bStarted = false;
+    }
+    // 释放启停周期分配的堆资源（InitServer/init_mem/mvl_start_acse），
+    // 避免服务反复启停时内存持续泄漏。
+    if (spareMem) {
+        free(spareMem);
+        spareMem = nullptr;
+    }
+    if (mvl_init_resp_info) {
+        delete mvl_init_resp_info;
+        mvl_init_resp_info = nullptr;
+    }
+    if (mvl_cfg_info) {
+        chk_free(mvl_cfg_info);
+        mvl_cfg_info = nullptr;
     }
     // 复位停止标志，允许事件线程在重启时再次 start() 运行
     m_thread.SetStop(false);
@@ -907,12 +926,11 @@ static ST_VOID *my_malloc_err (ST_UINT size);
 static ST_VOID *my_calloc_err (ST_UINT num, ST_UINT size);
 static ST_VOID *my_realloc_err (ST_VOID *old, ST_UINT size);
 
-static ST_CHAR *spareMem;
-
 static ST_VOID init_mem ()
 {
     /* Allocate spare memory to allow logging/printing memory errors	*/
-    spareMem = (ST_CHAR *) malloc (500);
+    if (!spareMem)   /* 重启时复用，避免每次 InitServer 泄漏 500B */
+        spareMem = (ST_CHAR *) malloc (500);
 
     /* trap mem_chk errors							*/
     mem_chk_err = mem_chk_error_detected;

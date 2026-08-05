@@ -11,6 +11,7 @@
 // 退出码：0=全部通过 1=传输/超时 2=服务启动失败 3=关联失败 4=GetNameList 失败
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -225,6 +226,56 @@ QByteArray buildRead(const QByteArray &domain, const QByteArray &item, int invok
     return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
 }
 
+// MMS Write（domainSpecific 单变量，值 Data 为原始 BER 元素）
+// SISCO 编码顺序：先 variableAccessSpecification[0]（目标列表），
+// 再 listOfData[0]（SEQUENCE OF Data，只含值，不含每项 varSpec）。
+QByteArray buildWrite(const QByteArray &domain, const QByteArray &item,
+                      const QByteArray &data, int invokeId)
+{
+    const QByteArray objName = tlv(0xA1, tlv(0x1A, domain) + tlv(0x1A, item));
+    const QByteArray varSpec = tlv(0xA0, objName);       // VariableSpecification name
+    const QByteArray spec    = tlv(0xA0, tlv(0x30, varSpec));  // [0] listOfVariable
+    const QByteArray service = tlv(0xA5, spec + tlv(0xA0, data));  // Write[5]
+    return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
+}
+
+// MMS FileOpen：BF 48（长格式上下文构造标签 72）{ [0]{ FileName(19) }, [1]{ initPos } }
+QByteArray buildFileOpen(const QByteArray &filename, int invokeId)
+{
+    const QByteArray fname = tlv(0x19, filename);                // GraphicString
+    const QByteArray body = tlv(0xA0, fname)
+                          + tlv(0x81, QByteArray(4, '\0'));
+    const QByteArray service = QByteArray::fromHex("bf 48")
+                             + berLen(body.size()) + body;
+    return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
+}
+
+// MMS FileRead：9F 49（长格式上下文原始标签 73）<frsmid i32>
+QByteArray buildFileRead(quint32 frsmid, int invokeId)
+{
+    QByteArray id;
+    id.append(char((frsmid >> 24) & 0xFF));
+    id.append(char((frsmid >> 16) & 0xFF));
+    id.append(char((frsmid >> 8) & 0xFF));
+    id.append(char(frsmid & 0xFF));
+    const QByteArray service = QByteArray::fromHex("9f 49")
+                             + berLen(id.size()) + id;
+    return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
+}
+
+// MMS FileClose：9F 4A（长格式上下文原始标签 74）<frsmid i32>
+QByteArray buildFileClose(quint32 frsmid, int invokeId)
+{
+    QByteArray id;
+    id.append(char((frsmid >> 24) & 0xFF));
+    id.append(char((frsmid >> 16) & 0xFF));
+    id.append(char((frsmid >> 8) & 0xFF));
+    id.append(char(frsmid & 0xFF));
+    const QByteArray service = QByteArray::fromHex("9f 4a")
+                             + berLen(id.size()) + id;
+    return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
+}
+
 // 提取 GetNameList 响应中的 VisibleString 名称
 QStringList extractNames(const QByteArray &payload)
 {
@@ -347,8 +398,13 @@ int main(int argc, char *argv[])
     QByteArray readRespSt;
     QByteArray readRespMx;
     int gnlInvoke = 2;   // GetNameList invokeId 自增
+    int svcInvoke = 5;   // Write/文件服务 invokeId 自增
+    QString rptEnaRef;   // RCB RptEna 引用（LLN0$BR$...$RptEna）
+    quint32 frsmid = 0;  // FileOpen 返回的文件句柄
     int stage = 0;       // 0=CR 1=CONNECT 2=VMD-GNL 3=域GNL(翻页) 4=Read(ST)
-                         // 5=Read(MX) 6=跨IED-GNL 7=跨IED-Read 8=完成
+                         // 5=Read(MX) 6=跨IED-GNL 7=跨IED-Read
+                         // 8=写RptEna 9=读RptEna 10=写GI 11=收InformationReport
+                         // 12=FOpen 13=FRead 14=FClose 15=越界FOpen 16=完成
     int stepFail = 0;
 
     auto processFrames = [&]() -> bool {
@@ -551,8 +607,26 @@ int main(int argc, char *argv[])
                     if (payload.contains(QByteArray::fromHex("80 01 0a"))) {
                         logToFile("OK: 跨 IED Read 被拒（object-nonexistent）: "
                                   + payload.toHex(' '));
+                        // 报告链路：找到 RCB RptEna 引用并写入 true
+                        for (const QString &it : items) {
+                            if ((it.contains("$BR$") || it.contains("$RP$"))
+                                && it.endsWith("$RptEna")) {
+                                rptEnaRef = it;
+                                break;
+                            }
+                        }
+                        if (rptEnaRef.isEmpty()) {
+                            logToFile("FAIL: 未找到 RCB RptEna 引用");
+                            stepFail = 8;
+                            return false;
+                        }
                         stage = 8;
-                        return false;
+                        const QByteArray wr = buildSessionData(buildCoppData(
+                            buildWrite(names.first().toUtf8(), rptEnaRef.toUtf8(),
+                                       QByteArray::fromHex("83 01 01"), svcInvoke++)));
+                        logToFile("TX Write(RptEna=true): " + wr.toHex(' '));
+                        sock.write(tpktData(wr));
+                        return true;
                     }
                     logToFile("FAIL: 跨 IED Read 返回了非预期的访问结果: "
                               + payload.toHex(' '));
@@ -561,6 +635,157 @@ int main(int argc, char *argv[])
                 }
                 logToFile("FAIL: 跨 IED Read 响应异常: " + payload.toHex(' '));
                 stepFail = 7;
+                return false;
+            }
+            if (stage == 8) {
+                // RptEna 写成功：confirmed-ResponsePDU 内含 Write-Response(A5)
+                if (payload.contains(QByteArray::fromHex("a5"))) {
+                    logToFile("OK: MMS Write(RptEna) 成功");
+                    stage = 9;
+                    const QByteArray rd = buildSessionData(buildCoppData(
+                        buildRead(names.first().toUtf8(), rptEnaRef.toUtf8(),
+                                  svcInvoke++)));
+                    logToFile("TX Read(RptEna): " + rd.toHex(' '));
+                    sock.write(tpktData(rd));
+                    return true;
+                }
+                logToFile("FAIL: MMS Write(RptEna) 响应异常: " + payload.toHex(' '));
+                stepFail = 8;
+                return false;
+            }
+            if (stage == 9) {
+                // 回读 RptEna 应为 true（SISCO boolean Data [3] = 83 01 01）
+                if (payload.contains(QByteArray::fromHex("a1"))
+                    && payload.contains(QByteArray::fromHex("a4"))
+                    && payload.contains(QByteArray::fromHex("83 01 01"))) {
+                    logToFile("OK: RptEna 回读=true（写读一致）");
+                    stage = 10;
+                    const QString giRef =
+                        rptEnaRef.left(rptEnaRef.size() - 6) + "GI";
+                    const QByteArray wr = buildSessionData(buildCoppData(
+                        buildWrite(names.first().toUtf8(), giRef.toUtf8(),
+                                   QByteArray::fromHex("83 01 01"), svcInvoke++)));
+                    logToFile("TX Write(GI=true): " + wr.toHex(' '));
+                    sock.write(tpktData(wr));
+                    return true;
+                }
+                logToFile("FAIL: RptEna 回读异常: " + payload.toHex(' '));
+                stepFail = 9;
+                return false;
+            }
+            if (stage == 10) {
+                if (payload.contains(QByteArray::fromHex("a5"))) {
+                    logToFile("OK: MMS Write(GI) 成功，等待 InformationReport...");
+                    stage = 11;
+                    return true;   // 继续等待下一个帧（报告）
+                }
+                logToFile("FAIL: MMS Write(GI) 响应异常: " + payload.toHex(' '));
+                stepFail = 10;
+                return false;
+            }
+            if (stage == 11) {
+                // 未确认 PDU：MMSpdu 标签 A3（unconfirmed）内含 InformationReport
+                if (payload.contains(QByteArray::fromHex("a3"))) {
+                    logToFile("OK: 收到 InformationReport（A3 未确认帧）: "
+                              + payload.toHex(' '));
+                    // 文件服务：先在 dat 目录准备测试文件
+                    QDir datDir(QCoreApplication::applicationDirPath() + "/../dat");
+                    datDir.mkpath(".");
+                    QFile f(datDir.filePath("pmg_61850_smoke_file.txt"));
+                    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                        logToFile("FAIL: 无法创建文件服务测试文件");
+                        stepFail = 12;
+                        return false;
+                    }
+                    f.write("PMG61850-FILE-TEST");
+                    f.close();
+                    stage = 12;
+                    const QByteArray fo = buildSessionData(buildCoppData(
+                        buildFileOpen(QByteArray("pmg_61850_smoke_file.txt"),
+                                      svcInvoke++)));
+                    logToFile("TX FileOpen: " + fo.toHex(' '));
+                    sock.write(tpktData(fo));
+                    return true;
+                }
+                logToFile("FAIL: 未收到 InformationReport: " + payload.toHex(' '));
+                stepFail = 11;
+                return false;
+            }
+            if (stage == 12) {
+                // FileOpen 成功：响应含 FileOpen-Response(BF 48) 与 frsmid(80 04)
+                if (payload.contains(QByteArray::fromHex("bf 48"))) {
+                    // frsmid 为响应内第一个 [0] 原始元素：80 <len> <值>
+                    const int p0 = payload.indexOf(QByteArray::fromHex("bf 48"));
+                    int i = p0 >= 0 ? p0 + 2 : -1;
+                    while (i >= 0 && i + 1 < payload.size()
+                           && quint8(payload.at(i)) != 0x80)
+                        ++i;
+                    if (i >= 0 && i + 1 < payload.size()) {
+                        const int len = quint8(payload.at(i + 1));
+                        frsmid = 0;
+                        for (int b = 0; b < len && b < 4 && i + 2 + b < payload.size(); ++b)
+                            frsmid = (frsmid << 8) | quint8(payload.at(i + 2 + b));
+                    }
+                    logToFile(QString("OK: FileOpen 成功 frsmid=%1").arg(frsmid));
+                    if (frsmid == 0) {
+                        logToFile("FAIL: FileOpen 未返回有效 frsmid");
+                        stepFail = 12;
+                        return false;
+                    }
+                    stage = 13;
+                    const QByteArray fr = buildSessionData(buildCoppData(
+                        buildFileRead(frsmid, svcInvoke++)));
+                    logToFile("TX FileRead: " + fr.toHex(' '));
+                    sock.write(tpktData(fr));
+                    return true;
+                }
+                logToFile("FAIL: FileOpen 响应异常: " + payload.toHex(' '));
+                stepFail = 12;
+                return false;
+            }
+            if (stage == 13) {
+                // FileRead 成功：响应含 FileRead-Response(BF 49) 与文件内容
+                if (payload.contains(QByteArray::fromHex("bf 49"))
+                    && payload.contains("PMG61850-FILE-TEST")) {
+                    logToFile("OK: FileRead 内容校验通过");
+                    stage = 14;
+                    const QByteArray fc = buildSessionData(buildCoppData(
+                        buildFileClose(frsmid, svcInvoke++)));
+                    logToFile("TX FileClose: " + fc.toHex(' '));
+                    sock.write(tpktData(fc));
+                    return true;
+                }
+                logToFile("FAIL: FileRead 响应异常: " + payload.toHex(' '));
+                stepFail = 13;
+                return false;
+            }
+            if (stage == 14) {
+                // FileClose-Response 是原始长格式标签 9F 4A（空内容）
+                if (payload.contains(QByteArray::fromHex("9f 4a"))) {
+                    logToFile("OK: FileClose 成功");
+                    stage = 15;
+                    // 路径穿越防护：FOpen "../.." 越界必须被拒
+                    const QByteArray fo = buildSessionData(buildCoppData(
+                        buildFileOpen(QByteArray("../../etc/p61850.ini"),
+                                      svcInvoke++)));
+                    logToFile("TX FileOpen(越界): " + fo.toHex(' '));
+                    sock.write(tpktData(fo));
+                    return true;
+                }
+                logToFile("FAIL: FileClose 响应异常: " + payload.toHex(' '));
+                stepFail = 14;
+                return false;
+            }
+            if (stage == 15) {
+                // 越界 FOpen 应返回 confirmed-ErrorPDU(A2)
+                if (payload.contains(QByteArray::fromHex("a2"))) {
+                    logToFile("OK: 越界 FileOpen 被拒（confirmed-ErrorPDU）: "
+                              + payload.toHex(' '));
+                    stage = 16;
+                    return false;
+                }
+                logToFile("FAIL: 越界 FileOpen 未被拒绝: " + payload.toHex(' '));
+                stepFail = 15;
                 return false;
             }
         }
@@ -575,16 +800,16 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&sock, &QTcpSocket::readyRead, &sock, [&]() {
         rx += sock.readAll();
-        if (!processFrames() || stage == 8)
-            app.exit(stepFail ? stepFail : (stage == 8 ? 0 : 1));
+        if (!processFrames() || stage == 16)
+            app.exit(stepFail ? stepFail : (stage == 16 ? 0 : 1));
     });
     QObject::connect(&sock, &QTcpSocket::disconnected, &sock, [&]() {
-        if (stage != 8)
+        if (stage != 16)
             app.exit(1);
     });
     QObject::connect(&sock, &QTcpSocket::errorOccurred, &sock,
                      [&](QAbstractSocket::SocketError) {
-        if (stage != 8)
+        if (stage != 16)
             app.exit(1);
     });
 
@@ -593,7 +818,7 @@ int main(int argc, char *argv[])
     QTimer timer;
     timer.setSingleShot(true);
     QObject::connect(&timer, &QTimer::timeout, &app, [&]() {
-        if (stage == 8) {
+        if (stage == 16) {
             app.exit(0);
         } else {
             logToFile(QString("FAIL: 超时，当前阶段=%1").arg(stage));

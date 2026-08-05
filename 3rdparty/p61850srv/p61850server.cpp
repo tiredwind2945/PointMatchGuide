@@ -459,20 +459,15 @@ bool P61850Server::UpdateValue(MMSData *data, QVariant& value)
 {
     if(data){
         QString ref=data->GetDataName();
-        if(ref.endsWith("$Mod$stVal")){
-            value=1;
-            return true;
-        }
-        if(ref.endsWith("$Health$stVal")){
-            value=1;
-            return true;
-        }
-        if(ref.endsWith("$Beh$stVal")){
-            value=1;
-            return true;
-        }
-        if(ref.endsWith("$PhyHealth$stVal")){
-            value=1;
+        if(ref.endsWith("$Mod$stVal")
+           || ref.endsWith("$Health$stVal")
+           || ref.endsWith("$Beh$stVal")
+           || ref.endsWith("$PhyHealth$stVal")){
+            // 默认"投入/健康"：仅当模型尚未写入值（无效/空）时补 1；
+            // 一旦工具/点表写入过真实值则按真实值返回，
+            // 避免"召唤恒为 1、报告却是实际值"的读写不一致。
+            if (!value.isValid() || value.isNull())
+                value = 1;
             return true;
         }
     }
