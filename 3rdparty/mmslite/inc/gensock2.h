@@ -361,6 +361,11 @@ ST_RET sockInitCalling (GEN_SOCK_CONFIG *sockCfg, ST_UINT16 portNo,
 ST_RET sockInitListen (GEN_SOCK_CONFIG *sockCfg, ST_UINT16 portNo,ST_UINT32 ip,
                        ST_INT maxActive, GEN_SOCK **pListenSockOut);
 
+/* 移植适配（pointmatchguide）：注入外部（root 提权）预绑定的监听 socket。
+   设置后下一次 sockInitListen 不再自建/bind socket，直接接管该 fd；
+   使用一次后自动复位，未设置时行为与原来完全一致。 */
+ST_RET sockSetExternalListenSock (SOCKET hSock);
+
 ST_RET sockTx (GEN_SOCK *pSock, GEN_SOCK_DATA *sockData, ST_INT *numSentOut);
 ST_RET sockTxMsg (GEN_SOCK *pSock, GEN_SOCK_DATA *sockData);
 ST_RET sockTxQueueAdd (GEN_SOCK *pSock, GEN_SOCK_DATA *sockData, ST_BOOLEAN first);

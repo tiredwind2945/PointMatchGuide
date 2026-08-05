@@ -1,3 +1,9 @@
+#ifdef _WIN32
+// 必须先于任何 Qt/Windows 头文件包含 winsock2.h，避免与 windows.h 内的
+// winsock.h 重复定义（gensock2.h 依赖 winsock2.h）。
+#include <winsock2.h>
+#endif
+
 #include "ported61850server.h"
 
 #include <QCoreApplication>
@@ -11,6 +17,9 @@
 #include "mmsserver.h"
 #include "p6data.h"
 #include "p61850handler.h"
+#include "gensock2.h"
+#include "privport.h"
+#include "include/network_helper.h"
 #include "models/simu61850_model.h"
 
 namespace {
@@ -101,7 +110,34 @@ bool Ported61850Server::startServer(const QString &ip, int port, QString *errMsg
         // 不视为致命错误：仍可启动空服务（与旧实现行为一致）
     }
 
-    // 3. 启动 MMSLite 协议栈（绑定 <ip>:<port>，事件线程常驻）
+    // 3. Linux：绑定特权端口(<1024)需 root，走 pkexec 提权绑定，
+    //    并把 root 子进程返回的监听 fd 注入 MMSLite gensock 监听。
+#ifndef Q_OS_WIN
+    if (port > 0 && port < 1024 && !WISCOM::NETWORK::isRoot()) {
+        emit eventOccurred(QString("端口 %1 为特权端口，正在请求授权提权绑定...").arg(port));
+        QString privErr;
+        const qintptr fd = PrivPort::bindPrivilegedPort(
+            ip, static_cast<quint16>(port), &privErr);
+        if (fd <= 0) {
+            const QString err = QString("端口 %1 特权绑定提权失败：%2")
+                                    .arg(port, privErr.isEmpty() ? "未知原因" : privErr);
+            if (errMsg) *errMsg = err;
+            emit errorOccurred(err);
+            setState(Stopped);
+            return false;
+        }
+        if (sockSetExternalListenSock(static_cast<SOCKET>(fd)) != SD_SUCCESS) {
+            const QString err = "监听句柄注入 gensock 失败";
+            if (errMsg) *errMsg = err;
+            emit errorOccurred(err);
+            setState(Stopped);
+            return false;
+        }
+        emit eventOccurred(QString("已通过提权获得端口 %1 监听句柄").arg(port));
+    }
+#endif
+
+    // 4. 启动 MMSLite 协议栈（绑定 <ip>:<port>，事件线程常驻）
     if (!MMSHandler::GetInstance()->InitServer()) {
         const QString err = "MMS 协议栈初始化失败（端口可能被占用）";
         if (errMsg) *errMsg = err;

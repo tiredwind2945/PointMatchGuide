@@ -136,6 +136,10 @@ LOGCFG_VALUE_GROUP sockLogMaskMapCtrl =
 GEN_SOCK_CTRL *_sockServiceList;
 GEN_SOCK      *_sockClosedList;
 
+/* 移植适配（pointmatchguide）：外部注入的监听 socket（root 提权预绑定），
+   由 sockSetExternalListenSock 设置，sockInitListen 消费一次后复位。 */
+static SOCKET gs_externalListenSock = INVALID_SOCKET;
+
 #if defined(GENSOCK_THREAD_SUPPORT)
 /* Port used for wakeup sockets */
 ST_UINT16 gs_wakeup_port = 55050;
@@ -541,8 +545,19 @@ ST_RET sockInitListen (GEN_SOCK_CONFIG *sockCfg, ST_UINT16 portNo,ST_UINT32 ip,
     SOCKET hSock;
     struct sockaddr_in localAddr;
     int err;
+    ST_BOOLEAN externalSock = SD_FALSE;
 
-    hSock = socket (AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    /* 移植适配：外部提权已绑定并监听的 socket 直接接管，跳过创建与 bind */
+    if (gs_externalListenSock != INVALID_SOCKET)
+    {
+        hSock = gs_externalListenSock;
+        gs_externalListenSock = INVALID_SOCKET;
+        externalSock = SD_TRUE;
+    }
+    else
+    {
+        hSock = socket (AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    }
     if (hSock == INVALID_SOCKET)
     {
         err = SOCKET_ERRORNO;
@@ -550,7 +565,7 @@ ST_RET sockInitListen (GEN_SOCK_CONFIG *sockCfg, ST_UINT16 portNo,ST_UINT32 ip,
         return (err);
     }
 #if !defined(_WIN32)
-    if (hSock >= FD_SETSIZE)
+    if (hSock >= FD_SETSIZE && !externalSock)
     {	/* Can't use this socket because illegal to use in "select" call*/
         SOCK_LOG_ERR1 ("Socket: socket num %d > FD_SETSIZE", hSock);
         CLOSE_SOCKET (hSock);
@@ -564,42 +579,57 @@ ST_RET sockInitListen (GEN_SOCK_CONFIG *sockCfg, ST_UINT16 portNo,ST_UINT32 ip,
     *pListenSockOut = pListenSock;
     pListenSock->maxActive = maxActive;
 
-    memset((char *)(&localAddr), 0, sizeof(localAddr));
-    localAddr.sin_family = AF_INET;
-    localAddr.sin_port = htons(portNo);
-    localAddr.sin_addr.s_addr = htonl (ip);
-    sRet = bind (pListenSock->hSock, (struct sockaddr *)&localAddr, sizeof(localAddr));
-    if (sRet != 0)
+    if (!externalSock)
     {
-        err = SOCKET_ERRORNO;
-        SOCK_LOG_NERR4 ("Socket %08lx: Bind error on port=%d, errno=%d %s",
-                        pListenSock, portNo, err,
-                        (err == SOCK_EADDRINUSE) ? "(port in use)" : " ");
-        CLOSE_SOCKET (pListenSock->hSock);
-        chk_free (pListenSock);
-        return (err);
+        memset((char *)(&localAddr), 0, sizeof(localAddr));
+        localAddr.sin_family = AF_INET;
+        localAddr.sin_port = htons(portNo);
+        localAddr.sin_addr.s_addr = htonl (ip);
+        sRet = bind (pListenSock->hSock, (struct sockaddr *)&localAddr, sizeof(localAddr));
+        if (sRet != 0)
+        {
+            err = SOCKET_ERRORNO;
+            SOCK_LOG_NERR4 ("Socket %08lx: Bind error on port=%d, errno=%d %s",
+                            pListenSock, portNo, err,
+                            (err == SOCK_EADDRINUSE) ? "(port in use)" : " ");
+            CLOSE_SOCKET (pListenSock->hSock);
+            chk_free (pListenSock);
+            return (err);
+        }
     }
     SOCK_LOG_FLOW1 ("Socket %08lx: Bind OK", pListenSock);
 
-    if (pListenSock->sockCfg.listenBacklog == 0)
-        listenBacklog = SOMAXCONN;
-    else
-        listenBacklog = pListenSock->sockCfg.listenBacklog;
-
-    sRet = listen (pListenSock->hSock, 1000);
-    if (sRet != 0)
+    if (!externalSock)
     {
-        err = SOCKET_ERRORNO;
-        SOCK_LOG_NERR2 ("Socket %08lx: Listen error=%d", pListenSock, err);
-        CLOSE_SOCKET (pListenSock->hSock);
-        chk_free (pListenSock);
-        return (err);
+        if (pListenSock->sockCfg.listenBacklog == 0)
+            listenBacklog = SOMAXCONN;
+        else
+            listenBacklog = pListenSock->sockCfg.listenBacklog;
+
+        sRet = listen (pListenSock->hSock, 1000);
+        if (sRet != 0)
+        {
+            err = SOCKET_ERRORNO;
+            SOCK_LOG_NERR2 ("Socket %08lx: Listen error=%d", pListenSock, err);
+            CLOSE_SOCKET (pListenSock->hSock);
+            chk_free (pListenSock);
+            return (err);
+        }
     }
     SOCK_LOG_FLOW1 ("Socket %08lx: Listen OK", pListenSock);
 
     /* Add to a service list */
     _sockAddSock (pListenSock);
 
+    return (SD_SUCCESS);
+}
+
+/* 移植适配：设置外部注入的监听 socket（见头文件说明） */
+ST_RET sockSetExternalListenSock (SOCKET hSock)
+{
+    if (hSock == INVALID_SOCKET)
+        return (SD_FAILURE);
+    gs_externalListenSock = hSock;
     return (SD_SUCCESS);
 }
 
