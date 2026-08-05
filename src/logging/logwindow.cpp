@@ -19,6 +19,10 @@
 #include <QDir>
 #include <QMessageBox>
 #include <QColor>
+#include <QMenu>
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
 
 namespace {
 const char *kLevelNames[] = {"Debug", "Info", "Warning", "Error"};
@@ -41,6 +45,7 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_table->setAlternatingRowColors(true);
     m_table->verticalHeader()->setVisible(false);
 
@@ -83,6 +88,11 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
     connect(btnExport, &QPushButton::clicked, this, &LogWindow::onExport);
     connect(btnClose, &QPushButton::clicked, this, &QDialog::accept);
     connect(m_logger, &LogManager::messageLogged, this, &LogWindow::onMessage);
+
+    // 右键菜单：复制选中行 / 复制全部 / 清空视图
+    m_table->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_table, &QTableWidget::customContextMenuRequested,
+            this, &LogWindow::onCopyContextMenu);
 
     // 回填创建前的历史日志：messageLogged 信号不会重发，
     // 窗口创建前的消息从 LogManager 的会话缓冲读取（否则弹窗打开时为空）
@@ -211,4 +221,65 @@ void LogWindow::onExport()
     out.close();
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(this, "导出日志", "日志已导出到：\n" + savePath);
+}
+
+// 将若干行拼成便于粘贴的文本（每行: 时间\t等级\t模块\t内容）
+QString LogWindow::rowsToText(const QList<int> &rows) const
+{
+    QStringList lines;
+    for (int r : rows) {
+        QStringList cells;
+        for (int c = 0; c < 4; ++c) {
+            QTableWidgetItem *it = m_table->item(r, c);
+            cells << (it ? it->text() : QString());
+        }
+        lines << cells.join('\t');
+    }
+    return lines.join('\n');
+}
+
+// 复制当前选中的行（未选中行时退化为复制光标所在行）
+void LogWindow::onCopySelected()
+{
+    QList<int> rows;
+    const auto selected = m_table->selectionModel()->selectedRows();
+    for (const auto &idx : selected)
+        rows << idx.row();
+    if (rows.isEmpty()) {
+        const int cur = m_table->currentRow();
+        if (cur >= 0)
+            rows << cur;
+    }
+    if (!rows.isEmpty())
+        QApplication::clipboard()->setText(rowsToText(rows));
+}
+
+// 复制当前可见（未被过滤隐藏）的全部行
+void LogWindow::onCopyAll()
+{
+    QList<int> rows;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        if (!m_table->isRowHidden(r))
+            rows << r;
+    }
+    if (!rows.isEmpty())
+        QApplication::clipboard()->setText(rowsToText(rows));
+}
+
+// 表格右键菜单入口
+void LogWindow::onCopyContextMenu(const QPoint &pos)
+{
+    QMenu menu(this);
+    QAction *actCopySel = menu.addAction("复制选中行");
+    QAction *actCopyAll = menu.addAction("复制全部");
+    menu.addSeparator();
+    QAction *actClear = menu.addAction("清空视图");
+    QAction *selected = menu.exec(m_table->viewport()->mapToGlobal(pos));
+    if (selected == actCopySel) {
+        onCopySelected();
+    } else if (selected == actCopyAll) {
+        onCopyAll();
+    } else if (selected == actClear) {
+        m_table->setRowCount(0);
+    }
 }

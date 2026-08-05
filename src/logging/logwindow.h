@@ -25,12 +25,16 @@ private slots:
                    const QString &category, const QString &text);
     void onFilterChanged();
     void onExport();
+    void onCopySelected();
+    void onCopyAll();
+    void onCopyContextMenu(const QPoint &pos);
 
 private:
     void appendRow(const QDateTime &time, int level,
                    const QString &category, const QString &text);
     void refreshModuleCombo();
     bool rowVisible(int row) const;
+    QString rowsToText(const QList<int> &rows) const;
 
     LogManager *m_logger;
     QTableWidget *m_table;
