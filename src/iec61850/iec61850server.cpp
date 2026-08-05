@@ -1141,11 +1141,12 @@ static QByteArray buildAareFromAarq(const QByteArray &aarqTlv)
     aareBody.append(encodeTlv(0xA3, QByteArray::fromHex("020100"))); // diagnostics acse-service-user(0)
     aareBody.append(userInfoResp);
 
-    // 重新组装 61 { 30 { 02 01 01, A0 { 60 { aareBody } } } }
+    // 重新组装 61/62 { 30 { 02 01 01, A0 { 60 { aareBody } } } }
+    // 客户端 AARQ 用 61，按 ACSE 偏移规律 AARE 应使用 62
     QByteArray innerSeq;
     innerSeq.append(QByteArray::fromHex("020101"));
     innerSeq.append(encodeTlv(0xA0, encodeTlv(0x60, aareBody)));
-    const QByteArray result = encodeTlv(0x61, encodeTlv(0x30, innerSeq));
+    const QByteArray result = encodeTlv(0x62, encodeTlv(0x30, innerSeq));
     qCInfo(logCommPacketMms, "buildAareFromAarq output len=%d head=%s",
            result.size(), result.left(8).toHex(' ').toUpper().constData());
     return result;
