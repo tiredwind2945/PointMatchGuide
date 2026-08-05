@@ -236,6 +236,12 @@ void P61850Handler::LoadBasicType()
     QString basictype = MMSServer::getPathByRootDir("etc/p61850/basic_type.txt");
     DEBUG_PARA1(basictype);
     QFile f(basictype);
+    // —— 移植适配（pointmatchguide）——
+    // 部署目录无 basic_type.txt（SCD BType → MMS TDL 类型映射）时，
+    // 回退到内置资源 :/p61850/basic_type.txt，保证变量类型可注册。
+    if (!f.open(QIODevice::ReadOnly)) {
+        f.setFileName(":/p61850/basic_type.txt");
+    }
     if(!f.open(QIODevice::ReadOnly)){
         return;
     }

@@ -194,6 +194,31 @@ QByteArray buildGetNameList(int invokeId)
     return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
 }
 
+// MMS GetNameList（指定域内的变量列表；域作用域时对象类应为变量(0)）
+QByteArray buildGetNameListDom(const QByteArray &domain, int invokeId)
+{
+    const QByteArray objClass = tlv(0xA0, tlv(0x80, QByteArray::fromHex("00")));  // variable=0
+    const QByteArray objScope = tlv(0xA1, tlv(0x81, domain));                     // domainSpecific
+    const QByteArray service  = tlv(0xA1, objClass + objScope);
+    return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
+}
+
+// MMS Read（domainSpecific 单变量）
+QByteArray buildRead(const QByteArray &domain, const QByteArray &item, int invokeId)
+{
+    // IEC 61850 / MMSLite Read 请求结构：
+    //   Read[4] { [1] variableAccessSpecification {
+    //              [0] listOfVariable { SEQUENCE {
+    //                VariableSpecification[0]=ObjectName { domainSpecific[1]{ dom, item } } } } } }
+    // ObjectName.domainSpecific [1] 是 IMPLICIT SEQUENCE → 构造标签 0xA1（非 0x81）
+    const QByteArray domSpec = tlv(0xA1, tlv(0x1A, domain) + tlv(0x1A, item));
+    const QByteArray varSpec = tlv(0xA0, domSpec);      // VariableSpecification name[0] ObjectName
+    const QByteArray vaList  = tlv(0x30, varSpec);      // SEQUENCE OF VariableSpecification
+    const QByteArray vaSpec  = tlv(0xA1, tlv(0xA0, vaList));  // [1] spec { [0] listOfVariable }
+    const QByteArray service = tlv(0xA4, vaSpec);       // Read [4]
+    return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
+}
+
 // 提取 GetNameList 响应中的 VisibleString 名称
 QStringList extractNames(const QByteArray &payload)
 {
@@ -298,7 +323,10 @@ int main(int argc, char *argv[])
     QTcpSocket sock;
     QByteArray rx;
     QStringList names;
-    int stage = 0;      // 0=CR 1=CONNECT 2=GetNameList
+    QStringList items;
+    bool readOk = false;
+    QByteArray readResp;
+    int stage = 0;      // 0=CR 1=CONNECT 2=VMD-GetNameList 3=域-GetNameList 4=Read 5=完成
     int stepFail = 0;
 
     auto processFrames = [&]() -> bool {
@@ -339,7 +367,7 @@ int main(int argc, char *argv[])
                     stage = 2;
                     const QByteArray gnl = buildSessionData(
                         buildCoppData(buildGetNameList(1)));
-                    logToFile("TX GetNameList: " + gnl.toHex(' '));
+                    logToFile("TX GetNameList(VMD): " + gnl.toHex(' '));
                     sock.write(tpktData(gnl));
                     continue;
                 }
@@ -348,15 +376,74 @@ int main(int argc, char *argv[])
                 return false;
             }
             if (stage == 2) {
-                // 会话数据(01 00 01 00) → COPP A1 → MMS 确认响应 A1
+                // VMD GetNameList 响应：取域列表后查询第一个域内的变量
                 if (payload.contains(QByteArray::fromHex("a1"))) {
                     names = extractNames(payload);
+                    if (names.isEmpty()) {
+                        logToFile("FAIL: VMD GetNameList 空列表");
+                        stepFail = 4;
+                        return false;
+                    }
+                    logToFile(QString("OK: VMD GetNameList 域数量=%1").arg(names.size()));
                     stage = 3;
-                    logToFile("OK: GetNameList 响应收到");
+                    const QByteArray gnl = buildSessionData(
+                        buildCoppData(buildGetNameListDom(names.first().toUtf8(), 2)));
+                    logToFile("TX GetNameList(域): " + gnl.toHex(' '));
+                    sock.write(tpktData(gnl));
                     return true;
                 }
-                logToFile("FAIL: GetNameList 响应异常: " + payload.toHex(' '));
+                logToFile("FAIL: VMD GetNameList 响应异常: " + payload.toHex(' '));
                 stepFail = 4;
+                return false;
+            }
+            if (stage == 3) {
+                // 域内 GetNameList 响应：取变量列表后 Read 第一个变量
+                if (payload.contains(QByteArray::fromHex("a1"))) {
+                    items = extractNames(payload);
+                    if (items.isEmpty()) {
+                        logToFile("FAIL: 域内变量列表为空");
+                        stepFail = 5;
+                        return false;
+                    }
+                    logToFile(QString("OK: 域 %1 变量数量=%2")
+                                  .arg(names.first()).arg(items.size()));
+                    stage = 4;
+                    // 优先读 stVal 叶子（模拟客户端请求 stVal），无则取最后一个
+                    QString readItem;
+                    for (const QString &it : items) {
+                        if (it.contains('$') && it.endsWith("$stVal")) {
+                            readItem = it;
+                            break;
+                        }
+                    }
+                    if (readItem.isEmpty() && !items.isEmpty())
+                        readItem = items.last();
+                    logToFile("Read 目标: " + names.first() + "/" + readItem);
+                    const QByteArray rd = buildSessionData(
+                        buildCoppData(buildRead(names.first().toUtf8(),
+                                                readItem.toUtf8(), 3)));
+                    logToFile("TX Read: " + rd.toHex(' '));
+                    sock.write(tpktData(rd));
+                    return true;
+                }
+                logToFile("FAIL: 域 GetNameList 响应异常: " + payload.toHex(' '));
+                stepFail = 5;
+                return false;
+            }
+            if (stage == 4) {
+                // Read 成功响应：confirmed-ResponsePDU(A1) 内嵌 Read-Response(A4，MMSLite 用 A4 而非 ISO A6)。
+                // 失败形态：confirmed-ErrorPDU(A2) 或 reject（A4 且无 A1 包裹）。
+                if (payload.contains(QByteArray::fromHex("a1"))
+                    && payload.contains(QByteArray::fromHex("a4"))) {
+                    readOk = true;
+                    readResp = payload;
+                    stage = 5;
+                    logToFile("OK: MMS Read 成功（确认响应含 Read-Response A4）");
+                    return false;
+                }
+                logToFile("FAIL: MMS Read 响应异常（confirmed-ErrorPDU 或 reject）: "
+                          + payload.toHex(' '));
+                stepFail = 6;
                 return false;
             }
         }
@@ -371,16 +458,16 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&sock, &QTcpSocket::readyRead, &sock, [&]() {
         rx += sock.readAll();
-        if (!processFrames() || stage == 3)
-            app.exit(stepFail ? stepFail : (stage == 3 ? 0 : 1));
+        if (!processFrames() || stage == 5)
+            app.exit(stepFail ? stepFail : (stage == 5 ? 0 : 1));
     });
     QObject::connect(&sock, &QTcpSocket::disconnected, &sock, [&]() {
-        if (stage != 3)
+        if (stage != 5)
             app.exit(1);
     });
     QObject::connect(&sock, &QTcpSocket::errorOccurred, &sock,
                      [&](QAbstractSocket::SocketError) {
-        if (stage != 3)
+        if (stage != 5)
             app.exit(1);
     });
 
@@ -389,7 +476,7 @@ int main(int argc, char *argv[])
     QTimer timer;
     timer.setSingleShot(true);
     QObject::connect(&timer, &QTimer::timeout, &app, [&]() {
-        if (stage == 3) {
+        if (stage == 5) {
             app.exit(0);
         } else {
             logToFile(QString("FAIL: 超时，当前阶段=%1").arg(stage));
@@ -401,13 +488,13 @@ int main(int argc, char *argv[])
     const int rc = app.exec();
 
     if (rc == 0) {
-        if (names.isEmpty() && !scdFile.isEmpty()) {
-            logToFile("FAIL: GetNameList 空列表");
-            return 4;
+        for (const QString &n : items)
+            logToFile("   变量: " + n);
+        if (!readOk) {
+            logToFile("FAIL: Read 未返回确认响应");
+            return 6;
         }
-        logToFile(QString("OK: GetNameList 域数量=%1").arg(names.size()));
-        for (const QString &n : names)
-            logToFile("   - " + n);
+        logToFile("OK: Read 响应: " + readResp.toHex(' '));
         logToFile("RESULT: PASS");
         return 0;
     }

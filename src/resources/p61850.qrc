@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/">
+        <file>p61850/basic_type.txt</file>
+    </qresource>
+</RCC>

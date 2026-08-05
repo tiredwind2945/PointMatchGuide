@@ -178,6 +178,7 @@ set(UI_FILES
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
+    resources/p61850.qrc
 )
 
 add_executable(pointmatchguide
@@ -244,6 +245,7 @@ add_executable(pmg_61850_smoke
     test/61850_smoke_test.cpp
     test/simu61850_model_stub.cpp
     iec61850/ported61850server.cpp
+    resources/p61850.qrc
 )
 target_compile_definitions(pmg_61850_smoke PRIVATE MMS_LITE DEBUG_SISCO)
 target_include_directories(pmg_61850_smoke PRIVATE ${PROJECT_SOURCE_DIR})
