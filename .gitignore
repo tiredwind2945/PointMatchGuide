@@ -15,3 +15,5 @@ src/CMakePresets.json
 build-msvc/
 # 构建产物输出目录（-DDEP_ROOT 覆盖时生成）
 dep/
+# MMSLite 协议栈运行日志
+mms.log
