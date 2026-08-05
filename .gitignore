@@ -13,6 +13,8 @@ src/CMakePresets.json
 *.db-shm
 # MSVC 构建目录
 build-msvc/
+# CMake 预设输出目录（build/install 产物）
+src/out/
 # 构建产物输出目录（-DDEP_ROOT 覆盖时生成）
 dep/
 # MMSLite 协议栈运行日志
