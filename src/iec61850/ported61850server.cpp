@@ -190,7 +190,8 @@ void Ported61850Server::doStartServer(const QString &ip, int port)
             ip, static_cast<quint16>(port), &privErr);
         if (fd <= 0) {
             const QString err = QString("端口 %1 特权绑定提权失败：%2")
-                                    .arg(port, privErr.isEmpty() ? "未知原因" : privErr);
+                                    .arg(port)
+                                    .arg(privErr.isEmpty() ? "未知原因" : privErr);
             emit errorOccurred(err);
             setState(Stopped);
             return;

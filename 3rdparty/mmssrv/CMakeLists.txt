@@ -15,8 +15,6 @@ add_library(iec_mmssrv STATIC
     ${MMSSRV_ROOT}/../mmssrc/event.c
     ${MMSSRV_ROOT}/../mmssrc/mvl_acse.c
     ${MMSSRV_ROOT}/../mmssrc/mmsop_en.c
-    ${MMSSRV_ROOT}/../mmssrc/reject.c
-    ${MMSSRV_ROOT}/../mmssrc/mvlop_en.c
     ${MMSSRV_ROOT}/../mmssrc/mvl_usr.cpp
     ${MMSSRV_ROOT}/../mmssrc/mmseventthread.cpp
     ${MMSSRV_ROOT}/mvl_server.cpp

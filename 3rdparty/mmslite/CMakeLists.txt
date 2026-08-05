@@ -46,9 +46,16 @@ mmslite_add_static_lib(mmslite_util   SOURCES ${UTIL_SRCS} DEFINES S_MT_SUPPORT)
 mmslite_add_static_lib(mmslite_mmsl   SOURCES ${MMSL_LD_SOURCES})
 mmslite_add_static_lib(mmslite_mmsle  SOURCES ${MMSLE_LD_SOURCES})
 mmslite_add_static_lib(mmslite_mvl    SOURCES ${MVL_LD_SOURCES})
-mmslite_add_static_lib(mmslite_mvls   SOURCES ${MVLS_LD_SOURCES} DEFINES USE_MANUFACTURED_OBJS)
+# 用户层回调（mvl_ind_rcvd/mvl_conf_rcvd/u_mvl_reject_ind/_mvl_tmpnam 等）由
+# mvls 库自身的 mvl_serv 引用，同库提供可避免静态库链接顺序导致的未定义符号
+# （Windows 的 link.exe 会回扫库，Linux 的 GNU ld 不会，故统一并入本库）。
+mmslite_add_static_lib(mmslite_mvls SOURCES ${MVLS_LD_SOURCES} mvl/src/mvlop_en.c mvl/usr/reject.c
+                       DEFINES USE_MANUFACTURED_OBJS)
+# mvlop_en.c 需服务器版 mmsop_en.h（../mmssrv），其余源文件保持 mmslite/inc 路径
+set_source_files_properties(mvl/src/mvlop_en.c PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/../mmssrv)
 mmslite_add_static_lib(mmslite_ositcps SOURCES ${OSITCPS_LD_SOURCES}
-                       DEFINES LEAN_T MOSI TP0_ENABLED GENSOCK_THREAD_SUPPORT)
+                       DEFINES LEAN_T MOSI TP0_ENABLED GENSOCK_THREAD_SUPPORT S_MT_SUPPORT)
 mmslite_add_static_lib(mmslite_ssec0  SOURCES ${SSEC0_LD_SOURCES})
 
 if(WIN32)

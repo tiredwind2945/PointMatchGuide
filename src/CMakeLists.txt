@@ -13,6 +13,11 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# 移植层(SISCO 协议栈)大量使用 #if defined(linux) 判断平台；
+# 开启 C++ 扩展(gnu++17)会连带引入该宏，此处手动补充以兼容严格标准编译
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_compile_definitions(linux)
+endif()
 # MSVC 下将源文件编码统一为 UTF-8（解决中文注释/字符串乱码）
 if(MSVC)
     add_compile_options("/utf-8")
@@ -245,10 +250,21 @@ add_executable(pmg_61850_smoke
     test/61850_smoke_test.cpp
     test/simu61850_model_stub.cpp
     iec61850/ported61850server.cpp
+    iec61850/privport.cpp
     resources/p61850.qrc
 )
 target_compile_definitions(pmg_61850_smoke PRIVATE MMS_LITE DEBUG_SISCO)
-target_include_directories(pmg_61850_smoke PRIVATE ${PROJECT_SOURCE_DIR})
+target_include_directories(pmg_61850_smoke PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/include
+    ${PROJECT_SOURCE_DIR}/parser
+    ${PROJECT_SOURCE_DIR}/custom_widgets
+    ${PROJECT_SOURCE_DIR}/models
+    ${PROJECT_SOURCE_DIR}/iec104
+    ${PROJECT_SOURCE_DIR}/iec61850
+    ${PROJECT_SOURCE_DIR}/gse
+    ${PROJECT_SOURCE_DIR}/delegate
+)
 target_link_libraries(pmg_61850_smoke PRIVATE Qt5::Core Qt5::Network iec61850srv)
 if(WIN32)
     target_link_libraries(pmg_61850_smoke PRIVATE ws2_32 winmm)
