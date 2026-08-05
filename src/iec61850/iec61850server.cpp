@@ -1062,23 +1062,47 @@ static QByteArray buildMirrorMmsInitiateResponse(const QByteArray &request)
 ///   [30] user-information：MMS initiate-RequestPDU(A8) → ResponsePDU(A9)
 static QByteArray buildAareFromAarq(const QByteArray &aarqTlv)
 {
+    if (aarqTlv.isEmpty()) {
+        qWarning() << "buildAareFromAarq: empty aarqTlv";
+        return QByteArray();
+    }
     // 61 { 30 { 02 01 01, A0 { 60 { ACSE fields } } } }
     const QByteArray seqTlv = tlvContent(aarqTlv);          // 30 { ... }
+    if (seqTlv.isEmpty()) {
+        qWarning() << "buildAareFromAarq: empty seqTlv, aarqTlv head=" << aarqTlv.left(8).toHex();
+        return QByteArray();
+    }
     const QByteArray seqContent = tlvContent(seqTlv);       // content of 30
+    if (seqContent.isEmpty()) {
+        qWarning() << "buildAareFromAarq: empty seqContent, seqTlv head=" << seqTlv.left(8).toHex();
+        return QByteArray();
+    }
     QList<QByteArray> seqList;
     parseTlvList(seqContent, 0, seqContent.size(), &seqList);
     const QByteArray a0 = findTlv(seqList, 0xA0);
-    if (a0.isEmpty()) return QByteArray();
+    if (a0.isEmpty()) {
+        qWarning() << "buildAareFromAarq: no A0 in seqList, count=" << seqList.size()
+                   << "seqContent head=" << seqContent.left(16).toHex();
+        return QByteArray();
+    }
 
     // A0 { 60 { ACSE fields } }
     const QByteArray acseSeqTlv = tlvContent(a0);
+    if (acseSeqTlv.isEmpty()) {
+        qWarning() << "buildAareFromAarq: empty acseSeqTlv, a0 head=" << a0.left(8).toHex();
+        return QByteArray();
+    }
     QList<QByteArray> acseList;
     parseTlvList(acseSeqTlv, 0, acseSeqTlv.size(), &acseList);
 
     const QByteArray protoVer = findTlv(acseList, 0x80);
     const QByteArray appContext = findTlv(acseList, 0xA1);
     const QByteArray userInfo = findTlv(acseList, 0xBE);
-    if (appContext.isEmpty() || userInfo.isEmpty()) return QByteArray();
+    if (appContext.isEmpty() || userInfo.isEmpty()) {
+        qWarning() << "buildAareFromAarq: missing appContext or userInfo, acseList count="
+                   << acseList.size() << "acseSeqTlv head=" << acseSeqTlv.left(16).toHex();
+        return QByteArray();
+    }
 
     // 构造 MMS initiate-ResponsePDU(A9)，字段从请求原样回显
     const QByteArray mmsReq = tlvContent(userInfo);
@@ -1153,13 +1177,18 @@ void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
 
     // 构造标准 AARE（内含 A9 MMS initiate-Response）
     const QByteArray aare = buildAareFromAarq(aarq);
+    if (aare.isEmpty()) {
+        qWarning() << "61850 0D 帧构造 AARE 失败，回退为原样镜像旧逻辑";
+    }
 
     // 重组 A2：固定字段原样 + AARE 替换 AARQ
     QByteArray a2New;
     for (const QByteArray &tlv : a2List) {
-        if (static_cast<quint8>(tlv.at(0)) == 0x61)
-            a2New.append(aare);
-        else
+        if (static_cast<quint8>(tlv.at(0)) == 0x61) {
+            a2New.append(aare.isEmpty() ? tlv : aare);
+            if (aare.isEmpty())
+                qWarning() << "61850 0D 帧 AARE 为空，保留原 AARQ";
+        } else
             a2New.append(tlv);
     }
 
