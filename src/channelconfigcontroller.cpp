@@ -68,6 +68,7 @@ void ChannelConfigController::saveCurrentChannel104Config(int projectId, int cha
     cfg.remotePort = remotePort > 0 ? remotePort : 2404;
     cfg.asdu       = asdu > 0 ? asdu : 1;
     cfg.timeout    = (timeout > 0) ? timeout : 3000;
+    cfg.scoFormat  = ui->cmb_104_sco_format->currentIndex() == 1 ? 1 : 0;
     DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg);
 }
 
@@ -85,6 +86,7 @@ void ChannelConfigController::loadChannel104ConfigToUI(int projectId, int channe
     ui->le_104_remote_port->setText(QString::number(cfg.remotePort));
     ui->le_104_asdu->setText(QString::number(cfg.asdu));
     ui->le_104_timeout->setText(QString::number(cfg.timeout));
+    ui->cmb_104_sco_format->setCurrentIndex(cfg.scoFormat == 1 ? 1 : 0);
 
     // 通道无本机配置数据 → 自动回填所选网卡的真实参数
     if (!m_network->has104LocalNetData())
@@ -333,6 +335,7 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
     cfg104.remotePort = ui->le_104_remote_port->text().trimmed().toInt();
     cfg104.asdu       = ui->le_104_asdu->text().trimmed().toInt();
     cfg104.timeout    = ui->le_104_timeout->text().trimmed().toInt();
+    cfg104.scoFormat  = ui->cmb_104_sco_format->currentIndex() == 1 ? 1 : 0;
     if (!DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg104))
         return "数据库写入失败";
     return {};

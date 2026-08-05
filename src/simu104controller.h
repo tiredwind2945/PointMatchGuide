@@ -57,6 +57,8 @@ private slots:
     void onTableContextMenu(const QPoint &pos);
     void onClientEvent(const QString &event);
     void onClientStateChanged(Iec104Client::ConnState state);
+    void onCommandFinished(quint8 type, quint32 ioa, bool ok,
+                           const QString &desc, bool silent);
     void onYXReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts = {});
     void onYCReceived(quint32 ioa, float value, quint8 quality, const QDateTime &ts = {});
     void onFilterChanged();
@@ -83,9 +85,14 @@ private:
     Simu104Model *m_model = nullptr;
     Simu104FilterProxy *m_proxy = nullptr;
 
-    // 遥控/遥调"预置→执行"状态：-1 表示无待执行的预置
+    // 遥控/遥调"预置→执行"状态：-1 表示无待执行的预置（仅预置肯定确认后置位）
     int m_pendingYkIoa = -1;
     int m_pendingYtIoa = -1;
+
+    // 最近一次 UI 发起的命令上下文（用于确认回调匹配与预置门控）
+    quint32 m_lastCmdIoa = 0;     // 0 表示无在途 UI 命令
+    bool m_lastCmdIsYt = false;   // 是否遥调
+    bool m_lastCmdIsPreset = false; // 是否预置/选择
 
     // 遥控二次认证时间戳（60 秒内不重复询问）
     QDateTime m_lastReauthTime;

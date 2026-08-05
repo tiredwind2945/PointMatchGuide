@@ -172,3 +172,39 @@ APDU
 | T1 | 15s | I帧确认超时，超时断开连接 |
 | T3 | 20s | 链路空闲测试，超时发送测试帧 |
 | 重连定时器 | 5s | 断开后自动重连 |
+| 命令确认超时 | 默认 5000ms（通道配置可调） | 遥控/遥调等待激活确认，超时判定命令失败 |
+
+---
+
+## 遥控/遥调命令状态机
+
+遥控（C_SC_NA_1）与遥调（C_SE_NC_1）均走统一状态机：
+
+```
+ 发送命令 ──► busy（单飞，仅一条在途）
+                │
+                ├─ 收到激活确认(COT=7) P/N=0 ──► 肯定，发出 commandFinished(ok=true)
+                ├─ 收到激活确认(COT=7) P/N=1 ──► 否定，发出 commandFinished(ok=false)，清空队列
+                └─ 超时（命令确认超时） ────────► commandFinished(ok=false, 原因=超时)，清空队列
+```
+
+- **单飞**：一次只允许一条命令在途（`isCommandBusy()`）。UI 单步命令（`sendRemoteSelect`/
+  `sendRemoteExecute`/`sendSetpointCommand`/`sendRemoteCancel`）忙时直接拒绝并记录事件；
+  对点引擎串联命令（`sendRemoteControl`/`sendSetpoint`）忙时自动排队，确认后发下一步，不丢命令。
+- **串联**：`sendRemoteControl(ioa, close)` = 选择→确认→执行；`sendSetpoint(ioa, value)` = 预置→确认→执行。
+  执行帧只在选择/预置得到**肯定确认**后发出（修复原先“选择执行背靠背连发、无确认间隔”的缺陷）。
+- **结果回调**：`commandFinished(type, ioa, ok, desc, silent)`。`silent=true` 表示自动化链路
+  （对点引擎）发起，UI 不应弹窗。
+- **预置门控**：UI 侧仅在预置“肯定确认”后置 pending，未确认通过不允许执行。
+
+## SCO / SEP 编码格式（通道配置可切换）
+
+遥控命令字（SCO）与遥调限定符（SEP）的 S/E（选择/执行）位位置可由通道配置“遥控规约”选择：
+
+| 格式 | SCO S/E 位 | SEP S/E 位 | 取值示例 |
+|------|-----------|------------|----------|
+| 国标 IEC104（默认） | bit0（1=选择/0=执行） | bit0（1=预置/0=执行） | 选择合 `0x21`、执行合 `0x20`；SEP 预置 `0x01` |
+| 南网扩展 | bit7（0x80=选择/0x00=执行） | bit7（0x80=预置/0x00=执行） | 选择合 `0xA0`、执行合 `0x20`；SEP 预置 `0x80` |
+
+DCS（合/分）恒为 bit4-5（合=2<<4、分=1<<4）；取消命令 SCO 恒为 `0x00`。
+格式在建立连接前由 `setCommandFormat()` 配置（连接时从通道配置读取并下发）。

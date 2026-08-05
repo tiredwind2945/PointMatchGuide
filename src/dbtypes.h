@@ -100,8 +100,9 @@ struct Channel104Config {
     QString gateway;
     QString remoteIp;
     int remotePort = 2404;
-    int timeout = 3000;
-    int asdu = 1;
+    int timeout = 3000;      // 命令确认超时（毫秒）
+    int asdu = 1;            // 公共地址（ASDU）
+    int scoFormat = 0;       // 遥控/遥调命令字（SCO/SEP）格式：0=国标标准 1=南网扩展
 };
 
 /// 后台通道配置（IEC61850 MMS）

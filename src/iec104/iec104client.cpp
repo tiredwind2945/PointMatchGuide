@@ -36,6 +36,11 @@ Iec104Client::Iec104Client(QObject *parent)
     m_giTimer.setSingleShot(true);
     m_giTimer.setInterval(30000);
     connect(&m_giTimer, &QTimer::timeout, this, &Iec104Client::onGITimeout);
+
+    // 遥控/遥调命令确认超时（默认 5000ms，可经 setCommandTimeoutMs 配置）
+    m_cmdTimer.setSingleShot(true);
+    m_cmdTimer.setInterval(m_cmdTimeoutMs);
+    connect(&m_cmdTimer, &QTimer::timeout, this, &Iec104Client::onCommandTimeout);
 }
 
 // ================= 连接管理 =================
@@ -178,89 +183,186 @@ void Iec104Client::sendYC(quint32 ioa, float value)
     emit eventOccurred(QString("发送遥测 IOA=%1 值=%2").arg(ioa).arg(value, 0, 'f', 2));
 }
 
-// ================= 遥控（预留）==================
-void Iec104Client::sendRemoteSelect(quint32 ioa, bool close)
+// ================= 遥控/遥调（命令状态机）==================
+// 所有遥控/遥调命令均走统一状态机：单飞（一次只等一条确认）+ 确认超时 + 排队。
+// UI 单步命令（sendRemoteSelect 等）忙时直接拒绝；对点引擎串联命令（sendRemoteControl/
+// sendSetpoint）忙时自动排队，避免自动化链路丢命令。
+
+bool Iec104Client::sendRemoteSelect(quint32 ioa, bool close)
+{
+    CmdStep s;
+    s.type = C_SC_NA_1;
+    s.ioa = ioa;
+    s.close = close;
+    s.select = true;   // S/E=1：选择/预置
+    return startCommand({s}, true);
+}
+
+bool Iec104Client::sendRemoteExecute(quint32 ioa, bool close)
+{
+    CmdStep s;
+    s.type = C_SC_NA_1;
+    s.ioa = ioa;
+    s.close = close;
+    s.select = false;  // S/E=0：执行
+    return startCommand({s}, true);
+}
+
+bool Iec104Client::sendRemoteCancel(quint32 ioa)
+{
+    CmdStep s;
+    s.type = C_SC_NA_1;
+    s.ioa = ioa;
+    s.deactivate = true;   // COT=撤销，SCO DCS=0、S/E=0
+    return startCommand({s}, true);
+}
+
+bool Iec104Client::sendRemoteControl(quint32 ioa, bool close)
+{
+    CmdStep sel, exe;
+    sel.type = C_SC_NA_1; sel.ioa = ioa; sel.close = close; sel.select = true;
+    exe.type = C_SC_NA_1; exe.ioa = ioa; exe.close = close; exe.select = false;
+    sel.silent = true;
+    exe.silent = true;
+    return startCommand({sel, exe}, false);
+}
+
+bool Iec104Client::sendSetpointCommand(quint32 ioa, float value, bool select)
+{
+    CmdStep s;
+    s.type = C_SE_NC_1;
+    s.ioa = ioa;
+    s.value = value;
+    s.select = select;   // S/E=1 预置 / S/E=0 执行
+    return startCommand({s}, true);
+}
+
+bool Iec104Client::sendSetpoint(quint32 ioa, float value)
+{
+    CmdStep pre, exe;
+    pre.type = C_SE_NC_1; pre.ioa = ioa; pre.value = value; pre.select = true;
+    exe.type = C_SE_NC_1; exe.ioa = ioa; exe.value = value; exe.select = false;
+    pre.silent = true;
+    exe.silent = true;
+    return startCommand({pre, exe}, false);
+}
+
+// 入队并启动状态机；rejectIfBusy=true 时通道繁忙直接失败（返回 false）
+bool Iec104Client::startCommand(const QList<CmdStep> &steps, bool rejectIfBusy)
+{
+    if (!isConnected())
+        return false;
+    if (m_cmdBusy || !m_cmdQueue.isEmpty()) {
+        if (rejectIfBusy) {
+            emit eventOccurred("命令通道繁忙，请等待上一条命令确认完成");
+            return false;
+        }
+    }
+    for (const CmdStep &s : steps)
+        m_cmdQueue.append(s);
+    if (!m_cmdBusy)
+        processNextCommand();
+    return true;
+}
+
+// 从队列取出下一步发送，启动确认超时定时器
+void Iec104Client::processNextCommand()
+{
+    if (m_cmdQueue.isEmpty())
+        return;
+    m_cmdCurrent = m_cmdQueue.takeFirst();
+    m_cmdBusy = true;
+    m_cmdTimer.start();
+    sendCmdStep(m_cmdCurrent);
+}
+
+// 构建并发送一条遥控/遥调命令帧（格式由 m_cmdFormat 决定）
+void Iec104Client::sendCmdStep(const CmdStep &s)
 {
     QByteArray a;
-    a.append(char(C_SC_NA_1));
-    a.append(char(1));
-    a.append(char(COT_ACT));
+    a.append(char(s.type));
+    a.append(char(1));                   // VSQ：单对象
+    a.append(char(s.deactivate ? COT_DEACT : COT_ACT));  // 取消用 COT=撤销
     a.append(char(0));                   // COT 高字节（PN/测试位=0）
     a.append(char(m_asduAddr & 0xFF));   // 公共地址低
     a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
-    a.append(char(ioa & 0xFF));
-    a.append(char((ioa >> 8) & 0xFF));
-    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
-    // SCO: DCS(bit4-5: 1=分 2=合) | S/E(bit0: 1=选择)
-    a.append(char(((close ? 2 : 1) << 4) | 0x01));
+    a.append(char(s.ioa & 0xFF));
+    a.append(char((s.ioa >> 8) & 0xFF));
+    a.append(char((s.ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
+
+    if (s.type == C_SC_NA_1) {
+        a.append(char(buildSco(s)));      // SCO 单字节命令
+    } else {
+        a.append(char(buildSep(s)));      // SEP 单字节限定符
+        // IEEE 754 32-bit float (小端序)
+        quint32 raw;
+        memcpy(&raw, &s.value, sizeof(raw));
+        a.append(char(raw & 0xFF));
+        a.append(char((raw >> 8) & 0xFF));
+        a.append(char((raw >> 16) & 0xFF));
+        a.append(char((raw >> 24) & 0xFF));
+        a.append(char(0));                // QDS：品质
+    }
+
     sendIFrame(a);
-    emit eventOccurred(QString("发送遥控选择 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
+
+    if (s.type == C_SC_NA_1) {
+        const QString op = s.deactivate ? "取消" : (s.select ? "选择" : "执行");
+        emit eventOccurred(QString("发送遥控%1 IOA=%2 %3")
+                               .arg(op).arg(s.ioa).arg(s.close ? "控合" : "控分"));
+    } else {
+        const QString op = s.select ? "预置" : "执行";
+        emit eventOccurred(QString("发送遥调%1 IOA=%2 值=%3")
+                               .arg(op).arg(s.ioa).arg(s.value, 0, 'f', 2));
+    }
 }
 
-void Iec104Client::sendRemoteExecute(quint32 ioa, bool close)
+// SCO 命令字节：S/E 位按格式放置
+//   国标标准：DCS=bit4-5（合=2<<4、分=1<<4），S/E=bit0（选择=1/执行=0）
+//   南网扩展：DCS=bit4-5 同标准，S/E=bit7（选择=0x80/执行=0x00）
+quint8 Iec104Client::buildSco(const CmdStep &s) const
 {
-    QByteArray a;
-    a.append(char(C_SC_NA_1));
-    a.append(char(1));
-    a.append(char(COT_ACT));
-    a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
-    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
-    a.append(char(ioa & 0xFF));
-    a.append(char((ioa >> 8) & 0xFF));
-    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
-    // SCO: DCS(bit4-5: 1=分 2=合) | S/E(bit0: 0=执行)
-    a.append(char(((close ? 2 : 1) << 4) | 0x00));
-    sendIFrame(a);
-    emit eventOccurred(QString("发送遥控执行 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
+    if (s.deactivate)
+        return 0x00;   // 取消：DCS=0、S/E=0，两种格式一致
+    const quint8 dcs = s.close ? 0x20 : 0x10;
+    if (m_cmdFormat == CmdFormatNARI)
+        return static_cast<quint8>(dcs | (s.select ? 0x80 : 0x00));
+    return static_cast<quint8>(dcs | (s.select ? 0x01 : 0x00));
 }
 
-void Iec104Client::sendRemoteCancel(quint32 ioa)
+// SEP 限定符字节：仅 S/E 位按格式放置
+quint8 Iec104Client::buildSep(const CmdStep &s) const
 {
-    // 遥控取消：COT=8(撤销) + C_SC_NA_1，SCO 的 DCS=0、S/E=0
-    QByteArray a;
-    a.append(char(C_SC_NA_1));
-    a.append(char(1));
-    a.append(char(COT_DEACT));           // COT: 撤销
-    a.append(char(0));                   // COT 高字节
-    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
-    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
-    a.append(char(ioa & 0xFF));
-    a.append(char((ioa >> 8) & 0xFF));
-    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
-    a.append(char(0x00));                // SCO: DCS=0(无), S/E=0
-    sendIFrame(a);
-    emit eventOccurred(QString("发送遥控取消 IOA=%1").arg(ioa));
+    if (m_cmdFormat == CmdFormatNARI)
+        return static_cast<quint8>(s.select ? 0x80 : 0x00);
+    return static_cast<quint8>(s.select ? 0x01 : 0x00);
 }
 
-// ================= 遥调 =================
-void Iec104Client::sendSetpointCommand(quint32 ioa, float value, bool select)
+// 命令完成（确认收到）：停止超时定时器，发出结果信号；
+// 肯定确认且队列还有步骤（对点引擎串联）时自动发下一步，否定/超时则清空队列
+void Iec104Client::completeCommand(bool ok, const QString &desc)
 {
-    QByteArray a;
-    a.append(char(C_SE_NC_1));           // TI: 短浮点设定命令
-    a.append(char(1));                   // VSQ
-    a.append(char(COT_ACT));             // COT: 激活
-    a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
-    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
-    a.append(char(ioa & 0xFF));
-    a.append(char((ioa >> 8) & 0xFF));
-    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
-    // SEP: bit0 = S/E（1=选择/预置，0=执行），bit1-7 = 限定符(0)
-    a.append(char(select ? 0x01 : 0x00));
+    m_cmdTimer.stop();
+    m_cmdBusy = false;
+    const CmdStep done = m_cmdCurrent;
+    emit commandFinished(done.type, done.ioa, ok, desc, done.silent);
+    emit eventOccurred(QString("%1 IOA=%2").arg(desc).arg(done.ioa));
+    if (ok)
+        processNextCommand();
+    else
+        m_cmdQueue.clear();
+}
 
-    // IEEE 754 32-bit float (小端序)
-    quint32 raw;
-    memcpy(&raw, &value, sizeof(raw));
-    a.append(char(raw & 0xFF));
-    a.append(char((raw >> 8) & 0xFF));
-    a.append(char((raw >> 16) & 0xFF));
-    a.append(char((raw >> 24) & 0xFF));
-
-    a.append(char(0));  // QDS: 品质
-    sendIFrame(a);
-    emit eventOccurred(QString("发送遥调 %1 IOA=%2 值=%3")
-        .arg(select ? "预置" : "执行").arg(ioa).arg(value, 0, 'f', 2));
+// 命令确认超时：视为失败，清空排队中的后续步骤避免残留执行
+void Iec104Client::onCommandTimeout()
+{
+    const CmdStep done = m_cmdCurrent;
+    m_cmdTimer.stop();
+    m_cmdBusy = false;
+    m_cmdQueue.clear();
+    const QString desc = QString("命令确认超时（%1ms）").arg(m_cmdTimeoutMs);
+    emit commandFinished(done.type, done.ioa, false, desc, done.silent);
+    emit eventOccurred(QString("%1 IOA=%2").arg(desc).arg(done.ioa));
 }
 
 // ================= 状态 =================
@@ -290,6 +392,10 @@ void Iec104Client::reset()
     m_t1.stop();
     m_t3.stop();
     m_giTimer.stop();
+    // 清空命令状态机：连接复位后旧命令不再视为在途
+    m_cmdTimer.stop();
+    m_cmdBusy = false;
+    m_cmdQueue.clear();
 }
 
 // ================= Socket 回调 =================
@@ -601,11 +707,24 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
     } else if ((type == C_SC_NA_1 || type == C_SE_NC_1) && cotBase == COT_ACT_CON) {
         // 遥控/遥调激活确认：区分 P/N 位，否定确认不再被当作成功
         const bool ok = !cotNegative;
-        if (type == C_SE_NC_1)
-            emit setpointConfirmReceived(C_SE_NC_1, ok);
-        emit eventOccurred(QString("%1收到%2确认")
-                               .arg(type == C_SE_NC_1 ? "遥调" : "遥控")
-                               .arg(ok ? "肯定" : "否定"));
+        const bool isYt = (type == C_SE_NC_1);
+        // 尝试读取确认帧内的 IOA（3 字节），与本地待确认命令匹配
+        quint32 confirmIoa = 0;
+        if (dataPos + 3 <= asdu.size())
+            confirmIoa = readIoa();
+
+        if (m_cmdBusy && m_cmdCurrent.type == type
+            && (confirmIoa == 0 || m_cmdCurrent.ioa == confirmIoa)) {
+            // 命中本地状态机：按格式生成描述并推进/结束命令
+            const QString desc = ok
+                ? (isYt ? "遥调激活确认（肯定）" : "遥控激活确认（肯定）")
+                : (isYt ? "遥调激活确认（否定）" : "遥控激活确认（否定）");
+            completeCommand(ok, desc);
+        } else {
+            // 非本地命令（或 IOA 不匹配）：仅记日志，不影响状态机
+            emit eventOccurred(QString("%1收到%2确认（无待确认命令或 IOA 不匹配）")
+                .arg(isYt ? "遥调" : "遥控").arg(ok ? "肯定" : "否定"));
+        }
     } else if (type == C_CS_NA_1 && cotBase == COT_ACT_CON) {
         emit eventOccurred("收到时钟同步确认");
     }

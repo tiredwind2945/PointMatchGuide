@@ -2,6 +2,7 @@
 #include "./ui_mainwindow.h"
 #include "mainwindow.h"
 #include "dbmanager.h"
+#include "iec104/iec104defs.h"
 #include "include/simuui_helper.h"
 #include "simu104_send_dialog.h"
 #include "logindialog.h"
@@ -40,6 +41,8 @@ void Simu104Controller::init()
             this, &Simu104Controller::onYXReceived);
     connect(m_client, &Iec104Client::ycDataReceived,
             this, &Simu104Controller::onYCReceived);
+    connect(m_client, &Iec104Client::commandFinished,
+            this, &Simu104Controller::onCommandFinished);
 
     // ===== 104 点表 Model + Proxy =====
     m_model = new Simu104Model(this);
@@ -140,19 +143,15 @@ bool Simu104Controller::isClientConnected() const
 bool Simu104Controller::sendRemoteControl(int ioa, bool close)
 {
     if (!m_client || !m_client->isConnected()) return false;
-    m_client->sendRemoteSelect(static_cast<quint32>(ioa), close);
-    m_client->sendRemoteExecute(static_cast<quint32>(ioa), close);
-    return true;
+    // 客户端内部自动串联 选择→执行（选择确认后才发执行），忙时排队不丢命令
+    return m_client->sendRemoteControl(static_cast<quint32>(ioa), close);
 }
 
 bool Simu104Controller::sendSetpoint(int ioa, double value)
 {
     if (!m_client || !m_client->isConnected()) return false;
-    m_client->sendSetpointCommand(static_cast<quint32>(ioa),
-                                  static_cast<float>(value), true);
-    m_client->sendSetpointCommand(static_cast<quint32>(ioa),
-                                  static_cast<float>(value), false);
-    return true;
+    return m_client->sendSetpoint(static_cast<quint32>(ioa),
+                                  static_cast<float>(value));
 }
 
 void Simu104Controller::reloadFromDB()
@@ -222,6 +221,11 @@ void Simu104Controller::onConnect()
 
     // 下发公共地址（ASDU）：接收校验与发送均使用该值，默认 1
     m_client->setAsduAddr(static_cast<quint16>(cfg.asdu));
+
+    // 命令确认超时与 SCO/SEP 编码格式：从通道配置读取（连接建立前配置）
+    m_client->setCommandTimeoutMs(cfg.timeout > 0 ? cfg.timeout : 5000);
+    m_client->setCommandFormat(cfg.scoFormat == 1
+        ? Iec104Client::CmdFormatNARI : Iec104Client::CmdFormatStandard);
 
     // 连接前预加载点表，避免总召数据找不到对应行而被丢弃
     if (projectId > 0 && m_model)
@@ -296,24 +300,24 @@ void Simu104Controller::sendControl(bool preset, bool yt)
     const QString op = preset ? "预置" : "执行";
 
     QString sentDesc;
+    bool sent = false;
     if (yt) {
-        // 执行前必须已对该 IOA 完成预置（选择-执行 状态机）
+        // 执行前必须已对该 IOA 完成预置（选择-执行 状态机，预置肯定确认后置位）
         if (!preset && m_pendingYtIoa != ioa) {
             QMessageBox::warning(m_window, kind,
-                QString("请先对 IOA=%1 执行遥调预置，再执行！").arg(ioa));
+                QString("请先对 IOA=%1 执行遥调预置（且确认通过），再执行！").arg(ioa));
             return;
         }
         const float value = static_cast<float>(ui->sp_simu104_control_val->value());
         // 遥调：预置/执行 通过 SEP 的 S/E 位区分
-        m_client->sendSetpointCommand(static_cast<quint32>(ioa), value, preset);
-        m_pendingYtIoa = preset ? ioa : -1;
+        sent = m_client->sendSetpointCommand(static_cast<quint32>(ioa), value, preset);
         appendEvent(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
         sentDesc = QString("遥调值=%1").arg(value);
     } else {
         // 执行前必须已对该 IOA 完成预置
         if (!preset && m_pendingYkIoa != ioa) {
             QMessageBox::warning(m_window, kind,
-                QString("请先对 IOA=%1 执行遥控预置，再执行！").arg(ioa));
+                QString("请先对 IOA=%1 执行遥控预置（且确认通过），再执行！").arg(ioa));
             return;
         }
         // 遥控操作存在风险：发送前需重新输入用户名密码（二次认证；60 秒内不重复询问）
@@ -324,13 +328,25 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         // 控分/控合：读取单选按钮，未选定时默认控分
         const bool close = ui->rdo_simu104_control_close->isChecked();
         if (preset)
-            m_client->sendRemoteSelect(static_cast<quint32>(ioa), close);
+            sent = m_client->sendRemoteSelect(static_cast<quint32>(ioa), close);
         else
-            m_client->sendRemoteExecute(static_cast<quint32>(ioa), close);
-        m_pendingYkIoa = preset ? ioa : -1;
+            sent = m_client->sendRemoteExecute(static_cast<quint32>(ioa), close);
         appendEvent(QString("%1%2 IOA=%3 %4").arg(kind).arg(op).arg(ioa).arg(close ? "控合" : "控分"));
         sentDesc = close ? "控合" : "控分";
     }
+
+    if (!sent) {
+        // 未连接或命令通道繁忙（上一条命令尚未确认）
+        appendEvent(QString("%1%2 未发出 IOA=%3（命令通道繁忙或未连接）").arg(kind).arg(op).arg(ioa));
+        QMessageBox::warning(m_window, kind,
+            "命令未发出：请先等待上一条命令确认完成后再试。");
+        return;
+    }
+
+    // 记录本次 UI 命令上下文：预置确认回调据此置 pending，否定/超时据此提示
+    m_lastCmdIoa = static_cast<quint32>(ioa);
+    m_lastCmdIsYt = yt;
+    m_lastCmdIsPreset = preset;
 
     // 仅"执行"后询问现场响应（预置/选择不会动作现场设备）；
     // 确认结果写回 point_mapping，验收报告页可见
@@ -343,6 +359,45 @@ void Simu104Controller::sendControl(bool preset, bool yt)
             writeManualResultToDb(ioa, "PASS", sentDesc);
         else if (ans == QMessageBox::No)
             writeManualResultToDb(ioa, "FAIL", sentDesc);
+    }
+}
+
+// 遥控/遥调命令完成回调：预置肯定确认后置 pending；否定/超时给出提示。
+// 对点引擎（silent）发起的命令仅记录日志，不弹窗、不参与 UI 预置门控。
+void Simu104Controller::onCommandFinished(quint8 type, quint32 ioa, bool ok,
+                                          const QString &desc, bool silent)
+{
+    if (type != C_SC_NA_1 && type != C_SE_NC_1)
+        return;
+    const bool isYt = (type == C_SE_NC_1);
+    if (silent) {
+        appendEvent(QString("%1命令完成（自动化）IOA=%2：%3")
+            .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+        return;
+    }
+    // 仅处理 UI 自己发起的命令（按 IOA/类型匹配，避免误配其它来源确认）
+    if (ioa != m_lastCmdIoa || isYt != m_lastCmdIsYt)
+        return;
+    m_lastCmdIoa = 0;
+
+    if (m_lastCmdIsPreset) {
+        if (ok) {
+            // 预置确认通过：记录 pending，允许后续执行
+            if (isYt) m_pendingYtIoa = static_cast<int>(ioa);
+            else m_pendingYkIoa = static_cast<int>(ioa);
+            appendEvent(QString("%1预置确认通过 IOA=%2，可执行").arg(isYt ? "遥调" : "遥控").arg(ioa));
+        } else {
+            appendEvent(QString("%1预置被拒绝 IOA=%2（%3）").arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+            QMessageBox::warning(m_window, isYt ? "遥调" : "遥控",
+                QString("%1预置被拒绝（%2），请检查现场后重试。")
+                    .arg(isYt ? "遥调" : "遥控").arg(desc));
+        }
+    } else {
+        if (!ok) {
+            // 执行否定/超时：仅记录日志（验收结果以"现场确认"对话框为准）
+            appendEvent(QString("%1执行反馈否定/超时 IOA=%2（%3）")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+        }
     }
 }
 

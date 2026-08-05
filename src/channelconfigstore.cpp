@@ -22,10 +22,18 @@ void ChannelConfigStore::createTables()
         "  timeout     INTEGER DEFAULT 3000,"
         "  asdu        INTEGER DEFAULT 1,"
         "  cot         INTEGER DEFAULT 5000,"
+        "  sco_format  INTEGER DEFAULT 0,"
         "  update_time DATETIME DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(project_id, channel_no)"
         ")"
     );
+
+    // 旧库迁移：早期版本无 sco_format 列，ALTER TABLE 补列（历史配置保持默认国标格式）
+    {
+        QSqlQuery chk(m_db);
+        if (!chk.exec("SELECT sco_format FROM channel_104_config LIMIT 1"))
+            query.exec("ALTER TABLE channel_104_config ADD COLUMN sco_format INTEGER DEFAULT 0");
+    }
 
     // channel_61850_config 表
     query.exec(R"(
@@ -106,13 +114,14 @@ bool ChannelConfigStore::saveChannel104Config(int projectId, int channelNo, cons
     query.prepare(
         "INSERT INTO channel_104_config"
         "  (project_id, channel_no, netcard, ip, mask, gateway,"
-        "   remote_ip, remote_port, timeout, asdu, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "   remote_ip, remote_port, timeout, asdu, sco_format, update_time)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id, channel_no) DO UPDATE SET"
         "  netcard=excluded.netcard, ip=excluded.ip, mask=excluded.mask,"
         "  gateway=excluded.gateway, remote_ip=excluded.remote_ip,"
         "  remote_port=excluded.remote_port, timeout=excluded.timeout,"
-        "  asdu=excluded.asdu, update_time=CURRENT_TIMESTAMP"
+        "  asdu=excluded.asdu, sco_format=excluded.sco_format,"
+        "  update_time=CURRENT_TIMESTAMP"
     );
     query.addBindValue(projectId);
     query.addBindValue(channelNo);
@@ -124,6 +133,7 @@ bool ChannelConfigStore::saveChannel104Config(int projectId, int channelNo, cons
     query.addBindValue(cfg.remotePort);
     query.addBindValue(cfg.timeout);
     query.addBindValue(cfg.asdu);
+    query.addBindValue(cfg.scoFormat);
 
     if (!query.exec()) {
         qWarning() << "Save channel_104_config failed:" << query.lastError().text();
@@ -140,7 +150,7 @@ Channel104Config ChannelConfigStore::loadChannel104Config(int projectId, int cha
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT netcard, ip, mask, gateway, remote_ip, remote_port,"
-        "  timeout, asdu"
+        "  timeout, asdu, sco_format"
         " FROM channel_104_config WHERE project_id = ? AND channel_no = ?"
     );
     query.addBindValue(projectId);
@@ -155,6 +165,7 @@ Channel104Config ChannelConfigStore::loadChannel104Config(int projectId, int cha
         cfg.remotePort = query.value(5).toInt();
         cfg.timeout    = query.value(6).toInt();
         cfg.asdu       = query.value(7).toInt();
+        cfg.scoFormat  = query.value(8).toInt();
     }
     return cfg;
 }
