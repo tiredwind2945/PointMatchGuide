@@ -1133,13 +1133,21 @@ static QByteArray buildAareFromAarq(const QByteArray &aarqTlv)
     extBody.append(encodeTlv(0xA0, mmsInitResp));
     const QByteArray userInfoResp = encodeTlv(0xBE, encodeTlv(0x28, extBody));
 
-    // AARE 字段
+    // AARE 字段（按 tag 升序排列）
+    // AARQ: A2=called-AP-title(06 04 ...), A3=called-AE-qualifier(02 01 21)
+    //       A6=calling-AP-title, A7=calling-AE-qualifier
+    // AARE: A4=responding-AP-title(复用 called), A5=responding-AE-qualifier(复用 called)
     QByteArray aareBody;
-    if (!protoVer.isEmpty()) aareBody.append(protoVer);
-    aareBody.append(appContext);
-    aareBody.append(encodeTlv(0xA2, QByteArray::fromHex("020100"))); // result accepted
-    aareBody.append(encodeTlv(0xA3, QByteArray::fromHex("020100"))); // diagnostics acse-service-user(0)
-    aareBody.append(userInfoResp);
+    if (!protoVer.isEmpty()) aareBody.append(protoVer);               // [0]
+    aareBody.append(appContext);                                      // [1]
+    aareBody.append(encodeTlv(0xA2, QByteArray::fromHex("020100")));  // [2] result accepted
+    const QByteArray calledApTitle = findTlv(acseList, 0xA2);         // AARQ called-AP-title
+    const QByteArray calledAeQual = findTlv(acseList, 0xA3);          // AARQ called-AE-qualifier
+    if (!calledApTitle.isEmpty())
+        aareBody.append(encodeTlv(0xA4, tlvContent(calledApTitle)));  // [4] responding-AP-title
+    if (!calledAeQual.isEmpty())
+        aareBody.append(encodeTlv(0xA5, tlvContent(calledAeQual)));   // [5] responding-AE-qualifier
+    aareBody.append(userInfoResp);                                    // [30]
 
     // 重新组装 { 30 { 02 01 01, A0 { 61 { aareBody } } } }
     // 客户端 AARQ 外层用 61、内层 ACSE AARQ 用 60；
