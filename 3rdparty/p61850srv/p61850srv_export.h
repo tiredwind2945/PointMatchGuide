@@ -1,0 +1,13 @@
+#ifndef P61850SRV_EXPORT_H
+#define P61850SRV_EXPORT_H
+
+#include <QtGlobal>
+
+#ifdef P61850SRV_DLL
+#define P61850SRV_EXPORT Q_DECL_EXPORT
+#else
+#define P61850SRV_EXPORT Q_DECL_IMPORT
+#endif
+
+
+#endif // P61850SRV_EXPORT_H

@@ -11,3 +11,5 @@ src/CMakePresets.json
 *.db-journal
 *.db-wal
 *.db-shm
+# MSVC 构建目录
+build-msvc/

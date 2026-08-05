@@ -1,0 +1,260 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{C4956E42-3E3A-34A1-8DD7-1F7D6D37B624}</ProjectGuid>
+    <RootNamespace>mmsle_ld</RootNamespace>
+    <Keyword>Qt4VSv1.0</Keyword>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <PlatformToolset>v140</PlatformToolset>
+    <OutputDirectory>$(MMS_ROOT)\lib\</OutputDirectory>
+    <ATLMinimizesCRunTimeLibraryUsage>false</ATLMinimizesCRunTimeLibraryUsage>
+    <CharacterSet>NotSet</CharacterSet>
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <IntermediateDirectory>GeneratedFiles\</IntermediateDirectory>
+    <PrimaryOutput>mmsle_ld</PrimaryOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <PlatformToolset>v140</PlatformToolset>
+    <OutputDirectory>$(MMS_ROOT)\lib\</OutputDirectory>
+    <ATLMinimizesCRunTimeLibraryUsage>false</ATLMinimizesCRunTimeLibraryUsage>
+    <CharacterSet>NotSet</CharacterSet>
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <IntermediateDirectory>GeneratedFiles\</IntermediateDirectory>
+    <PrimaryOutput>mmsle_ld</PrimaryOutput>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings" />
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(MMS_ROOT)\lib\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(Platform)\$(Configuration)\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">mmsle_ld</TargetName>
+    <IgnoreImportLibrary Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">true</IgnoreImportLibrary>
+    <OutDir Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(MMS_ROOT)\lib\</OutDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(Platform)\$(Configuration)\</IntDir>
+    <TargetName Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">mmsle_ld</TargetName>
+    <IgnoreImportLibrary Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">true</IgnoreImportLibrary>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>.;..\..\..\inc;$(QTDIR)\include;$(QTDIR)\include\QtGui;$(QTDIR)\include\QtANGLE;$(QTDIR)\include\QtCore;GeneratedFiles;$(QTDIR)\mkspecs\win32-msvc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>-Zc:rvalueCast -Zc:inline -Zc:strictStrings -Zc:throwingNew -w34100 -w34189 -w44996 -w44456 -w44457 -w44458 %(AdditionalOptions)</AdditionalOptions>
+      <AssemblerListingLocation>GeneratedFiles\</AssemblerListingLocation>
+      <BrowseInformation>false</BrowseInformation>
+      <DebugInformationFormat>None</DebugInformationFormat>
+      <DisableSpecificWarnings>4577;4467;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <Optimization>MaxSpeed</Optimization>
+      <PreprocessorDefinitions>_WINDOWS;UNICODE;_UNICODE;WIN32;MMS_LITE;DEBUG_SISCO;QT_NO_DEBUG;QT_GUI_LIB;QT_CORE_LIB;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessToFile>false</PreprocessToFile>
+      <ProgramDataBaseFileName>$(IntDir)vc$(PlatformToolsetVersion).pdb</ProgramDataBaseFileName>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <SuppressStartupBanner>true</SuppressStartupBanner>
+      <TreatWChar_tAsBuiltInType>true</TreatWChar_tAsBuiltInType>
+      <WarningLevel>Level3</WarningLevel>
+    </ClCompile>
+    <Lib>
+      <OutputFile>$(OutDir)\mmsle_ld.lib</OutputFile>
+      <SuppressStartupBanner>true</SuppressStartupBanner>
+    </Lib>
+    <Midl>
+      <DefaultCharType>Unsigned</DefaultCharType>
+      <EnableErrorChecks>None</EnableErrorChecks>
+      <WarningLevel>0</WarningLevel>
+    </Midl>
+    <ResourceCompile>
+      <PreprocessorDefinitions>_WINDOWS;UNICODE;_UNICODE;WIN32;MMS_LITE;DEBUG_SISCO;QT_NO_DEBUG;QT_GUI_LIB;QT_CORE_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>.;..\..\..\inc;$(QTDIR)\include;$(QTDIR)\include\QtGui;$(QTDIR)\include\QtANGLE;$(QTDIR)\include\QtCore;GeneratedFiles;$(QTDIR)\mkspecs\win32-msvc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>-Zc:rvalueCast -Zc:inline -Zc:strictStrings -Zc:throwingNew -w34100 -w34189 -w44996 -w44456 -w44457 -w44458 %(AdditionalOptions)</AdditionalOptions>
+      <AssemblerListingLocation>GeneratedFiles\</AssemblerListingLocation>
+      <BrowseInformation>false</BrowseInformation>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <DisableSpecificWarnings>4577;4467;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <ObjectFileName>$(IntDir)</ObjectFileName>
+      <Optimization>Disabled</Optimization>
+      <PreprocessorDefinitions>_WINDOWS;UNICODE;_UNICODE;WIN32;MMS_LITE;DEBUG_SISCO;QT_GUI_LIB;QT_CORE_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessToFile>false</PreprocessToFile>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <SuppressStartupBanner>true</SuppressStartupBanner>
+      <TreatWChar_tAsBuiltInType>true</TreatWChar_tAsBuiltInType>
+      <WarningLevel>Level3</WarningLevel>
+      <ProgramDataBaseFileName>$(IntDir)vc$(PlatformToolsetVersion).pdb</ProgramDataBaseFileName>
+    </ClCompile>
+    <Lib>
+      <OutputFile>$(OutDir)\mmsle_ld.lib</OutputFile>
+      <SuppressStartupBanner>true</SuppressStartupBanner>
+    </Lib>
+    <Midl>
+      <DefaultCharType>Unsigned</DefaultCharType>
+      <EnableErrorChecks>None</EnableErrorChecks>
+      <WarningLevel>0</WarningLevel>
+    </Midl>
+    <ResourceCompile>
+      <PreprocessorDefinitions>_WINDOWS;UNICODE;_UNICODE;WIN32;MMS_LITE;DEBUG_SISCO;QT_GUI_LIB;QT_CORE_LIB;_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\..\src\mms_ced1.c" />
+    <ClCompile Include="..\..\..\src\mms_ced2.c" />
+    <ClCompile Include="..\..\..\src\rq_altec.c" />
+    <ClCompile Include="..\..\..\src\rq_altee.c" />
+    <ClCompile Include="..\..\..\src\rq_crepi.c" />
+    <ClCompile Include="..\..\..\src\rq_defea.c" />
+    <ClCompile Include="..\..\..\src\rq_defec.c" />
+    <ClCompile Include="..\..\..\src\rq_defsc.c" />
+    <ClCompile Include="..\..\..\src\rq_defse.c" />
+    <ClCompile Include="..\..\..\src\rq_defty.c" />
+    <ClCompile Include="..\..\..\src\rq_defva.c" />
+    <ClCompile Include="..\..\..\src\rq_defvl.c" />
+    <ClCompile Include="..\..\..\src\rq_deldo.c" />
+    <ClCompile Include="..\..\..\src\rq_delea.c" />
+    <ClCompile Include="..\..\..\src\rq_delec.c" />
+    <ClCompile Include="..\..\..\src\rq_delee.c" />
+    <ClCompile Include="..\..\..\src\rq_delpi.c" />
+    <ClCompile Include="..\..\..\src\rq_delse.c" />
+    <ClCompile Include="..\..\..\src\rq_delty.c" />
+    <ClCompile Include="..\..\..\src\rq_delva.c" />
+    <ClCompile Include="..\..\..\src\rq_delvl.c" />
+    <ClCompile Include="..\..\..\src\rq_downl.c" />
+    <ClCompile Include="..\..\..\src\rq_fclos.c" />
+    <ClCompile Include="..\..\..\src\rq_fdele.c" />
+    <ClCompile Include="..\..\..\src\rq_fdir.c" />
+    <ClCompile Include="..\..\..\src\rq_fopen.c" />
+    <ClCompile Include="..\..\..\src\rq_fread.c" />
+    <ClCompile Include="..\..\..\src\rq_frena.c" />
+    <ClCompile Include="..\..\..\src\rq_getae.c" />
+    <ClCompile Include="..\..\..\src\rq_getas.c" />
+    <ClCompile Include="..\..\..\src\rq_getsc.c" />
+    <ClCompile Include="..\..\..\src\rq_initd.c" />
+    <ClCompile Include="..\..\..\src\rq_initu.c" />
+    <ClCompile Include="..\..\..\src\rq_input.c" />
+    <ClCompile Include="..\..\..\src\rq_jcrea.c" />
+    <ClCompile Include="..\..\..\src\rq_jdele.c" />
+    <ClCompile Include="..\..\..\src\rq_jinit.c" />
+    <ClCompile Include="..\..\..\src\rq_jread.c" />
+    <ClCompile Include="..\..\..\src\rq_jstat.c" />
+    <ClCompile Include="..\..\..\src\rq_jwrit.c" />
+    <ClCompile Include="..\..\..\src\rq_kill.c" />
+    <ClCompile Include="..\..\..\src\rq_loadd.c" />
+    <ClCompile Include="..\..\..\src\rq_obtfi.c" />
+    <ClCompile Include="..\..\..\src\rq_outpu.c" />
+    <ClCompile Include="..\..\..\src\rq_rddwn.c" />
+    <ClCompile Include="..\..\..\src\rq_rdupl.c" />
+    <ClCompile Include="..\..\..\src\rq_relct.c" />
+    <ClCompile Include="..\..\..\src\rq_renam.c" />
+    <ClCompile Include="..\..\..\src\rq_reset.c" />
+    <ClCompile Include="..\..\..\src\rq_resum.c" />
+    <ClCompile Include="..\..\..\src\rq_rsent.c" />
+    <ClCompile Include="..\..\..\src\rq_rspoo.c" />
+    <ClCompile Include="..\..\..\src\rq_rssta.c" />
+    <ClCompile Include="..\..\..\src\rq_start.c" />
+    <ClCompile Include="..\..\..\src\rq_stop.c" />
+    <ClCompile Include="..\..\..\src\rq_store.c" />
+    <ClCompile Include="..\..\..\src\rq_takec.c" />
+    <ClCompile Include="..\..\..\src\rq_termd.c" />
+    <ClCompile Include="..\..\..\src\rq_termu.c" />
+    <ClCompile Include="..\..\..\src\rq_uploa.c" />
+    <ClCompile Include="..\..\..\src\rs_altec.c" />
+    <ClCompile Include="..\..\..\src\rs_altee.c" />
+    <ClCompile Include="..\..\..\src\rs_crepi.c" />
+    <ClCompile Include="..\..\..\src\rs_defea.c" />
+    <ClCompile Include="..\..\..\src\rs_defec.c" />
+    <ClCompile Include="..\..\..\src\rs_defsc.c" />
+    <ClCompile Include="..\..\..\src\rs_defse.c" />
+    <ClCompile Include="..\..\..\src\rs_defty.c" />
+    <ClCompile Include="..\..\..\src\rs_defva.c" />
+    <ClCompile Include="..\..\..\src\rs_defvl.c" />
+    <ClCompile Include="..\..\..\src\rs_deldo.c" />
+    <ClCompile Include="..\..\..\src\rs_delea.c" />
+    <ClCompile Include="..\..\..\src\rs_delec.c" />
+    <ClCompile Include="..\..\..\src\rs_delee.c" />
+    <ClCompile Include="..\..\..\src\rs_delpi.c" />
+    <ClCompile Include="..\..\..\src\rs_delse.c" />
+    <ClCompile Include="..\..\..\src\rs_delty.c" />
+    <ClCompile Include="..\..\..\src\rs_delva.c" />
+    <ClCompile Include="..\..\..\src\rs_delvl.c" />
+    <ClCompile Include="..\..\..\src\rs_downl.c" />
+    <ClCompile Include="..\..\..\src\rs_fclos.c" />
+    <ClCompile Include="..\..\..\src\rs_fdele.c" />
+    <ClCompile Include="..\..\..\src\rs_fdir.c" />
+    <ClCompile Include="..\..\..\src\rs_fopen.c" />
+    <ClCompile Include="..\..\..\src\rs_fread.c" />
+    <ClCompile Include="..\..\..\src\rs_frena.c" />
+    <ClCompile Include="..\..\..\src\rs_getae.c" />
+    <ClCompile Include="..\..\..\src\rs_getas.c" />
+    <ClCompile Include="..\..\..\src\rs_getsc.c" />
+    <ClCompile Include="..\..\..\src\rs_initd.c" />
+    <ClCompile Include="..\..\..\src\rs_initu.c" />
+    <ClCompile Include="..\..\..\src\rs_input.c" />
+    <ClCompile Include="..\..\..\src\rs_jcrea.c" />
+    <ClCompile Include="..\..\..\src\rs_jdele.c" />
+    <ClCompile Include="..\..\..\src\rs_jinit.c" />
+    <ClCompile Include="..\..\..\src\rs_jread.c" />
+    <ClCompile Include="..\..\..\src\rs_jstat.c" />
+    <ClCompile Include="..\..\..\src\rs_jwrit.c" />
+    <ClCompile Include="..\..\..\src\rs_kill.c" />
+    <ClCompile Include="..\..\..\src\rs_loadd.c" />
+    <ClCompile Include="..\..\..\src\rs_obtfi.c" />
+    <ClCompile Include="..\..\..\src\rs_outpu.c" />
+    <ClCompile Include="..\..\..\src\rs_rddwn.c" />
+    <ClCompile Include="..\..\..\src\rs_rdupl.c" />
+    <ClCompile Include="..\..\..\src\rs_relct.c" />
+    <ClCompile Include="..\..\..\src\rs_renam.c" />
+    <ClCompile Include="..\..\..\src\rs_reset.c" />
+    <ClCompile Include="..\..\..\src\rs_resum.c" />
+    <ClCompile Include="..\..\..\src\rs_rsent.c" />
+    <ClCompile Include="..\..\..\src\rs_rspoo.c" />
+    <ClCompile Include="..\..\..\src\rs_rssta.c" />
+    <ClCompile Include="..\..\..\src\rs_start.c" />
+    <ClCompile Include="..\..\..\src\rs_stop.c" />
+    <ClCompile Include="..\..\..\src\rs_store.c" />
+    <ClCompile Include="..\..\..\src\rs_takec.c" />
+    <ClCompile Include="..\..\..\src\rs_termd.c" />
+    <ClCompile Include="..\..\..\src\rs_termu.c" />
+    <ClCompile Include="..\..\..\src\rs_uploa.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="GeneratedFiles\moc_predefs.h.cbt">
+      <FileType>Document</FileType>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">$(QTDIR)\mkspecs\features\data\dummy.cpp;%(AdditionalInputs)</AdditionalInputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">cl -Bx"$(QTDIR)\bin\qmake.exe" -nologo -Zc:wchar_t -FS -Zc:rvalueCast -Zc:inline -Zc:strictStrings -Zc:throwingNew -O2 -MD -W3 -w34100 -w34189 -w44996 -w44456 -w44457 -w44458 -wd4577 -wd4467 -E $(QTDIR)\mkspecs\features\data\dummy.cpp 2&gt;NUL &gt;GeneratedFiles\moc_predefs.h</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Generate moc_predefs.h</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">GeneratedFiles\moc_predefs.h;%(Outputs)</Outputs>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">$(QTDIR)\mkspecs\features\data\dummy.cpp;%(AdditionalInputs)</AdditionalInputs>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">cl -Bx"$(QTDIR)\bin\qmake.exe" -nologo -Zc:wchar_t -FS -Zc:rvalueCast -Zc:inline -Zc:strictStrings -Zc:throwingNew -Zi -MDd -W3 -w34100 -w34189 -w44996 -w44456 -w44457 -w44458 -wd4577 -wd4467 -E $(QTDIR)\mkspecs\features\data\dummy.cpp 2&gt;NUL &gt;GeneratedFiles\moc_predefs.h</Command>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Generate moc_predefs.h</Message>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">GeneratedFiles\moc_predefs.h;%(Outputs)</Outputs>
+    </CustomBuild>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets" />
+  <ProjectExtensions>
+    <VisualStudio>
+      <UserProperties UicDir=".\GeneratedFiles" RccDir=".\GeneratedFiles" Qt5Version_x0020_Win32="msvc2015" />
+    </VisualStudio>
+  </ProjectExtensions>
+</Project>
