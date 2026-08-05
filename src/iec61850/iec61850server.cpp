@@ -1119,10 +1119,11 @@ static QByteArray buildAareFromAarq(const QByteArray &aarqTlv)
     }
 
     // 构造 MMS initiate-ResponsePDU(A9)，字段从请求原样回显
-    const QByteArray mmsReq = tlvContent(userInfo);
-    // userInfo = 28 { 02 01 03, A0 { A8 ... } }
+    // userInfo = BE { 28 { 02 01 03, A0 { A8 ... } } }
+    const QByteArray extTlv = tlvContent(userInfo);           // 28 { ... }
+    const QByteArray extContent = tlvContent(extTlv);          // 02 01 03, A0 { A8 ... }
     QList<QByteArray> extList;
-    parseTlvList(mmsReq, 0, mmsReq.size(), &extList);
+    parseTlvList(extContent, 0, extContent.size(), &extList);
     const QByteArray a0ext = findTlv(extList, 0xA0);
     const QByteArray mmsInitReq = tlvContent(a0ext);   // A8 ...
     const QByteArray mmsInitResp = buildMirrorMmsInitiateResponse(mmsInitReq);
