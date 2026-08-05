@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QMap>
 #include <QString>
+#include <QThread>
+#include <QMutex>
 #include "p61850server.h"
 
 class Simu61850Model;
@@ -28,26 +30,28 @@ public:
     explicit Ported61850Server(QObject *parent = nullptr);
     ~Ported61850Server() override;
 
-    /// 绑定点表模型（值变化时驱动 P6 模型并触发 RCB 报告）
+    /// 绑定点表模型（值变化时驱动 P6 模型并触发 RCB 报告；启动前调用）
     void setPointModel(Simu61850Model *model);
 
-    /// 设置 SCD 文件路径（启动时加载到 P6 模型；为空则跳过）
+    /// 设置 SCD 文件路径（启动时加载到 P6 模型；为空则跳过；启动前调用）
     void setScdFile(const QString &path);
 
-    /// 设置 IP → IED 名称映射（按连接远端 IP 选择 IED 数据模型）
-    void setIedByIpMap(const QMap<QString, QString> &map) { m_iedByIp = map; }
+    /// 设置 IP → IED 名称映射（按连接远端 IP 选择 IED 数据模型；启动前调用）
+    void setIedByIpMap(const QMap<QString, QString> &map);
 
-    /// 启动 61850 服务（写配置文件 → 加载 SCD → 启动 MMSLite 栈）
+    /// 启动 61850 服务（异步）：写配置 → 工作线程加载 SCD → 启动 MMSLite 栈。
+    /// 返回 true 表示已受理（最终结果通过 stateChanged/errorOccurred 信号通知）；
+    /// 返回 false 表示参数/配置立即校验失败（errMsg 给出原因）。
     bool startServer(const QString &ip, int port, QString *errMsg = nullptr);
 
-    /// 停止服务并释放协议栈
+    /// 停止服务（异步，在工作线程执行）
     void stopServer();
 
     /// 状态查询
-    ServerState state() const { return m_state; }
-    bool isRunning() const { return m_state == Running; }
+    ServerState state() const;
+    bool isRunning() const { return state() == Running; }
     int clientCount() const;
-    quint32 reportCount() const { return m_reportCount; }
+    quint32 reportCount() const;
 
 signals:
     void stateChanged(Ported61850Server::ServerState state);
@@ -61,9 +65,15 @@ signals:
     void mmsWriteReceived(const QString &ref, const QVariant &value);
 
 public slots:
-    /// 点表数据变化 → 同步 P6 模型并触发 RCB 报告
+    /// 点表数据变化 → 同步 P6 模型并触发 RCB 报告（自动投递到工作线程执行）
     void onDataChanged(const QString &ied, const QString &ref,
                        const QVariant &value, quint8 quality);
+
+private slots:
+    /// 工作线程内执行：SCD 加载 → 特权端口 → 启动 MMSLite 栈
+    void doStartServer(const QString &ip, int port);
+    /// 工作线程内执行：停止协议栈事件线程
+    void doStopServer();
 
 protected:
     // ---- P61850Server / MMSServer 虚函数覆写（协议栈回调）----
@@ -93,12 +103,16 @@ private:
     int applyValueToModel(const QString &ref, const QVariant &value);
 
     void setState(ServerState s);
+    /// 写运行时配置（<appDir>/../etc/p61850.ini），失败返回 false
+    bool writeIni(const QString &ip, int port, QString *errMsg);
 
     Simu61850Model *m_pointModel = nullptr;   // 点表模型（本工程数据源）
     QString m_scdFile;                        // SCD 文件路径
     QMap<QString, QString> m_iedByIp;         // IP → IED 名称
     QMap<QString, P6Data *> m_refMap;         // LD/LN$FC$DO$DA → P6Data
     QStringList m_iedNames;                   // 已加载 IED 名称（供 const 查找使用）
+    QThread m_worker;                         // 工作线程（SCD 加载/协议栈/MMS 事件）
+    mutable QMutex m_stateMutex;              // 保护 m_state / m_reportCount
     ServerState m_state = Stopped;
     quint32 m_reportCount = 0;
     QString m_defaultIed;                     // 未匹配 IP 时回退的 IED 名

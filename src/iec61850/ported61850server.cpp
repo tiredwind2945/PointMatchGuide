@@ -10,7 +10,10 @@
 #include <QDir>
 #include <QFile>
 #include <QHostAddress>
+#include <QMetaObject>
+#include <QMutexLocker>
 #include <QSettings>
+#include <QThread>
 #include <QtDebug>
 
 #include "mmshandler.h"
@@ -42,34 +45,98 @@ Ported61850Server::Ported61850Server(QObject *parent)
         emit clientDisconnected(ip);
         emit eventOccurred(QString("Client 断开: %1").arg(ip));
     });
+
+    // 工作线程：SCD 加载、协议栈初始化、MMS 事件处理全部离开 UI 线程，
+    // 避免大 SCD 启动时界面卡死。服务器及其持有的 P6 模型/MMS 处理统一
+    // 归到该线程，与 UI 只通过信号（自动排队）交互。
+    m_worker.setObjectName("Iec61850Worker");
+    m_worker.start();
+    moveToThread(&m_worker);
+    if (getP61850Handler())
+        getP61850Handler()->moveToThread(&m_worker);
+    if (MMSHandler::GetInstance())
+        MMSHandler::GetInstance()->moveToThread(&m_worker);
 }
 
 Ported61850Server::~Ported61850Server()
 {
-    stopServer();
+    // 先停 MMS 事件线程，防止回调访问已析构对象；
+    // 再等工作线程退出（若正在加载 SCD，最多等待数秒）。
+    if (MMSHandler::GetInstance())
+        MMSHandler::GetInstance()->stopThread();
+    m_worker.quit();
+    m_worker.wait(5000);
+    // 子对象移回当前（主）线程，让基类析构安全删除
+    if (getP61850Handler())
+        getP61850Handler()->moveToThread(QThread::currentThread());
+    if (MMSHandler::GetInstance())
+        MMSHandler::GetInstance()->moveToThread(QThread::currentThread());
 }
 
 void Ported61850Server::setPointModel(Simu61850Model *model)
 {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, model] {
+            setPointModel(model);
+        }, Qt::QueuedConnection);
+        return;
+    }
     m_pointModel = model;
 }
 
 void Ported61850Server::setScdFile(const QString &path)
 {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, path] {
+            setScdFile(path);
+        }, Qt::QueuedConnection);
+        return;
+    }
     m_scdFile = path;
+}
+
+void Ported61850Server::setIedByIpMap(const QMap<QString, QString> &map)
+{
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, map] {
+            setIedByIpMap(map);
+        }, Qt::QueuedConnection);
+        return;
+    }
+    m_iedByIp = map;
 }
 
 bool Ported61850Server::startServer(const QString &ip, int port, QString *errMsg)
 {
-    if (m_state == Running)
+    if (state() == Running)
         return true;
+    if (state() == Starting) {
+        if (errMsg) *errMsg = "61850 服务正在启动中，请稍候";
+        return false;
+    }
+
+    // 主线程只做快速校验与写配置，耗时部分异步到工作线程执行
+    if (port <= 0 || port > 65535) {
+        if (errMsg) *errMsg = QString("端口号非法: %1").arg(port);
+        return false;
+    }
+    if (!writeIni(ip, port, errMsg))
+        return false;
 
     setState(Starting);
+    QMetaObject::invokeMethod(this, [this, ip, port] {
+        doStartServer(ip, port);
+    }, Qt::QueuedConnection);
+    return true;
+}
 
-    // 1. 写运行时配置文件（<appDir>/../etc/p61850.ini）：
-    //    MMSLite 栈与 P61850Handler 均从该文件读取监听地址/端口等参数。
+bool Ported61850Server::writeIni(const QString &ip, int port, QString *errMsg)
+{
     const QString iniDir = QCoreApplication::applicationDirPath() + "/../etc";
-    QDir().mkpath(iniDir);
+    if (!QDir().mkpath(iniDir)) {
+        if (errMsg) *errMsg = QString("无法创建配置目录: %1").arg(iniDir);
+        return false;
+    }
     {
         QSettings set(iniDir + "/p61850.ini", QSettings::IniFormat);
         set.beginGroup("MMSServer");
@@ -89,18 +156,21 @@ bool Ported61850Server::startServer(const QString &ip, int port, QString *errMsg
         set.setValue("maxBufferCount", 256);
         set.endGroup();
     }
+    return true;
+}
 
-    // 2. 加载 SCD 到 P6 数据模型（过滤列表取点表中的 IED，保证全部加载）
+void Ported61850Server::doStartServer(const QString &ip, int port)
+{
+    // 工作线程内执行：加载 SCD 到 P6 数据模型（过滤列表取点表中的 IED）
     if (!m_scdFile.isEmpty() && QFile::exists(m_scdFile)) {
         QStringList filter;
         if (m_pointModel)
             filter = m_pointModel->uniqueIEDNames();
         if (!LoadSCD(m_scdFile, filter)) {
             const QString err = QString("SCD 加载失败: %1").arg(m_scdFile);
-            if (errMsg) *errMsg = err;
             emit errorOccurred(err);
             setState(Stopped);
-            return false;
+            return;
         }
         buildRefMap();
         emit eventOccurred(QString("SCD 已加载: %1").arg(m_scdFile));
@@ -121,17 +191,15 @@ bool Ported61850Server::startServer(const QString &ip, int port, QString *errMsg
         if (fd <= 0) {
             const QString err = QString("端口 %1 特权绑定提权失败：%2")
                                     .arg(port, privErr.isEmpty() ? "未知原因" : privErr);
-            if (errMsg) *errMsg = err;
             emit errorOccurred(err);
             setState(Stopped);
-            return false;
+            return;
         }
         if (sockSetExternalListenSock(static_cast<SOCKET>(fd)) != SD_SUCCESS) {
             const QString err = "监听句柄注入 gensock 失败";
-            if (errMsg) *errMsg = err;
             emit errorOccurred(err);
             setState(Stopped);
-            return false;
+            return;
         }
         emit eventOccurred(QString("已通过提权获得端口 %1 监听句柄").arg(port));
     }
@@ -140,23 +208,29 @@ bool Ported61850Server::startServer(const QString &ip, int port, QString *errMsg
     // 4. 启动 MMSLite 协议栈（绑定 <ip>:<port>，事件线程常驻）
     if (!MMSHandler::GetInstance()->InitServer()) {
         const QString err = "MMS 协议栈初始化失败（端口可能被占用）";
-        if (errMsg) *errMsg = err;
         emit errorOccurred(err);
         setState(Stopped);
-        return false;
+        return;
     }
 
     setState(Running);
     emit eventOccurred(QString("61850 Server 启动: %1:%2").arg(ip).arg(port));
-    return true;
 }
 
 void Ported61850Server::stopServer()
 {
-    if (m_state == Stopped)
+    if (state() == Stopped)
         return;
-    // 通知事件线程退出（MMSHandler 析构/重启时等待线程结束）
-    MMSHandler::GetInstance()->stopThread();
+    QMetaObject::invokeMethod(this, [this] {
+        doStopServer();
+    }, Qt::QueuedConnection);
+}
+
+void Ported61850Server::doStopServer()
+{
+    // 通知 MMS 事件线程退出（在工作线程内执行，保证与启动串行）
+    if (MMSHandler::GetInstance())
+        MMSHandler::GetInstance()->stopThread();
     setState(Stopped);
     emit eventOccurred("61850 Server 已停止");
 }
@@ -242,6 +316,14 @@ void Ported61850Server::ControlCancel(MMSData *data, const QVariant &v)
 void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
                                       const QVariant &value, quint8 quality)
 {
+    // 从其他线程调用时投递到工作线程（P6 模型由工作线程持有）
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, ied, ref, value, quality] {
+            onDataChanged(ied, ref, value, quality);
+        }, Qt::QueuedConnection);
+        return;
+    }
+
     Q_UNUSED(ied);
     Q_UNUSED(quality);
 
@@ -252,7 +334,10 @@ void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
     }
     // 同步 P6 模型并触发 RCB 报告（客户端启用 RptEna 后才会真正上送）
     data->SetValue(value, true);
-    ++m_reportCount;
+    {
+        QMutexLocker lock(&m_stateMutex);
+        ++m_reportCount;
+    }
     emit reportSent(ied, ref);
 }
 
@@ -346,8 +431,23 @@ int Ported61850Server::applyValueToModel(const QString &ref, const QVariant &val
 
 void Ported61850Server::setState(ServerState s)
 {
-    if (m_state == s)
-        return;
-    m_state = s;
+    {
+        QMutexLocker lock(&m_stateMutex);
+        if (m_state == s)
+            return;
+        m_state = s;
+    }
     emit stateChanged(s);
+}
+
+Ported61850Server::ServerState Ported61850Server::state() const
+{
+    QMutexLocker lock(&m_stateMutex);
+    return m_state;
+}
+
+quint32 Ported61850Server::reportCount() const
+{
+    QMutexLocker lock(&m_stateMutex);
+    return m_reportCount;
 }

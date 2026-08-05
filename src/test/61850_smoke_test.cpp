@@ -11,6 +11,8 @@
 // 退出码：0=全部通过 1=传输/超时 2=服务启动失败 3=关联失败 4=GetNameList 失败
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QTcpSocket>
 #include <QTimer>
@@ -227,9 +229,13 @@ int main(int argc, char *argv[])
 
     const QString scdFile = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     const int port = argc > 2 ? QString::fromLocal8Bit(argv[2]).toInt() : 1102;
+    QElapsedTimer clock;
+    clock.start();
+    auto elapsed = [&]() { return QString::number(clock.elapsed() / 1000.0, 'f', 1); };
 
     Ported61850Server server;
     server.setScdFile(scdFile);
+    logToFile(QString("T+%1s: 服务器已创建，等待异步启动").arg(elapsed()));
 
     QObject::connect(&server, &Ported61850Server::clientConnected,
                      &server, [](const QString &ip) {
@@ -244,6 +250,43 @@ int main(int argc, char *argv[])
     if (!server.startServer("127.0.0.1", port, &errMsg)) {
         qCritical() << "FAIL: 服务启动失败:" << errMsg;
         logToFile("FAIL: 服务启动失败: " + errMsg);
+        return 2;
+    }
+    logToFile(QString("T+%1s: startServer 已受理（异步）").arg(elapsed()));
+
+    // 服务异步启动（工作线程加载 SCD/初始化协议栈），等待 Running
+    {
+        QEventLoop loop;
+        QTimer startTimeout;
+        QTimer poll;
+        startTimeout.setSingleShot(true);
+        QObject::connect(&server, &Ported61850Server::stateChanged, &loop,
+                         [&](Ported61850Server::ServerState s) {
+            logToFile(QString("T+%1s: stateChanged=%2").arg(elapsed()).arg(int(s)));
+            if (s == Ported61850Server::Running)
+                loop.quit();
+        }, Qt::QueuedConnection);
+        QObject::connect(&server, &Ported61850Server::errorOccurred, &loop,
+                         [&](const QString &e) {
+            errMsg = e;
+            loop.quit();
+        });
+        QObject::connect(&startTimeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+        // 兜底轮询：即使信号跨线程投递异常，也能感知服务已运行
+        poll.setInterval(100);
+        QObject::connect(&poll, &QTimer::timeout, &loop, [&]() {
+            if (server.state() == Ported61850Server::Running) {
+                logToFile(QString("T+%1s: 轮询发现 Running").arg(elapsed()));
+                loop.quit();
+            }
+        });
+        poll.start();
+        startTimeout.start(180000);   // 大 SCD 加载可能较久
+        loop.exec();
+    }
+    logToFile(QString("T+%1s: 等待结束，state=%2").arg(elapsed()).arg(int(server.state())));
+    if (server.state() != Ported61850Server::Running) {
+        logToFile("FAIL: 服务启动未完成: " + errMsg);
         return 2;
     }
     logToFile(QString("OK: 服务已启动 %1 (SCD=%2)").arg(port).arg(scdFile));

@@ -90,6 +90,11 @@ private:
     QString m_scdFile;
     int m_channelIndex = 0;
 
+    // 异步启动（工作线程加载 SCD/初始化栈）：GOOSE 等 MMS 运行后再启动
+    bool m_goosePending = false;
+    QString m_pendingGooseNetcard;
+    QString m_lastStartError;
+
     Ported61850Server *m_server = nullptr;
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;

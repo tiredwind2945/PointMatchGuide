@@ -62,18 +62,20 @@ void Simu61850Controller::init()
 {
     // ===== IEC61850 Server =====
     m_server = new Ported61850Server(this);
+    // 服务器在工作线程运行：所有信号显式排队投递到主线程（UI），
+    // 避免跨线程 AutoConnection 判定异常导致状态/事件丢失
     connect(m_server, &Ported61850Server::stateChanged,
-            this, &Simu61850Controller::onServerStateChanged);
+            this, &Simu61850Controller::onServerStateChanged, Qt::QueuedConnection);
     connect(m_server, &Ported61850Server::clientConnected,
-            this, &Simu61850Controller::onClientConnected);
+            this, &Simu61850Controller::onClientConnected, Qt::QueuedConnection);
     connect(m_server, &Ported61850Server::clientDisconnected,
-            this, &Simu61850Controller::onClientDisconnected);
+            this, &Simu61850Controller::onClientDisconnected, Qt::QueuedConnection);
     connect(m_server, &Ported61850Server::reportSent,
-            this, &Simu61850Controller::onReportSent);
+            this, &Simu61850Controller::onReportSent, Qt::QueuedConnection);
     connect(m_server, &Ported61850Server::mmsWriteReceived,
-            this, &Simu61850Controller::mmsWriteReceived);
+            this, &Simu61850Controller::mmsWriteReceived, Qt::QueuedConnection);
     connect(m_server, &Ported61850Server::eventOccurred,
-            this, &Simu61850Controller::appendEvent);
+            this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
 
     // ===== 61850 点表 Model + Proxy =====
     m_model = new Simu61850Model(this);
@@ -144,7 +146,10 @@ void Simu61850Controller::init()
     // 服务错误信号
     connect(m_server, &Ported61850Server::errorOccurred, this, [this](const QString &err) {
         appendEvent("错误: " + err);
-    });
+        // 启动阶段错误（服务未运行）记录下来，由 Stopped 状态统一弹窗
+        if (m_server->state() != Ported61850Server::Running)
+            m_lastStartError = err;
+    }, Qt::QueuedConnection);
 
     // 事件日志右键菜单（参照 104 通信事件）
     setupEventListContextMenu(ui->lw_61850_events);
@@ -482,17 +487,21 @@ void Simu61850Controller::onStart()
         }
         m_server->setIedByIpMap(iedByIp);
     }
+    // 服务改为异步启动：SCD 加载/协议栈初始化在工作线程执行，界面不卡顿；
+    // 启动结果通过 stateChanged/errorOccurred 信号回调（见 onServerStateChanged）
+    m_goosePending = cfg.gooseEnabled;
+    m_pendingGooseNetcard = netcard;
+    m_lastStartError.clear();
     const bool started = m_server->startServer(ip, port, &errMsg);
     if (!started) {
+        m_goosePending = false;
         QMessageBox::warning(m_window, "61850服务",
             QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
                 .arg(ip).arg(port).arg(errMsg));
     }
 
-    // GOOSE 仿真依赖 MMS 服务已正常运行：服务未启动成功时不再发起 GOOSE，
-    // 避免在 MMS 失败（端口占用/拒绝提权）的情况下再触发一次无意义的提权与发包
-    if (started)
-        startGoose(cfg.gooseEnabled, netcard);
+    // GOOSE 仿真依赖 MMS 服务已正常运行：改为在异步启动完成（Running）后
+    // 再启动（onServerStateChanged 处理），失败时不发起无意义的提权与发包
 
     updateStatusBar();
     updateStatsBar();
@@ -657,7 +666,17 @@ void Simu61850Controller::onIedClicked(const QModelIndex &index)
 
 void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState state)
 {
-    Q_UNUSED(state);
+    // 异步启动完成后再启动 GOOSE；启动失败则清理待启动标记并提示原因
+    if (state == Ported61850Server::Running && m_goosePending) {
+        startGoose(m_goosePending, m_pendingGooseNetcard);
+        m_goosePending = false;
+    } else if (state == Ported61850Server::Stopped && m_goosePending) {
+        m_goosePending = false;
+        if (!m_lastStartError.isEmpty()) {
+            QMessageBox::warning(m_window, "61850服务", m_lastStartError);
+            m_lastStartError.clear();
+        }
+    }
     updateStatusBar();
     updateStatsBar();
 
