@@ -1092,14 +1092,20 @@ static QByteArray buildAareFromAarq(const QByteArray &aarqTlv)
     }
 
     // A0 { 60 { ACSE fields } }
-    const QByteArray acseSeqTlv = tlvContent(a0);
+    const QByteArray acseSeqTlv = tlvContent(a0);          // 60 { ... }
     if (acseSeqTlv.isEmpty()) {
         qCInfo(logCommPacketMms, "buildAareFromAarq: empty acseSeqTlv, a0 head=%s",
                a0.left(8).toHex(' ').toUpper().constData());
         return QByteArray();
     }
+    const QByteArray acseSeqContent = tlvContent(acseSeqTlv); // content of 60
+    if (acseSeqContent.isEmpty()) {
+        qCInfo(logCommPacketMms, "buildAareFromAarq: empty acseSeqContent, acseSeqTlv head=%s",
+               acseSeqTlv.left(8).toHex(' ').toUpper().constData());
+        return QByteArray();
+    }
     QList<QByteArray> acseList;
-    parseTlvList(acseSeqTlv, 0, acseSeqTlv.size(), &acseList);
+    parseTlvList(acseSeqContent, 0, acseSeqContent.size(), &acseList);
 
     const QByteArray protoVer = findTlv(acseList, 0x80);
     const QByteArray appContext = findTlv(acseList, 0xA1);
