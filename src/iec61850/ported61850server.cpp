@@ -62,6 +62,14 @@ Ported61850Server::~Ported61850Server()
 {
     // 先停 MMS 事件线程，防止回调访问已析构对象；
     // 再等工作线程退出（若正在加载 SCD，最多等待数秒）。
+    //
+    // 注意：worker 线程可能正在处理 DoEvent→mvl_comm_serve（含客户端断开时的
+    // acse_free_con），若主线程此时直接 mvl_end_acse 拆栈，会与 worker 并发释放
+    // ACSE 连接造成堆损坏（mem_chk 下表现为析构期访问违例）。因此先从主线程
+    // 阻塞投递一个空任务，等 worker 把排队中的 MMS 事件跑完，再执行拆栈。
+    if (QThread::currentThread() != &m_worker) {
+        QMetaObject::invokeMethod(this, []() {}, Qt::BlockingQueuedConnection);
+    }
     if (MMSHandler::GetInstance())
         MMSHandler::GetInstance()->stopThread();
     m_worker.quit();

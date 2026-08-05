@@ -347,7 +347,8 @@ int main(int argc, char *argv[])
     QByteArray readRespSt;
     QByteArray readRespMx;
     int gnlInvoke = 2;   // GetNameList invokeId 自增
-    int stage = 0;       // 0=CR 1=CONNECT 2=VMD-GNL 3=域GNL(翻页) 4=Read(ST) 5=Read(MX) 6=完成
+    int stage = 0;       // 0=CR 1=CONNECT 2=VMD-GNL 3=域GNL(翻页) 4=Read(ST)
+                         // 5=Read(MX) 6=跨IED-GNL 7=跨IED-Read 8=完成
     int stepFail = 0;
 
     auto processFrames = [&]() -> bool {
@@ -506,11 +507,60 @@ int main(int argc, char *argv[])
                     readRespMx = payload;
                     stage = 6;
                     logToFile("OK: MMS Read(MX) 成功（确认响应含 Read-Response A4）");
-                    return false;
+                    // 跨 IED 隔离：请求其它 IED（CMB0001B）的域，应返回空列表
+                    const QByteArray gnl = buildSessionData(buildCoppData(
+                        buildGetNameListDom(QByteArray("CMB0001BLD0"), 5)));
+                    logToFile("TX GetNameList(跨IED域): " + gnl.toHex(' '));
+                    sock.write(tpktData(gnl));
+                    return true;
                 }
                 logToFile("FAIL: MMS Read(MX) 响应异常（confirmed-ErrorPDU 或 reject）: "
                           + payload.toHex(' '));
                 stepFail = 6;
+                return false;
+            }
+            if (stage == 6) {
+                // 跨 IED GetNameList 必须为空（不允许枚举其它 IED 的变量）
+                if (payload.contains(QByteArray::fromHex("a1"))) {
+                    const QStringList cross = extractNames(payload);
+                    if (!cross.isEmpty()) {
+                        logToFile("FAIL: 跨 IED GetNameList 泄露变量: " + cross.join(","));
+                        stepFail = 7;
+                        return false;
+                    }
+                    logToFile("OK: 跨 IED GetNameList 返回空（隔离生效）");
+                    stage = 7;
+                    // 跨 IED Read：读其它 IED 域内的 stVal，应返回错误而非数据
+                    const QByteArray rd = buildSessionData(buildCoppData(
+                        buildRead(QByteArray("CMB0001BLD0"),
+                                  QByteArray("LLN0$ST$Mod$stVal"), 6)));
+                    logToFile("TX Read(跨IED): " + rd.toHex(' '));
+                    sock.write(tpktData(rd));
+                    return true;
+                }
+                logToFile("FAIL: 跨 IED GetNameList 响应异常: " + payload.toHex(' '));
+                stepFail = 7;
+                return false;
+            }
+            if (stage == 7) {
+                // 跨 IED Read 必须返回 access-failure：
+                // Read-Response(A4) 内 access-result 为 [0] failure（80 01 0a = object-nonexistent），
+                // 而不是成功数据标签（85/87/...）。
+                if (payload.contains(QByteArray::fromHex("a1"))
+                    && payload.contains(QByteArray::fromHex("a4"))) {
+                    if (payload.contains(QByteArray::fromHex("80 01 0a"))) {
+                        logToFile("OK: 跨 IED Read 被拒（object-nonexistent）: "
+                                  + payload.toHex(' '));
+                        stage = 8;
+                        return false;
+                    }
+                    logToFile("FAIL: 跨 IED Read 返回了非预期的访问结果: "
+                              + payload.toHex(' '));
+                    stepFail = 7;
+                    return false;
+                }
+                logToFile("FAIL: 跨 IED Read 响应异常: " + payload.toHex(' '));
+                stepFail = 7;
                 return false;
             }
         }
@@ -525,16 +575,16 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&sock, &QTcpSocket::readyRead, &sock, [&]() {
         rx += sock.readAll();
-        if (!processFrames() || stage == 6)
-            app.exit(stepFail ? stepFail : (stage == 6 ? 0 : 1));
+        if (!processFrames() || stage == 8)
+            app.exit(stepFail ? stepFail : (stage == 8 ? 0 : 1));
     });
     QObject::connect(&sock, &QTcpSocket::disconnected, &sock, [&]() {
-        if (stage != 6)
+        if (stage != 8)
             app.exit(1);
     });
     QObject::connect(&sock, &QTcpSocket::errorOccurred, &sock,
                      [&](QAbstractSocket::SocketError) {
-        if (stage != 6)
+        if (stage != 8)
             app.exit(1);
     });
 
@@ -543,7 +593,7 @@ int main(int argc, char *argv[])
     QTimer timer;
     timer.setSingleShot(true);
     QObject::connect(&timer, &QTimer::timeout, &app, [&]() {
-        if (stage == 6) {
+        if (stage == 8) {
             app.exit(0);
         } else {
             logToFile(QString("FAIL: 超时，当前阶段=%1").arg(stage));

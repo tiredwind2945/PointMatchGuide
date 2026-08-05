@@ -86,53 +86,6 @@ bool P61850Handler::LoadSCD(const QString &file,QStringList lstFilter)
     QDomElement escl = doc.documentElement();
 
 
-    // 4. 遍历找到Communication -> SubNetwork -> ConnectedAP节点
-    // 先找Communication节点
-    QMap<QString,QString> iedAp;
-    QDomNode communicationNode = escl.firstChildElement("Communication");
-    while (!communicationNode.isNull())
-    {
-        // 找Communication下的SubNetwork节点
-        QDomNode subNetworkNode = communicationNode.firstChildElement("SubNetwork");
-        while (!subNetworkNode.isNull())
-        {
-            // 遍历SubNetwork下所有的ConnectedAP节点
-            QDomNode connectedAPNode = subNetworkNode.firstChildElement("ConnectedAP");
-            while (!connectedAPNode.isNull())
-            {
-                DEBUG_MARK_POS;
-                QDomElement connectedAPElement = connectedAPNode.toElement();
-                if (!connectedAPElement.isNull())
-                {
-                    // 提取iedName和apName属性
-                    QString iedName = connectedAPElement.attribute("iedName");
-                    QString apName = connectedAPElement.attribute("apName");
-
-                    if (!iedName.isEmpty() && !apName.isEmpty())
-                    {
-                        DEBUG_PARA1(iedName+":"+apName);
-                        iedAp.insert(iedName, apName);
-                    }
-                    else
-                    {
-                        qDebug() << "ConnectedAP missing iedName/apName attribute:"
-                                 << "iedName=" << iedName << ", apName=" << apName;
-                    }
-                }
-
-                // 下一个ConnectedAP节点
-                connectedAPNode = connectedAPNode.nextSiblingElement("ConnectedAP");
-            }
-
-            // 下一个SubNetwork节点
-            subNetworkNode = subNetworkNode.nextSiblingElement("SubNetwork");
-        }
-
-        // 下一个Communication节点（防止多个Communication节点）
-        communicationNode = communicationNode.nextSiblingElement("Communication");
-    }
-
-
     int k=1;
     int cnt = escl.elementsByTagName("IED").count();
     for(QDomElement eied = escl.firstChildElement("IED");
@@ -140,18 +93,8 @@ bool P61850Handler::LoadSCD(const QString &file,QStringList lstFilter)
         eied = eied.nextSiblingElement("IED"))
         {
             auto iedName = eied.toElement().attribute("name");
-            if(lstFilter.isEmpty())
-            {
-                if(iedAp.contains(iedName))
-                {
-                    if(iedAp[iedName]!="S1")
-                    {
-                        DEBUG_MARK_POS;
-                        qDebug()<<"not a bay device skip "<<iedName;
-                        continue;
-                    }
-                }
-            }else  if(!lstFilter.contains(iedName))
+            // 无显式过滤时加载全部 IED；指定过滤列表时仅加载列表内的 IED。
+            if (!lstFilter.isEmpty() && !lstFilter.contains(iedName))
             {
                 DEBUG_MARK_POS;
                 qDebug()<<"not filtered device skip "<<iedName;

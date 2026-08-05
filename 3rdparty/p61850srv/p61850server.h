@@ -7,6 +7,7 @@
 #include "p61850srv_export.h"
 #include "../tool/tooldef.h"
 class P61850Handler;
+class P6LD;
 enum AddCause
 {
     AddCause_Unknown=0,
@@ -86,6 +87,8 @@ public:
     virtual void* BindServer(quint32 remoteip, quint32 localip);
     virtual void SetCurrentServer(void *server);
     virtual bool InCurrentServer(const QString& iedName);
+    /// 按当前关联 IED 校验域归属：跨 IED 的域返回空，防止客户端越权枚举/读取
+    P6LD *ldForCurrentServer(const QString &ldName);
 
     QVariantMap QueryLog(const QVariantMap &q);
 

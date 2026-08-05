@@ -20,6 +20,37 @@
 #include "qthread.h"
 
 int u_mvl_abort_connect(void* server);
+namespace {
+// 解析 MMS 客户端请求的文件/目录路径为 dat 根目录内的相对路径；
+// 拒绝绝对路径与 .. 越界，防止文件服务穿越读写任意文件。
+QString safeDatRelPath(const QString &name)
+{
+    QString rel = name;
+    while (rel.startsWith(QLatin1Char('/')))
+        rel.remove(0, 1);
+    if (rel.isEmpty())
+        rel = QStringLiteral(".");
+    const QString datDir = MMSServer::getPathByRootDir("dat");
+    if (datDir.isEmpty())
+        return QString();
+    const QString cleaned = QDir::cleanPath(rel);
+    if (QFileInfo(cleaned).isAbsolute())
+        return QString();
+    const QDir root(datDir);
+    const QString abs = QDir::cleanPath(root.filePath(cleaned));
+    const QString rootAbs = QDir::cleanPath(datDir);
+    const QString prefix = rootAbs + QLatin1Char('/');
+#ifdef Q_OS_WIN
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    const Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    if (abs == rootAbs || abs.startsWith(prefix, cs))
+        return cleaned;
+    return QString();
+}
+} // namespace
+
 P61850Server::P61850Server(MMSHandler* pHandler,QObject *parent) : MMSServer(pHandler,parent)
 {
     qDebug()<<"(QThread::currentThreadId())=" << (QThread::currentThreadId());
@@ -400,12 +431,28 @@ void P61850Server::ControlOperResult(MMSData *data, int result, bool finish, Add
 
 MMSData* P61850Server::FindData(const QString& ldName,const QString& refName)
 {
-    P6LD* ld = m_p61850Handler->m_mapLD.value(ldName,0);
+    P6LD* ld = ldForCurrentServer(ldName);
     if(!ld){
-        qWarning()<<"no LD";
+        qWarning()<<"no LD or cross-IED:"<<ldName;
         return 0;
     }
     return qobject_cast<P6Data*>(ld->FindChild(refName));
+}
+
+P6LD* P61850Server::ldForCurrentServer(const QString &ldName)
+{
+    P6LD* ld = m_p61850Handler->m_mapLD.value(ldName, nullptr);
+    if (!ld)
+        return nullptr;
+    // 无客户端上下文（模型加载等内部路径）不拦截；
+    // 有当前关联 IED 时，仅允许访问属于该 IED 的域。
+    P6IED* cur = m_p61850Handler->m_ied;
+    if (!cur)
+        return ld;
+    P6IED* owner = qobject_cast<P6IED*>(ld->GetParent("P6IED"));
+    if (owner && owner != cur)
+        return nullptr;
+    return ld;
 }
 
 bool P61850Server::UpdateValue(MMSData *data, QVariant& value)
@@ -491,17 +538,16 @@ QVariantMap P61850Server::QueryLog(const QVariantMap &q)
 
 bool P61850Server::MMSDeleteFile(const QString& name)
 {
-    
-    //QString adir=QString("%1/dat/").arg(QString::fromLocal8Bit(qgetenv(PLATFORM_ROOT)));
-    QString adir = MMSServer::getPathByRootDir("dat/");
-	qDebug() << "adir "<< adir;
-    QDir d(adir);
-    QString aname=name;
-    while(aname.startsWith("/")){
-        aname.remove(0,1);
-    }
-	qDebug() << "Delete aname" << aname;
-    return d.remove(aname);
+    // 删除仅允许落在 dat 根目录内，拒绝绝对路径与 .. 越界。
+    const QString datDir = MMSServer::getPathByRootDir("dat");
+    if (datDir.isEmpty())
+        return false;
+    const QString cleaned = safeDatRelPath(name);
+    if (cleaned.isEmpty() || cleaned == QStringLiteral("."))
+        return false;
+    const QString abs = QDir::cleanPath(QDir(datDir).filePath(cleaned));
+    qDebug() << "Delete file:" << abs;
+    return QDir(datDir).remove(cleaned);
 }
 
 static void _process_file_dir(QVariantList & list,QDir d,const QString& prefix)
@@ -554,13 +600,14 @@ static void _process_file_dir(QVariantList & list,QDir d,const QString& prefix)
 
 QVariantList P61850Server::Dir(const QString dir, const QString &after, bool &more)
 {
-     //QString adir=QString("%1/dat").arg(QString::fromLocal8Bit(qgetenv(PLATFORM_ROOT)));
-     QString adir = MMSServer::getPathByRootDir("dat");
-
-    if(!dir.startsWith("/")){
-        adir+="/";
-    }
-    adir+=dir;
+    // 目录列举同样限制在 dat 根目录内
+    const QString datDir = MMSServer::getPathByRootDir("dat");
+    if (datDir.isEmpty())
+        return QVariantList();
+    const QString cleaned = safeDatRelPath(dir);
+    if (cleaned.isEmpty())
+        return QVariantList();
+    QString adir = datDir + "/" + cleaned;
     qDebug()<<"Get ---Dir"<<adir;
     QDir d(adir);
     QVariantList list;
@@ -618,7 +665,7 @@ void* P61850Server::BindServer(quint32 remoteip, quint32 localip)
 
 MMSDataSet* P61850Server::FindDataSet(const QString &ldName, const QString &refName)
 {
-    P6LD* ld = m_p61850Handler->m_mapLD.value(ldName,0);
+    P6LD* ld = ldForCurrentServer(ldName);
     if(!ld){
         return 0;
     }
@@ -630,7 +677,7 @@ QStringList P61850Server::GetNameList(const QString &ldName, int max, bool &more
     more=false;
     QStringList sl;
 
-    P6LD* ld = m_p61850Handler->m_mapLD.value(ldName,0);
+    P6LD* ld = ldForCurrentServer(ldName);
     if(!ld){
         return sl;
     }
@@ -644,7 +691,7 @@ QStringList P61850Server::GetDSNameList(const QString &ldName, int max, bool &mo
     more=false;
     QStringList sl;
 
-    P6LD* ld = m_p61850Handler->m_mapLD.value(ldName,0);
+    P6LD* ld = ldForCurrentServer(ldName);
     if(!ld){
         return sl;
     }

@@ -108,6 +108,35 @@ static MVL_VAR_PROC g_va_proc =/*此全局变量成员为7个函数指针*/
         NULL,			/* post_info		*/
         };
 
+// 将 MMS 客户端请求的文件路径解析为 dat 根目录内的相对路径：
+// 去掉前导 '/'、拒绝绝对路径与 .. 越界，防止文件服务穿越读写任意文件。
+static QString safeDatRel(const QString &name)
+{
+    QString rel = name;
+    while (rel.startsWith(QLatin1Char('/')))
+        rel.remove(0, 1);
+    if (rel.isEmpty())
+        rel = QStringLiteral(".");
+    const QString datDir = MMSServer::getPathByRootDir("dat");
+    if (datDir.isEmpty())
+        return QString();
+    const QString cleaned = QDir::cleanPath(rel);
+    if (QFileInfo(cleaned).isAbsolute())
+        return QString();
+    const QDir root(datDir);
+    const QString abs = QDir::cleanPath(root.filePath(cleaned));
+    const QString rootAbs = QDir::cleanPath(datDir);
+    const QString prefix = rootAbs + QLatin1Char('/');
+#ifdef Q_OS_WIN
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+    const Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+    if (abs == rootAbs || abs.startsWith(prefix, cs))
+        return cleaned;
+    return QString();
+}
+
 static MVL_VAR_ASSOC* CreateVA(MMSData* data)
 {
     if(data){
@@ -461,13 +490,15 @@ ST_VOID u_mvl_fopen_ind (MVL_IND_PEND *ind_ctrl)
     FOPEN_RESP_INFO resp_info;
 
     QString strReqFile = QString::fromUtf8(ind_ctrl->u.fopen.filename);
-    QString strFile    = MMSServer::getPathByRootDir("dat");
-    if(!strReqFile.startsWith("/")) 
-    {
-        strFile+="/";
+    const QString relFile = safeDatRel(strReqFile);
+    if (relFile.isEmpty()) {
+        qWarning() << "FileOpen rejected (outside dat):" << strReqFile;
+        _mplas_err_resp (ind_ctrl, 11, 6);	/* File-access denied	*/
+        return;
     }
-
-    strFile+=strReqFile;
+    QString strFile = MMSServer::getPathByRootDir("dat");
+    strFile += "/";
+    strFile += relFile;
     QFileInfo fi(strFile);
     if(!fi.exists())
     {
@@ -599,7 +630,17 @@ ST_VOID u_mvl_fdelete_ind (MVL_IND_PEND *ind_ctrl)
 ST_VOID u_mvl_frename_ind (MVL_IND_PEND *ind_ctrl)
 {
     MVLAS_FRENAME_CTRL *frename_ctrl = &ind_ctrl->u.frename;
-    if (rename (frename_ctrl->curfilename, frename_ctrl->newfilename)) {
+    const QString curRel = safeDatRel(QString::fromUtf8(frename_ctrl->curfilename));
+    const QString newRel = safeDatRel(QString::fromUtf8(frename_ctrl->newfilename));
+    if (curRel.isEmpty() || newRel.isEmpty()) {
+        fprintf (stderr, "Error Number (%x): ", errno);
+        _mplas_err_resp (ind_ctrl, 11, 0);
+        return;
+    }
+    const QString datDir = MMSServer::getPathByRootDir("dat");
+    const QString curPath = datDir + "/" + curRel;
+    const QString newPath = datDir + "/" + newRel;
+    if (!QFile::rename(curPath, newPath)) {
         fprintf (stderr, "Error Number (%x): ", errno);
         _mplas_err_resp (ind_ctrl, 11, 0);
     }
@@ -609,19 +650,20 @@ ST_VOID u_mvl_frename_ind (MVL_IND_PEND *ind_ctrl)
 /*得到文件回调函数*/
 ST_VOID u_mvl_obtfile_ind (MVL_IND_PEND *ind_ctrl)
 {
-    QString strDir = MMSServer::getPathByRootDir("dat");
-    QDir d(strDir);
     QString dest=QString::fromUtf8(ind_ctrl->u.obtfile.destfilename);
-    while(dest.startsWith("/")){
-        dest.remove(0,1);
-    }
-    QByteArray path=d.absoluteFilePath(dest).toLocal8Bit();
-    qDebug()<<"file put path:"<<path;
-    if(path.length()>MAX_FILE_NAME){
+    const QString relDest = safeDatRel(dest);
+    if (relDest.isEmpty()) {
         _mplas_err_resp (ind_ctrl, 11, 0);
         return;
     }
-    strncpy(ind_ctrl->u.obtfile.destfilename,path.data(),MAX_FILE_NAME+1);
+    const QString path = MMSServer::getPathByRootDir("dat") + "/" + relDest;
+    const QByteArray pathBytes = path.toLocal8Bit();
+    qDebug()<<"file put path:"<<path;
+    if(pathBytes.length()>MAX_FILE_NAME){
+        _mplas_err_resp (ind_ctrl, 11, 0);
+        return;
+    }
+    strncpy(ind_ctrl->u.obtfile.destfilename,pathBytes.data(),MAX_FILE_NAME+1);
     mvlas_obtfile_resp (ind_ctrl);      /* indicate state machine starting */
 }
 
