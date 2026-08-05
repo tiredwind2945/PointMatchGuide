@@ -4,7 +4,6 @@
         <file>resources/appicon.svg</file>
         <file>resources/stategrid_h1_green.svg</file>
         <file>resources/stategrid_h1_white.svg</file>
-        <file>resources/network_topology_104.svg</file>
         <file>dict/device.dict</file>
         <file>dict/state.dict</file>
         <file>dict/phase.dict</file>

@@ -2,14 +2,20 @@
 #include <QtGlobal>
 
 // Type Identification
-constexpr quint8 M_SP_NA_1 = 1;    // 单点遥信
-constexpr quint8 M_SP_TB_1 = 3;    // 单点遥信（带时标 CP56Time2a）
-constexpr quint8 M_ME_NA_1 = 9;    // 归一化遥测
+// 说明：13 在本工具与南瑞系装置的现场约定中用作“不带时标的短浮点遥测”
+//      （与标准 IEC 60870-5-101 中 13=M_ME_NE_1“带时标”不同，现场已互通）；
+//      严格标准类型 12/34/35/36 一并按标准定义提供解析支持。
+constexpr quint8 M_SP_NA_1 = 1;    // 单点遥信（无时标）
+constexpr quint8 M_DP_NA_1 = 3;    // 双点遥信（断路器/刀闸位置，无时标）
+constexpr quint8 M_ME_NA_1 = 9;    // 归一化遥测（无品质，NVA=2 字节）
 constexpr quint8 M_ME_NB_1 = 10;   // 归一化遥测（带品质）
-constexpr quint8 M_ME_NC_1 = 13;   // 短浮点遥测（发送保持原值，现场已互通）
-constexpr quint8 M_ME_TD_1 = 12;   // 归一化遥测（带时标）
-constexpr quint8 M_ME_TE_1 = 13;   // 短浮点遥测（带时标，标准定义，与发送类型同号）
-constexpr quint8 M_ME_TF_1 = 14;   // 短浮点遥测（带时标+品质）
+constexpr quint8 M_ME_ND_1 = 12;   // 短浮点遥测（带品质，标准定义）
+constexpr quint8 M_ME_NC_1 = 13;   // 短浮点遥测（现场互通约定，float+QDS）
+constexpr quint8 M_SP_TB_1 = 30;   // 单点遥信（带时标 CP56Time2a）
+constexpr quint8 M_DP_TB_1 = 31;   // 双点遥信（带时标 CP56Time2a）
+constexpr quint8 M_ME_TD_1 = 34;   // 归一化遥测（带时标 CP56Time2a）
+constexpr quint8 M_ME_TE_1 = 35;   // 标度化遥测（带时标 CP56Time2a）
+constexpr quint8 M_ME_TF_1 = 36;   // 短浮点遥测（带时标 CP56Time2a）
 constexpr quint8 C_SC_NA_1 = 45;   // 单点遥控
 constexpr quint8 C_SE_NC_1 = 50;   // 短浮点设定命令（遥调）
 constexpr quint8 C_IC_NA_1 = 100;  // 总召

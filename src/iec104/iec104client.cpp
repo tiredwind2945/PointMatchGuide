@@ -68,15 +68,15 @@ void Iec104Client::reconnect()
 }
 
 // ================= 104 操作命令 =================
-void Iec104Client::sendGeneralInterrogation(quint8 asdu)
+void Iec104Client::sendGeneralInterrogation()
 {
     QByteArray a;
     a.append(char(C_IC_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_ACT));             // COT: 激活
     a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(asdu));                // 公共地址低
-    a.append(char(0));                   // 公共地址高
+    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
+    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(0));                   // IOA 低
     a.append(char(0));                   // IOA 中
     a.append(char(0));                   // IOA 高
@@ -88,15 +88,15 @@ void Iec104Client::sendGeneralInterrogation(quint8 asdu)
     emit eventOccurred("发送总召");
 }
 
-void Iec104Client::sendClockSync(quint8 asdu)
+void Iec104Client::sendClockSync()
 {
     QByteArray a;
     a.append(char(C_CS_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_ACT));             // COT
     a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(asdu));                // 公共地址低
-    a.append(char(0));                   // 公共地址高
+    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
+    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(0));                   // IOA = 0
     a.append(char(0));
     a.append(char(0));
@@ -133,18 +133,18 @@ void Iec104Client::sendLinkReset()
 }
 
 // ================= 遥信遥测 =================
-void Iec104Client::sendYX(quint16 ioa, bool on, quint8 asdu)
+void Iec104Client::sendYX(quint32 ioa, bool on)
 {
     QByteArray a;
     a.append(char(M_SP_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_SPONT));           // COT: 自发
     a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(asdu));                // 公共地址低
-    a.append(char(0));                   // 公共地址高
+    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
+    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
-    a.append(char(0));
+    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
     a.append(char(on ? 1 : 0));          // SPI
     a.append(char(0));                   // QDS: 品质描述符
 
@@ -152,18 +152,18 @@ void Iec104Client::sendYX(quint16 ioa, bool on, quint8 asdu)
     emit eventOccurred(QString("发送遥信 IOA=%1 值=%2").arg(ioa).arg(on ? "合" : "分"));
 }
 
-void Iec104Client::sendYC(quint16 ioa, float value, quint8 asdu)
+void Iec104Client::sendYC(quint32 ioa, float value)
 {
     QByteArray a;
     a.append(char(M_ME_NC_1));           // TI: 短浮点遥测
     a.append(char(1));                   // VSQ
     a.append(char(COT_SPONT));           // COT: 自发
     a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(asdu));                // 公共地址低
-    a.append(char(0));                   // 公共地址高
+    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
+    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
-    a.append(char(0));
+    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
 
     // IEEE 754 32-bit float (小端序)
     quint32 raw;
@@ -179,43 +179,43 @@ void Iec104Client::sendYC(quint16 ioa, float value, quint8 asdu)
 }
 
 // ================= 遥控（预留）==================
-void Iec104Client::sendRemoteSelect(quint16 ioa, bool close, quint8 asdu)
+void Iec104Client::sendRemoteSelect(quint32 ioa, bool close)
 {
     QByteArray a;
     a.append(char(C_SC_NA_1));
     a.append(char(1));
     a.append(char(COT_ACT));
     a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(asdu));                // 公共地址低
-    a.append(char(0));                   // 公共地址高
+    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
+    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
-    a.append(char(0));
+    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
     // SCO: DCS(bit4-5: 1=分 2=合) | S/E(bit0: 1=选择)
     a.append(char(((close ? 2 : 1) << 4) | 0x01));
     sendIFrame(a);
     emit eventOccurred(QString("发送遥控选择 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
 }
 
-void Iec104Client::sendRemoteExecute(quint16 ioa, bool close, quint8 asdu)
+void Iec104Client::sendRemoteExecute(quint32 ioa, bool close)
 {
     QByteArray a;
     a.append(char(C_SC_NA_1));
     a.append(char(1));
     a.append(char(COT_ACT));
     a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(asdu));                // 公共地址低
-    a.append(char(0));                   // 公共地址高
+    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
+    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
-    a.append(char(0));
+    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
     // SCO: DCS(bit4-5: 1=分 2=合) | S/E(bit0: 0=执行)
     a.append(char(((close ? 2 : 1) << 4) | 0x00));
     sendIFrame(a);
     emit eventOccurred(QString("发送遥控执行 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
 }
 
-void Iec104Client::sendRemoteCancel(quint16 ioa, quint8 asdu)
+void Iec104Client::sendRemoteCancel(quint32 ioa)
 {
     // 遥控取消：COT=8(撤销) + C_SC_NA_1，SCO 的 DCS=0、S/E=0
     QByteArray a;
@@ -223,29 +223,29 @@ void Iec104Client::sendRemoteCancel(quint16 ioa, quint8 asdu)
     a.append(char(1));
     a.append(char(COT_DEACT));           // COT: 撤销
     a.append(char(0));                   // COT 高字节
-    a.append(char(asdu));                // 公共地址低
-    a.append(char(0));                   // 公共地址高
+    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
+    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
-    a.append(char(0));
+    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
     a.append(char(0x00));                // SCO: DCS=0(无), S/E=0
     sendIFrame(a);
     emit eventOccurred(QString("发送遥控取消 IOA=%1").arg(ioa));
 }
 
 // ================= 遥调 =================
-void Iec104Client::sendSetpointCommand(quint16 ioa, float value, bool select, quint8 asdu)
+void Iec104Client::sendSetpointCommand(quint32 ioa, float value, bool select)
 {
     QByteArray a;
     a.append(char(C_SE_NC_1));           // TI: 短浮点设定命令
     a.append(char(1));                   // VSQ
     a.append(char(COT_ACT));             // COT: 激活
     a.append(char(0));                   // COT 高字节（PN/测试位=0）
-    a.append(char(asdu));                // 公共地址低
-    a.append(char(0));                   // 公共地址高
+    a.append(char(m_asduAddr & 0xFF));   // 公共地址低
+    a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(ioa & 0xFF));
     a.append(char((ioa >> 8) & 0xFF));
-    a.append(char(0));
+    a.append(char((ioa >> 16) & 0xFF));  // IOA 高字节（24 位）
     // SEP: bit0 = S/E（1=选择/预置，0=执行），bit1-7 = 限定符(0)
     a.append(char(select ? 0x01 : 0x00));
 
@@ -471,14 +471,24 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
 
     quint8 type  = static_cast<quint8>(asdu.at(0));
     quint8 vsq   = static_cast<quint8>(asdu.at(1));
-    quint8 cot   = static_cast<quint8>(asdu.at(2)) & 0x3F;
-    quint8 asduAddr = static_cast<quint8>(asdu.at(4));
+    quint8 cot   = static_cast<quint8>(asdu.at(2));
+    // 公共地址为两字节（ASDU 头固定 6 字节：TI+VSQ+COT(2)+CA(2)）
+    const quint16 asduAddr = static_cast<quint16>(static_cast<quint8>(asdu.at(4)))
+                           | (static_cast<quint16>(static_cast<quint8>(asdu.at(5))) << 8);
 
-    Q_UNUSED(asduAddr);
+    // 公共地址校验：与配置不一致的 ASDU 直接丢弃，避免误收其它子站数据
+    if (asduAddr != m_asduAddr) {
+        emit eventOccurred(QString("丢弃公共地址不匹配的 ASDU：期望 %1，实际 %2（TI=%3）")
+                               .arg(m_asduAddr).arg(asduAddr).arg(type));
+        return;
+    }
+
+    const quint8 cotBase   = cot & 0x3F;          // COT 低 6 位
+    const bool cotNegative = (cot & 0x40) != 0;   // P/N 位：1=否定确认
 
     int objCount  = vsq & 0x7F;        // 低 7 位：对象数量
     bool seqMode  = (vsq & 0x80) != 0; // 最高位：SQ（连续/单个）
-    int dataPos   = 6;                 // 数据起始位置（跳过 TI+VSQ+COT(2)+CA(2)，标准 ASDU 头为 6 字节）
+    int dataPos   = 6;                 // 数据起始位置（跳过 TI+VSQ+COT(2)+CA(2)）
 
     // IOA 读取辅助：3 字节（24位），返回 quint32
     auto readIoa = [&]() -> quint32 {
@@ -489,21 +499,34 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         return v;
     };
 
-    if (type == M_SP_NA_1 || type == M_SP_TB_1) {
-        // 单点遥信: IOA(3) + SPI(1) + QDS(1) [+ CP56Time2a(7)]
-        const bool hasTs = (type == M_SP_TB_1);
+    // 单点/双点遥信（可带时标 CP56Time2a）
+    const bool isYx     = (type == M_SP_NA_1 || type == M_SP_TB_1
+                        || type == M_DP_NA_1 || type == M_DP_TB_1);
+    const bool isDouble = (type == M_DP_NA_1 || type == M_DP_TB_1);
+    const bool hasTs    = (type == M_SP_TB_1 || type == M_DP_TB_1);
+    if (isYx) {
+        // 对象结构：SPI/DPI(1) + QDS(1) [+ CP56Time2a(7)]
+        const int objBytes = hasTs ? 9 : 2;
         if (objCount <= 0) objCount = 1;
         quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
-            const int needBytes = (i == 0 || !seqMode) ? (hasTs ? 11 : 5) : (hasTs ? 8 : 2);
+            const int needBytes = (i == 0 || !seqMode) ? (objBytes + 3) : objBytes;
             if (dataPos + needBytes > asdu.size()) break;
 
             if (!seqMode || i == 0)
                 baseIoa = readIoa();
 
-            bool value = static_cast<quint8>(asdu.at(dataPos)) & 0x01;
-            quint8 quality = static_cast<quint8>(asdu.at(dataPos + 1));
+            const quint8 info = static_cast<quint8>(asdu.at(dataPos));
+            const quint8 quality = static_cast<quint8>(asdu.at(dataPos + 1));
             dataPos += 2;
+
+            bool value;
+            if (isDouble) {
+                // 双点：0=不确定 1=分(断开) 2=合(闭合) 3=中间状态
+                value = ((info & 0x03) == 2);
+            } else {
+                value = (info & 0x01) != 0;
+            }
 
             QDateTime ts;
             if (hasTs && dataPos + 7 <= asdu.size()) {
@@ -514,18 +537,30 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             const quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
             emit yxDataReceived(ioaSeq, value, quality, ts);
         }
-    } else if (type == M_ME_NA_1 || type == M_ME_NB_1 || type == M_ME_NC_1
-               || type == M_ME_TD_1 || type == M_ME_TE_1 || type == M_ME_TF_1) {
-        // 遥测族：归一化 NVA(2)/短浮点 float(4) + QDS(1) [+ CP56Time2a(7)]
-        const bool isFloat = (type == M_ME_NC_1 || type == M_ME_TE_1 || type == M_ME_TF_1);
-        const bool hasTs   = (type == M_ME_TD_1 || type == M_ME_TE_1 || type == M_ME_TF_1);
+    } else if (type == M_ME_NA_1 || type == M_ME_NB_1 || type == M_ME_ND_1
+               || type == M_ME_NC_1 || type == M_ME_TD_1 || type == M_ME_TE_1
+               || type == M_ME_TF_1) {
+        // 遥测族：各类型“值+品质”字节数与数值格式
+        int valueBytes = 3;                       // 默认归一化+QDS
+        bool isFloat   = false;
+        if (type == M_ME_NA_1) {
+            valueBytes = 2;                       // 归一化无品质：NVA(2)
+        } else if (type == M_ME_NB_1) {
+            valueBytes = 3;                       // 归一化带品质：NVA(2)+QDS(1)
+        } else if (type == M_ME_ND_1 || type == M_ME_NC_1 || type == M_ME_TF_1) {
+            valueBytes = 5;                       // 短浮点：R32(4)+QDS(1)
+            isFloat    = true;
+        } else {
+            valueBytes = 3;                       // M_ME_TD_1/TE_1：NVA(2)+QDS(1)
+        }
+        const bool tsFlag = (type == M_ME_TD_1 || type == M_ME_TE_1 || type == M_ME_TF_1);
+
         if (objCount <= 0) objCount = 1;
         quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
-            const int valueBytes = isFloat ? 5 : 3;   // 值+品质
-            const int needBytes  = (i == 0 || !seqMode)
-                ? (valueBytes + 3 + (hasTs ? 7 : 0))
-                : (valueBytes + (hasTs ? 7 : 0));
+            const int needBytes = (i == 0 || !seqMode)
+                ? (valueBytes + 3 + (tsFlag ? 7 : 0))
+                : (valueBytes + (tsFlag ? 7 : 0));
             if (dataPos + needBytes > asdu.size()) break;
 
             if (!seqMode || i == 0)
@@ -544,11 +579,14 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
                     | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8));
                 value = static_cast<float>(nva) / 32767.0f;
             }
-            const quint8 quality = static_cast<quint8>(asdu.at(dataPos + (isFloat ? 4 : 2)));
+            // M_ME_NA_1 无品质字节，一律视为品质良好
+            const quint8 quality = (valueBytes == 2)
+                ? 0
+                : static_cast<quint8>(asdu.at(dataPos + valueBytes - 1));
             dataPos += valueBytes;
 
             QDateTime ts;
-            if (hasTs && dataPos + 7 <= asdu.size()) {
+            if (tsFlag && dataPos + 7 <= asdu.size()) {
                 ts = parseCp56Time2a(asdu, dataPos);
                 dataPos += 7;
             }
@@ -556,13 +594,19 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             const quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
             emit ycDataReceived(ioaSeq, value, quality, ts);
         }
-    } else if (type == C_IC_NA_1 && cot == COT_ACT_TERM) {
+    } else if (type == C_IC_NA_1 && cotBase == COT_ACT_TERM) {
         m_giTimer.stop();
         emit generalInterrogationComplete();
         emit eventOccurred("总召结束");
-    } else if (type == C_SC_NA_1 && cot == COT_ACT_CON) {
-        emit eventOccurred("收到遥控确认");
-    } else if (type == C_CS_NA_1 && cot == COT_ACT_CON) {
+    } else if ((type == C_SC_NA_1 || type == C_SE_NC_1) && cotBase == COT_ACT_CON) {
+        // 遥控/遥调激活确认：区分 P/N 位，否定确认不再被当作成功
+        const bool ok = !cotNegative;
+        if (type == C_SE_NC_1)
+            emit setpointConfirmReceived(C_SE_NC_1, ok);
+        emit eventOccurred(QString("%1收到%2确认")
+                               .arg(type == C_SE_NC_1 ? "遥调" : "遥控")
+                               .arg(ok ? "肯定" : "否定"));
+    } else if (type == C_CS_NA_1 && cotBase == COT_ACT_CON) {
         emit eventOccurred("收到时钟同步确认");
     }
 

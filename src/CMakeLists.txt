@@ -270,6 +270,22 @@ if(WIN32)
     target_link_libraries(pmg_61850_smoke PRIVATE ws2_32 winmm)
 endif()
 
+# ====================================================================
+# IEC 104 客户端冒烟测试（控制台程序，不依赖 GUI）
+# 覆盖 TI 表/ASDU 校验/遥控遥调确认 P/N 位/24 位 IOA 等缺陷回归
+# ====================================================================
+add_executable(pmg_104_smoke
+    test/iec104_smoke_test.cpp
+    iec104/iec104client.cpp
+    logging/logcategories.cpp
+)
+target_include_directories(pmg_104_smoke PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/iec104
+    ${PROJECT_SOURCE_DIR}/logging
+)
+target_link_libraries(pmg_104_smoke PRIVATE Qt5::Core Qt5::Network)
+
 # 配置完成后自动将 compile_commands.json 同步到源码目录（供 clangd 使用）
 if(WIN32)
     # Windows 不支持 create_symlink（需要管理员/开发者模式），且该文件要到

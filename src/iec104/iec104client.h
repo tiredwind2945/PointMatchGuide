@@ -21,22 +21,26 @@ public:
     void reconnect();
 
     // 104 操作命令
-    void sendGeneralInterrogation(quint8 asdu = 1);
-    void sendClockSync(quint8 asdu = 1);
+    void sendGeneralInterrogation();
+    void sendClockSync();
     void sendTestFrame();
     void sendLinkReset();
 
-    // 遥信遥测手动发送
-    void sendYX(quint16 ioa, bool on, quint8 asdu = 1);
-    void sendYC(quint16 ioa, float value, quint8 asdu = 1);
+    // 遥信遥测手动发送（IOA 为 24 位）
+    void sendYX(quint32 ioa, bool on);
+    void sendYC(quint32 ioa, float value);
 
     // 遥控（close=true 表示控合，false 表示控分）
-    void sendRemoteSelect(quint16 ioa, bool close = false, quint8 asdu = 1);
-    void sendRemoteExecute(quint16 ioa, bool close = false, quint8 asdu = 1);
-    void sendRemoteCancel(quint16 ioa, quint8 asdu = 1);
+    void sendRemoteSelect(quint32 ioa, bool close = false);
+    void sendRemoteExecute(quint32 ioa, bool close = false);
+    void sendRemoteCancel(quint32 ioa);
 
     // 遥调（短浮点设定命令，select=true 表示预置/选择，false 表示执行）
-    void sendSetpointCommand(quint16 ioa, float value, bool select, quint8 asdu = 1);
+    void sendSetpointCommand(quint32 ioa, float value, bool select);
+
+    /// 设置公共地址（ASDU，两字节）。发送与接收校验均使用该值，默认 1
+    void setAsduAddr(quint16 asdu) { m_asduAddr = asdu; }
+    quint16 asduAddr() const { return m_asduAddr; }
 
     // 状态查询
     ConnState state() const { return m_state; }
@@ -61,6 +65,9 @@ signals:
     // 总召流程
     void generalInterrogationStarted();
     void generalInterrogationComplete();
+
+    // 遥调确认（type 为确认的 TI，如 C_SE_NC_1；ok=false 表示 COT 带否定位 P/N=1）
+    void setpointConfirmReceived(quint8 type, bool ok);
 
     // 日志
     void eventOccurred(const QString &event);
@@ -121,6 +128,7 @@ private:
     QString m_remoteIp;
     int m_remotePort = 2404;
     QString m_lastError;
+    quint16 m_asduAddr = 1;        // 公共地址（ASDU），发送/接收校验共用
 
     // TCP 接收缓冲（处理粘包/拆包）
     QByteArray m_recvBuffer;

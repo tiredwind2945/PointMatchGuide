@@ -118,8 +118,8 @@ void Simu104Controller::init()
     connect(ui->btn_simu104_yt_exec, &QPushButton::clicked,
             this, &Simu104Controller::onYTExec);
 
-    // ===== 遥控/遥调 IOA 输入校验 =====
-    QIntValidator *ioaValidator = new QIntValidator(1, 65535, this);
+    // ===== 遥控/遥调 IOA 输入校验（104 为 24 位信息体地址，最大 16777215）=====
+    QIntValidator *ioaValidator = new QIntValidator(1, 16777215, this);
     ui->le_simu104_yk_ioa->setValidator(ioaValidator);
     ui->le_simu104_yt_ioa->setValidator(ioaValidator);
 
@@ -140,17 +140,17 @@ bool Simu104Controller::isClientConnected() const
 bool Simu104Controller::sendRemoteControl(int ioa, bool close)
 {
     if (!m_client || !m_client->isConnected()) return false;
-    m_client->sendRemoteSelect(static_cast<quint16>(ioa), close);
-    m_client->sendRemoteExecute(static_cast<quint16>(ioa), close);
+    m_client->sendRemoteSelect(static_cast<quint32>(ioa), close);
+    m_client->sendRemoteExecute(static_cast<quint32>(ioa), close);
     return true;
 }
 
 bool Simu104Controller::sendSetpoint(int ioa, double value)
 {
     if (!m_client || !m_client->isConnected()) return false;
-    m_client->sendSetpointCommand(static_cast<quint16>(ioa),
+    m_client->sendSetpointCommand(static_cast<quint32>(ioa),
                                   static_cast<float>(value), true);
-    m_client->sendSetpointCommand(static_cast<quint16>(ioa),
+    m_client->sendSetpointCommand(static_cast<quint32>(ioa),
                                   static_cast<float>(value), false);
     return true;
 }
@@ -220,6 +220,9 @@ void Simu104Controller::onConnect()
         return;
     }
 
+    // 下发公共地址（ASDU）：接收校验与发送均使用该值，默认 1
+    m_client->setAsduAddr(static_cast<quint16>(cfg.asdu));
+
     // 连接前预加载点表，避免总召数据找不到对应行而被丢弃
     if (projectId > 0 && m_model)
         m_model->loadFromDB(projectId);
@@ -286,8 +289,8 @@ void Simu104Controller::sendControl(bool preset, bool yt)
     QLineEdit *ioaLe = yt ? ui->le_simu104_yt_ioa : ui->le_simu104_yk_ioa;
     bool ok = false;
     int ioa = ioaLe->text().toInt(&ok);
-    if (!ok || ioa <= 0 || ioa > 65535) {
-        QMessageBox::warning(m_window, kind, QString("请输入有效的%1IOA（1-65535）").arg(kind));
+    if (!ok || ioa <= 0 || ioa > 16777215) {
+        QMessageBox::warning(m_window, kind, QString("请输入有效的%1IOA（1-16777215）").arg(kind));
         return;
     }
     const QString op = preset ? "预置" : "执行";
@@ -302,7 +305,7 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         }
         const float value = static_cast<float>(ui->sp_simu104_control_val->value());
         // 遥调：预置/执行 通过 SEP 的 S/E 位区分
-        m_client->sendSetpointCommand(static_cast<quint16>(ioa), value, preset);
+        m_client->sendSetpointCommand(static_cast<quint32>(ioa), value, preset);
         m_pendingYtIoa = preset ? ioa : -1;
         appendEvent(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
         sentDesc = QString("遥调值=%1").arg(value);
@@ -321,9 +324,9 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         // 控分/控合：读取单选按钮，未选定时默认控分
         const bool close = ui->rdo_simu104_control_close->isChecked();
         if (preset)
-            m_client->sendRemoteSelect(static_cast<quint16>(ioa), close);
+            m_client->sendRemoteSelect(static_cast<quint32>(ioa), close);
         else
-            m_client->sendRemoteExecute(static_cast<quint16>(ioa), close);
+            m_client->sendRemoteExecute(static_cast<quint32>(ioa), close);
         m_pendingYkIoa = preset ? ioa : -1;
         appendEvent(QString("%1%2 IOA=%3 %4").arg(kind).arg(op).arg(ioa).arg(close ? "控合" : "控分"));
         sentDesc = close ? "控合" : "控分";
