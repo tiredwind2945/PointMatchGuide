@@ -72,7 +72,7 @@ set(QT_VERSION_MAJOR 5)
 add_subdirectory(${QXLSX_SOURCE_DIR} ${CMAKE_BINARY_DIR}/qxlsx)
 
 # ====================================================================
-# IEC 61850 仿真内核（从公司通用 61850 模拟器 simu61850 移植）：
+# IEC 61850 仿真内核
 #   mmslite   —— SISCO MMSLite 协议栈（纯 C，静态库）
 #   mmssrv    —— MMS Server Qt 封装（原 IECmmssrv）
 #   p61850srv —— 61850 服务器核心：P6 模型/报告/遥控（原 IEC61850srv）

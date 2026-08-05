@@ -1,21 +1,229 @@
-// IEC 61850 移植内核冒烟测试（可独立运行，不依赖 GUI/数据库）
+// IEC 61850 移植内核冒烟测试（完整 OSI 握手 + MMS 服务，可独立运行）
 //
 // 用法：pmg_61850_smoke [SCD文件] [端口]
 //   默认端口 1102；SCD 可选（空则启动空服务）。
-//   启动后尝试 TCP 连接并发送最小 COTP CR（RFC1006），
-//   只要收到任何响应字节即认为协议栈传输层工作正常。
-//   退出码：0=通过 1=参数/超时 2=服务启动失败
+//
+// 验证链路（对齐 MMSLite lean 栈的完整 OSI 映射）：
+//   1) TCP + COTP CR → CC（RFC 1006 传输层）
+//   2) COSP 会话层 CONNECT(0D) → ACCEPT(0E)
+//   3) COPP 表示层 CP(31) → CPA(12)，内含 ACSE AARQ → AARE（含 MMS Initiate A9）
+//   4) MMS GetNameList（VMD 域列表）→ 确认响应，解析返回的域名称
+// 退出码：0=全部通过 1=传输/超时 2=服务启动失败 3=关联失败 4=GetNameList 失败
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QTcpSocket>
 #include <QTimer>
 #include <QtDebug>
 
 #include "iec61850/ported61850server.h"
+#include "p61850handler.h"
+
+namespace {
+
+// 落盘日志（部分环境下控制台输出不可见，结果以文件为准）
+void logToFile(const QString &msg)
+{
+    QFile f(QCoreApplication::applicationDirPath() + "/pmg_smoke.log");
+    if (f.open(QIODevice::Append | QIODevice::Text)) {
+        f.write(msg.toUtf8());
+        f.write("\n");
+    }
+}
+
+// ---- BER 工具 ----
+QByteArray berLen(int len)
+{
+    QByteArray out;
+    if (len <= 127) {
+        out.append(char(len));
+    } else if (len <= 0xFF) {
+        out.append(char(0x81));
+        out.append(char(len));
+    } else {
+        out.append(char(0x82));
+        out.append(char((len >> 8) & 0xFF));
+        out.append(char(len & 0xFF));
+    }
+    return out;
+}
+
+QByteArray tlv(quint8 tag, const QByteArray &content)
+{
+    QByteArray out;
+    out.append(char(tag));
+    out.append(berLen(content.size()));
+    out.append(content);
+    return out;
+}
+
+// COSP 长度编码：≤254 单字节，否则 0xFF + 2 字节
+QByteArray cospLen(int len)
+{
+    QByteArray out;
+    if (len <= 254) {
+        out.append(char(len));
+    } else {
+        out.append(char(0xFF));
+        out.append(char((len >> 8) & 0xFF));
+        out.append(char(len & 0xFF));
+    }
+    return out;
+}
+
+// TPKT + COTP DT 封装
+QByteArray tpktData(const QByteArray &payload)
+{
+    QByteArray cotp;
+    cotp.append(char(0x02));   // LI
+    cotp.append(char(0xF0));   // DT
+    cotp.append(char(0x80));   // EOT=1, TPDU-NR=0
+    cotp.append(payload);
+
+    QByteArray tpkt;
+    tpkt.append(char(0x03));
+    tpkt.append(char(0x00));
+    tpkt.append(char((4 + cotp.size()) >> 8));
+    tpkt.append(char((4 + cotp.size()) & 0xFF));
+    tpkt.append(cotp);
+    return tpkt;
+}
+
+// ---- 报文构造 ----
+
+// ACSE AARQ + MMS Initiate-RequestPDU
+QByteArray buildAarq()
+{
+    QByteArray mmsDetail;
+    mmsDetail.append(QByteArray::fromHex("80020001"));                  // [0] version=1 (16位)
+    mmsDetail.append(QByteArray::fromHex("8103050000"));                // [1] parameterCBB 11位
+    mmsDetail.append(QByteArray::fromHex("820c03ffffffffffffffffffffff")); // [2] servicesCBB 85位
+    const QByteArray initDetail = tlv(0xA4, mmsDetail);   // [4] 为构造标签（SEQUENCE）
+
+    QByteArray initBody;
+    // 注意：MMSLite 解码器不接受 localDetailCalling，首个字段就是 [0]
+    initBody.append(tlv(0x80, QByteArray::fromHex("00fa00")));  // [0] maxMmsPduSize=64000(原始INTEGER)
+    initBody.append(tlv(0x81, QByteArray::fromHex("05")));      // [1] maxServOutstandingCalling=5
+    initBody.append(tlv(0x82, QByteArray::fromHex("05")));      // [2] maxServOutstandingCalled=5
+    initBody.append(tlv(0x83, QByteArray::fromHex("05")));      // [3] nestingLevel=5
+    initBody.append(initDetail);                                // [4] mmsInitRequestDetail
+    // initiate-RequestPDU [8] IMPLICIT SEQUENCE：内容直接是字段，无 0x30 包装
+    const QByteArray mmsInitReq = tlv(0xA8, initBody);
+
+    // EXTERNAL { indirect-reference=3, single-ASN1-type A8 }
+    const QByteArray external = tlv(0x28,
+        QByteArray::fromHex("020103") + tlv(0xA0, mmsInitReq));
+
+    QByteArray aarqBody;
+    aarqBody.append(QByteArray::fromHex("80020780"));                     // [0] protocol-version BIT STRING v1
+    aarqBody.append(tlv(0xA1, QByteArray::fromHex("06052b0a030001")));    // [1] MMS 应用上下文 OID
+    aarqBody.append(tlv(0xA2, QByteArray::fromHex("06042b4e0f21")));      // [2] called-AP-title
+    aarqBody.append(tlv(0xA3, QByteArray::fromHex("020121")));            // [3] called-AE-qualifier(INTEGER 33)
+    aarqBody.append(tlv(0xA6, QByteArray::fromHex("06042b4e0f69")));      // [6] calling-AP-title
+    aarqBody.append(tlv(0xA7, QByteArray::fromHex("020169")));            // [7] calling-AE-qualifier(INTEGER 105)
+    aarqBody.append(tlv(0xBE, external));                                 // [30] user-information
+
+    // ACSE AARQ = [APPLICATION 0] IMPLICIT SEQUENCE：内容直接是各字段，无 0x30 包装
+    return tlv(0x60, aarqBody);
+}
+
+// COPP CP（表示层连接请求）：mode + 调用/被调 psel + 2 个上下文 + P-User-data(AARQ)
+QByteArray buildCp(const QByteArray &aarq)
+{
+    const QByteArray hcList = QByteArray::fromHex(
+        "300f020101060452010001300406025101"
+        "3010020103060528ca220201300406025101");
+
+    QByteArray userData;
+    userData.append(tlv(0x30,
+        QByteArray::fromHex("020101") + tlv(0xA0, aarq)));   // pci=1 在前，single-ASN1-type 在后
+
+    QByteArray inner;
+    inner.append(tlv(0x81, QByteArray::fromHex("00000001")));   // calling psel
+    inner.append(tlv(0x82, QByteArray::fromHex("00000001")));   // called psel
+    inner.append(tlv(0xA4, hcList));                            // p-context-def-list
+    inner.append(QByteArray::fromHex("88020600"));              // presentation-requirements
+    inner.append(tlv(0x61, userData));   // P-User-data [APPLICATION 1] = 0x61（非 0xA1）
+
+    QByteArray cp;
+    cp.append(QByteArray::fromHex("a003800101"));               // mode normal
+    cp.append(tlv(0xA2, inner));                                // enclosed SEQUENCE
+    return tlv(0x31, cp);                                       // SET
+}
+
+// COSP 会话层 CONNECT：固定块 + 被调 SSEL + 用户数据(CP)
+QByteArray buildSessionConnect(const QByteArray &cp)
+{
+    QByteArray fixed = QByteArray::fromHex("050613010016010214020002");
+    QByteArray spdu;
+    spdu.append(char(0x0D));                     // COSP_SI_CONNECT
+    spdu.append(cospLen(12 + 4 + 2 + cp.size()));  // fixed+ssel+udata头+数据
+    spdu.append(fixed);
+    // 注意：SSEL PI 码为十进制 51/52（0x33/0x34），不是十六进制 0x51/0x52
+    spdu.append(QByteArray::fromHex("34020001")); // called SSEL PI(52)=00 01
+    spdu.append(char(0xC1));                     // 用户数据 PGI
+    spdu.append(cospLen(cp.size()));
+    spdu.append(cp);
+    return spdu;
+}
+
+// 会话数据：GIVE-TOKEN + DT（对齐 cosp_enc_dt），内含 COPP P-User-data
+QByteArray buildSessionData(const QByteArray &coppData)
+{
+    QByteArray spdu;
+    spdu.append(QByteArray::fromHex("01000100"));
+    spdu.append(coppData);
+    return spdu;
+}
+
+// COPP P-User-data：A1 { 30 { A0 { MMS PDU }, 02 01 03 } }
+QByteArray buildCoppData(const QByteArray &mmsPdu)
+{
+    return tlv(0x61, tlv(0x30,
+        QByteArray::fromHex("020103") + tlv(0xA0, mmsPdu)));
+}
+
+// MMS GetNameList（VMD 域列表）
+QByteArray buildGetNameList(int invokeId)
+{
+    const QByteArray objClass = tlv(0xA0, tlv(0x80, QByteArray::fromHex("09")));  // domain=9
+    const QByteArray objScope = tlv(0xA1, tlv(0x80, QByteArray()));
+    const QByteArray service  = tlv(0xA1, objClass + objScope);
+    return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
+}
+
+// 提取 GetNameList 响应中的 VisibleString 名称
+QStringList extractNames(const QByteArray &payload)
+{
+    QStringList names;
+    for (int i = 0; i + 1 < payload.size(); ++i) {
+        if (quint8(payload.at(i)) != 0x1A)
+            continue;
+        int lenBytes = 0;
+        int strLen = 0;
+        const quint8 first = quint8(payload.at(i + 1));
+        if (first <= 127) {
+            lenBytes = 1;
+            strLen = first;
+        } else if ((first & 0x7F) == 1 && i + 2 < payload.size()) {
+            lenBytes = 2;
+            strLen = quint8(payload.at(i + 2));
+        } else {
+            continue;
+        }
+        if (strLen > 0 && i + 1 + lenBytes + strLen <= payload.size())
+            names << QString::fromUtf8(payload.mid(i + 1 + lenBytes, strLen));
+    }
+    return names;
+}
+
+} // namespace
 
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
+
+    QFile::remove(QCoreApplication::applicationDirPath() + "/pmg_smoke.log");
 
     const QString scdFile = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     const int port = argc > 2 ? QString::fromLocal8Bit(argv[2]).toInt() : 1102;
@@ -23,56 +231,144 @@ int main(int argc, char *argv[])
     Ported61850Server server;
     server.setScdFile(scdFile);
 
+    QObject::connect(&server, &Ported61850Server::clientConnected,
+                     &server, [](const QString &ip) {
+        logToFile("SIGNAL clientConnected: " + ip);
+    });
+    QObject::connect(&server, &Ported61850Server::eventOccurred,
+                     &server, [](const QString &e) {
+        logToFile("SIGNAL event: " + e);
+    });
+
     QString errMsg;
     if (!server.startServer("127.0.0.1", port, &errMsg)) {
         qCritical() << "FAIL: 服务启动失败:" << errMsg;
+        logToFile("FAIL: 服务启动失败: " + errMsg);
         return 2;
     }
-    qInfo() << "OK: 服务已启动 127.0.0.1:" << port
-            << (scdFile.isEmpty() ? QString("(空模型)") : QString("SCD=" + scdFile));
+    logToFile(QString("OK: 服务已启动 %1 (SCD=%2)").arg(port).arg(scdFile));
+    logToFile(QString("INFO: 加载 IED 数量=%1").arg(
+        server.getP61850Handler()->m_lstIED.size()));
+    for (P6IED *ied : server.getP61850Handler()->m_lstIED)
+        logToFile("   IED: " + ied->GetName());
 
     QTcpSocket sock;
-    QByteArray response;
-    bool gotResponse = false;
-    bool disconnected = false;
+    QByteArray rx;
+    QStringList names;
+    int stage = 0;      // 0=CR 1=CONNECT 2=GetNameList
+    int stepFail = 0;
+
+    auto processFrames = [&]() -> bool {
+        while (rx.size() >= 4) {
+            const int frameLen = (quint8(rx.at(2)) << 8) | quint8(rx.at(3));
+            if (frameLen < 4 || frameLen > 65535)
+                return false;
+            if (rx.size() < frameLen)
+                break;
+            QByteArray frame = rx.left(frameLen);
+            rx.remove(0, frameLen);
+            logToFile("RX frame: " + frame.toHex(' '));
+            if (quint8(frame.at(0)) != 0x03)
+                continue;
+
+            const int li = quint8(frame.at(4));
+            if (li < 2 || frame.size() < 4 + 1 + li)
+                continue;
+            const quint8 tpdu = quint8(frame.at(5));
+            if (tpdu == 0xD0) {
+                logToFile("OK: COTP CC 收到");
+                stage = 1;
+                const QByteArray connect = buildSessionConnect(buildCp(buildAarq()));
+                logToFile("TX CONNECT: " + connect.toHex(' '));
+                sock.write(tpktData(connect));
+                continue;
+            }
+            if (tpdu != 0xF0)
+                continue;
+            const QByteArray payload = frame.mid(4 + 1 + li);
+
+            if (stage == 1) {
+                // 会话层 ACCEPT(0x0E)，用户数据含 CPA + AARE(0x61) + Initiate(A9)
+                if (quint8(payload.at(0)) == 0x0E
+                    && payload.contains(QByteArray::fromHex("61"))
+                    && payload.contains(QByteArray::fromHex("a9"))) {
+                    logToFile("OK: 会话 ACCEPT 收到（含 CPA+AARE+A9）");
+                    stage = 2;
+                    const QByteArray gnl = buildSessionData(
+                        buildCoppData(buildGetNameList(1)));
+                    logToFile("TX GetNameList: " + gnl.toHex(' '));
+                    sock.write(tpktData(gnl));
+                    continue;
+                }
+                logToFile("FAIL: 关联响应异常: " + payload.toHex(' '));
+                stepFail = 3;
+                return false;
+            }
+            if (stage == 2) {
+                // 会话数据(01 00 01 00) → COPP A1 → MMS 确认响应 A1
+                if (payload.contains(QByteArray::fromHex("a1"))) {
+                    names = extractNames(payload);
+                    stage = 3;
+                    logToFile("OK: GetNameList 响应收到");
+                    return true;
+                }
+                logToFile("FAIL: GetNameList 响应异常: " + payload.toHex(' '));
+                stepFail = 4;
+                return false;
+            }
+        }
+        return true;
+    };
 
     QObject::connect(&sock, &QTcpSocket::connected, &sock, [&sock]() {
-        // 最小 COTP CR：TPKT(4) + LI=06 + CR + DST/SRC/class
-        const QByteArray cr = QByteArray::fromHex("0300000b06e00001000200");
-        sock.write(cr);
+        // COTP CR：DST-REF=0、SRC-REF=0001、class=0、TPDU-size=0x0D(8192)、
+        // calling-TSAP(0xC1)=00 01、called-TSAP(0xC2)=00 01（对齐 MMSLite TP0 校验）
+        sock.write(QByteArray::fromHex(
+            "0300001611e00000000100c0010dc1020001c2020001"));
     });
     QObject::connect(&sock, &QTcpSocket::readyRead, &sock, [&]() {
-        response += sock.readAll();
-        gotResponse = true;
+        rx += sock.readAll();
+        if (!processFrames() || stage == 3)
+            app.exit(stepFail ? stepFail : (stage == 3 ? 0 : 1));
     });
     QObject::connect(&sock, &QTcpSocket::disconnected, &sock, [&]() {
-        disconnected = true;
+        if (stage != 3)
+            app.exit(1);
     });
-
     QObject::connect(&sock, &QTcpSocket::errorOccurred, &sock,
-                     [&](QAbstractSocket::SocketError e) {
-        qWarning() << "socket error:" << e;
-        disconnected = true;
+                     [&](QAbstractSocket::SocketError) {
+        if (stage != 3)
+            app.exit(1);
     });
 
     sock.connectToHost("127.0.0.1", port);
 
-    // 3 秒内只要有响应字节就算传输层通过
     QTimer timer;
     timer.setSingleShot(true);
     QObject::connect(&timer, &QTimer::timeout, &app, [&]() {
-        if (gotResponse) {
-            qInfo() << "OK: 收到传输层响应字节数 =" << response.size()
-                    << "首个字节 =0x" + QString::number(
-                           response.isEmpty() ? 0 : quint8(response.at(0)), 16);
+        if (stage == 3) {
             app.exit(0);
         } else {
-            qWarning() << "FAIL: 3 秒内未收到任何响应"
-                       << (disconnected ? "(连接被关闭)" : "(连接无响应)");
+            logToFile(QString("FAIL: 超时，当前阶段=%1").arg(stage));
             app.exit(1);
         }
     });
-    timer.start(3000);
+    timer.start(10000);
 
-    return app.exec();
+    const int rc = app.exec();
+
+    if (rc == 0) {
+        if (names.isEmpty() && !scdFile.isEmpty()) {
+            logToFile("FAIL: GetNameList 空列表");
+            return 4;
+        }
+        logToFile(QString("OK: GetNameList 域数量=%1").arg(names.size()));
+        for (const QString &n : names)
+            logToFile("   - " + n);
+        logToFile("RESULT: PASS");
+        return 0;
+    }
+    if (stepFail)
+        logToFile(QString("FAIL: 阶段%1失败").arg(stepFail));
+    return rc;
 }
