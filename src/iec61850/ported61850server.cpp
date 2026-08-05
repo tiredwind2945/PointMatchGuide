@@ -382,6 +382,24 @@ P6Data *Ported61850Server::findP6Data(const QString &ref) const
         if (it != m_refMap.end())
             return it.value();
     }
+    // 3) telemeter alias: MV/CMV value leaf is mag.f / cVal.mag.f,
+    //    while point tables often write stVal (same habit as status).
+    if (ref.contains("$MX$") && ref.endsWith("$stVal")) {
+        const QString base = ref.left(ref.size() - QString("$stVal").size());
+        const QStringList valueLeaves = { "$mag$f", "$cVal$mag$f" };
+        for (const QString &leaf : valueLeaves) {
+            const QString alias = base + leaf;
+            auto it2 = m_refMap.find(alias);
+            if (it2 != m_refMap.end())
+                return it2.value();
+            for (const QString &iedName : m_iedNames) {
+                const QString candidate = stripIedPrefix(alias, iedName);
+                it2 = m_refMap.find(candidate);
+                if (it2 != m_refMap.end())
+                    return it2.value();
+            }
+        }
+    }
     return nullptr;
 }
 

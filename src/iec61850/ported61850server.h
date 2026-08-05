@@ -52,6 +52,9 @@ public:
     bool isRunning() const { return state() == Running; }
     int clientCount() const;
     quint32 reportCount() const;
+    /// 按本工程 reference 查找 P6 数据节点（支持遥测 stVal→mag.f 别名），
+    /// 找不到返回 nullptr；公开以便测试与外部校验复用。
+    P6Data *findP6Data(const QString &ref) const;
 
 signals:
     void stateChanged(Ported61850Server::ServerState state);
@@ -92,9 +95,6 @@ protected:
 private:
     /// 遍历 P6 模型建立 引用 → P6Data 索引（剥 IED 前缀后的 LD/... 形式）
     void buildRefMap();
-
-    /// 按本工程 reference 查找 P6 数据节点；找不到返回 nullptr
-    P6Data *findP6Data(const QString &ref) const;
 
     /// 按 MMS 对象（P6Data）反查本工程 reference；找不到返回空串
     QString refOfP6Data(MMSData *data) const;

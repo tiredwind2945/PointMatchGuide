@@ -167,16 +167,24 @@ void ScdParser::parsePoint()
             continue;
 
         // 辅助 lambda: 从 FCDA 元素生成完整 61850 引用（与模型 reference 格式一致）
+        // 注意：MX（遥测/模拟量）的值叶子是 mag.f（MV 类型），不是 stVal；
+        // FCDA 的 doName/daName 可能使用 "DO.SDO" 写法，统一转成 P6 模型的 "$" 层级。
         auto fcdaRefOf = [](const QDomElement &fcdaElem, const QString &iedName) {
             const QString ldInst  = fcdaElem.attribute("ldInst");
             const QString prefix  = fcdaElem.attribute("prefix");
             const QString lnClass = fcdaElem.attribute("lnClass");
             const QString lnInst  = fcdaElem.attribute("lnInst");
             const QString fc      = fcdaElem.attribute("fc");
-            const QString doName  = fcdaElem.attribute("doName");
+            QString doName = fcdaElem.attribute("doName");
+            doName.replace('.', '$');
             QString da = fcdaElem.attribute("daName");
-            if (da.isEmpty())
-                da = (fc == "ST" || fc == "MX") ? "stVal" : "";
+            if (!da.isEmpty()) {
+                da.replace('.', '$');
+            } else if (fc == "MX") {
+                da = "mag$f";   // 模拟量（MV）值叶子：mag.f
+            } else if (fc == "ST") {
+                da = "stVal";
+            }
             return iedName + ldInst + "/"
                  + prefix + lnClass + lnInst
                  + "$" + fc + "$" + doName + "$" + da;
@@ -220,6 +228,7 @@ void ScdParser::parsePoint()
             point.desc    = extRef.attribute("desc");
 
             QString da = point.daName;
+            da.replace('.', '$');   // 与 P6 模型 "$" 层级一致
             if (da.isEmpty())
                 da = ((point.fc.isEmpty() || point.fc == "ST") ? "stVal" : "");
 
