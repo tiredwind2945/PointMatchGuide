@@ -58,6 +58,8 @@ private:
     int m_pduSize;
     bool m_timeFail;
     bool m_timeError;
+    /// ACSE 栈是否已启动（InitServer 成功后置位），stopThread 据此拆除以便重启
+    bool m_bStarted;
     MMSEventThread m_thread;
     static MMSHandler* m_instance;
     QMap<QString, int> m_mapType;

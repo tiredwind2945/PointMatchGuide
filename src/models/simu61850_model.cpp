@@ -4,6 +4,7 @@
 #include <QSet>
 #include <QColor>
 #include <QtMath>
+#include <QStringList>
 
 Simu61850Model::Simu61850Model(QObject *parent)
     : QAbstractTableModel(parent)
@@ -317,6 +318,34 @@ int Simu61850Model::findRowByRef(const QString &ref) const
 {
     const auto it = m_refIndex.constFind(ref);
     return (it != m_refIndex.constEnd()) ? it.value() : -1;
+}
+
+int Simu61850Model::findRowByP6Ref(const QString &p6Ref) const
+{
+    if (p6Ref.isEmpty())
+        return -1;
+    // P6 遥测值叶子是 mag.f / cVal.mag.f，点表常写 stVal，两种写法都匹配
+    QStringList candidates;
+    candidates.append(p6Ref);
+    if (p6Ref.endsWith("$mag$f"))
+        candidates.append(p6Ref.left(p6Ref.size() - 6) + "$stVal");   // "$mag$f" 长 6
+    else if (p6Ref.endsWith("$cVal$mag$f"))
+        candidates.append(p6Ref.left(p6Ref.size() - 11) + "$stVal"); // "$cVal$mag$f" 长 11
+
+    for (const QString &cand : candidates) {
+        for (int i = 0; i < m_points.size(); ++i) {
+            const Simu61850Point &pt = m_points.at(i);
+            if (pt.iedName.isEmpty())
+                continue;
+            // 剥 IED 前缀后与 P6 内部引用比较
+            const QString stripped =
+                pt.reference.startsWith(pt.iedName) ? pt.reference.mid(pt.iedName.size())
+                                                    : pt.reference;
+            if (stripped == cand)
+                return i;
+        }
+    }
+    return -1;
 }
 
 int Simu61850Model::findRowByIedRef(const QString &ied, const QString &ref) const

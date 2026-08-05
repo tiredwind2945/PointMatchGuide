@@ -66,6 +66,8 @@ private slots:
     void onReportSent(const QString &ied, const QString &ref);
     void onPointChanged(const QString &ied, const QString &ref,
                         const QVariant &value, quint8 quality);
+    /// MMS 工作线程的写/遥控落地请求：主线程落地点表并回写 P6 模型
+    void onMmsWriteRequested(const QString &p6Ref, const QVariant &value);
     void onAutoStart();
     void onAutoStop();
     void onAutoTick();

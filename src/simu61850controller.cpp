@@ -72,8 +72,9 @@ void Simu61850Controller::init()
             this, &Simu61850Controller::onClientDisconnected, Qt::QueuedConnection);
     connect(m_server, &Ported61850Server::reportSent,
             this, &Simu61850Controller::onReportSent, Qt::QueuedConnection);
-    connect(m_server, &Ported61850Server::mmsWriteReceived,
-            this, &Simu61850Controller::mmsWriteReceived, Qt::QueuedConnection);
+    // MMS 工作线程的写/遥控落地请求：在主线程落地点表后回写 P6 模型（问题①）
+    connect(m_server, &Ported61850Server::mmsWriteRequested,
+            this, &Simu61850Controller::onMmsWriteRequested, Qt::QueuedConnection);
     connect(m_server, &Ported61850Server::eventOccurred,
             this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
 
@@ -472,7 +473,7 @@ void Simu61850Controller::onStart()
 
     QString errMsg;
     if (m_model)
-        m_server->setPointModel(m_model);
+        m_server->setIedFilter(m_model->uniqueIEDNames());
     if (m_server) {
         // 私有 GetNameList 需按连接目的地址过滤出对应 IED 的域列表：
         // 从工程 IED 表加载 IP→IED 映射（含 A/B 网两个地址）
@@ -714,6 +715,37 @@ void Simu61850Controller::onReportSent(const QString &ied, const QString &ref)
     Q_UNUSED(ied);
     Q_UNUSED(ref);
     updateStatsBar();
+}
+
+void Simu61850Controller::onMmsWriteRequested(const QString &p6Ref, const QVariant &value)
+{
+    // MMS 工作线程投递过来的写/遥控落地请求：在主线程落地点表，
+    // 再回写 P6 模型触发 RCB 报告（避免跨线程读写模型导致数据竞争）
+    if (!m_model || !m_server)
+        return;
+    const int row = m_model->findRowByP6Ref(p6Ref);
+    if (row < 0) {
+        appendEvent(QString("MMS Write 未匹配点表行: %1").arg(p6Ref));
+        // 未匹配点表行仍回写 P6 模型，保持协议侧状态一致并触发报告
+        if (m_server->isRunning())
+            m_server->onDataChanged(QString(), p6Ref, value, 0);
+        return;
+    }
+    const Simu61850Point &pt = m_model->pointAt(row);
+    const QString ref = pt.reference;
+    if (pt.pointType == 1 || pt.pointType == 3) {   // 遥信/遥控 bool 落地
+        bool b = value.toBool();
+        if (!value.canConvert<bool>() && value.canConvert<int>())
+            b = value.toInt() != 0;
+        m_model->setYXValue(row, b);
+    } else if (pt.pointType == 2 || pt.pointType == 4) {   // 遥测/遥调 double 落地
+        m_model->setYCSimValue(row, value.toDouble());
+    } else {
+        m_model->setCurrentValue(row, value);
+    }
+    // 供自动对点引擎下行验证（替代原服务器线程内的直接转发）
+    emit mmsWriteReceived(ref, value);
+    appendEvent(QString("MMS Write %1 = %2").arg(ref, value.toString()));
 }
 
 void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,

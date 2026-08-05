@@ -42,6 +42,7 @@ MMSHandler::MMSHandler(QObject *parent) :
     m_timeError=false;
     m_timeFail=false;
     m_doingEvent=false;
+    m_bStarted=false;
     connect(&m_thread,
             SIGNAL(DoEvent()),
             this,
@@ -58,14 +59,23 @@ MMSHandler::MMSHandler(QObject *parent) :
 
 MMSHandler::~MMSHandler()
 {
-    m_thread.SetStop(true);
-    m_thread.wait(1000);
+    // 复用 stopThread：停止事件线程并拆除 ACSE 栈，避免与重启路径逻辑分叉
+    stopThread();
 }
 
 void MMSHandler::stopThread()
 {
     m_thread.SetStop(true);
-    m_thread.wait(1000);
+    // 等待事件线程退出后再拆除 ACSE 栈，避免拆除期间仍有事件在跑
+    if (!m_thread.wait(1000))
+        return;
+    if (m_bStarted) {
+        // 拆除连接并终止 COPP，使后续 InitServer 可再次 mvl_start_acse 成功
+        mvl_end_acse();
+        m_bStarted = false;
+    }
+    // 复位停止标志，允许事件线程在重启时再次 start() 运行
+    m_thread.SetStop(false);
 }
 
 bool MMSHandler::IsDoingEvent()
@@ -880,6 +890,8 @@ bool MMSHandler::InitServer()
     memcpy (mvl_init_resp_info->serv_supp, m_service_resp,11);
 
     m_thread.start();
+    // 标记 ACSE 栈已启动：stopThread 需据此拆除栈，保证重启可再次 mvl_start_acse
+    m_bStarted = true;
 #endif
 
     return true;

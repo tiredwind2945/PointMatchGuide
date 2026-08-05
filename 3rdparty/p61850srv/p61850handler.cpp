@@ -12,6 +12,7 @@
 #include "logthread.h"
 #include "tool/toolapi.h"
 #include "p61850server.h"
+#include "controlhandler.h"
 
 
 P61850Handler::P61850Handler(QObject *parent) :
@@ -57,6 +58,10 @@ void P61850Handler::SetIpForIED(P6IED *ied, quint32 ip)
 
 bool P61850Handler::LoadSCD(const QString &file,QStringList lstFilter)
 {
+    // 服务重启（Stop→Start）会再次调用本函数：先清空上一轮加载的
+    // IED 树与关联处理器，避免双模型残留（引用错位）与内存泄漏。
+    clearModel();
+
     //QString datDir = QString("%1/dat").arg(QString::fromLocal8Bit(qgetenv(PLATFORM_ROOT)));
     QString datDir = MMSServer::getPathByRootDir("dat");
     QDir dd(datDir);
@@ -195,6 +200,8 @@ bool P61850Handler::LoadDir(const QString& dir)
 bool P61850Handler::LoadCID(const QString &file, const QString &name)
 {
     DEBUG_PARA1(file);
+    // 与 LoadSCD 一致：重复加载（重启）前先清空上一轮模型
+    clearModel();
     QFile f(file);
     if(!f.open(QIODevice::ReadOnly)){
         qWarning()<<"file open fail:"<<file;
@@ -256,4 +263,26 @@ void P61850Handler::LoadBasicType()
         m_mapBasicType[bType]=tdl;
     }
     f.close();
+}
+
+void P61850Handler::clearModel()
+{
+    // 删除上一轮加载的 IED 树：LD/LN/DO/DA 均为其 QObject 子对象，一并释放
+    qDeleteAll(m_lstIED);
+    m_lstIED.clear();
+    // 遥控状态机（ControlHandler）与日志处理器（LogHandler）挂在
+    // P61850Server 名下而非 IED 树内，需单独删除，避免随模型重建泄漏
+    P61850Server* server = qobject_cast<P61850Server*>(parent());
+    if(server){
+        const auto ctrls = server->findChildren<ControlHandler*>();
+        qDeleteAll(ctrls);
+        const auto logs = server->findChildren<LogHandler*>();
+        qDeleteAll(logs);
+    }
+    m_mapNameToIED.clear();
+    m_mapLD.clear();
+    m_mapIpToIED.clear();
+    m_mapLogHandler.clear();
+    m_ied = nullptr;
+    m_single = false;
 }

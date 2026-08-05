@@ -7,6 +7,7 @@
 #include "ported61850server.h"
 
 #include <QCoreApplication>
+#include <QBitArray>
 #include <QDir>
 #include <QFile>
 #include <QHostAddress>
@@ -23,7 +24,6 @@
 #include "gensock2.h"
 #include "privport.h"
 #include "include/network_helper.h"
-#include "models/simu61850_model.h"
 
 namespace {
 /// 本工程 reference 剥掉 "<IED>" 前缀得到 P6 内部引用（LD/LN$FC$DO$DA）
@@ -73,15 +73,15 @@ Ported61850Server::~Ported61850Server()
         MMSHandler::GetInstance()->moveToThread(QThread::currentThread());
 }
 
-void Ported61850Server::setPointModel(Simu61850Model *model)
+void Ported61850Server::setIedFilter(const QStringList &filter)
 {
     if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, [this, model] {
-            setPointModel(model);
+        QMetaObject::invokeMethod(this, [this, filter] {
+            setIedFilter(filter);
         }, Qt::QueuedConnection);
         return;
     }
-    m_pointModel = model;
+    m_iedFilter = filter;
 }
 
 void Ported61850Server::setScdFile(const QString &path)
@@ -108,7 +108,10 @@ void Ported61850Server::setIedByIpMap(const QMap<QString, QString> &map)
 
 bool Ported61850Server::startServer(const QString &ip, int port, QString *errMsg)
 {
-    if (state() == Running)
+    // 停止是异步受理的：若停止尚未在工作线程执行完（m_stopPending），
+    // 视为需要重启（排队先后保证停止先于本次启动执行），否则正在运行的
+    // 服务直接返回成功，避免 "停止中点击启动被静默吞掉"。
+    if (state() == Running && !m_stopPending.loadRelaxed())
         return true;
     if (state() == Starting) {
         if (errMsg) *errMsg = "61850 服务正在启动中，请稍候";
@@ -125,6 +128,11 @@ bool Ported61850Server::startServer(const QString &ip, int port, QString *errMsg
 
     setState(Starting);
     QMetaObject::invokeMethod(this, [this, ip, port] {
+        // 若停止尚未执行完，先完成停止（停止/启动的排队顺序保证状态一致）
+        if (m_stopPending.loadRelaxed()) {
+            doStopServer();
+            m_stopPending.storeRelaxed(0);
+        }
         doStartServer(ip, port);
     }, Qt::QueuedConnection);
     return true;
@@ -161,12 +169,9 @@ bool Ported61850Server::writeIni(const QString &ip, int port, QString *errMsg)
 
 void Ported61850Server::doStartServer(const QString &ip, int port)
 {
-    // 工作线程内执行：加载 SCD 到 P6 数据模型（过滤列表取点表中的 IED）
+    // 工作线程内执行：加载 SCD 到 P6 数据模型（按启动前设置的 IED 过滤列表）
     if (!m_scdFile.isEmpty() && QFile::exists(m_scdFile)) {
-        QStringList filter;
-        if (m_pointModel)
-            filter = m_pointModel->uniqueIEDNames();
-        if (!LoadSCD(m_scdFile, filter)) {
+        if (!LoadSCD(m_scdFile, m_iedFilter)) {
             const QString err = QString("SCD 加载失败: %1").arg(m_scdFile);
             emit errorOccurred(err);
             setState(Stopped);
@@ -222,8 +227,11 @@ void Ported61850Server::stopServer()
 {
     if (state() == Stopped)
         return;
+    // 标记"停止已受理"，防止停止完成前用户立即启动被误判为"已在运行"
+    m_stopPending.storeRelaxed(1);
     QMetaObject::invokeMethod(this, [this] {
         doStopServer();
+        m_stopPending.storeRelaxed(0);
     }, Qt::QueuedConnection);
 }
 
@@ -269,49 +277,59 @@ void *Ported61850Server::BindServer(quint32 remoteip, quint32 localip)
 int Ported61850Server::WriteValue(MMSData *data, bool &update, const QVariant &value)
 {
     update = true;
-    const QString ref = refOfP6Data(data);
-    if (ref.isEmpty())
+    // 协议栈回调传入的 user_info 恒为 P6Data*，dynamic_cast 安全
+    P6Data *d = dynamic_cast<P6Data *>(data);
+    if (!d)
+        return MMS_OBJ_UNDEFINED;
+    const QString p6Ref = d->GetFullRef();
+    if (p6Ref.isEmpty())
         return MMS_OBJ_UNDEFINED;
 
-    const int row = applyValueToModel(ref, value);
-    if (row >= 0) {
-        emit mmsWriteReceived(ref, value);
-        emit eventOccurred(QString("MMS Write %1 = %2").arg(ref, value.toString()));
-        return MMS_DA_OK;
-    }
-    return MMS_OBJ_UNDEFINED;
+    // MMS 工作线程不得直接读写 UI 线程的点表模型（数据竞争）：
+    // 投递到主线程，由控制器落地点表后再回写 P6 模型并触发 RCB 报告。
+    emit mmsWriteRequested(p6Ref, value);
+    return MMS_DA_OK;
 }
 
 void Ported61850Server::ControlSelect(MMSData *data, const QVariant &v)
 {
-    const QString ref = refOfP6Data(data);
-    if (!ref.isEmpty())
-        emit eventOccurred(QString("遥控 Select %1 = %2").arg(ref, v.toString()));
+    P6Data *d = dynamic_cast<P6Data *>(data);
+    const QString p6Ref = d ? d->GetFullRef() : QString();
+    if (!p6Ref.isEmpty())
+        emit eventOccurred(QString("遥控 Select %1 = %2").arg(p6Ref, v.toString()));
     // 选择结果由 ControlHandler 状态机上报，此处仅记录
 }
 
 void Ported61850Server::ControlOper(MMSData *data, const QVariant &v)
 {
-    const QString ref = refOfP6Data(data);
-    if (ref.isEmpty())
+    P6Data *d = dynamic_cast<P6Data *>(data);
+    if (!d)
+        return;
+    const QString p6Ref = d->GetFullRef();
+    if (p6Ref.isEmpty())
         return;
 
-    // 遥控执行：落地点表 → 转发对点引擎 → 同步 P6 模型触发 Report
-    const int row = applyValueToModel(ref, v);
-    emit mmsWriteReceived(ref, v);
-    emit eventOccurred(QString("遥控 Oper %1 = %2").arg(ref, v.toString()));
+    // Oper 是整包结构（ctlVal/origin/ctlNum/T/...）。点表落地与对点引擎需要的是
+    // 期望结果值：遥控取 ctlVal（bool 合/分），遥调取 setMag.f（double 设定值），
+    // 直接对整包 toBool()/toDouble() 会恒得 false/0.0。
+    const QVariantMap oper = v.toMap();
+    QVariant land = v;
+    if (oper.contains("ctlVal"))
+        land = oper.value("ctlVal");
+    else if (oper.contains("setMag"))
+        land = oper.value("setMag").toMap().value("f");
 
-    if (row >= 0 && m_pointModel) {
-        const Simu61850Point &pt = m_pointModel->pointAt(row);
-        onDataChanged(pt.iedName, pt.reference, v, pt.quality);
-    }
+    // 遥控执行：投递到主线程落地点表 → 对点引擎 → 回写 P6 模型触发 Report
+    emit mmsWriteRequested(p6Ref, land);
+    emit eventOccurred(QString("遥控 Oper %1 = %2").arg(p6Ref, land.toString()));
 }
 
 void Ported61850Server::ControlCancel(MMSData *data, const QVariant &v)
 {
-    const QString ref = refOfP6Data(data);
-    if (!ref.isEmpty())
-        emit eventOccurred(QString("遥控 Cancel %1 = %2").arg(ref, v.toString()));
+    P6Data *d = dynamic_cast<P6Data *>(data);
+    const QString p6Ref = d ? d->GetFullRef() : QString();
+    if (!p6Ref.isEmpty())
+        emit eventOccurred(QString("遥控 Cancel %1 = %2").arg(p6Ref, v.toString()));
 }
 
 void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
@@ -325,13 +343,22 @@ void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
         return;
     }
 
-    Q_UNUSED(ied);
-    Q_UNUSED(quality);
-
     P6Data *data = findP6Data(ref);
     if (!data) {
         qDebug() << "Ported61850: 未找到 P6 节点，忽略" << ref;
         return;
+    }
+    // 品质同步：模型品质字节按 QDS 约定（bit4=IV 表示 BAD），映射为
+    // IEC 61850 Quality（validity=invalid 时置 bit0），写入 $q 节点
+    // 并触发 QCHG，使主站收到的 Report 携带 BAD/GOOD 品质。
+    // GetQData 返回 MMSData*（非 QObject），P6Data 多继承自 QObject+MMSData，
+    // 用 dynamic_cast 下转（基类多态）。
+    P6Data *qNode = dynamic_cast<P6Data *>(data->GetQData());
+    if (qNode) {
+        QBitArray q(2, false);       // 2 字节 BitString（61850 Quality）
+        if (quality & 0x10)          // IV → validity=invalid
+            q.setBit(0, true);
+        qNode->SetValue(q, true);
     }
     // 同步 P6 模型并触发 RCB 报告（客户端启用 RptEna 后才会真正上送）
     data->SetValue(value, true);
@@ -402,50 +429,6 @@ P6Data *Ported61850Server::findP6Data(const QString &ref) const
         }
     }
     return nullptr;
-}
-
-QString Ported61850Server::refOfP6Data(MMSData *data) const
-{
-    // MMSData 非 QObject，无法 qobject_cast；P6Data 多继承自 QObject+MMSData，
-    // 且协议栈回调传入的 user_info 恒为 P6Data*，dynamic_cast 安全。
-    P6Data *d = dynamic_cast<P6Data *>(data);
-    if (!d)
-        return QString();
-    const QString p6Ref = d->GetFullRef();
-    if (p6Ref.isEmpty())
-        return QString();
-    // P6 引用 → 本工程引用：前缀 IED 名。优先用点表里存在的引用形式。
-    if (m_pointModel) {
-        const auto &points = m_pointModel->points();
-        for (const Simu61850Point &pt : points) {
-            if (stripIedPrefix(pt.reference, pt.iedName) == p6Ref)
-                return pt.reference;
-        }
-    }
-    // 找不到点表行时退化为 IED 前缀 + P6 引用（IED 名取自数据所属 IED）
-    const QString iedName = d->GetIEDName();
-    return iedName + p6Ref;
-}
-
-int Ported61850Server::applyValueToModel(const QString &ref, const QVariant &value)
-{
-    if (!m_pointModel)
-        return -1;
-    const int row = m_pointModel->findRowByRef(ref);
-    if (row < 0)
-        return -1;
-    const Simu61850Point &pt = m_pointModel->pointAt(row);
-    if (pt.pointType == 1) {
-        bool b = value.toBool();
-        if (!value.canConvert<bool>() && value.canConvert<int>())
-            b = value.toInt() != 0;
-        m_pointModel->setYXValue(row, b);
-    } else if (pt.pointType == 2) {
-        m_pointModel->setYCSimValue(row, value.toDouble());
-    } else {
-        m_pointModel->setCurrentValue(row, value);
-    }
-    return row;
 }
 
 void Ported61850Server::setState(ServerState s)

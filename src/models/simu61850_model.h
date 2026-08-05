@@ -81,6 +81,11 @@ public:
     /// 按 reference 查找行号，找不到返回 -1
     int findRowByRef(const QString &ref) const;
 
+    /// 按 P6 内部引用（LD/LN$FC$DO$DA，不含 IED 前缀）查找行号；
+    /// 遥测值节点 mag.f/cVal.mag.f 与点表 stVal 写法双向兼容。
+    /// 找不到返回 -1
+    int findRowByP6Ref(const QString &p6Ref) const;
+
     /// 按 reference 查找行号（带 IED 限定）
     int findRowByIedRef(const QString &ied, const QString &ref) const;
 

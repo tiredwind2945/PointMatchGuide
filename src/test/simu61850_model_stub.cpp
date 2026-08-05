@@ -69,6 +69,11 @@ int Simu61850Model::findRowByRef(const QString &) const
     return -1;
 }
 
+int Simu61850Model::findRowByP6Ref(const QString &) const
+{
+    return -1;
+}
+
 int Simu61850Model::findRowByIedRef(const QString &, const QString &) const
 {
     return -1;

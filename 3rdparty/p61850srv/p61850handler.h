@@ -21,6 +21,9 @@ public:
     bool LoadCID(const QString& file, const QString& name=QString());
     bool LoadSCD(const QString& file,QStringList lstFilter);
     bool LoadDir(const QString& dir);
+    /// 清空已加载的 P6 数据模型（IED 树/索引/IP 映射/日志与遥控处理器），
+    /// 供重复 LoadSCD/LoadCID（服务重启）时避免双模型残留与内存泄漏。
+    void clearModel();
 private:
     static P61850Handler* m_instance;
 public:
