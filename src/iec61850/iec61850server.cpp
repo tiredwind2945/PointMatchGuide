@@ -1134,20 +1134,30 @@ static QByteArray buildAareFromAarq(const QByteArray &aarqTlv)
     extBody.append(encodeTlv(0xA0, mmsInitResp));
     const QByteArray userInfoResp = encodeTlv(0xBE, encodeTlv(0x28, extBody));
 
-    // AARE 字段（按 tag 升序排列）
-    // AARQ: A2=called-AP-title(06 04 ...), A3=called-AE-qualifier(02 01 21)
-    //       A6=calling-AP-title, A7=calling-AE-qualifier
-    // AARE: A4=responding-AP-title(复用 called), A5=responding-AE-qualifier(复用 called)
+    // AARE 字段（按 ACSE 标准 tag 升序排列）。
+    // 参考 simu61850 mmslite uca/acse/acse2enc.c 的 a_associate_rsp:
+    //   [0] protocol_version (BIT STRING 0x80,1字节)
+    //   [1] ASO_context_name  (OID，若存在)
+    //   [2] result             (INTEGER，accepted=0)
+    //   [3] result_source_diagnostic  (始终存在；acse-service-user [1] INTEGER 0)
+    //   [4] responding_AP_title  (若被叫端有)
+    //   [5] responding_AE_qual   (若被叫端有)
+    //   [30] user_info (EXTERNAL with MMS initiate-Response A9)
     QByteArray aareBody;
     if (!protoVer.isEmpty()) aareBody.append(protoVer);               // [0]
     aareBody.append(appContext);                                      // [1]
     aareBody.append(encodeTlv(0xA2, QByteArray::fromHex("020100")));  // [2] result accepted
-    const QByteArray calledApTitle = findTlv(acseList, 0xA2);         // AARQ called-AP-title
-    const QByteArray calledAeQual = findTlv(acseList, 0xA3);          // AARQ called-AE-qualifier
+    // [3] result_source_diagnostic = acse-service-user[1](INTEGER 0)
+    {
+        const QByteArray srcUser = encodeTlv(0xA1, QByteArray::fromHex("020100"));
+        aareBody.append(encodeTlv(0xA3, srcUser));
+    }
+    const QByteArray calledApTitle = findTlv(acseList, 0xA2);
+    const QByteArray calledAeQual = findTlv(acseList, 0xA3);
     if (!calledApTitle.isEmpty())
-        aareBody.append(encodeTlv(0xA4, tlvContent(calledApTitle)));  // [4] responding-AP-title
+        aareBody.append(encodeTlv(0xA4, tlvContent(calledApTitle)));  // [4]
     if (!calledAeQual.isEmpty())
-        aareBody.append(encodeTlv(0xA5, tlvContent(calledAeQual)));   // [5] responding-AE-qualifier
+        aareBody.append(encodeTlv(0xA5, tlvContent(calledAeQual)));   // [5]
     aareBody.append(userInfoResp);                                    // [30]
 
     // 重新组装 { 30 { 02 01 01, A0 { 61 { aareBody } } } }
