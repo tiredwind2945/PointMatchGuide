@@ -61,18 +61,18 @@ Simu61850Controller::~Simu61850Controller() = default;
 void Simu61850Controller::init()
 {
     // ===== IEC61850 Server =====
-    m_server = new Iec61850Server(this);
-    connect(m_server, &Iec61850Server::stateChanged,
+    m_server = new Ported61850Server(this);
+    connect(m_server, &Ported61850Server::stateChanged,
             this, &Simu61850Controller::onServerStateChanged);
-    connect(m_server, &Iec61850Server::clientConnected,
+    connect(m_server, &Ported61850Server::clientConnected,
             this, &Simu61850Controller::onClientConnected);
-    connect(m_server, &Iec61850Server::clientDisconnected,
+    connect(m_server, &Ported61850Server::clientDisconnected,
             this, &Simu61850Controller::onClientDisconnected);
-    connect(m_server, &Iec61850Server::reportSent,
+    connect(m_server, &Ported61850Server::reportSent,
             this, &Simu61850Controller::onReportSent);
-    connect(m_server, &Iec61850Server::mmsWriteReceived,
+    connect(m_server, &Ported61850Server::mmsWriteReceived,
             this, &Simu61850Controller::mmsWriteReceived);
-    connect(m_server, &Iec61850Server::eventOccurred,
+    connect(m_server, &Ported61850Server::eventOccurred,
             this, &Simu61850Controller::appendEvent);
 
     // ===== 61850 点表 Model + Proxy =====
@@ -142,7 +142,7 @@ void Simu61850Controller::init()
     });
 
     // 服务错误信号
-    connect(m_server, &Iec61850Server::errorOccurred, this, [this](const QString &err) {
+    connect(m_server, &Ported61850Server::errorOccurred, this, [this](const QString &err) {
         appendEvent("错误: " + err);
     });
 
@@ -304,15 +304,15 @@ void Simu61850Controller::updateStatusBar()
     if (!lbl || !m_server) return;
 
     switch (m_server->state()) {
-    case Iec61850Server::Running:
+    case Ported61850Server::Running:
         lbl->setText("● 运行中");
         lbl->setStyleSheet("color: green; font-weight: bold;");
         break;
-    case Iec61850Server::Starting:
+    case Ported61850Server::Starting:
         lbl->setText("● 启动中...");
         lbl->setStyleSheet("color: orange; font-weight: bold;");
         break;
-    case Iec61850Server::Stopped:
+    case Ported61850Server::Stopped:
         lbl->setText("● 已停止");
         lbl->setStyleSheet("color: red; font-weight: bold;");
         break;
@@ -655,7 +655,7 @@ void Simu61850Controller::onIedClicked(const QModelIndex &index)
     appendEvent(QString("选中 IED: %1").arg(iedName));
 }
 
-void Simu61850Controller::onServerStateChanged(Iec61850Server::ServerState state)
+void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState state)
 {
     Q_UNUSED(state);
     updateStatusBar();
@@ -663,7 +663,7 @@ void Simu61850Controller::onServerStateChanged(Iec61850Server::ServerState state
 
     // 操作按钮随服务状态联动
     const bool running  = m_server && m_server->isRunning();
-    const bool starting = m_server && m_server->state() == Iec61850Server::Starting;
+    const bool starting = m_server && m_server->state() == Ported61850Server::Starting;
     if (ui->btn_61850_start)      ui->btn_61850_start->setEnabled(!running && !starting);
     if (ui->btn_61850_stop)       ui->btn_61850_stop->setEnabled(running || starting);
     if (ui->btn_61850_send_all)   ui->btn_61850_send_all->setEnabled(running);

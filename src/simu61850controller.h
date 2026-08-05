@@ -2,7 +2,7 @@
 
 #include <QObject>
 #include <QMap>
-#include "iec61850/iec61850server.h"
+#include "iec61850/ported61850server.h"
 #include "gse/goose_types.h"
 #include "parser/scdparser.h"
 #include "models/CommunicationInfo.h"
@@ -20,7 +20,7 @@ class GooseEngine;
 
 // B 网模拟（IEC61850 Server）控制器
 // 职责：管理 61850 服务、点表模型/代理、IED 树及页面4 下半部分 UI 联动；
-//       通信与数据逻辑由 Iec61850Server / Simu61850Model 承担，本类仅做 UI 编排。
+//       通信与数据逻辑由 Ported61850Server / Simu61850Model 承担，本类仅做 UI 编排。
 class Simu61850Controller : public QObject
 {
     Q_OBJECT
@@ -60,7 +60,7 @@ private slots:
     void onTableContextMenu(const QPoint &pos);
     void onFilterChanged();
     void onIedClicked(const QModelIndex &index);
-    void onServerStateChanged(Iec61850Server::ServerState state);
+    void onServerStateChanged(Ported61850Server::ServerState state);
     void onClientConnected(const QString &ip);
     void onClientDisconnected(const QString &ip);
     void onReportSent(const QString &ied, const QString &ref);
@@ -90,7 +90,7 @@ private:
     QString m_scdFile;
     int m_channelIndex = 0;
 
-    Iec61850Server *m_server = nullptr;
+    Ported61850Server *m_server = nullptr;
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;

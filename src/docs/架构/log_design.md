@@ -78,7 +78,7 @@ log.comm.packet.104.debug=true
 | `log.validate` | 文件校验、一致性校验、门槛结论 | ValidationController/Validators |
 | `log.comm` | 通信事件（连接/断开/超时/重连/摘要） | 协议层与网络控制器 |
 | `log.comm.packet.104` | 104 原始报文 | 仅 iec104client 内部 |
-| `log.comm.packet.mms` | 61850 MMS 原始报文 | 仅 iec61850server 内部 |
+| `log.comm.packet.mms` | 61850 MMS 原始报文 | 仅移植协议栈内部（ported61850server） |
 | `log.sim` | 模拟器业务层（104/61850 模拟页逻辑） | Simu104/61850Controller |
 | `log.ptm` | 自动对点执行（取点/发值/判定/写回） | PointMatchEngine |
 | `log.file` | 文件读写（拷贝、校验、导出） | 导入/导出相关 |
@@ -187,7 +187,7 @@ log.comm.packet.104.debug=true
 
 * **无单例**：MessageHandler 对象由 `MainWindow` 创建持有（QObject），不需要 `Logger::instance()`。
 * **业务层不得依赖 UI**：业务代码只调 Qt 日志宏；窗口展示完全在 UI 层。
-* **协议层不得依赖 Qt Widget**：`iec104client` / `iec61850server` 内部只调 `qCDebug(log.comm.packet.*)`，日志机制本身在 QtCore，不引入 Widget。
+* **协议层不得依赖 Qt Widget**：`iec104client` / 61850 移植协议栈内部只调 `qCDebug(log.comm.packet.*)`，日志机制本身在 QtCore，不引入 Widget。
 * 通信报文量巨大：不转发到普通日志窗口，只写文件；通信日志窗口按需读取文件或订阅过滤后的摘要。
 
 ---

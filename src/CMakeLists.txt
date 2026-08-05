@@ -157,9 +157,7 @@ set(IEC104_CLIENT_FILES
     iec104/iec104client.cpp
 )
 set(IEC61850_FILES
-    iec61850/iec61850server.cpp
     iec61850/ported61850server.cpp
-    iec61850/privport.cpp
 )
 set(GSE_FILES
     gse/goose_codec.cpp
