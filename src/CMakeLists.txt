@@ -238,6 +238,21 @@ else()
     target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx iec61850srv)
 endif()
 
+# ====================================================================
+# IEC 61850 移植内核冒烟测试（控制台程序，不依赖 GUI）
+# ====================================================================
+add_executable(pmg_61850_smoke
+    test/61850_smoke_test.cpp
+    test/simu61850_model_stub.cpp
+    iec61850/ported61850server.cpp
+)
+target_compile_definitions(pmg_61850_smoke PRIVATE MMS_LITE DEBUG_SISCO)
+target_include_directories(pmg_61850_smoke PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_61850_smoke PRIVATE Qt5::Core Qt5::Network iec61850srv)
+if(WIN32)
+    target_link_libraries(pmg_61850_smoke PRIVATE ws2_32 winmm)
+endif()
+
 # 配置完成后自动将 compile_commands.json 同步到源码目录（供 clangd 使用）
 if(WIN32)
     # Windows 不支持 create_symlink（需要管理员/开发者模式），且该文件要到
