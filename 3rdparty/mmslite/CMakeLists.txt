@@ -52,7 +52,9 @@ mmslite_add_static_lib(mmslite_ositcps SOURCES ${OSITCPS_LD_SOURCES}
 mmslite_add_static_lib(mmslite_ssec0  SOURCES ${SSEC0_LD_SOURCES})
 
 if(WIN32)
-    target_compile_definitions(mmslite_util PRIVATE _UNICODE)
+    # msjexhnd.cpp 面向 Unicode 编写（wcscpy/wcsrchr/L""），必须同时定义
+    # UNICODE 与 _UNICODE，否则 TCHAR 退化为 char 导致类型不匹配。
+    target_compile_definitions(mmslite_util PRIVATE UNICODE _UNICODE)
 endif()
 
 # 对外聚合接口：链接顺序与原工程 mmssrv.pro 一致（mvls 在前）
