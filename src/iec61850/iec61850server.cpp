@@ -1062,10 +1062,11 @@ static QByteArray buildMirrorMmsInitiateResponse(const QByteArray &request)
 ///   [30] user-information：MMS initiate-RequestPDU(A8) → ResponsePDU(A9)
 static QByteArray buildAareFromAarq(const QByteArray &aarqTlv)
 {
-    // 61 { 30 { ... } }
-    const QByteArray seqTlv = tlvContent(aarqTlv);
+    // 61 { 30 { 02 01 01, A0 { 60 { ACSE fields } } } }
+    const QByteArray seqTlv = tlvContent(aarqTlv);          // 30 { ... }
+    const QByteArray seqContent = tlvContent(seqTlv);       // content of 30
     QList<QByteArray> seqList;
-    parseTlvList(seqTlv, 0, seqTlv.size(), &seqList);
+    parseTlvList(seqContent, 0, seqContent.size(), &seqList);
     const QByteArray a0 = findTlv(seqList, 0xA0);
     if (a0.isEmpty()) return QByteArray();
 
