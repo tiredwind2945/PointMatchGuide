@@ -208,6 +208,9 @@ void Simu61850Controller::init()
 void Simu61850Controller::setScdFile(const QString &path)
 {
     m_scdFile = path;
+    // 同步给 61850 服务器（Ported 后端启动时加载 SCD 到 P6 模型）
+    if (m_server)
+        m_server->setScdFile(path);
 }
 
 void Simu61850Controller::setChannelIndex(int index)

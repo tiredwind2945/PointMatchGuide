@@ -158,6 +158,7 @@ set(IEC104_CLIENT_FILES
 )
 set(IEC61850_FILES
     iec61850/iec61850server.cpp
+    iec61850/ported61850server.cpp
     iec61850/privport.cpp
 )
 set(GSE_FILES
@@ -224,6 +225,9 @@ target_link_libraries(pointmatchguide
         Qt5::Sql
         Qt5::Svg
 )
+# 移植的 61850 内核头文件在 exe 侧也需要 MMS_LITE 宏
+# （mmsdefs.h 等按宏选择 Lite 分支，缺失时引用完整版才有的 mms_defs.h）
+target_compile_definitions(pointmatchguide PRIVATE MMS_LITE DEBUG_SISCO)
 if(WIN32)
     # QXlsx 由 add_subdirectory 提供；网络枚举（GetAdaptersAddresses）
     # 与 UAC 提权（ShellExecuteW）需要系统库

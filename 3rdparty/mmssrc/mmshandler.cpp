@@ -23,6 +23,13 @@
 #include "acse2.h"
 #define PLATFORM_DIR_CONFIG "../etc"
 
+// —— 移植适配（pointmatchguide）——
+// 原实现以进程 CWD 为基准读取 ../etc/p61850.ini，启动方式不同会失效；
+// 改为相对可执行文件（<appDir>/../etc/p61850.ini，与 MMSServer::getPathByRootDir 一致）。
+static QString p61850IniPath()
+{
+    return QCoreApplication::applicationDirPath() + "/../etc/p61850.ini";
+}
 
 #ifdef DEBUG_SISCO
 SD_CONST static ST_CHAR *SD_CONST thisFileName = (char*)__FILE__;
@@ -40,7 +47,7 @@ MMSHandler::MMSHandler(QObject *parent) :
             this,
             SLOT(DoEvent())
             );
-    QSettings s(PLATFORM_DIR_CONFIG"/p61850.ini", QSettings::IniFormat);
+    QSettings s(p61850IniPath(), QSettings::IniFormat);
     s.beginGroup("MMS");
     m_pduSize = s.value("pdu_size", 1024).toInt();
     s.endGroup();
@@ -50,6 +57,12 @@ MMSHandler::MMSHandler(QObject *parent) :
 
 
 MMSHandler::~MMSHandler()
+{
+    m_thread.SetStop(true);
+    m_thread.wait(1000);
+}
+
+void MMSHandler::stopThread()
 {
     m_thread.SetStop(true);
     m_thread.wait(1000);
@@ -828,7 +841,7 @@ bool MMSHandler::InitServer()
     tp0_cfg.keepalive = SD_TRUE;
     tp0_cfg.max_spdu_outst = 2000;
 
-    QSettings set(PLATFORM_DIR_CONFIG"/p61850.ini",QSettings::IniFormat);
+    QSettings set(p61850IniPath(),QSettings::IniFormat);
     set.beginGroup("MMSServer");
     int maxConnection=set.value("maxConnection",1000).toInt();
     int maxMsgSize =set.value("maxMsgSize",64000).toInt();

@@ -24,6 +24,8 @@ public:
 
     bool InitServer();
     bool InitClient();
+    /// 停止 MMS 事件线程并等待退出（重启/停止服务用，原实现仅析构时处理）
+    void stopThread();
     void SetTimeFail(bool v);
     void SetTimeError(bool v);
     bool IsTimeFail();

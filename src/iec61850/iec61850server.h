@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QRecursiveMutex>
 #include "models/simu61850_model.h"
+#include "ported61850server.h"
 
 class Simu61850Model;
 
@@ -23,11 +24,22 @@ public:
     enum ServerState { Stopped, Starting, Running };
     Q_ENUM(ServerState)
 
+    /// 服务器后端：手写最小实现（Legacy）/ 移植 simu61850 内核（Ported，默认）
+    enum Backend { BackendLegacy, BackendPorted };
+    Q_ENUM(Backend)
+
     explicit Iec61850Server(QObject *parent = nullptr);
     ~Iec61850Server() override;
 
+    /// 切换服务器后端（默认 Ported；切换前需 stopServer）
+    void setBackend(Backend backend) { m_backend = backend; }
+    Backend backend() const { return m_backend; }
+
     /// 设置点表模型
     void setPointModel(Simu61850Model *model);
+
+    /// 设置 SCD 文件路径（仅 Ported 后端启动时加载 P6 模型）
+    void setScdFile(const QString &path);
 
     /// 设置 IP → IED 名称映射（用于私有 GetNameList 按连接地址过滤域列表）
     void setIedByIpMap(const QMap<QString, QString> &map) { m_iedByIp = map; }
@@ -41,10 +53,15 @@ public:
     bool adoptListeningFd(qintptr socketDescriptor);
 
     /// 状态查询
-    ServerState state() const { return m_state; }
-    bool isRunning() const { return m_state == Running; }
-    int clientCount() const { return m_clients.size(); }
-    quint32 reportCount() const { return m_reportCount; }
+    ServerState state() const
+    { return m_backend == BackendPorted
+          ? static_cast<ServerState>(m_ported->state()) : m_state; }
+    bool isRunning() const
+    { return m_backend == BackendPorted ? m_ported->isRunning() : (m_state == Running); }
+    int clientCount() const
+    { return m_backend == BackendPorted ? m_ported->clientCount() : m_clients.size(); }
+    quint32 reportCount() const
+    { return m_backend == BackendPorted ? m_ported->reportCount() : m_reportCount; }
     quint32 gooseCount() const { return m_gooseCount; }
 
 signals:
@@ -135,6 +152,8 @@ private:
     quint32 m_reportCount = 0;
     quint32 m_gooseCount = 0;
     QRecursiveMutex m_mutex;
+    Ported61850Server *m_ported = nullptr;         // 移植内核后端
+    Backend m_backend = BackendPorted;             // 默认使用移植内核
 
     void setState(ServerState s);
 };

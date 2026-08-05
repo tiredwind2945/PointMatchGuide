@@ -50,6 +50,26 @@ static const QByteArray MMS_APP_CONTEXT_OID = QByteArray::fromHex("0605284AA2020
 Iec61850Server::Iec61850Server(QObject *parent)
     : QObject(parent)
 {
+    // 移植内核后端（simu61850：P6 模型 + MMSLite 栈）
+    m_ported = new Ported61850Server(this);
+    connect(m_ported, &Ported61850Server::clientConnected,
+            this, &Iec61850Server::clientConnected);
+    connect(m_ported, &Ported61850Server::clientDisconnected,
+            this, &Iec61850Server::clientDisconnected);
+    connect(m_ported, &Ported61850Server::eventOccurred,
+            this, &Iec61850Server::eventOccurred);
+    connect(m_ported, &Ported61850Server::errorOccurred,
+            this, &Iec61850Server::errorOccurred);
+    connect(m_ported, &Ported61850Server::reportSent,
+            this, &Iec61850Server::reportSent);
+    connect(m_ported, &Ported61850Server::mmsWriteReceived,
+            this, &Iec61850Server::mmsWriteReceived);
+    // 两个枚举值一一对应（Stopped/Starting/Running），经 lambda 转换转发
+    connect(m_ported, &Ported61850Server::stateChanged, this,
+            [this](Ported61850Server::ServerState s) {
+                emit stateChanged(static_cast<Iec61850Server::ServerState>(s));
+            });
+
     m_server = new QTcpServer(this);
     connect(m_server, &QTcpServer::newConnection,
             this, &Iec61850Server::onNewConnection);
@@ -69,11 +89,20 @@ Iec61850Server::~Iec61850Server()
 void Iec61850Server::setPointModel(Simu61850Model *model)
 {
     m_pointModel = model;
+    m_ported->setPointModel(model);
+}
+
+void Iec61850Server::setScdFile(const QString &path)
+{
+    m_ported->setScdFile(path);
 }
 
 // ================= 启动/停止 =================
 bool Iec61850Server::startServer(const QString &ip, int port, QString *errMsg)
 {
+    if (m_backend == BackendPorted)
+        return m_ported->startServer(ip, port, errMsg);
+
     if (m_state == Running) return true;
 
     setState(Starting);
@@ -130,6 +159,12 @@ bool Iec61850Server::startServer(const QString &ip, int port, QString *errMsg)
 
 bool Iec61850Server::adoptListeningFd(qintptr socketDescriptor)
 {
+    // 移植内核由 MMSLite 栈自管监听 socket，不支持接管外部 fd（仅 Legacy 可用）
+    if (m_backend == BackendPorted) {
+        Q_UNUSED(socketDescriptor);
+        emit errorOccurred("Ported 后端不支持接管监听句柄（特权端口场景请切换 Legacy）");
+        return false;
+    }
 #ifdef Q_OS_WIN
     Q_UNUSED(socketDescriptor);
     return false;
@@ -152,6 +187,10 @@ bool Iec61850Server::adoptListeningFd(qintptr socketDescriptor)
 
 void Iec61850Server::stopServer()
 {
+    if (m_backend == BackendPorted) {
+        m_ported->stopServer();
+        return;
+    }
     if (m_state == Stopped) return;
 
     // 丢弃未发送的上报队列，停止合并定时器
@@ -1684,6 +1723,10 @@ void Iec61850Server::handleMmsWrite(QTcpSocket *client, const QByteArray &pdu, i
 void Iec61850Server::onDataChanged(const QString &ied, const QString &ref,
                                    const QVariant &value, quint8 quality)
 {
+    if (m_backend == BackendPorted) {
+        m_ported->onDataChanged(ied, ref, value, quality);
+        return;
+    }
     if (m_state != Running) return;
 
     // 无在线客户端时缓存数据变化，客户端接入后补发
