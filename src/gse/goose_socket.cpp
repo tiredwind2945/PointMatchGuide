@@ -15,6 +15,21 @@
 
 #ifdef Q_OS_WIN
 // Windows：无 AF_PACKET，GOOSE 仅 Linux 支持
+GooseSocket::GooseSocket(QObject *parent)
+    : QObject(parent)
+{
+}
+
+GooseSocket::~GooseSocket()
+{
+    close();
+}
+
+void GooseSocket::close()
+{
+    // Windows 下无套接字，幂等空实现
+}
+
 bool GooseSocket::open(const QString &, const QStringList &, QString *errMsg)
 {
     if (errMsg) *errMsg = QStringLiteral("GOOSE 需要 Linux 以太网原始套接字（AF_PACKET），当前平台不支持。");
