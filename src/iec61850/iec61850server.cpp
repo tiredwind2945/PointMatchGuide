@@ -32,6 +32,7 @@ static const quint8 MMS_INITIATE_RESPONSE = 0x09;
 
 // 部分厂商主站的私有关联帧：整段 ACSE AARQ + MMS initiate 嵌套在 0D <len> 头内
 static const quint8 PRIVATE_ASSOC_FRAME = 0x0D;
+static const quint8 PRIVATE_ACCEPT_FRAME = 0x0E;   // COSP ACCEPT SPDU
 static const quint8 PRIVATE_DATA_FRAME = 0x19;
 
 // TPKT (RFC 1006) / COTP (ISO 8073) 常量
@@ -1235,13 +1236,14 @@ void Iec61850Server::handlePrivateFramedAssociate(QTcpSocket *client,
             respContent.append(tlv);
     }
 
-    // 0D <len> 帧头（长度按单字节）
+    // 0D/0E <len> 帧头（长度按单字节）。
+    // COSP 标准请求用 CONNECT(0D)，响应应回 ACCEPT(0E)。
     if (respContent.size() > 255) {
         qWarning() << "61850 0D 应答帧过长:" << respContent.size();
         return;
     }
     QByteArray frame;
-    frame.append(char(PRIVATE_ASSOC_FRAME));
+    frame.append(char(PRIVATE_ACCEPT_FRAME));
     frame.append(static_cast<char>(respContent.size()));
     frame.append(respContent);
 
