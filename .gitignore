@@ -13,3 +13,5 @@ src/CMakePresets.json
 *.db-shm
 # MSVC 构建目录
 build-msvc/
+# 构建产物输出目录（-DDEP_ROOT 覆盖时生成）
+dep/

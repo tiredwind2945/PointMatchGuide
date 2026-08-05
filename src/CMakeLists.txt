@@ -71,6 +71,17 @@ endif()
 set(QT_VERSION_MAJOR 5)
 add_subdirectory(${QXLSX_SOURCE_DIR} ${CMAKE_BINARY_DIR}/qxlsx)
 
+# ====================================================================
+# IEC 61850 仿真内核（从公司通用 61850 模拟器 simu61850 移植）：
+#   mmslite   —— SISCO MMSLite 协议栈（纯 C，静态库）
+#   mmssrv    —— MMS Server Qt 封装（原 IECmmssrv）
+#   p61850srv —— 61850 服务器核心：P6 模型/报告/遥控（原 IEC61850srv）
+# 业务层通过 src/iec61850 的 Facade 访问，不直接接触本层。
+# ====================================================================
+add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/mmslite   ${CMAKE_BINARY_DIR}/mmslite)
+add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/mmssrv    ${CMAKE_BINARY_DIR}/mmssrv)
+add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/p61850srv ${CMAKE_BINARY_DIR}/p61850srv)
+
 # 源代码文件
 set(SRC_FILES
     main.cpp
@@ -216,10 +227,11 @@ target_link_libraries(pointmatchguide
 if(WIN32)
     # QXlsx 由 add_subdirectory 提供；网络枚举（GetAdaptersAddresses）
     # 与 UAC 提权（ShellExecuteW）需要系统库
-    target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx ws2_32 iphlpapi shell32 advapi32)
+    target_link_libraries(pointmatchguide PRIVATE
+        QXlsx::QXlsx iec61850srv ws2_32 iphlpapi shell32 advapi32)
 else()
     # QXlsx 与 Windows 一致，由 3rdparty/QXlsx 源码 add_subdirectory 提供
-    target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx)
+    target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx iec61850srv)
 endif()
 
 # 配置完成后自动将 compile_commands.json 同步到源码目录（供 clangd 使用）
