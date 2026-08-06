@@ -341,7 +341,13 @@ QByteArray MMSHandler::SetValueToBuf(int typeID, const QVariant &val)
     if(ret != SD_SUCCESS) {
         return buf;
     }
-    buf.resize(rt_ctrl.rt_first->offset_to_last);
+    // 模板按固定布局；可变长字段（UTF8/OCTET/BIT 串、UTC/BINARY_TIME）实际
+    // 写入可能超过模板 el_size（如 BINARY_TIME(6) 写 8 字节、长 UTF8 串写实际
+    // 长度、OCTET/BIT 串变长时多 2 字节长度头），而 pos 按 el_size 递增，
+    // 导致写越界 → 堆损坏（0xC0000374）。分配余量缓冲防越界，
+    // 返回时截断到模板大小，避免报文膨胀。
+    const int templateSize = rt_ctrl.rt_first->offset_to_last;
+    buf.resize(templateSize + 1024);
     buf.fill(0);
     QList<QVariant> stack;
     QVariant current=val;
@@ -602,7 +608,8 @@ QByteArray MMSHandler::SetValueToBuf(int typeID, const QVariant &val)
         }
         pos+=rtt->el_size;
     }
-    return buf;
+    // 截断到模板大小：余量区只用于吸收越界写入，防止堆损坏（见上方注释）
+    return buf.left(templateSize);
 }
 
 QVariant MMSHandler::GetValueFromBuf(const QByteArray& buf, int typeID)

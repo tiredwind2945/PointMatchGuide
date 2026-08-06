@@ -467,6 +467,25 @@ P6Data *Ported61850Server::findP6Data(const QString &ref) const
             }
         }
     }
+    // 4) DO 级引用（点表 FCDA 无 daName，如 ...$VRtg / ...$ARtgSnd）：
+    //    回退到常见值叶子（stVal / mag.f / setMag.f / cVal.mag.f），
+    //    与遥信/遥测/遥调落地回写（onDataChanged）对齐，避免
+    //    "未找到 P6 节点" 且回写真正触发报告
+    if (!ref.endsWith('$')) {
+        const QStringList valueLeaves = { "$stVal", "$mag$f", "$setMag$f", "$cVal$mag$f" };
+        for (const QString &leaf : valueLeaves) {
+            const QString cand = ref + leaf;
+            auto it3 = m_refMap.find(cand);
+            if (it3 != m_refMap.end())
+                return it3.value();
+            for (const QString &iedName : m_iedNames) {
+                const QString candidate = stripIedPrefix(cand, iedName);
+                it3 = m_refMap.find(candidate);
+                if (it3 != m_refMap.end())
+                    return it3.value();
+            }
+        }
+    }
     return nullptr;
 }
 
