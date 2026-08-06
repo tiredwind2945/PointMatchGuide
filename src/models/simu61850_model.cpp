@@ -391,17 +391,19 @@ int Simu61850Model::findRowByP6Ref(const QString &p6Ref) const
     }
 
     for (const QString &cand : candidates) {
+        // 点表行可能用点号写 SDO 结构（PPV.phsAB），与候选的 $ 分隔归一比较
+        const QString candDotted = QString(cand).replace('.', '$');
         for (int i = 0; i < m_points.size(); ++i) {
             const Simu61850Point &pt = m_points.at(i);
             // P6 引用含 LD 全名（IED名+LDInst名，如 CG3501MEAS/...），与点表
             // reference 格式一致，直接按完整引用比较即可命中；再兜底剥 IED
-            // 前缀比较，兼容 P6 LD 名不含 IED 前缀的模型
-            if (pt.reference == cand)
+            // 前缀比较，兼容 P6 LD 名不含 IED 前缀的模型；点号/$ 双向归一
+            if (pt.reference == cand || pt.reference == candDotted)
                 return i;
             const QString stripped =
                 pt.reference.startsWith(pt.iedName) ? pt.reference.mid(pt.iedName.size())
                                                     : pt.reference;
-            if (stripped == cand)
+            if (stripped == cand || stripped == candDotted)
                 return i;
         }
     }

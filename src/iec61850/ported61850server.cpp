@@ -37,6 +37,15 @@ QString stripIedPrefix(const QString &ref, const QString &ied)
     return ref;
 }
 
+/// 是否为"值叶子"：P6 叶子节点中真正的数据值节点（stVal/mag.f/setMag.f...），
+/// 区别于品质/时标等附属节点（$q/$t/$ctlModel...）——前缀回退匹配时优先选值叶子
+bool isValueLeaf(const QString &key)
+{
+    return key.endsWith("$stVal") || key.endsWith("$mag$f")
+        || key.endsWith("$setMag$f") || key.endsWith("$cVal$mag$f")
+        || key.endsWith("$posVal") || key.endsWith("$val");
+}
+
 /// 61850 MMS 原始报文流量钩子：由 SISCO RFC1006 传输层（tp0_socks.c）
 /// 在每个完整 TPKT 帧收发后回调（后台协议栈服务线程），转为
 /// log.comm.packet.mms 报文日志。回调为静态函数（不捕获 this），
@@ -438,54 +447,60 @@ P6Data *Ported61850Server::findP6Data(const QString &ref) const
 {
     if (m_refMap.isEmpty())
         return nullptr;
-    // 1) 直接匹配（本工程引用剥 IED 前缀后即 P6 内部引用）
-    auto it = m_refMap.find(ref);
-    if (it != m_refMap.end())
-        return it.value();
-    // 2) 逐 IED 剥前缀匹配
+
+    // ---- 引用归一化 ----
+    // 点表与 P6 引用存在多种写法差异（IED前缀/点号 vs $ 分隔/DA 层级），
+    // 先归一化生成变体（去尾$、点号转$、剥 IED 前缀），再逐变体按
+    // 精确 → 常见值叶子后缀 → MX别名 → 前缀兜底 四层匹配，
+    // 保证 P6 模型存在的点都能命中（不再受单一格式限制）
+    QString base = ref;
+    while (base.endsWith('$'))
+        base.chop(1);                       // FCDA 无 daName 时点表引用带尾 $
+    QStringList variants;
+    variants << base;
+    const QString dotted = QString(base).replace('.', '$');   // SDO：PPV.phsAB → PPV$phsAB
+    if (dotted != base)
+        variants << dotted;
     for (const QString &iedName : m_iedNames) {
-        const QString candidate = stripIedPrefix(ref, iedName);
-        it = m_refMap.find(candidate);
+        const QString stripped = stripIedPrefix(base, iedName);
+        if (!variants.contains(stripped))
+            variants << stripped;
+        const QString strippedDotted = stripIedPrefix(dotted, iedName);
+        if (strippedDotted != stripped && !variants.contains(strippedDotted))
+            variants << strippedDotted;
+    }
+
+    const QStringList valueLeaves = { "$stVal", "$mag$f", "$setMag$f", "$cVal$mag$f", "$posVal" };
+
+    for (const QString &v : qAsConst(variants)) {
+        // 1) 精确匹配
+        auto it = m_refMap.find(v);
         if (it != m_refMap.end())
             return it.value();
-    }
-    // 3) telemeter alias: MV/CMV value leaf is mag.f / cVal.mag.f,
-    //    while point tables often write stVal (same habit as status).
-    if (ref.contains("$MX$") && ref.endsWith("$stVal")) {
-        const QString base = ref.left(ref.size() - QString("$stVal").size());
-        const QStringList valueLeaves = { "$mag$f", "$cVal$mag$f" };
+
+        // 2) 常见值叶子后缀：DO 级/结构级引用补全 stVal/mag.f/setMag.f/...
         for (const QString &leaf : valueLeaves) {
-            const QString alias = base + leaf;
-            auto it2 = m_refMap.find(alias);
-            if (it2 != m_refMap.end())
-                return it2.value();
-            for (const QString &iedName : m_iedNames) {
-                const QString candidate = stripIedPrefix(alias, iedName);
-                it2 = m_refMap.find(candidate);
-                if (it2 != m_refMap.end())
-                    return it2.value();
+            it = m_refMap.find(v + leaf);
+            if (it != m_refMap.end())
+                return it.value();
+        }
+
+        // 3) MX 遥测别名：点表写 stVal ↔ P6 值叶子 mag.f / cVal.mag.f
+        if (v.contains("$MX$") && v.endsWith("$stVal")) {
+            const QString base2 = v.left(v.size() - QString("$stVal").size());
+            for (const QString &leaf : { "$mag$f", "$cVal$mag$f" }) {
+                it = m_refMap.find(base2 + leaf);
+                if (it != m_refMap.end())
+                    return it.value();
             }
         }
-    }
-    // 4) DO 级引用（点表 FCDA 无 daName，如 ...$VRtg / ...$VRtg$）：
-    //    回退到常见值叶子（stVal / mag.f / setMag.f / cVal.mag.f），
-    //    与遥信/遥测/遥调落地回写（onDataChanged）对齐
-    QString doRef = ref;
-    if (doRef.endsWith('$'))
-        doRef.chop(1);                 // FCDA 无 daName 时点表引用带尾 $
-    if (!doRef.isEmpty()) {
-        const QStringList valueLeaves = { "$stVal", "$mag$f", "$setMag$f", "$cVal$mag$f" };
-        for (const QString &leaf : valueLeaves) {
-            const QString cand = doRef + leaf;
-            auto it3 = m_refMap.find(cand);
-            if (it3 != m_refMap.end())
-                return it3.value();
-            for (const QString &iedName : m_iedNames) {
-                const QString candidate = stripIedPrefix(cand, iedName);
-                it3 = m_refMap.find(candidate);
-                if (it3 != m_refMap.end())
-                    return it3.value();
-            }
+
+        // 4) 前缀兜底：引用为 DO/结构级（P6 叶子以其为前缀）→ 取第一个值叶子
+        for (auto it2 = m_refMap.lowerBound(v); it2 != m_refMap.end(); ++it2) {
+            if (!it2.key().startsWith(v))
+                break;
+            if (isValueLeaf(it2.key()))
+                return it2.value();
         }
     }
     return nullptr;
