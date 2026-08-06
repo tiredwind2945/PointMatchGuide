@@ -583,6 +583,33 @@ QListView::item:disabled {
     background-color: #080e18;
 }
 
+/* IED 树（QTreeView）：选中高亮不带 :focus 前缀，
+   覆盖失焦状态，避免点击表格后树选中高亮消失 */
+QTreeView::item {
+    padding: 4px 8px;
+    border: none;
+}
+
+QTreeView::item:hover {
+    background-color: rgba(0, 180, 216, 0.12);
+    color: #ffffff;
+}
+
+QTreeView::item:selected {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(0, 136, 204, 0.5),
+        stop:1 rgba(0, 102, 153, 0.5));
+    color: #ffffff;
+    border: 1px solid rgba(0, 212, 255, 0.5);
+}
+
+QTreeView::item:selected:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 rgba(0, 153, 221, 0.6),
+        stop:1 rgba(0, 119, 170, 0.6));
+    border: 1px solid rgba(102, 224, 255, 0.6);
+}
+
 /**********************************************************
  * QScrollBar
  **********************************************************/

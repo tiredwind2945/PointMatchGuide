@@ -708,10 +708,85 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
     QModelIndex index = ui->tbv_61850->indexAt(pos);
     if (!index.isValid()) return;
 
-    int row = m_proxy->mapToSource(index).row();
-    const auto &pt = m_model->pointAt(row);
+    // ---- 收集选中行（支持 Ctrl/Shift 多选批量）----
+    QVector<int> rows;
+    QItemSelectionModel *selModel = ui->tbv_61850->selectionModel();
+    if (selModel) {
+        const QModelIndexList selRows = selModel->selectedRows();
+        for (const QModelIndex &sel : selRows) {
+            const int r = m_proxy->mapToSource(sel).row();
+            if (r >= 0 && !rows.contains(r))
+                rows.append(r);
+        }
+    }
+    // 右键点击的行不在选中集中 → 单选该行（与表格当前选中保持一致）
+    if (!rows.contains(m_proxy->mapToSource(index).row())) {
+        rows.clear();
+        rows.append(m_proxy->mapToSource(index).row());
+        if (selModel)
+            selModel->select(index, QItemSelectionModel::ClearAndSelect
+                                        | QItemSelectionModel::Rows);
+    }
+    if (rows.isEmpty())
+        return;
 
     QMenu menu(m_window);
+
+    // ---- 多选：同类型提供批量操作；类型不一致给出提示 ----
+    if (rows.size() > 1) {
+        const int firstType = m_model->pointAt(rows.first()).pointType;
+        bool sameType = true;
+        for (int r : rows) {
+            if (m_model->pointAt(r).pointType != firstType) {
+                sameType = false;
+                break;
+            }
+        }
+        QAction *actBatch = nullptr;
+        if (sameType) {
+            if (firstType == 1 || firstType == 3)
+                actBatch = menu.addAction(QString("批量变位（%1 个点）").arg(rows.size()));
+            else if (firstType == 2 || firstType == 4)
+                actBatch = menu.addAction(QString("批量设置（%1 个点）").arg(rows.size()));
+            else {
+                QAction *hint = menu.addAction("所选点类型不支持批量操作");
+                hint->setEnabled(false);
+            }
+        } else {
+            QAction *hint = menu.addAction(
+                QString("选中 %1 行类型不一致，无法批量操作").arg(rows.size()));
+            hint->setEnabled(false);
+        }
+
+        QAction *selected = menu.exec(ui->tbv_61850->viewport()->mapToGlobal(pos));
+        if (!selected || !actBatch)
+            return;
+
+        if (firstType == 1 || firstType == 3) {
+            // 批量变位：全部 bool 点合↔分
+            for (int r : rows)
+                m_model->toggleYX(r);
+            appendEvent(QString("批量变位 %1 个点").arg(rows.size()));
+        } else {
+            // 批量设置：弹一次输入框，应用到全部选中点
+            bool ok = false;
+            const double val = QInputDialog::getDouble(
+                m_window, "批量设置",
+                QString("为选中的 %1 个遥测/遥调点设置值：").arg(rows.size()),
+                0.0, -100000, 100000, 2, &ok);
+            if (!ok)
+                return;
+            for (int r : rows)
+                m_model->setYCSimValue(r, val);
+            appendEvent(QString("批量设置 %1 个点 = %2").arg(rows.size()).arg(val));
+        }
+        return;
+    }
+
+    // ---- 单选：常规操作 ----
+    const int row = rows.first();
+    const auto &pt = m_model->pointAt(row);
+
     QAction *actChange = nullptr;
 
     // 按点操作能力决定菜单文案（区别于按 pointType 大类）
