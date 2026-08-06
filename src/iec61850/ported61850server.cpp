@@ -467,14 +467,16 @@ P6Data *Ported61850Server::findP6Data(const QString &ref) const
             }
         }
     }
-    // 4) DO 级引用（点表 FCDA 无 daName，如 ...$VRtg / ...$ARtgSnd）：
+    // 4) DO 级引用（点表 FCDA 无 daName，如 ...$VRtg / ...$VRtg$）：
     //    回退到常见值叶子（stVal / mag.f / setMag.f / cVal.mag.f），
-    //    与遥信/遥测/遥调落地回写（onDataChanged）对齐，避免
-    //    "未找到 P6 节点" 且回写真正触发报告
-    if (!ref.endsWith('$')) {
+    //    与遥信/遥测/遥调落地回写（onDataChanged）对齐
+    QString doRef = ref;
+    if (doRef.endsWith('$'))
+        doRef.chop(1);                 // FCDA 无 daName 时点表引用带尾 $
+    if (!doRef.isEmpty()) {
         const QStringList valueLeaves = { "$stVal", "$mag$f", "$setMag$f", "$cVal$mag$f" };
         for (const QString &leaf : valueLeaves) {
-            const QString cand = ref + leaf;
+            const QString cand = doRef + leaf;
             auto it3 = m_refMap.find(cand);
             if (it3 != m_refMap.end())
                 return it3.value();
