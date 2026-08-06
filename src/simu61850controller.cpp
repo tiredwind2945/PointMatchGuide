@@ -7,9 +7,9 @@
 #include "models/simu61850_model.h"
 #include "models/simu61850_filter_proxy.h"
 #include "parser/scdparser.h"
-#include "gse/goose_engine.h"
-#include "gse/goose_builder.h"
-#include "gse/goose_socket.h"
+#include "iec61850/gse/goose_engine.h"
+#include "iec61850/gse/goose_builder.h"
+#include "iec61850/gse/goose_socket.h"
 
 #include <QMessageBox>
 #include <QInputDialog>

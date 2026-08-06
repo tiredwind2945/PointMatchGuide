@@ -166,13 +166,13 @@ set(IEC61850_FILES
     iec61850/privport.cpp
 )
 set(GSE_FILES
-    gse/goose_codec.cpp
-    gse/goose_root.cpp
-    gse/goose_socket.cpp
-    gse/goose_publisher.cpp
-    gse/goose_subscriber.cpp
-    gse/goose_builder.cpp
-    gse/goose_engine.cpp
+    iec61850/gse/goose_codec.cpp
+    iec61850/gse/goose_root.cpp
+    iec61850/gse/goose_socket.cpp
+    iec61850/gse/goose_publisher.cpp
+    iec61850/gse/goose_subscriber.cpp
+    iec61850/gse/goose_builder.cpp
+    iec61850/gse/goose_engine.cpp
 )
 set(SIMU104_FILES
     simu104_send_dialog.cpp
@@ -210,8 +210,6 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/iec104
         ${PROJECT_SOURCE_DIR}/iec61850
-        ${PROJECT_SOURCE_DIR}/gse
-        ${PROJECT_SOURCE_DIR}/delegate
 )
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
 set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")
@@ -262,8 +260,6 @@ target_include_directories(pmg_61850_smoke PRIVATE
     ${PROJECT_SOURCE_DIR}/models
     ${PROJECT_SOURCE_DIR}/iec104
     ${PROJECT_SOURCE_DIR}/iec61850
-    ${PROJECT_SOURCE_DIR}/gse
-    ${PROJECT_SOURCE_DIR}/delegate
 )
 target_link_libraries(pmg_61850_smoke PRIVATE Qt5::Core Qt5::Network iec61850srv)
 if(WIN32)
