@@ -107,12 +107,6 @@ set(SRC_FILES
     powerdictmanager.cpp
     powerpointenginepro.cpp
     dbmanager.cpp
-    configstore.cpp
-    projectstore.cpp
-    channelconfigstore.cpp
-    iedstore.cpp
-    pointtablestore.cpp
-    mappingstore.cpp
     logindialog.cpp
     usermanagerdialog.cpp
     projectmanagerdialog.cpp
@@ -121,7 +115,6 @@ set(SRC_FILES
     mappingmanagerdialog.cpp
     protocol61850dialog.cpp
     pointmatchconfigdialog.cpp
-    pointmatchconfigstore.cpp
     ptm_verifier.cpp
     pointmatchengine.cpp
     pointmatchcontroller.cpp
@@ -131,7 +124,6 @@ set(SRC_FILES
     reportpagecontroller.cpp
     reportpdfwriter.cpp
     refmatcher.cpp
-    validationstore.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
     logging/logwindow.cpp
@@ -148,6 +140,16 @@ set(PARSER_FILES
     parser/historyeventparser.cpp
     parser/rcdparser.cpp
     parser/xlsxparser.cpp
+)
+set(STORE_FILES
+    store/channelconfigstore.cpp
+    store/configstore.cpp
+    store/iedstore.cpp
+    store/mappingstore.cpp
+    store/pointtablestore.cpp
+    store/pointmatchconfigstore.cpp
+    store/projectstore.cpp
+    store/validationstore.cpp
 )
 set(VALIDATE_FILES
     validate/scd_validator.cpp
@@ -198,6 +200,7 @@ add_executable(pointmatchguide
     ${SRC_FILES}
     ${UI_FILES}
     ${PARSER_FILES}
+    ${STORE_FILES}
     ${VALIDATE_FILES}
     ${CUSTOM_WIDGET_FILES}
     ${MODEL_FILES}
@@ -213,6 +216,7 @@ target_include_directories(pointmatchguide
     PRIVATE
         ${PROJECT_SOURCE_DIR}/include
         ${PROJECT_SOURCE_DIR}/parser
+        ${PROJECT_SOURCE_DIR}/store
         ${PROJECT_SOURCE_DIR}/custom_widgets
         ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/iec104

@@ -1,8 +1,8 @@
 #include "excelimportworker.h"
 
-#include "pointtablestore.h"
-#include "mappingstore.h"
-#include "iedstore.h"
+#include "store/iedstore.h"
+#include "store/mappingstore.h"
+#include "store/pointtablestore.h"
 #include "dbtypes.h"
 
 #include <QSqlDatabase>

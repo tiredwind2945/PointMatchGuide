@@ -7,14 +7,14 @@
 #include <functional>
 
 #include "dbtypes.h"
-#include "configstore.h"
-#include "projectstore.h"
-#include "channelconfigstore.h"
-#include "iedstore.h"
-#include "pointtablestore.h"
-#include "mappingstore.h"
-#include "pointmatchconfigstore.h"
-#include "validationstore.h"
+#include "store/channelconfigstore.h"
+#include "store/configstore.h"
+#include "store/iedstore.h"
+#include "store/mappingstore.h"
+#include "store/pointmatchconfigstore.h"
+#include "store/pointtablestore.h"
+#include "store/projectstore.h"
+#include "store/validationstore.h"
 
 /// 数据库管理器（门面）
 ///
