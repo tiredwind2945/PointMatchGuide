@@ -10,5 +10,6 @@
         <file>dict/measure.dict</file>
         <file>dict/synonym.dict</file>
         <file alias="database/init_database.sql">../database/init_database.sql</file>
+        <file alias="p61850/basic_type.txt">resources/p61850/basic_type.txt</file>
     </qresource>
 </RCC>
