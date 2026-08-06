@@ -276,6 +276,19 @@ QByteArray buildFileClose(quint32 frsmid, int invokeId)
     return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
 }
 
+// SISCO float Data：[7] 05 08 <IEEE-754 单精度 4 字节大端>
+QByteArray buildFloatData(float v)
+{
+    quint32 bits;
+    memcpy(&bits, &v, 4);
+    QByteArray out = QByteArray::fromHex("87 05 08");
+    out.append(char((bits >> 24) & 0xFF));
+    out.append(char((bits >> 16) & 0xFF));
+    out.append(char((bits >> 8) & 0xFF));
+    out.append(char(bits & 0xFF));
+    return out;
+}
+
 // 提取 GetNameList 响应中的 VisibleString 名称
 QStringList extractNames(const QByteArray &payload)
 {
@@ -377,15 +390,44 @@ int main(int argc, char *argv[])
     for (P6IED *ied : server.getP61850Handler()->m_lstIED)
         logToFile("   IED: " + ied->GetName());
 
-    // 引用解析验证：ST 精确命中 + MX 遥测 stVal→mag.f 别名回退
-    P6Data *stNode = server.findP6Data("CMA0001BLD0/LLN0$ST$Mod$stVal");
-    P6Data *mxAliasNode = server.findP6Data("CMA0001BLD0/SPVT1$MX$Vol4$stVal");
-    if (!stNode || !mxAliasNode) {
-        logToFile("FAIL: findP6Data 解析异常（ST 精确/MX 别名）");
+    // 引用解析验证：从模型发现第一个 ST stVal / MX mag.f 叶子，
+    // 校验 ST 精确命中与 MX 遥测 stVal→mag.f 别名回退（兼容任意 SCD）
+    QString stRef, mxRef;
+    for (P6IED *ied : server.getP61850Handler()->m_lstIED) {
+        const auto datas = ied->findChildren<P6Data *>();
+        for (P6Data *d : datas) {
+            if (!d->children().isEmpty())
+                continue;
+            const QString r = d->GetFullRef();
+            if (stRef.isEmpty() && r.contains("$ST$") && r.endsWith("$stVal"))
+                stRef = r;
+            if (mxRef.isEmpty() && r.contains("$MX$") && r.endsWith("$mag$f"))
+                mxRef = r;
+        }
+        if (!stRef.isEmpty() && !mxRef.isEmpty())
+            break;
+    }
+    if (stRef.isEmpty()) {
+        logToFile("FAIL: 模型内未找到 ST stVal 叶子");
+        return 7;
+    }
+    P6Data *stNode = server.findP6Data(stRef);
+    if (!stNode) {
+        logToFile("FAIL: findP6Data 解析异常（ST 精确）");
         return 7;
     }
     logToFile("OK: findP6Data 解析 ST=" + stNode->GetFullRef());
-    logToFile("OK: findP6Data 解析 MX 别名=" + mxAliasNode->GetFullRef());
+    if (!mxRef.isEmpty()) {
+        // MX 别名：把 $mag$f 换成 $stVal（长度一致），验证回退解析
+        const QString mxAliasRef = mxRef.left(mxRef.size() - 6) + "$stVal";
+        P6Data *mxAliasNode = server.findP6Data(mxAliasRef);
+        if (!mxAliasNode) {
+            logToFile("FAIL: findP6Data 解析异常（MX 别名）");
+            return 7;
+        }
+        logToFile("OK: findP6Data 解析 MX 别名=" + mxAliasNode->GetFullRef()
+                  + "（原始引用 " + mxAliasRef + "）");
+    }
 
     QTcpSocket sock;
     QByteArray rx;
@@ -401,10 +443,17 @@ int main(int argc, char *argv[])
     int svcInvoke = 5;   // Write/文件服务 invokeId 自增
     QString rptEnaRef;   // RCB RptEna 引用（LLN0$BR$...$RptEna）
     quint32 frsmid = 0;  // FileOpen 返回的文件句柄
+    QString ytDomain;    // 遥调 setMag 所在域
+    QString ytItem;      // 遥调 setMag 引用
+    QString ytFull;      // 遥调 setMag 完整引用（LD/...，供 onDataChanged）
+    QStringList ytRcbs;  // setMag 所在域内的 RCB RptEna 完整引用
+    int ytRcbIdx = 0;    // RCB 启用计数
+    int ytWrite = 0;     // 遥调连续写入计数（复现"几次后崩溃"）
     int stage = 0;       // 0=CR 1=CONNECT 2=VMD-GNL 3=域GNL(翻页) 4=Read(ST)
                          // 5=Read(MX) 6=跨IED-GNL 7=跨IED-Read
                          // 8=写RptEna 9=读RptEna 10=写GI 11=收InformationReport
-                         // 12=FOpen 13=FRead 14=FClose 15=越界FOpen 16=完成
+                         // 12=FOpen 13=FRead 14=FClose 15=越界FOpen
+                         // 16=遥调连续写入复现 17=完成
     int stepFail = 0;
 
     auto processFrames = [&]() -> bool {
@@ -538,9 +587,14 @@ int main(int argc, char *argv[])
                     readRespSt = payload;
                     logToFile("OK: MMS Read(ST) 成功（确认响应含 Read-Response A4）");
                     if (mxItem.isEmpty()) {
-                        logToFile("FAIL: 域内未找到 MX mag.f 叶子");
-                        stepFail = 6;
-                        return false;
+                        logToFile("NOTE: 域内无 MX mag.f 叶子，跳过 MX 读");
+                        stage = 6;
+                        // 跨 IED GetNameList：请求其它 IED（或未知域）应返回空
+                        const QByteArray gnl = buildSessionData(buildCoppData(
+                            buildGetNameListDom(QByteArray("CMB0001BLD0"), svcInvoke++)));
+                        logToFile("TX GetNameList(跨IED域): " + gnl.toHex(' '));
+                        sock.write(tpktData(gnl));
+                        return true;
                     }
                     stage = 5;
                     logToFile("Read MX 目标: " + names.first() + "/" + mxItem);
@@ -781,11 +835,137 @@ int main(int argc, char *argv[])
                 if (payload.contains(QByteArray::fromHex("a2"))) {
                     logToFile("OK: 越界 FileOpen 被拒（confirmed-ErrorPDU）: "
                               + payload.toHex(' '));
+                    // 遥调复现：从模型找 SP 定值 setMag 叶子（跨域），
+                    // RptEna 已启用，连续写 5 次浮点值（每次值变化），
+                    // 并模拟 APP 落地（onDataChanged→报告路径），复现"几次后闪退"
+                    QString ytFullRef;
+                    for (P6IED *ied : server.getP61850Handler()->m_lstIED) {
+                        const auto datas = ied->findChildren<P6Data *>();
+                        for (P6Data *d : datas) {
+                            if (!d->children().isEmpty())
+                                continue;
+                            const QString r = d->GetFullRef();
+                            if (r.contains("$SP$") && r.endsWith("$setMag$f")) {
+                                ytFullRef = r;
+                                break;
+                            }
+                        }
+                        if (!ytFullRef.isEmpty())
+                            break;
+                    }
+                    if (ytFullRef.isEmpty()) {
+                        logToFile("FAIL: 未找到 SP setMag 叶子");
+                        stepFail = 16;
+                        return false;
+                    }
+                    const int slash = ytFullRef.indexOf('/');
+                    ytDomain = slash > 0 ? ytFullRef.left(slash) : ytFullRef;
+                    ytItem = slash > 0 ? ytFullRef.mid(slash + 1) : QString();
+                    ytFull = ytFullRef;
+                    // 收集 setMag 所在域内的 RCB RptEna（启用后写 setMag 才会触发报告编码）
+                    ytRcbs.clear();
+                    for (P6IED *ied : server.getP61850Handler()->m_lstIED) {
+                        const auto datas = ied->findChildren<P6Data *>();
+                        for (P6Data *d : datas) {
+                            if (!d->children().isEmpty())
+                                continue;
+                            const QString r = d->GetFullRef();
+                            if (r.startsWith(ytDomain + "/")
+                                && (r.contains("$BR$") || r.contains("$RP$"))
+                                && r.endsWith("$RptEna")) {
+                                ytRcbs.append(r);
+                            }
+                        }
+                    }
+                    logToFile(QString("遥调域 %1 内 RCB RptEna 数量=%2")
+                                  .arg(ytDomain).arg(ytRcbs.size()));
                     stage = 16;
-                    return false;
+                    ytWrite = -1;   // 先启用 RCB
+                    ytRcbIdx = 0;
+                    if (!ytRcbs.isEmpty()) {
+                        const QString rr = ytRcbs.first();
+                        const int rs = rr.indexOf('/');
+                        const QByteArray wr = buildSessionData(buildCoppData(
+                            buildWrite(rr.left(rs).toUtf8(), rr.mid(rs + 1).toUtf8(),
+                                       QByteArray::fromHex("83 01 01"), svcInvoke++)));
+                        logToFile("TX 启用 RCB " + rr);
+                        sock.write(tpktData(wr));
+                    } else {
+                        ytWrite = 0;
+                        const QByteArray wr = buildSessionData(buildCoppData(
+                            buildWrite(ytDomain.toUtf8(), ytItem.toUtf8(),
+                                       buildFloatData(float(ytWrite + 1)), svcInvoke++)));
+                        logToFile(QString("TX 遥调 Write #%1 (%2)")
+                                      .arg(ytWrite + 1).arg(ytFullRef));
+                        sock.write(tpktData(wr));
+                    }
+                    return true;
                 }
                 logToFile("FAIL: 越界 FileOpen 未被拒绝: " + payload.toHex(' '));
                 stepFail = 15;
+                return false;
+            }
+            if (stage == 16) {
+                if (payload.contains(QByteArray::fromHex("a3"))) {
+                    // 落地触发的 InformationReport 可能先于下一个写响应到达
+                    logToFile("OK: 遥调落地后收到 InformationReport（A3）");
+                    return true;
+                }
+                if (!payload.contains(QByteArray::fromHex("a5"))) {
+                    logToFile("FAIL: 遥调 Write 响应异常: " + payload.toHex(' '));
+                    stepFail = 16;
+                    return false;
+                }
+                // ---- 阶段 A：逐个启用 setMag 域内的 RCB ----
+                if (ytWrite < 0) {
+                    ++ytRcbIdx;
+                    logToFile(QString("OK: 启用 RCB #%1").arg(ytRcbIdx));
+                    if (ytRcbIdx < ytRcbs.size()) {
+                        const QString rr = ytRcbs.at(ytRcbIdx);
+                        const int rs = rr.indexOf('/');
+                        const QByteArray wr = buildSessionData(buildCoppData(
+                            buildWrite(rr.left(rs).toUtf8(), rr.mid(rs + 1).toUtf8(),
+                                       QByteArray::fromHex("83 01 01"), svcInvoke++)));
+                        logToFile("TX 启用 RCB " + rr);
+                        sock.write(tpktData(wr));
+                        return true;
+                    }
+                    ytWrite = 0;   // RCB 全部启用，开始连续写 setMag
+                }
+                // ---- 阶段 B：连续写 setMag，模拟 APP 落地触发报告 ----
+                ++ytWrite;
+                logToFile(QString("OK: 遥调 Write #%1 成功").arg(ytWrite));
+                // 模拟 APP 落地：协议栈写成功后主线程回写 P6 触发 RCB 报告
+                server.onDataChanged(QString(), ytFull,
+                                     double(ytWrite), 0);
+                if (ytWrite < 5) {
+                    const QByteArray wr = buildSessionData(buildCoppData(
+                        buildWrite(ytDomain.toUtf8(), ytItem.toUtf8(),
+                                   buildFloatData(float(ytWrite + 1)), svcInvoke++)));
+                    logToFile(QString("TX 遥调 Write #%1").arg(ytWrite + 1));
+                    sock.write(tpktData(wr));
+                    return true;
+                }
+                // 5 次写入完成，回读最后一次值（应为 5.0）
+                stage = 17;
+                const QByteArray rd = buildSessionData(buildCoppData(
+                    buildRead(ytDomain.toUtf8(), ytItem.toUtf8(), svcInvoke++)));
+                logToFile("TX 遥调 Read 回读: " + rd.toHex(' '));
+                sock.write(tpktData(rd));
+                return true;
+            }
+            if (stage == 17) {
+                // 回读应返回浮点值（SISCO float 87 05 08 ...）
+                if (payload.contains(QByteArray::fromHex("a1"))
+                    && payload.contains(QByteArray::fromHex("a4"))
+                    && payload.contains(QByteArray::fromHex("87 05 08"))) {
+                    logToFile("OK: 遥调回读为浮点值（5 次连续写入未崩溃）: "
+                              + payload.toHex(' '));
+                    stage = 18;
+                    return false;
+                }
+                logToFile("FAIL: 遥调回读异常: " + payload.toHex(' '));
+                stepFail = 17;
                 return false;
             }
         }
@@ -800,16 +980,16 @@ int main(int argc, char *argv[])
     });
     QObject::connect(&sock, &QTcpSocket::readyRead, &sock, [&]() {
         rx += sock.readAll();
-        if (!processFrames() || stage == 16)
-            app.exit(stepFail ? stepFail : (stage == 16 ? 0 : 1));
+        if (!processFrames() || stage == 18)
+            app.exit(stepFail ? stepFail : (stage == 18 ? 0 : 1));
     });
     QObject::connect(&sock, &QTcpSocket::disconnected, &sock, [&]() {
-        if (stage != 16)
+        if (stage != 18)
             app.exit(1);
     });
     QObject::connect(&sock, &QTcpSocket::errorOccurred, &sock,
                      [&](QAbstractSocket::SocketError) {
-        if (stage != 16)
+        if (stage != 18)
             app.exit(1);
     });
 
@@ -818,7 +998,7 @@ int main(int argc, char *argv[])
     QTimer timer;
     timer.setSingleShot(true);
     QObject::connect(&timer, &QTimer::timeout, &app, [&]() {
-        if (stage == 16) {
+        if (stage == 18) {
             app.exit(0);
         } else {
             logToFile(QString("FAIL: 超时，当前阶段=%1").arg(stage));
@@ -832,13 +1012,14 @@ int main(int argc, char *argv[])
     if (rc == 0) {
         for (const QString &n : items)
             logToFile("   变量: " + n);
-        if (!readStOk || !readMxOk) {
+        if (!readStOk || (!mxItem.isEmpty() && !readMxOk)) {
             logToFile(QString("FAIL: Read 未全部返回确认响应（ST=%1, MX=%2）")
                           .arg(readStOk).arg(readMxOk));
             return 6;
         }
         logToFile("OK: Read(ST) 响应: " + readRespSt.toHex(' '));
-        logToFile("OK: Read(MX) 响应: " + readRespMx.toHex(' '));
+        if (!mxItem.isEmpty())
+            logToFile("OK: Read(MX) 响应: " + readRespMx.toHex(' '));
         logToFile("RESULT: PASS");
         return 0;
     }
