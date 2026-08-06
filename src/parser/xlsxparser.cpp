@@ -590,16 +590,28 @@ QList<XlsxPointEx> XlsxParser::parseFlexibleControl(const QString &filePath)
 bool XlsxParser::parseAll(const QString &filePath,
                           QList<XlsxPointEx> *yxList,
                           QList<XlsxPointEx> *ycList,
-                          QList<XlsxPointEx> *ykList)
+                          QList<XlsxPointEx> *ykList,
+                          const std::function<void(int, int)> &progress)
 {
     if (!QFile::exists(filePath))
         return false;
 
-    // 只打开/解压一次工作簿，依次解析三张表，避免重复开销
+    // 只打开/解压一次工作簿，依次解析三张表，避免重复开销；
+    // 每解析完一张表回调一次进度（3 段），由调用方刷新界面
     Document xlsx(filePath);
-    if (yxList) *yxList = parseSheetFlexible(xlsx, {"遥信表", "遥信"});
-    if (ycList) *ycList = parseSheetFlexible(xlsx, {"遥测表", "遥测"});
-    if (ykList) *ykList = parseSheetFlexible(xlsx, {"遥控表", "遥控"});
+    int stage = 0;
+    if (yxList) {
+        *yxList = parseSheetFlexible(xlsx, {"遥信表", "遥信"});
+        if (progress) progress(++stage, 3);
+    }
+    if (ycList) {
+        *ycList = parseSheetFlexible(xlsx, {"遥测表", "遥测"});
+        if (progress) progress(++stage, 3);
+    }
+    if (ykList) {
+        *ykList = parseSheetFlexible(xlsx, {"遥控表", "遥控"});
+        if (progress) progress(++stage, 3);
+    }
     return true;
 }
 

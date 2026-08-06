@@ -12,6 +12,7 @@
 #include <QList>
 #include <QStringList>
 #include <QVariantMap>
+#include <functional>
 
 class QTableWidget;
 namespace QXlsx { class Document; }
@@ -78,7 +79,8 @@ public:
     static bool parseAll(const QString &filePath,
                          QList<XlsxPointEx> *yxList,
                          QList<XlsxPointEx> *ycList,
-                         QList<XlsxPointEx> *ykList);
+                         QList<XlsxPointEx> *ykList,
+                         const std::function<void(int, int)> &progress = {});
 
 private:
     /// 列映射配置

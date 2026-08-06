@@ -347,7 +347,9 @@ void ImportController::startScdImport(const QString &filePath)
 
     // 进度框
     QProgressDialog *progress = new QProgressDialog("正在加载SCD文件...", QString(), 0, 0, m_window);
-    progress->setWindowModality(Qt::WindowModal);
+    // 解析/写库期间完全模态：禁止操作主窗口其他部分，进度框不可关闭
+    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
+    progress->setWindowModality(Qt::ApplicationModal);
     progress->setCancelButton(nullptr);
     progress->setMinimumDuration(0);
     progress->show();
@@ -621,7 +623,9 @@ bool ImportController::runRcdImport(const QString &copiedFile)
 
     // 进度框（无取消按钮；主窗口被模态遮挡，事件循环由 processEvents 手动刷新）
     QProgressDialog progress("正在解析 RCD 文件...", QString(), 0, 0, m_window);
-    progress.setWindowModality(Qt::WindowModal);
+    // 解析/写库期间完全模态：禁止操作主窗口其他部分，进度框不可关闭
+    progress.setWindowFlags(progress.windowFlags() & ~Qt::WindowCloseButtonHint);
+    progress.setWindowModality(Qt::ApplicationModal);
     progress.setCancelButton(nullptr);
     progress.setMinimumDuration(0);
     progress.show();
@@ -742,7 +746,9 @@ bool ImportController::runExcelImport(const QString &copiedFile)
     }
 
     QProgressDialog progress("正在解析主站点表...", QString(), 0, 0, m_window);
-    progress.setWindowModality(Qt::WindowModal);
+    // 解析/写库期间完全模态：禁止操作主窗口其他部分，进度框不可关闭
+    progress.setWindowFlags(progress.windowFlags() & ~Qt::WindowCloseButtonHint);
+    progress.setWindowModality(Qt::ApplicationModal);
     progress.setCancelButton(nullptr);
     progress.setMinimumDuration(0);
     progress.show();
@@ -754,7 +760,15 @@ bool ImportController::runExcelImport(const QString &copiedFile)
     QList<XlsxPointEx> yxList, ycList, ykList;
     progress.setLabelText("正在解析遥信/遥测/遥控表...");
     QApplication::processEvents();
-    if (!XlsxParser::parseAll(copiedFile, &yxList, &ycList, &ykList)) {
+    // 解析期间按表回调刷新界面：进度条持续前进，避免大表解析时界面卡死
+    const auto parseTick = [&](int done, int total) {
+        if (total > 0) {
+            progress.setMaximum(total);
+            progress.setValue(done);
+        }
+        QApplication::processEvents();
+    };
+    if (!XlsxParser::parseAll(copiedFile, &yxList, &ycList, &ykList, parseTick)) {
         progress.close();
         m_excelImportInProgress = false;
         QMessageBox::warning(m_window, "主站点表导入",

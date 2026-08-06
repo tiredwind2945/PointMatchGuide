@@ -114,6 +114,9 @@ void Simu61850Controller::init()
     // 避免双击"模拟值"列时行内编辑器与赋值对话框同时出现
     ui->tbv_61850->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
+    // 表头右键菜单：隐藏/显示列
+    setupTableHeaderContextMenu(ui->tbv_61850);
+
     // 自动模拟参数输入校验
     QIntValidator *periodValidator = new QIntValidator(1, 60000, this);
     ui->le_61850_period->setValidator(periodValidator);

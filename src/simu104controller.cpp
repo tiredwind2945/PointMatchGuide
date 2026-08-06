@@ -63,6 +63,8 @@ void Simu104Controller::init()
 
     ui->tbw_simu_104->setModel(m_proxy);
     ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    // 表头右键菜单：隐藏/显示列
+    setupTableHeaderContextMenu(ui->tbw_simu_104);
     connect(ui->tbw_simu_104, &QTableView::doubleClicked,
             this, &Simu104Controller::onTableDoubleClicked);
     // 右键菜单：人工确认（已完成/未完成/清除）

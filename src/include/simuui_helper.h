@@ -7,6 +7,9 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
+#include <QTableView>
+#include <QHeaderView>
+#include <QAbstractItemModel>
 
 // 向事件列表追加一条带时间戳的记录，超出上限自动清理旧记录（104/61850 共用）
 inline void appendEventToList(QListWidget *lw, const QString &event)
@@ -56,4 +59,42 @@ inline void reloadComboItems(QComboBox *cmb, const QStringList &items)
     const int idx = cmb->findText(prev);
     cmb->setCurrentIndex(idx >= 0 ? idx : 0);
     cmb->blockSignals(false);
+}
+
+// 表头右键菜单：勾选显示/隐藏表格列（61850/104 点表共用），
+// 含"全部显示"入口；隐藏状态为视图级，模型 reset 后保留
+inline void setupTableHeaderContextMenu(QTableView *table)
+{
+    if (!table || !table->horizontalHeader())
+        return;
+    QHeaderView *header = table->horizontalHeader();
+    header->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(header, &QWidget::customContextMenuRequested, table,
+                     [table, header](const QPoint &pos) {
+        QMenu menu(table);
+        QAbstractItemModel *model = table->model();
+        if (!model)
+            return;
+        for (int c = 0; c < model->columnCount(); ++c) {
+            QAction *act = menu.addAction(
+                model->headerData(c, Qt::Horizontal).toString());
+            act->setCheckable(true);
+            act->setChecked(!table->isColumnHidden(c));
+            act->setData(c);
+        }
+        menu.addSeparator();
+        QAction *actAll = menu.addAction("全部显示");
+
+        QAction *sel = menu.exec(header->viewport()->mapToGlobal(pos));
+        if (!sel)
+            return;
+        if (sel == actAll) {
+            for (int c = 0; c < model->columnCount(); ++c)
+                table->setColumnHidden(c, false);
+            return;
+        }
+        const int col = sel->data().toInt();
+        if (col >= 0)
+            table->setColumnHidden(col, !sel->isChecked());
+    });
 }
