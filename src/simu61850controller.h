@@ -91,6 +91,8 @@ private:
     bool askYCValue(int row, const QString &title, double *outValue = nullptr);
     // 点表列宽自适应：resizeColumnsToContents 后再给每列加宽（QSS 有 padding，防内容截断）
     void autoResizeTableColumns();
+    /// MMS 遥控/遥调等落地后定位并选中点表对应行（被过滤隐藏时先重置过滤）
+    void highlightPointRow(int modelRow);
 
     // GOOSE 仿真：启动/停止（依赖 SCD 中的 GSEControl 与 Communication/GSE）
     void startGoose(bool gooseEnabled, const QString &netcard);

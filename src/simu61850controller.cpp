@@ -81,7 +81,10 @@ void Simu61850Controller::init()
 
     // ===== 点表模型绑定 =====
     ui->tbv_61850->setModel(m_proxy);
-    ui->tbv_61850->verticalHeader()->setVisible(false);
+    // 显示行号（垂直表头）：随过滤自动更新，末尾行号即当前可见行数
+    ui->tbv_61850->verticalHeader()->setVisible(true);
+    ui->tbv_61850->verticalHeader()->setDefaultSectionSize(24);
+    ui->tbv_61850->verticalHeader()->setMinimumWidth(30);
     ui->tbv_61850->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     ui->tbv_61850->horizontalHeader()->setStretchLastSection(true);
     ui->tbv_61850->setColumnWidth(Simu61850Model::ColName, 120);
@@ -919,6 +922,36 @@ void Simu61850Controller::onMmsWriteRequested(const QString &p6Ref, const QVaria
     // 供自动对点引擎下行验证（替代原服务器线程内的直接转发）
     emit mmsWriteReceived(ref, value);
     appendEvent(QString("MMS Write %1 = %2").arg(ref, value.toString()));
+
+    // 主站落地（遥控/遥调等）后定位并选中点表对应行，便于直观查看
+    highlightPointRow(row);
+}
+
+void Simu61850Controller::highlightPointRow(int modelRow)
+{
+    if (!m_model || !m_proxy || !ui->tbv_61850)
+        return;
+
+    const QModelIndex srcIdx = m_model->index(modelRow, 0);
+    QModelIndex proxyIdx = m_proxy->mapFromSource(srcIdx);
+
+    // 该行被过滤隐藏时，先重置 IED/类型/FC/搜索过滤保证行可见
+    if (!proxyIdx.isValid()) {
+        if (ui->cmb_61850_ied)   ui->cmb_61850_ied->setCurrentIndex(0);   // 全部
+        if (ui->cmb_61850_type)  ui->cmb_61850_type->setCurrentIndex(0);   // 全部
+        if (ui->cmb_61850_fc)    ui->cmb_61850_fc->setCurrentIndex(0);     // 全部
+        if (ui->le_61850_search) ui->le_61850_search->clear();
+        proxyIdx = m_proxy->mapFromSource(srcIdx);
+        if (!proxyIdx.isValid())
+            return;
+    }
+
+    // 选中该行并滚动到视口中央
+    if (ui->tbv_61850->selectionModel()) {
+        ui->tbv_61850->selectionModel()->setCurrentIndex(
+            proxyIdx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    }
+    ui->tbv_61850->scrollTo(proxyIdx, QAbstractItemView::PositionAtCenter);
 }
 
 void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
