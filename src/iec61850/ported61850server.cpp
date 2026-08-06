@@ -57,11 +57,13 @@ Ported61850Server::Ported61850Server(QObject *parent)
     // 注册 RFC1006 传输层报文流量钩子，将 MMS 原始帧写入 log.comm.packet.mms
     np_set_traffic_hook(onMmsTraffic);
 
-    // 客户端断开（协议栈回调线程）→ 转发为 Qt 信号
+    // 客户端断开（协议栈回调线程）→ 转发为 Qt 信号；
+    // 断开时按 IP 反查绑定的 IED，随信号一起上报（供 IED 树状态联动）
     connect(this, &MMSServer::DisConnected, this, [this](void *client) {
         const QString ip = MMSHandler::GetInstance()->GetIpOfNetInfo(
             static_cast<MVL_NET_INFO *>(client));
-        emit clientDisconnected(ip);
+        const QString iedName = m_clientIedMap.take(ip);
+        emit clientDisconnected(ip, iedName);
         emit eventOccurred(QString("Client 断开: %1").arg(ip));
     });
 
@@ -267,6 +269,8 @@ void Ported61850Server::doStopServer()
     // 通知 MMS 事件线程退出（在工作线程内执行，保证与启动串行）
     if (MMSHandler::GetInstance())
         MMSHandler::GetInstance()->stopThread();
+    // 服务停止后客户端连接全部失效，清空绑定记录避免下次启动残留
+    m_clientIedMap.clear();
     setState(Stopped);
     emit eventOccurred("61850 Server 已停止");
 }
@@ -295,7 +299,8 @@ void *Ported61850Server::BindServer(quint32 remoteip, quint32 localip)
         qWarning() << "BindServer: 无可用 IED 模型，拒绝关联 from" << ipStr;
         return nullptr;
     }
-    emit clientConnected(ipStr);
+    m_clientIedMap.insert(ipStr, ied->GetName());
+    emit clientConnected(ipStr, ied->GetName());
     emit eventOccurred(QString("Client 连接: %1 (IED=%2)")
                            .arg(ipStr, ied->GetName()));
     return ied;
@@ -324,7 +329,10 @@ void Ported61850Server::ControlSelect(MMSData *data, const QVariant &v)
     const QString p6Ref = d ? d->GetFullRef() : QString();
     if (!p6Ref.isEmpty())
         emit eventOccurred(QString("遥控 Select %1 = %2").arg(p6Ref, v.toString()));
-    // 选择结果由 ControlHandler 状态机上报，此处仅记录
+    // 上报选择结果：把 ControlHandler 状态机从 WaitForSelection 推进到 Ready。
+    // 否则后续 Oper 会因 AddCause_Object_not_selected 被拒（加强安全型遥控
+    // 必须先选择后执行），遥控链路将永远无法落地。
+    ControlSelectResult(data, MMS_DA_OK, true, AddCause_Unknown);
 }
 
 void Ported61850Server::ControlOper(MMSData *data, const QVariant &v)

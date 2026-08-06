@@ -61,8 +61,8 @@ private slots:
     void onFilterChanged();
     void onIedClicked(const QModelIndex &index);
     void onServerStateChanged(Ported61850Server::ServerState state);
-    void onClientConnected(const QString &ip);
-    void onClientDisconnected(const QString &ip);
+    void onClientConnected(const QString &ip, const QString &iedName);
+    void onClientDisconnected(const QString &ip, const QString &iedName);
     void onReportSent(const QString &ied, const QString &ref);
     void onPointChanged(const QString &ied, const QString &ref,
                         const QVariant &value, quint8 quality);
@@ -79,6 +79,8 @@ private:
     void updateStatusBar();
     void updateStatsBar();
     void populateIedTree();
+    /// 按服务状态 + 客户端连接刷新 IED 树"状态"列与点表行灰显
+    void updateIedTreeStatus();
     bool askYCValue(int row, const QString &title, double *outValue = nullptr);
     // 点表列宽自适应：resizeColumnsToContents 后再给每列加宽（QSS 有 padding，防内容截断）
     void autoResizeTableColumns();
@@ -101,6 +103,7 @@ private:
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;
+    QMap<QString, QString> m_clientIeds;    // 客户端IP → 绑定的IED名（IED状态/Client计数）
     QTimer *m_autoTimer = nullptr;
     int m_autoRow = -1;
     int m_autoTick = 0;

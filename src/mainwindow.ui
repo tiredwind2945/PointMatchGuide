@@ -4609,7 +4609,7 @@ QTableWidget { border: none;  background: transparent; }</string>
            <item>
             <widget class="QLabel" name="lbl_61850_stats">
              <property name="text">
-              <string>SCD：---   IED：0   Client：0   Report：0   GOOSE：0</string>
+              <string>SCD：---   IED：0   Client：0   Report：0</string>
              </property>
             </widget>
            </item>

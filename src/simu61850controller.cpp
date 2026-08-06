@@ -25,29 +25,9 @@
 #include <QRandomGenerator>
 #include <QtMath>
 #include <QFileInfo>
-#include <QStyledItemDelegate>
-#include <QStyleOptionViewItem>
+#include <QItemSelectionModel>
 #include <QIntValidator>
 #include <QDoubleValidator>
-
-// 控制"模拟值"列可编辑性：服务未运行时禁止编辑，与双击/右键的操作约束保持一致
-class SimValueEditDelegate : public QStyledItemDelegate
-{
-public:
-    explicit SimValueEditDelegate(Simu61850Controller *ctrl, QObject *parent = nullptr)
-        : QStyledItemDelegate(parent), m_ctrl(ctrl) {}
-
-    QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option,
-                          const QModelIndex &index) const override
-    {
-        if (!m_ctrl->isServerRunning())
-            return nullptr;   // 服务未运行：禁止编辑模拟值
-        return QStyledItemDelegate::createEditor(parent, option, index);
-    }
-
-private:
-    Simu61850Controller *m_ctrl;
-};
 
 Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
@@ -121,9 +101,9 @@ void Simu61850Controller::init()
     ui->spl_61850_bottom->setStretchFactor(1, 2);
     ui->spl_61850_bottom->setSizes(QList<int>() << 500 << 400);
 
-    // 模拟值列：服务运行时才可编辑（与双击/右键操作约束统一）
-    ui->tbv_61850->setItemDelegateForColumn(Simu61850Model::ColSimValue,
-                                            new SimValueEditDelegate(this, ui->tbv_61850));
+    // 模拟值编辑统一走双击/右键对话框：禁用 view 行内编辑（NoEditTriggers），
+    // 避免双击"模拟值"列时行内编辑器与赋值对话框同时出现
+    ui->tbv_61850->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
     // 自动模拟参数输入校验
     QIntValidator *periodValidator = new QIntValidator(1, 60000, this);
@@ -260,6 +240,7 @@ void Simu61850Controller::shutdown()
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
     if (m_server) m_server->stopServer();
+    m_clientIeds.clear();
     stopGoose();
     if (m_model) m_model->clear();
     if (m_iedModel) m_iedModel->clear();
@@ -356,7 +337,8 @@ bool Simu61850Controller::isServerRunning() const
 
 int Simu61850Controller::clientCount() const
 {
-    return m_server ? m_server->clientCount() : 0;
+    // 在线客户端数由控制器按连接/断开信号维护（服务端不统计）
+    return m_clientIeds.size();
 }
 
 int Simu61850Controller::reportCount() const
@@ -396,9 +378,9 @@ void Simu61850Controller::populateIedTree()
     for (const auto &ied : ieds) {
         auto *item = new QStandardItem(ied);
         item->setEditable(false);
-        auto *statusItem = new QStandardItem("运行");
+        // 状态文本/颜色由 updateIedTreeStatus() 按服务与连接状态统一刷新
+        auto *statusItem = new QStandardItem();
         statusItem->setEditable(false);
-        statusItem->setForeground(QBrush(Qt::darkGreen));
         m_iedModel->appendRow({item, statusItem});
     }
 
@@ -410,6 +392,44 @@ void Simu61850Controller::populateIedTree()
     ui->tv_61850_ied->resizeColumnToContents(0);
     ui->tv_61850_ied->setColumnWidth(0, ui->tv_61850_ied->columnWidth(0) + 18);
     ui->tv_61850_ied->setColumnWidth(1, 60);
+
+    updateIedTreeStatus();
+}
+
+void Simu61850Controller::updateIedTreeStatus()
+{
+    if (!m_iedModel) return;
+
+    // 服务停止 → 全部"停止"；运行中按客户端连接区分"通信中/未连接"
+    const bool srvRunning = m_server && m_server->isRunning();
+    QMap<QString, int> iedClientCount;
+    for (auto it = m_clientIeds.cbegin(); it != m_clientIeds.cend(); ++it) {
+        if (!it.value().isEmpty())
+            iedClientCount[it.value()]++;
+    }
+
+    for (int i = 0; i < m_iedModel->rowCount(); ++i) {
+        auto *nameItem = m_iedModel->item(i, 0);
+        auto *statusItem = m_iedModel->item(i, 1);
+        if (!nameItem || !statusItem) continue;
+        const QString ied = nameItem->text();
+        const int clients = iedClientCount.value(ied, 0);
+
+        if (!srvRunning) {
+            statusItem->setText("停止");
+            statusItem->setForeground(QBrush(Qt::gray));
+        } else if (clients > 0) {
+            statusItem->setText(QString("通信中(%1)").arg(clients));
+            statusItem->setForeground(QBrush(Qt::darkGreen));
+        } else {
+            statusItem->setText("未连接");
+            statusItem->setForeground(QBrush(QColor(200, 110, 0)));
+        }
+
+        // 点表行灰显联动：未连接 IED 的点行置灰（Simu61850Model::running）
+        if (m_model)
+            m_model->setIedRunning(ied, srvRunning && clients > 0);
+    }
 }
 
 // 弹出遥测赋值对话框；确认则写入模拟值并返回 true（可选通过 outValue 回传输入值）
@@ -638,6 +658,27 @@ void Simu61850Controller::onFilterChanged()
     if (cmbIed) m_proxy->setIEDFilter(cmbIed->currentText());
     if (cmbFc) m_proxy->setFCFilter(cmbFc->currentText());
 
+    // IED 下拉 ↔ IED 树双向同步：下拉变化联动树选中（"全部"清空选中）。
+    // 树点击由 onIedClicked 反向同步下拉；selectionModel 编程选中不触发 clicked，
+    // 两者互不构成信号循环
+    if (cmbIed && m_iedModel && ui->tv_61850_ied->selectionModel()) {
+        const QString ied = cmbIed->currentText();
+        if (ied.isEmpty() || ied == "全部") {
+            ui->tv_61850_ied->selectionModel()->clearSelection();
+        } else {
+            for (int i = 0; i < m_iedModel->rowCount(); ++i) {
+                auto *nameItem = m_iedModel->item(i, 0);
+                if (nameItem && nameItem->text() == ied) {
+                    const QModelIndex idx = m_iedModel->index(i, 0);
+                    ui->tv_61850_ied->selectionModel()->select(
+                        idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                    ui->tv_61850_ied->scrollTo(idx);
+                    break;
+                }
+            }
+        }
+    }
+
     // 过滤变化仅刷新视图，不再每次调整列宽（大点表下逐键触发 resize 会卡顿）；
     // 列宽只在加载/重载完成时统一调整一次
     updateStatsBar();
@@ -693,20 +734,29 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
     // 批量复位按钮会触发变位（Report/GOOSE），仅在服务运行时可用
     if (ui->btn_61850_reset_yx)   ui->btn_61850_reset_yx->setEnabled(running);
     if (ui->btn_61850_reset_all)  ui->btn_61850_reset_all->setEnabled(running);
+
+    // 服务停止后客户端连接全部失效：清空映射并刷新 IED 树为"停止"
+    if (!running && !starting)
+        m_clientIeds.clear();
+    updateIedTreeStatus();
 }
 
-void Simu61850Controller::onClientConnected(const QString &ip)
+void Simu61850Controller::onClientConnected(const QString &ip, const QString &iedName)
 {
-    Q_UNUSED(ip);
-    // 日志由服务端 eventOccurred("Client 连接: ip") 统一输出，
-    // 此处仅刷新统计栏，避免重复记日志
+    // 日志由服务端 eventOccurred("Client 连接: ip (IED=name)") 统一输出，
+    // 此处仅维护客户端映射并刷新 IED 状态/统计栏，避免重复记日志
+    if (!ip.isEmpty())
+        m_clientIeds.insert(ip, iedName);
+    updateIedTreeStatus();
     updateStatsBar();
 }
 
-void Simu61850Controller::onClientDisconnected(const QString &ip)
+void Simu61850Controller::onClientDisconnected(const QString &ip, const QString &iedName)
 {
-    Q_UNUSED(ip);
+    Q_UNUSED(iedName);
     // 日志由服务端 eventOccurred("Client 断开: ip") 统一输出
+    m_clientIeds.remove(ip);
+    updateIedTreeStatus();
     updateStatsBar();
 }
 

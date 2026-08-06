@@ -75,6 +75,9 @@ public:
     /// 设置品质（bad=true 置 IV 无效位并触发 Report）
     void setPointQuality(int row, bool bad);
 
+    /// 按 IED 设置运行状态（未连接 IED 的点行置灰显示）
+    void setIedRunning(const QString &ied, bool running);
+
     /// 自动模拟：对指定行进行一步递增
     void autoStep(int row, double step, double minVal, double maxVal);
 

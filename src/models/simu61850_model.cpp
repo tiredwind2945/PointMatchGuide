@@ -324,13 +324,30 @@ int Simu61850Model::findRowByP6Ref(const QString &p6Ref) const
 {
     if (p6Ref.isEmpty())
         return -1;
+
+    // 归一引用：遥控/遥调落地（ControlOper）携带的 P6 引用是 DO 层
+    // （LD/LN$CO$DO），而点表行引用为 LD/LN$CO$DO$（FCDA 无 daName）或
+    // LD/LN$CO$DO$stVal，直接比较会漏配导致点表不更新。先剥掉控制叶子
+    // （$Oper/$SBOw/$Cancel，普通 MMS Write 可能落到这些节点），再补
+    // DO 级尾缀与 stVal 变体统一匹配。
+    QString base = p6Ref;
+    for (const QString &leaf : {"$Oper", "$SBOw", "$Cancel"}) {
+        if (base.endsWith(leaf)) {
+            base = base.left(base.size() - leaf.size());
+            break;
+        }
+    }
+
     // P6 遥测值叶子是 mag.f / cVal.mag.f，点表常写 stVal，两种写法都匹配
     QStringList candidates;
-    candidates.append(p6Ref);
-    if (p6Ref.endsWith("$mag$f"))
-        candidates.append(p6Ref.left(p6Ref.size() - 6) + "$stVal");   // "$mag$f" 长 6
-    else if (p6Ref.endsWith("$cVal$mag$f"))
-        candidates.append(p6Ref.left(p6Ref.size() - 11) + "$stVal"); // "$cVal$mag$f" 长 11
+    candidates.append(base);
+    if (!base.endsWith('$'))
+        candidates.append(base + "$");          // DO 级点表行（FCDA 无 daName）
+    candidates.append(base + "$stVal");         // FCDA 带 stVal
+    if (base.endsWith("$mag$f"))
+        candidates.append(base.left(base.size() - 6) + "$stVal");   // "$mag$f" 长 6
+    else if (base.endsWith("$cVal$mag$f"))
+        candidates.append(base.left(base.size() - 11) + "$stVal"); // "$cVal$mag$f" 长 11
 
     for (const QString &cand : candidates) {
         for (int i = 0; i < m_points.size(); ++i) {
@@ -403,6 +420,16 @@ QStringList Simu61850Model::uniqueFCs() const
     QStringList list = fcs.values();
     list.sort();
     return list;
+}
+
+void Simu61850Model::setIedRunning(const QString &ied, bool running)
+{
+    for (int i = 0; i < m_points.size(); ++i) {
+        Simu61850Point &pt = m_points[i];
+        if (pt.iedName != ied || pt.running == running) continue;
+        pt.running = running;
+        emit dataChanged(index(i, 0), index(i, ColCount - 1));
+    }
 }
 
 void Simu61850Model::resetAllYX()

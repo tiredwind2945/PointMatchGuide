@@ -66,8 +66,8 @@ public:
 
 signals:
     void stateChanged(Ported61850Server::ServerState state);
-    void clientConnected(const QString &ip);
-    void clientDisconnected(const QString &ip);
+    void clientConnected(const QString &ip, const QString &iedName);
+    void clientDisconnected(const QString &ip, const QString &iedName);
     void eventOccurred(const QString &event);
     void errorOccurred(const QString &errorString);
     /// 数据变化已下发到 P6 模型（含 Report 触发）
@@ -119,5 +119,6 @@ private:
     ServerState m_state = Stopped;
     quint32 m_reportCount = 0;
     QString m_defaultIed;                     // 未匹配 IP 时回退的 IED 名
+    QMap<QString, QString> m_clientIedMap;    // 连接IP → 绑定的IED名（断开时反查，协议栈线程独占）
     QAtomicInt m_stopPending = 0;             // 停止已受理但工作线程尚未执行完
 };

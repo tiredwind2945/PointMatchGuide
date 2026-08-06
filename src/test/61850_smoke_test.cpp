@@ -320,8 +320,8 @@ int main(int argc, char *argv[])
     logToFile(QString("T+%1s: 服务器已创建，等待异步启动").arg(elapsed()));
 
     QObject::connect(&server, &Ported61850Server::clientConnected,
-                     &server, [](const QString &ip) {
-        logToFile("SIGNAL clientConnected: " + ip);
+                     &server, [](const QString &ip, const QString &iedName) {
+        logToFile(QString("SIGNAL clientConnected: %1 (IED=%2)").arg(ip, iedName));
     });
     QObject::connect(&server, &Ported61850Server::eventOccurred,
                      &server, [](const QString &e) {
