@@ -81,6 +81,13 @@ private:
     void populateIedTree();
     /// 按服务状态 + 客户端连接刷新 IED 树"状态"列与点表行灰显
     void updateIedTreeStatus();
+    /// 是否有 Report/GOOSE 接收方：服务运行且（有客户端连接或 GOOSE 发布中）
+    bool hasActiveReceiver() const;
+    /// 按服务/连接状态刷新操作按钮可用性（无接收方时禁用批量与自动模拟）
+    void updateActionButtons();
+    /// 启动受理后模态等待 SCD 加载完成：加载期间弹不定进度条阻止界面操作；
+    /// 失败时统一在此弹错（m_lastStartError）
+    void waitForServerReady(const QString &ip, int port);
     bool askYCValue(int row, const QString &title, double *outValue = nullptr);
     // 点表列宽自适应：resizeColumnsToContents 后再给每列加宽（QSS 有 padding，防内容截断）
     void autoResizeTableColumns();

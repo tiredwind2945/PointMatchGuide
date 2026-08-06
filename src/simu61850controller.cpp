@@ -29,6 +29,12 @@
 #include <QIntValidator>
 #include <QDoubleValidator>
 
+#include <QDialog>
+#include <QProgressBar>
+#include <QElapsedTimer>
+#include <QVBoxLayout>
+#include <QLabel>
+
 Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
     , ui(ui)
@@ -164,6 +170,12 @@ void Simu61850Controller::init()
     connect(ui->btn_61850_send_all, &QPushButton::clicked, this, [this]() {
         if (!m_model || !m_server || !m_server->isRunning()) {
             QMessageBox::information(m_window, "全部发送", "请先启动61850服务！");
+            return;
+        }
+        // 无客户端且 GOOSE 未运行时，全部发送无接收方
+        if (!hasActiveReceiver()) {
+            QMessageBox::information(m_window, "全部发送",
+                "暂无客户端连接（GOOSE 未运行），发送无接收方！");
             return;
         }
         if (QMessageBox::question(m_window, "全部发送",
@@ -432,6 +444,74 @@ void Simu61850Controller::updateIedTreeStatus()
     }
 }
 
+bool Simu61850Controller::hasActiveReceiver() const
+{
+    // 变位/赋值产生的 Report 需 MMS 客户端接收；GOOSE 为广播报文，
+    // 无 MMS 客户端时仍可发布，故二者任一存在即视为有接收方
+    if (!m_server || !m_server->isRunning()) return false;
+    return !m_clientIeds.isEmpty() || (m_goose && m_goose->isRunning());
+}
+
+void Simu61850Controller::updateActionButtons()
+{
+    const bool running  = m_server && m_server->isRunning();
+    const bool starting = m_server && m_server->state() == Ported61850Server::Starting;
+    // 变位/赋值/批量发送类操作需存在接收方，避免无连接时空转
+    const bool hasReceiver = hasActiveReceiver();
+
+    if (ui->btn_61850_start)      ui->btn_61850_start->setEnabled(!running && !starting);
+    if (ui->btn_61850_stop)       ui->btn_61850_stop->setEnabled(running || starting);
+    if (ui->btn_61850_send_all)   ui->btn_61850_send_all->setEnabled(hasReceiver);
+    if (ui->btn_61850_auto_start) ui->btn_61850_auto_start->setEnabled(hasReceiver);
+    // 自动模拟停止按钮仅在自动模拟已启动时可用（onAutoStart/onAutoStop 再调整）
+    if (ui->btn_61850_auto_stop)  ui->btn_61850_auto_stop->setEnabled(running);
+    if (ui->btn_61850_reset_yx)   ui->btn_61850_reset_yx->setEnabled(hasReceiver);
+    if (ui->btn_61850_reset_all)  ui->btn_61850_reset_all->setEnabled(hasReceiver);
+}
+
+void Simu61850Controller::waitForServerReady(const QString &ip, int port)
+{
+    // 模态对话框：加载 SCD/初始化协议栈期间阻止用户点击主窗口任何控件
+    QDialog dlg(m_window);
+    dlg.setModal(true);
+    dlg.setWindowTitle("启动 61850 服务");
+    dlg.setWindowFlags(dlg.windowFlags() & ~Qt::WindowCloseButtonHint);   // 禁止手动关闭
+    dlg.setFixedWidth(360);
+
+    auto *lay = new QVBoxLayout(&dlg);
+    lay->addWidget(new QLabel(QString("正在加载 SCD 并启动 61850 服务\n(%1:%2)，请稍候...")
+                                  .arg(ip).arg(port), &dlg));
+    auto *bar = new QProgressBar(&dlg);
+    bar->setRange(0, 0);              // 不定进度：LoadSCD 无进度回调，仅作忙碌指示
+    bar->setTextVisible(false);
+    lay->addWidget(bar);
+
+    // 服务进入 Running/Stopped 即关闭进度条；最小显示 300ms 防一闪而过。
+    // stateChanged 为排队信号，由 dlg.exec() 的本地事件循环处理
+    QElapsedTimer minTimer;
+    minTimer.start();
+    QMetaObject::Connection conn;
+    conn = connect(m_server, &Ported61850Server::stateChanged, &dlg,
+                   [&](Ported61850Server::ServerState s) {
+        if (s == Ported61850Server::Running || s == Ported61850Server::Stopped) {
+            QObject::disconnect(conn);
+            const qint64 remain = 300 - minTimer.elapsed();
+            if (remain <= 0)
+                dlg.accept();
+            else
+                QTimer::singleShot(remain, &dlg, &QDialog::accept);
+        }
+    });
+    dlg.exec();
+    QObject::disconnect(conn);
+
+    // 启动失败：进度条关闭后在主窗口上下文弹错，避免嵌套在进度条内
+    if (m_server->state() == Ported61850Server::Stopped && !m_lastStartError.isEmpty()) {
+        QMessageBox::warning(m_window, "61850服务", m_lastStartError);
+        m_lastStartError.clear();
+    }
+}
+
 // 弹出遥测赋值对话框；确认则写入模拟值并返回 true（可选通过 outValue 回传输入值）
 bool Simu61850Controller::askYCValue(int row, const QString &title, double *outValue)
 {
@@ -519,6 +599,10 @@ void Simu61850Controller::onStart()
         QMessageBox::warning(m_window, "61850服务",
             QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
                 .arg(ip).arg(port).arg(errMsg));
+    } else {
+        // SCD 加载/协议栈初始化在工作线程执行：加载期间弹模态进度条，
+        // 阻止用户点击界面上其他按钮，避免在加载中操作点表造成混乱
+        waitForServerReady(ip, port);
     }
 
     // GOOSE 仿真依赖 MMS 服务已正常运行：改为在异步启动完成（Running）后
@@ -567,6 +651,12 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
             "请先启动61850服务！");
         return;
     }
+    // 无客户端且 GOOSE 未运行时，变位/赋值产生的 Report 无接收方
+    if (!hasActiveReceiver()) {
+        QMessageBox::information(m_window, "61850模拟",
+            "暂无客户端连接（GOOSE 未运行），变位/赋值无接收方！");
+        return;
+    }
 
     int row = m_proxy->mapToSource(index).row();
     const auto &pt = m_model->pointAt(row);
@@ -586,9 +676,14 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
 void Simu61850Controller::onTableContextMenu(const QPoint &pos)
 {
     if (!m_model) return;
-    // 与双击一致：修改点数据需服务运行
+    // 与双击一致：修改点数据需服务运行且存在接收方（客户端/GOOSE）
     if (!m_server || !m_server->isRunning()) {
         QMessageBox::information(m_window, "61850模拟", "请先启动61850服务！");
+        return;
+    }
+    if (!hasActiveReceiver()) {
+        QMessageBox::information(m_window, "61850模拟",
+            "暂无客户端连接（GOOSE 未运行），变位/赋值无接收方！");
         return;
     }
 
@@ -712,31 +807,19 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
     if (state == Ported61850Server::Running && m_goosePending) {
         startGoose(m_goosePending, m_pendingGooseNetcard);
         m_goosePending = false;
-    } else if (state == Ported61850Server::Stopped && m_goosePending) {
+    } else if (state == Ported61850Server::Stopped) {
         m_goosePending = false;
-        if (!m_lastStartError.isEmpty()) {
-            QMessageBox::warning(m_window, "61850服务", m_lastStartError);
-            m_lastStartError.clear();
-        }
+        // 启动失败的弹窗统一由 onStart → waitForServerReady 在进度条关闭后
+        // 处理（m_lastStartError），避免嵌套在启动进度条内弹出
     }
     updateStatusBar();
     updateStatsBar();
 
-    // 操作按钮随服务状态联动
-    const bool running  = m_server && m_server->isRunning();
-    const bool starting = m_server && m_server->state() == Ported61850Server::Starting;
-    if (ui->btn_61850_start)      ui->btn_61850_start->setEnabled(!running && !starting);
-    if (ui->btn_61850_stop)       ui->btn_61850_stop->setEnabled(running || starting);
-    if (ui->btn_61850_send_all)   ui->btn_61850_send_all->setEnabled(running);
-    if (ui->btn_61850_auto_start) ui->btn_61850_auto_start->setEnabled(running);
-    // 自动模拟停止按钮仅在服务运行且自动模拟已启动时可用（onAutoStart/onAutoStop 会再调整）
-    if (ui->btn_61850_auto_stop)  ui->btn_61850_auto_stop->setEnabled(running);
-    // 批量复位按钮会触发变位（Report/GOOSE），仅在服务运行时可用
-    if (ui->btn_61850_reset_yx)   ui->btn_61850_reset_yx->setEnabled(running);
-    if (ui->btn_61850_reset_all)  ui->btn_61850_reset_all->setEnabled(running);
+    // 操作按钮可用性统一由 updateActionButtons 按服务/连接状态刷新
+    updateActionButtons();
 
     // 服务停止后客户端连接全部失效：清空映射并刷新 IED 树为"停止"
-    if (!running && !starting)
+    if (state == Ported61850Server::Stopped)
         m_clientIeds.clear();
     updateIedTreeStatus();
 }
@@ -747,6 +830,7 @@ void Simu61850Controller::onClientConnected(const QString &ip, const QString &ie
     // 此处仅维护客户端映射并刷新 IED 状态/统计栏，避免重复记日志
     if (!ip.isEmpty())
         m_clientIeds.insert(ip, iedName);
+    updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
 }
@@ -756,6 +840,7 @@ void Simu61850Controller::onClientDisconnected(const QString &ip, const QString 
     Q_UNUSED(iedName);
     // 日志由服务端 eventOccurred("Client 断开: ip") 统一输出
     m_clientIeds.remove(ip);
+    updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
 }
@@ -827,6 +912,12 @@ void Simu61850Controller::onAutoStart()
     // 检查服务是否运行
     if (!m_server || !m_server->isRunning()) {
         QMessageBox::information(m_window, "自动模拟", "请先启动61850服务！");
+        return;
+    }
+    // 无客户端且 GOOSE 未运行时，自动模拟周期 Report 无接收方
+    if (!hasActiveReceiver()) {
+        QMessageBox::information(m_window, "自动模拟",
+            "暂无客户端连接（GOOSE 未运行），自动模拟无接收方！");
         return;
     }
 
