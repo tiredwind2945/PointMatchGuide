@@ -160,9 +160,9 @@
         <verstretch>0</verstretch>
        </sizepolicy>
       </property>
-       <layout class="QVBoxLayout" name="verticalLayout_3">
-        <item>
-         <widget class="QFrame" name="scdFrame">
+      <layout class="QVBoxLayout" name="verticalLayout_3">
+       <item>
+        <widget class="QFrame" name="scdFrame">
          <layout class="QVBoxLayout" name="scdVBox">
           <item>
            <layout class="QHBoxLayout" name="_13">
@@ -2146,16 +2146,16 @@
                   <height>16777215</height>
                  </size>
                 </property>
-                 <property name="text">
-                  <string>命令超时(ms)：</string>
-                 </property>
-                 <property name="alignment">
-                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QLineEdit" name="le_104_timeout">
+                <property name="text">
+                 <string>命令超时(ms)：</string>
+                </property>
+                <property name="alignment">
+                 <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QLineEdit" name="le_104_timeout">
                 <property name="sizePolicy">
                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
                   <horstretch>0</horstretch>
@@ -2267,73 +2267,73 @@
                   <height>24</height>
                  </size>
                 </property>
+                <property name="text">
+                 <string>1</string>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="hbox_104_sco_format">
+              <item>
+               <widget class="QLabel" name="label_104_sco_format">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>100</width>
+                  <height>0</height>
+                 </size>
+                </property>
+                <property name="maximumSize">
+                 <size>
+                  <width>100</width>
+                  <height>16777215</height>
+                 </size>
+                </property>
+                <property name="text">
+                 <string>遥控规约：</string>
+                </property>
+                <property name="alignment">
+                 <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QComboBox" name="cmb_104_sco_format">
+                <property name="sizePolicy">
+                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                  <horstretch>0</horstretch>
+                  <verstretch>0</verstretch>
+                 </sizepolicy>
+                </property>
+                <property name="minimumSize">
+                 <size>
+                  <width>0</width>
+                  <height>24</height>
+                 </size>
+                </property>
+                <item>
                  <property name="text">
-                  <string>1</string>
+                  <string>国标 IEC104（S/E=bit0）</string>
                  </property>
-                </widget>
-               </item>
-              </layout>
-             </item>
-             <item>
-              <layout class="QHBoxLayout" name="hbox_104_sco_format">
-               <item>
-                <widget class="QLabel" name="label_104_sco_format">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Fixed" vsizetype="Minimum">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="minimumSize">
-                  <size>
-                   <width>100</width>
-                   <height>0</height>
-                  </size>
-                 </property>
-                 <property name="maximumSize">
-                  <size>
-                   <width>100</width>
-                   <height>16777215</height>
-                  </size>
-                 </property>
+                </item>
+                <item>
                  <property name="text">
-                  <string>遥控规约：</string>
+                  <string>南网扩展（S/E=bit7）</string>
                  </property>
-                 <property name="alignment">
-                  <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-                 </property>
-                </widget>
-               </item>
-               <item>
-                <widget class="QComboBox" name="cmb_104_sco_format">
-                 <property name="sizePolicy">
-                  <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                   <horstretch>0</horstretch>
-                   <verstretch>0</verstretch>
-                  </sizepolicy>
-                 </property>
-                 <property name="minimumSize">
-                  <size>
-                   <width>0</width>
-                   <height>24</height>
-                  </size>
-                 </property>
-                 <item>
-                  <property name="text">
-                   <string>国标 IEC104（S/E=bit0）</string>
-                  </property>
-                 </item>
-                 <item>
-                  <property name="text">
-                   <string>南网扩展（S/E=bit7）</string>
-                  </property>
-                 </item>
-                </widget>
-               </item>
-              </layout>
-             </item>
-             <item>
-              <spacer name="verticalSpacer_3">
+                </item>
+               </widget>
+              </item>
+             </layout>
+            </item>
+            <item>
+             <spacer name="verticalSpacer_3">
               <property name="orientation">
                <enum>Qt::Vertical</enum>
               </property>
@@ -3863,12 +3863,12 @@ QTableWidget { border: none;  background: transparent; }</string>
               <number>8</number>
              </property>
              <item>
-              <widget class="QLineEdit" name="le_simu104_search">
-               <property name="placeholderText">
-                <string>搜索 IOA / 名称</string>
-               </property>
-               <property name="clearButtonEnabled">
-                <bool>true</bool>
+              <widget class="QComboBox" name="cmb_simu104_ied">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
                </property>
               </widget>
              </item>
@@ -3883,12 +3883,12 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QComboBox" name="cmb_simu104_ied">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
+              <widget class="QLineEdit" name="le_simu104_search">
+               <property name="placeholderText">
+                <string>搜索 IOA / 名称</string>
+               </property>
+               <property name="clearButtonEnabled">
+                <bool>true</bool>
                </property>
               </widget>
              </item>
@@ -3905,6 +3905,19 @@ QTableWidget { border: none;  background: transparent; }</string>
                 <string>刷新</string>
                </property>
               </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_5">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
              </item>
             </layout>
            </item>
@@ -5289,7 +5302,7 @@ QTableWidget { border: none;  background: transparent; }</string>
             <widget class="QLabel" name="lbl_ptm_summary"/>
            </item>
           </layout>
-          </widget>
+         </widget>
          <widget class="QWidget" name="tab_simu_backend">
           <attribute name="title">
            <string>后台验证</string>
@@ -5355,11 +5368,11 @@ QTableWidget { border: none;  background: transparent; }</string>
                <property name="decimals">
                 <number>2</number>
                </property>
-               <property name="singleStep">
-                <double>0.050000000000000</double>
-               </property>
                <property name="maximum">
                 <double>1.000000000000000</double>
+               </property>
+               <property name="singleStep">
+                <double>0.050000000000000</double>
                </property>
                <property name="value">
                 <double>0.500000000000000</double>
@@ -5418,142 +5431,252 @@ QTableWidget { border: none;  background: transparent; }</string>
          </widget>
         </widget>
        </item>
-       </layout>
-      </widget>
-      <widget class="QWidget" name="page_5">
-        <layout class="QVBoxLayout" name="verticalLayout_10">
-        <item>
-         <widget class="QLabel" name="rpt_title">
-          <property name="styleSheet">
-           <string>font-size:20px;font-weight:bold;</string>
-          </property>
-          <property name="text">
-           <string>变电站自动对点验收报告</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="rpt_info">
-          <property name="text">
-           <string>未生成报告（打开工程并完成对点后查看）</string>
-          </property>
-          <property name="wordWrap">
-           <bool>true</bool>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <layout class="QGridLayout" name="grd_rpt_cards">
-          <item row="0" column="0">
-           <widget class="QGroupBox" name="grp_rpt_total">
-            <property name="title">
-             <string>Total 总点数</string>
-            </property>
-            <layout class="QVBoxLayout" name="vl_rpt_total">
-             <item><widget class="QLabel" name="lbl_rpt_total"><property name="styleSheet"><string>font-size:24px;font-weight:bold;color:#1e6fff;</string></property><property name="text"><string>0</string></property></widget></item>
-            </layout>
-           </widget>
-          </item>
-          <item row="0" column="1">
-           <widget class="QGroupBox" name="grp_rpt_pass">
-            <property name="title">
-             <string>Passed 一致</string>
-            </property>
-            <layout class="QVBoxLayout" name="vl_rpt_pass">
-             <item><widget class="QLabel" name="lbl_rpt_pass"><property name="styleSheet"><string>font-size:24px;font-weight:bold;color:#16a34a;</string></property><property name="text"><string>0</string></property></widget></item>
-            </layout>
-           </widget>
-          </item>
-          <item row="0" column="2">
-           <widget class="QGroupBox" name="grp_rpt_fail">
-            <property name="title">
-             <string>Failed 不一致</string>
-            </property>
-            <layout class="QVBoxLayout" name="vl_rpt_fail">
-             <item><widget class="QLabel" name="lbl_rpt_fail"><property name="styleSheet"><string>font-size:24px;font-weight:bold;color:#dc2626;</string></property><property name="text"><string>0</string></property></widget></item>
-            </layout>
-           </widget>
-          </item>
-          <item row="0" column="3">
-           <widget class="QGroupBox" name="grp_rpt_rate">
-            <property name="title">
-             <string>通过率</string>
-            </property>
-            <layout class="QVBoxLayout" name="vl_rpt_rate">
-             <item><widget class="QLabel" name="lbl_rpt_rate"><property name="styleSheet"><string>font-size:24px;font-weight:bold;color:#1e6fff;</string></property><property name="text"><string>—</string></property></widget></item>
-            </layout>
-           </widget>
-          </item>
-          <item row="0" column="4">
-           <widget class="QGroupBox" name="grp_rpt_backend">
-            <property name="title">
-             <string>后台一致</string>
-            </property>
-            <layout class="QVBoxLayout" name="vl_rpt_backend">
-             <item><widget class="QLabel" name="lbl_rpt_backend"><property name="styleSheet"><string>font-size:24px;font-weight:bold;color:#16a34a;</string></property><property name="text"><string>0</string></property></widget></item>
-            </layout>
-           </widget>
-          </item>
-         </layout>
-        </item>
-        <item>
-         <widget class="QSplitter" name="sp_rpt_main">
-          <property name="orientation">
-           <enum>Qt::Horizontal</enum>
-          </property>
-          <widget class="QWidget" name="w_rpt_left">
-           <layout class="QVBoxLayout" name="vl_rpt_left">
-            <item><widget class="QLabel" name="lbl_rpt_typestat_title"><property name="text"><string>按类型统计</string></property></widget></item>
-            <item><widget class="QTableWidget" name="tbw_rpt_typestat"/></item>
-           </layout>
-          </widget>
-          <widget class="QWidget" name="w_rpt_right">
-           <layout class="QVBoxLayout" name="vl_rpt_right">
-            <item><widget class="QLabel" name="lbl_rpt_backend_title"><property name="text"><string>后台侧验证</string></property></widget></item>
-            <item><widget class="QTableWidget" name="tbw_rpt_backend"/></item>
-           </layout>
-          </widget>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="lbl_rpt_detail_title">
-          <property name="text">
-           <string>失败 / 可疑点明细</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <layout class="QHBoxLayout" name="hl_rpt_toolbar">
-          <item><widget class="QLineEdit" name="le_rpt_filter"><property name="placeholderText"><string>搜索：点名称/IOA/Reference/原因</string></property></widget></item>
-          <item><widget class="QLabel" name="lbl_rpt_status"><property name="text"><string>状态:</string></property></widget></item>
-          <item><widget class="QComboBox" name="cmb_rpt_status"/></item>
-          <item><widget class="QLabel" name="lbl_rpt_type"><property name="text"><string>类型:</string></property></widget></item>
-          <item><widget class="QComboBox" name="cmb_rpt_type"/></item>
-          <item>
-           <spacer name="hl_rpt_toolbar_spacer">
-            <property name="orientation"><enum>Qt::Horizontal</enum></property>
-            <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property>
-           </spacer>
-          </item>
-          <item><widget class="QPushButton" name="btn_rpt_refresh"><property name="text"><string>刷新</string></property></widget></item>
-         </layout>
-        </item>
-        <item>
-         <widget class="QTableWidget" name="tbw_rpt_detail"/>
-        </item>
-        <item>
-         <layout class="QHBoxLayout" name="hl_rpt_bottom">
-          <item><widget class="QLabel" name="lbl_rpt_summary"/></item>
-          <item><widget class="QPushButton" name="btn_rpt_export_excel"><property name="text"><string>导出 EXCEL</string></property></widget></item>
-          <item><widget class="QPushButton" name="btn_rpt_export_pdf"><property name="text"><string>导出 PDF</string></property></widget></item>
-         </layout>
-        </item>
-       </layout>
-      </widget>
+      </layout>
      </widget>
-    </item>
-   </layout>
-  </widget>
+     <widget class="QWidget" name="page_5">
+      <layout class="QVBoxLayout" name="verticalLayout_10">
+       <item>
+        <widget class="QLabel" name="rpt_title">
+         <property name="styleSheet">
+          <string>font-size:20px;font-weight:bold;</string>
+         </property>
+         <property name="text">
+          <string>变电站自动对点验收报告</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="rpt_info">
+         <property name="text">
+          <string>未生成报告（打开工程并完成对点后查看）</string>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QGridLayout" name="grd_rpt_cards">
+         <item row="0" column="0">
+          <widget class="QGroupBox" name="grp_rpt_total">
+           <property name="title">
+            <string>Total 总点数</string>
+           </property>
+           <layout class="QVBoxLayout" name="vl_rpt_total">
+            <item>
+             <widget class="QLabel" name="lbl_rpt_total">
+              <property name="styleSheet">
+               <string>font-size:24px;font-weight:bold;color:#1e6fff;</string>
+              </property>
+              <property name="text">
+               <string>0</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+         </item>
+         <item row="0" column="1">
+          <widget class="QGroupBox" name="grp_rpt_pass">
+           <property name="title">
+            <string>Passed 一致</string>
+           </property>
+           <layout class="QVBoxLayout" name="vl_rpt_pass">
+            <item>
+             <widget class="QLabel" name="lbl_rpt_pass">
+              <property name="styleSheet">
+               <string>font-size:24px;font-weight:bold;color:#16a34a;</string>
+              </property>
+              <property name="text">
+               <string>0</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+         </item>
+         <item row="0" column="2">
+          <widget class="QGroupBox" name="grp_rpt_fail">
+           <property name="title">
+            <string>Failed 不一致</string>
+           </property>
+           <layout class="QVBoxLayout" name="vl_rpt_fail">
+            <item>
+             <widget class="QLabel" name="lbl_rpt_fail">
+              <property name="styleSheet">
+               <string>font-size:24px;font-weight:bold;color:#dc2626;</string>
+              </property>
+              <property name="text">
+               <string>0</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+         </item>
+         <item row="0" column="3">
+          <widget class="QGroupBox" name="grp_rpt_rate">
+           <property name="title">
+            <string>通过率</string>
+           </property>
+           <layout class="QVBoxLayout" name="vl_rpt_rate">
+            <item>
+             <widget class="QLabel" name="lbl_rpt_rate">
+              <property name="styleSheet">
+               <string>font-size:24px;font-weight:bold;color:#1e6fff;</string>
+              </property>
+              <property name="text">
+               <string>—</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+         </item>
+         <item row="0" column="4">
+          <widget class="QGroupBox" name="grp_rpt_backend">
+           <property name="title">
+            <string>后台一致</string>
+           </property>
+           <layout class="QVBoxLayout" name="vl_rpt_backend">
+            <item>
+             <widget class="QLabel" name="lbl_rpt_backend">
+              <property name="styleSheet">
+               <string>font-size:24px;font-weight:bold;color:#16a34a;</string>
+              </property>
+              <property name="text">
+               <string>0</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QSplitter" name="sp_rpt_main">
+         <property name="orientation">
+          <enum>Qt::Horizontal</enum>
+         </property>
+         <widget class="QWidget" name="w_rpt_left">
+          <layout class="QVBoxLayout" name="vl_rpt_left">
+           <item>
+            <widget class="QLabel" name="lbl_rpt_typestat_title">
+             <property name="text">
+              <string>按类型统计</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="tbw_rpt_typestat"/>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="w_rpt_right">
+          <layout class="QVBoxLayout" name="vl_rpt_right">
+           <item>
+            <widget class="QLabel" name="lbl_rpt_backend_title">
+             <property name="text">
+              <string>后台侧验证</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="tbw_rpt_backend"/>
+           </item>
+          </layout>
+         </widget>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lbl_rpt_detail_title">
+         <property name="text">
+          <string>失败 / 可疑点明细</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="hl_rpt_toolbar">
+         <item>
+          <widget class="QLineEdit" name="le_rpt_filter">
+           <property name="placeholderText">
+            <string>搜索：点名称/IOA/Reference/原因</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="lbl_rpt_status">
+           <property name="text">
+            <string>状态:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="cmb_rpt_status"/>
+         </item>
+         <item>
+          <widget class="QLabel" name="lbl_rpt_type">
+           <property name="text">
+            <string>类型:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="cmb_rpt_type"/>
+         </item>
+         <item>
+          <spacer name="hl_rpt_toolbar_spacer">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>40</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btn_rpt_refresh">
+           <property name="text">
+            <string>刷新</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QTableWidget" name="tbw_rpt_detail"/>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="hl_rpt_bottom">
+         <item>
+          <widget class="QLabel" name="lbl_rpt_summary"/>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btn_rpt_export_excel">
+           <property name="text">
+            <string>导出 EXCEL</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btn_rpt_export_pdf">
+           <property name="text">
+            <string>导出 PDF</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+  </layout>
+ </widget>
  <customwidgets>
   <customwidget>
    <class>StepBar</class>
@@ -5566,9 +5689,9 @@ QTableWidget { border: none;  background: transparent; }</string>
  <connections/>
  <buttongroups>
   <buttongroup name="rdogroup_backend"/>
-  <buttongroup name="rdogroup_61850"/>
-  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="bgrp_simu104_control"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_104"/>
+  <buttongroup name="rdogroup_61850"/>
  </buttongroups>
 </ui>
