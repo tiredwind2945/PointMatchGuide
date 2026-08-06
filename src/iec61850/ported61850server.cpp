@@ -308,7 +308,12 @@ void *Ported61850Server::BindServer(quint32 remoteip, quint32 localip)
 
 int Ported61850Server::WriteValue(MMSData *data, bool &update, const QVariant &value)
 {
-    update = true;
+    // 普通 MMS Write（定值下装等）不触发 RCB 数据变化报告：update=false
+    // 时协议栈不做数据变化检测/报告扫描，规避对 ASG 结构（setMag）等非
+    // 报告节点做无效编码导致协议栈崩溃（RptEna 启用后复现）。
+    // 需要上报的遥控/遥调走 ControlOper → mmsWriteRequested → 主线程落地
+    // → onDataChanged → SetValue(..., true) 显式触发报告，不受影响。
+    update = false;
     // 协议栈回调传入的 user_info 恒为 P6Data*，dynamic_cast 安全
     P6Data *d = dynamic_cast<P6Data *>(data);
     if (!d)

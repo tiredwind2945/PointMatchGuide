@@ -183,6 +183,39 @@ void Simu61850Model::loadFromDB(int projectId)
 }
 
 // ================= 值操作 =================
+PointAction Simu61850Model::pointAction(int row) const
+{
+    if (row < 0 || row >= m_points.size())
+        return PointAction::Toggle;
+    const Simu61850Point &pt = m_points[row];
+
+    // 遥测/遥调：double 赋值/设置
+    if (pt.pointType == 2 || pt.pointType == 4)
+        return PointAction::SetValue;
+    // 遥控：合闸/分闸（bool 切换）
+    if (pt.pointType == 3)
+        return PointAction::Toggle;
+
+    // 遥信：保护功能 LN（P 开头：PTOC/PDIS/PTRC...）或保护动作 DO → 触发
+    if (pt.lnClass.startsWith('P', Qt::CaseInsensitive)
+        || pt.doName.compare("Op", Qt::CaseInsensitive) == 0
+        || pt.doName.compare("Tr", Qt::CaseInsensitive) == 0
+        || pt.doName.compare("Str", Qt::CaseInsensitive) == 0)
+        return PointAction::Trigger;
+
+    // 其余遥信（断路器位置 Pos 等）默认变位
+    return PointAction::Toggle;
+}
+
+void Simu61850Model::triggerYX(int row)
+{
+    if (row < 0 || row >= m_points.size()) return;
+    // 已在动作状态：先复位再触发，产生一次完整 0→1 变位（setYXValue 值变化才发 Report）
+    if (m_points[row].currentValue.toBool())
+        setYXValue(row, false);
+    setYXValue(row, true);
+}
+
 void Simu61850Model::toggleYX(int row)
 {
     if (row < 0 || row >= m_points.size()) return;
@@ -338,7 +371,9 @@ int Simu61850Model::findRowByP6Ref(const QString &p6Ref) const
         }
     }
 
-    // P6 遥测值叶子是 mag.f / cVal.mag.f，点表常写 stVal，两种写法都匹配
+    // P6 遥测值叶子是 mag.f / cVal.mag.f，点表常写 stVal，两种写法都匹配；
+    // 遥调设定值叶子是 setMag.f，点表 FCDA 的 daName 可能只写 setMag（无子属性），
+    // 或为空（DO 级引用，如 ...$VRtg），逐级生成候选
     QStringList candidates;
     candidates.append(base);
     if (!base.endsWith('$'))
@@ -348,13 +383,21 @@ int Simu61850Model::findRowByP6Ref(const QString &p6Ref) const
         candidates.append(base.left(base.size() - 6) + "$stVal");   // "$mag$f" 长 6
     else if (base.endsWith("$cVal$mag$f"))
         candidates.append(base.left(base.size() - 11) + "$stVal"); // "$cVal$mag$f" 长 11
+    else if (base.endsWith("$setMag$f")) {
+        const QString doLevel = base.left(base.size() - 8);   // 剥掉 "$setMag$f"
+        candidates.append(doLevel + "$setMag");               // daName="setMag"（无 .f）
+        candidates.append(doLevel);                           // DO 级（FCDA 无 daName）
+        candidates.append(doLevel + "$");                     // DO 级带尾 $
+    }
 
     for (const QString &cand : candidates) {
         for (int i = 0; i < m_points.size(); ++i) {
             const Simu61850Point &pt = m_points.at(i);
-            if (pt.iedName.isEmpty())
-                continue;
-            // 剥 IED 前缀后与 P6 内部引用比较
+            // P6 引用含 LD 全名（IED名+LDInst名，如 CG3501MEAS/...），与点表
+            // reference 格式一致，直接按完整引用比较即可命中；再兜底剥 IED
+            // 前缀比较，兼容 P6 LD 名不含 IED 前缀的模型
+            if (pt.reference == cand)
+                return i;
             const QString stripped =
                 pt.reference.startsWith(pt.iedName) ? pt.reference.mid(pt.iedName.size())
                                                     : pt.reference;

@@ -512,7 +512,7 @@ void Simu61850Controller::waitForServerReady(const QString &ip, int port)
     }
 }
 
-// 弹出遥测赋值对话框；确认则写入模拟值并返回 true（可选通过 outValue 回传输入值）
+// 弹出遥测/遥调值输入对话框；确认则写入模拟值并返回 true（可选通过 outValue 回传输入值）
 bool Simu61850Controller::askYCValue(int row, const QString &title, double *outValue)
 {
     const auto &pt = m_model->pointAt(row);
@@ -661,15 +661,30 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
     int row = m_proxy->mapToSource(index).row();
     const auto &pt = m_model->pointAt(row);
 
-    if (pt.pointType == 1 || pt.pointType == 3) {
-        // 遥信/遥控：bool 变位落地
+    // 按点操作能力分派（区别于按 pointType 大类）
+    switch (m_model->pointAction(row)) {
+    case PointAction::Toggle: {
+        // 断路器位置/遥控：bool 切换落地
         m_model->toggleYX(row);
-        appendEvent(QString("变位 %1").arg(pt.reference));
-    } else if (pt.pointType == 2 || pt.pointType == 4) {
-        // 遥测/遥调：弹出输入框
+        appendEvent(QString("%1 %2").arg(pt.pointType == 3 ? "控制" : "变位")
+                                     .arg(pt.reference));
+        break;
+    }
+    case PointAction::Trigger: {
+        // 保护动作：触发（置 1；已触发则先复位再触发）
+        m_model->triggerYX(row);
+        appendEvent(QString("触发 %1").arg(pt.reference));
+        break;
+    }
+    case PointAction::SetValue: {
+        // 遥测/遥调：弹出输入框（统一称"设置"）
         double val = 0.0;
-        if (askYCValue(row, "发送遥测", &val))
-            appendEvent(QString("遥测 %1 = %2").arg(pt.reference).arg(val));
+        if (askYCValue(row, "设置值", &val))
+            appendEvent(QString("%1 %2 = %3")
+                            .arg(pt.pointType == 4 ? "遥调" : "遥测")
+                            .arg(pt.reference).arg(val));
+        break;
+    }
     }
 }
 
@@ -696,12 +711,20 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
     QMenu menu(m_window);
     QAction *actChange = nullptr;
 
-    if (pt.pointType == 1 || pt.pointType == 3) {
-        // 遥信/遥控点 → 变位
-        actChange = menu.addAction(QString("变位  %1").arg(pt.reference));
-    } else if (pt.pointType == 2 || pt.pointType == 4) {
-        // 遥测/遥调点 → 赋值
-        actChange = menu.addAction(QString("赋值  %1").arg(pt.reference));
+    // 按点操作能力决定菜单文案（区别于按 pointType 大类）
+    switch (m_model->pointAction(row)) {
+    case PointAction::Toggle:
+        actChange = menu.addAction(pt.pointType == 3
+                                       ? QString("控制  %1").arg(pt.reference)
+                                       : QString("变位  %1").arg(pt.reference));
+        break;
+    case PointAction::Trigger:
+        actChange = menu.addAction(QString("触发  %1").arg(pt.reference));
+        break;
+    case PointAction::SetValue:
+        // 遥测/遥调统一称"设置"
+        actChange = menu.addAction(QString("设置  %1").arg(pt.reference));
+        break;
     }
 
     if (!actChange) return;
@@ -720,13 +743,26 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
         return;
     }
 
-    if (pt.pointType == 1 || pt.pointType == 3) {
+    switch (m_model->pointAction(row)) {
+    case PointAction::Toggle: {
         m_model->toggleYX(row);
-        appendEvent(QString("变位 %1").arg(pt.reference));
-    } else if (pt.pointType == 2 || pt.pointType == 4) {
+        appendEvent(QString("%1 %2").arg(pt.pointType == 3 ? "控制" : "变位")
+                                     .arg(pt.reference));
+        break;
+    }
+    case PointAction::Trigger: {
+        m_model->triggerYX(row);
+        appendEvent(QString("触发 %1").arg(pt.reference));
+        break;
+    }
+    case PointAction::SetValue: {
         double val = 0.0;
-        if (askYCValue(row, "遥测赋值", &val))
-            appendEvent(QString("遥测 %1 = %2").arg(pt.reference).arg(val));
+        if (askYCValue(row, "设置值", &val))
+            appendEvent(QString("%1 %2 = %3")
+                            .arg(pt.pointType == 4 ? "遥调" : "遥测")
+                            .arg(pt.reference).arg(val));
+        break;
+    }
     }
 }
 
@@ -860,10 +896,12 @@ void Simu61850Controller::onMmsWriteRequested(const QString &p6Ref, const QVaria
         return;
     const int row = m_model->findRowByP6Ref(p6Ref);
     if (row < 0) {
-        appendEvent(QString("MMS Write 未匹配点表行: %1").arg(p6Ref));
-        // 未匹配点表行仍回写 P6 模型，保持协议侧状态一致并触发报告
-        if (m_server->isRunning())
-            m_server->onDataChanged(QString(), p6Ref, value, 0);
+        // 点表按 DataSet/ReportControl/ExtRef 导入，定值类点（如 VRtg$setMag$f）
+        // 未接入任何数据集时不在点表中。协议栈 Write 成功（MMS_DA_OK）时 P6
+        // 模型已由协议栈更新，这里不再重复 SetValue（避免二次数据变化通知）；
+        // 照发 mmsWriteReceived 供对点引擎做下行验证
+        appendEvent(QString("MMS Write 点表未收录该点（定值/非数据集点）: %1").arg(p6Ref));
+        emit mmsWriteReceived(p6Ref, value);
         return;
     }
     const Simu61850Point &pt = m_model->pointAt(row);

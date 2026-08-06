@@ -18,7 +18,7 @@ struct Simu61850Point {
     QString reference;     // 完整 61850 引用路径
     QString desc;          // 描述/点名称
     QString cdc;           // CDC 类型
-    int pointType = 0;     // 1=遥信 2=遥测
+    int pointType = 0;     // 1=遥信 2=遥测 3=遥控 4=遥调
 
     // 运行态
     QVariant currentValue; // 当前值（bool / double）
@@ -26,6 +26,13 @@ struct Simu61850Point {
     quint8 quality = 0;    // 品质
     QDateTime updateTime;  // 更新时间
     bool running = true;   // IED 是否运行中
+};
+
+/// 点操作能力：UI 菜单与行为按此划分（比按 pointType 大类更贴合业务语义）
+enum class PointAction {
+    Toggle,     // 变位/控制：bool 分↔合（断路器位置变位；遥控控制）
+    Trigger,    // 触发：置 1 动作（保护动作信号；已触发则先复位再触发）
+    SetValue    // 设置：double 输入（遥测/遥调设置）
 };
 
 /// 61850 主站模拟点表 Model（10列）
@@ -60,8 +67,14 @@ public:
     /// 从数据库加载所有 SCD 点
     void loadFromDB(int projectId);
 
+    /// 点操作能力（UI 菜单/双击行为按此分派）
+    PointAction pointAction(int row) const;
+
     /// 遥信变位（合↔分）
     void toggleYX(int row);
+
+    /// 保护动作触发：置 1 发变位；已为 1 则先复位再触发（主站能收到新动作事件）
+    void triggerYX(int row);
 
     /// 设置遥信值（供 MMS Write 落地使用）
     void setYXValue(int row, bool value);
