@@ -597,26 +597,28 @@ bool XlsxParser::parseAll(const QString &filePath,
         return false;
 
     // 只打开/解压一次工作簿，依次解析三张表，避免重复开销；
-    // 每解析完一张表回调一次进度（3 段），由调用方刷新界面
+    // 行级回调下发给 parseSheetFlexible（每 N 行回调一次），由调用方刷新界面，
+    // 避免大表解析期间界面长时间无响应（进度框忙态动画依赖事件循环持续运行）
     Document xlsx(filePath);
     int stage = 0;
     if (yxList) {
-        *yxList = parseSheetFlexible(xlsx, {"遥信表", "遥信"});
+        *yxList = parseSheetFlexible(xlsx, {"遥信表", "遥信"}, progress);
         if (progress) progress(++stage, 3);
     }
     if (ycList) {
-        *ycList = parseSheetFlexible(xlsx, {"遥测表", "遥测"});
+        *ycList = parseSheetFlexible(xlsx, {"遥测表", "遥测"}, progress);
         if (progress) progress(++stage, 3);
     }
     if (ykList) {
-        *ykList = parseSheetFlexible(xlsx, {"遥控表", "遥控"});
+        *ykList = parseSheetFlexible(xlsx, {"遥控表", "遥控"}, progress);
         if (progress) progress(++stage, 3);
     }
     return true;
 }
 
 QList<XlsxPointEx> XlsxParser::parseSheetFlexible(QXlsx::Document &xlsx,
-                                                  const QStringList &keywords)
+                                                  const QStringList &keywords,
+                                                  const std::function<void(int, int)> &progress)
 {
     QList<XlsxPointEx> result;
 
@@ -640,8 +642,14 @@ QList<XlsxPointEx> XlsxParser::parseSheetFlexible(QXlsx::Document &xlsx,
     int row = cfg.dataStartRow;
     int consecutiveEmpty = 0;
     const int maxEmpty = 20;
+    int processed = 0;
 
     while (consecutiveEmpty < maxEmpty) {
+        // 每 200 行回调一次进度：QXlsx 逐单元格读取较慢，
+        // 由调用方 processEvents 维持界面响应与忙态动画
+        if ((++processed % 200) == 0 && progress)
+            progress(processed, 0);
+
         QString idStr  = xlsx.read(row, cfg.colId + 1).toString().trimmed();
         QString sigStr = xlsx.read(row, cfg.colSignal + 1).toString().trimmed();
         QString bayStr = (cfg.colBay >= 0)

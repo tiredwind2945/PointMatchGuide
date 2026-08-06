@@ -11,6 +11,7 @@
 #include "rcdparser.h"
 #include "cimeparser.h"
 #include "scdworker.h"
+#include "parser/excelimportworker.h"
 
 #include <QMessageBox>
 #include <QFileDialog>
@@ -73,7 +74,7 @@ void ImportController::init()
         m_window->setExcelFile(copiedFile);
         ui->lbl_isimport_excel->setText("当前已导入");
         ui->lbl_isimport_excel->setToolTip(copiedFile);
-        // 解析 Excel 写入 master_point 表，并建立与 RCD 的映射（带进度框，避免界面卡顿）
+        // 解析 Excel 写入 master_point 表，并建立与 RCD 的映射（异步工作线程，避免界面卡顿）
         if (!m_window->projectDir().isEmpty()) {
             if (m_window->projectId() <= 0) {
                 QSettings info(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
@@ -81,9 +82,8 @@ void ImportController::init()
                     info.value("Info/name").toString(),
                     info.value("Info/stationName").toString()));
             }
-            const bool ok = runExcelImport(copiedFile);
-            ui->lbl_isimport_excel->setText(ok ? "当前已导入" : "未导入EXCEL文件");
-            ui->lbl_isimport_excel->setToolTip(ok ? copiedFile : "");
+            // 标签在导入结束后由 onExcelImportFinished 按结果更新
+            startExcelImport(copiedFile);
         }
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
@@ -732,125 +732,74 @@ bool ImportController::runRcdImport(const QString &copiedFile)
     return true;
 }
 
-bool ImportController::runExcelImport(const QString &copiedFile)
+void ImportController::startExcelImport(const QString &copiedFile)
 {
     if (m_excelImportInProgress)
-        return false;
+        return;
     m_excelImportInProgress = true;
+    m_excelImportLastFile = copiedFile;
 
     const int projectId = m_window->projectId();
-    if (projectId <= 0) {
+    const QString projectDir = m_window->projectDir();
+    if (projectId <= 0 || projectDir.isEmpty()) {
         m_excelImportInProgress = false;
+        m_excelImportLastFile.clear();
+        ui->lbl_isimport_excel->setText("未导入EXCEL文件");
+        ui->lbl_isimport_excel->setToolTip("");
         QMessageBox::warning(m_window, "主站点表导入", "工程未打开或工程 ID 无效，无法导入。");
-        return false;
+        return;
     }
 
-    QProgressDialog progress("正在解析主站点表...", QString(), 0, 0, m_window);
+    // 进度框（0~0 忙态，无百分比）；主线程事件循环保持空闲，由工作线程解析/写库
+    auto *progress = new QProgressDialog("正在解析主站点表...", QString(), 0, 0, m_window);
     // 解析/写库期间完全模态：禁止操作主窗口其他部分，进度框不可关闭
-    progress.setWindowFlags(progress.windowFlags() & ~Qt::WindowCloseButtonHint);
-    progress.setWindowModality(Qt::ApplicationModal);
-    progress.setCancelButton(nullptr);
-    progress.setMinimumDuration(0);
-    progress.show();
-    QApplication::processEvents();
+    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->show();
 
-    auto &db = DBManager::instance();
+    // 参照 SCD 导入模式：解析 + 写库 + 重建映射在工作线程执行
+    QThread *thread = new QThread(this);
+    auto *worker = new ExcelImportWorker(projectDir, projectId, copiedFile);
+    worker->moveToThread(thread);
 
-    // 1. 解析（一次打开工作簿，依次解析遥信/遥测/遥控三张表，避免重复解压）
-    QList<XlsxPointEx> yxList, ycList, ykList;
-    progress.setLabelText("正在解析遥信/遥测/遥控表...");
-    QApplication::processEvents();
-    // 解析期间按表回调刷新界面：进度条持续前进，避免大表解析时界面卡死
-    const auto parseTick = [&](int done, int total) {
-        if (total > 0) {
-            progress.setMaximum(total);
-            progress.setValue(done);
-        }
-        QApplication::processEvents();
-    };
-    if (!XlsxParser::parseAll(copiedFile, &yxList, &ycList, &ykList, parseTick)) {
-        progress.close();
-        m_excelImportInProgress = false;
-        QMessageBox::warning(m_window, "主站点表导入",
-            "文件无法打开或不是有效的 Excel 文件。");
-        return false;
-    }
-    if (yxList.isEmpty() && ycList.isEmpty() && ykList.isEmpty()) {
-        progress.close();
-        m_excelImportInProgress = false;
-        QMessageBox::warning(m_window, "主站点表导入",
-            "未从文件中解析到有效的遥信/遥测/遥控数据。\n请检查 Sheet 名称与表头格式。");
-        return false;
-    }
+    connect(thread, &QThread::started, worker, &ExcelImportWorker::process);
+    connect(worker, &ExcelImportWorker::progressText, progress, &QProgressDialog::setLabelText);
+    connect(worker, &ExcelImportWorker::finished, this,
+            [this, progress, thread](bool ok, const QString &err, int saved) {
+        onExcelImportFinished(ok, err, saved, progress, thread);
+    });
 
-    // 2. 写库：先清空旧主站点数据（保留 RCD→SCD 映射），批量插入用事务
-    const int totalPoints = yxList.size() + ycList.size() + ykList.size();
-    progress.setMaximum(qMax(totalPoints, 1));
-    progress.setValue(0);
-    progress.setLabelText(QString("正在保存主站点表（共 %1 点）...").arg(totalPoints));
-    QApplication::processEvents();
+    // 自动释放
+    connect(worker, &ExcelImportWorker::finished, worker, &QObject::deleteLater);
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
 
-    int saved = 0;
-    const auto tick = [&]() {
-        if ((++saved % 200) == 0 || saved == totalPoints) {
-            progress.setValue(saved);
-            QApplication::processEvents();
-        }
-    };
+    thread->start();
+}
 
-    QSqlDatabase::database("project_conn").transaction();
-    db.deleteMasterPoints(projectId);
-    for (const auto &p : yxList) {
-        db.saveMasterPoint(projectId, p.id, p.signalName, p.signalName, 1, p.id, 0);
-        tick();
-    }
-    for (const auto &p : ycList) {
-        db.saveMasterPoint(projectId, p.id, p.signalName, p.signalName, 2, p.id, 0, p.ratio);
-        tick();
-    }
-    for (const auto &p : ykList) {
-        db.saveMasterPoint(projectId, p.id, p.signalName, p.signalName, 3, p.id, 0);
-        tick();
-    }
-    QSqlDatabase::database("project_conn").commit();
-
-    // 3. 重建映射（带进度回调）
-    const auto progressCb = [&](int done, int total) {
-        if (total <= 0) return;
-        progress.setValue(done);
-        if ((done % 200) == 0 || done == total)
-            QApplication::processEvents();
-    };
-
-    const auto rcdAll    = db.loadAllRcdPoints();
-    const auto masterAll = db.loadMasterPoints(projectId);
-    if (!masterAll.isEmpty() && !rcdAll.isEmpty()) {
-        progress.setLabelText("正在重建 主站→RCD 映射...");
-        progress.setMaximum(masterAll.size());
-        progress.setValue(0);
-        QApplication::processEvents();
-        QSqlDatabase::database("project_conn").transaction();
-        db.buildMasterToRcdMapping(projectId, masterAll, rcdAll, progressCb);
-        QSqlDatabase::database("project_conn").commit();
-    }
-
-    // 遥控/遥调点没有 RCD 环节，按名称与 SCD 遥控点建立直连映射
-    const auto scdAll = db.loadAllScdPoints();
-    if (!masterAll.isEmpty() && !scdAll.isEmpty()) {
-        progress.setLabelText("正在匹配遥控/遥调点（名称相似度）...");
-        progress.setMaximum(masterAll.size());
-        progress.setValue(0);
-        QApplication::processEvents();
-        QSqlDatabase::database("project_conn").transaction();
-        db.buildControlMappings(projectId, masterAll, scdAll, progressCb);
-        QSqlDatabase::database("project_conn").commit();
-    }
-
-    qDebug() << "Excel import done: saved=" << saved;
-    progress.close();
+void ImportController::onExcelImportFinished(bool ok, const QString &err, int saved,
+                                             QProgressDialog *progress, QThread *thread)
+{
     m_excelImportInProgress = false;
+    progress->close();
 
-    QMessageBox::information(m_window, "提示", "主站点表导入成功！");
+    if (!ok) {
+        m_excelImportLastFile.clear();
+        ui->lbl_isimport_excel->setText("未导入EXCEL文件");
+        ui->lbl_isimport_excel->setToolTip("");
+        thread->quit();
+        QMessageBox::warning(m_window, "主站点表导入",
+            err.isEmpty() ? "导入失败。" : err);
+        return;
+    }
+
+    // 导入成功：更新标签，通知主窗口刷新
+    ui->lbl_isimport_excel->setText("当前已导入");
+    ui->lbl_isimport_excel->setToolTip(m_excelImportLastFile);
+    thread->quit();
+
+    qCInfo(logImport, "主站点表导入完成 saved=%d", saved);
     emit dataImported();
-    return true;
+    QMessageBox::information(m_window, "提示", "主站点表导入成功！");
 }

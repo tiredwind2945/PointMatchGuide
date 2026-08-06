@@ -102,7 +102,9 @@ private:
     static QString findSheetByKeyword(const QStringList &sheetNames,
                                       const QStringList &keywords);
 
-    /// 按关键词匹配 Sheet 并灵活解析（遥信/遥测/遥控共用主体）
+    /// 按关键词匹配 Sheet 并灵活解析（遥信/遥测/遥控共用主体）；
+    /// progress 在行级每 200 行回调一次，保证大表解析期间界面可响应
     static QList<XlsxPointEx> parseSheetFlexible(QXlsx::Document &xlsx,
-                                                 const QStringList &keywords);
+                                                 const QStringList &keywords,
+                                                 const std::function<void(int, int)> &progress = {});
 };

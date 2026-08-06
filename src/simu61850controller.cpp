@@ -34,6 +34,8 @@
 #include <QElapsedTimer>
 #include <QVBoxLayout>
 #include <QLabel>
+#include <QEvent>
+#include <QSplitter>
 
 Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
@@ -44,8 +46,43 @@ Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, MainWindow *window)
 
 Simu61850Controller::~Simu61850Controller() = default;
 
+bool Simu61850Controller::eventFilter(QObject *obj, QEvent *ev)
+{
+    // 窗口首次 Show 后应用拆分器默认宽度（IED 树 240px）
+    if (obj == m_window && ev->type() == QEvent::Show && !m_61850SplitterApplied)
+        apply61850SplitterDefault();
+    return QObject::eventFilter(obj, ev);
+}
+
+void Simu61850Controller::apply61850SplitterDefault()
+{
+    QSplitter *sp = ui->spl_61850_main;
+    if (!sp) {
+        m_61850SplitterApplied = true;
+        return;
+    }
+    if (sp->width() <= 0) {
+        // 宽度尚未就绪（窗口可能还在初始化），下一事件循环再试
+        QTimer::singleShot(0, this, &Simu61850Controller::apply61850SplitterDefault);
+        return;
+    }
+    m_61850SplitterApplied = true;
+    if (m_window)
+        m_window->removeEventFilter(this);
+    // 左 0 / 右 1：之后窗口缩放只伸缩右侧点表区，IED 树保持 240px
+    sp->setStretchFactor(0, 0);
+    sp->setStretchFactor(1, 1);
+    sp->setSizes({240, qMax(sp->width() - 240, 400)});
+}
+
 void Simu61850Controller::init()
 {
+    // 拆分器初始宽度：IED 树默认 240px，剩余空间归右侧点表区。
+    // .ui 的 sizes 属性不被 uic 支持（sizelist/stringlist 均不可用），
+    // 且 init() 在窗口 show 前执行、此时宽度不可靠，故在窗口首个 Show 事件后设置
+    if (ui->spl_61850_main)
+        m_window->installEventFilter(this);
+
     // ===== IEC61850 Server =====
     m_server = new Ported61850Server(this);
     // 服务器在工作线程运行：所有信号显式排队投递到主线程（UI），

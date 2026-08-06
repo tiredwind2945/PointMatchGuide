@@ -140,6 +140,8 @@ set(SRC_FILES
 )
 set(PARSER_FILES
     parser/scdworker.h
+    parser/excelimportworker.h
+    parser/excelimportworker.cpp
     parser/scdparser.cpp
     parser/CommunicationParser.cpp
     parser/cimeparser.cpp

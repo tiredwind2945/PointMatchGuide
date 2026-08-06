@@ -16,6 +16,7 @@ class QThread;
 class MainWindow;
 struct IEDInfo;
 struct ScdValidationItem;
+class ExcelImportWorker;
 
 /// 数据导入控制器（页面1）
 ///
@@ -53,9 +54,12 @@ private:
     /// @return true 表示解析并入库成功
     bool runRcdImport(const QString &copiedFile);
 
-    /// 主站点表导入主流程（解析 + 写库 + 重建映射，带进度框）
-    /// @return true 表示解析并入库成功
-    bool runExcelImport(const QString &copiedFile);
+    /// 主站点表导入（异步，工作线程中执行解析 + 写库 + 重建映射，参照 SCD 导入模式）
+    void startExcelImport(const QString &copiedFile);
+
+    /// 主站点表导入线程结束后的收尾：关闭进度框、更新标签、提示结果
+    void onExcelImportFinished(bool ok, const QString &err, int saved,
+                               QProgressDialog *progress, QThread *thread);
 
     Ui::MainWindow *ui;
     MainWindow *m_window;
@@ -69,4 +73,6 @@ private:
     bool m_scdImportInProgress = false;
     bool m_rcdImportInProgress = false;
     bool m_excelImportInProgress = false;
+    /// 最近一次主站点表导入路径（导入结束后据此更新标签）
+    QString m_excelImportLastFile;
 };

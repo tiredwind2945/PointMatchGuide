@@ -16,6 +16,7 @@ class Simu61850Model;
 class Simu61850FilterProxy;
 class QStandardItemModel;
 class QTimer;
+class QEvent;
 class GooseEngine;
 
 // B 网模拟（IEC61850 Server）控制器
@@ -98,6 +99,10 @@ private:
     bool askYCValue(int row, const QString &title, double *outValue = nullptr);
     // 点表列宽自适应：resizeColumnsToContents 后再给每列加宽（QSS 有 padding，防内容截断）
     void autoResizeTableColumns();
+    /// 窗口首个 Show 事件后设置拆分器默认宽度（IED 树 240px）；此前窗口未布局，宽度不可靠
+    bool eventFilter(QObject *obj, QEvent *ev) override;
+    void apply61850SplitterDefault();
+    bool m_61850SplitterApplied = false;
     /// MMS 遥控/遥调等落地后定位并选中点表对应行（被过滤隐藏时先重置过滤）
     void highlightPointRow(int modelRow);
 
