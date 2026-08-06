@@ -1,6 +1,7 @@
 #include "mappingmanagerdialog.h"
 
 #include "dbmanager.h"
+#include "include/simuui_helper.h"
 
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -221,7 +222,7 @@ void MappingManagerDialog::applyFilter()
         m_table->item(row, 0)->setData(Qt::UserRole, m.id);
     }
 
-    m_table->resizeColumnsToContents();
+    resizeTableColumnsToContents(m_table);
     m_table->horizontalHeader()->setStretchLastSection(true);
 }
 

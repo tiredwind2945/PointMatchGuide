@@ -14,6 +14,7 @@
 #include "logging/logcategories.h"
 #include "filediffdialog.h"
 #include "refmatcher.h"
+#include "include/simuui_helper.h"
 
 #include <QMessageBox>
 #include <QSettings>
@@ -375,7 +376,7 @@ void ValidationController::refreshDataVerifyTable(){
         ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(m.iedName));
     }
 
-    ui->tbw_dataverify->resizeColumnsToContents();
+    resizeTableColumnsToContents(ui->tbw_dataverify);
     // 重建后重应用当前筛选（radio/关键字），避免新表全量显示导致统计口径错乱
     applyCoherenceFilter();
 }
@@ -730,7 +731,7 @@ void ValidationController::runCoherenceCheck()
     }
 
     progress.setValue(ui->tbw_dataverify->rowCount());
-    ui->tbw_dataverify->resizeColumnsToContents();
+    resizeTableColumnsToContents(ui->tbw_dataverify);
     updateCoherenceStats();
     // 一致性校验结果入库（供总览追溯最近校验时间）
     if (m_window->projectId() > 0) {
@@ -1299,5 +1300,5 @@ void ValidationController::applyFilter()
         desc += item.description;
         ui->tbw_fv_problems->setItem(row, 5, new QTableWidgetItem(desc));
     }
-    ui->tbw_fv_problems->resizeColumnsToContents();
+    resizeTableColumnsToContents(ui->tbw_fv_problems);
 }

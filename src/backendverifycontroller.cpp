@@ -4,6 +4,7 @@
 #include "ui_mainwindow.h"
 #include "dbmanager.h"
 #include "parser/xlsxparser.h"
+#include "include/simuui_helper.h"
 
 #include <QPushButton>
 #include <QLabel>
@@ -148,7 +149,7 @@ void BackendVerifyController::refreshEventTable()
         table->setItem(row, 6, new QTableWidgetItem(e.action));
         table->setItem(row, 7, new QTableWidgetItem(QString::number(e.seq)));
     }
-    table->resizeColumnsToContents();
+    resizeTableColumnsToContents(table);
     table->horizontalHeader()->setStretchLastSection(true);
 }
 
@@ -176,6 +177,6 @@ void BackendVerifyController::refreshResultTable(const QVector<BackendVerifyResu
         table->setItem(row, 7, new QTableWidgetItem(r.backendAction));
         table->setItem(row, 8, new QTableWidgetItem(r.note));
     }
-    table->resizeColumnsToContents();
+    resizeTableColumnsToContents(table);
     table->horizontalHeader()->setStretchLastSection(true);
 }

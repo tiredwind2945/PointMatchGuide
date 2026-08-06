@@ -57,12 +57,12 @@ void Simu104Controller::init()
             this, [this]() {
         if (m_proxy) {
             m_proxy->refresh();
-            ui->tbw_simu_104->resizeColumnsToContents();
+            resizeTableColumnsToContents(ui->tbw_simu_104);
         }
     });
 
     ui->tbw_simu_104->setModel(m_proxy);
-    ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     // 表头右键菜单：隐藏/显示列
     setupTableHeaderContextMenu(ui->tbw_simu_104);
     connect(ui->tbw_simu_104, &QTableView::doubleClicked,
@@ -164,7 +164,7 @@ void Simu104Controller::reloadFromDB()
     if (projectId <= 0) return;
 
     m_model->loadFromDB(projectId);
-    ui->tbw_simu_104->resizeColumnsToContents();
+    resizeTableColumnsToContents(ui->tbw_simu_104);
     reloadComboItems(ui->cmb_simu104_ied, m_model->uniqueIEDNames());
     onFilterChanged();
 }

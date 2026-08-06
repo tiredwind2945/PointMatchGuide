@@ -1,5 +1,6 @@
 #include "logwindow.h"
 #include "logmanager.h"
+#include "include/simuui_helper.h"
 
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -42,6 +43,7 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
     m_table = new QTableWidget(this);
     m_table->setColumnCount(4);
     m_table->setHorizontalHeaderLabels({"时间", "等级", "模块", "内容"});
+    // 前三列按内容自适应，内容列拉伸填充
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -101,6 +103,8 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
         appendRow(e.time, e.level, e.category, e.text);
         addModule(e.category);
     }
+    // 回填完成后统一按内容+padding 自适应前三列（Interactive 模式下手动列宽）
+    resizeTableColumnsToContents(m_table);
 }
 
 void LogWindow::onMessage(const QDateTime &time, int level,
@@ -139,6 +143,23 @@ void LogWindow::appendRow(const QDateTime &time, int level,
     m_table->setItem(row, 2, catItem);
     m_table->setItem(row, 3, textItem);
     m_table->setRowHidden(row, !rowVisible(row));
+
+    // 流式自适应：仅对新内容更宽的列加宽（内容列拉伸，无需处理）
+    ensureColumnWidth(0, timeItem->text());
+    ensureColumnWidth(1, levelItem->text());
+    ensureColumnWidth(2, category);
+}
+
+// 列宽自适应（带 padding 补偿）：新文本超出当前列宽时才加宽
+void LogWindow::ensureColumnWidth(int col, const QString &text)
+{
+    QHeaderView *header = m_table->horizontalHeader();
+    if (!header || col >= header->count())
+        return;
+    // 单元格 QSS padding 左右各 9px，加宽时需预留，防内容截断
+    const int need = m_table->fontMetrics().horizontalAdvance(text) + 18;
+    if (need > header->sectionSize(col))
+        m_table->setColumnWidth(col, need);
 }
 
 // 增量登记新分类：只有出现新模块时才重建下拉框

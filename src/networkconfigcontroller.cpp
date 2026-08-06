@@ -4,6 +4,7 @@
 #include "ui_mainwindow.h"
 #include "logging/logcategories.h"
 #include "include/network_helper.h"
+#include "include/simuui_helper.h"
 #include "dbmanager.h"
 
 #include <QComboBox>
@@ -1024,11 +1025,7 @@ void NetworkConfigController::refreshIedIpColumn()
         if (!ip.isEmpty()) visibleCount++;
     }
     ui->tableWidget_ied->blockSignals(false);
-    ui->tableWidget_ied->resizeColumnsToContents();
-    for(int col = 0; col < ui->tableWidget_ied->columnCount(); ++col) {
-        int width = ui->tableWidget_ied->columnWidth(col);
-        ui->tableWidget_ied->setColumnWidth(col, width + 18); // 增加额外空间，避免内容被截断
-    }
+    resizeTableColumnsToContents(ui->tableWidget_ied);
 
     // 提示标签同步当前网络与可见 IED 数
     ui->lbl_iednum_hint->setText(QString("● %1共%2个IED设备").arg(netName).arg(visibleCount));

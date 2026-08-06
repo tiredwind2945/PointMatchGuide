@@ -223,6 +223,18 @@ QHeaderView::section:vertical {
     border: 1px solid #1a3a5c;
 }
 
+/* 表格左上角corner与表头同色（默认不受QHeaderView规则影响） */
+QTableWidget QTableCornerButton::section,
+QTableView QTableCornerButton::section,
+QTreeView QTableCornerButton::section {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #0f1a30,
+        stop:1 #0a1220);
+    border: 1px solid #1a3a5c;
+    border-top: none;
+    border-left: none;
+}
+
 /**********************************************************
  * 表格内按钮
  **********************************************************/

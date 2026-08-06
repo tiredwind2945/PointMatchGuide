@@ -4,6 +4,7 @@
 #include "parser/scdparser.h"
 #include "parser/rcdparser.h"
 #include "parser/xlsxparser.h"
+#include "include/simuui_helper.h"
 
 #include <QComboBox>
 #include <QLineEdit>
@@ -483,7 +484,7 @@ void FileDiffDialog::fillDiffList()
         m_table->setItem(row, 4, oldItem);
         m_table->setItem(row, 5, newItem);
     }
-    m_table->resizeColumnsToContents();
+    resizeTableColumnsToContents(m_table);
 }
 
 void FileDiffDialog::fillSideBySide()
@@ -533,7 +534,7 @@ void FileDiffDialog::fillSideBySide()
         m_sideTable->setItem(row, 3, oldItem);
         m_sideTable->setItem(row, 4, newItem);
     }
-    m_sideTable->resizeColumnsToContents();
+    resizeTableColumnsToContents(m_sideTable);
     applySideFilter();
 }
 
@@ -601,7 +602,7 @@ void FileDiffDialog::showDetailFor(const QString &key)
                 m_detailTable->item(row, c)->setBackground(QColor(255, 250, 205));
         }
     }
-    m_detailTable->resizeColumnsToContents();
+    resizeTableColumnsToContents(m_detailTable);
 }
 
 void FileDiffDialog::onExport()

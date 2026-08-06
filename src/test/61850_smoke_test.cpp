@@ -731,7 +731,7 @@ int main(int argc, char *argv[])
                 if (payload.contains(QByteArray::fromHex("a5"))) {
                     logToFile("OK: MMS Write(GI) 成功，等待 InformationReport...");
                     stage = 11;
-                    return true;   // 继续等待下一个帧（报告）
+                    continue;   // 报告可能与响应同段到达，继续处理已缓冲帧
                 }
                 logToFile("FAIL: MMS Write(GI) 响应异常: " + payload.toHex(' '));
                 stepFail = 10;

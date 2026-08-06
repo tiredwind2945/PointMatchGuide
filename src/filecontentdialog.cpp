@@ -3,6 +3,7 @@
 #include "dbmanager.h"
 #include "dbtypes.h"
 #include "parser/xlsxparser.h"
+#include "include/simuui_helper.h"
 
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -138,7 +139,7 @@ void FileContentDialog::fillScdIeds()
         m_iedTable->setItem(r, 4, new QTableWidgetItem(row["ip"].toString()));
         m_iedTable->setItem(r, 5, new QTableWidgetItem(row["ip_b"].toString()));
     }
-    m_iedTable->resizeColumnsToContents();
+    resizeTableColumnsToContents(m_iedTable);
 }
 
 void FileContentDialog::fillScdPoints(const QString &iedName)
@@ -161,7 +162,7 @@ void FileContentDialog::fillScdPoints(const QString &iedName)
         m_table->setItem(r, 6, new QTableWidgetItem(p.daName));
         m_table->setItem(r, 7, new QTableWidgetItem(p.description));
     }
-    m_table->resizeColumnsToContents();
+    resizeTableColumnsToContents(m_table);
     onFilterChanged();   // 切换 IED 后保持类型/关键字过滤生效
 }
 
@@ -286,7 +287,7 @@ void FileContentDialog::onFilterChanged()
                     QString::number(c.pMeasure), QString::number(c.qMeasure),
                     QString::number(c.iMeasure)}, 0);
     }
-    m_table->resizeColumnsToContents();
+    resizeTableColumnsToContents(m_table);
 }
 
 int FileContentDialog::typeIndex(const QString &typeNameText)

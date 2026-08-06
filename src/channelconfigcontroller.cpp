@@ -5,6 +5,7 @@
 #include "networkconfigcontroller.h"
 #include "dbmanager.h"
 #include "include/network_helper.h"
+#include "include/simuui_helper.h"
 
 #include <QMessageBox>
 #include <QSqlDatabase>
@@ -272,13 +273,8 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     }
     ui->tableWidget_ied->blockSignals(false);
     ui->tableWidget_ied->horizontalHeader()->setStretchLastSection(true);
-    ui->tableWidget_ied->resizeColumnsToContents();
+    resizeTableColumnsToContents(ui->tableWidget_ied);
 
-    for(int col = 0; col < ui->tableWidget_ied->columnCount(); ++col) {
-        int width = ui->tableWidget_ied->columnWidth(col);
-        ui->tableWidget_ied->setColumnWidth(col, width + 18); // 增加额外空间，避免内容被截断
-    }
-    
     // 按当前选中网络刷新 IP 列并过滤行
     m_network->refreshIedIpColumn();
 }

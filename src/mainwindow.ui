@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1280</width>
-    <height>771</height>
+    <width>1289</width>
+    <height>823</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -3863,6 +3863,13 @@ QTableWidget { border: none;  background: transparent; }</string>
               <number>8</number>
              </property>
              <item>
+              <widget class="QLabel" name="label">
+               <property name="text">
+                <string>IED:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
               <widget class="QComboBox" name="cmb_simu104_ied">
                <property name="sizePolicy">
                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
@@ -3873,12 +3880,42 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
+              <widget class="QLabel" name="label_12">
+               <property name="text">
+                <string>类型:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
               <widget class="QComboBox" name="cmb_simu104_type">
                <property name="sizePolicy">
                 <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
                  <horstretch>0</horstretch>
                  <verstretch>0</verstretch>
                 </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_7">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeType">
+                <enum>QSizePolicy::Minimum</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>18</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_13">
+               <property name="text">
+                <string>搜索:</string>
                </property>
               </widget>
              </item>
@@ -4700,6 +4737,22 @@ QTableWidget { border: none;  background: transparent; }</string>
                   <widget class="QComboBox" name="cmb_61850_fc"/>
                  </item>
                  <item>
+                  <spacer name="horizontalSpacer_8">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeType">
+                    <enum>QSizePolicy::Minimum</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>18</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
                   <widget class="QLabel" name="lbl_61850_search_label">
                    <property name="text">
                     <string>搜索:</string>
@@ -4715,6 +4768,9 @@ QTableWidget { border: none;  background: transparent; }</string>
                  </item>
                  <item>
                   <widget class="QPushButton" name="btn_61850_query">
+                   <property name="toolTip">
+                    <string>按当前筛选条件（IED/类型/FC/关键字）过滤点表，仅刷新视图，不重新读取数据库</string>
+                   </property>
                    <property name="text">
                     <string>查询</string>
                    </property>
@@ -4722,6 +4778,9 @@ QTableWidget { border: none;  background: transparent; }</string>
                  </item>
                  <item>
                   <widget class="QPushButton" name="btn_61850_refresh">
+                   <property name="toolTip">
+                    <string>从数据库重新加载点表并重建 IED 树，再应用筛选条件（数据库有外部改动时使用）</string>
+                   </property>
                    <property name="text">
                     <string>刷新</string>
                    </property>
@@ -5688,10 +5747,10 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_backend"/>
   <buttongroup name="bgrp_simu104_control"/>
-  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_104"/>
+  <buttongroup name="rdogroup_backend"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_61850"/>
  </buttongroups>
 </ui>

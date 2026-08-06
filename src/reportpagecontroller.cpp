@@ -5,6 +5,7 @@
 #include "backendverifycontroller.h"
 #include "parser/xlsxparser.h"
 #include "reportpdfwriter.h"
+#include "include/simuui_helper.h"
 
 #include <QComboBox>
 #include <QLineEdit>
@@ -128,7 +129,7 @@ void ReportPageController::fillTypeTable()
         table->setItem(row, 4, new QTableWidgetItem(
             s.total > 0 ? QString("%1%").arg(s.rate, 0, 'f', 1) : "—"));
     }
-    table->resizeColumnsToContents(); table->horizontalHeader()->setStretchLastSection(true);
+    resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
 }
 
 void ReportPageController::fillBackendTable()
@@ -152,7 +153,7 @@ void ReportPageController::fillBackendTable()
         table->setItem(row, 4, new QTableWidgetItem(r.backendAction));
         table->setItem(row, 5, new QTableWidgetItem(r.backendTime));
     }
-    table->resizeColumnsToContents(); table->horizontalHeader()->setStretchLastSection(true);
+    resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
 }
 
 void ReportPageController::rebuildDetailTable()
@@ -165,7 +166,7 @@ void ReportPageController::rebuildDetailTable()
         appendRow(table, r, true);
         if (r.status == "PASS") pass++; else fail++;
     }
-    table->resizeColumnsToContents(); table->horizontalHeader()->setStretchLastSection(true);
+    resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
     ui->lbl_rpt_summary->setText(
         QString("明细 %1 条：一致 %2，不一致 %3；后台验证：一致 %4，可疑 %5，未找到 %6")
             .arg(table->rowCount()).arg(pass).arg(fail)

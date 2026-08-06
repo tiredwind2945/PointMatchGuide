@@ -70,14 +70,18 @@ MMSHandler::~MMSHandler()
 
 void MMSHandler::stopThread()
 {
+    // 先撤下"栈可用"标志：m_thread 在退出前可能已 emit 最后一帧 DoEvent，
+    // 该事件会在本线程拆除栈之后才被事件循环派发；若不设守卫，DoEvent 会
+    // 进入已释放的 mvl_comm_serve（tp0_conn_arr 已置空）造成析构期 use-after-free。
+    const bool needTeardown = m_bStarted;
+    m_bStarted = false;
     m_thread.SetStop(true);
     // 等待事件线程退出后再拆除 ACSE 栈，避免拆除期间仍有事件在跑
     if (!m_thread.wait(1000))
         return;
-    if (m_bStarted) {
+    if (needTeardown) {
         // 拆除连接并终止 COPP，使后续 InitServer 可再次 mvl_start_acse 成功
         mvl_end_acse();
-        m_bStarted = false;
     }
     // 释放启停周期分配的堆资源（InitServer/init_mem/mvl_start_acse），
     // 避免服务反复启停时内存持续泄漏。
@@ -105,7 +109,9 @@ bool MMSHandler::IsDoingEvent()
 void MMSHandler::DoEvent()
 {
     m_doingEvent=true;
-    while (mvl_comm_serve ()) {
+    // 守卫：stopThread 已将 m_bStarted 置 false（栈拆除中/已拆），
+    // 残留排队的 DoEvent 直接退出，不得触碰已释放的 ACSE 栈。
+    while (m_bStarted && mvl_comm_serve ()) {
         ;
     }
     m_doingEvent=false;
@@ -207,6 +213,8 @@ bool MMSHandler::InitClient()
     if(!InitCfg(1000,0,50000)){
         return false;
     }
+    // 与 InitServer 保持一致：先置栈就绪标志再启动事件线程，DoEvent 守卫依赖它
+    m_bStarted = true;
     m_thread.start();
     return true;
 }
@@ -515,7 +523,10 @@ QByteArray MMSHandler::SetValueToBuf(int typeID, const QVariant &val)
             if(sz<0){
                 sz=-sz;
             }
-            strncpy((char*)pBuf,ba.data(),sz-1);
+            int copyLen = qMin(ba.size(), sz - 1);
+            for (int ci = 0; ci < copyLen; ci++) {
+                pBuf[ci] = ba[ci];
+            }
         }
             break;
         case RT_UTF8_STRING:
@@ -915,9 +926,11 @@ bool MMSHandler::InitServer()
     mvl_init_resp_info->param_supp[1] = m_param[1];
     memcpy (mvl_init_resp_info->serv_supp, m_service_resp,11);
 
+    // 先置"栈可用"标志再启动事件线程：DoEvent 守卫依赖该标志，
+    // 确保 m_thread 发出第一帧 DoEvent 前栈已标记就绪
+    m_bStarted = true;
     m_thread.start();
     // 标记 ACSE 栈已启动：stopThread 需据此拆除栈，保证重启可再次 mvl_start_acse
-    m_bStarted = true;
 #endif
 
     return true;

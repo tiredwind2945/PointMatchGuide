@@ -242,17 +242,14 @@ void Simu61850Controller::reloadFromDB()
     populateIedTree();
     onFilterChanged();
     autoResizeTableColumns();
-    // 注：打开工程时不做 SCD desc 应用（21MB SCD 解析放在服务启动后的
-    // onServerStateChanged(Running)，避免打开工程路径过于沉重）
+    // 注：打开工程/重新加载时不做 SCD desc 应用——SCD 导入时已用
+    // extractDoiDescs 同源解析并入库，loadFromDB 直接读出，避免重复解析大文件
 }
 
 void Simu61850Controller::autoResizeTableColumns()
 {
-    if (!ui->tbv_61850) return;
-    ui->tbv_61850->resizeColumnsToContents();
-    // QSS 对单元格有 padding，自适应列宽会截断内容，因此每列再加宽补偿
-    for (int c = 0; c < ui->tbv_61850->horizontalHeader()->count(); ++c)
-        ui->tbv_61850->setColumnWidth(c, ui->tbv_61850->columnWidth(c) + 18);
+    // 统一走公共辅助：resizeColumnsToContents + padding 补偿（QSS 单元格 padding 防截断）
+    resizeTableColumnsToContents(ui->tbv_61850);
 }
 
 void Simu61850Controller::shutdown()
@@ -663,7 +660,6 @@ void Simu61850Controller::onReloadSCD()
         populateIedTree();
         onFilterChanged();
         autoResizeTableColumns();
-        applyP6DescsToModel();
         appendEvent("SCD 数据已重新加载");
     }
 }
@@ -672,6 +668,7 @@ void Simu61850Controller::applyP6DescsToModel()
 {
     // 点表名称列显示中文描述，与客户端一致（客户端从 .cid 的 DOI desc 解析）：
     // 按行扫描 SCD 提取 DOI desc（O(N)，远快于 XML 流式解析）；
+    // 仅在初次加载 SCD 后调用（导入已同源解析入库，此处兜底刷新）；
     // 不叠加 P6 dU 兜底（O(N×M) 遍历过慢且 SCD DOI desc 已覆盖客户端同源）
     if (!m_model)
         return;
@@ -972,10 +969,6 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         // 启动失败的弹窗统一由 onStart → waitForServerReady 在进度条关闭后
         // 处理（m_lastStartError），避免嵌套在启动进度条内弹出
     }
-    // 服务启动完成：P6 模型已加载 SCD，应用 DO 描述到点表名称列
-    // （与客户端召唤显示一致，不依赖重新导入）
-    if (state == Ported61850Server::Running)
-        applyP6DescsToModel();
     updateStatusBar();
     updateStatsBar();
 

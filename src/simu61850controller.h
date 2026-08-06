@@ -48,6 +48,9 @@ public:
     /// 按 reference 模拟遥测值（供自动对点引擎发送；找不到点返回 false）
     bool simulateYC(const QString &ref, double value);
 
+    /// 用 SCD 提取的 DOI 描述刷新点表名称列（仅初次加载 SCD 后调用）
+    void applyP6DescsToModel();
+
 signals:
     /// 远动 MMS Write 落地（供自动对点引擎下行验证）
     void mmsWriteReceived(const QString &ref, const QVariant &value);
@@ -79,8 +82,6 @@ private:
     void updateStatusBar();
     void updateStatsBar();
     void populateIedTree();
-    /// 用 P6 模型 DO 描述刷新点表名称列（服务运行且已加载 SCD 时）
-    void applyP6DescsToModel();
     /// 运行时解析 SCD 提取 DOI 描述（与客户端 .cid 解析同源，带缓存）
     QMap<QString, QString> loadScdDoDescs();
     /// 按服务状态 + 客户端连接刷新 IED 树"状态"列与点表行灰显

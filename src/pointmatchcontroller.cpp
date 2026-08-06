@@ -6,6 +6,7 @@
 #include "pointmatchconfigdialog.h"
 #include "dbmanager.h"
 #include "parser/xlsxparser.h"
+#include "include/simuui_helper.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -258,7 +259,7 @@ void PointMatchController::appendRow(const PtmResult &r)
     table->setItem(row, 7, new QTableWidgetItem(r.error > 0 ? QString::number(r.error, 'f', 2) : ""));
     table->setItem(row, 8, new QTableWidgetItem(r.reason));
 
-    table->resizeColumnsToContents();
+    resizeTableColumnsToContents(table);
     table->horizontalHeader()->setStretchLastSection(true);
     table->scrollToBottom();
 }

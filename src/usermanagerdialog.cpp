@@ -1,5 +1,6 @@
 #include "usermanagerdialog.h"
 #include "dbmanager.h"
+#include "include/simuui_helper.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -27,7 +28,6 @@ UserManagerDialog::UserManagerDialog(QWidget *parent)
     m_table->setColumnCount(4);
     m_table->setHorizontalHeaderLabels({"ID", "用户名", "角色", "创建时间"});
     m_table->horizontalHeader()->setStretchLastSection(true);
-    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -73,6 +73,7 @@ void UserManagerDialog::refreshTable()
         m_table->setItem(i, 2, new QTableWidgetItem(u.role));
         m_table->setItem(i, 3, new QTableWidgetItem("—"));
     }
+    resizeTableColumnsToContents(m_table);
 }
 
 void UserManagerDialog::onAddUser()

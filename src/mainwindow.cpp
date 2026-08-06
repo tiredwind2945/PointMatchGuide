@@ -102,6 +102,9 @@ MainWindow::MainWindow(QWidget *parent)
         if (m_simu61850Ctrl) {
             m_simu61850Ctrl->setScdFile(m_selected_SCDFile);
             m_simu61850Ctrl->reloadFromDB();
+            // 初次加载 SCD：用 DOI 描述刷新点表名称列（导入已同源解析，
+            // 此处仅兜底；服务启动/重新加载不再重复解析）
+            m_simu61850Ctrl->applyP6DescsToModel();
         }
         if (m_currentProjectId > 0)
             m_channelCtrl->loadProtocol61850ConfigToUI(m_currentProjectId);
