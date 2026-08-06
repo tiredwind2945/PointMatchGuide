@@ -191,6 +191,9 @@ void ScdParser::parsePoint()
         };
 
         // 辅助 lambda: 从 FCDA 元素解析一个 Point
+        // 当前 LN 的 DOI 描述索引：key=lnInst|lnClass|prefix|顶级DO名
+        //（FCDA 通常无 desc 属性，点名称回退到 DOI 的中文描述）
+        QMap<QString, QString> doiDescMap;
         auto parseFcda = [&](const QDomElement &fcdaElem) {
             Point point;
             point.iedName = ied.name;
@@ -202,6 +205,12 @@ void ScdParser::parsePoint()
             point.prefix  = fcdaElem.attribute("prefix");
             point.fc      = fcdaElem.attribute("fc");
             point.desc    = fcdaElem.attribute("desc");
+            if (point.desc.isEmpty()) {
+                // FCDA 通常无 desc：取对应 DOI 的中文描述（点名称显示，与主站客户端一致）
+                const QString topDo = point.doName.section('.', 0, 0);   // PPV.phsAB → PPV
+                point.desc = doiDescMap.value(
+                    point.lnInst + "|" + point.lnClass + "|" + point.prefix + "|" + topDo);
+            }
             point.cdc     = fcdaElem.attribute("cdc");
 
             point.reference = fcdaRefOf(fcdaElem, ied.name);
@@ -274,6 +283,36 @@ void ScdParser::parsePoint()
 
                 for (const QDomElement &lnElem : lnList)
                 {
+                    // --- 0. 收集本 LN 的 DOI 描述（FCDA 无 desc 时用作点名称）---
+                    doiDescMap.clear();
+                    const QString lnInstAttr = lnElem.attribute("inst");
+                    const QString lnClassAttr = lnElem.attribute("lnClass");
+                    const QString lnPrefixAttr = lnElem.attribute("prefix");
+                    QDomNodeList doiNodes = lnElem.elementsByTagName("DOI");
+                    for (int d = 0; d < doiNodes.count(); ++d) {
+                        const QDomElement doi = doiNodes.at(d).toElement();
+                        const QString doiName = doi.attribute("name");
+                        QString doiDesc = doi.attribute("desc");
+                        if (doiDesc.isEmpty()) {
+                            // desc 属性为空时取 dU 描述：<DAI name="dU"><Val>硬开入状态04</Val></DAI>
+                            QDomNodeList daiNodes = doi.elementsByTagName("DAI");
+                            for (int k = 0; k < daiNodes.count(); ++k) {
+                                const QDomElement dai = daiNodes.at(k).toElement();
+                                if (dai.attribute("name") != "dU")
+                                    continue;
+                                const QDomElement val = dai.firstChildElement("Val");
+                                if (!val.isNull())
+                                    doiDesc = val.text().trimmed();
+                                break;
+                            }
+                        }
+                        if (doiName.isEmpty() || doiDesc.isEmpty())
+                            continue;
+                        doiDescMap.insert(
+                            lnInstAttr + "|" + lnClassAttr + "|" + lnPrefixAttr + "|" + doiName,
+                            doiDesc);
+                    }
+
                     // --- 1. DataSet -> FCDA ---
                     // 同时建立 DataSet 名 → FCDA 映射，供 GSEControl 关联（GOOSE 仿真用）
                     QMap<QString, QDomNodeList> dsFcdas;

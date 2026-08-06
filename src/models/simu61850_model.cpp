@@ -33,7 +33,13 @@ QVariant Simu61850Model::data(const QModelIndex &index, int role) const
 
     if (role == Qt::DisplayRole || role == Qt::EditRole) {
         switch (col) {
-        case ColName:    return pt.desc.isEmpty() ? pt.reference : pt.desc;
+        case ColName:
+            // 点名称：优先描述（FCDA desc），其次 DO 名（VRtg/PPV.phsAB），
+            // 最后才回退完整引用——FCDA 通常无 desc，若直接回退引用会
+            // 与 ColRef 列重复
+            return !pt.desc.isEmpty() ? pt.desc
+                 : !pt.doName.isEmpty() ? pt.doName
+                                        : pt.reference;
         case ColIED:     return pt.iedName;
         case ColLN:      return pt.lnClass + pt.lnInst;
         case ColFC:      return pt.fc;
