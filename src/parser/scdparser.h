@@ -124,6 +124,11 @@ public:
     static bool isValidFile(const QString& filePath);
     bool parse(const QString& filePath);
 
+    /// 轻量提取 SCD 的 DOI 描述（键 = "LD/LN.DO"，剥 IED 前缀，与客户端
+    /// parse_cid_from_file 的 desc_map 键格式一致）：只遍历 DOI 取 desc 属性
+    /// （无则回退 dU 的 Val），不构建任何模型对象，供点表名称列使用
+    static QMap<QString, QString> extractDoiDescs(const QString &filePath);
+
     QVector<SubstationInfo> getSubstations() const { return m_substations; }
     const QVector<IEDInfo>& getIED() const { return m_ieds; }
 

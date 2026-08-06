@@ -453,6 +453,55 @@ int Simu61850Model::ycCount() const
     return cnt;
 }
 
+void Simu61850Model::applyP6Descs(const QMap<QString, QString> &p6Descs)
+{
+    // P6 DO 引用（$ 分隔）经 findRowByP6Ref 匹配点表行，覆盖描述并刷新名称列
+    for (auto it = p6Descs.cbegin(); it != p6Descs.cend(); ++it) {
+        const int row = findRowByP6Ref(it.key());
+        if (row < 0)
+            continue;
+        Simu61850Point &pt = m_points[row];
+        if (pt.desc == it.value())
+            continue;
+        pt.desc = it.value();
+        emit dataChanged(index(row, ColName), index(row, ColName));
+    }
+}
+
+void Simu61850Model::applyDoiDescs(const QMap<QString, QString> &doiDescs)
+{
+    if (doiDescs.isEmpty())
+        return;
+    // 点表引用 = IEDLD/LN$FC$DO$DA，构造 "LD/LN.DO"（LD 剥 IED 前缀）与
+    // extractDoiDescs 的键匹配（客户端 parse_cid_from_file 同格式）
+    for (int i = 0; i < m_points.size(); ++i) {
+        Simu61850Point &pt = m_points[i];
+        const QString &ref = pt.reference;
+        const int slash = ref.indexOf('/');
+        if (slash < 0)
+            continue;
+        const QString ldFull = ref.left(slash);              // IED+LDInst
+        const int dollar = ref.indexOf('$', slash);
+        if (dollar < 0)
+            continue;
+        const QString lnName = ref.mid(slash + 1, dollar - slash - 1);   // LN（含 prefix）
+        QString ldName = ldFull;
+        if (pt.iedName.size() > 0 && ldName.startsWith(pt.iedName))
+            ldName = ldName.mid(pt.iedName.size());          // 剥 IED 前缀
+        const QString afterFc = ref.mid(dollar + 1);         // FC$DO$DA
+        const int dollar2 = afterFc.indexOf('$');
+        if (dollar2 < 0)
+            continue;
+        const QString topDo = afterFc.mid(dollar2 + 1).section('$', 0, 0);  // 顶级 DO
+        const QString key = ldName + "/" + lnName + "." + topDo;
+        auto it = doiDescs.constFind(key);
+        if (it == doiDescs.constEnd() || pt.desc == it.value())
+            continue;
+        pt.desc = it.value();
+        emit dataChanged(index(i, ColName), index(i, ColName));
+    }
+}
+
 QStringList Simu61850Model::uniqueIEDNames() const
 {
     QSet<QString> names;

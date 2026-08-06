@@ -64,6 +64,10 @@ public:
     /// 找不到返回 nullptr；公开以便测试与外部校验复用。
     P6Data *findP6Data(const QString &ref) const;
 
+    /// P6 模型 DO 级描述表（引用 → 中文描述，启动加载 SCD 后在 worker 线程构建，
+    /// 之后只读）：供点表名称列显示与客户端一致的描述，不依赖重新导入
+    QMap<QString, QString> doDescs() const { return m_doDescs; }
+
 signals:
     void stateChanged(Ported61850Server::ServerState state);
     void clientConnected(const QString &ip, const QString &iedName);
@@ -104,6 +108,8 @@ protected:
 private:
     /// 遍历 P6 模型建立 引用 → P6Data 索引（剥 IED 前缀后的 LD/... 形式）
     void buildRefMap();
+    /// 收集 P6 模型 DO 级节点的中文描述（worker 线程，LoadSCD 后调用）
+    void collectDoDescs();
 
     void setState(ServerState s);
     /// 写运行时配置（<appDir>/../etc/p61850.ini），失败返回 false
@@ -111,6 +117,7 @@ private:
 
     QString m_scdFile;                        // SCD 文件路径
     QMap<QString, QString> m_iedByIp;         // IP → IED 名称
+    QMap<QString, QString> m_doDescs;         // DO 级引用 → 中文描述（启动后只读）
     QMap<QString, P6Data *> m_refMap;         // LD/LN$FC$DO$DA → P6Data
     QStringList m_iedNames;                   // 已加载 IED 名称（供 const 查找使用）
     QStringList m_iedFilter;                  // 启动时加载 SCD 的 IED 过滤列表

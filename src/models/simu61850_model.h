@@ -91,6 +91,12 @@ public:
     /// 按 IED 设置运行状态（未连接 IED 的点行置灰显示）
     void setIedRunning(const QString &ied, bool running);
 
+    /// 用 P6 模型的 DO 描述覆盖点表描述（与客户端显示一致，引用经匹配）
+    void applyP6Descs(const QMap<QString, QString> &p6Descs);
+
+    /// 用 DOI 描述覆盖点表描述（键 = "LD/LN.DO"，与客户端 parse_cid_from_file 一致）
+    void applyDoiDescs(const QMap<QString, QString> &doiDescs);
+
     /// 自动模拟：对指定行进行一步递增
     void autoStep(int row, double step, double minVal, double maxVal);
 

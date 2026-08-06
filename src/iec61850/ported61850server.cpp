@@ -216,6 +216,7 @@ void Ported61850Server::doStartServer(const QString &ip, int port)
             return;
         }
         buildRefMap();
+        collectDoDescs();
         emit eventOccurred(QString("SCD 已加载: %1").arg(m_scdFile));
     } else if (!m_scdFile.isEmpty()) {
         const QString err = QString("SCD 文件不存在: %1").arg(m_scdFile);
@@ -441,6 +442,32 @@ void Ported61850Server::buildRefMap()
         }
     }
     qInfo() << "Ported61850: P6 模型索引建立，叶子节点数 =" << m_refMap.size();
+}
+
+void Ported61850Server::collectDoDescs()
+{
+    // 遍历 P6 模型收集 DO 级（有子节点）节点的中文描述：
+    // 叶子（DA）的 GetDesc() 是全链拼接（IED_LD_LN_DO_DA），
+    // 最后一段是 DA 描述；DO 节点最后一段即 DOI 描述（如"检修状态"），
+    // 与客户端（MMS 召唤）显示一致。启动后只读，供点表名称列使用。
+    m_doDescs.clear();
+    const auto ieds = getP61850Handler()->m_lstIED;
+    for (P6IED *ied : ieds) {
+        const auto lds = ied->findChildren<P6LD *>();
+        for (P6LD *ld : lds) {
+            const auto datas = ld->findChildren<P6Data *>();
+            for (P6Data *d : datas) {
+                if (d->children().isEmpty())
+                    continue;                       // 只要 DO 级节点
+                const QString ref = d->GetFullRef();
+                const QString desc = d->GetDesc().section('_', -1);
+                if (ref.isEmpty() || desc.isEmpty())
+                    continue;
+                if (!m_doDescs.contains(ref))
+                    m_doDescs.insert(ref, desc);
+            }
+        }
+    }
 }
 
 P6Data *Ported61850Server::findP6Data(const QString &ref) const

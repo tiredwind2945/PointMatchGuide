@@ -17,6 +17,85 @@ ScdParser::~ScdParser()
 {
 }
 
+QMap<QString, QString> ScdParser::extractDoiDescs(const QString &filePath)
+{
+    // 轻量提取：只遍历 IED/LDevice/LN/DOI 收集描述（desc 属性，无则回退 dU Val）。
+    // 按行文本扫描（SCD 每行一个标签）：QXmlStreamReader 逐 token 解析 21MB
+    // SCD 在 UI 线程太慢会卡死界面；QDomDocument 内存膨胀到 GB 级会 OOM。
+    // 键 = "LD/LN.DO"（LD 名剥 IED 前缀），与客户端 parse_cid_from_file 一致。
+    QMap<QString, QString> out;
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly))
+        return out;
+
+    // 行内属性提取：<DOI desc="检修状态" name="Ind1"> → attr 的值
+    auto attr = [](const QString &line, const QString &name) -> QString {
+        const QString pattern = name + "=\"";
+        const int pos = line.indexOf(pattern);
+        if (pos < 0)
+            return QString();
+        const int start = pos + pattern.size();
+        const int end = line.indexOf('"', start);
+        if (end < 0)
+            return QString();
+        return line.mid(start, end - start);
+    };
+    auto insertDoi = [&out](const QString &iedName, const QString &ldInst,
+                            const QString &lnName, const QString &doName,
+                            const QString &desc) {
+        QString ldName = iedName + ldInst;       // LD 全名（IED+LDInst）
+        if (iedName.size() > 0 && ldName.startsWith(iedName))
+            ldName = ldName.mid(iedName.size()); // 剥 IED 前缀
+        const QString key = ldName + "/" + lnName + "." + doName;
+        if (!out.contains(key))
+            out.insert(key, desc);
+    };
+
+    QString iedName, ldInst, lnName;
+    QString pendingDoi;      // 无 desc 属性的 DOI 名（等待 dU 的 Val）
+    bool inDaiDU = false;
+
+    QTextStream in(&file);
+    in.setCodec("UTF-8");
+    QString line;
+    while (in.readLineInto(&line)) {
+        const QString t = line.trimmed();
+        if (t.startsWith("<IED ")) {
+            iedName = attr(t, "name");
+        } else if (t.startsWith("<LDevice")) {
+            ldInst = attr(t, "inst");
+        } else if (t.startsWith("<LN ") || t.startsWith("<LN0")) {
+            // 排除 <LNodeType：以 "<LN " 开头的是 LN 元素，<LN0 单独判断
+            lnName = attr(t, "prefix") + attr(t, "lnClass") + attr(t, "inst");
+        } else if (t.startsWith("<DOI")) {
+            const QString doName = attr(t, "name");
+            const QString desc = attr(t, "desc");
+            pendingDoi.clear();
+            inDaiDU = false;
+            if (!doName.isEmpty()) {
+                if (!desc.isEmpty()) {
+                    insertDoi(iedName, ldInst, lnName, doName, desc);
+                } else {
+                    pendingDoi = doName;         // desc 属性为空，等 dU
+                }
+            }
+        } else if (!pendingDoi.isEmpty() && t.startsWith("<DAI")) {
+            inDaiDU = (attr(t, "name") == "dU");
+        } else if (!pendingDoi.isEmpty() && inDaiDU && t.startsWith("<Val")) {
+            const int gt = t.indexOf('>');
+            const int lt = t.lastIndexOf('<');
+            if (gt >= 0 && lt > gt) {
+                const QString v = t.mid(gt + 1, lt - gt - 1).trimmed();
+                if (!v.isEmpty())
+                    insertDoi(iedName, ldInst, lnName, pendingDoi, v);
+            }
+            pendingDoi.clear();
+            inDaiDU = false;
+        }
+    }
+    return out;
+}
+
 bool ScdParser::isValidFile(const QString &filePath)
 {
     QFile file(filePath);

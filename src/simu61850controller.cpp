@@ -239,6 +239,8 @@ void Simu61850Controller::reloadFromDB()
     populateIedTree();
     onFilterChanged();
     autoResizeTableColumns();
+    // 注：打开工程时不做 SCD desc 应用（21MB SCD 解析放在服务启动后的
+    // onServerStateChanged(Running)，避免打开工程路径过于沉重）
 }
 
 void Simu61850Controller::autoResizeTableColumns()
@@ -643,8 +645,34 @@ void Simu61850Controller::onReloadSCD()
         populateIedTree();
         onFilterChanged();
         autoResizeTableColumns();
+        applyP6DescsToModel();
         appendEvent("SCD 数据已重新加载");
     }
+}
+
+void Simu61850Controller::applyP6DescsToModel()
+{
+    // 点表名称列显示中文描述，与客户端一致（客户端从 .cid 的 DOI desc 解析）：
+    // 按行扫描 SCD 提取 DOI desc（O(N)，远快于 XML 流式解析）；
+    // 不叠加 P6 dU 兜底（O(N×M) 遍历过慢且 SCD DOI desc 已覆盖客户端同源）
+    if (!m_model)
+        return;
+    const QMap<QString, QString> scdDescs = loadScdDoDescs();
+    if (!scdDescs.isEmpty())
+        m_model->applyDoiDescs(scdDescs);
+}
+
+QMap<QString, QString> Simu61850Controller::loadScdDoDescs()
+{
+    // 轻量提取 SCD 的 DOI 描述（键 LD/LN.DO，与客户端 parse_cid_from_file 一致）；
+    // SCD 文件未变时复用缓存，避免重复解析大文件
+    if (m_scdFile.isEmpty())
+        return {};
+    if (m_cachedScdDescFile == m_scdFile)
+        return m_scdDescCache;
+    m_scdDescCache = ScdParser::extractDoiDescs(m_scdFile);
+    m_cachedScdDescFile = m_scdFile;
+    return m_scdDescCache;
 }
 
 void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
@@ -926,6 +954,10 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         // 启动失败的弹窗统一由 onStart → waitForServerReady 在进度条关闭后
         // 处理（m_lastStartError），避免嵌套在启动进度条内弹出
     }
+    // 服务启动完成：P6 模型已加载 SCD，应用 DO 描述到点表名称列
+    // （与客户端召唤显示一致，不依赖重新导入）
+    if (state == Ported61850Server::Running)
+        applyP6DescsToModel();
     updateStatusBar();
     updateStatsBar();
 

@@ -46,8 +46,8 @@
       <BitRate multiplier="M" unit="b/s">100/1000</BitRate>
       <ConnectedAP apName="S1" desc="站控层" iedName="CG3501">
         <Address>
-          <P type="IP">198.120.0.21</P>
-          <P type="IP-SUBNET">255.255.0.0</P>
+          <P type="IP">172.18.87.233</P>
+          <P type="IP-SUBNET">255.255.255.0</P>
           <P type="IP-GATEWAY">0.0.0.0</P>
           <P type="OSI-PSEL">00000001</P>
           <P type="OSI-SSEL">0001</P>

@@ -79,6 +79,10 @@ private:
     void updateStatusBar();
     void updateStatsBar();
     void populateIedTree();
+    /// 用 P6 模型 DO 描述刷新点表名称列（服务运行且已加载 SCD 时）
+    void applyP6DescsToModel();
+    /// 运行时解析 SCD 提取 DOI 描述（与客户端 .cid 解析同源，带缓存）
+    QMap<QString, QString> loadScdDoDescs();
     /// 按服务状态 + 客户端连接刷新 IED 树"状态"列与点表行灰显
     void updateIedTreeStatus();
     /// 是否有 Report/GOOSE 接收方：服务运行且（有客户端连接或 GOOSE 发布中）
@@ -102,6 +106,10 @@ private:
     MainWindow *m_window;
     QString m_scdFile;
     int m_channelIndex = 0;
+
+    // SCD DOI 描述缓存（SCD 文件未变时跳过重复解析）
+    QString m_cachedScdDescFile;
+    QMap<QString, QString> m_scdDescCache;
 
     // 异步启动（工作线程加载 SCD/初始化栈）：GOOSE 等 MMS 运行后再启动
     bool m_goosePending = false;
