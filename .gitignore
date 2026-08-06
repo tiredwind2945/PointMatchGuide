@@ -19,3 +19,8 @@ src/out/
 dep/
 # MMSLite 协议栈运行日志
 mms.log
+
+# 工具脚本/临时文件
+.reasonix/
+.vscode/query_state.py
+.vscode/append_gitignore.py

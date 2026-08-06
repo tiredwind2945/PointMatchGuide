@@ -110,6 +110,9 @@ public:
     /// 复制当前可见 IED 的名称与 IP 地址到剪贴板（右键菜单）
     void copyIedTable();
 
+    /// 全选/全不选 IED 表勾选列（跨 A/B 网共享属性，作用于全部行，含被过滤隐藏的行）
+    void setAllIedChecked(bool checked);
+
 private:
     // ---- 网卡联动（网卡下拉变化）----
     void on104NetcardChanged(const QString &netcard);

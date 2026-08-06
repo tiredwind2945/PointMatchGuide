@@ -187,17 +187,24 @@ void NetworkConfigController::init()
     });
     // 只有一个网卡时直接置灰 B 网配置入口（网卡变化时由 updateBnetEnablement 刷新）
     updateBnetEnablement();
-    // IED 表格右键菜单：IP互换 / 复制
+    // IED 表格右键菜单：IP互换 / 复制 / 全选 / 全不选
     ui->tableWidget_ied->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(ui->tableWidget_ied, &QTableWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         QMenu menu(m_window);
         QAction *actSwap = menu.addAction("IP互换");
         QAction *actCopy = menu.addAction("复制");
+        menu.addSeparator();
+        QAction *actAll  = menu.addAction("全选");
+        QAction *actNone = menu.addAction("全不选");
         QAction *chosen = menu.exec(ui->tableWidget_ied->viewport()->mapToGlobal(pos));
         if (chosen == actSwap)
             swapIedAbIp();
         else if (chosen == actCopy)
             copyIedTable();
+        else if (chosen == actAll)
+            setAllIedChecked(true);
+        else if (chosen == actNone)
+            setAllIedChecked(false);
     });
     // 后台测试连接
     m_backendTestSocket = new QTcpSocket(this);
@@ -1059,6 +1066,17 @@ void NetworkConfigController::copyIedTable()
     QApplication::clipboard()->setText(lines.join("\n"));
     QMessageBox::information(m_window, "复制",
         QString("已复制 %1 行 IED 名称与 IP 地址。").arg(lines.size()));
+}
+
+void NetworkConfigController::setAllIedChecked(bool checked)
+{
+    // 勾选是跨 A/B 网共享的 IED 属性：全选/全不选作用于全部行（含被 A/B 网过滤隐藏的行），
+    // 与 saveSection61850 保存全部行勾选的语义保持一致
+    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
+        auto *chkItem = ui->tableWidget_ied->item(r, 0);
+        if (chkItem)
+            chkItem->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
+    }
 }
 // 指定通道（0=104 1=后台 2=61850）的连接状态标签刷新
 void NetworkConfigController::refreshChannelStatus(int channel, const QString &netcard)

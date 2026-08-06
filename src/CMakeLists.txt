@@ -8,7 +8,13 @@ project(PointMatchGuide
 set(DEP_ROOT "${PROJECT_SOURCE_DIR}/../../../dep" CACHE PATH "依赖与产物输出根目录")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib)
+# 静态库按构建类型分流，避免 Debug/Release 在同一目录互相覆盖
+# （Ninja 单配置：CMAKE_BUILD_TYPE 在配置期已确定）
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib/debug)
+else()
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib/release)
+endif()
 # 设置C++标准
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
