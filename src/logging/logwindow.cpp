@@ -83,7 +83,7 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
             this, &LogWindow::onFilterChanged);
     connect(m_search, &QLineEdit::textChanged, this, &LogWindow::onFilterChanged);
     connect(btnClear, &QPushButton::clicked, this, [this]() {
-        m_table->setRowCount(0);
+        clearTable();
     });
     connect(btnExport, &QPushButton::clicked, this, &LogWindow::onExport);
     connect(btnClose, &QPushButton::clicked, this, &QDialog::accept);
@@ -97,17 +97,17 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
     // 回填创建前的历史日志：messageLogged 信号不会重发，
     // 窗口创建前的消息从 LogManager 的会话缓冲读取（否则弹窗打开时为空）
     const auto history = m_logger->recentMessages();
-    for (const auto &e : history)
+    for (const auto &e : history) {
         appendRow(e.time, e.level, e.category, e.text);
-    if (!history.isEmpty())
-        refreshModuleCombo();
+        addModule(e.category);
+    }
 }
 
 void LogWindow::onMessage(const QDateTime &time, int level,
                           const QString &category, const QString &text)
 {
     appendRow(time, level, category, text);
-    refreshModuleCombo();
+    addModule(category);
     if (m_autoScroll->isChecked())
         m_table->scrollToBottom();
 }
@@ -141,15 +141,30 @@ void LogWindow::appendRow(const QDateTime &time, int level,
     m_table->setRowHidden(row, !rowVisible(row));
 }
 
+// 增量登记新分类：只有出现新模块时才重建下拉框
+void LogWindow::addModule(const QString &category)
+{
+    if (category.isEmpty() || m_modules.contains(category))
+        return;
+    m_modules.insert(category);
+    refreshModuleCombo();
+}
+
+// 清空视图并复位模块下拉框（清空视图后旧模块不应再出现在筛选项中）
+void LogWindow::clearTable()
+{
+    m_table->setRowCount(0);
+    m_modules.clear();
+    m_moduleFilter->blockSignals(true);
+    m_moduleFilter->clear();
+    m_moduleFilter->addItem("全部模块");
+    m_moduleFilter->blockSignals(false);
+}
+
 void LogWindow::refreshModuleCombo()
 {
     const QString current = m_moduleFilter->currentText();
-    // 从当前表格收集出现过的分类，增量刷新下拉
-    for (int r = 0; r < m_table->rowCount(); ++r) {
-        auto *it = m_table->item(r, 2);
-        if (it)
-            m_modules.insert(it->text());
-    }
+    // 从已登记的模块集合重建下拉（不再遍历全表，避免随行数增长退化为 O(n²)）
     QStringList sorted(m_modules.begin(), m_modules.end());
     sorted.sort();
     m_moduleFilter->blockSignals(true);
@@ -280,6 +295,6 @@ void LogWindow::onCopyContextMenu(const QPoint &pos)
     } else if (selected == actCopyAll) {
         onCopyAll();
     } else if (selected == actClear) {
-        m_table->setRowCount(0);
+        clearTable();
     }
 }

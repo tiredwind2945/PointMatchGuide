@@ -32,6 +32,10 @@ private slots:
 private:
     void appendRow(const QDateTime &time, int level,
                    const QString &category, const QString &text);
+    /// 增量登记新分类：仅当出现新模块时才重建下拉框（避免每消息 O(行数) 刷新）
+    void addModule(const QString &category);
+    /// 清空视图并复位模块下拉框
+    void clearTable();
     void refreshModuleCombo();
     bool rowVisible(int row) const;
     QString rowsToText(const QList<int> &rows) const;

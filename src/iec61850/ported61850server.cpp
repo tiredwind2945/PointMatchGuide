@@ -22,8 +22,11 @@
 #include "p6data.h"
 #include "p61850handler.h"
 #include "gensock2.h"
+#include "tp0_sock.h"
 #include "privport.h"
 #include "include/network_helper.h"
+
+#include "logging/logcategories.h"
 
 namespace {
 /// 本工程 reference 剥掉 "<IED>" 前缀得到 P6 内部引用（LD/LN$FC$DO$DA）
@@ -33,11 +36,27 @@ QString stripIedPrefix(const QString &ref, const QString &ied)
         return ref.mid(ied.size());
     return ref;
 }
+
+/// 61850 MMS 原始报文流量钩子：由 SISCO RFC1006 传输层（tp0_socks.c）
+/// 在每个完整 TPKT 帧收发后回调（后台协议栈服务线程），转为
+/// log.comm.packet.mms 报文日志。回调为静态函数（不捕获 this），
+/// 服务实例销毁后依然安全；报文 hex 过大时由 QLoggingCategory 规则过滤。
+void onMmsTraffic(const char *direction, const unsigned char *data, int len)
+{
+    if (!data || len <= 0)
+        return;
+    const QByteArray raw(reinterpret_cast<const char *>(data), len);
+    qCInfo(logCommPacketMms, "%s %s", direction,
+           qUtf8Printable(raw.toHex(' ').toUpper()));
+}
 } // namespace
 
 Ported61850Server::Ported61850Server(QObject *parent)
     : P61850Server(nullptr, parent)
 {
+    // 注册 RFC1006 传输层报文流量钩子，将 MMS 原始帧写入 log.comm.packet.mms
+    np_set_traffic_hook(onMmsTraffic);
+
     // 客户端断开（协议栈回调线程）→ 转发为 Qt 信号
     connect(this, &MMSServer::DisConnected, this, [this](void *client) {
         const QString ip = MMSHandler::GetInstance()->GetIpOfNetInfo(

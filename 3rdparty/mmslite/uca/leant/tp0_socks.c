@@ -153,6 +153,19 @@ int pipe_to_main;	/* Linker needs this, but it is never used.	*/
 USER_SOCK_IND_CTRL *sockIndList;
 SOCK_INFO          *secureSockList;	/* list of secured sockets	*/
 
+/* ---- 61850 MMS 原始报文流量钩子 ----
+ * 由 Qt 侧（Ported61850Server）注册，在每个完整 TPKT 帧（含 4 字节
+ * RFC1006 头）接收（handle_data）与发送（np_data_req）时回调，
+ * 供 log.comm.packet.mms 报文日志使用。
+ * 保持纯 C 接口（无 Qt 依赖）：direction="TX"/"RX"，data 指向原始帧，
+ * len 为帧长度。类型定义见 tp0_sock.h。 */
+static NP_TRAFFIC_HOOK_FN g_npTrafficHook = NULL;
+
+ST_VOID np_set_traffic_hook (NP_TRAFFIC_HOOK_FN hook)
+  {
+  g_npTrafficHook = hook;
+  }
+
 #if defined(_WIN32)
 ST_EVENT_SEM        hTcpEvent;	/* to notify user about network events	*/
 #endif
@@ -1229,6 +1242,8 @@ ST_VOID handle_data (SOCK_INFO *sock_info, ST_UCHAR *tpkt_ptr, ST_UINT16 tpkt_le
   SOCK_LOG_RX3 ("N-DATA.ind:  sock_info = 0x%X, user_conn = %d tpkt_len = %d",
      sock_info, sock_info->user_conn_id, tpkt_len);
   SOCK_LOG_RXH (tpkt_len, tpkt_ptr);
+  if (g_npTrafficHook != NULL)
+    g_npTrafficHook ("RX", tpkt_ptr, (ST_INT) tpkt_len);
   np_data_ind (sock_info, tpkt_ptr, tpkt_len);
   }
 
@@ -1498,6 +1513,8 @@ ST_RET rc;
     SOCK_LOG_TX3 ("N-DATA.req:  sock_info = 0x%X, user_conn = %d tpkt_len = %d",
        sock_info, sock_info->user_conn_id, tpkt_len);
     SOCK_LOG_TXH (tpkt_len, tpkt_ptr);
+    if (g_npTrafficHook != NULL)
+      g_npTrafficHook ("TX", tpkt_ptr, (ST_INT) tpkt_len);
     }
   else
     SOCK_LOG_ERR1 ("N-DATA.req:  sock_info = 0x%X, error sending", sock_info);

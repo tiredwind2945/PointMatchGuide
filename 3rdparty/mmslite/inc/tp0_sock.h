@@ -176,6 +176,13 @@ ST_RET np_data_req (SOCK_INFO *sock_info, ST_INT pdu_len, ST_UCHAR *pdu_ptr, ST_
 ST_VOID np_data_ind (SOCK_INFO *sock_info, ST_UCHAR *pdu_ptr, ST_UINT16 pdu_len);
 ST_UINT np_get_tx_queue_cnt (SOCK_INFO *sock_info);
 
+/* 61850 MMS 原始报文流量钩子（见 tp0_socks.c 实现）。
+ * 回调在传输层（RFC1006 TPKT）每个完整帧收发时触发，供报文日志使用；
+ * direction="TX"/"RX"，data 为原始帧（含 4 字节 RFC1006 头），len 为长度。 */
+typedef ST_VOID (*NP_TRAFFIC_HOOK_FN) (const ST_CHAR *direction,
+                                       const ST_UCHAR *data, ST_INT len);
+ST_VOID np_set_traffic_hook (NP_TRAFFIC_HOOK_FN hook);
+
 ST_RET np_disconnect_req (SOCK_INFO *sock_info);
 ST_VOID np_disconnect_ind (SOCK_INFO *sock_info);
 
