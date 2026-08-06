@@ -158,8 +158,18 @@ void LogManager::loadRules(const QString &iniPath)
     for (const QString &key : ini.allKeys())
         rules << QString("%1=%2").arg(key, ini.value(key).toString());
     ini.endGroup();
-    if (!rules.isEmpty())
-        QLoggingCategory::setFilterRules(rules.join('\n'));
+
+    // 合并规则而非整体替换：Release 下默认 Debug 关闭作为兜底置于最前，
+    // 用户 ini 规则排在后（Qt 规则后匹配者优先），可显式打开某分类 Debug，
+    // 避免 ini 存在但未配置 debug 规则时意外放开全部 Debug 日志。
+    QStringList merged;
+#ifndef QT_DEBUG
+    if (qEnvironmentVariableIsEmpty("QT_LOGGING_RULES"))
+        merged << QStringLiteral("log.*.debug=false");
+#endif
+    merged << rules;
+    if (!merged.isEmpty())
+        QLoggingCategory::setFilterRules(merged.join('\n'));
 }
 
 void LogManager::handleMessage(QtMsgType type, const QString &category, const QString &msg)
