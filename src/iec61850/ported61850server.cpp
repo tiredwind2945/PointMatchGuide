@@ -95,20 +95,32 @@ Ported61850Server::~Ported61850Server()
     //
     // 注意：worker 线程可能正在处理 DoEvent→mvl_comm_serve（含客户端断开时的
     // acse_free_con），若主线程此时直接 mvl_end_acse 拆栈，会与 worker 并发释放
-    // ACSE 连接造成堆损坏（mem_chk 下表现为析构期访问违例）。因此先从主线程
-    // 阻塞投递一个空任务，等 worker 把排队中的 MMS 事件跑完，再执行拆栈。
+    // ACSE 连接造成堆损坏（mem_chk 下表现为析构期访问违例）。因此把"停事件线程
+    // + 拆栈"排队到 worker 内执行，与 DoEvent 同线程串行；随后 quit 退出事件
+    // 循环并有限等待。主线程不再用 BlockingQueuedConnection 阻塞在信号量上，
+    // 避免 worker 忙于 MMS 事件时程序关闭死锁（Qt 的 invokeMethod 在该场景会
+    // 打印 "Dead lock detected" 且永不放行）。
+    MMSHandler *handler = MMSHandler::GetInstance();
     if (QThread::currentThread() != &m_worker) {
-        QMetaObject::invokeMethod(this, []() {}, Qt::BlockingQueuedConnection);
+        // 正常路径（主线程析构）：排队顺序保证 stopThread 先于 quit 事件执行
+        QMetaObject::invokeMethod(this, [handler] {
+            if (handler)
+                handler->stopThread();
+        }, Qt::QueuedConnection);
+        m_worker.quit();
+    } else {
+        // 防御：若在 worker 线程内析构（deleteLater 等），同线程就地串行拆栈
+        if (handler)
+            handler->stopThread();
     }
-    if (MMSHandler::GetInstance())
-        MMSHandler::GetInstance()->stopThread();
-    m_worker.quit();
-    m_worker.wait(5000);
+    if (!m_worker.wait(5000))
+        qWarning() << "Ported61850Server::~Ported61850Server: 工作线程未在 5s 内退出"
+                      "（可能正忙于 SCD 加载或 MMS 事件）";
     // 子对象移回当前（主）线程，让基类析构安全删除
     if (getP61850Handler())
         getP61850Handler()->moveToThread(QThread::currentThread());
-    if (MMSHandler::GetInstance())
-        MMSHandler::GetInstance()->moveToThread(QThread::currentThread());
+    if (handler)
+        handler->moveToThread(QThread::currentThread());
 }
 
 void Ported61850Server::setIedFilter(const QStringList &filter)

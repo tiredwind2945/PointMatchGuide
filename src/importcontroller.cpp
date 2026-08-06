@@ -850,7 +850,7 @@ bool ImportController::runExcelImport(const QString &copiedFile)
     progress.close();
     m_excelImportInProgress = false;
 
-    QMessageBox::information(m_window, "提示", "EXCEL文件导入成功！");
+    QMessageBox::information(m_window, "提示", "主站点表导入成功！");
     emit dataImported();
     return true;
 }

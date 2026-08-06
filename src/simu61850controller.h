@@ -89,6 +89,8 @@ private:
     bool hasActiveReceiver() const;
     /// 按服务/连接状态刷新操作按钮可用性（无接收方时禁用批量与自动模拟）
     void updateActionButtons();
+    /// 本机/对端 IP 是否有任一项已配置（启动按钮可用性依据）
+    bool hasIpConfig() const;
     /// 启动受理后模态等待 SCD 加载完成：加载期间弹不定进度条阻止界面操作；
     /// 失败时统一在此弹错（m_lastStartError）
     void waitForServerReady(const QString &ip, int port);

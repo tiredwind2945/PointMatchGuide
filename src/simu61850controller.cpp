@@ -298,6 +298,19 @@ void Simu61850Controller::refreshIpLabels()
         ui->lbl_simu61850_ip->setText(localIp.isEmpty() ? "---" : localIp);
     if (ui->lbl_simu61850_remoteip)
         ui->lbl_simu61850_remoteip->setText(cfg.remoteIp.isEmpty() ? "---" : cfg.remoteIp);
+
+    // 本机/对端 IP 均未配置时，不允许启动 61850 服务
+    updateActionButtons();
+}
+
+bool Simu61850Controller::hasIpConfig() const
+{
+    int projectId = DBManager::instance().isProjectOpen()
+                     ? DBManager::instance().currentProjectId() : 0;
+    const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
+    const Channel61850Config cfg = DBManager::instance().loadChannel61850Config(projectId, m_channelIndex + 1);
+    const QString localIp = (pcfg.netType == "B") ? pcfg.localIpB : pcfg.localIp;
+    return !localIp.isEmpty() || !cfg.remoteIp.isEmpty();
 }
 
 void Simu61850Controller::appendEvent(const QString &event)
@@ -467,7 +480,9 @@ void Simu61850Controller::updateActionButtons()
     // 变位/赋值/批量发送类操作需存在接收方，避免无连接时空转
     const bool hasReceiver = hasActiveReceiver();
 
-    if (ui->btn_61850_start)      ui->btn_61850_start->setEnabled(!running && !starting);
+    // 启动按钮：服务未运行/未启动中 且 本机或对端 IP 至少一项已配置
+    if (ui->btn_61850_start)
+        ui->btn_61850_start->setEnabled(!running && !starting && hasIpConfig());
     if (ui->btn_61850_stop)       ui->btn_61850_stop->setEnabled(running || starting);
     if (ui->btn_61850_send_all)   ui->btn_61850_send_all->setEnabled(hasReceiver);
     if (ui->btn_61850_auto_start) ui->btn_61850_auto_start->setEnabled(hasReceiver);
