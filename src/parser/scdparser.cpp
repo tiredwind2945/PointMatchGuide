@@ -141,6 +141,10 @@ bool ScdParser::parse(const QString &filePath)
         return false;
     }
 
+    // 统一用 extractDoiDescs 提取 DOI 描述（与「重新加载SCD」同源），
+    // parsePoint 兜底点 desc 时使用，保证导入与重新加载后名称列一致
+    m_doiDescs = extractDoiDescs(filePath);
+
     parseSubStation();
     parseIED();
     parseCommunication();
@@ -270,9 +274,18 @@ void ScdParser::parsePoint()
         };
 
         // 辅助 lambda: 从 FCDA 元素解析一个 Point
-        // 当前 LN 的 DOI 描述索引：key=lnInst|lnClass|prefix|顶级DO名
-        //（FCDA 通常无 desc 属性，点名称回退到 DOI 的中文描述）
-        QMap<QString, QString> doiDescMap;
+        // FCDA 通常无 desc 属性，点名称回退到对应 DOI 的中文描述（与客户端一致）
+        auto doiDescOf = [&](const Point &pt) {
+            // 与模型 applyDoiDescs / 客户端 parse_cid_from_file 同键格式：
+            // 剥 IED 前缀后的 "LD/LN.DO"（DO 取顶级名，如 PPV.phsAB → PPV）
+            const QString topDo = pt.doName.section('.', 0, 0);
+            if (topDo.isEmpty())
+                return QString();
+            QString ldName = pt.iedName + pt.ldInst;
+            if (!pt.iedName.isEmpty() && ldName.startsWith(pt.iedName))
+                ldName = ldName.mid(pt.iedName.size());
+            return m_doiDescs.value(ldName + "/" + pt.prefix + pt.lnClass + pt.lnInst + "." + topDo);
+        };
         auto parseFcda = [&](const QDomElement &fcdaElem) {
             Point point;
             point.iedName = ied.name;
@@ -284,12 +297,8 @@ void ScdParser::parsePoint()
             point.prefix  = fcdaElem.attribute("prefix");
             point.fc      = fcdaElem.attribute("fc");
             point.desc    = fcdaElem.attribute("desc");
-            if (point.desc.isEmpty()) {
-                // FCDA 通常无 desc：取对应 DOI 的中文描述（点名称显示，与主站客户端一致）
-                const QString topDo = point.doName.section('.', 0, 0);   // PPV.phsAB → PPV
-                point.desc = doiDescMap.value(
-                    point.lnInst + "|" + point.lnClass + "|" + point.prefix + "|" + topDo);
-            }
+            if (point.desc.isEmpty())
+                point.desc = doiDescOf(point);
             point.cdc     = fcdaElem.attribute("cdc");
 
             point.reference = fcdaRefOf(fcdaElem, ied.name);
@@ -314,6 +323,8 @@ void ScdParser::parsePoint()
             point.prefix  = extRef.attribute("prefix");
             point.fc      = "";
             point.desc    = extRef.attribute("desc");
+            if (point.desc.isEmpty())
+                point.desc = doiDescOf(point);
 
             QString da = point.daName;
             da.replace('.', '$');   // 与 P6 模型 "$" 层级一致
@@ -362,36 +373,6 @@ void ScdParser::parsePoint()
 
                 for (const QDomElement &lnElem : lnList)
                 {
-                    // --- 0. 收集本 LN 的 DOI 描述（FCDA 无 desc 时用作点名称）---
-                    doiDescMap.clear();
-                    const QString lnInstAttr = lnElem.attribute("inst");
-                    const QString lnClassAttr = lnElem.attribute("lnClass");
-                    const QString lnPrefixAttr = lnElem.attribute("prefix");
-                    QDomNodeList doiNodes = lnElem.elementsByTagName("DOI");
-                    for (int d = 0; d < doiNodes.count(); ++d) {
-                        const QDomElement doi = doiNodes.at(d).toElement();
-                        const QString doiName = doi.attribute("name");
-                        QString doiDesc = doi.attribute("desc");
-                        if (doiDesc.isEmpty()) {
-                            // desc 属性为空时取 dU 描述：<DAI name="dU"><Val>硬开入状态04</Val></DAI>
-                            QDomNodeList daiNodes = doi.elementsByTagName("DAI");
-                            for (int k = 0; k < daiNodes.count(); ++k) {
-                                const QDomElement dai = daiNodes.at(k).toElement();
-                                if (dai.attribute("name") != "dU")
-                                    continue;
-                                const QDomElement val = dai.firstChildElement("Val");
-                                if (!val.isNull())
-                                    doiDesc = val.text().trimmed();
-                                break;
-                            }
-                        }
-                        if (doiName.isEmpty() || doiDesc.isEmpty())
-                            continue;
-                        doiDescMap.insert(
-                            lnInstAttr + "|" + lnClassAttr + "|" + lnPrefixAttr + "|" + doiName,
-                            doiDesc);
-                    }
-
                     // --- 1. DataSet -> FCDA ---
                     // 同时建立 DataSet 名 → FCDA 映射，供 GSEControl 关联（GOOSE 仿真用）
                     QMap<QString, QDomNodeList> dsFcdas;

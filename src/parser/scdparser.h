@@ -154,4 +154,9 @@ private:
     QVector<GseControl> m_gseControls;
     CommunicationInfo m_communication;
     QMap<QString, QDomElement> m_iedElements;   // IED name → DOM element（O(1)查找）
+
+    // 本次解析文件的 DOI 描述（键 = "LD/LN.DO"，剥 IED 前缀，与 extractDoiDescs /
+    // 客户端 parse_cid_from_file 一致）：parsePoint 用它兜底点 desc，保证导入
+    // 写入数据库的描述与「重新加载SCD」后显示的名称一致
+    QMap<QString, QString> m_doiDescs;
 };
