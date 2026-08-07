@@ -532,9 +532,10 @@ void Simu61850Model::setIedRunning(const QString &ied, bool running)
     }
 }
 
-void Simu61850Model::resetAllYX()
+void Simu61850Model::resetAllYX(bool onlyRunning)
 {
     for (int i = 0; i < m_points.size(); ++i) {
+        if (onlyRunning && !m_points[i].running) continue;   // 未连接 IED 的点不动
         if (m_points[i].pointType == 1 && m_points[i].currentValue.toBool()) {
             m_points[i].currentValue = false;
             m_points[i].quality = 0;
@@ -551,10 +552,11 @@ void Simu61850Model::resetAllYX()
     }
 }
 
-void Simu61850Model::resetAllValues()
+void Simu61850Model::resetAllValues(bool onlyRunning)
 {
     for (int i = 0; i < m_points.size(); ++i) {
         Simu61850Point &pt = m_points[i];
+        if (onlyRunning && !pt.running) continue;   // 未连接 IED 的点不动
         QVariant oldVal = pt.currentValue;
         if (pt.pointType == 1) {
             pt.currentValue = false;

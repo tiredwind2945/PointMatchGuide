@@ -231,15 +231,27 @@ void Simu61850Controller::init()
                 "暂无客户端连接（GOOSE 未运行），发送无接收方！");
             return;
         }
+        // 只发送已连接（有客户端）IED 的点：未连接 IED 无接收方，发送无意义
+        int operable = 0;
+        for (int i = 0; i < m_model->pointCount(); ++i)
+            if (m_model->pointAt(i).running)
+                ++operable;
+        if (operable == 0) {
+            QMessageBox::information(m_window, "全部发送", "没有已连接 IED 的点可发送。");
+            return;
+        }
         if (QMessageBox::question(m_window, "全部发送",
-                QString("确定向全部 %1 个点发送当前值吗？").arg(m_model->pointCount()),
+                QString("确定向已连接 IED 的 %1 个点发送当前值吗？").arg(operable),
                 QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
             return;
+        int sent = 0;
         for (int i = 0; i < m_model->pointCount(); ++i) {
             const auto &pt = m_model->pointAt(i);
+            if (!pt.running) continue;
             m_server->onDataChanged(pt.iedName, pt.reference, pt.currentValue, pt.quality);
+            ++sent;
         }
-        appendEvent("全部发送");
+        appendEvent(QString("全部发送（已连接 IED，%1 点）").arg(sent));
     });
 
     // ===== 自动模拟定时器 =====
@@ -776,15 +788,16 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
             "请先启动61850服务！");
         return;
     }
-    // 无客户端且 GOOSE 未运行时，变位/赋值产生的 Report 无接收方
-    if (!hasActiveReceiver()) {
-        QMessageBox::information(m_window, "61850模拟",
-            "暂无客户端连接（GOOSE 未运行），变位/赋值无接收方！");
-        return;
-    }
 
     int row = m_proxy->mapToSource(index).row();
     const auto &pt = m_model->pointAt(row);
+
+    // 仅允许操作已连接（有客户端）的 IED 的点；未连接的 IED 点行已置灰
+    if (!pt.running) {
+        QMessageBox::information(m_window, "61850模拟",
+            QString("IED %1 未连接，不能操作该点。").arg(pt.iedName));
+        return;
+    }
 
     // 按点操作能力分派（区别于按 pointType 大类）
     switch (m_model->pointAction(row)) {
@@ -816,14 +829,9 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
 void Simu61850Controller::onTableContextMenu(const QPoint &pos)
 {
     if (!m_model) return;
-    // 与双击一致：修改点数据需服务运行且存在接收方（客户端/GOOSE）
+    // 与双击一致：修改点数据需服务运行
     if (!m_server || !m_server->isRunning()) {
         QMessageBox::information(m_window, "61850模拟", "请先启动61850服务！");
-        return;
-    }
-    if (!hasActiveReceiver()) {
-        QMessageBox::information(m_window, "61850模拟",
-            "暂无客户端连接（GOOSE 未运行），变位/赋值无接收方！");
         return;
     }
 
@@ -851,6 +859,22 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
     }
     if (rows.isEmpty())
         return;
+
+    // 仅允许操作已连接（有客户端）IED 的点：过滤未连接 IED 的行（已置灰）
+    QVector<int> operable;
+    for (int r : qAsConst(rows)) {
+        if (m_model->pointAt(r).running)
+            operable.append(r);
+    }
+    if (operable.isEmpty()) {
+        QMessageBox::information(m_window, "61850模拟",
+            "所选点所属 IED 均未连接，不能操作。");
+        return;
+    }
+    if (operable.size() != rows.size())
+        appendEvent(QString("已跳过 %1 个未连接 IED 的点")
+                        .arg(rows.size() - operable.size()));
+    rows = operable;
 
     QMenu menu(m_window);
 
@@ -1284,16 +1308,18 @@ void Simu61850Controller::onAutoTick()
 void Simu61850Controller::onResetAllYX()
 {
     if (m_model) {
-        m_model->resetAllYX();
-        appendEvent("全部遥信复位");
+        // 只复位已连接（有客户端）IED 的点；未连接 IED 的值不动
+        m_model->resetAllYX(true);
+        appendEvent("全部遥信复位（已连接 IED）");
     }
 }
 
 void Simu61850Controller::onResetAllValues()
 {
     if (m_model) {
-        m_model->resetAllValues();
-        appendEvent("全部恢复默认值");
+        // 只恢复已连接（有客户端）IED 的点为默认值；未连接 IED 的值不动
+        m_model->resetAllValues(true);
+        appendEvent("全部恢复默认值（已连接 IED）");
     }
 }
 

@@ -130,11 +130,11 @@ public:
     /// 获取所有点数据（用于批量操作）
     QVector<Simu61850Point> &points() { return m_points; }
 
-    /// 全部遥信复位（分）
-    void resetAllYX();
+    /// 全部遥信复位（分）；onlyRunning=true 时只复位已连接（有客户端）IED 的点
+    void resetAllYX(bool onlyRunning = false);
 
-    /// 全部恢复默认值
-    void resetAllValues();
+    /// 全部恢复默认值；onlyRunning=true 时只复位已连接（有客户端）IED 的点
+    void resetAllValues(bool onlyRunning = false);
 
     /// 清空所有点数据（不访问数据库，用于工程关闭时复位）
     void clear();
