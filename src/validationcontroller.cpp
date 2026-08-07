@@ -17,6 +17,7 @@
 #include "include/simuui_helper.h"
 
 #include <QMessageBox>
+#include <QApplication>
 #include <QSettings>
 #include <QFileDialog>
 #include <QTableWidget>
@@ -36,7 +37,6 @@
 #include <QRadioButton>
 #include <QLabel>
 #include <QDebug>
-#include <QTimer>
 #include <QProgressDialog>
 #include <QCoreApplication>
 
@@ -257,19 +257,8 @@ void ValidationController::init()
         applyCoherenceFilter();
     });
 
-    // 单击（延迟）显示 Reference 详情；双击定位到映射管理，避免两个弹窗同时弹出
-    connect(ui->tbw_dataverify, &QTableWidget::cellClicked, this, [this](int row, int) {
-        m_detailRow = row;
-        QTimer::singleShot(250, this, [this]() {
-            if (m_detailRow >= 0) {
-                const int r = m_detailRow;
-                m_detailRow = -1;
-                showReferenceDetail(r);
-            }
-        });
-    });
+    // 双击定位到映射管理
     connect(ui->tbw_dataverify, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-        m_detailRow = -1;   // 取消单击延迟详情
         auto *noItem = ui->tbw_dataverify->item(row, 0);
         const int mappingId = noItem ? noItem->data(Qt::UserRole).toInt() : 0;
         MappingManagerDialog dlg(m_window);
@@ -277,53 +266,6 @@ void ValidationController::init()
             dlg.locateMapping(mappingId);
         dlg.exec();
     });
-}
-
-void ValidationController::showReferenceDetail(int row)
-{
-    auto *refItem = ui->tbw_dataverify->item(row, 5);
-    if (!refItem)
-        return;
-    const QString ref = refItem->text().trimmed();
-    if (ref.isEmpty())
-        return;
-
-    QString iedName, ldInst, lnClass, fc, doName, daName;
-    const int slash1 = ref.indexOf('/');
-    if (slash1 > 0) {
-        iedName = ref.left(slash1);
-        QString rest = ref.mid(slash1 + 1);
-        const int slash2 = rest.indexOf('/');
-        const int dollar = rest.indexOf('$');
-        if (slash2 > 0 && (dollar < 0 || slash2 < dollar)) {
-            ldInst = rest.left(slash2);
-            rest = rest.mid(slash2 + 1);
-        } else if (dollar > 0) {
-            ldInst = rest.left(dollar);
-            rest = rest.mid(dollar);
-        }
-        QStringList parts = rest.split('$', Qt::SkipEmptyParts);
-        if (parts.size() >= 1) {
-            static const QStringList fcKeys = {"ST","MX","CO","SP","SG","SE","RP","BR","LG"};
-            if (lnClass.isEmpty() && !fcKeys.contains(parts[0])) {
-                lnClass = parts[0];
-                parts.removeFirst();
-            }
-            if (parts.size() >= 1) fc = parts[0];
-            if (parts.size() >= 2) doName = parts[1];
-            if (parts.size() >= 3) daName = parts[2];
-        }
-    }
-
-    QString detail;
-    detail += QString("Reference:\n%1\n\n").arg(ref);
-    if (!iedName.isEmpty()) detail += QString("IED:\n%1\n\n").arg(iedName);
-    if (!ldInst.isEmpty())  detail += QString("LDevice:\n%1\n\n").arg(ldInst);
-    if (!lnClass.isEmpty()) detail += QString("LN:\n%1\n\n").arg(lnClass);
-    if (!fc.isEmpty())      detail += QString("FC:\n%1\n\n").arg(fc);
-    if (!doName.isEmpty())  detail += QString("DO:\n%1\n\n").arg(doName);
-    if (!daName.isEmpty())  detail += QString("DA:\n%1").arg(daName);
-    QMessageBox::information(m_window, "点位详情", detail);
 }
 
 void ValidationController::refreshDataVerifyTable(){
@@ -761,28 +703,36 @@ void ValidationController::onDataVerifyContextMenu(const QPoint &pos)
     const int row = ui->tbw_dataverify->rowAt(pos.y());
     if (row < 0)
         return;
+    const int col = ui->tbw_dataverify->columnAt(pos.x());
 
     auto *noItem = ui->tbw_dataverify->item(row, 0);
     const int mappingId = noItem ? noItem->data(Qt::UserRole).toInt() : 0;
-    if (mappingId <= 0) {
-        QMessageBox::information(m_window, "手动标记", "该行没有可标记的映射记录。");
-        return;
-    }
 
     const QString name = ui->tbw_dataverify->item(row, 1)
                          ? ui->tbw_dataverify->item(row, 1)->text() : QString();
-    const bool manualConfirmed = noItem->data(Qt::UserRole + 2).toInt() != 0;
+    const bool manualConfirmed = noItem && noItem->data(Qt::UserRole + 2).toInt() != 0;
+
+    // 复制所选单元格内容
+    auto *cellItem = ui->tbw_dataverify->item(row, col);
+    const QString cellText = cellItem ? cellItem->text() : QString();
 
     QMenu menu(m_window);
+    QAction *actCopy = menu.addAction("复制");
+    actCopy->setEnabled(!cellText.isEmpty());
+    menu.addSeparator();
     QAction *actMark = menu.addAction(
         name.isEmpty() ? "手动标记为已匹配（人工确认）"
                        : QString("手动标记为已匹配（人工确认）：%1").arg(name));
+    actMark->setEnabled(mappingId > 0);
     QAction *actUnmark = menu.addAction("取消人工确认");
     actUnmark->setEnabled(manualConfirmed);
     QAction *actManage = menu.addAction("在映射管理中编辑…");
+    actManage->setEnabled(mappingId > 0);
 
     QAction *chosen = menu.exec(ui->tbw_dataverify->viewport()->mapToGlobal(pos));
-    if (chosen == actMark) {
+    if (chosen == actCopy) {
+        QApplication::clipboard()->setText(cellText);
+    } else if (chosen == actMark) {
         markRowManuallyMatched(row);
     } else if (chosen == actUnmark) {
         clearRowManualMatch(row);
