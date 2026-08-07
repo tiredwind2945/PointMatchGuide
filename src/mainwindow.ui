@@ -5715,6 +5715,19 @@ QTableWidget { border: none;  background: transparent; }</string>
           <widget class="QLabel" name="lbl_rpt_summary"/>
          </item>
          <item>
+          <spacer name="horizontalSpacer_9">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>40</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+         <item>
           <widget class="QPushButton" name="btn_rpt_export_excel">
            <property name="text">
             <string>导出 EXCEL</string>
@@ -5747,10 +5760,10 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="bgrp_simu104_control"/>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="rdogroup_backend"/>
-  <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="rdogroup_104"/>
+  <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
  </buttongroups>
 </ui>
