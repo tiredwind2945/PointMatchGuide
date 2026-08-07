@@ -44,7 +44,13 @@ Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, MainWindow *window)
 {
 }
 
-Simu61850Controller::~Simu61850Controller() = default;
+Simu61850Controller::~Simu61850Controller()
+{
+    // 服务器为无父对象创建（见 init()：为保证 moveToThread(&m_worker) 生效），
+    // 需手动释放；其析构内部会停止工作线程并有限等待
+    delete m_server;
+    m_server = nullptr;
+}
 
 bool Simu61850Controller::eventFilter(QObject *obj, QEvent *ev)
 {
@@ -61,18 +67,18 @@ void Simu61850Controller::apply61850SplitterDefault()
         m_61850SplitterApplied = true;
         return;
     }
-    if (sp->width() <= 0) {
-        // 宽度尚未就绪（窗口可能还在初始化），下一事件循环再试
-        QTimer::singleShot(0, this, &Simu61850Controller::apply61850SplitterDefault);
-        return;
-    }
     m_61850SplitterApplied = true;
     if (m_window)
         m_window->removeEventFilter(this);
-    // 左 0 / 右 1：之后窗口缩放只伸缩右侧点表区，IED 树保持 240px
+    // 左 0 / 右 1：之后窗口缩放只伸缩右侧点表区，IED 树保持 240px。
+    // 注意：不能因宽度未就绪就 zero-delay 自旋重试——程序启动时 61850 页
+    // 处于隐藏状态（stk_main 停在 step1），隐藏控件宽度恒为 0，自旋会以
+    // 100% CPU 刷爆事件循环，导致全局卡顿（设置页面/启动进度条全部受累）。
+    // QSplitter 的尺寸会被记住，页面显示后按此值布局即可。
     sp->setStretchFactor(0, 0);
     sp->setStretchFactor(1, 1);
-    sp->setSizes({240, qMax(sp->width() - 240, 400)});
+    const int rightW = sp->width() > 0 ? qMax(sp->width() - 240, 400) : 800;
+    sp->setSizes({240, rightW});
 }
 
 void Simu61850Controller::init()
@@ -84,7 +90,11 @@ void Simu61850Controller::init()
         m_window->installEventFilter(this);
 
     // ===== IEC61850 Server =====
-    m_server = new Ported61850Server(this);
+    // 服务器必须无父对象创建：带父对象的 QObject 无法 moveToThread（Qt 规定），
+    // 否则工作线程迁移静默失效，排队的 doStartServer 会在主线程事件循环内执行，
+    // 大 SCD 的 LoadSCD 直接卡死 UI（模态进度条冻结）。
+    // 生命周期由 ~Simu61850Controller 手动 delete 管理。
+    m_server = new Ported61850Server(nullptr);
     // 服务器在工作线程运行：所有信号显式排队投递到主线程（UI），
     // 避免跨线程 AutoConnection 判定异常导致状态/事件丢失
     connect(m_server, &Ported61850Server::stateChanged,
@@ -539,9 +549,39 @@ void Simu61850Controller::waitForServerReady(const QString &ip, int port)
     lay->addWidget(new QLabel(QString("正在加载 SCD 并启动 61850 服务\n(%1:%2)，请稍候...")
                                   .arg(ip).arg(port), &dlg));
     auto *bar = new QProgressBar(&dlg);
-    bar->setRange(0, 0);              // 不定进度：LoadSCD 无进度回调，仅作忙碌指示
+    bar->setRange(0, 100);
+    bar->setValue(0);
     bar->setTextVisible(false);
     lay->addWidget(bar);
+
+    // 忙指示动画：QSS 下不定进度条（range 0,0）不滚动（样式表不驱动动画），
+    // 大 SCD 加载期间看起来像"卡死"。改用定时器驱动的确定进度条（0→100 循环），
+    // 保证加载期间界面明确"在动"。
+    QTimer anim;
+    anim.setInterval(120);
+    int phase = 0;
+    QObject::connect(&anim, &QTimer::timeout, &dlg, [bar, &phase]() {
+        phase = (phase + 4) % 101;
+        bar->setValue(phase);
+    });
+    anim.start();
+
+    // 超时看门狗：SCD 过大（如 20MB+）或加载挂起时，模态可能长时间无结果；
+    // 120 秒后询问继续等待还是取消，避免用户只能杀进程退出。
+    QTimer watchdog;
+    watchdog.setSingleShot(true);
+    watchdog.setInterval(120000);
+    QObject::connect(&watchdog, &QTimer::timeout, &dlg, [&]() {
+        const QMessageBox::StandardButton ret = QMessageBox::question(
+            &dlg, "启动 61850 服务",
+            "SCD 加载超过 120 秒仍未完成，可能仍在解析大文件。\n继续等待还是取消？",
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+        if (ret == QMessageBox::No)
+            dlg.reject();          // 取消等待；服务仍在后台继续加载（stateChanged 正常回调）
+        else
+            watchdog.start();      // 再等一轮
+    });
+    watchdog.start();
 
     // 服务进入 Running/Stopped 即关闭进度条；最小显示 300ms 防一闪而过。
     // stateChanged 为排队信号，由 dlg.exec() 的本地事件循环处理
@@ -561,6 +601,8 @@ void Simu61850Controller::waitForServerReady(const QString &ip, int port)
     });
     dlg.exec();
     QObject::disconnect(conn);
+    anim.stop();
+    watchdog.stop();
 
     // 启动失败：进度条关闭后在主窗口上下文弹错，避免嵌套在进度条内
     if (m_server->state() == Ported61850Server::Stopped && !m_lastStartError.isEmpty()) {

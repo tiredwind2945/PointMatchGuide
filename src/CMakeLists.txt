@@ -6,12 +6,15 @@ project(PointMatchGuide
 
 # 设置目标生成位置（可用 -DDEP_ROOT=... 覆盖；默认在仓库上级的 dep 目录）
 set(DEP_ROOT "${PROJECT_SOURCE_DIR}/../../../dep" CACHE PATH "依赖与产物输出根目录")
+# 可执行/DLL 与静态库均按构建类型分流，避免 Debug/Release 在同一目录互相覆盖。
+# Release 保持输出到 ${DEP_ROOT}/bin（现有运行路径不变），Debug 独立到 bin/debug。
+# （Ninja 单配置：CMAKE_BUILD_TYPE 在配置期已确定）
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
-# 静态库按构建类型分流，避免 Debug/Release 在同一目录互相覆盖
-# （Ninja 单配置：CMAKE_BUILD_TYPE 在配置期已确定）
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib/debug)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${DEP_ROOT}/bin/debug)
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${DEP_ROOT}/bin/debug)
 else()
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib/release)
 endif()

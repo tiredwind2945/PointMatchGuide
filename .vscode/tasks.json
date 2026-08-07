@@ -19,6 +19,14 @@
             }
         },
         {
+            "label": "全量清理+构建 (MSVC 2019)",
+            "type": "shell",
+            "command": "${workspaceFolder}\\.vscode\\rebuild_clean.cmd",
+            "problemMatcher": [],
+            "group": "build",
+            "detail": "解决产物过期导致的诡异崩溃/链接错误（每次全量重建，耗时较长）"
+        },
+        {
             "label": "运行 pointmatchguide",
             "type": "shell",
             "command": "d:\\dep\\bin\\pointmatchguide.exe",

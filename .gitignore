@@ -23,4 +23,5 @@ mms.log
 # 工具脚本/临时文件
 .reasonix/
 .vscode/query_state.py
+.vscode/query_cmake_state.py
 .vscode/append_gitignore.py
