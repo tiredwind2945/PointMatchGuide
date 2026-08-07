@@ -167,6 +167,8 @@ set(MODEL_FILES
     models/simu104_filter_proxy.cpp
     models/simu61850_model.cpp
     models/simu61850_filter_proxy.cpp
+    models/mapping_model.cpp
+    models/mapping_filter_proxy.cpp
 )
 set(IEC104_CLIENT_FILES
     iec104/iec104client.cpp
