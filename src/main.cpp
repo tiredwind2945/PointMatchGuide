@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QIcon>
 #include <QMessageBox>
 #include <QSettings>
 #include <QStandardPaths>
@@ -139,6 +140,10 @@ int main(int argc, char *argv[])
 #endif
     QApplication a(argc, argv);
 
+    // 全局应用图标：所有窗口（含启动阶段的项目管理对话框）默认使用。
+    // 注意：SVG 必须先经 QPixmap 加载再包成 QIcon（直接 QIcon(svg) 在该构建上会闪退，见 mainwindow 注释）
+    a.setWindowIcon(QIcon(QPixmap(":/resources/appicon.svg")));
+
     // 应用信息
     QString app_name = QString::fromLocal8Bit("PointMatchGuide");
     QString version_str = "1.1.0";
@@ -158,8 +163,10 @@ int main(int argc, char *argv[])
     DBManager::instance().setCurrentUser(1);
 
     // ---- 启动项目管理器 ----
+    // 项目管理对话框不带父窗口（主窗口此时尚未 show），
+    // 作为独立顶层窗口（Qt::Window 类型）保证任务栏显示按钮与图标
     MainWindow w;
-    ProjectManagerDialog pmDlg(&w);
+    ProjectManagerDialog pmDlg;
     if (pmDlg.exec() == QDialog::Accepted) {
         QString projectPath = pmDlg.selectedProjectPath();
         if (!projectPath.isEmpty()) {

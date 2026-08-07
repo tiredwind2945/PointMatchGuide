@@ -22,7 +22,10 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     , ui(new Ui::ProjectManagerDialog)
 {
     ui->setupUi(this);
-    setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
+    // 任务栏图标：QDialog 默认类型为 Qt::Dialog（Dialog 已含 Window 位，直接 | 无效），
+    // 需先清掉 WindowType_Mask 再设为 Qt::Window，否则启动阶段项目管理窗口不进任务栏、看不到图标
+    setWindowFlags(((windowFlags() & ~Qt::WindowType_Mask) | Qt::Window)
+                   & ~Qt::WindowContextHelpButtonHint);
     ui->splitter->setSizes({3000, 6000});
 
     // 样式表
