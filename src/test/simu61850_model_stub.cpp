@@ -99,11 +99,11 @@ QStringList Simu61850Model::uniqueFCs() const
     return QStringList();
 }
 
-void Simu61850Model::resetAllYX()
+void Simu61850Model::resetAllYX(bool /*onlyRunning*/)
 {
 }
 
-void Simu61850Model::resetAllValues()
+void Simu61850Model::resetAllValues(bool /*onlyRunning*/)
 {
 }
 
