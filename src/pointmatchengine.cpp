@@ -186,17 +186,17 @@ void PointMatchEngine::sendCurrent()
     m_attempt++;
     m_sentAt = QDateTime::currentDateTime();
 
-    if (m_current.pointType == 1) {
+    if (m_current.pointType == PointType::YX) {
         // 遥信：交替置合/分，保证每次都有变位事件
         const bool on = (m_attempt % 2 == 1);
         m_sentText = on ? "合" : "分";
         m_simu61850->simulateYX(m_current.scdRef, on);
-    } else if (m_current.pointType == 2) {
+    } else if (m_current.pointType == PointType::YC) {
         // 遥测（上行）：发送主站期望的一次值 E，装置按变比反算二次值 E/ratio
         const double primary = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(primary, 'f', 2);
         m_simu61850->simulateYC(m_current.scdRef, primary / m_current.ratio);
-    } else if (m_current.pointType == 3) {
+    } else if (m_current.pointType == PointType::YK) {
         // 遥控（下行）：交替控合/控分，预置→执行
         const bool close = (m_attempt % 2 == 1);
         m_sentText = close ? "控合" : "控分";
@@ -271,7 +271,7 @@ void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &va
     m_received = true;
     m_timeoutTimer.stop();
 
-    if (m_current.pointType == 3) {
+    if (m_current.pointType == PointType::YK) {
         // 遥控：比对控合/控分（下行无品质语义）
         const bool sent = (m_sentText == "控合");
         const bool recv = value.toBool();

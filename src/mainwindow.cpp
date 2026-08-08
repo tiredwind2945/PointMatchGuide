@@ -71,7 +71,7 @@
 MainWindow *MainWindow::mainwindow_pointer = nullptr;
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent)
-    , ui(new Ui::MainWindow)
+    , ui(std::make_unique<Ui::MainWindow>())
 {
     ui->setupUi(this);
     mainwindow_pointer = this;
@@ -91,13 +91,13 @@ MainWindow::MainWindow(QWidget *parent)
     m_simu61850Ctrl = new Simu61850Controller(ui, this);
 
     // 页面1~3 控制器（数据导入 / 静态校验 / 通道与网络配置）
-    m_importCtrl = new ImportController(ui, this);
-    m_validationCtrl = new ValidationController(ui, this);
-    m_netConfigCtrl = new NetworkConfigController(ui, this);
-    m_channelCtrl = new ChannelConfigController(ui, this, m_netConfigCtrl);
+    m_importCtrl = std::make_unique<ImportController>(ui.get(), this);
+    m_validationCtrl = std::make_unique<ValidationController>(ui.get(), this);
+    m_netConfigCtrl = std::make_unique<NetworkConfigController>(ui.get(), this);
+    m_channelCtrl = std::make_unique<ChannelConfigController>(ui.get(), this, m_netConfigCtrl.get());
 
     // SCD 导入结束后刷新 61850 模拟点表与第三页 61850 通道配置
-    connect(m_importCtrl, &ImportController::scdImportFinished, this, [this](bool ok) {
+    connect(m_importCtrl.get(), &ImportController::scdImportFinished, this, [this](bool ok) {
         Q_UNUSED(ok);
         if (m_simu61850Ctrl) {
             m_simu61850Ctrl->setScdFile(m_selected_SCDFile);
@@ -113,10 +113,7 @@ MainWindow::MainWindow(QWidget *parent)
     this->initUI();
 }
 
-MainWindow::~MainWindow()
-{
-    delete ui;
-}
+MainWindow::~MainWindow() = default;
 
 void MainWindow::initUI()
 {

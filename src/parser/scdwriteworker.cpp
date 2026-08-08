@@ -2,6 +2,7 @@
 
 #include "store/iedstore.h"
 #include "store/mappingstore.h"
+#include "store/mappingrebuild.h"
 #include "store/pointtablestore.h"
 #include "dbtypes.h"
 #include "scdparser.h"
@@ -86,11 +87,7 @@ void ScdWriteWorker::process()
             }
 
             for (const Point &pt : ied.points) {
-                int pointType = 0;
-                if (pt.fc == "ST")       pointType = 1;
-                else if (pt.fc == "MX")  pointType = 2;
-                else if (pt.fc == "CO")  pointType = 3;
-                else if (pt.fc == "SP")  pointType = 4;
+                const int pointType = pointTypeFromFc(pt.fc);
 
                 iedStore.saveScdPoint(
                     m_projectId, iedId,
@@ -104,34 +101,16 @@ void ScdWriteWorker::process()
         }
         conn.commit();
 
-        // 2. 重建点映射：重导 SCD 时已清空 point_mapping，须在会话内立即重建，
-        //    否则 104 点表 IED 列与映射表为空直到重开工程（与原 UI 线程逻辑一致）
+        // 2. 重建点映射：须在会话内立即重建，否则 104 点表 IED 列与映射表
+        //    为空直到重开工程（与原 UI 线程逻辑一致）
         if (savedCount > 0) {
-            const auto scdPoints = iedStore.loadAllScdPoints();
-            const auto rcdPoints = ptStore.loadAllRcdPoints();
-            const auto masterAll = ptStore.loadMasterPoints(m_projectId);
-
             const auto progressCb = [this](int done, int total) {
                 if (total > 0) emit progress(done, total);
             };
-
-            if (!rcdPoints.isEmpty()) {
-                emit progressText(QStringLiteral("正在重建 RCD→SCD 映射..."));
-                conn.transaction();
-                mapStore.buildRcdToScdMapping(m_projectId, scdPoints, rcdPoints, progressCb);
-                conn.commit();
-            }
-
-            QVector<MasterPointRecord> projectMaster;
-            for (const auto &mp : masterAll)
-                if (mp.projectId == m_projectId)
-                    projectMaster.append(mp);
-            if (!projectMaster.isEmpty() && !rcdPoints.isEmpty()) {
-                emit progressText(QStringLiteral("正在重建 主站→RCD 映射..."));
-                conn.transaction();
-                mapStore.buildMasterToRcdMapping(m_projectId, projectMaster, rcdPoints, progressCb);
-                conn.commit();
-            }
+            MappingRebuild::rebuild(conn, mapStore, iedStore, ptStore, m_projectId,
+                                    MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd,
+                                    progressCb,
+                                    [this](const QString &text) { emit progressText(text); });
         }
 
         // 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警

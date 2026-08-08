@@ -1,6 +1,7 @@
 #include "rcdimportworker.h"
 
 #include "store/mappingstore.h"
+#include "store/mappingrebuild.h"
 #include "store/pointtablestore.h"
 #include "store/iedstore.h"
 #include "dbtypes.h"
@@ -96,37 +97,14 @@ void RcdImportWorker::process()
         saved = totalPoints;
 
         // 3. 重建映射（名称匹配等重活也在工作线程执行）
-        const auto scdPoints = iedStore.loadAllScdPoints();
-        const auto rcdSaved  = ptStore.loadAllRcdPoints();
-        const auto masterAll = ptStore.loadMasterPoints(m_projectId);
-
-        QVector<MasterPointRecord> projectMaster;
-        for (const auto &mp : masterAll)
-            if (mp.projectId == m_projectId)
-                projectMaster.append(mp);
-
         const auto progressCb = [this](int done, int total) {
             if (total > 0) emit progress(done, total);
         };
-
-        if (!rcdSaved.isEmpty() && !scdPoints.isEmpty()) {
-            emit progressText(QStringLiteral("正在重建 RCD→SCD 映射..."));
-            conn.transaction();
-            mapStore.buildRcdToScdMapping(m_projectId, scdPoints, rcdSaved, progressCb);
-            conn.commit();
-        }
-        if (!projectMaster.isEmpty() && !rcdSaved.isEmpty()) {
-            emit progressText(QStringLiteral("正在重建 主站→RCD 映射..."));
-            conn.transaction();
-            mapStore.buildMasterToRcdMapping(m_projectId, projectMaster, rcdSaved, progressCb);
-            conn.commit();
-        }
-        if (!projectMaster.isEmpty() && !scdPoints.isEmpty()) {
-            emit progressText(QStringLiteral("正在匹配遥控/遥调点（名称相似度）..."));
-            conn.transaction();
-            mapStore.buildControlMappings(m_projectId, projectMaster, scdPoints, progressCb);
-            conn.commit();
-        }
+        MappingRebuild::rebuild(conn, mapStore, iedStore, ptStore, m_projectId,
+                                MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd
+                                    | MappingRebuild::Control,
+                                progressCb,
+                                [this](const QString &text) { emit progressText(text); });
 
         // 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警
         conn.close();

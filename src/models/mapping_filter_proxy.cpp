@@ -26,7 +26,7 @@ bool MappingFilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sour
         return true;
 
     // 类型筛选：主站类型优先，SCD 类型兜底
-    if (m_pointType != 0) {
+    if (m_pointType != PointType::Unknown) {
         int type = 0;
         QVariant masterType = model->data(
             model->index(sourceRow, MappingModel::ColMasterName, sourceParent), Qt::UserRole);

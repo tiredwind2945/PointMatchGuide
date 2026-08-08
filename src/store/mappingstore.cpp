@@ -2,6 +2,7 @@
 
 #include "powerpointenginepro.h"
 #include "powerdictmanager.h"
+#include "dbtypes.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -344,7 +345,7 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
     // 对应环节，不参与本函数匹配，由 buildControlMappings 处理。
     QMap<QPair<int, int>, int> rcdKeyMap;   // (point_type, point_no) -> rcd_point.id
     for (const auto &rp : rcdPoints)
-        if (rp.pointType == 1 || rp.pointType == 2)
+        if (rp.pointType == PointType::YX || rp.pointType == PointType::YC)
             rcdKeyMap[{rp.pointType, rp.pointNo}] = rp.id;
 
     // 兼容旧版本产生的错误关联：主站类型与 RCD 类型不一致的链接
@@ -364,7 +365,7 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
     for (int i = 0; i < total; ++i) {
         const auto &mp = masterPoints.at(i);
         // 遥控/遥调由 buildControlMappings（名称相似度）处理，这里跳过
-        if (mp.pointType != 1 && mp.pointType != 2)
+        if (mp.pointType != PointType::YX && mp.pointType != PointType::YC)
             continue;
 
         int rcdId = rcdKeyMap.value({mp.pointType, mp.ioa}, 0);
@@ -422,10 +423,10 @@ int MappingStore::buildControlMappings(int projectId,
     PowerDictManager::instance().loadFromResources();
     PowerPointEnginePro::init();
 
-    // SCD 遥控/遥调点（type 3=遥控 4=遥调）
+    // SCD 遥控/遥调点（PointType::YK/YT）
     QVector<ScdPointRecord> ctrlScds;
     for (const auto &s : scdPoints)
-        if (s.pointType == 3 || s.pointType == 4)
+        if (s.pointType == PointType::YK || s.pointType == PointType::YT)
             ctrlScds.append(s);
     if (ctrlScds.isEmpty())
         return 0;
@@ -435,7 +436,7 @@ int MappingStore::buildControlMappings(int projectId,
     for (int i = 0; i < total; ++i) {
         const auto &mp = masterPoints.at(i);
         if (mp.projectId != projectId) continue;
-        if (mp.pointType != 3 && mp.pointType != 4) continue;
+        if (mp.pointType != PointType::YK && mp.pointType != PointType::YT) continue;
         if (mp.name.isEmpty() && mp.description.isEmpty()) continue;
 
         // 保护手动修正：该主站已有 MANUAL 映射时跳过

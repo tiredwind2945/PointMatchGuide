@@ -21,5 +21,5 @@ protected:
 
 private:
     QString m_searchText;
-    int m_pointType = 0;   // 0=全部
+    int m_pointType = 0;   // PointType::Unknown=全部
 };

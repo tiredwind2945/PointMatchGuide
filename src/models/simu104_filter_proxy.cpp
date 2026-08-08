@@ -1,5 +1,6 @@
 #include "simu104_filter_proxy.h"
 #include "simu104_model.h"
+#include "dbtypes.h"
 
 Simu104FilterProxy::Simu104FilterProxy(QObject *parent)
     : QSortFilterProxyModel(parent)
@@ -31,12 +32,11 @@ bool Simu104FilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sour
     if (!model)
         return true;
 
-    // 类型筛选
-    if (m_pointType != 0) {
+    // 类型筛选（0=全部，其余按点类型中文名比较）
+    if (m_pointType != PointType::Unknown) {
         QModelIndex typeIdx = model->index(sourceRow, Simu104Model::ColType, sourceParent);
         QString typeStr = model->data(typeIdx, Qt::DisplayRole).toString();
-        if (m_pointType == 1 && typeStr != "遥信") return false;
-        if (m_pointType == 2 && typeStr != "遥测") return false;
+        if (pointTypeFromName(typeStr) != m_pointType) return false;
     }
 
     // IED 筛选

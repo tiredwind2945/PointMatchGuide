@@ -419,14 +419,14 @@ void Simu104Controller::onTableDoubleClicked(const QModelIndex &index)
     int row = m_proxy->mapToSource(index).row();
     const auto &pt = m_model->pointAt(row);
 
-    if (pt.pointType == 1) {
+    if (pt.pointType == PointType::YX) {
         // 遥信
         bool on = false;
         if (Simu104SendDialog::sendYX(m_window, pt.ioa, on)) {
             m_client->sendYX(pt.ioa, on);
             m_model->updateYXValue(pt.ioa, on);
         }
-    } else if (pt.pointType == 2) {
+    } else if (pt.pointType == PointType::YC) {
         // 遥测
         float value = 0.0f;
         if (Simu104SendDialog::sendYC(m_window, pt.ioa, value)) {
@@ -586,11 +586,9 @@ void Simu104Controller::onFilterChanged()
     // 搜索文本
     m_proxy->setSearchText(ui->le_simu104_search->text());
 
-    // 类型筛选
+    // 类型筛选（"全部" → Unknown，其余由中文名映射为 PointType 编号）
     QString typeText = ui->cmb_simu104_type->currentText();
-    int typeFilter = 0; // 全部
-    if (typeText == "遥信") typeFilter = 1;
-    else if (typeText == "遥测") typeFilter = 2;
+    int typeFilter = pointTypeFromName(typeText);
     m_proxy->setTypeFilter(typeFilter);
 
     // IED 筛选

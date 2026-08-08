@@ -24,26 +24,19 @@
 
 namespace {
 
-QString typeLabel(int pointType)
-{
-    if (pointType == 1) return "遥信";
-    if (pointType == 2) return "遥测";
-    return "未知";
-}
-
 QString masterLabel(const MasterPointRecord &mp)
 {
-    return QString("%1  %2（%3）").arg(mp.masterPointNo).arg(mp.name).arg(typeLabel(mp.pointType));
+    return QString("%1  %2（%3）").arg(mp.masterPointNo).arg(mp.name).arg(pointTypeName(mp.pointType));
 }
 
 QString rcdLabel(const RcdPointRecord &r)
 {
-    return QString("%1  %2（%3）").arg(r.pointNo).arg(r.description).arg(typeLabel(r.pointType));
+    return QString("%1  %2（%3）").arg(r.pointNo).arg(r.description).arg(pointTypeName(r.pointType));
 }
 
 QString scdLabel(const ScdPointRecord &s)
 {
-    return QString("%1  %2（%3）").arg(s.iedName).arg(s.reference).arg(typeLabel(s.pointType));
+    return QString("%1  %2（%3）").arg(s.iedName).arg(s.reference).arg(pointTypeName(s.pointType));
 }
 
 /// 下拉弹出监视器：监听 QComboBox 弹层 viewport 的 Show 事件触发懒加载

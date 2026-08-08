@@ -14,6 +14,7 @@
 #include "parser/excelimportworker.h"
 #include "parser/rcdimportworker.h"
 #include "parser/scdwriteworker.h"
+#include "parser/asyncutil.h"
 
 #include <QMessageBox>
 #include <QFileDialog>
@@ -366,9 +367,9 @@ void ImportController::startScdImport(const QString &filePath)
     connect(thread, &QThread::started, worker, &ScdWorker::process);
     connect(worker, &ScdWorker::progressText, progress, &QProgressDialog::setLabelText);
 
-    // 暂存 IED 树节点
+    // 暂存 IED 树节点（节点所有权移交本控制器，由 unique_ptr 托管）
     connect(worker, &ScdWorker::appendIED, this, [=](QStandardItem *item) {
-        m_importedIedItems.append(item);
+        m_importedIedItems.emplace_back(item);
     });
     // 厂站名（仅新建工程时使用 SCD 中的站名，已有工程保持项目名不变）
     connect(worker, &ScdWorker::sendSubstationName, this, [=](const QString &name) {
@@ -417,10 +418,9 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
     qDebug() << "=== onScdImportFinished called, ok:" << ok << "err:" << err;
 
     if (!ok) {
-        progress->close();
+        AsyncUtil::finishWorker(progress, thread);
         QMessageBox::warning(m_window, "SCD导入失败", err.isEmpty() ? "SCD解析失败，请检查文件格式" : err);
         cleanupScdImport();
-        thread->quit();
         return;
     }
 
@@ -452,24 +452,21 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
     // 弹出 IED 选择界面
     QSet<QString> selectedIedNames;
     if (!m_importedIedItems.isEmpty()) {
-        Page_ImportSCD dlg(m_importedIedItems, m_window);
-        if (dlg.exec() == QDialog::Accepted) {
-            QList<QStandardItem*> selected = dlg.selectedItems();
-            QSet<QStandardItem*> selectedSet(selected.begin(), selected.end());
+        // 构造供选择对话框读取的原始指针列表（节点所有权仍归本控制器）
+        QList<QStandardItem*> rawItems;
+        rawItems.reserve(int(m_importedIedItems.size()));
+        for (auto &p : m_importedIedItems)
+            rawItems.append(p.get());
 
+        Page_ImportSCD dlg(rawItems, m_window);
+        if (dlg.exec() == QDialog::Accepted) {
+            const QList<QStandardItem*> selected = dlg.selectedItems();
             for (QStandardItem *item : selected) {
-                if (item) {
+                if (item)
                     selectedIedNames.insert(item->text());
-                }
             }
-            for (QStandardItem *item : qAsConst(m_importedIedItems)) {
-                if (item && !selectedSet.contains(item))
-                    delete item;
-            }
-        } else {
-            for (QStandardItem *item : qAsConst(m_importedIedItems))
-                delete item;
         }
+        // 对话框关闭后统一释放全部 IED 节点（含未选中的，unique_ptr 自动析构）
         m_importedIedItems.clear();
     }
 
@@ -486,8 +483,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         }
         if (m_window->projectId() <= 0) {
             qWarning() << "Cannot save SCD points: no valid project ID";
-            progress->close();
-            thread->quit();
+            AsyncUtil::finishWorker(progress, thread);
             return;
         }
 
@@ -500,16 +496,14 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         m_parsedIedData.clear();
 
         // 解析线程已结束，退出并释放；写库 + 重建映射另起工作线程执行
-        progress->close();
-        thread->quit();
+        AsyncUtil::finishWorker(progress, thread);
         startScdWriteBack(selectedIeds);
         return;
     }
 
     // 未选择任何 IED：不写库，直接完成导入流程
     m_parsedIedData.clear();
-    progress->close();
-    thread->quit();
+    AsyncUtil::finishWorker(progress, thread);
 
     qCInfo(logImport, "SCD导入完成 未选择IED");
     emit scdImportFinished(true);
@@ -519,11 +513,8 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
 
 void ImportController::cleanupScdImport()
 {
-    if (!m_importedIedItems.isEmpty()) {
-        for (QStandardItem *item : qAsConst(m_importedIedItems))
-            delete item;
-        m_importedIedItems.clear();
-    }
+    // IED 节点由 unique_ptr 持有，clear 时自动释放
+    m_importedIedItems.clear();
     m_importedSubstationDesc.clear();
     m_importedManufacturers.clear();
     m_parsedIedData.clear();
@@ -544,43 +535,21 @@ void ImportController::startScdWriteBack(const QVector<IEDInfo> &selectedIeds)
         return;
     }
 
-    // 进度框（0~0 忙态，无百分比）；主线程事件循环保持空闲，由工作线程写库
-    auto *progress = new QProgressDialog(QStringLiteral("正在写入 IED 数据..."), QString(), 0, 0, m_window);
-    // 写库期间完全模态：禁止操作主窗口其他部分，进度框不可关闭
-    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
-    progress->setWindowModality(Qt::ApplicationModal);
-    progress->setCancelButton(nullptr);
-    progress->setMinimumDuration(0);
-    progress->show();
-
     // 写库 + 重建映射在工作线程执行（参照 ExcelImportWorker 模式）
-    QThread *thread = new QThread(this);
-    auto *worker = new ScdWriteWorker(projectDir, projectId, selectedIeds);
-    worker->moveToThread(thread);
-
-    connect(thread, &QThread::started, worker, &ScdWriteWorker::process);
-    connect(worker, &ScdWriteWorker::progressText, progress, &QProgressDialog::setLabelText);
-    connect(worker, &ScdWriteWorker::progress, progress, [progress](int done, int total) {
-        if (total > 0) progress->setMaximum(total);
-        progress->setValue(done);
-    });
-    connect(worker, &ScdWriteWorker::finished, this,
-            [this, progress, thread](bool ok, const QString &err, int saved) {
-        onScdWriteFinished(ok, err, saved, progress, thread);
+    auto h = AsyncUtil::spawnWorker<ScdWriteWorker>(m_window, "正在写入 IED 数据...",
+                                                    projectDir, projectId, selectedIeds);
+    connect(h.worker, &ScdWriteWorker::finished, this,
+            [this, h](bool ok, const QString &err, int saved) {
+        onScdWriteFinished(ok, err, saved, h.progress, h.thread);
     });
 
-    // 自动释放
-    connect(worker, &ScdWriteWorker::finished, worker, &QObject::deleteLater);
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-
-    thread->start();
+    h.thread->start();
 }
 
 void ImportController::onScdWriteFinished(bool ok, const QString &err, int saved,
                                           QProgressDialog *progress, QThread *thread)
 {
-    progress->close();
-    thread->quit();
+    AsyncUtil::finishWorker(progress, thread);
 
     if (!ok) {
         QMessageBox::warning(m_window, "SCD导入",
@@ -616,44 +585,22 @@ void ImportController::startRcdImport(const QString &copiedFile)
         return;
     }
 
-    // 进度框（0~0 忙态，无百分比）；主线程事件循环保持空闲，由工作线程解析/写库
-    auto *progress = new QProgressDialog(QStringLiteral("正在解析 RCD 文件..."), QString(), 0, 0, m_window);
-    // 解析/写库期间完全模态：禁止操作主窗口其他部分，进度框不可关闭
-    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
-    progress->setWindowModality(Qt::ApplicationModal);
-    progress->setCancelButton(nullptr);
-    progress->setMinimumDuration(0);
-    progress->show();
-
     // 解析 + 写库 + 重建映射在工作线程执行（参照 ExcelImportWorker 模式）
-    QThread *thread = new QThread(this);
-    auto *worker = new RcdImportWorker(projectDir, projectId, copiedFile);
-    worker->moveToThread(thread);
-
-    connect(thread, &QThread::started, worker, &RcdImportWorker::process);
-    connect(worker, &RcdImportWorker::progressText, progress, &QProgressDialog::setLabelText);
-    connect(worker, &RcdImportWorker::progress, progress, [progress](int done, int total) {
-        if (total > 0) progress->setMaximum(total);
-        progress->setValue(done);
-    });
-    connect(worker, &RcdImportWorker::finished, this,
-            [this, progress, thread](bool ok, const QString &err, int saved) {
-        onRcdImportFinished(ok, err, saved, progress, thread);
+    auto h = AsyncUtil::spawnWorker<RcdImportWorker>(m_window, "正在解析 RCD 文件...",
+                                                     projectDir, projectId, copiedFile);
+    connect(h.worker, &RcdImportWorker::finished, this,
+            [this, h](bool ok, const QString &err, int saved) {
+        onRcdImportFinished(ok, err, saved, h.progress, h.thread);
     });
 
-    // 自动释放
-    connect(worker, &RcdImportWorker::finished, worker, &QObject::deleteLater);
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-
-    thread->start();
+    h.thread->start();
 }
 
 void ImportController::onRcdImportFinished(bool ok, const QString &err, int saved,
                                            QProgressDialog *progress, QThread *thread)
 {
     m_rcdImportInProgress = false;
-    progress->close();
-    thread->quit();
+    AsyncUtil::finishWorker(progress, thread);
 
     if (!ok) {
         m_rcdImportLastFile.clear();
@@ -723,13 +670,12 @@ void ImportController::onExcelImportFinished(bool ok, const QString &err, int sa
                                              QProgressDialog *progress, QThread *thread)
 {
     m_excelImportInProgress = false;
-    progress->close();
 
     if (!ok) {
         m_excelImportLastFile.clear();
         ui->lbl_isimport_excel->setText("未导入EXCEL文件");
         ui->lbl_isimport_excel->setToolTip("");
-        thread->quit();
+        AsyncUtil::finishWorker(progress, thread);
         QMessageBox::warning(m_window, "主站点表导入",
             err.isEmpty() ? "导入失败。" : err);
         return;
@@ -738,7 +684,7 @@ void ImportController::onExcelImportFinished(bool ok, const QString &err, int sa
     // 导入成功：更新标签，通知主窗口刷新
     ui->lbl_isimport_excel->setText("当前已导入");
     ui->lbl_isimport_excel->setToolTip(m_excelImportLastFile);
-    thread->quit();
+    AsyncUtil::finishWorker(progress, thread);
 
     qCInfo(logImport, "主站点表导入完成 saved=%d", saved);
     emit dataImported();

@@ -32,10 +32,9 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
     for (const auto &b : backend)
         backendByMapping.insert(b.mappingId, b);
 
-    const QStringList typeNames = {"", "遥信", "遥测", "遥控", "遥调"};
     QMap<int, ReportTypeStat> typeMap;
-    for (int t = 1; t <= 4; ++t)
-        typeMap[t].type = typeNames.value(t);
+    for (int t = PointType::YX; t <= PointType::YT; ++t)
+        typeMap[t].type = pointTypeName(t);
 
     QDateTime firstTime, lastTime;
     for (const auto &m : mappings) {
@@ -52,7 +51,7 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
         row.name   = !m.masterPointName.isEmpty() ? m.masterPointName : m.rcdPointName;
         row.ioa    = m.masterIoa;
         row.ref    = m.scdReference;
-        row.type   = typeNames.value(type, "未知");
+        row.type   = pointTypeName(type);
         row.sent   = m.testValueSent;
         row.recv   = m.testValueRecv;
         row.error  = m.testError;

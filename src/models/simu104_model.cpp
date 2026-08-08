@@ -39,7 +39,7 @@ QVariant Simu104Model::data(const QModelIndex &index, int role) const
         case ColPointNo:  return pt.masterPointNo;
         case ColName:     return pt.masterName;
         case ColIED:      return pt.iedName;
-        case ColType:     return pt.pointType == 1 ? "遥信" : "遥测";
+        case ColType:     return pointTypeName(pt.pointType);
         case ColValue:    return pt.currentValue;
         case ColQuality:  return pt.quality;
         case ColTime:     return pt.updateTime.isValid() ? pt.updateTime.toString("HH:mm:ss.zzz") : "";
@@ -124,8 +124,8 @@ void Simu104Model::loadFromDB(int projectId)
     for (const auto &mp : masterPts) {
         if (mp.projectId != projectId)
             continue;
-        // 仅展示遥信/遥测（类型 1/2），过滤遥控/遥调等
-        if (mp.pointType != 1 && mp.pointType != 2)
+        // 仅展示遥信/遥测（PointType::YX/YC），过滤遥控/遥调等
+        if (mp.pointType != PointType::YX && mp.pointType != PointType::YC)
             continue;
 
         Simu104Point pt;
@@ -228,7 +228,7 @@ int Simu104Model::yxCount() const
 {
     int cnt = 0;
     for (const auto &pt : m_points)
-        if (pt.pointType == 1) cnt++;
+        if (pt.pointType == PointType::YX) cnt++;
     return cnt;
 }
 
@@ -236,7 +236,7 @@ int Simu104Model::ycCount() const
 {
     int cnt = 0;
     for (const auto &pt : m_points)
-        if (pt.pointType == 2) cnt++;
+        if (pt.pointType == PointType::YC) cnt++;
     return cnt;
 }
 

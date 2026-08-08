@@ -2,6 +2,7 @@
 
 #include <QColor>
 
+#include "dbtypes.h"
 #include "powerpointenginepro.h"
 #include "powerdictmanager.h"
 #include "refmatcher.h"
@@ -17,15 +18,7 @@ void CoherenceCheckWorker::process()
     PowerDictManager::instance().loadFromResources();
     PowerPointEnginePro::init();
 
-    const auto typeName = [](int t) -> QString {
-        switch (t) {
-        case 1: return "遥信";
-        case 2: return "遥测";
-        case 3: return "遥控";
-        case 4: return "遥调";
-        default: return QString("未知(%1)").arg(t);
-        }
-    };
+    emit progressText("正在执行一致性校验...");
 
     QVector<CoherenceRowResult> results;
     results.reserve(m_rows.size());
@@ -79,7 +72,7 @@ void CoherenceCheckWorker::process()
         // 5. 类型一致性：主站定义类型 vs SCD 关联点类型
         if (row.masterType > 0 && row.scdType > 0 && row.masterType != row.scdType) {
             errors << QString("类型不一致(主站=%1,SCD=%2)")
-                          .arg(typeName(row.masterType), typeName(row.scdType));
+                          .arg(pointTypeName(row.masterType), pointTypeName(row.scdType));
         }
 
         // 6. 引用关联强度：精确 / 归一化 / 前缀三种都算合法关联

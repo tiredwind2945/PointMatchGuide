@@ -34,6 +34,8 @@ public:
 signals:
     /// 阶段文本（用于更新进度框标签）
     void progressText(const QString &text);
+    /// 进度（done/total；total<=0 表示不定长阶段）
+    void progress(int done, int total);
     /// 校验结束（result 为本次校验的条目集合）
     void finished(const ValidateResult &result);
 

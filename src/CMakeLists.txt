@@ -137,6 +137,7 @@ set(PARSER_FILES
     parser/scdworker.h
     parser/excelimportworker.h
     parser/excelimportworker.cpp
+    parser/asyncutil.h
     parser/rcdimportworker.h
     parser/rcdimportworker.cpp
     parser/scdwriteworker.h
@@ -157,6 +158,8 @@ set(STORE_FILES
     store/configstore.cpp
     store/iedstore.cpp
     store/mappingstore.cpp
+    store/mappingrebuild.cpp
+    store/mappingrebuild.h
     store/pointtablestore.cpp
     store/pointmatchconfigstore.cpp
     store/projectstore.cpp

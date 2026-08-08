@@ -15,6 +15,9 @@
 #include "filediffdialog.h"
 #include "refmatcher.h"
 #include "include/simuui_helper.h"
+#include "parser/asyncutil.h"
+#include "parser/coherencecheckworker.h"
+#include "parser/filevalidationworker.h"
 
 #include <QMessageBox>
 #include <QApplication>
@@ -281,23 +284,13 @@ void ValidationController::refreshDataVerifyTable(){
         return;
     }
 
-    auto typeToString = [](int type) -> QString {
-        switch (type) {
-            case 1: return "遥信";
-            case 2: return "遥测";
-            case 3: return "遥控";
-            case 4: return "遥调";
-            default: return QString("未知(%1)").arg(type);
-        }
-    };
-
     // 直接以 point_mapping（自动对点实际执行的映射）为基准构建表格，
     // 保证静态校验看到的就是对点闭环会跑的关联，不再重复匹配原始表
     const auto mappings = DBManager::instance().loadPointMappings(m_window->projectId());
     for (const auto &m : mappings) {
         const int row = ui->tbw_dataverify->rowCount();
         ui->tbw_dataverify->insertRow(row);
-        // 主站点号格同时携带映射 id 与映射状态，供右键“人工确认”使用
+        // 主站点号格同时携带映射 id 与映射状态，供右键"人工确认"使用
         auto *noItem = new QTableWidgetItem(
             m.masterPointNo > 0 ? QString::number(m.masterPointNo) : "");
         noItem->setData(Qt::UserRole, m.id);
@@ -305,7 +298,7 @@ void ValidationController::refreshDataVerifyTable(){
         noItem->setData(Qt::UserRole + 2, m.manualConfirmed ? 1 : 0);
         ui->tbw_dataverify->setItem(row, 0, noItem);
         ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.masterPointName));
-        auto *typeItem = new QTableWidgetItem(typeToString(
+        auto *typeItem = new QTableWidgetItem(pointTypeName(
             m.masterPointType != 0 ? m.masterPointType : m.scdPointType));
         // 携带两侧原始类型，供"类型一致性"检查使用
         typeItem->setData(Qt::UserRole, m.masterPointType);
@@ -476,15 +469,14 @@ void ValidationController::updateCoherenceStats()
     m_coherenceDiffCount = diffCount;
 
     // 分类型通过率（仅遥信/遥测）：百分比 = 通过/(通过+失败)，括号内 = 通过/已检
-    const QStringList typeNames = {"", "遥信", "遥测"};
     QStringList typeRates;
-    for (int t = 1; t <= 2; ++t) {
+    for (int t = PointType::YX; t <= PointType::YC; ++t) {
         const int denom = typePass[t] + typeFail[t];
         const QString rateText = denom > 0
             ? QString("%1%").arg(100.0 * typePass[t] / denom, 0, 'f', 1) : "—";
         // 括号内 = 通过/已检（与百分比口径一致；合成点另行列示）
         typeRates << QString("%1 %2（%3/%4）")
-                         .arg(typeNames[t], rateText)
+                         .arg(pointTypeName(t), rateText)
                          .arg(typePass[t]).arg(denom);
     }
     if (ui->lbl_ci_rate_types)
@@ -568,44 +560,22 @@ void ValidationController::runCoherenceCheck()
         rows.append(r);
     }
 
-    // 进度框（0~0 忙态）；名称匹配在工作线程执行，主线程事件循环保持空闲
-    auto *progress = new QProgressDialog(QStringLiteral("正在执行一致性校验..."), QString(), 0, 0, m_window);
-    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
-    progress->setWindowModality(Qt::ApplicationModal);
-    progress->setCancelButton(nullptr);
-    progress->setMinimumDuration(0);
-    progress->show();
-
+    // 名称匹配在工作线程执行（AsyncUtil 统一管理进度框/线程/自动释放）
     m_coherenceRunning = true;
-
-    QThread *thread = new QThread(this);
-    auto *worker = new CoherenceCheckWorker(rows);
-    worker->moveToThread(thread);
-
-    connect(thread, &QThread::started, worker, &CoherenceCheckWorker::process);
-    connect(worker, &CoherenceCheckWorker::progress, progress,
-            [progress](int done, int total) {
-        if (total > 0) progress->setMaximum(total);
-        progress->setValue(done);
-    });
-    connect(worker, &CoherenceCheckWorker::finished, this,
-            [this, progress, thread](const QVector<CoherenceRowResult> &results) {
-        onCoherenceFinished(results, progress, thread);
+    auto h = AsyncUtil::spawnWorker<CoherenceCheckWorker>(m_window, "正在执行一致性校验...", rows);
+    connect(h.worker, &CoherenceCheckWorker::finished, this,
+            [this, h](const QVector<CoherenceRowResult> &results) {
+        onCoherenceFinished(results, h.progress, h.thread);
     });
 
-    // 自动释放
-    connect(worker, &CoherenceCheckWorker::finished, worker, &QObject::deleteLater);
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-
-    thread->start();
+    h.thread->start();
 }
 
 void ValidationController::onCoherenceFinished(
     const QVector<CoherenceRowResult> &results, QProgressDialog *progress, QThread *thread)
 {
     m_coherenceRunning = false;
-    progress->close();
-    thread->quit();
+    AsyncUtil::finishWorker(progress, thread);
 
     const int statusCol = 8;
     int passCount = 0, failCount = 0, syntheticCount = 0, manualCount = 0;
@@ -1071,37 +1041,22 @@ void ValidationController::runFileValidation()
         }
     }
 
-    // 进度框（0~0 忙态，无百分比）；工作线程解析 + 校验，主线程事件循环保持空闲
-    auto *progress = new QProgressDialog(QStringLiteral("正在校验文件..."), QString(), 0, 0, m_window);
-    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
-    progress->setWindowModality(Qt::ApplicationModal);
-    progress->setCancelButton(nullptr);
-    progress->setMinimumDuration(0);
-    progress->show();
-
+    // 工作线程解析 + 校验（AsyncUtil 统一管理进度框/线程/自动释放）
     m_fileValidationRunning = true;
 
-    QThread *thread = new QThread(this);
-    auto *worker = new FileValidationWorker(selectedCategories,
-                                            m_window->scdFile(),
-                                            m_window->rcdFile(),
-                                            m_window->cimeFile(),
-                                            m_window->excelFile(),
-                                            iedList);
-    worker->moveToThread(thread);
-
-    connect(thread, &QThread::started, worker, &FileValidationWorker::process);
-    connect(worker, &FileValidationWorker::progressText, progress, &QProgressDialog::setLabelText);
-    connect(worker, &FileValidationWorker::finished, this,
-            [this, progress, thread, selectedCategories](const ValidateResult &result) {
-        onFileValidationFinished(result, selectedCategories, progress, thread);
+    auto h = AsyncUtil::spawnWorker<FileValidationWorker>(m_window, "正在校验文件...",
+        selectedCategories,
+        m_window->scdFile(),
+        m_window->rcdFile(),
+        m_window->cimeFile(),
+        m_window->excelFile(),
+        iedList);
+    connect(h.worker, &FileValidationWorker::finished, this,
+            [this, h, selectedCategories](const ValidateResult &result) {
+        onFileValidationFinished(result, selectedCategories, h.progress, h.thread);
     });
 
-    // 自动释放
-    connect(worker, &FileValidationWorker::finished, worker, &QObject::deleteLater);
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-
-    thread->start();
+    h.thread->start();
 }
 
 void ValidationController::onFileValidationFinished(
@@ -1109,8 +1064,7 @@ void ValidationController::onFileValidationFinished(
     QProgressDialog *progress, QThread *thread)
 {
     m_fileValidationRunning = false;
-    progress->close();
-    thread->quit();
+    AsyncUtil::finishWorker(progress, thread);
 
     // 合并工作线程结果到缓存
     for (const auto &item : result.items)

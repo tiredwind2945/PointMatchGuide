@@ -804,7 +804,7 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
     case PointAction::Toggle: {
         // 断路器位置/遥控：bool 切换落地
         m_model->toggleYX(row);
-        appendEvent(QString("%1 %2").arg(pt.pointType == 3 ? "控制" : "变位")
+        appendEvent(QString("%1 %2").arg(pt.pointType == PointType::YK ? "控制" : "变位")
                                      .arg(pt.reference));
         break;
     }
@@ -819,7 +819,7 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
         double val = 0.0;
         if (askYCValue(row, "设置值", &val))
             appendEvent(QString("%1 %2 = %3")
-                            .arg(pt.pointType == 4 ? "遥调" : "遥测")
+                            .arg(pt.pointType == PointType::YT ? "遥调" : "遥测")
                             .arg(pt.reference).arg(val));
         break;
     }
@@ -938,7 +938,7 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
     // 按点操作能力决定菜单文案（区别于按 pointType 大类）
     switch (m_model->pointAction(row)) {
     case PointAction::Toggle:
-        actChange = menu.addAction(pt.pointType == 3
+        actChange = menu.addAction(pt.pointType == PointType::YK
                                        ? QString("控制  %1").arg(pt.reference)
                                        : QString("变位  %1").arg(pt.reference));
         break;
@@ -970,7 +970,7 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
     switch (m_model->pointAction(row)) {
     case PointAction::Toggle: {
         m_model->toggleYX(row);
-        appendEvent(QString("%1 %2").arg(pt.pointType == 3 ? "控制" : "变位")
+        appendEvent(QString("%1 %2").arg(pt.pointType == PointType::YK ? "控制" : "变位")
                                      .arg(pt.reference));
         break;
     }
@@ -983,7 +983,7 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
         double val = 0.0;
         if (askYCValue(row, "设置值", &val))
             appendEvent(QString("%1 %2 = %3")
-                            .arg(pt.pointType == 4 ? "遥调" : "遥测")
+                            .arg(pt.pointType == PointType::YT ? "遥调" : "遥测")
                             .arg(pt.reference).arg(val));
         break;
     }
@@ -1002,11 +1002,8 @@ void Simu61850Controller::onFilterChanged()
     if (leSearch) m_proxy->setSearchText(leSearch->text());
 
     if (cmbType) {
-        int typeFilter = 0;
-        if (cmbType->currentText() == "遥信") typeFilter = 1;
-        else if (cmbType->currentText() == "遥测") typeFilter = 2;
-        else if (cmbType->currentText() == "遥控") typeFilter = 3;
-        else if (cmbType->currentText() == "遥调") typeFilter = 4;
+        // 类型筛选（"全部" → Unknown，其余由中文名映射为 PointType 编号）
+        int typeFilter = pointTypeFromName(cmbType->currentText());
         m_proxy->setTypeFilter(typeFilter);
     }
 
@@ -1130,12 +1127,12 @@ void Simu61850Controller::onMmsWriteRequested(const QString &p6Ref, const QVaria
     }
     const Simu61850Point &pt = m_model->pointAt(row);
     const QString ref = pt.reference;
-    if (pt.pointType == 1 || pt.pointType == 3) {   // 遥信/遥控 bool 落地
+    if (pt.pointType == PointType::YX || pt.pointType == PointType::YK) {   // 遥信/遥控 bool 落地
         bool b = value.toBool();
         if (!value.canConvert<bool>() && value.canConvert<int>())
             b = value.toInt() != 0;
         m_model->setYXValue(row, b);
-    } else if (pt.pointType == 2 || pt.pointType == 4) {   // 遥测/遥调 double 落地
+    } else if (pt.pointType == PointType::YC || pt.pointType == PointType::YT) {   // 遥测/遥调 double 落地
         m_model->setYCSimValue(row, value.toDouble());
     } else {
         m_model->setCurrentValue(row, value);
@@ -1232,7 +1229,7 @@ void Simu61850Controller::onAutoStart()
 
     int sourceRow = m_proxy->mapToSource(sel.first()).row();
     const auto &pt = m_model->pointAt(sourceRow);
-    if (pt.pointType != 2) {
+    if (pt.pointType != PointType::YC) {
         QMessageBox::information(m_window, "自动模拟", "请选择遥测点！");
         return;
     }

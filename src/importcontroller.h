@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QList>
 #include <QVector>
+#include <memory>
+#include <vector>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -75,7 +77,8 @@ private:
     MainWindow *m_window;
 
     // ---- SCD 导入暂存 ----
-    QList<QStandardItem*> m_importedIedItems;
+    // IED 树节点由 unique_ptr 独占持有，随列表析构自动释放（消除手动 delete）
+    std::vector<std::unique_ptr<QStandardItem>> m_importedIedItems;
     QString m_importedSubstationDesc;
     QStringList m_importedManufacturers;
     QVector<IEDInfo> m_parsedIedData;

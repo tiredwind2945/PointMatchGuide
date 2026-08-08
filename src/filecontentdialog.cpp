@@ -84,13 +84,7 @@ FileContentDialog::FileContentDialog(FileContentMode mode, QWidget *parent)
 
 QString FileContentDialog::typeName(int type)
 {
-    switch (type) {
-    case 1: return "遥信";
-    case 2: return "遥测";
-    case 3: return "遥控";
-    case 4: return "遥调";
-    default: return QString("未知(%1)").arg(type);
-    }
+    return pointTypeName(type);
 }
 
 void FileContentDialog::setupTable(QTableWidget *table, const QStringList &headers)
@@ -292,11 +286,7 @@ void FileContentDialog::onFilterChanged()
 
 int FileContentDialog::typeIndex(const QString &typeNameText)
 {
-    if (typeNameText == "遥信") return 1;
-    if (typeNameText == "遥测") return 2;
-    if (typeNameText == "遥控") return 3;
-    if (typeNameText == "遥调") return 4;
-    return 0;
+    return pointTypeFromName(typeNameText);
 }
 
 // ================= 导出 =================

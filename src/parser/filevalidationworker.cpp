@@ -26,12 +26,15 @@ void FileValidationWorker::process()
 {
     ValidateResult result;
     ValidatorManager vm;
+    const int total = m_categories.size();
+    int done = 0;
 
     // SCD 校验（工程未打开 / 未解析出 IED 的明确错误由主线程前置判断，
     // 此处仅处理存在 IED 数据的正常校验）
     if (m_categories.contains("SCD") && !m_ieds.isEmpty()) {
         emit progressText("SCD 校验中...");
         vm.validateScd(m_ieds, result);
+        emit progress(++done, total);
     }
 
     // RCD 校验（解析失败必须给出明确错误，避免"选了 RCD 却没有任何结果"）
@@ -50,6 +53,7 @@ void FileValidationWorker::process()
                 "文件格式不正确或内容为空，请检查RCD文件后重试。",
                 QFileInfo(m_rcdFile).fileName());
         }
+        emit progress(++done, total);
     }
 
     // CIME 校验
@@ -65,12 +69,14 @@ void FileValidationWorker::process()
                 err.isEmpty() ? "文件格式不正确或内容为空，请检查CIME文件后重试。" : err,
                 QFileInfo(m_cimeFile).fileName());
         }
+        emit progress(++done, total);
     }
 
     // 主站点表校验
     if (m_categories.contains("PointTable")) {
         emit progressText("主站点表校验中...");
         vm.validatePointTable(m_excelFile, result);
+        emit progress(++done, total);
     }
 
     emit progressText("校验完成");

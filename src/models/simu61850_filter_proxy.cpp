@@ -1,5 +1,6 @@
 #include "simu61850_filter_proxy.h"
 #include "simu61850_model.h"
+#include "dbtypes.h"
 
 Simu61850FilterProxy::Simu61850FilterProxy(QObject *parent)
     : QSortFilterProxyModel(parent)
@@ -37,14 +38,11 @@ bool Simu61850FilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &so
     if (!model)
         return true;
 
-    // 类型筛选（1=遥信 2=遥测 3=遥控 4=遥调，0=全部）
-    if (m_pointType != 0) {
+    // 类型筛选（PointType::YX~YT 对应遥信/遥测/遥控/遥调，Unknown=全部）
+    if (m_pointType != PointType::Unknown) {
         QModelIndex typeIdx = model->index(sourceRow, Simu61850Model::ColType, sourceParent);
         QString typeStr = model->data(typeIdx, Qt::DisplayRole).toString();
-        if (m_pointType == 1 && typeStr != "遥信") return false;
-        if (m_pointType == 2 && typeStr != "遥测") return false;
-        if (m_pointType == 3 && typeStr != "遥控") return false;
-        if (m_pointType == 4 && typeStr != "遥调") return false;
+        if (pointTypeFromName(typeStr) != m_pointType) return false;
     }
 
     // IED 筛选

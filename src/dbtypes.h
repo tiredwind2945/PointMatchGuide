@@ -10,6 +10,49 @@
 // 供 DBManager 门面及各 Store 使用，避免循环包含。
 // ====================================================================
 
+// ====================================================================
+// 点类型常量与辅助（全工程统一来源，消除 1/2/3/4 魔法值）
+// ====================================================================
+namespace PointType {
+constexpr int Unknown = 0;  // 未知
+constexpr int YX      = 1;  // 遥信
+constexpr int YC      = 2;  // 遥测
+constexpr int YK      = 3;  // 遥控
+constexpr int YT      = 4;  // 遥调
+}
+
+/// 点类型编号 → 中文名（未知类型返回 "未知(N)"）
+inline QString pointTypeName(int type)
+{
+    switch (type) {
+    case PointType::YX: return QStringLiteral("遥信");
+    case PointType::YC: return QStringLiteral("遥测");
+    case PointType::YK: return QStringLiteral("遥控");
+    case PointType::YT: return QStringLiteral("遥调");
+    default: return QStringLiteral("未知(%1)").arg(type);
+    }
+}
+
+/// SCD FC 功能码 → 点类型（ST=遥信 MX=遥测 CO=遥控 SP=遥调）
+inline int pointTypeFromFc(const QString &fc)
+{
+    if (fc == QStringLiteral("ST")) return PointType::YX;
+    if (fc == QStringLiteral("MX")) return PointType::YC;
+    if (fc == QStringLiteral("CO")) return PointType::YK;
+    if (fc == QStringLiteral("SP")) return PointType::YT;
+    return PointType::Unknown;
+}
+
+/// 点类型中文名 → 点类型（未知返回 0）
+inline int pointTypeFromName(const QString &name)
+{
+    if (name == QStringLiteral("遥信")) return PointType::YX;
+    if (name == QStringLiteral("遥测")) return PointType::YC;
+    if (name == QStringLiteral("遥控")) return PointType::YK;
+    if (name == QStringLiteral("遥调")) return PointType::YT;
+    return PointType::Unknown;
+}
+
 struct UserInfo {
     int id = 0;
     QString username;
@@ -32,7 +75,7 @@ struct ScdPointRecord {
     int iedId = 0;
     QString name;
     QString description;
-    int pointType = 0;       // 0=未知 1=遥信 2=遥测 3=遥控 4=遥调
+    int pointType = 0;       // 取值见 PointType 常量（1遥信 2遥测 3遥控 4遥调）
     QString fc;
     QString ldInst;
     QString lnClass;
@@ -49,7 +92,7 @@ struct RcdPointRecord {
     int id = 0;
     int projectId = 0;
     int pointNo = 0;
-    int pointType = 0;       // 1=遥信 2=遥测
+    int pointType = 0;       // 取值见 PointType 常量（1遥信 2遥测）
     QString name;
     QString description;
     QString alias;
@@ -67,7 +110,7 @@ struct MasterPointRecord {
     int masterPointNo = 0;
     QString name;
     QString description;
-    int pointType = 0;       // 1=遥信 2=遥测
+    int pointType = 0;       // 取值见 PointType 常量（1遥信 2遥测）
     int ioa = 0;
     int asdu = 0;
     double ratio = 1.0;      // 二次变比（遥测换算用，如 160）
@@ -179,7 +222,7 @@ struct PointMappingRecord {
     int     rcdPointNo = 0;
     QString masterPointName;
     int     masterPointNo = 0;
-    int     masterPointType = 0;   // 1=遥信 2=遥测（用于类型筛选）
+    int     masterPointType = 0;   // 取值见 PointType 常量（用于类型筛选）
     int     masterIoa = 0;         // 主站 IOA（104 对点接收匹配用）
     double  masterRatio = 1.0;     // 主站遥测变比（对点换算用）
     QString rcdReference;          // RCD 引用（展示/校验用）

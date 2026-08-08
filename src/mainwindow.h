@@ -2,6 +2,7 @@
 
 #include <QWidget>
 #include <QMenu>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -81,7 +82,8 @@ private slots:
     void slot_openProjectManager();
 
 private:
-    Ui::MainWindow *ui;
+    // ui 由 unique_ptr 独占持有（~MainWindow 自动释放，无需手动 delete）
+    std::unique_ptr<Ui::MainWindow> ui;
     static MainWindow *mainwindow_pointer;
 
     // ---- 工程状态 ----
@@ -103,10 +105,12 @@ private:
     int m_current61850ChannelIndex = 0;
 
     // ---- 页面控制器 ----
-    ImportController *m_importCtrl = nullptr;
-    ValidationController *m_validationCtrl = nullptr;
-    NetworkConfigController *m_netConfigCtrl = nullptr;
-    ChannelConfigController *m_channelCtrl = nullptr;
+    // 以下四个控制器未挂 QObject 父对象，由 unique_ptr 独占持有（原先泄漏）
+    std::unique_ptr<ImportController> m_importCtrl;
+    std::unique_ptr<ValidationController> m_validationCtrl;
+    std::unique_ptr<NetworkConfigController> m_netConfigCtrl;
+    std::unique_ptr<ChannelConfigController> m_channelCtrl;
+    // 以下控制器均以 MainWindow 为 QObject 父对象，生命周期由 Qt 父子机制托管
     PointMatchEngine *m_ptmEngine = nullptr;
     PointMatchController *m_ptmCtrl = nullptr;
     BackendVerifyController *m_backendCtrl = nullptr;

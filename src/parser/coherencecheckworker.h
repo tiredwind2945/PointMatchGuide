@@ -41,6 +41,8 @@ public:
     explicit CoherenceCheckWorker(const QVector<CoherenceRow> &rows);
 
 signals:
+    /// 阶段文本（用于更新进度框标签）
+    void progressText(const QString &text);
     /// 进度反馈（done 为已处理行数）
     void progress(int done, int total);
     /// 校验结束，返回全部行结果
