@@ -3,6 +3,7 @@
 #include <QString>
 #include <QVector>
 #include <QVariantMap>
+#include <QMetaType>
 
 struct ValidateItem
 {
@@ -61,3 +62,6 @@ struct ValidateResult
         totalRuleCount = passCount = warningCount = errorCount = infoCount = 0;
     }
 };
+
+Q_DECLARE_METATYPE(ValidateItem)
+Q_DECLARE_METATYPE(ValidateResult)

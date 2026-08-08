@@ -39,11 +39,16 @@
 #include <QDebug>
 #include <QProgressDialog>
 #include <QCoreApplication>
+#include <QThread>
 
 ValidationController::ValidationController(Ui::MainWindow *ui, MainWindow *window)
     : ui(ui)
     , m_window(window)
 {
+    // 跨线程信号参数类型注册（工作线程回传校验结果）
+    qRegisterMetaType<ValidateResult>("ValidateResult");
+    qRegisterMetaType<CoherenceRowResult>("CoherenceRowResult");
+    qRegisterMetaType<QVector<CoherenceRowResult>>("QVector<CoherenceRowResult>");
 }
 static void setupColumnHideMenu(QTableWidget *table, const QStringList &headers)
 {
@@ -351,14 +356,30 @@ void ValidationController::applyCoherenceFilter()
 void ValidationController::runAllChecks(){
     m_validatedCategories.clear();
     m_lastValidateResult.clear();
-    // 触发文件校验页的校验（点 btn_vertify_file 的 click）
-    ui->btn_vertify_file->click();
-    // 触发一致性校验页的校验（点 btn_verify_coherence 的 click）
-    ui->btn_verify_coherence->click();
-    // 刷新校验总览页 UI（数据已由上述两个按钮的 slot 更新完毕）
-    updateOverviewUI();
+    // 异步执行两项校验，全部完成后弹出统计（见 onCheckCompleted）。
+    // 先预登记两项，避免任一项提前结束（含校验中途报错返回）时计数提前归零
+    m_showStatsAfter = true;
+    m_pendingChecks = 2;
+    runFileValidation();
+    runCoherenceCheck();
+}
 
-    // 统计弹窗
+void ValidationController::onCheckCompleted()
+{
+    // 非一键校验模式（直接点单页按钮）不参与统计弹窗
+    if (!m_showStatsAfter) return;
+    if (--m_pendingChecks > 0) return;
+
+    // 两项校验均已完成 → 刷新总览 + 统计弹窗
+    updateOverviewUI();
+    showAllChecksSummary();
+    m_showStatsAfter = false;
+    m_pendingChecks = 0;
+}
+
+void ValidationController::showAllChecksSummary()
+{
+    // 统计弹窗（数据已由两个校验线程的完成回调更新完毕）
     int fileErr = 0, fileWarn = 0;
     for (const auto &item : m_lastValidateResult.items) {
         if (item.level == "Error")   fileErr++;
@@ -488,6 +509,12 @@ void ValidationController::updateCoherenceStats()
 
 void ValidationController::runCoherenceCheck()
 {
+    // 已有校验线程在跑，跳过本次请求（一键校验模式下需同步计数）
+    if (m_coherenceRunning) {
+        onCheckCompleted();
+        return;
+    }
+
     // 清空状态列 (Col 8)
     int statusCol = 8;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
@@ -506,173 +533,117 @@ void ValidationController::runCoherenceCheck()
     if (ui->tbw_dataverify->rowCount() == 0) {
         updateCoherenceStats();
         QMessageBox::warning(m_window, "提示", "表格为空，请先在「数据导入」页导入文件。");
+        onCheckCompleted();
         return;
     }
-
-    // 电力词典已打入 Qt 资源（:/dict），随程序打包，不依赖运行目录
-    PowerDictManager::instance().loadFromResources();
-    PowerPointEnginePro::init();
-
-    int passCount = 0, failCount = 0, syntheticCount = 0, manualCount = 0;
-
-    // 大数据量校验进度反馈（点表上万行时名称匹配较耗时，避免界面无响应）
-    QProgressDialog progress(QStringLiteral("正在执行一致性校验..."), QString(),
-                             0, ui->tbw_dataverify->rowCount(), m_window);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(300);
-    progress.setValue(0);
-
     if (m_window->projectId() <= 0) {
         updateCoherenceStats();
         QMessageBox::warning(m_window, "错误", "工程未打开");
+        onCheckCompleted();
         return;
     }
 
+    // 从表格提取本次校验所需数据（主线程快速读取，耗时匹配交给工作线程）
+    QVector<CoherenceRow> rows;
+    rows.reserve(ui->tbw_dataverify->rowCount());
+    auto cellText = [&](int row, int col) -> QString {
+        auto *it = ui->tbw_dataverify->item(row, col);
+        return it ? it->text().trimmed() : QString();
+    };
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-        if (row % 50 == 0) {
-            progress.setValue(row);
-            QCoreApplication::processEvents();
-        }
-        // 列布局: 0=主站点号  1=主站点名称  2=类型  3=IOA  4=RCD点名
-        //          5=RCD Reference  6=SCD Reference  7=IED名称  8=校验结果
-        // 本页"人工确认"过的映射（manual_confirmed）直接判定为已确认，跳过自动规则；
-        // 与映射管理里的 MANUAL 状态解耦：人工修正过的映射仍走自动校验
+        CoherenceRow r;
+        r.rowIndex = row;
         auto *noItem = ui->tbw_dataverify->item(row, 0);
-        const bool manualConfirmed = noItem
-            && noItem->data(Qt::UserRole + 2).toInt() != 0;
-        if (manualConfirmed) {
-            auto *stItem = new QTableWidgetItem("✓ 人工确认");
-            stItem->setForeground(QColor(0, 90, 180));
-            stItem->setData(Qt::UserRole, "manual");
-            stItem->setData(Qt::UserRole + 1, "人工确认");
-            ui->tbw_dataverify->setItem(row, statusCol, stItem);
-            manualCount++;
-            continue;
-        }
-        auto cellText = [&](int col) -> QString {
-            auto *it = ui->tbw_dataverify->item(row, col);
-            return it ? it->text().trimmed() : QString();
-        };
-        auto typeName = [](int t) -> QString {
-            switch (t) {
-            case 1: return "遥信";
-            case 2: return "遥测";
-            case 3: return "遥控";
-            case 4: return "遥调";
-            default: return QString("未知(%1)").arg(t);
-            }
-        };
-
-        QString masterName = cellText(1);  // 主站点名称
-        const QString type = cellText(2);  // 类型（遥控/遥调为主站↔SCD 直连）
-        QString rcdName    = cellText(4);  // RCD点名
-        const QString rcdRef = cellText(5); // RCD Reference
-        QString scdRef     = cellText(6);  // SCD Reference
-
-        // 合成点判定：RCD 中的合并计算/虚装置点没有真实 SCD 实体，
-        // 单列提示、不计入通过率（DST/NULL 引用或"复合信号虚装置"描述）
-        const bool synthetic = (type == "遥信" || type == "遥测")
-            && (rcdRef.isEmpty() || rcdRef == "NULL" || rcdRef.startsWith("DST")
-                || rcdName.contains("复合信号虚装置") || rcdName.contains("合成"));
-
-        QStringList errors;
-        QStringList notes;   // 通过但附加说明（如引用归一化匹配）
-
-        // 1. 检查是否有主站关联
-        if (masterName.isEmpty()) {
-            errors << "无主站关联";
-        }
-        // 2. 检查是否有 SCD 关联
-        if (scdRef.isEmpty()) {
-            errors << "无SCD对应点";
-        }
-        // 3. 遥信/遥测要求 RCD 关联（遥控/遥调为直连映射，不要求 RCD）
-        if (type != "遥控" && type != "遥调" && rcdName.isEmpty()) {
-            errors << "无RCD对应点";
-        }
-        // 4. 是否有关联 IOA
-        if (cellText(3).isEmpty()) {
-            errors << "无对应IOA";
-        }
-
-        // 5. 类型一致性：主站定义类型 vs SCD 关联点类型
+        r.manualConfirmed = noItem && noItem->data(Qt::UserRole + 2).toInt() != 0;
+        r.masterName = cellText(row, 1);
+        r.type = cellText(row, 2);
+        r.ioa = cellText(row, 3);
+        r.rcdName = cellText(row, 4);
+        r.rcdRef = cellText(row, 5);
+        r.scdRef = cellText(row, 6);
         if (auto *typeItem = ui->tbw_dataverify->item(row, 2)) {
-            const int masterType = typeItem->data(Qt::UserRole).toInt();
-            const int scdType = typeItem->data(Qt::UserRole + 1).toInt();
-            if (masterType > 0 && scdType > 0 && masterType != scdType) {
-                errors << QString("类型不一致(主站=%1,SCD=%2)")
-                              .arg(typeName(masterType), typeName(scdType));
-            }
+            r.masterType = typeItem->data(Qt::UserRole).toInt();
+            r.scdType = typeItem->data(Qt::UserRole + 1).toInt();
         }
+        rows.append(r);
+    }
 
-        // 6. 引用关联强度：RCD Reference 与 SCD Reference 的匹配方式
-        // 注意：SCD 与 RCD 的 reference 结构天然不同（$ 展开/点号、粒度差异），
-        // 精确/归一化/前缀三种都算合法关联——只对"三种都不匹配"判失败。
-        if (!rcdRef.isEmpty() && !scdRef.isEmpty()) {
-            if (rcdRef == scdRef) {
-                // 精确匹配
-            } else if (RefMatcher::normalizeRcdRef(rcdRef) == scdRef) {
-                notes << "引用归一化匹配";
-            } else {
-                const QString prefix = RefMatcher::extractLikePrefix(rcdRef);
-                if (!prefix.isEmpty() && scdRef.startsWith(prefix))
-                    notes << "引用近似匹配";   // 结构不同构时的正常匹配，仅提示
-                else
-                    errors << "引用不匹配";
-            }
-        }
+    // 进度框（0~0 忙态）；名称匹配在工作线程执行，主线程事件循环保持空闲
+    auto *progress = new QProgressDialog(QStringLiteral("正在执行一致性校验..."), QString(), 0, 0, m_window);
+    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->show();
 
-        // 7. 主站名称与 RCD 名称相似度
-        // RCD 描述常带装置前缀（"装置名_NULL_信号名"），先剥离前缀再比，
-        // 否则前缀噪音会显著拉低相似度
-        QString rcdNameForMatch = rcdName;
-        const int nullPos = rcdNameForMatch.indexOf("_NULL_");
-        if (nullPos >= 0)
-            rcdNameForMatch = rcdNameForMatch.mid(nullPos + 6);
-        if (!masterName.isEmpty() && !rcdName.isEmpty()) {
-            double score = PowerPointEnginePro::match(masterName, rcdNameForMatch);
-            if (score < 0.2) {
-                errors << QString("名称不匹配(%1%)").arg(score * 100, 0, 'f', 0);
-            }
-        }
+    m_coherenceRunning = true;
 
-        // 结构化结果存 UserRole：pass / diff（名称不匹配）/ suspect（其他缺项），
-        // UserRole+1 存失败原因（| 分隔），供"失败构成"统计使用
-        if (synthetic) {
-            auto *stItem = new QTableWidgetItem("◌ 合成点（无SCD实体）");
-            stItem->setForeground(Qt::gray);
-            stItem->setData(Qt::UserRole, "synthetic");
-            stItem->setData(Qt::UserRole + 1, "合成点");
-            ui->tbw_dataverify->setItem(row, statusCol, stItem);
-            syntheticCount++;
+    QThread *thread = new QThread(this);
+    auto *worker = new CoherenceCheckWorker(rows);
+    worker->moveToThread(thread);
+
+    connect(thread, &QThread::started, worker, &CoherenceCheckWorker::process);
+    connect(worker, &CoherenceCheckWorker::progress, progress,
+            [progress](int done, int total) {
+        if (total > 0) progress->setMaximum(total);
+        progress->setValue(done);
+    });
+    connect(worker, &CoherenceCheckWorker::finished, this,
+            [this, progress, thread](const QVector<CoherenceRowResult> &results) {
+        onCoherenceFinished(results, progress, thread);
+    });
+
+    // 自动释放
+    connect(worker, &CoherenceCheckWorker::finished, worker, &QObject::deleteLater);
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+
+    thread->start();
+}
+
+void ValidationController::onCoherenceFinished(
+    const QVector<CoherenceRowResult> &results, QProgressDialog *progress, QThread *thread)
+{
+    m_coherenceRunning = false;
+    progress->close();
+    thread->quit();
+
+    const int statusCol = 8;
+    int passCount = 0, failCount = 0, syntheticCount = 0, manualCount = 0;
+
+    for (const auto &res : results) {
+        const int row = res.rowIndex;
+        if (row < 0 || row >= ui->tbw_dataverify->rowCount())
             continue;
-        }
-        if (errors.isEmpty()) {
-            auto *stItem = new QTableWidgetItem(
-                notes.isEmpty() ? "√ 匹配" : "√ 匹配（" + notes.join("；") + "）");
+
+        // 状态列写回（颜色/角色/结构化原因与旧同步实现一致）
+        auto *stItem = new QTableWidgetItem(res.statusText);
+        if (res.role == "manual") {
+            stItem->setForeground(QColor(0, 90, 180));
+            manualCount++;
+        } else if (res.role == "synthetic") {
+            stItem->setForeground(Qt::gray);
+            syntheticCount++;
+        } else if (res.role == "pass") {
             stItem->setForeground(Qt::darkGreen);
-            stItem->setData(Qt::UserRole, "pass");
-            stItem->setData(Qt::UserRole + 1, QString());
-            ui->tbw_dataverify->setItem(row, statusCol, stItem);
             passCount++;
         } else {
-            auto *stItem = new QTableWidgetItem("× " + errors.join("; "));
             stItem->setForeground(Qt::red);
-            stItem->setData(Qt::UserRole,
-                errors.contains("名称不匹配") ? "diff" : "suspect");
-            stItem->setData(Qt::UserRole + 1, errors.join("|"));
-            ui->tbw_dataverify->setItem(row, statusCol, stItem);
-            // 失败行整行浅红背景（普通样式，不做闪烁动画）
+            failCount++;
+        }
+        stItem->setData(Qt::UserRole, res.role);
+        stItem->setData(Qt::UserRole + 1, res.reason);
+        ui->tbw_dataverify->setItem(row, statusCol, stItem);
+
+        // 失败行整行浅红背景（普通样式，不做闪烁动画）
+        if (res.failBackground) {
             const QColor rowRed(255, 218, 218);
             for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
                 if (auto *it = ui->tbw_dataverify->item(row, col))
                     it->setBackground(rowRed);
             }
-            failCount++;
         }
     }
 
-    progress.setValue(ui->tbw_dataverify->rowCount());
     resizeTableColumnsToContents(ui->tbw_dataverify);
     updateCoherenceStats();
     // 一致性校验结果入库（供总览追溯最近校验时间）
@@ -694,6 +665,8 @@ void ValidationController::runCoherenceCheck()
     }
     // 同步刷新总览页（一致性校验结果可能已变化）
     updateOverviewUI();
+
+    onCheckCompleted();
 }
 
 // ================= 一致性校验：人工确认已匹配 =================
@@ -1019,6 +992,12 @@ void ValidationController::onFileTypeChanged()
 
 void ValidationController::runFileValidation()
 {
+    // 已有校验线程在跑，跳过本次请求（一键校验模式下需同步计数）
+    if (m_fileValidationRunning) {
+        onCheckCompleted();
+        return;
+    }
+
     // 获取选中的文件类型（先于 onFileTypeChanged 保存用户勾选状态）
     bool checkedSCD   = ui->chk_fv_scd->isChecked();
     bool checkedRCD   = ui->chk_fv_rcd->isChecked();
@@ -1054,6 +1033,7 @@ void ValidationController::runFileValidation()
             if (t.filePath.isEmpty() || !QFile::exists(t.filePath)) {
                 QMessageBox::warning(m_window, "提示",
                     QString("文件 \"%1\" 未导入或不存在").arg(t.category));
+                onCheckCompleted();
                 return;
             }
             selectedCategories.append(t.category);
@@ -1061,6 +1041,7 @@ void ValidationController::runFileValidation()
     }
     if (selectedCategories.isEmpty()) {
         QMessageBox::information(m_window, "提示", "请至少选择一个文件类型");
+        onCheckCompleted();
         return;
     }
 
@@ -1070,9 +1051,9 @@ void ValidationController::runFileValidation()
             m_lastValidateResult.items.removeAt(i);
     }
 
-    ValidatorManager vm;
-
-    // SCD 校验（工程未打开或未解析出 IED 时给出明确错误，避免"假通过"）
+    // SCD 前置判断（工程未打开 / 未解析出 IED）在主线程完成，
+    // 避免把 DB 操作带进工作线程；其余重活（解析 + 校核）交给 FileValidationWorker
+    QVector<IEDInfo> iedList;
     if (selectedCategories.contains("SCD")) {
         if (!DBManager::instance().isProjectOpen()) {
             m_lastValidateResult.addError(
@@ -1080,57 +1061,60 @@ void ValidationController::runFileValidation()
                 "SCD 校验需要先打开工程并导入 SCD 文件。",
                 QFileInfo(m_window->scdFile()).fileName());
         } else {
-            QVector<IEDInfo> iedList = loadIedList();
+            iedList = loadIedList();
             if (iedList.isEmpty()) {
                 m_lastValidateResult.addError(
                     "SCD", "SCD901", "SCD 未解析出 IED",
                     "数据库中没有 SCD 解析结果，请先在「数据导入」页导入并解析 SCD 文件。",
                     QFileInfo(m_window->scdFile()).fileName());
-            } else {
-                vm.validateScd(iedList, m_lastValidateResult);
             }
         }
     }
 
-    // RCD 校验
-    if (selectedCategories.contains("RCD")) {
-        RcdParser rcdParser;
-        if (rcdParser.parse(m_window->rcdFile())) {
-            vm.validateRcd(rcdParser, m_lastValidateResult);
+    // 进度框（0~0 忙态，无百分比）；工作线程解析 + 校验，主线程事件循环保持空闲
+    auto *progress = new QProgressDialog(QStringLiteral("正在校验文件..."), QString(), 0, 0, m_window);
+    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->show();
 
-            // 如果同时选了 SCD，还做一致性校核
-            if (selectedCategories.contains("SCD") && DBManager::instance().isProjectOpen()) {
-                QVector<IEDInfo> iedList = loadIedList();
-                if (!iedList.isEmpty())
-                    vm.validateMapping(iedList, rcdParser, m_lastValidateResult);
-            }
-        } else {
-            // 解析失败必须给出明确错误，避免"选了 RCD 却没有任何结果"
-            m_lastValidateResult.addError(
-                "RCD", "RCD000", "RCD文件解析失败",
-                "文件格式不正确或内容为空，请检查RCD文件后重试。",
-                QFileInfo(m_window->rcdFile()).fileName());
-        }
-    }
+    m_fileValidationRunning = true;
 
-    // CIME 校验
-    if (selectedCategories.contains("CIME")) {
-        CIMEParser cimeParser;
-        QString err;
-        if (cimeParser.parseFile(m_window->cimeFile(), &err)) {
-            vm.validateCime(cimeParser, m_lastValidateResult);
-        } else {
-            m_lastValidateResult.addError(
-                "CIME", "CIME000", "CIME文件解析失败",
-                err.isEmpty() ? "文件格式不正确或内容为空，请检查CIME文件后重试。" : err,
-                QFileInfo(m_window->cimeFile()).fileName());
-        }
-    }
+    QThread *thread = new QThread(this);
+    auto *worker = new FileValidationWorker(selectedCategories,
+                                            m_window->scdFile(),
+                                            m_window->rcdFile(),
+                                            m_window->cimeFile(),
+                                            m_window->excelFile(),
+                                            iedList);
+    worker->moveToThread(thread);
 
-    // 主站点表校验
-    if (selectedCategories.contains("PointTable")) {
-        vm.validatePointTable(m_window->excelFile(), m_lastValidateResult);
-    }
+    connect(thread, &QThread::started, worker, &FileValidationWorker::process);
+    connect(worker, &FileValidationWorker::progressText, progress, &QProgressDialog::setLabelText);
+    connect(worker, &FileValidationWorker::finished, this,
+            [this, progress, thread, selectedCategories](const ValidateResult &result) {
+        onFileValidationFinished(result, selectedCategories, progress, thread);
+    });
+
+    // 自动释放
+    connect(worker, &FileValidationWorker::finished, worker, &QObject::deleteLater);
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+
+    thread->start();
+}
+
+void ValidationController::onFileValidationFinished(
+    const ValidateResult &result, const QStringList &selectedCategories,
+    QProgressDialog *progress, QThread *thread)
+{
+    m_fileValidationRunning = false;
+    progress->close();
+    thread->quit();
+
+    // 合并工作线程结果到缓存
+    for (const auto &item : result.items)
+        m_lastValidateResult.addItem(item);
 
     // 记录已校验的分类
     for (const auto &cat : selectedCategories)
@@ -1175,6 +1159,8 @@ void ValidationController::runFileValidation()
     applyFilter();
     // 同步刷新总览页（文件校验结果可能已变化）
     updateOverviewUI();
+
+    onCheckCompleted();
 }
 
 void ValidationController::applyFilter()

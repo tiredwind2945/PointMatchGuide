@@ -137,6 +137,14 @@ set(PARSER_FILES
     parser/scdworker.h
     parser/excelimportworker.h
     parser/excelimportworker.cpp
+    parser/rcdimportworker.h
+    parser/rcdimportworker.cpp
+    parser/scdwriteworker.h
+    parser/scdwriteworker.cpp
+    parser/filevalidationworker.h
+    parser/filevalidationworker.cpp
+    parser/coherencecheckworker.h
+    parser/coherencecheckworker.cpp
     parser/scdparser.cpp
     parser/CommunicationParser.cpp
     parser/cimeparser.cpp

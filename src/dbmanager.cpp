@@ -65,6 +65,9 @@ void DBManager::closeConfig()
         m_configDb.close();
         m_configOpen = false;
     }
+    // 移除连接名，避免下次 addDatabase 冲突（与 closeProject 保持一致）
+    if (QSqlDatabase::connectionNames().contains("config_conn"))
+        QSqlDatabase::removeDatabase("config_conn");
 }
 
 bool DBManager::login(const QString &username, const QString &password, UserInfo *out)

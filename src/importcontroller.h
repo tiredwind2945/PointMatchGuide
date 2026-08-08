@@ -50,9 +50,19 @@ private:
                              const QString &filePath,
                              QProgressDialog *progress, QThread *thread);
 
-    /// RCD 导入主流程（解析 + 写库 + 重建映射，带进度框；运行于 UI 线程但分阶段刷新界面）
-    /// @return true 表示解析并入库成功
-    bool runRcdImport(const QString &copiedFile);
+    /// RCD 导入（异步，工作线程中执行解析 + 写库 + 重建映射，参照 Excel 导入模式）
+    void startRcdImport(const QString &copiedFile);
+
+    /// RCD 导入线程结束后的收尾：关闭进度框、更新标签、提示结果
+    void onRcdImportFinished(bool ok, const QString &err, int saved,
+                             QProgressDialog *progress, QThread *thread);
+
+    /// SCD 解析后选中的 IED 数据写库（异步，工作线程中执行写库 + 重建映射）
+    void startScdWriteBack(const QVector<IEDInfo> &selectedIeds);
+
+    /// SCD 写库线程结束后的收尾：关闭进度框、退出线程、通知主窗口刷新
+    void onScdWriteFinished(bool ok, const QString &err, int saved,
+                            QProgressDialog *progress, QThread *thread);
 
     /// 主站点表导入（异步，工作线程中执行解析 + 写库 + 重建映射，参照 SCD 导入模式）
     void startExcelImport(const QString &copiedFile);
@@ -75,4 +85,6 @@ private:
     bool m_excelImportInProgress = false;
     /// 最近一次主站点表导入路径（导入结束后据此更新标签）
     QString m_excelImportLastFile;
+    /// 最近一次 RCD 导入路径（导入结束后据此更新标签）
+    QString m_rcdImportLastFile;
 };

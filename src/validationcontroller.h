@@ -4,16 +4,21 @@
 #include <QMap>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <QPoint>
 #include "validate/validate_types.h"
 #include "parser/scdparser.h"
+#include "parser/filevalidationworker.h"
+#include "parser/coherencecheckworker.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
 class MainWindow;
+class QProgressDialog;
+class QThread;
 
 /// 静态校验控制器（页面2）
 ///
@@ -55,6 +60,21 @@ private:
     /// 一致性校验（原 slot_verifyCoherence）
     void runCoherenceCheck();
 
+    /// 文件校验工作线程结束（合并结果 + 刷新统计 + 保存记录）
+    void onFileValidationFinished(const ValidateResult &result,
+                                  const QStringList &categories,
+                                  QProgressDialog *progress, QThread *thread);
+
+    /// 一致性校验工作线程结束（写回表格 + 刷新统计 + 保存记录）
+    void onCoherenceFinished(const QVector<CoherenceRowResult> &results,
+                             QProgressDialog *progress, QThread *thread);
+
+    /// 一键校验等待队列：任一校验完成时调用，全部完成后弹出统计
+    void onCheckCompleted();
+
+    /// 一键校验统计弹窗（两项校验均完成后触发）
+    void showAllChecksSummary();
+
     /// 按类型/关键字筛选校验结果表格
     void applyFilter();
 
@@ -82,4 +102,10 @@ private:
     int m_coherenceFailCount = 0;
     int m_coherenceSuspectCount = 0;
     int m_coherenceDiffCount = 0;
+
+    // ---- 工作线程状态 ----
+    bool m_fileValidationRunning = false;  // 文件校验线程是否在运行
+    bool m_coherenceRunning = false;       // 一致性校验线程是否在运行
+    int m_pendingChecks = 0;               // 一键校验等待完成数
+    bool m_showStatsAfter = false;         // 一键校验完成后是否弹统计
 };

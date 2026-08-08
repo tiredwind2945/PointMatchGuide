@@ -12,6 +12,8 @@
 #include "cimeparser.h"
 #include "scdworker.h"
 #include "parser/excelimportworker.h"
+#include "parser/rcdimportworker.h"
+#include "parser/scdwriteworker.h"
 
 #include <QMessageBox>
 #include <QFileDialog>
@@ -275,8 +277,7 @@ void ImportController::init()
         }
         m_window->setRcdFile(copiedFile);
 
-        // 解析 RCD 文件，写入 rcd_point 表（带进度框，避免界面卡顿）
-        bool importOk = true;
+        // 解析 RCD 文件，写入 rcd_point 表（异步工作线程，避免界面卡顿）
         if (!m_window->projectDir().isEmpty()) {
             if (m_window->projectId() <= 0) {
                 QSettings info(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
@@ -284,11 +285,14 @@ void ImportController::init()
                     info.value("Info/name").toString(),
                     info.value("Info/stationName").toString()));
             }
-            importOk = runRcdImport(copiedFile);
+            // 标签在导入结束后由 onRcdImportFinished 按结果更新
+            m_rcdImportLastFile = copiedFile;
+            startRcdImport(copiedFile);
+        } else {
+            ui->lbl_isimport_rcd->setText("未导入RCD文件");
+            ui->lbl_isimport_rcd->setToolTip("");
         }
 
-        ui->lbl_isimport_rcd->setText(importOk ? "当前已导入" : "未导入RCD文件");
-        ui->lbl_isimport_rcd->setToolTip(importOk ? copiedFile : "");
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
@@ -469,10 +473,9 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         m_importedIedItems.clear();
     }
 
-    // 将选中的 IED 及点位写入数据库（无 projectId，因为每个 DB 属于单一工程）
+    // 将选中的 IED 及点位写入数据库（异步工作线程，避免大 SCD 写库阻塞界面）
     if (!selectedIedNames.isEmpty()) {
-        qDebug() << "=== DB write: selectedIedNames.size=" << selectedIedNames.size()
-                 << "m_parsedIedData.size=" << m_parsedIedData.size();
+        qDebug() << "=== DB write: selectedIedNames.size=" << selectedIedNames.size();
 
         // 确保 project ID 已初始化
         if (m_window->projectId() <= 0 && !m_window->projectDir().isEmpty()) {
@@ -488,104 +491,27 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
             return;
         }
 
-        progress->setLabelText(QString("正在写入 IED 数据（共 %1 个 IED）...")
-                               .arg(selectedIedNames.size()));
-        progress->setMaximum(selectedIedNames.size());
-        progress->setValue(0);
-        QApplication::processEvents();
-
-        int iedIndex = 0;
-        int savedCount = 0;
-
-        // 批量写入，用显式事务加速
-        QSqlDatabase::database("project_conn").transaction();
-
+        // 从解析结果中收集选中的 IED 完整数据（含点位），交给写库线程
+        QVector<IEDInfo> selectedIeds;
         for (const IEDInfo &ied : qAsConst(m_parsedIedData)) {
-            if (!selectedIedNames.contains(ied.name))
-                continue;
-
-            progress->setLabelText(QString("正在写入 %1 ...").arg(ied.name));
-            progress->setValue(++iedIndex);
-            QApplication::processEvents();
-
-            QString apName, apIp, apSubnet, apGateway, apIpB, apSubnetB, apGatewayB;
-            if (!ied.accessPoints.isEmpty()) {
-                const AccessPointInfo &ap = ied.accessPoints.first();
-                apName     = ap.name;
-                apIp       = ap.ip;
-                apSubnet   = ap.subnet;
-                apGateway  = ap.gateway;
-                apIpB      = ap.ipB;
-                apSubnetB  = ap.subnetB;
-                apGatewayB = ap.gatewayB;
-            }
-
-            int iedId = DBManager::instance().saveIED(
-                ied.name, ied.manufacturer,
-                ied.desc, apName, apIp,
-                apSubnet, apGateway, apIpB, apSubnetB, apGatewayB);
-            if (iedId < 0) {
-                qWarning() << "Failed to save IED:" << ied.name;
-                continue;
-            }
-
-            for (const Point &pt : ied.points) {
-                int pointType = 0;
-                if (pt.fc == "ST")       pointType = 1;
-                else if (pt.fc == "MX")  pointType = 2;
-                else if (pt.fc == "CO")  pointType = 3;
-                else if (pt.fc == "SP")  pointType = 4;
-
-                DBManager::instance().saveScdPoint(
-                    m_window->projectId(), iedId,
-                    pt.doName, pt.desc, pointType, pt.fc,
-                    pt.ldInst, pt.lnClass, pt.lnInst,
-                    pt.doName, pt.daName, pt.reference,
-                    ied.name);
-            }
-            qDebug() << "Saved IED:" << ied.name
-                     << "points:" << ied.points.size();
-            savedCount++;
+            if (selectedIedNames.contains(ied.name))
+                selectedIeds.append(ied);
         }
-
-        QSqlDatabase::database("project_conn").commit();
-
-        qDebug() << "=== DB write finished: savedCount=" << savedCount;
         m_parsedIedData.clear();
+
+        // 解析线程已结束，退出并释放；写库 + 重建映射另起工作线程执行
+        progress->close();
+        thread->quit();
+        startScdWriteBack(selectedIeds);
+        return;
     }
 
-    // 重建点映射：重导 SCD 时 clearAllProjectData 已清空 point_mapping，
-    // 必须在会话内立即重建，否则 104 点表 IED 列与映射表为空直到重开工程
-    if (!selectedIedNames.isEmpty() && m_window->projectId() > 0) {
-        const auto scdPoints  = DBManager::instance().loadAllScdPoints();
-        const auto rcdPoints  = DBManager::instance().loadAllRcdPoints();
-        const auto masterAll  = DBManager::instance().loadAllMasterPoints();
-
-        if (!rcdPoints.isEmpty())
-            DBManager::instance().buildRcdToScdMapping(m_window->projectId(), scdPoints, rcdPoints);
-
-        QVector<MasterPointRecord> projectMaster;
-        for (const auto &mp : masterAll) {
-            if (mp.projectId == m_window->projectId())
-                projectMaster.append(mp);
-        }
-        if (!projectMaster.isEmpty() && !rcdPoints.isEmpty())
-            DBManager::instance().buildMasterToRcdMapping(m_window->projectId(), projectMaster, rcdPoints);
-
-        qDebug() << "=== SCD import: point mappings rebuilt";
-    }
-
-    progress->setLabelText("更新界面...");
-    QApplication::processEvents();
-
-    qDebug() << "=== onScdImportFinished: selectedIeds=" << selectedIedNames.size()
-             << "parsedIeds=" << m_parsedIedData.size();
-
+    // 未选择任何 IED：不写库，直接完成导入流程
+    m_parsedIedData.clear();
     progress->close();
     thread->quit();
 
-    // 通知主窗口刷新 61850 模拟点表与第三页 61850 通道配置
-    qCInfo(logImport, "SCD导入完成 IED=%d", m_parsedIedData.size());
+    qCInfo(logImport, "SCD导入完成 未选择IED");
     emit scdImportFinished(true);
     emit dataImported();
     qDebug() << "=== SCD import finished, ok:" << ok;
@@ -605,131 +531,146 @@ void ImportController::cleanupScdImport()
 }
 
 // ====================================================================
-// RCD / 主站点表导入（带进度框，分阶段刷新界面，避免导入期间整个工具卡顿）
+// SCD 写库 / 重建映射（异步工作线程，参照 Excel 导入模式）
 // ====================================================================
 
-bool ImportController::runRcdImport(const QString &copiedFile)
+void ImportController::startScdWriteBack(const QVector<IEDInfo> &selectedIeds)
+{
+    const int projectId = m_window->projectId();
+    const QString projectDir = m_window->projectDir();
+    if (projectId <= 0 || projectDir.isEmpty()) {
+        QMessageBox::warning(m_window, "SCD导入", "工程未打开或工程 ID 无效，无法写库。");
+        emit scdImportFinished(false);
+        return;
+    }
+
+    // 进度框（0~0 忙态，无百分比）；主线程事件循环保持空闲，由工作线程写库
+    auto *progress = new QProgressDialog(QStringLiteral("正在写入 IED 数据..."), QString(), 0, 0, m_window);
+    // 写库期间完全模态：禁止操作主窗口其他部分，进度框不可关闭
+    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->show();
+
+    // 写库 + 重建映射在工作线程执行（参照 ExcelImportWorker 模式）
+    QThread *thread = new QThread(this);
+    auto *worker = new ScdWriteWorker(projectDir, projectId, selectedIeds);
+    worker->moveToThread(thread);
+
+    connect(thread, &QThread::started, worker, &ScdWriteWorker::process);
+    connect(worker, &ScdWriteWorker::progressText, progress, &QProgressDialog::setLabelText);
+    connect(worker, &ScdWriteWorker::progress, progress, [progress](int done, int total) {
+        if (total > 0) progress->setMaximum(total);
+        progress->setValue(done);
+    });
+    connect(worker, &ScdWriteWorker::finished, this,
+            [this, progress, thread](bool ok, const QString &err, int saved) {
+        onScdWriteFinished(ok, err, saved, progress, thread);
+    });
+
+    // 自动释放
+    connect(worker, &ScdWriteWorker::finished, worker, &QObject::deleteLater);
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+
+    thread->start();
+}
+
+void ImportController::onScdWriteFinished(bool ok, const QString &err, int saved,
+                                          QProgressDialog *progress, QThread *thread)
+{
+    progress->close();
+    thread->quit();
+
+    if (!ok) {
+        QMessageBox::warning(m_window, "SCD导入",
+            err.isEmpty() ? "SCD 数据写库失败。" : err);
+        emit scdImportFinished(false);
+        return;
+    }
+
+    // 通知主窗口刷新 61850 模拟点表与第三页 61850 通道配置
+    qCInfo(logImport, "SCD导入完成 写库IED=%d", saved);
+    emit scdImportFinished(true);
+    emit dataImported();
+}
+
+// ====================================================================
+// RCD / 主站点表导入（异步工作线程，参照 Excel 导入模式）
+// ====================================================================
+
+void ImportController::startRcdImport(const QString &copiedFile)
 {
     if (m_rcdImportInProgress)
-        return false;
+        return;
     m_rcdImportInProgress = true;
 
     const int projectId = m_window->projectId();
-    if (projectId <= 0) {
+    const QString projectDir = m_window->projectDir();
+    if (projectId <= 0 || projectDir.isEmpty()) {
         m_rcdImportInProgress = false;
+        m_rcdImportLastFile.clear();
+        ui->lbl_isimport_rcd->setText("未导入RCD文件");
+        ui->lbl_isimport_rcd->setToolTip("");
         QMessageBox::warning(m_window, "RCD导入", "工程未打开或工程 ID 无效，无法导入。");
-        return false;
+        return;
     }
 
-    // 进度框（无取消按钮；主窗口被模态遮挡，事件循环由 processEvents 手动刷新）
-    QProgressDialog progress("正在解析 RCD 文件...", QString(), 0, 0, m_window);
+    // 进度框（0~0 忙态，无百分比）；主线程事件循环保持空闲，由工作线程解析/写库
+    auto *progress = new QProgressDialog(QStringLiteral("正在解析 RCD 文件..."), QString(), 0, 0, m_window);
     // 解析/写库期间完全模态：禁止操作主窗口其他部分，进度框不可关闭
-    progress.setWindowFlags(progress.windowFlags() & ~Qt::WindowCloseButtonHint);
-    progress.setWindowModality(Qt::ApplicationModal);
-    progress.setCancelButton(nullptr);
-    progress.setMinimumDuration(0);
-    progress.show();
-    QApplication::processEvents();
+    progress->setWindowFlags(progress->windowFlags() & ~Qt::WindowCloseButtonHint);
+    progress->setWindowModality(Qt::ApplicationModal);
+    progress->setCancelButton(nullptr);
+    progress->setMinimumDuration(0);
+    progress->show();
 
-    auto &db = DBManager::instance();
+    // 解析 + 写库 + 重建映射在工作线程执行（参照 ExcelImportWorker 模式）
+    QThread *thread = new QThread(this);
+    auto *worker = new RcdImportWorker(projectDir, projectId, copiedFile);
+    worker->moveToThread(thread);
 
-    // 1. 解析
-    RcdParser rcdParser;
-    if (!rcdParser.parse(copiedFile)) {
-        progress.close();
-        m_rcdImportInProgress = false;
-        QMessageBox::warning(m_window, "RCD导入",
-            "RCD 文件解析失败，数据未入库。\n可到「静态校验」页查看详细错误。");
-        return false;
-    }
+    connect(thread, &QThread::started, worker, &RcdImportWorker::process);
+    connect(worker, &RcdImportWorker::progressText, progress, &QProgressDialog::setLabelText);
+    connect(worker, &RcdImportWorker::progress, progress, [progress](int done, int total) {
+        if (total > 0) progress->setMaximum(total);
+        progress->setValue(done);
+    });
+    connect(worker, &RcdImportWorker::finished, this,
+            [this, progress, thread](bool ok, const QString &err, int saved) {
+        onRcdImportFinished(ok, err, saved, progress, thread);
+    });
 
-    // 2. 写库：清空旧数据 + 批量插入（显式事务，避免逐条提交导致卡顿）
-    const int totalPoints = rcdParser.yxList().size() + rcdParser.ycList().size();
-    progress.setMaximum(qMax(totalPoints, 1));
-    progress.setValue(0);
-    progress.setLabelText(QString("正在保存 RCD 点表（共 %1 点）...").arg(totalPoints));
-    QApplication::processEvents();
+    // 自动释放
+    connect(worker, &RcdImportWorker::finished, worker, &QObject::deleteLater);
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
 
-    int saved = 0;
-    const auto tick = [&]() {
-        if ((++saved % 200) == 0 || saved == totalPoints) {
-            progress.setValue(saved);
-            QApplication::processEvents();
-        }
-    };
+    thread->start();
+}
 
-    QSqlDatabase::database("project_conn").transaction();
-    db.deletePointMappings(projectId);
-    db.deleteRcdPoints(projectId);
-    for (const YXInfo &yx : rcdParser.yxList()) {
-        db.saveRcdPoint(projectId, yx.yxNo, 1, yx.des, yx.des, yx.alias,
-                        yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv);
-        tick();
-    }
-    for (const YCInfo &yc : rcdParser.ycList()) {
-        db.saveRcdPoint(projectId, yc.ycNo, 2, yc.des, yc.des, yc.alias,
-                        yc.reference, 0, yc.timeTag, yc.priv);
-        tick();
-    }
-    QSqlDatabase::database("project_conn").commit();
-
-    // 3. 重建映射（带进度回调，名称匹配等重活也能刷新界面）
-    const auto progressCb = [&](int done, int total) {
-        if (total <= 0) return;
-        progress.setValue(done);
-        if ((done % 200) == 0 || done == total)
-            QApplication::processEvents();
-    };
-
-    const auto scdPoints = db.loadAllScdPoints();
-    const auto rcdSaved  = db.loadAllRcdPoints();
-    int mapped = 0;
-    if (!rcdSaved.isEmpty() && !scdPoints.isEmpty()) {
-        progress.setLabelText("正在重建 RCD→SCD 映射...");
-        progress.setMaximum(rcdSaved.size());
-        progress.setValue(0);
-        QApplication::processEvents();
-        QSqlDatabase::database("project_conn").transaction();
-        mapped = db.buildRcdToScdMapping(projectId, scdPoints, rcdSaved, progressCb);
-        QSqlDatabase::database("project_conn").commit();
-    }
-
-    // 重建 Master→RCD：deletePointMappings 已清掉 Excel 导入建立的映射，
-    // 必须在会话内立即重建，否则主站↔RCD 关联丢失直到重开工程
-    const auto masterAll = db.loadAllMasterPoints();
-    QVector<MasterPointRecord> projectMaster;
-    for (const auto &mp : masterAll)
-        if (mp.projectId == projectId)
-            projectMaster.append(mp);
-    if (!projectMaster.isEmpty() && !rcdSaved.isEmpty()) {
-        progress.setLabelText("正在重建 主站→RCD 映射...");
-        progress.setMaximum(projectMaster.size());
-        progress.setValue(0);
-        QApplication::processEvents();
-        QSqlDatabase::database("project_conn").transaction();
-        db.buildMasterToRcdMapping(projectId, projectMaster, rcdSaved, progressCb);
-        QSqlDatabase::database("project_conn").commit();
-    }
-
-    // 遥控/遥调直连映射：deletePointMappings 同样清掉了主站↔SCD 遥控点映射，须一并重建
-    const auto scdAll = db.loadAllScdPoints();
-    if (!projectMaster.isEmpty() && !scdAll.isEmpty()) {
-        progress.setLabelText("正在匹配遥控/遥调点（名称相似度）...");
-        progress.setMaximum(projectMaster.size());
-        progress.setValue(0);
-        QApplication::processEvents();
-        QSqlDatabase::database("project_conn").transaction();
-        db.buildControlMappings(projectId, projectMaster, scdAll, progressCb);
-        QSqlDatabase::database("project_conn").commit();
-    }
-
-    qDebug() << "RCD import done: saved=" << saved << "mapped=" << mapped;
-    progress.close();
+void ImportController::onRcdImportFinished(bool ok, const QString &err, int saved,
+                                           QProgressDialog *progress, QThread *thread)
+{
     m_rcdImportInProgress = false;
+    progress->close();
+    thread->quit();
 
-    QMessageBox::information(m_window, "提示", "RCD文件导入成功！");
+    if (!ok) {
+        m_rcdImportLastFile.clear();
+        ui->lbl_isimport_rcd->setText("未导入RCD文件");
+        ui->lbl_isimport_rcd->setToolTip("");
+        QMessageBox::warning(m_window, "RCD导入",
+            err.isEmpty() ? "RCD 导入失败。" : err);
+        return;
+    }
+
+    // 导入成功：更新标签，通知主窗口刷新
+    ui->lbl_isimport_rcd->setText("当前已导入");
+    ui->lbl_isimport_rcd->setToolTip(m_rcdImportLastFile);
+
+    qCInfo(logImport, "RCD导入完成 saved=%d", saved);
     emit dataImported();
-    return true;
+    QMessageBox::information(m_window, "提示", "RCD文件导入成功！");
 }
 
 void ImportController::startExcelImport(const QString &copiedFile)
