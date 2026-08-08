@@ -218,6 +218,7 @@ set(UI_FILES
     app/mainwindow.ui
     ui/dialogs/projectmanagerdialog.ui
     ui/dialogs/filediffdialog.ui
+    ui/dialogs/filecontentdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc

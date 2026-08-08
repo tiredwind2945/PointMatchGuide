@@ -3,12 +3,10 @@
 #include <QDialog>
 #include <QVector>
 #include <QVariantMap>
+#include <memory>
 
-class QTableWidget;
-class QLabel;
-class QComboBox;
-class QLineEdit;
-class QSplitter;
+#include "ui_filecontentdialog.h"
+
 // 注意：这些类型在 dbtypes.h 中以 struct 定义，前向声明必须用 struct，
 // 否则 MSVC 会按 class 编名导致跨 TU 链接失败（GCC/Clang 不区分）
 struct ScdPointRecord;
@@ -48,12 +46,9 @@ private:
     static void setupTable(QTableWidget *table, const QStringList &headers);
 
     FileContentMode m_mode;
-    QSplitter *m_splitter = nullptr;   // 仅 SCD 模式使用
-    QTableWidget *m_iedTable = nullptr;
-    QTableWidget *m_table = nullptr;
-    QLabel *m_summary = nullptr;
-    QComboBox *m_typeFilter = nullptr;
-    QLineEdit *m_search = nullptr;
+
+    /// 由 .ui 生成的界面成员（结构/布局见 ui/dialogs/filecontentdialog.ui）
+    std::unique_ptr<Ui::FileContentDialog> ui;
 
     QVector<QVariantMap> m_iedRows;      // SCD: IED 列表
     QVector<ScdPointRecord> m_scdPoints; // SCD: 全部点
