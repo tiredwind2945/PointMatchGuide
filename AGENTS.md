@@ -30,6 +30,8 @@ Windows + Linux
 
 统一signals/slots。
 
+涉及界面的实现优先使用 .ui 文件。
+
 ---
 
 ## 命名规范
