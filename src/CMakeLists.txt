@@ -185,6 +185,7 @@ set(VALIDATE_FILES
 )
 set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
+    custom_widgets/dropfilelineedit.cpp
 )
 set(MODEL_FILES
     models/simu104_model.cpp
@@ -216,6 +217,7 @@ set(SIMU104_FILES
 set(UI_FILES
     app/mainwindow.ui
     ui/dialogs/projectmanagerdialog.ui
+    ui/dialogs/filediffdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc

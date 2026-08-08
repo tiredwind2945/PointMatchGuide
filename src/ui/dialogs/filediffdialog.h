@@ -3,13 +3,11 @@
 #include <QDialog>
 #include <QMap>
 #include <QVector>
+#include <memory>
+
+#include "ui_filediffdialog.h"
 
 class QComboBox;
-class QLineEdit;
-class QLabel;
-class QTableWidget;
-class QTabWidget;
-class QCheckBox;
 
 /// SCD / RCD 文件版本对比弹窗
 ///
@@ -73,17 +71,9 @@ private:
     bool downloadViaFtp(const FtpSettings &ftp, const QString &destPath,
                         QString *err) const;
 
-    QComboBox *m_mode;
-    QComboBox *m_version1;
-    QComboBox *m_version2;
-    QLineEdit *m_path1;
-    QLineEdit *m_path2;
-    QLabel *m_summary;
-    QTableWidget *m_table;
-    QTabWidget *m_tabs;
-    QTableWidget *m_sideTable;      // 并排对齐视图（少/多行自动补齐）
-    QTableWidget *m_detailTable;    // 选中差异行的新旧明细
-    QCheckBox *m_diffOnly;          // 并排视图"仅显示差异"
+    /// 由 .ui 生成的界面成员（结构/布局见 ui/dialogs/filediffdialog.ui）
+    std::unique_ptr<Ui::FileDiffDialog> ui;
+
     RecordMap m_oldMap;
     RecordMap m_newMap;
     QVector<DiffRow> m_rows;

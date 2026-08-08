@@ -1,5 +1,6 @@
 #include "filediffdialog.h"
 
+#include "ui_filediffdialog.h"
 #include "dbmanager.h"
 #include "parser/scdparser.h"
 #include "parser/rcdparser.h"
@@ -13,11 +14,7 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QHeaderView>
-#include <QHBoxLayout>
-#include <QVBoxLayout>
 #include <QFormLayout>
-#include <QTabWidget>
-#include <QSplitter>
 #include <QCheckBox>
 #include <QSpinBox>
 #include <QDialogButtonBox>
@@ -34,9 +31,6 @@
 #include <QApplication>
 #include <QGuiApplication>
 #include <QMessageBox>
-#include <QDragEnterEvent>
-#include <QDropEvent>
-#include <QMimeData>
 
 namespace {
 constexpr int kFileTypeScd = 1;   // project_file 表：1 SCD / 2 RCD
@@ -48,38 +42,6 @@ QColor diffColor(const QString &type)
     if (type == "删除") return Qt::red;
     return QColor(255, 140, 0);   // 修改
 }
-
-/// 支持拖入文件的路径输入框：把文件拖到输入框上即可自动填入路径
-class DropFileLineEdit : public QLineEdit
-{
-public:
-    explicit DropFileLineEdit(QWidget *parent = nullptr)
-        : QLineEdit(parent)
-    {
-        setAcceptDrops(true);
-        setReadOnly(true);
-        // 只读路径框无需中文输入，禁用输入法避免中文输入法在窗口销毁时崩溃
-        setAttribute(Qt::WA_InputMethodEnabled, false);
-    }
-
-protected:
-    void dragEnterEvent(QDragEnterEvent *event) override
-    {
-        if (event->mimeData()->hasUrls())
-            event->acceptProposedAction();
-    }
-
-    void dropEvent(QDropEvent *event) override
-    {
-        const auto urls = event->mimeData()->urls();
-        if (!urls.isEmpty()) {
-            const QString path = urls.first().toLocalFile();
-            if (!path.isEmpty())
-                setText(path);
-            event->acceptProposedAction();
-        }
-    }
-};
 
 /// 关闭前自动复位输入法的对话框基类（避免中文输入法在窗口销毁时崩溃）
 class ImeSafeDialog : public QDialog
@@ -98,138 +60,52 @@ protected:
 
 FileDiffDialog::FileDiffDialog(QWidget *parent)
     : QDialog(parent)
+    , ui(std::make_unique<Ui::FileDiffDialog>())
 {
-    setWindowTitle("SCD / RCD 文件对比");
-    resize(980, 560);
     // 允许最大化，便于查看大点表差异
     setWindowFlags(windowFlags() | Qt::WindowMaximizeButtonHint);
-    setMinimumSize(760, 480);
+    ui->setupUi(this);
 
-    m_mode = new QComboBox(this);
-    m_mode->addItems({"SCD文件对比", "RCD文件对比"});
+    // 表格交互策略（列头/列定义已在 .ui 中声明）
+    ui->table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    ui->table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->table->setAlternatingRowColors(true);
+    ui->table->verticalHeader()->setVisible(false);
+    ui->table->horizontalHeader()->setStretchLastSection(true);
 
-    m_version1 = new QComboBox(this);
-    m_version2 = new QComboBox(this);
-    m_path1 = new DropFileLineEdit(this);
-    m_path2 = new DropFileLineEdit(this);
-    m_path1->setPlaceholderText("选择对比文件（旧/基准）…");
-    m_path2->setPlaceholderText("选择对比文件（新/待查）…");
-    auto *btnBrowse1 = new QPushButton("浏览…", this);
-    auto *btnBrowse2 = new QPushButton("浏览…", this);
+    ui->sideTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    ui->sideTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->sideTable->setAlternatingRowColors(true);
+    ui->sideTable->verticalHeader()->setVisible(false);
+    ui->sideTable->horizontalHeader()->setStretchLastSection(true);
 
-    auto fileRow = [this](QComboBox *ver, QLineEdit *path, QPushButton *btn) {
-        auto *row = new QHBoxLayout;
-        row->addWidget(new QLabel("版本:", this));
-        row->addWidget(ver);
-        row->addWidget(path, 1);
-        row->addWidget(btn);
-        return row;
-    };
-
-    auto *btnCompare = new QPushButton("开始对比", this);
-    auto *btnExport = new QPushButton("导出Excel", this);
-    auto *btnFtp = new QPushButton("获取远端RCD…", this);
-    auto *btnClose = new QPushButton("关闭", this);
-    m_summary = new QLabel(this);
-
-    auto *btnRow = new QHBoxLayout;
-    btnRow->addWidget(btnCompare);
-    btnRow->addWidget(btnExport);
-    btnRow->addWidget(btnFtp);
-    btnRow->addWidget(m_summary, 1);
-    btnRow->addWidget(btnClose);
-
-    // 差异列表（逐字段）
-    m_table = new QTableWidget(this);
-    m_table->setColumnCount(6);
-    m_table->setHorizontalHeaderLabels(
-        {"差异类型", "对象(点号/Reference/IED)", "类型", "字段", "旧值", "新值"});
-    m_table->horizontalHeader()->setStretchLastSection(true);
-    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_table->setAlternatingRowColors(true);
-    m_table->verticalHeader()->setVisible(false);
-
-    // 并排对齐视图（少/多行自动补齐）
-    m_sideTable = new QTableWidget(this);
-    m_sideTable->setColumnCount(5);
-    m_sideTable->setHorizontalHeaderLabels(
-        {"状态", "对象(点号)", "类型", "旧文件内容", "新文件内容"});
-    m_sideTable->horizontalHeader()->setStretchLastSection(true);
-    m_sideTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_sideTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_sideTable->setAlternatingRowColors(true);
-    m_sideTable->verticalHeader()->setVisible(false);
-
-    m_diffOnly = new QCheckBox("仅显示差异", this);
-    m_diffOnly->setChecked(false);
-    auto *sideToolbar = new QHBoxLayout;
-    sideToolbar->addWidget(new QLabel("并排对比（旧文件 ↔ 新文件，缺失行自动补齐）", this));
-    sideToolbar->addStretch(1);
-    sideToolbar->addWidget(m_diffOnly);
-
-    auto *sidePage = new QWidget(this);
-    auto *sideLayout = new QVBoxLayout(sidePage);
-    sideLayout->setContentsMargins(0, 0, 0, 0);
-    sideLayout->addLayout(sideToolbar);
-    sideLayout->addWidget(m_sideTable, 1);
-
-    m_tabs = new QTabWidget(this);
-    m_tabs->addTab(m_table, "差异列表");
-    m_tabs->addTab(sidePage, "并排对比");
-
-    // 明细面板：点击差异行后显示该点完整新旧字段对比
-    m_detailTable = new QTableWidget(this);
-    m_detailTable->setColumnCount(3);
-    m_detailTable->setHorizontalHeaderLabels({"字段", "旧文件", "新文件"});
-    m_detailTable->horizontalHeader()->setStretchLastSection(true);
-    m_detailTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_detailTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_detailTable->verticalHeader()->setVisible(false);
-
-    auto *root = new QVBoxLayout(this);
-    {
-        auto *top = new QHBoxLayout;
-        top->addWidget(new QLabel("对比类型:", this));
-        top->addWidget(m_mode);
-        top->addStretch(1);
-        root->addLayout(top);
-    }
-    root->addLayout(fileRow(m_version1, m_path1, btnBrowse1));
-    root->addLayout(fileRow(m_version2, m_path2, btnBrowse2));
-    root->addLayout(btnRow);
+    ui->detailTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    ui->detailTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->detailTable->verticalHeader()->setVisible(false);
+    ui->detailTable->horizontalHeader()->setStretchLastSection(true);
 
     // 上（对比表格）下（差异明细）用可拖动的分隔条，便于调整查看区域
-    auto *splitter = new QSplitter(Qt::Vertical, this);
-    splitter->addWidget(m_tabs);
-    auto *detailPanel = new QWidget(this);
-    auto *detailLayout = new QVBoxLayout(detailPanel);
-    detailLayout->setContentsMargins(0, 0, 0, 0);
-    detailLayout->addWidget(new QLabel("差异明细（点击上方差异行查看）", this));
-    detailLayout->addWidget(m_detailTable);
-    splitter->addWidget(detailPanel);
-    splitter->setStretchFactor(0, 1);
-    splitter->setStretchFactor(1, 0);
-    splitter->setSizes({700, 160});
-    root->addWidget(splitter, 1);
+    ui->splitter->setStretchFactor(0, 1);
+    ui->splitter->setStretchFactor(1, 0);
+    ui->splitter->setSizes({700, 160});
 
-    connect(m_mode, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(ui->mode, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &FileDiffDialog::onModeChanged);
-    connect(btnBrowse1, &QPushButton::clicked, this, [this]() { onBrowse(1); });
-    connect(btnBrowse2, &QPushButton::clicked, this, [this]() { onBrowse(2); });
-    connect(m_version1, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(ui->btnBrowse1, &QPushButton::clicked, this, [this]() { onBrowse(1); });
+    connect(ui->btnBrowse2, &QPushButton::clicked, this, [this]() { onBrowse(2); });
+    connect(ui->version1, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int i) { onVersionPicked(1, i); });
-    connect(m_version2, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(ui->version2, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int i) { onVersionPicked(2, i); });
-    connect(btnCompare, &QPushButton::clicked, this, &FileDiffDialog::onCompare);
-    connect(btnExport, &QPushButton::clicked, this, &FileDiffDialog::onExport);
-    connect(btnFtp, &QPushButton::clicked, this, &FileDiffDialog::onFetchRemoteRcd);
-    connect(btnClose, &QPushButton::clicked, this, &QDialog::accept);
-    connect(m_table, &QTableWidget::cellClicked,
+    connect(ui->btnCompare, &QPushButton::clicked, this, &FileDiffDialog::onCompare);
+    connect(ui->btnExport, &QPushButton::clicked, this, &FileDiffDialog::onExport);
+    connect(ui->btnFtp, &QPushButton::clicked, this, &FileDiffDialog::onFetchRemoteRcd);
+    connect(ui->btnClose, &QPushButton::clicked, this, &QDialog::accept);
+    connect(ui->table, &QTableWidget::cellClicked,
             this, &FileDiffDialog::onDiffTableRowClicked);
-    connect(m_sideTable, &QTableWidget::cellClicked,
+    connect(ui->sideTable, &QTableWidget::cellClicked,
             this, &FileDiffDialog::onSideTableRowClicked);
-    connect(m_diffOnly, &QCheckBox::toggled,
+    connect(ui->diffOnly, &QCheckBox::toggled,
             this, &FileDiffDialog::onDiffOnlyToggled);
 
     onModeChanged(0);
@@ -246,20 +122,20 @@ void FileDiffDialog::done(int result)
 
 void FileDiffDialog::onModeChanged(int index)
 {
-    refreshVersionCombo(m_version1, index == 0 ? kFileTypeScd : kFileTypeRcd);
-    refreshVersionCombo(m_version2, index == 0 ? kFileTypeScd : kFileTypeRcd);
+    refreshVersionCombo(ui->version1, index == 0 ? kFileTypeScd : kFileTypeRcd);
+    refreshVersionCombo(ui->version2, index == 0 ? kFileTypeScd : kFileTypeRcd);
     // 预填当前版本文件作为基准
-    m_path1->clear();
-    if (m_version1->count() > 0)
+    ui->path1->clear();
+    if (ui->version1->count() > 0)
         onVersionPicked(1, 0);
-    m_path2->clear();
-    m_table->setRowCount(0);
-    m_sideTable->setRowCount(0);
-    m_detailTable->setRowCount(0);
+    ui->path2->clear();
+    ui->table->setRowCount(0);
+    ui->sideTable->setRowCount(0);
+    ui->detailTable->setRowCount(0);
     m_oldMap.clear();
     m_newMap.clear();
     m_rows.clear();
-    m_summary->clear();
+    ui->summary->clear();
 }
 
 void FileDiffDialog::refreshVersionCombo(QComboBox *combo, int fileType)
@@ -280,8 +156,8 @@ void FileDiffDialog::refreshVersionCombo(QComboBox *combo, int fileType)
 
 void FileDiffDialog::onVersionPicked(int which, int versionIndex)
 {
-    QLineEdit *path = which == 1 ? m_path1 : m_path2;
-    QComboBox *combo = which == 1 ? m_version1 : m_version2;
+    QLineEdit *path = which == 1 ? ui->path1 : ui->path2;
+    QComboBox *combo = which == 1 ? ui->version1 : ui->version2;
     if (versionIndex < 0 || versionIndex >= combo->count())
         return;
     const QString p = combo->itemData(versionIndex).toString();
@@ -291,9 +167,9 @@ void FileDiffDialog::onVersionPicked(int which, int versionIndex)
 
 void FileDiffDialog::onBrowse(int which)
 {
-    QLineEdit *path = which == 1 ? m_path1 : m_path2;
+    QLineEdit *path = which == 1 ? ui->path1 : ui->path2;
     const QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-    const QString filter = m_mode->currentIndex() == 0 ? "SCD文件(*.scd *.xml);;所有文件(*.*)"
+    const QString filter = ui->mode->currentIndex() == 0 ? "SCD文件(*.scd *.xml);;所有文件(*.*)"
                                                        : "RCD文件(*.rcd *.txt *.xml);;所有文件(*.*)";
     const QString file = QFileDialog::getOpenFileName(this, "选择对比文件", lastDir, filter);
     if (file.isEmpty())
@@ -408,8 +284,8 @@ void FileDiffDialog::computeDiff(const RecordMap &oldMap, const RecordMap &newMa
 
 void FileDiffDialog::onCompare()
 {
-    const QString p1 = m_path1->text().trimmed();
-    const QString p2 = m_path2->text().trimmed();
+    const QString p1 = ui->path1->text().trimmed();
+    const QString p2 = ui->path2->text().trimmed();
     if (p1.isEmpty() || p2.isEmpty()) {
         QMessageBox::warning(this, "文件对比", "请先选择两个对比文件！");
         return;
@@ -422,9 +298,9 @@ void FileDiffDialog::onCompare()
     QApplication::setOverrideCursor(Qt::WaitCursor);
     RecordMap oldMap, newMap;
     QString err;
-    const bool ok1 = m_mode->currentIndex() == 0
+    const bool ok1 = ui->mode->currentIndex() == 0
         ? collectScd(p1, &oldMap, &err) : collectRcd(p1, &oldMap, &err);
-    const bool ok2 = ok1 && (m_mode->currentIndex() == 0
+    const bool ok2 = ok1 && (ui->mode->currentIndex() == 0
         ? collectScd(p2, &newMap, &err) : collectRcd(p2, &newMap, &err));
     QApplication::restoreOverrideCursor();
     if (!ok1 || !ok2) {
@@ -441,10 +317,10 @@ void FileDiffDialog::onCompare()
 
 void FileDiffDialog::rebuildTables()
 {
-    m_table->setRowCount(0);
+    ui->table->setRowCount(0);
     fillDiffList();
     fillSideBySide();
-    m_detailTable->setRowCount(0);
+    ui->detailTable->setRowCount(0);
 
     int added = 0, removed = 0, modified = 0;
     for (const auto &r : m_rows) {
@@ -452,17 +328,17 @@ void FileDiffDialog::rebuildTables()
         else if (r.diffType == "删除") removed++;
         else modified++;
     }
-    m_summary->setText(QString("旧 %1 项，新 %2 项：新增 %3，删除 %4，修改 %5")
+    ui->summary->setText(QString("旧 %1 项，新 %2 项：新增 %3，删除 %4，修改 %5")
                            .arg(m_oldMap.size()).arg(m_newMap.size())
                            .arg(added).arg(removed).arg(modified));
 }
 
 void FileDiffDialog::fillDiffList()
 {
-    m_table->setRowCount(0);
+    ui->table->setRowCount(0);
     for (const auto &r : m_rows) {
-        const int row = m_table->rowCount();
-        m_table->insertRow(row);
+        const int row = ui->table->rowCount();
+        ui->table->insertRow(row);
         auto *typeItem = new QTableWidgetItem(r.diffType);
         typeItem->setForeground(diffColor(r.diffType));
         // DMA 风格：修改行标黄、新增标绿、删除标红
@@ -471,25 +347,25 @@ void FileDiffDialog::fillDiffList()
         else if (r.diffType == "删除") bg = QColor(255, 228, 228);
         else bg = QColor(255, 250, 205);
         typeItem->setBackground(bg);
-        m_table->setItem(row, 0, typeItem);
+        ui->table->setItem(row, 0, typeItem);
         auto *keyItem = new QTableWidgetItem(r.key);
         keyItem->setBackground(bg);
-        m_table->setItem(row, 1, keyItem);
-        m_table->setItem(row, 2, new QTableWidgetItem(r.kind));
-        m_table->setItem(row, 3, new QTableWidgetItem(r.field));
+        ui->table->setItem(row, 1, keyItem);
+        ui->table->setItem(row, 2, new QTableWidgetItem(r.kind));
+        ui->table->setItem(row, 3, new QTableWidgetItem(r.field));
         auto *oldItem = new QTableWidgetItem(r.oldVal);
         auto *newItem = new QTableWidgetItem(r.newVal);
         oldItem->setBackground(bg);
         newItem->setBackground(bg);
-        m_table->setItem(row, 4, oldItem);
-        m_table->setItem(row, 5, newItem);
+        ui->table->setItem(row, 4, oldItem);
+        ui->table->setItem(row, 5, newItem);
     }
-    resizeTableColumnsToContents(m_table);
+    resizeTableColumnsToContents(ui->table);
 }
 
 void FileDiffDialog::fillSideBySide()
 {
-    m_sideTable->setRowCount(0);
+    ui->sideTable->setRowCount(0);
     // 键并集：仅存在于一边的行自动补齐（另一边留空）
     QStringList keys;
     for (auto it = m_oldMap.constBegin(); it != m_oldMap.constEnd(); ++it)
@@ -507,8 +383,8 @@ void FileDiffDialog::fillSideBySide()
         else if (!inNew) status = "删除";
         else if (m_oldMap.value(key) != m_newMap.value(key)) status = "修改";
 
-        const int row = m_sideTable->rowCount();
-        m_sideTable->insertRow(row);
+        const int row = ui->sideTable->rowCount();
+        ui->sideTable->insertRow(row);
 
         QColor bg;
         QColor fg = Qt::gray;
@@ -522,42 +398,42 @@ void FileDiffDialog::fillSideBySide()
         auto *keyItem = new QTableWidgetItem(key);
         keyItem->setBackground(bg);
         keyItem->setData(Qt::UserRole, key);
-        m_sideTable->setItem(row, 0, statusItem);
-        m_sideTable->setItem(row, 1, keyItem);
-        m_sideTable->setItem(row, 2,
+        ui->sideTable->setItem(row, 0, statusItem);
+        ui->sideTable->setItem(row, 1, keyItem);
+        ui->sideTable->setItem(row, 2,
             new QTableWidgetItem(inOld ? m_oldMap.value(key).value("类型")
                                        : m_newMap.value(key).value("类型")));
         auto *oldItem = new QTableWidgetItem(inOld ? recordSummary(m_oldMap.value(key)) : QString());
         auto *newItem = new QTableWidgetItem(inNew ? recordSummary(m_newMap.value(key)) : QString());
         oldItem->setBackground(bg);
         newItem->setBackground(bg);
-        m_sideTable->setItem(row, 3, oldItem);
-        m_sideTable->setItem(row, 4, newItem);
+        ui->sideTable->setItem(row, 3, oldItem);
+        ui->sideTable->setItem(row, 4, newItem);
     }
-    resizeTableColumnsToContents(m_sideTable);
+    resizeTableColumnsToContents(ui->sideTable);
     applySideFilter();
 }
 
 void FileDiffDialog::applySideFilter()
 {
-    for (int row = 0; row < m_sideTable->rowCount(); ++row) {
-        auto *it = m_sideTable->item(row, 0);
-        const bool show = !m_diffOnly->isChecked()
+    for (int row = 0; row < ui->sideTable->rowCount(); ++row) {
+        auto *it = ui->sideTable->item(row, 0);
+        const bool show = !ui->diffOnly->isChecked()
                           || (it && it->text() != "一致");
-        m_sideTable->setRowHidden(row, !show);
+        ui->sideTable->setRowHidden(row, !show);
     }
 }
 
 void FileDiffDialog::onDiffTableRowClicked(int row, int)
 {
-    auto *keyItem = m_table->item(row, 1);
+    auto *keyItem = ui->table->item(row, 1);
     if (keyItem)
         showDetailFor(keyItem->text());
 }
 
 void FileDiffDialog::onSideTableRowClicked(int row, int)
 {
-    auto *keyItem = m_sideTable->item(row, 1);
+    auto *keyItem = ui->sideTable->item(row, 1);
     if (keyItem)
         showDetailFor(keyItem->data(Qt::UserRole).toString());
 }
@@ -569,7 +445,7 @@ void FileDiffDialog::onDiffOnlyToggled(bool)
 
 void FileDiffDialog::showDetailFor(const QString &key)
 {
-    m_detailTable->setRowCount(0);
+    ui->detailTable->setRowCount(0);
     if (key.isEmpty())
         return;
     const auto oldIt = m_oldMap.constFind(key);
@@ -592,22 +468,22 @@ void FileDiffDialog::showDetailFor(const QString &key)
             continue;
         const QString oldVal = oldRec.value(field);
         const QString newVal = newRec.value(field);
-        const int row = m_detailTable->rowCount();
-        m_detailTable->insertRow(row);
-        m_detailTable->setItem(row, 0, new QTableWidgetItem(field));
-        m_detailTable->setItem(row, 1, new QTableWidgetItem(oldVal));
-        m_detailTable->setItem(row, 2, new QTableWidgetItem(newVal));
+        const int row = ui->detailTable->rowCount();
+        ui->detailTable->insertRow(row);
+        ui->detailTable->setItem(row, 0, new QTableWidgetItem(field));
+        ui->detailTable->setItem(row, 1, new QTableWidgetItem(oldVal));
+        ui->detailTable->setItem(row, 2, new QTableWidgetItem(newVal));
         if (oldVal != newVal) {
             for (int c = 0; c < 3; ++c)
-                m_detailTable->item(row, c)->setBackground(QColor(255, 250, 205));
+                ui->detailTable->item(row, c)->setBackground(QColor(255, 250, 205));
         }
     }
-    resizeTableColumnsToContents(m_detailTable);
+    resizeTableColumnsToContents(ui->detailTable);
 }
 
 void FileDiffDialog::onExport()
 {
-    if (m_table->rowCount() == 0) {
+    if (ui->table->rowCount() == 0) {
         QMessageBox::information(this, "导出对比结果", "当前没有对比结果。");
         return;
     }
@@ -616,7 +492,7 @@ void FileDiffDialog::onExport()
         this, "导出对比结果", lastDir + "/文件对比结果.xlsx", "Excel文件(*.xlsx)");
     if (savePath.isEmpty())
         return;
-    XlsxParser::exportDataTable(savePath, m_table);
+    XlsxParser::exportDataTable(savePath, ui->table);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(this, "导出对比结果", "已导出到：\n" + savePath);
 }
@@ -625,7 +501,7 @@ void FileDiffDialog::onExport()
 
 void FileDiffDialog::onFetchRemoteRcd()
 {
-    if (m_mode->currentIndex() != 1) {
+    if (ui->mode->currentIndex() != 1) {
         QMessageBox::information(this, "获取远端RCD",
             "请先在顶部切换到「RCD文件对比」模式。");
         return;
@@ -648,7 +524,7 @@ void FileDiffDialog::onFetchRemoteRcd()
         return;
     }
 
-    m_path2->setText(dest);
+    ui->path2->setText(dest);
     QMessageBox::information(this, "获取远端RCD",
         QString("已从 %1 下载 RCD 到临时文件：\n%2\n\n点击「开始对比」即可与基准文件比对。")
             .arg(ftp.host, dest));
