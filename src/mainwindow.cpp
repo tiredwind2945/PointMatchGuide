@@ -87,8 +87,8 @@ MainWindow::MainWindow(QWidget *parent)
            qUtf8Printable(QCoreApplication::applicationVersion()));
 
     // 页面4 模拟控制器（持有 ui 与主窗口，供 104/61850 模拟页联动）
-    m_simu104Ctrl = new Simu104Controller(ui, this);
-    m_simu61850Ctrl = new Simu61850Controller(ui, this);
+    m_simu104Ctrl = new Simu104Controller(ui.get(), this);
+    m_simu61850Ctrl = new Simu61850Controller(ui.get(), this);
 
     // 页面1~3 控制器（数据导入 / 静态校验 / 通道与网络配置）
     m_importCtrl = std::make_unique<ImportController>(ui.get(), this);
@@ -339,18 +339,18 @@ void MainWindow::initPage4()
 
     // 自动对点执行引擎与控制器（页面4 "自动对点" tab，控件在 .ui 中声明）
     m_ptmEngine = new PointMatchEngine(m_simu104Ctrl, m_simu61850Ctrl, this);
-    m_ptmCtrl = new PointMatchController(ui, this, m_ptmEngine);
+    m_ptmCtrl = new PointMatchController(ui.get(), this, m_ptmEngine);
     m_ptmCtrl->init();
 
     // 后台验证控制器（页面4 "后台验证" tab：告警导入 + 后台侧比对）
-    m_backendCtrl = new BackendVerifyController(ui, this);
+    m_backendCtrl = new BackendVerifyController(ui.get(), this);
     m_backendCtrl->init();
 }
 
 void MainWindow::initPage5()
 {
     // 验收报告控制器（页面5：统计展示 + Excel/PDF 导出）
-    m_reportCtrl = new ReportPageController(ui, this);
+    m_reportCtrl = new ReportPageController(ui.get(), this);
     m_reportCtrl->init();
     m_reportCtrl->refresh();
 }
