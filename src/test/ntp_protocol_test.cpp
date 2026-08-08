@@ -5,6 +5,7 @@
 //   3. 时钟偏移与往返延迟计算公式
 //   4. 1900/1970 纪元转换与 2036 年回绕
 //   5. 非法应答拒绝（短报文 / 非服务器模式 / 未同步层数）
+#include <limits>   // qendian.h 内部使用 std::numeric_limits，需在使用前包含
 #include <QtCore/QByteArray>
 #include <QtCore/QtEndian>
 #include <QtCore/QtGlobal>
@@ -25,8 +26,9 @@ static int g_failures = 0;
 // 把时间戳写入报文指定偏移（大端），用于构造测试应答
 static void setTs(QByteArray &buf, int off, const NtpProtocol::NtpTimestamp &ts)
 {
-    qToBigEndian(ts.seconds, &buf[off]);
-    qToBigEndian(ts.fraction, &buf[off + 4]);
+    // QByteArray::operator[] 返回 QByteRef（右值），不能对其取地址；改用 data() 指针
+    qToBigEndian(ts.seconds, buf.data() + off);
+    qToBigEndian(ts.fraction, buf.data() + off + 4);
 }
 
 // 依据客户端请求构造一条合法服务器应答

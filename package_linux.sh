@@ -20,6 +20,11 @@
 #   未安装时回退为手动收集（ldd 解析 + 复制 Qt 插件，配合运行时
 #   LD_LIBRARY_PATH / QT_QPA_PLATFORM_PLUGIN_PATH 生效）。
 # ===================================================================
+# 本脚本依赖 bash 特性（数组、BASH_SOURCE 等）。若被 sh 等其它 shell
+# 调用（如 `sh package_linux.sh`），重新用 bash 执行自身。
+if [ -z "${BASH_VERSION:-}" ]; then
+    exec /usr/bin/env bash "$0" "$@"
+fi
 set -uo pipefail
 
 # ---- 参数解析 ----
@@ -54,8 +59,12 @@ fi
 
 # ---- 2) 定位主程序 ----
 step "定位 pointmatchguide ..."
+# 仓库上级（与 src 平级）的公共部署目录 dep，实际发布物通常放在那里
+SIBLING_DEP="$(dirname "$(dirname "$REPO_ROOT")")/dep"
 CANDIDATES=(
     "${DEP_ROOT:-}/bin/pointmatchguide"
+    "$SIBLING_DEP/bin/pointmatchguide"
+    "$SIBLING_DEP/bin/debug/pointmatchguide"
     "$REPO_ROOT/dep/bin/pointmatchguide"
     "$HOME/dep/bin/pointmatchguide"
     "$REPO_ROOT/src/build/pointmatchguide"
@@ -94,11 +103,25 @@ chmod +x "$BIN_DIR/pointmatchguide"
 
 # ---- 5) 61850 内核运行时配置（内核按 <exe>/../etc 查找）----
 step "拷贝 61850 内核配置 ..."
-ETC_SRC="$(dirname "$(dirname "$EXE")")/etc"
-if [ ! -f "$ETC_SRC/p61850.ini" ] || [ ! -f "$ETC_SRC/_SGCB.ini" ]; then
-    echo "找不到 61850 配置目录: $ETC_SRC" >&2
+# 从 exe 所在目录附近逐级探测含 p61850.ini / _SGCB.ini 的 etc 目录，
+# 兼容 exe 位于 bin/ 或 bin/debug/ 等不同层级的情况。
+ETC_SRC=""
+for d in \
+    "$(dirname "$EXE")/../etc" \
+    "$(dirname "$(dirname "$EXE")")/etc" \
+    "$SIBLING_DEP/etc" \
+    "$(dirname "$(dirname "$(dirname "$EXE")")")/etc"
+do
+    if [ -f "$d/p61850.ini" ] && [ -f "$d/_SGCB.ini" ]; then
+        ETC_SRC="$d"
+        break
+    fi
+done
+if [ -z "$ETC_SRC" ]; then
+    echo "找不到 61850 配置目录（需同时包含 p61850.ini 与 _SGCB.ini）" >&2
     exit 1
 fi
+echo "   使用配置目录: $ETC_SRC"
 cp -f "$ETC_SRC/p61850.ini" "$ETC_DIR/"
 cp -f "$ETC_SRC/_SGCB.ini"  "$ETC_DIR/"
 

@@ -1,5 +1,7 @@
 #include "ntp_protocol.h"
 
+// qendian.h 内部使用 std::numeric_limits，但未自行包含 <limits>，需在使用前包含
+#include <limits>
 #include <QtEndian>
 
 namespace NtpProtocol {
@@ -47,8 +49,9 @@ QByteArray buildRequest(qint64 t1MSecsSinceEpoch)
     buf[0] = static_cast<char>((NTP_VERSION << 3) | NTP_MODE_CLIENT);
     // 发送时刻填入 Transmit Timestamp（偏移 40），服务端会原样回显到 Origin
     const NtpTimestamp t1 = NtpTimestamp::fromMSecsSinceEpoch(t1MSecsSinceEpoch);
-    qToBigEndian(t1.seconds, &buf[40]);
-    qToBigEndian(t1.fraction, &buf[44]);
+    // QByteArray::operator[] 返回 QByteRef（右值），不能对其取地址；改用 data() 指针
+    qToBigEndian(t1.seconds, buf.data() + 40);
+    qToBigEndian(t1.fraction, buf.data() + 44);
     return buf;
 }
 
