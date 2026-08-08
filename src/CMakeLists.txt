@@ -110,7 +110,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/p61850srv ${CMAKE_BINARY_DIR}
 set(SRC_FILES
     app/main.cpp
     app/mainwindow.cpp
-    ui/pages/page_importscd.cpp
+    ui/dialogs/importscddialog.cpp
     ui/controllers/importcontroller.cpp
     ui/controllers/validationcontroller.cpp
     ui/controllers/networkconfigcontroller.cpp
@@ -223,6 +223,7 @@ set(UI_FILES
     ui/dialogs/usermanagerdialog.ui
     ui/dialogs/projecteditdialog.ui
     ui/dialogs/mappingmanagerdialog.ui
+    ui/dialogs/importscddialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc

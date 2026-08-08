@@ -1,6 +1,6 @@
 #include "mainwindow.h"
 #include "./ui_mainwindow.h"
-#include "ui/pages/page_importscd.h"
+#include "importscddialog.h"
 #include "simu104controller.h"
 #include "simu61850controller.h"
 #include "importcontroller.h"

@@ -4,7 +4,7 @@
 
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
-#include "ui/pages/page_importscd.h"
+#include "importscddialog.h"
 #include "dbmanager.h"
 #include "projectmanager.h"
 #include "xlsxparser.h"
@@ -458,7 +458,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         for (auto &p : m_importedIedItems)
             rawItems.append(p.get());
 
-        Page_ImportSCD dlg(rawItems, m_window);
+        ImportScdDialog dlg(rawItems, m_window);
         if (dlg.exec() == QDialog::Accepted) {
             const QList<QStandardItem*> selected = dlg.selectedItems();
             for (QStandardItem *item : selected) {
