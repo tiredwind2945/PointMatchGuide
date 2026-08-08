@@ -2,12 +2,9 @@
 
 #include <QDialog>
 #include <QVector>
+#include <memory>
 #include "dbtypes.h"
-
-class QTableView;
-class QComboBox;
-class QLineEdit;
-class QPushButton;
+#include "ui_mappingmanagerdialog.h"
 
 class MappingModel;
 class MappingFilterProxy;
@@ -43,7 +40,6 @@ private slots:
 private:
     enum ComboKind { CmbMaster = 0, CmbRcd, CmbScd };
 
-    void buildUi();
     int comboId(QComboBox *cmb) const;
 
     // ---- 下拉懒加载 ----
@@ -53,20 +49,8 @@ private:
     void selectCombo(QComboBox *cmb, int kind, int id);
     void resetComboLazyState();
 
-    QTableView *m_table = nullptr;
     MappingModel *m_model = nullptr;
     MappingFilterProxy *m_proxy = nullptr;
-    QLineEdit *m_search = nullptr;
-    QComboBox *m_typeFilter = nullptr;
-    QComboBox *m_cmbMaster = nullptr;
-    QComboBox *m_cmbRcd = nullptr;
-    QComboBox *m_cmbScd = nullptr;
-    QComboBox *m_cmbStatus = nullptr;
-    QLineEdit *m_notes = nullptr;
-    QPushButton *m_btnApply = nullptr;
-    QPushButton *m_btnCreate = nullptr;
-    QPushButton *m_btnDelete = nullptr;
-    QPushButton *m_btnRefresh = nullptr;
 
     QVector<PointMappingRecord> m_mappings;
     QVector<MasterPointRecord> m_masters;
@@ -78,4 +62,6 @@ private:
     bool m_masterLoaded = false;
     bool m_rcdLoaded = false;
     bool m_scdLoaded = false;
+
+    std::unique_ptr<Ui::MappingManagerDialog> ui;
 };

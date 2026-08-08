@@ -222,6 +222,7 @@ set(UI_FILES
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.ui
     ui/dialogs/projecteditdialog.ui
+    ui/dialogs/mappingmanagerdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
