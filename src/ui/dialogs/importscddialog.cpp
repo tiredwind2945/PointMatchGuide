@@ -1,6 +1,7 @@
 #include "importscddialog.h"
 
 #include <QListWidget>
+#include <QStandardItem>
 
 ImportScdDialog::ImportScdDialog(const QList<QStandardItem*> &iedItems,
                                  QWidget *parent)
