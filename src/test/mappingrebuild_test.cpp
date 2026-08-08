@@ -73,6 +73,18 @@ int main()
             return 1;
         }
 
+        // 工程表：rcd/master/scd/point_mapping 均带 FOREIGN KEY(project_id)
+        // REFERENCES project(id)。IedStore::createTables() 检测到旧表结构时会
+        // 执行 PRAGMA foreign_keys = ON（iedstore.cpp），因此必须先建好 project
+        // 表并插入 id=1 的工程行，否则后续 INSERT 触发外键约束失败。
+        {
+            QSqlQuery ddl(db);
+            ddl.exec("CREATE TABLE IF NOT EXISTS project ("
+                     " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                     " name TEXT)");
+            ddl.exec("INSERT INTO project (id, name) VALUES (1, '测试工程')");
+        }
+
         // 三个 Store 绑定同一连接并建表
         PointTableStore pt;
         IedStore ied;
