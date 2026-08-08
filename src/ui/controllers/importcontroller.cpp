@@ -4,7 +4,7 @@
 
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
-#include "page_importscd.h"
+#include "ui/pages/page_importscd.h"
 #include "dbmanager.h"
 #include "projectmanager.h"
 #include "xlsxparser.h"
@@ -14,7 +14,7 @@
 #include "parser/excelimportworker.h"
 #include "parser/rcdimportworker.h"
 #include "parser/scdwriteworker.h"
-#include "parser/asyncutil.h"
+#include "ui/asyncutil.h"
 
 #include <QMessageBox>
 #include <QFileDialog>

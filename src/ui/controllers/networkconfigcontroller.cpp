@@ -4,7 +4,7 @@
 #include "ui_mainwindow.h"
 #include "logging/logcategories.h"
 #include "include/network_helper.h"
-#include "include/simuui_helper.h"
+#include "ui/simuui_helper.h"
 #include "dbmanager.h"
 
 #include <QComboBox>

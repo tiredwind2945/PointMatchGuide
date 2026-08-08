@@ -1,7 +1,7 @@
 #include "mappingmanagerdialog.h"
 
 #include "dbmanager.h"
-#include "include/simuui_helper.h"
+#include "ui/simuui_helper.h"
 #include "models/mapping_model.h"
 #include "models/mapping_filter_proxy.h"
 

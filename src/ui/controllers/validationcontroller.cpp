@@ -14,8 +14,8 @@
 #include "logging/logcategories.h"
 #include "filediffdialog.h"
 #include "refmatcher.h"
-#include "include/simuui_helper.h"
-#include "parser/asyncutil.h"
+#include "ui/simuui_helper.h"
+#include "ui/asyncutil.h"
 #include "parser/coherencecheckworker.h"
 #include "parser/filevalidationworker.h"
 

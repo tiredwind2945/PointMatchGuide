@@ -6,7 +6,7 @@
 #include "pointmatchconfigdialog.h"
 #include "dbmanager.h"
 #include "parser/xlsxparser.h"
-#include "include/simuui_helper.h"
+#include "ui/simuui_helper.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>

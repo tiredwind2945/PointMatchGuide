@@ -40,6 +40,13 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)   	# 让 moc/uic 能找到当前目录头文�
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
+# 重构后 .ui 按目录分层（app/mainwindow.ui、ui/dialogs/projectmanagerdialog.ui），
+# 但 ui/controllers 下的控制器仍会 #include "ui_mainwindow.h"，
+# 需让 AutoUic 在 .ui 所在目录查找，否则报 "user interface file ... could not be found"。
+set(CMAKE_AUTOUIC_SEARCH_PATHS
+    ${CMAKE_CURRENT_SOURCE_DIR}/app
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/dialogs
+)
 
 # 查找 Qt5 模块：不再硬编码路径。
 # 优先级：-DQt5_DIR / -DCMAKE_PREFIX_PATH > 平台已知安装位置回退
@@ -103,7 +110,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/p61850srv ${CMAKE_BINARY_DIR}
 set(SRC_FILES
     app/main.cpp
     app/mainwindow.cpp
-    app/page_importscd.cpp
+    ui/pages/page_importscd.cpp
     ui/controllers/importcontroller.cpp
     ui/controllers/validationcontroller.cpp
     ui/controllers/networkconfigcontroller.cpp
@@ -134,13 +141,13 @@ set(SRC_FILES
     ui/dialogs/filediffdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
-    logging/logwindow.cpp
+    ui/dialogs/logwindow.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h
     parser/excelimportworker.h
     parser/excelimportworker.cpp
-    parser/asyncutil.h
+    ui/asyncutil.h
     parser/rcdimportworker.h
     parser/rcdimportworker.cpp
     parser/scdwriteworker.h
@@ -277,39 +284,6 @@ else()
 endif()
 
 # ====================================================================
-# Qt 运行库部署（仅主程序）
-# 构建完成后用 Qt 自带 windeployqt 把依赖的 Qt DLL / 平台插件 / SQL
-# 驱动 / MSVC 运行库复制到 exe 旁（如 d:\dep\bin\Release），
-# 否则未安装 Qt 的机器上启动会报缺少 Qt5Core.dll 等。
-# 按当前构建配置自动选择 --debug / --release。
-# ====================================================================
-if(WIN32)
-    # 由 Qt5::Core 的导入库路径推导 Qt 安装目录的 bin（避免硬编码 Qt 路径）
-    get_target_property(_qt5core_release Qt5::Core IMPORTED_LOCATION_RELEASE)
-    if(_qt5core_release)
-        set(_qt5core_dll "${_qt5core_release}")
-    else()
-        get_target_property(_qt5core_dll Qt5::Core IMPORTED_LOCATION)
-    endif()
-    if(_qt5core_dll)
-        get_filename_component(_qt_bin_dir "${_qt5core_dll}" DIRECTORY)
-        set(_windeployqt "${_qt_bin_dir}/windeployqt.exe")
-        if(EXISTS "${_windeployqt}")
-            add_custom_command(TARGET pointmatchguide POST_BUILD
-                COMMAND "${_windeployqt}"
-                    --no-translations
-                    "$<IF:$<CONFIG:Debug>,--debug,--release>"
-                    "$<TARGET_FILE:pointmatchguide>"
-                COMMENT "windeployqt 部署 Qt 运行库到 exe 旁"
-                VERBATIM
-            )
-        else()
-            message(WARNING "未找到 windeployqt（${_windeployqt}），跳过 Qt 运行库部署")
-        endif()
-    endif()
-endif()
-
-# ====================================================================
 # IEC 61850 移植内核冒烟测试（控制台程序，不依赖 GUI）
 # ====================================================================
 add_executable(pmg_61850_smoke
@@ -406,22 +380,3 @@ add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
 # 既有冒烟测试接入 CTest
 add_test(NAME iec104_smoke COMMAND pmg_104_smoke)
 add_test(NAME iec61850_smoke COMMAND pmg_61850_smoke)
-
-# 配置完成后自动将 compile_commands.json 同步到源码目录（供 clangd 使用）
-if(WIN32)
-    # Windows 不支持 create_symlink（需要管理员/开发者模式），且该文件要到
-    # generate 阶段才生成，因此在构建完成后复制（VS 生成器不产出则跳过）
-    add_custom_command(TARGET pointmatchguide POST_BUILD
-        COMMAND ${CMAKE_COMMAND}
-            -DSRC_CC=${CMAKE_BINARY_DIR}/compile_commands.json
-            -DDST_CC=${CMAKE_SOURCE_DIR}/compile_commands.json
-            -P ${CMAKE_SOURCE_DIR}/cmake/sync_compile_commands.cmake
-        COMMENT "同步 compile_commands.json 到源码目录"
-    )
-else()
-    execute_process(
-        COMMAND ${CMAKE_COMMAND} -E create_symlink
-            "${CMAKE_BINARY_DIR}/compile_commands.json"
-            "${CMAKE_SOURCE_DIR}/compile_commands.json"
-    )
-endif()

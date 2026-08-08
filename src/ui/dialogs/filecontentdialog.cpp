@@ -3,7 +3,7 @@
 #include "dbmanager.h"
 #include "dbtypes.h"
 #include "parser/xlsxparser.h"
-#include "include/simuui_helper.h"
+#include "ui/simuui_helper.h"
 
 #include <QTableWidget>
 #include <QTableWidgetItem>

@@ -3,7 +3,7 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
 #include "iec104/iec104defs.h"
-#include "include/simuui_helper.h"
+#include "ui/simuui_helper.h"
 #include "simu104_send_dialog.h"
 #include "logindialog.h"
 #include "models/simu104_model.h"

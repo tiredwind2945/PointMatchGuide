@@ -2,7 +2,7 @@
 #include "./ui_mainwindow.h"
 #include "mainwindow.h"
 #include "dbmanager.h"
-#include "include/simuui_helper.h"
+#include "ui/simuui_helper.h"
 #include "./include/network_helper.h"
 #include "models/simu61850_model.h"
 #include "models/simu61850_filter_proxy.h"

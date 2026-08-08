@@ -5,7 +5,7 @@
 #include "networkconfigcontroller.h"
 #include "dbmanager.h"
 #include "include/network_helper.h"
-#include "include/simuui_helper.h"
+#include "ui/simuui_helper.h"
 
 #include <QMessageBox>
 #include <QSqlDatabase>
