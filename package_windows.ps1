@@ -10,7 +10,8 @@
 #   .\package_windows.ps1               打包现有 Release 构建（目录 + zip）
 #   .\package_windows.ps1 -Build        先构建（msvc2022-release preset）再打包
 #   .\package_windows.ps1 -NoZip        只生成目录、不生成 zip
-#   .\package_windows.ps1 -Sfx          额外生成单文件自解压版（一个 exe，双击即解压运行）
+#   .\package_windows.ps1 -Sfx          只输出单文件自解压版（一个 exe，双击即解压运行；
+#                                       组装过程在系统临时目录完成，不留目录包/zip 等多余文件）
 #   .\package_windows.ps1 -OutDir D:\x  指定输出根目录（默认：仓库上级的 dist）
 #   .\package_windows.ps1 -QtBin "C:\Qt\5.15.2\msvc2019_64\bin"  指定 Qt bin
 #   .\package_windows.ps1 -SevenZip "C:\Program Files\7-Zip\7z.exe"  指定 7-Zip
@@ -67,7 +68,12 @@ Write-Host "   使用: $exe"
 # ---- 3) 组装发布目录 ----
 if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent $RepoRoot) 'dist' }
 $pkgName = "PointMatchGuide_$Version"
-$pkgRoot = Join-Path $OutDir $pkgName
+if ($Sfx) {
+    # 单文件模式：组装全部放系统临时目录，最终只把拼好的 exe 写到输出目录，不留其它文件
+    $pkgRoot = Join-Path $env:TEMP ("pmg_pkg_" + $PID)
+} else {
+    $pkgRoot = Join-Path $OutDir $pkgName
+}
 $binDir  = Join-Path $pkgRoot 'bin'
 $etcDir  = Join-Path $pkgRoot 'etc'
 Write-Step "组装目录 $pkgRoot"
@@ -153,6 +159,8 @@ if ($Sfx) {
     $cfgPath = Join-Path $workDir '_sfx_config.txt'
     $arcPath = Join-Path $workDir '_pkg.7z'
     $sfxExe  = Join-Path $OutDir "PointMatchGuide_${Version}_standalone.exe"
+    # Sfx 模式的组装在临时目录，OutDir 不会随组装自动创建，写单文件前必须先建好
+    New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
     # 7zSD 安装器模块要求：配置以 ;!@Install@!UTF-8! 开头、UTF-8（无 BOM）编码。
     # Progress="no" 隐藏进度窗口；RunProgram 相对临时解压目录（即包内 bin\ 子路径）。
@@ -187,10 +195,16 @@ if ($Sfx) {
     [System.IO.File]::WriteAllBytes($sfxExe, $outBytes)
 
     Remove-Item $workDir -Recurse -Force
+    # 单文件模式：删掉临时组装目录，输出目录里只保留那一个 exe
+    Remove-Item $pkgRoot -Recurse -Force
 }
 
 Write-Host ''
 Write-Host '打包完成：' -ForegroundColor Green
-Write-Host "  目录: $pkgRoot"
-if (-not $NoZip) { Write-Host "  zip : $zipPath" }
-if ($Sfx) { Write-Host "  sfx : $sfxExe" }
+if ($Sfx) {
+    # 单文件模式：只产出那一个 exe，其余组装物均已清理
+    Write-Host "  单文件 exe : $sfxExe"
+} else {
+    Write-Host "  目录: $pkgRoot"
+    if (-not $NoZip) { Write-Host "  zip : $zipPath" }
+}
