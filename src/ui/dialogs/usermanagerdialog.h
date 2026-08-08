@@ -1,8 +1,8 @@
 #pragma once
 
 #include <QDialog>
-#include <QTableWidget>
-#include <QPushButton>
+#include <memory>
+#include "ui_usermanagerdialog.h"
 
 class UserManagerDialog : public QDialog
 {
@@ -16,7 +16,5 @@ private slots:
     void onDeleteUser();
 
 private:
-    QTableWidget *m_table = nullptr;
-    QPushButton *m_btnAdd = nullptr;
-    QPushButton *m_btnDelete = nullptr;
+    std::unique_ptr<Ui::UserManagerDialog> ui;
 };

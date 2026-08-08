@@ -220,6 +220,7 @@ set(UI_FILES
     ui/dialogs/filediffdialog.ui
     ui/dialogs/filecontentdialog.ui
     ui/dialogs/logwindow.ui
+    ui/dialogs/usermanagerdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc

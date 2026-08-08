@@ -2,61 +2,29 @@
 #include "dbmanager.h"
 #include "ui/simuui_helper.h"
 
-#include <QVBoxLayout>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QMessageBox>
-#include <QLabel>
 
 UserManagerDialog::UserManagerDialog(QWidget *parent)
     : QDialog(parent)
+    , ui(new Ui::UserManagerDialog)
 {
-    setWindowTitle("用户管理");
-    setFixedSize(500, 400);
+    ui->setupUi(this);
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
 
-    auto *mainLayout = new QVBoxLayout(this);
-    mainLayout->setSpacing(10);
+    // 表格交互配置：QHeaderView 等设置无法在 .ui 中表达，保留在代码中
+    ui->table->horizontalHeader()->setStretchLastSection(true);
+    ui->table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->table->setSelectionMode(QAbstractItemView::SingleSelection);
+    ui->table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    ui->table->verticalHeader()->setVisible(false);
+    ui->table->setAlternatingRowColors(true);
 
-    auto *titleLabel = new QLabel("用户列表");
-    titleLabel->setStyleSheet("font-size: 15px; font-weight: bold; color: #4fc3ff;");
-    mainLayout->addWidget(titleLabel);
-
-    // 表格
-    m_table = new QTableWidget(this);
-    m_table->setColumnCount(4);
-    m_table->setHorizontalHeaderLabels({"ID", "用户名", "角色", "创建时间"});
-    m_table->horizontalHeader()->setStretchLastSection(true);
-    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_table->verticalHeader()->setVisible(false);
-    m_table->setAlternatingRowColors(true);
-    mainLayout->addWidget(m_table);
-
-    // 按钮
-    auto *btnLayout = new QHBoxLayout();
-    btnLayout->addStretch();
-
-    m_btnAdd = new QPushButton("新增用户");
-    m_btnAdd->setObjectName("addUserBtn");
-    btnLayout->addWidget(m_btnAdd);
-
-    m_btnDelete = new QPushButton("删除用户");
-    m_btnDelete->setObjectName("deleteUserBtn");
-    btnLayout->addWidget(m_btnDelete);
-
-    auto *closeBtn = new QPushButton("关  闭");
-    closeBtn->setObjectName("cancelBtn");
-    btnLayout->addWidget(closeBtn);
-
-    btnLayout->addStretch();
-    mainLayout->addLayout(btnLayout);
-
-    connect(m_btnAdd, &QPushButton::clicked, this, &UserManagerDialog::onAddUser);
-    connect(m_btnDelete, &QPushButton::clicked, this, &UserManagerDialog::onDeleteUser);
-    connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
+    connect(ui->btnAdd, &QPushButton::clicked, this, &UserManagerDialog::onAddUser);
+    connect(ui->btnDelete, &QPushButton::clicked, this, &UserManagerDialog::onDeleteUser);
+    connect(ui->btnClose, &QPushButton::clicked, this, &QDialog::accept);
 
     refreshTable();
 }
@@ -64,16 +32,16 @@ UserManagerDialog::UserManagerDialog(QWidget *parent)
 void UserManagerDialog::refreshTable()
 {
     auto users = DBManager::instance().getAllUsers();
-    m_table->setRowCount(users.size());
+    ui->table->setRowCount(users.size());
 
     for (int i = 0; i < users.size(); ++i) {
         const auto &u = users[i];
-        m_table->setItem(i, 0, new QTableWidgetItem(QString::number(u.id)));
-        m_table->setItem(i, 1, new QTableWidgetItem(u.username));
-        m_table->setItem(i, 2, new QTableWidgetItem(u.role));
-        m_table->setItem(i, 3, new QTableWidgetItem("—"));
+        ui->table->setItem(i, 0, new QTableWidgetItem(QString::number(u.id)));
+        ui->table->setItem(i, 1, new QTableWidgetItem(u.username));
+        ui->table->setItem(i, 2, new QTableWidgetItem(u.role));
+        ui->table->setItem(i, 3, new QTableWidgetItem("—"));
     }
-    resizeTableColumnsToContents(m_table);
+    resizeTableColumnsToContents(ui->table);
 }
 
 void UserManagerDialog::onAddUser()
@@ -102,14 +70,14 @@ void UserManagerDialog::onAddUser()
 
 void UserManagerDialog::onDeleteUser()
 {
-    int row = m_table->currentRow();
+    int row = ui->table->currentRow();
     if (row < 0) {
         QMessageBox::warning(this, "提示", "请先选择要删除的用户");
         return;
     }
 
-    int userId = m_table->item(row, 0)->text().toInt();
-    QString username = m_table->item(row, 1)->text();
+    int userId = ui->table->item(row, 0)->text().toInt();
+    QString username = ui->table->item(row, 1)->text();
 
     // 禁止删除最后一个管理员
     auto users = DBManager::instance().getAllUsers();
