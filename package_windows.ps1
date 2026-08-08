@@ -6,7 +6,8 @@
 #       机器上运行的目录（并可生成 zip）。
 #
 # 用法：
-#   .\package_windows.ps1               打包现有 Release 构建
+#   双击 package_windows.bat            等价于下面第 3 条（直接产出单文件 exe）
+#   .\package_windows.ps1               打包现有 Release 构建（目录 + zip）
 #   .\package_windows.ps1 -Build        先构建（msvc2022-release preset）再打包
 #   .\package_windows.ps1 -NoZip        只生成目录、不生成 zip
 #   .\package_windows.ps1 -Sfx          额外生成单文件自解压版（一个 exe，双击即解压运行）
