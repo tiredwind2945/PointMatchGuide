@@ -9,14 +9,21 @@
 #   .\package_windows.ps1               打包现有 Release 构建
 #   .\package_windows.ps1 -Build        先构建（msvc2022-release preset）再打包
 #   .\package_windows.ps1 -NoZip        只生成目录、不生成 zip
+#   .\package_windows.ps1 -Sfx          额外生成单文件自解压版（一个 exe，双击即解压运行）
 #   .\package_windows.ps1 -OutDir D:\x  指定输出根目录（默认：仓库上级的 dist）
 #   .\package_windows.ps1 -QtBin "C:\Qt\5.15.2\msvc2019_64\bin"  指定 Qt bin
+#   .\package_windows.ps1 -SevenZip "C:\Program Files\7-Zip\7z.exe"  指定 7-Zip
+#   .\package_windows.ps1 -SfxModule "D:\x\7zSD.sfx"  指定 SFX 安装器模块
+#                             （默认使用仓库 tools\7zSD.sfx，来自 7-Zip LZMA SDK）
 # ===================================================================
 param(
     [switch]$Build,
     [switch]$NoZip,
-    [string]$OutDir = "",
-    [string]$QtBin   = ""
+    [switch]$Sfx,
+    [string]$OutDir  = "",
+    [string]$QtBin   = "",
+    [string]$SevenZip = "",
+    [string]$SfxModule = ""
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,6 +33,7 @@ $SrcDir   = Join-Path $RepoRoot 'src'
 $Version  = '1.1.0'
 
 if (-not $QtBin) { $QtBin = 'C:\Qt\5.15.2\msvc2019_64\bin' }
+if (-not $SevenZip) { $SevenZip = 'C:\Program Files\7-Zip\7z.exe' }
 $Windeploy = Join-Path $QtBin 'windeployqt.exe'
 
 function Write-Step([string]$msg) { Write-Host "== $msg" -ForegroundColor Cyan }
@@ -108,13 +116,19 @@ PointMatchGuide $Version 发布包
            * 必须与 bin\ 保持相对位置（内核按 <exe>/../etc 查找），请勿单独移动。
     vcredist_x64.exe   备用 VC 运行库安装包（正常情况下无需安装）
 
+    单文件版（*_standalone.exe）：
+        双击后自动解压到系统临时目录并启动主程序；
+        关闭主程序后临时目录自动清理，不会残留文件。
+        应用配置与工程数据保存在用户目录/工程目录，不受临时解压影响。
+
 其它说明：
     应用配置库保存在当前用户目录（QStandardPaths::AppConfigLocation），
     项目数据库保存在工程目录，均不依赖本包内容。
 "@
 Set-Content -Path (Join-Path $pkgRoot '使用说明.txt') -Value $usage -Encoding UTF8
 
-# ---- 8) 生成 zip ----
+# ---- 8) 单文件自解压版（可选） ----
+if ($Sfx) { $NoZip = $true }
 $zipPath = "$pkgRoot.zip"
 if (-not $NoZip) {
     Write-Step "生成压缩包 $zipPath"
@@ -122,7 +136,60 @@ if (-not $NoZip) {
     Compress-Archive -Path (Join-Path $pkgRoot '*') -DestinationPath $zipPath -Force
 }
 
+# ---- 9) 单文件自解压版：7zSD.sfx（安装器模块）+ 配置 + 7z 数据 拼成单个 exe ----
+$sfxExe = ""
+if ($Sfx) {
+    Write-Step '生成单文件自解压版...'
+    if (-not (Test-Path $SevenZip)) { throw "找不到 7-Zip: $SevenZip" }
+    if (-not $SfxModule) { $SfxModule = Join-Path $RepoRoot 'tools\7zSD.sfx' }
+    if (-not (Test-Path $SfxModule)) {
+        throw "找不到 SFX 模块: $SfxModule`n（请使用 -SfxModule 指定 7zSD.sfx，或从 7-Zip LZMA SDK 获取）"
+    }
+
+    # 工作文件放临时目录，避免污染包目录，也防止 7z 把自己打进归档
+    $workDir = Join-Path $env:TEMP ("pmg_sfx_" + $PID)
+    New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+    $cfgPath = Join-Path $workDir '_sfx_config.txt'
+    $arcPath = Join-Path $workDir '_pkg.7z'
+    $sfxExe  = Join-Path $OutDir "PointMatchGuide_${Version}_standalone.exe"
+
+    # 7zSD 安装器模块要求：配置以 ;!@Install@!UTF-8! 开头、UTF-8（无 BOM）编码。
+    # Progress="no" 隐藏进度窗口；RunProgram 相对临时解压目录（即包内 bin\ 子路径）。
+    $cfgLines = @(
+        ';!@Install@!UTF-8!',
+        "Title=`"PointMatchGuide $Version`"",
+        'Progress="no"',
+        'RunProgram="bin\pointmatchguide.exe"',
+        ';!@InstallEnd@!'
+    )
+    $cfgText = ($cfgLines -join "`r`n") + "`r`n"
+    [System.IO.File]::WriteAllText($cfgPath, $cfgText, (New-Object System.Text.UTF8Encoding($false)))
+
+    # 以包目录为根压缩（归档根包含 bin\、etc\ 等），解压后内核按 <exe>/../etc 仍能找到配置。
+    # vcredist 备用安装包不进单文件版（VC 运行库已随 bin\ 本地部署），避免徒增体积。
+    Push-Location $pkgRoot
+    try {
+        & $SevenZip a -t7z -mx9 $arcPath '*' "-x!vcredist_x64.exe" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw '7-Zip 压缩失败' }
+    } finally {
+        Pop-Location
+    }
+
+    # 拼接：7zSD.sfx + SFX 配置 + 7z 数据
+    $sfxBytes  = [System.IO.File]::ReadAllBytes($SfxModule)
+    $cfgBytes  = [System.IO.File]::ReadAllBytes($cfgPath)
+    $arcBytes  = [System.IO.File]::ReadAllBytes($arcPath)
+    $outBytes  = New-Object byte[] ($sfxBytes.Length + $cfgBytes.Length + $arcBytes.Length)
+    [System.Buffer]::BlockCopy($sfxBytes, 0, $outBytes, 0, $sfxBytes.Length)
+    [System.Buffer]::BlockCopy($cfgBytes, 0, $outBytes, $sfxBytes.Length, $cfgBytes.Length)
+    [System.Buffer]::BlockCopy($arcBytes, 0, $outBytes, $sfxBytes.Length + $cfgBytes.Length, $arcBytes.Length)
+    [System.IO.File]::WriteAllBytes($sfxExe, $outBytes)
+
+    Remove-Item $workDir -Recurse -Force
+}
+
 Write-Host ''
 Write-Host '打包完成：' -ForegroundColor Green
 Write-Host "  目录: $pkgRoot"
 if (-not $NoZip) { Write-Host "  zip : $zipPath" }
+if ($Sfx) { Write-Host "  sfx : $sfxExe" }
