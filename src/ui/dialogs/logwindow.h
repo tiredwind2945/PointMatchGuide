@@ -3,11 +3,10 @@
 #include <QDialog>
 #include <QDateTime>
 #include <QSet>
+#include <memory>
 
-class QTableWidget;
-class QComboBox;
-class QLineEdit;
-class QCheckBox;
+#include "ui_logwindow.h"
+
 class LogManager;
 
 /// 系统日志窗口（UI 层，订阅 LogManager::messageLogged 展示）
@@ -44,11 +43,10 @@ private:
     QString rowsToText(const QList<int> &rows) const;
 
     LogManager *m_logger;
-    QTableWidget *m_table;
-    QComboBox *m_levelFilter;
-    QComboBox *m_moduleFilter;
-    QLineEdit *m_search;
-    QCheckBox *m_autoScroll;
+
+    /// 由 .ui 生成的界面成员（结构/布局见 ui/dialogs/logwindow.ui）
+    std::unique_ptr<Ui::LogWindow> ui;
+
     QSet<QString> m_modules;   // 已出现的分类
     static constexpr int kMaxRows = 5000;
 };
