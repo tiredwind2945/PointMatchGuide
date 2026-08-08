@@ -99,42 +99,42 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/mmslite   ${CMAKE_BINARY_DIR}
 add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/mmssrv    ${CMAKE_BINARY_DIR}/mmssrv)
 add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/p61850srv ${CMAKE_BINARY_DIR}/p61850srv)
 
-# 源代码文件
+# 源代码文件（按目录分层：app=入口/主窗，core=业务服务，ui/controllers=页面控制器，ui/dialogs=对话框）
 set(SRC_FILES
-    main.cpp
-    mainwindow.cpp
-    importcontroller.cpp
-    validationcontroller.cpp
-    networkconfigcontroller.cpp
-    channelconfigcontroller.cpp
-    simu104controller.cpp
-    simu61850controller.cpp
-    page_importscd.cpp
-    powerdictmanager.cpp
-    powerpointenginepro.cpp
-    dbmanager.cpp
-    logindialog.cpp
-    usermanagerdialog.cpp
-    projectmanagerdialog.cpp
-    projecteditdialog.cpp
-    projectmanager.cpp
-    mappingmanagerdialog.cpp
-    protocol61850dialog.cpp
-    pointmatchconfigdialog.cpp
-    ptm_verifier.cpp
-    pointmatchengine.cpp
-    pointmatchcontroller.cpp
-    backendverifier.cpp
-    backendverifycontroller.cpp
-    reportbuilder.cpp
-    reportpagecontroller.cpp
-    reportpdfwriter.cpp
-    refmatcher.cpp
+    app/main.cpp
+    app/mainwindow.cpp
+    app/page_importscd.cpp
+    ui/controllers/importcontroller.cpp
+    ui/controllers/validationcontroller.cpp
+    ui/controllers/networkconfigcontroller.cpp
+    ui/controllers/channelconfigcontroller.cpp
+    ui/controllers/simu104controller.cpp
+    ui/controllers/simu61850controller.cpp
+    ui/controllers/pointmatchcontroller.cpp
+    ui/controllers/backendverifycontroller.cpp
+    ui/controllers/reportpagecontroller.cpp
+    core/powerdictmanager.cpp
+    core/powerpointenginepro.cpp
+    core/dbmanager.cpp
+    core/projectmanager.cpp
+    core/ptm_verifier.cpp
+    core/pointmatchengine.cpp
+    core/backendverifier.cpp
+    core/reportbuilder.cpp
+    core/reportpdfwriter.cpp
+    core/refmatcher.cpp
+    ui/dialogs/logindialog.cpp
+    ui/dialogs/usermanagerdialog.cpp
+    ui/dialogs/projectmanagerdialog.cpp
+    ui/dialogs/projecteditdialog.cpp
+    ui/dialogs/mappingmanagerdialog.cpp
+    ui/dialogs/protocol61850dialog.cpp
+    ui/dialogs/pointmatchconfigdialog.cpp
+    ui/dialogs/filecontentdialog.cpp
+    ui/dialogs/filediffdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
     logging/logwindow.cpp
-    filecontentdialog.cpp
-    filediffdialog.cpp
 )
 set(PARSER_FILES
     parser/scdworker.h
@@ -204,11 +204,11 @@ set(GSE_FILES
     iec61850/gse/goose_engine.cpp
 )
 set(SIMU104_FILES
-    simu104_send_dialog.cpp
+    ui/dialogs/simu104_send_dialog.cpp
 )
 set(UI_FILES
-    mainwindow.ui
-    projectmanagerdialog.ui
+    app/mainwindow.ui
+    ui/dialogs/projectmanagerdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
@@ -233,7 +233,12 @@ add_executable(pointmatchguide
 # 第三方头文件
 target_include_directories(pointmatchguide
     PRIVATE
+        ${PROJECT_SOURCE_DIR}
         ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/app
+        ${PROJECT_SOURCE_DIR}/core
+        ${PROJECT_SOURCE_DIR}/ui/controllers
+        ${PROJECT_SOURCE_DIR}/ui/dialogs
         ${PROJECT_SOURCE_DIR}/parser
         ${PROJECT_SOURCE_DIR}/store
         ${PROJECT_SOURCE_DIR}/custom_widgets
@@ -364,7 +369,10 @@ add_test(NAME ntp_protocol COMMAND pmg_ntp_test)
 add_executable(pmg_pointtype_test
     test/pointtype_test.cpp
 )
-target_include_directories(pmg_pointtype_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_include_directories(pmg_pointtype_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
 target_link_libraries(pmg_pointtype_test PRIVATE Qt5::Core)
 add_test(NAME pointtype COMMAND pmg_pointtype_test)
 
@@ -378,13 +386,14 @@ add_executable(pmg_mappingrebuild_test
     store/pointtablestore.cpp
     store/iedstore.cpp
     store/mappingrebuild.cpp
-    refmatcher.cpp
-    powerdictmanager.cpp
-    powerpointenginepro.cpp
+    core/refmatcher.cpp
+    core/powerdictmanager.cpp
+    core/powerpointenginepro.cpp
     pointmatchguide.qrc
 )
 target_include_directories(pmg_mappingrebuild_test PRIVATE
     ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
     ${PROJECT_SOURCE_DIR}/store
 )
 target_link_libraries(pmg_mappingrebuild_test PRIVATE
