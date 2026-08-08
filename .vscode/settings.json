@@ -1,7 +1,0 @@
-{
-    "cmake.useCMakePresets": "always",
-    "cmake.defaultConfigurePreset": "msvc2022-release",
-    "cmake.defaultBuildPreset": "msvc2022-release",
-    "cmake.sourceDirectory": "${workspaceFolder}/src",
-    "cmake.configureOnOpen": true
-}
