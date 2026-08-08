@@ -54,16 +54,18 @@ WorkerHandle<Worker> spawnWorker(QWidget *parent, const QString &busyLabel, Args
     h.worker   = new Worker(std::forward<Args>(args)...);
     h.worker->moveToThread(h.thread);
 
-    connect(h.thread, &QThread::started, h.worker, &Worker::process);
-    connect(h.worker, &Worker::progressText, h.progress, &QProgressDialog::setLabelText);
-    connect(h.worker, &Worker::progress, h.progress, [p = h.progress](int done, int total) {
+    // 使用 QObject::connect 显式限定：connect 为 Qt 命名空间的自由函数，
+    // 模板内依赖 ADL 查找在 MSVC 下不可靠（deleteLater 连线无 Qt 类型实参）
+    QObject::connect(h.thread, &QThread::started, h.worker, &Worker::process);
+    QObject::connect(h.worker, &Worker::progressText, h.progress, &QProgressDialog::setLabelText);
+    QObject::connect(h.worker, &Worker::progress, h.progress, [p = h.progress](int done, int total) {
         if (total > 0) p->setMaximum(total);
         p->setValue(done);
     });
 
     // 自动释放：Worker 随 finished 释放，线程随其结束释放
-    connect(h.worker, &Worker::finished, h.worker, &QObject::deleteLater);
-    connect(h.thread, &QThread::finished, h.thread, &QObject::deleteLater);
+    QObject::connect(h.worker, &Worker::finished, h.worker, &QObject::deleteLater);
+    QObject::connect(h.thread, &QThread::finished, h.thread, &QObject::deleteLater);
 
     return h;
 }

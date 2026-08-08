@@ -10,19 +10,6 @@
 
 namespace MappingRebuild {
 
-namespace {
-/// 仅保留当前工程的 master 点（PointTableStore 返回全库数据，需在此过滤）
-QVector<MasterPointRecord> projectMasterPoints(const PointTableStore &ptStore, int projectId)
-{
-    QVector<MasterPointRecord> result;
-    const auto all = ptStore.loadMasterPoints(projectId);
-    for (const auto &mp : all)
-        if (mp.projectId == projectId)
-            result.append(mp);
-    return result;
-}
-} // namespace
-
 void rebuild(QSqlDatabase &conn, MappingStore &mapStore, IedStore &iedStore,
              PointTableStore &ptStore, int projectId, int flags,
              const std::function<void(int, int)> &progressCb,
@@ -31,7 +18,7 @@ void rebuild(QSqlDatabase &conn, MappingStore &mapStore, IedStore &iedStore,
     // 提前一次性加载全部关联数据，各步骤按需使用（避免重复查询）
     const auto scdPoints      = iedStore.loadAllScdPoints();
     const auto rcdPoints      = ptStore.loadAllRcdPoints();
-    const auto projectMaster  = projectMasterPoints(ptStore, projectId);
+    const auto projectMaster  = ptStore.loadMasterPoints(projectId);   // 工程库为单工程，库内 master 点即属当前工程
 
     // RCD→SCD：需两侧都有数据才可匹配（RCD 导入 / SCD 写库共用）
     if ((flags & RcdToScd) && !rcdPoints.isEmpty() && !scdPoints.isEmpty()) {
