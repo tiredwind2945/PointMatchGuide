@@ -1,0 +1,5 @@
+# 脚本行结尾规范：bash 脚本必须 LF，Windows 批处理必须 CRLF
+*.sh   text eol=lf
+*.bash text eol=lf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
