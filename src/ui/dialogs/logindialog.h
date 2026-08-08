@@ -1,11 +1,9 @@
 #pragma once
 
 #include <QDialog>
-#include <QLineEdit>
-#include <QPushButton>
-#include <QLabel>
-
+#include <memory>
 #include "dbmanager.h"
+#include "ui_logindialog.h"
 
 class LoginDialog : public QDialog
 {
@@ -19,9 +17,6 @@ private slots:
     void onLogin();
 
 private:
-    QLineEdit *m_usernameEdit = nullptr;
-    QLineEdit *m_passwordEdit = nullptr;
-    QLabel *m_statusLabel = nullptr;
-
     UserInfo m_user;
+    std::unique_ptr<Ui::LoginDialog> ui;
 };
