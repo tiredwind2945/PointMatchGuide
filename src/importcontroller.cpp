@@ -451,7 +451,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
 
     // 弹出 IED 选择界面
     QSet<QString> selectedIedNames;
-    if (!m_importedIedItems.isEmpty()) {
+    if (!m_importedIedItems.empty()) {
         // 构造供选择对话框读取的原始指针列表（节点所有权仍归本控制器）
         QList<QStandardItem*> rawItems;
         rawItems.reserve(int(m_importedIedItems.size()));
