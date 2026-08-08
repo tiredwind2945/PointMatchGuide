@@ -76,19 +76,12 @@ struct PointRuntime
     bool valid = false;     // 是否有过有效值
 };
 
-enum class PointType
-{
-    Unknown,
-    YX,   // 遥信
-    YC,   // 遥测
-    YK    // 遥控
-};
-
+// 运行时整行点记录（含定义与运行值；当前无使用方，保留供后续扩展）
 struct PointRow
 {
     PointDef def;
     PointRuntime rt;
-    PointType type = PointType::Unknown;
+    int type = 0;       // 点类型（取值见 dbtypes.h 的 PointType 常量：0未知 1遥信 2遥测 3遥控 4遥调）
 
     bool commOk = true;     // IED 通信状态（非 61850 原生）
 };
