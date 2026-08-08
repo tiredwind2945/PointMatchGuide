@@ -258,6 +258,39 @@ else()
 endif()
 
 # ====================================================================
+# Qt 运行库部署（仅主程序）
+# 构建完成后用 Qt 自带 windeployqt 把依赖的 Qt DLL / 平台插件 / SQL
+# 驱动 / MSVC 运行库复制到 exe 旁（如 d:\dep\bin\Release），
+# 否则未安装 Qt 的机器上启动会报缺少 Qt5Core.dll 等。
+# 按当前构建配置自动选择 --debug / --release。
+# ====================================================================
+if(WIN32)
+    # 由 Qt5::Core 的导入库路径推导 Qt 安装目录的 bin（避免硬编码 Qt 路径）
+    get_target_property(_qt5core_release Qt5::Core IMPORTED_LOCATION_RELEASE)
+    if(_qt5core_release)
+        set(_qt5core_dll "${_qt5core_release}")
+    else()
+        get_target_property(_qt5core_dll Qt5::Core IMPORTED_LOCATION)
+    endif()
+    if(_qt5core_dll)
+        get_filename_component(_qt_bin_dir "${_qt5core_dll}" DIRECTORY)
+        set(_windeployqt "${_qt_bin_dir}/windeployqt.exe")
+        if(EXISTS "${_windeployqt}")
+            add_custom_command(TARGET pointmatchguide POST_BUILD
+                COMMAND "${_windeployqt}"
+                    --no-translations
+                    "$<IF:$<CONFIG:Debug>,--debug,--release>"
+                    "$<TARGET_FILE:pointmatchguide>"
+                COMMENT "windeployqt 部署 Qt 运行库到 exe 旁"
+                VERBATIM
+            )
+        else()
+            message(WARNING "未找到 windeployqt（${_windeployqt}），跳过 Qt 运行库部署")
+        endif()
+    endif()
+endif()
+
+# ====================================================================
 # IEC 61850 移植内核冒烟测试（控制台程序，不依赖 GUI）
 # ====================================================================
 add_executable(pmg_61850_smoke

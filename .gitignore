@@ -25,3 +25,5 @@ mms.log
 .vscode/query_state.py
 .vscode/query_cmake_state.py
 .vscode/append_gitignore.py
+# 本机构建/运行脚本（硬编码本机 VS 路径与工作目录，随机器变化，不入库）
+.vscode/*.cmd
