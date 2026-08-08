@@ -4,6 +4,9 @@ project(PointMatchGuide
     LANGUAGES CXX
 )
 
+# 启用 CTest：使下方各 add_test 可通过 ctest 一键运行（.主程序不受影响）
+enable_testing()
+
 # 设置目标生成位置（可用 -DDEP_ROOT=... 覆盖；默认在仓库上级的 dep 目录）
 set(DEP_ROOT "${PROJECT_SOURCE_DIR}/../../../dep" CACHE PATH "依赖与产物输出根目录")
 # 可执行/DLL 与静态库均按构建类型分流，避免 Debug/Release 在同一目录互相覆盖。
@@ -342,6 +345,58 @@ target_include_directories(pmg_104_smoke PRIVATE
     ${PROJECT_SOURCE_DIR}/logging
 )
 target_link_libraries(pmg_104_smoke PRIVATE Qt5::Core Qt5::Network)
+
+# ====================================================================
+# 单元测试（控制台程序，接入 CTest；各 add_test 由 enable_testing 启用）
+# ====================================================================
+
+# NTP/SNTP 协议层单元测试（无 GUI、无网络；纯协议编解码）
+# 此前孤儿目标未接入构建，此处补齐接线。
+add_executable(pmg_ntp_test
+    test/ntp_protocol_test.cpp
+    timesync/ntp_protocol.cpp
+)
+target_include_directories(pmg_ntp_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_ntp_test PRIVATE Qt5::Core)
+add_test(NAME ntp_protocol COMMAND pmg_ntp_test)
+
+# 点类型常量/辅助函数单元测试（评审项4 点类型魔法值抽取的回归）
+add_executable(pmg_pointtype_test
+    test/pointtype_test.cpp
+)
+target_include_directories(pmg_pointtype_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_pointtype_test PRIVATE Qt5::Core)
+add_test(NAME pointtype COMMAND pmg_pointtype_test)
+
+# 映射重建单元测试（评审项5 跨 worker 公共流程重构的回归）
+# 用临时 SQLite 文件库执行 RCD→SCD 与 主站→RCD 重建并校验结果；
+# 遥控/遥调名称相似度匹配（Control）依赖词典资源且属启发式，不在确定性单测覆盖。
+# 注意：运行本测试需要 QSQLITE 驱动插件可加载（ctest 前先 windeployqt 部署）。
+add_executable(pmg_mappingrebuild_test
+    test/mappingrebuild_test.cpp
+    store/mappingstore.cpp
+    store/pointtablestore.cpp
+    store/iedstore.cpp
+    store/mappingrebuild.cpp
+    refmatcher.cpp
+    powerdictmanager.cpp
+    powerpointenginepro.cpp
+    pointmatchguide.qrc
+)
+target_include_directories(pmg_mappingrebuild_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/store
+)
+target_link_libraries(pmg_mappingrebuild_test PRIVATE
+    Qt5::Core
+    Qt5::Sql
+    Qt5::Concurrent
+)
+add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
+
+# 既有冒烟测试接入 CTest
+add_test(NAME iec104_smoke COMMAND pmg_104_smoke)
+add_test(NAME iec61850_smoke COMMAND pmg_61850_smoke)
 
 # 配置完成后自动将 compile_commands.json 同步到源码目录（供 clangd 使用）
 if(WIN32)
