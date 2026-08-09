@@ -90,10 +90,10 @@ MSVC 下编译告警级别降至 `/W1`（2002-2005 年代 C 代码告警量巨�
 
 ```
 src/ 应用
- └── 3rdparty/p61850srv   61850 服务器核心（P6 数据模型、LoadSCD/LoadCID、报告、遥控）
-      └── 3rdparty/mmssrv  MMS Server Qt 封装（MMSHandler/MMSServer/MMSData）
-           └── 3rdparty/mmssrc  MMSLite 的 Qt/C 桥接（事件线程、mvl 用户回调、mmsop 服务表）
-                └── 3rdparty/mmslite（本目录）SISCO 协议栈
+ └── 3rdparty/61850/p61850srv   61850 服务器核心（P6 数据模型、LoadSCD/LoadCID、报告、遥控）
+      └── 3rdparty/61850/mmssrv  MMS Server Qt 封装（MMSHandler/MMSServer/MMSData）
+           └── 3rdparty/61850/mmssrc  MMSLite 的 Qt/C 桥接（事件线程、mvl 用户回调、mmsop 服务表）
+                └── 3rdparty/61850/mmslite（本目录）SISCO 协议栈
 ```
 
 > 注意：MMSLite 为 SISCO 商业软件，随产品分发需确认公司授权。

@@ -1,7 +1,7 @@
 # =====================================================================
 # SISCO MMSLite 静态库构建（CMake/MSVC 集成）
 #
-# 来源：3rdparty/mmslite（SISCO MMSEASE-LITE 商用协议栈，2002-2005）
+# 来源：3rdparty/61850/mmslite（SISCO MMSEASE-LITE 商用协议栈，2002-2005）
 # 构建划分与编译宏严格对应原工程 mk/unix/*/*.pro（qmake/MinGW 版），
 # 源文件清单由 cmake/mmslite_sources.cmake 提供（脚本从 .pro 提取）。
 #

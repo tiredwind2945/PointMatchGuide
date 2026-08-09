@@ -102,9 +102,9 @@ add_subdirectory(${QXLSX_SOURCE_DIR} ${CMAKE_BINARY_DIR}/qxlsx)
 #   p61850srv —— 61850 服务器核心：P6 模型/报告/遥控（原 IEC61850srv）
 # 业务层通过 src/iec61850 的 Facade 访问，不直接接触本层。
 # ====================================================================
-add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/mmslite   ${CMAKE_BINARY_DIR}/mmslite)
-add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/mmssrv    ${CMAKE_BINARY_DIR}/mmssrv)
-add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/p61850srv ${CMAKE_BINARY_DIR}/p61850srv)
+add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/mmslite   ${CMAKE_BINARY_DIR}/mmslite)
+add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/mmssrv    ${CMAKE_BINARY_DIR}/mmssrv)
+add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/p61850srv ${CMAKE_BINARY_DIR}/p61850srv)
 
 # 源代码文件（按目录分层：app=入口/主窗，core=业务服务，ui/controllers=页面控制器，ui/dialogs=对话框）
 set(SRC_FILES
