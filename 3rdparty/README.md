@@ -25,3 +25,11 @@
 - 来源：QXlsx 1.5.1（QtXlsxWriter 的 MIT 协议分支，https://github.com/QtExcel/QXlsx）
 - 集成方式：Windows 下无预编译库，由 `src/CMakeLists.txt` 通过 `add_subdirectory` 直接编译；
   Linux 部署机使用系统预编译库（`/home/epacs/epacs5000/sys/libQXlsx.so`），不走本目录。
+
+## lib60870
+
+- 位置：`lib60870/`
+- 用途：IEC 60870-5-101/104（IEC 104）通信库源码
+- 来源：lib60870-C 2.4.0（MZ Automation，https://github.com/mz-automation/lib60870）
+- 集成方式：自带独立 `CMakeLists.txt`，可作为 `add_subdirectory` 子工程编译静态库
+- 注意：lib60870-C 以 GPLv3+ 授权（商业使用需单独授权），随产品分发前需确认合规性。
