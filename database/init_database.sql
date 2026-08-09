@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS point_mapping
     cime_record_id  INTEGER,
     similarity      REAL DEFAULT 0.0,
     mapping_status  VARCHAR(32) NOT NULL DEFAULT 'UNMAPPED',
+    manual_confirmed INTEGER DEFAULT 0,
     operator_name   VARCHAR(64),
     updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     check_status    VARCHAR(32) DEFAULT 'UNTESTED',
@@ -248,6 +249,7 @@ CREATE TABLE IF NOT EXISTS channel_104_config
     timeout     INTEGER DEFAULT 3000,
     asdu        INTEGER DEFAULT 1,
     cot         INTEGER DEFAULT 5000,
+    sco_format  INTEGER DEFAULT 0,
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(project_id, channel_no)
 );

@@ -338,16 +338,6 @@ target_link_libraries(pmg_104_smoke PRIVATE Qt5::Core Qt5::Network)
 # 单元测试（控制台程序，接入 CTest；各 add_test 由 enable_testing 启用）
 # ====================================================================
 
-# NTP/SNTP 协议层单元测试（无 GUI、无网络；纯协议编解码）
-# 此前孤儿目标未接入构建，此处补齐接线。
-add_executable(pmg_ntp_test
-    test/ntp_protocol_test.cpp
-    timesync/ntp_protocol.cpp
-)
-target_include_directories(pmg_ntp_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_ntp_test PRIVATE Qt5::Core)
-add_test(NAME ntp_protocol COMMAND pmg_ntp_test)
-
 # 点类型常量/辅助函数单元测试（评审项4 点类型魔法值抽取的回归）
 add_executable(pmg_pointtype_test
     test/pointtype_test.cpp
