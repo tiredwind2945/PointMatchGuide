@@ -24,6 +24,9 @@ signals:
     // ---- 解析后的完整 IED 数据（用于写入数据库 ied / point 表）----
     void iedDataParsed(const QVector<IEDInfo> &iedList);
 
+    // ---- SCD 版本信息（用于回填数据库 project_file 表）----
+    void scdVersionInfo(const ScdVersionInfo &info);
+
     // ---- 工程元数据（用于写入数据库 project 表）----
     void substationReady(const QString &name, const QString &desc);
     void iedManufacturers(const QStringList &manufacturers);
@@ -41,6 +44,9 @@ public slots:
             emit finished(false, "SCD解析失败");
             return;
         }
+
+        // SCD 版本/谱系信息（命名空间/Edition/Header 版本），供写库回填
+        emit scdVersionInfo(parser.scdVersionInfo());
 
         // 获取Substation信息（如果有的话）
         QVector<SubstationInfo> ls_substation = parser.getSubstations();

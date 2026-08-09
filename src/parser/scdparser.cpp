@@ -145,6 +145,9 @@ bool ScdParser::parse(const QString &filePath)
     // parsePoint 兜底点 desc 时使用，保证导入与重新加载后名称列一致
     m_doiDescs = extractDoiDescs(filePath);
 
+    // 版本信息（命名空间/Edition/SCL 根属性/<Header> 属性），供校验与写库回填
+    parseVersionInfo();
+
     parseSubStation();
     parseIED();
     parseCommunication();
@@ -152,6 +155,69 @@ bool ScdParser::parse(const QString &filePath)
     parsePoint();
 
     return true;
+}
+
+void ScdParser::parseVersionInfo()
+{
+    // 版本信息来源有两处：SCL 根元素属性（version/revision/release + 命名空间）
+    // 与 <Header> 属性。原始字段全部保存，Edition 以命名空间为准推导，
+    // 一致性判定（如 2003 命名空间却标 version="2007"）由 validate() 负责。
+    m_versionInfo = ScdVersionInfo();
+
+    QDomElement root = m_doc.documentElement();
+    if (root.isNull() || root.tagName() != "SCL")
+        return;
+
+    // 注意：parse() 使用 setContent 时未开启 namespaceProcessing（默认 false），
+    // 此时 namespaceURI() 恒为空，无法据此判定 Edition；但 xmlns 声明在
+    // 非命名空间处理模式下仍作为普通属性保留，故直接从属性取值。
+    // 容错：若根元素用了命名空间前缀（<scl:SCL xmlns:scl="...">），
+    // 则按前缀匹配对应的 xmlns:prefix 声明。
+    QString ns = root.attribute("xmlns");
+    if (ns.isEmpty()) {
+        const QString tag = root.tagName();
+        const int colon = tag.indexOf(':');
+        const QString prefix = colon >= 0 ? tag.left(colon) : QString();
+        const QString want = prefix.isEmpty()
+                ? QStringLiteral("xmlns")
+                : QStringLiteral("xmlns:") + prefix;
+        QDomNamedNodeMap attrs = root.attributes();
+        for (int i = 0; i < attrs.count(); ++i) {
+            const QDomAttr a = attrs.item(i).toAttr();
+            if (a.name() == want) {
+                ns = a.value();
+                break;
+            }
+        }
+    }
+    m_versionInfo.namespaceUri = ns;
+
+    m_versionInfo.rootVersion   = root.attribute("version");
+    m_versionInfo.rootRevision  = root.attribute("revision");
+    m_versionInfo.rootRelease   = root.attribute("release");
+
+    QDomElement header = root.firstChildElement("Header");
+    if (!header.isNull()) {
+        m_versionInfo.headerVersion  = header.attribute("version");
+        m_versionInfo.headerRevision = header.attribute("revision");
+        m_versionInfo.headerRelease  = header.attribute("release");
+        m_versionInfo.toolId         = header.attribute("toolID");
+        // 修订历史（Hitem）：部分厂家（如南瑞）维护于 Header.History 下，一并记录
+        QDomElement history = header.firstChildElement("History");
+        if (!history.isNull()) {
+            QDomElement hitem = history.firstChildElement("Hitem");
+            if (!hitem.isNull())
+                m_versionInfo.historyItem = hitem.text().trimmed();
+        }
+    }
+
+    // 推导 Edition：以命名空间为准（2003/SCL = Edition 1，2007/SCL = Edition 2）
+    if (m_versionInfo.namespaceUri.contains("2007/SCL"))
+        m_versionInfo.edition = "Edition 2";
+    else if (m_versionInfo.namespaceUri.contains("2003/SCL"))
+        m_versionInfo.edition = "Edition 1";
+    else
+        m_versionInfo.edition = "未知";
 }
 
 void ScdParser::parseSubStation()
@@ -448,12 +514,47 @@ QVector<ScdValidationItem> ScdParser::validate() const
     } else {
         QString hdrVer = header.attribute("version");
         QString hdrRev = header.attribute("revision");
+        QString hdrRel = header.attribute("release");
         QString hdrTool = header.attribute("toolID");
         add(ScdValidationItem::Info,
-            QString("Header: version=%1, revision=%2, tool=%3")
+            QString("Header: version=%1, revision=%2, release=%3, tool=%4")
                 .arg(hdrVer.isEmpty() ? "?" : hdrVer,
                      hdrRev.isEmpty() ? "?" : hdrRev,
+                     hdrRel.isEmpty() ? "?" : hdrRel,
                      hdrTool.isEmpty() ? "?" : hdrTool));
+    }
+
+    // 1.5 版本/谱系校验
+    const ScdVersionInfo &ver = m_versionInfo;
+    add(ScdValidationItem::Info,
+        QString("SCL 版本: %1（命名空间 %2）")
+            .arg(ver.edition.isEmpty() ? "未知" : ver.edition,
+                 ver.namespaceUri.isEmpty() ? "?" : ver.namespaceUri));
+    if (!ver.rootVersion.isEmpty()) {
+        add(ScdValidationItem::Info,
+            QString("SCL 根元素: version=%1, revision=%2, release=%3")
+                .arg(ver.rootVersion.isEmpty() ? "?" : ver.rootVersion,
+                     ver.rootRevision.isEmpty() ? "?" : ver.rootRevision,
+                     ver.rootRelease.isEmpty() ? "?" : ver.rootRelease));
+    }
+    // 2003 命名空间却标记 version="2007"：国内厂家（南瑞/国电南自等）常见
+    // 混合标记，实际结构仍为 Edition 1
+    if (ver.namespaceUri.contains("2003/SCL") && ver.rootVersion == "2007") {
+        add(ScdValidationItem::Warning,
+            "SCL 命名空间为 2003 但根元素 version=\"2007\"，属厂商混合标记"
+            "（伪 Edition 2），按 Edition 1 结构解析");
+    }
+    if (ver.namespaceUri.isEmpty()) {
+        add(ScdValidationItem::Warning, "SCL 根元素缺少命名空间，无法判定 Edition");
+    }
+    if (ver.headerVersion.isEmpty()) {
+        add(ScdValidationItem::Warning, "Header 缺少 version 属性");
+    }
+    if (!ver.toolId.isEmpty()) {
+        add(ScdValidationItem::Info, QString("SCD 生成工具: %1").arg(ver.toolId));
+    }
+    if (!ver.historyItem.isEmpty()) {
+        add(ScdValidationItem::Info, QString("SCD 修订记录: %1").arg(ver.historyItem));
     }
 
     // 2. Substation

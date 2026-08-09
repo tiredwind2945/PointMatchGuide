@@ -93,6 +93,24 @@ struct ScdValidationItem {
     QString message;
 };
 
+// SCD 版本/谱系信息（parse 后有效）
+// 版本信息可能出现在两处：SCL 根元素属性（version/revision/release + 命名空间）
+// 与 <Header> 属性。国内厂家（南瑞/国电南自等）常只填其一，甚至出现
+// 「2003 命名空间 + 根 version=\"2007\"」的混合标记，故保留原始字段，
+// 由 validate() 依据命名空间推导 Edition 并做一致性判定。
+struct ScdVersionInfo {
+    QString namespaceUri;   // SCL 根命名空间（判定 Edition 的依据）
+    QString edition;        // 推导结论：Edition 1 / Edition 2 / 未知
+    QString rootVersion;    // SCL 根元素 version 属性
+    QString rootRevision;   // SCL 根元素 revision 属性
+    QString rootRelease;    // SCL 根元素 release 属性
+    QString headerVersion;  // Header.version
+    QString headerRevision; // Header.revision
+    QString headerRelease;  // Header.release
+    QString toolId;         // Header.toolID（SCD 生成工具）
+    QString historyItem;    // Header.History.Hitem 修订记录（可选）
+};
+
 // GOOSE 控制块（GSEControl）信息：用于仿真发布 GOOSE 报文
 struct GseControl
 {
@@ -107,6 +125,7 @@ struct GseControl
 
 Q_DECLARE_METATYPE(QVector<IEDInfo>)
 Q_DECLARE_METATYPE(QVector<ScdValidationItem>)
+Q_DECLARE_METATYPE(ScdVersionInfo)
 
 class ScdParser
 {
@@ -134,11 +153,16 @@ public:
     // 详细校验：parse 后调用，返回所有发现的问题（含 Info/Warning/Error）
     QVector<ScdValidationItem> validate() const;
 
+    /// SCD 版本/谱系信息（parse 后有效，供校验与写库回填）
+    const ScdVersionInfo &scdVersionInfo() const { return m_versionInfo; }
+
 private:
     void parseSubStation();
     void parseIED();
     void parsePoint();
     void parseCommunication();
+    /// 提取版本信息：命名空间/Edition/SCL 根属性/<Header> 属性
+    void parseVersionInfo();
 
 private:
     QDomDocument m_doc;
@@ -152,4 +176,7 @@ private:
     // 客户端 parse_cid_from_file 一致）：parsePoint 用它兜底点 desc，保证导入
     // 写入数据库的描述与「重新加载SCD」后显示的名称一致
     QMap<QString, QString> m_doiDescs;
+
+    // SCD 版本/谱系信息（parseVersionInfo 填充）
+    ScdVersionInfo m_versionInfo;
 };

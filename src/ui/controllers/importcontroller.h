@@ -53,7 +53,8 @@ private:
                              QProgressDialog *progress, QThread *thread);
 
     /// RCD 导入（异步，工作线程中执行解析 + 写库 + 重建映射，参照 Excel 导入模式）
-    void startRcdImport(const QString &copiedFile);
+    /// @param filePath 待解析的 RCD 源文件路径（解析成功后才登记入工程目录）
+    void startRcdImport(const QString &filePath);
 
     /// RCD 导入线程结束后的收尾：关闭进度框、更新标签、提示结果
     void onRcdImportFinished(bool ok, const QString &err, int saved,
@@ -79,10 +80,14 @@ private:
     // ---- SCD 导入暂存 ----
     // IED 树节点由 unique_ptr 独占持有，随列表析构自动释放（消除手动 delete）
     std::vector<std::unique_ptr<QStandardItem>> m_importedIedItems;
-    QString m_importedSubstationDesc;
-    QStringList m_importedManufacturers;
     QVector<IEDInfo> m_parsedIedData;
     QVector<ScdValidationItem> m_importedValidationItems;
+    // SCD 版本/谱系信息：解析线程暂存，待版本化入库成功后回填 project_file 表
+    // （入库点在 onScdImportFinished 提交阶段，故不能在解析线程直接写库）
+    QString m_importedScdEdition;
+    QString m_importedScdHeaderVersion;
+    QString m_importedScdHeaderRevision;
+    QString m_importedScdToolId;
     bool m_scdImportInProgress = false;
     bool m_rcdImportInProgress = false;
     bool m_excelImportInProgress = false;

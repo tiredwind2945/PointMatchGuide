@@ -33,6 +33,10 @@ void ProjectStore::createTables()
         "  file_size   INTEGER,"
         "  is_current  INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN (0,1)),"
         "  remark      TEXT,"
+        "  scd_edition TEXT,"
+        "  scd_version TEXT,"
+        "  scd_revision TEXT,"
+        "  scd_tool_id TEXT,"
         "  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(file_type, version)"
         ")"
@@ -42,7 +46,10 @@ void ProjectStore::createTables()
 QString ProjectStore::getNextFileVersion(int fileType)
 {
     QSqlQuery query(m_db);
-    query.prepare("SELECT version FROM project_file WHERE file_type = ? ORDER BY version DESC LIMIT 1");
+    // 版本号按数值排序：version 为 TEXT 列，直接 ORDER BY version 会出现 "10"<"9"
+    // 的错误顺序，进而导致版本号分配倒退、重复导入撞 UNIQUE(file_type, version)
+    query.prepare("SELECT version FROM project_file WHERE file_type = ? "
+                  "ORDER BY CAST(version AS INTEGER) DESC LIMIT 1");
     query.addBindValue(fileType);
 
     if (query.exec() && query.next()) {
@@ -95,6 +102,50 @@ int ProjectStore::saveProjectFile(int fileType, const QString &version,
 }
 
 
+int ProjectStore::replaceProjectFile(int fileType, const QString &version,
+                                     const QString &fileName, const QString &filePath,
+                                     qint64 fileSize, const QString &md5)
+{
+    // 替换型写入：先删除同类型全部旧记录，再插入新记录。
+    // 适用场景：SCD 固定版本 "1.0" 重复导入时，saveProjectFile 会撞
+    // UNIQUE(file_type, version) 约束而静默失败，导致旧行 metadata 陈旧、
+    // 新文件无法入库。
+    QSqlQuery del(m_db);
+    del.prepare("DELETE FROM project_file WHERE file_type = ?");
+    del.addBindValue(fileType);
+    del.exec();
+
+    return saveProjectFile(fileType, version, fileName, filePath, fileSize, md5);
+}
+
+
+bool ProjectStore::updateProjectFileScdVersion(const QString &filePath,
+                                               const QString &edition,
+                                               const QString &scdVersion,
+                                               const QString &revision,
+                                               const QString &toolId)
+{
+    // 按 file_path 定位 SCD 记录回填（file_type=1 即 SCD）；
+    // 不依赖文件版本号，避免重复导入时版本号冲突导致定位失败
+    QSqlQuery query(m_db);
+    query.prepare(
+        "UPDATE project_file SET scd_edition=?, scd_version=?, scd_revision=?, scd_tool_id=?"
+        " WHERE file_type=1 AND file_path=?"
+    );
+    query.addBindValue(edition);
+    query.addBindValue(scdVersion);
+    query.addBindValue(revision);
+    query.addBindValue(toolId);
+    query.addBindValue(filePath);
+
+    if (!query.exec()) {
+        qWarning() << "Update project_file scd version failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+
 bool ProjectStore::setProjectFileCurrent(int fileType, int fileId)
 {
     QSqlQuery query(m_db);
@@ -120,11 +171,14 @@ QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType)
     QVector<QVariantMap> result;
     QSqlQuery query(m_db);
 
-    QString sql = "SELECT id, file_type, version, file_name, file_path, file_size, md5, is_current, create_time "
+    QString sql = "SELECT id, file_type, version, file_name, file_path, file_size, md5, is_current, create_time,"
+                  " scd_edition, scd_version, scd_revision, scd_tool_id "
                   "FROM project_file";
     if (fileType > 0)
         sql += " WHERE file_type = ?";
-    sql += " ORDER BY file_type, version DESC";
+    // 版本号按数值排序（TEXT 列直接排序会让 "10" 排到 "9" 之前），
+    // create_time 作次级排序保证同数值版本（如历史遗留 "1"/"1.0"）顺序稳定
+    sql += " ORDER BY file_type, CAST(version AS INTEGER) DESC, create_time DESC";
 
     query.prepare(sql);
     if (fileType > 0)
@@ -142,6 +196,10 @@ QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType)
             row["md5"]        = query.value(6);
             row["is_current"] = query.value(7);
             row["create_time"]= query.value(8);
+            row["scd_edition"]= query.value(9);
+            row["scd_version"]= query.value(10);
+            row["scd_revision"]= query.value(11);
+            row["scd_tool_id"]= query.value(12);
             result.append(row);
         }
     }

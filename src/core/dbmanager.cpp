@@ -263,6 +263,22 @@ int DBManager::saveProjectFile(int fileType, const QString &version,
     return m_projectStore.saveProjectFile(fileType, version, fileName, filePath, fileSize, md5);
 }
 
+int DBManager::replaceProjectFile(int fileType, const QString &version,
+                                  const QString &fileName, const QString &filePath,
+                                  qint64 fileSize, const QString &md5)
+{
+    return m_projectStore.replaceProjectFile(fileType, version, fileName, filePath, fileSize, md5);
+}
+
+bool DBManager::updateProjectFileScdVersion(const QString &filePath,
+                                            const QString &edition,
+                                            const QString &scdVersion,
+                                            const QString &revision,
+                                            const QString &toolId)
+{
+    return m_projectStore.updateProjectFileScdVersion(filePath, edition, scdVersion, revision, toolId);
+}
+
 bool DBManager::setProjectFileCurrent(int fileType, int fileId)
 {
     return m_projectStore.setProjectFileCurrent(fileType, fileId);

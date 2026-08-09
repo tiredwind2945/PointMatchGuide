@@ -9,6 +9,7 @@
 
 #include <QSqlDatabase>
 #include <QSqlError>
+#include <QSqlQuery>
 #include <QDebug>
 
 ScdWriteWorker::ScdWriteWorker(const QString &projectDir, int projectId,
@@ -58,10 +59,17 @@ void ScdWriteWorker::process()
         PointTableStore ptStore;
         ptStore.setDatabase(conn);
 
-        // 1. 写入选中的 IED 及点位（显式事务批量提交）
+        // 1. 同一事务内先清空旧 IED/点位/映射，再写入新数据。
+        //    清库与写库共用事务：写库失败（磁盘满/DB 异常等）时一并回滚，
+        //    旧数据不丢失（原实现先在主线程清库再异步写库，写库失败即空库）
         const int total = m_ieds.size();
         emit progressText(QStringLiteral("正在写入 IED 数据（共 %1 个 IED）...").arg(total));
         conn.transaction();
+        mapStore.clearAll();
+        iedStore.clearAll();
+        ptStore.clearAll();
+        QSqlQuery clearSeq(conn);
+        clearSeq.exec(QStringLiteral("DELETE FROM sqlite_sequence"));
         int index = 0;
         for (const IEDInfo &ied : m_ieds) {
             emit progressText(QStringLiteral("正在写入 %1 ...").arg(ied.name));
@@ -99,11 +107,15 @@ void ScdWriteWorker::process()
             savedCount++;
             emit progress(++index, total);
         }
-        conn.commit();
+        const bool commitOk = conn.commit();
+        if (!commitOk) {
+            conn.rollback();
+            error = QStringLiteral("IED 数据写库失败：%1").arg(conn.lastError().text());
+        }
 
-        // 2. 重建点映射：须在会话内立即重建，否则 104 点表 IED 列与映射表
+        // 2. 重建点映射：须在事务提交成功后立即重建，否则 104 点表 IED 列与映射表
         //    为空直到重开工程（与原 UI 线程逻辑一致）
-        if (savedCount > 0) {
+        if (commitOk && savedCount > 0) {
             const auto progressCb = [this](int done, int total) {
                 if (total > 0) emit progress(done, total);
             };
@@ -115,7 +127,7 @@ void ScdWriteWorker::process()
 
         // 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警
         conn.close();
-        ok = true;
+        ok = commitOk;
     }
     closeConnection();
 

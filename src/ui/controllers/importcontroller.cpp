@@ -191,7 +191,8 @@ void ImportController::init()
         }
         if (!m_window->scdFile().isEmpty()) {
             auto ret = QMessageBox::question(m_window, "替换SCD",
-                "SCD文件已导入，重新导入将清除已有IED数据。\n是否继续？",
+                "SCD文件已导入，重新导入将新增一个SCD版本，"
+                "并清除旧 IED/点位/映射数据后重建。\n是否继续？",
                 QMessageBox::Yes | QMessageBox::No);
             if (ret != QMessageBox::Yes)
                 return;
@@ -203,37 +204,13 @@ void ImportController::init()
         if (!QFileInfo(scdFileToParse).isFile())
             return;
 
-        // 复制 SCD 文件到工程目录
-        QString destDir = m_window->projectDir() + "/files/scd/1";
-        QDir().mkpath(destDir);
-        QString destFile = destDir + "/" + QFileInfo(scdFileToParse).fileName();
-        if (QFile::exists(destFile))
-            QFile::remove(destFile);
-        if (!QFile::copy(scdFileToParse, destFile)) {
-            QMessageBox::warning(m_window, "错误", "无法复制SCD文件到工程目录");
-            return;
-        }
-
-        // 清除旧 IED/Point 数据
-        if (DBManager::instance().hasIEDs()) {
-            auto ret = QMessageBox::question(m_window, "替换SCD",
-                "将替换当前工程的SCD文件并重新导入，已有IED数据将被清除。\n是否继续？",
-                QMessageBox::Yes | QMessageBox::No);
-            if (ret != QMessageBox::Yes)
-                return;
-            DBManager::instance().clearAllProjectData();
-        }
-
-        // 记录到 project_file 表
-        DBManager::instance().saveProjectFile(
-            1 /* SCD */, "1.0",
-            QFileInfo(destFile).fileName(), destFile);
-
-        m_window->setScdFile(destFile);
         QSettings().setValue("LastOpenDir", QFileInfo(scdFileToParse).absolutePath());
 
-        // 触发解析
-        startScdImport(destFile);
+        // 此处不做任何提交（不复制、不写库、不更新界面状态）。
+        // 文件复制、版本化入库、IED 数据重建全部推迟到「解析成功且用户确认选择IED」之后
+        // （见 onScdImportFinished 提交阶段），保证解析失败或用户中途取消时不产生任何残留，
+        // 旧数据与旧版本状态原样保留。
+        startScdImport(scdFileToParse);
     });
 
     connect(ui->btn_importRCD, &QPushButton::clicked, this, [=](){
@@ -250,35 +227,19 @@ void ImportController::init()
         }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString selectedFile = QFileDialog::getOpenFileName(m_window, tr("选择RCD文件"), lastDir, "RCD文件(*.rcd *.RCD)");
-        if(!QFileInfo(selectedFile).isFile()){
-            // QMessageBox::warning(m_window, "提示", "请选择有效的RCD文件！");
-            ui->lbl_isimport_rcd->setText("未导入RCD文件");
-            ui->lbl_isimport_rcd->setToolTip("");
+        if (!QFileInfo(selectedFile).isFile())
             return;
-        }
 
         if (!RcdParser::isValidFile(selectedFile)) {
             QMessageBox::warning(m_window, "提示", "选择的文件不是规范的RCD文件！");
             return;
         }
 
-        // 复制文件到工程目录
-        QString copiedFile = selectedFile;
-        if (!m_window->projectDir().isEmpty()) {
-            ProjectManager &pm = ProjectManager::instance();
-            // Project info from ini file
-            pm.setProjectDir(m_window->projectDir());
-            pm.ensureSubDir("files/rcd");
+        QSettings().setValue("LastOpenDir", QFileInfo(selectedFile).absolutePath());
 
-            QString destPath;
-            int fid = pm.importFile(selectedFile, ProjectManager::FT_RCD,
-                                    &destPath);
-            if (fid > 0 && !destPath.isEmpty())
-                copiedFile = destPath;
-        }
-        m_window->setRcdFile(copiedFile);
-
-        // 解析 RCD 文件，写入 rcd_point 表（异步工作线程，避免界面卡顿）
+        // 不做任何提交（不复制、不登记、不改状态）：文件复制、版本化入库、
+        // 标签更新全部推迟到解析成功（见 onRcdImportFinished 提交阶段），
+        // 解析失败时旧数据与旧版本状态原样保留
         if (!m_window->projectDir().isEmpty()) {
             if (m_window->projectId() <= 0) {
                 QSettings info(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
@@ -286,16 +247,16 @@ void ImportController::init()
                     info.value("Info/name").toString(),
                     info.value("Info/stationName").toString()));
             }
-            // 标签在导入结束后由 onRcdImportFinished 按结果更新
-            m_rcdImportLastFile = copiedFile;
-            startRcdImport(copiedFile);
+            if (m_window->projectId() <= 0) {
+                QMessageBox::warning(m_window, "RCD导入", "工程ID无效，无法导入。");
+                return;
+            }
+            m_rcdImportLastFile = selectedFile;
+            startRcdImport(selectedFile);
         } else {
             ui->lbl_isimport_rcd->setText("未导入RCD文件");
             ui->lbl_isimport_rcd->setToolTip("");
         }
-
-        QFileInfo info(selectedFile);
-        QSettings().setValue("LastOpenDir", info.absolutePath());
     });
 
     // 查看解析结果弹窗（替代外部打开原始文件）
@@ -340,15 +301,18 @@ void ImportController::startScdImport(const QString &filePath)
     if (!registered) {
         qRegisterMetaType<QVector<IEDInfo>>("QVector<IEDInfo>");
         qRegisterMetaType<QVector<ScdValidationItem>>("QVector<ScdValidationItem>");
+        qRegisterMetaType<ScdVersionInfo>("ScdVersionInfo");
         registered = true;
     }
 
     // 清空上一次导入过程中暂存的数据
     m_importedIedItems.clear();
-    m_importedSubstationDesc.clear();
-    m_importedManufacturers.clear();
     m_parsedIedData.clear();
     m_importedValidationItems.clear();
+    m_importedScdEdition.clear();
+    m_importedScdHeaderVersion.clear();
+    m_importedScdHeaderRevision.clear();
+    m_importedScdToolId.clear();
 
     // 进度框
     QProgressDialog *progress = new QProgressDialog("正在加载SCD文件...", QString(), 0, 0, m_window);
@@ -371,20 +335,6 @@ void ImportController::startScdImport(const QString &filePath)
     connect(worker, &ScdWorker::appendIED, this, [=](QStandardItem *item) {
         m_importedIedItems.emplace_back(item);
     });
-    // 厂站名（仅新建工程时使用 SCD 中的站名，已有工程保持项目名不变）
-    connect(worker, &ScdWorker::sendSubstationName, this, [=](const QString &name) {
-        if (m_window->projectDir().isEmpty()) {
-            ui->lbl_substation->setText(name);
-        }
-    });
-    // 工程元数据
-    connect(worker, &ScdWorker::substationReady, this, [=](const QString &name, const QString &desc) {
-        Q_UNUSED(name);
-        m_importedSubstationDesc = desc;
-    });
-    connect(worker, &ScdWorker::iedManufacturers, this, [=](const QStringList &manufacturers) {
-        m_importedManufacturers = manufacturers;
-    });
     // 完整 IED 数据（用于写 ied / point 表）
     connect(worker, &ScdWorker::iedDataParsed, this, [=](const QVector<IEDInfo> &iedList) {
         m_parsedIedData = iedList;
@@ -394,6 +344,14 @@ void ImportController::startScdImport(const QString &filePath)
     // 校验结果
     connect(worker, &ScdWorker::validationResult, this, [=](const QVector<ScdValidationItem> &items) {
         m_importedValidationItems = items;
+    });
+    // SCD 版本信息：解析线程只暂存，等版本化入库成功后才回填 project_file 表
+    // （入库点在 onScdImportFinished 提交阶段，此处若直接写库会因行不存在而落空）
+    connect(worker, &ScdWorker::scdVersionInfo, this, [=](const ScdVersionInfo &info) {
+        m_importedScdEdition = info.edition;
+        m_importedScdHeaderVersion = info.headerVersion;
+        m_importedScdHeaderRevision = info.headerRevision;
+        m_importedScdToolId = info.toolId;
     });
 
     // 解析完成
@@ -423,13 +381,6 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         cleanupScdImport();
         return;
     }
-
-    // 更新进度：正在保存数据
-    progress->setLabelText("正在保存工程元数据...");
-    QApplication::processEvents();
-
-    ui->lbl_isimport_scd->setText("当前已导入");
-    ui->lbl_isimport_scd->setToolTip(filePath);
 
     // 显示校验结果（只弹错误/警告，不阻塞流程）
     if (!m_importedValidationItems.isEmpty()) {
@@ -470,44 +421,79 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         m_importedIedItems.clear();
     }
 
-    // 将选中的 IED 及点位写入数据库（异步工作线程，避免大 SCD 写库阻塞界面）
-    if (!selectedIedNames.isEmpty()) {
-        qDebug() << "=== DB write: selectedIedNames.size=" << selectedIedNames.size();
-
-        // 确保 project ID 已初始化
-        if (m_window->projectId() <= 0 && !m_window->projectDir().isEmpty()) {
-            QSettings info(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
-            m_window->setProjectId(DBManager::instance().ensureProject(
-                info.value("Info/name").toString(),
-                info.value("Info/stationName").toString()));
-        }
-        if (m_window->projectId() <= 0) {
-            qWarning() << "Cannot save SCD points: no valid project ID";
-            AsyncUtil::finishWorker(progress, thread);
-            return;
-        }
-
-        // 从解析结果中收集选中的 IED 完整数据（含点位），交给写库线程
-        QVector<IEDInfo> selectedIeds;
-        for (const IEDInfo &ied : qAsConst(m_parsedIedData)) {
-            if (selectedIedNames.contains(ied.name))
-                selectedIeds.append(ied);
-        }
+    // 未选择任何 IED（用户取消或 SCD 中无 IED）：放弃本次导入。
+    // 本函数尚未做任何提交（无复制、无库表变更、无界面状态改动），
+    // 旧数据与旧版本状态原样保留，退出即可
+    if (selectedIedNames.isEmpty()) {
         m_parsedIedData.clear();
-
-        // 解析线程已结束，退出并释放；写库 + 重建映射另起工作线程执行
         AsyncUtil::finishWorker(progress, thread);
-        startScdWriteBack(selectedIeds);
+        cleanupScdImport();
+        qCInfo(logImport, "SCD导入取消：未选择任何IED");
         return;
     }
 
-    // 未选择任何 IED：不写库，直接完成导入流程
-    m_parsedIedData.clear();
-    AsyncUtil::finishWorker(progress, thread);
+    // ===== 提交阶段：解析成功且用户已确认选择，开始落地 =====
 
-    qCInfo(logImport, "SCD导入完成 未选择IED");
-    emit scdImportFinished(true);
-    emit dataImported();
+    // 确保 project ID 已初始化（写库前置条件）
+    if (m_window->projectId() <= 0 && !m_window->projectDir().isEmpty()) {
+        QSettings projInfo(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
+        m_window->setProjectId(DBManager::instance().ensureProject(
+            projInfo.value("Info/name").toString(),
+            projInfo.value("Info/stationName").toString()));
+    }
+    if (m_window->projectId() <= 0) {
+        qWarning() << "Cannot import SCD: no valid project ID";
+        QMessageBox::warning(m_window, "SCD导入", "工程ID无效，SCD导入中止，工程数据未变更。");
+        m_parsedIedData.clear();
+        AsyncUtil::finishWorker(progress, thread);
+        cleanupScdImport();
+        return;
+    }
+
+    // 版本化入库：经 ProjectManager 复制到 files/scd/N 并登记 project_file 新版本。
+    // 新行 is_current=1，旧版本行保留，供「文件比对」页跨版本对比。
+    // 特例：源文件已是当前登记的 SCD（如工程打开时的自动补导/同文件重导）时
+    // 不再复制建新版本，直接复用现有行，避免同一文件每次打开都新增版本目录
+    QString destPath;
+    if (filePath != m_window->scdFile()) {
+        ProjectManager &pm = ProjectManager::instance();
+        pm.setProjectDir(m_window->projectDir());
+        const int fileId = pm.importFile(filePath, ProjectManager::FT_SCD, &destPath);
+        if (fileId <= 0 || destPath.isEmpty()) {
+            QMessageBox::warning(m_window, "SCD导入", "SCD文件入库失败，工程数据未变更。");
+            m_parsedIedData.clear();
+            AsyncUtil::finishWorker(progress, thread);
+            cleanupScdImport();
+            return;
+        }
+    } else {
+        destPath = filePath;
+    }
+
+    // 回填 SCD 版本/谱系信息（Edition/Header 版本/生成工具）到新版本行
+    DBManager::instance().updateProjectFileScdVersion(
+        destPath, m_importedScdEdition, m_importedScdHeaderVersion,
+        m_importedScdHeaderRevision, m_importedScdToolId);
+
+    // 更新界面与内存状态（此时才提交，失败/取消路径不会产生残留）
+    m_window->setScdFile(destPath);
+    ui->lbl_isimport_scd->setText("当前已导入");
+    ui->lbl_isimport_scd->setToolTip(destPath);
+
+    // 旧 IED/点位/映射数据不在此清除：改由 ScdWriteWorker 在写库事务内先清后写，
+    // 清库与写库原子生效，写库失败时回滚、旧数据不丢失
+    // 从解析结果中收集选中的 IED 完整数据（含点位），交给写库线程
+    qDebug() << "=== DB write: selectedIedNames.size=" << selectedIedNames.size();
+    QVector<IEDInfo> selectedIeds;
+    for (const IEDInfo &ied : qAsConst(m_parsedIedData)) {
+        if (selectedIedNames.contains(ied.name))
+            selectedIeds.append(ied);
+    }
+    m_parsedIedData.clear();
+
+    // 解析线程已结束，退出并释放；写库 + 重建映射另起工作线程执行
+    AsyncUtil::finishWorker(progress, thread);
+    startScdWriteBack(selectedIeds);
     qDebug() << "=== SCD import finished, ok:" << ok;
 }
 
@@ -515,10 +501,12 @@ void ImportController::cleanupScdImport()
 {
     // IED 节点由 unique_ptr 持有，clear 时自动释放
     m_importedIedItems.clear();
-    m_importedSubstationDesc.clear();
-    m_importedManufacturers.clear();
     m_parsedIedData.clear();
     m_importedValidationItems.clear();
+    m_importedScdEdition.clear();
+    m_importedScdHeaderVersion.clear();
+    m_importedScdHeaderRevision.clear();
+    m_importedScdToolId.clear();
 }
 
 // ====================================================================
@@ -568,7 +556,7 @@ void ImportController::onScdWriteFinished(bool ok, const QString &err, int saved
 // RCD / 主站点表导入（异步工作线程，参照 Excel 导入模式）
 // ====================================================================
 
-void ImportController::startRcdImport(const QString &copiedFile)
+void ImportController::startRcdImport(const QString &filePath)
 {
     if (m_rcdImportInProgress)
         return;
@@ -587,7 +575,7 @@ void ImportController::startRcdImport(const QString &copiedFile)
 
     // 解析 + 写库 + 重建映射在工作线程执行（参照 ExcelImportWorker 模式）
     auto h = AsyncUtil::spawnWorker<RcdImportWorker>(m_window, "正在解析 RCD 文件...",
-                                                     projectDir, projectId, copiedFile);
+                                                     projectDir, projectId, filePath);
     connect(h.worker, &RcdImportWorker::finished, this,
             [this, h](bool ok, const QString &err, int saved) {
         onRcdImportFinished(ok, err, saved, h.progress, h.thread);
@@ -603,17 +591,40 @@ void ImportController::onRcdImportFinished(bool ok, const QString &err, int save
     AsyncUtil::finishWorker(progress, thread);
 
     if (!ok) {
-        m_rcdImportLastFile.clear();
-        ui->lbl_isimport_rcd->setText("未导入RCD文件");
-        ui->lbl_isimport_rcd->setToolTip("");
+        // 未做任何提交（无复制、无文件登记、无状态改动），旧数据原样保留。
+        // 已登记的 RCD 文件状态不变，按现有登记内容恢复标签
+        if (m_window->rcdFile().isEmpty()) {
+            ui->lbl_isimport_rcd->setText("未导入RCD文件");
+            ui->lbl_isimport_rcd->setToolTip("");
+        }
         QMessageBox::warning(m_window, "RCD导入",
             err.isEmpty() ? "RCD 导入失败。" : err);
         return;
     }
 
-    // 导入成功：更新标签，通知主窗口刷新
+    // ===== 提交阶段：解析成功，版本化登记 RCD 文件 =====
+    // 经 ProjectManager 复制到 files/rcd/N 并登记 project_file 新版本。
+    // 源文件已是当前登记的 RCD（同文件重导）时直接复用，不再新增版本
+    QString destPath;
+    if (m_rcdImportLastFile != m_window->rcdFile()) {
+        ProjectManager &pm = ProjectManager::instance();
+        pm.setProjectDir(m_window->projectDir());
+        const int fileId = pm.importFile(m_rcdImportLastFile, ProjectManager::FT_RCD, &destPath);
+        if (fileId <= 0 || destPath.isEmpty()) {
+            QMessageBox::warning(m_window, "RCD导入", "RCD文件入库失败，请重新导入。");
+            ui->lbl_isimport_rcd->setText("未导入RCD文件");
+            ui->lbl_isimport_rcd->setToolTip("");
+            return;
+        }
+    } else {
+        destPath = m_rcdImportLastFile;
+    }
+
+    // 更新界面与内存状态（此时才提交，失败路径不会产生残留）
+    m_window->setRcdFile(destPath);
+    m_rcdImportLastFile = destPath;
     ui->lbl_isimport_rcd->setText("当前已导入");
-    ui->lbl_isimport_rcd->setToolTip(m_rcdImportLastFile);
+    ui->lbl_isimport_rcd->setToolTip(destPath);
 
     qCInfo(logImport, "RCD导入完成 saved=%d", saved);
     emit dataImported();

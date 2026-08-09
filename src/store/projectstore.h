@@ -26,8 +26,20 @@ public:
     int saveProjectFile(int fileType, const QString &version,
                         const QString &fileName, const QString &filePath,
                         qint64 fileSize = 0, const QString &md5 = QString());
+    /// 替换型写入：先删除同类型旧记录再插入新记录，避免重复导入时
+    /// UNIQUE(file_type, version) 冲突（适用于 SCD 这类固定单版本的导入）
+    int replaceProjectFile(int fileType, const QString &version,
+                           const QString &fileName, const QString &filePath,
+                           qint64 fileSize = 0, const QString &md5 = QString());
     bool setProjectFileCurrent(int fileType, int fileId);
     QVector<QVariantMap> getProjectFiles(int fileType = 0);
+
+    /// 回填 SCD 文件版本信息（Edition/Header 版本/生成工具），按 file_path 定位 SCD 记录
+    bool updateProjectFileScdVersion(const QString &filePath,
+                                     const QString &edition,
+                                     const QString &scdVersion,
+                                     const QString &revision,
+                                     const QString &toolId);
 
 private:
     QSqlDatabase m_db;

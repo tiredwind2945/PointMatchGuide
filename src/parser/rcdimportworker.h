@@ -16,7 +16,7 @@ class RcdImportWorker : public QObject
 public:
     /// @param projectDir 工程目录（project.db 所在目录）
     /// @param projectId  当前工程 ID
-    /// @param filePath   已复制到工程目录的 RCD 文件路径
+    /// @param filePath   待解析的 RCD 源文件路径（解析成功后才由控制器登记入工程目录）
     RcdImportWorker(const QString &projectDir, int projectId, const QString &filePath);
 
 signals:

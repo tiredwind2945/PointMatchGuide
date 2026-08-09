@@ -379,3 +379,17 @@ add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
 # 既有冒烟测试接入 CTest
 add_test(NAME iec104_smoke COMMAND pmg_104_smoke)
 add_test(NAME iec61850_smoke COMMAND pmg_61850_smoke)
+
+# SCD 版本/谱系解析单元测试（Edition 判定 / 厂商混合标记 / 校验 Warning）
+add_executable(pmg_scdversion_test
+    test/scdversion_test.cpp
+    parser/scdparser.cpp
+    parser/CommunicationParser.cpp
+)
+target_include_directories(pmg_scdversion_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/parser
+    ${PROJECT_SOURCE_DIR}/models
+)
+target_link_libraries(pmg_scdversion_test PRIVATE Qt5::Core Qt5::Xml)
+add_test(NAME scdversion COMMAND pmg_scdversion_test)

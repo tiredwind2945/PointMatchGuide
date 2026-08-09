@@ -71,8 +71,19 @@ public:
     int  saveProjectFile(int fileType, const QString &version,
                          const QString &fileName, const QString &filePath,
                          qint64 fileSize = 0, const QString &md5 = QString());
+    /// 替换型写入：先删同类型旧记录再插入，避免重复导入 UNIQUE 冲突
+    int  replaceProjectFile(int fileType, const QString &version,
+                            const QString &fileName, const QString &filePath,
+                            qint64 fileSize = 0, const QString &md5 = QString());
     bool setProjectFileCurrent(int fileType, int fileId);
     QVector<QVariantMap> getProjectFiles(int fileType = 0);
+
+    /// 回填 SCD 文件版本信息（Edition/Header 版本/生成工具），按 file_path 定位
+    bool updateProjectFileScdVersion(const QString &filePath,
+                                     const QString &edition,
+                                     const QString &scdVersion,
+                                     const QString &revision,
+                                     const QString &toolId);
 
     // ---- IED ----
     int  saveIED(const QString &name, const QString &manufacturer,

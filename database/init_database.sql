@@ -74,14 +74,26 @@ CREATE TABLE IF NOT EXISTS project_file
 (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     file_type   INTEGER NOT NULL,
-    version     TEXT NOT NULL,
+
+    version     TEXT NOT NULL,       -- 文件版本
+
     file_name   TEXT NOT NULL,
     file_path   TEXT NOT NULL,
     md5         TEXT,
     file_size   INTEGER,
-    is_current  INTEGER NOT NULL DEFAULT 1 CHECK(is_current IN (0,1)),
+
+    is_current  INTEGER NOT NULL DEFAULT 1
+                CHECK(is_current IN (0,1)),
+
     remark      TEXT,
+
+    scd_edition   TEXT,              -- IEC 61850 Edition（Edition 1/2），仅 SCD 适用
+    scd_version   TEXT,              -- Header.version，仅 SCD 适用
+    scd_revision  TEXT,              -- Header.revision，仅 SCD 适用
+    scd_tool_id   TEXT,              -- SCD 生成工具，仅 SCD 适用
+
     create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
     UNIQUE(file_type, version)
 );
 
