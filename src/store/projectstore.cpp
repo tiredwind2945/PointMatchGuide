@@ -146,6 +146,21 @@ bool ProjectStore::updateProjectFileScdVersion(const QString &filePath,
 }
 
 
+bool ProjectStore::deleteProjectFile(int fileType, const QString &filePath)
+{
+    QSqlQuery query(m_db);
+    query.prepare("DELETE FROM project_file WHERE file_type = ? AND file_path = ?");
+    query.addBindValue(fileType);
+    query.addBindValue(filePath);
+
+    if (!query.exec()) {
+        qWarning() << "Delete project_file failed:" << query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+
 bool ProjectStore::setProjectFileCurrent(int fileType, int fileId)
 {
     QSqlQuery query(m_db);

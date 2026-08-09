@@ -93,25 +93,32 @@ void RcdImportWorker::process()
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
-        conn.commit();
-        saved = totalPoints;
+        // 提交必须成功：清库与写库在同一事务，提交失败则回滚，旧数据不丢失
+        // （与 ScdWriteWorker 的原子化写库保证一致）
+        const bool commitOk = conn.commit();
+        if (commitOk) {
+            saved = totalPoints;
 
-        // 3. 重建映射（名称匹配等重活也在工作线程执行）
-        const auto progressCb = [this](int done, int total) {
-            if (total > 0) emit progress(done, total);
-        };
-        MappingRebuild::rebuild(conn, mapStore, iedStore, ptStore, m_projectId,
-                                MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd
-                                    | MappingRebuild::Control,
-                                progressCb,
-                                [this](const QString &text) { emit progressText(text); });
+            // 3. 重建映射（名称匹配等重活也在工作线程执行）
+            const auto progressCb = [this](int done, int total) {
+                if (total > 0) emit progress(done, total);
+            };
+            MappingRebuild::rebuild(conn, mapStore, iedStore, ptStore, m_projectId,
+                                    MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd
+                                        | MappingRebuild::Control,
+                                    progressCb,
+                                    [this](const QString &text) { emit progressText(text); });
+        } else {
+            conn.rollback();
+            error = QStringLiteral("RCD 数据写库失败：%1").arg(conn.lastError().text());
+        }
 
         // 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警
         conn.close();
-        ok = true;
+        ok = commitOk;
     }
     closeConnection();
 
-    emit progressText(QStringLiteral("导入完成"));
+    emit progressText(ok ? QStringLiteral("导入完成") : QStringLiteral("写库失败"));
     emit finished(ok, error, saved);
 }

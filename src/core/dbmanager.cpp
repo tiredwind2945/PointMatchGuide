@@ -284,6 +284,11 @@ bool DBManager::setProjectFileCurrent(int fileType, int fileId)
     return m_projectStore.setProjectFileCurrent(fileType, fileId);
 }
 
+bool DBManager::deleteProjectFile(int fileType, const QString &filePath)
+{
+    return m_projectStore.deleteProjectFile(fileType, filePath);
+}
+
 QVector<QVariantMap> DBManager::getProjectFiles(int fileType)
 {
     return m_projectStore.getProjectFiles(fileType);

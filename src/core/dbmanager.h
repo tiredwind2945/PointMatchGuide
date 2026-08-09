@@ -76,6 +76,8 @@ public:
                             const QString &fileName, const QString &filePath,
                             qint64 fileSize = 0, const QString &md5 = QString());
     bool setProjectFileCurrent(int fileType, int fileId);
+    /// 按 file_type + file_path 删除工程文件记录（用于导入失败时撤销本次登记）
+    bool deleteProjectFile(int fileType, const QString &filePath);
     QVector<QVariantMap> getProjectFiles(int fileType = 0);
 
     /// 回填 SCD 文件版本信息（Edition/Header 版本/生成工具），按 file_path 定位

@@ -107,10 +107,19 @@ void ScdWriteWorker::process()
             savedCount++;
             emit progress(++index, total);
         }
-        const bool commitOk = conn.commit();
-        if (!commitOk) {
+
+        // 提交前判定结果：全部 IED 写入失败（如同名冲突）时视为整体失败，
+        // 回滚避免"已登记版本但无任何 IED 数据"的空库（此时提交已失败无回滚余地）
+        bool commitOk = false;
+        if (savedCount == 0 && !m_ieds.isEmpty()) {
             conn.rollback();
-            error = QStringLiteral("IED 数据写库失败：%1").arg(conn.lastError().text());
+            error = QStringLiteral("未能写入任何 IED 数据，本次导入已回滚。");
+        } else {
+            commitOk = conn.commit();
+            if (!commitOk) {
+                conn.rollback();
+                error = QStringLiteral("IED 数据写库失败：%1").arg(conn.lastError().text());
+            }
         }
 
         // 2. 重建点映射：须在事务提交成功后立即重建，否则 104 点表 IED 列与映射表

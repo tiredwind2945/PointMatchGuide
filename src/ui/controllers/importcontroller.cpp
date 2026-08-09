@@ -455,6 +455,8 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
     // 特例：源文件已是当前登记的 SCD（如工程打开时的自动补导/同文件重导）时
     // 不再复制建新版本，直接复用现有行，避免同一文件每次打开都新增版本目录
     QString destPath;
+    // 记录补偿信息：本次提交前登记的 SCD 版本（写库失败时恢复 UI 用）
+    m_scdImportPreviousFile = m_window->scdFile();
     if (filePath != m_window->scdFile()) {
         ProjectManager &pm = ProjectManager::instance();
         pm.setProjectDir(m_window->projectDir());
@@ -466,8 +468,12 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
             cleanupScdImport();
             return;
         }
+        // 新登记了版本：写库失败时需要撤销该版本登记与磁盘副本
+        m_scdImportRegisteredFile = destPath;
     } else {
         destPath = filePath;
+        // 同文件复用既有版本：写库失败无需撤销登记（版本行未变）
+        m_scdImportRegisteredFile.clear();
     }
 
     // 回填 SCD 版本/谱系信息（Edition/Header 版本/生成工具）到新版本行
@@ -507,6 +513,9 @@ void ImportController::cleanupScdImport()
     m_importedScdHeaderVersion.clear();
     m_importedScdHeaderRevision.clear();
     m_importedScdToolId.clear();
+    // 写库失败补偿信息在写库线程结束后自行清理；此处兜底
+    m_scdImportPreviousFile.clear();
+    m_scdImportRegisteredFile.clear();
 }
 
 // ====================================================================
@@ -540,16 +549,67 @@ void ImportController::onScdWriteFinished(bool ok, const QString &err, int saved
     AsyncUtil::finishWorker(progress, thread);
 
     if (!ok) {
+        // 写库失败：撤销本次提交（新版本行 + 磁盘副本），恢复上一登记版本与界面状态。
+        // 旧 IED/点位/映射数据已被写库事务回滚保留，与上一版本状态一致
+        compensateScdVersionRegistration();
+        m_scdImportRegisteredFile.clear();
+        m_scdImportPreviousFile.clear();
         QMessageBox::warning(m_window, "SCD导入",
-            err.isEmpty() ? "SCD 数据写库失败。" : err);
+            err.isEmpty() ? "SCD 数据写库失败，已撤销本次导入，工程数据保持不变。"
+                          : err);
         emit scdImportFinished(false);
         return;
     }
+
+    // 写库成功：本次登记的版本即为当前版本，无需补偿，清理暂存的补偿信息
+    m_scdImportRegisteredFile.clear();
+    m_scdImportPreviousFile.clear();
 
     // 通知主窗口刷新 61850 模拟点表与第三页 61850 通道配置
     qCInfo(logImport, "SCD导入完成 写库IED=%d", saved);
     emit scdImportFinished(true);
     emit dataImported();
+}
+
+void ImportController::compensateScdVersionRegistration()
+{
+    const QString registered = m_scdImportRegisteredFile;
+    const QString previous   = m_scdImportPreviousFile;
+    if (registered.isEmpty())
+        return;
+
+    // 1. 撤销本次登记：删除 project_file 版本行与磁盘副本
+    auto &db = DBManager::instance();
+    if (!db.deleteProjectFile(ProjectManager::FT_SCD, registered))
+        qWarning() << "Failed to remove SCD version row:" << registered;
+    if (!QFile::remove(registered))
+        qWarning() << "Failed to remove SCD file copy:" << registered;
+
+    // 2. 恢复上一登记版本为 current（首次导入无上一版本时仅清除 current）
+    if (!previous.isEmpty()) {
+        bool restored = false;
+        const auto files = db.getProjectFiles(ProjectManager::FT_SCD);
+        for (const auto &f : files) {
+            if (f["file_path"].toString() == previous) {
+                restored = db.setProjectFileCurrent(ProjectManager::FT_SCD, f["id"].toInt());
+                break;
+            }
+        }
+        if (!restored)
+            db.setProjectFileCurrent(ProjectManager::FT_SCD, 0);
+    } else {
+        db.setProjectFileCurrent(ProjectManager::FT_SCD, 0);
+    }
+
+    // 3. 恢复界面状态：上一版本路径与标签
+    m_window->setScdFile(previous);
+    if (previous.isEmpty()) {
+        ui->lbl_isimport_scd->setText("未导入");
+        ui->lbl_isimport_scd->setToolTip("");
+    } else {
+        ui->lbl_isimport_scd->setText("当前已导入");
+        ui->lbl_isimport_scd->setToolTip(previous);
+    }
 }
 
 // ====================================================================
@@ -611,9 +671,19 @@ void ImportController::onRcdImportFinished(bool ok, const QString &err, int save
         pm.setProjectDir(m_window->projectDir());
         const int fileId = pm.importFile(m_rcdImportLastFile, ProjectManager::FT_RCD, &destPath);
         if (fileId <= 0 || destPath.isEmpty()) {
-            QMessageBox::warning(m_window, "RCD导入", "RCD文件入库失败，请重新导入。");
-            ui->lbl_isimport_rcd->setText("未导入RCD文件");
-            ui->lbl_isimport_rcd->setToolTip("");
+            // 登记失败：数据已由工作线程写入并提交，此处清除本次写入，
+            // 避免"有数据无版本行"的残留（与 SCD 写库失败撤销登记的保证一致）。
+            // 上一版本行仍为 current（importFile 失败不会改动），无需恢复
+            auto &db = DBManager::instance();
+            db.deleteRcdPoints(m_window->projectId());
+            db.deletePointMappings(m_window->projectId());
+            m_rcdImportLastFile.clear();
+            if (m_window->rcdFile().isEmpty()) {
+                ui->lbl_isimport_rcd->setText("未导入RCD文件");
+                ui->lbl_isimport_rcd->setToolTip("");
+            }
+            QMessageBox::warning(m_window, "RCD导入",
+                "RCD文件入库失败，本次导入的数据已清除，请重新导入。");
             return;
         }
     } else {

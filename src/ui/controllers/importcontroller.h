@@ -67,6 +67,10 @@ private:
     void onScdWriteFinished(bool ok, const QString &err, int saved,
                             QProgressDialog *progress, QThread *thread);
 
+    /// SCD 写库失败后的版本登记补偿：撤销本次登记（删除版本行+磁盘副本），
+    /// 并把上一登记版本恢复为 current、恢复界面状态
+    void compensateScdVersionRegistration();
+
     /// 主站点表导入（异步，工作线程中执行解析 + 写库 + 重建映射，参照 SCD 导入模式）
     void startExcelImport(const QString &copiedFile);
 
@@ -95,4 +99,8 @@ private:
     QString m_excelImportLastFile;
     /// 最近一次 RCD 导入路径（导入结束后据此更新标签）
     QString m_rcdImportLastFile;
+    /// SCD 本次提交前登记的当前版本路径（写库失败时恢复用；首次导入为空）
+    QString m_scdImportPreviousFile;
+    /// SCD 本次导入新登记的版本路径（写库失败时需要撤销；同文件复用时不登记则为空）
+    QString m_scdImportRegisteredFile;
 };
