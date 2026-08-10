@@ -165,6 +165,9 @@ void Simu104Model::updateYXValue(int ioa, bool on, quint8 quality,
 {
     int row = findRowByIOA(ioa);
     if (row < 0) return;
+    // 类型守卫：遥信帧只更新遥信行，避免数据落到遥测/遥控/遥调行造成错配显示
+    if (m_points[row].pointType != PointType::YX)
+        return;
 
     m_points[row].currentValue = on ? "合" : "分";
     m_points[row].quality = (quality & 0x80) ? "BAD" : "GOOD";   // IV(bit7)=无效（IEC 60870-5-101 QDS）
@@ -197,6 +200,9 @@ void Simu104Model::updateYCValue(int ioa, float value, quint8 quality,
 {
     int row = findRowByIOA(ioa);
     if (row < 0) return;
+    // 类型守卫：遥测帧只更新遥测行，避免数据落到遥信/遥控/遥调行造成错配显示
+    if (m_points[row].pointType != PointType::YC)
+        return;
 
     m_points[row].currentValue = QString::number(value, 'f', 2);
     m_points[row].quality = (quality & 0x80) ? "BAD" : "GOOD";   // IV(bit7)=无效（IEC 60870-5-101 QDS）

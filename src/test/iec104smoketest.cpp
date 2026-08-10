@@ -14,6 +14,8 @@
 //   9. 品质字节透传（QDS IV=bit7=0x80，供模型/PtmVerifier 判 BAD 使用）
 //  10. 多对象遥信省略 QDS 不丢点（SQ=0/SQ=1）；标准 TI=30 无 QDS；TI=2 短时标 CP24Time2a
 //  11. 确认帧回读 IOA 严格匹配（回读 IOA=0 不误完成在途命令）
+//  12. TI=13 标准无 QDS（4 字节）单/多对象解析；重复链路复位防重入与自动恢复
+//  13. 撤销抢占：命令在途时 sendRemoteCancel 撤销并等 DEACT_CON
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QList>
@@ -296,7 +298,11 @@ int main(int argc, char *argv[])
     // ---- 9g. M_SP_TA_1（TI=2）短时标 CP24Time2a：IOA=23，毫秒=30s+500ms、分钟=30 ----
     sendI(M_SP_TA_1, 1, COT_SPONT, 1,
           ioa24(23) + QByteArray(1, 1) + QByteArray::fromHex("2477") + QByteArray(1, 0x1E));
-    // 17 帧 I 帧经 20ms 轮询逐帧处理，等待时间需覆盖全部
+    // ---- 9h. 标准 M_ME_NC_1（TI=13）无 QDS：R32(4) 单对象，IOA=24，2.0f ----
+    sendI(M_ME_NC_1, 1, COT_SPONT, 1, ioa24(24) + f32(2.0f));
+    // ---- 9i. 标准 TI=13 无 QDS 连续多对象：IOA=25/26，1.0f/2.0f ----
+    sendI(M_ME_NC_1, 0x82, COT_SPONT, 1, ioa24(25) + f32(1.0f) + f32(2.0f));
+    // 19 帧 I 帧经 20ms 轮询逐帧处理，等待时间需覆盖全部
     spin(1000);
 
     CHECK(sink.yx.size() == 12, "遥信共收到 12 条（含多对象省略QDS/标准30/短时标2）");
@@ -315,8 +321,8 @@ int main(int argc, char *argv[])
         CHECK(sink.yx[11].first == 23 && sink.yx[11].second == true, "TI=2短时标：IOA=23 合");
     }
     CHECK(sink.yxq.size() == 12 && sink.yxq[4] == 0x80, "遥信 QDS=0x80（IV）原样透传");
-    CHECK(sink.yc.size() == 8, "遥测共收到 8 条（TI=9/13/12/36/34/11/21/IV品质）");
-    if (sink.yc.size() == 8) {
+    CHECK(sink.yc.size() == 11, "遥测共收到 11 条（含标准TI=13无QDS单/多对象）");
+    if (sink.yc.size() == 11) {
         CHECK(sink.yc[0].first == 11 && std::fabs(sink.yc[0].second - 16384.0f / 32767.0f) < 1e-5f,
               "TI=9 归一化无品质解析正确");
         CHECK(sink.yc[1].first == 12 && std::fabs(sink.yc[1].second - 3.14f) < 1e-5f, "TI=13 短浮点解析正确");
@@ -330,8 +336,16 @@ int main(int argc, char *argv[])
               "TI=21 标准短浮点解析正确");
         CHECK(sink.yc[7].first == 19 && std::fabs(sink.yc[7].second - 9.9f) < 1e-5f,
               "TI=13 IV 品质遥测解析正确");
+        CHECK(sink.yc[8].first == 24 && std::fabs(sink.yc[8].second - 2.0f) < 1e-5f,
+              "TI=13 标准无QDS单对象解析正确");
+        CHECK(sink.yc[9].first == 25 && std::fabs(sink.yc[9].second - 1.0f) < 1e-5f,
+              "TI=13 无QDS连续对象：IOA=25 值=1.0");
+        CHECK(sink.yc[10].first == 26 && std::fabs(sink.yc[10].second - 2.0f) < 1e-5f,
+              "TI=13 无QDS连续对象：IOA=26 值=2.0");
     }
-    CHECK(sink.ycq.size() == 8 && sink.ycq[7] == 0x80, "遥测 QDS=0x80（IV）原样透传");
+    CHECK(sink.ycq.size() == 11 && sink.ycq[7] == 0x80, "遥测 QDS=0x80（IV）原样透传");
+    CHECK(sink.ycq.size() == 11 && sink.ycq[8] == 0 && sink.ycq[9] == 0 && sink.ycq[10] == 0,
+          "标准TI=13无QDS对象品质按 GOOD(0) 处理");
 
     // ---- 10. 公共地址不匹配（CA=2 ≠ 1）应被丢弃 ----
     sendI(M_SP_NA_1, 1, COT_SPONT, 2, ioa24(0x555555) + QByteArray(1, 1) + QByteArray(1, 0x00));
@@ -567,6 +581,43 @@ int main(int argc, char *argv[])
     client.sendYX(0x010205, true);
     spin(300);
     CHECK(slave.clientFrames > framesBefore, "链路复位后 I 帧仍可正常收发");
+
+    // ---- 21b. 重复链路复位：防重入；非复位流程 STOPDT_CON 自动重新激活 ----
+    client.sendLinkReset();
+    client.sendLinkReset();   // 第二次应被防重入忽略（不发第二个 STOPDT）
+    spin(600);
+    bool reactivated = false;
+    for (const QString &e : sink.events)
+        if (e.contains("重新激活"))
+            reactivated = true;
+    CHECK(reactivated, "重复链路复位后重新激活数据");
+    CHECK(client.isConnected(), "重复链路复位后仍保持连接");
+    // 服务端主动发 STOPDT_CON（无复位流程）→ 客户端应自动补发 STARTDT 恢复激活
+    if (peer)
+        peer->write(QByteArray::fromHex("680423000000"));
+    spin(300);
+    const int framesBefore3 = slave.clientFrames;
+    client.sendYX(0x010207, true);
+    spin(300);
+    CHECK(slave.clientFrames > framesBefore3, "非复位流程 STOPDT_CON 后链路自动恢复且可收发");
+
+    // ---- 22. 撤销抢占：命令在途时 sendRemoteCancel 直接撤销并等 DEACT_CON ----
+    sink.cmd.clear();
+    client.sendRemoteSelect(0x03040B, true);
+    spin(50);
+    CHECK(client.isCommandBusy(), "选择命令在途");
+    const bool cancelAccepted = client.sendRemoteCancel(0x03040B, C_SC_NA_1);
+    CHECK(cancelAccepted, "撤销抢占在途命令被接受");
+    CHECK(client.isCommandBusy(), "撤销命令在途（等待撤销确认）");
+    sendI(C_SC_NA_1, 1, COT_DEACT_CON, 1, ioa24(0x03040B) + QByteArray(1, 0));
+    spin(200);
+    CHECK(sink.cmd.size() == 1 && sink.cmd[0].ok && !client.isCommandBusy(),
+          "撤销确认后命令完成且通道空闲");
+    bool cancelLogged = false;
+    for (const QString &e : sink.events)
+        if (e.contains("撤销确认"))
+            cancelLogged = true;
+    CHECK(cancelLogged, "撤销确认事件已记录");
 
     std::printf("\n%s\n", g_failures == 0 ? "ALL PASS" : "HAS FAILURES");
     return g_failures == 0 ? 0 : 1;

@@ -160,6 +160,10 @@ void Iec104Client::sendTestFrame()
 
 void Iec104Client::sendLinkReset()
 {
+    // 防重入：链路复位流程未完成前忽略重复点击，
+    // 避免连续 STOPDT_ACT 导致第二个 STOPDT_CON 到达时链路停在 INACTIVE
+    if (m_linkResetPending)
+        return;
     m_linkResetPending = true;
     QMetaObject::invokeMethod(m_worker, "sendStopDT", Qt::QueuedConnection);
     emit eventOccurred("发送链路复位（停止数据）");
@@ -236,10 +240,27 @@ bool Iec104Client::sendRemoteExecute(quint32 ioa, bool close)
     return startCommand({s}, true);
 }
 
-bool Iec104Client::sendRemoteCancel(quint32 ioa)
+bool Iec104Client::sendRemoteCancel(quint32 ioa, quint8 type)
 {
+    // 撤销允许抢占在途命令：仅当存在同 IOA、同类型的待确认遥控/遥调时，
+    // 直接把当前在途步骤替换为撤销步骤（COT=撤销），等待撤销确认
+    if (m_cmdBusy && m_cmdCurrent.type == type && m_cmdCurrent.ioa == ioa
+        && !m_cmdCurrent.deactivate) {
+        m_cmdTimer.stop();
+        m_cmdQueue.clear();
+        CmdStep s;
+        s.type = type;
+        s.ioa = ioa;
+        s.deactivate = true;
+        s.silent = m_cmdCurrent.silent;
+        m_cmdCurrent = s;
+        m_cmdTimer.start();
+        sendCmdStep(s);
+        return true;
+    }
+
     CmdStep s;
-    s.type = C_SC_NA_1;
+    s.type = type;
     s.ioa = ioa;
     s.deactivate = true;   // COT=撤销，SCO DCS=0、S/E=0
     return startCommand({s}, true);
@@ -442,11 +463,16 @@ void Iec104Client::onWorkerConnectionEvent(int event)
         // 链路复位（STOPDT→STARTDT）只是应用层短暂去激活，TCP/传输链路保持在线：
         // 不再置 Disconnected，避免页面状态闪烁、避免清空已预置的遥控/遥调状态
         emit eventOccurred("停止确认");
-        // 若处于链路复位流程，收到 STOPDT_CON 后立即发起 STARTDT 重新激活
         if (m_linkResetPending) {
+            // 链路复位流程：收到 STOPDT_CON 后立即发起 STARTDT 重新激活
             m_linkResetPending = false;
             QMetaObject::invokeMethod(m_worker, "sendStartDT", Qt::QueuedConnection);
             emit eventOccurred("链路复位（重新激活数据）");
+        } else {
+            // 非复位流程也收到 STOPDT_CON（如重复 STOPDT 的二次确认）：
+            // 补发 STARTDT 恢复激活，避免链路停在 INACTIVE 而界面仍显示已连接
+            QMetaObject::invokeMethod(m_worker, "sendStartDT", Qt::QueuedConnection);
+            emit eventOccurred("停止确认（重新激活数据）");
         }
         break;
     case Iec104Worker::EventClosed:
@@ -457,6 +483,12 @@ void Iec104Client::onWorkerConnectionEvent(int event)
             const QString desc = QStringLiteral("连接断开，命令未确认");
             emit commandFinished(done.type, done.ioa, false, desc, done.silent);
             emit eventOccurred(QString("%1 IOA=%2").arg(desc).arg(done.ioa));
+        }
+        // 异常断开：在途总召显式结束，UI 的总召完成刷新不因断线而缺位
+        if (m_giTimer.isActive()) {
+            m_giTimer.stop();
+            emit generalInterrogationComplete();
+            emit eventOccurred("总召中断（连接断开）");
         }
         // 清理在途总召/遥控/遥调状态：断线后旧命令的确认不会再回来，
         // 避免重连成功后仍残留"命令忙"或总召计时
@@ -675,6 +707,24 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         const bool tsFlag = (type == M_ME_TD_1 || type == M_ME_TE_1 || type == M_ME_TF_1);
 
         if (objCount <= 0) objCount = 1;
+
+        // M_ME_NC_1（TI=13）双布局：标准 R32(4 字节、无 QDS) / 现场线规 R32+QDS(5 字节)。
+        // 按整帧信息体长度判定，避免标准装置多对象帧按 5 字节错位解析（与遥信侧同一机制）。
+        int qdsBytes = 1;
+        if (type == M_ME_NC_1) {
+            int totalWithQds = 0;
+            int totalNoQds   = 0;
+            for (int i = 0; i < objCount; ++i) {
+                const int ioaBytes = (i == 0 || !seqMode) ? 3 : 0;
+                totalWithQds += ioaBytes + 4 + 1;
+                totalNoQds   += ioaBytes + 4;
+            }
+            const int payload = asdu.size() - dataPos;
+            if (totalNoQds == payload && totalWithQds != payload)
+                qdsBytes = 0;
+            valueBytes = 4 + qdsBytes;
+        }
+
         quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
             const int needBytes = (i == 0 || !seqMode)
@@ -698,8 +748,8 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
                     | (static_cast<quint8>(asdu.at(dataPos + 1)) << 8));
                 value = static_cast<float>(nva) / 32767.0f;
             }
-            // M_ME_NA_1 无品质字节，一律视为品质良好
-            const quint8 quality = (valueBytes == 2)
+            // M_ME_NA_1 与标准布局的 M_ME_NC_1（qdsBytes==0）无品质字节，一律视为品质良好
+            const quint8 quality = (valueBytes == 2 || qdsBytes == 0)
                 ? 0
                 : static_cast<quint8>(asdu.at(dataPos + valueBytes - 1));
             dataPos += valueBytes;
@@ -753,10 +803,17 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         emit eventOccurred(cotNegative ? "收到总召激活否定确认" : "收到总召激活确认");
     } else if ((type == C_SC_NA_1 || type == C_SE_NC_1)
                && (cotBase == COT_DEACT || cotBase == COT_DEACT_CON)) {
-        // 命令撤销/撤销确认：仅记录日志（撤销命令不参与 UI 状态机）
-        emit eventOccurred(QString("%1收到撤销确认（COT=%2）")
-                               .arg(type == C_SC_NA_1 ? "遥控" : "遥调")
-                               .arg(cotBase == COT_DEACT ? "撤销" : "撤销确认"));
+        // 命令撤销/撤销确认
+        if (cotBase == COT_DEACT_CON && m_cmdBusy && m_cmdCurrent.deactivate
+            && m_cmdCurrent.type == type) {
+            // 命中本地撤销流程：完成命令状态机（按肯定语义，不触发失败提示）
+            completeCommand(true, QStringLiteral("撤销确认"));
+        } else {
+            // 非本地撤销（或撤销请求帧）：仅记录日志
+            emit eventOccurred(QString("%1收到撤销确认（COT=%2）")
+                                   .arg(type == C_SC_NA_1 ? "遥控" : "遥调")
+                                   .arg(cotBase == COT_DEACT ? "撤销" : "撤销确认"));
+        }
     } else if (type >= 1 && type <= 36) {
         // 遥信/遥测族中未支持的类型：直接提示，便于现场判断模拟器/装置发送的类型，
         // 避免“总召完成但数据不显示”时无从排查

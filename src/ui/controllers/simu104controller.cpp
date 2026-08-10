@@ -137,12 +137,16 @@ void Simu104Controller::init()
             this, &Simu104Controller::onRCPreset);
     connect(ui->btn_simu104_yk_exec, &QPushButton::clicked,
             this, &Simu104Controller::onRCExec);
+    connect(ui->btn_simu104_yk_cancel, &QPushButton::clicked,
+            this, &Simu104Controller::onYkCancel);
 
     // ===== 遥控/遥调按钮 =====
     connect(ui->btn_simu104_yt_preset, &QPushButton::clicked,
             this, &Simu104Controller::onYTPreset);
     connect(ui->btn_simu104_yt_exec, &QPushButton::clicked,
             this, &Simu104Controller::onYTExec);
+    connect(ui->btn_simu104_yt_cancel, &QPushButton::clicked,
+            this, &Simu104Controller::onYtCancel);
 
     // 遥控/遥调点下拉：可选项来自点表（point_type=遥控/遥调），也可手输自定义 IOA
     reloadControlPointCombos();
@@ -476,6 +480,23 @@ void Simu104Controller::onCommandFinished(quint8 type, quint32 ioa, bool ok,
         return;
     m_lastCmdIoa = 0;
 
+    if (m_lastCmdIsCancel) {
+        m_lastCmdIsCancel = false;
+        if (ok) {
+            // 撤销确认：清除该 IOA 的预置状态，撤销后需重新预置才能执行
+            if (isYt) {
+                if (m_pendingYtIoa == static_cast<int>(ioa)) m_pendingYtIoa = -1;
+            } else {
+                if (m_pendingYkIoa == static_cast<int>(ioa)) m_pendingYkIoa = -1;
+            }
+            appendEvent(QString("%1撤销确认 IOA=%2").arg(isYt ? "遥调" : "遥控").arg(ioa));
+        } else {
+            appendEvent(QString("%1撤销未确认 IOA=%2（%3）")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+        }
+        return;
+    }
+
     if (m_lastCmdIsPreset) {
         if (ok) {
             // 预置确认通过：记录 pending，允许后续执行
@@ -514,6 +535,49 @@ void Simu104Controller::onRCPreset() { sendControl(true, false); }
 void Simu104Controller::onRCExec()   { sendControl(false, false); }
 void Simu104Controller::onYTPreset() { sendControl(true, true); }
 void Simu104Controller::onYTExec()   { sendControl(false, true); }
+void Simu104Controller::onYkCancel() { sendCancel(false); }
+void Simu104Controller::onYtCancel() { sendCancel(true); }
+
+// 遥控/遥调 撤销：预置/执行在途时抢占取消（COT=撤销）
+void Simu104Controller::sendCancel(bool yt)
+{
+    const QString kind = yt ? "遥调" : "遥控";
+    if (!m_client || !m_client->isConnected()) {
+        QMessageBox::information(m_window, kind, "请先建立104连接");
+        return;
+    }
+    // 从下拉框取 IOA（与 sendControl 一致）：选中项用其 data；也可直接手输
+    QComboBox *ioaCmb = yt ? ui->cmb_simu104_yt_ioa : ui->cmb_simu104_yk_ioa;
+    bool ok = false;
+    int ioa = 0;
+    const QVariant data = ioaCmb->currentData();
+    if (data.isValid() && data.canConvert<int>())
+        ioa = data.toInt();
+    if (ioa <= 0)
+        ioa = ioaCmb->currentText().trimmed().toInt(&ok);
+    if (!ok || ioa <= 0) {
+        QMessageBox::warning(m_window, kind,
+            QString("请选择%1点，或直接输入 IOA（1-16777215）").arg(kind));
+        return;
+    }
+    // 与发送路径一致：勾选南瑞偏移时按段内点号叠加，保证撤销 IOA 与在途命令一致
+    const QCheckBox *offsetChk = yt ? ui->chk_simu104_yt_offset : ui->chk_simu104_yk_offset;
+    if (offsetChk && offsetChk->isChecked())
+        ioa += 0x6000;
+
+    const quint8 type = yt ? C_SE_NC_1 : C_SC_NA_1;
+    const bool sent = m_client->sendRemoteCancel(static_cast<quint32>(ioa), type);
+    appendEvent(QString("%1撤销 IOA=%2 %3").arg(kind).arg(ioa).arg(sent ? "已发送" : "未发出"));
+    if (!sent) {
+        QMessageBox::warning(m_window, kind,
+            QString("撤销未发出（无在途%1命令或通道繁忙）。").arg(kind));
+        return;
+    }
+    m_lastCmdIoa = static_cast<quint32>(ioa);
+    m_lastCmdIsYt = yt;
+    m_lastCmdIsPreset = false;
+    m_lastCmdIsCancel = true;
+}
 
 void Simu104Controller::onTableDoubleClicked(const QModelIndex &index)
 {
@@ -680,6 +744,7 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
         m_lastCmdIoa = 0;
         m_lastCmdIsYt = false;
         m_lastCmdIsPreset = false;
+        m_lastCmdIsCancel = false;
         break;
     }
 
@@ -694,7 +759,8 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
     const QList<QPushButton *> opButtons = {
         ui->btn_simu104_gi, ui->btn_simu104_timesync, ui->btn_simu104_testframe,
         ui->btn_simu104_reset, ui->btn_simu104_yk_preset, ui->btn_simu104_yk_exec,
-        ui->btn_simu104_yt_preset, ui->btn_simu104_yt_exec
+        ui->btn_simu104_yk_cancel, ui->btn_simu104_yt_preset, ui->btn_simu104_yt_exec,
+        ui->btn_simu104_yt_cancel
     };
     for (auto *btn : opButtons)
         if (btn) btn->setEnabled(connected);

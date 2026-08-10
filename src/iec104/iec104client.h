@@ -51,7 +51,10 @@ public:
     // 遥控（close=true 表示控合，false 表示控分）
     bool sendRemoteSelect(quint32 ioa, bool close = false);    // 选择/预置（等待确认后置 pending）
     bool sendRemoteExecute(quint32 ioa, bool close = false);   // 执行
-    bool sendRemoteCancel(quint32 ioa);                        // 撤销（COT=8）
+    /// 撤销（COT=8）；type 为命令 TI（C_SC_NA_1 遥控 / C_SE_NC_1 遥调）。
+    /// 若存在同 IOA、同类型的在途命令，撤销会抢占该命令并等待撤销确认；
+    /// 否则按普通命令发送（忙时拒绝）。
+    bool sendRemoteCancel(quint32 ioa, quint8 type);           // 撤销（COT=8）
     // 遥调（短浮点设定命令，select=true 表示预置/选择，false 表示执行）
     bool sendSetpointCommand(quint32 ioa, float value, bool select);
 

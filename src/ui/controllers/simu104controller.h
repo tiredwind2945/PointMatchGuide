@@ -52,8 +52,10 @@ private slots:
     void onLinkReset();
     void onRCPreset();
     void onRCExec();
+    void onYkCancel();
     void onYTPreset();
     void onYTExec();
+    void onYtCancel();
     void onTableDoubleClicked(const QModelIndex &index);
     void onTableContextMenu(const QPoint &pos);
     void onClientEvent(const QString &event);
@@ -67,6 +69,7 @@ private slots:
 private:
     void appendEvent(const QString &event);
     void sendControl(bool preset, bool yt);
+    void sendCancel(bool yt);
     /// 用点表中的遥控/遥调点填充 遥控/遥调 IOA 下拉框（未打开工程时清空）
     void reloadControlPointCombos();
 
@@ -97,6 +100,7 @@ private:
     quint32 m_lastCmdIoa = 0;     // 0 表示无在途 UI 命令
     bool m_lastCmdIsYt = false;   // 是否遥调
     bool m_lastCmdIsPreset = false; // 是否预置/选择
+    bool m_lastCmdIsCancel = false; // 是否为撤销命令
 
     // 遥控二次认证时间戳（60 秒内不重复询问）
     QDateTime m_lastReauthTime;

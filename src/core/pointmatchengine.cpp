@@ -137,7 +137,8 @@ void PointMatchEngine::resume()
 {
     if (!m_paused) return;
     m_paused = false;
-    if (m_running && !m_received) {
+    // 下行命令（遥控/遥调）继续时不再重发，避免对现场设备重复执行控制命令
+    if (m_running && !m_received && !isDownlink()) {
         // 重发一个变化值（YX 交替反向、YC/YT 步进+1），
         // 避免对端对"相同值"不重复上送导致等待卡死
         sendCurrent();
@@ -200,12 +201,20 @@ void PointMatchEngine::sendCurrent()
         // 遥控（下行）：交替控合/控分，预置→执行
         const bool close = (m_attempt % 2 == 1);
         m_sentText = close ? "控合" : "控分";
-        m_simu104->sendRemoteControl(m_current.masterIoa, close);
+        if (!m_simu104->sendRemoteControl(m_current.masterIoa, close)) {
+            // 104 未连接：直接判失败并记录原因，避免静默等待超时
+            finishCurrent("FAIL", m_sentText, QString(), 0.0, "104未连接或命令发送失败");
+            return;
+        }
     } else {
         // 遥调（下行）：预置→执行设定值
         const double v = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(v, 'f', 2);
-        m_simu104->sendSetpoint(m_current.masterIoa, v);
+        if (!m_simu104->sendSetpoint(m_current.masterIoa, v)) {
+            // 104 未连接：直接判失败并记录原因，避免静默等待超时
+            finishCurrent("FAIL", m_sentText, QString(), 0.0, "104未连接或命令发送失败");
+            return;
+        }
     }
 
     m_timeoutTimer.start(m_cfg.timeoutMs);
