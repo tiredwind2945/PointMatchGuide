@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- IEC 61850 MMS 服务端：三层服务器机架 -->
+  <rect x="12" y="12" width="72" height="24" rx="6" fill="#3d8b6f"/>
+  <rect x="12" y="38" width="72" height="24" rx="6" fill="#2f7a5f"/>
+  <rect x="12" y="64" width="72" height="20" rx="6" fill="#226a50"/>
+  <circle cx="26" cy="24" r="4" fill="#d8f2e6"/>
+  <circle cx="26" cy="50" r="4" fill="#d8f2e6"/>
+  <circle cx="26" cy="74" r="4" fill="#d8f2e6"/>
+  <text x="48" y="29" font-family="Arial" font-size="11" font-weight="bold" fill="#eafaf2" text-anchor="middle">61850</text>
+  <text x="48" y="55" font-family="Arial" font-size="11" font-weight="bold" fill="#eafaf2" text-anchor="middle">MMS</text>
+  <text x="48" y="78" font-family="Arial" font-size="11" font-weight="bold" fill="#eafaf2" text-anchor="middle">SVR</text>
+</svg>

@@ -3,6 +3,8 @@
 #include "filediffdialog.h"
 #include "iec104serverdialog.h"
 #include "iec104clientdialog.h"
+#include "iec61850serverdialog.h"
+#include "iec61850clientdialog.h"
 
 #include <QGridLayout>
 #include <QToolButton>
@@ -33,6 +35,12 @@ void AppLauncherDialog::buildAppGrid()
         {QStringLiteral("iec104client"), QStringLiteral("104客户端"),
          QStringLiteral(":/resources/apps/app_104client.svg"),
          QStringLiteral("IEC 60870-5-104 客户端（独立版主站模拟）"), true},
+        {QStringLiteral("iec61850server"), QStringLiteral("61850服务端"),
+         QStringLiteral(":/resources/apps/app_61850server.svg"),
+         QStringLiteral("IEC 61850 MMS 服务端（独立版装置模拟）"), true},
+        {QStringLiteral("iec61850client"), QStringLiteral("61850客户端"),
+         QStringLiteral(":/resources/apps/app_61850client.svg"),
+         QStringLiteral("IEC 61850 MMS 客户端（域/变量浏览、读写）"), true},
     };
 
     // 图标网格：图标在上、名称在下，四列布局，超出自动换行（外层滚动区承载）
@@ -82,6 +90,16 @@ void AppLauncherDialog::launchApp(const AppEntry &entry)
     }
     if (entry.key == QStringLiteral("iec104client")) {
         Iec104ClientDialog dlg(this);
+        dlg.exec();
+        return;
+    }
+    if (entry.key == QStringLiteral("iec61850server")) {
+        Iec61850ServerDialog dlg(this);
+        dlg.exec();
+        return;
+    }
+    if (entry.key == QStringLiteral("iec61850client")) {
+        Iec61850ClientDialog dlg(this);
         dlg.exec();
         return;
     }

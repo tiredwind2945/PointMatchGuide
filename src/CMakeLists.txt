@@ -169,6 +169,8 @@ set(SRC_FILES
     ui/dialogs/applauncherdialog.cpp
     ui/dialogs/iec104serverdialog.cpp
     ui/dialogs/iec104clientdialog.cpp
+    ui/dialogs/iec61850serverdialog.cpp
+    ui/dialogs/iec61850clientdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
     ui/dialogs/logwindow.cpp
@@ -231,6 +233,7 @@ set(IEC104_CLIENT_FILES
 )
 set(IEC61850_FILES
     iec61850/ported61850server.cpp
+    iec61850/iec61850client.cpp
     iec61850/privport.cpp
 )
 set(GSE_FILES
@@ -256,6 +259,8 @@ set(UI_FILES
     ui/dialogs/applauncherdialog.ui
     ui/dialogs/iec104serverdialog.ui
     ui/dialogs/iec104clientdialog.ui
+    ui/dialogs/iec61850serverdialog.ui
+    ui/dialogs/iec61850clientdialog.ui
     ui/dialogs/filecontentdialog.ui
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.ui
@@ -345,6 +350,7 @@ add_executable(pmg_61850_smoke
     test/iec61850smoketest.cpp
     test/simu61850modelstub.cpp
     iec61850/ported61850server.cpp
+    iec61850/iec61850client.cpp
     iec61850/privport.cpp
     logging/logcategories.cpp
     pointmatchguide.qrc

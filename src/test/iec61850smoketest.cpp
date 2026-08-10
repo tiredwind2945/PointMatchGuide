@@ -20,6 +20,7 @@
 #include <QtDebug>
 
 #include "iec61850/ported61850server.h"
+#include "iec61850/iec61850client.h"
 #include "p61850handler.h"
 
 namespace {
@@ -1020,6 +1021,73 @@ int main(int argc, char *argv[])
         logToFile("OK: Read(ST) 响应: " + readRespSt.toHex(' '));
         if (!mxItem.isEmpty())
             logToFile("OK: Read(MX) 响应: " + readRespMx.toHex(' '));
+
+        // ============ Iec61850Client 复用类验证 ============
+        logToFile("== Iec61850Client 类验证 ==");
+        {
+            Iec61850Client client;
+            bool cliFailed = false;
+            bool cliReadOk = false;
+            QVariant cliReadVal;
+            QEventLoop loop2;
+            QTimer cliTimeout;
+            cliTimeout.setSingleShot(true);
+            QObject::connect(&client, &Iec61850Client::eventOccurred, &loop2,
+                             [&](const QString &e) {
+                logToFile("CLIENT event: " + e);
+            });
+            QObject::connect(&client, &Iec61850Client::reportReceived, &loop2,
+                             [&](const QByteArray &p) {
+                logToFile("CLIENT report: " + p.toHex(' '));
+            });
+            QObject::connect(&client, &Iec61850Client::stateChanged, &loop2,
+                             [&](Iec61850Client::State s) {
+                logToFile(QString("CLIENT state=%1").arg(int(s)));
+                if (s == Iec61850Client::Associated)
+                    client.requestNameList(QString());   // VMD 域
+                else if (s == Iec61850Client::Disconnected && !cliReadOk) {
+                    // 读取成功前断线才算失败（收尾主动断开不判失败）
+                    cliFailed = true;
+                    loop2.quit();
+                }
+            });
+            QObject::connect(&client, &Iec61850Client::nameListReceived, &loop2,
+                             [&](const QString &domain, const QStringList &names, bool) {
+                if (domain.isEmpty()) {
+                    logToFile(QString("CLIENT 域列表=%1").arg(names.size()));
+                    if (names.isEmpty()) { cliFailed = true; loop2.quit(); return; }
+                    client.requestNameList(names.first());
+                } else {
+                    logToFile(QString("CLIENT 域 %1 变量=%2").arg(domain).arg(names.size()));
+                    QString stItem;
+                    for (const QString &v : names)
+                        if (stItem.isEmpty() && v.endsWith("$stVal"))
+                            stItem = v;
+                    if (stItem.isEmpty()) { cliFailed = true; loop2.quit(); return; }
+                    client.readVariable(domain, stItem);
+                }
+            });
+            QObject::connect(&client, &Iec61850Client::valueRead, &loop2,
+                             [&](const QString &, const QString &, bool ok,
+                                 const QVariant &v, const QString &) {
+                cliReadOk = ok;
+                cliReadVal = v;
+                loop2.quit();
+            });
+            QObject::connect(&cliTimeout, &QTimer::timeout, &loop2,
+                             [&]() { cliFailed = true; loop2.quit(); });
+            client.connectTo("127.0.0.1", port);
+            cliTimeout.start(15000);
+            loop2.exec();
+            client.disconnect();
+            if (cliFailed || !cliReadOk) {
+                logToFile("FAIL: Iec61850Client 验证失败");
+                return 6;
+            }
+            logToFile(QString("OK: Iec61850Client 关联/域/变量/读取验证通过（值=%1）")
+                          .arg(cliReadVal.toString()));
+        }
+
         logToFile("RESULT: PASS");
         return 0;
     }
