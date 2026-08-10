@@ -99,7 +99,7 @@ Write-Step '定位 pointmatchguide.exe ...'
 $candidates = New-Object System.Collections.ArrayList
 # 当前 CMake 布局：Release exe 输出到 DEP_ROOT/bin（DEP_ROOT 默认=仓库根\install，见 src/CMakeLists.txt）
 if ($env:DEP_ROOT) { [void]$candidates.Add((Join-Path $env:DEP_ROOT 'bin\pointmatchguide.exe')) }
-[void]$candidates.Add((Join-Path $RepoRoot 'install\bin\pointmatchguide.exe'))
+[void]$candidates.Add((Join-Path $RepoRoot 'install\bin\Release\pointmatchguide.exe'))
 # 保留旧布局候选，兼容历史构建产物
 [void]$candidates.Add((Join-Path $RepoRoot 'dep\bin\Release\pointmatchguide.exe'))
 [void]$candidates.Add('D:\dep\bin\Release\pointmatchguide.exe')
