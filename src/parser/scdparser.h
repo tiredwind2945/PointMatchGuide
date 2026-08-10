@@ -6,7 +6,7 @@
 #include <QVariant>
 #include <QDateTime>
 #include <QtXml/QDomDocument>
-#include "CommunicationInfo.h"
+#include "communicationinfo.h"
 
 struct SubstationInfo {
     QString name;        // 站标识（系统内部用）

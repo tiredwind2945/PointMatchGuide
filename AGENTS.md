@@ -60,6 +60,43 @@ camelCase
 
 ALL_CAPS
 
+文件：
+
+全小写，多词直接连写，不使用下划线/中划线/大写（如 scdparser.cpp、simu104model.h）
+
+UI 控件 objectName：
+
+控件缩写 + 功能描述，多词用下划线分隔、全小写（如 btn_ptm_start、lbl_connstatus_104）
+
+Qt 控件缩写：
+
+| 控件 | 缩写 |
+| --- | --- |
+| QLabel | lbl |
+| QCheckBox | chk |
+| QPushButton | btn |
+| QSpinBox | spb |
+| QToolButton | btn |
+| QComboBox | cmb |
+| QRadioButton | rdo |
+| QLineEdit | le |
+| QGroupBox | grp |
+| QTabWidget | tab |
+| QToolBox | tb |
+| QStackedWidget | stk |
+| QDialog | dlg |
+| QSlider | sld |
+| QScrollBar | scb |
+| QTextBrowser | txb |
+| QListView | lsv |
+| QListWidget | lsw |
+| QTableView | tbv |
+| QTableWidget | tbw |
+| QTreeView | tree |
+| QTreeWidget | tree |
+| QSplitter | sp |
+| 图表控件 | plot |
+
 ---
 
 ## AI生成代码要求

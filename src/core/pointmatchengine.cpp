@@ -4,7 +4,7 @@
 #include "simu104controller.h"
 #include "simu61850controller.h"
 #include "dbmanager.h"
-#include "ptm_verifier.h"
+#include "ptmverifier.h"
 
 PointMatchEngine::PointMatchEngine(Simu104Controller *simu104,
                                    Simu61850Controller *simu61850,

@@ -5,7 +5,7 @@
 #include "parser/scdparser.h"
 #include "parser/rcdparser.h"
 #include "parser/cimeparser.h"
-#include "validate/validator_manager.h"
+#include "validate/validatormanager.h"
 
 FileValidationWorker::FileValidationWorker(const QStringList &categories,
                                            const QString &scdFile,

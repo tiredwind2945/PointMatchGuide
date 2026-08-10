@@ -151,7 +151,7 @@ set(SRC_FILES
     core/powerpointenginepro.cpp
     core/dbmanager.cpp
     core/projectmanager.cpp
-    core/ptm_verifier.cpp
+    core/ptmverifier.cpp
     core/pointmatchengine.cpp
     core/backendverifier.cpp
     core/reportbuilder.cpp
@@ -184,7 +184,7 @@ set(PARSER_FILES
     parser/coherencecheckworker.h
     parser/coherencecheckworker.cpp
     parser/scdparser.cpp
-    parser/CommunicationParser.cpp
+    parser/communicationparser.cpp
     parser/cimeparser.cpp
     parser/historyeventparser.cpp
     parser/rcdparser.cpp
@@ -203,24 +203,24 @@ set(STORE_FILES
     store/validationstore.cpp
 )
 set(VALIDATE_FILES
-    validate/scd_validator.cpp
-    validate/rcd_validator.cpp
-    validate/mapping_validator.cpp
-    validate/pointtable_validator.cpp
-    validate/cime_validator.cpp
-    validate/validator_manager.cpp
+    validate/scdvalidator.cpp
+    validate/rcdvalidator.cpp
+    validate/mappingvalidator.cpp
+    validate/pointtablevalidator.cpp
+    validate/cimevalidator.cpp
+    validate/validatormanager.cpp
 )
 set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
     custom_widgets/dropfilelineedit.cpp
 )
 set(MODEL_FILES
-    models/simu104_model.cpp
-    models/simu104_filter_proxy.cpp
-    models/simu61850_model.cpp
-    models/simu61850_filter_proxy.cpp
-    models/mapping_model.cpp
-    models/mapping_filter_proxy.cpp
+    models/simu104model.cpp
+    models/simu104filterproxy.cpp
+    models/simu61850model.cpp
+    models/simu61850filterproxy.cpp
+    models/mappingmodel.cpp
+    models/mappingfilterproxy.cpp
 )
 set(IEC104_CLIENT_FILES
     iec104/iec104client.cpp
@@ -231,16 +231,16 @@ set(IEC61850_FILES
     iec61850/privport.cpp
 )
 set(GSE_FILES
-    iec61850/gse/goose_codec.cpp
-    iec61850/gse/goose_root.cpp
-    iec61850/gse/goose_socket.cpp
-    iec61850/gse/goose_publisher.cpp
-    iec61850/gse/goose_subscriber.cpp
-    iec61850/gse/goose_builder.cpp
-    iec61850/gse/goose_engine.cpp
+    iec61850/gse/goosecodec.cpp
+    iec61850/gse/gooseroot.cpp
+    iec61850/gse/googlesocket.cpp
+    iec61850/gse/goosepublisher.cpp
+    iec61850/gse/googlesubscriber.cpp
+    iec61850/gse/goosebuilder.cpp
+    iec61850/gse/gooseengine.cpp
 )
 set(SIMU104_FILES
-    ui/dialogs/simu104_send_dialog.cpp
+    ui/dialogs/simu104senddialog.cpp
 )
 set(UI_FILES
     app/mainwindow.ui
@@ -331,8 +331,8 @@ target_link_libraries(pointmatchguide PRIVATE lib60870)
 # IEC 61850 移植内核冒烟测试（控制台程序，不依赖 GUI）
 # ====================================================================
 add_executable(pmg_61850_smoke
-    test/61850_smoke_test.cpp
-    test/simu61850_model_stub.cpp
+    test/iec61850smoketest.cpp
+    test/simu61850modelstub.cpp
     iec61850/ported61850server.cpp
     iec61850/privport.cpp
     logging/logcategories.cpp
@@ -358,7 +358,7 @@ endif()
 # 覆盖 TI 表/ASDU 校验/遥控遥调确认 P/N 位/24 位 IOA 等缺陷回归
 # ====================================================================
 add_executable(pmg_104_smoke
-    test/iec104_smoke_test.cpp
+    test/iec104smoketest.cpp
     iec104/iec104client.cpp
     iec104/iec104worker.cpp
     logging/logcategories.cpp
@@ -383,7 +383,7 @@ endif()
 # 用法：pmg_104_gi_test [ip=172.18.87.60] [port=2404] [asdu=1] [waitMs=10000]
 # ====================================================================
 add_executable(pmg_104_gi_test
-    test/iec104_gi_test.cpp
+    test/iec104gitest.cpp
     iec104/iec104client.cpp
     iec104/iec104worker.cpp
     logging/logcategories.cpp
@@ -409,7 +409,7 @@ endif()
 
 # 点类型常量/辅助函数单元测试（评审项4 点类型魔法值抽取的回归）
 add_executable(pmg_pointtype_test
-    test/pointtype_test.cpp
+    test/pointtypetest.cpp
 )
 target_include_directories(pmg_pointtype_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -423,7 +423,7 @@ add_test(NAME pointtype COMMAND pmg_pointtype_test)
 # 遥控/遥调名称相似度匹配（Control）依赖词典资源且属启发式，不在确定性单测覆盖。
 # 注意：运行本测试需要 QSQLITE 驱动插件可加载（ctest 前先 windeployqt 部署）。
 add_executable(pmg_mappingrebuild_test
-    test/mappingrebuild_test.cpp
+    test/mappingrebuildtest.cpp
     store/mappingstore.cpp
     store/pointtablestore.cpp
     store/iedstore.cpp
@@ -451,9 +451,9 @@ add_test(NAME iec61850_smoke COMMAND pmg_61850_smoke)
 
 # SCD 版本/谱系解析单元测试（Edition 判定 / 厂商混合标记 / 校验 Warning）
 add_executable(pmg_scdversion_test
-    test/scdversion_test.cpp
+    test/scdversiontest.cpp
     parser/scdparser.cpp
-    parser/CommunicationParser.cpp
+    parser/communicationparser.cpp
 )
 target_include_directories(pmg_scdversion_test PRIVATE
     ${PROJECT_SOURCE_DIR}

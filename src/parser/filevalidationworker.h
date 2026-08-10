@@ -5,7 +5,7 @@
 #include <QStringList>
 #include <QVector>
 
-#include "validate/validate_types.h"
+#include "validate/validatetypes.h"
 
 struct IEDInfo;
 

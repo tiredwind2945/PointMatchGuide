@@ -22,7 +22,7 @@
 │   Simu61850Controller（编排：启动/停止/状态栏/日志）                  │
 │        │ onPointChanged（点表变位）                                  │
 │        ▼                                                           │
-│   GooseEngine（goose_engine.*）                                     │
+│   GooseEngine（gooseengine.*）                                     │
 │        ├─ GoosePublisher ──┐    ├─ GooseSubscriber ──┐             │
 │        │  stNum/sqNum/心跳  │    │  按 DataSet 映射回引用│             │
 │        └────────┬─────────┘    └─────────┬──────────┘             │
@@ -38,14 +38,14 @@
 
 | 文件 | 职责 |
 |------|------|
-| `goose_types.h` | 纯数据结构（GooseChannel / GoosePdu），不依赖 UI |
-| `goose_codec.*` | BER/ASN.1 编解码 + 以太网帧构建/解析（可独立单测） |
-| `goose_socket.*` | AF_PACKET 套接字：打开/绑定/组播订阅/收发（pkexec 提权） |
-| `goose_root.*` | root 提权子进程侧：打开原始套接字并 SCM_RIGHTS 传回 fd |
-| `goose_publisher.*` | 发布器：数据集值、stNum/sqNum 维护、心跳定时重发 |
-| `goose_subscriber.*` | 订阅器：解码帧、按 DataSet 映射回点引用 |
-| `goose_builder.*` | SCD 控制块 + Communication/GSE 合并为发布通道 |
-| `goose_engine.*` | 引擎编排：一键启动/停止、收发统计 |
+| `goosetypes.h` | 纯数据结构（GooseChannel / GoosePdu），不依赖 UI |
+| `goosecodec.*` | BER/ASN.1 编解码 + 以太网帧构建/解析（可独立单测） |
+| `googlesocket.*` | AF_PACKET 套接字：打开/绑定/组播订阅/收发（pkexec 提权） |
+| `gooseroot.*` | root 提权子进程侧：打开原始套接字并 SCM_RIGHTS 传回 fd |
+| `goosepublisher.*` | 发布器：数据集值、stNum/sqNum 维护、心跳定时重发 |
+| `googlesubscriber.*` | 订阅器：解码帧、按 DataSet 映射回点引用 |
+| `goosebuilder.*` | SCD 控制块 + Communication/GSE 合并为发布通道 |
+| `gooseengine.*` | 引擎编排：一键启动/停止、收发统计 |
 
 ## 三、配置来源（SCD 解析）
 
@@ -57,7 +57,7 @@ GOOSE 仿真配置完全来自 SCD 文件，无需手工填写：
 3. **Communication/GSE**（`<Communication>/<SubNetwork>/<ConnectedAP>/<GSE>`）：组播 MAC、
    APPID、VLAN-ID、VLAN-PRIORITY、MinTime、MaxTime。
 
-合并逻辑（`goose_builder.cpp`）：
+合并逻辑（`goosebuilder.cpp`）：
 
 - 以 `IED/LD/CB` 三元组把 GSEControl 与 GSE 通信参数配对；
 - 缺少 GSE 通信配置的控制块回退默认组播 MAC `01-0C-CD-01-00-xx` 与默认 APPID `000x`，

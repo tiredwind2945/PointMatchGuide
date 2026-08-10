@@ -24,7 +24,7 @@
 #include "gensock2.h"
 #include "tp0_sock.h"
 #include "privport.h"
-#include "include/network_helper.h"
+#include "include/networkhelper.h"
 
 #include "logging/logcategories.h"
 

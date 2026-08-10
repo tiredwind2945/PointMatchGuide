@@ -4,7 +4,7 @@
 #include "ui_mainwindow.h"
 #include "dbmanager.h"
 #include "parser/xlsxparser.h"
-#include "ui/simuui_helper.h"
+#include "ui/simuuihelper.h"
 
 #include <QPushButton>
 #include <QLabel>

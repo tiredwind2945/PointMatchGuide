@@ -5,7 +5,7 @@
 #include "parser/scdparser.h"
 #include "parser/rcdparser.h"
 #include "parser/xlsxparser.h"
-#include "ui/simuui_helper.h"
+#include "ui/simuuihelper.h"
 
 #include <QComboBox>
 #include <QLineEdit>

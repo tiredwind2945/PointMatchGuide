@@ -3,11 +3,11 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
 #include "iec104/iec104defs.h"
-#include "ui/simuui_helper.h"
-#include "simu104_send_dialog.h"
+#include "ui/simuuihelper.h"
+#include "simu104senddialog.h"
 #include "logindialog.h"
-#include "models/simu104_model.h"
-#include "models/simu104_filter_proxy.h"
+#include "models/simu104model.h"
+#include "models/simu104filterproxy.h"
 #include "logging/logcategories.h"
 
 #include <QMessageBox>

@@ -1,7 +1,7 @@
 #include "logwindow.h"
 #include "ui_logwindow.h"
 #include "logging/logmanager.h"
-#include "ui/simuui_helper.h"
+#include "ui/simuuihelper.h"
 
 #include <QTableWidget>
 #include <QTableWidgetItem>

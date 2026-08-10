@@ -5,7 +5,7 @@
 #include "backendverifycontroller.h"
 #include "parser/xlsxparser.h"
 #include "reportpdfwriter.h"
-#include "ui/simuui_helper.h"
+#include "ui/simuuihelper.h"
 
 #include <QComboBox>
 #include <QLineEdit>

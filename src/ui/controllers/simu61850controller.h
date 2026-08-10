@@ -3,9 +3,9 @@
 #include <QObject>
 #include <QMap>
 #include "iec61850/ported61850server.h"
-#include "iec61850/gse/goose_types.h"
+#include "iec61850/gse/goosetypes.h"
 #include "parser/scdparser.h"
-#include "models/CommunicationInfo.h"
+#include "models/communicationinfo.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }

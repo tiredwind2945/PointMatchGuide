@@ -3,8 +3,8 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "logging/logcategories.h"
-#include "include/network_helper.h"
-#include "ui/simuui_helper.h"
+#include "include/networkhelper.h"
+#include "ui/simuuihelper.h"
 #include "dbmanager.h"
 
 #include <QComboBox>

@@ -1,6 +1,6 @@
 #include "scdparser.h"
 
-#include "CommunicationParser.h"
+#include "communicationparser.h"
 
 #include <QFile>
 #include <QXmlStreamReader>

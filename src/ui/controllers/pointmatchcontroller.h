@@ -2,7 +2,7 @@
 
 #include <QObject>
 #include <QDateTime>
-#include "ptm_types.h"
+#include "ptmtypes.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }

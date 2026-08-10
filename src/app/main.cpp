@@ -3,8 +3,8 @@
 #include "logindialog.h"
 #include "dbmanager.h"
 #include "iec61850/privport.h"
-#include "iec61850/gse/goose_root.h"
-#include "include/network_helper.h"
+#include "iec61850/gse/gooseroot.h"
+#include "include/networkhelper.h"
 
 #include <QApplication>
 #include <QDir>

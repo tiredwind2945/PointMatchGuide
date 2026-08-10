@@ -4,7 +4,7 @@
 #include <QVector>
 #include <QTimer>
 #include <QDateTime>
-#include "ptm_types.h"
+#include "ptmtypes.h"
 #include "dbtypes.h"
 
 class Simu104Controller;

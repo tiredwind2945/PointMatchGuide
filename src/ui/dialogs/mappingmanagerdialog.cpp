@@ -1,9 +1,9 @@
 #include "mappingmanagerdialog.h"
 
 #include "dbmanager.h"
-#include "ui/simuui_helper.h"
-#include "models/mapping_model.h"
-#include "models/mapping_filter_proxy.h"
+#include "ui/simuuihelper.h"
+#include "models/mappingmodel.h"
+#include "models/mappingfilterproxy.h"
 
 #include <QTableView>
 #include <QHeaderView>

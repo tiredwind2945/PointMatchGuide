@@ -4,7 +4,7 @@
 #include "dbmanager.h"
 #include "dbtypes.h"
 #include "parser/xlsxparser.h"
-#include "ui/simuui_helper.h"
+#include "ui/simuuihelper.h"
 
 #include <QTableWidget>
 #include <QTableWidgetItem>

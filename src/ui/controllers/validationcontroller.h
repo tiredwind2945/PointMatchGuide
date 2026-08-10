@@ -7,7 +7,7 @@
 #include <QStringList>
 #include <QVector>
 #include <QPoint>
-#include "validate/validate_types.h"
+#include "validate/validatetypes.h"
 #include "parser/scdparser.h"
 #include "parser/filevalidationworker.h"
 #include "parser/coherencecheckworker.h"
