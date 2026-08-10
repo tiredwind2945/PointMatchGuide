@@ -53,15 +53,29 @@ step() { echo "== $*"; }
 # ---- 1) 可选：先构建 Release（尽力而为；不同机器构建目录可能不同）----
 if [ "$BUILD" = "1" ]; then
     step "开始构建 Release ..."
-    ( cd "$REPO_ROOT/src" && cmake --build . --config Release ) \
-        || { echo "构建失败（可手动构建后再运行本脚本）" >&2; exit 1; }
+    # 新布局：构建目录为仓库根下 .build/<preset>（见 src/CMakePresets.json），
+    # 产物输出到 DEP_ROOT/bin（DEP_ROOT 默认=仓库根/install）。优先用预设构建目录。
+    BUILD_DIR=""
+    for d in "$REPO_ROOT/.build"/*/; do
+        if [ -f "$d/build.ninja" ] || [ -f "$d/Makefile" ]; then BUILD_DIR="${d%/}"; break; fi
+    done
+    if [ -n "$BUILD_DIR" ]; then
+        ( cmake --build "$BUILD_DIR" ) \
+            || { echo "构建失败（可手动构建后再运行本脚本）" >&2; exit 1; }
+    else
+        echo "警告：未找到已配置的构建目录，回退为在 src 下原地构建（一般不是预期路径）" >&2
+        ( cd "$REPO_ROOT/src" && cmake --build . ) \
+            || { echo "构建失败（可手动构建后再运行本脚本）" >&2; exit 1; }
+    fi
 fi
 
 # ---- 2) 定位主程序 ----
 step "定位 pointmatchguide ..."
-# 仓库上级（与 src 平级）的公共部署目录 dep，实际发布物通常放在那里
+# 当前 CMake 布局：Release exe 输出到 DEP_ROOT/bin（DEP_ROOT 默认=仓库根/install，见 src/CMakeLists.txt）
 SIBLING_DEP="$(dirname "$(dirname "$REPO_ROOT")")/dep"
 CANDIDATES=(
+    "$REPO_ROOT/install/bin/pointmatchguide"
+    "$REPO_ROOT/install/bin/debug/pointmatchguide"
     "${DEP_ROOT:-}/bin/pointmatchguide"
     "$SIBLING_DEP/bin/pointmatchguide"
     "$SIBLING_DEP/bin/debug/pointmatchguide"

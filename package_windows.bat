@@ -48,7 +48,7 @@ exit /b
 #       机器上运行的目录；默认（-Sfx）只产出单文件自解压 exe。
 #
 # 参数（由 bat 透传，均可选）：
-#   -Build        先构建 Release（msvc2022-release preset）再打包
+#   -Build        先构建 Release（msvc2019-release preset）再打包
 #   -NoZip        非 Sfx 模式时只生成目录、不生成 zip
 #   -Sfx          只输出单文件自解压版（bat 默认传）
 #   -OutDir       输出根目录（默认：仓库上级的 dist）
@@ -83,10 +83,11 @@ function Write-Step([string]$msg) { Write-Host "== $msg" -ForegroundColor Cyan }
 
 # ---- 1) 可选：先构建 Release ----
 if ($Build) {
-    Write-Step '开始构建 Release（msvc2022-release）...'
+    Write-Step '开始构建 Release（msvc2019-release）...'
     Push-Location $SrcDir
     try {
-        cmake --build "out\build\msvc2022-release" --config Release
+        # 当前预设：binaryDir = src/../.build/msvc2019-release，产物输出到 install/bin（见 src/CMakePresets.json / CMakeLists.txt）
+        cmake --build "..\.build\msvc2019-release" --config Release
         if ($LASTEXITCODE -ne 0) { throw 'CMake 构建失败' }
     } finally {
         Pop-Location
@@ -96,7 +97,10 @@ if ($Build) {
 # ---- 2) 定位主程序 ----
 Write-Step '定位 pointmatchguide.exe ...'
 $candidates = New-Object System.Collections.ArrayList
-if ($env:DEP_ROOT) { [void]$candidates.Add((Join-Path $env:DEP_ROOT 'bin\Release\pointmatchguide.exe')) }
+# 当前 CMake 布局：Release exe 输出到 DEP_ROOT/bin（DEP_ROOT 默认=仓库根\install，见 src/CMakeLists.txt）
+if ($env:DEP_ROOT) { [void]$candidates.Add((Join-Path $env:DEP_ROOT 'bin\pointmatchguide.exe')) }
+[void]$candidates.Add((Join-Path $RepoRoot 'install\bin\pointmatchguide.exe'))
+# 保留旧布局候选，兼容历史构建产物
 [void]$candidates.Add((Join-Path $RepoRoot 'dep\bin\Release\pointmatchguide.exe'))
 [void]$candidates.Add('D:\dep\bin\Release\pointmatchguide.exe')
 [void]$candidates.Add((Join-Path $SrcDir 'out\build\msvc2022-release\Release\pointmatchguide.exe'))
