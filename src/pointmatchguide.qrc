@@ -4,6 +4,7 @@
         <file>resources/appicon.svg</file>
         <file>resources/apps/app_filediff.svg</file>
         <file>resources/apps/app_104server.svg</file>
+        <file>resources/apps/app_104client.svg</file>
         <file>resources/stategrid_h1_green.svg</file>
         <file>resources/stategrid_h1_white.svg</file>
         <file alias="dict/device.dict">resources/dict/device.dict</file>

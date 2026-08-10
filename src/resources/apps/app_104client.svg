@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- IEC 104 客户端：显示器 + 数据连线 -->
+  <rect x="12" y="14" width="56" height="42" rx="7" fill="#2f6fb2"/>
+  <rect x="19" y="21" width="42" height="28" rx="3" fill="#dcebf8"/>
+  <rect x="32" y="56" width="16" height="6" fill="#2f6fb2"/>
+  <rect x="24" y="62" width="32" height="5" rx="2" fill="#2f6fb2"/>
+  <path d="M68 35 h14" stroke="#4f8a8c" stroke-width="6" stroke-linecap="round"/>
+  <rect x="80" y="28" width="8" height="14" rx="2" fill="#3f7a7c"/>
+  <path d="M30 30 h8 M30 36 h14 M30 42 h10" stroke="#2f6fb2" stroke-width="3" stroke-linecap="round"/>
+</svg>

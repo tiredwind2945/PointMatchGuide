@@ -2,6 +2,7 @@
 #include "ui_applauncherdialog.h"
 #include "filediffdialog.h"
 #include "iec104serverdialog.h"
+#include "iec104clientdialog.h"
 
 #include <QGridLayout>
 #include <QToolButton>
@@ -29,6 +30,9 @@ void AppLauncherDialog::buildAppGrid()
         {QStringLiteral("iec104server"), QStringLiteral("104服务端"),
          QStringLiteral(":/resources/apps/app_104server.svg"),
          QStringLiteral("IEC 60870-5-104 服务端（模拟远动装置/子站）"), true},
+        {QStringLiteral("iec104client"), QStringLiteral("104客户端"),
+         QStringLiteral(":/resources/apps/app_104client.svg"),
+         QStringLiteral("IEC 60870-5-104 客户端（独立版主站模拟）"), true},
     };
 
     // 图标网格：图标在上、名称在下，四列布局，超出自动换行（外层滚动区承载）
@@ -73,6 +77,11 @@ void AppLauncherDialog::launchApp(const AppEntry &entry)
     }
     if (entry.key == QStringLiteral("iec104server")) {
         Iec104ServerDialog dlg(this);
+        dlg.exec();
+        return;
+    }
+    if (entry.key == QStringLiteral("iec104client")) {
+        Iec104ClientDialog dlg(this);
         dlg.exec();
         return;
     }

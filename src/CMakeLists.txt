@@ -168,6 +168,7 @@ set(SRC_FILES
     ui/dialogs/filediffdialog.cpp
     ui/dialogs/applauncherdialog.cpp
     ui/dialogs/iec104serverdialog.cpp
+    ui/dialogs/iec104clientdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
     ui/dialogs/logwindow.cpp
@@ -254,6 +255,7 @@ set(UI_FILES
     ui/dialogs/filediffdialog.ui
     ui/dialogs/applauncherdialog.ui
     ui/dialogs/iec104serverdialog.ui
+    ui/dialogs/iec104clientdialog.ui
     ui/dialogs/filecontentdialog.ui
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.ui
