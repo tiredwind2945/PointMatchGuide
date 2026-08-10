@@ -1,0 +1,58 @@
+#pragma once
+
+#include <QDialog>
+#include <QTimer>
+#include <QMap>
+#include <memory>
+
+#include "iec104/iec104server.h"
+
+namespace Ui { class Iec104ServerDialog; }
+
+/// 104 服务端应用界面（模拟远动装置/子站）
+///
+/// 提供：启动/停止、监听参数、点表（总召应答数据源 + 自发上送）、
+/// 连接/收发状态与事件日志、遥控/遥调命令接收展示。
+class Iec104ServerDialog : public QDialog
+{
+    Q_OBJECT
+public:
+    explicit Iec104ServerDialog(QWidget *parent = nullptr);
+    ~Iec104ServerDialog() override;
+
+private slots:
+    void onStartClicked();
+    void onStopClicked();
+    void onImportExcel();
+    void onImportRcd();
+    void onImportProject();
+    void onAddPoint();
+    void onRowDoubleClicked(int row, int column);
+    void onSendSelected();
+    void onRemovePoint();
+    void onTypeChanged(int index);
+    void onServerStateChanged(bool running);
+    void onServerEvent(const QString &event);
+    void onCommandReceived(quint8 type, quint32 ioa, const QString &desc);
+    void onClientCountChanged();
+    void updateStatus();
+
+private:
+    struct PointRow {
+        int type = 0;          ///< PointType::YX / PointType::YC
+        bool yxOn = false;
+        float ycValue = 0.0f;
+        quint8 quality = 0;    ///< 104 QDS：bit7=IV=0x80 表示 BAD
+    };
+
+    void appendEvent(const QString &event);
+    void refreshTable();
+    void applyPointToServer(int ioa, const PointRow &row, bool spontaneous);
+    /// 用新点表整体替换（先删除旧点，再写入新点，不触发自发上送）
+    void importPoints(const QMap<int, PointRow> &newPoints, const QString &summary);
+
+    std::unique_ptr<Ui::Iec104ServerDialog> ui;
+    Iec104Server m_server;
+    QTimer m_statusTimer;
+    QMap<int, PointRow> m_points;
+};

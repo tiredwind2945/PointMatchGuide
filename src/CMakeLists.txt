@@ -167,6 +167,7 @@ set(SRC_FILES
     ui/dialogs/filecontentdialog.cpp
     ui/dialogs/filediffdialog.cpp
     ui/dialogs/applauncherdialog.cpp
+    ui/dialogs/iec104serverdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
     ui/dialogs/logwindow.cpp
@@ -243,11 +244,16 @@ set(GSE_FILES
 set(SIMU104_FILES
     ui/dialogs/simu104senddialog.cpp
 )
+set(IEC104_SERVER_FILES
+    iec104/iec104server.cpp
+    iec104/iec104serverworker.cpp
+)
 set(UI_FILES
     app/mainwindow.ui
     ui/dialogs/projectmanagerdialog.ui
     ui/dialogs/filediffdialog.ui
     ui/dialogs/applauncherdialog.ui
+    ui/dialogs/iec104serverdialog.ui
     ui/dialogs/filecontentdialog.ui
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.ui
@@ -270,6 +276,7 @@ add_executable(pointmatchguide
     ${CUSTOM_WIDGET_FILES}
     ${MODEL_FILES}
     ${IEC104_CLIENT_FILES}
+    ${IEC104_SERVER_FILES}
     ${IEC61850_FILES}
     ${GSE_FILES}
     ${SIMU104_FILES}
@@ -363,11 +370,14 @@ add_executable(pmg_104_smoke
     test/iec104smoketest.cpp
     iec104/iec104client.cpp
     iec104/iec104worker.cpp
+    iec104/iec104server.cpp
+    iec104/iec104serverworker.cpp
     logging/logcategories.cpp
 )
 target_include_directories(pmg_104_smoke PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/iec104
+    ${PROJECT_SOURCE_DIR}/core
     ${PROJECT_SOURCE_DIR}/logging
     ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
     ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api

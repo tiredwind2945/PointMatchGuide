@@ -16,6 +16,7 @@
 //  11. 确认帧回读 IOA 严格匹配（回读 IOA=0 不误完成在途命令）
 //  12. TI=13 标准无 QDS（4 字节）单/多对象解析；重复链路复位防重入与自动恢复
 //  13. 撤销抢占：命令在途时 sendRemoteCancel 撤销并等 DEACT_CON
+//  14. Iec104Server 回环：总召应答（点值+ACT_TERM）、自发上送、遥控/遥调确认
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QList>
@@ -27,7 +28,9 @@
 #include <QtNetwork/QTcpSocket>
 
 #include "iec104/iec104client.h"
+#include "iec104/iec104server.h"
 #include "iec104/iec104defs.h"
+#include "dbtypes.h"
 
 #include <cmath>
 #include <cstdio>
@@ -618,6 +621,113 @@ int main(int argc, char *argv[])
         if (e.contains("撤销确认"))
             cancelLogged = true;
     CHECK(cancelLogged, "撤销确认事件已记录");
+
+    // ================= 104 服务端（Iec104Server）回环测试 =================
+    // 用本地 Iec104Server 模拟远动装置，主站模拟客户端直连，验证：
+    //   启动/连接、总召应答（点值+ACT_TERM）、自发上送、遥控/遥调确认
+    std::printf("\n== Iec104Server round-trip ==\n");
+    {
+        // 探测一个空闲端口
+        QTcpServer portProbe;
+        portProbe.listen(QHostAddress::LocalHost, 0);
+        const quint16 serverPort = portProbe.serverPort();
+        portProbe.close();
+
+        Iec104Server server;
+        server.setPointValue(100, PointType::YX, true, 0.0f);    // 遥信 合
+        server.setPointValue(101, PointType::YX, false, 0.0f);   // 遥信 分
+        server.setPointValue(200, PointType::YC, false, 3.14f);  // 遥测 3.14
+        server.start("127.0.0.1", serverPort, 1);
+
+        Iec104Client client2;
+        client2.setAsduAddr(1);
+        QList<QPair<quint32, bool>> srvYx;
+        QList<quint8> srvYxQ;
+        QList<QPair<quint32, float>> srvYc;
+        bool srvGiDone = false;
+        QList<CmdFinish> srvCmd;
+        QObject::connect(&client2, &Iec104Client::yxDataReceived,
+            [&](quint32 ioa, bool v, quint8 q, const QDateTime &) {
+                srvYx.append({ioa, v});
+                srvYxQ.append(q);
+            });
+        QObject::connect(&client2, &Iec104Client::ycDataReceived,
+            [&](quint32 ioa, float v, quint8, const QDateTime &) { srvYc.append({ioa, v}); });
+        QObject::connect(&client2, &Iec104Client::generalInterrogationComplete,
+            [&]() { srvGiDone = true; });
+        QObject::connect(&client2, &Iec104Client::commandFinished,
+            [&](quint8 t, quint32 ioa, bool ok, const QString &, bool) {
+                srvCmd.append({t, ioa, ok, QString()});
+            });
+
+        QElapsedTimer srvWait;
+        srvWait.start();
+        while (!server.isRunning() && srvWait.elapsed() < 3000)
+            spin(10);
+        CHECK(server.isRunning(), "104 服务端启动成功");
+
+        client2.connectTo("127.0.0.1", serverPort);
+        srvWait.restart();
+        while (!client2.isConnected() && srvWait.elapsed() < 3000)
+            spin(10);
+        CHECK(client2.isConnected(), "主站模拟客户端连上 104 服务端");
+
+        // 总召：服务端应答点值 + ACT_TERM
+        client2.sendGeneralInterrogation();
+        srvWait.restart();
+        while (!srvGiDone && srvWait.elapsed() < 3000)
+            spin(20);
+        CHECK(srvGiDone, "104 服务端总召应答完成（ACT_TERM）");
+        spin(300);   // 排空总召数据
+        CHECK(srvYx.size() == 2 && srvYc.size() == 1, "总召收到服务端点值（遥信2/遥测1）");
+        if (srvYx.size() == 2 && srvYc.size() == 1) {
+            CHECK(srvYx[0].first == 100 && srvYx[0].second == true, "总召遥信 IOA=100 合");
+            CHECK(srvYx[1].first == 101 && srvYx[1].second == false, "总召遥信 IOA=101 分");
+            CHECK(srvYc[0].first == 200 && std::fabs(srvYc[0].second - 3.14f) < 1e-5f,
+                  "总召遥测 IOA=200 值=3.14");
+        }
+
+        // 自发上送：服务端更新点值并触发上送
+        srvYx.clear();
+        server.setPointValue(102, PointType::YX, true, 0.0f, 0, true);
+        spin(300);
+        CHECK(srvYx.size() == 1 && srvYx[0].first == 102 && srvYx[0].second == true,
+              "104 服务端自发上送遥信 IOA=102 合");
+
+        // 品质透传：服务端自发上送 QDS=0x80（IV）→ 客户端原样收到
+        srvYx.clear();
+        srvYxQ.clear();
+        server.setPointValue(103, PointType::YX, true, 0.0f, 0x80, true);
+        spin(300);
+        CHECK(srvYx.size() == 1 && srvYxQ.size() == 1 && srvYxQ[0] == 0x80,
+              "服务端自发上送品质 QDS=0x80（IV）透传");
+
+        // 遥控选择→执行：服务端确认
+        srvCmd.clear();
+        client2.sendRemoteSelect(0x030501, true);
+        spin(500);
+        client2.sendRemoteExecute(0x030501, true);
+        spin(500);
+        CHECK(srvCmd.size() == 2 && srvCmd[0].ok && srvCmd[1].ok,
+              "104 服务端确认遥控选择+执行");
+        CHECK(!client2.isCommandBusy(), "遥控命令通道空闲");
+
+        // 遥调预置→执行：服务端确认
+        srvCmd.clear();
+        client2.sendSetpointCommand(0x030601, 5.0f, true);
+        spin(500);
+        client2.sendSetpointCommand(0x030601, 5.0f, false);
+        spin(500);
+        CHECK(srvCmd.size() == 2 && srvCmd[0].ok && srvCmd[1].ok,
+              "104 服务端确认遥调预置+执行");
+
+        server.stop();
+        spin(300);
+        CHECK(!server.isRunning(), "104 服务端停止成功");
+        CHECK(server.clientCount() == 0, "服务端停止后客户端计数归零");
+        client2.disconnect();
+        spin(100);
+    }
 
     std::printf("\n%s\n", g_failures == 0 ? "ALL PASS" : "HAS FAILURES");
     return g_failures == 0 ? 0 : 1;
