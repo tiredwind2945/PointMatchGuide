@@ -88,6 +88,7 @@ private:
     // 遥控/遥调"预置→执行"状态：-1 表示无待执行的预置（仅预置肯定确认后置位）
     int m_pendingYkIoa = -1;
     int m_pendingYtIoa = -1;
+    float m_pendingYtValue = 0.0f;   // 遥调预置时实际发送的设定值（执行时复用，保证与预置一致）
 
     // 最近一次 UI 发起的命令上下文（用于确认回调匹配与预置门控）
     quint32 m_lastCmdIoa = 0;     // 0 表示无在途 UI 命令

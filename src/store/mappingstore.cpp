@@ -161,7 +161,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.masterPointNo  = query.value(22).toInt();
             r.iedName        = query.value(23).toString();
             r.masterPointType= query.value(24).toInt();
-            r.masterIoa      = query.value(25).toInt();
+            r.masterIoa      = normalize104Ioa(r.masterPointType, query.value(25).toInt());
             r.rcdReference   = query.value(26).toString();
             r.masterRatio    = query.value(27).toDouble();
             r.manualConfirmed = query.value(28).toInt() != 0;

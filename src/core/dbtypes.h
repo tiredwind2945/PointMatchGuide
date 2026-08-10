@@ -53,6 +53,18 @@ inline int pointTypeFromName(const QString &name)
     return PointType::Unknown;
 }
 
+/// 点表 IOA 归一化为 104 线上信息体地址（与调度主站/远动装置点表一致）：
+/// 遥信段 0x0001 起（IOA=序号）；遥测段 0x4001 起（IOA=序号+0x4000）。
+/// 兼容旧数据：遥测 IOA < 0x4000（Excel 序号，未含段偏移）时自动加 0x4000；
+/// 新导入数据已含偏移则保持不变。遥控/遥调段各工程起始位置不同，不做换算。
+/// 在模型/映射读取边界统一调用，保证显示、对点判定、发送全部使用同一套线上地址。
+inline int normalize104Ioa(int pointType, int ioa)
+{
+    if (pointType == PointType::YC && ioa > 0 && ioa < 0x4000)
+        return ioa + 0x4000;
+    return ioa;
+}
+
 struct UserInfo {
     int id = 0;
     QString username;

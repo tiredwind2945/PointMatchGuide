@@ -270,7 +270,12 @@ int main(int argc, char *argv[])
     sendI(M_ME_TF_1, 1, COT_SPONT, 1, ioa24(14) + f32(1.5f) + QByteArray(1, 0x00) + cp56());
     // ---- 9. M_ME_TD_1（TI=34）归一化带时标：NVA=0x2000 ----
     sendI(M_ME_TD_1, 1, COT_SPONT, 1, ioa24(15) + QByteArray(1, 0x00) + QByteArray(1, 0x20) + QByteArray(1, 0x00) + cp56());
-    spin(300);
+    // ---- 9b. 标准标度化 M_ME_NB_1（TI=11，lib 取值）：SVA=0x4000（16384）+QDS ----
+    sendI(11, 1, COT_SPONT, 1, ioa24(16) + QByteArray(1, 0x00) + QByteArray(1, 0x40) + QByteArray(1, 0x00));
+    // ---- 9c. 标准短浮点 M_ME_ND_1（TI=21，lib 取值）：7.5f +QDS ----
+    sendI(21, 1, COT_SPONT, 1, ioa24(17) + f32(7.5f) + QByteArray(1, 0x00));
+    // 11 帧 I 帧经 20ms 轮询逐帧处理，等待时间需覆盖全部
+    spin(1000);
 
     CHECK(sink.yx.size() == 4, "遥信共收到 4 条（单点/双点x2/带时标）");
     if (sink.yx.size() == 4) {
@@ -279,8 +284,8 @@ int main(int argc, char *argv[])
         CHECK(sink.yx[2].first == 6 && sink.yx[2].second == false, "双点遥信 DPI=1 → 分");
         CHECK(sink.yx[3].first == 9 && sink.yx[3].second == false, "单点带时标 IOA=9");
     }
-    CHECK(sink.yc.size() == 5, "遥测共收到 5 条（TI=9/13/12/36/34）");
-    if (sink.yc.size() == 5) {
+    CHECK(sink.yc.size() == 7, "遥测共收到 7 条（TI=9/13/12/36/34/11/21）");
+    if (sink.yc.size() == 7) {
         CHECK(sink.yc[0].first == 11 && std::fabs(sink.yc[0].second - 16384.0f / 32767.0f) < 1e-5f,
               "TI=9 归一化无品质解析正确");
         CHECK(sink.yc[1].first == 12 && std::fabs(sink.yc[1].second - 3.14f) < 1e-5f, "TI=13 短浮点解析正确");
@@ -288,6 +293,10 @@ int main(int argc, char *argv[])
         CHECK(sink.yc[3].first == 14 && std::fabs(sink.yc[3].second - 1.5f) < 1e-5f, "TI=36 短浮点带时标解析正确");
         CHECK(sink.yc[4].first == 15 && std::fabs(sink.yc[4].second - 8192.0f / 32767.0f) < 1e-5f,
               "TI=34 归一化带时标解析正确");
+        CHECK(sink.yc[5].first == 16 && std::fabs(sink.yc[5].second - 16384.0f / 32767.0f) < 1e-5f,
+              "TI=11 标准标度化解析正确");
+        CHECK(sink.yc[6].first == 17 && std::fabs(sink.yc[6].second - 7.5f) < 1e-5f,
+              "TI=21 标准短浮点解析正确");
     }
 
     // ---- 10. 公共地址不匹配（CA=2 ≠ 1）应被丢弃 ----

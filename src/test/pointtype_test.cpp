@@ -56,6 +56,15 @@ int main()
         CHECK(back == t, QString("往返一致: %1 <-> %2").arg(t).arg(name).toUtf8().constData());
     }
 
+    // ---- 6. 104 IOA 段偏移归一化（总召数据匹配关键）----
+    CHECK(normalize104Ioa(PointType::YX, 5) == 5,           "遥信 IOA 无偏移（0x0001 段）");
+    CHECK(normalize104Ioa(PointType::YC, 5) == 0x4005,      "遥测旧数据序号 → 加 0x4000");
+    CHECK(normalize104Ioa(PointType::YC, 0x4005) == 0x4005, "遥测新数据含偏移保持不变");
+    CHECK(normalize104Ioa(PointType::YC, 1) == 0x4001,      "遥测序号 1 → 0x4001");
+    CHECK(normalize104Ioa(PointType::YC, 0) == 0,           "IOA=0 不动");
+    CHECK(normalize104Ioa(PointType::YK, 5) == 5,           "遥控暂不换算（起始位置各工程不同）");
+    CHECK(normalize104Ioa(PointType::Unknown, 0x4005) == 0x4005, "未知类型不动");
+
     std::printf("\n%s (%d 项失败)\n",
                 g_failures == 0 ? "ALL PASS" : "HAS FAILURES", g_failures);
     return g_failures == 0 ? 0 : 1;

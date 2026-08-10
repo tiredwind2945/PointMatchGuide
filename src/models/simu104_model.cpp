@@ -129,7 +129,8 @@ void Simu104Model::loadFromDB(int projectId)
             continue;
 
         Simu104Point pt;
-        pt.ioa            = mp.ioa;
+        // IOA 归一化为 104 线上信息体地址（遥测段 0x4000；兼容旧数据序号）
+        pt.ioa            = normalize104Ioa(mp.pointType, mp.ioa);
         pt.masterPointNo  = mp.masterPointNo;
         pt.masterName     = mp.name;
         pt.iedName        = masterIdToIed.value(mp.id);
@@ -138,7 +139,7 @@ void Simu104Model::loadFromDB(int projectId)
         // 初始值/时间为空，等总召或自发数据填充
         pt.currentValue   = QString();
         pt.updateTime     = QDateTime();
-        pt.manualResult   = ioaToResult.value(mp.ioa);
+        pt.manualResult   = ioaToResult.value(pt.ioa);
 
         m_points.append(pt);
     }
@@ -158,7 +159,7 @@ void Simu104Model::updateYXValue(int ioa, bool on, quint8 quality,
     if (row < 0) return;
 
     m_points[row].currentValue = on ? "合" : "分";
-    m_points[row].quality = (quality & 0x10) ? "BAD" : "GOOD";   // IV(bit4)=无效
+    m_points[row].quality = (quality & 0x20) ? "BAD" : "GOOD";   // IV(bit5)=无效（IEC 60870-5-101 QDS）
     const QDateTime t = ts.isValid() ? ts : QDateTime::currentDateTime();
     m_points[row].updateTime = t;
     // 动作时间=最近一次"合"，复归时间=最近一次"分"（人工确认工作流展示用）
@@ -167,19 +168,9 @@ void Simu104Model::updateYXValue(int ioa, bool on, quint8 quality,
     else
         m_points[row].resetTime = t;
 
-    QModelIndex idx = index(row, ColValue);
-    emit dataChanged(idx, idx, {Qt::DisplayRole});
-
-    QModelIndex timeIdx = index(row, ColTime);
-    emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
-
-    QModelIndex qIdx = index(row, ColQuality);
-    emit dataChanged(qIdx, qIdx, {Qt::DisplayRole});
-
-    QModelIndex actionIdx = index(row, ColActionTime);
-    emit dataChanged(actionIdx, actionIdx, {Qt::DisplayRole});
-    QModelIndex resetIdx = index(row, ColResetTime);
-    emit dataChanged(resetIdx, resetIdx, {Qt::DisplayRole});
+    // 值/品质/更新时间/动作时间/复归时间 连续列一次刷新
+    emit dataChanged(index(row, ColValue), index(row, ColResetTime),
+                     {Qt::DisplayRole});
 
     emit pointChanged(ioa, m_points[row].currentValue);
 }
@@ -200,17 +191,12 @@ void Simu104Model::updateYCValue(int ioa, float value, quint8 quality,
     if (row < 0) return;
 
     m_points[row].currentValue = QString::number(value, 'f', 2);
-    m_points[row].quality = (quality & 0x10) ? "BAD" : "GOOD";   // IV(bit4)=无效
+    m_points[row].quality = (quality & 0x20) ? "BAD" : "GOOD";   // IV(bit5)=无效（IEC 60870-5-101 QDS）
     m_points[row].updateTime = ts.isValid() ? ts : QDateTime::currentDateTime();
 
-    QModelIndex idx = index(row, ColValue);
-    emit dataChanged(idx, idx, {Qt::DisplayRole});
-
-    QModelIndex timeIdx = index(row, ColTime);
-    emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
-
-    QModelIndex qIdx = index(row, ColQuality);
-    emit dataChanged(qIdx, qIdx, {Qt::DisplayRole});
+    // 值/品质/更新时间 连续列一次刷新
+    emit dataChanged(index(row, ColValue), index(row, ColTime),
+                     {Qt::DisplayRole});
 
     emit pointChanged(ioa, m_points[row].currentValue);
 }

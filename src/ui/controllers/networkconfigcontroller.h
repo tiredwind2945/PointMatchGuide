@@ -40,7 +40,7 @@ public:
     void init();
 
     // ---- 网卡辅助 ----
-    /// 在下拉框中选择指定网卡；网卡不存在时提示并回退到当前项
+    /// 在下拉框中选择指定网卡；网卡不存在时仅记录日志并回退到当前项（不弹窗打断启动）
     void selectNetcard(QComboBox *cmb, const QString &netcard);
 
     /// 将所选网卡的真实 IP/掩码/网关回填到输入框

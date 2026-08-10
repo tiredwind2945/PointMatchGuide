@@ -55,7 +55,7 @@ QVariant Simu61850Model::data(const QModelIndex &index, int role) const
                 return pt.simValue.toBool() ? "合" : "分";
             else
                 return pt.simValue.toDouble();
-        case ColQuality: return (pt.quality & 0x10) ? "BAD" : "GOOD";   // IV(bit4)=无效
+        case ColQuality: return (pt.quality & 0x20) ? "BAD" : "GOOD";   // IV(bit5)=无效（IEC 60870-5-101 QDS）
         case ColTime:    return pt.updateTime.isValid()
                                ? pt.updateTime.toString("HH:mm:ss") : "";
         }
@@ -315,7 +315,7 @@ void Simu61850Model::setPointQuality(int row, bool bad)
     if (row < 0 || row >= m_points.size()) return;
     Simu61850Point &pt = m_points[row];
 
-    const quint8 newQuality = bad ? (pt.quality | 0x10) : (pt.quality & ~0x10);
+    const quint8 newQuality = bad ? (pt.quality | 0x20) : (pt.quality & ~0x20);
     if (newQuality == pt.quality) return;
 
     pt.quality = newQuality;

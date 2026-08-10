@@ -317,9 +317,9 @@ void NetworkConfigController::selectNetcard(QComboBox *cmb, const QString &netca
     if (idx >= 0) {
         cmb->setCurrentIndex(idx);
     } else {
-        QMessageBox::warning(m_window, "网卡提示",
-            QString("保存的网卡 %1 在当前机器上不存在，已回退到 %2。")
-                .arg(netcard, cmb->currentText()));
+        // 网卡不存在时不弹窗打断启动/载入，仅记录日志并回退到当前项
+        qCWarning(logComm, "保存的网卡 %s 在当前机器上不存在，已回退到 %s",
+                  qUtf8Printable(netcard), qUtf8Printable(cmb->currentText()));
     }
 }
 

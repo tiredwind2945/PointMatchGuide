@@ -428,7 +428,8 @@ void Iec104Client::onWorkerConnectionEvent(int event)
         break;
     case Iec104Worker::EventStopdtCon:
         if (m_userDisconnect) return;
-        setState(Disconnected);
+        // 链路复位（STOPDT→STARTDT）只是应用层短暂去激活，TCP/传输链路保持在线：
+        // 不再置 Disconnected，避免页面状态闪烁、避免清空已预置的遥控/遥调状态
         emit eventOccurred("停止确认");
         // 若处于链路复位流程，收到 STOPDT_CON 后立即发起 STARTDT 重新激活
         if (m_linkResetPending) {
@@ -438,6 +439,9 @@ void Iec104Client::onWorkerConnectionEvent(int event)
         }
         break;
     case Iec104Worker::EventClosed:
+        // 清理在途总召/遥控/遥调状态：断线后旧命令的确认不会再回来，
+        // 避免重连成功后仍残留"命令忙"或总召计时
+        reset();
         setState(Disconnected);
         emit eventOccurred("TCP 已断开");
         // 用户主动断开（disconnect）不再自动重连
@@ -558,20 +562,27 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
     const bool isDouble = (type == M_DP_NA_1 || type == M_DP_TB_1);
     const bool hasTs    = (type == M_SP_TB_1 || type == M_DP_TB_1);
     if (isYx) {
-        // 对象结构：SPI/DPI(1) + QDS(1) [+ CP56Time2a(7)]
-        const int objBytes = hasTs ? 9 : 2;
+        // 对象结构：IOA(3) + SPI/DPI(1) + QDS(1) [+ CP56Time2a(7)]
+        // 容错：部分装置（如南瑞 PCS 系列）总召遥信只发 IOA+SPI、省略 QDS 字节，
+        //       此时 QDS 按 0（品质良好）处理，避免整帧因长度不足被丢弃。
         if (objCount <= 0) objCount = 1;
         quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
-            const int needBytes = (i == 0 || !seqMode) ? (objBytes + 3) : objBytes;
-            if (dataPos + needBytes > asdu.size()) break;
+            // 每个对象至少需要 IOA(3，仅首对象/非连续) + SPI/DPI(1)
+            const int needIoa = (i == 0 || !seqMode) ? 3 : 0;
+            if (asdu.size() - dataPos < needIoa + 1) break;
 
-            if (!seqMode || i == 0)
+            if (needIoa > 0)
                 baseIoa = readIoa();
 
             const quint8 info = static_cast<quint8>(asdu.at(dataPos));
-            const quint8 quality = static_cast<quint8>(asdu.at(dataPos + 1));
-            dataPos += 2;
+            quint8 quality = 0;
+            int adv = 1;
+            if (dataPos + 1 < asdu.size()) {   // 有 QDS 字节才读取（缺省视为 GOOD）
+                quality = static_cast<quint8>(asdu.at(dataPos + 1));
+                adv = 2;
+            }
+            dataPos += adv;
 
             bool value;
             if (isDouble) {
@@ -589,18 +600,26 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
 
             const quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
             emit yxDataReceived(ioaSeq, value, quality, ts);
+
+            // 缺 QDS 的简化对象（adv==1）无法确定后续对象边界，视为帧内最后一对象
+            if (adv == 1 && !hasTs)
+                break;
         }
-    } else if (type == M_ME_NA_1 || type == PMG_M_ME_NB_1 || type == PMG_M_ME_ND_1
+    } else if (type == M_ME_NA_1 || type == M_ME_NB_1 || type == M_ME_ND_1
+               || type == PMG_M_ME_NB_1 || type == PMG_M_ME_ND_1
                || type == M_ME_NC_1 || type == M_ME_TD_1 || type == M_ME_TE_1
                || type == M_ME_TF_1) {
-        // 遥测族：各类型“值+品质”字节数与数值格式
+        // 遥测族：各类型“值+品质”字节数与数值格式。
+        // 注：本工程现场线规用 TI=10/12（PMG_ 命名），标准库类型 11（标度化）与
+        //     21（短浮点）也一并支持，兼容通用 104 测试工具/模拟器。
         int valueBytes = 3;                       // 默认归一化+QDS
         bool isFloat   = false;
         if (type == M_ME_NA_1) {
             valueBytes = 2;                       // 归一化无品质：NVA(2)
-        } else if (type == PMG_M_ME_NB_1) {
-            valueBytes = 3;                       // 归一化带品质：NVA(2)+QDS(1)
-        } else if (type == PMG_M_ME_ND_1 || type == M_ME_NC_1 || type == M_ME_TF_1) {
+        } else if (type == PMG_M_ME_NB_1 || type == M_ME_NB_1) {
+            valueBytes = 3;                       // 归一化/标度化带品质：NVA/SVA(2)+QDS(1)
+        } else if (type == PMG_M_ME_ND_1 || type == M_ME_ND_1
+                   || type == M_ME_NC_1 || type == M_ME_TF_1) {
             valueBytes = 5;                       // 短浮点：R32(4)+QDS(1)
             isFloat    = true;
         } else {
@@ -674,6 +693,20 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         }
     } else if (type == C_CS_NA_1 && cotBase == COT_ACT_CON) {
         emit eventOccurred("收到时钟同步确认");
+    } else if (type == C_IC_NA_1 && cotBase == COT_ACT_CON) {
+        // 总召激活确认：仅记录日志（总召结束以 ACT_TERM 或 30s 超时为准）
+        emit eventOccurred(cotNegative ? "收到总召激活否定确认" : "收到总召激活确认");
+    } else if ((type == C_SC_NA_1 || type == C_SE_NC_1)
+               && (cotBase == COT_DEACT || cotBase == COT_DEACT_CON)) {
+        // 命令撤销/撤销确认：仅记录日志（撤销命令不参与 UI 状态机）
+        emit eventOccurred(QString("%1收到撤销确认（COT=%2）")
+                               .arg(type == C_SC_NA_1 ? "遥控" : "遥调")
+                               .arg(cotBase == COT_DEACT ? "撤销" : "撤销确认"));
+    } else if (type >= 1 && type <= 36) {
+        // 遥信/遥测族中未支持的类型：直接提示，便于现场判断模拟器/装置发送的类型，
+        // 避免“总召完成但数据不显示”时无从排查
+        emit eventOccurred(QString("收到未支持的数据类型 ASDU：TI=%1（CA=%2，已忽略）")
+                               .arg(type).arg(asduAddr));
     }
 
     // 报文日志（hex 单帧一行；发布版默认 Info 级可用）
@@ -686,6 +719,10 @@ void Iec104Client::sendAsdu(const QByteArray &asduBytes)
     // 未连接时直接丢弃（与库运行态判定一致，worker 内同样会做校验）
     if (!isConnected())
         return;
+
+    // 报文日志：与自研旧版一致，发送方向同样记录 ASDU 十六进制（便于收发对照）
+    qCInfo(logCommPacket104, "TX %s", asduBytes.toHex(' ').toUpper().constData());
+
     QMetaObject::invokeMethod(m_worker, "sendAsdu", Qt::QueuedConnection,
                               Q_ARG(QByteArray, asduBytes));
 }

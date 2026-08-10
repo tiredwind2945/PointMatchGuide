@@ -35,6 +35,7 @@ constexpr quint8 PMG_M_ME_ND_1 = 12;   // 短浮点遥测（带品质），现�
 constexpr quint8 COT_ACT      = 6;
 constexpr quint8 COT_ACT_CON  = 7;
 constexpr quint8 COT_DEACT    = 8;
+constexpr quint8 COT_DEACT_CON = 9;   // 撤销确认
 constexpr quint8 COT_ACT_TERM = 10;
 constexpr quint8 COT_SPONT    = 3;
 constexpr quint8 COT_INTROGEN = 20;

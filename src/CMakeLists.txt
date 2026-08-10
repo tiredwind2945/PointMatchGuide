@@ -379,6 +379,31 @@ if(WIN32)
 endif()
 
 # ====================================================================
+# IEC 104 真实服务端总召冒烟测试（诊断用：直连 104 服务端发总召）
+# 用法：pmg_104_gi_test [ip=172.18.87.60] [port=2404] [asdu=1] [waitMs=10000]
+# ====================================================================
+add_executable(pmg_104_gi_test
+    test/iec104_gi_test.cpp
+    iec104/iec104client.cpp
+    iec104/iec104worker.cpp
+    logging/logcategories.cpp
+)
+target_include_directories(pmg_104_gi_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/iec104
+    ${PROJECT_SOURCE_DIR}/logging
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
+)
+target_link_libraries(pmg_104_gi_test PRIVATE Qt5::Core Qt5::Network lib60870)
+if(WIN32)
+    target_link_libraries(pmg_104_gi_test PRIVATE ws2_32)
+endif()
+
+# ====================================================================
 # 单元测试（控制台程序，接入 CTest；各 add_test 由 enable_testing 启用）
 # ====================================================================
 

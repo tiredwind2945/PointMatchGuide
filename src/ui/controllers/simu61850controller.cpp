@@ -954,7 +954,7 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
     if (!actChange) return;
 
     // 品质模拟：GOOD ↔ BAD（置 IV 无效位）
-    const bool isBad = (pt.quality & 0x10) != 0;
+    const bool isBad = (pt.quality & 0x20) != 0;
     QAction *actQuality = menu.addAction(isBad ? "恢复有效品质(GOOD)" : "模拟无效品质(BAD)");
 
     QAction *selected = menu.exec(ui->tbv_61850->viewport()->mapToGlobal(pos));

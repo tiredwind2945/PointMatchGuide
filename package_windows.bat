@@ -51,7 +51,7 @@ exit /b
 #   -Build        先构建 Release（msvc2019-release preset）再打包
 #   -NoZip        非 Sfx 模式时只生成目录、不生成 zip
 #   -Sfx          只输出单文件自解压版（bat 默认传）
-#   -OutDir       输出根目录（默认：仓库上级的 dist）
+#   -OutDir       输出根目录（默认：项目根目录下的 dist）
 #   -QtBin        Qt bin 目录（默认 C:\Qt\5.15.2\msvc2019_64\bin）
 #   -SevenZip     7-Zip 路径（默认 C:\Program Files\7-Zip\7z.exe）
 #   -SfxModule    SFX 模块（默认仓库 tools\7zSD.sfx）
@@ -111,7 +111,8 @@ if (-not $exe) {
 Write-Host "   使用: $exe"
 
 # ---- 3) 组装发布目录 ----
-if (-not $OutDir) { $OutDir = Join-Path (Split-Path -Parent $RepoRoot) 'dist' }
+# 默认输出到项目根目录下的 dist（可用 -OutDir 覆盖）
+if (-not $OutDir) { $OutDir = Join-Path $RepoRoot 'dist' }
 $pkgName = "PointMatchGuide_$Version"
 if ($Sfx) {
     # 单文件模式：组装全部放系统临时目录，最终只把拼好的 exe 写到输出目录，不留其它文件
@@ -144,14 +145,15 @@ foreach ($d in $vcDlls) {
 $redist = Get-ChildItem 'C:\Qt\vcredist\*VC_redist.x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($redist) { Copy-Item $redist.FullName (Join-Path $pkgRoot 'vcredist_x64.exe') }
 
-# ---- 6) 61850 内核运行时配置（内核按 <exe>/../etc 查找，exe 位于包内 bin/，
-#            故配置文件要放到包根目录的 etc/ 下） ----
-Write-Step '拷贝 61850 内核配置...'
-$exeDir = Split-Path -Parent $exe
-$etcSrc = Join-Path (Split-Path -Parent $exeDir) 'etc'
-if (-not (Test-Path $etcSrc)) { throw "找不到 61850 配置目录: $etcSrc" }
-Copy-Item (Join-Path $etcSrc 'p61850.ini') $etcDir
-Copy-Item (Join-Path $etcSrc '_SGCB.ini')  $etcDir
+# ---- 6) 61850 内核运行时配置目录（内核按 <exe>/../etc 查找，exe 位于包内 bin/）----
+# 注意：p61850.ini 由 Ported61850Server::writeIni 在首次启动 61850 服务时自动生成
+#       （<exe>/../etc/p61850.ini），_SGCB.ini 已无代码引用。因此打包时只需确保
+#       etc/ 目录存在（相对路径 bin/../etc 有效），无需预置 ini 文件。
+Write-Step '创建 61850 内核配置目录...'
+if (-not (Test-Path $etcDir)) {
+    New-Item -ItemType Directory -Path $etcDir -Force | Out-Null
+}
+Write-Host "   已就绪: $etcDir（p61850.ini 首次启动 61850 服务时自动生成）"
 
 # ---- 7) 使用说明 ----
 Write-Step '生成使用说明...'
@@ -164,7 +166,7 @@ PointMatchGuide $Version 发布包
 
 目录结构：
     bin\   主程序、Qt 运行库、平台插件、VC 运行库
-    etc\   61850 仿真内核配置（p61850.ini / _SGCB.ini）
+    etc\   61850 仿真内核配置目录（首次启动 61850 服务时自动生成 p61850.ini）
            * 必须与 bin\ 保持相对位置（内核按 <exe>/../etc 查找），请勿单独移动。
     vcredist_x64.exe   备用 VC 运行库安装包（正常情况下无需安装）
 

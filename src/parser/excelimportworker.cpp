@@ -73,10 +73,15 @@ void ExcelImportWorker::process()
 
             conn.transaction();
             ptStore.deleteMasterPoints(m_projectId);
+            // 点表 IOA 即 104 信息体地址（与调度主站/远动装置的点表一致）：
+            //   遥信段 0x0001 起（IOA=序号）；遥测段 0x4001 起（IOA=序号+0x4000）；
+            //   遥控/遥调段 0x6000+（各工程起始位置不同，暂按序号保存，由通道配置/映射决定）
+            // 若不处理段偏移，总召数据（装置按 0x4001+ 上送）将因 IOA 不匹配被点表丢弃。
             for (const auto &p : yxList)
                 ptStore.saveMasterPoint(m_projectId, p.id, p.signalName, p.signalName, 1, p.id, 0);
             for (const auto &p : ycList)
-                ptStore.saveMasterPoint(m_projectId, p.id, p.signalName, p.signalName, 2, p.id, 0, p.ratio);
+                ptStore.saveMasterPoint(m_projectId, p.id, p.signalName, p.signalName, 2,
+                                        p.id + 0x4000, 0, p.ratio);
             for (const auto &p : ykList)
                 ptStore.saveMasterPoint(m_projectId, p.id, p.signalName, p.signalName, 3, p.id, 0);
             conn.commit();

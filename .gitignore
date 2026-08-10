@@ -34,3 +34,7 @@ mms.log
 # 本机工作区配置（含本机预设名、绝对 exe 路径等，随机器变化，不入库）
 .vscode/settings.json
 .vscode/tasks.json
+
+
+# 打包产物（windeployqt/单文件 exe），不入库
+dist/

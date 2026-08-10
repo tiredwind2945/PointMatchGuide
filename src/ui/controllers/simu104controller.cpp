@@ -310,7 +310,11 @@ void Simu104Controller::sendControl(bool preset, bool yt)
                 QString("请先对 IOA=%1 执行遥调预置（且确认通过），再执行！").arg(ioa));
             return;
         }
-        const float value = static_cast<float>(ui->sp_simu104_control_val->value());
+        // 执行必须复用预置时的设定值（装置按预置值校验执行，值不一致会被拒绝）；
+        // 预置阶段取输入框当前值，执行阶段取预置时记录的值
+        const float value = preset
+            ? static_cast<float>(ui->sp_simu104_control_val->value())
+            : m_pendingYtValue;
         // 遥调：预置/执行 通过 SEP 的 S/E 位区分
         sent = m_client->sendSetpointCommand(static_cast<quint32>(ioa), value, preset);
         appendEvent(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
@@ -344,6 +348,10 @@ void Simu104Controller::sendControl(bool preset, bool yt)
             "命令未发出：请先等待上一条命令确认完成后再试。");
         return;
     }
+
+    // 遥调预置：记录实际发送的设定值（执行阶段复用，保证预置/执行值一致）
+    if (yt && preset)
+        m_pendingYtValue = static_cast<float>(ui->sp_simu104_control_val->value());
 
     // 记录本次 UI 命令上下文：预置确认回调据此置 pending，否定/超时据此提示
     m_lastCmdIoa = static_cast<quint32>(ioa);
@@ -395,8 +403,21 @@ void Simu104Controller::onCommandFinished(quint8 type, quint32 ioa, bool ok,
                     .arg(isYt ? "遥调" : "遥控").arg(desc));
         }
     } else {
-        if (!ok) {
-            // 执行否定/超时：仅记录日志（验收结果以"现场确认"对话框为准）
+        if (ok) {
+            // 执行肯定确认：清除该 IOA 的预置状态——每次遥控/遥调操作都须重新预置，
+            // 避免同一 IOA 在未重新选择的情况下无限重复执行
+            if (isYt) {
+                if (m_pendingYtIoa == static_cast<int>(ioa))
+                    m_pendingYtIoa = -1;
+            } else {
+                if (m_pendingYkIoa == static_cast<int>(ioa))
+                    m_pendingYkIoa = -1;
+            }
+            appendEvent(QString("%1执行确认通过 IOA=%2，操作完成")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa));
+        } else {
+            // 执行否定/超时：仅记录日志（验收结果以"现场确认"对话框为准）；
+            // 保留预置状态，允许直接重试执行
             appendEvent(QString("%1执行反馈否定/超时 IOA=%2（%3）")
                 .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
         }
@@ -545,6 +566,7 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
         // 连接断开后清除未完成的预置状态
         m_pendingYkIoa = -1;
         m_pendingYtIoa = -1;
+        m_pendingYtValue = 0.0f;
         break;
     }
 
