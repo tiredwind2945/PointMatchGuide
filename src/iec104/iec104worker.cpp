@@ -76,7 +76,10 @@ void Iec104Worker::sendAsdu(const QByteArray &asduBytes)
     if (asdu == nullptr)
         return;
 
-    CS104_Connection_sendASDU(m_con, asdu);
+    // sendASDU 在 k 发送窗口已满（对端长期未确认）或连接不可用时会静默丢弃并返回 false，
+    // 这里把失败暴露到事件日志，避免“命令发出去了但装置没收到”无从排查
+    if (CS104_Connection_sendASDU(m_con, asdu) == false)
+        emit sendFailed();
     CS101_ASDU_destroy(asdu);
 }
 
@@ -165,10 +168,15 @@ void Iec104Worker::rawMessageHandler(void *parameter, uint8_t *msg, int msgSize,
     auto *self = static_cast<Iec104Worker *>(parameter);
     const QByteArray frame(reinterpret_cast<const char *>(msg), msgSize);
 
-    if (sent)
+    if (sent) {
         emit self->frameSent(frame);
-    else
+    } else {
+        // TESTFR_CON（U 帧 0x83）由库内部消费，业务层无回调，这里主动识别并转发，
+        // 使界面“发送测试帧”按钮能获得可见回复
+        if (msgSize == 6 && msg[0] == 0x68 && msg[2] == 0x83)
+            emit self->testFrameConfirmed();
         emit self->frameReceived(frame);
+    }
 }
 
 // ================= 内部 =================

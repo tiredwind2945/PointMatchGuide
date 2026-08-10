@@ -66,6 +66,8 @@ private slots:
 private:
     void appendEvent(const QString &event);
     void sendControl(bool preset, bool yt);
+    /// 用点表中的遥控/遥调点填充 遥控/遥调 IOA 下拉框（未打开工程时清空）
+    void reloadControlPointCombos();
 
     // ---- 人工确认工作流 ----
     /// 确认当前行（pass=true 已完成 / false 未完成），并写回 point_mapping

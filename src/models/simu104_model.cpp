@@ -124,8 +124,9 @@ void Simu104Model::loadFromDB(int projectId)
     for (const auto &mp : masterPts) {
         if (mp.projectId != projectId)
             continue;
-        // 仅展示遥信/遥测（PointType::YX/YC），过滤遥控/遥调等
-        if (mp.pointType != PointType::YX && mp.pointType != PointType::YC)
+        // 展示 遥信/遥测/遥控/遥调 全类点：遥控/遥调点用于人工遥控/遥调时参照 IOA，
+        // 总召/自发数据只填充遥信/遥测行，遥控/遥调行由用户人工操作
+        if (mp.pointType < PointType::YX || mp.pointType > PointType::YT)
             continue;
 
         Simu104Point pt;

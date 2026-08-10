@@ -189,6 +189,8 @@ int main(int argc, char *argv[])
                         peer->write(QByteArray::fromHex("68040B000000"));
                     else if (ctrl1 == 0x43)     // TESTFR_ACT → 应答 CON
                         peer->write(QByteArray::fromHex("680483000000"));
+                    else if (ctrl1 == 0x13)     // STOPDT_ACT → 应答 CON
+                        peer->write(QByteArray::fromHex("680423000000"));
                 } else if ((ctrl1 & 0x01) == 0x00) {
                     slave.clientFrames++;       // 客户端 I 帧计数（N(R) 用）
                 }
@@ -473,6 +475,53 @@ int main(int argc, char *argv[])
             rcConfirmed = true;
     CHECK(sink.cmd.size() == 1 && sink.cmd[0].ok, "遥控肯定确认 → commandFinished ok=true");
     CHECK(rcConfirmed, "遥控肯定确认事件已记录");
+
+    // ---- 19. 测试帧往返：发送 TESTFR_ACT，从站应答 TESTFR_CON，事件可见 ----
+    const int eventsBefore = sink.events.size();
+    client.sendTestFrame();
+    spin(300);
+    bool testfrCon = false;
+    for (int i = eventsBefore; i < sink.events.size(); ++i)
+        if (sink.events[i].contains("测试帧确认"))
+            testfrCon = true;
+    CHECK(testfrCon, "收到测试帧确认事件已记录（TESTFR 往返）");
+
+    // ---- 20. 对时：发送 C_CS_NA_1（TI=103），从站应答 COT=7，确认事件可见 ----
+    const int csEvents = sink.events.size();
+    client.sendClockSync();
+    spin(100);
+    bool csSent = false;
+    for (const QByteArray &raw : sink.sent) {
+        const QByteArray a = asduOf(raw);
+        if (a.size() >= 6 && static_cast<quint8>(a.at(0)) == C_CS_NA_1)
+            csSent = true;
+    }
+    CHECK(csSent, "发送对时：TI=103（C_CS_NA_1）");
+    sendI(C_CS_NA_1, 1, COT_ACT_CON, 1, ioa24(0) + cp56());
+    spin(300);
+    bool csCon = false;
+    for (int i = csEvents; i < sink.events.size(); ++i)
+        if (sink.events[i].contains("时钟同步确认"))
+            csCon = true;
+    CHECK(csCon, "对时确认事件已记录（C_CS_NA_1 COT=7）");
+
+    // ---- 21. 链路复位：STOPDT→STOPDT_CON→STARTDT→STARTDT_CON，链路恢复 ----
+    const int lrEvents = sink.events.size();
+    client.sendLinkReset();
+    spin(600);
+    bool stopCon = false, resetDone = false;
+    for (int i = lrEvents; i < sink.events.size(); ++i) {
+        if (sink.events[i].contains("停止确认")) stopCon = true;
+        if (sink.events[i].contains("链路复位")) resetDone = true;
+    }
+    CHECK(stopCon, "链路复位：收到 STOPDT_CON");
+    CHECK(resetDone, "链路复位：重新发送 STARTDT 激活");
+    CHECK(client.isConnected(), "链路复位后仍保持连接");
+    // 链路复位后连接仍可用：发送遥信，从站正常收到（clientFrames 增加）
+    const int framesBefore = slave.clientFrames;
+    client.sendYX(0x010205, true);
+    spin(300);
+    CHECK(slave.clientFrames > framesBefore, "链路复位后 I 帧仍可正常收发");
 
     std::printf("\n%s\n", g_failures == 0 ? "ALL PASS" : "HAS FAILURES");
     return g_failures == 0 ? 0 : 1;

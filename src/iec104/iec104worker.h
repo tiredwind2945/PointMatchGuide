@@ -64,6 +64,11 @@ signals:
     void frameSent(const QByteArray &raw);
     /// 收到的原始 APDU 帧（含 0x68 起始符与长度字节）
     void frameReceived(const QByteArray &raw);
+    /// 收到 TESTFR_CON（测试帧确认）。库内部已清零心跳计数，此处仅向业务层转发，
+    /// 用于在界面事件日志给出“测试帧有回复”的可见反馈（旧自研版有对应日志）。
+    void testFrameConfirmed();
+    /// 发送 ASDU 失败（库发送窗口已满或连接不可用，帧被丢弃）
+    void sendFailed();
 
 private:
     // lib60870 回调（C 函数指针，经 parameter 还原为 this，均在工作者线程调用）

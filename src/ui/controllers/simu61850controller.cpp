@@ -10,6 +10,7 @@
 #include "iec61850/gse/goose_engine.h"
 #include "iec61850/gse/goose_builder.h"
 #include "iec61850/gse/goose_socket.h"
+#include "logging/logcategories.h"
 
 #include <QMessageBox>
 #include <QInputDialog>
@@ -372,6 +373,8 @@ bool Simu61850Controller::hasIpConfig() const
 void Simu61850Controller::appendEvent(const QString &event)
 {
     appendEventToList(ui->lw_61850_events, event);
+    // 模拟器业务事件同步写入系统日志（log.sim），便于事后排查
+    qCInfo(logSim, "%s", qUtf8Printable(event));
 }
 
 void Simu61850Controller::updateStatusBar()

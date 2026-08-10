@@ -30,6 +30,12 @@ Iec104Client::Iec104Client(QObject *parent)
             this, &Iec104Client::onFrameSent);
     connect(m_worker, &Iec104Worker::frameReceived,
             this, &Iec104Client::onFrameReceived);
+    // TESTFR_CON 转发为可见事件（库内部已处理心跳，业务层仅作提示）
+    connect(m_worker, &Iec104Worker::testFrameConfirmed,
+            this, [this]() { emit eventOccurred("收到测试帧确认"); });
+    // 发送失败（发送窗口已满等）：提示，避免命令/数据帧被静默丢弃
+    connect(m_worker, &Iec104Worker::sendFailed,
+            this, [this]() { emit eventOccurred("发送失败（发送窗口已满或连接不可用，帧被丢弃）"); });
 
     // 重连定时器 5s（异常断开后自动重连）
     m_reconnectTimer.setInterval(5000);
@@ -681,15 +687,18 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
 
         if (m_cmdBusy && m_cmdCurrent.type == type
             && (confirmIoa == 0 || m_cmdCurrent.ioa == confirmIoa)) {
-            // 命中本地状态机：按格式生成描述并推进/结束命令
+            // 命中本地状态机：按格式生成描述并推进/结束命令；
+            // desc 含装置回读的 IOA，便于核对输入框 IOA 是否正确
             const QString desc = ok
-                ? (isYt ? "遥调激活确认（肯定）" : "遥控激活确认（肯定）")
-                : (isYt ? "遥调激活确认（否定）" : "遥控激活确认（否定）");
+                ? (isYt ? QString("遥调激活确认（肯定）回读IOA=%1").arg(confirmIoa)
+                        : QString("遥控激活确认（肯定）回读IOA=%1").arg(confirmIoa))
+                : (isYt ? QString("遥调激活确认（否定）回读IOA=%1").arg(confirmIoa)
+                        : QString("遥控激活确认（否定）回读IOA=%1").arg(confirmIoa));
             completeCommand(ok, desc);
         } else {
             // 非本地命令（或 IOA 不匹配）：仅记日志，不影响状态机
-            emit eventOccurred(QString("%1收到%2确认（无待确认命令或 IOA 不匹配）")
-                .arg(isYt ? "遥调" : "遥控").arg(ok ? "肯定" : "否定"));
+            emit eventOccurred(QString("%1收到%2确认（无待确认命令或 IOA 不匹配，回读IOA=%3）")
+                .arg(isYt ? "遥调" : "遥控").arg(ok ? "肯定" : "否定").arg(confirmIoa));
         }
     } else if (type == C_CS_NA_1 && cotBase == COT_ACT_CON) {
         emit eventOccurred("收到时钟同步确认");

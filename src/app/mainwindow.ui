@@ -4107,42 +4107,61 @@ QTableWidget { border: none;  background: transparent; }</string>
                            </property>
                           </widget>
                          </item>
-                         <item>
-                          <widget class="QLineEdit" name="le_simu104_yk_ioa">
-                           <property name="sizePolicy">
-                            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
-                             <horstretch>0</horstretch>
-                             <verstretch>0</verstretch>
-                            </sizepolicy>
-                           </property>
-                           <property name="maximumSize">
-                            <size>
-                             <width>80</width>
-                             <height>24</height>
-                            </size>
-                           </property>
-                           <property name="placeholderText">
-                            <string>IOA</string>
-                           </property>
-                          </widget>
-                         </item>
-                         <item>
-                          <spacer name="horizontalSpacer_29">
-                           <property name="orientation">
-                            <enum>Qt::Horizontal</enum>
-                           </property>
-                           <property name="sizeHint" stdset="0">
-                            <size>
-                             <width>40</width>
-                             <height>20</height>
-                            </size>
-                           </property>
-                          </spacer>
-                         </item>
-                        </layout>
-                       </item>
-                       <item>
-                        <layout class="QHBoxLayout" name="horizontalLayout_20">
+                          <item>
+                           <widget class="QComboBox" name="cmb_simu104_yk_ioa">
+                            <property name="sizePolicy">
+                             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                              <horstretch>0</horstretch>
+                              <verstretch>0</verstretch>
+                             </sizepolicy>
+                            </property>
+                            <property name="minimumSize">
+                             <size>
+                              <width>240</width>
+                              <height>0</height>
+                             </size>
+                            </property>
+                            <property name="maximumSize">
+                             <size>
+                              <width>380</width>
+                              <height>16777215</height>
+                             </size>
+                            </property>
+                            <property name="editable">
+                             <bool>true</bool>
+                            </property>
+                            <property name="placeholderText">
+                             <string>选择遥控点</string>
+                            </property>
+                           </widget>
+                          </item>
+                          <item>
+                           <widget class="QCheckBox" name="chk_simu104_yk_offset">
+                            <property name="text">
+                             <string>+0x6000（南瑞遥控段）</string>
+                            </property>
+                            <property name="toolTip">
+                             <string>勾选后，遥控 IOA 自动加 0x6000（24576），适用于遥控段从 0x6001 起（如南瑞）的装置；不勾则按输入值原样发送。</string>
+                            </property>
+                           </widget>
+                          </item>
+                          <item>
+                           <spacer name="horizontalSpacer_29">
+                            <property name="orientation">
+                             <enum>Qt::Horizontal</enum>
+                            </property>
+                            <property name="sizeHint" stdset="0">
+                             <size>
+                              <width>40</width>
+                              <height>20</height>
+                             </size>
+                            </property>
+                           </spacer>
+                          </item>
+                         </layout>
+                        </item>
+                        <item>
+                         <layout class="QHBoxLayout" name="horizontalLayout_20">
                          <item>
                           <widget class="QLabel" name="label_17">
                            <property name="minimumSize">
@@ -4333,41 +4352,60 @@ QTableWidget { border: none;  background: transparent; }</string>
                            </property>
                           </widget>
                          </item>
-                         <item>
-                          <widget class="QLineEdit" name="le_simu104_yt_ioa">
-                           <property name="sizePolicy">
-                            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
-                             <horstretch>0</horstretch>
-                             <verstretch>0</verstretch>
-                            </sizepolicy>
-                           </property>
-                           <property name="maximumSize">
-                            <size>
-                             <width>80</width>
-                             <height>24</height>
-                            </size>
-                           </property>
-                           <property name="placeholderText">
-                            <string>IOA</string>
-                           </property>
-                          </widget>
-                         </item>
-                         <item>
-                          <spacer name="horizontalSpacer_30">
-                           <property name="orientation">
-                            <enum>Qt::Horizontal</enum>
-                           </property>
-                           <property name="sizeHint" stdset="0">
-                            <size>
-                             <width>40</width>
-                             <height>20</height>
-                            </size>
-                           </property>
-                          </spacer>
-                         </item>
-                        </layout>
-                       </item>
-                       <item>
+                          <item>
+                           <widget class="QComboBox" name="cmb_simu104_yt_ioa">
+                            <property name="sizePolicy">
+                             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                              <horstretch>0</horstretch>
+                              <verstretch>0</verstretch>
+                             </sizepolicy>
+                            </property>
+                            <property name="minimumSize">
+                             <size>
+                              <width>240</width>
+                              <height>0</height>
+                             </size>
+                            </property>
+                            <property name="maximumSize">
+                             <size>
+                              <width>380</width>
+                              <height>16777215</height>
+                             </size>
+                            </property>
+                            <property name="editable">
+                             <bool>true</bool>
+                            </property>
+                            <property name="placeholderText">
+                             <string>选择遥调点</string>
+                            </property>
+                           </widget>
+                          </item>
+                          <item>
+                           <widget class="QCheckBox" name="chk_simu104_yt_offset">
+                            <property name="text">
+                             <string>+0x6000（南瑞遥调段）</string>
+                            </property>
+                            <property name="toolTip">
+                             <string>勾选后，遥调 IOA 自动加 0x6000（24576），适用于遥调段从 0x6001 起（如南瑞）的装置；不勾则按输入值原样发送。</string>
+                            </property>
+                           </widget>
+                          </item>
+                          <item>
+                           <spacer name="horizontalSpacer_30">
+                            <property name="orientation">
+                             <enum>Qt::Horizontal</enum>
+                            </property>
+                            <property name="sizeHint" stdset="0">
+                             <size>
+                              <width>40</width>
+                              <height>20</height>
+                             </size>
+                            </property>
+                           </spacer>
+                          </item>
+                         </layout>
+                        </item>
+                        <item>
                         <layout class="QHBoxLayout" name="horizontalLayout_29">
                          <item>
                           <widget class="QLabel" name="label_28">

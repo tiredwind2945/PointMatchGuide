@@ -8,6 +8,7 @@
 #include "logindialog.h"
 #include "models/simu104_model.h"
 #include "models/simu104_filter_proxy.h"
+#include "logging/logcategories.h"
 
 #include <QMessageBox>
 #include <QMenu>
@@ -73,7 +74,7 @@ void Simu104Controller::init()
             this, &Simu104Controller::onTableContextMenu);
 
     // ===== 筛选栏 =====
-    ui->cmb_simu104_type->addItems({"全部", "遥信", "遥测"});
+    ui->cmb_simu104_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
     ui->cmb_simu104_ied->addItem("全部");
 
     connect(ui->le_simu104_search, &QLineEdit::textChanged,
@@ -117,16 +118,14 @@ void Simu104Controller::init()
     connect(ui->btn_simu104_yk_exec, &QPushButton::clicked,
             this, &Simu104Controller::onRCExec);
 
-    // ===== 遥调按钮 =====
+    // ===== 遥控/遥调按钮 =====
     connect(ui->btn_simu104_yt_preset, &QPushButton::clicked,
             this, &Simu104Controller::onYTPreset);
     connect(ui->btn_simu104_yt_exec, &QPushButton::clicked,
             this, &Simu104Controller::onYTExec);
 
-    // ===== 遥控/遥调 IOA 输入校验（104 为 24 位信息体地址，最大 16777215）=====
-    QIntValidator *ioaValidator = new QIntValidator(1, 16777215, this);
-    ui->le_simu104_yk_ioa->setValidator(ioaValidator);
-    ui->le_simu104_yt_ioa->setValidator(ioaValidator);
+    // 遥控/遥调点下拉：可选项来自点表（point_type=遥控/遥调），也可手输自定义 IOA
+    reloadControlPointCombos();
 
     // 初始化连接状态 UI（断开：操作按钮禁用、状态标签置红）
     onClientStateChanged(Iec104Client::Disconnected);
@@ -166,13 +165,41 @@ void Simu104Controller::reloadFromDB()
     m_model->loadFromDB(projectId);
     resizeTableColumnsToContents(ui->tbw_simu_104);
     reloadComboItems(ui->cmb_simu104_ied, m_model->uniqueIEDNames());
+    reloadControlPointCombos();
     onFilterChanged();
+}
+
+// 用点表中的遥控/遥调点填充 IOA 下拉框（显示 "IOA - 名称"，data=IOA）
+void Simu104Controller::reloadControlPointCombos()
+{
+    if (!ui) return;
+    ui->cmb_simu104_yk_ioa->blockSignals(true);
+    ui->cmb_simu104_yt_ioa->blockSignals(true);
+    ui->cmb_simu104_yk_ioa->clear();
+    ui->cmb_simu104_yt_ioa->clear();
+
+    if (m_model) {
+        for (int i = 0; i < m_model->pointCount(); ++i) {
+            const auto &pt = m_model->pointAt(i);
+            if (pt.pointType == PointType::YK)
+                ui->cmb_simu104_yk_ioa->addItem(
+                    QString("%1 - %2").arg(pt.ioa).arg(pt.masterName), pt.ioa);
+            else if (pt.pointType == PointType::YT)
+                ui->cmb_simu104_yt_ioa->addItem(
+                    QString("%1 - %2").arg(pt.ioa).arg(pt.masterName), pt.ioa);
+        }
+    }
+    ui->cmb_simu104_yk_ioa->setCurrentIndex(-1);
+    ui->cmb_simu104_yt_ioa->setCurrentIndex(-1);
+    ui->cmb_simu104_yk_ioa->blockSignals(false);
+    ui->cmb_simu104_yt_ioa->blockSignals(false);
 }
 
 void Simu104Controller::shutdown()
 {
     if (m_client) m_client->disconnect();
     if (m_model) m_model->loadFromDB(0);
+    reloadControlPointCombos();   // 点表已清空，下拉随之清空
     // 清理筛选下拉，避免残留上一工程的 IED 项
     if (ui->cmb_simu104_ied) {
         ui->cmb_simu104_ied->blockSignals(true);
@@ -183,7 +210,7 @@ void Simu104Controller::shutdown()
     if (ui->cmb_simu104_type) {
         ui->cmb_simu104_type->blockSignals(true);
         ui->cmb_simu104_type->clear();
-        ui->cmb_simu104_type->addItems({"全部", "遥信", "遥测"});
+        ui->cmb_simu104_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
         ui->cmb_simu104_type->blockSignals(false);
     }
     ui->le_simu104_search->clear();
@@ -204,6 +231,8 @@ void Simu104Controller::refreshIpLabels()
 void Simu104Controller::appendEvent(const QString &event)
 {
     appendEventToList(ui->lw_simu104_events, event);
+    // 模拟器业务事件同步写入系统日志（log.sim），便于事后排查
+    qCInfo(logSim, "%s", qUtf8Printable(event));
 }
 
 void Simu104Controller::onConnect()
@@ -292,10 +321,25 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         QMessageBox::information(m_window, kind, "请先建立104连接");
         return;
     }
-    QLineEdit *ioaLe = yt ? ui->le_simu104_yt_ioa : ui->le_simu104_yk_ioa;
+    // 从下拉框取 IOA：选中项用其 data；也可直接手输自定义 IOA
+    QComboBox *ioaCmb = yt ? ui->cmb_simu104_yt_ioa : ui->cmb_simu104_yk_ioa;
     bool ok = false;
-    int ioa = ioaLe->text().toInt(&ok);
-    if (!ok || ioa <= 0 || ioa > 16777215) {
+    int ioa = 0;
+    const QVariant data = ioaCmb->currentData();
+    if (data.isValid() && data.canConvert<int>())
+        ioa = data.toInt();
+    if (ioa <= 0)
+        ioa = ioaCmb->currentText().trimmed().toInt(&ok);
+    if (!ok || ioa <= 0) {
+        QMessageBox::warning(m_window, kind,
+            QString("请选择%1点，或直接输入 IOA（1-16777215）").arg(kind));
+        return;
+    }
+    // 南瑞遥控/遥调段偏移（可选）：勾选后输入值为段内点号，发送时自动 +0x6000
+    const QCheckBox *offsetChk = yt ? ui->chk_simu104_yt_offset : ui->chk_simu104_yk_offset;
+    if (offsetChk && offsetChk->isChecked())
+        ioa += 0x6000;
+    if (ioa <= 0 || ioa > 16777215) {
         QMessageBox::warning(m_window, kind, QString("请输入有效的%1IOA（1-16777215）").arg(kind));
         return;
     }
@@ -431,14 +475,37 @@ void Simu104Controller::onYTExec()   { sendControl(false, true); }
 
 void Simu104Controller::onTableDoubleClicked(const QModelIndex &index)
 {
+    int row = m_proxy->mapToSource(index).row();
+    if (row < 0 || row >= m_model->pointCount())
+        return;
+    const auto &pt = m_model->pointAt(row);
+
+    // 遥控/遥调点：双击自动选中下拉框中对应点（便于人工遥控/遥调，无需连接即可查点）
+    auto selectByIoa = [](QComboBox *cb, int ioa) {
+        if (!cb) return;
+        for (int i = 0; i < cb->count(); ++i) {
+            if (cb->itemData(i).toInt() == ioa) {
+                cb->setCurrentIndex(i);
+                return;
+            }
+        }
+    };
+    if (pt.pointType == PointType::YK) {
+        selectByIoa(ui->cmb_simu104_yk_ioa, pt.ioa);
+        appendEvent(QString("已选择遥控 IOA=%1（%2）").arg(pt.ioa).arg(pt.masterName));
+        return;
+    }
+    if (pt.pointType == PointType::YT) {
+        selectByIoa(ui->cmb_simu104_yt_ioa, pt.ioa);
+        appendEvent(QString("已选择遥调 IOA=%1（%2）").arg(pt.ioa).arg(pt.masterName));
+        return;
+    }
+
     if (!m_client || !m_client->isConnected()) {
         QMessageBox::information(m_window, "104模拟",
             QString::fromUtf8("请先在状态栏点击「连接」，建立104通信后再双击发送数据。"));
         return;
     }
-
-    int row = m_proxy->mapToSource(index).row();
-    const auto &pt = m_model->pointAt(row);
 
     if (pt.pointType == PointType::YX) {
         // 遥信
