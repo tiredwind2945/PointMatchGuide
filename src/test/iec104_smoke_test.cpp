@@ -1,4 +1,7 @@
 // IEC 104 客户端冒烟测试（控制台程序，不依赖 GUI）
+// 底层为 lib60870 主站（threadless + 工作线程轮询），TCP/APCI 序列号由库维护，
+// 因此测试服务器必须按 IEC 60870-5-104 语义管理收发序号：
+//   服务端 I 帧 N(S) 从 0 起递增；N(R)=已收到的客户端 I 帧数（库用其确认 k 缓冲）。
 // 覆盖 6 类真实缺陷 + 命令状态机的回归验证：
 //   1. TI 表（30/3/12/13/34/35/36）解析
 //   2. 遥控/遥调激活确认 COT P/N 位（否定不再当成功）
@@ -34,7 +37,8 @@ static int g_failures = 0;
                ++g_failures; }                                                       \
     } while (0)
 
-// 简单事件循环旋转，驱动 socket/信号回调
+// 简单事件循环旋转，驱动主线程上的信号/服务器 socket 回调
+// （客户端工作线程独立运行，其事件循环无需此处驱动）
 static void spin(int ms)
 {
     QElapsedTimer t;
@@ -43,29 +47,12 @@ static void spin(int ms)
         QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
 }
 
-// 构造一条 I 帧 APDU（控制域收发序号均填 0，解析侧不依赖序号值）
-static QByteArray makeIFrame(quint8 ti, quint8 vsq, quint8 cot, quint16 ca,
-                             const QByteArray &objects)
-{
-    QByteArray asdu;
-    asdu.append(char(ti));
-    asdu.append(char(vsq));
-    asdu.append(char(cot));
-    asdu.append(char(0));
-    asdu.append(char(ca & 0xFF));
-    asdu.append(char((ca >> 8) & 0xFF));
-    asdu.append(objects);
-
-    QByteArray apdu;
-    apdu.append(char(0x68));
-    apdu.append(char(asdu.size() + 4));
-    apdu.append(char(0x00));
-    apdu.append(char(0x00));
-    apdu.append(char(0x00));
-    apdu.append(char(0x00));
-    apdu.append(asdu);
-    return apdu;
-}
+// 测试从站状态：管理服务端 I 帧 N(S) 与 N(R)
+struct TestSlave {
+    int ns = 0;            // 服务端下一个 I 帧发送序号 N(S)
+    int clientFrames = 0;  // 已收到的客户端 I 帧数（用于 N(R)，等价于库的 sendCount）
+    QByteArray buf;        // 粘包解析缓冲
+};
 
 // IOA（24 位，小端）
 static QByteArray ioa24(quint32 ioa)
@@ -164,27 +151,80 @@ int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
 
+    // ===== 测试从站：QTcpServer 上的小型 104 从站（带序号管理）=====
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost, 0)) {
         std::printf("FAIL: 无法启动测试服务器\n");
         return 1;
     }
     QTcpSocket *peer = nullptr;
+    TestSlave slave;
     QObject::connect(&server, &QTcpServer::newConnection, [&]() {
         peer = server.nextPendingConnection();
-        // 客户端连接后先发 STARTDT_ACT，这里应答 STARTDT_CON 完成握手
         QObject::connect(peer, &QTcpSocket::readyRead, [&]() {
-            if (peer && peer->bytesAvailable() > 0) {
-                peer->readAll();
-                if (!peer->isWritable())
+            if (!peer || !peer->isWritable())
+                return;
+            slave.buf.append(peer->readAll());
+            // 逐帧解析（客户端可能发来 U/S/I 帧）
+            while (slave.buf.size() >= 6) {
+                if (static_cast<quint8>(slave.buf.at(0)) != 0x68) {
+                    slave.buf.clear();
                     return;
-                const QByteArray startdtCon = QByteArray::fromHex("68040B000000");
-                if (peer->state() == QAbstractSocket::ConnectedState)
-                    peer->write(startdtCon);
+                }
+                const int len = static_cast<quint8>(slave.buf.at(1));
+                if (len < 4) {
+                    slave.buf.clear();
+                    return;
+                }
+                const int total = len + 2;
+                if (slave.buf.size() < total)
+                    return;
+                const QByteArray frame = slave.buf.left(total);
+                slave.buf.remove(0, total);
+
+                const quint8 ctrl1 = static_cast<quint8>(frame.at(2));
+                if ((ctrl1 & 0x03) == 0x03) {
+                    // U 帧
+                    if (ctrl1 == 0x07)          // STARTDT_ACT → 应答 CON
+                        peer->write(QByteArray::fromHex("68040B000000"));
+                    else if (ctrl1 == 0x43)     // TESTFR_ACT → 应答 CON
+                        peer->write(QByteArray::fromHex("680483000000"));
+                } else if ((ctrl1 & 0x01) == 0x00) {
+                    slave.clientFrames++;       // 客户端 I 帧计数（N(R) 用）
+                }
+                // S 帧忽略（客户端对服务端 I 帧的确认）
             }
         });
     });
 
+    // 服务端发送 I 帧：自动填写 N(S)（递增）与 N(R)（= 已收客户端 I 帧数）
+    auto sendI = [&](quint8 ti, quint8 vsq, quint8 cot, quint16 ca,
+                     const QByteArray &objects) {
+        QByteArray asdu;
+        asdu.append(char(ti));
+        asdu.append(char(vsq));
+        asdu.append(char(cot));
+        asdu.append(char(0));                       // OA
+        asdu.append(char(ca & 0xFF));
+        asdu.append(char((ca >> 8) & 0xFF));
+        asdu.append(objects);
+
+        QByteArray apdu;
+        apdu.append(char(0x68));
+        apdu.append(char(asdu.size() + 4));
+        const quint16 ns = static_cast<quint16>((slave.ns % 32768) << 1);
+        const quint16 nr = static_cast<quint16>((slave.clientFrames % 32768) << 1);
+        apdu.append(char(ns & 0xFF));
+        apdu.append(char((ns >> 8) & 0xFF));
+        apdu.append(char(nr & 0xFF));
+        apdu.append(char((nr >> 8) & 0xFF));
+        apdu.append(asdu);
+        if (peer)
+            peer->write(apdu);
+        slave.ns++;
+    };
+
+    // ===== 客户端 =====
     Iec104Client client;
     client.setAsduAddr(1);
     Sink sink;
@@ -213,50 +253,23 @@ int main(int argc, char *argv[])
     CHECK(client.isConnected(), "104 握手（STARTDT）成功");
 
     // ---- 1. 单点遥信（TI=1）----
-    {
-        QByteArray obj = ioa24(0x123456) + QByteArray(1, 1) + QByteArray(1, 0x00);
-        peer->write(makeIFrame(M_SP_NA_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(M_SP_NA_1, 1, COT_SPONT, 1, ioa24(0x123456) + QByteArray(1, 1) + QByteArray(1, 0x00));
     // ---- 2. 双点遥信（TI=3）：DPI=2（合）----
-    {
-        QByteArray obj = ioa24(5) + QByteArray(1, 2) + QByteArray(1, 0x00);
-        peer->write(makeIFrame(M_DP_NA_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(M_DP_NA_1, 1, COT_SPONT, 1, ioa24(5) + QByteArray(1, 2) + QByteArray(1, 0x00));
     // ---- 3. 双点遥信（TI=3）：DPI=1（分）----
-    {
-        QByteArray obj = ioa24(6) + QByteArray(1, 1) + QByteArray(1, 0x00);
-        peer->write(makeIFrame(M_DP_NA_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(M_DP_NA_1, 1, COT_SPONT, 1, ioa24(6) + QByteArray(1, 1) + QByteArray(1, 0x00));
     // ---- 4. 单点遥信带时标（TI=30）----
-    {
-        QByteArray obj = ioa24(9) + QByteArray(1, 0) + QByteArray(1, 0x00) + cp56();
-        peer->write(makeIFrame(M_SP_TB_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(M_SP_TB_1, 1, COT_SPONT, 1, ioa24(9) + QByteArray(1, 0) + QByteArray(1, 0x00) + cp56());
     // ---- 5. M_ME_NA_1（TI=9）无品质字节：NVA=0x4000（16384）----
-    {
-        QByteArray obj = ioa24(11) + QByteArray(1, 0x00) + QByteArray(1, 0x40);
-        peer->write(makeIFrame(M_ME_NA_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(M_ME_NA_1, 1, COT_SPONT, 1, ioa24(11) + QByteArray(1, 0x00) + QByteArray(1, 0x40));
     // ---- 6. M_ME_NC_1（TI=13）短浮点：3.14f ----
-    {
-        QByteArray obj = ioa24(12) + f32(3.14f) + QByteArray(1, 0x00);
-        peer->write(makeIFrame(M_ME_NC_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(M_ME_NC_1, 1, COT_SPONT, 1, ioa24(12) + f32(3.14f) + QByteArray(1, 0x00));
     // ---- 7. M_ME_ND_1（TI=12）短浮点带品质：2.5f，品质 0x20 ----
-    {
-        QByteArray obj = ioa24(13) + f32(2.5f) + QByteArray(1, 0x20);
-        peer->write(makeIFrame(M_ME_ND_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(PMG_M_ME_ND_1, 1, COT_SPONT, 1, ioa24(13) + f32(2.5f) + QByteArray(1, 0x20));
     // ---- 8. M_ME_TF_1（TI=36）短浮点带时标：1.5f ----
-    {
-        QByteArray obj = ioa24(14) + f32(1.5f) + QByteArray(1, 0x00) + cp56();
-        peer->write(makeIFrame(M_ME_TF_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(M_ME_TF_1, 1, COT_SPONT, 1, ioa24(14) + f32(1.5f) + QByteArray(1, 0x00) + cp56());
     // ---- 9. M_ME_TD_1（TI=34）归一化带时标：NVA=0x2000 ----
-    {
-        QByteArray obj = ioa24(15) + QByteArray(1, 0x00) + QByteArray(1, 0x20) + QByteArray(1, 0x00) + cp56();
-        peer->write(makeIFrame(M_ME_TD_1, 1, COT_SPONT, 1, obj));
-    }
+    sendI(M_ME_TD_1, 1, COT_SPONT, 1, ioa24(15) + QByteArray(1, 0x00) + QByteArray(1, 0x20) + QByteArray(1, 0x00) + cp56());
     spin(300);
 
     CHECK(sink.yx.size() == 4, "遥信共收到 4 条（单点/双点x2/带时标）");
@@ -278,11 +291,8 @@ int main(int argc, char *argv[])
     }
 
     // ---- 10. 公共地址不匹配（CA=2 ≠ 1）应被丢弃 ----
-    {
-        QByteArray obj = ioa24(0x555555) + QByteArray(1, 1) + QByteArray(1, 0x00);
-        peer->write(makeIFrame(M_SP_NA_1, 1, COT_SPONT, 2, obj));
-        spin(200);
-    }
+    sendI(M_SP_NA_1, 1, COT_SPONT, 2, ioa24(0x555555) + QByteArray(1, 1) + QByteArray(1, 0x00));
+    spin(200);
     CHECK(sink.yx.size() == 4, "公共地址不匹配的 ASDU 被丢弃（遥信条数不变）");
     bool asduDropped = false;
     for (const QString &e : sink.events)
@@ -294,11 +304,9 @@ int main(int argc, char *argv[])
     client.sendSetpointCommand(0x070809, 5.0f, true);
     spin(50);
     sink.cmd.clear();
-    {
-        QByteArray obj = ioa24(0x070809) + QByteArray(1, 0x01) + f32(5.0f) + QByteArray(1, 0x00);
-        peer->write(makeIFrame(C_SE_NC_1, 1, COT_ACT_CON, 1, obj));
-        spin(200);
-    }
+    sendI(C_SE_NC_1, 1, COT_ACT_CON, 1,
+          ioa24(0x070809) + QByteArray(1, 0x01) + f32(5.0f) + QByteArray(1, 0x00));
+    spin(200);
     CHECK(sink.cmd.size() == 1, "遥调肯定确认 → commandFinished 1 条");
     if (sink.cmd.size() == 1) {
         CHECK(sink.cmd[0].type == C_SE_NC_1 && sink.cmd[0].ioa == 0x070809
@@ -310,11 +318,9 @@ int main(int argc, char *argv[])
     client.sendSetpointCommand(0x070809, 5.0f, true);
     spin(50);
     sink.cmd.clear();
-    {
-        QByteArray obj = ioa24(0x070809) + QByteArray(1, 0x01) + f32(5.0f) + QByteArray(1, 0x00);
-        peer->write(makeIFrame(C_SE_NC_1, 1, static_cast<quint8>(COT_ACT_CON | 0x40), 1, obj));
-        spin(200);
-    }
+    sendI(C_SE_NC_1, 1, static_cast<quint8>(COT_ACT_CON | 0x40), 1,
+          ioa24(0x070809) + QByteArray(1, 0x01) + f32(5.0f) + QByteArray(1, 0x00));
+    spin(200);
     CHECK(sink.cmd.size() == 1 && !sink.cmd[0].ok, "遥调否定确认（P/N=1）→ ok=false");
     CHECK(!client.isCommandBusy(), "否定确认后命令通道空闲");
 
@@ -326,16 +332,16 @@ int main(int argc, char *argv[])
     client.sendRemoteExecute(0x030405, false);  // 忙 → 应被拒绝（不发送）
     spin(50);
     // 确认选择，清空状态机
-    peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030405) + QByteArray(1, 0x11)));
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030405) + QByteArray(1, 0x11));
     spin(100);
     client.sendRemoteExecute(0x030405, false);  // 执行
     spin(50);
-    peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030405) + QByteArray(1, 0x10)));
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030405) + QByteArray(1, 0x10));
     spin(100);
     client.sendSetpointCommand(0x070809, 5.0f, true);  // 遥调预置
     spin(50);
-    peer->write(makeIFrame(C_SE_NC_1, 1, COT_ACT_CON, 1,
-                           ioa24(0x070809) + QByteArray(1, 0x01) + f32(5.0f) + QByteArray(1, 0x00)));
+    sendI(C_SE_NC_1, 1, COT_ACT_CON, 1,
+          ioa24(0x070809) + QByteArray(1, 0x01) + f32(5.0f) + QByteArray(1, 0x00));
     spin(100);
 
     bool yxOk = false, ycOk = false, selectOk = false, execOk = false, setptOk = false;
@@ -373,8 +379,8 @@ int main(int argc, char *argv[])
         CHECK(b == 0xA0, "南网格式遥控选择：SCO=0xA0（DCS合+S/E bit7）");
     else
         CHECK(false, "南网格式遥控选择：未找到发送帧");
-    peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1,
-                           ioa24(0x030406) + QByteArray(1, static_cast<char>(0xA0))));
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1,
+          ioa24(0x030406) + QByteArray(1, static_cast<char>(0xA0)));
     spin(100);
     client.sendRemoteExecute(0x030406, true);   // 控合执行
     spin(50);
@@ -382,7 +388,7 @@ int main(int argc, char *argv[])
         CHECK(b == 0x20, "南网格式遥控执行：SCO=0x20（S/E bit7 清 0）");
     else
         CHECK(false, "南网格式遥控执行：未找到发送帧");
-    peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030406) + QByteArray(1, 0x20)));
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030406) + QByteArray(1, 0x20));
     spin(100);
     client.sendSetpointCommand(0x07080A, 5.0f, true);  // 遥调预置
     spin(50);
@@ -390,9 +396,9 @@ int main(int argc, char *argv[])
         CHECK(b == 0x80, "南网格式遥调预置：SEP=0x80（S/E bit7）");
     else
         CHECK(false, "南网格式遥调预置：未找到发送帧");
-    peer->write(makeIFrame(C_SE_NC_1, 1, COT_ACT_CON, 1,
-                           ioa24(0x07080A) + QByteArray(1, static_cast<char>(0x80))
-                           + f32(5.0f) + QByteArray(1, 0x00)));
+    sendI(C_SE_NC_1, 1, COT_ACT_CON, 1,
+          ioa24(0x07080A) + QByteArray(1, static_cast<char>(0x80))
+          + f32(5.0f) + QByteArray(1, 0x00));
     spin(100);
     client.setCommandFormat(Iec104Client::CmdFormatStandard);
 
@@ -408,12 +414,12 @@ int main(int argc, char *argv[])
     CHECK(selSent && (selB & 0x01) == 0x01, "串联命令：先发送选择帧");
     CHECK(!exeSentEarly, "串联命令：选择确认前不发送执行帧");
     // 服务端确认选择 → 自动发出执行帧
-    peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030407) + QByteArray(1, 0x21)));
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030407) + QByteArray(1, 0x21));
     spin(100);
     const bool exeSent2 = anySentByte(sink.sent, C_SC_NA_1, 0x030407,
         [](quint8 byte) { return (byte & 0x01) == 0x00; });
     CHECK(exeSent2, "串联命令：选择确认后自动发送执行帧");
-    peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030407) + QByteArray(1, 0x20)));
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030407) + QByteArray(1, 0x20));
     spin(100);
     CHECK(sink.cmd.size() == 2 && sink.cmd[0].ok && sink.cmd[1].ok
           && sink.cmd[0].type == C_SC_NA_1 && sink.cmd[1].type == C_SC_NA_1,
@@ -432,17 +438,14 @@ int main(int argc, char *argv[])
     CHECK(!client.isCommandBusy(), "超时后命令通道空闲");
     const bool accepted = client.sendRemoteSelect(0x030408, true);
     CHECK(accepted, "超时后再次发送被接受");
-    peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030408) + QByteArray(1, 0x11)));
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030408) + QByteArray(1, 0x11));
     spin(100);
     client.setCommandTimeoutMs(5000);
 
     // ---- 17. 杂散确认（无待确认命令）仅记录日志，不触发 commandFinished ----
     sink.cmd.clear();
-    {
-        QByteArray obj = ioa24(0xFFFF01) + QByteArray(1, 0x11);
-        peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1, obj));
-        spin(200);
-    }
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0xFFFF01) + QByteArray(1, 0x11));
+    spin(200);
     CHECK(sink.cmd.isEmpty(), "杂散确认不触发 commandFinished");
     bool strayLogged = false;
     for (const QString &e : sink.events)
@@ -450,14 +453,11 @@ int main(int argc, char *argv[])
     CHECK(strayLogged, "杂散确认已记录到事件");
 
     // ---- 18. 遥控激活确认事件（TI=45, COT=7）----
-    {
-        client.sendRemoteSelect(0x030409, true);
-        spin(50);
-        sink.cmd.clear();
-        QByteArray obj = ioa24(0x030409) + QByteArray(1, 0x11);
-        peer->write(makeIFrame(C_SC_NA_1, 1, COT_ACT_CON, 1, obj));
-        spin(200);
-    }
+    client.sendRemoteSelect(0x030409, true);
+    spin(50);
+    sink.cmd.clear();
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030409) + QByteArray(1, 0x11));
+    spin(200);
     bool rcConfirmed = false;
     for (const QString &e : sink.events)
         if (e.contains("遥控") && e.contains("肯定"))

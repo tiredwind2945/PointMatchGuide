@@ -62,64 +62,59 @@ APDU
 
 ## 实现架构
 
-```
-┌─────────────────────────────────────────────────────────┐
-│  MainWindow (UI)                                        │
-│  ├── 点击"总召" → onSimu104GI() → sendGeneralInterrogation │
-│  ├── yxDataReceived → onSimu104YXReceived → updateYXValue │
-│  └── ycDataReceived → onSimu104YCReceived → updateYCValue │
-├─────────────────────────────────────────────────────────┤
-│  Iec104Client                                           │
-│  ├── sendGeneralInterrogation() — 构造总召 ASDU 并发送   │
-│  ├── sendYX() / sendYC() — 发送遥信遥测                 │
-│  ├── sendRemoteSelect() / sendRemoteExecute() — 遥控    │
-│  ├── onSocketReadyRead() — 接收 TCP 数据并提取 APDU     │
-│  ├── processApdu() — 解析 APCI，区分 U/S/I 帧           │
-│  ├── handleIFrame() — 解析 ASDU 数据                    │
-│  └── handleUFrame() / handleSFrame() — 控制/确认处理     │
-├─────────────────────────────────────────────────────────┤
-│  Simu104Model + Simu104FilterProxy                      │
-│  └── updateYXValue() / updateYCValue() — 更新表格数据    │
-└─────────────────────────────────────────────────────────┘
-```
+底层使用随仓携带的 **lib60870-C 2.4.0**（`3rdparty/lib60870`）完整主站：
+TCP 连接、STARTDT 握手、T1/T2/T3 超时、TESTFR 心跳、APCI 收发序号（I/S/U 帧与
+k=12/w=8 发送窗口）全部交由库处理；本模块只负责 ASDU 字节的编解码、遥控/遥调
+命令状态机与 Qt 事件桥接。
 
----
+```
+┌───────────────────────────────────────────────────────────────┐
+│  MainWindow / Simu104Controller (UI)                          │
+│  ├── sendGeneralInterrogation() / sendClockSync()             │
+│  ├── sendYX() / sendYC() / 遥控/遥调命令                       │
+│  └── yxDataReceived / ycDataReceived / commandFinished 信号    │
+├───────────────────────────────────────────────────────────────┤
+│  Iec104Client（GUI 线程）                                      │
+│  ├── ASDU 字节编解码（TI/VSQ/COT/CA/IOA/SCO/SEP 手写）          │
+│  ├── 遥控/遥调命令状态机（单飞 + 确认超时 + 排队串联）          │
+│  ├── 自动重连 / 总召超时 / 命令超时定时器                       │
+│  └── 经队列连接桥接 Iec104Worker 信号                          │
+├───────────────────────────────────────────────────────────────┤
+│  Iec104Worker（工作线程，线程内持有 CS104_Connection）          │
+│  ├── startThreadless 建立连接（阻塞，超时 3s）                  │
+│  ├── QTimer 周期调用 CS104_Connection_run(20ms) 驱动库         │
+│  ├── sendAsdu → 库 APCI 封帧发送；TESTFR/STARTDT/STOPDT U 帧    │
+│  └── 连接事件/ASDU/原始帧回调 → Qt 信号                         │
+├───────────────────────────────────────────────────────────────┤
+│  lib60870 CS104_Connection（threadless 模式）                  │
+│  └── TCP/APCI 序号/重传/T1/T2/T3/TESTFR 心跳                   │
+└───────────────────────────────────────────────────────────────┘
+```
 
 ## 数据接收流程
 
 ```
-[104 Server] ──TCP──→ [Iec104Client]
-                           │
-                    onSocketReadyRead()
-                    ┌─────┴─────┐
-                    │ 提取完整   │  while(缓冲区 >= apduLen+2)
-                    │ APDU      │  校验 0x68 起始字节
-                    └─────┬─────┘
-                          │
-                     processApdu()
-                    ┌─────┴─────┐
-                    │ 解析 ctrl1 │  ctrl1 & 0x03 判断帧类型
-                    └─────┬─────┘
-                    ┌─────┼─────┐
-                    │     │     │
-               U帧处理  S帧处理  I帧处理
-           handleUFrame  │     handleIFrame()
-                         │     ┌──────┴──────┐
-                   更新接收序号  按 type 分支解析 ASDU
-                         │     │     │     │
-                    ┌────┘     │     │     └──────────┐
-                    │     type=1   type=13   type=100 │
-               sendSFrame()    │     │      cot==10   │
-               回复确认帧    yxData   ycData  总召完成
-                           ──emit── ──emit── ──emit──
-                              │        │        │
-                              ▼        ▼        ▼
-                    onSimu104YX/YCReceived    refresh()
-                              │              proxy视图刷新
-                              ▼
-                     updateYXValue/YCValue
-                     dataChanged → 表格更新
+[104 Server] ──TCP──→ [lib60870 CS104_Connection]（工作线程）
+                           │  CS104_Connection_run() 轮询
+                           │  校验 0x68/长度/序号，拆出完整 APDU
+                           └──┬─ U 帧 → 库自行处理（STARTDT/STOPDT/TESTFR）
+                              ├─ S 帧 → 库更新发送确认窗口
+                              └─ I 帧 → asduHandler（重建 ASDU 字节）
+                                           │  queue 到 GUI 线程
+                                           ▼
+                                 Iec104Client::handleIFrame()
+                               ┌──────┴───────────┐
+                          按 type 分支解析        命令确认(COT=7)/总召(COT=10)
+                              │     │             │
+                           yxData ycData      commandFinished / 总召完成
+                           ──emit── ──emit──  ──emit──
+                              │        │
+                              ▼        ▼
+                     onSimu104YX/YCReceived → updateYXValue/YCValue → 表格更新
 ```
+
+> 说明：帧头/长度校验、粘包拆包、收发序号、S 帧确认与 T1/T2/T3 超时均由库完成，
+> 本模块不再自行维护 `m_sendSeq/m_recvSeq` 与 TCP 缓冲。
 
 ---
 
@@ -169,9 +164,13 @@ APDU
 
 | 定时器 | 间隔 | 作用 |
 |--------|------|------|
-| T1 | 15s | I帧确认超时，超时断开连接 |
-| T3 | 20s | 链路空闲测试，超时发送测试帧 |
-| 重连定时器 | 5s | 断开后自动重连 |
+| T1（库） | 默认 15s | I帧确认超时，超时库自动断开 |
+| T2（库） | 默认 10s | 无新 I 帧时触发 S 帧确认 |
+| T3（库） | 默认 20s | 链路空闲测试，超时库自动发 TESTFR |
+| 连接超时 | 3s | `CS104_Connection_setConnectTimeout`，建立 TCP 超时 |
+| 轮询定时器 | 20ms | 工作线程周期调用 `CS104_Connection_run` 驱动库 |
+| 重连定时器 | 5s | 断开（CLOSED/失败）后自动重连 |
+| 总召超时 | 30s | 总召发出后未收到 COT=10 判定总召失败 |
 | 命令确认超时 | 默认 5000ms（通道配置可调） | 遥控/遥调等待激活确认，超时判定命令失败 |
 
 ---

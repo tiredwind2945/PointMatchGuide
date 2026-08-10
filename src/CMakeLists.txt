@@ -7,11 +7,11 @@ project(PointMatchGuide
 # 启用 CTest：使下方各 add_test 可通过 ctest 一键运行（.主程序不受影响）
 enable_testing()
 
-# 设置目标生成位置（可用 -DDEP_ROOT=... 覆盖；默认在仓库上级的 dep 目录）
-set(DEP_ROOT "${PROJECT_SOURCE_DIR}/../../../dep" CACHE PATH "依赖与产物输出根目录")
-# 可执行/DLL 与静态库均按构建类型分流，避免 Debug/Release 在同一目录互相覆盖。
-# Release 保持输出到 ${DEP_ROOT}/bin（现有运行路径不变），Debug 独立到 bin/debug。
-# （Ninja 单配置：CMAKE_BUILD_TYPE 在配置期已确定）
+# 构建布局：
+#   .build  —— 编译中间文件（CMakeFiles/obj/build.ninja 等，见 CMakePresets.json binaryDir）
+#   install —— 产物输出：exe/dll → install/bin，静态库 → install/lib/<config>
+# 可用 -DDEP_ROOT=... 覆盖 install 位置。
+set(DEP_ROOT "${PROJECT_SOURCE_DIR}/../install" CACHE PATH "依赖与产物输出根目录")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -106,6 +106,33 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/mmslite   ${CMAKE_BINAR
 add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/mmssrv    ${CMAKE_BINARY_DIR}/mmssrv)
 add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/p61850srv ${CMAKE_BINARY_DIR}/p61850srv)
 
+# ====================================================================
+# IEC 60870-5-104 协议栈：lib60870-C 2.4.0（主站侧，静态库）
+#   - 关闭其自带示例/测试，避免与主工程测试目标冲突
+#   - 仅使用 CS104_Connection threadless 模式（TCP/APCI 序号/T1/T2/T3/
+#     TESTFR 心跳均由库处理），业务侧通过 Iec104Worker 封装访问
+#   - 静态库目标名为 lib60870；共享库目标 lib60870-shared 一并生成
+#     （输出到 DEP_ROOT/bin，与既有 DLL 无命名冲突）
+# ====================================================================
+set(BUILD_EXAMPLES OFF CACHE BOOL "lib60870 examples" FORCE)
+set(BUILD_TESTS OFF CACHE BOOL "lib60870 tests" FORCE)
+set(BUILD_HAL ON CACHE BOOL "lib60870 HAL" FORCE)
+set(BUILD_COMMON ON CACHE BOOL "lib60870 common" FORCE)
+add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/lib60870 ${CMAKE_BINARY_DIR}/lib60870)
+
+# lib60870-C 上游会同时构建静态库 lib60870 与共享库 lib60870-shared（DLL）。
+# 共享库的导入库（import library）默认输出到 CMAKE_ARCHIVE_OUTPUT_DIRECTORY
+# （即 DEP_ROOT/lib/release），与静态库 lib60870.lib 同名，导致 Ninja 报错
+# "multiple rules generate D:/dep/lib/release/lib60870.lib"。
+# 主工程仅链接静态库 lib60870，这里把共享库的导入库重定向到独立目录
+# DEP_ROOT/lib/import，消除同名冲突（DLL 仍输出到 DEP_ROOT/bin）。
+if(TARGET lib60870-shared)
+    set_target_properties(lib60870-shared PROPERTIES
+        ARCHIVE_OUTPUT_DIRECTORY "${DEP_ROOT}/lib/import"
+        ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${DEP_ROOT}/lib/import"
+    )
+endif()
+
 # 源代码文件（按目录分层：app=入口/主窗，core=业务服务，ui/controllers=页面控制器，ui/dialogs=对话框）
 set(SRC_FILES
     app/main.cpp
@@ -197,6 +224,7 @@ set(MODEL_FILES
 )
 set(IEC104_CLIENT_FILES
     iec104/iec104client.cpp
+    iec104/iec104worker.cpp
 )
 set(IEC61850_FILES
     iec61850/ported61850server.cpp
@@ -261,6 +289,11 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/iec104
         ${PROJECT_SOURCE_DIR}/iec61850
+        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
+        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
+        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
+        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
+        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
 )
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
 set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")
@@ -291,6 +324,8 @@ else()
     # QXlsx 与 Windows 一致，由 3rdparty/QXlsx 源码 add_subdirectory 提供
     target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx iec61850srv)
 endif()
+# lib60870 静态库（其链接接口自带 ws2_32/iphlpapi/bcrypt 等系统依赖）
+target_link_libraries(pointmatchguide PRIVATE lib60870)
 
 # ====================================================================
 # IEC 61850 移植内核冒烟测试（控制台程序，不依赖 GUI）
@@ -325,14 +360,23 @@ endif()
 add_executable(pmg_104_smoke
     test/iec104_smoke_test.cpp
     iec104/iec104client.cpp
+    iec104/iec104worker.cpp
     logging/logcategories.cpp
 )
 target_include_directories(pmg_104_smoke PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/iec104
     ${PROJECT_SOURCE_DIR}/logging
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
 )
-target_link_libraries(pmg_104_smoke PRIVATE Qt5::Core Qt5::Network)
+target_link_libraries(pmg_104_smoke PRIVATE Qt5::Core Qt5::Network lib60870)
+if(WIN32)
+    target_link_libraries(pmg_104_smoke PRIVATE ws2_32)
+endif()
 
 # ====================================================================
 # 单元测试（控制台程序，接入 CTest；各 add_test 由 enable_testing 启用）

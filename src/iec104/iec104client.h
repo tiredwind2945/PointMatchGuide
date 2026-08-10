@@ -1,12 +1,19 @@
 #pragma once
 
 #include <QObject>
-#include <QTcpSocket>
+#include <QThread>
 #include <QTimer>
 #include <QDateTime>
 #include <QList>
 
+class Iec104Worker;
+
 /// IEC 60870-5-104 客户端（模拟调度主站）
+///
+/// 底层改用 lib60870 主站（threadless 模式 + 工作线程轮询）：TCP 连接、STARTDT 握手、
+/// T1/T2/T3 超时、TESTFR 心跳、APCI 收发序号全部交给库处理。
+/// 本类保留对外公共 Qt API 与遥控/遥调命令状态机，并负责 ASDU 字节的编解码
+/// （命令帧 SCO/SEP 仍按国标 bit0 / 南网 bit7 手写，线上字节与自研实现一致）。
 class Iec104Client : public QObject
 {
     Q_OBJECT
@@ -22,6 +29,7 @@ public:
     Q_ENUM(CommandFormat)
 
     explicit Iec104Client(QObject *parent = nullptr);
+    ~Iec104Client() override;
 
     // 连接管理
     void connectTo(const QString &ip, int port);
@@ -103,13 +111,13 @@ signals:
     void eventOccurred(const QString &event);
 
 private slots:
-    void onSocketConnected();
-    void onSocketDisconnected();
-    void onSocketReadyRead();
-    void onSocketError(QAbstractSocket::SocketError error);
+    // 工作线程回调桥接（经队列连接，均在 GUI 线程执行）
+    void onWorkerConnectionEvent(int event);
+    void onWorkerAsduReceived(const QByteArray &asdu);
+    void onWorkerConnectFailed();
+    void onFrameSent(const QByteArray &raw);
+    void onFrameReceived(const QByteArray &raw);
 
-    void onT1Timeout();
-    void onT3Timeout();
     void onReconnectTimeout();
     void onGITimeout();
     void onCommandTimeout();
@@ -126,19 +134,8 @@ private:
         bool silent = false;  // 自动化链路发起，不提示 UI
     };
 
-    // APCI / ASDU 处理
-    void processApdu(const QByteArray &data);
-    void handleUFrame(quint8 ctrl1);
+    // ASDU 处理（收到的 ASDU 由 worker 重建为完整字节：TI+VSQ+COT(2)+CA(2)+信息体）
     void handleIFrame(const QByteArray &asdu);
-    void handleSFrame(quint16 recvSeq);
-
-    // 帧发送
-    void sendStartDTAct();
-    void sendStartDTCon();
-    void sendUFrame(quint8 ctrl1);
-    void sendIFrame(const QByteArray &asdu);
-    void sendSFrame();
-    QByteArray buildApdu(const QByteArray &asdu);
 
     // 命令状态机
     bool startCommand(const QList<CmdStep> &steps, bool rejectIfBusy);
@@ -148,27 +145,24 @@ private:
     quint8 buildSco(const CmdStep &step) const;
     quint8 buildSep(const CmdStep &step) const;
 
+    // 把已构造好的完整 ASDU 字节投递给工作线程发送（由库负责 APCI 封帧）
+    void sendAsdu(const QByteArray &asduBytes);
+
     void setState(ConnState s);
     void reset();
 
-    QTcpSocket *m_socket = nullptr;
+    QThread *m_thread = nullptr;         ///< 承载 lib60870 threadless 轮询的工作线程
+    Iec104Worker *m_worker = nullptr;    ///< 工作线程封装（仅经队列连接访问）
 
-    // 协议定时器
-    QTimer m_t1;  // I帧确认超时
-    QTimer m_t3;  // 链路空闲测试
-    QTimer m_reconnectTimer;
-    QTimer m_giTimer; // 总召超时
-    QTimer m_cmdTimer; // 遥控/遥调命令确认超时
-
-    // 序列号
-    quint16 m_sendSeq = 0;
-    quint16 m_recvSeq = 0;
+    // 协议定时器（均在 GUI 线程）
+    QTimer m_reconnectTimer;   // 异常断开后自动重连
+    QTimer m_giTimer;          // 总召超时
+    QTimer m_cmdTimer;         // 遥控/遥调命令确认超时
 
     // 状态
     ConnState m_state = Disconnected;
-    bool m_startdtConfirmed = false;
-    bool m_linkResetPending = false;
     bool m_userDisconnect = false;   // 用户主动断开（不触发自动重连）
+    bool m_linkResetPending = false; // 链路复位流程：等 STOPDT_CON 后重新 STARTDT
 
     // 统计
     quint32 m_txCount = 0;
@@ -187,7 +181,4 @@ private:
     bool m_cmdBusy = false;                         // 有命令正在等待确认
     QList<CmdStep> m_cmdQueue;                      // 排队中的命令步骤（对点引擎串联）
     CmdStep m_cmdCurrent;                           // 当前等待确认的命令
-
-    // TCP 接收缓冲（处理粘包/拆包）
-    QByteArray m_recvBuffer;
 };

@@ -1,33 +1,37 @@
 #include "iec104client.h"
+#include "iec104worker.h"
 #include "iec104defs.h"
 #include "logging/logcategories.h"
 #include <QDebug>
 #include <cstring>
 
-// ================= 构造 =================
+// ================= 构造 / 析构 =================
 Iec104Client::Iec104Client(QObject *parent)
     : QObject(parent)
 {
-    m_socket = new QTcpSocket(this);
-    connect(m_socket, &QTcpSocket::connected,
-            this, &Iec104Client::onSocketConnected);
-    connect(m_socket, &QTcpSocket::disconnected,
-            this, &Iec104Client::onSocketDisconnected);
-    connect(m_socket, &QTcpSocket::readyRead,
-            this, &Iec104Client::onSocketReadyRead);
-    connect(m_socket, &QAbstractSocket::errorOccurred,
-            this, &Iec104Client::onSocketError);
+    // 工作线程：承载 lib60870 threadless 连接轮询（阻塞 connect 与全部库回调都在该线程）
+    m_thread = new QThread(this);
+    m_thread->setObjectName(QStringLiteral("iec104_worker"));
+    m_worker = new Iec104Worker();
+    m_worker->moveToThread(m_thread);
+    // 线程结束时在 worker 自身线程内回收对象（QThread::finish 会处理 deferred delete），
+    // 避免在析构函数里跨线程 delete 触发 Qt 断言（"Cannot send events to objects owned
+    // by a different thread"）。
+    connect(m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
 
-    // T1：I帧确认超时 15s
-    m_t1.setInterval(15000);
-    m_t1.setSingleShot(true);
-    connect(&m_t1, &QTimer::timeout, this, &Iec104Client::onT1Timeout);
+    // worker 信号 → 本类槽（自动队列连接，跨线程安全）
+    connect(m_worker, &Iec104Worker::connectionEvent,
+            this, &Iec104Client::onWorkerConnectionEvent);
+    connect(m_worker, &Iec104Worker::asduReceived,
+            this, &Iec104Client::onWorkerAsduReceived);
+    connect(m_worker, &Iec104Worker::connectFailed,
+            this, &Iec104Client::onWorkerConnectFailed);
+    connect(m_worker, &Iec104Worker::frameSent,
+            this, &Iec104Client::onFrameSent);
+    connect(m_worker, &Iec104Worker::frameReceived,
+            this, &Iec104Client::onFrameReceived);
 
-    // T3：链路空闲测试 20s
-    m_t3.setInterval(20000);
-    connect(&m_t3, &QTimer::timeout, this, &Iec104Client::onT3Timeout);
-
-    // 重连定时器 5s
+    // 重连定时器 5s（异常断开后自动重连）
     m_reconnectTimer.setInterval(5000);
     m_reconnectTimer.setSingleShot(true);
     connect(&m_reconnectTimer, &QTimer::timeout, this, &Iec104Client::onReconnectTimeout);
@@ -41,6 +45,21 @@ Iec104Client::Iec104Client(QObject *parent)
     m_cmdTimer.setSingleShot(true);
     m_cmdTimer.setInterval(m_cmdTimeoutMs);
     connect(&m_cmdTimer, &QTimer::timeout, this, &Iec104Client::onCommandTimeout);
+
+    m_thread->start();
+}
+
+Iec104Client::~Iec104Client()
+{
+    if (m_thread && m_thread->isRunning()) {
+        // 通知工作线程停止轮询并释放连接（队列投递，先于 quit 处理），再退出事件循环
+        QMetaObject::invokeMethod(m_worker, "shutdown", Qt::QueuedConnection);
+        m_thread->quit();
+        m_thread->wait();
+    }
+    // 线程已停止，worker 对象已由 QThread::finished → deleteLater 在自身线程释放；
+    // 此处只清空指针，不再跨线程 delete（避免 Qt 线程归属断言）
+    m_worker = nullptr;
 }
 
 // ================= 连接管理 =================
@@ -52,18 +71,19 @@ void Iec104Client::connectTo(const QString &ip, int port)
     reset();
     setState(Connecting);
     emit eventOccurred(QString("连接 %1:%2 ...").arg(ip).arg(port));
-    m_socket->connectToHost(ip, port);
+    // 工作线程中建立连接（阻塞 connect，超时受 APCI T0=3s 控制）
+    QMetaObject::invokeMethod(m_worker, "startConnection", Qt::QueuedConnection,
+                              Q_ARG(QString, ip), Q_ARG(int, port));
 }
 
 void Iec104Client::disconnect()
 {
-    m_userDisconnect = true;    // 标记主动断开，onSocketDisconnected 不再自动重连
+    m_userDisconnect = true;    // 标记主动断开：worker 抑制 CLOSED，避免触发自动重连
     m_reconnectTimer.stop();
-    if (m_socket->state() != QAbstractSocket::UnconnectedState)
-        m_socket->disconnectFromHost();
     reset();
     setState(Disconnected);
     emit eventOccurred("断开连接");
+    QMetaObject::invokeMethod(m_worker, "stopConnection", Qt::QueuedConnection);
 }
 
 void Iec104Client::reconnect()
@@ -79,7 +99,7 @@ void Iec104Client::sendGeneralInterrogation()
     a.append(char(C_IC_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_ACT));             // COT: 激活
-    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(0));                   // COT 高字节（OA，恒 0）
     a.append(char(m_asduAddr & 0xFF));   // 公共地址低
     a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(0));                   // IOA 低
@@ -87,7 +107,7 @@ void Iec104Client::sendGeneralInterrogation()
     a.append(char(0));                   // IOA 高
     a.append(char(0x14));                // QOI = 20 (总召唤)
 
-    sendIFrame(a);
+    sendAsdu(a);
     m_giTimer.start();
     emit generalInterrogationStarted();
     emit eventOccurred("发送总召");
@@ -99,14 +119,14 @@ void Iec104Client::sendClockSync()
     a.append(char(C_CS_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_ACT));             // COT
-    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(0));                   // COT 高字节（OA，恒 0）
     a.append(char(m_asduAddr & 0xFF));   // 公共地址低
     a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(0));                   // IOA = 0
     a.append(char(0));
     a.append(char(0));
 
-    // CP56Time2a：当前时间（ms = second*1000 + msec）
+    // CP56Time2a：当前本地时间（ms = second*1000 + msec），与自研实现逐字节一致
     QDateTime now = QDateTime::currentDateTime();
     qint16 ms = now.time().second() * 1000 + now.time().msec();
     a.append(char(ms & 0xFF));                       // 毫秒低
@@ -116,24 +136,24 @@ void Iec104Client::sendClockSync()
     // 星期：Qt dayOfWeek() 1=周一…7=周日，与 CP56Time2a 定义一致；
     // 直接用原值，周日必须是 7（取模会把 7 变成 0=“不采用”）
     a.append(char((now.date().dayOfWeek() & 0x07)   // 星期(低3位)
-               | ((now.date().day() & 0x1F) << 3)));     // 日(高5位)
+               | ((now.date().day() & 0x1F) << 3)));      // 日(高5位)
     a.append(char(now.date().month()));              // 月
     a.append(char(now.date().year() % 100));          // 年
 
-    sendIFrame(a);
+    sendAsdu(a);
     emit eventOccurred("发送时钟同步");
 }
 
 void Iec104Client::sendTestFrame()
 {
-    sendUFrame(U_TESTFR_ACT);
+    QMetaObject::invokeMethod(m_worker, "sendTestFrame", Qt::QueuedConnection);
     emit eventOccurred("发送测试帧");
 }
 
 void Iec104Client::sendLinkReset()
 {
     m_linkResetPending = true;
-    sendUFrame(U_STOPDT_ACT);
+    QMetaObject::invokeMethod(m_worker, "sendStopDT", Qt::QueuedConnection);
     emit eventOccurred("发送链路复位（停止数据）");
 }
 
@@ -144,7 +164,7 @@ void Iec104Client::sendYX(quint32 ioa, bool on)
     a.append(char(M_SP_NA_1));           // TI
     a.append(char(1));                   // VSQ
     a.append(char(COT_SPONT));           // COT: 自发
-    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(0));                   // COT 高字节（OA，恒 0）
     a.append(char(m_asduAddr & 0xFF));   // 公共地址低
     a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(ioa & 0xFF));
@@ -153,7 +173,7 @@ void Iec104Client::sendYX(quint32 ioa, bool on)
     a.append(char(on ? 1 : 0));          // SPI
     a.append(char(0));                   // QDS: 品质描述符
 
-    sendIFrame(a);
+    sendAsdu(a);
     emit eventOccurred(QString("发送遥信 IOA=%1 值=%2").arg(ioa).arg(on ? "合" : "分"));
 }
 
@@ -163,7 +183,7 @@ void Iec104Client::sendYC(quint32 ioa, float value)
     a.append(char(M_ME_NC_1));           // TI: 短浮点遥测
     a.append(char(1));                   // VSQ
     a.append(char(COT_SPONT));           // COT: 自发
-    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(0));                   // COT 高字节（OA，恒 0）
     a.append(char(m_asduAddr & 0xFF));   // 公共地址低
     a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(ioa & 0xFF));
@@ -179,7 +199,7 @@ void Iec104Client::sendYC(quint32 ioa, float value)
     a.append(char((raw >> 24) & 0xFF));
 
     a.append(char(0));  // QDS: 品质
-    sendIFrame(a);
+    sendAsdu(a);
     emit eventOccurred(QString("发送遥测 IOA=%1 值=%2").arg(ioa).arg(value, 0, 'f', 2));
 }
 
@@ -283,7 +303,7 @@ void Iec104Client::sendCmdStep(const CmdStep &s)
     a.append(char(s.type));
     a.append(char(1));                   // VSQ：单对象
     a.append(char(s.deactivate ? COT_DEACT : COT_ACT));  // 取消用 COT=撤销
-    a.append(char(0));                   // COT 高字节（PN/测试位=0）
+    a.append(char(0));                   // COT 高字节（OA，恒 0）
     a.append(char(m_asduAddr & 0xFF));   // 公共地址低
     a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
     a.append(char(s.ioa & 0xFF));
@@ -304,7 +324,7 @@ void Iec104Client::sendCmdStep(const CmdStep &s)
         a.append(char(0));                // QDS：品质
     }
 
-    sendIFrame(a);
+    sendAsdu(a);
 
     if (s.type == C_SC_NA_1) {
         const QString op = s.deactivate ? "取消" : (s.select ? "选择" : "执行");
@@ -382,15 +402,9 @@ void Iec104Client::setState(ConnState s)
 
 void Iec104Client::reset()
 {
-    m_sendSeq = 0;
-    m_recvSeq = 0;
     m_txCount = 0;
     m_rxCount = 0;
-    m_startdtConfirmed = false;
     m_linkResetPending = false;
-    m_recvBuffer.clear();
-    m_t1.stop();
-    m_t3.stop();
     m_giTimer.stop();
     // 清空命令状态机：连接复位后旧命令不再视为在途
     m_cmdTimer.stop();
@@ -398,162 +412,94 @@ void Iec104Client::reset()
     m_cmdQueue.clear();
 }
 
-// ================= Socket 回调 =================
-void Iec104Client::onSocketConnected()
+// ================= 工作线程回调桥接 =================
+void Iec104Client::onWorkerConnectionEvent(int event)
 {
-    reset();
-    m_connectTime = QDateTime::currentDateTime();
-    emit eventOccurred("TCP 已连接，发送 STARTDT");
-    m_t3.start();   // 启动链路空闲测试定时器（T3）
-    sendStartDTAct();
+    switch (event) {
+    case Iec104Worker::EventOpened:
+        if (m_userDisconnect) return;
+        emit eventOccurred("TCP 已连接，发送 STARTDT");
+        break;
+    case Iec104Worker::EventStartdtCon:
+        if (m_userDisconnect) return;
+        m_connectTime = QDateTime::currentDateTime();
+        setState(Connected);
+        emit eventOccurred("STARTDT 确认");
+        break;
+    case Iec104Worker::EventStopdtCon:
+        if (m_userDisconnect) return;
+        setState(Disconnected);
+        emit eventOccurred("停止确认");
+        // 若处于链路复位流程，收到 STOPDT_CON 后立即发起 STARTDT 重新激活
+        if (m_linkResetPending) {
+            m_linkResetPending = false;
+            QMetaObject::invokeMethod(m_worker, "sendStartDT", Qt::QueuedConnection);
+            emit eventOccurred("链路复位（重新激活数据）");
+        }
+        break;
+    case Iec104Worker::EventClosed:
+        setState(Disconnected);
+        emit eventOccurred("TCP 已断开");
+        // 用户主动断开（disconnect）不再自动重连
+        if (m_userDisconnect) {
+            m_userDisconnect = false;
+            return;
+        }
+        // 异常断开 → 自动重连
+        if (!m_remoteIp.isEmpty() && !m_reconnectTimer.isActive())
+            m_reconnectTimer.start();
+        break;
+    default:
+        break;
+    }
 }
 
-void Iec104Client::onSocketDisconnected()
+void Iec104Client::onWorkerAsduReceived(const QByteArray &asdu)
 {
-    m_t1.stop();
-    m_t3.stop();
-    setState(Disconnected);
-    emit eventOccurred("TCP 已断开");
-
-    // 用户主动断开（disconnect）不再自动重连
-    if (m_userDisconnect) {
-        m_userDisconnect = false;
+    // 用户主动断开期间可能仍有在途报文，直接丢弃
+    if (m_userDisconnect)
         return;
-    }
+    handleIFrame(asdu);
+}
 
-    // 异常断开 → 自动重连
-    if (!m_remoteIp.isEmpty())
+void Iec104Client::onWorkerConnectFailed()
+{
+    m_lastError = QStringLiteral("连接失败（目标不可达或拒绝）");
+    setState(Disconnected);
+    emit eventOccurred(QString("连接失败: %1，5秒后自动重连").arg(m_lastError));
+    // 主动断开时不再自动重连；重连定时器已激活时不重复启动
+    if (!m_userDisconnect && !m_remoteIp.isEmpty() && !m_reconnectTimer.isActive())
         m_reconnectTimer.start();
 }
 
-void Iec104Client::onSocketReadyRead()
+void Iec104Client::onFrameSent(const QByteArray &raw)
 {
-    // 追加到缓冲区，循环提取完整 APDU（处理粘包）
-    m_recvBuffer.append(m_socket->readAll());
-    m_t3.start();
+    ++m_txCount;
+    emit frameSent(raw);
+}
 
-    while (m_recvBuffer.size() >= 6) {
-        // 帧头校验
-        if (static_cast<quint8>(m_recvBuffer.at(0)) != 0x68) {
-            m_recvBuffer.clear();
-            return;
-        }
+void Iec104Client::onFrameReceived(const QByteArray &raw)
+{
+    ++m_rxCount;
+    emit frameReceived(raw);
+}
 
-        quint8 apduLen = static_cast<quint8>(m_recvBuffer.at(1));
-        if (apduLen < 4) {
-            // 异常长度帧：清空缓冲，避免后续数据持续堆积导致卡死
-            m_recvBuffer.clear();
-            return;
-        }
-
-        int totalLen = apduLen + 2; // 0x68 + length + control fields + payload
-        if (m_recvBuffer.size() < totalLen)
-            return; // 数据不足，等下次 readyRead
-
-        // 取出一个完整 APDU
-        QByteArray frame = m_recvBuffer.left(totalLen);
-        m_recvBuffer.remove(0, totalLen);
-
-        processApdu(frame);
+// ================= 定时器 =================
+void Iec104Client::onReconnectTimeout()
+{
+    if (m_state == Disconnected && !m_userDisconnect && !m_remoteIp.isEmpty()) {
+        emit eventOccurred("自动重连...");
+        connectTo(m_remoteIp, m_remotePort);
     }
 }
 
-void Iec104Client::onSocketError(QAbstractSocket::SocketError error)
+void Iec104Client::onGITimeout()
 {
-    Q_UNUSED(error);
-    m_lastError = m_socket->errorString();
-
-    // 自动重连：Connecting 阶段失败（连不上服务器），定时重试
-    if (m_state == Connecting && !m_remoteIp.isEmpty()) {
-        if (!m_userDisconnect) {
-            // 回到已断开状态：界面停止"连接中..."并显示失败原因；
-            // 同时让 onReconnectTimeout 的 Disconnected 条件成立，自动重连才能真正生效
-            setState(Disconnected);
-            emit eventOccurred(QString("连接失败: %1，5秒后自动重连").arg(m_lastError));
-            if (!m_reconnectTimer.isActive())
-                m_reconnectTimer.start();
-        }
-        return;
-    }
-
-    emit errorOccurred(m_lastError);
-    emit eventOccurred("连接错误: " + m_lastError);
+    emit generalInterrogationComplete();
+    emit eventOccurred("总召超时");
 }
 
-// ================= APCI 处理 =================
-void Iec104Client::processApdu(const QByteArray &data)
-{
-    if (data.size() < 6)
-        return;
-
-    quint8 ctrl1 = static_cast<quint8>(data.at(2));
-    quint8 ctrl2 = static_cast<quint8>(data.at(3));
-
-    // U-frame: ctrl1 bit0 == 1 且 bit1 == 1
-    if ((ctrl1 & 0x03) == 0x03) {
-        handleUFrame(ctrl1);
-        return;
-    }
-
-    // S-frame: ctrl1 == 0x01
-    if ((ctrl1 & 0x03) == 0x01) {
-        quint16 seq = static_cast<quint16>(
-            static_cast<quint8>(data.at(4))
-            | (static_cast<quint8>(data.at(5)) << 8));
-        handleSFrame(seq >> 1);
-        return;
-    }
-
-    // I-frame: ctrl1 bit0 == 0
-    if ((ctrl1 & 0x01) == 0x00) {
-        // 服务端发送序号（bytes 2-3）：当前帧序号 → 更新我方接收确认
-        quint16 sendSeq = static_cast<quint16>(
-            (static_cast<quint8>(ctrl2) << 8)
-            | (ctrl1 & 0xFE)) >> 1;
-        // 15 位序号取模，回绕（32767 → 0）后内存值仍保持一致
-        m_recvSeq = (sendSeq + 1) & 0x7FFF;
-
-        // 服务端接收序号（bytes 4-5）：服务端已收到我方哪些帧
-        // 若 >= m_sendSeq，说明我方发送的帧已被确认，停止 T1
-        quint16 serverRecvSeq = static_cast<quint16>(
-            static_cast<quint8>(data.at(4))
-            | (static_cast<quint8>(data.at(5)) << 8)) >> 1;
-        if (serverRecvSeq >= m_sendSeq)
-            m_t1.stop();
-
-        quint8 apduLen = static_cast<quint8>(data.at(1));
-        QByteArray asdu = data.mid(6, apduLen - 4);
-        handleIFrame(asdu);
-        m_rxCount++;
-        m_t3.start();
-        // 收到 I 帧后立即回复 S 帧确认
-        sendSFrame();
-    }
-}
-
-void Iec104Client::handleUFrame(quint8 ctrl1)
-{
-    if (ctrl1 == U_STARTDT_CON) {
-        m_startdtConfirmed = true;
-        setState(Connected);
-        emit eventOccurred("STARTDT 确认");
-    } else if (ctrl1 == U_TESTFR_ACT) {
-        sendUFrame(U_TESTFR_CON);
-        emit eventOccurred("收到测试帧，回复确认");
-    } else if (ctrl1 == U_TESTFR_CON) {
-        emit eventOccurred("收到测试帧确认");
-    } else if (ctrl1 == U_STOPDT_CON) {
-        setState(Disconnected);
-        emit eventOccurred("停止确认");
-        // 若处于链路复位流程，收到 STOPDT_CON 后立即发起 STARTDT
-        if (m_linkResetPending) {
-            m_linkResetPending = false;
-            sendUFrame(U_STARTDT_ACT);
-            emit eventOccurred("链路复位（重新激活数据）");
-        }
-    }
-}
-
+// ================= ASDU 处理 =================
 // 解析 CP56Time2a（7 字节）：毫秒(2)+分钟+小时+星期/日+月+年
 static QDateTime parseCp56Time2a(const QByteArray &d, int pos)
 {
@@ -570,6 +516,7 @@ static QDateTime parseCp56Time2a(const QByteArray &d, int pos)
                      QTime(hour, minute, ms / 1000, ms % 1000));
 }
 
+// 收到完整 ASDU 字节（TI+VSQ+COT(2)+CA(2)+信息体，由 worker 重建）
 void Iec104Client::handleIFrame(const QByteArray &asdu)
 {
     if (asdu.size() < 6)
@@ -643,7 +590,7 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             const quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
             emit yxDataReceived(ioaSeq, value, quality, ts);
         }
-    } else if (type == M_ME_NA_1 || type == M_ME_NB_1 || type == M_ME_ND_1
+    } else if (type == M_ME_NA_1 || type == PMG_M_ME_NB_1 || type == PMG_M_ME_ND_1
                || type == M_ME_NC_1 || type == M_ME_TD_1 || type == M_ME_TE_1
                || type == M_ME_TF_1) {
         // 遥测族：各类型“值+品质”字节数与数值格式
@@ -651,9 +598,9 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         bool isFloat   = false;
         if (type == M_ME_NA_1) {
             valueBytes = 2;                       // 归一化无品质：NVA(2)
-        } else if (type == M_ME_NB_1) {
+        } else if (type == PMG_M_ME_NB_1) {
             valueBytes = 3;                       // 归一化带品质：NVA(2)+QDS(1)
-        } else if (type == M_ME_ND_1 || type == M_ME_NC_1 || type == M_ME_TF_1) {
+        } else if (type == PMG_M_ME_ND_1 || type == M_ME_NC_1 || type == M_ME_TF_1) {
             valueBytes = 5;                       // 短浮点：R32(4)+QDS(1)
             isFloat    = true;
         } else {
@@ -731,115 +678,14 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
 
     // 报文日志（hex 单帧一行；发布版默认 Info 级可用）
     qCInfo(logCommPacket104, "RX %s", asdu.toHex(' ').toUpper().constData());
-    emit frameReceived(asdu);
-}
-
-void Iec104Client::handleSFrame(quint16 recvSeq)
-{
-    // 仅当服务端确认序号 ≥ 我方最新发送序号时才停止 T1；
-    // 直接停止会导致部分 I 帧未确认时确认超时检测失效
-    if (recvSeq >= m_sendSeq)
-        m_t1.stop();
 }
 
 // ================= 帧发送 =================
-void Iec104Client::sendStartDTAct()
+void Iec104Client::sendAsdu(const QByteArray &asduBytes)
 {
-    sendUFrame(U_STARTDT_ACT);
-}
-
-void Iec104Client::sendStartDTCon()
-{
-    sendUFrame(U_STARTDT_CON);
-}
-
-void Iec104Client::sendUFrame(quint8 ctrl1)
-{
-    QByteArray a;
-    a.append(char(0x68));
-    a.append(char(0x04));
-    a.append(char(ctrl1));
-    a.append(char(0x00));
-    a.append(char(0x00));
-    a.append(char(0x00));
-    m_socket->write(a);
-    qCInfo(logCommPacket104, "TX %s", a.toHex(' ').toUpper().constData());
-    m_txCount++;
-}
-
-void Iec104Client::sendIFrame(const QByteArray &asdu)
-{
-    QByteArray apdu = buildApdu(asdu);
-    m_socket->write(apdu);
-    qCInfo(logCommPacket104, "TX %s", apdu.toHex(' ').toUpper().constData());
-    // IEC 104 序号为 15 位（0~32767）：递增后取模，保证内存比较在回绕后仍有效
-    m_sendSeq = (m_sendSeq + 1) & 0x7FFF;
-    m_txCount++;
-    m_t1.start();
-    emit frameSent(apdu);
-}
-
-void Iec104Client::sendSFrame()
-{
-    QByteArray a;
-    a.append(char(0x68));
-    a.append(char(0x04));
-    a.append(char(0x01));
-    a.append(char(0x00));
-
-    quint16 recv = m_recvSeq << 1;
-    a.append(char(recv & 0xFF));
-    a.append(char((recv >> 8) & 0xFF));
-    m_socket->write(a);
-    qCInfo(logCommPacket104, "TX %s", a.toHex(' ').toUpper().constData());
-}
-
-QByteArray Iec104Client::buildApdu(const QByteArray &asdu)
-{
-    // APDU 头（6 字节）：
-    //   [0]   0x68 起始符
-    //   [1]   APDU 长度（= 控制域4字节 + ASDU）
-    //   [2-3] 发送序号（I 帧，低字节在前）
-    //   [4-5] 接收序号（低字节在前）
-    QByteArray apdu;
-    apdu.append(char(0x68));
-    apdu.append(char(asdu.size() + 4));
-
-    quint16 send = m_sendSeq << 1;
-    quint16 recv = m_recvSeq << 1;
-
-    apdu.append(char(send & 0xFF));
-    apdu.append(char((send >> 8) & 0xFF));
-    apdu.append(char(recv & 0xFF));
-    apdu.append(char((recv >> 8) & 0xFF));
-    apdu.append(asdu);
-
-    return apdu;
-}
-
-// ================= 定时器 =================
-void Iec104Client::onT1Timeout()
-{
-    emit errorOccurred("T1 超时，断开连接");
-    emit eventOccurred("T1 超时");
-    m_socket->disconnectFromHost();
-}
-
-void Iec104Client::onT3Timeout()
-{
-    sendTestFrame();
-}
-
-void Iec104Client::onReconnectTimeout()
-{
-    if (m_state == Disconnected && !m_remoteIp.isEmpty()) {
-        emit eventOccurred("自动重连...");
-        connectTo(m_remoteIp, m_remotePort);
-    }
-}
-
-void Iec104Client::onGITimeout()
-{
-    emit generalInterrogationComplete();
-    emit eventOccurred("总召超时");
+    // 未连接时直接丢弃（与库运行态判定一致，worker 内同样会做校验）
+    if (!isConnected())
+        return;
+    QMetaObject::invokeMethod(m_worker, "sendAsdu", Qt::QueuedConnection,
+                              Q_ARG(QByteArray, asduBytes));
 }

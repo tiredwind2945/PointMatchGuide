@@ -31,5 +31,10 @@
 - 位置：`lib60870/`
 - 用途：IEC 60870-5-101/104（IEC 104）通信库源码
 - 来源：lib60870-C 2.4.0（MZ Automation，https://github.com/mz-automation/lib60870）
-- 集成方式：自带独立 `CMakeLists.txt`，可作为 `add_subdirectory` 子工程编译静态库
+- 集成方式：自带独立 `CMakeLists.txt`，由 `src/CMakeLists.txt` 通过 `add_subdirectory`
+  编译静态库（`BUILD_EXAMPLES=OFF`、`BUILD_TESTS=OFF`），链接 `lib60870` 目标并加入 include 路径
+- 使用方式：`src/iec104/iec104worker.*` 以 **threadless 主站模式**驱动
+  `CS104_Connection`（工作线程内 `CS104_Connection_run` 20ms 轮询），
+  TCP/APCI 序号/收发窗口（k=12/w=8）/T1/T2/T3/TESTFR 心跳全部由库处理；
+  `src/iec104/iec104client.*` 仅做 ASDU 编解码、命令状态机与 Qt 事件桥接
 - 注意：lib60870-C 以 GPLv3+ 授权（商业使用需单独授权），随产品分发前需确认合规性。
