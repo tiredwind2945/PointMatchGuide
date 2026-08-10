@@ -55,7 +55,7 @@ QVariant Simu61850Model::data(const QModelIndex &index, int role) const
                 return pt.simValue.toBool() ? "合" : "分";
             else
                 return pt.simValue.toDouble();
-        case ColQuality: return (pt.quality & 0x20) ? "BAD" : "GOOD";   // IV(bit5)=无效（IEC 60870-5-101 QDS）
+        case ColQuality: return (pt.quality & 0x20) ? "BAD" : "GOOD";   // 内部约定 bit5=BAD（非 IEC 104 QDS 位序）
         case ColTime:    return pt.updateTime.isValid()
                                ? pt.updateTime.toString("HH:mm:ss") : "";
         }

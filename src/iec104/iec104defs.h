@@ -16,6 +16,8 @@ constexpr quint8 M_SP_NA_1 = 1;    // 单点遥信（无时标）
 constexpr quint8 M_DP_NA_1 = 3;    // 双点遥信（断路器/刀闸位置，无时标）
 constexpr quint8 M_ME_NA_1 = 9;    // 归一化遥测（无品质，NVA=2 字节）
 constexpr quint8 M_ME_NC_1 = 13;   // 短浮点遥测（现场互通约定，float+QDS）
+constexpr quint8 M_SP_TA_1 = 2;    // 单点遥信（带短时标 CP24Time2a）
+constexpr quint8 M_DP_TA_1 = 4;    // 双点遥信（带短时标 CP24Time2a）
 constexpr quint8 M_SP_TB_1 = 30;   // 单点遥信（带时标 CP56Time2a）
 constexpr quint8 M_DP_TB_1 = 31;   // 双点遥信（带时标 CP56Time2a）
 constexpr quint8 M_ME_TD_1 = 34;   // 归一化遥测（带时标 CP56Time2a）

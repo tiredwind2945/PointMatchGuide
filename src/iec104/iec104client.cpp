@@ -134,7 +134,9 @@ void Iec104Client::sendClockSync()
 
     // CP56Time2a：当前本地时间（ms = second*1000 + msec），与自研实现逐字节一致
     QDateTime now = QDateTime::currentDateTime();
-    qint16 ms = now.time().second() * 1000 + now.time().msec();
+    // 毫秒值最大 59999（59s*1000+999），int16 放不下；
+    // 用 quint16 避免窄化转换依赖编译器截断行为
+    quint16 ms = static_cast<quint16>(now.time().second() * 1000 + now.time().msec());
     a.append(char(ms & 0xFF));                       // 毫秒低
     a.append(char((ms >> 8) & 0xFF));                // 毫秒高
     a.append(char(now.time().minute()));              // 分钟
@@ -430,6 +432,9 @@ void Iec104Client::onWorkerConnectionEvent(int event)
         if (m_userDisconnect) return;
         m_connectTime = QDateTime::currentDateTime();
         setState(Connected);
+        // 兜底：链路复位流程若未收到 STOPDT_CON（对端不回），
+        // 在后续任何 STARTDT_CON 时清除悬挂的复位标记，避免状态残留
+        m_linkResetPending = false;
         emit eventOccurred("STARTDT 确认");
         break;
     case Iec104Worker::EventStopdtCon:
@@ -445,6 +450,14 @@ void Iec104Client::onWorkerConnectionEvent(int event)
         }
         break;
     case Iec104Worker::EventClosed:
+        // 异常断开：在途遥控/遥调命令显式失败，避免监听方（UI/引擎）永久等待；
+        // 用户主动断开（disconnect）时 worker 抑制 CLOSED，不会走到这里。
+        if (m_cmdBusy) {
+            const CmdStep done = m_cmdCurrent;
+            const QString desc = QStringLiteral("连接断开，命令未确认");
+            emit commandFinished(done.type, done.ioa, false, desc, done.silent);
+            emit eventOccurred(QString("%1 IOA=%2").arg(desc).arg(done.ioa));
+        }
         // 清理在途总召/遥控/遥调状态：断线后旧命令的确认不会再回来，
         // 避免重连成功后仍残留"命令忙"或总召计时
         reset();
@@ -526,6 +539,17 @@ static QDateTime parseCp56Time2a(const QByteArray &d, int pos)
                      QTime(hour, minute, ms / 1000, ms % 1000));
 }
 
+// 解析 CP24Time2a（3 字节）：毫秒(2)+分钟(1)；不含日期，返回占位日期的时刻
+static QDateTime parseCp24Time2a(const QByteArray &d, int pos)
+{
+    if (pos + 3 > d.size())
+        return {};
+    const int ms     = static_cast<quint8>(d.at(pos))
+                     | (static_cast<quint8>(d.at(pos + 1)) << 8);
+    const int minute = static_cast<quint8>(d.at(pos + 2)) & 0x3F;
+    return QDateTime(QDate(2000, 1, 1), QTime(0, minute, ms / 1000, ms % 1000));
+}
+
 // 收到完整 ASDU 字节（TI+VSQ+COT(2)+CA(2)+信息体，由 worker 重建）
 void Iec104Client::handleIFrame(const QByteArray &asdu)
 {
@@ -562,16 +586,34 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         return v;
     };
 
-    // 单点/双点遥信（可带时标 CP56Time2a）
-    const bool isYx     = (type == M_SP_NA_1 || type == M_SP_TB_1
-                        || type == M_DP_NA_1 || type == M_DP_TB_1);
-    const bool isDouble = (type == M_DP_NA_1 || type == M_DP_TB_1);
-    const bool hasTs    = (type == M_SP_TB_1 || type == M_DP_TB_1);
+    // 单点/双点遥信（可带短时标 CP24Time2a / 长时标 CP56Time2a）
+    const bool isYx     = (type == M_SP_NA_1 || type == M_SP_TA_1 || type == M_SP_TB_1
+                        || type == M_DP_NA_1 || type == M_DP_TA_1 || type == M_DP_TB_1);
+    const bool isDouble = (type == M_DP_NA_1 || type == M_DP_TA_1 || type == M_DP_TB_1);
+    const bool hasTs24  = (type == M_SP_TA_1 || type == M_DP_TA_1);   // CP24Time2a(3)
+    const bool hasTs56  = (type == M_SP_TB_1 || type == M_DP_TB_1);   // CP56Time2a(7)
+    const int  tsBytes  = hasTs56 ? 7 : (hasTs24 ? 3 : 0);
     if (isYx) {
-        // 对象结构：IOA(3) + SPI/DPI(1) + QDS(1) [+ CP56Time2a(7)]
-        // 容错：部分装置（如南瑞 PCS 系列）总召遥信只发 IOA+SPI、省略 QDS 字节，
-        //       此时 QDS 按 0（品质良好）处理，避免整帧因长度不足被丢弃。
+        // 对象结构：
+        //   现场线规：IOA(3) + SPI/DPI(1) + QDS(1) [+ CP56Time2a(7)]
+        //   标准 IEC 60870-5-101：30/31 无 QDS（IOA+SIQ/DIQ+CP56Time2a），
+        //   2/4 无 QDS（IOA+SIQ/DIQ+CP24Time2a）；
+        //   部分装置（如南瑞 PCS 系列）总召遥信只发 IOA+SPI、省略 QDS。
+        // 按整帧信息体长度判定布局：同时匹配两种布局时优先现场线规（带 QDS），
+        // 只匹配"无 QDS"时按标准布局解析——修复多对象帧省略 QDS 导致的错位丢点。
         if (objCount <= 0) objCount = 1;
+
+        int totalWithQds = 0;
+        int totalNoQds   = 0;
+        for (int i = 0; i < objCount; ++i) {
+            const int ioaBytes = (i == 0 || !seqMode) ? 3 : 0;
+            totalWithQds += ioaBytes + 1 + 1 + tsBytes;
+            totalNoQds   += ioaBytes + 1 + tsBytes;
+        }
+        const int payload = asdu.size() - dataPos;
+        const bool hasQds = (totalWithQds == payload)
+                          || (totalNoQds != payload);   // 都不匹配时回退现场线规
+
         quint32 baseIoa = 0;
         for (int i = 0; i < objCount; ++i) {
             // 每个对象至少需要 IOA(3，仅首对象/非连续) + SPI/DPI(1)
@@ -582,13 +624,14 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
                 baseIoa = readIoa();
 
             const quint8 info = static_cast<quint8>(asdu.at(dataPos));
+            ++dataPos;
+
+            // 品质：带 QDS 布局读取品质字节；缺 QDS（帧尾不足）按 GOOD 处理
             quint8 quality = 0;
-            int adv = 1;
-            if (dataPos + 1 < asdu.size()) {   // 有 QDS 字节才读取（缺省视为 GOOD）
-                quality = static_cast<quint8>(asdu.at(dataPos + 1));
-                adv = 2;
+            if (hasQds && dataPos < asdu.size()) {
+                quality = static_cast<quint8>(asdu.at(dataPos));
+                ++dataPos;
             }
-            dataPos += adv;
 
             bool value;
             if (isDouble) {
@@ -599,17 +642,15 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             }
 
             QDateTime ts;
-            if (hasTs && dataPos + 7 <= asdu.size()) {
-                ts = parseCp56Time2a(asdu, dataPos);
-                dataPos += 7;
+            if (tsBytes > 0) {
+                if (dataPos + tsBytes > asdu.size()) break;
+                ts = hasTs56 ? parseCp56Time2a(asdu, dataPos)
+                             : parseCp24Time2a(asdu, dataPos);
+                dataPos += tsBytes;
             }
 
             const quint32 ioaSeq = seqMode ? (baseIoa + i) : baseIoa;
             emit yxDataReceived(ioaSeq, value, quality, ts);
-
-            // 缺 QDS 的简化对象（adv==1）无法确定后续对象边界，视为帧内最后一对象
-            if (adv == 1 && !hasTs)
-                break;
         }
     } else if (type == M_ME_NA_1 || type == M_ME_NB_1 || type == M_ME_ND_1
                || type == PMG_M_ME_NB_1 || type == PMG_M_ME_ND_1
@@ -680,13 +721,18 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         // 遥控/遥调激活确认：区分 P/N 位，否定确认不再被当作成功
         const bool ok = !cotNegative;
         const bool isYt = (type == C_SE_NC_1);
-        // 尝试读取确认帧内的 IOA（3 字节），与本地待确认命令匹配
+        // 尝试读取确认帧内的 IOA（3 字节），与本地待确认命令严格匹配：
+        // 帧内能读到 IOA 时必须相等才命中；只有帧内根本没有 IOA 时才放行，
+        // 避免回读 IOA=0（或其它装置确认）误完成在途命令
         quint32 confirmIoa = 0;
-        if (dataPos + 3 <= asdu.size())
+        bool hasConfirmIoa = false;
+        if (dataPos + 3 <= asdu.size()) {
             confirmIoa = readIoa();
+            hasConfirmIoa = true;
+        }
 
         if (m_cmdBusy && m_cmdCurrent.type == type
-            && (confirmIoa == 0 || m_cmdCurrent.ioa == confirmIoa)) {
+            && (!hasConfirmIoa || m_cmdCurrent.ioa == confirmIoa)) {
             // 命中本地状态机：按格式生成描述并推进/结束命令；
             // desc 含装置回读的 IOA，便于核对输入框 IOA 是否正确
             const QString desc = ok

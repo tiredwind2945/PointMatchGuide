@@ -45,6 +45,26 @@ void Simu104Controller::init()
     connect(m_client, &Iec104Client::commandFinished,
             this, &Simu104Controller::onCommandFinished);
 
+    // ===== 状态栏定时刷新：在线时间 / 收发报文计数 =====
+    m_statusTimer = new QTimer(this);
+    m_statusTimer->setInterval(1000);
+    connect(m_statusTimer, &QTimer::timeout, this, [this]() {
+        if (!m_client || !ui) return;
+        const qint64 secs = m_client->onlineSeconds();
+        if (ui->lbl_simu104_online) {
+            ui->lbl_simu104_online->setText(
+                QString("%1:%2:%3")
+                    .arg(static_cast<int>(secs / 3600), 2, 10, QLatin1Char('0'))
+                    .arg(static_cast<int>((secs % 3600) / 60), 2, 10, QLatin1Char('0'))
+                    .arg(static_cast<int>(secs % 60), 2, 10, QLatin1Char('0')));
+        }
+        if (ui->lbl_simu104_txrx) {
+            ui->lbl_simu104_txrx->setText(
+                QString("%1 / %2").arg(m_client->txCount()).arg(m_client->rxCount()));
+        }
+    });
+    m_statusTimer->start();
+
     // ===== 104 点表 Model + Proxy =====
     m_model = new Simu104Model(this);
     m_proxy = new Simu104FilterProxy(this);
@@ -225,7 +245,9 @@ void Simu104Controller::refreshIpLabels()
     if (ui->lbl_simu104_ip)
         ui->lbl_simu104_ip->setText(cfg.ip.isEmpty() ? "---" : cfg.ip);
     if (ui->lbl_simu104_remoteip)
-        ui->lbl_simu104_remoteip->setText(cfg.remoteIp.isEmpty() ? "---" : cfg.remoteIp);
+        ui->lbl_simu104_remoteip->setText(
+            cfg.remoteIp.isEmpty() ? "---"
+                                   : QString("%1:%2").arg(cfg.remoteIp).arg(cfg.remotePort));
 }
 
 void Simu104Controller::appendEvent(const QString &event)
@@ -337,8 +359,28 @@ void Simu104Controller::sendControl(bool preset, bool yt)
     }
     // 南瑞遥控/遥调段偏移（可选）：勾选后输入值为段内点号，发送时自动 +0x6000
     const QCheckBox *offsetChk = yt ? ui->chk_simu104_yt_offset : ui->chk_simu104_yk_offset;
-    if (offsetChk && offsetChk->isChecked())
+    // 记录未加偏移的原始 IOA：point_mapping 的 masterIoa 按 normalize104Ioa 存储，
+    // 对遥控/遥调段不做换算（保持库内原值），因此现场确认结果必须用原始 IOA 回写，
+    // 否则勾选 0x6000 偏移后发送/回读用偏移地址、写库却匹配不到映射，PASS/FAIL 会丢失。
+    const int mappingIoa = ioa;
+    if (offsetChk && offsetChk->isChecked()) {
+        // 双重偏移防护：点表下拉中的 IOA 可能已含 0x6000 段偏移，手输值也可能已含偏移，
+        // 再叠加会发出错误地址，发送前需用户确认
+        if (ioa >= 0x6000 || (data.isValid() && data.canConvert<int>())) {
+            const auto ans = QMessageBox::warning(m_window, kind,
+                QString("已勾选南瑞段偏移(+0x6000)，当前 IOA=%1%2。\n"
+                        "若该值已含 0x6000 段偏移，将发送错误地址 0x%3。\n"
+                        "确认继续？")
+                    .arg(ioa)
+                    .arg(data.isValid() && data.canConvert<int>()
+                             ? QString("（来自点表选择）") : QString("（手动输入）"))
+                    .arg(ioa + 0x6000, 0, 16),
+                QMessageBox::Ok | QMessageBox::Cancel);
+            if (ans != QMessageBox::Ok)
+                return;
+        }
         ioa += 0x6000;
+    }
     if (ioa <= 0 || ioa > 16777215) {
         QMessageBox::warning(m_window, kind, QString("请输入有效的%1IOA（1-16777215）").arg(kind));
         return;
@@ -410,9 +452,9 @@ void Simu104Controller::sendControl(bool preset, bool yt)
                 .arg(kind, op).arg(ioa).arg(sentDesc),
             QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
         if (ans == QMessageBox::Yes)
-            writeManualResultToDb(ioa, "PASS", sentDesc);
+            writeManualResultToDb(mappingIoa, "PASS", sentDesc);
         else if (ans == QMessageBox::No)
-            writeManualResultToDb(ioa, "FAIL", sentDesc);
+            writeManualResultToDb(mappingIoa, "FAIL", sentDesc);
     }
 }
 
@@ -634,6 +676,10 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
         m_pendingYkIoa = -1;
         m_pendingYtIoa = -1;
         m_pendingYtValue = 0.0f;
+        // 清除 UI 命令上下文，避免重连后陈旧状态误配新命令的确认回调
+        m_lastCmdIoa = 0;
+        m_lastCmdIsYt = false;
+        m_lastCmdIsPreset = false;
         break;
     }
 

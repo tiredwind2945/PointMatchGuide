@@ -278,10 +278,8 @@ void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &va
         const QString recvText = recv ? "控合" : "控分";
         if (sent == recv) {
             finishCurrent("PASS", m_sentText, recvText, 0.0, QString());
-        } else if (m_attempt <= m_cfg.retryCount) {
-            m_received = false;
-            sendCurrent();
         } else {
+            // 下行命令不重试：避免对现场设备重复执行遥控/遥调
             finishCurrent("FAIL", m_sentText, recvText, 0.0, "控合/控分不一致");
         }
     } else {
@@ -295,10 +293,8 @@ void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &va
                                               0, false, &err);
         if (ok) {
             finishCurrent("PASS", m_sentText, QString::number(recv, 'f', 2), err, QString());
-        } else if (m_attempt <= m_cfg.retryCount) {
-            m_received = false;
-            sendCurrent();
         } else {
+            // 下行命令不重试：避免对现场设备重复执行遥控/遥调
             finishCurrent("FAIL", m_sentText, QString::number(recv, 'f', 2), err,
                           "设定值超差");
         }
@@ -308,7 +304,8 @@ void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &va
 void PointMatchEngine::onTimeout()
 {
     if (!m_running || m_paused || m_received) return;
-    if (m_attempt <= m_cfg.retryCount) {
+    // 下行命令（遥控/遥调）超时不重试：重发"选择+执行"可能对现场设备重复执行
+    if (!isDownlink() && m_attempt <= m_cfg.retryCount) {
         sendCurrent();
     } else {
         finishCurrent("TIMEOUT", m_sentText, QString(), 0.0, "等待接收超时");

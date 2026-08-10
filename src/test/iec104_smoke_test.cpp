@@ -11,6 +11,9 @@
 //   6. M_ME_NA_1（TI=9）无品质字节解析
 //   7. 命令状态机：单飞/繁忙拒绝/确认超时/串联选择→执行
 //   8. SCO/SEP 编码格式可配置（国标 bit0 / 南网 bit7）
+//   9. 品质字节透传（QDS IV=bit7=0x80，供模型/PtmVerifier 判 BAD 使用）
+//  10. 多对象遥信省略 QDS 不丢点（SQ=0/SQ=1）；标准 TI=30 无 QDS；TI=2 短时标 CP24Time2a
+//  11. 确认帧回读 IOA 严格匹配（回读 IOA=0 不误完成在途命令）
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QList>
@@ -102,6 +105,8 @@ struct CmdFinish {
 struct Sink {
     QList<QPair<quint32, bool>> yx;
     QList<QPair<quint32, float>> yc;
+    QList<quint8> yxq;   // 遥信品质字节（与 yx 一一对应）
+    QList<quint8> ycq;   // 遥测品质字节（与 yc 一一对应）
     QList<CmdFinish> cmd;
     QStringList events;
     QList<QByteArray> sent;
@@ -230,11 +235,13 @@ int main(int argc, char *argv[])
     Iec104Client client;
     client.setAsduAddr(1);
     Sink sink;
-    QObject::connect(&client, &Iec104Client::yxDataReceived, [&](quint32 ioa, bool v, quint8, const QDateTime &) {
+    QObject::connect(&client, &Iec104Client::yxDataReceived, [&](quint32 ioa, bool v, quint8 q, const QDateTime &) {
         sink.yx.append({ioa, v});
+        sink.yxq.append(q);
     });
-    QObject::connect(&client, &Iec104Client::ycDataReceived, [&](quint32 ioa, float v, quint8, const QDateTime &) {
+    QObject::connect(&client, &Iec104Client::ycDataReceived, [&](quint32 ioa, float v, quint8 q, const QDateTime &) {
         sink.yc.append({ioa, v});
+        sink.ycq.append(q);
     });
     QObject::connect(&client, &Iec104Client::commandFinished,
         [&](quint8 t, quint32 ioa, bool ok, const QString &desc, bool) {
@@ -276,18 +283,40 @@ int main(int argc, char *argv[])
     sendI(11, 1, COT_SPONT, 1, ioa24(16) + QByteArray(1, 0x00) + QByteArray(1, 0x40) + QByteArray(1, 0x00));
     // ---- 9c. 标准短浮点 M_ME_ND_1（TI=21，lib 取值）：7.5f +QDS ----
     sendI(21, 1, COT_SPONT, 1, ioa24(17) + f32(7.5f) + QByteArray(1, 0x00));
-    // 11 帧 I 帧经 20ms 轮询逐帧处理，等待时间需覆盖全部
+    // ---- 9d. 品质透传：TI=1 遥信 QDS=0x80（IV）、TI=13 遥测 QDS=0x80（IV）----
+    sendI(M_SP_NA_1, 1, COT_SPONT, 1, ioa24(18) + QByteArray(1, 1) + QByteArray(1, static_cast<char>(0x80)));
+    sendI(M_ME_NC_1, 1, COT_SPONT, 1, ioa24(19) + f32(9.9f) + QByteArray(1, static_cast<char>(0x80)));
+    // ---- 9e. 多对象（SQ=0）遥信省略 QDS：IOA=20/21 不得错位丢点 ----
+    sendI(M_SP_NA_1, 0x02, COT_SPONT, 1, ioa24(20) + QByteArray(1, 1) + ioa24(21) + QByteArray(1, 0));
+    // ---- 9e2. 多对象（SQ=1）遥信省略 QDS：IOA=30/31/32 三个对象 ----
+    sendI(M_SP_NA_1, 0x83, COT_SPONT, 1,
+          ioa24(30) + QByteArray(1, 1) + QByteArray(1, 0) + QByteArray(1, 1));
+    // ---- 9f. 标准 M_SP_TB_1（TI=30）无 QDS：IOA=22 + CP56Time2a ----
+    sendI(M_SP_TB_1, 1, COT_SPONT, 1, ioa24(22) + QByteArray(1, 0) + cp56());
+    // ---- 9g. M_SP_TA_1（TI=2）短时标 CP24Time2a：IOA=23，毫秒=30s+500ms、分钟=30 ----
+    sendI(M_SP_TA_1, 1, COT_SPONT, 1,
+          ioa24(23) + QByteArray(1, 1) + QByteArray::fromHex("2477") + QByteArray(1, 0x1E));
+    // 17 帧 I 帧经 20ms 轮询逐帧处理，等待时间需覆盖全部
     spin(1000);
 
-    CHECK(sink.yx.size() == 4, "遥信共收到 4 条（单点/双点x2/带时标）");
-    if (sink.yx.size() == 4) {
+    CHECK(sink.yx.size() == 12, "遥信共收到 12 条（含多对象省略QDS/标准30/短时标2）");
+    if (sink.yx.size() == 12) {
         CHECK(sink.yx[0].first == 0x123456 && sink.yx[0].second == true, "单点遥信 IOA=0x123456 值=1");
         CHECK(sink.yx[1].first == 5 && sink.yx[1].second == true, "双点遥信 DPI=2 → 合");
         CHECK(sink.yx[2].first == 6 && sink.yx[2].second == false, "双点遥信 DPI=1 → 分");
         CHECK(sink.yx[3].first == 9 && sink.yx[3].second == false, "单点带时标 IOA=9");
+        CHECK(sink.yx[4].first == 18 && sink.yx[4].second == true, "单点遥信 IOA=18 值=1（IV 品质）");
+        CHECK(sink.yx[5].first == 20 && sink.yx[5].second == true, "SQ=0 多对象无QDS：IOA=20 合");
+        CHECK(sink.yx[6].first == 21 && sink.yx[6].second == false, "SQ=0 多对象无QDS：IOA=21 分");
+        CHECK(sink.yx[7].first == 30 && sink.yx[7].second == true, "SQ=1 多对象无QDS：IOA=30 合");
+        CHECK(sink.yx[8].first == 31 && sink.yx[8].second == false, "SQ=1 多对象无QDS：IOA=31 分");
+        CHECK(sink.yx[9].first == 32 && sink.yx[9].second == true, "SQ=1 多对象无QDS：IOA=32 合");
+        CHECK(sink.yx[10].first == 22 && sink.yx[10].second == false, "标准TI=30无QDS：IOA=22 分");
+        CHECK(sink.yx[11].first == 23 && sink.yx[11].second == true, "TI=2短时标：IOA=23 合");
     }
-    CHECK(sink.yc.size() == 7, "遥测共收到 7 条（TI=9/13/12/36/34/11/21）");
-    if (sink.yc.size() == 7) {
+    CHECK(sink.yxq.size() == 12 && sink.yxq[4] == 0x80, "遥信 QDS=0x80（IV）原样透传");
+    CHECK(sink.yc.size() == 8, "遥测共收到 8 条（TI=9/13/12/36/34/11/21/IV品质）");
+    if (sink.yc.size() == 8) {
         CHECK(sink.yc[0].first == 11 && std::fabs(sink.yc[0].second - 16384.0f / 32767.0f) < 1e-5f,
               "TI=9 归一化无品质解析正确");
         CHECK(sink.yc[1].first == 12 && std::fabs(sink.yc[1].second - 3.14f) < 1e-5f, "TI=13 短浮点解析正确");
@@ -299,12 +328,15 @@ int main(int argc, char *argv[])
               "TI=11 标准标度化解析正确");
         CHECK(sink.yc[6].first == 17 && std::fabs(sink.yc[6].second - 7.5f) < 1e-5f,
               "TI=21 标准短浮点解析正确");
+        CHECK(sink.yc[7].first == 19 && std::fabs(sink.yc[7].second - 9.9f) < 1e-5f,
+              "TI=13 IV 品质遥测解析正确");
     }
+    CHECK(sink.ycq.size() == 8 && sink.ycq[7] == 0x80, "遥测 QDS=0x80（IV）原样透传");
 
     // ---- 10. 公共地址不匹配（CA=2 ≠ 1）应被丢弃 ----
     sendI(M_SP_NA_1, 1, COT_SPONT, 2, ioa24(0x555555) + QByteArray(1, 1) + QByteArray(1, 0x00));
     spin(200);
-    CHECK(sink.yx.size() == 4, "公共地址不匹配的 ASDU 被丢弃（遥信条数不变）");
+    CHECK(sink.yx.size() == 12, "公共地址不匹配的 ASDU 被丢弃（遥信条数不变）");
     bool asduDropped = false;
     for (const QString &e : sink.events)
         if (e.contains("公共地址不匹配"))
@@ -462,6 +494,19 @@ int main(int argc, char *argv[])
     for (const QString &e : sink.events)
         if (e.contains("无待确认命令")) strayLogged = true;
     CHECK(strayLogged, "杂散确认已记录到事件");
+
+    // ---- 17b. 确认帧回读 IOA=0 不得错误完成在途命令（严格按 IOA 匹配）----
+    sink.cmd.clear();
+    client.sendRemoteSelect(0x03040A, true);
+    spin(50);
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0) + QByteArray(1, static_cast<char>(0x11)));
+    spin(200);
+    CHECK(sink.cmd.isEmpty(), "回读 IOA=0 的激活确认不完成在途命令");
+    CHECK(client.isCommandBusy(), "IOA=0 确认后命令仍在等待");
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x03040A) + QByteArray(1, static_cast<char>(0x11)));
+    spin(200);
+    CHECK(sink.cmd.size() == 1 && sink.cmd[0].ok && !client.isCommandBusy(),
+          "正确回读 IOA 后命令完成且通道空闲");
 
     // ---- 18. 遥控激活确认事件（TI=45, COT=7）----
     client.sendRemoteSelect(0x030409, true);

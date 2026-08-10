@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QVector>
 #include <QString>
+#include <QHash>
 
 /// 104 主站模拟点表行数据
 struct Simu104Point {
@@ -87,5 +88,6 @@ signals:
 
 private:
     QVector<Simu104Point> m_points;
+    QHash<int, int> m_ioaToRow;   ///< IOA→行号 索引（loadFromDB 重建；重复 IOA 保留首行）
     static const QStringList s_headers;
 };

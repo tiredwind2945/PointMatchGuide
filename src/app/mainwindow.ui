@@ -3822,6 +3822,34 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
+              <widget class="QLabel" name="label_104_online">
+               <property name="text">
+                <string>在线：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_simu104_online">
+               <property name="text">
+                <string>00:00:00</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="label_104_txrx">
+               <property name="text">
+                <string>收发：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_simu104_txrx">
+               <property name="text">
+                <string>0 / 0</string>
+               </property>
+              </widget>
+             </item>
+             <item>
               <spacer name="horizontalSpacer_13">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>

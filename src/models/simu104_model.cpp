@@ -149,6 +149,13 @@ void Simu104Model::loadFromDB(int projectId)
     std::sort(m_points.begin(), m_points.end(),
               [](const Simu104Point &a, const Simu104Point &b) { return a.ioa < b.ioa; });
 
+    // 重建 IOA→行号 索引（重复 IOA 保留首行，与 findRowByIOA 线性语义一致）
+    m_ioaToRow.clear();
+    for (int i = 0; i < m_points.size(); ++i) {
+        if (!m_ioaToRow.contains(m_points[i].ioa))
+            m_ioaToRow.insert(m_points[i].ioa, i);
+    }
+
     endResetModel();
 }
 
@@ -160,7 +167,7 @@ void Simu104Model::updateYXValue(int ioa, bool on, quint8 quality,
     if (row < 0) return;
 
     m_points[row].currentValue = on ? "合" : "分";
-    m_points[row].quality = (quality & 0x20) ? "BAD" : "GOOD";   // IV(bit5)=无效（IEC 60870-5-101 QDS）
+    m_points[row].quality = (quality & 0x80) ? "BAD" : "GOOD";   // IV(bit7)=无效（IEC 60870-5-101 QDS）
     const QDateTime t = ts.isValid() ? ts : QDateTime::currentDateTime();
     m_points[row].updateTime = t;
     // 动作时间=最近一次"合"，复归时间=最近一次"分"（人工确认工作流展示用）
@@ -192,7 +199,7 @@ void Simu104Model::updateYCValue(int ioa, float value, quint8 quality,
     if (row < 0) return;
 
     m_points[row].currentValue = QString::number(value, 'f', 2);
-    m_points[row].quality = (quality & 0x20) ? "BAD" : "GOOD";   // IV(bit5)=无效（IEC 60870-5-101 QDS）
+    m_points[row].quality = (quality & 0x80) ? "BAD" : "GOOD";   // IV(bit7)=无效（IEC 60870-5-101 QDS）
     m_points[row].updateTime = ts.isValid() ? ts : QDateTime::currentDateTime();
 
     // 值/品质/更新时间 连续列一次刷新
@@ -204,11 +211,7 @@ void Simu104Model::updateYCValue(int ioa, float value, quint8 quality,
 
 int Simu104Model::findRowByIOA(int ioa) const
 {
-    for (int i = 0; i < m_points.size(); ++i) {
-        if (m_points[i].ioa == ioa)
-            return i;
-    }
-    return -1;
+    return m_ioaToRow.value(ioa, -1);
 }
 
 int Simu104Model::yxCount() const

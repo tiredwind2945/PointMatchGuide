@@ -71,6 +71,13 @@ private:
     void saveResult(const PtmResult &r);
     /// 时标允差判定：无时标（ts 无效）时不校验；有则 |发送时刻-接收时标| ≤ 配置
     bool timeOk(const QDateTime &ts) const;
+    /// 当前点是否为下行命令（遥控/遥调）：失败/超时一律不自动重试，
+    /// 避免对现场设备重复下发控制命令
+    bool isDownlink() const
+    {
+        return m_current.pointType == PointType::YK
+            || m_current.pointType == PointType::YT;
+    }
 
     Simu104Controller *m_simu104 = nullptr;
     Simu61850Controller *m_simu61850 = nullptr;

@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QDateTime>
+#include <QTimer>
 #include "iec104/iec104client.h"
 
 QT_BEGIN_NAMESPACE
@@ -99,4 +100,7 @@ private:
 
     // 遥控二次认证时间戳（60 秒内不重复询问）
     QDateTime m_lastReauthTime;
+
+    // 状态栏刷新定时器：在线时间 / 收发报文计数（1s）
+    QTimer *m_statusTimer = nullptr;
 };

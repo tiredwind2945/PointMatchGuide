@@ -409,7 +409,7 @@ void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
         qDebug() << "Ported61850: 未找到 P6 节点，忽略" << ref;
         return;
     }
-    // 品质同步：模型品质字节按 QDS 约定（bit5=IV 表示 BAD），映射为
+    // 品质同步：模型品质字节为内部约定（bit5=BAD，非 IEC 104 QDS 位序），映射为
     // IEC 61850 Quality（validity=invalid 时置 bit0），写入 $q 节点
     // 并触发 QCHG，使主站收到的 Report 携带 BAD/GOOD 品质。
     // GetQData 返回 MMSData*（非 QObject），P6Data 多继承自 QObject+MMSData，
@@ -417,7 +417,7 @@ void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
     P6Data *qNode = dynamic_cast<P6Data *>(data->GetQData());
     if (qNode) {
         QBitArray q(2, false);       // 2 字节 BitString（61850 Quality）
-        if (quality & 0x20)          // IV → validity=invalid
+        if (quality & 0x20)          // 内部约定 bit5=BAD → 61850 validity=invalid
             q.setBit(0, true);
         qNode->SetValue(q, true);
     }
