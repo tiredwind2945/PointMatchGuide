@@ -166,6 +166,7 @@ set(SRC_FILES
     ui/dialogs/pointmatchconfigdialog.cpp
     ui/dialogs/filecontentdialog.cpp
     ui/dialogs/filediffdialog.cpp
+    ui/dialogs/applauncherdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
     ui/dialogs/logwindow.cpp
@@ -246,6 +247,7 @@ set(UI_FILES
     app/mainwindow.ui
     ui/dialogs/projectmanagerdialog.ui
     ui/dialogs/filediffdialog.ui
+    ui/dialogs/applauncherdialog.ui
     ui/dialogs/filecontentdialog.ui
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.ui

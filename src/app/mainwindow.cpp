@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "./ui_mainwindow.h"
 #include "importscddialog.h"
+#include "ui/dialogs/applauncherdialog.h"
 #include "simu104controller.h"
 #include "simu61850controller.h"
 #include "importcontroller.h"
@@ -140,6 +141,11 @@ void MainWindow::initUI()
 
     // signal-slot
     connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openProjectManager);
+    // 主页“全部应用”入口：打开类安卓应用列表
+    connect(ui->btn_all_apps, &QPushButton::clicked, this, [this]() {
+        AppLauncherDialog dlg(this);
+        dlg.exec();
+    });
     // 日志窗口入口
     connect(ui->btn_log, &QPushButton::clicked, this, [this]() {
         if (!m_logWindow)
