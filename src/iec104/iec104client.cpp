@@ -839,8 +839,11 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
         // 命令撤销/撤销确认
         if (cotBase == COT_DEACT_CON && m_cmdBusy && m_cmdCurrent.deactivate
             && m_cmdCurrent.type == type) {
-            // 命中本地撤销流程：完成命令状态机（按肯定语义，不触发失败提示）
-            completeCommand(true, QStringLiteral("撤销确认"));
+            // 命中本地撤销流程：完成命令状态机。
+            // 注意校验 P/N 否定位：否定撤销（P/N=1）不视为撤销成功，防止 UI 误清预置状态
+            completeCommand(!cotNegative, cotNegative
+                ? QStringLiteral("撤销被拒绝")
+                : QStringLiteral("撤销确认"));
         } else {
             // 非本地撤销（或撤销请求帧）：仅记录日志
             emit eventOccurred(QString("%1收到撤销%2（COT=%3）")

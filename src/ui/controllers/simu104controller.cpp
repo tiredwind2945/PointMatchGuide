@@ -403,11 +403,11 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         // 执行必须复用预置时的设定值（装置按预置值校验执行，值不一致会被拒绝）；
         // 预置阶段取输入框当前值，执行阶段取预置时记录的值
         const float value = preset
-            ? static_cast<float>(ui->sp_simu104_control_val->value())
+            ? static_cast<float>(ui->spb_simu104_control_val->value())
             : m_pendingYtValue;
         // 遥调：预置/执行 通过 SEP 的 S/E 位区分
         sent = m_client->sendSetpointCommand(static_cast<quint32>(ioa), value, preset);
-        appendEvent(QString("%1%2 IOA=%3 值=%4").arg(kind).arg(op).arg(ioa).arg(value));
+        // 发送日志由 Iec104Client::sendCmdStep 统一记录，此处不再重复
         sentDesc = QString("遥调值=%1").arg(value);
     } else {
         // 执行前必须已对该 IOA 完成预置
@@ -427,7 +427,7 @@ void Simu104Controller::sendControl(bool preset, bool yt)
             sent = m_client->sendRemoteSelect(static_cast<quint32>(ioa), close);
         else
             sent = m_client->sendRemoteExecute(static_cast<quint32>(ioa), close);
-        appendEvent(QString("%1%2 IOA=%3 %4").arg(kind).arg(op).arg(ioa).arg(close ? "控合" : "控分"));
+        // 发送日志由 Iec104Client::sendCmdStep 统一记录，此处不再重复
         sentDesc = close ? "控合" : "控分";
     }
 
@@ -441,7 +441,7 @@ void Simu104Controller::sendControl(bool preset, bool yt)
 
     // 遥调预置：记录实际发送的设定值（执行阶段复用，保证预置/执行值一致）
     if (yt && preset)
-        m_pendingYtValue = static_cast<float>(ui->sp_simu104_control_val->value());
+        m_pendingYtValue = static_cast<float>(ui->spb_simu104_control_val->value());
 
     // 记录本次 UI 命令上下文：预置确认回调据此置 pending，否定/超时据此提示
     m_lastCmdIoa = static_cast<quint32>(ioa);
@@ -473,8 +473,19 @@ void Simu104Controller::onCommandFinished(quint8 type, quint32 ioa, bool ok,
         return;
     const bool isYt = (type == C_SE_NC_1);
     if (silent) {
-        appendEvent(QString("%1命令完成（自动化）IOA=%2：%3")
-            .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+        // 对点引擎（silent）命令完成：仅记录日志。
+        // 注意：若此前用户手动撤销抢占了对点引擎命令（sendCancel 已置 m_lastCmdIsCancel），
+        // 撤销确认会以 silent 形式回到这里，必须一并复位撤销上下文，否则残留标志会让
+        // 后续手动命令的确认被误当作"撤销确认"处理。
+        if (m_lastCmdIsCancel && ioa == m_lastCmdIoa) {
+            m_lastCmdIsCancel = false;
+            m_lastCmdIoa = 0;
+            appendEvent(QString("%1撤销确认 IOA=%2（抢占自动化命令）")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa));
+        } else {
+            appendEvent(QString("%1命令完成（自动化）IOA=%2：%3")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+        }
         return;
     }
     // 仅处理 UI 自己发起的命令（按 IOA/类型匹配，避免误配其它来源确认）
