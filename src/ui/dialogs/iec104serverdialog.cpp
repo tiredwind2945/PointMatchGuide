@@ -165,7 +165,7 @@ void Iec104ServerDialog::onImport()
             // IOA 取表头 104 通道起始位置 + 序号 - 1（与主站模拟一致）
             for (const XlsxPointEx &p : ykList) {
                 PointRow r;
-                r.type = PointType::YX;
+                r.type = PointType::YK;
                 r.yxOn = false;
                 const int ioa = p.startIoa > 0 ? p.startIoa + p.id - 1 : p.id;
                 if (ioa > 0) {
@@ -212,7 +212,7 @@ void Iec104ServerDialog::onImportProject()
             ioa = normalize104Ioa(mp.pointType, mp.ioa);
             if (ioa < 0x6000)
                 continue;
-            r.type = PointType::YX;
+            r.type = PointType::YK;
         } else {
             continue;
         }
@@ -390,7 +390,8 @@ void Iec104ServerDialog::onPointUpdated(int ioa, int type, bool yxOn, float ycVa
     row.quality = quality;
     m_points.insert(ioa, row);
 
-    const QString value = row.type == PointType::YX
+    const QString value = (row.type == PointType::YX || row.type == PointType::YK
+                           || row.type == PointType::YT)
         ? (row.yxOn ? QStringLiteral("合") : QStringLiteral("分"))
         : QString::number(row.ycValue, 'f', 3);
     for (int r = 0; r < ui->table_points->rowCount(); ++r) {
@@ -454,7 +455,8 @@ void Iec104ServerDialog::refreshTable()
         ui->table_points->insertRow(r);
         ui->table_points->setItem(r, 0, new QTableWidgetItem(QString::number(ioa)));
         ui->table_points->setItem(r, 1, new QTableWidgetItem(pointTypeName(row.type)));
-        const QString value = row.type == PointType::YX
+        const QString value = (row.type == PointType::YX || row.type == PointType::YK
+                               || row.type == PointType::YT)
             ? (row.yxOn ? QStringLiteral("合") : QStringLiteral("分"))
             : QString::number(row.ycValue, 'f', 3);
         ui->table_points->setItem(r, 2, new QTableWidgetItem(value));

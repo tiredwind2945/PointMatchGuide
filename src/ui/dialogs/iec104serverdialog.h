@@ -40,7 +40,7 @@ private slots:
 
 private:
     struct PointRow {
-        int type = 0;          ///< PointType::YX / PointType::YC
+        int type = 0;          ///< PointType::YX / PointType::YC / PointType::YK（遥控反馈）
         bool yxOn = false;
         float ycValue = 0.0f;
         quint8 quality = 0;    ///< 104 QDS：bit7=IV=0x80 表示 BAD

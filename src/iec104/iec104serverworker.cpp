@@ -343,7 +343,8 @@ void Iec104ServerWorker::handleCommand(IMasterConnection connection, CS101_ASDU 
         emit eventOccurred(QString("遥调执行联动：IOA=%1 值=%2，上送遥测")
                                .arg(ioa).arg(value, 0, 'f', 2));
     } else {
-        pt.type    = PointType::YX;
+        // 保持原类型（遥控点显示“遥控”，值显示合/分）；
+        // 发送帧由 buildPointAsdu 按非 YC 类型自动用单点遥信
         pt.yxOn    = close;
         pt.quality = 0;
         emit pointUpdated(static_cast<int>(ioa), pt.type, pt.yxOn, pt.ycValue, pt.quality);
