@@ -398,10 +398,13 @@ void Iec104ServerDialog::onPointUpdated(int ioa, int type, bool yxOn, float ycVa
         QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
         if (!ioaItem || ioaItem->text().toInt() != ioa)
             continue;
-        ui->table_points->item(r, 1)->setText(pointTypeName(type));
-        ui->table_points->item(r, 2)->setText(value);
-        ui->table_points->item(r, 3)->setText(
-            quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
+        // 空指针防护：表格行可能因筛选/重建处于中间状态
+        if (QTableWidgetItem *typeItem = ui->table_points->item(r, 1))
+            typeItem->setText(pointTypeName(type));
+        if (QTableWidgetItem *valItem = ui->table_points->item(r, 2))
+            valItem->setText(value);
+        if (QTableWidgetItem *qItem = ui->table_points->item(r, 3))
+            qItem->setText(quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
         return;
     }
     // 点表里还没有该 IOA：整表刷新（新点也会进入总召应答）

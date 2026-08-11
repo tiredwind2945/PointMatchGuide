@@ -500,12 +500,15 @@ void Iec104ClientDialog::updateRow(int ioa)
         return;
     const ClientPoint &pt = m_points.value(ioa);
     for (int r = 0; r < ui->table_points->rowCount(); ++r) {
-        if (ui->table_points->item(r, 0)->text().toInt() == ioa) {
-            ui->table_points->item(r, 3)->setText(valueText(pt));
-            ui->table_points->item(r, 4)->setText(
-                pt.quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
-            return;
-        }
+        QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
+        if (!ioaItem || ioaItem->text().toInt() != ioa)
+            continue;
+        if (QTableWidgetItem *valItem = ui->table_points->item(r, 3))
+            valItem->setText(valueText(pt));
+        if (QTableWidgetItem *qItem = ui->table_points->item(r, 4))
+            qItem->setText(pt.quality & 0x80
+                               ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
+        return;
     }
 }
 

@@ -78,19 +78,19 @@ void Simu104Controller::init()
             this, [this]() {
         if (m_proxy) {
             m_proxy->refresh();
-            resizeTableColumnsToContents(ui->tbw_simu_104);
+            resizeTableColumnsToContents(ui->tbv_simu104);
         }
     });
 
-    ui->tbw_simu_104->setModel(m_proxy);
-    ui->tbw_simu_104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    ui->tbv_simu104->setModel(m_proxy);
+    ui->tbv_simu104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     // 表头右键菜单：隐藏/显示列
-    setupTableHeaderContextMenu(ui->tbw_simu_104);
-    connect(ui->tbw_simu_104, &QTableView::doubleClicked,
+    setupTableHeaderContextMenu(ui->tbv_simu104);
+    connect(ui->tbv_simu104, &QTableView::doubleClicked,
             this, &Simu104Controller::onTableDoubleClicked);
     // 右键菜单：人工确认（已完成/未完成/清除）
-    ui->tbw_simu_104->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(ui->tbw_simu_104, &QTableView::customContextMenuRequested,
+    ui->tbv_simu104->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->tbv_simu104, &QTableView::customContextMenuRequested,
             this, &Simu104Controller::onTableContextMenu);
 
     // ===== 筛选栏 =====
@@ -189,7 +189,7 @@ void Simu104Controller::reloadFromDB()
     if (projectId <= 0) return;
 
     m_model->loadFromDB(projectId);
-    resizeTableColumnsToContents(ui->tbw_simu_104);
+    resizeTableColumnsToContents(ui->tbv_simu104);
     reloadComboItems(ui->cmb_simu104_ied, m_model->uniqueIEDNames());
     reloadControlPointCombos();
     onFilterChanged();
@@ -642,7 +642,7 @@ void Simu104Controller::onTableDoubleClicked(const QModelIndex &index)
 // 右键菜单：人工确认工作流（已完成/未完成/清除）
 void Simu104Controller::onTableContextMenu(const QPoint &pos)
 {
-    const QModelIndex idx = ui->tbw_simu_104->indexAt(pos);
+    const QModelIndex idx = ui->tbv_simu104->indexAt(pos);
     if (!idx.isValid())
         return;
     const int sourceRow = m_proxy->mapToSource(idx).row();
@@ -654,7 +654,7 @@ void Simu104Controller::onTableContextMenu(const QPoint &pos)
     QAction *actPass  = menu.addAction(QString("确认通过（已完成）：%1").arg(pt.masterName));
     QAction *actFail  = menu.addAction("确认未通过（未完成）");
     QAction *actClear = menu.addAction("清除确认");
-    QAction *chosen = menu.exec(ui->tbw_simu_104->viewport()->mapToGlobal(pos));
+    QAction *chosen = menu.exec(ui->tbv_simu104->viewport()->mapToGlobal(pos));
     if (chosen == actPass)
         confirmRow(sourceRow, true);
     else if (chosen == actFail)
