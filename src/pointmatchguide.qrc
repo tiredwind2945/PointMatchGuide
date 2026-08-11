@@ -9,6 +9,9 @@
         <file>resources/apps/app_61850client.svg</file>
         <file>resources/stategrid_h1_green.svg</file>
         <file>resources/stategrid_h1_white.svg</file>
+        <file>resources/mode/station.png</file>
+        <file>resources/mode/mastersim.png</file>
+        <file>resources/mode/formal.png</file>
         <file alias="dict/device.dict">resources/dict/device.dict</file>
         <file alias="dict/state.dict">resources/dict/state.dict</file>
         <file alias="dict/phase.dict">resources/dict/phase.dict</file>

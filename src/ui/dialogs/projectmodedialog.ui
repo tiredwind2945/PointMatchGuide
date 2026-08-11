@@ -6,30 +6,33 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>540</width>
-    <height>330</height>
+    <width>700</width>
+    <height>663</height>
    </rect>
   </property>
   <property name="windowTitle">
    <string>选择对点模式</string>
   </property>
   <layout class="QVBoxLayout" name="main_layout">
+   <property name="spacing">
+    <number>12</number>
+   </property>
    <property name="leftMargin">
-    <number>20</number>
+    <number>24</number>
    </property>
    <property name="topMargin">
-    <number>16</number>
-   </property>
-   <property name="rightMargin">
     <number>20</number>
    </property>
+   <property name="rightMargin">
+    <number>24</number>
+   </property>
    <property name="bottomMargin">
-    <number>16</number>
+    <number>20</number>
    </property>
    <item>
     <widget class="QLabel" name="lbl_title">
      <property name="styleSheet">
-      <string notr="true">font-size: 16px; font-weight: bold; color: #1976D2;</string>
+      <string notr="true">font-size: 18px; font-weight: bold; color: #1976D2;</string>
      </property>
      <property name="text">
       <string>请选择本工程的对点模式</string>
@@ -39,7 +42,7 @@
    <item>
     <widget class="QLabel" name="lbl_hint">
      <property name="styleSheet">
-      <string notr="true">color: #888888;</string>
+      <string notr="true">font-size: 13px; color: #888888;</string>
      </property>
      <property name="text">
       <string>该工程尚未设置对点模式。选择后将随工程保存；本次可先取消，暂按默认模式打开。</string>
@@ -51,8 +54,14 @@
    </item>
    <item>
     <layout class="QHBoxLayout" name="mode_layout">
+     <property name="spacing">
+      <number>10</number>
+     </property>
      <item>
       <widget class="QLabel" name="label_mode">
+       <property name="styleSheet">
+        <string notr="true">font-size: 14px;</string>
+       </property>
        <property name="text">
         <string>对点模式：</string>
        </property>
@@ -60,21 +69,15 @@
      </item>
      <item>
       <widget class="QComboBox" name="cmb_mode">
-       <item>
-        <property name="text">
-         <string>站内远动校核</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
-         <string>模拟主站对点</string>
-        </property>
-       </item>
-       <item>
-        <property name="text">
-         <string>主厂站自动对点</string>
-        </property>
-       </item>
+       <property name="minimumSize">
+        <size>
+         <width>240</width>
+         <height>32</height>
+        </size>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">font-size: 14px; padding: 2px 8px;</string>
+       </property>
       </widget>
      </item>
      <item>
@@ -94,14 +97,45 @@
    </item>
    <item>
     <widget class="QLabel" name="lbl_desc">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>130</height>
+      </size>
+     </property>
      <property name="styleSheet">
-      <string notr="true">color: #555555; border: 1px solid #E0E0E0; padding: 8px; background: #F7F7F7; border-radius: 4px;</string>
+      <string notr="true">font-size: 14px; line-height: 1.6; color: #444444; border: 1px solid #D8D8D8; padding: 12px; background: #F7F9FC; border-radius: 6px;</string>
      </property>
      <property name="text">
       <string/>
      </property>
      <property name="wordWrap">
       <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbl_arch">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>320</height>
+      </size>
+     </property>
+     <property name="maximumSize">
+      <size>
+       <width>16777215</width>
+       <height>440</height>
+      </size>
+     </property>
+     <property name="styleSheet">
+      <string notr="true">border: 1px solid #D8D8D8; border-radius: 6px; background: #FFFFFF;</string>
+     </property>
+     <property name="text">
+      <string/>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
      </property>
     </widget>
    </item>
@@ -113,7 +147,7 @@
      <property name="sizeHint" stdset="0">
       <size>
        <width>20</width>
-       <height>20</height>
+       <height>10</height>
       </size>
      </property>
     </spacer>
@@ -135,11 +169,14 @@
      </item>
      <item>
       <widget class="QPushButton" name="btn_cancel">
-       <property name="maximumSize">
+       <property name="minimumSize">
         <size>
-         <width>80</width>
-         <height>16777215</height>
+         <width>90</width>
+         <height>34</height>
         </size>
+       </property>
+       <property name="styleSheet">
+        <string notr="true">font-size: 14px; background: #FFFFFF; color: #555555; border: 1px solid #CCCCCC; border-radius: 4px; padding: 6px 16px;</string>
        </property>
        <property name="text">
         <string>取消</string>
@@ -148,14 +185,14 @@
      </item>
      <item>
       <widget class="QPushButton" name="btn_ok">
-       <property name="maximumSize">
+       <property name="minimumSize">
         <size>
-         <width>80</width>
-         <height>16777215</height>
+         <width>90</width>
+         <height>34</height>
         </size>
        </property>
        <property name="styleSheet">
-        <string notr="true">QPushButton { background: #1976D2; color: white; padding: 6px 16px; border-radius: 4px; }</string>
+        <string notr="true">QPushButton { font-size: 14px; background: #1976D2; color: white; border: none; border-radius: 4px; padding: 6px 16px; } QPushButton:hover { background: #1565C0; }</string>
        </property>
        <property name="text">
         <string>确定</string>
