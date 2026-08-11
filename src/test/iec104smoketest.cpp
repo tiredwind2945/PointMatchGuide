@@ -734,7 +734,9 @@ int main(int argc, char *argv[])
         CHECK(srvYx.size() == 1 && srvYxQ.size() == 1 && srvYxQ[0] == 0x80,
               "服务端自发上送品质 QDS=0x80（IV）透传");
 
-        // 遥控选择→执行：服务端确认
+        // 遥控选择→执行：服务端确认；点表含同 IOA 反馈点时执行联动翻转并上送变位
+        server.setPointValue(0x030501, PointType::YX, false, 0.0f);
+        srvYx.clear();
         srvCmd.clear();
         client2.sendRemoteSelect(0x030501, true);
         spin(500);
@@ -743,8 +745,12 @@ int main(int argc, char *argv[])
         CHECK(srvCmd.size() == 2 && srvCmd[0].ok && srvCmd[1].ok,
               "104 服务端确认遥控选择+执行");
         CHECK(!client2.isCommandBusy(), "遥控命令通道空闲");
+        CHECK(srvYx.size() == 1 && srvYx[0].first == 0x030501 && srvYx[0].second == true,
+              "遥控执行联动：服务端上送变位遥信（控合）");
 
-        // 遥调预置→执行：服务端确认
+        // 遥调预置→执行：服务端确认；点表含同 IOA 遥测点时执行联动并上送遥测
+        server.setPointValue(0x030601, PointType::YC, false, 0.0f);
+        srvYc.clear();
         srvCmd.clear();
         client2.sendSetpointCommand(0x030601, 5.0f, true);
         spin(500);
@@ -752,6 +758,9 @@ int main(int argc, char *argv[])
         spin(500);
         CHECK(srvCmd.size() == 2 && srvCmd[0].ok && srvCmd[1].ok,
               "104 服务端确认遥调预置+执行");
+        CHECK(srvYc.size() == 1 && srvYc[0].first == 0x030601
+              && std::fabs(srvYc[0].second - 5.0f) < 1e-5f,
+              "遥调执行联动：服务端上送遥测值 5.0");
 
         server.stop();
         spin(300);

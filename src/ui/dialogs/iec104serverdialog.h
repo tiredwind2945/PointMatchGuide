@@ -34,6 +34,7 @@ private slots:
     void onServerStateChanged(bool running);
     void onServerEvent(const QString &event);
     void onCommandReceived(quint8 type, quint32 ioa, const QString &desc);
+    void onPointUpdated(int ioa, int type, bool yxOn, float ycValue, quint8 quality);
     void onClientCountChanged();
     void updateStatus();
 

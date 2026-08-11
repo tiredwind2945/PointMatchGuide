@@ -183,7 +183,14 @@ bool Iec104ServerWorker::asduHandler(void *parameter, IMasterConnection connecti
         self->handleCommand(connection, asdu);
         return true;
     }
-    // 其它类型（如主站模拟自发上送的遥信/遥测）：仅记录，不确认
+    // 主站上送的遥信/遥测（主站模拟“发送遥信/遥测”功能）：更新点值并展示
+    if (type == M_SP_NA_1 || type == M_DP_NA_1
+        || type == M_ME_NA_1 || type == PMG_M_ME_NB_1
+        || type == M_ME_NC_1) {
+        self->handleDataAsdu(connection, asdu);
+        return true;
+    }
+    // 其它类型：仅记录，不确认
     emit self->eventOccurred(QString("收到未处理 ASDU：TI=%1").arg(type));
     return true;
 }
@@ -279,11 +286,12 @@ void Iec104ServerWorker::handleCommand(IMasterConnection connection, CS101_ASDU 
         close  = (cmd & 0x20) != 0;   // 国标 DCS：0x20=合 0x10=分
     }
 
+    float value = 0.0f;
     QString desc;
     if (isYt) {
         // 遥调 SEP：S/E 位兼容国标 bit0 与南网 bit7
         const bool setptSelect = ((cmd & 0x01) != 0) || ((cmd & 0x80) != 0);
-        float value = 0.0f;
+        select = setptSelect;
         if (size >= 8) {
             quint32 raw = static_cast<quint32>(payload[4])
                         | (static_cast<quint32>(payload[5]) << 8)
@@ -314,6 +322,124 @@ void Iec104ServerWorker::handleCommand(IMasterConnection connection, CS101_ASDU 
     a.append(char((reqCa >> 8) & 0xFF));
     a.append(reinterpret_cast<const char *>(payload), size);
     sendAsduTo(connection, a);
+
+    // 执行（非选择/非撤销）联动：模拟装置动作——更新点值并自发上送变位/遥测，
+    // 使“主站模拟 → 104服务端”闭环可见（点表需包含该 IOA 的反馈点）
+    const bool execute = !select && cot != COT_DEACT;
+    if (!execute)
+        return;
+    auto it = m_points.find(static_cast<int>(ioa));
+    if (it == m_points.end()) {
+        emit eventOccurred(QString("遥控/遥调执行 IOA=%1：点表无此点，仅确认未联动")
+                               .arg(ioa));
+        return;
+    }
+    ServerPoint &pt = it.value();
+    if (isYt) {
+        pt.type    = PointType::YC;
+        pt.ycValue = value;
+        pt.quality = 0;
+        emit pointUpdated(static_cast<int>(ioa), pt.type, pt.yxOn, pt.ycValue, pt.quality);
+        emit eventOccurred(QString("遥调执行联动：IOA=%1 值=%2，上送遥测")
+                               .arg(ioa).arg(value, 0, 'f', 2));
+    } else {
+        pt.type    = PointType::YX;
+        pt.yxOn    = close;
+        pt.quality = 0;
+        emit pointUpdated(static_cast<int>(ioa), pt.type, pt.yxOn, pt.ycValue, pt.quality);
+        emit eventOccurred(QString("遥控执行联动：IOA=%1 %2，上送变位遥信")
+                               .arg(ioa).arg(close ? "控合" : "控分"));
+    }
+    sendAsduTo(connection, buildPointAsdu(static_cast<int>(ioa), pt, COT_SPONT, m_asduAddr));
+}
+
+// 处理主站上送的遥信/遥测（主站模拟“发送遥信/遥测”）：
+// 更新点值作为总召数据源，并转发界面展示。数据帧无需回确认。
+void Iec104ServerWorker::handleDataAsdu(IMasterConnection connection, CS101_ASDU asdu)
+{
+    Q_UNUSED(connection);
+    const quint8 type = static_cast<quint8>(CS101_ASDU_getTypeID(asdu));
+    const quint8 vsq  = static_cast<quint8>(CS101_ASDU_getVSQ(asdu));
+    const int objCount = (vsq & 0x7F) > 0 ? (vsq & 0x7F) : 1;
+    const bool seq = (vsq & 0x80) != 0;
+    const uint8_t *payload = CS101_ASDU_getPayload(asdu);
+    const int size = CS101_ASDU_getPayloadSize(asdu);
+
+    const bool isYx    = (type == M_SP_NA_1 || type == M_DP_NA_1);
+    const bool isFloat = (type == M_ME_NC_1);
+    const bool isNva   = (type == M_ME_NA_1 || type == PMG_M_ME_NB_1);
+    if (!isYx && !isFloat && !isNva)
+        return;   // 由 asduHandler 保证只进本函数
+
+    const int valBytes = isYx ? 1 : (isFloat ? 4 : 2);
+    // 按整帧信息体长度判定是否带 QDS（现场线规 TI=1/10/13 带 QDS，TI=9 标准无）：
+    // 与 Iec104Client 接收侧同一机制，避免多对象无 QDS 帧错位
+    int totalWith = 0;
+    int totalNo   = 0;
+    for (int i = 0; i < objCount; ++i) {
+        const int ioaBytes = (i == 0 || !seq) ? 3 : 0;
+        totalWith += ioaBytes + valBytes + 1;
+        totalNo   += ioaBytes + valBytes;
+    }
+    const bool hasQds = (totalWith == size) || (totalNo != size);
+
+    int pos = 0;
+    quint32 baseIoa = 0;
+    for (int i = 0; i < objCount; ++i) {
+        const int needIoa = (i == 0 || !seq) ? 3 : 0;
+        const int objBytes = needIoa + valBytes + (hasQds ? 1 : 0);
+        if (pos + objBytes > size)
+            break;
+
+        quint32 ioa = baseIoa;
+        if (needIoa > 0) {
+            ioa = static_cast<quint32>(payload[pos])
+                | (static_cast<quint32>(payload[pos + 1]) << 8)
+                | (static_cast<quint32>(payload[pos + 2]) << 16);
+            baseIoa = ioa;
+            pos += 3;
+        } else {
+            ioa = baseIoa + i;
+        }
+
+        const quint8 quality = hasQds ? payload[pos + valBytes] : 0;
+        if (isYx) {
+            const bool on = (type == M_DP_NA_1)
+                ? ((payload[pos] & 0x03) == 2)
+                : ((payload[pos] & 0x01) != 0);
+            ServerPoint pt;
+            pt.type    = PointType::YX;
+            pt.yxOn    = on;
+            pt.quality = quality;
+            m_points.insert(static_cast<int>(ioa), pt);
+            emit pointUpdated(static_cast<int>(ioa), pt.type, pt.yxOn, pt.ycValue, pt.quality);
+            emit eventOccurred(QString("收到主站上送遥信 IOA=%1 值=%2")
+                                   .arg(ioa).arg(on ? "合" : "分"));
+        } else {
+            float v = 0.0f;
+            if (isFloat) {
+                quint32 raw = static_cast<quint32>(payload[pos])
+                            | (static_cast<quint32>(payload[pos + 1]) << 8)
+                            | (static_cast<quint32>(payload[pos + 2]) << 16)
+                            | (static_cast<quint32>(payload[pos + 3]) << 24);
+                memcpy(&v, &raw, sizeof(v));
+            } else {
+                const qint16 nva = static_cast<qint16>(
+                    static_cast<quint8>(payload[pos])
+                    | (static_cast<quint8>(payload[pos + 1]) << 8));
+                v = static_cast<float>(nva) / 32767.0f;
+            }
+            ServerPoint pt;
+            pt.type    = PointType::YC;
+            pt.ycValue = v;
+            pt.quality = quality;
+            m_points.insert(static_cast<int>(ioa), pt);
+            emit pointUpdated(static_cast<int>(ioa), pt.type, pt.yxOn, pt.ycValue, pt.quality);
+            emit eventOccurred(QString("收到主站上送遥测 IOA=%1 值=%2")
+                                   .arg(ioa).arg(v, 0, 'f', 2));
+        }
+        pos += valBytes + (hasQds ? 1 : 0);
+    }
 }
 
 // ================= ASDU 构造与发送 =================

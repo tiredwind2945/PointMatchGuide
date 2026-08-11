@@ -23,7 +23,7 @@ class Iec104ServerWorker : public QObject
 {
     Q_OBJECT
 public:
-    /// 服务端点值（总召应答数据源；品质字节为内部约定 bit5=BAD）
+    /// 服务端点值（总召应答数据源；品质字节为 104 QDS，bit7=IV=0x80 表示 BAD）
     struct ServerPoint {
         int type = 0;            ///< PointType::YX / PointType::YC
         bool yxOn = false;       ///< 遥信值（true=合）
@@ -56,6 +56,8 @@ signals:
     void eventOccurred(const QString &event);
     /// 收到遥控/遥调命令（type=C_SC_NA_1/C_SE_NC_1；desc 含选择/执行/值等）
     void commandReceived(quint8 type, quint32 ioa, const QString &desc);
+    /// 点值发生变化（收到主站上送 / 遥控/遥调执行联动后），供界面刷新
+    void pointUpdated(int ioa, int type, bool yxOn, float ycValue, quint8 quality);
     void frameSent(const QByteArray &raw);
     void frameReceived(const QByteArray &raw);
 
@@ -75,6 +77,8 @@ private:
     // 内部实现
     void handleInterrogation(IMasterConnection connection, CS101_ASDU asdu, uint8_t qoi);
     void handleCommand(IMasterConnection connection, CS101_ASDU asdu);
+    /// 处理主站上送的遥信/遥测 ASDU（TI=1/3/9/10/13 等）：更新点值并转发界面
+    void handleDataAsdu(IMasterConnection connection, CS101_ASDU asdu);
     /// 构造一条遥信/遥测 ASDU 字节（与 Iec104Client 发送侧一致的现场线规）
     QByteArray buildPointAsdu(int ioa, const ServerPoint &pt, quint8 cot, quint16 ca) const;
     void sendAsduTo(IMasterConnection connection, const QByteArray &asduBytes);

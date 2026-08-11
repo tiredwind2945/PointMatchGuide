@@ -43,6 +43,8 @@ signals:
     void eventOccurred(const QString &event);
     /// 收到遥控/遥调命令（type=C_SC_NA_1/C_SE_NC_1；desc 含选择/执行/值等）
     void commandReceived(quint8 type, quint32 ioa, const QString &desc);
+    /// 点值发生变化（收到主站上送 / 遥控/遥调执行联动后）
+    void pointUpdated(int ioa, int type, bool yxOn, float ycValue, quint8 quality);
     void frameSent(const QByteArray &raw);
     void frameReceived(const QByteArray &raw);
 

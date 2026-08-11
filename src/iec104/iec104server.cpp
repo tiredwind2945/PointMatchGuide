@@ -27,6 +27,8 @@ Iec104Server::Iec104Server(QObject *parent)
             this, &Iec104Server::eventOccurred);
     connect(m_worker, &Iec104ServerWorker::commandReceived,
             this, &Iec104Server::commandReceived);
+    connect(m_worker, &Iec104ServerWorker::pointUpdated,
+            this, &Iec104Server::pointUpdated);
     connect(m_worker, &Iec104ServerWorker::frameSent,
             this, &Iec104Server::onFrameSent);
     connect(m_worker, &Iec104ServerWorker::frameReceived,

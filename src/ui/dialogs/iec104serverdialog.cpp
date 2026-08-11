@@ -70,6 +70,8 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
             this, &Iec104ServerDialog::onServerEvent);
     connect(&m_server, &Iec104Server::commandReceived,
             this, &Iec104ServerDialog::onCommandReceived);
+    connect(&m_server, &Iec104Server::pointUpdated,
+            this, &Iec104ServerDialog::onPointUpdated);
     connect(&m_server, &Iec104Server::clientConnected,
             this, [this](const QString &) { onClientCountChanged(); });
     connect(&m_server, &Iec104Server::clientDisconnected,
@@ -142,6 +144,7 @@ void Iec104ServerDialog::onImport()
         if (ok) {
             // 遥信初始值=分，遥测初始值=0；IOA 按工程约定归一化（与主站模拟一致）
             QMap<int, PointRow> pts;
+            int ykCnt = 0;
             for (const XlsxPointEx &p : yxList) {
                 PointRow r;
                 r.type = PointType::YX;
@@ -158,8 +161,20 @@ void Iec104ServerDialog::onImport()
                 if (ioa > 0)
                     pts.insert(ioa, r);
             }
-            summary = QString("已从Excel导入 %1 个遥信、%2 个遥测")
-                          .arg(yxList.size()).arg(ycList.size());
+            // 遥控点一并导入（按位置反馈遥信参与总召/变位联动）：
+            // IOA 取表头 104 通道起始位置 + 序号 - 1（与主站模拟一致）
+            for (const XlsxPointEx &p : ykList) {
+                PointRow r;
+                r.type = PointType::YX;
+                r.yxOn = false;
+                const int ioa = p.startIoa > 0 ? p.startIoa + p.id - 1 : p.id;
+                if (ioa > 0) {
+                    pts.insert(ioa, r);
+                    ++ykCnt;
+                }
+            }
+            summary = QString("已从Excel导入 %1 个遥信、%2 个遥测、%3 个遥控反馈")
+                          .arg(yxList.size()).arg(ycList.size()).arg(ykCnt);
             importPoints(pts, summary);
         }
     }
@@ -181,23 +196,36 @@ void Iec104ServerDialog::onImportProject()
     const int projectId = DBManager::instance().currentProjectId();
     const auto masterPts = DBManager::instance().loadMasterPoints(projectId);
     QMap<int, PointRow> pts;
-    int yxCnt = 0, ycCnt = 0;
+    int yxCnt = 0, ycCnt = 0, ykCnt = 0;
     for (const MasterPointRecord &mp : masterPts) {
-        if (mp.pointType != PointType::YX && mp.pointType != PointType::YC)
-            continue;
         PointRow r;
-        r.type = mp.pointType;
         r.yxOn = false;
         r.ycValue = 0.0f;
-        const int ioa = normalize104Ioa(mp.pointType, mp.ioa);
+        int ioa = 0;
+        if (mp.pointType == PointType::YX || mp.pointType == PointType::YC) {
+            r.type = mp.pointType;
+            ioa = normalize104Ioa(mp.pointType, mp.ioa);
+        } else if (mp.pointType == PointType::YK || mp.pointType == PointType::YT) {
+            // 遥控/遥调点作为“位置反馈遥信”参与联动；仅收录已带 104 段地址的点
+            // （重导入后 master_point.ioa 已含遥控段起始位置，如 0x6005），
+            // 旧工程仍为段内序号时跳过，避免与遥信段同号互相覆盖
+            ioa = normalize104Ioa(mp.pointType, mp.ioa);
+            if (ioa < 0x6000)
+                continue;
+            r.type = PointType::YX;
+        } else {
+            continue;
+        }
         if (ioa <= 0)
             continue;
         pts.insert(ioa, r);
-        if (mp.pointType == PointType::YX) ++yxCnt; else ++ycCnt;
+        if (mp.pointType == PointType::YX) ++yxCnt;
+        else if (mp.pointType == PointType::YC) ++ycCnt;
+        else ++ykCnt;
     }
 
-    importPoints(pts, QString("已从当前工程导入 %1 个遥信、%2 个遥测")
-                      .arg(yxCnt).arg(ycCnt));
+    importPoints(pts, QString("已从当前工程导入 %1 个遥信、%2 个遥测、%3 个遥控反馈")
+                      .arg(yxCnt).arg(ycCnt).arg(ykCnt));
 }
 
 void Iec104ServerDialog::onAddPoint()
@@ -351,6 +379,34 @@ void Iec104ServerDialog::onCommandReceived(quint8 type, quint32 ioa, const QStri
     appendEvent(QString("收到命令：%1").arg(desc));
 }
 
+// 点值变化（收到主站上送 / 遥控/遥调执行联动）：同步本地点表并刷新表格行
+void Iec104ServerDialog::onPointUpdated(int ioa, int type, bool yxOn, float ycValue,
+                                        quint8 quality)
+{
+    PointRow row;
+    row.type = type;
+    row.yxOn = yxOn;
+    row.ycValue = ycValue;
+    row.quality = quality;
+    m_points.insert(ioa, row);
+
+    const QString value = row.type == PointType::YX
+        ? (row.yxOn ? QStringLiteral("合") : QStringLiteral("分"))
+        : QString::number(row.ycValue, 'f', 3);
+    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
+        QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
+        if (!ioaItem || ioaItem->text().toInt() != ioa)
+            continue;
+        ui->table_points->item(r, 1)->setText(pointTypeName(type));
+        ui->table_points->item(r, 2)->setText(value);
+        ui->table_points->item(r, 3)->setText(
+            quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
+        return;
+    }
+    // 点表里还没有该 IOA：整表刷新（新点也会进入总召应答）
+    refreshTable();
+}
+
 void Iec104ServerDialog::onClientCountChanged()
 {
     if (ui->lbl_client)
@@ -403,7 +459,7 @@ void Iec104ServerDialog::refreshTable()
             : QString::number(row.ycValue, 'f', 3);
         ui->table_points->setItem(r, 2, new QTableWidgetItem(value));
         ui->table_points->setItem(r, 3,
-            new QTableWidgetItem(row.quality & 0x20 ? QStringLiteral("BAD")
+            new QTableWidgetItem(row.quality & 0x80 ? QStringLiteral("BAD")
                                                     : QStringLiteral("GOOD")));
         ++r;
     }
