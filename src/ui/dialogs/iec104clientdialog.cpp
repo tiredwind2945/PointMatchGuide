@@ -184,6 +184,7 @@ void Iec104ClientDialog::onImport()
         ok = XlsxParser::parseAll(path, &yxList, &ycList, &ykList);
         if (ok) {
             QMap<int, ClientPoint> pts;
+            int ykCnt = 0;
             for (const XlsxPointEx &p : yxList) {
                 ClientPoint pt;
                 pt.type = PointType::YX;
@@ -202,8 +203,19 @@ void Iec104ClientDialog::onImport()
                 if (ioa > 0)
                     pts.insert(ioa, pt);
             }
-            summary = QString("已从Excel导入 %1 个遥信、%2 个遥测")
-                          .arg(yxList.size()).arg(ycList.size());
+            // 遥控点一并导入（供“遥控测试”参照）：IOA 取表头 104 通道起始位置 + 序号 - 1
+            for (const XlsxPointEx &p : ykList) {
+                ClientPoint pt;
+                pt.type = PointType::YK;
+                pt.name = p.signalName;
+                const int ioa = p.startIoa > 0 ? p.startIoa + p.id - 1 : p.id;
+                if (ioa > 0) {
+                    pts.insert(ioa, pt);
+                    ++ykCnt;
+                }
+            }
+            summary = QString("已从Excel导入 %1 个遥信、%2 个遥测、%3 个遥控")
+                          .arg(yxList.size()).arg(ycList.size()).arg(ykCnt);
             importPoints(pts, summary);
         }
     }
@@ -457,9 +469,11 @@ void Iec104ClientDialog::appendEvent(const QString &event)
 
 QString Iec104ClientDialog::valueText(const ClientPoint &pt) const
 {
-    return pt.type == PointType::YX
-        ? (pt.yxOn ? QStringLiteral("合") : QStringLiteral("分"))
-        : QString::number(pt.ycValue, 'f', 3);
+    if (pt.type == PointType::YX)
+        return pt.yxOn ? QStringLiteral("合") : QStringLiteral("分");
+    if (pt.type == PointType::YC)
+        return QString::number(pt.ycValue, 'f', 3);
+    return QStringLiteral("—");   // 遥控/遥调无值展示
 }
 
 void Iec104ClientDialog::refreshTable()
