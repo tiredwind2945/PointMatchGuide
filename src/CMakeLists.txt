@@ -151,6 +151,7 @@ set(SRC_FILES
     core/powerpointenginepro.cpp
     core/dbmanager.cpp
     core/projectmanager.cpp
+    core/projectmode.cpp
     core/ptmverifier.cpp
     core/pointmatchengine.cpp
     core/backendverifier.cpp
@@ -161,6 +162,7 @@ set(SRC_FILES
     ui/dialogs/usermanagerdialog.cpp
     ui/dialogs/projectmanagerdialog.cpp
     ui/dialogs/projecteditdialog.cpp
+    ui/dialogs/projectmodedialog.cpp
     ui/dialogs/mappingmanagerdialog.cpp
     ui/dialogs/protocol61850dialog.cpp
     ui/dialogs/pointmatchconfigdialog.cpp
@@ -265,6 +267,7 @@ set(UI_FILES
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.ui
     ui/dialogs/projecteditdialog.ui
+    ui/dialogs/projectmodedialog.ui
     ui/dialogs/mappingmanagerdialog.ui
     ui/dialogs/importscddialog.ui
     ui/dialogs/logindialog.ui

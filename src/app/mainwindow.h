@@ -47,6 +47,9 @@ public:
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
 
+    /// 当前对点模式标识（ProjectMode::kStation / kMasterSim / kFormal）
+    QString projectMode() const { return m_projectMode; }
+
     // ====================================================================
     //  供控制器访问的工程上下文
     // ====================================================================
@@ -76,6 +79,8 @@ private:
     void closeCurrentProject();
     void refreshRecentProjectsMenu();
     QButtonGroup *setupChannelGroup(const QString &radioPrefix, int *currentIndex);
+    /// 按当前对点模式应用界面显隐（模拟主站对点隐藏后台验证页与后台 C 网通道）
+    void applyProjectMode();
 
 private slots:
     void slot_openUserManager();
@@ -89,6 +94,7 @@ private:
     // ---- 工程状态 ----
     QString m_currentProjectDir;
     int m_currentProjectId = 0;
+    QString m_projectMode;   ///< 当前工程对点模式（ProjectMode 常量）
 
     // ---- 导入的文件路径 ----
     QString m_selected_SCDFile;

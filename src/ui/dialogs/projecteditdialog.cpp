@@ -1,5 +1,6 @@
 #include "projecteditdialog.h"
 #include "scdparser.h"
+#include "projectmode.h"
 
 #include <QFileDialog>
 #include <QFileInfo>
@@ -7,6 +8,7 @@
 #include <QSettings>
 #include <QDir>
 #include <QSet>
+#include <QComboBox>
 
 static QString detectVoltageLevelFromFileName(const QString &filePath)
 {
@@ -33,6 +35,18 @@ ProjectEditDialog::ProjectEditDialog(QWidget *parent)
     connect(ui->btnOk, &QPushButton::clicked, this, &ProjectEditDialog::onAccept);
     connect(ui->btnCancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(ui->btnBrowseSCD, &QPushButton::clicked, this, &ProjectEditDialog::onBrowseSCD);
+
+    // 对点模式下拉绑定模式标识，并随选择更新说明 tooltip
+    ui->cmbMode->setItemData(0, QString::fromLatin1(ProjectMode::kStation));
+    ui->cmbMode->setItemData(1, QString::fromLatin1(ProjectMode::kMasterSim));
+    ui->cmbMode->setItemData(2, QString::fromLatin1(ProjectMode::kFormal));
+    connect(ui->cmbMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) {
+                ui->cmbMode->setToolTip(
+                    ProjectMode::description(ui->cmbMode->currentData().toString()));
+            });
+    ui->cmbMode->setToolTip(
+        ProjectMode::description(ui->cmbMode->currentData().toString()));
 }
 
 void ProjectEditDialog::onBrowseSCD()
@@ -94,6 +108,7 @@ QString ProjectEditDialog::projectName() const { return ui->editName->text().tri
 QString ProjectEditDialog::stationName() const { return ui->editStation->text().trimmed(); }
 QString ProjectEditDialog::voltageLevel() const { return ui->cmbVoltage->currentText().trimmed(); }
 QString ProjectEditDialog::description() const { return ui->editDesc->toPlainText().trimmed(); }
+QString ProjectEditDialog::mode() const { return ui->cmbMode->currentData().toString(); }
 
 void ProjectEditDialog::onAccept()
 {

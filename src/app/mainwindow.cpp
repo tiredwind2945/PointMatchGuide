@@ -29,6 +29,8 @@
 #include "scdworker.h"
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
+#include "projectmodedialog.h"
+#include "projectmode.h"
 #include "simu104senddialog.h"
 #include "protocol61850dialog.h"
 #include "models/simu104filterproxy.h"
@@ -387,6 +389,24 @@ void MainWindow::slot_openProjectManager()
     }
 }
 
+void MainWindow::applyProjectMode()
+{
+    // 模式只驱动界面显隐：模拟主站对点（预验收）隐藏“后台验证”页与后台 C 网通道
+    const bool isMasterSim = (m_projectMode == QLatin1String(ProjectMode::kMasterSim));
+
+    // 页面4 数据模拟 tab 中的“后台验证”页
+    const int backendIdx = ui->tab_simu->indexOf(ui->tab_simu_backend);
+    if (backendIdx >= 0) {
+        ui->tab_simu->setTabVisible(backendIdx, !isMasterSim);
+        // 若当前正好停留在将隐藏的后台验证页，切回默认“主站模拟”
+        if (isMasterSim && ui->tab_simu->currentIndex() == backendIdx)
+            ui->tab_simu->setCurrentIndex(0);
+    }
+
+    // 页面3 通道建立中的后台 C 网通道
+    ui->grb_netconfig_backend->setVisible(!isMasterSim);
+}
+
 void MainWindow::closeCurrentProject()
 {
     if (m_currentProjectDir.isEmpty()) {
@@ -422,6 +442,10 @@ void MainWindow::closeCurrentProject()
 
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");
+
+    // 复位对点模式并恢复界面显隐（默认全功能）
+    m_projectMode = ProjectMode::defaultMode();
+    applyProjectMode();
 
     // 重置导入状态标签
     ui->lbl_isimport_scd->setText("未导入SCD文件");
@@ -492,14 +516,31 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     qCInfo(logProject, "打开工程：%s 名称=%s", qUtf8Printable(projectDir),
            qUtf8Printable(projName));
 
+    // 对点模式：已保存则恢复；未设置（旧工程）则提示一次，取消则本次按默认处理
+    QString mode = info.value("Info/mode").toString();
+    if (mode.isEmpty()) {
+        ProjectModeDialog modeDlg(this);
+        if (modeDlg.exec() == QDialog::Accepted) {
+            mode = modeDlg.mode();
+            info.setValue("Info/mode", mode);
+        } else {
+            mode = ProjectMode::defaultMode();
+        }
+    }
+    m_projectMode = mode;
+
     // 初始化 project ID
     m_currentProjectId = DBManager::instance().ensureProject(projName, stationName);
 
-    // 更新窗口标题
+    // 更新窗口标题（含对点模式徽标）
     QString title = "自动对点向导";
     if (!projName.isEmpty())
         title += " — " + projName;
+    title += QString(" 【%1】").arg(ProjectMode::displayName(mode));
     this->setWindowTitle(title);
+
+    // 按模式应用界面显隐
+    applyProjectMode();
 
     // 更新厂站名
     if (!stationName.isEmpty()) {

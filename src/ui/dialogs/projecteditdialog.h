@@ -15,6 +15,8 @@ public:
     QString voltageLevel() const;
     QString description() const;
     QString scdFilePath() const { return m_scdPath; }
+    /// 对点模式标识（ProjectMode::kStation / kMasterSim / kFormal）
+    QString mode() const;
 
 private slots:
     void onAccept();

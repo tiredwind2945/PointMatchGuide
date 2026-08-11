@@ -1,6 +1,7 @@
 #include "projectmanagerdialog.h"
 #include "ui_projectmanagerdialog.h"
 #include "projecteditdialog.h"
+#include "projectmode.h"
 #include "dbmanager.h"
 
 #include <cstdlib>
@@ -74,6 +75,7 @@ void ProjectManagerDialog::refreshProjectList()
         item.voltageLevel = info.value("Info/voltageLevel").toString();
         item.description  = info.value("Info/description").toString();
         item.createTime   = info.value("Info/createTime").toString();
+        item.mode         = info.value("Info/mode").toString();
 
         m_projects.append(item);
     }
@@ -94,6 +96,7 @@ void ProjectManagerDialog::refreshProjectList()
         ui->lbl_voltageval->setText("");
         ui->lbl_manufacturerval->setText("");
         ui->lbl_descval->setText("");
+        ui->lbl_modeval->setText("");
         ui->lbl_scdpathval->setText("");
         ui->lbl_rcdpathval->setText("");
         ui->lbl_excelpathval->setText("");
@@ -114,6 +117,8 @@ void ProjectManagerDialog::showProjectDetail(int index)
     ui->lbl_voltageval->setText(p.voltageLevel.isEmpty() ? "—" : p.voltageLevel);
     ui->lbl_descval->setText(p.description.isEmpty() ? "—" : p.description);
     ui->lbl_createtimeval->setText(p.createTime.isEmpty() ? "—" : p.createTime);
+    ui->lbl_modeval->setText(p.mode.isEmpty() ? "—"
+                                              : ProjectMode::displayName(p.mode));
 
     // 从 project.db 查询文件信息
     QString dbPath = p.path + "/project.db";
@@ -212,6 +217,7 @@ void ProjectManagerDialog::onNewProject()
     info.setValue("Info/stationName", dlg.stationName());
     info.setValue("Info/voltageLevel", dlg.voltageLevel());
     info.setValue("Info/description", dlg.description());
+    info.setValue("Info/mode", dlg.mode());
     info.setValue("Info/createTime", QDateTime::currentDateTime().toString(Qt::ISODate));
 
     // 创建空的 project.db（打开时自动建表）
