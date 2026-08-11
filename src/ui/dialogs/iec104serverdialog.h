@@ -23,8 +23,7 @@ public:
 private slots:
     void onStartClicked();
     void onStopClicked();
-    void onImportExcel();
-    void onImportRcd();
+    void onImport();
     void onImportProject();
     void onAddPoint();
     void onRowDoubleClicked(int row, int column);

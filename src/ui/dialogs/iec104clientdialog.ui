@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>820</width>
-    <height>580</height>
+    <width>1280</width>
+    <height>768</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -77,6 +77,12 @@
      </item>
      <item>
       <widget class="QLineEdit" name="le_ip">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
        <property name="text">
         <string>127.0.0.1</string>
        </property>
@@ -154,6 +160,19 @@
       </widget>
      </item>
      <item>
+      <spacer name="horizontalSpacer_6">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>40</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
       <widget class="QLabel" name="label_yk">
        <property name="text">
         <string>遥控测试 IOA：</string>
@@ -208,20 +227,13 @@
    </item>
    <item>
     <layout class="QHBoxLayout" name="hl_import">
-     <item>
-      <widget class="QPushButton" name="btn_import_excel">
-       <property name="text">
-        <string>导入Excel点表</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_import_rcd">
-       <property name="text">
-        <string>导入RCD点表</string>
-       </property>
-      </widget>
-     </item>
+      <item>
+       <widget class="QPushButton" name="btn_import">
+        <property name="text">
+         <string>导入点表</string>
+        </property>
+       </widget>
+      </item>
      <item>
       <widget class="QLabel" name="lbl_import_hint">
        <property name="styleSheet">

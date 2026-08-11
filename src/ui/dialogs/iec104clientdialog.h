@@ -26,8 +26,7 @@ private slots:
     void onGI();
     void onTimeSync();
     void onRemoteTest();
-    void onImportExcel();
-    void onImportRcd();
+    void onImport();
     void onSendYx();
     void onSendYc();
     void onRemovePoint();

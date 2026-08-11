@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>780</width>
-    <height>560</height>
+    <width>1024</width>
+    <height>768</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -170,27 +170,20 @@
    </item>
    <item>
     <layout class="QHBoxLayout" name="hl_import">
-     <item>
-      <widget class="QPushButton" name="btn_import_excel">
-       <property name="text">
-        <string>导入Excel点表</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_import_project">
-       <property name="text">
-        <string>从当前工程导入</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_import_rcd">
-       <property name="text">
-        <string>导入RCD点表</string>
-       </property>
-      </widget>
-     </item>
+      <item>
+       <widget class="QPushButton" name="btn_import">
+        <property name="text">
+         <string>导入点表</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="btn_import_project">
+        <property name="text">
+         <string>从当前工程导入</string>
+        </property>
+       </widget>
+      </item>
      <item>
       <widget class="QLabel" name="lbl_import_hint">
        <property name="styleSheet">
@@ -272,14 +265,14 @@
      </item>
      <item>
       <widget class="QDoubleSpinBox" name="sp_yc">
+       <property name="decimals">
+        <number>3</number>
+       </property>
        <property name="minimum">
         <double>-1000000.000000000000000</double>
        </property>
        <property name="maximum">
         <double>1000000.000000000000000</double>
-       </property>
-       <property name="decimals">
-        <number>3</number>
        </property>
       </widget>
      </item>

@@ -41,10 +41,8 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
 
     connect(ui->btn_start, &QPushButton::clicked, this, &Iec104ServerDialog::onStartClicked);
     connect(ui->btn_stop, &QPushButton::clicked, this, &Iec104ServerDialog::onStopClicked);
-    connect(ui->btn_import_excel, &QPushButton::clicked,
-            this, &Iec104ServerDialog::onImportExcel);
-    connect(ui->btn_import_rcd, &QPushButton::clicked,
-            this, &Iec104ServerDialog::onImportRcd);
+    connect(ui->btn_import, &QPushButton::clicked,
+            this, &Iec104ServerDialog::onImport);
     connect(ui->btn_import_project, &QPushButton::clicked,
             this, &Iec104ServerDialog::onImportProject);
     connect(ui->btn_close, &QPushButton::clicked, this, &QDialog::accept);
@@ -86,88 +84,80 @@ void Iec104ServerDialog::onStopClicked()
     m_server.stop();
 }
 
-void Iec104ServerDialog::onImportExcel()
+void Iec104ServerDialog::onImport()
 {
     const QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-    const QString path = QFileDialog::getOpenFileName(this, "选择主站点表",
-                                                      lastDir, "Excel点表(*.xlsx)");
+    const QString path = QFileDialog::getOpenFileName(this, "选择点表",
+                                                      lastDir,
+                                                      "点表文件(*.rcd *.xlsx)");
     if (path.isEmpty())
         return;
 
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    QList<XlsxPointEx> yxList, ycList, ykList;
-    const bool ok = XlsxParser::parseAll(path, &yxList, &ycList, &ykList);
-    QApplication::restoreOverrideCursor();
-    if (!ok) {
-        QMessageBox::warning(this, "导入点表", "点表解析失败，请检查文件是否为受支持的格式。");
-        return;
-    }
-    QSettings().setValue("LastOpenDir", QFileInfo(path).absolutePath());
-
-    // 遥信初始值=分，遥测初始值=0；IOA 按工程约定归一化（与主站模拟一致）
-    QMap<int, PointRow> pts;
-    for (const XlsxPointEx &p : yxList) {
-        PointRow r;
-        r.type = PointType::YX;
-        r.yxOn = false;
-        const int ioa = normalize104Ioa(PointType::YX, p.id);
-        if (ioa > 0)
-            pts.insert(ioa, r);
-    }
-    for (const XlsxPointEx &p : ycList) {
-        PointRow r;
-        r.type = PointType::YC;
-        r.ycValue = 0.0f;
-        const int ioa = normalize104Ioa(PointType::YC, p.id);
-        if (ioa > 0)
-            pts.insert(ioa, r);
-    }
-
-    importPoints(pts, QString("已从Excel导入 %1 个遥信、%2 个遥测")
-                      .arg(yxList.size()).arg(ycList.size()));
-}
-
-void Iec104ServerDialog::onImportRcd()
-{
-    const QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-    const QString path = QFileDialog::getOpenFileName(this, "选择RCD点表",
-                                                      lastDir, "RCD点表(*.rcd)");
-    if (path.isEmpty())
-        return;
+    const QString ext = QFileInfo(path).suffix().toLower();
 
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    RcdParser parser;
-    const bool ok = parser.parse(path);
+    bool ok = false;
+    QString summary;
+    if (ext == "rcd") {
+        RcdParser parser;
+        ok = parser.parse(path);
+        if (ok) {
+            // 遥信初始值=分，遥测初始值=0；点号按工程 104 约定归一化（遥测段 0x4000）
+            QMap<int, PointRow> pts;
+            const QVector<YXInfo> yxList = parser.yxList();
+            const QVector<YCInfo> ycList = parser.ycList();
+            for (const YXInfo &p : yxList) {
+                PointRow r;
+                r.type = PointType::YX;
+                r.yxOn = false;
+                const int ioa = normalize104Ioa(PointType::YX, p.yxNo);
+                if (ioa > 0)
+                    pts.insert(ioa, r);
+            }
+            for (const YCInfo &p : ycList) {
+                PointRow r;
+                r.type = PointType::YC;
+                r.ycValue = 0.0f;
+                const int ioa = normalize104Ioa(PointType::YC, p.ycNo);
+                if (ioa > 0)
+                    pts.insert(ioa, r);
+            }
+            summary = QString("已从RCD导入 %1 个遥信、%2 个遥测")
+                          .arg(yxList.size()).arg(ycList.size());
+            importPoints(pts, summary);
+        }
+    } else if (ext == "xlsx") {
+        QList<XlsxPointEx> yxList, ycList, ykList;
+        ok = XlsxParser::parseAll(path, &yxList, &ycList, &ykList);
+        if (ok) {
+            // 遥信初始值=分，遥测初始值=0；IOA 按工程约定归一化（与主站模拟一致）
+            QMap<int, PointRow> pts;
+            for (const XlsxPointEx &p : yxList) {
+                PointRow r;
+                r.type = PointType::YX;
+                r.yxOn = false;
+                const int ioa = normalize104Ioa(PointType::YX, p.id);
+                if (ioa > 0)
+                    pts.insert(ioa, r);
+            }
+            for (const XlsxPointEx &p : ycList) {
+                PointRow r;
+                r.type = PointType::YC;
+                r.ycValue = 0.0f;
+                const int ioa = normalize104Ioa(PointType::YC, p.id);
+                if (ioa > 0)
+                    pts.insert(ioa, r);
+            }
+            summary = QString("已从Excel导入 %1 个遥信、%2 个遥测")
+                          .arg(yxList.size()).arg(ycList.size());
+            importPoints(pts, summary);
+        }
+    }
     QApplication::restoreOverrideCursor();
-    if (!ok) {
-        QMessageBox::warning(this, "导入点表", "RCD 文件解析失败，请检查文件格式。");
-        return;
-    }
+
+    if (!ok)
+        QMessageBox::warning(this, "导入点表", "点表解析失败，请检查文件格式。");
     QSettings().setValue("LastOpenDir", QFileInfo(path).absolutePath());
-
-    // 遥信初始值=分，遥测初始值=0；点号按工程 104 约定归一化（遥测段 0x4000）
-    QMap<int, PointRow> pts;
-    const QVector<YXInfo> yxList = parser.yxList();
-    const QVector<YCInfo> ycList = parser.ycList();
-    for (const YXInfo &p : yxList) {
-        PointRow r;
-        r.type = PointType::YX;
-        r.yxOn = false;
-        const int ioa = normalize104Ioa(PointType::YX, p.yxNo);
-        if (ioa > 0)
-            pts.insert(ioa, r);
-    }
-    for (const YCInfo &p : ycList) {
-        PointRow r;
-        r.type = PointType::YC;
-        r.ycValue = 0.0f;
-        const int ioa = normalize104Ioa(PointType::YC, p.ycNo);
-        if (ioa > 0)
-            pts.insert(ioa, r);
-    }
-
-    importPoints(pts, QString("已从RCD导入 %1 个遥信、%2 个遥测")
-                      .arg(yxList.size()).arg(ycList.size()));
 }
 
 void Iec104ServerDialog::onImportProject()

@@ -22,9 +22,9 @@ UserManagerDialog::UserManagerDialog(QWidget *parent)
     ui->table->verticalHeader()->setVisible(false);
     ui->table->setAlternatingRowColors(true);
 
-    connect(ui->btnAdd, &QPushButton::clicked, this, &UserManagerDialog::onAddUser);
-    connect(ui->btnDelete, &QPushButton::clicked, this, &UserManagerDialog::onDeleteUser);
-    connect(ui->btnClose, &QPushButton::clicked, this, &QDialog::accept);
+    connect(ui->addUserBtn, &QPushButton::clicked, this, &UserManagerDialog::onAddUser);
+    connect(ui->deleteUserBtn, &QPushButton::clicked, this, &UserManagerDialog::onDeleteUser);
+    connect(ui->cancelBtn, &QPushButton::clicked, this, &QDialog::accept);
 
     refreshTable();
 }
