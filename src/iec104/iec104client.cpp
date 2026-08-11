@@ -397,6 +397,11 @@ void Iec104Client::completeCommand(bool ok, const QString &desc)
     m_cmdTimer.stop();
     m_cmdBusy = false;
     const CmdStep done = m_cmdCurrent;
+    // 记录最近完成的命令，供识别重复/迟到确认
+    m_lastDoneType = done.type;
+    m_lastDoneIoa  = done.ioa;
+    m_lastDoneOk   = ok;
+    m_lastDoneTime = QDateTime::currentDateTime();
     emit commandFinished(done.type, done.ioa, ok, desc, done.silent);
     emit eventOccurred(QString("%1 IOA=%2").arg(desc).arg(done.ioa));
     if (ok)
@@ -412,6 +417,10 @@ void Iec104Client::onCommandTimeout()
     m_cmdTimer.stop();
     m_cmdBusy = false;
     m_cmdQueue.clear();
+    m_lastDoneType = done.type;
+    m_lastDoneIoa  = done.ioa;
+    m_lastDoneOk   = false;
+    m_lastDoneTime = QDateTime::currentDateTime();
     const QString desc = QString("命令确认超时（%1ms）").arg(m_cmdTimeoutMs);
     emit commandFinished(done.type, done.ioa, false, desc, done.silent);
     emit eventOccurred(QString("%1 IOA=%2").arg(desc).arg(done.ioa));
@@ -797,9 +806,28 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
                         : QString("遥控激活确认（否定）回读IOA=%1").arg(confirmIoa));
             completeCommand(ok, desc);
         } else {
-            // 非本地命令（或 IOA 不匹配）：仅记日志，不影响状态机
-            emit eventOccurred(QString("%1收到%2确认（无待确认命令或 IOA 不匹配，回读IOA=%3）")
-                .arg(isYt ? "遥调" : "遥控").arg(ok ? "肯定" : "否定").arg(confirmIoa));
+            // 非本地命令（或 IOA 不匹配）：不影响状态机。
+            // 先区分“重复/迟到确认”（模拟器/网关常重复回确认）：最近 10s 内同类型同 IOA
+            // 的命令已完成/超时，则按正常情况温和提示，不再误报“无待确认命令”。
+            const bool recentDone = m_lastDoneTime.isValid()
+                && m_lastDoneType == type
+                && (!hasConfirmIoa || m_lastDoneIoa == confirmIoa)
+                && m_lastDoneTime.secsTo(QDateTime::currentDateTime()) <= 10;
+            if (recentDone) {
+                emit eventOccurred(QString("%1收到重复/迟到确认（命令已%2，忽略）回读IOA=%3")
+                    .arg(isYt ? "遥调" : "遥控")
+                    .arg(m_lastDoneOk ? "完成" : "超时/结束")
+                    .arg(confirmIoa));
+            } else {
+                emit eventOccurred(QString("%1收到%2确认（无待确认命令或 IOA 不匹配："
+                                           "期望IOA=%3，回读IOA=%4，busy=%5）")
+                    .arg(isYt ? "遥调" : "遥控").arg(ok ? "肯定" : "否定")
+                    .arg(m_cmdBusy ? QString::number(m_cmdCurrent.ioa)
+                                   : QStringLiteral("-"))
+                    .arg(hasConfirmIoa ? QString::number(confirmIoa)
+                                       : QStringLiteral("-"))
+                    .arg(m_cmdBusy ? 1 : 0));
+            }
         }
     } else if (type == C_CS_NA_1 && cotBase == COT_ACT_CON) {
         emit eventOccurred("收到时钟同步确认");

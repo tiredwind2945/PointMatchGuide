@@ -189,4 +189,10 @@ private:
     bool m_cmdBusy = false;                         // 有命令正在等待确认
     QList<CmdStep> m_cmdQueue;                      // 排队中的命令步骤（对点引擎串联）
     CmdStep m_cmdCurrent;                           // 当前等待确认的命令
+
+    // 最近完成/超时的命令（用于识别重复或迟到确认，避免误报“无待确认命令”）
+    quint8 m_lastDoneType = 0;
+    quint32 m_lastDoneIoa = 0;
+    bool m_lastDoneOk = false;
+    QDateTime m_lastDoneTime;
 };
