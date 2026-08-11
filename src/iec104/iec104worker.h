@@ -39,7 +39,7 @@ public:
 
 public slots:
     /// 建立到主站的 TCP 连接并进入 threadless 轮询（阻塞连接，超时受 APCI T0 控制）
-    void startConnection(const QString &host, int port);
+    void startConnection(const QString &host, int port, const QString &localIp = QString());
     /// 主动断开（客户端 disconnect/reconnect 时调用）
     void stopConnection();
     /// 发送一条完整 ASDU 字节（TI+VSQ+COT(2)+CA(2)+信息体），由库负责 APCI 封帧

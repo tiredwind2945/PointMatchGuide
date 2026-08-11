@@ -22,6 +22,10 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
 {
     ui->setupUi(this);
 
+    // 允许最小化/最大化窗口
+    setWindowFlag(Qt::WindowMinimizeButtonHint, true);
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+
     ui->table_points->setColumnCount(4);
     ui->table_points->setHorizontalHeaderLabels(
         {QStringLiteral("IOA"), QStringLiteral("类型"),
@@ -54,6 +58,11 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
             this, &Iec104ServerDialog::onRowDoubleClicked);
     connect(ui->cmb_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &Iec104ServerDialog::onTypeChanged);
+    // 筛选/搜索联动点表显示
+    connect(ui->cmb_filter, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { applyFilter(); });
+    connect(ui->le_search, &QLineEdit::textChanged,
+            this, [this](const QString &) { applyFilter(); });
 
     connect(&m_server, &Iec104Server::stateChanged,
             this, &Iec104ServerDialog::onServerStateChanged);
@@ -68,6 +77,7 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
 
     onServerStateChanged(false);
     refreshTable();
+    updateStartEnabled();
 }
 
 Iec104ServerDialog::~Iec104ServerDialog() = default;
@@ -208,6 +218,7 @@ void Iec104ServerDialog::onAddPoint()
     applyPointToServer(ioa, row, false);
 
     refreshTable();
+    updateStartEnabled();
     appendEvent(QString("添加/更新点 IOA=%1（%2）")
                     .arg(ioa).arg(pointTypeName(row.type)));
 }
@@ -275,6 +286,7 @@ void Iec104ServerDialog::onRemovePoint()
     m_points.remove(ioa);
     m_server.removePoint(ioa);
     refreshTable();
+    updateStartEnabled();
     appendEvent(QString("删除点 IOA=%1").arg(ioa));
 }
 
@@ -286,6 +298,30 @@ void Iec104ServerDialog::onTypeChanged(int index)
     ui->rdo_yx_off->setEnabled(!isYc);
 }
 
+void Iec104ServerDialog::applyFilter()
+{
+    // 按“类型”下拉 + 搜索关键字（IOA/类型/值）隐藏不匹配行
+    const QString typeText = ui->cmb_filter->currentText();
+    const QString search = ui->le_search->text().trimmed();
+    const bool typeFilter = (typeText != QStringLiteral("全部"));
+    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
+        bool visible = true;
+        if (typeFilter) {
+            const QString cellType = ui->table_points->item(r, 1)->text();
+            visible = (cellType == typeText);
+        }
+        if (visible && !search.isEmpty()) {
+            const QString ioaText = ui->table_points->item(r, 0)->text();
+            const QString typeCell = ui->table_points->item(r, 1)->text();
+            const QString valueCell = ui->table_points->item(r, 2)->text();
+            visible = ioaText.contains(search, Qt::CaseInsensitive)
+                   || typeCell.contains(search, Qt::CaseInsensitive)
+                   || valueCell.contains(search, Qt::CaseInsensitive);
+        }
+        ui->table_points->setRowHidden(r, !visible);
+    }
+}
+
 void Iec104ServerDialog::onServerStateChanged(bool running)
 {
     if (ui->lbl_status) {
@@ -294,7 +330,7 @@ void Iec104ServerDialog::onServerStateChanged(bool running)
             ? "color: green; font-weight: bold;"
             : "color: red; font-weight: bold;");
     }
-    ui->btn_start->setEnabled(!running);
+    updateStartEnabled();
     ui->btn_stop->setEnabled(running);
     ui->le_ip->setEnabled(!running);
     ui->sp_port->setEnabled(!running);
@@ -371,6 +407,13 @@ void Iec104ServerDialog::refreshTable()
                                                     : QStringLiteral("GOOD")));
         ++r;
     }
+    applyFilter();
+}
+
+void Iec104ServerDialog::updateStartEnabled()
+{
+    // 无点表时不允许启动（总召/自发上送无数据源）
+    ui->btn_start->setEnabled(!m_server.isRunning() && !m_points.isEmpty());
 }
 
 void Iec104ServerDialog::applyPointToServer(int ioa, const PointRow &row, bool spontaneous)
@@ -393,6 +436,7 @@ void Iec104ServerDialog::importPoints(const QMap<int, PointRow> &newPoints,
                                it.value().ycValue, it.value().quality, false);
     }
     refreshTable();
+    updateStartEnabled();
     appendEvent(summary);
     QMessageBox::information(this, "导入点表", summary);
 }

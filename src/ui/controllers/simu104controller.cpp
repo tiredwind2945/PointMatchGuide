@@ -97,7 +97,9 @@ void Simu104Controller::init()
     ui->cmb_simu104_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
     ui->cmb_simu104_ied->addItem("全部");
 
-    connect(ui->le_simu104_search, &QLineEdit::textChanged,
+    // 搜索框按回车或点"查询"才生效（类型/IED 下拉仍即时过滤），
+    // 避免"查询"按钮与输入框逐字过滤完全等效
+    connect(ui->le_simu104_search, &QLineEdit::returnPressed,
             this, &Simu104Controller::onFilterChanged);
     connect(ui->cmb_simu104_type, &QComboBox::currentTextChanged,
             this, &Simu104Controller::onFilterChanged);
@@ -191,6 +193,7 @@ void Simu104Controller::reloadFromDB()
     reloadComboItems(ui->cmb_simu104_ied, m_model->uniqueIEDNames());
     reloadControlPointCombos();
     onFilterChanged();
+    checkAsduConsistency();
 }
 
 // 用点表中的遥控/遥调点填充 IOA 下拉框（显示 "IOA - 名称"，data=IOA）
@@ -287,7 +290,11 @@ void Simu104Controller::onConnect()
     // 连接前预加载点表，避免总召数据找不到对应行而被丢弃
     if (projectId > 0 && m_model)
         m_model->loadFromDB(projectId);
+    // 点表公共地址与通道公共地址一致性校验（不一致时提示，避免数据静默丢失）
+    checkAsduConsistency();
 
+    // 绑定通道配置的本机 IP（多网卡/A网隔离环境必须指定源地址）
+    m_client->setLocalAddress(cfg.ip);
     m_client->connectTo(cfg.remoteIp, cfg.remotePort);
 }
 
@@ -347,15 +354,19 @@ void Simu104Controller::sendControl(bool preset, bool yt)
         QMessageBox::information(m_window, kind, "请先建立104连接");
         return;
     }
-    // 从下拉框取 IOA：选中项用其 data；也可直接手输自定义 IOA
+    // 从下拉框取 IOA：选中项且文本未改动时用其 data；
+    // 手动改动过文本框（先选后改/直接手输）一律以输入框文本为准，
+    // 避免旧选中项的 IOA 静默覆盖手输值导致误发到错误对象
     QComboBox *ioaCmb = yt ? ui->cmb_simu104_yt_ioa : ui->cmb_simu104_yk_ioa;
-    bool ok = false;
-    int ioa = 0;
-    const QVariant data = ioaCmb->currentData();
-    if (data.isValid() && data.canConvert<int>())
-        ioa = data.toInt();
-    if (ioa <= 0)
-        ioa = ioaCmb->currentText().trimmed().toInt(&ok);
+    const QString text = ioaCmb->currentText().trimmed();
+    const int selIdx = ioaCmb->currentIndex();
+    const bool fromCombo = selIdx >= 0
+        && ioaCmb->itemText(selIdx) == text
+        && ioaCmb->itemData(selIdx).canConvert<int>();
+    bool ok = fromCombo;
+    int ioa = fromCombo ? ioaCmb->itemData(selIdx).toInt() : 0;
+    if (!fromCombo)
+        ioa = text.toInt(&ok);
     if (!ok || ioa <= 0) {
         QMessageBox::warning(m_window, kind,
             QString("请选择%1点，或直接输入 IOA（1-16777215）").arg(kind));
@@ -369,20 +380,9 @@ void Simu104Controller::sendControl(bool preset, bool yt)
     const int mappingIoa = ioa;
     if (offsetChk && offsetChk->isChecked()) {
         // 双重偏移防护：点表下拉中的 IOA 可能已含 0x6000 段偏移，手输值也可能已含偏移，
-        // 再叠加会发出错误地址，发送前需用户确认
-        if (ioa >= 0x6000 || (data.isValid() && data.canConvert<int>())) {
-            const auto ans = QMessageBox::warning(m_window, kind,
-                QString("已勾选南瑞段偏移(+0x6000)，当前 IOA=%1%2。\n"
-                        "若该值已含 0x6000 段偏移，将发送错误地址 0x%3。\n"
-                        "确认继续？")
-                    .arg(ioa)
-                    .arg(data.isValid() && data.canConvert<int>()
-                             ? QString("（来自点表选择）") : QString("（手动输入）"))
-                    .arg(ioa + 0x6000, 0, 16),
-                QMessageBox::Ok | QMessageBox::Cancel);
-            if (ans != QMessageBox::Ok)
-                return;
-        }
+        // 再叠加会发出错误地址，发送前需用户确认（撤销路径共用同一确认）
+        if (!confirmOffsetIfNeeded(ioa, fromCombo, kind))
+            return;
         ioa += 0x6000;
     }
     if (ioa <= 0 || ioa > 16777215) {
@@ -456,9 +456,11 @@ void Simu104Controller::sendControl(bool preset, bool yt)
                 .arg(kind, op).arg(ioa).arg(sentDesc),
             QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
         if (ans == QMessageBox::Yes)
-            writeManualResultToDb(mappingIoa, "PASS", sentDesc);
+            writeManualResultToDb(mappingIoa, "PASS", sentDesc,
+                                  yt ? PointType::YT : PointType::YK);
         else if (ans == QMessageBox::No)
-            writeManualResultToDb(mappingIoa, "FAIL", sentDesc);
+            writeManualResultToDb(mappingIoa, "FAIL", sentDesc,
+                                  yt ? PointType::YT : PointType::YK);
     }
 }
 
@@ -546,24 +548,31 @@ void Simu104Controller::sendCancel(bool yt)
         QMessageBox::information(m_window, kind, "请先建立104连接");
         return;
     }
-    // 从下拉框取 IOA（与 sendControl 一致）：选中项用其 data；也可直接手输
+    // 从下拉框取 IOA（与 sendControl 一致）：文本未改动时用选中项 data；
+    // 手动改动过文本框则以输入框为准，避免旧选中项覆盖手输值
     QComboBox *ioaCmb = yt ? ui->cmb_simu104_yt_ioa : ui->cmb_simu104_yk_ioa;
-    bool ok = false;
-    int ioa = 0;
-    const QVariant data = ioaCmb->currentData();
-    if (data.isValid() && data.canConvert<int>())
-        ioa = data.toInt();
-    if (ioa <= 0)
-        ioa = ioaCmb->currentText().trimmed().toInt(&ok);
+    const QString text = ioaCmb->currentText().trimmed();
+    const int selIdx = ioaCmb->currentIndex();
+    const bool fromCombo = selIdx >= 0
+        && ioaCmb->itemText(selIdx) == text
+        && ioaCmb->itemData(selIdx).canConvert<int>();
+    bool ok = fromCombo;
+    int ioa = fromCombo ? ioaCmb->itemData(selIdx).toInt() : 0;
+    if (!fromCombo)
+        ioa = text.toInt(&ok);
     if (!ok || ioa <= 0) {
         QMessageBox::warning(m_window, kind,
             QString("请选择%1点，或直接输入 IOA（1-16777215）").arg(kind));
         return;
     }
-    // 与发送路径一致：勾选南瑞偏移时按段内点号叠加，保证撤销 IOA 与在途命令一致
+    // 与发送路径一致：勾选南瑞偏移时按段内点号叠加（含双重偏移确认），
+    // 保证撤销 IOA 与在途命令一致
     const QCheckBox *offsetChk = yt ? ui->chk_simu104_yt_offset : ui->chk_simu104_yk_offset;
-    if (offsetChk && offsetChk->isChecked())
+    if (offsetChk && offsetChk->isChecked()) {
+        if (!confirmOffsetIfNeeded(ioa, fromCombo, kind))
+            return;
         ioa += 0x6000;
+    }
 
     const quint8 type = yt ? C_SE_NC_1 : C_SC_NA_1;
     const bool sent = m_client->sendRemoteCancel(static_cast<quint32>(ioa), type);
@@ -658,7 +667,7 @@ void Simu104Controller::confirmRow(int sourceRow, bool pass)
 {
     const auto &pt = m_model->pointAt(sourceRow);
     m_model->setManualResult(sourceRow, pass ? "已完成" : "未完成");
-    writeManualResultToDb(pt.ioa, pass ? "PASS" : "FAIL", pt.currentValue);
+    writeManualResultToDb(pt.ioa, pass ? "PASS" : "FAIL", pt.currentValue, pt.pointType);
     appendEvent(QString("人工确认 IOA=%1 %2").arg(pt.ioa).arg(pass ? "已完成" : "未完成"));
 }
 
@@ -672,17 +681,17 @@ void Simu104Controller::clearManualResult(int sourceRow)
     if (projectId > 0) {
         const auto mappings = DBManager::instance().loadPointMappings(projectId);
         for (const auto &m : mappings) {
-            if (m.masterIoa == pt.ioa && m.id > 0) {
+            // 按 (类型, IOA) 匹配并更新全部同号映射，避免跨类型同号时误清/漏清
+            if (m.masterIoa == pt.ioa && m.masterPointType == pt.pointType && m.id > 0)
                 DBManager::instance().updateMappingCheckStatus(m.id, "UNTESTED");
-                break;
-            }
         }
     }
     appendEvent(QString("清除人工确认 IOA=%1").arg(pt.ioa));
 }
 
 // 按 IOA 查找映射并写回测试结果（check_status / 接收值 / 测试时间），供验收报告使用
-void Simu104Controller::writeManualResultToDb(int ioa, const QString &status, const QString &recv)
+void Simu104Controller::writeManualResultToDb(int ioa, const QString &status,
+                                              const QString &recv, int pointType)
 {
     const int projectId = DBManager::instance().isProjectOpen()
                           ? DBManager::instance().currentProjectId() : 0;
@@ -691,12 +700,83 @@ void Simu104Controller::writeManualResultToDb(int ioa, const QString &status, co
 
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
     for (const auto &m : mappings) {
-        if (m.masterIoa == ioa && m.id > 0) {
+        // 按 (类型, IOA) 匹配；同一 IOA 在遥控/遥调段与遥信段可能同号，
+        // 只按 IOA 回写会把结果写到错误类型甚至丢结果
+        if (m.masterIoa == ioa && m.masterPointType == pointType && m.id > 0) {
             // 人工确认无"发送值"，仅记录接收值与测试时间
             DBManager::instance().updateMappingTestResult(m.id, status, QString(), recv, 0.0);
-            return;
         }
     }
+}
+
+// 点表公共地址与通道公共地址一致性校验：
+// 本模块按通道公共地址收发，点表中其它公共地址的点将无法收到/显示数据。
+// 发现不一致时记录事件并弹窗提示（同一工程/通道/点表组合只提示一次）。
+void Simu104Controller::checkAsduConsistency()
+{
+    if (!m_model || !ui)
+        return;
+    const int projectId = DBManager::instance().isProjectOpen()
+                          ? DBManager::instance().currentProjectId() : 0;
+    if (projectId <= 0)
+        return;
+
+    const auto asdus = m_model->distinctAsdu();
+    if (asdus.isEmpty())
+        return;
+
+    const Channel104Config cfg =
+        DBManager::instance().loadChannel104Config(projectId, m_channelIndex + 1);
+    const int chAsdu = cfg.asdu > 0 ? cfg.asdu : 1;
+
+    int badPoints = 0;
+    QStringList badAsdus;
+    for (int a : asdus) {
+        if (a != chAsdu) {
+            badAsdus << QString::number(a);
+            for (int i = 0; i < m_model->pointCount(); ++i)
+                if (m_model->pointAt(i).asdu == a)
+                    ++badPoints;
+        }
+    }
+    if (badAsdus.isEmpty())
+        return;
+
+    QStringList allAsdus;
+    for (int a : asdus)
+        allAsdus << QString::number(a);
+    const QString key = QString("%1|%2|%3").arg(projectId).arg(chAsdu)
+                        .arg(allAsdus.join(QLatin1Char(',')));
+    if (key == m_asduWarnKey)
+        return;
+    m_asduWarnKey = key;
+
+    appendEvent(QString("公共地址不一致：通道 ASDU=%1，点表含 %2（%3 个点不匹配）")
+                    .arg(chAsdu).arg(badAsdus.join(QLatin1Char('、'))).arg(badPoints));
+    QMessageBox::warning(m_window, "104公共地址",
+        QString("主站点表包含 %1 种公共地址：%2。\n"
+                "当前 104 通道公共地址为 %3，本模块按通道地址收发。\n"
+                "公共地址为 %4 的 %5 个点将无法收到/显示数据，请核对通道配置与点表。")
+            .arg(asdus.size()).arg(allAsdus.join(QLatin1Char('、')))
+            .arg(chAsdu).arg(badAsdus.join(QLatin1Char('、'))).arg(badPoints));
+}
+
+// 南瑞段偏移双重偏移确认：勾选 +0x6000 时，若 IOA 来自点表选择或已 ≥0x6000，
+// 提示可能已含段偏移，避免叠加后发出错误地址
+bool Simu104Controller::confirmOffsetIfNeeded(int ioa, bool fromCombo,
+                                              const QString &kind) const
+{
+    if (ioa < 0x6000 && !fromCombo)
+        return true;
+    const auto ans = QMessageBox::warning(m_window, kind,
+        QString("已勾选南瑞段偏移(+0x6000)，当前 IOA=%1%2。\n"
+                "若该值已含 0x6000 段偏移，将发送错误地址 0x%3。\n"
+                "确认继续？")
+            .arg(ioa)
+            .arg(fromCombo ? QString("（来自点表选择）") : QString("（手动输入）"))
+            .arg(ioa + 0x6000, 0, 16),
+        QMessageBox::Ok | QMessageBox::Cancel);
+    return ans == QMessageBox::Ok;
 }
 
 // 遥控二次认证：弹登录框校验用户名密码；60 秒内已认证过则不重复询问

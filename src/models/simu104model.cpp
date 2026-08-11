@@ -8,6 +8,28 @@ const QStringList Simu104Model::s_headers =
                   << "类型" << "当前值" << "品质" << "更新时间"
                   << "动作时间" << "复归时间" << "人工确认";
 
+// (类型, IOA) → 复合键：避免不同点类型共用同一 IOA 序号时索引互相覆盖
+// （遥信从 1 起、遥控段也常从 1 起，跨类型同号在实际点表中是可能出现的）
+static quint64 ioaKey(int ioa, int pointType)
+{
+    return (static_cast<quint64>(static_cast<quint32>(pointType)) << 32)
+         | static_cast<quint32>(ioa);
+}
+
+// QDS 品质字节 → 显示文本（IEC 60870-5-101 QDS）：
+//   bit7 IV 无效 → BAD；其余非 GOOD 位（OV/BL/SB/NT）单独列出，便于识别溢出/封锁等状态
+static QString qualityText(quint8 q)
+{
+    if (q & 0x80)
+        return QStringLiteral("BAD");          // IV：值无效
+    QStringList flags;
+    if (q & 0x40) flags << QStringLiteral("OV");  // 溢出
+    if (q & 0x10) flags << QStringLiteral("BL");  // 封锁
+    if (q & 0x08) flags << QStringLiteral("SB");  // 取代
+    if (q & 0x04) flags << QStringLiteral("NT");  // 非当前值
+    return flags.isEmpty() ? QStringLiteral("GOOD") : flags.join(QLatin1Char('+'));
+}
+
 Simu104Model::Simu104Model(QObject *parent)
     : QAbstractTableModel(parent)
 {
@@ -109,7 +131,8 @@ void Simu104Model::loadFromDB(int projectId)
 
     // 用映射的校验状态初始化"人工确认"列（PASS→已完成，FAIL/TIMEOUT→未完成），
     // 使人工确认结果与自动对点结果、验收报告保持一致
-    QMap<int, QString> ioaToResult;
+    // 键用 (类型, IOA)：跨类型同号时互不覆盖
+    QMap<quint64, QString> ioaToResult;
     for (const auto &m : mappings) {
         QString r;
         if (m.checkStatus == "PASS")
@@ -117,7 +140,7 @@ void Simu104Model::loadFromDB(int projectId)
         else if (m.checkStatus == "FAIL" || m.checkStatus == "TIMEOUT")
             r = "未完成";
         if (!r.isEmpty())
-            ioaToResult[m.masterIoa] = r;
+            ioaToResult[ioaKey(m.masterIoa, m.masterPointType)] = r;
     }
 
     // 使用 master_point 数据
@@ -132,6 +155,7 @@ void Simu104Model::loadFromDB(int projectId)
         Simu104Point pt;
         // IOA 归一化为 104 线上信息体地址（遥测段 0x4000；兼容旧数据序号）
         pt.ioa            = normalize104Ioa(mp.pointType, mp.ioa);
+        pt.asdu           = mp.asdu;
         pt.masterPointNo  = mp.masterPointNo;
         pt.masterName     = mp.name;
         pt.iedName        = masterIdToIed.value(mp.id);
@@ -140,7 +164,7 @@ void Simu104Model::loadFromDB(int projectId)
         // 初始值/时间为空，等总召或自发数据填充
         pt.currentValue   = QString();
         pt.updateTime     = QDateTime();
-        pt.manualResult   = ioaToResult.value(pt.ioa);
+        pt.manualResult   = ioaToResult.value(ioaKey(pt.ioa, pt.pointType));
 
         m_points.append(pt);
     }
@@ -149,11 +173,12 @@ void Simu104Model::loadFromDB(int projectId)
     std::sort(m_points.begin(), m_points.end(),
               [](const Simu104Point &a, const Simu104Point &b) { return a.ioa < b.ioa; });
 
-    // 重建 IOA→行号 索引（重复 IOA 保留首行，与 findRowByIOA 线性语义一致）
+    // 重建 (类型,IOA)→行号 索引（同类型重复 IOA 保留首行）
     m_ioaToRow.clear();
     for (int i = 0; i < m_points.size(); ++i) {
-        if (!m_ioaToRow.contains(m_points[i].ioa))
-            m_ioaToRow.insert(m_points[i].ioa, i);
+        const quint64 key = ioaKey(m_points[i].ioa, m_points[i].pointType);
+        if (!m_ioaToRow.contains(key))
+            m_ioaToRow.insert(key, i);
     }
 
     endResetModel();
@@ -163,14 +188,14 @@ void Simu104Model::loadFromDB(int projectId)
 void Simu104Model::updateYXValue(int ioa, bool on, quint8 quality,
                                  const QDateTime &ts)
 {
-    int row = findRowByIOA(ioa);
+    int row = findRowByIOA(ioa, PointType::YX);
     if (row < 0) return;
     // 类型守卫：遥信帧只更新遥信行，避免数据落到遥测/遥控/遥调行造成错配显示
     if (m_points[row].pointType != PointType::YX)
         return;
 
     m_points[row].currentValue = on ? "合" : "分";
-    m_points[row].quality = (quality & 0x80) ? "BAD" : "GOOD";   // IV(bit7)=无效（IEC 60870-5-101 QDS）
+    m_points[row].quality = qualityText(quality);
     const QDateTime t = ts.isValid() ? ts : QDateTime::currentDateTime();
     m_points[row].updateTime = t;
     // 动作时间=最近一次"合"，复归时间=最近一次"分"（人工确认工作流展示用）
@@ -198,14 +223,14 @@ void Simu104Model::setManualResult(int row, const QString &result)
 void Simu104Model::updateYCValue(int ioa, float value, quint8 quality,
                                  const QDateTime &ts)
 {
-    int row = findRowByIOA(ioa);
+    int row = findRowByIOA(ioa, PointType::YC);
     if (row < 0) return;
     // 类型守卫：遥测帧只更新遥测行，避免数据落到遥信/遥控/遥调行造成错配显示
     if (m_points[row].pointType != PointType::YC)
         return;
 
     m_points[row].currentValue = QString::number(value, 'f', 2);
-    m_points[row].quality = (quality & 0x80) ? "BAD" : "GOOD";   // IV(bit7)=无效（IEC 60870-5-101 QDS）
+    m_points[row].quality = qualityText(quality);
     m_points[row].updateTime = ts.isValid() ? ts : QDateTime::currentDateTime();
 
     // 值/品质/更新时间 连续列一次刷新
@@ -215,9 +240,26 @@ void Simu104Model::updateYCValue(int ioa, float value, quint8 quality,
     emit pointChanged(ioa, m_points[row].currentValue);
 }
 
-int Simu104Model::findRowByIOA(int ioa) const
+int Simu104Model::findRowByIOA(int ioa, int pointType) const
 {
-    return m_ioaToRow.value(ioa, -1);
+    if (pointType != PointType::Unknown)
+        return m_ioaToRow.value(ioaKey(ioa, pointType), -1);
+    // 不带类型调用（兼容旧语义）：按 IOA 返回首行
+    for (int i = 0; i < m_points.size(); ++i)
+        if (m_points[i].ioa == ioa)
+            return i;
+    return -1;
+}
+
+QList<int> Simu104Model::distinctAsdu() const
+{
+    QSet<int> asdus;
+    for (const auto &pt : m_points)
+        if (pt.asdu > 0)
+            asdus.insert(pt.asdu);
+    QList<int> list = asdus.values();
+    std::sort(list.begin(), list.end());
+    return list;
 }
 
 int Simu104Model::yxCount() const

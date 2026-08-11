@@ -31,6 +31,7 @@ private slots:
     void onSendYc();
     void onRemovePoint();
     void onRowDoubleClicked(int row, int column);
+    void applyFilter();
     void onClientStateChanged(Iec104Client::ConnState state);
     void onClientEvent(const QString &event);
     void onCommandFinished(quint8 type, quint32 ioa, bool ok,
@@ -53,6 +54,8 @@ private:
     QString valueText(const ClientPoint &pt) const;
     void refreshTable();
     void updateRow(int ioa);
+    /// 按点表是否为空更新“连接”按钮可用性（无点表不可连接）
+    void updateConnectEnabled();
     void importPoints(const QMap<int, ClientPoint> &points, const QString &summary);
     int selectedIoa() const;
 

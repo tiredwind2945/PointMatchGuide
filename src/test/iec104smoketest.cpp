@@ -31,6 +31,7 @@
 #include "iec104/iec104server.h"
 #include "iec104/iec104defs.h"
 #include "dbtypes.h"
+#include "ptmverifier.h"
 
 #include <cmath>
 #include <cstdio>
@@ -160,6 +161,17 @@ static bool anySentByte(const QList<QByteArray> &sent, quint8 ti, quint32 ioa,
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
+
+    // ===== PtmVerifier 品质判定：requireGood 时 IV/OV/BL/SB/NT 任一位置位均不合格 =====
+    CHECK(!PtmVerifier::verifyYX(true, true, 0x80, true), "品质 IV 置位时遥信判定不合格");
+    CHECK(!PtmVerifier::verifyYX(true, true, 0x10, true), "品质 BL 置位时遥信判定不合格");
+    CHECK(!PtmVerifier::verifyYX(true, true, 0x08, true), "品质 SB 置位时遥信判定不合格");
+    CHECK(!PtmVerifier::verifyYX(true, true, 0x04, true), "品质 NT 置位时遥信判定不合格");
+    CHECK(!PtmVerifier::verifyYC(10.0, 10.0, 0.5, 0x40, true, nullptr),
+          "品质 OV 置位时遥测判定不合格");
+    CHECK(PtmVerifier::verifyYX(true, true, 0x00, true), "品质 GOOD 时遥信判定通过");
+    CHECK(PtmVerifier::verifyYX(true, true, 0x80, false),
+          "requireGood=false 时不拦截 IV 位（透传场景）");
 
     // ===== 测试从站：QTcpServer 上的小型 104 从站（带序号管理）=====
     QTcpServer server;

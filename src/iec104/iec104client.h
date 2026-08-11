@@ -35,6 +35,9 @@ public:
     void connectTo(const QString &ip, int port);
     void disconnect();
     void reconnect();
+    /// 设置连接源地址（本机 IP，留空表示由系统自动选路；多网卡/A网环境应显式配置）
+    void setLocalAddress(const QString &ip) { m_localIp = ip; }
+    QString localAddress() const { return m_localIp; }
 
     // 104 操作命令
     void sendGeneralInterrogation();
@@ -175,6 +178,7 @@ private:
     // 连接参数
     QString m_remoteIp;
     int m_remotePort = 2404;
+    QString m_localIp;             // 本机源地址（空=不绑定，系统选路）
     QString m_lastError;
     quint16 m_asduAddr = 1;        // 公共地址（ASDU），发送/接收校验共用
 

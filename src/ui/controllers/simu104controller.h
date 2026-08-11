@@ -72,6 +72,10 @@ private:
     void sendCancel(bool yt);
     /// 用点表中的遥控/遥调点填充 遥控/遥调 IOA 下拉框（未打开工程时清空）
     void reloadControlPointCombos();
+    /// 校验点表公共地址与当前 104 通道公共地址是否一致（不一致时事件+弹窗提示）
+    void checkAsduConsistency();
+    /// 勾选南瑞段偏移时确认未发生双重偏移（来自点表选择/手输均提示），返回 true 表示继续
+    bool confirmOffsetIfNeeded(int ioa, bool fromCombo, const QString &kind) const;
 
     // ---- 人工确认工作流 ----
     /// 确认当前行（pass=true 已完成 / false 未完成），并写回 point_mapping
@@ -79,7 +83,8 @@ private:
     /// 清除当前行的人工确认（模型置空 + 映射状态回 UNTESTED）
     void clearManualResult(int sourceRow);
     /// 按 IOA 查找映射并写回测试结果（check_status / 接收值 / 测试时间）
-    void writeManualResultToDb(int ioa, const QString &status, const QString &recv);
+    void writeManualResultToDb(int ioa, const QString &status, const QString &recv,
+                               int pointType);
     /// 遥控二次认证：弹登录框校验用户名密码，通过返回 true
     bool requireLoginReauth();
 
@@ -104,6 +109,9 @@ private:
 
     // 遥控二次认证时间戳（60 秒内不重复询问）
     QDateTime m_lastReauthTime;
+
+    // 公共地址一致性提示去重键（工程|通道ASDU|点表ASDU列表，变化时才再次弹窗）
+    QString m_asduWarnKey;
 
     // 状态栏刷新定时器：在线时间 / 收发报文计数（1s）
     QTimer *m_statusTimer = nullptr;

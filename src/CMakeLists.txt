@@ -380,6 +380,7 @@ add_executable(pmg_104_smoke
     iec104/iec104worker.cpp
     iec104/iec104server.cpp
     iec104/iec104serverworker.cpp
+    core/ptmverifier.cpp
     logging/logcategories.cpp
 )
 target_include_directories(pmg_104_smoke PRIVATE

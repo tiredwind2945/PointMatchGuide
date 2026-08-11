@@ -259,13 +259,83 @@
      </item>
     </layout>
    </item>
-   <item>
-    <widget class="QTableWidget" name="table_points">
-     <column>
-      <property name="text">
-       <string>IOA</string>
-      </property>
-     </column>
+    <item>
+     <layout class="QHBoxLayout" name="hl_filter">
+      <item>
+       <widget class="QLabel" name="label_filter">
+        <property name="text">
+         <string>筛选：</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QComboBox" name="cmb_filter">
+        <item>
+         <property name="text">
+          <string>全部</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>遥信</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>遥测</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>遥控</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>遥调</string>
+         </property>
+        </item>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLabel" name="label_search">
+        <property name="text">
+         <string>搜索：</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QLineEdit" name="le_search">
+        <property name="placeholderText">
+         <string>输入 IOA 或名称过滤</string>
+        </property>
+        <property name="clearButtonEnabled">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <spacer name="horizontalSpacer_filter">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>40</width>
+          <height>20</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
+     </layout>
+    </item>
+    <item>
+     <widget class="QTableWidget" name="table_points">
+      <column>
+       <property name="text">
+        <string>IOA</string>
+       </property>
+      </column>
      <column>
       <property name="text">
        <string>名称</string>

@@ -15,7 +15,7 @@ Iec104Worker::~Iec104Worker()
 }
 
 // ================= 连接管理 =================
-void Iec104Worker::startConnection(const QString &host, int port)
+void Iec104Worker::startConnection(const QString &host, int port, const QString &localIp)
 {
     // 清理上一个连接（重连场景下可能是仍处于活动状态的旧连接）
     destroyConnection();
@@ -29,6 +29,11 @@ void Iec104Worker::startConnection(const QString &host, int port)
     // 调小 TCP 连接超时（3s），避免目标不可达时自动重连被阻塞过久；
     // 其余 APCI 参数（k=12/w=8/t0=10/t1=15/t2=10/t3=20）保持库默认值。
     CS104_Connection_setConnectTimeout(m_con, 3000);
+
+    // 绑定本机源地址（多网卡/A网隔离环境）：空 IP 时由系统自动选路。
+    // 必须在 startThreadless 前设置；本地端口用 0（系统分配）。
+    if (!localIp.isEmpty())
+        CS104_Connection_setLocalAddress(m_con, localIp.toUtf8().constData(), 0);
 
     // 注册回调：连接事件 / ASDU 接收 / 原始帧（均在工作者线程回调）
     CS104_Connection_setConnectionHandler(m_con, &Iec104Worker::connectionHandler, this);

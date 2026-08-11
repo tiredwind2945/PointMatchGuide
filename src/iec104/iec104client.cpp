@@ -79,7 +79,8 @@ void Iec104Client::connectTo(const QString &ip, int port)
     emit eventOccurred(QString("连接 %1:%2 ...").arg(ip).arg(port));
     // 工作线程中建立连接（阻塞 connect，超时受 APCI T0=3s 控制）
     QMetaObject::invokeMethod(m_worker, "startConnection", Qt::QueuedConnection,
-                              Q_ARG(QString, ip), Q_ARG(int, port));
+                              Q_ARG(QString, ip), Q_ARG(int, port),
+                              Q_ARG(QString, m_localIp));
 }
 
 void Iec104Client::disconnect()
@@ -781,7 +782,9 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             hasConfirmIoa = true;
         }
 
-        if (m_cmdBusy && m_cmdCurrent.type == type
+        // 撤销抢占后 m_cmdCurrent 为 deactivate 步骤，其确认走 DEACT_CON 分支；
+        // 此处再收到原命令的 ACT_CON（报文顺序无保证）不得误完成撤销步骤
+        if (m_cmdBusy && m_cmdCurrent.type == type && !m_cmdCurrent.deactivate
             && (!hasConfirmIoa || m_cmdCurrent.ioa == confirmIoa)) {
             // 命中本地状态机：按格式生成描述并推进/结束命令；
             // desc 含装置回读的 IOA，便于核对输入框 IOA 是否正确
@@ -810,9 +813,10 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             completeCommand(true, QStringLiteral("撤销确认"));
         } else {
             // 非本地撤销（或撤销请求帧）：仅记录日志
-            emit eventOccurred(QString("%1收到撤销确认（COT=%2）")
+            emit eventOccurred(QString("%1收到撤销%2（COT=%3）")
                                    .arg(type == C_SC_NA_1 ? "遥控" : "遥调")
-                                   .arg(cotBase == COT_DEACT ? "撤销" : "撤销确认"));
+                                   .arg(cotBase == COT_DEACT ? "请求" : "确认")
+                                   .arg(cotBase == COT_DEACT ? COT_DEACT : COT_DEACT_CON));
         }
     } else if (type >= 1 && type <= 36) {
         // 遥信/遥测族中未支持的类型：直接提示，便于现场判断模拟器/装置发送的类型，

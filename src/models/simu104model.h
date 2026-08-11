@@ -3,12 +3,15 @@
 #include <QAbstractTableModel>
 #include <QDateTime>
 #include <QVector>
+#include <QList>
 #include <QString>
 #include <QHash>
+#include "dbtypes.h"
 
 /// 104 主站模拟点表行数据
 struct Simu104Point {
     int ioa = 0;
+    int asdu = 0;               // 主站点表公共地址（用于与通道 ASDU 一致性校验）
     int masterPointNo = 0;
     QString masterName;
     QString iedName;
@@ -68,7 +71,10 @@ public:
     void setManualResult(int row, const QString &result);
 
     /// 按 IOA 查找行号，找不到返回 -1
-    int findRowByIOA(int ioa) const;
+    int findRowByIOA(int ioa, int pointType = PointType::Unknown) const;
+
+    /// 返回点表中出现的全部公共地址（去重排序；未配置 asdu=0 的点不计入）
+    QList<int> distinctAsdu() const;
 
     /// 获取指定行数据（带越界保护）
     const Simu104Point &pointAt(int row) const {
@@ -88,6 +94,6 @@ signals:
 
 private:
     QVector<Simu104Point> m_points;
-    QHash<int, int> m_ioaToRow;   ///< IOA→行号 索引（loadFromDB 重建；重复 IOA 保留首行）
+    QHash<quint64, int> m_ioaToRow; ///< (类型,IOA)→行号 索引（loadFromDB 重建；同类型重复 IOA 保留首行）
     static const QStringList s_headers;
 };

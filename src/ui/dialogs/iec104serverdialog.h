@@ -30,6 +30,7 @@ private slots:
     void onSendSelected();
     void onRemovePoint();
     void onTypeChanged(int index);
+    void applyFilter();
     void onServerStateChanged(bool running);
     void onServerEvent(const QString &event);
     void onCommandReceived(quint8 type, quint32 ioa, const QString &desc);
@@ -47,6 +48,8 @@ private:
     void appendEvent(const QString &event);
     void refreshTable();
     void applyPointToServer(int ioa, const PointRow &row, bool spontaneous);
+    /// 按点表是否为空更新“启动”按钮可用性（无点表不可启动）
+    void updateStartEnabled();
     /// 用新点表整体替换（先删除旧点，再写入新点，不触发自发上送）
     void importPoints(const QMap<int, PointRow> &newPoints, const QString &summary);
 

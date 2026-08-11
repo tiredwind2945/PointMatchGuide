@@ -22,6 +22,10 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
 {
     ui->setupUi(this);
 
+    // 允许最小化/最大化窗口
+    setWindowFlag(Qt::WindowMinimizeButtonHint, true);
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+
     ui->table_points->setColumnCount(5);
     ui->table_points->setHorizontalHeaderLabels(
         {QStringLiteral("IOA"), QStringLiteral("名称"), QStringLiteral("类型"),
@@ -50,6 +54,11 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     connect(ui->btn_close, &QPushButton::clicked, this, &QDialog::accept);
     connect(ui->table_points, &QTableWidget::cellDoubleClicked,
             this, &Iec104ClientDialog::onRowDoubleClicked);
+    // 筛选/搜索联动点表显示
+    connect(ui->cmb_filter, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { applyFilter(); });
+    connect(ui->le_search, &QLineEdit::textChanged,
+            this, [this](const QString &) { applyFilter(); });
 
     connect(&m_client, &Iec104Client::stateChanged,
             this, &Iec104ClientDialog::onClientStateChanged);
@@ -66,6 +75,7 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
 
     onClientStateChanged(Iec104Client::Disconnected);
     refreshTable();
+    updateConnectEnabled();
 }
 
 Iec104ClientDialog::~Iec104ClientDialog() = default;
@@ -253,6 +263,7 @@ void Iec104ClientDialog::onRemovePoint()
     }
     m_points.remove(ioa);
     refreshTable();
+    updateConnectEnabled();
     appendEvent(QString("删除点 IOA=%1").arg(ioa));
 }
 
@@ -304,7 +315,7 @@ void Iec104ClientDialog::onClientStateChanged(Iec104Client::ConnState state)
     }
     const bool connected = (state == Iec104Client::Connected);
     const bool connecting = (state == Iec104Client::Connecting);
-    ui->btn_connect->setEnabled(!connected && !connecting);
+    updateConnectEnabled();
     ui->btn_disconnect->setEnabled(connected || connecting);
     ui->btn_gi->setEnabled(connected);
     ui->btn_timesync->setEnabled(connected);
@@ -350,6 +361,7 @@ void Iec104ClientDialog::onYXReceived(quint32 ioa, bool value, quint8 quality,
         pt.quality = quality;
         m_points.insert(key, pt);
         refreshTable();
+        updateConnectEnabled();
     }
 }
 
@@ -370,12 +382,47 @@ void Iec104ClientDialog::onYCReceived(quint32 ioa, float value, quint8 quality,
         pt.quality = quality;
         m_points.insert(key, pt);
         refreshTable();
+        updateConnectEnabled();
     }
 }
 
 void Iec104ClientDialog::onGIComplete()
 {
     appendEvent("总召结束");
+}
+
+void Iec104ClientDialog::applyFilter()
+{
+    // 按“类型”下拉 + 搜索关键字（IOA/名称/类型/值）隐藏不匹配行
+    const QString typeText = ui->cmb_filter->currentText();
+    const QString search = ui->le_search->text().trimmed();
+    const bool typeFilter = (typeText != QStringLiteral("全部"));
+    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
+        bool visible = true;
+        if (typeFilter) {
+            const QString cellType = ui->table_points->item(r, 2)->text();
+            visible = (cellType == typeText);
+        }
+        if (visible && !search.isEmpty()) {
+            const QString ioaText = ui->table_points->item(r, 0)->text();
+            const QString nameText = ui->table_points->item(r, 1)->text();
+            const QString typeCell = ui->table_points->item(r, 2)->text();
+            const QString valueCell = ui->table_points->item(r, 3)->text();
+            visible = ioaText.contains(search, Qt::CaseInsensitive)
+                   || nameText.contains(search, Qt::CaseInsensitive)
+                   || typeCell.contains(search, Qt::CaseInsensitive)
+                   || valueCell.contains(search, Qt::CaseInsensitive);
+        }
+        ui->table_points->setRowHidden(r, !visible);
+    }
+}
+
+void Iec104ClientDialog::updateConnectEnabled()
+{
+    // 无点表时不允许连接（无数据可收发展示）
+    const bool connected = (m_client.state() == Iec104Client::Connected);
+    const bool connecting = (m_client.state() == Iec104Client::Connecting);
+    ui->btn_connect->setEnabled(!connected && !connecting && !m_points.isEmpty());
 }
 
 void Iec104ClientDialog::updateStatus()
@@ -430,6 +477,7 @@ void Iec104ClientDialog::refreshTable()
             pt.quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD")));
         ++r;
     }
+    applyFilter();
 }
 
 void Iec104ClientDialog::updateRow(int ioa)
@@ -452,6 +500,7 @@ void Iec104ClientDialog::importPoints(const QMap<int, ClientPoint> &points,
 {
     m_points = points;
     refreshTable();
+    updateConnectEnabled();
     appendEvent(summary);
     QMessageBox::information(this, "导入点表", summary);
 }
