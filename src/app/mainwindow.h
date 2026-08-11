@@ -79,7 +79,7 @@ private:
     void closeCurrentProject();
     void refreshRecentProjectsMenu();
     QButtonGroup *setupChannelGroup(const QString &radioPrefix, int *currentIndex);
-    /// 按当前对点模式应用界面显隐（模拟主站对点隐藏后台验证页与后台 C 网通道）
+    /// 按当前对点模式应用界面显隐（模拟主站对点仅保留 104 模拟 tab 与 104 通道分组）
     void applyProjectMode();
 
 private slots:

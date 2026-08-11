@@ -391,19 +391,29 @@ void MainWindow::slot_openProjectManager()
 
 void MainWindow::applyProjectMode()
 {
-    // 模式只驱动界面显隐：模拟主站对点（预验收）隐藏“后台验证”页与后台 C 网通道
+    // 模式只驱动界面显隐（5 步向导三种模式不变，差异在页面内容）：
+    //   站内远动校核 / 主厂站自动对点：全功能，全部 tab 与通道分组显示；
+    //   模拟主站对点（预验收）：由继保仪实发点位，无装置模拟 / 自动对点 / 后台验证，
+    //     数据模拟页只保留 104 模拟 tab，通道建立页只保留 104 通道分组。
     const bool isMasterSim = (m_projectMode == QLatin1String(ProjectMode::kMasterSim));
 
-    // 页面4 数据模拟 tab 中的“后台验证”页
-    const int backendIdx = ui->tab_simu->indexOf(ui->tab_simu_backend);
-    if (backendIdx >= 0) {
-        ui->tab_simu->setTabVisible(backendIdx, !isMasterSim);
-        // 若当前正好停留在将隐藏的后台验证页，切回默认“主站模拟”
-        if (isMasterSim && ui->tab_simu->currentIndex() == backendIdx)
-            ui->tab_simu->setCurrentIndex(0);
-    }
+    // ---- 页面4 数据模拟页 tab 显隐 ----
+    const int idx61850 = ui->tab_simu->indexOf(ui->tab_simu_61850);
+    const int idxPtm = ui->tab_simu->indexOf(ui->tab_simu_ptm);
+    const int idxBackend = ui->tab_simu->indexOf(ui->tab_simu_backend);
+    if (idx61850 >= 0)
+        ui->tab_simu->setTabVisible(idx61850, !isMasterSim);
+    if (idxPtm >= 0)
+        ui->tab_simu->setTabVisible(idxPtm, !isMasterSim);
+    if (idxBackend >= 0)
+        ui->tab_simu->setTabVisible(idxBackend, !isMasterSim);
+    // 若当前正停留在将隐藏的 tab，切回第一个可见 tab（104 模拟）
+    if (isMasterSim && !ui->tab_simu->isTabVisible(ui->tab_simu->currentIndex()))
+        ui->tab_simu->setCurrentIndex(0);
 
-    // 页面3 通道建立中的后台 C 网通道
+    // ---- 页面3 通道建立页分组显隐 ----
+    ui->grb_netconfig_104->setVisible(true);
+    ui->grb_netconfig_61850->setVisible(!isMasterSim);
     ui->grb_netconfig_backend->setVisible(!isMasterSim);
 }
 
