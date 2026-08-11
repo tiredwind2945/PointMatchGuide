@@ -443,24 +443,44 @@ int main(int argc, char *argv[])
         if (e.contains("命令通道繁忙")) busyRejects++;
     CHECK(busyRejects >= 1, "命令通道繁忙时单步命令被拒绝并记录事件");
 
-    // ---- 14. 南网格式 SCO/SEP：S/E 用 bit7 ----
+    // ---- 14. 南网格式 SCO/SEP（南瑞 PCS 系装置）：
+    //          SCO bit0=SCS（0=分 1=合）、bit7=S/E（选择=0x80/执行=0x00）；
+    //          SEP 同为国标 S/E 移至 bit7（预置=0x80/执行=0x00）----
     client.setCommandFormat(Iec104Client::CmdFormatNARI);
-    client.sendRemoteSelect(0x030406, true);    // 控合选择
+    // 控合：选择=0x81、执行=0x01
+    client.sendRemoteSelect(0x030406, true);
     spin(50);
     if (findSentByte(sink.sent, C_SC_NA_1, 0x030406, &b))
-        CHECK(b == 0xA0, "南网格式遥控选择：SCO=0xA0（DCS合+S/E bit7）");
+        CHECK(b == 0x81, "南网格式遥控控合选择：SCO=0x81（SCS合+S/E bit7）");
     else
-        CHECK(false, "南网格式遥控选择：未找到发送帧");
+        CHECK(false, "南网格式遥控控合选择：未找到发送帧");
     sendI(C_SC_NA_1, 1, COT_ACT_CON, 1,
-          ioa24(0x030406) + QByteArray(1, static_cast<char>(0xA0)));
+          ioa24(0x030406) + QByteArray(1, static_cast<char>(0x81)));
     spin(100);
-    client.sendRemoteExecute(0x030406, true);   // 控合执行
+    client.sendRemoteExecute(0x030406, true);
     spin(50);
     if (findSentByte(sink.sent, C_SC_NA_1, 0x030406, &b))
-        CHECK(b == 0x20, "南网格式遥控执行：SCO=0x20（S/E bit7 清 0）");
+        CHECK(b == 0x01, "南网格式遥控控合执行：SCO=0x01（SCS合+S/E=0）");
     else
-        CHECK(false, "南网格式遥控执行：未找到发送帧");
-    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030406) + QByteArray(1, 0x20));
+        CHECK(false, "南网格式遥控控合执行：未找到发送帧");
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030406) + QByteArray(1, 0x01));
+    spin(100);
+    // 控分：选择=0x80、执行=0x00
+    client.sendRemoteSelect(0x030408, false);
+    spin(50);
+    if (findSentByte(sink.sent, C_SC_NA_1, 0x030408, &b))
+        CHECK(b == 0x80, "南网格式遥控控分选择：SCO=0x80（SCS分+S/E bit7）");
+    else
+        CHECK(false, "南网格式遥控控分选择：未找到发送帧");
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030408) + QByteArray(1, 0x80));
+    spin(100);
+    client.sendRemoteExecute(0x030408, false);
+    spin(50);
+    if (findSentByte(sink.sent, C_SC_NA_1, 0x030408, &b))
+        CHECK(b == 0x00, "南网格式遥控控分执行：SCO=0x00（SCS分+S/E=0）");
+    else
+        CHECK(false, "南网格式遥控控分执行：未找到发送帧");
+    sendI(C_SC_NA_1, 1, COT_ACT_CON, 1, ioa24(0x030408) + QByteArray(1, 0x00));
     spin(100);
     client.sendSetpointCommand(0x07080A, 5.0f, true);  // 遥调预置
     spin(50);

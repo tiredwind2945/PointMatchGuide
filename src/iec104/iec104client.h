@@ -24,7 +24,8 @@ public:
     /// 遥控/遥调命令字（SCO/SEP）编码格式
     enum CommandFormat {
         CmdFormatStandard = 0,   // 国标 IEC 104：S/E 用 bit0（SCO 另含 DCS=bit4-5）
-        CmdFormatNARI = 1        // 南网扩展：S/E 用 bit7（遥控 S/E=0x80/0x00，遥调同）
+        CmdFormatNARI = 1        // 南网扩展（南瑞 PCS）：SCO bit0=SCS（0分/1合）、bit7=S/E；
+                                 // SEP 同为国标 S/E 移至 bit7（预置=0x80/执行=0x00）
     };
     Q_ENUM(CommandFormat)
 

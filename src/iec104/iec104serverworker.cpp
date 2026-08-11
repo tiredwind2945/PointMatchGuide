@@ -262,11 +262,27 @@ void Iec104ServerWorker::handleCommand(IMasterConnection connection, CS101_ASDU 
                       | (static_cast<quint32>(payload[2]) << 16);
     const quint8 cmd = payload[3];
     const quint16 reqCa = static_cast<quint16>(CS101_ASDU_getCA(asdu));
-    // S/E 位兼容国标 bit0 与南网 bit7
-    const bool select = ((cmd & 0x01) != 0) || ((cmd & 0x80) != 0);
+    // SCO 两种现场布局兼容解析：
+    //   国标标准：bit0=S/E（1选择/0执行），bit4-5=DCS（01=分、10=合）
+    //   南网扩展（南瑞 PCS）：bit0=SCS（0=分、1=合），bit7=S/E（1选择/0执行）
+    // 判定：bit7 置位→南网选择；bit4/5 置位→国标（按 DCS 取合/分）；
+    //       两者皆无→南网执行（合/分取 bit0）
+    const bool nariSelect = (cmd & 0x80) != 0;
+    const bool stdDcs     = (cmd & 0x30) != 0;
+    bool select;
+    bool close;
+    if (nariSelect || !stdDcs) {
+        select = nariSelect;
+        close  = (cmd & 0x01) != 0;   // 南网 SCS：1=合 0=分
+    } else {
+        select = (cmd & 0x01) != 0;
+        close  = (cmd & 0x20) != 0;   // 国标 DCS：0x20=合 0x10=分
+    }
 
     QString desc;
     if (isYt) {
+        // 遥调 SEP：S/E 位兼容国标 bit0 与南网 bit7
+        const bool setptSelect = ((cmd & 0x01) != 0) || ((cmd & 0x80) != 0);
         float value = 0.0f;
         if (size >= 8) {
             quint32 raw = static_cast<quint32>(payload[4])
@@ -277,10 +293,9 @@ void Iec104ServerWorker::handleCommand(IMasterConnection connection, CS101_ASDU 
         }
         desc = QString("%1 IOA=%2 值=%3")
                    .arg(cot == COT_DEACT ? "遥调撤销"
-                        : (select ? "遥调预置" : "遥调执行"))
+                        : (setptSelect ? "遥调预置" : "遥调执行"))
                    .arg(ioa).arg(value, 0, 'f', 2);
     } else {
-        const bool close = (cmd & 0x20) != 0;   // SCO DCS：0x20=合 0x10=分
         desc = QString("%1 IOA=%2 %3")
                    .arg(cot == COT_DEACT ? "遥控撤销"
                         : (select ? "遥控选择" : "遥控执行"))

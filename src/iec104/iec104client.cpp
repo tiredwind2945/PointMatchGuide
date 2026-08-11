@@ -367,17 +367,19 @@ void Iec104Client::sendCmdStep(const CmdStep &s)
     }
 }
 
-// SCO 命令字节：S/E 位按格式放置
-//   国标标准：DCS=bit4-5（合=2<<4、分=1<<4），S/E=bit0（选择=1/执行=0）
-//   南网扩展：DCS=bit4-5 同标准，S/E=bit7（选择=0x80/执行=0x00）
+// SCO 命令字节：两种现场格式
+//   国标标准（IEC 60870-5-101）：bit0=S/E（选择=1/执行=0），bit4-5=DCS（01=分、10=合）
+//   南网扩展（南瑞 PCS 系装置）：bit0=SCS（0=分、1=合），bit7=S/E（选择=0x80/执行=0x00）
+// 现场实测（上海金山35kV荡田变，南瑞 PCS）：国标格式命令装置确认但不动作，
+// 回显 SCO 只保留 bit0（合/分值）、清空 bit4-5，确认其按南网布局解析，故必须用本编码。
 quint8 Iec104Client::buildSco(const CmdStep &s) const
 {
     if (s.deactivate)
         return 0x00;   // 取消：DCS=0、S/E=0，两种格式一致
-    const quint8 dcs = s.close ? 0x20 : 0x10;
     if (m_cmdFormat == CmdFormatNARI)
-        return static_cast<quint8>(dcs | (s.select ? 0x80 : 0x00));
-    return static_cast<quint8>(dcs | (s.select ? 0x01 : 0x00));
+        // 南网：合/分走 bit0（SCS），选择/执行走 bit7
+        return static_cast<quint8>((s.close ? 0x01 : 0x00) | (s.select ? 0x80 : 0x00));
+    return static_cast<quint8>((s.close ? 0x20 : 0x10) | (s.select ? 0x01 : 0x00));
 }
 
 // SEP 限定符字节：仅 S/E 位按格式放置

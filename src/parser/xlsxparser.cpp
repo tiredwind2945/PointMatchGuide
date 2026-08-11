@@ -638,6 +638,32 @@ QList<XlsxPointEx> XlsxParser::parseSheetFlexible(QXlsx::Document &xlsx,
         return result;
     }
 
+    // 2.1 读取表头区（数据行之前）的 104 通道起始位置：
+    //     信息量表标题行形如 "101通道起始位置0B02\n104通道起始位置6002"，
+    //     遥控段各工程起始位置不同（荡田变=0x6002），必须按表头换算 104 地址。
+    //     例如序号 N → 起始位置 + N - 1（与遥信 0001/遥测 4001 的换算规律一致）。
+    int startIoa = 0;
+    {
+        static const QRegularExpression s_startRe(
+            QStringLiteral(R"(104[^\d]{0,16}起始位置\s*([0-9A-Fa-f]{2,6}))"));
+        for (int r = 1; r < cfg.headerRow; ++r) {
+            for (int c = 1; c <= 8; ++c) {
+                const QString text = xlsx.read(r, c).toString();
+                const auto m = s_startRe.match(text);
+                if (m.hasMatch()) {
+                    bool ok = false;
+                    const int v = m.captured(1).toInt(&ok, 16);
+                    if (ok && v > 0) {
+                        startIoa = v;
+                        break;
+                    }
+                }
+            }
+            if (startIoa > 0)
+                break;
+        }
+    }
+
     // 3. 读取数据行
     int row = cfg.dataStartRow;
     int consecutiveEmpty = 0;
@@ -700,6 +726,7 @@ QList<XlsxPointEx> XlsxParser::parseSheetFlexible(QXlsx::Document &xlsx,
         p.signalName = sigStr;
         p.device     = devStr;
         p.category   = catStr;
+        p.startIoa   = startIoa;
         // 解析 "800/5" → 160.0；空/无效 → 1.0
         p.ratio = 1.0;
         if (ratioStr.contains('/')) {

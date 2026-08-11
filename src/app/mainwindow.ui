@@ -2331,9 +2331,9 @@
                  </property>
                 </item>
                 <item>
-                 <property name="text">
-                  <string>南网扩展（S/E=bit7）</string>
-                 </property>
+                <property name="text">
+                 <string>南网扩展（合/分=bit0，S/E=bit7）</string>
+                </property>
                 </item>
                </widget>
               </item>

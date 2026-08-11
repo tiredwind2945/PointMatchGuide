@@ -34,6 +34,8 @@ struct XlsxPointEx
     QString device;         // 采样装置名称（可选）
     QString category;       // 信号分类（可选）
     double ratio = 1.0;     // 二次变比（如 "800/5" → 160.0），仅遥测表有
+    int startIoa = 0;       // 本表 104 通道起始位置（如遥控表 "6002"→0x6002），
+                            // 仅遥控/遥调表解析时填充；未识别为 0
 };
 
 class XlsxParser
