@@ -561,7 +561,9 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     // 从 project_file 表查询各类型文件的当前版本
     auto &db = DBManager::instance();
     QStringList missingFiles;  // 记录丢失的文件名
-    auto loadFile = [&](int fileType, const QString &objName, QString &memberVar) {
+    // memberVar 按引用传参：重新打开工程时恢复 m_selected_* 文件路径，
+    // 供校验总览/一致性校验/61850 状态等依赖 scdFile()/excelFile() 的界面使用
+    auto loadFile = [&](int fileType, QString &memberVar) {
         memberVar.clear();
         auto files = db.getProjectFiles(fileType);
         QString filePath;
@@ -604,8 +606,15 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         if (filePath.isEmpty() && !files.isEmpty())
             filePath = files.first()["file_path"].toString();
 
-        auto *lbl = this->findChild<QLabel*>(objName);
-        if (!filePath.isEmpty() && QFile::exists(filePath)) {
+        // 直接用 ui 访问器定位状态标签（不依赖 findChild，避免查找失败导致标签不刷新）
+        QLabel *lbl = (fileType == 1) ? ui->lbl_isimport_scd
+                    : (fileType == 2) ? ui->lbl_isimport_rcd
+                    : (fileType == 3) ? ui->lbl_isimport_cime
+                                      : ui->lbl_isimport_excel;
+        const bool exists = !filePath.isEmpty() && QFile::exists(filePath);
+        qInfo() << "loadFile type=" << fileType << "files=" << files.size()
+                << "exists=" << exists << "path=" << filePath;
+        if (exists) {
             memberVar = filePath;
             if (lbl) { lbl->setText("当前已导入"); lbl->setToolTip(filePath); }
         } else {
@@ -618,10 +627,10 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         }
     };
 
-    loadFile(1 /* SCD */,  "lbl_isimport_scd",  m_selected_SCDFile);
-    loadFile(2 /* RCD */,  "lbl_isimport_rcd",  m_selected_RCDFile);
-    loadFile(3 /* CIME */, "lbl_isimport_cime", m_selected_CIMEFile);
-    loadFile(4 /* 主站点表 */, "lbl_isimport_excel", m_selected_ExcelFile);
+    loadFile(1 /* SCD */,  m_selected_SCDFile);
+    loadFile(2 /* RCD */,  m_selected_RCDFile);
+    loadFile(3 /* CIME */, m_selected_CIMEFile);
+    loadFile(4 /* 主站点表 */, m_selected_ExcelFile);
 
     // 映射已在导入时构建并落库：仅当工程尚无任何映射记录时才重建
     // （旧工程升级/映射缺失等场景），避免每次打开都全量重算名称匹配导致卡顿

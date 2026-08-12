@@ -4,6 +4,7 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QFileInfo>
+#include <QVector>
 
 void ProjectStore::createTables()
 {
@@ -217,6 +218,9 @@ QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType)
             row["scd_tool_id"]= query.value(12);
             result.append(row);
         }
+    } else {
+        qWarning() << "getProjectFiles 查询失败:" << query.lastError().text()
+                   << "fileType=" << fileType;
     }
     return result;
 }
