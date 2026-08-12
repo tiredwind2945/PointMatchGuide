@@ -32,6 +32,9 @@ public:
                          const QString &stationName = QString());
     QVector<RecentProject> getRecentProjects();
     bool removeRecentProject(const QString &path);
+    /// 更新最近工程记录的名称与变电站（路径不变，不刷新打开时间）
+    bool updateRecentProject(const QString &path, const QString &name,
+                             const QString &stationName = QString());
 
 private:
     QSqlDatabase m_db;

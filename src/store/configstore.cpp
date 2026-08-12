@@ -175,6 +175,17 @@ bool ConfigStore::removeRecentProject(const QString &path)
     return query.exec();
 }
 
+bool ConfigStore::updateRecentProject(const QString &path, const QString &name,
+                                      const QString &stationName)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE recent_projects SET name = ?, station_name = ? WHERE path = ?");
+    query.addBindValue(name);
+    query.addBindValue(stationName);
+    query.addBindValue(path);
+    return query.exec();
+}
+
 // ====================================================================
 // 工程库（project.db）
 // ====================================================================

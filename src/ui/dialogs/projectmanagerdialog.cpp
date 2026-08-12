@@ -311,9 +311,43 @@ void ProjectManagerDialog::onContextMenu(const QPoint &pos)
     ui->project_list->setCurrentItem(item);
 
     QMenu menu(this);
+    QAction *actEdit = menu.addAction("编辑此项目");
+    connect(actEdit, &QAction::triggered, this, &ProjectManagerDialog::onEditProject);
+    menu.addSeparator();
     QAction *actDelete = menu.addAction("从列表中移除");
     connect(actDelete, &QAction::triggered, this, &ProjectManagerDialog::onDeleteProject);
     menu.exec(ui->project_list->mapToGlobal(pos));
+}
+
+void ProjectManagerDialog::onEditProject()
+{
+    const int row = ui->project_list->currentRow();
+    if (row < 0 || row >= m_projects.size())
+        return;
+    const ProjectItem &p = m_projects[row];
+
+    ProjectEditDialog dlg(this);
+    dlg.setEditMode(p.name, p.stationName, p.voltageLevel, p.description, p.mode);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+
+    // 写回工程信息（名称/变电站/电压/描述/对点模式），目录与数据库不变
+    QSettings info(p.path + "/project_info.ini", QSettings::IniFormat);
+    info.setValue("Info/name", dlg.projectName());
+    info.setValue("Info/stationName", dlg.stationName());
+    info.setValue("Info/voltageLevel", dlg.voltageLevel());
+    info.setValue("Info/description", dlg.description());
+    info.setValue("Info/mode", dlg.mode());
+
+    // 同步最近工程记录（名称/变电站），并刷新列表
+    DBManager::instance().updateRecentProject(p.path, dlg.projectName(), dlg.stationName());
+    refreshProjectList();
+    for (int i = 0; i < m_projects.size(); ++i) {
+        if (m_projects[i].path == p.path) {
+            ui->project_list->setCurrentRow(i);
+            break;
+        }
+    }
 }
 
 void ProjectManagerDialog::onDoubleClicked(QListWidgetItem *item)

@@ -49,6 +49,29 @@ ProjectEditDialog::ProjectEditDialog(QWidget *parent)
         ProjectMode::description(ui->cmbMode->currentData().toString()));
 }
 
+void ProjectEditDialog::setEditMode(const QString &name, const QString &station,
+                                    const QString &voltage, const QString &desc,
+                                    const QString &modeKey)
+{
+    // 编辑模式：标题提示 + 禁用 SCD 区（SCD 关联不在本对话框维护）
+    setWindowTitle(QStringLiteral("编辑工程"));
+    ui->scdPathEdit->setEnabled(false);
+    ui->btnBrowseSCD->setEnabled(false);
+    ui->scdStatusLabel->clear();
+
+    ui->editName->setText(name);
+    ui->editStation->setText(station);
+    const int voltageIdx = ui->cmbVoltage->findText(voltage);
+    if (voltageIdx >= 0)
+        ui->cmbVoltage->setCurrentIndex(voltageIdx);
+    else
+        ui->cmbVoltage->setCurrentText(voltage);
+    ui->editDesc->setPlainText(desc);
+    const int modeIdx = ui->cmbMode->findData(modeKey);
+    if (modeIdx >= 0)
+        ui->cmbMode->setCurrentIndex(modeIdx);
+}
+
 void ProjectEditDialog::onBrowseSCD()
 {
     QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();

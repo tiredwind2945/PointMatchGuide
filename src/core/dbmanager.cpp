@@ -120,6 +120,12 @@ bool DBManager::removeRecentProject(const QString &path)
     return m_configStore.removeRecentProject(path);
 }
 
+bool DBManager::updateRecentProject(const QString &path, const QString &name,
+                                    const QString &stationName)
+{
+    return m_configStore.updateRecentProject(path, name, stationName);
+}
+
 // ====================================================================
 // 工程库（project.db）
 // ====================================================================
