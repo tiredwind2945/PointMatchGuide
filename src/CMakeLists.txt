@@ -75,6 +75,7 @@ find_package(Qt5 REQUIRED COMPONENTS
     Concurrent
     Sql
     Svg
+    SerialPort
 )
 
 # ====================================================================
@@ -238,6 +239,15 @@ set(IEC61850_FILES
     iec61850/iec61850client.cpp
     iec61850/privport.cpp
 )
+set(IEC103_FILES
+    iec103/iec103ft12.cpp
+    iec103/iec103asdu.cpp
+    iec103/iec103point.cpp
+    iec103/iec103parser.cpp
+    iec103/iec103serial.cpp
+    iec103/iec103store.cpp
+    iec103/iec103simulator.cpp
+)
 set(GSE_FILES
     iec61850/gse/goosecodec.cpp
     iec61850/gse/gooseroot.cpp
@@ -290,6 +300,7 @@ add_executable(pointmatchguide
     ${IEC61850_FILES}
     ${GSE_FILES}
     ${SIMU104_FILES}
+    ${IEC103_FILES}
     ${RESOURCE_FILES}
 )
 
@@ -308,6 +319,7 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/iec104
         ${PROJECT_SOURCE_DIR}/iec61850
+        ${PROJECT_SOURCE_DIR}/iec103
         ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
         ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
         ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
@@ -330,6 +342,7 @@ target_link_libraries(pointmatchguide
         Qt5::Concurrent
         Qt5::Sql
         Qt5::Svg
+        Qt5::SerialPort
 )
 # 移植的 61850 内核头文件在 exe 侧也需要 MMS_LITE 宏
 # （mmsdefs.h 等按宏选择 Lite 分支，缺失时引用完整版才有的 mms_defs.h）
@@ -428,6 +441,28 @@ if(WIN32)
 endif()
 
 # ====================================================================
+# IEC 103 冒烟测试（控制台程序，不依赖 GUI）
+# 覆盖 FT1.2 固定/可变帧解析、校验码、粘包/半包/噪声重同步、
+# ASDU 解码（测量/状态/事件/对时/报文/通用分类）、点表匹配、
+# 模拟器轮询应答与保护动作自发事件。
+# ====================================================================
+add_executable(pmg_103_smoke
+    test/iec103smoketest.cpp
+    iec103/iec103ft12.cpp
+    iec103/iec103asdu.cpp
+    iec103/iec103point.cpp
+    iec103/iec103parser.cpp
+    iec103/iec103simulator.cpp
+    logging/logcategories.cpp
+)
+target_include_directories(pmg_103_smoke PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/iec103
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_103_smoke PRIVATE Qt5::Core)
+
+# ====================================================================
 # 单元测试（控制台程序，接入 CTest；各 add_test 由 enable_testing 启用）
 # ====================================================================
 
@@ -472,6 +507,7 @@ add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
 # 既有冒烟测试接入 CTest
 add_test(NAME iec104_smoke COMMAND pmg_104_smoke)
 add_test(NAME iec61850_smoke COMMAND pmg_61850_smoke)
+add_test(NAME iec103_smoke COMMAND pmg_103_smoke)
 
 # SCD 版本/谱系解析单元测试（Edition 判定 / 厂商混合标记 / 校验 Warning）
 add_executable(pmg_scdversion_test

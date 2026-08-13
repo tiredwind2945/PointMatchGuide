@@ -365,3 +365,23 @@ CREATE TABLE IF NOT EXISTS validation_record
 
 CREATE INDEX IF NOT EXISTS idx_validation_project
 ON validation_record(project_id, id);
+
+--------------------------------------------------------
+-- IEC103 点表（IEC103 保护装置串行点表，FUN+INF 寻址）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS iec103_point
+(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id   INTEGER NOT NULL DEFAULT 0,   -- 装置编号（保护/测控装置）
+    fun         INTEGER NOT NULL DEFAULT 0,   -- 功能类型（0-255）
+    inf         INTEGER NOT NULL DEFAULT 0,   -- 信息序号（0-255）
+    name        TEXT    DEFAULT '',
+    type        INTEGER DEFAULT 0,            -- 点类型（PointType：1遥信 2遥测 3遥控 4遥调）
+    unit        TEXT    DEFAULT '',
+    scale       REAL    DEFAULT 1.0,          -- 倍率（测量值原始值×scale=工程值）
+    remark      TEXT    DEFAULT '',
+    UNIQUE(device_id, fun, inf)
+);
+
+CREATE INDEX IF NOT EXISTS idx_iec103_device ON iec103_point(device_id);
+CREATE INDEX IF NOT EXISTS idx_iec103_funinf ON iec103_point(fun, inf);

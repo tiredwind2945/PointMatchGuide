@@ -12,6 +12,7 @@ Q_DECLARE_LOGGING_CATEGORY(logImport)     // log.import     文件导入/解析
 Q_DECLARE_LOGGING_CATEGORY(logValidate)   // log.validate   文件/一致性校验
 Q_DECLARE_LOGGING_CATEGORY(logComm)       // log.comm       通信事件
 Q_DECLARE_LOGGING_CATEGORY(logCommPacket104) // log.comm.packet.104 104 报文
+Q_DECLARE_LOGGING_CATEGORY(logCommPacket103) // log.comm.packet.103 103 报文
 Q_DECLARE_LOGGING_CATEGORY(logCommPacketMms) // log.comm.packet.mms MMS 报文
 Q_DECLARE_LOGGING_CATEGORY(logSim)        // log.sim        模拟器业务层
 Q_DECLARE_LOGGING_CATEGORY(logPtm)        // log.ptm        自动对点
