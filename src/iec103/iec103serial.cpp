@@ -59,7 +59,7 @@ Iec103Serial::Iec103Serial(QObject *parent)
     // 以 this 为父对象，便于 QSerialPort 信号关联与统一销毁
     m_port = std::make_unique<QSerialPort>(this);
 
-    connect(m_port, &QSerialPort::readyRead, this, [this]() {
+    connect(m_port.get(), &QSerialPort::readyRead, this, [this]() {
         // 串口数据到达：一次性读取全部可用字节，转发给上层解析
         const QByteArray data = m_port->readAll();
         m_rxBytes += data.size();
@@ -67,7 +67,7 @@ Iec103Serial::Iec103Serial(QObject *parent)
         emit dataReceived(data);
     });
 
-    connect(m_port, &QSerialPort::errorOccurred, this, [this](QSerialPort::SerialPortError err) {
+    connect(m_port.get(), &QSerialPort::errorOccurred, this, [this](QSerialPort::SerialPortError err) {
         if (err == QSerialPort::NoError)
             return;
         const QString msg = m_port->errorString();

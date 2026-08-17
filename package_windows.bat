@@ -86,7 +86,7 @@ if ($Build) {
     Write-Step '开始构建 Release（msvc2019-release）...'
     Push-Location $SrcDir
     try {
-        # 当前预设：binaryDir = src/../.build/msvc2019-release，产物输出到 install/bin（见 src/CMakePresets.json / CMakeLists.txt）
+        # 当前预设：binaryDir = src/../install/bin，产物输出到 install/bin（见 src/CMakePresets.json / CMakeLists.txt）
         cmake --build "..\.build\msvc2019-release" --config Release
         if ($LASTEXITCODE -ne 0) { throw 'CMake 构建失败' }
     } finally {
@@ -97,10 +97,11 @@ if ($Build) {
 # ---- 2) 定位主程序 ----
 Write-Step '定位 pointmatchguide.exe ...'
 $candidates = New-Object System.Collections.ArrayList
-# 当前 CMake 布局：Release exe 输出到 DEP_ROOT/bin（DEP_ROOT 默认=仓库根\install，见 src/CMakeLists.txt）
+# 当前 CMake 布局：exe 直接输出到 install\bin
+[void]$candidates.Add((Join-Path $RepoRoot 'install\bin\pointmatchguide.exe'))
+# 保留旧布局候选，兼容历史构建产物
 if ($env:DEP_ROOT) { [void]$candidates.Add((Join-Path $env:DEP_ROOT 'bin\pointmatchguide.exe')) }
 [void]$candidates.Add((Join-Path $RepoRoot 'install\bin\Release\pointmatchguide.exe'))
-# 保留旧布局候选，兼容历史构建产物
 [void]$candidates.Add((Join-Path $RepoRoot 'dep\bin\Release\pointmatchguide.exe'))
 [void]$candidates.Add('D:\dep\bin\Release\pointmatchguide.exe')
 [void]$candidates.Add((Join-Path $SrcDir 'out\build\msvc2022-release\Release\pointmatchguide.exe'))

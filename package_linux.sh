@@ -115,29 +115,13 @@ mkdir -p "$BIN_DIR" "$ETC_DIR"
 cp -f "$EXE" "$BIN_DIR/pointmatchguide"
 chmod +x "$BIN_DIR/pointmatchguide"
 
-# ---- 5) 61850 内核运行时配置（内核按 <exe>/../etc 查找）----
-step "拷贝 61850 内核配置 ..."
-# 从 exe 所在目录附近逐级探测含 p61850.ini / _SGCB.ini 的 etc 目录，
-# 兼容 exe 位于 bin/ 或 bin/debug/ 等不同层级的情况。
-ETC_SRC=""
-for d in \
-    "$(dirname "$EXE")/../etc" \
-    "$(dirname "$(dirname "$EXE")")/etc" \
-    "$SIBLING_DEP/etc" \
-    "$(dirname "$(dirname "$(dirname "$EXE")")")/etc"
-do
-    if [ -f "$d/p61850.ini" ] && [ -f "$d/_SGCB.ini" ]; then
-        ETC_SRC="$d"
-        break
-    fi
-done
-if [ -z "$ETC_SRC" ]; then
-    echo "找不到 61850 配置目录（需同时包含 p61850.ini 与 _SGCB.ini）" >&2
-    exit 1
-fi
-echo "   使用配置目录: $ETC_SRC"
-cp -f "$ETC_SRC/p61850.ini" "$ETC_DIR/"
-cp -f "$ETC_SRC/_SGCB.ini"  "$ETC_DIR/"
+# ---- 5) 61850 内核运行时配置目录（内核按 <exe>/../etc 查找）----
+# 注意：p61850.ini 由 Ported61850Server::writeIni 在首次启动 61850 服务时
+# 自动生成（<exe>/../etc/p61850.ini），_SGCB.ini 已无代码引用。因此打包时
+# 只需确保 etc/ 目录存在（相对路径 bin/../etc 有效），无需预置 ini 文件。
+step "创建 61850 内核配置目录 ..."
+mkdir -p "$ETC_DIR"
+echo "   已就绪: $ETC_DIR（p61850.ini 首次启动 61850 服务时自动生成）"
 
 # ---- 6) 收集 Qt 运行库与插件 ----
 step "收集 Qt 运行库与插件 ..."
@@ -185,8 +169,8 @@ PointMatchGuide $VERSION 发布包
 
 目录结构：
     bin\   主程序、Qt 运行库、平台插件
-    etc\   61850 仿真内核配置（p61850.ini / _SGCB.ini）
-           * 必须与 bin 保持相对位置（内核按 <exe>/../etc 查找）。
+    etc\   61850 仿真内核配置目录（p61850.ini 首次启动 61850 服务时自动生成）
+           * 必须与 bin 保持相对位置（内核按 <exe>/../etc 查找），请勿单独移动。
 
 其它说明：
     绑定 102 特权端口 / GOOSE 原始套接字需要 root（程序自动走 pkexec 提权）。
