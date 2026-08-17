@@ -6,6 +6,8 @@
 #include <QDateTime>
 #include <QList>
 
+#include "iec104defs.h"
+
 class Iec104Worker;
 
 /// IEC 60870-5-104 客户端（模拟调度主站）
@@ -46,9 +48,9 @@ public:
     void sendTestFrame();
     void sendLinkReset();
 
-    // 遥信遥测手动发送（IOA 为 24 位）
-    void sendYX(quint32 ioa, bool on);
-    void sendYC(quint32 ioa, float value);
+    // 遥信遥测手动发送（IOA 为 24 位；cot 默认 COT_SPONT，可指定 COT_INTROGEN 等）
+    void sendYX(quint32 ioa, bool on, quint8 cot = COT_SPONT);
+    void sendYC(quint32 ioa, float value, quint8 cot = COT_SPONT);
 
     // ---- 遥控/遥调命令（命令状态机：单飞 + 确认超时）----
     // 返回 false 表示未连接或命令通道繁忙（UI 单步命令拒绝排队，直接失败）

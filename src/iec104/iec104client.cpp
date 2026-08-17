@@ -1,6 +1,5 @@
 #include "iec104client.h"
 #include "iec104worker.h"
-#include "iec104defs.h"
 #include "logging/logcategories.h"
 #include <QDebug>
 #include <cstring>
@@ -171,12 +170,12 @@ void Iec104Client::sendLinkReset()
 }
 
 // ================= 遥信遥测 =================
-void Iec104Client::sendYX(quint32 ioa, bool on)
+void Iec104Client::sendYX(quint32 ioa, bool on, quint8 cot)
 {
     QByteArray a;
     a.append(char(M_SP_NA_1));           // TI
     a.append(char(1));                   // VSQ
-    a.append(char(COT_SPONT));           // COT: 自发
+    a.append(char(cot));                 // COT: 由调用方指定（默认自发）
     a.append(char(0));                   // COT 高字节（OA，恒 0）
     a.append(char(m_asduAddr & 0xFF));   // 公共地址低
     a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高
@@ -190,12 +189,12 @@ void Iec104Client::sendYX(quint32 ioa, bool on)
     emit eventOccurred(QString("发送遥信 IOA=%1 值=%2").arg(ioa).arg(on ? "合" : "分"));
 }
 
-void Iec104Client::sendYC(quint32 ioa, float value)
+void Iec104Client::sendYC(quint32 ioa, float value, quint8 cot)
 {
     QByteArray a;
     a.append(char(M_ME_NC_1));           // TI: 短浮点遥测
     a.append(char(1));                   // VSQ
-    a.append(char(COT_SPONT));           // COT: 自发
+    a.append(char(cot));                 // COT: 由调用方指定（默认自发）
     a.append(char(0));                   // COT 高字节（OA，恒 0）
     a.append(char(m_asduAddr & 0xFF));   // 公共地址低
     a.append(char((m_asduAddr >> 8) & 0xFF)); // 公共地址高

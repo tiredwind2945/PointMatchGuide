@@ -77,7 +77,8 @@ private:
     // 内部实现
     void handleInterrogation(IMasterConnection connection, CS101_ASDU asdu, uint8_t qoi);
     void handleCommand(IMasterConnection connection, CS101_ASDU asdu);
-    /// 处理主站上送的遥信/遥测 ASDU（TI=1/3/9/10/13 等）：更新点值并转发界面
+    /// 处理主站上送的遥信/遥测 ASDU：更新点值并转发界面
+    /// 支持 TI=1/2/3/4/9/10/11/12/13/30/31/34/35/36
     void handleDataAsdu(IMasterConnection connection, CS101_ASDU asdu);
     /// 构造一条遥信/遥测 ASDU 字节（与 Iec104Client 发送侧一致的现场线规）
     QByteArray buildPointAsdu(int ioa, const ServerPoint &pt, quint8 cot, quint16 ca) const;
