@@ -234,6 +234,13 @@
         </property>
        </widget>
       </item>
+      <item>
+       <widget class="QPushButton" name="btn_import_project">
+        <property name="text">
+         <string>从当前工程导入</string>
+        </property>
+       </widget>
+      </item>
      <item>
       <widget class="QLabel" name="lbl_import_hint">
        <property name="styleSheet">

@@ -2,6 +2,7 @@
 #include "ui_iec104clientdialog.h"
 
 #include "dbtypes.h"
+#include "dbmanager.h"
 #include "iec104/iec104defs.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
@@ -48,6 +49,8 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     connect(ui->btn_yk_test, &QPushButton::clicked, this, &Iec104ClientDialog::onRemoteTest);
     connect(ui->btn_import, &QPushButton::clicked,
             this, &Iec104ClientDialog::onImport);
+    connect(ui->btn_import_project, &QPushButton::clicked,
+            this, &Iec104ClientDialog::onImportProject);
     connect(ui->btn_send_yx, &QPushButton::clicked, this, &Iec104ClientDialog::onSendYx);
     connect(ui->btn_send_yc, &QPushButton::clicked, this, &Iec104ClientDialog::onSendYc);
     connect(ui->btn_remove, &QPushButton::clicked, this, &Iec104ClientDialog::onRemovePoint);
@@ -226,6 +229,48 @@ void Iec104ClientDialog::onImport()
     QSettings().setValue("LastOpenDir", QFileInfo(path).absolutePath());
 }
 
+void Iec104ClientDialog::onImportProject()
+{
+    if (!DBManager::instance().isProjectOpen()) {
+        QMessageBox::warning(this, "导入点表",
+                             "当前未打开工程，请先打开工程，或改用"导入Excel点表"。");
+        return;
+    }
+
+    const int projectId = DBManager::instance().currentProjectId();
+    const auto masterPts = DBManager::instance().loadMasterPoints(projectId);
+    QMap<int, ClientPoint> pts;
+    int yxCnt = 0, ycCnt = 0, ykCnt = 0;
+    for (const MasterPointRecord &mp : masterPts) {
+        ClientPoint pt;
+        pt.yxOn = false;
+        pt.ycValue = 0.0f;
+        pt.name = mp.description;
+        int ioa = 0;
+        if (mp.pointType == PointType::YX || mp.pointType == PointType::YC) {
+            pt.type = mp.pointType;
+            ioa = normalize104Ioa(mp.pointType, mp.ioa);
+        } else if (mp.pointType == PointType::YK || mp.pointType == PointType::YT) {
+            // 遥控/遥调点作为"遥控测试"参照；仅收录已带 104 段地址的点
+            ioa = normalize104Ioa(mp.pointType, mp.ioa);
+            if (ioa < 0x6000)
+                continue;
+            pt.type = PointType::YK;
+        } else {
+            continue;
+        }
+        if (ioa <= 0)
+            continue;
+        pts.insert(ioa, pt);
+        if (mp.pointType == PointType::YX) ++yxCnt;
+        else if (mp.pointType == PointType::YC) ++ycCnt;
+        else ++ykCnt;
+    }
+
+    importPoints(pts, QString("已从当前工程导入 %1 个遥信、%2 个遥测、%3 个遥控")
+                      .arg(yxCnt).arg(ycCnt).arg(ykCnt));
+}
+
 void Iec104ClientDialog::onSendYx()
 {
     const int ioa = selectedIoa();
@@ -292,8 +337,11 @@ void Iec104ClientDialog::onRowDoubleClicked(int row, int column)
     if (pt.type == PointType::YX) {
         const bool oldOn = pt.yxOn;
         pt.yxOn = !oldOn;
-        appendEvent(QString("遥信变位 IOA=%1 %2→%3")
-                        .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分"));
+        if (m_client.isConnected())
+            m_client.sendYX(static_cast<quint32>(ioa), pt.yxOn);
+        appendEvent(QString("遥信变位 IOA=%1 %2→%3%4")
+                        .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分")
+                        .arg(m_client.isConnected() ? "" : "（未连接，仅本地切换）"));
     } else {
         bool ok = false;
         const double v = QInputDialog::getDouble(this, "修改遥测值",
@@ -353,6 +401,7 @@ void Iec104ClientDialog::onCommandFinished(quint8 type, quint32 ioa, bool ok,
     appendEvent(QString("%1 IOA=%2：%3")
                     .arg(type == C_SE_NC_1 ? "遥调" : "遥控").arg(ioa)
                     .arg(ok ? desc : desc + "（失败）"));
+    highlightRow(static_cast<int>(ioa));
 }
 
 void Iec104ClientDialog::onYXReceived(quint32 ioa, bool value, quint8 quality,
@@ -465,6 +514,18 @@ void Iec104ClientDialog::appendEvent(const QString &event)
         ui->lw_events->blockSignals(false);
     }
     ui->lw_events->scrollToBottom();
+}
+
+void Iec104ClientDialog::highlightRow(int ioa)
+{
+    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
+        QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
+        if (!ioaItem || ioaItem->text().toInt() != ioa)
+            continue;
+        ui->table_points->selectRow(r);
+        ui->table_points->scrollToItem(ioaItem);
+        return;
+    }
 }
 
 QString Iec104ClientDialog::valueText(const ClientPoint &pt) const

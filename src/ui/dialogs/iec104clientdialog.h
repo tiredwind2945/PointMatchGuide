@@ -27,6 +27,7 @@ private slots:
     void onTimeSync();
     void onRemoteTest();
     void onImport();
+    void onImportProject();
     void onSendYx();
     void onSendYc();
     void onRemovePoint();
@@ -51,6 +52,7 @@ private:
     };
 
     void appendEvent(const QString &event);
+    void highlightRow(int ioa);
     QString valueText(const ClientPoint &pt) const;
     void refreshTable();
     void updateRow(int ioa);
