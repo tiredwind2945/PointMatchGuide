@@ -18,6 +18,7 @@ void ProjectStore::createTables()
         "  id           INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  name         TEXT NOT NULL,"
         "  description  TEXT,"
+        "  point_match_mode TEXT NOT NULL DEFAULT 'station',"
         "  created_at   DATETIME DEFAULT CURRENT_TIMESTAMP"
         ")"
     );
@@ -230,17 +231,30 @@ QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType)
 // ====================================================================
 
 
-int ProjectStore::ensureProject(const QString &name, const QString &desc)
+int ProjectStore::ensureProject(const QString &name, const QString &desc,
+                                const QString &mode)
 {
     int projectId = 0;
     QSqlQuery query(m_db);
     query.exec("SELECT id FROM project LIMIT 1");
     if (query.next()) {
         projectId = query.value(0).toInt();
-    } else {
-        query.prepare("INSERT INTO project (name, description) VALUES (?, ?)");
+        const bool updateMode = !mode.isEmpty();
+        query.prepare(updateMode
+            ? "UPDATE project SET name = ?, description = ?, point_match_mode = ? WHERE id = ?"
+            : "UPDATE project SET name = ?, description = ? WHERE id = ?");
         query.addBindValue(name);
         query.addBindValue(desc);
+        if (updateMode)
+            query.addBindValue(mode);
+        query.addBindValue(projectId);
+        if (!query.exec())
+            qWarning() << "Update project metadata failed:" << query.lastError().text();
+    } else {
+        query.prepare("INSERT INTO project (name, description, point_match_mode) VALUES (?, ?, ?)");
+        query.addBindValue(name);
+        query.addBindValue(desc);
+        query.addBindValue(mode.isEmpty() ? QStringLiteral("station") : mode);
         if (!query.exec()) {
             qWarning() << "Create project failed:" << query.lastError().text();
             return -1;
@@ -264,4 +278,12 @@ int ProjectStore::ensureProject(const QString &name, const QString &desc)
     fixProjectId("master_point");
 
     return projectId;
+}
+
+QString ProjectStore::projectMode() const
+{
+    QSqlQuery query(m_db);
+    if (!query.exec("SELECT point_match_mode FROM project LIMIT 1") || !query.next())
+        return {};
+    return query.value(0).toString();
 }

@@ -203,10 +203,15 @@ void DBManager::closeProject()
         QSqlDatabase::removeDatabase("project_conn");
 }
 
-int DBManager::ensureProject(const QString &name, const QString &desc)
+int DBManager::ensureProject(const QString &name, const QString &desc, const QString &mode)
 {
-    m_currentProjectId = m_projectStore.ensureProject(name, desc);
+    m_currentProjectId = m_projectStore.ensureProject(name, desc, mode);
     return m_currentProjectId;
+}
+
+QString DBManager::projectMode() const
+{
+    return m_projectStore.projectMode();
 }
 
 // ====================================================================

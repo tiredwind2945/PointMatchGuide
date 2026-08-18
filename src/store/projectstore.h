@@ -19,7 +19,11 @@ public:
     void createTables();
 
     /// 确保工程记录存在，返回工程 ID（不存在则插入）
-    int ensureProject(const QString &name, const QString &desc = QString());
+    int ensureProject(const QString &name, const QString &desc = QString(),
+                      const QString &mode = QString());
+
+    /// 读取工程默认对点模式；无记录时返回空字符串。
+    QString projectMode() const;
 
     // ---- 工程文件 ----
     QString getNextFileVersion(int fileType);

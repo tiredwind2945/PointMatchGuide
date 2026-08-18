@@ -15,6 +15,7 @@
 #include <QRegularExpression>
 #include <QDateTime>
 #include <QSysInfo>
+#include <QOperatingSystemVersion>
 
 // Windows 网络枚举依赖 IP Helper API（iphlpapi）；
 // NOMINMAX 避免 windows.h 的 min/max 宏与 std::min/max 冲突
@@ -135,13 +136,35 @@ namespace WISCOM::NETWORK
                 if (macParts.size() == 6)
                     info.mac = macParts.join(':').toUpper();
 
-                // 主 IPv4 地址 + 子网掩码（CIDR 前缀长度 → 点分十进制，内联计算避免依赖后续函数）
-                PIP_ADAPTER_UNICAST_ADDRESS ua = p->FirstUnicastAddress;
-                if (ua != nullptr && inRange(ua) && ua->Address.lpSockaddr != nullptr
-                    && ua->Address.lpSockaddr->sa_family == AF_INET) {
-                    sockaddr_in *sa = reinterpret_cast<sockaddr_in *>(ua->Address.lpSockaddr);
-                    info.ip = QString::fromLatin1(inet_ntoa(sa->sin_addr));
-                    const int cidr = static_cast<int>(ua->OnLinkPrefixLength);
+                // 一张 Windows 网卡可能同时有主地址、辅助地址和 169.254 自动配置地址。
+                // 不能直接取链表第一项，应优先选择状态正常且非自动配置的 IPv4。
+                PIP_ADAPTER_UNICAST_ADDRESS selected = nullptr;
+                int selectedScore = -1;
+                for (PIP_ADAPTER_UNICAST_ADDRESS ua = p->FirstUnicastAddress;
+                     ua != nullptr; ua = ua->Next) {
+                    if (!inRange(ua) || ua->Address.lpSockaddr == nullptr)
+                        break;
+                    if (ua->Address.lpSockaddr->sa_family != AF_INET)
+                        continue;
+                    const auto *candidate = reinterpret_cast<const sockaddr_in *>(
+                        ua->Address.lpSockaddr);
+                    const quint32 hostIp = ntohl(candidate->sin_addr.s_addr);
+                    const bool linkLocal = (hostIp & 0xFFFF0000u) == 0xA9FE0000u;
+                    int score = 0;
+                    if (ua->DadState == IpDadStatePreferred)
+                        score += 4;
+                    if (!linkLocal)
+                        score += 1;
+                    if (score > selectedScore) {
+                        selected = ua;
+                        selectedScore = score;
+                    }
+                }
+                if (selected != nullptr) {
+                    const auto *sa = reinterpret_cast<const sockaddr_in *>(
+                        selected->Address.lpSockaddr);
+                    info.ip = QHostAddress(ntohl(sa->sin_addr.s_addr)).toString();
+                    const int cidr = static_cast<int>(selected->OnLinkPrefixLength);
                     const quint32 mask = (cidr <= 0) ? 0 : (~0u << (32 - cidr));
                     info.netmask = QString("%1.%2.%3.%4")
                                        .arg((mask >> 24) & 0xFF)
@@ -157,7 +180,7 @@ namespace WISCOM::NETWORK
                     && p->FirstGatewayAddress->Address.lpSockaddr->sa_family == AF_INET) {
                     sockaddr_in *ga = reinterpret_cast<sockaddr_in *>(
                         p->FirstGatewayAddress->Address.lpSockaddr);
-                    info.gateway = QString::fromLatin1(inet_ntoa(ga->sin_addr));
+                    info.gateway = QHostAddress(ntohl(ga->sin_addr.s_addr)).toString();
                 }
 
                 info.valid = !info.ip.isEmpty();
@@ -174,7 +197,11 @@ namespace WISCOM::NETWORK
         // Windows：统一标识为 windows，交由 setNetConfig_Windows 处理
         OsInfo info;
         info.id = "windows";
-        info.versionId = QString::number(QSysInfo::windowsVersion());
+        const QOperatingSystemVersion version = QOperatingSystemVersion::current();
+        info.versionId = QStringLiteral("%1.%2.%3")
+                             .arg(version.majorVersion())
+                             .arg(version.minorVersion())
+                             .arg(version.microVersion());
         info.name = QSysInfo::prettyProductName();
         return info;
 #else

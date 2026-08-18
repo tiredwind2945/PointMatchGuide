@@ -482,6 +482,17 @@ target_include_directories(pmg_pointtype_test PRIVATE
 target_link_libraries(pmg_pointtype_test PRIVATE Qt5::Core)
 add_test(NAME pointtype COMMAND pmg_pointtype_test)
 
+# 对点模式能力策略单元测试（防止正式模式误加载主站侧功能）
+add_executable(pmg_projectmode_test
+    test/projectmodetest.cpp
+    core/projectmode.cpp
+)
+target_include_directories(pmg_projectmode_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_projectmode_test PRIVATE Qt5::Core)
+add_test(NAME projectmode COMMAND pmg_projectmode_test)
+
 # 映射重建单元测试（评审项5 跨 worker 公共流程重构的回归）
 # 用临时 SQLite 文件库执行 RCD→SCD 与 主站→RCD 重建并校验结果；
 # 遥控/遥调名称相似度匹配（Control）依赖词典资源且属启发式，不在确定性单测覆盖。

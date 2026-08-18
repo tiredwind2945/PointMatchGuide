@@ -220,15 +220,29 @@ void ProjectManagerDialog::onNewProject()
     info.setValue("Info/mode", dlg.mode());
     info.setValue("Info/createTime", QDateTime::currentDateTime().toString(Qt::ISODate));
 
-    // 创建空的 project.db（打开时自动建表）
-    // 直接用 SQLite 创建空库，后续 openProject 时会建表
+    // DBManager 只打开有效工程，因此先让 SQLite 创建数据库文件，再统一建表。
+    bool databaseCreated = false;
     {
         QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "new_project");
         db.setDatabaseName(projectPath + "/project.db");
-        db.open();
-        db.close();
-        QSqlDatabase::removeDatabase("new_project");
+        databaseCreated = db.open();
+        if (databaseCreated)
+            db.close();
     }
+    QSqlDatabase::removeDatabase("new_project");
+    if (!databaseCreated) {
+        QMessageBox::critical(this, QStringLiteral("创建失败"),
+                              QStringLiteral("无法创建工程数据库。"));
+        return;
+    }
+
+    // 初始化工程库并把模式作为工程元数据持久化，ini 仅作为目录级配置副本。
+    if (!DBManager::instance().openProject(projectPath)) {
+        QMessageBox::critical(this, QStringLiteral("创建失败"),
+                              QStringLiteral("无法初始化工程数据库。"));
+        return;
+    }
+    DBManager::instance().ensureProject(projName, dlg.stationName(), dlg.mode());
 
     // 复制 SCD 文件到工程目录
     QString scdPath = dlg.scdFilePath();
@@ -238,11 +252,10 @@ void ProjectManagerDialog::onNewProject()
         QString destFile = destDir + "/" + QFileInfo(scdPath).fileName();
         if (QFile::copy(scdPath, destFile)) {
             // 保存到 project_file 表中
-            DBManager::instance().openProject(projectPath);
             DBManager::instance().saveProjectFile(1, "1", QFileInfo(destFile).fileName(), destFile);
-            DBManager::instance().closeProject();
         }
     }
+    DBManager::instance().closeProject();
 
     // 记录到最近工程
     DBManager::instance().addRecentProject(projName, projectPath, dlg.stationName());
@@ -338,6 +351,13 @@ void ProjectManagerDialog::onEditProject()
     info.setValue("Info/voltageLevel", dlg.voltageLevel());
     info.setValue("Info/description", dlg.description());
     info.setValue("Info/mode", dlg.mode());
+
+    // 工程库是业务元数据的权威副本，编辑后同步更新。
+    if (DBManager::instance().openProject(p.path)) {
+        DBManager::instance().ensureProject(
+            dlg.projectName(), dlg.stationName(), dlg.mode());
+        DBManager::instance().closeProject();
+    }
 
     // 同步最近工程记录（名称/变电站），并刷新列表
     DBManager::instance().updateRecentProject(p.path, dlg.projectName(), dlg.stationName());

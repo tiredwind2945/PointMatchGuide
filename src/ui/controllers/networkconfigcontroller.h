@@ -159,8 +159,9 @@ private:
     /// 校验输入并通过 pkexec 提权（或 root 直接）设置网卡 IP
     void applyNetConfig(const NetConfigArgs &args);
 
-    /// 网卡切换公共处理：无本机配置数据时自动回填，并刷新连接状态
-    void handleNetcardChanged(const QString &netcard, bool hasLocalNetData,
+    /// 用户切换网卡后的公共处理：始终读取所选网卡的真实配置并刷新状态。
+    /// 工程/通道载入使用 selectNetcard 阻断信号，因此不会覆盖已保存配置。
+    void handleNetcardChanged(const QString &netcard,
                               QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe,
                               bool *connectedFlag, QLabel *statusLabel);
 

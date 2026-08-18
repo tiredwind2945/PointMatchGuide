@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS project
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
     description TEXT,
+    point_match_mode TEXT NOT NULL DEFAULT 'station', -- station/master_sim/formal
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

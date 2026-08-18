@@ -53,7 +53,9 @@ public:
     bool isProjectOpen() const { return m_projectOpen; }
     QString currentProjectDir() const { return m_projectDir; }
     int  currentProjectId() const { return m_currentProjectId; }
-    int  ensureProject(const QString &name, const QString &desc = QString());
+    int  ensureProject(const QString &name, const QString &desc = QString(),
+                       const QString &mode = QString());
+    QString projectMode() const;
 
     // ---- IEC104 通道配置 ----
     bool saveChannel104Config(int projectId, int channelNo, const Channel104Config &cfg);

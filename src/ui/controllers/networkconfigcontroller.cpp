@@ -101,7 +101,7 @@ void NetworkConfigController::init()
     };
     for(auto le : list_le) resetStyle(le);
 
-    ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
     connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this,
             [this](const QString &netcard) { on104NetcardChanged(netcard); });
 
@@ -130,7 +130,7 @@ void NetworkConfigController::init()
         resetStyle(le);
 
     // 后台网卡下拉 + 联动
-    ui->cmb_backend_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    ui->cmb_backend_netcard->addItems(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
     connect(ui->cmb_backend_netcard, &QComboBox::currentTextChanged, this,
             [this](const QString &netcard) { onBackendNetcardChanged(netcard); });
 
@@ -138,7 +138,7 @@ void NetworkConfigController::init()
         this->onBackendNetcardChanged(ui->cmb_backend_netcard->currentText());
 
     // 61850 绑定网卡下拉
-    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getAllNetworkCards());
+    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
     connect(ui->cmb_61850_netcard, &QComboBox::currentTextChanged, this,
             [this](const QString &netcard) { on61850NetcardChanged(netcard); });
     if (!ui->cmb_61850_netcard->currentText().isEmpty())
@@ -178,7 +178,7 @@ void NetworkConfigController::init()
     connect(ui->rdo_netconfig_61850_B, &QRadioButton::toggled, this, [this](bool checked) {
         if (!checked) return;
         // B 网依赖双网卡冗余，只有一个网卡时 B 网配置不可用，提示并退回 A 网
-        if (WISCOM::NETWORK::getNetworkCardsWithIp().size() < 2) {
+        if (WISCOM::NETWORK::getPhysicalNetworkCardsWithIp().size() < 2) {
             QMessageBox::warning(m_window, "B 网配置", "当前仅有一个网卡，B 网配置不可用。");
             QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
             ui->rdo_netconfig_61850_A->setChecked(true);
@@ -266,14 +266,15 @@ void NetworkConfigController::refreshNetworkStatusWidget(const QString &netcard,
     }
 }
 
-void NetworkConfigController::handleNetcardChanged(const QString &netcard, bool hasLocalNetData,
+void NetworkConfigController::handleNetcardChanged(const QString &netcard,
                                       QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe,
                                       bool *connectedFlag, QLabel *statusLabel)
 {
     // 更换网卡视为新的通信上下文：清除上一次测试的"已连接"状态
     if (connectedFlag) *connectedFlag = false;
-    if (!hasLocalNetData)
-        fillNetcardInfo(netcard, ipLe, maskLe, gwLe);
+    // 这里由用户的下拉选择信号触发，必须展示新网卡的实时配置。
+    // 数据库是否保存过旧网卡配置不应阻止刷新。
+    fillNetcardInfo(netcard, ipLe, maskLe, gwLe);
     refreshNetworkStatusWidget(netcard, connectedFlag, statusLabel);
 }
 
@@ -359,7 +360,7 @@ bool NetworkConfigController::has61850LocalNetData() const
 
 void NetworkConfigController::on104NetcardChanged(const QString &netcard)
 {
-    handleNetcardChanged(netcard, has104LocalNetData(),
+    handleNetcardChanged(netcard,
                          ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
                          &m_104Connected, ui->lbl_connstatus_104);
 }
@@ -532,14 +533,14 @@ void NetworkConfigController::onTestTimeout(QTcpSocket *socket, QPushButton *btn
 
 void NetworkConfigController::onBackendNetcardChanged(const QString &netcard)
 {
-    handleNetcardChanged(netcard, hasBackendLocalNetData(),
+    handleNetcardChanged(netcard,
                          ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
                          &m_backendConnected, ui->lbl_connstatus_backend);
 }
 
 void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
 {
-    handleNetcardChanged(netcard, has61850LocalNetData(),
+    handleNetcardChanged(netcard,
                          ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
                          &m_61850Connected, ui->lbl_connstatus_61850);
     // 网卡数量可能因热插拔变化，顺带刷新 B 网入口可用状态
@@ -549,7 +550,8 @@ void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
 // 按当前网卡数量刷新 B 网入口可用状态（双网冗余需要至少两张网卡）
 void NetworkConfigController::updateBnetEnablement()
 {
-    ui->rdo_netconfig_61850_B->setEnabled(WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2);
+    ui->rdo_netconfig_61850_B->setEnabled(
+        WISCOM::NETWORK::getPhysicalNetworkCardsWithIp().size() >= 2);
 }
 
 void NetworkConfigController::testBackendConnection()

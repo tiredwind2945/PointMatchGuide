@@ -391,30 +391,34 @@ void MainWindow::slot_openProjectManager()
 
 void MainWindow::applyProjectMode()
 {
-    // 模式只驱动界面显隐（5 步向导三种模式不变，差异在页面内容）：
-    //   站内远动校核 / 主厂站自动对点：全功能，全部 tab 与通道分组显示；
-    //   模拟主站对点（预验收）：由继保仪实发点位，无装置模拟 / 自动对点 / 后台验证，
-    //     数据模拟页只保留 104 模拟 tab，通道建立页只保留 104 通道分组。
-    const bool isMasterSim = (m_projectMode == QLatin1String(ProjectMode::kMasterSim));
+    // 页面能力集中由 ProjectMode 定义。formal 是厂站端执行模式，不能加载
+    // 本工具的 104 模拟主站和后台结果判定功能。
+    const ProjectMode::UiPolicy policy = ProjectMode::uiPolicy(m_projectMode);
 
     // ---- 页面4 数据模拟页 tab 显隐 ----
+    const int idx104 = ui->tab_simu->indexOf(ui->tab_simu_104);
     const int idx61850 = ui->tab_simu->indexOf(ui->tab_simu_61850);
     const int idxPtm = ui->tab_simu->indexOf(ui->tab_simu_ptm);
     const int idxBackend = ui->tab_simu->indexOf(ui->tab_simu_backend);
+    if (idx104 >= 0)
+        ui->tab_simu->setTabVisible(idx104, policy.simulator104);
     if (idx61850 >= 0)
-        ui->tab_simu->setTabVisible(idx61850, !isMasterSim);
+        ui->tab_simu->setTabVisible(idx61850, policy.simulator61850);
     if (idxPtm >= 0)
-        ui->tab_simu->setTabVisible(idxPtm, !isMasterSim);
+        ui->tab_simu->setTabVisible(idxPtm, policy.localPointMatch);
     if (idxBackend >= 0)
-        ui->tab_simu->setTabVisible(idxBackend, !isMasterSim);
-    // 若当前正停留在将隐藏的 tab，切回第一个可见 tab（104 模拟）
-    if (isMasterSim && !ui->tab_simu->isTabVisible(ui->tab_simu->currentIndex()))
-        ui->tab_simu->setCurrentIndex(0);
+        ui->tab_simu->setTabVisible(idxBackend, policy.backendVerification);
+    // 若当前页被新模式隐藏，切换到该模式第一个可用的厂站端功能页。
+    if (!ui->tab_simu->isTabVisible(ui->tab_simu->currentIndex())) {
+        const int preferred = policy.simulator104 ? idx104 : idx61850;
+        if (preferred >= 0)
+            ui->tab_simu->setCurrentIndex(preferred);
+    }
 
     // ---- 页面3 通道建立页分组显隐 ----
-    ui->grb_netconfig_104->setVisible(true);
-    ui->grb_netconfig_61850->setVisible(!isMasterSim);
-    ui->grb_netconfig_backend->setVisible(!isMasterSim);
+    ui->grb_netconfig_104->setVisible(policy.channel104);
+    ui->grb_netconfig_61850->setVisible(policy.channel61850);
+    ui->grb_netconfig_backend->setVisible(policy.channelBackend);
 }
 
 void MainWindow::closeCurrentProject()
@@ -528,7 +532,15 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 对点模式：已保存则恢复；未设置（旧工程）则提示一次，取消则本次按默认处理
     QString mode = info.value("Info/mode").toString();
-    if (mode.isEmpty()) {
+    // 工程库保留业务元数据的权威副本；ini 缺失时优先使用数据库中的模式。
+    if (!ProjectMode::isValid(mode)) {
+        const QString databaseMode = DBManager::instance().projectMode();
+        if (ProjectMode::isValid(databaseMode)) {
+            mode = databaseMode;
+            info.setValue("Info/mode", mode);
+        }
+    }
+    if (!ProjectMode::isValid(mode)) {
         ProjectModeDialog modeDlg(this);
         if (modeDlg.exec() == QDialog::Accepted) {
             mode = modeDlg.mode();
@@ -537,10 +549,11 @@ void MainWindow::loadProjectContext(const QString &projectDir)
             mode = ProjectMode::defaultMode();
         }
     }
+    mode = ProjectMode::normalize(mode);
     m_projectMode = mode;
 
     // 初始化 project ID
-    m_currentProjectId = DBManager::instance().ensureProject(projName, stationName);
+    m_currentProjectId = DBManager::instance().ensureProject(projName, stationName, mode);
 
     // 更新窗口标题（含对点模式徽标）
     QString title = "自动对点向导";
