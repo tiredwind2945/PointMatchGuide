@@ -15,6 +15,7 @@
 #include <QMessageBox>
 #include <QHeaderView>
 #include <QDateTime>
+#include "include/networkhelper.h"
 
 Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     : QDialog(parent)
@@ -26,17 +27,52 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     setWindowFlag(Qt::WindowMinimizeButtonHint, true);
     setWindowFlag(Qt::WindowMaximizeButtonHint, true);
 
-    ui->table_points->setColumnCount(4);
+    ui->table_points->setColumnCount(5);
     ui->table_points->setHorizontalHeaderLabels(
-        {QStringLiteral("IOA"), QStringLiteral("类型"),
+        {QStringLiteral("类型"), QStringLiteral("IOA"), QStringLiteral("描述"),
          QStringLiteral("值"), QStringLiteral("品质")});
     ui->table_points->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     ui->table_points->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
 
-    ui->rdo_yx_on->setChecked(true);
-    ui->sp_yc->setEnabled(false);   // 默认遥信
+    // 过滤常见的虚拟/虚拟化网卡（VMware、VirtualBox、Docker、VPN TAP、环回等），只留物理网卡
+    const auto isVirtualNic = [](const QString &name) {
+        const QString n = name.toLower();
+        static const QStringList markers = {
+            QStringLiteral("vmware"), QStringLiteral("virtualbox"),
+            QStringLiteral("virtual"), QStringLiteral("hyper-v"),
+            QStringLiteral("loopback"), QStringLiteral("wintun"),
+            QStringLiteral("tap-"), QStringLiteral("hamachi"),
+            QStringLiteral("zerotier"), QStringLiteral("tailscale"),
+            QStringLiteral("nordvpn"), QStringLiteral("docker"),
+            QStringLiteral("veth"), QStringLiteral("virbr"),
+            QStringLiteral("vboxnet"), QStringLiteral("vmnet"),
+            QStringLiteral("br-")};
+        for (const QString &m : markers)
+            if (n.contains(m))
+                return true;
+        return false;
+    };
+
+    // 枚举本机已配置 IPv4 的网卡（与系统网络配置工具同一套枚举），选中后回填监听IP
+    const QStringList cards = WISCOM::NETWORK::getNetworkCardsWithIp();
+    for (const QString &card : cards) {
+        if (isVirtualNic(card))
+            continue;
+        const WISCOM::NETWORK::NetcardInfo info =
+            WISCOM::NETWORK::getNetcardInfoByName(card);
+        if (!info.valid)
+            continue;
+        const QString ip = info.ip;
+        ui->cmb_nic->addItem(card, ip);
+    }
+    // 选中网卡后自动设置监听的本机IP
+    connect(ui->cmb_nic, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int index) {
+                if (index >= 0)
+                    ui->le_ip->setText(ui->cmb_nic->itemData(index).toString());
+            });
 
     // 状态栏 1s 刷新（在线时间 / 收发计数）
     m_statusTimer.setInterval(1000);
@@ -49,15 +85,8 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
             this, &Iec104ServerDialog::onImport);
     connect(ui->btn_import_project, &QPushButton::clicked,
             this, &Iec104ServerDialog::onImportProject);
-    connect(ui->btn_close, &QPushButton::clicked, this, &QDialog::accept);
-    connect(ui->btn_add, &QPushButton::clicked, this, &Iec104ServerDialog::onAddPoint);
-    connect(ui->btn_send_selected, &QPushButton::clicked,
-            this, &Iec104ServerDialog::onSendSelected);
-    connect(ui->btn_remove, &QPushButton::clicked, this, &Iec104ServerDialog::onRemovePoint);
     connect(ui->table_points, &QTableWidget::cellDoubleClicked,
             this, &Iec104ServerDialog::onRowDoubleClicked);
-    connect(ui->cmb_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &Iec104ServerDialog::onTypeChanged);
     // 筛选/搜索联动点表显示
     connect(ui->cmb_filter, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { applyFilter(); });
@@ -122,6 +151,7 @@ void Iec104ServerDialog::onImport()
                 PointRow r;
                 r.type = PointType::YX;
                 r.yxOn = false;
+                r.desc = p.des.isEmpty() ? p.alias : p.des;
                 const int ioa = normalize104Ioa(PointType::YX, p.yxNo);
                 if (ioa > 0)
                     pts.insert(ioa, r);
@@ -130,6 +160,7 @@ void Iec104ServerDialog::onImport()
                 PointRow r;
                 r.type = PointType::YC;
                 r.ycValue = 0.0f;
+                r.desc = p.des.isEmpty() ? p.alias : p.des;
                 const int ioa = normalize104Ioa(PointType::YC, p.ycNo);
                 if (ioa > 0)
                     pts.insert(ioa, r);
@@ -145,10 +176,11 @@ void Iec104ServerDialog::onImport()
             // 遥信初始值=分，遥测初始值=0；IOA 按工程约定归一化（与主站模拟一致）
             QMap<int, PointRow> pts;
             int ykCnt = 0;
-            for (const XlsxPointEx &p : yxList) {
+for (const XlsxPointEx &p : yxList) {
                 PointRow r;
                 r.type = PointType::YX;
                 r.yxOn = false;
+                r.desc = p.signalName.isEmpty() ? p.bayName : p.signalName;
                 const int ioa = normalize104Ioa(PointType::YX, p.id);
                 if (ioa > 0)
                     pts.insert(ioa, r);
@@ -157,16 +189,18 @@ void Iec104ServerDialog::onImport()
                 PointRow r;
                 r.type = PointType::YC;
                 r.ycValue = 0.0f;
+                r.desc = p.signalName.isEmpty() ? p.bayName : p.signalName;
                 const int ioa = normalize104Ioa(PointType::YC, p.id);
                 if (ioa > 0)
                     pts.insert(ioa, r);
             }
             // 遥控点一并导入（按位置反馈遥信参与总召/变位联动）：
             // IOA 取表头 104 通道起始位置 + 序号 - 1（与主站模拟一致）
-            for (const XlsxPointEx &p : ykList) {
+for (const XlsxPointEx &p : ykList) {
                 PointRow r;
                 r.type = PointType::YK;
                 r.yxOn = false;
+                r.desc = p.signalName.isEmpty() ? p.bayName : p.signalName;
                 const int ioa = p.startIoa > 0 ? p.startIoa + p.id - 1 : p.id;
                 if (ioa > 0) {
                     pts.insert(ioa, r);
@@ -197,10 +231,11 @@ void Iec104ServerDialog::onImportProject()
     const auto masterPts = DBManager::instance().loadMasterPoints(projectId);
     QMap<int, PointRow> pts;
     int yxCnt = 0, ycCnt = 0, ykCnt = 0;
-    for (const MasterPointRecord &mp : masterPts) {
+for (const MasterPointRecord &mp : masterPts) {
         PointRow r;
         r.yxOn = false;
         r.ycValue = 0.0f;
+        r.desc = mp.description.isEmpty() ? mp.name : mp.description;
         int ioa = 0;
         if (mp.pointType == PointType::YX || mp.pointType == PointType::YC) {
             r.type = mp.pointType;
@@ -228,35 +263,12 @@ void Iec104ServerDialog::onImportProject()
                       .arg(yxCnt).arg(ycCnt).arg(ykCnt));
 }
 
-void Iec104ServerDialog::onAddPoint()
-{
-    const int ioa = ui->sp_ioa->value();
-    if (ioa <= 0) {
-        QMessageBox::warning(this, "104服务端", "请输入有效的 IOA（1-16777215）");
-        return;
-    }
-
-    PointRow row;
-    row.type = ui->cmb_type->currentIndex() == 0 ? PointType::YX : PointType::YC;
-    row.yxOn = ui->rdo_yx_on->isChecked();
-    row.ycValue = static_cast<float>(ui->sp_yc->value());
-    row.quality = ui->chk_bad->isChecked() ? 0x80 : 0;   // 104 QDS：IV=bit7=0x80 表示 BAD
-    m_points.insert(ioa, row);
-    // 仅更新点表（总召应答值），不自发上送；需要上送时用“发送选中”
-    applyPointToServer(ioa, row, false);
-
-    refreshTable();
-    updateStartEnabled();
-    appendEvent(QString("添加/更新点 IOA=%1（%2）")
-                    .arg(ioa).arg(pointTypeName(row.type)));
-}
-
 void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
 {
     Q_UNUSED(column);
     if (row < 0 || row >= ui->table_points->rowCount())
         return;
-    const int ioa = ui->table_points->item(row, 0)->text().toInt();
+    const int ioa = ui->table_points->item(row, 1)->text().toInt();   // 列1=IOA
     if (!m_points.contains(ioa))
         return;
 
@@ -283,67 +295,26 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
     refreshTable();
 }
 
-void Iec104ServerDialog::onSendSelected()
-{
-    const int row = ui->table_points->currentRow();
-    if (row < 0 || row >= ui->table_points->rowCount()) {
-        QMessageBox::information(this, "发送", "请先在点表中选择一行。");
-        return;
-    }
-    const int ioa = ui->table_points->item(row, 0)->text().toInt();
-    if (!m_points.contains(ioa))
-        return;
-
-    const PointRow &pt = m_points.value(ioa);
-    applyPointToServer(ioa, pt, true);   // 按当前值自发上送
-    if (pt.type == PointType::YX) {
-        appendEvent(QString("发送遥信 IOA=%1 值=%2（变位上送）")
-                        .arg(ioa).arg(pt.yxOn ? "合" : "分"));
-    } else {
-        appendEvent(QString("发送遥测 IOA=%1 值=%2")
-                        .arg(ioa).arg(pt.ycValue, 0, 'f', 3));
-    }
-}
-
-void Iec104ServerDialog::onRemovePoint()
-{
-    const int row = ui->table_points->currentRow();
-    if (row < 0)
-        return;
-    const int ioa = ui->table_points->item(row, 0)->text().toInt();
-    m_points.remove(ioa);
-    m_server.removePoint(ioa);
-    refreshTable();
-    updateStartEnabled();
-    appendEvent(QString("删除点 IOA=%1").arg(ioa));
-}
-
-void Iec104ServerDialog::onTypeChanged(int index)
-{
-    const bool isYc = (index == 1);
-    ui->sp_yc->setEnabled(isYc);
-    ui->rdo_yx_on->setEnabled(!isYc);
-    ui->rdo_yx_off->setEnabled(!isYc);
-}
-
 void Iec104ServerDialog::applyFilter()
 {
-    // 按“类型”下拉 + 搜索关键字（IOA/类型/值）隐藏不匹配行
+    // 按“类型”下拉 + 搜索关键字（IOA/类型/描述/值）隐藏不匹配行
     const QString typeText = ui->cmb_filter->currentText();
     const QString search = ui->le_search->text().trimmed();
     const bool typeFilter = (typeText != QStringLiteral("全部"));
     for (int r = 0; r < ui->table_points->rowCount(); ++r) {
         bool visible = true;
         if (typeFilter) {
-            const QString cellType = ui->table_points->item(r, 1)->text();
+            const QString cellType = ui->table_points->item(r, 0)->text();   // 列0=类型
             visible = (cellType == typeText);
         }
         if (visible && !search.isEmpty()) {
-            const QString ioaText = ui->table_points->item(r, 0)->text();
-            const QString typeCell = ui->table_points->item(r, 1)->text();
-            const QString valueCell = ui->table_points->item(r, 2)->text();
+            const QString ioaText = ui->table_points->item(r, 1)->text();    // 列1=IOA
+            const QString typeCell = ui->table_points->item(r, 0)->text();
+            const QString descCell = ui->table_points->item(r, 2)->text();   // 列2=描述
+            const QString valueCell = ui->table_points->item(r, 3)->text();  // 列3=值
             visible = ioaText.contains(search, Qt::CaseInsensitive)
                    || typeCell.contains(search, Qt::CaseInsensitive)
+                   || descCell.contains(search, Qt::CaseInsensitive)
                    || valueCell.contains(search, Qt::CaseInsensitive);
         }
         ui->table_points->setRowHidden(r, !visible);
@@ -383,27 +354,29 @@ void Iec104ServerDialog::onCommandReceived(quint8 type, quint32 ioa, const QStri
 void Iec104ServerDialog::onPointUpdated(int ioa, int type, bool yxOn, float ycValue,
                                         quint8 quality)
 {
-    PointRow row;
+PointRow row;
     row.type = type;
     row.yxOn = yxOn;
     row.ycValue = ycValue;
     row.quality = quality;
+    if (m_points.contains(ioa))
+        row.desc = m_points.value(ioa).desc;   // 保留已有描述
     m_points.insert(ioa, row);
 
     const QString value = (row.type == PointType::YX || row.type == PointType::YK
                            || row.type == PointType::YT)
         ? (row.yxOn ? QStringLiteral("合") : QStringLiteral("分"))
         : QString::number(row.ycValue, 'f', 3);
-    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
-        QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
+for (int r = 0; r < ui->table_points->rowCount(); ++r) {
+        QTableWidgetItem *ioaItem = ui->table_points->item(r, 1);   // 列1=IOA
         if (!ioaItem || ioaItem->text().toInt() != ioa)
             continue;
         // 空指针防护：表格行可能因筛选/重建处于中间状态
-        if (QTableWidgetItem *typeItem = ui->table_points->item(r, 1))
+        if (QTableWidgetItem *typeItem = ui->table_points->item(r, 0))
             typeItem->setText(pointTypeName(type));
-        if (QTableWidgetItem *valItem = ui->table_points->item(r, 2))
+        if (QTableWidgetItem *valItem = ui->table_points->item(r, 3))
             valItem->setText(value);
-        if (QTableWidgetItem *qItem = ui->table_points->item(r, 3))
+        if (QTableWidgetItem *qItem = ui->table_points->item(r, 4))
             qItem->setText(quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
         return;
     }
@@ -455,15 +428,16 @@ void Iec104ServerDialog::refreshTable()
     for (auto it = m_points.constBegin(); it != m_points.constEnd(); ++it) {
         const int ioa = it.key();
         const PointRow &row = it.value();
-        ui->table_points->insertRow(r);
-        ui->table_points->setItem(r, 0, new QTableWidgetItem(QString::number(ioa)));
-        ui->table_points->setItem(r, 1, new QTableWidgetItem(pointTypeName(row.type)));
+ui->table_points->insertRow(r);
+        ui->table_points->setItem(r, 0, new QTableWidgetItem(pointTypeName(row.type)));
+        ui->table_points->setItem(r, 1, new QTableWidgetItem(QString::number(ioa)));
+        ui->table_points->setItem(r, 2, new QTableWidgetItem(row.desc));
         const QString value = (row.type == PointType::YX || row.type == PointType::YK
                                || row.type == PointType::YT)
             ? (row.yxOn ? QStringLiteral("合") : QStringLiteral("分"))
             : QString::number(row.ycValue, 'f', 3);
-        ui->table_points->setItem(r, 2, new QTableWidgetItem(value));
-        ui->table_points->setItem(r, 3,
+        ui->table_points->setItem(r, 3, new QTableWidgetItem(value));
+        ui->table_points->setItem(r, 4,
             new QTableWidgetItem(row.quality & 0x80 ? QStringLiteral("BAD")
                                                     : QStringLiteral("GOOD")));
         ++r;

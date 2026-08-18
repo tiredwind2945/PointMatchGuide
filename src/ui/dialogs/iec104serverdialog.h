@@ -25,11 +25,7 @@ private slots:
     void onStopClicked();
     void onImport();
     void onImportProject();
-    void onAddPoint();
     void onRowDoubleClicked(int row, int column);
-    void onSendSelected();
-    void onRemovePoint();
-    void onTypeChanged(int index);
     void applyFilter();
     void onServerStateChanged(bool running);
     void onServerEvent(const QString &event);
@@ -44,6 +40,7 @@ private:
         bool yxOn = false;
         float ycValue = 0.0f;
         quint8 quality = 0;    ///< 104 QDS：bit7=IV=0x80 表示 BAD
+        QString desc;          ///< 描述/名称（来自导入来源，可能为空）
     };
 
     void appendEvent(const QString &event);
