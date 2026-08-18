@@ -3,6 +3,7 @@
 #include <QDialog>
 #include <QTimer>
 #include <QMap>
+#include <QSet>
 #include <memory>
 
 #include "iec104/iec104server.h"
@@ -31,7 +32,8 @@ private slots:
     void onServerEvent(const QString &event);
     void onCommandReceived(quint8 type, quint32 ioa, const QString &desc);
     void onPointUpdated(int ioa, int type, bool yxOn, float ycValue, quint8 quality);
-    void onClientCountChanged();
+    void onClientConnected(const QString &ip);
+    void onClientDisconnected(const QString &ip);
     void updateStatus();
 
 private:
@@ -44,7 +46,9 @@ private:
     };
 
     void appendEvent(const QString &event);
+    void highlightRow(int ioa);
     void refreshTable();
+    void updateClientLabel();
     void applyPointToServer(int ioa, const PointRow &row, bool spontaneous);
     /// 按点表是否为空更新“启动”按钮可用性（无点表不可启动）
     void updateStartEnabled();
@@ -55,4 +59,5 @@ private:
     Iec104Server m_server;
     QTimer m_statusTimer;
     QMap<int, PointRow> m_points;
+    QSet<QString> m_connectedIps;   ///< 当前已连接客户端 IP 集合
 };

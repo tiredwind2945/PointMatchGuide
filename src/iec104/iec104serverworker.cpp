@@ -132,16 +132,21 @@ bool Iec104ServerWorker::connectionRequestHandler(void *parameter, const char *i
 void Iec104ServerWorker::connectionEventHandler(void *parameter, IMasterConnection connection,
                                                 CS104_PeerConnectionEvent event)
 {
-    Q_UNUSED(connection);
+    // 获取客户端 IP 地址（连接未就绪时返回空串）
+    char ipBuf[64] = {0};
+    if (connection)
+        IMasterConnection_getPeerAddress(connection, ipBuf, sizeof(ipBuf));
+    const QString peerIp = QString::fromUtf8(ipBuf);
+
     auto *self = static_cast<Iec104ServerWorker *>(parameter);
     switch (event) {
     case CS104_CON_EVENT_CONNECTION_OPENED:
-        emit self->eventOccurred("客户端已连接");
-        emit self->clientConnected(QString());
+        emit self->eventOccurred(QString("客户端已连接（%1）").arg(peerIp));
+        emit self->clientConnected(peerIp);
         break;
     case CS104_CON_EVENT_CONNECTION_CLOSED:
-        emit self->eventOccurred("客户端已断开");
-        emit self->clientDisconnected(QString());
+        emit self->eventOccurred(QString("客户端已断开（%1）").arg(peerIp));
+        emit self->clientDisconnected(peerIp);
         break;
     case CS104_CON_EVENT_ACTIVATED:
         emit self->eventOccurred("链路激活（STARTDT 确认）");
@@ -185,8 +190,11 @@ bool Iec104ServerWorker::asduHandler(void *parameter, IMasterConnection connecti
     }
     // 主站上送的遥信/遥测（主站模拟“发送遥信/遥测”功能）：更新点值并展示
     if (type == M_SP_NA_1 || type == M_DP_NA_1
-        || type == M_ME_NA_1 || type == PMG_M_ME_NB_1
-        || type == M_ME_NC_1) {
+        || type == M_SP_TA_1 || type == M_DP_TA_1
+        || type == M_SP_TB_1 || type == M_DP_TB_1
+        || type == M_ME_NA_1 || type == M_ME_NB_1 || type == M_ME_NC_1
+        || type == PMG_M_ME_NB_1 || type == PMG_M_ME_ND_1
+        || type == M_ME_TD_1 || type == M_ME_TE_1 || type == M_ME_TF_1) {
         self->handleDataAsdu(connection, asdu);
         return true;
     }
@@ -269,29 +277,15 @@ void Iec104ServerWorker::handleCommand(IMasterConnection connection, CS101_ASDU 
                       | (static_cast<quint32>(payload[2]) << 16);
     const quint8 cmd = payload[3];
     const quint16 reqCa = static_cast<quint16>(CS101_ASDU_getCA(asdu));
-    // SCO 两种现场布局兼容解析：
-    //   国标标准：bit0=S/E（1选择/0执行），bit4-5=DCS（01=分、10=合）
-    //   南网扩展（南瑞 PCS）：bit0=SCS（0=分、1=合），bit7=S/E（1选择/0执行）
-    // 判定：bit7 置位→南网选择；bit4/5 置位→国标（按 DCS 取合/分）；
-    //       两者皆无→南网执行（合/分取 bit0）
-    const bool nariSelect = (cmd & 0x80) != 0;
-    const bool stdDcs     = (cmd & 0x30) != 0;
-    bool select;
-    bool close;
-    if (nariSelect || !stdDcs) {
-        select = nariSelect;
-        close  = (cmd & 0x01) != 0;   // 南网 SCS：1=合 0=分
-    } else {
-        select = (cmd & 0x01) != 0;
-        close  = (cmd & 0x20) != 0;   // 国标 DCS：0x20=合 0x10=分
-    }
 
+    bool select = false;
+    bool close  = false;
     float value = 0.0f;
     QString desc;
+
     if (isYt) {
         // 遥调 SEP：S/E 位兼容国标 bit0 与南网 bit7
-        const bool setptSelect = ((cmd & 0x01) != 0) || ((cmd & 0x80) != 0);
-        select = setptSelect;
+        select = ((cmd & 0x01) != 0) || ((cmd & 0x80) != 0);
         if (size >= 8) {
             quint32 raw = static_cast<quint32>(payload[4])
                         | (static_cast<quint32>(payload[5]) << 8)
@@ -301,9 +295,23 @@ void Iec104ServerWorker::handleCommand(IMasterConnection connection, CS101_ASDU 
         }
         desc = QString("%1 IOA=%2 值=%3")
                    .arg(cot == COT_DEACT ? "遥调撤销"
-                        : (setptSelect ? "遥调预置" : "遥调执行"))
+                        : (select ? "遥调预置" : "遥调执行"))
                    .arg(ioa).arg(value, 0, 'f', 2);
     } else {
+        // 遥控 SCO 两种现场布局兼容解析：
+        //   国标标准：bit0=S/E（1选择/0执行），bit4-5=DCS（01=分、10=合）
+        //   南网扩展（南瑞 PCS）：bit0=SCS（0=分、1=合），bit7=S/E（1选择/0执行）
+        // 判定：bit7 置位→南网选择；bit4/5 置位→国标（按 DCS 取合/分）；
+        //       两者皆无→南网执行（合/分取 bit0）
+        const bool nariSelect = (cmd & 0x80) != 0;
+        const bool stdDcs     = (cmd & 0x30) != 0;
+        if (nariSelect || !stdDcs) {
+            select = nariSelect;
+            close  = (cmd & 0x01) != 0;   // 南网 SCS：1=合 0=分
+        } else {
+            select = (cmd & 0x01) != 0;
+            close  = (cmd & 0x20) != 0;   // 国标 DCS：0x20=合 0x10=分
+        }
         desc = QString("%1 IOA=%2 %3")
                    .arg(cot == COT_DEACT ? "遥控撤销"
                         : (select ? "遥控选择" : "遥控执行"))
@@ -366,29 +374,66 @@ void Iec104ServerWorker::handleDataAsdu(IMasterConnection connection, CS101_ASDU
     const uint8_t *payload = CS101_ASDU_getPayload(asdu);
     const int size = CS101_ASDU_getPayloadSize(asdu);
 
-    const bool isYx    = (type == M_SP_NA_1 || type == M_DP_NA_1);
-    const bool isFloat = (type == M_ME_NC_1);
-    const bool isNva   = (type == M_ME_NA_1 || type == PMG_M_ME_NB_1);
-    if (!isYx && !isFloat && !isNva)
-        return;   // 由 asduHandler 保证只进本函数
+    // 按类型判定数据分类与各字段字节数
+    // 遥信类型（值 1 字节）：含无时标/带CP24Time2a/带CP56Time2a
+    const bool isYx = (type == M_SP_NA_1 || type == M_DP_NA_1
+                    || type == M_SP_TA_1 || type == M_DP_TA_1
+                    || type == M_SP_TB_1 || type == M_DP_TB_1);
+    const bool isDouble = (type == M_DP_NA_1 || type == M_DP_TA_1 || type == M_DP_TB_1);
 
-    const int valBytes = isYx ? 1 : (isFloat ? 4 : 2);
-    // 按整帧信息体长度判定是否带 QDS（现场线规 TI=1/10/13 带 QDS，TI=9 标准无）：
-    // 与 Iec104Client 接收侧同一机制，避免多对象无 QDS 帧错位
-    int totalWith = 0;
-    int totalNo   = 0;
-    for (int i = 0; i < objCount; ++i) {
-        const int ioaBytes = (i == 0 || !seq) ? 3 : 0;
-        totalWith += ioaBytes + valBytes + 1;
-        totalNo   += ioaBytes + valBytes;
+    // 时标字节数：CP24Time2a=3、CP56Time2a=7、无=0
+    int tsBytes = 0;
+    if (type == M_SP_TA_1 || type == M_DP_TA_1)
+        tsBytes = 3;
+    else if (type == M_SP_TB_1 || type == M_DP_TB_1
+             || type == M_ME_TD_1 || type == M_ME_TE_1 || type == M_ME_TF_1)
+        tsBytes = 7;
+
+    // 遥测值字节数与格式判定
+    int valBytes = 1;
+    bool isFloat = false;
+    if (!isYx) {
+        if (type == M_ME_NC_1 || type == PMG_M_ME_ND_1 || type == M_ME_TF_1) {
+            valBytes = 4;
+            isFloat = true;
+        } else {
+            valBytes = 2;  // M_ME_NA_1、M_ME_NB_1、PMG_M_ME_NB_1、M_ME_TD_1、M_ME_TE_1
+        }
     }
-    const bool hasQds = (totalWith == size) || (totalNo != size);
+
+    // QDS 判定：M_ME_NA_1(9) 无 QDS；M_ME_NC_1(13) 双布局（有/无 QDS）；
+    // 遥信标准类型(1/3) 可选 QDS；其余均有 QDS；带时标的遥信(2/4/30/31)按标准无 QDS
+    bool hasQds = true;
+    if (type == M_ME_NA_1) {
+        hasQds = false;
+    } else if (type == M_ME_NC_1) {
+        int totalWithQds = 0;
+        int totalNoQds   = 0;
+        for (int i = 0; i < objCount; ++i) {
+            const int ioaBytes = (i == 0 || !seq) ? 3 : 0;
+            totalWithQds += ioaBytes + valBytes + 1;
+            totalNoQds   += ioaBytes + valBytes;
+        }
+        hasQds = (totalWithQds == size) || (totalNoQds != size);
+    } else if (type == M_SP_NA_1 || type == M_DP_NA_1) {
+        int totalWithQds = 0;
+        int totalNoQds   = 0;
+        for (int i = 0; i < objCount; ++i) {
+            const int ioaBytes = (i == 0 || !seq) ? 3 : 0;
+            totalWithQds += ioaBytes + 1 + 1;
+            totalNoQds   += ioaBytes + 1;
+        }
+        hasQds = (totalWithQds == size) || (totalNoQds != size);
+    }
+    // 带时标的遥信(2/4/30/31)按标准 IEC 布局无 QDS
+    if (type == M_SP_TA_1 || type == M_DP_TA_1 || type == M_SP_TB_1 || type == M_DP_TB_1)
+        hasQds = false;
 
     int pos = 0;
     quint32 baseIoa = 0;
     for (int i = 0; i < objCount; ++i) {
         const int needIoa = (i == 0 || !seq) ? 3 : 0;
-        const int objBytes = needIoa + valBytes + (hasQds ? 1 : 0);
+        const int objBytes = needIoa + valBytes + (hasQds ? 1 : 0) + tsBytes;
         if (pos + objBytes > size)
             break;
 
@@ -404,8 +449,10 @@ void Iec104ServerWorker::handleDataAsdu(IMasterConnection connection, CS101_ASDU
         }
 
         const quint8 quality = hasQds ? payload[pos + valBytes] : 0;
+        const int tsOffset = pos + valBytes + (hasQds ? 1 : 0);
+
         if (isYx) {
-            const bool on = (type == M_DP_NA_1)
+            const bool on = isDouble
                 ? ((payload[pos] & 0x03) == 2)
                 : ((payload[pos] & 0x01) != 0);
             ServerPoint pt;
@@ -439,7 +486,7 @@ void Iec104ServerWorker::handleDataAsdu(IMasterConnection connection, CS101_ASDU
             emit eventOccurred(QString("收到主站上送遥测 IOA=%1 值=%2")
                                    .arg(ioa).arg(v, 0, 'f', 2));
         }
-        pos += valBytes + (hasQds ? 1 : 0);
+        pos = tsOffset + tsBytes;
     }
 }
 

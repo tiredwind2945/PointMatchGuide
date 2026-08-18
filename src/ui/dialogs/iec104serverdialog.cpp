@@ -102,9 +102,9 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     connect(&m_server, &Iec104Server::pointUpdated,
             this, &Iec104ServerDialog::onPointUpdated);
     connect(&m_server, &Iec104Server::clientConnected,
-            this, [this](const QString &) { onClientCountChanged(); });
+            this, &Iec104ServerDialog::onClientConnected);
     connect(&m_server, &Iec104Server::clientDisconnected,
-            this, [this](const QString &) { onClientCountChanged(); });
+            this, &Iec104ServerDialog::onClientDisconnected);
 
     onServerStateChanged(false);
     refreshTable();
@@ -274,11 +274,11 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
 
     PointRow &pt = m_points[ioa];
     if (pt.type == PointType::YX) {
-        // 遥信变位：双击切换 合↔分
+        // 遥信变位：双击切换 合/分 并立即自发上送（与"发送选中"行为一致）
         const bool oldOn = pt.yxOn;
         pt.yxOn = !oldOn;
-        applyPointToServer(ioa, pt, false);
-        appendEvent(QString("遥信变位 IOA=%1 %2→%3")
+        applyPointToServer(ioa, pt, true);
+        appendEvent(QString("遥信变位 IOA=%1 %2→%3（自发上送）")
                         .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分"));
     } else {
         // 遥测修改值：弹窗输入新值
@@ -346,8 +346,8 @@ void Iec104ServerDialog::onServerEvent(const QString &event)
 void Iec104ServerDialog::onCommandReceived(quint8 type, quint32 ioa, const QString &desc)
 {
     Q_UNUSED(type);
-    Q_UNUSED(ioa);
     appendEvent(QString("收到命令：%1").arg(desc));
+    highlightRow(static_cast<int>(ioa));
 }
 
 // 点值变化（收到主站上送 / 遥控/遥调执行联动）：同步本地点表并刷新表格行
@@ -384,10 +384,16 @@ for (int r = 0; r < ui->table_points->rowCount(); ++r) {
     refreshTable();
 }
 
-void Iec104ServerDialog::onClientCountChanged()
+void Iec104ServerDialog::onClientConnected(const QString &ip)
 {
-    if (ui->lbl_client)
-        ui->lbl_client->setText(QString("客户端：%1").arg(m_server.clientCount()));
+    m_connectedIps.insert(ip);
+    updateClientLabel();
+}
+
+void Iec104ServerDialog::onClientDisconnected(const QString &ip)
+{
+    m_connectedIps.remove(ip);
+    updateClientLabel();
 }
 
 void Iec104ServerDialog::updateStatus()
@@ -403,7 +409,21 @@ void Iec104ServerDialog::updateStatus()
     if (ui->lbl_txrx)
         ui->lbl_txrx->setText(QString("收发：%1 / %2")
                                   .arg(m_server.txCount()).arg(m_server.rxCount()));
-    onClientCountChanged();
+    updateClientLabel();
+}
+
+void Iec104ServerDialog::updateClientLabel()
+{
+    if (!ui->lbl_client)
+        return;
+    const int count = m_connectedIps.size();
+    if (count == 0) {
+        ui->lbl_client->setText(QStringLiteral("客户端：0"));
+    } else {
+        const QStringList ips = m_connectedIps.values();
+        ui->lbl_client->setText(QString("客户端：%1（%2）")
+                                    .arg(count).arg(ips.join(QStringLiteral(", "))));
+    }
 }
 
 void Iec104ServerDialog::appendEvent(const QString &event)
@@ -419,6 +439,18 @@ void Iec104ServerDialog::appendEvent(const QString &event)
         ui->lw_events->blockSignals(false);
     }
     ui->lw_events->scrollToBottom();
+}
+
+void Iec104ServerDialog::highlightRow(int ioa)
+{
+    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
+        QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
+        if (!ioaItem || ioaItem->text().toInt() != ioa)
+            continue;
+        ui->table_points->selectRow(r);
+        ui->table_points->scrollToItem(ioaItem);
+        return;
+    }
 }
 
 void Iec104ServerDialog::refreshTable()

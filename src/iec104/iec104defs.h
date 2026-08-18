@@ -1,5 +1,6 @@
 #pragma once
 #include <QtGlobal>
+#include "iec60870_common.h"
 
 // Type Identification
 // 说明：13 在本工具与南瑞系装置的现场约定中用作“不带时标的短浮点遥测”

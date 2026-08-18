@@ -527,3 +527,8 @@ target_include_directories(pmg_scdversion_test PRIVATE
 )
 target_link_libraries(pmg_scdversion_test PRIVATE Qt5::Core Qt5::Xml)
 add_test(NAME scdversion COMMAND pmg_scdversion_test)
+
+# ====================================================================
+# 移动端 IEC 104 App（独立子目录，仅 Android 构建时启用）
+# ====================================================================
+add_subdirectory(app/mobile)
