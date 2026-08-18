@@ -233,7 +233,7 @@ void Iec104ClientDialog::onImportProject()
 {
     if (!DBManager::instance().isProjectOpen()) {
         QMessageBox::warning(this, "导入点表",
-                             "当前未打开工程，请先打开工程，或改用"导入Excel点表"。");
+                             "当前未打开工程，请先打开工程，或改用\u201C导入Excel点表\u201D。");
         return;
     }
 
