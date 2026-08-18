@@ -103,35 +103,69 @@ void AppLauncherDialog::buildAppGrid()
 
 void AppLauncherDialog::launchApp(const AppEntry &entry)
 {
+    if (QDialog *opened = findOpenApp(entry.key)) {
+        // 同一功能只保留一个实例；重复点击时恢复、置顶并聚焦已有窗口。
+        opened->showNormal();
+        opened->raise();
+        opened->activateWindow();
+        return;
+    }
+
     if (entry.key == QStringLiteral("filediff")) {
-        FileDiffDialog dlg(this);
-        dlg.exec();
+        registerOpenApp(entry.key, std::make_unique<FileDiffDialog>(this));
         return;
     }
     if (entry.key == QStringLiteral("iec104server")) {
-        // 对话框持有协议服务端和工作线程，使用堆对象确保 exec() 返回后确定析构。
-        auto dlg = std::make_unique<Iec104ServerDialog>(this);
-        dlg->exec();
+        registerOpenApp(entry.key, std::make_unique<Iec104ServerDialog>(this));
         return;
     }
     if (entry.key == QStringLiteral("iec104client")) {
-        // Iec104ClientDialog 内含协议客户端和工作线程，不在按钮回调栈上构造大对象。
-        // 智能指针保证 exec() 返回后按确定顺序析构，并避免类布局变化时破坏回调栈。
-        auto dlg = std::make_unique<Iec104ClientDialog>(this);
-        dlg->exec();
+        registerOpenApp(entry.key, std::make_unique<Iec104ClientDialog>(this));
         return;
     }
     if (entry.key == QStringLiteral("iec61850server")) {
-        Iec61850ServerDialog dlg(this);
-        dlg.exec();
+        registerOpenApp(entry.key, std::make_unique<Iec61850ServerDialog>(this));
         return;
     }
     if (entry.key == QStringLiteral("iec61850client")) {
-        Iec61850ClientDialog dlg(this);
-        dlg.exec();
+        registerOpenApp(entry.key, std::make_unique<Iec61850ClientDialog>(this));
         return;
     }
     // 规划中应用统一占位提示
     QMessageBox::information(this, "提示",
         QString("%1 正在开发中，后续版本开放，敬请期待。").arg(entry.name));
+}
+
+QDialog *AppLauncherDialog::findOpenApp(const QString &key) const
+{
+    const auto it = m_openApps.constFind(key);
+    return it == m_openApps.constEnd() ? nullptr : it.value().data();
+}
+
+void AppLauncherDialog::registerOpenApp(const QString &key, std::unique_ptr<QDialog> dialog)
+{
+    if (!dialog)
+        return;
+
+    QDialog *dialogPtr = dialog.get();
+    dialogPtr->setProperty("appLauncherKey", key);
+    dialogPtr->setWindowModality(Qt::NonModal);
+    dialogPtr->setModal(false);
+    // close() 结束原生窗口事件后由 Qt 安全地 deleteLater，不能在 finished 回调中直接析构。
+    dialogPtr->setAttribute(Qt::WA_DeleteOnClose, true);
+
+    m_openApps.insert(key, QPointer<QDialog>(dialogPtr));
+    connect(dialogPtr, &QObject::destroyed, this, [this, key, dialogPtr]() {
+        // 防止旧实例的延迟 destroyed 信号误删同 key 的新实例。
+        const auto it = m_openApps.find(key);
+        if (it != m_openApps.end()
+            && (it.value().isNull() || it.value().data() == dialogPtr))
+            m_openApps.erase(it);
+    });
+
+    // 所有权转交给 Qt：WA_DeleteOnClose 负责关闭时释放，父窗口负责应用退出时兜底释放。
+    dialog.release();
+    dialogPtr->show();
+    dialogPtr->raise();
+    dialogPtr->activateWindow();
 }

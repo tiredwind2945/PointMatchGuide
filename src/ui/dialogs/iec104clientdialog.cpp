@@ -26,6 +26,7 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     // 允许最小化/最大化窗口
     setWindowFlag(Qt::WindowMinimizeButtonHint, true);
     setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    ui->sp_bottom->setSizes({3000, 2000}); 
 
     ui->table_points->setColumnCount(5);
     ui->table_points->setHorizontalHeaderLabels(

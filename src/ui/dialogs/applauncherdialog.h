@@ -1,11 +1,14 @@
 #pragma once
 
 #include <QDialog>
+#include <QHash>
 #include <QString>
 #include <QList>
+#include <QPointer>
 #include <memory>
 
 namespace Ui { class AppLauncherDialog; }
+class QDialog;
 
 /// 全部应用入口（类安卓应用列表）
 ///
@@ -31,6 +34,12 @@ private:
 
     void buildAppGrid();
     void launchApp(const AppEntry &entry);
+    /// 已打开同类应用时返回其窗口；用于落实“不同应用并行、同类应用单实例”。
+    QDialog *findOpenApp(const QString &key) const;
+    /// 注册非模态应用窗口，并在窗口关闭后安全释放其资源。
+    void registerOpenApp(const QString &key, std::unique_ptr<QDialog> dialog);
 
     std::unique_ptr<Ui::AppLauncherDialog> ui;
+    /// Qt 延迟销毁窗口，QPointer 在对象释放后自动置空，避免关闭事件期间直接析构。
+    QHash<QString, QPointer<QDialog>> m_openApps;
 };
