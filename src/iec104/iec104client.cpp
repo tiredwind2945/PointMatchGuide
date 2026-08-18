@@ -17,6 +17,10 @@ Iec104Client::Iec104Client(QObject *parent)
     // 避免在析构函数里跨线程 delete 触发 Qt 断言（"Cannot send events to objects owned
     // by a different thread"）。
     connect(m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
+    // worker 先释放 lib60870 资源，完成后再退出线程事件循环。
+    // quit() 是线程安全的；使用 DirectConnection 避免主线程 wait() 时信号无法投递。
+    connect(m_worker, &Iec104Worker::shutdownFinished,
+            m_thread, &QThread::quit, Qt::DirectConnection);
 
     // worker 信号 → 本类槽（自动队列连接，跨线程安全）
     connect(m_worker, &Iec104Worker::connectionEvent,
@@ -57,10 +61,12 @@ Iec104Client::Iec104Client(QObject *parent)
 Iec104Client::~Iec104Client()
 {
     if (m_thread && m_thread->isRunning()) {
-        // 通知工作线程停止轮询并释放连接（队列投递，先于 quit 处理），再退出事件循环
+        // 异步进入 worker 线程清理；shutdownFinished 只有在资源完全释放后才触发 quit。
+        // 不使用 BlockingQueuedConnection，避免关闭窗口时主线程与 worker 互等。
+        qCInfo(logComm, "IEC104 client shutdown requested");
         QMetaObject::invokeMethod(m_worker, "shutdown", Qt::QueuedConnection);
-        m_thread->quit();
         m_thread->wait();
+        qCInfo(logComm, "IEC104 client shutdown completed");
     }
     // 线程已停止，worker 对象已由 QThread::finished → deleteLater 在自身线程释放；
     // 此处只清空指针，不再跨线程 delete（避免 Qt 线程归属断言）

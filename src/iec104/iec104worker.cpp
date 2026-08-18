@@ -60,6 +60,7 @@ void Iec104Worker::stopConnection()
 void Iec104Worker::shutdown()
 {
     destroyConnection();
+    emit shutdownFinished();
 }
 
 // ================= 发送 =================

@@ -54,6 +54,10 @@ public slots:
     void shutdown();
 
 signals:
+    /// shutdown() 已在工作线程完成连接与轮询资源释放。
+    /// Iec104Client 用此信号触发 QThread 退出，避免清理任务与 quit() 竞态。
+    void shutdownFinished();
+
     /// 连接事件（值为 WorkerEvent），在工作线程发出，接收方应作跨线程处理
     void connectionEvent(int event);
     /// startThreadless 连接失败（未建立 TCP 连接）

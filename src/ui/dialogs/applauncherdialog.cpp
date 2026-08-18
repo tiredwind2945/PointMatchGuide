@@ -114,8 +114,10 @@ void AppLauncherDialog::launchApp(const AppEntry &entry)
         return;
     }
     if (entry.key == QStringLiteral("iec104client")) {
-        Iec104ClientDialog dlg(this);
-        dlg.exec();
+        // Iec104ClientDialog 内含协议客户端和工作线程，不在按钮回调栈上构造大对象。
+        // 智能指针保证 exec() 返回后按确定顺序析构，并避免类布局变化时破坏回调栈。
+        auto dlg = std::make_unique<Iec104ClientDialog>(this);
+        dlg->exec();
         return;
     }
     if (entry.key == QStringLiteral("iec61850server")) {

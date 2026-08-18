@@ -36,32 +36,45 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
 
-    ui->rdo_yk_close->setChecked(true);
-
     m_statusTimer.setInterval(1000);
     connect(&m_statusTimer, &QTimer::timeout, this, &Iec104ClientDialog::updateStatus);
     m_statusTimer.start();
 
+    // 连接/断开
     connect(ui->btn_connect, &QPushButton::clicked, this, &Iec104ClientDialog::onConnect);
     connect(ui->btn_disconnect, &QPushButton::clicked, this, &Iec104ClientDialog::onDisconnect);
+
+    // 104 操作按钮
     connect(ui->btn_gi, &QPushButton::clicked, this, &Iec104ClientDialog::onGI);
     connect(ui->btn_timesync, &QPushButton::clicked, this, &Iec104ClientDialog::onTimeSync);
-    connect(ui->btn_yk_test, &QPushButton::clicked, this, &Iec104ClientDialog::onRemoteTest);
-    connect(ui->btn_import, &QPushButton::clicked,
-            this, &Iec104ClientDialog::onImport);
-    connect(ui->btn_import_project, &QPushButton::clicked,
-            this, &Iec104ClientDialog::onImportProject);
-    connect(ui->btn_send_yx, &QPushButton::clicked, this, &Iec104ClientDialog::onSendYx);
-    connect(ui->btn_send_yc, &QPushButton::clicked, this, &Iec104ClientDialog::onSendYc);
-    connect(ui->btn_remove, &QPushButton::clicked, this, &Iec104ClientDialog::onRemovePoint);
+    connect(ui->btn_simu104_testframe, &QPushButton::clicked, this, &Iec104ClientDialog::onTestFrame);
+    connect(ui->btn_simu104_reset, &QPushButton::clicked, this, &Iec104ClientDialog::onLinkReset);
+
+    // 导入
+    connect(ui->btn_import, &QPushButton::clicked, this, &Iec104ClientDialog::onImport);
+    connect(ui->btn_import_project, &QPushButton::clicked, this, &Iec104ClientDialog::onImportProject);
+
+    // 遥控 预置/执行/撤销
+    connect(ui->btn_simu104_yk_preset_2, &QPushButton::clicked, this, &Iec104ClientDialog::onYkPreset);
+    connect(ui->btn_simu104_yk_exec_2, &QPushButton::clicked, this, &Iec104ClientDialog::onYkExec);
+    connect(ui->btn_simu104_yk_cancel_2, &QPushButton::clicked, this, &Iec104ClientDialog::onYkCancel);
+
+    // 遥调 预置/执行/撤销
+    connect(ui->btn_simu104_yt_preset, &QPushButton::clicked, this, &Iec104ClientDialog::onYtPreset);
+    connect(ui->btn_simu104_yt_exec, &QPushButton::clicked, this, &Iec104ClientDialog::onYtExec);
+    connect(ui->btn_simu104_yt_cancel, &QPushButton::clicked, this, &Iec104ClientDialog::onYtCancel);
+
+    // 点表双击
     connect(ui->table_points, &QTableWidget::cellDoubleClicked,
             this, &Iec104ClientDialog::onRowDoubleClicked);
+
     // 筛选/搜索联动点表显示
     connect(ui->cmb_filter, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { applyFilter(); });
     connect(ui->le_search, &QLineEdit::textChanged,
             this, [this](const QString &) { applyFilter(); });
 
+    // Iec104Client 信号
     connect(&m_client, &Iec104Client::stateChanged,
             this, &Iec104ClientDialog::onClientStateChanged);
     connect(&m_client, &Iec104Client::eventOccurred,
@@ -80,7 +93,15 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     updateConnectEnabled();
 }
 
-Iec104ClientDialog::~Iec104ClientDialog() = default;
+Iec104ClientDialog::~Iec104ClientDialog()
+{
+    // 先阻止界面回调；网络与工作线程由 Iec104Client 析构函数统一收尾。
+    // 避免在这里额外投递异步 stopConnection，与紧随其后的线程退出产生竞态。
+    m_statusTimer.stop();
+    QObject::disconnect(&m_client, nullptr, this, nullptr);
+}
+
+// ---- 连接管理 ----
 
 void Iec104ClientDialog::onConnect()
 {
@@ -97,6 +118,8 @@ void Iec104ClientDialog::onDisconnect()
 {
     m_client.disconnect();
 }
+
+// ---- 104 操作 ----
 
 void Iec104ClientDialog::onGI()
 {
@@ -116,27 +139,27 @@ void Iec104ClientDialog::onTimeSync()
     m_client.sendClockSync();
 }
 
-void Iec104ClientDialog::onRemoteTest()
+void Iec104ClientDialog::onTestFrame()
 {
     if (!m_client.isConnected()) {
-        QMessageBox::information(this, "遥控测试", "请先建立104连接。");
+        QMessageBox::information(this, "测试帧", "请先建立104连接。");
         return;
     }
-    if (m_client.isCommandBusy()) {
-        // 防连点：上一条选择/执行尚未确认时拒绝再次下发，避免重复执行
-        QMessageBox::warning(this, "遥控测试", "命令通道繁忙，请等待上一条命令确认完成。");
-        return;
-    }
-    const quint32 ioa = static_cast<quint32>(ui->sp_yk_ioa->value());
-    const bool close = ui->rdo_yk_close->isChecked();
-    // 自动串联 选择→执行（客户端内部状态机，选择确认后才发执行）
-    if (!m_client.sendRemoteControl(ioa, close)) {
-        QMessageBox::warning(this, "遥控测试", "遥控命令未发出（未连接或命令通道繁忙）。");
-        return;
-    }
-    appendEvent(QString("遥控测试发送 IOA=%1 %2（选择+执行）")
-                    .arg(ioa).arg(close ? "控合" : "控分"));
+    m_client.sendTestFrame();
+    appendEvent("发送测试帧（TESTFR）");
 }
+
+void Iec104ClientDialog::onLinkReset()
+{
+    if (!m_client.isConnected()) {
+        QMessageBox::information(this, "链路复位", "请先建立104连接。");
+        return;
+    }
+    m_client.sendLinkReset();
+    appendEvent("发送链路复位（RESET）");
+}
+
+// ---- 导入点表 ----
 
 void Iec104ClientDialog::onImport()
 {
@@ -205,7 +228,7 @@ void Iec104ClientDialog::onImport()
                 if (ioa > 0)
                     pts.insert(ioa, pt);
             }
-            // 遥控点一并导入（供“遥控测试”参照）：IOA 取表头 104 通道起始位置 + 序号 - 1
+            // 遥控点一并导入（供遥控/遥调操作参照）
             for (const XlsxPointEx &p : ykList) {
                 ClientPoint pt;
                 pt.type = PointType::YK;
@@ -239,7 +262,7 @@ void Iec104ClientDialog::onImportProject()
     const int projectId = DBManager::instance().currentProjectId();
     const auto masterPts = DBManager::instance().loadMasterPoints(projectId);
     QMap<int, ClientPoint> pts;
-    int yxCnt = 0, ycCnt = 0, ykCnt = 0;
+    int yxCnt = 0, ycCnt = 0, ykCnt = 0, ytCnt = 0;
     for (const MasterPointRecord &mp : masterPts) {
         ClientPoint pt;
         pt.yxOn = false;
@@ -250,11 +273,12 @@ void Iec104ClientDialog::onImportProject()
             pt.type = mp.pointType;
             ioa = normalize104Ioa(mp.pointType, mp.ioa);
         } else if (mp.pointType == PointType::YK || mp.pointType == PointType::YT) {
-            // 遥控/遥调点作为"遥控测试"参照；仅收录已带 104 段地址的点
+            // 遥控/遥调点；仅收录已带 104 段地址的点
             ioa = normalize104Ioa(mp.pointType, mp.ioa);
             if (ioa < 0x6000)
                 continue;
-            pt.type = PointType::YK;
+            // 工程点表能区分遥控与遥调，保留原始类型供下拉框分类。
+            pt.type = mp.pointType;
         } else {
             continue;
         }
@@ -263,65 +287,268 @@ void Iec104ClientDialog::onImportProject()
         pts.insert(ioa, pt);
         if (mp.pointType == PointType::YX) ++yxCnt;
         else if (mp.pointType == PointType::YC) ++ycCnt;
-        else ++ykCnt;
+        else if (mp.pointType == PointType::YK) ++ykCnt;
+        else ++ytCnt;
     }
 
-    importPoints(pts, QString("已从当前工程导入 %1 个遥信、%2 个遥测、%3 个遥控")
-                      .arg(yxCnt).arg(ycCnt).arg(ykCnt));
+    importPoints(pts, QString("已从当前工程导入 %1 个遥信、%2 个遥测、%3 个遥控、%4 个遥调")
+                      .arg(yxCnt).arg(ycCnt).arg(ykCnt).arg(ytCnt));
 }
 
-void Iec104ClientDialog::onSendYx()
+// ---- 遥控预置/执行/撤销 ----
+
+void Iec104ClientDialog::onYkPreset()
 {
-    const int ioa = selectedIoa();
-    if (ioa <= 0 || !m_points.contains(ioa)) {
-        QMessageBox::information(this, "发送遥信", "请先在点表中选择遥信点。");
-        return;
-    }
-    const ClientPoint &pt = m_points.value(ioa);
-    if (pt.type != PointType::YX) {
-        QMessageBox::information(this, "发送遥信", "请选择遥信点。");
-        return;
-    }
     if (!m_client.isConnected()) {
-        QMessageBox::warning(this, "发送遥信", "未连接，发送失败。");
+        QMessageBox::information(this, "遥控", "请先建立104连接。");
         return;
     }
-    m_client.sendYX(static_cast<quint32>(ioa), pt.yxOn);
-    appendEvent(QString("发送遥信 IOA=%1 值=%2").arg(ioa).arg(pt.yxOn ? "合" : "分"));
-}
+    if (m_client.isCommandBusy()) {
+        QMessageBox::warning(this, "遥控", "命令通道繁忙，请等待上一条命令确认完成。");
+        return;
+    }
 
-void Iec104ClientDialog::onSendYc()
-{
-    const int ioa = selectedIoa();
-    if (ioa <= 0 || !m_points.contains(ioa)) {
-        QMessageBox::information(this, "发送遥测", "请先在点表中选择遥测点。");
-        return;
-    }
-    const ClientPoint &pt = m_points.value(ioa);
-    if (pt.type != PointType::YC) {
-        QMessageBox::information(this, "发送遥测", "请选择遥测点。");
-        return;
-    }
-    if (!m_client.isConnected()) {
-        QMessageBox::warning(this, "发送遥测", "未连接，发送失败。");
-        return;
-    }
-    m_client.sendYC(static_cast<quint32>(ioa), pt.ycValue);
-    appendEvent(QString("发送遥测 IOA=%1 值=%2").arg(ioa).arg(pt.ycValue, 0, 'f', 3));
-}
-
-void Iec104ClientDialog::onRemovePoint()
-{
-    const int ioa = selectedIoa();
+    bool fromCombo = false;
+    int ioa = readIoaFromCombo(ui->cmb_simu104_yk_ioa_2, &fromCombo);
     if (ioa <= 0) {
-        QMessageBox::information(this, "删除点", "请先在点表中选择一行。");
+        QMessageBox::warning(this, "遥控", "请选择遥控点，或直接输入 IOA（1-16777215）。");
         return;
     }
-    m_points.remove(ioa);
-    refreshTable();
-    updateConnectEnabled();
-    appendEvent(QString("删除点 IOA=%1").arg(ioa));
+    const int mappingIoa = ioa;
+    if (ui->chk_simu104_yk_offset_2->isChecked()) {
+        if (!confirmOffsetIfNeeded(ioa, fromCombo, "遥控"))
+            return;
+        ioa += 0x6000;
+    }
+    if (ioa <= 0 || ioa > 16777215) {
+        QMessageBox::warning(this, "遥控", "请输入有效的遥控 IOA（1-16777215）。");
+        return;
+    }
+
+    const bool close = ui->rdo_simu104_control_close_2->isChecked();
+    if (!m_client.sendRemoteSelect(static_cast<quint32>(ioa), close)) {
+        QMessageBox::warning(this, "遥控", "命令未发出（命令通道繁忙或未连接）。");
+        return;
+    }
+
+    m_lastCmdIoa = static_cast<quint32>(ioa);
+    // 先保存本次发送值，收到肯定确认后才转入 pending 上下文。
+    m_lastCmdYkClose = close;
+    m_lastCmdIsYt = false;
+    m_lastCmdIsPreset = true;
+    m_lastCmdIsCancel = false;
+    Q_UNUSED(mappingIoa);
+    appendEvent(QString("遥控预置发送 IOA=%1 %2").arg(ioa).arg(close ? "控合" : "控分"));
 }
+
+void Iec104ClientDialog::onYkExec()
+{
+    if (!m_client.isConnected()) {
+        QMessageBox::information(this, "遥控", "请先建立104连接。");
+        return;
+    }
+    if (m_client.isCommandBusy()) {
+        QMessageBox::warning(this, "遥控", "命令通道繁忙，请等待上一条命令确认完成。");
+        return;
+    }
+
+    bool fromCombo = false;
+    int ioa = readIoaFromCombo(ui->cmb_simu104_yk_ioa_2, &fromCombo);
+    if (ioa <= 0) {
+        QMessageBox::warning(this, "遥控", "请选择遥控点，或直接输入 IOA。");
+        return;
+    }
+    if (ui->chk_simu104_yk_offset_2->isChecked())
+        ioa += 0x6000;
+
+    if (m_pendingYkIoa != ioa) {
+        QMessageBox::warning(this, "遥控",
+            QString("请先对 IOA=%1 执行遥控预置（且确认通过），再执行！").arg(ioa));
+        return;
+    }
+
+    if (ioa > 16777215) {
+        QMessageBox::warning(this, "遥控", "请输入有效的遥控 IOA（1-16777215）。");
+        return;
+    }
+
+    if (!m_client.sendRemoteExecute(static_cast<quint32>(ioa), m_pendingYkClose)) {
+        QMessageBox::warning(this, "遥控", "命令未发出（命令通道繁忙或未连接）。");
+        return;
+    }
+
+    m_lastCmdIoa = static_cast<quint32>(ioa);
+    m_lastCmdIsYt = false;
+    m_lastCmdIsPreset = false;
+    m_lastCmdIsCancel = false;
+    appendEvent(QString("遥控执行发送 IOA=%1 %2")
+                    .arg(ioa).arg(m_pendingYkClose ? "控合" : "控分"));
+}
+
+void Iec104ClientDialog::onYkCancel()
+{
+    if (!m_client.isConnected()) {
+        QMessageBox::information(this, "遥控", "请先建立104连接。");
+        return;
+    }
+    if (m_client.isCommandBusy()) {
+        QMessageBox::warning(this, "遥控", "命令通道繁忙，请等待上一条命令确认完成。");
+        return;
+    }
+
+    bool fromCombo = false;
+    int ioa = readIoaFromCombo(ui->cmb_simu104_yk_ioa_2, &fromCombo);
+    if (ioa <= 0) {
+        QMessageBox::warning(this, "遥控", "请选择遥控点，或直接输入 IOA。");
+        return;
+    }
+    if (ui->chk_simu104_yk_offset_2->isChecked())
+        ioa += 0x6000;
+
+    if (ioa > 16777215) {
+        QMessageBox::warning(this, "遥控", "请输入有效的遥控 IOA（1-16777215）。");
+        return;
+    }
+
+    if (!m_client.sendRemoteCancel(static_cast<quint32>(ioa), C_SC_NA_1)) {
+        QMessageBox::warning(this, "遥控", "命令未发出（命令通道繁忙或未连接）。");
+        return;
+    }
+
+    m_lastCmdIoa = static_cast<quint32>(ioa);
+    m_lastCmdIsYt = false;
+    m_lastCmdIsPreset = false;
+    m_lastCmdIsCancel = true;
+    appendEvent(QString("遥控撤销发送 IOA=%1").arg(ioa));
+}
+
+// ---- 遥调预置/执行/撤销 ----
+
+void Iec104ClientDialog::onYtPreset()
+{
+    if (!m_client.isConnected()) {
+        QMessageBox::information(this, "遥调", "请先建立104连接。");
+        return;
+    }
+    if (m_client.isCommandBusy()) {
+        QMessageBox::warning(this, "遥调", "命令通道繁忙，请等待上一条命令确认完成。");
+        return;
+    }
+
+    bool fromCombo = false;
+    int ioa = readIoaFromCombo(ui->cmb_simu104_yt_ioa, &fromCombo);
+    if (ioa <= 0) {
+        QMessageBox::warning(this, "遥调", "请选择遥调点，或直接输入 IOA（1-16777215）。");
+        return;
+    }
+    const int mappingIoa = ioa;
+    if (ui->chk_simu104_yt_offset->isChecked()) {
+        if (!confirmOffsetIfNeeded(ioa, fromCombo, "遥调"))
+            return;
+        ioa += 0x6000;
+    }
+    if (ioa <= 0 || ioa > 16777215) {
+        QMessageBox::warning(this, "遥调", "请输入有效的遥调 IOA（1-16777215）。");
+        return;
+    }
+
+    const float value = static_cast<float>(ui->spb_simu104_control_val->value());
+    if (!m_client.sendSetpointCommand(static_cast<quint32>(ioa), value, true)) {
+        QMessageBox::warning(this, "遥调", "命令未发出（命令通道繁忙或未连接）。");
+        return;
+    }
+
+    // 否定确认不得覆盖之前已确认的预置值。
+    m_lastCmdYtValue = value;
+    m_lastCmdIoa = static_cast<quint32>(ioa);
+    m_lastCmdIsYt = true;
+    m_lastCmdIsPreset = true;
+    m_lastCmdIsCancel = false;
+    Q_UNUSED(mappingIoa);
+    appendEvent(QString("遥调预置发送 IOA=%1 值=%2").arg(ioa).arg(value, 0, 'f', 2));
+}
+
+void Iec104ClientDialog::onYtExec()
+{
+    if (!m_client.isConnected()) {
+        QMessageBox::information(this, "遥调", "请先建立104连接。");
+        return;
+    }
+    if (m_client.isCommandBusy()) {
+        QMessageBox::warning(this, "遥调", "命令通道繁忙，请等待上一条命令确认完成。");
+        return;
+    }
+
+    bool fromCombo = false;
+    int ioa = readIoaFromCombo(ui->cmb_simu104_yt_ioa, &fromCombo);
+    if (ioa <= 0) {
+        QMessageBox::warning(this, "遥调", "请选择遥调点，或直接输入 IOA。");
+        return;
+    }
+    if (ui->chk_simu104_yt_offset->isChecked())
+        ioa += 0x6000;
+
+    if (ioa > 16777215) {
+        QMessageBox::warning(this, "遥调", "请输入有效的遥调 IOA（1-16777215）。");
+        return;
+    }
+
+    if (m_pendingYtIoa != ioa) {
+        QMessageBox::warning(this, "遥调",
+            QString("请先对 IOA=%1 执行遥调预置（且确认通过），再执行！").arg(ioa));
+        return;
+    }
+
+    if (!m_client.sendSetpointCommand(static_cast<quint32>(ioa), m_pendingYtValue, false)) {
+        QMessageBox::warning(this, "遥调", "命令未发出（命令通道繁忙或未连接）。");
+        return;
+    }
+
+    m_lastCmdIoa = static_cast<quint32>(ioa);
+    m_lastCmdIsYt = true;
+    m_lastCmdIsPreset = false;
+    m_lastCmdIsCancel = false;
+    appendEvent(QString("遥调执行发送 IOA=%1 值=%2").arg(ioa).arg(m_pendingYtValue, 0, 'f', 2));
+}
+
+void Iec104ClientDialog::onYtCancel()
+{
+    if (!m_client.isConnected()) {
+        QMessageBox::information(this, "遥调", "请先建立104连接。");
+        return;
+    }
+    if (m_client.isCommandBusy()) {
+        QMessageBox::warning(this, "遥调", "命令通道繁忙，请等待上一条命令确认完成。");
+        return;
+    }
+
+    bool fromCombo = false;
+    int ioa = readIoaFromCombo(ui->cmb_simu104_yt_ioa, &fromCombo);
+    if (ioa <= 0) {
+        QMessageBox::warning(this, "遥调", "请选择遥调点，或直接输入 IOA。");
+        return;
+    }
+    if (ui->chk_simu104_yt_offset->isChecked())
+        ioa += 0x6000;
+
+    if (ioa > 16777215) {
+        QMessageBox::warning(this, "遥调", "请输入有效的遥调 IOA（1-16777215）。");
+        return;
+    }
+
+    if (!m_client.sendRemoteCancel(static_cast<quint32>(ioa), C_SE_NC_1)) {
+        QMessageBox::warning(this, "遥调", "命令未发出（命令通道繁忙或未连接）。");
+        return;
+    }
+
+    m_lastCmdIoa = static_cast<quint32>(ioa);
+    m_lastCmdIsYt = true;
+    m_lastCmdIsPreset = false;
+    m_lastCmdIsCancel = true;
+    appendEvent(QString("遥调撤销发送 IOA=%1").arg(ioa));
+}
+
+// ---- 点表交互 ----
 
 void Iec104ClientDialog::onRowDoubleClicked(int row, int column)
 {
@@ -341,7 +568,7 @@ void Iec104ClientDialog::onRowDoubleClicked(int row, int column)
         appendEvent(QString("遥信变位 IOA=%1 %2→%3%4")
                         .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分")
                         .arg(m_client.isConnected() ? "" : "（未连接，仅本地切换）"));
-    } else {
+    } else if (pt.type == PointType::YC) {
         bool ok = false;
         const double v = QInputDialog::getDouble(this, "修改遥测值",
             QString("IOA=%1 遥测值：").arg(ioa),
@@ -349,10 +576,14 @@ void Iec104ClientDialog::onRowDoubleClicked(int row, int column)
         if (!ok)
             return;
         pt.ycValue = static_cast<float>(v);
+        if (m_client.isConnected())
+            m_client.sendYC(static_cast<quint32>(ioa), pt.ycValue);
         appendEvent(QString("遥测修改值 IOA=%1 → %2").arg(ioa).arg(pt.ycValue, 0, 'f', 3));
     }
     updateRow(ioa);
 }
+
+// ---- Client 信号处理 ----
 
 void Iec104ClientDialog::onClientStateChanged(Iec104Client::ConnState state)
 {
@@ -378,14 +609,22 @@ void Iec104ClientDialog::onClientStateChanged(Iec104Client::ConnState state)
     ui->btn_disconnect->setEnabled(connected || connecting);
     ui->btn_gi->setEnabled(connected);
     ui->btn_timesync->setEnabled(connected);
-    ui->btn_yk_test->setEnabled(connected);
-    ui->btn_send_yx->setEnabled(connected);
-    ui->btn_send_yc->setEnabled(connected);
+    ui->btn_simu104_testframe->setEnabled(connected);
+    ui->btn_simu104_reset->setEnabled(connected);
+    ui->btn_simu104_yk_preset_2->setEnabled(connected);
+    ui->btn_simu104_yk_exec_2->setEnabled(connected);
+    ui->btn_simu104_yk_cancel_2->setEnabled(connected);
+    ui->btn_simu104_yt_preset->setEnabled(connected);
+    ui->btn_simu104_yt_exec->setEnabled(connected);
+    ui->btn_simu104_yt_cancel->setEnabled(connected);
     ui->le_ip->setEnabled(!connected && !connecting);
     ui->sp_port->setEnabled(!connected && !connecting);
     ui->sp_asdu->setEnabled(!connected && !connecting);
-    if (!connected)
+    if (!connected) {
+        m_pendingYkIoa = -1;
+        m_pendingYtIoa = -1;
         updateStatus();
+    }
 }
 
 void Iec104ClientDialog::onClientEvent(const QString &event)
@@ -396,10 +635,70 @@ void Iec104ClientDialog::onClientEvent(const QString &event)
 void Iec104ClientDialog::onCommandFinished(quint8 type, quint32 ioa, bool ok,
                                            const QString &desc, bool silent)
 {
-    Q_UNUSED(silent);
-    appendEvent(QString("%1 IOA=%2：%3")
-                    .arg(type == C_SE_NC_1 ? "遥调" : "遥控").arg(ioa)
-                    .arg(ok ? desc : desc + "（失败）"));
+    if (type != C_SC_NA_1 && type != C_SE_NC_1)
+        return;
+    const bool isYt = (type == C_SE_NC_1);
+    if (silent) {
+        appendEvent(QString("%1命令完成（自动化）IOA=%2：%3")
+            .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+        return;
+    }
+    // 仅处理 UI 自己发起的命令（按 IOA/类型匹配）
+    if (ioa != m_lastCmdIoa || isYt != m_lastCmdIsYt)
+        return;
+    m_lastCmdIoa = 0;
+
+    if (m_lastCmdIsCancel) {
+        m_lastCmdIsCancel = false;
+        if (ok) {
+            if (isYt) {
+                if (m_pendingYtIoa == static_cast<int>(ioa)) m_pendingYtIoa = -1;
+            } else {
+                if (m_pendingYkIoa == static_cast<int>(ioa)) m_pendingYkIoa = -1;
+            }
+            appendEvent(QString("%1撤销确认 IOA=%2").arg(isYt ? "遥调" : "遥控").arg(ioa));
+        } else {
+            appendEvent(QString("%1撤销未确认 IOA=%2（%3）")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+        }
+        return;
+    }
+
+    if (m_lastCmdIsPreset) {
+        if (ok) {
+            if (isYt) {
+                m_pendingYtIoa = static_cast<int>(ioa);
+                m_pendingYtValue = m_lastCmdYtValue;
+            } else {
+                m_pendingYkIoa = static_cast<int>(ioa);
+                m_pendingYkClose = m_lastCmdYkClose;
+            }
+            appendEvent(QString("%1预置确认通过 IOA=%2，可执行")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa));
+        } else {
+            appendEvent(QString("%1预置被拒绝 IOA=%2（%3）")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+            QMessageBox::warning(this, isYt ? "遥调" : "遥控",
+                QString("%1预置被拒绝（%2），请检查现场后重试。")
+                    .arg(isYt ? "遥调" : "遥控").arg(desc));
+        }
+    } else {
+        if (ok) {
+            if (isYt) {
+                if (m_pendingYtIoa == static_cast<int>(ioa))
+                    m_pendingYtIoa = -1;
+            } else {
+                if (m_pendingYkIoa == static_cast<int>(ioa))
+                    m_pendingYkIoa = -1;
+            }
+            appendEvent(QString("%1执行确认通过 IOA=%2，操作完成")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa));
+        } else {
+            appendEvent(QString("%1执行反馈否定/超时 IOA=%2（%3）")
+                .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
+        }
+    }
+
     highlightRow(static_cast<int>(ioa));
 }
 
@@ -410,11 +709,18 @@ void Iec104ClientDialog::onYXReceived(quint32 ioa, bool value, quint8 quality,
     const int key = static_cast<int>(ioa);
     if (m_points.contains(key)) {
         ClientPoint &pt = m_points[key];
+        const bool typeChanged = pt.type != PointType::YX;
+        pt.type = PointType::YX;
         pt.yxOn = value;
         pt.quality = quality;
-        updateRow(key);
+        // 类型冲突时需同时刷新类型列和控制点下拉框。
+        if (typeChanged) {
+            refreshTable();
+            reloadControlPointCombos();
+        } else {
+            updateRow(key);
+        }
     } else {
-        // 接收未知点：自动加入点表（总召/自发上送的数据可直接展示）
         ClientPoint pt;
         pt.type = PointType::YX;
         pt.yxOn = value;
@@ -432,9 +738,16 @@ void Iec104ClientDialog::onYCReceived(quint32 ioa, float value, quint8 quality,
     const int key = static_cast<int>(ioa);
     if (m_points.contains(key)) {
         ClientPoint &pt = m_points[key];
+        const bool typeChanged = pt.type != PointType::YC;
+        pt.type = PointType::YC;
         pt.ycValue = value;
         pt.quality = quality;
-        updateRow(key);
+        if (typeChanged) {
+            refreshTable();
+            reloadControlPointCombos();
+        } else {
+            updateRow(key);
+        }
     } else {
         ClientPoint pt;
         pt.type = PointType::YC;
@@ -451,9 +764,10 @@ void Iec104ClientDialog::onGIComplete()
     appendEvent("总召结束");
 }
 
+// ---- 筛选/搜索 ----
+
 void Iec104ClientDialog::applyFilter()
 {
-    // 按“类型”下拉 + 搜索关键字（IOA/名称/类型/值）隐藏不匹配行
     const QString typeText = ui->cmb_filter->currentText();
     const QString search = ui->le_search->text().trimmed();
     const bool typeFilter = (typeText != QStringLiteral("全部"));
@@ -477,9 +791,10 @@ void Iec104ClientDialog::applyFilter()
     }
 }
 
+// ---- 辅助方法 ----
+
 void Iec104ClientDialog::updateConnectEnabled()
 {
-    // 无点表时不允许连接（无数据可收发展示）
     const bool connected = (m_client.state() == Iec104Client::Connected);
     const bool connecting = (m_client.state() == Iec104Client::Connecting);
     ui->btn_connect->setEnabled(!connected && !connecting && !m_points.isEmpty());
@@ -508,8 +823,10 @@ void Iec104ClientDialog::appendEvent(const QString &event)
     ui->lw_events->addItem(QString("[%1] %2").arg(ts, event));
     if (ui->lw_events->count() > 1000) {
         ui->lw_events->blockSignals(true);
-        while (ui->lw_events->count() > 900)
-            delete ui->lw_events->takeItem(0);
+        while (ui->lw_events->count() > 900) {
+            // QListWidget 移交 takeItem() 的所有权，用智能指针自动回收。
+            std::unique_ptr<QListWidgetItem> removed(ui->lw_events->takeItem(0));
+        }
         ui->lw_events->blockSignals(false);
     }
     ui->lw_events->scrollToBottom();
@@ -533,7 +850,7 @@ QString Iec104ClientDialog::valueText(const ClientPoint &pt) const
         return pt.yxOn ? QStringLiteral("合") : QStringLiteral("分");
     if (pt.type == PointType::YC)
         return QString::number(pt.ycValue, 'f', 3);
-    return QStringLiteral("—");   // 遥控/遥调无值展示
+    return QStringLiteral("—");
 }
 
 void Iec104ClientDialog::refreshTable()
@@ -543,12 +860,16 @@ void Iec104ClientDialog::refreshTable()
     for (auto it = m_points.constBegin(); it != m_points.constEnd(); ++it) {
         const ClientPoint &pt = it.value();
         ui->table_points->insertRow(r);
-        ui->table_points->setItem(r, 0, new QTableWidgetItem(QString::number(it.key())));
-        ui->table_points->setItem(r, 1, new QTableWidgetItem(pt.name));
-        ui->table_points->setItem(r, 2, new QTableWidgetItem(pointTypeName(pt.type)));
-        ui->table_points->setItem(r, 3, new QTableWidgetItem(valueText(pt)));
-        ui->table_points->setItem(r, 4, new QTableWidgetItem(
-            pt.quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD")));
+        // QTableWidget 接管 item 所有权；创建阶段统一使用智能指针。
+        auto setOwnedItem = [this, r](int column, const QString &text) {
+            auto item = std::make_unique<QTableWidgetItem>(text);
+            ui->table_points->setItem(r, column, item.release());
+        };
+        setOwnedItem(0, QString::number(it.key()));
+        setOwnedItem(1, pt.name);
+        setOwnedItem(2, pointTypeName(pt.type));
+        setOwnedItem(3, valueText(pt));
+        setOwnedItem(4, pt.quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
         ++r;
     }
     applyFilter();
@@ -578,6 +899,7 @@ void Iec104ClientDialog::importPoints(const QMap<int, ClientPoint> &points,
     m_points = points;
     refreshTable();
     updateConnectEnabled();
+    reloadControlPointCombos();
     appendEvent(summary);
     QMessageBox::information(this, "导入点表", summary);
 }
@@ -588,4 +910,69 @@ int Iec104ClientDialog::selectedIoa() const
     if (row < 0 || row >= ui->table_points->rowCount())
         return -1;
     return ui->table_points->item(row, 0)->text().toInt();
+}
+
+// ---- 遥控/遥调 combo 填充 ----
+
+void Iec104ClientDialog::reloadControlPointCombos()
+{
+    ui->cmb_simu104_yk_ioa_2->blockSignals(true);
+    ui->cmb_simu104_yt_ioa->blockSignals(true);
+    ui->cmb_simu104_yk_ioa_2->clear();
+    ui->cmb_simu104_yt_ioa->clear();
+
+    for (auto it = m_points.constBegin(); it != m_points.constEnd(); ++it) {
+        const ClientPoint &pt = it.value();
+        const int ioa = it.key();
+        if (pt.type == PointType::YK)
+            ui->cmb_simu104_yk_ioa_2->addItem(
+                QString("%1 - %2").arg(ioa).arg(pt.name), ioa);
+        if (pt.type == PointType::YT)
+            ui->cmb_simu104_yt_ioa->addItem(
+                QString("%1 - %2").arg(ioa).arg(pt.name), ioa);
+        // Excel 解析结果目前只提供 YK 列表，无法识别遥调，同时作为遥调候选点。
+        if (pt.type == PointType::YK)
+            ui->cmb_simu104_yt_ioa->addItem(
+                QString("%1 - %2").arg(ioa).arg(pt.name), ioa);
+    }
+
+    ui->cmb_simu104_yk_ioa_2->setCurrentIndex(-1);
+    ui->cmb_simu104_yt_ioa->setCurrentIndex(-1);
+    ui->cmb_simu104_yk_ioa_2->blockSignals(false);
+    ui->cmb_simu104_yt_ioa->blockSignals(false);
+}
+
+// ---- IOA 读取/偏移确认辅助 ----
+
+int Iec104ClientDialog::readIoaFromCombo(QComboBox *combo, bool *fromCombo) const
+{
+    if (!combo) return 0;
+    const QString text = combo->currentText().trimmed();
+    const int selIdx = combo->currentIndex();
+    const bool isFromCombo = selIdx >= 0
+        && combo->itemText(selIdx) == text
+        && combo->itemData(selIdx).canConvert<int>();
+    if (fromCombo) *fromCombo = isFromCombo;
+    bool ok = isFromCombo;
+    int ioa = isFromCombo ? combo->itemData(selIdx).toInt() : 0;
+    if (!isFromCombo)
+        ioa = text.toInt(&ok);
+    if (!ok || ioa <= 0) return 0;
+    return ioa;
+}
+
+bool Iec104ClientDialog::confirmOffsetIfNeeded(int ioa, bool fromCombo, const QString &kind)
+{
+    if (ioa < 0x6000 && !fromCombo) {
+        const auto ans = QMessageBox::question(this, kind,
+            QString("已勾选南瑞段偏移(+0x6000)，当前 IOA=%1%2。\n"
+                    "若该值已含 0x6000 段偏移，将发送错误地址 0x%3。\n"
+                    "是否确认发送？")
+                .arg(ioa)
+                .arg(fromCombo ? "（来自点表选择）" : "（手动输入）")
+                .arg(ioa + 0x6000, 0, 16),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        return ans == QMessageBox::Yes;
+    }
+    return true;
 }
