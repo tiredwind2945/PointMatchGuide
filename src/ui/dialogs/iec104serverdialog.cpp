@@ -274,7 +274,7 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
 
     PointRow &pt = m_points[ioa];
     if (pt.type == PointType::YX) {
-        // 遥信变位：双击切换 合/分 并立即自发上送（与"发送选中"行为一致）
+        // 遥信变位：双击切换 合/分 并立即自发上送
         const bool oldOn = pt.yxOn;
         pt.yxOn = !oldOn;
         applyPointToServer(ioa, pt, true);
@@ -444,7 +444,7 @@ void Iec104ServerDialog::appendEvent(const QString &event)
 void Iec104ServerDialog::highlightRow(int ioa)
 {
     for (int r = 0; r < ui->table_points->rowCount(); ++r) {
-        QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
+        QTableWidgetItem *ioaItem = ui->table_points->item(r, 1);   // 列1=IOA
         if (!ioaItem || ioaItem->text().toInt() != ioa)
             continue;
         ui->table_points->selectRow(r);
@@ -460,7 +460,7 @@ void Iec104ServerDialog::refreshTable()
     for (auto it = m_points.constBegin(); it != m_points.constEnd(); ++it) {
         const int ioa = it.key();
         const PointRow &row = it.value();
-ui->table_points->insertRow(r);
+        ui->table_points->insertRow(r);
         ui->table_points->setItem(r, 0, new QTableWidgetItem(pointTypeName(row.type)));
         ui->table_points->setItem(r, 1, new QTableWidgetItem(QString::number(ioa)));
         ui->table_points->setItem(r, 2, new QTableWidgetItem(row.desc));
