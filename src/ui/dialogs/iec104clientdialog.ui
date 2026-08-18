@@ -18,6 +18,9 @@
     <layout class="QHBoxLayout" name="hl_status">
      <item>
       <widget class="QLabel" name="lbl_status">
+       <property name="styleSheet">
+        <string notr="true">color: red; font-weight: bold;</string>
+       </property>
        <property name="text">
         <string>● 已断开</string>
        </property>
@@ -144,74 +147,62 @@
     </layout>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="hl_ops">
+    <layout class="QHBoxLayout" name="hl_filter">
      <item>
-      <widget class="QPushButton" name="btn_gi">
+      <widget class="QLabel" name="label_filter">
        <property name="text">
-        <string>总召</string>
+        <string>筛选:</string>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btn_timesync">
+      <widget class="QComboBox" name="cmb_filter">
+       <item>
+        <property name="text">
+         <string>全部</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>遥信</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>遥测</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>遥控</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>遥调</string>
+        </property>
+       </item>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="label_search">
        <property name="text">
-        <string>对时</string>
+        <string>搜索:</string>
        </property>
       </widget>
      </item>
      <item>
-      <spacer name="horizontalSpacer_6">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
+      <widget class="QLineEdit" name="le_search">
+       <property name="placeholderText">
+        <string>搜索 IOA / 名称</string>
        </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
-     <item>
-      <widget class="QLabel" name="label_yk">
-       <property name="text">
-        <string>遥控测试 IOA：</string>
+       <property name="clearButtonEnabled">
+        <bool>true</bool>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QSpinBox" name="sp_yk_ioa">
-       <property name="minimum">
-        <number>1</number>
-       </property>
-       <property name="maximum">
-        <number>16777215</number>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QRadioButton" name="rdo_yk_close">
-       <property name="text">
-        <string>控合</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QRadioButton" name="rdo_yk_open">
-       <property name="text">
-        <string>控分</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_yk_test">
-       <property name="text">
-        <string>遥控测试</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <spacer name="horizontalSpacer_3">
+      <spacer name="horizontalSpacer_filter">
        <property name="orientation">
         <enum>Qt::Horizontal</enum>
        </property>
@@ -226,123 +217,18 @@
     </layout>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="hl_import">
-      <item>
-       <widget class="QPushButton" name="btn_import">
-        <property name="text">
-         <string>导入点表</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QPushButton" name="btn_import_project">
-        <property name="text">
-         <string>从当前工程导入</string>
-        </property>
-       </widget>
-      </item>
-     <item>
-      <widget class="QLabel" name="lbl_import_hint">
-       <property name="styleSheet">
-        <string notr="true">color: #888888;</string>
-       </property>
-       <property name="text">
-        <string>导入将整体替换当前点表（实际数据只采用一种来源）</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <spacer name="horizontalSpacer_import">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
-    </layout>
-   </item>
-    <item>
-     <layout class="QHBoxLayout" name="hl_filter">
-      <item>
-       <widget class="QLabel" name="label_filter">
-        <property name="text">
-         <string>筛选：</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QComboBox" name="cmb_filter">
-        <item>
-         <property name="text">
-          <string>全部</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>遥信</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>遥测</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>遥控</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>遥调</string>
-         </property>
-        </item>
-       </widget>
-      </item>
-      <item>
-       <widget class="QLabel" name="label_search">
-        <property name="text">
-         <string>搜索：</string>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <widget class="QLineEdit" name="le_search">
-        <property name="placeholderText">
-         <string>输入 IOA 或名称过滤</string>
-        </property>
-        <property name="clearButtonEnabled">
-         <bool>true</bool>
-        </property>
-       </widget>
-      </item>
-      <item>
-       <spacer name="horizontalSpacer_filter">
-        <property name="orientation">
-         <enum>Qt::Horizontal</enum>
-        </property>
-        <property name="sizeHint" stdset="0">
-         <size>
-          <width>40</width>
-          <height>20</height>
-         </size>
-        </property>
-       </spacer>
-      </item>
-     </layout>
-    </item>
-    <item>
-     <widget class="QTableWidget" name="table_points">
-      <column>
-       <property name="text">
-        <string>IOA</string>
-       </property>
-      </column>
+    <widget class="QTableWidget" name="table_points">
+     <property name="alternatingRowColors">
+      <bool>true</bool>
+     </property>
+     <property name="selectionBehavior">
+      <enum>QAbstractItemView::SelectRows</enum>
+     </property>
+     <column>
+      <property name="text">
+       <string>IOA</string>
+      </property>
+     </column>
      <column>
       <property name="text">
        <string>名称</string>
@@ -366,55 +252,285 @@
     </widget>
    </item>
    <item>
-    <layout class="QHBoxLayout" name="hl_edit">
-     <item>
-      <widget class="QPushButton" name="btn_send_yx">
-       <property name="text">
-        <string>发送遥信</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_send_yc">
-       <property name="text">
-        <string>发送遥测</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_remove">
-       <property name="text">
-        <string>删除选中</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <spacer name="horizontalSpacer_4">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
-     <item>
-      <widget class="QLabel" name="lbl_edit_hint">
-       <property name="styleSheet">
-        <string notr="true">color: #888888;</string>
-       </property>
-       <property name="text">
-        <string>双击遥信行切换合/分，双击遥测行修改值；发送前需连接</string>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <widget class="QListWidget" name="lw_events"/>
+    <widget class="QSplitter" name="sp_bottom">
+     <property name="orientation">
+      <enum>Qt::Horizontal</enum>
+     </property>
+     <property name="childrenCollapsible">
+      <bool>false</bool>
+     </property>
+     <widget class="QWidget" name="w_ops">
+      <layout class="QVBoxLayout" name="vl_ops">
+       <item>
+        <widget class="QGroupBox" name="grp_ops">
+         <property name="title">
+          <string>104操作</string>
+         </property>
+         <layout class="QVBoxLayout" name="vl_ops_inner">
+          <property name="leftMargin">
+           <number>6</number>
+          </property>
+          <property name="topMargin">
+           <number>6</number>
+          </property>
+          <property name="rightMargin">
+           <number>6</number>
+          </property>
+          <property name="bottomMargin">
+           <number>6</number>
+          </property>
+          <item>
+           <layout class="QHBoxLayout" name="hl_ops_btns">
+            <item>
+             <widget class="QPushButton" name="btn_gi">
+              <property name="minimumSize">
+               <size>
+                <width>68</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>总召</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_timesync">
+              <property name="text">
+               <string>时钟同步</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="hl_ops_spacer">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QHBoxLayout" name="hl_yk_test">
+            <item>
+             <widget class="QLabel" name="label_yk">
+              <property name="text">
+               <string>遥控测试 IOA:</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QSpinBox" name="sp_yk_ioa">
+              <property name="minimum">
+               <number>1</number>
+              </property>
+              <property name="maximum">
+               <number>16777215</number>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QRadioButton" name="rdo_yk_open">
+              <property name="text">
+               <string>控分</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QRadioButton" name="rdo_yk_close">
+              <property name="text">
+               <string>控合</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_yk_test">
+              <property name="minimumSize">
+               <size>
+                <width>80</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>遥控测试</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="hl_yk_spacer">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="grp_import">
+         <property name="title">
+          <string>点表</string>
+         </property>
+         <layout class="QVBoxLayout" name="vl_import">
+          <property name="leftMargin">
+           <number>6</number>
+          </property>
+          <property name="topMargin">
+           <number>6</number>
+          </property>
+          <property name="rightMargin">
+           <number>6</number>
+          </property>
+          <property name="bottomMargin">
+           <number>6</number>
+          </property>
+          <item>
+           <layout class="QHBoxLayout" name="hl_import">
+            <item>
+             <widget class="QPushButton" name="btn_import">
+              <property name="text">
+               <string>导入点表</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_import_project">
+              <property name="text">
+               <string>从当前工程导入</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_import_hint">
+              <property name="styleSheet">
+               <string notr="true">color: #888888;</string>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+              <property name="text">
+               <string>导入将整体替换当前点表（实际数据只采用一种来源）</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="hl_import_spacer">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QHBoxLayout" name="hl_edit">
+            <item>
+             <widget class="QPushButton" name="btn_send_yx">
+              <property name="text">
+               <string>发送遥信</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_send_yc">
+              <property name="text">
+               <string>发送遥测</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_remove">
+              <property name="text">
+               <string>删除选中</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_edit_hint">
+              <property name="styleSheet">
+               <string notr="true">color: #888888;</string>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+              <property name="text">
+               <string>双击遥信行切换合/分，双击遥测行修改值；发送前需连接</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="hl_edit_spacer">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="w_events">
+      <layout class="QVBoxLayout" name="vl_events">
+       <item>
+        <widget class="QGroupBox" name="grp_events">
+         <property name="title">
+          <string>通信事件</string>
+         </property>
+         <layout class="QVBoxLayout" name="vl_events_inner">
+          <property name="leftMargin">
+           <number>6</number>
+          </property>
+          <property name="topMargin">
+           <number>6</number>
+          </property>
+          <property name="rightMargin">
+           <number>6</number>
+          </property>
+          <property name="bottomMargin">
+           <number>6</number>
+          </property>
+          <item>
+           <widget class="QListWidget" name="lw_events">
+            <property name="alternatingRowColors">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </widget>
    </item>
   </layout>
  </widget>
