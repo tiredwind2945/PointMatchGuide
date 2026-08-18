@@ -1006,7 +1006,10 @@ int main(int argc, char *argv[])
             app.exit(1);
         }
     });
-    timer.start(10000);
+    // 真实最小样本仍可能包含数千变量和数十个 RCB；域分页枚举及逐个启用
+    // 在 Windows Release 环境通常超过 10 秒。外层 CTest 另有 240 秒硬上限，
+    // 此处给完整协议流程 60 秒，避免把样本规模误判为协议失败。
+    timer.start(60000);
 
     const int rc = app.exec();
 

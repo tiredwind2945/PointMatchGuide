@@ -117,6 +117,11 @@ CMake 已接入以下 CTest 用例：
 
 - `pointtype`：点类型常量和辅助函数。
 - `projectmode`：工程模式能力策略。
+- `corelogic`：对点值/品质判定、Reference 匹配和后台告警核对。
+- `historyeventparser`：后台历史事件表头、编码、时标及脏数据解析。
+- `scdvalidator`：SCD 模型规则级校验。
+- `storeintegration`：配置、工程文件及校验记录的 SQLite 集成流程。
+- `uibusiness`：基于 Qt Test 的映射管理和工程模式界面行为。
 - `mappingrebuild`：SQLite 临时库中的映射重建。
 - `scdversion`：SCD 版本和谱系识别。
 - `iec104_smoke`、`iec61850_smoke`：协议冒烟测试。
@@ -180,14 +185,3 @@ pointmatchguide/
 ├── package_windows.bat      Windows 单文件打包
 └── package_linux.sh         Linux 单文件/目录打包
 ```
-
-## 架构约束
-
-- 业务层不依赖 UI，协议层不依赖 Qt Widgets。
-- 通信采用事件驱动方式，跨线程交互使用 signals/slots。
-- 数据访问统一经 `DBManager` 门面进入 Store 层。
-- 表结构变更须同步更新 `database/init_database.sql`，不考虑历史库迁移。
-- 统一使用智能指针，禁止直接 `new/delete`；字符串统一使用 `QString`。
-- 界面优先使用 `.ui` 文件，类声明与实现拆分为 `.h/.cpp`。
-
-数据库表及 Store 对应关系见 [数据库设计](database/数据库设计.md)，通信边界见 [通信架构](src/docs/架构/通信架构.md)。

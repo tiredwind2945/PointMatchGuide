@@ -75,6 +75,7 @@ find_package(Qt5 REQUIRED COMPONENTS
     Concurrent
     Sql
     Svg
+    Test
     # SerialPort    # IEC103 串口模块暂未启用，待需要时取消注释
 )
 
@@ -493,6 +494,98 @@ target_include_directories(pmg_projectmode_test PRIVATE
 target_link_libraries(pmg_projectmode_test PRIVATE Qt5::Core)
 add_test(NAME projectmode COMMAND pmg_projectmode_test)
 
+# 核心业务纯逻辑测试：对点值/品质判定、Reference 匹配、后台告警核对。
+add_executable(pmg_corelogic_test
+    test/corelogictest.cpp
+    core/ptmverifier.cpp
+    core/refmatcher.cpp
+    core/backendverifier.cpp
+    core/powerdictmanager.cpp
+    core/powerpointenginepro.cpp
+)
+target_include_directories(pmg_corelogic_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/parser
+)
+target_link_libraries(pmg_corelogic_test PRIVATE Qt5::Core Qt5::Concurrent)
+set_target_properties(pmg_corelogic_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME corelogic COMMAND pmg_corelogic_test)
+
+# 监控后台 CSV 解析测试：临时文件覆盖表头、编码、时间及脏数据。
+add_executable(pmg_historyeventparser_test
+    test/historyeventparsertest.cpp
+    parser/historyeventparser.cpp
+)
+target_include_directories(pmg_historyeventparser_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/parser
+)
+target_link_libraries(pmg_historyeventparser_test PRIVATE Qt5::Core)
+set_target_properties(pmg_historyeventparser_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME historyeventparser COMMAND pmg_historyeventparser_test)
+
+# SCD 校验器规则级测试：直接构造解析结果，避免与 XML 解析职责耦合。
+add_executable(pmg_scdvalidator_test
+    test/scdvalidatortest.cpp
+    validate/scdvalidator.cpp
+)
+target_include_directories(pmg_scdvalidator_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/parser
+    ${PROJECT_SOURCE_DIR}/models
+    ${PROJECT_SOURCE_DIR}/validate
+)
+target_link_libraries(pmg_scdvalidator_test PRIVATE Qt5::Core Qt5::Xml)
+set_target_properties(pmg_scdvalidator_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME scdvalidator COMMAND pmg_scdvalidator_test)
+
+# Store 层集成测试：临时 SQLite 库覆盖配置、工程文件和校验记录流程。
+add_executable(pmg_storeintegration_test
+    test/storeintegrationtest.cpp
+    store/configstore.cpp
+    store/projectstore.cpp
+    store/validationstore.cpp
+)
+target_include_directories(pmg_storeintegration_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/store
+)
+target_link_libraries(pmg_storeintegration_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_storeintegration_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME storeintegration COMMAND pmg_storeintegration_test)
+
+# Qt Widgets 主要业务测试：映射管理 Model/Proxy 与工程模式选择对话框。
+add_executable(pmg_uibusiness_test
+    test/uibusinesstest.cpp
+    models/mappingmodel.cpp
+    models/mappingfilterproxy.cpp
+    core/projectmode.cpp
+    ui/dialogs/projectmodedialog.cpp
+    ui/dialogs/projectmodedialog.ui
+    ui/dialogs/projecteditdialog.cpp
+    ui/dialogs/projecteditdialog.ui
+    parser/scdparser.cpp
+    parser/communicationparser.cpp
+    pointmatchguide.qrc
+)
+target_include_directories(pmg_uibusiness_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/models
+    ${PROJECT_SOURCE_DIR}/parser
+    ${PROJECT_SOURCE_DIR}/ui/dialogs
+)
+target_link_libraries(pmg_uibusiness_test PRIVATE
+    Qt5::Core
+    Qt5::Gui
+    Qt5::Widgets
+    Qt5::Xml
+    Qt5::Test
+)
+add_test(NAME uibusiness COMMAND pmg_uibusiness_test)
+
 # 映射重建单元测试（评审项5 跨 worker 公共流程重构的回归）
 # 用临时 SQLite 文件库执行 RCD→SCD 与 主站→RCD 重建并校验结果；
 # 遥控/遥调名称相似度匹配（Control）依赖词典资源且属启发式，不在确定性单测覆盖。
@@ -522,7 +615,10 @@ add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
 
 # 既有冒烟测试接入 CTest
 add_test(NAME iec104_smoke COMMAND pmg_104_smoke)
-add_test(NAME iec61850_smoke COMMAND pmg_61850_smoke)
+# 61850 冒烟测试后续阶段会读取 ST/MX 模型，CTest 必须显式传入最小 SCD；
+# 空参数只会启动空服务，无法完成模型读写与报告验证。
+add_test(NAME iec61850_smoke COMMAND pmg_61850_smoke
+    "${PROJECT_SOURCE_DIR}/../testfile/yj_little.scd" 1102)
 # add_test(NAME iec103_smoke COMMAND pmg_103_smoke)   # IEC103 模块暂未启用
 
 # SCD 版本/谱系解析单元测试（Edition 判定 / 厂商混合标记 / 校验 Warning）
@@ -538,6 +634,31 @@ target_include_directories(pmg_scdversion_test PRIVATE
 )
 target_link_libraries(pmg_scdversion_test PRIVATE Qt5::Core Qt5::Xml)
 add_test(NAME scdversion COMMAND pmg_scdversion_test)
+
+# 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
+# 超时单独放宽；纯逻辑测试应在较短时间内完成。
+set_tests_properties(
+    pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
+    mappingrebuild scdversion
+    PROPERTIES TIMEOUT 30 LABELS "unit"
+)
+set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")
+set_tests_properties(iec61850_smoke PROPERTIES TIMEOUT 240 LABELS "smoke;protocol")
+set_tests_properties(uibusiness PROPERTIES
+    TIMEOUT 30
+    LABELS "ui;model"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)
+
+# 构建树直接运行数据库测试时，QSQLITE 尚未由 windeployqt 复制到输出目录。
+# 从 Qt5_DIR 推导原始插件目录，保证测试不依赖打包步骤。
+get_filename_component(_qt5_root "${Qt5_DIR}/../../.." ABSOLUTE)
+set(_qt5_plugin_dir "${_qt5_root}/plugins")
+if(EXISTS "${_qt5_plugin_dir}")
+    set_tests_properties(mappingrebuild storeintegration PROPERTIES
+        ENVIRONMENT "QT_PLUGIN_PATH=${_qt5_plugin_dir}"
+    )
+endif()
 
 # ====================================================================
 # 移动端 IEC 104 App（独立子目录，仅 Android 构建时启用）

@@ -101,5 +101,5 @@ connect(&sim, &Iec103Simulator::frameToSend, serialPtr, &Iec103Serial::send);
 ## 测试
 
 ```
-pmg_103_smoke    // 冒烟测试：FT1.2/ASDU/点表匹配/模拟器（已接入 CTest）
+pmg_103_smoke    // 冒烟测试源码已保留；模块未启用，当前未构建、未接入 CTest
 ```

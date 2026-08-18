@@ -1,0 +1,148 @@
+// Store 层集成测试：通过临时 SQLite 文件验证多个 Store 的建表与 CRUD。
+// 覆盖正常写读、唯一约束、更新/删除、版本递增及最近记录查询。
+#include "store/configstore.h"
+#include "store/projectstore.h"
+#include "store/validationstore.h"
+
+#include <QCoreApplication>
+#include <QSqlDatabase>
+#include <QTemporaryDir>
+
+#include <cstdio>
+
+namespace {
+
+int g_failures = 0;
+
+#define CHECK(condition, message)                                                    \
+    do {                                                                             \
+        if (condition)                                                               \
+            std::printf("OK:   %s\n", message);                                    \
+        else {                                                                       \
+            std::printf("FAIL: %s (%s:%d)\n", message, __FILE__, __LINE__);         \
+            ++g_failures;                                                            \
+        }                                                                            \
+    } while (false)
+
+void testConfigStore(const QString &databasePath)
+{
+    const QString connectionName = QStringLiteral("pmg_store_config_test");
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
+                                                           connectionName);
+        database.setDatabaseName(databasePath);
+        CHECK(database.open(), "打开临时配置库");
+        if (!database.isOpen())
+            return;
+
+        ConfigStore store;
+        store.setDatabase(database);
+        store.createTables();
+        store.seedSampleUsers();
+        CHECK(store.getAllUsers().size() == 3, "初始化三个示例用户");
+
+        UserInfo user;
+        CHECK(store.login(QStringLiteral("admin"), QStringLiteral("admin123"), &user),
+              "正确账号可以登录");
+        CHECK(user.role == QStringLiteral("管理员"), "登录返回完整用户信息");
+        CHECK(!store.login(QStringLiteral("admin"), QStringLiteral("wrong")),
+              "错误密码不能登录");
+        CHECK(!store.addUser(QStringLiteral("admin"), QStringLiteral("other"),
+                             QStringLiteral("重复")),
+              "用户名唯一约束生效");
+
+        const QString path = QStringLiteral("D:/projects/station-a");
+        const int recentId = store.addRecentProject(
+            QStringLiteral("工程A"), path, QStringLiteral("变电站A"));
+        CHECK(recentId > 0, "保存最近工程");
+        CHECK(store.updateRecentProject(path, QStringLiteral("工程A-更新"),
+                                        QStringLiteral("变电站A-更新")),
+              "更新最近工程");
+        const auto recent = store.getRecentProjects();
+        CHECK(recent.size() == 1 && recent[0].name == QStringLiteral("工程A-更新"),
+              "读取更新后的最近工程");
+        CHECK(store.removeRecentProject(path), "删除最近工程");
+        CHECK(store.getRecentProjects().isEmpty(), "最近工程删除后列表为空");
+
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+}
+
+void testProjectStores(const QString &databasePath)
+{
+    const QString connectionName = QStringLiteral("pmg_store_project_test");
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
+                                                           connectionName);
+        database.setDatabaseName(databasePath);
+        CHECK(database.open(), "打开临时工程库");
+        if (!database.isOpen())
+            return;
+
+        ProjectStore projectStore;
+        projectStore.setDatabase(database);
+        projectStore.createTables();
+        const int projectId = projectStore.ensureProject(
+            QStringLiteral("测试工程"), QStringLiteral("说明"), QStringLiteral("station"));
+        CHECK(projectId > 0, "创建工程记录");
+        CHECK(projectStore.projectMode() == QStringLiteral("station"), "读取工程模式");
+
+        const int file1 = projectStore.saveProjectFile(
+            1, QString(), QStringLiteral("a.scd"), QStringLiteral("/tmp/a.scd"), 10,
+            QStringLiteral("md5-a"));
+        const int file2 = projectStore.saveProjectFile(
+            1, QString(), QStringLiteral("b.scd"), QStringLiteral("/tmp/b.scd"), 20,
+            QStringLiteral("md5-b"));
+        CHECK(file1 > 0 && file2 > 0, "自动分配文件版本并保存");
+        CHECK(projectStore.getNextFileVersion(1) == QStringLiteral("3"),
+              "文件版本按数值递增");
+        const auto files = projectStore.getProjectFiles(1);
+        CHECK(files.size() == 2, "按类型读取工程文件");
+        CHECK(files.size() == 2 && files[0].value(QStringLiteral("is_current")).toInt() == 1
+                  && files[1].value(QStringLiteral("is_current")).toInt() == 0,
+              "同类型仅最新文件为当前版本");
+
+        ValidationStore validationStore;
+        validationStore.setDatabase(database);
+        validationStore.createTables();
+        ValidationRecord first;
+        first.checkType = QStringLiteral("file");
+        first.errCount = 1;
+        first.totalCount = 3;
+        first.failCount = 1;
+        first.rate = 66.67;
+        CHECK(validationStore.saveRecord(projectId, first) > 0, "保存文件校验记录");
+        ValidationRecord second;
+        second.checkType = QStringLiteral("coherence");
+        second.totalCount = 4;
+        second.passCount = 4;
+        second.rate = 100.0;
+        CHECK(validationStore.saveRecord(projectId, second) > 0, "保存一致性校验记录");
+        const ValidationRecord latest = validationStore.loadLastRecord(projectId);
+        CHECK(latest.checkType == QStringLiteral("coherence") && latest.passCount == 4,
+              "读取同一工程最近一条校验记录");
+        CHECK(validationStore.loadLastRecord(projectId + 1).id == 0,
+              "不存在的工程返回空校验记录");
+
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    QTemporaryDir directory;
+    CHECK(directory.isValid(), "创建测试数据库临时目录");
+    if (!directory.isValid())
+        return 1;
+
+    testConfigStore(directory.filePath(QStringLiteral("config.db")));
+    testProjectStores(directory.filePath(QStringLiteral("project.db")));
+    std::printf("\n%s (%d 项失败)\n",
+                g_failures == 0 ? "ALL PASS" : "HAS FAILURES", g_failures);
+    return g_failures == 0 ? 0 : 1;
+}
