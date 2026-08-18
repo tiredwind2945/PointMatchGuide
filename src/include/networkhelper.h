@@ -370,6 +370,39 @@ namespace WISCOM::NETWORK
         return netcards;
     }
 
+    /// 是否为虚拟网卡（VMware/VirtualBox/Hyper-V/Docker/VPN TAP/Windows 自动命名等）
+    /// 供“选择物理网卡”类界面过滤；名称带“*”的自动命名适配器（如“本地连接* 1”）也视为虚拟网卡
+    inline bool isVirtualNic(const QString &name) {
+        const QString n = name.toLower();
+        // Windows 自动重命名/虚拟化适配器常带 “*”（如“本地连接* 1”），一律视为虚拟网卡
+        if (n.contains(QLatin1Char('*')))
+            return true;
+        static const QStringList markers = {
+            QStringLiteral("vmware"), QStringLiteral("virtualbox"),
+            QStringLiteral("virtual"), QStringLiteral("hyper-v"),
+            QStringLiteral("loopback"), QStringLiteral("wintun"),
+            QStringLiteral("tap-"), QStringLiteral("hamachi"),
+            QStringLiteral("zerotier"), QStringLiteral("tailscale"),
+            QStringLiteral("nordvpn"), QStringLiteral("docker"),
+            QStringLiteral("veth"), QStringLiteral("virbr"),
+            QStringLiteral("vboxnet"), QStringLiteral("vmnet"),
+            QStringLiteral("br-"), QStringLiteral("vethernet"),
+            QStringLiteral("vgate")};
+        for (const QString &m : markers)
+            if (n.contains(m))
+                return true;
+        return false;
+    }
+
+    /// 仅返回已配置 IPv4 的物理网卡（虚拟/虚拟化网卡已过滤），供“绑定物理网卡”类界面使用
+    inline QStringList getPhysicalNetworkCardsWithIp() {
+        QStringList result;
+        for (const QString &name : getNetworkCardsWithIp())
+            if (!isVirtualNic(name))
+                result << name;
+        return result;
+    }
+
     inline QString getNetcardMacAddress(const QString &netcard) {
 #ifdef Q_OS_WIN
         const auto adapters = winAdapters();

@@ -36,34 +36,9 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
 
-    // 过滤常见的虚拟/虚拟化网卡（VMware、VirtualBox、Docker、VPN TAP、环回等），只留物理网卡
-    const auto isVirtualNic = [](const QString &name) {
-        const QString n = name.toLower();
-        // Windows 自动重命名/虚拟化适配器常带 “*”（如“本地连接* 1”），一律视为虚拟网卡
-        if (n.contains(QLatin1Char('*')))
-            return true;
-        static const QStringList markers = {
-            QStringLiteral("vmware"), QStringLiteral("virtualbox"),
-            QStringLiteral("virtual"), QStringLiteral("hyper-v"),
-            QStringLiteral("loopback"), QStringLiteral("wintun"),
-            QStringLiteral("tap-"), QStringLiteral("hamachi"),
-            QStringLiteral("zerotier"), QStringLiteral("tailscale"),
-            QStringLiteral("nordvpn"), QStringLiteral("docker"),
-            QStringLiteral("veth"), QStringLiteral("virbr"),
-            QStringLiteral("vboxnet"), QStringLiteral("vmnet"),
-            QStringLiteral("br-"), QStringLiteral("vethernet"),
-            QStringLiteral("vgate")};
-        for (const QString &m : markers)
-            if (n.contains(m))
-                return true;
-        return false;
-    };
-
-    // 枚举本机已配置 IPv4 的网卡（与系统网络配置工具同一套枚举），选中后回填监听IP
-    const QStringList cards = WISCOM::NETWORK::getNetworkCardsWithIp();
+    // 枚举本机已配置 IPv4 的物理网卡（虚拟网卡已过滤），选中后回填监听IP
+    const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
     for (const QString &card : cards) {
-        if (isVirtualNic(card))
-            continue;
         const WISCOM::NETWORK::NetcardInfo info =
             WISCOM::NETWORK::getNetcardInfoByName(card);
         if (!info.valid)
