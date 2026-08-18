@@ -54,7 +54,6 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     connect(ui->btn_send_yx, &QPushButton::clicked, this, &Iec104ClientDialog::onSendYx);
     connect(ui->btn_send_yc, &QPushButton::clicked, this, &Iec104ClientDialog::onSendYc);
     connect(ui->btn_remove, &QPushButton::clicked, this, &Iec104ClientDialog::onRemovePoint);
-    connect(ui->btn_close, &QPushButton::clicked, this, &QDialog::accept);
     connect(ui->table_points, &QTableWidget::cellDoubleClicked,
             this, &Iec104ClientDialog::onRowDoubleClicked);
     // 筛选/搜索联动点表显示
