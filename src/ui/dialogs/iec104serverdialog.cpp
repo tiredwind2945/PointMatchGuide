@@ -51,7 +51,8 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
             QStringLiteral("nordvpn"), QStringLiteral("docker"),
             QStringLiteral("veth"), QStringLiteral("virbr"),
             QStringLiteral("vboxnet"), QStringLiteral("vmnet"),
-            QStringLiteral("br-")};
+            QStringLiteral("br-"), QStringLiteral("vethernet"),
+            QStringLiteral("vgate")};
         for (const QString &m : markers)
             if (n.contains(m))
                 return true;
