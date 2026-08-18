@@ -1,4 +1,5 @@
 #include "reportpdfwriter.h"
+#include "projectmode.h"
 
 #include <QPdfWriter>
 #include <QPainter>
@@ -36,7 +37,8 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     QPdfWriter pdf(filePath);
     pdf.setPageSize(QPageSize(QPageSize::A4));
     pdf.setResolution(100);
-    pdf.setTitle("变电站自动对点验收报告");
+    pdf.setTitle(data.title.isEmpty() ? QStringLiteral("变电站自动对点验收报告")
+                                      : data.title);
     pdf.setCreator("PointMatchGuide");
 
     QPainter painter;
@@ -105,7 +107,8 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 标题 =================
     painter.setFont(titleFont);
-    const QString title = "变电站自动对点验收报告";
+    const QString title = data.title.isEmpty()
+        ? QStringLiteral("变电站自动对点验收报告") : data.title;
     painter.drawText((pdf.width() - painter.fontMetrics().horizontalAdvance(title)) / 2,
                      y + 18, title);
     y += 26;
@@ -133,28 +136,48 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 对点统计 =================
     sectionTitle("二、对点统计");
-    const QVector<int> statW = calcWidths({0.2, 0.2, 0.2, 0.2, 0.2}, usable);
-    tableRow({"总点数", "一致", "不一致", "通过率", "后台一致"},
-             statW, tableFont, true);
-    tableRow({QString::number(data.total), QString::number(data.pass),
-              QString::number(data.fail),
-              data.total > 0 ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—",
-              QString::number(data.backendPass)},
-             statW, tableFont, false);
+    const bool station = data.mode == QLatin1String(ProjectMode::kStation);
+    const bool formal = data.mode == QLatin1String(ProjectMode::kFormal);
+    const bool masterSim = data.mode == QLatin1String(ProjectMode::kMasterSim);
+    const QString totalLabel = formal ? QStringLiteral("执行步骤")
+                                      : (masterSim ? QStringLiteral("已验点数")
+                                                   : QStringLiteral("总点数"));
+    const QString passLabel = formal ? QStringLiteral("发送成功")
+                                     : (masterSim ? QStringLiteral("确认通过")
+                                                  : QStringLiteral("一致"));
+    const QString failLabel = formal ? QStringLiteral("执行失败")
+                                     : (masterSim ? QStringLiteral("异常/未通过")
+                                                  : QStringLiteral("不一致"));
+    const QVector<int> statW = calcWidths(station
+        ? QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}
+        : QVector<qreal>{0.25, 0.25, 0.25, 0.25}, usable);
+    QStringList statHeaders{totalLabel, passLabel, failLabel,
+                            formal ? QStringLiteral("成功率") : QStringLiteral("通过率")};
+    QStringList statValues{QString::number(data.total), QString::number(data.pass),
+                           QString::number(data.fail),
+                           data.total > 0 ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—"};
+    if (station) {
+        statHeaders << QStringLiteral("后台一致");
+        statValues << QString::number(data.backendPass);
+    }
+    tableRow(statHeaders, statW, tableFont, true);
+    tableRow(statValues, statW, tableFont, false);
     y += 6;
 
     // ================= 后台验证统计 =================
-    sectionTitle("三、后台验证统计");
-    const QVector<int> bkStatW = calcWidths({0.34, 0.33, 0.33}, usable);
-    tableRow({"一致", "可疑", "未找到"}, bkStatW, tableFont, true);
-    tableRow({QString::number(data.backendPass),
-              QString::number(data.backendSuspect),
-              QString::number(data.backendNotFound)},
-             bkStatW, tableFont, false);
-    y += 6;
+    if (station) {
+        sectionTitle("三、后台验证统计");
+        const QVector<int> bkStatW = calcWidths({0.34, 0.33, 0.33}, usable);
+        tableRow({"一致", "可疑", "未找到"}, bkStatW, tableFont, true);
+        tableRow({QString::number(data.backendPass),
+                  QString::number(data.backendSuspect),
+                  QString::number(data.backendNotFound)},
+                 bkStatW, tableFont, false);
+        y += 6;
+    }
 
     // ================= 类型统计 =================
-    sectionTitle("四、类型统计");
+    sectionTitle(station ? "四、类型统计" : "三、类型统计");
     const QVector<int> typeW = calcWidths({0.2, 0.2, 0.2, 0.2, 0.2}, usable);
     tableRow({"类型", "总点数", "一致", "不一致", "通过率"}, typeW, tableFont, true);
     for (const auto &s : data.typeStats) {
@@ -166,40 +189,48 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     y += 6;
 
     // ================= 后台验证明细 =================
-    sectionTitle("五、后台验证明细");
-    const QVector<int> backendW = calcWidths({0.12, 0.18, 0.08, 0.2, 0.16, 0.26}, usable);
-    tableRow({"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"},
-             backendW, smallFont, true);
-    int backendCount = 0;
-    for (const auto &r : data.rows) {
-        if (r.backendStatus.isEmpty()) continue;
-        tableRow({r.backendStatus, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
-                  r.backendObject, r.backendAction, r.backendTime},
-                 backendW, smallFont, false);
-        backendCount++;
+    if (station) {
+        sectionTitle("五、后台验证明细");
+        const QVector<int> backendW = calcWidths({0.12, 0.18, 0.08, 0.2, 0.16, 0.26}, usable);
+        tableRow({"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"},
+                 backendW, smallFont, true);
+        int backendCount = 0;
+        for (const auto &r : data.rows) {
+            if (r.backendStatus.isEmpty()) continue;
+            tableRow({r.backendStatus, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
+                      r.backendObject, r.backendAction, r.backendTime},
+                     backendW, smallFont, false);
+            backendCount++;
+        }
+        if (backendCount == 0)
+            tableRow({"（未导入告警记录或未执行后台验证）", "", "", "", "", ""},
+                     backendW, smallFont, false);
+        y += 6;
     }
-    if (backendCount == 0)
-        tableRow({"（未导入告警记录或未执行后台验证）", "", "", "", "", ""},
-                 backendW, smallFont, false);
-    y += 6;
 
     // ================= 对点明细（含后台验证结果） =================
-    sectionTitle("六、对点明细（含后台验证结果）");
-    const QVector<int> detailW = calcWidths(
-        {0.06, 0.11, 0.05, 0.08, 0.05, 0.06, 0.06, 0.12, 0.07, 0.09, 0.07, 0.11},
-        usable);
-    tableRow({"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
-              "原因", "后台结果", "后台对象", "后台动作", "后台时间"},
-             detailW, smallFont, true);
+    sectionTitle(station ? "六、对点明细（含后台验证结果）" : "四、执行明细");
+    const QVector<int> detailW = station
+        ? calcWidths({0.06, 0.11, 0.05, 0.08, 0.05, 0.06, 0.06, 0.12,
+                      0.07, 0.09, 0.07, 0.11}, usable)
+        : calcWidths({0.1, 0.18, 0.08, 0.16, 0.08, 0.1, 0.1, 0.2}, usable);
+    tableRow(station
+        ? QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
+                      "原因", "后台结果", "后台对象", "后台动作", "后台时间"}
+        : QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值", "原因"},
+        detailW, smallFont, true);
     for (const auto &r : data.rows) {
-        tableRow({r.status, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
-                  r.ref, r.type, r.sent, r.recv, r.reason, r.backendStatus,
-                  r.backendObject, r.backendAction, r.backendTime},
-                 detailW, smallFont, false);
+        QStringList cells{r.status, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
+                          r.ref, r.type, r.sent, r.recv, r.reason};
+        if (station)
+            cells << r.backendStatus << r.backendObject << r.backendAction << r.backendTime;
+        tableRow(cells, detailW, smallFont, false);
     }
     if (data.rows.isEmpty())
-        tableRow({"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""},
-                 detailW, smallFont, false);
+        tableRow(station
+            ? QStringList{"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""}
+            : QStringList{formal ? "（暂无厂站侧任务执行记录）" : "（暂无预验收记录）",
+                          "", "", "", "", "", "", ""}, detailW, smallFont, false);
 
     painter.end();
     return true;

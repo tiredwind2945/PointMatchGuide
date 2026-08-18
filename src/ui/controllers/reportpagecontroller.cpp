@@ -6,6 +6,7 @@
 #include "parser/xlsxparser.h"
 #include "reportpdfwriter.h"
 #include "ui/simuuihelper.h"
+#include "projectmode.h"
 
 #include <QComboBox>
 #include <QLineEdit>
@@ -19,6 +20,7 @@
 #include <QSettings>
 #include <QDir>
 #include <QMessageBox>
+#include <QSignalBlocker>
 ReportPageController::ReportPageController(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
     , ui(ui)
@@ -81,6 +83,7 @@ void ReportPageController::reset()
 
 void ReportPageController::refresh()
 {
+    configureForMode();
     // 未打开工程时显示占位提示
     if (m_window->projectDir().isEmpty() || m_window->projectId() <= 0) {
         reset();
@@ -92,8 +95,50 @@ void ReportPageController::refresh()
         events = m_window->backendController()->events();
     m_data = ReportBuilder::build(
         m_window->projectDir(), m_window->projectId(), events,
-        ui->spn_bv_threshold->value(), ui->spn_bv_window->value());
+        ui->spn_bv_threshold->value(), ui->spn_bv_window->value(),
+        m_window->projectMode());
     fillStatCards(); fillTypeTable(); fillBackendTable(); rebuildDetailTable();
+}
+
+void ReportPageController::configureForMode()
+{
+    const QString mode = ProjectMode::normalize(m_window->projectMode());
+    const bool station = mode == QLatin1String(ProjectMode::kStation);
+    const bool masterSim = mode == QLatin1String(ProjectMode::kMasterSim);
+
+    ui->rpt_title->setText(masterSim
+        ? QStringLiteral("模拟主站预验收报告")
+        : (station ? QStringLiteral("站内远动校核验收报告")
+                   : QStringLiteral("主厂站自动对点厂站侧执行报告")));
+
+    ui->grp_rpt_total->setTitle(masterSim ? QStringLiteral("已验点数")
+                                          : (station ? QStringLiteral("总点数")
+                                                     : QStringLiteral("执行步骤")));
+    ui->grp_rpt_pass->setTitle(masterSim ? QStringLiteral("确认通过")
+                                         : (station ? QStringLiteral("一致")
+                                                    : QStringLiteral("发送成功")));
+    ui->grp_rpt_fail->setTitle(masterSim ? QStringLiteral("异常/未通过")
+                                         : (station ? QStringLiteral("不一致")
+                                                    : QStringLiteral("执行失败")));
+    ui->grp_rpt_rate->setTitle(station ? QStringLiteral("通过率")
+                                       : QStringLiteral("成功率"));
+    ui->grp_rpt_backend->setVisible(station);
+    ui->w_rpt_right->setVisible(station);
+    for (int column = 10; column <= 13; ++column)
+        ui->tbw_rpt_detail->setColumnHidden(column, !station);
+
+    QSignalBlocker blocker(ui->cmb_rpt_status);
+    ui->cmb_rpt_status->clear();
+    if (station) {
+        ui->cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
+                                      "TIMEOUT 超时", "后台一致", "后台可疑", "后台未找到"});
+    } else if (masterSim) {
+        ui->cmb_rpt_status->addItems({"全部状态", "PASS 确认通过",
+                                      "FAIL 异常/未通过", "TIMEOUT 超时"});
+    } else {
+        ui->cmb_rpt_status->addItems({"全部状态", "PASS 发送成功",
+                                      "FAIL 执行失败", "TIMEOUT 超时"});
+    }
 }
 
 void ReportPageController::fillStatCards()
@@ -110,6 +155,7 @@ void ReportPageController::fillStatCards()
     if (!m_data.projectName.isEmpty()) info << "工程：" + m_data.projectName;
     if (!m_data.station.isEmpty()) info << "变电站：" + m_data.station;
     if (!m_data.createTime.isEmpty()) info << "创建时间：" + m_data.createTime;
+    info << "对点模式：" + ProjectMode::displayName(m_data.mode);
     info << "生成时间：" + m_data.generatedTime;
     if (!m_data.elapsed.isEmpty()) info << "对点耗时：" + m_data.elapsed;
     ui->rpt_info->setText(info.join("　　"));
@@ -167,11 +213,22 @@ void ReportPageController::rebuildDetailTable()
         if (r.status == "PASS") pass++; else fail++;
     }
     resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
-    ui->lbl_rpt_summary->setText(
-        QString("明细 %1 条：一致 %2，不一致 %3；后台验证：一致 %4，可疑 %5，未找到 %6")
-            .arg(table->rowCount()).arg(pass).arg(fail)
-            .arg(m_data.backendPass).arg(m_data.backendSuspect)
-            .arg(m_data.backendNotFound));
+    if (m_data.mode == QLatin1String(ProjectMode::kStation)) {
+        ui->lbl_rpt_summary->setText(
+            QString("明细 %1 条：一致 %2，不一致 %3；后台验证：一致 %4，可疑 %5，未找到 %6")
+                .arg(table->rowCount()).arg(pass).arg(fail)
+                .arg(m_data.backendPass).arg(m_data.backendSuspect)
+                .arg(m_data.backendNotFound));
+    } else if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+        ui->lbl_rpt_summary->setText(table->rowCount() == 0
+            ? QStringLiteral("暂无厂站侧任务执行记录（外部任务接口尚未接入）")
+            : QString("执行明细 %1 条：成功 %2，失败 %3")
+                  .arg(table->rowCount()).arg(pass).arg(fail));
+    } else {
+        ui->lbl_rpt_summary->setText(
+            QString("预验收明细 %1 条：通过 %2，异常/未通过 %3")
+                .arg(table->rowCount()).arg(pass).arg(fail));
+    }
 }
 
 bool ReportPageController::filterRow(const ReportRow &r) const
@@ -245,6 +302,9 @@ void ReportPageController::onExportExcel()
     // 汇总数据（键与 exportAcceptanceReport 约定一致）
     QVariantMap stats;
     stats["projectName"] = m_data.projectName;
+    stats["title"] = m_data.title;
+    stats["mode"] = m_data.mode;
+    stats["showBackend"] = m_data.mode == QLatin1String(ProjectMode::kStation);
     stats["station"] = m_data.station;
     stats["voltage"] = m_data.voltage;
     stats["manufacturer"] = m_data.manufacturer;
@@ -275,6 +335,10 @@ void ReportPageController::onExportExcel()
     for (int c = 0; c < ui->tbw_rpt_detail->columnCount(); ++c)
         fullTable.setHorizontalHeaderItem(
             c, new QTableWidgetItem(ui->tbw_rpt_detail->horizontalHeaderItem(c)->text()));
+    if (m_data.mode != QLatin1String(ProjectMode::kStation)) {
+        for (int column = 10; column <= 13; ++column)
+            fullTable.setColumnHidden(column, true);
+    }
     for (const auto &r : m_data.rows)
         appendRow(&fullTable, r, false);
     XlsxParser::exportAcceptanceReport(savePath, &fullTable, stats);

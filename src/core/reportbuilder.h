@@ -38,6 +38,8 @@ struct ReportRow
 /// 验收报告数据
 struct ReportData
 {
+    QString mode;            ///< 生成报告时固化的对点模式
+    QString title;
     QString projectName;
     QString station;
     QString voltage;
@@ -60,7 +62,7 @@ struct ReportData
 
 /// 验收报告构建器（纯逻辑，可测试）
 ///
-/// 汇总工程信息、对点统计（point_mapping 结果）与后台侧验证结果，
+/// 按报告固化的模式汇总工程信息、厂站侧执行结果及该模式允许的验证结果，
 /// 供 page_5 展示与 Excel/PDF 导出使用。
 class ReportBuilder
 {
@@ -68,5 +70,6 @@ public:
     /// 构建报告数据；events 为空时后台验证列为空
     static ReportData build(const QString &projectDir, int projectId,
                             const QVector<HistoryEvent> &events,
-                            double nameThreshold = 0.5, int timeWindowSec = 60);
+                            double nameThreshold = 0.5, int timeWindowSec = 60,
+                            const QString &mode = QString());
 };

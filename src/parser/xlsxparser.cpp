@@ -337,7 +337,7 @@ void XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
         xlsx.addSheet(sheetName);
         xlsx.selectSheet(sheetName);
 
-        xlsx.write(1, 1, "变电站自动对点验收报告");
+        xlsx.write(1, 1, stats.value("title", "变电站自动对点验收报告").toString());
         const QStringList keys = {"工程名称", "变电站", "电压等级", "厂家", "创建时间",
                                   "报告生成时间", "对点耗时"};
         const QStringList vals = {
@@ -357,28 +357,34 @@ void XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
         }
 
         r += 1;
+        const QString mode = stats.value("mode").toString();
+        const bool formal = mode == QStringLiteral("formal");
+        const bool masterSim = mode == QStringLiteral("master_sim");
         xlsx.write(r, 1, "统计");
-        xlsx.write(r, 2, "总点数");
-        xlsx.write(r, 3, "一致");
-        xlsx.write(r, 4, "不一致");
-        xlsx.write(r, 5, "通过率");
+        xlsx.write(r, 2, formal ? "执行步骤" : (masterSim ? "已验点数" : "总点数"));
+        xlsx.write(r, 3, formal ? "发送成功" : (masterSim ? "确认通过" : "一致"));
+        xlsx.write(r, 4, formal ? "执行失败" : (masterSim ? "异常/未通过" : "不一致"));
+        xlsx.write(r, 5, formal ? "成功率" : "通过率");
         r++;
-        xlsx.write(r, 1, "对点结果");
+        xlsx.write(r, 1, formal ? "厂站侧执行结果"
+                                : (masterSim ? "预验收结果" : "对点结果"));
         xlsx.write(r, 2, stats.value("total").toInt());
         xlsx.write(r, 3, stats.value("pass").toInt());
         xlsx.write(r, 4, stats.value("fail").toInt());
         xlsx.write(r, 5, stats.value("rate").toString());
 
-        r += 2;
-        xlsx.write(r, 1, "后台验证");
-        xlsx.write(r, 2, "一致");
-        xlsx.write(r, 3, "可疑");
-        xlsx.write(r, 4, "未找到");
-        r++;
-        xlsx.write(r, 1, "后台记录");
-        xlsx.write(r, 2, stats.value("backendPass").toInt());
-        xlsx.write(r, 3, stats.value("backendSuspect").toInt());
-        xlsx.write(r, 4, stats.value("backendNotFound").toInt());
+        if (stats.value("showBackend").toBool()) {
+            r += 2;
+            xlsx.write(r, 1, "后台验证");
+            xlsx.write(r, 2, "一致");
+            xlsx.write(r, 3, "可疑");
+            xlsx.write(r, 4, "未找到");
+            r++;
+            xlsx.write(r, 1, "后台记录");
+            xlsx.write(r, 2, stats.value("backendPass").toInt());
+            xlsx.write(r, 3, stats.value("backendSuspect").toInt());
+            xlsx.write(r, 4, stats.value("backendNotFound").toInt());
+        }
 
         r += 2;
         xlsx.write(r, 1, "类型");
@@ -406,10 +412,11 @@ void XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
         xlsx.selectSheet(sheetName);
 
         if (table) {
+            int headerColumn = 1;
             for (int col = 0; col < table->columnCount(); ++col) {
                 auto *hdr = table->horizontalHeaderItem(col);
                 if (hdr && !table->isColumnHidden(col))
-                    xlsx.write(1, col + 1, hdr->text());
+                    xlsx.write(1, headerColumn++, hdr->text());
             }
             int xlRow = 2;
             for (int row = 0; row < table->rowCount(); ++row) {

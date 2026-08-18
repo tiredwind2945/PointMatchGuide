@@ -5,8 +5,7 @@
 
 /// 验收报告 PDF 导出器（纯 QtGui 绘制，不依赖 Qt Widgets）
 ///
-/// 输出内容：标题、工程信息、统计、后台验证统计、类型统计、
-/// 后台验证明细与失败/可疑明细，多页自动分页。
+/// 输出内容依据 ReportData::mode 调整；后台验证仅属于站内远动校核报告。
 class ReportPdfWriter
 {
 public:

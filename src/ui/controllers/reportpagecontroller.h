@@ -37,6 +37,8 @@ private:
     void fillStatCards();
     void fillTypeTable();
     void fillBackendTable();
+    /// 根据工程模式统一配置页面标题、筛选条件、统计卡片与明细列。
+    void configureForMode();
     void rebuildDetailTable();
     bool filterRow(const ReportRow &row) const;
     void appendRow(QTableWidget *table, const ReportRow &row, bool colored);
