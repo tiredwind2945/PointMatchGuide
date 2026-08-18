@@ -39,6 +39,9 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     // 过滤常见的虚拟/虚拟化网卡（VMware、VirtualBox、Docker、VPN TAP、环回等），只留物理网卡
     const auto isVirtualNic = [](const QString &name) {
         const QString n = name.toLower();
+        // Windows 自动重命名/虚拟化适配器常带 “*”（如“本地连接* 1”），一律视为虚拟网卡
+        if (n.contains(QLatin1Char('*')))
+            return true;
         static const QStringList markers = {
             QStringLiteral("vmware"), QStringLiteral("virtualbox"),
             QStringLiteral("virtual"), QStringLiteral("hyper-v"),
