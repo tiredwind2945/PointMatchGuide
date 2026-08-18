@@ -3,7 +3,7 @@
 #include <QDialog>
 #include <QTimer>
 #include <QMap>
-#include <QSet>
+#include <QHash>
 #include <memory>
 
 #include "iec104/iec104server.h"
@@ -59,5 +59,5 @@ private:
     Iec104Server m_server;
     QTimer m_statusTimer;
     QMap<int, PointRow> m_points;
-    QSet<QString> m_connectedIps;   ///< 当前已连接客户端 IP 集合
+    QHash<QString, int> m_connectedIpCounts; ///< 客户端 IP → 当前连接数
 };

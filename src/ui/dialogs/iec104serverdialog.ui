@@ -96,7 +96,7 @@
       <widget class="QLabel" name="label_ip">
        <property name="minimumSize">
         <size>
-         <width>48</width>
+         <width>60</width>
          <height>0</height>
         </size>
        </property>
@@ -236,12 +236,15 @@
       <widget class="QLabel" name="label_search">
        <property name="minimumSize">
         <size>
-         <width>48</width>
+         <width>60</width>
          <height>0</height>
         </size>
        </property>
        <property name="text">
         <string>搜索：</string>
+       </property>
+       <property name="alignment">
+        <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
        </property>
       </widget>
      </item>

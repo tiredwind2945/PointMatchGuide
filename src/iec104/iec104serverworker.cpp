@@ -71,6 +71,7 @@ void Iec104ServerWorker::startServer(const QString &ip, int port, quint16 asduAd
 void Iec104ServerWorker::stopServer()
 {
     stopPollTimer();
+    m_pendingCommands.clear();
 
     if (m_slave == nullptr)
         return;
@@ -86,6 +87,7 @@ void Iec104ServerWorker::stopServer()
 void Iec104ServerWorker::shutdown()
 {
     stopServer();
+    emit shutdownFinished();
 }
 
 void Iec104ServerWorker::setPointValue(int ioa, int type, bool yxOn, float ycValue,
@@ -145,6 +147,7 @@ void Iec104ServerWorker::connectionEventHandler(void *parameter, IMasterConnecti
         emit self->clientConnected(peerIp);
         break;
     case CS104_CON_EVENT_CONNECTION_CLOSED:
+        self->m_pendingCommands.remove(reinterpret_cast<quintptr>(connection));
         emit self->eventOccurred(QString("客户端已断开（%1）").arg(peerIp));
         emit self->clientDisconnected(peerIp);
         break;
@@ -152,6 +155,7 @@ void Iec104ServerWorker::connectionEventHandler(void *parameter, IMasterConnecti
         emit self->eventOccurred("链路激活（STARTDT 确认）");
         break;
     case CS104_CON_EVENT_DEACTIVATED:
+        self->m_pendingCommands.remove(reinterpret_cast<quintptr>(connection));
         emit self->eventOccurred("链路去激活（STOPDT）");
         break;
     }
@@ -320,16 +324,50 @@ void Iec104ServerWorker::handleCommand(IMasterConnection connection, CS101_ASDU 
     emit commandReceived(type, ioa, desc);
     emit eventOccurred("收到命令：" + desc);
 
-    // 回确认：激活→激活确认，撤销→撤销确认；信息体原样回显（含回读 IOA）
+    // 选择成功后按连接保存预置；执行必须与同一连接的预置严格匹配。
+    const quintptr connectionKey = reinterpret_cast<quintptr>(connection);
+    bool accepted = true;
+    if (cot == COT_DEACT) {
+        accepted = m_pendingCommands.remove(connectionKey) > 0;
+    } else if (select) {
+        PendingCommand pending;
+        pending.type = type;
+        pending.ioa = ioa;
+        pending.close = close;
+        pending.value = value;
+        pending.selectedAtMs = QDateTime::currentMSecsSinceEpoch();
+        m_pendingCommands.insert(connectionKey, pending);
+    } else {
+        const auto pending = m_pendingCommands.constFind(connectionKey);
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        accepted = pending != m_pendingCommands.constEnd()
+                && pending->type == type
+                && pending->ioa == ioa
+                && nowMs - pending->selectedAtMs <= 30000
+                && (isYt ? pending->value == value : pending->close == close);
+        if (accepted)
+            m_pendingCommands.remove(connectionKey);
+    }
+
+    // 回确认：拒绝无预置/不匹配的执行，并通过 COT 的 P/N 位明确返回否定确认。
     QByteArray a;
     a.append(char(type));
     a.append(char(1));                 // VSQ 单对象
-    a.append(char(cot == COT_DEACT ? COT_DEACT_CON : COT_ACT_CON));
+    quint8 confirmCot = cot == COT_DEACT ? COT_DEACT_CON : COT_ACT_CON;
+    if (!accepted)
+        confirmCot |= 0x40;
+    a.append(char(confirmCot));
     a.append(char(0));                 // OA
     a.append(char(reqCa & 0xFF));
     a.append(char((reqCa >> 8) & 0xFF));
     a.append(reinterpret_cast<const char *>(payload), size);
     sendAsduTo(connection, a);
+
+    if (!accepted) {
+        emit eventOccurred(QString("拒绝命令：未找到匹配的预置（TI=%1，IOA=%2）")
+                               .arg(type).arg(ioa));
+        return;
+    }
 
     // 执行（非选择/非撤销）联动：模拟装置动作——更新点值并自发上送变位/遥测，
     // 使“主站模拟 → 104服务端”闭环可见（点表需包含该 IOA 的反馈点）

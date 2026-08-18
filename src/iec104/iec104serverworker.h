@@ -48,6 +48,8 @@ public slots:
     void removePoint(int ioa);
 
 signals:
+    /// shutdown() 已在工作线程完成服务端与轮询资源释放。
+    void shutdownFinished();
     void serverStarted();
     void serverStartFailed(const QString &reason);
     void serverStopped();
@@ -62,6 +64,14 @@ signals:
     void frameReceived(const QByteArray &raw);
 
 private:
+    struct PendingCommand {
+        quint8 type = 0;
+        quint32 ioa = 0;
+        bool close = false;
+        float value = 0.0f;
+        qint64 selectedAtMs = 0;
+    };
+
     // lib60870 回调（C 函数指针，经 parameter 还原为 this，均在工作者线程调用）
     static bool connectionRequestHandler(void *parameter, const char *ipAddress);
     static void connectionEventHandler(void *parameter, IMasterConnection connection,
@@ -90,4 +100,6 @@ private:
     QTimer *m_pollTimer = nullptr;          ///< 周期驱动 CS104_Slave_tick 的定时器
     quint16 m_asduAddr = 1;                 ///< 公共地址（ASDU），发送与接收校验共用
     QHash<int, ServerPoint> m_points;       ///< IOA → 点值（总召应答数据源，工作线程独占）
+    /// 每条主站连接各自的待执行预置，防止无预置执行或跨连接复用预置。
+    QHash<quintptr, PendingCommand> m_pendingCommands;
 };

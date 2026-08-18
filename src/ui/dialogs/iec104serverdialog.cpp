@@ -252,14 +252,16 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
         return;
 
     PointRow &pt = m_points[ioa];
-    if (pt.type == PointType::YX) {
-        // 遥信变位：双击切换 合/分 并立即自发上送
+    if (pt.type == PointType::YX || pt.type == PointType::YK) {
+        // 遥信/遥控反馈变位：双击切换 合/分 并立即自发上送
         const bool oldOn = pt.yxOn;
         pt.yxOn = !oldOn;
         applyPointToServer(ioa, pt, true);
-        appendEvent(QString("遥信变位 IOA=%1 %2→%3（自发上送）")
+        appendEvent(QString("%1变位 IOA=%2 %3→%4（自发上送）")
+                        .arg(pt.type == PointType::YX ? QStringLiteral("遥信")
+                                                     : QStringLiteral("遥控反馈"))
                         .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分"));
-    } else {
+    } else if (pt.type == PointType::YC) {
         // 遥测修改值：弹窗输入新值
         bool ok = false;
         const double v = QInputDialog::getDouble(this, "修改遥测值",
@@ -270,6 +272,11 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
         pt.ycValue = static_cast<float>(v);
         applyPointToServer(ioa, pt, false);
         appendEvent(QString("遥测修改值 IOA=%1 → %2").arg(ioa).arg(pt.ycValue, 0, 'f', 3));
+    } else {
+        // 未定义反馈语义的类型不允许通过双击误改为遥测值。
+        appendEvent(QString("点类型 %1 不支持手动修改（IOA=%2）")
+                        .arg(pointTypeName(pt.type)).arg(ioa));
+        return;
     }
     refreshTable();
 }
@@ -302,6 +309,11 @@ void Iec104ServerDialog::applyFilter()
 
 void Iec104ServerDialog::onServerStateChanged(bool running)
 {
+    if (!running) {
+        // lib60870 停止从站时不会逐条回调连接关闭，界面需主动清空旧连接。
+        m_connectedIpCounts.clear();
+        updateClientLabel();
+    }
     if (ui->lbl_status) {
         ui->lbl_status->setText(running ? "● 运行中" : "● 已停止");
         ui->lbl_status->setStyleSheet(running
@@ -365,13 +377,17 @@ for (int r = 0; r < ui->table_points->rowCount(); ++r) {
 
 void Iec104ServerDialog::onClientConnected(const QString &ip)
 {
-    m_connectedIps.insert(ip);
+    ++m_connectedIpCounts[ip];
     updateClientLabel();
 }
 
 void Iec104ServerDialog::onClientDisconnected(const QString &ip)
 {
-    m_connectedIps.remove(ip);
+    auto it = m_connectedIpCounts.find(ip);
+    if (it != m_connectedIpCounts.end()) {
+        if (--it.value() <= 0)
+            m_connectedIpCounts.erase(it);
+    }
     updateClientLabel();
 }
 
@@ -395,13 +411,19 @@ void Iec104ServerDialog::updateClientLabel()
 {
     if (!ui->lbl_client)
         return;
-    const int count = m_connectedIps.size();
+    int count = 0;
+    QStringList clients;
+    for (auto it = m_connectedIpCounts.constBegin(); it != m_connectedIpCounts.constEnd(); ++it) {
+        count += it.value();
+        clients.append(it.value() > 1
+            ? QStringLiteral("%1×%2").arg(it.key()).arg(it.value())
+            : it.key());
+    }
     if (count == 0) {
         ui->lbl_client->setText(QStringLiteral("客户端：0"));
     } else {
-        const QStringList ips = m_connectedIps.values();
         ui->lbl_client->setText(QString("客户端：%1（%2）")
-                                    .arg(count).arg(ips.join(QStringLiteral(", "))));
+                                    .arg(count).arg(clients.join(QStringLiteral(", "))));
     }
 }
 

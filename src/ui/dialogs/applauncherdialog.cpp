@@ -109,8 +109,9 @@ void AppLauncherDialog::launchApp(const AppEntry &entry)
         return;
     }
     if (entry.key == QStringLiteral("iec104server")) {
-        Iec104ServerDialog dlg(this);
-        dlg.exec();
+        // 对话框持有协议服务端和工作线程，使用堆对象确保 exec() 返回后确定析构。
+        auto dlg = std::make_unique<Iec104ServerDialog>(this);
+        dlg->exec();
         return;
     }
     if (entry.key == QStringLiteral("iec104client")) {

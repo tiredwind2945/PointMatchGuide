@@ -11,6 +11,9 @@ Iec104Server::Iec104Server(QObject *parent)
     m_worker = new Iec104ServerWorker();
     m_worker->moveToThread(m_thread);
     connect(m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
+    // 必须先在工作线程释放 lib60870 资源，再退出事件循环，避免关闭竞态。
+    connect(m_worker, &Iec104ServerWorker::shutdownFinished,
+            m_thread, &QThread::quit, Qt::DirectConnection);
 
     // worker 信号 → 本类槽（自动队列连接，跨线程安全）
     connect(m_worker, &Iec104ServerWorker::serverStarted,
@@ -40,9 +43,8 @@ Iec104Server::Iec104Server(QObject *parent)
 Iec104Server::~Iec104Server()
 {
     if (m_thread && m_thread->isRunning()) {
-        // 通知工作线程停止轮询并释放服务端（队列投递，先于 quit 处理），再退出事件循环
+        // shutdownFinished 仅在工作线程完成资源释放后触发 quit，避免清理任务被跳过。
         QMetaObject::invokeMethod(m_worker, "shutdown", Qt::QueuedConnection);
-        m_thread->quit();
         m_thread->wait();
     }
     m_worker = nullptr;
