@@ -16,6 +16,7 @@ class QComboBox;
 class QLineEdit;
 class QPushButton;
 class QJsonObject;
+class QProcess;
 class MainWindow;
 
 /// 61850 A/B 网各自的网卡与本机网络配置槽位
@@ -93,7 +94,8 @@ public:
     /// 保存并应用 104 本机网络；网络确认生效后再执行完成回调。
     void applyNetConfig104(const std::function<void()> &onApplied = {});
     void applyNetConfigBackend();
-    void applyNetConfig61850();
+    /// 保存并应用 61850 本机网络；网络确认生效后再执行完成回调。
+    void applyNetConfig61850(const std::function<void()> &onApplied = {});
 
     // ---- 61850 A/B 网 ----
     void setNetSlots(const NetConfigPair &a, const NetConfigPair &b);
@@ -198,11 +200,9 @@ private:
                        bool *testPassed, bool *connected,
                        QLabel *statusLabel, const QString &name);
 
-    // 61850 专有测试
-    void onTest61850Connected();
-    void onTest61850ReadyRead();
-    void onTest61850Error(QAbstractSocket::SocketError error);
-    void onTest61850Timeout();
+    // 61850 远动 IP Ping 测试
+    void finish61850Ping(bool passed, const QString &detail = {});
+    void cancel61850Ping();
 
     void updateConnStatus(QLabel *label, const QString &status);
     void updateApplyButtonStates();
@@ -224,11 +224,11 @@ private:
     bool m_backendTestPassed = false;
 
     // ---- 61850 连接测试 ----
-    QTcpSocket *m_61850TestSocket = nullptr;
+    QProcess *m_61850PingProcess = nullptr;
     QTimer *m_61850TestTimer = nullptr;
     bool m_61850Connected = false;
     bool m_61850TestPassed = false;
-    bool m_61850TestMmsSent = false;
+    bool m_61850PingTimedOut = false;
 
     // ---- 61850 A/B 网槽位（切换时保存/恢复）----
     NetConfigPair m_61850NetA;

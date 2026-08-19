@@ -57,6 +57,9 @@ public:
     void applyP6DescsToModel();
 
 signals:
+    /// 转发真实 Server 状态与远动客户端数量，供通道建立页显示运行态。
+    void serverStateChanged(Ported61850Server::ServerState state);
+    void clientCountChanged(int count);
     /// 远动 MMS Write 落地（供自动对点引擎下行验证）
     void mmsWriteReceived(const QString &ref, const QVariant &value);
 

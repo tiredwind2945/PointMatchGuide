@@ -185,20 +185,39 @@ void NetworkConfigController::init()
     for (auto *le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
                      ui->le_61850_remote_ip, ui->le_61850_remote_port, ui->le_61850_timeout}) {
         connect(le, &QLineEdit::textChanged, this, [this]() {
+            cancel61850Ping();
             m_61850TestPassed = false;
             m_61850Connected = false;
+            updateConnStatus(ui->lbl_connstatus_61850, "未测试");
             updateApplyButtonStates();
         });
     }
-    // 61850 测试连接
-    m_61850TestSocket = new QTcpSocket(this);
+    // 61850 是本机服务端，测试按钮仅 Ping 远动客户端 IP，不主动连接其 102 端口。
+    m_61850PingProcess = new QProcess(this);
     m_61850TestTimer  = new QTimer(this);
     m_61850TestTimer->setSingleShot(true);
-    connect(m_61850TestSocket, &QTcpSocket::connected, this, &NetworkConfigController::onTest61850Connected);
-    connect(m_61850TestSocket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::errorOccurred),
-            this, &NetworkConfigController::onTest61850Error);
-    connect(m_61850TestSocket, &QTcpSocket::readyRead, this, &NetworkConfigController::onTest61850ReadyRead);
-    connect(m_61850TestTimer, &QTimer::timeout, this, &NetworkConfigController::onTest61850Timeout);
+    connect(m_61850PingProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this](int exitCode, QProcess::ExitStatus status) {
+        if (m_61850PingTimedOut)
+            return;
+        QString detail = QString::fromLocal8Bit(
+            m_61850PingProcess->readAllStandardError()).trimmed();
+        if (detail.isEmpty())
+            detail = QString::fromLocal8Bit(
+                m_61850PingProcess->readAllStandardOutput()).trimmed();
+        finish61850Ping(status == QProcess::NormalExit && exitCode == 0, detail);
+    });
+    connect(m_61850PingProcess, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart && !m_61850PingTimedOut)
+            finish61850Ping(false, "无法启动系统 ping 命令");
+    });
+    connect(m_61850TestTimer, &QTimer::timeout, this, [this]() {
+        m_61850PingTimedOut = true;
+        if (m_61850PingProcess->state() != QProcess::NotRunning)
+            m_61850PingProcess->kill();
+        finish61850Ping(false, "Ping 超时");
+    });
     connect(ui->btn_conntest_61850, &QPushButton::clicked, this, &NetworkConfigController::test61850Connection);
 
     // 61850 A/B 网切换：交换网卡+本机IP配置并刷新 IED 表 IP 列
@@ -273,7 +292,6 @@ void NetworkConfigController::init()
     };
     onDisconnected(m_testSocket, &m_104Connected, ui->lbl_connstatus_104);
     onDisconnected(m_backendTestSocket, &m_backendConnected, ui->lbl_connstatus_backend);
-    onDisconnected(m_61850TestSocket, &m_61850Connected, ui->lbl_connstatus_61850);
     // 说明：页面3 的 socket 仅用于连通性探测，探测后即断开，不持有长连接，
     // 因此不需要连接监控定时器（原 connMonitor 会在测试成功后把“已连接”改回“未连接”）。
 }
@@ -435,87 +453,60 @@ void NetworkConfigController::test104Connection()
 
 void NetworkConfigController::test61850Connection()
 {
+    cancel61850Ping();
     m_61850Connected = false;
+    m_61850TestPassed = false;
     updateApplyButtonStates();
+    const QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
+    if (remoteIp.isEmpty() || !ui->le_61850_remote_ip->hasAcceptableInput()) {
+        updateConnStatus(ui->lbl_connstatus_61850, "未测试");
+        QMessageBox::warning(m_window, "测试连接", "请输入合法的远动 IP 地址！");
+        return;
+    }
     int timeoutMs = ui->le_61850_timeout->text().trimmed().toInt();
     if (timeoutMs <= 0) timeoutMs = 3000;
-    startConnectionTest(ui->le_61850_remote_ip, ui->le_61850_remote_port, timeoutMs,
-        ui->btn_conntest_61850, m_61850TestSocket, m_61850TestTimer,
-        &m_61850TestPassed, ui->lbl_connstatus_61850, "61850", &m_61850TestMmsSent);
+    ui->btn_conntest_61850->setEnabled(false);
+    updateConnStatus(ui->lbl_connstatus_61850, "Ping 测试中...");
+    m_61850PingTimedOut = false;
+#ifdef Q_OS_WIN
+    m_61850PingProcess->start("ping", {"-n", "1", "-w", QString::number(timeoutMs), remoteIp});
+#else
+    const int timeoutSec = qMax(1, (timeoutMs + 999) / 1000);
+    m_61850PingProcess->start("ping", {"-c", "1", "-W", QString::number(timeoutSec), remoteIp});
+#endif
+    m_61850TestTimer->start(timeoutMs + 500);
 }
 
-void NetworkConfigController::onTest61850Connected()
+void NetworkConfigController::finish61850Ping(bool passed, const QString &detail)
 {
-    // TCP 已连接，发送 MMS Associate Request 验证 61850 协议
-    // MMS Confirmed Request (0xA0) + invokeId(1) + service(MMS_ASSOCIATE=0x01)
-    QByteArray mmsReq;
-    mmsReq.append(char(0xA0));                          // MMS_CONFIRMED_REQUEST
-    mmsReq.append(char(0x04));                          // BER length
-    mmsReq.append(char(0x02)); mmsReq.append(char(0x01)); mmsReq.append(char(0x01)); // invokeId=1
-    mmsReq.append(char(0x01));                          // service = MMS_ASSOCIATE
-
-    m_61850TestSocket->write(mmsReq);
-    m_61850TestSocket->flush();
-    m_61850TestMmsSent = true;
-
-    updateConnStatus(ui->lbl_connstatus_61850, "MMS 验证中...");
-}
-
-void NetworkConfigController::onTest61850ReadyRead()
-{
-    if (!m_61850TestMmsSent) return;
-    m_61850TestMmsSent = false;
     m_61850TestTimer->stop();
-
-    QByteArray resp = m_61850TestSocket->readAll();
-
-    // 期望 MMS Confirmed Response (0xA1) + 至少2字节内容(结果+上下文ID)
-    if (resp.size() >= 3 && static_cast<quint8>(resp.at(0)) == 0xA1) {
-        // 标记测试已通过，防止后续 errorOccurred 误弹失败弹窗
-        m_61850TestPassed = true;
-        m_61850Connected  = true;
-        updateApplyButtonStates();
-        ui->btn_conntest_61850->setEnabled(true);
-
-        QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
-        int remotePort = ui->le_61850_remote_port->text().trimmed().toInt();
+    m_61850TestPassed = passed;
+    m_61850Connected = passed;
+    ui->btn_conntest_61850->setEnabled(true);
+    updateApplyButtonStates();
+    updateConnStatus(ui->lbl_connstatus_61850, passed ? "测试通过" : "测试失败");
+    if (passed) {
         QMessageBox::information(m_window, "测试连接",
-            QString("61850 协议连接测试成功！\n目标地址: %1:%2\nMMS 关联已建立。")
-                .arg(remoteIp).arg(remotePort));
-
-        // 标记连接成功，短暂显示"已连接"后断开
-        // 探测成功：显示“已连接”后主动断开（页面3 仅为连通性探测，不持有长连接）
-        updateConnStatus(ui->lbl_connstatus_61850, "已连接");
-        m_61850TestSocket->disconnectFromHost();
+            QString("远动 IP 可达，Ping 测试通过！\n目标地址: %1")
+                .arg(ui->le_61850_remote_ip->text().trimmed()));
     } else {
-        // TCP 能连但 MMS 协议不匹配
-        m_61850TestPassed = true;   // 已给出明确提示，避免 abort 再弹失败框
-        m_61850TestSocket->abort();
-        m_61850Connected = false;
-        updateApplyButtonStates();
-        updateConnStatus(ui->lbl_connstatus_61850, "未连接");
-        ui->btn_conntest_61850->setEnabled(true);
-
-        QMessageBox::warning(m_window, "测试连接",
-            "TCP 连接成功，但未收到有效的 MMS 响应。\n请确认目标设备支持 IEC 61850 协议。");
+        const QString suffix = detail.isEmpty() ? QString() : "\n原因: " + detail;
+        QMessageBox::warning(m_window, "测试连接", "远动 IP Ping 不通。" + suffix);
     }
 }
 
-void NetworkConfigController::onTest61850Error(QAbstractSocket::SocketError error)
+void NetworkConfigController::cancel61850Ping()
 {
-    Q_UNUSED(error);
-    // 与 104/后台 共用通用错误处理（含"测试已通过则忽略"短路）
-    onTestError(m_61850TestTimer, ui->btn_conntest_61850,
-                &m_61850TestPassed, &m_61850Connected,
-                ui->lbl_connstatus_61850, m_61850TestSocket, "61850");
-}
-
-void NetworkConfigController::onTest61850Timeout()
-{
-    // 与 104/后台 共用通用超时处理（含"测试已通过则忽略"短路）
-    onTestTimeout(m_61850TestSocket, ui->btn_conntest_61850,
-                  &m_61850TestPassed, &m_61850Connected,
-                  ui->lbl_connstatus_61850, "61850");
+    if (m_61850TestTimer)
+        m_61850TestTimer->stop();
+    m_61850PingTimedOut = true;
+    if (m_61850PingProcess && m_61850PingProcess->state() != QProcess::NotRunning) {
+        m_61850PingProcess->kill();
+        // 确保复用 QProcess 发起下一次测试时，旧进程已经完全退出。
+        m_61850PingProcess->waitForFinished(1000);
+    }
+    if (ui->btn_conntest_61850)
+        ui->btn_conntest_61850->setEnabled(true);
 }
 
 void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *socket,
@@ -612,9 +603,10 @@ void NetworkConfigController::updateConnStatus(QLabel *label, const QString &sta
 {
     if (!label) return;
     label->setText(status);
-    if (status == "已连接")
+    if (status == "已连接" || status == "已启动" || status == "测试通过"
+        || status.startsWith("客户端已连接"))
         label->setStyleSheet("color: green; font-weight: bold;");
-    else if (status == "未连接")
+    else if (status == "未连接" || status == "已停止" || status == "测试失败")
         label->setStyleSheet("color: red;");
     else
         label->setStyleSheet("color: orange;");
@@ -858,7 +850,7 @@ void NetworkConfigController::applyNetConfigBackend()
     });
 }
 
-void NetworkConfigController::applyNetConfig61850()
+void NetworkConfigController::applyNetConfig61850(const std::function<void()> &onApplied)
 {
     QString netcard = ui->cmb_61850_netcard->currentText();
     if (netcard.isEmpty()) {
@@ -878,14 +870,16 @@ void NetworkConfigController::applyNetConfig61850()
         if (iedIPs.isEmpty()) {
             QMessageBox::information(m_window, "61850设置网络",
                 "网卡 IP 已匹配，且无选中 IED IP，无需设置。");
+            if (onApplied) onApplied();
             return;
         }
         if (WISCOM::NETWORK::isRoot()) {
             QString err;
-            if (WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err))
+            if (WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err)) {
                 QMessageBox::information(m_window, "61850设置网络",
                     QString("网卡 IP 已匹配，成功绑定 %1 个 IED IP。").arg(iedIPs.size()));
-            else
+                if (onApplied) onApplied();
+            } else
                 QMessageBox::warning(m_window, "61850设置网络", "IED IP 绑定失败：\n" + err);
         } else {
             QJsonObject obj;
@@ -923,17 +917,28 @@ void NetworkConfigController::applyNetConfig61850()
                 QMessageBox::information(m_window, "61850设置网络",
                     QString("已请求管理员权限绑定 %1 个 IED IP，请在 UAC 弹窗中点击「是」。")
                         .arg(iedIPs.size()));
+                QTimer::singleShot(4000, this, [this, netcard, localIp, localMask, onApplied]() {
+                    const auto current = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+                    if (!current.valid || current.ip != localIp || current.netmask != localMask) {
+                        QMessageBox::warning(m_window, "61850设置网络",
+                            "网卡配置未确认生效，已取消启动61850服务。");
+                        updateConnStatus(ui->lbl_connstatus_61850, "网卡未就绪");
+                        return;
+                    }
+                    if (onApplied) onApplied();
+                });
             }
 #else
             // 异步等待 pkexec 结束：通过退出码感知绑定成功/失败，并清理临时文件
             auto *proc = new QProcess(this);
             connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-                    this, [this, proc, tmpFile, iedIPs](int exitCode, QProcess::ExitStatus status) {
+                    this, [this, proc, tmpFile, iedIPs, onApplied](int exitCode, QProcess::ExitStatus status) {
                 proc->deleteLater();
                 QFile::remove(tmpFile);
                 if (status == QProcess::NormalExit && exitCode == 0) {
                     QMessageBox::information(m_window, "61850设置网络",
                         QString("成功绑定 %1 个 IED IP。").arg(iedIPs.size()));
+                    if (onApplied) onApplied();
                 } else {
                     QMessageBox::warning(m_window, "61850设置网络",
                         "IED IP 绑定失败，请检查认证是否成功。");
@@ -974,7 +979,8 @@ void NetworkConfigController::applyNetConfig61850()
                 if (!WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err))
                     QMessageBox::warning(m_window, "61850设置网络", "IED IP 绑定失败：\n" + err);
             }
-        }
+        },
+        onApplied
     });
 }
 
@@ -1165,6 +1171,7 @@ void NetworkConfigController::updateChannelConnStatus(int channel, const QString
 
 void NetworkConfigController::resetChannelStates()
 {
+    cancel61850Ping();
     m_104Connected = false;
     m_backendConnected = false;
     m_61850Connected = false;
@@ -1203,7 +1210,8 @@ void NetworkConfigController::switchChannel61850(
     const std::function<void(int,int)> &loadFn,
     const std::function<void()> &clearFn)
 {
-    switchChannel(id, currentIndex, m_61850TestSocket, &m_61850Connected, ui->lbl_connstatus_61850,
+    cancel61850Ping();
+    switchChannel(id, currentIndex, nullptr, &m_61850Connected, ui->lbl_connstatus_61850,
                   saveFn, loadFn, clearFn, m_61850TestTimer, &m_61850TestPassed, ui->btn_conntest_61850);
 }
 

@@ -372,9 +372,9 @@ bool Simu61850Controller::hasIpConfig() const
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
     const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
-    const Channel61850Config cfg = DBManager::instance().loadChannel61850Config(projectId, m_channelIndex + 1);
     const QString localIp = (pcfg.netType == "B") ? pcfg.localIpB : pcfg.localIp;
-    return !localIp.isEmpty() || !cfg.remoteIp.isEmpty();
+    // 本模块是服务端，远动客户端 IP 不能替代本机监听地址。
+    return !localIp.isEmpty();
 }
 
 void Simu61850Controller::appendEvent(const QString &event)
@@ -666,22 +666,30 @@ void Simu61850Controller::onStart()
     const QString localIp = (cfg.netType == "B") ? cfg.localIpB : cfg.localIp;
     int mmsPort = cfg.mmsPort;
 
-    // 监听所有网卡（0.0.0.0），保证本机任意地址（本机IP/127.0.0.1/网卡辅助IP）
-    // 的 MMS 端口都能被主站连接；配置的本机 IP 仅用于网卡一致性告警
-    QString ip = "0.0.0.0";
-    if (!localIp.isEmpty()) {
-        const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-        if (!nci.valid) {
-            appendEvent(QString("警告: 网卡 %1 未找到或无有效IP，将监听所有网卡").arg(netcard));
-        } else if (nci.ip != localIp) {
-            appendEvent(QString("警告: 网卡 %1 当前IP(%2)与配置IP(%3)不一致，将监听所有网卡")
-                            .arg(netcard, nci.ip, localIp));
-        }
-    } else if (!netcard.isEmpty()) {
-        const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-        if (!nci.valid)
-            appendEvent(QString("警告: 网卡 %1 未找到或无有效IP，将监听所有网卡").arg(netcard));
+    // 启动必须以真实网卡状态为准。网卡不存在或 IP 未生效时禁止回退到
+    // 0.0.0.0，否则协议栈会误报 Running，但远动实际上无法接入。
+    if (netcard.trimmed().isEmpty() || localIp.trimmed().isEmpty()) {
+        QMessageBox::warning(m_window, "61850服务", "本机61850网卡或IP未配置，无法启动服务。");
+        return;
     }
+    const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (!nci.valid) {
+        QMessageBox::warning(m_window, "61850服务",
+            QString("网卡“%1”不存在、未启用或没有有效IPv4地址，无法启动服务。").arg(netcard));
+        appendEvent(QString("启动失败: 网卡 %1 未就绪").arg(netcard));
+        return;
+    }
+    if (nci.ip != localIp) {
+        QMessageBox::warning(m_window, "61850服务",
+            QString("网卡“%1”当前IP为 %2，与配置IP %3 不一致，无法启动服务。")
+                .arg(netcard, nci.ip, localIp));
+        appendEvent(QString("启动失败: 网卡 %1 当前IP(%2)与配置IP(%3)不一致")
+                        .arg(netcard, nci.ip, localIp));
+        return;
+    }
+
+    // 网卡与主 IP 已验证；监听所有本机地址以同时承载绑定到该网卡的 IED 辅助 IP。
+    const QString ip = "0.0.0.0";
     int port = mmsPort > 0 ? mmsPort : 102;
 
     // 加载点表
@@ -1080,6 +1088,7 @@ void Simu61850Controller::onIedClicked(const QModelIndex &index)
 
 void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState state)
 {
+    emit serverStateChanged(state);
     // 异步启动完成后再启动 GOOSE；启动失败则清理待启动标记并提示原因
     if (state == Ported61850Server::Running && m_goosePending) {
         startGoose(m_goosePending, m_pendingGooseNetcard);
@@ -1107,6 +1116,7 @@ void Simu61850Controller::onClientConnected(const QString &ip, const QString &ie
     // 此处仅维护客户端映射并刷新 IED 状态/统计栏，避免重复记日志
     if (!ip.isEmpty())
         m_clientIeds.insert(ip, iedName);
+    emit clientCountChanged(m_clientIeds.size());
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
@@ -1117,6 +1127,7 @@ void Simu61850Controller::onClientDisconnected(const QString &ip, const QString 
     Q_UNUSED(iedName);
     // 日志由服务端 eventOccurred("Client 断开: ip") 统一输出
     m_clientIeds.remove(ip);
+    emit clientCountChanged(m_clientIeds.size());
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();

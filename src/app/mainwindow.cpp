@@ -298,9 +298,34 @@ void MainWindow::initPage3()
             QMessageBox::warning(this, "61850保存配置", "61850配置保存失败:\n" + err);
             return;
         }
-        m_netConfigCtrl->applyNetConfig61850();
-        if (m_simu61850Ctrl)
-            m_simu61850Ctrl->startServer();
+        // 本机 B 网配置确认生效后再启动服务，避免异步提权期间提前绑定失败。
+        m_netConfigCtrl->applyNetConfig61850([this]() {
+            if (m_simu61850Ctrl)
+                m_simu61850Ctrl->startServer();
+        });
+    });
+
+    connect(m_simu61850Ctrl, &Simu61850Controller::serverStateChanged,
+            this, [this](Ported61850Server::ServerState state) {
+        switch (state) {
+        case Ported61850Server::Running:
+            m_netConfigCtrl->updateChannelConnStatus(2, "已启动");
+            break;
+        case Ported61850Server::Starting:
+            m_netConfigCtrl->updateChannelConnStatus(2, "启动中...");
+            break;
+        case Ported61850Server::Stopped:
+            m_netConfigCtrl->updateChannelConnStatus(2, "已停止");
+            break;
+        }
+    });
+    connect(m_simu61850Ctrl, &Simu61850Controller::clientCountChanged,
+            this, [this](int count) {
+        if (count > 0)
+            m_netConfigCtrl->updateChannelConnStatus(2,
+                QString("客户端已连接（%1）").arg(count));
+        else if (m_simu61850Ctrl->isServerRunning())
+            m_netConfigCtrl->updateChannelConnStatus(2, "已启动");
     });
     connect(ui->btn_netconfig_backend, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
