@@ -6,37 +6,21 @@
 #include <QRegularExpression>
 
 static const QStringList KNOWN_SECTIONS = {
-    "遥信转发信息", "遥测转发信息", "合并计算生成量", "合并计算参与量信息"
+    "遥信转发信息", "遥测转发信息", "遥控转发信息", "遥调转发信息",
+    "合并计算生成量", "合并计算参与量信息"
 };
 
 bool RcdParser::isValidFile(const QString &filePath)
 {
     QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+    if (!file.open(QIODevice::ReadOnly))
         return false;
 
-    // 尝试 UTF-8 → GBK → GB18030 编码
-    auto checkEncoding = [&](const QString &enc) -> bool {
-        if (!file.seek(0)) return false;
-        QTextStream in(&file);
-        in.setCodec(enc.toUtf8().constData());
-
-        int lineCount = 0;
-        while (!in.atEnd() && lineCount < 1000) {
-            QString line = in.readLine().trimmed();
-            if (line.contains("<!Entity=RCD", Qt::CaseInsensitive))
-                return true;
-            if (line.contains("遥信转发信息") || line.contains("遥测转发信息"))
-                return true;
-            lineCount++;
-        }
-        return false;
-    };
-
-    if (checkEncoding("UTF-8")) return true;
-    if (checkEncoding("GBK"))   return true;
-    if (checkEncoding("GB18030")) return true;
-    return false;
+    // RCD 实体标识为 ASCII，与文件采用 UTF-8、GBK 或 GB18030 无关。
+    // UI 线程只读取文件头并做字节判断；完整内容和编码识别交给后台解析线程，
+    // 避免点击导入时在主线程构造整文件 QString/QStringList。
+    constexpr qint64 HEADER_BYTES = 64 * 1024;
+    return file.read(HEADER_BYTES).contains("<!Entity=RCD");
 }
 
 bool RcdParser::parse(const QString& filePath)
@@ -52,6 +36,8 @@ bool RcdParser::parse(const QString& filePath)
 
         m_yxList.clear();
         m_ycList.clear();
+        m_ykList.clear();
+        m_ytList.clear();
         m_generateMap.clear();
         m_participateMap.clear();
         m_currentSection = None;
@@ -68,6 +54,12 @@ bool RcdParser::parse(const QString& filePath)
             }
             if (line.contains("遥测转发信息") && !line.contains("</")) {
                 m_currentSection = YC; m_headers.clear(); continue;
+            }
+            if (line.contains("遥控转发信息") && !line.contains("</")) {
+                m_currentSection = YK; m_headers.clear(); continue;
+            }
+            if (line.contains("遥调转发信息") && !line.contains("</")) {
+                m_currentSection = YT; m_headers.clear(); continue;
             }
             if (line.contains("合并计算生成量") && !line.contains("</")) {
                 m_currentSection = Generate; m_headers.clear(); continue;
@@ -96,8 +88,8 @@ bool RcdParser::parse(const QString& filePath)
                 continue;
             }
             if (line.startsWith("#")) {
-                parseData(line);
-                parsedCount++;
+                if (parseData(line))
+                    parsedCount++;
                 continue;
             }
         }
@@ -120,7 +112,7 @@ void RcdParser::parseHeader(const QString& line)
     m_headers = headerLine.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
 }
 
-void RcdParser::parseData(const QString& line)
+bool RcdParser::parseData(const QString& line)
 {
     QString _line = line.mid(1).trimmed();
 
@@ -129,7 +121,7 @@ void RcdParser::parseData(const QString& line)
     if (cols.size() < m_headers.size())
         cols = _line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
     if (cols.size() < m_headers.size())
-        return;
+        return false;
 
     if (m_currentSection == YX) {
         YXInfo info;
@@ -143,7 +135,7 @@ void RcdParser::parseData(const QString& line)
         info.timeTag = (cols.value(7) == "true");
         info.priv = cols.value(8);
         m_yxList.append(info);
-        return;
+        return true;
     }
 
     if (m_currentSection == YC) {
@@ -160,7 +152,40 @@ void RcdParser::parseData(const QString& line)
         info.threshold = cols.value(9).toDouble();
         info.priv = cols.value(10);
         m_ycList.append(info);
-        return;
+        return true;
+    }
+
+    if (m_currentSection == YK) {
+        YKInfo info;
+        info.sn = cols.value(0).toInt();
+        info.ykNo = cols.value(1).toInt();
+        info.reference = cols.value(2).trimmed();
+        info.des = cols.value(3);
+        info.type = cols.value(4);
+        info.overtime = cols.value(5).toInt();
+        info.controlMode = cols.value(6);
+        info.associatedLockPoint = cols.value(7);
+        info.associatedLockState = cols.value(8);
+        info.priv = cols.value(9);
+        m_ykList.append(info);
+        return true;
+    }
+
+    if (m_currentSection == YT) {
+        YTInfo info;
+        info.sn = cols.value(0).toInt();
+        info.ytNo = cols.value(1).toInt();
+        info.reference = cols.value(2).trimmed();
+        info.des = cols.value(3);
+        info.type = cols.value(4);
+        info.factor = cols.value(5).toDouble();
+        info.offset = cols.value(6).toDouble();
+        info.overtime = cols.value(7).toInt();
+        info.controlMode = cols.value(8);
+        info.associatedPoint = cols.value(9);
+        info.priv = cols.value(10);
+        m_ytList.append(info);
+        return true;
     }
 
     if (m_currentSection == Generate) {
@@ -170,7 +195,7 @@ void RcdParser::parseData(const QString& line)
             if (!alias.isEmpty())
                 m_generateMap.insert(alias, expression);
         }
-        return;
+        return true;
     }
 
     if (m_currentSection == Participate) {
@@ -180,8 +205,10 @@ void RcdParser::parseData(const QString& line)
             if (!alias.isEmpty() && !reference.isEmpty())
                 m_participateMap.insert(alias, reference);
         }
-        return;
+        return true;
     }
+
+    return false;
 }
 
 void RcdParser::expandAllMergedReferences()

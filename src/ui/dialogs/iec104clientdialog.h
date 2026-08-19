@@ -3,6 +3,8 @@
 #include <QDialog>
 #include <QTimer>
 #include <QMap>
+#include <QHash>
+#include <QDateTime>
 #include <memory>
 
 #include "iec104/iec104client.h"
@@ -50,20 +52,26 @@ private slots:
 private:
     struct ClientPoint {
         int type = 0;          ///< PointType::YX / PointType::YC / PointType::YK / PointType::YT
+        int ioa = 0;           ///< 该类型内的 RCD/点表 IOA
         QString name;          ///< 点名称（导入或接收自动补名）
         bool yxOn = false;
         float ycValue = 0.0f;
         quint8 quality = 0;    ///< 104 QDS：bit7=IV=0x80 表示 BAD
+        QDateTime updatedAt;   ///< 最近一次收到该点数据的本地时间
     };
 
     void appendEvent(const QString &event);
-    void highlightRow(int ioa);
+    /// 追加一条原始 IEC 104 帧，方向由 sent 指示。
+    void appendFrame(const QByteArray &raw, bool sent);
+    void highlightRow(int ioa, int type);
     QString valueText(const ClientPoint &pt) const;
     void refreshTable();
-    void updateRow(int ioa);
+    void updateRow(int ioa, int type);
     /// 按点表是否为空更新"连接"按钮可用性（无点表不可连接）
     void updateConnectEnabled();
-    void importPoints(const QMap<int, ClientPoint> &points, const QString &summary);
+    using ClientPointMap = QMap<quint64, ClientPoint>;
+    static quint64 pointKey(int type, int ioa);
+    void importPoints(const ClientPointMap &points, const QString &summary);
     int selectedIoa() const;
 
     /// 按 m_points 重新填充遥控/遥调 IOA 下拉（工程点表保留 YK/YT 类型）
@@ -81,7 +89,9 @@ private:
     std::unique_ptr<Ui::Iec104ClientDialog> ui;
     Iec104Client m_client;
     QTimer m_statusTimer;
-    QMap<int, ClientPoint> m_points;
+    ClientPointMap m_points;
+    QHash<quint64, int> m_rowByPoint; ///< 点类型+IOA 到表格行的快速索引
+    bool m_giInProgress = false; ///< 总召期间抑制逐点事件和选中滚动
 
     // 遥控/遥调命令上下文
     int m_pendingYkIoa = -1;    ///< 已预置确认的遥控 IOA（允许执行）

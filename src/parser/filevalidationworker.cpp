@@ -4,6 +4,7 @@
 
 #include "parser/scdparser.h"
 #include "parser/rcdparser.h"
+static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "parser/cimeparser.h"
 #include "validate/validatormanager.h"
 

@@ -4,6 +4,7 @@
 #include "dbmanager.h"
 #include "parser/scdparser.h"
 #include "parser/rcdparser.h"
+static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "parser/xlsxparser.h"
 #include "ui/simuuihelper.h"
 

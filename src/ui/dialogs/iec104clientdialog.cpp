@@ -5,16 +5,20 @@
 #include "iec104/iec104defs.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
+static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QSettings>
 #include <QDir>
 #include <QApplication>
+#include <QClipboard>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QHeaderView>
 #include <QDateTime>
+#include <QListWidgetItem>
+#include <QMenu>
 
 Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     : QDialog(parent)
@@ -27,14 +31,49 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     setWindowFlag(Qt::WindowMaximizeButtonHint, true);
     ui->sp_bottom->setSizes({3000, 2000}); 
 
-    ui->table_points->setColumnCount(5);
+    ui->table_points->setColumnCount(6);
     ui->table_points->setHorizontalHeaderLabels(
         {QStringLiteral("IOA"), QStringLiteral("名称"), QStringLiteral("类型"),
-         QStringLiteral("值"), QStringLiteral("品质")});
-    ui->table_points->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+         QStringLiteral("值"), QStringLiteral("品质"), QStringLiteral("数据更新时间")});
+    // Interactive 允许用户拖动表头调整列宽，最后一列自动填满剩余空间。
+    ui->table_points->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    ui->table_points->horizontalHeader()->setStretchLastSection(true);
+    ui->table_points->setColumnWidth(0, 90);
+    ui->table_points->setColumnWidth(1, 260);
+    ui->table_points->setColumnWidth(2, 90);
+    ui->table_points->setColumnWidth(3, 110);
+    ui->table_points->setColumnWidth(4, 90);
     ui->table_points->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
+
+    // 通信事件和原始报文使用相同的多行复制交互。
+    auto installLogCopyMenu = [this](QListWidget *list) {
+        list->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        list->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(list, &QListWidget::customContextMenuRequested, this,
+                [list](const QPoint &pos) {
+            if (QListWidgetItem *clicked = list->itemAt(pos)) {
+                if (!clicked->isSelected()) {
+                    list->clearSelection();
+                    clicked->setSelected(true);
+                }
+            }
+            const QList<QListWidgetItem *> selected = list->selectedItems();
+            QMenu menu(list);
+            QAction *copyAction = menu.addAction(QStringLiteral("复制"));
+            copyAction->setEnabled(!selected.isEmpty());
+            if (menu.exec(list->viewport()->mapToGlobal(pos)) != copyAction)
+                return;
+            QStringList lines;
+            lines.reserve(selected.size());
+            for (const QListWidgetItem *item : selected)
+                lines.append(item->text());
+            QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
+        });
+    };
+    installLogCopyMenu(ui->lw_events);
+    installLogCopyMenu(ui->lw_frames);
 
     m_statusTimer.setInterval(1000);
     connect(&m_statusTimer, &QTimer::timeout, this, &Iec104ClientDialog::updateStatus);
@@ -78,6 +117,10 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
             this, &Iec104ClientDialog::onClientStateChanged);
     connect(&m_client, &Iec104Client::eventOccurred,
             this, &Iec104ClientDialog::onClientEvent);
+    connect(&m_client, &Iec104Client::frameSent, this,
+            [this](const QByteArray &raw) { appendFrame(raw, true); });
+    connect(&m_client, &Iec104Client::frameReceived, this,
+            [this](const QByteArray &raw) { appendFrame(raw, false); });
     connect(&m_client, &Iec104Client::commandFinished,
             this, &Iec104ClientDialog::onCommandFinished);
     connect(&m_client, &Iec104Client::yxDataReceived,
@@ -105,8 +148,12 @@ Iec104ClientDialog::~Iec104ClientDialog()
 void Iec104ClientDialog::onConnect()
 {
     const QString ip = ui->le_ip->text().trimmed();
-    if (ip.isEmpty()) {
-        QMessageBox::warning(this, "连接", "请输入远动 IP。");
+    // 回环地址仅用于本机调试，保留默认值时应先要求用户填写实际远动地址。
+    if (ip.isEmpty() || ip == QStringLiteral("127.0.0.1")) {
+        QMessageBox::warning(this, QStringLiteral("连接"),
+                             QStringLiteral("请填写实际的远动 IP 后再连接。"));
+        ui->le_ip->setFocus();
+        ui->le_ip->selectAll();
         return;
     }
     m_client.setAsduAddr(static_cast<quint16>(ui->sp_asdu->value()));
@@ -126,6 +173,8 @@ void Iec104ClientDialog::onGI()
         QMessageBox::information(this, "总召", "请先建立104连接。");
         return;
     }
+    m_giInProgress = true;
+    appendEvent(QStringLiteral("总召开始"));
     m_client.sendGeneralInterrogation();
 }
 
@@ -145,7 +194,6 @@ void Iec104ClientDialog::onTestFrame()
         return;
     }
     m_client.sendTestFrame();
-    appendEvent("发送测试帧（TESTFR）");
 }
 
 void Iec104ClientDialog::onLinkReset()
@@ -155,7 +203,6 @@ void Iec104ClientDialog::onLinkReset()
         return;
     }
     m_client.sendLinkReset();
-    appendEvent("发送链路复位（RESET）");
 }
 
 // ---- 导入点表 ----
@@ -178,63 +225,82 @@ void Iec104ClientDialog::onImport()
         RcdParser parser;
         ok = parser.parse(path);
         if (ok) {
-            QMap<int, ClientPoint> pts;
+            ClientPointMap pts;
             const QVector<YXInfo> yxList = parser.yxList();
             const QVector<YCInfo> ycList = parser.ycList();
+            const QVector<YKInfo> ykList = parser.ykList();
+            const QVector<YTInfo> ytList = parser.ytList();
             for (const YXInfo &p : yxList) {
                 ClientPoint pt;
                 pt.type = PointType::YX;
+                pt.ioa = normalize104Ioa(PointType::YX, p.yxNo);
                 pt.yxOn = false;
                 pt.name = p.des;
-                const int ioa = normalize104Ioa(PointType::YX, p.yxNo);
-                if (ioa > 0)
-                    pts.insert(ioa, pt);
+                if (pt.ioa > 0)
+                    pts.insert(pointKey(pt.type, pt.ioa), pt);
             }
             for (const YCInfo &p : ycList) {
                 ClientPoint pt;
                 pt.type = PointType::YC;
+                pt.ioa = normalize104Ioa(PointType::YC, p.ycNo);
                 pt.ycValue = 0.0f;
                 pt.name = p.des;
-                const int ioa = normalize104Ioa(PointType::YC, p.ycNo);
-                if (ioa > 0)
-                    pts.insert(ioa, pt);
+                if (pt.ioa > 0)
+                    pts.insert(pointKey(pt.type, pt.ioa), pt);
             }
-            summary = QString("已从RCD导入 %1 个遥信、%2 个遥测")
-                          .arg(yxList.size()).arg(ycList.size());
+            for (const YKInfo &p : ykList) {
+                ClientPoint pt;
+                pt.type = PointType::YK;
+                pt.ioa = p.ykNo;
+                pt.name = p.des;
+                if (pt.ioa > 0)
+                    pts.insert(pointKey(pt.type, pt.ioa), pt);
+            }
+            for (const YTInfo &p : ytList) {
+                ClientPoint pt;
+                pt.type = PointType::YT;
+                pt.ioa = p.ytNo;
+                pt.name = p.des;
+                if (pt.ioa > 0)
+                    pts.insert(pointKey(pt.type, pt.ioa), pt);
+            }
+            summary = QString("已从RCD导入 %1 个遥信、%2 个遥测、%3 个遥控、%4 个遥调")
+                          .arg(yxList.size()).arg(ycList.size())
+                          .arg(ykList.size()).arg(ytList.size());
             importPoints(pts, summary);
         }
     } else if (ext == "xlsx") {
         QList<XlsxPointEx> yxList, ycList, ykList;
         ok = XlsxParser::parseAll(path, &yxList, &ycList, &ykList);
         if (ok) {
-            QMap<int, ClientPoint> pts;
+            ClientPointMap pts;
             int ykCnt = 0;
             for (const XlsxPointEx &p : yxList) {
                 ClientPoint pt;
                 pt.type = PointType::YX;
+                pt.ioa = normalize104Ioa(PointType::YX, p.id);
                 pt.yxOn = false;
                 pt.name = p.signalName;
-                const int ioa = normalize104Ioa(PointType::YX, p.id);
-                if (ioa > 0)
-                    pts.insert(ioa, pt);
+                if (pt.ioa > 0)
+                    pts.insert(pointKey(pt.type, pt.ioa), pt);
             }
             for (const XlsxPointEx &p : ycList) {
                 ClientPoint pt;
                 pt.type = PointType::YC;
+                pt.ioa = normalize104Ioa(PointType::YC, p.id);
                 pt.ycValue = 0.0f;
                 pt.name = p.signalName;
-                const int ioa = normalize104Ioa(PointType::YC, p.id);
-                if (ioa > 0)
-                    pts.insert(ioa, pt);
+                if (pt.ioa > 0)
+                    pts.insert(pointKey(pt.type, pt.ioa), pt);
             }
             // 遥控点一并导入（供遥控/遥调操作参照）
             for (const XlsxPointEx &p : ykList) {
                 ClientPoint pt;
                 pt.type = PointType::YK;
                 pt.name = p.signalName;
-                const int ioa = p.startIoa > 0 ? p.startIoa + p.id - 1 : p.id;
-                if (ioa > 0) {
-                    pts.insert(ioa, pt);
+                pt.ioa = p.startIoa > 0 ? p.startIoa + p.id - 1 : p.id;
+                if (pt.ioa > 0) {
+                    pts.insert(pointKey(pt.type, pt.ioa), pt);
                     ++ykCnt;
                 }
             }
@@ -511,10 +577,12 @@ void Iec104ClientDialog::onRowDoubleClicked(int row, int column)
     if (row < 0 || row >= ui->table_points->rowCount())
         return;
     const int ioa = ui->table_points->item(row, 0)->text().toInt();
-    if (!m_points.contains(ioa))
+    const int type = ui->table_points->item(row, 2)->data(Qt::UserRole).toInt();
+    const quint64 key = pointKey(type, ioa);
+    if (!m_points.contains(key))
         return;
 
-    ClientPoint &pt = m_points[ioa];
+    ClientPoint &pt = m_points[key];
     if (pt.type == PointType::YX) {
         const bool oldOn = pt.yxOn;
         pt.yxOn = !oldOn;
@@ -535,7 +603,7 @@ void Iec104ClientDialog::onRowDoubleClicked(int row, int column)
             m_client.sendYC(static_cast<quint32>(ioa), pt.ycValue);
         appendEvent(QString("遥测修改值 IOA=%1 → %2").arg(ioa).arg(pt.ycValue, 0, 'f', 3));
     }
-    updateRow(ioa);
+    updateRow(ioa, type);
 }
 
 // ---- Client 信号处理 ----
@@ -576,6 +644,7 @@ void Iec104ClientDialog::onClientStateChanged(Iec104Client::ConnState state)
     ui->sp_port->setEnabled(!connected && !connecting);
     ui->sp_asdu->setEnabled(!connected && !connecting);
     if (!connected) {
+        m_giInProgress = false;
         m_pendingYkIoa = -1;
         m_pendingYtIoa = -1;
         updateStatus();
@@ -584,6 +653,13 @@ void Iec104ClientDialog::onClientStateChanged(Iec104Client::ConnState state)
 
 void Iec104ClientDialog::onClientEvent(const QString &event)
 {
+    // 总召起止由界面统一记录，过滤协议层的同义事件，避免重复。
+    if (event == QStringLiteral("发送总召") || event == QStringLiteral("总召结束")
+        || (m_giInProgress && event == QStringLiteral("收到总召激活确认")))
+        return;
+    if (event.contains(QStringLiteral("总召超时"))
+        || event.contains(QStringLiteral("总召中断")))
+        m_giInProgress = false;
     appendEvent(event);
 }
 
@@ -654,7 +730,7 @@ void Iec104ClientDialog::onCommandFinished(quint8 type, quint32 ioa, bool ok,
         }
     }
 
-    highlightRow(static_cast<int>(ioa));
+    highlightRow(static_cast<int>(ioa), isYt ? PointType::YT : PointType::YK);
 }
 
 void Iec104ClientDialog::onYXReceived(quint32 ioa, bool value, quint8 quality,
@@ -662,27 +738,30 @@ void Iec104ClientDialog::onYXReceived(quint32 ioa, bool value, quint8 quality,
 {
     Q_UNUSED(ts);
     const int key = static_cast<int>(ioa);
-    if (m_points.contains(key)) {
-        ClientPoint &pt = m_points[key];
-        const bool typeChanged = pt.type != PointType::YX;
-        pt.type = PointType::YX;
+    const quint64 mapKey = pointKey(PointType::YX, key);
+    if (m_points.contains(mapKey)) {
+        ClientPoint &pt = m_points[mapKey];
         pt.yxOn = value;
         pt.quality = quality;
-        // 类型冲突时需同时刷新类型列和控制点下拉框。
-        if (typeChanged) {
-            refreshTable();
-            reloadControlPointCombos();
-        } else {
-            updateRow(key);
-        }
+        pt.updatedAt = QDateTime::currentDateTime();
+        updateRow(key, PointType::YX);
     } else {
         ClientPoint pt;
         pt.type = PointType::YX;
+        pt.ioa = key;
         pt.yxOn = value;
         pt.quality = quality;
-        m_points.insert(key, pt);
+        pt.updatedAt = QDateTime::currentDateTime();
+        m_points.insert(mapKey, pt);
         refreshTable();
         updateConnectEnabled();
+    }
+    if (!m_giInProgress) {
+        const ClientPoint &received = m_points.value(mapKey);
+        appendEvent(QStringLiteral("收到遥信：点号=%1，名称=%2，值=%3")
+                        .arg(key).arg(received.name.isEmpty() ? QStringLiteral("—") : received.name,
+                                      value ? QStringLiteral("合") : QStringLiteral("分")));
+        highlightRow(key, PointType::YX);
     }
 }
 
@@ -691,32 +770,38 @@ void Iec104ClientDialog::onYCReceived(quint32 ioa, float value, quint8 quality,
 {
     Q_UNUSED(ts);
     const int key = static_cast<int>(ioa);
-    if (m_points.contains(key)) {
-        ClientPoint &pt = m_points[key];
-        const bool typeChanged = pt.type != PointType::YC;
-        pt.type = PointType::YC;
+    const quint64 mapKey = pointKey(PointType::YC, key);
+    if (m_points.contains(mapKey)) {
+        ClientPoint &pt = m_points[mapKey];
         pt.ycValue = value;
         pt.quality = quality;
-        if (typeChanged) {
-            refreshTable();
-            reloadControlPointCombos();
-        } else {
-            updateRow(key);
-        }
+        pt.updatedAt = QDateTime::currentDateTime();
+        updateRow(key, PointType::YC);
     } else {
         ClientPoint pt;
         pt.type = PointType::YC;
+        pt.ioa = key;
         pt.ycValue = value;
         pt.quality = quality;
-        m_points.insert(key, pt);
+        pt.updatedAt = QDateTime::currentDateTime();
+        m_points.insert(mapKey, pt);
         refreshTable();
         updateConnectEnabled();
+    }
+    if (!m_giInProgress) {
+        const ClientPoint &received = m_points.value(mapKey);
+        appendEvent(QStringLiteral("收到遥测：点号=%1，名称=%2，值=%3")
+                        .arg(key).arg(received.name.isEmpty() ? QStringLiteral("—") : received.name)
+                        .arg(value, 0, 'f', 3));
+        highlightRow(key, PointType::YC);
     }
 }
 
 void Iec104ClientDialog::onGIComplete()
 {
-    appendEvent("总召结束");
+    if (m_giInProgress)
+        appendEvent(QStringLiteral("总召结束"));
+    m_giInProgress = false;
 }
 
 // ---- 筛选/搜索 ----
@@ -766,7 +851,8 @@ void Iec104ClientDialog::updateStatus()
                 .arg(static_cast<int>(secs % 60), 2, 10, QLatin1Char('0')));
     }
     if (ui->lbl_txrx)
-        ui->lbl_txrx->setText(QString("收发：%1 / %2")
+        // 顶部只展示累计帧数；逐帧内容不写入通信事件，避免总召时刷屏。
+        ui->lbl_txrx->setText(QStringLiteral("发送：%1　接收：%2")
                                   .arg(m_client.txCount()).arg(m_client.rxCount()));
 }
 
@@ -787,16 +873,44 @@ void Iec104ClientDialog::appendEvent(const QString &event)
     ui->lw_events->scrollToBottom();
 }
 
-void Iec104ClientDialog::highlightRow(int ioa)
+void Iec104ClientDialog::appendFrame(const QByteArray &raw, bool sent)
 {
-    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
-        QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
-        if (!ioaItem || ioaItem->text().toInt() != ioa)
-            continue;
-        ui->table_points->selectRow(r);
-        ui->table_points->scrollToItem(ioaItem);
+    if (raw.isEmpty() || !ui->lw_frames)
         return;
+
+    const QString timestamp = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
+    const QString direction = sent ? QStringLiteral("TX") : QStringLiteral("RX");
+    auto item = std::make_unique<QListWidgetItem>(
+        QStringLiteral("[%1] %2  %3").arg(timestamp, direction,
+            QString::fromLatin1(raw.toHex(' ').toUpper())));
+    item->setForeground(sent ? QColor(0, 90, 180) : QColor(0, 130, 70));
+    ui->lw_frames->addItem(item.release());
+
+    // 限制日志规模，避免长时间运行或总召产生无界内存增长。
+    constexpr int kMaxFrameLogRows = 2000;
+    while (ui->lw_frames->count() > kMaxFrameLogRows) {
+        std::unique_ptr<QListWidgetItem> removed(ui->lw_frames->takeItem(0));
     }
+    ui->lw_frames->scrollToBottom();
+}
+
+quint64 Iec104ClientDialog::pointKey(int type, int ioa)
+{
+    return (static_cast<quint64>(static_cast<quint32>(type)) << 32)
+        | static_cast<quint32>(ioa);
+}
+
+void Iec104ClientDialog::highlightRow(int ioa, int type)
+{
+    int row = m_rowByPoint.value(pointKey(type, ioa), -1);
+    if (row < 0 && (type == PointType::YK || type == PointType::YT) && ioa > 0x6000)
+        row = m_rowByPoint.value(pointKey(type, ioa - 0x6000), -1);
+    if (row < 0 || row >= ui->table_points->rowCount())
+        return;
+    // 收到的数据必须可见并被定位；后续筛选条件变化时会重新应用过滤。
+    ui->table_points->setRowHidden(row, false);
+    ui->table_points->selectRow(row);
+    ui->table_points->scrollToItem(ui->table_points->item(row, 0));
 }
 
 QString Iec104ClientDialog::valueText(const ClientPoint &pt) const
@@ -811,6 +925,7 @@ QString Iec104ClientDialog::valueText(const ClientPoint &pt) const
 void Iec104ClientDialog::refreshTable()
 {
     ui->table_points->setRowCount(0);
+    m_rowByPoint.clear();
     int r = 0;
     for (auto it = m_points.constBegin(); it != m_points.constEnd(); ++it) {
         const ClientPoint &pt = it.value();
@@ -820,35 +935,42 @@ void Iec104ClientDialog::refreshTable()
             auto item = std::make_unique<QTableWidgetItem>(text);
             ui->table_points->setItem(r, column, item.release());
         };
-        setOwnedItem(0, QString::number(it.key()));
+        setOwnedItem(0, QString::number(pt.ioa));
         setOwnedItem(1, pt.name);
         setOwnedItem(2, pointTypeName(pt.type));
+        ui->table_points->item(r, 2)->setData(Qt::UserRole, pt.type);
         setOwnedItem(3, valueText(pt));
         setOwnedItem(4, pt.quality & 0x80 ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
+        setOwnedItem(5, pt.updatedAt.isValid()
+            ? pt.updatedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
+            : QStringLiteral("—"));
+        m_rowByPoint.insert(pointKey(pt.type, pt.ioa), r);
         ++r;
     }
     applyFilter();
 }
 
-void Iec104ClientDialog::updateRow(int ioa)
+void Iec104ClientDialog::updateRow(int ioa, int type)
 {
-    if (!m_points.contains(ioa))
+    const quint64 key = pointKey(type, ioa);
+    if (!m_points.contains(key))
         return;
-    const ClientPoint &pt = m_points.value(ioa);
-    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
-        QTableWidgetItem *ioaItem = ui->table_points->item(r, 0);
-        if (!ioaItem || ioaItem->text().toInt() != ioa)
-            continue;
-        if (QTableWidgetItem *valItem = ui->table_points->item(r, 3))
-            valItem->setText(valueText(pt));
-        if (QTableWidgetItem *qItem = ui->table_points->item(r, 4))
-            qItem->setText(pt.quality & 0x80
-                               ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
+    const ClientPoint &pt = m_points.value(key);
+    const int row = m_rowByPoint.value(key, -1);
+    if (row < 0 || row >= ui->table_points->rowCount())
         return;
-    }
+    if (QTableWidgetItem *valItem = ui->table_points->item(row, 3))
+        valItem->setText(valueText(pt));
+    if (QTableWidgetItem *qItem = ui->table_points->item(row, 4))
+        qItem->setText(pt.quality & 0x80
+                           ? QStringLiteral("BAD") : QStringLiteral("GOOD"));
+    if (QTableWidgetItem *timeItem = ui->table_points->item(row, 5))
+        timeItem->setText(pt.updatedAt.isValid()
+            ? pt.updatedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
+            : QStringLiteral("—"));
 }
 
-void Iec104ClientDialog::importPoints(const QMap<int, ClientPoint> &points,
+void Iec104ClientDialog::importPoints(const ClientPointMap &points,
                                       const QString &summary)
 {
     m_points = points;
@@ -878,7 +1000,7 @@ void Iec104ClientDialog::reloadControlPointCombos()
 
     for (auto it = m_points.constBegin(); it != m_points.constEnd(); ++it) {
         const ClientPoint &pt = it.value();
-        const int ioa = it.key();
+        const int ioa = pt.ioa;
         if (pt.type == PointType::YK)
             ui->cmb_simu104_yk_ioa_2->addItem(
                 QString("%1 - %2").arg(ioa).arg(pt.name), ioa);

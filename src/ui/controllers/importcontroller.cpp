@@ -9,6 +9,7 @@
 #include "projectmanager.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
+static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "cimeparser.h"
 #include "scdworker.h"
 #include "parser/excelimportworker.h"

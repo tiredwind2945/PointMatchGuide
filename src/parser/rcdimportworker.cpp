@@ -6,6 +6,7 @@
 #include "store/iedstore.h"
 #include "dbtypes.h"
 #include "rcdparser.h"
+static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -52,9 +53,11 @@ void RcdImportWorker::process()
 
     const auto yxList = rcdParser.yxList();
     const auto ycList = rcdParser.ycList();
-    const int totalPoints = yxList.size() + ycList.size();
+    const auto ykList = rcdParser.ykList();
+    const auto ytList = rcdParser.ytList();
+    const int totalPoints = yxList.size() + ycList.size() + ykList.size() + ytList.size();
     if (totalPoints <= 0) {
-        emit finished(false, QStringLiteral("未从文件中解析到有效的遥信/遥测数据。"), 0);
+        emit finished(false, QStringLiteral("未从文件中解析到有效的遥信/遥测/遥控/遥调数据。"), 0);
         return;
     }
 
@@ -82,14 +85,30 @@ void RcdImportWorker::process()
         ptStore.deleteRcdPoints(m_projectId);
         int tick = 0;
         for (const auto &yx : yxList) {
-            ptStore.saveRcdPoint(m_projectId, yx.yxNo, 1, yx.des, yx.des, yx.alias,
+            ptStore.saveRcdPoint(m_projectId, yx.yxNo, PointType::YX,
+                                 yx.des, yx.des, yx.alias,
                                  yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv);
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
         for (const auto &yc : ycList) {
-            ptStore.saveRcdPoint(m_projectId, yc.ycNo, 2, yc.des, yc.des, yc.alias,
+            ptStore.saveRcdPoint(m_projectId, yc.ycNo, PointType::YC,
+                                 yc.des, yc.des, yc.alias,
                                  yc.reference, 0, yc.timeTag, yc.priv);
+            if ((++tick % 200) == 0 || tick == totalPoints)
+                emit progress(tick, totalPoints);
+        }
+        for (const auto &yk : ykList) {
+            ptStore.saveRcdPoint(m_projectId, yk.ykNo, PointType::YK,
+                                 yk.des, yk.des, QString(),
+                                 yk.reference, 0, false, yk.priv);
+            if ((++tick % 200) == 0 || tick == totalPoints)
+                emit progress(tick, totalPoints);
+        }
+        for (const auto &yt : ytList) {
+            ptStore.saveRcdPoint(m_projectId, yt.ytNo, PointType::YT,
+                                 yt.des, yt.des, QString(),
+                                 yt.reference, 0, false, yt.priv);
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }

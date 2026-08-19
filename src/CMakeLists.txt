@@ -525,6 +525,18 @@ target_link_libraries(pmg_historyeventparser_test PRIVATE Qt5::Core)
 set_target_properties(pmg_historyeventparser_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME historyeventparser COMMAND pmg_historyeventparser_test)
 
+# RCD 解析回归：覆盖遥控、遥调、空区段及未知区段。
+add_executable(pmg_rcdparser_test
+    test/rcdparsertest.cpp
+    parser/rcdparser.cpp
+)
+target_include_directories(pmg_rcdparser_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/parser
+)
+target_link_libraries(pmg_rcdparser_test PRIVATE Qt5::Core)
+set_target_properties(pmg_rcdparser_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME rcdparser COMMAND pmg_rcdparser_test)
+
 # SCD 校验器规则级测试：直接构造解析结果，避免与 XML 解析职责耦合。
 add_executable(pmg_scdvalidator_test
     test/scdvalidatortest.cpp

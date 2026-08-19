@@ -26,6 +26,7 @@
 #include "usermanagerdialog.h"
 #include "cimeparser.h"
 #include "rcdparser.h"
+static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "xlsxparser.h"
 #include "scdworker.h"
 #include "projectmanagerdialog.h"
