@@ -49,9 +49,7 @@ QFrame {
 QFrame#scdFrame,
 QFrame#rcdFrame,
 QFrame#xlsxFrame,
-QFrame#cimeFrame,
-QFrame#detail_frame,
-QFrame#detail_frame2 {
+QFrame#cimeFrame {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
         stop:0 #0a235c,
         stop:1 #0e344e);
@@ -62,7 +60,9 @@ QFrame#detail_frame2 {
 }
 
 /* 水平/垂直分隔线只保留网页风格的细蓝线。 */
-QFrame#line {
+QFrame#line,
+QFrame#detail_frame,
+QFrame#detail_frame2 {
     background-color: #1a4d87;
     border: none;
     min-height: 1px;

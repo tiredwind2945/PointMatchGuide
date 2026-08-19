@@ -166,9 +166,9 @@
       <property name="stretch" stdset="0">
        <number>6</number>
       </property>
-      <layout class="QVBoxLayout" name="right_grouplayout" stretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0">
+      <layout class="QVBoxLayout" name="right_grouplayout" stretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0,0">
        <property name="spacing">
-        <number>0</number>
+        <number>10</number>
        </property>
        <property name="leftMargin">
         <number>0</number>
@@ -188,7 +188,10 @@
           <string notr="true">font-size: 18px; font-weight: bold;</string>
          </property>
          <property name="text">
-          <string>请选择一个工程</string>
+          <string>  请选择一个工程</string>
+         </property>
+         <property name="alignment">
+          <set>Qt::AlignCenter</set>
          </property>
         </widget>
        </item>
@@ -202,8 +205,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>变电站:</string>
@@ -221,8 +229,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -244,8 +257,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>电压等级:</string>
@@ -263,8 +281,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -286,8 +309,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>厂商:</string>
@@ -305,8 +333,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -328,8 +361,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>描述:</string>
@@ -347,8 +385,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -370,8 +413,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>对点模式:</string>
@@ -389,8 +437,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -422,8 +475,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>SCD:</string>
@@ -441,8 +499,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -464,8 +527,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>RCD:</string>
@@ -483,8 +551,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -506,8 +579,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>主站点表:</string>
@@ -525,8 +603,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -548,8 +631,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>CIME:</string>
@@ -567,8 +655,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -600,8 +693,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px; min-width: 70px;</string>
+            <string notr="true">min-width: 96px;</string>
            </property>
            <property name="text">
             <string>创建时间:</string>
@@ -619,8 +717,13 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
+           <property name="font">
+            <font>
+             <pointsize>14</pointsize>
+            </font>
+           </property>
            <property name="styleSheet">
-            <string notr="true">font-size: 12px;</string>
+            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
