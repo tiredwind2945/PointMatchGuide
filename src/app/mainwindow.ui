@@ -4688,11 +4688,11 @@ QTableWidget { border: none;  background: transparent; }</string>
              <widget class="QWidget" name="w_simu104_events">
               <layout class="QVBoxLayout" name="vl_simu104_events">
                <item>
-                <widget class="QGroupBox" name="grp_simu104_events">
-                 <property name="title">
-                  <string>通信事件</string>
-                 </property>
-                 <layout class="QVBoxLayout" name="vl_simu104_events_inner">
+                <widget class="QTabWidget" name="tab_simu104_logs">
+                 <property name="currentIndex"><number>0</number></property>
+                 <widget class="QWidget" name="tab_simu104_events_page">
+                  <attribute name="title"><string>通信事件</string></attribute>
+                  <layout class="QVBoxLayout" name="vl_simu104_events_inner">
                   <property name="leftMargin">
                    <number>6</number>
                   </property>
@@ -4718,7 +4718,18 @@ QTableWidget { border: none;  background: transparent; }</string>
                     </property>
                    </widget>
                   </item>
-                 </layout>
+                  </layout>
+                 </widget>
+                 <widget class="QWidget" name="tab_simu104_frames_page">
+                  <attribute name="title"><string>报文日志</string></attribute>
+                  <layout class="QVBoxLayout" name="vl_simu104_frames">
+                   <property name="leftMargin"><number>6</number></property>
+                   <property name="topMargin"><number>6</number></property>
+                   <property name="rightMargin"><number>6</number></property>
+                   <property name="bottomMargin"><number>6</number></property>
+                   <item><widget class="QListWidget" name="lw_simu104_frames"/></item>
+                  </layout>
+                 </widget>
                 </widget>
                </item>
               </layout>
@@ -5320,34 +5331,24 @@ QTableWidget { border: none;  background: transparent; }</string>
              <widget class="QWidget" name="w_61850_events">
               <layout class="QVBoxLayout" name="vl_61850_events">
                <item>
-                <layout class="QHBoxLayout" name="hl_61850_events_header">
-                 <item>
-                  <widget class="QLabel" name="lbl_61850_events_title">
-                   <property name="text">
-                    <string>通信事件</string>
-                   </property>
-                  </widget>
-                 </item>
-                 <item>
-                  <spacer name="hl_61850_events_spacer">
-                   <property name="orientation">
-                    <enum>Qt::Horizontal</enum>
-                   </property>
-                   <property name="sizeHint" stdset="0">
-                    <size>
-                     <width>40</width>
-                     <height>20</height>
-                    </size>
-                   </property>
-                  </spacer>
-                 </item>
-                </layout>
-               </item>
-               <item>
-                <widget class="QListWidget" name="lw_61850_events">
-                 <property name="alternatingRowColors">
-                  <bool>true</bool>
-                 </property>
+                <widget class="QTabWidget" name="tab_61850_logs">
+                 <property name="currentIndex"><number>0</number></property>
+                 <widget class="QWidget" name="tab_61850_events_page">
+                  <attribute name="title"><string>通信事件</string></attribute>
+                  <layout class="QVBoxLayout" name="vl_61850_events_inner">
+                   <item>
+                    <widget class="QListWidget" name="lw_61850_events">
+                     <property name="alternatingRowColors"><bool>true</bool></property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </widget>
+                 <widget class="QWidget" name="tab_61850_frames_page">
+                  <attribute name="title"><string>报文日志</string></attribute>
+                  <layout class="QVBoxLayout" name="vl_61850_frames">
+                   <item><widget class="QListWidget" name="lw_61850_frames"/></item>
+                  </layout>
+                 </widget>
                 </widget>
                </item>
               </layout>

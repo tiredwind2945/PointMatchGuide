@@ -10,6 +10,8 @@
 #include <QTableView>
 #include <QHeaderView>
 #include <QAbstractItemModel>
+#include <QColor>
+#include <memory>
 
 // 向事件列表追加一条带时间戳的记录，超出上限自动清理旧记录（104/61850 共用）
 inline void appendEventToList(QListWidget *lw, const QString &event)
@@ -20,8 +22,9 @@ inline void appendEventToList(QListWidget *lw, const QString &event)
     // 事件列表上限1000条，自动清理旧记录
     if (lw->count() > 1000) {
         lw->blockSignals(true);
-        while (lw->count() > 900)
-            delete lw->takeItem(0);
+        while (lw->count() > 900) {
+            std::unique_ptr<QListWidgetItem> removed(lw->takeItem(0));
+        }
         lw->blockSignals(false);
     }
     lw->scrollToBottom();
@@ -30,20 +33,45 @@ inline void appendEventToList(QListWidget *lw, const QString &event)
 // 为事件日志列表挂接「复制/清空」右键菜单（104/61850 共用）
 inline void setupEventListContextMenu(QListWidget *lw)
 {
+    if (!lw) return;
+    lw->setSelectionMode(QAbstractItemView::ExtendedSelection);
     lw->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(lw, &QListWidget::customContextMenuRequested, lw, [lw](const QPoint &pos) {
-        QMenu menu;
+        if (QListWidgetItem *clicked = lw->itemAt(pos); clicked && !clicked->isSelected()) {
+            lw->clearSelection();
+            clicked->setSelected(true);
+        }
+        QMenu menu(lw);
         QAction *actCopy = menu.addAction("复制");
         QAction *actClear = menu.addAction("清空");
+        actCopy->setEnabled(!lw->selectedItems().isEmpty());
         QAction *selected = menu.exec(lw->viewport()->mapToGlobal(pos));
         if (selected == actCopy) {
-            QListWidgetItem *item = lw->itemAt(pos);
-            if (item)
-                QApplication::clipboard()->setText(item->text());
+            QStringList lines;
+            for (const QListWidgetItem *item : lw->selectedItems())
+                lines.append(item->text());
+            QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
         } else if (selected == actClear) {
             lw->clear();
         }
     });
+}
+
+// 追加原始协议帧，统一展示方向、毫秒时间戳和十六进制内容。
+inline void appendFrameToList(QListWidget *lw, const QByteArray &raw, bool sent)
+{
+    if (!lw || raw.isEmpty()) return;
+    const QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss.zzz");
+    auto item = std::make_unique<QListWidgetItem>(
+        QString("[%1] %2  %3").arg(timestamp, sent ? "TX" : "RX",
+            QString::fromLatin1(raw.toHex(' ').toUpper())));
+    item->setForeground(sent ? QColor(0, 90, 180) : QColor(0, 130, 70));
+    lw->addItem(item.release());
+    constexpr int MAX_FRAME_ROWS = 2000;
+    while (lw->count() > MAX_FRAME_ROWS) {
+        std::unique_ptr<QListWidgetItem> removed(lw->takeItem(0));
+    }
+    lw->scrollToBottom();
 }
 
 // 重建下拉项（首项"全部" + items），并尽量恢复原选中项

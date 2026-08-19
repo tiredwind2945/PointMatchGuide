@@ -13,6 +13,7 @@
 #include <QHostAddress>
 #include <QMetaObject>
 #include <QMutexLocker>
+#include <QPointer>
 #include <QSettings>
 #include <QThread>
 #include <QtDebug>
@@ -29,6 +30,9 @@
 #include "logging/logcategories.h"
 
 namespace {
+QMutex g_trafficReceiversMutex;
+QList<QPointer<Ported61850Server>> g_trafficReceivers;
+
 /// 本工程 reference 剥掉 "<IED>" 前缀得到 P6 内部引用（LD/LN$FC$DO$DA）
 QString stripIedPrefix(const QString &ref, const QString &ied)
 {
@@ -57,12 +61,29 @@ void onMmsTraffic(const char *direction, const unsigned char *data, int len)
     const QByteArray raw(reinterpret_cast<const char *>(data), len);
     qCInfo(logCommPacketMms, "%s %s", direction,
            qUtf8Printable(raw.toHex(' ').toUpper()));
+
+    // 协议栈只提供一个全局流量钩子，因此在此分发给当前存活的服务实例。
+    // 持锁期间仅发射信号，确保实例析构注销与回调不会交叉访问悬空对象。
+    QMutexLocker locker(&g_trafficReceiversMutex);
+    const bool sent = QByteArray(direction).toUpper().startsWith("TX");
+    for (const QPointer<Ported61850Server> &receiver : g_trafficReceivers) {
+        if (!receiver)
+            continue;
+        if (sent)
+            emit receiver->frameSent(raw);
+        else
+            emit receiver->frameReceived(raw);
+    }
 }
 } // namespace
 
 Ported61850Server::Ported61850Server(QObject *parent)
     : P61850Server(nullptr, parent)
 {
+    {
+        QMutexLocker locker(&g_trafficReceiversMutex);
+        g_trafficReceivers.append(this);
+    }
     // 注册 RFC1006 传输层报文流量钩子，将 MMS 原始帧写入 log.comm.packet.mms
     np_set_traffic_hook(onMmsTraffic);
 
@@ -90,6 +111,10 @@ Ported61850Server::Ported61850Server(QObject *parent)
 
 Ported61850Server::~Ported61850Server()
 {
+    {
+        QMutexLocker locker(&g_trafficReceiversMutex);
+        g_trafficReceivers.removeAll(this);
+    }
     // 先停 MMS 事件线程，防止回调访问已析构对象；
     // 再等工作线程退出（若正在加载 SCD，最多等待数秒）。
     //

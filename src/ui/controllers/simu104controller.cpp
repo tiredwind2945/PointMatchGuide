@@ -38,6 +38,10 @@ void Simu104Controller::init()
             this, &Simu104Controller::onClientStateChanged);
     connect(m_client, &Iec104Client::eventOccurred,
             this, &Simu104Controller::onClientEvent);
+    connect(m_client, &Iec104Client::frameSent, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_simu104_frames, raw, true); });
+    connect(m_client, &Iec104Client::frameReceived, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_simu104_frames, raw, false); });
     connect(m_client, &Iec104Client::yxDataReceived,
             this, &Simu104Controller::onYXReceived);
     connect(m_client, &Iec104Client::ycDataReceived,
@@ -115,6 +119,7 @@ void Simu104Controller::init()
 
     // ===== 事件日志右键菜单 =====
     setupEventListContextMenu(ui->lw_simu104_events);
+    setupEventListContextMenu(ui->lw_simu104_frames);
 
     // ===== 连接按钮 =====
     connect(ui->btn_simu104_connect, &QPushButton::clicked,

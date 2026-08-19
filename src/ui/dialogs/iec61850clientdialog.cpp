@@ -1,5 +1,6 @@
 #include "iec61850clientdialog.h"
 #include "ui_iec61850clientdialog.h"
+#include "ui/simuuihelper.h"
 
 #include <QMessageBox>
 #include <QHeaderView>
@@ -18,6 +19,8 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     ui->table_vars->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->table_vars->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_vars->setAlternatingRowColors(true);
+    setupEventListContextMenu(ui->lw_events);
+    setupEventListContextMenu(ui->lw_frames);
 
     connect(ui->btn_connect, &QPushButton::clicked, this, &Iec61850ClientDialog::onConnect);
     connect(ui->btn_disconnect, &QPushButton::clicked, this, &Iec61850ClientDialog::onDisconnect);
@@ -33,6 +36,10 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
             this, &Iec61850ClientDialog::onClientStateChanged);
     connect(&m_client, &Iec61850Client::eventOccurred,
             this, &Iec61850ClientDialog::onClientEvent);
+    connect(&m_client, &Iec61850Client::frameSent, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, true); });
+    connect(&m_client, &Iec61850Client::frameReceived, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, false); });
     connect(&m_client, &Iec61850Client::nameListReceived,
             this, &Iec61850ClientDialog::onNameListReceived);
     connect(&m_client, &Iec61850Client::valueRead,

@@ -74,6 +74,9 @@ signals:
     void clientDisconnected(const QString &ip, const QString &iedName);
     void eventOccurred(const QString &event);
     void errorOccurred(const QString &errorString);
+    /// RFC1006 层完整 TPKT 原始帧，用于界面报文日志展示。
+    void frameSent(const QByteArray &raw);
+    void frameReceived(const QByteArray &raw);
     /// 数据变化已下发到 P6 模型（含 Report 触发）
     void reportSent(const QString &ied, const QString &ref);
     /// MMS 工作线程请求在主线程落地点表模型（远动 MMS Write/遥控落地）。

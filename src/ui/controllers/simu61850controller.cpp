@@ -111,6 +111,12 @@ void Simu61850Controller::init()
             this, &Simu61850Controller::onMmsWriteRequested, Qt::QueuedConnection);
     connect(m_server, &Ported61850Server::eventOccurred,
             this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
+    connect(m_server, &Ported61850Server::frameSent, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_61850_frames, raw, true); },
+            Qt::QueuedConnection);
+    connect(m_server, &Ported61850Server::frameReceived, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_61850_frames, raw, false); },
+            Qt::QueuedConnection);
 
     // ===== 61850 点表 Model + Proxy =====
     m_model = new Simu61850Model(this);
@@ -194,6 +200,7 @@ void Simu61850Controller::init()
 
     // 事件日志右键菜单（参照 104 通信事件）
     setupEventListContextMenu(ui->lw_61850_events);
+    setupEventListContextMenu(ui->lw_61850_frames);
     connect(ui->tv_61850_ied, &QTreeView::clicked, this, &Simu61850Controller::onIedClicked);
 
     // 过滤栏信号

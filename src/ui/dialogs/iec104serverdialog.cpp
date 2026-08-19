@@ -5,6 +5,7 @@
 #include "dbmanager.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
+#include "ui/simuuihelper.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 
 #include <QFileDialog>
@@ -36,6 +37,8 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     ui->table_points->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
+    setupEventListContextMenu(ui->lw_events);
+    setupEventListContextMenu(ui->lw_frames);
 
     // 枚举本机已配置 IPv4 的物理网卡（虚拟网卡已过滤），选中后回填监听IP
     const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
@@ -77,6 +80,10 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
             this, &Iec104ServerDialog::onServerStateChanged);
     connect(&m_server, &Iec104Server::eventOccurred,
             this, &Iec104ServerDialog::onServerEvent);
+    connect(&m_server, &Iec104Server::frameSent, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, true); });
+    connect(&m_server, &Iec104Server::frameReceived, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, false); });
     connect(&m_server, &Iec104Server::commandReceived,
             this, &Iec104ServerDialog::onCommandReceived);
     connect(&m_server, &Iec104Server::pointUpdated,

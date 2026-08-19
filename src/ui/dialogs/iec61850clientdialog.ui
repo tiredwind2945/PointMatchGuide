@@ -219,7 +219,21 @@
     </layout>
    </item>
    <item>
-    <widget class="QListWidget" name="lw_events"/>
+    <widget class="QTabWidget" name="tab_logs">
+     <property name="currentIndex"><number>0</number></property>
+     <widget class="QWidget" name="tab_events">
+      <attribute name="title"><string>通信事件</string></attribute>
+      <layout class="QVBoxLayout" name="vl_events">
+       <item><widget class="QListWidget" name="lw_events"/></item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="tab_frames">
+      <attribute name="title"><string>报文日志</string></attribute>
+      <layout class="QVBoxLayout" name="vl_frames">
+       <item><widget class="QListWidget" name="lw_frames"/></item>
+      </layout>
+     </widget>
+    </widget>
    </item>
    <item>
     <layout class="QHBoxLayout" name="hl_footer">

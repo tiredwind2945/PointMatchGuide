@@ -425,14 +425,22 @@ void Iec61850Client::sendMms(const QByteArray &mmsPdu)
 {
     const QByteArray frame = buildSessionData(buildCoppData(mmsPdu));
     emit eventOccurred(QString("TX MMS invokeId=%1").arg(m_pendingInvoke));
-    m_sock.write(tpktData(frame));
+    sendFrame(tpktData(frame));
+}
+
+void Iec61850Client::sendFrame(const QByteArray &raw)
+{
+    if (raw.isEmpty())
+        return;
+    emit frameSent(raw);
+    m_sock.write(raw);
 }
 
 void Iec61850Client::onSocketConnected()
 {
     emit eventOccurred("TCP 已连接，发送 COTP CR");
     // COTP CR：与 61850 冒烟测试一致（MMSLite TP0 校验要求）
-    m_sock.write(QByteArray::fromHex(
+    sendFrame(QByteArray::fromHex(
         "0300001611e00000000100c0010dc1020001c2020001"));
 }
 
@@ -449,6 +457,7 @@ void Iec61850Client::onReadyRead()
             break;
         const QByteArray frame = m_rx.left(frameLen);
         m_rx.remove(0, frameLen);
+        emit frameReceived(frame);
         if (quint8(frame.at(0)) != 0x03)
             continue;
         const int li = quint8(frame.at(4));
@@ -458,7 +467,7 @@ void Iec61850Client::onReadyRead()
         if (tpdu == 0xD0) {
             // COTP CC → 发送会话层 CONNECT（含 CP + AARQ + MMS Initiate）
             emit eventOccurred("收到 COTP CC，发送 CONNECT");
-            m_sock.write(tpktData(buildSessionConnect(buildCp(buildAarq()))));
+            sendFrame(tpktData(buildSessionConnect(buildCp(buildAarq()))));
             continue;
         }
         if (tpdu != 0xF0)

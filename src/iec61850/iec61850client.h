@@ -47,6 +47,9 @@ signals:
                    const QVariant &value, const QString &error);
     void writeFinished(const QString &domain, const QString &item, bool ok,
                        const QString &error);
+    /// 完整 TPKT 原始帧，用于界面报文日志展示。
+    void frameSent(const QByteArray &raw);
+    void frameReceived(const QByteArray &raw);
     /// 收到 InformationReport（未解码，附原始载荷）
     void reportReceived(const QByteArray &payload);
 
@@ -84,6 +87,7 @@ private:
     static bool decodeData(const QByteArray &dataTlv, QVariant *out);
 
     void sendMms(const QByteArray &mmsPdu);
+    void sendFrame(const QByteArray &raw);
     void processPayload(const QByteArray &payload);
     void processAssociatedPayload(const QByteArray &payload);
     void failPending(const QString &error);

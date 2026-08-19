@@ -3,6 +3,7 @@
 
 #include "dbtypes.h"
 #include "p6data.h"
+#include "ui/simuuihelper.h"
 
 #include <QFileDialog>
 #include <QFileInfo>
@@ -28,6 +29,8 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
     ui->table_points->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
+    setupEventListContextMenu(ui->lw_events);
+    setupEventListContextMenu(ui->lw_frames);
 
     m_statusTimer.setInterval(1000);
     connect(&m_statusTimer, &QTimer::timeout, this, &Iec61850ServerDialog::updateStatus);
@@ -44,6 +47,12 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
             this, &Iec61850ServerDialog::onServerStateChanged);
     connect(&m_server, &Ported61850Server::eventOccurred,
             this, &Iec61850ServerDialog::onServerEvent);
+    connect(&m_server, &Ported61850Server::frameSent, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, true); },
+            Qt::QueuedConnection);
+    connect(&m_server, &Ported61850Server::frameReceived, this,
+            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, false); },
+            Qt::QueuedConnection);
     connect(&m_server, &Ported61850Server::errorOccurred,
             this, &Iec61850ServerDialog::onServerError);
     connect(&m_server, &Ported61850Server::clientConnected,
