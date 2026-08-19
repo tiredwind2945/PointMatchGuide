@@ -187,7 +187,9 @@ int main(int argc, char *argv[])
         a.setStyleSheet(styleSheet);
     }
     
-    w.show();
+    // 主站模拟使用独立 IEC 104 工作台；该模式下不要再次显示五步向导。
+    if (!w.isMasterSimWorkspaceActive())
+        w.show();
 
     return a.exec();
 }

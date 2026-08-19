@@ -2,7 +2,6 @@
 #include "ui_iec104clientdialog.h"
 
 #include "dbtypes.h"
-#include "dbmanager.h"
 #include "iec104/iec104defs.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
@@ -53,7 +52,6 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
 
     // 导入
     connect(ui->btn_import, &QPushButton::clicked, this, &Iec104ClientDialog::onImport);
-    connect(ui->btn_import_project, &QPushButton::clicked, this, &Iec104ClientDialog::onImportProject);
 
     // 遥控 预置/执行/撤销
     connect(ui->btn_simu104_yk_preset_2, &QPushButton::clicked, this, &Iec104ClientDialog::onYkPreset);
@@ -250,50 +248,6 @@ void Iec104ClientDialog::onImport()
     if (!ok)
         QMessageBox::warning(this, "导入点表", "点表解析失败，请检查文件格式。");
     QSettings().setValue("LastOpenDir", QFileInfo(path).absolutePath());
-}
-
-void Iec104ClientDialog::onImportProject()
-{
-    if (!DBManager::instance().isProjectOpen()) {
-        QMessageBox::warning(this, "导入点表",
-                             "当前未打开工程，请先打开工程，或改用\u201C导入Excel点表\u201D。");
-        return;
-    }
-
-    const int projectId = DBManager::instance().currentProjectId();
-    const auto masterPts = DBManager::instance().loadMasterPoints(projectId);
-    QMap<int, ClientPoint> pts;
-    int yxCnt = 0, ycCnt = 0, ykCnt = 0, ytCnt = 0;
-    for (const MasterPointRecord &mp : masterPts) {
-        ClientPoint pt;
-        pt.yxOn = false;
-        pt.ycValue = 0.0f;
-        pt.name = mp.description;
-        int ioa = 0;
-        if (mp.pointType == PointType::YX || mp.pointType == PointType::YC) {
-            pt.type = mp.pointType;
-            ioa = normalize104Ioa(mp.pointType, mp.ioa);
-        } else if (mp.pointType == PointType::YK || mp.pointType == PointType::YT) {
-            // 遥控/遥调点；仅收录已带 104 段地址的点
-            ioa = normalize104Ioa(mp.pointType, mp.ioa);
-            if (ioa < 0x6000)
-                continue;
-            // 工程点表能区分遥控与遥调，保留原始类型供下拉框分类。
-            pt.type = mp.pointType;
-        } else {
-            continue;
-        }
-        if (ioa <= 0)
-            continue;
-        pts.insert(ioa, pt);
-        if (mp.pointType == PointType::YX) ++yxCnt;
-        else if (mp.pointType == PointType::YC) ++ycCnt;
-        else if (mp.pointType == PointType::YK) ++ykCnt;
-        else ++ytCnt;
-    }
-
-    importPoints(pts, QString("已从当前工程导入 %1 个遥信、%2 个遥测、%3 个遥控、%4 个遥调")
-                      .arg(yxCnt).arg(ycCnt).arg(ykCnt).arg(ytCnt));
 }
 
 // ---- 遥控预置/执行/撤销 ----

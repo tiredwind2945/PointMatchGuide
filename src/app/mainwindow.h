@@ -2,6 +2,7 @@
 
 #include <QWidget>
 #include <QMenu>
+#include <QPointer>
 #include <memory>
 
 QT_BEGIN_NAMESPACE
@@ -21,6 +22,7 @@ class LogManager;
 class LogWindow;
 class Simu104Controller;
 class Simu61850Controller;
+class Iec104ClientDialog;
 
 /// 主窗口
 ///
@@ -49,6 +51,8 @@ public:
 
     /// 当前对点模式标识（ProjectMode::kStation / kMasterSim / kFormal）
     QString projectMode() const { return m_projectMode; }
+    /// 主站模拟独立工作台已经打开时，启动流程不应再次显示五步向导主界面。
+    bool isMasterSimWorkspaceActive() const;
 
     // ====================================================================
     //  供控制器访问的工程上下文
@@ -81,6 +85,8 @@ private:
     QButtonGroup *setupChannelGroup(const QString &radioPrefix, int *currentIndex);
     /// 按当前对点模式应用界面显隐（模拟主站对点仅保留 104 模拟 tab 与 104 通道分组）
     void applyProjectMode();
+    /// 打开或激活模拟主站专用的 IEC 104 客户端窗口。
+    void showMasterSimDialog();
 
 private slots:
     void slot_openUserManager();
@@ -127,4 +133,5 @@ private:
     // ---- A/B 网模拟控制器（页面4）----
     Simu104Controller *m_simu104Ctrl = nullptr;
     Simu61850Controller *m_simu61850Ctrl = nullptr;
+    QPointer<Iec104ClientDialog> m_masterSimDialog;
 };

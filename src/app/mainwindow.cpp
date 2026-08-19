@@ -2,6 +2,7 @@
 #include "./ui_mainwindow.h"
 #include "importscddialog.h"
 #include "ui/dialogs/applauncherdialog.h"
+#include "ui/dialogs/iec104clientdialog.h"
 #include "simu104controller.h"
 #include "simu61850controller.h"
 #include "importcontroller.h"
@@ -40,6 +41,7 @@
 #include <QSettings>
 #include <QFileDialog>
 #include <QThread>
+#include <QTimer>
 #include <QDateTime>
 #include <QRadioButton>
 #include <QInputDialog>
@@ -420,6 +422,46 @@ void MainWindow::applyProjectMode()
     ui->grb_netconfig_backend->setVisible(policy.channelBackend);
 }
 
+void MainWindow::showMasterSimDialog()
+{
+    if (m_masterSimDialog) {
+        m_masterSimDialog->showNormal();
+        m_masterSimDialog->raise();
+        m_masterSimDialog->activateWindow();
+        QTimer::singleShot(0, this, [this]() { hide(); });
+        return;
+    }
+
+    // 主站模拟不进入五步向导，直接使用独立的 IEC 104 主站工作窗口。
+    // 使用独立顶层窗口；若以主窗口为 owner，Windows 在隐藏 owner 时可能连带隐藏对话框。
+    auto *dialog = new Iec104ClientDialog(nullptr);
+    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
+    dialog->setWindowModality(Qt::NonModal);
+    dialog->setWindowTitle(QStringLiteral("主站模拟 - IEC 60870-5-104 客户端"));
+    m_masterSimDialog = dialog;
+    connect(dialog, &QDialog::finished, this, [this, dialog]() {
+        if (m_masterSimDialog == dialog)
+            m_masterSimDialog = nullptr;
+        // 主站模拟是一次独立工作会话，关闭工作台即关闭隐藏的主窗口并退出。
+        QTimer::singleShot(0, this, &QWidget::close);
+    });
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+    // 工程管理对话框退出或 main.cpp 首次 show 可能发生在当前调用之后，
+    // 延迟到事件循环尾部隐藏，确保最终可见窗口只有主站模拟工作台。
+    QTimer::singleShot(0, this, [this]() {
+        if (m_masterSimDialog)
+            hide();
+    });
+}
+
+bool MainWindow::isMasterSimWorkspaceActive() const
+{
+    return m_projectMode == QLatin1String(ProjectMode::kMasterSim)
+        && !m_masterSimDialog.isNull();
+}
+
 void MainWindow::closeCurrentProject()
 {
     if (m_currentProjectDir.isEmpty()) {
@@ -428,6 +470,10 @@ void MainWindow::closeCurrentProject()
     }
     qDebug() << "Closing project:" << m_currentProjectDir;
     qCInfo(logProject, "关闭工程：%s", qUtf8Printable(m_currentProjectDir));
+    if (m_masterSimDialog) {
+        m_masterSimDialog->close();
+        m_masterSimDialog = nullptr;
+    }
     DBManager::instance().closeProject();
     if (m_logManager) m_logManager->setProjectDir(QString());
     m_currentProjectDir.clear();
@@ -625,6 +671,19 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     loadFile(2 /* RCD */,  m_selected_RCDFile);
     loadFile(3 /* CIME */, m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, m_selected_ExcelFile);
+
+    if (m_projectMode == QLatin1String(ProjectMode::kMasterSim)) {
+        // 主站模拟是独立 104 客户端工作流，不执行五步向导的映射重建、
+        // 静态校验、61850 模型加载和报告页刷新。
+        if (!missingFiles.isEmpty()) {
+            QMessageBox::warning(this, QStringLiteral("文件丢失"),
+                QStringLiteral("以下文件已被删除，已自动清除记录：\n  %1\n\n请在主站模拟窗口重新导入。")
+                    .arg(missingFiles.join(QStringLiteral("\n  "))));
+        }
+        showMasterSimDialog();
+        qDebug() << "Master simulation project loaded:" << projectDir;
+        return;
+    }
 
     // 映射已在导入时构建并落库：仅当工程尚无任何映射记录时才重建
     // （旧工程升级/映射缺失等场景），避免每次打开都全量重算名称匹配导致卡顿

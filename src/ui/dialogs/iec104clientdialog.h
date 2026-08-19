@@ -30,7 +30,6 @@ private slots:
     void onTestFrame();
     void onLinkReset();
     void onImport();
-    void onImportProject();
     void onYkPreset();
     void onYkExec();
     void onYkCancel();

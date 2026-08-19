@@ -232,20 +232,6 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             : QStringList{formal ? "（暂无厂站侧任务执行记录）" : "（暂无预验收记录）",
                           "", "", "", "", "", "", ""}, detailW, smallFont, false);
 
-    if (masterSim) {
-        // 报告边界必须醒目标注，避免预验收记录被误作调度主站正式验收结论。
-        ensureSpace(44);
-        y += 10;
-        QFont noticeFont = bodyFont;
-        noticeFont.setBold(true);
-        painter.setFont(noticeFont);
-        painter.setPen(QColor(180, 40, 40));
-        painter.drawText(QRect(kMargin, y, usable, 34), Qt::AlignCenter | Qt::TextWordWrap,
-                         QStringLiteral("本报告为厂站侧模拟主站预验收结果，"
-                                        "不代表外部调度主站系统的正式验收结论。"));
-        painter.setPen(Qt::black);
-    }
-
     painter.end();
     return true;
 }

@@ -154,7 +154,6 @@ set(SRC_FILES
     core/dbmanager.cpp
     core/projectmanager.cpp
     core/projectmode.cpp
-    core/mastersimvalidation.cpp
     core/ptmverifier.cpp
     core/pointmatchengine.cpp
     core/backendverifier.cpp
@@ -495,19 +494,6 @@ target_include_directories(pmg_projectmode_test PRIVATE
 target_link_libraries(pmg_projectmode_test PRIVATE Qt5::Core)
 add_test(NAME projectmode COMMAND pmg_projectmode_test)
 
-# 模拟主站准入与主站点表/RCD 一致性规则测试。
-add_executable(pmg_mastersimvalidation_test
-    test/mastersimvalidationtest.cpp
-    core/mastersimvalidation.cpp
-)
-target_include_directories(pmg_mastersimvalidation_test PRIVATE
-    ${PROJECT_SOURCE_DIR}/core
-)
-target_link_libraries(pmg_mastersimvalidation_test PRIVATE Qt5::Core)
-set_target_properties(pmg_mastersimvalidation_test PROPERTIES
-    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-add_test(NAME mastersimvalidation COMMAND pmg_mastersimvalidation_test)
-
 # 核心业务纯逻辑测试：对点值/品质判定、Reference 匹配、后台告警核对。
 add_executable(pmg_corelogic_test
     test/corelogictest.cpp
@@ -652,7 +638,7 @@ add_test(NAME scdversion COMMAND pmg_scdversion_test)
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
-    pointtype projectmode mastersimvalidation corelogic historyeventparser scdvalidator storeintegration
+    pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )

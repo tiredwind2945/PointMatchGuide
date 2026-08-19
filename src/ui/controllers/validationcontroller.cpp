@@ -1,7 +1,5 @@
 #include "validationcontroller.h"
 #include "core/validationoverview.h"
-#include "core/projectmode.h"
-#include "core/mastersimvalidation.h"
 
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
@@ -40,7 +38,6 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QCheckBox>
-#include <QHash>
 #include <QRadioButton>
 #include <QLabel>
 #include <QDebug>
@@ -514,71 +511,6 @@ void ValidationController::runCoherenceCheck()
         return;
     }
 
-    if (m_window->projectMode() == QLatin1String(ProjectMode::kMasterSim)
-        && (m_window->rcdFile().isEmpty() || !QFile::exists(m_window->rcdFile()))) {
-        m_coherenceValidated = true;
-        updateCoherenceStats();
-        updateOverviewUI();
-        QMessageBox::information(m_window, QStringLiteral("一致性校验"),
-            QStringLiteral("当前未导入 RCD 文件。模拟主站对点只强制要求主站点表，"
-                           "您仍可继续进行动态验收。导入 RCD 后可提前检查 IOA、名称和类型的一致性。"));
-        onCheckCompleted();
-        return;
-    }
-
-    if (m_window->projectMode() == QLatin1String(ProjectMode::kMasterSim)) {
-        // 模拟主站一致性校验不读取 SCD/Reference，直接以主站点表为基准按 IOA 对比 RCD。
-        const auto mappings = DBManager::instance().loadPointMappings(m_window->projectId());
-        QSet<int> confirmedIds;
-        QHash<int, PointMappingRecord> mappingByMasterId;
-        for (const auto &mapping : mappings) {
-            mappingByMasterId.insert(mapping.masterPointId, mapping);
-            if (mapping.manualConfirmed)
-                confirmedIds.insert(mapping.masterPointId);
-        }
-        const auto report = MasterSimValidation::compare(
-            DBManager::instance().loadMasterPoints(m_window->projectId()),
-            DBManager::instance().loadRcdPoints(m_window->projectId()), confirmedIds);
-
-        ui->tbw_dataverify->setRowCount(0);
-        for (const auto &point : report.points) {
-            const int row = ui->tbw_dataverify->rowCount();
-            ui->tbw_dataverify->insertRow(row);
-            const auto mapping = mappingByMasterId.value(point.master.id);
-            auto *noItem = new QTableWidgetItem(QString::number(point.master.masterPointNo));
-            noItem->setData(Qt::UserRole, mapping.id);
-            noItem->setData(Qt::UserRole + 2, point.manuallyConfirmed ? 1 : 0);
-            ui->tbw_dataverify->setItem(row, 0, noItem);
-            ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(point.master.name));
-            auto *typeItem = new QTableWidgetItem(pointTypeName(point.master.pointType));
-            typeItem->setData(Qt::UserRole, point.master.pointType);
-            typeItem->setData(Qt::UserRole + 1, point.hasRcd ? point.rcd.pointType : 0);
-            ui->tbw_dataverify->setItem(row, 2, typeItem);
-            ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(QString::number(point.master.ioa)));
-            ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(
-                point.hasRcd ? (point.rcd.name.isEmpty() ? point.rcd.description : point.rcd.name)
-                             : QString()));
-            ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem(point.rcd.reference));
-            ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(QStringLiteral("不参与")));
-            ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(QString()));
-            auto *status = new QTableWidgetItem(point.conclusion + QStringLiteral("：")
-                                                + point.description);
-            const bool passed = point.severity == MasterSimValidation::Severity::Pass;
-            const bool manual = point.conclusion == QStringLiteral("基本一致");
-            status->setData(Qt::UserRole, passed ? QStringLiteral("pass")
-                                                 : (manual ? QStringLiteral("manual")
-                                                           : QStringLiteral("suspect")));
-            status->setData(Qt::UserRole + 1, point.description);
-            status->setForeground(passed ? Qt::darkGreen : (manual ? QColor(0, 90, 180) : Qt::red));
-            ui->tbw_dataverify->setItem(row, 8, status);
-        }
-        m_coherenceValidated = true;
-        updateCoherenceStats();
-        updateOverviewUI();
-        onCheckCompleted();
-        return;
-    }
-
     // 新一轮开始后先撤销“已完成”标记，完成回调再置回。
     m_coherenceValidated = false;
 
@@ -1014,27 +946,11 @@ void ValidationController::updateOverviewUI()
         }
     }
 
-    // 校验结论：模拟主站模式只以主站点表基础质量作为最低准入门槛。
+    // 校验结论（门槛语义：文件错误或一致性失败 → 不建议进入下一步）
     const int totalErr = scdErr + rcdErr + ptErr + cimeErr;
     const int totalWarn = scdWarn + rcdWarn + ptWarn + cimeWarn;
     QString gate = "— 未校验";
-    if (m_window->projectMode() == QLatin1String(ProjectMode::kMasterSim)) {
-        const bool imported = !m_window->excelFile().isEmpty()
-                              && QFile::exists(m_window->excelFile());
-        const QVector<MasterPointRecord> points = m_window->projectId() > 0
-            ? DBManager::instance().loadMasterPoints(m_window->projectId())
-            : QVector<MasterPointRecord>();
-        const auto admission = MasterSimValidation::evaluateAdmission(imported, imported, points);
-        if (m_validatedCategories.contains(QStringLiteral("PointTable")) || m_coherenceValidated) {
-            if (!admission.allowed || ptErr > 0)
-                gate = QStringLiteral("❌ 不允许开始验收");
-            else if (m_window->rcdFile().isEmpty() || rcdErr > 0 || rcdWarn > 0
-                     || coherence.unmatched > 0)
-                gate = QStringLiteral("⚠ 可以开始验收，存在警告");
-            else
-                gate = QStringLiteral("✅ 可以开始验收");
-        }
-    } else if (!m_validatedCategories.isEmpty() || m_coherenceValidated) {
+    if (!m_validatedCategories.isEmpty() || m_coherenceValidated) {
         if (totalErr > 0 || coherence.unmatched > 0)
             gate = "❌ 存在错误，建议修复后再进行模拟/对点";
         else if (totalWarn > 0)
@@ -1068,23 +984,6 @@ void ValidationController::onFileTypeChanged()
     setCheckState(ui->chk_fv_rcd, m_window->rcdFile());
     setCheckState(ui->chk_fv_cime, m_window->cimeFile());
     setCheckState(ui->chk_fv_pointtable, m_window->excelFile());
-
-    if (m_window->projectMode() == QLatin1String(ProjectMode::kMasterSim)) {
-        // 本模式仅校验必需主站点表及已经导入的可选 RCD。
-        ui->chk_fv_scd->setChecked(false);
-        ui->chk_fv_scd->setEnabled(false);
-        ui->chk_fv_scd->setToolTip(QStringLiteral("可选资料，不参与模拟主站模式验收准入"));
-        ui->chk_fv_cime->setChecked(false);
-        ui->chk_fv_cime->setEnabled(false);
-        ui->chk_fv_cime->setToolTip(QStringLiteral("可选资料，不参与模拟主站模式验收准入"));
-        const bool hasPointTable = !m_window->excelFile().isEmpty()
-                                   && QFile::exists(m_window->excelFile());
-        ui->chk_fv_pointtable->setChecked(hasPointTable);
-        const bool hasRcd = !m_window->rcdFile().isEmpty() && QFile::exists(m_window->rcdFile());
-        ui->btn_verify_coherence->setEnabled(hasRcd);
-        ui->btn_verify_coherence->setToolTip(hasRcd ? QString()
-            : QStringLiteral("当前未导入 RCD；模拟主站验收仍可继续"));
-    }
 }
 
 void ValidationController::runFileValidation()
