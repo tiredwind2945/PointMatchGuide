@@ -5,6 +5,10 @@
 #include <QStringList>
 #include <QMap>
 #include <QDebug>
+#include <QFileInfo>
+
+#include "xlsxdocument.h"
+#include "xlsxcellrange.h"
 
 bool HistoryEventParser::isValidFile(const QString &filePath)
 {
@@ -23,18 +27,21 @@ bool HistoryEventParser::parse(const QString &filePath, QString *errorOut)
         return false;
     }
 
+    if (QFileInfo(filePath).suffix().compare(QStringLiteral("xlsx"), Qt::CaseInsensitive) == 0)
+        return tryParseXlsx(filePath, errorOut);
+
     // UTF-8 优先，失败后尝试 GB18030 / GBK（国内后台导出常见 GBK）
-    if (tryParse(filePath, "UTF-8", errorOut)) return true;
-    if (tryParse(filePath, "GB18030", errorOut)) return true;
-    if (tryParse(filePath, "GBK", errorOut)) return true;
+    if (tryParseText(filePath, "UTF-8", errorOut)) return true;
+    if (tryParseText(filePath, "GB18030", errorOut)) return true;
+    if (tryParseText(filePath, "GBK", errorOut)) return true;
 
     if (errorOut && errorOut->isEmpty())
         *errorOut = "无法识别文件编码或未找到历史事件表头";
     return false;
 }
 
-bool HistoryEventParser::tryParse(const QString &filePath, const QString &encoding,
-                                  QString *errorOut)
+bool HistoryEventParser::tryParseText(const QString &filePath, const QString &encoding,
+                                      QString *errorOut)
 {
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -45,21 +52,85 @@ bool HistoryEventParser::tryParse(const QString &filePath, const QString &encodi
     QTextStream in(&file);
     in.setCodec(encoding.toUtf8().constData());
 
-    // 1. 定位表头行：以"序号"开头且包含"发生时间""告警对象"
-    int headerRow = -1;
-    QStringList headerCols;
-    QStringList lines;
+    QVector<QStringList> rows;
     while (!in.atEnd()) {
-        QString line = in.readLine();
-        lines.append(line);
-        const QString trimmed = line.trimmed();
-        if (headerRow < 0 && trimmed.startsWith("序号")
-            && trimmed.contains("发生时间") && trimmed.contains("告警对象")) {
-            headerRow = lines.size() - 1;
-            headerCols = trimmed.split(',');
-        }
+        rows.append(parseCsvLine(in.readLine()));
     }
     file.close();
+
+    if (!parseRows(rows, errorOut))
+        return false;
+    m_encoding = encoding;
+    return true;
+}
+
+bool HistoryEventParser::tryParseXlsx(const QString &filePath, QString *errorOut)
+{
+    QXlsx::Document workbook(filePath);
+    if (!workbook.load()) {
+        if (errorOut) *errorOut = QStringLiteral("无法打开 XLSX 文件");
+        return false;
+    }
+
+    QVector<QStringList> rows;
+    const QXlsx::CellRange range = workbook.dimension();
+    if (!range.isValid()) {
+        if (errorOut) *errorOut = QStringLiteral("XLSX 工作表为空");
+        return false;
+    }
+    for (int row = range.firstRow(); row <= range.lastRow(); ++row) {
+        QStringList values;
+        for (int column = range.firstColumn(); column <= range.lastColumn(); ++column)
+            values.append(workbook.read(row, column).toString());
+        rows.append(values);
+    }
+
+    if (!parseRows(rows, errorOut))
+        return false;
+    m_encoding = QStringLiteral("XLSX");
+    return true;
+}
+
+QStringList HistoryEventParser::parseCsvLine(const QString &line)
+{
+    QStringList fields;
+    QString field;
+    bool quoted = false;
+    for (int i = 0; i < line.size(); ++i) {
+        const QChar ch = line.at(i);
+        if (ch == QLatin1Char('"')) {
+            if (quoted && i + 1 < line.size() && line.at(i + 1) == QLatin1Char('"')) {
+                field.append(QLatin1Char('"'));
+                ++i;
+            } else {
+                quoted = !quoted;
+            }
+        } else if (ch == QLatin1Char(',') && !quoted) {
+            fields.append(field);
+            field.clear();
+        } else {
+            field.append(ch);
+        }
+    }
+    fields.append(field);
+    return fields;
+}
+
+bool HistoryEventParser::parseRows(const QVector<QStringList> &rows, QString *errorOut)
+{
+    // 定位表头，不依赖元信息行数和列顺序。
+    int headerRow = -1;
+    QStringList headerCols;
+    for (int row = 0; row < rows.size(); ++row) {
+        const QStringList cols = rows.at(row);
+        if (cols.contains(QStringLiteral("序号"))
+            && cols.contains(QStringLiteral("发生时间"))
+            && cols.contains(QStringLiteral("告警对象"))) {
+            headerRow = row;
+            headerCols = cols;
+            break;
+        }
+    }
 
     if (headerRow < 0) {
         if (errorOut) *errorOut = "未找到历史事件表头";
@@ -96,12 +167,10 @@ bool HistoryEventParser::tryParse(const QString &filePath, const QString &encodi
     };
 
     int parsed = 0;
-    for (int r = headerRow + 1; r < lines.size(); ++r) {
-        const QString line = lines[r].trimmed();
-        if (line.isEmpty())
+    for (int r = headerRow + 1; r < rows.size(); ++r) {
+        const QStringList parts = rows.at(r);
+        if (parts.join(QString()).trimmed().isEmpty())
             continue;
-
-        const QStringList parts = line.split(',');
         if (parts.size() < headerCols.size())
             continue;   // 字段缺失的行跳过
 
@@ -128,9 +197,6 @@ bool HistoryEventParser::tryParse(const QString &filePath, const QString &encodi
     }
 
     if (parsed > 0) {
-        m_encoding = encoding;
-        qDebug() << "[HistoryEventParser]" << filePath
-                 << "编码:" << encoding << "共" << parsed << "条";
         return true;
     }
 

@@ -1,37 +1,34 @@
 #include "pointmatchengine.h"
 #include "logging/logcategories.h"
 
-#include "simu104controller.h"
-#include "simu61850controller.h"
+#include "pointmatchtransport.h"
 #include "dbmanager.h"
 #include "ptmverifier.h"
 
-PointMatchEngine::PointMatchEngine(Simu104Controller *simu104,
-                                   Simu61850Controller *simu61850,
+PointMatchEngine::PointMatchEngine(PointMatchTransport *transport,
                                    QObject *parent)
     : QObject(parent)
-    , m_simu104(simu104)
-    , m_simu61850(simu61850)
+    , m_transport(transport)
 {
     m_timeoutTimer.setSingleShot(true);
+    m_intervalTimer.setSingleShot(true);
     connect(&m_timeoutTimer, &QTimer::timeout, this, &PointMatchEngine::onTimeout);
+    connect(&m_intervalTimer, &QTimer::timeout, this, &PointMatchEngine::startNext);
 
-    if (m_simu104) {
-        connect(m_simu104, &Simu104Controller::yxReceived,
+    if (m_transport) {
+        connect(m_transport, &PointMatchTransport::yxReceived,
                 this, &PointMatchEngine::on104YxReceived);
-        connect(m_simu104, &Simu104Controller::ycReceived,
+        connect(m_transport, &PointMatchTransport::ycReceived,
                 this, &PointMatchEngine::on104YcReceived);
-    }
-    if (m_simu61850) {
-        connect(m_simu61850, &Simu61850Controller::mmsWriteReceived,
+        connect(m_transport, &PointMatchTransport::mmsWriteReceived,
                 this, &PointMatchEngine::onMmsWriteReceived);
     }
 }
 
 bool PointMatchEngine::isLinkReady() const
 {
-    return m_simu104 && m_simu104->isClientConnected()
-        && m_simu61850 && m_simu61850->isServerRunning();
+    return m_transport && m_transport->is104Connected()
+        && m_transport->is61850ServerRunning();
 }
 
 // ================= 执行调度 =================
@@ -119,6 +116,7 @@ void PointMatchEngine::stop()
 {
     if (!m_running) return;
     m_timeoutTimer.stop();
+    m_intervalTimer.stop();
     m_running = false;
     m_paused = false;
     qCInfo(logPtm, "对点完成 总=%d 通过=%d 失败=%d", m_total, m_pass, m_fail);
@@ -130,6 +128,7 @@ void PointMatchEngine::pause()
     if (m_running && !m_paused) {
         m_paused = true;
         m_timeoutTimer.stop();
+        m_intervalTimer.stop();
     }
 }
 
@@ -137,6 +136,10 @@ void PointMatchEngine::resume()
 {
     if (!m_paused) return;
     m_paused = false;
+    if (m_running && m_waitingNext) {
+        m_intervalTimer.start(qMax(0, m_cfg.sendIntervalMs));
+        return;
+    }
     // 下行命令（遥控/遥调）继续时不再重发，避免对现场设备重复执行控制命令
     if (m_running && !m_received && !isDownlink()) {
         // 重发一个变化值（YX 交替反向、YC/YT 步进+1），
@@ -147,22 +150,22 @@ void PointMatchEngine::resume()
 
 bool PointMatchEngine::link104Connected() const
 {
-    return m_simu104 && m_simu104->isClientConnected();
+    return m_transport && m_transport->is104Connected();
 }
 
 bool PointMatchEngine::serverRunning() const
 {
-    return m_simu61850 && m_simu61850->isServerRunning();
+    return m_transport && m_transport->is61850ServerRunning();
 }
 
 int PointMatchEngine::serverClientCount() const
 {
-    return m_simu61850 ? m_simu61850->clientCount() : 0;
+    return m_transport ? m_transport->clientCount() : 0;
 }
 
 int PointMatchEngine::serverReportCount() const
 {
-    return m_simu61850 ? m_simu61850->reportCount() : 0;
+    return m_transport ? m_transport->reportCount() : 0;
 }
 
 void PointMatchEngine::startNext()
@@ -174,6 +177,7 @@ void PointMatchEngine::startNext()
         return;
     }
 
+    m_waitingNext = false;
     m_current = m_tasks[m_index];
     m_total = m_tasks.size();
     m_attempt = 0;
@@ -191,17 +195,17 @@ void PointMatchEngine::sendCurrent()
         // 遥信：交替置合/分，保证每次都有变位事件
         const bool on = (m_attempt % 2 == 1);
         m_sentText = on ? "合" : "分";
-        m_simu61850->simulateYX(m_current.scdRef, on);
+        m_transport->simulateYX(m_current.scdRef, on);
     } else if (m_current.pointType == PointType::YC) {
         // 遥测（上行）：发送主站期望的一次值 E，装置按变比反算二次值 E/ratio
         const double primary = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(primary, 'f', 2);
-        m_simu61850->simulateYC(m_current.scdRef, primary / m_current.ratio);
+        m_transport->simulateYC(m_current.scdRef, primary / m_current.ratio);
     } else if (m_current.pointType == PointType::YK) {
         // 遥控（下行）：交替控合/控分，预置→执行
         const bool close = (m_attempt % 2 == 1);
         m_sentText = close ? "控合" : "控分";
-        if (!m_simu104->sendRemoteControl(m_current.masterIoa, close)) {
+        if (!m_transport->sendRemoteControl(m_current.masterIoa, close)) {
             // 104 未连接：直接判失败并记录原因，避免静默等待超时
             finishCurrent("FAIL", m_sentText, QString(), 0.0, "104未连接或命令发送失败");
             return;
@@ -210,7 +214,7 @@ void PointMatchEngine::sendCurrent()
         // 遥调（下行）：预置→执行设定值
         const double v = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(v, 'f', 2);
-        if (!m_simu104->sendSetpoint(m_current.masterIoa, v)) {
+        if (!m_transport->sendSetpoint(m_current.masterIoa, v)) {
             // 104 未连接：直接判失败并记录原因，避免静默等待超时
             finishCurrent("FAIL", m_sentText, QString(), 0.0, "104未连接或命令发送失败");
             return;
@@ -340,7 +344,9 @@ void PointMatchEngine::finishCurrent(const QString &status, const QString &sent,
     emit pointFinished(r);
 
     m_index++;
-    startNext();
+    // 相邻点按工程参数节流，避免远动与后台事件粘连；重试仍立即执行。
+    m_waitingNext = true;
+    m_intervalTimer.start(qMax(0, m_cfg.sendIntervalMs));
 }
 
 void PointMatchEngine::saveResult(const PtmResult &r)

@@ -10,6 +10,7 @@
 #include "networkconfigcontroller.h"
 #include "channelconfigcontroller.h"
 #include "pointmatchengine.h"
+#include "ui/controllers/pointmatchtransportadapter.h"
 #include "pointmatchcontroller.h"
 #include "backendverifycontroller.h"
 #include "reportpagecontroller.h"
@@ -70,6 +71,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include <QProcess>
 #include <QSet>
 #include <QProgressDialog>
+#include <QSignalBlocker>
 #include <QMenu>
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -348,7 +350,8 @@ void MainWindow::initPage4()
     }
 
     // 自动对点执行引擎与控制器（页面4 "自动对点" tab，控件在 .ui 中声明）
-    m_ptmEngine = new PointMatchEngine(m_simu104Ctrl, m_simu61850Ctrl, this);
+    m_ptmTransport = new PointMatchTransportAdapter(m_simu104Ctrl, m_simu61850Ctrl, this);
+    m_ptmEngine = new PointMatchEngine(m_ptmTransport, this);
     m_ptmCtrl = new PointMatchController(ui.get(), this, m_ptmEngine);
     m_ptmCtrl->init();
 
@@ -402,17 +405,27 @@ void MainWindow::applyProjectMode()
     const int idx61850 = ui->tab_simu->indexOf(ui->tab_simu_61850);
     const int idxPtm = ui->tab_simu->indexOf(ui->tab_simu_ptm);
     const int idxBackend = ui->tab_simu->indexOf(ui->tab_simu_backend);
+    const bool station = m_projectMode == QLatin1String(ProjectMode::kStation);
+    // 站内模式以自动对点为主工作台；104/61850 页面仅通过高级调试入口临时显示。
+    const bool show104 = policy.simulator104 && (!station || m_stationAdvancedDebug);
+    const bool show61850 = policy.simulator61850 && (!station || m_stationAdvancedDebug);
     if (idx104 >= 0)
-        ui->tab_simu->setTabVisible(idx104, policy.simulator104);
+        ui->tab_simu->setTabVisible(idx104, show104);
     if (idx61850 >= 0)
-        ui->tab_simu->setTabVisible(idx61850, policy.simulator61850);
+        ui->tab_simu->setTabVisible(idx61850, show61850);
     if (idxPtm >= 0)
         ui->tab_simu->setTabVisible(idxPtm, policy.localPointMatch);
     if (idxBackend >= 0)
         ui->tab_simu->setTabVisible(idxBackend, policy.backendVerification);
+    ui->chk_ptm_advanced->setVisible(station && policy.localPointMatch);
+    // 模式刷新只同步状态，不应再次触发页面切换槽。
+    const QSignalBlocker advancedBlocker(ui->chk_ptm_advanced);
+    ui->chk_ptm_advanced->setChecked(m_stationAdvancedDebug);
     // 若当前页被新模式隐藏，切换到该模式第一个可用的厂站端功能页。
     if (!ui->tab_simu->isTabVisible(ui->tab_simu->currentIndex())) {
-        const int preferred = policy.simulator104 ? idx104 : idx61850;
+        const int preferred = idxPtm >= 0 && ui->tab_simu->isTabVisible(idxPtm)
+            ? idxPtm
+            : (show104 ? idx104 : idx61850);
         if (preferred >= 0)
             ui->tab_simu->setCurrentIndex(preferred);
     }
@@ -421,6 +434,22 @@ void MainWindow::applyProjectMode()
     ui->grb_netconfig_104->setVisible(policy.channel104);
     ui->grb_netconfig_61850->setVisible(policy.channel61850);
     ui->grb_netconfig_backend->setVisible(policy.channelBackend);
+}
+
+void MainWindow::setStationAdvancedDebugVisible(bool visible)
+{
+    if (m_projectMode != QLatin1String(ProjectMode::kStation))
+        return;
+    if (m_stationAdvancedDebug == visible)
+        return;
+    m_stationAdvancedDebug = visible;
+    applyProjectMode();
+    // 展开时直接进入主站模拟页；收起时 applyProjectMode 会回到自动对点页。
+    if (m_stationAdvancedDebug) {
+        const int idx104 = ui->tab_simu->indexOf(ui->tab_simu_104);
+        if (idx104 >= 0)
+            ui->tab_simu->setCurrentIndex(idx104);
+    }
 }
 
 void MainWindow::showMasterSimDialog()
@@ -503,8 +532,9 @@ void MainWindow::closeCurrentProject()
     // 重置窗口标题
     this->setWindowTitle("自动对点向导");
 
-    // 复位对点模式并恢复界面显隐（默认全功能）
+    // 复位为站内模式主工作台；协议调试页保持默认收起。
     m_projectMode = ProjectMode::defaultMode();
+    m_stationAdvancedDebug = false;
     applyProjectMode();
 
     // 重置导入状态标签
@@ -578,6 +608,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 新工程在创建之初已经确定并持久化模式，打开时直接使用该工程属性。
     const QString mode = ProjectMode::normalize(info.value("Info/mode").toString());
+    m_stationAdvancedDebug = false;
     m_projectMode = mode;
 
     // 初始化 project ID
@@ -592,6 +623,11 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 按模式应用界面显隐
     applyProjectMode();
+    if (mode == QLatin1String(ProjectMode::kStation)) {
+        const int idxPtm = ui->tab_simu->indexOf(ui->tab_simu_ptm);
+        if (idxPtm >= 0)
+            ui->tab_simu->setCurrentIndex(idxPtm);
+    }
 
     // 更新厂站名
     if (!stationName.isEmpty()) {

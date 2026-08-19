@@ -1,0 +1,29 @@
+#pragma once
+
+#include "core/pointmatchtransport.h"
+
+class Simu104Controller;
+class Simu61850Controller;
+
+/// 将页面控制器提供的协议能力适配为业务层通信端口。
+class PointMatchTransportAdapter final : public PointMatchTransport
+{
+    Q_OBJECT
+public:
+    PointMatchTransportAdapter(Simu104Controller *simu104,
+                               Simu61850Controller *simu61850,
+                               QObject *parent = nullptr);
+
+    bool is104Connected() const override;
+    bool is61850ServerRunning() const override;
+    int clientCount() const override;
+    int reportCount() const override;
+    bool simulateYX(const QString &reference, bool value) override;
+    bool simulateYC(const QString &reference, double value) override;
+    bool sendRemoteControl(int ioa, bool close) override;
+    bool sendSetpoint(int ioa, double value) override;
+
+private:
+    Simu104Controller *m_simu104 = nullptr;
+    Simu61850Controller *m_simu61850 = nullptr;
+};

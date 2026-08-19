@@ -1,0 +1,37 @@
+#include "pointmatchtransportadapter.h"
+
+#include "simu104controller.h"
+#include "simu61850controller.h"
+
+PointMatchTransportAdapter::PointMatchTransportAdapter(
+    Simu104Controller *simu104, Simu61850Controller *simu61850, QObject *parent)
+    : PointMatchTransport(parent), m_simu104(simu104), m_simu61850(simu61850)
+{
+    if (m_simu104) {
+        connect(m_simu104, &Simu104Controller::yxReceived,
+                this, &PointMatchTransport::yxReceived);
+        connect(m_simu104, &Simu104Controller::ycReceived,
+                this, &PointMatchTransport::ycReceived);
+    }
+    if (m_simu61850) {
+        connect(m_simu61850, &Simu61850Controller::mmsWriteReceived,
+                this, &PointMatchTransport::mmsWriteReceived);
+    }
+}
+
+bool PointMatchTransportAdapter::is104Connected() const
+{ return m_simu104 && m_simu104->isClientConnected(); }
+bool PointMatchTransportAdapter::is61850ServerRunning() const
+{ return m_simu61850 && m_simu61850->isServerRunning(); }
+int PointMatchTransportAdapter::clientCount() const
+{ return m_simu61850 ? m_simu61850->clientCount() : 0; }
+int PointMatchTransportAdapter::reportCount() const
+{ return m_simu61850 ? m_simu61850->reportCount() : 0; }
+bool PointMatchTransportAdapter::simulateYX(const QString &reference, bool value)
+{ return m_simu61850 && m_simu61850->simulateYX(reference, value); }
+bool PointMatchTransportAdapter::simulateYC(const QString &reference, double value)
+{ return m_simu61850 && m_simu61850->simulateYC(reference, value); }
+bool PointMatchTransportAdapter::sendRemoteControl(int ioa, bool close)
+{ return m_simu104 && m_simu104->sendRemoteControl(ioa, close); }
+bool PointMatchTransportAdapter::sendSetpoint(int ioa, double value)
+{ return m_simu104 && m_simu104->sendSetpoint(ioa, value); }

@@ -25,4 +25,5 @@ private:
     QCheckBox      *m_quality = nullptr;       // 品质必须 GOOD
     QSpinBox       *m_timeout = nullptr;       // 单点超时（毫秒）
     QSpinBox       *m_retry = nullptr;         // 失败重试次数
+    QSpinBox       *m_sendInterval = nullptr;  // 相邻点发送间隔（毫秒）
 };

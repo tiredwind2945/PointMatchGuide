@@ -342,6 +342,7 @@ CREATE TABLE IF NOT EXISTS point_match_config
     require_quality_good   INTEGER DEFAULT 1,
     timeout_ms             INTEGER DEFAULT 5000,
     retry_count            INTEGER DEFAULT 1,
+    send_interval_ms       INTEGER DEFAULT 200,
     updated_at             DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

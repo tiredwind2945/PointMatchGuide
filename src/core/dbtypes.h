@@ -249,4 +249,5 @@ struct PointMatchConfig {
     bool   requireQualityGood = true;   // 接收值品质必须 GOOD
     int    timeoutMs = 5000;            // 单点等待超时（毫秒）
     int    retryCount = 1;              // 失败重试次数
+    int    sendIntervalMs = 200;         // 相邻点发送间隔（毫秒）
 };

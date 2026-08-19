@@ -15,6 +15,7 @@ void PointMatchConfigStore::createTables()
         "  require_quality_good INTEGER DEFAULT 1,"
         "  timeout_ms INTEGER DEFAULT 5000,"
         "  retry_count INTEGER DEFAULT 1,"
+        "  send_interval_ms INTEGER DEFAULT 200,"
         "  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP"
         ")"
     );
@@ -25,7 +26,7 @@ PointMatchConfig PointMatchConfigStore::load(int projectId) const
     PointMatchConfig cfg;   // 默认值兜底
     QSqlQuery query(m_db);
     query.prepare("SELECT yc_error_threshold_pct, time_tolerance_sec, require_quality_good,"
-                  " timeout_ms, retry_count FROM point_match_config WHERE project_id=?");
+                  " timeout_ms, retry_count, send_interval_ms FROM point_match_config WHERE project_id=?");
     query.addBindValue(projectId);
     if (query.exec() && query.next()) {
         cfg.ycErrorThresholdPct = query.value(0).toDouble();
@@ -33,6 +34,7 @@ PointMatchConfig PointMatchConfigStore::load(int projectId) const
         cfg.requireQualityGood  = query.value(2).toInt() != 0;
         cfg.timeoutMs           = query.value(3).toInt();
         cfg.retryCount          = query.value(4).toInt();
+        cfg.sendIntervalMs      = query.value(5).toInt();
     }
     return cfg;
 }
@@ -43,14 +45,15 @@ bool PointMatchConfigStore::save(int projectId, const PointMatchConfig &cfg)
     query.prepare(
         "INSERT OR REPLACE INTO point_match_config"
         " (project_id, yc_error_threshold_pct, time_tolerance_sec, require_quality_good,"
-        "  timeout_ms, retry_count, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)");
+        "  timeout_ms, retry_count, send_interval_ms, updated_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)");
     query.addBindValue(projectId);
     query.addBindValue(cfg.ycErrorThresholdPct);
     query.addBindValue(cfg.timeToleranceSec);
     query.addBindValue(cfg.requireQualityGood ? 1 : 0);
     query.addBindValue(cfg.timeoutMs);
     query.addBindValue(cfg.retryCount);
+    query.addBindValue(cfg.sendIntervalMs);
     if (!query.exec()) {
         qWarning() << "Save point_match_config failed:" << query.lastError().text();
         return false;

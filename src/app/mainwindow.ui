@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1289</width>
-    <height>823</height>
+    <width>1280</width>
+    <height>768</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -77,22 +77,22 @@
        </property>
       </widget>
      </item>
-             <item>
-              <widget class="QPushButton" name="btn_log">
-               <property name="text">
-                <string>日志</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QPushButton" name="btn_all_apps">
-               <property name="text">
-                <string>全部应用</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QToolButton" name="btn_login">
+     <item>
+      <widget class="QPushButton" name="btn_log">
+       <property name="text">
+        <string>日志</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="btn_all_apps">
+       <property name="text">
+        <string>全部应用</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QToolButton" name="btn_login">
        <property name="text">
         <string>运维</string>
        </property>
@@ -2385,9 +2385,9 @@
                  </property>
                 </item>
                 <item>
-                <property name="text">
-                 <string>南网扩展（合/分=bit0，S/E=bit7）</string>
-                </property>
+                 <property name="text">
+                  <string>南网扩展（合/分=bit0，S/E=bit7）</string>
+                 </property>
                 </item>
                </widget>
               </item>
@@ -4155,16 +4155,16 @@ QTableWidget { border: none;  background: transparent; }</string>
                   <item>
                    <layout class="QHBoxLayout" name="horizontalLayout_16">
                     <item>
-                      <widget class="QGroupBox" name="grp_simu104_yk">
-                       <property name="sizePolicy">
-                        <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
-                         <horstretch>0</horstretch>
-                         <verstretch>0</verstretch>
-                        </sizepolicy>
-                       </property>
-                       <property name="title">
-                        <string>遥控</string>
-                       </property>
+                     <widget class="QGroupBox" name="grp_simu104_yk">
+                      <property name="sizePolicy">
+                       <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
+                        <horstretch>0</horstretch>
+                        <verstretch>0</verstretch>
+                       </sizepolicy>
+                      </property>
+                      <property name="title">
+                       <string>遥控</string>
+                      </property>
                       <layout class="QVBoxLayout" name="verticalLayout_13">
                        <property name="leftMargin">
                         <number>6</number>
@@ -4181,87 +4181,87 @@ QTableWidget { border: none;  background: transparent; }</string>
                        <item>
                         <layout class="QHBoxLayout" name="horizontalLayout_18">
                          <item>
-                           <widget class="QLabel" name="lbl_simu104_yk_ioa_label">
-                            <property name="minimumSize">
-                             <size>
-                              <width>80</width>
-                              <height>0</height>
-                             </size>
-                            </property>
-                            <property name="text">
-                             <string>遥控 IOA：</string>
-                            </property>
+                          <widget class="QLabel" name="lbl_simu104_yk_ioa_label">
+                           <property name="minimumSize">
+                            <size>
+                             <width>80</width>
+                             <height>0</height>
+                            </size>
+                           </property>
+                           <property name="text">
+                            <string>遥控 IOA：</string>
+                           </property>
                            <property name="alignment">
                             <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                            </property>
                           </widget>
                          </item>
-                          <item>
-                           <widget class="QComboBox" name="cmb_simu104_yk_ioa">
-                            <property name="sizePolicy">
-                             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                              <horstretch>0</horstretch>
-                              <verstretch>0</verstretch>
-                             </sizepolicy>
-                            </property>
-                            <property name="minimumSize">
-                             <size>
-                              <width>240</width>
-                              <height>0</height>
-                             </size>
-                            </property>
-                            <property name="maximumSize">
-                             <size>
-                              <width>380</width>
-                              <height>16777215</height>
-                             </size>
-                            </property>
-                            <property name="editable">
-                             <bool>true</bool>
-                            </property>
-                            <property name="placeholderText">
-                             <string>选择遥控点</string>
-                            </property>
-                           </widget>
-                          </item>
-                          <item>
-                           <widget class="QCheckBox" name="chk_simu104_yk_offset">
-                            <property name="text">
-                             <string>+0x6000（南瑞遥控段）</string>
-                            </property>
-                            <property name="toolTip">
-                             <string>勾选后，遥控 IOA 自动加 0x6000（24576），适用于遥控段从 0x6001 起（如南瑞）的装置；不勾则按输入值原样发送。</string>
-                            </property>
-                           </widget>
-                          </item>
-                          <item>
-                           <spacer name="horizontalSpacer_29">
-                            <property name="orientation">
-                             <enum>Qt::Horizontal</enum>
-                            </property>
-                            <property name="sizeHint" stdset="0">
-                             <size>
-                              <width>40</width>
-                              <height>20</height>
-                             </size>
-                            </property>
-                           </spacer>
-                          </item>
-                         </layout>
-                        </item>
-                        <item>
-                         <layout class="QHBoxLayout" name="horizontalLayout_20">
                          <item>
-                           <widget class="QLabel" name="lbl_simu104_yk_op_label">
-                            <property name="minimumSize">
-                             <size>
-                              <width>80</width>
-                              <height>0</height>
-                             </size>
-                            </property>
-                            <property name="text">
-                             <string>遥控操作：</string>
-                            </property>
+                          <widget class="QComboBox" name="cmb_simu104_yk_ioa">
+                           <property name="sizePolicy">
+                            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                             <horstretch>0</horstretch>
+                             <verstretch>0</verstretch>
+                            </sizepolicy>
+                           </property>
+                           <property name="minimumSize">
+                            <size>
+                             <width>240</width>
+                             <height>0</height>
+                            </size>
+                           </property>
+                           <property name="maximumSize">
+                            <size>
+                             <width>380</width>
+                             <height>16777215</height>
+                            </size>
+                           </property>
+                           <property name="editable">
+                            <bool>true</bool>
+                           </property>
+                           <property name="placeholderText">
+                            <string>选择遥控点</string>
+                           </property>
+                          </widget>
+                         </item>
+                         <item>
+                          <widget class="QCheckBox" name="chk_simu104_yk_offset">
+                           <property name="toolTip">
+                            <string>勾选后，遥控 IOA 自动加 0x6000（24576），适用于遥控段从 0x6001 起（如南瑞）的装置；不勾则按输入值原样发送。</string>
+                           </property>
+                           <property name="text">
+                            <string>+0x6000</string>
+                           </property>
+                          </widget>
+                         </item>
+                         <item>
+                          <spacer name="horizontalSpacer_29">
+                           <property name="orientation">
+                            <enum>Qt::Horizontal</enum>
+                           </property>
+                           <property name="sizeHint" stdset="0">
+                            <size>
+                             <width>40</width>
+                             <height>20</height>
+                            </size>
+                           </property>
+                          </spacer>
+                         </item>
+                        </layout>
+                       </item>
+                       <item>
+                        <layout class="QHBoxLayout" name="horizontalLayout_20">
+                         <item>
+                          <widget class="QLabel" name="lbl_simu104_yk_op_label">
+                           <property name="minimumSize">
+                            <size>
+                             <width>80</width>
+                             <height>0</height>
+                            </size>
+                           </property>
+                           <property name="text">
+                            <string>遥控操作：</string>
+                           </property>
                            <property name="alignment">
                             <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                            </property>
@@ -4389,9 +4389,9 @@ QTableWidget { border: none;  background: transparent; }</string>
                              <height>28</height>
                             </size>
                            </property>
-                          <property name="text">
-                           <string>执行</string>
-                          </property>
+                           <property name="text">
+                            <string>执行</string>
+                           </property>
                           </widget>
                          </item>
                          <item>
@@ -4425,16 +4425,16 @@ QTableWidget { border: none;  background: transparent; }</string>
                      </widget>
                     </item>
                     <item>
-                      <widget class="QGroupBox" name="grp_simu104_yt">
-                       <property name="sizePolicy">
-                        <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
-                         <horstretch>0</horstretch>
-                         <verstretch>0</verstretch>
-                        </sizepolicy>
-                       </property>
-                       <property name="title">
-                        <string>遥调</string>
-                       </property>
+                     <widget class="QGroupBox" name="grp_simu104_yt">
+                      <property name="sizePolicy">
+                       <sizepolicy hsizetype="Preferred" vsizetype="Minimum">
+                        <horstretch>0</horstretch>
+                        <verstretch>0</verstretch>
+                       </sizepolicy>
+                      </property>
+                      <property name="title">
+                       <string>遥调</string>
+                      </property>
                       <layout class="QVBoxLayout" name="verticalLayout_8">
                        <property name="leftMargin">
                         <number>6</number>
@@ -4451,95 +4451,95 @@ QTableWidget { border: none;  background: transparent; }</string>
                        <item>
                         <layout class="QHBoxLayout" name="horizontalLayout_25">
                          <item>
-                           <widget class="QLabel" name="lbl_simu104_yt_ioa_label">
-                            <property name="minimumSize">
-                             <size>
-                              <width>80</width>
-                              <height>0</height>
-                             </size>
-                            </property>
-                            <property name="text">
-                             <string>遥调 IOA：</string>
-                            </property>
+                          <widget class="QLabel" name="lbl_simu104_yt_ioa_label">
+                           <property name="minimumSize">
+                            <size>
+                             <width>80</width>
+                             <height>0</height>
+                            </size>
+                           </property>
+                           <property name="text">
+                            <string>遥调 IOA：</string>
+                           </property>
                            <property name="alignment">
                             <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                            </property>
                           </widget>
                          </item>
-                          <item>
-                           <widget class="QComboBox" name="cmb_simu104_yt_ioa">
-                            <property name="sizePolicy">
-                             <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                              <horstretch>0</horstretch>
-                              <verstretch>0</verstretch>
-                             </sizepolicy>
-                            </property>
-                            <property name="minimumSize">
-                             <size>
-                              <width>240</width>
-                              <height>0</height>
-                             </size>
-                            </property>
-                            <property name="maximumSize">
-                             <size>
-                              <width>380</width>
-                              <height>16777215</height>
-                             </size>
-                            </property>
-                            <property name="editable">
-                             <bool>true</bool>
-                            </property>
-                            <property name="placeholderText">
-                             <string>选择遥调点</string>
-                            </property>
-                           </widget>
-                          </item>
-                          <item>
-                           <widget class="QCheckBox" name="chk_simu104_yt_offset">
-                            <property name="text">
-                             <string>+0x6000（南瑞遥调段）</string>
-                            </property>
-                            <property name="toolTip">
-                             <string>勾选后，遥调 IOA 自动加 0x6000（24576），适用于遥调段从 0x6001 起（如南瑞）的装置；不勾则按输入值原样发送。</string>
-                            </property>
-                           </widget>
-                          </item>
-                          <item>
-                           <spacer name="horizontalSpacer_30">
-                            <property name="orientation">
-                             <enum>Qt::Horizontal</enum>
-                            </property>
-                            <property name="sizeHint" stdset="0">
-                             <size>
-                              <width>40</width>
-                              <height>20</height>
-                             </size>
-                            </property>
-                           </spacer>
-                          </item>
-                         </layout>
-                        </item>
                          <item>
-                         <layout class="QHBoxLayout" name="horizontalLayout_29">
-                          <item>
-                           <widget class="QLabel" name="lbl_simu104_yt_value_label">
-                            <property name="minimumSize">
-                             <size>
-                              <width>80</width>
-                              <height>0</height>
-                             </size>
-                            </property>
-                            <property name="text">
-                             <string>目标值：</string>
-                            </property>
-                            <property name="alignment">
-                             <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
-                            </property>
-                           </widget>
-                          </item>
-                          <item>
-                           <widget class="QDoubleSpinBox" name="spb_simu104_control_val">
-                            <property name="sizePolicy">
+                          <widget class="QComboBox" name="cmb_simu104_yt_ioa">
+                           <property name="sizePolicy">
+                            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                             <horstretch>0</horstretch>
+                             <verstretch>0</verstretch>
+                            </sizepolicy>
+                           </property>
+                           <property name="minimumSize">
+                            <size>
+                             <width>240</width>
+                             <height>0</height>
+                            </size>
+                           </property>
+                           <property name="maximumSize">
+                            <size>
+                             <width>380</width>
+                             <height>16777215</height>
+                            </size>
+                           </property>
+                           <property name="editable">
+                            <bool>true</bool>
+                           </property>
+                           <property name="placeholderText">
+                            <string>选择遥调点</string>
+                           </property>
+                          </widget>
+                         </item>
+                         <item>
+                          <widget class="QCheckBox" name="chk_simu104_yt_offset">
+                           <property name="toolTip">
+                            <string>勾选后，遥调 IOA 自动加 0x6000（24576），适用于遥调段从 0x6001 起（如南瑞）的装置；不勾则按输入值原样发送。</string>
+                           </property>
+                           <property name="text">
+                            <string>+0x6000</string>
+                           </property>
+                          </widget>
+                         </item>
+                         <item>
+                          <spacer name="horizontalSpacer_30">
+                           <property name="orientation">
+                            <enum>Qt::Horizontal</enum>
+                           </property>
+                           <property name="sizeHint" stdset="0">
+                            <size>
+                             <width>40</width>
+                             <height>20</height>
+                            </size>
+                           </property>
+                          </spacer>
+                         </item>
+                        </layout>
+                       </item>
+                       <item>
+                        <layout class="QHBoxLayout" name="horizontalLayout_29">
+                         <item>
+                          <widget class="QLabel" name="lbl_simu104_yt_value_label">
+                           <property name="minimumSize">
+                            <size>
+                             <width>80</width>
+                             <height>0</height>
+                            </size>
+                           </property>
+                           <property name="text">
+                            <string>目标值：</string>
+                           </property>
+                           <property name="alignment">
+                            <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+                           </property>
+                          </widget>
+                         </item>
+                         <item>
+                          <widget class="QDoubleSpinBox" name="spb_simu104_control_val">
+                           <property name="sizePolicy">
                             <sizepolicy hsizetype="Minimum" vsizetype="Minimum">
                              <horstretch>0</horstretch>
                              <verstretch>0</verstretch>
@@ -4643,9 +4643,9 @@ QTableWidget { border: none;  background: transparent; }</string>
                              <height>28</height>
                             </size>
                            </property>
-                          <property name="text">
-                           <string>执行</string>
-                          </property>
+                           <property name="text">
+                            <string>执行</string>
+                           </property>
                           </widget>
                          </item>
                          <item>
@@ -4689,45 +4689,61 @@ QTableWidget { border: none;  background: transparent; }</string>
               <layout class="QVBoxLayout" name="vl_simu104_events">
                <item>
                 <widget class="QTabWidget" name="tab_simu104_logs">
-                 <property name="currentIndex"><number>0</number></property>
+                 <property name="currentIndex">
+                  <number>0</number>
+                 </property>
                  <widget class="QWidget" name="tab_simu104_events_page">
-                  <attribute name="title"><string>通信事件</string></attribute>
+                  <attribute name="title">
+                   <string>通信事件</string>
+                  </attribute>
                   <layout class="QVBoxLayout" name="vl_simu104_events_inner">
-                  <property name="leftMargin">
-                   <number>6</number>
-                  </property>
-                  <property name="topMargin">
-                   <number>6</number>
-                  </property>
-                  <property name="rightMargin">
-                   <number>6</number>
-                  </property>
-                  <property name="bottomMargin">
-                   <number>6</number>
-                  </property>
-                  <item>
-                   <widget class="QListWidget" name="lw_simu104_events">
-                    <property name="sizePolicy">
-                     <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
-                      <horstretch>0</horstretch>
-                      <verstretch>0</verstretch>
-                     </sizepolicy>
-                    </property>
-                    <property name="alternatingRowColors">
-                     <bool>true</bool>
-                    </property>
-                   </widget>
-                  </item>
+                   <property name="leftMargin">
+                    <number>6</number>
+                   </property>
+                   <property name="topMargin">
+                    <number>6</number>
+                   </property>
+                   <property name="rightMargin">
+                    <number>6</number>
+                   </property>
+                   <property name="bottomMargin">
+                    <number>6</number>
+                   </property>
+                   <item>
+                    <widget class="QListWidget" name="lw_simu104_events">
+                     <property name="sizePolicy">
+                      <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
+                       <horstretch>0</horstretch>
+                       <verstretch>0</verstretch>
+                      </sizepolicy>
+                     </property>
+                     <property name="alternatingRowColors">
+                      <bool>true</bool>
+                     </property>
+                    </widget>
+                   </item>
                   </layout>
                  </widget>
                  <widget class="QWidget" name="tab_simu104_frames_page">
-                  <attribute name="title"><string>报文日志</string></attribute>
+                  <attribute name="title">
+                   <string>报文日志</string>
+                  </attribute>
                   <layout class="QVBoxLayout" name="vl_simu104_frames">
-                   <property name="leftMargin"><number>6</number></property>
-                   <property name="topMargin"><number>6</number></property>
-                   <property name="rightMargin"><number>6</number></property>
-                   <property name="bottomMargin"><number>6</number></property>
-                   <item><widget class="QListWidget" name="lw_simu104_frames"/></item>
+                   <property name="leftMargin">
+                    <number>6</number>
+                   </property>
+                   <property name="topMargin">
+                    <number>6</number>
+                   </property>
+                   <property name="rightMargin">
+                    <number>6</number>
+                   </property>
+                   <property name="bottomMargin">
+                    <number>6</number>
+                   </property>
+                   <item>
+                    <widget class="QListWidget" name="lw_simu104_frames"/>
+                   </item>
                   </layout>
                  </widget>
                 </widget>
@@ -5332,21 +5348,31 @@ QTableWidget { border: none;  background: transparent; }</string>
               <layout class="QVBoxLayout" name="vl_61850_events">
                <item>
                 <widget class="QTabWidget" name="tab_61850_logs">
-                 <property name="currentIndex"><number>0</number></property>
+                 <property name="currentIndex">
+                  <number>0</number>
+                 </property>
                  <widget class="QWidget" name="tab_61850_events_page">
-                  <attribute name="title"><string>通信事件</string></attribute>
+                  <attribute name="title">
+                   <string>通信事件</string>
+                  </attribute>
                   <layout class="QVBoxLayout" name="vl_61850_events_inner">
                    <item>
                     <widget class="QListWidget" name="lw_61850_events">
-                     <property name="alternatingRowColors"><bool>true</bool></property>
+                     <property name="alternatingRowColors">
+                      <bool>true</bool>
+                     </property>
                     </widget>
                    </item>
                   </layout>
                  </widget>
                  <widget class="QWidget" name="tab_61850_frames_page">
-                  <attribute name="title"><string>报文日志</string></attribute>
+                  <attribute name="title">
+                   <string>报文日志</string>
+                  </attribute>
                   <layout class="QVBoxLayout" name="vl_61850_frames">
-                   <item><widget class="QListWidget" name="lw_61850_frames"/></item>
+                   <item>
+                    <widget class="QListWidget" name="lw_61850_frames"/>
+                   </item>
                   </layout>
                  </widget>
                 </widget>
@@ -5416,6 +5442,30 @@ QTableWidget { border: none;  background: transparent; }</string>
                 </size>
                </property>
               </spacer>
+             </item>
+             <item>
+              <widget class="QCheckBox" name="chk_ptm_advanced">
+               <property name="toolTip">
+                <string>显示主站模拟和61850装置模拟调试页面</string>
+               </property>
+               <property name="text">
+                <string>显示高级调试页面</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_ptm_export">
+               <property name="text">
+                <string>导出结果</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_ptm_config">
+               <property name="text">
+                <string>对点参数</string>
+               </property>
+              </widget>
              </item>
             </layout>
            </item>
@@ -5495,20 +5545,6 @@ QTableWidget { border: none;  background: transparent; }</string>
               <widget class="QPushButton" name="btn_ptm_stop">
                <property name="text">
                 <string>停止</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QPushButton" name="btn_ptm_config">
-               <property name="text">
-                <string>对点参数</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QPushButton" name="btn_ptm_export">
-               <property name="text">
-                <string>导出结果</string>
                </property>
               </widget>
              </item>
@@ -5938,10 +5974,10 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_backend"/>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="bgrp_simu104_control"/>
-  <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="rdogroup_104"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="rdogroup_backend"/>
  </buttongroups>
 </ui>

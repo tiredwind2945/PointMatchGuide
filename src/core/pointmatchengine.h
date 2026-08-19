@@ -7,8 +7,7 @@
 #include "ptmtypes.h"
 #include "dbtypes.h"
 
-class Simu104Controller;
-class Simu61850Controller;
+class PointMatchTransport;
 
 /// 自动对点执行引擎（业务层，不依赖 UI）
 ///
@@ -19,8 +18,7 @@ class PointMatchEngine : public QObject
 {
     Q_OBJECT
 public:
-    explicit PointMatchEngine(Simu104Controller *simu104,
-                              Simu61850Controller *simu61850,
+    explicit PointMatchEngine(PointMatchTransport *transport,
                               QObject *parent = nullptr);
 
     bool isRunning() const { return m_running; }
@@ -79,8 +77,7 @@ private:
             || m_current.pointType == PointType::YT;
     }
 
-    Simu104Controller *m_simu104 = nullptr;
-    Simu61850Controller *m_simu61850 = nullptr;
+    PointMatchTransport *m_transport = nullptr;
 
     QVector<PtmTask> m_tasks;
     int m_index = 0;
@@ -93,8 +90,10 @@ private:
     QString m_sentText;
     QDateTime m_sentAt;
     bool m_paused = false;
+    bool m_waitingNext = false;     // 已完成当前点，正在等待发送间隔
     double m_testValue = 50.0;
     QTimer m_timeoutTimer;
+    QTimer m_intervalTimer;
 
     // 对点参数
     PointMatchConfig m_cfg;

@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include "xlsxdocument.h"
 
 #include <cstdio>
 
@@ -68,6 +69,35 @@ int main(int argc, char *argv[])
         CHECK(parser.events()[1].time.isValid(), "兼容无毫秒时标");
     }
     CHECK(HistoryEventParser::isValidFile(validPath), "有效性快捷检查复用解析规则");
+
+    const QString quotedPath = directory.filePath(QStringLiteral("quoted.csv"));
+    const QString quotedContent = QStringLiteral(
+        "序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n"
+        "1,变位,2026-08-18 10:01:02,测试站,1号间隔,测控1,\"断路器,一号\",\"SOE \"\"合\"\"\"\n");
+    CHECK(writeUtf8(quotedPath, quotedContent), "写入含引号和逗号的 CSV");
+    error.clear();
+    CHECK(parser.parse(quotedPath, &error), "规范 CSV 引号字段解析成功");
+    CHECK(parser.events().size() == 1
+              && parser.events().first().object == QStringLiteral("断路器,一号")
+              && parser.events().first().action == QStringLiteral("SOE \"合\""),
+          "CSV 字段内逗号和双引号保持完整");
+
+    const QString xlsxPath = directory.filePath(QStringLiteral("history.xlsx"));
+    QXlsx::Document workbook;
+    const QStringList headers = {"序号", "等级", "发生时间", "厂站", "间隔", "装置", "告警对象", "告警动作"};
+    for (int column = 0; column < headers.size(); ++column)
+        workbook.write(1, column + 1, headers.at(column));
+    const QStringList xlsxRow = {"1", "变位", "2026-08-18 10:01:02.003", "测试站",
+                                 "1号间隔", "测控1", "断路器1", "SOE 合"};
+    for (int column = 0; column < xlsxRow.size(); ++column)
+        workbook.write(2, column + 1, xlsxRow.at(column));
+    CHECK(workbook.saveAs(xlsxPath), "写入 XLSX 测试文件");
+    error.clear();
+    CHECK(parser.parse(xlsxPath, &error), "XLSX 历史事件解析成功");
+    CHECK(parser.encoding() == QStringLiteral("XLSX"), "XLSX 来源类型标识正确");
+    CHECK(parser.events().size() == 1
+              && parser.events().first().object == QStringLiteral("断路器1"),
+          "XLSX 表头和事件字段解析正确");
 
     const QString invalidPath = directory.filePath(QStringLiteral("invalid.csv"));
     CHECK(writeUtf8(invalidPath, QStringLiteral("a,b,c\n1,2,3\n")), "写入无效测试文件");

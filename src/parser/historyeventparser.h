@@ -17,7 +17,7 @@ struct HistoryEvent
     QString action;        // 告警动作（如 "SOE 合"）
 };
 
-/// 监控后台历史事件（CSV）解析器
+/// 监控后台历史事件（CSV/TXT/XLSX）解析器
 ///
 /// 兼容 testfile/historyevent.csv 格式：UTF-8/GB18030/GBK 自动识别；
 /// 跳过文件头元信息（保存时间/检索条件/分隔线），按表头列名定位
@@ -40,8 +40,10 @@ public:
     QString encoding() const { return m_encoding; }
 
 private:
-    /// 按指定编码尝试解析；parsedCount>0 视为成功
-    bool tryParse(const QString &filePath, const QString &encoding, QString *errorOut);
+    bool tryParseText(const QString &filePath, const QString &encoding, QString *errorOut);
+    bool tryParseXlsx(const QString &filePath, QString *errorOut);
+    bool parseRows(const QVector<QStringList> &rows, QString *errorOut);
+    static QStringList parseCsvLine(const QString &line);
 
     QVector<HistoryEvent> m_events;
     QString m_encoding;

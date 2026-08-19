@@ -15,6 +15,7 @@ class ValidationController;
 class NetworkConfigController;
 class ChannelConfigController;
 class PointMatchEngine;
+class PointMatchTransportAdapter;
 class PointMatchController;
 class BackendVerifyController;
 class ReportPageController;
@@ -51,6 +52,8 @@ public:
 
     /// 当前对点模式标识（ProjectMode::kStation / kMasterSim / kFormal）
     QString projectMode() const { return m_projectMode; }
+    /// 站内远动校核模式下显示或收起底层协议调试页。
+    void setStationAdvancedDebugVisible(bool visible);
     /// 主站模拟独立工作台已经打开时，启动流程不应再次显示五步向导主界面。
     bool isMasterSimWorkspaceActive() const;
 
@@ -101,6 +104,7 @@ private:
     QString m_currentProjectDir;
     int m_currentProjectId = 0;
     QString m_projectMode;   ///< 当前工程对点模式（ProjectMode 常量）
+    bool m_stationAdvancedDebug = false; ///< 站内模式是否临时显示协议调试页
 
     // ---- 导入的文件路径 ----
     QString m_selected_SCDFile;
@@ -124,6 +128,7 @@ private:
     std::unique_ptr<ChannelConfigController> m_channelCtrl;
     // 以下控制器均以 MainWindow 为 QObject 父对象，生命周期由 Qt 父子机制托管
     PointMatchEngine *m_ptmEngine = nullptr;
+    PointMatchTransportAdapter *m_ptmTransport = nullptr;
     PointMatchController *m_ptmCtrl = nullptr;
     BackendVerifyController *m_backendCtrl = nullptr;
     ReportPageController *m_reportCtrl = nullptr;

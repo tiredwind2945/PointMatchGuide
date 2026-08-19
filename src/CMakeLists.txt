@@ -147,6 +147,7 @@ set(SRC_FILES
     ui/controllers/simu104controller.cpp
     ui/controllers/simu61850controller.cpp
     ui/controllers/pointmatchcontroller.cpp
+    ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/backendverifycontroller.cpp
     ui/controllers/reportpagecontroller.cpp
     core/powerdictmanager.cpp
@@ -155,6 +156,7 @@ set(SRC_FILES
     core/projectmanager.cpp
     core/projectmode.cpp
     core/ptmverifier.cpp
+    core/pointmatchtransport.h
     core/pointmatchengine.cpp
     core/backendverifier.cpp
     core/reportbuilder.cpp
@@ -521,9 +523,52 @@ target_include_directories(pmg_historyeventparser_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/parser
 )
-target_link_libraries(pmg_historyeventparser_test PRIVATE Qt5::Core)
+target_link_libraries(pmg_historyeventparser_test PRIVATE Qt5::Core QXlsx::QXlsx)
 set_target_properties(pmg_historyeventparser_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME historyeventparser COMMAND pmg_historyeventparser_test)
+
+# 自动对点参数存储测试：覆盖默认 200 ms 发送间隔及自定义值持久化。
+add_executable(pmg_pointmatchconfigstore_test
+    test/pointmatchconfigstoretest.cpp
+    store/pointmatchconfigstore.cpp
+)
+target_include_directories(pmg_pointmatchconfigstore_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/store
+)
+target_link_libraries(pmg_pointmatchconfigstore_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_pointmatchconfigstore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME pointmatchconfigstore COMMAND pmg_pointmatchconfigstore_test)
+
+# 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
+add_library(pmg_pointmatch_layer_compile_test OBJECT
+    core/pointmatchengine.cpp
+    core/pointmatchtransport.h
+    ui/controllers/pointmatchtransportadapter.cpp
+    ui/controllers/pointmatchtransportadapter.h
+    ui/controllers/pointmatchcontroller.cpp
+    app/mainwindow.ui
+)
+target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/app
+    ${PROJECT_SOURCE_DIR}/ui/controllers
+    ${PROJECT_SOURCE_DIR}/models
+    ${PROJECT_SOURCE_DIR}/parser
+    ${PROJECT_SOURCE_DIR}/ui
+    ${PROJECT_SOURCE_DIR}/ui/dialogs
+    ${PROJECT_SOURCE_DIR}/custom_widgets
+    ${PROJECT_SOURCE_DIR}/../3rdparty/61850/inc
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
+)
+target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
+    Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network iec61850srv lib60870)
 
 # RCD 解析回归：覆盖遥控、遥调、空区段及未知区段。
 add_executable(pmg_rcdparser_test

@@ -37,6 +37,11 @@ PointMatchConfigDialog::PointMatchConfigDialog(QWidget *parent)
     m_retry = new QSpinBox(this);
     m_retry->setRange(0, 10);
 
+    m_sendInterval = new QSpinBox(this);
+    m_sendInterval->setRange(0, 60000);
+    m_sendInterval->setSingleStep(50);
+    m_sendInterval->setSuffix(" ms");
+
     // 未配置时使用默认值（与 PointMatchConfig 一致）
     if (DBManager::instance().isProjectOpen()) {
         const PointMatchConfig cfg = DBManager::instance().loadPointMatchConfig(
@@ -46,12 +51,14 @@ PointMatchConfigDialog::PointMatchConfigDialog(QWidget *parent)
         m_quality->setChecked(cfg.requireQualityGood);
         m_timeout->setValue(cfg.timeoutMs);
         m_retry->setValue(cfg.retryCount);
+        m_sendInterval->setValue(cfg.sendIntervalMs);
     } else {
         m_ycThreshold->setValue(0.5);
         m_timeTol->setValue(2);
         m_quality->setChecked(true);
         m_timeout->setValue(5000);
         m_retry->setValue(1);
+        m_sendInterval->setValue(200);
     }
 
     auto *form = new QFormLayout;
@@ -60,6 +67,7 @@ PointMatchConfigDialog::PointMatchConfigDialog(QWidget *parent)
     form->addRow("品质要求:", m_quality);
     form->addRow("单点超时:", m_timeout);
     form->addRow("失败重试次数:", m_retry);
+    form->addRow("相邻点发送间隔:", m_sendInterval);
 
     auto *btnBox = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -84,6 +92,7 @@ void PointMatchConfigDialog::onSave()
     cfg.requireQualityGood  = m_quality->isChecked();
     cfg.timeoutMs           = m_timeout->value();
     cfg.retryCount          = m_retry->value();
+    cfg.sendIntervalMs      = m_sendInterval->value();
 
     if (!DBManager::instance().savePointMatchConfig(
             DBManager::instance().currentProjectId(), cfg)) {

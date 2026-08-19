@@ -9,6 +9,7 @@
 #include "ui/simuuihelper.h"
 
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QPushButton>
 #include <QProgressBar>
@@ -54,6 +55,8 @@ void PointMatchController::init()
     connect(ui->btn_ptm_pause, &QPushButton::clicked, this, &PointMatchController::onPause);
     connect(ui->btn_ptm_config, &QPushButton::clicked, this, &PointMatchController::onConfig);
     connect(ui->btn_ptm_export, &QPushButton::clicked, this, &PointMatchController::onExport);
+    connect(ui->chk_ptm_advanced, &QCheckBox::toggled,
+            m_window, &MainWindow::setStationAdvancedDebugVisible);
     connect(ui->tbw_ptm_result, &QTableWidget::cellDoubleClicked,
             this, &PointMatchController::onTableDoubleClicked);
     connect(m_engine, &PointMatchEngine::pointStarted,
