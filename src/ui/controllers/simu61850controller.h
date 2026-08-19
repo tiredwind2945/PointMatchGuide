@@ -49,6 +49,10 @@ public:
     /// 按 reference 模拟遥测值（供自动对点引擎发送；找不到点返回 false）
     bool simulateYC(const QString &ref, double value);
 
+    /// 由通道建立页触发服务启动/由顶栏触发服务停止。
+    void startServer();
+    void stopServer();
+
     /// 用 SCD 提取的 DOI 描述刷新点表名称列（仅初次加载 SCD 后调用）
     void applyP6DescsToModel();
 

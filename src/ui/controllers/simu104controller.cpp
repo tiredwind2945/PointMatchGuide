@@ -309,6 +309,16 @@ void Simu104Controller::onDisconnect()
         m_client->disconnect();
 }
 
+void Simu104Controller::connectChannel()
+{
+    onConnect();
+}
+
+void Simu104Controller::disconnectChannel()
+{
+    onDisconnect();
+}
+
 void Simu104Controller::onReconnect()
 {
     if (m_client)
@@ -818,6 +828,8 @@ void Simu104Controller::onClientEvent(const QString &event)
 
 void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
 {
+    // 页面3与页面4共享同一条真实 104 链路状态。
+    emit clientStateChanged(state);
     if (!ui->lbl_simu104_connstatus) return;
 
     switch (state) {

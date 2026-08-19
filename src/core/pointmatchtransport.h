@@ -17,7 +17,6 @@ public:
     virtual bool is104Connected() const = 0;
     virtual bool is61850ServerRunning() const = 0;
     virtual int clientCount() const = 0;
-    virtual int reportCount() const = 0;
     virtual bool simulateYX(const QString &reference, bool value) = 0;
     virtual bool simulateYC(const QString &reference, double value) = 0;
     virtual bool sendRemoteControl(int ioa, bool close) = 0;

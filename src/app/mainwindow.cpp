@@ -30,7 +30,6 @@
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "xlsxparser.h"
 #include "scdworker.h"
-#include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
 #include "projectmode.h"
 #include "simu104senddialog.h"
@@ -146,7 +145,6 @@ void MainWindow::initUI()
     this->initPage5();
 
     // signal-slot
-    connect(ui->btn_manager, &QPushButton::clicked, this, &MainWindow::slot_openProjectManager);
     // 主页“全部应用”入口：打开类安卓应用列表
     connect(ui->btn_all_apps, &QPushButton::clicked, this, [this]() {
         AppLauncherDialog dlg(this);
@@ -159,6 +157,15 @@ void MainWindow::initUI()
         m_logWindow->show();
         m_logWindow->raise();
         m_logWindow->activateWindow();
+    });
+    connect(ui->btn_disconnect_all, &QPushButton::clicked, this, [this]() {
+        // 先停止执行，避免断链后当前点继续等待至超时。
+        if (m_ptmEngine && m_ptmEngine->isRunning())
+            m_ptmEngine->stop();
+        if (m_simu104Ctrl)
+            m_simu104Ctrl->disconnectChannel();
+        if (m_simu61850Ctrl)
+            m_simu61850Ctrl->stopServer();
     });
 
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
@@ -218,9 +225,27 @@ void MainWindow::initPage3()
     });
 
     // ---- 104 / 61850 / 后台 保存并应用网络 ----
+    connect(m_simu104Ctrl, &Simu104Controller::clientStateChanged,
+            this, [this](Iec104Client::ConnState state) {
+        switch (state) {
+        case Iec104Client::Connected:
+            m_netConfigCtrl->updateChannelConnStatus(0, "已连接");
+            break;
+        case Iec104Client::Connecting:
+            m_netConfigCtrl->updateChannelConnStatus(0, "连接中...");
+            break;
+        case Iec104Client::Disconnected:
+            m_netConfigCtrl->updateChannelConnStatus(0, "未连接");
+            break;
+        }
+    });
     connect(ui->btn_netconfig_104, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
             QMessageBox::warning(this, "104应用配置", "请先打开工程！");
+            return;
+        }
+        if (!m_netConfigCtrl->is104TestPassed()) {
+            QMessageBox::warning(this, "104保存并连接", "请先完成当前远动地址的连接测试！");
             return;
         }
         int projectId = DBManager::instance().currentProjectId();
@@ -229,7 +254,11 @@ void MainWindow::initPage3()
             QMessageBox::warning(this, "104应用配置", "104配置保存失败:\n" + err);
             return;
         }
-        m_netConfigCtrl->applyNetConfig104();
+        // 本机 A 网配置确认生效后再启动真实 IEC 104 客户端，避免异步提权期间提前建链。
+        m_netConfigCtrl->applyNetConfig104([this]() {
+            if (m_simu104Ctrl)
+                m_simu104Ctrl->connectChannel();
+        });
     });
     connect(ui->btn_netconfig_advanced, &QPushButton::clicked, this, [this]() {
         // 弹出 61850 协议配置弹窗
@@ -259,6 +288,10 @@ void MainWindow::initPage3()
             QMessageBox::warning(this, "61850保存配置", "请先打开工程！");
             return;
         }
+        if (!m_netConfigCtrl->is61850TestPassed()) {
+            QMessageBox::warning(this, "61850保存并启动", "请先完成当前61850配置的连接测试！");
+            return;
+        }
         int projectId = DBManager::instance().currentProjectId();
         QString err = m_channelCtrl->saveSection61850(projectId, m_current61850ChannelIndex);
         if (!err.isEmpty()) {
@@ -266,6 +299,8 @@ void MainWindow::initPage3()
             return;
         }
         m_netConfigCtrl->applyNetConfig61850();
+        if (m_simu61850Ctrl)
+            m_simu61850Ctrl->startServer();
     });
     connect(ui->btn_netconfig_backend, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
@@ -372,26 +407,6 @@ void MainWindow::slot_openUserManager()
 {
     UserManagerDialog dlg(this);
     dlg.exec();
-}
-
-void MainWindow::slot_openProjectManager()
-{
-    // 关闭当前工程
-    if (!m_currentProjectDir.isEmpty())
-        closeCurrentProject();
-
-    ProjectManagerDialog dlg(this);
-    if (dlg.exec() == QDialog::Accepted) {
-        QString path = dlg.selectedProjectPath();
-        if (!path.isEmpty()) {
-            if (DBManager::instance().openProject(path)) {
-                loadProjectContext(path);
-                DBManager::instance().addRecentProject(
-                    dlg.selectedProjectName(), path);
-                refreshRecentProjectsMenu();
-            }
-        }
-    }
 }
 
 void MainWindow::applyProjectMode()

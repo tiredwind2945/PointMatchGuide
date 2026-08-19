@@ -17,7 +17,6 @@ public:
     bool is104Connected() const override;
     bool is61850ServerRunning() const override;
     int clientCount() const override;
-    int reportCount() const override;
     bool simulateYX(const QString &reference, bool value) override;
     bool simulateYC(const QString &reference, double value) override;
     bool sendRemoteControl(int ioa, bool close) override;

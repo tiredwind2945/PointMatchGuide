@@ -46,7 +46,6 @@ public slots:
     bool link104Connected() const;
     bool serverRunning() const;
     int  serverClientCount() const;
-    int  serverReportCount() const;
 
 signals:
     void pointStarted(int index, int total, const QString &name);

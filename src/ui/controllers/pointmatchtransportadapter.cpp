@@ -25,8 +25,6 @@ bool PointMatchTransportAdapter::is61850ServerRunning() const
 { return m_simu61850 && m_simu61850->isServerRunning(); }
 int PointMatchTransportAdapter::clientCount() const
 { return m_simu61850 ? m_simu61850->clientCount() : 0; }
-int PointMatchTransportAdapter::reportCount() const
-{ return m_simu61850 ? m_simu61850->reportCount() : 0; }
 bool PointMatchTransportAdapter::simulateYX(const QString &reference, bool value)
 { return m_simu61850 && m_simu61850->simulateYX(reference, value); }
 bool PointMatchTransportAdapter::simulateYC(const QString &reference, double value)

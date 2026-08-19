@@ -36,7 +36,13 @@ public:
     /// 下发遥调：预置+执行设定值（对点引擎下行用；未连接返回 false）
     bool sendSetpoint(int ioa, double value);
 
+    /// 由通道建立页触发实际连接/由顶栏触发断开。
+    void connectChannel();
+    void disconnectChannel();
+
 signals:
+    /// 转发真实 IEC 104 客户端状态，供通道建立页同步正式连接状态。
+    void clientStateChanged(Iec104Client::ConnState state);
     /// 收到遥信（对点引擎订阅：IOA/值/品质/时标）
     void yxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts = {});
     /// 收到遥测（对点引擎订阅：IOA/值/品质/时标）

@@ -548,6 +548,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
     ui/controllers/pointmatchcontroller.cpp
+    ui/controllers/networkconfigcontroller.cpp
     app/mainwindow.ui
 )
 target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE

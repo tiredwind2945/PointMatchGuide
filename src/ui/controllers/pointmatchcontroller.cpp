@@ -231,12 +231,10 @@ void PointMatchController::refreshLinkStatus()
     const bool c104 = m_engine->link104Connected();
     const bool srv = m_engine->serverRunning();
 
-    ui->lbl_ptm_link104->setText(QString("104：%1").arg(c104 ? "已连接" : "未连接"));
-    ui->lbl_ptm_link104->setStyleSheet(c104 ? "color: green; font-weight: bold;" : "color: red;");
-    ui->lbl_ptm_link61850->setText(QString("61850服务：%1").arg(srv ? "运行中" : "已停止"));
-    ui->lbl_ptm_link61850->setStyleSheet(srv ? "color: green; font-weight: bold;" : "color: red;");
-    ui->lbl_ptm_linkclient->setText(QString("Client：%1").arg(m_engine->serverClientCount()));
-    ui->lbl_ptm_linkreport->setText(QString("Report：%1").arg(m_engine->serverReportCount()));
+    ui->lbl_header_104->setText(QString("104：%1").arg(c104 ? "已连接" : "未连接"));
+    ui->lbl_header_104->setStyleSheet(c104 ? "color: green; font-weight: bold;" : "color: red;");
+    ui->lbl_header_61850->setText(QString("61850：%1").arg(srv ? "运行中" : "已停止"));
+    ui->lbl_header_61850->setStyleSheet(srv ? "color: green; font-weight: bold;" : "color: red;");
 }
 
 void PointMatchController::appendRow(const PtmResult &r)

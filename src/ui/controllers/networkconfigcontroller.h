@@ -62,6 +62,10 @@ public:
     /// 61850 通道当前是否已连接（供通道配置回填判断）
     bool is61850Connected() const { return m_61850Connected; }
 
+    /// 当前通道最近一次连接测试是否成功；切换通道或修改配置后自动失效。
+    bool is104TestPassed() const { return m_104TestPassed && m_104Connected; }
+    bool is61850TestPassed() const { return m_61850TestPassed && m_61850Connected; }
+
     /// 刷新指定通道（0=104 1=后台 2=61850）的连接状态标签
     void refreshChannelStatus(int channel, const QString &netcard);
 
@@ -86,7 +90,8 @@ public:
                             const std::function<void()> &clearFn);
 
     // ---- 网络应用（替代原 slot_set_*_net）----
-    void applyNetConfig104();
+    /// 保存并应用 104 本机网络；网络确认生效后再执行完成回调。
+    void applyNetConfig104(const std::function<void()> &onApplied = {});
     void applyNetConfigBackend();
     void applyNetConfig61850();
 
@@ -154,6 +159,7 @@ private:
         // 61850 扩展
         std::function<void(QJsonObject&)> extraJson;   // pkexec JSON 附加字段
         std::function<void()> onAfterSuccess;           // 设置成功后的附加操作
+        std::function<void()> onApplied;                // 网络已确认生效后的业务回调
     };
 
     /// 校验输入并通过 pkexec 提权（或 root 直接）设置网卡 IP
@@ -199,6 +205,7 @@ private:
     void onTest61850Timeout();
 
     void updateConnStatus(QLabel *label, const QString &status);
+    void updateApplyButtonStates();
     QStringList collectCheckedIedIPs();
 
     Ui::MainWindow *ui;

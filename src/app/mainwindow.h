@@ -93,7 +93,6 @@ private:
 
 private slots:
     void slot_openUserManager();
-    void slot_openProjectManager();
 
 private:
     // ui 由 unique_ptr 独占持有（~MainWindow 自动释放，无需手动 delete）

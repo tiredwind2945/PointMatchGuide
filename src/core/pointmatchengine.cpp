@@ -163,11 +163,6 @@ int PointMatchEngine::serverClientCount() const
     return m_transport ? m_transport->clientCount() : 0;
 }
 
-int PointMatchEngine::serverReportCount() const
-{
-    return m_transport ? m_transport->reportCount() : 0;
-}
-
 void PointMatchEngine::startNext()
 {
     if (!m_running || m_index >= m_tasks.size()) {

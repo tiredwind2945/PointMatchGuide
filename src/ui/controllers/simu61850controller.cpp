@@ -744,6 +744,16 @@ void Simu61850Controller::onStop()
     updateStatsBar();
 }
 
+void Simu61850Controller::startServer()
+{
+    onStart();
+}
+
+void Simu61850Controller::stopServer()
+{
+    onStop();
+}
+
 void Simu61850Controller::onReloadSCD()
 {
     // 未打开工程时提示，避免按钮点击无任何反馈

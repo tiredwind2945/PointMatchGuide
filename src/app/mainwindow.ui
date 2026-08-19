@@ -14,6 +14,18 @@
    <string>PointMatchGuide</string>
   </property>
   <layout class="QVBoxLayout" name="verticalLayout">
+   <property name="leftMargin">
+    <number>9</number>
+   </property>
+   <property name="topMargin">
+    <number>9</number>
+   </property>
+   <property name="rightMargin">
+    <number>9</number>
+   </property>
+   <property name="bottomMargin">
+    <number>9</number>
+   </property>
    <item>
     <layout class="QHBoxLayout" name="horizontalLayout">
      <property name="leftMargin">
@@ -71,11 +83,17 @@
       </spacer>
      </item>
      <item>
-      <widget class="QPushButton" name="btn_manager">
-       <property name="text">
-        <string>项目管理</string>
+      <spacer name="horizontalSpacer_11">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
        </property>
-      </widget>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>40</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
      </item>
      <item>
       <widget class="QPushButton" name="btn_log">
@@ -168,6 +186,18 @@
        </sizepolicy>
       </property>
       <layout class="QVBoxLayout" name="verticalLayout_3">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
        <item>
         <widget class="QFrame" name="scdFrame">
          <layout class="QVBoxLayout" name="scdVBox">
@@ -1751,16 +1781,16 @@
      <widget class="QWidget" name="page_3">
       <layout class="QVBoxLayout" name="verticalLayout_4">
        <property name="leftMargin">
-        <number>6</number>
+        <number>0</number>
        </property>
        <property name="topMargin">
-        <number>6</number>
+        <number>0</number>
        </property>
        <property name="rightMargin">
-        <number>6</number>
+        <number>0</number>
        </property>
        <property name="bottomMargin">
-        <number>6</number>
+        <number>0</number>
        </property>
        <item>
         <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,1,0">
@@ -2381,12 +2411,12 @@
                 </property>
                 <item>
                  <property name="text">
-                  <string>国标 IEC104（S/E=bit0）</string>
+                  <string>S/E=bit0</string>
                  </property>
                 </item>
                 <item>
                  <property name="text">
-                  <string>南网扩展（合/分=bit0，S/E=bit7）</string>
+                  <string>合/分=bit0，S/E=bit7</string>
                  </property>
                 </item>
                </widget>
@@ -2457,7 +2487,7 @@
                  </size>
                 </property>
                 <property name="text">
-                 <string>应用配置</string>
+                 <string>保存并连接</string>
                 </property>
                </widget>
               </item>
@@ -3171,7 +3201,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                  </size>
                 </property>
                 <property name="text">
-                 <string>应用配置</string>
+                 <string>保存并启动</string>
                 </property>
                </widget>
               </item>
@@ -3774,16 +3804,16 @@ QTableWidget { border: none;  background: transparent; }</string>
      <widget class="QWidget" name="page_4">
       <layout class="QVBoxLayout" name="verticalLayout_page4">
        <property name="leftMargin">
-        <number>9</number>
+        <number>0</number>
        </property>
        <property name="topMargin">
-        <number>9</number>
+        <number>0</number>
        </property>
        <property name="rightMargin">
-        <number>9</number>
+        <number>0</number>
        </property>
        <property name="bottomMargin">
-        <number>9</number>
+        <number>0</number>
        </property>
        <item>
         <widget class="QTabWidget" name="tab_simu">
@@ -5403,30 +5433,12 @@ QTableWidget { border: none;  background: transparent; }</string>
            <item>
             <layout class="QHBoxLayout" name="hl_ptm_link">
              <item>
-              <widget class="QLabel" name="lbl_ptm_link104">
-               <property name="text">
-                <string>104：—</string>
+              <widget class="QCheckBox" name="chk_ptm_advanced">
+               <property name="toolTip">
+                <string>显示主站模拟和61850装置模拟调试页面</string>
                </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_ptm_link61850">
                <property name="text">
-                <string>61850服务：—</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_ptm_linkclient">
-               <property name="text">
-                <string>Client：0</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_ptm_linkreport">
-               <property name="text">
-                <string>Report：0</string>
+                <string>显示高级调试页面</string>
                </property>
               </widget>
              </item>
@@ -5444,12 +5456,46 @@ QTableWidget { border: none;  background: transparent; }</string>
               </spacer>
              </item>
              <item>
-              <widget class="QCheckBox" name="chk_ptm_advanced">
+              <widget class="QLabel" name="lbl_header_104">
+               <property name="text">
+                <string>104：未连接</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_header_61850">
+               <property name="text">
+                <string>61850：已停止</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_disconnect_all">
                <property name="toolTip">
-                <string>显示主站模拟和61850装置模拟调试页面</string>
+                <string>断开104连接并停止61850服务</string>
                </property>
                <property name="text">
-                <string>显示高级调试页面</string>
+                <string>断开全部通道</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_16">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_ptm_config">
+               <property name="text">
+                <string>对点参数</string>
                </property>
               </widget>
              </item>
@@ -5457,13 +5503,6 @@ QTableWidget { border: none;  background: transparent; }</string>
               <widget class="QPushButton" name="btn_ptm_export">
                <property name="text">
                 <string>导出结果</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QPushButton" name="btn_ptm_config">
-               <property name="text">
-                <string>对点参数</string>
                </property>
               </widget>
              </item>
@@ -5708,6 +5747,18 @@ QTableWidget { border: none;  background: transparent; }</string>
      </widget>
      <widget class="QWidget" name="page_5">
       <layout class="QVBoxLayout" name="verticalLayout_10">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
        <item>
         <widget class="QLabel" name="rpt_title">
          <property name="styleSheet">
@@ -5974,10 +6025,10 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="bgrp_simu104_control"/>
-  <buttongroup name="rdogroup_104"/>
-  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="rdogroup_104"/>
+  <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="rdogroup_backend"/>
  </buttongroups>
 </ui>

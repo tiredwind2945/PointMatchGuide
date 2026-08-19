@@ -21,16 +21,17 @@ QWidget#MainWindow {
 QStackedWidget#stk_main {
     background-color: #222d5a;
     border: none;
-    padding: 18px;
+    /* 外边距由 mainwindow.ui 根布局统一控制，避免与 QSS padding 叠加。 */
+    padding: 0;
 }
 
-/* 对应网页 allCon：各业务页使用统一的深蓝内容底。 */
+/* 各业务页与主工作区保持一致，避免出现大块过深背景。 */
 QWidget#page_1,
 QWidget#page_2,
 QWidget#page_3,
 QWidget#page_4,
 QWidget#page_5 {
-    background-color: #01164e;
+    background-color: #222d5a;
 }
 
 /**********************************************************
@@ -309,7 +310,7 @@ QTabWidget QFrame {
 QTabWidget::pane {
     border: 1px solid #1870b5;
     border-radius: 3px;
-    background: #01164e;
+    background: #222d5a;
     padding: 4px;
     margin-top: -2px;
 }
@@ -963,7 +964,7 @@ QDoubleSpinBox:disabled {
 }
 
 QTreeView {
-    background-color: #01164e;
+    background-color: #222d5a;
     alternate-background-color: #08265f;
     color: #f0fcff;
     border: 1px solid #1870b5;
@@ -1077,7 +1078,7 @@ QTableView,
 QTreeView,
 QListWidget,
 QListView {
-    background-color: #01164e;
+    background-color: #222d5a;
     alternate-background-color: #0a235c;
     color: #f0fcff;
     border-color: #1a4d87;
@@ -1095,7 +1096,7 @@ QListView::item:selected {
 /* 文件对话框仍需不透明视图区，否则会透出系统窗口底色。 */
 QFileDialog QListView,
 QFileDialog QTreeView {
-    background-color: #01164e;
+    background-color: #222d5a;
     alternate-background-color: #0a235c;
     border: 1px solid #1a4d87;
 }
