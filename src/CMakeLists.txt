@@ -644,6 +644,23 @@ target_link_libraries(pmg_uibusiness_test PRIVATE
 )
 add_test(NAME uibusiness COMMAND pmg_uibusiness_test)
 
+# IEC 61850 客户端界面回归：覆盖跨域旧变量隔离及列表失败的数据保留。
+add_executable(pmg_iec61850clientdialog_test
+    test/iec61850clientdialogtest.cpp
+    ui/dialogs/iec61850clientdialog.cpp
+    ui/dialogs/iec61850clientdialog.ui
+    iec61850/iec61850client.cpp
+)
+target_include_directories(pmg_iec61850clientdialog_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/ui
+    ${PROJECT_SOURCE_DIR}/ui/dialogs
+    ${PROJECT_SOURCE_DIR}/iec61850
+)
+target_link_libraries(pmg_iec61850clientdialog_test PRIVATE
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test)
+add_test(NAME iec61850clientdialog COMMAND pmg_iec61850clientdialog_test)
+
 # 映射重建单元测试（评审项5 跨 worker 公共流程重构的回归）
 # 用临时 SQLite 文件库执行 RCD→SCD 与 主站→RCD 重建并校验结果；
 # 遥控/遥调名称相似度匹配（Control）依赖词典资源且属启发式，不在确定性单测覆盖。
@@ -697,7 +714,7 @@ add_test(NAME scdversion COMMAND pmg_scdversion_test)
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
-    mappingrebuild scdversion
+    mappingrebuild scdversion iec61850clientdialog
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")
@@ -707,6 +724,16 @@ set_tests_properties(uibusiness PROPERTIES
     LABELS "ui;model"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+if(WIN32)
+    # 当前 Qt 5 Windows 部署仅包含 qwindows 平台插件，offscreen 会卡在初始化。
+    set_tests_properties(iec61850clientdialog PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"
+    )
+else()
+    set_tests_properties(iec61850clientdialog PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+endif()
 
 # 构建树直接运行数据库测试时，QSQLITE 尚未由 windeployqt 复制到输出目录。
 # 从 Qt5_DIR 推导原始插件目录，保证测试不依赖打包步骤。

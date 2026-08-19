@@ -33,11 +33,11 @@ public:
     bool isAssociated() const { return m_state == Associated; }
 
     /// 获取 VMD 域列表（domain 为空）或指定域内的变量列表（自动翻页，结果一次返回）
-    void requestNameList(const QString &domain = QString());
+    bool requestNameList(const QString &domain = QString());
     /// 读取单个变量（结果经 valueRead 返回）
-    void readVariable(const QString &domain, const QString &item);
+    bool readVariable(const QString &domain, const QString &item);
     /// 写入单个变量（支持 bool/float/double/int），结果经 writeFinished 返回
-    void writeVariable(const QString &domain, const QString &item, const QVariant &value);
+    bool writeVariable(const QString &domain, const QString &item, const QVariant &value);
 
 signals:
     void stateChanged(Iec61850Client::State state);
@@ -60,6 +60,8 @@ private slots:
     void onSocketError(QAbstractSocket::SocketError error);
 
 private:
+    enum class PendingOperation { None, NameList, Read, Write };
+
     // ---- BER / 报文构造（对齐 61850 冒烟测试验证过的编码）----
     static QByteArray berLen(int len);
     static QByteArray tlv(quint8 tag, const QByteArray &content);
@@ -70,7 +72,8 @@ private:
     static QByteArray buildCp(const QByteArray &aarq);
     static QByteArray buildSessionConnect(const QByteArray &cp);
     static QByteArray buildAarq();
-    static QByteArray buildGetNameList(int invokeId);
+    static QByteArray buildGetNameList(int invokeId,
+                                       const QByteArray &afterName = QByteArray());
     static QByteArray buildGetNameListDom(const QByteArray &domain, int invokeId,
                                           const QByteArray &afterName = QByteArray());
     static QByteArray buildRead(const QByteArray &domain, const QByteArray &item,
@@ -103,7 +106,7 @@ private:
 
     // 在途请求
     bool m_requestPending = false;
-    bool m_pendingIsWrite = false;   ///< 当前在途请求是否为 Write（失败分发用）
+    PendingOperation m_pendingOperation = PendingOperation::None;
     QString m_pendingDomain;
     QString m_pendingItem;
     int m_pendingInvoke = 0;

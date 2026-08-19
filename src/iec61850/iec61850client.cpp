@@ -141,11 +141,14 @@ QByteArray Iec61850Client::buildAarq()
     return tlv(0x60, aarqBody);
 }
 
-QByteArray Iec61850Client::buildGetNameList(int invokeId)
+QByteArray Iec61850Client::buildGetNameList(int invokeId, const QByteArray &afterName)
 {
     const QByteArray objClass = tlv(0xA0, tlv(0x80, QByteArray::fromHex("09")));
     const QByteArray objScope = tlv(0xA1, tlv(0x80, QByteArray()));
-    const QByteArray service  = tlv(0xA1, objClass + objScope);
+    QByteArray body = objClass + objScope;
+    if (!afterName.isEmpty())
+        body += tlv(0x82, afterName);
+    const QByteArray service  = tlv(0xA1, body);
     return tlv(0xA0, tlv(0x02, QByteArray(1, char(invokeId))) + service);
 }
 
@@ -346,7 +349,7 @@ void Iec61850Client::connectTo(const QString &ip, int port)
     m_rx.clear();
     m_associated = false;
     m_requestPending = false;
-    m_pendingIsWrite = false;
+    m_pendingOperation = PendingOperation::None;
     m_requestTimer.stop();
     m_gnlNames.clear();
     setState(Connecting);
@@ -361,39 +364,42 @@ void Iec61850Client::disconnect()
 }
 
 // ================= 请求接口 =================
-void Iec61850Client::requestNameList(const QString &domain)
+bool Iec61850Client::requestNameList(const QString &domain)
 {
     if (!isAssociated() || m_requestPending)
-        return;
+        return false;
     m_requestPending = true;
-    m_pendingIsWrite = false;
+    m_pendingOperation = PendingOperation::NameList;
     m_pendingDomain = domain;
+    m_pendingItem.clear();
     m_pendingInvoke = nextInvokeId();
     m_requestTimer.start();
     m_gnlDomain = domain;
     m_gnlNames.clear();
     sendMms(domain.isEmpty() ? buildGetNameList(m_pendingInvoke)
                              : buildGetNameListDom(domain.toUtf8(), m_pendingInvoke));
+    return true;
 }
 
-void Iec61850Client::readVariable(const QString &domain, const QString &item)
+bool Iec61850Client::readVariable(const QString &domain, const QString &item)
 {
-    if (!isAssociated() || m_requestPending)
-        return;
+    if (!isAssociated() || m_requestPending || domain.isEmpty() || item.isEmpty())
+        return false;
     m_requestPending = true;
-    m_pendingIsWrite = false;
+    m_pendingOperation = PendingOperation::Read;
     m_pendingDomain = domain;
     m_pendingItem = item;
     m_pendingInvoke = nextInvokeId();
     m_requestTimer.start();
     sendMms(buildRead(domain.toUtf8(), item.toUtf8(), m_pendingInvoke));
+    return true;
 }
 
-void Iec61850Client::writeVariable(const QString &domain, const QString &item,
+bool Iec61850Client::writeVariable(const QString &domain, const QString &item,
                                    const QVariant &value)
 {
-    if (!isAssociated() || m_requestPending)
-        return;
+    if (!isAssociated() || m_requestPending || domain.isEmpty() || item.isEmpty())
+        return false;
     QByteArray data;
     switch (value.type()) {
     case QVariant::Bool:
@@ -409,15 +415,16 @@ void Iec61850Client::writeVariable(const QString &domain, const QString &item,
     default:
         emit writeFinished(domain, item, false,
                            QString("不支持的写入类型：%1").arg(value.typeName()));
-        return;
+        return false;
     }
     m_requestPending = true;
-    m_pendingIsWrite = true;
+    m_pendingOperation = PendingOperation::Write;
     m_pendingDomain = domain;
     m_pendingItem = item;
     m_pendingInvoke = nextInvokeId();
     m_requestTimer.start();
     sendMms(buildWrite(domain.toUtf8(), item.toUtf8(), data, m_pendingInvoke));
+    return true;
 }
 
 // ================= 收发 =================
@@ -526,16 +533,18 @@ void Iec61850Client::processAssociatedPayload(const QByteArray &payload)
     }
 
     // Write 成功响应（Write-Response A5）优先判定
-    if (mms.contains(QByteArray::fromHex("a5"))) {
+    if (m_pendingOperation == PendingOperation::Write
+        && mms.contains(QByteArray::fromHex("a5"))) {
         m_requestTimer.stop();
         m_requestPending = false;
+        m_pendingOperation = PendingOperation::None;
         emit writeFinished(m_pendingDomain, m_pendingItem, true, QString());
         emit eventOccurred(QString("Write %1/%2 成功")
                                .arg(m_pendingDomain).arg(m_pendingItem));
         return;
     }
 
-    if (m_pendingItem.isEmpty()) {
+    if (m_pendingOperation == PendingOperation::NameList) {
         // GetNameList 响应
         const QStringList page = extractNames(mms);
         m_gnlNames += page;
@@ -543,15 +552,23 @@ void Iec61850Client::processAssociatedPayload(const QByteArray &payload)
         if (lastPage) {
             m_requestTimer.stop();
             m_requestPending = false;
+            m_pendingOperation = PendingOperation::None;
             emit nameListReceived(m_gnlDomain, m_gnlNames, true);
             emit eventOccurred(QString("GetNameList 完成：%1 个名称").arg(m_gnlNames.size()));
         } else {
             // 翻页：以本页最后一个名称为 continueAfter 续传
+            if (page.isEmpty()) {
+                failPending("GetNameList 续传响应不含名称");
+                return;
+            }
             const int nextInvoke = nextInvokeId();
             m_pendingInvoke = nextInvoke;
             m_requestTimer.start();
-            sendMms(buildGetNameListDom(m_gnlDomain.toUtf8(), nextInvoke,
-                                        page.last().toUtf8()));
+            // VMD 域列表与域内变量列表使用各自的对象范围编码。
+            sendMms(m_gnlDomain.isEmpty()
+                        ? buildGetNameList(nextInvoke, page.last().toUtf8())
+                        : buildGetNameListDom(m_gnlDomain.toUtf8(), nextInvoke,
+                                              page.last().toUtf8()));
             emit eventOccurred(QString("GetNameList 续传（已累计 %1）").arg(m_gnlNames.size()));
         }
         return;
@@ -582,6 +599,7 @@ void Iec61850Client::processAssociatedPayload(const QByteArray &payload)
             if (decodeData(dataTlv, &v)) {
                 m_requestTimer.stop();
                 m_requestPending = false;
+                m_pendingOperation = PendingOperation::None;
                 emit valueRead(m_pendingDomain, m_pendingItem, true, v, QString());
                 emit eventOccurred(QString("Read %1/%2 = %3")
                                        .arg(m_pendingDomain).arg(m_pendingItem)
@@ -600,26 +618,23 @@ void Iec61850Client::failPending(const QString &error)
 {
     const QString domain = m_pendingDomain;
     const QString item = m_pendingItem;
-    const bool isWrite = m_pendingIsWrite;
-    const bool gnl = !isWrite && item.isEmpty();
+    const PendingOperation operation = m_pendingOperation;
     m_requestTimer.stop();
     m_requestPending = false;
-    m_pendingIsWrite = false;
-    if (isWrite)
+    m_pendingOperation = PendingOperation::None;
+    if (operation == PendingOperation::Write)
         emit writeFinished(domain, item, false, error);
-    else if (gnl)
+    else if (operation == PendingOperation::NameList)
         emit nameListReceived(m_gnlDomain, QStringList(), false);
-    else
+    else if (operation == PendingOperation::Read)
         emit valueRead(domain, item, false, QVariant(), error);
 }
 
 void Iec61850Client::onSocketDisconnected()
 {
     if (m_requestPending) {
-        m_requestTimer.stop();
-        m_requestPending = false;
-        m_pendingIsWrite = false;
         emit eventOccurred("连接断开，在途请求取消");
+        failPending("连接断开");
     }
     emit eventOccurred("连接断开");
     setState(Disconnected);
@@ -629,9 +644,7 @@ void Iec61850Client::onSocketError(QAbstractSocket::SocketError error)
 {
     Q_UNUSED(error);
     if (m_requestPending) {
-        m_requestTimer.stop();
-        m_requestPending = false;
-        m_pendingIsWrite = false;
+        failPending(QString("socket 错误：%1").arg(m_sock.errorString()));
     }
     emit eventOccurred(QString("socket 错误：%1").arg(m_sock.errorString()));
     setState(Disconnected);

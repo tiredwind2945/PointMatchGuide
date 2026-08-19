@@ -33,13 +33,17 @@ private slots:
                      const QVariant &value, const QString &error);
     void onWriteFinished(const QString &domain, const QString &item, bool ok,
                          const QString &error);
+    void onDomainChanged(const QString &domain);
 
 private:
     void appendEvent(const QString &event);
     void refreshTable();
     QString selectedVariable() const;
+    void setOperationPending(bool pending);
 
     std::unique_ptr<Ui::Iec61850ClientDialog> ui;
     Iec61850Client m_client;
     QMap<QString, QVariant> m_values;   ///< 变量名 → 最近读取值
+    QString m_variableDomain;           ///< 当前变量表所属域
+    bool m_operationPending = false;
 };

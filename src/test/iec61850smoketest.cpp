@@ -1031,6 +1031,9 @@ int main(int argc, char *argv[])
             Iec61850Client client;
             bool cliFailed = false;
             bool cliReadOk = false;
+            bool cliRefreshRequested = false;
+            bool cliRefreshOk = false;
+            QString cliDomain;
             QVariant cliReadVal;
             QEventLoop loop2;
             QTimer cliTimeout;
@@ -1062,6 +1065,14 @@ int main(int argc, char *argv[])
                     client.requestNameList(names.first());
                 } else {
                     logToFile(QString("CLIENT 域 %1 变量=%2").arg(domain).arg(names.size()));
+                    if (cliRefreshRequested) {
+                        cliRefreshOk = !names.isEmpty();
+                        if (!cliRefreshOk)
+                            cliFailed = true;
+                        loop2.quit();
+                        return;
+                    }
+                    cliDomain = domain;
                     QString stItem;
                     for (const QString &v : names)
                         if (stItem.isEmpty() && v.endsWith("$stVal"))
@@ -1072,10 +1083,20 @@ int main(int argc, char *argv[])
             });
             QObject::connect(&client, &Iec61850Client::valueRead, &loop2,
                              [&](const QString &, const QString &, bool ok,
-                                 const QVariant &v, const QString &) {
+                                  const QVariant &v, const QString &) {
                 cliReadOk = ok;
                 cliReadVal = v;
-                loop2.quit();
+                if (!ok || cliDomain.isEmpty()) {
+                    cliFailed = true;
+                    loop2.quit();
+                    return;
+                }
+                // 回归：Read 完成后再次 GetNameList，不能沿用旧 item 误判响应类型。
+                cliRefreshRequested = true;
+                if (!client.requestNameList(cliDomain)) {
+                    cliFailed = true;
+                    loop2.quit();
+                }
             });
             QObject::connect(&cliTimeout, &QTimer::timeout, &loop2,
                              [&]() { cliFailed = true; loop2.quit(); });
@@ -1083,11 +1104,11 @@ int main(int argc, char *argv[])
             cliTimeout.start(15000);
             loop2.exec();
             client.disconnect();
-            if (cliFailed || !cliReadOk) {
+            if (cliFailed || !cliReadOk || !cliRefreshOk) {
                 logToFile("FAIL: Iec61850Client 验证失败");
                 return 6;
             }
-            logToFile(QString("OK: Iec61850Client 关联/域/变量/读取验证通过（值=%1）")
+            logToFile(QString("OK: Iec61850Client 关联/域/变量/读取/再次枚举验证通过（值=%1）")
                           .arg(cliReadVal.toString()));
         }
 
