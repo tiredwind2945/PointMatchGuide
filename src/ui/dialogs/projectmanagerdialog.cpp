@@ -1,6 +1,7 @@
 #include "projectmanagerdialog.h"
 #include "ui_projectmanagerdialog.h"
 #include "projecteditdialog.h"
+#include "projectmodedialog.h"
 #include "projectmode.h"
 #include "dbmanager.h"
 
@@ -191,7 +192,14 @@ bool ProjectManagerDialog::createProjectDir(const QString &parentDir, const QStr
 
 void ProjectManagerDialog::onNewProject()
 {
+    // 工作模式会决定后续所需资料，因此必须在填写工程信息前显式选择。
+    ProjectModeDialog modeDlg(this);
+    if (modeDlg.exec() != QDialog::Accepted)
+        return;
+    const QString selectedMode = ProjectMode::normalize(modeDlg.mode());
+
     ProjectEditDialog dlg(this);
+    dlg.setCreationMode(selectedMode);
     if (dlg.exec() != QDialog::Accepted)
         return;
 
@@ -217,7 +225,7 @@ void ProjectManagerDialog::onNewProject()
     info.setValue("Info/stationName", dlg.stationName());
     info.setValue("Info/voltageLevel", dlg.voltageLevel());
     info.setValue("Info/description", dlg.description());
-    info.setValue("Info/mode", dlg.mode());
+    info.setValue("Info/mode", selectedMode);
     info.setValue("Info/createTime", QDateTime::currentDateTime().toString(Qt::ISODate));
 
     // DBManager 只打开有效工程，因此先让 SQLite 创建数据库文件，再统一建表。
@@ -242,7 +250,7 @@ void ProjectManagerDialog::onNewProject()
                               QStringLiteral("无法初始化工程数据库。"));
         return;
     }
-    DBManager::instance().ensureProject(projName, dlg.stationName(), dlg.mode());
+    DBManager::instance().ensureProject(projName, dlg.stationName(), selectedMode);
 
     // 复制 SCD 文件到工程目录
     QString scdPath = dlg.scdFilePath();

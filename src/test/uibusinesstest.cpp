@@ -23,6 +23,7 @@ private slots:
     void mappingProxyFiltersByTypeAndText();
     void projectModeDialogSwitchesBusinessMode();
     void projectModeDialogAcceptsAndRejects();
+    void projectEditDialogAppliesCreationMode();
     void projectEditDialogLoadsAndSubmitsBusinessFields();
 };
 
@@ -166,6 +167,34 @@ void UiBusinessTest::projectModeDialogAcceptsAndRejects()
     QTest::mouseClick(cancelButton, Qt::LeftButton);
     QCOMPARE(rejectedSpy.count(), 1);
     QCOMPARE(rejectDialog.result(), int(QDialog::Rejected));
+}
+
+void UiBusinessTest::projectEditDialogAppliesCreationMode()
+{
+    ProjectEditDialog masterDialog;
+    masterDialog.setCreationMode(QString::fromLatin1(ProjectMode::kMasterSim));
+
+    auto *masterMode = masterDialog.findChild<QComboBox *>(QStringLiteral("cmbMode"));
+    auto *masterScdPath = masterDialog.findChild<QLineEdit *>(QStringLiteral("scdPathEdit"));
+    auto *masterBrowse = masterDialog.findChild<QPushButton *>(QStringLiteral("btnBrowseSCD"));
+    QVERIFY(masterMode != nullptr);
+    QVERIFY(masterScdPath != nullptr);
+    QVERIFY(masterBrowse != nullptr);
+    QCOMPARE(masterDialog.mode(), QString::fromLatin1(ProjectMode::kMasterSim));
+    QVERIFY(!masterMode->isEnabled());
+    QVERIFY(masterScdPath->isHidden());
+    QVERIFY(masterBrowse->isHidden());
+    QVERIFY(masterDialog.scdFilePath().isEmpty());
+
+    ProjectEditDialog stationDialog;
+    stationDialog.setCreationMode(QString::fromLatin1(ProjectMode::kStation));
+    auto *stationScdPath = stationDialog.findChild<QLineEdit *>(QStringLiteral("scdPathEdit"));
+    auto *stationBrowse = stationDialog.findChild<QPushButton *>(QStringLiteral("btnBrowseSCD"));
+    QVERIFY(stationScdPath != nullptr);
+    QVERIFY(stationBrowse != nullptr);
+    QCOMPARE(stationDialog.mode(), QString::fromLatin1(ProjectMode::kStation));
+    QVERIFY(!stationScdPath->isHidden());
+    QVERIFY(!stationBrowse->isHidden());
 }
 
 void UiBusinessTest::projectEditDialogLoadsAndSubmitsBusinessFields()

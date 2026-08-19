@@ -3,6 +3,7 @@
 #include "core/backendverifier.h"
 #include "core/ptmverifier.h"
 #include "core/refmatcher.h"
+#include "core/validationoverview.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -75,6 +76,32 @@ void testRefMatcher()
           "非法引用不产生前缀");
 }
 
+void testValidationOverview()
+{
+    std::printf("--- 校验总览统计 ---\n");
+    ValidationOverviewStats stats;
+    for (const QString &role : {QStringLiteral("pass"), QStringLiteral("manual"),
+                                QStringLiteral("synthetic"), QStringLiteral("suspect"),
+                                QStringLiteral("diff"), QString()}) {
+        stats.addRole(role);
+    }
+
+    CHECK(stats.total == 6, "总览统计包含完整数据集");
+    CHECK(stats.matched == 2 && stats.manual == 1, "自动通过和人工确认均计入已匹配");
+    CHECK(stats.unmatched == 2, "疑似和不一致均计入未匹配");
+    CHECK(stats.synthetic == 1, "合成点单独统计");
+    CHECK(stats.similar == 1 && stats.suspect == 1 && stats.different == 1,
+          "名称匹配分类统计正确");
+    CHECK(overviewDisplayValue(QStringLiteral(" 110kV "), QStringLiteral("220kV"))
+              == QStringLiteral("110kV"),
+          "工程电压优先于文件名推断值");
+    CHECK(overviewDisplayValue(QString(), QStringLiteral("220kV"))
+              == QStringLiteral("220kV"),
+          "工程电压为空时使用文件名推断值");
+    CHECK(overviewDisplayValue(QString(), QString()) == QStringLiteral("—"),
+          "空工程信息使用统一占位符");
+}
+
 PointMappingRecord testedMapping(int id, const QString &name, const QString &sent,
                                  const QString &time)
 {
@@ -142,6 +169,7 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     testPtmVerifier();
     testRefMatcher();
+    testValidationOverview();
     testBackendVerifier();
     std::printf("\n%s (%d 项失败)\n",
                 g_failures == 0 ? "ALL PASS" : "HAS FAILURES", g_failures);

@@ -29,7 +29,6 @@
 #include "scdworker.h"
 #include "projectmanagerdialog.h"
 #include "projecteditdialog.h"
-#include "projectmodedialog.h"
 #include "projectmode.h"
 #include "simu104senddialog.h"
 #include "protocol61850dialog.h"
@@ -530,26 +529,8 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     qCInfo(logProject, "打开工程：%s 名称=%s", qUtf8Printable(projectDir),
            qUtf8Printable(projName));
 
-    // 对点模式：已保存则恢复；未设置（旧工程）则提示一次，取消则本次按默认处理
-    QString mode = info.value("Info/mode").toString();
-    // 工程库保留业务元数据的权威副本；ini 缺失时优先使用数据库中的模式。
-    if (!ProjectMode::isValid(mode)) {
-        const QString databaseMode = DBManager::instance().projectMode();
-        if (ProjectMode::isValid(databaseMode)) {
-            mode = databaseMode;
-            info.setValue("Info/mode", mode);
-        }
-    }
-    if (!ProjectMode::isValid(mode)) {
-        ProjectModeDialog modeDlg(this);
-        if (modeDlg.exec() == QDialog::Accepted) {
-            mode = modeDlg.mode();
-            info.setValue("Info/mode", mode);
-        } else {
-            mode = ProjectMode::defaultMode();
-        }
-    }
-    mode = ProjectMode::normalize(mode);
+    // 新工程在创建之初已经确定并持久化模式，打开时直接使用该工程属性。
+    const QString mode = ProjectMode::normalize(info.value("Info/mode").toString());
     m_projectMode = mode;
 
     // 初始化 project ID

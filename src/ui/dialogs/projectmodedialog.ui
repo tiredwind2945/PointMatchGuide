@@ -45,7 +45,7 @@
       <string notr="true">font-size: 13px; color: #888888;</string>
      </property>
      <property name="text">
-      <string>该工程尚未设置对点模式。选择后将随工程保存；本次可先取消，暂按默认模式打开。</string>
+      <string>请先选择新工程的对点模式。选择结果将决定后续需要导入的工程资料。</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>

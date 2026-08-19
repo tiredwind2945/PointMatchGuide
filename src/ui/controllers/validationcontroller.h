@@ -102,6 +102,7 @@ private:
     int m_coherenceFailCount = 0;
     int m_coherenceSuspectCount = 0;
     int m_coherenceDiffCount = 0;
+    bool m_coherenceValidated = false;     // 是否已完成过一致性校验（含全人工/合成点场景）
 
     // ---- 工作线程状态 ----
     bool m_fileValidationRunning = false;  // 文件校验线程是否在运行

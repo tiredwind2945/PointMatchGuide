@@ -1,4 +1,5 @@
 #include "validationcontroller.h"
+#include "core/validationoverview.h"
 
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
@@ -347,12 +348,18 @@ void ValidationController::applyCoherenceFilter()
 }
 
 void ValidationController::runAllChecks(){
+    // 一键校验只允许一个批次运行，避免重复点击重置正在执行任务的等待状态。
+    if (m_fileValidationRunning || m_coherenceRunning || m_showStatsAfter) {
+        QMessageBox::information(m_window, "提示", "校验正在进行，请等待当前任务完成。");
+        return;
+    }
     m_validatedCategories.clear();
     m_lastValidateResult.clear();
     // 异步执行两项校验，全部完成后弹出统计（见 onCheckCompleted）。
     // 先预登记两项，避免任一项提前结束（含校验中途报错返回）时计数提前归零
     m_showStatsAfter = true;
     m_pendingChecks = 2;
+    ui->btn_dataverify->setEnabled(false);
     runFileValidation();
     runCoherenceCheck();
 }
@@ -368,6 +375,7 @@ void ValidationController::onCheckCompleted()
     showAllChecksSummary();
     m_showStatsAfter = false;
     m_pendingChecks = 0;
+    ui->btn_dataverify->setEnabled(true);
 }
 
 void ValidationController::showAllChecksSummary()
@@ -378,27 +386,23 @@ void ValidationController::showAllChecksSummary()
         if (item.level == "Error")   fileErr++;
         else if (item.level == "Warning") fileWarn++;
     }
-    int cohPass = 0, cohFail = 0;
+    ValidationOverviewStats coherence;
     if (ui->tbw_dataverify->columnCount() > 8) {
         for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-            if (ui->tbw_dataverify->isRowHidden(r)) continue;
             auto *si = ui->tbw_dataverify->item(r, 8);
-            if (!si) continue;
-            const QString role = si->data(Qt::UserRole).toString();
-            if (role == "pass") cohPass++;
-            else if (role == "diff" || role == "suspect") cohFail++;
+            coherence.addRole(si ? si->data(Qt::UserRole).toString() : QString());
         }
     }
     QString msg;
     msg += QString("📄 文件校验：%1 条错误，%2 条警告\n").arg(fileErr).arg(fileWarn);
-    msg += QString("🔗 一致性校验：%1 匹配，%2 不匹配")
-               .arg(cohPass).arg(cohFail);
-    qCInfo(logValidate, "校验完成 文件错误=%d 警告=%d 一致性匹配=%d 不匹配=%d",
-           fileErr, fileWarn, cohPass, cohFail);
+    msg += QString("🔗 一致性校验：%1 匹配，%2 不匹配，%3 合成点")
+               .arg(coherence.matched).arg(coherence.unmatched).arg(coherence.synthetic);
+    qCInfo(logValidate, "校验完成 文件错误=%d 警告=%d 一致性匹配=%d 不匹配=%d 合成点=%d",
+           fileErr, fileWarn, coherence.matched, coherence.unmatched, coherence.synthetic);
     // 校验结论（门槛语义：存在错误时建议先修复）
     QString gate = "— 未校验";
-    if (!m_validatedCategories.isEmpty() || cohPass > 0 || cohFail > 0) {
-        if (fileErr > 0 || cohFail > 0)
+    if (!m_validatedCategories.isEmpty() || m_coherenceValidated) {
+        if (fileErr > 0 || coherence.unmatched > 0)
             gate = "❌ 存在错误，建议修复后再进行模拟/对点";
         else if (fileWarn > 0)
             gate = "⚠ 存在警告，建议确认";
@@ -507,6 +511,9 @@ void ValidationController::runCoherenceCheck()
         return;
     }
 
+    // 新一轮开始后先撤销“已完成”标记，完成回调再置回。
+    m_coherenceValidated = false;
+
     // 清空状态列 (Col 8)
     int statusCol = 8;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
@@ -575,6 +582,7 @@ void ValidationController::onCoherenceFinished(
     const QVector<CoherenceRowResult> &results, QProgressDialog *progress, QThread *thread)
 {
     m_coherenceRunning = false;
+    m_coherenceValidated = true;
     AsyncUtil::finishWorker(progress, thread);
 
     const int statusCol = 8;
@@ -787,6 +795,8 @@ QVector<IEDInfo> ValidationController::loadIedList()
 
 void ValidationController::resetValidationState()
 {
+    // 工程切换时移除上一工程的表格角色，避免总览从旧行重新统计出残留结果。
+    ui->tbw_dataverify->setRowCount(0);
     m_validatedCategories.clear();
     m_lastValidateResult.clear();
     m_categorizedResults.clear();
@@ -794,22 +804,33 @@ void ValidationController::resetValidationState()
     m_coherenceFailCount = 0;
     m_coherenceSuspectCount = 0;
     m_coherenceDiffCount = 0;
+    m_coherenceValidated = false;
+    m_pendingChecks = 0;
+    m_showStatsAfter = false;
+    if (ui->btn_dataverify)
+        ui->btn_dataverify->setEnabled(true);
 }
 
 void ValidationController::updateOverviewTop()
 {
     // 左上：工程信息
     QSettings projInfo(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
-    if (ui->ov_project_name)  ui->ov_project_name->setText(projInfo.value("Info/name").toString());
-    if (ui->ov_station_name)  ui->ov_station_name->setText(projInfo.value("Info/stationName").toString());
-    if (ui->ov_voltage)       ui->ov_voltage->setText(detectVoltageLevelFromFileName(m_window->scdFile()));
-    if (ui->ov_manufacturer) {
-        QString mfgr = projInfo.value("Info/manufacturer").toString();
-        ui->ov_manufacturer->setText(mfgr.isEmpty() ? "—" : mfgr);
+    if (ui->lbl_ov_project_name)
+        ui->lbl_ov_project_name->setText(overviewDisplayValue(projInfo.value("Info/name").toString()));
+    if (ui->lbl_ov_station_name)
+        ui->lbl_ov_station_name->setText(overviewDisplayValue(projInfo.value("Info/stationName").toString()));
+    if (ui->lbl_ov_voltage) {
+        const QString storedVoltage = projInfo.value("Info/voltageLevel").toString();
+        ui->lbl_ov_voltage->setText(overviewDisplayValue(
+            storedVoltage, detectVoltageLevelFromFileName(m_window->scdFile())));
     }
-    if (ui->ov_create_time) {
+    if (ui->lbl_ov_manufacturer) {
+        QString mfgr = projInfo.value("Info/manufacturer").toString();
+        ui->lbl_ov_manufacturer->setText(overviewDisplayValue(mfgr));
+    }
+    if (ui->lbl_ov_create_time) {
         QString ct = projInfo.value("Info/createTime").toString();
-        ui->ov_create_time->setText(ct.isEmpty() ? "—" : ct);
+        ui->lbl_ov_create_time->setText(overviewDisplayValue(ct));
     }
 
     // 右上：文件状态
@@ -820,9 +841,10 @@ void ValidationController::updateOverviewTop()
         else
             lbl->setText("❌ 未导入");
     };
-    setFileStatus(ui->ov_scd_status, m_window->scdFile());
-    setFileStatus(ui->ov_rcd_status, m_window->rcdFile());
-    setFileStatus(ui->ov_point_status, m_window->excelFile());
+    setFileStatus(ui->lbl_ov_scd_status, m_window->scdFile());
+    setFileStatus(ui->lbl_ov_rcd_status, m_window->rcdFile());
+    setFileStatus(ui->lbl_ov_point_status, m_window->excelFile());
+    setFileStatus(ui->lbl_ov_cime_status, m_window->cimeFile());
 
     auto &db = DBManager::instance();
     auto getVer = [&](int fileType) {
@@ -831,9 +853,9 @@ void ValidationController::updateOverviewTop()
             if (f["is_current"].toInt() == 1) return f["version"].toString();
         return files.isEmpty() ? QString("—") : files.first()["version"].toString();
     };
-    if (ui->ov_scd_ver)  ui->ov_scd_ver->setText(getVer(1));
-    if (ui->ov_rcd_ver)  ui->ov_rcd_ver->setText(getVer(2));
-    // 导入时间：取当前版本文件的入库时间（无记录显示 —）
+    if (ui->lbl_ov_scd_ver)  ui->lbl_ov_scd_ver->setText(getVer(1));
+    if (ui->lbl_ov_rcd_ver)  ui->lbl_ov_rcd_ver->setText(getVer(2));
+    // 导入时间：取四类当前文件中最近一次入库时间（无记录显示 —）。
     auto getImportTime = [&](int fileType) {
         auto files = db.getProjectFiles(fileType);
         for (const auto &f : files)
@@ -841,7 +863,14 @@ void ValidationController::updateOverviewTop()
                 return f["create_time"].toString();
         return files.isEmpty() ? QString("—") : files.first()["create_time"].toString();
     };
-    if (ui->ov_import_time) ui->ov_import_time->setText(getImportTime(1));
+    QString latestImportTime;
+    for (int fileType = 1; fileType <= 4; ++fileType) {
+        const QString importTime = getImportTime(fileType);
+        if (importTime != QStringLiteral("—") && importTime > latestImportTime)
+            latestImportTime = importTime;
+    }
+    if (ui->lbl_ov_import_time)
+        ui->lbl_ov_import_time->setText(overviewDisplayValue(latestImportTime));
 }
 
 void ValidationController::updateOverviewUI()
@@ -881,41 +910,39 @@ void ValidationController::updateOverviewUI()
     };
 
     // 左下：文件校验结果
-    if (ui->ov_scd_result)   ui->ov_scd_result->setText(fmtResult("SCD", scdPass, scdWarn, scdErr));
-    if (ui->ov_rcd_result)   ui->ov_rcd_result->setText(fmtResult("RCD", rcdPass, rcdWarn, rcdErr));
-    if (ui->ov_point_result) ui->ov_point_result->setText(fmtResult("PointTable", ptPass, ptWarn, ptErr));
-    if (ui->ov_cime_result)  ui->ov_cime_result->setText(fmtResult("CIME", cimePass, cimeWarn, cimeErr));
-    if (ui->ov_file_err)     ui->ov_file_err->setText(
+    if (ui->lbl_ov_scd_result)   ui->lbl_ov_scd_result->setText(fmtResult("SCD", scdPass, scdWarn, scdErr));
+    if (ui->lbl_ov_rcd_result)   ui->lbl_ov_rcd_result->setText(fmtResult("RCD", rcdPass, rcdWarn, rcdErr));
+    if (ui->lbl_ov_point_result) ui->lbl_ov_point_result->setText(fmtResult("PointTable", ptPass, ptWarn, ptErr));
+    if (ui->lbl_ov_cime_result)  ui->lbl_ov_cime_result->setText(fmtResult("CIME", cimePass, cimeWarn, cimeErr));
+    if (ui->lbl_ov_file_err)     ui->lbl_ov_file_err->setText(
         QString::number(scdErr + rcdErr + ptErr + cimeErr));
-    if (ui->ov_file_warn)    ui->ov_file_warn->setText(
+    if (ui->lbl_ov_file_warn)    ui->lbl_ov_file_warn->setText(
         QString::number(scdWarn + rcdWarn + ptWarn + cimeWarn));
 
-    // 右下：一致性校验结果（由 updateCoherenceStats() 缓存，与一致性校验页同步）
-    int realPass = m_coherencePassCount;
-    int realFail = m_coherenceFailCount;
-    int suspectCnt = m_coherenceSuspectCount;
-    int diffCnt = m_coherenceDiffCount;
-    int totalPoints = 0;
+    // 右下：直接遍历完整表格，统计不受一致性页 Radio/关键字筛选影响。
+    ValidationOverviewStats coherence;
     for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-        if (!ui->tbw_dataverify->isRowHidden(r)) totalPoints++;
+        const auto *statusItem = ui->tbw_dataverify->item(r, 8);
+        coherence.addRole(statusItem ? statusItem->data(Qt::UserRole).toString() : QString());
     }
 
-    if (ui->ov_total_points) ui->ov_total_points->setText(QString::number(totalPoints));
-    if (ui->ov_matched)     ui->ov_matched->setText(QString::number(realPass));
-    if (ui->ov_unmatched)   ui->ov_unmatched->setText(QString::number(realFail));
-    // 名称相似 = 已通过名称匹配校验的点位数（pass 要求名称相似度 ≥ 0.2）
-    if (ui->ov_name_similar)  ui->ov_name_similar->setText(QString::number(realPass));
-    if (ui->ov_name_suspect)  ui->ov_name_suspect->setText(QString::number(suspectCnt));
-    if (ui->ov_name_diff)     ui->ov_name_diff->setText(QString::number(diffCnt));
+    if (ui->lbl_ov_total_points) ui->lbl_ov_total_points->setText(QString::number(coherence.total));
+    if (ui->lbl_ov_matched)      ui->lbl_ov_matched->setText(QString::number(coherence.matched));
+    if (ui->lbl_ov_unmatched)    ui->lbl_ov_unmatched->setText(QString::number(coherence.unmatched));
+    if (ui->lbl_ov_manual)       ui->lbl_ov_manual->setText(QString::number(coherence.manual));
+    if (ui->lbl_ov_synthetic)    ui->lbl_ov_synthetic->setText(QString::number(coherence.synthetic));
+    if (ui->lbl_ov_name_similar) ui->lbl_ov_name_similar->setText(QString::number(coherence.similar));
+    if (ui->lbl_ov_name_suspect) ui->lbl_ov_name_suspect->setText(QString::number(coherence.suspect));
+    if (ui->lbl_ov_name_diff)    ui->lbl_ov_name_diff->setText(QString::number(coherence.different));
 
     // 最近一次校验时间（从 validation_record 读取，可追溯）
-    if (ui->ov_check_time) {
+    if (ui->lbl_ov_check_time) {
         if (m_window->projectId() > 0) {
             const ValidationRecord last =
                 DBManager::instance().loadLastValidationRecord(m_window->projectId());
-            ui->ov_check_time->setText(last.id > 0 ? last.createdAt : "—");
+            ui->lbl_ov_check_time->setText(last.id > 0 ? last.createdAt : "—");
         } else {
-            ui->ov_check_time->setText("—");
+            ui->lbl_ov_check_time->setText("—");
         }
     }
 
@@ -923,16 +950,15 @@ void ValidationController::updateOverviewUI()
     const int totalErr = scdErr + rcdErr + ptErr + cimeErr;
     const int totalWarn = scdWarn + rcdWarn + ptWarn + cimeWarn;
     QString gate = "— 未校验";
-    if (!m_validatedCategories.isEmpty() || m_coherencePassCount > 0
-        || m_coherenceFailCount > 0) {
-        if (totalErr > 0 || m_coherenceFailCount > 0)
+    if (!m_validatedCategories.isEmpty() || m_coherenceValidated) {
+        if (totalErr > 0 || coherence.unmatched > 0)
             gate = "❌ 存在错误，建议修复后再进行模拟/对点";
         else if (totalWarn > 0)
             gate = "⚠ 存在警告，建议确认";
         else
             gate = "✅ 可进入下一步";
     }
-    if (ui->ov_gate_result) ui->ov_gate_result->setText(gate);
+    if (ui->lbl_ov_gate_result) ui->lbl_ov_gate_result->setText(gate);
 }
 
 void ValidationController::onFileTypeChanged()

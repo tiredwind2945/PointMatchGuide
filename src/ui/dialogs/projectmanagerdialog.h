@@ -44,7 +44,7 @@ private:
         QString voltageLevel;
         QString description;
         QString createTime;
-        QString mode;       // 对点模式标识（ProjectMode 常量，可为空=旧工程）
+        QString mode;       // 对点模式标识（ProjectMode 常量）
     };
     QVector<ProjectItem> m_projects;
     QString m_selectedPath;

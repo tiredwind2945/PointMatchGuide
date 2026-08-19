@@ -49,6 +49,34 @@ ProjectEditDialog::ProjectEditDialog(QWidget *parent)
         ProjectMode::description(ui->cmbMode->currentData().toString()));
 }
 
+void ProjectEditDialog::setCreationMode(const QString &modeKey)
+{
+    const QString normalizedMode = ProjectMode::normalize(modeKey);
+    const int modeIdx = ui->cmbMode->findData(normalizedMode);
+    if (modeIdx >= 0)
+        ui->cmbMode->setCurrentIndex(modeIdx);
+
+    // 新建流程的模式由最先弹出的 ProjectModeDialog 确定，避免在此处产生二次选择。
+    ui->cmbMode->setEnabled(false);
+    ui->cmbMode->setToolTip(ProjectMode::description(normalizedMode));
+    setScdImportVisible(normalizedMode != QLatin1String(ProjectMode::kMasterSim));
+}
+
+void ProjectEditDialog::setScdImportVisible(bool visible)
+{
+    // 使用布局内控件显隐保留 .ui 定义的排版；隐藏时同时清空路径，确保不会误导入。
+    ui->scd_label->setVisible(visible);
+    ui->scdPathEdit->setVisible(visible);
+    ui->btnBrowseSCD->setVisible(visible);
+    ui->scdStatusLabel->setVisible(visible);
+    ui->separator->setVisible(visible);
+    if (!visible) {
+        m_scdPath.clear();
+        ui->scdPathEdit->clear();
+        ui->scdStatusLabel->clear();
+    }
+}
+
 void ProjectEditDialog::setEditMode(const QString &name, const QString &station,
                                     const QString &voltage, const QString &desc,
                                     const QString &modeKey)

@@ -9,8 +9,7 @@ namespace Ui { class ProjectModeDialog; }
 
 /// 对点模式选择对话框
 ///
-/// 打开尚未设置对点模式的工程时提示一次：选择模式后随工程保存；
-/// 用户取消则本次按默认模式打开（下次打开仍会提示）。
+/// 新建工程时最先显示；选择结果决定后续工程资料导入流程并随工程保存。
 class ProjectModeDialog : public QDialog
 {
     Q_OBJECT

@@ -564,7 +564,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_project_name">
+                    <widget class="QLabel" name="lbl_ov_project_name">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -582,7 +582,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_station_name">
+                    <widget class="QLabel" name="lbl_ov_station_name">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -600,7 +600,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_voltage">
+                    <widget class="QLabel" name="lbl_ov_voltage">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -618,7 +618,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_manufacturer">
+                    <widget class="QLabel" name="lbl_ov_manufacturer">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -636,7 +636,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_create_time">
+                    <widget class="QLabel" name="lbl_ov_create_time">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -666,7 +666,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_scd_status">
+                    <widget class="QLabel" name="lbl_ov_scd_status">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -684,7 +684,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_rcd_status">
+                    <widget class="QLabel" name="lbl_ov_rcd_status">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -702,7 +702,25 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_point_status">
+                    <widget class="QLabel" name="lbl_ov_point_status">
+                     <property name="text">
+                      <string>—</string>
+                     </property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </item>
+                 <item>
+                  <layout class="QHBoxLayout">
+                   <item>
+                    <widget class="QLabel" name="lbl_ov_cimes_title">
+                     <property name="text">
+                      <string>CIME：</string>
+                     </property>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QLabel" name="lbl_ov_cime_status">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -720,7 +738,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_scd_ver">
+                    <widget class="QLabel" name="lbl_ov_scd_ver">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -738,7 +756,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_rcd_ver">
+                    <widget class="QLabel" name="lbl_ov_rcd_ver">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -751,12 +769,12 @@
                    <item>
                     <widget class="QLabel" name="lbl_ov_impt_title">
                      <property name="text">
-                      <string>导入时间：</string>
+                      <string>最近导入：</string>
                      </property>
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_import_time">
+                    <widget class="QLabel" name="lbl_ov_import_time">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -795,7 +813,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_scd_result">
+                    <widget class="QLabel" name="lbl_ov_scd_result">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -813,7 +831,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_rcd_result">
+                    <widget class="QLabel" name="lbl_ov_rcd_result">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -831,7 +849,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_point_result">
+                    <widget class="QLabel" name="lbl_ov_point_result">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -849,7 +867,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_cime_result">
+                    <widget class="QLabel" name="lbl_ov_cime_result">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -867,7 +885,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_file_err">
+                    <widget class="QLabel" name="lbl_ov_file_err">
                      <property name="text">
                       <string>0</string>
                      </property>
@@ -885,7 +903,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_file_warn">
+                    <widget class="QLabel" name="lbl_ov_file_warn">
                      <property name="text">
                       <string>0</string>
                      </property>
@@ -903,7 +921,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_check_time">
+                    <widget class="QLabel" name="lbl_ov_check_time">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -921,7 +939,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_gate_result">
+                    <widget class="QLabel" name="lbl_ov_gate_result">
                      <property name="text">
                       <string>— 未校验</string>
                      </property>
@@ -951,7 +969,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_total_points">
+                    <widget class="QLabel" name="lbl_ov_total_points">
                      <property name="text">
                       <string>0</string>
                      </property>
@@ -969,7 +987,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_matched">
+                    <widget class="QLabel" name="lbl_ov_matched">
                      <property name="text">
                       <string>0</string>
                      </property>
@@ -987,7 +1005,43 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_unmatched">
+                    <widget class="QLabel" name="lbl_ov_unmatched">
+                     <property name="text">
+                      <string>0</string>
+                     </property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </item>
+                 <item>
+                  <layout class="QHBoxLayout">
+                   <item>
+                    <widget class="QLabel" name="lbl_ov_manual_title">
+                     <property name="text">
+                      <string>人工确认：</string>
+                     </property>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QLabel" name="lbl_ov_manual">
+                     <property name="text">
+                      <string>0</string>
+                     </property>
+                    </widget>
+                   </item>
+                  </layout>
+                 </item>
+                 <item>
+                  <layout class="QHBoxLayout">
+                   <item>
+                    <widget class="QLabel" name="lbl_ov_synthetic_title">
+                     <property name="text">
+                      <string>合成点：</string>
+                     </property>
+                    </widget>
+                   </item>
+                   <item>
+                    <widget class="QLabel" name="lbl_ov_synthetic">
                      <property name="text">
                       <string>0</string>
                      </property>
@@ -1005,7 +1059,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_name_similar">
+                    <widget class="QLabel" name="lbl_ov_name_similar">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -1023,7 +1077,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_name_suspect">
+                    <widget class="QLabel" name="lbl_ov_name_suspect">
                      <property name="text">
                       <string>—</string>
                      </property>
@@ -1041,7 +1095,7 @@
                     </widget>
                    </item>
                    <item>
-                    <widget class="QLabel" name="ov_name_diff">
+                    <widget class="QLabel" name="lbl_ov_name_diff">
                      <property name="text">
                       <string>—</string>
                      </property>
