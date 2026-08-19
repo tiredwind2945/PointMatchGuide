@@ -23,8 +23,8 @@
 - 位置：`QXlsx/`
 - 用途：主站点表（Excel）解析与 Excel 报告导出
 - 来源：QXlsx 1.5.1（QtXlsxWriter 的 MIT 协议分支，https://github.com/QtExcel/QXlsx）
-- 集成方式：Windows 下无预编译库，由 `src/CMakeLists.txt` 通过 `add_subdirectory` 直接编译；
-  Linux 部署机使用系统预编译库（`/home/epacs/epacs5000/sys/libQXlsx.so`），不走本目录。
+- 集成方式：Windows 和 Linux 统一由 `src/CMakeLists.txt` 通过 `add_subdirectory`
+  编译本仓库中的 QXlsx 源码；可使用 `QXLSX_SOURCE_DIR` 指定其他源码目录，不依赖系统预编译库。
 
 ## lib60870
 

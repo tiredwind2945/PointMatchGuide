@@ -1,0 +1,320 @@
+# PointMatchGuide 架构说明
+
+本文档是 PointMatchGuide 的统一架构入口，描述系统边界、分层职责、依赖方向、运行时模型、数据边界和主要设计决策。具体协议、业务页面和模块细节由文末链接的专题文档展开。
+
+开发规范、命名规则和代码生成约束见 [AGENTS.md](AGENTS.md)；项目功能、构建与使用入口见 [README.md](README.md)。
+
+## 1. 系统定位
+
+PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具。它通过解析工程文件、构建跨协议点表映射、模拟通信端点并核对运行结果，降低人工逐点测试的工作量。
+
+系统的主要外部参与者包括：
+
+- 通信网关机或远动装置：在 IEC 61850 与 IEC 104 之间采集、转换和转发数据。
+- 监控后台：接收厂站数据并导出历史事件或告警记录。
+- 调度主站或外部自动对点系统：在正式联调场景中承担主站侧任务和结果判定。
+- 工程文件：SCD、RCD、CIME、主站 Excel 点表及后台历史事件文件。
+
+## 2. 系统上下文
+
+```text
+                         调度主站 / 外部自动对点系统
+                                      │
+                                      │ 调度数据网 / 任务协同
+                                      ▼
+┌─────────────────────────────────────────────────────────────┐
+│                      PointMatchGuide                        │
+│                                                             │
+│  A 网：IEC 104 Client              B 网：IEC 61850 Server   │
+│  模拟调度主站                      模拟保护/测控 IED          │
+│                                                             │
+│  C 网：导入或获取监控后台告警记录并核对                       │
+└───────────────┬──────────────────────────┬──────────────────┘
+                │                          │
+                │ IEC 104                  │ IEC 61850 MMS/GOOSE
+                ▼                          ▼
+             ┌────────────────────────────────┐
+             │      通信网关机 / 远动装置       │
+             └────────────────┬───────────────┘
+                              │
+                              ▼
+                          监控后台
+```
+
+典型数据路径：
+
+- 上行闭环：61850 模拟点变化 → 远动采集与转发 → 104 接收 → 对点引擎判定。
+- 下行闭环：104 遥控/遥调 → 远动转发 → MMS 控制落地 → 对点引擎判定。
+- 后台核对：监控后台告警文件 → 历史事件解析 → 与点映射和发送记录交叉核对。
+
+详细报文方向见 [通信架构](src/docs/架构/通信架构.md)。
+
+## 3. 工作模式
+
+工作模式是工程的业务属性，决定本工具承担的通信角色和可用页面，而不只是界面显示选项。
+
+| 模式 | 标识 | 本工具职责 | 当前能力策略 |
+| --- | --- | --- | --- |
+| 站内远动校核 | `station` | 同时模拟 104 主站和 61850 间隔层设备 | 启用本地闭环、后台核对及 A/B/C 网配置 |
+| 模拟主站对点 | `master_sim` | 模拟 104 主站，配合继保仪或真实装置发点 | 启用 104 主站能力，不启用本机装置模拟和后台自动核对 |
+| 主厂站自动对点 | `formal` | 厂站端执行器和 61850 装置模拟器 | 不启用本机 104 主站判定；外部任务协同是既定边界，仍需独立接口模块完善 |
+
+模式能力集中由 `core/projectmode.*` 的 `UiPolicy` 表达，主窗口根据策略装配页面和通道。禁止在各业务槽函数中重复散布模式字符串判断。
+
+完整流程与主站/厂站职责见 [对点模式介绍](src/docs/架构/对点模式介绍.md)。
+
+## 4. 分层架构
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ App / UI                                                    │
+│ main、MainWindow、.ui、Dialogs、Custom Widgets              │
+├──────────────────────────────────────────────────────────────┤
+│ UI Controllers / Models                                     │
+│ 页面编排、用户交互、Model/View、异步任务生命周期             │
+├──────────────────────────────────────────────────────────────┤
+│ Core / Validate                                              │
+│ 工程模式、映射、校验、对点状态机、后台核对、报告数据          │
+├───────────────────────┬──────────────────────────────────────┤
+│ Parser                │ Store                                │
+│ 文件 → 领域数据        │ 领域数据 ↔ SQLite                    │
+├───────────────────────┴──────────────────────────────────────┤
+│ Protocol Facades                                            │
+│ IEC 104、IEC 61850、GOOSE；只暴露事件和领域数据               │
+├──────────────────────────────────────────────────────────────┤
+│ Qt / SQLite / QXlsx / lib60870 / SISCO MMSLite              │
+└──────────────────────────────────────────────────────────────┘
+```
+
+### 4.1 App 与 UI
+
+- `src/app`：程序入口、配置库初始化、主窗口和移动端入口。
+- `src/app/mainwindow.ui`：五步工作流和主要页面布局。
+- `src/ui/dialogs`：独立业务对话框，界面优先由 `.ui` 文件定义。
+- `src/custom_widgets`：可复用控件，不承载工程业务规则。
+
+UI 只负责展示、采集输入和触发用例，不应包含协议编解码、SQL 或核心判定算法。
+
+### 4.2 UI Controllers 与 Models
+
+- `src/ui/controllers`：连接界面信号，调用 Core、Parser、Store 或协议门面，并管理页面状态。
+- `src/models`：为大点表提供 `QAbstractItemModel` 和筛选代理，隔离数据与视图渲染。
+
+Controller 是界面适配层，不是业务规则的最终归属。可复用的判断和状态机应下沉至 Core，以便脱离 Widget 测试。
+
+### 4.3 Core
+
+`src/core` 保存跨页面复用的业务能力：
+
+- `ProjectManager` / `ProjectMode`：工程生命周期与工作模式策略。
+- `DBManager`：数据库门面和 Store 组合入口。
+- `RefMatcher` / `PowerPointEnginePro`：引用与名称匹配。
+- `PointMatchEngine` / `PtmVerifier`：自动对点编排与结果判定。
+- `BackendVerifier`：发送记录和后台历史事件核对。
+- `ReportBuilder` / `ReportPdfWriter`：报告数据汇总与 PDF 输出。
+
+Core 不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObject`、signals/slots 或纯数据回调，而不是操作界面控件。
+
+### 4.4 Parser 与 Validate
+
+- `src/parser`：解析 SCD、RCD、CIME、Excel 主站点表和后台历史事件。
+- `src/validate`：对解析结果执行单文件规则和跨文件一致性规则。
+
+解析器只负责把外部格式转换为稳定领域结构；校验器负责解释结构是否满足工程规则。两者分离后，可以直接构造领域数据测试校验规则，也可以用最小文件样本测试解析器。
+
+耗时导入通过 Worker 在工作线程执行，结果以信号返回 UI Controller。
+
+### 4.5 Store 与数据库门面
+
+- `src/store`：按表族拆分 CRUD、查询和映射重建。
+- `DBManager`：管理配置库、当前工程库以及 Store 的统一访问。
+
+业务层不直接拼接 SQL，也不持有 UI 状态。数据库代码只面向当前表结构，不承担历史数据库迁移；表结构变化必须同步修改 `database/init_database.sql`。
+
+### 4.6 协议层
+
+- `src/iec104`：基于 lib60870-C 的 Client/Server 门面和 Worker。
+- `src/iec61850`：SISCO MMSLite/P61850 的 Qt 门面，以及 GOOSE 组件。
+- `src/iec103`：源码已保留，但当前未接入主程序构建。
+
+协议层不得依赖 Qt Widgets。协议事件通过 signals/slots 上送，Controller 或 Core 决定如何展示和处理。
+
+## 5. 依赖规则
+
+允许的主要依赖方向：
+
+```text
+App/UI → UI Controllers/Models → Core → Store/Parser/Validate
+                                  └──→ Protocol Facades
+
+Store → SQLite/Qt Sql
+Parser → Qt Core/Xml、QXlsx
+Protocol Facades → Qt Core/Network、第三方协议栈
+```
+
+禁止的依赖：
+
+- Core、Parser、Store、Validate 或协议层依赖 Qt Widgets。
+- Store 访问页面对象或发起用户交互。
+- 协议回调直接更新 Widget。
+- UI 绕过 Core/Store，直接修改协议内部状态或数据库表。
+- Parser 同时承担数据库写入；导入 Worker 可以编排“解析 → Store 写入”，但两个职责仍由独立对象完成。
+
+## 6. 运行时与线程模型
+
+主线程运行 Qt 事件循环和全部 Widget。耗时工作与通信循环不得阻塞主线程。
+
+| 运行单元 | 所在线程 | 通信方式 |
+| --- | --- | --- |
+| MainWindow、Dialogs、Controllers、Models | GUI 主线程 | 直接调用短操作、signals/slots |
+| SCD/RCD/Excel 导入与一致性校验 Worker | 临时工作线程 | started/finished/progress 信号 |
+| IEC 104 Client/Server Worker | 专用 `QThread` | 排队信号调用和状态/数据事件 |
+| IEC 61850 Server 与 MMS 内核 | 专用工作线程 | 门面信号、排队调用 |
+| 名称批量匹配 | QtConcurrent 线程池 | 结果集合/完成通知 |
+
+线程规则：
+
+- QObject 的创建、使用和销毁必须符合线程亲和性。
+- 跨线程只传递值对象、不可变快照或明确注册的 Qt 元类型。
+- 每个线程使用独立的 `QSqlDatabase` 连接，禁止跨线程复用数据库连接。
+- 停止顺序应为：停止产生新任务 → 请求 Worker 收尾 → 退出线程事件循环 → 回收对象。
+- 不通过轮询界面状态驱动通信；状态变化必须由事件触发。
+
+## 7. 数据架构
+
+系统使用两个 SQLite 数据库：
+
+### 7.1 `config.db`
+
+位于 `QStandardPaths::AppConfigLocation`，保存跨工程配置：
+
+- 用户信息。
+- 最近打开的工程。
+
+### 7.2 `project.db`
+
+位于每个工程目录，保存工程独立数据：
+
+- 工程元数据和工作模式。
+- 导入文件记录和 SCD 版本信息。
+- IED、SCD 点、RCD 点、主站点和 CIME 记录。
+- 点映射及人工确认状态。
+- 104/61850/后台通道配置。
+- 自动对点参数、执行结果和静态校验记录。
+
+核心映射链：
+
+```text
+master_point ─┐
+rcd_point ────┼── point_mapping ── scd_point
+cime_records ─┘                        │
+                                      └── ied
+```
+
+表结构权威参考是 [init_database.sql](database/init_database.sql)，Store 对应关系见 [数据库设计](database/数据库设计.md)。
+
+## 8. 关键业务流程
+
+### 8.1 文件导入与映射
+
+```text
+选择文件 → 复制到工程目录 → Worker 解析 → Store 写库
+        → 重建 RCD↔SCD / 主站↔RCD 映射 → 刷新 Model
+```
+
+导入失败时不得留下声称成功的工程文件记录或半完成映射；多步写入应使用事务或明确补偿。
+
+### 8.2 静态校验
+
+```text
+解析结果/数据库快照 → 单文件 Validator → 跨文件一致性校验
+                    → ValidationStore → 总览与导出
+```
+
+Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校验结果，不重新解释规则。
+
+### 8.3 自动对点
+
+```text
+读取可执行映射 → 生成任务 → 61850 激励点值
+              → 等待匹配的 104 事件 → PtmVerifier 判定
+              → 写回 PASS/FAIL/TIMEOUT → 下一点/重试/结束
+```
+
+`PointMatchEngine` 负责状态机和任务顺序，协议门面只负责收发，`PtmVerifier` 只负责纯判定。
+
+### 8.4 报告生成
+
+```text
+工程信息 + 映射测试结果 + 可选后台核对结果
+              → ReportBuilder
+              → 页面 Model / Excel / PDF
+```
+
+正式模式没有主站侧结果时，不得用本地闭环结果冒充正式联调结论。
+
+## 9. 日志与可观测性
+
+系统日志使用 `QLoggingCategory` 分类；完整协议报文与普通运行日志分离。业务和协议层只发出日志事件，不依赖日志窗口。
+
+关键分类包括 `log.app`、`log.project`、`log.db`、`log.import`、`log.validate`、`log.comm`、`log.sim` 和 `log.ptm`。详细格式、轮转与归属规则见 [日志系统设计](src/docs/架构/日志系统设计.md)。
+
+## 10. 测试架构
+
+测试按风险和依赖分层：
+
+| 层级 | 目标 | 示例 |
+| --- | --- | --- |
+| 纯单元测试 | 无文件、数据库、网络和 UI 的业务规则 | `pointtype`、`projectmode`、`corelogic`、`scdvalidator` |
+| 解析器测试 | 最小临时文件和异常输入 | `historyeventparser`、`scdversion` |
+| Store 集成测试 | 临时 SQLite 数据库中的多 Store 协作 | `mappingrebuild`、`storeintegration` |
+| Qt UI 测试 | offscreen 下验证 Model/Proxy、Dialog 和信号 | `uibusiness` |
+| 协议冒烟测试 | 本机回环或最小 SCD 验证主通信链路 | `iec104_smoke`、`iec61850_smoke` |
+| 现场诊断测试 | 连接真实设备，默认不进入 CTest | `pmg_104_gi_test` |
+
+新增核心逻辑必须覆盖正常、边界和异常输入；跨模块功能应增加集成测试；UI 测试优先验证行为、状态和信号，不测试像素级样式。
+
+## 11. 平台差异
+
+| 能力 | Windows | Linux |
+| --- | --- | --- |
+| 桌面 UI、SQLite、IEC 104、MMS | 支持 | 支持 |
+| MMS 102 端口 | 通常可直接绑定 | 特权端口，需要提升权限 |
+| GOOSE 原始套接字 | 当前不作为正式支持路径 | 支持，需要 root/CAP_NET_RAW |
+| 发布打包 | `package_windows.bat`、windeployqt、7-Zip | `package_linux.sh`、linuxdeployqt/ldd |
+| 网络系统依赖 | Winsock、IP Helper 等 | POSIX socket 与平台网络库 |
+
+平台差异应收敛在协议适配、网络辅助和打包层，业务规则与 Store 接口保持一致。
+
+## 12. 第三方边界
+
+- QXlsx：Excel 点表解析和 Excel 报告输出。
+- lib60870-C：IEC 60870-5-104 协议栈。
+- SISCO MMSLite/P61850：IEC 61850 MMS Server 和模型能力。
+- Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
+
+第三方类型和回调应由本项目门面转换为 `QString`、Qt 值类型和领域事件，避免第三方 API 扩散到业务层。许可证要求见 [第三方组件说明](3rdparty/README.md)。
+
+## 13. 演进原则
+
+- 外部主站任务协同应形成独立的协议门面和任务领域模型，不与 IEC 104 远动业务通道混用。
+- 对点任务应从工程属性中独立出来，固化模式、点表版本、参数和执行快照。
+- 逐步将 Controller 中可复用的判断下沉至 Core，保持 UI 可替换、核心逻辑可测试。
+- Store 建表语句与 `database/init_database.sql` 必须保持同步，不加入历史迁移分支。
+- 新协议通过门面和统一点事件接入，不让业务引擎感知第三方协议栈对象。
+
+## 14. 文档索引
+
+- [README](README.md)：项目能力、构建、测试和打包。
+- [AGENTS](AGENTS.md)：开发规范与工作约束。
+- [工程文档索引](src/docs/README.md)：文档分类、实现状态、权威来源和维护规则。
+- [通信架构](src/docs/架构/通信架构.md)：现场网络、通信角色和报文方向。
+- [对点模式介绍](src/docs/架构/对点模式介绍.md)：三种业务模式和职责边界。
+- [数据库设计](database/数据库设计.md)：表结构、数据归属和 Store 映射。
+- [日志系统设计](src/docs/架构/日志系统设计.md)：日志分类、格式和生命周期。
+- [RCD/SCD 引用匹配策略](src/docs/rcdscd引用匹配策略.md)：RCD 与 SCD Reference 匹配规则。
+- [P61850 模型引用匹配策略](src/docs/p61850模型引用匹配策略.md)：数据库点引用与 P6 模型匹配规则。
+- [自动对点页逻辑](src/docs/自动对点页逻辑.md)：自动对点页面与状态流程。
+- [104 协议解析](src/docs/104协议解析.md)：IEC 104 解析和交互细节。
+- [61850 数据模拟需求](src/docs/61850数据模拟需求设计.md)：IEC 61850 模拟需求。
+- [GOOSE 仿真说明](src/docs/GOOSE仿真说明.md)：GOOSE 发布订阅和平台要求。
