@@ -1,49 +1,80 @@
 /**********************************************************
- * 全局基础（赛博科技主题）
+ * 全局基础（国网深蓝科技主题）
  **********************************************************/
 QWidget {
-    background-color: #0a0e17;   /* 极深空色 */
-    color: #c8d6e5;
+    /* 布局容器默认透明，避免嵌套 QWidget 覆盖父级页面背景。 */
+    background-color: transparent;
+    color: #f0fcff;
     font-size: 13px;
     font-family: "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
 }
 
 /**********************************************************
- * QMainWindow / QWidget 面板背景
+ * 主窗口背景层级
  **********************************************************/
-QWidget#centralWidget,
-QWidget#stk_main {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0d1520,
-        stop:1 #0a0e17);
+QWidget#MainWindow {
+    /* 主页面直接使用网页 right-content 的蓝灰背景。 */
+    background-color: #222d5a;
+}
+
+/* 对应网页 right-content：蓝灰色工作区外层。 */
+QStackedWidget#stk_main {
+    background-color: #222d5a;
+    border: none;
+    padding: 18px;
+}
+
+/* 对应网页 allCon：各业务页使用统一的深蓝内容底。 */
+QWidget#page_1,
+QWidget#page_2,
+QWidget#page_3,
+QWidget#page_4,
+QWidget#page_5 {
+    background-color: #01164e;
 }
 
 /**********************************************************
- * Frame（半透明玻璃面板）
+ * Frame（蓝灰内容面板）
  **********************************************************/
 QFrame {
-    background: rgba(15, 26, 42, 0.85);
-    border: 1px solid #1a3a5c;
-    border-radius: 12px;
-    padding: 2px;
-    margin: 5px;
+    /* QFrame 也常用于分隔线和纯布局，基类不绘制卡片背景。 */
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+    margin: 0;
 }
 
-/* 配置面板 Frame */
-QFrame[name="frame_page3"],
-QFrame[name="frame_config"],
-QFrame[name="frame_104"],
-QFrame[name="frame_61850"] {
-    background: rgba(12, 22, 38, 0.9);
-    border: 1px solid #1e4d7a;
-    padding: 8px;
+/* 首页文件区域与参考网页 mainCon 对应，属于真正的内容卡片。 */
+QFrame#scdFrame,
+QFrame#rcdFrame,
+QFrame#xlsxFrame,
+QFrame#cimeFrame,
+QFrame#detail_frame,
+QFrame#detail_frame2 {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #0a235c,
+        stop:1 #0e344e);
+    border: 1px solid #1a4d87;
+    border-radius: 4px;
+    padding: 2px;
+    margin: 3px;
+}
+
+/* 水平/垂直分隔线只保留网页风格的细蓝线。 */
+QFrame#line {
+    background-color: #1a4d87;
+    border: none;
+    min-height: 1px;
+    max-height: 1px;
+    margin: 3px 0;
 }
 
 /**********************************************************
  * Label
  **********************************************************/
 QLabel {
-    color: #c8d6e5;
+    color: #f0fcff;
     border: none;
     background: transparent;
 }
@@ -60,20 +91,20 @@ QLabel[name="emsLabel"],
 QLabel[name="graphLabel"] {
     font-size: 16px;
     font-weight: bold;
-    color: #00d4ff;
+    color: #07acf3;
     min-width: 120px;
 }
 
 /**********************************************************
- * PushButton（霓虹科技风）
+ * PushButton（参考页面的蓝色操作按钮）
  **********************************************************/
 QPushButton {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #e8f0fa,
-        stop:1 #c8d6e5);
-    color: #0a0e17;
-    border: 1px solid #00b8d4;
-    border-radius: 8px;
+        stop:0 #2e78bd,
+        stop:1 #1c5f9f);
+    color: #ffffff;
+    border: 1px solid #5b9fda;
+    border-radius: 2px;
     padding: 4px 12px;
     min-width: 60px;
     font-weight: bold;
@@ -81,16 +112,16 @@ QPushButton {
 
 QPushButton:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #ffffff,
-        stop:1 #d4e4f5);
-    border: 1px solid #00d4ff;
+        stop:0 #3997df,
+        stop:1 #2375ba);
+    border: 1px solid #42d7ff;
 }
 
 QPushButton:pressed {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #b0c4d8,
-        stop:1 #98aec4);
-    border: 1px solid #0098b4;
+        stop:0 #17548f,
+        stop:1 #123f75);
+    border: 1px solid #2f89c9;
 }
 
 
@@ -101,28 +132,28 @@ QPushButton[text="登  录"],
 QPushButton[text="导入"],
 QPushButton[text="开始校验"] {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0088cc,
-        stop:1 #006699);
+        stop:0 #0d59b0,
+        stop:1 #0d59b0);
     color: #ffffff;
     border: 1px solid #00b8d4;
     font-size: 14px;
     padding: 10px 24px;
-    border-radius: 10px;
+    border-radius: 3px;
 }
 
 QPushButton[name="compareButton"]:hover,
 QPushButton[name="scdRcdButton"]:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0099dd,
-        stop:1 #0077aa);
+        stop:0 #007bff,
+        stop:1 #0d59b0);
     border: 1px solid #00d4ff;
 }
 
 QPushButton[name="compareButton"]:pressed,
 QPushButton[name="scdRcdButton"]:pressed {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #006688,
-        stop:1 #005577);
+        stop:0 #0867b5,
+        stop:1 #075397);
     border: 1px solid #0098b4;
 }
 
@@ -158,13 +189,13 @@ QPushButton[text="删除用户"]:pressed {
  **********************************************************/
 QTableWidget,
 QTableView {
-    background-color: #0a101f;
-    alternate-background-color: #0f1a2e;
-    gridline-color: #1a3a5c;
-    color: #c8d6e5;
-    border: 1px solid #1a3a5c;
-    border-radius: 8px;
-    selection-background-color: rgba(0, 180, 216, 0.25);
+    background-color: #061f58;
+    alternate-background-color: #08265f;
+    gridline-color: #1870b5;
+    color: #ffffff;
+    border: 1px solid #1870b5;
+    border-radius: 3px;
+    selection-background-color: #154f8d;
     selection-color: #ffffff;
     outline: none;
 }
@@ -177,14 +208,14 @@ QTableView::item {
 
 QTableWidget::item:selected,
 QTableView::item:selected {
-    background-color: rgba(0, 180, 216, 0.3);
+    background-color: #154f8d;
     color: #ffffff;
 }
 
 /* 表头 */
 QTableWidget QHeaderView,
 QTableView QHeaderView {
-    background-color: #0d1520;
+    background-color: #08245e;
     padding: 0px;
     margin: 0px;
     border-radius: 0px;
@@ -194,9 +225,9 @@ QTableView QHeaderView {
 QTableWidget QHeaderView::section,
 QTableView QHeaderView::section {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0f1a30,
-        stop:1 #0a1220);
-    border: 1px solid #1a3a5c;
+        stop:0 #0b3375,
+        stop:1 #07245e);
+    border: 1px solid #1683d2;
     border-top: none;
     border-left: none;
     min-height: 34px;
@@ -204,23 +235,23 @@ QTableView QHeaderView::section {
     margin: 0px;
     font-size: 13px;
     font-weight: bold;
-    color: #00d4ff;
+    color: #ffffff;
 }
 
 QTableWidget QHeaderView::section:hover,
 QTableView QHeaderView::section:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #152040,
-        stop:1 #0d1830);
-    color: #66e0ff;
+        stop:0 #135096,
+        stop:1 #0d397a);
+    color: #40beff;
 }
 
 QHeaderView::section:vertical {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #0d1520,
-        stop:1 #0a101f);
-    color: #6a8aaa;
-    border: 1px solid #1a3a5c;
+        stop:0 #0a2c68,
+        stop:1 #061f58);
+    color: #a9d7ff;
+    border: 1px solid #1870b5;
 }
 
 /* 表格左上角corner与表头同色（默认不受QHeaderView规则影响） */
@@ -228,9 +259,9 @@ QTableWidget QTableCornerButton::section,
 QTableView QTableCornerButton::section,
 QTreeView QTableCornerButton::section {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0f1a30,
-        stop:1 #0a1220);
-    border: 1px solid #1a3a5c;
+        stop:0 #0b3375,
+        stop:1 #07245e);
+    border: 1px solid #1683d2;
     border-top: none;
     border-left: none;
 }
@@ -241,11 +272,11 @@ QTreeView QTableCornerButton::section {
 QTableWidget QPushButton,
 QTableView QPushButton {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0088cc,
-        stop:1 #006699);
+        stop:0 #0d59b0,
+        stop:1 #0d59b0);
     color: #ffffff;
     border: none;
-    border-radius: 6px;
+    border-radius: 3px;
     padding: 4px 12px;
     min-width: 60px;
     outline: none;
@@ -254,15 +285,15 @@ QTableView QPushButton {
 QTableWidget QPushButton:hover,
 QTableView QPushButton:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0099dd,
-        stop:1 #0077aa);
+        stop:0 #007bff,
+        stop:1 #0d59b0);
 }
 
 QTableWidget QPushButton:pressed,
 QTableView QPushButton:pressed {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #006688,
-        stop:1 #005577);
+        stop:0 #0867b5,
+        stop:1 #075397);
 }
 
 /**********************************************************
@@ -276,9 +307,9 @@ QTabWidget QFrame {
 }
 
 QTabWidget::pane {
-    border: 1px solid #1a3a5c;
-    border-radius: 10px;
-    background: rgba(10, 16, 31, 0.9);
+    border: 1px solid #1870b5;
+    border-radius: 3px;
+    background: #01164e;
     padding: 4px;
     margin-top: -2px;
 }
@@ -289,13 +320,13 @@ QTabBar {
 
 QTabBar::tab {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0a1220,
-        stop:1 #080e18);
-    color: #6a8aaa;
-    border: 1px solid #1a3a5c;
+        stop:0 #102f6b,
+        stop:1 #09245a);
+    color: #a9d7ff;
+    border: 1px solid #285c98;
     border-bottom: none;
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
+    border-top-left-radius: 3px;
+    border-top-right-radius: 3px;
     padding: 6px 14px;
     margin-right: 4px;
     min-width: 60px;
@@ -304,17 +335,17 @@ QTabBar::tab {
 
 QTabBar::tab:hover {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #122040,
-        stop:1 #0d1830);
-    color: #00d4ff;
+        stop:0 #174886,
+        stop:1 #10346f);
+    color: #40beff;
 }
 
 QTabBar::tab:selected {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #004466,
-        stop:1 #003355);
+        stop:0 #185597,
+        stop:1 #103b7a);
     color: #ffffff;
-    border-color: #00b8d4;
+    border-color: #40beff;
 }
 
 QTabBar::tab:!selected {
@@ -714,9 +745,7 @@ QSpinBox:focus, QDoubleSpinBox:focus {
  * QDialog（对话框通用）
  **********************************************************/
 QDialog {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #0d1525,
-        stop:1 #0a0e17);
+    background-color: #222d5a;
 }
 
 /**********************************************************
@@ -799,4 +828,274 @@ QPushButton#deleteUserBtn:hover {
         stop:0 #dd4455,
         stop:1 #aa3344);
     border: 1px solid #ff6b7a;
+}
+
+/**********************************************************
+ * 国网蓝主题补充
+ *
+ * 此段集中覆盖通用控件，确保未在上方单独声明的页面也保持
+ * 与参考界面一致的藏蓝底色、亮蓝描边和清晰的状态反馈。
+ **********************************************************/
+QMenuBar,
+QMenu,
+QToolBar,
+QStatusBar {
+    background-color: #133876;
+    color: #9fc4ff;
+    border: none;
+}
+
+QMenuBar::item {
+    background: transparent;
+    padding: 6px 12px;
+}
+
+QMenuBar::item:selected,
+QMenu::item:selected {
+    background-color: #164b8b;
+    color: #ffffff;
+}
+
+QMenu {
+    border: 1px solid #2c75b8;
+}
+
+QMenu::item {
+    padding: 6px 28px 6px 12px;
+}
+
+QGroupBox {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #0a235c,
+        stop:1 #0e344e);
+    border: 1px solid #1a4d87;
+    border-radius: 3px;
+    margin-top: 12px;
+    padding-top: 8px;
+    font-weight: bold;
+    color: #ffffff;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0 6px;
+    color: #07acf3;
+}
+
+QLineEdit,
+QTextEdit,
+QPlainTextEdit,
+QTextBrowser,
+QSpinBox,
+QDoubleSpinBox,
+QDateEdit,
+QTimeEdit,
+QDateTimeEdit,
+QComboBox {
+    background-color: #133876;
+    color: #ffffff;
+    border: 1px solid #3572b0;
+    border-radius: 3px;
+    selection-background-color: #1a75bc;
+    selection-color: #ffffff;
+}
+
+QLineEdit:hover,
+QTextEdit:hover,
+QPlainTextEdit:hover,
+QSpinBox:hover,
+QDoubleSpinBox:hover,
+QComboBox:hover {
+    border-color: #40beff;
+}
+
+QLineEdit:focus,
+QTextEdit:focus,
+QPlainTextEdit:focus,
+QSpinBox:focus,
+QDoubleSpinBox:focus,
+QComboBox:focus {
+    background-color: #0d3778;
+    border-color: #07acf3;
+}
+
+QComboBox::drop-down {
+    width: 24px;
+    border: none;
+    border-left: 1px solid #3572b0;
+    background-color: #123d7a;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #09255f;
+    color: #ffffff;
+    border: 1px solid #3a83c3;
+    selection-background-color: #155c9e;
+    selection-color: #ffffff;
+}
+
+QToolButton {
+    background-color: transparent;
+    color: #b8ddff;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    padding: 4px 8px;
+}
+
+QToolButton:hover,
+QToolButton:checked {
+    background-color: #164b8b;
+    color: #ffffff;
+    border-color: #35c7f3;
+}
+
+QPushButton:disabled,
+QToolButton:disabled,
+QLineEdit:disabled,
+QComboBox:disabled,
+QSpinBox:disabled,
+QDoubleSpinBox:disabled {
+    background-color: #1a315f;
+    color: #718bb0;
+    border-color: #315079;
+}
+
+QTreeView {
+    background-color: #01164e;
+    alternate-background-color: #08265f;
+    color: #f0fcff;
+    border: 1px solid #1870b5;
+    outline: none;
+}
+
+QTreeView::item:hover,
+QListView::item:hover,
+QListWidget::item:hover {
+    background-color: #10437f;
+    color: #ffffff;
+}
+
+QTreeView::item:selected,
+QListView::item:selected,
+QListWidget::item:selected {
+    background-color: #1763a7;
+    color: #ffffff;
+    border: 1px solid #40beff;
+}
+
+QCheckBox,
+QRadioButton {
+    color: #e8f4ff;
+}
+
+QCheckBox:hover,
+QRadioButton:hover {
+    color: #40beff;
+}
+
+QCheckBox::indicator,
+QRadioButton::indicator {
+    background-color: #08245e;
+    border: 1px solid #4b8dca;
+}
+
+QCheckBox::indicator:checked,
+QRadioButton::indicator:checked {
+    background-color: #1595ed;
+    border-color: #40beff;
+}
+
+QProgressBar {
+    background-color: #0a285f;
+    color: #ffffff;
+    border: 1px solid #3572b0;
+    border-radius: 3px;
+}
+
+QProgressBar::chunk {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 #0879d8,
+        stop:1 #35d4ff);
+    border-radius: 2px;
+}
+
+QScrollBar:vertical,
+QScrollBar:horizontal {
+    background: #071d50;
+    border: none;
+}
+
+QScrollBar::handle:vertical,
+QScrollBar::handle:horizontal {
+    background: #286da8;
+    border-radius: 4px;
+}
+
+QScrollBar::handle:vertical:hover,
+QScrollBar::handle:horizontal:hover {
+    background: #39aee8;
+}
+
+QSplitter::handle {
+    background-color: #285889;
+}
+
+QToolTip {
+    background-color: #103b7a;
+    color: #ffffff;
+    border: 1px solid #40beff;
+    border-radius: 3px;
+}
+
+/* 主窗口顶部操作区对应网页 top-bar，保持轻量、无实体按钮块。 */
+QWidget#MainWindow QPushButton#btn_manager,
+QWidget#MainWindow QPushButton#btn_log,
+QWidget#MainWindow QPushButton#btn_all_apps,
+QWidget#MainWindow QToolButton#btn_login {
+    background-color: #01064c;
+    color: #9fc4ff;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    padding: 7px 14px;
+}
+
+QWidget#MainWindow QPushButton#btn_manager:hover,
+QWidget#MainWindow QPushButton#btn_log:hover,
+QWidget#MainWindow QPushButton#btn_all_apps:hover,
+QWidget#MainWindow QToolButton#btn_login:hover {
+    background-color: #133876;
+    color: #f0fcff;
+    border-bottom-color: #40beff;
+}
+
+/* 数据视图区最终覆盖：清除旧主题遗留的近黑背景块。 */
+QTableWidget,
+QTableView,
+QTreeView,
+QListWidget,
+QListView {
+    background-color: #01164e;
+    alternate-background-color: #0a235c;
+    color: #f0fcff;
+    border-color: #1a4d87;
+}
+
+QTableWidget::item:selected,
+QTableView::item:selected,
+QTreeView::item:selected,
+QListWidget::item:selected,
+QListView::item:selected {
+    background-color: #0d59b0;
+    color: #ffffff;
+}
+
+/* 文件对话框仍需不透明视图区，否则会透出系统窗口底色。 */
+QFileDialog QListView,
+QFileDialog QTreeView {
+    background-color: #01164e;
+    alternate-background-color: #0a235c;
+    border: 1px solid #1a4d87;
 }
