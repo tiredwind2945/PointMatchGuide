@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QDateTime>
+#include <QHash>
 #include "ptmtypes.h"
 
 QT_BEGIN_NAMESPACE
@@ -10,6 +11,7 @@ QT_END_NAMESPACE
 
 class MainWindow;
 class PointMatchEngine;
+class QTableWidgetItem;
 
 /// 自动对点控制器（页面4 "自动对点" tab）
 ///
@@ -28,6 +30,9 @@ public:
     /// 复位界面（切换/关闭工程时调用：清结果、停止引擎）
     void reset();
 
+    /// 工程加载完成后刷新主站点表。
+    void reloadPointTable();
+
 private slots:
     void onStart();
     void onStop();
@@ -41,11 +46,17 @@ private slots:
     void refreshLinkStatus();
 
 private:
-    void appendRow(const PtmResult &r);
+    void updateResultRow(const PtmResult &r);
+    QVector<int> checkedMappingIds() const;
+    static QString pointTypeText(int pointType);
+    static QString checkStatusText(const QString &status);
+    static void applyStatusStyle(QTableWidgetItem *item, const QString &status);
 
     Ui::MainWindow *ui;
     MainWindow *m_window;
     PointMatchEngine *m_engine = nullptr;
     QDateTime m_startTime;
     int m_finishedCount = 0;
+    QHash<int, int> m_mappingRows;
+    bool m_loadingTable = false;
 };

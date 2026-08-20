@@ -3,13 +3,15 @@
 #include <QDialog>
 #include <memory>
 #include "dbmanager.h"
-#include "ui_logindialog.h"
+
+namespace Ui { class LoginDialog; }
 
 class LoginDialog : public QDialog
 {
     Q_OBJECT
 public:
     explicit LoginDialog(QWidget *parent = nullptr);
+    ~LoginDialog() override;
 
     UserInfo loggedInUser() const { return m_user; }
 

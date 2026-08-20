@@ -47,10 +47,9 @@ Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, MainWindow *window)
 
 Simu61850Controller::~Simu61850Controller()
 {
-    // 服务器为无父对象创建（见 init()：为保证 moveToThread(&m_worker) 生效），
-    // 需手动释放；其析构内部会停止工作线程并有限等待
-    delete m_server;
-    m_server = nullptr;
+    // 超时后宁可将对象保留到进程结束，也不能从错误线程强制析构协议对象。
+    if (m_server && !shutdownAndWait())
+        (void)m_server.release();
 }
 
 bool Simu61850Controller::eventFilter(QObject *obj, QEvent *ev)
@@ -94,27 +93,28 @@ void Simu61850Controller::init()
     // 服务器必须无父对象创建：带父对象的 QObject 无法 moveToThread（Qt 规定），
     // 否则工作线程迁移静默失效，排队的 doStartServer 会在主线程事件循环内执行，
     // 大 SCD 的 LoadSCD 直接卡死 UI（模态进度条冻结）。
-    // 生命周期由 ~Simu61850Controller 手动 delete 管理。
-    m_server = new Ported61850Server(nullptr);
+    // 生命周期由控制器独占；退出前先同步关停协议线程，再由 unique_ptr 释放。
+    m_server = std::make_unique<Ported61850Server>(nullptr);
+    Ported61850Server *server = m_server.get();
     // 服务器在工作线程运行：所有信号显式排队投递到主线程（UI），
     // 避免跨线程 AutoConnection 判定异常导致状态/事件丢失
-    connect(m_server, &Ported61850Server::stateChanged,
+    connect(server, &Ported61850Server::stateChanged,
             this, &Simu61850Controller::onServerStateChanged, Qt::QueuedConnection);
-    connect(m_server, &Ported61850Server::clientConnected,
+    connect(server, &Ported61850Server::clientConnected,
             this, &Simu61850Controller::onClientConnected, Qt::QueuedConnection);
-    connect(m_server, &Ported61850Server::clientDisconnected,
+    connect(server, &Ported61850Server::clientDisconnected,
             this, &Simu61850Controller::onClientDisconnected, Qt::QueuedConnection);
-    connect(m_server, &Ported61850Server::reportSent,
+    connect(server, &Ported61850Server::reportSent,
             this, &Simu61850Controller::onReportSent, Qt::QueuedConnection);
     // MMS 工作线程的写/遥控落地请求：在主线程落地点表后回写 P6 模型（问题①）
-    connect(m_server, &Ported61850Server::mmsWriteRequested,
+    connect(server, &Ported61850Server::mmsWriteRequested,
             this, &Simu61850Controller::onMmsWriteRequested, Qt::QueuedConnection);
-    connect(m_server, &Ported61850Server::eventOccurred,
+    connect(server, &Ported61850Server::eventOccurred,
             this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
-    connect(m_server, &Ported61850Server::frameSent, this,
+    connect(server, &Ported61850Server::frameSent, this,
             [this](const QByteArray &raw) { appendFrameToList(ui->lw_61850_frames, raw, true); },
             Qt::QueuedConnection);
-    connect(m_server, &Ported61850Server::frameReceived, this,
+    connect(server, &Ported61850Server::frameReceived, this,
             [this](const QByteArray &raw) { appendFrameToList(ui->lw_61850_frames, raw, false); },
             Qt::QueuedConnection);
 
@@ -191,7 +191,7 @@ void Simu61850Controller::init()
     });
 
     // 服务错误信号
-    connect(m_server, &Ported61850Server::errorOccurred, this, [this](const QString &err) {
+    connect(server, &Ported61850Server::errorOccurred, this, [this](const QString &err) {
         appendEvent("错误: " + err);
         // 启动阶段错误（服务未运行）记录下来，由 Stopped 状态统一弹窗
         if (m_server->state() != Ported61850Server::Running)
@@ -610,7 +610,7 @@ void Simu61850Controller::waitForServerReady(const QString &ip, int port)
     QElapsedTimer minTimer;
     minTimer.start();
     QMetaObject::Connection conn;
-    conn = connect(m_server, &Ported61850Server::stateChanged, &dlg,
+    conn = connect(m_server.get(), &Ported61850Server::stateChanged, &dlg,
                    [&](Ported61850Server::ServerState s) {
         if (s == Ported61850Server::Running || s == Ported61850Server::Stopped) {
             QObject::disconnect(conn);
@@ -750,6 +750,15 @@ void Simu61850Controller::onStop()
     stopGoose();
     updateStatusBar();
     updateStatsBar();
+}
+
+bool Simu61850Controller::shutdownAndWait(int timeoutMs)
+{
+    if (m_autoTimer) m_autoTimer->stop();
+    m_autoRow = -1;
+    stopGoose();
+    m_clientIeds.clear();
+    return !m_server || m_server->shutdownAndWait(timeoutMs);
 }
 
 void Simu61850Controller::startServer()

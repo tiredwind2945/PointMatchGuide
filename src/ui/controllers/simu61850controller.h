@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QMap>
+#include <memory>
 #include "iec61850/ported61850server.h"
 #include "iec61850/gse/goosetypes.h"
 #include "parser/scdparser.h"
@@ -32,6 +33,8 @@ public:
     void init();                     // 创建服务/模型/代理并绑定信号（initPage4 调用）
     void reloadFromDB();             // 重新加载点表并刷新视图（打开工程/导入后调用）
     void shutdown();                 // 停服务、清点表与下拉（关闭工程时调用）
+    /// 应用退出时同步等待协议线程结束；失败时保留对象，避免跨线程强制释放。
+    bool shutdownAndWait(int timeoutMs = 10000);
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面/通道时调用）
     void setChannelIndex(int index); // 同步当前 61850 通道索引
     void setScdFile(const QString &path); // 同步当前 SCD 文件路径（供状态栏显示）
@@ -131,7 +134,7 @@ private:
     QString m_pendingGooseNetcard;
     QString m_lastStartError;
 
-    Ported61850Server *m_server = nullptr;
+    std::unique_ptr<Ported61850Server> m_server;
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;

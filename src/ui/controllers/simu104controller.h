@@ -74,6 +74,8 @@ private slots:
 
 private:
     void appendEvent(const QString &event);
+    /// 定位收到数据对应的源模型行；若被筛选隐藏则恢复全部筛选后再选中。
+    void selectPointRow(int ioa, int pointType);
     void sendControl(bool preset, bool yt);
     void sendCancel(bool yt);
     /// 用点表中的遥控/遥调点填充 遥控/遥调 IOA 下拉框（未打开工程时清空）
@@ -118,6 +120,9 @@ private:
 
     // 公共地址一致性提示去重键（工程|通道ASDU|点表ASDU列表，变化时才再次弹窗）
     QString m_asduWarnKey;
+
+    // 总召期间仅显示开始/结束事件，避免逐点数据淹没通信事件列表。
+    bool m_giInProgress = false;
 
     // 状态栏刷新定时器：在线时间 / 收发报文计数（1s）
     QTimer *m_statusTimer = nullptr;

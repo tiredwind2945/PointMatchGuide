@@ -16,8 +16,8 @@ Protocol61850Dialog::Protocol61850Dialog(QWidget *parent)
     setWindowTitle("61850 协议配置");
 
     m_versionCmb = new QComboBox(this);
-    m_versionCmb->addItem("Edition 2");
     m_versionCmb->addItem("Edition 1");
+    m_versionCmb->addItem("Edition 2");
 
     m_portLe = new QLineEdit("102", this);
     m_portLe->setValidator(new QIntValidator(1, 65535, this));

@@ -2,6 +2,7 @@
 #include "logging/logcategories.h"
 
 #include "pointmatchtransport.h"
+#include "pointmatchselection.h"
 #include "dbmanager.h"
 #include "ptmverifier.h"
 
@@ -51,6 +52,35 @@ void PointMatchEngine::start(int projectId, const QString &scope, int typeFilter
     m_pass = m_fail = 0;
     qCInfo(logPtm, "开始对点 点数=%d 范围=%s 类型=%d 测试值=%f",
            m_tasks.size(), qUtf8Printable(scope), typeFilter, testValue);
+    startNext();
+}
+
+void PointMatchEngine::startSelected(int projectId, const QVector<int> &mappingIds,
+                                     double testValue)
+{
+    if (m_running) return;
+
+    m_tasks.clear();
+    const auto mappings = selectPointMappings(
+        DBManager::instance().loadPointMappings(projectId), mappingIds);
+    for (const auto &m : mappings) {
+        PtmTask task;
+        if (buildTaskFromMapping(m, task))
+            m_tasks.append(task);
+    }
+    if (m_tasks.isEmpty()) {
+        emit finished(0, 0, 0);
+        return;
+    }
+
+    m_cfg = DBManager::instance().loadPointMatchConfig(projectId);
+    m_testValue = testValue;
+    m_running = true;
+    m_paused = false;
+    m_index = 0;
+    m_pass = m_fail = 0;
+    qCInfo(logPtm, "开始选中点对点 点数=%d 测试值=%f",
+           m_tasks.size(), testValue);
     startNext();
 }
 

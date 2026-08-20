@@ -55,6 +55,10 @@ public:
     /// 停止服务（异步，在工作线程执行）
     void stopServer();
 
+    /// 程序退出专用：在协议线程串行拆栈、迁回对象并等待工作线程结束。
+    /// 返回 false 表示在 timeoutMs 内未完成，此时调用方不得销毁本对象。
+    bool shutdownAndWait(int timeoutMs = 10000);
+
     /// 状态查询
     ServerState state() const;
     bool isRunning() const { return state() == Running; }

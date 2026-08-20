@@ -541,6 +541,28 @@ target_link_libraries(pmg_pointmatchconfigstore_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_pointmatchconfigstore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME pointmatchconfigstore COMMAND pmg_pointmatchconfigstore_test)
 
+# 勾选点任务选择回归：覆盖顺序、重复 ID、未知 ID 与空选择。
+add_executable(pmg_pointmatchselection_test
+    test/pointmatchselectiontest.cpp
+)
+target_include_directories(pmg_pointmatchselection_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_pointmatchselection_test PRIVATE Qt5::Core)
+set_target_properties(pmg_pointmatchselection_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME pointmatchselection COMMAND pmg_pointmatchselection_test)
+
+# 104 通信事件策略：总召只显示起止，普通接收数据在总召外显示。
+add_executable(pmg_simu104eventpolicy_test
+    test/simu104eventpolicytest.cpp
+)
+target_include_directories(pmg_simu104eventpolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_simu104eventpolicy_test PRIVATE Qt5::Core)
+set_target_properties(pmg_simu104eventpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME simu104eventpolicy COMMAND pmg_simu104eventpolicy_test)
+
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/pointmatchengine.cpp
@@ -549,6 +571,20 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/pointmatchtransportadapter.h
     ui/controllers/pointmatchcontroller.cpp
     ui/controllers/networkconfigcontroller.cpp
+    ui/controllers/simu104controller.cpp
+    ui/controllers/simu104controller.h
+    ui/controllers/simu61850controller.cpp
+    ui/controllers/simu61850controller.h
+    iec61850/ported61850server.cpp
+    iec61850/ported61850server.h
+    models/simu104model.cpp
+    models/simu104model.h
+    models/simu104filterproxy.cpp
+    models/simu104filterproxy.h
+    models/simu61850model.cpp
+    models/simu61850model.h
+    models/simu61850filterproxy.cpp
+    models/simu61850filterproxy.h
     app/mainwindow.ui
 )
 target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
@@ -570,6 +606,7 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network iec61850srv lib60870)
+target_compile_definitions(pmg_pointmatch_layer_compile_test PRIVATE MMS_LITE DEBUG_SISCO)
 
 # RCD 解析回归：覆盖遥控、遥调、空区段及未知区段。
 add_executable(pmg_rcdparser_test

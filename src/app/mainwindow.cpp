@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include <QTimer>
 #include "./ui_mainwindow.h"
 #include "importscddialog.h"
 #include "ui/dialogs/applauncherdialog.h"
@@ -119,7 +120,17 @@ MainWindow::MainWindow(QWidget *parent)
     this->initUI();
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    // UI 尚存活时先终止业务与通信，避免 QObject 子对象析构阶段仍有协议回调。
+    if (m_ptmEngine)
+        m_ptmEngine->stop();
+    if (m_simu104Ctrl)
+        m_simu104Ctrl->shutdown();
+    if (m_simu61850Ctrl && !m_simu61850Ctrl->shutdownAndWait())
+        qCritical() << "主窗口退出：61850 通信线程未能在限定时间内结束";
+    mainwindow_pointer = nullptr;
+}
 
 void MainWindow::initUI()
 {
@@ -159,6 +170,15 @@ void MainWindow::initUI()
         m_logWindow->activateWindow();
     });
     connect(ui->btn_disconnect_all, &QPushButton::clicked, this, [this]() {
+        // 底层停止信号处理完成后再写入断开原因，避免被“正常完成”状态覆盖。
+        QTimer::singleShot(0, this, [this]() {
+            ui->btn_ptm_start->setEnabled(true);
+            ui->btn_ptm_stop->setEnabled(false);
+            ui->btn_ptm_pause->setEnabled(false);
+            ui->btn_ptm_pause->setText("暂停");
+            ui->lbl_ptm_current->setText("已停止（通道断开）");
+            ui->lbl_ptm_summary->setText("自动对点已停止：通道已断开");
+        });
         // 先停止执行，避免断链后当前点继续等待至超时。
         if (m_ptmEngine && m_ptmEngine->isRunning())
             m_ptmEngine->stop();
@@ -653,6 +673,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 初始化 project ID
     m_currentProjectId = DBManager::instance().ensureProject(projName, stationName, mode);
+    if (m_ptmCtrl) m_ptmCtrl->reloadPointTable();
 
     // 更新窗口标题（含对点模式徽标）
     QString title = "自动对点向导";

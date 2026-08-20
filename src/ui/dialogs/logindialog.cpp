@@ -1,8 +1,9 @@
 #include "logindialog.h"
+#include "ui_logindialog.h"
 
 LoginDialog::LoginDialog(QWidget *parent)
     : QDialog(parent)
-    , ui(new Ui::LoginDialog)
+    , ui(std::make_unique<Ui::LoginDialog>())
 {
     ui->setupUi(this);
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
@@ -12,6 +13,8 @@ LoginDialog::LoginDialog(QWidget *parent)
     connect(ui->passwordEdit, &QLineEdit::returnPressed, this, &LoginDialog::onLogin);
     connect(ui->usernameEdit, &QLineEdit::returnPressed, [this]() { ui->passwordEdit->setFocus(); });
 }
+
+LoginDialog::~LoginDialog() = default;
 
 void LoginDialog::onLogin()
 {

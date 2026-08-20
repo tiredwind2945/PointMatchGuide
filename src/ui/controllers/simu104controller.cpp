@@ -9,6 +9,7 @@
 #include "models/simu104model.h"
 #include "models/simu104filterproxy.h"
 #include "logging/logcategories.h"
+#include "core/simu104eventpolicy.h"
 
 #include <QMessageBox>
 #include <QMenu>
@@ -18,6 +19,7 @@
 #include <QPushButton>
 #include <QTableView>
 #include <QIntValidator>
+#include <QItemSelectionModel>
 
 Simu104Controller::Simu104Controller(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
@@ -77,13 +79,21 @@ void Simu104Controller::init()
     // 注：点表值变化不再逐条记入事件日志——手动发送的日志由 Iec104Client::sendYX/sendYC 的
     //     eventOccurred 提供，避免总召/遥测连续变化时事件列表被刷屏。
 
-    // 总召结束后强制刷新视图
+    // 总召事件由页面统一记录；期间不逐点刷通信事件与表格选中状态。
+    connect(m_client, &Iec104Client::generalInterrogationStarted,
+            this, [this]() {
+        m_giInProgress = true;
+        appendEvent(QStringLiteral("总召开始"));
+    });
     connect(m_client, &Iec104Client::generalInterrogationComplete,
             this, [this]() {
         if (m_proxy) {
             m_proxy->refresh();
             resizeTableColumnsToContents(ui->tbv_simu104);
         }
+        if (m_giInProgress)
+            appendEvent(QStringLiteral("总召结束"));
+        m_giInProgress = false;
     });
 
     ui->tbv_simu104->setModel(m_proxy);
@@ -823,6 +833,9 @@ bool Simu104Controller::requireLoginReauth()
 
 void Simu104Controller::onClientEvent(const QString &event)
 {
+    // 页面只保留统一的总召开始/结束，过滤协议层的近义过程事件。
+    if (shouldSuppressSimu104ProtocolEvent(event))
+        return;
     appendEvent(event);
 }
 
@@ -853,6 +866,7 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
         m_lastCmdIsYt = false;
         m_lastCmdIsPreset = false;
         m_lastCmdIsCancel = false;
+        m_giInProgress = false;
         break;
     }
 
@@ -877,15 +891,62 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
 void Simu104Controller::onYXReceived(quint32 ioa, bool value, quint8 quality,
                                      const QDateTime &ts)
 {
-    m_model->updateYXValue(static_cast<int>(ioa), value, quality, ts);
+    const int pointIoa = static_cast<int>(ioa);
+    m_model->updateYXValue(pointIoa, value, quality, ts);
+    if (shouldDisplaySimu104ReceivedData(m_giInProgress)) {
+        const int row = m_model->findRowByIOA(pointIoa, PointType::YX);
+        const Simu104Point &point = m_model->pointAt(row);
+        appendEvent(QStringLiteral("收到遥信：点号=%1，名称=%2，值=%3，品质=%4")
+            .arg(pointIoa)
+            .arg(point.masterName.isEmpty() ? QStringLiteral("—") : point.masterName)
+            .arg(value ? QStringLiteral("合") : QStringLiteral("分"))
+            .arg(point.quality.isEmpty() ? QString::number(quality) : point.quality));
+        selectPointRow(pointIoa, PointType::YX);
+    }
     emit yxReceived(ioa, value, quality, ts);   // 转发给对点引擎
 }
 
 void Simu104Controller::onYCReceived(quint32 ioa, float value, quint8 quality,
                                      const QDateTime &ts)
 {
-    m_model->updateYCValue(static_cast<int>(ioa), value, quality, ts);
+    const int pointIoa = static_cast<int>(ioa);
+    m_model->updateYCValue(pointIoa, value, quality, ts);
+    if (shouldDisplaySimu104ReceivedData(m_giInProgress)) {
+        const int row = m_model->findRowByIOA(pointIoa, PointType::YC);
+        const Simu104Point &point = m_model->pointAt(row);
+        appendEvent(QStringLiteral("收到遥测：点号=%1，名称=%2，值=%3，品质=%4")
+            .arg(pointIoa)
+            .arg(point.masterName.isEmpty() ? QStringLiteral("—") : point.masterName)
+            .arg(value, 0, 'f', 3)
+            .arg(point.quality.isEmpty() ? QString::number(quality) : point.quality));
+        selectPointRow(pointIoa, PointType::YC);
+    }
     emit ycReceived(ioa, value, quality, ts);   // 转发给对点引擎
+}
+
+void Simu104Controller::selectPointRow(int ioa, int pointType)
+{
+    if (!m_model || !m_proxy || !ui->tbv_simu104) return;
+    const int sourceRow = m_model->findRowByIOA(ioa, pointType);
+    if (sourceRow < 0) return;
+
+    QModelIndex proxyIndex = m_proxy->mapFromSource(
+        m_model->index(sourceRow, Simu104Model::ColIOA));
+    if (!proxyIndex.isValid()) {
+        // 收到的业务数据优先可见：清除筛选后重新定位该点。
+        ui->le_simu104_search->clear();
+        ui->cmb_simu104_type->setCurrentIndex(0);
+        ui->cmb_simu104_ied->setCurrentIndex(0);
+        onFilterChanged();
+        proxyIndex = m_proxy->mapFromSource(
+            m_model->index(sourceRow, Simu104Model::ColIOA));
+    }
+    if (!proxyIndex.isValid()) return;
+
+    ui->tbv_simu104->selectionModel()->select(
+        proxyIndex, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    ui->tbv_simu104->setCurrentIndex(proxyIndex);
+    ui->tbv_simu104->scrollTo(proxyIndex, QAbstractItemView::PositionAtCenter);
 }
 
 void Simu104Controller::onFilterChanged()

@@ -30,6 +30,10 @@ public slots:
     /// 开始执行：按范围/类型筛选映射，逐个对点
     void start(int projectId, const QString &scope, int typeFilter, double testValue = 50.0);
 
+    /// 执行界面勾选的映射；无效或不可测试的 mappingId 会被安全忽略。
+    void startSelected(int projectId, const QVector<int> &mappingIds,
+                       double testValue = 50.0);
+
     /// 单点重测：只跑指定 mappingId 的点（结果写回并 emit finished）
     void retest(int projectId, int mappingId, double testValue = 50.0);
 
