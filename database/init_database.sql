@@ -231,6 +231,7 @@ CREATE TABLE IF NOT EXISTS point_mapping
     test_value_sent VARCHAR(64),
     test_value_recv VARCHAR(64),
     test_error      REAL,
+    test_reason     TEXT,
     notes           TEXT,
     FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
     FOREIGN KEY(scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,

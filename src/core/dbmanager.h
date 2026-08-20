@@ -170,7 +170,8 @@ public:
     bool updateMappingNotes(int mappingId, const QString &notes);
     /// 写回对点测试结果（状态/发送值/接收值/误差/时间）
     bool updateMappingTestResult(int mappingId, const QString &status,
-                                 const QString &sent, const QString &recv, double error);
+                                 const QString &sent, const QString &recv, double error,
+                                 const QString &reason = QString());
     /// 删除单条映射
     bool deletePointMapping(int mappingId);
     void deletePointMappings(int projectId);

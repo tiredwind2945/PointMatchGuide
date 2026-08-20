@@ -32,6 +32,7 @@ void MappingStore::createTables()
         "  test_value_sent VARCHAR(64),"
         "  test_value_recv VARCHAR(64),"
         "  test_error      REAL,"
+        "  test_reason     TEXT,"
         "  notes           TEXT,"
         "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,"
         "  FOREIGN KEY(scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,"
@@ -117,7 +118,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         "  m.scd_point_id, m.rcd_point_id, m.master_point_id, m.cime_record_id,"
         "  m.similarity, m.mapping_status, m.operator_name, m.updated_at,"
         "  m.check_status, m.last_test_time, m.test_value_sent, m.test_value_recv,"
-        "  m.test_error, m.notes,"
+        "  m.test_error, m.test_reason, m.notes,"
         "  s.reference AS scd_ref, s.name AS scd_name, s.point_type AS scd_type,"
         "  r.description AS rcd_name, r.point_no AS rcd_no,"
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
@@ -150,21 +151,22 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.testValueSent  = query.value(12).toString();
             r.testValueRecv  = query.value(13).toString();
             r.testError      = query.value(14).toDouble();
-            r.notes          = query.value(15).toString();
+            r.testReason     = query.value(15).toString();
+            r.notes          = query.value(16).toString();
             // JOIN 填充的展示信息
-            r.scdReference   = query.value(16).toString();
-            r.scdPointName   = query.value(17).toString();
-            r.scdPointType   = query.value(18).toInt();
-            r.rcdPointName   = query.value(19).toString();
-            r.rcdPointNo     = query.value(20).toInt();
-            r.masterPointName= query.value(21).toString();
-            r.masterPointNo  = query.value(22).toInt();
-            r.iedName        = query.value(23).toString();
-            r.masterPointType= query.value(24).toInt();
-            r.masterIoa      = normalize104Ioa(r.masterPointType, query.value(25).toInt());
-            r.rcdReference   = query.value(26).toString();
-            r.masterRatio    = query.value(27).toDouble();
-            r.manualConfirmed = query.value(28).toInt() != 0;
+            r.scdReference   = query.value(17).toString();
+            r.scdPointName   = query.value(18).toString();
+            r.scdPointType   = query.value(19).toInt();
+            r.rcdPointName   = query.value(20).toString();
+            r.rcdPointNo     = query.value(21).toInt();
+            r.masterPointName= query.value(22).toString();
+            r.masterPointNo  = query.value(23).toInt();
+            r.iedName        = query.value(24).toString();
+            r.masterPointType= query.value(25).toInt();
+            r.masterIoa      = normalize104Ioa(r.masterPointType, query.value(26).toInt());
+            r.rcdReference   = query.value(27).toString();
+            r.masterRatio    = query.value(28).toDouble();
+            r.manualConfirmed = query.value(29).toInt() != 0;
             result.append(r);
         }
     return result;
@@ -236,15 +238,17 @@ bool MappingStore::updateMappingNotes(int mappingId, const QString &notes)
 
 bool MappingStore::updateMappingTestResult(int mappingId, const QString &status,
                                            const QString &sent, const QString &recv,
-                                           double error)
+                                           double error, const QString &reason)
 {
     QSqlQuery query(m_db);
     query.prepare("UPDATE point_mapping SET check_status=?, test_value_sent=?,"
-                  " test_value_recv=?, test_error=?, last_test_time=CURRENT_TIMESTAMP WHERE id=?");
+                  " test_value_recv=?, test_error=?, test_reason=?,"
+                  " last_test_time=CURRENT_TIMESTAMP WHERE id=?");
     query.addBindValue(status);
     query.addBindValue(sent);
     query.addBindValue(recv);
     query.addBindValue(error);
+    query.addBindValue(reason);
     query.addBindValue(mappingId);
     if (!query.exec()) {
         qWarning() << "Update mapping test result failed:" << query.lastError().text();

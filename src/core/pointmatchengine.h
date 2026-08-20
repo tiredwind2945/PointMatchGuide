@@ -35,10 +35,10 @@ public slots:
                        double testValue = 50.0);
 
     /// 单点重测：只跑指定 mappingId 的点（结果写回并 emit finished）
-    void retest(int projectId, int mappingId, double testValue = 50.0);
+    bool retest(int projectId, int mappingId, double testValue = 50.0);
 
-    /// 停止执行
-    void stop();
+    /// 停止执行；默认表示操作员主动停止。
+    void stop(PtmFinishReason reason = PtmFinishReason::UserStopped);
 
     /// 暂停/继续当前点（暂停时忽略接收、停表；继续后重新计时等待）
     void pause();
@@ -54,13 +54,14 @@ public slots:
 signals:
     void pointStarted(int index, int total, const QString &name);
     void pointFinished(const PtmResult &result);
-    void finished(int total, int pass, int fail);
+    void finished(int total, int pass, int fail, PtmFinishReason reason);
 
 private slots:
     void on104YxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts);
     void on104YcReceived(quint32 ioa, float value, quint8 quality, const QDateTime &ts);
     void onMmsWriteReceived(const QString &ref, const QVariant &value);
     void onTimeout();
+    void onChannelStateChanged();
 
 private:
     void buildTasks(int projectId, const QString &scope, int typeFilter);
@@ -69,7 +70,7 @@ private:
     void sendCurrent();
     void finishCurrent(const QString &status, const QString &sent,
                        const QString &recv, double error, const QString &reason);
-    void saveResult(const PtmResult &r);
+    bool saveResult(const PtmResult &r);
     /// 时标允差判定：无时标（ts 无效）时不校验；有则 |发送时刻-接收时标| ≤ 配置
     bool timeOk(const QDateTime &ts) const;
     /// 当前点是否为下行命令（遥控/遥调）：失败/超时一律不自动重试，

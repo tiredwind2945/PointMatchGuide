@@ -69,6 +69,13 @@ void PointMatchController::init()
             this, [this](QTableWidgetItem *item) {
         if (m_loadingTable || !item || item->column() != 0
             || (m_engine && m_engine->isRunning())) return;
+        const int mappingId = item->data(Qt::UserRole).toInt();
+        if (mappingId > 0) {
+            if (item->checkState() == Qt::Checked)
+                m_selectedMappingIds.insert(mappingId);
+            else
+                m_selectedMappingIds.remove(mappingId);
+        }
         ui->lbl_ptm_summary->setText(QString("当前显示 %1 点，已选择 %2 点")
             .arg(ui->tbw_ptm_result->rowCount()).arg(checkedMappingIds().size()));
     });
@@ -93,6 +100,9 @@ void PointMatchController::reset()
         m_engine->stop();
     ui->tbw_ptm_result->setRowCount(0);
     m_mappingRows.clear();
+    m_selectedMappingIds.clear();
+    m_knownMappingIds.clear();
+    m_selectionInitialized = false;
     m_finishedCount = 0;
     ui->prg_ptm_progress->setValue(0);
     ui->lbl_ptm_current->setText("就绪");
@@ -104,6 +114,22 @@ void PointMatchController::reset()
     ui->cmb_ptm_scope->setEnabled(true);
     ui->cmb_ptm_type->setEnabled(true);
     refreshLinkStatus();
+}
+
+void PointMatchController::handleAllChannelsDisconnected()
+{
+    if (m_engine && m_engine->isRunning()) {
+        m_engine->stop(PtmFinishReason::ChannelDisconnected);
+        return;
+    }
+
+    // 即使当前没有运行任务，用户主动断开后也应看到明确的通道状态。
+    ui->btn_ptm_start->setEnabled(true);
+    ui->btn_ptm_stop->setEnabled(false);
+    ui->btn_ptm_pause->setEnabled(false);
+    ui->btn_ptm_pause->setText("暂停");
+    ui->lbl_ptm_current->setText("已停止（通道断开）");
+    ui->lbl_ptm_summary->setText("自动对点已停止：通道已断开");
 }
 
 void PointMatchController::reloadPointTable()
@@ -122,6 +148,12 @@ void PointMatchController::reloadPointTable()
     const int typeFilter = ui->cmb_ptm_type->currentIndex();
     const auto mappings = DBManager::instance().loadPointMappings(
         DBManager::instance().currentProjectId());
+
+    QSet<int> loadedMappingIds;
+    for (const auto &mapping : mappings)
+        if (mapping.id > 0)
+            loadedMappingIds.insert(mapping.id);
+    m_selectedMappingIds.intersect(loadedMappingIds);
 
     int sequence = 0;
     for (const auto &mapping : mappings) {
@@ -151,7 +183,12 @@ void PointMatchController::reloadPointTable()
         selectItem->setData(Qt::UserRole, mapping.id);
         if (testable) {
             selectItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
-            selectItem->setCheckState(Qt::Checked);
+            const bool newlyLoaded = !m_knownMappingIds.contains(mapping.id);
+            const bool selected = !m_selectionInitialized || newlyLoaded
+                || m_selectedMappingIds.contains(mapping.id);
+            selectItem->setCheckState(selected ? Qt::Checked : Qt::Unchecked);
+            if (selected)
+                m_selectedMappingIds.insert(mapping.id);
         } else {
             selectItem->setFlags(Qt::NoItemFlags);
             selectItem->setCheckState(Qt::Unchecked);
@@ -175,11 +212,13 @@ void PointMatchController::reloadPointTable()
         table->setItem(row, 8, statusItem.release());
         setTextItem(9, mapping.checkStatus == "UNTESTED" ? QString()
             : QString::number(mapping.testError, 'f', 2));
-        setTextItem(10, testable ? QString() : (mapping.mappingStatus == "UNMAPPED"
+        setTextItem(10, testable ? mapping.testReason : (mapping.mappingStatus == "UNMAPPED"
             ? QStringLiteral("点位尚未建立映射")
             : QStringLiteral("缺少有效类型、主站 IOA 或 61850 Reference")));
     }
 
+    m_knownMappingIds = loadedMappingIds;
+    m_selectionInitialized = true;
     m_loadingTable = false;
     resizeTableColumnsToContents(table);
     table->horizontalHeader()->setStretchLastSection(true);
@@ -216,17 +255,7 @@ void PointMatchController::onStart()
         QMessageBox::information(m_window, "自动对点", "请至少勾选一个可测试点。");
         return;
     }
-    m_finishedCount = 0;
-    ui->prg_ptm_progress->setValue(0);
-    ui->lbl_ptm_summary->clear();
-    m_startTime = QDateTime::currentDateTime();
-
-    ui->btn_ptm_start->setEnabled(false);
-    ui->btn_ptm_stop->setEnabled(true);
-    ui->btn_ptm_pause->setText("暂停");
-    ui->btn_ptm_pause->setEnabled(true);
-    ui->cmb_ptm_scope->setEnabled(false);
-    ui->cmb_ptm_type->setEnabled(false);
+    prepareRunUi();
     m_engine->startSelected(DBManager::instance().currentProjectId(), mappingIds,
                             ui->spn_ptm_testvalue->value());
 }
@@ -289,9 +318,22 @@ void PointMatchController::onTableDoubleClicked(int row, int)
         QMessageBox::information(m_window, "单点重测", "该点缺少有效映射，当前不可测试。");
         return;
     }
-    if (DBManager::instance().isProjectOpen())
-        m_engine->retest(DBManager::instance().currentProjectId(),
-                         mappingId, ui->spn_ptm_testvalue->value());
+    if (!m_engine || !m_engine->isLinkReady()) {
+        QMessageBox::warning(m_window, "单点重测", "对点链路未就绪，请先连接 104 并启动 61850 服务。");
+        return;
+    }
+    if (m_engine->serverClientCount() == 0) {
+        QMessageBox::warning(m_window, "单点重测", "当前没有在线 61850 Client，无法执行单点重测。");
+        return;
+    }
+    if (DBManager::instance().isProjectOpen()) {
+        prepareRunUi();
+        if (!m_engine->retest(DBManager::instance().currentProjectId(),
+                              mappingId, ui->spn_ptm_testvalue->value())) {
+            restoreIdleUi();
+            QMessageBox::warning(m_window, "单点重测", "无法建立该点的重测任务，请刷新点表后重试。");
+        }
+    }
 }
 
 void PointMatchController::onPointStarted(int index, int total, const QString &name)
@@ -315,7 +357,7 @@ void PointMatchController::onPointFinished(const PtmResult &r)
     ui->prg_ptm_progress->setValue(m_finishedCount);
 }
 
-void PointMatchController::onFinished(int total, int pass, int fail)
+void PointMatchController::onFinished(int total, int pass, int fail, PtmFinishReason reason)
 {
     ui->btn_ptm_start->setEnabled(true);
     ui->btn_ptm_stop->setEnabled(false);
@@ -323,15 +365,58 @@ void PointMatchController::onFinished(int total, int pass, int fail)
     ui->btn_ptm_pause->setEnabled(false);
     ui->cmb_ptm_scope->setEnabled(true);
     ui->cmb_ptm_type->setEnabled(true);
-    ui->lbl_ptm_current->setText("完成");
+    switch (reason) {
+    case PtmFinishReason::Completed:
+        ui->lbl_ptm_current->setText("完成");
+        break;
+    case PtmFinishReason::UserStopped:
+        ui->lbl_ptm_current->setText("已停止");
+        break;
+    case PtmFinishReason::ChannelDisconnected:
+        ui->lbl_ptm_current->setText("已停止（通道断开）");
+        break;
+    }
 
-    const double rate = total > 0 ? 100.0 * pass / total : 0.0;
+    const int executed = pass + fail;
+    const int unexecuted = qMax(0, total - executed);
+    const double rate = executed > 0 ? 100.0 * pass / executed : 0.0;
     QString elapsed = "—";
     if (m_startTime.isValid()) {
         elapsed = QString::number(m_startTime.secsTo(QDateTime::currentDateTime())) + "s";
     }
-    ui->lbl_ptm_summary->setText(QString("共 %1 点，通过 %2，失败 %3，通过率 %4%，耗时 %5")
-        .arg(total).arg(pass).arg(fail).arg(rate, 0, 'f', 1).arg(elapsed));
+    QString summary = QString("计划 %1 点，已执行 %2，通过 %3，失败 %4，未执行 %5，"
+                              "已执行通过率 %6%，耗时 %7")
+        .arg(total).arg(executed).arg(pass).arg(fail).arg(unexecuted)
+        .arg(rate, 0, 'f', 1).arg(elapsed);
+    if (reason == PtmFinishReason::UserStopped)
+        summary.prepend("任务已停止；");
+    else if (reason == PtmFinishReason::ChannelDisconnected)
+        summary.prepend("通道断开，任务已停止；");
+    ui->lbl_ptm_summary->setText(summary);
+}
+
+void PointMatchController::prepareRunUi()
+{
+    m_finishedCount = 0;
+    ui->prg_ptm_progress->setValue(0);
+    ui->lbl_ptm_summary->clear();
+    m_startTime = QDateTime::currentDateTime();
+    ui->btn_ptm_start->setEnabled(false);
+    ui->btn_ptm_stop->setEnabled(true);
+    ui->btn_ptm_pause->setText("暂停");
+    ui->btn_ptm_pause->setEnabled(true);
+    ui->cmb_ptm_scope->setEnabled(false);
+    ui->cmb_ptm_type->setEnabled(false);
+}
+
+void PointMatchController::restoreIdleUi()
+{
+    ui->btn_ptm_start->setEnabled(true);
+    ui->btn_ptm_stop->setEnabled(false);
+    ui->btn_ptm_pause->setText("暂停");
+    ui->btn_ptm_pause->setEnabled(false);
+    ui->cmb_ptm_scope->setEnabled(true);
+    ui->cmb_ptm_type->setEnabled(true);
 }
 
 void PointMatchController::refreshLinkStatus()

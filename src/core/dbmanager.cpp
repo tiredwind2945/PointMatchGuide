@@ -527,9 +527,9 @@ bool DBManager::updateMappingNotes(int mappingId, const QString &notes)
 
 bool DBManager::updateMappingTestResult(int mappingId, const QString &status,
                                         const QString &sent, const QString &recv,
-                                        double error)
+                                        double error, const QString &reason)
 {
-    return m_mappingStore.updateMappingTestResult(mappingId, status, sent, recv, error);
+    return m_mappingStore.updateMappingTestResult(mappingId, status, sent, recv, error, reason);
 }
 
 bool DBManager::deletePointMapping(int mappingId)

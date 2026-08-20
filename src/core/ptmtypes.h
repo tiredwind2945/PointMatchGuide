@@ -2,6 +2,14 @@
 
 #include <QString>
 
+/// 自动对点任务的结束原因，供业务层和界面统一解释任务状态。
+enum class PtmFinishReason
+{
+    Completed,
+    UserStopped,
+    ChannelDisconnected
+};
+
 /// 对点测试任务（上行：61850 装置发送 → 远动转发 → 104 主站接收）
 struct PtmTask
 {

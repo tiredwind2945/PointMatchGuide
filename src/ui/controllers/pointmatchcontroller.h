@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include "ptmtypes.h"
 
 QT_BEGIN_NAMESPACE
@@ -33,6 +34,9 @@ public:
     /// 工程加载完成后刷新主站点表。
     void reloadPointTable();
 
+    /// “断开全部通道”入口调用：停止任务并统一刷新结果页状态。
+    void handleAllChannelsDisconnected();
+
 private slots:
     void onStart();
     void onStop();
@@ -42,10 +46,14 @@ private slots:
     void onTableDoubleClicked(int row, int column);
     void onPointStarted(int index, int total, const QString &name);
     void onPointFinished(const PtmResult &r);
-    void onFinished(int total, int pass, int fail);
+    void onFinished(int total, int pass, int fail, PtmFinishReason reason);
     void refreshLinkStatus();
 
 private:
+    /// 进入批量或单点执行态，统一重置进度并锁定筛选控件。
+    void prepareRunUi();
+    /// 启动失败时恢复空闲态。
+    void restoreIdleUi();
     void updateResultRow(const PtmResult &r);
     QVector<int> checkedMappingIds() const;
     static QString pointTypeText(int pointType);
@@ -58,5 +66,8 @@ private:
     QDateTime m_startTime;
     int m_finishedCount = 0;
     QHash<int, int> m_mappingRows;
+    QSet<int> m_selectedMappingIds;
+    QSet<int> m_knownMappingIds;
+    bool m_selectionInitialized = false;
     bool m_loadingTable = false;
 };

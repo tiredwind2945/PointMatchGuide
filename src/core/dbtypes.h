@@ -225,6 +225,7 @@ struct PointMappingRecord {
     QString testValueSent;
     QString testValueRecv;
     double testError = 0.0;
+    QString testReason;
     QString notes;
 
     // 关联的展示信息（查询时 JOIN 填充）

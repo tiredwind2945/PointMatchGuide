@@ -116,6 +116,11 @@ MainWindow::MainWindow(QWidget *parent)
         if (m_currentProjectId > 0)
             m_channelCtrl->loadProtocol61850ConfigToUI(m_currentProjectId);
     });
+    // 任一数据源导入都会重建或补充映射，自动对点表必须同步刷新。
+    connect(m_importCtrl.get(), &ImportController::dataImported, this, [this]() {
+        if (m_ptmCtrl)
+            m_ptmCtrl->reloadPointTable();
+    });
 
     this->initUI();
 }
@@ -170,18 +175,9 @@ void MainWindow::initUI()
         m_logWindow->activateWindow();
     });
     connect(ui->btn_disconnect_all, &QPushButton::clicked, this, [this]() {
-        // 底层停止信号处理完成后再写入断开原因，避免被“正常完成”状态覆盖。
-        QTimer::singleShot(0, this, [this]() {
-            ui->btn_ptm_start->setEnabled(true);
-            ui->btn_ptm_stop->setEnabled(false);
-            ui->btn_ptm_pause->setEnabled(false);
-            ui->btn_ptm_pause->setText("暂停");
-            ui->lbl_ptm_current->setText("已停止（通道断开）");
-            ui->lbl_ptm_summary->setText("自动对点已停止：通道已断开");
-        });
-        // 先停止执行，避免断链后当前点继续等待至超时。
-        if (m_ptmEngine && m_ptmEngine->isRunning())
-            m_ptmEngine->stop();
+        // 先以明确原因停止任务，再关闭底层通道，避免状态被解释为正常完成。
+        if (m_ptmCtrl)
+            m_ptmCtrl->handleAllChannelsDisconnected();
         if (m_simu104Ctrl)
             m_simu104Ctrl->disconnectChannel();
         if (m_simu61850Ctrl)

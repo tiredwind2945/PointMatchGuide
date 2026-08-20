@@ -23,6 +23,8 @@ PointMatchEngine::PointMatchEngine(PointMatchTransport *transport,
                 this, &PointMatchEngine::on104YcReceived);
         connect(m_transport, &PointMatchTransport::mmsWriteReceived,
                 this, &PointMatchEngine::onMmsWriteReceived);
+        connect(m_transport, &PointMatchTransport::channelStateChanged,
+                this, &PointMatchEngine::onChannelStateChanged);
     }
 }
 
@@ -40,7 +42,7 @@ void PointMatchEngine::start(int projectId, const QString &scope, int typeFilter
     if (m_running) return;
     buildTasks(projectId, scope, typeFilter);
     if (m_tasks.isEmpty()) {
-        emit finished(0, 0, 0);
+        emit finished(0, 0, 0, PtmFinishReason::Completed);
         return;
     }
 
@@ -69,7 +71,7 @@ void PointMatchEngine::startSelected(int projectId, const QVector<int> &mappingI
             m_tasks.append(task);
     }
     if (m_tasks.isEmpty()) {
-        emit finished(0, 0, 0);
+        emit finished(0, 0, 0, PtmFinishReason::Completed);
         return;
     }
 
@@ -84,14 +86,14 @@ void PointMatchEngine::startSelected(int projectId, const QVector<int> &mappingI
     startNext();
 }
 
-void PointMatchEngine::retest(int projectId, int mappingId, double testValue)
+bool PointMatchEngine::retest(int projectId, int mappingId, double testValue)
 {
-    if (m_running) return;
+    if (m_running) return false;
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
     for (const auto &m : mappings) {
         if (m.id != mappingId) continue;
         PtmTask t;
-        if (!buildTaskFromMapping(m, t)) return;
+        if (!buildTaskFromMapping(m, t)) return false;
         m_cfg = DBManager::instance().loadPointMatchConfig(projectId);
         m_testValue = testValue;
         m_tasks = { t };
@@ -100,8 +102,9 @@ void PointMatchEngine::retest(int projectId, int mappingId, double testValue)
         m_index = 0;
         m_pass = m_fail = 0;
         startNext();
-        return;
+        return true;
     }
+    return false;
 }
 
 void PointMatchEngine::buildTasks(int projectId, const QString &scope, int typeFilter)
@@ -142,15 +145,16 @@ bool PointMatchEngine::buildTaskFromMapping(const PointMappingRecord &m, PtmTask
     return true;
 }
 
-void PointMatchEngine::stop()
+void PointMatchEngine::stop(PtmFinishReason reason)
 {
     if (!m_running) return;
     m_timeoutTimer.stop();
     m_intervalTimer.stop();
     m_running = false;
     m_paused = false;
-    qCInfo(logPtm, "对点完成 总=%d 通过=%d 失败=%d", m_total, m_pass, m_fail);
-    emit finished(m_total, m_pass, m_fail);
+    qCInfo(logPtm, "对点停止 原因=%d 总=%d 通过=%d 失败=%d",
+           static_cast<int>(reason), m_total, m_pass, m_fail);
+    emit finished(m_total, m_pass, m_fail, reason);
 }
 
 void PointMatchEngine::pause()
@@ -198,7 +202,7 @@ void PointMatchEngine::startNext()
     if (!m_running || m_index >= m_tasks.size()) {
         m_running = false;
         qCInfo(logPtm, "对点完成 总=%d 通过=%d 失败=%d", m_total, m_pass, m_fail);
-        emit finished(m_total, m_pass, m_fail);
+        emit finished(m_total, m_pass, m_fail, PtmFinishReason::Completed);
         return;
     }
 
@@ -364,8 +368,14 @@ void PointMatchEngine::finishCurrent(const QString &status, const QString &sent,
     r.error = error;
     r.reason = reason;
 
-    if (status == "PASS") m_pass++; else m_fail++;
-    saveResult(r);
+    // 写库失败属于本次对点失败，界面必须明确反馈，不能仅显示内存中的成功结果。
+    if (!saveResult(r)) {
+        r.status = "FAIL";
+        r.reason = r.reason.isEmpty()
+            ? QStringLiteral("结果保存失败")
+            : r.reason + QStringLiteral("；结果保存失败");
+    }
+    if (r.status == "PASS") m_pass++; else m_fail++;
     emit pointFinished(r);
 
     m_index++;
@@ -374,10 +384,17 @@ void PointMatchEngine::finishCurrent(const QString &status, const QString &sent,
     m_intervalTimer.start(qMax(0, m_cfg.sendIntervalMs));
 }
 
-void PointMatchEngine::saveResult(const PtmResult &r)
+bool PointMatchEngine::saveResult(const PtmResult &r)
 {
-    DBManager::instance().updateMappingTestResult(
-        r.mappingId, r.status, r.sent, r.recv, r.error);
+    return DBManager::instance().updateMappingTestResult(
+        r.mappingId, r.status, r.sent, r.recv, r.error, r.reason);
+}
+
+void PointMatchEngine::onChannelStateChanged()
+{
+    // 仅运行中的任务响应断链；建链阶段的状态变化不属于任务异常。
+    if (m_running && (!isLinkReady() || serverClientCount() == 0))
+        stop(PtmFinishReason::ChannelDisconnected);
 }
 
 bool PointMatchEngine::timeOk(const QDateTime &ts) const

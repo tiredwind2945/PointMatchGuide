@@ -12,10 +12,16 @@ PointMatchTransportAdapter::PointMatchTransportAdapter(
                 this, &PointMatchTransport::yxReceived);
         connect(m_simu104, &Simu104Controller::ycReceived,
                 this, &PointMatchTransport::ycReceived);
+        connect(m_simu104, &Simu104Controller::clientStateChanged,
+                this, [this]() { emit channelStateChanged(); });
     }
     if (m_simu61850) {
         connect(m_simu61850, &Simu61850Controller::mmsWriteReceived,
                 this, &PointMatchTransport::mmsWriteReceived);
+        connect(m_simu61850, &Simu61850Controller::serverStateChanged,
+                this, [this]() { emit channelStateChanged(); });
+        connect(m_simu61850, &Simu61850Controller::clientCountChanged,
+                this, [this]() { emit channelStateChanged(); });
     }
 }
 
