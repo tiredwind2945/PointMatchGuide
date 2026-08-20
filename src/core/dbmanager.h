@@ -157,6 +157,8 @@ public:
                            int masterPointId, int cimeRecordId,
                            double similarity, const QString &mappingStatus);
     QVector<PointMappingRecord> loadPointMappings(int projectId);
+    /// 加载以主站点表为基准的主厂站页面只读点表。
+    QVector<FormalPointRecord> loadFormalPointTable(int projectId);
     /// 工程是否已有映射记录（打开工程时判断是否需要重建映射）
     bool hasPointMappings(int projectId);
     /// 更新一条映射的主站/RCD/SCD 关联（传 0/负值表示解除对应关联）

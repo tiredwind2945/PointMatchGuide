@@ -13,6 +13,8 @@
 #include "pointmatchengine.h"
 #include "ui/controllers/pointmatchtransportadapter.h"
 #include "pointmatchcontroller.h"
+#include "core/formalpointmatchengine.h"
+#include "ui/controllers/formalpointmatchcontroller.h"
 #include "backendverifycontroller.h"
 #include "reportpagecontroller.h"
 #include "logging/logmanager.h"
@@ -120,6 +122,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_importCtrl.get(), &ImportController::dataImported, this, [this]() {
         if (m_ptmCtrl)
             m_ptmCtrl->reloadPointTable();
+        if (m_formalPtmCtrl)
+            m_formalPtmCtrl->reloadMappings();
     });
 
     this->initUI();
@@ -130,6 +134,8 @@ MainWindow::~MainWindow()
     // UI 尚存活时先终止业务与通信，避免 QObject 子对象析构阶段仍有协议回调。
     if (m_ptmEngine)
         m_ptmEngine->stop();
+    if (m_formalPtmEngine)
+        m_formalPtmEngine->stop();
     if (m_simu104Ctrl)
         m_simu104Ctrl->shutdown();
     if (m_simu61850Ctrl && !m_simu61850Ctrl->shutdownAndWait())
@@ -174,15 +180,23 @@ void MainWindow::initUI()
         m_logWindow->raise();
         m_logWindow->activateWindow();
     });
-    connect(ui->btn_disconnect_all, &QPushButton::clicked, this, [this]() {
+    const auto disconnectAllChannels = [this]() {
         // 先以明确原因停止任务，再关闭底层通道，避免状态被解释为正常完成。
         if (m_ptmCtrl)
             m_ptmCtrl->handleAllChannelsDisconnected();
+        if (m_formalPtmCtrl)
+            m_formalPtmCtrl->handleAllChannelsDisconnected();
         if (m_simu104Ctrl)
             m_simu104Ctrl->disconnectChannel();
         if (m_simu61850Ctrl)
             m_simu61850Ctrl->stopServer();
-    });
+    };
+    connect(ui->btn_disconnect_all, &QPushButton::clicked,
+            this, disconnectAllChannels);
+    connect(ui->btn_formal_disconnect_all, &QPushButton::clicked,
+            this, disconnectAllChannels);
+    connect(ui->chk_formal_advanced, &QCheckBox::toggled,
+            this, &MainWindow::setFormalAdvancedDebugVisible);
 
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
         ui->stepBar->setCurrentStep(step);
@@ -431,6 +445,12 @@ void MainWindow::initPage4()
     m_ptmCtrl = new PointMatchController(ui.get(), this, m_ptmEngine);
     m_ptmCtrl->init();
 
+    // 主厂站自动对点使用相反的数据方向：104 接收后按三表映射更新 61850 模型。
+    m_formalPtmEngine = new FormalPointMatchEngine(m_ptmTransport, this);
+    m_formalPtmCtrl = new FormalPointMatchController(
+        ui.get(), this, m_formalPtmEngine);
+    m_formalPtmCtrl->init();
+
     // 后台验证控制器（页面4 "后台验证" tab：告警导入 + 后台侧比对）
     m_backendCtrl = new BackendVerifyController(ui.get(), this);
     m_backendCtrl->init();
@@ -460,28 +480,37 @@ void MainWindow::applyProjectMode()
     const int idx104 = ui->tab_simu->indexOf(ui->tab_simu_104);
     const int idx61850 = ui->tab_simu->indexOf(ui->tab_simu_61850);
     const int idxPtm = ui->tab_simu->indexOf(ui->tab_simu_ptm);
+    const int idxFormalPtm = ui->tab_simu->indexOf(ui->tab_simu_formal_ptm);
     const int idxBackend = ui->tab_simu->indexOf(ui->tab_simu_backend);
     const bool station = m_projectMode == QLatin1String(ProjectMode::kStation);
-    // 站内模式以自动对点为主工作台；104/61850 页面仅通过高级调试入口临时显示。
-    const bool show104 = policy.simulator104 && (!station || m_stationAdvancedDebug);
-    const bool show61850 = policy.simulator61850 && (!station || m_stationAdvancedDebug);
+    const bool formal = m_projectMode == QLatin1String(ProjectMode::kFormal);
+    // station/formal 都以各自自动对点页为主工作台，协议页通过高级调试开关显示。
+    const bool show104 = formal ? m_formalAdvancedDebug
+                                : policy.simulator104 && (!station || m_stationAdvancedDebug);
+    const bool show61850 = formal ? m_formalAdvancedDebug
+                                  : policy.simulator61850 && (!station || m_stationAdvancedDebug);
     if (idx104 >= 0)
         ui->tab_simu->setTabVisible(idx104, show104);
     if (idx61850 >= 0)
         ui->tab_simu->setTabVisible(idx61850, show61850);
     if (idxPtm >= 0)
         ui->tab_simu->setTabVisible(idxPtm, policy.localPointMatch);
+    if (idxFormalPtm >= 0)
+        ui->tab_simu->setTabVisible(idxFormalPtm, policy.formalPointMatch);
     if (idxBackend >= 0)
         ui->tab_simu->setTabVisible(idxBackend, policy.backendVerification);
     ui->chk_ptm_advanced->setVisible(station && policy.localPointMatch);
     // 模式刷新只同步状态，不应再次触发页面切换槽。
     const QSignalBlocker advancedBlocker(ui->chk_ptm_advanced);
     ui->chk_ptm_advanced->setChecked(m_stationAdvancedDebug);
+    const QSignalBlocker formalAdvancedBlocker(ui->chk_formal_advanced);
+    ui->chk_formal_advanced->setChecked(m_formalAdvancedDebug);
     // 若当前页被新模式隐藏，切换到该模式第一个可用的厂站端功能页。
     if (!ui->tab_simu->isTabVisible(ui->tab_simu->currentIndex())) {
-        const int preferred = idxPtm >= 0 && ui->tab_simu->isTabVisible(idxPtm)
-            ? idxPtm
-            : (show104 ? idx104 : idx61850);
+        const int preferred = idxFormalPtm >= 0 && ui->tab_simu->isTabVisible(idxFormalPtm)
+            ? idxFormalPtm
+            : (idxPtm >= 0 && ui->tab_simu->isTabVisible(idxPtm)
+                ? idxPtm : (show104 ? idx104 : idx61850));
         if (preferred >= 0)
             ui->tab_simu->setCurrentIndex(preferred);
     }
@@ -490,6 +519,25 @@ void MainWindow::applyProjectMode()
     ui->grb_netconfig_104->setVisible(policy.channel104);
     ui->grb_netconfig_61850->setVisible(policy.channel61850);
     ui->grb_netconfig_backend->setVisible(policy.channelBackend);
+}
+
+void MainWindow::setFormalAdvancedDebugVisible(bool visible)
+{
+    if (m_projectMode != QLatin1String(ProjectMode::kFormal))
+        return;
+    if (m_formalAdvancedDebug == visible)
+        return;
+    m_formalAdvancedDebug = visible;
+    applyProjectMode();
+    if (m_formalAdvancedDebug) {
+        const int idx104 = ui->tab_simu->indexOf(ui->tab_simu_104);
+        if (idx104 >= 0)
+            ui->tab_simu->setCurrentIndex(idx104);
+    } else {
+        const int idxFormal = ui->tab_simu->indexOf(ui->tab_simu_formal_ptm);
+        if (idxFormal >= 0)
+            ui->tab_simu->setCurrentIndex(idxFormal);
+    }
 }
 
 void MainWindow::setStationAdvancedDebugVisible(bool visible)
@@ -582,6 +630,7 @@ void MainWindow::closeCurrentProject()
     // 停止自动对点引擎并复位面板
     if (m_ptmEngine) m_ptmEngine->stop();
     if (m_ptmCtrl) m_ptmCtrl->reset();
+    if (m_formalPtmCtrl) m_formalPtmCtrl->reset();
     if (m_backendCtrl) m_backendCtrl->reset();
     if (m_reportCtrl) m_reportCtrl->reset();
 
@@ -591,6 +640,7 @@ void MainWindow::closeCurrentProject()
     // 复位为站内模式主工作台；协议调试页保持默认收起。
     m_projectMode = ProjectMode::defaultMode();
     m_stationAdvancedDebug = false;
+    m_formalAdvancedDebug = false;
     applyProjectMode();
 
     // 重置导入状态标签
@@ -651,6 +701,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 {
     if (m_validationCtrl) m_validationCtrl->resetValidationState();
     if (m_ptmCtrl) m_ptmCtrl->reset();   // 切换工程时清空上次对点结果
+    if (m_formalPtmCtrl) m_formalPtmCtrl->reset();
     if (m_backendCtrl) m_backendCtrl->reset();
     m_currentProjectDir = projectDir;
     if (m_logManager) m_logManager->setProjectDir(projectDir);
@@ -665,11 +716,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     // 新工程在创建之初已经确定并持久化模式，打开时直接使用该工程属性。
     const QString mode = ProjectMode::normalize(info.value("Info/mode").toString());
     m_stationAdvancedDebug = false;
+    m_formalAdvancedDebug = false;
     m_projectMode = mode;
 
     // 初始化 project ID
     m_currentProjectId = DBManager::instance().ensureProject(projName, stationName, mode);
     if (m_ptmCtrl) m_ptmCtrl->reloadPointTable();
+    if (m_formalPtmCtrl) m_formalPtmCtrl->reloadMappings();
 
     // 更新窗口标题（含对点模式徽标）
     QString title = "自动对点向导";
@@ -684,6 +737,10 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         const int idxPtm = ui->tab_simu->indexOf(ui->tab_simu_ptm);
         if (idxPtm >= 0)
             ui->tab_simu->setCurrentIndex(idxPtm);
+    } else if (mode == QLatin1String(ProjectMode::kFormal)) {
+        const int idxFormalPtm = ui->tab_simu->indexOf(ui->tab_simu_formal_ptm);
+        if (idxFormalPtm >= 0)
+            ui->tab_simu->setCurrentIndex(idxFormalPtm);
     }
 
     // 更新厂站名

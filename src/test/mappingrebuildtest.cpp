@@ -26,6 +26,7 @@
 #include "store/mappingstore.h"
 #include "store/pointtablestore.h"
 
+#include <algorithm>
 #include <cstdio>
 
 static int g_failures = 0;
@@ -196,6 +197,19 @@ int main()
         CHECK(mappingForMaster(q, m4, &rcd, &scd, &status), "查询 m4 映射行");
         CHECK(rcd == 0 && scd == 0 && status == QStringLiteral("UNMAPPED"),
               "m4 落 UNMAPPED 占位行（rcd=0, scd=0）");
+
+        // 主厂站页面必须以 master_point 为基准。删除 m4 的派生映射后，
+        // 页面查询仍应返回全部 4 个主站点，并把 m4 标记为无映射。
+        q.prepare("DELETE FROM point_mapping WHERE master_point_id = ?");
+        q.addBindValue(m4);
+        CHECK(q.exec(), "删除 m4 派生映射用于页面基准测试");
+        const QVector<FormalPointRecord> formalPoints = map.loadFormalPointTable(projectId);
+        CHECK(formalPoints.size() == 4, "主厂站页面查询包含全部主站点");
+        const auto m4It = std::find_if(formalPoints.cbegin(), formalPoints.cend(),
+            [m4](const FormalPointRecord &point) { return point.masterPointId == m4; });
+        CHECK(m4It != formalPoints.cend() && m4It->mappingCount == 0
+                  && m4It->mappingId == 0,
+              "没有 point_mapping 的主站点仍显示为未映射");
     } // 关闭连接句柄，允许 removeDatabase
 
     QSqlDatabase::removeDatabase(connName);

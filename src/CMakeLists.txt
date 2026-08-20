@@ -148,6 +148,7 @@ set(SRC_FILES
     ui/controllers/simu61850controller.cpp
     ui/controllers/pointmatchcontroller.cpp
     ui/controllers/pointmatchtransportadapter.cpp
+    ui/controllers/formalpointmatchcontroller.cpp
     ui/controllers/backendverifycontroller.cpp
     ui/controllers/reportpagecontroller.cpp
     core/powerdictmanager.cpp
@@ -158,6 +159,8 @@ set(SRC_FILES
     core/ptmverifier.cpp
     core/pointmatchtransport.h
     core/pointmatchengine.cpp
+    core/formalpointmatchengine.cpp
+    core/formalpointmatchengine.h
     core/backendverifier.cpp
     core/reportbuilder.cpp
     core/reportpdfwriter.cpp
@@ -496,6 +499,20 @@ target_include_directories(pmg_projectmode_test PRIVATE
 target_link_libraries(pmg_projectmode_test PRIVATE Qt5::Core)
 add_test(NAME projectmode COMMAND pmg_projectmode_test)
 
+# 主厂站自动对点核心链路：104 接收、唯一映射、转换与 61850 更新。
+add_executable(pmg_formalpointmatchengine_test
+    test/formalpointmatchenginetest.cpp
+    core/formalpointmatchengine.cpp
+    core/pointmatchtransport.h
+)
+target_include_directories(pmg_formalpointmatchengine_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_formalpointmatchengine_test PRIVATE Qt5::Core)
+set_target_properties(pmg_formalpointmatchengine_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
+add_test(NAME formalpointmatchengine COMMAND pmg_formalpointmatchengine_test)
+
 # 核心业务纯逻辑测试：对点值/品质判定、Reference 匹配、后台告警核对。
 add_executable(pmg_corelogic_test
     test/corelogictest.cpp
@@ -565,11 +582,16 @@ add_test(NAME simu104eventpolicy COMMAND pmg_simu104eventpolicy_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
+    core/dbmanager.cpp
     core/pointmatchengine.cpp
+    core/formalpointmatchengine.cpp
+    core/formalpointmatchengine.h
     core/pointmatchtransport.h
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
     ui/controllers/pointmatchcontroller.cpp
+    ui/controllers/formalpointmatchcontroller.cpp
+    ui/controllers/formalpointmatchcontroller.h
     ui/controllers/networkconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
     ui/controllers/simu104controller.h

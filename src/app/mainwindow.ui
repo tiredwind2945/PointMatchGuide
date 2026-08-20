@@ -3142,7 +3142,7 @@
                   </property>
                   <property name="styleSheet">
                    <string notr="true">QHeaderView{ background: transparent; }
-QHeaderView::section { border: none; background: transparent; } 
+QHeaderView::section { border: none; background: transparent; }
 QTableCornerButton::section{ background: transparent; border: none; }
 QTableWidget { border: none;  background: transparent; }</string>
                   </property>
@@ -5454,7 +5454,7 @@ QTableWidget { border: none;  background: transparent; }</string>
          </widget>
          <widget class="QWidget" name="tab_simu_ptm">
           <attribute name="title">
-           <string>自动对点</string>
+           <string>站内远动校核</string>
           </attribute>
           <layout class="QVBoxLayout" name="vl_ptm">
            <property name="leftMargin">
@@ -5665,6 +5665,217 @@ QTableWidget { border: none;  background: transparent; }</string>
            </item>
            <item>
             <widget class="QLabel" name="lbl_ptm_summary"/>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="tab_simu_formal_ptm">
+          <attribute name="title">
+           <string>主厂站自动对点</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="vl_formal_ptm">
+           <property name="leftMargin">
+            <number>6</number>
+           </property>
+           <property name="topMargin">
+            <number>6</number>
+           </property>
+           <property name="rightMargin">
+            <number>6</number>
+           </property>
+           <property name="bottomMargin">
+            <number>6</number>
+           </property>
+           <item>
+            <layout class="QHBoxLayout" name="hl_formal_linkstatus">
+             <item>
+              <widget class="QCheckBox" name="chk_formal_advanced">
+               <property name="toolTip">
+                <string>显示104接收和61850装置模拟调试页面</string>
+               </property>
+               <property name="text">
+                <string>显示高级调试页面</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_31">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_formal_104status">
+               <property name="text">
+                <string>104 接收：未连接</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_formal_61850status">
+               <property name="text">
+                <string>61850 服务：已停止</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_formal_disconnect_all">
+               <property name="toolTip">
+                <string>停止点位转发、断开104连接并停止61850服务</string>
+               </property>
+               <property name="text">
+                <string>断开全部通道</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="spacer_formal_linkstatus">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_formal_runstatus">
+               <property name="styleSheet">
+                <string notr="true">font-weight: bold;</string>
+               </property>
+               <property name="text">
+                <string>转发状态：未启动</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="hl_formal_toolbar">
+             <item>
+              <widget class="QLabel" name="lbl_formal_type">
+               <property name="text">
+                <string>类型：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="cmb_formal_type"/>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_formal_status">
+               <property name="text">
+                <string>状态：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="cmb_formal_status"/>
+             </item>
+             <item>
+              <spacer name="spacer_formal_toolbar">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_formal_start">
+               <property name="toolTip">
+                <string>通道和三表映射就绪后，开始接收并转发主站点位</string>
+               </property>
+               <property name="text">
+                <string>开始转发</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_formal_pause">
+               <property name="enabled">
+                <bool>false</bool>
+               </property>
+               <property name="text">
+                <string>暂停</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_formal_stop">
+               <property name="enabled">
+                <bool>false</bool>
+               </property>
+               <property name="text">
+                <string>停止</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_formal_clear">
+               <property name="text">
+                <string>清空记录</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="tbw_formal_result">
+             <property name="alternatingRowColors">
+              <bool>true</bool>
+             </property>
+             <property name="selectionBehavior">
+              <enum>QAbstractItemView::SelectRows</enum>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="hl_formal_summary">
+             <item>
+              <widget class="QLabel" name="lbl_formal_summary">
+               <property name="text">
+                <string>收到 0 点，模型已更新 0 点，异常 0 点</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="spacer_formal_summary">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_formal_safetytip">
+               <property name="styleSheet">
+                <string notr="true">color: #b26a00;</string>
+               </property>
+               <property name="text">
+                <string>当前仅转发遥信、遥测；未启用遥控、遥调转换</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
            </item>
           </layout>
          </widget>
@@ -6078,10 +6289,10 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="rdogroup_backend"/>
   <buttongroup name="rdogroup_104"/>
   <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
  </buttongroups>
 </ui>

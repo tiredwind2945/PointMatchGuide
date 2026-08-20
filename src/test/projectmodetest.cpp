@@ -30,13 +30,14 @@ int main(int argc, char *argv[])
 
     const auto masterSim = ProjectMode::uiPolicy(QString::fromLatin1(ProjectMode::kMasterSim));
     ok &= require(masterSim.simulator104 && !masterSim.simulator61850
-                      && !masterSim.localPointMatch && !masterSim.externalTask,
+                      && !masterSim.localPointMatch && !masterSim.formalPointMatch,
                   "模拟主站模式不能启用装置模拟或外部任务");
 
     const auto formal = ProjectMode::uiPolicy(QString::fromLatin1(ProjectMode::kFormal));
     ok &= require(!formal.simulator104 && formal.simulator61850
                       && !formal.localPointMatch && !formal.backendVerification
-                      && formal.externalTask,
+                      && formal.channel104 && formal.channel61850
+                      && formal.formalPointMatch,
                   "正式模式必须保持厂站端执行器职责边界");
 
     return ok ? 0 : 1;

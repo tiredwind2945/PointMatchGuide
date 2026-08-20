@@ -252,3 +252,27 @@ struct PointMatchConfig {
     int    retryCount = 1;              // 失败重试次数
     int    sendIntervalMs = 200;         // 相邻点发送间隔（毫秒）
 };
+
+/// 主厂站自动对点页面只读记录。
+/// 以主站点表为基准，即使没有 point_mapping 记录也必须返回该主站点。
+struct FormalPointRecord {
+    int masterPointId = 0;
+    int masterPointNo = 0;
+    QString masterPointName;
+    int masterPointType = 0;
+    int masterIoa = 0;
+    int masterAsdu = 0;
+    double masterRatio = 1.0;
+
+    int mappingId = 0;
+    int mappingCount = 0;
+    QString mappingStatus;
+    int rcdPointId = 0;
+    QString rcdPointName;
+    QString rcdReference;
+    int scdPointId = 0;
+    QString scdPointName;
+    int scdPointType = 0;
+    QString scdReference;
+    QString iedName;
+};

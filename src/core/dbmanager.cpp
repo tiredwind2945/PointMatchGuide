@@ -494,6 +494,11 @@ QVector<PointMappingRecord> DBManager::loadPointMappings(int projectId)
     return m_mappingStore.loadPointMappings(projectId);
 }
 
+QVector<FormalPointRecord> DBManager::loadFormalPointTable(int projectId)
+{
+    return m_mappingStore.loadFormalPointTable(projectId);
+}
+
 bool DBManager::hasPointMappings(int projectId)
 {
     return m_mappingStore.hasPointMappings(projectId);

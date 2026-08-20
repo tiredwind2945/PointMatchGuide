@@ -172,6 +172,58 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
     return result;
 }
 
+QVector<FormalPointRecord> MappingStore::loadFormalPointTable(int projectId)
+{
+    QVector<FormalPointRecord> result;
+    QSqlQuery query(m_db);
+    // 每个主站点只返回一行。mappingCount 用于显式标记歧义；存在多条映射时
+    // 取最小 id 仅供展示关联信息，业务引擎仍会拒绝非唯一映射。
+    query.prepare(
+        "SELECT mp.id, mp.master_point_no, mp.name, mp.point_type, mp.ioa,"
+        "  mp.asdu, mp.ratio,"
+        "  m.id, m.mapping_status,"
+        "  (SELECT COUNT(*) FROM point_mapping mc"
+        "    WHERE mc.project_id = mp.project_id AND mc.master_point_id = mp.id),"
+        "  r.id, r.description, r.reference,"
+        "  s.id, s.name, s.point_type, s.reference, s.ied_name"
+        " FROM master_point mp"
+        " LEFT JOIN point_mapping m ON m.id = ("
+        "   SELECT MIN(mm.id) FROM point_mapping mm"
+        "    WHERE mm.project_id = mp.project_id AND mm.master_point_id = mp.id)"
+        " LEFT JOIN rcd_point r ON r.id = m.rcd_point_id"
+        " LEFT JOIN scd_point s ON s.id = m.scd_point_id"
+        " WHERE mp.project_id = ?"
+        " ORDER BY mp.master_point_no, mp.id");
+    query.addBindValue(projectId);
+    if (!query.exec()) {
+        qWarning() << "Load formal point table failed:" << query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        FormalPointRecord record;
+        record.masterPointId = query.value(0).toInt();
+        record.masterPointNo = query.value(1).toInt();
+        record.masterPointName = query.value(2).toString();
+        record.masterPointType = query.value(3).toInt();
+        record.masterIoa = query.value(4).toInt();
+        record.masterAsdu = query.value(5).toInt();
+        record.masterRatio = query.value(6).toDouble();
+        record.mappingId = query.value(7).toInt();
+        record.mappingStatus = query.value(8).toString();
+        record.mappingCount = query.value(9).toInt();
+        record.rcdPointId = query.value(10).toInt();
+        record.rcdPointName = query.value(11).toString();
+        record.rcdReference = query.value(12).toString();
+        record.scdPointId = query.value(13).toInt();
+        record.scdPointName = query.value(14).toString();
+        record.scdPointType = query.value(15).toInt();
+        record.scdReference = query.value(16).toString();
+        record.iedName = query.value(17).toString();
+        result.append(record);
+    }
+    return result;
+}
+
 bool MappingStore::hasPointMappings(int projectId)
 {
     QSqlQuery query(m_db);

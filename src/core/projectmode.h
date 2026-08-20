@@ -18,7 +18,7 @@ struct UiPolicy
     bool channel104 = false;
     bool channel61850 = false;
     bool channelBackend = false;
-    bool externalTask = false;       ///< 接收外部主站程序下发的任务
+    bool formalPointMatch = false;   ///< 接收 104 点位并映射转发到 IEC 61850
 };
 
 /// 站内远动校核（默认）：单机闭环全功能（主站模拟+装置模拟+自动对点+后台验证）
