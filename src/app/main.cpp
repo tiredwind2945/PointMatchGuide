@@ -103,7 +103,7 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
 
     // 2. 添加 IED IP
     QString errMsg;
-    bool ok = WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errMsg);
+    bool ok = WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errMsg, mask);
     if (!ok)
         qWarning() << "addIedIPs failed:" << errMsg;
     return ok;

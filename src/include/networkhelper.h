@@ -1079,7 +1079,8 @@ try_netplan:
 
     /// 为指定网卡批量添加 IED IP（61850 间隔层设备模拟）
     /// 需要 root 权限（在 pkexec 上下文中调用）
-    inline bool addIedIPs(const QString &netcard, const QStringList &iedIPs, QString *errorMsg = nullptr) {
+    inline bool addIedIPs(const QString &netcard, const QStringList &iedIPs,
+                          QString *errorMsg = nullptr, const QString &netmask = QString()) {
         if (iedIPs.isEmpty()) return true;
 
 #ifdef Q_OS_WIN
@@ -1090,20 +1091,43 @@ try_netplan:
             const QString pureIP = trimmed.contains('/') ? trimmed.section('/', 0, 0) : trimmed;
             if (pureIP.isEmpty()) continue;
 
-            // 已存在则跳过（与网卡当前主地址比对）
-            bool exists = false;
-            const auto adapters = winAdapters();
-            for (const auto &a : adapters) {
-                if (a.name == netcard && a.ip == pureIP) {
-                    exists = true;
-                    break;
+            // 查询该接口的全部 IPv4；WinAdapterInfo 只保留一个地址，不能用于副 IP 去重。
+            QProcess showProc;
+            showProc.start("netsh", {"interface", "ipv4", "show", "addresses",
+                                      "name=" + netcard});
+            showProc.waitForFinished(5000);
+            const QString addressList = QString::fromLocal8Bit(showProc.readAllStandardOutput());
+            const bool exists = addressList.contains(
+                QRegularExpression(QString("(^|\\D)%1(\\D|$)")
+                    .arg(QRegularExpression::escape(pureIP))));
+
+            if (exists) {
+                // 修复旧版本已添加但 SkipAsSource=false 的 IED 地址。
+                QString escapedCard = netcard;
+                escapedCard.replace('\'', "''");
+                QProcess fixProc;
+                const QString command = QString(
+                    "Set-NetIPAddress -InterfaceAlias '%1' -IPAddress '%2' "
+                    "-SkipAsSource $true -ErrorAction Stop")
+                        .arg(escapedCard, pureIP);
+                fixProc.start("powershell.exe",
+                              {"-NoProfile", "-NonInteractive", "-Command", command});
+                if (!fixProc.waitForFinished(15000) || fixProc.exitCode() != 0) {
+                    QString err = QString::fromLocal8Bit(fixProc.readAllStandardError()).trimmed();
+                    if (errorMsg)
+                        *errorMsg = QString("修正辅助 IP %1 的源地址属性失败：%2")
+                                        .arg(pureIP, err);
+                    return false;
                 }
+                continue;
             }
-            if (exists) continue;
 
             QProcess proc;
-            proc.start("netsh", {"interface", "ip", "add", "address",
-                                 "name=" + netcard, "addr=" + pureIP, "mask=255.255.255.0"});
+            // IED 地址只是服务端监听用的辅助地址，必须禁止参与系统源地址选择。
+            // 否则 Windows 可能把最后添加的 IED IP 提升为首选地址，看起来像覆盖了主 IP。
+            proc.start("netsh", {"interface", "ipv4", "add", "address",
+                                 "name=" + netcard, "address=" + pureIP,
+                                 "mask=255.255.255.0", "skipassource=true"});
             if (!proc.waitForFinished(15000)) {
                 if (errorMsg) *errorMsg = QString("netsh 执行超时：%1").arg(pureIP);
                 return false;
@@ -1119,8 +1143,62 @@ try_netplan:
         }
         return true;
 #else
+        // 将界面掩码换算为连续 CIDR 前缀，IED 副 IP与主 IP使用相同网段。
+        int prefixLength = 24;
+        if (!netmask.trimmed().isEmpty()) {
+            bool maskOk = false;
+            const quint32 maskValue = QHostAddress(netmask.trimmed()).toIPv4Address(&maskOk);
+            bool zeroSeen = false;
+            prefixLength = 0;
+            for (int bit = 31; maskOk && bit >= 0; --bit) {
+                const bool one = (maskValue & (quint32(1) << bit)) != 0;
+                if (one && zeroSeen)
+                    maskOk = false;
+                else if (one)
+                    ++prefixLength;
+                else
+                    zeroSeen = true;
+            }
+            if (!maskOk) {
+                if (errorMsg) *errorMsg = QString("无效的子网掩码：%1").arg(netmask);
+                return false;
+            }
+        }
 
-        // 获取网卡当前已有 IP，避免重复添加
+        // 仅清理带本程序 label 的旧 IED 地址，取消勾选后不会残留，
+        // 也不会误删管理员手工配置的其他副 IP。
+    const QString managedLabel = netcard + ":pmg";
+    // Linux 地址标签受 IFNAMSIZ（含结尾零字符）限制。显式失败比静默把
+    // IED 地址加成普通地址更安全，否则后续无法可靠区分并清理受管副 IP。
+    if (managedLabel.toUtf8().size() > 15) {
+        if (errorMsg) {
+            *errorMsg = QString("网卡名过长，无法创建61850副IP标签: %1")
+                            .arg(netcard);
+        }
+        return false;
+    }
+        QProcess managedShow;
+        managedShow.start("ip", {"-4", "-o", "addr", "show", "dev", netcard});
+        managedShow.waitForFinished(5000);
+        const QString beforeCleanup = QString::fromUtf8(managedShow.readAllStandardOutput());
+        const QRegularExpression managedRx(
+            QString("\\binet\\s+([^\\s]+).*\\s%1(?:\\s|$)")
+                .arg(QRegularExpression::escape(managedLabel)));
+        auto managedIt = managedRx.globalMatch(beforeCleanup);
+        while (managedIt.hasNext()) {
+            const QString address = managedIt.next().captured(1);
+            QProcess delProc;
+            delProc.start("ip", {"addr", "del", address, "dev", netcard});
+            if (!delProc.waitForFinished(5000) || delProc.exitCode() != 0) {
+                if (errorMsg)
+                    *errorMsg = QString("清理旧 IED 副 IP %1 失败：%2")
+                                    .arg(address, QString::fromUtf8(
+                                         delProc.readAllStandardError()).trimmed());
+                return false;
+            }
+        }
+
+        // 获取网卡当前已有 IP，避免与主 IP或手工地址重复添加。
         QProcess ipShow;
         ipShow.start("ip", {"-4", "-o", "addr", "show", "dev", netcard});
         ipShow.waitForFinished(5000);
@@ -1128,15 +1206,15 @@ try_netplan:
 
         QStringList added;
         for (const QString &ip : iedIPs) {
-            QString trimmed = ip.trimmed();
-            if (trimmed.isEmpty()) continue;
-
-            // 自动补 /24（如果没带掩码）
-            if (!trimmed.contains('/'))
-                trimmed += "/24";
-
-            // 提取纯 IP（去掉 CIDR）用于重复检测
-            QString pureIP = trimmed.split('/').first();
+            const QString pureIP = ip.trimmed().section('/', 0, 0);
+            if (pureIP.isEmpty()) continue;
+            bool ipOk = false;
+            QHostAddress(pureIP).toIPv4Address(&ipOk);
+            if (!ipOk) {
+                if (errorMsg) *errorMsg = QString("无效的 IED IP：%1").arg(ip);
+                return false;
+            }
+            const QString trimmed = QString("%1/%2").arg(pureIP).arg(prefixLength);
 
             // 检查是否已存在（精确匹配：找 "inet <ip>/" 行）
             if (existing.contains(QRegularExpression(QString("\\binet\\s+%1/").arg(QRegularExpression::escape(pureIP))))) {
@@ -1146,7 +1224,8 @@ try_netplan:
 
             // 用 ip addr add 添加（需要 root）
             QProcess addProc;
-            addProc.start("ip", {"addr", "add", trimmed, "dev", netcard});
+            addProc.start("ip", {"addr", "add", trimmed, "dev", netcard,
+                                  "label", managedLabel});
             addProc.waitForFinished(5000);
             if (addProc.exitCode() != 0) {
                 QString err = addProc.readAllStandardError().trimmed();
@@ -1161,6 +1240,24 @@ try_netplan:
 
         if (!added.isEmpty())
             qDebug() << "Total" << added.size() << "IED IPs added to" << netcard;
+
+        // 回读验证全部勾选地址，失败时禁止启动 61850 服务。
+        QProcess verifyProc;
+        verifyProc.start("ip", {"-4", "-o", "addr", "show", "dev", netcard});
+        verifyProc.waitForFinished(5000);
+        const QString verified = QString::fromUtf8(verifyProc.readAllStandardOutput());
+        for (const QString &ip : iedIPs) {
+            const QString pureIP = ip.trimmed().section('/', 0, 0);
+            const QRegularExpression expected(
+                QString("\\binet\\s+%1/%2\\b")
+                    .arg(QRegularExpression::escape(pureIP))
+                    .arg(prefixLength));
+            if (!verified.contains(expected)) {
+                if (errorMsg)
+                    *errorMsg = QString("IED 副 IP %1 配置后回读验证失败").arg(pureIP);
+                return false;
+            }
+        }
 
         return true;
 #endif

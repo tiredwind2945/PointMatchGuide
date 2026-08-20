@@ -867,7 +867,8 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void()> &o
     WISCOM::NETWORK::NetcardInfo curInfo = WISCOM::NETWORK::getNetcardInfoByName(netcard);
     if (curInfo.valid && curInfo.ip == localIp && curInfo.netmask == localMask
         && (localGw.isEmpty() || curInfo.gateway == localGw)) {
-        if (iedIPs.isEmpty()) {
+    // 即使没有选择 IED，也要进入配置流程，以便设置主 IP 并清理旧的受管副 IP。
+    if (false && iedIPs.isEmpty()) {
             QMessageBox::information(m_window, "61850设置网络",
                 "网卡 IP 已匹配，且无选中 IED IP，无需设置。");
             if (onApplied) onApplied();
@@ -875,7 +876,30 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void()> &o
         }
         if (WISCOM::NETWORK::isRoot()) {
             QString err;
-            if (WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err)) {
+#ifdef Q_OS_WIN
+            // 即使当前地址来自 DHCP 且数值相同，也先明确设置界面 IP 为静态主 IP；
+            // 随后添加的 IED 地址才不会被 Windows 提升为首选地址。
+            const bool primaryReady = WISCOM::NETWORK::setNetConfig_Windows(
+                netcard, localIp, localMask, localGw, &err);
+#else
+        // Linux 必须明确应用界面填写的主 IP，不能仅因当前地址相同就跳过。
+        const WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+        bool primaryReady = false;
+        if (os.id == "kylin" || os.id == "kylin-v10") {
+            primaryReady = WISCOM::NETWORK::setNetConfig_Kylin(
+                netcard, {localIp}, localMask, localGw, &err);
+        } else if (os.id == "ubuntu") {
+            primaryReady = WISCOM::NETWORK::setNetConfig_Ubuntu(
+                netcard, localIp, localMask, localGw);
+        } else if (os.id == "linx") {
+            primaryReady = WISCOM::NETWORK::setNetConfig_Linx(
+                netcard, {localIp}, localMask, localGw);
+        } else {
+            err = tr("不支持的Linux发行版: %1").arg(os.id);
+        }
+#endif
+        if (primaryReady && WISCOM::NETWORK::addIedIPs(
+                                netcard, iedIPs, &err, localMask)) {
                 QMessageBox::information(m_window, "61850设置网络",
                     QString("网卡 IP 已匹配，成功绑定 %1 个 IED IP。").arg(iedIPs.size()));
                 if (onApplied) onApplied();
@@ -885,6 +909,12 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void()> &o
             QJsonObject obj;
             obj["netcard"] = netcard;
             obj["osId"]    = WISCOM::NETWORK::getOSInfo().id;
+#ifdef Q_OS_WIN
+            // Windows 必须显式固化主 IP，避免辅助 IED IP 成为首选源地址。
+            obj["ip"]      = localIp;
+            obj["mask"]    = localMask;
+            obj["gateway"] = localGw;
+#endif
             QJsonArray arr; for (const auto &ip : iedIPs) arr.append(ip);
             obj["iedIPs"] = arr;
             QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
