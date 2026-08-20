@@ -68,7 +68,7 @@ private:
     NetworkConfigController *m_network;
 
     // ---- 61850 协议级配置（供高级配置弹窗/保存使用）----
-    QString m_61850Version = "Edition 2";
+    QString m_61850Version = "Edition 1";
     int m_61850MmsPort = 102;
     bool m_61850GooseEnabled = false;
     bool m_61850SvEnabled = false;
