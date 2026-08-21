@@ -32,10 +32,13 @@ private:
     void onClear();
     void onPointProcessed(const FormalPointMatchResult &result);
     void refreshStatus();
+    void refilterTable();
     void updateSummary();
     void populatePointTable(const QVector<FormalPointRecord> &points);
     void updateResultRow(int row, const FormalPointMatchResult &result);
-    bool matchesFilter(const FormalPointMatchResult &result) const;
+    bool matchesRowFilter(const QString &typeText, const QString &statusText) const;
+    /// 行定位键：(点类型, 归一化 104 IOA)，与引擎 mappingKey 同一套地址约定
+    static quint64 rowKey(int pointType, int ioa);
     static QString pointTypeText(int pointType);
     static QString statusText(const QString &status);
 
@@ -46,6 +49,10 @@ private:
     int m_receivedCount = 0;
     int m_updatedCount = 0;
     int m_failedCount = 0;
+    int m_pausedCount = 0; ///< 暂停期间收到的点数，与“异常”分开统计
     int m_pointCount = 0;
     QHash<int, int> m_rowByMappingId;
+    /// 预填行按（类型+归一化IOA）的备用索引：映射缺失/歧义/暂停的结果
+    /// 没有 mappingId，靠它定位回预填行，避免重复追加新行。
+    QHash<quint64, int> m_rowByTypeIoa;
 };

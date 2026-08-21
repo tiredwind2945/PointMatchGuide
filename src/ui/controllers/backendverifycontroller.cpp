@@ -102,7 +102,7 @@ void BackendVerifyController::onVerify()
     const auto mappings = DBManager::instance().loadPointMappings(
         DBManager::instance().currentProjectId());
     const auto results = BackendVerifier::verify(
-        m_events, mappings, ui->spn_bv_threshold->value(), ui->spn_bv_window->value());
+        m_events, mappings, ui->spb_bv_threshold->value(), ui->spb_bv_window->value());
 
     refreshResultTable(results);
 

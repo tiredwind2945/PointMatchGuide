@@ -95,7 +95,7 @@ void ReportPageController::refresh()
         events = m_window->backendController()->events();
     m_data = ReportBuilder::build(
         m_window->projectDir(), m_window->projectId(), events,
-        ui->spn_bv_threshold->value(), ui->spn_bv_window->value(),
+        ui->spb_bv_threshold->value(), ui->spb_bv_window->value(),
         m_window->projectMode());
     fillStatCards(); fillTypeTable(); fillBackendTable(); rebuildDetailTable();
 }

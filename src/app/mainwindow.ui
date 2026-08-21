@@ -5591,7 +5591,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QDoubleSpinBox" name="spn_ptm_testvalue">
+              <widget class="QDoubleSpinBox" name="spb_ptm_testvalue">
                <property name="decimals">
                 <number>2</number>
                </property>
@@ -5847,9 +5847,9 @@ QTableWidget { border: none;  background: transparent; }</string>
             <layout class="QHBoxLayout" name="hl_formal_summary">
              <item>
               <widget class="QLabel" name="lbl_formal_summary">
-               <property name="text">
-                <string>收到 0 点，模型已更新 0 点，异常 0 点</string>
-               </property>
+                <property name="text">
+                 <string>点表 0 点；收到 0 点，模型已更新 0 点，异常 0 点，暂停期间收到 0 点</string>
+                </property>
               </widget>
              </item>
              <item>
@@ -5940,7 +5940,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QDoubleSpinBox" name="spn_bv_threshold">
+              <widget class="QDoubleSpinBox" name="spb_bv_threshold">
                <property name="decimals">
                 <number>2</number>
                </property>
@@ -5963,7 +5963,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QSpinBox" name="spn_bv_window">
+              <widget class="QSpinBox" name="spb_bv_window">
                <property name="suffix">
                 <string> 秒</string>
                </property>

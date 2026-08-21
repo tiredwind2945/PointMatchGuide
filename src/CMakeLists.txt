@@ -580,6 +580,18 @@ target_link_libraries(pmg_simu104eventpolicy_test PRIVATE Qt5::Core)
 set_target_properties(pmg_simu104eventpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME simu104eventpolicy COMMAND pmg_simu104eventpolicy_test)
 
+# 主厂站自动对点行筛选口径：类型/状态下拉与界面文本匹配规则
+# （异常口径排除待接收与暂停期间收到，与汇总统计一致）。
+add_executable(pmg_formalrowfilter_test
+    test/formalrowfiltertest.cpp
+)
+target_include_directories(pmg_formalrowfilter_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_formalrowfilter_test PRIVATE Qt5::Core)
+set_target_properties(pmg_formalrowfilter_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME formalrowfilter COMMAND pmg_formalrowfilter_test)
+
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/dbmanager.cpp
@@ -773,7 +785,7 @@ add_test(NAME scdversion COMMAND pmg_scdversion_test)
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
-    mappingrebuild scdversion iec61850clientdialog
+    mappingrebuild scdversion iec61850clientdialog formalrowfilter
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")

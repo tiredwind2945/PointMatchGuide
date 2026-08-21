@@ -257,7 +257,7 @@ void PointMatchController::onStart()
     }
     prepareRunUi();
     m_engine->startSelected(DBManager::instance().currentProjectId(), mappingIds,
-                            ui->spn_ptm_testvalue->value());
+                            ui->spb_ptm_testvalue->value());
 }
 
 void PointMatchController::onStop()
@@ -329,7 +329,7 @@ void PointMatchController::onTableDoubleClicked(int row, int)
     if (DBManager::instance().isProjectOpen()) {
         prepareRunUi();
         if (!m_engine->retest(DBManager::instance().currentProjectId(),
-                              mappingId, ui->spn_ptm_testvalue->value())) {
+                               mappingId, ui->spb_ptm_testvalue->value())) {
             restoreIdleUi();
             QMessageBox::warning(m_window, "单点重测", "无法建立该点的重测任务，请刷新点表后重试。");
         }

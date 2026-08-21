@@ -2,14 +2,29 @@
 
 #include "app/mainwindow.h"
 #include "core/dbmanager.h"
+#include "core/formalrowfilter.h"
 #include "simu104controller.h"
 #include "simu61850controller.h"
+#include "ui/simuuihelper.h"
 #include "ui_mainwindow.h"
 
 #include <QHeaderView>
 #include <QMessageBox>
 #include <QTableWidget>
 #include <QTimer>
+
+namespace {
+
+/// 行定位键：类型放高位、归一化 IOA 放低位。
+/// 遥测统一补 0x4000 段偏移（normalize104Ioa），与引擎映射索引同一套地址约定，
+/// 使“表内存的序号”与“线上收到的含偏移 IOA”能够互相匹配。
+quint64 rowKeyImpl(int pointType, int ioa)
+{
+    return (static_cast<quint64>(static_cast<quint32>(pointType)) << 32)
+        | static_cast<quint32>(normalize104Ioa(pointType, ioa));
+}
+
+} // namespace
 
 FormalPointMatchController::FormalPointMatchController(Ui::MainWindow *ui,
                                                        MainWindow *window,
@@ -47,6 +62,11 @@ void FormalPointMatchController::init()
             this, &FormalPointMatchController::onStop);
     connect(ui->btn_formal_clear, &QPushButton::clicked,
             this, &FormalPointMatchController::onClear);
+    // 筛选条件下拉变化时重滤表格已有行（含预填充点表行），保证筛选实时生效。
+    connect(ui->cmb_formal_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &FormalPointMatchController::refilterTable);
+    connect(ui->cmb_formal_status, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &FormalPointMatchController::refilterTable);
     connect(m_engine, &FormalPointMatchEngine::pointProcessed,
             this, &FormalPointMatchController::onPointProcessed);
     connect(m_engine, &FormalPointMatchEngine::stateChanged, this,
@@ -75,8 +95,10 @@ void FormalPointMatchController::reset()
     m_receivedCount = 0;
     m_updatedCount = 0;
     m_failedCount = 0;
+    m_pausedCount = 0;
     m_pointCount = 0;
     m_rowByMappingId.clear();
+    m_rowByTypeIoa.clear();
     ui->tbw_formal_result->setRowCount(0);
     ui->lbl_formal_runstatus->setText(QStringLiteral("转发状态：未启动"));
     ui->btn_formal_start->setEnabled(true);
@@ -99,6 +121,12 @@ void FormalPointMatchController::reloadMappings()
     const QVector<FormalPointRecord> points = projectId > 0
         ? DBManager::instance().loadFormalPointTable(projectId)
         : QVector<FormalPointRecord>();
+    // 每次开始转发/导入刷新都会重建表格，会话计数必须同步清零，
+    // 否则第二轮转发沿用上一轮的收发统计。
+    m_receivedCount = 0;
+    m_updatedCount = 0;
+    m_failedCount = 0;
+    m_pausedCount = 0;
     populatePointTable(points);
 }
 
@@ -141,31 +169,62 @@ void FormalPointMatchController::onClear()
     m_receivedCount = 0;
     m_updatedCount = 0;
     m_failedCount = 0;
+    m_pausedCount = 0;
     ui->tbw_formal_result->setRowCount(0);
+    m_rowByMappingId.clear();
+    m_rowByTypeIoa.clear();
     updateSummary();
+}
+
+quint64 FormalPointMatchController::rowKey(int pointType, int ioa)
+{
+    return rowKeyImpl(pointType, ioa);
 }
 
 void FormalPointMatchController::onPointProcessed(const FormalPointMatchResult &result)
 {
     ++m_receivedCount;
+    // PAUSED 单独统计、不并入异常，与状态筛选“异常”的口径保持一致。
     if (result.status == QLatin1String("UPDATED"))
         ++m_updatedCount;
+    else if (result.status == QLatin1String("PAUSED"))
+        ++m_pausedCount;
     else
         ++m_failedCount;
     updateSummary();
 
-    if (!matchesFilter(result))
-        return;
-
     QTableWidget *table = ui->tbw_formal_result;
-    int row = m_rowByMappingId.value(result.mappingId, -1);
+    // 行定位：mappingId 优先（唯一可执行映射的精确路径）；
+    // 回退按（类型+归一化IOA）查预填行——未映射/映射歧义/暂停期间的结果
+    // 不带 mappingId，但预填表按主站点（类型+IOA）建行，必须能定位回去，
+    // 否则每收一次值就追加一行，表格被重复撑大。
+    int row = result.mappingId > 0
+        ? m_rowByMappingId.value(result.mappingId, -1) : -1;
+    if (row < 0)
+        row = m_rowByTypeIoa.value(rowKey(result.pointType,
+                                          static_cast<int>(result.ioa)), -1);
     if (row < 0) {
-        // 未知 IOA 或无法唯一映射的数据没有 mappingId，作为异常记录追加。
+        // 主站点表中不存在的 IOA 才追加异常行，且同一（类型,IOA）只加一行，
+        // 后续重复接收刷新该行而不是继续追加。
         row = table->rowCount();
         table->insertRow(row);
+        m_rowByTypeIoa.insert(rowKey(result.pointType,
+                                     static_cast<int>(result.ioa)), row);
+        if (result.mappingId > 0)
+            m_rowByMappingId.insert(result.mappingId, row);
     }
     updateResultRow(row, result);
-    table->scrollToBottom();
+    // 行数据始终刷新，可见性交给当前筛选控制，
+    // 避免被过滤的行停留在旧数据、取消筛选后又显示过期内容。
+    const bool visible = matchesRowFilter(pointTypeText(result.pointType),
+                                          statusText(result.status));
+    table->setRowHidden(row, !visible);
+    if (visible) {
+        // 选中并滚动到刚处理的点：预填行不一定在表格底部，
+        // scrollToBottom 会滚错位置；与站内对点表行为保持一致。
+        table->selectRow(row);
+        table->scrollToItem(table->item(row, 1), QAbstractItemView::PositionAtCenter);
+    }
 }
 
 void FormalPointMatchController::populatePointTable(
@@ -175,6 +234,7 @@ void FormalPointMatchController::populatePointTable(
     table->setUpdatesEnabled(false);
     table->setRowCount(0);
     m_rowByMappingId.clear();
+    m_rowByTypeIoa.clear();
     m_pointCount = points.size();
 
     for (const FormalPointRecord &point : points) {
@@ -182,6 +242,11 @@ void FormalPointMatchController::populatePointTable(
         table->insertRow(row);
         if (point.mappingId > 0)
             m_rowByMappingId.insert(point.mappingId, row);
+        // 备用索引：预填行按主站点（类型+归一化IOA）可反查；同键重复（同类型同IOA
+        // 的多个主站点）时保留首行。
+        const quint64 key = rowKey(point.masterPointType, point.masterIoa);
+        if (!m_rowByTypeIoa.contains(key))
+            m_rowByTypeIoa.insert(key, row);
 
         const bool executable = point.mappingCount == 1 && point.mappingId > 0
             && point.rcdPointId > 0 && point.scdPointId > 0
@@ -219,10 +284,12 @@ void FormalPointMatchController::populatePointTable(
     }
 
     table->setUpdatesEnabled(true);
-    ui->lbl_formal_summary->setText(
-        QStringLiteral("点表 %1 点；收到 %2 点，模型已更新 %3 点，异常 %4 点")
-            .arg(points.size()).arg(m_receivedCount)
-            .arg(m_updatedCount).arg(m_failedCount));
+    // 列宽自适应与其他结果表保持一致（含 QSS padding 补偿，防内容截断）。
+    resizeTableColumnsToContents(table);
+    table->horizontalHeader()->setStretchLastSection(true);
+    // 预填充行同样受类型/状态筛选控制（例如“模型已更新”视图应隐藏待接收行）。
+    refilterTable();
+    updateSummary();
 }
 
 void FormalPointMatchController::updateResultRow(
@@ -230,7 +297,8 @@ void FormalPointMatchController::updateResultRow(
 {
     QTableWidget *table = ui->tbw_formal_result;
     const QStringList cells{
-        result.mappingId > 0 ? QString::number(row + 1) : QString::number(result.sequence),
+        // 序号统一使用表格行号，映射行与追加的异常行保持同一编号规则。
+        QString::number(row + 1),
         result.timestamp.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")),
         pointTypeText(result.pointType), QString::number(result.ioa),
         result.pointName, result.receivedValue, result.convertedValue,
@@ -244,6 +312,10 @@ void FormalPointMatchController::updateResultRow(
         item->setText(cells.at(column));
         item->setData(Qt::UserRole, result.mappingId);
     }
+    // 实时结果列（接收值/转换值/时间戳等）内容变宽后同步自适应，
+    // 与站内对点结果表的逐点刷新行为保持一致。
+    resizeTableColumnsToContents(table);
+    table->horizontalHeader()->setStretchLastSection(true);
 }
 
 void FormalPointMatchController::refreshStatus()
@@ -262,28 +334,31 @@ void FormalPointMatchController::refreshStatus()
 void FormalPointMatchController::updateSummary()
 {
     ui->lbl_formal_summary->setText(
-        QStringLiteral("点表 %1 点；收到 %2 点，模型已更新 %3 点，异常 %4 点")
+        QStringLiteral("点表 %1 点；收到 %2 点，模型已更新 %3 点，异常 %4 点，暂停期间收到 %5 点")
             .arg(m_pointCount).arg(m_receivedCount)
-            .arg(m_updatedCount).arg(m_failedCount));
+            .arg(m_updatedCount).arg(m_failedCount).arg(m_pausedCount));
 }
 
-bool FormalPointMatchController::matchesFilter(const FormalPointMatchResult &result) const
+void FormalPointMatchController::refilterTable()
 {
-    const int typeIndex = ui->cmb_formal_type->currentIndex();
-    if (typeIndex == 1 && result.pointType != PointType::YX)
-        return false;
-    if (typeIndex == 2 && result.pointType != PointType::YC)
-        return false;
+    // 按当前类型/状态筛选刷新全部行的可见性（列2=类型，列9=状态）。
+    QTableWidget *table = ui->tbw_formal_result;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const QTableWidgetItem *typeItem = table->item(row, 2);
+        const QTableWidgetItem *statusItem = table->item(row, 9);
+        table->setRowHidden(row, !matchesRowFilter(
+            typeItem ? typeItem->text() : QString(),
+            statusItem ? statusItem->text() : QString()));
+    }
+}
 
-    const int statusIndex = ui->cmb_formal_status->currentIndex();
-    if (statusIndex == 1 && result.status != QLatin1String("UPDATED"))
-        return false;
-    if (statusIndex == 2 && (result.status == QLatin1String("UPDATED")
-                             || result.status == QLatin1String("PAUSED")))
-        return false;
-    if (statusIndex == 3 && result.status != QLatin1String("PAUSED"))
-        return false;
-    return true;
+bool FormalPointMatchController::matchesRowFilter(const QString &typeText,
+                                                  const QString &statusText) const
+{
+    // 筛选口径抽为纯函数（core/formalrowfilter.h），由 pmg_formalrowfilter_test 覆盖。
+    return FormalRowFilter::rowMatches(ui->cmb_formal_type->currentIndex(),
+                                       ui->cmb_formal_status->currentIndex(),
+                                       typeText, statusText);
 }
 
 QString FormalPointMatchController::pointTypeText(int pointType)
