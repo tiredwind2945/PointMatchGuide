@@ -30,6 +30,8 @@ void FormalPointMatchEngine::setMappings(const QVector<PointMappingRecord> &mapp
     for (const PointMappingRecord &mapping : mappings) {
         if (!isExecutable(mapping))
             continue;
+        if (mapping.masterAsdu > 0 && mapping.masterAsdu != m_transport->commonAddress())
+            continue;
         m_mappingIndex[mappingKey(static_cast<quint32>(mapping.masterIoa),
                                   mapping.masterPointType)].append(mapping);
         ++m_validMappingCount;
@@ -110,6 +112,12 @@ void FormalPointMatchEngine::processYX(quint32 ioa, bool value, quint8 quality,
     }
 
     const PointMappingRecord &mapping = mappings.first();
+    if (!m_transport->is61850PointReady(mapping.scdReference, PointType::YX)) {
+        emitRejected(ioa, PointType::YX, value ? QStringLiteral("1") : QStringLiteral("0"),
+                     quality, timestamp, QStringLiteral("SEND_FAILED"),
+                     QStringLiteral("目标 IED 未接入或 Reference/类型不可用"));
+        return;
+    }
     FormalPointMatchResult result;
     result.sequence = ++m_sequence;
     result.mappingId = mapping.id;
@@ -122,7 +130,11 @@ void FormalPointMatchEngine::processYX(quint32 ioa, bool value, quint8 quality,
     result.convertedValue = result.receivedValue;
     result.quality = quality;
     result.timestamp = timestamp.isValid() ? timestamp : QDateTime::currentDateTime();
-    const bool sent = m_transport->simulateYX(mapping.scdReference, value);
+    // IEC 104 QDS 的 IV/NT/SB/BL 任一置位均不能伪装为 GOOD；
+    // 当前 61850 适配层以 bit5 表示 BAD。
+    const quint8 targetQuality = (quality & 0xF0) != 0 ? 0x20 : 0;
+    const bool sent = m_transport->simulateYX(mapping.scdReference, value,
+                                               targetQuality, result.timestamp);
     result.status = sent ? QStringLiteral("UPDATED") : QStringLiteral("SEND_FAILED");
     result.reason = sent ? QStringLiteral("61850 模型已更新")
                          : QStringLiteral("61850 模型更新失败");
@@ -161,8 +173,21 @@ void FormalPointMatchEngine::processYC(quint32 ioa, float value, quint8 quality,
     }
 
     const PointMappingRecord &mapping = mappings.first();
-    const double ratio = qFuzzyIsNull(mapping.masterRatio) ? 1.0 : mapping.masterRatio;
-    const double converted = static_cast<double>(value) * ratio;
+    if (!m_transport->is61850PointReady(mapping.scdReference, PointType::YC)) {
+        emitRejected(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
+                     timestamp, QStringLiteral("SEND_FAILED"),
+                     QStringLiteral("目标 IED 未接入或 Reference/类型不可用"));
+        return;
+    }
+    // masterRatio 的统一语义为“一次值/二次值”；104 接收的是一次值，
+    // 模拟 IED 模型需要写入二次值。
+    const double converted = static_cast<double>(value) / mapping.masterRatio;
+    if (!qIsFinite(converted)) {
+        emitRejected(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
+                     timestamp, QStringLiteral("INVALID_VALUE"),
+                     QStringLiteral("遥测换算结果不是有限数"));
+        return;
+    }
     FormalPointMatchResult result;
     result.sequence = ++m_sequence;
     result.mappingId = mapping.id;
@@ -175,7 +200,9 @@ void FormalPointMatchEngine::processYC(quint32 ioa, float value, quint8 quality,
     result.convertedValue = QString::number(converted, 'g', 12);
     result.quality = quality;
     result.timestamp = timestamp.isValid() ? timestamp : QDateTime::currentDateTime();
-    const bool sent = m_transport->simulateYC(mapping.scdReference, converted);
+    const quint8 targetQuality = (quality & 0xF0) != 0 ? 0x20 : 0;
+    const bool sent = m_transport->simulateYC(mapping.scdReference, converted,
+                                               targetQuality, result.timestamp);
     result.status = sent ? QStringLiteral("UPDATED") : QStringLiteral("SEND_FAILED");
     result.reason = sent ? QStringLiteral("61850 模型已更新")
                          : QStringLiteral("61850 模型更新失败");
@@ -217,6 +244,11 @@ bool FormalPointMatchEngine::isExecutable(const PointMappingRecord &mapping)
         && !mapping.scdReference.trimmed().isEmpty()
         && (mapping.masterPointType == PointType::YX
             || mapping.masterPointType == PointType::YC)
-        && mapping.mappingStatus.compare(QStringLiteral("UNMAPPED"),
-                                         Qt::CaseInsensitive) != 0;
+        && mapping.scdPointType == mapping.masterPointType
+        && (mapping.masterPointType != PointType::YC
+            || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0))
+        && (mapping.mappingStatus.compare(QStringLiteral("AUTO"), Qt::CaseInsensitive) == 0
+            || mapping.mappingStatus.compare(QStringLiteral("MANUAL"), Qt::CaseInsensitive) == 0
+            || mapping.mappingStatus.compare(QStringLiteral("VALID"), Qt::CaseInsensitive) == 0
+            || mapping.mappingStatus.compare(QStringLiteral("PASS"), Qt::CaseInsensitive) == 0);
 }

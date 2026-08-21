@@ -15,10 +15,14 @@ public:
                                QObject *parent = nullptr);
 
     bool is104Connected() const override;
+    int commonAddress() const override;
     bool is61850ServerRunning() const override;
     int clientCount() const override;
-    bool simulateYX(const QString &reference, bool value) override;
-    bool simulateYC(const QString &reference, double value) override;
+    bool is61850PointReady(const QString &reference, int pointType) const override;
+    bool simulateYX(const QString &reference, bool value, quint8 quality,
+                    const QDateTime &timestamp) override;
+    bool simulateYC(const QString &reference, double value, quint8 quality,
+                    const QDateTime &timestamp) override;
     bool sendRemoteControl(int ioa, bool close) override;
     bool sendSetpoint(int ioa, double value) override;
 

@@ -238,6 +238,7 @@ struct PointMappingRecord {
     int     masterPointNo = 0;
     int     masterPointType = 0;   // 取值见 PointType 常量（用于类型筛选）
     int     masterIoa = 0;         // 主站 IOA（104 对点接收匹配用）
+    int     masterAsdu = 0;        // 主站公共地址（必须与当前 104 通道一致）
     double  masterRatio = 1.0;     // 主站遥测变比（对点换算用）
     QString rcdReference;          // RCD 引用（展示/校验用）
     QString iedName;

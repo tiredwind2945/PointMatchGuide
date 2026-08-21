@@ -7,6 +7,7 @@
 #include <QThread>
 #include <QMutex>
 #include <QAtomicInt>
+#include <QDateTime>
 #include "p61850server.h"
 
 class P6Data;
@@ -90,7 +91,8 @@ signals:
 public slots:
     /// 点表数据变化 → 同步 P6 模型并触发 RCB 报告（自动投递到工作线程执行）
     void onDataChanged(const QString &ied, const QString &ref,
-                       const QVariant &value, quint8 quality);
+                       const QVariant &value, quint8 quality,
+                       const QDateTime &timestamp = {});
 
 private slots:
     /// 工作线程内执行：SCD 加载 → 特权端口 → 启动 MMSLite 栈

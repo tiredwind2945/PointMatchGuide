@@ -161,6 +161,8 @@ set(SRC_FILES
     core/pointmatchengine.cpp
     core/formalpointmatchengine.cpp
     core/formalpointmatchengine.h
+    store/formalpointmatchstore.cpp
+    store/formalpointmatchstore.h
     core/backendverifier.cpp
     core/reportbuilder.cpp
     core/reportpdfwriter.cpp
@@ -513,6 +515,18 @@ target_link_libraries(pmg_formalpointmatchengine_test PRIVATE Qt5::Core)
 set_target_properties(pmg_formalpointmatchengine_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
 add_test(NAME formalpointmatchengine COMMAND pmg_formalpointmatchengine_test)
 
+# 主厂站自动对点运行和点级结果持久化回归。
+add_executable(pmg_formalpointmatchstore_test
+    test/formalpointmatchstoretest.cpp
+    store/formalpointmatchstore.cpp
+    core/formalpointmatchengine.cpp
+    core/pointmatchtransport.h
+)
+target_include_directories(pmg_formalpointmatchstore_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_formalpointmatchstore_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_formalpointmatchstore_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
+add_test(NAME formalpointmatchstore COMMAND pmg_formalpointmatchstore_test)
+
 # 核心业务纯逻辑测试：对点值/品质判定、Reference 匹配、后台告警核对。
 add_executable(pmg_corelogic_test
     test/corelogictest.cpp
@@ -594,6 +608,8 @@ add_test(NAME formalrowfilter COMMAND pmg_formalrowfilter_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
+    store/formalpointmatchstore.cpp
+    store/formalpointmatchstore.h
     core/dbmanager.cpp
     core/pointmatchengine.cpp
     core/formalpointmatchengine.cpp

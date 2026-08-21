@@ -15,10 +15,16 @@ public:
     ~PointMatchTransport() override = default;
 
     virtual bool is104Connected() const = 0;
+    virtual int commonAddress() const = 0;
     virtual bool is61850ServerRunning() const = 0;
     virtual int clientCount() const = 0;
-    virtual bool simulateYX(const QString &reference, bool value) = 0;
-    virtual bool simulateYC(const QString &reference, double value) = 0;
+    /// 目标 Reference 是否存在、类型兼容且所属 IED 当前具备接收方。
+    virtual bool is61850PointReady(const QString &reference, int pointType) const = 0;
+    /// 更新模型值、品质和时标；仅在模型实际接受更新时返回 true。
+    virtual bool simulateYX(const QString &reference, bool value, quint8 quality,
+                            const QDateTime &timestamp) = 0;
+    virtual bool simulateYC(const QString &reference, double value, quint8 quality,
+                            const QDateTime &timestamp) = 0;
     virtual bool sendRemoteControl(int ioa, bool close) = 0;
     virtual bool sendSetpoint(int ioa, double value) = 0;
 

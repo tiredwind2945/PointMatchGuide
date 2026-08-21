@@ -27,14 +27,20 @@ PointMatchTransportAdapter::PointMatchTransportAdapter(
 
 bool PointMatchTransportAdapter::is104Connected() const
 { return m_simu104 && m_simu104->isClientConnected(); }
+int PointMatchTransportAdapter::commonAddress() const
+{ return m_simu104 ? m_simu104->asduAddress() : 0; }
 bool PointMatchTransportAdapter::is61850ServerRunning() const
 { return m_simu61850 && m_simu61850->isServerRunning(); }
 int PointMatchTransportAdapter::clientCount() const
 { return m_simu61850 ? m_simu61850->clientCount() : 0; }
-bool PointMatchTransportAdapter::simulateYX(const QString &reference, bool value)
-{ return m_simu61850 && m_simu61850->simulateYX(reference, value); }
-bool PointMatchTransportAdapter::simulateYC(const QString &reference, double value)
-{ return m_simu61850 && m_simu61850->simulateYC(reference, value); }
+bool PointMatchTransportAdapter::is61850PointReady(const QString &reference, int pointType) const
+{ return m_simu61850 && m_simu61850->isPointReady(reference, pointType); }
+bool PointMatchTransportAdapter::simulateYX(const QString &reference, bool value, quint8 quality,
+                                            const QDateTime &timestamp)
+{ return m_simu61850 && m_simu61850->simulateYX(reference, value, quality, timestamp); }
+bool PointMatchTransportAdapter::simulateYC(const QString &reference, double value, quint8 quality,
+                                            const QDateTime &timestamp)
+{ return m_simu61850 && m_simu61850->simulateYC(reference, value, quality, timestamp); }
 bool PointMatchTransportAdapter::sendRemoteControl(int ioa, bool close)
 { return m_simu104 && m_simu104->sendRemoteControl(ioa, close); }
 bool PointMatchTransportAdapter::sendSetpoint(int ioa, double value)

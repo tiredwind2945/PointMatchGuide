@@ -964,3 +964,7 @@ void Simu104Controller::onFilterChanged()
     // IED 筛选
     m_proxy->setIEDFilter(ui->cmb_simu104_ied->currentText());
 }
+int Simu104Controller::asduAddress() const
+{
+    return m_client ? static_cast<int>(m_client->asduAddr()) : 0;
+}

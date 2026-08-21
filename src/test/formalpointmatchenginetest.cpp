@@ -17,22 +17,33 @@ public:
     int ycSendCount = 0;
     QString lastReference;
     QVariant lastValue;
+    quint8 lastQuality = 0;
+    QDateTime lastTimestamp;
+    bool pointReady = true;
 
     bool is104Connected() const override { return connected104; }
+    int commonAddress() const override { return 1; }
     bool is61850ServerRunning() const override { return running61850; }
     int clientCount() const override { return clients; }
-    bool simulateYX(const QString &reference, bool value) override
+    bool is61850PointReady(const QString &, int) const override { return pointReady; }
+    bool simulateYX(const QString &reference, bool value, quint8 quality,
+                    const QDateTime &timestamp) override
     {
         ++yxSendCount;
         lastReference = reference;
         lastValue = value;
+        lastQuality = quality;
+        lastTimestamp = timestamp;
         return true;
     }
-    bool simulateYC(const QString &reference, double value) override
+    bool simulateYC(const QString &reference, double value, quint8 quality,
+                    const QDateTime &timestamp) override
     {
         ++ycSendCount;
         lastReference = reference;
         lastValue = value;
+        lastQuality = quality;
+        lastTimestamp = timestamp;
         return true;
     }
     bool sendRemoteControl(int, bool) override { return false; }
@@ -64,7 +75,9 @@ PointMappingRecord mapping(int id, int ioa, int type, const QString &reference,
     result.rcdPointId = id;
     result.scdPointId = id;
     result.masterIoa = ioa;
+    result.masterAsdu = 1;
     result.masterPointType = type;
+    result.scdPointType = type;
     result.masterPointName = QStringLiteral("测试点%1").arg(id);
     result.iedName = QStringLiteral("IED1");
     result.scdReference = reference;
@@ -100,18 +113,29 @@ int main(int argc, char *argv[])
 
     transport.receiveYC(2001, 12.5f);
     ok &= require(transport.ycSendCount == 1
-                      && qFuzzyCompare(transport.lastValue.toDouble(), 25.0),
-                  "遥测应按主站变比转换");
+                      && qFuzzyCompare(transport.lastValue.toDouble(), 6.25),
+                  "遥测一次值应除以主站变比转换为二次值");
+
+    const QDateTime sourceTime = QDateTime::currentDateTime().addSecs(-5);
+    emit transport.yxReceived(1001, false, 0x80, sourceTime);
+    ok &= require(transport.lastQuality == 0x20 && transport.lastTimestamp == sourceTime,
+                  "无效品质和源时标必须转换并传递到 61850 模型");
+
+    transport.pointReady = false;
+    transport.receiveYX(1001, true);
+    ok &= require(results.last().status == QStringLiteral("SEND_FAILED"),
+                  "目标 IED 或 Reference 不可用时不得更新模型");
+    transport.pointReady = true;
 
     transport.receiveYX(9999, true);
     ok &= require(results.last().status == QStringLiteral("UNMAPPED")
-                      && transport.yxSendCount == 1,
+                      && transport.yxSendCount == 2,
                   "未知 IOA 不得发送 61850");
 
     engine.pause();
     transport.receiveYX(1001, false);
     ok &= require(results.last().status == QStringLiteral("PAUSED")
-                      && transport.yxSendCount == 1,
+                      && transport.yxSendCount == 2,
                   "暂停期间收到的数据不得补发");
     engine.stop();
 
@@ -123,6 +147,27 @@ int main(int argc, char *argv[])
                   "同一 IOA 的多映射必须拒绝转发");
     engine.stop();
 
+    PointMappingRecord wrongType = mapping(5, 4001, PointType::YC,
+        QStringLiteral("IED1LD0/LLN0.Alm.stVal"), 1.0);
+    wrongType.scdPointType = PointType::YX;
+    engine.setMappings({wrongType});
+    ok &= require(engine.validMappingCount() == 0,
+                  "主站与 SCD 类型冲突的映射不得进入执行索引");
+
+    engine.setMappings({mapping(6, 4002, PointType::YC,
+                                QStringLiteral("IED1LD0/MMXU1.A.mag.f"), 0.0)});
+    ok &= require(engine.validMappingCount() == 0,
+                  "零或非法遥测变比不得进入执行索引");
+
+    PointMappingRecord wrongAsdu = mapping(7, 4003, PointType::YX,
+                                           QStringLiteral("IED1LD0/LLN0.Alm2.stVal"));
+    wrongAsdu.masterAsdu = 2;
+    engine.setMappings({wrongAsdu});
+    ok &= require(engine.validMappingCount() == 0,
+                  "公共地址与当前 104 通道不一致的映射不得执行");
+
+    engine.setMappings({mapping(8, 4004, PointType::YX,
+                                QStringLiteral("IED1LD0/LLN0.Alm3.stVal"))});
     transport.connected104 = false;
     ok &= require(!engine.start(&error) && error.contains(QStringLiteral("104")),
                   "104 未连接时必须禁止启动");

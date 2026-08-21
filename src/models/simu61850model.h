@@ -77,10 +77,12 @@ public:
     void triggerYX(int row);
 
     /// 设置遥信值（供 MMS Write 落地使用）
-    void setYXValue(int row, bool value);
+    bool setYXValue(int row, bool value, quint8 quality = 0,
+                    const QDateTime &timestamp = {});
 
     /// 设置遥测模拟值
-    void setYCSimValue(int row, double value);
+    bool setYCSimValue(int row, double value, quint8 quality = 0,
+                       const QDateTime &timestamp = {});
 
     /// 设置当前值（用于接收 Report 回写）
     void setCurrentValue(int row, const QVariant &value);
@@ -142,7 +144,8 @@ public:
 signals:
     /// 数据变化时发射，用于触发 Report
     void pointChanged(const QString &ied, const QString &ref,
-                      const QVariant &value, quint8 quality);
+                      const QVariant &value, quint8 quality,
+                      const QDateTime &timestamp);
 
 private:
     /// 重建 reference → 行号索引（loadFromDB/clear 后调用）

@@ -224,12 +224,12 @@ void PointMatchEngine::sendCurrent()
         // 遥信：交替置合/分，保证每次都有变位事件
         const bool on = (m_attempt % 2 == 1);
         m_sentText = on ? "合" : "分";
-        m_transport->simulateYX(m_current.scdRef, on);
+        m_transport->simulateYX(m_current.scdRef, on, 0, m_sentAt);
     } else if (m_current.pointType == PointType::YC) {
         // 遥测（上行）：发送主站期望的一次值 E，装置按变比反算二次值 E/ratio
         const double primary = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(primary, 'f', 2);
-        m_transport->simulateYC(m_current.scdRef, primary / m_current.ratio);
+        m_transport->simulateYC(m_current.scdRef, primary / m_current.ratio, 0, m_sentAt);
     } else if (m_current.pointType == PointType::YK) {
         // 遥控（下行）：交替控合/控分，预置→执行
         const bool close = (m_attempt % 2 == 1);

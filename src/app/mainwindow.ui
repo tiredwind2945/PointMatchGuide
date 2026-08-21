@@ -5147,7 +5147,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                 </layout>
                </item>
                <item>
-                <widget class="QGroupBox" name="groupBox">
+                <widget class="QGroupBox" name="grp_61850_auto">
                  <property name="sizePolicy">
                   <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
                    <horstretch>0</horstretch>

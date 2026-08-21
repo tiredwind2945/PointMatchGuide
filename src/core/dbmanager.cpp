@@ -165,12 +165,14 @@ bool DBManager::openProject(const QString &projectDir)
     m_pointStore.setDatabase(m_projectDb);
     m_mappingStore.setDatabase(m_projectDb);
     m_validationStore.setDatabase(m_projectDb);
+    m_formalPointMatchStore.setDatabase(m_projectDb);
 
     m_projectStore.createTables();
     m_iedStore.createTables();
     m_pointStore.createTables();
     m_mappingStore.createTables();
     m_validationStore.createTables();
+    m_formalPointMatchStore.createTables();
     m_channelStore.createTables();
     m_pointMatchConfigStore.setDatabase(m_projectDb);
     m_pointMatchConfigStore.createTables();
@@ -207,6 +209,27 @@ int DBManager::ensureProject(const QString &name, const QString &desc, const QSt
 {
     m_currentProjectId = m_projectStore.ensureProject(name, desc, mode);
     return m_currentProjectId;
+}
+
+int DBManager::beginFormalPointMatchRun(int projectId)
+{
+    return m_formalPointMatchStore.beginRun(projectId);
+}
+
+bool DBManager::finishFormalPointMatchRun(int runId, const QString &state)
+{
+    return m_formalPointMatchStore.finishRun(runId, state);
+}
+
+bool DBManager::saveFormalPointMatchResult(int runId, int projectId,
+                                           const FormalPointMatchResult &result)
+{
+    return m_formalPointMatchStore.saveResult(runId, projectId, result);
+}
+
+QVector<FormalPointMatchResult> DBManager::loadLatestFormalPointMatchResults(int projectId)
+{
+    return m_formalPointMatchStore.loadLatestResults(projectId);
 }
 
 QString DBManager::projectMode() const

@@ -124,7 +124,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
         "  s.ied_name, mp.point_type AS master_type,"
         "  mp.ioa AS master_ioa, r.reference AS rcd_ref, mp.ratio AS master_ratio,"
-        "  m.manual_confirmed"
+        "  m.manual_confirmed, mp.asdu AS master_asdu"
         " FROM point_mapping m"
         " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
         " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
@@ -167,6 +167,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.rcdReference   = query.value(27).toString();
             r.masterRatio    = query.value(28).toDouble();
             r.manualConfirmed = query.value(29).toInt() != 0;
+            r.masterAsdu      = query.value(30).toInt();
             result.append(r);
         }
     return result;
@@ -183,13 +184,20 @@ QVector<FormalPointRecord> MappingStore::loadFormalPointTable(int projectId)
         "  mp.asdu, mp.ratio,"
         "  m.id, m.mapping_status,"
         "  (SELECT COUNT(*) FROM point_mapping mc"
-        "    WHERE mc.project_id = mp.project_id AND mc.master_point_id = mp.id),"
+        "    JOIN rcd_point rc ON rc.id=mc.rcd_point_id"
+        "    JOIN scd_point sc ON sc.id=mc.scd_point_id"
+        "    WHERE mc.project_id=mp.project_id AND mc.master_point_id=mp.id"
+        "      AND mc.mapping_status IN ('AUTO','MANUAL')"
+        "      AND sc.reference<>'' AND sc.point_type=mp.point_type),"
         "  r.id, r.description, r.reference,"
         "  s.id, s.name, s.point_type, s.reference, s.ied_name"
         " FROM master_point mp"
         " LEFT JOIN point_mapping m ON m.id = ("
         "   SELECT MIN(mm.id) FROM point_mapping mm"
-        "    WHERE mm.project_id = mp.project_id AND mm.master_point_id = mp.id)"
+        "   JOIN scd_point sm ON sm.id=mm.scd_point_id"
+        "    WHERE mm.project_id=mp.project_id AND mm.master_point_id=mp.id"
+        "      AND mm.mapping_status IN ('AUTO','MANUAL')"
+        "      AND sm.reference<>'' AND sm.point_type=mp.point_type)"
         " LEFT JOIN rcd_point r ON r.id = m.rcd_point_id"
         " LEFT JOIN scd_point s ON s.id = m.scd_point_id"
         " WHERE mp.project_id = ?"
@@ -205,7 +213,7 @@ QVector<FormalPointRecord> MappingStore::loadFormalPointTable(int projectId)
         record.masterPointNo = query.value(1).toInt();
         record.masterPointName = query.value(2).toString();
         record.masterPointType = query.value(3).toInt();
-        record.masterIoa = query.value(4).toInt();
+        record.masterIoa = normalize104Ioa(record.masterPointType, query.value(4).toInt());
         record.masterAsdu = query.value(5).toInt();
         record.masterRatio = query.value(6).toDouble();
         record.mappingId = query.value(7).toInt();

@@ -428,12 +428,13 @@ void Ported61850Server::ControlCancel(MMSData *data, const QVariant &v)
 }
 
 void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
-                                      const QVariant &value, quint8 quality)
+                                      const QVariant &value, quint8 quality,
+                                      const QDateTime &timestamp)
 {
     // 从其他线程调用时投递到工作线程（P6 模型由工作线程持有）
     if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, [this, ied, ref, value, quality] {
-            onDataChanged(ied, ref, value, quality);
+        QMetaObject::invokeMethod(this, [this, ied, ref, value, quality, timestamp] {
+            onDataChanged(ied, ref, value, quality, timestamp);
         }, Qt::QueuedConnection);
         return;
     }
@@ -455,6 +456,10 @@ void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
             q.setBit(0, true);
         qNode->SetValue(q, true);
     }
+    // 若目标 CDC 带 t 属性，则同步 104 源时标；无源时标时使用本机接收时间。
+    P6Data *timeNode = dynamic_cast<P6Data *>(data->GetTimeData());
+    if (timeNode)
+        timeNode->SetValue(timestamp.isValid() ? timestamp : QDateTime::currentDateTime(), true);
     // 同步 P6 模型并触发 RCB 报告（客户端启用 RptEna 后才会真正上送）
     data->SetValue(value, true);
     {

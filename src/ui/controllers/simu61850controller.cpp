@@ -239,27 +239,27 @@ void Simu61850Controller::init()
                 "暂无客户端连接（GOOSE 未运行），发送无接收方！");
             return;
         }
-        // 只发送已连接（有客户端）IED 的点：未连接 IED 无接收方，发送无意义
+        // MMS 模式只发送已连接 IED 的点；GOOSE 运行时允许广播数据集变位。
         int operable = 0;
         for (int i = 0; i < m_model->pointCount(); ++i)
-            if (m_model->pointAt(i).running)
+            if (isPointOperable(i))
                 ++operable;
         if (operable == 0) {
-            QMessageBox::information(m_window, "全部发送", "没有已连接 IED 的点可发送。");
+            QMessageBox::information(m_window, "全部发送", "没有可发送的点。");
             return;
         }
         if (QMessageBox::question(m_window, "全部发送",
-                QString("确定向已连接 IED 的 %1 个点发送当前值吗？").arg(operable),
+                QString("确定发送 %1 个可操作点的当前值吗？").arg(operable),
                 QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
             return;
         int sent = 0;
         for (int i = 0; i < m_model->pointCount(); ++i) {
             const auto &pt = m_model->pointAt(i);
-            if (!pt.running) continue;
+            if (!isPointOperable(i)) continue;
             m_server->onDataChanged(pt.iedName, pt.reference, pt.currentValue, pt.quality);
             ++sent;
         }
-        appendEvent(QString("全部发送（已连接 IED，%1 点）").arg(sent));
+        appendEvent(QString("全部发送（%1 点）").arg(sent));
     });
 
     // ===== 自动模拟定时器 =====
@@ -301,6 +301,7 @@ void Simu61850Controller::reloadFromDB()
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
     m_autoTick = 0;
+    updateActionButtons();
 
     // SCD 可能已重新导入，使 GOOSE 解析缓存失效（下次启动时重新解析）
     m_cachedScdFile.clear();
@@ -325,6 +326,8 @@ void Simu61850Controller::shutdown()
     m_autoRow = -1;
     if (m_server) m_server->stopServer();
     m_clientIeds.clear();
+    m_clientCounts.clear();
+    emit clientCountChanged(0);
     stopGoose();
     if (m_model) m_model->clear();
     if (m_iedModel) m_iedModel->clear();
@@ -419,7 +422,7 @@ void Simu61850Controller::updateStatsBar()
     QString stats = QString("SCD：%1   IED：%2   Client：%3   Report：%4")
         .arg(scdFile)
         .arg(iedCount)
-        .arg(m_server->clientCount())
+        .arg(clientCount())
         .arg(m_server->reportCount());
     if (m_goose && m_goose->isRunning()) {
         stats += QString("   GOOSE发:%1 收:%2")
@@ -436,8 +439,11 @@ bool Simu61850Controller::isServerRunning() const
 
 int Simu61850Controller::clientCount() const
 {
-    // 在线客户端数由控制器按连接/断开信号维护（服务端不统计）
-    return m_clientIeds.size();
+    // 同一远端 IP 可能同时建立多个 association，必须累计而不能只数 IP。
+    int total = 0;
+    for (int count : m_clientCounts)
+        total += count;
+    return total;
 }
 
 int Simu61850Controller::reportCount() const
@@ -445,25 +451,37 @@ int Simu61850Controller::reportCount() const
     return m_server ? m_server->reportCount() : 0;
 }
 
-bool Simu61850Controller::simulateYX(const QString &ref, bool on)
+bool Simu61850Controller::isPointReady(const QString &ref, int pointType) const
+{
+    if (!isServerRunning() || !m_model)
+        return false;
+    const int row = m_model->findRowByRef(ref);
+    if (row < 0 || !m_model->pointAt(row).running)
+        return false;
+    const int targetType = m_model->pointAt(row).pointType;
+    return (pointType == PointType::YX && targetType == PointType::YX)
+        || (pointType == PointType::YC && targetType == PointType::YC);
+}
+
+bool Simu61850Controller::simulateYX(const QString &ref, bool on, quint8 quality,
+                                     const QDateTime &timestamp)
 {
     // 服务未运行时落地值不会对外生效，直接拒绝，避免界面值与实际不符
     if (!isServerRunning()) return false;
     if (!m_model) return false;
     const int row = m_model->findRowByRef(ref);
-    if (row < 0) return false;
-    m_model->setYXValue(row, on);   // 值变化时触发 Report
-    return true;
+    if (row < 0 || !isPointReady(ref, PointType::YX)) return false;
+    return m_model->setYXValue(row, on, quality, timestamp);
 }
 
-bool Simu61850Controller::simulateYC(const QString &ref, double value)
+bool Simu61850Controller::simulateYC(const QString &ref, double value, quint8 quality,
+                                     const QDateTime &timestamp)
 {
     if (!isServerRunning()) return false;
     if (!m_model) return false;
     const int row = m_model->findRowByRef(ref);
-    if (row < 0) return false;
-    m_model->setYCSimValue(row, value);   // 触发 Report
-    return true;
+    if (row < 0 || !isPointReady(ref, PointType::YC)) return false;
+    return m_model->setYCSimValue(row, value, quality, timestamp);
 }
 
 void Simu61850Controller::populateIedTree()
@@ -504,7 +522,7 @@ void Simu61850Controller::updateIedTreeStatus()
     QMap<QString, int> iedClientCount;
     for (auto it = m_clientIeds.cbegin(); it != m_clientIeds.cend(); ++it) {
         if (!it.value().isEmpty())
-            iedClientCount[it.value()]++;
+            iedClientCount[it.value()] += m_clientCounts.value(it.key(), 0);
     }
 
     for (int i = 0; i < m_iedModel->rowCount(); ++i) {
@@ -536,7 +554,16 @@ bool Simu61850Controller::hasActiveReceiver() const
     // 变位/赋值产生的 Report 需 MMS 客户端接收；GOOSE 为广播报文，
     // 无 MMS 客户端时仍可发布，故二者任一存在即视为有接收方
     if (!m_server || !m_server->isRunning()) return false;
-    return !m_clientIeds.isEmpty() || (m_goose && m_goose->isRunning());
+    return clientCount() > 0 || (m_goose && m_goose->isRunning());
+}
+
+bool Simu61850Controller::isPointOperable(int row) const
+{
+    if (!m_model || row < 0 || row >= m_model->pointCount())
+        return false;
+    // GOOSE 是广播发送，不依赖 MMS association；引擎会忽略不属于
+    // GOOSE 数据集的点。MMS-only 模式仍要求所属 IED 已连接。
+    return m_model->pointAt(row).running || (m_goose && m_goose->isRunning());
 }
 
 void Simu61850Controller::updateActionButtons()
@@ -550,10 +577,12 @@ void Simu61850Controller::updateActionButtons()
     if (ui->btn_61850_start)
         ui->btn_61850_start->setEnabled(!running && !starting && hasIpConfig());
     if (ui->btn_61850_stop)       ui->btn_61850_stop->setEnabled(running || starting);
+    if (ui->btn_61850_reload)     ui->btn_61850_reload->setEnabled(!running && !starting);
     if (ui->btn_61850_send_all)   ui->btn_61850_send_all->setEnabled(hasReceiver);
     if (ui->btn_61850_auto_start) ui->btn_61850_auto_start->setEnabled(hasReceiver);
     // 自动模拟停止按钮仅在自动模拟已启动时可用（onAutoStart/onAutoStop 再调整）
-    if (ui->btn_61850_auto_stop)  ui->btn_61850_auto_stop->setEnabled(running);
+    if (ui->btn_61850_auto_stop)
+        ui->btn_61850_auto_stop->setEnabled(m_autoTimer && m_autoTimer->isActive());
     if (ui->btn_61850_reset_yx)   ui->btn_61850_reset_yx->setEnabled(hasReceiver);
     if (ui->btn_61850_reset_all)  ui->btn_61850_reset_all->setEnabled(hasReceiver);
 }
@@ -778,10 +807,19 @@ void Simu61850Controller::onReloadSCD()
         QMessageBox::information(m_window, "重新加载SCD", "请先打开工程！");
         return;
     }
+    // P6/MMS 数据模型不支持安全热加载。运行中只刷新界面会造成 UI 点表
+    // 与协议栈模型不一致，因此要求先停止服务。
+    if (m_server && m_server->state() != Ported61850Server::Stopped) {
+        QMessageBox::information(m_window, "重新加载SCD",
+            "请先停止61850服务，再重新加载SCD。");
+        return;
+    }
     int projectId = DBManager::instance().currentProjectId();
     if (m_model) {
         if (m_autoTimer) m_autoTimer->stop();
         m_autoRow = -1;
+        m_autoTick = 0;
+        updateActionButtons();
         // SCD 已重新加载，GOOSE 解析缓存失效
         m_cachedScdFile.clear();
         m_model->loadFromDB(projectId);
@@ -829,10 +867,10 @@ void Simu61850Controller::onTableDoubleClicked(const QModelIndex &index)
     int row = m_proxy->mapToSource(index).row();
     const auto &pt = m_model->pointAt(row);
 
-    // 仅允许操作已连接（有客户端）的 IED 的点；未连接的 IED 点行已置灰
-    if (!pt.running) {
+    // MMS 模式要求 IED 已连接；GOOSE 广播运行时不依赖 MMS 客户端。
+    if (!isPointOperable(row)) {
         QMessageBox::information(m_window, "61850模拟",
-            QString("IED %1 未连接，不能操作该点。").arg(pt.iedName));
+            QString("IED %1 未连接且 GOOSE 未运行，不能操作该点。").arg(pt.iedName));
         return;
     }
 
@@ -897,19 +935,19 @@ void Simu61850Controller::onTableContextMenu(const QPoint &pos)
     if (rows.isEmpty())
         return;
 
-    // 仅允许操作已连接（有客户端）IED 的点：过滤未连接 IED 的行（已置灰）
+    // 过滤当前不可操作的点；GOOSE 广播运行时不依赖 MMS 客户端。
     QVector<int> operable;
     for (int r : qAsConst(rows)) {
-        if (m_model->pointAt(r).running)
+        if (isPointOperable(r))
             operable.append(r);
     }
     if (operable.isEmpty()) {
         QMessageBox::information(m_window, "61850模拟",
-            "所选点所属 IED 均未连接，不能操作。");
+            "所选点所属 IED 均未连接且 GOOSE 未运行，不能操作。");
         return;
     }
     if (operable.size() != rows.size())
-        appendEvent(QString("已跳过 %1 个未连接 IED 的点")
+        appendEvent(QString("已跳过 %1 个当前不可操作的点")
                         .arg(rows.size() - operable.size()));
     rows = operable;
 
@@ -1107,15 +1145,20 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         // 启动失败的弹窗统一由 onStart → waitForServerReady 在进度条关闭后
         // 处理（m_lastStartError），避免嵌套在启动进度条内弹出
     }
+    // 服务停止后客户端连接全部失效：清空映射并刷新 IED 树为"停止"
+    if (state == Ported61850Server::Stopped) {
+        if (m_autoTimer)
+            m_autoTimer->stop();
+        m_autoRow = -1;
+        m_autoTick = 0;
+        m_clientIeds.clear();
+        m_clientCounts.clear();
+        emit clientCountChanged(0);
+    }
     updateStatusBar();
     updateStatsBar();
-
-    // 操作按钮可用性统一由 updateActionButtons 按服务/连接状态刷新
+    // 清理停止态资源后再刷新按钮，避免自动模拟停止按钮残留为可用。
     updateActionButtons();
-
-    // 服务停止后客户端连接全部失效：清空映射并刷新 IED 树为"停止"
-    if (state == Ported61850Server::Stopped)
-        m_clientIeds.clear();
     updateIedTreeStatus();
 }
 
@@ -1123,9 +1166,11 @@ void Simu61850Controller::onClientConnected(const QString &ip, const QString &ie
 {
     // 日志由服务端 eventOccurred("Client 连接: ip (IED=name)") 统一输出，
     // 此处仅维护客户端映射并刷新 IED 状态/统计栏，避免重复记日志
-    if (!ip.isEmpty())
+    if (!ip.isEmpty()) {
         m_clientIeds.insert(ip, iedName);
-    emit clientCountChanged(m_clientIeds.size());
+        m_clientCounts[ip] = m_clientCounts.value(ip, 0) + 1;
+    }
+    emit clientCountChanged(clientCount());
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
@@ -1135,8 +1180,20 @@ void Simu61850Controller::onClientDisconnected(const QString &ip, const QString 
 {
     Q_UNUSED(iedName);
     // 日志由服务端 eventOccurred("Client 断开: ip") 统一输出
-    m_clientIeds.remove(ip);
-    emit clientCountChanged(m_clientIeds.size());
+    const int remaining = m_clientCounts.value(ip, 0) - 1;
+    if (remaining > 0) {
+        m_clientCounts[ip] = remaining;
+    } else {
+        m_clientCounts.remove(ip);
+        m_clientIeds.remove(ip);
+    }
+    emit clientCountChanged(clientCount());
+    if (!hasActiveReceiver() && m_autoTimer && m_autoTimer->isActive()) {
+        m_autoTimer->stop();
+        m_autoRow = -1;
+        m_autoTick = 0;
+        appendEvent("接收方已断开，自动模拟已停止");
+    }
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
@@ -1213,12 +1270,13 @@ void Simu61850Controller::highlightPointRow(int modelRow)
 }
 
 void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
-                                         const QVariant &value, quint8 quality)
+                                         const QVariant &value, quint8 quality,
+                                         const QDateTime &timestamp)
 {
     // 数据变化 → 发送 Report。不再逐条记日志，避免自动模拟/批量复位刷屏；
     // 手动操作的日志由 onTableDoubleClicked / onTableContextMenu 显式记录
     if (m_server && m_server->isRunning()) {
-        m_server->onDataChanged(ied, ref, value, quality);
+        m_server->onDataChanged(ied, ref, value, quality, timestamp);
     }
     // GOOSE 发布（仅当该点属于某个 GOOSE 数据集时才会触发变位报文）
     if (m_goose && m_goose->isRunning()) {
@@ -1345,18 +1403,20 @@ void Simu61850Controller::onAutoTick()
 void Simu61850Controller::onResetAllYX()
 {
     if (m_model) {
-        // 只复位已连接（有客户端）IED 的点；未连接 IED 的值不动
-        m_model->resetAllYX(true);
-        appendEvent("全部遥信复位（已连接 IED）");
+        const bool gooseRunning = m_goose && m_goose->isRunning();
+        m_model->resetAllYX(!gooseRunning);
+        appendEvent(gooseRunning ? "全部遥信复位（GOOSE广播）"
+                                 : "全部遥信复位（已连接 IED）");
     }
 }
 
 void Simu61850Controller::onResetAllValues()
 {
     if (m_model) {
-        // 只恢复已连接（有客户端）IED 的点为默认值；未连接 IED 的值不动
-        m_model->resetAllValues(true);
-        appendEvent("全部恢复默认值（已连接 IED）");
+        const bool gooseRunning = m_goose && m_goose->isRunning();
+        m_model->resetAllValues(!gooseRunning);
+        appendEvent(gooseRunning ? "全部恢复默认值（GOOSE广播）"
+                                 : "全部恢复默认值（已连接 IED）");
     }
 }
 
@@ -1448,6 +1508,7 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
         appendEvent("GOOSE: " + buildErr);
     appendEvent(QString("GOOSE: 已启动，%1 个控制块，网卡 %2")
                     .arg(m_gooseChannels.size()).arg(netcard));
+    updateActionButtons();
     updateStatsBar();
 }
 
@@ -1460,4 +1521,5 @@ void Simu61850Controller::stopGoose()
     }
     m_gooseChannels.clear();
     m_gooseLastStNum.clear();
+    updateActionButtons();
 }

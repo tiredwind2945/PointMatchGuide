@@ -51,6 +51,7 @@ private:
     int m_failedCount = 0;
     int m_pausedCount = 0; ///< 暂停期间收到的点数，与“异常”分开统计
     int m_pointCount = 0;
+    int m_runId = 0; ///< 当前持久化运行标识；每次成功开始创建一条运行记录
     QHash<int, int> m_rowByMappingId;
     /// 预填行按（类型+归一化IOA）的备用索引：映射缺失/歧义/暂停的结果
     /// 没有 mappingId，靠它定位回预填行，避免重复追加新行。

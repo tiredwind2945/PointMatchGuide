@@ -15,6 +15,7 @@
 #include "store/pointtablestore.h"
 #include "store/projectstore.h"
 #include "store/validationstore.h"
+#include "store/formalpointmatchstore.h"
 
 /// 数据库管理器（门面）
 ///
@@ -213,6 +214,13 @@ public:
     /// 取最近一条校验记录（不限类型）
     ValidationRecord loadLastValidationRecord(int projectId);
 
+    // ---- 主厂站自动对点运行记录 ----
+    int beginFormalPointMatchRun(int projectId);
+    bool finishFormalPointMatchRun(int runId, const QString &state);
+    bool saveFormalPointMatchResult(int runId, int projectId,
+                                    const FormalPointMatchResult &result);
+    QVector<FormalPointMatchResult> loadLatestFormalPointMatchResults(int projectId);
+
 private:
     DBManager();
     ~DBManager();
@@ -237,4 +245,5 @@ private:
     MappingStore m_mappingStore;   // 依赖 m_iedStore（构造时注入）
     PointMatchConfigStore m_pointMatchConfigStore;
     ValidationStore m_validationStore;
+    FormalPointMatchStore m_formalPointMatchStore;
 };

@@ -238,22 +238,27 @@ void Simu61850Model::toggleYX(int row)
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
-    emit pointChanged(pt.iedName, pt.reference, newVal, 0);
+    emit pointChanged(pt.iedName, pt.reference, newVal, 0, pt.updateTime);
 }
 
-void Simu61850Model::setYXValue(int row, bool value)
+bool Simu61850Model::setYXValue(int row, bool value, quint8 quality,
+                               const QDateTime &timestamp)
 {
-    if (row < 0 || row >= m_points.size()) return;
+    if (row < 0 || row >= m_points.size()) return false;
     Simu61850Point &pt = m_points[row];
-    if (pt.pointType != PointType::YX && pt.pointType != PointType::YK) return;   // 遥信/遥控 bool 落地
+    if (pt.pointType != PointType::YX && pt.pointType != PointType::YK) return false;
 
-    if (pt.currentValue.toBool() == value)
-        return;   // 值未变化，不触发 Report
+    // 值、品质或时标任一变化都应更新模型；重复值仍形成明确处理记录，
+    // 但只有模型属性变化时才触发 pointChanged/Report。
+    const QDateTime effectiveTime = timestamp.isValid() ? timestamp : QDateTime::currentDateTime();
+    if (pt.currentValue.toBool() == value && pt.quality == quality
+        && pt.updateTime == effectiveTime)
+        return true;
 
     pt.currentValue = value;
     pt.simValue = value;       // 运行值同步模拟值，保证界面模拟值列一致
-    pt.quality = 0;
-    pt.updateTime = QDateTime::currentDateTime();
+    pt.quality = quality;
+    pt.updateTime = effectiveTime;
 
     QModelIndex idx = index(row, ColValue);
     emit dataChanged(idx, idx, {Qt::DisplayRole});
@@ -264,19 +269,21 @@ void Simu61850Model::setYXValue(int row, bool value)
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
-    emit pointChanged(pt.iedName, pt.reference, value, 0);
+    emit pointChanged(pt.iedName, pt.reference, value, quality, pt.updateTime);
+    return true;
 }
 
-void Simu61850Model::setYCSimValue(int row, double value)
+bool Simu61850Model::setYCSimValue(int row, double value, quint8 quality,
+                                  const QDateTime &timestamp)
 {
-    if (row < 0 || row >= m_points.size()) return;
+    if (row < 0 || row >= m_points.size()) return false;
     Simu61850Point &pt = m_points[row];
-    if (pt.pointType != PointType::YC && pt.pointType != PointType::YT) return;   // 遥测/遥调 double 落地
+    if (pt.pointType != PointType::YC && pt.pointType != PointType::YT) return false;
 
     pt.simValue = value;
     pt.currentValue = value;
-    pt.quality = 0;
-    pt.updateTime = QDateTime::currentDateTime();
+    pt.quality = quality;
+    pt.updateTime = timestamp.isValid() ? timestamp : QDateTime::currentDateTime();
 
     QModelIndex valIdx = index(row, ColValue);
     emit dataChanged(valIdx, valIdx, {Qt::DisplayRole});
@@ -287,7 +294,8 @@ void Simu61850Model::setYCSimValue(int row, double value)
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
-    emit pointChanged(pt.iedName, pt.reference, value, 0);
+    emit pointChanged(pt.iedName, pt.reference, value, quality, pt.updateTime);
+    return true;
 }
 
 void Simu61850Model::setCurrentValue(int row, const QVariant &value)
@@ -307,7 +315,7 @@ void Simu61850Model::setCurrentValue(int row, const QVariant &value)
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
     if (oldVal != value)
-        emit pointChanged(pt.iedName, pt.reference, value, 0);
+        emit pointChanged(pt.iedName, pt.reference, value, 0, pt.updateTime);
 }
 
 void Simu61850Model::setPointQuality(int row, bool bad)
@@ -327,7 +335,7 @@ void Simu61850Model::setPointQuality(int row, bool bad)
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
-    emit pointChanged(pt.iedName, pt.reference, pt.currentValue, pt.quality);
+    emit pointChanged(pt.iedName, pt.reference, pt.currentValue, pt.quality, pt.updateTime);
 }
 
 void Simu61850Model::autoStep(int row, double step, double minVal, double maxVal)
@@ -540,7 +548,8 @@ void Simu61850Model::resetAllYX(bool onlyRunning)
             QModelIndex timeIdx = index(i, ColTime);
             emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
-            emit pointChanged(m_points[i].iedName, m_points[i].reference, false, 0);
+            emit pointChanged(m_points[i].iedName, m_points[i].reference, false, 0,
+                              m_points[i].updateTime);
         }
     }
 }
@@ -571,7 +580,7 @@ void Simu61850Model::resetAllValues(bool onlyRunning)
         emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
         if (oldVal != pt.currentValue)
-            emit pointChanged(pt.iedName, pt.reference, pt.currentValue, 0);
+            emit pointChanged(pt.iedName, pt.reference, pt.currentValue, 0, pt.updateTime);
     }
 }
 

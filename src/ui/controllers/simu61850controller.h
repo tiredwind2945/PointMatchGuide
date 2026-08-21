@@ -47,10 +47,15 @@ public:
     int reportCount() const;
 
     /// 按 reference 模拟遥信变位（供自动对点引擎发送；找不到点返回 false）
-    bool simulateYX(const QString &ref, bool on);
+    bool simulateYX(const QString &ref, bool on, quint8 quality = 0,
+                    const QDateTime &timestamp = {});
 
     /// 按 reference 模拟遥测值（供自动对点引擎发送；找不到点返回 false）
-    bool simulateYC(const QString &ref, double value);
+    bool simulateYC(const QString &ref, double value, quint8 quality = 0,
+                    const QDateTime &timestamp = {});
+
+    /// 正式转发前检查 Reference、类型和目标 IED 在线状态。
+    bool isPointReady(const QString &ref, int pointType) const;
 
     /// 由通道建立页触发服务启动/由顶栏触发服务停止。
     void startServer();
@@ -79,7 +84,8 @@ private slots:
     void onClientDisconnected(const QString &ip, const QString &iedName);
     void onReportSent(const QString &ied, const QString &ref);
     void onPointChanged(const QString &ied, const QString &ref,
-                        const QVariant &value, quint8 quality);
+                        const QVariant &value, quint8 quality,
+                        const QDateTime &timestamp);
     /// MMS 工作线程的写/遥控落地请求：主线程落地点表并回写 P6 模型
     void onMmsWriteRequested(const QString &p6Ref, const QVariant &value);
     void onAutoStart();
@@ -101,8 +107,10 @@ private:
     bool hasActiveReceiver() const;
     /// 按服务/连接状态刷新操作按钮可用性（无接收方时禁用批量与自动模拟）
     void updateActionButtons();
-    /// 本机/对端 IP 是否有任一项已配置（启动按钮可用性依据）
+    /// 是否已配置本机监听 IP（启动按钮可用性依据）
     bool hasIpConfig() const;
+    /// 当前点是否允许模拟：MMS 模式要求所属 IED 在线，GOOSE 运行时允许广播变位。
+    bool isPointOperable(int row) const;
     /// 启动受理后模态等待 SCD 加载完成：加载期间弹不定进度条阻止界面操作；
     /// 失败时统一在此弹错（m_lastStartError）
     void waitForServerReady(const QString &ip, int port);
@@ -138,7 +146,8 @@ private:
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;
-    QMap<QString, QString> m_clientIeds;    // 客户端IP → 绑定的IED名（IED状态/Client计数）
+    QMap<QString, QString> m_clientIeds;    // 客户端IP → 绑定的IED名
+    QMap<QString, int> m_clientCounts;      // 客户端IP → association 数（同IP可多连接）
     QTimer *m_autoTimer = nullptr;
     int m_autoRow = -1;
     int m_autoTick = 0;

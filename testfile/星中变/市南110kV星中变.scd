@@ -19,7 +19,7 @@
 					<P type="OSI-TSEL">0001</P>
 					<P type="OSI-SSEL">0001</P>
 					<P type="OSI-PSEL">00000001</P>
-					<P type="IP">192.168.0.21</P>
+					<P type="IP">172.18.87.235</P>
 				</Address>
 				<PhysConn type="Connection">
 					<P type="Plug">RJ45</P>

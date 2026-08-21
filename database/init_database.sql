@@ -369,6 +369,45 @@ CREATE INDEX IF NOT EXISTS idx_validation_project
 ON validation_record(project_id, id);
 
 --------------------------------------------------------
+-- 主厂站自动对点运行与点级处理记录
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS formal_point_match_run
+(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    started_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at DATETIME,
+    state       VARCHAR(32) NOT NULL DEFAULT 'RUNNING'
+);
+
+CREATE INDEX IF NOT EXISTS idx_formal_run_project
+ON formal_point_match_run(project_id, started_at);
+
+CREATE TABLE IF NOT EXISTS formal_point_match_result
+(
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id          INTEGER NOT NULL REFERENCES formal_point_match_run(id) ON DELETE CASCADE,
+    project_id      INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    sequence        INTEGER NOT NULL,
+    mapping_id      INTEGER,
+    ioa             INTEGER NOT NULL,
+    point_type      INTEGER NOT NULL,
+    point_name      TEXT,
+    ied_name        TEXT,
+    reference       TEXT,
+    received_value  TEXT,
+    converted_value TEXT,
+    quality         INTEGER NOT NULL DEFAULT 0,
+    point_timestamp DATETIME,
+    status          VARCHAR(32) NOT NULL,
+    reason          TEXT,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_formal_result_sequence
+ON formal_point_match_result(run_id, sequence);
+
+--------------------------------------------------------
 -- IEC103 点表（IEC103 保护装置串行点表，FUN+INF 寻址）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS iec103_point

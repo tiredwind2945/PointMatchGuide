@@ -33,9 +33,9 @@
       </ConnectedAP>
       <ConnectedAP apName="S1" desc="站控层" iedName="GC3502">
         <Address>
-          <P type="IP">198.120.0.22</P>
-          <P type="IP-SUBNET">255.255.0.0</P>
-          <P type="IP-GATEWAY">10.100.100.1</P>
+          <P type="IP">172.18.87.235</P>
+          <P type="IP-SUBNET">255.255.255.0</P>
+          <P type="IP-GATEWAY">172.18.87.1</P>
           <P type="OSI-PSEL">00000001</P>
           <P type="OSI-SSEL">0001</P>
           <P type="OSI-TSEL">0001</P>

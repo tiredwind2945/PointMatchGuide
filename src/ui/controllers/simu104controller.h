@@ -29,6 +29,7 @@ public:
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
     void setChannelIndex(int index); // 同步当前 104 通道索引
     bool isClientConnected() const;  // 104 客户端是否已连接（对点引擎链路检查用）
+    int asduAddress() const;         // 当前通道公共地址（映射准入校验用）
 
     /// 下发遥控：选择+执行（对点引擎下行用；未连接返回 false）
     bool sendRemoteControl(int ioa, bool close);
