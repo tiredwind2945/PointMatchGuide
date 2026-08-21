@@ -41,9 +41,6 @@ public:
     void connectChannel();
     void disconnectChannel();
 
-    /// 发送总召（主厂站自动对点开始转发时自动拉全量初值；未连接返回 false，不弹窗）
-    bool sendGeneralInterrogation();
-
 signals:
     /// 转发真实 IEC 104 客户端状态，供通道建立页同步正式连接状态。
     void clientStateChanged(Iec104Client::ConnState state);

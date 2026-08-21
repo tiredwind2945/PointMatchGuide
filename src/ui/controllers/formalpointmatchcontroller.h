@@ -30,8 +30,6 @@ private:
     void onPause();
     void onStop();
     void onClear();
-    /// 工具栏手动总召：对端为被动型远动时拉全量初值（变化上送流程无需总召）
-    void onGeneralInterrogation();
     void onPointProcessed(const FormalPointMatchResult &result);
     void refreshStatus();
     void refilterTable();

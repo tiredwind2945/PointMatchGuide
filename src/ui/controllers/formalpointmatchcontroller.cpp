@@ -86,9 +86,6 @@ void FormalPointMatchController::init()
             this, &FormalPointMatchController::onStop);
     connect(ui->btn_formal_clear, &QPushButton::clicked,
             this, &FormalPointMatchController::onClear);
-    // 手动总召：对端为被动型远动时按需拉全量初值（见按钮 tooltip）。
-    connect(ui->btn_formal_gi, &QPushButton::clicked,
-            this, &FormalPointMatchController::onGeneralInterrogation);
     // 筛选条件下拉变化时重滤表格已有行（含预填充点表行），保证筛选实时生效。
     connect(ui->cmb_formal_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &FormalPointMatchController::refilterTable);
@@ -240,18 +237,6 @@ void FormalPointMatchController::onStop()
     if (m_runId > 0)
         DBManager::instance().finishFormalPointMatchRun(m_runId, QStringLiteral("STOPPED"));
     m_runId = 0;
-}
-
-void FormalPointMatchController::onGeneralInterrogation()
-{
-    // 手动总召：向 104 对端拉取全量初值。主厂站自动对点的常规流程由主站
-    // 程序逐点推送（变化上送），无需总召；仅对端为被动型远动时按需使用。
-    // 数据仍经 yxReceived/ycReceived 进入引擎，与变化上送同一条处理链路。
-    if (!m_window->simu104Controller()
-        || !m_window->simu104Controller()->sendGeneralInterrogation()) {
-        QMessageBox::warning(m_window, QStringLiteral("总召"),
-                             QStringLiteral("104 接收通道未连接，无法发起总召。"));
-    }
 }
 
 void FormalPointMatchController::onClear()

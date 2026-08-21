@@ -5831,16 +5831,6 @@ QTableWidget { border: none;  background: transparent; }</string>
                 </property>
                </widget>
               </item>
-              <item>
-               <widget class="QPushButton" name="btn_formal_gi">
-                <property name="toolTip">
-                 <string>向104对端发起总召，拉取全量初值（对端为被动型远动时使用；主站逐点推送的验收流程无需总召）</string>
-                </property>
-                <property name="text">
-                 <string>总召</string>
-                </property>
-               </widget>
-              </item>
              </layout>
            </item>
            <item>
