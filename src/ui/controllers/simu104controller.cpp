@@ -788,13 +788,13 @@ void Simu104Controller::checkAsduConsistency()
     m_asduWarnKey = key;
 
     appendEvent(QString("公共地址不一致：通道 ASDU=%1，点表含 %2（%3 个点不匹配）")
-                    .arg(chAsdu).arg(badAsdus.join(QLatin1Char('、'))).arg(badPoints));
+                    .arg(chAsdu).arg(badAsdus.join(QStringLiteral("、"))).arg(badPoints));
     QMessageBox::warning(m_window, "104公共地址",
         QString("主站点表包含 %1 种公共地址：%2。\n"
                 "当前 104 通道公共地址为 %3，本模块按通道地址收发。\n"
                 "公共地址为 %4 的 %5 个点将无法收到/显示数据，请核对通道配置与点表。")
-            .arg(asdus.size()).arg(allAsdus.join(QLatin1Char('、')))
-            .arg(chAsdu).arg(badAsdus.join(QLatin1Char('、'))).arg(badPoints));
+            .arg(asdus.size()).arg(allAsdus.join(QStringLiteral("、")))
+            .arg(chAsdu).arg(badAsdus.join(QStringLiteral("、"))).arg(badPoints));
 }
 
 // 南瑞段偏移双重偏移确认：勾选 +0x6000 时，若 IOA 来自点表选择或已 ≥0x6000，

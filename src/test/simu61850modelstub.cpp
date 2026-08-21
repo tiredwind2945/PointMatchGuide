@@ -44,12 +44,16 @@ void Simu61850Model::toggleYX(int)
 {
 }
 
-void Simu61850Model::setYXValue(int, bool)
+// 签名与 models/simu61850model.h 保持一致（含品质/时标参数）；
+// 桩语义为“直接忽略”，统一返回 false。
+bool Simu61850Model::setYXValue(int, bool, quint8, const QDateTime &)
 {
+    return false;
 }
 
-void Simu61850Model::setYCSimValue(int, double)
+bool Simu61850Model::setYCSimValue(int, double, quint8, const QDateTime &)
 {
+    return false;
 }
 
 void Simu61850Model::setCurrentValue(int, const QVariant &)
@@ -57,6 +61,31 @@ void Simu61850Model::setCurrentValue(int, const QVariant &)
 }
 
 void Simu61850Model::setPointQuality(int, bool)
+{
+}
+
+// ---- 以下为头文件后续新增接口的桩实现，保持与真实模型声明同步 ----
+
+// PointAction 定义在命名空间级（simu61850model.h:32），非类内嵌套
+PointAction Simu61850Model::pointAction(int) const
+{
+    // 桩环境无点表语义，返回任意合法枚举即可
+    return PointAction::SetValue;
+}
+
+void Simu61850Model::triggerYX(int)
+{
+}
+
+void Simu61850Model::setIedRunning(const QString &, bool)
+{
+}
+
+void Simu61850Model::applyP6Descs(const QMap<QString, QString> &)
+{
+}
+
+void Simu61850Model::applyDoiDescs(const QMap<QString, QString> &)
 {
 }
 
