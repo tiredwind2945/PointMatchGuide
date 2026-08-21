@@ -459,10 +459,12 @@ bool Simu61850Controller::isPointReady(const QString &ref, int pointType) const
     const int row = m_model->findRowByRef(ref);
     if (row < 0)
         return false;
-    // running 是 IED 树的 association 灰显状态，不能作为模型更新准入条件：
-    // 同一远动机可能只建立/上报一个 association，但 P6 Server 已加载多个 IED，
-    // 仍可按完整 Reference 更新对应模型。是否真正收到由远动侧确认，本页只记录模型更新。
-    const int targetType = m_model->pointAt(row).pointType;
+    const Simu61850Point &point = m_model->pointAt(row);
+    // 正式主厂站转发必须要求目标 Reference 所属 IED 已建立 association。
+    // 其他 IED 在线只能说明 Server 存在客户端，不能证明当前点具备接收方。
+    if (!point.running)
+        return false;
+    const int targetType = point.pointType;
     const bool typeCompatible =
         (pointType == PointType::YX && targetType == PointType::YX)
         || (pointType == PointType::YC && targetType == PointType::YC);

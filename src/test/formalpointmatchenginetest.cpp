@@ -123,8 +123,10 @@ int main(int argc, char *argv[])
 
     transport.pointReady = false;
     transport.receiveYX(1001, true);
-    ok &= require(results.last().status == QStringLiteral("SEND_FAILED"),
-                  "目标 IED 或 Reference 不可用时不得更新模型");
+    ok &= require(results.last().status == QStringLiteral("SEND_FAILED")
+                      && results.last().mappingId == 1
+                      && !results.last().reference.isEmpty(),
+                  "目标 IED 不可用时不得更新模型且必须保留映射追踪信息");
     transport.pointReady = true;
 
     transport.receiveYX(9999, true);
@@ -135,16 +137,22 @@ int main(int argc, char *argv[])
     engine.pause();
     transport.receiveYX(1001, false);
     ok &= require(results.last().status == QStringLiteral("PAUSED")
+                      && results.last().mappingId == 1
                       && transport.yxSendCount == 2,
-                  "暂停期间收到的数据不得补发");
+                  "暂停期间收到的数据不得补发且必须关联原映射");
     engine.stop();
 
     engine.setMappings({mapping(3, 3001, PointType::YX, QStringLiteral("A")),
                         mapping(4, 3001, PointType::YX, QStringLiteral("B"))});
-    ok &= require(engine.start(&error), "存在映射时应允许启动");
+    ok &= require(engine.validMappingCount() == 0 && !engine.start(&error),
+                  "全部映射均存在歧义时必须禁止启动");
+    engine.setMappings({mapping(3, 3001, PointType::YX, QStringLiteral("A")),
+                        mapping(4, 3001, PointType::YX, QStringLiteral("B")),
+                        mapping(10, 3010, PointType::YX, QStringLiteral("C"))});
+    ok &= require(engine.start(&error), "存在至少一个唯一映射时应允许启动");
     transport.receiveYX(3001, true);
     ok &= require(results.last().status == QStringLiteral("AMBIGUOUS"),
-                  "同一 IOA 的多映射必须拒绝转发");
+                  "运行中的重复 IOA 必须拒绝转发");
     engine.stop();
 
     PointMappingRecord wrongType = mapping(5, 4001, PointType::YC,

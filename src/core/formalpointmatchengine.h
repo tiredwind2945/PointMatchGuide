@@ -58,6 +58,10 @@ private:
     void emitRejected(quint32 ioa, int pointType, const QString &value, quint8 quality,
                       const QDateTime &timestamp, const QString &status,
                       const QString &reason);
+    void emitMappedRejected(const PointMappingRecord &mapping, quint32 ioa, int pointType,
+                            const QString &value, quint8 quality,
+                            const QDateTime &timestamp, const QString &status,
+                            const QString &reason);
     static quint64 mappingKey(quint32 ioa, int pointType);
     static bool isExecutable(const PointMappingRecord &mapping);
 

@@ -34,8 +34,12 @@ void FormalPointMatchEngine::setMappings(const QVector<PointMappingRecord> &mapp
             continue;
         m_mappingIndex[mappingKey(static_cast<quint32>(mapping.masterIoa),
                                   mapping.masterPointType)].append(mapping);
-        ++m_validMappingCount;
     }
+    // 只有键唯一的映射才是真正可执行点；若全部都是重复 IOA，禁止启动，
+    // 避免进入运行态后每个点才逐一报“映射歧义”。
+    for (auto it = m_mappingIndex.cbegin(); it != m_mappingIndex.cend(); ++it)
+        if (it.value().size() == 1)
+            ++m_validMappingCount;
 }
 
 bool FormalPointMatchEngine::start(QString *error)
@@ -91,9 +95,16 @@ void FormalPointMatchEngine::processYX(quint32 ioa, bool value, quint8 quality,
     if (!m_running)
         return;
     if (m_paused) {
-        emitRejected(ioa, PointType::YX, value ? QStringLiteral("1") : QStringLiteral("0"),
-                     quality, timestamp, QStringLiteral("PAUSED"),
-                     QStringLiteral("暂停期间收到，未转发"));
+        const auto pausedMappings = findMappings(ioa, PointType::YX);
+        if (pausedMappings.size() == 1)
+            emitMappedRejected(pausedMappings.first(), ioa, PointType::YX,
+                               value ? QStringLiteral("1") : QStringLiteral("0"),
+                               quality, timestamp, QStringLiteral("PAUSED"),
+                               QStringLiteral("暂停期间收到，未转发"));
+        else
+            emitRejected(ioa, PointType::YX, value ? QStringLiteral("1") : QStringLiteral("0"),
+                         quality, timestamp, QStringLiteral("PAUSED"),
+                         QStringLiteral("暂停期间收到，未转发"));
         return;
     }
 
@@ -115,15 +126,17 @@ void FormalPointMatchEngine::processYX(quint32 ioa, bool value, quint8 quality,
     // 远动机/网关机全部断开时不得谎报“模型已更新”：模型写入无人订阅，
     // 单独给出原因，便于与 Reference/类型问题区分。
     if (m_transport->clientCount() <= 0) {
-        emitRejected(ioa, PointType::YX, value ? QStringLiteral("1") : QStringLiteral("0"),
-                     quality, timestamp, QStringLiteral("SEND_FAILED"),
-                     QStringLiteral("通信网关机/远动机未接入 61850 服务"));
+        emitMappedRejected(mapping, ioa, PointType::YX,
+                           value ? QStringLiteral("1") : QStringLiteral("0"),
+                           quality, timestamp, QStringLiteral("SEND_FAILED"),
+                           QStringLiteral("通信网关机/远动机未接入 61850 服务"));
         return;
     }
     if (!m_transport->is61850PointReady(mapping.scdReference, PointType::YX)) {
-        emitRejected(ioa, PointType::YX, value ? QStringLiteral("1") : QStringLiteral("0"),
-                     quality, timestamp, QStringLiteral("SEND_FAILED"),
-                     QStringLiteral("目标 IED 未接入或 Reference/类型不可用"));
+        emitMappedRejected(mapping, ioa, PointType::YX,
+                           value ? QStringLiteral("1") : QStringLiteral("0"),
+                           quality, timestamp, QStringLiteral("SEND_FAILED"),
+                           QStringLiteral("目标 IED 未接入或 Reference/类型不可用"));
         return;
     }
     FormalPointMatchResult result;
@@ -155,9 +168,16 @@ void FormalPointMatchEngine::processYC(quint32 ioa, float value, quint8 quality,
     if (!m_running)
         return;
     if (m_paused) {
-        emitRejected(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
-                     timestamp, QStringLiteral("PAUSED"),
-                     QStringLiteral("暂停期间收到，未转发"));
+        const auto pausedMappings = findMappings(ioa, PointType::YC);
+        if (pausedMappings.size() == 1)
+            emitMappedRejected(pausedMappings.first(), ioa, PointType::YC,
+                               QString::number(value, 'g', 8), quality, timestamp,
+                               QStringLiteral("PAUSED"),
+                               QStringLiteral("暂停期间收到，未转发"));
+        else
+            emitRejected(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
+                         timestamp, QStringLiteral("PAUSED"),
+                         QStringLiteral("暂停期间收到，未转发"));
         return;
     }
     if (!qIsFinite(value)) {
@@ -183,24 +203,24 @@ void FormalPointMatchEngine::processYC(quint32 ioa, float value, quint8 quality,
     const PointMappingRecord &mapping = mappings.first();
     // 与遥信一致：远动机未接入时不得更新模型并谎报成功。
     if (m_transport->clientCount() <= 0) {
-        emitRejected(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
-                     timestamp, QStringLiteral("SEND_FAILED"),
-                     QStringLiteral("通信网关机/远动机未接入 61850 服务"));
+        emitMappedRejected(mapping, ioa, PointType::YC, QString::number(value, 'g', 8),
+                           quality, timestamp, QStringLiteral("SEND_FAILED"),
+                           QStringLiteral("通信网关机/远动机未接入 61850 服务"));
         return;
     }
     if (!m_transport->is61850PointReady(mapping.scdReference, PointType::YC)) {
-        emitRejected(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
-                     timestamp, QStringLiteral("SEND_FAILED"),
-                     QStringLiteral("目标 IED 未接入或 Reference/类型不可用"));
+        emitMappedRejected(mapping, ioa, PointType::YC, QString::number(value, 'g', 8),
+                           quality, timestamp, QStringLiteral("SEND_FAILED"),
+                           QStringLiteral("目标 IED 未接入或 Reference/类型不可用"));
         return;
     }
     // masterRatio 的统一语义为“一次值/二次值”；104 接收的是一次值，
     // 模拟 IED 模型需要写入二次值。
     const double converted = static_cast<double>(value) / mapping.masterRatio;
     if (!qIsFinite(converted)) {
-        emitRejected(ioa, PointType::YC, QString::number(value, 'g', 8), quality,
-                     timestamp, QStringLiteral("INVALID_VALUE"),
-                     QStringLiteral("遥测换算结果不是有限数"));
+        emitMappedRejected(mapping, ioa, PointType::YC, QString::number(value, 'g', 8),
+                           quality, timestamp, QStringLiteral("INVALID_VALUE"),
+                           QStringLiteral("遥测换算结果不是有限数"));
         return;
     }
     FormalPointMatchResult result;
@@ -239,6 +259,29 @@ void FormalPointMatchEngine::emitRejected(quint32 ioa, int pointType,
     result.sequence = ++m_sequence;
     result.ioa = ioa;
     result.pointType = pointType;
+    result.receivedValue = value;
+    result.quality = quality;
+    result.timestamp = timestamp.isValid() ? timestamp : QDateTime::currentDateTime();
+    result.status = status;
+    result.reason = reason;
+    emit pointProcessed(result);
+}
+
+void FormalPointMatchEngine::emitMappedRejected(const PointMappingRecord &mapping,
+                                                 quint32 ioa, int pointType,
+                                                 const QString &value, quint8 quality,
+                                                 const QDateTime &timestamp,
+                                                 const QString &status,
+                                                 const QString &reason)
+{
+    FormalPointMatchResult result;
+    result.sequence = ++m_sequence;
+    result.mappingId = mapping.id;
+    result.ioa = ioa;
+    result.pointType = pointType;
+    result.pointName = mapping.masterPointName;
+    result.iedName = mapping.iedName;
+    result.reference = mapping.scdReference;
     result.receivedValue = value;
     result.quality = quality;
     result.timestamp = timestamp.isValid() ? timestamp : QDateTime::currentDateTime();

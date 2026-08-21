@@ -248,12 +248,9 @@ bool Simu61850Model::setYXValue(int row, bool value, quint8 quality,
     Simu61850Point &pt = m_points[row];
     if (pt.pointType != PointType::YX && pt.pointType != PointType::YK) return false;
 
-    // 值、品质或时标任一变化都应更新模型；重复值仍形成明确处理记录，
-    // 但只有模型属性变化时才触发 pointChanged/Report。
+    // 主厂站自动对点要求重复报文也形成一次明确的 Report 触发尝试；即使值、
+    // 品质和源时标完全相同，也不能只返回成功却不发 pointChanged。
     const QDateTime effectiveTime = timestamp.isValid() ? timestamp : QDateTime::currentDateTime();
-    if (pt.currentValue.toBool() == value && pt.quality == quality
-        && pt.updateTime == effectiveTime)
-        return true;
 
     pt.currentValue = value;
     pt.simValue = value;       // 运行值同步模拟值，保证界面模拟值列一致
