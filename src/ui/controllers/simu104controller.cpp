@@ -32,7 +32,7 @@ Simu104Controller::~Simu104Controller() = default;
 
 void Simu104Controller::init()
 {
-    ui->spl_simu104_bottom->setSizes(QList<int>() << 6000 << 6000);
+    ui->spl_simu104_bottom->setSizes(QList<int>() << 4000 << 6000);
 
     // ===== IEC104 Client =====
     m_client = new Iec104Client(this);

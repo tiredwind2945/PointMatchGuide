@@ -25,10 +25,16 @@ int main(int argc, char *argv[])
     if (!check(typeMatches(TypeAll, QString()), "type All must accept empty text")) return 1;
     if (!check(typeMatches(TypeYX, QStringLiteral("遥信")), "type YX must accept 遥信")) return 1;
     if (!check(typeMatches(TypeYC, QStringLiteral("遥测")), "type YC must accept 遥测")) return 1;
+    if (!check(typeMatches(TypeYK, QStringLiteral("遥控")), "type YK must accept 遥控")) return 1;
+    if (!check(typeMatches(TypeYT, QStringLiteral("遥调")), "type YT must accept 遥调")) return 1;
     // ---- 类型筛选：边界与异常输入 ----
     if (!check(!typeMatches(TypeYX, QStringLiteral("遥测")), "type YX must reject 遥测")) return 1;
     if (!check(!typeMatches(TypeYC, QStringLiteral("遥信")), "type YC must reject 遥信")) return 1;
     if (!check(!typeMatches(TypeYX, QString()), "type YX must reject empty text")) return 1;
+    // 遥控/遥调行不得混入遥信/遥测筛选结果
+    if (!check(!typeMatches(TypeYX, QStringLiteral("遥控"))
+                   && !typeMatches(TypeYC, QStringLiteral("遥控")),
+               "type YX/YC must reject 遥控")) return 1;
     if (!check(typeMatches(99, QStringLiteral("遥信")), "unknown type index falls back to All")) return 1;
 
     // ---- 状态筛选：正常输入（每种状态在自身筛选下可见）----

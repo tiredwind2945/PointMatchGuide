@@ -91,8 +91,8 @@ inline void reloadComboItems(QComboBox *cmb, const QStringList &items)
 
 // 列宽自适应：resizeColumnsToContents 后每列再加宽补偿。
 // QSS 对单元格有 padding，仅 resizeColumnsToContents 会截断内容（61850 点表实测），
-// 因此所有表格统一走此函数，extraPadding 为每列追加的宽度（默认 18）。
-inline void resizeTableColumnsToContents(QTableView *table, int extraPadding = 18)
+// 因此所有表格统一走此函数，extraPadding 为每列追加的宽度（默认 24）。
+inline void resizeTableColumnsToContents(QTableView *table, int extraPadding = 24)
 {
     if (!table || !table->horizontalHeader())
         return;

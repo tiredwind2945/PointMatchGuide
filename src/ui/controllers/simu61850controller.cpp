@@ -79,6 +79,7 @@ void Simu61850Controller::apply61850SplitterDefault()
     sp->setStretchFactor(1, 1);
     const int rightW = sp->width() > 0 ? qMax(sp->width() - 240, 400) : 800;
     sp->setSizes({240, rightW});
+
 }
 
 void Simu61850Controller::init()
@@ -159,10 +160,10 @@ void Simu61850Controller::init()
     // Splitter 拉伸比与初始大小
     ui->spl_61850_main->setStretchFactor(0, 1);
     ui->spl_61850_main->setStretchFactor(1, 3);
-    ui->spl_61850_main->setSizes(QList<int>() << 220 << 600);
+    ui->spl_61850_main->setSizes(QList<int>() << 2200 << 6000);
     ui->spl_61850_bottom->setStretchFactor(0, 1);
     ui->spl_61850_bottom->setStretchFactor(1, 2);
-    ui->spl_61850_bottom->setSizes(QList<int>() << 500 << 400);
+    ui->spl_61850_bottom->setSizes(QList<int>() << 4000 << 6000);
 
     // 模拟值编辑统一走双击/右键对话框：禁用 view 行内编辑（NoEditTriggers），
     // 避免双击"模拟值"列时行内编辑器与赋值对话框同时出现
@@ -512,7 +513,7 @@ void Simu61850Controller::populateIedTree()
 
     // IED 名称列按内容自适应并补偿 QSS padding，避免名称被截断
     ui->tv_61850_ied->resizeColumnToContents(0);
-    ui->tv_61850_ied->setColumnWidth(0, ui->tv_61850_ied->columnWidth(0) + 18);
+    ui->tv_61850_ied->setColumnWidth(0, ui->tv_61850_ied->columnWidth(0) + 24);
     ui->tv_61850_ied->setColumnWidth(1, 60);
 
     updateIedTreeStatus();

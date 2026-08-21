@@ -8,16 +8,18 @@
 namespace FormalRowFilter {
 
 /// 类型筛选下拉索引（cmb_formal_type）
-enum TypeIndex { TypeAll = 0, TypeYX = 1, TypeYC = 2 };
+enum TypeIndex { TypeAll = 0, TypeYX = 1, TypeYC = 2, TypeYK = 3, TypeYT = 4 };
 /// 状态筛选下拉索引（cmb_formal_status）
 enum StatusIndex { StatusAll = 0, StatusUpdated = 1, StatusAbnormal = 2, StatusPaused = 3 };
 
-/// 类型筛选：全部 / 遥信 / 遥测
+/// 类型筛选：全部 / 遥信 / 遥测 / 遥控 / 遥调
 inline bool typeMatches(int typeIndex, const QString &typeText)
 {
     switch (typeIndex) {
     case TypeYX: return typeText == QStringLiteral("遥信");
     case TypeYC: return typeText == QStringLiteral("遥测");
+    case TypeYK: return typeText == QStringLiteral("遥控");
+    case TypeYT: return typeText == QStringLiteral("遥调");
     default: return true;
     }
 }

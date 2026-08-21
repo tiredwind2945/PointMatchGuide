@@ -8,7 +8,9 @@
 #include "ui/simuuihelper.h"
 #include "ui_mainwindow.h"
 
+#include <QAction>
 #include <QHeaderView>
+#include <QMenu>
 #include <QMessageBox>
 #include <QTableWidget>
 #include <QTimer>
@@ -39,20 +41,42 @@ FormalPointMatchController::FormalPointMatchController(Ui::MainWindow *ui,
 void FormalPointMatchController::init()
 {
     ui->cmb_formal_type->addItems({QStringLiteral("全部"), QStringLiteral("遥信"),
-                                   QStringLiteral("遥测")});
+                                   QStringLiteral("遥测"), QStringLiteral("遥控"),
+                                   QStringLiteral("遥调")});
     ui->cmb_formal_status->addItems({QStringLiteral("全部"), QStringLiteral("模型已更新"),
                                      QStringLiteral("异常"), QStringLiteral("暂停期间收到")});
     ui->tbw_formal_result->setColumnCount(12);
+    // 列顺序：时间列固定在最后，便于联调时横向对比结果列。
     ui->tbw_formal_result->setHorizontalHeaderLabels({
-        QStringLiteral("序号"), QStringLiteral("时间"), QStringLiteral("类型"),
-        QStringLiteral("IOA"), QStringLiteral("主站点名称"), QStringLiteral("接收值"),
-        QStringLiteral("转换值"), QStringLiteral("IED"), QStringLiteral("61850 Reference"),
-        QStringLiteral("104品质"), QStringLiteral("状态"), QStringLiteral("说明")});
+        QStringLiteral("序号"), QStringLiteral("类型"), QStringLiteral("IOA"),
+        QStringLiteral("主站点名称"), QStringLiteral("接收值"), QStringLiteral("转换值"),
+        QStringLiteral("IED"), QStringLiteral("61850 Reference"),
+        QStringLiteral("104品质"), QStringLiteral("状态"), QStringLiteral("说明"),
+        QStringLiteral("时间")});
     ui->tbw_formal_result->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tbw_formal_result->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->tbw_formal_result->setAlternatingRowColors(true);
     ui->tbw_formal_result->verticalHeader()->setVisible(false);
     ui->tbw_formal_result->horizontalHeader()->setStretchLastSection(true);
+
+    // 表头右键菜单：勾选显示/隐藏任意列，便于联调时聚焦关注的列。
+    ui->tbw_formal_result->horizontalHeader()->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(ui->tbw_formal_result->horizontalHeader(),
+            &QHeaderView::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QTableWidget *table = ui->tbw_formal_result;
+        QMenu menu(m_window);
+        for (int column = 0; column < table->columnCount(); ++column) {
+            const QTableWidgetItem *headerItem = table->horizontalHeaderItem(column);
+            QAction *action = menu.addAction(headerItem ? headerItem->text() : QString());
+            action->setCheckable(true);
+            action->setChecked(!table->isColumnHidden(column));
+            // 菜单关闭前即时生效；允许全部隐藏（用户自主聚焦），不做强制保留列
+            connect(action, &QAction::toggled, table, [table, column](bool visible) {
+                table->setColumnHidden(column, !visible);
+            });
+        }
+        menu.exec(table->horizontalHeader()->viewport()->mapToGlobal(pos));
+    });
 
     connect(ui->btn_formal_start, &QPushButton::clicked,
             this, &FormalPointMatchController::onStart);
@@ -351,12 +375,12 @@ void FormalPointMatchController::populatePointTable(
         else
             unavailableReason = QStringLiteral("点类型不受支持或映射已失效");
         const QStringList cells{
-            QString::number(row + 1), QString(), pointTypeText(point.masterPointType),
+            QString::number(row + 1), pointTypeText(point.masterPointType),
             point.masterIoa > 0 ? QString::number(point.masterIoa) : QString(),
             point.masterPointName, QString(), QString(), point.iedName,
             point.scdReference, QString(),
             executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"),
-            executable ? QString() : unavailableReason};
+            executable ? QString() : unavailableReason, QString()};
         for (int column = 0; column < cells.size(); ++column) {
             auto *item = new QTableWidgetItem(cells.at(column));
             item->setData(Qt::UserRole, point.mappingId);
@@ -381,12 +405,12 @@ void FormalPointMatchController::updateResultRow(
     const QStringList cells{
         // 序号统一使用表格行号，映射行与追加的异常行保持同一编号规则。
         QString::number(row + 1),
-        result.timestamp.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")),
         pointTypeText(result.pointType), QString::number(result.ioa),
         result.pointName, result.receivedValue, result.convertedValue,
         result.iedName, result.reference,
         QStringLiteral("0x%1").arg(result.quality, 2, 16, QLatin1Char('0')).toUpper(),
-        statusText(result.status), result.reason};
+        statusText(result.status), result.reason,
+        result.timestamp.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))};
     for (int column = 0; column < cells.size(); ++column) {
         QTableWidgetItem *item = table->item(row, column);
         if (!item) {
@@ -394,7 +418,7 @@ void FormalPointMatchController::updateResultRow(
             table->setItem(row, column, item);
         }
         // 拒绝/暂停结果没有 mappingId 和静态映射字段，不能用空值抹掉预填点名、IED、Reference。
-        const bool staticColumn = column == 4 || column == 7 || column == 8;
+        const bool staticColumn = column == 3 || column == 6 || column == 7;
         if (!staticColumn || !cells.at(column).isEmpty() || item->text().isEmpty())
             item->setText(cells.at(column));
         item->setData(Qt::UserRole, result.mappingId);
@@ -427,11 +451,11 @@ void FormalPointMatchController::updateSummary()
 
 void FormalPointMatchController::refilterTable()
 {
-    // 按当前类型/状态筛选刷新全部行的可见性（列2=类型，列10=状态）。
+    // 按当前类型/状态筛选刷新全部行的可见性（列1=类型，列9=状态）。
     QTableWidget *table = ui->tbw_formal_result;
     for (int row = 0; row < table->rowCount(); ++row) {
-        const QTableWidgetItem *typeItem = table->item(row, 2);
-        const QTableWidgetItem *statusItem = table->item(row, 10);
+        const QTableWidgetItem *typeItem = table->item(row, 1);
+        const QTableWidgetItem *statusItem = table->item(row, 9);
         table->setRowHidden(row, !matchesRowFilter(
             typeItem ? typeItem->text() : QString(),
             statusItem ? statusItem->text() : QString()));
@@ -449,9 +473,8 @@ bool FormalPointMatchController::matchesRowFilter(const QString &typeText,
 
 QString FormalPointMatchController::pointTypeText(int pointType)
 {
-    return pointType == PointType::YX ? QStringLiteral("遥信")
-         : pointType == PointType::YC ? QStringLiteral("遥测")
-                                      : QStringLiteral("未知");
+    // 统一复用核心层类型名（含遥控/遥调），避免页面各处口径不一致。
+    return pointTypeName(pointType);
 }
 
 QString FormalPointMatchController::statusText(const QString &status)

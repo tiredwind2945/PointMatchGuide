@@ -167,10 +167,30 @@ int main(int argc, char *argv[])
                   "公共地址与当前 104 通道不一致的映射不得执行");
 
     engine.setMappings({mapping(8, 4004, PointType::YX,
-                                QStringLiteral("IED1LD0/LLN0.Alm3.stVal"))});
+                                 QStringLiteral("IED1LD0/LLN0.Alm3.stVal"))});
     transport.connected104 = false;
     ok &= require(!engine.start(&error) && error.contains(QStringLiteral("104")),
                   "104 未连接时必须禁止启动");
+    transport.connected104 = true;
+
+    // 回归：远动机/网关机未接入时禁止启动；运行中全部断开必须自动停止，
+    // 且停止后收到的点位不得再产生“模型已更新”结果。
+    engine.setMappings({mapping(9, 5001, PointType::YX,
+                                 QStringLiteral("IED1LD0/LLN0.Alm4.stVal"))});
+    transport.clients = 0;
+    ok &= require(!engine.start(&error) && error.contains(QStringLiteral("接入")),
+                  "远动机未接入 61850 服务时必须禁止启动");
+
+    transport.clients = 1;
+    ok &= require(engine.start(&error), "远动机接入后应允许重新启动");
+    const int resultCountBeforeDisconnect = results.size();
+    transport.clients = 0;
+    emit transport.channelStateChanged();
+    ok &= require(!engine.isRunning(),
+                  "客户端全部断开后必须自动停止转发");
+    transport.receiveYX(5001, true);
+    ok &= require(results.size() == resultCountBeforeDisconnect,
+                  "自动停止后收到的遥信不得产生新的处理结果");
 
     return ok ? 0 : 1;
 }
