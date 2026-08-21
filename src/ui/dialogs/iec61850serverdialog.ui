@@ -18,86 +18,16 @@
     <layout class="QHBoxLayout" name="hl_status">
      <item>
       <widget class="QLabel" name="lbl_status">
+       <property name="styleSheet">
+        <string notr="true">color: red; font-weight: bold;</string>
+       </property>
        <property name="text">
         <string>● 已停止</string>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QLabel" name="lbl_client">
-       <property name="text">
-        <string>客户端：0</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="lbl_report">
-       <property name="text">
-        <string>报告：0</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="lbl_online">
-       <property name="text">
-        <string>在线：00:00:00</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <spacer name="horizontalSpacer">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_start">
-       <property name="text">
-        <string>启动</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_stop">
-       <property name="text">
-        <string>停止</string>
-       </property>
-      </widget>
-     </item>
-    </layout>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="hl_scd">
-     <item>
-      <widget class="QLabel" name="label_scd">
-       <property name="text">
-        <string>SCD文件：</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="lbl_scd_path">
-       <property name="text">
-        <string>—</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_choose_scd">
-       <property name="text">
-        <string>选择</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <spacer name="horizontalSpacer_5">
+      <spacer name="hl_status_spacer">
        <property name="orientation">
         <enum>Qt::Horizontal</enum>
        </property>
@@ -162,58 +92,107 @@
        </property>
       </spacer>
      </item>
+     <item>
+      <widget class="QPushButton" name="btn_start">
+       <property name="text">
+        <string>启动61850服务</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="btn_stop">
+       <property name="text">
+        <string>停止61850服务</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="btn_reload">
+       <property name="toolTip">
+        <string>重启服务以重新加载 SCD 点表模型</string>
+       </property>
+       <property name="text">
+        <string>重新加载SCD</string>
+       </property>
+      </widget>
+     </item>
     </layout>
    </item>
    <item>
-    <widget class="QTableWidget" name="table_points">
-     <column>
-      <property name="text">
-       <string>引用</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>描述</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>类型</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>值</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>品质</string>
-      </property>
-     </column>
-    </widget>
-   </item>
-   <item>
-    <layout class="QHBoxLayout" name="hl_edit">
+    <layout class="QHBoxLayout" name="hl_scd">
      <item>
-      <widget class="QCheckBox" name="chk_bad">
+      <widget class="QLabel" name="label_scd">
        <property name="text">
-        <string>品质BAD</string>
+        <string>SCD文件：</string>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QLabel" name="lbl_edit_hint">
-       <property name="styleSheet">
-        <string notr="true">color: #888888;</string>
+      <widget class="QLabel" name="lbl_scd_path">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
        </property>
        <property name="text">
-        <string>双击遥信行切换合/分，双击遥测行修改值（修改即触发报告上送）</string>
+        <string>—</string>
        </property>
       </widget>
      </item>
      <item>
-      <spacer name="horizontalSpacer_2">
+      <widget class="QPushButton" name="btn_choose_scd">
+       <property name="text">
+        <string>选择</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="hl_scd_spacer">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeType">
+        <enum>QSizePolicy::Minimum</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>18</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QLabel" name="lbl_ied">
+       <property name="text">
+        <string>IED：0</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="lbl_client">
+       <property name="text">
+        <string>客户端：0</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="lbl_report">
+       <property name="text">
+        <string>报告：0</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="lbl_online">
+       <property name="text">
+        <string>在线：00:00:00</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="horizontalSpacer_5">
        <property name="orientation">
         <enum>Qt::Horizontal</enum>
        </property>
@@ -228,18 +207,635 @@
     </layout>
    </item>
    <item>
-    <widget class="QTabWidget" name="tab_logs">
-     <property name="currentIndex"><number>0</number></property>
-     <widget class="QWidget" name="tab_events">
-      <attribute name="title"><string>通信事件</string></attribute>
-      <layout class="QVBoxLayout" name="vl_events">
-       <item><widget class="QListWidget" name="lw_events"/></item>
+    <widget class="QSplitter" name="sp_main">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="orientation">
+      <enum>Qt::Horizontal</enum>
+     </property>
+     <property name="childrenCollapsible">
+      <bool>false</bool>
+     </property>
+     <widget class="QWidget" name="w_ied">
+      <layout class="QVBoxLayout" name="vl_ied">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QLabel" name="lbl_ied_title">
+         <property name="text">
+          <string>IED列表</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLineEdit" name="le_ied_search">
+         <property name="placeholderText">
+          <string>搜索IED...</string>
+         </property>
+         <property name="clearButtonEnabled">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QTreeWidget" name="tree_ied">
+         <property name="minimumSize">
+          <size>
+           <width>180</width>
+           <height>0</height>
+          </size>
+         </property>
+         <column>
+          <property name="text">
+           <string>IED名称</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>状态</string>
+          </property>
+         </column>
+        </widget>
+       </item>
       </layout>
      </widget>
-     <widget class="QWidget" name="tab_frames">
-      <attribute name="title"><string>报文日志</string></attribute>
-      <layout class="QVBoxLayout" name="vl_frames">
-       <item><widget class="QListWidget" name="lw_frames"/></item>
+     <widget class="QWidget" name="w_right">
+      <layout class="QVBoxLayout" name="vl_right">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <layout class="QHBoxLayout" name="hl_filter">
+         <item>
+          <widget class="QLabel" name="lbl_ied_label">
+           <property name="text">
+            <string>IED:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="cmb_ied">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="lbl_type_label">
+           <property name="text">
+            <string>类型:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="cmb_type">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLabel" name="lbl_fc_label">
+           <property name="text">
+            <string>FC:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="cmb_fc">
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="hl_filter_spacer1">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeType">
+            <enum>QSizePolicy::Minimum</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>18</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QLabel" name="lbl_search_label">
+           <property name="text">
+            <string>搜索:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLineEdit" name="le_search">
+           <property name="placeholderText">
+            <string>描述/引用...</string>
+           </property>
+           <property name="clearButtonEnabled">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btn_query">
+           <property name="toolTip">
+            <string>按当前筛选条件（IED/类型/FC/关键字）过滤点表，仅刷新视图</string>
+           </property>
+           <property name="text">
+            <string>查询</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btn_refresh">
+           <property name="toolTip">
+            <string>从 P6 模型重新读取点值并重建 IED 树，再应用筛选条件</string>
+           </property>
+           <property name="text">
+            <string>刷新</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="hl_filter_spacer2">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>40</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QTableWidget" name="table_points">
+         <property name="alternatingRowColors">
+          <bool>true</bool>
+         </property>
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectRows</enum>
+         </property>
+         <column>
+          <property name="text">
+           <string>引用</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>描述</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>类型</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>值</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>品质</string>
+          </property>
+         </column>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+   <item>
+    <widget class="QSplitter" name="sp_bottom">
+     <property name="orientation">
+      <enum>Qt::Horizontal</enum>
+     </property>
+     <property name="childrenCollapsible">
+      <bool>false</bool>
+     </property>
+     <widget class="QWidget" name="w_ctrl">
+      <layout class="QVBoxLayout" name="vl_ctrl">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QLabel" name="lbl_ctrl_title">
+         <property name="styleSheet">
+          <string notr="true">font-weight: bold;</string>
+         </property>
+         <property name="text">
+          <string>模拟控制</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="hl_batch">
+         <item>
+          <widget class="QPushButton" name="btn_reset_yx">
+           <property name="text">
+            <string>全部遥信复位</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btn_reset_all">
+           <property name="text">
+            <string>全部恢复默认</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btn_send_all">
+           <property name="text">
+            <string>全部发送</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="hl_batch_spacer">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>40</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="grp_auto">
+         <property name="sizePolicy">
+          <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+           <horstretch>0</horstretch>
+           <verstretch>0</verstretch>
+          </sizepolicy>
+         </property>
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>100</height>
+          </size>
+         </property>
+         <property name="title">
+          <string>自动模拟</string>
+         </property>
+         <layout class="QVBoxLayout" name="vl_auto">
+          <property name="leftMargin">
+           <number>6</number>
+          </property>
+          <property name="topMargin">
+           <number>6</number>
+          </property>
+          <property name="rightMargin">
+           <number>6</number>
+          </property>
+          <property name="bottomMargin">
+           <number>6</number>
+          </property>
+          <item>
+           <layout class="QHBoxLayout" name="hl_mode">
+            <item>
+             <widget class="QLabel" name="lbl_mode_label">
+              <property name="text">
+               <string>模式:</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QRadioButton" name="rdo_manual">
+              <property name="text">
+               <string>手动</string>
+              </property>
+              <property name="checked">
+               <bool>true</bool>
+              </property>
+              <attribute name="buttonGroup">
+               <string notr="true">bgrp_sim_mode</string>
+              </attribute>
+             </widget>
+            </item>
+            <item>
+             <widget class="QRadioButton" name="rdo_periodic">
+              <property name="text">
+               <string>周期</string>
+              </property>
+              <attribute name="buttonGroup">
+               <string notr="true">bgrp_sim_mode</string>
+              </attribute>
+             </widget>
+            </item>
+            <item>
+             <widget class="QRadioButton" name="rdo_random">
+              <property name="text">
+               <string>随机</string>
+              </property>
+              <attribute name="buttonGroup">
+               <string notr="true">bgrp_sim_mode</string>
+              </attribute>
+             </widget>
+            </item>
+            <item>
+             <widget class="QRadioButton" name="rdo_sine">
+              <property name="text">
+               <string>正弦</string>
+              </property>
+              <attribute name="buttonGroup">
+               <string notr="true">bgrp_sim_mode</string>
+              </attribute>
+             </widget>
+            </item>
+            <item>
+             <spacer name="hl_mode_spacer">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QHBoxLayout" name="hl_params">
+            <item>
+             <widget class="QLabel" name="lbl_period_label">
+              <property name="text">
+               <string>周期(ms):</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLineEdit" name="le_period">
+              <property name="minimumSize">
+               <size>
+                <width>60</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="maximumSize">
+               <size>
+                <width>80</width>
+                <height>16777215</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>1000</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_step_label">
+              <property name="text">
+               <string>步长:</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLineEdit" name="le_step">
+              <property name="minimumSize">
+               <size>
+                <width>50</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="maximumSize">
+               <size>
+                <width>80</width>
+                <height>16777215</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>1.0</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_min_label">
+              <property name="text">
+               <string>最小:</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLineEdit" name="le_min">
+              <property name="minimumSize">
+               <size>
+                <width>50</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="maximumSize">
+               <size>
+                <width>80</width>
+                <height>16777215</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>0</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_max_label">
+              <property name="text">
+               <string>最大:</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLineEdit" name="le_max">
+              <property name="minimumSize">
+               <size>
+                <width>50</width>
+                <height>0</height>
+               </size>
+              </property>
+              <property name="maximumSize">
+               <size>
+                <width>80</width>
+                <height>16777215</height>
+               </size>
+              </property>
+              <property name="text">
+               <string>300</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="hl_params_spacer">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <layout class="QHBoxLayout" name="hl_auto_btns">
+            <item>
+             <widget class="QCheckBox" name="chk_bad">
+              <property name="toolTip">
+               <string>勾选后，双击变位/改值与自动模拟上送的报文品质置 BAD</string>
+              </property>
+              <property name="text">
+               <string>品质BAD</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="hl_auto_btns_spacer">
+              <property name="orientation">
+               <enum>Qt::Horizontal</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>40</width>
+                <height>20</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_auto_start">
+              <property name="text">
+               <string>开始自动模拟</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_auto_stop">
+              <property name="text">
+               <string>停止自动模拟</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="lbl_edit_hint">
+         <property name="styleSheet">
+          <string notr="true">color: #888888;</string>
+         </property>
+         <property name="text">
+          <string>双击遥信行切换合/分，双击遥测行修改值（修改即触发报告上送）</string>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="w_events">
+      <layout class="QVBoxLayout" name="vl_events_outer">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>0</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>0</number>
+       </property>
+       <item>
+        <widget class="QTabWidget" name="tab_logs">
+         <property name="currentIndex">
+          <number>0</number>
+         </property>
+         <widget class="QWidget" name="tab_events">
+          <attribute name="title">
+           <string>通信事件</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="vl_events">
+           <item>
+            <widget class="QListWidget" name="lw_events">
+             <property name="alternatingRowColors">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="tab_frames">
+          <attribute name="title">
+           <string>报文日志</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="vl_frames">
+           <item>
+            <widget class="QListWidget" name="lw_frames"/>
+           </item>
+          </layout>
+         </widget>
+        </widget>
+       </item>
       </layout>
      </widget>
     </widget>
@@ -270,6 +866,9 @@
    </item>
   </layout>
  </widget>
+ <buttongroups>
+  <buttongroup name="bgrp_sim_mode"/>
+ </buttongroups>
  <resources/>
  <connections/>
 </ui>

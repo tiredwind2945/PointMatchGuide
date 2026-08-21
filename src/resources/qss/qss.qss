@@ -1058,7 +1058,7 @@ QWidget#MainWindow QToolButton#btn_login {
     background-color: #01064c;
     color: #9fc4ff;
     border: none;
-    border-bottom: 2px solid transparent;
+    border-bottom: 2px solid #133876;
     border-radius: 0;
     padding: 7px 14px;
 }

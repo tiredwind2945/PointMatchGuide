@@ -748,6 +748,18 @@ target_link_libraries(pmg_iec61850clientdialog_test PRIVATE
     Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test)
 add_test(NAME iec61850clientdialog COMMAND pmg_iec61850clientdialog_test)
 
+# IEC 61850 服务端模拟界面纯逻辑测试：点表过滤谓词与自动模拟取值算法
+# （header-only helper，不依赖 61850 协议栈与 Widgets）
+add_executable(pmg_iec61850simuhelper_test
+    test/iec61850simuhelpertest.cpp
+)
+target_include_directories(pmg_iec61850simuhelper_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/ui/dialogs
+)
+target_link_libraries(pmg_iec61850simuhelper_test PRIVATE
+    Qt5::Core Qt5::Test)
+add_test(NAME iec61850simuhelper COMMAND pmg_iec61850simuhelper_test)
+
 # 映射重建单元测试（评审项5 跨 worker 公共流程重构的回归）
 # 用临时 SQLite 文件库执行 RCD→SCD 与 主站→RCD 重建并校验结果；
 # 遥控/遥调名称相似度匹配（Control）依赖词典资源且属启发式，不在确定性单测覆盖。
