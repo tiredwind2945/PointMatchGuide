@@ -5,7 +5,19 @@
 #include <QByteArray>
 #include <QStringList>
 #include <QVariant>
+#include <QVector>
+#include <QDateTime>
 #include <QTimer>
+
+/// InformationReport 解码后的单个成员值（供界面"数据更新"展示与点表回填）
+struct Iec61850ReportItem
+{
+    QString ref;        ///< 成员引用（如 PL1101LD0/GGIO1$ST$Alm1；无法定位时为空）
+    QVariant value;     ///< 解码值（bool/int/double/QString/QDateTime）
+    bool ok = false;    ///< value 是否成功解码（失败时仅占位）
+};
+Q_DECLARE_METATYPE(Iec61850ReportItem)
+Q_DECLARE_METATYPE(QVector<Iec61850ReportItem>)
 
 /// IEC 61850 MMS 客户端（轻量实现，手写 BER/OSI 关联，对齐 MMSLite 协议栈）
 ///
@@ -14,7 +26,7 @@
 ///   - GetNameList（VMD 域列表；域内变量自动翻页）
 ///   - Read（解码布尔/整数/无符号/浮点/可见字符串）
 ///   - Write（布尔/浮点/整数，用于遥控/遥调）
-///   - InformationReport 探测（仅事件提示，不解码数据）
+///   - InformationReport 解码（提取数据集名与成员引用→值，供界面回填）
 /// 事件驱动：同一时刻仅一个在途请求，响应按状态分发，结果经信号返回。
 /// 不依赖 Qt Widget，可在 GUI 线程或测试线程使用。
 class Iec61850Client : public QObject
@@ -23,6 +35,15 @@ class Iec61850Client : public QObject
 public:
     enum State { Disconnected, Connecting, Associated };
     Q_ENUM(State)
+
+    /// 解码 MMS InformationReport PDU（A3）。
+    /// @param mms        剥离 COSP/COPP 后的 MMS PDU（以 0xA3 开头）
+    /// @param outDataset 数据集标识：优先取报告内 "$ds" 引用，
+    ///                   否则取命名列表名/首个变量名（找不到为空）
+    /// @param outItems   成员引用→值列表（引用与值按报告内相邻段配对）
+    /// @return 成功识别 InformationReport 结构返回 true（成员部分解码失败不影响）
+    static bool decodeInformationReport(const QByteArray &mms, QString *outDataset,
+                                        QVector<Iec61850ReportItem> *outItems);
 
     explicit Iec61850Client(QObject *parent = nullptr);
 
@@ -50,8 +71,8 @@ signals:
     /// 完整 TPKT 原始帧，用于界面报文日志展示。
     void frameSent(const QByteArray &raw);
     void frameReceived(const QByteArray &raw);
-    /// 收到 InformationReport（未解码，附原始载荷）
-    void reportReceived(const QByteArray &payload);
+    /// 收到 InformationReport：dataset 为数据集/报告标识，items 为解码出的成员值
+    void reportReceived(const QString &dataset, const QVector<Iec61850ReportItem> &items);
 
 private slots:
     void onSocketConnected();
@@ -88,6 +109,22 @@ private:
     static QByteArray unwrapMmsPdu(const QByteArray &payload);
     /// 解析 MMS Data 元素（布尔/整数/无符号/浮点/可见字符串），其它类型返回 false
     static bool decodeData(const QByteArray &dataTlv, QVariant *out);
+
+    // ---- InformationReport 解码辅助（BER TLV 遍历，见 decodeInformationReport）----
+    /// 单个 BER TLV 的定位结果
+    struct Asn1Tlv {
+        quint8 tag = 0;      ///< 标签字节（仅支持单字节标签）
+        int contentPos = 0;  ///< 内容起始偏移
+        int contentLen = 0;  ///< 内容长度（支持短格式与 0x81/0x82 长格式）
+        bool valid = false;  ///< 是否成功解析出完整 TLV
+    };
+    /// 从 buf 的 offset 处解析一个 TLV（不递归）
+    static Asn1Tlv asn1ReadTlv(const QByteArray &buf, int offset);
+    /// 取 buf 中第一个标签为 expectTag 的 TLV 内容（失败返回空）
+    static QByteArray asn1ContentOf(const QByteArray &buf, quint8 expectTag);
+    /// 解码 AccessResult 内的 Data 元素为显示值（真实 MMS 标签：83=布尔、
+    /// 85=整数、86=无符号、87=浮点、8A=可见字符串、8C/91=时标、81/82=构造）
+    static QVariant decodeReportData(quint8 tag, const QByteArray &content, bool *ok);
 
     void sendMms(const QByteArray &mmsPdu);
     void sendFrame(const QByteArray &raw);

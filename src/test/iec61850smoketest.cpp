@@ -1043,8 +1043,18 @@ int main(int argc, char *argv[])
                 logToFile("CLIENT event: " + e);
             });
             QObject::connect(&client, &Iec61850Client::reportReceived, &loop2,
-                             [&](const QByteArray &p) {
-                logToFile("CLIENT report: " + p.toHex(' '));
+                             [&](const QString &dataset,
+                                 const QVector<Iec61850ReportItem> &items) {
+                logToFile(QString("CLIENT report: %1 (%2 items)")
+                              .arg(dataset.isEmpty() ? QStringLiteral("-") : dataset)
+                              .arg(items.size()));
+                for (const Iec61850ReportItem &item : items) {
+                    if (item.ref.isEmpty())
+                        continue;
+                    logToFile(QString("CLIENT report item: %1 = %2").arg(
+                        item.ref,
+                        item.ok ? item.value.toString() : QStringLiteral("?")));
+                }
             });
             QObject::connect(&client, &Iec61850Client::stateChanged, &loop2,
                              [&](Iec61850Client::State s) {

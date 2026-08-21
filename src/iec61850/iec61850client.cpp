@@ -239,41 +239,19 @@ QStringList Iec61850Client::extractNames(const QByteArray &payload)
 QByteArray Iec61850Client::unwrapMmsPdu(const QByteArray &payload)
 {
     // 收到的载荷：01 00 01 00（COSP GIVE-TOKEN）| 61(COPP){ 30{ 02 01 03 A0{ MMS PDU } } }
-    auto contentOf = [](const QByteArray &p, quint8 expectTag) -> QByteArray {
-        if (p.size() < 2 || quint8(p.at(0)) != expectTag)
-            return QByteArray();
-        const quint8 lenByte = quint8(p.at(1));
-        int len = 0, lenBytes = 1;
-        if (lenByte <= 127) {
-            len = lenByte;
-        } else {
-            const int n = lenByte & 0x7F;
-            if (n < 1 || n > 2 || p.size() < 2 + n)
-                return QByteArray();
-            for (int i = 0; i < n; ++i)
-                len = (len << 8) | quint8(p.at(2 + i));
-            lenBytes = 1 + n;
-        }
-        if (p.size() < 1 + lenBytes + len)
-            return QByteArray();
-        return p.mid(1 + lenBytes, len);
-    };
-
     QByteArray p = payload;
     if (p.startsWith(QByteArray::fromHex("01000100")))
         p = p.mid(4);
-    // 依次取 61、30、A0 的内容（逐层进入）
-    p = contentOf(p, 0x61);      // 61 → 内容（30 TLV）
+    p = asn1ContentOf(p, 0x61);      // 61 → 内容（30 TLV）
     if (p.isEmpty())
         return QByteArray();
-    p = contentOf(p, 0x30);      // 30 → 内容（02 01 03 A0{ MMS }）
+    p = asn1ContentOf(p, 0x30);      // 30 → 内容（02 01 03 A0{ MMS }）
     if (p.isEmpty())
         return QByteArray();
     if (!p.startsWith(QByteArray::fromHex("020103")))
         return QByteArray();
-    p = p.mid(3);                // 跳过 02 01 03 → A0{ MMS }
-    p = contentOf(p, 0xA0);      // A0 → 内容即 MMS PDU
-    return p;
+    p = p.mid(3);                    // 跳过 02 01 03 → A0{ MMS }
+    return asn1ContentOf(p, 0xA0);   // A0 → 内容即 MMS PDU
 }
 
 bool Iec61850Client::decodeData(const QByteArray &d, QVariant *out)
@@ -324,6 +302,345 @@ bool Iec61850Client::decodeData(const QByteArray &d, QVariant *out)
     default:
         return false;
     }
+}
+
+// ================= InformationReport 解码 =================
+Iec61850Client::Asn1Tlv Iec61850Client::asn1ReadTlv(const QByteArray &buf, int offset)
+{
+    Asn1Tlv t;
+    int i = offset;
+    if (i < 0 || i + 2 > buf.size())
+        return t;
+    t.tag = quint8(buf.at(i));
+    ++i;
+    const quint8 lenByte = quint8(buf.at(i));
+    ++i;
+    if (lenByte <= 127) {
+        t.contentLen = lenByte;          // 短格式
+    } else {
+        const int n = lenByte & 0x7F;    // 长格式（仅支持 1~2 字节长度）
+        if (n < 1 || n > 2 || i + n > buf.size())
+            return t;
+        for (int k = 0; k < n; ++k)
+            t.contentLen = (t.contentLen << 8) | quint8(buf.at(i + k));
+        i += n;
+    }
+    if (t.contentLen < 0 || i + t.contentLen > buf.size())
+        return t;
+    t.contentPos = i;
+    t.valid = true;
+    return t;
+}
+
+QByteArray Iec61850Client::asn1ContentOf(const QByteArray &buf, quint8 expectTag)
+{
+    const Asn1Tlv t = asn1ReadTlv(buf, 0);
+    if (!t.valid || t.tag != expectTag)
+        return QByteArray();
+    return buf.mid(t.contentPos, t.contentLen);
+}
+
+QVariant Iec61850Client::decodeReportData(quint8 tag, const QByteArray &c, bool *ok)
+{
+    // 大端无符号整数读取辅助
+    auto beU64 = [&c](int pos, int n) -> quint64 {
+        quint64 v = 0;
+        for (int k = 0; k < n && pos + k < c.size(); ++k)
+            v = (v << 8) | quint8(c.at(pos + k));
+        return v;
+    };
+
+    switch (tag) {
+    case 0x80:   // DataAccessError（失败占位，不算成功解码）
+        if (ok) *ok = false;
+        return QVariant();
+    case 0x81:   // array / 0x82 structure：取首个可解码子元素作为代表值
+    case 0x82: {
+        int off = 0;
+        while (true) {
+            const Asn1Tlv child = asn1ReadTlv(c, off);
+            if (!child.valid)
+                break;
+            bool childOk = false;
+            const QVariant v = decodeReportData(
+                child.tag, c.mid(child.contentPos, child.contentLen), &childOk);
+            if (childOk) {
+                if (ok) *ok = true;
+                return v;
+            }
+            off = child.contentPos + child.contentLen;
+        }
+        if (ok) *ok = false;
+        return QVariant();
+    }
+    case 0x83:   // boolean
+        if (ok) *ok = true;
+        return QVariant(!c.isEmpty() && c.at(0) != 0);
+    case 0x84:   // bit-string（品质/原因码等，按十六进制展示）
+        if (ok) *ok = true;
+        return QVariant(QString::fromLatin1(c.toHex(' ').toUpper()));
+    case 0x85: { // integer（有符号，大端，1~8 字节）
+        if (c.isEmpty() || c.size() > 8) {
+            if (ok) *ok = false;
+            return QVariant();
+        }
+        qint64 v = (c.at(0) & 0x80) ? -1 : 0;
+        for (int i = 0; i < c.size(); ++i)
+            v = (v << 8) | quint8(c.at(i));
+        if (ok) *ok = true;
+        return QVariant(v);
+    }
+    case 0x86: { // unsigned（大端，1~8 字节）
+        if (c.isEmpty() || c.size() > 8) {
+            if (ok) *ok = false;
+            return QVariant();
+        }
+        if (ok) *ok = true;
+        return QVariant(static_cast<qlonglong>(beU64(0, c.size())));
+    }
+    case 0x87: { // floating-point：SISCO 风格 "05 08" + IEEE754 单精度大端
+        if (c.size() >= 6 && c.at(0) == 0x05 && c.at(1) == 0x08) {
+            float f;
+            const quint32 bits = static_cast<quint32>(beU64(2, 4));
+            memcpy(&f, &bits, 4);
+            if (ok) *ok = true;
+            return QVariant(double(f));
+        }
+        // 兼容标准编码：首字节为指数位宽（8），后跟 4 字节单精度
+        if (c.size() == 5 && c.at(0) == 0x08) {
+            float f;
+            const quint32 bits = static_cast<quint32>(beU64(1, 4));
+            memcpy(&f, &bits, 4);
+            if (ok) *ok = true;
+            return QVariant(double(f));
+        }
+        if (ok) *ok = false;
+        return QVariant();
+    }
+    case 0x89:   // octet-string（如 EntryID，按十六进制展示）
+        if (ok) *ok = true;
+        return QVariant(QString::fromLatin1(c.toHex(' ').toUpper()));
+    case 0x8A:   // visible-string
+        if (ok) *ok = true;
+        return QVariant(QString::fromUtf8(c));
+    case 0x8C: { // BTime6：4 字节当日毫秒 + 2 字节自 1984-01-01 起的天数
+        if (c.size() < 6) {
+            if (ok) *ok = false;
+            return QVariant();
+        }
+        const qint64 ms = static_cast<qint64>(beU64(0, 4));
+        const qint64 days = static_cast<qint64>(beU64(4, 2));
+        const QDateTime base(QDate(1984, 1, 1).startOfDay(Qt::UTC));
+        if (ok) *ok = true;
+        return QVariant(base.addDays(days).addMSecs(ms).toLocalTime());
+    }
+    case 0x91: { // UCTime/BTime8：首 4 字节为 1970 起秒（实测帧校验）
+        if (c.size() < 4) {
+            if (ok) *ok = false;
+            return QVariant();
+        }
+        if (ok) *ok = true;
+        return QVariant(QDateTime::fromSecsSinceEpoch(
+            static_cast<qint64>(beU64(0, 4))));
+    }
+    default:
+        // 构造类型（如 [2] 结构 {stVal,q,t}）：取首个可解码子元素作为代表值
+        if (tag & 0x20) {
+            int childOff = 0;
+            while (true) {
+                const Asn1Tlv child = asn1ReadTlv(c, childOff);
+                if (!child.valid)
+                    break;
+                bool childOk = false;
+                const QVariant v = decodeReportData(
+                    child.tag, c.mid(child.contentPos, child.contentLen), &childOk);
+                if (childOk) {
+                    if (ok) *ok = true;
+                    return v;
+                }
+                childOff = child.contentPos + child.contentLen;
+            }
+        }
+        if (ok) *ok = false;
+        return QVariant();
+    }
+}
+
+bool Iec61850Client::decodeInformationReport(const QByteArray &mms, QString *outDataset,
+                                             QVector<Iec61850ReportItem> *outItems)
+{
+    if (outDataset)
+        outDataset->clear();
+    if (outItems)
+        outItems->clear();
+    if (mms.isEmpty() || quint8(mms.at(0)) != 0xA3)
+        return false;
+
+    // UnconfirmedPDU [3] → informationReport [0]
+    const QByteArray ir = asn1ContentOf(mms, 0xA3);
+    const QByteArray body = asn1ContentOf(ir, 0xA0);
+    if (body.isEmpty())
+        return false;
+
+    // informationReport 内容：第 1 个 TLV = variableAccessSpecification，
+    // 第 2 个 TLV = listOfAccessResult [0]
+    const Asn1Tlv va = asn1ReadTlv(body, 0);
+    if (!va.valid)
+        return false;
+    const Asn1Tlv arList = asn1ReadTlv(body, va.contentPos + va.contentLen);
+    if (!arList.valid || arList.tag != 0xA0)
+        return false;
+
+    // ---- 变量访问规范：命名列表（A1）或变量名列表（A0）----
+    QString namedListName;       // 命名列表名（VMD 名或 域/项）
+    QStringList specRefs;        // 变量名列表规范给出的引用
+    const QByteArray vaContent = body.mid(va.contentPos, va.contentLen);
+    if (va.tag == 0xA1) {
+        // NamedList 名：ObjectName（80=VMD 名 / A1{域,项}）
+        const Asn1Tlv obj = asn1ReadTlv(vaContent, 0);
+        if (obj.valid && obj.tag == 0x80) {
+            namedListName = QString::fromUtf8(
+                vaContent.mid(obj.contentPos, obj.contentLen));
+        } else if (obj.valid && obj.tag == 0xA1) {
+            const QByteArray di = vaContent.mid(obj.contentPos, obj.contentLen);
+            const Asn1Tlv d = asn1ReadTlv(di, 0);
+            const Asn1Tlv i = d.valid
+                ? asn1ReadTlv(di, d.contentPos + d.contentLen) : Asn1Tlv();
+            if (d.valid && i.valid && d.tag == 0x16 && i.tag == 0x16) {
+                namedListName =
+                    QString::fromUtf8(di.mid(d.contentPos, d.contentLen)) + "/"
+                    + QString::fromUtf8(di.mid(i.contentPos, i.contentLen));
+            }
+        }
+    } else if (va.tag == 0xA0) {
+        // listOfVMDSpecific：30{ObjectName} 序列
+        int off = 0;
+        while (true) {
+            const Asn1Tlv seq = asn1ReadTlv(vaContent, off);
+            if (!seq.valid || seq.tag != 0x30)
+                break;
+            const QByteArray sc = vaContent.mid(seq.contentPos, seq.contentLen);
+            const Asn1Tlv obj = asn1ReadTlv(sc, 0);
+            if (obj.valid && obj.tag == 0xA1) {
+                const QByteArray di = sc.mid(obj.contentPos, obj.contentLen);
+                const Asn1Tlv d = asn1ReadTlv(di, 0);
+                const Asn1Tlv i = d.valid
+                    ? asn1ReadTlv(di, d.contentPos + d.contentLen) : Asn1Tlv();
+                if (d.valid && i.valid && d.tag == 0x16 && i.tag == 0x16) {
+                    specRefs << QString::fromUtf8(di.mid(d.contentPos, d.contentLen))
+                               + "/" + QString::fromUtf8(di.mid(i.contentPos, i.contentLen));
+                }
+            } else if (obj.valid && obj.tag == 0x80) {
+                specRefs << QString::fromUtf8(sc.mid(obj.contentPos, obj.contentLen));
+            }
+            off = seq.contentPos + seq.contentLen;
+        }
+    }
+
+    // ---- 访问结果列表：逐个解码；形如引用的可见字符串单独标记 ----
+    struct RawResult {
+        bool refLike = false;   ///< 可见字符串且形如 61850 引用（含 $ 或 /）
+        QString text;           ///< refLike 时的引用文本
+        QVariant value;         ///< 解码值
+        bool ok = false;
+    };
+    QVector<RawResult> results;
+    const QByteArray arContent = body.mid(arList.contentPos, arList.contentLen);
+    int off = 0;
+    while (true) {
+        const Asn1Tlv t = asn1ReadTlv(arContent, off);
+        if (!t.valid)
+            break;
+        RawResult r;
+        const QByteArray content = arContent.mid(t.contentPos, t.contentLen);
+        if (t.tag == 0x8A) {
+            r.text = QString::fromUtf8(content);
+            r.ok = true;
+            r.refLike = r.text.contains(QLatin1Char('$'))
+                     || r.text.contains(QLatin1Char('/'));
+        } else {
+            r.value = decodeReportData(t.tag, content, &r.ok);
+        }
+        results.append(r);
+        off = t.contentPos + t.contentLen;
+    }
+
+    // ---- 引用→值配对 ----
+    QVector<Iec61850ReportItem> items;
+    if (!specRefs.isEmpty()) {
+        // 情形 1：VA 规范即变量名列表 → 与值按位置一一配对
+        const int pairCount = qMin(specRefs.size(), results.size());
+        for (int k = 0; k < pairCount; ++k) {
+            Iec61850ReportItem it;
+            it.ref = specRefs.at(k);
+            it.value = results.at(k).value;
+            it.ok = results.at(k).ok;
+            items.append(it);
+        }
+    } else {
+        // 情形 2：命名列表报告（61850 数据集）→ 找最长连续"引用段"，
+        // 取其后等长连续值段一一配对（对齐 MMSLite UCA 报告布局：
+        // 成员引用列表在前、成员值列表紧随其后）
+        int bestStart = -1, bestLen = 0, runStart = -1, runLen = 0;
+        for (int k = 0; k <= results.size(); ++k) {
+            const bool isRef = k < results.size() && results.at(k).refLike;
+            if (isRef) {
+                if (runStart < 0)
+                    runStart = k;
+                ++runLen;
+            } else if (runStart >= 0) {
+                if (runLen > bestLen) {
+                    bestLen = runLen;
+                    bestStart = runStart;
+                }
+                runStart = -1;
+                runLen = 0;
+            }
+        }
+        if (bestStart >= 0 && bestLen > 0
+            && bestStart + bestLen < results.size()) {
+            for (int k = 0; k < bestLen; ++k) {
+                const RawResult &val = results.at(bestStart + bestLen + k);
+                if (val.refLike)
+                    break;              // 值段被引用打断则停止配对
+                Iec61850ReportItem it;
+                it.ref = results.at(bestStart + k).text;
+                it.value = val.value;
+                it.ok = val.ok;
+                items.append(it);
+            }
+        } else {
+            // 无引用可配对：保留全部已解码值（ref 为空），供界面展示数量
+            for (const RawResult &r : results) {
+                if (!r.ok || r.refLike)
+                    continue;
+                Iec61850ReportItem it;
+                it.value = r.value;
+                it.ok = true;
+                items.append(it);
+            }
+        }
+    }
+
+    // ---- 数据集标识：优先取报告内 "$ds" 引用，其次命名列表名/首个引用 ----
+    QString dataset;
+    for (const RawResult &r : results) {
+        if (r.refLike && r.text.contains(QStringLiteral("$ds"),
+                                         Qt::CaseInsensitive)) {
+            dataset = r.text;
+            break;
+        }
+    }
+    if (dataset.isEmpty())
+        dataset = !namedListName.isEmpty()
+                      ? namedListName
+                      : (items.isEmpty() ? QString() : items.first().ref);
+
+    if (outDataset)
+        *outDataset = dataset;
+    if (outItems)
+        *outItems = items;
+    return true;
 }
 
 // ================= 连接 / 关联 =================
@@ -509,10 +826,19 @@ void Iec61850Client::processAssociatedPayload(const QByteArray &payload)
         return;
     }
 
-    // InformationReport（UnconfirmedPDU [3] = 0xA3）：仅提示
+    // InformationReport（UnconfirmedPDU [3] = 0xA3）：解码数据集与成员值
     if (quint8(mms.at(0)) == 0xA3) {
-        emit eventOccurred("收到 InformationReport（未解码）");
-        emit reportReceived(mms);
+        QString dataset;
+        QVector<Iec61850ReportItem> items;
+        if (!decodeInformationReport(mms, &dataset, &items)) {
+            emit eventOccurred("收到 InformationReport（未解码）");
+            items.clear();
+        } else {
+            emit eventOccurred(QString("收到 InformationReport：%1（%2 个成员值）")
+                                   .arg(dataset.isEmpty() ? QStringLiteral("-") : dataset)
+                                   .arg(items.size()));
+        }
+        emit reportReceived(dataset, items);
         return;
     }
 

@@ -731,22 +731,41 @@ target_link_libraries(pmg_uibusiness_test PRIVATE
 )
 add_test(NAME uibusiness COMMAND pmg_uibusiness_test)
 
-# IEC 61850 客户端界面回归：覆盖跨域旧变量隔离及列表失败的数据保留。
+# IEC 61850 客户端界面回归：覆盖跨域旧变量隔离、列表失败的数据保留、
+# SCD 描述/IED 映射注入、报告值回填与类型/关键字过滤。
 add_executable(pmg_iec61850clientdialog_test
     test/iec61850clientdialogtest.cpp
     ui/dialogs/iec61850clientdialog.cpp
     ui/dialogs/iec61850clientdialog.ui
     iec61850/iec61850client.cpp
+    parser/scdparser.cpp
+    parser/communicationparser.cpp
 )
 target_include_directories(pmg_iec61850clientdialog_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/ui
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/iec61850
+    ${PROJECT_SOURCE_DIR}/parser
+    ${PROJECT_SOURCE_DIR}/models
 )
 target_link_libraries(pmg_iec61850clientdialog_test PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test)
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Xml Qt5::Test)
 add_test(NAME iec61850clientdialog COMMAND pmg_iec61850clientdialog_test)
+
+# IEC 61850 InformationReport 解码单元测试：
+# 以真实服务端抓包帧为基准，覆盖 BRCB 数据集报告/简单报告/异常输入。
+add_executable(pmg_iec61850reportdecoder_test
+    test/iec61850reportdecodertest.cpp
+    iec61850/iec61850client.cpp
+)
+target_include_directories(pmg_iec61850reportdecoder_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/iec61850
+)
+target_link_libraries(pmg_iec61850reportdecoder_test PRIVATE
+    Qt5::Core Qt5::Network Qt5::Test)
+add_test(NAME iec61850reportdecoder COMMAND pmg_iec61850reportdecoder_test)
 
 # IEC 61850 服务端模拟界面纯逻辑测试：点表过滤谓词与自动模拟取值算法
 # （header-only helper，不依赖 61850 协议栈与 Widgets）
