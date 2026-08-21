@@ -30,6 +30,8 @@ private:
     void onPause();
     void onStop();
     void onClear();
+    /// 工具栏手动总召：对端为被动型远动时拉全量初值（变化上送流程无需总召）
+    void onGeneralInterrogation();
     void onPointProcessed(const FormalPointMatchResult &result);
     void refreshStatus();
     void refilterTable();
@@ -46,6 +48,8 @@ private:
     MainWindow *m_window = nullptr;
     FormalPointMatchEngine *m_engine = nullptr;
     QTimer *m_statusTimer = nullptr;
+    /// 列宽自适应节流定时器：合并突发（总召）期间的逐点 resize，避免冻结 UI
+    QTimer *m_resizeTimer = nullptr;
     int m_receivedCount = 0;
     int m_updatedCount = 0;
     int m_failedCount = 0;

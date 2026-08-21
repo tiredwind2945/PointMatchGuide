@@ -54,7 +54,7 @@ public:
     bool simulateYC(const QString &ref, double value, quint8 quality = 0,
                     const QDateTime &timestamp = {});
 
-    /// 正式转发前检查 Reference、类型和目标 IED 在线状态。
+    /// 正式转发前检查 Client、Reference 和目标类型；不使用 UI 灰显状态判定模型可写性。
     bool isPointReady(const QString &ref, int pointType) const;
 
     /// 由通道建立页触发服务启动/由顶栏触发服务停止。

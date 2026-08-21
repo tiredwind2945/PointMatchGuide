@@ -335,6 +335,15 @@ void Simu104Controller::onReconnect()
         m_client->reconnect();
 }
 
+bool Simu104Controller::sendGeneralInterrogation()
+{
+    // 供其他页面（主厂站自动对点）自动拉全量初值：静默失败，由调用方提示。
+    if (!m_client || !m_client->isConnected())
+        return false;
+    m_client->sendGeneralInterrogation();
+    return true;
+}
+
 void Simu104Controller::onGI()
 {
     if (!m_client || !m_client->isConnected()) {

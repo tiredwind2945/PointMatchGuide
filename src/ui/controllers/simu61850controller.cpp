@@ -453,14 +453,19 @@ int Simu61850Controller::reportCount() const
 
 bool Simu61850Controller::isPointReady(const QString &ref, int pointType) const
 {
-    if (!isServerRunning() || !m_model)
+    if (!isServerRunning() || clientCount() <= 0 || !m_model || !m_server)
         return false;
     const int row = m_model->findRowByRef(ref);
-    if (row < 0 || !m_model->pointAt(row).running)
+    if (row < 0)
         return false;
+    // running 是 IED 树的 association 灰显状态，不能作为模型更新准入条件：
+    // 同一远动机可能只建立/上报一个 association，但 P6 Server 已加载多个 IED，
+    // 仍可按完整 Reference 更新对应模型。是否真正收到由远动侧确认，本页只记录模型更新。
     const int targetType = m_model->pointAt(row).pointType;
-    return (pointType == PointType::YX && targetType == PointType::YX)
+    const bool typeCompatible =
+        (pointType == PointType::YX && targetType == PointType::YX)
         || (pointType == PointType::YC && targetType == PointType::YC);
+    return typeCompatible && m_server->hasP6Data(ref);
 }
 
 bool Simu61850Controller::simulateYX(const QString &ref, bool on, quint8 quality,
@@ -1129,8 +1134,7 @@ void Simu61850Controller::onIedClicked(const QModelIndex &index)
         int idx = cmbIed->findText(iedName);
         if (idx >= 0) cmbIed->setCurrentIndex(idx);
     }
-
-    appendEvent(QString("选中 IED: %1").arg(iedName));
+    // 选中 IED 仅是界面过滤操作，不属于通信事件，不写入事件列表
 }
 
 void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState state)
@@ -1201,8 +1205,8 @@ void Simu61850Controller::onClientDisconnected(const QString &ip, const QString 
 
 void Simu61850Controller::onReportSent(const QString &ied, const QString &ref)
 {
-    Q_UNUSED(ied);
-    Q_UNUSED(ref);
+    appendEvent(QString("P6 模型已更新并触发 Report：%1 / %2；客户端需已启用 RptEna")
+                    .arg(ied, ref));
     updateStatsBar();
 }
 
@@ -1277,6 +1281,9 @@ void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
     // 手动操作的日志由 onTableDoubleClicked / onTableContextMenu 显式记录
     if (m_server && m_server->isRunning()) {
         m_server->onDataChanged(ied, ref, value, quality, timestamp);
+        appendEvent(QString("模型赋值 %1 = %2，Q=0x%3，等待 P6/Report 处理")
+                        .arg(ref, value.toString())
+                        .arg(quality, 2, 16, QLatin1Char('0')).toUpper());
     }
     // GOOSE 发布（仅当该点属于某个 GOOSE 数据集时才会触发变位报文）
     if (m_goose && m_goose->isRunning()) {

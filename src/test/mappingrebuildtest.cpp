@@ -205,6 +205,12 @@ int main()
         CHECK(q.exec(), "删除 m4 派生映射用于页面基准测试");
         const QVector<FormalPointRecord> formalPoints = map.loadFormalPointTable(projectId);
         CHECK(formalPoints.size() == 4, "主厂站页面查询包含全部主站点");
+        const auto m1It = std::find_if(formalPoints.cbegin(), formalPoints.cend(),
+            [m1](const FormalPointRecord &point) { return point.masterPointId == m1; });
+        CHECK(m1It != formalPoints.cend() && m1It->mappingCount == 1
+                  && m1It->mappingId > 0 && m1It->rcdPointId == r1
+                  && m1It->scdPointId == s1,
+              "完整 AUTO 三表映射必须在主厂站页面显示为已建立");
         const auto m4It = std::find_if(formalPoints.cbegin(), formalPoints.cend(),
             [m4](const FormalPointRecord &point) { return point.masterPointId == m4; });
         CHECK(m4It != formalPoints.cend() && m4It->mappingCount == 0

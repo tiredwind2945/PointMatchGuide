@@ -62,6 +62,9 @@ void FormalPointMatchController::init()
             this, &FormalPointMatchController::onStop);
     connect(ui->btn_formal_clear, &QPushButton::clicked,
             this, &FormalPointMatchController::onClear);
+    // 手动总召：对端为被动型远动时按需拉全量初值（见按钮 tooltip）。
+    connect(ui->btn_formal_gi, &QPushButton::clicked,
+            this, &FormalPointMatchController::onGeneralInterrogation);
     // 筛选条件下拉变化时重滤表格已有行（含预填充点表行），保证筛选实时生效。
     connect(ui->cmb_formal_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &FormalPointMatchController::refilterTable);
@@ -92,6 +95,17 @@ void FormalPointMatchController::init()
     connect(m_statusTimer, &QTimer::timeout,
             this, &FormalPointMatchController::refreshStatus);
     m_statusTimer->start();
+
+    // 列宽自适应节流：单点变化延迟 200ms 合并执行；总召突发（数千点）时
+    // 逐点 resizeColumnsToContents 是全表扫描，会冻结 UI，必须合并成少数几次。
+    m_resizeTimer = new QTimer(this);
+    m_resizeTimer->setSingleShot(true);
+    m_resizeTimer->setInterval(200);
+    connect(m_resizeTimer, &QTimer::timeout, this, [this]() {
+        QTableWidget *table = ui->tbw_formal_result;
+        resizeTableColumnsToContents(table);
+        table->horizontalHeader()->setStretchLastSection(true);
+    });
     reset();
 }
 
@@ -184,6 +198,8 @@ void FormalPointMatchController::onStart()
     m_failedCount = 0;
     m_pausedCount = 0;
     populatePointTable(points);
+    // 不自动总召：主厂站自动对点由主站程序逐点推送测试值（变化上送），
+    // 全量初值仅在对端为被动型远动时才需要，由工具栏“总召”按钮按需拉取。
 }
 
 void FormalPointMatchController::onPause()
@@ -200,6 +216,18 @@ void FormalPointMatchController::onStop()
     if (m_runId > 0)
         DBManager::instance().finishFormalPointMatchRun(m_runId, QStringLiteral("STOPPED"));
     m_runId = 0;
+}
+
+void FormalPointMatchController::onGeneralInterrogation()
+{
+    // 手动总召：向 104 对端拉取全量初值。主厂站自动对点的常规流程由主站
+    // 程序逐点推送（变化上送），无需总召；仅对端为被动型远动时按需使用。
+    // 数据仍经 yxReceived/ycReceived 进入引擎，与变化上送同一条处理链路。
+    if (!m_window->simu104Controller()
+        || !m_window->simu104Controller()->sendGeneralInterrogation()) {
+        QMessageBox::warning(m_window, QStringLiteral("总召"),
+                             QStringLiteral("104 接收通道未连接，无法发起总召。"));
+    }
 }
 
 void FormalPointMatchController::onClear()
@@ -316,6 +344,10 @@ void FormalPointMatchController::populatePointTable(
             unavailableReason = QStringLiteral("缺少 SCD Reference");
         else if (point.masterIoa <= 0)
             unavailableReason = QStringLiteral("主站 IOA 无效");
+        else if (point.scdPointType != point.masterPointType)
+            unavailableReason = QStringLiteral("主站点类型与 SCD 点类型不兼容");
+        else if (point.masterPointType == PointType::YC && point.masterRatio <= 0.0)
+            unavailableReason = QStringLiteral("遥测变比无效");
         else
             unavailableReason = QStringLiteral("点类型不受支持或映射已失效");
         const QStringList cells{
@@ -367,10 +399,9 @@ void FormalPointMatchController::updateResultRow(
             item->setText(cells.at(column));
         item->setData(Qt::UserRole, result.mappingId);
     }
-    // 实时结果列（接收值/转换值/时间戳等）内容变宽后同步自适应，
-    // 与站内对点结果表的逐点刷新行为保持一致。
-    resizeTableColumnsToContents(table);
-    table->horizontalHeader()->setStretchLastSection(true);
+    // 实时结果列（接收值/转换值/时间戳等）内容变宽后需要自适应；
+    // 通过节流定时器合并执行，避免总召突发时逐点全表扫描冻结 UI。
+    m_resizeTimer->start();
 }
 
 void FormalPointMatchController::refreshStatus()

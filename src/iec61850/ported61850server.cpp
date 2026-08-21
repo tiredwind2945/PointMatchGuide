@@ -441,7 +441,7 @@ void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
 
     P6Data *data = findP6Data(ref);
     if (!data) {
-        qDebug() << "Ported61850: 未找到 P6 节点，忽略" << ref;
+        emit errorOccurred(QString("P6 模型未找到 Reference，未发送：%1").arg(ref));
         return;
     }
     // 品质同步：模型品质字节为内部约定（bit5=BAD，非 IEC 104 QDS 位序），映射为
@@ -582,6 +582,19 @@ P6Data *Ported61850Server::findP6Data(const QString &ref) const
         }
     }
     return nullptr;
+}
+
+bool Ported61850Server::hasP6Data(const QString &ref) const
+{
+    if (QThread::currentThread() == thread())
+        return findP6Data(ref) != nullptr;
+    bool found = false;
+    // m_refMap 属于 61850 工作线程，正式转发前同步确认，避免 Qt 点表存在但
+    // P6 协议模型无对应节点时仍显示“模型已更新”。
+    QMetaObject::invokeMethod(const_cast<Ported61850Server *>(this),
+        [this, ref, &found]() { found = findP6Data(ref) != nullptr; },
+        Qt::BlockingQueuedConnection);
+    return found;
 }
 
 void Ported61850Server::setState(ServerState s)

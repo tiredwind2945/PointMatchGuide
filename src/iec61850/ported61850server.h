@@ -68,6 +68,8 @@ public:
     /// 按本工程 reference 查找 P6 数据节点（支持遥测 stVal→mag.f 别名），
     /// 找不到返回 nullptr；公开以便测试与外部校验复用。
     P6Data *findP6Data(const QString &ref) const;
+    /// 跨线程安全检查 Reference 能否落到当前已加载的 P6 协议模型。
+    bool hasP6Data(const QString &ref) const;
 
     /// P6 模型 DO 级描述表（引用 → 中文描述，启动加载 SCD 后在 worker 线程构建，
     /// 之后只读）：供点表名称列显示与客户端一致的描述，不依赖重新导入
