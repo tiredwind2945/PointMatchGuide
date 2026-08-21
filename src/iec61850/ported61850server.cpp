@@ -142,6 +142,10 @@ bool Ported61850Server::shutdownAndWait(int timeoutMs)
         // P61850Handler 与 MMSHandler 都是本对象的 QObject 子对象；迁移父对象时
         // Qt 会将整棵对象树一起迁移，不能单独 moveToThread（会触发 parent 警告）。
         moveToThread(ownerThread);
+        // 清空仍滞留在工作线程队列、捕获 this 的元调用：信号量释放后调用方
+        // 可能立即析构本对象，滞留事件再执行会触碰已释放内存（在接收者
+        // 所属线程内调用 removePostedEvents 是 Qt 认可的安全用法）
+        QCoreApplication::removePostedEvents(this, QEvent::MetaCall);
         completed->release();
     }, Qt::QueuedConnection);
     if (!accepted || !completed->tryAcquire(1, qMax(1, timeoutMs))) {
@@ -327,6 +331,9 @@ void Ported61850Server::doStopServer()
         MMSHandler::GetInstance()->stopThread();
     // 服务停止后客户端连接全部失效，清空绑定记录避免下次启动残留
     m_clientIedMap.clear();
+    // 协议栈停止后 P6 模型随下次启动重建：清空节点索引，停止期间滞留的
+    // 查找只会得到 nullptr（安全丢弃），不会触碰失效指针
+    m_refMap.clear();
     setState(Stopped);
     emit eventOccurred("61850 Server 已停止");
 }
@@ -436,6 +443,13 @@ void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
         QMetaObject::invokeMethod(this, [this, ied, ref, value, quality, timestamp] {
             onDataChanged(ied, ref, value, quality, timestamp);
         }, Qt::QueuedConnection);
+        return;
+    }
+
+    // 停止/停止受理中：P6 模型与 RCB 报告链可能已释放或正在拆除，
+    // 滞留队列的数据更新必须丢弃，否则触碰已释放的协议栈资源会直接崩溃
+    if (m_stopPending.loadRelaxed() || state() != Running) {
+        emit eventOccurred(QString("服务未运行，丢弃数据更新：%1").arg(ref));
         return;
     }
 
