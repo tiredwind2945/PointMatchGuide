@@ -9,9 +9,11 @@
 struct ReportTypeStat
 {
     QString type;            // 遥信/遥测/遥控/遥调
-    int total = 0;
+    int total = 0;           // 点表中可测试点数
+    int executed = 0;
     int pass = 0;
     int fail = 0;
+    int unexecuted = 0;
     double rate = 0.0;
 };
 
@@ -48,9 +50,11 @@ struct ReportData
     QString generatedTime;
     QString elapsed;         // 对点耗时
 
-    int total = 0;
+    int total = 0;           // 点表中可测试点数
+    int executed = 0;
     int pass = 0;
     int fail = 0;
+    int unexecuted = 0;
     double rate = 0.0;
     int backendPass = 0;
     int backendSuspect = 0;

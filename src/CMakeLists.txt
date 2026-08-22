@@ -640,11 +640,19 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/formalpointmatchengine.cpp
     core/formalpointmatchengine.h
     core/pointmatchtransport.h
+    core/reportbuilder.cpp
+    core/reportbuilder.h
+    core/reportpdfwriter.cpp
+    core/reportpdfwriter.h
+    parser/xlsxparser.cpp
+    parser/xlsxparser.h
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
     ui/controllers/pointmatchcontroller.cpp
     ui/controllers/formalpointmatchcontroller.cpp
     ui/controllers/formalpointmatchcontroller.h
+    ui/controllers/reportpagecontroller.cpp
+    ui/controllers/reportpagecontroller.h
     ui/controllers/networkconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
     ui/controllers/simu104controller.h
@@ -680,7 +688,7 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
-    Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network iec61850srv lib60870)
+    Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network QXlsx::QXlsx iec61850srv lib60870)
 target_compile_definitions(pmg_pointmatch_layer_compile_test PRIVATE MMS_LITE DEBUG_SISCO)
 
 # RCD 解析回归：覆盖遥控、遥调、空区段及未知区段。

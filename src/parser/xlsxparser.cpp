@@ -326,7 +326,7 @@ void XlsxParser::exportValidationReport(const QString &filePath, QTableWidget *t
     xlsx.saveAs(filePath);
 }
 
-void XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *table,
+bool XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *table,
                                         const QVariantMap &stats)
 {
     Document xlsx;
@@ -357,21 +357,30 @@ void XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
         }
 
         r += 1;
-        const QString mode = stats.value("mode").toString();
-        const bool formal = mode == QStringLiteral("formal");
-        const bool masterSim = mode == QStringLiteral("master_sim");
+          const QString mode = stats.value("mode").toString();
+          const bool formal = mode == QStringLiteral("formal");
+          const bool masterSim = mode == QStringLiteral("master_sim");
+          const bool station = !formal && !masterSim;
         xlsx.write(r, 1, "统计");
-        xlsx.write(r, 2, formal ? "执行步骤" : (masterSim ? "已验点数" : "总点数"));
-        xlsx.write(r, 3, formal ? "发送成功" : (masterSim ? "确认通过" : "一致"));
-        xlsx.write(r, 4, formal ? "执行失败" : (masterSim ? "异常/未通过" : "不一致"));
-        xlsx.write(r, 5, formal ? "成功率" : "通过率");
+          xlsx.write(r, 2, formal ? "执行步骤" : (masterSim ? "已验点数" : "可测试点数"));
+          xlsx.write(r, 3, formal ? "发送成功" : (masterSim ? "确认通过" : "一致"));
+          xlsx.write(r, 4, formal ? "执行失败" : (masterSim ? "异常/未通过" : "不一致"));
+          xlsx.write(r, 5, formal ? "成功率" : "通过率");
+          if (!formal && !masterSim) {
+              xlsx.write(r, 6, "已执行");
+              xlsx.write(r, 7, "未执行");
+          }
         r++;
         xlsx.write(r, 1, formal ? "厂站侧执行结果"
                                 : (masterSim ? "预验收结果" : "对点结果"));
         xlsx.write(r, 2, stats.value("total").toInt());
         xlsx.write(r, 3, stats.value("pass").toInt());
         xlsx.write(r, 4, stats.value("fail").toInt());
-        xlsx.write(r, 5, stats.value("rate").toString());
+          xlsx.write(r, 5, stats.value("rate").toString());
+          if (!formal && !masterSim) {
+              xlsx.write(r, 6, stats.value("executed").toInt());
+              xlsx.write(r, 7, stats.value("unexecuted").toInt());
+          }
 
         if (stats.value("showBackend").toBool()) {
             r += 2;
@@ -388,26 +397,38 @@ void XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
 
         r += 2;
         xlsx.write(r, 1, "类型");
-        xlsx.write(r, 2, "总数");
-        xlsx.write(r, 3, "一致");
-        xlsx.write(r, 4, "不一致");
-        xlsx.write(r, 5, "通过率");
+          xlsx.write(r, 2, station ? "可测试" : "总数");
+          xlsx.write(r, 3, station ? "已执行" : "通过");
+          xlsx.write(r, 4, station ? "一致" : "失败");
+          xlsx.write(r, 5, station ? "不一致" : "通过率");
+          if (station) {
+              xlsx.write(r, 6, "未执行");
+              xlsx.write(r, 7, "已执行通过率");
+          }
         r++;
         const QVariantList types = stats.value("typeRows").toList();
         for (const auto &v : types) {
             const QVariantMap tm = v.toMap();
             xlsx.write(r, 1, tm.value("type").toString());
             xlsx.write(r, 2, tm.value("total").toInt());
-            xlsx.write(r, 3, tm.value("pass").toInt());
-            xlsx.write(r, 4, tm.value("fail").toInt());
-            xlsx.write(r, 5, tm.value("rate").toString());
+              if (station) {
+                  xlsx.write(r, 3, tm.value("executed").toInt());
+                  xlsx.write(r, 4, tm.value("pass").toInt());
+                  xlsx.write(r, 5, tm.value("fail").toInt());
+                  xlsx.write(r, 6, tm.value("unexecuted").toInt());
+                  xlsx.write(r, 7, tm.value("rate").toString());
+              } else {
+                  xlsx.write(r, 3, tm.value("pass").toInt());
+                  xlsx.write(r, 4, tm.value("fail").toInt());
+                  xlsx.write(r, 5, tm.value("rate").toString());
+              }
             r++;
         }
     }
 
-    // ---- Sheet 2: 失败/可疑明细 ----
-    {
-        QString sheetName = "失败明细";
+      // ---- Sheet 2: 全部执行明细 ----
+      {
+          QString sheetName = "执行明细";
         xlsx.addSheet(sheetName);
         xlsx.selectSheet(sheetName);
 
@@ -433,7 +454,7 @@ void XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
         }
     }
 
-    xlsx.saveAs(filePath);
+    return xlsx.saveAs(filePath);
 }
 
 // ============================================================================

@@ -40,8 +40,9 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
     if (d.mode == QLatin1String(ProjectMode::kFormal))
         return d;
 
+    const bool stationMode = d.mode == QLatin1String(ProjectMode::kStation);
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
-    const auto backend = d.mode == QLatin1String(ProjectMode::kStation)
+    const auto backend = stationMode
         ? BackendVerifier::verify(events, mappings, nameThreshold, timeWindowSec)
         : QVector<BackendVerifyResult>();
     QMap<int, BackendVerifyResult> backendByMapping;
@@ -54,13 +55,30 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
 
     QDateTime firstTime, lastTime;
     for (const auto &m : mappings) {
-        // 只统计已测点
-        if (m.checkStatus == "UNTESTED" || m.lastTestTime.isEmpty())
+        const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
+        // 报告总数采用与自动对点页一致的“可测试点”口径。
+        const bool testable = m.id > 0 && m.mappingStatus != QLatin1String("UNMAPPED")
+            && type >= PointType::YX && type <= PointType::YT
+            && m.masterIoa > 0 && !m.scdReference.isEmpty();
+        if (!testable)
             continue;
 
-        const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
+        const bool executed = m.checkStatus != QLatin1String("UNTESTED")
+            && !m.lastTestTime.isEmpty();
+        // 其他模式保持原有“只报告已执行记录”的语义，避免站内口径影响其它流程。
+        if (!stationMode && !executed)
+            continue;
+
         ReportTypeStat &ts = typeMap[type];
         ts.total++;
+        d.total++;
+        if (!executed) {
+            ts.unexecuted++;
+            d.unexecuted++;
+            continue;
+        }
+        ts.executed++;
+        d.executed++;
 
         ReportRow row;
         row.status = m.checkStatus;
@@ -73,12 +91,17 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
         row.error  = m.testError;
         row.testTime = m.lastTestTime;
 
-        if (m.checkStatus == "PASS") {
+        if (m.checkStatus == QLatin1String("PASS")) {
             d.pass++; ts.pass++;
         } else {
             d.fail++; ts.fail++;
-            row.reason = m.checkStatus == "TIMEOUT"
-                ? "等待接收超时" : "值/品质/时标不通过";
+            // 优先展示执行引擎持久化的真实原因，兼容异常空值时再回退。
+            row.reason = m.testReason;
+            if (row.reason.isEmpty()) {
+                row.reason = m.checkStatus == QLatin1String("TIMEOUT")
+                    ? QStringLiteral("等待接收超时")
+                    : QStringLiteral("值/品质/时标不通过");
+            }
         }
 
         // 后台验证结果
@@ -108,10 +131,9 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
     if (firstTime.isValid() && lastTime.isValid())
         d.elapsed = QString::number(firstTime.secsTo(lastTime)) + "s";
 
-    d.total = d.pass + d.fail;
-    d.rate = d.total > 0 ? 100.0 * d.pass / d.total : 0.0;
+    d.rate = d.executed > 0 ? 100.0 * d.pass / d.executed : 0.0;
     for (auto &ts : typeMap) {
-        ts.rate = ts.total > 0 ? 100.0 * ts.pass / ts.total : 0.0;
+        ts.rate = ts.executed > 0 ? 100.0 * ts.pass / ts.executed : 0.0;
         d.typeStats.append(ts);
     }
     return d;

@@ -58,9 +58,8 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // 分页：结束当前页并开启新页
     auto newPage = [&]() {
-        painter.end();
+        // QPagedPaintDevice 必须在活动的 Painter 上直接翻页，不能结束后重开。
         pdf.newPage();
-        painter.begin(&pdf);
         y = kTop;
     };
     // 预留空间不足时自动分页
@@ -84,7 +83,6 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         const int vw = w - 6 - painter.fontMetrics().horizontalAdvance(k + "：");
         painter.drawText(x + 4 + painter.fontMetrics().horizontalAdvance(k + "："),
                          y + 13, painter.fontMetrics().elidedText(v, Qt::ElideRight, vw));
-        y += 19;
     };
     // 表头/表行（cells 与 widths 等长）
     auto tableRow = [&](const QStringList &cells, const QVector<int> &widths,
@@ -129,8 +127,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         kvRow(keys[i], vals.value(i), kMargin, half - 8);
         if (i + 1 < keys.size())
             kvRow(keys[i + 1], vals.value(i + 1), kMargin + half, half - 8);
-        else
-            y -= 19;   // 最后一行只有左侧
+        y += 19;
     }
     y += 6;
 
@@ -149,7 +146,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
                                      : (masterSim ? QStringLiteral("异常/未通过")
                                                   : QStringLiteral("不一致"));
     const QVector<int> statW = calcWidths(station
-        ? QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}
+        ? QVector<qreal>{0.15, 0.14, 0.14, 0.14, 0.15, 0.14, 0.14}
         : QVector<qreal>{0.25, 0.25, 0.25, 0.25}, usable);
     QStringList statHeaders{totalLabel, passLabel, failLabel,
                             formal ? QStringLiteral("成功率") : QStringLiteral("通过率")};
@@ -157,8 +154,16 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
                            QString::number(data.fail),
                            data.total > 0 ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—"};
     if (station) {
-        statHeaders << QStringLiteral("后台一致");
-        statValues << QString::number(data.backendPass);
+        statHeaders = QStringList{QStringLiteral("可测试"), QStringLiteral("已执行"),
+                                  QStringLiteral("一致"), QStringLiteral("不一致"),
+                                  QStringLiteral("未执行"), QStringLiteral("已执行通过率"),
+                                  QStringLiteral("后台一致")};
+        statValues = QStringList{QString::number(data.total), QString::number(data.executed),
+                                 QString::number(data.pass), QString::number(data.fail),
+                                 QString::number(data.unexecuted),
+                                 data.executed > 0
+                                     ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—",
+                                 QString::number(data.backendPass)};
     }
     tableRow(statHeaders, statW, tableFont, true);
     tableRow(statValues, statW, tableFont, false);
@@ -178,13 +183,22 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 类型统计 =================
     sectionTitle(station ? "四、类型统计" : "三、类型统计");
-    const QVector<int> typeW = calcWidths({0.2, 0.2, 0.2, 0.2, 0.2}, usable);
-    tableRow({"类型", "总点数", "一致", "不一致", "通过率"}, typeW, tableFont, true);
+    const QVector<int> typeW = calcWidths(station
+        ? QVector<qreal>{0.16, 0.17, 0.17, 0.16, 0.17, 0.17}
+        : QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}, usable);
+    tableRow(station
+        ? QStringList{"类型", "可测试", "已执行", "一致", "不一致", "未执行"}
+        : QStringList{"类型", "总点数", "一致", "不一致", "通过率"},
+        typeW, tableFont, true);
     for (const auto &s : data.typeStats) {
-        tableRow({s.type, QString::number(s.total), QString::number(s.pass),
-                  QString::number(s.fail),
-                  s.total > 0 ? QString("%1%").arg(s.rate, 0, 'f', 1) : "—"},
-                 typeW, tableFont, false);
+        tableRow(station
+            ? QStringList{s.type, QString::number(s.total), QString::number(s.executed),
+                          QString::number(s.pass), QString::number(s.fail),
+                          QString::number(s.unexecuted)}
+            : QStringList{s.type, QString::number(s.total), QString::number(s.pass),
+                          QString::number(s.fail),
+                          s.executed > 0 ? QString("%1%").arg(s.rate, 0, 'f', 1) : "—"},
+            typeW, tableFont, false);
     }
     y += 6;
 

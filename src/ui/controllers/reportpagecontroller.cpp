@@ -30,10 +30,10 @@ ReportPageController::ReportPageController(Ui::MainWindow *ui, MainWindow *windo
 
 void ReportPageController::init()
 {
-    // 类型统计表（5 列）与后台验证表（6 列）
-    ui->tbw_rpt_typestat->setColumnCount(5);
+    // 类型统计表展示计划与执行口径，避免“总点数”被误解为已执行数。
+    ui->tbw_rpt_typestat->setColumnCount(6);
     ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
-        {"类型", "总点数", "一致", "不一致", "通过率"});
+        {"类型", "可测试", "已执行", "一致", "不一致", "未执行"});
     ui->tbw_rpt_backend->setColumnCount(6);
     ui->tbw_rpt_backend->setHorizontalHeaderLabels(
         {"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"});
@@ -112,7 +112,7 @@ void ReportPageController::configureForMode()
                    : QStringLiteral("主厂站自动对点厂站侧执行报告")));
 
     ui->grp_rpt_total->setTitle(masterSim ? QStringLiteral("已验点数")
-                                          : (station ? QStringLiteral("总点数")
+                                          : (station ? QStringLiteral("可测试点数")
                                                      : QStringLiteral("执行步骤")));
     ui->grp_rpt_pass->setTitle(masterSim ? QStringLiteral("确认通过")
                                          : (station ? QStringLiteral("一致")
@@ -120,10 +120,19 @@ void ReportPageController::configureForMode()
     ui->grp_rpt_fail->setTitle(masterSim ? QStringLiteral("异常/未通过")
                                          : (station ? QStringLiteral("不一致")
                                                     : QStringLiteral("执行失败")));
-    ui->grp_rpt_rate->setTitle(station ? QStringLiteral("通过率")
+    ui->grp_rpt_rate->setTitle(station ? QStringLiteral("已执行通过率")
                                        : QStringLiteral("成功率"));
     ui->grp_rpt_backend->setVisible(station);
     ui->w_rpt_right->setVisible(station);
+    if (station) {
+        ui->tbw_rpt_typestat->setColumnCount(6);
+        ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
+            {"类型", "可测试", "已执行", "一致", "不一致", "未执行"});
+    } else {
+        ui->tbw_rpt_typestat->setColumnCount(5);
+        ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
+            {"类型", "总点数", "通过", "失败", "通过率"});
+    }
     for (int column = 10; column <= 13; ++column)
         ui->tbw_rpt_detail->setColumnHidden(column, !station);
 
@@ -146,7 +155,7 @@ void ReportPageController::fillStatCards()
     ui->lbl_rpt_total->setText(QString::number(m_data.total));
     ui->lbl_rpt_pass->setText(QString::number(m_data.pass));
     ui->lbl_rpt_fail->setText(QString::number(m_data.fail));
-    ui->lbl_rpt_rate->setText(m_data.total > 0
+    ui->lbl_rpt_rate->setText(m_data.executed > 0
         ? QString("%1%").arg(m_data.rate, 0, 'f', 1) : "—");
     ui->lbl_rpt_backend->setText(QString::number(m_data.backendPass));
     ui->grp_rpt_backend->setToolTip(QString("一致 %1，可疑 %2，未找到 %3")
@@ -170,10 +179,17 @@ void ReportPageController::fillTypeTable()
         table->insertRow(row);
         table->setItem(row, 0, new QTableWidgetItem(s.type));
         table->setItem(row, 1, new QTableWidgetItem(QString::number(s.total)));
-        table->setItem(row, 2, new QTableWidgetItem(QString::number(s.pass)));
-        table->setItem(row, 3, new QTableWidgetItem(QString::number(s.fail)));
-        table->setItem(row, 4, new QTableWidgetItem(
-            s.total > 0 ? QString("%1%").arg(s.rate, 0, 'f', 1) : "—"));
+        if (m_data.mode == QLatin1String(ProjectMode::kStation)) {
+            table->setItem(row, 2, new QTableWidgetItem(QString::number(s.executed)));
+            table->setItem(row, 3, new QTableWidgetItem(QString::number(s.pass)));
+            table->setItem(row, 4, new QTableWidgetItem(QString::number(s.fail)));
+            table->setItem(row, 5, new QTableWidgetItem(QString::number(s.unexecuted)));
+        } else {
+            table->setItem(row, 2, new QTableWidgetItem(QString::number(s.pass)));
+            table->setItem(row, 3, new QTableWidgetItem(QString::number(s.fail)));
+            table->setItem(row, 4, new QTableWidgetItem(
+                s.executed > 0 ? QString("%1%").arg(s.rate, 0, 'f', 1) : "—"));
+        }
     }
     resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
 }
@@ -215,7 +231,9 @@ void ReportPageController::rebuildDetailTable()
     resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
     if (m_data.mode == QLatin1String(ProjectMode::kStation)) {
         ui->lbl_rpt_summary->setText(
-            QString("明细 %1 条：一致 %2，不一致 %3；后台验证：一致 %4，可疑 %5，未找到 %6")
+            QString("可测试 %1，已执行 %2，未执行 %3；当前明细 %4 条：一致 %5，不一致 %6；"
+                    "后台验证：一致 %7，可疑 %8，未找到 %9")
+                .arg(m_data.total).arg(m_data.executed).arg(m_data.unexecuted)
                 .arg(table->rowCount()).arg(pass).arg(fail)
                 .arg(m_data.backendPass).arg(m_data.backendSuspect)
                 .arg(m_data.backendNotFound));
@@ -312,6 +330,8 @@ void ReportPageController::onExportExcel()
     stats["generatedTime"] = m_data.generatedTime;
     stats["elapsed"] = m_data.elapsed;
     stats["total"] = m_data.total;
+    stats["executed"] = m_data.executed;
+    stats["unexecuted"] = m_data.unexecuted;
     stats["pass"] = m_data.pass;
     stats["fail"] = m_data.fail;
     stats["rate"] = QString("%1%").arg(m_data.rate, 0, 'f', 1);
@@ -323,8 +343,10 @@ void ReportPageController::onExportExcel()
         QVariantMap tm;
         tm["type"] = s.type;
         tm["total"] = s.total;
+        tm["executed"] = s.executed;
         tm["pass"] = s.pass;
         tm["fail"] = s.fail;
+        tm["unexecuted"] = s.unexecuted;
         tm["rate"] = QString("%1%").arg(s.rate, 0, 'f', 1);
         typeRows.append(tm);
     }
@@ -341,7 +363,11 @@ void ReportPageController::onExportExcel()
     }
     for (const auto &r : m_data.rows)
         appendRow(&fullTable, r, false);
-    XlsxParser::exportAcceptanceReport(savePath, &fullTable, stats);
+    if (!XlsxParser::exportAcceptanceReport(savePath, &fullTable, stats)) {
+        QMessageBox::warning(m_window, "导出验收报告",
+                             "Excel 导出失败，请检查文件是否被占用或目录是否可写。");
+        return;
+    }
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(m_window, "导出验收报告", "验收报告已导出到：\n" + savePath);
 }
