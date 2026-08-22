@@ -165,14 +165,14 @@ bool DBManager::openProject(const QString &projectDir)
     m_pointStore.setDatabase(m_projectDb);
     m_mappingStore.setDatabase(m_projectDb);
     m_validationStore.setDatabase(m_projectDb);
-    m_formalPointMatchStore.setDatabase(m_projectDb);
+    m_masterStationPointMatchStore.setDatabase(m_projectDb);
 
     m_projectStore.createTables();
     m_iedStore.createTables();
     m_pointStore.createTables();
     m_mappingStore.createTables();
     m_validationStore.createTables();
-    m_formalPointMatchStore.createTables();
+    m_masterStationPointMatchStore.createTables();
     m_channelStore.createTables();
     m_pointMatchConfigStore.setDatabase(m_projectDb);
     m_pointMatchConfigStore.createTables();
@@ -211,30 +211,30 @@ int DBManager::ensureProject(const QString &name, const QString &desc, const QSt
     return m_currentProjectId;
 }
 
-int DBManager::beginFormalPointMatchRun(int projectId)
+int DBManager::beginMasterStationPointMatchRun(int projectId)
 {
-    return m_formalPointMatchStore.beginRun(projectId);
+    return m_masterStationPointMatchStore.beginRun(projectId);
 }
 
-bool DBManager::finishFormalPointMatchRun(int runId, const QString &state)
+bool DBManager::finishMasterStationPointMatchRun(int runId, const QString &state)
 {
-    return m_formalPointMatchStore.finishRun(runId, state);
+    return m_masterStationPointMatchStore.finishRun(runId, state);
 }
 
-bool DBManager::saveFormalPointMatchResult(int runId, int projectId,
-                                           const FormalPointMatchResult &result)
+bool DBManager::saveMasterStationPointMatchResult(int runId, int projectId,
+                                           const MasterStationPointMatchResult &result)
 {
-    return m_formalPointMatchStore.saveResult(runId, projectId, result);
+    return m_masterStationPointMatchStore.saveResult(runId, projectId, result);
 }
 
-FormalPointMatchRunRecord DBManager::loadLatestFormalPointMatchRun(int projectId)
+MasterStationPointMatchRunRecord DBManager::loadLatestMasterStationPointMatchRun(int projectId)
 {
-    return m_formalPointMatchStore.loadLatestRun(projectId);
+    return m_masterStationPointMatchStore.loadLatestRun(projectId);
 }
 
-QVector<FormalPointMatchResult> DBManager::loadLatestFormalPointMatchResults(int projectId)
+QVector<MasterStationPointMatchResult> DBManager::loadLatestMasterStationPointMatchResults(int projectId)
 {
-    return m_formalPointMatchStore.loadLatestResults(projectId);
+    return m_masterStationPointMatchStore.loadLatestResults(projectId);
 }
 
 QString DBManager::projectMode() const
@@ -522,9 +522,9 @@ QVector<PointMappingRecord> DBManager::loadPointMappings(int projectId)
     return m_mappingStore.loadPointMappings(projectId);
 }
 
-QVector<FormalPointRecord> DBManager::loadFormalPointTable(int projectId)
+QVector<MasterStationPointRecord> DBManager::loadMasterStationPointTable(int projectId)
 {
-    return m_mappingStore.loadFormalPointTable(projectId);
+    return m_mappingStore.loadMasterStationPointTable(projectId);
 }
 
 bool DBManager::hasPointMappings(int projectId)

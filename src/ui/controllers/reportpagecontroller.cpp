@@ -104,9 +104,9 @@ void ReportPageController::refresh()
 void ReportPageController::configureForMode()
 {
     const QString mode = ProjectMode::normalize(m_window->projectMode());
-    const bool station = mode == QLatin1String(ProjectMode::kStation);
-    const bool masterSim = mode == QLatin1String(ProjectMode::kMasterSim);
-    const bool formal = mode == QLatin1String(ProjectMode::kFormal);
+    const bool station = mode == QLatin1String(ProjectMode::kStationRemoteCheck);
+    const bool masterSim = mode == QLatin1String(ProjectMode::kMasterStationSimulation);
+    const bool masterStation = mode == QLatin1String(ProjectMode::kMasterStationPointMatch);
 
     ui->lbl_rpt_title->setText(masterSim
         ? QStringLiteral("模拟主站预验收报告")
@@ -130,7 +130,7 @@ void ReportPageController::configureForMode()
         ui->tbw_rpt_typestat->setColumnCount(6);
         ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
             {"类型", "可测试", "已执行", "一致", "不一致", "未执行"});
-    } else if (formal) {
+    } else if (masterStation) {
         ui->tbw_rpt_typestat->setColumnCount(5);
         ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
             {"类型", "处理数", "更新成功", "处理失败", "成功率"});
@@ -139,7 +139,7 @@ void ReportPageController::configureForMode()
         ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
             {"类型", "总点数", "通过", "失败", "通过率"});
     }
-    if (formal) {
+    if (masterStation) {
         ui->tbw_rpt_detail->setHorizontalHeaderLabels(
             {"状态", "点名称", "IOA", "类型", "104接收值", "61850转换值",
              "104品质", "IED", "Reference", "处理原因", "点位时间", "", "", ""});
@@ -184,7 +184,7 @@ void ReportPageController::fillStatCards()
     info << "对点模式：" + ProjectMode::displayName(m_data.mode);
     info << "生成时间：" + m_data.generatedTime;
     if (!m_data.elapsed.isEmpty()) info << "对点耗时：" + m_data.elapsed;
-    if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+    if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         if (!m_data.runStartTime.isEmpty()) info << "开始：" + m_data.runStartTime;
         if (!m_data.runFinishTime.isEmpty()) info << "结束：" + m_data.runFinishTime;
         if (!m_data.runState.isEmpty()) info << "运行状态：" + m_data.runState;
@@ -201,7 +201,7 @@ void ReportPageController::fillTypeTable()
         table->insertRow(row);
         table->setItem(row, 0, new QTableWidgetItem(s.type));
         table->setItem(row, 1, new QTableWidgetItem(QString::number(s.total)));
-        if (m_data.mode == QLatin1String(ProjectMode::kStation)) {
+        if (m_data.mode == QLatin1String(ProjectMode::kStationRemoteCheck)) {
             table->setItem(row, 2, new QTableWidgetItem(QString::number(s.executed)));
             table->setItem(row, 3, new QTableWidgetItem(QString::number(s.pass)));
             table->setItem(row, 4, new QTableWidgetItem(QString::number(s.fail)));
@@ -251,7 +251,7 @@ void ReportPageController::rebuildDetailTable()
         if (r.status == "PASS") pass++; else fail++;
     }
     resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
-    if (m_data.mode == QLatin1String(ProjectMode::kStation)) {
+    if (m_data.mode == QLatin1String(ProjectMode::kStationRemoteCheck)) {
         ui->lbl_rpt_summary->setText(
             QString("可测试 %1，已执行 %2，未执行 %3；当前明细 %4 条：一致 %5，不一致 %6；"
                     "后台验证：一致 %7，可疑 %8，未找到 %9")
@@ -259,7 +259,7 @@ void ReportPageController::rebuildDetailTable()
                 .arg(table->rowCount()).arg(pass).arg(fail)
                 .arg(m_data.backendPass).arg(m_data.backendSuspect)
                 .arg(m_data.backendNotFound));
-    } else if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+    } else if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         ui->lbl_rpt_summary->setText(table->rowCount() == 0
             ? QStringLiteral("最近一次运行暂无正式点级处理记录")
             : QString("执行明细 %1 条：P6更新成功 %2，处理失败 %3，暂停 %4。"
@@ -283,7 +283,7 @@ bool ReportPageController::filterRow(const ReportRow &r) const
         !r.reason.contains(kw, Qt::CaseInsensitive) &&
         QString::number(r.ioa) != kw)
         return false;
-    if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+    if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         const QStringList statuses{QString(), QStringLiteral("UPDATED"),
             QStringLiteral("SEND_FAILED"), QStringLiteral("UNMAPPED"),
             QStringLiteral("AMBIGUOUS"), QStringLiteral("INVALID_VALUE"),
@@ -311,7 +311,7 @@ void ReportPageController::appendRow(QTableWidget *table, const ReportRow &r, bo
     const int row = table->rowCount();
     table->insertRow(row);
     QString displayStatus = r.status;
-    if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+    if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         static const QMap<QString, QString> statusTexts{
             {QStringLiteral("UPDATED"), QStringLiteral("P6更新成功")},
             {QStringLiteral("SEND_FAILED"), QStringLiteral("发送失败")},
@@ -331,7 +331,7 @@ void ReportPageController::appendRow(QTableWidget *table, const ReportRow &r, bo
     table->setItem(row, 1, new QTableWidgetItem(r.name));
     table->setItem(row, 2, new QTableWidgetItem(
         r.ioa > 0 ? QString::number(r.ioa) : ""));
-    if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+    if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         table->setItem(row, 3, new QTableWidgetItem(r.type));
         table->setItem(row, 4, new QTableWidgetItem(r.recv));
         table->setItem(row, 5, new QTableWidgetItem(r.converted));
@@ -379,7 +379,7 @@ void ReportPageController::onExportExcel()
     stats["projectName"] = m_data.projectName;
     stats["title"] = m_data.title;
     stats["mode"] = m_data.mode;
-    stats["showBackend"] = m_data.mode == QLatin1String(ProjectMode::kStation);
+    stats["showBackend"] = m_data.mode == QLatin1String(ProjectMode::kStationRemoteCheck);
     stats["station"] = m_data.station;
     stats["voltage"] = m_data.voltage;
     stats["manufacturer"] = m_data.manufacturer;
@@ -418,8 +418,8 @@ void ReportPageController::onExportExcel()
     for (int c = 0; c < ui->tbw_rpt_detail->columnCount(); ++c)
         fullTable.setHorizontalHeaderItem(
             c, new QTableWidgetItem(ui->tbw_rpt_detail->horizontalHeaderItem(c)->text()));
-    if (m_data.mode != QLatin1String(ProjectMode::kStation)) {
-        const int firstHidden = m_data.mode == QLatin1String(ProjectMode::kFormal) ? 11 : 10;
+    if (m_data.mode != QLatin1String(ProjectMode::kStationRemoteCheck)) {
+        const int firstHidden = m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch) ? 11 : 10;
         for (int column = firstHidden; column <= 13; ++column)
             fullTable.setColumnHidden(column, true);
     }

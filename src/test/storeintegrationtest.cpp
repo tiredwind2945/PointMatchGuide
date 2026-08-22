@@ -84,9 +84,10 @@ void testProjectStores(const QString &databasePath)
         projectStore.setDatabase(database);
         projectStore.createTables();
         const int projectId = projectStore.ensureProject(
-            QStringLiteral("测试工程"), QStringLiteral("说明"), QStringLiteral("station"));
+            QStringLiteral("测试工程"), QStringLiteral("说明"),
+            QStringLiteral("station_remote_check"));
         CHECK(projectId > 0, "创建工程记录");
-        CHECK(projectStore.projectMode() == QStringLiteral("station"), "读取工程模式");
+        CHECK(projectStore.projectMode() == QStringLiteral("station_remote_check"), "读取工程模式");
 
         const int file1 = projectStore.saveProjectFile(
             1, QString(), QStringLiteral("a.scd"), QStringLiteral("/tmp/a.scd"), 10,

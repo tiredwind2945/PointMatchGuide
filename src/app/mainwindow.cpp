@@ -13,8 +13,8 @@
 #include "stationremotecheckengine.h"
 #include "ui/controllers/pointmatchtransportadapter.h"
 #include "stationremotecheckcontroller.h"
-#include "core/formalpointmatchengine.h"
-#include "ui/controllers/formalpointmatchcontroller.h"
+#include "core/masterstationpointmatchengine.h"
+#include "ui/controllers/masterstationpointmatchcontroller.h"
 #include "backendverifycontroller.h"
 #include "reportpagecontroller.h"
 #include "logging/logmanager.h"
@@ -122,8 +122,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_importCtrl.get(), &ImportController::dataImported, this, [this]() {
         if (m_stationCheckCtrl)
             m_stationCheckCtrl->reloadPointTable();
-        if (m_formalPtmCtrl)
-            m_formalPtmCtrl->reloadMappings();
+        if (m_masterStationPointMatchController)
+            m_masterStationPointMatchController->reloadMappings();
     });
 
     this->initUI();
@@ -134,8 +134,8 @@ MainWindow::~MainWindow()
     // UI 尚存活时先终止业务与通信，避免 QObject 子对象析构阶段仍有协议回调。
     if (m_stationCheckEngine)
         m_stationCheckEngine->stop();
-    if (m_formalPtmEngine)
-        m_formalPtmEngine->stop();
+    if (m_masterStationPointMatchEngine)
+        m_masterStationPointMatchEngine->stop();
     if (m_simu104Ctrl)
         m_simu104Ctrl->shutdown();
     if (m_simu61850Ctrl && !m_simu61850Ctrl->shutdownAndWait())
@@ -184,8 +184,8 @@ void MainWindow::initUI()
         // 先以明确原因停止任务，再关闭底层通道，避免状态被解释为正常完成。
         if (m_stationCheckCtrl)
             m_stationCheckCtrl->handleAllChannelsDisconnected();
-        if (m_formalPtmCtrl)
-            m_formalPtmCtrl->handleAllChannelsDisconnected();
+        if (m_masterStationPointMatchController)
+            m_masterStationPointMatchController->handleAllChannelsDisconnected();
         if (m_simu104Ctrl)
             m_simu104Ctrl->disconnectChannel();
         if (m_simu61850Ctrl)
@@ -193,10 +193,10 @@ void MainWindow::initUI()
     };
     connect(ui->btn_disconnect_all, &QPushButton::clicked,
             this, disconnectAllChannels);
-    connect(ui->btn_formal_disconnect_all, &QPushButton::clicked,
+    connect(ui->btn_master_station_disconnect_all, &QPushButton::clicked,
             this, disconnectAllChannels);
-    connect(ui->chk_formal_advanced, &QCheckBox::toggled,
-            this, &MainWindow::setFormalAdvancedDebugVisible);
+    connect(ui->chk_master_station_advanced, &QCheckBox::toggled,
+            this, &MainWindow::setMasterStationAdvancedDebugVisible);
 
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
         ui->stepBar->setCurrentStep(step);
@@ -446,10 +446,10 @@ void MainWindow::initPointCheckPage()
     m_stationCheckCtrl->init();
 
     // 主厂站自动对点使用相反的数据方向：104 接收后按三表映射更新 61850 模型。
-    m_formalPtmEngine = new FormalPointMatchEngine(m_pointMatchTransport, this);
-    m_formalPtmCtrl = new FormalPointMatchController(
-        ui.get(), this, m_formalPtmEngine);
-    m_formalPtmCtrl->init();
+    m_masterStationPointMatchEngine = new MasterStationPointMatchEngine(m_pointMatchTransport, this);
+    m_masterStationPointMatchController = new MasterStationPointMatchController(
+        ui.get(), this, m_masterStationPointMatchEngine);
+    m_masterStationPointMatchController->init();
 
     // 后台验证控制器（对点工作页 "后台验证" tab：告警导入 + 后台侧比对）
     m_backendCtrl = new BackendVerifyController(ui.get(), this);
@@ -472,7 +472,7 @@ void MainWindow::slot_openUserManager()
 
 void MainWindow::applyProjectMode()
 {
-    // 页面能力集中由 ProjectMode 定义。formal 是厂站端执行模式，不能加载
+    // 页面能力集中由 ProjectMode 定义。master-station 是厂站端执行模式，不能加载
     // 本工具的 104 模拟主站和后台结果判定功能。
     const ProjectMode::UiPolicy policy = ProjectMode::uiPolicy(m_projectMode);
 
@@ -480,14 +480,14 @@ void MainWindow::applyProjectMode()
     const int idx104 = ui->tab_point_check_workspace->indexOf(ui->tab_debug_104);
     const int idx61850 = ui->tab_point_check_workspace->indexOf(ui->tab_debug_61850);
     const int idxStationCheck = ui->tab_point_check_workspace->indexOf(ui->tab_station_remote_check);
-    const int idxFormalCheck = ui->tab_point_check_workspace->indexOf(ui->tab_formal_point_match);
+    const int idxMasterStationCheck = ui->tab_point_check_workspace->indexOf(ui->tab_master_station_point_match);
     const int idxBackend = ui->tab_point_check_workspace->indexOf(ui->tab_backend_verify);
-    const bool station = m_projectMode == QLatin1String(ProjectMode::kStation);
-    const bool formal = m_projectMode == QLatin1String(ProjectMode::kFormal);
-    // station/formal 都以各自自动对点页为主工作台，协议页通过高级调试开关显示。
-    const bool show104 = formal ? m_formalAdvancedDebug
+    const bool station = m_projectMode == QLatin1String(ProjectMode::kStationRemoteCheck);
+    const bool masterStation = m_projectMode == QLatin1String(ProjectMode::kMasterStationPointMatch);
+    // station/master-station 都以各自自动对点页为主工作台，协议页通过高级调试开关显示。
+    const bool show104 = masterStation ? m_masterStationAdvancedDebug
                                 : policy.simulator104 && (!station || m_stationAdvancedDebug);
-    const bool show61850 = formal ? m_formalAdvancedDebug
+    const bool show61850 = masterStation ? m_masterStationAdvancedDebug
                                   : policy.simulator61850 && (!station || m_stationAdvancedDebug);
     if (idx104 >= 0)
         ui->tab_point_check_workspace->setTabVisible(idx104, show104);
@@ -495,20 +495,20 @@ void MainWindow::applyProjectMode()
         ui->tab_point_check_workspace->setTabVisible(idx61850, show61850);
     if (idxStationCheck >= 0)
         ui->tab_point_check_workspace->setTabVisible(idxStationCheck, policy.localPointMatch);
-    if (idxFormalCheck >= 0)
-        ui->tab_point_check_workspace->setTabVisible(idxFormalCheck, policy.formalPointMatch);
+    if (idxMasterStationCheck >= 0)
+        ui->tab_point_check_workspace->setTabVisible(idxMasterStationCheck, policy.masterStationPointMatch);
     if (idxBackend >= 0)
         ui->tab_point_check_workspace->setTabVisible(idxBackend, policy.backendVerification);
     ui->chk_station_check_advanced->setVisible(station && policy.localPointMatch);
     // 模式刷新只同步状态，不应再次触发页面切换槽。
     const QSignalBlocker advancedBlocker(ui->chk_station_check_advanced);
     ui->chk_station_check_advanced->setChecked(m_stationAdvancedDebug);
-    const QSignalBlocker formalAdvancedBlocker(ui->chk_formal_advanced);
-    ui->chk_formal_advanced->setChecked(m_formalAdvancedDebug);
+    const QSignalBlocker masterStationAdvancedBlocker(ui->chk_master_station_advanced);
+    ui->chk_master_station_advanced->setChecked(m_masterStationAdvancedDebug);
     // 若当前页被新模式隐藏，切换到该模式第一个可用的厂站端功能页。
     if (!ui->tab_point_check_workspace->isTabVisible(ui->tab_point_check_workspace->currentIndex())) {
-        const int preferred = idxFormalCheck >= 0 && ui->tab_point_check_workspace->isTabVisible(idxFormalCheck)
-            ? idxFormalCheck
+        const int preferred = idxMasterStationCheck >= 0 && ui->tab_point_check_workspace->isTabVisible(idxMasterStationCheck)
+            ? idxMasterStationCheck
             : (idxStationCheck >= 0 && ui->tab_point_check_workspace->isTabVisible(idxStationCheck)
                 ? idxStationCheck : (show104 ? idx104 : idx61850));
         if (preferred >= 0)
@@ -521,28 +521,28 @@ void MainWindow::applyProjectMode()
     ui->grp_netconfig_backend->setVisible(policy.channelBackend);
 }
 
-void MainWindow::setFormalAdvancedDebugVisible(bool visible)
+void MainWindow::setMasterStationAdvancedDebugVisible(bool visible)
 {
-    if (m_projectMode != QLatin1String(ProjectMode::kFormal))
+    if (m_projectMode != QLatin1String(ProjectMode::kMasterStationPointMatch))
         return;
-    if (m_formalAdvancedDebug == visible)
+    if (m_masterStationAdvancedDebug == visible)
         return;
-    m_formalAdvancedDebug = visible;
+    m_masterStationAdvancedDebug = visible;
     applyProjectMode();
-    if (m_formalAdvancedDebug) {
+    if (m_masterStationAdvancedDebug) {
         const int idx104 = ui->tab_point_check_workspace->indexOf(ui->tab_debug_104);
         if (idx104 >= 0)
             ui->tab_point_check_workspace->setCurrentIndex(idx104);
     } else {
-        const int idxFormal = ui->tab_point_check_workspace->indexOf(ui->tab_formal_point_match);
-        if (idxFormal >= 0)
-            ui->tab_point_check_workspace->setCurrentIndex(idxFormal);
+        const int idxMasterStation = ui->tab_point_check_workspace->indexOf(ui->tab_master_station_point_match);
+        if (idxMasterStation >= 0)
+            ui->tab_point_check_workspace->setCurrentIndex(idxMasterStation);
     }
 }
 
 void MainWindow::setStationAdvancedDebugVisible(bool visible)
 {
-    if (m_projectMode != QLatin1String(ProjectMode::kStation))
+    if (m_projectMode != QLatin1String(ProjectMode::kStationRemoteCheck))
         return;
     if (m_stationAdvancedDebug == visible)
         return;
@@ -592,7 +592,7 @@ void MainWindow::showMasterSimDialog()
 
 bool MainWindow::isMasterSimWorkspaceActive() const
 {
-    return m_projectMode == QLatin1String(ProjectMode::kMasterSim)
+    return m_projectMode == QLatin1String(ProjectMode::kMasterStationSimulation)
         && !m_masterSimDialog.isNull();
 }
 
@@ -630,7 +630,7 @@ void MainWindow::closeCurrentProject()
     // 停止自动对点引擎并复位面板
     if (m_stationCheckEngine) m_stationCheckEngine->stop();
     if (m_stationCheckCtrl) m_stationCheckCtrl->reset();
-    if (m_formalPtmCtrl) m_formalPtmCtrl->reset();
+    if (m_masterStationPointMatchController) m_masterStationPointMatchController->reset();
     if (m_backendCtrl) m_backendCtrl->reset();
     if (m_reportCtrl) m_reportCtrl->reset();
 
@@ -640,7 +640,7 @@ void MainWindow::closeCurrentProject()
     // 复位为站内模式主工作台；协议调试页保持默认收起。
     m_projectMode = ProjectMode::defaultMode();
     m_stationAdvancedDebug = false;
-    m_formalAdvancedDebug = false;
+    m_masterStationAdvancedDebug = false;
     applyProjectMode();
 
     // 重置导入状态标签
@@ -701,7 +701,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 {
     if (m_validationCtrl) m_validationCtrl->resetValidationState();
     if (m_stationCheckCtrl) m_stationCheckCtrl->reset();   // 切换工程时清空上次对点结果
-    if (m_formalPtmCtrl) m_formalPtmCtrl->reset();
+    if (m_masterStationPointMatchController) m_masterStationPointMatchController->reset();
     if (m_backendCtrl) m_backendCtrl->reset();
     m_currentProjectDir = projectDir;
     if (m_logManager) m_logManager->setProjectDir(projectDir);
@@ -716,13 +716,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     // 新工程在创建之初已经确定并持久化模式，打开时直接使用该工程属性。
     const QString mode = ProjectMode::normalize(info.value("Info/mode").toString());
     m_stationAdvancedDebug = false;
-    m_formalAdvancedDebug = false;
+    m_masterStationAdvancedDebug = false;
     m_projectMode = mode;
 
     // 初始化 project ID
     m_currentProjectId = DBManager::instance().ensureProject(projName, stationName, mode);
     if (m_stationCheckCtrl) m_stationCheckCtrl->reloadPointTable();
-    if (m_formalPtmCtrl) m_formalPtmCtrl->reloadMappings();
+    if (m_masterStationPointMatchController) m_masterStationPointMatchController->reloadMappings();
 
     // 更新窗口标题（含对点模式徽标）
     QString title = "自动对点向导";
@@ -733,14 +733,14 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 按模式应用界面显隐
     applyProjectMode();
-    if (mode == QLatin1String(ProjectMode::kStation)) {
+    if (mode == QLatin1String(ProjectMode::kStationRemoteCheck)) {
         const int idxStationCheck = ui->tab_point_check_workspace->indexOf(ui->tab_station_remote_check);
         if (idxStationCheck >= 0)
             ui->tab_point_check_workspace->setCurrentIndex(idxStationCheck);
-    } else if (mode == QLatin1String(ProjectMode::kFormal)) {
-        const int idxFormalCheck = ui->tab_point_check_workspace->indexOf(ui->tab_formal_point_match);
-        if (idxFormalCheck >= 0)
-            ui->tab_point_check_workspace->setCurrentIndex(idxFormalCheck);
+    } else if (mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
+        const int idxMasterStationCheck = ui->tab_point_check_workspace->indexOf(ui->tab_master_station_point_match);
+        if (idxMasterStationCheck >= 0)
+            ui->tab_point_check_workspace->setCurrentIndex(idxMasterStationCheck);
     }
 
     // 更新厂站名
@@ -823,7 +823,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     loadFile(3 /* CIME */, m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, m_selected_ExcelFile);
 
-    if (m_projectMode == QLatin1String(ProjectMode::kMasterSim)) {
+    if (m_projectMode == QLatin1String(ProjectMode::kMasterStationSimulation)) {
         // 主站模拟是独立 104 客户端工作流，不执行五步向导的映射重建、
         // 静态校验、61850 模型加载和报告页刷新。
         if (!missingFiles.isEmpty()) {

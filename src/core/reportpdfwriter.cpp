@@ -29,7 +29,7 @@ QVector<int> calcWidths(const QVector<qreal> &fracs, int usable)
     return w;
 }
 
-QString formalStatusText(const QString &status)
+QString masterStationStatusText(const QString &status)
 {
     if (status == QLatin1String("UPDATED")) return QStringLiteral("P6更新成功");
     if (status == QLatin1String("SEND_FAILED")) return QStringLiteral("发送失败");
@@ -140,7 +140,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             kvRow(keys[i + 1], vals.value(i + 1), kMargin + half, half - 8);
         y += 19;
     }
-    if (data.mode == QLatin1String(ProjectMode::kFormal)) {
+    if (data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         kvRow(QStringLiteral("运行开始"), data.runStartTime, kMargin, usable / 2 - 8);
         kvRow(QStringLiteral("运行结束"), data.runFinishTime,
               kMargin + usable / 2, usable / 2 - 8);
@@ -152,30 +152,30 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 对点统计 =================
     sectionTitle("二、对点统计");
-    const bool station = data.mode == QLatin1String(ProjectMode::kStation);
-    const bool formal = data.mode == QLatin1String(ProjectMode::kFormal);
-    const bool masterSim = data.mode == QLatin1String(ProjectMode::kMasterSim);
-    const QString totalLabel = formal ? QStringLiteral("处理点数")
+    const bool station = data.mode == QLatin1String(ProjectMode::kStationRemoteCheck);
+    const bool masterStation = data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch);
+    const bool masterSim = data.mode == QLatin1String(ProjectMode::kMasterStationSimulation);
+    const QString totalLabel = masterStation ? QStringLiteral("处理点数")
                                       : (masterSim ? QStringLiteral("已验点数")
                                                    : QStringLiteral("总点数"));
-    const QString passLabel = formal ? QStringLiteral("P6更新成功")
+    const QString passLabel = masterStation ? QStringLiteral("P6更新成功")
                                      : (masterSim ? QStringLiteral("确认通过")
                                                   : QStringLiteral("一致"));
-    const QString failLabel = formal ? QStringLiteral("处理失败")
+    const QString failLabel = masterStation ? QStringLiteral("处理失败")
                                      : (masterSim ? QStringLiteral("异常/未通过")
                                                   : QStringLiteral("不一致"));
-    const QVector<int> statW = calcWidths(formal
+    const QVector<int> statW = calcWidths(masterStation
         ? QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}
         : station
         ? QVector<qreal>{0.15, 0.14, 0.14, 0.14, 0.15, 0.14, 0.14}
         : QVector<qreal>{0.25, 0.25, 0.25, 0.25}, usable);
     QStringList statHeaders{totalLabel, passLabel, failLabel,
-                            formal ? QStringLiteral("成功率") : QStringLiteral("通过率")};
+                            masterStation ? QStringLiteral("成功率") : QStringLiteral("通过率")};
     QStringList statValues{QString::number(data.total), QString::number(data.pass),
                            QString::number(data.fail),
-                           (formal ? data.executed > 0 : data.total > 0)
+                           (masterStation ? data.executed > 0 : data.total > 0)
                                ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—"};
-    if (formal) {
+    if (masterStation) {
         statHeaders << QStringLiteral("暂停期间收到");
         statValues << QString::number(data.paused);
     }
@@ -193,7 +193,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     }
     tableRow(statHeaders, statW, tableFont, true);
     tableRow(statValues, statW, tableFont, false);
-    if (formal) {
+    if (masterStation) {
         y += 4;
         painter.setFont(smallFont);
         painter.drawText(QRect(kMargin, y, usable, 18), Qt::AlignLeft | Qt::AlignVCenter,
@@ -219,7 +219,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     const QVector<int> typeW = calcWidths(station
         ? QVector<qreal>{0.16, 0.17, 0.17, 0.16, 0.17, 0.17}
         : QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}, usable);
-    tableRow(formal
+    tableRow(masterStation
         ? QStringList{"类型", "处理数", "更新成功", "处理失败", "成功率"}
         : station
         ? QStringList{"类型", "可测试", "已执行", "一致", "不一致", "未执行"}
@@ -259,14 +259,14 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 对点明细（含后台验证结果） =================
     sectionTitle(station ? "六、对点明细（含后台验证结果）" : "四、执行明细");
-    const QVector<int> detailW = formal
+    const QVector<int> detailW = masterStation
         ? calcWidths({0.08, 0.12, 0.06, 0.07, 0.09, 0.09, 0.07, 0.08,
                       0.14, 0.11, 0.09}, usable)
         : station
         ? calcWidths({0.06, 0.11, 0.05, 0.08, 0.05, 0.06, 0.06, 0.12,
                       0.07, 0.09, 0.07, 0.11}, usable)
         : calcWidths({0.1, 0.18, 0.08, 0.16, 0.08, 0.1, 0.1, 0.2}, usable);
-    tableRow(formal
+    tableRow(masterStation
         ? QStringList{"状态", "点名称", "IOA", "类型", "104接收值", "61850转换值",
                       "104品质", "IED", "Reference", "处理原因", "点位时间"}
         : station
@@ -276,8 +276,8 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         detailW, smallFont, true);
     for (const auto &r : data.rows) {
         QStringList cells;
-        if (formal)
-            cells = QStringList{formalStatusText(r.status), r.name,
+        if (masterStation)
+            cells = QStringList{masterStationStatusText(r.status), r.name,
                                 r.ioa > 0 ? QString::number(r.ioa) : "",
                                 r.type, r.recv, r.converted, r.quality, r.ied, r.ref,
                                 r.reason, r.testTime};
@@ -289,7 +289,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         tableRow(cells, detailW, smallFont, false);
     }
     if (data.rows.isEmpty())
-        tableRow(formal
+        tableRow(masterStation
             ? QStringList{"（最近一次运行暂无正式点级处理记录）", "", "", "", "", "", "", "", "", "", ""}
             : station
             ? QStringList{"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""}

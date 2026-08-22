@@ -203,17 +203,17 @@ int main()
         q.prepare("DELETE FROM point_mapping WHERE master_point_id = ?");
         q.addBindValue(m4);
         CHECK(q.exec(), "删除 m4 派生映射用于页面基准测试");
-        const QVector<FormalPointRecord> formalPoints = map.loadFormalPointTable(projectId);
-        CHECK(formalPoints.size() == 4, "主厂站页面查询包含全部主站点");
-        const auto m1It = std::find_if(formalPoints.cbegin(), formalPoints.cend(),
-            [m1](const FormalPointRecord &point) { return point.masterPointId == m1; });
-        CHECK(m1It != formalPoints.cend() && m1It->mappingCount == 1
+        const QVector<MasterStationPointRecord> masterStationPoints = map.loadMasterStationPointTable(projectId);
+        CHECK(masterStationPoints.size() == 4, "主厂站页面查询包含全部主站点");
+        const auto m1It = std::find_if(masterStationPoints.cbegin(), masterStationPoints.cend(),
+            [m1](const MasterStationPointRecord &point) { return point.masterPointId == m1; });
+        CHECK(m1It != masterStationPoints.cend() && m1It->mappingCount == 1
                   && m1It->mappingId > 0 && m1It->rcdPointId == r1
                   && m1It->scdPointId == s1,
               "完整 AUTO 三表映射必须在主厂站页面显示为已建立");
-        const auto m4It = std::find_if(formalPoints.cbegin(), formalPoints.cend(),
-            [m4](const FormalPointRecord &point) { return point.masterPointId == m4; });
-        CHECK(m4It != formalPoints.cend() && m4It->mappingCount == 0
+        const auto m4It = std::find_if(masterStationPoints.cbegin(), masterStationPoints.cend(),
+            [m4](const MasterStationPointRecord &point) { return point.masterPointId == m4; });
+        CHECK(m4It != masterStationPoints.cend() && m4It->mappingCount == 0
                   && m4It->mappingId == 0,
               "没有 point_mapping 的主站点仍显示为未映射");
     } // 关闭连接句柄，允许 removeDatabase

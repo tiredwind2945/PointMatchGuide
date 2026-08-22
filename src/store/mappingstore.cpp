@@ -173,9 +173,9 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
     return result;
 }
 
-QVector<FormalPointRecord> MappingStore::loadFormalPointTable(int projectId)
+QVector<MasterStationPointRecord> MappingStore::loadMasterStationPointTable(int projectId)
 {
-    QVector<FormalPointRecord> result;
+    QVector<MasterStationPointRecord> result;
     QSqlQuery query(m_db);
     // 每个主站点只返回一行。mappingCount 用于显式标记歧义；存在多条映射时
     // 取最小 id 仅供展示关联信息，业务引擎仍会拒绝非唯一映射。
@@ -204,11 +204,11 @@ QVector<FormalPointRecord> MappingStore::loadFormalPointTable(int projectId)
         " ORDER BY mp.master_point_no, mp.id");
     query.addBindValue(projectId);
     if (!query.exec()) {
-        qWarning() << "Load formal point table failed:" << query.lastError().text();
+        qWarning() << "Load master-station point table failed:" << query.lastError().text();
         return result;
     }
     while (query.next()) {
-        FormalPointRecord record;
+        MasterStationPointRecord record;
         record.masterPointId = query.value(0).toInt();
         record.masterPointNo = query.value(1).toInt();
         record.masterPointName = query.value(2).toString();

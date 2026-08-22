@@ -17,7 +17,7 @@ public:
     explicit ProjectModeDialog(QWidget *parent = nullptr);
     ~ProjectModeDialog() override;
 
-    /// 当前选择的模式标识（ProjectMode::kStation / kMasterSim / kFormal）
+    /// 当前选择的模式标识（ProjectMode::kStationRemoteCheck / kMasterStationSimulation / kMasterStationPointMatch）
     QString mode() const;
 
 protected:
@@ -31,7 +31,7 @@ private:
     /// 将当前模式的架构图按保持比例缩放到 lbl_arch 区域并显示
     void updateArchImage();
 
-    /// 三种模式对应的架构图（顺序与下拉项一致：站内远动校核/模拟主站对点/主厂站自动对点）
+    /// 三种模式对应的架构图（顺序与下拉项一致：站内远动校核/主站模拟预验收/主厂站自动对点）
     QVector<QPixmap> m_archPixmaps;
 
     std::unique_ptr<Ui::ProjectModeDialog> ui;

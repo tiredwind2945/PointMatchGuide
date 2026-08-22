@@ -15,7 +15,7 @@
 #include "store/pointtablestore.h"
 #include "store/projectstore.h"
 #include "store/validationstore.h"
-#include "store/formalpointmatchstore.h"
+#include "store/masterstationpointmatchstore.h"
 
 /// 数据库管理器（门面）
 ///
@@ -159,7 +159,7 @@ public:
                            double similarity, const QString &mappingStatus);
     QVector<PointMappingRecord> loadPointMappings(int projectId);
     /// 加载以主站点表为基准的主厂站页面只读点表。
-    QVector<FormalPointRecord> loadFormalPointTable(int projectId);
+    QVector<MasterStationPointRecord> loadMasterStationPointTable(int projectId);
     /// 工程是否已有映射记录（打开工程时判断是否需要重建映射）
     bool hasPointMappings(int projectId);
     /// 更新一条映射的主站/RCD/SCD 关联（传 0/负值表示解除对应关联）
@@ -215,12 +215,12 @@ public:
     ValidationRecord loadLastValidationRecord(int projectId);
 
     // ---- 主厂站自动对点运行记录 ----
-    int beginFormalPointMatchRun(int projectId);
-    bool finishFormalPointMatchRun(int runId, const QString &state);
-    bool saveFormalPointMatchResult(int runId, int projectId,
-                                    const FormalPointMatchResult &result);
-    FormalPointMatchRunRecord loadLatestFormalPointMatchRun(int projectId);
-    QVector<FormalPointMatchResult> loadLatestFormalPointMatchResults(int projectId);
+    int beginMasterStationPointMatchRun(int projectId);
+    bool finishMasterStationPointMatchRun(int runId, const QString &state);
+    bool saveMasterStationPointMatchResult(int runId, int projectId,
+                                    const MasterStationPointMatchResult &result);
+    MasterStationPointMatchRunRecord loadLatestMasterStationPointMatchRun(int projectId);
+    QVector<MasterStationPointMatchResult> loadLatestMasterStationPointMatchResults(int projectId);
 
 private:
     DBManager();
@@ -246,5 +246,5 @@ private:
     MappingStore m_mappingStore;   // 依赖 m_iedStore（构造时注入）
     PointMatchConfigStore m_pointMatchConfigStore;
     ValidationStore m_validationStore;
-    FormalPointMatchStore m_formalPointMatchStore;
+    MasterStationPointMatchStore m_masterStationPointMatchStore;
 };

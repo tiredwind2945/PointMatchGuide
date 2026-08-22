@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS project
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
     description TEXT,
-    point_match_mode TEXT NOT NULL DEFAULT 'station', -- station/master_sim/formal
+    point_match_mode TEXT NOT NULL DEFAULT 'station_remote_check',
+    -- station_remote_check/master_station_simulation/master_station_point_match
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -371,7 +372,7 @@ ON validation_record(project_id, id);
 --------------------------------------------------------
 -- 主厂站自动对点运行与点级处理记录
 --------------------------------------------------------
-CREATE TABLE IF NOT EXISTS formal_point_match_run
+CREATE TABLE IF NOT EXISTS master_station_point_match_run
 (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
@@ -380,13 +381,13 @@ CREATE TABLE IF NOT EXISTS formal_point_match_run
     state       VARCHAR(32) NOT NULL DEFAULT 'RUNNING'
 );
 
-CREATE INDEX IF NOT EXISTS idx_formal_run_project
-ON formal_point_match_run(project_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_master_station_run_project
+ON master_station_point_match_run(project_id, started_at);
 
-CREATE TABLE IF NOT EXISTS formal_point_match_result
+CREATE TABLE IF NOT EXISTS master_station_point_match_result
 (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id          INTEGER NOT NULL REFERENCES formal_point_match_run(id) ON DELETE CASCADE,
+    run_id          INTEGER NOT NULL REFERENCES master_station_point_match_run(id) ON DELETE CASCADE,
     project_id      INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
     sequence        INTEGER NOT NULL,
     mapping_id      INTEGER,
@@ -404,8 +405,8 @@ CREATE TABLE IF NOT EXISTS formal_point_match_result
     created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_formal_result_sequence
-ON formal_point_match_result(run_id, sequence);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_master_station_result_sequence
+ON master_station_point_match_result(run_id, sequence);
 
 --------------------------------------------------------
 -- IEC103 点表（IEC103 保护装置串行点表，FUN+INF 寻址）

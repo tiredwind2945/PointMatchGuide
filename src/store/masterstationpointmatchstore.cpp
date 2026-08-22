@@ -1,22 +1,22 @@
-#include "formalpointmatchstore.h"
+#include "masterstationpointmatchstore.h"
 
 #include <QDebug>
 #include <QSqlError>
 #include <QSqlQuery>
 
-void FormalPointMatchStore::createTables()
+void MasterStationPointMatchStore::createTables()
 {
     QSqlQuery query(m_db);
     query.exec(
-        "CREATE TABLE IF NOT EXISTS formal_point_match_run ("
+        "CREATE TABLE IF NOT EXISTS master_station_point_match_run ("
         " id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL,"
         " started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
         " finished_at DATETIME, state VARCHAR(32) NOT NULL DEFAULT 'RUNNING',"
         " FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE)");
-    query.exec("CREATE INDEX IF NOT EXISTS idx_formal_run_project "
-               "ON formal_point_match_run(project_id, started_at)");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_master_station_run_project "
+               "ON master_station_point_match_run(project_id, started_at)");
     query.exec(
-        "CREATE TABLE IF NOT EXISTS formal_point_match_result ("
+        "CREATE TABLE IF NOT EXISTS master_station_point_match_result ("
         " id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL,"
         " project_id INTEGER NOT NULL, sequence INTEGER NOT NULL, mapping_id INTEGER,"
         " ioa INTEGER NOT NULL, point_type INTEGER NOT NULL, point_name TEXT,"
@@ -24,43 +24,43 @@ void FormalPointMatchStore::createTables()
         " quality INTEGER NOT NULL DEFAULT 0, point_timestamp DATETIME,"
         " status VARCHAR(32) NOT NULL, reason TEXT,"
         " created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-        " FOREIGN KEY(run_id) REFERENCES formal_point_match_run(id) ON DELETE CASCADE,"
+        " FOREIGN KEY(run_id) REFERENCES master_station_point_match_run(id) ON DELETE CASCADE,"
         " FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE)");
-    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_formal_result_sequence "
-               "ON formal_point_match_result(run_id, sequence)");
+    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_master_station_result_sequence "
+               "ON master_station_point_match_result(run_id, sequence)");
 }
 
-int FormalPointMatchStore::beginRun(int projectId)
+int MasterStationPointMatchStore::beginRun(int projectId)
 {
     QSqlQuery query(m_db);
-    query.prepare("INSERT INTO formal_point_match_run(project_id) VALUES(?)");
+    query.prepare("INSERT INTO master_station_point_match_run(project_id) VALUES(?)");
     query.addBindValue(projectId);
     if (!query.exec()) {
-        qWarning() << "Begin formal point match run failed:" << query.lastError().text();
+        qWarning() << "Begin master-station point match run failed:" << query.lastError().text();
         return 0;
     }
     return query.lastInsertId().toInt();
 }
 
-bool FormalPointMatchStore::finishRun(int runId, const QString &state)
+bool MasterStationPointMatchStore::finishRun(int runId, const QString &state)
 {
     if (runId <= 0)
         return false;
     QSqlQuery query(m_db);
-    query.prepare("UPDATE formal_point_match_run SET state=?, finished_at=CURRENT_TIMESTAMP WHERE id=?");
+    query.prepare("UPDATE master_station_point_match_run SET state=?, finished_at=CURRENT_TIMESTAMP WHERE id=?");
     query.addBindValue(state);
     query.addBindValue(runId);
     return query.exec();
 }
 
-bool FormalPointMatchStore::saveResult(int runId, int projectId,
-                                       const FormalPointMatchResult &result)
+bool MasterStationPointMatchStore::saveResult(int runId, int projectId,
+                                       const MasterStationPointMatchResult &result)
 {
     if (runId <= 0 || projectId <= 0)
         return false;
     QSqlQuery query(m_db);
     query.prepare(
-        "INSERT INTO formal_point_match_result("
+        "INSERT INTO master_station_point_match_result("
         "run_id,project_id,sequence,mapping_id,ioa,point_type,point_name,ied_name,reference,"
         "received_value,converted_value,quality,point_timestamp,status,reason) "
         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
@@ -80,17 +80,17 @@ bool FormalPointMatchStore::saveResult(int runId, int projectId,
     query.addBindValue(result.status);
     query.addBindValue(result.reason);
     if (!query.exec())
-        qWarning() << "Save formal point match result failed:" << query.lastError().text();
+        qWarning() << "Save master-station point match result failed:" << query.lastError().text();
     return query.isActive();
 }
 
-FormalPointMatchRunRecord FormalPointMatchStore::loadLatestRun(int projectId) const
+MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadLatestRun(int projectId) const
 {
-    FormalPointMatchRunRecord run;
+    MasterStationPointMatchRunRecord run;
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT id,project_id,started_at,finished_at,state "
-        "FROM formal_point_match_run WHERE project_id=? ORDER BY id DESC LIMIT 1");
+        "FROM master_station_point_match_run WHERE project_id=? ORDER BY id DESC LIMIT 1");
     query.addBindValue(projectId);
     if (!query.exec() || !query.next())
         return run;
@@ -102,20 +102,20 @@ FormalPointMatchRunRecord FormalPointMatchStore::loadLatestRun(int projectId) co
     return run;
 }
 
-QVector<FormalPointMatchResult> FormalPointMatchStore::loadLatestResults(int projectId) const
+QVector<MasterStationPointMatchResult> MasterStationPointMatchStore::loadLatestResults(int projectId) const
 {
-    QVector<FormalPointMatchResult> results;
+    QVector<MasterStationPointMatchResult> results;
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT sequence,mapping_id,ioa,point_type,point_name,ied_name,reference,"
         "received_value,converted_value,quality,point_timestamp,status,reason "
-        "FROM formal_point_match_result WHERE run_id=("
-        " SELECT MAX(id) FROM formal_point_match_run WHERE project_id=?) ORDER BY sequence");
+        "FROM master_station_point_match_result WHERE run_id=("
+        " SELECT MAX(id) FROM master_station_point_match_run WHERE project_id=?) ORDER BY sequence");
     query.addBindValue(projectId);
     if (!query.exec())
         return results;
     while (query.next()) {
-        FormalPointMatchResult result;
+        MasterStationPointMatchResult result;
         result.sequence = query.value(0).toULongLong();
         result.mappingId = query.value(1).toInt();
         result.ioa = query.value(2).toUInt();

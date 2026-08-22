@@ -10,7 +10,7 @@
 class PointMatchTransport;
 
 /// 主厂站自动对点单点处理结果。
-struct FormalPointMatchResult
+struct MasterStationPointMatchResult
 {
     quint64 sequence = 0;
     int mappingId = 0;
@@ -30,11 +30,11 @@ struct FormalPointMatchResult
 /// 主厂站自动对点业务引擎。
 ///
 /// 职责仅为 104 接收事件到 61850 模拟值的映射与转发，不依赖任何界面控件。
-class FormalPointMatchEngine final : public QObject
+class MasterStationPointMatchEngine final : public QObject
 {
     Q_OBJECT
 public:
-    explicit FormalPointMatchEngine(PointMatchTransport *transport,
+    explicit MasterStationPointMatchEngine(PointMatchTransport *transport,
                                     QObject *parent = nullptr);
 
     void setMappings(const QVector<PointMappingRecord> &mappings);
@@ -50,7 +50,7 @@ public:
 
 signals:
     void stateChanged(const QString &state);
-    void pointProcessed(const FormalPointMatchResult &result);
+    void pointProcessed(const MasterStationPointMatchResult &result);
 
 private:
     void processYX(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);

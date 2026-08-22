@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/formalpointmatchengine.h"
+#include "core/masterstationpointmatchengine.h"
 
 #include <QHash>
 #include <QObject>
@@ -13,12 +13,12 @@ class MainWindow;
 class QTimer;
 
 /// 主厂站自动对点页面控制器，只负责编排界面和业务引擎。
-class FormalPointMatchController final : public QObject
+class MasterStationPointMatchController final : public QObject
 {
     Q_OBJECT
 public:
-    FormalPointMatchController(Ui::MainWindow *ui, MainWindow *window,
-                               FormalPointMatchEngine *engine);
+    MasterStationPointMatchController(Ui::MainWindow *ui, MainWindow *window,
+                               MasterStationPointMatchEngine *engine);
 
     void init();
     void reset();
@@ -30,12 +30,12 @@ private:
     void onPause();
     void onStop();
     void onClear();
-    void onPointProcessed(const FormalPointMatchResult &result);
+    void onPointProcessed(const MasterStationPointMatchResult &result);
     void refreshStatus();
     void refilterTable();
     void updateSummary();
-    void populatePointTable(const QVector<FormalPointRecord> &points);
-    void updateResultRow(int row, const FormalPointMatchResult &result);
+    void populatePointTable(const QVector<MasterStationPointRecord> &points);
+    void updateResultRow(int row, const MasterStationPointMatchResult &result);
     bool matchesRowFilter(const QString &typeText, const QString &statusText) const;
     /// 行定位键：(点类型, 归一化 104 IOA)，与引擎 mappingKey 同一套地址约定
     static quint64 rowKey(int pointType, int ioa);
@@ -44,7 +44,7 @@ private:
 
     Ui::MainWindow *ui = nullptr;
     MainWindow *m_window = nullptr;
-    FormalPointMatchEngine *m_engine = nullptr;
+    MasterStationPointMatchEngine *m_engine = nullptr;
     QTimer *m_statusTimer = nullptr;
     /// 列宽自适应节流定时器：合并突发（总召）期间的逐点 resize，避免冻结 UI
     QTimer *m_resizeTimer = nullptr;

@@ -18,16 +18,16 @@ ProjectModeDialog::ProjectModeDialog(QWidget *parent)
 
     // 三种模式的架构图（与 PDF《主厂站自动化信息智能对点解决方案》图5/6/7一致）
     m_archPixmaps = {
-        QPixmap(QStringLiteral(":/resources/mode/station.png")),
-        QPixmap(QStringLiteral(":/resources/mode/mastersim.png")),
-        QPixmap(QStringLiteral(":/resources/mode/formal.png")),
+        QPixmap(QStringLiteral(":/resources/mode/stationremotecheck.png")),
+        QPixmap(QStringLiteral(":/resources/mode/masterstationsimulation.png")),
+        QPixmap(QStringLiteral(":/resources/mode/masterstationpointmatch.png")),
     };
 
     // 下拉项绑定模式标识（userData），显示名与 projectmode.h 保持一致
     const QStringList keys = {
-        QString::fromLatin1(ProjectMode::kStation),
-        QString::fromLatin1(ProjectMode::kMasterSim),
-        QString::fromLatin1(ProjectMode::kFormal),
+        QString::fromLatin1(ProjectMode::kStationRemoteCheck),
+        QString::fromLatin1(ProjectMode::kMasterStationSimulation),
+        QString::fromLatin1(ProjectMode::kMasterStationPointMatch),
     };
     for (const QString &key : keys)
         ui->cmb_mode->addItem(ProjectMode::displayName(key), key);

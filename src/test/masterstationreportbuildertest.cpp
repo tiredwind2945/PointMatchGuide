@@ -13,9 +13,9 @@ bool require(bool condition, const char *message)
     return condition;
 }
 
-FormalPointMatchResult result(quint64 sequence, int type, const QString &status)
+MasterStationPointMatchResult result(quint64 sequence, int type, const QString &status)
 {
-    FormalPointMatchResult value;
+    MasterStationPointMatchResult value;
     value.sequence = sequence;
     value.mappingId = static_cast<int>(sequence);
     value.ioa = static_cast<quint32>(1000 + sequence);
@@ -39,9 +39,9 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     bool ok = true;
     ReportData base;
-    base.mode = QString::fromLatin1(ProjectMode::kFormal);
+    base.mode = QString::fromLatin1(ProjectMode::kMasterStationPointMatch);
     base.title = QStringLiteral("主厂站自动对点厂站侧执行报告");
-    FormalPointMatchRunRecord run;
+    MasterStationPointMatchRunRecord run;
     run.id = 9;
     run.projectId = 1;
     run.startedAt = QDateTime::fromString(QStringLiteral("2026-08-22 10:00:00"),
@@ -49,7 +49,7 @@ int main(int argc, char *argv[])
     run.finishedAt = run.startedAt.addSecs(12);
     run.state = QStringLiteral("CHANNEL_DISCONNECTED");
 
-    const ReportData report = ReportBuilder::buildFormal(base, run, {
+    const ReportData report = ReportBuilder::buildMasterStation(base, run, {
         result(1, PointType::YX, QStringLiteral("UPDATED")),
         result(2, PointType::YC, QStringLiteral("SEND_FAILED")),
         result(3, PointType::YX, QStringLiteral("PAUSED"))});

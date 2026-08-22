@@ -4,9 +4,9 @@
 
 #include <QMap>
 
-ReportData ReportBuilder::buildFormal(
-    const ReportData &base, const FormalPointMatchRunRecord &run,
-    const QVector<FormalPointMatchResult> &results)
+ReportData ReportBuilder::buildMasterStation(
+    const ReportData &base, const MasterStationPointMatchRunRecord &run,
+    const QVector<MasterStationPointMatchResult> &results)
 {
     ReportData data = base;
     data.runState = run.state;
@@ -24,7 +24,7 @@ ReportData ReportBuilder::buildFormal(
     for (int type : {PointType::YX, PointType::YC})
         typeMap[type].type = pointTypeName(type);
 
-    for (const FormalPointMatchResult &result : results) {
+    for (const MasterStationPointMatchResult &result : results) {
         ReportRow row;
         row.status = result.status;
         row.name = result.pointName;

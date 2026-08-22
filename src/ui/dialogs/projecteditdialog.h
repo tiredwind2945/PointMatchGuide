@@ -15,7 +15,7 @@ public:
     QString voltageLevel() const;
     QString description() const;
     QString scdFilePath() const { return m_scdPath; }
-    /// 对点模式标识（ProjectMode::kStation / kMasterSim / kFormal）
+    /// 对点模式标识（ProjectMode::kStationRemoteCheck / kMasterStationSimulation / kMasterStationPointMatch）
     QString mode() const;
 
     /// 新建工程时应用前置对话框选择的模式；模式在本窗口中仅展示，不能再次修改。

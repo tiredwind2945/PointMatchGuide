@@ -16,9 +16,9 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
 {
     ReportData d;
     d.mode = ProjectMode::normalize(mode);
-    if (d.mode == QLatin1String(ProjectMode::kMasterSim))
+    if (d.mode == QLatin1String(ProjectMode::kMasterStationSimulation))
         d.title = QStringLiteral("模拟主站预验收报告");
-    else if (d.mode == QLatin1String(ProjectMode::kFormal))
+    else if (d.mode == QLatin1String(ProjectMode::kMasterStationPointMatch))
         d.title = QStringLiteral("主厂站自动对点厂站侧执行报告");
     else
         d.title = QStringLiteral("站内远动校核验收报告");
@@ -35,13 +35,13 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
     // 电压等级从 SCD 文件名提取（简化：由主窗口传入显示名，这里留空亦可）
     d.voltage = QString();
 
-    if (d.mode == QLatin1String(ProjectMode::kFormal)) {
-        return buildFormal(d,
-            DBManager::instance().loadLatestFormalPointMatchRun(projectId),
-            DBManager::instance().loadLatestFormalPointMatchResults(projectId));
+    if (d.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
+        return buildMasterStation(d,
+            DBManager::instance().loadLatestMasterStationPointMatchRun(projectId),
+            DBManager::instance().loadLatestMasterStationPointMatchResults(projectId));
     }
 
-    const bool stationMode = d.mode == QLatin1String(ProjectMode::kStation);
+    const bool stationMode = d.mode == QLatin1String(ProjectMode::kStationRemoteCheck);
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
     const auto backend = stationMode
         ? BackendVerifier::verify(events, mappings, nameThreshold, timeWindowSec)

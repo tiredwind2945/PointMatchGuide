@@ -4,7 +4,7 @@
 #include <QVector>
 #include <QDateTime>
 #include "parser/historyeventparser.h"
-#include "store/formalpointmatchstore.h"
+#include "store/masterstationpointmatchstore.h"
 
 /// 验收报告中的类型统计
 struct ReportTypeStat
@@ -87,7 +87,7 @@ public:
                             const QString &mode = QString());
 
     /// 纯逻辑构建主厂站报告，便于独立覆盖状态映射和统计口径。
-    static ReportData buildFormal(const ReportData &base,
-                                  const FormalPointMatchRunRecord &run,
-                                  const QVector<FormalPointMatchResult> &results);
+    static ReportData buildMasterStation(const ReportData &base,
+                                  const MasterStationPointMatchRunRecord &run,
+                                  const QVector<MasterStationPointMatchResult> &results);
 };

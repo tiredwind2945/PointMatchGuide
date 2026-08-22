@@ -5668,11 +5668,11 @@ QTableWidget { border: none;  background: transparent; }</string>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab_formal_point_match">
+         <widget class="QWidget" name="tab_master_station_point_match">
           <attribute name="title">
            <string>主厂站自动对点</string>
           </attribute>
-          <layout class="QVBoxLayout" name="vl_formal_point_match">
+          <layout class="QVBoxLayout" name="vl_master_station_point_match">
            <property name="leftMargin">
             <number>6</number>
            </property>
@@ -5686,9 +5686,9 @@ QTableWidget { border: none;  background: transparent; }</string>
             <number>6</number>
            </property>
            <item>
-            <layout class="QHBoxLayout" name="hl_formal_linkstatus">
+            <layout class="QHBoxLayout" name="hl_master_station_linkstatus">
              <item>
-              <widget class="QCheckBox" name="chk_formal_advanced">
+              <widget class="QCheckBox" name="chk_master_station_advanced">
                <property name="toolTip">
                 <string>显示104接收和61850装置模拟调试页面</string>
                </property>
@@ -5711,21 +5711,21 @@ QTableWidget { border: none;  background: transparent; }</string>
               </spacer>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_formal_104status">
+              <widget class="QLabel" name="lbl_master_station_104status">
                <property name="text">
                 <string>104 接收：未连接</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_formal_61850status">
+              <widget class="QLabel" name="lbl_master_station_61850status">
                <property name="text">
                 <string>61850 服务：已停止</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_formal_disconnect_all">
+              <widget class="QPushButton" name="btn_master_station_disconnect_all">
                <property name="toolTip">
                 <string>停止点位转发、断开104连接并停止61850服务</string>
                </property>
@@ -5735,7 +5735,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <spacer name="spacer_formal_linkstatus">
+              <spacer name="spacer_master_station_linkstatus">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
                </property>
@@ -5748,7 +5748,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </spacer>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_formal_runstatus">
+              <widget class="QLabel" name="lbl_master_station_runstatus">
                <property name="styleSheet">
                 <string notr="true">font-weight: bold;</string>
                </property>
@@ -5760,29 +5760,29 @@ QTableWidget { border: none;  background: transparent; }</string>
             </layout>
            </item>
            <item>
-            <layout class="QHBoxLayout" name="hl_formal_toolbar">
+            <layout class="QHBoxLayout" name="hl_master_station_toolbar">
              <item>
-              <widget class="QLabel" name="lbl_formal_type">
+              <widget class="QLabel" name="lbl_master_station_type">
                <property name="text">
                 <string>类型：</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QComboBox" name="cmb_formal_type"/>
+              <widget class="QComboBox" name="cmb_master_station_type"/>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_formal_status">
+              <widget class="QLabel" name="lbl_master_station_status">
                <property name="text">
                 <string>状态：</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QComboBox" name="cmb_formal_status"/>
+              <widget class="QComboBox" name="cmb_master_station_status"/>
              </item>
              <item>
-              <spacer name="spacer_formal_toolbar">
+              <spacer name="spacer_master_station_toolbar">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
                </property>
@@ -5795,7 +5795,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </spacer>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_formal_start">
+              <widget class="QPushButton" name="btn_master_station_start">
                <property name="toolTip">
                 <string>通道和三表映射就绪后，开始接收并转发主站点位</string>
                </property>
@@ -5805,7 +5805,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_formal_pause">
+              <widget class="QPushButton" name="btn_master_station_pause">
                <property name="enabled">
                 <bool>false</bool>
                </property>
@@ -5815,7 +5815,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_formal_stop">
+              <widget class="QPushButton" name="btn_master_station_stop">
                <property name="enabled">
                 <bool>false</bool>
                </property>
@@ -5824,17 +5824,17 @@ QTableWidget { border: none;  background: transparent; }</string>
                </property>
               </widget>
              </item>
-              <item>
-               <widget class="QPushButton" name="btn_formal_clear">
-                <property name="text">
-                 <string>清空记录</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
+             <item>
+              <widget class="QPushButton" name="btn_master_station_clear">
+               <property name="text">
+                <string>清空记录</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
            </item>
            <item>
-            <widget class="QTableWidget" name="tbw_formal_result">
+            <widget class="QTableWidget" name="tbw_master_station_result">
              <property name="alternatingRowColors">
               <bool>true</bool>
              </property>
@@ -5844,16 +5844,16 @@ QTableWidget { border: none;  background: transparent; }</string>
             </widget>
            </item>
            <item>
-            <layout class="QHBoxLayout" name="hl_formal_summary">
+            <layout class="QHBoxLayout" name="hl_master_station_summary">
              <item>
-              <widget class="QLabel" name="lbl_formal_summary">
-                <property name="text">
-                 <string>点表 0 点；收到 0 点，模型已更新 0 点，异常 0 点，暂停期间收到 0 点</string>
-                </property>
+              <widget class="QLabel" name="lbl_master_station_summary">
+               <property name="text">
+                <string>点表 0 点；收到 0 点，模型已更新 0 点，异常 0 点，暂停期间收到 0 点</string>
+               </property>
               </widget>
              </item>
              <item>
-              <spacer name="spacer_formal_summary">
+              <spacer name="spacer_master_station_summary">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
                </property>
@@ -5866,7 +5866,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </spacer>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_formal_safetytip">
+              <widget class="QLabel" name="lbl_master_station_safetytip">
                <property name="styleSheet">
                 <string notr="true">color: #b26a00;</string>
                </property>
@@ -6030,6 +6030,9 @@ QTableWidget { border: none;  background: transparent; }</string>
          </property>
          <property name="text">
           <string>变电站自动对点验收报告</string>
+         </property>
+         <property name="alignment">
+          <set>Qt::AlignCenter</set>
          </property>
         </widget>
        </item>
@@ -6291,8 +6294,8 @@ QTableWidget { border: none;  background: transparent; }</string>
  <buttongroups>
   <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="bgrp_backend_channel"/>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>

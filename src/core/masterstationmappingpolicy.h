@@ -5,13 +5,13 @@
 #include <QtMath>
 
 /// 主厂站自动对点映射准入策略，页面与业务引擎必须复用同一规则。
-inline bool isFormalMappingStatusAccepted(const QString &status)
+inline bool isMasterStationMappingStatusAccepted(const QString &status)
 {
     return status.compare(QStringLiteral("AUTO"), Qt::CaseInsensitive) == 0
         || status.compare(QStringLiteral("MANUAL"), Qt::CaseInsensitive) == 0;
 }
 
-inline bool isFormalMappingExecutable(const PointMappingRecord &mapping, int commonAddress)
+inline bool isMasterStationMappingExecutable(const PointMappingRecord &mapping, int commonAddress)
 {
     return mapping.id > 0 && mapping.masterPointId > 0 && mapping.rcdPointId > 0
         && mapping.scdPointId > 0 && mapping.masterIoa > 0
@@ -21,10 +21,10 @@ inline bool isFormalMappingExecutable(const PointMappingRecord &mapping, int com
         && mapping.scdPointType == mapping.masterPointType
         && (mapping.masterPointType != PointType::YC
             || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0))
-        && isFormalMappingStatusAccepted(mapping.mappingStatus);
+        && isMasterStationMappingStatusAccepted(mapping.mappingStatus);
 }
 
-inline bool isFormalMappingExecutable(const FormalPointRecord &point, int commonAddress)
+inline bool isMasterStationMappingExecutable(const MasterStationPointRecord &point, int commonAddress)
 {
     return point.mappingCount == 1 && point.mappingId > 0
         && point.rcdPointId > 0 && point.scdPointId > 0
@@ -34,5 +34,5 @@ inline bool isFormalMappingExecutable(const FormalPointRecord &point, int common
         && point.scdPointType == point.masterPointType
         && (point.masterPointType != PointType::YC
             || (qIsFinite(point.masterRatio) && point.masterRatio > 0.0))
-        && isFormalMappingStatusAccepted(point.mappingStatus);
+        && isMasterStationMappingStatusAccepted(point.mappingStatus);
 }

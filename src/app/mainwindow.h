@@ -17,8 +17,8 @@ class ChannelConfigController;
 class StationRemoteCheckEngine;
 class PointMatchTransportAdapter;
 class StationRemoteCheckController;
-class FormalPointMatchEngine;
-class FormalPointMatchController;
+class MasterStationPointMatchEngine;
+class MasterStationPointMatchController;
 class BackendVerifyController;
 class ReportPageController;
 class LogManager;
@@ -52,12 +52,12 @@ public:
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
 
-    /// 当前对点模式标识（ProjectMode::kStation / kMasterSim / kFormal）
+    /// 当前对点模式标识（ProjectMode::kStationRemoteCheck / kMasterStationSimulation / kMasterStationPointMatch）
     QString projectMode() const { return m_projectMode; }
     /// 站内远动校核模式下显示或收起底层协议调试页。
     void setStationAdvancedDebugVisible(bool visible);
     /// 主厂站自动对点模式下显示或收起 104/61850 协议调试页。
-    void setFormalAdvancedDebugVisible(bool visible);
+    void setMasterStationAdvancedDebugVisible(bool visible);
     /// 主站模拟独立工作台已经打开时，启动流程不应再次显示五步向导主界面。
     bool isMasterSimWorkspaceActive() const;
 
@@ -90,7 +90,7 @@ private:
     void closeCurrentProject();
     void refreshRecentProjectsMenu();
     QButtonGroup *setupChannelGroup(const QString &radioPrefix, int *currentIndex);
-    /// 按当前对点模式应用界面显隐（模拟主站对点仅保留 104 模拟 tab 与 104 通道分组）
+    /// 按当前对点模式应用界面显隐（主站模拟预验收仅保留 104 模拟 tab 与 104 通道分组）
     void applyProjectMode();
     /// 打开或激活模拟主站专用的 IEC 104 客户端窗口。
     void showMasterSimDialog();
@@ -108,7 +108,7 @@ private:
     int m_currentProjectId = 0;
     QString m_projectMode;   ///< 当前工程对点模式（ProjectMode 常量）
     bool m_stationAdvancedDebug = false; ///< 站内模式是否临时显示协议调试页
-    bool m_formalAdvancedDebug = false; ///< 主厂站模式是否临时显示协议调试页
+    bool m_masterStationAdvancedDebug = false; ///< 主厂站模式是否临时显示协议调试页
 
     // ---- 导入的文件路径 ----
     QString m_selected_SCDFile;
@@ -134,8 +134,8 @@ private:
     StationRemoteCheckEngine *m_stationCheckEngine = nullptr;
     PointMatchTransportAdapter *m_pointMatchTransport = nullptr;
     StationRemoteCheckController *m_stationCheckCtrl = nullptr;
-    FormalPointMatchEngine *m_formalPtmEngine = nullptr;
-    FormalPointMatchController *m_formalPtmCtrl = nullptr;
+    MasterStationPointMatchEngine *m_masterStationPointMatchEngine = nullptr;
+    MasterStationPointMatchController *m_masterStationPointMatchController = nullptr;
     BackendVerifyController *m_backendCtrl = nullptr;
     ReportPageController *m_reportCtrl = nullptr;
     LogManager *m_logManager = nullptr;

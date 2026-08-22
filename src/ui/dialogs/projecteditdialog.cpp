@@ -37,9 +37,9 @@ ProjectEditDialog::ProjectEditDialog(QWidget *parent)
     connect(ui->btnBrowseSCD, &QPushButton::clicked, this, &ProjectEditDialog::onBrowseSCD);
 
     // 对点模式下拉绑定模式标识，并随选择更新说明 tooltip
-    ui->cmbMode->setItemData(0, QString::fromLatin1(ProjectMode::kStation));
-    ui->cmbMode->setItemData(1, QString::fromLatin1(ProjectMode::kMasterSim));
-    ui->cmbMode->setItemData(2, QString::fromLatin1(ProjectMode::kFormal));
+    ui->cmbMode->setItemData(0, QString::fromLatin1(ProjectMode::kStationRemoteCheck));
+    ui->cmbMode->setItemData(1, QString::fromLatin1(ProjectMode::kMasterStationSimulation));
+    ui->cmbMode->setItemData(2, QString::fromLatin1(ProjectMode::kMasterStationPointMatch));
     connect(ui->cmbMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) {
                 ui->cmbMode->setToolTip(
@@ -59,7 +59,7 @@ void ProjectEditDialog::setCreationMode(const QString &modeKey)
     // 新建流程的模式由最先弹出的 ProjectModeDialog 确定，避免在此处产生二次选择。
     ui->cmbMode->setEnabled(false);
     ui->cmbMode->setToolTip(ProjectMode::description(normalizedMode));
-    setScdImportVisible(normalizedMode != QLatin1String(ProjectMode::kMasterSim));
+    setScdImportVisible(normalizedMode != QLatin1String(ProjectMode::kMasterStationSimulation));
 }
 
 void ProjectEditDialog::setScdImportVisible(bool visible)

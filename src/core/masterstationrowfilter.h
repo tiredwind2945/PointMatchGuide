@@ -5,11 +5,11 @@
 /// 主厂站自动对点结果表的行筛选口径（纯逻辑，供控制器与单元测试共用）。
 /// 筛选索引与界面下拉条目顺序一一对应，文本匹配以界面显示文案为准，
 /// 因此同时兼容预填充点表行（待接收/不可转发）与实时结果行。
-namespace FormalRowFilter {
+namespace MasterStationRowFilter {
 
-/// 类型筛选下拉索引（cmb_formal_type）
+/// 类型筛选下拉索引（cmb_master_station_type）
 enum TypeIndex { TypeAll = 0, TypeYX = 1, TypeYC = 2, TypeYK = 3, TypeYT = 4 };
-/// 状态筛选下拉索引（cmb_formal_status）
+/// 状态筛选下拉索引（cmb_master_station_status）
 enum StatusIndex { StatusAll = 0, StatusUpdated = 1, StatusAbnormal = 2, StatusPaused = 3 };
 
 /// 类型筛选：全部 / 遥信 / 遥测 / 遥控 / 遥调
@@ -47,4 +47,4 @@ inline bool rowMatches(int typeIndex, int statusIndex, const QString &typeText,
     return typeMatches(typeIndex, typeText) && statusMatches(statusIndex, statusText);
 }
 
-} // namespace FormalRowFilter
+} // namespace MasterStationRowFilter

@@ -1,4 +1,4 @@
-#include "formalrowfilter.h"
+#include "masterstationrowfilter.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -18,7 +18,7 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     Q_UNUSED(app);
 
-    using namespace FormalRowFilter;
+    using namespace MasterStationRowFilter;
 
     // ---- 类型筛选：正常输入 ----
     if (!check(typeMatches(TypeAll, QStringLiteral("遥信")), "type All must accept YX")) return 1;

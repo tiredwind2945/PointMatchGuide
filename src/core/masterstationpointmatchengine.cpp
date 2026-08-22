@@ -1,19 +1,19 @@
-#include "formalpointmatchengine.h"
+#include "masterstationpointmatchengine.h"
 
 #include "pointmatchtransport.h"
-#include "formalmappingpolicy.h"
+#include "masterstationmappingpolicy.h"
 
 #include <QtMath>
 
-FormalPointMatchEngine::FormalPointMatchEngine(PointMatchTransport *transport,
+MasterStationPointMatchEngine::MasterStationPointMatchEngine(PointMatchTransport *transport,
                                                QObject *parent)
     : QObject(parent), m_transport(transport)
 {
     Q_ASSERT(m_transport);
     connect(m_transport, &PointMatchTransport::yxReceived,
-            this, &FormalPointMatchEngine::processYX);
+            this, &MasterStationPointMatchEngine::processYX);
     connect(m_transport, &PointMatchTransport::ycReceived,
-            this, &FormalPointMatchEngine::processYC);
+            this, &MasterStationPointMatchEngine::processYC);
     connect(m_transport, &PointMatchTransport::initializationComplete, this, [this]() {
         // 标志帧只对当前等待中的运行生效；启动前、停止后及重复标志均忽略。
         if (!m_running || !m_waitingInitialization)
@@ -31,7 +31,7 @@ FormalPointMatchEngine::FormalPointMatchEngine(PointMatchTransport *transport,
     });
 }
 
-void FormalPointMatchEngine::setMappings(const QVector<PointMappingRecord> &mappings)
+void MasterStationPointMatchEngine::setMappings(const QVector<PointMappingRecord> &mappings)
 {
     m_mappingIndex.clear();
     m_validMappingCount = 0;
@@ -48,7 +48,7 @@ void FormalPointMatchEngine::setMappings(const QVector<PointMappingRecord> &mapp
             ++m_validMappingCount;
 }
 
-bool FormalPointMatchEngine::start(QString *error)
+bool MasterStationPointMatchEngine::start(QString *error)
 {
     const auto fail = [error](const QString &message) {
         if (error)
@@ -71,7 +71,7 @@ bool FormalPointMatchEngine::start(QString *error)
     return true;
 }
 
-void FormalPointMatchEngine::pause()
+void MasterStationPointMatchEngine::pause()
 {
     if (!m_running || m_paused || m_waitingInitialization)
         return;
@@ -79,7 +79,7 @@ void FormalPointMatchEngine::pause()
     emit stateChanged(QStringLiteral("已暂停"));
 }
 
-void FormalPointMatchEngine::resume()
+void MasterStationPointMatchEngine::resume()
 {
     if (!m_running || !m_paused)
         return;
@@ -87,7 +87,7 @@ void FormalPointMatchEngine::resume()
     emit stateChanged(QStringLiteral("运行中"));
 }
 
-void FormalPointMatchEngine::stop()
+void MasterStationPointMatchEngine::stop()
 {
     if (!m_running && !m_paused)
         return;
@@ -97,7 +97,7 @@ void FormalPointMatchEngine::stop()
     emit stateChanged(QStringLiteral("已停止"));
 }
 
-void FormalPointMatchEngine::processYX(quint32 ioa, bool value, quint8 quality,
+void MasterStationPointMatchEngine::processYX(quint32 ioa, bool value, quint8 quality,
                                        const QDateTime &timestamp)
 {
     if (!m_running)
@@ -150,7 +150,7 @@ void FormalPointMatchEngine::processYX(quint32 ioa, bool value, quint8 quality,
                            QStringLiteral("目标 IED 未接入或 Reference/类型不可用"));
         return;
     }
-    FormalPointMatchResult result;
+    MasterStationPointMatchResult result;
     result.sequence = ++m_sequence;
     result.mappingId = mapping.id;
     result.ioa = ioa;
@@ -173,7 +173,7 @@ void FormalPointMatchEngine::processYX(quint32 ioa, bool value, quint8 quality,
     emit pointProcessed(result);
 }
 
-void FormalPointMatchEngine::processYC(quint32 ioa, float value, quint8 quality,
+void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 quality,
                                        const QDateTime &timestamp)
 {
     if (!m_running)
@@ -236,7 +236,7 @@ void FormalPointMatchEngine::processYC(quint32 ioa, float value, quint8 quality,
                            QStringLiteral("遥测换算结果不是有限数"));
         return;
     }
-    FormalPointMatchResult result;
+    MasterStationPointMatchResult result;
     result.sequence = ++m_sequence;
     result.mappingId = mapping.id;
     result.ioa = ioa;
@@ -257,18 +257,18 @@ void FormalPointMatchEngine::processYC(quint32 ioa, float value, quint8 quality,
     emit pointProcessed(result);
 }
 
-QVector<PointMappingRecord> FormalPointMatchEngine::findMappings(quint32 ioa,
+QVector<PointMappingRecord> MasterStationPointMatchEngine::findMappings(quint32 ioa,
                                                                  int pointType) const
 {
     return m_mappingIndex.value(mappingKey(ioa, pointType));
 }
 
-void FormalPointMatchEngine::emitRejected(quint32 ioa, int pointType,
+void MasterStationPointMatchEngine::emitRejected(quint32 ioa, int pointType,
                                           const QString &value, quint8 quality,
                                           const QDateTime &timestamp,
                                           const QString &status, const QString &reason)
 {
-    FormalPointMatchResult result;
+    MasterStationPointMatchResult result;
     result.sequence = ++m_sequence;
     result.ioa = ioa;
     result.pointType = pointType;
@@ -280,14 +280,14 @@ void FormalPointMatchEngine::emitRejected(quint32 ioa, int pointType,
     emit pointProcessed(result);
 }
 
-void FormalPointMatchEngine::emitMappedRejected(const PointMappingRecord &mapping,
+void MasterStationPointMatchEngine::emitMappedRejected(const PointMappingRecord &mapping,
                                                  quint32 ioa, int pointType,
                                                  const QString &value, quint8 quality,
                                                  const QDateTime &timestamp,
                                                  const QString &status,
                                                  const QString &reason)
 {
-    FormalPointMatchResult result;
+    MasterStationPointMatchResult result;
     result.sequence = ++m_sequence;
     result.mappingId = mapping.id;
     result.ioa = ioa;
@@ -303,12 +303,12 @@ void FormalPointMatchEngine::emitMappedRejected(const PointMappingRecord &mappin
     emit pointProcessed(result);
 }
 
-quint64 FormalPointMatchEngine::mappingKey(quint32 ioa, int pointType)
+quint64 MasterStationPointMatchEngine::mappingKey(quint32 ioa, int pointType)
 {
     return (static_cast<quint64>(static_cast<quint32>(pointType)) << 32) | ioa;
 }
 
-bool FormalPointMatchEngine::isExecutable(const PointMappingRecord &mapping) const
+bool MasterStationPointMatchEngine::isExecutable(const PointMappingRecord &mapping) const
 {
-    return isFormalMappingExecutable(mapping, m_transport->commonAddress());
+    return isMasterStationMappingExecutable(mapping, m_transport->commonAddress());
 }

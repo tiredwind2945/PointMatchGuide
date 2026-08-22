@@ -256,7 +256,7 @@ struct PointMatchConfig {
 
 /// 主厂站自动对点页面只读记录。
 /// 以主站点表为基准，即使没有 point_mapping 记录也必须返回该主站点。
-struct FormalPointRecord {
+struct MasterStationPointRecord {
     int masterPointId = 0;
     int masterPointNo = 0;
     QString masterPointName;

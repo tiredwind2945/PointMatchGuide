@@ -1,4 +1,4 @@
-#include "core/formalpointmatchengine.h"
+#include "core/masterstationpointmatchengine.h"
 #include "core/pointmatchtransport.h"
 
 #include <QCoreApplication>
@@ -94,10 +94,10 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     bool ok = true;
     FakeTransport transport;
-    FormalPointMatchEngine engine(&transport);
-    QVector<FormalPointMatchResult> results;
-    QObject::connect(&engine, &FormalPointMatchEngine::pointProcessed,
-                     [&results](const FormalPointMatchResult &result) {
+    MasterStationPointMatchEngine engine(&transport);
+    QVector<MasterStationPointMatchResult> results;
+    QObject::connect(&engine, &MasterStationPointMatchEngine::pointProcessed,
+                     [&results](const MasterStationPointMatchResult &result) {
         results.append(result);
     });
 

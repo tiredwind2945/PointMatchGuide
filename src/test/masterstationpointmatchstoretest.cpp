@@ -1,4 +1,4 @@
-#include "store/formalpointmatchstore.h"
+#include "store/masterstationpointmatchstore.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -18,7 +18,7 @@ int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
     QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
-                                                 QStringLiteral("formal-store-test"));
+                                                 QStringLiteral("masterstation-store-test"));
     db.setDatabaseName(QStringLiteral(":memory:"));
     bool ok = require(db.open(), "临时数据库应可打开");
     QSqlQuery schema(db);
@@ -27,13 +27,13 @@ int main(int argc, char *argv[])
     ok &= require(schema.exec("INSERT INTO project(id) VALUES(1)"),
                   "测试工程应可创建");
 
-    FormalPointMatchStore store;
+    MasterStationPointMatchStore store;
     store.setDatabase(db);
     store.createTables();
     const int runId = store.beginRun(1);
     ok &= require(runId > 0, "应创建运行记录");
 
-    FormalPointMatchResult input;
+    MasterStationPointMatchResult input;
     input.sequence = 1;
     input.mappingId = 7;
     input.ioa = 1001;

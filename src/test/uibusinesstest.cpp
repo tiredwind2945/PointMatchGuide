@@ -131,16 +131,16 @@ void UiBusinessTest::projectModeDialogSwitchesBusinessMode()
     QVERIFY(combo != nullptr);
     QVERIFY(description != nullptr);
     QCOMPARE(combo->count(), 3);
-    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kStation));
+    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kStationRemoteCheck));
     QVERIFY(description->text().contains(QStringLiteral("站内")));
 
     combo->setCurrentIndex(1);
-    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kMasterSim));
+    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kMasterStationSimulation));
     QVERIFY(description->text().contains(QStringLiteral("预验收")));
 
     combo->setCurrentIndex(2);
-    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kFormal));
-    QVERIFY(description->text().contains(QStringLiteral("正式联调")));
+    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kMasterStationPointMatch));
+    QVERIFY(description->text().contains(QStringLiteral("主厂站自动对点")));
     QVERIFY(!combo->itemData(0).toString().isEmpty());
     QVERIFY(!combo->itemData(1).toString().isEmpty());
     QVERIFY(!combo->itemData(2).toString().isEmpty());
@@ -172,7 +172,7 @@ void UiBusinessTest::projectModeDialogAcceptsAndRejects()
 void UiBusinessTest::projectEditDialogAppliesCreationMode()
 {
     ProjectEditDialog masterDialog;
-    masterDialog.setCreationMode(QString::fromLatin1(ProjectMode::kMasterSim));
+    masterDialog.setCreationMode(QString::fromLatin1(ProjectMode::kMasterStationSimulation));
 
     auto *masterMode = masterDialog.findChild<QComboBox *>(QStringLiteral("cmbMode"));
     auto *masterScdPath = masterDialog.findChild<QLineEdit *>(QStringLiteral("scdPathEdit"));
@@ -180,19 +180,19 @@ void UiBusinessTest::projectEditDialogAppliesCreationMode()
     QVERIFY(masterMode != nullptr);
     QVERIFY(masterScdPath != nullptr);
     QVERIFY(masterBrowse != nullptr);
-    QCOMPARE(masterDialog.mode(), QString::fromLatin1(ProjectMode::kMasterSim));
+    QCOMPARE(masterDialog.mode(), QString::fromLatin1(ProjectMode::kMasterStationSimulation));
     QVERIFY(!masterMode->isEnabled());
     QVERIFY(masterScdPath->isHidden());
     QVERIFY(masterBrowse->isHidden());
     QVERIFY(masterDialog.scdFilePath().isEmpty());
 
     ProjectEditDialog stationDialog;
-    stationDialog.setCreationMode(QString::fromLatin1(ProjectMode::kStation));
+    stationDialog.setCreationMode(QString::fromLatin1(ProjectMode::kStationRemoteCheck));
     auto *stationScdPath = stationDialog.findChild<QLineEdit *>(QStringLiteral("scdPathEdit"));
     auto *stationBrowse = stationDialog.findChild<QPushButton *>(QStringLiteral("btnBrowseSCD"));
     QVERIFY(stationScdPath != nullptr);
     QVERIFY(stationBrowse != nullptr);
-    QCOMPARE(stationDialog.mode(), QString::fromLatin1(ProjectMode::kStation));
+    QCOMPARE(stationDialog.mode(), QString::fromLatin1(ProjectMode::kStationRemoteCheck));
     QVERIFY(!stationScdPath->isHidden());
     QVERIFY(!stationBrowse->isHidden());
 }
@@ -202,14 +202,14 @@ void UiBusinessTest::projectEditDialogLoadsAndSubmitsBusinessFields()
     ProjectEditDialog dialog;
     dialog.setEditMode(QStringLiteral("测试工程"), QStringLiteral("测试站"),
                        QStringLiteral("110kV"), QStringLiteral("工程说明"),
-                       QString::fromLatin1(ProjectMode::kFormal));
+                       QString::fromLatin1(ProjectMode::kMasterStationPointMatch));
 
     QCOMPARE(dialog.windowTitle(), QStringLiteral("编辑工程"));
     QCOMPARE(dialog.projectName(), QStringLiteral("测试工程"));
     QCOMPARE(dialog.stationName(), QStringLiteral("测试站"));
     QCOMPARE(dialog.voltageLevel(), QStringLiteral("110kV"));
     QCOMPARE(dialog.description(), QStringLiteral("工程说明"));
-    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kFormal));
+    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kMasterStationPointMatch));
 
     auto *scdPath = dialog.findChild<QLineEdit *>(QStringLiteral("scdPathEdit"));
     auto *browse = dialog.findChild<QPushButton *>(QStringLiteral("btnBrowseSCD"));

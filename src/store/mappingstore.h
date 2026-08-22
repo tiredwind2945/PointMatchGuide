@@ -26,7 +26,7 @@ public:
                          double similarity, const QString &mappingStatus);
     QVector<PointMappingRecord> loadPointMappings(int projectId);
     /// 主厂站页面点表：以 master_point 为基准左关联映射，包含未映射主站点。
-    QVector<FormalPointRecord> loadFormalPointTable(int projectId);
+    QVector<MasterStationPointRecord> loadMasterStationPointTable(int projectId);
     /// 工程是否已有映射记录（打开工程时判断是否需要重建，用轻量 COUNT/LIMIT 避免全表加载）
     bool hasPointMappings(int projectId);
     /// 更新一条映射的主站/RCD/SCD 关联（传 0/负值表示解除对应关联，写入 NULL）

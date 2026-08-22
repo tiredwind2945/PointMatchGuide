@@ -148,7 +148,7 @@ set(SRC_FILES
     ui/controllers/simu61850controller.cpp
     ui/controllers/stationremotecheckcontroller.cpp
     ui/controllers/pointmatchtransportadapter.cpp
-    ui/controllers/formalpointmatchcontroller.cpp
+    ui/controllers/masterstationpointmatchcontroller.cpp
     ui/controllers/backendverifycontroller.cpp
     ui/controllers/reportpagecontroller.cpp
     core/powerdictmanager.cpp
@@ -159,13 +159,13 @@ set(SRC_FILES
     core/ptmverifier.cpp
     core/pointmatchtransport.h
     core/stationremotecheckengine.cpp
-    core/formalpointmatchengine.cpp
-    core/formalpointmatchengine.h
-    store/formalpointmatchstore.cpp
-    store/formalpointmatchstore.h
+    core/masterstationpointmatchengine.cpp
+    core/masterstationpointmatchengine.h
+    store/masterstationpointmatchstore.cpp
+    store/masterstationpointmatchstore.h
     core/backendverifier.cpp
     core/reportbuilder.cpp
-    core/formalreportbuilder.cpp
+    core/masterstationreportbuilder.cpp
     core/reportpdfwriter.cpp
     core/refmatcher.cpp
     ui/dialogs/logindialog.cpp
@@ -503,18 +503,18 @@ target_link_libraries(pmg_projectmode_test PRIVATE Qt5::Core)
 add_test(NAME projectmode COMMAND pmg_projectmode_test)
 
 # 主厂站自动对点核心链路：104 接收、唯一映射、转换与 61850 更新。
-add_executable(pmg_formalpointmatchengine_test
-    test/formalpointmatchenginetest.cpp
-    core/formalpointmatchengine.cpp
+add_executable(pmg_masterstationpointmatchengine_test
+    test/masterstationpointmatchenginetest.cpp
+    core/masterstationpointmatchengine.cpp
     core/pointmatchtransport.h
 )
-target_include_directories(pmg_formalpointmatchengine_test PRIVATE
+target_include_directories(pmg_masterstationpointmatchengine_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
 )
-target_link_libraries(pmg_formalpointmatchengine_test PRIVATE Qt5::Core)
-set_target_properties(pmg_formalpointmatchengine_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
-add_test(NAME formalpointmatchengine COMMAND pmg_formalpointmatchengine_test)
+target_link_libraries(pmg_masterstationpointmatchengine_test PRIVATE Qt5::Core)
+set_target_properties(pmg_masterstationpointmatchengine_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
+add_test(NAME masterstationpointmatchengine COMMAND pmg_masterstationpointmatchengine_test)
 
 # 104 被动初始化完成标志：严格校验 TI/COT/QOI/CA/IOA，不发送总召。
 add_executable(pmg_iec104initializationmarker_test
@@ -542,26 +542,26 @@ set_target_properties(pmg_iec104initializationmarker_test PROPERTIES AUTOUIC OFF
 add_test(NAME iec104initializationmarker COMMAND pmg_iec104initializationmarker_test)
 
 # 主厂站自动对点运行和点级结果持久化回归。
-add_executable(pmg_formalpointmatchstore_test
-    test/formalpointmatchstoretest.cpp
-    store/formalpointmatchstore.cpp
-    core/formalpointmatchengine.cpp
+add_executable(pmg_masterstationpointmatchstore_test
+    test/masterstationpointmatchstoretest.cpp
+    store/masterstationpointmatchstore.cpp
+    core/masterstationpointmatchengine.cpp
     core/pointmatchtransport.h
 )
-target_include_directories(pmg_formalpointmatchstore_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_formalpointmatchstore_test PRIVATE Qt5::Core Qt5::Sql)
-set_target_properties(pmg_formalpointmatchstore_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
-add_test(NAME formalpointmatchstore COMMAND pmg_formalpointmatchstore_test)
+target_include_directories(pmg_masterstationpointmatchstore_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_masterstationpointmatchstore_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_masterstationpointmatchstore_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
+add_test(NAME masterstationpointmatchstore COMMAND pmg_masterstationpointmatchstore_test)
 
 # 主厂站自动对点报告纯逻辑：状态归类、暂停口径、运行摘要和专用明细字段。
-add_executable(pmg_formalreportbuilder_test
-    test/formalreportbuildertest.cpp
-    core/formalreportbuilder.cpp
+add_executable(pmg_masterstationreportbuilder_test
+    test/masterstationreportbuildertest.cpp
+    core/masterstationreportbuilder.cpp
 )
-target_include_directories(pmg_formalreportbuilder_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_formalreportbuilder_test PRIVATE Qt5::Core Qt5::Sql)
-set_target_properties(pmg_formalreportbuilder_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
-add_test(NAME formalreportbuilder COMMAND pmg_formalreportbuilder_test)
+target_include_directories(pmg_masterstationreportbuilder_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_masterstationreportbuilder_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_masterstationreportbuilder_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
+add_test(NAME masterstationreportbuilder COMMAND pmg_masterstationreportbuilder_test)
 
 # 核心业务纯逻辑测试：对点值/品质判定、Reference 匹配、后台告警核对。
 add_executable(pmg_corelogic_test
@@ -632,27 +632,27 @@ add_test(NAME simu104eventpolicy COMMAND pmg_simu104eventpolicy_test)
 
 # 主厂站自动对点行筛选口径：类型/状态下拉与界面文本匹配规则
 # （异常口径排除待接收与暂停期间收到，与汇总统计一致）。
-add_executable(pmg_formalrowfilter_test
-    test/formalrowfiltertest.cpp
+add_executable(pmg_masterstationrowfilter_test
+    test/masterstationrowfiltertest.cpp
 )
-target_include_directories(pmg_formalrowfilter_test PRIVATE
+target_include_directories(pmg_masterstationrowfilter_test PRIVATE
     ${PROJECT_SOURCE_DIR}/core
 )
-target_link_libraries(pmg_formalrowfilter_test PRIVATE Qt5::Core)
-set_target_properties(pmg_formalrowfilter_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-add_test(NAME formalrowfilter COMMAND pmg_formalrowfilter_test)
+target_link_libraries(pmg_masterstationrowfilter_test PRIVATE Qt5::Core)
+set_target_properties(pmg_masterstationrowfilter_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
-    store/formalpointmatchstore.cpp
-    store/formalpointmatchstore.h
+    store/masterstationpointmatchstore.cpp
+    store/masterstationpointmatchstore.h
     core/dbmanager.cpp
     core/stationremotecheckengine.cpp
-    core/formalpointmatchengine.cpp
-    core/formalpointmatchengine.h
+    core/masterstationpointmatchengine.cpp
+    core/masterstationpointmatchengine.h
     core/pointmatchtransport.h
     core/reportbuilder.cpp
-    core/formalreportbuilder.cpp
+    core/masterstationreportbuilder.cpp
     core/reportbuilder.h
     core/reportpdfwriter.cpp
     core/reportpdfwriter.h
@@ -661,8 +661,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
     ui/controllers/stationremotecheckcontroller.cpp
-    ui/controllers/formalpointmatchcontroller.cpp
-    ui/controllers/formalpointmatchcontroller.h
+    ui/controllers/masterstationpointmatchcontroller.cpp
+    ui/controllers/masterstationpointmatchcontroller.h
     ui/controllers/reportpagecontroller.cpp
     ui/controllers/reportpagecontroller.h
     ui/controllers/networkconfigcontroller.cpp
@@ -877,7 +877,7 @@ add_test(NAME scdversion COMMAND pmg_scdversion_test)
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
-    mappingrebuild scdversion iec61850clientdialog formalrowfilter
+    mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")

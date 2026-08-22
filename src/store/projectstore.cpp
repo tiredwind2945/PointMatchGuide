@@ -18,7 +18,7 @@ void ProjectStore::createTables()
         "  id           INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  name         TEXT NOT NULL,"
         "  description  TEXT,"
-        "  point_match_mode TEXT NOT NULL DEFAULT 'station',"
+        "  point_match_mode TEXT NOT NULL DEFAULT 'station_remote_check',"
         "  created_at   DATETIME DEFAULT CURRENT_TIMESTAMP"
         ")"
     );
@@ -254,7 +254,7 @@ int ProjectStore::ensureProject(const QString &name, const QString &desc,
         query.prepare("INSERT INTO project (name, description, point_match_mode) VALUES (?, ?, ?)");
         query.addBindValue(name);
         query.addBindValue(desc);
-        query.addBindValue(mode.isEmpty() ? QStringLiteral("station") : mode);
+        query.addBindValue(mode.isEmpty() ? QStringLiteral("station_remote_check") : mode);
         if (!query.exec()) {
             qWarning() << "Create project failed:" << query.lastError().text();
             return -1;
