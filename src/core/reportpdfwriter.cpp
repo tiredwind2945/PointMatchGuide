@@ -29,6 +29,17 @@ QVector<int> calcWidths(const QVector<qreal> &fracs, int usable)
     return w;
 }
 
+QString formalStatusText(const QString &status)
+{
+    if (status == QLatin1String("UPDATED")) return QStringLiteral("P6更新成功");
+    if (status == QLatin1String("SEND_FAILED")) return QStringLiteral("发送失败");
+    if (status == QLatin1String("UNMAPPED")) return QStringLiteral("未映射");
+    if (status == QLatin1String("AMBIGUOUS")) return QStringLiteral("映射歧义");
+    if (status == QLatin1String("INVALID_VALUE")) return QStringLiteral("数据无效");
+    if (status == QLatin1String("PAUSED")) return QStringLiteral("暂停期间收到");
+    return status;
+}
+
 } // namespace
 
 bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
@@ -129,6 +140,14 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             kvRow(keys[i + 1], vals.value(i + 1), kMargin + half, half - 8);
         y += 19;
     }
+    if (data.mode == QLatin1String(ProjectMode::kFormal)) {
+        kvRow(QStringLiteral("运行开始"), data.runStartTime, kMargin, usable / 2 - 8);
+        kvRow(QStringLiteral("运行结束"), data.runFinishTime,
+              kMargin + usable / 2, usable / 2 - 8);
+        y += 19;
+        kvRow(QStringLiteral("运行状态"), data.runState, kMargin, usable - 8);
+        y += 19;
+    }
     y += 6;
 
     // ================= 对点统计 =================
@@ -136,23 +155,30 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     const bool station = data.mode == QLatin1String(ProjectMode::kStation);
     const bool formal = data.mode == QLatin1String(ProjectMode::kFormal);
     const bool masterSim = data.mode == QLatin1String(ProjectMode::kMasterSim);
-    const QString totalLabel = formal ? QStringLiteral("执行步骤")
+    const QString totalLabel = formal ? QStringLiteral("处理点数")
                                       : (masterSim ? QStringLiteral("已验点数")
                                                    : QStringLiteral("总点数"));
-    const QString passLabel = formal ? QStringLiteral("发送成功")
+    const QString passLabel = formal ? QStringLiteral("P6更新成功")
                                      : (masterSim ? QStringLiteral("确认通过")
                                                   : QStringLiteral("一致"));
-    const QString failLabel = formal ? QStringLiteral("执行失败")
+    const QString failLabel = formal ? QStringLiteral("处理失败")
                                      : (masterSim ? QStringLiteral("异常/未通过")
                                                   : QStringLiteral("不一致"));
-    const QVector<int> statW = calcWidths(station
+    const QVector<int> statW = calcWidths(formal
+        ? QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}
+        : station
         ? QVector<qreal>{0.15, 0.14, 0.14, 0.14, 0.15, 0.14, 0.14}
         : QVector<qreal>{0.25, 0.25, 0.25, 0.25}, usable);
     QStringList statHeaders{totalLabel, passLabel, failLabel,
                             formal ? QStringLiteral("成功率") : QStringLiteral("通过率")};
     QStringList statValues{QString::number(data.total), QString::number(data.pass),
                            QString::number(data.fail),
-                           data.total > 0 ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—"};
+                           (formal ? data.executed > 0 : data.total > 0)
+                               ? QString("%1%").arg(data.rate, 0, 'f', 1) : "—"};
+    if (formal) {
+        statHeaders << QStringLiteral("暂停期间收到");
+        statValues << QString::number(data.paused);
+    }
     if (station) {
         statHeaders = QStringList{QStringLiteral("可测试"), QStringLiteral("已执行"),
                                   QStringLiteral("一致"), QStringLiteral("不一致"),
@@ -167,6 +193,13 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     }
     tableRow(statHeaders, statW, tableFont, true);
     tableRow(statValues, statW, tableFont, false);
+    if (formal) {
+        y += 4;
+        painter.setFont(smallFont);
+        painter.drawText(QRect(kMargin, y, usable, 18), Qt::AlignLeft | Qt::AlignVCenter,
+                         QStringLiteral("说明：P6模型更新成功不代表远动装置已收到，客户端仍需启用RptEna。"));
+        y += 20;
+    }
     y += 6;
 
     // ================= 后台验证统计 =================
@@ -186,7 +219,9 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     const QVector<int> typeW = calcWidths(station
         ? QVector<qreal>{0.16, 0.17, 0.17, 0.16, 0.17, 0.17}
         : QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}, usable);
-    tableRow(station
+    tableRow(formal
+        ? QStringList{"类型", "处理数", "更新成功", "处理失败", "成功率"}
+        : station
         ? QStringList{"类型", "可测试", "已执行", "一致", "不一致", "未执行"}
         : QStringList{"类型", "总点数", "一致", "不一致", "通过率"},
         typeW, tableFont, true);
@@ -224,26 +259,41 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 对点明细（含后台验证结果） =================
     sectionTitle(station ? "六、对点明细（含后台验证结果）" : "四、执行明细");
-    const QVector<int> detailW = station
+    const QVector<int> detailW = formal
+        ? calcWidths({0.08, 0.12, 0.06, 0.07, 0.09, 0.09, 0.07, 0.08,
+                      0.14, 0.11, 0.09}, usable)
+        : station
         ? calcWidths({0.06, 0.11, 0.05, 0.08, 0.05, 0.06, 0.06, 0.12,
                       0.07, 0.09, 0.07, 0.11}, usable)
         : calcWidths({0.1, 0.18, 0.08, 0.16, 0.08, 0.1, 0.1, 0.2}, usable);
-    tableRow(station
+    tableRow(formal
+        ? QStringList{"状态", "点名称", "IOA", "类型", "104接收值", "61850转换值",
+                      "104品质", "IED", "Reference", "处理原因", "点位时间"}
+        : station
         ? QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
                       "原因", "后台结果", "后台对象", "后台动作", "后台时间"}
         : QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值", "原因"},
         detailW, smallFont, true);
     for (const auto &r : data.rows) {
-        QStringList cells{r.status, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
-                          r.ref, r.type, r.sent, r.recv, r.reason};
+        QStringList cells;
+        if (formal)
+            cells = QStringList{formalStatusText(r.status), r.name,
+                                r.ioa > 0 ? QString::number(r.ioa) : "",
+                                r.type, r.recv, r.converted, r.quality, r.ied, r.ref,
+                                r.reason, r.testTime};
+        else
+            cells = QStringList{r.status, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
+                                r.ref, r.type, r.sent, r.recv, r.reason};
         if (station)
             cells << r.backendStatus << r.backendObject << r.backendAction << r.backendTime;
         tableRow(cells, detailW, smallFont, false);
     }
     if (data.rows.isEmpty())
-        tableRow(station
+        tableRow(formal
+            ? QStringList{"（最近一次运行暂无正式点级处理记录）", "", "", "", "", "", "", "", "", "", ""}
+            : station
             ? QStringList{"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""}
-            : QStringList{formal ? "（暂无厂站侧任务执行记录）" : "（暂无预验收记录）",
+            : QStringList{"（暂无预验收记录）",
                           "", "", "", "", "", "", ""}, detailW, smallFont, false);
 
     painter.end();

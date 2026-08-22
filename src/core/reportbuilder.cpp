@@ -35,10 +35,11 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
     // 电压等级从 SCD 文件名提取（简化：由主窗口传入显示名，这里留空亦可）
     d.voltage = QString();
 
-    // 正式模式只能统计外部任务的厂站侧执行记录。该记录模型和通信协议尚未
-    // 建立时返回空报告，禁止复用本地闭环结果冒充主厂站联调结果。
-    if (d.mode == QLatin1String(ProjectMode::kFormal))
-        return d;
+    if (d.mode == QLatin1String(ProjectMode::kFormal)) {
+        return buildFormal(d,
+            DBManager::instance().loadLatestFormalPointMatchRun(projectId),
+            DBManager::instance().loadLatestFormalPointMatchResults(projectId));
+    }
 
     const bool stationMode = d.mode == QLatin1String(ProjectMode::kStation);
     const auto mappings = DBManager::instance().loadPointMappings(projectId);

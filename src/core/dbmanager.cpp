@@ -227,6 +227,11 @@ bool DBManager::saveFormalPointMatchResult(int runId, int projectId,
     return m_formalPointMatchStore.saveResult(runId, projectId, result);
 }
 
+FormalPointMatchRunRecord DBManager::loadLatestFormalPointMatchRun(int projectId)
+{
+    return m_formalPointMatchStore.loadLatestRun(projectId);
+}
+
 QVector<FormalPointMatchResult> DBManager::loadLatestFormalPointMatchResults(int projectId)
 {
     return m_formalPointMatchStore.loadLatestResults(projectId);

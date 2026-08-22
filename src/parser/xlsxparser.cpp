@@ -356,16 +356,29 @@ bool XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
             r++;
         }
 
+        const bool formalMode = stats.value("mode").toString() == QStringLiteral("formal");
+        if (formalMode) {
+            for (const auto &entry : QVector<QPair<QString, QString>>{
+                     {QStringLiteral("运行开始"), stats.value("runStartTime").toString()},
+                     {QStringLiteral("运行结束"), stats.value("runFinishTime").toString()},
+                     {QStringLiteral("运行状态"), stats.value("runState").toString()}}) {
+                xlsx.write(r, 1, entry.first);
+                xlsx.write(r, 2, entry.second);
+                ++r;
+            }
+        }
+
         r += 1;
           const QString mode = stats.value("mode").toString();
           const bool formal = mode == QStringLiteral("formal");
           const bool masterSim = mode == QStringLiteral("master_sim");
           const bool station = !formal && !masterSim;
         xlsx.write(r, 1, "统计");
-          xlsx.write(r, 2, formal ? "执行步骤" : (masterSim ? "已验点数" : "可测试点数"));
-          xlsx.write(r, 3, formal ? "发送成功" : (masterSim ? "确认通过" : "一致"));
-          xlsx.write(r, 4, formal ? "执行失败" : (masterSim ? "异常/未通过" : "不一致"));
+          xlsx.write(r, 2, formal ? "处理点数" : (masterSim ? "已验点数" : "可测试点数"));
+          xlsx.write(r, 3, formal ? "P6更新成功" : (masterSim ? "确认通过" : "一致"));
+          xlsx.write(r, 4, formal ? "处理失败" : (masterSim ? "异常/未通过" : "不一致"));
           xlsx.write(r, 5, formal ? "成功率" : "通过率");
+          if (formal) xlsx.write(r, 6, "暂停期间收到");
           if (!formal && !masterSim) {
               xlsx.write(r, 6, "已执行");
               xlsx.write(r, 7, "未执行");
@@ -377,9 +390,15 @@ bool XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
         xlsx.write(r, 3, stats.value("pass").toInt());
         xlsx.write(r, 4, stats.value("fail").toInt());
           xlsx.write(r, 5, stats.value("rate").toString());
+          if (formal) xlsx.write(r, 6, stats.value("paused").toInt());
           if (!formal && !masterSim) {
               xlsx.write(r, 6, stats.value("executed").toInt());
               xlsx.write(r, 7, stats.value("unexecuted").toInt());
+          }
+          if (formal) {
+              ++r;
+              xlsx.write(r, 1, "说明");
+              xlsx.write(r, 2, "P6模型更新成功不代表远动装置已收到，客户端仍需启用RptEna。");
           }
 
         if (stats.value("showBackend").toBool()) {
@@ -397,10 +416,10 @@ bool XlsxParser::exportAcceptanceReport(const QString &filePath, QTableWidget *t
 
         r += 2;
         xlsx.write(r, 1, "类型");
-          xlsx.write(r, 2, station ? "可测试" : "总数");
-          xlsx.write(r, 3, station ? "已执行" : "通过");
-          xlsx.write(r, 4, station ? "一致" : "失败");
-          xlsx.write(r, 5, station ? "不一致" : "通过率");
+          xlsx.write(r, 2, station ? "可测试" : (formal ? "处理数" : "总数"));
+          xlsx.write(r, 3, station ? "已执行" : (formal ? "更新成功" : "通过"));
+          xlsx.write(r, 4, station ? "一致" : (formal ? "处理失败" : "失败"));
+          xlsx.write(r, 5, station ? "不一致" : (formal ? "成功率" : "通过率"));
           if (station) {
               xlsx.write(r, 6, "未执行");
               xlsx.write(r, 7, "已执行通过率");

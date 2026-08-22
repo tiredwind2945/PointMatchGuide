@@ -165,6 +165,7 @@ set(SRC_FILES
     store/formalpointmatchstore.h
     core/backendverifier.cpp
     core/reportbuilder.cpp
+    core/formalreportbuilder.cpp
     core/reportpdfwriter.cpp
     core/refmatcher.cpp
     ui/dialogs/logindialog.cpp
@@ -552,6 +553,16 @@ target_link_libraries(pmg_formalpointmatchstore_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_formalpointmatchstore_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
 add_test(NAME formalpointmatchstore COMMAND pmg_formalpointmatchstore_test)
 
+# 主厂站自动对点报告纯逻辑：状态归类、暂停口径、运行摘要和专用明细字段。
+add_executable(pmg_formalreportbuilder_test
+    test/formalreportbuildertest.cpp
+    core/formalreportbuilder.cpp
+)
+target_include_directories(pmg_formalreportbuilder_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_formalreportbuilder_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_formalreportbuilder_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
+add_test(NAME formalreportbuilder COMMAND pmg_formalreportbuilder_test)
+
 # 核心业务纯逻辑测试：对点值/品质判定、Reference 匹配、后台告警核对。
 add_executable(pmg_corelogic_test
     test/corelogictest.cpp
@@ -641,6 +652,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/formalpointmatchengine.h
     core/pointmatchtransport.h
     core/reportbuilder.cpp
+    core/formalreportbuilder.cpp
     core/reportbuilder.h
     core/reportpdfwriter.cpp
     core/reportpdfwriter.h

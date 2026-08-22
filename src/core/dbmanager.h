@@ -219,6 +219,7 @@ public:
     bool finishFormalPointMatchRun(int runId, const QString &state);
     bool saveFormalPointMatchResult(int runId, int projectId,
                                     const FormalPointMatchResult &result);
+    FormalPointMatchRunRecord loadLatestFormalPointMatchRun(int projectId);
     QVector<FormalPointMatchResult> loadLatestFormalPointMatchResults(int projectId);
 
 private:

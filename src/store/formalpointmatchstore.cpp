@@ -84,6 +84,24 @@ bool FormalPointMatchStore::saveResult(int runId, int projectId,
     return query.isActive();
 }
 
+FormalPointMatchRunRecord FormalPointMatchStore::loadLatestRun(int projectId) const
+{
+    FormalPointMatchRunRecord run;
+    QSqlQuery query(m_db);
+    query.prepare(
+        "SELECT id,project_id,started_at,finished_at,state "
+        "FROM formal_point_match_run WHERE project_id=? ORDER BY id DESC LIMIT 1");
+    query.addBindValue(projectId);
+    if (!query.exec() || !query.next())
+        return run;
+    run.id = query.value(0).toInt();
+    run.projectId = query.value(1).toInt();
+    run.startedAt = query.value(2).toDateTime();
+    run.finishedAt = query.value(3).toDateTime();
+    run.state = query.value(4).toString();
+    return run;
+}
+
 QVector<FormalPointMatchResult> FormalPointMatchStore::loadLatestResults(int projectId) const
 {
     QVector<FormalPointMatchResult> results;

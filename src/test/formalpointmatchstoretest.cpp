@@ -49,6 +49,11 @@ int main(int argc, char *argv[])
     ok &= require(store.saveResult(runId, 1, input), "点级结果应可保存");
     ok &= require(store.finishRun(runId, QStringLiteral("STOPPED")), "运行应可结束");
 
+    const auto run = store.loadLatestRun(1);
+    ok &= require(run.id == runId && run.state == QStringLiteral("STOPPED")
+                      && run.startedAt.isValid() && run.finishedAt.isValid(),
+                  "最近运行摘要应保留开始、结束时间和结束状态");
+
     const auto results = store.loadLatestResults(1);
     ok &= require(results.size() == 1, "应恢复最近一轮结果");
     if (!results.isEmpty()) {

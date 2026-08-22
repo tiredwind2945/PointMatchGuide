@@ -4,6 +4,7 @@
 #include <QVector>
 #include <QDateTime>
 #include "parser/historyeventparser.h"
+#include "store/formalpointmatchstore.h"
 
 /// 验收报告中的类型统计
 struct ReportTypeStat
@@ -35,6 +36,10 @@ struct ReportRow
     QString backendObject;
     QString backendAction;
     QString backendTime;
+    // 主厂站自动对点专用字段；其他模式保持为空。
+    QString converted;
+    QString quality;
+    QString ied;
 };
 
 /// 验收报告数据
@@ -59,6 +64,10 @@ struct ReportData
     int backendPass = 0;
     int backendSuspect = 0;
     int backendNotFound = 0;
+    int paused = 0;
+    QString runState;
+    QString runStartTime;
+    QString runFinishTime;
 
     QVector<ReportTypeStat> typeStats;
     QVector<ReportRow> rows;
@@ -76,4 +85,9 @@ public:
                             const QVector<HistoryEvent> &events,
                             double nameThreshold = 0.5, int timeWindowSec = 60,
                             const QString &mode = QString());
+
+    /// 纯逻辑构建主厂站报告，便于独立覆盖状态映射和统计口径。
+    static ReportData buildFormal(const ReportData &base,
+                                  const FormalPointMatchRunRecord &run,
+                                  const QVector<FormalPointMatchResult> &results);
 };

@@ -21,6 +21,7 @@
 #include <QDir>
 #include <QMessageBox>
 #include <QSignalBlocker>
+#include <QMap>
 ReportPageController::ReportPageController(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
     , ui(ui)
@@ -105,6 +106,7 @@ void ReportPageController::configureForMode()
     const QString mode = ProjectMode::normalize(m_window->projectMode());
     const bool station = mode == QLatin1String(ProjectMode::kStation);
     const bool masterSim = mode == QLatin1String(ProjectMode::kMasterSim);
+    const bool formal = mode == QLatin1String(ProjectMode::kFormal);
 
     ui->rpt_title->setText(masterSim
         ? QStringLiteral("模拟主站预验收报告")
@@ -113,13 +115,13 @@ void ReportPageController::configureForMode()
 
     ui->grp_rpt_total->setTitle(masterSim ? QStringLiteral("已验点数")
                                           : (station ? QStringLiteral("可测试点数")
-                                                     : QStringLiteral("执行步骤")));
+                                                     : QStringLiteral("处理点数")));
     ui->grp_rpt_pass->setTitle(masterSim ? QStringLiteral("确认通过")
                                          : (station ? QStringLiteral("一致")
-                                                    : QStringLiteral("发送成功")));
+                                                    : QStringLiteral("P6更新成功")));
     ui->grp_rpt_fail->setTitle(masterSim ? QStringLiteral("异常/未通过")
                                          : (station ? QStringLiteral("不一致")
-                                                    : QStringLiteral("执行失败")));
+                                                    : QStringLiteral("处理失败")));
     ui->grp_rpt_rate->setTitle(station ? QStringLiteral("已执行通过率")
                                        : QStringLiteral("成功率"));
     ui->grp_rpt_backend->setVisible(station);
@@ -128,13 +130,28 @@ void ReportPageController::configureForMode()
         ui->tbw_rpt_typestat->setColumnCount(6);
         ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
             {"类型", "可测试", "已执行", "一致", "不一致", "未执行"});
+    } else if (formal) {
+        ui->tbw_rpt_typestat->setColumnCount(5);
+        ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
+            {"类型", "处理数", "更新成功", "处理失败", "成功率"});
     } else {
         ui->tbw_rpt_typestat->setColumnCount(5);
         ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
             {"类型", "总点数", "通过", "失败", "通过率"});
     }
-    for (int column = 10; column <= 13; ++column)
-        ui->tbw_rpt_detail->setColumnHidden(column, !station);
+    if (formal) {
+        ui->tbw_rpt_detail->setHorizontalHeaderLabels(
+            {"状态", "点名称", "IOA", "类型", "104接收值", "61850转换值",
+             "104品质", "IED", "Reference", "处理原因", "点位时间", "", "", ""});
+        for (int column = 0; column < 14; ++column)
+            ui->tbw_rpt_detail->setColumnHidden(column, column >= 11);
+    } else {
+        ui->tbw_rpt_detail->setHorizontalHeaderLabels(
+            {"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
+             "误差(%)", "原因", "测试时间", "后台结果", "后台对象", "后台动作", "后台时间"});
+        for (int column = 0; column < 14; ++column)
+            ui->tbw_rpt_detail->setColumnHidden(column, !station && column >= 10);
+    }
 
     QSignalBlocker blocker(ui->cmb_rpt_status);
     ui->cmb_rpt_status->clear();
@@ -145,8 +162,8 @@ void ReportPageController::configureForMode()
         ui->cmb_rpt_status->addItems({"全部状态", "PASS 确认通过",
                                       "FAIL 异常/未通过", "TIMEOUT 超时"});
     } else {
-        ui->cmb_rpt_status->addItems({"全部状态", "PASS 发送成功",
-                                      "FAIL 执行失败", "TIMEOUT 超时"});
+        ui->cmb_rpt_status->addItems({"全部状态", "P6更新成功", "发送失败",
+                                      "未映射", "映射歧义", "数据无效", "暂停期间收到"});
     }
 }
 
@@ -167,6 +184,11 @@ void ReportPageController::fillStatCards()
     info << "对点模式：" + ProjectMode::displayName(m_data.mode);
     info << "生成时间：" + m_data.generatedTime;
     if (!m_data.elapsed.isEmpty()) info << "对点耗时：" + m_data.elapsed;
+    if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+        if (!m_data.runStartTime.isEmpty()) info << "开始：" + m_data.runStartTime;
+        if (!m_data.runFinishTime.isEmpty()) info << "结束：" + m_data.runFinishTime;
+        if (!m_data.runState.isEmpty()) info << "运行状态：" + m_data.runState;
+    }
     ui->rpt_info->setText(info.join("　　"));
 }
 
@@ -239,9 +261,11 @@ void ReportPageController::rebuildDetailTable()
                 .arg(m_data.backendNotFound));
     } else if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
         ui->lbl_rpt_summary->setText(table->rowCount() == 0
-            ? QStringLiteral("暂无厂站侧任务执行记录（外部任务接口尚未接入）")
-            : QString("执行明细 %1 条：成功 %2，失败 %3")
-                  .arg(table->rowCount()).arg(pass).arg(fail));
+            ? QStringLiteral("最近一次运行暂无正式点级处理记录")
+            : QString("执行明细 %1 条：P6更新成功 %2，处理失败 %3，暂停 %4。"
+                      "更新成功不代表远动已收到，客户端仍需启用RptEna。")
+                  .arg(table->rowCount()).arg(m_data.pass).arg(m_data.fail)
+                  .arg(m_data.paused));
     } else {
         ui->lbl_rpt_summary->setText(
             QString("预验收明细 %1 条：通过 %2，异常/未通过 %3")
@@ -254,10 +278,20 @@ bool ReportPageController::filterRow(const ReportRow &r) const
     const QString kw = ui->le_rpt_filter->text().trimmed();
     if (!kw.isEmpty() && !r.name.contains(kw, Qt::CaseInsensitive) &&
         !r.ref.contains(kw, Qt::CaseInsensitive) &&
+        !r.ied.contains(kw, Qt::CaseInsensitive) &&
+        !r.converted.contains(kw, Qt::CaseInsensitive) &&
         !r.reason.contains(kw, Qt::CaseInsensitive) &&
         QString::number(r.ioa) != kw)
         return false;
-    switch (ui->cmb_rpt_status->currentIndex()) {
+    if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+        const QStringList statuses{QString(), QStringLiteral("UPDATED"),
+            QStringLiteral("SEND_FAILED"), QStringLiteral("UNMAPPED"),
+            QStringLiteral("AMBIGUOUS"), QStringLiteral("INVALID_VALUE"),
+            QStringLiteral("PAUSED")};
+        const int index = ui->cmb_rpt_status->currentIndex();
+        if (index > 0 && index < statuses.size() && r.status != statuses.at(index))
+            return false;
+    } else switch (ui->cmb_rpt_status->currentIndex()) {
     case 1: if (r.status != "PASS") return false; break;
     case 2: if (r.status != "FAIL") return false; break;
     case 3: if (r.status != "TIMEOUT") return false; break;
@@ -276,15 +310,38 @@ void ReportPageController::appendRow(QTableWidget *table, const ReportRow &r, bo
 {
     const int row = table->rowCount();
     table->insertRow(row);
-    auto *stItem = new QTableWidgetItem(r.status);
+    QString displayStatus = r.status;
+    if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+        static const QMap<QString, QString> statusTexts{
+            {QStringLiteral("UPDATED"), QStringLiteral("P6更新成功")},
+            {QStringLiteral("SEND_FAILED"), QStringLiteral("发送失败")},
+            {QStringLiteral("UNMAPPED"), QStringLiteral("未映射")},
+            {QStringLiteral("AMBIGUOUS"), QStringLiteral("映射歧义")},
+            {QStringLiteral("INVALID_VALUE"), QStringLiteral("数据无效")},
+            {QStringLiteral("PAUSED"), QStringLiteral("暂停期间收到")}};
+        displayStatus = statusTexts.value(r.status, r.status);
+    }
+    auto *stItem = new QTableWidgetItem(displayStatus);
     if (colored) {
-        if (r.status == "PASS") stItem->setForeground(Qt::darkGreen);
+        if (r.status == "PASS" || r.status == "UPDATED") stItem->setForeground(Qt::darkGreen);
+        else if (r.status == "PAUSED") stItem->setForeground(QColor(255, 140, 0));
         else stItem->setForeground(Qt::red);
     }
     table->setItem(row, 0, stItem);
     table->setItem(row, 1, new QTableWidgetItem(r.name));
     table->setItem(row, 2, new QTableWidgetItem(
         r.ioa > 0 ? QString::number(r.ioa) : ""));
+    if (m_data.mode == QLatin1String(ProjectMode::kFormal)) {
+        table->setItem(row, 3, new QTableWidgetItem(r.type));
+        table->setItem(row, 4, new QTableWidgetItem(r.recv));
+        table->setItem(row, 5, new QTableWidgetItem(r.converted));
+        table->setItem(row, 6, new QTableWidgetItem(r.quality));
+        table->setItem(row, 7, new QTableWidgetItem(r.ied));
+        table->setItem(row, 8, new QTableWidgetItem(r.ref));
+        table->setItem(row, 9, new QTableWidgetItem(r.reason));
+        table->setItem(row, 10, new QTableWidgetItem(r.testTime));
+        return;
+    }
     table->setItem(row, 3, new QTableWidgetItem(r.ref));
     table->setItem(row, 4, new QTableWidgetItem(r.type));
     table->setItem(row, 5, new QTableWidgetItem(r.sent));
@@ -329,11 +386,15 @@ void ReportPageController::onExportExcel()
     stats["createTime"] = m_data.createTime;
     stats["generatedTime"] = m_data.generatedTime;
     stats["elapsed"] = m_data.elapsed;
+    stats["runStartTime"] = m_data.runStartTime;
+    stats["runFinishTime"] = m_data.runFinishTime;
+    stats["runState"] = m_data.runState;
     stats["total"] = m_data.total;
     stats["executed"] = m_data.executed;
     stats["unexecuted"] = m_data.unexecuted;
     stats["pass"] = m_data.pass;
     stats["fail"] = m_data.fail;
+    stats["paused"] = m_data.paused;
     stats["rate"] = QString("%1%").arg(m_data.rate, 0, 'f', 1);
     stats["backendPass"] = m_data.backendPass;
     stats["backendSuspect"] = m_data.backendSuspect;
@@ -358,7 +419,8 @@ void ReportPageController::onExportExcel()
         fullTable.setHorizontalHeaderItem(
             c, new QTableWidgetItem(ui->tbw_rpt_detail->horizontalHeaderItem(c)->text()));
     if (m_data.mode != QLatin1String(ProjectMode::kStation)) {
-        for (int column = 10; column <= 13; ++column)
+        const int firstHidden = m_data.mode == QLatin1String(ProjectMode::kFormal) ? 11 : 10;
+        for (int column = firstHidden; column <= 13; ++column)
             fullTable.setColumnHidden(column, true);
     }
     for (const auto &r : m_data.rows)
