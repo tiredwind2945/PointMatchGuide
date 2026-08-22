@@ -14,6 +14,120 @@ Windows + Linux
 
 ---
 
+## 目录结构
+
+```text
+pointmatchguide/
+├── AGENTS.md                 开发、测试与工作约束
+├── ARCHITECTURE.md           系统边界、分层、依赖与运行时架构
+├── README.md                 项目能力、使用、构建与测试入口
+├── database/                 SQLite 目标表结构与数据库设计
+├── doc/                      面向用户和运维的文档
+├── src/                      主程序、业务模块、协议适配与测试
+│   ├── app/                  程序入口、MainWindow 与移动端子工程
+│   ├── core/                 领域数据、业务规则、状态机与报告数据
+│   ├── parser/               SCD、RCD、CIME、Excel 和后台事件解析
+│   ├── validate/             单文件及跨文件静态校验规则
+│   ├── store/                SQLite 建表、CRUD、映射重建与执行记录
+│   ├── iec104/               IEC 60870-5-104 Client/Server 门面与 Worker
+│   ├── iec61850/             MMS/P61850 门面、特权端口与 GOOSE 组件
+│   ├── iec103/               IEC 103 源码，当前未接入主程序构建
+│   ├── ui/controllers/       页面用例编排、信号连接与异步任务生命周期
+│   ├── ui/dialogs/           独立业务对话框及其 .ui 文件
+│   ├── models/               点表、映射的 Qt Model/Proxy
+│   ├── custom_widgets/       无业务规则的可复用界面控件
+│   ├── logging/              日志分类、文件管理与可观测性基础设施
+│   ├── include/              小型通用头文件，不存放业务实现
+│   ├── resources/            图片、字典等程序资源
+│   ├── docs/                 工程需求、详细设计与模块说明
+│   └── test/                 单元、集成、Qt UI 和协议冒烟测试
+├── 3rdparty/                 QXlsx、lib60870-C 和 SISCO MMSLite/P61850
+├── testfile/                 测试样本与协议冒烟数据
+├── package_windows.bat       Windows 发布打包
+└── package_linux.sh          Linux 发布打包
+```
+
+`.build/`、`src/out/`、`install/`、`dist/` 等是本地构建或发布产物目录，不得在其中编写或维护源码，不得将临时产物当作源文件提交。
+
+---
+
+## 模块职责
+
+### App 与 UI
+
+- `src/app/main.cpp` 只负责应用初始化和启动。
+- `MainWindow` 负责组装页面、Controller 和工作模式，不承载可复用业务判定、协议编解码或 SQL。
+- `ui/controllers` 负责把用户操作编排成用例，调用 Core、Parser、Store 和协议门面，管理界面状态及 Worker 生命周期。
+- `ui/dialogs` 只处理对话框交互；可复用规则必须下沉至 Core。新对话框优先使用 `.ui` 文件。
+- `models` 封装大点表和映射的展示、编辑及筛选，不直接访问数据库或协议栈。
+- `custom_widgets` 仅放可复用视觉组件，不引用工程、点表或通信业务对象。
+
+### Core 业务层
+
+- `dbtypes.*` / `ptmtypes.*`：稳定的领域数据和点类型定义；跨模块传值优先使用这些类型。
+- `projectmanager.*` / `projectmode.*`：工程生命周期、模式识别和 `UiPolicy`；模式能力不得以字符串判断分散到各页面。
+- `dbmanager.*`：配置库、当前工程库和 Store 的组合门面；不实现界面交互。
+- `refmatcher.*` / `powerdictmanager.*` / `powerpointenginepro.*`：Reference 与名称语义匹配。
+- `ptmverifier.*`：无 UI、无网络的单点结果判定。
+- `masterstationpointmatchengine.*`：主厂站自动对点任务状态机和步骤编排。
+- `stationremotecheckengine.*`：站内远动校核的任务状态机和本地闭环编排。
+- `pointmatchtransport.*`：对点引擎使用的通信抽象；业务引擎不得直接依赖具体 Controller 或第三方协议对象。
+- `pointmatchselection.h`、`masterstationmappingpolicy.h`、`masterstationrowfilter.h`、`simu104eventpolicy.h`：可独立测试的策略和纯函数规则。
+- `backendverifier.*`：后台历史事件与发送记录核对。
+- `reportbuilder.*` / `masterstationreportbuilder.*` / `reportpdfwriter.*`：报告数据汇总、模式语义和 PDF 输出；不从 Widget 反向抓取业务数据。
+
+Core 不得依赖 Qt Widgets。需要异步通知时可使用 `QObject` 和 signals/slots，但公开边界优先传递值对象、不可变快照或明确注册的 Qt 元类型。
+
+### Parser 与 Validate
+
+- `parser` 只把外部文件转换为领域数据，不解释页面状态。
+- `scdparser.*`、`communicationparser.*`：SCL/SCD 模型、通信参数、版本和 GOOSE 配置解析。
+- `rcdparser.*`、`cimeparser.*`、`xlsxparser.*`、`historyeventparser.*`：各自外部格式的解析边界。
+- `*worker.*` 可编排“解析 → Store 写入”并报告进度，但 Parser 和 Store 职责仍必须由独立对象承担。
+- `validate` 对已解析数据执行单文件规则和跨文件一致性规则；`validatormanager.*` 只组合各 Validator。
+- 校验结果中 Error、Warning、Info 的语义在 Validate 层确定，UI 和报告不得重新解释规则。
+
+### Store 与数据库
+
+- `configstore.*`：用户和最近工程等跨工程配置。
+- `projectstore.*`：工程元数据和导入文件记录。
+- `iedstore.*` / `pointtablestore.*`：IED、SCD、RCD、主站和 CIME 点数据。
+- `mappingstore.*` / `mappingrebuild.*`：点映射 CRUD 与确定性重建流程。
+- `channelconfigstore.*` / `pointmatchconfigstore.*`：通道与自动对点参数。
+- `validationstore.*`：静态校验记录。
+- `masterstationpointmatchstore.*`：主厂站对点运行和步骤结果。
+
+Store 不得访问 Widget、弹出对话框或持有页面状态。业务层不得绕过 Store 直接拼接 SQL。每个线程使用独立的 `QSqlDatabase` 连接，禁止跨线程复用连接。
+
+### 协议与通信
+
+- `iec104` 封装 lib60870-C，Client/Server 对外暴露 Qt 事件和领域数据，Worker 管理通信循环。
+- `iec61850` 封装 SISCO MMSLite/P61850；`gse/` 负责 GOOSE 编解码、套接字、发布、订阅和引擎。
+- `iec103` 当前是保留模块，不得在文档或 UI 中将其描述为已交付的主程序能力。
+- 协议层不得依赖 Qt Widgets、页面 Controller 或 Store，协议回调不得直接更新 Widget。
+- 第三方类型和回调必须在协议门面转换为 `QString`、Qt 值类型或领域事件，不得扩散到 Core 和 UI。
+
+### 日志、资源与文档
+
+- `logging` 提供 `QLoggingCategory` 分类和文件生命周期；业务模块只记录事件，不依赖日志窗口。
+- `resources` 中的资源必须通过 QRC 或明确的运行时路径访问，不写死开发机绝对路径。
+- 工程文档分类、状态与权威来源见 `src/docs/README.md`；代码行为或目录职责变更时，必须同步更新对应文档。
+
+### 依赖方向
+
+```text
+App/UI → UI Controllers/Models → Core → Store/Parser/Validate
+                                  └──→ Protocol Facades
+
+Store → Qt Sql / SQLite
+Parser → Qt Core/Xml / QXlsx
+Protocol Facades → Qt Core/Network / 第三方协议栈
+```
+
+禁止 Core、Parser、Validate、Store 和协议层反向依赖 UI。若新功能需要打破上述方向，必须先引入领域接口、门面或适配器，不得通过包含 UI 头文件或全局单例规避分层。
+
+---
+
 ## 项目原则
 
 业务层不得依赖UI。
@@ -119,4 +233,4 @@ Qt 控件缩写：
 
 唯一例外：测试可以编译、运行并验证。
 
-完成功能后，为核心逻辑编写单元测试；覆盖正常、边界和异常输入；执行冒烟测试验证主流程；修改已有代码时执行回归测试；涉及多个模块时增加集成测试；发现失败测试后先定位原因再修改代码，不允许为了通过测试而删除测试用
+完成功能后，为核心逻辑编写单元测试；覆盖正常、边界和异常输入；执行冒烟测试验证主流程；修改已有代码时执行回归测试；涉及多个模块时增加集成测试；发现失败测试后先定位原因再修改代码，不允许为了通过测试而删除测试用例。
