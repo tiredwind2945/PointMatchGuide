@@ -48,6 +48,8 @@ signals:
     void yxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts = {});
     /// 收到遥测（对点引擎订阅：IOA/值/品质/时标）
     void ycReceived(quint32 ioa, float value, quint8 quality, const QDateTime &ts = {});
+    /// 104 服务端完成全部初始化数据发送（被动标志，不由本客户端发总召触发）。
+    void initializationComplete();
 
 private slots:
     void onConnect();

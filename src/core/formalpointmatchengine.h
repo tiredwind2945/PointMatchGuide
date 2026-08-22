@@ -45,6 +45,7 @@ public:
 
     bool isRunning() const { return m_running; }
     bool isPaused() const { return m_paused; }
+    bool isWaitingInitialization() const { return m_waitingInitialization; }
     int validMappingCount() const { return m_validMappingCount; }
 
 signals:
@@ -63,12 +64,13 @@ private:
                             const QDateTime &timestamp, const QString &status,
                             const QString &reason);
     static quint64 mappingKey(quint32 ioa, int pointType);
-    static bool isExecutable(const PointMappingRecord &mapping);
+    bool isExecutable(const PointMappingRecord &mapping) const;
 
     PointMatchTransport *m_transport = nullptr;
     QHash<quint64, QVector<PointMappingRecord>> m_mappingIndex;
     bool m_running = false;
     bool m_paused = false;
+    bool m_waitingInitialization = false;
     int m_validMappingCount = 0;
     quint64 m_sequence = 0;
 };

@@ -515,6 +515,31 @@ target_link_libraries(pmg_formalpointmatchengine_test PRIVATE Qt5::Core)
 set_target_properties(pmg_formalpointmatchengine_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
 add_test(NAME formalpointmatchengine COMMAND pmg_formalpointmatchengine_test)
 
+# 104 被动初始化完成标志：严格校验 TI/COT/QOI/CA/IOA，不发送总召。
+add_executable(pmg_iec104initializationmarker_test
+    test/iec104initializationmarkertest.cpp
+    iec104/iec104client.cpp
+    iec104/iec104worker.cpp
+    logging/logcategories.cpp
+)
+target_include_directories(pmg_iec104initializationmarker_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/iec104
+    ${PROJECT_SOURCE_DIR}/logging
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
+    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
+)
+target_link_libraries(pmg_iec104initializationmarker_test PRIVATE
+    Qt5::Core Qt5::Network lib60870)
+if(WIN32)
+    target_link_libraries(pmg_iec104initializationmarker_test PRIVATE ws2_32)
+endif()
+set_target_properties(pmg_iec104initializationmarker_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec104initializationmarker COMMAND pmg_iec104initializationmarker_test)
+
 # 主厂站自动对点运行和点级结果持久化回归。
 add_executable(pmg_formalpointmatchstore_test
     test/formalpointmatchstoretest.cpp

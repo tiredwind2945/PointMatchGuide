@@ -94,6 +94,11 @@ public:
     qint64 onlineSeconds() const;
     QString lastError() const { return m_lastError; }
 
+    /// 判断是否为双方约定的“初始化完成”标志帧：
+    /// C_IC_NA_1 + ACT_TERM + IOA=0 + QOI=20 + 当前公共地址。
+    static bool isInitializationCompleteAsdu(const QByteArray &asdu,
+                                             quint16 expectedAsduAddr);
+
 signals:
     void stateChanged(Iec104Client::ConnState state);
     void errorOccurred(const QString &errorString);
@@ -109,6 +114,8 @@ signals:
     // 总召流程
     void generalInterrogationStarted();
     void generalInterrogationComplete();
+    /// 被动收到厂站服务端发送的初始化完成标志；客户端不会为此发送总召。
+    void initializationComplete();
 
     /// 遥控/遥调命令完成（确认已收到或已超时）。
     /// type 为命令 TI（C_SC_NA_1/C_SE_NC_1）；ok=false 表示 COT 否定(P/N=1)或确认超时；

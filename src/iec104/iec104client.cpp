@@ -781,9 +781,17 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
             emit ycDataReceived(ioaSeq, value, quality, ts);
         }
     } else if (type == C_IC_NA_1 && cotBase == COT_ACT_TERM) {
-        m_giTimer.stop();
-        emit generalInterrogationComplete();
-        emit eventOccurred("总召结束");
+        if (isInitializationCompleteAsdu(asdu, m_asduAddr)) {
+            emit initializationComplete();
+            emit eventOccurred(QStringLiteral("收到厂站初始化完成标志"));
+        }
+        // 只有本客户端主动发起总召且定时器仍在运行时，才结束常规总召流程；
+        // 被动初始化标志不得伪装成一次由客户端发起的总召。
+        if (m_giTimer.isActive()) {
+            m_giTimer.stop();
+            emit generalInterrogationComplete();
+            emit eventOccurred("总召结束");
+        }
     } else if ((type == C_SC_NA_1 || type == C_SE_NC_1) && cotBase == COT_ACT_CON) {
         // 遥控/遥调激活确认：区分 P/N 位，否定确认不再被当作成功
         const bool ok = !cotNegative;
@@ -865,6 +873,28 @@ void Iec104Client::handleIFrame(const QByteArray &asdu)
 
     // 报文日志（hex 单帧一行；发布版默认 Info 级可用）
     qCInfo(logCommPacket104, "RX %s", asdu.toHex(' ').toUpper().constData());
+}
+
+bool Iec104Client::isInitializationCompleteAsdu(const QByteArray &asdu,
+                                                quint16 expectedAsduAddr)
+{
+    // 固定 ASDU：TI(1)+VSQ(1)+COT(2)+CA(2)+IOA(3)+QOI(1)。
+    if (asdu.size() != 10)
+        return false;
+    const quint8 type = static_cast<quint8>(asdu.at(0));
+    const quint8 vsq = static_cast<quint8>(asdu.at(1));
+    const quint8 cot = static_cast<quint8>(asdu.at(2));
+    const quint16 ca = static_cast<quint16>(static_cast<quint8>(asdu.at(4)))
+        | (static_cast<quint16>(static_cast<quint8>(asdu.at(5))) << 8);
+    const quint32 ioa = static_cast<quint8>(asdu.at(6))
+        | (static_cast<quint32>(static_cast<quint8>(asdu.at(7))) << 8)
+        | (static_cast<quint32>(static_cast<quint8>(asdu.at(8))) << 16);
+    // OA（COT 第二字节）由发送端自行配置，不属于双方约定条件；只校验
+    // Cause=ACT_TERM 且 Test/P-N 标志均未置位。
+    return type == C_IC_NA_1 && vsq == 1
+        && cot == COT_ACT_TERM
+        && ca == expectedAsduAddr && ioa == 0
+        && static_cast<quint8>(asdu.at(9)) == 20;
 }
 
 // ================= 帧发送 =================

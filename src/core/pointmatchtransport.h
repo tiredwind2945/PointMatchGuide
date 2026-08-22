@@ -33,5 +33,6 @@ signals:
     void channelStateChanged();
     void yxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
     void ycReceived(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
+    void initializationComplete();
     void mmsWriteReceived(const QString &reference, const QVariant &value);
 };

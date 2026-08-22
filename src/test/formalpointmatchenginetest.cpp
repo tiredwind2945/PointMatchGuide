@@ -57,6 +57,7 @@ public:
     {
         emit ycReceived(ioa, value, 0, QDateTime::currentDateTime());
     }
+    void completeInitialization() { emit initializationComplete(); }
 };
 
 bool require(bool condition, const char *message)
@@ -105,6 +106,13 @@ int main(int argc, char *argv[])
     QString error;
     ok &= require(engine.start(&error), "通道和映射就绪时应允许启动");
 
+    ok &= require(engine.isWaitingInitialization(), "启动后应等待104初始化完成标志");
+    transport.receiveYX(1001, true);
+    ok &= require(transport.yxSendCount == 0 && results.isEmpty(),
+                  "初始化期间的数据不得转发或计入自动对点结果");
+    transport.completeInitialization();
+    ok &= require(!engine.isWaitingInitialization(), "收到初始化完成标志后应放行后续数据");
+
     transport.receiveYX(1001, true);
     ok &= require(transport.yxSendCount == 1 && transport.lastValue.toBool(),
                   "遥信应转发到唯一 Reference");
@@ -150,6 +158,7 @@ int main(int argc, char *argv[])
                         mapping(4, 3001, PointType::YX, QStringLiteral("B")),
                         mapping(10, 3010, PointType::YX, QStringLiteral("C"))});
     ok &= require(engine.start(&error), "存在至少一个唯一映射时应允许启动");
+    transport.completeInitialization();
     transport.receiveYX(3001, true);
     ok &= require(results.last().status == QStringLiteral("AMBIGUOUS"),
                   "运行中的重复 IOA 必须拒绝转发");
@@ -174,6 +183,13 @@ int main(int argc, char *argv[])
     ok &= require(engine.validMappingCount() == 0,
                   "公共地址与当前 104 通道不一致的映射不得执行");
 
+    PointMappingRecord invalidStatus = mapping(11, 4005, PointType::YX,
+                                                QStringLiteral("IED1LD0/LLN0.Alm5.stVal"));
+    invalidStatus.mappingStatus = QStringLiteral("PASS");
+    engine.setMappings({invalidStatus});
+    ok &= require(engine.validMappingCount() == 0,
+                  "校验结果 PASS 不能被误当作映射状态，页面与引擎仅接受 AUTO/MANUAL");
+
     engine.setMappings({mapping(8, 4004, PointType::YX,
                                  QStringLiteral("IED1LD0/LLN0.Alm3.stVal"))});
     transport.connected104 = false;
@@ -191,6 +207,7 @@ int main(int argc, char *argv[])
 
     transport.clients = 1;
     ok &= require(engine.start(&error), "远动机接入后应允许重新启动");
+    transport.completeInitialization();
     const int resultCountBeforeDisconnect = results.size();
     transport.clients = 0;
     emit transport.channelStateChanged();

@@ -12,6 +12,8 @@ PointMatchTransportAdapter::PointMatchTransportAdapter(
                 this, &PointMatchTransport::yxReceived);
         connect(m_simu104, &Simu104Controller::ycReceived,
                 this, &PointMatchTransport::ycReceived);
+        connect(m_simu104, &Simu104Controller::initializationComplete,
+                this, &PointMatchTransport::initializationComplete);
         connect(m_simu104, &Simu104Controller::clientStateChanged,
                 this, [this]() { emit channelStateChanged(); });
     }

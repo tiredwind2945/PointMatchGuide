@@ -48,6 +48,8 @@ void Simu104Controller::init()
             this, &Simu104Controller::onYXReceived);
     connect(m_client, &Iec104Client::ycDataReceived,
             this, &Simu104Controller::onYCReceived);
+    connect(m_client, &Iec104Client::initializationComplete,
+            this, &Simu104Controller::initializationComplete);
     connect(m_client, &Iec104Client::commandFinished,
             this, &Simu104Controller::onCommandFinished);
 

@@ -3,6 +3,7 @@
 #include "app/mainwindow.h"
 #include "core/dbmanager.h"
 #include "core/formalrowfilter.h"
+#include "core/formalmappingpolicy.h"
 #include "simu104controller.h"
 #include "simu61850controller.h"
 #include "ui/simuuihelper.h"
@@ -105,7 +106,7 @@ void FormalPointMatchController::init()
         }
         const bool running = m_engine->isRunning();
         ui->btn_formal_start->setEnabled(!running);
-        ui->btn_formal_pause->setEnabled(running);
+        ui->btn_formal_pause->setEnabled(running && !m_engine->isWaitingInitialization());
         ui->btn_formal_stop->setEnabled(running);
         ui->btn_formal_pause->setText(m_engine->isPaused()
             ? QStringLiteral("继续") : QStringLiteral("暂停"));
@@ -219,8 +220,8 @@ void FormalPointMatchController::onStart()
     m_failedCount = 0;
     m_pausedCount = 0;
     populatePointTable(points);
-    // 不自动总召：主厂站自动对点由主站程序逐点推送测试值（变化上送），
-    // 全量初值仅在对端为被动型远动时才需要，由工具栏“总召”按钮按需拉取。
+    // 客户端不发送总召。启动后先丢弃转发链路中的初始化数据；收到双方约定的
+    // C_IC_NA_1 + ACT_TERM + QOI=20 标志后，引擎才放行后续自动对点数据。
 }
 
 void FormalPointMatchController::onPause()
@@ -333,15 +334,9 @@ void FormalPointMatchController::populatePointTable(
         if (!m_rowByTypeIoa.contains(key))
             m_rowByTypeIoa.insert(key, row);
 
-        const bool executable = point.mappingCount == 1 && point.mappingId > 0
-            && point.rcdPointId > 0 && point.scdPointId > 0
-            && point.masterIoa > 0 && !point.scdReference.trimmed().isEmpty()
-            && (point.masterPointType == PointType::YX
-                || point.masterPointType == PointType::YC)
-            && point.scdPointType == point.masterPointType
-            && (point.masterPointType != PointType::YC || point.masterRatio > 0.0)
-            && (point.mappingStatus.compare(QStringLiteral("AUTO"), Qt::CaseInsensitive) == 0
-                || point.mappingStatus.compare(QStringLiteral("MANUAL"), Qt::CaseInsensitive) == 0);
+        const int commonAddress = m_window->simu104Controller()
+            ? m_window->simu104Controller()->asduAddress() : 0;
+        const bool executable = isFormalMappingExecutable(point, commonAddress);
         QString unavailableReason;
         if (point.mappingCount == 0)
             unavailableReason = QStringLiteral("主站点尚未建立三表映射");
@@ -353,6 +348,8 @@ void FormalPointMatchController::populatePointTable(
             unavailableReason = QStringLiteral("缺少 SCD Reference");
         else if (point.masterIoa <= 0)
             unavailableReason = QStringLiteral("主站 IOA 无效");
+        else if (point.masterAsdu > 0 && point.masterAsdu != commonAddress)
+            unavailableReason = QStringLiteral("主站公共地址与当前104通道不一致");
         else if (point.scdPointType != point.masterPointType)
             unavailableReason = QStringLiteral("主站点类型与 SCD 点类型不兼容");
         else if (point.masterPointType == PointType::YC && point.masterRatio <= 0.0)

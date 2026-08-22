@@ -94,7 +94,13 @@ Ported61850Server::Ported61850Server(QObject *parent)
     connect(this, &MMSServer::DisConnected, this, [this](void *client) {
         const QString ip = MMSHandler::GetInstance()->GetIpOfNetInfo(
             static_cast<MVL_NET_INFO *>(client));
-        const QString iedName = m_clientIedMap.take(ip);
+        QString iedName;
+        auto it = m_clientIedMap.find(ip);
+        if (it != m_clientIedMap.end() && !it.value().isEmpty()) {
+            iedName = it.value().takeLast();
+            if (it.value().isEmpty())
+                m_clientIedMap.erase(it);
+        }
         emit clientDisconnected(ip, iedName);
         emit eventOccurred(QString("Client 断开: %1").arg(ip));
     });
@@ -362,7 +368,8 @@ void *Ported61850Server::BindServer(quint32 remoteip, quint32 localip)
         qWarning() << "BindServer: 无可用 IED 模型，拒绝关联 from" << ipStr;
         return nullptr;
     }
-    m_clientIedMap.insert(ipStr, ied->GetName());
+    // 同一远端 IP 可建立多个 association，逐连接保存，断开时保留其余连接。
+    m_clientIedMap[ipStr].append(ied->GetName());
     emit clientConnected(ipStr, ied->GetName());
     emit eventOccurred(QString("Client 连接: %1 (IED=%2)")
                            .arg(ipStr, ied->GetName()));
@@ -434,29 +441,30 @@ void Ported61850Server::ControlCancel(MMSData *data, const QVariant &v)
         emit eventOccurred(QString("遥控 Cancel %1 = %2").arg(p6Ref, v.toString()));
 }
 
-void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
+bool Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
                                       const QVariant &value, quint8 quality,
                                       const QDateTime &timestamp)
 {
     // 从其他线程调用时投递到工作线程（P6 模型由工作线程持有）
     if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, [this, ied, ref, value, quality, timestamp] {
-            onDataChanged(ied, ref, value, quality, timestamp);
-        }, Qt::QueuedConnection);
-        return;
+        bool updated = false;
+        QMetaObject::invokeMethod(this, [this, ied, ref, value, quality, timestamp, &updated] {
+            updated = onDataChanged(ied, ref, value, quality, timestamp);
+        }, Qt::BlockingQueuedConnection);
+        return updated;
     }
 
     // 停止/停止受理中：P6 模型与 RCB 报告链可能已释放或正在拆除，
     // 滞留队列的数据更新必须丢弃，否则触碰已释放的协议栈资源会直接崩溃
     if (m_stopPending.loadRelaxed() || state() != Running) {
         emit eventOccurred(QString("服务未运行，丢弃数据更新：%1").arg(ref));
-        return;
+        return false;
     }
 
     P6Data *data = findP6Data(ref);
     if (!data) {
         emit errorOccurred(QString("P6 模型未找到 Reference，未发送：%1").arg(ref));
-        return;
+        return false;
     }
     // 品质同步：模型品质字节为内部约定（bit5=BAD，非 IEC 104 QDS 位序），映射为
     // IEC 61850 Quality（validity=invalid 时置 bit0），写入 $q 节点
@@ -481,6 +489,7 @@ void Ported61850Server::onDataChanged(const QString &ied, const QString &ref,
         ++m_reportCount;
     }
     emit reportSent(ied, ref);
+    return true;
 }
 
 void Ported61850Server::buildRefMap()

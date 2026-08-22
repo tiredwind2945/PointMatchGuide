@@ -146,8 +146,9 @@ private:
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;
-    QMap<QString, QString> m_clientIeds;    // 客户端IP → 绑定的IED名
-    QMap<QString, int> m_clientCounts;      // 客户端IP → association 数（同IP可多连接）
+    QMap<QString, QMap<QString, int>> m_clientAssociations; // IP → IED → association 数
+    bool m_forwardUpdateInProgress = false;
+    bool m_forwardUpdateSucceeded = false;
     QTimer *m_autoTimer = nullptr;
     int m_autoRow = -1;
     int m_autoTick = 0;

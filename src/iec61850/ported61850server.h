@@ -92,7 +92,7 @@ signals:
 
 public slots:
     /// 点表数据变化 → 同步 P6 模型并触发 RCB 报告（自动投递到工作线程执行）
-    void onDataChanged(const QString &ied, const QString &ref,
+    bool onDataChanged(const QString &ied, const QString &ref,
                        const QVariant &value, quint8 quality,
                        const QDateTime &timestamp = {});
 
@@ -137,6 +137,6 @@ private:
     ServerState m_state = Stopped;
     quint32 m_reportCount = 0;
     QString m_defaultIed;                     // 未匹配 IP 时回退的 IED 名
-    QMap<QString, QString> m_clientIedMap;    // 连接IP → 绑定的IED名（断开时反查，协议栈线程独占）
+    QMap<QString, QStringList> m_clientIedMap; // 连接IP → 各 association 的IED（协议栈线程独占）
     QAtomicInt m_stopPending = 0;             // 停止已受理但工作线程尚未执行完
 };

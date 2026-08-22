@@ -326,8 +326,7 @@ void Simu61850Controller::shutdown()
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
     if (m_server) m_server->stopServer();
-    m_clientIeds.clear();
-    m_clientCounts.clear();
+    m_clientAssociations.clear();
     emit clientCountChanged(0);
     stopGoose();
     if (m_model) m_model->clear();
@@ -442,8 +441,9 @@ int Simu61850Controller::clientCount() const
 {
     // 同一远端 IP 可能同时建立多个 association，必须累计而不能只数 IP。
     int total = 0;
-    for (int count : m_clientCounts)
-        total += count;
+    for (const auto &iedCounts : m_clientAssociations)
+        for (int count : iedCounts)
+            total += count;
     return total;
 }
 
@@ -479,7 +479,11 @@ bool Simu61850Controller::simulateYX(const QString &ref, bool on, quint8 quality
     if (!m_model) return false;
     const int row = m_model->findRowByRef(ref);
     if (row < 0 || !isPointReady(ref, PointType::YX)) return false;
-    return m_model->setYXValue(row, on, quality, timestamp);
+    m_forwardUpdateInProgress = true;
+    m_forwardUpdateSucceeded = false;
+    const bool modelUpdated = m_model->setYXValue(row, on, quality, timestamp);
+    m_forwardUpdateInProgress = false;
+    return modelUpdated && m_forwardUpdateSucceeded;
 }
 
 bool Simu61850Controller::simulateYC(const QString &ref, double value, quint8 quality,
@@ -489,7 +493,11 @@ bool Simu61850Controller::simulateYC(const QString &ref, double value, quint8 qu
     if (!m_model) return false;
     const int row = m_model->findRowByRef(ref);
     if (row < 0 || !isPointReady(ref, PointType::YC)) return false;
-    return m_model->setYCSimValue(row, value, quality, timestamp);
+    m_forwardUpdateInProgress = true;
+    m_forwardUpdateSucceeded = false;
+    const bool modelUpdated = m_model->setYCSimValue(row, value, quality, timestamp);
+    m_forwardUpdateInProgress = false;
+    return modelUpdated && m_forwardUpdateSucceeded;
 }
 
 void Simu61850Controller::populateIedTree()
@@ -528,10 +536,9 @@ void Simu61850Controller::updateIedTreeStatus()
     // 服务停止 → 全部"停止"；运行中按客户端连接区分"通信中/未连接"
     const bool srvRunning = m_server && m_server->isRunning();
     QMap<QString, int> iedClientCount;
-    for (auto it = m_clientIeds.cbegin(); it != m_clientIeds.cend(); ++it) {
-        if (!it.value().isEmpty())
-            iedClientCount[it.value()] += m_clientCounts.value(it.key(), 0);
-    }
+    for (const auto &iedCounts : m_clientAssociations)
+        for (auto it = iedCounts.cbegin(); it != iedCounts.cend(); ++it)
+            iedClientCount[it.key()] += it.value();
 
     for (int i = 0; i < m_iedModel->rowCount(); ++i) {
         auto *nameItem = m_iedModel->item(i, 0);
@@ -794,7 +801,7 @@ bool Simu61850Controller::shutdownAndWait(int timeoutMs)
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
     stopGoose();
-    m_clientIeds.clear();
+    m_clientAssociations.clear();
     return !m_server || m_server->shutdownAndWait(timeoutMs);
 }
 
@@ -1158,8 +1165,7 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
             m_autoTimer->stop();
         m_autoRow = -1;
         m_autoTick = 0;
-        m_clientIeds.clear();
-        m_clientCounts.clear();
+        m_clientAssociations.clear();
         emit clientCountChanged(0);
     }
     updateStatusBar();
@@ -1174,8 +1180,7 @@ void Simu61850Controller::onClientConnected(const QString &ip, const QString &ie
     // 日志由服务端 eventOccurred("Client 连接: ip (IED=name)") 统一输出，
     // 此处仅维护客户端映射并刷新 IED 状态/统计栏，避免重复记日志
     if (!ip.isEmpty()) {
-        m_clientIeds.insert(ip, iedName);
-        m_clientCounts[ip] = m_clientCounts.value(ip, 0) + 1;
+        m_clientAssociations[ip][iedName] = m_clientAssociations[ip].value(iedName, 0) + 1;
     }
     emit clientCountChanged(clientCount());
     updateActionButtons();
@@ -1185,14 +1190,16 @@ void Simu61850Controller::onClientConnected(const QString &ip, const QString &ie
 
 void Simu61850Controller::onClientDisconnected(const QString &ip, const QString &iedName)
 {
-    Q_UNUSED(iedName);
     // 日志由服务端 eventOccurred("Client 断开: ip") 统一输出
-    const int remaining = m_clientCounts.value(ip, 0) - 1;
-    if (remaining > 0) {
-        m_clientCounts[ip] = remaining;
-    } else {
-        m_clientCounts.remove(ip);
-        m_clientIeds.remove(ip);
+    auto ipIt = m_clientAssociations.find(ip);
+    if (ipIt != m_clientAssociations.end()) {
+        const int remaining = ipIt.value().value(iedName, 0) - 1;
+        if (remaining > 0)
+            ipIt.value()[iedName] = remaining;
+        else
+            ipIt.value().remove(iedName);
+        if (ipIt.value().isEmpty())
+            m_clientAssociations.erase(ipIt);
     }
     emit clientCountChanged(clientCount());
     if (!hasActiveReceiver() && m_autoTimer && m_autoTimer->isActive()) {
@@ -1283,7 +1290,9 @@ void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
     // 数据变化 → 发送 Report。不再逐条记日志，避免自动模拟/批量复位刷屏；
     // 手动操作的日志由 onTableDoubleClicked / onTableContextMenu 显式记录
     if (m_server && m_server->isRunning()) {
-        m_server->onDataChanged(ied, ref, value, quality, timestamp);
+        const bool updated = m_server->onDataChanged(ied, ref, value, quality, timestamp);
+        if (m_forwardUpdateInProgress)
+            m_forwardUpdateSucceeded = updated;
         appendEvent(QString("模型赋值 %1 = %2，Q=0x%3，等待 P6/Report 处理")
                         .arg(ref, value.toString())
                         .arg(quality, 2, 16, QLatin1Char('0')).toUpper());
