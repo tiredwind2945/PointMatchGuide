@@ -4,6 +4,7 @@
 #include "ui/simuuihelper.h"
 #include "models/mappingmodel.h"
 #include "models/mappingfilterproxy.h"
+#include "filterheaderview.h"
 
 #include <QTableView>
 #include <QHeaderView>
@@ -79,6 +80,14 @@ MappingManagerDialog::MappingManagerDialog(QWidget *parent)
     ui->table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table->setAlternatingRowColors(true);
     ui->table->verticalHeader()->setVisible(false);
+    // 表头过滤行：先替换表头，再在其上应用列宽策略；
+    // 逐列输入即时过滤，与顶部搜索/类型下拉叠加生效
+    auto *filterHeader = new FilterHeaderView(Qt::Horizontal, ui->table);
+    ui->table->setHorizontalHeader(filterHeader);
+    connect(filterHeader, &FilterHeaderView::filterTextChanged,
+            m_proxy, &ColumnFilterProxyModel::setColumnFilter);
+    // 点击表头排序：由代理基类的数值感知 lessThan 完成，升序/降序切换
+    ui->table->setSortingEnabled(true);
     ui->table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     ui->table->horizontalHeader()->setStretchLastSection(true);
     ui->table->horizontalHeader()->setHighlightSections(false);

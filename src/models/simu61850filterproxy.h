@@ -1,10 +1,10 @@
 #pragma once
 
-#include <QSortFilterProxyModel>
+#include "columnfilterproxymodel.h"
 
 /// 61850 模拟点表筛选代理模型
-/// 支持文本搜索 + 类型筛选 + IED筛选 + FC筛选
-class Simu61850FilterProxy : public QSortFilterProxyModel
+/// 支持文本搜索 + 类型筛选 + IED筛选 + FC筛选 + 逐列过滤（基类）
+class Simu61850FilterProxy : public ColumnFilterProxyModel
 {
     Q_OBJECT
 public:

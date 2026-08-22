@@ -6,6 +6,7 @@
 #include "./include/networkhelper.h"
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
+#include "filterheaderview.h"
 #include "parser/scdparser.h"
 #include "iec61850/gse/gooseengine.h"
 #include "iec61850/gse/goosebuilder.h"
@@ -136,6 +137,14 @@ void Simu61850Controller::init()
 
     // ===== 点表模型绑定 =====
     ui->tbv_61850->setModel(m_proxy);
+    // 表头过滤行：先替换表头，再应用列宽策略；逐列输入即时过滤；
+    // 右键菜单含隐藏/显示列、复制列名，替代原 setupTableHeaderContextMenu
+    auto *filterHeader = new FilterHeaderView(Qt::Horizontal, ui->tbv_61850);
+    ui->tbv_61850->setHorizontalHeader(filterHeader);
+    connect(filterHeader, &FilterHeaderView::filterTextChanged,
+            m_proxy, &ColumnFilterProxyModel::setColumnFilter);
+    // 点击表头排序：由代理基类的数值感知 lessThan 完成，升序/降序切换
+    ui->tbv_61850->setSortingEnabled(true);
     // 显示行号（垂直表头）：随过滤自动更新，末尾行号即当前可见行数
     ui->tbv_61850->verticalHeader()->setVisible(true);
     ui->tbv_61850->verticalHeader()->setDefaultSectionSize(24);
@@ -168,9 +177,6 @@ void Simu61850Controller::init()
     // 模拟值编辑统一走双击/右键对话框：禁用 view 行内编辑（NoEditTriggers），
     // 避免双击"模拟值"列时行内编辑器与赋值对话框同时出现
     ui->tbv_61850->setEditTriggers(QAbstractItemView::NoEditTriggers);
-
-    // 表头右键菜单：隐藏/显示列
-    setupTableHeaderContextMenu(ui->tbv_61850);
 
     // 自动模拟参数输入校验
     QIntValidator *periodValidator = new QIntValidator(1, 60000, this);

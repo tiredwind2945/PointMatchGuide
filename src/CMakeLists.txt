@@ -230,10 +230,12 @@ set(VALIDATE_FILES
 set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
     custom_widgets/dropfilelineedit.cpp
+    custom_widgets/filterheaderview.cpp
     custom_widgets/modeslideshow/modecard.cpp
     custom_widgets/modeslideshow/modeslideshow.cpp
 )
 set(MODEL_FILES
+    models/columnfilterproxymodel.cpp
     models/simu104model.cpp
     models/simu104filterproxy.cpp
     models/simu61850model.cpp
@@ -675,6 +677,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/simu61850controller.h
     iec61850/ported61850server.cpp
     iec61850/ported61850server.h
+    models/columnfilterproxymodel.cpp
+    custom_widgets/filterheaderview.cpp
     models/simu104model.cpp
     models/simu104model.h
     models/simu104filterproxy.cpp
@@ -753,6 +757,7 @@ add_test(NAME storeintegration COMMAND pmg_storeintegration_test)
 add_executable(pmg_uibusiness_test
     test/uibusinesstest.cpp
     models/mappingmodel.cpp
+    models/columnfilterproxymodel.cpp
     models/mappingfilterproxy.cpp
     core/projectmode.cpp
     ui/dialogs/projectmodedialog.cpp
@@ -897,12 +902,26 @@ set_target_properties(pmg_modeslideshow_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME modeslideshow COMMAND pmg_modeslideshow_test)
 
+# 逐列过滤代理基类：单列/多列条件、大小写、空白修剪与边界输入。
+add_executable(pmg_columnfilter_test
+    test/columnfiltertest.cpp
+    models/columnfilterproxymodel.cpp
+)
+target_include_directories(pmg_columnfilter_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/models
+)
+target_link_libraries(pmg_columnfilter_test PRIVATE Qt5::Core Qt5::Test)
+set_target_properties(pmg_columnfilter_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME columnfilter COMMAND pmg_columnfilter_test)
+
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
-    modeslideshow
+    modeslideshow columnfilter
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")

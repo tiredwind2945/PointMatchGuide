@@ -3,7 +3,7 @@
 #include "dbtypes.h"
 
 Simu104FilterProxy::Simu104FilterProxy(QObject *parent)
-    : QSortFilterProxyModel(parent)
+    : ColumnFilterProxyModel(parent)
 {
     setFilterCaseSensitivity(Qt::CaseInsensitive);
 }
@@ -67,5 +67,6 @@ bool Simu104FilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sour
         if (!matched) return false;
     }
 
-    return true;
+    // 叠加基类逐列过滤条件（表头过滤框），与业务规则为"与"关系
+    return ColumnFilterProxyModel::filterAcceptsRow(sourceRow, sourceParent);
 }

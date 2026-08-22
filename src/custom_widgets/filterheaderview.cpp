@@ -1,4 +1,4 @@
-#include "filtersorttableview.h"
+#include "filterheaderview.h"
 
 #include <QAbstractItemModel>
 #include <QApplication>
@@ -6,70 +6,14 @@
 #include <QContextMenuEvent>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QCursor>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QShowEvent>
+#include <QStyle>
+#include <QStyleOptionHeader>
 #include <QTimer>
-
-// ========================= ColumnFilterProxyModel =========================
-
-ColumnFilterProxyModel::ColumnFilterProxyModel(QObject *parent)
-    : QSortFilterProxyModel(parent)
-{
-    setDynamicSortFilter(true);
-    setSortCaseSensitivity(Qt::CaseInsensitive);
-}
-
-void ColumnFilterProxyModel::setColumnFilter(int column, const QString &text)
-{
-    const QString normalized = text.trimmed();
-
-    if (normalized.isEmpty())
-        m_filters.remove(column);
-    else
-        m_filters[column] = normalized;
-
-    invalidateFilter();
-}
-
-void ColumnFilterProxyModel::clearAllFilters()
-{
-    if (m_filters.isEmpty())
-        return;
-
-    m_filters.clear();
-    invalidateFilter();
-}
-
-QString ColumnFilterProxyModel::columnFilter(int column) const
-{
-    return m_filters.value(column);
-}
-
-bool ColumnFilterProxyModel::filterAcceptsRow(int sourceRow,
-                                              const QModelIndex &sourceParent) const
-{
-    if (!sourceModel())
-        return true;
-
-    for (auto it = m_filters.cbegin(); it != m_filters.cend(); ++it) {
-        const int column = it.key();
-        const QString &filter = it.value();
-
-        if (column < 0 || column >= sourceModel()->columnCount(sourceParent))
-            continue;
-
-        const QModelIndex index = sourceModel()->index(sourceRow, column, sourceParent);
-        const QString value = sourceModel()->data(index, Qt::DisplayRole).toString();
-
-        if (!value.contains(filter, Qt::CaseInsensitive))
-            return false;
-    }
-
-    return true;
-}
-
-// ============================= FilterHeaderView =============================
 
 FilterHeaderView::FilterHeaderView(Qt::Orientation orientation, QWidget *parent)
     : QHeaderView(orientation, parent)
@@ -78,6 +22,7 @@ FilterHeaderView::FilterHeaderView(Qt::Orientation orientation, QWidget *parent)
 
     setSectionsClickable(true);
     setSortIndicatorShown(true);
+    // 使用默认上下文菜单事件，便于在 contextMenuEvent 中提供列管理菜单
     setContextMenuPolicy(Qt::DefaultContextMenu);
 
     connect(this, &QHeaderView::sectionResized,
@@ -118,7 +63,8 @@ void FilterHeaderView::setFilterRowVisible(bool visible)
 
     m_filterRowVisible = visible;
 
-    // 表头高度发生变化，通知布局系统重新计算�?    updateGeometry();
+    // 表头高度发生变化，通知布局系统重新计算
+    updateGeometry();
     updateEditorGeometries();
     viewport()->update();
 }
@@ -135,16 +81,66 @@ void FilterHeaderView::paintSection(QPainter *painter,
     if (!painter || !rect.isValid())
         return;
 
-    // 隐藏过滤行时，整个区域都按普通表头绘制�?    if (!m_filterRowVisible) {
+    // 隐藏过滤行时，整个区域都按普通表头绘制
+    if (!m_filterRowVisible) {
         QHeaderView::paintSection(painter, rect, logicalIndex);
         return;
     }
 
-    // 上半部分交给 QHeaderView 自己画，这样排序箭头、hover、pressed 状态都保留�?    QRect topRect = rect;
+    // 上半部分（标题行）：自行绘制背景与文字，排序箭头改画到右下角，
+    // 避免默认样式把箭头挤在标题文字旁导致标题被压缩
+    QRect topRect = rect;
     topRect.setHeight(qMax(1, rect.height() - m_filterRowHeight));
-    QHeaderView::paintSection(painter, topRect, logicalIndex);
 
-    // 下半部分作为过滤框背景�?    QRect bottomRect = rect;
+    const bool sorted = isSortIndicatorShown()
+                        && logicalIndex == sortIndicatorSection();
+
+    QStyleOptionHeader opt;
+    initStyleOption(&opt);
+    opt.rect = topRect;
+    opt.section = logicalIndex;
+
+    // initStyleOption 不含逐列数据：标题、省略与对齐必须在此填充，
+    // 否则 opt.text 为空导致标题不显示；悬停/按压状态同样需自行补齐
+    if (model()) {
+        const QVariant textVar = model()->headerData(
+            logicalIndex, Qt::Horizontal, Qt::DisplayRole);
+        int availWidth = topRect.width() - 8;
+        if (sorted)
+            availWidth -= 18;   // 排序列右侧为箭头预留空间
+        opt.text = fontMetrics().elidedText(
+            textVar.toString(), textElideMode(), qMax(0, availWidth));
+
+        const QVariant alignVar = model()->headerData(
+            logicalIndex, Qt::Horizontal, Qt::TextAlignmentRole);
+        opt.textAlignment = alignVar.isValid()
+                                ? Qt::Alignment(alignVar.toInt())
+                                : defaultAlignment();
+    }
+    if (underMouse() && logicalIndex == logicalIndexAt(mapFromGlobal(QCursor::pos())))
+        opt.state |= QStyle::State_MouseOver;
+    if (logicalIndex == m_pressedLogical)
+        opt.state |= QStyle::State_Sunken;
+
+    opt.sortIndicator = QStyleOptionHeader::None;   // 箭头由下方手绘，不交给样式
+    style()->drawControl(QStyle::CE_HeaderSection, &opt, painter, this);
+    style()->drawControl(QStyle::CE_HeaderLabel, &opt, painter, this);
+
+    if (sorted) {
+        QStyleOption arrowOpt;
+        arrowOpt.initFrom(this);
+        arrowOpt.rect = QRect(topRect.right() - 16,
+                              topRect.bottom() - 13,
+                              12, 12);
+        arrowOpt.state |= QStyle::State_Enabled | QStyle::State_Active;
+        const QStyle::PrimitiveElement pe = sortIndicatorOrder() == Qt::AscendingOrder
+                                                ? QStyle::PE_IndicatorArrowUp
+                                                : QStyle::PE_IndicatorArrowDown;
+        style()->drawPrimitive(pe, &arrowOpt, painter, this);
+    }
+
+    // 下半部分作为过滤框背景
+    QRect bottomRect = rect;
     bottomRect.setTop(topRect.bottom() + 1);
     painter->save();
     painter->fillRect(bottomRect, palette().window());
@@ -166,6 +162,20 @@ void FilterHeaderView::showEvent(QShowEvent *event)
     QTimer::singleShot(0, this, &FilterHeaderView::updateEditorGeometries);
 }
 
+void FilterHeaderView::mousePressEvent(QMouseEvent *event)
+{
+    // 记录按压列供 paintSection 绘制按下高亮
+    m_pressedLogical = logicalIndexAt(event->pos());
+    QHeaderView::mousePressEvent(event);
+}
+
+void FilterHeaderView::mouseReleaseEvent(QMouseEvent *event)
+{
+    m_pressedLogical = -1;
+    viewport()->update();
+    QHeaderView::mouseReleaseEvent(event);
+}
+
 void FilterHeaderView::contextMenuEvent(QContextMenuEvent *event)
 {
     const int logicalIndex = logicalIndexAt(event->pos());
@@ -175,15 +185,16 @@ void FilterHeaderView::contextMenuEvent(QContextMenuEvent *event)
     }
 
     QMenu menu(this);
-    QAction *hideAction = menu.addAction(tr("隐藏�?));
+    QAction *hideAction = menu.addAction(tr("隐藏列"));
     QAction *showAllAction = menu.addAction(tr("显示所有列"));
     menu.addSeparator();
     QAction *filterRowAction = menu.addAction(
-        m_filterRowVisible ? tr("隐藏过滤�?) : tr("显示过滤�?));
+        m_filterRowVisible ? tr("隐藏过滤行") : tr("显示过滤行"));
     menu.addSeparator();
     QAction *copyNameAction = menu.addAction(tr("复制列名"));
 
-    // 至少保留一列，避免所有列都隐藏后无处右键恢复�?    hideAction->setEnabled(visibleSectionCount() > 1 && !isSectionHidden(logicalIndex));
+    // 至少保留一列，避免所有列都隐藏后无处右键恢复
+    hideAction->setEnabled(visibleSectionCount() > 1 && !isSectionHidden(logicalIndex));
 
     QAction *chosen = menu.exec(event->globalPos());
     if (!chosen)
@@ -208,7 +219,8 @@ void FilterHeaderView::contextMenuEvent(QContextMenuEvent *event)
 
 void FilterHeaderView::rebuildEditors()
 {
-    // 删除已经超出当前列数的编辑器�?    for (auto it = m_editors.begin(); it != m_editors.end();) {
+    // 删除已经超出当前列数的编辑器
+    for (auto it = m_editors.begin(); it != m_editors.end();) {
         if (it.key() >= count()) {
             if (it.value())
                 it.value()->deleteLater();
@@ -290,60 +302,4 @@ int FilterHeaderView::visibleSectionCount() const
             ++visible;
     }
     return visible;
-}
-
-// ============================= FilterSortTableView =============================
-
-FilterSortTableView::FilterSortTableView(QWidget *parent)
-    : QTableView(parent)
-    , m_proxy(new ColumnFilterProxyModel(this))
-    , m_header(new FilterHeaderView(Qt::Horizontal, this))
-{
-    setHorizontalHeader(m_header);
-
-    // 点击表头即可升序/降序切换�?    setSortingEnabled(true);
-
-    // 常用体验设置，可按项目需要删除�?    setAlternatingRowColors(true);
-    setSelectionBehavior(QAbstractItemView::SelectRows);
-    setSelectionMode(QAbstractItemView::SingleSelection);
-
-    connect(m_header, &FilterHeaderView::filterTextChanged,
-            m_proxy, &ColumnFilterProxyModel::setColumnFilter);
-}
-
-void FilterSortTableView::setModel(QAbstractItemModel *model)
-{
-    // 防止内部设置代理模型时再次被包装�?    if (model == m_proxy) {
-        QTableView::setModel(model);
-        return;
-    }
-
-    m_sourceModel = model;
-    m_proxy->setSourceModel(model);
-    QTableView::setModel(m_proxy);
-
-    // 如果切换数据模型，清除旧过滤条件更符合直觉�?    clearAllFilters();
-
-    QTimer::singleShot(0, m_header, &FilterHeaderView::updateEditorGeometries);
-}
-
-QAbstractItemModel *FilterSortTableView::sourceModel() const
-{
-    return m_sourceModel.data();
-}
-
-ColumnFilterProxyModel *FilterSortTableView::proxyModel() const
-{
-    return m_proxy;
-}
-
-FilterHeaderView *FilterSortTableView::filterHeader() const
-{
-    return m_header;
-}
-
-void FilterSortTableView::clearAllFilters()
-{
-    m_proxy->clearAllFilters();
-    m_header->clearFilters();
 }

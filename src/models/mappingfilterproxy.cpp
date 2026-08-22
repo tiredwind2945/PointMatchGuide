@@ -2,7 +2,7 @@
 #include "mappingmodel.h"
 
 MappingFilterProxy::MappingFilterProxy(QObject *parent)
-    : QSortFilterProxyModel(parent)
+    : ColumnFilterProxyModel(parent)
 {
     setFilterCaseSensitivity(Qt::CaseInsensitive);
 }
@@ -65,5 +65,6 @@ bool MappingFilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sour
             return false;
     }
 
-    return true;
+    // 叠加基类逐列过滤条件（表头过滤框），与业务规则为"与"关系
+    return ColumnFilterProxyModel::filterAcceptsRow(sourceRow, sourceParent);
 }

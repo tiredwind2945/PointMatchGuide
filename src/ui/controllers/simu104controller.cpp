@@ -8,6 +8,7 @@
 #include "logindialog.h"
 #include "models/simu104model.h"
 #include "models/simu104filterproxy.h"
+#include "filterheaderview.h"
 #include "logging/logcategories.h"
 #include "core/simu104eventpolicy.h"
 
@@ -99,9 +100,15 @@ void Simu104Controller::init()
     });
 
     ui->tbv_simu104->setModel(m_proxy);
+    // 表头过滤行：先替换表头，再应用列宽策略；逐列输入即时过滤；
+    // 右键菜单含隐藏/显示列、复制列名，替代原 setupTableHeaderContextMenu
+    auto *filterHeader = new FilterHeaderView(Qt::Horizontal, ui->tbv_simu104);
+    ui->tbv_simu104->setHorizontalHeader(filterHeader);
+    connect(filterHeader, &FilterHeaderView::filterTextChanged,
+            m_proxy, &ColumnFilterProxyModel::setColumnFilter);
+    // 点击表头排序：由代理基类的数值感知 lessThan 完成，升序/降序切换
+    ui->tbv_simu104->setSortingEnabled(true);
     ui->tbv_simu104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    // 表头右键菜单：隐藏/显示列
-    setupTableHeaderContextMenu(ui->tbv_simu104);
     connect(ui->tbv_simu104, &QTableView::doubleClicked,
             this, &Simu104Controller::onTableDoubleClicked);
     // 右键菜单：人工确认（已完成/未完成/清除）
