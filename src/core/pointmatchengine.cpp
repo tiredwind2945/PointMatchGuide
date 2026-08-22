@@ -174,8 +174,13 @@ void PointMatchEngine::resume()
         m_intervalTimer.start(qMax(0, m_cfg.sendIntervalMs));
         return;
     }
-    // 下行命令（遥控/遥调）继续时不再重发，避免对现场设备重复执行控制命令
-    if (m_running && !m_received && !isDownlink()) {
+    // 下行命令（遥控/遥调）继续时不重发，避免对现场设备重复执行；
+    // 但必须恢复等待计时，否则暂停一次后任务将永久停留在当前点。
+    if (m_running && !m_received && isDownlink()) {
+        m_timeoutTimer.start(qMax(1, m_cfg.timeoutMs));
+        return;
+    }
+    if (m_running && !m_received) {
         // 重发一个变化值（YX 交替反向、YC/YT 步进+1），
         // 避免对端对"相同值"不重复上送导致等待卡死
         sendCurrent();
@@ -224,12 +229,21 @@ void PointMatchEngine::sendCurrent()
         // 遥信：交替置合/分，保证每次都有变位事件
         const bool on = (m_attempt % 2 == 1);
         m_sentText = on ? "合" : "分";
-        m_transport->simulateYX(m_current.scdRef, on, 0, m_sentAt);
+        if (!m_transport->simulateYX(m_current.scdRef, on, 0, m_sentAt)) {
+            finishCurrent("FAIL", m_sentText, QString(), 0.0,
+                          "61850点不可用或模拟遥信失败");
+            return;
+        }
     } else if (m_current.pointType == PointType::YC) {
         // 遥测（上行）：发送主站期望的一次值 E，装置按变比反算二次值 E/ratio
         const double primary = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(primary, 'f', 2);
-        m_transport->simulateYC(m_current.scdRef, primary / m_current.ratio, 0, m_sentAt);
+        if (!m_transport->simulateYC(m_current.scdRef, primary / m_current.ratio,
+                                     0, m_sentAt)) {
+            finishCurrent("FAIL", m_sentText, QString(), 0.0,
+                          "61850点不可用或模拟遥测失败");
+            return;
+        }
     } else if (m_current.pointType == PointType::YK) {
         // 遥控（下行）：交替控合/控分，预置→执行
         const bool close = (m_attempt % 2 == 1);
@@ -259,6 +273,8 @@ void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality,
                                        const QDateTime &ts)
 {
     if (!m_running || m_paused || m_received) return;
+    // IEC 104 不同类型可使用相同 IOA，必须同时匹配点类型与地址。
+    if (m_current.pointType != PointType::YX) return;
     if (static_cast<int>(ioa) != m_current.masterIoa) return;   // 忽略其他 IOA
 
     m_received = true;
@@ -283,6 +299,8 @@ void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality,
                                        const QDateTime &ts)
 {
     if (!m_running || m_paused || m_received) return;
+    // IEC 104 不同类型可使用相同 IOA，避免遥测事件结束遥信任务。
+    if (m_current.pointType != PointType::YC) return;
     if (static_cast<int>(ioa) != m_current.masterIoa) return;
 
     m_received = true;
@@ -308,6 +326,8 @@ void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality,
 void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &value)
 {
     if (!m_running || m_paused || m_received) return;
+    // MMS 写回只用于验证下行遥控/遥调，上行点的同名写事件不得参与判定。
+    if (!isDownlink()) return;
     if (ref != m_current.scdRef) return;   // 忽略其他点
 
     m_received = true;
