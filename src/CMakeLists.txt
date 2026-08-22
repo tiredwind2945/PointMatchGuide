@@ -230,8 +230,8 @@ set(VALIDATE_FILES
 set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
     custom_widgets/dropfilelineedit.cpp
-    custom_widgets/modecard.cpp
-    custom_widgets/modeslideshow.cpp
+    custom_widgets/modeslideshow/modecard.cpp
+    custom_widgets/modeslideshow/modeslideshow.cpp
 )
 set(MODEL_FILES
     models/simu104model.cpp
@@ -331,6 +331,7 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/parser
         ${PROJECT_SOURCE_DIR}/store
         ${PROJECT_SOURCE_DIR}/custom_widgets
+        ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
         ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/iec104
         ${PROJECT_SOURCE_DIR}/iec61850
@@ -760,8 +761,8 @@ add_executable(pmg_uibusiness_test
     ui/dialogs/projecteditdialog.ui
     parser/scdparser.cpp
     parser/communicationparser.cpp
-    custom_widgets/modecard.cpp
-    custom_widgets/modeslideshow.cpp
+    custom_widgets/modeslideshow/modecard.cpp
+    custom_widgets/modeslideshow/modeslideshow.cpp
     pointmatchguide.qrc
 )
 target_include_directories(pmg_uibusiness_test PRIVATE
@@ -771,6 +772,7 @@ target_include_directories(pmg_uibusiness_test PRIVATE
     ${PROJECT_SOURCE_DIR}/parser
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/custom_widgets
+    ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
 )
 target_link_libraries(pmg_uibusiness_test PRIVATE
     Qt5::Core
@@ -881,12 +883,13 @@ add_test(NAME scdversion COMMAND pmg_scdversion_test)
 # ModeSlideShow 轮播选择器：布局计算、模式管理、索引切换。
 add_executable(pmg_modeslideshow_test
     test/modeslideshowtest.cpp
-    custom_widgets/modecard.cpp
-    custom_widgets/modeslideshow.cpp
+    custom_widgets/modeslideshow/modecard.cpp
+    custom_widgets/modeslideshow/modeslideshow.cpp
 )
 target_include_directories(pmg_modeslideshow_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/custom_widgets
+    ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
 )
 target_link_libraries(pmg_modeslideshow_test PRIVATE
     Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Test)
