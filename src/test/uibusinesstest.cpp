@@ -5,6 +5,7 @@
 #include "models/mappingmodel.h"
 #include "ui/dialogs/projecteditdialog.h"
 #include "ui/dialogs/projectmodedialog.h"
+#include "modeslideshow.h"
 
 #include <QColor>
 #include <QComboBox>
@@ -126,24 +127,20 @@ void UiBusinessTest::mappingProxyFiltersByTypeAndText()
 void UiBusinessTest::projectModeDialogSwitchesBusinessMode()
 {
     ProjectModeDialog dialog;
-    auto *combo = dialog.findChild<QComboBox *>(QStringLiteral("cmb_mode"));
-    auto *description = dialog.findChild<QLabel *>(QStringLiteral("lbl_desc"));
-    QVERIFY(combo != nullptr);
-    QVERIFY(description != nullptr);
-    QCOMPARE(combo->count(), 3);
+    auto *carousel = dialog.findChild<ModeSlideShow *>(QStringLiteral("slide_mode"));
+    QVERIFY(carousel != nullptr);
+    QCOMPARE(carousel->modeCount(), 3);
+
+    // 默认选中第一项（站内远动校核）
     QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kStationRemoteCheck));
-    QVERIFY(description->text().contains(QStringLiteral("站内")));
 
-    combo->setCurrentIndex(1);
+    // 切换到第二项（主站模拟预验收）
+    carousel->setCurrentIndex(1);
     QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kMasterStationSimulation));
-    QVERIFY(description->text().contains(QStringLiteral("预验收")));
 
-    combo->setCurrentIndex(2);
+    // 切换到第三项（主厂站自动对点）
+    carousel->setCurrentIndex(2);
     QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kMasterStationPointMatch));
-    QVERIFY(description->text().contains(QStringLiteral("主厂站自动对点")));
-    QVERIFY(!combo->itemData(0).toString().isEmpty());
-    QVERIFY(!combo->itemData(1).toString().isEmpty());
-    QVERIFY(!combo->itemData(2).toString().isEmpty());
 }
 
 void UiBusinessTest::projectModeDialogAcceptsAndRejects()
