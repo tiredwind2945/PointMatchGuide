@@ -11,7 +11,7 @@ class QLineEdit;
 class MainWindow;
 class NetworkConfigController;
 
-/// 通道配置控制器（页面3 通道部分）
+/// 通道配置控制器（通道配置页 通道部分）
 ///
 /// 职责：104/后台/61850 通道配置的保存与回填、61850 协议级配置
 ///       （版本/MMS端口/GOOSE/SV）。网络相关操作委托 NetworkConfigController。

@@ -10,23 +10,23 @@ QT_END_NAMESPACE
 class MainWindow;
 class QTableWidget;
 
-/// 验收报告页控制器（页面5）
+/// 验收报告页控制器（验收报告页）
 ///
 /// 控件全部声明在 mainwindow.ui，本类只做报告数据加载、表格展示与
-/// Excel/PDF 导出接线，与 PointMatchController 等页面控制器保持同一模式。
+/// Excel/PDF 导出接线，与 StationRemoteCheckController 等页面控制器保持同一模式。
 class ReportPageController : public QObject
 {
     Q_OBJECT
 public:
     explicit ReportPageController(Ui::MainWindow *ui, MainWindow *window);
 
-    /// 初始化表格列/下拉项并绑定信号（initPage5 调用）
+    /// 初始化表格列/下拉项并绑定信号（initAcceptanceReportPage 调用）
     void init();
 
     /// 复位界面（切换/关闭工程时调用）
     void reset();
 
-    /// 重新构建报告数据并刷新界面（进入页面5/切工程时调用）
+    /// 重新构建报告数据并刷新界面（进入验收报告页/切工程时调用）
     void refresh();
 
 private slots:

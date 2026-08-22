@@ -1,4 +1,4 @@
-#include "pointmatchengine.h"
+#include "stationremotecheckengine.h"
 #include "logging/logcategories.h"
 
 #include "pointmatchtransport.h"
@@ -6,29 +6,29 @@
 #include "dbmanager.h"
 #include "ptmverifier.h"
 
-PointMatchEngine::PointMatchEngine(PointMatchTransport *transport,
+StationRemoteCheckEngine::StationRemoteCheckEngine(PointMatchTransport *transport,
                                    QObject *parent)
     : QObject(parent)
     , m_transport(transport)
 {
     m_timeoutTimer.setSingleShot(true);
     m_intervalTimer.setSingleShot(true);
-    connect(&m_timeoutTimer, &QTimer::timeout, this, &PointMatchEngine::onTimeout);
-    connect(&m_intervalTimer, &QTimer::timeout, this, &PointMatchEngine::startNext);
+    connect(&m_timeoutTimer, &QTimer::timeout, this, &StationRemoteCheckEngine::onTimeout);
+    connect(&m_intervalTimer, &QTimer::timeout, this, &StationRemoteCheckEngine::startNext);
 
     if (m_transport) {
         connect(m_transport, &PointMatchTransport::yxReceived,
-                this, &PointMatchEngine::on104YxReceived);
+                this, &StationRemoteCheckEngine::on104YxReceived);
         connect(m_transport, &PointMatchTransport::ycReceived,
-                this, &PointMatchEngine::on104YcReceived);
+                this, &StationRemoteCheckEngine::on104YcReceived);
         connect(m_transport, &PointMatchTransport::mmsWriteReceived,
-                this, &PointMatchEngine::onMmsWriteReceived);
+                this, &StationRemoteCheckEngine::onMmsWriteReceived);
         connect(m_transport, &PointMatchTransport::channelStateChanged,
-                this, &PointMatchEngine::onChannelStateChanged);
+                this, &StationRemoteCheckEngine::onChannelStateChanged);
     }
 }
 
-bool PointMatchEngine::isLinkReady() const
+bool StationRemoteCheckEngine::isLinkReady() const
 {
     return m_transport && m_transport->is104Connected()
         && m_transport->is61850ServerRunning();
@@ -36,7 +36,7 @@ bool PointMatchEngine::isLinkReady() const
 
 // ================= 执行调度 =================
 
-void PointMatchEngine::start(int projectId, const QString &scope, int typeFilter,
+void StationRemoteCheckEngine::start(int projectId, const QString &scope, int typeFilter,
                              double testValue)
 {
     if (m_running) return;
@@ -57,7 +57,7 @@ void PointMatchEngine::start(int projectId, const QString &scope, int typeFilter
     startNext();
 }
 
-void PointMatchEngine::startSelected(int projectId, const QVector<int> &mappingIds,
+void StationRemoteCheckEngine::startSelected(int projectId, const QVector<int> &mappingIds,
                                      double testValue)
 {
     if (m_running) return;
@@ -86,7 +86,7 @@ void PointMatchEngine::startSelected(int projectId, const QVector<int> &mappingI
     startNext();
 }
 
-bool PointMatchEngine::retest(int projectId, int mappingId, double testValue)
+bool StationRemoteCheckEngine::retest(int projectId, int mappingId, double testValue)
 {
     if (m_running) return false;
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
@@ -107,7 +107,7 @@ bool PointMatchEngine::retest(int projectId, int mappingId, double testValue)
     return false;
 }
 
-void PointMatchEngine::buildTasks(int projectId, const QString &scope, int typeFilter)
+void StationRemoteCheckEngine::buildTasks(int projectId, const QString &scope, int typeFilter)
 {
     m_tasks.clear();
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
@@ -129,7 +129,7 @@ void PointMatchEngine::buildTasks(int projectId, const QString &scope, int typeF
     }
 }
 
-bool PointMatchEngine::buildTaskFromMapping(const PointMappingRecord &m, PtmTask &t) const
+bool StationRemoteCheckEngine::buildTaskFromMapping(const PointMappingRecord &m, PtmTask &t) const
 {
     const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
     if (type < 1 || type > 4) return false;              // 遥信/遥测/遥控/遥调
@@ -145,7 +145,7 @@ bool PointMatchEngine::buildTaskFromMapping(const PointMappingRecord &m, PtmTask
     return true;
 }
 
-void PointMatchEngine::stop(PtmFinishReason reason)
+void StationRemoteCheckEngine::stop(PtmFinishReason reason)
 {
     if (!m_running) return;
     m_timeoutTimer.stop();
@@ -157,7 +157,7 @@ void PointMatchEngine::stop(PtmFinishReason reason)
     emit finished(m_total, m_pass, m_fail, reason);
 }
 
-void PointMatchEngine::pause()
+void StationRemoteCheckEngine::pause()
 {
     if (m_running && !m_paused) {
         m_paused = true;
@@ -166,7 +166,7 @@ void PointMatchEngine::pause()
     }
 }
 
-void PointMatchEngine::resume()
+void StationRemoteCheckEngine::resume()
 {
     if (!m_paused) return;
     m_paused = false;
@@ -187,22 +187,22 @@ void PointMatchEngine::resume()
     }
 }
 
-bool PointMatchEngine::link104Connected() const
+bool StationRemoteCheckEngine::link104Connected() const
 {
     return m_transport && m_transport->is104Connected();
 }
 
-bool PointMatchEngine::serverRunning() const
+bool StationRemoteCheckEngine::serverRunning() const
 {
     return m_transport && m_transport->is61850ServerRunning();
 }
 
-int PointMatchEngine::serverClientCount() const
+int StationRemoteCheckEngine::serverClientCount() const
 {
     return m_transport ? m_transport->clientCount() : 0;
 }
 
-void PointMatchEngine::startNext()
+void StationRemoteCheckEngine::startNext()
 {
     if (!m_running || m_index >= m_tasks.size()) {
         m_running = false;
@@ -220,7 +220,7 @@ void PointMatchEngine::startNext()
     sendCurrent();
 }
 
-void PointMatchEngine::sendCurrent()
+void StationRemoteCheckEngine::sendCurrent()
 {
     m_attempt++;
     m_sentAt = QDateTime::currentDateTime();
@@ -269,7 +269,7 @@ void PointMatchEngine::sendCurrent()
 
 // ================= 接收与判定 =================
 
-void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality,
+void StationRemoteCheckEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality,
                                        const QDateTime &ts)
 {
     if (!m_running || m_paused || m_received) return;
@@ -295,7 +295,7 @@ void PointMatchEngine::on104YxReceived(quint32 ioa, bool value, quint8 quality,
     }
 }
 
-void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality,
+void StationRemoteCheckEngine::on104YcReceived(quint32 ioa, float value, quint8 quality,
                                        const QDateTime &ts)
 {
     if (!m_running || m_paused || m_received) return;
@@ -323,7 +323,7 @@ void PointMatchEngine::on104YcReceived(quint32 ioa, float value, quint8 quality,
     }
 }
 
-void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &value)
+void StationRemoteCheckEngine::onMmsWriteReceived(const QString &ref, const QVariant &value)
 {
     if (!m_running || m_paused || m_received) return;
     // MMS 写回只用于验证下行遥控/遥调，上行点的同名写事件不得参与判定。
@@ -363,7 +363,7 @@ void PointMatchEngine::onMmsWriteReceived(const QString &ref, const QVariant &va
     }
 }
 
-void PointMatchEngine::onTimeout()
+void StationRemoteCheckEngine::onTimeout()
 {
     if (!m_running || m_paused || m_received) return;
     // 下行命令（遥控/遥调）超时不重试：重发"选择+执行"可能对现场设备重复执行
@@ -374,7 +374,7 @@ void PointMatchEngine::onTimeout()
     }
 }
 
-void PointMatchEngine::finishCurrent(const QString &status, const QString &sent,
+void StationRemoteCheckEngine::finishCurrent(const QString &status, const QString &sent,
                                      const QString &recv, double error, const QString &reason)
 {
     PtmResult r;
@@ -404,20 +404,20 @@ void PointMatchEngine::finishCurrent(const QString &status, const QString &sent,
     m_intervalTimer.start(qMax(0, m_cfg.sendIntervalMs));
 }
 
-bool PointMatchEngine::saveResult(const PtmResult &r)
+bool StationRemoteCheckEngine::saveResult(const PtmResult &r)
 {
     return DBManager::instance().updateMappingTestResult(
         r.mappingId, r.status, r.sent, r.recv, r.error, r.reason);
 }
 
-void PointMatchEngine::onChannelStateChanged()
+void StationRemoteCheckEngine::onChannelStateChanged()
 {
     // 仅运行中的任务响应断链；建链阶段的状态变化不属于任务异常。
     if (m_running && (!isLinkReady() || serverClientCount() == 0))
         stop(PtmFinishReason::ChannelDisconnected);
 }
 
-bool PointMatchEngine::timeOk(const QDateTime &ts) const
+bool StationRemoteCheckEngine::timeOk(const QDateTime &ts) const
 {
     if (!ts.isValid())
         return true;   // 帧内无时标：不判失败

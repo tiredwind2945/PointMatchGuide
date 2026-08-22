@@ -292,7 +292,7 @@ void NetworkConfigController::init()
     };
     onDisconnected(m_testSocket, &m_104Connected, ui->lbl_connstatus_104);
     onDisconnected(m_backendTestSocket, &m_backendConnected, ui->lbl_connstatus_backend);
-    // 说明：页面3 的 socket 仅用于连通性探测，探测后即断开，不持有长连接，
+    // 说明：通道配置页 的 socket 仅用于连通性探测，探测后即断开，不持有长连接，
     // 因此不需要连接监控定时器（原 connMonitor 会在测试成功后把“已连接”改回“未连接”）。
 }
 
@@ -526,7 +526,7 @@ void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *sock
            qUtf8Printable(name), qUtf8Printable(remoteIp), remotePort);
     QMessageBox::information(m_window, "测试连接",
         QString("%1连接测试成功！\n目标地址: %2:%3").arg(name, remoteIp).arg(remotePort));
-    // 页面3 的 socket 仅为连通性探测，探测后即断开，不持有长连接状态
+    // 通道配置页 的 socket 仅为连通性探测，探测后即断开，不持有长连接状态
     // TCP 探测通过不等于正式 IEC 104 已连接；正式状态由 STARTDT 确认后更新。
     updateConnStatus(statusLabel, name == QLatin1String("104") ? "测试通过" : "已连接");
     socket->disconnectFromHost();

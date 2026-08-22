@@ -14,7 +14,7 @@ class Simu104Model;
 class Simu104FilterProxy;
 
 // A 网模拟（IEC104 主站）控制器
-// 职责：管理 104 客户端、点表模型/代理及页面4 上半部分 UI 联动；
+// 职责：管理 104 客户端、点表模型/代理及对点工作页 上半部分 UI 联动；
 //       通信与数据逻辑由 Iec104Client / Simu104Model 承担，本类仅做 UI 编排。
 class Simu104Controller : public QObject
 {
@@ -23,7 +23,7 @@ public:
     explicit Simu104Controller(Ui::MainWindow *ui, MainWindow *window);
     ~Simu104Controller() override;
 
-    void init();                     // 创建客户端/模型/代理并绑定信号（initPage4 调用）
+    void init();                     // 创建客户端/模型/代理并绑定信号（initPointCheckPage 调用）
     void reloadFromDB();             // 重新加载点表并刷新视图（打开工程后调用）
     void shutdown();                 // 断开连接并清空点表（关闭工程时调用）
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
@@ -59,11 +59,11 @@ private slots:
     void onTimeSync();
     void onTestFrame();
     void onLinkReset();
-    void onRCPreset();
-    void onRCExec();
+    void onYkPreset();
+    void onYkExecute();
     void onYkCancel();
-    void onYTPreset();
-    void onYTExec();
+    void onYtPreset();
+    void onYtExecute();
     void onYtCancel();
     void onTableDoubleClicked(const QModelIndex &index);
     void onTableContextMenu(const QPoint &pos);

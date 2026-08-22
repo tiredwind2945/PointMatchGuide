@@ -75,7 +75,7 @@ void ReportPageController::reset()
     ui->lbl_rpt_fail->setText("0");
     ui->lbl_rpt_rate->setText("—");
     ui->lbl_rpt_backend->setText("0");
-    ui->rpt_info->setText("未生成报告（打开工程并完成对点后查看）");
+    ui->lbl_rpt_info->setText("未生成报告（打开工程并完成对点后查看）");
     ui->lbl_rpt_summary->clear();
     ui->tbw_rpt_typestat->setRowCount(0);
     ui->tbw_rpt_backend->setRowCount(0);
@@ -108,7 +108,7 @@ void ReportPageController::configureForMode()
     const bool masterSim = mode == QLatin1String(ProjectMode::kMasterSim);
     const bool formal = mode == QLatin1String(ProjectMode::kFormal);
 
-    ui->rpt_title->setText(masterSim
+    ui->lbl_rpt_title->setText(masterSim
         ? QStringLiteral("模拟主站预验收报告")
         : (station ? QStringLiteral("站内远动校核验收报告")
                    : QStringLiteral("主厂站自动对点厂站侧执行报告")));
@@ -189,7 +189,7 @@ void ReportPageController::fillStatCards()
         if (!m_data.runFinishTime.isEmpty()) info << "结束：" + m_data.runFinishTime;
         if (!m_data.runState.isEmpty()) info << "运行状态：" + m_data.runState;
     }
-    ui->rpt_info->setText(info.join("　　"));
+    ui->lbl_rpt_info->setText(info.join("　　"));
 }
 
 void ReportPageController::fillTypeTable()

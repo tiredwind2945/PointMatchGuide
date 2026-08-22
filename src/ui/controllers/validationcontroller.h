@@ -20,7 +20,7 @@ class MainWindow;
 class QProgressDialog;
 class QThread;
 
-/// 静态校验控制器（页面2）
+/// 静态校验控制器（数据校验页）
 ///
 /// 职责：文件校验（SCD/RCD/主站点表）、SCD↔RCD 一致性校核、校验总览展示。
 ///       校验结果缓存与统计保存在本类内部，页面与数据导入页互不感知。
@@ -29,7 +29,7 @@ class ValidationController : public QObject
 public:
     explicit ValidationController(Ui::MainWindow *ui, MainWindow *window);
 
-    /// 绑定页面2 的按钮、表格与筛选信号（initPage2 调用）
+    /// 绑定数据校验页 的按钮、表格与筛选信号（initValidationPage 调用）
     void init();
 
     /// 更新文件路径/勾选状态（切换到校验页时调用）

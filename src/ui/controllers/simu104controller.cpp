@@ -32,7 +32,7 @@ Simu104Controller::~Simu104Controller() = default;
 
 void Simu104Controller::init()
 {
-    ui->spl_simu104_bottom->setSizes(QList<int>() << 4000 << 6000);
+    ui->sp_simu104_bottom->setSizes(QList<int>() << 4000 << 6000);
 
     // ===== IEC104 Client =====
     m_client = new Iec104Client(this);
@@ -41,9 +41,9 @@ void Simu104Controller::init()
     connect(m_client, &Iec104Client::eventOccurred,
             this, &Simu104Controller::onClientEvent);
     connect(m_client, &Iec104Client::frameSent, this,
-            [this](const QByteArray &raw) { appendFrameToList(ui->lw_simu104_frames, raw, true); });
+            [this](const QByteArray &raw) { appendFrameToList(ui->lsw_simu104_frames, raw, true); });
     connect(m_client, &Iec104Client::frameReceived, this,
-            [this](const QByteArray &raw) { appendFrameToList(ui->lw_simu104_frames, raw, false); });
+            [this](const QByteArray &raw) { appendFrameToList(ui->lsw_simu104_frames, raw, false); });
     connect(m_client, &Iec104Client::yxDataReceived,
             this, &Simu104Controller::onYXReceived);
     connect(m_client, &Iec104Client::ycDataReceived,
@@ -130,8 +130,8 @@ void Simu104Controller::init()
     });
 
     // ===== 事件日志右键菜单 =====
-    setupEventListContextMenu(ui->lw_simu104_events);
-    setupEventListContextMenu(ui->lw_simu104_frames);
+    setupEventListContextMenu(ui->lsw_simu104_events);
+    setupEventListContextMenu(ui->lsw_simu104_frames);
 
     // ===== 连接按钮 =====
     connect(ui->btn_simu104_connect, &QPushButton::clicked,
@@ -153,17 +153,17 @@ void Simu104Controller::init()
 
     // ===== 遥控按钮 =====
     connect(ui->btn_simu104_yk_preset, &QPushButton::clicked,
-            this, &Simu104Controller::onRCPreset);
+            this, &Simu104Controller::onYkPreset);
     connect(ui->btn_simu104_yk_exec, &QPushButton::clicked,
-            this, &Simu104Controller::onRCExec);
+            this, &Simu104Controller::onYkExecute);
     connect(ui->btn_simu104_yk_cancel, &QPushButton::clicked,
             this, &Simu104Controller::onYkCancel);
 
     // ===== 遥控/遥调按钮 =====
     connect(ui->btn_simu104_yt_preset, &QPushButton::clicked,
-            this, &Simu104Controller::onYTPreset);
+            this, &Simu104Controller::onYtPreset);
     connect(ui->btn_simu104_yt_exec, &QPushButton::clicked,
-            this, &Simu104Controller::onYTExec);
+            this, &Simu104Controller::onYtExecute);
     connect(ui->btn_simu104_yt_cancel, &QPushButton::clicked,
             this, &Simu104Controller::onYtCancel);
 
@@ -276,7 +276,7 @@ void Simu104Controller::refreshIpLabels()
 
 void Simu104Controller::appendEvent(const QString &event)
 {
-    appendEventToList(ui->lw_simu104_events, event);
+    appendEventToList(ui->lsw_simu104_events, event);
     // 模拟器业务事件同步写入系统日志（log.sim），便于事后排查
     qCInfo(logSim, "%s", qUtf8Printable(event));
 }
@@ -571,10 +571,10 @@ void Simu104Controller::onCommandFinished(quint8 type, quint32 ioa, bool ok,
     }
 }
 
-void Simu104Controller::onRCPreset() { sendControl(true, false); }
-void Simu104Controller::onRCExec()   { sendControl(false, false); }
-void Simu104Controller::onYTPreset() { sendControl(true, true); }
-void Simu104Controller::onYTExec()   { sendControl(false, true); }
+void Simu104Controller::onYkPreset() { sendControl(true, false); }
+void Simu104Controller::onYkExecute()   { sendControl(false, false); }
+void Simu104Controller::onYtPreset() { sendControl(true, true); }
+void Simu104Controller::onYtExecute()   { sendControl(false, true); }
 void Simu104Controller::onYkCancel() { sendCancel(false); }
 void Simu104Controller::onYtCancel() { sendCancel(true); }
 
@@ -843,7 +843,7 @@ void Simu104Controller::onClientEvent(const QString &event)
 
 void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
 {
-    // 页面3与页面4共享同一条真实 104 链路状态。
+    // 通道配置页与对点工作页共享同一条真实 104 链路状态。
     emit clientStateChanged(state);
     if (!ui->lbl_simu104_connstatus) return;
 

@@ -76,7 +76,7 @@ struct ReportData
 /// 验收报告构建器（纯逻辑，可测试）
 ///
 /// 按报告固化的模式汇总工程信息、厂站侧执行结果及该模式允许的验证结果，
-/// 供 page_5 展示与 Excel/PDF 导出使用。
+/// 供 page_acceptance_report 展示与 Excel/PDF 导出使用。
 class ReportBuilder
 {
 public:

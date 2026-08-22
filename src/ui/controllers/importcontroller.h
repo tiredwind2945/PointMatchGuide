@@ -20,7 +20,7 @@ struct IEDInfo;
 struct ScdValidationItem;
 class ExcelImportWorker;
 
-/// 数据导入控制器（页面1）
+/// 数据导入控制器（数据导入页）
 ///
 /// 职责：管理 SCD/RCD/CIME/主站点表的导入流程与 SCD 后台解析线程，
 ///       文件复制入库、IED 选择与写库由本类统一编排。
@@ -31,7 +31,7 @@ class ImportController : public QObject
 public:
     explicit ImportController(Ui::MainWindow *ui, MainWindow *window);
 
-    /// 绑定页面1 的导入按钮（initPage1 调用）
+    /// 绑定数据导入页 的导入按钮（initImportPage 调用）
     void init();
 
     /// 异步解析 SCD 文件并写入 IED/Point 表（工作线程中执行）

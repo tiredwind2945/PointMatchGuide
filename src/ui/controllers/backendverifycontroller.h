@@ -11,7 +11,7 @@ QT_END_NAMESPACE
 
 class MainWindow;
 
-/// 后台验证控制器（页面4 "后台验证" tab）
+/// 后台验证控制器（对点工作页 "后台验证" tab）
 ///
 /// 控件全部声明在 mainwindow.ui，本类只做告警导入、比对与展示接线。
 class BackendVerifyController : public QObject
@@ -20,7 +20,7 @@ class BackendVerifyController : public QObject
 public:
     explicit BackendVerifyController(Ui::MainWindow *ui, MainWindow *window);
 
-    /// 初始化表格列并绑定信号（initPage4 调用）
+    /// 初始化表格列并绑定信号（initPointCheckPage 调用）
     void init();
 
     /// 复位（切换/关闭工程时清空）

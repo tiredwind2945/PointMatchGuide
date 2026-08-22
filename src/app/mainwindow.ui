@@ -178,7 +178,7 @@
      <property name="currentIndex">
       <number>0</number>
      </property>
-     <widget class="QWidget" name="page_1">
+     <widget class="QWidget" name="page_data_import">
       <property name="sizePolicy">
        <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
         <horstretch>0</horstretch>
@@ -496,7 +496,7 @@
        </item>
       </layout>
      </widget>
-     <widget class="QWidget" name="page_2">
+     <widget class="QWidget" name="page_data_validation">
       <layout class="QVBoxLayout" name="verticalLayout_9">
        <property name="leftMargin">
         <number>0</number>
@@ -1778,7 +1778,7 @@
        </item>
       </layout>
      </widget>
-     <widget class="QWidget" name="page_3">
+     <widget class="QWidget" name="page_channel_config">
       <layout class="QVBoxLayout" name="verticalLayout_4">
        <property name="leftMargin">
         <number>0</number>
@@ -1798,7 +1798,7 @@
           <number>18</number>
          </property>
          <item>
-          <widget class="QGroupBox" name="grb_netconfig_104">
+          <widget class="QGroupBox" name="grp_netconfig_104">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
              <horstretch>0</horstretch>
@@ -2509,7 +2509,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QGroupBox" name="grb_netconfig_61850">
+          <widget class="QGroupBox" name="grp_netconfig_61850">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
              <horstretch>0</horstretch>
@@ -3238,7 +3238,7 @@ QTableWidget { border: none;  background: transparent; }</string>
           </widget>
          </item>
          <item>
-          <widget class="QGroupBox" name="grb_netconfig_backend">
+          <widget class="QGroupBox" name="grp_netconfig_backend">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
              <horstretch>0</horstretch>
@@ -3284,7 +3284,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                  <bool>true</bool>
                 </property>
                 <attribute name="buttonGroup">
-                 <string notr="true">rdogroup_backend</string>
+                 <string notr="true">bgrp_backend_channel</string>
                 </attribute>
                </widget>
               </item>
@@ -3297,7 +3297,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                  <string>通道2</string>
                 </property>
                 <attribute name="buttonGroup">
-                 <string notr="true">rdogroup_backend</string>
+                 <string notr="true">bgrp_backend_channel</string>
                 </attribute>
                </widget>
               </item>
@@ -3310,7 +3310,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                  <string>通道3</string>
                 </property>
                 <attribute name="buttonGroup">
-                 <string notr="true">rdogroup_backend</string>
+                 <string notr="true">bgrp_backend_channel</string>
                 </attribute>
                </widget>
               </item>
@@ -3323,7 +3323,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                  <string>通道4</string>
                 </property>
                 <attribute name="buttonGroup">
-                 <string notr="true">rdogroup_backend</string>
+                 <string notr="true">bgrp_backend_channel</string>
                 </attribute>
                </widget>
               </item>
@@ -3840,8 +3840,8 @@ QTableWidget { border: none;  background: transparent; }</string>
        </item>
       </layout>
      </widget>
-     <widget class="QWidget" name="page_4">
-      <layout class="QVBoxLayout" name="verticalLayout_page4">
+     <widget class="QWidget" name="page_point_check">
+      <layout class="QVBoxLayout" name="vl_point_check_page">
        <property name="leftMargin">
         <number>0</number>
        </property>
@@ -3855,11 +3855,11 @@ QTableWidget { border: none;  background: transparent; }</string>
         <number>0</number>
        </property>
        <item>
-        <widget class="QTabWidget" name="tab_simu">
+        <widget class="QTabWidget" name="tab_point_check_workspace">
          <property name="currentIndex">
           <number>0</number>
          </property>
-         <widget class="QWidget" name="tab_simu_104">
+         <widget class="QWidget" name="tab_debug_104">
           <attribute name="title">
            <string>主站模拟</string>
           </attribute>
@@ -4143,7 +4143,7 @@ QTableWidget { border: none;  background: transparent; }</string>
             </spacer>
            </item>
            <item>
-            <widget class="QSplitter" name="spl_simu104_bottom">
+            <widget class="QSplitter" name="sp_simu104_bottom">
              <property name="orientation">
               <enum>Qt::Horizontal</enum>
              </property>
@@ -4779,7 +4779,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                     <number>6</number>
                    </property>
                    <item>
-                    <widget class="QListWidget" name="lw_simu104_events">
+                    <widget class="QListWidget" name="lsw_simu104_events">
                      <property name="sizePolicy">
                       <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
                        <horstretch>0</horstretch>
@@ -4811,7 +4811,7 @@ QTableWidget { border: none;  background: transparent; }</string>
                     <number>6</number>
                    </property>
                    <item>
-                    <widget class="QListWidget" name="lw_simu104_frames"/>
+                    <widget class="QListWidget" name="lsw_simu104_frames"/>
                    </item>
                   </layout>
                  </widget>
@@ -4823,7 +4823,7 @@ QTableWidget { border: none;  background: transparent; }</string>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab_simu_61850">
+         <widget class="QWidget" name="tab_debug_61850">
           <attribute name="title">
            <string>61850装置模拟</string>
           </attribute>
@@ -5452,11 +5452,11 @@ QTableWidget { border: none;  background: transparent; }</string>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab_simu_ptm">
+         <widget class="QWidget" name="tab_station_remote_check">
           <attribute name="title">
            <string>站内远动校核</string>
           </attribute>
-          <layout class="QVBoxLayout" name="vl_ptm">
+          <layout class="QVBoxLayout" name="vl_station_check">
            <property name="leftMargin">
             <number>6</number>
            </property>
@@ -5470,9 +5470,9 @@ QTableWidget { border: none;  background: transparent; }</string>
             <number>6</number>
            </property>
            <item>
-            <layout class="QHBoxLayout" name="hl_ptm_link">
+            <layout class="QHBoxLayout" name="hl_station_check_link">
              <item>
-              <widget class="QCheckBox" name="chk_ptm_advanced">
+              <widget class="QCheckBox" name="chk_station_check_advanced">
                <property name="toolTip">
                 <string>显示主站模拟和61850装置模拟调试页面</string>
                </property>
@@ -5482,7 +5482,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <spacer name="hl_ptm_link_spacer">
+              <spacer name="hl_station_check_link_spacer">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
                </property>
@@ -5532,14 +5532,14 @@ QTableWidget { border: none;  background: transparent; }</string>
               </spacer>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_ptm_config">
+              <widget class="QPushButton" name="btn_station_check_config">
                <property name="text">
                 <string>对点参数</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_ptm_export">
+              <widget class="QPushButton" name="btn_station_check_export">
                <property name="text">
                 <string>导出结果</string>
                </property>
@@ -5548,16 +5548,16 @@ QTableWidget { border: none;  background: transparent; }</string>
             </layout>
            </item>
            <item>
-            <layout class="QHBoxLayout" name="hl_ptm_ctl">
+            <layout class="QHBoxLayout" name="hl_station_check_ctl">
              <item>
-              <widget class="QLabel" name="lbl_ptm_scope">
+              <widget class="QLabel" name="lbl_station_check_scope">
                <property name="text">
                 <string>范围:</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QComboBox" name="cmb_ptm_scope">
+              <widget class="QComboBox" name="cmb_station_check_scope">
                <property name="sizePolicy">
                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
                  <horstretch>0</horstretch>
@@ -5567,14 +5567,14 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_ptm_type">
+              <widget class="QLabel" name="lbl_station_check_type">
                <property name="text">
                 <string>类型:</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QComboBox" name="cmb_ptm_type">
+              <widget class="QComboBox" name="cmb_station_check_type">
                <property name="sizePolicy">
                 <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
                  <horstretch>0</horstretch>
@@ -5584,14 +5584,14 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_ptm_testvalue">
+              <widget class="QLabel" name="lbl_station_check_testvalue">
                <property name="text">
                 <string>测试值:</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QDoubleSpinBox" name="spb_ptm_testvalue">
+              <widget class="QDoubleSpinBox" name="spb_station_check_testvalue">
                <property name="decimals">
                 <number>2</number>
                </property>
@@ -5607,7 +5607,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               </widget>
              </item>
              <item>
-              <spacer name="hl_ptm_ctl_spacer">
+              <spacer name="hl_station_check_ctl_spacer">
                <property name="orientation">
                 <enum>Qt::Horizontal</enum>
                </property>
@@ -5620,21 +5620,21 @@ QTableWidget { border: none;  background: transparent; }</string>
               </spacer>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_ptm_start">
+              <widget class="QPushButton" name="btn_station_check_start">
                <property name="text">
                 <string>开始对点</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_ptm_pause">
+              <widget class="QPushButton" name="btn_station_check_pause">
                <property name="text">
                 <string>暂停</string>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QPushButton" name="btn_ptm_stop">
+              <widget class="QPushButton" name="btn_station_check_stop">
                <property name="text">
                 <string>停止</string>
                </property>
@@ -5643,16 +5643,16 @@ QTableWidget { border: none;  background: transparent; }</string>
             </layout>
            </item>
            <item>
-            <layout class="QHBoxLayout" name="hl_ptm_progress">
+            <layout class="QHBoxLayout" name="hl_station_check_progress">
              <item>
-              <widget class="QProgressBar" name="prg_ptm_progress">
+              <widget class="QProgressBar" name="prg_station_check_progress">
                <property name="value">
                 <number>0</number>
                </property>
               </widget>
              </item>
              <item>
-              <widget class="QLabel" name="lbl_ptm_current">
+              <widget class="QLabel" name="lbl_station_check_current">
                <property name="text">
                 <string>就绪</string>
                </property>
@@ -5661,18 +5661,18 @@ QTableWidget { border: none;  background: transparent; }</string>
             </layout>
            </item>
            <item>
-            <widget class="QTableWidget" name="tbw_ptm_result"/>
+            <widget class="QTableWidget" name="tbw_station_check_result"/>
            </item>
            <item>
-            <widget class="QLabel" name="lbl_ptm_summary"/>
+            <widget class="QLabel" name="lbl_station_check_summary"/>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab_simu_formal_ptm">
+         <widget class="QWidget" name="tab_formal_point_match">
           <attribute name="title">
            <string>主厂站自动对点</string>
           </attribute>
-          <layout class="QVBoxLayout" name="vl_formal_ptm">
+          <layout class="QVBoxLayout" name="vl_formal_point_match">
            <property name="leftMargin">
             <number>6</number>
            </property>
@@ -5879,7 +5879,7 @@ QTableWidget { border: none;  background: transparent; }</string>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab_simu_backend">
+         <widget class="QWidget" name="tab_backend_verify">
           <attribute name="title">
            <string>后台验证</string>
           </attribute>
@@ -6009,7 +6009,7 @@ QTableWidget { border: none;  background: transparent; }</string>
        </item>
       </layout>
      </widget>
-     <widget class="QWidget" name="page_5">
+     <widget class="QWidget" name="page_acceptance_report">
       <layout class="QVBoxLayout" name="verticalLayout_10">
        <property name="leftMargin">
         <number>0</number>
@@ -6024,7 +6024,7 @@ QTableWidget { border: none;  background: transparent; }</string>
         <number>0</number>
        </property>
        <item>
-        <widget class="QLabel" name="rpt_title">
+        <widget class="QLabel" name="lbl_rpt_title">
          <property name="styleSheet">
           <string>font-size:20px;font-weight:bold;</string>
          </property>
@@ -6034,7 +6034,7 @@ QTableWidget { border: none;  background: transparent; }</string>
         </widget>
        </item>
        <item>
-        <widget class="QLabel" name="rpt_info">
+        <widget class="QLabel" name="lbl_rpt_info">
          <property name="text">
           <string>未生成报告（打开工程并完成对点后查看）</string>
          </property>
@@ -6290,7 +6290,7 @@ QTableWidget { border: none;  background: transparent; }</string>
  <connections/>
  <buttongroups>
   <buttongroup name="bgrp_simu104_control"/>
-  <buttongroup name="rdogroup_backend"/>
+  <buttongroup name="bgrp_backend_channel"/>
   <buttongroup name="rdogroup_104"/>
   <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_61850_sim_mode"/>

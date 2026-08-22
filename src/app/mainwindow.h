@@ -14,9 +14,9 @@ class ImportController;
 class ValidationController;
 class NetworkConfigController;
 class ChannelConfigController;
-class PointMatchEngine;
+class StationRemoteCheckEngine;
 class PointMatchTransportAdapter;
-class PointMatchController;
+class StationRemoteCheckController;
 class FormalPointMatchEngine;
 class FormalPointMatchController;
 class BackendVerifyController;
@@ -31,9 +31,9 @@ class Iec104ClientDialog;
 ///
 /// 职责收敛为：页面编排（5 步向导）、工程上下文（打开/关闭/最近工程）、
 /// 以及各页面控制器的组装。页面内具体逻辑已拆分为：
-///   ImportController（页面1 数据导入）、ValidationController（页面2 校验）、
-///   ChannelConfigController + NetworkConfigController（页面3 通道与网络）、
-///   Simu104Controller / Simu61850Controller（页面4 模拟）。
+///   ImportController（数据导入页 数据导入）、ValidationController（数据校验页 校验）、
+///   ChannelConfigController + NetworkConfigController（通道配置页 通道与网络）、
+///   Simu104Controller / Simu61850Controller（对点工作页 模拟）。
 class MainWindow : public QWidget
 {
     Q_OBJECT
@@ -44,11 +44,11 @@ public:
     static MainWindow *getMainWindow() { return mainwindow_pointer; }
 
     void initUI();
-    void initPage1();
-    void initPage2();
-    void initPage3();
-    void initPage4();
-    void initPage5();
+    void initImportPage();
+    void initValidationPage();
+    void initChannelConfigPage();
+    void initPointCheckPage();
+    void initAcceptanceReportPage();
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
 
@@ -119,7 +119,7 @@ private:
     // ---- 最近工程菜单 ----
     QMenu *m_recentMenu = nullptr;
 
-    // ---- 通道索引（页面3 通道互斥组，网络控制器经 getter 读取）----
+    // ---- 通道索引（通道配置页 通道互斥组，网络控制器经 getter 读取）----
     int m_currentChannelIndex = 0;
     int m_currentBackendChannelIndex = 0;
     int m_current61850ChannelIndex = 0;
@@ -131,9 +131,9 @@ private:
     std::unique_ptr<NetworkConfigController> m_netConfigCtrl;
     std::unique_ptr<ChannelConfigController> m_channelCtrl;
     // 以下控制器均以 MainWindow 为 QObject 父对象，生命周期由 Qt 父子机制托管
-    PointMatchEngine *m_ptmEngine = nullptr;
-    PointMatchTransportAdapter *m_ptmTransport = nullptr;
-    PointMatchController *m_ptmCtrl = nullptr;
+    StationRemoteCheckEngine *m_stationCheckEngine = nullptr;
+    PointMatchTransportAdapter *m_pointMatchTransport = nullptr;
+    StationRemoteCheckController *m_stationCheckCtrl = nullptr;
     FormalPointMatchEngine *m_formalPtmEngine = nullptr;
     FormalPointMatchController *m_formalPtmCtrl = nullptr;
     BackendVerifyController *m_backendCtrl = nullptr;
@@ -141,7 +141,7 @@ private:
     LogManager *m_logManager = nullptr;
     LogWindow *m_logWindow = nullptr;
 
-    // ---- A/B 网模拟控制器（页面4）----
+    // ---- A/B 网模拟控制器（对点工作页）----
     Simu104Controller *m_simu104Ctrl = nullptr;
     Simu61850Controller *m_simu61850Ctrl = nullptr;
     QPointer<Iec104ClientDialog> m_masterSimDialog;

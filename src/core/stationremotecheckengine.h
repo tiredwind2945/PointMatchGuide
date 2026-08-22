@@ -14,11 +14,11 @@ class PointMatchTransport;
 /// 上行闭环：61850 装置模拟发送遥信/遥测 → 远动转发 → 104 主站模拟接收
 /// → 判定 → 写回 point_mapping。事件驱动：发送后订阅 104 接收信号，
 /// 单点超时由 QTimer 控制，失败按配置重试。
-class PointMatchEngine : public QObject
+class StationRemoteCheckEngine : public QObject
 {
     Q_OBJECT
 public:
-    explicit PointMatchEngine(PointMatchTransport *transport,
+    explicit StationRemoteCheckEngine(PointMatchTransport *transport,
                               QObject *parent = nullptr);
 
     bool isRunning() const { return m_running; }

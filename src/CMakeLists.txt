@@ -146,7 +146,7 @@ set(SRC_FILES
     ui/controllers/channelconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
     ui/controllers/simu61850controller.cpp
-    ui/controllers/pointmatchcontroller.cpp
+    ui/controllers/stationremotecheckcontroller.cpp
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/formalpointmatchcontroller.cpp
     ui/controllers/backendverifycontroller.cpp
@@ -158,7 +158,7 @@ set(SRC_FILES
     core/projectmode.cpp
     core/ptmverifier.cpp
     core/pointmatchtransport.h
-    core/pointmatchengine.cpp
+    core/stationremotecheckengine.cpp
     core/formalpointmatchengine.cpp
     core/formalpointmatchengine.h
     store/formalpointmatchstore.cpp
@@ -647,7 +647,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     store/formalpointmatchstore.cpp
     store/formalpointmatchstore.h
     core/dbmanager.cpp
-    core/pointmatchengine.cpp
+    core/stationremotecheckengine.cpp
     core/formalpointmatchengine.cpp
     core/formalpointmatchengine.h
     core/pointmatchtransport.h
@@ -660,7 +660,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     parser/xlsxparser.h
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
-    ui/controllers/pointmatchcontroller.cpp
+    ui/controllers/stationremotecheckcontroller.cpp
     ui/controllers/formalpointmatchcontroller.cpp
     ui/controllers/formalpointmatchcontroller.h
     ui/controllers/reportpagecontroller.cpp

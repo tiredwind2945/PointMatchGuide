@@ -21,7 +21,7 @@ class QEvent;
 class GooseEngine;
 
 // B 网模拟（IEC61850 Server）控制器
-// 职责：管理 61850 服务、点表模型/代理、IED 树及页面4 下半部分 UI 联动；
+// 职责：管理 61850 服务、点表模型/代理、IED 树及对点工作页 下半部分 UI 联动；
 //       通信与数据逻辑由 Ported61850Server / Simu61850Model 承担，本类仅做 UI 编排。
 class Simu61850Controller : public QObject
 {
@@ -30,7 +30,7 @@ public:
     explicit Simu61850Controller(Ui::MainWindow *ui, MainWindow *window);
     ~Simu61850Controller() override;
 
-    void init();                     // 创建服务/模型/代理并绑定信号（initPage4 调用）
+    void init();                     // 创建服务/模型/代理并绑定信号（initPointCheckPage 调用）
     void reloadFromDB();             // 重新加载点表并刷新视图（打开工程/导入后调用）
     void shutdown();                 // 停服务、清点表与下拉（关闭工程时调用）
     /// 应用退出时同步等待协议线程结束；失败时保留对象，避免跨线程强制释放。

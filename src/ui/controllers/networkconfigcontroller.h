@@ -28,7 +28,7 @@ struct NetConfigPair
     QString gateway;
 };
 
-/// 网络配置控制器（页面3 网络部分）
+/// 网络配置控制器（通道配置页 网络部分）
 ///
 /// 职责：网卡联动与自动回填、连接测试（104/61850/后台）、pkexec 提权设置网络、
 ///       61850 A/B 网切换、IED 表展示。测试 socket/定时器与连接状态由本类持有。
@@ -37,7 +37,7 @@ class NetworkConfigController : public QObject
 public:
     explicit NetworkConfigController(Ui::MainWindow *ui, MainWindow *window);
 
-    /// 创建测试 socket/定时器并绑定页面3 网络相关信号（initPage3 调用）
+    /// 创建测试 socket/定时器并绑定通道配置页 网络相关信号（initChannelConfigPage 调用）
     void init();
 
     // ---- 网卡辅助 ----
