@@ -11,9 +11,8 @@
 class ModeCard;
 class QPropertyAnimation;
 
-/// 模式轮播选择器：卡片以"中心 + 两侧缩小"的轮播形式排列，
-/// 支持自动轮播、点击指示点/卡片切换，以及点击当前卡片确认选择。
-/// 参考 Qt-SlideShow 项目的 3D 轮播布局，适配为模式选择场景。
+/// 模式轮播选择器：当前卡片居中放大，左右对称显示相邻模式预览，
+/// 支持自动轮播、点击相邻卡片切换以及点击当前卡片确认选择。
 class ModeSlideShow : public QWidget
 {
     Q_OBJECT
@@ -46,6 +45,8 @@ public:
     };
     static CardRects computeCardRects(const QSize &widgetSize,
                                       const QSize &cardSize);
+    /// 单卡展示时，在指示点上方计算最大且严格居中的卡片区域。
+    static QRect computeMaxCardRect(const QSize &widgetSize);
 
 public slots:
     void setCurrentIndex(int index);
@@ -81,8 +82,6 @@ private:
 
     static constexpr int kShadowRadius = 12;
     static constexpr double kBackScale = 0.8;
-    static constexpr double kSideOffside = 0.5;
     static constexpr int kDotRadius = 5;
     static constexpr int kDotSpacing = 14;
-    static constexpr int kMaxSideOffset = 20;
 };

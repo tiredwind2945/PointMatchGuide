@@ -16,7 +16,9 @@ private slots:
     // ---- computeCardRects 纯函数测试 ----
     void cardRects_centerIsHorizontallyCentered();
     void cardRects_sideCardsAreSmaller();
+    void cardRects_sideCardsAreSymmetric();
     void cardRects_singleCardDegenerate();
+    void maxCardRect_usesAvailableSpaceSymmetrically();
 
     // ---- 模式管理 ----
     void addMode_incrementsCount();
@@ -29,6 +31,7 @@ private slots:
     void slideToLeft_wrapsAround();
     void slideToRight_onEmpty_noCrash();
     void slideToLeft_onEmpty_noCrash();
+    void currentCard_fillsAndCentersInAvailableArea();
 
     // ---- ModeCard 基础 ----
     void modeCard_titleRoundTrip();
@@ -61,6 +64,19 @@ void ModeSlideShowTest::cardRects_sideCardsAreSmaller()
     QVERIFY(rects.back.width() < rects.center.width());
 }
 
+void ModeSlideShowTest::cardRects_sideCardsAreSymmetric()
+{
+    const QSize widgetSize(752, 340);
+    const auto rects = ModeSlideShow::computeCardRects(widgetSize,
+                                                       QSize(546, 280));
+
+    QCOMPARE(rects.center.center().x(), widgetSize.width() / 2);
+    QCOMPARE(rects.center.left() - rects.left.right(),
+             rects.right.left() - rects.center.right());
+    QCOMPARE(rects.left.size(), rects.right.size());
+    QCOMPARE(rects.left.center().y(), rects.right.center().y());
+}
+
 void ModeSlideShowTest::cardRects_singleCardDegenerate()
 {
     // 极小窗口仍能计算出有效矩形
@@ -68,6 +84,18 @@ void ModeSlideShowTest::cardRects_singleCardDegenerate()
     QVERIFY(rects.center.isValid());
     QVERIFY(rects.left.isValid());
     QVERIFY(rects.right.isValid());
+}
+
+void ModeSlideShowTest::maxCardRect_usesAvailableSpaceSymmetrically()
+{
+    // 对应 800×500 对话框中扣除外边距后的轮播区域量级。
+    const QSize widgetSize(752, 340);
+    const QRect rect = ModeSlideShow::computeMaxCardRect(widgetSize);
+
+    QCOMPARE(rect.left(), 12);
+    QCOMPARE(widgetSize.width() - 1 - rect.right(), 12);
+    QCOMPARE(rect.top(), 12);
+    QCOMPARE(widgetSize.height() - rect.bottom() - 1, 48);
 }
 
 // ====================================================================
@@ -169,6 +197,20 @@ void ModeSlideShowTest::slideToLeft_onEmpty_noCrash()
     ModeSlideShow w;
     w.slideToLeft(); // 不崩溃
     QCOMPARE(w.modeCount(), 0);
+}
+
+void ModeSlideShowTest::currentCard_fillsAndCentersInAvailableArea()
+{
+    ModeSlideShow w;
+    w.resize(752, 340);
+    w.addMode(QStringLiteral("模式"), QStringLiteral("说明"));
+    w.show();
+
+    auto *card = w.findChild<ModeCard *>();
+    QVERIFY(card != nullptr);
+    const QRect available = ModeSlideShow::computeMaxCardRect(w.size());
+    QTRY_COMPARE(card->geometry().height(), available.height());
+    QTRY_COMPARE(card->geometry().center().x(), w.rect().center().x());
 }
 
 // ====================================================================

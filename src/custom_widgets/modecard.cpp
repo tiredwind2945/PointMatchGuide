@@ -58,22 +58,17 @@ void ModeCard::paintEvent(QPaintEvent *)
 
     int y = content.y();
 
-    // 图片区域（上方）：按宽度缩放，保持宽高比
+    // 图片使用整个内容区进行等比缩放，确保在固定大小的对话框内尽可能放大。
+    // 标题和说明绘制在底部半透明信息层上，不再挤占图片的缩放空间。
     if (!m_pixmap.isNull())
     {
-        int imgW = content.width();
-        int imgH = static_cast<int>(
-            static_cast<double>(m_pixmap.height()) / m_pixmap.width() * imgW);
-        // 图片占内容区高度的 80%，其余留给标题和描述
-        int maxImgH = content.height() * 80 / 100;
-        if (imgH > maxImgH)
-        {
-            imgH = maxImgH;
-            imgW = static_cast<int>(
-                static_cast<double>(m_pixmap.width()) / m_pixmap.height() * imgH);
-        }
+        const QSize imageSize = m_pixmap.size().scaled(content.size(),
+                                                       Qt::KeepAspectRatio);
+        const int imgW = imageSize.width();
+        const int imgH = imageSize.height();
         QRect imgRect(content.x() + (content.width() - imgW) / 2,
-                      y, imgW, imgH);
+                      content.y() + (content.height() - imgH) / 2,
+                      imgW, imgH);
 
         // 裁剪圆角：图片区域使用子路径裁剪
         QPainterPath clipPath;
@@ -83,7 +78,12 @@ void ModeCard::paintEvent(QPaintEvent *)
         p.drawPixmap(imgRect, m_pixmap);
         p.setClipping(false);
 
-        y += imgH + 8;
+        // 信息层覆盖在图片底部，既保留模式说明，也让图片获得完整内容区。
+        const int overlayHeight = qMin(92, qMax(58, content.height() / 3));
+        const QRect overlayRect(content.x(), content.bottom() - overlayHeight + 1,
+                                content.width(), overlayHeight);
+        p.fillRect(overlayRect, QColor(255, 255, 255, 225));
+        y = overlayRect.y() + 6;
     }
 
     // 标题

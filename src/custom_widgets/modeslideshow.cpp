@@ -53,6 +53,8 @@ void ModeSlideShow::addMode(const QString &title, const QString &description,
     // 首张卡片自动选中
     if (index == 0)
         setCurrentIndex(0);
+    else
+        layoutCards();
 }
 
 void ModeSlideShow::clearModes()
@@ -113,28 +115,46 @@ ModeSlideShow::CardRects ModeSlideShow::computeCardRects(
     // 居中卡片
     r.center = QRect(sw / 2 - w / 2, marginTop, w, h);
 
+    const int sideW = int(w * scale);
+    const int sideH = int(h * scale);
+    const int sideY = marginTop + (h - sideH) / 2;
+    // 相邻卡片只露出边缘预览，但左右位置严格对称。
+    const int overlap = qMin(18, qMax(8, w / 24));
+
     // 左侧卡片
     r.left = QRect(
-        int(sw / 2 - w * (1 - (1 - scale) * kSideOffside) * 3 / 4),
-        marginTop + int(h * (1 - scale) / 2),
-        int(w * scale),
-        int(h * scale));
+        r.center.left() + overlap - sideW,
+        sideY,
+        sideW,
+        sideH);
 
     // 右侧卡片
     r.right = QRect(
-        int(sw / 2 + w * (1 - (1 - scale) * kSideOffside) * 3 / 4 - w * scale),
-        marginTop + int(h * (1 - scale) / 2),
-        int(w * scale),
-        int(h * scale));
+        r.center.right() - overlap + 1,
+        sideY,
+        sideW,
+        sideH);
 
     // 后方卡片
     r.back = QRect(
-        int(sw / 2 - w * scale / 2),
-        marginTop + int(h * (1 - scale) / 2),
-        int(w * scale),
-        int(h * scale));
+        sw / 2 - sideW / 2,
+        sideY,
+        sideW,
+        sideH);
 
     return r;
+}
+
+QRect ModeSlideShow::computeMaxCardRect(const QSize &widgetSize)
+{
+    // 底部为模式指示点预留空间，四周为阴影预留空间。
+    const int horizontalMargin = kShadowRadius;
+    const int topMargin = kShadowRadius;
+    const int bottomMargin = 48;
+    return QRect(horizontalMargin,
+                 topMargin,
+                 qMax(1, widgetSize.width() - horizontalMargin * 2),
+                 qMax(1, widgetSize.height() - topMargin - bottomMargin));
 }
 
 // ---- 切换逻辑 ----
@@ -238,46 +258,41 @@ void ModeSlideShow::layoutCards()
 {
     if (m_cards.isEmpty()) return;
 
-    // 根据窗口大小动态计算卡片尺寸：宽度37.5%，高度80%
-    QSize cardSize(
-        qMax(150, size().width() * 3 / 8),   // 最小150px，宽度约37.5%
-        qMax(200, size().height() * 4 / 5)   // 最小200px，高度约80%
-    );
-
-    CardRects rects = computeCardRects(size(), cardSize);
+    // 中心卡片使用全部可用高度；宽度保留左右预览空间。三张架构图均由高度
+    // 限制缩放，因此收窄卡片不会缩小当前图片，却能恢复轮播层次。
+    const QRect availableRect = computeMaxCardRect(size());
+    const int centerWidth = qMin(availableRect.width(),
+                                 qMax(420, availableRect.width() * 3 / 4));
+    const QSize centerSize(centerWidth, availableRect.height());
+    const CardRects rects = computeCardRects(size(), centerSize);
     int count = m_cards.size();
 
     for (int i = 0; i < count; i++)
     {
         ModeCard *card = m_cards.at(i);
+        const bool current = i == m_currentIndex;
+        const bool left = count > 1
+            && i == (m_currentIndex + count - 1) % count;
+        const bool right = count > 1
+            && i == (m_currentIndex + 1) % count;
+        const bool visible = current || left || right;
+        const QRect target = current ? rects.center
+                           : left ? rects.left
+                           : right ? rects.right
+                                   : rects.back;
 
-        // 确定目标位置
-        QRect target;
-        if (i == m_currentIndex)
-            target = rects.center;
-        else if (i == (m_currentIndex + 1) % count)
-            target = rects.right;
-        else if (i == (m_currentIndex + count - 1) % count)
-            target = rects.left;
-        else
-            target = rects.back;
-
-        // 选中态
-        card->setSelected(i == m_currentIndex);
-
-        // 水平偏移量（模拟3D视差）
-        double offset = 0.0;
-        if (target.x() == rects.left.x())
-            offset = -kMaxSideOffset;
-        else if (target.x() == rects.right.x())
-            offset = kMaxSideOffset;
-
-        // 先设置偏移量（动画前立即生效，保证视觉连贯）
-        card->setSideOffset(offset);
-
-        // 动画移动
-        moveTo(card, target);
+        card->setSelected(current);
+        card->setSideOffset(0.0);
+        card->setVisible(visible);
+        if (visible) {
+            // 先同步尺寸上限，否则旧的 320×300 限制会破坏目标几何。
+            card->setMaximumSize(target.size());
+            moveTo(card, target);
+        }
     }
+    // 中心卡片始终位于相邻预览之上，仅显示左右边缘。
+    if (m_currentIndex >= 0 && m_currentIndex < count)
+        m_cards.at(m_currentIndex)->raise();
 }
 
 void ModeSlideShow::moveTo(ModeCard *card, const QRect &target)
