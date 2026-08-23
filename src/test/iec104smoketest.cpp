@@ -28,7 +28,27 @@
 #include <QtNetwork/QTcpSocket>
 
 #include "include/communicationfacades.h"
-#include "iec104defs.h"
+
+// 冒烟服务器只需要线上的类型标识值，不包含 PowerCommCore 私有协议头。
+namespace {
+constexpr quint8 M_SP_NA_1 = 1;
+constexpr quint8 M_SP_TA_1 = 2;
+constexpr quint8 M_DP_NA_1 = 3;
+constexpr quint8 M_ME_NA_1 = 9;
+constexpr quint8 M_ME_NB_1 = 11;
+constexpr quint8 M_ME_NC_1 = 13;
+constexpr quint8 M_ME_ND_1 = 21;
+constexpr quint8 M_SP_TB_1 = 30;
+constexpr quint8 M_ME_TD_1 = 34;
+constexpr quint8 M_ME_TF_1 = 36;
+constexpr quint8 C_SC_NA_1 = 45;
+constexpr quint8 C_SE_NC_1 = 50;
+constexpr quint8 C_CS_NA_1 = 103;
+constexpr quint8 PMG_M_ME_ND_1 = 12;
+constexpr quint8 COT_SPONT = 3;
+constexpr quint8 COT_ACT_CON = 7;
+constexpr quint8 COT_DEACT_CON = 9;
+} // namespace
 #include "dbtypes.h"
 #include "ptmverifier.h"
 

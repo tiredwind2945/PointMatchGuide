@@ -34,7 +34,7 @@ private slots:
     void onReload();
     void onServerStateChanged(Ported61850Server::ServerState state);
     void onServerEvent(const QString &event);
-    void onServerError(const QString &error);
+    void onServerError(const PowerComm::Error &error);
     void onRowDoubleClicked(int row, int column);
     void updateStatus();
     // 过滤与 IED 树

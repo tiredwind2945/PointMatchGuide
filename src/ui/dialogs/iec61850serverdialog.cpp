@@ -2,7 +2,6 @@
 #include "ui_iec61850serverdialog.h"
 
 #include "dbtypes.h"
-#include "p6data.h"
 #include "iec61850simuhelper.h"
 #include "ui/simuuihelper.h"
 
@@ -164,12 +163,14 @@ void Iec61850ServerDialog::onStart()
         return;
     }
     const QString ip = ui->le_ip->text().trimmed();
-    QString err;
     m_server.setScdFile(scd);
-    if (!m_server.startServer(ip.isEmpty() ? QStringLiteral("0.0.0.0") : ip,
-                              ui->sp_port->value(), &err)) {
+    const PowerComm::Status status = m_server.startServer(
+        ip.isEmpty() ? QStringLiteral("0.0.0.0") : ip, ui->sp_port->value());
+    if (!status) {
         QMessageBox::warning(this, "61850服务端",
-                             err.isEmpty() ? QStringLiteral("启动参数校验失败") : err);
+                             status.error().message.isEmpty()
+                                 ? QStringLiteral("启动参数校验失败")
+                                 : status.error().message);
         return;
     }
     appendEvent(QString("正在启动 61850 服务端（%1:%2）...")
@@ -253,10 +254,10 @@ void Iec61850ServerDialog::onServerEvent(const QString &event)
     appendEvent(event);
 }
 
-void Iec61850ServerDialog::onServerError(const QString &error)
+void Iec61850ServerDialog::onServerError(const PowerComm::Error &error)
 {
-    appendEvent("错误：" + error);
-    QMessageBox::warning(this, "61850服务端", error);
+    appendEvent("错误：" + error.message);
+    QMessageBox::warning(this, "61850服务端", error.message);
 }
 
 void Iec61850ServerDialog::onRowDoubleClicked(int row, int column)

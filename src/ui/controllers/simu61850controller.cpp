@@ -29,8 +29,7 @@
 #include <QItemSelectionModel>
 #include <QIntValidator>
 #include <QDoubleValidator>
-
-using namespace PowerComm::Iec61850::Goose;
+#include <QThread>
 
 using PowerComm::Iec61850::Goose::GooseEngine;
 using PowerComm::Iec61850::Goose::GoosePdu;
@@ -203,11 +202,11 @@ void Simu61850Controller::init()
     });
 
     // 服务错误信号
-    connect(server, &Ported61850Server::errorOccurred, this, [this](const QString &err) {
-        appendEvent("错误: " + err);
+    connect(server, &Ported61850Server::errorOccurred, this, [this](const PowerComm::Error &error) {
+        appendEvent("错误: " + error.message);
         // 启动阶段错误（服务未运行）记录下来，由 Stopped 状态统一弹窗
         if (m_server->state() != Ported61850Server::Running)
-            m_lastStartError = err;
+            m_lastStartError = error.message;
     }, Qt::QueuedConnection);
 
     // 事件日志右键菜单（参照 104 通信事件）
@@ -435,10 +434,10 @@ void Simu61850Controller::updateStatsBar()
         .arg(iedCount)
         .arg(clientCount())
         .arg(m_server->reportCount());
-    if (m_goose && m_goose->isRunning()) {
+    if (m_gooseRunning) {
         stats += QString("   GOOSE发:%1 收:%2")
-                     .arg(m_goose->publishedCount())
-                     .arg(m_goose->receivedCount());
+                     .arg(m_goosePublishedCount)
+                     .arg(m_gooseReceivedCount);
     }
     lbl->setText(stats);
 }
@@ -580,7 +579,7 @@ bool Simu61850Controller::hasActiveReceiver() const
     // 变位/赋值产生的 Report 需 MMS 客户端接收；GOOSE 为广播报文，
     // 无 MMS 客户端时仍可发布，故二者任一存在即视为有接收方
     if (!m_server || !m_server->isRunning()) return false;
-    return clientCount() > 0 || (m_goose && m_goose->isRunning());
+    return clientCount() > 0 || m_gooseRunning;
 }
 
 bool Simu61850Controller::isPointOperable(int row) const
@@ -589,7 +588,7 @@ bool Simu61850Controller::isPointOperable(int row) const
         return false;
     // GOOSE 是广播发送，不依赖 MMS association；引擎会忽略不属于
     // GOOSE 数据集的点。MMS-only 模式仍要求所属 IED 已连接。
-    return m_model->pointAt(row).running || (m_goose && m_goose->isRunning());
+    return m_model->pointAt(row).running || m_gooseRunning;
 }
 
 void Simu61850Controller::updateActionButtons()
@@ -755,7 +754,6 @@ void Simu61850Controller::onStart()
         autoResizeTableColumns();
     }
 
-    QString errMsg;
     if (m_model)
         m_server->setIedFilter(m_model->uniqueIEDNames());
     if (m_server) {
@@ -777,12 +775,12 @@ void Simu61850Controller::onStart()
     m_goosePending = cfg.gooseEnabled;
     m_pendingGooseNetcard = netcard;
     m_lastStartError.clear();
-    const bool started = m_server->startServer(ip, port, &errMsg);
-    if (!started) {
+    const PowerComm::Status startStatus = m_server->startServer(ip, port);
+    if (!startStatus) {
         m_goosePending = false;
         QMessageBox::warning(m_window, "61850服务",
             QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
-                .arg(ip).arg(port).arg(errMsg));
+                .arg(ip).arg(port).arg(startStatus.error().message));
     } else {
         // SCD 加载/协议栈初始化在工作线程执行：加载期间弹模态进度条，
         // 阻止用户点击界面上其他按钮，避免在加载中操作点表造成混乱
@@ -1309,8 +1307,10 @@ void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
                         .arg(quality, 2, 16, QLatin1Char('0')).toUpper());
     }
     // GOOSE 发布（仅当该点属于某个 GOOSE 数据集时才会触发变位报文）
-    if (m_goose && m_goose->isRunning()) {
-        m_goose->onPointChanged(ied, ref, value, quality);
+    if (m_gooseRunning && m_goose) {
+        QMetaObject::invokeMethod(m_goose, "onPointChanged", Qt::QueuedConnection,
+                                  Q_ARG(QString, ied), Q_ARG(QString, ref),
+                                  Q_ARG(QVariant, value), Q_ARG(quint8, quality));
     }
 }
 
@@ -1433,7 +1433,7 @@ void Simu61850Controller::onAutoTick()
 void Simu61850Controller::onResetAllYX()
 {
     if (m_model) {
-        const bool gooseRunning = m_goose && m_goose->isRunning();
+        const bool gooseRunning = m_gooseRunning;
         m_model->resetAllYX(!gooseRunning);
         appendEvent(gooseRunning ? "全部遥信复位（GOOSE广播）"
                                  : "全部遥信复位（已连接 IED）");
@@ -1443,7 +1443,7 @@ void Simu61850Controller::onResetAllYX()
 void Simu61850Controller::onResetAllValues()
 {
     if (m_model) {
-        const bool gooseRunning = m_goose && m_goose->isRunning();
+        const bool gooseRunning = m_gooseRunning;
         m_model->resetAllValues(!gooseRunning);
         appendEvent(gooseRunning ? "全部恢复默认值（GOOSE广播）"
                                  : "全部恢复默认值（已连接 IED）");
@@ -1454,7 +1454,7 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
 {
     // 重入保护：GOOSE 正在运行时直接忽略，避免重复创建引擎/重复打开原始套接字
     if (m_goose) {
-        if (m_goose->isRunning()) {
+        if (m_gooseRunning) {
             appendEvent("GOOSE: 已在运行，忽略重复启动");
             return;
         }
@@ -1496,8 +1496,8 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
         return;
     }
 
-    QString buildErr;
-    m_gooseChannels = buildGooseChannels(gcb, comm, &buildErr);
+    const auto buildResult = buildGooseChannels(gcb, comm);
+    m_gooseChannels = buildResult.channels;
     if (m_gooseChannels.isEmpty()) {
         appendEvent("GOOSE: 无可用 GOOSE 控制块，跳过");
         return;
@@ -1508,14 +1508,20 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
                                         ? QStringLiteral("02-00-00-00-00-01")   // 本地管理地址，防全零源 MAC
                                         : srcMac;
 
-    auto *engine = new GooseEngine(this);
-    connect(engine, &GooseEngine::errorOccurred, this, [this](const QString &e) {
-        appendEvent("GOOSE错误: " + e);
+    auto *engine = new GooseEngine;
+    auto *thread = new QThread(this);
+    engine->moveToThread(thread);
+    connect(thread, &QThread::finished, engine, &QObject::deleteLater);
+    connect(engine, &GooseEngine::errorOccurred, this, [this](const PowerComm::Error &error) {
+        appendEvent("GOOSE错误: " + error.message);
     });
     connect(engine, &GooseEngine::published, this, [this](const QString &ref) {
+        ++m_goosePublishedCount;
         appendEvent("GOOSE发布: " + ref);
+        updateStatsBar();
     });
     connect(engine, &GooseEngine::pduReceived, this, [this](const GoosePdu &pdu) {
+        ++m_gooseReceivedCount;
         // 仅当 stNum 变化（数据变位/新会话）时记日志；同 stNum 的周期性重发（心跳）不刷屏
         const quint32 last = m_gooseLastStNum.value(pdu.gocbRef);
         if (pdu.stNum != last) {
@@ -1526,29 +1532,51 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
         }
     });
 
-    QString err;
-    if (!engine->start(netcard, effectiveSrcMac, m_gooseChannels, &err)) {
-        appendEvent("GOOSE: 启动失败 - " + err);
-        engine->deleteLater();
-        return;
-    }
-
     m_goose = engine;
-    if (!buildErr.isEmpty())
-        appendEvent("GOOSE: " + buildErr);
-    appendEvent(QString("GOOSE: 已启动，%1 个控制块，网卡 %2")
-                    .arg(m_gooseChannels.size()).arg(netcard));
-    updateActionButtons();
-    updateStatsBar();
+    m_gooseThread = thread;
+    m_goosePublishedCount = 0;
+    m_gooseReceivedCount = 0;
+    const auto channels = m_gooseChannels;
+    const auto warnings = buildResult.warnings;
+    connect(thread, &QThread::started, engine,
+            [this, engine, netcard, effectiveSrcMac, channels, warnings]() {
+        const PowerComm::Status status = engine->start(netcard, effectiveSrcMac, channels);
+        QMetaObject::invokeMethod(this, [this, engine, status, netcard, channels, warnings]() {
+            // 停止/重启可能先于异步启动结果返回；丢弃已失效引擎的迟到回调。
+            if (m_goose != engine)
+                return;
+            if (!status) {
+                appendEvent("GOOSE: 启动失败 - " + status.error().message);
+                stopGoose();
+                return;
+            }
+            m_gooseRunning = true;
+            for (const PowerComm::Error &warning : warnings)
+                appendEvent("GOOSE: " + warning.message);
+            appendEvent(QString("GOOSE: 已启动，%1 个控制块，网卡 %2")
+                            .arg(channels.size()).arg(netcard));
+            updateActionButtons();
+            updateStatsBar();
+        }, Qt::QueuedConnection);
+    });
+    thread->start();
 }
 
 void Simu61850Controller::stopGoose()
 {
-    if (m_goose) {
-        m_goose->stop();
-        m_goose->deleteLater();
-        m_goose = nullptr;
+    m_gooseRunning = false;
+    if (m_goose && m_gooseThread && m_gooseThread->isRunning()) {
+        GooseEngine *engine = m_goose;
+        QMetaObject::invokeMethod(engine, [engine]() { engine->stop(); },
+                                  Qt::BlockingQueuedConnection);
+        m_gooseThread->quit();
+        m_gooseThread->wait();
     }
+    m_goose = nullptr;
+    delete m_gooseThread;
+    m_gooseThread = nullptr;
+    m_goosePublishedCount = 0;
+    m_gooseReceivedCount = 0;
     m_gooseChannels.clear();
     m_gooseLastStNum.clear();
     updateActionButtons();

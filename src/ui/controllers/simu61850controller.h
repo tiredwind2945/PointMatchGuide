@@ -18,9 +18,8 @@ class Simu61850FilterProxy;
 class QStandardItemModel;
 class QTimer;
 class QEvent;
-namespace PowerComm::Iec61850::Goose {
+class QThread;
 namespace PowerComm::Iec61850::Goose { class GooseEngine; }
-}
 
 // B 网模拟（IEC61850 Server）控制器
 // 职责：管理 61850 服务、点表模型/代理、IED 树及对点工作页 下半部分 UI 联动；
@@ -159,6 +158,10 @@ private:
     double m_autoMax = 300.0;
 
     PowerComm::Iec61850::Goose::GooseEngine *m_goose = nullptr;
+    QThread *m_gooseThread = nullptr;
+    bool m_gooseRunning = false;
+    quint32 m_goosePublishedCount = 0;
+    quint32 m_gooseReceivedCount = 0;
     QVector<PowerComm::Iec61850::Goose::GooseChannel> m_gooseChannels;
     // 各 GOOSE 控制块最近一次接收的 stNum（仅 stNum 变化时记日志，避免心跳刷屏）
     QMap<QString, quint32> m_gooseLastStNum;

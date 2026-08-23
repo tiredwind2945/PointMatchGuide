@@ -519,6 +519,9 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/simu104controller.h
     ui/controllers/simu61850controller.cpp
     ui/controllers/simu61850controller.h
+    ui/dialogs/iec61850serverdialog.cpp
+    ui/dialogs/iec61850serverdialog.h
+    ui/dialogs/iec61850serverdialog.ui
     models/columnfilterproxymodel.cpp
     custom_widgets/filterheaderview.cpp
     models/simu104model.cpp
