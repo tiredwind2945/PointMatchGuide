@@ -79,6 +79,17 @@ find_package(Qt5 REQUIRED COMPONENTS
     # SerialPort    # IEC103 串口模块暂未启用，待需要时取消注释
 )
 
+# 公共通信核心只维护于 PowerCommCore。默认使用同级源码，也可由调用方覆盖路径。
+set(POWERCOMMCORE_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../../powercommcore" CACHE PATH
+    "PowerCommCore 源码根目录")
+if(NOT EXISTS "${POWERCOMMCORE_SOURCE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "未找到 PowerCommCore：${POWERCOMMCORE_SOURCE_DIR}")
+endif()
+set(POWERCOMM_BUILD_IEC103 OFF CACHE BOOL "pointmatchguide 暂不启用 IEC103" FORCE)
+set(POWERCOMM_BUILD_DATA OFF CACHE BOOL "pointmatchguide 暂保留产品数据模块" FORCE)
+set(POWERCOMM_BUILD_TESTS OFF CACHE BOOL "由上层项目管理测试" FORCE)
+add_subdirectory("${POWERCOMMCORE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/powercommcore")
+
 # ====================================================================
 # QXlsx 依赖：
 #   Windows/Linux：统一直接编译 3rdparty/QXlsx 源码
@@ -97,43 +108,6 @@ endif()
 set(QT_VERSION_MAJOR 5)
 add_subdirectory(${QXLSX_SOURCE_DIR} ${CMAKE_BINARY_DIR}/qxlsx)
 
-# ====================================================================
-# IEC 61850 仿真内核
-#   mmslite   —— SISCO MMSLite 协议栈（纯 C，静态库）
-#   mmssrv    —— MMS Server Qt 封装（原 IECmmssrv）
-#   p61850srv —— 61850 服务器核心：P6 模型/报告/遥控（原 IEC61850srv）
-# 业务层通过 src/iec61850 的 Facade 访问，不直接接触本层。
-# ====================================================================
-add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/mmslite   ${CMAKE_BINARY_DIR}/mmslite)
-add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/mmssrv    ${CMAKE_BINARY_DIR}/mmssrv)
-add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/61850/p61850srv ${CMAKE_BINARY_DIR}/p61850srv)
-
-# ====================================================================
-# IEC 60870-5-104 协议栈：lib60870-C 2.4.0（主站侧，静态库）
-#   - 关闭其自带示例/测试，避免与主工程测试目标冲突
-#   - 仅使用 CS104_Connection threadless 模式（TCP/APCI 序号/T1/T2/T3/
-#     TESTFR 心跳均由库处理），业务侧通过 Iec104Worker 封装访问
-#   - 静态库目标名为 lib60870；共享库目标 lib60870-shared 一并生成
-#     （输出到 DEP_ROOT/bin，与既有 DLL 无命名冲突）
-# ====================================================================
-set(BUILD_EXAMPLES OFF CACHE BOOL "lib60870 examples" FORCE)
-set(BUILD_TESTS OFF CACHE BOOL "lib60870 tests" FORCE)
-set(BUILD_HAL ON CACHE BOOL "lib60870 HAL" FORCE)
-set(BUILD_COMMON ON CACHE BOOL "lib60870 common" FORCE)
-add_subdirectory(${PROJECT_SOURCE_DIR}/../3rdparty/lib60870 ${CMAKE_BINARY_DIR}/lib60870)
-
-# lib60870-C 上游会同时构建静态库 lib60870 与共享库 lib60870-shared（DLL）。
-# 共享库的导入库（import library）默认输出到 CMAKE_ARCHIVE_OUTPUT_DIRECTORY
-# （即 DEP_ROOT/lib/release），与静态库 lib60870.lib 同名，导致 Ninja 报错
-# "multiple rules generate D:/dep/lib/release/lib60870.lib"。
-# 主工程仅链接静态库 lib60870，这里把共享库的导入库重定向到独立目录
-# DEP_ROOT/lib/import，消除同名冲突（DLL 仍输出到 DEP_ROOT/bin）。
-if(TARGET lib60870-shared)
-    set_target_properties(lib60870-shared PROPERTIES
-        ARCHIVE_OUTPUT_DIRECTORY "${DEP_ROOT}/lib/import"
-        ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${DEP_ROOT}/lib/import"
-    )
-endif()
 
 # 源代码文件（按目录分层：app=入口/主窗，core=业务服务，ui/controllers=页面控制器，ui/dialogs=对话框）
 set(SRC_FILES
@@ -243,43 +217,8 @@ set(MODEL_FILES
     models/mappingmodel.cpp
     models/mappingfilterproxy.cpp
 )
-set(IEC104_CLIENT_FILES
-    iec104/iec104client.cpp
-    iec104/iec104worker.cpp
-)
-set(IEC61850_FILES
-    iec61850/ported61850server.cpp
-    iec61850/iec61850client.cpp
-    iec61850/privport.cpp
-)
-# ====================================================================
-# IEC103 模块暂未启用，先注释避免编译（需要时取消注释并恢复下面
-# add_executable 中的 ${IEC103_FILES} 与 iec103 头文件目录）
-# ====================================================================
-# set(IEC103_FILES
-#     iec103/iec103ft12.cpp
-#     iec103/iec103asdu.cpp
-#     iec103/iec103point.cpp
-#     iec103/iec103parser.cpp
-#     iec103/iec103serial.cpp
-#     iec103/iec103store.cpp
-#     iec103/iec103simulator.cpp
-# )
-set(GSE_FILES
-    iec61850/gse/goosecodec.cpp
-    iec61850/gse/gooseroot.cpp
-    iec61850/gse/googlesocket.cpp
-    iec61850/gse/goosepublisher.cpp
-    iec61850/gse/googlesubscriber.cpp
-    iec61850/gse/goosebuilder.cpp
-    iec61850/gse/gooseengine.cpp
-)
 set(SIMU104_FILES
     ui/dialogs/simu104senddialog.cpp
-)
-set(IEC104_SERVER_FILES
-    iec104/iec104server.cpp
-    iec104/iec104serverworker.cpp
 )
 set(UI_FILES
     app/mainwindow.ui
@@ -312,12 +251,7 @@ add_executable(pointmatchguide
     ${VALIDATE_FILES}
     ${CUSTOM_WIDGET_FILES}
     ${MODEL_FILES}
-    ${IEC104_CLIENT_FILES}
-    ${IEC104_SERVER_FILES}
-    ${IEC61850_FILES}
-    ${GSE_FILES}
     ${SIMU104_FILES}
-    # ${IEC103_FILES}   # IEC103 模块暂未启用
     ${RESOURCE_FILES}
 )
 
@@ -335,14 +269,6 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/custom_widgets
         ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
         ${PROJECT_SOURCE_DIR}/models
-        ${PROJECT_SOURCE_DIR}/iec104
-        ${PROJECT_SOURCE_DIR}/iec61850
-        # ${PROJECT_SOURCE_DIR}/iec103   # IEC103 模块暂未启用
-        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
-        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
-        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
-        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
-        ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
 )
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
 set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")
@@ -360,48 +286,19 @@ target_link_libraries(pointmatchguide
         Qt5::Concurrent
         Qt5::Sql
         Qt5::Svg
+        PowerComm::IEC104
+        PowerComm::IEC61850
+        PowerComm::PlatformHelpers
         # Qt5::SerialPort   # IEC103 串口模块暂未启用
 )
-# 移植的 61850 内核头文件在 exe 侧也需要 MMS_LITE 宏
-# （mmsdefs.h 等按宏选择 Lite 分支，缺失时引用完整版才有的 mms_defs.h）
-target_compile_definitions(pointmatchguide PRIVATE MMS_LITE DEBUG_SISCO)
 if(WIN32)
     # QXlsx 由 add_subdirectory 提供；网络枚举（GetAdaptersAddresses）
     # 与 UAC 提权（ShellExecuteW）需要系统库
     target_link_libraries(pointmatchguide PRIVATE
-        QXlsx::QXlsx iec61850srv ws2_32 iphlpapi shell32 advapi32)
+        QXlsx::QXlsx ws2_32 iphlpapi shell32 advapi32)
 else()
     # QXlsx 与 Windows 一致，由 3rdparty/QXlsx 源码 add_subdirectory 提供
-    target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx iec61850srv)
-endif()
-# lib60870 静态库（其链接接口自带 ws2_32/iphlpapi/bcrypt 等系统依赖）
-target_link_libraries(pointmatchguide PRIVATE lib60870)
-
-# ====================================================================
-# IEC 61850 移植内核冒烟测试（控制台程序，不依赖 GUI）
-# ====================================================================
-add_executable(pmg_61850_smoke
-    test/iec61850smoketest.cpp
-    test/simu61850modelstub.cpp
-    iec61850/ported61850server.cpp
-    iec61850/iec61850client.cpp
-    iec61850/privport.cpp
-    logging/logcategories.cpp
-    pointmatchguide.qrc
-)
-target_compile_definitions(pmg_61850_smoke PRIVATE MMS_LITE DEBUG_SISCO)
-target_include_directories(pmg_61850_smoke PRIVATE
-    ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/parser
-    ${PROJECT_SOURCE_DIR}/custom_widgets
-    ${PROJECT_SOURCE_DIR}/models
-    ${PROJECT_SOURCE_DIR}/iec104
-    ${PROJECT_SOURCE_DIR}/iec61850
-)
-target_link_libraries(pmg_61850_smoke PRIVATE Qt5::Core Qt5::Network iec61850srv)
-if(WIN32)
-    target_link_libraries(pmg_61850_smoke PRIVATE ws2_32 winmm)
+    target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx)
 endif()
 
 # ====================================================================
@@ -410,25 +307,15 @@ endif()
 # ====================================================================
 add_executable(pmg_104_smoke
     test/iec104smoketest.cpp
-    iec104/iec104client.cpp
-    iec104/iec104worker.cpp
-    iec104/iec104server.cpp
-    iec104/iec104serverworker.cpp
     core/ptmverifier.cpp
-    logging/logcategories.cpp
 )
 target_include_directories(pmg_104_smoke PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/iec104
+    ${POWERCOMMCORE_SOURCE_DIR}/src/iec104
     ${PROJECT_SOURCE_DIR}/core
     ${PROJECT_SOURCE_DIR}/logging
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
 )
-target_link_libraries(pmg_104_smoke PRIVATE Qt5::Core Qt5::Network lib60870)
+target_link_libraries(pmg_104_smoke PRIVATE Qt5::Core Qt5::Network PowerComm::IEC104)
 if(WIN32)
     target_link_libraries(pmg_104_smoke PRIVATE ws2_32)
 endif()
@@ -439,47 +326,14 @@ endif()
 # ====================================================================
 add_executable(pmg_104_gi_test
     test/iec104gitest.cpp
-    iec104/iec104client.cpp
-    iec104/iec104worker.cpp
-    logging/logcategories.cpp
 )
 target_include_directories(pmg_104_gi_test PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/iec104
-    ${PROJECT_SOURCE_DIR}/logging
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
 )
-target_link_libraries(pmg_104_gi_test PRIVATE Qt5::Core Qt5::Network lib60870)
+target_link_libraries(pmg_104_gi_test PRIVATE Qt5::Core Qt5::Network PowerComm::IEC104)
 if(WIN32)
     target_link_libraries(pmg_104_gi_test PRIVATE ws2_32)
 endif()
-
-# ====================================================================
-# IEC 103 冒烟测试（控制台程序，不依赖 GUI）
-# 覆盖 FT1.2 固定/可变帧解析、校验码、粘包/半包/噪声重同步、
-# ASDU 解码（测量/状态/事件/对时/报文/通用分类）、点表匹配、
-# 模拟器轮询应答与保护动作自发事件。
-# 说明：IEC103 模块暂未启用，本冒烟测试目标一并注释。
-# ====================================================================
-# add_executable(pmg_103_smoke
-#     test/iec103smoketest.cpp
-#     iec103/iec103ft12.cpp
-#     iec103/iec103asdu.cpp
-#     iec103/iec103point.cpp
-#     iec103/iec103parser.cpp
-#     iec103/iec103simulator.cpp
-#     logging/logcategories.cpp
-# )
-# target_include_directories(pmg_103_smoke PRIVATE
-#     ${PROJECT_SOURCE_DIR}
-#     ${PROJECT_SOURCE_DIR}/iec103
-#     ${PROJECT_SOURCE_DIR}/core
-# )
-# target_link_libraries(pmg_103_smoke PRIVATE Qt5::Core)
 
 # ====================================================================
 # 单元测试（控制台程序，接入 CTest；各 add_test 由 enable_testing 启用）
@@ -524,22 +378,12 @@ add_test(NAME masterstationpointmatchengine COMMAND pmg_masterstationpointmatche
 # 104 被动初始化完成标志：严格校验 TI/COT/QOI/CA/IOA，不发送总召。
 add_executable(pmg_iec104initializationmarker_test
     test/iec104initializationmarkertest.cpp
-    iec104/iec104client.cpp
-    iec104/iec104worker.cpp
-    logging/logcategories.cpp
 )
 target_include_directories(pmg_iec104initializationmarker_test PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/iec104
-    ${PROJECT_SOURCE_DIR}/logging
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
 )
 target_link_libraries(pmg_iec104initializationmarker_test PRIVATE
-    Qt5::Core Qt5::Network lib60870)
+    Qt5::Core Qt5::Network PowerComm::IEC104)
 if(WIN32)
     target_link_libraries(pmg_iec104initializationmarker_test PRIVATE ws2_32)
 endif()
@@ -675,8 +519,6 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/simu104controller.h
     ui/controllers/simu61850controller.cpp
     ui/controllers/simu61850controller.h
-    iec61850/ported61850server.cpp
-    iec61850/ported61850server.h
     models/columnfilterproxymodel.cpp
     custom_widgets/filterheaderview.cpp
     models/simu104model.cpp
@@ -699,16 +541,10 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}/ui
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/custom_widgets
-    ${PROJECT_SOURCE_DIR}/../3rdparty/61850/inc
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/config
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/api
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/inc/internal
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/hal/inc
-    ${PROJECT_SOURCE_DIR}/../3rdparty/lib60870/src/common/inc
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
-    Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network QXlsx::QXlsx iec61850srv lib60870)
-target_compile_definitions(pmg_pointmatch_layer_compile_test PRIVATE MMS_LITE DEBUG_SISCO)
+    Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network QXlsx::QXlsx
+    PowerComm::IEC104 PowerComm::IEC61850)
 
 # RCD 解析回归：覆盖遥控、遥调、空区段及未知区段。
 add_executable(pmg_rcdparser_test
@@ -733,7 +569,8 @@ target_include_directories(pmg_scdvalidator_test PRIVATE
     ${PROJECT_SOURCE_DIR}/models
     ${PROJECT_SOURCE_DIR}/validate
 )
-target_link_libraries(pmg_scdvalidator_test PRIVATE Qt5::Core Qt5::Xml)
+target_link_libraries(pmg_scdvalidator_test PRIVATE
+    Qt5::Core Qt5::Xml PowerComm::DataModel)
 set_target_properties(pmg_scdvalidator_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME scdvalidator COMMAND pmg_scdvalidator_test)
 
@@ -785,6 +622,7 @@ target_link_libraries(pmg_uibusiness_test PRIVATE
     Qt5::Widgets
     Qt5::Xml
     Qt5::Test
+    PowerComm::DataModel
 )
 add_test(NAME uibusiness COMMAND pmg_uibusiness_test)
 
@@ -794,7 +632,6 @@ add_executable(pmg_iec61850clientdialog_test
     test/iec61850clientdialogtest.cpp
     ui/dialogs/iec61850clientdialog.cpp
     ui/dialogs/iec61850clientdialog.ui
-    iec61850/iec61850client.cpp
     parser/scdparser.cpp
     parser/communicationparser.cpp
 )
@@ -802,26 +639,24 @@ target_include_directories(pmg_iec61850clientdialog_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/ui
     ${PROJECT_SOURCE_DIR}/ui/dialogs
-    ${PROJECT_SOURCE_DIR}/iec61850
     ${PROJECT_SOURCE_DIR}/parser
     ${PROJECT_SOURCE_DIR}/models
 )
 target_link_libraries(pmg_iec61850clientdialog_test PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Xml Qt5::Test)
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Xml Qt5::Test
+    PowerComm::IEC61850Client PowerComm::DataModel)
 add_test(NAME iec61850clientdialog COMMAND pmg_iec61850clientdialog_test)
 
 # IEC 61850 InformationReport 解码单元测试：
 # 以真实服务端抓包帧为基准，覆盖 BRCB 数据集报告/简单报告/异常输入。
 add_executable(pmg_iec61850reportdecoder_test
     test/iec61850reportdecodertest.cpp
-    iec61850/iec61850client.cpp
 )
 target_include_directories(pmg_iec61850reportdecoder_test PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/iec61850
 )
 target_link_libraries(pmg_iec61850reportdecoder_test PRIVATE
-    Qt5::Core Qt5::Network Qt5::Test)
+    Qt5::Core Qt5::Network Qt5::Test PowerComm::IEC61850Client)
 add_test(NAME iec61850reportdecoder COMMAND pmg_iec61850reportdecoder_test)
 
 # IEC 61850 服务端模拟界面纯逻辑测试：点表过滤谓词与自动模拟取值算法
@@ -865,11 +700,6 @@ add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
 
 # 既有冒烟测试接入 CTest
 add_test(NAME iec104_smoke COMMAND pmg_104_smoke)
-# 61850 冒烟测试后续阶段会读取 ST/MX 模型，CTest 必须显式传入最小 SCD；
-# 空参数只会启动空服务，无法完成模型读写与报告验证。
-add_test(NAME iec61850_smoke COMMAND pmg_61850_smoke
-    "${PROJECT_SOURCE_DIR}/../testfile/yj_little.scd" 1102)
-# add_test(NAME iec103_smoke COMMAND pmg_103_smoke)   # IEC103 模块暂未启用
 
 # SCD 版本/谱系解析单元测试（Edition 判定 / 厂商混合标记 / 校验 Warning）
 add_executable(pmg_scdversion_test
@@ -882,7 +712,8 @@ target_include_directories(pmg_scdversion_test PRIVATE
     ${PROJECT_SOURCE_DIR}/parser
     ${PROJECT_SOURCE_DIR}/models
 )
-target_link_libraries(pmg_scdversion_test PRIVATE Qt5::Core Qt5::Xml)
+target_link_libraries(pmg_scdversion_test PRIVATE
+    Qt5::Core Qt5::Xml PowerComm::DataModel)
 add_test(NAME scdversion COMMAND pmg_scdversion_test)
 
 # ModeSlideShow 轮播选择器：布局计算、模式管理、索引切换。
@@ -925,7 +756,6 @@ set_tests_properties(
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")
-set_tests_properties(iec61850_smoke PROPERTIES TIMEOUT 240 LABELS "smoke;protocol")
 set_tests_properties(uibusiness PROPERTIES
     TIMEOUT 30
     LABELS "ui;model"

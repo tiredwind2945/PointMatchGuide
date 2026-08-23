@@ -14,7 +14,7 @@
 #include <QtCore/QStringList>
 #include <QtCore/QMap>
 
-#include "iec104/iec104client.h"
+#include "include/communicationfacades.h"
 
 #include <cmath>
 #include <cstdio>

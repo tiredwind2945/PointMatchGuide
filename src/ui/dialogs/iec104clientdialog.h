@@ -7,7 +7,7 @@
 #include <QDateTime>
 #include <memory>
 
-#include "iec104/iec104client.h"
+#include "include/communicationfacades.h"
 
 class QComboBox;
 

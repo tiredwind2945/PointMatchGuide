@@ -27,9 +27,8 @@
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 
-#include "iec104/iec104client.h"
-#include "iec104/iec104server.h"
-#include "iec104/iec104defs.h"
+#include "include/communicationfacades.h"
+#include "iec104defs.h"
 #include "dbtypes.h"
 #include "ptmverifier.h"
 

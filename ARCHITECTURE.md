@@ -133,8 +133,12 @@ Core 不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObje
 
 ### 4.6 协议层
 
-- `src/iec104`：基于 lib60870-C 的 Client/Server 门面和 Worker。
-- `src/iec61850`：SISCO MMSLite/P61850 的 Qt 门面，以及 GOOSE 组件。
+- `PowerCommCore`（默认位于仓库同级 `../powercommcore`）：统一提供 IEC104、
+  IEC61850 Client/Server 与 GOOSE 公共门面；本仓库不再维护协议实现副本。
+- `src/include/communicationfacades.h`：产品侧迁移兼容别名，只暴露
+  PowerCommCore 的 Qt/领域值类型，不暴露 lib60870、MMSLite 或 P6Data。
+- 应用启动阶段通过 `PowerComm::PlatformHelpers` 的统一入口处理核心提权辅助
+  进程，不感知 PrivPort、GooseRoot、JSON 载荷或内部命令格式。
 - `src/iec103`：源码已保留，但当前未接入主程序构建。
 
 协议层不得依赖 Qt Widgets。协议事件通过 signals/slots 上送，Controller 或 Core 决定如何展示和处理。

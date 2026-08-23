@@ -70,8 +70,8 @@
 - Qt：Widgets、Xml、Network、WebSockets、Concurrent、Sql、Svg
 - SQLite（Qt SQL/QSQLITE）
 - [QXlsx](3rdparty/QXlsx)：Excel 点表读取和报告导出
-- [lib60870-C](3rdparty/lib60870)：IEC 60870-5-104 通信
-- `3rdparty/61850`：基于 SISCO MMSLite 的 IEC 61850 仿真内核
+- [PowerCommCore](../powercommcore)：统一提供 IEC 60870-5-104、IEC 61850
+  Client/Server 与 GOOSE；lib60870-C、MMSLite/P61850 均由该核心封装。
 - Windows、Linux；另有仅在 Android 构建时启用的移动端 IEC 104 App
 
 第三方组件来源、集成方式和许可证说明见 [3rdparty/README.md](3rdparty/README.md)。MMSLite 为商业协议栈，lib60870-C 使用 GPLv3+，产品分发前必须确认授权与合规性。
@@ -173,7 +173,6 @@ pointmatchguide/
 │   ├── validate/            文件与跨文件校验器
 │   ├── iec104/              IEC 104 Client/Server 封装
 │   ├── iec61850/            MMS 门面及 GOOSE 实现
-│   ├── iec103/              IEC 103 预留模块（当前未启用）
 │   ├── models/              Qt Model/Proxy Model
 │   ├── ui/                  页面控制器、对话框和 UI 辅助
 │   ├── logging/             分类日志

@@ -6,7 +6,7 @@
 #include <QStringList>
 #include <memory>
 
-#include "iec61850/iec61850client.h"
+#include "include/communicationfacades.h"
 
 namespace Ui { class Iec61850ClientDialog; }
 

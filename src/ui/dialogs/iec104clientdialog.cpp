@@ -2,7 +2,6 @@
 #include "ui_iec104clientdialog.h"
 
 #include "dbtypes.h"
-#include "iec104/iec104defs.h"
 #include "xlsxparser.h"
 #include "rcdparser.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
@@ -431,7 +430,8 @@ void Iec104ClientDialog::onYkCancel()
         return;
     }
 
-    if (!m_client.sendRemoteCancel(static_cast<quint32>(ioa), C_SC_NA_1)) {
+    if (!m_client.sendRemoteCancel(static_cast<quint32>(ioa),
+            PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::SingleCommand))) {
         QMessageBox::warning(this, "遥控", "命令未发出（命令通道繁忙或未连接）。");
         return;
     }
@@ -557,7 +557,8 @@ void Iec104ClientDialog::onYtCancel()
         return;
     }
 
-    if (!m_client.sendRemoteCancel(static_cast<quint32>(ioa), C_SE_NC_1)) {
+    if (!m_client.sendRemoteCancel(static_cast<quint32>(ioa),
+            PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::ShortFloatSetpoint))) {
         QMessageBox::warning(this, "遥调", "命令未发出（命令通道繁忙或未连接）。");
         return;
     }
@@ -666,9 +667,11 @@ void Iec104ClientDialog::onClientEvent(const QString &event)
 void Iec104ClientDialog::onCommandFinished(quint8 type, quint32 ioa, bool ok,
                                            const QString &desc, bool silent)
 {
-    if (type != C_SC_NA_1 && type != C_SE_NC_1)
+    const quint8 singleCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::SingleCommand);
+    const quint8 setpointCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::ShortFloatSetpoint);
+    if (type != singleCommand && type != setpointCommand)
         return;
-    const bool isYt = (type == C_SE_NC_1);
+    const bool isYt = (type == setpointCommand);
     if (silent) {
         appendEvent(QString("%1命令完成（自动化）IOA=%2：%3")
             .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));

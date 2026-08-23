@@ -8,9 +8,8 @@
 #include "models/simu61850filterproxy.h"
 #include "filterheaderview.h"
 #include "parser/scdparser.h"
-#include "iec61850/gse/gooseengine.h"
-#include "iec61850/gse/goosebuilder.h"
-#include "iec61850/gse/googlesocket.h"
+#include <powercomm/iec61850/gse/gooseengine.h>
+#include <powercomm/iec61850/gse/goosebuilder.h>
 #include "logging/logcategories.h"
 
 #include <QMessageBox>
@@ -30,6 +29,12 @@
 #include <QItemSelectionModel>
 #include <QIntValidator>
 #include <QDoubleValidator>
+
+using namespace PowerComm::Iec61850::Goose;
+
+using PowerComm::Iec61850::Goose::GooseEngine;
+using PowerComm::Iec61850::Goose::GoosePdu;
+using PowerComm::Iec61850::Goose::buildGooseChannels;
 
 #include <QDialog>
 #include <QProgressBar>
@@ -109,7 +114,7 @@ void Simu61850Controller::init()
     connect(server, &Ported61850Server::reportSent,
             this, &Simu61850Controller::onReportSent, Qt::QueuedConnection);
     // MMS 工作线程的写/遥控落地请求：在主线程落地点表后回写 P6 模型（问题①）
-    connect(server, &Ported61850Server::mmsWriteRequested,
+    connect(server, &Ported61850Server::writeRequested,
             this, &Simu61850Controller::onMmsWriteRequested, Qt::QueuedConnection);
     connect(server, &Ported61850Server::eventOccurred,
             this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
@@ -263,7 +268,7 @@ void Simu61850Controller::init()
         for (int i = 0; i < m_model->pointCount(); ++i) {
             const auto &pt = m_model->pointAt(i);
             if (!isPointOperable(i)) continue;
-            m_server->onDataChanged(pt.iedName, pt.reference, pt.currentValue, pt.quality);
+            m_server->updateData(pt.iedName, pt.reference, pt.currentValue, pt.quality);
             ++sent;
         }
         appendEvent(QString("全部发送（%1 点）").arg(sent));
@@ -474,7 +479,7 @@ bool Simu61850Controller::isPointReady(const QString &ref, int pointType) const
     const bool typeCompatible =
         (pointType == PointType::YX && targetType == PointType::YX)
         || (pointType == PointType::YC && targetType == PointType::YC);
-    return typeCompatible && m_server->hasP6Data(ref);
+    return typeCompatible && m_server->hasDataReference(ref);
 }
 
 bool Simu61850Controller::simulateYX(const QString &ref, bool on, quint8 quality,
@@ -1296,7 +1301,7 @@ void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
     // 数据变化 → 发送 Report。不再逐条记日志，避免自动模拟/批量复位刷屏；
     // 手动操作的日志由 onTableDoubleClicked / onTableContextMenu 显式记录
     if (m_server && m_server->isRunning()) {
-        const bool updated = m_server->onDataChanged(ied, ref, value, quality, timestamp);
+        const bool updated = m_server->updateData(ied, ref, value, quality, timestamp);
         if (m_forwardUpdateInProgress)
             m_forwardUpdateSucceeded = updated;
         appendEvent(QString("模型赋值 %1 = %2，Q=0x%3，等待 P6/Report 处理")
@@ -1498,7 +1503,7 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
         return;
     }
 
-    const QString srcMac = gooseInterfaceMac(netcard);
+    const QString srcMac = PowerComm::Iec61850::Goose::interfaceMacAddress(netcard);
     const QString effectiveSrcMac = srcMac.isEmpty()
                                         ? QStringLiteral("02-00-00-00-00-01")   // 本地管理地址，防全零源 MAC
                                         : srcMac;

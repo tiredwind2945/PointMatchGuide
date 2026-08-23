@@ -6,7 +6,7 @@
 #include <QMap>
 #include <memory>
 
-#include "iec61850/ported61850server.h"
+#include "include/communicationfacades.h"
 
 QT_BEGIN_NAMESPACE
 class QTreeWidgetItem;
@@ -60,7 +60,7 @@ private:
         int type = 0;        ///< PointType（由 FC 推导）
         bool yxOn = false;
         double ycValue = 0.0;
-        quint8 quality = 0;  ///< 内部约定 bit5=BAD（Ported61850Server::onDataChanged 约定）
+        quint8 quality = 0;  ///< 内部约定 bit5=BAD（Iec61850Server::updateData 约定）
     };
 
     void appendEvent(const QString &event);

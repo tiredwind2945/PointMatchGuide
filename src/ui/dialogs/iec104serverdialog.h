@@ -6,7 +6,7 @@
 #include <QHash>
 #include <memory>
 
-#include "iec104/iec104server.h"
+#include "include/communicationfacades.h"
 
 namespace Ui { class Iec104ServerDialog; }
 

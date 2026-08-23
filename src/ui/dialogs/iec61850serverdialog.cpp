@@ -274,7 +274,7 @@ void Iec61850ServerDialog::onRowDoubleClicked(int row, int column)
     if (pt.type == PointType::YX) {
         const bool oldOn = pt.yxOn;
         pt.yxOn = !oldOn;
-        m_server.onDataChanged(QString(), ref, pt.yxOn, pt.quality);
+        m_server.updateData(QString(), ref, pt.yxOn, pt.quality);
         appendEvent(QString("遥信变位 %1 %2→%3（已触发报告）")
                         .arg(ref).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分"));
     } else if (pt.type == PointType::YC) {
@@ -285,7 +285,7 @@ void Iec61850ServerDialog::onRowDoubleClicked(int row, int column)
         if (!ok)
             return;
         pt.ycValue = v;
-        m_server.onDataChanged(QString(), ref, pt.ycValue, pt.quality);
+        m_server.updateData(QString(), ref, pt.ycValue, pt.quality);
         appendEvent(QString("遥测修改值 %1 → %2（已触发报告）")
                         .arg(ref).arg(pt.ycValue, 0, 'f', 3));
     } else {
@@ -326,14 +326,13 @@ void Iec61850ServerDialog::onRefresh()
     // 从 P6 模型重读各点当前值（手动改值已实时写入 P6，重读与界面一致），
     // 再重建 IED 树并应用筛选（对齐主窗口"刷新"语义）
     for (auto it = m_points.begin(); it != m_points.end(); ++it) {
-        P6Data *d = m_server.findP6Data(it.key());
-        if (d == nullptr)
+        QVariant value;
+        if (!m_server.readData(it.key(), &value))
             continue;
-        const QVariant v = d->GetValue();
         if (it->type == PointType::YX)
-            it->yxOn = v.toBool();
+            it->yxOn = value.toBool();
         else if (it->type == PointType::YC)
-            it->ycValue = v.toDouble();
+            it->ycValue = value.toDouble();
     }
     refreshTable();
     populateIedTree();
@@ -474,7 +473,7 @@ void Iec61850ServerDialog::onResetAllYx()
             continue;
         pt.yxOn = false;
         pt.quality = 0;
-        m_server.onDataChanged(QString(), pt.ref, false, 0);
+        m_server.updateData(QString(), pt.ref, false, 0);
         ++changed;
     }
     refreshTable();
@@ -505,7 +504,7 @@ void Iec61850ServerDialog::onResetAllValues()
             pt.yxOn = false;
         else
             pt.ycValue = 0.0;
-        m_server.onDataChanged(QString(), pt.ref, defVal, 0);
+        m_server.updateData(QString(), pt.ref, defVal, 0);
         ++changed;
     }
     refreshTable();
@@ -542,7 +541,7 @@ void Iec61850ServerDialog::onSendAll()
         const PointRow &pt = it.value();
         if (pt.type != PointType::YX && pt.type != PointType::YC)
             continue;
-        m_server.onDataChanged(QString(), pt.ref,
+        m_server.updateData(QString(), pt.ref,
                                pt.type == PointType::YX ? QVariant(pt.yxOn)
                                                         : QVariant(pt.ycValue),
                                pt.quality);
@@ -642,7 +641,7 @@ void Iec61850ServerDialog::onAutoTick()
         ++m_autoTick;
 
     pt.ycValue = next;
-    m_server.onDataChanged(QString(), pt.ref, next, pt.quality);
+    m_server.updateData(QString(), pt.ref, next, pt.quality);
     updatePointRow(pt.ref);
 }
 
@@ -679,7 +678,7 @@ void Iec61850ServerDialog::buildPointTable()
 {
     stopAutoSim();      // 点表重建后行号/引用失效，自动模拟不得继续
     m_points.clear();
-    const QMap<QString, QString> descs = m_server.doDescs();
+    const QMap<QString, QString> descs = m_server.dataObjectDescriptions();
     int added = 0;
     for (auto it = descs.constBegin(); it != descs.constEnd(); ++it) {
         const QString ref = it.key();
@@ -688,21 +687,21 @@ void Iec61850ServerDialog::buildPointTable()
         const int type = pointTypeFromFc(fc);
         if (type < PointType::YX || type > PointType::YT)
             continue;
-        P6Data *d = m_server.findP6Data(ref);
-        if (d == nullptr)
+        QVariant value;
+        QString iedName;
+        if (!m_server.readData(ref, &value, &iedName))
             continue;
         PointRow r;
         r.ref = ref;
         r.desc = it.value();
         r.fc = fc;
         r.type = type;
-        r.ied = d->GetIEDName();
+        r.ied = iedName;
         // 初始值取 P6 模型实际值（SCD 加载后的初值），保证显示与服务端一致
-        const QVariant v = d->GetValue();
         if (type == PointType::YX)
-            r.yxOn = v.toBool();
+            r.yxOn = value.toBool();
         else if (type == PointType::YC)
-            r.ycValue = v.toDouble();
+            r.ycValue = value.toDouble();
         m_points.insert(ref, r);
         ++added;
     }

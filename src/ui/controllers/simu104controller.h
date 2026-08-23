@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QDateTime>
 #include <QTimer>
-#include "iec104/iec104client.h"
+#include "include/communicationfacades.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }

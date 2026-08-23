@@ -31,7 +31,6 @@ pointmatchguide/
 │   ├── store/                SQLite 建表、CRUD、映射重建与执行记录
 │   ├── iec104/               IEC 60870-5-104 Client/Server 门面与 Worker
 │   ├── iec61850/             MMS/P61850 门面、特权端口与 GOOSE 组件
-│   ├── iec103/               IEC 103 源码，当前未接入主程序构建
 │   ├── ui/controllers/       页面用例编排、信号连接与异步任务生命周期
 │   ├── ui/dialogs/           独立业务对话框及其 .ui 文件
 │   ├── models/               点表、映射的 Qt Model/Proxy

@@ -2,7 +2,6 @@
 #include "./ui_mainwindow.h"
 #include "mainwindow.h"
 #include "dbmanager.h"
-#include "iec104/iec104defs.h"
 #include "ui/simuuihelper.h"
 #include "simu104senddialog.h"
 #include "logindialog.h"
@@ -503,9 +502,11 @@ void Simu104Controller::sendControl(bool preset, bool yt)
 void Simu104Controller::onCommandFinished(quint8 type, quint32 ioa, bool ok,
                                           const QString &desc, bool silent)
 {
-    if (type != C_SC_NA_1 && type != C_SE_NC_1)
+    const quint8 singleCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::SingleCommand);
+    const quint8 setpointCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::ShortFloatSetpoint);
+    if (type != singleCommand && type != setpointCommand)
         return;
-    const bool isYt = (type == C_SE_NC_1);
+    const bool isYt = (type == setpointCommand);
     if (silent) {
         // 对点引擎（silent）命令完成：仅记录日志。
         // 注意：若此前用户手动撤销抢占了对点引擎命令（sendCancel 已置 m_lastCmdIsCancel），
@@ -619,7 +620,9 @@ void Simu104Controller::sendCancel(bool yt)
         ioa += 0x6000;
     }
 
-    const quint8 type = yt ? C_SE_NC_1 : C_SC_NA_1;
+    const quint8 type = yt
+        ? PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::ShortFloatSetpoint)
+        : PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::SingleCommand);
     const bool sent = m_client->sendRemoteCancel(static_cast<quint32>(ioa), type);
     appendEvent(QString("%1撤销 IOA=%2 %3").arg(kind).arg(ioa).arg(sent ? "已发送" : "未发出"));
     if (!sent) {

@@ -1,4 +1,4 @@
-#include "iec61850/iec61850client.h"
+#include "include/communicationfacades.h"
 
 #include <QtTest>
 #include <QDateTime>

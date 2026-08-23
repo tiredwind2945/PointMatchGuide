@@ -2,8 +2,7 @@
 #include "projectmanagerdialog.h"
 #include "logindialog.h"
 #include "dbmanager.h"
-#include "iec61850/privport.h"
-#include "iec61850/gse/gooseroot.h"
+#include <powercomm/platform/privilegedhelper.h>
 #include "include/networkhelper.h"
 
 #include <QApplication>
@@ -111,6 +110,17 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
 
 int main(int argc, char *argv[])
 {
+    QStringList processArguments;
+    processArguments.reserve(argc);
+    for (int i = 0; i < argc; ++i)
+        processArguments.append(QString::fromLocal8Bit(argv[i]));
+
+    int helperExitCode = 0;
+    if (PowerComm::Platform::handlePrivilegedHelperProcess(processArguments,
+                                                           &helperExitCode)) {
+        return helperExitCode;
+    }
+
     // ---- pkexec 提权处理：网络设置（无窗口，静默执行后退出）----
     if (argc >= 3) {
         QString arg1 = QString::fromLocal8Bit(argv[1]);
@@ -123,14 +133,6 @@ int main(int argc, char *argv[])
             QCoreApplication a(argc, argv);
             bool ok = applyIedIPsFromJson(QString::fromLocal8Bit(argv[2]));
             return ok ? 0 : 1;
-        }
-        if (arg1 == "--bind-61850") {
-            QCoreApplication a(argc, argv);
-            return PrivPort::bindPortAsRoot(QString::fromLocal8Bit(argv[2]));
-        }
-        if (arg1 == "--goose-open") {
-            QCoreApplication a(argc, argv);
-            return GooseRoot::openSocketAsRoot(QString::fromLocal8Bit(argv[2]));
         }
     }
 
