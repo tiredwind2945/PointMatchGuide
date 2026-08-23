@@ -43,11 +43,12 @@ private slots:
     void onRowDoubleClicked(int row, int column);
     void onClientStateChanged(Iec61850Client::State state);
     void onClientEvent(const QString &event);
-    void onNameListReceived(const QString &domain, const QStringList &names, bool complete);
-    void onValueRead(const QString &domain, const QString &item, bool ok,
-                     const QVariant &value, const QString &error);
-    void onWriteFinished(const QString &domain, const QString &item, bool ok,
-                         const QString &error);
+    void onNameListReceived(const QString &domain, const QStringList &names,
+                            const PowerComm::Error &error);
+    void onValueRead(const QString &domain, const QString &item,
+                     const QVariant &value, const PowerComm::Error &error);
+    void onWriteFinished(const QString &domain, const QString &item,
+                         const PowerComm::Error &error);
     void onReportReceived(const QString &dataset,
                           const QVector<Iec61850ReportItem> &items);
     void onDomainChanged(const QString &domain);

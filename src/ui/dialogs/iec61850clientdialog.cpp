@@ -429,8 +429,10 @@ void Iec61850ClientDialog::onClientEvent(const QString &event)
 }
 
 void Iec61850ClientDialog::onNameListReceived(const QString &domain,
-                                              const QStringList &names, bool complete)
+                                              const QStringList &names,
+                                              const PowerComm::Error &error)
 {
+    const bool complete = !error;
     if (domain.isEmpty()) {
         // VMD 域列表
         setOperationPending(false);
@@ -453,15 +455,17 @@ void Iec61850ClientDialog::onNameListReceived(const QString &domain,
         refreshTable();
         appendEvent(QString("域 %1 变量 %2 个").arg(domain).arg(names.size()));
     } else {
-        appendEvent(QString("获取域 %1 的变量失败").arg(domain));
+        appendEvent(QString("获取域 %1 的变量失败：%2").arg(domain, error.message));
     }
 }
 
-void Iec61850ClientDialog::onValueRead(const QString &domain, const QString &item, bool ok,
-                                       const QVariant &value, const QString &error)
+void Iec61850ClientDialog::onValueRead(const QString &domain, const QString &item,
+                                       const QVariant &value,
+                                       const PowerComm::Error &error)
 {
     Q_UNUSED(domain);
     setOperationPending(false);
+    const bool ok = !error;
     if (ok) {
         // 更新行数据与可见单元格（避免整表重建）
         auto it = m_rows.find(item);
@@ -476,18 +480,19 @@ void Iec61850ClientDialog::onValueRead(const QString &domain, const QString &ite
         if (!m_readQueue.isEmpty())
             readNextQueued();
     } else {
-        appendEvent(QString("读取 %1 失败：%2").arg(item, error));
+        appendEvent(QString("读取 %1 失败：%2").arg(item, error.message));
         clearReadQueue();
     }
 }
 
 void Iec61850ClientDialog::onWriteFinished(const QString &domain, const QString &item,
-                                           bool ok, const QString &error)
+                                           const PowerComm::Error &error)
 {
     Q_UNUSED(domain);
     setOperationPending(false);
+    const bool ok = !error;
     appendEvent(ok ? QString("写入 %1 成功").arg(item)
-                   : QString("写入 %1 失败：%2").arg(item, error));
+                   : QString("写入 %1 失败：%2").arg(item, error.message));
 }
 
 void Iec61850ClientDialog::onReportReceived(const QString &dataset,

@@ -26,11 +26,12 @@ private:
                               const QString &domain,
                               const QStringList &names)
     {
+        const PowerComm::Error noError;
         return QMetaObject::invokeMethod(&dialog, "onNameListReceived",
                                          Qt::DirectConnection,
                                          Q_ARG(QString, domain),
                                          Q_ARG(QStringList, names),
-                                         Q_ARG(bool, true));
+                                         Q_ARG(PowerComm::Error, noError));
     }
 };
 
@@ -58,11 +59,14 @@ void Iec61850ClientDialogTest::failedDomainListKeepsExistingDomains()
     QVERIFY(domains);
     domains->addItems({"domainA", "domainB"});
 
+    const PowerComm::Error failure{PowerComm::ErrorDomain::Iec61850,
+                                   PowerComm::ErrorCode::ProtocolError,
+                                   QStringLiteral("模拟失败"), {}};
     QVERIFY(QMetaObject::invokeMethod(&dialog, "onNameListReceived",
                                       Qt::DirectConnection,
                                       Q_ARG(QString, QString()),
                                       Q_ARG(QStringList, QStringList()),
-                                      Q_ARG(bool, false)));
+                                      Q_ARG(PowerComm::Error, failure)));
     QCOMPARE(domains->count(), 2);
     QCOMPARE(domains->itemText(0), QString("domainA"));
 }
