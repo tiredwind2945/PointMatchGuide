@@ -4,8 +4,9 @@
 #include <QString>
 #include <QVector>
 
+#include "models/scdmodel.h"
+
 class QSqlDatabase;
-struct IEDInfo;
 
 /// SCD 解析结果写库工作线程（参照 ExcelImportWorker 模式）
 ///

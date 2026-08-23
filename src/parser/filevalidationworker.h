@@ -6,8 +6,7 @@
 #include <QVector>
 
 #include "validate/validatetypes.h"
-
-struct IEDInfo;
+#include "models/scdmodel.h"
 
 /// 文件校验工作线程（参照 ScdWorker 模式）
 ///

@@ -493,6 +493,10 @@ add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
+    models/scdmodel.h
+    parser/filevalidationworker.h
+    parser/scdworker.h
+    parser/scdwriteworker.h
     store/masterstationpointmatchstore.cpp
     store/masterstationpointmatchstore.h
     core/dbmanager.cpp
@@ -509,6 +513,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     parser/xlsxparser.h
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
+    ui/controllers/importcontroller.h
     ui/controllers/stationremotecheckcontroller.cpp
     ui/controllers/masterstationpointmatchcontroller.cpp
     ui/controllers/masterstationpointmatchcontroller.h

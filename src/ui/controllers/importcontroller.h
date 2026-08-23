@@ -8,6 +8,8 @@
 #include <memory>
 #include <vector>
 
+#include "models/scdmodel.h"
+
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
@@ -16,8 +18,6 @@ class QProgressDialog;
 class QStandardItem;
 class QThread;
 class MainWindow;
-struct IEDInfo;
-struct ScdValidationItem;
 class ExcelImportWorker;
 
 /// 数据导入控制器（数据导入页）

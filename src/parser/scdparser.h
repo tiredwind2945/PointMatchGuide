@@ -5,21 +5,8 @@
 #include <QVector>
 #include <QtXml/QDomDocument>
 
-#include <powercomm/data/model/scdmodel.h>
-
 #include "communicationinfo.h"
-
-// 解析器迁移期间保留产品侧短名称，避免 Core 值对象在业务代码中重复定义。
-using SubstationInfo = PowerComm::Data::SubstationInfo;
-using AccessPointInfo = PowerComm::Data::AccessPointInfo;
-using Point = PowerComm::Data::Point;
-using IEDInfo = PowerComm::Data::IEDInfo;
-using PointDef = PowerComm::Data::PointDef;
-using PointRuntime = PowerComm::Data::PointRuntime;
-using PointRow = PowerComm::Data::PointRow;
-using ScdValidationItem = PowerComm::Data::ScdValidationItem;
-using ScdVersionInfo = PowerComm::Data::ScdVersionInfo;
-using GseControl = PowerComm::Data::GseControl;
+#include "models/scdmodel.h"
 
 /// 产品侧 SCD 解析器；解析结果统一使用 PowerCommCore 公共值对象。
 class ScdParser
