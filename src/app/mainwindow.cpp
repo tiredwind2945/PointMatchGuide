@@ -201,12 +201,8 @@ void MainWindow::initUI()
         ui->stk_main->setCurrentIndex(step - 1);
 
         if (step == 2) {
-            if (m_validationCtrl) {
-                m_validationCtrl->onFileTypeChanged();
-                m_validationCtrl->refreshDataVerifyTable();
-                m_validationCtrl->updateCoherenceStats();
-                m_validationCtrl->updateOverviewUI();
-            }
+            if (m_validationCtrl)
+                m_validationCtrl->refreshValidationPage();
         } else if(step == 4) {
             // 进入数据模拟页时刷新通道 IP 标签
             if (m_simu104Ctrl) m_simu104Ctrl->refreshIpLabels();

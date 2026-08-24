@@ -303,6 +303,10 @@ void ValidationController::refreshDataVerifyTable(){
     const Qt::SortOrder sortOrder = ui->tbw_dataverify->horizontalHeader()->sortIndicatorOrder();
     ui->tbw_dataverify->setSortingEnabled(false);
     ui->tbw_dataverify->setRowCount(0);
+    // 重建会丢弃仅存于内存表格状态列的本轮校验结果，必须同步失效
+    // “已校验”标记；否则 updateOverviewUI 会误用空状态统计出全 0，
+    // 而不是回退到 validation_record 中可持久化的历史结果。
+    m_coherenceValidated = false;
 
     if (!DBManager::instance().isProjectOpen() || m_window->projectId() <= 0) {
         qDebug() << "No project open.";
@@ -911,6 +915,23 @@ void ValidationController::restoreExistingProjectValidation()
         || !m_window->excelFile().isEmpty();
     if (hasValidationFile && ui->tbw_dataverify->rowCount() > 0)
         startAllChecks(false);
+}
+
+void ValidationController::refreshValidationPage()
+{
+    // 文件路径与勾选状态始终刷新（不触碰表格内容）。
+    onFileTypeChanged();
+
+    // 一致性校验结果只存在于内存表格的状态列：若本轮已出结果，
+    // 重建表格会将其清空（通过率变"—"、总览误统计为 0）。
+    // 因此仅在尚无本轮结果时才从数据库重建；映射变更场景由
+    // 映射管理对话框关闭后的重跑校验或重新打开工程覆盖。
+    if (!m_coherenceValidated)
+        refreshDataVerifyTable();
+
+    // 统计标签与总览依赖当前表格状态，统一在此收口刷新。
+    updateCoherenceStats();
+    updateOverviewUI();
 }
 
 void ValidationController::updateOverviewTop()

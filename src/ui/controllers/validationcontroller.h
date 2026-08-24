@@ -53,6 +53,10 @@ public:
     /// 打开已有工程时重建两个校验明细页，不弹出一键校验汇总结果。
     void restoreExistingProjectValidation();
 
+    /// 进入校验步骤时的页面刷新：保留已完成的本轮校验结果，
+    /// 仅在无结果时重建一致性表格，最后统一刷新统计与总览。
+    void refreshValidationPage();
+
 private:
     /// 一键校验（原 slot_dataverify）：文件校验 + 一致性校验 + 统计弹窗
     void runAllChecks();
