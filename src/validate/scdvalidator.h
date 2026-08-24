@@ -1,7 +1,7 @@
 #pragma once
 
 #include "validatetypes.h"
-#include "parser/scdparser.h"
+#include "include/dataparsers.h"
 
 /// SCD 文件合法性校核
 class ScdValidator

@@ -5,7 +5,7 @@
 #include <QDateTime>
 #include <QMap>
 #include <QHash>
-#include "parser/scdparser.h"
+#include "include/dataparsers.h"
 
 /// 61850 模拟点表行数据
 struct Simu61850Point {

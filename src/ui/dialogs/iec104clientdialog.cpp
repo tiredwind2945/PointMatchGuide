@@ -2,8 +2,7 @@
 #include "ui_iec104clientdialog.h"
 
 #include "dbtypes.h"
-#include "xlsxparser.h"
-#include "rcdparser.h"
+#include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 
 #include <QFileDialog>
@@ -222,7 +221,7 @@ void Iec104ClientDialog::onImport()
     QString summary;
     if (ext == "rcd") {
         RcdParser parser;
-        ok = parser.parse(path);
+        ok = parser.parse(path).isSuccess();
         if (ok) {
             ClientPointMap pts;
             const QVector<YXInfo> yxList = parser.yxList();
@@ -269,12 +268,15 @@ void Iec104ClientDialog::onImport()
             importPoints(pts, summary);
         }
     } else if (ext == "xlsx") {
-        QList<XlsxPointEx> yxList, ycList, ykList;
-        ok = XlsxParser::parseAll(path, &yxList, &ycList, &ykList);
+        XlsxPointTable pointTable;
+        ok = XlsxParser::parse(path, &pointTable);
         if (ok) {
+            const auto &yxList = pointTable.yxPoints;
+            const auto &ycList = pointTable.ycPoints;
+            const auto &ykList = pointTable.ykPoints;
             ClientPointMap pts;
             int ykCnt = 0;
-            for (const XlsxPointEx &p : yxList) {
+            for (const XlsxPoint &p : yxList) {
                 ClientPoint pt;
                 pt.type = PointType::YX;
                 pt.ioa = normalize104Ioa(PointType::YX, p.id);
@@ -283,7 +285,7 @@ void Iec104ClientDialog::onImport()
                 if (pt.ioa > 0)
                     pts.insert(pointKey(pt.type, pt.ioa), pt);
             }
-            for (const XlsxPointEx &p : ycList) {
+            for (const XlsxPoint &p : ycList) {
                 ClientPoint pt;
                 pt.type = PointType::YC;
                 pt.ioa = normalize104Ioa(PointType::YC, p.id);
@@ -293,7 +295,7 @@ void Iec104ClientDialog::onImport()
                     pts.insert(pointKey(pt.type, pt.ioa), pt);
             }
             // 遥控点一并导入（供遥控/遥调操作参照）
-            for (const XlsxPointEx &p : ykList) {
+            for (const XlsxPoint &p : ykList) {
                 ClientPoint pt;
                 pt.type = PointType::YK;
                 pt.name = p.signalName;

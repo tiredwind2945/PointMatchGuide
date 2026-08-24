@@ -2,10 +2,8 @@
 
 #include <QFileInfo>
 
-#include "parser/scdparser.h"
-#include "parser/rcdparser.h"
+#include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
-#include "parser/cimeparser.h"
 #include "validate/validatormanager.h"
 
 FileValidationWorker::FileValidationWorker(const QStringList &categories,
@@ -61,13 +59,15 @@ void FileValidationWorker::process()
     if (m_categories.contains("CIME")) {
         emit progressText("CIME 校验中...");
         CIMEParser cimeParser;
-        QString err;
-        if (cimeParser.parseFile(m_cimeFile, &err)) {
+        const PowerComm::Status status = cimeParser.parseFile(m_cimeFile);
+        if (status) {
             vm.validateCime(cimeParser, result);
         } else {
             result.addError(
                 "CIME", "CIME000", "CIME文件解析失败",
-                err.isEmpty() ? "文件格式不正确或内容为空，请检查CIME文件后重试。" : err,
+                status.error().message.isEmpty()
+                    ? "文件格式不正确或内容为空，请检查CIME文件后重试。"
+                    : status.error().message,
                 QFileInfo(m_cimeFile).fileName());
         }
         emit progress(++done, total);

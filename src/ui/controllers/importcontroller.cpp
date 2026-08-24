@@ -7,10 +7,8 @@
 #include "importscddialog.h"
 #include "dbmanager.h"
 #include "projectmanager.h"
-#include "xlsxparser.h"
-#include "rcdparser.h"
+#include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
-#include "cimeparser.h"
 #include "scdworker.h"
 #include "parser/excelimportworker.h"
 #include "parser/rcdimportworker.h"
@@ -146,8 +144,8 @@ void ImportController::init()
             }
 
             CIMEParser cimeParser;
-            QString parseErr;
-            if (cimeParser.parseFile(copiedFile, &parseErr)) {
+            const PowerComm::Status parseStatus = cimeParser.parseFile(copiedFile);
+            if (parseStatus) {
                 // 替换导入：先清空旧记录，避免新文件缺失的点残留
                 DBManager::instance().deleteCimeRecords();
 
@@ -169,7 +167,7 @@ void ImportController::init()
                 qDebug() << "CIME records saved:" << saved << "fileMd5:" << fileMd5;
             } else {
                 parsed = false;
-                qWarning() << "CIME parse failed:" << parseErr;
+                qWarning() << "CIME parse failed:" << parseStatus.error().message;
             }
         }
 

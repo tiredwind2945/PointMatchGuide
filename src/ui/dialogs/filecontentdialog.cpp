@@ -3,7 +3,7 @@
 #include "ui_filecontentdialog.h"
 #include "dbmanager.h"
 #include "dbtypes.h"
-#include "parser/xlsxparser.h"
+#include "parser/excelreportwriter.h"
 #include "ui/simuuihelper.h"
 
 #include <QTableWidget>
@@ -276,7 +276,7 @@ void FileContentDialog::onExport()
         this, "导出文件内容", lastDir + "/文件内容.xlsx", "Excel文件(*.xlsx)");
     if (savePath.isEmpty())
         return;
-    XlsxParser::exportDataTable(savePath, ui->table);
+    ExcelReportWriter::exportDataTable(savePath, ui->table);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(this, "导出", "已导出到：\n" + savePath);
 }

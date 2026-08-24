@@ -7,7 +7,7 @@
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
 #include "filterheaderview.h"
-#include "parser/scdparser.h"
+#include "include/dataparsers.h"
 #include <powercomm/iec61850/gse/gooseengine.h>
 #include <powercomm/iec61850/gse/goosebuilder.h>
 #include "logging/logcategories.h"

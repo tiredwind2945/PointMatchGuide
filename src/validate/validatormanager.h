@@ -1,9 +1,7 @@
 #pragma once
 
 #include "validatetypes.h"
-#include "parser/scdparser.h"
-#include "parser/rcdparser.h"
-#include "parser/cimeparser.h"
+#include "include/dataparsers.h"
 
 /// 校核管理器 - 统一调度所有 Validator
 class ValidatorManager

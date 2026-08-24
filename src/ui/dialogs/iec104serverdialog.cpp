@@ -3,8 +3,7 @@
 
 #include "dbtypes.h"
 #include "dbmanager.h"
-#include "xlsxparser.h"
-#include "rcdparser.h"
+#include "include/dataparsers.h"
 #include "ui/simuuihelper.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 
@@ -128,7 +127,7 @@ void Iec104ServerDialog::onImport()
     QString summary;
     if (ext == "rcd") {
         RcdParser parser;
-        ok = parser.parse(path);
+        ok = parser.parse(path).isSuccess();
         if (ok) {
             // 遥信初始值=分，遥测初始值=0；点号按工程 104 约定归一化（遥测段 0x4000）
             QMap<int, PointRow> pts;
@@ -157,13 +156,16 @@ void Iec104ServerDialog::onImport()
             importPoints(pts, summary);
         }
     } else if (ext == "xlsx") {
-        QList<XlsxPointEx> yxList, ycList, ykList;
-        ok = XlsxParser::parseAll(path, &yxList, &ycList, &ykList);
+        XlsxPointTable pointTable;
+        ok = XlsxParser::parse(path, &pointTable);
         if (ok) {
+            const auto &yxList = pointTable.yxPoints;
+            const auto &ycList = pointTable.ycPoints;
+            const auto &ykList = pointTable.ykPoints;
             // 遥信初始值=分，遥测初始值=0；IOA 按工程约定归一化（与主站模拟一致）
             QMap<int, PointRow> pts;
             int ykCnt = 0;
-for (const XlsxPointEx &p : yxList) {
+            for (const XlsxPoint &p : yxList) {
                 PointRow r;
                 r.type = PointType::YX;
                 r.yxOn = false;
@@ -172,7 +174,7 @@ for (const XlsxPointEx &p : yxList) {
                 if (ioa > 0)
                     pts.insert(ioa, r);
             }
-            for (const XlsxPointEx &p : ycList) {
+            for (const XlsxPoint &p : ycList) {
                 PointRow r;
                 r.type = PointType::YC;
                 r.ycValue = 0.0f;
@@ -183,7 +185,7 @@ for (const XlsxPointEx &p : yxList) {
             }
             // 遥控点一并导入（按位置反馈遥信参与总召/变位联动）：
             // IOA 取表头 104 通道起始位置 + 序号 - 1（与主站模拟一致）
-for (const XlsxPointEx &p : ykList) {
+            for (const XlsxPoint &p : ykList) {
                 PointRow r;
                 r.type = PointType::YK;
                 r.yxOn = false;

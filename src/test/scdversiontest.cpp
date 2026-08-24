@@ -6,7 +6,7 @@
 //   3. Edition 2（2007 命名空间）：edition 判定正确
 //   4. 缺 <Header>：validate() 产生 Warning，解析不崩溃
 //   5. 命名空间缺失：edition 判为「未知」并产生 Warning
-#include "scdparser.h"
+#include "include/dataparsers.h"
 
 #include <QTemporaryDir>
 #include <QFile>

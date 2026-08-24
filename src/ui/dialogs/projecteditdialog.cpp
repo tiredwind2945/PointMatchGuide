@@ -1,5 +1,5 @@
 #include "projecteditdialog.h"
-#include "scdparser.h"
+#include "include/dataparsers.h"
 #include "projectmode.h"
 
 #include <QFileDialog>

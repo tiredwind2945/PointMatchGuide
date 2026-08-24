@@ -2,10 +2,9 @@
 
 #include "ui_filediffdialog.h"
 #include "dbmanager.h"
-#include "parser/scdparser.h"
-#include "parser/rcdparser.h"
+#include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
-#include "parser/xlsxparser.h"
+#include "parser/excelreportwriter.h"
 #include "ui/simuuihelper.h"
 
 #include <QComboBox>
@@ -493,7 +492,7 @@ void FileDiffDialog::onExport()
         this, "导出对比结果", lastDir + "/文件对比结果.xlsx", "Excel文件(*.xlsx)");
     if (savePath.isEmpty())
         return;
-    XlsxParser::exportDataTable(savePath, ui->table);
+    ExcelReportWriter::exportDataTable(savePath, ui->table);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(this, "导出对比结果", "已导出到：\n" + savePath);
 }

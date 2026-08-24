@@ -8,7 +8,7 @@
 #include <QVector>
 #include <QPoint>
 #include "validate/validatetypes.h"
-#include "parser/scdparser.h"
+#include "include/dataparsers.h"
 #include "parser/filevalidationworker.h"
 #include "parser/coherencecheckworker.h"
 

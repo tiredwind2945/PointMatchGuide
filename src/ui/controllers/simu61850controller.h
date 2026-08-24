@@ -5,7 +5,7 @@
 #include <memory>
 #include "include/communicationfacades.h"
 #include <powercomm/iec61850/gse/goosetypes.h>
-#include "parser/scdparser.h"
+#include "include/dataparsers.h"
 #include "models/communicationinfo.h"
 
 QT_BEGIN_NAMESPACE

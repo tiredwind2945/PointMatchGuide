@@ -117,7 +117,8 @@ Core 不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObje
 
 ### 4.4 Parser 与 Validate
 
-- `src/parser`：解析 SCD、RCD、CIME、Excel 主站点表和后台历史事件。
+- `PowerComm::Data`：解析 SCD、RCD、CIME 和主站 Excel 点表，产品侧不保留这些解析器副本。
+- `src/parser`：编排 Core 解析任务，解析后台历史事件，并在 UI 边界导出 Excel 报表。
 - `src/validate`：对解析结果执行单文件规则和跨文件一致性规则。
 
 解析器只负责把外部格式转换为稳定领域结构；校验器负责解释结构是否满足工程规则。两者分离后，可以直接构造领域数据测试校验规则，也可以用最小文件样本测试解析器。
@@ -153,7 +154,7 @@ App/UI → UI Controllers/Models → Core → Store/Parser/Validate
                                   └──→ Protocol Facades
 
 Store → SQLite/Qt Sql
-Parser → Qt Core/Xml、QXlsx
+Parser → PowerComm::Data、Qt Core、QXlsx（仅 Excel 报表导出）
 Protocol Facades → Qt Core/Network、第三方协议栈
 ```
 
@@ -294,8 +295,8 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
 
 ## 12. 第三方边界
 
-- QXlsx：Excel 点表解析和 Excel 报告输出。
-- PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850 和
+- QXlsx：由 PowerCommCore 用于主站点表解析，产品 UI 层用于 Excel 报表输出。
+- PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850、SCD、RCD、CIME 和主站点表解析，以及
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
 - Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
 

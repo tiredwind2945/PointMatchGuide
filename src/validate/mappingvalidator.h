@@ -1,8 +1,7 @@
 #pragma once
 
 #include "validatetypes.h"
-#include "parser/scdparser.h"
-#include "parser/rcdparser.h"
+#include "include/dataparsers.h"
 
 /// SCD 与 RCD 一致性校核（核心）
 class MappingValidator

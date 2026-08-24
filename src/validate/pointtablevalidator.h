@@ -1,7 +1,7 @@
 #pragma once
 
 #include "validatetypes.h"
-#include "parser/xlsxparser.h"
+#include "include/dataparsers.h"
 #include <QString>
 
 /// 主站点表（Excel）合法性校核
@@ -25,8 +25,8 @@ private:
     void checkControlEmptySignal(ValidateResult &result);
 
     const QString &m_filePath;
-    QList<XlsxPointEx> m_yxCache;  // 遥信缓存
-    QList<XlsxPointEx> m_ycCache;  // 遥测缓存
-    QList<XlsxPointEx> m_ykCache;  // 遥控缓存
+    QList<XlsxPoint> m_yxCache;  // 遥信缓存
+    QList<XlsxPoint> m_ycCache;  // 遥测缓存
+    QList<XlsxPoint> m_ykCache;  // 遥控缓存
     bool m_parsed = false;
 };

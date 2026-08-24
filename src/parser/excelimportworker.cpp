@@ -41,11 +41,17 @@ void ExcelImportWorker::process()
 {
     // 1. 解析（工作线程中执行，不阻塞主线程事件循环）
     emit progressText(QStringLiteral("正在解析遥信/遥测/遥控表..."));
-    QList<XlsxPointEx> yxList, ycList, ykList;
-    if (!XlsxParser::parseAll(m_filePath, &yxList, &ycList, &ykList)) {
-        emit finished(false, QStringLiteral("文件无法打开或不是有效的 Excel 文件。"), 0);
+    XlsxPointTable pointTable;
+    QString parseError;
+    if (!XlsxParser::parse(m_filePath, &pointTable, &parseError)) {
+        emit finished(false, parseError.isEmpty()
+            ? QStringLiteral("文件无法打开或不是有效的 Excel 文件。")
+            : parseError, 0);
         return;
     }
+    const auto &yxList = pointTable.yxPoints;
+    const auto &ycList = pointTable.ycPoints;
+    const auto &ykList = pointTable.ykPoints;
     if (yxList.isEmpty() && ycList.isEmpty() && ykList.isEmpty()) {
         emit finished(false,
             QStringLiteral("未从文件中解析到有效的遥信/遥测/遥控数据。\n请检查 Sheet 名称与表头格式。"),

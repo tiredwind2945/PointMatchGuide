@@ -1,4 +1,4 @@
-#include "rcdparser.h"
+#include "include/dataparsers.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -48,7 +48,7 @@ int main(int argc, char *argv[])
     check(writeUtf8(&sample, content), "创建 UTF-8 RCD 测试文件");
 
     RcdParser parser;
-    check(parser.parse(sample.fileName()), "解析含遥控和遥调的 RCD");
+    check(parser.parse(sample.fileName()).isSuccess(), "解析含遥控和遥调的 RCD");
     check(parser.ykList().size() == 1, "解析 1 个遥控点");
     check(parser.ykList().value(0).ykNo == 2
               && parser.ykList().value(0).overtime == 30000
@@ -65,14 +65,14 @@ int main(int argc, char *argv[])
     check(writeUtf8(&invalid, QStringLiteral(
               "<!Entity=RCD>\n<未知区段>\n@ sn value\n# 1 bad\n</未知区段>\n")),
           "创建异常 RCD 测试文件");
-    check(!parser.parse(invalid.fileName()), "未知区段数据不计入有效解析结果");
+    check(!parser.parse(invalid.fileName()).isSuccess(), "未知区段数据不计入有效解析结果");
 
     // 对用户提供的现场文件做回归，遥调区段为空属于文件本身的真实状态。
     if (argc > 1) {
         check(RcdParser::isValidFile(QString::fromLocal8Bit(argv[1])),
               "现场 001.rcd 通过格式预检");
         RcdParser fieldParser;
-        check(fieldParser.parse(QString::fromLocal8Bit(argv[1])), "解析现场 001.rcd");
+        check(fieldParser.parse(QString::fromLocal8Bit(argv[1])).isSuccess(), "解析现场 001.rcd");
         check(fieldParser.ykList().size() == 254, "现场文件解析出 254 个遥控点");
         check(fieldParser.ytList().isEmpty(), "现场文件空遥调区段解析为 0 点");
     }

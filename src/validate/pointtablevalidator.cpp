@@ -9,11 +9,11 @@ PointTableValidator::PointTableValidator(const QString &filePath)
 {
     // 预解析一次并缓存结果
     if (QFile::exists(filePath)) {
-        XlsxParser parser;
-        m_yxCache = parser.parseFlexible(filePath, true);
-        m_ycCache = parser.parseFlexible(filePath, false);
-        m_ykCache = parser.parseFlexibleControl(filePath);
-        m_parsed = true;
+        XlsxPointTable table;
+        m_parsed = XlsxParser::parse(filePath, &table);
+        m_yxCache = table.yxPoints;
+        m_ycCache = table.ycPoints;
+        m_ykCache = table.ykPoints;
         qDebug() << "[PointTableValidator] 解析完成 YX:" << m_yxCache.size()
                  << "YC:" << m_ycCache.size() << "YK:" << m_ykCache.size();
     }

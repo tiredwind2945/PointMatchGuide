@@ -86,28 +86,22 @@ if(NOT EXISTS "${POWERCOMMCORE_SOURCE_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "未找到 PowerCommCore：${POWERCOMMCORE_SOURCE_DIR}")
 endif()
 set(POWERCOMM_BUILD_IEC103 OFF CACHE BOOL "pointmatchguide 暂不启用 IEC103" FORCE)
-set(POWERCOMM_BUILD_DATA OFF CACHE BOOL "pointmatchguide 暂保留产品数据模块" FORCE)
+set(POWERCOMM_BUILD_DATA ON CACHE BOOL "pointmatchguide 使用 PowerCommCore 工程数据模块" FORCE)
+set(POWERCOMM_QXLSX_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../3rdparty/QXlsx" CACHE PATH
+    "PowerCommCore 主站点表解析使用的 QXlsx 源码" FORCE)
+set(POWERCOMM_BUILD_XLSX ON CACHE BOOL "pointmatchguide 使用 PowerCommCore 主站点表解析" FORCE)
 set(POWERCOMM_BUILD_TESTS OFF CACHE BOOL "由上层项目管理测试" FORCE)
 add_subdirectory("${POWERCOMMCORE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/powercommcore")
 
-# ====================================================================
-# QXlsx 依赖：
-#   Windows/Linux：统一直接编译 3rdparty/QXlsx 源码
-#   （不再区分平台使用预编译库，保证开发环境与部署机一致）
-# ====================================================================
-set(QXLSX_SOURCE_DIR "" CACHE PATH "QXlsx 源码根目录")
-if(NOT QXLSX_SOURCE_DIR)
-    set(QXLSX_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../3rdparty/QXlsx")
+# PowerCommCore 的 lib60870 同时创建静态库 lib60870 和共享库 lib60870-shared。
+# MSVC 共享库的导入库默认也叫 lib60870.lib，会与静态库在 install/lib/release 冲突。
+# 当前产品只链接静态库，因此将共享库导入库单独放到 install/lib/import；DLL 仍输出到 install/bin。
+if(TARGET lib60870-shared)
+    set_target_properties(lib60870-shared PROPERTIES
+        ARCHIVE_OUTPUT_DIRECTORY "${DEP_ROOT}/lib/import"
+        ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${DEP_ROOT}/lib/import"
+    )
 endif()
-if(NOT EXISTS "${QXLSX_SOURCE_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR
-        "未找到 QXlsx 源码（${QXLSX_SOURCE_DIR}）。\n"
-        "请通过 -DQXLSX_SOURCE_DIR=... 指定 QXlsx 源码根目录。")
-endif()
-# 本机同时装有 Qt6，必须固定 QXlsx 使用 Qt5，避免 ABI 不匹配
-set(QT_VERSION_MAJOR 5)
-add_subdirectory(${QXLSX_SOURCE_DIR} ${CMAKE_BINARY_DIR}/qxlsx)
-
 
 # 源代码文件（按目录分层：app=入口/主窗，core=业务服务，ui/controllers=页面控制器，ui/dialogs=对话框）
 set(SRC_FILES
@@ -174,12 +168,8 @@ set(PARSER_FILES
     parser/filevalidationworker.cpp
     parser/coherencecheckworker.h
     parser/coherencecheckworker.cpp
-    parser/scdparser.cpp
-    parser/communicationparser.cpp
-    parser/cimeparser.cpp
     parser/historyeventparser.cpp
-    parser/rcdparser.cpp
-    parser/xlsxparser.cpp
+    parser/excelreportwriter.cpp
 )
 set(STORE_FILES
     store/channelconfigstore.cpp
@@ -288,6 +278,7 @@ target_link_libraries(pointmatchguide
         Qt5::Svg
         PowerComm::IEC104
         PowerComm::IEC61850
+        PowerComm::Data
         PowerComm::PlatformHelpers
         # Qt5::SerialPort   # IEC103 串口模块暂未启用
 )
@@ -508,8 +499,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/reportbuilder.h
     core/reportpdfwriter.cpp
     core/reportpdfwriter.h
-    parser/xlsxparser.cpp
-    parser/xlsxparser.h
+    parser/excelreportwriter.cpp
+    parser/excelreportwriter.h
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
     ui/controllers/importcontroller.h
@@ -551,17 +542,16 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network QXlsx::QXlsx
-    PowerComm::IEC104 PowerComm::IEC61850)
+    PowerComm::IEC104 PowerComm::IEC61850 PowerComm::Data)
 
 # RCD 解析回归：覆盖遥控、遥调、空区段及未知区段。
 add_executable(pmg_rcdparser_test
     test/rcdparsertest.cpp
-    parser/rcdparser.cpp
 )
 target_include_directories(pmg_rcdparser_test PRIVATE
-    ${PROJECT_SOURCE_DIR}/parser
+    ${PROJECT_SOURCE_DIR}
 )
-target_link_libraries(pmg_rcdparser_test PRIVATE Qt5::Core)
+target_link_libraries(pmg_rcdparser_test PRIVATE Qt5::Core PowerComm::Data)
 set_target_properties(pmg_rcdparser_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME rcdparser COMMAND pmg_rcdparser_test)
 
@@ -608,8 +598,6 @@ add_executable(pmg_uibusiness_test
     ui/dialogs/projectmodedialog.ui
     ui/dialogs/projecteditdialog.cpp
     ui/dialogs/projecteditdialog.ui
-    parser/scdparser.cpp
-    parser/communicationparser.cpp
     custom_widgets/modeslideshow/modecard.cpp
     custom_widgets/modeslideshow/modeslideshow.cpp
     pointmatchguide.qrc
@@ -629,7 +617,7 @@ target_link_libraries(pmg_uibusiness_test PRIVATE
     Qt5::Widgets
     Qt5::Xml
     Qt5::Test
-    PowerComm::DataModel
+    PowerComm::Data
 )
 add_test(NAME uibusiness COMMAND pmg_uibusiness_test)
 
@@ -639,8 +627,6 @@ add_executable(pmg_iec61850clientdialog_test
     test/iec61850clientdialogtest.cpp
     ui/dialogs/iec61850clientdialog.cpp
     ui/dialogs/iec61850clientdialog.ui
-    parser/scdparser.cpp
-    parser/communicationparser.cpp
 )
 target_include_directories(pmg_iec61850clientdialog_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -651,7 +637,7 @@ target_include_directories(pmg_iec61850clientdialog_test PRIVATE
 )
 target_link_libraries(pmg_iec61850clientdialog_test PRIVATE
     Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Xml Qt5::Test
-    PowerComm::IEC61850Client PowerComm::DataModel)
+    PowerComm::IEC61850Client PowerComm::Data)
 add_test(NAME iec61850clientdialog COMMAND pmg_iec61850clientdialog_test)
 
 # IEC 61850 InformationReport 解码单元测试：
@@ -711,8 +697,6 @@ add_test(NAME iec104_smoke COMMAND pmg_104_smoke)
 # SCD 版本/谱系解析单元测试（Edition 判定 / 厂商混合标记 / 校验 Warning）
 add_executable(pmg_scdversion_test
     test/scdversiontest.cpp
-    parser/scdparser.cpp
-    parser/communicationparser.cpp
 )
 target_include_directories(pmg_scdversion_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -720,7 +704,7 @@ target_include_directories(pmg_scdversion_test PRIVATE
     ${PROJECT_SOURCE_DIR}/models
 )
 target_link_libraries(pmg_scdversion_test PRIVATE
-    Qt5::Core Qt5::Xml PowerComm::DataModel)
+    Qt5::Core Qt5::Xml PowerComm::Data)
 add_test(NAME scdversion COMMAND pmg_scdversion_test)
 
 # ModeSlideShow 轮播选择器：布局计算、模式管理、索引切换。

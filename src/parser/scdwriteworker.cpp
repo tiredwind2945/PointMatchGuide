@@ -5,7 +5,7 @@
 #include "store/mappingrebuild.h"
 #include "store/pointtablestore.h"
 #include "dbtypes.h"
-#include "scdparser.h"
+#include "include/dataparsers.h"
 
 #include <QSqlDatabase>
 #include <QSqlError>

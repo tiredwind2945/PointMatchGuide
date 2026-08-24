@@ -3,7 +3,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "backendverifycontroller.h"
-#include "parser/xlsxparser.h"
+#include "parser/excelreportwriter.h"
 #include "reportpdfwriter.h"
 #include "ui/simuuihelper.h"
 #include "projectmode.h"
@@ -425,7 +425,7 @@ void ReportPageController::onExportExcel()
     }
     for (const auto &r : m_data.rows)
         appendRow(&fullTable, r, false);
-    if (!XlsxParser::exportAcceptanceReport(savePath, &fullTable, stats)) {
+    if (!ExcelReportWriter::exportAcceptanceReport(savePath, &fullTable, stats)) {
         QMessageBox::warning(m_window, "导出验收报告",
                              "Excel 导出失败，请检查文件是否被占用或目录是否可写。");
         return;

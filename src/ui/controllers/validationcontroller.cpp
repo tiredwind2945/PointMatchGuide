@@ -5,10 +5,9 @@
 #include "ui_mainwindow.h"
 #include "dbmanager.h"
 #include "mappingmanagerdialog.h"
-#include "xlsxparser.h"
-#include "rcdparser.h"
+#include "parser/excelreportwriter.h"
+#include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
-#include "cimeparser.h"
 #include "powerdictmanager.h"
 #include "powerpointenginepro.h"
 #include "include/constexprstring.h"
@@ -147,7 +146,7 @@ void ValidationController::init()
             }
             fvStats["cats"] = catsMap;
 
-            XlsxParser::exportValidationReport(savePath, ui->tbw_fv_problems, fvStats);
+            ExcelReportWriter::exportValidationReport(savePath, ui->tbw_fv_problems, fvStats);
         }
         QMessageBox::information(m_window, "提示", "校验报告已导出");
         QFileInfo info(savePath);
@@ -216,7 +215,7 @@ void ValidationController::init()
             stats["rcdFile"]   = m_window->rcdFile();
             stats["excelFile"] = m_window->excelFile();
 
-            XlsxParser::exportCoherenceReport(savePath, ui->tbw_dataverify, stats);
+            ExcelReportWriter::exportCoherenceReport(savePath, ui->tbw_dataverify, stats);
             QMessageBox::information(m_window, "提示", "校验结果导出成功！");
             QFileInfo info(savePath);
             QSettings().setValue("LastOpenDir", info.absolutePath());

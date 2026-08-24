@@ -5,7 +5,7 @@
 #include "store/pointtablestore.h"
 #include "store/iedstore.h"
 #include "dbtypes.h"
-#include "rcdparser.h"
+#include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 
 #include <QSqlDatabase>

@@ -1,7 +1,7 @@
 #include "iec61850clientdialog.h"
 #include "ui_iec61850clientdialog.h"
 #include "ui/simuuihelper.h"
-#include "parser/scdparser.h"
+#include "include/dataparsers.h"
 
 #include <QMessageBox>
 #include <QHeaderView>

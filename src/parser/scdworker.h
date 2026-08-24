@@ -4,7 +4,7 @@
 #include <QSet>
 #include <QStandardItem>
 #include <QDebug>
-#include "scdparser.h"
+#include "include/dataparsers.h"
 
 class ScdWorker : public QObject
 {
@@ -38,7 +38,7 @@ public slots:
 
         emit progressText("正在解析 SCD 文件...");
 
-        bool ok = parser.parse(m_filePath);
+        const bool ok = parser.parse(m_filePath).isSuccess();
         qDebug() << "=== ScdWorker::process parse result:" << ok;
         if (!ok) {
             emit finished(false, "SCD解析失败");

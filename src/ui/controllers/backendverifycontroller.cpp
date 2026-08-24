@@ -3,7 +3,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "dbmanager.h"
-#include "parser/xlsxparser.h"
+#include "parser/excelreportwriter.h"
 #include "ui/simuuihelper.h"
 
 #include <QPushButton>
@@ -127,7 +127,7 @@ void BackendVerifyController::onExport()
     const QString savePath = QFileDialog::getSaveFileName(
         m_window, "导出比对结果", lastDir + "/后台比对结果.xlsx", "Excel文件(*.xlsx)");
     if (savePath.isEmpty()) return;
-    XlsxParser::exportDataTable(savePath, ui->tbw_bv_results);
+    ExcelReportWriter::exportDataTable(savePath, ui->tbw_bv_results);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(m_window, "导出比对结果", "比对结果已导出。");
 }

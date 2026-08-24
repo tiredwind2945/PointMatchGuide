@@ -5,7 +5,7 @@
 #include "stationremotecheckengine.h"
 #include "pointmatchconfigdialog.h"
 #include "dbmanager.h"
-#include "parser/xlsxparser.h"
+#include "parser/excelreportwriter.h"
 #include "ui/simuuihelper.h"
 
 #include <QComboBox>
@@ -297,7 +297,7 @@ void StationRemoteCheckController::onExport()
     const QString savePath = QFileDialog::getSaveFileName(
         m_window, "导出对点结果", lastDir + "/对点结果.xlsx", "Excel文件(*.xlsx)");
     if (savePath.isEmpty()) return;
-    XlsxParser::exportDataTable(savePath, ui->tbw_station_check_result);
+    ExcelReportWriter::exportDataTable(savePath, ui->tbw_station_check_result);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(m_window, "导出结果", "对点结果已导出。");
 }

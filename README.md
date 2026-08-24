@@ -9,7 +9,7 @@
 ## 核心能力
 
 - 工程管理：创建、打开和维护独立工程，保存工程模式、导入文件及通道配置。
-- 数据导入：解析 SCD、RCD、CIME 和主站 Excel 点表，并异步写入工程数据库。
+- 数据导入：通过 PowerCommCore 解析 SCD、RCD、CIME 和主站 Excel 点表，并异步写入工程数据库。
 - 点表映射：建立 `主站点 → RCD 点 → SCD 点` 的关联，支持自动重建和人工修正。
 - 静态校验：校验单文件结构、字段约束及跨文件一致性，支持新旧 SCD/RCD 差异比较。
 - IEC 104：提供 Client/Server 仿真、总召、遥信/遥测接收及遥控/遥调命令处理。
@@ -71,7 +71,8 @@
 - SQLite（Qt SQL/QSQLITE）
 - [QXlsx](3rdparty/QXlsx)：Excel 点表读取和报告导出
 - [PowerCommCore](../powercommcore)：统一提供 IEC 60870-5-104、IEC 61850
-  Client/Server 与 GOOSE；lib60870-C、MMSLite/P61850 均由该核心封装和管理。
+  Client/Server、GOOSE，以及 SCD、RCD、CIME、主站 Excel 点表解析；lib60870-C、
+  MMSLite/P61850 均由该核心封装和管理。
 - Windows、Linux；另有仅在 Android 构建时启用的移动端 IEC 104 App
 
 本仓库自带第三方源码的来源、集成方式和许可证说明见
@@ -88,7 +89,7 @@
 - Linux：支持 C++17 的 GCC/Clang 及 Qt 5.15
 - 仓库同级目录中的完整 `powercommcore` 源码（可通过
   `POWERCOMMCORE_SOURCE_DIR` 指定其他位置）
-- 本仓库 `3rdparty/QXlsx` 源码（可通过 `QXLSX_SOURCE_DIR`
+- 本仓库 `3rdparty/QXlsx` 源码（通过 `POWERCOMM_QXLSX_SOURCE_DIR`
   指定其他位置）
 
 ### Windows 预设
@@ -112,7 +113,7 @@ cmake --build .build/release
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
 | `DEP_ROOT` | 仓库根目录下 `install` | 产物输出根目录 |
-| `QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | QXlsx 源码目录 |
+| `POWERCOMM_QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | PowerCommCore 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
 | `EXT_INC_DIR` | 仓库外共享 `inc` 目录 | 可选公共头文件目录 |
 | `Qt5_DIR` / `CMAKE_PREFIX_PATH` | 平台探测值 | Qt 5 CMake 包位置 |
 
@@ -176,7 +177,7 @@ pointmatchguide/
 ├── src/
 │   ├── app/                 程序入口、主窗口及 Android 移动端
 │   ├── core/                工程、映射、对点、验证和报告业务服务
-│   ├── parser/              SCD/RCD/CIME/Excel/后台记录解析
+│   ├── parser/              Core 解析任务编排、后台记录解析和 Excel 报表导出
 │   ├── store/               SQLite 数据访问层
 │   ├── validate/            文件与跨文件校验器
 │   ├── models/              Qt Model/Proxy Model

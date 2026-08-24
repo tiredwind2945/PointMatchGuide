@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QList>
-#include "xlsxparser.h"
+#include "include/dataparsers.h"
 
 class QSqlDatabase;
 class PointTableStore;
