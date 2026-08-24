@@ -4,7 +4,7 @@
 //
 // 覆盖场景：
 //   1. RCD→SCD：按 reference 精确匹配，为 RCD 点生成 AUTO 关联
-//   2. 主站→RCD：按 (point_type, ioa) 匹配——
+//   2. 主站→RCD：按 (point_type, master_point_no) 匹配，协议 IOA 可带段偏移——
 //      已存在 RCD 行时复用该行（挂 master_point_id）；
 //      RCD 无 SCD 关联时新建 AUTO 行；
 //      主站无对应 RCD 点时落 UNMAPPED 占位行
@@ -142,7 +142,7 @@ int main()
         const int m1 = pt.saveMasterPoint(projectId, 1, QStringLiteral("线路遥信1"),
                                           QStringLiteral("描述"), PointType::YX, 1, 1);
         const int m2 = pt.saveMasterPoint(projectId, 1, QStringLiteral("线路遥测1"),
-                                          QStringLiteral("描述"), PointType::YC, 1, 1);
+                                          QStringLiteral("描述"), PointType::YC, 0x4001, 1);
         const int m3 = pt.saveMasterPoint(projectId, 2, QStringLiteral("线路遥信2"),
                                           QStringLiteral("描述"), PointType::YX, 2, 1);
         const int m4 = pt.saveMasterPoint(projectId, 3, QStringLiteral("备用遥测"),
@@ -183,7 +183,8 @@ int main()
         CHECK(rcd == r1 && scd == s1 && status == QStringLiteral("AUTO"),
               "m1 复用 r1 的 RCD→SCD 行（rcd=r1, scd=s1, AUTO）");
 
-        // m2 ↔ r2（YC,1）：r2 无 SCD 关联，需新建 AUTO 行
+        // m2 ↔ r2（YC,1）：即使协议 IOA=0x4001，也按类型内点号 1 关联；
+        // r2 无 SCD 关联，需新建 AUTO 行。
         CHECK(mappingForMaster(q, m2, &rcd, &scd, &status), "查询 m2 映射行");
         CHECK(rcd == r2 && scd == 0 && status == QStringLiteral("AUTO"),
               "m2 新建 AUTO 行（rcd=r2, scd=0）");

@@ -1,4 +1,5 @@
 #include "simu61850controller.h"
+#include "ui/dialogs/iec61850simuhelper.h"
 #include "./ui_mainwindow.h"
 #include "mainwindow.h"
 #include "dbmanager.h"
@@ -664,9 +665,9 @@ void Simu61850Controller::waitForServerReady(const QString &ip, int port)
     QElapsedTimer minTimer;
     minTimer.start();
     QMetaObject::Connection conn;
-    conn = connect(m_server.get(), &Ported61850Server::stateChanged, &dlg,
-                   [&](Ported61850Server::ServerState s) {
-        if (s == Ported61850Server::Running || s == Ported61850Server::Stopped) {
+    const auto finishWait = [&](Ported61850Server::ServerState s) {
+        if (Iec61850Simu::serverStartHasFinished(
+                s, Ported61850Server::Stopped, Ported61850Server::Running)) {
             QObject::disconnect(conn);
             const qint64 remain = 300 - minTimer.elapsed();
             if (remain <= 0)
@@ -674,9 +675,28 @@ void Simu61850Controller::waitForServerReady(const QString &ip, int port)
             else
                 QTimer::singleShot(remain, &dlg, &QDialog::accept);
         }
+    };
+    conn = connect(m_server.get(), &Ported61850Server::stateChanged, &dlg,
+                   finishWait);
+
+    // 防御性轮询：即使将来通信门面再次出现跨线程信号注册遗漏，等待框也能从
+    // 线程安全的 state() 查询发现终态，不会让已启动的服务卡满 120 秒。
+    QTimer statePoll;
+    statePoll.setInterval(100);
+    QObject::connect(&statePoll, &QTimer::timeout, &dlg, [&]() {
+        finishWait(m_server->state());
     });
-    dlg.exec();
+    statePoll.start();
+
+    // PowerCommCore 对“已经 Running”的重复启动会直接返回成功，不会再次发出
+    // stateChanged；同时启动线程也可能在上面的连接建立前已经完成。连接后主动
+    // 读取一次当前状态，既覆盖重复启动，也消除检查状态与订阅信号之间的竞态。
+    const bool finishedBeforeExec = Iec61850Simu::serverStartHasFinished(
+        m_server->state(), Ported61850Server::Stopped, Ported61850Server::Running);
+    if (!finishedBeforeExec)
+        dlg.exec();
     QObject::disconnect(conn);
+    statePoll.stop();
     anim.stop();
     watchdog.stop();
 

@@ -5,6 +5,7 @@
 //     正弦（幅值范围/序列推进）三类模式的正常、边界输入；
 //   - pointMatchesFilter：空过滤全通过、IED/类型/FC 单项与组合过滤、
 //     关键字匹配引用或描述（不区分大小写）、"全部" 语义。
+//   - serverStartHasFinished：启动中继续等待，已运行/失败停止立即结束等待。
 
 #include "iec61850simuhelper.h"
 
@@ -38,6 +39,9 @@ private slots:
     void fcFilterCaseInsensitive();
     void keywordMatchesRefOrDesc();
     void combinedFiltersAreAnd();
+
+    // ---- serverStartHasFinished ----
+    void serverStartTerminalStates();
 };
 
 // ---------------------------------------------------------------------------
@@ -226,6 +230,18 @@ void Iec61850SimuHelperTest::combinedFiltersAreAnd()
         QStringLiteral("IED1"), 1, QStringLiteral("MX"), QStringLiteral("有功"),
         QStringLiteral("IED1"), 2, QStringLiteral("MX"),
         QStringLiteral("LD1/MMXU1$MX$TotW"), QStringLiteral("总有功")));
+}
+
+void Iec61850SimuHelperTest::serverStartTerminalStates()
+{
+    // 使用与 PowerCommCore 相同的三态顺序，验证迁移后的重复启动与失败路径。
+    enum class State { Stopped, Starting, Running };
+    QVERIFY(Iec61850Simu::serverStartHasFinished(
+        State::Stopped, State::Stopped, State::Running));
+    QVERIFY(!Iec61850Simu::serverStartHasFinished(
+        State::Starting, State::Stopped, State::Running));
+    QVERIFY(Iec61850Simu::serverStartHasFinished(
+        State::Running, State::Stopped, State::Running));
 }
 
 QTEST_MAIN(Iec61850SimuHelperTest)

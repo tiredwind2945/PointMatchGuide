@@ -33,6 +33,14 @@ bool pointMatchesFilter(const QString &filterIed, int filterType,
                         const QString &fc, const QString &ref,
                         const QString &desc);
 
+/// 启动等待框的终态判定。服务已经运行（包括重复启动）或启动失败回到停止态时，
+/// 等待框都应立即结束；仅 Starting 等非终态继续等待。
+template<typename State>
+bool serverStartHasFinished(State state, State stoppedState, State runningState)
+{
+    return state == stoppedState || state == runningState;
+}
+
 // ---------------------------------------------------------------------------
 // inline 实现
 // ---------------------------------------------------------------------------

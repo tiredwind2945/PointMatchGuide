@@ -404,7 +404,9 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
 {
     // 建立 RCD point_no → id 索引
     // RCD 的 point_no 按类型（遥信/遥测）分别编号（如遥信 1..1071、遥测 1..187），
-    // 主站点 ioa 同样按类型编号。必须按 (point_type, point_no) 匹配，
+    // 主站点 master_point_no 同样按类型编号；ioa 是协议地址，遥测通常从
+    // 0x4001 起，不能拿它和 RCD 的类型内点号比较。必须按
+    // (point_type, master_point_no) 匹配，
     // 否则遥信/遥测同号点会互相串位；遥控/遥调（类型 3/4）在 RCD 中没有
     // 对应环节，不参与本函数匹配，由 buildControlMappings 处理。
     QMap<QPair<int, int>, int> rcdKeyMap;   // (point_type, point_no) -> rcd_point.id
@@ -432,7 +434,7 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
         if (mp.pointType != PointType::YX && mp.pointType != PointType::YC)
             continue;
 
-        int rcdId = rcdKeyMap.value({mp.pointType, mp.ioa}, 0);
+        const int rcdId = rcdKeyMap.value({mp.pointType, mp.masterPointNo}, 0);
         if (rcdId == 0) {
             // 该主站点在 RCD 中没有同类型同号点（如遥测 188..192 备用位），
             // 落一条 UNMAPPED 记录，保证主站点在映射表中可见、可人工关联。

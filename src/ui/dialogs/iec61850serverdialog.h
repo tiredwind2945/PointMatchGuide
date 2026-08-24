@@ -35,6 +35,8 @@ private slots:
     void onServerStateChanged(Ported61850Server::ServerState state);
     void onServerEvent(const QString &event);
     void onServerError(const PowerComm::Error &error);
+    /// 主站 MMS Write/遥控落地后同步独立模拟页显示值。
+    void onMmsWriteRequested(const QString &reference, const QVariant &value);
     void onRowDoubleClicked(int row, int column);
     void updateStatus();
     // 过滤与 IED 树

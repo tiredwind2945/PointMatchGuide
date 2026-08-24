@@ -109,6 +109,9 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
             Qt::QueuedConnection);
     connect(&m_server, &Ported61850Server::errorOccurred,
             this, &Iec61850ServerDialog::onServerError);
+    connect(&m_server, &Ported61850Server::writeRequested,
+            this, &Iec61850ServerDialog::onMmsWriteRequested,
+            Qt::QueuedConnection);
     // 客户端关联跟踪：同一 IP 可能建立多个 association，必须累计
     connect(&m_server, &Ported61850Server::clientConnected, this,
             [this](const QString &ip, const QString &ied) {
@@ -260,6 +263,36 @@ void Iec61850ServerDialog::onServerError(const PowerComm::Error &error)
     QMessageBox::warning(this, "61850服务端", error.message);
 }
 
+void Iec61850ServerDialog::onMmsWriteRequested(const QString &reference,
+                                                const QVariant &value)
+{
+    auto it = m_points.find(reference);
+    if (it == m_points.end()) {
+        // 控制回调通常给出叶子引用，点表按 DO/结构引用建行；选择其最长
+        // DO 前缀，避免同一 LN 下多个数据对象互相误匹配。
+        auto best = m_points.end();
+        for (auto candidate = m_points.begin(); candidate != m_points.end(); ++candidate) {
+            const QString prefix = candidate.key() + QLatin1Char('$');
+            if (reference.startsWith(prefix)
+                    && (best == m_points.end()
+                        || candidate.key().size() > best.key().size()))
+                best = candidate;
+        }
+        it = best;
+    }
+    if (it == m_points.end()) {
+        appendEvent(QString("MMS Write 未匹配点表：%1").arg(reference));
+        return;
+    }
+
+    if (it->type == PointType::YX || it->type == PointType::YK)
+        it->yxOn = value.toBool();
+    else if (it->type == PointType::YC || it->type == PointType::YT)
+        it->ycValue = value.toDouble();
+    updatePointRow(it.key());
+    appendEvent(QString("MMS Write %1 = %2").arg(it.key(), value.toString()));
+}
+
 void Iec61850ServerDialog::onRowDoubleClicked(int row, int column)
 {
     Q_UNUSED(column);
@@ -330,9 +363,9 @@ void Iec61850ServerDialog::onRefresh()
         QVariant value;
         if (!m_server.readData(it.key(), &value))
             continue;
-        if (it->type == PointType::YX)
+        if (it->type == PointType::YX || it->type == PointType::YK)
             it->yxOn = value.toBool();
-        else if (it->type == PointType::YC)
+        else if (it->type == PointType::YC || it->type == PointType::YT)
             it->ycValue = value.toDouble();
     }
     refreshTable();
@@ -699,9 +732,9 @@ void Iec61850ServerDialog::buildPointTable()
         r.type = type;
         r.ied = iedName;
         // 初始值取 P6 模型实际值（SCD 加载后的初值），保证显示与服务端一致
-        if (type == PointType::YX)
+        if (type == PointType::YX || type == PointType::YK)
             r.yxOn = value.toBool();
-        else if (type == PointType::YC)
+        else if (type == PointType::YC || type == PointType::YT)
             r.ycValue = value.toDouble();
         m_points.insert(ref, r);
         ++added;
@@ -747,7 +780,7 @@ void Iec61850ServerDialog::updatePointRow(const QString &ref)
 
 QString Iec61850ServerDialog::valueText(const PointRow &pt) const
 {
-    return pt.type == PointType::YX
+    return pt.type == PointType::YX || pt.type == PointType::YK
         ? (pt.yxOn ? QStringLiteral("合") : QStringLiteral("分"))
         : QString::number(pt.ycValue, 'f', 3);
 }
