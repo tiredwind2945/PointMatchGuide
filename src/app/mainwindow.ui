@@ -4920,13 +4920,6 @@ QTableWidget { border: none;  background: transparent; }</string>
                </property>
               </widget>
              </item>
-             <item>
-              <widget class="QPushButton" name="btn_61850_reload">
-               <property name="text">
-                <string>重新加载SCD</string>
-               </property>
-              </widget>
-             </item>
             </layout>
            </item>
            <item>

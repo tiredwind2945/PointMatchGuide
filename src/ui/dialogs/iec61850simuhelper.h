@@ -2,6 +2,7 @@
 
 #include <QtGlobal>
 #include <QString>
+#include <QStringList>
 #include <QtMath>
 
 /// 61850 服务端模拟界面的纯逻辑辅助（与 UI 解耦，便于单元测试）。
@@ -32,6 +33,11 @@ bool pointMatchesFilter(const QString &filterIed, int filterType,
                         const QString &ied, int pointType,
                         const QString &fc, const QString &ref,
                         const QString &desc);
+
+/// 点是否存在真实接收路径：所属 IED 有 MMS association，或 GOOSE 正在运行且
+/// Reference 确实属于某个 GOOSE DataSet。空 Reference 不允许仅靠 GOOSE 放行。
+bool pointHasReceiver(bool mmsIedConnected, bool gooseRunning,
+                      const QStringList &gooseReferences, const QString &reference);
 
 /// 启动等待框的终态判定。服务已经运行（包括重复启动）或启动失败回到停止态时，
 /// 等待框都应立即结束；仅 Starting 等非终态继续等待。
@@ -91,6 +97,14 @@ inline bool pointMatchesFilter(const QString &filterIed, int filterType,
             && !desc.contains(kw, Qt::CaseInsensitive))
         return false;
     return true;
+}
+
+inline bool pointHasReceiver(bool mmsIedConnected, bool gooseRunning,
+                             const QStringList &gooseReferences, const QString &reference)
+{
+    if (mmsIedConnected)
+        return true;
+    return gooseRunning && !reference.isEmpty() && gooseReferences.contains(reference);
 }
 
 } // namespace Iec61850Simu

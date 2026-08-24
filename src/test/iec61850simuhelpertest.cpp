@@ -42,6 +42,7 @@ private slots:
 
     // ---- serverStartHasFinished ----
     void serverStartTerminalStates();
+    void pointReceiverPolicy();
 };
 
 // ---------------------------------------------------------------------------
@@ -242,6 +243,23 @@ void Iec61850SimuHelperTest::serverStartTerminalStates()
         State::Starting, State::Stopped, State::Running));
     QVERIFY(Iec61850Simu::serverStartHasFinished(
         State::Running, State::Stopped, State::Running));
+}
+
+void Iec61850SimuHelperTest::pointReceiverPolicy()
+{
+    const QString target = QStringLiteral("IED1LD0/LLN0$ST$Pos$stVal");
+    const QStringList gooseRefs{target};
+
+    // 正常：MMS association 在线时不依赖 GOOSE DataSet。
+    QVERIFY(Iec61850Simu::pointHasReceiver(true, false, {}, target));
+    // 正常：无 MMS 时，仅 DataSet 内的点可由 GOOSE 接收。
+    QVERIFY(Iec61850Simu::pointHasReceiver(false, true, gooseRefs, target));
+    // 边界：GOOSE 在运行，但非 DataSet 点和空引用都不能操作。
+    QVERIFY(!Iec61850Simu::pointHasReceiver(
+        false, true, gooseRefs, QStringLiteral("IED1LD0/MMXU1$MX$A$mag$f")));
+    QVERIFY(!Iec61850Simu::pointHasReceiver(false, true, gooseRefs, QString()));
+    // 异常状态：两条接收路径均不可用时必须拒绝。
+    QVERIFY(!Iec61850Simu::pointHasReceiver(false, false, gooseRefs, target));
 }
 
 QTEST_MAIN(Iec61850SimuHelperTest)

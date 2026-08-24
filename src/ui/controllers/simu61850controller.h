@@ -75,7 +75,6 @@ signals:
 private slots:
     void onStart();
     void onStop();
-    void onReloadSCD();
     void onTableDoubleClicked(const QModelIndex &index);
     void onTableContextMenu(const QPoint &pos);
     void onFilterChanged();
@@ -112,6 +111,8 @@ private:
     bool hasIpConfig() const;
     /// 当前点是否允许模拟：MMS 模式要求所属 IED 在线，GOOSE 运行时允许广播变位。
     bool isPointOperable(int row) const;
+    /// 当前点是否属于已启动的任一 GOOSE DataSet。
+    bool isGoosePoint(const QString &reference) const;
     /// 启动受理后模态等待 SCD 加载完成：加载期间弹不定进度条阻止界面操作；
     /// 失败时统一在此弹错（m_lastStartError）
     void waitForServerReady(const QString &ip, int port);

@@ -4,6 +4,7 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
 #include "ui/simuuihelper.h"
+#include "ui/dialogs/iec61850simuhelper.h"
 #include "./include/networkhelper.h"
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
@@ -195,7 +196,6 @@ void Simu61850Controller::init()
     // ===== 信号连接 =====
     connect(ui->btn_61850_start, &QPushButton::clicked, this, &Simu61850Controller::onStart);
     connect(ui->btn_61850_stop, &QPushButton::clicked, this, &Simu61850Controller::onStop);
-    connect(ui->btn_61850_reload, &QPushButton::clicked, this, &Simu61850Controller::onReloadSCD);
     connect(ui->tbv_61850, &QTableView::doubleClicked, this, &Simu61850Controller::onTableDoubleClicked);
     connect(ui->btn_61850_query, &QPushButton::clicked, this, &Simu61850Controller::onFilterChanged);
     connect(ui->btn_61850_refresh, &QPushButton::clicked, this, [this]() {
@@ -270,6 +270,15 @@ void Simu61850Controller::init()
             const auto &pt = m_model->pointAt(i);
             if (!isPointOperable(i)) continue;
             m_server->updateData(pt.iedName, pt.reference, pt.currentValue, pt.quality);
+            // “全部发送”没有经过 Model::pointChanged，GOOSE DataSet 点必须
+            // 显式投递给引擎，否则仅 GOOSE 模式下按钮看似成功却不会发包。
+            if (m_gooseRunning && m_goose && isGoosePoint(pt.reference)) {
+                QMetaObject::invokeMethod(m_goose, "onPointChanged", Qt::QueuedConnection,
+                                          Q_ARG(QString, pt.iedName),
+                                          Q_ARG(QString, pt.reference),
+                                          Q_ARG(QVariant, pt.currentValue),
+                                          Q_ARG(quint8, pt.quality));
+            }
             ++sent;
         }
         appendEvent(QString("全部发送（%1 点）").arg(sent));
@@ -310,7 +319,7 @@ void Simu61850Controller::reloadFromDB()
     if (projectId <= 0) return;
 
     // 重载点表会重建行索引，自动模拟定位失效；先停止并复位，
-    // 与 onReloadSCD 保持一致，避免残留定时器在新行号上误动作
+    // 避免残留定时器在重建后的新行号上误动作。
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
     m_autoTick = 0;
@@ -588,9 +597,21 @@ bool Simu61850Controller::isPointOperable(int row) const
 {
     if (!m_model || row < 0 || row >= m_model->pointCount())
         return false;
-    // GOOSE 是广播发送，不依赖 MMS association；引擎会忽略不属于
-    // GOOSE 数据集的点。MMS-only 模式仍要求所属 IED 已连接。
-    return m_model->pointAt(row).running || m_gooseRunning;
+    // GOOSE 是广播发送，不依赖 MMS association，但只有 DataSet 中的点
+    // 才有真实发布目标。MMS-only 模式仍要求所属 IED 已连接。
+    const Simu61850Point &point = m_model->pointAt(row);
+    return point.running || (m_gooseRunning && isGoosePoint(point.reference));
+}
+
+bool Simu61850Controller::isGoosePoint(const QString &reference) const
+{
+    if (!m_gooseRunning)
+        return false;
+    for (const auto &channel : m_gooseChannels) {
+        if (Iec61850Simu::pointHasReceiver(false, true, channel.refs, reference))
+            return true;
+    }
+    return false;
 }
 
 void Simu61850Controller::updateActionButtons()
@@ -604,7 +625,6 @@ void Simu61850Controller::updateActionButtons()
     if (ui->btn_61850_start)
         ui->btn_61850_start->setEnabled(!running && !starting && hasIpConfig());
     if (ui->btn_61850_stop)       ui->btn_61850_stop->setEnabled(running || starting);
-    if (ui->btn_61850_reload)     ui->btn_61850_reload->setEnabled(!running && !starting);
     if (ui->btn_61850_send_all)   ui->btn_61850_send_all->setEnabled(hasReceiver);
     if (ui->btn_61850_auto_start) ui->btn_61850_auto_start->setEnabled(hasReceiver);
     // 自动模拟停止按钮仅在自动模拟已启动时可用（onAutoStart/onAutoStop 再调整）
@@ -843,36 +863,6 @@ void Simu61850Controller::startServer()
 void Simu61850Controller::stopServer()
 {
     onStop();
-}
-
-void Simu61850Controller::onReloadSCD()
-{
-    // 未打开工程时提示，避免按钮点击无任何反馈
-    if (!DBManager::instance().isProjectOpen()) {
-        QMessageBox::information(m_window, "重新加载SCD", "请先打开工程！");
-        return;
-    }
-    // P6/MMS 数据模型不支持安全热加载。运行中只刷新界面会造成 UI 点表
-    // 与协议栈模型不一致，因此要求先停止服务。
-    if (m_server && m_server->state() != Ported61850Server::Stopped) {
-        QMessageBox::information(m_window, "重新加载SCD",
-            "请先停止61850服务，再重新加载SCD。");
-        return;
-    }
-    int projectId = DBManager::instance().currentProjectId();
-    if (m_model) {
-        if (m_autoTimer) m_autoTimer->stop();
-        m_autoRow = -1;
-        m_autoTick = 0;
-        updateActionButtons();
-        // SCD 已重新加载，GOOSE 解析缓存失效
-        m_cachedScdFile.clear();
-        m_model->loadFromDB(projectId);
-        populateIedTree();
-        onFilterChanged();
-        autoResizeTableColumns();
-        appendEvent("SCD 数据已重新加载");
-    }
 }
 
 void Simu61850Controller::applyP6DescsToModel()
@@ -1245,8 +1235,9 @@ void Simu61850Controller::onClientDisconnected(const QString &ip, const QString 
 
 void Simu61850Controller::onReportSent(const QString &ied, const QString &ref)
 {
-    appendEvent(QString("P6 模型已更新并触发 Report：%1 / %2；客户端需已启用 RptEna")
-                    .arg(ied, ref));
+    Q_UNUSED(ied);
+    Q_UNUSED(ref);
+    // 高频 Report 只更新计数，手动操作已有摘要日志，避免自动模拟刷爆 UI。
     updateStatsBar();
 }
 
@@ -1317,15 +1308,12 @@ void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
                                          const QVariant &value, quint8 quality,
                                          const QDateTime &timestamp)
 {
-    // 数据变化 → 发送 Report。不再逐条记日志，避免自动模拟/批量复位刷屏；
-    // 手动操作的日志由 onTableDoubleClicked / onTableContextMenu 显式记录
+    // 数据变化 → 更新 P6/触发 Report。手动操作由调用入口记录摘要；
+    // 自动模拟和批量复位不逐点写 UI 日志，避免高频刷新主线程。
     if (m_server && m_server->isRunning()) {
         const bool updated = m_server->updateData(ied, ref, value, quality, timestamp);
         if (m_forwardUpdateInProgress)
             m_forwardUpdateSucceeded = updated;
-        appendEvent(QString("模型赋值 %1 = %2，Q=0x%3，等待 P6/Report 处理")
-                        .arg(ref, value.toString())
-                        .arg(quality, 2, 16, QLatin1Char('0')).toUpper());
     }
     // GOOSE 发布（仅当该点属于某个 GOOSE 数据集时才会触发变位报文）
     if (m_gooseRunning && m_goose) {
@@ -1382,6 +1370,11 @@ void Simu61850Controller::onAutoStart()
         QMessageBox::information(m_window, "自动模拟", "请选择遥测点！");
         return;
     }
+    if (!isPointOperable(sourceRow)) {
+        QMessageBox::information(m_window, "自动模拟",
+            QString("IED %1 未连接，且该点不属于运行中的 GOOSE DataSet。").arg(pt.iedName));
+        return;
+    }
 
     m_autoRow = sourceRow;
     m_autoTick = 0;
@@ -1424,6 +1417,17 @@ void Simu61850Controller::onAutoTick()
         m_autoRow = -1;
         return;
     }
+    // 目标 IED 可能在其他客户端仍在线时单独断开；必须按目标点复核，
+    // 不能只依赖全局“仍有接收方”。
+    if (!isPointOperable(m_autoRow)) {
+        m_autoTimer->stop();
+        const QString ref = m_model->pointAt(m_autoRow).reference;
+        m_autoRow = -1;
+        m_autoTick = 0;
+        updateActionButtons();
+        appendEvent(QString("目标点接收方已断开，自动模拟已停止: %1").arg(ref));
+        return;
+    }
 
     auto *rbRandom = ui->rb_61850_random;
     auto *rbSine = ui->rb_61850_sine;
@@ -1454,20 +1458,35 @@ void Simu61850Controller::onAutoTick()
 void Simu61850Controller::onResetAllYX()
 {
     if (m_model) {
-        const bool gooseRunning = m_gooseRunning;
-        m_model->resetAllYX(!gooseRunning);
-        appendEvent(gooseRunning ? "全部遥信复位（GOOSE广播）"
-                                 : "全部遥信复位（已连接 IED）");
+        // Model 的 onlyRunning 只能表达 MMS 在线状态；GOOSE 需逐点判断 DataSet，
+        // 因此在控制器按统一操作资格执行，避免修改无真实接收方的点。
+        int resetCount = 0;
+        for (int row = 0; row < m_model->pointCount(); ++row) {
+            const auto &point = m_model->pointAt(row);
+            if (point.pointType == PointType::YX && isPointOperable(row)) {
+                m_model->setYXValue(row, false);
+                ++resetCount;
+            }
+        }
+        appendEvent(QString("全部遥信复位（%1 点）").arg(resetCount));
     }
 }
 
 void Simu61850Controller::onResetAllValues()
 {
     if (m_model) {
-        const bool gooseRunning = m_gooseRunning;
-        m_model->resetAllValues(!gooseRunning);
-        appendEvent(gooseRunning ? "全部恢复默认值（GOOSE广播）"
-                                 : "全部恢复默认值（已连接 IED）");
+        int resetCount = 0;
+        for (int row = 0; row < m_model->pointCount(); ++row) {
+            const auto &point = m_model->pointAt(row);
+            if (!isPointOperable(row))
+                continue;
+            if (point.pointType == PointType::YX || point.pointType == PointType::YK)
+                m_model->setYXValue(row, false);
+            else if (point.pointType == PointType::YC || point.pointType == PointType::YT)
+                m_model->setYCSimValue(row, 0.0);
+            ++resetCount;
+        }
+        appendEvent(QString("全部恢复默认值（%1 点）").arg(resetCount));
     }
 }
 
@@ -1482,6 +1501,10 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
         // 引擎对象仍存活但底层套接字已失效（如网卡变更/raw socket 失败）：
         // 先完整清理旧引擎，防止重建时残留泄漏
         stopGoose();
+        if (m_goose) {
+            appendEvent("GOOSE: 旧引擎仍在清理，暂不重复启动");
+            return;
+        }
     }
     if (!gooseEnabled) {
         appendEvent("GOOSE: 协议配置未启用 GOOSE，跳过");
@@ -1533,13 +1556,28 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
     auto *thread = new QThread(this);
     engine->moveToThread(thread);
     connect(thread, &QThread::finished, engine, &QObject::deleteLater);
+    connect(thread, &QThread::finished, this, [this, engine, thread]() {
+        // 停止超时后线程可能稍后自行退出；届时补做指针和线程对象清理。
+        if (m_goose == engine)
+            m_goose = nullptr;
+        if (m_gooseThread == thread)
+            m_gooseThread = nullptr;
+        thread->deleteLater();
+        updateActionButtons();
+        updateStatsBar();
+    });
     connect(engine, &GooseEngine::errorOccurred, this, [this](const PowerComm::Error &error) {
         appendEvent("GOOSE错误: " + error.message);
+        // 套接字运行期错误后不能继续把页面维持在“可发布”状态。
+        // 排队停止，避免在协议错误回调栈内直接销毁引擎。
+        QTimer::singleShot(0, this, [this]() { stopGoose(); });
     });
     connect(engine, &GooseEngine::published, this, [this](const QString &ref) {
+        Q_UNUSED(ref);
         ++m_goosePublishedCount;
-        appendEvent("GOOSE发布: " + ref);
-        updateStatsBar();
+        // published 包含周期心跳，不能逐帧写事件列表；统计栏按批次刷新。
+        if ((m_goosePublishedCount % 10U) == 0U)
+            updateStatsBar();
     });
     connect(engine, &GooseEngine::pduReceived, this, [this](const GoosePdu &pdu) {
         ++m_gooseReceivedCount;
@@ -1550,6 +1588,9 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
             appendEvent(QString("GOOSE接收: %1 stNum=%2 sqNum=%3 数据集=%4 条目=%5")
                             .arg(pdu.gocbRef).arg(pdu.stNum).arg(pdu.sqNum)
                             .arg(pdu.datSet).arg(pdu.numDatSetEntries));
+            updateStatsBar();
+        } else if ((m_gooseReceivedCount % 10U) == 0U) {
+            updateStatsBar();
         }
     });
 
@@ -1572,10 +1613,27 @@ void Simu61850Controller::startGoose(bool gooseEnabled, const QString &netcard)
                 return;
             }
             m_gooseRunning = true;
+            // Publisher 初始 DataSet 值为空；启动成功后立即用页面当前值完成初始化，
+            // 避免后续心跳长期携带空 QVariant。仅投递实际属于 GOOSE DataSet 的点。
+            int initializedPoints = 0;
+            if (m_model) {
+                for (int row = 0; row < m_model->pointCount(); ++row) {
+                    const auto &point = m_model->pointAt(row);
+                    if (!isGoosePoint(point.reference))
+                        continue;
+                    QMetaObject::invokeMethod(engine, "onPointChanged", Qt::QueuedConnection,
+                                              Q_ARG(QString, point.iedName),
+                                              Q_ARG(QString, point.reference),
+                                              Q_ARG(QVariant, point.currentValue),
+                                              Q_ARG(quint8, point.quality));
+                    ++initializedPoints;
+                }
+            }
             for (const PowerComm::Error &warning : warnings)
                 appendEvent("GOOSE: " + warning.message);
             appendEvent(QString("GOOSE: 已启动，%1 个控制块，网卡 %2")
                             .arg(channels.size()).arg(netcard));
+            appendEvent(QString("GOOSE: 已初始化 %1 个 DataSet 点").arg(initializedPoints));
             updateActionButtons();
             updateStatsBar();
         }, Qt::QueuedConnection);
@@ -1588,13 +1646,23 @@ void Simu61850Controller::stopGoose()
     m_gooseRunning = false;
     if (m_goose && m_gooseThread && m_gooseThread->isRunning()) {
         GooseEngine *engine = m_goose;
-        QMetaObject::invokeMethod(engine, [engine]() { engine->stop(); },
-                                  Qt::BlockingQueuedConnection);
-        m_gooseThread->quit();
-        m_gooseThread->wait();
+        QThread *thread = m_gooseThread;
+        // 停止动作在所属线程执行，完成后退出事件循环；最多等待 5 秒，
+        // 防止原始套接字异常时无限冻结 UI。
+        QMetaObject::invokeMethod(engine, [engine, thread]() {
+            engine->stop();
+            thread->quit();
+        }, Qt::QueuedConnection);
+        if (!thread->wait(5000)) {
+            appendEvent("GOOSE: 停止超时，后台线程仍在清理");
+            updateActionButtons();
+            updateStatsBar();
+            return;
+        }
     }
     m_goose = nullptr;
-    delete m_gooseThread;
+    if (m_gooseThread)
+        m_gooseThread->deleteLater();
     m_gooseThread = nullptr;
     m_goosePublishedCount = 0;
     m_gooseReceivedCount = 0;

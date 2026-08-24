@@ -235,6 +235,9 @@ void Simu61850Model::toggleYX(int row)
     QModelIndex simIdx = index(row, ColSimValue);
     emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
 
+    QModelIndex qualityIdx = index(row, ColQuality);
+    emit dataChanged(qualityIdx, qualityIdx, {Qt::DisplayRole});
+
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
@@ -263,6 +266,9 @@ bool Simu61850Model::setYXValue(int row, bool value, quint8 quality,
     QModelIndex simIdx = index(row, ColSimValue);
     emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
 
+    QModelIndex qualityIdx = index(row, ColQuality);
+    emit dataChanged(qualityIdx, qualityIdx, {Qt::DisplayRole});
+
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
@@ -288,6 +294,9 @@ bool Simu61850Model::setYCSimValue(int row, double value, quint8 quality,
     QModelIndex simIdx = index(row, ColSimValue);
     emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
 
+    QModelIndex qualityIdx = index(row, ColQuality);
+    emit dataChanged(qualityIdx, qualityIdx, {Qt::DisplayRole});
+
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
 
@@ -307,6 +316,9 @@ void Simu61850Model::setCurrentValue(int row, const QVariant &value)
 
     QModelIndex idx = index(row, ColValue);
     emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+    QModelIndex qualityIdx = index(row, ColQuality);
+    emit dataChanged(qualityIdx, qualityIdx, {Qt::DisplayRole});
 
     QModelIndex timeIdx = index(row, ColTime);
     emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
@@ -536,11 +548,18 @@ void Simu61850Model::resetAllYX(bool onlyRunning)
         if (onlyRunning && !m_points[i].running) continue;   // 未连接 IED 的点不动
         if (m_points[i].pointType == PointType::YX && m_points[i].currentValue.toBool()) {
             m_points[i].currentValue = false;
+            m_points[i].simValue = false;
             m_points[i].quality = 0;
             m_points[i].updateTime = QDateTime::currentDateTime();
 
             QModelIndex idx = index(i, ColValue);
             emit dataChanged(idx, idx, {Qt::DisplayRole});
+
+            QModelIndex simIdx = index(i, ColSimValue);
+            emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
+
+            QModelIndex qualityIdx = index(i, ColQuality);
+            emit dataChanged(qualityIdx, qualityIdx, {Qt::DisplayRole});
 
             QModelIndex timeIdx = index(i, ColTime);
             emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
@@ -572,6 +591,9 @@ void Simu61850Model::resetAllValues(bool onlyRunning)
 
         QModelIndex simIdx = index(i, ColSimValue);
         emit dataChanged(simIdx, simIdx, {Qt::DisplayRole});
+
+        QModelIndex qualityIdx = index(i, ColQuality);
+        emit dataChanged(qualityIdx, qualityIdx, {Qt::DisplayRole});
 
         QModelIndex timeIdx = index(i, ColTime);
         emit dataChanged(timeIdx, timeIdx, {Qt::DisplayRole});
