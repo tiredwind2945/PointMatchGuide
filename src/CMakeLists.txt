@@ -396,7 +396,13 @@ add_executable(pmg_masterstationreportbuilder_test
     core/masterstationreportbuilder.cpp
 )
 target_include_directories(pmg_masterstationreportbuilder_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_masterstationreportbuilder_test PRIVATE Qt5::Core Qt5::Sql)
+# reportbuilder.h 通过 dataparsers.h 使用 PowerCommCore 的公共数据类型；
+# 显式链接 Data 目标以继承其跨平台一致的公共头文件搜索路径。
+target_link_libraries(pmg_masterstationreportbuilder_test PRIVATE
+    Qt5::Core
+    Qt5::Sql
+    PowerComm::Data
+)
 set_target_properties(pmg_masterstationreportbuilder_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
 add_test(NAME masterstationreportbuilder COMMAND pmg_masterstationreportbuilder_test)
 
