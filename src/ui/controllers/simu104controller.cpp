@@ -735,7 +735,7 @@ void Simu104Controller::clearManualResult(int sourceRow)
     appendEvent(QString("清除人工确认 IOA=%1").arg(pt.ioa));
 }
 
-// 按 IOA 查找映射并写回测试结果（check_status / 接收值 / 测试时间），供验收报告使用
+// 按 RCD 换算 IOA 查找聚合映射并写回测试结果，供验收报告使用。
 void Simu104Controller::writeManualResultToDb(int ioa, const QString &status,
                                               const QString &recv, int pointType,
                                               int mappingId)
@@ -753,8 +753,7 @@ void Simu104Controller::writeManualResultToDb(int ioa, const QString &status,
 
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
     for (const auto &m : mappings) {
-        // 按 (类型, IOA) 匹配；同一 IOA 在遥控/遥调段与遥信段可能同号，
-        // 只按 IOA 回写会把结果写到错误类型甚至丢结果
+        // 按 (RCD 类型, RCD 换算 IOA) 匹配；跨类型同号必须相互隔离。
         // 无行上下文的遥控/遥调确认按 RCD 换算地址定位，不读取主站 IOA。
         if (normalize104Ioa(m.rcdPointType, m.rcdPointNo) == ioa
                 && m.rcdPointType == pointType && m.id > 0) {

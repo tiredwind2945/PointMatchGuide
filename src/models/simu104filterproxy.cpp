@@ -46,7 +46,7 @@ bool Simu104FilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sour
         if (iedName != m_iedFilter) return false;
     }
 
-    // 文本搜索：同时覆盖 RCD 基准字段与关联的主站字段。
+    // 文本搜索：覆盖 RCD 基准字段、换算 IOA、IED 和实时值。
     if (!m_searchText.isEmpty()) {
         static const int searchCols[] = {
             Simu104Model::ColIOA,

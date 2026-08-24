@@ -122,7 +122,7 @@ void Simu104Model::loadFromDB(int projectId)
     beginResetModel();
     m_points.clear();
 
-    const auto rcdPoints = DBManager::instance().loadAllRcdPoints();
+    const auto rcdPoints = DBManager::instance().loadRcdPoints(projectId);
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
 
     // 映射只补充确认结果和 IED；点位集合与 104 地址均不依赖主站点表。
@@ -132,7 +132,7 @@ void Simu104Model::loadFromDB(int projectId)
             mappingByRcdId.insert(mapping.rcdPointId, mapping);
 
     for (const auto &rcd : rcdPoints) {
-        if (rcd.projectId != projectId || rcd.id <= 0
+        if (rcd.id <= 0
                 || rcd.pointType < PointType::YX || rcd.pointType > PointType::YT)
             continue;
 

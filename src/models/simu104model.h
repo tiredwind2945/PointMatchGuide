@@ -28,7 +28,7 @@ struct Simu104Point {
     QString manualResult;       // 人工确认结果：""（未确认）/ 已完成 / 未完成
 };
 
-/// 104 主站模拟点表 Model：每个 RCD 聚合映射固定生成一行。
+/// 104 主站模拟点表 Model：每个 RCD 点固定生成一行，通信地址由 RCD 点号换算。
 class Simu104Model : public QAbstractTableModel
 {
     Q_OBJECT
