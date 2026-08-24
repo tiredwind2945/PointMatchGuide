@@ -1,4 +1,5 @@
 #include "filterheaderview.h"
+#include "numericsorttablewidgetitem.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -17,6 +18,7 @@ class FilterHeaderViewTest : public QObject
 private slots:
     void clearFiltersEmitsEmptyConditions();
     void sizeHintGrowsWithFont();
+    void numericItemsSortByValueAndTextFallsBack();
 };
 
 void FilterHeaderViewTest::clearFiltersEmitsEmptyConditions()
@@ -65,6 +67,21 @@ void FilterHeaderViewTest::sizeHintGrowsWithFont()
     QCoreApplication::processEvents();
 
     QVERIFY(header->sizeHint().height() > defaultHeight);
+}
+
+void FilterHeaderViewTest::numericItemsSortByValueAndTextFallsBack()
+{
+    // 正常与边界：整数、小数和负数均按实际数值比较。
+    const NumericSortTableWidgetItem two(QStringLiteral("2"));
+    const NumericSortTableWidgetItem ten(QStringLiteral("10"));
+    const NumericSortTableWidgetItem negative(QStringLiteral("-1.5"));
+    QVERIFY(two < ten);
+    QVERIFY(negative < two);
+
+    // 异常/混合输入：任一侧不是纯数值时，保留 QTableWidgetItem 的默认比较。
+    const NumericSortTableWidgetItem textA(QStringLiteral("A2"));
+    const NumericSortTableWidgetItem textB(QStringLiteral("B1"));
+    QVERIFY(textA < textB);
 }
 
 QTEST_MAIN(FilterHeaderViewTest)

@@ -78,3 +78,30 @@ ValidationRecord ValidationStore::loadLastRecord(int projectId)
     }
     return rec;
 }
+
+ValidationRecord ValidationStore::loadLastRecord(int projectId, const QString &checkType)
+{
+    ValidationRecord rec;
+    QSqlQuery query(m_db);
+    query.prepare(
+        "SELECT id, check_type, err_count, warn_count, info_count,"
+        "  total_count, pass_count, fail_count, rate, created_at"
+        " FROM validation_record WHERE project_id = ? AND check_type = ?"
+        " ORDER BY id DESC LIMIT 1"
+    );
+    query.addBindValue(projectId);
+    query.addBindValue(checkType);
+    if (query.exec() && query.next()) {
+        rec.id = query.value(0).toInt();
+        rec.checkType = query.value(1).toString();
+        rec.errCount = query.value(2).toInt();
+        rec.warnCount = query.value(3).toInt();
+        rec.infoCount = query.value(4).toInt();
+        rec.totalCount = query.value(5).toInt();
+        rec.passCount = query.value(6).toInt();
+        rec.failCount = query.value(7).toInt();
+        rec.rate = query.value(8).toDouble();
+        rec.createdAt = query.value(9).toString();
+    }
+    return rec;
+}

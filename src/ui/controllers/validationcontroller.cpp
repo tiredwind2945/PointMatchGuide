@@ -18,6 +18,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "ui/simuuihelper.h"
 #include "ui/asyncutil.h"
 #include "custom_widgets/filterheaderview.h"
+#include "custom_widgets/numericsorttablewidgetitem.h"
 #include "validate/coherencecheckworker.h"
 #include "validate/filevalidationworker.h"
 
@@ -319,7 +320,7 @@ void ValidationController::refreshDataVerifyTable(){
         const int row = ui->tbw_dataverify->rowCount();
         ui->tbw_dataverify->insertRow(row);
         // RCD 点号格同时携带映射 id 与映射状态，供右键“人工确认”使用。
-        auto *noItem = new QTableWidgetItem(
+        auto *noItem = new NumericSortTableWidgetItem(
             m.rcdPointNo > 0 ? QString::number(m.rcdPointNo) : "");
         noItem->setData(Qt::UserRole, m.id);
         noItem->setData(Qt::UserRole + 1, m.mappingStatus);
@@ -340,10 +341,10 @@ void ValidationController::refreshDataVerifyTable(){
         scdRefItem->setToolTip(m.scdReference);
         ui->tbw_dataverify->setItem(row, 4, scdRefItem);
         ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem(m.iedName));
-        ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(
+        ui->tbw_dataverify->setItem(row, 6, new NumericSortTableWidgetItem(
             m.masterPointNo > 0 ? QString::number(m.masterPointNo) : ""));
         ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(m.masterPointName));
-        ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(
+        ui->tbw_dataverify->setItem(row, 8, new NumericSortTableWidgetItem(
             m.masterIoa > 0 ? QString::number(m.masterIoa) : ""));
     }
 
@@ -388,7 +389,13 @@ void ValidationController::applyCoherenceFilter()
     updateCoherenceStats();
 }
 
-void ValidationController::runAllChecks(){
+void ValidationController::runAllChecks()
+{
+    startAllChecks(true);
+}
+
+void ValidationController::startAllChecks(bool showSummary)
+{
     // 一键校验只允许一个批次运行，避免重复点击重置正在执行任务的等待状态。
     if (m_fileValidationRunning || m_coherenceRunning || m_showStatsAfter) {
         QMessageBox::information(m_window, "提示", "校验正在进行，请等待当前任务完成。");
@@ -399,6 +406,8 @@ void ValidationController::runAllChecks(){
     // 异步执行两项校验，全部完成后弹出统计（见 onCheckCompleted）。
     // 先预登记两项，避免任一项提前结束（含校验中途报错返回）时计数提前归零
     m_showStatsAfter = true;
+    m_suppressAllChecksSummary = !showSummary;
+    m_silentValidationBatch = !showSummary;
     m_pendingChecks = 2;
     ui->btn_dataverify->setEnabled(false);
     runFileValidation();
@@ -411,10 +420,14 @@ void ValidationController::onCheckCompleted()
     if (!m_showStatsAfter) return;
     if (--m_pendingChecks > 0) return;
 
-    // 两项校验均已完成 → 刷新总览 + 统计弹窗
+    // 两项校验均已完成 → 一次性刷新明细统计与总览。
+    updateCoherenceStats();
     updateOverviewUI();
-    showAllChecksSummary();
+    if (!m_suppressAllChecksSummary)
+        showAllChecksSummary();
     m_showStatsAfter = false;
+    m_suppressAllChecksSummary = false;
+    m_silentValidationBatch = false;
     m_pendingChecks = 0;
     ui->btn_dataverify->setEnabled(true);
 }
@@ -544,7 +557,10 @@ void ValidationController::updateCoherenceStats()
     ui->lbl_ci_yc->setText(QString("遥测：%1").arg(ycCount));
     ui->lbl_ci_pass->setText(QString("通过：%1").arg(passCount));
     ui->lbl_ci_fail->setText(QString("失败：%1").arg(failCount));
-    ui->lbl_ci_rate->setText(rate > 0 ? QString("通过率：%1%").arg(rate, 0, 'f', 1) : "通过率：—");
+    // 已校验但全部失败时应显示 0.0%，只有完全未校验才显示占位符。
+    ui->lbl_ci_rate->setText(checkedCount > 0
+        ? QString("通过率：%1%").arg(rate, 0, 'f', 1)
+        : QStringLiteral("通过率：—"));
 }
 
 void ValidationController::runCoherenceCheck()
@@ -616,7 +632,10 @@ void ValidationController::runCoherenceCheck()
 
     // 名称匹配在工作线程执行（AsyncUtil 统一管理进度框/线程/自动释放）
     m_coherenceRunning = true;
-    auto h = AsyncUtil::spawnWorker<CoherenceCheckWorker>(m_window, "正在执行一致性校验...", rows);
+    const auto h = m_silentValidationBatch
+        ? AsyncUtil::spawnSilentWorker<CoherenceCheckWorker>(m_window, rows)
+        : AsyncUtil::spawnWorker<CoherenceCheckWorker>(
+              m_window, "正在执行一致性校验...", rows);
     connect(h.worker, &CoherenceCheckWorker::finished, this,
             [this, h](const QVector<CoherenceRowResult> &results) {
         onCoherenceFinished(results, h.progress, h.thread);
@@ -865,8 +884,33 @@ void ValidationController::resetValidationState()
     m_coherenceValidated = false;
     m_pendingChecks = 0;
     m_showStatsAfter = false;
+    m_suppressAllChecksSummary = false;
+    m_silentValidationBatch = false;
+    m_coherenceColumnFilters.clear();
+    ui->le_filter_coherence->clear();
+    ui->rdo_all_page2->setChecked(true);
+    if (auto *header = qobject_cast<FilterHeaderView *>(
+            ui->tbw_dataverify->horizontalHeader()))
+        header->clearFilters();
     if (ui->btn_dataverify)
         ui->btn_dataverify->setEnabled(true);
+}
+
+void ValidationController::restoreExistingProjectValidation()
+{
+    if (m_window->projectId() <= 0)
+        return;
+
+    // 复用按钮的完整“一键校验”编排：清理缓存、等待两项任务、
+    // 统一刷新总览；仅抑制最终的汇总结果弹窗。
+    onFileTypeChanged();
+
+    const bool hasValidationFile = !m_window->scdFile().isEmpty()
+        || !m_window->rcdFile().isEmpty()
+        || !m_window->cimeFile().isEmpty()
+        || !m_window->excelFile().isEmpty();
+    if (hasValidationFile && ui->tbw_dataverify->rowCount() > 0)
+        startAllChecks(false);
 }
 
 void ValidationController::updateOverviewTop()
@@ -941,6 +985,14 @@ void ValidationController::updateOverviewUI()
     int rcdErr = 0, rcdWarn = 0, rcdPass = 0;
     int ptErr = 0, ptWarn = 0, ptPass = 0;
     int cimeErr = 0, cimeWarn = 0, cimePass = 0;
+    ValidationRecord savedFile;
+    ValidationRecord savedCoherence;
+    if (m_window->projectId() > 0) {
+        savedFile = DBManager::instance().loadLastValidationRecord(
+            m_window->projectId(), QStringLiteral("file"));
+        savedCoherence = DBManager::instance().loadLastValidationRecord(
+            m_window->projectId(), QStringLiteral("coherence"));
+    }
     for (const auto &item : m_lastValidateResult.items) {
         if (item.category == "SCD") {
             if (item.level == "Error") scdErr++;
@@ -972,16 +1024,33 @@ void ValidationController::updateOverviewUI()
     if (ui->lbl_ov_rcd_result)   ui->lbl_ov_rcd_result->setText(fmtResult("RCD", rcdPass, rcdWarn, rcdErr));
     if (ui->lbl_ov_point_result) ui->lbl_ov_point_result->setText(fmtResult("PointTable", ptPass, ptWarn, ptErr));
     if (ui->lbl_ov_cime_result)  ui->lbl_ov_cime_result->setText(fmtResult("CIME", cimePass, cimeWarn, cimeErr));
-    if (ui->lbl_ov_file_err)     ui->lbl_ov_file_err->setText(
-        QString::number(scdErr + rcdErr + ptErr + cimeErr));
-    if (ui->lbl_ov_file_warn)    ui->lbl_ov_file_warn->setText(
-        QString::number(scdWarn + rcdWarn + ptWarn + cimeWarn));
+    const bool hasLiveFileResult = !m_validatedCategories.isEmpty();
+    const int liveFileErr = scdErr + rcdErr + ptErr + cimeErr;
+    const int liveFileWarn = scdWarn + rcdWarn + ptWarn + cimeWarn;
+    const int fileErr = hasLiveFileResult ? liveFileErr : savedFile.errCount;
+    const int fileWarn = hasLiveFileResult ? liveFileWarn : savedFile.warnCount;
+    if (ui->lbl_ov_file_err)
+        ui->lbl_ov_file_err->setText(savedFile.id > 0 || hasLiveFileResult
+                                         ? QString::number(fileErr) : QStringLiteral("0"));
+    if (ui->lbl_ov_file_warn)
+        ui->lbl_ov_file_warn->setText(savedFile.id > 0 || hasLiveFileResult
+                                          ? QString::number(fileWarn) : QStringLiteral("0"));
 
     // 右下：按完整 RCD 核心行统计，不受一致性页 Radio/关键字筛选影响。
     ValidationOverviewStats coherence;
     for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
         const auto *statusItem = ui->tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
         coherence.addRole(statusItem ? statusItem->data(Qt::UserRole).toString() : QString());
+    }
+
+    // 工程重开后表格没有本轮内存结果时，从原有 validation_record
+    // 恢复可持久化的总数/通过/失败。该表未保存人工、合成点等细分，不伪造明细。
+    const bool hasLiveCoherenceResult = m_coherenceValidated;
+    if (!hasLiveCoherenceResult && savedCoherence.id > 0) {
+        coherence.total = savedCoherence.totalCount;
+        coherence.matched = savedCoherence.passCount;
+        coherence.unmatched = savedCoherence.failCount;
+        coherence.similar = savedCoherence.passCount;
     }
 
     if (ui->lbl_ov_total_points) ui->lbl_ov_total_points->setText(QString::number(coherence.total));
@@ -1005,10 +1074,11 @@ void ValidationController::updateOverviewUI()
     }
 
     // 校验结论（门槛语义：文件错误或一致性失败 → 不建议进入下一步）
-    const int totalErr = scdErr + rcdErr + ptErr + cimeErr;
-    const int totalWarn = scdWarn + rcdWarn + ptWarn + cimeWarn;
+    const int totalErr = fileErr;
+    const int totalWarn = fileWarn;
     QString gate = "— 未校验";
-    if (!m_validatedCategories.isEmpty() || m_coherenceValidated) {
+    const bool hasSavedResult = savedFile.id > 0 || savedCoherence.id > 0;
+    if (hasLiveFileResult || hasLiveCoherenceResult || hasSavedResult) {
         if (totalErr > 0 || coherence.unmatched > 0)
             gate = "❌ 存在错误，建议修复后再进行模拟/对点";
         else if (totalWarn > 0)
@@ -1128,13 +1198,13 @@ void ValidationController::runFileValidation()
     // 工作线程解析 + 校验（AsyncUtil 统一管理进度框/线程/自动释放）
     m_fileValidationRunning = true;
 
-    auto h = AsyncUtil::spawnWorker<FileValidationWorker>(m_window, "正在校验文件...",
-        selectedCategories,
-        m_window->scdFile(),
-        m_window->rcdFile(),
-        m_window->cimeFile(),
-        m_window->excelFile(),
-        iedList);
+    const auto h = m_silentValidationBatch
+        ? AsyncUtil::spawnSilentWorker<FileValidationWorker>(m_window,
+              selectedCategories, m_window->scdFile(), m_window->rcdFile(),
+              m_window->cimeFile(), m_window->excelFile(), iedList)
+        : AsyncUtil::spawnWorker<FileValidationWorker>(m_window, "正在校验文件...",
+              selectedCategories, m_window->scdFile(), m_window->rcdFile(),
+              m_window->cimeFile(), m_window->excelFile(), iedList);
     connect(h.worker, &FileValidationWorker::finished, this,
             [this, h, selectedCategories](const ValidateResult &result) {
         onFileValidationFinished(result, selectedCategories, h.progress, h.thread);

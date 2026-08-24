@@ -191,6 +191,11 @@ ValidationRecord DBManager::loadLastValidationRecord(int projectId)
     return m_validationStore.loadLastRecord(projectId);
 }
 
+ValidationRecord DBManager::loadLastValidationRecord(int projectId, const QString &checkType)
+{
+    return m_validationStore.loadLastRecord(projectId, checkType);
+}
+
 void DBManager::closeProject()
 {
     if (m_projectOpen && m_projectDb.isOpen()) {

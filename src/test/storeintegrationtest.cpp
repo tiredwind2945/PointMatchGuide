@@ -123,6 +123,17 @@ void testProjectStores(const QString &databasePath)
         const ValidationRecord latest = validationStore.loadLastRecord(projectId);
         CHECK(latest.checkType == QStringLiteral("coherence") && latest.passCount == 4,
               "读取同一工程最近一条校验记录");
+        const ValidationRecord latestFile = validationStore.loadLastRecord(
+            projectId, QStringLiteral("file"));
+        CHECK(latestFile.id > 0 && latestFile.errCount == 1,
+              "按类型读取最近文件校验记录");
+        const ValidationRecord latestCoherence = validationStore.loadLastRecord(
+            projectId, QStringLiteral("coherence"));
+        CHECK(latestCoherence.id > 0 && latestCoherence.passCount == 4,
+              "按类型读取最近一致性校验记录");
+        CHECK(validationStore.loadLastRecord(
+                  projectId, QStringLiteral("missing")).id == 0,
+              "不存在的校验类型返回空记录");
         CHECK(validationStore.loadLastRecord(projectId + 1).id == 0,
               "不存在的工程返回空校验记录");
 

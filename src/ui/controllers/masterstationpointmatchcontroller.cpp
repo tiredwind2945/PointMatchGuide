@@ -62,6 +62,9 @@ void MasterStationPointMatchController::init()
     // 右键菜单提供隐藏列、显示所有列、显隐过滤行与复制列名。
     auto *filterHeader = new FilterHeaderView(Qt::Horizontal, ui->tbw_master_station_result);
     ui->tbw_master_station_result->setHorizontalHeader(filterHeader);
+    // 对点结果按任务执行顺序展示，不提供表头排序，避免实时回填时行持续重排。
+    filterHeader->setSortIndicatorShown(false);
+    ui->tbw_master_station_result->setSortingEnabled(false);
     connect(filterHeader, &FilterHeaderView::filterTextChanged, this,
             [this](int column, const QString &text) {
         const QString filter = text.trimmed();

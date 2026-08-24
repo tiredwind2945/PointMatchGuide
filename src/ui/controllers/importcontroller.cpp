@@ -383,19 +383,19 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         return;
     }
 
-    // 显示校验结果（只弹错误/警告，不阻塞流程）
+    // 导入页不用弹窗打断用户处理 SCD 告警；告警仍保留在校验结果中并写入日志。
+    // 解析成功时如果存在 Error，仍显式提示，避免隐藏严重数据问题。
     if (!m_importedValidationItems.isEmpty()) {
         int errors = 0, warnings = 0;
         for (const auto &v : qAsConst(m_importedValidationItems)) {
             if (v.severity == ScdValidationItem::Error)   errors++;
             else if (v.severity == ScdValidationItem::Warning) warnings++;
         }
-        if (errors > 0 || warnings > 0) {
-            QString msg;
-            if (errors > 0) msg += QString("❌ %1 个错误\n").arg(errors);
-            if (warnings > 0) msg += QString("⚠️ %1 个警告\n").arg(warnings);
-            QMessageBox::information(m_window, "SCD 校验结果", msg);
-        }
+        if (warnings > 0)
+            qCWarning(logImport, "SCD校验发现告警 count=%d，导入页不弹窗", warnings);
+        if (errors > 0)
+            QMessageBox::information(m_window, "SCD 校验结果",
+                                     QString("❌ %1 个错误\n").arg(errors));
     }
 
     // 弹出 IED 选择界面

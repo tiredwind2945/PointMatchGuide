@@ -4,6 +4,8 @@
 #include <QListWidgetItem>
 #include <QDir>
 
+class QCloseEvent;
+
 QT_BEGIN_NAMESPACE
 namespace Ui {
 class ProjectManagerDialog;
@@ -14,11 +16,19 @@ class ProjectManagerDialog : public QDialog
 {
     Q_OBJECT
 public:
+    /// 标题栏关闭使用独立结果码，与“进入主界面”的 Rejected 语义区分。
+    enum DialogResult {
+        ExitApplication = QDialog::Rejected + 2
+    };
+
     explicit ProjectManagerDialog(QWidget *parent = nullptr);
     ~ProjectManagerDialog();
 
     QString selectedProjectPath() const { return m_selectedPath; }
     QString selectedProjectName() const { return m_selectedName; }
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 
 private slots:
     void onNewProject();
@@ -28,7 +38,6 @@ private slots:
     void onBrowseProject();
     void onContextMenu(const QPoint &pos);
     void onDoubleClicked(QListWidgetItem *item);
-    void closeEvent(QCloseEvent *event) override;
 
 private:
     void refreshProjectList();

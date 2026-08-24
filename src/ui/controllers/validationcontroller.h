@@ -50,9 +50,15 @@ public:
     /// 重置文件校验/一致性校验的缓存状态
     void resetValidationState();
 
+    /// 打开已有工程时重建两个校验明细页，不弹出一键校验汇总结果。
+    void restoreExistingProjectValidation();
+
 private:
     /// 一键校验（原 slot_dataverify）：文件校验 + 一致性校验 + 统计弹窗
     void runAllChecks();
+
+    /// 一键校验的统一编排；工程恢复时仅关闭最终汇总弹窗。
+    void startAllChecks(bool showSummary);
 
     /// 文件校验（原 slot_vertifyfile）
     void runFileValidation();
@@ -110,4 +116,6 @@ private:
     bool m_coherenceRunning = false;       // 一致性校验线程是否在运行
     int m_pendingChecks = 0;               // 一键校验等待完成数
     bool m_showStatsAfter = false;         // 一键校验完成后是否弹统计
+    bool m_suppressAllChecksSummary = false; // 打开已有工程时静默执行同一编排
+    bool m_silentValidationBatch = false;    // 恢复批次不创建进度对话框
 };

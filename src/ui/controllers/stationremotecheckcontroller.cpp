@@ -55,6 +55,9 @@ void StationRemoteCheckController::init()
                                                ui->tbw_station_check_result);
     ui->tbw_station_check_result->setHorizontalHeader(filterHeader);
     filterHeader->setStretchLastSection(true);
+    // 校核表按引擎任务顺序展示，不提供表头排序，保证行与运行中结果稳定对应。
+    filterHeader->setSortIndicatorShown(false);
+    ui->tbw_station_check_result->setSortingEnabled(false);
     connect(filterHeader, &FilterHeaderView::filterTextChanged, this,
             [this](int column, const QString &text) {
         const QString filter = text.trimmed();

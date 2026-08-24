@@ -169,7 +169,12 @@ int main(int argc, char *argv[])
     // 作为独立顶层窗口（Qt::Window 类型）保证任务栏显示按钮与图标
     MainWindow w;
     ProjectManagerDialog pmDlg;
-    if (pmDlg.exec() == QDialog::Accepted) {
+    const int projectManagerResult = pmDlg.exec();
+    if (projectManagerResult == ProjectManagerDialog::ExitApplication) {
+        // 启动阶段尚未进入主事件循环，直接返回才能确保主界面不再被打开。
+        return 0;
+    }
+    if (projectManagerResult == QDialog::Accepted) {
         QString projectPath = pmDlg.selectedProjectPath();
         if (!projectPath.isEmpty()) {
             if (!QFile::exists(projectPath + "/project.db")) {

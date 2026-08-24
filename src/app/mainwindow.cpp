@@ -861,11 +861,10 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         if (m_validationCtrl)
             m_validationCtrl->refreshDataVerifyTable();
     }
-    // 清空校验结果列
-    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
-        ui->tbw_dataverify->setItem(row, 9, new QTableWidgetItem(""));
-    if (m_validationCtrl) m_validationCtrl->updateCoherenceStats();
-    if (m_validationCtrl) m_validationCtrl->updateOverviewUI();
+    // 已有工程的校验明细由当前文件和映射静默重建；
+    // 直接调用单项校验，不弹出一键校验汇总结果。
+    if (m_validationCtrl)
+        m_validationCtrl->restoreExistingProjectValidation();
 
     // 加载 A网模拟点表
     if (m_simu104Ctrl) m_simu104Ctrl->reloadFromDB();

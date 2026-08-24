@@ -70,6 +70,22 @@ WorkerHandle<Worker> spawnWorker(QWidget *parent, const QString &busyLabel, Args
     return h;
 }
 
+/// 创建不带任何进度窗口的 Worker。用于打开已有工程时在后台
+/// 重建页面数据；线程与 Worker 的生命周期仍与普通模式一致。
+template <typename Worker, typename... Args>
+WorkerHandle<Worker> spawnSilentWorker(QWidget *parent, Args&&... args)
+{
+    WorkerHandle<Worker> h;
+    h.thread = new QThread(parent);
+    h.worker = new Worker(std::forward<Args>(args)...);
+    h.worker->moveToThread(h.thread);
+
+    QObject::connect(h.thread, &QThread::started, h.worker, &Worker::process);
+    QObject::connect(h.worker, &Worker::finished, h.worker, &QObject::deleteLater);
+    QObject::connect(h.thread, &QThread::finished, h.thread, &QObject::deleteLater);
+    return h;
+}
+
 /// 收尾公共逻辑：关闭进度框并请求线程退出（线程对象由 deleteLater 释放）
 inline void finishWorker(QProgressDialog *progress, QThread *thread)
 {

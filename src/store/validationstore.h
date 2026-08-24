@@ -35,6 +35,9 @@ public:
     /// 取最近一条校验记录（不限类型）
     ValidationRecord loadLastRecord(int projectId);
 
+    /// 按类型取最近一条校验记录（file / coherence）。
+    ValidationRecord loadLastRecord(int projectId, const QString &checkType);
+
 private:
     QSqlDatabase m_db;
 };

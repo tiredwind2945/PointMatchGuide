@@ -206,6 +206,8 @@ public:
     int saveValidationRecord(int projectId, const ValidationRecord &rec);
     /// 取最近一条校验记录（不限类型）
     ValidationRecord loadLastValidationRecord(int projectId);
+    /// 按类型取最近一条校验记录。
+    ValidationRecord loadLastValidationRecord(int projectId, const QString &checkType);
 
     // ---- 主厂站自动对点运行记录 ----
     int beginMasterStationPointMatchRun(int projectId);

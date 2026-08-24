@@ -18,6 +18,7 @@
 #include <QSettings>
 #include <QInputDialog>
 #include <QStandardPaths>
+#include <QCloseEvent>
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     : QDialog(parent)
@@ -55,7 +56,12 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
 
 ProjectManagerDialog::~ProjectManagerDialog() { delete ui; }
 
-void ProjectManagerDialog::closeEvent(QCloseEvent *event) { Q_UNUSED(event); reject(); }
+void ProjectManagerDialog::closeEvent(QCloseEvent *event)
+{
+    // 右上角系统关闭表示退出应用；页面内“进入主界面”仍走 reject()。
+    event->accept();
+    done(ExitApplication);
+}
 
 void ProjectManagerDialog::refreshProjectList()
 {
