@@ -177,7 +177,7 @@
      <item>
       <widget class="QPushButton" name="btnDelete">
        <property name="text">
-        <string>删除选中</string>
+        <string>重置映射</string>
        </property>
       </widget>
      </item>

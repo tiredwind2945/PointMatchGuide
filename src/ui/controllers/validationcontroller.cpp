@@ -46,6 +46,11 @@ static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include <QCoreApplication>
 #include <QThread>
 
+namespace {
+constexpr int COHERENCE_TYPE_COLUMN = 2;
+constexpr int COHERENCE_STATUS_COLUMN = 9;
+}
+
 ValidationController::ValidationController(Ui::MainWindow *ui, MainWindow *window)
     : ui(ui)
     , m_window(window)
@@ -175,12 +180,12 @@ void ValidationController::init()
             for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
                 if (ui->tbw_dataverify->isRowHidden(r)) continue;
                 auto *typeItem = ui->tbw_dataverify->item(r, 2);
-                auto *stItem   = ui->tbw_dataverify->item(r, 8);
+                auto *stItem   = ui->tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
                 if (!typeItem) continue;
                 int type = typeItem->data(Qt::UserRole).toInt();
                 if (type == 0)
                     type = typeItem->data(Qt::UserRole + 1).toInt();
-                if (type < 1 || type > 4)
+                if (type < PointType::YX || type > PointType::YC)
                     continue;   // 未知类型不计入统计（表内仍保留）
                 total[type]++;
                 if (!stItem) { unchecked[type]++; continue; }
@@ -199,7 +204,7 @@ void ValidationController::init()
             }
             QVariantMap stats;
             const char *keys[2] = {"yx", "yc"};
-            for (int t = 1; t <= 2; ++t) {
+            for (int t = PointType::YX; t <= PointType::YC; ++t) {
                 const QString k(keys[t - 1]);
                 stats[k + "Total"]     = total[t];
                 stats[k + "Pass"]      = pass[t];
@@ -304,36 +309,42 @@ void ValidationController::refreshDataVerifyTable(){
         return;
     }
 
-    // 直接以 point_mapping（自动对点实际执行的映射）为基准构建表格，
-    // 保证静态校验看到的就是对点闭环会跑的关联，不再重复匹配原始表
+    // point_mapping 每行对应一个 RCD 核心点，依次展示其 SCD、主站关联。
     const auto mappings = DBManager::instance().loadPointMappings(m_window->projectId());
     for (const auto &m : mappings) {
+        // 一致性校验产品范围仅包含遥信、遥测；遥控、遥调仍保留 RCD 核心映射，
+        // 但不进入本页面的校验、统计和报告。
+        if (m.rcdPointType != PointType::YX && m.rcdPointType != PointType::YC)
+            continue;
         const int row = ui->tbw_dataverify->rowCount();
         ui->tbw_dataverify->insertRow(row);
-        // 主站点号格同时携带映射 id 与映射状态，供右键"人工确认"使用
+        // RCD 点号格同时携带映射 id 与映射状态，供右键“人工确认”使用。
         auto *noItem = new QTableWidgetItem(
-            m.masterPointNo > 0 ? QString::number(m.masterPointNo) : "");
+            m.rcdPointNo > 0 ? QString::number(m.rcdPointNo) : "");
         noItem->setData(Qt::UserRole, m.id);
         noItem->setData(Qt::UserRole + 1, m.mappingStatus);
         noItem->setData(Qt::UserRole + 2, m.manualConfirmed ? 1 : 0);
         ui->tbw_dataverify->setItem(row, 0, noItem);
-        ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.masterPointName));
+        ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.rcdPointName));
         auto *typeItem = new QTableWidgetItem(pointTypeName(
-            m.masterPointType != 0 ? m.masterPointType : m.scdPointType));
-        // 携带两侧原始类型，供"类型一致性"检查使用
-        typeItem->setData(Qt::UserRole, m.masterPointType);
+            m.rcdPointType != 0 ? m.rcdPointType : m.scdPointType));
+        // 携带三侧原始类型，供 RCD→SCD→主站类型一致性检查使用。
+        typeItem->setData(Qt::UserRole, m.rcdPointType);
         typeItem->setData(Qt::UserRole + 1, m.scdPointType);
+        typeItem->setData(Qt::UserRole + 2, m.masterPointType);
         ui->tbw_dataverify->setItem(row, 2, typeItem);
-        ui->tbw_dataverify->setItem(row, 3, new QTableWidgetItem(
-            m.masterIoa > 0 ? QString::number(m.masterIoa) : ""));
-        ui->tbw_dataverify->setItem(row, 4, new QTableWidgetItem(m.rcdPointName));
         auto *rcdRefItem = new QTableWidgetItem(m.rcdReference);
         rcdRefItem->setToolTip(m.rcdReference);
-        ui->tbw_dataverify->setItem(row, 5, rcdRefItem);
+        ui->tbw_dataverify->setItem(row, 3, rcdRefItem);
         auto *scdRefItem = new QTableWidgetItem(m.scdReference);
         scdRefItem->setToolTip(m.scdReference);
-        ui->tbw_dataverify->setItem(row, 6, scdRefItem);
-        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(m.iedName));
+        ui->tbw_dataverify->setItem(row, 4, scdRefItem);
+        ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem(m.iedName));
+        ui->tbw_dataverify->setItem(row, 6, new QTableWidgetItem(
+            m.masterPointNo > 0 ? QString::number(m.masterPointNo) : ""));
+        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(m.masterPointName));
+        ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(
+            m.masterIoa > 0 ? QString::number(m.masterIoa) : ""));
     }
 
     resizeTableColumnsToContents(ui->tbw_dataverify);
@@ -417,9 +428,9 @@ void ValidationController::showAllChecksSummary()
         else if (item.level == "Warning") fileWarn++;
     }
     ValidationOverviewStats coherence;
-    if (ui->tbw_dataverify->columnCount() > 8) {
+    if (ui->tbw_dataverify->columnCount() > COHERENCE_STATUS_COLUMN) {
         for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-            auto *si = ui->tbw_dataverify->item(r, 8);
+            auto *si = ui->tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
             coherence.addRole(si ? si->data(Qt::UserRole).toString() : QString());
         }
     }
@@ -449,15 +460,16 @@ void ValidationController::updateCoherenceStats()
     int syntheticCount = 0, manualCount = 0;
     int suspectCount = 0, diffCount = 0;
     int typePass[5] = {0}, typeFail[5] = {0};
-    int failNoScd = 0, failName = 0, failRef = 0, failType = 0, failOther = 0;
+    int failNoScd = 0, failNoMaster = 0, failName = 0, failRef = 0, failType = 0;
+    int failOther = 0;
     int yxCount = 0, ycCount = 0;
 
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         if (ui->tbw_dataverify->isRowHidden(row)) continue;
         total++;
-        auto *typeItem = ui->tbw_dataverify->item(row, 2);
-        auto *statusItem = ui->tbw_dataverify->item(row, 8);
-        // 类型：优先主站类型，其次 SCD 类型（1遥信 2遥测 3遥控 4遥调）
+        auto *typeItem = ui->tbw_dataverify->item(row, COHERENCE_TYPE_COLUMN);
+        auto *statusItem = ui->tbw_dataverify->item(row, COHERENCE_STATUS_COLUMN);
+        // 类型以 RCD 为准，缺失时仅为兼容异常行回退到 SCD。
         int type = 0;
         if (typeItem) {
             type = typeItem->data(Qt::UserRole).toInt();
@@ -471,14 +483,14 @@ void ValidationController::updateCoherenceStats()
         const QString role = statusItem->data(Qt::UserRole).toString();
         if (role == "pass") {
             checkedCount++; passCount++;
-            if (type >= 1 && type <= 4) typePass[type]++;
+            if (type >= PointType::YX && type <= PointType::YC) typePass[type]++;
         } else if (role == "synthetic") {
             syntheticCount++;
         } else if (role == "manual") {
             manualCount++;   // 人工确认：不计入自动通过率/失败
         } else if (role == "diff" || role == "suspect") {
             checkedCount++; failCount++;
-            if (type >= 1 && type <= 4) typeFail[type]++;
+            if (type >= PointType::YX && type <= PointType::YC) typeFail[type]++;
             if (role == "diff") diffCount++;
             else suspectCount++;
             // 失败原因分布（与状态文本解耦，来自 UserRole+1 的结构化原因）
@@ -486,6 +498,7 @@ void ValidationController::updateCoherenceStats()
                 statusItem->data(Qt::UserRole + 1).toString().split('|', Qt::SkipEmptyParts);
             for (const QString &r : reasons) {
                 if (r.contains("无SCD")) failNoScd++;
+                else if (r.contains("无主站")) failNoMaster++;
                 else if (r.contains("名称不匹配")) failName++;
                 else if (r.contains("引用")) failRef++;
                 else if (r.contains("类型不一致")) failType++;
@@ -502,7 +515,7 @@ void ValidationController::updateCoherenceStats()
     m_coherenceSuspectCount = suspectCount;
     m_coherenceDiffCount = diffCount;
 
-    // 分类型通过率（仅遥信/遥测）：百分比 = 通过/(通过+失败)，括号内 = 通过/已检
+    // 遥信、遥测统一统计：百分比 = 通过/(通过+失败)，括号内 = 通过/已检。
     QStringList typeRates;
     for (int t = PointType::YX; t <= PointType::YC; ++t) {
         const int denom = typePass[t] + typeFail[t];
@@ -522,8 +535,9 @@ void ValidationController::updateCoherenceStats()
         ui->lbl_ci_manual->setText(QString("人工确认：%1").arg(manualCount));
     if (ui->lbl_ci_breakdown)
         ui->lbl_ci_breakdown->setText(
-            QString("失败构成：无SCD %1，名称 %2，引用 %3，类型 %4，其他 %5")
-                .arg(failNoScd).arg(failName).arg(failRef).arg(failType).arg(failOther));
+            QString("失败构成：无SCD %1，无主站 %2，名称 %3，引用 %4，类型 %5，其他 %6")
+                .arg(failNoScd).arg(failNoMaster).arg(failName).arg(failRef)
+                .arg(failType).arg(failOther));
 
     ui->lbl_ci_total->setText(QString("总数：%1（已检 %2）").arg(total).arg(checkedCount));
     ui->lbl_ci_yx->setText(QString("遥信：%1").arg(yxCount));
@@ -544,8 +558,8 @@ void ValidationController::runCoherenceCheck()
     // 新一轮开始后先撤销“已完成”标记，完成回调再置回。
     m_coherenceValidated = false;
 
-    // 清空状态列 (Col 8)
-    int statusCol = 8;
+    // 清空状态列。
+    const int statusCol = COHERENCE_STATUS_COLUMN;
     for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
         ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem(""));
         for(int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
@@ -584,15 +598,18 @@ void ValidationController::runCoherenceCheck()
         r.rowIndex = row;
         auto *noItem = ui->tbw_dataverify->item(row, 0);
         r.manualConfirmed = noItem && noItem->data(Qt::UserRole + 2).toInt() != 0;
-        r.masterName = cellText(row, 1);
+        r.rcdPointNo = cellText(row, 0);
+        r.rcdName = cellText(row, 1);
         r.type = cellText(row, 2);
-        r.ioa = cellText(row, 3);
-        r.rcdName = cellText(row, 4);
-        r.rcdRef = cellText(row, 5);
-        r.scdRef = cellText(row, 6);
+        r.rcdRef = cellText(row, 3);
+        r.scdRef = cellText(row, 4);
+        r.masterPointNo = cellText(row, 6);
+        r.masterName = cellText(row, 7);
+        r.ioa = cellText(row, 8);
         if (auto *typeItem = ui->tbw_dataverify->item(row, 2)) {
-            r.masterType = typeItem->data(Qt::UserRole).toInt();
+            r.rcdType = typeItem->data(Qt::UserRole).toInt();
             r.scdType = typeItem->data(Qt::UserRole + 1).toInt();
+            r.masterType = typeItem->data(Qt::UserRole + 2).toInt();
         }
         rows.append(r);
     }
@@ -615,7 +632,7 @@ void ValidationController::onCoherenceFinished(
     m_coherenceValidated = true;
     AsyncUtil::finishWorker(progress, thread);
 
-    const int statusCol = 8;
+    const int statusCol = COHERENCE_STATUS_COLUMN;
     int passCount = 0, failCount = 0, syntheticCount = 0, manualCount = 0;
 
     // 结果的 rowIndex 以发起校验时的表格顺序为准；批量写回期间禁用排序，
@@ -670,15 +687,12 @@ void ValidationController::onCoherenceFinished(
     applyCoherenceFilter();
     // 一致性校验结果入库（供总览追溯最近校验时间）
     if (m_window->projectId() > 0) {
-        int totalRows = 0;
-        for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r)
-            if (!ui->tbw_dataverify->isRowHidden(r)) totalRows++;
         ValidationRecord rec;
         rec.checkType = "coherence";
         rec.errCount = failCount;
         rec.warnCount = 0;
         rec.infoCount = 0;
-        rec.totalCount = totalRows;
+        rec.totalCount = results.size();
         rec.passCount = passCount;
         rec.failCount = failCount;
         rec.rate = (passCount + failCount) > 0
@@ -963,10 +977,10 @@ void ValidationController::updateOverviewUI()
     if (ui->lbl_ov_file_warn)    ui->lbl_ov_file_warn->setText(
         QString::number(scdWarn + rcdWarn + ptWarn + cimeWarn));
 
-    // 右下：直接遍历完整表格，统计不受一致性页 Radio/关键字筛选影响。
+    // 右下：按完整 RCD 核心行统计，不受一致性页 Radio/关键字筛选影响。
     ValidationOverviewStats coherence;
     for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-        const auto *statusItem = ui->tbw_dataverify->item(r, 8);
+        const auto *statusItem = ui->tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
         coherence.addRole(statusItem ? statusItem->data(Qt::UserRole).toString() : QString());
     }
 

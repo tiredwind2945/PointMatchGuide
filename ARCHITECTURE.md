@@ -226,7 +226,7 @@ cime_records ─┘                        │
 
 ```text
 选择文件 → 复制到工程目录 → Worker 解析 → Store 写库
-        → 重建 RCD↔SCD / 主站↔RCD 映射 → 刷新 Model
+        → 以 RCD 为核心重建 RCD→SCD→主站映射 → 刷新 Model
 ```
 
 导入失败时不得留下声称成功的工程文件记录或半完成映射；多步写入应使用事务或明确补偿。

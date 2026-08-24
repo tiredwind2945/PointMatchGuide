@@ -104,7 +104,7 @@ struct RcdPointRecord {
     int id = 0;
     int projectId = 0;
     int pointNo = 0;
-    int pointType = 0;       // 取值见 PointType 常量（1遥信 2遥测）
+    int pointType = 0;       // 取值见 PointType 常量（1遥信 2遥测 3遥控 4遥调）
     QString name;
     QString description;
     QString alias;
@@ -122,7 +122,7 @@ struct MasterPointRecord {
     int masterPointNo = 0;
     QString name;
     QString description;
-    int pointType = 0;       // 取值见 PointType 常量（1遥信 2遥测）
+    int pointType = 0;       // 取值见 PointType 常量（1遥信 2遥测 3遥控 4遥调）
     int ioa = 0;
     int asdu = 0;
     double ratio = 1.0;      // 二次变比（遥测换算用，如 160）
@@ -234,6 +234,7 @@ struct PointMappingRecord {
     int     scdPointType = 0;
     QString rcdPointName;
     int     rcdPointNo = 0;
+    int     rcdPointType = 0;
     QString masterPointName;
     int     masterPointNo = 0;
     int     masterPointType = 0;   // 取值见 PointType 常量（用于类型筛选）
@@ -271,6 +272,7 @@ struct MasterStationPointRecord {
     int rcdPointId = 0;
     QString rcdPointName;
     QString rcdReference;
+    int rcdPointType = 0;
     int scdPointId = 0;
     QString scdPointName;
     int scdPointType = 0;

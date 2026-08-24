@@ -5,19 +5,22 @@
 #include <QVector>
 #include <QMetaType>
 
-/// 一致性校验单行输入数据（由主线程从 tbw_dataverify 表格提取）
+/// 一致性校验单行输入数据；每一行必须对应一个 RCD 核心点。
 struct CoherenceRow
 {
     int rowIndex = 0;         // 表格行号，结果写回定位
     bool manualConfirmed = false;  // 人工确认过的映射
-    QString masterName;       // 列1 主站点名称
-    QString type;             // 列2 类型（遥信/遥测/遥控/遥调）
-    QString ioa;              // 列3 IOA
-    QString rcdName;          // 列4 RCD点名
-    QString rcdRef;           // 列5 RCD Reference
-    QString scdRef;           // 列6 SCD Reference
-    int masterType = 0;       // 列2 UserRole 主站类型
-    int scdType = 0;          // 列2 UserRole+1 SCD 类型
+    QString rcdPointNo;
+    QString rcdName;
+    QString type;             // RCD 类型（遥信/遥测/遥控/遥调）
+    QString rcdRef;
+    QString scdRef;
+    QString masterPointNo;
+    QString masterName;
+    QString ioa;
+    int rcdType = 0;
+    int scdType = 0;
+    int masterType = 0;
 };
 
 /// 一致性校验单行结果（工作线程计算，主线程写回表格）

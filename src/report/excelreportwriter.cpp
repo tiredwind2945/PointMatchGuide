@@ -74,25 +74,31 @@ void ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWid
         // 标题
         xlsx.write(1, 1, "一致性校验统计报告");
         // 合并标题行
-        // 表头：遥信 / 遥测 / 合计（遥控/遥调不统计通过率）
+        // 一致性校验只统计遥信、遥测两种 RCD 点类型。
         xlsx.write(3, 1, "统计项");
         xlsx.write(3, 2, "遥信");
         xlsx.write(3, 3, "遥测");
         xlsx.write(3, 4, "合计");
 
-        // 从统计数据填充（键：yx/yc + Total/Pass/Fail/Manual/Synthetic/Unchecked）
-        const int yxTotal     = stats.value("yxTotal", 0).toInt();
-        const int ycTotal     = stats.value("ycTotal", 0).toInt();
-        const int yxPass      = stats.value("yxPass", 0).toInt();
-        const int ycPass      = stats.value("ycPass", 0).toInt();
-        const int yxFail      = stats.value("yxFail", 0).toInt();
-        const int ycFail      = stats.value("ycFail", 0).toInt();
-        const int yxManual    = stats.value("yxManual", 0).toInt();
-        const int ycManual    = stats.value("ycManual", 0).toInt();
-        const int yxSynthetic = stats.value("yxSynthetic", 0).toInt();
-        const int ycSynthetic = stats.value("ycSynthetic", 0).toInt();
-        const int yxUnchecked = stats.value("yxUnchecked", 0).toInt();
-        const int ycUnchecked = stats.value("ycUnchecked", 0).toInt();
+        const QStringList keys = {QStringLiteral("yx"), QStringLiteral("yc")};
+        auto values = [&](const QString &suffix) {
+            QVector<int> result;
+            for (const QString &key : keys)
+                result.append(stats.value(key + suffix, 0).toInt());
+            return result;
+        };
+        const QVector<int> totals = values(QStringLiteral("Total"));
+        const QVector<int> passes = values(QStringLiteral("Pass"));
+        const QVector<int> fails = values(QStringLiteral("Fail"));
+        const QVector<int> manuals = values(QStringLiteral("Manual"));
+        const QVector<int> synthetics = values(QStringLiteral("Synthetic"));
+        const QVector<int> unchecked = values(QStringLiteral("Unchecked"));
+        int allPass = 0;
+        int allFail = 0;
+        for (int i = 0; i < keys.size(); ++i) {
+            allPass += passes.value(i);
+            allFail += fails.value(i);
+        }
 
         // 通过率口径与页面一致：通过 / (通过+失败)，合成点/人工确认/未检不计入分母
         auto pct = [](int pass, int fail) -> QString {
@@ -102,25 +108,30 @@ void ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWid
                 : "—";
         };
 
-        auto writeRow = [&](int row, const QString &label, int yx, int yc, bool isPct) {
+        auto writeRow = [&](int row, const QString &label, const QVector<int> &values,
+                            bool isPct) {
             xlsx.write(row, 1, label);
-            if (isPct) {
-                xlsx.write(row, 2, pct(yxPass, yxFail));
-                xlsx.write(row, 3, pct(ycPass, ycFail));
-                xlsx.write(row, 4, pct(yxPass + ycPass, yxFail + ycFail));
-            } else {
-                xlsx.write(row, 2, yx);
-                xlsx.write(row, 3, yc);
-                xlsx.write(row, 4, yx + yc);
+            int totalValue = 0;
+            for (int i = 0; i < keys.size(); ++i) {
+                if (isPct)
+                    xlsx.write(row, i + 2, pct(passes.value(i), fails.value(i)));
+                else {
+                    xlsx.write(row, i + 2, values.value(i));
+                    totalValue += values.value(i);
+                }
             }
+            if (isPct)
+                xlsx.write(row, 4, pct(allPass, allFail));
+            else
+                xlsx.write(row, 4, totalValue);
         };
-        writeRow(4,  "总点数", yxTotal, ycTotal, false);
-        writeRow(5,  "通过数", yxPass, ycPass, false);
-        writeRow(6,  "失败数", yxFail, ycFail, false);
-        writeRow(7,  "人工确认", yxManual, ycManual, false);
-        writeRow(8,  "合成点", yxSynthetic, ycSynthetic, false);
-        writeRow(9,  "未检", yxUnchecked, ycUnchecked, false);
-        writeRow(10, "通过率", 0, 0, true);
+        writeRow(4,  "总点数", totals, false);
+        writeRow(5,  "通过数", passes, false);
+        writeRow(6,  "失败数", fails, false);
+        writeRow(7,  "人工确认", manuals, false);
+        writeRow(8,  "合成点", synthetics, false);
+        writeRow(9,  "未检", unchecked, false);
+        writeRow(10, "通过率", {}, true);
 
         // 附加信息
         int infoRow = 13;

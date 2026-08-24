@@ -994,7 +994,7 @@
                    <item>
                     <widget class="QLabel" name="lbl_ov_total_title">
                      <property name="text">
-                      <string>主站点总数：</string>
+                      <string>RCD点总数：</string>
                      </property>
                     </widget>
                    </item>
@@ -1730,7 +1730,7 @@
                    <string>font-weight:bold;</string>
                   </property>
                   <property name="text">
-                   <string>遥信 —　遥测 —　遥控 —　遥调 —</string>
+                   <string>遥信 —　遥测 —</string>
                   </property>
                  </widget>
                 </item>

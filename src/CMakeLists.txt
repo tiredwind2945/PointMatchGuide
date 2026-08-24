@@ -663,7 +663,7 @@ target_link_libraries(pmg_iec61850simuhelper_test PRIVATE
 add_test(NAME iec61850simuhelper COMMAND pmg_iec61850simuhelper_test)
 
 # 映射重建单元测试（评审项5 跨 worker 公共流程重构的回归）
-# 用临时 SQLite 文件库执行 RCD→SCD 与 主站→RCD 重建并校验结果；
+# 用临时 SQLite 文件库执行 RCD→SCD→主站重建并校验结果；
 # 遥控/遥调名称相似度匹配（Control）依赖词典资源且属启发式，不在确定性单测覆盖。
 # 注意：运行本测试需要 QSQLITE 驱动插件可加载（ctest 前先 windeployqt 部署）。
 add_executable(pmg_mappingrebuild_test
@@ -688,6 +688,26 @@ target_link_libraries(pmg_mappingrebuild_test PRIVATE
     Qt5::Concurrent
 )
 add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
+
+# RCD 核心一致性规则：覆盖完整链、缺 SCD、缺主站、合成点、类型冲突和人工确认。
+add_executable(pmg_coherencecheckworker_test
+    test/coherencecheckworkertest.cpp
+    validate/coherencecheckworker.h
+    validate/coherencecheckworker.cpp
+    core/refmatcher.cpp
+    core/powerdictmanager.cpp
+    core/powerpointenginepro.cpp
+    pointmatchguide.qrc
+)
+target_include_directories(pmg_coherencecheckworker_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/validate
+)
+target_link_libraries(pmg_coherencecheckworker_test PRIVATE Qt5::Core Qt5::Concurrent)
+set_target_properties(pmg_coherencecheckworker_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC ON)
+add_test(NAME coherencecheckworker COMMAND pmg_coherencecheckworker_test)
 
 # 既有冒烟测试接入 CTest
 add_test(NAME iec104_smoke COMMAND pmg_104_smoke)

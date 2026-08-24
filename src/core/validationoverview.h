@@ -4,7 +4,7 @@
 
 /// 校验总览的一致性统计结果。
 ///
-/// 该纯逻辑类型不依赖界面筛选状态，便于控制器和单元测试复用统一口径。
+/// 每次 addRole 对应一个 RCD 核心点；该类型不依赖界面筛选状态。
 struct ValidationOverviewStats
 {
     int total = 0;

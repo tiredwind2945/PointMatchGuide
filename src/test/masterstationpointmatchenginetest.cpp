@@ -78,6 +78,7 @@ PointMappingRecord mapping(int id, int ioa, int type, const QString &reference,
     result.masterIoa = ioa;
     result.masterAsdu = 1;
     result.masterPointType = type;
+    result.rcdPointType = type;
     result.scdPointType = type;
     result.masterPointName = QStringLiteral("测试点%1").arg(id);
     result.iedName = QStringLiteral("IED1");

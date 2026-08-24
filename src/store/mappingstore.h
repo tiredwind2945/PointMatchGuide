@@ -51,17 +51,11 @@ public:
                              const QVector<ScdPointRecord> &scdPoints,
                              const QVector<RcdPointRecord> &rcdPoints,
                              const std::function<void(int, int)> &progress = {});
-    /// 根据 IOA 匹配 Master → RCD（预加载数据，避免重复查询）
+    /// 按类型与类型内点号把四类主站点附加到 RCD 核心行
     int buildMasterToRcdMapping(int projectId,
                                 const QVector<MasterPointRecord> &masterPoints,
                                 const QVector<RcdPointRecord> &rcdPoints,
                                 const std::function<void(int, int)> &progress = {});
-    /// 遥控/遥调点直连映射：主站点(3/4) ↔ SCD 遥控点(3/4)，按名称匹配（预加载数据）
-    int buildControlMappings(int projectId,
-                             const QVector<MasterPointRecord> &masterPoints,
-                             const QVector<ScdPointRecord> &scdPoints,
-                             const std::function<void(int, int)> &progress = {});
-
     /// 清空本表族数据（point_mapping）
     void clearAll();
 

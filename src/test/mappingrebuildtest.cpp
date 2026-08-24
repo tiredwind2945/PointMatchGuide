@@ -3,16 +3,12 @@
 // 与各类映射重建。用临时 SQLite 文件库执行，不污染工程数据。
 //
 // 覆盖场景：
-//   1. RCD→SCD：按 reference 精确匹配，为 RCD 点生成 AUTO 关联
-//   2. 主站→RCD：按 (point_type, master_point_no) 匹配，协议 IOA 可带段偏移——
-//      已存在 RCD 行时复用该行（挂 master_point_id）；
-//      RCD 无 SCD 关联时新建 AUTO 行；
-//      主站无对应 RCD 点时落 UNMAPPED 占位行
+//   1. 每个 RCD 点生成且只生成一条核心映射，缺 SCD 时仍保留 UNMAPPED 行
+//   2. 四类主站点均按 (point_type, master_point_no) 附加到 RCD 核心行；
+//      主站无对应 RCD 点时不生成占位行
 //   3. 重建过程中进度/阶段文本回调被调用
 //   4. 工程库单工程假设（loadMasterPoints 不按 projectId 过滤）行为一致
 //
-// 说明：遥控/遥调名称相似度匹配（MappingRebuild::Control）依赖词典资源且
-// 属启发式算法，不在确定性单测覆盖范围。
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QTemporaryDir>
@@ -103,7 +99,7 @@ int main()
                                       QStringLiteral("AP"), QStringLiteral("1.1.1.1"));
         CHECK(iedId > 0, "保存 IED 成功");
 
-        // SCD 点：1 个遥测（MX）+ 1 个遥控（CO，用于确认遥控不参与本测试匹配）
+        // SCD 点：1 个普通点 + 1 个遥控点，验证四类统一经过 RCD。
         const int s1 = ied.saveScdPoint(projectId, iedId,
                                         QStringLiteral("MMXU1"), QStringLiteral("线路遥测"),
                                         PointType::YC, QStringLiteral("MX"),
@@ -120,7 +116,7 @@ int main()
                                         QStringLiteral("IF1/CSWI1.Pos.Oper"));
         CHECK(s1 > 0 && s2 > 0, "保存 SCD 点成功");
 
-        // RCD 点：r1 的 reference 精确匹配 s1；r2/r3 无 SCD 对应
+        // RCD 点：r1/r4 可关联 SCD；r2/r3 无 SCD 对应但仍必须保留。
         const int r1 = pt.saveRcdPoint(projectId, 1, PointType::YX,
                                        QStringLiteral("线路遥信1"), QStringLiteral("描述"),
                                        QStringLiteral("别名"),
@@ -136,9 +132,14 @@ int main()
                                        QStringLiteral("别名"),
                                        QStringLiteral("IF1/NO_REF_YX2"),
                                        0, false, QString());
-        CHECK(r1 > 0 && r2 > 0 && r3 > 0, "保存 RCD 点成功");
+        const int r4 = pt.saveRcdPoint(projectId, 1, PointType::YK,
+                                       QStringLiteral("断路器遥控"), QStringLiteral("描述"),
+                                       QStringLiteral("别名"),
+                                       QStringLiteral("IF1/CSWI1.Pos.Oper"),
+                                       0, false, QString());
+        CHECK(r1 > 0 && r2 > 0 && r3 > 0 && r4 > 0, "保存四类 RCD 核心点成功");
 
-        // 主站点：m1↔(YX,1)、m2↔(YC,1)、m3↔(YX,2)、m4↔(YC,99) 无对应 RCD
+        // 主站点：m1/m2/m3/m5 可按类型内点号关联；m4 是无 RCD 的孤立点。
         const int m1 = pt.saveMasterPoint(projectId, 1, QStringLiteral("线路遥信1"),
                                           QStringLiteral("描述"), PointType::YX, 1, 1);
         const int m2 = pt.saveMasterPoint(projectId, 1, QStringLiteral("线路遥测1"),
@@ -147,7 +148,9 @@ int main()
                                           QStringLiteral("描述"), PointType::YX, 2, 1);
         const int m4 = pt.saveMasterPoint(projectId, 3, QStringLiteral("备用遥测"),
                                           QStringLiteral("描述"), PointType::YC, 99, 1);
-        CHECK(m1 > 0 && m2 > 0 && m3 > 0 && m4 > 0, "保存主站点成功");
+        const int m5 = pt.saveMasterPoint(projectId, 1, QStringLiteral("断路器遥控"),
+                                          QStringLiteral("描述"), PointType::YK, 0x6001, 1);
+        CHECK(m1 > 0 && m2 > 0 && m3 > 0 && m4 > 0 && m5 > 0, "保存主站点成功");
 
         // ---- 执行重建（RCD→SCD + 主站→RCD）----
         int progressCalls = 0;
@@ -164,17 +167,17 @@ int main()
         q.exec("SELECT COUNT(*) FROM point_mapping");
         int total = 0;
         if (q.next()) total = q.value(0).toInt();
-        CHECK(total == 4, "映射表共 4 行（r1/r2/r3 关联 + m4 占位）");
+        CHECK(total == 4, "映射表行数严格等于 RCD 点数");
 
         q.exec("SELECT COUNT(*) FROM point_mapping WHERE mapping_status='AUTO'");
         int autoCount = 0;
         if (q.next()) autoCount = q.value(0).toInt();
-        CHECK(autoCount == 3, "AUTO 行 3 条");
+        CHECK(autoCount == 2, "SCD和主站均关联的 AUTO 行 2 条");
 
         q.exec("SELECT COUNT(*) FROM point_mapping WHERE mapping_status='UNMAPPED'");
         int unmappedCount = 0;
         if (q.next()) unmappedCount = q.value(0).toInt();
-        CHECK(unmappedCount == 1, "UNMAPPED 占位行 1 条");
+        CHECK(unmappedCount == 2, "缺少SCD的RCD核心行保持 UNMAPPED");
 
         // m1 ↔ r1（YX,1），且 r1 行同时携带 RCD→SCD 的 s1 关联
         int rcd = 0, scd = 0;
@@ -183,21 +186,22 @@ int main()
         CHECK(rcd == r1 && scd == s1 && status == QStringLiteral("AUTO"),
               "m1 复用 r1 的 RCD→SCD 行（rcd=r1, scd=s1, AUTO）");
 
-        // m2 ↔ r2（YC,1）：即使协议 IOA=0x4001，也按类型内点号 1 关联；
-        // r2 无 SCD 关联，需新建 AUTO 行。
+        // m2 ↔ r2（YC,1）：即使协议 IOA=0x4001，也按类型内点号 1 关联。
         CHECK(mappingForMaster(q, m2, &rcd, &scd, &status), "查询 m2 映射行");
-        CHECK(rcd == r2 && scd == 0 && status == QStringLiteral("AUTO"),
-              "m2 新建 AUTO 行（rcd=r2, scd=0）");
+        CHECK(rcd == r2 && scd == 0 && status == QStringLiteral("UNMAPPED"),
+              "m2 附加到缺SCD的RCD核心行并保持UNMAPPED");
 
         // m3 ↔ r3（YX,2）：同上，新建 AUTO 行
         CHECK(mappingForMaster(q, m3, &rcd, &scd, &status), "查询 m3 映射行");
-        CHECK(rcd == r3 && scd == 0 && status == QStringLiteral("AUTO"),
-              "m3 新建 AUTO 行（rcd=r3, scd=0）");
+        CHECK(rcd == r3 && scd == 0 && status == QStringLiteral("UNMAPPED"),
+              "m3 附加到缺SCD的RCD核心行并保持UNMAPPED");
 
-        // m4（YC,99）无对应 RCD，落 UNMAPPED 占位
-        CHECK(mappingForMaster(q, m4, &rcd, &scd, &status), "查询 m4 映射行");
-        CHECK(rcd == 0 && scd == 0 && status == QStringLiteral("UNMAPPED"),
-              "m4 落 UNMAPPED 占位行（rcd=0, scd=0）");
+        CHECK(mappingForMaster(q, m5, &rcd, &scd, &status), "查询遥控映射行");
+        CHECK(rcd == r4 && scd == s2 && status == QStringLiteral("AUTO"),
+              "遥控同样按 RCD→SCD→主站形成完整链");
+
+        CHECK(!mappingForMaster(q, m4, &rcd, &scd, &status),
+              "无RCD的主站孤立点不生成映射占位行");
 
         // 主厂站页面必须以 master_point 为基准。删除 m4 的派生映射后，
         // 页面查询仍应返回全部 4 个主站点，并把 m4 标记为无映射。
@@ -205,7 +209,7 @@ int main()
         q.addBindValue(m4);
         CHECK(q.exec(), "删除 m4 派生映射用于页面基准测试");
         const QVector<MasterStationPointRecord> masterStationPoints = map.loadMasterStationPointTable(projectId);
-        CHECK(masterStationPoints.size() == 4, "主厂站页面查询包含全部主站点");
+        CHECK(masterStationPoints.size() == 5, "主厂站页面查询包含全部主站点");
         const auto m1It = std::find_if(masterStationPoints.cbegin(), masterStationPoints.cend(),
             [m1](const MasterStationPointRecord &point) { return point.masterPointId == m1; });
         CHECK(m1It != masterStationPoints.cend() && m1It->mappingCount == 1

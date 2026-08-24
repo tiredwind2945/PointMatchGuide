@@ -177,8 +177,9 @@ void StationRemoteCheckController::reloadPointTable()
         if (scope == "FAILED" && mapping.checkStatus != "FAIL"
             && mapping.checkStatus != "TIMEOUT") continue;
 
-        const int pointType = mapping.masterPointType != 0
-            ? mapping.masterPointType : mapping.scdPointType;
+        const int pointType = mapping.rcdPointType != 0
+            ? mapping.rcdPointType
+            : (mapping.masterPointType != 0 ? mapping.masterPointType : mapping.scdPointType);
         if (typeFilter != 0 && pointType != typeFilter) continue;
 
         const int row = table->rowCount();
@@ -186,6 +187,7 @@ void StationRemoteCheckController::reloadPointTable()
         m_mappingRows.insert(mapping.id, row);
         const bool testable = mapping.id > 0 && mapping.mappingStatus != "UNMAPPED"
             && pointType >= 1 && pointType <= 4
+            && mapping.masterPointType == pointType && mapping.scdPointType == pointType
             && mapping.masterIoa > 0 && !mapping.scdReference.isEmpty();
         const auto setTextItem = [table, row](int column, const QString &text) {
             auto item = std::make_unique<QTableWidgetItem>(text);

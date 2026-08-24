@@ -219,7 +219,7 @@ CREATE TABLE IF NOT EXISTS point_mapping
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id      INTEGER NOT NULL,
     scd_point_id    INTEGER,
-    rcd_point_id    INTEGER,
+    rcd_point_id    INTEGER NOT NULL,
     master_point_id INTEGER,
     cime_record_id  INTEGER,
     similarity      REAL DEFAULT 0.0,
@@ -245,6 +245,8 @@ CREATE INDEX IF NOT EXISTS idx_map_project ON point_mapping(project_id);
 CREATE INDEX IF NOT EXISTS idx_map_scd ON point_mapping(scd_point_id);
 CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id);
 CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_map_project_rcd_unique
+    ON point_mapping(project_id, rcd_point_id) WHERE rcd_point_id IS NOT NULL;
 
 --------------------------------------------------------
 -- IEC104 通道配置（每工程 4 通道）

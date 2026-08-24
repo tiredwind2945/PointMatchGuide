@@ -625,17 +625,3 @@ int DBManager::buildMasterToRcdMapping(int projectId,
 {
     return m_mappingStore.buildMasterToRcdMapping(projectId, masterPoints, rcdPoints, progress);
 }
-
-int DBManager::buildControlMappings(int projectId)
-{
-    return m_mappingStore.buildControlMappings(projectId,
-                                               loadAllMasterPoints(), loadAllScdPoints());
-}
-
-int DBManager::buildControlMappings(int projectId,
-                                    const QVector<MasterPointRecord> &masterPoints,
-                                    const QVector<ScdPointRecord> &scdPoints,
-                                    const std::function<void(int, int)> &progress)
-{
-    return m_mappingStore.buildControlMappings(projectId, masterPoints, scdPoints, progress);
-}

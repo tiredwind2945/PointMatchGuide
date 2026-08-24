@@ -21,6 +21,7 @@ namespace WISCOM::VAR
         << "Reference" << "IOA" << "点号" << "主站点名" << "类型" << "状态";
 
     inline const QStringList LBL_TABLEHEADERS_COHERENCE = QStringList()
-        << "主站点号" << "主站点名称" << "类型" << "IOA" << "RCD点名"
-        << "RCD Reference" << "SCD Reference" << "IED名称" << "校验结果";
+          << "RCD点号" << "RCD点名" << "类型" << "RCD Reference"
+          << "SCD Reference" << "IED名称" << "主站点号" << "主站点名称"
+          << "IOA" << "校验结果";
 }

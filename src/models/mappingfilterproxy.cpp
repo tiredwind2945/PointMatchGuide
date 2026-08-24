@@ -25,17 +25,18 @@ bool MappingFilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sour
     if (!model)
         return true;
 
-    // 类型筛选：主站类型优先，SCD 类型兜底
+    // 类型筛选：RCD 类型优先，异常数据依次回退到 SCD、主站类型。
     if (m_pointType != PointType::Unknown) {
-        int type = 0;
-        QVariant masterType = model->data(
-            model->index(sourceRow, MappingModel::ColMasterName, sourceParent), Qt::UserRole);
-        // 主站类型经 UserRole+1 携带（见模型 data 约定）
-        QVariant scdType = model->data(
-            model->index(sourceRow, MappingModel::ColMasterName, sourceParent), Qt::UserRole + 1);
-        type = masterType.toInt();
+        int type = model->data(
+            model->index(sourceRow, MappingModel::ColMasterName, sourceParent), Qt::UserRole).toInt();
         if (type == 0)
-            type = scdType.toInt();
+            type = model->data(
+                model->index(sourceRow, MappingModel::ColMasterName, sourceParent),
+                Qt::UserRole + 1).toInt();
+        if (type == 0)
+            type = model->data(
+                model->index(sourceRow, MappingModel::ColMasterName, sourceParent),
+                Qt::UserRole + 2).toInt();
         if (type != m_pointType)
             return false;
     }

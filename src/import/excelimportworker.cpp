@@ -95,26 +95,17 @@ void ExcelImportWorker::process()
             conn.commit();
             saved = totalPoints;
 
-            // 2.2 重建 主站→RCD 映射
+            // 2.2 将四类主站点统一附加到 RCD 核心映射行
             const auto rcdAll    = ptStore.loadAllRcdPoints();
             const auto masterAll = ptStore.loadMasterPoints(m_projectId);
             if (!masterAll.isEmpty() && !rcdAll.isEmpty()) {
-                emit progressText(QStringLiteral("正在重建 主站→RCD 映射..."));
+                emit progressText(QStringLiteral("正在关联 RCD→主站点表..."));
                 conn.transaction();
                 mapStore.buildMasterToRcdMapping(m_projectId, masterAll, rcdAll, {});
                 conn.commit();
             }
 
-            // 2.3 遥控/遥调点没有 RCD 环节，按名称与 SCD 遥控点建立直连映射
-            const auto scdAll = iedStore.loadAllScdPoints();
-            if (!masterAll.isEmpty() && !scdAll.isEmpty()) {
-                emit progressText(QStringLiteral("正在匹配遥控/遥调点（名称相似度）..."));
-                conn.transaction();
-                mapStore.buildControlMappings(m_projectId, masterAll, scdAll, {});
-                conn.commit();
-            }
-
-            // 2.4 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警
+            // 2.3 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警
             conn.close();
             ok = true;
         }

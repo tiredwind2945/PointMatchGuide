@@ -123,8 +123,7 @@ void RcdImportWorker::process()
                 if (total > 0) emit progress(done, total);
             };
             MappingRebuild::rebuild(conn, mapStore, iedStore, ptStore, m_projectId,
-                                    MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd
-                                        | MappingRebuild::Control,
+                                    MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd,
                                     progressCb,
                                     [this](const QString &text) { emit progressText(text); });
         } else {

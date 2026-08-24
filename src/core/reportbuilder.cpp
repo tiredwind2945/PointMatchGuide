@@ -56,10 +56,13 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
 
     QDateTime firstTime, lastTime;
     for (const auto &m : mappings) {
-        const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
+        const int type = m.rcdPointType != 0
+            ? m.rcdPointType
+            : (m.masterPointType != 0 ? m.masterPointType : m.scdPointType);
         // 报告总数采用与自动对点页一致的“可测试点”口径。
         const bool testable = m.id > 0 && m.mappingStatus != QLatin1String("UNMAPPED")
             && type >= PointType::YX && type <= PointType::YT
+            && m.masterPointType == type && m.scdPointType == type
             && m.masterIoa > 0 && !m.scdReference.isEmpty();
         if (!testable)
             continue;

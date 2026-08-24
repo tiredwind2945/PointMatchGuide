@@ -20,25 +20,18 @@ void rebuild(QSqlDatabase &conn, MappingStore &mapStore, IedStore &iedStore,
     const auto rcdPoints      = ptStore.loadAllRcdPoints();
     const auto projectMaster  = ptStore.loadMasterPoints(projectId);   // 工程库为单工程，库内 master 点即属当前工程
 
-    // RCD→SCD：需两侧都有数据才可匹配（RCD 导入 / SCD 写库共用）
-    if ((flags & RcdToScd) && !rcdPoints.isEmpty() && !scdPoints.isEmpty()) {
+    // RCD 是唯一行基准；即使尚未导入 SCD，也必须为全部 RCD 点建立核心行。
+    if ((flags & RcdToScd) && !rcdPoints.isEmpty()) {
         if (textCb) textCb(QStringLiteral("正在重建 RCD→SCD 映射..."));
         conn.transaction();
         mapStore.buildRcdToScdMapping(projectId, scdPoints, rcdPoints, progressCb);
         conn.commit();
     }
-    // 主站→RCD：需主站点与 RCD 都有数据
+    // RCD→主站：需主站点与 RCD 都有数据
     if ((flags & MasterToRcd) && !projectMaster.isEmpty() && !rcdPoints.isEmpty()) {
-        if (textCb) textCb(QStringLiteral("正在重建 主站→RCD 映射..."));
+        if (textCb) textCb(QStringLiteral("正在关联 RCD→主站点表..."));
         conn.transaction();
         mapStore.buildMasterToRcdMapping(projectId, projectMaster, rcdPoints, progressCb);
-        conn.commit();
-    }
-    // 遥控/遥调：主站点与 SCD 遥控点按名称相似度匹配
-    if ((flags & Control) && !projectMaster.isEmpty() && !scdPoints.isEmpty()) {
-        if (textCb) textCb(QStringLiteral("正在匹配遥控/遥调点（名称相似度）..."));
-        conn.transaction();
-        mapStore.buildControlMappings(projectId, projectMaster, scdPoints, progressCb);
         conn.commit();
     }
 }

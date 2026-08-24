@@ -42,6 +42,7 @@ PointMappingRecord mapping(int id, const QString &status, int masterType, int sc
     value.masterPointType = masterType;
     value.rcdPointNo = 200 + id;
     value.rcdPointName = masterName + QStringLiteral(" RCD");
+    value.rcdPointType = masterType != PointType::Unknown ? masterType : scdType;
     value.scdPointType = scdType;
     value.scdReference = reference;
     value.iedName = ied;
@@ -56,7 +57,7 @@ QVector<PointMappingRecord> sampleMappings()
         mapping(1, QStringLiteral("AUTO"), PointType::YX, PointType::YX,
                 QStringLiteral("1号断路器位置"), QStringLiteral("IED_A"),
                 QStringLiteral("IED_A/LD0/XCBR1.Pos.stVal")),
-        // 主站类型为空时，筛选应回退使用 SCD 类型。
+        // RCD 类型作为映射管理筛选基准。
         mapping(2, QStringLiteral("MANUAL"), PointType::Unknown, PointType::YC,
                 QStringLiteral("A相电流"), QStringLiteral("IED_B"),
                 QStringLiteral("IED_B/LD0/MMXU1.A.phsA.cVal.mag.f")),

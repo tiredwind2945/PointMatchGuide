@@ -853,8 +853,6 @@ void MainWindow::loadProjectContext(const QString &projectDir)
                 DBManager::instance().buildRcdToScdMapping(m_currentProjectId, scdPoints, rcdPoints);
             if (!m_selected_ExcelFile.isEmpty()) {
                 DBManager::instance().buildMasterToRcdMapping(m_currentProjectId, projectMaster, rcdPoints);
-                // 复用已加载的点表，避免 buildControlMappings 内部再次全表扫描
-                DBManager::instance().buildControlMappings(m_currentProjectId, projectMaster, scdPoints);
             }
             QSqlDatabase::database("project_conn").commit();
         }
@@ -865,7 +863,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     }
     // 清空校验结果列
     for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
-        ui->tbw_dataverify->setItem(row, 8, new QTableWidgetItem(""));
+        ui->tbw_dataverify->setItem(row, 9, new QTableWidgetItem(""));
     if (m_validationCtrl) m_validationCtrl->updateCoherenceStats();
     if (m_validationCtrl) m_validationCtrl->updateOverviewUI();
 

@@ -31,12 +31,14 @@ QVariant MappingModel::data(const QModelIndex &index, int role) const
     // 映射 id 走 UserRole（右键/定位/联动复用）
     if (role == Qt::UserRole && col == ColStatus)
         return m.id;
-    // 类型筛选用：主站类型（UserRole）与 SCD 类型（UserRole+1）
+    // 类型筛选以 RCD 为准；SCD、主站类型仅用于异常数据回退。
     if (col == ColMasterName) {
         if (role == Qt::UserRole)
-            return m.masterPointType;
+            return m.rcdPointType;
         if (role == Qt::UserRole + 1)
             return m.scdPointType;
+        if (role == Qt::UserRole + 2)
+            return m.masterPointType;
     }
 
     if (role == Qt::DisplayRole || role == Qt::EditRole) {

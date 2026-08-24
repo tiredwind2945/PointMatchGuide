@@ -12,11 +12,10 @@ void RcdValidator::validate(ValidateResult &result)
 {
     auto yxList = m_parser.yxList();
     auto ycList = m_parser.ycList();
-
     qDebug() << "[RcdValidator] YX:" << yxList.size() << "YC:" << ycList.size();
 
     result.addInfo("RCD", "RCD000", "开始校核",
-                   QString("共 %1 个遥信, %2 个遥测").arg(yxList.size()).arg(ycList.size()));
+                   QString("遥信 %1，遥测 %2").arg(yxList.size()).arg(ycList.size()));
 
     checkIoaDuplicate(result);
     checkIoaRange(result);

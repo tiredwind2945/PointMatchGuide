@@ -201,13 +201,6 @@ public:
                                 const QVector<MasterPointRecord> &masterPoints,
                                 const QVector<RcdPointRecord> &rcdPoints,
                                 const std::function<void(int, int)> &progress = {});
-    /// 遥控/遥调点直连映射：主站点(3/4) ↔ SCD 遥控点，按名称匹配
-    int buildControlMappings(int projectId);
-    int buildControlMappings(int projectId,
-                             const QVector<MasterPointRecord> &masterPoints,
-                             const QVector<ScdPointRecord> &scdPoints,
-                             const std::function<void(int, int)> &progress = {});
-
     // ---- 静态校验记录 ----
     /// 写入一条校验记录（file/coherence），返回记录 id，失败返回 -1
     int saveValidationRecord(int projectId, const ValidationRecord &rec);

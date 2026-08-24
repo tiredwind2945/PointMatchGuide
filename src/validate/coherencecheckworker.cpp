@@ -1,7 +1,5 @@
 #include "validate/coherencecheckworker.h"
 
-#include <QColor>
-
 #include "dbtypes.h"
 #include "powerpointenginepro.h"
 #include "powerdictmanager.h"
@@ -43,36 +41,44 @@ void CoherenceCheckWorker::process()
         }
 
         const QString masterName = row.masterName;
-        const QString type = row.type;
         const QString rcdName = row.rcdName;
         const QString rcdRef = row.rcdRef;
         const QString scdRef = row.scdRef;
 
-        // 合成点判定：RCD 中的合并计算/虚装置点没有真实 SCD 实体
-        const bool synthetic = (type == "遥信" || type == "遥测")
-            && (rcdRef.isEmpty() || rcdRef == "NULL" || rcdRef.startsWith("DST")
-                || rcdName.contains("复合信号虚装置") || rcdName.contains("合成"));
+        // 合成点判定：RCD 中的合并计算/虚装置点允许没有真实 SCD 实体，
+        // 但仍须继续校验其主站关联。
+        const bool synthetic = rcdRef == "NULL" || rcdRef.startsWith("DST")
+            || rcdName.contains("复合信号虚装置") || rcdName.contains("合成");
 
         QStringList errors;
         QStringList notes;   // 通过但附加说明（如引用归一化匹配）
 
-        // 1. 主站关联
-        if (masterName.isEmpty())
-            errors << "无主站关联";
-        // 2. SCD 关联
-        if (scdRef.isEmpty())
+        // 1. RCD 核心点自身完整性
+        if (row.rcdPointNo.isEmpty())
+            errors << "RCD点号为空";
+        if (rcdName.isEmpty())
+            errors << "RCD点名为空";
+        if (row.rcdType <= 0)
+            errors << "RCD类型无效";
+
+        // 2. RCD → SCD 关联；合成点允许没有 SCD 实体。
+        if (!synthetic && scdRef.isEmpty())
             errors << "无SCD对应点";
-        // 3. 遥信/遥测要求 RCD 关联（遥控/遥调为直连映射，不要求 RCD）
-        if (type != "遥控" && type != "遥调" && rcdName.isEmpty())
-            errors << "无RCD对应点";
-        // 4. IOA
+
+        // 3. RCD → 主站关联
+        if (row.masterPointNo.isEmpty() || masterName.isEmpty())
+            errors << "无主站关联";
         if (row.ioa.isEmpty())
             errors << "无对应IOA";
 
-        // 5. 类型一致性：主站定义类型 vs SCD 关联点类型
-        if (row.masterType > 0 && row.scdType > 0 && row.masterType != row.scdType) {
-            errors << QString("类型不一致(主站=%1,SCD=%2)")
-                          .arg(pointTypeName(row.masterType), pointTypeName(row.scdType));
+        // 4. 类型一致性严格按 RCD → SCD → 主站顺序检查。
+        if (row.rcdType > 0 && row.scdType > 0 && row.rcdType != row.scdType) {
+            errors << QString("类型不一致(RCD=%1,SCD=%2)")
+                          .arg(pointTypeName(row.rcdType), pointTypeName(row.scdType));
+        }
+        if (row.rcdType > 0 && row.masterType > 0 && row.rcdType != row.masterType) {
+            errors << QString("类型不一致(RCD=%1,主站=%2)")
+                          .arg(pointTypeName(row.rcdType), pointTypeName(row.masterType));
         }
 
         // 6. 引用关联强度：精确 / 归一化 / 前缀三种都算合法关联
@@ -90,7 +96,7 @@ void CoherenceCheckWorker::process()
             }
         }
 
-        // 7. 主站名称与 RCD 名称相似度（剥离 "装置名_NULL_" 前缀噪音）
+        // 6. 最后校验主站名称与 RCD 名称相似度（剥离 "装置名_NULL_" 前缀噪音）
         QString rcdNameForMatch = rcdName;
         const int nullPos = rcdNameForMatch.indexOf("_NULL_");
         if (nullPos >= 0)
@@ -101,7 +107,15 @@ void CoherenceCheckWorker::process()
                 errors << QString("名称不匹配(%1%)").arg(score * 100, 0, 'f', 0);
         }
 
-        if (synthetic) {
+        bool nameDifferent = false;
+        for (const QString &error : errors) {
+            if (error.startsWith(QStringLiteral("名称不匹配"))) {
+                nameDifferent = true;
+                break;
+            }
+        }
+
+        if (synthetic && errors.isEmpty()) {
             res.statusText = "◌ 合成点（无SCD实体）";
             res.role = "synthetic";
             res.reason = "合成点";
@@ -113,7 +127,7 @@ void CoherenceCheckWorker::process()
             res.reason = QString();
         } else {
             res.statusText = "× " + errors.join("; ");
-            res.role = errors.contains("名称不匹配") ? "diff" : "suspect";
+            res.role = nameDifferent ? "diff" : "suspect";
             res.reason = errors.join("|");
             res.failBackground = true;
         }

@@ -120,7 +120,9 @@ void StationRemoteCheckEngine::buildTasks(int projectId, const QString &scope, i
         if (scope == "FAILED"
             && m.checkStatus != "FAIL" && m.checkStatus != "TIMEOUT") continue;
 
-        const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
+        const int type = m.rcdPointType != 0
+            ? m.rcdPointType
+            : (m.masterPointType != 0 ? m.masterPointType : m.scdPointType);
         if (typeFilter != 0 && type != typeFilter) continue;
 
         PtmTask t;
@@ -131,8 +133,11 @@ void StationRemoteCheckEngine::buildTasks(int projectId, const QString &scope, i
 
 bool StationRemoteCheckEngine::buildTaskFromMapping(const PointMappingRecord &m, PtmTask &t) const
 {
-    const int type = m.masterPointType != 0 ? m.masterPointType : m.scdPointType;
+    const int type = m.rcdPointType != 0
+        ? m.rcdPointType
+        : (m.masterPointType != 0 ? m.masterPointType : m.scdPointType);
     if (type < 1 || type > 4) return false;              // 遥信/遥测/遥控/遥调
+    if (m.masterPointType != type || m.scdPointType != type) return false;
     if (m.scdReference.isEmpty() || m.masterIoa <= 0) return false;
 
     t.mappingId  = m.id;

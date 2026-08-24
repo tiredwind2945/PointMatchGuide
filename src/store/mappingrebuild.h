@@ -18,9 +18,8 @@ namespace MappingRebuild {
 /// 需要重建的映射类型（按位组合）
 enum Flag {
     None        = 0,
-    RcdToScd    = 1 << 0,   // RCD→SCD（按 point_type + point_no 匹配）
-    MasterToRcd = 1 << 1,   // 主站→RCD（按 point_type + IOA 匹配）
-    Control     = 1 << 2,   // 遥控/遥调（名称相似度匹配）
+    RcdToScd    = 1 << 0,   // RCD→SCD（按 Reference 匹配，所有 RCD 点均保留）
+    MasterToRcd = 1 << 1,   // RCD→主站（按 point_type + 类型内点号匹配）
 };
 
 /// 重建入口。

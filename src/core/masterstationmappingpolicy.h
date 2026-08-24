@@ -18,6 +18,7 @@ inline bool isMasterStationMappingExecutable(const PointMappingRecord &mapping, 
         && !mapping.scdReference.trimmed().isEmpty()
         && (mapping.masterAsdu <= 0 || mapping.masterAsdu == commonAddress)
         && (mapping.masterPointType == PointType::YX || mapping.masterPointType == PointType::YC)
+        && mapping.rcdPointType == mapping.masterPointType
         && mapping.scdPointType == mapping.masterPointType
         && (mapping.masterPointType != PointType::YC
             || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0))
@@ -31,6 +32,7 @@ inline bool isMasterStationMappingExecutable(const MasterStationPointRecord &poi
         && point.masterIoa > 0 && !point.scdReference.trimmed().isEmpty()
         && (point.masterAsdu <= 0 || point.masterAsdu == commonAddress)
         && (point.masterPointType == PointType::YX || point.masterPointType == PointType::YC)
+        && point.rcdPointType == point.masterPointType
         && point.scdPointType == point.masterPointType
         && (point.masterPointType != PointType::YC
             || (qIsFinite(point.masterRatio) && point.masterRatio > 0.0))

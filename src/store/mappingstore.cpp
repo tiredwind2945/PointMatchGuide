@@ -1,13 +1,12 @@
 #include "mappingstore.h"
 
-#include "powerpointenginepro.h"
-#include "powerdictmanager.h"
 #include "dbtypes.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDebug>
 #include <QMap>
+#include <QSet>
 #include <QVariant>
 
 void MappingStore::createTables()
@@ -19,7 +18,7 @@ void MappingStore::createTables()
         "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id      INTEGER NOT NULL,"
         "  scd_point_id    INTEGER,"
-        "  rcd_point_id    INTEGER,"
+        "  rcd_point_id    INTEGER NOT NULL,"
         "  master_point_id INTEGER,"
         "  cime_record_id  INTEGER,"
         "  similarity      REAL DEFAULT 0.0,"
@@ -45,6 +44,8 @@ void MappingStore::createTables()
     query.exec("CREATE INDEX IF NOT EXISTS idx_map_scd ON point_mapping(scd_point_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id)");
+    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_map_project_rcd_unique "
+               "ON point_mapping(project_id, rcd_point_id) WHERE rcd_point_id IS NOT NULL");
 
     // 旧库迁移：point_mapping 缺 manual_confirmed 列时补列
     {
@@ -74,6 +75,11 @@ int MappingStore::savePointMapping(int projectId,
                                  int masterPointId, int cimeRecordId,
                                  double similarity, const QString &mappingStatus)
 {
+    // RCD 是映射聚合根，不允许创建缺少 RCD 的映射记录。
+    if (projectId <= 0 || rcdPointId <= 0) {
+        qWarning() << "Reject point mapping without RCD core, project=" << projectId;
+        return -1;
+    }
     // 检查是否已存在（相同三元组，NULL 字段用 IS NULL 匹配）
     QSqlQuery check(m_db);
     QString checkSql = "SELECT id FROM point_mapping WHERE project_id = ?"
@@ -120,7 +126,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         "  m.check_status, m.last_test_time, m.test_value_sent, m.test_value_recv,"
         "  m.test_error, m.test_reason, m.notes,"
         "  s.reference AS scd_ref, s.name AS scd_name, s.point_type AS scd_type,"
-        "  r.description AS rcd_name, r.point_no AS rcd_no,"
+        "  r.description AS rcd_name, r.point_no AS rcd_no, r.point_type AS rcd_type,"
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
         "  s.ied_name, mp.point_type AS master_type,"
         "  mp.ioa AS master_ioa, r.reference AS rcd_ref, mp.ratio AS master_ratio,"
@@ -130,7 +136,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
         " LEFT JOIN master_point mp ON m.master_point_id = mp.id"
         " WHERE m.project_id = ?"
-        " ORDER BY COALESCE(mp.master_point_no, r.point_no, s.id)"
+        " ORDER BY r.point_type, r.point_no, m.id"
     );
     query.addBindValue(projectId);
     if (query.exec())
@@ -159,15 +165,16 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.scdPointType   = query.value(19).toInt();
             r.rcdPointName   = query.value(20).toString();
             r.rcdPointNo     = query.value(21).toInt();
-            r.masterPointName= query.value(22).toString();
-            r.masterPointNo  = query.value(23).toInt();
-            r.iedName        = query.value(24).toString();
-            r.masterPointType= query.value(25).toInt();
-            r.masterIoa      = normalize104Ioa(r.masterPointType, query.value(26).toInt());
-            r.rcdReference   = query.value(27).toString();
-            r.masterRatio    = query.value(28).toDouble();
-            r.manualConfirmed = query.value(29).toInt() != 0;
-            r.masterAsdu      = query.value(30).toInt();
+            r.rcdPointType   = query.value(22).toInt();
+            r.masterPointName= query.value(23).toString();
+            r.masterPointNo  = query.value(24).toInt();
+            r.iedName        = query.value(25).toString();
+            r.masterPointType= query.value(26).toInt();
+            r.masterIoa      = normalize104Ioa(r.masterPointType, query.value(27).toInt());
+            r.rcdReference   = query.value(28).toString();
+            r.masterRatio    = query.value(29).toDouble();
+            r.manualConfirmed = query.value(30).toInt() != 0;
+            r.masterAsdu      = query.value(31).toInt();
             result.append(r);
         }
     return result;
@@ -190,7 +197,7 @@ QVector<MasterStationPointRecord> MappingStore::loadMasterStationPointTable(int 
         "    WHERE mc.project_id=mp.project_id AND mc.master_point_id=mp.id"
         "      AND mc.mapping_status IN ('AUTO','MANUAL')"
         "      AND mc.rcd_point_id>0 AND mc.scd_point_id>0),"
-        "  r.id, r.description, r.reference,"
+        "  r.id, r.description, r.reference, r.point_type,"
         "  s.id, s.name, s.point_type, s.reference, s.ied_name"
         " FROM master_point mp"
         " LEFT JOIN point_mapping m ON m.id = ("
@@ -222,11 +229,12 @@ QVector<MasterStationPointRecord> MappingStore::loadMasterStationPointTable(int 
         record.rcdPointId = query.value(10).toInt();
         record.rcdPointName = query.value(11).toString();
         record.rcdReference = query.value(12).toString();
-        record.scdPointId = query.value(13).toInt();
-        record.scdPointName = query.value(14).toString();
-        record.scdPointType = query.value(15).toInt();
-        record.scdReference = query.value(16).toString();
-        record.iedName = query.value(17).toString();
+        record.rcdPointType = query.value(13).toInt();
+        record.scdPointId = query.value(14).toInt();
+        record.scdPointName = query.value(15).toString();
+        record.scdPointType = query.value(16).toInt();
+        record.scdReference = query.value(17).toString();
+        record.iedName = query.value(18).toString();
         result.append(record);
     }
     return result;
@@ -251,6 +259,10 @@ bool MappingStore::updateMappingCheckStatus(int mappingId, const QString &status
 
 bool MappingStore::updateMappingLinks(int mappingId, int scdPointId, int rcdPointId, int masterPointId)
 {
+    if (mappingId <= 0 || rcdPointId <= 0) {
+        qWarning() << "Reject mapping update without RCD core, mapping=" << mappingId;
+        return false;
+    }
     QSqlQuery query(m_db);
     query.prepare(
         "UPDATE point_mapping SET scd_point_id=?, rcd_point_id=?, master_point_id=?,"
@@ -341,12 +353,18 @@ int MappingStore::buildRcdToScdMapping(int projectId,
     for (const auto &sp : scdPoints)
         scdRefMap[sp.reference] = sp.id;
 
+    // 自动重建不允许保留无 RCD 的派生占位行；MANUAL 行由用户显式维护，
+    // 但也必须关联 RCD 才符合当前模型。
+    QSqlQuery cleanup(m_db);
+    cleanup.prepare("DELETE FROM point_mapping WHERE project_id=?"
+                    " AND rcd_point_id IS NULL AND mapping_status!='MANUAL'");
+    cleanup.addBindValue(projectId);
+    cleanup.exec();
+
     int count = 0;
     const int total = rcdPoints.size();
     for (int i = 0; i < total; ++i) {
         const auto &rp = rcdPoints.at(i);
-        if (rp.reference.isEmpty()) continue;
-
         int scdId = 0;
 
         // 策略 1: 精确匹配
@@ -378,19 +396,28 @@ int MappingStore::buildRcdToScdMapping(int projectId,
             }
         }
 
-        if (scdId > 0) {
-            // 保护手动修正：该 RCD 点已有 MANUAL 映射时跳过自动重建，
-            // 避免自动生成的 AUTO 行与人工关联并存
-            QSqlQuery chk(m_db);
-            chk.prepare("SELECT id FROM point_mapping WHERE project_id=? AND rcd_point_id=?"
-                        " AND mapping_status='MANUAL' LIMIT 1");
-            chk.addBindValue(projectId);
-            chk.addBindValue(rp.id);
-            if (chk.exec() && chk.next())
-                continue;
-
-            int mid = savePointMapping(projectId, scdId, rp.id, 0, 0, 1.0, "AUTO");
-            if (mid > 0) count++;
+        // 每个 RCD 点必须恰好有一条核心映射行。人工映射优先，自动重建不覆盖。
+        QSqlQuery existing(m_db);
+        existing.prepare("SELECT id, mapping_status FROM point_mapping"
+                         " WHERE project_id=? AND rcd_point_id=? LIMIT 1");
+        existing.addBindValue(projectId);
+        existing.addBindValue(rp.id);
+        if (existing.exec() && existing.next()) {
+            if (existing.value(1).toString() != QStringLiteral("MANUAL")) {
+                QSqlQuery update(m_db);
+                update.prepare("UPDATE point_mapping SET scd_point_id=?,"
+                               " mapping_status='UNMAPPED', updated_at=CURRENT_TIMESTAMP"
+                               " WHERE id=?");
+                update.addBindValue(scdId > 0 ? QVariant(scdId) : QVariant(QVariant::Int));
+                update.addBindValue(existing.value(0).toInt());
+                if (update.exec())
+                    ++count;
+            }
+        } else {
+            const int mid = savePointMapping(projectId, scdId, rp.id, 0, 0,
+                                             scdId > 0 ? 1.0 : 0.0, "UNMAPPED");
+            if (mid > 0)
+                ++count;
         }
         if (progress) progress(i + 1, total);
     }
@@ -402,145 +429,69 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
                                         const QVector<RcdPointRecord> &rcdPoints,
                                         const std::function<void(int, int)> &progress)
 {
-    // 建立 RCD point_no → id 索引
-    // RCD 的 point_no 按类型（遥信/遥测）分别编号（如遥信 1..1071、遥测 1..187），
+    // 建立 RCD (类型, 类型内点号) → id 索引。四种类型使用同一规则，
+    // 不再让遥控/遥调绕过 RCD 直接关联 SCD。
+    // RCD 的 point_no 按类型分别编号（如遥信 1..1071、遥测 1..187），
     // 主站点 master_point_no 同样按类型编号；ioa 是协议地址，遥测通常从
     // 0x4001 起，不能拿它和 RCD 的类型内点号比较。必须按
     // (point_type, master_point_no) 匹配，
-    // 否则遥信/遥测同号点会互相串位；遥控/遥调（类型 3/4）在 RCD 中没有
-    // 对应环节，不参与本函数匹配，由 buildControlMappings 处理。
+    // 否则不同类型的同号点会互相串位。
     QMap<QPair<int, int>, int> rcdKeyMap;   // (point_type, point_no) -> rcd_point.id
     for (const auto &rp : rcdPoints)
-        if (rp.pointType == PointType::YX || rp.pointType == PointType::YC)
+        if (rp.pointType >= PointType::YX && rp.pointType <= PointType::YT)
             rcdKeyMap[{rp.pointType, rp.pointNo}] = rp.id;
 
-    // 兼容旧版本产生的错误关联：主站类型与 RCD 类型不一致的链接
-    // （如遥控误挂遥测、遥测备用位误挂遥信）一律解除，保留原有 RCD→SCD 关联，
-    // 随后按正确规则重建。
-    QSqlQuery heal(m_db);
-    heal.exec(
-        "UPDATE point_mapping SET master_point_id = NULL"
-        " WHERE rcd_point_id IS NOT NULL AND master_point_id IS NOT NULL"
-        "   AND EXISTS (SELECT 1 FROM master_point mp, rcd_point rp"
-        "               WHERE mp.id = point_mapping.master_point_id"
-        "                 AND rp.id = point_mapping.rcd_point_id"
-        "                 AND mp.point_type != rp.point_type)");
+    // 非人工行先解除主站关联，再按当前 RCD 点表确定性重建，避免旧关联残留。
+    QSqlQuery clearAutoMaster(m_db);
+    clearAutoMaster.prepare("UPDATE point_mapping SET master_point_id=NULL,"
+                            " mapping_status='UNMAPPED' WHERE project_id=?"
+                            " AND mapping_status!='MANUAL'");
+    clearAutoMaster.addBindValue(projectId);
+    clearAutoMaster.exec();
 
     int count = 0;
     const int total = masterPoints.size();
+    QSet<int> attachedRcdIds;
     for (int i = 0; i < total; ++i) {
         const auto &mp = masterPoints.at(i);
-        // 遥控/遥调由 buildControlMappings（名称相似度）处理，这里跳过
-        if (mp.pointType != PointType::YX && mp.pointType != PointType::YC)
+        if (mp.pointType < PointType::YX || mp.pointType > PointType::YT)
             continue;
 
         const int rcdId = rcdKeyMap.value({mp.pointType, mp.masterPointNo}, 0);
-        if (rcdId == 0) {
-            // 该主站点在 RCD 中没有同类型同号点（如遥测 188..192 备用位），
-            // 落一条 UNMAPPED 记录，保证主站点在映射表中可见、可人工关联。
-            QSqlQuery chk(m_db);
-            chk.prepare("SELECT id FROM point_mapping WHERE project_id=? AND master_point_id=?"
-                        " AND mapping_status='MANUAL' LIMIT 1");
-            chk.addBindValue(projectId);
-            chk.addBindValue(mp.id);
-            if (!(chk.exec() && chk.next()))
-                savePointMapping(projectId, 0, 0, mp.id, 0, 0.0, "UNMAPPED");
+        // 主站孤立点不生成映射行：一致性校验的行集合严格以 RCD 为准。
+        if (rcdId == 0 || attachedRcdIds.contains(rcdId)) {
+            if (progress) progress(i + 1, total);
             continue;
         }
+        attachedRcdIds.insert(rcdId);
 
-        // 该主站之前若以 UNMAPPED 占位（例如先前 RCD 缺此点），现已匹配，先移除占位行
-        QSqlQuery delUnmapped(m_db);
-        delUnmapped.prepare("DELETE FROM point_mapping WHERE project_id=? AND master_point_id=?"
-                            " AND mapping_status='UNMAPPED'");
-        delUnmapped.addBindValue(projectId);
-        delUnmapped.addBindValue(mp.id);
-        delUnmapped.exec();
-
-        // 查找该 RCD 点已有的映射（不按 project_id 过滤；
-        // 优先 MANUAL 行，避免把主站挂到自动重建的 AUTO 行上）
+        // RCD 核心行应由 buildRcdToScdMapping 创建；为兼容单独触发本阶段的调用，
+        // 若缺失则补建一条 RCD 行，但绝不创建无 RCD 的主站占位。
         QSqlQuery query(m_db);
-        query.prepare("SELECT id FROM point_mapping WHERE rcd_point_id = ?"
-                      " ORDER BY CASE WHEN mapping_status='MANUAL' THEN 0 ELSE 1 END, id LIMIT 1");
+        query.prepare("SELECT id, scd_point_id, mapping_status FROM point_mapping"
+                      " WHERE project_id=? AND rcd_point_id=? LIMIT 1");
+        query.addBindValue(projectId);
         query.addBindValue(rcdId);
 
         if (query.exec() && query.next()) {
-            // 已有映射，关联主站点
-            int mappingId = query.value(0).toInt();
-            QSqlQuery upd(m_db);
-            upd.prepare("UPDATE point_mapping SET master_point_id = ? WHERE id = ?");
-            upd.addBindValue(mp.id);
-            upd.addBindValue(mappingId);
-            if (upd.exec()) count++;
-        } else {
-            int mid = savePointMapping(projectId, 0, rcdId, mp.id, 0, 0.0, "AUTO");
-            if (mid > 0) count++;
-        }
-        if (progress) progress(i + 1, total);
-    }
-    return count;
-}
-
-int MappingStore::buildControlMappings(int projectId,
-                                       const QVector<MasterPointRecord> &masterPoints,
-                                       const QVector<ScdPointRecord> &scdPoints,
-                                       const std::function<void(int, int)> &progress)
-{
-    // 名称匹配依赖电力词典（幂等，重复加载无副作用）
-    PowerDictManager::instance().loadFromResources();
-    PowerPointEnginePro::init();
-
-    // SCD 遥控/遥调点（PointType::YK/YT）
-    QVector<ScdPointRecord> ctrlScds;
-    for (const auto &s : scdPoints)
-        if (s.pointType == PointType::YK || s.pointType == PointType::YT)
-            ctrlScds.append(s);
-    if (ctrlScds.isEmpty())
-        return 0;
-
-    int count = 0;
-    const int total = masterPoints.size();
-    for (int i = 0; i < total; ++i) {
-        const auto &mp = masterPoints.at(i);
-        if (mp.projectId != projectId) continue;
-        if (mp.pointType != PointType::YK && mp.pointType != PointType::YT) continue;
-        if (mp.name.isEmpty() && mp.description.isEmpty()) continue;
-
-        // 保护手动修正：该主站已有 MANUAL 映射时跳过
-        QSqlQuery chk(m_db);
-        chk.prepare("SELECT id FROM point_mapping WHERE project_id=? AND master_point_id=?"
-                    " AND mapping_status='MANUAL' LIMIT 1");
-        chk.addBindValue(projectId);
-        chk.addBindValue(mp.id);
-        if (chk.exec() && chk.next())
-            continue;
-
-        // 在 SCD 遥控点中找名称相似度最高者
-        int bestScd = 0;
-        double bestScore = 0.0;
-        for (const auto &s : ctrlScds) {
-            const double sc = PowerPointEnginePro::match(mp.name, s.description);
-            if (sc > bestScore) {
-                bestScore = sc;
-                bestScd = s.id;
+            if (query.value(2).toString() != QStringLiteral("MANUAL")) {
+                const bool hasScd = query.value(1).toInt() > 0;
+                QSqlQuery update(m_db);
+                update.prepare("UPDATE point_mapping SET master_point_id=?, mapping_status=?,"
+                               " updated_at=CURRENT_TIMESTAMP WHERE id=?");
+                update.addBindValue(mp.id);
+                update.addBindValue(hasScd ? QStringLiteral("AUTO")
+                                           : QStringLiteral("UNMAPPED"));
+                update.addBindValue(query.value(0).toInt());
+                if (update.exec())
+                    ++count;
             }
+        } else {
+            const int mid = savePointMapping(projectId, 0, rcdId, mp.id, 0, 0.0,
+                                             "UNMAPPED");
+            if (mid > 0)
+                ++count;
         }
-        if (bestScd <= 0 || bestScore < 0.6) {
-            // 名称未匹配到 SCD 遥控点：落 UNMAPPED 行保证可见、可人工关联
-            // （顶部已跳过 MANUAL 行，savePointMapping 再按相同三元组去重）
-            savePointMapping(projectId, 0, 0, mp.id, 0, 0.0, "UNMAPPED");
-            continue;
-        }
-
-        // 之前若以 UNMAPPED 占位，现已匹配到 SCD 遥控点，移除占位行
-        QSqlQuery delUnmapped(m_db);
-        delUnmapped.prepare("DELETE FROM point_mapping WHERE project_id=? AND master_point_id=?"
-                            " AND mapping_status='UNMAPPED'");
-        delUnmapped.addBindValue(projectId);
-        delUnmapped.addBindValue(mp.id);
-        delUnmapped.exec();
-
-        const int mid = savePointMapping(projectId, bestScd, 0, mp.id, 0, bestScore, "AUTO");
-        if (mid > 0) count++;
         if (progress) progress(i + 1, total);
     }
     return count;

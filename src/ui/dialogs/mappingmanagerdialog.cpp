@@ -101,6 +101,8 @@ MappingManagerDialog::MappingManagerDialog(QWidget *parent)
     connect(ui->btnCreate, &QPushButton::clicked, this, &MappingManagerDialog::onCreate);
     connect(ui->btnDelete, &QPushButton::clicked, this, &MappingManagerDialog::onDelete);
     connect(ui->btnRefresh, &QPushButton::clicked, this, &MappingManagerDialog::refresh);
+    // 映射行由 RCD 导入自动创建，一条 RCD 只能有一条核心行；禁止手工新增平行记录。
+    ui->btnCreate->hide();
 
     // 下拉懒加载：首次展开时才填充全量项（弹层 Show 事件触发，
     // 延迟到事件循环中执行，避免在弹层打开过程中改动模型）
@@ -307,9 +309,15 @@ void MappingManagerDialog::onApply()
         return;
     }
 
+    const int rcdId = comboId(ui->cmbRcd);
+    if (rcdId <= 0) {
+        QMessageBox::information(this, "映射管理", "RCD 是映射核心，不能解除 RCD 关联。");
+        return;
+    }
+
     auto &db = DBManager::instance();
     bool ok = db.updateMappingLinks(m_currentMappingId,
-                                    comboId(ui->cmbScd), comboId(ui->cmbRcd), comboId(ui->cmbMaster));
+                                    comboId(ui->cmbScd), rcdId, comboId(ui->cmbMaster));
     ok = db.updateMappingStatus(m_currentMappingId, ui->cmbStatus->currentText()) && ok;
     ok = db.updateMappingNotes(m_currentMappingId, ui->notes->text().trimmed()) && ok;
 
@@ -323,8 +331,8 @@ void MappingManagerDialog::onCreate()
     const int scdId = comboId(ui->cmbScd);
     const int rcdId = comboId(ui->cmbRcd);
     const int masterId = comboId(ui->cmbMaster);
-    if (scdId <= 0 && rcdId <= 0 && masterId <= 0) {
-        QMessageBox::information(this, "新建映射", "请至少选择主站点、RCD 或 SCD 中的一个。");
+    if (rcdId <= 0) {
+        QMessageBox::information(this, "新建映射", "RCD 是映射核心，请先选择 RCD 点。");
         return;
     }
 
@@ -344,14 +352,25 @@ void MappingManagerDialog::onDelete()
         QMessageBox::information(this, "映射管理", "请先在表格中选择一条映射。");
         return;
     }
-    if (QMessageBox::question(this, "删除映射",
-            "确定删除当前选中的映射吗？", QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+    const int rcdId = comboId(ui->cmbRcd);
+    if (rcdId <= 0) {
+        QMessageBox::warning(this, "重置映射", "当前记录没有 RCD 核心点，无法重置。");
+        return;
+    }
+    if (QMessageBox::question(this, "重置映射",
+            "确定清除当前 RCD 点的 SCD、主站关联并恢复为未映射吗？",
+            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
         return;
 
-    if (DBManager::instance().deletePointMapping(m_currentMappingId))
+    auto &db = DBManager::instance();
+    bool ok = db.updateMappingLinks(m_currentMappingId, 0, rcdId, 0);
+    ok = db.updateMappingStatus(m_currentMappingId, QStringLiteral("UNMAPPED")) && ok;
+    ok = db.updateMappingNotes(m_currentMappingId, QString()) && ok;
+    ok = db.setMappingManualConfirmed(m_currentMappingId, false, QString()) && ok;
+    if (ok)
         refresh();
     else
-        QMessageBox::warning(this, "删除映射", "删除失败！");
+        QMessageBox::warning(this, "重置映射", "重置失败，请查看日志。");
 }
 
 int MappingManagerDialog::comboId(QComboBox *cmb) const
