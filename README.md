@@ -71,10 +71,12 @@
 - SQLite（Qt SQL/QSQLITE）
 - [QXlsx](3rdparty/QXlsx)：Excel 点表读取和报告导出
 - [PowerCommCore](../powercommcore)：统一提供 IEC 60870-5-104、IEC 61850
-  Client/Server 与 GOOSE；lib60870-C、MMSLite/P61850 均由该核心封装。
+  Client/Server 与 GOOSE；lib60870-C、MMSLite/P61850 均由该核心封装和管理。
 - Windows、Linux；另有仅在 Android 构建时启用的移动端 IEC 104 App
 
-第三方组件来源、集成方式和许可证说明见 [3rdparty/README.md](3rdparty/README.md)。MMSLite 为商业协议栈，lib60870-C 使用 GPLv3+，产品分发前必须确认授权与合规性。
+本仓库自带第三方源码的来源、集成方式和许可证说明见
+[3rdparty/README.md](3rdparty/README.md)。通信核心所使用的 MMSLite 和 lib60870-C
+由 PowerCommCore 统一管理，产品分发前仍必须在 PowerCommCore 侧确认授权与合规性。
 
 ## 构建
 
@@ -84,7 +86,10 @@
 - Qt 5.15 开发环境和 QSQLITE 插件
 - Windows：MSVC 2019 x64 + Ninja（仓库预设环境）
 - Linux：支持 C++17 的 GCC/Clang 及 Qt 5.15
-- 完整的 QXlsx、lib60870 和 61850 第三方源码
+- 仓库同级目录中的完整 `powercommcore` 源码（可通过
+  `POWERCOMMCORE_SOURCE_DIR` 指定其他位置）
+- 本仓库 `3rdparty/QXlsx` 源码（可通过 `QXLSX_SOURCE_DIR`
+  指定其他位置）
 
 ### Windows 预设
 
@@ -126,7 +131,10 @@ CMake 已接入以下 CTest 用例：
 - `uibusiness`：基于 Qt Test 的映射管理和工程模式界面行为。
 - `mappingrebuild`：SQLite 临时库中的映射重建。
 - `scdversion`：SCD 版本和谱系识别。
-- `iec104_smoke`、`iec61850_smoke`：协议冒烟测试。
+- `iec104_smoke`：IEC 104 本机回环协议冒烟测试。
+- `iec61850clientdialog`、`iec61850reportdecoder`、`iec61850simuhelper`：
+  IEC 61850 客户端界面、Report 解码和服务端模拟策略回归测试。
+- PowerCommCore 内的协议门面、服务端和生命周期测试由该仓库自行维护。
 
 ```bash
 ctest --test-dir .build/release --output-on-failure
@@ -171,8 +179,6 @@ pointmatchguide/
 │   ├── parser/              SCD/RCD/CIME/Excel/后台记录解析
 │   ├── store/               SQLite 数据访问层
 │   ├── validate/            文件与跨文件校验器
-│   ├── iec104/              IEC 104 Client/Server 封装
-│   ├── iec61850/            MMS 门面及 GOOSE 实现
 │   ├── models/              Qt Model/Proxy Model
 │   ├── ui/                  页面控制器、对话框和 UI 辅助
 │   ├── logging/             分类日志
@@ -180,7 +186,7 @@ pointmatchguide/
 │   ├── test/                单元测试与协议冒烟测试
 │   └── docs/                模块及架构设计文档
 ├── database/                SQLite 表结构与数据库说明
-├── 3rdparty/                QXlsx、lib60870-C、61850 内核
+├── 3rdparty/                本项目直接使用的 QXlsx
 ├── doc/                     用户手册、规范与参考资料
 ├── testfile/                示例工程文件和测试数据
 ├── package_windows.bat      Windows 单文件打包

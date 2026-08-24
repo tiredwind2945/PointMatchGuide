@@ -311,7 +311,6 @@ add_executable(pmg_104_smoke
 )
 target_include_directories(pmg_104_smoke PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${POWERCOMMCORE_SOURCE_DIR}/src/iec104
     ${PROJECT_SOURCE_DIR}/core
     ${PROJECT_SOURCE_DIR}/logging
 )

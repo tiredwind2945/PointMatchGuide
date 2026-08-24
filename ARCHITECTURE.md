@@ -82,7 +82,7 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 │ Protocol Facades                                            │
 │ IEC 104、IEC 61850、GOOSE；只暴露事件和领域数据               │
 ├──────────────────────────────────────────────────────────────┤
-│ Qt / SQLite / QXlsx / lib60870 / SISCO MMSLite              │
+│ Qt / SQLite / QXlsx / PowerCommCore                         │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -139,7 +139,8 @@ Core 不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObje
   PowerCommCore 的 Qt/领域值类型，不暴露 lib60870、MMSLite 或 P6Data。
 - 应用启动阶段通过 `PowerComm::PlatformHelpers` 的统一入口处理核心提权辅助
   进程，不感知 PrivPort、GooseRoot、JSON 载荷或内部命令格式。
-- `src/iec103`：源码已保留，但当前未接入主程序构建。
+- IEC 103 目前不是主程序已交付能力；后续如需接入，必须通过
+  PowerCommCore 的公开门面，不在本仓库恢复协议实现副本。
 
 协议层不得依赖 Qt Widgets。协议事件通过 signals/slots 上送，Controller 或 Core 决定如何展示和处理。
 
@@ -273,7 +274,8 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
 | 解析器测试 | 最小临时文件和异常输入 | `historyeventparser`、`scdversion` |
 | Store 集成测试 | 临时 SQLite 数据库中的多 Store 协作 | `mappingrebuild`、`storeintegration` |
 | Qt UI 测试 | offscreen 下验证 Model/Proxy、Dialog 和信号 | `uibusiness` |
-| 协议冒烟测试 | 本机回环或最小 SCD 验证主通信链路 | `iec104_smoke`、`iec61850_smoke` |
+| 协议冒烟测试 | 本机回环验证产品侧通信接入 | `iec104_smoke` |
+| IEC 61850 适配回归 | 验证客户端界面、Report 解码和模拟策略 | `iec61850clientdialog`、`iec61850reportdecoder`、`iec61850simuhelper` |
 | 现场诊断测试 | 连接真实设备，默认不进入 CTest | `pmg_104_gi_test` |
 
 新增核心逻辑必须覆盖正常、边界和异常输入；跨模块功能应增加集成测试；UI 测试优先验证行为、状态和信号，不测试像素级样式。
@@ -293,11 +295,11 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
 ## 12. 第三方边界
 
 - QXlsx：Excel 点表解析和 Excel 报告输出。
-- lib60870-C：IEC 60870-5-104 协议栈。
-- SISCO MMSLite/P61850：IEC 61850 MMS Server 和模型能力。
+- PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850 和
+  GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
 - Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
 
-第三方类型和回调应由本项目门面转换为 `QString`、Qt 值类型和领域事件，避免第三方 API 扩散到业务层。许可证要求见 [第三方组件说明](3rdparty/README.md)。
+第三方类型和回调应由 PowerCommCore 门面转换为 `QString`、Qt 值类型和领域事件，避免第三方 API 扩散到业务层。本项目自带组件的许可证要求见 [第三方组件说明](3rdparty/README.md)，通信依赖的授权由 PowerCommCore 统一管理。
 
 ## 13. 演进原则
 
