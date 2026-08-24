@@ -125,6 +125,7 @@ void Iec104ServerDialog::onImport()
     QApplication::setOverrideCursor(Qt::WaitCursor);
     bool ok = false;
     QString summary;
+    QString parseError;
     if (ext == "rcd") {
         RcdParser parser;
         ok = parser.parse(path).isSuccess();
@@ -156,9 +157,12 @@ void Iec104ServerDialog::onImport()
             importPoints(pts, summary);
         }
     } else if (ext == "xlsx") {
-        XlsxPointTable pointTable;
-        ok = XlsxParser::parse(path, &pointTable);
+        const auto parseResult = XlsxParser::parse(path);
+        ok = parseResult.isSuccess();
+        if (!ok)
+            parseError = parseResult.error().message;
         if (ok) {
+            const XlsxPointTable &pointTable = parseResult.value();
             const auto &yxList = pointTable.yxPoints;
             const auto &ycList = pointTable.ycPoints;
             const auto &ykList = pointTable.ykPoints;
@@ -204,7 +208,9 @@ void Iec104ServerDialog::onImport()
     QApplication::restoreOverrideCursor();
 
     if (!ok)
-        QMessageBox::warning(this, "导入点表", "点表解析失败，请检查文件格式。");
+        QMessageBox::warning(this, "导入点表",
+            parseError.isEmpty() ? "点表解析失败，请检查文件格式。"
+                                 : QString("点表解析失败：%1").arg(parseError));
     QSettings().setValue("LastOpenDir", QFileInfo(path).absolutePath());
 }
 

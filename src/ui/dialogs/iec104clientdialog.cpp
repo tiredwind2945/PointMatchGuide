@@ -268,9 +268,10 @@ void Iec104ClientDialog::onImport()
             importPoints(pts, summary);
         }
     } else if (ext == "xlsx") {
-        XlsxPointTable pointTable;
-        ok = XlsxParser::parse(path, &pointTable);
+        const auto parseResult = XlsxParser::parse(path);
+        ok = parseResult.isSuccess();
         if (ok) {
+            const XlsxPointTable &pointTable = parseResult.value();
             const auto &yxList = pointTable.yxPoints;
             const auto &ycList = pointTable.ycPoints;
             const auto &ykList = pointTable.ykPoints;

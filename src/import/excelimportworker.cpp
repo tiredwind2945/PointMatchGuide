@@ -41,14 +41,12 @@ void ExcelImportWorker::process()
 {
     // 1. 解析（工作线程中执行，不阻塞主线程事件循环）
     emit progressText(QStringLiteral("正在解析遥信/遥测/遥控表..."));
-    XlsxPointTable pointTable;
-    QString parseError;
-    if (!XlsxParser::parse(m_filePath, &pointTable, &parseError)) {
-        emit finished(false, parseError.isEmpty()
-            ? QStringLiteral("文件无法打开或不是有效的 Excel 文件。")
-            : parseError, 0);
+    const auto parseResult = XlsxParser::parse(m_filePath);
+    if (!parseResult) {
+        emit finished(false, parseResult.error().message, 0);
         return;
     }
+    const XlsxPointTable &pointTable = parseResult.value();
     const auto &yxList = pointTable.yxPoints;
     const auto &ycList = pointTable.ycPoints;
     const auto &ykList = pointTable.ykPoints;

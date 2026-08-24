@@ -71,10 +71,10 @@ void BackendVerifyController::onImport()
     if (path.isEmpty()) return;
 
     HistoryEventParser parser;
-    QString err;
-    if (!parser.parse(path, &err)) {
+    const auto status = parser.parseFile(path);
+    if (!status) {
         QMessageBox::warning(m_window, "导入告警记录",
-            QString("解析失败：%1").arg(err));
+            QString("解析失败：%1").arg(status.error().message));
         return;
     }
 

@@ -9,8 +9,14 @@ PointTableValidator::PointTableValidator(const QString &filePath)
 {
     // 预解析一次并缓存结果
     if (QFile::exists(filePath)) {
-        XlsxPointTable table;
-        m_parsed = XlsxParser::parse(filePath, &table);
+        const auto parseResult = XlsxParser::parse(filePath);
+        m_parsed = parseResult.isSuccess();
+        if (!m_parsed) {
+            qWarning() << "[PointTableValidator] 解析失败:"
+                       << parseResult.error().message << parseResult.error().context;
+            return;
+        }
+        const XlsxPointTable &table = parseResult.value();
         m_yxCache = table.yxPoints;
         m_ycCache = table.ycPoints;
         m_ykCache = table.ykPoints;

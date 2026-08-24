@@ -56,8 +56,7 @@ int main(int argc, char *argv[])
     CHECK(writeUtf8(validPath, content), "写入 UTF-8 测试文件");
 
     HistoryEventParser parser;
-    QString error;
-    CHECK(parser.parse(validPath, &error), "有效历史事件文件解析成功");
+    CHECK(parser.parseFile(validPath), "有效历史事件文件解析成功");
     CHECK(parser.encoding() == QStringLiteral("UTF-8"), "识别 UTF-8 编码");
     CHECK(parser.events().size() == 2, "无效时间及缺字段行被跳过");
     if (parser.events().size() == 2) {
@@ -75,8 +74,7 @@ int main(int argc, char *argv[])
         "序号,等级,发生时间,厂站,间隔,装置,告警对象,告警动作\n"
         "1,变位,2026-08-18 10:01:02,测试站,1号间隔,测控1,\"断路器,一号\",\"SOE \"\"合\"\"\"\n");
     CHECK(writeUtf8(quotedPath, quotedContent), "写入含引号和逗号的 CSV");
-    error.clear();
-    CHECK(parser.parse(quotedPath, &error), "规范 CSV 引号字段解析成功");
+    CHECK(parser.parseFile(quotedPath), "规范 CSV 引号字段解析成功");
     CHECK(parser.events().size() == 1
               && parser.events().first().object == QStringLiteral("断路器,一号")
               && parser.events().first().action == QStringLiteral("SOE \"合\""),
@@ -92,8 +90,7 @@ int main(int argc, char *argv[])
     for (int column = 0; column < xlsxRow.size(); ++column)
         workbook.write(2, column + 1, xlsxRow.at(column));
     CHECK(workbook.saveAs(xlsxPath), "写入 XLSX 测试文件");
-    error.clear();
-    CHECK(parser.parse(xlsxPath, &error), "XLSX 历史事件解析成功");
+    CHECK(parser.parseFile(xlsxPath), "XLSX 历史事件解析成功");
     CHECK(parser.encoding() == QStringLiteral("XLSX"), "XLSX 来源类型标识正确");
     CHECK(parser.events().size() == 1
               && parser.events().first().object == QStringLiteral("断路器1"),
@@ -101,15 +98,17 @@ int main(int argc, char *argv[])
 
     const QString invalidPath = directory.filePath(QStringLiteral("invalid.csv"));
     CHECK(writeUtf8(invalidPath, QStringLiteral("a,b,c\n1,2,3\n")), "写入无效测试文件");
-    error.clear();
-    CHECK(!parser.parse(invalidPath, &error), "缺少历史事件表头时解析失败");
-    CHECK(!error.isEmpty(), "解析失败返回可诊断错误");
+    const auto invalidStatus = parser.parseFile(invalidPath);
+    CHECK(!invalidStatus, "缺少历史事件表头时解析失败");
+    CHECK(!invalidStatus.error().message.isEmpty(), "解析失败返回可诊断错误");
     CHECK(parser.events().isEmpty(), "失败后不残留上一次解析结果");
 
-    error.clear();
-    CHECK(!parser.parse(directory.filePath(QStringLiteral("missing.csv")), &error),
+    const auto missingStatus = parser.parseFile(
+        directory.filePath(QStringLiteral("missing.csv")));
+    CHECK(!missingStatus,
           "文件不存在时解析失败");
-    CHECK(error == QStringLiteral("历史事件文件不存在"), "文件不存在错误明确");
+    CHECK(missingStatus.error().message == QStringLiteral("历史事件文件不存在"),
+          "文件不存在错误明确");
 
     std::printf("\n%s (%d 项失败)\n",
                 g_failures == 0 ? "ALL PASS" : "HAS FAILURES", g_failures);
