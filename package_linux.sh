@@ -44,7 +44,7 @@ done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$SCRIPT_DIR"
-VERSION="1.1.0"
+VERSION="1.2.0"
 DIST_DIR="${OUT_DIR:-$(dirname "$REPO_ROOT")/dist}"
 PKG_NAME="PointMatchGuide_${VERSION}"
 

@@ -73,7 +73,7 @@ $ErrorActionPreference = 'Stop'
 # 脚本被提取到临时目录运行，仓库根目录由 bat 传入
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $SrcDir   = Join-Path $RepoRoot 'src'
-$Version  = '1.1.0'
+$Version  = '1.2.0'
 
 if (-not $QtBin) { $QtBin = 'C:\Qt\5.15.2\msvc2019_64\bin' }
 if (-not $SevenZip) { $SevenZip = 'C:\Program Files\7-Zip\7z.exe' }
