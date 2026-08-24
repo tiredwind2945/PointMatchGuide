@@ -93,9 +93,9 @@ private:
     void confirmRow(int sourceRow, bool pass);
     /// 清除当前行的人工确认（模型置空 + 映射状态回 UNTESTED）
     void clearManualResult(int sourceRow);
-    /// 按 IOA 查找映射并写回测试结果（check_status / 接收值 / 测试时间）
+    /// 写回测试结果；有 mappingId 时精确更新当前 RCD 行，否则按类型/IOA 更新。
     void writeManualResultToDb(int ioa, const QString &status, const QString &recv,
-                               int pointType);
+                               int pointType, int mappingId = 0);
     /// 遥控二次认证：弹登录框校验用户名密码，通过返回 true
     bool requireLoginReauth();
 

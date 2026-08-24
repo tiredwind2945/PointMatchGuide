@@ -46,11 +46,15 @@ bool Simu104FilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sour
         if (iedName != m_iedFilter) return false;
     }
 
-    // 文本搜索：匹配 IOA / 名称 / IED / 当前值
+    // 文本搜索：同时覆盖 RCD 基准字段与关联的主站字段。
     if (!m_searchText.isEmpty()) {
         static const int searchCols[] = {
             Simu104Model::ColIOA,
+            Simu104Model::ColRcdPointNo,
+            Simu104Model::ColRcdName,
+            Simu104Model::ColRcdReference,
             Simu104Model::ColName,
+            Simu104Model::ColMappingState,
             Simu104Model::ColIED,
             Simu104Model::ColValue
         };

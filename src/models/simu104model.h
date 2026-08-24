@@ -10,12 +10,20 @@
 
 /// 104 主站模拟点表行数据
 struct Simu104Point {
+    int mappingId = 0;          // RCD 聚合映射 ID，人工确认按此精确回写
+    int rcdPointId = 0;
+    int rcdPointNo = 0;
+    QString rcdName;
+    QString rcdReference;
     int ioa = 0;
     int asdu = 0;               // 主站点表公共地址（用于与通道 ASDU 一致性校验）
+    int masterPointId = 0;
     int masterPointNo = 0;
     QString masterName;
     QString iedName;
-    int pointType = 0;          // 1=遥信 2=遥测
+    int pointType = 0;          // 以 RCD 类型为准：1遥信 2遥测 3遥控 4遥调
+    bool masterMapped = false;  // 关联主站点且具有有效 IOA
+    QString mappingState;       // 已映射 / 未映射 / 类型不一致
     QString currentValue;       // 遥信: "合"/"分", 遥测: "126.35"
     QString quality;            // "GOOD" / "BAD"
     QDateTime updateTime;
@@ -26,17 +34,21 @@ struct Simu104Point {
     QString manualResult;       // 人工确认结果：""（未确认）/ 已完成 / 未完成
 };
 
-/// 104 主站模拟点表 Model (11列)
+/// 104 主站模拟点表 Model：每个 RCD 聚合映射固定生成一行。
 class Simu104Model : public QAbstractTableModel
 {
     Q_OBJECT
 public:
     enum Column {
-        ColIOA = 0,
+        ColRcdPointNo = 0,
+        ColRcdName,
+        ColRcdReference,
+        ColType,
+        ColIOA,
         ColPointNo,
         ColName,
+        ColMappingState,
         ColIED,
-        ColType,
         ColValue,
         ColQuality,
         ColTime,
@@ -94,6 +106,6 @@ signals:
 
 private:
     QVector<Simu104Point> m_points;
-    QHash<quint64, int> m_ioaToRow; ///< (类型,IOA)→行号 索引（loadFromDB 重建；同类型重复 IOA 保留首行）
+    QHash<quint64, QVector<int>> m_ioaToRows; ///< (RCD类型,主站IOA)→行号列表，保留歧义映射
     static const QStringList s_headers;
 };

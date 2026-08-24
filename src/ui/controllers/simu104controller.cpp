@@ -232,12 +232,15 @@ void Simu104Controller::reloadControlPointCombos()
     if (m_model) {
         for (int i = 0; i < m_model->pointCount(); ++i) {
             const auto &pt = m_model->pointAt(i);
+            // 未关联有效主站 IOA 或类型冲突的 RCD 点只展示，不参与协议操作。
+            if (!pt.masterMapped || pt.mappingState != QStringLiteral("已映射"))
+                continue;
             if (pt.pointType == PointType::YK)
                 ui->cmb_simu104_yk_ioa->addItem(
-                    QString("%1 - %2").arg(pt.ioa).arg(pt.masterName), pt.ioa);
+                    QString("%1 - %2").arg(pt.ioa).arg(pt.rcdName), pt.ioa);
             else if (pt.pointType == PointType::YT)
                 ui->cmb_simu104_yt_ioa->addItem(
-                    QString("%1 - %2").arg(pt.ioa).arg(pt.masterName), pt.ioa);
+                    QString("%1 - %2").arg(pt.ioa).arg(pt.rcdName), pt.ioa);
         }
     }
     ui->cmb_simu104_yk_ioa->setCurrentIndex(-1);
@@ -646,6 +649,12 @@ void Simu104Controller::onTableDoubleClicked(const QModelIndex &index)
         return;
     const auto &pt = m_model->pointAt(row);
 
+    if (!pt.masterMapped || pt.mappingState != QStringLiteral("已映射")) {
+        QMessageBox::information(m_window, QStringLiteral("主站模拟"),
+            QStringLiteral("该 RCD 点未关联有效且类型一致的主站 IOA，不能执行协议操作。"));
+        return;
+    }
+
     // 遥控/遥调点：双击自动选中下拉框中对应点（便于人工遥控/遥调，无需连接即可查点）
     auto selectByIoa = [](QComboBox *cb, int ioa) {
         if (!cb) return;
@@ -658,12 +667,12 @@ void Simu104Controller::onTableDoubleClicked(const QModelIndex &index)
     };
     if (pt.pointType == PointType::YK) {
         selectByIoa(ui->cmb_simu104_yk_ioa, pt.ioa);
-        appendEvent(QString("已选择遥控 IOA=%1（%2）").arg(pt.ioa).arg(pt.masterName));
+        appendEvent(QString("已选择遥控 IOA=%1（%2）").arg(pt.ioa).arg(pt.rcdName));
         return;
     }
     if (pt.pointType == PointType::YT) {
         selectByIoa(ui->cmb_simu104_yt_ioa, pt.ioa);
-        appendEvent(QString("已选择遥调 IOA=%1（%2）").arg(pt.ioa).arg(pt.masterName));
+        appendEvent(QString("已选择遥调 IOA=%1（%2）").arg(pt.ioa).arg(pt.rcdName));
         return;
     }
 
@@ -702,7 +711,7 @@ void Simu104Controller::onTableContextMenu(const QPoint &pos)
 
     const auto &pt = m_model->pointAt(sourceRow);
     QMenu menu(m_window);
-    QAction *actPass  = menu.addAction(QString("确认通过（已完成）：%1").arg(pt.masterName));
+    QAction *actPass  = menu.addAction(QString("确认通过（已完成）：%1").arg(pt.rcdName));
     QAction *actFail  = menu.addAction("确认未通过（未完成）");
     QAction *actClear = menu.addAction("清除确认");
     QAction *chosen = menu.exec(ui->tbv_simu104->viewport()->mapToGlobal(pos));
@@ -718,7 +727,8 @@ void Simu104Controller::confirmRow(int sourceRow, bool pass)
 {
     const auto &pt = m_model->pointAt(sourceRow);
     m_model->setManualResult(sourceRow, pass ? "已完成" : "未完成");
-    writeManualResultToDb(pt.ioa, pass ? "PASS" : "FAIL", pt.currentValue, pt.pointType);
+    writeManualResultToDb(pt.ioa, pass ? "PASS" : "FAIL", pt.currentValue,
+                          pt.pointType, pt.mappingId);
     appendEvent(QString("人工确认 IOA=%1 %2").arg(pt.ioa).arg(pass ? "已完成" : "未完成"));
 }
 
@@ -730,24 +740,28 @@ void Simu104Controller::clearManualResult(int sourceRow)
     const int projectId = DBManager::instance().isProjectOpen()
                           ? DBManager::instance().currentProjectId() : 0;
     if (projectId > 0) {
-        const auto mappings = DBManager::instance().loadPointMappings(projectId);
-        for (const auto &m : mappings) {
-            // 按 (类型, IOA) 匹配并更新全部同号映射，避免跨类型同号时误清/漏清
-            if (m.masterIoa == pt.ioa && m.masterPointType == pt.pointType && m.id > 0)
-                DBManager::instance().updateMappingCheckStatus(m.id, "UNTESTED");
-        }
+        // RCD 行身份由 mappingId 决定，避免重复 IOA 误清其它 RCD 行。
+        if (pt.mappingId > 0)
+            DBManager::instance().updateMappingCheckStatus(pt.mappingId, "UNTESTED");
     }
     appendEvent(QString("清除人工确认 IOA=%1").arg(pt.ioa));
 }
 
 // 按 IOA 查找映射并写回测试结果（check_status / 接收值 / 测试时间），供验收报告使用
 void Simu104Controller::writeManualResultToDb(int ioa, const QString &status,
-                                              const QString &recv, int pointType)
+                                              const QString &recv, int pointType,
+                                              int mappingId)
 {
     const int projectId = DBManager::instance().isProjectOpen()
                           ? DBManager::instance().currentProjectId() : 0;
     if (projectId <= 0)
         return;
+
+    if (mappingId > 0) {
+        DBManager::instance().updateMappingTestResult(
+            mappingId, status, QString(), recv, 0.0);
+        return;
+    }
 
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
     for (const auto &m : mappings) {
@@ -805,7 +819,7 @@ void Simu104Controller::checkAsduConsistency()
     appendEvent(QString("公共地址不一致：通道 ASDU=%1，点表含 %2（%3 个点不匹配）")
                     .arg(chAsdu).arg(badAsdus.join(QStringLiteral("、"))).arg(badPoints));
     QMessageBox::warning(m_window, "104公共地址",
-        QString("主站点表包含 %1 种公共地址：%2。\n"
+        QString("RCD 基准表中已映射主站点包含 %1 种公共地址：%2。\n"
                 "当前 104 通道公共地址为 %3，本模块按通道地址收发。\n"
                 "公共地址为 %4 的 %5 个点将无法收到/显示数据，请核对通道配置与点表。")
             .arg(asdus.size()).arg(allAsdus.join(QStringLiteral("、")))
