@@ -148,8 +148,9 @@ void Simu61850Controller::init()
     ui->tbv_61850->setHorizontalHeader(filterHeader);
     connect(filterHeader, &FilterHeaderView::filterTextChanged,
             m_proxy, &ColumnFilterProxyModel::setColumnFilter);
-    // 点击表头排序：由代理基类的数值感知 lessThan 完成，升序/降序切换
-    ui->tbv_61850->setSortingEnabled(true);
+    // 装置模拟点表只需要逐列过滤；关闭排序及排序指示，避免批量模型更新时行持续重排。
+    filterHeader->setSortIndicatorShown(false);
+    ui->tbv_61850->setSortingEnabled(false);
     // 显示行号（垂直表头）：随过滤自动更新，末尾行号即当前可见行数
     ui->tbv_61850->verticalHeader()->setVisible(true);
     ui->tbv_61850->verticalHeader()->setDefaultSectionSize(24);

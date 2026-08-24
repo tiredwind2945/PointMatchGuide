@@ -105,8 +105,9 @@ void Simu104Controller::init()
     ui->tbv_simu104->setHorizontalHeader(filterHeader);
     connect(filterHeader, &FilterHeaderView::filterTextChanged,
             m_proxy, &ColumnFilterProxyModel::setColumnFilter);
-    // 点击表头排序：由代理基类的数值感知 lessThan 完成，升序/降序切换
-    ui->tbv_simu104->setSortingEnabled(true);
+    // 模拟点表只需要逐列过滤；关闭排序及排序指示，避免总召批量刷新时行持续重排。
+    filterHeader->setSortIndicatorShown(false);
+    ui->tbv_simu104->setSortingEnabled(false);
     ui->tbv_simu104->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     connect(ui->tbv_simu104, &QTableView::doubleClicked,
             this, &Simu104Controller::onTableDoubleClicked);

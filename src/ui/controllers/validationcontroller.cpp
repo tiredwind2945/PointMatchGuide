@@ -17,6 +17,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "refmatcher.h"
 #include "ui/simuuihelper.h"
 #include "ui/asyncutil.h"
+#include "custom_widgets/filterheaderview.h"
 #include "validate/coherencecheckworker.h"
 #include "validate/filevalidationworker.h"
 
@@ -237,12 +238,24 @@ void ValidationController::init()
     ui->tbw_dataverify->verticalHeader()->setVisible(true);
     ui->tbw_dataverify->setAlternatingRowColors(true);
     ui->tbw_dataverify->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_dataverify->setEditTriggers(QAbstractItemView::DoubleClicked);
-    ui->tbw_dataverify->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    ui->tbw_dataverify->horizontalHeader()->setStretchLastSection(true);
     ui->tbw_dataverify->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    // 右键表头：选择显示/隐藏列
-    setupColumnHideMenu(ui->tbw_dataverify, WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE);
+    // 使用统一的双行过滤表头：第二行支持逐列包含过滤，右键菜单负责列显隐。
+    auto *coherenceHeader = new FilterHeaderView(Qt::Horizontal, ui->tbw_dataverify);
+    ui->tbw_dataverify->setHorizontalHeader(coherenceHeader);
+    coherenceHeader->setSectionResizeMode(QHeaderView::Interactive);
+    coherenceHeader->setStretchLastSection(true);
+    // QTableWidget 默认未启用排序；没有排序状态时 FilterHeaderView 不会绘制
+    // 当前排序列右下角的升/降序箭头。与两个模拟点表保持一致。
+    ui->tbw_dataverify->setSortingEnabled(true);
+    connect(coherenceHeader, &FilterHeaderView::filterTextChanged, this,
+            [this](int column, const QString &text) {
+        const QString filter = text.trimmed();
+        if (filter.isEmpty())
+            m_coherenceColumnFilters.remove(column);
+        else
+            m_coherenceColumnFilters.insert(column, filter);
+        applyCoherenceFilter();
+    });
 
     // 表格体右键菜单：手动标记该点位已匹配（人工确认）
     ui->tbw_dataverify->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -278,10 +291,16 @@ void ValidationController::init()
 }
 
 void ValidationController::refreshDataVerifyTable(){
+    // 填表期间必须暂停排序：否则 setItem 可能即时移动行，导致后续列写入到错误行。
+    const bool sortingEnabled = ui->tbw_dataverify->isSortingEnabled();
+    const int sortColumn = ui->tbw_dataverify->horizontalHeader()->sortIndicatorSection();
+    const Qt::SortOrder sortOrder = ui->tbw_dataverify->horizontalHeader()->sortIndicatorOrder();
+    ui->tbw_dataverify->setSortingEnabled(false);
     ui->tbw_dataverify->setRowCount(0);
 
     if (!DBManager::instance().isProjectOpen() || m_window->projectId() <= 0) {
         qDebug() << "No project open.";
+        ui->tbw_dataverify->setSortingEnabled(sortingEnabled);
         return;
     }
 
@@ -318,6 +337,11 @@ void ValidationController::refreshDataVerifyTable(){
     }
 
     resizeTableColumnsToContents(ui->tbw_dataverify);
+    if (sortingEnabled) {
+        ui->tbw_dataverify->setSortingEnabled(true);
+        if (sortColumn >= 0)
+            ui->tbw_dataverify->sortItems(sortColumn, sortOrder);
+    }
     // 重建后重应用当前筛选（radio/关键字），避免新表全量显示导致统计口径错乱
     applyCoherenceFilter();
 }
@@ -341,6 +365,12 @@ void ValidationController::applyCoherenceFilter()
                 }
             }
             if (!kwMatch) show = false;
+        }
+        // 表头逐列条件与 Radio、全局关键字叠加，统一采用不区分大小写的包含匹配。
+        for (auto it = m_coherenceColumnFilters.cbegin();
+             show && it != m_coherenceColumnFilters.cend(); ++it) {
+            const auto *item = ui->tbw_dataverify->item(row, it.key());
+            show = item && item->text().contains(it.value(), Qt::CaseInsensitive);
         }
         ui->tbw_dataverify->setRowHidden(row, !show);
     }
@@ -588,6 +618,13 @@ void ValidationController::onCoherenceFinished(
     const int statusCol = 8;
     int passCount = 0, failCount = 0, syntheticCount = 0, manualCount = 0;
 
+    // 结果的 rowIndex 以发起校验时的表格顺序为准；批量写回期间禁用排序，
+    // 防止写入状态列后行被移动，使后续结果落到错误的点位上。
+    const bool sortingEnabled = ui->tbw_dataverify->isSortingEnabled();
+    const int sortColumn = ui->tbw_dataverify->horizontalHeader()->sortIndicatorSection();
+    const Qt::SortOrder sortOrder = ui->tbw_dataverify->horizontalHeader()->sortIndicatorOrder();
+    ui->tbw_dataverify->setSortingEnabled(false);
+
     for (const auto &res : results) {
         const int row = res.rowIndex;
         if (row < 0 || row >= ui->tbw_dataverify->rowCount())
@@ -622,8 +659,15 @@ void ValidationController::onCoherenceFinished(
         }
     }
 
+    if (sortingEnabled) {
+        ui->tbw_dataverify->setSortingEnabled(true);
+        if (sortColumn >= 0)
+            ui->tbw_dataverify->sortItems(sortColumn, sortOrder);
+    }
+
     resizeTableColumnsToContents(ui->tbw_dataverify);
-    updateCoherenceStats();
+    // 状态列刚刚批量写回，需重新应用表头状态过滤条件并同步可见行统计。
+    applyCoherenceFilter();
     // 一致性校验结果入库（供总览追溯最近校验时间）
     if (m_window->projectId() > 0) {
         int totalRows = 0;

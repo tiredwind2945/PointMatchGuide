@@ -78,7 +78,7 @@ private:
     /// 按类型/关键字筛选校验结果表格
     void applyFilter();
 
-    /// 按类型 Radio + 关键字筛选一致性校验表格（表格重建后需重新调用）
+    /// 叠加类型 Radio、关键字和 FilterHeaderView 逐列条件筛选一致性校验表格
     void applyCoherenceFilter();
 
     /// 一致性校验表格右键菜单：手动标记该点位已匹配（人工确认）
@@ -97,6 +97,7 @@ private:
     // ---- 校验缓存 ----
     ValidateResult m_lastValidateResult;
     QMap<QString, QVector<ValidateItem>> m_categorizedResults;
+    QMap<int, QString> m_coherenceColumnFilters; // 一致性表格逐列包含条件
     QSet<QString> m_validatedCategories;
     int m_coherencePassCount = 0;
     int m_coherenceFailCount = 0;
