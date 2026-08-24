@@ -2,7 +2,7 @@
 
 > 适用版本：PointMatchGuide（Qt5.15 / C++17 / Linux）
 > 模块：`PowerCommCore/src/iec61850/gse/`（协议/传输/引擎）+
-> `src/parser/`（产品侧 SCD/Communication 解析）
+> `PowerCommCore/src/data/parser/`（公共 SCD/Communication 解析）
 
 ## 一、功能目标
 

@@ -156,20 +156,19 @@ set(SRC_FILES
     ui/dialogs/logwindow.cpp
 )
 set(PARSER_FILES
-    parser/scdworker.h
-    parser/excelimportworker.h
-    parser/excelimportworker.cpp
+    import/scdworker.h
+    import/excelimportworker.h
+    import/excelimportworker.cpp
     ui/asyncutil.h
-    parser/rcdimportworker.h
-    parser/rcdimportworker.cpp
-    parser/scdwriteworker.h
-    parser/scdwriteworker.cpp
-    parser/filevalidationworker.h
-    parser/filevalidationworker.cpp
-    parser/coherencecheckworker.h
-    parser/coherencecheckworker.cpp
-    parser/historyeventparser.cpp
-    parser/excelreportwriter.cpp
+    import/rcdimportworker.h
+    import/rcdimportworker.cpp
+    import/scdwriteworker.h
+    import/scdwriteworker.cpp
+    validate/filevalidationworker.h
+    validate/filevalidationworker.cpp
+    validate/coherencecheckworker.h
+    validate/coherencecheckworker.cpp
+    report/excelreportwriter.cpp
 )
 set(STORE_FILES
     store/channelconfigstore.cpp
@@ -254,7 +253,6 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/core
         ${PROJECT_SOURCE_DIR}/ui/controllers
         ${PROJECT_SOURCE_DIR}/ui/dialogs
-        ${PROJECT_SOURCE_DIR}/parser
         ${PROJECT_SOURCE_DIR}/store
         ${PROJECT_SOURCE_DIR}/custom_widgets
         ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
@@ -414,22 +412,20 @@ add_executable(pmg_corelogic_test
 target_include_directories(pmg_corelogic_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
-    ${PROJECT_SOURCE_DIR}/parser
 )
-target_link_libraries(pmg_corelogic_test PRIVATE Qt5::Core Qt5::Concurrent)
+target_link_libraries(pmg_corelogic_test PRIVATE Qt5::Core Qt5::Concurrent PowerComm::Data)
 set_target_properties(pmg_corelogic_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME corelogic COMMAND pmg_corelogic_test)
 
 # 监控后台 CSV 解析测试：临时文件覆盖表头、编码、时间及脏数据。
 add_executable(pmg_historyeventparser_test
     test/historyeventparsertest.cpp
-    parser/historyeventparser.cpp
 )
 target_include_directories(pmg_historyeventparser_test PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/parser
 )
-target_link_libraries(pmg_historyeventparser_test PRIVATE Qt5::Core QXlsx::QXlsx)
+target_link_libraries(pmg_historyeventparser_test PRIVATE
+    Qt5::Core QXlsx::QXlsx PowerComm::Data)
 set_target_properties(pmg_historyeventparser_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME historyeventparser COMMAND pmg_historyeventparser_test)
 
@@ -484,9 +480,9 @@ add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
     models/scdmodel.h
-    parser/filevalidationworker.h
-    parser/scdworker.h
-    parser/scdwriteworker.h
+    validate/filevalidationworker.h
+    import/scdworker.h
+    import/scdwriteworker.h
     store/masterstationpointmatchstore.cpp
     store/masterstationpointmatchstore.h
     core/dbmanager.cpp
@@ -499,8 +495,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/reportbuilder.h
     core/reportpdfwriter.cpp
     core/reportpdfwriter.h
-    parser/excelreportwriter.cpp
-    parser/excelreportwriter.h
+    report/excelreportwriter.cpp
+    report/excelreportwriter.h
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
     ui/controllers/importcontroller.h
@@ -535,7 +531,6 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}/app
     ${PROJECT_SOURCE_DIR}/ui/controllers
     ${PROJECT_SOURCE_DIR}/models
-    ${PROJECT_SOURCE_DIR}/parser
     ${PROJECT_SOURCE_DIR}/ui
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/custom_widgets
@@ -562,7 +557,6 @@ add_executable(pmg_scdvalidator_test
 )
 target_include_directories(pmg_scdvalidator_test PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/parser
     ${PROJECT_SOURCE_DIR}/models
     ${PROJECT_SOURCE_DIR}/validate
 )
@@ -606,7 +600,6 @@ target_include_directories(pmg_uibusiness_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
     ${PROJECT_SOURCE_DIR}/models
-    ${PROJECT_SOURCE_DIR}/parser
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/custom_widgets
     ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
@@ -632,7 +625,6 @@ target_include_directories(pmg_iec61850clientdialog_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/ui
     ${PROJECT_SOURCE_DIR}/ui/dialogs
-    ${PROJECT_SOURCE_DIR}/parser
     ${PROJECT_SOURCE_DIR}/models
 )
 target_link_libraries(pmg_iec61850clientdialog_test PRIVATE
@@ -700,7 +692,6 @@ add_executable(pmg_scdversion_test
 )
 target_include_directories(pmg_scdversion_test PRIVATE
     ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/parser
     ${PROJECT_SOURCE_DIR}/models
 )
 target_link_libraries(pmg_scdversion_test PRIVATE

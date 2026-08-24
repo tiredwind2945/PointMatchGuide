@@ -5,7 +5,7 @@
 #include "stationremotecheckengine.h"
 #include "pointmatchconfigdialog.h"
 #include "dbmanager.h"
-#include "parser/excelreportwriter.h"
+#include "report/excelreportwriter.h"
 #include "ui/simuuihelper.h"
 
 #include <QComboBox>

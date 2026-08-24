@@ -97,7 +97,7 @@ UI 只负责展示、采集输入和触发用例，不应包含协议编解码�
 
 ### 4.2 UI Controllers 与 Models
 
-- `src/ui/controllers`：连接界面信号，调用 Core、Parser、Store 或协议门面，并管理页面状态。
+- `src/ui/controllers`：连接界面信号，调用 Core、Import、Store、Validate 或协议门面，并管理页面状态。
 - `src/models`：为大点表提供 `QAbstractItemModel` 和筛选代理，隔离数据与视图渲染。
 
 Controller 是界面适配层，不是业务规则的最终归属。可复用的判断和状态机应下沉至 Core，以便脱离 Widget 测试。
@@ -115,11 +115,12 @@ Controller 是界面适配层，不是业务规则的最终归属。可复用的
 
 Core 不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObject`、signals/slots 或纯数据回调，而不是操作界面控件。
 
-### 4.4 Parser 与 Validate
+### 4.4 Import、Validate 与 Report
 
-- `PowerComm::Data`：解析 SCD、RCD、CIME 和主站 Excel 点表，产品侧不保留这些解析器副本。
-- `src/parser`：编排 Core 解析任务，解析后台历史事件，并在 UI 边界导出 Excel 报表。
-- `src/validate`：对解析结果执行单文件规则和跨文件一致性规则。
+- `PowerComm::Data`：解析 SCD、RCD、CIME、主站 Excel 点表和后台历史事件，产品侧不保留这些解析器副本。
+- `src/import`：在工作线程中编排 Core 解析、Store 写入和映射重建。
+- `src/validate`：执行单文件及跨文件规则，并承载异步校验 Worker。
+- `src/report`：在 UI 边界导出 Excel 报表。
 
 解析器只负责把外部格式转换为稳定领域结构；校验器负责解释结构是否满足工程规则。两者分离后，可以直接构造领域数据测试校验规则，也可以用最小文件样本测试解析器。
 
@@ -154,13 +155,13 @@ App/UI → UI Controllers/Models → Core → Store/Parser/Validate
                                   └──→ Protocol Facades
 
 Store → SQLite/Qt Sql
-Parser → PowerComm::Data、Qt Core、QXlsx（仅 Excel 报表导出）
+Import/Validate → PowerComm::Data、Store、Qt Core
 Protocol Facades → Qt Core/Network、第三方协议栈
 ```
 
 禁止的依赖：
 
-- Core、Parser、Store、Validate 或协议层依赖 Qt Widgets。
+- Core、Import、Store、Validate 或协议层依赖 Qt Widgets。
 - Store 访问页面对象或发起用户交互。
 - 协议回调直接更新 Widget。
 - UI 绕过 Core/Store，直接修改协议内部状态或数据库表。

@@ -57,3 +57,4 @@ private:
 
 Q_DECLARE_METATYPE(CoherenceRow)
 Q_DECLARE_METATYPE(CoherenceRowResult)
+

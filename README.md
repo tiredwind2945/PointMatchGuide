@@ -1,6 +1,6 @@
 # PointMatchGuide
 
-面向变电站自动化联调、验收与对点测试的桌面工具。程序可在厂站侧模拟 IEC 104 主站和 IEC 61850 间隔层设备，完成工程文件解析、点表映射、静态校验、通信仿真、动态对点、后台告警核对与报告导出。
+面向变电站自动化联调、验收与对点测试的桌面工具。程序围绕“站内远动校核、主站模拟预验收、主厂站自动对点”三种模式，完成工程数据解析、点表映射、静态校验、通信仿真、动态对点、后台核对与报告导出。
 
 当前产品发布版本为 `1.1.0`；`src/CMakeLists.txt` 中的 `0.1` 仅为工程元数据，不代表对外发布版本。发布时，Windows/Linux 打包脚本与用户手册中的产品版本必须保持一致。
 
@@ -9,29 +9,30 @@
 ## 核心能力
 
 - 工程管理：创建、打开和维护独立工程，保存工程模式、导入文件及通道配置。
-- 数据导入：通过 PowerCommCore 解析 SCD、RCD、CIME 和主站 Excel 点表，并异步写入工程数据库。
+- 数据导入：通过 PowerCommCore 解析 SCD、RCD、CIME 和主站 Excel 点表，由产品侧 Worker 编排异步入库。
 - 点表映射：建立 `主站点 → RCD 点 → SCD 点` 的关联，支持自动重建和人工修正。
 - 静态校验：校验单文件结构、字段约束及跨文件一致性，支持新旧 SCD/RCD 差异比较。
-- IEC 104：提供 Client/Server 仿真、总召、遥信/遥测接收及遥控/遥调命令处理。
-- IEC 61850：根据 SCD/CID 建模并提供 MMS Server、报告、控制和 GOOSE 发布/订阅能力。
-- 自动对点：按映射逐点激励 61850 数据，核对 IEC 104 接收值、品质和时标，记录 PASS/FAIL。
+- IEC 104：通过 PowerCommCore 的 Client/Server 门面完成总召、遥信/遥测接收及遥控/遥调处理。
+- IEC 61850：通过 PowerCommCore 的 MMS/P61850 门面提供 SCD/CID 建模、Server、Report、控制和 GOOSE 能力。
+- 站内远动校核：按映射逐点激励 IEC 61850 数据，核对 IEC 104 接收值、品质和时标，并可结合后台日志验证。
+- 主厂站自动对点：接收主站侧 IEC 104 初始化和逐点数据，根据主站点表、RCD 和 SCD 映射更新 IEC 61850 模型。
 - 后台验证：导入 CSV/TXT/XLSX 告警记录，与映射点表及测试结果比对。
 - 结果输出：导出校验、文件差异、对点及后台比对结果，以及 Excel/PDF 验收报告。
 - 日志中心：按级别、模块和关键字查看日志，并导出 CSV。
 
-> IEC 103 模块已有解析器、串口和模拟器源码，但当前未链接进主程序，相关测试目标也处于关闭状态。
+> IEC 103 当前不是主程序已交付能力。后续如需接入，应通过 PowerCommCore 的公共门面实现。
 
 ## 工作模式
 
 | 模式 | 标识 | 本工具角色 | 主要能力 |
 | --- | --- | --- | --- |
-| 站内远动校核 | `station` | 104 模拟主站 + 61850 装置模拟器 | 本机闭环自动对点及后台日志验证，默认模式 |
-| 模拟主站对点 | `master_sim` | 104 模拟主站 | 配合继保仪或真实装置实发点位，完成预验收记录 |
-| 主厂站自动对点 | `formal` | 厂站端执行器 + 61850 装置模拟器 | 部分实现：已定义厂站端边界；外部主站任务接收与状态反馈接口尚待实现 |
+| 站内远动校核 | `station_remote_check` | 104 模拟主站 + 61850 装置模拟器 | 单机闭环动态校核和后台日志验证，默认模式 |
+| 主站模拟预验收 | `master_station_simulation` | IEC 104 模拟主站 | 配合继保仪或真实装置实发点位，完成厂站侧预验收和记录 |
+| 主厂站自动对点 | `master_station_point_match` | 104 接收 + 三表映射 + 61850 转发 | 接收主站侧初始化和逐点数据，完成厂站侧映射、转发、记录与报告 |
 
 完整业务边界见 [对点模式介绍](src/docs/架构/对点模式介绍.md)；工程文档的分类、状态和权威来源见 [工程文档索引](src/docs/README.md)。
 
-## 典型闭环
+## 三种模式的数据流
 
 ```text
                     PointMatchGuide
@@ -52,15 +53,17 @@
 - 上行闭环：61850 状态/测量变化 → 远动转发 → 104 接收 → 自动判定。
 - 下行闭环：104 遥控/遥调 → 远动转发 → MMS 控制落地 → 自动判定。
 - 后台核对：监控后台告警文件 → 解析 → 与点表和闭环结果交叉验证。
+- 主站模拟预验收：继保仪/真实装置发点 → 远动采集 → 本工具 IEC 104 Client 接收与记录。
+- 主厂站自动对点：主站侧 IEC 104 数据 → 本工具初始化判定与三表映射 → IEC 61850 模型更新/报告 → 通信网关机或远动机。
 
 ## 使用流程
 
-1. 新建工程并选择工作模式。
-2. 导入 SCD、RCD、主站点表和 CIME 文件。
+1. 新建工程并选择三种对点模式之一；模式决定必需文件、通信角色和页面组合。
+2. 按当前模式导入 SCD、RCD、主站点表和可选 CIME 文件。主站模拟预验收只强制要求主站点表，RCD 为可选校验资料。
 3. 执行文件及一致性校验，必要时人工修正映射。
-4. 配置 A 网 IEC 104、B 网 IEC 61850 及可选的 C 网后台通道。
-5. 启动协议服务并执行主站模拟、装置模拟或自动对点。
-6. 导入后台告警记录核对，在报告页导出 Excel/PDF。
+4. 根据模式配置 IEC 104、IEC 61850 及可选的后台通道。
+5. 启动对应工作台：站内远动校核、独立主站模拟预验收，或主厂站 104 接收转 61850 执行流程。
+6. 在报告页汇总当前模式允许的执行结果，导出 Excel/PDF。
 
 详细操作见 [使用说明书](doc/使用说明书.md)。
 
@@ -78,6 +81,15 @@
 本仓库自带第三方源码的来源、集成方式和许可证说明见
 [3rdparty/README.md](3rdparty/README.md)。通信核心所使用的 MMSLite 和 lib60870-C
 由 PowerCommCore 统一管理，产品分发前仍必须在 PowerCommCore 侧确认授权与合规性。
+
+### 通信协议与解析迁移
+
+当前仓库不再维护 IEC 104、IEC 61850、GOOSE 及 SCD/RCD/CIME/主站 Excel 解析器的实现副本：
+
+- PowerCommCore 是协议门面、通信生命周期、平台提权辅助和工程数据解析的权威实现。
+- `src/include/communicationfacades.h` 只提供产品侧兼容别名，防止 lib60870、MMSLite 或 P6 内部类型进入 UI 和 Core。
+- `src/import` 编排异步导入、写库和映射重建，`src/report` 负责产品 Excel 报表输出；工程文件及后台历史事件解析均由 `PowerComm::Data` 提供。
+- 产品代码只依赖 PowerCommCore 公开头文件、Qt 值类型和 signals/slots，不得重新引入已迁移的协议源码。
 
 ## 构建
 
@@ -121,21 +133,16 @@ cmake --build .build/release
 
 ## 测试
 
-CMake 已接入以下 CTest 用例：
+CMake 已按职责接入以下 CTest 用例：
 
-- `pointtype`：点类型常量和辅助函数。
-- `projectmode`：工程模式能力策略。
-- `corelogic`：对点值/品质判定、Reference 匹配和后台告警核对。
-- `historyeventparser`：后台历史事件表头、编码、时标及脏数据解析。
-- `scdvalidator`：SCD 模型规则级校验。
-- `storeintegration`：配置、工程文件及校验记录的 SQLite 集成流程。
-- `uibusiness`：基于 Qt Test 的映射管理和工程模式界面行为。
-- `mappingrebuild`：SQLite 临时库中的映射重建。
-- `scdversion`：SCD 版本和谱系识别。
-- `iec104_smoke`：IEC 104 本机回环协议冒烟测试。
-- `iec61850clientdialog`、`iec61850reportdecoder`、`iec61850simuhelper`：
-  IEC 61850 客户端界面、Report 解码和服务端模拟策略回归测试。
-- PowerCommCore 内的协议门面、服务端和生命周期测试由该仓库自行维护。
+- 模式与核心规则：`pointtype`、`projectmode`、`corelogic`、`pointmatchselection`、`simu104eventpolicy`、`masterstationrowfilter`。
+- 主厂站对点：`masterstationpointmatchengine`、`iec104initializationmarker`、`masterstationpointmatchstore`、`masterstationreportbuilder`。
+- 解析与校验：`historyeventparser`、`rcdparser`、`scdvalidator`、`scdversion`。
+- Store 与映射：`pointmatchconfigstore`、`storeintegration`、`mappingrebuild`。
+- Qt UI 与可复用控件：`uibusiness`、`modeslideshow`、`columnfilter`、`iec61850clientdialog`。
+- IEC 61850 产品适配：`iec61850reportdecoder`、`iec61850simuhelper`。
+- 协议冒烟：`iec104_smoke`；`pmg_104_gi_test` 用于连接真实 IEC 104 服务端，不属于默认 CTest。
+- PowerCommCore 内的协议门面、服务端、数据解析和生命周期测试由该仓库自行维护。
 
 ```bash
 ctest --test-dir .build/release --output-on-failure
@@ -177,9 +184,10 @@ pointmatchguide/
 ├── src/
 │   ├── app/                 程序入口、主窗口及 Android 移动端
 │   ├── core/                工程、映射、对点、验证和报告业务服务
-│   ├── parser/              Core 解析任务编排、后台记录解析和 Excel 报表导出
+│   ├── import/              工程文件异步导入、写库和映射重建 Worker
+│   ├── report/              产品侧 Excel 报表导出
 │   ├── store/               SQLite 数据访问层
-│   ├── validate/            文件与跨文件校验器
+│   ├── validate/            文件与跨文件校验器及异步校验 Worker
 │   ├── models/              Qt Model/Proxy Model
 │   ├── ui/                  页面控制器、对话框和 UI 辅助
 │   ├── logging/             分类日志

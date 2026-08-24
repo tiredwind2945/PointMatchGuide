@@ -9,10 +9,10 @@
 #include "projectmanager.h"
 #include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
-#include "scdworker.h"
-#include "parser/excelimportworker.h"
-#include "parser/rcdimportworker.h"
-#include "parser/scdwriteworker.h"
+#include "import/scdworker.h"
+#include "import/excelimportworker.h"
+#include "import/rcdimportworker.h"
+#include "import/scdwriteworker.h"
 #include "ui/asyncutil.h"
 
 #include <QMessageBox>
@@ -203,6 +203,8 @@ void ImportController::init()
         if (!QFileInfo(scdFileToParse).isFile())
             return;
 
+        // 最近导入目录只记录用户实际选择的源文件目录。后续即使解析工程内副本，
+        // 也不能用 files/scd 目录覆盖它，否则 RCD/主站点表选择框会跳到工程目录。
         QSettings().setValue("LastOpenDir", QFileInfo(scdFileToParse).absolutePath());
 
         // 此处不做任何提交（不复制、不写库、不更新界面状态）。
@@ -395,9 +397,6 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
             QMessageBox::information(m_window, "SCD 校验结果", msg);
         }
     }
-
-    QFileInfo info(filePath);
-    QSettings().setValue("LastOpenDir", info.absolutePath());
 
     // 弹出 IED 选择界面
     QSet<QString> selectedIedNames;

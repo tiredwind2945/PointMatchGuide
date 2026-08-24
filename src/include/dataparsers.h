@@ -2,6 +2,7 @@
 
 // 产品层只通过 PowerCommCore 的公共头文件使用工程数据解析能力。
 #include <powercomm/data/parser/cimeparser.h>
+#include <powercomm/data/parser/historyeventparser.h>
 #include <powercomm/data/parser/rcdparser.h>
 #include <powercomm/data/parser/scdparser.h>
 #include <powercomm/data/parser/xlsxparser.h>
@@ -10,6 +11,9 @@ using CIMEParser = PowerComm::Data::CIMEParser;
 using AccessPointInfo = PowerComm::Data::AccessPointInfo;
 using FesPoint = PowerComm::Data::FesPoint;
 using GseControl = PowerComm::Data::GseControl;
+using HistoryEvent = PowerComm::Data::HistoryEvent;
+using HistoryEventIssue = PowerComm::Data::HistoryEventIssue;
+using HistoryEventParser = PowerComm::Data::HistoryEventParser;
 using IEDInfo = PowerComm::Data::IEDInfo;
 using Point = PowerComm::Data::Point;
 using PointDef = PowerComm::Data::PointDef;

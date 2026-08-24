@@ -4,7 +4,7 @@
 #include "dbmanager.h"
 #include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
-#include "parser/excelreportwriter.h"
+#include "report/excelreportwriter.h"
 #include "ui/simuuihelper.h"
 
 #include <QComboBox>

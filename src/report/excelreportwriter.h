@@ -17,3 +17,4 @@ public:
     static bool exportAcceptanceReport(const QString &filePath, QTableWidget *table,
                                        const QVariantMap &stats);
 };
+

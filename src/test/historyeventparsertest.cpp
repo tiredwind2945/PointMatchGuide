@@ -1,6 +1,6 @@
 // 监控后台历史事件解析器测试：使用临时文件覆盖表头定位、字段清洗、
 // 时间格式、脏行跳过以及错误输入，不依赖仓库外部样本。
-#include "parser/historyeventparser.h"
+#include "include/dataparsers.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -109,7 +109,7 @@ int main(int argc, char *argv[])
     error.clear();
     CHECK(!parser.parse(directory.filePath(QStringLiteral("missing.csv")), &error),
           "文件不存在时解析失败");
-    CHECK(error == QStringLiteral("文件不存在"), "文件不存在错误明确");
+    CHECK(error == QStringLiteral("历史事件文件不存在"), "文件不存在错误明确");
 
     std::printf("\n%s (%d 项失败)\n",
                 g_failures == 0 ? "ALL PASS" : "HAS FAILURES", g_failures);

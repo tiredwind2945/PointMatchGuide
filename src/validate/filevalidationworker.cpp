@@ -1,4 +1,4 @@
-#include "parser/filevalidationworker.h"
+#include "validate/filevalidationworker.h"
 
 #include <QFileInfo>
 

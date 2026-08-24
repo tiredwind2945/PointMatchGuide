@@ -30,7 +30,7 @@
 #include "usermanagerdialog.h"
 #include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
-#include "scdworker.h"
+#include "import/scdworker.h"
 #include "projecteditdialog.h"
 #include "projectmode.h"
 #include "simu104senddialog.h"

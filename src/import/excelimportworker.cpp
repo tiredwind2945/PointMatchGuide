@@ -125,3 +125,4 @@ void ExcelImportWorker::process()
     emit progressText(QStringLiteral("导入完成"));
     emit finished(ok, error, saved);
 }
+

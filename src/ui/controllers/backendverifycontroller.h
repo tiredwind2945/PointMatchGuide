@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QVector>
 #include "backendverifier.h"
-#include "parser/historyeventparser.h"
+#include "include/dataparsers.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }

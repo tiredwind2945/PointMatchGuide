@@ -379,3 +379,4 @@ bool ExcelReportWriter::exportAcceptanceReport(const QString &filePath, QTableWi
 
     return xlsx.saveAs(filePath);
 }
+

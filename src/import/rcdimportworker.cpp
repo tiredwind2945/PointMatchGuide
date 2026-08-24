@@ -141,3 +141,4 @@ void RcdImportWorker::process()
     emit progressText(ok ? QStringLiteral("导入完成") : QStringLiteral("写库失败"));
     emit finished(ok, error, saved);
 }
+

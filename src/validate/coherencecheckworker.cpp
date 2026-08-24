@@ -1,4 +1,4 @@
-#include "parser/coherencecheckworker.h"
+#include "validate/coherencecheckworker.h"
 
 #include <QColor>
 

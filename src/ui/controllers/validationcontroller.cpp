@@ -5,7 +5,7 @@
 #include "ui_mainwindow.h"
 #include "dbmanager.h"
 #include "mappingmanagerdialog.h"
-#include "parser/excelreportwriter.h"
+#include "report/excelreportwriter.h"
 #include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "powerdictmanager.h"
@@ -17,8 +17,8 @@ static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include "refmatcher.h"
 #include "ui/simuuihelper.h"
 #include "ui/asyncutil.h"
-#include "parser/coherencecheckworker.h"
-#include "parser/filevalidationworker.h"
+#include "validate/coherencecheckworker.h"
+#include "validate/filevalidationworker.h"
 
 #include <QMessageBox>
 #include <QApplication>

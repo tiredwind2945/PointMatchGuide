@@ -3,7 +3,7 @@
 #include <QString>
 #include <QVector>
 #include <QDateTime>
-#include "parser/historyeventparser.h"
+#include "include/dataparsers.h"
 #include "store/masterstationpointmatchstore.h"
 
 /// 验收报告中的类型统计

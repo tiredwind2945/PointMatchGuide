@@ -26,8 +26,9 @@ pointmatchguide/
 ├── src/                      主程序、业务模块、协议适配与测试
 │   ├── app/                  程序入口、MainWindow 与移动端子工程
 │   ├── core/                 领域数据、业务规则、状态机与报告数据
-│   ├── parser/               SCD、RCD、CIME、Excel 和后台事件解析
-│   ├── validate/             单文件及跨文件静态校验规则
+│   ├── import/               工程文件异步导入、写库与映射重建 Worker
+│   ├── validate/             静态校验规则、组合器与异步校验 Worker
+│   ├── report/               依赖 UI 数据的产品侧报表导出
 │   ├── store/                SQLite 建表、CRUD、映射重建与执行记录
 │   ├── iec104/               IEC 60870-5-104 Client/Server 门面与 Worker
 │   ├── iec61850/             MMS/P61850 门面、特权端口与 GOOSE 组件
@@ -56,7 +57,7 @@ pointmatchguide/
 
 - `src/app/main.cpp` 只负责应用初始化和启动。
 - `MainWindow` 负责组装页面、Controller 和工作模式，不承载可复用业务判定、协议编解码或 SQL。
-- `ui/controllers` 负责把用户操作编排成用例，调用 Core、Parser、Store 和协议门面，管理界面状态及 Worker 生命周期。
+- `ui/controllers` 负责把用户操作编排成用例，调用 Core、Import、Store、Validate 和协议门面，管理界面状态及 Worker 生命周期。
 - `ui/dialogs` 只处理对话框交互；可复用规则必须下沉至 Core。新对话框优先使用 `.ui` 文件。
 - `models` 封装大点表和映射的展示、编辑及筛选，不直接访问数据库或协议栈。
 - `custom_widgets` 仅放可复用视觉组件，不引用工程、点表或通信业务对象。
@@ -77,13 +78,12 @@ pointmatchguide/
 
 Core 不得依赖 Qt Widgets。需要异步通知时可使用 `QObject` 和 signals/slots，但公开边界优先传递值对象、不可变快照或明确注册的 Qt 元类型。
 
-### Parser 与 Validate
+### Import、Validate 与 Report
 
-- `parser` 只把外部文件转换为领域数据，不解释页面状态。
-- `scdparser.*`、`communicationparser.*`：SCL/SCD 模型、通信参数、版本和 GOOSE 配置解析。
-- `rcdparser.*`、`cimeparser.*`、`xlsxparser.*`、`historyeventparser.*`：各自外部格式的解析边界。
-- `*worker.*` 可编排“解析 → Store 写入”并报告进度，但 Parser 和 Store 职责仍必须由独立对象承担。
-- `validate` 对已解析数据执行单文件规则和跨文件一致性规则；`validatormanager.*` 只组合各 Validator。
+- `PowerComm::Data` 统一解析 SCD、RCD、CIME、主站 Excel 点表和后台历史事件；产品侧不得恢复这些解析器副本。
+- `import` 中的 Worker 编排“Core 解析 → Store 写入 → 映射重建”并报告进度，不实现文件格式解析。
+- `validate` 对已解析数据执行单文件规则和跨文件一致性规则；异步校验 Worker 也位于该目录。
+- `report` 保存依赖产品 UI 数据的导出器；不得将 `QTableWidget` 等 Widgets 类型下沉到 PowerCommCore。
 - 校验结果中 Error、Warning、Info 的语义在 Validate 层确定，UI 和报告不得重新解释规则。
 
 ### Store 与数据库
@@ -119,11 +119,11 @@ App/UI → UI Controllers/Models → Core → Store/Parser/Validate
                                   └──→ Protocol Facades
 
 Store → Qt Sql / SQLite
-Parser → Qt Core/Xml / QXlsx
+Import/Validate → PowerComm::Data / Store / Qt Core
 Protocol Facades → Qt Core/Network / 第三方协议栈
 ```
 
-禁止 Core、Parser、Validate、Store 和协议层反向依赖 UI。若新功能需要打破上述方向，必须先引入领域接口、门面或适配器，不得通过包含 UI 头文件或全局单例规避分层。
+禁止 Core、Import、Validate、Store 和协议层反向依赖 UI。若新功能需要打破上述方向，必须先引入领域接口、门面或适配器，不得通过包含 UI 头文件或全局单例规避分层。
 
 ---
 

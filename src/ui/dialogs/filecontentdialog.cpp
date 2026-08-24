@@ -3,7 +3,7 @@
 #include "ui_filecontentdialog.h"
 #include "dbmanager.h"
 #include "dbtypes.h"
-#include "parser/excelreportwriter.h"
+#include "report/excelreportwriter.h"
 #include "ui/simuuihelper.h"
 
 #include <QTableWidget>

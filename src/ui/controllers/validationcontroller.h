@@ -9,8 +9,8 @@
 #include <QPoint>
 #include "validate/validatetypes.h"
 #include "include/dataparsers.h"
-#include "parser/filevalidationworker.h"
-#include "parser/coherencecheckworker.h"
+#include "validate/filevalidationworker.h"
+#include "validate/coherencecheckworker.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }

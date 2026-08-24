@@ -49,3 +49,4 @@ private:
     QString m_excelFile;
     QVector<IEDInfo> m_ieds;
 };
+
