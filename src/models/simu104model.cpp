@@ -6,7 +6,7 @@
 
 const QStringList Simu104Model::s_headers =
     QStringList() << "RCD点号" << "RCD名称" << "RCD引用" << "类型"
-                  << "主站IOA" << "主站点号" << "主站名称" << "映射状态" << "IED"
+                  << "104 IOA" << "IED"
                   << "当前值" << "品质" << "更新时间"
                   << "动作时间" << "复归时间" << "人工确认";
 
@@ -63,11 +63,8 @@ QVariant Simu104Model::data(const QModelIndex &index, int role) const
         case ColRcdName: return pt.rcdName;
         case ColRcdReference: return pt.rcdReference;
         case ColType:     return pointTypeName(pt.pointType);
-        case ColIOA:      return pt.masterPointId > 0 ? QVariant(pt.ioa) : QVariant();
-        case ColPointNo:  return pt.masterPointId > 0 ? QVariant(pt.masterPointNo) : QVariant();
-        case ColName:     return pt.masterName;
+        case ColIOA:      return pt.ioa;
         case ColIED:      return pt.iedName;
-        case ColMappingState: return pt.mappingState;
         case ColValue:    return pt.currentValue;
         case ColQuality:  return pt.quality;
         case ColTime:     return pt.updateTime.isValid() ? pt.updateTime.toString("HH:mm:ss.zzz") : "";
@@ -125,42 +122,37 @@ void Simu104Model::loadFromDB(int projectId)
     beginResetModel();
     m_points.clear();
 
-    auto mappings  = DBManager::instance().loadPointMappings(projectId);
+    const auto rcdPoints = DBManager::instance().loadAllRcdPoints();
+    const auto mappings = DBManager::instance().loadPointMappings(projectId);
 
-    // point_mapping 以 RCD 为聚合根；即使没有主站关联，也必须保留 RCD 行。
-    for (const auto &m : mappings) {
-        if (m.rcdPointId <= 0 || m.rcdPointType < PointType::YX
-                || m.rcdPointType > PointType::YT)
+    // 映射只补充确认结果和 IED；点位集合与 104 地址均不依赖主站点表。
+    QHash<int, PointMappingRecord> mappingByRcdId;
+    for (const auto &mapping : mappings)
+        if (mapping.rcdPointId > 0)
+            mappingByRcdId.insert(mapping.rcdPointId, mapping);
+
+    for (const auto &rcd : rcdPoints) {
+        if (rcd.projectId != projectId || rcd.id <= 0
+                || rcd.pointType < PointType::YX || rcd.pointType > PointType::YT)
             continue;
 
+        const auto mapping = mappingByRcdId.value(rcd.id);
         Simu104Point pt;
-        pt.mappingId      = m.id;
-        pt.rcdPointId     = m.rcdPointId;
-        pt.rcdPointNo     = m.rcdPointNo;
-        pt.rcdName        = m.rcdPointName;
-        pt.rcdReference   = m.rcdReference;
-        pt.masterPointId  = m.masterPointId;
-        pt.ioa            = m.masterPointId > 0 ? m.masterIoa : 0;
-        pt.asdu           = m.masterPointId > 0 ? m.masterAsdu : 0;
-        pt.masterPointNo  = m.masterPointNo;
-        pt.masterName     = m.masterPointName;
-        pt.iedName        = m.iedName;
-        pt.pointType      = m.rcdPointType;
-        const auto state = simu104MappingState(m);
-        pt.masterMapped = state != Simu104MappingState::Unmapped;
-        if (state == Simu104MappingState::Unmapped)
-            pt.mappingState = QStringLiteral("未映射");
-        else if (state == Simu104MappingState::TypeMismatch)
-            pt.mappingState = QStringLiteral("类型不一致");
-        else
-            pt.mappingState = QStringLiteral("已映射");
+        pt.mappingId      = mapping.id;
+        pt.rcdPointId     = rcd.id;
+        pt.rcdPointNo     = rcd.pointNo;
+        pt.rcdName        = !rcd.description.isEmpty() ? rcd.description : rcd.name;
+        pt.rcdReference   = rcd.reference;
+        pt.ioa            = simu104RcdIoa(rcd.pointType, rcd.pointNo);
+        pt.iedName        = mapping.iedName;
+        pt.pointType      = rcd.pointType;
         pt.quality        = "GOOD";
         // 初始值/时间为空，等总召或自发数据填充
         pt.currentValue   = QString();
         pt.updateTime     = QDateTime();
-        if (m.checkStatus == "PASS")
+        if (mapping.checkStatus == "PASS")
             pt.manualResult = QStringLiteral("已完成");
-        else if (m.checkStatus == "FAIL" || m.checkStatus == "TIMEOUT")
+        else if (mapping.checkStatus == "FAIL" || mapping.checkStatus == "TIMEOUT")
             pt.manualResult = QStringLiteral("未完成");
 
         m_points.append(pt);
@@ -173,10 +165,10 @@ void Simu104Model::loadFromDB(int projectId)
                       ? a.rcdPointNo < b.rcdPointNo : a.pointType < b.pointType;
               });
 
-    // 只索引有效主站 IOA；列表保留重复映射，接收数据会显式更新所有命中行。
+    // IEC 104 收发索引完全由 RCD 类型和类型内点号换算得到。
     m_ioaToRows.clear();
     for (int i = 0; i < m_points.size(); ++i) {
-        if (m_points[i].mappingState != QStringLiteral("已映射"))
+        if (m_points[i].ioa <= 0)
             continue;
         const quint64 key = ioaKey(m_points[i].ioa, m_points[i].pointType);
         m_ioaToRows[key].append(i);
@@ -231,22 +223,9 @@ int Simu104Model::findRowByIOA(int ioa, int pointType) const
         return m_ioaToRows.value(ioaKey(ioa, pointType)).value(0, -1);
     // 不带类型调用（兼容旧语义）：按 IOA 返回首行
     for (int i = 0; i < m_points.size(); ++i)
-        if (m_points[i].mappingState == QStringLiteral("已映射")
-                && m_points[i].ioa == ioa)
+        if (m_points[i].ioa == ioa)
             return i;
     return -1;
-}
-
-QList<int> Simu104Model::distinctAsdu() const
-{
-    QSet<int> asdus;
-    for (const auto &pt : m_points)
-        // 类型冲突和未映射行不参与协议收发，也不能污染通道 ASDU 校验。
-        if (pt.mappingState == QStringLiteral("已映射") && pt.asdu > 0)
-            asdus.insert(pt.asdu);
-    QList<int> list = asdus.values();
-    std::sort(list.begin(), list.end());
-    return list;
 }
 
 int Simu104Model::yxCount() const

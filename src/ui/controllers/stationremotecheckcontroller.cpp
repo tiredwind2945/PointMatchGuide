@@ -3,6 +3,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "stationremotecheckengine.h"
+#include "stationremotecheckpolicy.h"
 #include "pointmatchconfigdialog.h"
 #include "dbmanager.h"
 #include "report/excelreportwriter.h"
@@ -37,13 +38,14 @@ StationRemoteCheckController::StationRemoteCheckController(Ui::MainWindow *ui, M
 
 void StationRemoteCheckController::init()
 {
-    ui->cmb_station_check_scope->addItems({"全部", "仅AUTO", "仅MANUAL", "仅UNMAPPED", "仅未测", "仅失败"});
+    ui->cmb_station_check_scope->addItems(
+        {"全部RCD点", "仅自动关联", "仅人工关联", "仅未关联", "仅未测", "仅失败"});
     ui->cmb_station_check_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
 
     ui->tbw_station_check_result->setColumnCount(11);
     ui->tbw_station_check_result->setHorizontalHeaderLabels(
-        {"选择", "序号", "类型", "IOA", "主站点名称", "61850 Reference",
-         "测试值", "实际值", "状态", "误差(%)", "失败原因"});
+        {"选择", "RCD点号", "类型", "RCD点名称", "RCD Reference",
+         "61850 Reference", "测试值", "实际值", "状态", "误差(%)", "失败原因"});
     ui->tbw_station_check_result->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tbw_station_check_result->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->tbw_station_check_result->setAlternatingRowColors(true);
@@ -168,27 +170,20 @@ void StationRemoteCheckController::reloadPointTable()
             loadedMappingIds.insert(mapping.id);
     m_selectedMappingIds.intersect(loadedMappingIds);
 
-    int sequence = 0;
     for (const auto &mapping : mappings) {
-        if (scope == "AUTO" && mapping.mappingStatus != "AUTO") continue;
-        if (scope == "MANUAL" && mapping.mappingStatus != "MANUAL") continue;
-        if (scope == "UNMAPPED" && mapping.mappingStatus != "UNMAPPED") continue;
+        if (!StationRemoteCheckPolicy::matchesScope(mapping, scope)) continue;
         if (scope == "UNTESTED" && mapping.checkStatus != "UNTESTED") continue;
         if (scope == "FAILED" && mapping.checkStatus != "FAIL"
             && mapping.checkStatus != "TIMEOUT") continue;
 
-        const int pointType = mapping.rcdPointType != 0
-            ? mapping.rcdPointType
-            : (mapping.masterPointType != 0 ? mapping.masterPointType : mapping.scdPointType);
+        // 站内远动校核严格以 RCD 为行基准，页面仅展示 RCD 与 SCD 关联信息。
+        const int pointType = mapping.rcdPointType;
         if (typeFilter != 0 && pointType != typeFilter) continue;
 
         const int row = table->rowCount();
         table->insertRow(row);
         m_mappingRows.insert(mapping.id, row);
-        const bool testable = mapping.id > 0 && mapping.mappingStatus != "UNMAPPED"
-            && pointType >= 1 && pointType <= 4
-            && mapping.masterPointType == pointType && mapping.scdPointType == pointType
-            && mapping.masterIoa > 0 && !mapping.scdReference.isEmpty();
+        const bool testable = StationRemoteCheckPolicy::hasRcdScdMapping(mapping);
         const auto setTextItem = [table, row](int column, const QString &text) {
             auto item = std::make_unique<QTableWidgetItem>(text);
             table->setItem(row, column, item.release());
@@ -210,13 +205,13 @@ void StationRemoteCheckController::reloadPointTable()
         }
         table->setItem(row, 0, selectItem.release());
 
-        auto sequenceItem = std::make_unique<QTableWidgetItem>(QString::number(++sequence));
-        sequenceItem->setData(Qt::UserRole, mapping.id);
-        table->setItem(row, 1, sequenceItem.release());
+        auto rcdPointNoItem = std::make_unique<QTableWidgetItem>(
+            mapping.rcdPointNo > 0 ? QString::number(mapping.rcdPointNo) : QString());
+        rcdPointNoItem->setData(Qt::UserRole, mapping.id);
+        table->setItem(row, 1, rcdPointNoItem.release());
         setTextItem(2, pointTypeText(pointType));
-        setTextItem(3, mapping.masterIoa > 0 ? QString::number(mapping.masterIoa) : QString());
-        setTextItem(4, !mapping.masterPointName.isEmpty()
-            ? mapping.masterPointName : mapping.rcdPointName);
+        setTextItem(3, mapping.rcdPointName);
+        setTextItem(4, mapping.rcdReference);
         setTextItem(5, mapping.scdReference);
         setTextItem(6, mapping.testValueSent);
         setTextItem(7, mapping.testValueRecv);
@@ -227,9 +222,8 @@ void StationRemoteCheckController::reloadPointTable()
         table->setItem(row, 8, statusItem.release());
         setTextItem(9, mapping.checkStatus == "UNTESTED" ? QString()
             : QString::number(mapping.testError, 'f', 2));
-        setTextItem(10, testable ? mapping.testReason : (mapping.mappingStatus == "UNMAPPED"
-            ? QStringLiteral("点位尚未建立映射")
-            : QStringLiteral("缺少有效类型、主站 IOA 或 61850 Reference")));
+        setTextItem(10, testable ? mapping.testReason
+            : QStringLiteral("缺少有效的RCD点号或RCD与61850点未正确关联"));
     }
 
     m_knownMappingIds = loadedMappingIds;

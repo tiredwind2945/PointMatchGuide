@@ -67,7 +67,7 @@ bool require(bool condition, const char *message)
     return condition;
 }
 
-PointMappingRecord mapping(int id, int ioa, int type, const QString &reference,
+PointMappingRecord mapping(int id, int rcdPointNo, int type, const QString &reference,
                            double ratio = 1.0)
 {
     PointMappingRecord result;
@@ -75,7 +75,9 @@ PointMappingRecord mapping(int id, int ioa, int type, const QString &reference,
     result.masterPointId = id;
     result.rcdPointId = id;
     result.scdPointId = id;
-    result.masterIoa = ioa;
+    // 主站 IOA 故意与 RCD 点号不同，验证本模式只按 RCD 派生地址寻址。
+    result.masterIoa = rcdPointNo + 10000;
+    result.rcdPointNo = rcdPointNo;
     result.masterAsdu = 1;
     result.masterPointType = type;
     result.rcdPointType = type;
@@ -86,6 +88,11 @@ PointMappingRecord mapping(int id, int ioa, int type, const QString &reference,
     result.masterRatio = ratio;
     result.mappingStatus = QStringLiteral("AUTO");
     return result;
+}
+
+quint32 rcdIoa(int pointType, int pointNo)
+{
+    return static_cast<quint32>(normalize104Ioa(pointType, pointNo));
 }
 
 }  // namespace
@@ -120,7 +127,7 @@ int main(int argc, char *argv[])
     ok &= require(!results.isEmpty() && results.last().status == QStringLiteral("UPDATED"),
                   "遥信成功状态应为 UPDATED");
 
-    transport.receiveYC(2001, 12.5f);
+    transport.receiveYC(rcdIoa(PointType::YC, 2001), 12.5f);
     ok &= require(transport.ycSendCount == 1
                       && qFuzzyCompare(transport.lastValue.toDouble(), 6.25),
                   "遥测一次值应除以主站变比转换为二次值");

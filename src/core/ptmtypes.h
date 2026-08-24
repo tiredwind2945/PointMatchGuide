@@ -15,10 +15,10 @@ struct PtmTask
 {
     int mappingId = 0;
     int pointType = 0;        // 1=遥信 2=遥测
-    QString name;             // 显示名（主站点名称）
+    QString name;             // 显示名（RCD 点名称）
     QString iedName;
     QString scdRef;           // 61850 发送用 reference
-    int masterIoa = 0;        // 104 接收匹配用 IOA
+    int rcdIoa = 0;           // 由 RCD 点号换算的 104 通信 IOA
     double ratio = 1.0;       // 主站遥测变比（二次↔一次换算）
 };
 
@@ -26,8 +26,8 @@ struct PtmTask
 struct PtmResult
 {
     int mappingId = 0;
-    QString name;             // 显示名（主站点名称）
-    int ioa = 0;              // 主站 IOA（定位用）
+    QString name;             // 显示名（RCD 点名称）
+    int ioa = 0;              // 由 RCD 点号换算的通信 IOA（定位用）
     QString ref;              // SCD Reference（定位用）
     QString status;           // PASS / FAIL / TIMEOUT / SKIP
     QString sent;             // 发送值

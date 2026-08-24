@@ -34,7 +34,9 @@ private:
     void refreshStatus();
     void refilterTable();
     void updateSummary();
-    void populatePointTable(const QVector<MasterStationPointRecord> &points);
+    /// 以 RCD 点表为唯一行基准预置页面；主站与 SCD 信息仅作为映射属性展示。
+    void populatePointTable(const QVector<RcdPointRecord> &rcdPoints,
+                            const QVector<PointMappingRecord> &mappings);
     void updateResultRow(int row, const MasterStationPointMatchResult &result);
     bool matchesRowFilter(const QString &typeText, const QString &statusText) const;
     /// 行定位键：(点类型, 归一化 104 IOA)，与引擎 mappingKey 同一套地址约定
@@ -57,7 +59,7 @@ private:
     QHash<int, int> m_rowByMappingId;
     /// FilterHeaderView 的逐列包含匹配条件；与类型/状态下拉筛选叠加生效。
     QHash<int, QString> m_columnFilters;
-    /// 预填行按（类型+归一化IOA）的备用索引：映射缺失/歧义/暂停的结果
-    /// 没有 mappingId，靠它定位回预填行，避免重复追加新行。
+    /// 没有 mappingId 的未知 104 点按（类型+归一化IOA）仅追加一行，
+    /// 后续同点更新该异常行；RCD 基准的预置行均通过 mappingId 精确定位。
     QHash<quint64, int> m_rowByTypeIoa;
 };

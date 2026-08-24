@@ -107,6 +107,10 @@ PointMappingRecord testedMapping(int id, const QString &name, const QString &sen
 {
     PointMappingRecord mapping;
     mapping.id = id;
+    mapping.rcdPointId = id;
+    mapping.rcdPointNo = 100 + id;
+    mapping.rcdPointType = PointType::YX;
+    mapping.rcdPointName = name;
     mapping.masterPointName = name;
     mapping.masterIoa = 100 + id;
     mapping.checkStatus = QStringLiteral("PASS");

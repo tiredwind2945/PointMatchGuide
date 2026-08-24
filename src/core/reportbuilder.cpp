@@ -3,6 +3,7 @@
 #include "dbmanager.h"
 #include "backendverifier.h"
 #include "projectmode.h"
+#include "stationremotecheckpolicy.h"
 
 #include <QSettings>
 #include <QDateTime>
@@ -56,14 +57,17 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
 
     QDateTime firstTime, lastTime;
     for (const auto &m : mappings) {
-        const int type = m.rcdPointType != 0
-            ? m.rcdPointType
-            : (m.masterPointType != 0 ? m.masterPointType : m.scdPointType);
+        const int type = stationMode ? StationRemoteCheckPolicy::pointType(m)
+            : (m.rcdPointType != 0 ? m.rcdPointType
+                                   : (m.masterPointType != 0 ? m.masterPointType
+                                                            : m.scdPointType));
         // 报告总数采用与自动对点页一致的“可测试点”口径。
-        const bool testable = m.id > 0 && m.mappingStatus != QLatin1String("UNMAPPED")
-            && type >= PointType::YX && type <= PointType::YT
-            && m.masterPointType == type && m.scdPointType == type
-            && m.masterIoa > 0 && !m.scdReference.isEmpty();
+        const bool testable = stationMode
+            ? StationRemoteCheckPolicy::hasRcdScdMapping(m)
+            : (m.id > 0 && m.mappingStatus != QLatin1String("UNMAPPED")
+               && type >= PointType::YX && type <= PointType::YT
+               && m.masterPointType == type && m.scdPointType == type
+               && m.masterIoa > 0 && !m.scdReference.isEmpty());
         if (!testable)
             continue;
 
@@ -86,8 +90,10 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
 
         ReportRow row;
         row.status = m.checkStatus;
-        row.name   = !m.masterPointName.isEmpty() ? m.masterPointName : m.rcdPointName;
-        row.ioa    = m.masterIoa;
+        row.name   = stationMode ? m.rcdPointName
+                                 : (!m.masterPointName.isEmpty() ? m.masterPointName
+                                                                 : m.rcdPointName);
+        row.ioa    = stationMode ? StationRemoteCheckPolicy::protocolIoa(m) : m.masterIoa;
         row.ref    = m.scdReference;
         row.type   = pointTypeName(type);
         row.sent   = m.testValueSent;

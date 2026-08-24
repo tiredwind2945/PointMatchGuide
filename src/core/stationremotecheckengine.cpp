@@ -3,6 +3,7 @@
 
 #include "pointmatchtransport.h"
 #include "pointmatchselection.h"
+#include "stationremotecheckpolicy.h"
 #include "dbmanager.h"
 #include "ptmverifier.h"
 
@@ -113,16 +114,12 @@ void StationRemoteCheckEngine::buildTasks(int projectId, const QString &scope, i
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
 
     for (const auto &m : mappings) {
-        if (scope == "AUTO" && m.mappingStatus != "AUTO") continue;
-        if (scope == "MANUAL" && m.mappingStatus != "MANUAL") continue;
-        if (scope == "UNMAPPED" && m.mappingStatus != "UNMAPPED") continue;
+        if (!StationRemoteCheckPolicy::matchesScope(m, scope)) continue;
         if (scope == "UNTESTED" && m.checkStatus != "UNTESTED") continue;
         if (scope == "FAILED"
             && m.checkStatus != "FAIL" && m.checkStatus != "TIMEOUT") continue;
 
-        const int type = m.rcdPointType != 0
-            ? m.rcdPointType
-            : (m.masterPointType != 0 ? m.masterPointType : m.scdPointType);
+        const int type = StationRemoteCheckPolicy::pointType(m);
         if (typeFilter != 0 && type != typeFilter) continue;
 
         PtmTask t;
@@ -133,19 +130,15 @@ void StationRemoteCheckEngine::buildTasks(int projectId, const QString &scope, i
 
 bool StationRemoteCheckEngine::buildTaskFromMapping(const PointMappingRecord &m, PtmTask &t) const
 {
-    const int type = m.rcdPointType != 0
-        ? m.rcdPointType
-        : (m.masterPointType != 0 ? m.masterPointType : m.scdPointType);
-    if (type < 1 || type > 4) return false;              // 遥信/遥测/遥控/遥调
-    if (m.masterPointType != type || m.scdPointType != type) return false;
-    if (m.scdReference.isEmpty() || m.masterIoa <= 0) return false;
+    if (!StationRemoteCheckPolicy::hasRcdScdMapping(m)) return false;
+    const int type = StationRemoteCheckPolicy::pointType(m);
 
     t.mappingId  = m.id;
     t.pointType  = type;
-    t.name       = !m.masterPointName.isEmpty() ? m.masterPointName : m.rcdPointName;
+    t.name       = m.rcdPointName;
     t.iedName    = m.iedName;
     t.scdRef     = m.scdReference;
-    t.masterIoa  = m.masterIoa;
+    t.rcdIoa     = StationRemoteCheckPolicy::protocolIoa(m);
     t.ratio      = m.masterRatio > 0 ? m.masterRatio : 1.0;
     return true;
 }
@@ -253,7 +246,7 @@ void StationRemoteCheckEngine::sendCurrent()
         // 遥控（下行）：交替控合/控分，预置→执行
         const bool close = (m_attempt % 2 == 1);
         m_sentText = close ? "控合" : "控分";
-        if (!m_transport->sendRemoteControl(m_current.masterIoa, close)) {
+        if (!m_transport->sendRemoteControl(m_current.rcdIoa, close)) {
             // 104 未连接：直接判失败并记录原因，避免静默等待超时
             finishCurrent("FAIL", m_sentText, QString(), 0.0, "104未连接或命令发送失败");
             return;
@@ -262,7 +255,7 @@ void StationRemoteCheckEngine::sendCurrent()
         // 遥调（下行）：预置→执行设定值
         const double v = m_testValue + (m_attempt - 1);
         m_sentText = QString::number(v, 'f', 2);
-        if (!m_transport->sendSetpoint(m_current.masterIoa, v)) {
+        if (!m_transport->sendSetpoint(m_current.rcdIoa, v)) {
             // 104 未连接：直接判失败并记录原因，避免静默等待超时
             finishCurrent("FAIL", m_sentText, QString(), 0.0, "104未连接或命令发送失败");
             return;
@@ -280,7 +273,7 @@ void StationRemoteCheckEngine::on104YxReceived(quint32 ioa, bool value, quint8 q
     if (!m_running || m_paused || m_received) return;
     // IEC 104 不同类型可使用相同 IOA，必须同时匹配点类型与地址。
     if (m_current.pointType != PointType::YX) return;
-    if (static_cast<int>(ioa) != m_current.masterIoa) return;   // 忽略其他 IOA
+    if (static_cast<int>(ioa) != m_current.rcdIoa) return;   // 忽略其他 RCD 点位
 
     m_received = true;
     m_timeoutTimer.stop();
@@ -306,7 +299,7 @@ void StationRemoteCheckEngine::on104YcReceived(quint32 ioa, float value, quint8 
     if (!m_running || m_paused || m_received) return;
     // IEC 104 不同类型可使用相同 IOA，避免遥测事件结束遥信任务。
     if (m_current.pointType != PointType::YC) return;
-    if (static_cast<int>(ioa) != m_current.masterIoa) return;
+    if (static_cast<int>(ioa) != m_current.rcdIoa) return;
 
     m_received = true;
     m_timeoutTimer.stop();
@@ -385,7 +378,7 @@ void StationRemoteCheckEngine::finishCurrent(const QString &status, const QStrin
     PtmResult r;
     r.mappingId = m_current.mappingId;
     r.name = m_current.name;
-    r.ioa = m_current.masterIoa;
+    r.ioa = m_current.rcdIoa;
     r.ref = m_current.scdRef;
     r.status = status;
     r.sent = sent;

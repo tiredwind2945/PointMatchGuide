@@ -2,6 +2,7 @@
 
 #include "powerpointenginepro.h"
 #include "powerdictmanager.h"
+#include "stationremotecheckpolicy.h"
 
 QVector<BackendVerifyResult> BackendVerifier::verify(
     const QVector<HistoryEvent> &events,
@@ -20,8 +21,8 @@ QVector<BackendVerifyResult> BackendVerifier::verify(
 
         BackendVerifyResult r;
         r.mappingId = m.id;
-        r.name = !m.masterPointName.isEmpty() ? m.masterPointName : m.rcdPointName;
-        r.ioa = m.masterIoa;
+        r.name = m.rcdPointName;
+        r.ioa = StationRemoteCheckPolicy::protocolIoa(m);
         r.sent = m.testValueSent;
         r.sentTime = QDateTime::fromString(m.lastTestTime, "yyyy-MM-dd HH:mm:ss");
         // SQLite CURRENT_TIMESTAMP 为 UTC，后台事件为本地时间：

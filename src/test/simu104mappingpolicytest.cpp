@@ -12,17 +12,6 @@ bool require(bool condition, const char *message)
     return condition;
 }
 
-PointMappingRecord validMapping()
-{
-    PointMappingRecord mapping;
-    mapping.rcdPointId = 1;
-    mapping.masterPointId = 2;
-    mapping.rcdPointType = PointType::YX;
-    mapping.masterPointType = PointType::YX;
-    mapping.masterIoa = 1;
-    return mapping;
-}
-
 } // namespace
 
 int main(int argc, char **argv)
@@ -30,25 +19,18 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     bool ok = true;
 
-    const auto mapped = validMapping();
-    ok &= require(simu104MappingState(mapped) == Simu104MappingState::Mapped,
-                  "完整且类型一致的映射应允许 IEC 104 操作");
-
-    auto noMaster = mapped;
-    noMaster.masterPointId = 0;
-    ok &= require(simu104MappingState(noMaster) == Simu104MappingState::Unmapped,
-                  "缺少主站点的 RCD 行应保留为未映射");
-
-    auto noIoa = mapped;
-    noIoa.masterIoa = 0;
-    ok &= require(simu104MappingState(noIoa) == Simu104MappingState::Unmapped,
-                  "缺少有效 IOA 的 RCD 行不应参与协议操作");
-
-    auto wrongType = mapped;
-    wrongType.masterPointType = PointType::YC;
-    ok &= require(simu104MappingState(wrongType) == Simu104MappingState::TypeMismatch,
-                  "RCD 与主站类型不一致时应显式标记冲突");
+    ok &= require(simu104RcdIoa(PointType::YX, 5) == 5,
+                  "遥信应直接使用 RCD 类型内点号");
+    ok &= require(simu104RcdIoa(PointType::YC, 5) == 0x4005,
+                  "遥测应由 RCD 点号补 0x4000 段");
+    ok &= require(simu104RcdIoa(PointType::YK, 5) == 5,
+                  "遥控应直接使用 RCD 点号，厂家段偏移由页面配置处理");
+    ok &= require(simu104RcdIoa(PointType::YT, 7) == 7,
+                  "遥调应直接使用 RCD 点号");
+    ok &= require(simu104RcdIoa(PointType::Unknown, 1) == 0,
+                  "未知类型不应生成通信地址");
+    ok &= require(simu104RcdIoa(PointType::YX, 0) == 0,
+                  "非正 RCD 点号不应生成通信地址");
 
     return ok ? 0 : 1;
 }
-

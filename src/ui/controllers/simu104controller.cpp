@@ -217,7 +217,6 @@ void Simu104Controller::reloadFromDB()
     reloadComboItems(ui->cmb_simu104_ied, m_model->uniqueIEDNames());
     reloadControlPointCombos();
     onFilterChanged();
-    checkAsduConsistency();
 }
 
 // 用点表中的遥控/遥调点填充 IOA 下拉框（显示 "IOA - 名称"，data=IOA）
@@ -232,9 +231,6 @@ void Simu104Controller::reloadControlPointCombos()
     if (m_model) {
         for (int i = 0; i < m_model->pointCount(); ++i) {
             const auto &pt = m_model->pointAt(i);
-            // 未关联有效主站 IOA 或类型冲突的 RCD 点只展示，不参与协议操作。
-            if (!pt.masterMapped || pt.mappingState != QStringLiteral("已映射"))
-                continue;
             if (pt.pointType == PointType::YK)
                 ui->cmb_simu104_yk_ioa->addItem(
                     QString("%1 - %2").arg(pt.ioa).arg(pt.rcdName), pt.ioa);
@@ -318,7 +314,6 @@ void Simu104Controller::onConnect()
     if (projectId > 0 && m_model)
         m_model->loadFromDB(projectId);
     // 点表公共地址与通道公共地址一致性校验（不一致时提示，避免数据静默丢失）
-    checkAsduConsistency();
 
     // 绑定通道配置的本机 IP（多网卡/A网隔离环境必须指定源地址）
     m_client->setLocalAddress(cfg.ip);
@@ -411,9 +406,8 @@ void Simu104Controller::sendControl(bool preset, bool yt)
     }
     // 南瑞遥控/遥调段偏移（可选）：勾选后输入值为段内点号，发送时自动 +0x6000
     const QCheckBox *offsetChk = yt ? ui->chk_simu104_yt_offset : ui->chk_simu104_yk_offset;
-    // 记录未加偏移的原始 IOA：point_mapping 的 masterIoa 按 normalize104Ioa 存储，
-    // 对遥控/遥调段不做换算（保持库内原值），因此现场确认结果必须用原始 IOA 回写，
-    // 否则勾选 0x6000 偏移后发送/回读用偏移地址、写库却匹配不到映射，PASS/FAIL 会丢失。
+    // 记录未加偏移的 RCD 换算 IOA；现场确认按该地址回写 RCD 聚合映射。
+    // 厂家段偏移只影响线上发送地址，不改变 RCD 点位身份。
     const int mappingIoa = ioa;
     if (offsetChk && offsetChk->isChecked()) {
         // 双重偏移防护：点表下拉中的 IOA 可能已含 0x6000 段偏移，手输值也可能已含偏移，
@@ -649,12 +643,6 @@ void Simu104Controller::onTableDoubleClicked(const QModelIndex &index)
         return;
     const auto &pt = m_model->pointAt(row);
 
-    if (!pt.masterMapped || pt.mappingState != QStringLiteral("已映射")) {
-        QMessageBox::information(m_window, QStringLiteral("主站模拟"),
-            QStringLiteral("该 RCD 点未关联有效且类型一致的主站 IOA，不能执行协议操作。"));
-        return;
-    }
-
     // 遥控/遥调点：双击自动选中下拉框中对应点（便于人工遥控/遥调，无需连接即可查点）
     auto selectByIoa = [](QComboBox *cb, int ioa) {
         if (!cb) return;
@@ -767,63 +755,13 @@ void Simu104Controller::writeManualResultToDb(int ioa, const QString &status,
     for (const auto &m : mappings) {
         // 按 (类型, IOA) 匹配；同一 IOA 在遥控/遥调段与遥信段可能同号，
         // 只按 IOA 回写会把结果写到错误类型甚至丢结果
-        if (m.masterIoa == ioa && m.masterPointType == pointType && m.id > 0) {
+        // 无行上下文的遥控/遥调确认按 RCD 换算地址定位，不读取主站 IOA。
+        if (normalize104Ioa(m.rcdPointType, m.rcdPointNo) == ioa
+                && m.rcdPointType == pointType && m.id > 0) {
             // 人工确认无"发送值"，仅记录接收值与测试时间
             DBManager::instance().updateMappingTestResult(m.id, status, QString(), recv, 0.0);
         }
     }
-}
-
-// 点表公共地址与通道公共地址一致性校验：
-// 本模块按通道公共地址收发，点表中其它公共地址的点将无法收到/显示数据。
-// 发现不一致时记录事件并弹窗提示（同一工程/通道/点表组合只提示一次）。
-void Simu104Controller::checkAsduConsistency()
-{
-    if (!m_model || !ui)
-        return;
-    const int projectId = DBManager::instance().isProjectOpen()
-                          ? DBManager::instance().currentProjectId() : 0;
-    if (projectId <= 0)
-        return;
-
-    const auto asdus = m_model->distinctAsdu();
-    if (asdus.isEmpty())
-        return;
-
-    const Channel104Config cfg =
-        DBManager::instance().loadChannel104Config(projectId, m_channelIndex + 1);
-    const int chAsdu = cfg.asdu > 0 ? cfg.asdu : 1;
-
-    int badPoints = 0;
-    QStringList badAsdus;
-    for (int a : asdus) {
-        if (a != chAsdu) {
-            badAsdus << QString::number(a);
-            for (int i = 0; i < m_model->pointCount(); ++i)
-                if (m_model->pointAt(i).asdu == a)
-                    ++badPoints;
-        }
-    }
-    if (badAsdus.isEmpty())
-        return;
-
-    QStringList allAsdus;
-    for (int a : asdus)
-        allAsdus << QString::number(a);
-    const QString key = QString("%1|%2|%3").arg(projectId).arg(chAsdu)
-                        .arg(allAsdus.join(QLatin1Char(',')));
-    if (key == m_asduWarnKey)
-        return;
-    m_asduWarnKey = key;
-
-    appendEvent(QString("公共地址不一致：通道 ASDU=%1，点表含 %2（%3 个点不匹配）")
-                    .arg(chAsdu).arg(badAsdus.join(QStringLiteral("、"))).arg(badPoints));
-    QMessageBox::warning(m_window, "104公共地址",
-        QString("RCD 基准表中已映射主站点包含 %1 种公共地址：%2。\n"
-                "当前 104 通道公共地址为 %3，本模块按通道地址收发。\n"
-                "公共地址为 %4 的 %5 个点将无法收到/显示数据，请核对通道配置与点表。")
-            .arg(asdus.size()).arg(allAsdus.join(QStringLiteral("、")))
-            .arg(chAsdu).arg(badAsdus.join(QStringLiteral("、"))).arg(badPoints));
 }
 
 // 南瑞段偏移双重偏移确认：勾选 +0x6000 时，若 IOA 来自点表选择或已 ≥0x6000，
@@ -927,7 +865,7 @@ void Simu104Controller::onYXReceived(quint32 ioa, bool value, quint8 quality,
         const Simu104Point &point = m_model->pointAt(row);
         appendEvent(QStringLiteral("收到遥信：点号=%1，名称=%2，值=%3，品质=%4")
             .arg(pointIoa)
-            .arg(point.masterName.isEmpty() ? QStringLiteral("—") : point.masterName)
+            .arg(point.rcdName.isEmpty() ? QStringLiteral("—") : point.rcdName)
             .arg(value ? QStringLiteral("合") : QStringLiteral("分"))
             .arg(point.quality.isEmpty() ? QString::number(quality) : point.quality));
         selectPointRow(pointIoa, PointType::YX);
@@ -945,7 +883,7 @@ void Simu104Controller::onYCReceived(quint32 ioa, float value, quint8 quality,
         const Simu104Point &point = m_model->pointAt(row);
         appendEvent(QStringLiteral("收到遥测：点号=%1，名称=%2，值=%3，品质=%4")
             .arg(pointIoa)
-            .arg(point.masterName.isEmpty() ? QStringLiteral("—") : point.masterName)
+            .arg(point.rcdName.isEmpty() ? QStringLiteral("—") : point.rcdName)
             .arg(value, 0, 'f', 3)
             .arg(point.quality.isEmpty() ? QString::number(quality) : point.quality));
         selectPointRow(pointIoa, PointType::YC);

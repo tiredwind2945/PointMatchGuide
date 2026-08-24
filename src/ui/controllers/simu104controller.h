@@ -83,8 +83,6 @@ private:
     void sendCancel(bool yt);
     /// 用点表中的遥控/遥调点填充 遥控/遥调 IOA 下拉框（未打开工程时清空）
     void reloadControlPointCombos();
-    /// 校验点表公共地址与当前 104 通道公共地址是否一致（不一致时事件+弹窗提示）
-    void checkAsduConsistency();
     /// 勾选南瑞段偏移时确认未发生双重偏移（来自点表选择/手输均提示），返回 true 表示继续
     bool confirmOffsetIfNeeded(int ioa, bool fromCombo, const QString &kind) const;
 
@@ -120,9 +118,6 @@ private:
 
     // 遥控二次认证时间戳（60 秒内不重复询问）
     QDateTime m_lastReauthTime;
-
-    // 公共地址一致性提示去重键（工程|通道ASDU|点表ASDU列表，变化时才再次弹窗）
-    QString m_asduWarnKey;
 
     // 总召期间仅显示开始/结束事件，避免逐点数据淹没通信事件列表。
     bool m_giInProgress = false;

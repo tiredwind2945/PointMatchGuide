@@ -18,8 +18,8 @@
 namespace {
 
 /// 行定位键：类型放高位、归一化 IOA 放低位。
-/// 遥测统一补 0x4000 段偏移（normalize104Ioa），与引擎映射索引同一套地址约定，
-/// 使“表内存的序号”与“线上收到的含偏移 IOA”能够互相匹配。
+/// 遥测统一补 0x4000 段偏移（normalize104Ioa），与 RCD 点号派生的引擎索引一致，
+/// 仅用于未知 104 点的去重，不参与页面 RCD 行的显示或定位。
 quint64 rowKeyImpl(int pointType, int ioa)
 {
     return (static_cast<quint64>(static_cast<quint32>(pointType)) << 32)
@@ -48,8 +48,8 @@ void MasterStationPointMatchController::init()
     ui->tbw_master_station_result->setColumnCount(12);
     // 列顺序：时间列固定在最后，便于联调时横向对比结果列。
     ui->tbw_master_station_result->setHorizontalHeaderLabels({
-        QStringLiteral("序号"), QStringLiteral("类型"), QStringLiteral("IOA"),
-        QStringLiteral("主站点名称"), QStringLiteral("接收值"), QStringLiteral("转换值"),
+        QStringLiteral("序号"), QStringLiteral("类型"), QStringLiteral("RCD点号"),
+        QStringLiteral("RCD点名称"), QStringLiteral("接收值"), QStringLiteral("转换值"),
         QStringLiteral("IED"), QStringLiteral("61850 Reference"),
         QStringLiteral("104品质"), QStringLiteral("状态"), QStringLiteral("说明"),
         QStringLiteral("时间")});
@@ -157,16 +157,16 @@ void MasterStationPointMatchController::reloadMappings()
         ? DBManager::instance().loadPointMappings(projectId)
         : QVector<PointMappingRecord>();
     m_engine->setMappings(mappings);
-    const QVector<MasterStationPointRecord> points = projectId > 0
-        ? DBManager::instance().loadMasterStationPointTable(projectId)
-        : QVector<MasterStationPointRecord>();
+    const QVector<RcdPointRecord> rcdPoints = projectId > 0
+        ? DBManager::instance().loadRcdPoints(projectId)
+        : QVector<RcdPointRecord>();
     // 每次开始转发/导入刷新都会重建表格，会话计数必须同步清零，
     // 否则第二轮转发沿用上一轮的收发统计。
     m_receivedCount = 0;
     m_updatedCount = 0;
     m_failedCount = 0;
     m_pausedCount = 0;
-    populatePointTable(points);
+    populatePointTable(rcdPoints, mappings);
     // 工程重开后恢复最近一轮点级结果，保证记录可追溯；runId=0 不会重复写库。
     const QVector<MasterStationPointMatchResult> history = projectId > 0
         ? DBManager::instance().loadLatestMasterStationPointMatchResults(projectId)
@@ -192,9 +192,9 @@ void MasterStationPointMatchController::onStart()
     const QVector<PointMappingRecord> mappings = projectId > 0
         ? DBManager::instance().loadPointMappings(projectId)
         : QVector<PointMappingRecord>();
-    const QVector<MasterStationPointRecord> points = projectId > 0
-        ? DBManager::instance().loadMasterStationPointTable(projectId)
-        : QVector<MasterStationPointRecord>();
+    const QVector<RcdPointRecord> rcdPoints = projectId > 0
+        ? DBManager::instance().loadRcdPoints(projectId)
+        : QVector<RcdPointRecord>();
     m_engine->setMappings(mappings);
     QString error;
     if (!m_engine->start(&error)) {
@@ -212,7 +212,7 @@ void MasterStationPointMatchController::onStart()
     m_updatedCount = 0;
     m_failedCount = 0;
     m_pausedCount = 0;
-    populatePointTable(points);
+    populatePointTable(rcdPoints, mappings);
     // 客户端不发送总召。启动后先丢弃转发链路中的初始化数据；收到双方约定的
     // C_IC_NA_1 + ACT_TERM + QOI=20 标志后，引擎才放行后续自动对点数据。
 }
@@ -244,11 +244,15 @@ void MasterStationPointMatchController::onClear()
     m_updatedCount = 0;
     m_failedCount = 0;
     m_pausedCount = 0;
-    // 清除运行态而保留主站点表基础行，确保“点表 + 最新状态”页面不会变空。
+    // 清除运行态而保留 RCD 基准点表，确保“点表 + 最新状态”页面不会变空。
     const int projectId = m_window->projectId();
-    populatePointTable(projectId > 0
-        ? DBManager::instance().loadMasterStationPointTable(projectId)
-        : QVector<MasterStationPointRecord>());
+    const QVector<RcdPointRecord> rcdPoints = projectId > 0
+        ? DBManager::instance().loadRcdPoints(projectId)
+        : QVector<RcdPointRecord>();
+    const QVector<PointMappingRecord> mappings = projectId > 0
+        ? DBManager::instance().loadPointMappings(projectId)
+        : QVector<PointMappingRecord>();
+    populatePointTable(rcdPoints, mappings);
 }
 
 quint64 MasterStationPointMatchController::rowKey(int pointType, int ioa)
@@ -273,17 +277,15 @@ void MasterStationPointMatchController::onPointProcessed(const MasterStationPoin
     updateSummary();
 
     QTableWidget *table = ui->tbw_master_station_result;
-    // 行定位：mappingId 优先（唯一可执行映射的精确路径）；
-    // 回退按（类型+归一化IOA）查预填行——未映射/映射歧义/暂停期间的结果
-    // 不带 mappingId，但预填表按主站点（类型+IOA）建行，必须能定位回去，
-    // 否则每收一次值就追加一行，表格被重复撑大。
+    // RCD 基准预置行按 mappingId 精确定位。没有 mappingId 的未知/歧义 104 点
+    // 以（类型+IOA）只追加一行，后续重复接收刷新该异常行。
     int row = result.mappingId > 0
         ? m_rowByMappingId.value(result.mappingId, -1) : -1;
     if (row < 0)
         row = m_rowByTypeIoa.value(rowKey(result.pointType,
                                           static_cast<int>(result.ioa)), -1);
     if (row < 0) {
-        // 主站点表中不存在的 IOA 才追加异常行，且同一（类型,IOA）只加一行，
+        // RCD 基准表中不存在关联的 IOA 才追加异常行，且同一（类型,IOA）只加一行，
         // 后续重复接收刷新该行而不是继续追加。
         row = table->rowCount();
         table->insertRow(row);
@@ -307,59 +309,70 @@ void MasterStationPointMatchController::onPointProcessed(const MasterStationPoin
 }
 
 void MasterStationPointMatchController::populatePointTable(
-    const QVector<MasterStationPointRecord> &points)
+    const QVector<RcdPointRecord> &rcdPoints, const QVector<PointMappingRecord> &mappings)
 {
     QTableWidget *table = ui->tbw_master_station_result;
     table->setUpdatesEnabled(false);
     table->setRowCount(0);
     m_rowByMappingId.clear();
     m_rowByTypeIoa.clear();
-    m_pointCount = points.size();
+    m_pointCount = rcdPoints.size();
 
-    for (const MasterStationPointRecord &point : points) {
+    // 一个 RCD 点可能关联多条映射。页面仍只保留一个 RCD 行；所有 mappingId
+    // 都指向该行，保证收到 104 点后能稳定回填，而不会因主站侧关联重复建行。
+    QHash<int, QVector<PointMappingRecord>> mappingsByRcdId;
+    for (const PointMappingRecord &mapping : mappings) {
+        if (mapping.rcdPointId > 0)
+            mappingsByRcdId[mapping.rcdPointId].append(mapping);
+    }
+
+    for (const RcdPointRecord &rcdPoint : rcdPoints) {
         const int row = table->rowCount();
         table->insertRow(row);
-        if (point.mappingId > 0)
-            m_rowByMappingId.insert(point.mappingId, row);
-        // 备用索引：预填行按主站点（类型+归一化IOA）可反查；同键重复（同类型同IOA
-        // 的多个主站点）时保留首行。
-        const quint64 key = rowKey(point.masterPointType, point.masterIoa);
-        if (!m_rowByTypeIoa.contains(key))
-            m_rowByTypeIoa.insert(key, row);
+        const QVector<PointMappingRecord> rcdMappings = mappingsByRcdId.value(rcdPoint.id);
+        for (const PointMappingRecord &mapping : rcdMappings) {
+            if (mapping.id > 0)
+                m_rowByMappingId.insert(mapping.id, row);
+        }
+        const PointMappingRecord *mapping = rcdMappings.size() == 1
+            ? &rcdMappings.constFirst() : nullptr;
 
         const int commonAddress = m_window->simu104Controller()
             ? m_window->simu104Controller()->asduAddress() : 0;
-        const bool executable = isMasterStationMappingExecutable(point, commonAddress);
+        const bool executable = mapping
+            && isMasterStationMappingExecutable(*mapping, commonAddress);
         QString unavailableReason;
-        if (point.mappingCount == 0)
-            unavailableReason = QStringLiteral("主站点尚未建立三表映射");
-        else if (point.mappingCount > 1)
-            unavailableReason = QStringLiteral("主站点存在多个映射，无法唯一转发");
-        else if (point.rcdPointId <= 0)
-            unavailableReason = QStringLiteral("缺少 RCD 关联");
-        else if (point.scdPointId <= 0 || point.scdReference.trimmed().isEmpty())
+        if (rcdMappings.isEmpty())
+            unavailableReason = QStringLiteral("RCD点尚未建立三表映射");
+        else if (rcdMappings.size() > 1)
+            unavailableReason = QStringLiteral("RCD点存在多个映射，无法唯一转发");
+        else if (mapping->masterPointId <= 0)
+            unavailableReason = QStringLiteral("缺少主站关联");
+        else if (mapping->scdPointId <= 0 || mapping->scdReference.trimmed().isEmpty())
             unavailableReason = QStringLiteral("缺少 SCD Reference");
-        else if (point.masterIoa <= 0)
-            unavailableReason = QStringLiteral("主站 IOA 无效");
-        else if (point.masterAsdu > 0 && point.masterAsdu != commonAddress)
+        else if (mapping->rcdPointNo <= 0)
+            unavailableReason = QStringLiteral("RCD 点号无效");
+        else if (mapping->masterAsdu > 0 && mapping->masterAsdu != commonAddress)
             unavailableReason = QStringLiteral("主站公共地址与当前104通道不一致");
-        else if (point.scdPointType != point.masterPointType)
-            unavailableReason = QStringLiteral("主站点类型与 SCD 点类型不兼容");
-        else if (point.masterPointType == PointType::YC && point.masterRatio <= 0.0)
+        else if (mapping->rcdPointType != mapping->masterPointType
+                 || mapping->scdPointType != mapping->masterPointType)
+            unavailableReason = QStringLiteral("主站、RCD与SCD点类型不兼容");
+        else if (mapping->masterPointType == PointType::YC && mapping->masterRatio <= 0.0)
             unavailableReason = QStringLiteral("遥测变比无效");
         else
             unavailableReason = QStringLiteral("点类型不受支持或映射已失效");
         const QStringList cells{
-            QString::number(row + 1), pointTypeText(point.masterPointType),
-            point.masterIoa > 0 ? QString::number(point.masterIoa) : QString(),
-            point.masterPointName, QString(), QString(), point.iedName,
-            point.scdReference, QString(),
+            // 页面以 RCD 点表为准，不展示主站 IOA。104 IOA 仅在后台用于映射定位。
+            QString::number(row + 1), pointTypeText(rcdPoint.pointType),
+            rcdPoint.pointNo > 0 ? QString::number(rcdPoint.pointNo) : QString(),
+            rcdPoint.name, QString(), QString(), mapping ? mapping->iedName : QString(),
+            mapping ? mapping->scdReference : QString(), QString(),
             executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"),
             executable ? QString() : unavailableReason, QString()};
         for (int column = 0; column < cells.size(); ++column) {
             auto *item = new QTableWidgetItem(cells.at(column));
-            item->setData(Qt::UserRole, point.mappingId);
-            item->setData(Qt::UserRole + 1, point.masterPointId);
+            item->setData(Qt::UserRole, mapping ? mapping->id : 0);
+            item->setData(Qt::UserRole + 1, rcdPoint.id);
             table->setItem(row, column, item);
         }
     }
@@ -380,7 +393,7 @@ void MasterStationPointMatchController::updateResultRow(
     const QStringList cells{
         // 序号统一使用表格行号，映射行与追加的异常行保持同一编号规则。
         QString::number(row + 1),
-        pointTypeText(result.pointType), QString::number(result.ioa),
+        pointTypeText(result.pointType), QString(),
         result.pointName, result.receivedValue, result.convertedValue,
         result.iedName, result.reference,
         QStringLiteral("0x%1").arg(result.quality, 2, 16, QLatin1Char('0')).toUpper(),
@@ -392,9 +405,11 @@ void MasterStationPointMatchController::updateResultRow(
             item = new QTableWidgetItem;
             table->setItem(row, column, item);
         }
-        // 拒绝/暂停结果没有 mappingId 和静态映射字段，不能用空值抹掉预填点名、IED、Reference。
-        const bool staticColumn = column == 3 || column == 6 || column == 7;
-        if (!staticColumn || !cells.at(column).isEmpty() || item->text().isEmpty())
+        // RCD 基准行的点名、IED、Reference 是静态映射信息；实时 104 结果不能覆盖它们。
+        // 类型、点号和点名均以 RCD 点表为准，不能被 104 接收侧的主站字段覆盖。
+        const bool staticColumn = column == 1 || column == 2 || column == 3
+            || column == 6 || column == 7;
+        if (!staticColumn || item->text().isEmpty())
             item->setText(cells.at(column));
         item->setData(Qt::UserRole, result.mappingId);
     }

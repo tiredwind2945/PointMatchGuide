@@ -471,7 +471,7 @@ target_link_libraries(pmg_simu104eventpolicy_test PRIVATE Qt5::Core)
 set_target_properties(pmg_simu104eventpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME simu104eventpolicy COMMAND pmg_simu104eventpolicy_test)
 
-# 主站模拟 RCD 基准映射策略：覆盖完整映射、缺主站、缺 IOA 和类型冲突。
+# 主站模拟 RCD 地址策略：覆盖四类点、未知类型和非法点号。
 add_executable(pmg_simu104mappingpolicy_test
     test/simu104mappingpolicytest.cpp
 )
@@ -481,6 +481,17 @@ target_include_directories(pmg_simu104mappingpolicy_test PRIVATE
 target_link_libraries(pmg_simu104mappingpolicy_test PRIVATE Qt5::Core)
 set_target_properties(pmg_simu104mappingpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME simu104mappingpolicy COMMAND pmg_simu104mappingpolicy_test)
+
+# 站内远动校核点位策略：通信地址以 RCD 点号为准，不依赖主站 IOA。
+add_executable(pmg_stationremotecheckpolicy_test
+    test/stationremotecheckpolicytest.cpp
+)
+target_include_directories(pmg_stationremotecheckpolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_stationremotecheckpolicy_test PRIVATE Qt5::Core)
+set_target_properties(pmg_stationremotecheckpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME stationremotecheckpolicy COMMAND pmg_stationremotecheckpolicy_test)
 
 # 主厂站自动对点行筛选口径：类型/状态下拉与界面文本匹配规则
 # （异常口径排除待接收与暂停期间收到，与汇总统计一致）。

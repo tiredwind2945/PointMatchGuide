@@ -13,28 +13,15 @@ inline bool isMasterStationMappingStatusAccepted(const QString &status)
 
 inline bool isMasterStationMappingExecutable(const PointMappingRecord &mapping, int commonAddress)
 {
+    // 主厂站自动对点的 104 IOA 由 RCD 类型内点号换算，主站表 IOA 不参与寻址。
     return mapping.id > 0 && mapping.masterPointId > 0 && mapping.rcdPointId > 0
-        && mapping.scdPointId > 0 && mapping.masterIoa > 0
+        && mapping.scdPointId > 0 && mapping.rcdPointNo > 0
         && !mapping.scdReference.trimmed().isEmpty()
         && (mapping.masterAsdu <= 0 || mapping.masterAsdu == commonAddress)
-        && (mapping.masterPointType == PointType::YX || mapping.masterPointType == PointType::YC)
+        && (mapping.rcdPointType == PointType::YX || mapping.rcdPointType == PointType::YC)
         && mapping.rcdPointType == mapping.masterPointType
         && mapping.scdPointType == mapping.masterPointType
-        && (mapping.masterPointType != PointType::YC
+        && (mapping.rcdPointType != PointType::YC
             || (qIsFinite(mapping.masterRatio) && mapping.masterRatio > 0.0))
         && isMasterStationMappingStatusAccepted(mapping.mappingStatus);
-}
-
-inline bool isMasterStationMappingExecutable(const MasterStationPointRecord &point, int commonAddress)
-{
-    return point.mappingCount == 1 && point.mappingId > 0
-        && point.rcdPointId > 0 && point.scdPointId > 0
-        && point.masterIoa > 0 && !point.scdReference.trimmed().isEmpty()
-        && (point.masterAsdu <= 0 || point.masterAsdu == commonAddress)
-        && (point.masterPointType == PointType::YX || point.masterPointType == PointType::YC)
-        && point.rcdPointType == point.masterPointType
-        && point.scdPointType == point.masterPointType
-        && (point.masterPointType != PointType::YC
-            || (qIsFinite(point.masterRatio) && point.masterRatio > 0.0))
-        && isMasterStationMappingStatusAccepted(point.mappingStatus);
 }

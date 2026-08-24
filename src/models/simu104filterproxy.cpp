@@ -53,8 +53,6 @@ bool Simu104FilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &sour
             Simu104Model::ColRcdPointNo,
             Simu104Model::ColRcdName,
             Simu104Model::ColRcdReference,
-            Simu104Model::ColName,
-            Simu104Model::ColMappingState,
             Simu104Model::ColIED,
             Simu104Model::ColValue
         };

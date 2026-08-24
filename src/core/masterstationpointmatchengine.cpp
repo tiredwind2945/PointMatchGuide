@@ -38,10 +38,12 @@ void MasterStationPointMatchEngine::setMappings(const QVector<PointMappingRecord
     for (const PointMappingRecord &mapping : mappings) {
         if (!isExecutable(mapping))
             continue;
-        m_mappingIndex[mappingKey(static_cast<quint32>(mapping.masterIoa),
-                                  mapping.masterPointType)].append(mapping);
+        // 104 报文 IOA 以 RCD 点号为准；遥测按统一规则补 0x4000 段偏移。
+        const int rcdIoa = normalize104Ioa(mapping.rcdPointType, mapping.rcdPointNo);
+        m_mappingIndex[mappingKey(static_cast<quint32>(rcdIoa),
+                                  mapping.rcdPointType)].append(mapping);
     }
-    // 只有键唯一的映射才是真正可执行点；若全部都是重复 IOA，禁止启动，
+    // 只有 RCD 类型+IOA 键唯一的映射才是真正可执行点；若全部重复，禁止启动，
     // 避免进入运行态后每个点才逐一报“映射歧义”。
     for (auto it = m_mappingIndex.cbegin(); it != m_mappingIndex.cend(); ++it)
         if (it.value().size() == 1)
