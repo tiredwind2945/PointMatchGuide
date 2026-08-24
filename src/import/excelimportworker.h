@@ -44,4 +44,3 @@ private:
     QString m_filePath;
     QString m_connName;
 };
-

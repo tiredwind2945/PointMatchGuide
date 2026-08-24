@@ -45,4 +45,3 @@ private:
     QVector<IEDInfo> m_ieds;
     QString m_connName;
 };
-

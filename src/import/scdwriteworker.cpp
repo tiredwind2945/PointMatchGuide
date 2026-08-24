@@ -143,4 +143,3 @@ void ScdWriteWorker::process()
     emit progressText(QStringLiteral("写库完成"));
     emit finished(ok, error, savedCount);
 }
-
