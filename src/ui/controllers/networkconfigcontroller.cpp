@@ -602,14 +602,20 @@ void NetworkConfigController::testBackendConnection()
 void NetworkConfigController::updateConnStatus(QLabel *label, const QString &status)
 {
     if (!label) return;
+    // 状态信号可能重复到达；相同文本和样式无需再次触发布局与重绘。
+    const bool unchanged = label->text() == status;
+    const QString style =
+        (status == "已连接" || status == "已启动" || status == "测试通过"
+         || status.startsWith("客户端已连接"))
+            ? QStringLiteral("color: green; font-weight: bold;")
+        : (status == "未连接" || status == "已停止" || status == "测试失败")
+            ? QStringLiteral("color: red;")
+            : QStringLiteral("color: orange;");
+    if (unchanged && label->styleSheet() == style)
+        return;
+
     label->setText(status);
-    if (status == "已连接" || status == "已启动" || status == "测试通过"
-        || status.startsWith("客户端已连接"))
-        label->setStyleSheet("color: green; font-weight: bold;");
-    else if (status == "未连接" || status == "已停止" || status == "测试失败")
-        label->setStyleSheet("color: red;");
-    else
-        label->setStyleSheet("color: orange;");
+    label->setStyleSheet(style);
 }
 
 void NetworkConfigController::updateApplyButtonStates()
