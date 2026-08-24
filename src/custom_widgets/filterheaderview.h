@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QHeaderView>
+#include <QEvent>
 #include <QMap>
+#include <QPoint>
 #include <QPointer>
 
 class QLineEdit;
@@ -19,7 +21,7 @@ public:
     explicit FilterHeaderView(Qt::Orientation orientation, QWidget *parent = nullptr);
 
     QSize sizeHint() const override;
-    /// 清空所有过滤输入框（不清除模型侧条件）
+    /// 清空所有过滤输入框，并为每列发出空过滤条件。
     void clearFilters();
     QString filterText(int logicalIndex) const;
 
@@ -33,6 +35,7 @@ protected:
     void paintSection(QPainter *painter, const QRect &rect, int logicalIndex) const override;
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    void changeEvent(QEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
@@ -45,6 +48,8 @@ private:
     void ensureEditorCount();
     QLineEdit *editorForSection(int logicalIndex) const;
     int visibleSectionCount() const;
+    void showColumnMenu(int logicalIndex, const QPoint &globalPos);
+    void updateRowHeights();
 
 private:
     int m_filterRowHeight = 28;

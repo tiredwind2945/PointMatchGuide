@@ -10,10 +10,44 @@
 #include <QCursor>
 #include <QPainter>
 #include <QResizeEvent>
+#include <QSignalBlocker>
 #include <QShowEvent>
 #include <QStyle>
 #include <QStyleOptionHeader>
 #include <QTimer>
+
+#include <functional>
+#include <memory>
+#include <utility>
+
+namespace {
+
+/// 在保留输入框原生复制/粘贴菜单的同时，提供表头列管理入口。
+class FilterLineEdit final : public QLineEdit
+{
+public:
+    explicit FilterLineEdit(std::function<void(const QPoint &)> showColumnMenu,
+                            QWidget *parent = nullptr)
+        : QLineEdit(parent)
+        , m_showColumnMenu(std::move(showColumnMenu))
+    {
+    }
+
+protected:
+    void contextMenuEvent(QContextMenuEvent *event) override
+    {
+        std::unique_ptr<QMenu> menu(createStandardContextMenu());
+        menu->addSeparator();
+        QAction *columnMenuAction = menu->addAction(tr("列管理"));
+        if (menu->exec(event->globalPos()) == columnMenuAction && m_showColumnMenu)
+            m_showColumnMenu(event->globalPos());
+    }
+
+private:
+    std::function<void(const QPoint &)> m_showColumnMenu;
+};
+
+} // namespace
 
 FilterHeaderView::FilterHeaderView(Qt::Orientation orientation, QWidget *parent)
     : QHeaderView(orientation, parent)
@@ -22,6 +56,7 @@ FilterHeaderView::FilterHeaderView(Qt::Orientation orientation, QWidget *parent)
 
     setSectionsClickable(true);
     setSortIndicatorShown(true);
+    updateRowHeights();
     // 使用默认上下文菜单事件，便于在 contextMenuEvent 中提供列管理菜单
     setContextMenuPolicy(Qt::DefaultContextMenu);
 
@@ -45,8 +80,13 @@ QSize FilterHeaderView::sizeHint() const
 void FilterHeaderView::clearFilters()
 {
     for (auto it = m_editors.begin(); it != m_editors.end(); ++it) {
-        if (it.value())
+        if (it.value()) {
+            // 即使输入框本身已经为空，也显式通知使用方清除对应列条件，
+            // 防止代理模型状态与视图文字在外部更新后出现残留。
+            const QSignalBlocker blocker(it.value());
             it.value()->clear();
+            emit filterTextChanged(it.key(), QString());
+        }
     }
 }
 
@@ -162,6 +202,15 @@ void FilterHeaderView::showEvent(QShowEvent *event)
     QTimer::singleShot(0, this, &FilterHeaderView::updateEditorGeometries);
 }
 
+void FilterHeaderView::changeEvent(QEvent *event)
+{
+    QHeaderView::changeEvent(event);
+    if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
+        updateRowHeights();
+        updateEditorGeometries();
+    }
+}
+
 void FilterHeaderView::mousePressEvent(QMouseEvent *event)
 {
     // 记录按压列供 paintSection 绘制按下高亮
@@ -184,6 +233,13 @@ void FilterHeaderView::contextMenuEvent(QContextMenuEvent *event)
         return;
     }
 
+    showColumnMenu(logicalIndex, event->globalPos());
+}
+
+void FilterHeaderView::showColumnMenu(int logicalIndex, const QPoint &globalPos)
+{
+    if (logicalIndex < 0 || logicalIndex >= count())
+        return;
     QMenu menu(this);
     QAction *hideAction = menu.addAction(tr("隐藏列"));
     QAction *showAllAction = menu.addAction(tr("显示所有列"));
@@ -196,7 +252,7 @@ void FilterHeaderView::contextMenuEvent(QContextMenuEvent *event)
     // 至少保留一列，避免所有列都隐藏后无处右键恢复
     hideAction->setEnabled(visibleSectionCount() > 1 && !isSectionHidden(logicalIndex));
 
-    QAction *chosen = menu.exec(event->globalPos());
+    QAction *chosen = menu.exec(globalPos);
     if (!chosen)
         return;
 
@@ -240,7 +296,10 @@ void FilterHeaderView::ensureEditorCount()
         if (m_editors.contains(logicalIndex) && m_editors.value(logicalIndex))
             continue;
 
-        QLineEdit *edit = new QLineEdit(viewport());
+        QLineEdit *edit = new FilterLineEdit(
+            [this, logicalIndex](const QPoint &globalPos) {
+                showColumnMenu(logicalIndex, globalPos);
+            }, viewport());
         edit->setPlaceholderText(tr("过滤"));
         edit->setClearButtonEnabled(true);
         edit->setFrame(true);
@@ -302,4 +361,13 @@ int FilterHeaderView::visibleSectionCount() const
             ++visible;
     }
     return visible;
+}
+
+void FilterHeaderView::updateRowHeights()
+{
+    // 高 DPI 或用户放大字体时，固定像素高度会截断表头文字和输入框。
+    const int textHeight = fontMetrics().height();
+    m_topRowHeight = qMax(26, textHeight + 10);
+    m_filterRowHeight = qMax(28, textHeight + 10);
+    updateGeometry();
 }

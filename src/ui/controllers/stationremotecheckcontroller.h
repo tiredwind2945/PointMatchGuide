@@ -55,6 +55,8 @@ private:
     /// 启动失败时恢复空闲态。
     void restoreIdleUi();
     void updateResultRow(const PtmResult &r);
+    /// 应用 FilterHeaderView 的逐列包含条件，并刷新空闲态可见行统计。
+    void refilterTable();
     QVector<int> checkedMappingIds() const;
     static QString pointTypeText(int pointType);
     static QString checkStatusText(const QString &status);
@@ -66,6 +68,7 @@ private:
     QDateTime m_startTime;
     int m_finishedCount = 0;
     QHash<int, int> m_mappingRows;
+    QHash<int, QString> m_columnFilters;
     QSet<int> m_selectedMappingIds;
     QSet<int> m_knownMappingIds;
     bool m_selectionInitialized = false;

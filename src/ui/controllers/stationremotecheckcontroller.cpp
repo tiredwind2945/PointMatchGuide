@@ -6,6 +6,7 @@
 #include "pointmatchconfigdialog.h"
 #include "dbmanager.h"
 #include "report/excelreportwriter.h"
+#include "custom_widgets/filterheaderview.h"
 #include "ui/simuuihelper.h"
 
 #include <QComboBox>
@@ -46,8 +47,21 @@ void StationRemoteCheckController::init()
     ui->tbw_station_check_result->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tbw_station_check_result->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->tbw_station_check_result->setAlternatingRowColors(true);
-    ui->tbw_station_check_result->horizontalHeader()->setStretchLastSection(true);
     ui->tbw_station_check_result->verticalHeader()->setVisible(false);
+    // 与其它点表统一使用双层表头：第二行支持逐列包含过滤，右键可管理列显隐。
+    auto *filterHeader = new FilterHeaderView(Qt::Horizontal,
+                                               ui->tbw_station_check_result);
+    ui->tbw_station_check_result->setHorizontalHeader(filterHeader);
+    filterHeader->setStretchLastSection(true);
+    connect(filterHeader, &FilterHeaderView::filterTextChanged, this,
+            [this](int column, const QString &text) {
+        const QString filter = text.trimmed();
+        if (filter.isEmpty())
+            m_columnFilters.remove(column);
+        else
+            m_columnFilters.insert(column, filter);
+        refilterTable();
+    });
 
     ui->prg_station_check_progress->setRange(0, 100);
     ui->prg_station_check_progress->setValue(0);
@@ -76,8 +90,7 @@ void StationRemoteCheckController::init()
             else
                 m_selectedMappingIds.remove(mappingId);
         }
-        ui->lbl_station_check_summary->setText(QString("当前显示 %1 点，已选择 %2 点")
-            .arg(ui->tbw_station_check_result->rowCount()).arg(checkedMappingIds().size()));
+        refilterTable();
     });
     connect(m_engine, &StationRemoteCheckEngine::pointStarted,
             this, &StationRemoteCheckController::onPointStarted);
@@ -222,8 +235,7 @@ void StationRemoteCheckController::reloadPointTable()
     m_loadingTable = false;
     resizeTableColumnsToContents(table);
     table->horizontalHeader()->setStretchLastSection(true);
-    ui->lbl_station_check_summary->setText(QString("当前显示 %1 点，可测试 %2 点")
-        .arg(table->rowCount()).arg(checkedMappingIds().size()));
+    refilterTable();
 }
 
 // ================= 控制 =================
@@ -443,11 +455,36 @@ void StationRemoteCheckController::updateResultRow(const PtmResult &r)
     applyStatusStyle(table->item(row, 8), r.status);
     table->item(row, 9)->setText(QString::number(r.error, 'f', 2));
     table->item(row, 10)->setText(r.reason);
-    table->selectRow(row);
+    // 结果字段变化后重新应用列过滤；若该行仍可见，再选中并滚动定位。
+    refilterTable();
+    if (!table->isRowHidden(row))
+        table->selectRow(row);
 
     resizeTableColumnsToContents(table);
     table->horizontalHeader()->setStretchLastSection(true);
-    table->scrollToItem(table->item(row, 1));
+    if (!table->isRowHidden(row))
+        table->scrollToItem(table->item(row, 1));
+}
+
+void StationRemoteCheckController::refilterTable()
+{
+    QTableWidget *table = ui->tbw_station_check_result;
+    int visibleCount = 0;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        bool visible = true;
+        for (auto it = m_columnFilters.cbegin();
+             visible && it != m_columnFilters.cend(); ++it) {
+            const QTableWidgetItem *item = table->item(row, it.key());
+            visible = item && item->text().contains(it.value(), Qt::CaseInsensitive);
+        }
+        table->setRowHidden(row, !visible);
+        if (visible)
+            ++visibleCount;
+    }
+    if (!m_engine || !m_engine->isRunning()) {
+        ui->lbl_station_check_summary->setText(QString("当前显示 %1 点，已选择 %2 点")
+            .arg(visibleCount).arg(checkedMappingIds().size()));
+    }
 }
 
 QVector<int> StationRemoteCheckController::checkedMappingIds() const

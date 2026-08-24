@@ -6,12 +6,11 @@
 #include "core/masterstationmappingpolicy.h"
 #include "simu104controller.h"
 #include "simu61850controller.h"
+#include "custom_widgets/filterheaderview.h"
 #include "ui/simuuihelper.h"
 #include "ui_mainwindow.h"
 
-#include <QAction>
 #include <QHeaderView>
-#include <QMenu>
 #include <QMessageBox>
 #include <QTableWidget>
 #include <QTimer>
@@ -59,24 +58,18 @@ void MasterStationPointMatchController::init()
     ui->tbw_master_station_result->setAlternatingRowColors(true);
     ui->tbw_master_station_result->verticalHeader()->setVisible(false);
     ui->tbw_master_station_result->horizontalHeader()->setStretchLastSection(true);
-
-    // 表头右键菜单：勾选显示/隐藏任意列，便于联调时聚焦关注的列。
-    ui->tbw_master_station_result->horizontalHeader()->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(ui->tbw_master_station_result->horizontalHeader(),
-            &QHeaderView::customContextMenuRequested, this, [this](const QPoint &pos) {
-        QTableWidget *table = ui->tbw_master_station_result;
-        QMenu menu(m_window);
-        for (int column = 0; column < table->columnCount(); ++column) {
-            const QTableWidgetItem *headerItem = table->horizontalHeaderItem(column);
-            QAction *action = menu.addAction(headerItem ? headerItem->text() : QString());
-            action->setCheckable(true);
-            action->setChecked(!table->isColumnHidden(column));
-            // 菜单关闭前即时生效；允许全部隐藏（用户自主聚焦），不做强制保留列
-            connect(action, &QAction::toggled, table, [table, column](bool visible) {
-                table->setColumnHidden(column, !visible);
-            });
-        }
-        menu.exec(table->horizontalHeader()->viewport()->mapToGlobal(pos));
+    // 与 104 主站模拟、61850 装置模拟点表共用同一表头组件：第二行可逐列过滤，
+    // 右键菜单提供隐藏列、显示所有列、显隐过滤行与复制列名。
+    auto *filterHeader = new FilterHeaderView(Qt::Horizontal, ui->tbw_master_station_result);
+    ui->tbw_master_station_result->setHorizontalHeader(filterHeader);
+    connect(filterHeader, &FilterHeaderView::filterTextChanged, this,
+            [this](int column, const QString &text) {
+        const QString filter = text.trimmed();
+        if (filter.isEmpty())
+            m_columnFilters.remove(column);
+        else
+            m_columnFilters.insert(column, filter);
+        refilterTable();
     });
 
     connect(ui->btn_master_station_start, &QPushButton::clicked,
@@ -302,9 +295,9 @@ void MasterStationPointMatchController::onPointProcessed(const MasterStationPoin
     updateResultRow(row, result);
     // 行数据始终刷新，可见性交给当前筛选控制，
     // 避免被过滤的行停留在旧数据、取消筛选后又显示过期内容。
-    const bool visible = matchesRowFilter(pointTypeText(result.pointType),
-                                          statusText(result.status));
-    table->setRowHidden(row, !visible);
+    // 新结果同样必须立即受表头逐列过滤和下拉筛选约束。
+    refilterTable();
+    const bool visible = !table->isRowHidden(row);
     if (visible) {
         // 选中并滚动到刚处理的点：预填行不一定在表格底部，
         // scrollToBottom 会滚错位置；与站内对点表行为保持一致。
@@ -433,14 +426,19 @@ void MasterStationPointMatchController::updateSummary()
 
 void MasterStationPointMatchController::refilterTable()
 {
-    // 按当前类型/状态筛选刷新全部行的可见性（列1=类型，列9=状态）。
+    // 类型/状态下拉和 FilterHeaderView 的逐列包含条件叠加生效。
     QTableWidget *table = ui->tbw_master_station_result;
     for (int row = 0; row < table->rowCount(); ++row) {
         const QTableWidgetItem *typeItem = table->item(row, 1);
         const QTableWidgetItem *statusItem = table->item(row, 9);
-        table->setRowHidden(row, !matchesRowFilter(
+        bool visible = matchesRowFilter(
             typeItem ? typeItem->text() : QString(),
-            statusItem ? statusItem->text() : QString()));
+            statusItem ? statusItem->text() : QString());
+        for (auto it = m_columnFilters.cbegin(); visible && it != m_columnFilters.cend(); ++it) {
+            const QTableWidgetItem *item = table->item(row, it.key());
+            visible = item && item->text().contains(it.value(), Qt::CaseInsensitive);
+        }
+        table->setRowHidden(row, !visible);
     }
 }
 

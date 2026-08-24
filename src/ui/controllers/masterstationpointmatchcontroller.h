@@ -55,6 +55,8 @@ private:
     int m_pointCount = 0;
     int m_runId = 0; ///< 当前持久化运行标识；每次成功开始创建一条运行记录
     QHash<int, int> m_rowByMappingId;
+    /// FilterHeaderView 的逐列包含匹配条件；与类型/状态下拉筛选叠加生效。
+    QHash<int, QString> m_columnFilters;
     /// 预填行按（类型+归一化IOA）的备用索引：映射缺失/歧义/暂停的结果
     /// 没有 mappingId，靠它定位回预填行，避免重复追加新行。
     QHash<quint64, int> m_rowByTypeIoa;

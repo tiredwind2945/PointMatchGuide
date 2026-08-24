@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>800</width>
-    <height>500</height>
+    <width>1280</width>
+    <height>768</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -53,18 +53,18 @@
     </widget>
    </item>
    <item>
-    <widget class="ModeSlideShow" name="slide_mode">
-     <property name="minimumSize">
-      <size>
-       <width>0</width>
-       <height>200</height>
-      </size>
-     </property>
+    <widget class="ModeSlideShow" name="slide_mode" native="true">
      <property name="sizePolicy">
       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
        <horstretch>0</horstretch>
        <verstretch>1</verstretch>
       </sizepolicy>
+     </property>
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>200</height>
+      </size>
      </property>
     </widget>
    </item>
@@ -126,7 +126,7 @@
   <customwidget>
    <class>ModeSlideShow</class>
    <extends>QWidget</extends>
-    <header>modeslideshow.h</header>
+   <header>modeslideshow.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

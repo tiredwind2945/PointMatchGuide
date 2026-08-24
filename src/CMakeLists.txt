@@ -729,12 +729,27 @@ set_target_properties(pmg_columnfilter_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME columnfilter COMMAND pmg_columnfilter_test)
 
+# 过滤表头：清空时发出空条件，以及字体缩放后的高度自适应。
+add_executable(pmg_filterheader_test
+    test/filterheaderviewtest.cpp
+    custom_widgets/filterheaderview.cpp
+)
+target_include_directories(pmg_filterheader_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/custom_widgets
+)
+target_link_libraries(pmg_filterheader_test PRIVATE
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Test)
+set_target_properties(pmg_filterheader_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME filterheader COMMAND pmg_filterheader_test)
+
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
-    modeslideshow columnfilter
+    modeslideshow columnfilter filterheader
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")
@@ -744,6 +759,11 @@ set_tests_properties(uibusiness PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
 set_tests_properties(modeslideshow PROPERTIES
+    TIMEOUT 30
+    LABELS "ui;widget"
+    ENVIRONMENT "QT_QPA_PLATFORM=windows"
+)
+set_tests_properties(filterheader PROPERTIES
     TIMEOUT 30
     LABELS "ui;widget"
     ENVIRONMENT "QT_QPA_PLATFORM=windows"
