@@ -498,19 +498,21 @@ void Simu104Controller::sendControl(bool preset, bool yt)
 }
 
 // 遥控/遥调命令完成回调：预置肯定确认后置 pending；否定/超时给出提示。
-// 对点引擎（silent）发起的命令仅记录日志，不弹窗、不参与 UI 预置门控。
+// PowerCommCore 的 sequenced 只表示“客户端自动串联的多步命令”。本产品目前仅对点
+// 引擎使用串联入口，因此产品策略是仅记日志，不弹窗、不参与 UI 预置门控。
 void Simu104Controller::onCommandFinished(quint8 type, quint32 ioa, bool ok,
-                                          const QString &desc, bool silent)
+                                          const QString &desc, bool sequenced)
 {
     const quint8 singleCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::SingleCommand);
     const quint8 setpointCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::ShortFloatSetpoint);
     if (type != singleCommand && type != setpointCommand)
         return;
     const bool isYt = (type == setpointCommand);
-    if (silent) {
-        // 对点引擎（silent）命令完成：仅记录日志。
+    if (sequenced) {
+        // 对点引擎使用的串联命令完成：仅记录日志。
         // 注意：若此前用户手动撤销抢占了对点引擎命令（sendCancel 已置 m_lastCmdIsCancel），
-        // 撤销确认会以 silent 形式回到这里，必须一并复位撤销上下文，否则残留标志会让
+        // 撤销确认会保留 sequenced 标志回到这里，必须一并复位撤销上下文，
+        // 否则残留标志会让
         // 后续手动命令的确认被误当作"撤销确认"处理。
         if (m_lastCmdIsCancel && ioa == m_lastCmdIoa) {
             m_lastCmdIsCancel = false;

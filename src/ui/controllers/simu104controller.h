@@ -70,7 +70,7 @@ private slots:
     void onClientEvent(const QString &event);
     void onClientStateChanged(Iec104Client::ConnState state);
     void onCommandFinished(quint8 type, quint32 ioa, bool ok,
-                           const QString &desc, bool silent);
+                           const QString &desc, bool sequenced);
     void onYXReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts = {});
     void onYCReceived(quint32 ioa, float value, quint8 quality, const QDateTime &ts = {});
     void onFilterChanged();

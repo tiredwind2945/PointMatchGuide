@@ -665,15 +665,17 @@ void Iec104ClientDialog::onClientEvent(const QString &event)
 }
 
 void Iec104ClientDialog::onCommandFinished(quint8 type, quint32 ioa, bool ok,
-                                           const QString &desc, bool silent)
+                                           const QString &desc, bool sequenced)
 {
     const quint8 singleCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::SingleCommand);
     const quint8 setpointCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::ShortFloatSetpoint);
     if (type != singleCommand && type != setpointCommand)
         return;
     const bool isYt = (type == setpointCommand);
-    if (silent) {
-        appendEvent(QString("%1命令完成（自动化）IOA=%2：%3")
+    if (sequenced) {
+        // 该独立调试对话框不发起串联命令；若收到则只展示协议结果，
+        // 不将其误认为对话框自身的单步预置/执行状态。
+        appendEvent(QString("%1串联命令完成 IOA=%2：%3")
             .arg(isYt ? "遥调" : "遥控").arg(ioa).arg(desc));
         return;
     }

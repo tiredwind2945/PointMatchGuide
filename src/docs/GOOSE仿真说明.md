@@ -10,8 +10,10 @@
 订阅方）能收到仿真 IED 发出的 GOOSE 变位报文，从而在不停用真实装置、不依赖 MMS 的
 场景下验证"装置 → 远动"的 GOOSE 链路。
 
-- 发布（GSE TX）：模型点值变化 → 发出 GOOSE 变位报文（stNum+1），并按心跳周期重发；
-- 订阅（GSE RX）：接收网卡上的 GOOSE 帧，解码后按 DataSet 引用映射回 61850 点。
+- 发布（GSE TX）：模型点值变化 → 发出 GOOSE 变位报文（stNum+1），
+  从 MinTime 快速重发并逐步退避至 MaxTime 稳态心跳；
+- 订阅（GSE RX）：接收网卡上的 GOOSE 帧，校验通道标识与序号后按
+  DataSet 引用映射回 61850 点。
 
 > 说明：GOOSE 是二层组播报文（EtherType 0x88B8），不走 TCP/IP 协议栈，需要
 > AF_PACKET 原始套接字（Linux 专属，需要 root）。
@@ -43,8 +45,8 @@
 | `goosecodec.*` | BER/ASN.1 编解码 + 以太网帧构建/解析（可独立单测） |
 | `googlesocket.*` | AF_PACKET 套接字：打开/绑定/组播订阅/收发（pkexec 提权） |
 | `gooseroot.*` | root 提权子进程侧：打开原始套接字并 SCM_RIGHTS 传回 fd |
-| `goosepublisher.*` | 发布器：数据集值、stNum/sqNum 维护、心跳定时重发 |
-| `googlesubscriber.*` | 订阅器：解码帧、按 DataSet 映射回点引用 |
+| `goosepublisher.*` | 发布器：数据集值、stNum/sqNum 维护、MinTime→MaxTime 退避重发 |
+| `goosesubscriber.*` | 订阅器：解码帧、通道与序号校验、映射回点引用 |
 | `goosebuilder.*` | SCD 控制块 + Communication/GSE 合并为发布通道 |
 | `gooseengine.*` | 引擎编排：一键启动/停止、收发统计 |
 
@@ -96,28 +98,33 @@ GOOSE 仿真配置完全来自 SCD 文件，无需手工填写：
 [目标MAC 6][源MAC 6][可选 VLAN 4][0x88B8 2][APPID 2][长度 2][Reserved 4][APDU]
 ```
 
-- 长度字段 = APDU 长度 + 4（两个保留字段）；
+- 长度字段从 APPID 开始计算，包含 APPID、Length 本身、两个保留字段
+  和 APDU，因此为 `APDU 长度 + 8`；
 - 源 MAC 取自所选网卡（`/sys/class/net/<if>/address`），读取失败时回退本地管理地址
   `02-00-00-00-00-01`，避免全零源地址被交换机丢弃。
 
 ### 4.3 时间戳 t 的编码约定
 
-`t` 字段按 **libiec61850 参考实现**的约定编码为 **8 字节大端毫秒值**（1970 纪元）。
-注意：这与 IEC 61850-7-2 严格定义的"秒+亚秒+品质"八字节布局不同。对本工具内部的
-订阅/回环自洽无影响；若需与第三方分析仪/装置严格互操作，请以目标设备的解析结果为准
-（详见"已知限制"）。
+`t` 字段按 IEC 61850 UTC Time 的 8 字节布局编码：4 字节大端秒、
+3 字节二进制秒小数、1 字节时间质量。当前时间质量填 0，表示时钟已同步
+且未声明精度。
 
 ### 4.4 发布行为（GSE TX）
 
 - 数据变化：对应通道 `stNum+1`、`sqNum=0`，立即发送一帧；
-- 心跳：按 `MaxTime`（SCD 的 MaxTime，默认 1000ms）周期性重发当前数据集，`sqNum+1`；
+- 重发：变位后从 SCD `MinTime`（缺省 4ms）开始，每次将间隔翻倍，
+  直至 `MaxTime`（缺省 1000ms）；稳态后按 MaxTime 心跳，每帧 `sqNum+1`；
 - 每个通道独立维护 `stNum/sqNum` 与数据集当前值。
 
 ### 4.5 订阅行为（GSE RX）
 
 - 套接字加入所有通道的组播 MAC（`PACKET_ADD_MEMBERSHIP`）；
 - 设置 `PACKET_IGNORE_OUTGOING`，不回读本机自己发出的帧，避免发布/订阅自环；
-- 收到的帧解码后按 `datSet` 映射回点引用并发出 `refReceived`。
+- 收到的帧必须同时匹配目标 MAC、APPID、`datSet`、`gocbRef` 和
+  `confRev`，且数据集条目数一致；
+- 基于 `stNum/sqNum` 拒绝重复帧、乱序帧和旧帧；旧状态 TTL 过期且设备时间
+  确实前进时，允许设备重启后序号复位；
+- 校验通过后按数据集引用发出 `refReceived`。
 
 ## 五、权限与平台
 
@@ -157,13 +164,8 @@ GOOSE 仿真配置完全来自 SCD 文件，无需手工填写：
 
 | 项 | 说明 |
 |----|------|
-| 时间戳 t 编码 | 采用 libiec61850 的 8 字节毫秒直编，非严格 IEC 7-2 布局（详见 4.3） |
-| 数据集品质/时标 | 变位时仅更新 `stVal` 对应的数据集条目；`q`（品质）、`t`（时标）条目
-   未随点变化写入，发布为默认值 |
-| 数据编码类型 | 仅按值类型区分编码：布尔 → BOOLEAN(0x83)，其它数值 → FLOAT(0x87)，
-   未按 SCD 中 CDC 定义的数据类型逐一编码（如 Unsigned 亦按浮点发出） |
-| 变位重发策略 | 数据变化后仅立即发一帧 + 固定心跳周期，未实现标准 T1（快速重发 2~3 帧）递增 |
-| 订阅匹配 | 仅按 `datSet` 名匹配，未校验 gocbRef/goID；不同 LD 下同名的 datSet 可能冲突 |
+| 数据集品质/时标 | 变位时仅更新 `stVal` 对应的数据集条目；`q`（品质）、`t`（时标）条目未随点变化写入，发布为默认值 |
+| 数据编码类型 | 按 QVariant 值类型区分 BOOLEAN(0x83)、INTEGER(0x85)、Unsigned(0x86) 和 FLOAT(0x87)；尚未根据 SCD CDC 模型校验每个条目的目标类型 |
 | 大数据集 | 接收缓冲 2048 字节，数据集过大时帧可能被截断（一般变电站 GOOSE 远小于此） |
 | 平台 | GOOSE 仅 Linux 支持 |
 
