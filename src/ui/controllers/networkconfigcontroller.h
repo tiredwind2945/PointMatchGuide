@@ -95,7 +95,8 @@ public:
     void applyNetConfig104(const std::function<void()> &onApplied = {});
     void applyNetConfigBackend();
     /// 保存并应用 61850 本机网络；网络确认生效后再执行完成回调。
-    void applyNetConfig61850(const std::function<void()> &onApplied = {});
+    /// 配置成功后回传预绑定的监听句柄；-1 表示端口无需预提权。
+    void applyNetConfig61850(const std::function<void(qintptr)> &onApplied = {});
 
     // ---- 61850 A/B 网 ----
     void setNetSlots(const NetConfigPair &a, const NetConfigPair &b);

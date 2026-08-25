@@ -860,6 +860,12 @@ void Simu61850Controller::startServer()
     onStart();
 }
 
+void Simu61850Controller::setExternalListenSocket(qintptr socketDescriptor)
+{
+    if (m_server && socketDescriptor >= 0)
+        m_server->setExternalListenSocket(socketDescriptor);
+}
+
 void Simu61850Controller::stopServer()
 {
     onStop();

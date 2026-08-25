@@ -4,6 +4,7 @@
 #include "dbmanager.h"
 #include <powercomm/platform/privilegedhelper.h>
 #include "include/networkhelper.h"
+#include "privilegedsockettransfer.h"
 
 #include <QApplication>
 #include <QDir>
@@ -74,6 +75,8 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
     QString ip      = obj.value("ip").toString();
     QString mask    = obj.value("mask").toString();
     QString gateway = obj.value("gateway").toString();
+    QString socketPath = obj.value("listenSocketPath").toString();
+    const int listenPort = obj.value("listenPort").toInt(102);
     QJsonArray ipArr = obj.value("iedIPs").toArray();
     QStringList iedIPs;
     for (const auto &v : ipArr)
@@ -108,9 +111,22 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
     // 2. 添加 IED IP
     QString errMsg;
     bool ok = WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errMsg, mask);
-    if (!ok)
+    if (!ok) {
         qWarning() << "addIedIPs failed:" << errMsg;
-    return ok;
+        return false;
+    }
+
+#ifndef Q_OS_WIN
+    // 同一次 root 授权内预绑定 MMS 特权端口，并把监听句柄交回普通用户进程。
+    if (!socketPath.isEmpty() && listenPort > 0 && listenPort < 1024) {
+        if (!PrivilegedSocketTransfer::bindAndSend(
+                QStringLiteral("0.0.0.0"), quint16(listenPort), socketPath, &errMsg)) {
+            qWarning() << "reserve IEC61850 listen port failed:" << errMsg;
+            return false;
+        }
+    }
+#endif
+    return true;
 }
 
 int main(int argc, char *argv[])

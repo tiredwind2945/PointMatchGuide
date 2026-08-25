@@ -59,6 +59,7 @@ public:
     bool isPointReady(const QString &ref, int pointType) const;
 
     /// 由通道建立页触发服务启动/由顶栏触发服务停止。
+    void setExternalListenSocket(qintptr socketDescriptor);
     void startServer();
     void stopServer();
 

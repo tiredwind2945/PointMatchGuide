@@ -107,6 +107,7 @@ endif()
 set(SRC_FILES
     app/main.cpp
     app/mainwindow.cpp
+    app/privilegedsockettransfer.cpp
     ui/dialogs/importscddialog.cpp
     ui/controllers/importcontroller.cpp
     ui/controllers/validationcontroller.cpp
@@ -474,6 +475,17 @@ target_include_directories(pmg_privilegedlaunch_test PRIVATE
 target_link_libraries(pmg_privilegedlaunch_test PRIVATE Qt5::Core Qt5::Network)
 set_target_properties(pmg_privilegedlaunch_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME privilegedlaunch COMMAND pmg_privilegedlaunch_test)
+
+# Linux 一次提权启动：Linux 验证 SCM_RIGHTS 正常/异常路径；其他平台执行兼容性编译。
+add_executable(pmg_privilegedsockettransfer_test
+    test/privilegedsockettransfertest.cpp
+    app/privilegedsockettransfer.cpp
+)
+target_include_directories(pmg_privilegedsockettransfer_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_privilegedsockettransfer_test PRIVATE Qt5::Core)
+set_target_properties(pmg_privilegedsockettransfer_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME privilegedsockettransfer COMMAND pmg_privilegedsockettransfer_test)
 
 # 104 通信事件策略：总召只显示起止，普通接收数据在总召外显示。
 add_executable(pmg_simu104eventpolicy_test

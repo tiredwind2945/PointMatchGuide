@@ -141,6 +141,9 @@ Core 不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObje
   PowerCommCore 的 Qt/领域值类型，不暴露 lib60870、MMSLite 或 P6Data。
 - 应用启动阶段通过 `PowerComm::PlatformHelpers` 的统一入口处理核心提权辅助
   进程，不感知 PrivPort、GooseRoot、JSON 载荷或内部命令格式。
+- Linux 保存并启动 IEC 61850 时，产品侧一次性提权完成网卡配置和 102 端口
+  预绑定，并通过 Unix Socket `SCM_RIGHTS` 把监听句柄交给 PowerCommCore；
+  Core 仅接管通用监听句柄，不依赖产品的网卡配置业务。
 - IEC 103 目前不是主程序已交付能力；后续如需接入，必须通过
   PowerCommCore 的公开门面，不在本仓库恢复协议实现副本。
 

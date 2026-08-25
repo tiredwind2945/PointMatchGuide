@@ -323,9 +323,11 @@ void MainWindow::initChannelConfigPage()
             return;
         }
         // 本机 B 网配置确认生效后再启动服务，避免异步提权期间提前绑定失败。
-        m_netConfigCtrl->applyNetConfig61850([this]() {
-            if (m_simu61850Ctrl)
+        m_netConfigCtrl->applyNetConfig61850([this](qintptr listenSocket) {
+            if (m_simu61850Ctrl) {
+                m_simu61850Ctrl->setExternalListenSocket(listenSocket);
                 m_simu61850Ctrl->startServer();
+            }
         });
     });
 
