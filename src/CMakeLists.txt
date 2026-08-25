@@ -460,6 +460,19 @@ target_link_libraries(pmg_pointmatchselection_test PRIVATE Qt5::Core)
 set_target_properties(pmg_pointmatchselection_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME pointmatchselection COMMAND pmg_pointmatchselection_test)
 
+# 提权助手启动参数构造回归：sh 引号转义、pkexec /bin/sh -c 参数结构与错误文本截断。
+# Linux（Ubuntu/麒麟）通道建立界面设置网络经该链路提权执行，转义错误会导致设置失败。
+add_executable(pmg_privilegedlaunch_test
+    test/privilegedlaunchtest.cpp
+)
+target_include_directories(pmg_privilegedlaunch_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+)
+# networkhelper.h 依赖 Qt5Network（QHostAddress）
+target_link_libraries(pmg_privilegedlaunch_test PRIVATE Qt5::Core Qt5::Network)
+set_target_properties(pmg_privilegedlaunch_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME privilegedlaunch COMMAND pmg_privilegedlaunch_test)
+
 # 104 通信事件策略：总召只显示起止，普通接收数据在总召外显示。
 add_executable(pmg_simu104eventpolicy_test
     test/simu104eventpolicytest.cpp

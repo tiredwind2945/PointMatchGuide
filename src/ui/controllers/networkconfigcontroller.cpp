@@ -772,6 +772,10 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
             proc->deleteLater();
             QFile::remove(tmpFile);   // helper 读取后也会删除，这里兜底清理
 
+            // 汇总提权链路的诊断输出（helper 的 qWarning 与 nmcli/netplan stderr）
+            const QString detail = WISCOM::NETWORK::tailOfText(
+                QString::fromUtf8(proc->readAllStandardError()), 800);
+
             // helper 仅在设置成功时返回 0，退出码即为权威结果
             const bool applied = (status == QProcess::NormalExit && exitCode == 0);
             if (applied) {
@@ -785,8 +789,23 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
                 // 助手以 root 完成，这里不再调用 onAfterSuccess，避免重复绑定失败弹错
                 if (args.onApplied) args.onApplied();
             } else {
-                QMessageBox::warning(m_window, args.tag,
-                    "网络设置未完成，请检查认证是否成功，或手动配置网卡后重试。");
+                qCWarning(logComm, "网络设置失败 网卡=%s exit=%d detail=%s",
+                          qUtf8Printable(netcard), exitCode, qUtf8Printable(detail));
+                QString text;
+                if (status != QProcess::NormalExit) {
+                    text = QStringLiteral("网络设置未完成：提权进程异常退出。");
+                } else if (exitCode == 126) {
+                    // pkexec 约定：126 = 用户关闭了认证窗口
+                    text = QStringLiteral("网络设置未完成：认证窗口被取消。"
+                                          "请重新点击「设置网络」并完成密码认证。");
+                } else if (!detail.isEmpty()) {
+                    // 其余退出码（127=pkexec 拒绝/找不到程序，1=nmcli/netplan 失败等）
+                    // 都把真实原因透出给用户，避免只能看到笼统的失败提示
+                    text = QStringLiteral("网络设置未完成。\n详细原因：\n%1").arg(detail);
+                } else {
+                    text = QStringLiteral("网络设置未完成，请检查认证是否成功，或手动配置网卡后重试。");
+                }
+                QMessageBox::warning(m_window, args.tag, text);
             }
         });
         // pkexec 不存在/无法启动时的兜底：提示并清理临时文件
@@ -799,24 +818,31 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
             QMessageBox::warning(m_window, args.tag,
                 "无法通过 pkexec 提权，请使用 sudo 运行本程序后重试。");
         });
-        proc->start("pkexec", {appPath, args.pkexecArg, tmpFile});
+        // 经 /bin/sh 中转启动：绕过 pkexec 对非 root 属主程序的执行限制，
+        // 并为随包 Qt 运行库补回被 pkexec 清掉的 LD_LIBRARY_PATH 等环境变量
+        proc->start("pkexec", WISCOM::NETWORK::buildPkexecHelperArgs(
+                                  appPath, args.pkexecArg, tmpFile));
         QMessageBox::information(m_window, args.tag,
             "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
         return;
     }
 
     // root 直接执行
-    auto doSet = [&]() -> bool {
+    auto doSet = [&](QString *errMsg) -> bool {
         if (os.id == "kylin" || os.id == "kylin-v10") {
             QString err;
-            return WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gw, &err);
+            const bool ok = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gw, &err);
+            if (errMsg) *errMsg = err;
+            return ok;
         }
         if (os.id == "ubuntu") return WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gw);
         if (os.id == "linx")   return WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gw);
+        if (errMsg) *errMsg = QStringLiteral("不支持的系统: %1").arg(os.id);
         return false;
     };
 
-    if (doSet()) {
+    QString setErr;
+    if (doSet(&setErr)) {
         qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                qUtf8Printable(ip));
         QMessageBox::information(m_window, args.tag, "网络设置成功！");
@@ -826,7 +852,10 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         if (args.onAfterSuccess) args.onAfterSuccess();
         if (args.onApplied) args.onApplied();
     } else {
-        QMessageBox::critical(m_window, args.tag, "网络设置失败！");
+        // root 直连场景也尽量回传具体原因，不再只弹笼统的“失败”
+        QMessageBox::critical(m_window, args.tag,
+                              setErr.isEmpty() ? QStringLiteral("网络设置失败！")
+                                               : QStringLiteral("网络设置失败！\n%1").arg(setErr));
     }
 #endif
 }
@@ -971,10 +1000,22 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void()> &o
                     this, [this, proc, tmpFile, iedIPs, onApplied](int exitCode, QProcess::ExitStatus status) {
                 proc->deleteLater();
                 QFile::remove(tmpFile);
+                // 汇总提权链路的诊断输出（helper 的 qWarning 与 nmcli/ip stderr）
+                const QString detail = WISCOM::NETWORK::tailOfText(
+                    QString::fromUtf8(proc->readAllStandardError()), 800);
                 if (status == QProcess::NormalExit && exitCode == 0) {
                     QMessageBox::information(m_window, "61850设置网络",
                         QString("成功绑定 %1 个 IED IP。").arg(iedIPs.size()));
                     if (onApplied) onApplied();
+                } else if (status == QProcess::NormalExit && exitCode == 126) {
+                    // pkexec 约定：126 = 用户关闭了认证窗口
+                    QMessageBox::warning(m_window, "61850设置网络",
+                        "IED IP 绑定未完成：认证窗口被取消，请重试并完成密码认证。");
+                } else if (!detail.isEmpty()) {
+                    qCWarning(logComm, "IED IP 绑定失败 exit=%d detail=%s",
+                              exitCode, qUtf8Printable(detail));
+                    QMessageBox::warning(m_window, "61850设置网络",
+                        QStringLiteral("IED IP 绑定失败。\n详细原因：\n%1").arg(detail));
                 } else {
                     QMessageBox::warning(m_window, "61850设置网络",
                         "IED IP 绑定失败，请检查认证是否成功。");
@@ -988,7 +1029,10 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void()> &o
                 QFile::remove(tmpFile);
                 QMessageBox::warning(m_window, "61850设置网络", "无法通过 pkexec 提权。");
             });
-            proc->start("pkexec", {appPath, "--apply-net-61850", tmpFile});
+            // 经 /bin/sh 中转启动：绕过 pkexec 对非 root 属主程序的执行限制，
+            // 并为随包 Qt 运行库补回被 pkexec 清掉的 LD_LIBRARY_PATH 等环境变量
+            proc->start("pkexec", WISCOM::NETWORK::buildPkexecHelperArgs(
+                                      appPath, "--apply-net-61850", tmpFile));
             QMessageBox::information(m_window, "61850设置网络",
                 QString("网卡 IP 已匹配，即将绑定 %1 个 IED IP，请在认证窗口输入密码。").arg(iedIPs.size()));
 #endif

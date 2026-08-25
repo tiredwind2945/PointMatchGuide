@@ -2,6 +2,7 @@
 
 #include <QStringList>
 #include <QDir>
+#include <QFileInfo>
 #include <QFileInfoList>
 #include <QFile>
 #include <QTextStream>
@@ -220,8 +221,10 @@ namespace WISCOM::NETWORK
             QString key = parts[0];
             QString value = parts[1].remove("\"");
 
+            // 归一化：发行版 ID 大小写不保证一致（如 Kylin/KYLIN），统一小写后
+            // 再与白名单（kylin/ubuntu/linx 等）比较，避免大小写差异导致误判不支持
             if (key == "ID")
-                info.id = value;
+                info.id = value.trimmed().toLower();
             else if (key == "VERSION_ID")
                 info.versionId = value;
             else if (key == "NAME")
@@ -333,6 +336,56 @@ namespace WISCOM::NETWORK
         for (quint32 v = mask; v != 0; v >>= 1)
             count += static_cast<int>(v & 1u);
         return count;
+    }
+
+    // 提权助手启动参数构造（跨平台纯函数，便于单元测试）--------------------------------
+
+    /// POSIX shell 单引号转义：整体包裹为 '...'，内部单引号替换为 '\''
+    /// 保证路径中的空格、$、引号等特殊字符不会被 shell 二次解释
+    inline QString shellSingleQuote(const QString &raw)
+    {
+        QString escaped = raw;
+        escaped.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        return QLatin1Char('\'') + escaped + QLatin1Char('\'');
+    }
+
+    /// 构造经 pkexec 启动提权助手的完整参数列表：{ /bin/sh, -c, <脚本> }
+    ///
+    /// 为什么不直接 pkexec <主程序>：
+    /// 1. pkexec 只肯执行属主为 root 且位于安全目录中的程序；发布包通常解压在
+    ///    用户可写目录（如 /tmp/pmg_xxx/bin），直接执行会在认证后被拒绝
+    ///    （exit 127 Not authorized），这正是 Windows 成功而 Ubuntu/Kylin 失败的主因。
+    /// 2. pkexec 会把环境重置为最小安全集合，发布启动器导出的 LD_LIBRARY_PATH /
+    ///    QT_QPA_PLATFORM_PLUGIN_PATH 全部丢失，即使程序被放行也会因加载不到
+    ///    随包 Qt 库而启动失败。
+    /// 经 root 属主的 /bin/sh 中转并显式补齐这两个变量即可同时规避上述问题；
+    /// 敏感参数全部经临时 JSON 文件传递，命令行仅含路径，无新增攻击面。
+    inline QStringList buildPkexecHelperArgs(const QString &appPath,
+                                             const QString &modeArg,
+                                             const QString &jsonFile)
+    {
+        const QString binDir = QFileInfo(appPath).absolutePath();
+        QString script;
+        script += QStringLiteral("export LD_LIBRARY_PATH=%1\n")
+                      .arg(shellSingleQuote(binDir));
+        // 助手模式使用 QCoreApplication，不加载平台插件；插件路径不存在时该变量无害
+        script += QStringLiteral("export QT_QPA_PLATFORM_PLUGIN_PATH=%1\n")
+                      .arg(shellSingleQuote(binDir + "/plugins"));
+        // exec 让 sh 进程被助手替换，退出码即助手的真实结果（成功 0 / 失败 1）
+        script += QStringLiteral("exec %1 %2 %3")
+                      .arg(shellSingleQuote(appPath),
+                           shellSingleQuote(modeArg),
+                           shellSingleQuote(jsonFile));
+        return {QStringLiteral("/bin/sh"), QStringLiteral("-c"), script};
+    }
+
+    /// 截取错误文本尾部用于弹窗展示：保留最关键的最新输出，超长时加省略号前缀
+    inline QString tailOfText(const QString &text, int maxChars)
+    {
+        const QString trimmed = text.trimmed();
+        if (maxChars <= 0 || trimmed.size() <= maxChars)
+            return trimmed;
+        return QStringLiteral("…") + trimmed.right(maxChars);
     }
 
     inline NetcardInfo getNetcardInfoByName(const QString &netcard) {
@@ -643,7 +696,17 @@ namespace WISCOM::NETWORK
         if (cidr <= 0) return fail("子网掩码不合法");
 
         QString conn = getNmConnectionName(netcard);
-        if (conn.isEmpty()) return fail("未找到 NM 连接对应网卡");
+        if (conn.isEmpty()) {
+            // 全新或未纳管的网卡可能没有任何 NM 连接配置：先自动创建一个以太网
+            // 连接（对齐 Ubuntu 路径行为），避免“未找到 NM 连接”直接整体失败
+            conn = netcard + "-pmg";
+            QProcess addProc;
+            addProc.start("nmcli", {"connection", "add", "type", "ethernet",
+                                    "con-name", conn, "ifname", netcard});
+            if (!addProc.waitForFinished(10000) || addProc.exitCode() != 0)
+                return fail("未找到 NM 连接且自动创建失败: "
+                            + QString::fromUtf8(addProc.readAllStandardError().trimmed()));
+        }
 
         QProcess proc;
         // proc.start("rm", QStringList() << "-rf" << "/var/lib/NetworkManager/*");
@@ -680,8 +743,9 @@ namespace WISCOM::NETWORK
         if (!runNmcli({"connection", "modify", conn, "ipv4.gateway", gw}))
             return false;
 
-        // 重启连接
-        if (!runNmcli({"connection", "down", conn})) return false;
+        // 重启连接：down 尽力而为——设备本就未激活/未纳管时 nmcli 返回非零，
+        // 不应中断整体流程；up 才是设置生效的必要条件
+        runNmcli({"connection", "down", conn});
         if (!runNmcli({"connection", "up", conn})) return false;
 
         // 添加 secondary IP
