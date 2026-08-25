@@ -28,6 +28,7 @@ public:
     bool deleteUser(int userId);
     QVector<UserInfo> getAllUsers();
 
+    /// 按路径新增或刷新最近工程；刷新后该工程位于最近工程列表首位。
     int addRecentProject(const QString &name, const QString &path,
                          const QString &stationName = QString());
     QVector<RecentProject> getRecentProjects();

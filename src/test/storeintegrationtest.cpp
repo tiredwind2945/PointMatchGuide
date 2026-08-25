@@ -61,7 +61,20 @@ void testConfigStore(const QString &databasePath)
         const auto recent = store.getRecentProjects();
         CHECK(recent.size() == 1 && recent[0].name == QStringLiteral("工程A-更新"),
               "读取更新后的最近工程");
+
+        const QString pathB = QStringLiteral("D:/projects/station-b");
+        CHECK(store.addRecentProject(QStringLiteral("工程B"), pathB,
+                                     QStringLiteral("变电站B")) > 0,
+              "保存第二个最近工程");
+        CHECK(store.addRecentProject(QStringLiteral("工程A-更新"), path,
+                                     QStringLiteral("变电站A-更新")) > 0,
+              "重新打开已有工程时刷新最近记录");
+        const auto reorderedRecent = store.getRecentProjects();
+        CHECK(reorderedRecent.size() == 2 && reorderedRecent[0].path == path,
+              "重新打开的工程移动到最近工程首位");
+
         CHECK(store.removeRecentProject(path), "删除最近工程");
+        CHECK(store.removeRecentProject(pathB), "删除第二个最近工程");
         CHECK(store.getRecentProjects().isEmpty(), "最近工程删除后列表为空");
 
         database.close();

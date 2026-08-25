@@ -707,6 +707,11 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     qCInfo(logProject, "打开工程：%s 名称=%s", qUtf8Printable(projectDir),
            qUtf8Printable(projName));
 
+    // addRecentProject 是按路径 UPSERT：每次成功打开工程都刷新最近打开时间。
+    // 延迟刷新菜单，避免从“最近工程”菜单触发时在 QAction 回调中删除当前菜单项。
+    DBManager::instance().addRecentProject(projName, projectDir, stationName);
+    QTimer::singleShot(0, this, &MainWindow::refreshRecentProjectsMenu);
+
     // 新工程在创建之初已经确定并持久化模式，打开时直接使用该工程属性。
     const QString mode = ProjectMode::normalize(info.value("Info/mode").toString());
     m_stationAdvancedDebug = false;
