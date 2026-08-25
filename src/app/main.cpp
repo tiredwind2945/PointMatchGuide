@@ -39,21 +39,21 @@ static bool applyNetConfigFromJson(const QString &jsonPath)
 
     if (osId == "windows") {
         // Windows：netsh 设置静态 IP（本模式由 UAC 提权启动，具备管理员权限）
-        return WISCOM::NETWORK::setNetConfig_Windows(netcard, ip, mask, gateway) ? 0 : 1;
+        return WISCOM::NETWORK::setNetConfig_Windows(netcard, ip, mask, gateway);
     } else if (osId == "kylin" || osId == "kylin-v10") {
         QString errMsg;
         const bool ok = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errMsg);
         if (!ok)
             // 失败原因写到 stderr：UI 侧通过 pkexec 子进程捕获后展示给用户
             qWarning() << "setNetConfig_Kylin failed:" << errMsg;
-        return ok ? 0 : 1;
+        return ok;
     } else if (osId == "ubuntu") {
-        return WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway) ? 0 : 1;
+        return WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway);
     } else if (osId == "linx") {
-        return WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway) ? 0 : 1;
+        return WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
     }
     qWarning() << "applyNetConfigFromJson: unknown osId:" << osId;
-    return 1;
+    return false;
 }
 
 // pkexec 提权：为 61850 网卡设置静态 IP + 绑定 IED IP
