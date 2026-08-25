@@ -275,6 +275,9 @@ void StationRemoteCheckEngine::on104YxReceived(quint32 ioa, bool value, quint8 q
     if (m_current.pointType != PointType::YX) return;
     if (static_cast<int>(ioa) != m_current.rcdIoa) return;   // 忽略其他 RCD 点位
 
+    // 只有与当前正式任务类型和地址均一致的遥信才进入后台验证，排除背景点和总召点。
+    emit acceptedMasterYx(ioa, value, quality, ts, QDateTime::currentDateTime());
+
     m_received = true;
     m_timeoutTimer.stop();
 

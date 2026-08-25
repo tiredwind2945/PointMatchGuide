@@ -6019,6 +6019,16 @@ QTableWidget { border: none;  background: transparent; }</string>
             </layout>
            </item>
            <item>
+            <widget class="QLabel" name="lbl_bv_mastertitle">
+             <property name="text">
+              <string>模拟主站在本次自动对点期间实际收到的遥信</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QTableWidget" name="tbw_bv_master_events"/>
+           </item>
+           <item>
             <widget class="QLabel" name="lbl_bv_filestatus">
              <property name="text">
               <string>未导入告警文件</string>
@@ -6031,7 +6041,7 @@ QTableWidget { border: none;  background: transparent; }</string>
            <item>
             <widget class="QLabel" name="lbl_bv_resulttitle">
              <property name="text">
-              <string>比对结果（装置发送 vs 后台显示）</string>
+              <string>比对结果（模拟主站实际收到的遥信 vs 监控后台遥信日志）</string>
              </property>
             </widget>
            </item>

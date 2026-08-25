@@ -166,6 +166,7 @@ bool DBManager::openProject(const QString &projectDir)
     m_mappingStore.setDatabase(m_projectDb);
     m_validationStore.setDatabase(m_projectDb);
     m_masterStationPointMatchStore.setDatabase(m_projectDb);
+    m_backendVerificationStore.setDatabase(m_projectDb);
 
     m_projectStore.createTables();
     m_iedStore.createTables();
@@ -173,6 +174,7 @@ bool DBManager::openProject(const QString &projectDir)
     m_mappingStore.createTables();
     m_validationStore.createTables();
     m_masterStationPointMatchStore.createTables();
+    m_backendVerificationStore.createTables();
     m_channelStore.createTables();
     m_pointMatchConfigStore.setDatabase(m_projectDb);
     m_pointMatchConfigStore.createTables();
@@ -241,6 +243,29 @@ QVector<MasterStationPointMatchResult> DBManager::loadLatestMasterStationPointMa
 {
     return m_masterStationPointMatchStore.loadLatestResults(projectId);
 }
+
+int DBManager::beginBackendVerificationRun(int projectId)
+{ return m_backendVerificationStore.beginRun(projectId); }
+bool DBManager::finishBackendVerificationRun(int runId)
+{ return m_backendVerificationStore.finishRun(runId); }
+bool DBManager::appendBackendMasterEvent(int runId, const MasterStationYxEvent &event)
+{ return m_backendVerificationStore.appendMasterEvent(runId, event); }
+bool DBManager::replaceBackendHistoryEvents(
+    int runId, const QVector<BackendHistoryEventRecord> &events, const QString &sourceFile)
+{ return m_backendVerificationStore.replaceHistoryEvents(runId, events, sourceFile); }
+bool DBManager::replaceBackendVerificationResults(
+    int runId, const QVector<BackendVerifyResult> &results)
+{ return m_backendVerificationStore.replaceResults(runId, results); }
+int DBManager::latestBackendVerificationRunId(int projectId)
+{ return m_backendVerificationStore.latestRunId(projectId); }
+QString DBManager::backendVerificationSourceFile(int runId)
+{ return m_backendVerificationStore.sourceFile(runId); }
+QVector<MasterStationYxEvent> DBManager::loadBackendMasterEvents(int runId)
+{ return m_backendVerificationStore.loadMasterEvents(runId); }
+QVector<BackendHistoryEventRecord> DBManager::loadBackendHistoryEvents(int runId)
+{ return m_backendVerificationStore.loadHistoryEvents(runId); }
+QVector<BackendVerifyResult> DBManager::loadBackendVerificationResults(int runId)
+{ return m_backendVerificationStore.loadResults(runId); }
 
 QString DBManager::projectMode() const
 {

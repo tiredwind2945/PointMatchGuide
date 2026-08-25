@@ -249,6 +249,73 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_map_project_rcd_unique
     ON point_mapping(project_id, rcd_point_id) WHERE rcd_point_id IS NOT NULL;
 
 --------------------------------------------------------
+-- 站内后台验证（模拟主站实收、后台日志和事件级结果）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS backend_verify_run
+(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    state       TEXT NOT NULL DEFAULT 'RUNNING',
+    source_file TEXT,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_backend_run_project ON backend_verify_run(project_id, id);
+
+CREATE TABLE IF NOT EXISTS backend_master_yx_event
+(
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id        INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+    event_index   INTEGER NOT NULL,
+    ioa           INTEGER NOT NULL,
+    value         INTEGER NOT NULL,
+    quality       INTEGER NOT NULL,
+    source_time   TEXT,
+    received_time TEXT NOT NULL,
+    UNIQUE(run_id, event_index)
+);
+
+CREATE TABLE IF NOT EXISTS backend_history_event
+(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id      INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+    event_index INTEGER NOT NULL,
+    seq         INTEGER,
+    level       TEXT,
+    event_time  TEXT NOT NULL,
+    station     TEXT,
+    bay         TEXT,
+    device      TEXT,
+    object      TEXT NOT NULL,
+    action      TEXT,
+    UNIQUE(run_id, event_index)
+);
+
+CREATE TABLE IF NOT EXISTS backend_verify_result
+(
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id              INTEGER NOT NULL REFERENCES backend_verify_run(id) ON DELETE CASCADE,
+    result_index        INTEGER NOT NULL,
+    mapping_id          INTEGER,
+    master_event_index  INTEGER,
+    backend_event_index INTEGER,
+    master_name         TEXT,
+    ioa                 INTEGER,
+    master_value        TEXT,
+    source_time         TEXT,
+    received_time       TEXT,
+    backend_time        TEXT,
+    backend_station     TEXT,
+    backend_bay         TEXT,
+    backend_device      TEXT,
+    backend_object      TEXT,
+    backend_action      TEXT,
+    status              TEXT NOT NULL,
+    note                TEXT,
+    UNIQUE(run_id, result_index)
+);
+
+--------------------------------------------------------
 -- IEC104 通道配置（每工程 4 通道）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS channel_104_config

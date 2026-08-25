@@ -92,12 +92,15 @@ void ReportPageController::refresh()
     }
     // 复用后台验证页已导入的告警记录与阈值参数，保证统计口径一致
     QVector<HistoryEvent> events;
+    QVector<BackendVerifyResult> backendResults;
     if (m_window->backendController())
         events = m_window->backendController()->events();
+    if (m_window->backendController())
+        backendResults = m_window->backendController()->results();
     m_data = ReportBuilder::build(
         m_window->projectDir(), m_window->projectId(), events,
         ui->spb_bv_threshold->value(), ui->spb_bv_window->value(),
-        m_window->projectMode());
+        m_window->projectMode(), backendResults);
     fillStatCards(); fillTypeTable(); fillBackendTable(); rebuildDetailTable();
 }
 
@@ -220,14 +223,12 @@ void ReportPageController::fillBackendTable()
 {
     QTableWidget *table = ui->tbw_rpt_backend;
     table->setRowCount(0);
-    for (const auto &r : m_data.rows) {
-        if (r.backendStatus.isEmpty())
-            continue;
+    for (const auto &r : m_data.backendResults) {
         const int row = table->rowCount();
         table->insertRow(row);
-        auto *stItem = new QTableWidgetItem(r.backendStatus);
-        if (r.backendStatus == "PASS") stItem->setForeground(Qt::darkGreen);
-        else if (r.backendStatus == "SUSPECT") stItem->setForeground(QColor(255, 140, 0));
+        auto *stItem = new QTableWidgetItem(r.status);
+        if (r.status == "PASS") stItem->setForeground(Qt::darkGreen);
+        else if (r.status == "SUSPECT") stItem->setForeground(QColor(255, 140, 0));
         else stItem->setForeground(Qt::red);
         table->setItem(row, 0, stItem);
         table->setItem(row, 1, new QTableWidgetItem(r.name));
@@ -235,7 +236,8 @@ void ReportPageController::fillBackendTable()
             r.ioa > 0 ? QString::number(r.ioa) : ""));
         table->setItem(row, 3, new QTableWidgetItem(r.backendObject));
         table->setItem(row, 4, new QTableWidgetItem(r.backendAction));
-        table->setItem(row, 5, new QTableWidgetItem(r.backendTime));
+        table->setItem(row, 5, new QTableWidgetItem(
+            r.backendTime.toString("yyyy-MM-dd HH:mm:ss.zzz")));
     }
     resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
 }
@@ -297,7 +299,9 @@ bool ReportPageController::filterRow(const ReportRow &r) const
     case 3: if (r.status != "TIMEOUT") return false; break;
     case 4: if (r.backendStatus != "PASS") return false; break;
     case 5: if (r.backendStatus != "SUSPECT") return false; break;
-    case 6: if (r.backendStatus != "NOT_FOUND") return false; break;
+    case 6:
+        if (r.backendStatus != "NOT_FOUND" && r.backendStatus != "UNMAPPED") return false;
+        break;
     default: break;
     }
     const int typeIdx = ui->cmb_rpt_type->currentIndex();

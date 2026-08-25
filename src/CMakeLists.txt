@@ -131,6 +131,8 @@ set(SRC_FILES
     core/masterstationpointmatchengine.h
     store/masterstationpointmatchstore.cpp
     store/masterstationpointmatchstore.h
+    store/backendverificationstore.cpp
+    store/backendverificationstore.h
     core/backendverifier.cpp
     core/reportbuilder.cpp
     core/masterstationreportbuilder.cpp
@@ -506,6 +508,19 @@ target_link_libraries(pmg_stationremotecheckpolicy_test PRIVATE Qt5::Core)
 set_target_properties(pmg_stationremotecheckpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME stationremotecheckpolicy COMMAND pmg_stationremotecheckpolicy_test)
 
+# 站内后台验证持久化：覆盖源时标/接收时刻、日志及同点重复事件结果。
+add_executable(pmg_backendverificationstore_test
+    test/backendverificationstoretest.cpp
+    store/backendverificationstore.cpp
+)
+target_include_directories(pmg_backendverificationstore_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_backendverificationstore_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_backendverificationstore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME backendverificationstore COMMAND pmg_backendverificationstore_test)
+
 # 主厂站自动对点行筛选口径：类型/状态下拉与界面文本匹配规则
 # （异常口径排除待接收与暂停期间收到，与汇总统计一致）。
 add_executable(pmg_masterstationrowfilter_test
@@ -546,6 +561,10 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/masterstationpointmatchcontroller.h
     ui/controllers/reportpagecontroller.cpp
     ui/controllers/reportpagecontroller.h
+    ui/controllers/backendverifycontroller.cpp
+    ui/controllers/backendverifycontroller.h
+    store/backendverificationstore.cpp
+    store/backendverificationstore.h
     ui/controllers/networkconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
     ui/controllers/simu104controller.h

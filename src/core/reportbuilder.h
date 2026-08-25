@@ -4,6 +4,7 @@
 #include <QVector>
 #include <QDateTime>
 #include "include/dataparsers.h"
+#include "backendverifier.h"
 #include "store/masterstationpointmatchstore.h"
 
 /// 验收报告中的类型统计
@@ -33,6 +34,7 @@ struct ReportRow
     QString testTime;
     // 后台验证列
     QString backendStatus;   // PASS / SUSPECT / NOT_FOUND
+    QString backendPointName;// 后台验证使用的主站点表名称
     QString backendObject;
     QString backendAction;
     QString backendTime;
@@ -71,6 +73,7 @@ struct ReportData
 
     QVector<ReportTypeStat> typeStats;
     QVector<ReportRow> rows;
+    QVector<BackendVerifyResult> backendResults; ///< 事件级结果，保留同一点多次变位
 };
 
 /// 验收报告构建器（纯逻辑，可测试）
@@ -84,7 +87,8 @@ public:
     static ReportData build(const QString &projectDir, int projectId,
                             const QVector<HistoryEvent> &events,
                             double nameThreshold = 0.5, int timeWindowSec = 60,
-                            const QString &mode = QString());
+                            const QString &mode = QString(),
+                            const QVector<BackendVerifyResult> &backendResults = {});
 
     /// 纯逻辑构建主厂站报告，便于独立覆盖状态映射和统计口径。
     static ReportData buildMasterStation(const ReportData &base,

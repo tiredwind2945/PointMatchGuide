@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVector>
 #include <QVariant>
+#include <QDateTime>
 
 // ====================================================================
 // 数据库数据结构定义（config.db 与 project.db 共用）
@@ -20,6 +21,50 @@ constexpr int YC      = 2;  // 遥测
 constexpr int YK      = 3;  // 遥控
 constexpr int YT      = 4;  // 遥调
 }
+
+/// 站内后台验证的一条模拟主站实收遥信，同时保留源端时标与本地到达时刻。
+struct MasterStationYxEvent
+{
+    quint32 ioa = 0;
+    bool value = false;
+    quint8 quality = 0;
+    QDateTime sourceTime;
+    QDateTime receivedTime;
+};
+
+/// 持久化后的监控后台遥信日志行。
+struct BackendHistoryEventRecord
+{
+    int seq = 0;
+    QString level;
+    QDateTime time;
+    QString station;
+    QString bay;
+    QString device;
+    QString object;
+    QString action;
+};
+
+/// 模拟主站遥信与后台日志的一对一验证结果。
+struct BackendVerifyResult
+{
+    int mappingId = 0;
+    int masterEventIndex = -1;
+    int backendEventIndex = -1;
+    QString name;
+    int ioa = 0;
+    QString sent;
+    QDateTime sourceTime;
+    QDateTime receivedTime;
+    QDateTime backendTime;
+    QString backendStation;
+    QString backendBay;
+    QString backendDevice;
+    QString backendObject;
+    QString backendAction;
+    QString status;
+    QString note;
+};
 
 /// 点类型编号 → 中文名（未知类型返回 "未知(N)"）
 inline QString pointTypeName(int type)

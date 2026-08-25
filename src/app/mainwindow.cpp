@@ -446,7 +446,8 @@ void MainWindow::initPointCheckPage()
     m_masterStationPointMatchController->init();
 
     // 后台验证控制器（对点工作页 "后台验证" tab：告警导入 + 后台侧比对）
-    m_backendCtrl = new BackendVerifyController(ui.get(), this);
+    m_backendCtrl = new BackendVerifyController(
+        ui.get(), this, m_stationCheckEngine);
     m_backendCtrl->init();
 }
 
@@ -720,6 +721,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 初始化 project ID
     m_currentProjectId = DBManager::instance().ensureProject(projName, stationName, mode);
+    if (m_backendCtrl) m_backendCtrl->reloadPersisted();
     if (m_stationCheckCtrl) m_stationCheckCtrl->reloadPointTable();
     if (m_masterStationPointMatchController) m_masterStationPointMatchController->reloadMappings();
 

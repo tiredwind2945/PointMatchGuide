@@ -16,6 +16,7 @@
 #include "store/projectstore.h"
 #include "store/validationstore.h"
 #include "store/masterstationpointmatchstore.h"
+#include "store/backendverificationstore.h"
 
 /// 数据库管理器（门面）
 ///
@@ -217,6 +218,21 @@ public:
     MasterStationPointMatchRunRecord loadLatestMasterStationPointMatchRun(int projectId);
     QVector<MasterStationPointMatchResult> loadLatestMasterStationPointMatchResults(int projectId);
 
+    // ---- 站内后台验证运行记录 ----
+    int beginBackendVerificationRun(int projectId);
+    bool finishBackendVerificationRun(int runId);
+    bool appendBackendMasterEvent(int runId, const MasterStationYxEvent &event);
+    bool replaceBackendHistoryEvents(int runId,
+                                     const QVector<BackendHistoryEventRecord> &events,
+                                     const QString &sourceFile);
+    bool replaceBackendVerificationResults(int runId,
+                                           const QVector<BackendVerifyResult> &results);
+    int latestBackendVerificationRunId(int projectId);
+    QString backendVerificationSourceFile(int runId);
+    QVector<MasterStationYxEvent> loadBackendMasterEvents(int runId);
+    QVector<BackendHistoryEventRecord> loadBackendHistoryEvents(int runId);
+    QVector<BackendVerifyResult> loadBackendVerificationResults(int runId);
+
 private:
     DBManager();
     ~DBManager();
@@ -242,4 +258,5 @@ private:
     PointMatchConfigStore m_pointMatchConfigStore;
     ValidationStore m_validationStore;
     MasterStationPointMatchStore m_masterStationPointMatchStore;
+    BackendVerificationStore m_backendVerificationStore;
 };

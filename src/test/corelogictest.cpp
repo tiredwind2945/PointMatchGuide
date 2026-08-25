@@ -112,6 +112,7 @@ PointMappingRecord testedMapping(int id, const QString &name, const QString &sen
     mapping.rcdPointType = PointType::YX;
     mapping.rcdPointName = name;
     mapping.masterPointName = name;
+    mapping.masterPointId = id;
     mapping.masterIoa = 100 + id;
     mapping.checkStatus = QStringLiteral("PASS");
     mapping.testValueSent = sent;
@@ -125,45 +126,93 @@ HistoryEvent event(const QString &object, const QString &action, const QString &
     value.object = object;
     value.action = action;
     value.time = QDateTime::fromString(time, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-    value.time.setTimeSpec(Qt::UTC);
     return value;
+}
+
+MasterStationYxEvent masterEvent(int ioa, bool value, const QString &time)
+{
+    MasterStationYxEvent event;
+    event.ioa = static_cast<quint32>(ioa);
+    event.value = value;
+    event.sourceTime = QDateTime::fromString(time, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    event.receivedTime = event.sourceTime.addMSecs(20);
+    return event;
 }
 
 void testBackendVerifier()
 {
     std::printf("--- 后台告警核对 ---\n");
-    QVector<PointMappingRecord> mappings{
-        testedMapping(1, QStringLiteral("1号断路器"), QStringLiteral("控合"),
+    const QVector<PointMappingRecord> mappings{
+        testedMapping(1, QStringLiteral("1号断路器"), QStringLiteral("合"),
                       QStringLiteral("2026-08-18 08:00:00")),
-        testedMapping(2, QStringLiteral("2号断路器"), QStringLiteral("控分"),
+        testedMapping(2, QStringLiteral("2号断路器"), QStringLiteral("分"),
                       QStringLiteral("2026-08-18 08:01:00")),
         testedMapping(3, QStringLiteral("3号断路器"), QStringLiteral("合"),
                       QStringLiteral("2026-08-18 08:02:00"))};
 
-    PointMappingRecord untested = testedMapping(
-        4, QStringLiteral("未测试点"), QStringLiteral("合"),
-        QStringLiteral("2026-08-18 08:03:00"));
-    untested.checkStatus = QStringLiteral("UNTESTED");
-    mappings.append(untested);
+    const QVector<MasterStationYxEvent> masterEvents{
+        masterEvent(101, true, QStringLiteral("2026-08-18 08:00:00")),
+        masterEvent(102, false, QStringLiteral("2026-08-18 08:01:00")),
+        masterEvent(103, true, QStringLiteral("2026-08-18 08:02:00"))};
 
     const QVector<HistoryEvent> events{
-        event(QStringLiteral("1号断路器"), QStringLiteral("SOE 合"),
+        event(QStringLiteral("1号断路器"), QStringLiteral("SOE 由分到合"),
               QStringLiteral("2026-08-18 08:00:05")),
-        event(QStringLiteral("2号断路器"), QStringLiteral("SOE 合"),
+        event(QStringLiteral("2号断路器"), QStringLiteral("SOE 由分到合"),
               QStringLiteral("2026-08-18 08:01:05")),
         // 名称相同但超出 60 秒时间窗，不应命中第三个点。
         event(QStringLiteral("3号断路器"), QStringLiteral("SOE 合"),
               QStringLiteral("2026-08-18 08:04:00"))};
 
     // 精确字符串的编辑距离得分为 0.8；测试不依赖资源词典是否已加载。
-    const auto results = BackendVerifier::verify(events, mappings, 0.8, 60);
-    CHECK(results.size() == 3, "未测试映射不进入后台核对结果");
+    const auto results = BackendVerifier::verify(masterEvents, events, mappings, 0.8, 60);
+    CHECK(results.size() == 3, "每条模拟主站实收遥信生成一条核对结果");
     CHECK(results.size() > 0 && results[0].status == QStringLiteral("PASS"),
-          "名称、时间和动作一致时通过");
+          "由分到合按最终状态合判定通过");
     CHECK(results.size() > 1 && results[1].status == QStringLiteral("SUSPECT"),
-          "名称和时间匹配但动作不一致时标记可疑");
+          "由分到合不能误判为最终状态分");
     CHECK(results.size() > 2 && results[2].status == QStringLiteral("NOT_FOUND"),
           "只有时间窗外告警时标记未找到");
+
+    const QVector<MasterStationYxEvent> repeatedMaster{
+        masterEvent(101, true, QStringLiteral("2026-08-18 08:00:00")),
+        masterEvent(101, true, QStringLiteral("2026-08-18 08:00:01"))};
+    const QVector<HistoryEvent> singleBackend{
+        event(QStringLiteral("1号断路器"), QStringLiteral("SOE 合"),
+              QStringLiteral("2026-08-18 08:00:02"))};
+    const auto oneToOne = BackendVerifier::verify(
+        repeatedMaster, singleBackend, mappings, 0.8, 60);
+    CHECK(oneToOne.size() == 2
+              && oneToOne[0].status == QStringLiteral("PASS")
+              && oneToOne[1].status == QStringLiteral("NOT_FOUND"),
+          "一条后台日志不得被多条模拟主站事件重复使用");
+
+    auto badQuality = masterEvent(101, true, QStringLiteral("2026-08-18 08:00:00"));
+    badQuality.quality = 0x80;
+    const auto qualityResult = BackendVerifier::verify(
+        {badQuality}, singleBackend, mappings, 0.8, 60);
+    CHECK(qualityResult.size() == 1
+              && qualityResult.first().status == QStringLiteral("SUSPECT"),
+          "模拟主站收到坏品质遥信时不得判为一致");
+
+    auto noSourceTime = masterEvent(101, true, QStringLiteral("2026-08-18 08:00:00"));
+    noSourceTime.sourceTime = {};
+    const auto fallbackTime = BackendVerifier::verify(
+        {noSourceTime}, singleBackend, mappings, 0.8, 60);
+    CHECK(fallbackTime.size() == 1
+              && fallbackTime.first().status == QStringLiteral("PASS"),
+          "无源端时标时使用模拟主站本地接收时刻匹配");
+
+    auto noMasterMapping = mappings;
+    noMasterMapping[0].masterPointId = 0;
+    noMasterMapping[0].masterPointName.clear();
+    const auto unmapped = BackendVerifier::verify(
+        {masterEvent(101, true, QStringLiteral("2026-08-18 08:00:00"))},
+        singleBackend, noMasterMapping, 0.8, 60);
+    CHECK(unmapped.size() == 1
+              && unmapped.first().status == QStringLiteral("UNMAPPED")
+              && unmapped.first().note.contains(QStringLiteral("主站点表")),
+          "缺少主站关联时返回明确诊断");
 }
 
 } // namespace

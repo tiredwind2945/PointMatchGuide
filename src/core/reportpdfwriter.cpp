@@ -244,10 +244,11 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         tableRow({"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"},
                  backendW, smallFont, true);
         int backendCount = 0;
-        for (const auto &r : data.rows) {
-            if (r.backendStatus.isEmpty()) continue;
-            tableRow({r.backendStatus, r.name, r.ioa > 0 ? QString::number(r.ioa) : "",
-                      r.backendObject, r.backendAction, r.backendTime},
+        for (const auto &r : data.backendResults) {
+            tableRow({r.status, r.name,
+                      r.ioa > 0 ? QString::number(r.ioa) : "",
+                      r.backendObject, r.backendAction,
+                      r.backendTime.toString("yyyy-MM-dd HH:mm:ss.zzz")},
                      backendW, smallFont, false);
             backendCount++;
         }

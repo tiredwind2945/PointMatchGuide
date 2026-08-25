@@ -13,7 +13,8 @@
 ReportData ReportBuilder::build(const QString &projectDir, int projectId,
                                 const QVector<HistoryEvent> &events,
                                 double nameThreshold, int timeWindowSec,
-                                const QString &mode)
+                                const QString &mode,
+                                const QVector<BackendVerifyResult> &backendResults)
 {
     ReportData d;
     d.mode = ProjectMode::normalize(mode);
@@ -44,12 +45,27 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
 
     const bool stationMode = d.mode == QLatin1String(ProjectMode::kStationRemoteCheck);
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
-    const auto backend = stationMode
-        ? BackendVerifier::verify(events, mappings, nameThreshold, timeWindowSec)
-        : QVector<BackendVerifyResult>();
+    Q_UNUSED(events)
+    Q_UNUSED(nameThreshold)
+    Q_UNUSED(timeWindowSec)
+    // 后台验证必须复用页面基于“模拟主站实收事件”的结果，报告不得再从点表测试值推演。
+    const auto backend = stationMode ? backendResults : QVector<BackendVerifyResult>();
+    d.backendResults = backend;
     QMap<int, BackendVerifyResult> backendByMapping;
-    for (const auto &b : backend)
-        backendByMapping.insert(b.mappingId, b);
+    const auto severity = [](const QString &status) {
+        if (status == QLatin1String("PASS")) return 1;
+        if (status == QLatin1String("SUSPECT")) return 2;
+        return 3;
+    };
+    for (const auto &b : backend) {
+        if (b.status == QLatin1String("PASS")) d.backendPass++;
+        else if (b.status == QLatin1String("SUSPECT")) d.backendSuspect++;
+        else d.backendNotFound++;
+        if (b.mappingId > 0
+            && (!backendByMapping.contains(b.mappingId)
+                || severity(b.status) > severity(backendByMapping.value(b.mappingId).status)))
+            backendByMapping.insert(b.mappingId, b);
+    }
 
     QMap<int, ReportTypeStat> typeMap;
     for (int t = PointType::YX; t <= PointType::YT; ++t)
@@ -118,13 +134,11 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
         if (backendByMapping.contains(m.id)) {
             const auto &b = backendByMapping.value(m.id);
             row.backendStatus = b.status;
+            row.backendPointName = b.name;
             row.backendObject = b.backendObject;
             row.backendAction = b.backendAction;
             row.backendTime   = b.backendTime.isValid()
                 ? b.backendTime.toString("yyyy-MM-dd HH:mm:ss.zzz") : QString();
-            if (b.status == "PASS") d.backendPass++;
-            else if (b.status == "SUSPECT") d.backendSuspect++;
-            else d.backendNotFound++;
             if (row.reason.isEmpty() && b.status == "SUSPECT")
                 row.reason = b.note;
         }

@@ -55,6 +55,9 @@ signals:
     void pointStarted(int index, int total, const QString &name);
     void pointFinished(const PtmResult &result);
     void finished(int total, int pass, int fail, PtmFinishReason reason);
+    /// 当前正式遥信任务按类型和 RCD 地址接受到的 104 事件；后台验证只订阅此信号。
+    void acceptedMasterYx(quint32 ioa, bool value, quint8 quality,
+                          const QDateTime &sourceTime, const QDateTime &receivedTime);
 
 private slots:
     void on104YxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts);
