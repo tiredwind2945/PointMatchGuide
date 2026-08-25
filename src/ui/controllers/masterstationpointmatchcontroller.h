@@ -12,6 +12,9 @@ QT_END_NAMESPACE
 class MainWindow;
 class QTimer;
 
+/// 自动对点控制器（对点工作页 "主厂站自动对点" tab）
+///
+/// 控件全部声明在 mainwindow.ui，本类只做数据加载与信号接线，
 /// 主厂站自动对点页面控制器，只负责编排界面和业务引擎。
 class MasterStationPointMatchController final : public QObject
 {

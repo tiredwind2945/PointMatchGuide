@@ -21,7 +21,7 @@ class QEvent;
 class QThread;
 namespace PowerComm::Iec61850::Goose { class GooseEngine; }
 
-// B 网模拟（IEC61850 Server）控制器
+// （IEC61850 Server）控制器
 // 职责：管理 61850 服务、点表模型/代理、IED 树及对点工作页 下半部分 UI 联动；
 //       通信与数据逻辑由 Ported61850Server / Simu61850Model 承担，本类仅做 UI 编排。
 class Simu61850Controller : public QObject

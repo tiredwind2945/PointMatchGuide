@@ -14,7 +14,7 @@ class MainWindow;
 class StationRemoteCheckEngine;
 class QTableWidgetItem;
 
-/// 自动对点控制器（对点工作页 "自动对点" tab）
+/// 自动对点控制器（对点工作页 "站内远动校核" tab）
 ///
 /// 控件全部声明在 mainwindow.ui，本类只做数据加载与信号接线，
 /// 与 Simu104Controller 等页面控制器保持同一模式。

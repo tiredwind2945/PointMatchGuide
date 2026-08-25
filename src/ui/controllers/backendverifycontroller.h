@@ -11,7 +11,7 @@ QT_END_NAMESPACE
 
 class MainWindow;
 
-/// 后台验证控制器（对点工作页 "后台验证" tab）
+/// 后台验证控制器（站内远动校核模式下的 "后台验证" tab）
 ///
 /// 控件全部声明在 mainwindow.ui，本类只做告警导入、比对与展示接线。
 class BackendVerifyController : public QObject

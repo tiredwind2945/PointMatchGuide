@@ -13,7 +13,7 @@ class MainWindow;
 class Simu104Model;
 class Simu104FilterProxy;
 
-// A 网模拟（IEC104 主站）控制器
+// （IEC104 主站）控制器
 // 职责：管理 104 客户端、点表模型/代理及对点工作页 上半部分 UI 联动；
 //       通信与数据逻辑由 Iec104Client / Simu104Model 承担，本类仅做 UI 编排。
 class Simu104Controller : public QObject
