@@ -157,6 +157,15 @@ set(SRC_FILES
     logging/logcategories.cpp
     logging/logmanager.cpp
     ui/dialogs/logwindow.cpp
+    ui/dialogs/filetransferdialog.cpp
+    ui/controllers/filetransfercontroller.cpp
+    core/filetransfer/remotefileinfo.cpp
+    core/filetransfer/fileformatutil.cpp
+    core/filetransfer/filetransferstatemachine.cpp
+    filetransfer/ifiletransferclient.cpp
+    filetransfer/filetransferfactory.cpp
+    filetransfer/iec104filetransferclient.cpp
+    filetransfer/iec61850filetransferclient.cpp
 )
 set(PARSER_FILES
     import/scdworker.h
@@ -228,6 +237,7 @@ set(UI_FILES
     ui/dialogs/mappingmanagerdialog.ui
     ui/dialogs/importscddialog.ui
     ui/dialogs/logindialog.ui
+    ui/dialogs/filetransferdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
@@ -259,6 +269,8 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/custom_widgets
         ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
         ${PROJECT_SOURCE_DIR}/models
+        ${PROJECT_SOURCE_DIR}/core/filetransfer
+        ${PROJECT_SOURCE_DIR}/filetransfer
 )
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
 set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")
@@ -605,17 +617,39 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     models/simu61850model.h
     models/simu61850filterproxy.cpp
     models/simu61850filterproxy.h
+    core/filetransfer/remotefileinfo.cpp
+    core/filetransfer/remotefileinfo.h
+    core/filetransfer/fileformatutil.cpp
+    core/filetransfer/fileformatutil.h
+    core/filetransfer/filetransferstatemachine.cpp
+    core/filetransfer/filetransferstatemachine.h
+    filetransfer/ifiletransferclient.cpp
+    filetransfer/ifiletransferclient.h
+    filetransfer/filetransferfactory.cpp
+    filetransfer/filetransferfactory.h
+    filetransfer/iec104filetransferclient.cpp
+    filetransfer/iec104filetransferclient.h
+    filetransfer/iec61850filetransferclient.cpp
+    filetransfer/iec61850filetransferclient.h
+    ui/controllers/filetransfercontroller.cpp
+    ui/controllers/filetransfercontroller.h
+    ui/dialogs/filetransferdialog.cpp
+    ui/dialogs/filetransferdialog.h
+    ui/dialogs/filetransferdialog.ui
     app/mainwindow.ui
 )
 target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/core/filetransfer
     ${PROJECT_SOURCE_DIR}/app
     ${PROJECT_SOURCE_DIR}/ui/controllers
     ${PROJECT_SOURCE_DIR}/models
     ${PROJECT_SOURCE_DIR}/ui
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/custom_widgets
+    ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
+    ${PROJECT_SOURCE_DIR}/filetransfer
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network QXlsx::QXlsx
@@ -845,12 +879,27 @@ set_target_properties(pmg_filterheader_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME filterheader COMMAND pmg_filterheader_test)
 
+# 文件传输核心逻辑单元测试：状态机、按钮矩阵、格式化工具。
+add_executable(pmg_filetransfercore_test
+    test/filetransfercoretest.cpp
+    core/filetransfer/remotefileinfo.cpp
+    core/filetransfer/fileformatutil.cpp
+    core/filetransfer/filetransferstatemachine.cpp
+)
+target_include_directories(pmg_filetransfercore_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_filetransfercore_test PRIVATE Qt5::Core)
+set_target_properties(pmg_filetransfercore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME filetransfercore COMMAND pmg_filetransfercore_test)
+
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
-    modeslideshow columnfilter filterheader
+    modeslideshow columnfilter filterheader filetransfercore
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")

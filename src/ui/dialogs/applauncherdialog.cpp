@@ -1,6 +1,7 @@
 #include "applauncherdialog.h"
 #include "ui_applauncherdialog.h"
 #include "filediffdialog.h"
+#include "filetransferdialog.h"
 #include "iec104serverdialog.h"
 #include "iec104clientdialog.h"
 #include "iec61850serverdialog.h"
@@ -40,6 +41,10 @@ void AppLauncherDialog::buildAppGrid()
         {QStringLiteral("iec61850client"), QStringLiteral("通信模拟"), QStringLiteral("61850客户端"),
          QStringLiteral(":/resources/apps/app_61850client.svg"),
          QStringLiteral("IEC 61850 MMS 客户端（域/变量浏览、读写）"), true},
+        // 文件服务
+        {QStringLiteral("filetransfer"), QStringLiteral("通信模拟"), QStringLiteral("文件传输"),
+         QStringLiteral(":/resources/apps/app_filetransfer.svg"),
+         QStringLiteral("IEC 104 / IEC 61850 文件服务工具（浏览、下载、协议诊断）"), true},
         // 实用工具
         {QStringLiteral("filediff"), QStringLiteral("实用工具"), QStringLiteral("文件对比"),
          QStringLiteral(":/resources/apps/app_filediff.svg"),
@@ -129,6 +134,10 @@ void AppLauncherDialog::launchApp(const AppEntry &entry)
     }
     if (entry.key == QStringLiteral("iec61850client")) {
         registerOpenApp(entry.key, std::make_unique<Iec61850ClientDialog>(this));
+        return;
+    }
+    if (entry.key == QStringLiteral("filetransfer")) {
+        registerOpenApp(entry.key, std::make_unique<FileTransferDialog>(this));
         return;
     }
     // 规划中应用统一占位提示
