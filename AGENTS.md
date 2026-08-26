@@ -72,7 +72,7 @@ pointmatchguide/
 - `masterstationpointmatchengine.*`：主厂站自动对点任务状态机和步骤编排。
 - `stationremotecheckengine.*`：站内远动校核的任务状态机和本地闭环编排。
 - `pointmatchtransport.*`：对点引擎使用的通信抽象；业务引擎不得直接依赖具体 Controller 或第三方协议对象。
-- `pointmatchselection.h`、`masterstationmappingpolicy.h`、`masterstationrowfilter.h`、`simu104eventpolicy.h`：可独立测试的策略和纯函数规则。
+- `pointmatchselection.h`、`masterstationmappingpolicy.h`、`masterstationrowfilter.h`、`simu104eventpolicy.h`、`simu104commandpolicy.h`：可独立测试的策略和纯函数规则。
 - `backendverifier.*`：后台历史事件与发送记录核对。
 - `reportbuilder.*` / `masterstationreportbuilder.*` / `reportpdfwriter.*`：报告数据汇总、模式语义和 PDF 输出；不从 Widget 反向抓取业务数据。
 

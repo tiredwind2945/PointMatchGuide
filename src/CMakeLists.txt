@@ -508,6 +508,17 @@ target_link_libraries(pmg_simu104mappingpolicy_test PRIVATE Qt5::Core)
 set_target_properties(pmg_simu104mappingpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME simu104mappingpolicy COMMAND pmg_simu104mappingpolicy_test)
 
+# 主站模拟遥控/遥调命令策略：线上 IOA 换算与在途命令上下文匹配。
+add_executable(pmg_simu104commandpolicy_test
+    test/simu104commandpolicytest.cpp
+)
+target_include_directories(pmg_simu104commandpolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_simu104commandpolicy_test PRIVATE Qt5::Core)
+set_target_properties(pmg_simu104commandpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME simu104commandpolicy COMMAND pmg_simu104commandpolicy_test)
+
 # 站内远动校核点位策略：通信地址以 RCD 点号为准，不依赖主站 IOA。
 add_executable(pmg_stationremotecheckpolicy_test
     test/stationremotecheckpolicytest.cpp

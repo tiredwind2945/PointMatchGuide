@@ -135,7 +135,7 @@ cmake --build .build/release
 
 CMake 已按职责接入以下 CTest 用例：
 
-- 模式与核心规则：`pointtype`、`projectmode`、`corelogic`、`pointmatchselection`、`simu104eventpolicy`、`masterstationrowfilter`。
+- 模式与核心规则：`pointtype`、`projectmode`、`corelogic`、`pointmatchselection`、`simu104eventpolicy`、`simu104commandpolicy`、`masterstationrowfilter`。
 - 主厂站对点：`masterstationpointmatchengine`、`iec104initializationmarker`、`masterstationpointmatchstore`、`masterstationreportbuilder`。
 - 解析与校验：`historyeventparser`、`rcdparser`、`scdvalidator`、`scdversion`。
 - Store 与映射：`pointmatchconfigstore`、`storeintegration`、`mappingrebuild`。

@@ -15,7 +15,6 @@ static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QHeaderView>
-#include <QDateTime>
 #include "include/networkhelper.h"
 
 Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
@@ -128,7 +127,10 @@ void Iec104ServerDialog::onImport()
     QString parseError;
     if (ext == "rcd") {
         RcdParser parser;
-        ok = parser.parse(path).isSuccess();
+        const auto parseStatus = parser.parse(path);
+        ok = parseStatus.isSuccess();
+        if (!ok)
+            parseError = parseStatus.error().message;   // 与 Excel 分支一致：失败时展示具体解析原因
         if (ok) {
             // 遥信初始值=分，遥测初始值=0；点号按工程 104 约定归一化（遥测段 0x4000）
             QMap<int, PointRow> pts;
@@ -152,8 +154,11 @@ void Iec104ServerDialog::onImport()
                 if (ioa > 0)
                     pts.insert(ioa, r);
             }
+            // 汇总实际写入点表的点数，保证提示数量与表格行数一致
+            int yxCnt = 0, ycCnt = 0, ykCnt = 0;
+            countPointTypes(pts, yxCnt, ycCnt, ykCnt);
             summary = QString("已从RCD导入 %1 个遥信、%2 个遥测")
-                          .arg(yxList.size()).arg(ycList.size());
+                          .arg(yxCnt).arg(ycCnt);
             importPoints(pts, summary);
         }
     } else if (ext == "xlsx") {
@@ -168,7 +173,6 @@ void Iec104ServerDialog::onImport()
             const auto &ykList = pointTable.ykPoints;
             // 遥信初始值=分，遥测初始值=0；IOA 按工程约定归一化（与主站模拟一致）
             QMap<int, PointRow> pts;
-            int ykCnt = 0;
             for (const XlsxPoint &p : yxList) {
                 PointRow r;
                 r.type = PointType::YX;
@@ -195,13 +199,14 @@ void Iec104ServerDialog::onImport()
                 r.yxOn = false;
                 r.desc = p.signalName.isEmpty() ? p.bayName : p.signalName;
                 const int ioa = p.startIoa > 0 ? p.startIoa + p.id - 1 : p.id;
-                if (ioa > 0) {
+                if (ioa > 0)
                     pts.insert(ioa, r);
-                    ++ykCnt;
-                }
             }
+            // 汇总实际写入点表的点数，保证提示数量与表格行数一致
+            int yxCnt = 0, ycCnt = 0, ykCnt = 0;
+            countPointTypes(pts, yxCnt, ycCnt, ykCnt);
             summary = QString("已从Excel导入 %1 个遥信、%2 个遥测、%3 个遥控反馈")
-                          .arg(yxList.size()).arg(ycList.size()).arg(ykCnt);
+                          .arg(yxCnt).arg(ycCnt).arg(ykCnt);
             importPoints(pts, summary);
         }
     }
@@ -225,8 +230,7 @@ void Iec104ServerDialog::onImportProject()
     const int projectId = DBManager::instance().currentProjectId();
     const auto masterPts = DBManager::instance().loadMasterPoints(projectId);
     QMap<int, PointRow> pts;
-    int yxCnt = 0, ycCnt = 0, ykCnt = 0;
-for (const MasterPointRecord &mp : masterPts) {
+    for (const MasterPointRecord &mp : masterPts) {
         PointRow r;
         r.yxOn = false;
         r.ycValue = 0.0f;
@@ -249,11 +253,11 @@ for (const MasterPointRecord &mp : masterPts) {
         if (ioa <= 0)
             continue;
         pts.insert(ioa, r);
-        if (mp.pointType == PointType::YX) ++yxCnt;
-        else if (mp.pointType == PointType::YC) ++ycCnt;
-        else ++ykCnt;
     }
 
+    // 汇总实际写入点表的点数，保证提示数量与表格行数一致
+    int yxCnt = 0, ycCnt = 0, ykCnt = 0;
+    countPointTypes(pts, yxCnt, ycCnt, ykCnt);
     importPoints(pts, QString("已从当前工程导入 %1 个遥信、%2 个遥测、%3 个遥控反馈")
                       .arg(yxCnt).arg(ycCnt).arg(ykCnt));
 }
@@ -263,7 +267,11 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
     Q_UNUSED(column);
     if (row < 0 || row >= ui->table_points->rowCount())
         return;
-    const int ioa = ui->table_points->item(row, 1)->text().toInt();   // 列1=IOA
+    // 空指针防护：与 applyFilter/highlightRow 一致，避免单元格缺失时崩溃
+    const QTableWidgetItem *ioaItem = ui->table_points->item(row, 1);   // 列1=IOA
+    if (!ioaItem)
+        return;
+    const int ioa = ioaItem->text().toInt();
     if (!m_points.contains(ioa))
         return;
 
@@ -273,10 +281,11 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
         const bool oldOn = pt.yxOn;
         pt.yxOn = !oldOn;
         applyPointToServer(ioa, pt, true);
-        appendEvent(QString("%1变位 IOA=%2 %3→%4（自发上送）")
-                        .arg(pt.type == PointType::YX ? QStringLiteral("遥信")
-                                                     : QStringLiteral("遥控反馈"))
-                        .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分"));
+        appendEventToList(ui->lw_events,
+                          QString("%1变位 IOA=%2 %3→%4（自发上送）")
+                              .arg(pt.type == PointType::YX ? QStringLiteral("遥信")
+                                                           : QStringLiteral("遥控反馈"))
+                              .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分"));
     } else if (pt.type == PointType::YC) {
         // 遥测修改值：弹窗输入新值
         bool ok = false;
@@ -285,13 +294,17 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
             pt.ycValue, -1000000.0, 1000000.0, 3, &ok);
         if (!ok)
             return;
+        // 值以 IEEE754 单精度存储并按 M_ME_NC_1 短浮点上送（104 规约即单精度）：
+        // 大数值的第 3 位小数可能被舍入，界面回显即为线上真实值。
         pt.ycValue = static_cast<float>(v);
         applyPointToServer(ioa, pt, false);
-        appendEvent(QString("遥测修改值 IOA=%1 → %2").arg(ioa).arg(pt.ycValue, 0, 'f', 3));
+        appendEventToList(ui->lw_events,
+                          QString("遥测修改值 IOA=%1 → %2").arg(ioa).arg(pt.ycValue, 0, 'f', 3));
     } else {
         // 未定义反馈语义的类型不允许通过双击误改为遥测值。
-        appendEvent(QString("点类型 %1 不支持手动修改（IOA=%2）")
-                        .arg(pointTypeName(pt.type)).arg(ioa));
+        appendEventToList(ui->lw_events,
+                          QString("点类型 %1 不支持手动修改（IOA=%2）")
+                              .arg(pointTypeName(pt.type)).arg(ioa));
         return;
     }
     refreshTable();
@@ -304,20 +317,17 @@ void Iec104ServerDialog::applyFilter()
     const QString search = ui->le_search->text().trimmed();
     const bool typeFilter = (typeText != QStringLiteral("全部"));
     for (int r = 0; r < ui->table_points->rowCount(); ++r) {
-        bool visible = true;
-        if (typeFilter) {
-            const QString cellType = ui->table_points->item(r, 0)->text();   // 列0=类型
-            visible = (cellType == typeText);
-        }
+        // 空指针防护：单元格缺失时视为不匹配（与 highlightRow/onPointUpdated 一致）
+        const QTableWidgetItem *typeItem = ui->table_points->item(r, 0);   // 列0=类型
+        bool visible = !typeFilter || (typeItem && typeItem->text() == typeText);
         if (visible && !search.isEmpty()) {
-            const QString ioaText = ui->table_points->item(r, 1)->text();    // 列1=IOA
-            const QString typeCell = ui->table_points->item(r, 0)->text();
-            const QString descCell = ui->table_points->item(r, 2)->text();   // 列2=描述
-            const QString valueCell = ui->table_points->item(r, 3)->text();  // 列3=值
-            visible = ioaText.contains(search, Qt::CaseInsensitive)
-                   || typeCell.contains(search, Qt::CaseInsensitive)
-                   || descCell.contains(search, Qt::CaseInsensitive)
-                   || valueCell.contains(search, Qt::CaseInsensitive);
+            const QTableWidgetItem *ioaItem = ui->table_points->item(r, 1);   // 列1=IOA
+            const QTableWidgetItem *descItem = ui->table_points->item(r, 2);  // 列2=描述
+            const QTableWidgetItem *valueItem = ui->table_points->item(r, 3); // 列3=值
+            visible = (ioaItem && ioaItem->text().contains(search, Qt::CaseInsensitive))
+                   || (typeItem && typeItem->text().contains(search, Qt::CaseInsensitive))
+                   || (descItem && descItem->text().contains(search, Qt::CaseInsensitive))
+                   || (valueItem && valueItem->text().contains(search, Qt::CaseInsensitive));
         }
         ui->table_points->setRowHidden(r, !visible);
     }
@@ -347,13 +357,14 @@ void Iec104ServerDialog::onServerStateChanged(bool running)
 
 void Iec104ServerDialog::onServerEvent(const QString &event)
 {
-    appendEvent(event);
+    // 复用公共事件列表工具（时间戳、上限截断与滚动行为全局一致）
+    appendEventToList(ui->lw_events, event);
 }
 
 void Iec104ServerDialog::onCommandReceived(quint8 type, quint32 ioa, const QString &desc)
 {
     Q_UNUSED(type);
-    appendEvent(QString("收到命令：%1").arg(desc));
+    appendEventToList(ui->lw_events, QString("收到命令：%1").arg(desc));
     highlightRow(static_cast<int>(ioa));
 }
 
@@ -361,7 +372,7 @@ void Iec104ServerDialog::onCommandReceived(quint8 type, quint32 ioa, const QStri
 void Iec104ServerDialog::onPointUpdated(int ioa, int type, bool yxOn, float ycValue,
                                         quint8 quality)
 {
-PointRow row;
+    PointRow row;
     row.type = type;
     row.yxOn = yxOn;
     row.ycValue = ycValue;
@@ -374,7 +385,7 @@ PointRow row;
                            || row.type == PointType::YT)
         ? (row.yxOn ? QStringLiteral("合") : QStringLiteral("分"))
         : QString::number(row.ycValue, 'f', 3);
-for (int r = 0; r < ui->table_points->rowCount(); ++r) {
+    for (int r = 0; r < ui->table_points->rowCount(); ++r) {
         QTableWidgetItem *ioaItem = ui->table_points->item(r, 1);   // 列1=IOA
         if (!ioaItem || ioaItem->text().toInt() != ioa)
             continue;
@@ -443,30 +454,32 @@ void Iec104ServerDialog::updateClientLabel()
     }
 }
 
-void Iec104ServerDialog::appendEvent(const QString &event)
-{
-    if (!ui->lw_events)
-        return;
-    const QString ts = QDateTime::currentDateTime().toString("HH:mm:ss");
-    ui->lw_events->addItem(QString("[%1] %2").arg(ts, event));
-    if (ui->lw_events->count() > 1000) {
-        ui->lw_events->blockSignals(true);
-        while (ui->lw_events->count() > 900)
-            delete ui->lw_events->takeItem(0);
-        ui->lw_events->blockSignals(false);
-    }
-    ui->lw_events->scrollToBottom();
-}
-
 void Iec104ServerDialog::highlightRow(int ioa)
 {
     for (int r = 0; r < ui->table_points->rowCount(); ++r) {
         QTableWidgetItem *ioaItem = ui->table_points->item(r, 1);   // 列1=IOA
         if (!ioaItem || ioaItem->text().toInt() != ioa)
             continue;
+        // 行被筛选条件隐藏时先恢复显示，确保命令定位可见（下次筛选会按条件重新隐藏）
+        ui->table_points->setRowHidden(r, false);
         ui->table_points->selectRow(r);
         ui->table_points->scrollToItem(ioaItem);
         return;
+    }
+}
+
+void Iec104ServerDialog::countPointTypes(const QMap<int, PointRow> &points,
+                                         int &yxCnt, int &ycCnt, int &ykCnt)
+{
+    // 以最终点表为准清点：重复点号已覆盖、非法点号已过滤、遥调反馈已归入遥控
+    yxCnt = ycCnt = ykCnt = 0;
+    for (auto it = points.constBegin(); it != points.constEnd(); ++it) {
+        switch (it.value().type) {
+        case PointType::YX: ++yxCnt; break;
+        case PointType::YC: ++ycCnt; break;
+        case PointType::YK: ++ykCnt; break;
+        default: break;
+        }
     }
 }
 
@@ -521,6 +534,6 @@ void Iec104ServerDialog::importPoints(const QMap<int, PointRow> &newPoints,
     }
     refreshTable();
     updateStartEnabled();
-    appendEvent(summary);
+    appendEventToList(ui->lw_events, summary);
     QMessageBox::information(this, "导入点表", summary);
 }
