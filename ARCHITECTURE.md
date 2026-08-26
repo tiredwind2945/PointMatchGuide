@@ -210,7 +210,7 @@ Protocol Facades → Qt Core/Network、第三方协议栈
 - IED、SCD 点、RCD 点、主站点和 CIME 记录。
 - 点映射及人工确认状态。
 - 104/61850/后台通道配置。
-- 自动对点参数、执行结果和静态校验记录。
+- 自动对点参数、执行结果；静态校验结果不入库，仅在工程 `project_info.ini` 留存最近校验时间。
 
 核心映射链：
 
@@ -238,7 +238,7 @@ cime_records ─┘                        │
 
 ```text
 解析结果/数据库快照 → 单文件 Validator → 跨文件一致性校验
-                    → ValidationStore → 总览与导出
+                    → 内存缓存 → 总览与导出
 ```
 
 Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校验结果，不重新解释规则。

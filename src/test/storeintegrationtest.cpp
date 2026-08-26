@@ -1,8 +1,7 @@
 // Store 层集成测试：通过临时 SQLite 文件验证多个 Store 的建表与 CRUD。
-// 覆盖正常写读、唯一约束、更新/删除、版本递增及最近记录查询。
+// 覆盖正常写读、唯一约束、更新/删除、版本递增。
 #include "store/configstore.h"
 #include "store/projectstore.h"
-#include "store/validationstore.h"
 
 #include <QCoreApplication>
 #include <QSqlDatabase>
@@ -116,39 +115,6 @@ void testProjectStores(const QString &databasePath)
         CHECK(files.size() == 2 && files[0].value(QStringLiteral("is_current")).toInt() == 1
                   && files[1].value(QStringLiteral("is_current")).toInt() == 0,
               "同类型仅最新文件为当前版本");
-
-        ValidationStore validationStore;
-        validationStore.setDatabase(database);
-        validationStore.createTables();
-        ValidationRecord first;
-        first.checkType = QStringLiteral("file");
-        first.errCount = 1;
-        first.totalCount = 3;
-        first.failCount = 1;
-        first.rate = 66.67;
-        CHECK(validationStore.saveRecord(projectId, first) > 0, "保存文件校验记录");
-        ValidationRecord second;
-        second.checkType = QStringLiteral("coherence");
-        second.totalCount = 4;
-        second.passCount = 4;
-        second.rate = 100.0;
-        CHECK(validationStore.saveRecord(projectId, second) > 0, "保存一致性校验记录");
-        const ValidationRecord latest = validationStore.loadLastRecord(projectId);
-        CHECK(latest.checkType == QStringLiteral("coherence") && latest.passCount == 4,
-              "读取同一工程最近一条校验记录");
-        const ValidationRecord latestFile = validationStore.loadLastRecord(
-            projectId, QStringLiteral("file"));
-        CHECK(latestFile.id > 0 && latestFile.errCount == 1,
-              "按类型读取最近文件校验记录");
-        const ValidationRecord latestCoherence = validationStore.loadLastRecord(
-            projectId, QStringLiteral("coherence"));
-        CHECK(latestCoherence.id > 0 && latestCoherence.passCount == 4,
-              "按类型读取最近一致性校验记录");
-        CHECK(validationStore.loadLastRecord(
-                  projectId, QStringLiteral("missing")).id == 0,
-              "不存在的校验类型返回空记录");
-        CHECK(validationStore.loadLastRecord(projectId + 1).id == 0,
-              "不存在的工程返回空校验记录");
 
         database.close();
     }

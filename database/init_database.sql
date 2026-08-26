@@ -4,7 +4,7 @@
 --
 -- 应用程序使用两个独立的 SQLite 数据库：
 --   1. config.db  — 全局配置（用户、最近工程）
---   2. project.db — 工程数据（IED、点表、映射、通道配置、校验记录）
+--   2. project.db — 工程数据（IED、点表、映射、通道配置）
 --
 -- 运行时会自动建表，本文件作为权威结构参考与初始化种子。
 -- 本文件只描述当前目标结构，不定义或承担历史数据库迁移。
@@ -416,27 +416,6 @@ CREATE TABLE IF NOT EXISTS point_match_config
     send_interval_ms       INTEGER DEFAULT 200,
     updated_at             DATETIME DEFAULT CURRENT_TIMESTAMP
 );
-
---------------------------------------------------------
--- 静态校验记录（文件校验 / 一致性校验，供总览追溯）
---------------------------------------------------------
-CREATE TABLE IF NOT EXISTS validation_record
-(
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-    check_type  TEXT NOT NULL,
-    err_count   INTEGER NOT NULL DEFAULT 0,
-    warn_count  INTEGER NOT NULL DEFAULT 0,
-    info_count  INTEGER NOT NULL DEFAULT 0,
-    total_count INTEGER NOT NULL DEFAULT 0,
-    pass_count  INTEGER NOT NULL DEFAULT 0,
-    fail_count  INTEGER NOT NULL DEFAULT 0,
-    rate        REAL NOT NULL DEFAULT 0,
-    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_validation_project
-ON validation_record(project_id, id);
 
 --------------------------------------------------------
 -- 主厂站自动对点运行与点级处理记录

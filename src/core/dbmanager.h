@@ -14,7 +14,6 @@
 #include "store/pointmatchconfigstore.h"
 #include "store/pointtablestore.h"
 #include "store/projectstore.h"
-#include "store/validationstore.h"
 #include "store/masterstationpointmatchstore.h"
 #include "store/backendverificationstore.h"
 
@@ -202,14 +201,6 @@ public:
                                 const QVector<MasterPointRecord> &masterPoints,
                                 const QVector<RcdPointRecord> &rcdPoints,
                                 const std::function<void(int, int)> &progress = {});
-    // ---- 静态校验记录 ----
-    /// 写入一条校验记录（file/coherence），返回记录 id，失败返回 -1
-    int saveValidationRecord(int projectId, const ValidationRecord &rec);
-    /// 取最近一条校验记录（不限类型）
-    ValidationRecord loadLastValidationRecord(int projectId);
-    /// 按类型取最近一条校验记录。
-    ValidationRecord loadLastValidationRecord(int projectId, const QString &checkType);
-
     // ---- 主厂站自动对点运行记录 ----
     int beginMasterStationPointMatchRun(int projectId);
     bool finishMasterStationPointMatchRun(int runId, const QString &state);
@@ -256,7 +247,6 @@ private:
     PointTableStore m_pointStore;
     MappingStore m_mappingStore;   // 依赖 m_iedStore（构造时注入）
     PointMatchConfigStore m_pointMatchConfigStore;
-    ValidationStore m_validationStore;
     MasterStationPointMatchStore m_masterStationPointMatchStore;
     BackendVerificationStore m_backendVerificationStore;
 };

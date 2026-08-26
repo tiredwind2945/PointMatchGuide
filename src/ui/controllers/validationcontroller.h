@@ -70,14 +70,17 @@ private:
     /// 一致性校验（原 slot_verifyCoherence）
     void runCoherenceCheck();
 
-    /// 文件校验工作线程结束（合并结果 + 刷新统计 + 保存记录）
+    /// 文件校验工作线程结束（合并结果 + 刷新统计 + 更新最近校验时间）
     void onFileValidationFinished(const ValidateResult &result,
                                   const QStringList &categories,
                                   QProgressDialog *progress, QThread *thread);
 
-    /// 一致性校验工作线程结束（写回表格 + 刷新统计 + 保存记录）
+    /// 一致性校验工作线程结束（写回表格 + 刷新统计 + 更新最近校验时间）
     void onCoherenceFinished(const QVector<CoherenceRowResult> &results,
                              QProgressDialog *progress, QThread *thread);
+
+    /// 最近校验时间写入工程 project_info.ini（校验结果不再入库，仅留时间戳追溯）
+    void touchLastCheckTime();
 
     /// 一键校验等待队列：任一校验完成时调用，全部完成后弹出统计
     void onCheckCompleted();
