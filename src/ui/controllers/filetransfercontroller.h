@@ -1,0 +1,99 @@
+#pragma once
+
+#include "core/filetransfer/remotefileinfo.h"
+#include "core/filetransfer/filetransferstatemachine.h"
+#include "filetransfer/ifiletransferclient.h"
+
+#include <QObject>
+#include <QElapsedTimer>
+#include <QPointer>
+
+namespace FileTransfer {
+
+/// 文件传输用例编排器。
+/// 持有状态机和协议客户端，将用户操作编排为协议调用，管理传输记录。
+class FileTransferController : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit FileTransferController(QObject *parent = nullptr);
+    ~FileTransferController() override;
+
+    /// 连接到远端设备
+    void connectToHost(const ConnectionParam &param);
+
+    /// 断开连接
+    void disconnectFromHost();
+
+    /// 列出远端目录
+    void listFiles(const QString &remotePath);
+
+    /// 下载文件
+    void downloadFile(const QString &remotePath, const QString &localPath);
+
+    /// 取消当前操作
+    void cancelOperation();
+
+    /// 返回当前状态
+    State currentState() const { return m_stateMachine.currentState(); }
+
+    /// 返回当前按钮使能
+    ButtonFlags currentButtonFlags() const { return m_stateMachine.currentButtonFlags(); }
+
+    /// 返回传输记录
+    QList<TransferRecord> records() const { return m_records; }
+
+    /// 统计
+    int successCount() const { return m_successCount; }
+    int failCount() const { return m_failCount; }
+    int totalCount() const { return m_successCount + m_failCount; }
+
+    /// 错误日志
+    QStringList errorLog() const { return m_errorLog; }
+
+signals:
+    void stateChanged(FileTransfer::State state);
+    void fileListReceived(const QString &path, const QList<FileTransfer::RemoteFileInfo> &files);
+    void transferProgress(qint64 bytesTransferred, qint64 totalBytes);
+    void transferFinished(bool success, const QString &message);
+    void errorOccurred(const QString &error);
+    void protocolLog(const QString &direction, const QString &message);
+    void rawFrame(bool isTx, const QByteArray &data);
+    void recordAdded(const FileTransfer::TransferRecord &record);
+    void buttonStateChanged();
+    void statusMessage(const QString &msg);
+
+private slots:
+    void onClientConnected();
+    void onClientDisconnected();
+    void onClientFileList(const QString &path, const QList<RemoteFileInfo> &files);
+    void onClientProgress(qint64 current, qint64 total);
+    void onClientFinished(bool success, const QString &message);
+    void onClientError(const QString &error);
+    void onClientProtocolLog(const QString &direction, const QString &message);
+    void onClientRawFrame(bool isTx, const QByteArray &data);
+
+private:
+    void setClient(IFileTransferClient *client);
+    void transitionTo(State state);
+    void addRecord(const TransferRecord &record);
+    void addError(const QString &error);
+
+    FileTransferStateMachine m_stateMachine;
+    QPointer<IFileTransferClient> m_client;
+
+    // 传输上下文
+    Direction m_currentDirection = Direction::Download;
+    QString m_currentFileName;
+    QElapsedTimer m_transferTimer;
+    qint64 m_totalBytes = 0;
+
+    // 记录
+    QList<TransferRecord> m_records;
+    int m_successCount = 0;
+    int m_failCount = 0;
+    QStringList m_errorLog;
+};
+
+} // namespace FileTransfer

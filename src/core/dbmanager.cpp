@@ -164,7 +164,6 @@ bool DBManager::openProject(const QString &projectDir)
     m_iedStore.setDatabase(m_projectDb);
     m_pointStore.setDatabase(m_projectDb);
     m_mappingStore.setDatabase(m_projectDb);
-    m_validationStore.setDatabase(m_projectDb);
     m_masterStationPointMatchStore.setDatabase(m_projectDb);
     m_backendVerificationStore.setDatabase(m_projectDb);
 
@@ -172,7 +171,6 @@ bool DBManager::openProject(const QString &projectDir)
     m_iedStore.createTables();
     m_pointStore.createTables();
     m_mappingStore.createTables();
-    m_validationStore.createTables();
     m_masterStationPointMatchStore.createTables();
     m_backendVerificationStore.createTables();
     m_channelStore.createTables();
@@ -181,21 +179,6 @@ bool DBManager::openProject(const QString &projectDir)
 
     m_projectOpen = true;
     return true;
-}
-
-int DBManager::saveValidationRecord(int projectId, const ValidationRecord &rec)
-{
-    return m_validationStore.saveRecord(projectId, rec);
-}
-
-ValidationRecord DBManager::loadLastValidationRecord(int projectId)
-{
-    return m_validationStore.loadLastRecord(projectId);
-}
-
-ValidationRecord DBManager::loadLastValidationRecord(int projectId, const QString &checkType)
-{
-    return m_validationStore.loadLastRecord(projectId, checkType);
 }
 
 void DBManager::closeProject()

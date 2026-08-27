@@ -72,7 +72,7 @@ pointmatchguide/
 - `masterstationpointmatchengine.*`：主厂站自动对点任务状态机和步骤编排。
 - `stationremotecheckengine.*`：站内远动校核的任务状态机和本地闭环编排。
 - `pointmatchtransport.*`：对点引擎使用的通信抽象；业务引擎不得直接依赖具体 Controller 或第三方协议对象。
-- `pointmatchselection.h`、`masterstationmappingpolicy.h`、`masterstationrowfilter.h`、`simu104eventpolicy.h`：可独立测试的策略和纯函数规则。
+- `pointmatchselection.h`、`masterstationmappingpolicy.h`、`masterstationrowfilter.h`、`simu104eventpolicy.h`、`simu104commandpolicy.h`：可独立测试的策略和纯函数规则。
 - `backendverifier.*`：后台历史事件与发送记录核对。
 - `reportbuilder.*` / `masterstationreportbuilder.*` / `reportpdfwriter.*`：报告数据汇总、模式语义和 PDF 输出；不从 Widget 反向抓取业务数据。
 
@@ -93,7 +93,6 @@ Core 不得依赖 Qt Widgets。需要异步通知时可使用 `QObject` 和 sign
 - `iedstore.*` / `pointtablestore.*`：IED、SCD、RCD、主站和 CIME 点数据。
 - `mappingstore.*` / `mappingrebuild.*`：点映射 CRUD 与确定性重建流程。
 - `channelconfigstore.*` / `pointmatchconfigstore.*`：通道与自动对点参数。
-- `validationstore.*`：静态校验记录。
 - `masterstationpointmatchstore.*`：主厂站对点运行和步骤结果。
 
 Store 不得访问 Widget、弹出对话框或持有页面状态。业务层不得绕过 Store 直接拼接 SQL。每个线程使用独立的 `QSqlDatabase` 连接，禁止跨线程复用连接。

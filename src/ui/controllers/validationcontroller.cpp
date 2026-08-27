@@ -304,8 +304,7 @@ void ValidationController::refreshDataVerifyTable(){
     ui->tbw_dataverify->setSortingEnabled(false);
     ui->tbw_dataverify->setRowCount(0);
     // 重建会丢弃仅存于内存表格状态列的本轮校验结果，必须同步失效
-    // “已校验”标记；否则 updateOverviewUI 会误用空状态统计出全 0，
-    // 而不是回退到 validation_record 中可持久化的历史结果。
+    // “已校验”标记；总览按“本轮未校验”口径展示，不回退历史结果。
     m_coherenceValidated = false;
 
     if (!DBManager::instance().isProjectOpen() || m_window->projectId() <= 0) {
@@ -708,24 +707,23 @@ void ValidationController::onCoherenceFinished(
     resizeTableColumnsToContents(ui->tbw_dataverify);
     // 状态列刚刚批量写回，需重新应用表头状态过滤条件并同步可见行统计。
     applyCoherenceFilter();
-    // 一致性校验结果入库（供总览追溯最近校验时间）
-    if (m_window->projectId() > 0) {
-        ValidationRecord rec;
-        rec.checkType = "coherence";
-        rec.errCount = failCount;
-        rec.warnCount = 0;
-        rec.infoCount = 0;
-        rec.totalCount = results.size();
-        rec.passCount = passCount;
-        rec.failCount = failCount;
-        rec.rate = (passCount + failCount) > 0
-            ? 100.0 * passCount / (passCount + failCount) : 0.0;
-        DBManager::instance().saveValidationRecord(m_window->projectId(), rec);
-    }
+    // 校验结果不入库，仅刷新最近校验时间供总览追溯
+    touchLastCheckTime();
     // 同步刷新总览页（一致性校验结果可能已变化）
     updateOverviewUI();
 
     onCheckCompleted();
+}
+
+void ValidationController::touchLastCheckTime()
+{
+    // 校验结果不再持久化到数据库；仅在工程 project_info.ini 留存
+    // 最近校验时间戳，供总览页跨会话追溯。
+    if (m_window->projectId() <= 0)
+        return;
+    QSettings projInfo(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
+    projInfo.setValue("Validation/lastCheckTime",
+                      QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"));
 }
 
 // ================= 一致性校验：人工确认已匹配 =================
@@ -1001,19 +999,13 @@ void ValidationController::updateOverviewUI()
     // 上半部分：工程信息 + 文件状态
     updateOverviewTop();
 
-    // 下半部分：文件校验结果 + 一致性校验结果
+    // 下半部分：文件校验结果 + 一致性校验结果。
+    // 只统计本轮内存中的实时结果：打开工程后静默重校完成前，
+    // 不展示上一轮历史数据，避免新旧结论并存误导。
     int scdErr = 0, scdWarn = 0, scdPass = 0;
     int rcdErr = 0, rcdWarn = 0, rcdPass = 0;
     int ptErr = 0, ptWarn = 0, ptPass = 0;
     int cimeErr = 0, cimeWarn = 0, cimePass = 0;
-    ValidationRecord savedFile;
-    ValidationRecord savedCoherence;
-    if (m_window->projectId() > 0) {
-        savedFile = DBManager::instance().loadLastValidationRecord(
-            m_window->projectId(), QStringLiteral("file"));
-        savedCoherence = DBManager::instance().loadLastValidationRecord(
-            m_window->projectId(), QStringLiteral("coherence"));
-    }
     for (const auto &item : m_lastValidateResult.items) {
         if (item.category == "SCD") {
             if (item.level == "Error") scdErr++;
@@ -1046,16 +1038,13 @@ void ValidationController::updateOverviewUI()
     if (ui->lbl_ov_point_result) ui->lbl_ov_point_result->setText(fmtResult("PointTable", ptPass, ptWarn, ptErr));
     if (ui->lbl_ov_cime_result)  ui->lbl_ov_cime_result->setText(fmtResult("CIME", cimePass, cimeWarn, cimeErr));
     const bool hasLiveFileResult = !m_validatedCategories.isEmpty();
-    const int liveFileErr = scdErr + rcdErr + ptErr + cimeErr;
-    const int liveFileWarn = scdWarn + rcdWarn + ptWarn + cimeWarn;
-    const int fileErr = hasLiveFileResult ? liveFileErr : savedFile.errCount;
-    const int fileWarn = hasLiveFileResult ? liveFileWarn : savedFile.warnCount;
+    // 本轮未出结果时显示 0，与“从未校验”状态保持一致；完成后由回调刷新。
     if (ui->lbl_ov_file_err)
-        ui->lbl_ov_file_err->setText(savedFile.id > 0 || hasLiveFileResult
-                                         ? QString::number(fileErr) : QStringLiteral("0"));
+        ui->lbl_ov_file_err->setText(
+            QString::number(scdErr + rcdErr + ptErr + cimeErr));
     if (ui->lbl_ov_file_warn)
-        ui->lbl_ov_file_warn->setText(savedFile.id > 0 || hasLiveFileResult
-                                          ? QString::number(fileWarn) : QStringLiteral("0"));
+        ui->lbl_ov_file_warn->setText(
+            QString::number(scdWarn + rcdWarn + ptWarn + cimeWarn));
 
     // 右下：按完整 RCD 核心行统计，不受一致性页 Radio/关键字筛选影响。
     ValidationOverviewStats coherence;
@@ -1064,15 +1053,9 @@ void ValidationController::updateOverviewUI()
         coherence.addRole(statusItem ? statusItem->data(Qt::UserRole).toString() : QString());
     }
 
-    // 工程重开后表格没有本轮内存结果时，从原有 validation_record
-    // 恢复可持久化的总数/通过/失败。该表未保存人工、合成点等细分，不伪造明细。
+    // 本轮未校验（含打开工程后台静默重校期间）时不回退历史记录，
+    // 统计按 0 展示，校验完成后由线程完成回调刷新。
     const bool hasLiveCoherenceResult = m_coherenceValidated;
-    if (!hasLiveCoherenceResult && savedCoherence.id > 0) {
-        coherence.total = savedCoherence.totalCount;
-        coherence.matched = savedCoherence.passCount;
-        coherence.unmatched = savedCoherence.failCount;
-        coherence.similar = savedCoherence.passCount;
-    }
 
     if (ui->lbl_ov_total_points) ui->lbl_ov_total_points->setText(QString::number(coherence.total));
     if (ui->lbl_ov_matched)      ui->lbl_ov_matched->setText(QString::number(coherence.matched));
@@ -1083,23 +1066,24 @@ void ValidationController::updateOverviewUI()
     if (ui->lbl_ov_name_suspect) ui->lbl_ov_name_suspect->setText(QString::number(coherence.suspect));
     if (ui->lbl_ov_name_diff)    ui->lbl_ov_name_diff->setText(QString::number(coherence.different));
 
-    // 最近一次校验时间（从 validation_record 读取，可追溯）
+    // 最近一次校验时间（校验完成时写入工程 project_info.ini，跨会话可追溯）
     if (ui->lbl_ov_check_time) {
         if (m_window->projectId() > 0) {
-            const ValidationRecord last =
-                DBManager::instance().loadLastValidationRecord(m_window->projectId());
-            ui->lbl_ov_check_time->setText(last.id > 0 ? last.createdAt : "—");
+            QSettings projInfo(m_window->projectDir() + "/project_info.ini",
+                               QSettings::IniFormat);
+            const QString lastCheck = projInfo.value("Validation/lastCheckTime").toString();
+            ui->lbl_ov_check_time->setText(lastCheck.isEmpty() ? "—" : lastCheck);
         } else {
             ui->lbl_ov_check_time->setText("—");
         }
     }
 
-    // 校验结论（门槛语义：文件错误或一致性失败 → 不建议进入下一步）
-    const int totalErr = fileErr;
-    const int totalWarn = fileWarn;
+    // 校验结论（门槛语义：文件错误或一致性失败 → 不建议进入下一步）。
+    // 仅依据本轮实时结果判定，静默重校完成前显示“— 未校验”。
+    const int totalErr = scdErr + rcdErr + ptErr + cimeErr;
+    const int totalWarn = scdWarn + rcdWarn + ptWarn + cimeWarn;
     QString gate = "— 未校验";
-    const bool hasSavedResult = savedFile.id > 0 || savedCoherence.id > 0;
-    if (hasLiveFileResult || hasLiveCoherenceResult || hasSavedResult) {
+    if (hasLiveFileResult || hasLiveCoherenceResult) {
         if (totalErr > 0 || coherence.unmatched > 0)
             gate = "❌ 存在错误，建议修复后再进行模拟/对点";
         else if (totalWarn > 0)
@@ -1266,19 +1250,8 @@ void ValidationController::onFileValidationFinished(
     ui->lbl_fv_err->setText(QString::number(err));
     ui->lbl_fv_warn->setText(QString::number(warn));
     ui->lbl_fv_info->setText(QString::number(info));
-    // 文件校验结果入库（供总览追溯最近校验时间）
-    if (m_window->projectId() > 0) {
-        ValidationRecord rec;
-        rec.checkType = "file";
-        rec.errCount = err;
-        rec.warnCount = warn;
-        rec.infoCount = info;
-        rec.totalCount = items.size();
-        rec.passCount = info;   // Info 级为"检查通过"类提示，计入通过数
-        rec.failCount = err;
-        rec.rate = items.isEmpty() ? 0.0 : 100.0 * info / items.size();
-        DBManager::instance().saveValidationRecord(m_window->projectId(), rec);
-    }
+    // 校验结果不入库，仅刷新最近校验时间供总览追溯
+    touchLastCheckTime();
 
     // 缓存条目供筛选使用
     m_categorizedResults.clear();

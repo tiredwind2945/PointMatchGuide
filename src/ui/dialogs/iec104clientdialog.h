@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <memory>
 
+#include "core/simu104commandpolicy.h"
 #include "include/communicationfacades.h"
 
 class QComboBox;
@@ -66,13 +67,21 @@ private:
     void highlightRow(int ioa, int type);
     QString valueText(const ClientPoint &pt) const;
     void refreshTable();
+    /// 填充一行点表的全部单元格（仅写内容，不负责插入行）。
+    void fillPointRowItems(int row, const ClientPoint &pt);
+    /// 接收数据的统一点表维护：已有点原位更新；未知点补建——
+    /// 总召期间仅登记并置脏标记，其余时刻增量插行。
+    void addReceivedPoint(ClientPoint pt);
+    /// 判断指定行是否满足当前类型筛选与搜索关键字。
+    bool rowPassesFilter(int row) const;
     void updateRow(int ioa, int type);
     /// 按点表是否为空更新"连接"按钮可用性（无点表不可连接）
     void updateConnectEnabled();
+    /// 总召结束后统一重建累积的新点行（配合 m_pendingTableRebuild）。
+    void flushPendingTableRebuild();
     using ClientPointMap = QMap<quint64, ClientPoint>;
     static quint64 pointKey(int type, int ioa);
     void importPoints(const ClientPointMap &points, const QString &summary);
-    int selectedIoa() const;
 
     /// 按 m_points 重新填充遥控/遥调 IOA 下拉（工程点表保留 YK/YT 类型）
     void reloadControlPointCombos();
@@ -92,6 +101,7 @@ private:
     ClientPointMap m_points;
     QHash<quint64, int> m_rowByPoint; ///< 点类型+IOA 到表格行的快速索引
     bool m_giInProgress = false; ///< 总召期间抑制逐点事件和选中滚动
+    bool m_pendingTableRebuild = false; ///< 总召期间有新增点待统一重建表格
 
     // 遥控/遥调命令上下文
     int m_pendingYkIoa = -1;    ///< 已预置确认的遥控 IOA（允许执行）
@@ -100,8 +110,6 @@ private:
     float m_pendingYtValue = 0.0f; ///< 预置时记录的遥调设定值（执行阶段复用）
     bool m_lastCmdYkClose = false; ///< 最近一次遥控预置的目标值
     float m_lastCmdYtValue = 0.0f; ///< 最近一次遥调预置的目标值
-    quint32 m_lastCmdIoa = 0;   ///< 最近一次 UI 命令的 IOA（用于确认回调匹配）
-    bool m_lastCmdIsYt = false; ///< 最近一次 UI 命令是否为遥调
-    bool m_lastCmdIsPreset = false; ///< 最近一次 UI 命令是否为预置（否则为执行）
-    bool m_lastCmdIsCancel = false; ///< 最近一次 UI 命令是否为撤销
+    /// 最近一次 UI 单步命令的在途上下文（完成回调按此归属匹配）
+    Simu104CommandContext m_cmdCtx;
 };

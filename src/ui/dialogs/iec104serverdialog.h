@@ -45,8 +45,10 @@ private:
         QString desc;          ///< 描述/名称（来自导入来源，可能为空）
     };
 
-    void appendEvent(const QString &event);
     void highlightRow(int ioa);
+    /// 遍历最终点表按类型清点数量（重复点号已覆盖、非法点号已过滤），保证导入汇总与表格行一致
+    static void countPointTypes(const QMap<int, PointRow> &points,
+                                int &yxCnt, int &ycCnt, int &ykCnt);
     void refreshTable();
     void updateClientLabel();
     void applyPointToServer(int ioa, const PointRow &row, bool spontaneous);

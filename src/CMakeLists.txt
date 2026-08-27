@@ -157,6 +157,15 @@ set(SRC_FILES
     logging/logcategories.cpp
     logging/logmanager.cpp
     ui/dialogs/logwindow.cpp
+    ui/dialogs/filetransferdialog.cpp
+    ui/controllers/filetransfercontroller.cpp
+    core/filetransfer/remotefileinfo.cpp
+    core/filetransfer/fileformatutil.cpp
+    core/filetransfer/filetransferstatemachine.cpp
+    filetransfer/ifiletransferclient.cpp
+    filetransfer/filetransferfactory.cpp
+    filetransfer/iec104filetransferclient.cpp
+    filetransfer/iec61850filetransferclient.cpp
 )
 set(PARSER_FILES
     import/scdworker.h
@@ -183,7 +192,6 @@ set(STORE_FILES
     store/pointtablestore.cpp
     store/pointmatchconfigstore.cpp
     store/projectstore.cpp
-    store/validationstore.cpp
 )
 set(VALIDATE_FILES
     validate/scdvalidator.cpp
@@ -229,6 +237,7 @@ set(UI_FILES
     ui/dialogs/mappingmanagerdialog.ui
     ui/dialogs/importscddialog.ui
     ui/dialogs/logindialog.ui
+    ui/dialogs/filetransferdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
@@ -260,6 +269,8 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/custom_widgets
         ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
         ${PROJECT_SOURCE_DIR}/models
+        ${PROJECT_SOURCE_DIR}/core/filetransfer
+        ${PROJECT_SOURCE_DIR}/filetransfer
 )
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
 set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")
@@ -509,6 +520,17 @@ target_link_libraries(pmg_simu104mappingpolicy_test PRIVATE Qt5::Core)
 set_target_properties(pmg_simu104mappingpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME simu104mappingpolicy COMMAND pmg_simu104mappingpolicy_test)
 
+# 主站模拟遥控/遥调命令策略：线上 IOA 换算与在途命令上下文匹配。
+add_executable(pmg_simu104commandpolicy_test
+    test/simu104commandpolicytest.cpp
+)
+target_include_directories(pmg_simu104commandpolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_simu104commandpolicy_test PRIVATE Qt5::Core)
+set_target_properties(pmg_simu104commandpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME simu104commandpolicy COMMAND pmg_simu104commandpolicy_test)
+
 # 站内远动校核点位策略：通信地址以 RCD 点号为准，不依赖主站 IOA。
 add_executable(pmg_stationremotecheckpolicy_test
     test/stationremotecheckpolicytest.cpp
@@ -595,17 +617,39 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     models/simu61850model.h
     models/simu61850filterproxy.cpp
     models/simu61850filterproxy.h
+    core/filetransfer/remotefileinfo.cpp
+    core/filetransfer/remotefileinfo.h
+    core/filetransfer/fileformatutil.cpp
+    core/filetransfer/fileformatutil.h
+    core/filetransfer/filetransferstatemachine.cpp
+    core/filetransfer/filetransferstatemachine.h
+    filetransfer/ifiletransferclient.cpp
+    filetransfer/ifiletransferclient.h
+    filetransfer/filetransferfactory.cpp
+    filetransfer/filetransferfactory.h
+    filetransfer/iec104filetransferclient.cpp
+    filetransfer/iec104filetransferclient.h
+    filetransfer/iec61850filetransferclient.cpp
+    filetransfer/iec61850filetransferclient.h
+    ui/controllers/filetransfercontroller.cpp
+    ui/controllers/filetransfercontroller.h
+    ui/dialogs/filetransferdialog.cpp
+    ui/dialogs/filetransferdialog.h
+    ui/dialogs/filetransferdialog.ui
     app/mainwindow.ui
 )
 target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/core/filetransfer
     ${PROJECT_SOURCE_DIR}/app
     ${PROJECT_SOURCE_DIR}/ui/controllers
     ${PROJECT_SOURCE_DIR}/models
     ${PROJECT_SOURCE_DIR}/ui
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/custom_widgets
+    ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
+    ${PROJECT_SOURCE_DIR}/filetransfer
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network QXlsx::QXlsx
@@ -637,12 +681,11 @@ target_link_libraries(pmg_scdvalidator_test PRIVATE
 set_target_properties(pmg_scdvalidator_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME scdvalidator COMMAND pmg_scdvalidator_test)
 
-# Store 层集成测试：临时 SQLite 库覆盖配置、工程文件和校验记录流程。
+# Store 层集成测试：临时 SQLite 库覆盖配置与工程文件流程。
 add_executable(pmg_storeintegration_test
     test/storeintegrationtest.cpp
     store/configstore.cpp
     store/projectstore.cpp
-    store/validationstore.cpp
 )
 target_include_directories(pmg_storeintegration_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -836,12 +879,27 @@ set_target_properties(pmg_filterheader_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME filterheader COMMAND pmg_filterheader_test)
 
+# 文件传输核心逻辑单元测试：状态机、按钮矩阵、格式化工具。
+add_executable(pmg_filetransfercore_test
+    test/filetransfercoretest.cpp
+    core/filetransfer/remotefileinfo.cpp
+    core/filetransfer/fileformatutil.cpp
+    core/filetransfer/filetransferstatemachine.cpp
+)
+target_include_directories(pmg_filetransfercore_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_filetransfercore_test PRIVATE Qt5::Core)
+set_target_properties(pmg_filetransfercore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME filetransfercore COMMAND pmg_filetransfercore_test)
+
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
-    modeslideshow columnfilter filterheader
+    modeslideshow columnfilter filterheader filetransfercore
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")
