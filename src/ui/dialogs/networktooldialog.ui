@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>NetworkToolDialog</class>
+ <widget class="QDialog" name="NetworkToolDialog">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>1280</width><height>820</height></rect></property>
+  <property name="minimumSize"><size><width>1100</width><height>720</height></size></property>
+  <property name="windowTitle"><string>网络排障工具</string></property>
+  <layout class="QVBoxLayout" name="main_layout">
+   <item><layout class="QHBoxLayout" name="toolbar_layout">
+    <item><widget class="QPushButton" name="btn_refresh"><property name="text"><string>刷新</string></property></widget></item>
+    <item><widget class="QPushButton" name="btn_export"><property name="text"><string>导出报告</string></property></widget></item>
+    <item><spacer name="toolbar_spacer"><property name="orientation"><enum>Qt::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer></item>
+    <item><widget class="QLabel" name="lbl_status"><property name="text"><string>状态：就绪（框架）</string></property></widget></item>
+   </layout></item>
+   <item><widget class="QGroupBox" name="grp_common_target"><property name="title"><string>公共目标与快捷检测</string></property><layout class="QHBoxLayout" name="common_layout">
+    <item><widget class="QLabel" name="lbl_target"><property name="text"><string>目标 IP / 域名</string></property></widget></item>
+    <item><widget class="QLineEdit" name="le_target"><property name="text"><string>192.168.1.10</string></property><property name="placeholderText"><string>IPv4 或域名</string></property></widget></item>
+    <item><widget class="QComboBox" name="cmb_scenario"><item><property name="text"><string>IEC 104</string></property></item><item><property name="text"><string>IEC 61850 MMS</string></property></item><item><property name="text"><string>自定义</string></property></item></widget></item>
+    <item><widget class="QPushButton" name="btn_quick_104"><property name="text"><string>IEC 104 / TCP 2404</string></property></widget></item>
+    <item><widget class="QPushButton" name="btn_quick_61850"><property name="text"><string>IEC 61850 / TCP 102</string></property></widget></item>
+    <item><widget class="QPushButton" name="btn_diagnose"><property name="text"><string>一键诊断</string></property></widget></item>
+   </layout></widget></item>
+   <item><widget class="QScrollArea" name="scroll_workbench"><property name="widgetResizable"><bool>true</bool></property><widget class="QWidget" name="scroll_contents"><layout class="QVBoxLayout" name="workbench_layout">
+    <item><layout class="QHBoxLayout" name="row_primary">
+     <item><widget class="QGroupBox" name="grp_ping"><property name="title"><string>Ping</string></property><layout class="QFormLayout" name="ping_layout">
+      <item row="0" column="0"><widget class="QLabel" name="lbl_ping_target"><property name="text"><string>目标</string></property></widget></item><item row="0" column="1"><widget class="QLineEdit" name="le_ping_target"/></item>
+      <item row="1" column="0"><widget class="QLabel" name="lbl_ping_count"><property name="text"><string>发送次数</string></property></widget></item><item row="1" column="1"><widget class="QSpinBox" name="spb_ping_count"><property name="minimum"><number>1</number></property><property name="maximum"><number>100</number></property><property name="value"><number>4</number></property></widget></item>
+      <item row="2" column="0"><widget class="QLabel" name="lbl_ping_timeout"><property name="text"><string>超时 (ms)</string></property></widget></item><item row="2" column="1"><widget class="QSpinBox" name="spb_ping_timeout"><property name="minimum"><number>100</number></property><property name="maximum"><number>60000</number></property><property name="value"><number>1000</number></property></widget></item>
+      <item row="3" column="0" colspan="2"><widget class="QPushButton" name="btn_ping"><property name="text"><string>开始 Ping</string></property></widget></item>
+     </layout></widget></item>
+     <item><widget class="QGroupBox" name="grp_tcp"><property name="title"><string>TCP 端口检测</string></property><layout class="QFormLayout" name="tcp_layout">
+      <item row="0" column="0"><widget class="QLabel" name="lbl_tcp_target"><property name="text"><string>目标</string></property></widget></item><item row="0" column="1"><widget class="QLineEdit" name="le_tcp_target"/></item>
+      <item row="1" column="0"><widget class="QLabel" name="lbl_tcp_port"><property name="text"><string>端口</string></property></widget></item><item row="1" column="1"><widget class="QSpinBox" name="spb_tcp_port"><property name="minimum"><number>1</number></property><property name="maximum"><number>65535</number></property><property name="value"><number>2404</number></property></widget></item>
+      <item row="2" column="0" colspan="2"><widget class="QPushButton" name="btn_tcp_probe"><property name="text"><string>开始检测</string></property></widget></item>
+     </layout></widget></item>
+     <item><widget class="QGroupBox" name="grp_local_port"><property name="title"><string>本机端口占用</string></property><layout class="QFormLayout" name="local_port_layout">
+      <item row="0" column="0"><widget class="QLabel" name="lbl_local_port"><property name="text"><string>端口</string></property></widget></item><item row="0" column="1"><widget class="QSpinBox" name="spb_local_port"><property name="minimum"><number>1</number></property><property name="maximum"><number>65535</number></property><property name="value"><number>2404</number></property></widget></item>
+      <item row="1" column="0" colspan="2"><widget class="QPushButton" name="btn_local_port"><property name="text"><string>查询占用</string></property></widget></item>
+     </layout></widget></item>
+    </layout></item>
+    <item><layout class="QHBoxLayout" name="row_network">
+     <item><widget class="QGroupBox" name="grp_interfaces"><property name="title"><string>网卡 / IP / 路由</string></property><layout class="QVBoxLayout" name="interfaces_layout"><item><widget class="QTableWidget" name="tbw_interfaces"><property name="columnCount"><number>4</number></property><property name="rowCount"><number>0</number></property><column><property name="text"><string>网卡名称</string></property></column><column><property name="text"><string>IPv4 地址</string></property></column><column><property name="text"><string>网关</string></property></column><column><property name="text"><string>状态</string></property></column></widget></item><item><widget class="QPushButton" name="btn_interface_details"><property name="text"><string>查看详情与路由</string></property></widget></item></layout></widget></item>
+     <item><widget class="QGroupBox" name="grp_interface_probe"><property name="title"><string>指定网卡连接测试</string></property><layout class="QFormLayout" name="interface_probe_layout">
+      <item row="0" column="0"><widget class="QLabel" name="lbl_interface_probe"><property name="text"><string>选择网卡</string></property></widget></item><item row="0" column="1"><widget class="QComboBox" name="cmb_interface_probe"/></item>
+      <item row="1" column="0"><widget class="QLabel" name="lbl_interface_target"><property name="text"><string>目标</string></property></widget></item><item row="1" column="1"><widget class="QLineEdit" name="le_interface_target"/></item>
+      <item row="2" column="0"><widget class="QLabel" name="lbl_interface_probe_type"><property name="text"><string>类型</string></property></widget></item><item row="2" column="1"><widget class="QComboBox" name="cmb_interface_probe_type"><item><property name="text"><string>Ping</string></property></item><item><property name="text"><string>TCP</string></property></item></widget></item>
+      <item row="3" column="0"><widget class="QLabel" name="lbl_interface_port"><property name="text"><string>端口</string></property></widget></item><item row="3" column="1"><widget class="QSpinBox" name="spb_interface_port"><property name="minimum"><number>1</number></property><property name="maximum"><number>65535</number></property><property name="value"><number>2404</number></property></widget></item>
+      <item row="4" column="0" colspan="2"><widget class="QPushButton" name="btn_interface_probe"><property name="text"><string>开始测试</string></property></widget></item>
+     </layout></widget></item>
+     <item><widget class="QGroupBox" name="grp_arp"><property name="title"><string>ARP 查看</string></property><layout class="QVBoxLayout" name="arp_layout"><item><widget class="QTableWidget" name="tbw_arp"><property name="columnCount"><number>3</number></property><property name="rowCount"><number>0</number></property><column><property name="text"><string>IP 地址</string></property></column><column><property name="text"><string>MAC 地址</string></property></column><column><property name="text"><string>类型</string></property></column></widget></item><item><widget class="QPushButton" name="btn_arp_refresh"><property name="text"><string>刷新 ARP 表</string></property></widget></item></layout></widget></item>
+    </layout></item>
+    <item><widget class="QGroupBox" name="grp_capture"><property name="title"><string>简单抓包</string></property><layout class="QHBoxLayout" name="capture_layout">
+     <item><widget class="QComboBox" name="cmb_capture_interface"/></item><item><widget class="QLineEdit" name="le_capture_filter"><property name="placeholderText"><string>例如：host 192.168.1.10 and tcp port 2404</string></property></widget></item><item><widget class="QPushButton" name="btn_capture_start"><property name="text"><string>开始抓包</string></property></widget></item><item><widget class="QPushButton" name="btn_capture_stop"><property name="enabled"><bool>false</bool></property><property name="text"><string>停止</string></property></widget></item><item><widget class="QPushButton" name="btn_capture_save"><property name="text"><string>保存 PCAP</string></property></widget></item>
+    </layout></widget></item>
+   </layout></widget></widget></item>
+   <item><widget class="QGroupBox" name="grp_results"><property name="title"><string>运行结果</string></property><layout class="QVBoxLayout" name="results_layout"><item><widget class="QTextBrowser" name="txb_results"><property name="minimumSize"><size><width>0</width><height>150</height></size></property></widget></item><item><layout class="QHBoxLayout" name="results_buttons"><item><spacer name="results_spacer"><property name="orientation"><enum>Qt::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer></item><item><widget class="QPushButton" name="btn_clear"><property name="text"><string>清空</string></property></widget></item></layout></item></layout></widget></item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

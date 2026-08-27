@@ -8,6 +8,7 @@
         <file>resources/apps/app_61850server.svg</file>
         <file>resources/apps/app_61850client.svg</file>
         <file>resources/apps/app_filetransfer.svg</file>
+        <file>resources/apps/app_networktool.svg</file>
         <file>resources/stategrid_h1_green.svg</file>
         <file>resources/stategrid_h1_white.svg</file>
         <file>resources/mode/stationremotecheck.png</file>

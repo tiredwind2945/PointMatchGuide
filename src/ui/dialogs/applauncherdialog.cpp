@@ -6,6 +6,7 @@
 #include "iec104clientdialog.h"
 #include "iec61850serverdialog.h"
 #include "iec61850clientdialog.h"
+#include "networktooldialog.h"
 
 #include <QGridLayout>
 #include <QLabel>
@@ -49,6 +50,9 @@ void AppLauncherDialog::buildAppGrid()
         {QStringLiteral("filediff"), QStringLiteral("实用工具"), QStringLiteral("文件对比"),
          QStringLiteral(":/resources/apps/app_filediff.svg"),
          QStringLiteral("SCD / RCD 文件版本差异对比"), true},
+        {QStringLiteral("networktool"), QStringLiteral("实用工具"), QStringLiteral("网络排障"),
+         QStringLiteral(":/resources/apps/app_networktool.svg"),
+         QStringLiteral("Ping、TCP 端口、网卡、路由、ARP 与简单抓包工作台"), true},
     };
 
     // 分类标题样式
@@ -138,6 +142,10 @@ void AppLauncherDialog::launchApp(const AppEntry &entry)
     }
     if (entry.key == QStringLiteral("filetransfer")) {
         registerOpenApp(entry.key, std::make_unique<FileTransferDialog>(this));
+        return;
+    }
+    if (entry.key == QStringLiteral("networktool")) {
+        registerOpenApp(entry.key, std::make_unique<NetworkToolDialog>(this));
         return;
     }
     // 规划中应用统一占位提示

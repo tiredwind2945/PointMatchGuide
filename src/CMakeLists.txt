@@ -159,6 +159,10 @@ set(SRC_FILES
     ui/dialogs/logwindow.cpp
     ui/dialogs/filetransferdialog.cpp
     ui/controllers/filetransfercontroller.cpp
+    ui/dialogs/networktooldialog.cpp
+    ui/controllers/networktoolcontroller.cpp
+    core/networktool/networktooltypes.h
+    core/networktool/networktoolservices.h
     core/filetransfer/remotefileinfo.cpp
     core/filetransfer/fileformatutil.cpp
     core/filetransfer/filetransferstatemachine.cpp
@@ -238,6 +242,7 @@ set(UI_FILES
     ui/dialogs/importscddialog.ui
     ui/dialogs/logindialog.ui
     ui/dialogs/filetransferdialog.ui
+    ui/dialogs/networktooldialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
@@ -270,6 +275,7 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
         ${PROJECT_SOURCE_DIR}/models
         ${PROJECT_SOURCE_DIR}/core/filetransfer
+        ${PROJECT_SOURCE_DIR}/core/networktool
         ${PROJECT_SOURCE_DIR}/filetransfer
 )
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
