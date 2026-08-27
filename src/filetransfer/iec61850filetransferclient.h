@@ -3,9 +3,10 @@
 #include "ifiletransferclient.h"
 
 #include <QByteArray>
-#include <QFile>
+#include <QSaveFile>
 #include <QTcpSocket>
 #include <QTimer>
+#include <memory>
 
 namespace FileTransfer {
 
@@ -41,6 +42,7 @@ private:
     // ---- ASN.1 解码辅助 ----
     struct Asn1Tlv {
         quint8 tag = 0;
+        int tagNumber = 0;
         int contentLen = 0;
         int contentPos = 0;
         int totalLen = 0;
@@ -57,6 +59,8 @@ private:
     QByteArray buildAarq();
     QByteArray buildMmsInitiate();
     QByteArray buildMmsConfirmedRequest(quint8 invokeId, const QByteArray &serviceData);
+    /// 将 MMS PDU 封装为 Session DATA + Presentation fully-encoded-data。
+    QByteArray buildMmsDataTransfer(const QByteArray &mmsPdu);
 
     // ---- MMS 文件操作 PDU ----
     QByteArray buildFileDirRequest(quint8 invokeId, const QString &directory);
@@ -80,7 +84,7 @@ private:
     void sendRaw(const QByteArray &data);
 
     // ---- 文件写入 ----
-    void writeSegmentToFile(const QByteArray &data);
+    bool writeSegmentToFile(const QByteArray &data);
     void finishDownload(bool success, const QString &message);
 
     QTcpSocket *m_socket = nullptr;
@@ -92,14 +96,19 @@ private:
 
     // MMS 参数
     quint8 m_nextInvokeId = 1;
+    quint8 m_pendingInvokeId = 0;
+    int m_pendingService = -1;
     qint32 m_frsmId = -1;
 
     // 文件传输状态
     quint64 m_bytesReceived = 0;
     quint64 m_expectedFileSize = 0;
+    bool m_expectedFileSizeKnown = false;
     QString m_localFilePath;
-    QFile *m_localFile = nullptr;
+    std::unique_ptr<QSaveFile> m_localFile;
     bool m_moreFollows = true;
+    bool m_transferActive = false;
+    bool m_listingActive = false;
 
     // 待处理请求
     QString m_pendingListPath;

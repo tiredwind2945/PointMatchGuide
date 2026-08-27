@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QByteArray>
 #include <QMetaType>
 #include <QString>
 
@@ -43,6 +44,8 @@ struct RemoteFileInfo {
     bool isDirectory = false;
     qint64 size = 0;
     QDateTime modifyTime;
+    /// 协议侧不透明文件标识；IEC 104 使用两字节小端 NOF。
+    QByteArray protocolId;
 };
 
 /// 连接参数

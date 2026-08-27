@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QElapsedTimer>
 #include <QPointer>
+#include <QThread>
 
 namespace FileTransfer {
 
@@ -35,6 +36,9 @@ public:
     /// 取消当前操作
     void cancelOperation();
 
+    /// 静默停止工作线程和协议客户端；窗口析构前调用。
+    void shutdown();
+
     /// 返回当前状态
     State currentState() const { return m_stateMachine.currentState(); }
 
@@ -47,7 +51,7 @@ public:
     /// 统计
     int successCount() const { return m_successCount; }
     int failCount() const { return m_failCount; }
-    int totalCount() const { return m_successCount + m_failCount; }
+    int totalCount() const { return m_records.size(); }
 
     /// 错误日志
     QStringList errorLog() const { return m_errorLog; }
@@ -82,12 +86,19 @@ private:
 
     FileTransferStateMachine m_stateMachine;
     QPointer<IFileTransferClient> m_client;
+    QThread m_clientThread;
+    Protocol m_currentProtocol = Protocol::Iec104;
+    bool m_shuttingDown = false;
 
     // 传输上下文
     Direction m_currentDirection = Direction::Download;
     QString m_currentFileName;
+    QString m_currentFilePath;
+    QDateTime m_transferStartTime;
     QElapsedTimer m_transferTimer;
     qint64 m_totalBytes = 0;
+    qint64 m_currentBytes = 0;
+    bool m_cancelRequested = false;
 
     // 记录
     QList<TransferRecord> m_records;

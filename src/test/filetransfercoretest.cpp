@@ -103,7 +103,7 @@ bool testButtonFlags()
     {
         const auto f = buttonFlagsForState(State::Connected);
         if (!check(!f.canConnect && f.canDisconnect && f.canRefresh
-                   && f.canDownload && f.canUpload && !f.canStop,
+                   && f.canDownload && !f.canUpload && !f.canStop,
                    "Connected flags mismatch"))
             return false;
     }
@@ -210,12 +210,15 @@ bool testRemoteFileInfo()
     info.isDirectory = false;
     info.size = 12 * 1024 * 1024;
     info.modifyTime = QDateTime(QDate(2026, 8, 26), QTime(20, 11, 15));
+    info.protocolId = QByteArray::fromHex("3412");
 
     if (!check(info.name == QStringLiteral("fault001.dat"), "file name"))
         return false;
     if (!check(info.size == 12 * 1024 * 1024, "file size"))
         return false;
     if (!check(!info.isDirectory, "is not directory"))
+        return false;
+    if (!check(info.protocolId == QByteArray::fromHex("3412"), "protocol id"))
         return false;
     return true;
 }

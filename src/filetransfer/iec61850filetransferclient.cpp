@@ -54,6 +54,8 @@ Iec61850FileTransferClient::Iec61850FileTransferClient(QObject *parent)
     connect(m_socket, &QAbstractSocket::errorOccurred,
             this, &Iec61850FileTransferClient::onSocketError);
 
+    // 值成员默认不属于 QObject 对象树；设为子对象后可随客户端迁移线程。
+    m_timeoutTimer.setParent(this);
     m_timeoutTimer.setSingleShot(true);
     connect(&m_timeoutTimer, &QTimer::timeout,
             this, &Iec61850FileTransferClient::onTimeout);
@@ -61,7 +63,8 @@ Iec61850FileTransferClient::Iec61850FileTransferClient(QObject *parent)
 
 Iec61850FileTransferClient::~Iec61850FileTransferClient()
 {
-    cancelTransfer();
+    if (m_transferActive)
+        cancelTransfer();
 }
 
 // ====================================================================
@@ -73,11 +76,13 @@ void Iec61850FileTransferClient::connectToHost(const ConnectionParam &param)
     m_param = param;
     m_phase = ConnPhase::Idle;
     m_recvBuffer.clear();
+    m_timeoutMs = qMax(1, param.timeoutMs);
 
     emit protocolLog(QStringLiteral("INFO"),
         QStringLiteral("连接到 %1:%2 (IEC 61850 MMS)")
             .arg(param.host).arg(param.port));
 
+    m_timeoutTimer.start(m_timeoutMs);
     m_socket->connectToHost(param.host, param.port);
 }
 
@@ -88,7 +93,8 @@ void Iec61850FileTransferClient::disconnectFromHost()
     if (m_socket->state() != QAbstractSocket::UnconnectedState)
         m_socket->disconnectFromHost();
     emit protocolLog(QStringLiteral("INFO"), QStringLiteral("断开连接"));
-    emit disconnected();
+    if (m_socket->state() == QAbstractSocket::UnconnectedState)
+        emit disconnected();
 }
 
 // ====================================================================
@@ -98,10 +104,13 @@ void Iec61850FileTransferClient::disconnectFromHost()
 void Iec61850FileTransferClient::listFiles(const QString &remotePath)
 {
     m_pendingListPath = remotePath;
+    m_listingActive = true;
     m_nextInvokeId = (m_nextInvokeId % 255) + 1;
 
     const QByteArray req = buildFileDirRequest(m_nextInvokeId, remotePath);
-    const QByteArray frame = tpktWrap(req);
+    m_pendingInvokeId = m_nextInvokeId;
+    m_pendingService = 77;
+    const QByteArray frame = tpktWrap(buildMmsDataTransfer(req));
     m_timeoutTimer.start(m_timeoutMs);
 
     emit protocolLog(QStringLiteral("TX"),
@@ -114,11 +123,23 @@ void Iec61850FileTransferClient::downloadFile(const QString &remotePath, const Q
     m_localFilePath = localPath;
     m_bytesReceived = 0;
     m_expectedFileSize = 0;
+    m_expectedFileSizeKnown = false;
     m_moreFollows = true;
+    m_transferActive = true;
+    m_localFile = std::make_unique<QSaveFile>(m_localFilePath);
+    if (!m_localFile->open(QIODevice::WriteOnly)) {
+        m_localFile.reset();
+        m_transferActive = false;
+        emit errorOccurred(QStringLiteral("无法创建本地文件：%1").arg(m_localFilePath));
+        emit transferFinished(false, QStringLiteral("本地文件创建失败"));
+        return;
+    }
 
     m_nextInvokeId = (m_nextInvokeId % 255) + 1;
     const QByteArray req = buildFileOpenRequest(m_nextInvokeId, remotePath);
-    const QByteArray frame = tpktWrap(req);
+    m_pendingInvokeId = m_nextInvokeId;
+    m_pendingService = 72;
+    const QByteArray frame = tpktWrap(buildMmsDataTransfer(req));
     m_timeoutTimer.start(m_timeoutMs);
 
     emit protocolLog(QStringLiteral("TX"),
@@ -128,11 +149,19 @@ void Iec61850FileTransferClient::downloadFile(const QString &remotePath, const Q
 
 void Iec61850FileTransferClient::cancelTransfer()
 {
+    if (m_listingActive) {
+        m_listingActive = false;
+        m_timeoutTimer.stop();
+        emit protocolLog(QStringLiteral("INFO"), QStringLiteral("用户取消目录读取"));
+        return;
+    }
+    if (!m_transferActive)
+        return;
     m_timeoutTimer.stop();
     if (m_frsmId >= 0) {
         m_nextInvokeId = (m_nextInvokeId % 255) + 1;
         const QByteArray req = buildFileCloseRequest(m_nextInvokeId, m_frsmId);
-        sendRaw(tpktWrap(req));
+        sendRaw(tpktWrap(buildMmsDataTransfer(req)));
         m_frsmId = -1;
     }
     finishDownload(false, QStringLiteral("用户取消传输"));
@@ -178,7 +207,17 @@ Iec61850FileTransferClient::asn1Read(const QByteArray &buf, int offset)
     if (offset >= buf.size()) return t;
 
     t.tag = static_cast<quint8>(buf[offset]);
+    t.tagNumber = t.tag & 0x1F;
     int pos = offset + 1;
+    if (t.tagNumber == 0x1F) {
+        t.tagNumber = 0;
+        quint8 part = 0;
+        do {
+            if (pos >= buf.size()) return t;
+            part = static_cast<quint8>(buf[pos++]);
+            t.tagNumber = (t.tagNumber << 7) | (part & 0x7F);
+        } while ((part & 0x80) != 0);
+    }
     int len = 0;
 
     if (pos >= buf.size()) return t;
@@ -370,6 +409,18 @@ QByteArray Iec61850FileTransferClient::buildMmsConfirmedRequest(quint8 invokeId,
     return berTlv(TAG_CONFIRMED_REQ, content);
 }
 
+QByteArray Iec61850FileTransferClient::buildMmsDataTransfer(const QByteArray &mmsPdu)
+{
+    // Session Give-Tokens/Data SPDU followed by Presentation fully-encoded-data.
+    QByteArray pdvList;
+    pdvList.append(QByteArray::fromHex("020103"));
+    pdvList.append(berTlv(0xA0, mmsPdu));
+
+    QByteArray session = QByteArray::fromHex("01000100");
+    session.append(berTlv(0x61, berTlv(0x30, pdvList)));
+    return session;
+}
+
 // ====================================================================
 // MMS 文件操作 PDU 构建
 // ====================================================================
@@ -385,6 +436,7 @@ QByteArray Iec61850FileTransferClient::buildFileDirRequest(quint8 invokeId, cons
     content.append(berTlv(0xA0, fileSpec)); // filespec
 
     const QByteArray opData = QByteArray(1, static_cast<char>(TAG_FILEDIR_REQ))
+                           + QByteArray(1, static_cast<char>(TAG_FILEDIR_BYTE))
                            + berLen(content.size()) + content;
     return buildMmsConfirmedRequest(invokeId, opData);
 }
@@ -400,6 +452,7 @@ QByteArray Iec61850FileTransferClient::buildFileOpenRequest(quint8 invokeId, con
     content.append(berTlv(0x81, QByteArray::fromHex("00000000")));
 
     const QByteArray opData = QByteArray(1, static_cast<char>(TAG_FILEOPEN_REQ))
+                           + QByteArray(1, static_cast<char>(TAG_FILEOPEN_BYTE))
                            + berLen(content.size()) + content;
     return buildMmsConfirmedRequest(invokeId, opData);
 }
@@ -457,18 +510,32 @@ void Iec61850FileTransferClient::handleMmsPdu(const QByteArray &pdu)
         const QByteArray inner = asn1ContentOf(pdu, 0, TAG_CONFIRMED_RESP);
         if (inner.isEmpty()) return;
 
-        // 查找 opcode tag
-        if (inner.size() < 4) return;
-        const quint8 opTag = static_cast<quint8>(inner[1]);
+        const Asn1Tlv invokeTlv = asn1Read(inner, 0);
+        if (!invokeTlv.valid || invokeTlv.tag != TAG_INVOKE_ID
+            || invokeTlv.contentLen < 1) {
+            emit errorOccurred(QStringLiteral("MMS 响应缺少 invoke ID"));
+            return;
+        }
+        const quint8 invokeId = static_cast<quint8>(inner[invokeTlv.contentPos]);
+        if (invokeId != m_pendingInvokeId) {
+            emit errorOccurred(QStringLiteral("MMS invoke ID 不匹配：期望 %1，收到 %2")
+                .arg(m_pendingInvokeId).arg(invokeId));
+            return;
+        }
 
-        if (opTag == TAG_FILEDIR_BYTE && inner[0] == TAG_FILEDIR_REQ) {
-            handleFileDirResponse(inner.mid(3), true);
-        } else if (opTag == TAG_FILEOPEN_BYTE && inner[0] == TAG_FILEOPEN_REQ) {
-            handleFileOpenResponse(inner.mid(3));
-        } else if (opTag == TAG_FILEREAD_BYTE && inner[0] == TAG_FILEREAD_REQ) {
-            handleFileReadResponse(inner.mid(3));
-        } else if (opTag == TAG_FILECLOSE_BYTE && inner[0] == TAG_FILECLOSE_REQ) {
-            handleFileCloseResponse(inner.mid(3));
+        const Asn1Tlv serviceTlv = asn1Read(inner, invokeTlv.totalLen);
+        if (!serviceTlv.valid || serviceTlv.tagNumber != m_pendingService) {
+            emit errorOccurred(QStringLiteral("MMS 服务响应类型不匹配"));
+            return;
+        }
+        const QByteArray serviceData = inner.mid(serviceTlv.contentPos,
+                                                 serviceTlv.contentLen);
+        switch (serviceTlv.tagNumber) {
+        case 77: handleFileDirResponse(serviceData, true); break;
+        case 72: handleFileOpenResponse(serviceData); break;
+        case 73: handleFileReadResponse(serviceData); break;
+        case 74: handleFileCloseResponse(serviceData); break;
+        default: break;
         }
     } else if (tag == TAG_CONFIRMED_ERR) {
         handleConfirmedError(pdu);
@@ -485,8 +552,11 @@ void Iec61850FileTransferClient::handleInitiateResponse(const QByteArray &data)
 
 void Iec61850FileTransferClient::handleFileDirResponse(const QByteArray &data, bool isResponse)
 {
+    if (!m_listingActive)
+        return;
     Q_UNUSED(isResponse);
     m_timeoutTimer.stop();
+    m_listingActive = false;
 
     QList<RemoteFileInfo> files;
     int pos = 0;
@@ -516,6 +586,7 @@ void Iec61850FileTransferClient::handleFileDirResponse(const QByteArray &data, b
         const QByteArray entryData = seqData.mid(entryTlv.contentPos, entryTlv.contentLen);
 
         // [0] filenames
+        const Asn1Tlv fnameContainer = asn1Read(entryData, 0);
         const QByteArray fnameContent = asn1ContentOf(entryData, 0, 0xA0);
         if (!fnameContent.isEmpty()) {
             const Asn1Tlv fnameTlv = asn1Read(fnameContent, 0);
@@ -526,7 +597,8 @@ void Iec61850FileTransferClient::handleFileDirResponse(const QByteArray &data, b
         }
 
         // [1] file attributes
-        const QByteArray attrContent = asn1ContentOf(entryData, fnameContent.isEmpty() ? 0 : fnameContent.size() + 2, 0xA1);
+        const int attrOffset = fnameContainer.valid ? fnameContainer.totalLen : 0;
+        const QByteArray attrContent = asn1ContentOf(entryData, attrOffset, 0xA1);
         if (!attrContent.isEmpty()) {
             // [0] file size
             const QByteArray sizeBytes = asn1ContentOf(attrContent, 0, 0x80);
@@ -566,6 +638,7 @@ void Iec61850FileTransferClient::handleFileOpenResponse(const QByteArray &data)
     m_timeoutTimer.stop();
 
     // frsmid [0]
+    const Asn1Tlv frsmTlv = asn1Read(data, 0);
     const QByteArray frsmBytes = asn1ContentOf(data, 0, 0x80);
     if (!frsmBytes.isEmpty() && frsmBytes.size() >= 4) {
         m_frsmId = (static_cast<quint8>(frsmBytes[0]) << 24)
@@ -575,14 +648,16 @@ void Iec61850FileTransferClient::handleFileOpenResponse(const QByteArray &data)
     }
 
     // file attributes [1]
-    const QByteArray attrContent = asn1ContentOf(data, frsmBytes.isEmpty() ? 0 : 1 + frsmBytes.size() + 2, 0xA1);
+    const QByteArray attrContent = asn1ContentOf(
+        data, frsmTlv.valid ? frsmTlv.totalLen : 0, 0xA1);
     if (!attrContent.isEmpty()) {
         const QByteArray sizeBytes = asn1ContentOf(attrContent, 0, 0x80);
         if (!sizeBytes.isEmpty() && sizeBytes.size() >= 4) {
             m_expectedFileSize = (static_cast<quint8>(sizeBytes[0]) << 24)
                               | (static_cast<quint8>(sizeBytes[1]) << 16)
                               | (static_cast<quint8>(sizeBytes[2]) << 8)
-                              | static_cast<quint8>(sizeBytes[3]);
+                               | static_cast<quint8>(sizeBytes[3]);
+            m_expectedFileSizeKnown = true;
         }
     }
 
@@ -593,8 +668,10 @@ void Iec61850FileTransferClient::handleFileOpenResponse(const QByteArray &data)
     // 立即发送第一次 FileRead
     m_nextInvokeId = (m_nextInvokeId % 255) + 1;
     const QByteArray req = buildFileReadRequest(m_nextInvokeId, m_frsmId);
+    m_pendingInvokeId = m_nextInvokeId;
+    m_pendingService = 73;
     m_timeoutTimer.start(m_timeoutMs);
-    sendRaw(tpktWrap(req));
+    sendRaw(tpktWrap(buildMmsDataTransfer(req)));
 }
 
 void Iec61850FileTransferClient::handleFileReadResponse(const QByteArray &data)
@@ -602,16 +679,19 @@ void Iec61850FileTransferClient::handleFileReadResponse(const QByteArray &data)
     m_timeoutTimer.stop();
 
     // [0] file data (octet string)
+    const Asn1Tlv fileDataTlv = asn1Read(data, 0);
     const QByteArray dataContent = asn1ContentOf(data, 0, 0x80);
     if (!dataContent.isEmpty()) {
-        writeSegmentToFile(dataContent);
+        if (!writeSegmentToFile(dataContent))
+            return;
         m_bytesReceived += dataContent.size();
-        emit transferProgress(m_bytesReceived, m_expectedFileSize);
+        emit transferProgress(m_bytesReceived,
+                              m_expectedFileSizeKnown ? m_expectedFileSize : 0);
     }
 
     // [1] moreFollows
     bool moreFollows = true; // 默认为 true
-    const int nextOffset = dataContent.isEmpty() ? 0 : 1 + dataContent.size() + 2;
+    const int nextOffset = fileDataTlv.valid ? fileDataTlv.totalLen : 0;
     if (nextOffset < data.size()) {
         const QByteArray moreBytes = asn1ContentOf(data, nextOffset, 0x81);
         if (!moreBytes.isEmpty()) {
@@ -624,14 +704,18 @@ void Iec61850FileTransferClient::handleFileReadResponse(const QByteArray &data)
         // 继续读取
         m_nextInvokeId = (m_nextInvokeId % 255) + 1;
         const QByteArray req = buildFileReadRequest(m_nextInvokeId, m_frsmId);
+        m_pendingInvokeId = m_nextInvokeId;
+        m_pendingService = 73;
         m_timeoutTimer.start(m_timeoutMs);
-        sendRaw(tpktWrap(req));
+        sendRaw(tpktWrap(buildMmsDataTransfer(req)));
     } else {
         // 读取完成，发送 FileClose
         m_nextInvokeId = (m_nextInvokeId % 255) + 1;
         const QByteArray req = buildFileCloseRequest(m_nextInvokeId, m_frsmId);
+        m_pendingInvokeId = m_nextInvokeId;
+        m_pendingService = 74;
         m_timeoutTimer.start(m_timeoutMs);
-        sendRaw(tpktWrap(req));
+        sendRaw(tpktWrap(buildMmsDataTransfer(req)));
         emit protocolLog(QStringLiteral("TX"),
             QStringLiteral("FileClose (frsmid=%1)").arg(m_frsmId));
     }
@@ -652,7 +736,8 @@ void Iec61850FileTransferClient::handleConfirmedError(const QByteArray &data)
     m_timeoutTimer.stop();
 
     // 解析 invokeID 和错误信息
-    const QByteArray invokeBytes = asn1ContentOf(data, 0, 0x02);
+    const QByteArray inner = asn1ContentOf(data, 0, TAG_CONFIRMED_ERR);
+    const QByteArray invokeBytes = asn1ContentOf(inner, 0, TAG_INVOKE_ID);
     quint8 invokeId = 0;
     if (!invokeBytes.isEmpty())
         invokeId = static_cast<quint8>(invokeBytes[0]);
@@ -683,6 +768,7 @@ void Iec61850FileTransferClient::onSocketDisconnected()
 {
     m_timeoutTimer.stop();
     m_phase = ConnPhase::Idle;
+    m_listingActive = false;
     emit protocolLog(QStringLiteral("INFO"), QStringLiteral("连接已断开"));
     emit disconnected();
 }
@@ -691,7 +777,9 @@ void Iec61850FileTransferClient::onSocketReadyRead()
 {
     const QByteArray newData = m_socket->readAll();
     m_recvBuffer.append(newData);
-    emit rawFrame(false, newData);
+    constexpr int MAX_RAW_LOG_BYTES = 1024;
+    emit rawFrame(false, QByteArray(newData.constData(),
+                                   qMin(newData.size(), MAX_RAW_LOG_BYTES)));
 
     // 完整 TPKT 帧解析循环
     while (m_recvBuffer.size() >= 4) {
@@ -758,7 +846,9 @@ void Iec61850FileTransferClient::processSessionData(const QByteArray &data)
                                     for (int k = seqTlv.contentPos;
                                          k < seqTlv.contentPos + seqTlv.contentLen - 1; k++) {
                                         const quint8 b = static_cast<quint8>(data[k]);
-                                        if (b >= TAG_INITIATE_RESP && b <= TAG_CONFIRMED_ERR) {
+                                        if (b == TAG_INITIATE_RESP
+                                            || b == TAG_CONFIRMED_RESP
+                                            || b == TAG_CONFIRMED_ERR) {
                                             handleMmsPdu(data.mid(k));
                                             return;
                                         }
@@ -779,7 +869,9 @@ void Iec61850FileTransferClient::processSessionData(const QByteArray &data)
     if (m_phase == ConnPhase::Ready) {
         for (int i = 0; i < data.size(); i++) {
             const quint8 b = static_cast<quint8>(data[i]);
-            if (b >= TAG_INITIATE_RESP && b <= TAG_CONFIRMED_ERR) {
+            if (b == TAG_INITIATE_RESP
+                || b == TAG_CONFIRMED_RESP
+                || b == TAG_CONFIRMED_ERR) {
                 const Asn1Tlv tlv = asn1Read(data, i);
                 if (tlv.valid) {
                     handleMmsPdu(data.mid(i, tlv.totalLen));
@@ -800,6 +892,7 @@ void Iec61850FileTransferClient::onSocketError(QAbstractSocket::SocketError)
 
 void Iec61850FileTransferClient::onTimeout()
 {
+    m_listingActive = false;
     emit protocolLog(QStringLiteral("ERROR"), QStringLiteral("操作超时"));
     emit errorOccurred(QStringLiteral("操作超时"));
     finishDownload(false, QStringLiteral("操作超时"));
@@ -809,36 +902,55 @@ void Iec61850FileTransferClient::onTimeout()
 // 工具方法
 // ====================================================================
 
-void Iec61850FileTransferClient::writeSegmentToFile(const QByteArray &data)
+bool Iec61850FileTransferClient::writeSegmentToFile(const QByteArray &data)
 {
     if (!m_localFile) {
-        m_localFile = new QFile(m_localFilePath, this);
+        m_localFile = std::make_unique<QSaveFile>(m_localFilePath);
         if (!m_localFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             emit errorOccurred(QStringLiteral("无法创建本地文件：%1").arg(m_localFilePath));
             finishDownload(false, QStringLiteral("本地文件创建失败"));
-            return;
+            return false;
         }
     }
-    m_localFile->write(data);
+    if (m_localFile->write(data) != data.size()) {
+        emit errorOccurred(QStringLiteral("写入本地文件失败：%1").arg(m_localFilePath));
+        finishDownload(false, QStringLiteral("本地文件写入失败"));
+        return false;
+    }
+    return true;
 }
 
 void Iec61850FileTransferClient::finishDownload(bool success, const QString &message)
 {
     m_timeoutTimer.stop();
 
+    bool completed = success;
+    QString completedMessage = message;
+    if (completed && m_expectedFileSizeKnown
+        && m_expectedFileSize != m_bytesReceived) {
+        completed = false;
+        completedMessage = QStringLiteral("文件大小校验失败：期望 %1，收到 %2")
+            .arg(m_expectedFileSize).arg(m_bytesReceived);
+    }
     if (m_localFile) {
-        m_localFile->close();
-        delete m_localFile;
-        m_localFile = nullptr;
+        if (completed) {
+            completed = m_localFile->commit();
+            if (!completed)
+                completedMessage = QStringLiteral("本地文件提交失败");
+        } else {
+            m_localFile->cancelWriting();
+        }
+        m_localFile.reset();
     }
 
-    if (success) {
+    if (completed) {
         emit protocolLog(QStringLiteral("INFO"),
             QStringLiteral("传输完成：%1 (%2 字节)")
                 .arg(m_localFilePath).arg(m_bytesReceived));
     }
 
-    emit transferFinished(success, message);
+    m_transferActive = false;
+    emit transferFinished(completed, completedMessage);
 }
 
 void Iec61850FileTransferClient::sendRaw(const QByteArray &data)

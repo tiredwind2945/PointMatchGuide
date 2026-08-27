@@ -17,7 +17,8 @@ ButtonFlags buttonFlagsForState(State state)
     case State::Connecting:
         return {false, true, false, false, false, true};
     case State::Connected:
-        return {false, true, true, true, true, false};
+        // V1 尚未交付上传，避免向用户暴露无效入口。
+        return {false, true, true, true, false, false};
     case State::Listing:
         return {false, true, false, false, false, true};
     case State::Downloading:

@@ -894,12 +894,33 @@ target_link_libraries(pmg_filetransfercore_test PRIVATE Qt5::Core)
 set_target_properties(pmg_filetransfercore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME filetransfercore COMMAND pmg_filetransfercore_test)
 
+# 文件传输生命周期回归：连接中关闭时必须安全停止协议线程并释放客户端。
+add_executable(pmg_filetransferlifecycle_test
+    test/filetransferlifecycletest.cpp
+    core/filetransfer/remotefileinfo.cpp
+    core/filetransfer/filetransferstatemachine.cpp
+    filetransfer/ifiletransferclient.cpp
+    filetransfer/filetransferfactory.cpp
+    filetransfer/iec104filetransferclient.cpp
+    filetransfer/iec61850filetransferclient.cpp
+    ui/controllers/filetransfercontroller.cpp
+)
+target_include_directories(pmg_filetransferlifecycle_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/filetransfer
+)
+target_link_libraries(pmg_filetransferlifecycle_test PRIVATE Qt5::Core Qt5::Network)
+set_target_properties(pmg_filetransferlifecycle_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME filetransferlifecycle COMMAND pmg_filetransferlifecycle_test)
+
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
-    modeslideshow columnfilter filterheader filetransfercore
+    modeslideshow columnfilter filterheader filetransfercore filetransferlifecycle
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")

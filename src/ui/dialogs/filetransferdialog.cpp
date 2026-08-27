@@ -8,6 +8,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QStandardPaths>
+#include <QTextDocument>
 #include <QTime>
 #include <QUrl>
 
@@ -29,9 +30,19 @@ FileTransferDialog::FileTransferDialog(QWidget *parent)
             + QStringLiteral("/文件传输")));
 
     setupConnections();
+
+    // 防止长期抓取协议报文导致富文本控件无界占用内存。
+    ui->txb_proto_log->document()->setMaximumBlockCount(2000);
+    ui->txb_error_log->document()->setMaximumBlockCount(1000);
+    ui->txb_raw_log->document()->setMaximumBlockCount(1000);
 }
 
-FileTransferDialog::~FileTransferDialog() = default;
+FileTransferDialog::~FileTransferDialog()
+{
+    // ui 成员析构前先阻止工作线程回调，避免关闭窗口时访问已释放控件。
+    disconnect(m_controller, nullptr, this, nullptr);
+    m_controller->shutdown();
+}
 
 // ====================================================================
 // 信号槽连接
@@ -108,7 +119,12 @@ void FileTransferDialog::setupConnections()
         const QString path = current->data(0, Qt::UserRole).toString();
         const QString name = current->text(0);
         const qint64 size = current->data(2, Qt::UserRole).toLongLong();
-        showFileSelectionInfo(name, path, isDir, size, QDateTime());
+        m_selectedRemotePath = path;
+        m_selectedFileName = name;
+        m_selectedIsDir = isDir;
+        m_selectedSize = size;
+        const QDateTime modifyTime = current->data(3, Qt::UserRole).toDateTime();
+        showFileSelectionInfo(name, path, isDir, size, modifyTime);
     });
 }
 
@@ -258,6 +274,14 @@ void FileTransferDialog::onDownloadClicked()
     const QString localPath = ui->le_localpath->text()
         + QDir::separator() + m_selectedFileName;
 
+    if (QFileInfo::exists(localPath)) {
+        const auto answer = QMessageBox::question(
+            this, QStringLiteral("确认覆盖"),
+            QStringLiteral("文件已存在，是否覆盖？\n%1").arg(localPath));
+        if (answer != QMessageBox::Yes)
+            return;
+    }
+
     m_controller->downloadFile(m_selectedRemotePath, localPath);
 }
 
@@ -315,7 +339,11 @@ void FileTransferDialog::onProtocolLog(const QString &direction, const QString &
 
 void FileTransferDialog::onRawFrame(bool isTx, const QByteArray &data)
 {
-    appendRawLog(isTx, data);
+    constexpr int MAX_VISIBLE_FRAME_BYTES = 1024;
+    appendRawLog(isTx, data.left(MAX_VISIBLE_FRAME_BYTES));
+    if (data.size() > MAX_VISIBLE_FRAME_BYTES)
+        ui->txb_raw_log->append(QStringLiteral("……本帧其余 %1 字节已省略")
+            .arg(data.size() - MAX_VISIBLE_FRAME_BYTES));
 }
 
 void FileTransferDialog::onRecordAdded(const TransferRecord &record)
@@ -362,6 +390,10 @@ void FileTransferDialog::updateFileTree(const QString &path,
                                          const QList<RemoteFileInfo> &files)
 {
     ui->tree_remote->clear();
+    m_selectedRemotePath.clear();
+    m_selectedFileName.clear();
+    m_selectedIsDir = false;
+    m_selectedSize = 0;
     m_rootItem = new QTreeWidgetItem(ui->tree_remote);
     m_rootItem->setText(0, path);
     m_rootItem->setData(0, Qt::UserRole, path);
@@ -387,6 +419,7 @@ void FileTransferDialog::updateFileTree(const QString &path,
             : QStringLiteral("—"));
         item->setData(0, Qt::UserRole, f.fullPath);
         item->setData(0, Qt::UserRole + 1, true);
+        item->setData(3, Qt::UserRole, f.modifyTime);
     }
 
     for (const auto &f : fileItems) {
@@ -399,6 +432,8 @@ void FileTransferDialog::updateFileTree(const QString &path,
             : QStringLiteral("—"));
         item->setData(0, Qt::UserRole, f.fullPath);
         item->setData(0, Qt::UserRole + 1, false);
+        item->setData(2, Qt::UserRole, f.size);
+        item->setData(3, Qt::UserRole, f.modifyTime);
     }
 }
 
@@ -435,6 +470,9 @@ void FileTransferDialog::appendRawLog(bool isTx, const QByteArray &data)
 
 void FileTransferDialog::addTransferRecord(const TransferRecord &record)
 {
+    constexpr int MAX_VISIBLE_RECORDS = 500;
+    while (ui->tbw_records->rowCount() >= MAX_VISIBLE_RECORDS)
+        ui->tbw_records->removeRow(0);
     const int row = ui->tbw_records->rowCount();
     ui->tbw_records->insertRow(row);
     ui->tbw_records->setItem(row, 0,

@@ -68,6 +68,9 @@ Iec104FileTransferClient::Iec104FileTransferClient(QObject *parent)
     connect(m_socket, &QAbstractSocket::errorOccurred,
             this, &Iec104FileTransferClient::onSocketError);
 
+    // 值成员默认不属于 QObject 对象树；设为子对象后可随客户端迁移线程。
+    m_ackTimer.setParent(this);
+    m_testTimer.setParent(this);
     m_ackTimer.setSingleShot(true);
     connect(&m_ackTimer, &QTimer::timeout,
             this, &Iec104FileTransferClient::onAckTimeout);
@@ -79,7 +82,8 @@ Iec104FileTransferClient::Iec104FileTransferClient(QObject *parent)
 
 Iec104FileTransferClient::~Iec104FileTransferClient()
 {
-    cancelTransfer();
+    if (m_transferActive)
+        cancelTransfer();
 }
 
 // ====================================================================
@@ -92,6 +96,7 @@ void Iec104FileTransferClient::connectToHost(const ConnectionParam &param)
     m_sendSeq = 0;
     m_recvSeq = 0;
     m_recvBuffer.clear();
+    m_ackTimeoutMs = qMax(1, param.timeoutMs);
 
     emit protocolLog(QStringLiteral("INFO"),
         QStringLiteral("连接到 %1:%2 (IEC 104)")
@@ -107,7 +112,8 @@ void Iec104FileTransferClient::disconnectFromHost()
     if (m_socket->state() != QAbstractSocket::UnconnectedState)
         m_socket->disconnectFromHost();
     emit protocolLog(QStringLiteral("INFO"), QStringLiteral("断开连接"));
-    emit disconnected();
+    if (m_socket->state() == QAbstractSocket::UnconnectedState)
+        emit disconnected();
 }
 
 // ====================================================================
@@ -117,6 +123,9 @@ void Iec104FileTransferClient::disconnectFromHost()
 void Iec104FileTransferClient::listFiles(const QString &remotePath)
 {
     m_pendingListPath = remotePath;
+    m_pendingDirectoryEntries.clear();
+    m_fileNumbersByPath.clear();
+    m_listingActive = true;
     sendDirectoryRequest(remotePath);
 }
 
@@ -126,10 +135,21 @@ void Iec104FileTransferClient::downloadFile(const QString &remotePath, const QSt
     m_bytesReceived = 0;
     m_fileSize = 0;
 
-    // 从 remotePath 解析 NOF（简化：文件名的 hash 作为 NOF）
-    // 实际实现应由目录列表返回的 NOF 决定
-    const QFileInfo fi(remotePath);
-    const quint16 nof = static_cast<quint16>(qHash(fi.fileName()) & 0xFFFF);
+    const auto nofIt = m_fileNumbersByPath.constFind(remotePath);
+    if (nofIt == m_fileNumbersByPath.cend()) {
+        emit errorOccurred(QStringLiteral("目录中没有文件标识：%1").arg(remotePath));
+        emit transferFinished(false, QStringLiteral("缺少 IEC 104 文件标识"));
+        return;
+    }
+    const quint16 nof = nofIt.value();
+    m_localFile = std::make_unique<QSaveFile>(m_localFilePath);
+    if (!m_localFile->open(QIODevice::WriteOnly)) {
+        m_localFile.reset();
+        emit errorOccurred(QStringLiteral("无法创建本地文件：%1").arg(m_localFilePath));
+        emit transferFinished(false, QStringLiteral("本地文件创建失败"));
+        return;
+    }
+    m_transferActive = true;
 
     emit protocolLog(QStringLiteral("TX"),
         QStringLiteral("下载文件：%1 -> NOF=%2").arg(remotePath).arg(nof));
@@ -139,12 +159,19 @@ void Iec104FileTransferClient::downloadFile(const QString &remotePath, const QSt
 
 void Iec104FileTransferClient::cancelTransfer()
 {
+    if (m_listingActive) {
+        m_listingActive = false;
+        m_ackTimer.stop();
+        emit protocolLog(QStringLiteral("INFO"), QStringLiteral("用户取消目录读取"));
+        return;
+    }
+    if (!m_transferActive)
+        return;
     m_ackTimer.stop();
     m_testTimer.stop();
     if (m_localFile) {
-        m_localFile->close();
-        delete m_localFile;
-        m_localFile = nullptr;
+        m_localFile->cancelWriting();
+        m_localFile.reset();
     }
     finishDownload(false, QStringLiteral("用户取消传输"));
 }
@@ -159,11 +186,9 @@ QByteArray Iec104FileTransferClient::buildIFrame(const QByteArray &asdu)
     const int frameLen = 1 + 1 + apciLen + asdu.size(); // start + L + ctrl + asdu
 
     QByteArray frame;
-    frame.reserve(frameLen + 2);
+    frame.reserve(frameLen);
     frame.append(APCI_START);
     frame.append(static_cast<char>(apciLen + asdu.size())); // L = 控制字段 + ASDU
-    frame.append(APCI_START);
-
     // I 格式控制字段：发送序号低8位, 发送序号高8位, 接收序号低8位, 接收序号高8位
     frame.append(static_cast<char>((m_sendSeq << 1) & 0xFF));
     frame.append(static_cast<char>((m_sendSeq >> 7) & 0xFF));
@@ -178,29 +203,26 @@ QByteArray Iec104FileTransferClient::buildIFrame(const QByteArray &asdu)
 
 QByteArray Iec104FileTransferClient::buildUFrame(quint8 uType)
 {
-    QByteArray frame(8, '\0');
+    QByteArray frame(6, '\0');
     frame[0] = APCI_START;
     frame[1] = 4; // L = 4
-    frame[2] = APCI_START;
     // U 格式控制字段：type 在 D1-D4 位
-    frame[3] = uType;
+    frame[2] = uType;
+    frame[3] = 0;
     frame[4] = 0;
     frame[5] = 0;
-    frame[6] = 0;
-    frame[7] = 0;
     return frame;
 }
 
 QByteArray Iec104FileTransferClient::buildSFrame()
 {
-    QByteArray frame(7, '\0');
+    QByteArray frame(6, '\0');
     frame[0] = APCI_START;
     frame[1] = 4;
-    frame[2] = APCI_START;
-    frame[3] = 1; // S 格式标志位 D1=1
-    frame[4] = 0;
-    frame[5] = static_cast<char>((m_recvSeq << 1) & 0xFF);
-    frame[6] = static_cast<char>((m_recvSeq >> 7) & 0xFF);
+    frame[2] = 1; // S 格式标志位 D0=1
+    frame[3] = 0;
+    frame[4] = static_cast<char>((m_recvSeq << 1) & 0xFF);
+    frame[5] = static_cast<char>((m_recvSeq >> 7) & 0xFF);
     return frame;
 }
 
@@ -220,30 +242,30 @@ bool Iec104FileTransferClient::parseApci(const QByteArray &data, ApciFrame &fram
 {
     if (data.size() < 6)
         return false;
-    if (data[0] != APCI_START || data[2] != APCI_START)
+    if (static_cast<quint8>(data[0]) != APCI_START)
         return false;
 
     const quint8 L = static_cast<quint8>(data[1]);
     if (L < 4 || L > 253)
         return false;
 
-    const quint8 b3 = static_cast<quint8>(data[3]);
-    if ((b3 & 0x01) == 0) {
+    const quint8 control0 = static_cast<quint8>(data[2]);
+    if ((control0 & 0x01) == 0) {
         // I 格式：最低位为 0
         frame.format = ApciFormat::IFormat;
-        frame.sendSeq = (static_cast<quint8>(data[3]) >> 1)
-                      | (static_cast<quint8>(data[4]) << 7);
-        frame.recvSeq = (static_cast<quint8>(data[5]) >> 1)
-                       | (static_cast<quint8>(data[6]) << 7);
-    } else if ((b3 & 0x03) == 1) {
+        frame.sendSeq = (static_cast<quint8>(data[2]) >> 1)
+                      | (static_cast<quint8>(data[3]) << 7);
+        frame.recvSeq = (static_cast<quint8>(data[4]) >> 1)
+                       | (static_cast<quint8>(data[5]) << 7);
+    } else if ((control0 & 0x03) == 1) {
         // S 格式：D1=1, D0=1
         frame.format = ApciFormat::SFormat;
-        frame.recvSeq = (static_cast<quint8>(data[5]) >> 1)
-                       | (static_cast<quint8>(data[6]) << 7);
+        frame.recvSeq = (static_cast<quint8>(data[4]) >> 1)
+                       | (static_cast<quint8>(data[5]) << 7);
     } else {
         // U 格式：D1-D4 中恰好一个为 1
         frame.format = ApciFormat::UFormat;
-        frame.uType = b3 & 0xFC;
+        frame.uType = control0;
     }
     return true;
 }
@@ -263,6 +285,7 @@ void Iec104FileTransferClient::onSocketDisconnected()
 {
     m_ackTimer.stop();
     m_testTimer.stop();
+    m_listingActive = false;
     emit protocolLog(QStringLiteral("INFO"), QStringLiteral("连接已断开"));
     emit disconnected();
 }
@@ -271,11 +294,13 @@ void Iec104FileTransferClient::onSocketReadyRead()
 {
     const QByteArray newData = m_socket->readAll();
     m_recvBuffer.append(newData);
-    emit rawFrame(false, newData);
+    constexpr int MAX_RAW_LOG_BYTES = 1024;
+    emit rawFrame(false, QByteArray(newData.constData(),
+                                   qMin(newData.size(), MAX_RAW_LOG_BYTES)));
 
     // 帧解析循环
     while (m_recvBuffer.size() >= 6) {
-        if (static_cast<quint8>(m_recvBuffer[0]) != APCI_START || static_cast<quint8>(m_recvBuffer[2]) != APCI_START) {
+        if (static_cast<quint8>(m_recvBuffer[0]) != APCI_START) {
             m_recvBuffer.remove(0, 1);
             continue;
         }
@@ -294,7 +319,7 @@ void Iec104FileTransferClient::onSocketReadyRead()
         switch (frame.format) {
         case ApciFormat::IFormat: {
             // 确认接收序号
-            m_recvSeq = frame.sendSeq;
+            m_recvSeq = (frame.sendSeq + 1) % 32768;
             const int asduStart = 6;
             if (frameData.size() > asduStart) {
                 const QByteArray asdu = frameData.mid(asduStart);
@@ -308,6 +333,7 @@ void Iec104FileTransferClient::onSocketReadyRead()
         }
         case ApciFormat::UFormat: {
             if (frame.uType == U_STARTDT_CON) {
+                m_ackTimer.stop();
                 emit protocolLog(QStringLiteral("INFO"), QStringLiteral("STARTDT_CON 接收，连接就绪"));
                 emit connected();
                 m_testTimer.start();
@@ -332,6 +358,7 @@ void Iec104FileTransferClient::onSocketError(QAbstractSocket::SocketError)
 
 void Iec104FileTransferClient::onAckTimeout()
 {
+    m_listingActive = false;
     emit protocolLog(QStringLiteral("ERROR"), QStringLiteral("应答超时"));
     emit errorOccurred(QStringLiteral("应答超时"));
     finishDownload(false, QStringLiteral("应答超时"));
@@ -360,11 +387,27 @@ void Iec104FileTransferClient::processAsdu(const QByteArray &asdu)
 
     switch (ti) {
     case TI_F_DR_TA_1: { // 文件目录
-        if (cot == COT_FILE_TRANSFER && asdu.size() > ioStart) {
+        if (m_listingActive && cot == COT_FILE_TRANSFER && asdu.size() > ioStart) {
             RemoteFileInfo entry = parseFileDirectoryEntry(asdu.mid(6), ioaSize);
-            QList<RemoteFileInfo> list;
-            list.append(entry);
-            emit fileListReceived(m_pendingListPath, list);
+            if (!entry.protocolId.isEmpty()) {
+                const quint16 nof = static_cast<quint8>(entry.protocolId[0])
+                    | (static_cast<quint8>(entry.protocolId[1]) << 8);
+                entry.fullPath = m_pendingListPath.endsWith(QLatin1Char('/'))
+                    ? m_pendingListPath + entry.name
+                    : m_pendingListPath + QLatin1Char('/') + entry.name;
+                m_fileNumbersByPath.insert(entry.fullPath, nof);
+                m_pendingDirectoryEntries.append(entry);
+            }
+
+            // SOF.LFD 表示本次目录调用的最后一个目录项。
+            const int sofOffset = ioaSize + 2 + 3;
+            const bool isLast = asdu.mid(6).size() > sofOffset
+                && (static_cast<quint8>(asdu.mid(6)[sofOffset]) & SOF_LFD) != 0;
+            if (isLast) {
+                m_listingActive = false;
+                m_ackTimer.stop();
+                emit fileListReceived(m_pendingListPath, m_pendingDirectoryEntries);
+            }
         }
         break;
     }
@@ -439,6 +482,8 @@ RemoteFileInfo Iec104FileTransferClient::parseFileDirectoryEntry(const QByteArra
     info.size = lof;
     info.modifyTime = time;
     info.name = QStringLiteral("NOF_%1").arg(nof);
+    info.protocolId.append(static_cast<char>(nof & 0xFF));
+    info.protocolId.append(static_cast<char>((nof >> 8) & 0xFF));
 
     const bool isLastFile = (sof & SOF_LFD) != 0;
 
@@ -473,6 +518,7 @@ QDateTime Iec104FileTransferClient::parseCp56Time(const QByteArray &data, int of
 
 void Iec104FileTransferClient::sendStartDt()
 {
+    m_ackTimer.start(m_ackTimeoutMs);
     sendRaw(buildUFrame(U_STARTDT_ACT));
     emit protocolLog(QStringLiteral("TX"), QStringLiteral("STARTDT_ACT"));
 }
@@ -611,9 +657,9 @@ void Iec104FileTransferClient::handleFileSegment(const QByteArray &ioData, int i
     Q_UNUSED(nof);
 
     const QByteArray segData = ioData.mid(pos, los);
+    if (!writeSegmentToFile(segData))
+        return;
     m_bytesReceived += segData.size();
-
-    writeSegmentToFile(segData);
 
     emit transferProgress(m_bytesReceived, m_fileSize);
 
@@ -663,17 +709,22 @@ void Iec104FileTransferClient::handleLastSegment(const QByteArray &ioData, int i
 // 文件 I/O
 // ====================================================================
 
-void Iec104FileTransferClient::writeSegmentToFile(const QByteArray &data)
+bool Iec104FileTransferClient::writeSegmentToFile(const QByteArray &data)
 {
     if (!m_localFile) {
-        m_localFile = new QFile(m_localFilePath, this);
+        m_localFile = std::make_unique<QSaveFile>(m_localFilePath);
         if (!m_localFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             emit errorOccurred(QStringLiteral("无法创建本地文件：%1").arg(m_localFilePath));
             finishDownload(false, QStringLiteral("本地文件创建失败"));
-            return;
+            return false;
         }
     }
-    m_localFile->write(data);
+    if (m_localFile->write(data) != data.size()) {
+        emit errorOccurred(QStringLiteral("写入本地文件失败：%1").arg(m_localFilePath));
+        finishDownload(false, QStringLiteral("本地文件写入失败"));
+        return false;
+    }
+    return true;
 }
 
 void Iec104FileTransferClient::finishDownload(bool success, const QString &message)
@@ -681,19 +732,32 @@ void Iec104FileTransferClient::finishDownload(bool success, const QString &messa
     m_ackTimer.stop();
     m_testTimer.stop();
 
+    bool completed = success;
+    QString completedMessage = message;
+    if (completed && m_fileSize != m_bytesReceived) {
+        completed = false;
+        completedMessage = QStringLiteral("文件大小校验失败：期望 %1，收到 %2")
+            .arg(m_fileSize).arg(m_bytesReceived);
+    }
     if (m_localFile) {
-        m_localFile->close();
-        delete m_localFile;
-        m_localFile = nullptr;
+        if (completed) {
+            completed = m_localFile->commit();
+            if (!completed)
+                completedMessage = QStringLiteral("本地文件提交失败");
+        } else {
+            m_localFile->cancelWriting();
+        }
+        m_localFile.reset();
     }
 
-    if (success) {
+    if (completed) {
         emit protocolLog(QStringLiteral("INFO"),
             QStringLiteral("传输完成：%1 (%2 字节)")
                 .arg(m_localFilePath).arg(m_bytesReceived));
     }
 
-    emit transferFinished(success, message);
+    m_transferActive = false;
+    emit transferFinished(completed, completedMessage);
 }
 
 } // namespace FileTransfer

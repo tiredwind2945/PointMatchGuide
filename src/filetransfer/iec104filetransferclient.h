@@ -3,11 +3,12 @@
 #include "ifiletransferclient.h"
 
 #include <QByteArray>
-#include <QFile>
+#include <QSaveFile>
 #include <QHash>
 #include <QObject>
 #include <QTcpSocket>
 #include <QTimer>
+#include <memory>
 
 namespace FileTransfer {
 
@@ -97,7 +98,7 @@ private:
     void handleLastSegment(const QByteArray &ioData, int ioaSize);
 
     /// 写文件段数据到本地
-    void writeSegmentToFile(const QByteArray &data);
+    bool writeSegmentToFile(const QByteArray &data);
 
     /// 完成文件传输
     void finishDownload(bool success, const QString &message);
@@ -116,10 +117,14 @@ private:
     quint64 m_fileSize = 0;        // 文件总大小
     quint64 m_bytesReceived = 0;   // 已接收字节数
     QString m_localFilePath;       // 本地保存路径
-    QFile *m_localFile = nullptr;  // 本地文件句柄
+    std::unique_ptr<QSaveFile> m_localFile; // 成功后原子提交
 
     // 请求路径追踪
     QString m_pendingListPath;
+    QList<RemoteFileInfo> m_pendingDirectoryEntries;
+    QHash<QString, quint16> m_fileNumbersByPath;
+    bool m_transferActive = false;
+    bool m_listingActive = false;
 
     // 定时器
     QTimer m_ackTimer;             // t1: 应答超时
