@@ -21,6 +21,7 @@ enum class State {
     Listing,
     Downloading,
     Uploading,
+    Cancelling,
     Error
 };
 

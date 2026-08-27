@@ -31,11 +31,15 @@ static constexpr quint8 SCQ_REQUEST_FILE = 2;
 
 /// AFQ 限定符
 static constexpr quint8 AFQ_POS_ACK_FILE = 1;
+static constexpr quint8 AFQ_NEG_ACK_FILE = 2;
 static constexpr quint8 AFQ_POS_ACK_SECTION = 3;
+static constexpr quint8 AFQ_NEG_ACK_SECTION = 4;
 
 /// LSQ 限定符
 static constexpr quint8 LSQ_FILE_LAST_WITHOUT_DEACT = 1;
 static constexpr quint8 LSQ_FILE_LAST_WITH_DEACT = 2;
+static constexpr quint8 LSQ_SECTION_LAST_WITHOUT_DEACT = 3;
+static constexpr quint8 LSQ_SECTION_LAST_WITH_DEACT = 4;
 
 /// SOF 位域
 static constexpr quint8 SOF_FOR = 0x40;   /// 子目录标志
@@ -71,6 +75,8 @@ Iec104FileTransferClient::Iec104FileTransferClient(QObject *parent)
     // 值成员默认不属于 QObject 对象树；设为子对象后可随客户端迁移线程。
     m_ackTimer.setParent(this);
     m_testTimer.setParent(this);
+    m_testAckTimer.setParent(this);
+    m_sAckTimer.setParent(this);
     m_ackTimer.setSingleShot(true);
     connect(&m_ackTimer, &QTimer::timeout,
             this, &Iec104FileTransferClient::onAckTimeout);
@@ -78,6 +84,12 @@ Iec104FileTransferClient::Iec104FileTransferClient(QObject *parent)
     m_testTimer.setInterval(m_testIntervalMs);
     connect(&m_testTimer, &QTimer::timeout,
             this, &Iec104FileTransferClient::onTestTimeout);
+    m_testAckTimer.setSingleShot(true);
+    connect(&m_testAckTimer, &QTimer::timeout,
+            this, &Iec104FileTransferClient::onTestAckTimeout);
+    m_sAckTimer.setSingleShot(true);
+    connect(&m_sAckTimer, &QTimer::timeout,
+            this, &Iec104FileTransferClient::onSackTimeout);
 }
 
 Iec104FileTransferClient::~Iec104FileTransferClient()
@@ -95,6 +107,7 @@ void Iec104FileTransferClient::connectToHost(const ConnectionParam &param)
     m_param = param;
     m_sendSeq = 0;
     m_recvSeq = 0;
+    m_unconfirmedReceiveCount = 0;
     m_recvBuffer.clear();
     m_ackTimeoutMs = qMax(1, param.timeoutMs);
 
@@ -109,6 +122,8 @@ void Iec104FileTransferClient::disconnectFromHost()
 {
     m_ackTimer.stop();
     m_testTimer.stop();
+    m_testAckTimer.stop();
+    m_sAckTimer.stop();
     if (m_socket->state() != QAbstractSocket::UnconnectedState)
         m_socket->disconnectFromHost();
     emit protocolLog(QStringLiteral("INFO"), QStringLiteral("断开连接"));
@@ -126,6 +141,7 @@ void Iec104FileTransferClient::listFiles(const QString &remotePath)
     m_pendingDirectoryEntries.clear();
     m_fileNumbersByPath.clear();
     m_listingActive = true;
+    m_listingCancelRequested = false;
     sendDirectoryRequest(remotePath);
 }
 
@@ -160,15 +176,13 @@ void Iec104FileTransferClient::downloadFile(const QString &remotePath, const QSt
 void Iec104FileTransferClient::cancelTransfer()
 {
     if (m_listingActive) {
-        m_listingActive = false;
-        m_ackTimer.stop();
+        m_listingCancelRequested = true;
         emit protocolLog(QStringLiteral("INFO"), QStringLiteral("用户取消目录读取"));
         return;
     }
     if (!m_transferActive)
         return;
     m_ackTimer.stop();
-    m_testTimer.stop();
     if (m_localFile) {
         m_localFile->cancelWriting();
         m_localFile.reset();
@@ -226,11 +240,22 @@ QByteArray Iec104FileTransferClient::buildSFrame()
     return frame;
 }
 
+void Iec104FileTransferClient::sendReceiveAck()
+{
+    if (m_unconfirmedReceiveCount <= 0)
+        return;
+    sendRaw(buildSFrame());
+    m_unconfirmedReceiveCount = 0;
+    m_sAckTimer.stop();
+}
+
 void Iec104FileTransferClient::sendRaw(const QByteArray &data)
 {
     if (m_socket->state() != QAbstractSocket::ConnectedState)
         return;
     m_socket->write(data);
+    if (m_testTimer.isActive())
+        m_testTimer.start();
     emit rawFrame(true, data);
 }
 
@@ -285,6 +310,8 @@ void Iec104FileTransferClient::onSocketDisconnected()
 {
     m_ackTimer.stop();
     m_testTimer.stop();
+    m_testAckTimer.stop();
+    m_sAckTimer.stop();
     m_listingActive = false;
     emit protocolLog(QStringLiteral("INFO"), QStringLiteral("连接已断开"));
     emit disconnected();
@@ -294,6 +321,8 @@ void Iec104FileTransferClient::onSocketReadyRead()
 {
     const QByteArray newData = m_socket->readAll();
     m_recvBuffer.append(newData);
+    if (m_testTimer.isActive())
+        m_testTimer.start();
     constexpr int MAX_RAW_LOG_BYTES = 1024;
     emit rawFrame(false, QByteArray(newData.constData(),
                                    qMin(newData.size(), MAX_RAW_LOG_BYTES)));
@@ -318,8 +347,18 @@ void Iec104FileTransferClient::onSocketReadyRead()
 
         switch (frame.format) {
         case ApciFormat::IFormat: {
-            // 确认接收序号
-            m_recvSeq = (frame.sendSeq + 1) % 32768;
+            if (frame.sendSeq != m_recvSeq) {
+                emit errorOccurred(QStringLiteral("IEC 104 接收序号异常：期望 %1，收到 %2")
+                    .arg(m_recvSeq).arg(frame.sendSeq));
+                sendReceiveAck();
+                break;
+            }
+            m_recvSeq = (m_recvSeq + 1) % 32768;
+            ++m_unconfirmedReceiveCount;
+            if (m_unconfirmedReceiveCount == 1)
+                m_sAckTimer.start(1000);
+            if (m_unconfirmedReceiveCount >= 8)
+                sendReceiveAck();
             const int asduStart = 6;
             if (frameData.size() > asduStart) {
                 const QByteArray asdu = frameData.mid(asduStart);
@@ -338,7 +377,7 @@ void Iec104FileTransferClient::onSocketReadyRead()
                 emit connected();
                 m_testTimer.start();
             } else if (frame.uType == U_TESTFR_CON) {
-                m_ackTimer.stop();
+                m_testAckTimer.stop();
             } else if (frame.uType == U_TESTFR_ACT) {
                 sendRaw(buildUFrame(U_TESTFR_CON));
             }
@@ -358,6 +397,12 @@ void Iec104FileTransferClient::onSocketError(QAbstractSocket::SocketError)
 
 void Iec104FileTransferClient::onAckTimeout()
 {
+    if (m_listingActive && m_listingCancelRequested) {
+        m_listingActive = false;
+        m_listingCancelRequested = false;
+        emit operationCancelled();
+        return;
+    }
     m_listingActive = false;
     emit protocolLog(QStringLiteral("ERROR"), QStringLiteral("应答超时"));
     emit errorOccurred(QStringLiteral("应答超时"));
@@ -366,7 +411,21 @@ void Iec104FileTransferClient::onAckTimeout()
 
 void Iec104FileTransferClient::onTestTimeout()
 {
+    if (m_testAckTimer.isActive())
+        return;
     sendRaw(buildUFrame(U_TESTFR_ACT));
+    m_testAckTimer.start(m_ackTimeoutMs);
+}
+
+void Iec104FileTransferClient::onTestAckTimeout()
+{
+    emit errorOccurred(QStringLiteral("TESTFR 应答超时"));
+    m_socket->disconnectFromHost();
+}
+
+void Iec104FileTransferClient::onSackTimeout()
+{
+    sendReceiveAck();
 }
 
 // ====================================================================
@@ -406,7 +465,12 @@ void Iec104FileTransferClient::processAsdu(const QByteArray &asdu)
             if (isLast) {
                 m_listingActive = false;
                 m_ackTimer.stop();
-                emit fileListReceived(m_pendingListPath, m_pendingDirectoryEntries);
+                if (m_listingCancelRequested) {
+                    m_listingCancelRequested = false;
+                    emit operationCancelled();
+                } else {
+                    emit fileListReceived(m_pendingListPath, m_pendingDirectoryEntries);
+                }
             }
         }
         break;
@@ -629,6 +693,7 @@ void Iec104FileTransferClient::handleFileReady(const QByteArray &ioData, int ioa
             .arg(nof).arg(lof).arg(positive ? "OK" : "NACK"));
 
     if (positive) {
+        m_sectionChecksum = 0;
         // 文件就绪，发送请求文件
         sendFileSelectOrCall(nof, SCQ_REQUEST_FILE);
     } else {
@@ -654,12 +719,20 @@ void Iec104FileTransferClient::handleFileSegment(const QByteArray &ioData, int i
     const quint8 los = static_cast<quint8>(ioData[pos]);
     pos += 1;
 
-    Q_UNUSED(nof);
-
+    if (ioData.size() < pos + los) {
+        sendFileAck(nof, nos, AFQ_NEG_ACK_SECTION);
+        finishDownload(false, QStringLiteral("IEC 104 文件段长度非法"));
+        return;
+    }
     const QByteArray segData = ioData.mid(pos, los);
     if (!writeSegmentToFile(segData))
         return;
     m_bytesReceived += segData.size();
+    for (const char byte : segData) {
+        m_sectionChecksum = static_cast<quint8>(m_sectionChecksum
+            + static_cast<quint8>(byte));
+    }
+    m_ackTimer.start(m_ackTimeoutMs);
 
     emit transferProgress(m_bytesReceived, m_fileSize);
 
@@ -667,8 +740,6 @@ void Iec104FileTransferClient::handleFileSegment(const QByteArray &ioData, int i
         QStringLiteral("F_SG_NA_1 Segment (NOS=%1, %2 bytes, total %3/%4)")
             .arg(nos).arg(los).arg(m_bytesReceived).arg(m_fileSize));
 
-    // 发送段 ACK
-    sendFileAck(nof, nos, AFQ_POS_ACK_SECTION);
 }
 
 // ====================================================================
@@ -690,15 +761,25 @@ void Iec104FileTransferClient::handleLastSegment(const QByteArray &ioData, int i
     pos += 1;
     const quint8 chs = static_cast<quint8>(ioData[pos]);
 
-    Q_UNUSED(chs);
-
     const bool isFileLast = (lsq == LSQ_FILE_LAST_WITHOUT_DEACT
                           || lsq == LSQ_FILE_LAST_WITH_DEACT);
+    const bool isSectionLast = (lsq == LSQ_SECTION_LAST_WITHOUT_DEACT
+                             || lsq == LSQ_SECTION_LAST_WITH_DEACT);
 
     emit protocolLog(QStringLiteral("RX"),
         QStringLiteral("F_LS_NA_1 LastSegment (NOF=%1, LSQ=%2)").arg(nof).arg(lsq));
 
-    if (isFileLast) {
+    if (chs != m_sectionChecksum) {
+        sendFileAck(nof, nos, isFileLast ? AFQ_NEG_ACK_FILE : AFQ_NEG_ACK_SECTION);
+        finishDownload(false, QStringLiteral("IEC 104 文件节校验失败"));
+        return;
+    }
+
+    if (isSectionLast) {
+        sendFileAck(nof, nos, AFQ_POS_ACK_SECTION);
+        m_sectionChecksum = 0;
+        m_ackTimer.start(m_ackTimeoutMs);
+    } else if (isFileLast) {
         // 发送文件级 ACK
         sendFileAck(nof, nos, AFQ_POS_ACK_FILE);
         finishDownload(true, QStringLiteral("下载完成"));
@@ -730,7 +811,6 @@ bool Iec104FileTransferClient::writeSegmentToFile(const QByteArray &data)
 void Iec104FileTransferClient::finishDownload(bool success, const QString &message)
 {
     m_ackTimer.stop();
-    m_testTimer.stop();
 
     bool completed = success;
     QString completedMessage = message;

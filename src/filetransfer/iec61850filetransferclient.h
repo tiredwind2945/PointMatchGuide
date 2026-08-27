@@ -63,7 +63,8 @@ private:
     QByteArray buildMmsDataTransfer(const QByteArray &mmsPdu);
 
     // ---- MMS 文件操作 PDU ----
-    QByteArray buildFileDirRequest(quint8 invokeId, const QString &directory);
+    QByteArray buildFileDirRequest(quint8 invokeId, const QString &directory,
+                                   const QString &continueAfter = {});
     QByteArray buildFileOpenRequest(quint8 invokeId, const QString &filePath);
     QByteArray buildFileReadRequest(quint8 invokeId, qint32 frsmId);
     QByteArray buildFileCloseRequest(quint8 invokeId, qint32 frsmId);
@@ -76,6 +77,7 @@ private:
     void handleFileReadResponse(const QByteArray &data);
     void handleFileCloseResponse(const QByteArray &data);
     void handleConfirmedError(const QByteArray &data);
+    void failCurrentOperation(const QString &message);
 
     // ---- TPKT/COTP/Session 解析 ----
     void processSessionData(const QByteArray &data);
@@ -109,9 +111,11 @@ private:
     bool m_moreFollows = true;
     bool m_transferActive = false;
     bool m_listingActive = false;
+    bool m_listingCancelRequested = false;
 
     // 待处理请求
     QString m_pendingListPath;
+    QList<RemoteFileInfo> m_pendingDirectoryEntries;
 
     // 定时器
     QTimer m_timeoutTimer;

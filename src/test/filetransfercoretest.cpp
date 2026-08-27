@@ -48,6 +48,14 @@ bool testStateMachine()
     if (!check(sm.requestTransition(State::Connected), "Downloading→Connected must succeed"))
         return false;
 
+    // 取消期间不能直接开放新任务。
+    if (!check(sm.requestTransition(State::Downloading), "Connected→Downloading must succeed"))
+        return false;
+    if (!check(sm.requestTransition(State::Cancelling), "Downloading→Cancelling must succeed"))
+        return false;
+    if (!check(sm.requestTransition(State::Connected), "Cancelling→Connected must succeed"))
+        return false;
+
     // Connected → Uploading
     if (!check(sm.requestTransition(State::Uploading), "Connected→Uploading must succeed"))
         return false;
@@ -119,6 +127,13 @@ bool testButtonFlags()
         if (!check(!f.canConnect && f.canDisconnect && !f.canRefresh
                    && !f.canDownload && !f.canUpload && f.canStop,
                    "Uploading flags mismatch"))
+            return false;
+    }
+    {
+        const auto f = buttonFlagsForState(State::Cancelling);
+        if (!check(!f.canConnect && f.canDisconnect && !f.canRefresh
+                   && !f.canDownload && !f.canUpload && !f.canStop,
+                   "Cancelling flags mismatch"))
             return false;
     }
     return true;

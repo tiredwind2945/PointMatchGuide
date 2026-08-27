@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QPointer>
 #include <QThread>
+#include <functional>
 
 namespace FileTransfer {
 
@@ -18,7 +19,10 @@ class FileTransferController : public QObject
     Q_OBJECT
 
 public:
-    explicit FileTransferController(QObject *parent = nullptr);
+    using ClientFactory = std::function<IFileTransferClient *(Protocol)>;
+
+    explicit FileTransferController(QObject *parent = nullptr,
+                                    ClientFactory clientFactory = {});
     ~FileTransferController() override;
 
     /// 连接到远端设备
@@ -55,6 +59,7 @@ public:
 
     /// 错误日志
     QStringList errorLog() const { return m_errorLog; }
+    bool isWorkerRunning() const { return m_clientThread.isRunning(); }
 
 signals:
     void stateChanged(FileTransfer::State state);
@@ -74,6 +79,7 @@ private slots:
     void onClientFileList(const QString &path, const QList<RemoteFileInfo> &files);
     void onClientProgress(qint64 current, qint64 total);
     void onClientFinished(bool success, const QString &message);
+    void onClientOperationCancelled();
     void onClientError(const QString &error);
     void onClientProtocolLog(const QString &direction, const QString &message);
     void onClientRawFrame(bool isTx, const QByteArray &data);
@@ -89,6 +95,7 @@ private:
     QThread m_clientThread;
     Protocol m_currentProtocol = Protocol::Iec104;
     bool m_shuttingDown = false;
+    ClientFactory m_clientFactory;
 
     // 传输上下文
     Direction m_currentDirection = Direction::Download;
@@ -99,6 +106,7 @@ private:
     qint64 m_totalBytes = 0;
     qint64 m_currentBytes = 0;
     bool m_cancelRequested = false;
+    State m_stateBeforeCancel = State::Connected;
 
     // 记录
     QList<TransferRecord> m_records;

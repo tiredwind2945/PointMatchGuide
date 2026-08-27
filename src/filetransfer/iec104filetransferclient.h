@@ -36,6 +36,8 @@ private slots:
     void onSocketError(QAbstractSocket::SocketError error);
     void onAckTimeout();
     void onTestTimeout();
+    void onTestAckTimeout();
+    void onSackTimeout();
 
 private:
     // ---- APCI 帧 ----
@@ -63,6 +65,7 @@ private:
 
     /// 构建 S 格式帧（确认接收）
     QByteArray buildSFrame();
+    void sendReceiveAck();
 
     /// 解析 APCI 帧头（6 字节）
     bool parseApci(const QByteArray &data, ApciFrame &frame);
@@ -108,6 +111,7 @@ private:
     // APCI 参数
     quint16 m_sendSeq = 0;
     quint16 m_recvSeq = 0;
+    int m_unconfirmedReceiveCount = 0;
     QByteArray m_recvBuffer;
 
     // 连接参数
@@ -125,10 +129,14 @@ private:
     QHash<QString, quint16> m_fileNumbersByPath;
     bool m_transferActive = false;
     bool m_listingActive = false;
+    bool m_listingCancelRequested = false;
+    quint8 m_sectionChecksum = 0;
 
     // 定时器
     QTimer m_ackTimer;             // t1: 应答超时
     QTimer m_testTimer;            // t3: 空闲测试
+    QTimer m_testAckTimer;         // TESTFR 应答超时
+    QTimer m_sAckTimer;            // t2: 延迟发送 S 帧
     int m_ackTimeoutMs = 15000;
     int m_testIntervalMs = 30000;
 };

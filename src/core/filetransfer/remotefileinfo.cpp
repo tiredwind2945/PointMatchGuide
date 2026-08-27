@@ -25,6 +25,8 @@ ButtonFlags buttonFlagsForState(State state)
         return {false, true, false, false, false, true};
     case State::Uploading:
         return {false, true, false, false, false, true};
+    case State::Cancelling:
+        return {false, true, false, false, false, false};
     case State::Error:
         return {true, false, false, false, false, false};
     }
@@ -46,6 +48,8 @@ QString stateText(State state)
         return QStringLiteral("传输中");
     case State::Uploading:
         return QStringLiteral("传输中");
+    case State::Cancelling:
+        return QStringLiteral("正在取消");
     case State::Error:
         return QStringLiteral("错误");
     }

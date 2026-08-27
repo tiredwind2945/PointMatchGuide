@@ -3,13 +3,21 @@
 
 #include <QDateTime>
 #include <QFileInfo>
+#include <utility>
 
 namespace FileTransfer {
 
-FileTransferController::FileTransferController(QObject *parent)
+FileTransferController::FileTransferController(QObject *parent,
+                                               ClientFactory clientFactory)
     : QObject(parent)
+    , m_clientFactory(std::move(clientFactory))
 {
     registerMetaTypes();
+    if (!m_clientFactory) {
+        m_clientFactory = [](Protocol protocol) {
+            return createClient(protocol);
+        };
+    }
     m_clientThread.setObjectName(QStringLiteral("FileTransferProtocolWorker"));
     m_clientThread.start();
 }
@@ -55,7 +63,7 @@ void FileTransferController::connectToHost(const ConnectionParam &param)
     emit stateChanged(currentState());
     emit buttonStateChanged();
 
-    setClient(createClient(param.protocol));
+    setClient(m_clientFactory(param.protocol));
 
     if (!m_client) {
         emit statusMessage(QStringLiteral("不支持的协议"));
@@ -136,8 +144,15 @@ void FileTransferController::downloadFile(const QString &remotePath, const QStri
 
 void FileTransferController::cancelOperation()
 {
-    m_cancelRequested = currentState() == State::Downloading
-        || currentState() == State::Uploading;
+    if (currentState() != State::Listing
+        && currentState() != State::Downloading
+        && currentState() != State::Uploading) {
+        return;
+    }
+    m_stateBeforeCancel = currentState();
+    m_cancelRequested = m_stateBeforeCancel == State::Downloading
+        || m_stateBeforeCancel == State::Uploading;
+    transitionTo(State::Cancelling);
     if (m_client) {
         const QPointer<IFileTransferClient> client = m_client;
         QMetaObject::invokeMethod(client, [client]() {
@@ -145,8 +160,6 @@ void FileTransferController::cancelOperation()
                 client->cancelTransfer();
         }, Qt::QueuedConnection);
     }
-    if (currentState() != State::Connected)
-        transitionTo(State::Connected);
 }
 
 // ====================================================================
@@ -195,7 +208,14 @@ void FileTransferController::onClientFinished(bool success, const QString &messa
         return;
     const qint64 duration = m_transferTimer.elapsed();
 
-    if (success && currentState() == State::Downloading) {
+    const bool wasDownloading = currentState() == State::Downloading
+        || (currentState() == State::Cancelling
+            && m_stateBeforeCancel == State::Downloading);
+    const bool wasUploading = currentState() == State::Uploading
+        || (currentState() == State::Cancelling
+            && m_stateBeforeCancel == State::Uploading);
+
+    if (success && wasDownloading) {
         TransferRecord rec;
         rec.startTime = m_transferStartTime;
         rec.protocol = m_currentProtocol;
@@ -208,7 +228,7 @@ void FileTransferController::onClientFinished(bool success, const QString &messa
         addRecord(rec);
         m_successCount++;
         transitionTo(State::Connected);
-    } else if (currentState() == State::Downloading || currentState() == State::Uploading) {
+    } else if (wasDownloading || wasUploading) {
         TransferRecord rec;
         rec.startTime = m_transferStartTime;
         rec.protocol = m_currentProtocol;
@@ -237,6 +257,15 @@ void FileTransferController::onClientFinished(bool success, const QString &messa
     m_cancelRequested = false;
 
     emit transferFinished(success, message);
+}
+
+void FileTransferController::onClientOperationCancelled()
+{
+    if (sender() != m_client || m_shuttingDown)
+        return;
+    if (currentState() == State::Cancelling)
+        transitionTo(State::Connected);
+    m_cancelRequested = false;
 }
 
 void FileTransferController::onClientError(const QString &error)
@@ -298,6 +327,9 @@ void FileTransferController::setClient(IFileTransferClient *client)
             this, &FileTransferController::onClientProgress, Qt::QueuedConnection);
     connect(m_client, &IFileTransferClient::transferFinished,
             this, &FileTransferController::onClientFinished, Qt::QueuedConnection);
+    connect(m_client, &IFileTransferClient::operationCancelled,
+            this, &FileTransferController::onClientOperationCancelled,
+            Qt::QueuedConnection);
     connect(m_client, &IFileTransferClient::errorOccurred,
             this, &FileTransferController::onClientError, Qt::QueuedConnection);
     connect(m_client, &IFileTransferClient::protocolLog,

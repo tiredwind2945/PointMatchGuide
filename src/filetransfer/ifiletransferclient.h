@@ -49,6 +49,9 @@ signals:
     /// 传输完成
     void transferFinished(bool success, const QString &message);
 
+    /// 非传输操作（当前为目录读取）完成取消和响应排空。
+    void operationCancelled();
+
     /// 错误发生
     void errorOccurred(const QString &error);
 

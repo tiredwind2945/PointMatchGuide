@@ -104,7 +104,9 @@ void Iec61850FileTransferClient::disconnectFromHost()
 void Iec61850FileTransferClient::listFiles(const QString &remotePath)
 {
     m_pendingListPath = remotePath;
+    m_pendingDirectoryEntries.clear();
     m_listingActive = true;
+    m_listingCancelRequested = false;
     m_nextInvokeId = (m_nextInvokeId % 255) + 1;
 
     const QByteArray req = buildFileDirRequest(m_nextInvokeId, remotePath);
@@ -126,6 +128,7 @@ void Iec61850FileTransferClient::downloadFile(const QString &remotePath, const Q
     m_expectedFileSizeKnown = false;
     m_moreFollows = true;
     m_transferActive = true;
+    m_frsmId = -1;
     m_localFile = std::make_unique<QSaveFile>(m_localFilePath);
     if (!m_localFile->open(QIODevice::WriteOnly)) {
         m_localFile.reset();
@@ -150,8 +153,7 @@ void Iec61850FileTransferClient::downloadFile(const QString &remotePath, const Q
 void Iec61850FileTransferClient::cancelTransfer()
 {
     if (m_listingActive) {
-        m_listingActive = false;
-        m_timeoutTimer.stop();
+        m_listingCancelRequested = true;
         emit protocolLog(QStringLiteral("INFO"), QStringLiteral("用户取消目录读取"));
         return;
     }
@@ -425,7 +427,8 @@ QByteArray Iec61850FileTransferClient::buildMmsDataTransfer(const QByteArray &mm
 // MMS 文件操作 PDU 构建
 // ====================================================================
 
-QByteArray Iec61850FileTransferClient::buildFileDirRequest(quint8 invokeId, const QString &directory)
+QByteArray Iec61850FileTransferClient::buildFileDirRequest(
+    quint8 invokeId, const QString &directory, const QString &continueAfter)
 {
     // [77] BF 4D (constructed)
     QByteArray fileSpec;
@@ -434,6 +437,11 @@ QByteArray Iec61850FileTransferClient::buildFileDirRequest(quint8 invokeId, cons
 
     QByteArray content;
     content.append(berTlv(0xA0, fileSpec)); // filespec
+    if (!continueAfter.isEmpty()) {
+        QByteArray continuation;
+        continuation.append(berTlv(TAG_GRAFSTR, continueAfter.toUtf8()));
+        content.append(berTlv(0xA1, continuation));
+    }
 
     const QByteArray opData = QByteArray(1, static_cast<char>(TAG_FILEDIR_REQ))
                            + QByteArray(1, static_cast<char>(TAG_FILEDIR_BYTE))
@@ -513,19 +521,19 @@ void Iec61850FileTransferClient::handleMmsPdu(const QByteArray &pdu)
         const Asn1Tlv invokeTlv = asn1Read(inner, 0);
         if (!invokeTlv.valid || invokeTlv.tag != TAG_INVOKE_ID
             || invokeTlv.contentLen < 1) {
-            emit errorOccurred(QStringLiteral("MMS 响应缺少 invoke ID"));
+            failCurrentOperation(QStringLiteral("MMS 响应缺少 invoke ID"));
             return;
         }
         const quint8 invokeId = static_cast<quint8>(inner[invokeTlv.contentPos]);
         if (invokeId != m_pendingInvokeId) {
-            emit errorOccurred(QStringLiteral("MMS invoke ID 不匹配：期望 %1，收到 %2")
+            failCurrentOperation(QStringLiteral("MMS invoke ID 不匹配：期望 %1，收到 %2")
                 .arg(m_pendingInvokeId).arg(invokeId));
             return;
         }
 
         const Asn1Tlv serviceTlv = asn1Read(inner, invokeTlv.totalLen);
         if (!serviceTlv.valid || serviceTlv.tagNumber != m_pendingService) {
-            emit errorOccurred(QStringLiteral("MMS 服务响应类型不匹配"));
+            failCurrentOperation(QStringLiteral("MMS 服务响应类型不匹配"));
             return;
         }
         const QByteArray serviceData = inner.mid(serviceTlv.contentPos,
@@ -556,23 +564,33 @@ void Iec61850FileTransferClient::handleFileDirResponse(const QByteArray &data, b
         return;
     Q_UNUSED(isResponse);
     m_timeoutTimer.stop();
-    m_listingActive = false;
 
-    QList<RemoteFileInfo> files;
-    int pos = 0;
+    const auto failListing = [this](const QString &message) {
+        m_listingActive = false;
+        if (m_listingCancelRequested) {
+            m_listingCancelRequested = false;
+            emit operationCancelled();
+        } else {
+            emit errorOccurred(message);
+        }
+    };
 
     // 查找 [0] directory list
-    const Asn1Tlv listTlv = asn1Read(data, pos);
-    if (!listTlv.valid || listTlv.tag != 0xA0)
+    const Asn1Tlv listTlv = asn1Read(data, 0);
+    if (!listTlv.valid || listTlv.tag != 0xA0) {
+        failListing(QStringLiteral("FileDirectory 响应缺少目录列表"));
         return;
+    }
 
     const QByteArray listData = data.mid(listTlv.contentPos, listTlv.contentLen);
     int listPos = 0;
 
     // SEQUENCE OF SEQUENCE
     const Asn1Tlv seqOfTlv = asn1Read(listData, listPos);
-    if (!seqOfTlv.valid)
+    if (!seqOfTlv.valid) {
+        failListing(QStringLiteral("FileDirectory 目录列表编码非法"));
         return;
+    }
 
     const QByteArray seqData = listData.mid(seqOfTlv.contentPos, seqOfTlv.contentLen);
     int seqPos = 0;
@@ -616,21 +634,67 @@ void Iec61850FileTransferClient::handleFileDirResponse(const QByteArray &data, b
             ? m_pendingListPath + info.name
             : m_pendingListPath + QLatin1Char('/') + info.name;
 
-        files.append(info);
+        m_pendingDirectoryEntries.append(info);
         seqPos += entryTlv.totalLen;
     }
 
     // 检查 moreFollows
-    pos = seqOfTlv.totalLen;
+    bool moreFollows = false;
+    const int pos = listTlv.totalLen;
     if (pos < data.size()) {
         const QByteArray moreBytes = asn1ContentOf(data, pos, 0x81);
-        if (!moreBytes.isEmpty() && moreBytes[0] == 0x00)
-            m_moreFollows = false;
+        if (!moreBytes.isEmpty())
+            moreFollows = moreBytes[0] != 0x00;
     }
+    m_moreFollows = moreFollows;
 
     emit protocolLog(QStringLiteral("RX"),
-        QStringLiteral("FileDirectory 返回 %1 个条目").arg(files.size()));
-    emit fileListReceived(m_pendingListPath, files);
+        QStringLiteral("FileDirectory 累计返回 %1 个条目")
+            .arg(m_pendingDirectoryEntries.size()));
+
+    if (m_listingCancelRequested) {
+        m_listingActive = false;
+        m_listingCancelRequested = false;
+        emit operationCancelled();
+        return;
+    }
+
+    if (m_moreFollows) {
+        if (m_pendingDirectoryEntries.isEmpty()) {
+            failListing(QStringLiteral("FileDirectory 分页响应没有 continuation 文件名"));
+            return;
+        }
+        const QString continueAfter = m_pendingDirectoryEntries.constLast().name;
+        m_nextInvokeId = (m_nextInvokeId % 255) + 1;
+        const QByteArray req = buildFileDirRequest(
+            m_nextInvokeId, m_pendingListPath, continueAfter);
+        m_pendingInvokeId = m_nextInvokeId;
+        m_pendingService = 77;
+        m_timeoutTimer.start(m_timeoutMs);
+        sendRaw(tpktWrap(buildMmsDataTransfer(req)));
+        return;
+    }
+
+    m_listingActive = false;
+    emit fileListReceived(m_pendingListPath, m_pendingDirectoryEntries);
+}
+
+void Iec61850FileTransferClient::failCurrentOperation(const QString &message)
+{
+    m_timeoutTimer.stop();
+    if (m_listingActive) {
+        m_listingActive = false;
+        if (m_listingCancelRequested) {
+            m_listingCancelRequested = false;
+            emit operationCancelled();
+        } else {
+            emit errorOccurred(message);
+        }
+        return;
+    }
+    emit errorOccurred(message);
+    if (m_transferActive)
+        finishDownload(false, message);
 }
 
 void Iec61850FileTransferClient::handleFileOpenResponse(const QByteArray &data)
@@ -645,6 +709,11 @@ void Iec61850FileTransferClient::handleFileOpenResponse(const QByteArray &data)
                  | (static_cast<quint8>(frsmBytes[1]) << 16)
                  | (static_cast<quint8>(frsmBytes[2]) << 8)
                  | static_cast<quint8>(frsmBytes[3]);
+    }
+    if (m_frsmId < 0) {
+        emit errorOccurred(QStringLiteral("FileOpen 响应缺少有效 frsmID"));
+        finishDownload(false, QStringLiteral("FileOpen 响应非法"));
+        return;
     }
 
     // file attributes [1]
@@ -680,6 +749,10 @@ void Iec61850FileTransferClient::handleFileReadResponse(const QByteArray &data)
 
     // [0] file data (octet string)
     const Asn1Tlv fileDataTlv = asn1Read(data, 0);
+    if (!fileDataTlv.valid || fileDataTlv.tag != 0x80) {
+        failCurrentOperation(QStringLiteral("FileRead 响应缺少文件数据"));
+        return;
+    }
     const QByteArray dataContent = asn1ContentOf(data, 0, 0x80);
     if (!dataContent.isEmpty()) {
         if (!writeSegmentToFile(dataContent))
@@ -744,6 +817,16 @@ void Iec61850FileTransferClient::handleConfirmedError(const QByteArray &data)
 
     const QString errMsg = QStringLiteral("MMS 错误 (invoke=%1)").arg(invokeId);
     emit protocolLog(QStringLiteral("ERROR"), errMsg);
+    if (m_listingActive) {
+        m_listingActive = false;
+        if (m_listingCancelRequested) {
+            m_listingCancelRequested = false;
+            emit operationCancelled();
+        } else {
+            emit errorOccurred(errMsg);
+        }
+        return;
+    }
     emit errorOccurred(errMsg);
     finishDownload(false, errMsg);
 }
@@ -892,6 +975,12 @@ void Iec61850FileTransferClient::onSocketError(QAbstractSocket::SocketError)
 
 void Iec61850FileTransferClient::onTimeout()
 {
+    if (m_listingActive && m_listingCancelRequested) {
+        m_listingActive = false;
+        m_listingCancelRequested = false;
+        emit operationCancelled();
+        return;
+    }
     m_listingActive = false;
     emit protocolLog(QStringLiteral("ERROR"), QStringLiteral("操作超时"));
     emit errorOccurred(QStringLiteral("操作超时"));
@@ -950,6 +1039,10 @@ void Iec61850FileTransferClient::finishDownload(bool success, const QString &mes
     }
 
     m_transferActive = false;
+    m_frsmId = -1;
+    m_pendingInvokeId = 0;
+    m_pendingService = -1;
+    m_moreFollows = false;
     emit transferFinished(completed, completedMessage);
 }
 

@@ -47,10 +47,12 @@ bool FileTransferStateMachine::canTransition(State from, State to) const
         return to == State::Listing || to == State::Downloading
             || to == State::Uploading || to == State::Idle;
     case State::Listing:
-        return to == State::Connected || to == State::Idle;
+        return to == State::Connected || to == State::Cancelling || to == State::Idle;
     case State::Downloading:
-        return to == State::Connected || to == State::Idle;
+        return to == State::Connected || to == State::Cancelling || to == State::Idle;
     case State::Uploading:
+        return to == State::Connected || to == State::Cancelling || to == State::Idle;
+    case State::Cancelling:
         return to == State::Connected || to == State::Idle;
     case State::Error:
         return to == State::Idle;
