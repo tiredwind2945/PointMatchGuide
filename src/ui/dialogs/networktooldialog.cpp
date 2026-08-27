@@ -3,6 +3,8 @@
 #include "ui/controllers/networktoolcontroller.h"
 
 #include <QFileDialog>
+#include <QHeaderView>
+#include <QTableWidgetItem>
 #include <QTextDocument>
 
 using namespace NetworkTool;
@@ -18,6 +20,9 @@ NetworkToolDialog::NetworkToolDialog(QWidget *parent)
     applyScenarioDefaults(ui->cmb_scenario->currentIndex());
     updateInterfaceProbeControls(ui->cmb_interface_probe_type->currentIndex());
     ui->txb_results->document()->setMaximumBlockCount(2000);
+    ui->tbw_interfaces->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    ui->tbw_arp->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_controller->refreshNetworkInformation();
 }
 
 NetworkToolDialog::~NetworkToolDialog()
@@ -58,7 +63,7 @@ void NetworkToolDialog::setupConnections()
     connect(ui->btn_interface_probe, &QPushButton::clicked, this, [this]() {
         InterfaceProbeRequest request;
         request.interfaceId = ui->cmb_interface_probe->currentData().toString();
-        request.localAddress = ui->cmb_interface_probe->currentText();
+        request.localAddress = ui->cmb_interface_probe->currentData(Qt::UserRole + 1).toString();
         request.target = ui->le_interface_target->text().trimmed();
         request.type = ui->cmb_interface_probe_type->currentIndex() == 0
             ? InterfaceProbeType::Ping : InterfaceProbeType::Tcp;
@@ -91,6 +96,47 @@ void NetworkToolDialog::setupConnections()
     });
     connect(m_controller.get(), &NetworkToolController::logAdded,
             this, &NetworkToolDialog::appendLog);
+    connect(m_controller.get(), &NetworkToolController::interfacesChanged,
+            this, [this](const QList<NetworkInterfaceInfo> &interfaces) {
+        ui->tbw_interfaces->setRowCount(interfaces.size());
+        ui->cmb_interface_probe->clear();
+        ui->cmb_capture_interface->clear();
+        for (int row = 0; row < interfaces.size(); ++row) {
+            const auto &info = interfaces.at(row);
+            auto nameItem = std::make_unique<QTableWidgetItem>(info.name);
+            auto addressItem = std::make_unique<QTableWidgetItem>(info.ipv4Address);
+            auto gatewayItem = std::make_unique<QTableWidgetItem>(info.gateway);
+            auto stateItem = std::make_unique<QTableWidgetItem>(info.state);
+            ui->tbw_interfaces->setItem(row, 0, nameItem.release());
+            ui->tbw_interfaces->setItem(row, 1, addressItem.release());
+            ui->tbw_interfaces->setItem(row, 2, gatewayItem.release());
+            ui->tbw_interfaces->setItem(row, 3, stateItem.release());
+            const QString display = QStringLiteral("%1 - %2").arg(info.name, info.ipv4Address);
+            ui->cmb_interface_probe->addItem(display, info.id);
+            ui->cmb_interface_probe->setItemData(row, info.ipv4Address, Qt::UserRole + 1);
+            ui->cmb_capture_interface->addItem(display, info.id);
+        }
+    });
+    connect(m_controller.get(), &NetworkToolController::arpTableChanged,
+            this, [this](const QList<ArpEntry> &entries) {
+        ui->tbw_arp->setRowCount(entries.size());
+        for (int row = 0; row < entries.size(); ++row) {
+            auto ipItem = std::make_unique<QTableWidgetItem>(entries.at(row).ipAddress);
+            auto macItem = std::make_unique<QTableWidgetItem>(entries.at(row).macAddress);
+            auto typeItem = std::make_unique<QTableWidgetItem>(entries.at(row).type);
+            ui->tbw_arp->setItem(row, 0, ipItem.release());
+            ui->tbw_arp->setItem(row, 1, macItem.release());
+            ui->tbw_arp->setItem(row, 2, typeItem.release());
+        }
+    });
+    connect(m_controller.get(), &NetworkToolController::stateChanged,
+            this, [this](ToolState state) {
+        static const char *states[] = {"就绪", "检测中", "抓包中", "异常"};
+        ui->lbl_status->setText(QStringLiteral("状态：%1")
+            .arg(QString::fromUtf8(states[static_cast<int>(state)])));
+        ui->btn_capture_start->setEnabled(state != ToolState::Capturing);
+        ui->btn_capture_stop->setEnabled(state == ToolState::Capturing);
+    });
 }
 
 void NetworkToolDialog::applyCommonTarget()

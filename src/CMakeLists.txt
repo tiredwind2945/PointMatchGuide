@@ -163,6 +163,7 @@ set(SRC_FILES
     ui/controllers/networktoolcontroller.cpp
     core/networktool/networktooltypes.h
     core/networktool/networktoolservices.h
+    core/networktool/networktoolvalidation.cpp
     core/filetransfer/remotefileinfo.cpp
     core/filetransfer/fileformatutil.cpp
     core/filetransfer/filetransferstatemachine.cpp
@@ -925,6 +926,16 @@ target_link_libraries(pmg_filetransferlifecycle_test PRIVATE Qt5::Core Qt5::Netw
 set_target_properties(pmg_filetransferlifecycle_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME filetransferlifecycle COMMAND pmg_filetransferlifecycle_test)
+
+# 网络排障输入策略：覆盖 IPv4、域名、IPv6 边界及命令注入文本。
+add_executable(pmg_networktoolvalidation_test
+    test/networktoolvalidationtest.cpp
+    core/networktool/networktoolvalidation.cpp
+)
+target_include_directories(pmg_networktoolvalidation_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_networktoolvalidation_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
+set_target_properties(pmg_networktoolvalidation_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME networktoolvalidation COMMAND pmg_networktoolvalidation_test)
 
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。

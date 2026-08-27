@@ -3,6 +3,10 @@
 #include "core/networktool/networktooltypes.h"
 
 #include <QObject>
+#include <memory>
+class QProcess;
+class QTcpSocket;
+class QTimer;
 
 namespace NetworkTool {
 
@@ -39,7 +43,23 @@ signals:
     void packetCountChanged(quint64 packetCount);
 
 private:
-    void reportFrameworkPlaceholder(TaskType task, const QString &operationName);
+    void appendLog(LogLevel level, const QString &message);
+    void finishOperation(TaskType task, bool success, const QString &summary,
+                         const QString &detail = QString());
+    bool validateTarget(const QString &target, TaskType task);
+    void startTcpSocketProbe(const TcpProbeRequest &request, TaskType resultTask);
+    void runSystemQuery(TaskType task, const QString &program, const QStringList &arguments);
+    void handleSystemQueryFinished(int exitCode);
+
+    std::unique_ptr<QProcess> m_pingProcess;
+    std::unique_ptr<QProcess> m_queryProcess;
+    std::unique_ptr<QProcess> m_captureProcess;
+    std::unique_ptr<QTcpSocket> m_tcpSocket;
+    std::unique_ptr<QTimer> m_tcpTimer;
+    TaskType m_queryTask = TaskType::LocalPortLookup;
+    TaskType m_tcpTask = TaskType::TcpProbe;
+    QString m_capturePath;
+    QList<LogEntry> m_reportLogs;
 };
 
 } // namespace NetworkTool
