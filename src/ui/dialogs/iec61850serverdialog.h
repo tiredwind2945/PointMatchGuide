@@ -4,6 +4,7 @@
 #include <QDialog>
 #include <QTimer>
 #include <QMap>
+#include <QStringList>
 #include <memory>
 
 #include "include/communicationfacades.h"
@@ -66,6 +67,8 @@ private:
     };
 
     void appendEvent(const QString &event);
+    /// 服务尚未启动时，使用 SCD 解析结果立即刷新 IED 树预览。
+    void populateIedPreview(const QStringList &iedNames);
     void buildPointTable();
     void refreshTable();
     /// 单点行刷新（值/品质列），避免整表重建（自动模拟高频调用）

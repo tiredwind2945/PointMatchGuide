@@ -2,6 +2,7 @@
 #include "ui_iec61850serverdialog.h"
 
 #include "dbtypes.h"
+#include "include/dataparsers.h"
 #include "iec61850simuhelper.h"
 #include "ui/simuuihelper.h"
 
@@ -11,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QInputDialog>
+#include <QItemSelectionModel>
 #include <QMessageBox>
 #include <QHeaderView>
 #include <QDateTime>
@@ -24,6 +26,10 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850ServerDialog>())
 {
     ui->setupUi(this);
+
+    // QDialog 在部分桌面环境默认不提供最大化按钮，独立工具窗口需要显式开启。
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setSizeGripEnabled(true);
 
     ui->table_points->setColumnCount(5);
     ui->table_points->setHorizontalHeaderLabels(
@@ -70,7 +76,6 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
     connect(ui->btn_start, &QPushButton::clicked, this, &Iec61850ServerDialog::onStart);
     connect(ui->btn_stop, &QPushButton::clicked, this, &Iec61850ServerDialog::onStop);
     connect(ui->btn_reload, &QPushButton::clicked, this, &Iec61850ServerDialog::onReload);
-    connect(ui->btn_close, &QPushButton::clicked, this, &QDialog::accept);
     connect(ui->table_points, &QTableWidget::cellDoubleClicked,
             this, &Iec61850ServerDialog::onRowDoubleClicked);
 
@@ -153,9 +158,48 @@ void Iec61850ServerDialog::onChooseScd()
                                                       lastDir, "SCD文件(*.scd *.xml)");
     if (path.isEmpty())
         return;
+
+    // 选择后先做轻量解析并立即刷新 IED 树，避免必须启动服务后才能看到导入结果。
+    ScdParser parser;
+    if (!parser.parse(path)) {
+        QMessageBox::warning(this, "选择SCD", "SCD 文件解析失败，请检查文件格式。");
+        return;
+    }
+
+    QStringList iedNames;
+    const auto &ieds = parser.getIED();
+    iedNames.reserve(ieds.size());
+    for (const IEDInfo &ied : ieds) {
+        if (!ied.name.trimmed().isEmpty() && !iedNames.contains(ied.name))
+            iedNames.append(ied.name);
+    }
+
     QSettings().setValue("LastOpenDir", QFileInfo(path).absolutePath());
     ui->lbl_scd_path->setText(path);
-    appendEvent(QString("选择SCD：%1").arg(path));
+    // 新文件尚未加载进 P6，清除旧点表，IED 树显示新文件的解析预览。
+    stopAutoSim();
+    m_points.clear();
+    for (const IEDInfo &ied : ieds) {
+        for (const Point &point : ied.points) {
+            const int type = pointTypeFromFc(point.fc);
+            if (type < PointType::YX || type > PointType::YT
+                    || point.reference.trimmed().isEmpty())
+                continue;
+
+            PointRow row;
+            row.ref = point.reference;
+            row.desc = point.desc;
+            row.ied = ied.name;
+            row.fc = point.fc;
+            row.type = type;
+            // 服务启动前没有 P6 运行值，预览值使用与主界面模型一致的默认零值。
+            m_points.insert(row.ref, row);
+        }
+    }
+    refreshTable();
+    populateIedPreview(iedNames);
+    applyFilter();
+    appendEvent(QString("SCD 已导入：%1（IED %2 个）").arg(path).arg(iedNames.size()));
 }
 
 void Iec61850ServerDialog::onStart()
@@ -392,10 +436,15 @@ void Iec61850ServerDialog::onIedItemClicked(QTreeWidgetItem *item, int column)
     const QString iedName = item->text(0);
     if (iedName.isEmpty())
         return;
-    // 选中 IED 仅是界面过滤操作：联动 IED 下拉（currentTextChanged 触发过滤）
+    // 与主界面一致：树点击直接过滤点表，同时反向同步 IED 下拉。
     const int idx = ui->cmb_ied->findText(iedName);
-    if (idx >= 0)
+    if (idx >= 0) {
+        const bool selectionChanged = ui->cmb_ied->currentIndex() != idx;
         ui->cmb_ied->setCurrentIndex(idx);
+        // 重复点击当前 IED 时下拉不发信号，仍需显式保证视图应用过滤。
+        if (!selectionChanged)
+            applyFilter();
+    }
 }
 
 void Iec61850ServerDialog::applyFilter()
@@ -417,6 +466,21 @@ void Iec61850ServerDialog::applyFilter()
             !Iec61850Simu::pointMatchesFilter(filterIed, filterType, filterFc,
                                               keyword, pt.ied, pt.type,
                                               pt.fc, pt.ref, pt.desc));
+    }
+
+    // 与主界面一致：IED 下拉变化时同步树选中，“全部”清空树选择。
+    if (filterIed.isEmpty() || filterIed == QStringLiteral("全部")) {
+        ui->tree_ied->clearSelection();
+    } else {
+        for (int i = 0; i < ui->tree_ied->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *item = ui->tree_ied->topLevelItem(i);
+            if (item && item->text(0) == filterIed) {
+                ui->tree_ied->setCurrentItem(item, 0,
+                    QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                ui->tree_ied->scrollToItem(item);
+                break;
+            }
+        }
     }
 }
 
@@ -447,6 +511,30 @@ void Iec61850ServerDialog::populateIedTree()
 
     ui->lbl_ied->setText(QString("IED：%1").arg(ieds.size()));
     updateIedTreeStatus();
+}
+
+void Iec61850ServerDialog::populateIedPreview(const QStringList &iedNames)
+{
+    ui->tree_ied->clear();
+    for (const QString &ied : iedNames) {
+        auto *item = new QTreeWidgetItem({ied, QStringLiteral("待启动")});
+        item->setFlags(item->flags() & ~Qt::ItemIsEditable);
+        item->setForeground(1, QBrush(Qt::gray));
+        ui->tree_ied->addTopLevelItem(item);
+    }
+    ui->tree_ied->resizeColumnToContents(0);
+
+    QStringList fcs;
+    for (auto it = m_points.constBegin(); it != m_points.constEnd(); ++it) {
+        if (!it->fc.isEmpty() && !fcs.contains(it->fc))
+            fcs.append(it->fc);
+    }
+
+    // 与主界面一致，IED 和 FC 筛选项均随当前 SCD 点表刷新。
+    reloadComboItems(ui->cmb_ied, iedNames);
+    reloadComboItems(ui->cmb_fc, fcs);
+    ui->lbl_ied->setText(QString("IED：%1").arg(iedNames.size()));
+    onIedSearchChanged(ui->le_ied_search->text());
 }
 
 void Iec61850ServerDialog::updateIedTreeStatus()
