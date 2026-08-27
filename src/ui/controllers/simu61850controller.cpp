@@ -204,7 +204,9 @@ void Simu61850Controller::init()
     m_view.points->verticalHeader()->setDefaultSectionSize(24);
     m_view.points->verticalHeader()->setMinimumWidth(30);
     m_view.points->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    m_view.points->horizontalHeader()->setStretchLastSection(true);
+    // 各列均按内容或用户拖动后的宽度显示；末列不自动拉伸，避免刷新自适应时
+    // “更新时间”列将填充宽度当作内容宽度而持续增长。
+    m_view.points->horizontalHeader()->setStretchLastSection(false);
     m_view.points->setColumnWidth(Simu61850Model::ColName, 120);
     m_view.points->setColumnWidth(Simu61850Model::ColIED, 80);
     m_view.points->setColumnWidth(Simu61850Model::ColLN, 70);
@@ -241,8 +243,17 @@ void Simu61850Controller::init()
     m_view.maximum->setValidator(dblValidator);
 
     // ===== 信号连接 =====
-    connect(m_view.start, &QPushButton::clicked, this, &Simu61850Controller::onStart);
-    connect(m_view.stop, &QPushButton::clicked, this, &Simu61850Controller::onStop);
+    if (m_view.start == m_view.stop) {
+        // 独立工具用一个按钮承载启停；主页面仍保留两个独立按钮。
+        connect(m_view.start, &QPushButton::clicked, this, [this]() {
+            const bool active = m_server &&
+                m_server->state() != Ported61850Server::Stopped;
+            active ? onStop() : onStart();
+        });
+    } else {
+        connect(m_view.start, &QPushButton::clicked, this, &Simu61850Controller::onStart);
+        connect(m_view.stop, &QPushButton::clicked, this, &Simu61850Controller::onStop);
+    }
     connect(m_view.points, &QTableView::doubleClicked, this, &Simu61850Controller::onTableDoubleClicked);
     connect(m_view.query, &QPushButton::clicked, this, &Simu61850Controller::onFilterChanged);
     connect(m_view.refresh, &QPushButton::clicked, this, [this]() {
@@ -585,7 +596,8 @@ void Simu61850Controller::updateStatusBar()
 void Simu61850Controller::updateStatsBar()
 {
     auto *lbl = m_view.stats;
-    if (!lbl || !m_server) return;
+    if (!lbl)
+        return;
 
     QString scdFile = "---";
     if (!m_scdFile.isEmpty())
@@ -597,7 +609,7 @@ void Simu61850Controller::updateStatsBar()
         .arg(scdFile)
         .arg(iedCount)
         .arg(clientCount())
-        .arg(m_server->reportCount());
+        .arg(reportCount());
     if (m_gooseRunning) {
         stats += QString("   GOOSE发:%1 收:%2")
                      .arg(m_goosePublishedCount)
@@ -775,9 +787,16 @@ void Simu61850Controller::updateActionButtons()
     const bool hasReceiver = hasActiveReceiver();
 
     // 启动按钮：服务未运行/未启动中 且 本机或对端 IP 至少一项已配置
-    if (m_view.start)
-        m_view.start->setEnabled(!running && !starting && hasIpConfig());
-    if (m_view.stop)       m_view.stop->setEnabled(running || starting);
+    if (m_view.start == m_view.stop) {
+        m_view.start->setText(running || starting
+            ? QStringLiteral("停止61850服务") : QStringLiteral("启动61850服务"));
+        m_view.start->setEnabled(running || starting || hasIpConfig());
+    } else {
+        if (m_view.start)
+            m_view.start->setEnabled(!running && !starting && hasIpConfig());
+        if (m_view.stop)
+            m_view.stop->setEnabled(running || starting);
+    }
     if (m_view.sendAll)   m_view.sendAll->setEnabled(hasReceiver);
     if (m_view.autoStart) m_view.autoStart->setEnabled(hasReceiver);
     // 自动模拟停止按钮仅在自动模拟已启动时可用（onAutoStart/onAutoStop 再调整）

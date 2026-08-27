@@ -12,7 +12,7 @@ class Simu61850Controller;
 
 /// 独立 61850 装置模拟工具。
 ///
-/// 仅负责独立工具特有的 SCD/监听参数采集；IED 树、点表、筛选、单点/批量
+/// 仅负责独立工具特有的 SCD 选择并应用默认监听参数；IED 树、点表、筛选、单点/批量
 /// 操作、自动模拟和协议生命周期统一由 Simu61850Controller 编排。
 class Iec61850ServerDialog : public QDialog
 {

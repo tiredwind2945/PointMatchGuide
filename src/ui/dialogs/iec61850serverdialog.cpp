@@ -20,8 +20,9 @@ Simu61850View standalone61850View(Ui::Iec61850ServerDialog *ui)
     Simu61850View view;
     if (!ui)
         return view;
-    view.start = ui->btn_start;
-    view.stop = ui->btn_stop;
+    // 独立工具使用单个启停按钮；公共 Controller 会按服务状态切换行为与文案。
+    view.start = ui->btn_service;
+    view.stop = ui->btn_service;
     view.query = ui->btn_query;
     view.refresh = ui->btn_refresh;
     view.resetAll = ui->btn_reset_all;
@@ -71,9 +72,6 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
     m_controller = std::make_unique<Simu61850Controller>(
         standalone61850View(ui.get()), this, Simu61850Controller::Mode::Standalone);
 
-    // 该连接先于 Controller 的启动连接建立，确保点击启动时参数已同步。
-    connect(ui->btn_start, &QPushButton::clicked,
-            this, &Iec61850ServerDialog::syncStandaloneEndpoint);
     connect(ui->btn_choose_scd, &QPushButton::clicked,
             this, &Iec61850ServerDialog::onChooseScd);
     connect(ui->btn_reload, &QPushButton::clicked,
@@ -83,8 +81,6 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
         const bool stopped = state == Ported61850Server::Stopped;
         const bool starting = state == Ported61850Server::Starting;
         ui->btn_choose_scd->setEnabled(stopped);
-        ui->le_ip->setEnabled(stopped);
-        ui->sp_port->setEnabled(stopped);
         ui->btn_reload->setEnabled(!starting);
         if (state == Ported61850Server::Stopped && m_reloadPending) {
             m_reloadPending = false;
@@ -129,7 +125,7 @@ void Iec61850ServerDialog::onChooseScd()
         return;
 
     QSettings().setValue(QStringLiteral("LastOpenDir"), QFileInfo(path).absolutePath());
-    ui->lbl_scd_path->setText(path);
+    ui->le_scd_path->setText(path);
     m_controller->setStandaloneScd(path, ieds);
 }
 
@@ -141,7 +137,7 @@ void Iec61850ServerDialog::onReload()
             QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
         return;
 
-    const QString path = ui->lbl_scd_path->text().trimmed();
+    const QString path = ui->le_scd_path->text().trimmed();
     QVector<IEDInfo> ieds;
     // 先确认磁盘上的 SCD 能成功解析；失败时保留当前运行服务和点表。
     if (!parseScd(path, QStringLiteral("重新加载SCD"), &ieds))
@@ -160,8 +156,8 @@ void Iec61850ServerDialog::onReload()
 
 void Iec61850ServerDialog::syncStandaloneEndpoint()
 {
-    m_controller->setStandaloneEndpoint(ui->le_ip->text(),
-                                        static_cast<quint16>(ui->sp_port->value()));
+    // 独立工具采用通用默认监听参数，不再暴露无需日常调整的界面项。
+    m_controller->setStandaloneEndpoint(QStringLiteral("0.0.0.0"), 102);
 }
 
 bool Iec61850ServerDialog::parseScd(const QString &path, const QString &title,

@@ -17,99 +17,35 @@
    <item>
     <layout class="QHBoxLayout" name="hl_status">
      <item>
-      <widget class="QLabel" name="lbl_status">
-       <property name="styleSheet">
-        <string notr="true">color: red; font-weight: bold;</string>
-       </property>
+      <widget class="QLabel" name="label_scd">
        <property name="text">
-        <string>● 已停止</string>
+        <string>SCD文件：</string>
        </property>
       </widget>
      </item>
      <item>
-      <spacer name="hl_status_spacer">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
-     <item>
-      <widget class="QLabel" name="label_ip">
-       <property name="text">
-        <string>本机IP：</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLineEdit" name="le_ip">
+      <widget class="QLineEdit" name="le_scd_path">
        <property name="sizePolicy">
-        <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-         <horstretch>0</horstretch>
+        <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+         <horstretch>1</horstretch>
          <verstretch>0</verstretch>
         </sizepolicy>
        </property>
-       <property name="text">
-        <string>0.0.0.0</string>
+       <property name="readOnly">
+        <bool>true</bool>
+       </property>
+       <property name="placeholderText">
+        <string>请选择 SCD 文件</string>
+       </property>
+       <property name="clearButtonEnabled">
+        <bool>false</bool>
        </property>
       </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="label_port">
-       <property name="text">
-        <string>端口：</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QSpinBox" name="sp_port">
-       <property name="minimum">
-        <number>1</number>
-       </property>
-       <property name="maximum">
-        <number>65535</number>
-       </property>
-       <property name="value">
-        <number>102</number>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <spacer name="horizontalSpacer_4">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>40</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
      </item>
      <item>
       <widget class="QPushButton" name="btn_choose_scd">
        <property name="text">
         <string>选择SCD</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_start">
-       <property name="text">
-        <string>启动61850服务</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_stop">
-       <property name="text">
-        <string>停止61850服务</string>
        </property>
       </widget>
      </item>
@@ -127,42 +63,6 @@
    </item>
    <item>
     <layout class="QHBoxLayout" name="hl_scd">
-     <item>
-      <widget class="QLabel" name="label_scd">
-       <property name="text">
-        <string>SCD文件：</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QLabel" name="lbl_scd_path">
-       <property name="sizePolicy">
-        <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
-         <horstretch>0</horstretch>
-         <verstretch>0</verstretch>
-        </sizepolicy>
-       </property>
-       <property name="text">
-        <string>—</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <spacer name="hl_scd_spacer">
-       <property name="orientation">
-        <enum>Qt::Horizontal</enum>
-       </property>
-       <property name="sizeType">
-        <enum>QSizePolicy::Minimum</enum>
-       </property>
-       <property name="sizeHint" stdset="0">
-        <size>
-         <width>18</width>
-         <height>20</height>
-        </size>
-       </property>
-      </spacer>
-     </item>
      <item>
       <widget class="QLabel" name="lbl_ied">
        <property name="text">
@@ -203,6 +103,23 @@
         </size>
        </property>
       </spacer>
+     </item>
+     <item>
+      <widget class="QLabel" name="lbl_status">
+       <property name="styleSheet">
+        <string notr="true">color: red; font-weight: bold;</string>
+       </property>
+       <property name="text">
+        <string>● 已停止</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="btn_service">
+       <property name="text">
+        <string>启动61850服务</string>
+       </property>
+      </widget>
      </item>
     </layout>
    </item>
