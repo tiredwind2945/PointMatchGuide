@@ -86,7 +86,7 @@ public:
                                  Mode mode = Mode::Project);
     ~Simu61850Controller() override;
 
-    void init();                     // 创建服务/模型/代理并绑定信号（initPointCheckPage 调用）
+    void init();                     // 创建模型/代理并绑定信号；协议服务在启动时按需创建
     void reloadFromDB();             // 重新加载点表并刷新视图（打开工程/导入后调用）
     void shutdown();                 // 停服务、清点表与下拉（关闭工程时调用）
     /// 应用退出时同步等待协议线程结束；失败时保留对象，避免跨线程强制释放。
@@ -174,6 +174,10 @@ private:
     /// 启动受理后模态等待 SCD 加载完成：加载期间弹不定进度条阻止界面操作；
     /// 失败时统一在此弹错（m_lastStartError）
     void waitForServerReady(const QString &ip, int port);
+    /// 底层 MMS/P61850 使用进程级全局状态，服务只能按需创建且同一时刻仅有一个实例。
+    bool ensureServer();
+    /// 服务停止后完整退出工作线程并释放全局协议栈实例。
+    void releaseServer();
     bool askYCValue(int row, const QString &title, double *outValue = nullptr);
     // 点表列宽自适应：resizeColumnsToContents 后再给每列加宽（QSS 有 padding，防内容截断）
     void autoResizeTableColumns();
@@ -195,6 +199,7 @@ private:
     QVector<IEDInfo> m_standaloneIeds;
     QString m_standaloneIp = QStringLiteral("0.0.0.0");
     quint16 m_standalonePort = 102;
+    qintptr m_externalListenSocket = -1;
     int m_channelIndex = 0;
 
     // SCD DOI 描述缓存（SCD 文件未变时跳过重复解析）

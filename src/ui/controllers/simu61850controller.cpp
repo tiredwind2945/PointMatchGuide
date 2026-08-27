@@ -32,6 +32,7 @@
 #include <QIntValidator>
 #include <QDoubleValidator>
 #include <QThread>
+#include <QPointer>
 
 using PowerComm::Iec61850::Goose::GooseEngine;
 using PowerComm::Iec61850::Goose::GoosePdu;
@@ -46,6 +47,10 @@ using PowerComm::Iec61850::Goose::buildGooseChannels;
 #include <QSplitter>
 
 namespace {
+
+// SISCO MMS/P61850 内部含 MMSServer::m_instance 等进程级全局状态；同时构造
+// 两个 Ported61850Server 会重复初始化其堆内存。这里只允许当前进程有一个所有者。
+QPointer<Simu61850Controller> g_61850ServerOwner;
 
 Simu61850View mainWindow61850View(Ui::MainWindow *ui)
 {
@@ -116,6 +121,8 @@ Simu61850Controller::~Simu61850Controller()
     // 超时后宁可将对象保留到进程结束，也不能从错误线程强制析构协议对象。
     if (m_server && !shutdownAndWait())
         (void)m_server.release();
+    if (g_61850ServerOwner == this)
+        g_61850ServerOwner.clear();
 }
 
 bool Simu61850Controller::eventFilter(QObject *obj, QEvent *ev)
@@ -163,30 +170,9 @@ void Simu61850Controller::init()
     // 否则工作线程迁移静默失效，排队的 doStartServer 会在主线程事件循环内执行，
     // 大 SCD 的 LoadSCD 直接卡死 UI（模态进度条冻结）。
     // 生命周期由控制器独占；退出前先同步关停协议线程，再由 unique_ptr 释放。
-    m_server = std::make_unique<Ported61850Server>(nullptr);
-    Ported61850Server *server = m_server.get();
-    // 服务器在工作线程运行：所有信号显式排队投递到主线程（UI），
-    // 避免跨线程 AutoConnection 判定异常导致状态/事件丢失
-    connect(server, &Ported61850Server::stateChanged,
-            this, &Simu61850Controller::onServerStateChanged, Qt::QueuedConnection);
-    connect(server, &Ported61850Server::clientConnected,
-            this, &Simu61850Controller::onClientConnected, Qt::QueuedConnection);
-    connect(server, &Ported61850Server::clientDisconnected,
-            this, &Simu61850Controller::onClientDisconnected, Qt::QueuedConnection);
-    connect(server, &Ported61850Server::reportSent,
-            this, &Simu61850Controller::onReportSent, Qt::QueuedConnection);
-    // MMS 工作线程的写/遥控落地请求：在主线程落地点表后回写 P6 模型（问题①）
-    connect(server, &Ported61850Server::writeRequested,
-            this, &Simu61850Controller::onMmsWriteRequested, Qt::QueuedConnection);
-    connect(server, &Ported61850Server::eventOccurred,
-            this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
-    connect(server, &Ported61850Server::frameSent, this,
-            [this](const QByteArray &raw) { appendFrameToList(m_view.frames, raw, true); },
-            Qt::QueuedConnection);
-    connect(server, &Ported61850Server::frameReceived, this,
-            [this](const QByteArray &raw) { appendFrameToList(m_view.frames, raw, false); },
-            Qt::QueuedConnection);
-
+    // 不在页面初始化时创建协议服务。主页面 Controller 常驻；若独立工具再创建
+    // 第二个实例，会重复初始化底层全局 MMS 堆并导致 0xc0000374。服务统一在
+    // 用户点击“启动”时由 ensureServer() 按需创建。
     // ===== 61850 点表 Model + Proxy =====
     m_model = new Simu61850Model(this);
     m_proxy = new Simu61850FilterProxy(this);
@@ -265,12 +251,6 @@ void Simu61850Controller::init()
     });
 
     // 服务错误信号
-    connect(server, &Ported61850Server::errorOccurred, this, [this](const PowerComm::Error &error) {
-        appendEvent("错误: " + error.message);
-        // 启动阶段错误（服务未运行）记录下来，由 Stopped 状态统一弹窗
-        if (m_server->state() != Ported61850Server::Running)
-            m_lastStartError = error.message;
-    }, Qt::QueuedConnection);
 
     // 事件日志右键菜单（参照 104 通信事件）
     setupEventListContextMenu(m_view.events);
@@ -296,7 +276,7 @@ void Simu61850Controller::init()
 
     // 表格右键菜单
     m_view.points->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_view.points, &QTreeView::customContextMenuRequested,
+    connect(m_view.points, &QTableView::customContextMenuRequested,
             this, &Simu61850Controller::onTableContextMenu);
 
     // 批量操作
@@ -356,7 +336,66 @@ void Simu61850Controller::init()
     refreshIpLabels();
 
     // 初始化操作按钮可用状态（服务初始为停止）
-    onServerStateChanged(m_server->state());
+    onServerStateChanged(Ported61850Server::Stopped);
+}
+
+bool Simu61850Controller::ensureServer()
+{
+    if (m_server)
+        return true;
+    if (g_61850ServerOwner && g_61850ServerOwner != this) {
+        QMessageBox::warning(m_window, QStringLiteral("61850服务"),
+            QStringLiteral("另一个 61850 装置模拟页面正在使用协议服务，请先停止该页面的服务。"));
+        return false;
+    }
+
+    // Ported61850Server 构造时会初始化底层全局 MMS 状态，所以必须先取得唯一所有权。
+    g_61850ServerOwner = this;
+    m_server = std::make_unique<Ported61850Server>(nullptr);
+    Ported61850Server *server = m_server.get();
+    connect(server, &Ported61850Server::stateChanged,
+            this, &Simu61850Controller::onServerStateChanged, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::clientConnected,
+            this, &Simu61850Controller::onClientConnected, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::clientDisconnected,
+            this, &Simu61850Controller::onClientDisconnected, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::reportSent,
+            this, &Simu61850Controller::onReportSent, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::writeRequested,
+            this, &Simu61850Controller::onMmsWriteRequested, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::eventOccurred,
+            this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::frameSent, this,
+            [this](const QByteArray &raw) { appendFrameToList(m_view.frames, raw, true); },
+            Qt::QueuedConnection);
+    connect(server, &Ported61850Server::frameReceived, this,
+            [this](const QByteArray &raw) { appendFrameToList(m_view.frames, raw, false); },
+            Qt::QueuedConnection);
+    connect(server, &Ported61850Server::errorOccurred, this,
+            [this](const PowerComm::Error &error) {
+        appendEvent("错误: " + error.message);
+        if (m_server && m_server->state() != Ported61850Server::Running)
+            m_lastStartError = error.message;
+    }, Qt::QueuedConnection);
+    if (!m_scdFile.isEmpty())
+        server->setScdFile(m_scdFile);
+    if (m_externalListenSocket >= 0) {
+        server->setExternalListenSocket(m_externalListenSocket);
+        m_externalListenSocket = -1; // 所有权已移交给服务实例。
+    }
+    return true;
+}
+
+void Simu61850Controller::releaseServer()
+{
+    if (!m_server)
+        return;
+    if (!m_server->shutdownAndWait())
+        return;
+    m_server.reset();
+    m_serverEverStarted = false;
+    if (g_61850ServerOwner == this)
+        g_61850ServerOwner.clear();
 }
 
 void Simu61850Controller::setScdFile(const QString &path)
@@ -370,11 +409,10 @@ void Simu61850Controller::setScdFile(const QString &path)
 void Simu61850Controller::setStandaloneScd(const QString &path,
                                            const QVector<IEDInfo> &ieds)
 {
-    if (m_mode != Mode::Standalone || !m_model || !m_server)
+    if (m_mode != Mode::Standalone || !m_model)
         return;
     m_scdFile = path;
     m_standaloneIeds = ieds;
-    m_server->setScdFile(path);
     QMap<QString, QString> iedByIp;
     for (const IEDInfo &ied : ieds) {
         for (const AccessPointInfo &accessPoint : ied.accessPoints) {
@@ -384,7 +422,10 @@ void Simu61850Controller::setStandaloneScd(const QString &path,
                 iedByIp.insert(accessPoint.ipB.trimmed(), ied.name);
         }
     }
-    m_server->setIedByIpMap(iedByIp);
+    if (m_server) {
+        m_server->setScdFile(path);
+        m_server->setIedByIpMap(iedByIp);
+    }
     m_model->loadFromScd(ieds);
     populateIedTree();
     onFilterChanged();
@@ -858,23 +899,36 @@ bool Simu61850Controller::askYCValue(int row, const QString &title, double *outV
 
 void Simu61850Controller::onStart()
 {
-    if (!m_server) return;
-
     if (m_mode == Mode::Standalone) {
         if (m_scdFile.isEmpty() || !QFileInfo::exists(m_scdFile)) {
             QMessageBox::warning(m_window, "61850服务", "请先选择有效的 SCD 文件。");
             return;
         }
+        if (!ensureServer())
+            return;
         m_server->setScdFile(m_scdFile);
+        QMap<QString, QString> iedByIp;
+        for (const IEDInfo &ied : m_standaloneIeds) {
+            for (const AccessPointInfo &accessPoint : ied.accessPoints) {
+                if (!accessPoint.ip.trimmed().isEmpty())
+                    iedByIp.insert(accessPoint.ip.trimmed(), ied.name);
+                if (!accessPoint.ipB.trimmed().isEmpty())
+                    iedByIp.insert(accessPoint.ipB.trimmed(), ied.name);
+            }
+        }
+        m_server->setIedByIpMap(iedByIp);
         m_server->setIedFilter(m_model ? m_model->uniqueIEDNames() : QStringList());
         m_lastStartError.clear();
         const PowerComm::Status status = m_server->startServer(
             m_standaloneIp, m_standalonePort);
         if (!status) {
             QMessageBox::warning(m_window, "61850服务", status.error().message);
+            releaseServer();
         } else {
             m_serverEverStarted = true;
             waitForServerReady(m_standaloneIp, m_standalonePort);
+            if (m_server && m_server->state() == Ported61850Server::Stopped)
+                releaseServer();
         }
         updateStatusBar();
         updateStatsBar();
@@ -916,6 +970,9 @@ void Simu61850Controller::onStart()
         return;
     }
 
+    if (!ensureServer())
+        return;
+
     // 网卡与主 IP 已验证；监听所有本机地址以同时承载绑定到该网卡的 IED 辅助 IP。
     const QString ip = "0.0.0.0";
     int port = mmsPort > 0 ? mmsPort : 102;
@@ -955,11 +1012,14 @@ void Simu61850Controller::onStart()
         QMessageBox::warning(m_window, "61850服务",
             QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
                 .arg(ip).arg(port).arg(startStatus.error().message));
+        releaseServer();
     } else {
         m_serverEverStarted = true;
         // SCD 加载/协议栈初始化在工作线程执行：加载期间弹模态进度条，
         // 阻止用户点击界面上其他按钮，避免在加载中操作点表造成混乱
         waitForServerReady(ip, port);
+        if (m_server && m_server->state() == Ported61850Server::Stopped)
+            releaseServer();
     }
 
     // GOOSE 仿真依赖 MMS 服务已正常运行：改为在异步启动完成（Running）后
@@ -973,8 +1033,12 @@ void Simu61850Controller::onStop()
 {
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
-    if (m_server)
+    if (m_server) {
         m_server->stopServer();
+        // 完整退出工作线程并释放底层全局实例，另一页面随后才能安全启动。
+        releaseServer();
+        onServerStateChanged(Ported61850Server::Stopped);
+    }
     stopGoose();
     updateStatusBar();
     updateStatsBar();
@@ -986,9 +1050,9 @@ bool Simu61850Controller::shutdownAndWait(int timeoutMs)
     m_autoRow = -1;
     stopGoose();
     m_clientAssociations.clear();
-    // 服务从未启动：工作线程从未创建，禁止调用 PowerComm 的 shutdownAndWait，
-    // 否则会对未初始化的线程对象执行收尾并损坏堆（0xc0000374）。
-    if (!m_server || !m_serverEverStarted)
+    // Ported61850Server 在构造时即启动工作线程，因此即使协议尚未监听，
+    // 释放前也必须走统一关停流程。
+    if (!m_server)
         return true;
     return m_server->shutdownAndWait(timeoutMs);
 }
@@ -1000,8 +1064,12 @@ void Simu61850Controller::startServer()
 
 void Simu61850Controller::setExternalListenSocket(qintptr socketDescriptor)
 {
-    if (m_server && socketDescriptor >= 0)
+    if (socketDescriptor < 0)
+        return;
+    if (m_server)
         m_server->setExternalListenSocket(socketDescriptor);
+    else
+        m_externalListenSocket = socketDescriptor;
 }
 
 void Simu61850Controller::stopServer()
