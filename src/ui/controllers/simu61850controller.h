@@ -207,6 +207,9 @@ private:
     QString m_lastStartError;
 
     std::unique_ptr<Ported61850Server> m_server;
+    // 服务是否曾被成功启动：工作线程仅在 startServer 成功时创建。
+    // 未启动过即销毁时禁止调用 shutdownAndWait，否则会对未初始化的线程对象收尾导致堆损坏。
+    bool m_serverEverStarted = false;
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;

@@ -454,7 +454,7 @@ void Simu61850Controller::shutdown()
 {
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
-    if (m_server) m_server->stopServer();
+    if (m_server && m_serverEverStarted) m_server->stopServer();
     m_clientAssociations.clear();
     emit clientCountChanged(0);
     stopGoose();
@@ -873,6 +873,7 @@ void Simu61850Controller::onStart()
         if (!status) {
             QMessageBox::warning(m_window, "61850服务", status.error().message);
         } else {
+            m_serverEverStarted = true;
             waitForServerReady(m_standaloneIp, m_standalonePort);
         }
         updateStatusBar();
@@ -955,6 +956,7 @@ void Simu61850Controller::onStart()
             QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
                 .arg(ip).arg(port).arg(startStatus.error().message));
     } else {
+        m_serverEverStarted = true;
         // SCD 加载/协议栈初始化在工作线程执行：加载期间弹模态进度条，
         // 阻止用户点击界面上其他按钮，避免在加载中操作点表造成混乱
         waitForServerReady(ip, port);
@@ -984,7 +986,11 @@ bool Simu61850Controller::shutdownAndWait(int timeoutMs)
     m_autoRow = -1;
     stopGoose();
     m_clientAssociations.clear();
-    return !m_server || m_server->shutdownAndWait(timeoutMs);
+    // 服务从未启动：工作线程从未创建，禁止调用 PowerComm 的 shutdownAndWait，
+    // 否则会对未初始化的线程对象执行收尾并损坏堆（0xc0000374）。
+    if (!m_server || !m_serverEverStarted)
+        return true;
+    return m_server->shutdownAndWait(timeoutMs);
 }
 
 void Simu61850Controller::startServer()
