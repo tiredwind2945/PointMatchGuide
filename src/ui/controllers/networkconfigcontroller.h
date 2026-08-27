@@ -59,9 +59,6 @@ public:
     /// 后台通道当前是否已连接（供通道配置回填判断）
     bool backendConnected() const { return m_backendConnected; }
 
-    /// 61850 通道当前是否已连接（供通道配置回填判断）
-    bool is61850Connected() const { return m_61850Connected; }
-
     /// 当前通道最近一次连接测试是否成功；切换通道或修改配置后自动失效。
     bool is104TestPassed() const { return m_104TestPassed && m_104Connected; }
 
@@ -212,9 +209,6 @@ private:
     QTimer *m_backendTestTimer = nullptr;
     bool m_backendConnected = false;
     bool m_backendTestPassed = false;
-
-    // ---- 61850 服务状态 ----
-    bool m_61850Connected = false;
 
     // ---- 61850 A/B 网槽位（切换时保存/恢复）----
     NetConfigPair m_61850NetA;

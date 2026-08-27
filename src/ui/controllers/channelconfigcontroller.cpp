@@ -187,9 +187,6 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     if (!m_network->has61850LocalNetData())
         m_network->fillNetcardInfo(ui->cmb_61850_netcard->currentText(),
                         ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
-    m_network->refreshChannelStatus(2, ui->cmb_61850_netcard->currentText());
-
-
     // IED 表格（提示标签与行过滤由 refreshIedIpColumn 按当前网络统一处理）
     // 轻量读取 IED 名称与 A/B 网 IP（不加载点表）
     const QVector<QVariantMap> iedRows = DBManager::instance().loadIeds();

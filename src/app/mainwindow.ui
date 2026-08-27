@@ -3002,7 +3002,7 @@ QTableWidget { border: none;  background: transparent; }</string>
               <item>
                <widget class="QLabel" name="label_29">
                 <property name="text">
-                 <string>状态:</string>
+                 <string>61850服务状态：</string>
                 </property>
                </widget>
               </item>

@@ -203,14 +203,8 @@ void NetworkConfigController::init()
     ui->le_61850_mask->setValidator(ipValidator);
     ui->le_61850_gateway->setValidator(ipValidator);
     for (auto le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway}) resetStyle(le);
-    // 修改本机监听配置后，服务状态回到网卡就绪检查结果。
-    for (auto *le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway}) {
-        connect(le, &QLineEdit::textChanged, this, [this]() {
-            m_61850Connected = false;
-            refreshNetworkStatusWidget(ui->cmb_61850_netcard->currentText(),
-                                       &m_61850Connected, ui->lbl_connstatus_61850);
-        });
-    }
+    // 该标签只表达 61850 Server 生命周期，不展示网卡探测结果。
+    updateConnStatus(ui->lbl_connstatus_61850, "未启动");
 
     // 61850 A/B 网切换：交换网卡+本机IP配置并刷新 IED 表 IP 列
     connect(ui->rdo_netconfig_61850_A, &QRadioButton::toggled, this, [this](bool checked) {
@@ -508,9 +502,9 @@ void NetworkConfigController::onBackendNetcardChanged(const QString &netcard)
 
 void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
 {
-    handleNetcardChanged(netcard,
-                         ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
-                         &m_61850Connected, ui->lbl_connstatus_61850);
+    // 网卡切换只刷新本机配置字段；服务状态由 Server 状态信号统一更新。
+    fillNetcardInfo(netcard, ui->le_61850_ip, ui->le_61850_mask,
+                    ui->le_61850_gateway);
     // 网卡数量可能因热插拔变化，顺带刷新 B 网入口可用状态
     updateBnetEnablement();
     updateApplyButtonStates();
@@ -944,7 +938,7 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void(qintp
                     if (!current.valid || current.ip != localIp || current.netmask != localMask) {
                         QMessageBox::warning(m_window, "61850设置网络",
                             "网卡配置未确认生效，已取消启动61850服务。");
-                        updateConnStatus(ui->lbl_connstatus_61850, "网卡未就绪");
+                        updateConnStatus(ui->lbl_connstatus_61850, "启动失败");
                         return;
                     }
                     finishApplied();
@@ -1002,8 +996,8 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void(qintp
         ui->cmb_61850_netcard, ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
         "61850", "pmg_net61850", "--apply-net-61850", "61850设置网络",
         [this](const QString &netcard) { on61850NetcardChanged(netcard); },
-        [this](const QString &s) { updateConnStatus(ui->lbl_connstatus_61850, s); },
-        &m_61850Connected,
+        [](const QString &) {},
+        nullptr,
         [iedIPs, reservation](QJsonObject &obj) {   // extraJson
             if (!iedIPs.isEmpty()) {
                 QJsonArray arr; for (const auto &ip : iedIPs) arr.append(ip);
@@ -1087,7 +1081,6 @@ void NetworkConfigController::applyNet61850Fields(const NetConfigPair &slot)
 
 void NetworkConfigController::switchNet61850Network(bool toB)
 {
-    m_61850Connected = false;
     // 保存当前界面值到原网络槽位
     NetConfigPair &leave = toB ? m_61850NetA : m_61850NetB;
     captureNet61850Fields(leave);
@@ -1191,11 +1184,13 @@ void NetworkConfigController::setAllIedChecked(bool checked)
 // 指定通道（0=104 1=后台 2=61850）的连接状态标签刷新
 void NetworkConfigController::refreshChannelStatus(int channel, const QString &netcard)
 {
+    // 61850 底部标签只展示 Server 生命周期；网卡状态由启动校验负责提示。
+    if (channel == 2)
+        return;
     bool *flag = nullptr;
     QLabel *lbl = nullptr;
     if (channel == 0)        { flag = &m_104Connected;     lbl = ui->lbl_connstatus_104; }
-    else if (channel == 1)   { flag = &m_backendConnected; lbl = ui->lbl_connstatus_backend; }
-    else                     { flag = &m_61850Connected;   lbl = ui->lbl_connstatus_61850; }
+    else                     { flag = &m_backendConnected; lbl = ui->lbl_connstatus_backend; }
     refreshNetworkStatusWidget(netcard, flag, lbl);
 }
 
@@ -1212,13 +1207,12 @@ void NetworkConfigController::resetChannelStates()
 {
     m_104Connected = false;
     m_backendConnected = false;
-    m_61850Connected = false;
     m_104TestPassed = false;
     m_backendTestPassed = false;
     updateApplyButtonStates();
     updateConnStatus(ui->lbl_connstatus_104, "未连接");
     updateConnStatus(ui->lbl_connstatus_backend, "未连接");
-    updateConnStatus(ui->lbl_connstatus_61850, "未连接");
+    updateConnStatus(ui->lbl_connstatus_61850, "未启动");
 }
 
 void NetworkConfigController::switchChannel104(
