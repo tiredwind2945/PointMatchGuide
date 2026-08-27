@@ -27,8 +27,6 @@ public:
     void saveCurrentChannelBackendConfig(int projectId, int channelIndex);
     void loadChannelBackendConfigToUI(int projectId, int channelIndex);
 
-    void saveCurrentChannel61850Config(int projectId, int channelIndex);
-    void loadChannel61850ConfigToUI(int projectId, int channelIndex);
 
     /// 载入 61850 协议级配置（版本/端口/GOOSE/SV、A/B 网、SCD 文件、IED 表）
     void loadProtocol61850ConfigToUI(int projectId);
@@ -36,8 +34,8 @@ public:
     /// 保存 104 通道配置；失败返回错误描述，成功返回空字符串
     QString saveSection104(int projectId, int channelIndex);
 
-    /// 保存 61850 通道 + 协议级配置；失败返回错误描述，成功返回空字符串
-    QString saveSection61850(int projectId, int channelIndex);
+    /// 保存 61850 服务端网络和协议级配置；失败返回错误描述，成功返回空字符串
+    QString saveSection61850(int projectId);
 
     /// 保存后台通道配置；失败返回错误描述，成功返回空字符串
     QString saveSectionBackend(int projectId, int channelIndex);
@@ -53,7 +51,7 @@ public:
     void setSvEnabled(bool on) { m_61850SvEnabled = on; }
 
     /// 持久化协议弹窗配置（版本/MMS端口/GOOSE/SV），失败返回错误描述，成功返回空字符串。
-    /// 与 saveSection61850 的区别：只写协议级字段，不校验网卡网段、不触碰通道配置与网络设置
+    /// 与 saveSection61850 的区别：只写协议级字段，不校验网卡网段、不触碰网络设置
     QString saveProtocol61850DialogSettings(int projectId);
 
 private:

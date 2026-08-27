@@ -274,16 +274,6 @@ bool DBManager::saveChannelBackendConfig(int projectId, int channelNo, const Cha
     return m_channelStore.saveChannelBackendConfig(projectId, channelNo, cfg);
 }
 
-bool DBManager::saveChannel61850Config(int projectId, int channelNo, const Channel61850Config &cfg)
-{
-    return m_channelStore.saveChannel61850Config(projectId, channelNo, cfg);
-}
-
-Channel61850Config DBManager::loadChannel61850Config(int projectId, int channelNo)
-{
-    return m_channelStore.loadChannel61850Config(projectId, channelNo);
-}
-
 ChannelBackendConfig DBManager::loadChannelBackendConfig(int projectId, int channelNo)
 {
     return m_channelStore.loadChannelBackendConfig(projectId, channelNo);

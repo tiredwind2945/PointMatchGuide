@@ -15,7 +15,6 @@
 #include <QTableWidgetItem>
 #include <QAbstractItemView>
 #include <QHeaderView>
-#include <QFile>
 #include <QHostAddress>
 #include <QSignalBlocker>
 #include <QDebug>
@@ -153,43 +152,6 @@ void ChannelConfigController::loadChannelBackendConfigToUI(int projectId, int ch
         m_network->updateChannelConnStatus(1, "未连接");
 }
 
-void ChannelConfigController::saveCurrentChannel61850Config(int projectId, int channelIndex)
-{
-    // 本机网卡/IP 由协议配置按 A/B 网管理，通道只保存远动侧配置
-    const QString remoteIp  = ui->le_61850_remote_ip->text().trimmed();
-    const int remotePort    = ui->le_61850_remote_port->text().trimmed().toInt();
-    const int timeoutMs     = ui->le_61850_timeout->text().trimmed().toInt();
-    // 通道从未配置 → 不落库，避免空值覆盖已保存配置
-    if (remoteIp.isEmpty() && remotePort <= 0 && timeoutMs <= 0)
-        return;
-    if (!isValidInput(ui->le_61850_remote_ip) || !isValidInput(ui->le_61850_remote_port)
-        || !isValidInput(ui->le_61850_timeout))
-        return;
-
-    Channel61850Config cfg;
-    cfg.channelNo     = channelIndex + 1;
-    cfg.remoteIp      = remoteIp;
-    cfg.remotePort    = remotePort > 0 ? remotePort : 102;
-    cfg.timeoutMs     = timeoutMs > 0 ? timeoutMs : 5000;
-    DBManager::instance().saveChannel61850Config(projectId, cfg.channelNo, cfg);
-}
-
-void ChannelConfigController::loadChannel61850ConfigToUI(int projectId, int channelIndex)
-{
-    Channel61850Config ch = DBManager::instance().loadChannel61850Config(projectId, channelIndex + 1);
-    // 本机网卡/IP 由协议配置按 A/B 网提供，这里只恢复远动侧配置
-    ui->le_61850_remote_ip->setText(ch.remoteIp);
-    ui->le_61850_remote_port->setText(QString::number(ch.remotePort));
-    ui->le_61850_timeout->setText(QString::number(ch.timeoutMs));
-
-    // 刷新网卡状态
-    QString netcard = ui->cmb_61850_netcard->currentText();
-    if (!netcard.isEmpty())
-        m_network->refreshChannelStatus(2, netcard);
-    else if (!m_network->is61850Connected())
-        m_network->updateChannelConnStatus(2, "未连接");
-}
-
 void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
 {
     Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
@@ -227,14 +189,6 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
                         ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
     m_network->refreshChannelStatus(2, ui->cmb_61850_netcard->currentText());
 
-
-    // SCD 文件路径
-    if (!cfg.scdFile.isEmpty() && QFile::exists(cfg.scdFile))
-        ui->le_netconfig_scdfile->setText(cfg.scdFile);
-    else if (!m_window->scdFile().isEmpty())
-        ui->le_netconfig_scdfile->setText(m_window->scdFile());
-    else
-        ui->le_netconfig_scdfile->clear();
 
     // IED 表格（提示标签与行过滤由 refreshIedIpColumn 按当前网络统一处理）
     // 轻量读取 IED 名称与 A/B 网 IP（不加载点表）
@@ -337,14 +291,10 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
     return {};
 }
 
-QString ChannelConfigController::saveSection61850(int projectId, int channelIndex)
+QString ChannelConfigController::saveSection61850(int projectId)
 {
     if (!validateInput(ui->le_61850_ip, "本机IP地址")) return "本机IP地址未填写或非法";
     if (!validateInput(ui->le_61850_mask, "子网掩码")) return "子网掩码未填写或非法";
-    if (!validateInput(ui->le_61850_remote_ip, "远动IP地址")) return "远动IP地址未填写或非法";
-    if (!validateInput(ui->le_61850_remote_port, "远动端口号")) return "远动端口号未填写或非法";
-    if (!validateInput(ui->le_61850_timeout, "超时时间")) return "超时时间未填写或非法";
-
     // 双网冗余要求 A/B 网各用一张网卡：仅在 B 网激活保存时校验两者网卡不能相同
     if (ui->rdo_netconfig_61850_B->isChecked()) {
         const QString aCard = m_network->netSlotA().netcard;
@@ -372,17 +322,6 @@ QString ChannelConfigController::saveSection61850(int projectId, int channelInde
 
     QSqlDatabase::database("project_conn").transaction();
 
-    // 通道只保存远动侧配置（本机网卡/IP 由协议配置按 A/B 网管理）
-    Channel61850Config cfg;
-    cfg.channelNo     = channelIndex + 1;
-    cfg.remoteIp      = ui->le_61850_remote_ip->text().trimmed();
-    cfg.remotePort    = ui->le_61850_remote_port->text().trimmed().toInt();
-    cfg.timeoutMs     = ui->le_61850_timeout->text().trimmed().toInt();
-    if (!DBManager::instance().saveChannel61850Config(projectId, cfg.channelNo, cfg)) {
-        QSqlDatabase::database("project_conn").rollback();
-        return "数据库写入失败";
-    }
-
     // 保存协议级配置（A/B 网卡+本机IP、SCD文件、IED选择、版本/端口/GOOSE/SV）
     Protocol61850Config protoCfg;
     // 先把当前界面值固化到当前网络槽位（未切换过的网络使用内存槽位既有值）
@@ -395,7 +334,8 @@ QString ChannelConfigController::saveSection61850(int projectId, int channelInde
     protoCfg.localIpB   = m_network->netSlotB().ip;
     protoCfg.localMaskB = m_network->netSlotB().mask;
     protoCfg.localGatewayB = m_network->netSlotB().gateway;
-    protoCfg.scdFile    = ui->le_netconfig_scdfile->text().trimmed();
+    // SCD 由工程导入流程统一管理，网络配置页不再维护文件路径副本。
+    protoCfg.scdFile    = m_window->scdFile();
     protoCfg.version    = m_61850Version;
     protoCfg.mmsPort    = m_61850MmsPort;
     protoCfg.gooseEnabled = m_61850GooseEnabled;

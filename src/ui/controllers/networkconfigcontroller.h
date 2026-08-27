@@ -16,7 +16,6 @@ class QComboBox;
 class QLineEdit;
 class QPushButton;
 class QJsonObject;
-class QProcess;
 class MainWindow;
 
 /// 61850 A/B 网各自的网卡与本机网络配置槽位
@@ -30,7 +29,7 @@ struct NetConfigPair
 
 /// 网络配置控制器（通道配置页 网络部分）
 ///
-/// 职责：网卡联动与自动回填、连接测试（104/61850/后台）、pkexec 提权设置网络、
+/// 职责：网卡联动与自动回填、104/后台连接测试、pkexec 提权设置网络、
 ///       61850 A/B 网切换、IED 表展示。测试 socket/定时器与连接状态由本类持有。
 class NetworkConfigController : public QObject
 {
@@ -65,7 +64,6 @@ public:
 
     /// 当前通道最近一次连接测试是否成功；切换通道或修改配置后自动失效。
     bool is104TestPassed() const { return m_104TestPassed && m_104Connected; }
-    bool is61850TestPassed() const { return m_61850TestPassed && m_61850Connected; }
 
     /// 刷新指定通道（0=104 1=后台 2=61850）的连接状态标签
     void refreshChannelStatus(int channel, const QString &netcard);
@@ -85,10 +83,6 @@ public:
                               const std::function<void(int,int)> &saveFn,
                               const std::function<void(int,int)> &loadFn,
                               const std::function<void()> &clearFn);
-    void switchChannel61850(int id, int *currentIndex,
-                            const std::function<void(int,int)> &saveFn,
-                            const std::function<void(int,int)> &loadFn,
-                            const std::function<void()> &clearFn);
 
     // ---- 网络应用（替代原 slot_set_*_net）----
     /// 保存并应用 104 本机网络；网络确认生效后再执行完成回调。
@@ -132,7 +126,6 @@ private:
 
     // ---- 连接测试入口 ----
     void test104Connection();
-    void test61850Connection();
     void testBackendConnection();
 
     // ---- 61850 A/B 网切换（保存原网络、载入目标网络、刷新 IED 表）----
@@ -201,10 +194,6 @@ private:
                        bool *testPassed, bool *connected,
                        QLabel *statusLabel, const QString &name);
 
-    // 61850 远动 IP Ping 测试
-    void finish61850Ping(bool passed, const QString &detail = {});
-    void cancel61850Ping();
-
     void updateConnStatus(QLabel *label, const QString &status);
     void updateApplyButtonStates();
     QStringList collectCheckedIedIPs();
@@ -224,12 +213,8 @@ private:
     bool m_backendConnected = false;
     bool m_backendTestPassed = false;
 
-    // ---- 61850 连接测试 ----
-    QProcess *m_61850PingProcess = nullptr;
-    QTimer *m_61850TestTimer = nullptr;
+    // ---- 61850 服务状态 ----
     bool m_61850Connected = false;
-    bool m_61850TestPassed = false;
-    bool m_61850PingTimedOut = false;
 
     // ---- 61850 A/B 网槽位（切换时保存/恢复）----
     NetConfigPair m_61850NetA;

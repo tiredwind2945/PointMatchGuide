@@ -312,12 +312,8 @@ void MainWindow::initChannelConfigPage()
             QMessageBox::warning(this, "61850保存配置", "请先打开工程！");
             return;
         }
-        if (!m_netConfigCtrl->is61850TestPassed()) {
-            QMessageBox::warning(this, "61850保存并启动", "请先完成当前61850配置的连接测试！");
-            return;
-        }
         int projectId = DBManager::instance().currentProjectId();
-        QString err = m_channelCtrl->saveSection61850(projectId, m_current61850ChannelIndex);
+        QString err = m_channelCtrl->saveSection61850(projectId);
         if (!err.isEmpty()) {
             QMessageBox::warning(this, "61850保存配置", "61850配置保存失败:\n" + err);
             return;
@@ -392,15 +388,8 @@ void MainWindow::initChannelConfigPage()
             m_simu61850Ctrl->setChannelIndex(id);
             m_simu61850Ctrl->refreshIpLabels();
         }
-        m_netConfigCtrl->switchChannel61850(
-            id, &m_current61850ChannelIndex,
-            [this](int pid, int idx) { m_channelCtrl->saveCurrentChannel61850Config(pid, idx); },
-            [this](int pid, int idx) { m_channelCtrl->loadChannel61850ConfigToUI(pid, idx); },
-            [this]() {
-                ui->le_61850_remote_ip->clear();
-                ui->le_61850_remote_port->clear();
-                ui->le_61850_timeout->clear();
-            });
+        // 61850 作为服务端时没有逐通道远端配置，切换仅影响模拟页面上下文。
+        m_current61850ChannelIndex = id;
     });
 }
 
@@ -900,9 +889,8 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     if (m_currentProjectId > 0) {
         m_channelCtrl->loadChannel104ConfigToUI(m_currentProjectId, m_currentChannelIndex);
         m_channelCtrl->loadChannelBackendConfigToUI(m_currentProjectId, m_currentBackendChannelIndex);
-        m_channelCtrl->loadChannel61850ConfigToUI(m_currentProjectId, m_current61850ChannelIndex);
         m_channelCtrl->loadProtocol61850ConfigToUI(m_currentProjectId);
-        // 同步当前通道索引到 61850 模拟，保证对端 IP 标签显示所选通道配置
+        // 同步当前通道索引到 61850 模拟，保证调试页面使用一致的通道上下文。
         if (m_simu61850Ctrl) {
             m_simu61850Ctrl->setChannelIndex(m_current61850ChannelIndex);
             m_simu61850Ctrl->refreshIpLabels();

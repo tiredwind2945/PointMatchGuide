@@ -206,17 +206,6 @@ struct Channel104Config {
                              // 1=南网扩展（SCO bit0=SCS 合/分、bit7=S/E；SEP S/E=bit7）
 };
 
-/// 后台通道配置（IEC61850 MMS）
-struct Channel61850Config {
-    int channelNo = 1;
-    QString localIp;
-    QString localMask;
-    QString localGateway;
-    QString remoteIp;
-    int remotePort = 102;
-    int timeoutMs = 5000;
-};
-
 struct ChannelBackendConfig {
     int channelNo = 1;
     QString netcard;

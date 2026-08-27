@@ -68,9 +68,9 @@ NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow 
 }
 void NetworkConfigController::init()
 {
-    // 当前远动地址 TCP 测试通过后，才允许保存配置并启动真实 104 连接。
+    // 104 主动连接远端，测试通过后才允许保存并连接；61850 是本机服务端，
+    // 其启动条件在保存和应用网络配置时校验。
     ui->btn_netconfig_104->setEnabled(false);
-    ui->btn_netconfig_61850->setEnabled(false);
     // 异步连接测试 socket（104）
     m_testSocket = new QTcpSocket(this);
     // IEC 104 目标通常位于隔离工业局域网，禁止继承系统 HTTP/SOCKS 代理；
@@ -203,51 +203,14 @@ void NetworkConfigController::init()
     ui->le_61850_mask->setValidator(ipValidator);
     ui->le_61850_gateway->setValidator(ipValidator);
     for (auto le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway}) resetStyle(le);
-    // 61850 远动信息配置
-    ui->le_61850_remote_ip->setPlaceholderText("远动IP地址");
-    ui->le_61850_remote_port->setPlaceholderText("102");
-    ui->le_61850_timeout->setPlaceholderText("超时(ms)");
-    ui->le_61850_remote_ip->setValidator(ipValidator);
-    ui->le_61850_remote_port->setValidator(portValidator);
-    { QIntValidator *v = new QIntValidator(100, 60000, this); ui->le_61850_timeout->setValidator(v); }
-    for (auto le : {ui->le_61850_remote_ip, ui->le_61850_remote_port, ui->le_61850_timeout}) resetStyle(le);
-    for (auto *le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
-                     ui->le_61850_remote_ip, ui->le_61850_remote_port, ui->le_61850_timeout}) {
+    // 修改本机监听配置后，服务状态回到网卡就绪检查结果。
+    for (auto *le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway}) {
         connect(le, &QLineEdit::textChanged, this, [this]() {
-            cancel61850Ping();
-            m_61850TestPassed = false;
             m_61850Connected = false;
-            updateConnStatus(ui->lbl_connstatus_61850, "未测试");
-            updateApplyButtonStates();
+            refreshNetworkStatusWidget(ui->cmb_61850_netcard->currentText(),
+                                       &m_61850Connected, ui->lbl_connstatus_61850);
         });
     }
-    // 61850 是本机服务端，测试按钮仅 Ping 远动客户端 IP，不主动连接其 102 端口。
-    m_61850PingProcess = new QProcess(this);
-    m_61850TestTimer  = new QTimer(this);
-    m_61850TestTimer->setSingleShot(true);
-    connect(m_61850PingProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [this](int exitCode, QProcess::ExitStatus status) {
-        if (m_61850PingTimedOut)
-            return;
-        QString detail = QString::fromLocal8Bit(
-            m_61850PingProcess->readAllStandardError()).trimmed();
-        if (detail.isEmpty())
-            detail = QString::fromLocal8Bit(
-                m_61850PingProcess->readAllStandardOutput()).trimmed();
-        finish61850Ping(status == QProcess::NormalExit && exitCode == 0, detail);
-    });
-    connect(m_61850PingProcess, &QProcess::errorOccurred, this,
-            [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart && !m_61850PingTimedOut)
-            finish61850Ping(false, "无法启动系统 ping 命令");
-    });
-    connect(m_61850TestTimer, &QTimer::timeout, this, [this]() {
-        m_61850PingTimedOut = true;
-        if (m_61850PingProcess->state() != QProcess::NotRunning)
-            m_61850PingProcess->kill();
-        finish61850Ping(false, "Ping 超时");
-    });
-    connect(ui->btn_conntest_61850, &QPushButton::clicked, this, &NetworkConfigController::test61850Connection);
 
     // 61850 A/B 网切换：交换网卡+本机IP配置并刷新 IED 表 IP 列
     connect(ui->rdo_netconfig_61850_A, &QRadioButton::toggled, this, [this](bool checked) {
@@ -480,64 +443,6 @@ void NetworkConfigController::test104Connection()
         &m_104TestPassed, ui->lbl_connstatus_104, "远动");
 }
 
-void NetworkConfigController::test61850Connection()
-{
-    cancel61850Ping();
-    m_61850Connected = false;
-    m_61850TestPassed = false;
-    updateApplyButtonStates();
-    const QString remoteIp = ui->le_61850_remote_ip->text().trimmed();
-    if (remoteIp.isEmpty() || !ui->le_61850_remote_ip->hasAcceptableInput()) {
-        updateConnStatus(ui->lbl_connstatus_61850, "未测试");
-        QMessageBox::warning(m_window, "测试连接", "请输入合法的远动 IP 地址！");
-        return;
-    }
-    int timeoutMs = ui->le_61850_timeout->text().trimmed().toInt();
-    if (timeoutMs <= 0) timeoutMs = 3000;
-    ui->btn_conntest_61850->setEnabled(false);
-    updateConnStatus(ui->lbl_connstatus_61850, "Ping 测试中...");
-    m_61850PingTimedOut = false;
-#ifdef Q_OS_WIN
-    m_61850PingProcess->start("ping", {"-n", "1", "-w", QString::number(timeoutMs), remoteIp});
-#else
-    const int timeoutSec = qMax(1, (timeoutMs + 999) / 1000);
-    m_61850PingProcess->start("ping", {"-c", "1", "-W", QString::number(timeoutSec), remoteIp});
-#endif
-    m_61850TestTimer->start(timeoutMs + 500);
-}
-
-void NetworkConfigController::finish61850Ping(bool passed, const QString &detail)
-{
-    m_61850TestTimer->stop();
-    m_61850TestPassed = passed;
-    m_61850Connected = passed;
-    ui->btn_conntest_61850->setEnabled(true);
-    updateApplyButtonStates();
-    updateConnStatus(ui->lbl_connstatus_61850, passed ? "测试通过" : "测试失败");
-    if (passed) {
-        QMessageBox::information(m_window, "测试连接",
-            QString("远动 IP 可达，Ping 测试通过！\n目标地址: %1")
-                .arg(ui->le_61850_remote_ip->text().trimmed()));
-    } else {
-        const QString suffix = detail.isEmpty() ? QString() : "\n原因: " + detail;
-        QMessageBox::warning(m_window, "测试连接", "远动 IP Ping 不通。" + suffix);
-    }
-}
-
-void NetworkConfigController::cancel61850Ping()
-{
-    if (m_61850TestTimer)
-        m_61850TestTimer->stop();
-    m_61850PingTimedOut = true;
-    if (m_61850PingProcess && m_61850PingProcess->state() != QProcess::NotRunning) {
-        m_61850PingProcess->kill();
-        // 确保复用 QProcess 发起下一次测试时，旧进程已经完全退出。
-        m_61850PingProcess->waitForFinished(1000);
-    }
-    if (ui->btn_conntest_61850)
-        ui->btn_conntest_61850->setEnabled(true);
-}
-
 void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *socket,
                                   QLineEdit *ipLe, QLineEdit *portLe,
                                   bool *testPassed, bool *connected,
@@ -603,7 +508,6 @@ void NetworkConfigController::onBackendNetcardChanged(const QString &netcard)
 
 void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
 {
-    m_61850TestPassed = false;
     handleNetcardChanged(netcard,
                          ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
                          &m_61850Connected, ui->lbl_connstatus_61850);
@@ -650,7 +554,6 @@ void NetworkConfigController::updateConnStatus(QLabel *label, const QString &sta
 void NetworkConfigController::updateApplyButtonStates()
 {
     ui->btn_netconfig_104->setEnabled(is104TestPassed());
-    ui->btn_netconfig_61850->setEnabled(is61850TestPassed());
 }
 
 void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
@@ -1184,9 +1087,7 @@ void NetworkConfigController::applyNet61850Fields(const NetConfigPair &slot)
 
 void NetworkConfigController::switchNet61850Network(bool toB)
 {
-    m_61850TestPassed = false;
     m_61850Connected = false;
-    updateApplyButtonStates();
     // 保存当前界面值到原网络槽位
     NetConfigPair &leave = toB ? m_61850NetA : m_61850NetB;
     captureNet61850Fields(leave);
@@ -1309,13 +1210,11 @@ void NetworkConfigController::updateChannelConnStatus(int channel, const QString
 
 void NetworkConfigController::resetChannelStates()
 {
-    cancel61850Ping();
     m_104Connected = false;
     m_backendConnected = false;
     m_61850Connected = false;
     m_104TestPassed = false;
     m_backendTestPassed = false;
-    m_61850TestPassed = false;
     updateApplyButtonStates();
     updateConnStatus(ui->lbl_connstatus_104, "未连接");
     updateConnStatus(ui->lbl_connstatus_backend, "未连接");
@@ -1340,17 +1239,6 @@ void NetworkConfigController::switchChannelBackend(
 {
     switchChannel(id, currentIndex, m_backendTestSocket, &m_backendConnected, ui->lbl_connstatus_backend,
                   saveFn, loadFn, clearFn, m_backendTestTimer, &m_backendTestPassed, ui->btn_conntest_backend);
-}
-
-void NetworkConfigController::switchChannel61850(
-    int id, int *currentIndex,
-    const std::function<void(int,int)> &saveFn,
-    const std::function<void(int,int)> &loadFn,
-    const std::function<void()> &clearFn)
-{
-    cancel61850Ping();
-    switchChannel(id, currentIndex, nullptr, &m_61850Connected, ui->lbl_connstatus_61850,
-                  saveFn, loadFn, clearFn, m_61850TestTimer, &m_61850TestPassed, ui->btn_conntest_61850);
 }
 
 void NetworkConfigController::setNetSlots(const NetConfigPair &a, const NetConfigPair &b)

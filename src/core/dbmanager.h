@@ -62,11 +62,9 @@ public:
     bool saveChannel104Config(int projectId, int channelNo, const Channel104Config &cfg);
     Channel104Config loadChannel104Config(int projectId, int channelNo);
 
-    // ---- 后台/61850 通道配置 ----
+    // ---- 后台通道配置 ----
     bool saveChannelBackendConfig(int projectId, int channelNo, const ChannelBackendConfig &cfg);
-    bool saveChannel61850Config(int projectId, int channelNo, const Channel61850Config &cfg);
     QSqlDatabase projectDb() const { return m_projectDb; }
-    Channel61850Config loadChannel61850Config(int projectId, int channelNo);
     ChannelBackendConfig loadChannelBackendConfig(int projectId, int channelNo);
 
     // ---- IEC61850 协议配置 ----

@@ -72,7 +72,6 @@ Simu61850View mainWindow61850View(Ui::MainWindow *ui)
     view.stats = ui->lbl_61850_stats;
     view.status = ui->lbl_61850_status;
     view.localIp = ui->lbl_simu61850_ip;
-    view.remoteIp = ui->lbl_simu61850_remoteip;
     view.iedSearch = ui->le_61850_ied_search;
     view.search = ui->le_61850_search;
     view.period = ui->le_61850_period;
@@ -539,17 +538,14 @@ void Simu61850Controller::refreshIpLabels()
         return;
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
-    // 本机 IP 由协议配置按 A/B 网提供，远动 IP 从当前所选通道读取
+    // 61850 是服务端，仅展示当前 A/B 网对应的本机监听 IP。
     const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
-    const Channel61850Config cfg = DBManager::instance().loadChannel61850Config(projectId, m_channelIndex + 1);
     const QString localIp = (pcfg.netType == "B") ? pcfg.localIpB : pcfg.localIp;
 
     if (m_view.localIp)
         m_view.localIp->setText(localIp.isEmpty() ? "---" : localIp);
-    if (m_view.remoteIp)
-        m_view.remoteIp->setText(cfg.remoteIp.isEmpty() ? "---" : cfg.remoteIp);
 
-    // 本机/对端 IP 均未配置时，不允许启动 61850 服务
+    // 本机监听 IP 未配置时不允许启动 61850 服务。
     updateActionButtons();
 }
 
@@ -786,7 +782,7 @@ void Simu61850Controller::updateActionButtons()
     // 变位/赋值/批量发送类操作需存在接收方，避免无连接时空转
     const bool hasReceiver = hasActiveReceiver();
 
-    // 启动按钮：服务未运行/未启动中 且 本机或对端 IP 至少一项已配置
+    // 启动按钮：服务未运行/未启动中，且本机监听 IP 已配置。
     if (m_view.start == m_view.stop) {
         m_view.start->setText(running || starting
             ? QStringLiteral("停止61850服务") : QStringLiteral("启动61850服务"));

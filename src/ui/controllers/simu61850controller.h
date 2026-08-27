@@ -52,7 +52,6 @@ struct Simu61850View
     QLabel *stats = nullptr;
     QLabel *status = nullptr;
     QLabel *localIp = nullptr;
-    QLabel *remoteIp = nullptr;
     QLineEdit *iedSearch = nullptr;
     QLineEdit *search = nullptr;
     QLineEdit *period = nullptr;

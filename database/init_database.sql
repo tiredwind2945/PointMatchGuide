@@ -338,24 +338,6 @@ CREATE TABLE IF NOT EXISTS channel_104_config
 );
 
 --------------------------------------------------------
--- IEC61850 通道配置（远动侧）
---------------------------------------------------------
-CREATE TABLE IF NOT EXISTS channel_61850_config
-(
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id    INTEGER NOT NULL,
-    channel_no    INTEGER NOT NULL DEFAULT 1,
-    local_ip      TEXT DEFAULT '',
-    local_mask    TEXT DEFAULT '',
-    local_gateway TEXT DEFAULT '',
-    remote_ip     TEXT DEFAULT '',
-    remote_port   INTEGER DEFAULT 102,
-    timeout_ms    INTEGER DEFAULT 5000,
-    update_time   DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(project_id, channel_no)
-);
-
---------------------------------------------------------
 -- 监控后台通道配置
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS channel_backend_config
