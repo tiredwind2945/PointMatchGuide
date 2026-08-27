@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>NetworkToolSettingsDialog</class>
+ <widget class="QDialog" name="NetworkToolSettingsDialog">
+  <property name="windowTitle"><string>网络排障工具 - 设置</string></property>
+  <layout class="QVBoxLayout" name="main_layout">
+   <item><layout class="QFormLayout" name="form_layout">
+    <item row="0" column="0"><widget class="QLabel" name="lbl_ping_count"><property name="text"><string>默认 Ping 次数</string></property></widget></item><item row="0" column="1"><widget class="QSpinBox" name="spb_ping_count"><property name="minimum"><number>1</number></property><property name="maximum"><number>100</number></property></widget></item>
+    <item row="1" column="0"><widget class="QLabel" name="lbl_ping_timeout"><property name="text"><string>Ping 超时</string></property></widget></item><item row="1" column="1"><widget class="QSpinBox" name="spb_ping_timeout"><property name="suffix"><string> ms</string></property><property name="minimum"><number>100</number></property><property name="maximum"><number>60000</number></property></widget></item>
+    <item row="2" column="0"><widget class="QLabel" name="lbl_tcp_timeout"><property name="text"><string>TCP 连接超时</string></property></widget></item><item row="2" column="1"><widget class="QSpinBox" name="spb_tcp_timeout"><property name="suffix"><string> ms</string></property><property name="minimum"><number>500</number></property><property name="maximum"><number>30000</number></property></widget></item>
+    <item row="3" column="0"><widget class="QLabel" name="lbl_log_max"><property name="text"><string>日志最大条数</string></property></widget></item><item row="3" column="1"><widget class="QSpinBox" name="spb_log_max"><property name="minimum"><number>100</number></property><property name="maximum"><number>10000</number></property></widget></item>
+    <item row="4" column="0"><widget class="QLabel" name="lbl_capture_dir"><property name="text"><string>抓包保存目录</string></property></widget></item><item row="4" column="1"><layout class="QHBoxLayout" name="capture_dir_layout"><item><widget class="QLineEdit" name="le_capture_dir"/></item><item><widget class="QPushButton" name="btn_browse_capture_dir"><property name="text"><string>浏览…</string></property></widget></item></layout></item>
+    <item row="5" column="0" colspan="2"><widget class="QCheckBox" name="chk_auto_scroll"><property name="text"><string>自动滚动运行结果</string></property></widget></item>
+    <item row="6" column="0" colspan="2"><widget class="QCheckBox" name="chk_remember_target"><property name="text"><string>记住上次目标 IP / 域名</string></property></widget></item>
+   </layout></item>
+   <item><widget class="QDialogButtonBox" name="btn_buttons"><property name="standardButtons"><set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set></property></widget></item>
+  </layout>
+ </widget>
+ <resources/><connections/>
+</ui>

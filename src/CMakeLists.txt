@@ -160,6 +160,7 @@ set(SRC_FILES
     ui/dialogs/filetransferdialog.cpp
     ui/controllers/filetransfercontroller.cpp
     ui/dialogs/networktooldialog.cpp
+    ui/dialogs/networktoolsettingsdialog.cpp
     ui/controllers/networktoolcontroller.cpp
     core/networktool/networktooltypes.h
     core/networktool/networktoolservices.h
@@ -245,6 +246,7 @@ set(UI_FILES
     ui/dialogs/logindialog.ui
     ui/dialogs/filetransferdialog.ui
     ui/dialogs/networktooldialog.ui
+    ui/dialogs/networktoolsettingsdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
@@ -937,12 +939,35 @@ target_link_libraries(pmg_networktoolvalidation_test PRIVATE Qt5::Core Qt5::Netw
 set_target_properties(pmg_networktoolvalidation_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME networktoolvalidation COMMAND pmg_networktoolvalidation_test)
 
+# 网络排障分层编译回归：验证 Controller、对话框、AutoUIC/MOC 的接口一致性。
+add_library(pmg_networktool_compile_test OBJECT
+    core/networktool/networktoolservices.h
+    core/networktool/networktoolvalidation.cpp
+    ui/controllers/networktoolcontroller.cpp
+    ui/controllers/networktoolcontroller.h
+    ui/dialogs/networktooldialog.cpp
+    ui/dialogs/networktooldialog.h
+    ui/dialogs/networktooldialog.ui
+    ui/dialogs/networktoolsettingsdialog.cpp
+    ui/dialogs/networktoolsettingsdialog.h
+    ui/dialogs/networktoolsettingsdialog.ui
+)
+target_include_directories(pmg_networktool_compile_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/ui/controllers
+    ${PROJECT_SOURCE_DIR}/ui/dialogs
+)
+target_link_libraries(pmg_networktool_compile_test PRIVATE
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network)
+set_target_properties(pmg_networktool_compile_test PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC OFF)
+
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
     modeslideshow columnfilter filterheader filetransfercore filetransferlifecycle
+    networktoolvalidation
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")

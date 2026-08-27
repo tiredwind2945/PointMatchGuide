@@ -99,8 +99,62 @@ struct LogEntry {
     QString message;
 };
 
+/// V1.0 网络排障工具全局设置。
+struct NetworkToolSettings {
+    int pingCount = 4;
+    int pingTimeoutMs = 1000;
+    int tcpTimeoutMs = 3000;
+    QString captureSaveDir;
+    int logMaxEntries = 2000;
+    bool autoScrollResults = true;
+    bool rememberLastTarget = false;
+    QString lastTarget;
+};
+
+/// Ping 统计结果（由 Ping 输出解析得到）。
+struct PingStatistics {
+    int sent = 0;
+    int received = 0;
+    int lost = 0;
+    double lossRate = 0.0;
+    double minMs = 0.0;
+    double maxMs = 0.0;
+    double avgMs = 0.0;
+    bool valid = false;
+};
+
+/// 路由分析结果：目标 IP 经由哪张网卡出去。
+struct RouteAnalysisResult {
+    QString target;
+    QString interfaceName;
+    QString localIp;
+    QString nextHop;
+    bool isOnLink = false;
+    bool valid = false;
+};
+
+/// 一键诊断的综合结果。
+struct DiagnosisStep {
+    QString name;
+    bool passed = false;
+    QString description;
+    QString suggestion;
+};
+
+struct DiagnosisReport {
+    QString target;
+    Scenario scenario = Scenario::Iec104;
+    QList<DiagnosisStep> steps;
+    QString conclusion;
+    QList<QString> suggestions;
+};
+
 } // namespace NetworkTool
 
 Q_DECLARE_METATYPE(NetworkTool::OperationResult)
 Q_DECLARE_METATYPE(NetworkTool::LogEntry)
 Q_DECLARE_METATYPE(NetworkTool::ToolState)
+Q_DECLARE_METATYPE(NetworkTool::TaskType)
+Q_DECLARE_METATYPE(NetworkTool::PingStatistics)
+Q_DECLARE_METATYPE(NetworkTool::RouteAnalysisResult)
+Q_DECLARE_METATYPE(NetworkTool::DiagnosisReport)

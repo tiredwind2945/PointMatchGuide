@@ -1,11 +1,17 @@
 #include "networktooldialog.h"
 #include "ui_networktooldialog.h"
 #include "ui/controllers/networktoolcontroller.h"
+#include "networktoolsettingsdialog.h"
+#include "core/networktool/networktoolvalidation.h"
 
+#include <QClipboard>
 #include <QFileDialog>
 #include <QHeaderView>
+#include <QMessageBox>
+#include <QScrollBar>
 #include <QTableWidgetItem>
 #include <QTextDocument>
+#include <QTimer>
 
 using namespace NetworkTool;
 
@@ -15,34 +21,61 @@ NetworkToolDialog::NetworkToolDialog(QWidget *parent)
     , m_controller(std::make_unique<NetworkToolController>())
 {
     ui->setupUi(this);
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+
+    // 表格初始化
+    ui->txb_results->document()->setMaximumBlockCount(m_controller->settings().logMaxEntries);
+    ui->tbw_interfaces->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    ui->tbw_arp->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+
     setupConnections();
+    applySettings(m_controller->settings());
     applyCommonTarget();
     applyScenarioDefaults(ui->cmb_scenario->currentIndex());
     updateInterfaceProbeControls(ui->cmb_interface_probe_type->currentIndex());
-    ui->txb_results->document()->setMaximumBlockCount(2000);
-    ui->tbw_interfaces->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    ui->tbw_arp->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_controller->refreshNetworkInformation();
+
+    // 状态栏定时更新
+    updateStatusBar();
+    m_statusTimer = std::make_unique<QTimer>();
+    connect(m_statusTimer.get(), &QTimer::timeout, this, &NetworkToolDialog::updateStatusBar);
+    m_statusTimer->start(1000);
 }
 
 NetworkToolDialog::~NetworkToolDialog()
 {
+    auto settings = m_controller->settings();
+    settings.lastTarget = ui->le_target->text().trimmed();
+    m_controller->setSettings(settings);
     m_controller->shutdown();
 }
 
 void NetworkToolDialog::setupConnections()
 {
+    // ── 公共目标联动 ──
     connect(ui->le_target, &QLineEdit::textChanged, this, [this]() { applyCommonTarget(); });
     connect(ui->cmb_scenario, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int index) { applyScenarioDefaults(index); });
     connect(ui->cmb_interface_probe_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int index) { updateInterfaceProbeControls(index); });
 
+    // ── 顶部工具栏 ──
     connect(ui->btn_refresh, &QPushButton::clicked, m_controller.get(),
             &NetworkToolController::refreshNetworkInformation);
-    connect(ui->btn_ping, &QPushButton::clicked, this,
+    connect(ui->btn_settings, &QPushButton::clicked, this, [this]() {
+        NetworkToolSettingsDialog dialog(this);
+        dialog.setSettings(m_controller->settings());
+        if (dialog.exec() == QDialog::Accepted) {
+            auto settings = dialog.settings();
+            settings.lastTarget = ui->le_target->text().trimmed();
+            applySettings(settings);
+        }
+    });
+
+    // ── 顶部快捷检测按钮 ──
+    connect(ui->btn_quick_ping, &QPushButton::clicked, this,
             [this]() { m_controller->startPing(pingRequest()); });
-    connect(ui->btn_tcp_probe, &QPushButton::clicked, this,
+    connect(ui->btn_quick_tcp, &QPushButton::clicked, this,
             [this]() { m_controller->startTcpProbe(tcpProbeRequest()); });
     connect(ui->btn_quick_104, &QPushButton::clicked, this,
             [this]() { m_controller->startQuickIec104Probe(ui->le_target->text().trimmed()); });
@@ -57,9 +90,33 @@ void NetworkToolDialog::setupConnections()
         request.pingTimeoutMs = ui->spb_ping_timeout->value();
         m_controller->startDiagnosis(request);
     });
+
+    // ── Ping 卡片 ──
+    connect(ui->btn_ping_start, &QPushButton::clicked, this,
+            [this]() { m_controller->startPing(pingRequest()); });
+
+    // ── TCP 端口检测卡片 ──
+    connect(ui->btn_tcp_probe_start, &QPushButton::clicked, this,
+            [this]() { m_controller->startTcpProbe(tcpProbeRequest()); });
+    connect(ui->btn_tcp_102, &QPushButton::clicked, this, [this]() {
+        ui->spb_tcp_port->setValue(102);
+    });
+    connect(ui->btn_tcp_2404, &QPushButton::clicked, this, [this]() {
+        ui->spb_tcp_port->setValue(2404);
+    });
+
+    // ── 本机端口占用卡片 ──
     connect(ui->btn_local_port, &QPushButton::clicked, this, [this]() {
         m_controller->queryLocalPort({static_cast<quint16>(ui->spb_local_port->value())});
     });
+
+    // ── 网卡详情与路由 ──
+    connect(ui->btn_interface_details, &QPushButton::clicked, this, [this]() {
+        showInterfaceDetails();
+        showRouteAnalysis();
+    });
+
+    // ── 指定网卡连接测试 ──
     connect(ui->btn_interface_probe, &QPushButton::clicked, this, [this]() {
         InterfaceProbeRequest request;
         request.interfaceId = ui->cmb_interface_probe->currentData().toString();
@@ -70,8 +127,12 @@ void NetworkToolDialog::setupConnections()
         request.port = static_cast<quint16>(ui->spb_interface_port->value());
         m_controller->startInterfaceProbe(request);
     });
+
+    // ── ARP ──
     connect(ui->btn_arp_refresh, &QPushButton::clicked, m_controller.get(),
             &NetworkToolController::refreshArpTable);
+
+    // ── 抓包 ──
     connect(ui->btn_capture_start, &QPushButton::clicked, this, [this]() {
         PacketCaptureRequest request;
         request.interfaceId = ui->cmb_capture_interface->currentData().toString();
@@ -86,6 +147,11 @@ void NetworkToolDialog::setupConnections()
         if (!path.isEmpty())
             m_controller->savePacketCapture(path);
     });
+
+    // ── 运行结果按钮 ──
+    connect(ui->btn_copy_all, &QPushButton::clicked, this, [this]() {
+        QApplication::clipboard()->setText(ui->txb_results->toPlainText());
+    });
     connect(ui->btn_clear, &QPushButton::clicked, ui->txb_results, &QTextBrowser::clear);
     connect(ui->btn_export, &QPushButton::clicked, this, [this]() {
         const QString path = QFileDialog::getSaveFileName(
@@ -94,8 +160,11 @@ void NetworkToolDialog::setupConnections()
         if (!path.isEmpty())
             m_controller->exportReport(path);
     });
+
+    // ── Controller 信号 ──
     connect(m_controller.get(), &NetworkToolController::logAdded,
             this, &NetworkToolDialog::appendLog);
+
     connect(m_controller.get(), &NetworkToolController::interfacesChanged,
             this, [this](const QList<NetworkInterfaceInfo> &interfaces) {
         ui->tbw_interfaces->setRowCount(interfaces.size());
@@ -116,7 +185,9 @@ void NetworkToolDialog::setupConnections()
             ui->cmb_interface_probe->setItemData(row, info.ipv4Address, Qt::UserRole + 1);
             ui->cmb_capture_interface->addItem(display, info.id);
         }
+        updateStatusBar();
     });
+
     connect(m_controller.get(), &NetworkToolController::arpTableChanged,
             this, [this](const QList<ArpEntry> &entries) {
         ui->tbw_arp->setRowCount(entries.size());
@@ -129,13 +200,45 @@ void NetworkToolDialog::setupConnections()
             ui->tbw_arp->setItem(row, 2, typeItem.release());
         }
     });
+
     connect(m_controller.get(), &NetworkToolController::stateChanged,
             this, [this](ToolState state) {
         static const char *states[] = {"就绪", "检测中", "抓包中", "异常"};
-        ui->lbl_status->setText(QStringLiteral("状态：%1")
-            .arg(QString::fromUtf8(states[static_cast<int>(state)])));
+        const int idx = static_cast<int>(state);
+        ui->lbl_tool_status->setText(QStringLiteral("状态：%1")
+            .arg(QString::fromUtf8(states[idx])));
         ui->btn_capture_start->setEnabled(state != ToolState::Capturing);
         ui->btn_capture_stop->setEnabled(state == ToolState::Capturing);
+    });
+    connect(m_controller.get(), &NetworkToolController::taskRunningChanged,
+            this, [this](TaskType task, bool running) {
+        if (task == TaskType::Ping) {
+            ui->btn_quick_ping->setEnabled(!running);
+            ui->btn_ping_start->setEnabled(!running);
+        } else if (task == TaskType::TcpProbe || task == TaskType::InterfaceProbe) {
+            ui->btn_quick_tcp->setEnabled(!running);
+            ui->btn_quick_104->setEnabled(!running);
+            ui->btn_quick_61850->setEnabled(!running);
+            ui->btn_tcp_probe_start->setEnabled(!running);
+            ui->btn_interface_probe->setEnabled(!running);
+        }
+    });
+
+    connect(m_controller.get(), &NetworkToolController::routeAnalysisReady,
+            this, [this](const RouteAnalysisResult &result) {
+        ui->txb_route_analysis->setText(formatRouteAnalysis(result));
+    });
+    connect(m_controller.get(), &NetworkToolController::diagnosisReady,
+            this, [this](const DiagnosisReport &report) {
+        QString text = QStringLiteral("诊断目标：%1\n").arg(report.target);
+        for (const DiagnosisStep &step : report.steps) {
+            text += QStringLiteral("%1 %2：%3\n")
+                .arg(step.passed ? QStringLiteral("✓") : QStringLiteral("✕"),
+                     step.name, step.description);
+            if (!step.suggestion.isEmpty()) text += QStringLiteral("  建议：%1\n").arg(step.suggestion);
+        }
+        text += QStringLiteral("综合判断：%1").arg(report.conclusion);
+        ui->txb_results->append(text);
     });
 }
 
@@ -168,12 +271,92 @@ void NetworkToolDialog::updateInterfaceProbeControls(int index)
     ui->spb_interface_port->setEnabled(index == 1);
 }
 
+void NetworkToolDialog::updateStatusBar()
+{
+    // 计算机名
+    ui->lbl_hostname->setText(QStringLiteral("计算机名：%1").arg(m_controller->hostName()));
+    // 默认出口网卡
+    const NetworkInterfaceInfo defIface = m_controller->defaultGatewayInterface();
+    if (!defIface.name.isEmpty()) {
+        ui->lbl_current_iface->setText(QStringLiteral("当前网卡：%1（%2）")
+            .arg(defIface.name, defIface.ipv4Address));
+    } else {
+        ui->lbl_current_iface->setText(QStringLiteral("当前网卡：-"));
+    }
+    // 当前时间
+    ui->lbl_datetime->setText(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+}
+
+void NetworkToolDialog::showInterfaceDetails()
+{
+    const auto interfaces = m_controller->cachedInterfaces();
+    if (interfaces.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("网卡详情"), QStringLiteral("无可用网卡信息，请先刷新。"));
+        return;
+    }
+
+    QString detail;
+    for (const NetworkInterfaceInfo &iface : interfaces) {
+        detail += QStringLiteral("── %1 ──\n").arg(iface.name);
+        detail += QStringLiteral("  IPv4 地址：%1\n").arg(iface.ipv4Address);
+        detail += QStringLiteral("  子网掩码：%1\n").arg(iface.netmask);
+        detail += QStringLiteral("  MAC 地址：%1\n").arg(iface.macAddress);
+        detail += QStringLiteral("  状态：%1\n").arg(iface.state);
+        detail += QStringLiteral("  Interface Index：%1\n\n").arg(iface.interfaceIndex);
+    }
+
+    // 路由表
+    const auto routes = m_controller->cachedRoutes();
+    if (!routes.isEmpty()) {
+        detail += QStringLiteral("── 路由表 ──\n");
+        detail += QStringLiteral("%1 | %2 | %3 | %4 | %5\n")
+            .arg(QStringLiteral("目标网络"), QStringLiteral("子网掩码"),
+                 QStringLiteral("网关"), QStringLiteral("网卡"), QStringLiteral("Metric"));
+        for (const RouteInfo &route : routes) {
+            detail += QStringLiteral("%1 | %2 | %3 | %4 | %5\n")
+                .arg(route.destination, route.netmask, route.gateway,
+                     route.interfaceName).arg(route.metric);
+        }
+    }
+
+    ui->txb_route_analysis->setText(detail);
+}
+
+void NetworkToolDialog::showRouteAnalysis()
+{
+    const QString target = ui->le_target->text().trimmed();
+    if (target.isEmpty()) return;
+
+    const RouteAnalysisResult result = m_controller->analyzeTargetRoute(target);
+    const QString formatted = formatRouteAnalysis(result);
+    const QString existing = ui->txb_route_analysis->toPlainText();
+    if (existing.isEmpty()) {
+        ui->txb_route_analysis->setText(formatted);
+    } else {
+        ui->txb_route_analysis->setText(existing + QStringLiteral("\n\n") + formatted);
+    }
+}
+
 void NetworkToolDialog::appendLog(const LogEntry &entry)
 {
     static const char *levels[] = {"INFO", "SUCCESS", "WARNING", "ERROR"};
+    QScrollBar *scrollBar = ui->txb_results->verticalScrollBar();
+    const int previousValue = scrollBar->value();
     ui->txb_results->append(QStringLiteral("[%1] [%2] %3")
         .arg(entry.timestamp.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
              QString::fromLatin1(levels[static_cast<int>(entry.level)]), entry.message));
+    if (!m_controller->settings().autoScrollResults) scrollBar->setValue(previousValue);
+}
+
+void NetworkToolDialog::applySettings(const NetworkToolSettings &settings)
+{
+    m_controller->setSettings(settings);
+    ui->spb_ping_count->setValue(settings.pingCount);
+    ui->spb_ping_timeout->setValue(settings.pingTimeoutMs);
+    ui->txb_results->document()->setMaximumBlockCount(settings.logMaxEntries);
+    if (settings.rememberLastTarget && !settings.lastTarget.isEmpty()) {
+        ui->le_target->setText(settings.lastTarget);
+    }
 }
 
 PingRequest NetworkToolDialog::pingRequest() const
