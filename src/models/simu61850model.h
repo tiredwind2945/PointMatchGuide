@@ -67,6 +67,10 @@ public:
     /// 从数据库加载所有 SCD 点
     void loadFromDB(int projectId);
 
+    /// 从解析后的 SCD 点快照加载。独立工具与工程数据库入口统一汇入此边界，
+    /// 后续筛选、操作、运行状态和通信更新均使用同一模型实现。
+    void loadFromScd(const QVector<IEDInfo> &ieds);
+
     /// 点操作能力（UI 菜单/双击行为按此分派）
     PointAction pointAction(int row) const;
 
@@ -148,6 +152,8 @@ signals:
                       const QDateTime &timestamp);
 
 private:
+    /// 用规范化点快照重建模型，并保留引用未变化点的运行值。
+    void loadPoints(QVector<Simu61850Point> points);
     /// 重建 reference → 行号索引（loadFromDB/clear 后调用）
     void rebuildRefIndex();
 

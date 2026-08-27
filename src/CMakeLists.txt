@@ -217,6 +217,7 @@ set(MODEL_FILES
     models/simu104model.cpp
     models/simu104filterproxy.cpp
     models/simu61850model.cpp
+    models/simu61850pointloader.h
     models/simu61850filterproxy.cpp
     models/mappingmodel.cpp
     models/mappingfilterproxy.cpp
@@ -621,6 +622,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     models/simu104filterproxy.h
     models/simu61850model.cpp
     models/simu61850model.h
+    models/simu61850pointloader.h
     models/simu61850filterproxy.cpp
     models/simu61850filterproxy.h
     core/filetransfer/remotefileinfo.cpp
@@ -772,9 +774,12 @@ add_executable(pmg_iec61850simuhelper_test
 )
 target_include_directories(pmg_iec61850simuhelper_test PRIVATE
     ${PROJECT_SOURCE_DIR}/ui/dialogs
+    ${PROJECT_SOURCE_DIR}/models
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}
 )
 target_link_libraries(pmg_iec61850simuhelper_test PRIVATE
-    Qt5::Core Qt5::Test)
+    Qt5::Core Qt5::Test PowerComm::Data)
 add_test(NAME iec61850simuhelper COMMAND pmg_iec61850simuhelper_test)
 
 # 映射重建单元测试（评审项5 跨 worker 公共流程重构的回归）

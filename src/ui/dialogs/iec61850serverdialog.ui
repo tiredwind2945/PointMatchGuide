@@ -252,23 +252,13 @@
         </widget>
        </item>
        <item>
-        <widget class="QTreeWidget" name="tree_ied">
+        <widget class="QTreeView" name="tree_ied">
          <property name="minimumSize">
           <size>
            <width>180</width>
            <height>0</height>
           </size>
          </property>
-         <column>
-          <property name="text">
-           <string>IED名称</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>状态</string>
-          </property>
-         </column>
         </widget>
        </item>
       </layout>
@@ -409,38 +399,13 @@
         </layout>
        </item>
        <item>
-        <widget class="QTableWidget" name="table_points">
+        <widget class="QTableView" name="table_points">
          <property name="alternatingRowColors">
           <bool>true</bool>
          </property>
          <property name="selectionBehavior">
           <enum>QAbstractItemView::SelectRows</enum>
          </property>
-         <column>
-          <property name="text">
-           <string>引用</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>描述</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>类型</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>值</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>品质</string>
-          </property>
-         </column>
         </widget>
        </item>
       </layout>

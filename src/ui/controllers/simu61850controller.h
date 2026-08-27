@@ -15,11 +15,62 @@ QT_END_NAMESPACE
 class MainWindow;
 class Simu61850Model;
 class Simu61850FilterProxy;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class QRadioButton;
+class QSplitter;
 class QStandardItemModel;
+class QTableView;
 class QTimer;
 class QEvent;
 class QThread;
+class QTreeView;
+class QWidget;
 namespace PowerComm::Iec61850::Goose { class GooseEngine; }
+
+/// 61850 模拟页面控件绑定。
+///
+/// Controller 仅依赖这组公共控件，不再依赖 MainWindow 的生成 UI 类型；主界面和
+/// 独立工具分别组装绑定，即可共享同一套交互与通信编排。
+struct Simu61850View
+{
+    QPushButton *start = nullptr;
+    QPushButton *stop = nullptr;
+    QPushButton *query = nullptr;
+    QPushButton *refresh = nullptr;
+    QPushButton *resetAll = nullptr;
+    QPushButton *resetYx = nullptr;
+    QPushButton *sendAll = nullptr;
+    QPushButton *autoStart = nullptr;
+    QPushButton *autoStop = nullptr;
+    QComboBox *iedFilter = nullptr;
+    QComboBox *typeFilter = nullptr;
+    QComboBox *fcFilter = nullptr;
+    QLabel *stats = nullptr;
+    QLabel *status = nullptr;
+    QLabel *localIp = nullptr;
+    QLabel *remoteIp = nullptr;
+    QLineEdit *iedSearch = nullptr;
+    QLineEdit *search = nullptr;
+    QLineEdit *period = nullptr;
+    QLineEdit *step = nullptr;
+    QLineEdit *minimum = nullptr;
+    QLineEdit *maximum = nullptr;
+    QListWidget *events = nullptr;
+    QListWidget *frames = nullptr;
+    QRadioButton *periodic = nullptr;
+    QRadioButton *random = nullptr;
+    QRadioButton *sine = nullptr;
+    QSplitter *mainSplitter = nullptr;
+    QSplitter *bottomSplitter = nullptr;
+    QTableView *points = nullptr;
+    QTreeView *iedTree = nullptr;
+
+    bool isComplete() const;
+};
 
 // （IEC61850 Server）控制器
 // 职责：管理 61850 服务、点表模型/代理、IED 树及对点工作页 下半部分 UI 联动；
@@ -28,7 +79,11 @@ class Simu61850Controller : public QObject
 {
     Q_OBJECT
 public:
+    enum class Mode { Project, Standalone };
+
     explicit Simu61850Controller(Ui::MainWindow *ui, MainWindow *window);
+    explicit Simu61850Controller(const Simu61850View &view, QWidget *window,
+                                 Mode mode = Mode::Project);
     ~Simu61850Controller() override;
 
     void init();                     // 创建服务/模型/代理并绑定信号（initPointCheckPage 调用）
@@ -39,6 +94,8 @@ public:
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面/通道时调用）
     void setChannelIndex(int index); // 同步当前 61850 通道索引
     void setScdFile(const QString &path); // 同步当前 SCD 文件路径（供状态栏显示）
+    void setStandaloneScd(const QString &path, const QVector<IEDInfo> &ieds);
+    void setStandaloneEndpoint(const QString &ip, quint16 port);
     bool isServerRunning() const;    // 供"模拟值"列编辑委托判断
 
     /// 在线 MMS 客户端数（对点面板链路状态用）
@@ -131,9 +188,13 @@ private:
     void startGoose(bool gooseEnabled, const QString &netcard);
     void stopGoose();
 
-    Ui::MainWindow *ui;
-    MainWindow *m_window;
+    Simu61850View m_view;
+    QWidget *m_window;
+    Mode m_mode = Mode::Project;
     QString m_scdFile;
+    QVector<IEDInfo> m_standaloneIeds;
+    QString m_standaloneIp = QStringLiteral("0.0.0.0");
+    quint16 m_standalonePort = 102;
     int m_channelIndex = 0;
 
     // SCD DOI 描述缓存（SCD 文件未变时跳过重复解析）

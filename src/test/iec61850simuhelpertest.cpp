@@ -8,6 +8,7 @@
 //   - serverStartHasFinished：启动中继续等待，已运行/失败停止立即结束等待。
 
 #include "iec61850simuhelper.h"
+#include "simu61850pointloader.h"
 
 #include <QtTest>
 
@@ -43,7 +44,42 @@ private slots:
     // ---- serverStartHasFinished ----
     void serverStartTerminalStates();
     void pointReceiverPolicy();
+    void scdPointsAreNormalized();
+    void scdUnsupportedPointsAreIgnored();
 };
+
+void Iec61850SimuHelperTest::scdPointsAreNormalized()
+{
+    IEDInfo ied;
+    ied.name = QStringLiteral("IED_A");
+    Point point;
+    point.fc = QStringLiteral("MX");
+    point.reference = QStringLiteral("IED_ALD0/MMXU1.A.phsA");
+    point.lnClass = QStringLiteral("MMXU");
+    point.lnInst = QStringLiteral("1");
+    point.desc = QStringLiteral("A相电流");
+    ied.points.append(point);
+
+    const auto points = Iec61850Simu::pointsFromScd({ied});
+    QCOMPARE(points.size(), 1);
+    QCOMPARE(points.first().iedName, QStringLiteral("IED_A"));
+    QCOMPARE(points.first().pointType, int(PointType::YC));
+    QCOMPARE(points.first().desc, QStringLiteral("A相电流"));
+}
+
+void Iec61850SimuHelperTest::scdUnsupportedPointsAreIgnored()
+{
+    IEDInfo ied;
+    ied.name = QStringLiteral("IED_A");
+    Point unsupported;
+    unsupported.fc = QStringLiteral("CF");
+    unsupported.reference = QStringLiteral("IED_ALD0/LLN0.Mod");
+    Point emptyReference;
+    emptyReference.fc = QStringLiteral("ST");
+    ied.points = {unsupported, emptyReference};
+
+    QVERIFY(Iec61850Simu::pointsFromScd({ied}).isEmpty());
+}
 
 // ---------------------------------------------------------------------------
 // 周期模式

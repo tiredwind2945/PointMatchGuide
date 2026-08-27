@@ -1,4 +1,5 @@
 #include "simu61850model.h"
+#include "simu61850pointloader.h"
 #include "dbmanager.h"
 #include "../include/constexprstring.h"
 #include <QSet>
@@ -119,18 +120,9 @@ QVariant Simu61850Model::headerData(int section, Qt::Orientation orientation, in
 // ================= 数据加载 =================
 void Simu61850Model::loadFromDB(int projectId)
 {
-    // 重载前按 (IED, reference) 缓存现有运行值，避免重载后静默清零；
-    // 点表重新导入时引用不变的点应保留当前值/模拟值/品质
-    QHash<QString, Simu61850Point> running;
-    running.reserve(m_points.size() * 2);
-    for (const auto &pt : qAsConst(m_points))
-        running.insert(pt.iedName + '\n' + pt.reference, pt);
-
-    beginResetModel();
-    m_points.clear();
-
+    QVector<Simu61850Point> points;
     auto scdPoints = DBManager::instance().loadScdPoints(projectId);
-
+    points.reserve(scdPoints.size());
     for (const auto &sp : scdPoints) {
         // 展示遥信/遥测/遥控/遥调（PointType::YX~YT），过滤其他类型点
         if (sp.pointType < PointType::YX || sp.pointType > PointType::YT)
@@ -147,28 +139,49 @@ void Simu61850Model::loadFromDB(int projectId)
         pt.desc      = sp.description;
         pt.cdc       = sp.remark;
         pt.pointType = sp.pointType;
-        pt.quality   = 0;
-        pt.updateTime = QDateTime::currentDateTime();
-
-        // 初始值（被重载的点若已有运行值则保留）
-        if (sp.pointType == PointType::YX) {
-            pt.currentValue = false;
-            pt.simValue = false;
-        } else {
-            pt.currentValue = 0.0;
-            pt.simValue = 0.0;
-        }
-
-        const auto oldIt = running.constFind(pt.iedName + '\n' + pt.reference);
-        if (oldIt != running.constEnd()) {
-            pt.currentValue = oldIt->currentValue;
-            pt.simValue     = oldIt->simValue;
-            pt.quality      = oldIt->quality;
-            pt.updateTime   = oldIt->updateTime;
-        }
-
-        m_points.append(pt);
+        points.append(pt);
     }
+
+    loadPoints(std::move(points));
+}
+
+void Simu61850Model::loadFromScd(const QVector<IEDInfo> &ieds)
+{
+    loadPoints(Iec61850Simu::pointsFromScd(ieds));
+}
+
+void Simu61850Model::loadPoints(QVector<Simu61850Point> points)
+{
+    // 重载前按 (IED, reference) 缓存运行值，数据来源切换时也不静默清零。
+    QHash<QString, Simu61850Point> running;
+    running.reserve(m_points.size() * 2);
+    for (const auto &point : qAsConst(m_points))
+        running.insert(point.iedName + '\n' + point.reference, point);
+
+    const QDateTime now = QDateTime::currentDateTime();
+    for (Simu61850Point &point : points) {
+        point.quality = 0;
+        point.updateTime = now;
+        if (point.pointType == PointType::YX || point.pointType == PointType::YK) {
+            point.currentValue = false;
+            point.simValue = false;
+        } else {
+            point.currentValue = 0.0;
+            point.simValue = 0.0;
+        }
+
+        const auto oldIt = running.constFind(point.iedName + '\n' + point.reference);
+        if (oldIt != running.constEnd()) {
+            point.currentValue = oldIt->currentValue;
+            point.simValue = oldIt->simValue;
+            point.quality = oldIt->quality;
+            point.updateTime = oldIt->updateTime;
+            point.running = oldIt->running;
+        }
+    }
+
+    beginResetModel();
+    m_points = std::move(points);
 
     // 按 IED + reference 排序
     std::sort(m_points.begin(), m_points.end(),
