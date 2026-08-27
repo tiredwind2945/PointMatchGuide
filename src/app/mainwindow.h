@@ -82,7 +82,7 @@ public:
     int current61850ChannelIndex() const { return m_current61850ChannelIndex; }
 
     Simu104Controller *simu104Controller() const { return m_simu104Ctrl; }
-    Simu61850Controller *simu61850Controller() const { return m_simu61850Ctrl; }
+    Simu61850Controller *simu61850Controller() const { return m_simu61850Ctrl.get(); }
     BackendVerifyController *backendController() const { return m_backendCtrl; }
     LogManager *logManager() const { return m_logManager; }
 
@@ -143,6 +143,6 @@ private:
 
     // ---- A/B 网模拟控制器（对点工作页）----
     Simu104Controller *m_simu104Ctrl = nullptr;
-    Simu61850Controller *m_simu61850Ctrl = nullptr;
+    std::unique_ptr<Simu61850Controller> m_simu61850Ctrl;
     QPointer<Iec104ClientDialog> m_masterSimDialog;
 };

@@ -5,6 +5,7 @@
 #include "ui/controllers/simu61850controller.h"
 
 #include <QDir>
+#include <QCloseEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
@@ -99,6 +100,19 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
 }
 
 Iec61850ServerDialog::~Iec61850ServerDialog() = default;
+
+void Iec61850ServerDialog::closeEvent(QCloseEvent *event)
+{
+    // 服务运行中直接关闭会在析构里强制停服；先确认避免误操作中断在途连接。
+    if (m_controller->isServerRunning() &&
+        QMessageBox::question(this, QStringLiteral("退出 61850 服务"),
+            QStringLiteral("61850 服务正在运行，关闭窗口将停止服务并断开客户端，是否继续？"),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+        event->ignore();
+        return;
+    }
+    QDialog::closeEvent(event);
+}
 
 void Iec61850ServerDialog::onChooseScd()
 {

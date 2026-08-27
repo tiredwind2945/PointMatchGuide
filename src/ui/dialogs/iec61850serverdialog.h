@@ -21,6 +21,9 @@ public:
     explicit Iec61850ServerDialog(QWidget *parent = nullptr);
     ~Iec61850ServerDialog() override;
 
+protected:
+    void closeEvent(QCloseEvent *event) override;
+
 private slots:
     void onChooseScd();
     void onReload();

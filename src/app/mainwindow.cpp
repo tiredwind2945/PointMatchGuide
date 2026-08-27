@@ -95,7 +95,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     // 对点工作页 模拟控制器（持有 ui 与主窗口，供 104/61850 模拟页联动）
     m_simu104Ctrl = new Simu104Controller(ui.get(), this);
-    m_simu61850Ctrl = new Simu61850Controller(ui.get(), this);
+    m_simu61850Ctrl = std::make_unique<Simu61850Controller>(ui.get(), this);
 
     // 数据导入页~3 控制器（数据导入 / 静态校验 / 通道与网络配置）
     m_importCtrl = std::make_unique<ImportController>(ui.get(), this);
@@ -331,7 +331,7 @@ void MainWindow::initChannelConfigPage()
         });
     });
 
-    connect(m_simu61850Ctrl, &Simu61850Controller::serverStateChanged,
+    connect(m_simu61850Ctrl.get(), &Simu61850Controller::serverStateChanged,
             this, [this](Ported61850Server::ServerState state) {
         switch (state) {
         case Ported61850Server::Running:
@@ -345,7 +345,7 @@ void MainWindow::initChannelConfigPage()
             break;
         }
     });
-    connect(m_simu61850Ctrl, &Simu61850Controller::clientCountChanged,
+    connect(m_simu61850Ctrl.get(), &Simu61850Controller::clientCountChanged,
             this, [this](int count) {
         if (count > 0)
             m_netConfigCtrl->updateChannelConnStatus(2,
@@ -436,7 +436,7 @@ void MainWindow::initPointCheckPage()
     }
 
     // 自动对点执行引擎与控制器（对点工作页 "自动对点" tab，控件在 .ui 中声明）
-    m_pointMatchTransport = new PointMatchTransportAdapter(m_simu104Ctrl, m_simu61850Ctrl, this);
+    m_pointMatchTransport = new PointMatchTransportAdapter(m_simu104Ctrl, m_simu61850Ctrl.get(), this);
     m_stationCheckEngine = new StationRemoteCheckEngine(m_pointMatchTransport, this);
     m_stationCheckCtrl = new StationRemoteCheckController(ui.get(), this, m_stationCheckEngine);
     m_stationCheckCtrl->init();
