@@ -6,7 +6,8 @@
 #include "include/networkhelper.h"
 #include "ui/simuuihelper.h"
 #include "dbmanager.h"
-#include "app/privilegedsockettransfer.h"
+#include "custom_widgets/iec61850networkconfigwidget.h"
+#include "ui/controllers/iec61850networkapplycontroller.h"
 
 #include <QComboBox>
 #include <QLineEdit>
@@ -19,13 +20,11 @@
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
 #include <QIntValidator>
-#include <QMenu>
-#include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonArray>
+#include <QHostAddress>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QRandomGenerator>
@@ -36,37 +35,21 @@
 
 #include <memory>
 
-namespace {
-struct ReservedListenSocket
-{
-    ~ReservedListenSocket()
-    {
-        if (receiver >= 0)
-            PrivilegedSocketTransfer::closeReceiver(receiver, socketPath);
-    }
-
-    qintptr take(QString *errorMsg)
-    {
-        if (receiver < 0)
-            return -1;
-        const qintptr socket = PrivilegedSocketTransfer::receiveSocket(
-            receiver, socketPath, errorMsg);
-        receiver = -1;
-        socketPath.clear();
-        return socket;
-    }
-
-    qintptr receiver = -1;
-    QString socketPath;
-    int port = 102;
-};
-} // namespace
-
 NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow *window)
     : ui(ui)
     , m_window(window)
+    , m_61850NetworkApplyController(
+          std::make_unique<Iec61850NetworkApplyController>(window))
 {
 }
+
+NetworkConfigController::~NetworkConfigController() = default;
+
+Iec61850NetworkConfigWidget *NetworkConfigController::network61850Widget() const
+{
+    return ui->w_61850_network_config;
+}
+
 void NetworkConfigController::init()
 {
     // 104 主动连接远端，测试通过后才允许保存并连接；61850 是本机服务端，
@@ -190,59 +173,38 @@ void NetworkConfigController::init()
         this->onBackendNetcardChanged(ui->cmb_backend_netcard->currentText());
 
     // 61850 绑定网卡下拉
-    ui->cmb_61850_netcard->addItems(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
-    connect(ui->cmb_61850_netcard, &QComboBox::currentTextChanged, this,
+    auto *network61850 = network61850Widget();
+    network61850->setNetworkCards(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
+    network61850->setIedAddressToolsEnabled(true);
+    connect(network61850, &Iec61850NetworkConfigWidget::networkCardChanged, this,
             [this](const QString &netcard) { on61850NetcardChanged(netcard); });
-    if (!ui->cmb_61850_netcard->currentText().isEmpty())
-        this->on61850NetcardChanged(ui->cmb_61850_netcard->currentText());
-
-    // 61850 本机网络配置
-    ui->le_61850_ip->setPlaceholderText("本机IP地址");
-    ui->le_61850_mask->setPlaceholderText("子网掩码");
-    ui->le_61850_gateway->setPlaceholderText("默认网关");
-    ui->le_61850_ip->setValidator(ipValidator);
-    ui->le_61850_mask->setValidator(ipValidator);
-    ui->le_61850_gateway->setValidator(ipValidator);
-    for (auto le : {ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway}) resetStyle(le);
+    const QString initial61850Card = network61850->fields().netcard;
+    if (!initial61850Card.isEmpty())
+        this->on61850NetcardChanged(initial61850Card);
     // 该标签只表达 61850 Server 生命周期，不展示网卡探测结果。
     updateConnStatus(ui->lbl_connstatus_61850, "未启动");
 
     // 61850 A/B 网切换：交换网卡+本机IP配置并刷新 IED 表 IP 列
-    connect(ui->rdo_netconfig_61850_A, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked) switchNet61850Network(false);   // 切到 A 网
-    });
-    connect(ui->rdo_netconfig_61850_B, &QRadioButton::toggled, this, [this](bool checked) {
-        if (!checked) return;
+    connect(network61850, &Iec61850NetworkConfigWidget::networkSideChanged,
+            this, [this](bool useB) {
+        if (!useB) {
+            switchNet61850Network(false);
+            return;
+        }
         // B 网依赖双网卡冗余，只有一个网卡时 B 网配置不可用，提示并退回 A 网
         if (WISCOM::NETWORK::getPhysicalNetworkCardsWithIp().size() < 2) {
             QMessageBox::warning(m_window, "B 网配置", "当前仅有一个网卡，B 网配置不可用。");
-            QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
-            ui->rdo_netconfig_61850_A->setChecked(true);
+            network61850Widget()->setUseBNetwork(false);
             return;
         }
         switchNet61850Network(true);    // 切到 B 网
     });
     // 只有一个网卡时直接置灰 B 网配置入口（网卡变化时由 updateBnetEnablement 刷新）
     updateBnetEnablement();
-    // IED 表格右键菜单：IP互换 / 复制 / 全选 / 全不选
-    ui->tableWidget_ied->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(ui->tableWidget_ied, &QTableWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
-        QMenu menu(m_window);
-        QAction *actSwap = menu.addAction("IP互换");
-        QAction *actCopy = menu.addAction("复制");
-        menu.addSeparator();
-        QAction *actAll  = menu.addAction("全选");
-        QAction *actNone = menu.addAction("全不选");
-        QAction *chosen = menu.exec(ui->tableWidget_ied->viewport()->mapToGlobal(pos));
-        if (chosen == actSwap)
-            swapIedAbIp();
-        else if (chosen == actCopy)
-            copyIedTable();
-        else if (chosen == actAll)
-            setAllIedChecked(true);
-        else if (chosen == actNone)
-            setAllIedChecked(false);
-    });
+    connect(network61850, &Iec61850NetworkConfigWidget::swapIedAddressesRequested,
+            this, &NetworkConfigController::swapIedAbIp);
+    connect(network61850, &Iec61850NetworkConfigWidget::copyIedAddressesRequested,
+            this, &NetworkConfigController::copyIedTable);
     // 后台测试连接
     m_backendTestSocket = new QTcpSocket(this);
     m_backendTestTimer  = new QTimer(this);
@@ -313,23 +275,6 @@ void NetworkConfigController::handleNetcardChanged(const QString &netcard,
     refreshNetworkStatusWidget(netcard, connectedFlag, statusLabel);
 }
 
-QStringList NetworkConfigController::collectCheckedIedIPs()
-{
-    QStringList ips;
-    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
-        // 跳过被 A/B 网过滤隐藏的 IED，只收集当前网络的 IP
-        if (ui->tableWidget_ied->isRowHidden(r)) continue;
-        auto *chkItem = ui->tableWidget_ied->item(r, 0);
-        auto *ipItem  = ui->tableWidget_ied->item(r, 2);
-        if (chkItem && chkItem->checkState() == Qt::Checked && ipItem) {
-            QString ip = ipItem->text().trimmed();
-            if (!ip.isEmpty())
-                ips << ip;
-        }
-    }
-    return ips;
-}
-
 void NetworkConfigController::fillNetcardInfo(const QString &netcard, QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe)
 {
     WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
@@ -342,6 +287,15 @@ void NetworkConfigController::fillNetcardInfo(const QString &netcard, QLineEdit 
         maskLe->clear();
         gwLe->clear();
     }
+}
+
+NetConfigPair NetworkConfigController::netcardConfig(const QString &netcard) const
+{
+    const WISCOM::NETWORK::NetcardInfo info =
+        WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    if (!info.valid)
+        return {netcard, {}, {}, {}};
+    return {netcard, info.ip, info.netmask, info.gateway};
 }
 
 void NetworkConfigController::selectNetcard(QComboBox *cmb, const QString &netcard)
@@ -504,8 +458,9 @@ void NetworkConfigController::onBackendNetcardChanged(const QString &netcard)
 void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
 {
     // 网卡切换只刷新本机配置字段；服务状态由 Server 状态信号统一更新。
-    fillNetcardInfo(netcard, ui->le_61850_ip, ui->le_61850_mask,
-                    ui->le_61850_gateway);
+    const NetConfigPair config = netcardConfig(netcard);
+    network61850Widget()->setFields(
+        {config.netcard, config.ip, config.mask, config.gateway});
     // 网卡数量可能因热插拔变化，顺带刷新 B 网入口可用状态
     updateBnetEnablement();
     updateApplyButtonStates();
@@ -514,7 +469,7 @@ void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
 // 按当前网卡数量刷新 B 网入口可用状态（双网冗余需要至少两张网卡）
 void NetworkConfigController::updateBnetEnablement()
 {
-    ui->rdo_netconfig_61850_B->setEnabled(
+    network61850Widget()->setBNetworkEnabled(
         WISCOM::NETWORK::getPhysicalNetworkCardsWithIp().size() >= 2);
 }
 
@@ -553,21 +508,14 @@ void NetworkConfigController::updateApplyButtonStates()
 
 void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
 {
-    QString netcard = args.netcardCmb->currentText();
-    QString ip   = args.ipLe->text().trimmed();
-    QString mask = args.maskLe->text().trimmed();
-    QString gw   = args.gatewayLe->text().trimmed();
+    const QString netcard = args.netcard.trimmed();
+    const QString ip = args.ip.trimmed();
+    const QString mask = args.mask.trimmed();
+    const QString gw = args.gateway.trimmed();
 
     // 所有同步/异步平台路径最终汇入同一个成功门：附加操作或地址回读失败时，
     // 不得触发业务 onApplied（61850 双网会用它继续下一腿或启动 Server）。
     const auto completeSuccess = [this, args, netcard]() -> bool {
-        QString error;
-        if (args.onAfterSuccess && !args.onAfterSuccess(&error)) {
-            args.onStatusUpdate("设置失败");
-            QMessageBox::warning(m_window, args.tag,
-                error.isEmpty() ? QStringLiteral("附加网络配置未确认生效。") : error);
-            return false;
-        }
         args.onSuccess(netcard);
         if (args.connectedFlag)
             *args.connectedFlag = false;
@@ -581,12 +529,25 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         QMessageBox::warning(m_window, args.tag, "请选择要设置的网卡！");
         return;
     }
-    auto markRed = [](QLineEdit *le) { le->setStyleSheet("border: 1px solid red;"); };
-    QString ipLabel = args.label.isEmpty() ? "IP地址" : args.label + "IP地址";
+    const auto isIpv4 = [](const QString &text) {
+        QHostAddress address;
+        return address.setAddress(text)
+            && address.protocol() == QAbstractSocket::IPv4Protocol;
+    };
+    const QString ipLabel = args.label.isEmpty() ? "IP地址" : args.label + "IP地址";
 
-    if (ip.isEmpty() || !args.ipLe->hasAcceptableInput())   { markRed(args.ipLe);   QMessageBox::warning(m_window, args.tag, ipLabel + "不合法！"); return; }
-    if (mask.isEmpty() || !args.maskLe->hasAcceptableInput()) { markRed(args.maskLe); QMessageBox::warning(m_window, args.tag, "子网掩码不合法！"); return; }
-    if (!gw.isEmpty() && !args.gatewayLe->hasAcceptableInput()) { markRed(args.gatewayLe); QMessageBox::warning(m_window, args.tag, "网关地址不合法！"); return; }
+    if (!isIpv4(ip)) {
+        QMessageBox::warning(m_window, args.tag, ipLabel + "不合法！");
+        return;
+    }
+    if (!isIpv4(mask)) {
+        QMessageBox::warning(m_window, args.tag, "子网掩码不合法！");
+        return;
+    }
+    if (!gw.isEmpty() && !isIpv4(gw)) {
+        QMessageBox::warning(m_window, args.tag, "网关地址不合法！");
+        return;
+    }
 
     // 检测当前 IP 是否已匹配
     // 网关可空：为空时视为“不要求网关一致”，避免把已匹配误判为需要重设
@@ -614,7 +575,6 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         obj["mask"]    = mask;
         obj["gateway"] = gw;
         obj["osId"]    = "windows";
-        if (args.extraJson) args.extraJson(obj);
 
         // 已以管理员身份运行：直接执行 netsh
         if (WISCOM::NETWORK::isRoot()) {
@@ -686,7 +646,6 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         obj["mask"]    = mask;
         obj["gateway"] = gw;
         obj["osId"]    = os.id;
-        if (args.extraJson) args.extraJson(obj);
 
         QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
                           + "/" + args.tmpFilePrefix + "_"
@@ -794,13 +753,12 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
 void NetworkConfigController::applyNetConfig104(const std::function<void()> &onApplied)
 {
     applyNetConfig({
-        ui->cmb_104_netcard, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
+        ui->cmb_104_netcard->currentText(), ui->le_104_ip->text(),
+        ui->le_104_mask->text(), ui->le_104_gateway->text(),
         QString(), "pmg_net104", "--apply-net-104", "设置网络",
         [this](const QString &netcard) { on104NetcardChanged(netcard); },
         [this](const QString &s) { updateConnStatus(ui->lbl_connstatus_104, s); },
         &m_104Connected,
-        {},
-        {},
         onApplied
     });
 }
@@ -808,7 +766,8 @@ void NetworkConfigController::applyNetConfig104(const std::function<void()> &onA
 void NetworkConfigController::applyNetConfigBackend()
 {
     applyNetConfig({
-        ui->cmb_backend_netcard, ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
+        ui->cmb_backend_netcard->currentText(), ui->le_backend_ip->text(),
+        ui->le_backend_mask->text(), ui->le_backend_gateway->text(),
         "后台本机", "pmg_netbackend", "--apply-net-backend", "设置网络",
         [this](const QString &netcard) { onBackendNetcardChanged(netcard); },
         [this](const QString &s) { updateConnStatus(ui->lbl_connstatus_backend, s); },
@@ -820,261 +779,24 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void(qintp
 {
     const Protocol61850Config protocol = DBManager::instance().loadProtocol61850Config(
         DBManager::instance().currentProjectId());
-    if (!protocol.dualNetworkEnabled) {
-        applyCurrentNetConfig61850(onApplied, true);
-        return;
-    }
+    captureNetSlotFromUi(network61850Widget()->useBNetwork());
 
-    // 同一 MMS Server 只需要一个预留监听 socket；网络配置按 A→B 顺序应用，
-    // 最后在 B 网成功后移交监听句柄并启动服务。
-    const bool restoreB = ui->rdo_netconfig_61850_B->isChecked();
-    const auto showLeg = [this](bool useB) {
-        QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
-        QSignalBlocker blockerB(ui->rdo_netconfig_61850_B);
-        ui->rdo_netconfig_61850_A->setChecked(!useB);
-        ui->rdo_netconfig_61850_B->setChecked(useB);
-        applyNetSlotToUi(useB);
-        refreshIedIpColumn();
-    };
-    showLeg(false);
-    applyCurrentNetConfig61850([this, restoreB, onApplied, showLeg](qintptr) {
-        showLeg(true);
-        applyCurrentNetConfig61850([this, restoreB, onApplied, showLeg](qintptr listenSocket) {
-            showLeg(restoreB);
-            if (onApplied)
-                onApplied(listenSocket);
-        }, true);
-    }, false);
-}
+    // 与独立工具共用的请求构建规则：主 IP 取界面填写值，所选 IED 的 A/B 侧
+    // 服务 IP 作为各自网卡的副 IP。
+    Iec61850NetworkApplyRequest request = buildIec61850NetworkApplyRequest(
+        {m_61850NetA.netcard, m_61850NetA.ip, m_61850NetA.mask, m_61850NetA.gateway},
+        {m_61850NetB.netcard, m_61850NetB.ip, m_61850NetB.mask, m_61850NetB.gateway},
+        protocol.netType == QStringLiteral("B"),
+        protocol.dualNetworkEnabled,
+        network61850Widget()->iedRows());
+    request.listenPort = protocol.mmsPort > 0 ? protocol.mmsPort : 102;
 
-void NetworkConfigController::applyCurrentNetConfig61850(
-    const std::function<void(qintptr)> &onApplied, bool reserveListenSocket)
-{
-    QString netcard = ui->cmb_61850_netcard->currentText();
-    if (netcard.isEmpty()) {
-        QMessageBox::information(m_window, "61850保存配置", "61850配置已保存。（未选择网卡，跳过网络设置）");
-        return;
-    }
-
-    QString localIp   = ui->le_61850_ip->text().trimmed();
-    QString localMask = ui->le_61850_mask->text().trimmed();
-    QString localGw   = ui->le_61850_gateway->text().trimmed();
-    QStringList iedIPs = collectCheckedIedIPs();
-
-    auto reservation = std::make_shared<ReservedListenSocket>();
-#ifndef Q_OS_WIN
-    const Protocol61850Config protocol = DBManager::instance().loadProtocol61850Config(
-        DBManager::instance().currentProjectId());
-    reservation->port = protocol.mmsPort > 0 ? protocol.mmsPort : 102;
-    if (reserveListenSocket && !WISCOM::NETWORK::isRoot() && reservation->port < 1024) {
-        reservation->socketPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-            + "/pmg_61850_listen_"
-            + QString::number(QRandomGenerator::global()->generate64(), 16) + ".sock";
-        QString error;
-        reservation->receiver = PrivilegedSocketTransfer::createReceiver(
-            reservation->socketPath, &error);
-        if (reservation->receiver < 0) {
-            QMessageBox::warning(m_window, "61850设置网络",
-                                 "无法准备一次提权启动：\n" + error);
-            return;
-        }
-    }
-#endif
-    const auto verifyIedAddresses = [netcard, iedIPs](QString *error) -> bool {
-        const QStringList missing = WISCOM::NETWORK::missingIpv4Addresses(netcard, iedIPs);
-        if (missing.isEmpty())
-            return true;
-        if (error) {
-            *error = QStringLiteral("网卡 %1 缺少以下 IED 服务 IP，已取消启动：\n%2")
-                         .arg(netcard, missing.join(QStringLiteral("\n")));
-        }
-        return false;
-    };
-    const auto finishApplied = [this, reservation, onApplied, verifyIedAddresses]() {
-        QString error;
-        if (!verifyIedAddresses(&error)) {
-            QMessageBox::warning(m_window, "61850设置网络", error);
-            return;
-        }
-        const qintptr listenSocket = reservation->take(&error);
-        if (!error.isEmpty()) {
-            QMessageBox::warning(m_window, "61850设置网络",
-                                 "网络已设置，但102端口预绑定失败：\n" + error);
-            return;
-        }
-        if (onApplied) onApplied(listenSocket);
-    };
-
-    // 检测当前网卡 IP 是否已匹配
-    WISCOM::NETWORK::NetcardInfo curInfo = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-    if (curInfo.valid && curInfo.ip == localIp && curInfo.netmask == localMask
-        && (localGw.isEmpty() || curInfo.gateway == localGw)) {
-        if (WISCOM::NETWORK::isRoot()) {
-            QString err;
-#ifdef Q_OS_WIN
-            // 即使当前地址来自 DHCP 且数值相同，也先明确设置界面 IP 为静态主 IP；
-            // 随后添加的 IED 地址才不会被 Windows 提升为首选地址。
-            const bool primaryReady = WISCOM::NETWORK::setNetConfig_Windows(
-                netcard, localIp, localMask, localGw, &err);
-#else
-        // Linux 必须明确应用界面填写的主 IP，不能仅因当前地址相同就跳过。
-        const WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
-        bool primaryReady = false;
-        if (os.id == "kylin" || os.id == "kylin-v10") {
-            primaryReady = WISCOM::NETWORK::setNetConfig_Kylin(
-                netcard, {localIp}, localMask, localGw, &err);
-        } else if (os.id == "ubuntu") {
-            primaryReady = WISCOM::NETWORK::setNetConfig_Ubuntu(
-                netcard, localIp, localMask, localGw);
-        } else if (os.id == "linx") {
-            primaryReady = WISCOM::NETWORK::setNetConfig_Linx(
-                netcard, {localIp}, localMask, localGw);
-        } else {
-            err = tr("不支持的Linux发行版: %1").arg(os.id);
-        }
-#endif
-        if (primaryReady && WISCOM::NETWORK::addIedIPs(
-                                netcard, iedIPs, &err, localMask)) {
-                QMessageBox::information(m_window, "61850设置网络",
-                    QString("网卡 IP 已匹配，成功绑定 %1 个 IED IP。").arg(iedIPs.size()));
-                finishApplied();
-            } else
-                QMessageBox::warning(m_window, "61850设置网络", "IED IP 绑定失败：\n" + err);
-        } else {
-            QJsonObject obj;
-            obj["netcard"] = netcard;
-            obj["osId"]    = WISCOM::NETWORK::getOSInfo().id;
-            // 两个平台都把主 IP 与副 IP 交给同一个提权助手，确保只授权一次。
-            obj["ip"]      = localIp;
-            obj["mask"]    = localMask;
-            obj["gateway"] = localGw;
-            if (reservation->receiver >= 0) {
-                obj["listenSocketPath"] = reservation->socketPath;
-                obj["listenPort"] = reservation->port;
-            }
-            QJsonArray arr; for (const auto &ip : iedIPs) arr.append(ip);
-            obj["iedIPs"] = arr;
-            QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-                              + "/pmg_net61850_"
-                              + QString::number(QRandomGenerator::global()->generate64(), 16)
-                              + ".json";
-            QFile f(tmpFile);
-            if (!f.open(QIODevice::WriteOnly)) {
-                QMessageBox::warning(m_window, "61850设置网络", "无法写入临时配置文件！");
-                return;
-            }
-            f.write(QJsonDocument(obj).toJson());
-            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-            f.close();
-            QString appPath = QCoreApplication::applicationFilePath();
-
-#ifdef Q_OS_WIN
-            // Windows：UAC 提权执行 --apply-net-61850（同时设置 IP + 绑定 IED IP）
-            const QString winPath = QDir::toNativeSeparators(appPath);
-            const QString cmdLine = QString("\"--apply-net-61850\" \"%1\"").arg(tmpFile);
-            const std::wstring appW = winPath.toStdWString();
-            const std::wstring cmdW = cmdLine.toStdWString();
-            HINSTANCE hr = ShellExecuteW(nullptr, L"runas", appW.c_str(), cmdW.c_str(),
-                                         nullptr, SW_HIDE);
-            if (reinterpret_cast<qintptr>(hr) <= 32) {
-                QFile::remove(tmpFile);
-                QMessageBox::warning(m_window, "61850设置网络",
-                    "无法请求管理员权限（UAC）。\n请以管理员身份运行本程序后重试。");
-            } else {
-                QMessageBox::information(m_window, "61850设置网络",
-                    QString("已请求管理员权限绑定 %1 个 IED IP，请在 UAC 弹窗中点击「是」。")
-                        .arg(iedIPs.size()));
-                QTimer::singleShot(4000, this, [this, netcard, localIp, localMask, finishApplied]() {
-                    const auto current = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-                    if (!current.valid || current.ip != localIp || current.netmask != localMask) {
-                        QMessageBox::warning(m_window, "61850设置网络",
-                            "网卡配置未确认生效，已取消启动61850服务。");
-                        updateConnStatus(ui->lbl_connstatus_61850, "启动失败");
-                        return;
-                    }
-                    finishApplied();
-                });
-            }
-#else
-            // 异步等待 pkexec 结束：通过退出码感知绑定成功/失败，并清理临时文件
-            auto *proc = new QProcess(this);
-            connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-                    this, [this, proc, tmpFile, iedIPs, finishApplied](int exitCode, QProcess::ExitStatus status) {
-                proc->deleteLater();
-                QFile::remove(tmpFile);
-                // 汇总提权链路的诊断输出（helper 的 qWarning 与 nmcli/ip stderr）
-                const QString detail = WISCOM::NETWORK::tailOfText(
-                    QString::fromUtf8(proc->readAllStandardError()), 800);
-                if (status == QProcess::NormalExit && exitCode == 0) {
-                    QMessageBox::information(m_window, "61850设置网络",
-                        QString("成功绑定 %1 个 IED IP。").arg(iedIPs.size()));
-                    finishApplied();
-                } else if (status == QProcess::NormalExit && exitCode == 126) {
-                    // pkexec 约定：126 = 用户关闭了认证窗口
-                    QMessageBox::warning(m_window, "61850设置网络",
-                        "IED IP 绑定未完成：认证窗口被取消，请重试并完成密码认证。");
-                } else if (!detail.isEmpty()) {
-                    qCWarning(logComm, "IED IP 绑定失败 exit=%d detail=%s",
-                              exitCode, qUtf8Printable(detail));
-                    QMessageBox::warning(m_window, "61850设置网络",
-                        QStringLiteral("IED IP 绑定失败。\n详细原因：\n%1").arg(detail));
-                } else {
-                    QMessageBox::warning(m_window, "61850设置网络",
-                        "IED IP 绑定失败，请检查认证是否成功。");
-                }
-            });
-            connect(proc, &QProcess::errorOccurred, this,
-                    [this, proc, tmpFile](QProcess::ProcessError err) {
-                if (err != QProcess::FailedToStart)
-                    return;
-                proc->deleteLater();
-                QFile::remove(tmpFile);
-                QMessageBox::warning(m_window, "61850设置网络", "无法通过 pkexec 提权。");
-            });
-            // 经 /bin/sh 中转启动：绕过 pkexec 对非 root 属主程序的执行限制，
-            // 并为随包 Qt 运行库补回被 pkexec 清掉的 LD_LIBRARY_PATH 等环境变量
-            proc->start("pkexec", WISCOM::NETWORK::buildPkexecHelperArgs(
-                                      appPath, "--apply-net-61850", tmpFile));
-            QMessageBox::information(m_window, "61850设置网络",
-                QString("网卡 IP 已匹配，即将绑定 %1 个 IED IP，请在认证窗口输入密码。").arg(iedIPs.size()));
-#endif
-        }
-        return;
-    }
-
-    // IP 不匹配 → 复用 applyNetConfig 设置 IP，成功后绑定 IED
-    applyNetConfig({
-        ui->cmb_61850_netcard, ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway,
-        "61850", "pmg_net61850", "--apply-net-61850", "61850设置网络",
-        [this](const QString &netcard) { on61850NetcardChanged(netcard); },
-        [](const QString &) {},
-        nullptr,
-        [iedIPs, reservation](QJsonObject &obj) {   // extraJson
-            if (!iedIPs.isEmpty()) {
-                QJsonArray arr; for (const auto &ip : iedIPs) arr.append(ip);
-                obj["iedIPs"] = arr;
-            }
-            if (reservation->receiver >= 0) {
-                obj["listenSocketPath"] = reservation->socketPath;
-                obj["listenPort"] = reservation->port;
-            }
-        },
-        [netcard, iedIPs, localMask, verifyIedAddresses](QString *error) -> bool {
-            // 管理员直连路径需要在当前进程添加副 IP；提权 helper 路径已经添加。
-            if (WISCOM::NETWORK::isRoot() && !iedIPs.isEmpty()) {
-                QString err;
-                if (!WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err, localMask)) {
-                    if (error)
-                        *error = QStringLiteral("IED IP 绑定失败：\n") + err;
-                    return false;
-                }
-            }
-            return verifyIedAddresses(error);
-        },
-        finishApplied
+    m_61850NetworkApplyController->apply(request,
+        [onApplied](bool success, qintptr listenSocket) {
+        if (success && onApplied)
+            onApplied(listenSocket);
     });
 }
-
 
 void NetworkConfigController::switchChannel(int id, int *currentIndex, QTcpSocket *socket,
                                 bool *connected, QLabel *statusLabel,
@@ -1115,24 +837,18 @@ void NetworkConfigController::switchChannel(int id, int *currentIndex, QTcpSocke
 
 void NetworkConfigController::captureNet61850Fields(NetConfigPair &slot)
 {
-    slot.netcard = ui->cmb_61850_netcard->currentText();
-    slot.ip      = ui->le_61850_ip->text().trimmed();
-    slot.mask    = ui->le_61850_mask->text().trimmed();
-    slot.gateway = ui->le_61850_gateway->text().trimmed();
+const Iec61850NetworkSettings fields = network61850Widget()->fields();
+    slot.netcard = fields.netcard;
+    slot.ip      = fields.ip;
+    slot.mask    = fields.mask;
+    slot.gateway = fields.gateway;
 }
 
 void NetworkConfigController::applyNet61850Fields(const NetConfigPair &slot)
 {
-    // 选择目标网络槽位的网卡；网卡为空或不存在时回退到第0项
-    if (slot.netcard.isEmpty()) {
-        if (ui->cmb_61850_netcard->count() > 0)
-            ui->cmb_61850_netcard->setCurrentIndex(0);
-    } else {
-        selectNetcard(ui->cmb_61850_netcard, slot.netcard);
-    }
-    ui->le_61850_ip->setText(slot.ip);
-    ui->le_61850_mask->setText(slot.mask);
-    ui->le_61850_gateway->setText(slot.gateway);
+    // 槽位未指定网卡时保留控件当前项；指定网卡不存在时控件同样保持当前项。
+    auto *network = network61850Widget();
+    network->setFields({slot.netcard, slot.ip, slot.mask, slot.gateway});
 }
 
 void NetworkConfigController::switchNet61850Network(bool toB)
@@ -1147,9 +863,12 @@ void NetworkConfigController::switchNet61850Network(bool toB)
     // 不能用 has61850LocalNetData()：另一侧有配置时会导致本侧空字段不回填
     const bool targetEmpty = target.netcard.isEmpty() && target.ip.isEmpty()
         && target.mask.isEmpty() && target.gateway.isEmpty();
-    if (targetEmpty)
-        fillNetcardInfo(ui->cmb_61850_netcard->currentText(),
-                        ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
+    if (targetEmpty) {
+        const NetConfigPair config = netcardConfig(
+            network61850Widget()->fields().netcard);
+        network61850Widget()->setFields(
+            {config.netcard, config.ip, config.mask, config.gateway});
+    }
     // 刷新 IED 表 IP 列与行过滤
     refreshIedIpColumn();
 }
@@ -1159,38 +878,21 @@ void NetworkConfigController::refreshIedIpColumn()
     if (!DBManager::instance().isProjectOpen())
         return;
 
-    // 当前选中的网络
-    const bool isB = ui->rdo_netconfig_61850_B->isChecked();
-    const QString netName = isB ? "B网" : "A网";
-
-    // 按 IED 名称建立“当前网络 IP”映射（无该网 IP 的 IED 隐藏）
-    // 轻量读取 IED 名称与 IP，避免 loadIedList 全量加载点表
-    QMap<QString, QString> ipMap;
+    const bool isB = network61850Widget()->useBNetwork();
+    QMap<QString, bool> selectedByName;
+    for (const Iec61850IedAddressRow &row : network61850Widget()->iedRows())
+        selectedByName.insert(row.name, row.selected);
+    QVector<Iec61850IedAddressRow> rows;
     const QVector<QVariantMap> iedRows = DBManager::instance().loadIeds();
     for (const auto &row : iedRows) {
         const QString name = row["name"].toString();
         if (name.isEmpty())
             continue;
-        const QString ip = isB ? row["ip_b"].toString() : row["ip"].toString();
-        ipMap.insert(name, ip);
+        rows.append({name, row["ip"].toString(), row["ip_b"].toString(),
+                     selectedByName.value(name, true)});
     }
-
-    ui->tableWidget_ied->blockSignals(true);
-    int visibleCount = 0;
-    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
-        auto *nameItem = ui->tableWidget_ied->item(r, 1);
-        if (!nameItem) continue;
-        QString ip = ipMap.value(nameItem->text());
-        ui->tableWidget_ied->setItem(r, 2, new QTableWidgetItem(ip));
-        // 当前网络无 IP 的 IED 行隐藏，避免 A/B 网混显
-        ui->tableWidget_ied->setRowHidden(r, ip.isEmpty());
-        if (!ip.isEmpty()) visibleCount++;
-    }
-    ui->tableWidget_ied->blockSignals(false);
-    resizeTableColumnsToContents(ui->tableWidget_ied);
-
-    // 提示标签同步当前网络与可见 IED 数
-    ui->lbl_iednum_hint->setText(QString("● %1共%2个IED设备").arg(netName).arg(visibleCount));
+    network61850Widget()->setIedRows(rows);
+    network61850Widget()->setUseBNetwork(isB);
 }
 
 void NetworkConfigController::swapIedAbIp()
@@ -1212,30 +914,11 @@ void NetworkConfigController::swapIedAbIp()
 
 void NetworkConfigController::copyIedTable()
 {
-    QStringList lines;
-    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
-        if (ui->tableWidget_ied->isRowHidden(r))
-            continue;
-        auto *nameItem = ui->tableWidget_ied->item(r, 1);
-        if (!nameItem)
-            continue;
-        auto *ipItem = ui->tableWidget_ied->item(r, 2);
-        lines << QString("%1\t%2").arg(nameItem->text(), ipItem ? ipItem->text() : QString());
-    }
-    QApplication::clipboard()->setText(lines.join("\n"));
+    const QString text = network61850Widget()->visibleIedAddressText();
+    QApplication::clipboard()->setText(text);
     QMessageBox::information(m_window, "复制",
-        QString("已复制 %1 行 IED 名称与 IP 地址。").arg(lines.size()));
-}
-
-void NetworkConfigController::setAllIedChecked(bool checked)
-{
-    // 勾选是跨 A/B 网共享的 IED 属性：全选/全不选作用于全部行（含被 A/B 网过滤隐藏的行），
-    // 与 saveSection61850 保存全部行勾选的语义保持一致
-    for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
-        auto *chkItem = ui->tableWidget_ied->item(r, 0);
-        if (chkItem)
-            chkItem->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
-    }
+        QString("已复制 %1 行 IED 名称与 IP 地址。")
+            .arg(network61850Widget()->visibleIedCount()));
 }
 // 指定通道（0=104 1=后台 2=61850）的连接状态标签刷新
 void NetworkConfigController::refreshChannelStatus(int channel, const QString &netcard)

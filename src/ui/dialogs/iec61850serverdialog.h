@@ -2,13 +2,17 @@
 
 #include <QDialog>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <memory>
 
 #include "include/dataparsers.h"
+#include "core/iec61850networktypes.h"
+#include "core/iec61850networkvalidation.h"
 
 namespace Ui { class Iec61850ServerDialog; }
 class Simu61850Controller;
+class Iec61850NetworkApplyController;
 
 /// 独立 61850 装置模拟工具。
 ///
@@ -26,16 +30,20 @@ protected:
 
 private slots:
     void onChooseScd();
-    void onReload();
 
 private:
-    void syncStandaloneEndpoint();
+    bool configureNetworkBeforeStart();
+    void startWithNetworkConfiguration();
+    QVector<Iec61850IedAddressRow> networkIedRows() const;
     bool parseScd(const QString &path, const QString &title, QVector<IEDInfo> *ieds);
-    void applyPendingScdAndStart();
 
     std::unique_ptr<Ui::Iec61850ServerDialog> ui;
     std::unique_ptr<Simu61850Controller> m_controller;
-    bool m_reloadPending = false;
-    QString m_pendingScdPath;
-    QVector<IEDInfo> m_pendingIeds;
+    std::unique_ptr<Iec61850NetworkApplyController> m_networkApplyController;
+    QVector<IEDInfo> m_currentIeds;
+    QStringList m_selectedIedNames;
+    Iec61850NetworkSettings m_networkA;
+    Iec61850NetworkSettings m_networkB;
+    bool m_useBNetwork = false;
+    bool m_dualNetworkEnabled = false;
 };

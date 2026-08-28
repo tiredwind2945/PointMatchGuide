@@ -4,6 +4,7 @@
 #include <QString>
 #include <QAbstractSocket>
 #include <functional>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -17,6 +18,8 @@ class QLineEdit;
 class QPushButton;
 class QJsonObject;
 class MainWindow;
+class Iec61850NetworkConfigWidget;
+class Iec61850NetworkApplyController;
 
 /// 61850 A/B 网各自的网卡与本机网络配置槽位
 struct NetConfigPair
@@ -35,6 +38,7 @@ class NetworkConfigController : public QObject
 {
 public:
     explicit NetworkConfigController(Ui::MainWindow *ui, MainWindow *window);
+    ~NetworkConfigController() override;
 
     /// 创建测试 socket/定时器并绑定通道配置页 网络相关信号（initChannelConfigPage 调用）
     void init();
@@ -46,6 +50,8 @@ public:
     /// 将所选网卡的真实 IP/掩码/网关回填到输入框
     void fillNetcardInfo(const QString &netcard, QLineEdit *ipLe,
                          QLineEdit *maskLe, QLineEdit *gwLe);
+    /// 读取网卡当前网络字段，供复合网络控件整体回填。
+    NetConfigPair netcardConfig(const QString &netcard) const;
 
     /// 当前 104 通道本机网络配置是否已有数据
     bool has104LocalNetData() const;
@@ -109,10 +115,9 @@ public:
     /// 复制当前可见 IED 的名称与 IP 地址到剪贴板（右键菜单）
     void copyIedTable();
 
-    /// 全选/全不选 IED 表勾选列（跨 A/B 网共享属性，作用于全部行，含被过滤隐藏的行）
-    void setAllIedChecked(bool checked);
-
 private:
+    Iec61850NetworkConfigWidget *network61850Widget() const;
+
     // ---- 网卡联动（网卡下拉变化）----
     void on104NetcardChanged(const QString &netcard);
     void onBackendNetcardChanged(const QString &netcard);
@@ -138,10 +143,10 @@ private:
 
     /// 网络配置参数（pkexec 提权设置网络共用逻辑）
     struct NetConfigArgs {
-        QComboBox   *netcardCmb;
-        QLineEdit   *ipLe;
-        QLineEdit   *maskLe;
-        QLineEdit   *gatewayLe;
+        QString      netcard;
+        QString      ip;
+        QString      mask;
+        QString      gateway;
         QString      label;          // 用于错误提示，如 "后台本机"
         QString      tmpFilePrefix;  // 如 "pmg_net104"
         QString      pkexecArg;      // 如 "--apply-net-104"
@@ -149,18 +154,11 @@ private:
         std::function<void(const QString &netcard)> onSuccess;
         std::function<void(const QString &status)> onStatusUpdate;
         bool *connectedFlag;
-        // 61850 扩展
-        std::function<void(QJsonObject&)> extraJson;   // pkexec JSON 附加字段
-        std::function<bool(QString*)> onAfterSuccess;   // 附加操作/回读；false 阻断成功回调
-        std::function<void()> onApplied;                // 网络已确认生效后的业务回调
+        std::function<void()> onApplied; // 网络已确认生效后的业务回调
     };
 
     /// 校验输入并通过 pkexec 提权（或 root 直接）设置网卡 IP
     void applyNetConfig(const NetConfigArgs &args);
-    /// 应用当前显示的单个 61850 网络槽位；双网包装器按 A→B 顺序调用。
-    void applyCurrentNetConfig61850(const std::function<void(qintptr)> &onApplied,
-                                    bool reserveListenSocket);
-
     /// 用户切换网卡后的公共处理：始终读取所选网卡的真实配置并刷新状态。
     /// 工程/通道载入使用 selectNetcard 阻断信号，因此不会覆盖已保存配置。
     void handleNetcardChanged(const QString &netcard,
@@ -196,10 +194,9 @@ private:
 
     void updateConnStatus(QLabel *label, const QString &status);
     void updateApplyButtonStates();
-    QStringList collectCheckedIedIPs();
-
     Ui::MainWindow *ui;
     MainWindow *m_window;
+    std::unique_ptr<Iec61850NetworkApplyController> m_61850NetworkApplyController;
 
     // ---- 104 连接测试 ----
     QTcpSocket *m_testSocket = nullptr;

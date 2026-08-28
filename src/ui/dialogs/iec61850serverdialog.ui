@@ -46,19 +46,9 @@
       <widget class="QPushButton" name="btn_choose_scd">
        <property name="text">
         <string>选择SCD</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="QPushButton" name="btn_reload">
-       <property name="toolTip">
-        <string>重启服务以重新加载 SCD 点表模型</string>
-       </property>
-       <property name="text">
-        <string>重新加载SCD</string>
-       </property>
-      </widget>
-     </item>
+        </property>
+       </widget>
+      </item>
     </layout>
    </item>
    <item>

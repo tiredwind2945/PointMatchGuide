@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QMap>
+#include <functional>
 #include <memory>
 #include "include/communicationfacades.h"
 #include <powercomm/iec61850/gse/goosetypes.h>
@@ -95,6 +96,11 @@ public:
     void setScdFile(const QString &path); // 同步当前 SCD 文件路径（供状态栏显示）
     void setStandaloneScd(const QString &path, const QVector<IEDInfo> &ieds);
     void setStandaloneEndpoint(const QString &ip, quint16 port);
+    void setStandaloneSelectedIeds(const QStringList &iedNames);
+    /// 设置独立工具使用的网络侧；单网仅发布当前侧，双网同时发布 A/B 地址。
+    void setStandaloneNetworkMode(bool useBNetwork, bool dualNetworkEnabled);
+    /// 独立工具启动按钮的前置编排；处理器负责在异步网络设置成功后调用 startServer()。
+    void setStandaloneStartHandler(std::function<void()> handler);
     bool isServerRunning() const;    // 供"模拟值"列编辑委托判断
 
     /// 在线 MMS 客户端数（对点面板链路状态用）
@@ -198,6 +204,9 @@ private:
     Mode m_mode = Mode::Project;
     QString m_scdFile;
     QVector<IEDInfo> m_standaloneIeds;
+    QStringList m_standaloneSelectedIeds;
+    bool m_standaloneUseBNetwork = false;
+    bool m_standaloneDualNetworkEnabled = false;
     QString m_standaloneIp = QStringLiteral("0.0.0.0");
     quint16 m_standalonePort = 102;
     qintptr m_externalListenSocket = -1;
@@ -211,6 +220,7 @@ private:
     bool m_goosePending = false;
     QString m_pendingGooseNetcard;
     QString m_lastStartError;
+    std::function<void()> m_standaloneStartHandler;
 
     std::unique_ptr<Ported61850Server> m_server;
     // 服务是否曾被成功启动：工作线程仅在 startServer 成功时创建。

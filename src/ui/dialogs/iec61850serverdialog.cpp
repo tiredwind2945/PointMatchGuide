@@ -3,6 +3,9 @@
 
 #include "include/dataparsers.h"
 #include "ui/controllers/simu61850controller.h"
+#include "ui/controllers/iec61850networkapplycontroller.h"
+#include "ui/dialogs/iec61850networkconfigdialog.h"
+#include "core/iec61850networkrequestbuilder.h"
 
 #include <QDir>
 #include <QCloseEvent>
@@ -11,7 +14,6 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
-#include <QTimer>
 
 namespace {
 
@@ -71,27 +73,19 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
 
     m_controller = std::make_unique<Simu61850Controller>(
         standalone61850View(ui.get()), this, Simu61850Controller::Mode::Standalone);
+    m_networkApplyController =
+        std::make_unique<Iec61850NetworkApplyController>(this);
+    m_controller->setStandaloneStartHandler(
+        [this]() { startWithNetworkConfiguration(); });
 
     connect(ui->btn_choose_scd, &QPushButton::clicked,
             this, &Iec61850ServerDialog::onChooseScd);
-    connect(ui->btn_reload, &QPushButton::clicked,
-            this, &Iec61850ServerDialog::onReload);
     connect(m_controller.get(), &Simu61850Controller::serverStateChanged,
             this, [this](Ported61850Server::ServerState state) {
-        const bool stopped = state == Ported61850Server::Stopped;
-        const bool starting = state == Ported61850Server::Starting;
-        ui->btn_choose_scd->setEnabled(stopped);
-        ui->btn_reload->setEnabled(!starting);
-        if (state == Ported61850Server::Stopped && m_reloadPending) {
-            m_reloadPending = false;
-            // 等公共 Controller 完成旧 Stopped 状态的清理，再进入新一轮启动，
-            // 避免嵌套事件循环令旧状态覆盖新 Running 状态。
-            QTimer::singleShot(0, this,
-                               &Iec61850ServerDialog::applyPendingScdAndStart);
-        }
+        // 服务运行或启动过程中禁止更换 SCD，避免正在加载的模型被替换。
+        ui->btn_choose_scd->setEnabled(state == Ported61850Server::Stopped);
     });
 
-    syncStandaloneEndpoint();
     m_controller->init();
 }
 
@@ -126,38 +120,80 @@ void Iec61850ServerDialog::onChooseScd()
 
     QSettings().setValue(QStringLiteral("LastOpenDir"), QFileInfo(path).absolutePath());
     ui->le_scd_path->setText(path);
+    m_currentIeds = ieds;
+    // 新 SCD 的 IED 集合可能已变化，首次打开网络弹窗按新文件默认全选。
+    m_selectedIedNames.clear();
     m_controller->setStandaloneScd(path, ieds);
 }
 
-void Iec61850ServerDialog::onReload()
+bool Iec61850ServerDialog::configureNetworkBeforeStart()
 {
-    const bool running = m_controller->isServerRunning();
-    if (running && QMessageBox::question(this, QStringLiteral("重新加载SCD"),
-            QStringLiteral("重新加载需要重启 61850 服务，是否继续？"),
-            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
-        return;
-
-    const QString path = ui->le_scd_path->text().trimmed();
-    QVector<IEDInfo> ieds;
-    // 先确认磁盘上的 SCD 能成功解析；失败时保留当前运行服务和点表。
-    if (!parseScd(path, QStringLiteral("重新加载SCD"), &ieds))
-        return;
-    m_pendingScdPath = path;
-    m_pendingIeds = std::move(ieds);
-
-    if (!running) {
-        QTimer::singleShot(0, this,
-                           &Iec61850ServerDialog::applyPendingScdAndStart);
-        return;
+    if (ui->le_scd_path->text().trimmed().isEmpty() || m_currentIeds.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("61850服务"),
+                             QStringLiteral("请先选择并解析有效的 SCD 文件。"));
+        return false;
     }
-    m_reloadPending = true;
-    m_controller->stopServer();
+
+    Iec61850NetworkConfigDialog dialog(this);
+    dialog.setInitialSettings(m_networkA, m_networkB,
+                              m_useBNetwork, m_dualNetworkEnabled);
+    dialog.setIedRows(networkIedRows());
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+
+    m_networkA = dialog.networkA();
+    m_networkB = dialog.networkB();
+    m_useBNetwork = dialog.useBNetwork();
+    m_dualNetworkEnabled = dialog.dualNetworkEnabled();
+    m_selectedIedNames = dialog.selectedIedNames();
+    m_controller->setStandaloneEndpoint(dialog.listenIp(), 102);
+    m_controller->setStandaloneSelectedIeds(m_selectedIedNames);
+    m_controller->setStandaloneNetworkMode(m_useBNetwork, m_dualNetworkEnabled);
+    return true;
 }
 
-void Iec61850ServerDialog::syncStandaloneEndpoint()
+void Iec61850ServerDialog::startWithNetworkConfiguration()
 {
-    // 独立工具采用通用默认监听参数，不再暴露无需日常调整的界面项。
-    m_controller->setStandaloneEndpoint(QStringLiteral("0.0.0.0"), 102);
+    if (!configureNetworkBeforeStart())
+        return;
+
+    // 与主界面共用的请求构建规则：主 IP 取网络设置界面填写值（A/B 各一侧），
+    // 所选中 IED 的 A/B 侧服务 IP 分别作为两个网卡的副 IP。
+    const Iec61850NetworkApplyRequest request = buildIec61850NetworkApplyRequest(
+        m_networkA, m_networkB, m_useBNetwork, m_dualNetworkEnabled,
+        networkIedRows());
+
+    ui->btn_service->setEnabled(false);
+    ui->btn_service->setText(QStringLiteral("设置网络中..."));
+    m_networkApplyController->apply(request,
+        [this](bool success, qintptr listenSocket) {
+        ui->btn_service->setEnabled(true);
+        ui->btn_service->setText(QStringLiteral("启动服务"));
+        if (!success)
+            return;
+        m_controller->setExternalListenSocket(listenSocket);
+        m_controller->startServer();
+    });
+}
+
+QVector<Iec61850IedAddressRow> Iec61850ServerDialog::networkIedRows() const
+{
+    QVector<Iec61850IedAddressRow> rows;
+    rows.reserve(m_currentIeds.size());
+    for (const IEDInfo &ied : m_currentIeds) {
+        Iec61850IedAddressRow row;
+        row.name = ied.name;
+        for (const AccessPointInfo &accessPoint : ied.accessPoints) {
+            if (row.ipA.isEmpty() && !accessPoint.ip.trimmed().isEmpty())
+                row.ipA = accessPoint.ip.trimmed();
+            if (row.ipB.isEmpty() && !accessPoint.ipB.trimmed().isEmpty())
+                row.ipB = accessPoint.ipB.trimmed();
+        }
+        row.selected = m_selectedIedNames.isEmpty()
+            || m_selectedIedNames.contains(row.name);
+        rows.append(row);
+    }
+    return rows;
 }
 
 bool Iec61850ServerDialog::parseScd(const QString &path, const QString &title,
@@ -176,15 +212,4 @@ bool Iec61850ServerDialog::parseScd(const QString &path, const QString &title,
     }
     *ieds = parser.getIED();
     return true;
-}
-
-void Iec61850ServerDialog::applyPendingScdAndStart()
-{
-    if (m_pendingScdPath.isEmpty())
-        return;
-    m_controller->setStandaloneScd(m_pendingScdPath, m_pendingIeds);
-    m_pendingScdPath.clear();
-    m_pendingIeds.clear();
-    syncStandaloneEndpoint();
-    m_controller->startServer();
 }

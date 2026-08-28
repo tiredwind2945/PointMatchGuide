@@ -260,7 +260,15 @@ void Simu61850Controller::init()
         connect(m_view.start, &QPushButton::clicked, this, [this]() {
             const bool active = m_server &&
                 m_server->state() != Ported61850Server::Stopped;
-            active ? onStop() : onStart();
+            if (active) {
+                onStop();
+                return;
+            }
+            if (m_standaloneStartHandler) {
+                m_standaloneStartHandler();
+                return;
+            }
+            onStart();
         });
     } else {
         connect(m_view.start, &QPushButton::clicked, this, &Simu61850Controller::onStart);
@@ -465,6 +473,29 @@ void Simu61850Controller::setStandaloneEndpoint(const QString &ip, quint16 port)
     updateActionButtons();
 }
 
+void Simu61850Controller::setStandaloneSelectedIeds(const QStringList &iedNames)
+{
+    if (m_mode != Mode::Standalone)
+        return;
+    m_standaloneSelectedIeds = iedNames;
+    m_standaloneSelectedIeds.removeDuplicates();
+}
+
+void Simu61850Controller::setStandaloneNetworkMode(bool useBNetwork,
+                                                   bool dualNetworkEnabled)
+{
+    if (m_mode != Mode::Standalone)
+        return;
+    m_standaloneUseBNetwork = useBNetwork;
+    m_standaloneDualNetworkEnabled = dualNetworkEnabled;
+}
+
+void Simu61850Controller::setStandaloneStartHandler(std::function<void()> handler)
+{
+    if (m_mode == Mode::Standalone)
+        m_standaloneStartHandler = std::move(handler);
+}
+
 void Simu61850Controller::setChannelIndex(int index)
 {
     m_channelIndex = index;
@@ -590,9 +621,14 @@ void Simu61850Controller::appendEvent(const QString &event)
 void Simu61850Controller::updateStatusBar()
 {
     auto *lbl = m_view.status;
-    if (!lbl || !m_server) return;
+    if (!lbl)
+        return;
+    // 服务被 stopServer/releaseServer 释放后 m_server 为空，此时必然已停止：
+    // 不能提前返回，否则标签会残留上一次的“运行中”。
+    const Ported61850Server::ServerState state =
+        m_server ? m_server->state() : Ported61850Server::Stopped;
 
-    switch (m_server->state()) {
+    switch (state) {
     case Ported61850Server::Running:
         lbl->setText("● 运行中");
         lbl->setStyleSheet("color: green; font-weight: bold;");
@@ -602,6 +638,7 @@ void Simu61850Controller::updateStatusBar()
         lbl->setStyleSheet("color: orange; font-weight: bold;");
         break;
     case Ported61850Server::Stopped:
+    default:
         lbl->setText("● 已停止");
         lbl->setStyleSheet("color: red; font-weight: bold;");
         break;
@@ -963,23 +1000,34 @@ void Simu61850Controller::onStart()
         m_server->setScdFile(m_scdFile);
         QVector<PowerComm::Iec61850::IedNetworkBinding> bindings;
         for (const IEDInfo &ied : m_standaloneIeds) {
+            if (!m_standaloneSelectedIeds.isEmpty()
+                && !m_standaloneSelectedIeds.contains(ied.name)) {
+                continue;
+            }
             for (const AccessPointInfo &accessPoint : ied.accessPoints) {
-                if (!accessPoint.ip.trimmed().isEmpty())
+                if ((m_standaloneDualNetworkEnabled || !m_standaloneUseBNetwork)
+                    && !accessPoint.ip.trimmed().isEmpty()) {
                     bindings.append({accessPoint.ip.trimmed(), ied.name, QStringLiteral("A")});
-                if (!accessPoint.ipB.trimmed().isEmpty())
+                }
+                if ((m_standaloneDualNetworkEnabled || m_standaloneUseBNetwork)
+                    && !accessPoint.ipB.trimmed().isEmpty()) {
                     bindings.append({accessPoint.ipB.trimmed(), ied.name, QStringLiteral("B")});
+                }
             }
         }
-        // 独立工具兼容单网 SCD；若文件同时带 A/B 地址仍会全部交给同一 MMS
-        // Server，重复/冲突地址由策略统一拒绝。
-        const QString bindingError = validateServiceBindings(bindings, false);
+        // 单网只发布当前网侧；双网要求每个所选 IED 同时具有 A/B 服务地址。
+        const QString bindingError = validateServiceBindings(
+            bindings, m_standaloneDualNetworkEnabled);
         if (!bindingError.isEmpty()) {
             QMessageBox::warning(m_window, "61850服务", bindingError);
             releaseServer();
             return;
         }
         m_server->setIedBindings(bindings);
-        m_server->setIedFilter(m_model ? m_model->uniqueIEDNames() : QStringList());
+        const QStringList enabledIeds = m_standaloneSelectedIeds.isEmpty()
+            ? (m_model ? m_model->uniqueIEDNames() : QStringList())
+            : m_standaloneSelectedIeds;
+        m_server->setIedFilter(enabledIeds);
         m_lastStartError.clear();
         const PowerComm::Status status = m_server->startServer(
             m_standaloneIp, m_standalonePort);
@@ -1024,9 +1072,9 @@ void Simu61850Controller::onStart()
         if (!name.isEmpty() && !allIedNames.contains(name))
             allIedNames.append(name);
     }
-    const QStringList enabledIeds = Iec61850DualNetworkPolicy::resolveSelectedIeds(
+    const QStringList configuredIeds = Iec61850DualNetworkPolicy::resolveSelectedIeds(
         allIedNames, cfg.selectedIeds);
-    if (enabledIeds.isEmpty()) {
+    if (configuredIeds.isEmpty()) {
         const QString error = QStringLiteral("未选择任何 IED，无法启动 61850 服务。");
         QMessageBox::warning(m_window, "61850服务", error);
         appendEvent(QStringLiteral("启动失败: ") + error);
@@ -1035,20 +1083,34 @@ void Simu61850Controller::onStart()
 
     QVector<PowerComm::Iec61850::IedNetworkBinding> bindings;
     QHash<QString, QStringList> expectedAddressesByLeg;
+    QStringList enabledIeds;
     for (const QVariantMap &iedRow : iedRows) {
         const QString name = iedRow.value("name").toString().trimmed();
-        if (!enabledIeds.contains(name))
+        if (!configuredIeds.contains(name))
             continue;
         const QString ipA = iedRow.value("ip").toString().trimmed();
         const QString ipB = iedRow.value("ip_b").toString().trimmed();
         if (!ipA.isEmpty() && (cfg.dualNetworkEnabled || cfg.netType != "B")) {
             bindings.append({ipA, name, QStringLiteral("A")});
             expectedAddressesByLeg[QStringLiteral("A")].append(ipA);
+            if (!enabledIeds.contains(name))
+                enabledIeds.append(name);
         }
         if (!ipB.isEmpty() && (cfg.dualNetworkEnabled || cfg.netType == "B")) {
             bindings.append({ipB, name, QStringLiteral("B")});
             expectedAddressesByLeg[QStringLiteral("B")].append(ipB);
+            if (!enabledIeds.contains(name))
+                enabledIeds.append(name);
         }
+    }
+    // 兼容重构前保存的配置：单网只加载当前网侧有地址的 IED，
+    // 防止“Server Running 但所有显式绑定均为空”的伪启动。
+    if (enabledIeds.isEmpty()) {
+        const QString leg = cfg.netType == "B" ? QStringLiteral("B") : QStringLiteral("A");
+        const QString error = QStringLiteral("所选 IED 均未配置%1网服务 IP，无法启动。").arg(leg);
+        QMessageBox::warning(m_window, "61850服务", error);
+        appendEvent(QStringLiteral("启动失败: ") + error);
+        return;
     }
     const QString bindingError = validateServiceBindings(bindings, cfg.dualNetworkEnabled);
     if (!bindingError.isEmpty()) {

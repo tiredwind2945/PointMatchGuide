@@ -5,6 +5,8 @@
 #include "networkconfigcontroller.h"
 #include "dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
+#include "core/iec61850networkvalidation.h"
+#include "custom_widgets/iec61850networkconfigwidget.h"
 #include "include/networkhelper.h"
 #include "ui/simuuihelper.h"
 
@@ -12,12 +14,7 @@
 #include <QSqlDatabase>
 #include <QComboBox>
 #include <QLineEdit>
-#include <QTableWidget>
-#include <QTableWidgetItem>
-#include <QAbstractItemView>
-#include <QHeaderView>
 #include <QHostAddress>
-#include <QSignalBlocker>
 #include <QDebug>
 
 ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
@@ -152,6 +149,7 @@ void ChannelConfigController::loadChannelBackendConfigToUI(int projectId, int ch
 
 void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
 {
+    auto *networkWidget = ui->w_61850_network_config;
     Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
 
     // 协议级配置（版本/端口/GOOSE/SV）保存到成员变量，供高级配置弹窗读取
@@ -159,54 +157,38 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850MmsPort       = cfg.mmsPort;
     m_61850GooseEnabled  = cfg.gooseEnabled;
     m_61850SvEnabled     = cfg.svEnabled;
-    ui->chk_61850_dual_network->setChecked(cfg.dualNetworkEnabled);
+    networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
     // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
-    {
-        QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
-        QSignalBlocker blockerB(ui->rdo_netconfig_61850_B);
-        // 只有一张网卡时 B 网不可用，保存的 B 网配置退回 A 网
-        const bool useB = (cfg.netType == "B")
-            && (WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2);
-        // 退回 A 网时把 DB 中的 net_type 一并纠正，保证仿真等下游按 A 网取值
-        if (cfg.netType == "B" && !useB) {
-            cfg.netType = "A";
-            DBManager::instance().saveProtocol61850Config(projectId, cfg);
-        }
-        ui->rdo_netconfig_61850_A->setChecked(!useB);
-        ui->rdo_netconfig_61850_B->setChecked(useB);
+    // 只有一张网卡时 B 网不可用，保存的 B 网配置退回 A 网。
+    const bool useB = (cfg.netType == "B")
+        && (WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2);
+    if (cfg.netType == "B" && !useB) {
+        cfg.netType = "A";
+        DBManager::instance().saveProtocol61850Config(projectId, cfg);
     }
+    networkWidget->setUseBNetwork(useB);
 
     // 填充 A/B 网各自的本机网卡与本机 IP 配置，并应用当前网络的字段
     const NetConfigPair slotA{ cfg.netcard, cfg.localIp, cfg.localMask, cfg.localGateway };
     const NetConfigPair slotB{ cfg.netcardB, cfg.localIpB, cfg.localMaskB, cfg.localGatewayB };
     m_network->setNetSlots(slotA, slotB);
-    m_network->applyNetSlotToUi(ui->rdo_netconfig_61850_B->isChecked());
+    m_network->applyNetSlotToUi(networkWidget->useBNetwork());
     // 无本机配置数据 → 自动回填当前所选网卡的真实参数
     if (!m_network->has61850LocalNetData())
-        m_network->fillNetcardInfo(ui->cmb_61850_netcard->currentText(),
-                        ui->le_61850_ip, ui->le_61850_mask, ui->le_61850_gateway);
+    {
+        const NetConfigPair current =
+            m_network->netcardConfig(networkWidget->fields().netcard);
+        networkWidget->setFields(
+            {current.netcard, current.ip, current.mask, current.gateway});
+    }
     // IED 表格（提示标签与行过滤由 refreshIedIpColumn 按当前网络统一处理）
     // 轻量读取 IED 名称与 A/B 网 IP（不加载点表）
     const QVector<QVariantMap> iedRows = DBManager::instance().loadIeds();
-    const bool isB = ui->rdo_netconfig_61850_B->isChecked();
-    const int iedCount = iedRows.size();
-
-    ui->tableWidget_ied->blockSignals(true);
-    ui->tableWidget_ied->setRowCount(iedCount);
-    ui->tableWidget_ied->setColumnCount(3);
-    // 点击任意单元格即选中整行
-    ui->tableWidget_ied->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tableWidget_ied->setSelectionMode(QAbstractItemView::SingleSelection);
-    ui->tableWidget_ied->setHorizontalHeaderLabels({"选择", "IED名称", "IP地址"});
-    ui->tableWidget_ied->verticalHeader()->hide();
-    ui->tableWidget_ied->horizontalHeader()->hide();
-    for (int i = 0; i < iedCount; ++i) {
-        const QString iedName = iedRows[i]["name"].toString();
-        const QString ip      = isB ? iedRows[i]["ip_b"].toString() : iedRows[i]["ip"].toString();
-        // 勾选列
-        auto *chkItem = new QTableWidgetItem();
-        chkItem->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
+    QVector<Iec61850IedAddressRow> widgetRows;
+    widgetRows.reserve(iedRows.size());
+    for (const QVariantMap &ied : iedRows) {
+        const QString iedName = ied["name"].toString();
         bool checked;
         if (cfg.selectedIeds.isEmpty())
             checked = true;   // 无配置 → 默认全选
@@ -216,16 +198,10 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
             checked = false;  // 显式全不选（空选择哨兵）
         else
             checked = cfg.selectedIeds.contains(iedName);
-        chkItem->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
-        ui->tableWidget_ied->setItem(i, 0, chkItem);
-        // IED 名称
-        ui->tableWidget_ied->setItem(i, 1, new QTableWidgetItem(iedName));
-        // IP 地址（按当前选中的 A/B 网显示）
-        ui->tableWidget_ied->setItem(i, 2, new QTableWidgetItem(ip));
+        widgetRows.append({iedName, ied["ip"].toString(),
+                           ied["ip_b"].toString(), checked});
     }
-    ui->tableWidget_ied->blockSignals(false);
-    ui->tableWidget_ied->horizontalHeader()->setStretchLastSection(true);
-    resizeTableColumnsToContents(ui->tableWidget_ied);
+    networkWidget->setIedRows(widgetRows);
 
     // 按当前选中网络刷新 IP 列并过滤行
     m_network->refreshIedIpColumn();
@@ -291,12 +267,18 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
 
 QString ChannelConfigController::saveSection61850(int projectId)
 {
-    if (!validateInput(ui->le_61850_ip, "本机IP地址")) return "本机IP地址未填写或非法";
-    if (!validateInput(ui->le_61850_mask, "子网掩码")) return "子网掩码未填写或非法";
+    auto *networkWidget = ui->w_61850_network_config;
+const Iec61850NetworkSettings fields = networkWidget->fields();
+    const QString inputError = Iec61850NetworkValidation::validate(
+        {fields.netcard, fields.ip, fields.mask, fields.gateway});
+    if (!inputError.isEmpty()) {
+        QMessageBox::warning(m_window, "保存配置", inputError);
+        return inputError;
+    }
     // 双网冗余要求 A/B 网各用一张网卡：仅在 B 网激活保存时校验两者网卡不能相同
-    if (ui->rdo_netconfig_61850_B->isChecked()) {
+    if (networkWidget->useBNetwork()) {
         const QString aCard = m_network->netSlotA().netcard;
-        const QString bCard = ui->cmb_61850_netcard->currentText();
+        const QString bCard = fields.netcard;
         if (!aCard.isEmpty() && !bCard.isEmpty() && aCard == bCard) {
             QMessageBox::warning(m_window, "保存配置", "A 网与 B 网网卡不能相同，请为 B 网选择另一张网卡。");
             return "A/B 网网卡相同";
@@ -305,10 +287,10 @@ QString ChannelConfigController::saveSection61850(int projectId)
 
     // 本机 IP 应属于所选网卡的真实网段（网卡能获取到 IP 时校验）
     {
-        const QString netcard = ui->cmb_61850_netcard->currentText();
+        const QString netcard = fields.netcard;
         const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-        const QString ip   = ui->le_61850_ip->text().trimmed();
-        const QString mask = ui->le_61850_mask->text().trimmed();
+        const QString ip = fields.ip;
+        const QString mask = fields.mask;
         if (nci.valid && calcNetworkAddr(ip, mask) != calcNetworkAddr(nci.ip, nci.netmask)) {
             QMessageBox::StandardButton ret = QMessageBox::warning(m_window, "保存配置",
                 "本机 IP 不在所选网卡的真实网段内，继续保存将需要重新设置网卡 IP。\n\n是否仍要保存？",
@@ -321,7 +303,7 @@ QString ChannelConfigController::saveSection61850(int projectId)
     // 保存协议级配置（A/B 网卡+本机IP、SCD文件、IED选择、版本/端口/GOOSE/SV）
     Protocol61850Config protoCfg;
     // 先把当前界面值固化到当前网络槽位（未切换过的网络使用内存槽位既有值）
-    m_network->captureNetSlotFromUi(ui->rdo_netconfig_61850_B->isChecked());
+    m_network->captureNetSlotFromUi(networkWidget->useBNetwork());
     protoCfg.netcard    = m_network->netSlotA().netcard;
     protoCfg.localIp    = m_network->netSlotA().ip;
     protoCfg.localMask  = m_network->netSlotA().mask;
@@ -336,21 +318,17 @@ QString ChannelConfigController::saveSection61850(int projectId)
     protoCfg.mmsPort    = m_61850MmsPort;
     protoCfg.gooseEnabled = m_61850GooseEnabled;
     protoCfg.svEnabled    = m_61850SvEnabled;
-    protoCfg.netType      = ui->rdo_netconfig_61850_B->isChecked() ? "B" : "A";
-    protoCfg.dualNetworkEnabled = ui->chk_61850_dual_network->isChecked();
+    protoCfg.netType      = networkWidget->useBNetwork() ? "B" : "A";
+    protoCfg.dualNetworkEnabled = networkWidget->dualNetworkEnabled();
     const QString dualNetworkError =
         Iec61850DualNetworkPolicy::validateConfig(protoCfg);
     if (!dualNetworkError.isEmpty())
         return dualNetworkError;
     {
         // 勾选是跨 A/B 网共享的 IED 属性，保存全部行的勾选（含被过滤隐藏的行）
-        QStringList selected;
-        for (int r = 0; r < ui->tableWidget_ied->rowCount(); ++r) {
-            auto *chkItem = ui->tableWidget_ied->item(r, 0);
-            auto *nameItem = ui->tableWidget_ied->item(r, 1);
-            if (chkItem && chkItem->checkState() == Qt::Checked && nameItem)
-                selected << nameItem->text();
-        }
+        const QStringList selected = protoCfg.dualNetworkEnabled
+            ? networkWidget->selectedIedNames()
+            : networkWidget->selectedVisibleIedNames();
         protoCfg.selectedIeds = selected.isEmpty()
             ? QStringList{Iec61850DualNetworkPolicy::noIedSelectedSentinel()} : selected;
     }

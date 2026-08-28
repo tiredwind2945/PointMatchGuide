@@ -1,0 +1,61 @@
+#pragma once
+
+#include <QWidget>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#include <memory>
+
+#include "core/iec61850networktypes.h"
+#include "core/iec61850networkvalidation.h"
+
+namespace Ui { class Iec61850NetworkConfigWidget; }
+
+/// 可复用的 IEC 61850 模拟装置网络设置控件。
+///
+/// 本控件只维护输入与展示状态，不访问数据库、不修改系统网卡，也不启动协议服务；
+/// 主页面 Controller 和独立工具对话框分别负责业务编排。
+class Iec61850NetworkConfigWidget : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit Iec61850NetworkConfigWidget(QWidget *parent = nullptr);
+    ~Iec61850NetworkConfigWidget() override;
+
+    Iec61850NetworkSettings fields() const;
+    void setFields(const Iec61850NetworkSettings &fields);
+    void setNetworkCards(const QStringList &cards);
+
+    bool useBNetwork() const;
+    void setUseBNetwork(bool useB);
+    bool dualNetworkEnabled() const;
+    void setDualNetworkEnabled(bool enabled);
+    void setBNetworkEnabled(bool enabled);
+    bool isBNetworkEnabled() const;
+    /// 主页面启用 IED 地址交换/复制菜单；独立弹窗只保留选择操作。
+    void setIedAddressToolsEnabled(bool enabled);
+
+    void setIedRows(const QVector<Iec61850IedAddressRow> &rows);
+    QVector<Iec61850IedAddressRow> iedRows() const;
+    QStringList selectedIedNames() const;
+    /// 返回当前 A/B 网侧可见且已勾选的 IED，用于单网服务收口。
+    QStringList selectedVisibleIedNames() const;
+    QStringList selectedVisibleIedIps() const;
+    QString visibleIedAddressText() const;
+    int visibleIedCount() const;
+
+signals:
+    void networkCardChanged(const QString &netcard);
+    void networkSideChanged(bool useB);
+    void swapIedAddressesRequested();
+    void copyIedAddressesRequested();
+
+private:
+    void selectNetworkCard(const QString &card);
+    void refreshIedAddressColumn();
+    void setAllIedsChecked(bool checked);
+
+    std::unique_ptr<Ui::Iec61850NetworkConfigWidget> ui;
+    QVector<Iec61850IedAddressRow> m_iedRows;
+    bool m_iedAddressToolsEnabled = false;
+};

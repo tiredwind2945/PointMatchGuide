@@ -46,6 +46,7 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC_SEARCH_PATHS
     ${CMAKE_CURRENT_SOURCE_DIR}/app
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/dialogs
+    ${CMAKE_CURRENT_SOURCE_DIR}/custom_widgets
 )
 
 # 查找 Qt5 模块：不再硬编码路径。
@@ -112,6 +113,7 @@ set(SRC_FILES
     ui/controllers/importcontroller.cpp
     ui/controllers/validationcontroller.cpp
     ui/controllers/networkconfigcontroller.cpp
+    ui/controllers/iec61850networkapplycontroller.cpp
     ui/controllers/channelconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
     ui/controllers/simu61850controller.cpp
@@ -125,7 +127,9 @@ set(SRC_FILES
     core/dbmanager.cpp
     core/projectmanager.cpp
     core/projectmode.cpp
-    core/iec61850dualnetworkpolicy.cpp
+core/iec61850dualnetworkpolicy.cpp
+    core/iec61850networkvalidation.cpp
+    core/iec61850networkrequestbuilder.cpp
     core/ptmverifier.cpp
     core/pointmatchtransport.h
     core/stationremotecheckengine.cpp
@@ -154,6 +158,7 @@ set(SRC_FILES
     ui/dialogs/iec104serverdialog.cpp
     ui/dialogs/iec104clientdialog.cpp
     ui/dialogs/iec61850serverdialog.cpp
+    ui/dialogs/iec61850networkconfigdialog.cpp
     ui/dialogs/iec61850clientdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
@@ -210,6 +215,7 @@ set(VALIDATE_FILES
 )
 set(CUSTOM_WIDGET_FILES
     custom_widgets/stepbar.cpp
+    custom_widgets/iec61850networkconfigwidget.cpp
     custom_widgets/dropfilelineedit.cpp
     custom_widgets/filterheaderview.cpp
     custom_widgets/modeslideshow/modecard.cpp
@@ -236,6 +242,7 @@ set(UI_FILES
     ui/dialogs/iec104serverdialog.ui
     ui/dialogs/iec104clientdialog.ui
     ui/dialogs/iec61850serverdialog.ui
+    ui/dialogs/iec61850networkconfigdialog.ui
     ui/dialogs/iec61850clientdialog.ui
     ui/dialogs/filecontentdialog.ui
     ui/dialogs/logwindow.ui
@@ -611,7 +618,9 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/backendverifycontroller.h
     store/backendverificationstore.cpp
     store/backendverificationstore.h
-    ui/controllers/networkconfigcontroller.cpp
+ui/controllers/networkconfigcontroller.cpp
+    ui/controllers/iec61850networkapplycontroller.cpp
+    ui/controllers/iec61850networkapplycontroller.h
     ui/controllers/channelconfigcontroller.cpp
     ui/controllers/channelconfigcontroller.h
     ui/controllers/simu104controller.cpp
@@ -621,6 +630,17 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/dialogs/iec61850serverdialog.cpp
     ui/dialogs/iec61850serverdialog.h
     ui/dialogs/iec61850serverdialog.ui
+    ui/dialogs/iec61850networkconfigdialog.cpp
+    ui/dialogs/iec61850networkconfigdialog.h
+    ui/dialogs/iec61850networkconfigdialog.ui
+    custom_widgets/iec61850networkconfigwidget.cpp
+    custom_widgets/iec61850networkconfigwidget.h
+    custom_widgets/iec61850networkconfigwidget.ui
+    core/iec61850networkvalidation.cpp
+    core/iec61850networkvalidation.h
+    core/iec61850networkrequestbuilder.cpp
+    core/iec61850networkrequestbuilder.h
+    core/iec61850networktypes.h
     models/columnfilterproxymodel.cpp
     custom_widgets/filterheaderview.cpp
     models/simu104model.cpp
@@ -954,6 +974,50 @@ set_target_properties(pmg_iec61850dualnetworkpolicy_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME iec61850dualnetworkpolicy COMMAND pmg_iec61850dualnetworkpolicy_test)
 
+# IEC 61850 服务网络输入校验：覆盖正常、边界和异常 IPv4/掩码/双网配置。
+add_executable(pmg_iec61850networkvalidation_test
+    test/iec61850networkvalidationtest.cpp
+    core/iec61850networkvalidation.cpp
+)
+target_include_directories(pmg_iec61850networkvalidation_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_iec61850networkvalidation_test PRIVATE
+    Qt5::Core Qt5::Network Qt5::Test)
+set_target_properties(pmg_iec61850networkvalidation_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850networkvalidation COMMAND pmg_iec61850networkvalidation_test)
+
+# 独立工具网络弹窗 UI 回归：A/B 网切换必须保存离开侧输入并载入目标侧。
+add_executable(pmg_iec61850networkconfigdialog_test
+    test/iec61850networkconfigdialogtest.cpp
+    ui/dialogs/iec61850networkconfigdialog.cpp
+    ui/dialogs/iec61850networkconfigdialog.ui
+    custom_widgets/iec61850networkconfigwidget.cpp
+    custom_widgets/iec61850networkconfigwidget.ui
+    core/iec61850networkvalidation.cpp
+)
+target_include_directories(pmg_iec61850networkconfigdialog_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_iec61850networkconfigdialog_test PRIVATE
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test)
+if(WIN32)
+    target_link_libraries(pmg_iec61850networkconfigdialog_test PRIVATE ws2_32 iphlpapi)
+endif()
+set_target_properties(pmg_iec61850networkconfigdialog_test PROPERTIES
+    AUTOMOC ON AUTOUIC ON AUTORCC OFF)
+add_test(NAME iec61850networkconfigdialog COMMAND pmg_iec61850networkconfigdialog_test)
+
+# IEC 61850 网络请求构建纯逻辑：主 IP 取界面填写值、IED 侧 IP 作副 IP、
+# 单网/双网分支与去重，主页面与独立服务端共用。
+add_executable(pmg_iec61850networkrequestbuilder_test
+    test/iec61850networkrequestbuildertest.cpp
+    core/iec61850networkrequestbuilder.cpp
+)
+target_include_directories(pmg_iec61850networkrequestbuilder_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_iec61850networkrequestbuilder_test PRIVATE
+    Qt5::Core Qt5::Test)
+set_target_properties(pmg_iec61850networkrequestbuilder_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850networkrequestbuilder COMMAND pmg_iec61850networkrequestbuilder_test)
+
 add_executable(pmg_channelconfigstoredualnetwork_test
     test/channelconfigstoredualnetworktest.cpp
     store/channelconfigstore.cpp
@@ -994,7 +1058,7 @@ set_tests_properties(
     pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
     modeslideshow columnfilter filterheader filetransfercore filetransferlifecycle
-    networktoolvalidation
+networktoolvalidation iec61850networkvalidation iec61850networkrequestbuilder
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")
@@ -1018,8 +1082,16 @@ if(WIN32)
     set_tests_properties(iec61850clientdialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"
     )
+    set_tests_properties(iec61850networkconfigdialog PROPERTIES
+        TIMEOUT 30 LABELS "ui;widget"
+        ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"
+    )
 else()
     set_tests_properties(iec61850clientdialog PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+    set_tests_properties(iec61850networkconfigdialog PROPERTIES
+        TIMEOUT 30 LABELS "ui;widget"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 endif()
