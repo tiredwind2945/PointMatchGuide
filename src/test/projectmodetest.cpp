@@ -40,5 +40,14 @@ int main(int argc, char *argv[])
                       && masterStation.masterStationPointMatch,
                   "正式模式必须保持厂站端执行器职责边界");
 
+    const auto sequenceForwarding = ProjectMode::uiPolicy(
+        QString::fromLatin1(ProjectMode::kSequenceForwarding));
+    ok &= require(!sequenceForwarding.simulator104 && sequenceForwarding.simulator61850
+                      && !sequenceForwarding.localPointMatch
+                      && !sequenceForwarding.masterStationPointMatch
+                      && sequenceForwarding.channel61850
+                      && sequenceForwarding.sequenceForwarding,
+                  "顺序转发模式必须只启用 IEC 61850 顺序转发能力");
+
     return ok ? 0 : 1;
 }

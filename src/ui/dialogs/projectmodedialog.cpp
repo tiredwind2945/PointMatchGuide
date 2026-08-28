@@ -12,16 +12,18 @@ ProjectModeDialog::ProjectModeDialog(QWidget *parent)
     ui->setupUi(this);
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
 
-    // 三种模式的标识键（顺序与 carousel 卡片一致）
+    // 模式标识键（顺序与 carousel 卡片一致）
     m_modeKeys << QString::fromLatin1(ProjectMode::kStationRemoteCheck)
                << QString::fromLatin1(ProjectMode::kMasterStationSimulation)
-               << QString::fromLatin1(ProjectMode::kMasterStationPointMatch);
+               << QString::fromLatin1(ProjectMode::kMasterStationPointMatch)
+               << QString::fromLatin1(ProjectMode::kSequenceForwarding);
 
     // 模式架构图资源路径（与 m_modeKeys 顺序一致）
     const QStringList imagePaths = {
         QStringLiteral(":/resources/mode/stationremotecheck.png"),
         QStringLiteral(":/resources/mode/masterstationsimulation.png"),
         QStringLiteral(":/resources/mode/masterstationpointmatch.png"),
+        QStringLiteral(":/resources/mode/sequenceforwarding.png"),
     };
 
     // 向轮播控件添加模式卡片（图片 + 标题 + 说明）

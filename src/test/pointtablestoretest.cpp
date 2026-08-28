@@ -1,0 +1,95 @@
+#include "store/pointtablestore.h"
+
+#include <QCoreApplication>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QTemporaryDir>
+
+#include <cstdio>
+
+namespace {
+
+bool require(bool condition, const char *message)
+{
+    if (!condition)
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    return condition;
+}
+
+}  // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    // SQLite 驱动随测试可执行文件部署在 install/bin/sqldrivers。
+    QCoreApplication::addLibraryPath(QCoreApplication::applicationDirPath());
+
+    QTemporaryDir temporaryDir;
+    if (!require(temporaryDir.isValid(), "临时目录必须可用"))
+        return 1;
+
+    bool ok = true;
+    const QString connectionName = QStringLiteral("point_table_store_test");
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        database.setDatabaseName(temporaryDir.filePath(QStringLiteral("project.db")));
+        if (!database.open()) {
+            std::fprintf(stderr, "SQLite 驱动不可用: %s；已发现驱动: %s\n",
+                         database.lastError().text().toUtf8().constData(),
+                         QSqlDatabase::drivers().join(QStringLiteral(", ")).toUtf8().constData());
+            return 1;
+        }
+
+        PointTableStore store;
+        store.setDatabase(database);
+        store.createTables();
+
+        // 遥信按 RCD 解析顺序插入为 2、1，读取时必须恢复为 1、2。
+        ok &= require(store.saveRcdPoint(1, 2, 1002, PointType::YX,
+                                         QStringLiteral("遥信二"), {}, {}, {}, 0, false, {}) > 0,
+                      "应保存顺序为 2 的遥信点");
+        ok &= require(store.saveRcdPoint(1, 1, 1001, PointType::YX,
+                                         QStringLiteral("遥信一"), {}, {}, {}, 0, false, {}) > 0,
+                      "应保存顺序为 1 的遥信点");
+        // 遥测允许复用顺序值，因顺序只在同一点类型内唯一。
+        ok &= require(store.saveRcdPoint(1, 1, 2001, PointType::YC,
+                                         QStringLiteral("遥测一"), {}, {}, {}, 0, false, {}) > 0,
+                      "应保存顺序为 1 的遥测点");
+        ok &= require(store.saveRcdPoint(2, 1, 3001, PointType::YX,
+                                         QStringLiteral("其他工程遥信"), {}, {}, {}, 0, false, {}) > 0,
+                      "不同工程允许复用同类型顺序");
+
+        const auto points = store.loadRcdPoints(1);
+        ok &= require(points.size() == 3, "应读回全部 RCD 点");
+        ok &= require(points.value(0).pointType == PointType::YX
+                          && points.value(0).orderIndex == 1
+                          && points.value(0).pointNo == 1001,
+                      "遥信必须按同类型顺序读取");
+        ok &= require(points.value(1).pointType == PointType::YX
+                          && points.value(1).orderIndex == 2
+                          && points.value(1).pointNo == 1002,
+                      "遥信第二点必须保持顺序");
+        ok &= require(points.value(2).pointType == PointType::YC
+                          && points.value(2).orderIndex == 1,
+                      "遥测必须使用独立顺序空间");
+
+        ok &= require(store.saveRcdPoint(1, 1, 1003, PointType::YX,
+                                         QStringLiteral("重复顺序"), {}, {}, {}, 0, false, {}) < 0,
+                      "同工程同类型的重复顺序必须拒绝保存");
+        ok &= require(store.saveRcdPoint(1, 0, 1004, PointType::YX,
+                                         QStringLiteral("非法顺序"), {}, {}, {}, 0, false, {}) < 0,
+                      "非正顺序必须拒绝保存");
+
+        // RCD 重导入只能清理当前工程，不能影响其他工程的顺序任务。
+        store.deleteRcdPoints(1);
+        ok &= require(store.loadRcdPoints(1).isEmpty(), "删除当前工程的 RCD 点");
+        const auto otherProjectPoints = store.loadRcdPoints(2);
+        ok &= require(otherProjectPoints.size() == 1
+                          && otherProjectPoints.constFirst().pointNo == 3001,
+                      "删除当前工程不能清理其他工程的 RCD 点");
+
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+    return ok ? 0 : 1;
+}

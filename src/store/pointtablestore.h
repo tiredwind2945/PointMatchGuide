@@ -18,7 +18,7 @@ public:
 
     // ---- RCD Point ----
     int saveRcdPoint(int projectId,
-                     int pointNo, int pointType,
+                     int orderIndex, int pointNo, int pointType,
                      const QString &name, const QString &description,
                      const QString &alias, const QString &reference,
                      int negative, bool timeTag,

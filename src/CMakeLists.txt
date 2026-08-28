@@ -120,6 +120,8 @@ set(SRC_FILES
     ui/controllers/stationremotecheckcontroller.cpp
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/masterstationpointmatchcontroller.cpp
+    ui/controllers/sequenceforwardingcontroller.cpp
+    ui/controllers/sequenceforwardingcontroller.h
     ui/controllers/backendverifycontroller.cpp
     ui/controllers/reportpagecontroller.cpp
     core/powerdictmanager.cpp
@@ -133,12 +135,19 @@ core/iec61850dualnetworkpolicy.cpp
     core/ptmverifier.cpp
     core/pointmatchtransport.h
     core/stationremotecheckengine.cpp
+    core/sequenceforwardingengine.cpp
+    core/sequenceforwardingengine.h
+    core/sequenceforwardingpolicy.cpp
+    core/sequenceforwardingpolicy.h
+    core/sequenceforwardingtypes.h
     core/masterstationpointmatchengine.cpp
     core/masterstationpointmatchengine.h
     store/masterstationpointmatchstore.cpp
     store/masterstationpointmatchstore.h
     store/backendverificationstore.cpp
     store/backendverificationstore.h
+    store/sequenceforwardingstore.cpp
+    store/sequenceforwardingstore.h
     core/backendverifier.cpp
     core/reportbuilder.cpp
     core/masterstationreportbuilder.cpp
@@ -381,6 +390,89 @@ target_include_directories(pmg_projectmode_test PRIVATE
 target_link_libraries(pmg_projectmode_test PRIVATE Qt5::Core)
 add_test(NAME projectmode COMMAND pmg_projectmode_test)
 
+# RCD 顺序持久化测试：顺序按点类型隔离、读取稳定且拒绝非法或重复值。
+add_executable(pmg_pointtablestore_test
+    test/pointtablestoretest.cpp
+    store/pointtablestore.cpp
+)
+target_include_directories(pmg_pointtablestore_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/store
+)
+target_link_libraries(pmg_pointtablestore_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_pointtablestore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME pointtablestore COMMAND pmg_pointtablestore_test)
+
+# 顺序转发状态机：覆盖按 RCD 顺序执行、遥信/遥测隔离、链路前置条件和单点失败。
+add_executable(pmg_sequenceforwardingengine_test
+    test/sequenceforwardingenginetest.cpp
+    core/sequenceforwardingengine.cpp
+    core/sequenceforwardingengine.h
+    core/sequenceforwardingpolicy.cpp
+    core/sequenceforwardingpolicy.h
+    core/sequenceforwardingtypes.h
+    core/pointmatchtransport.h
+)
+target_include_directories(pmg_sequenceforwardingengine_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_sequenceforwardingengine_test PRIVATE Qt5::Core)
+set_target_properties(pmg_sequenceforwardingengine_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME sequenceforwardingengine COMMAND pmg_sequenceforwardingengine_test)
+
+# 顺序转发持久化：参数、运行摘要和逐点结果必须在页面刷新后可稳定恢复。
+add_executable(pmg_sequenceforwardingstore_test
+    test/sequenceforwardingstoretest.cpp
+    store/sequenceforwardingstore.cpp
+    store/sequenceforwardingstore.h
+    core/sequenceforwardingtypes.h
+)
+target_include_directories(pmg_sequenceforwardingstore_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/store
+)
+target_link_libraries(pmg_sequenceforwardingstore_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_sequenceforwardingstore_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME sequenceforwardingstore COMMAND pmg_sequenceforwardingstore_test)
+
+# 顺序转发纯函数规则：同类型/顺序唯一性/可执行性原因代码/遥测值策略。
+add_executable(pmg_sequenceforwardingpolicy_test
+    test/sequenceforwardingpolicytest.cpp
+    core/sequenceforwardingpolicy.cpp
+    core/sequenceforwardingpolicy.h
+    core/sequenceforwardingtypes.h
+)
+target_include_directories(pmg_sequenceforwardingpolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_sequenceforwardingpolicy_test PRIVATE Qt5::Core)
+set_target_properties(pmg_sequenceforwardingpolicy_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME sequenceforwardingpolicy COMMAND pmg_sequenceforwardingpolicy_test)
+
+# 顺序转发 Excel 报告冒烟：确保摘要和逐点记录能够输出为可读取文件。
+add_executable(pmg_sequenceforwardingreport_test
+    test/sequenceforwardingreporttest.cpp
+    report/excelreportwriter.cpp
+    report/excelreportwriter.h
+    core/sequenceforwardingtypes.h
+)
+target_include_directories(pmg_sequenceforwardingreport_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_sequenceforwardingreport_test PRIVATE
+    Qt5::Core Qt5::Widgets QXlsx::QXlsx)
+set_target_properties(pmg_sequenceforwardingreport_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME sequenceforwardingreport COMMAND pmg_sequenceforwardingreport_test)
+
 # 主厂站自动对点核心链路：104 接收、唯一映射、转换与 61850 更新。
 add_executable(pmg_masterstationpointmatchengine_test
     test/masterstationpointmatchenginetest.cpp
@@ -596,6 +688,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/dbmanager.cpp
     core/iec61850dualnetworkpolicy.cpp
     core/stationremotecheckengine.cpp
+    core/sequenceforwardingengine.cpp
+    core/sequenceforwardingengine.h
     core/masterstationpointmatchengine.cpp
     core/masterstationpointmatchengine.h
     core/pointmatchtransport.h
@@ -612,6 +706,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/stationremotecheckcontroller.cpp
     ui/controllers/masterstationpointmatchcontroller.cpp
     ui/controllers/masterstationpointmatchcontroller.h
+    ui/controllers/sequenceforwardingcontroller.cpp
+    ui/controllers/sequenceforwardingcontroller.h
     ui/controllers/reportpagecontroller.cpp
     ui/controllers/reportpagecontroller.h
     ui/controllers/backendverifycontroller.cpp
@@ -1055,7 +1151,7 @@ set_target_properties(pmg_networktool_compile_test PROPERTIES AUTOMOC ON AUTOUIC
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
-    pointtype projectmode corelogic historyeventparser scdvalidator storeintegration
+    pointtype projectmode pointtablestore sequenceforwardingengine sequenceforwardingstore sequenceforwardingreport corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
     modeslideshow columnfilter filterheader filetransfercore filetransferlifecycle
 networktoolvalidation iec61850networkvalidation iec61850networkrequestbuilder
@@ -1101,7 +1197,7 @@ endif()
 get_filename_component(_qt5_root "${Qt5_DIR}/../../.." ABSOLUTE)
 set(_qt5_plugin_dir "${_qt5_root}/plugins")
 if(EXISTS "${_qt5_plugin_dir}")
-    set_tests_properties(mappingrebuild storeintegration PROPERTIES
+    set_tests_properties(mappingrebuild storeintegration sequenceforwardingstore PROPERTIES
         ENVIRONMENT "QT_PLUGIN_PATH=${_qt5_plugin_dir}"
     )
 endif()

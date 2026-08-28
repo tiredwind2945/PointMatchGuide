@@ -16,6 +16,7 @@
 #include "store/projectstore.h"
 #include "store/masterstationpointmatchstore.h"
 #include "store/backendverificationstore.h"
+#include "store/sequenceforwardingstore.h"
 
 /// 数据库管理器（门面）
 ///
@@ -122,7 +123,7 @@ public:
 
     // ---- RCD Point ----
     int  saveRcdPoint(int projectId,
-                       int pointNo, int pointType,
+                       int orderIndex, int pointNo, int pointType,
                        const QString &name, const QString &description,
                        const QString &alias, const QString &reference,
                        int negative, bool timeTag,
@@ -207,6 +208,20 @@ public:
     MasterStationPointMatchRunRecord loadLatestMasterStationPointMatchRun(int projectId);
     QVector<MasterStationPointMatchResult> loadLatestMasterStationPointMatchResults(int projectId);
 
+    // ---- 顺序转发参数与运行记录 ----
+    SequenceForwardingConfig loadSequenceForwardingConfig(int projectId);
+    bool saveSequenceForwardingConfig(int projectId, const SequenceForwardingConfig &config);
+    int beginSequenceForwardingRun(int projectId, int pointType, int totalCount,
+                                   const SequenceForwardingConfig &config,
+                                   const QString &operatorName);
+    bool finishSequenceForwardingRun(int runId, const QString &state, int processedCount,
+                                     int succeededCount, int failedCount);
+    bool saveSequenceForwardingResult(const SequenceForwardingResultRecord &result);
+    bool saveSequenceForwardingAttempt(const SequenceForwardingAttemptRecord &attempt);
+    QVector<SequenceForwardingAttemptRecord> loadSequenceForwardingAttempts(int runId);
+    SequenceForwardingRunRecord loadLatestSequenceForwardingRun(int projectId);
+    QVector<SequenceForwardingResultRecord> loadSequenceForwardingResults(int runId);
+
     // ---- 站内后台验证运行记录 ----
     int beginBackendVerificationRun(int projectId);
     bool finishBackendVerificationRun(int runId);
@@ -247,4 +262,5 @@ private:
     PointMatchConfigStore m_pointMatchConfigStore;
     MasterStationPointMatchStore m_masterStationPointMatchStore;
     BackendVerificationStore m_backendVerificationStore;
+    SequenceForwardingStore m_sequenceForwardingStore;
 };

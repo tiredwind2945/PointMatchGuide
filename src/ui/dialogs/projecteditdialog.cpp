@@ -40,6 +40,7 @@ ProjectEditDialog::ProjectEditDialog(QWidget *parent)
     ui->cmbMode->setItemData(0, QString::fromLatin1(ProjectMode::kStationRemoteCheck));
     ui->cmbMode->setItemData(1, QString::fromLatin1(ProjectMode::kMasterStationSimulation));
     ui->cmbMode->setItemData(2, QString::fromLatin1(ProjectMode::kMasterStationPointMatch));
+    ui->cmbMode->setItemData(3, QString::fromLatin1(ProjectMode::kSequenceForwarding));
     connect(ui->cmbMode, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) {
                 ui->cmbMode->setToolTip(

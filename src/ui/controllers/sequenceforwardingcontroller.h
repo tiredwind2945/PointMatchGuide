@@ -1,0 +1,61 @@
+#pragma once
+
+#include <QObject>
+#include <QVector>
+
+#include "core/sequenceforwardingtypes.h"
+
+QT_BEGIN_NAMESPACE
+namespace Ui { class MainWindow; }
+QT_END_NAMESPACE
+
+class QTableWidget;
+class SequenceForwardingEngine;
+enum class SequenceForwardingFinishReason;
+struct SequenceForwardingItem;
+struct SequenceForwardingResult;
+
+/// 顺序转发页面控制器。
+///
+/// 负责顺序任务预览、参数快照、运行记录和执行报告的页面编排。
+class SequenceForwardingController : public QObject
+{
+    Q_OBJECT
+public:
+    explicit SequenceForwardingController(Ui::MainWindow *ui,
+                                          SequenceForwardingEngine *engine);
+
+    /// 初始化两张任务表及其不可执行的开始按钮。
+    void init();
+    /// 工程打开、RCD/SCD/映射重新导入后刷新两种点类型的预览。
+    void reloadTaskTables();
+    /// 工程关闭时清空预览，避免显示上一工程数据。
+    void reset();
+
+signals:
+    /// 运行结束后通知主报告页刷新最新顺序转发记录。
+    void reportDataChanged();
+    /// 请求主窗口跳转到报告页。
+    void reportNavigationRequested();
+
+private:
+    void setupTable(QTableWidget *table);
+    void reloadTaskTable(QTableWidget *table, int pointType);
+    QVector<SequenceForwardingItem> buildSnapshot(int pointType) const;
+    SequenceForwardingConfig currentConfig() const;
+    void loadConfig();
+    void saveConfig();
+    void startCurrentType(int pointType);
+    void updateActionButtons();
+    void updateRowState(const SequenceForwardingResult &result);
+    void persistResult(const SequenceForwardingResult &result);
+    void persistAttempt(const SequenceForwardingAttemptRecord &attempt);
+    void finishActiveRun(int total, int completed, int succeeded, int failed,
+                         SequenceForwardingFinishReason reason);
+    void setStatusText(int pointType, const QString &text);
+
+    Ui::MainWindow *ui = nullptr;
+    SequenceForwardingEngine *m_engine = nullptr;
+    int m_activeRunId = 0;
+    int m_activeProjectId = 0;
+};

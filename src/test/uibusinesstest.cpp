@@ -130,7 +130,7 @@ void UiBusinessTest::projectModeDialogSwitchesBusinessMode()
     ProjectModeDialog dialog;
     auto *carousel = dialog.findChild<ModeSlideShow *>(QStringLiteral("slide_mode"));
     QVERIFY(carousel != nullptr);
-    QCOMPARE(carousel->modeCount(), 3);
+    QCOMPARE(carousel->modeCount(), 4);
 
     // 默认选中第一项（站内远动校核）
     QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kStationRemoteCheck));
@@ -142,6 +142,10 @@ void UiBusinessTest::projectModeDialogSwitchesBusinessMode()
     // 切换到第三项（主厂站自动对点）
     carousel->setCurrentIndex(2);
     QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kMasterStationPointMatch));
+
+    // 第四项为顺序转发模式
+    carousel->setCurrentIndex(3);
+    QCOMPARE(dialog.mode(), QString::fromLatin1(ProjectMode::kSequenceForwarding));
 }
 
 void UiBusinessTest::projectModeDialogAcceptsAndRejects()
@@ -193,6 +197,16 @@ void UiBusinessTest::projectEditDialogAppliesCreationMode()
     QCOMPARE(stationDialog.mode(), QString::fromLatin1(ProjectMode::kStationRemoteCheck));
     QVERIFY(!stationScdPath->isHidden());
     QVERIFY(!stationBrowse->isHidden());
+
+    ProjectEditDialog sequenceDialog;
+    sequenceDialog.setCreationMode(QString::fromLatin1(ProjectMode::kSequenceForwarding));
+    auto *sequenceScdPath = sequenceDialog.findChild<QLineEdit *>(QStringLiteral("scdPathEdit"));
+    auto *sequenceBrowse = sequenceDialog.findChild<QPushButton *>(QStringLiteral("btnBrowseSCD"));
+    QVERIFY(sequenceScdPath != nullptr);
+    QVERIFY(sequenceBrowse != nullptr);
+    QCOMPARE(sequenceDialog.mode(), QString::fromLatin1(ProjectMode::kSequenceForwarding));
+    QVERIFY(!sequenceScdPath->isHidden());
+    QVERIFY(!sequenceBrowse->isHidden());
 }
 
 void UiBusinessTest::projectEditDialogLoadsAndSubmitsBusinessFields()

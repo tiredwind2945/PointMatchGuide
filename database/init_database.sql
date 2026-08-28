@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS rcd_point
 (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id  INTEGER NOT NULL,
+    order_index INTEGER NOT NULL,
     point_no    INTEGER,
     point_type  INTEGER,
     name        TEXT,
@@ -166,6 +167,8 @@ CREATE TABLE IF NOT EXISTS rcd_point
 );
 
 CREATE INDEX IF NOT EXISTS idx_rcd_project ON rcd_point(project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_project_type_order
+    ON rcd_point(project_id, point_type, order_index);
 CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference);
 CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no);
 
@@ -438,6 +441,83 @@ CREATE TABLE IF NOT EXISTS master_station_point_match_result
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_master_station_result_sequence
 ON master_station_point_match_result(run_id, sequence);
+
+--------------------------------------------------------
+-- 顺序转发参数、运行与点级结果
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sequence_forwarding_config
+(
+    project_id       INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+    send_interval_ms INTEGER NOT NULL DEFAULT 200 CHECK(send_interval_ms >= 0),
+    yx_first_value   INTEGER NOT NULL DEFAULT 1 CHECK(yx_first_value IN (0, 1)),
+    yc_initial_value REAL NOT NULL DEFAULT 50.0,
+    updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sequence_forwarding_run
+(
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id       INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    point_type       INTEGER NOT NULL,
+    state            VARCHAR(32) NOT NULL DEFAULT 'RUNNING',
+    total_count      INTEGER NOT NULL,
+    processed_count  INTEGER NOT NULL DEFAULT 0,
+    succeeded_count  INTEGER NOT NULL DEFAULT 0,
+    failed_count     INTEGER NOT NULL DEFAULT 0,
+    send_interval_ms INTEGER NOT NULL,
+    yx_first_value   INTEGER NOT NULL,
+    yc_initial_value REAL NOT NULL,
+    yc_strategy      INTEGER NOT NULL DEFAULT 0,
+    yc_step_ratio    REAL NOT NULL DEFAULT 0,
+    retry_count      INTEGER NOT NULL DEFAULT 0,
+    operator_name    TEXT,
+    started_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at      DATETIME
+);
+
+CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_run_project
+ON sequence_forwarding_run(project_id, id);
+
+CREATE TABLE IF NOT EXISTS sequence_forwarding_result
+(
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id          INTEGER NOT NULL REFERENCES sequence_forwarding_run(id) ON DELETE CASCADE,
+    project_id      INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+    queue_index     INTEGER NOT NULL,
+    mapping_id      INTEGER,
+    rcd_point_id    INTEGER NOT NULL,
+    scd_point_id    INTEGER NOT NULL,
+    order_index     INTEGER NOT NULL,
+    point_no        INTEGER,
+    point_type      INTEGER NOT NULL,
+    point_name      TEXT,
+    rcd_reference   TEXT,
+    scd_reference   TEXT,
+    ied_name        TEXT,
+    status          VARCHAR(32) NOT NULL,
+    sent_value      TEXT,
+    reason          TEXT,
+    finished_at     DATETIME NOT NULL,
+    UNIQUE(run_id, queue_index)
+);
+
+CREATE TABLE IF NOT EXISTS sequence_forwarding_attempt
+(
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id      INTEGER NOT NULL REFERENCES sequence_forwarding_run(id) ON DELETE CASCADE,
+    queue_index INTEGER NOT NULL,
+    rcd_point_id INTEGER NOT NULL,
+    attempt_no  INTEGER NOT NULL,
+    action      VARCHAR(16) NOT NULL,
+    value       TEXT,
+    success     INTEGER NOT NULL DEFAULT 0,
+    reason      TEXT,
+    started_at  DATETIME,
+    finished_at DATETIME NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_attempt_run
+ON sequence_forwarding_attempt(run_id, queue_index, attempt_no);
 
 --------------------------------------------------------
 -- IEC103 点表（IEC103 保护装置串行点表，FUN+INF 寻址）

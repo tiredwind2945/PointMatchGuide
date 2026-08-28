@@ -12,6 +12,7 @@ void PointTableStore::createTables()
         "CREATE TABLE IF NOT EXISTS rcd_point ("
         "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id  INTEGER NOT NULL,"
+        "  order_index INTEGER NOT NULL,"
         "  point_no    INTEGER,"
         "  point_type  INTEGER,"
         "  name        TEXT,"
@@ -26,6 +27,8 @@ void PointTableStore::createTables()
         ")"
     );
     query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_project ON rcd_point(project_id)");
+    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_project_type_order "
+               "ON rcd_point(project_id, point_type, order_index)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no)");
 
@@ -79,20 +82,27 @@ void PointTableStore::createTables()
 }
 
 int PointTableStore::saveRcdPoint(int projectId,
-                             int pointNo, int pointType,
+                             int orderIndex, int pointNo, int pointType,
                              const QString &name, const QString &description,
                              const QString &alias, const QString &reference,
                              int negative, bool timeTag,
                              const QString &privateInfo)
 {
+    if (projectId <= 0 || orderIndex <= 0) {
+        qWarning() << "Reject RCD point with invalid project/order:"
+                   << projectId << orderIndex;
+        return -1;
+    }
+
     QSqlQuery query(m_db);
     query.prepare(
         "INSERT INTO rcd_point "
-        "  (project_id, point_no, point_type, name, description, alias,"
+        "  (project_id, order_index, point_no, point_type, name, description, alias,"
         "   reference, negative, time_tag, private_info)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     query.addBindValue(projectId);
+    query.addBindValue(orderIndex);
     query.addBindValue(pointNo);
     query.addBindValue(pointType);
     query.addBindValue(name);
@@ -119,8 +129,8 @@ QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT id, project_id, point_no, point_type, name, description,"
-        "  alias, reference, negative, time_tag, private_info, remark"
-        " FROM rcd_point WHERE project_id = ? ORDER BY point_no"
+        "  order_index, alias, reference, negative, time_tag, private_info, remark"
+        " FROM rcd_point WHERE project_id = ? ORDER BY point_type, order_index, id"
     );
     query.addBindValue(projectId);
     if (query.exec())
@@ -132,12 +142,13 @@ QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
             r.pointType   = query.value(3).toInt();
             r.name        = query.value(4).toString();
             r.description = query.value(5).toString();
-            r.alias       = query.value(6).toString();
-            r.reference   = query.value(7).toString();
-            r.negative    = query.value(8).toInt();
-            r.timeTag     = query.value(9).toInt() != 0;
-            r.privateInfo = query.value(10).toString();
-            r.remark      = query.value(11).toString();
+            r.orderIndex  = query.value(6).toInt();
+            r.alias       = query.value(7).toString();
+            r.reference   = query.value(8).toString();
+            r.negative    = query.value(9).toInt();
+            r.timeTag     = query.value(10).toInt() != 0;
+            r.privateInfo = query.value(11).toString();
+            r.remark      = query.value(12).toString();
             result.append(r);
         }
     return result;
@@ -150,8 +161,8 @@ QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints()
     QSqlQuery query(m_db);
     query.exec(
         "SELECT id, project_id, point_no, point_type, name, description,"
-        "  alias, reference, negative, time_tag, private_info, remark"
-        " FROM rcd_point ORDER BY point_no"
+        "  order_index, alias, reference, negative, time_tag, private_info, remark"
+        " FROM rcd_point ORDER BY project_id, point_type, order_index, id"
     );
 
     while (query.next()) {
@@ -162,12 +173,13 @@ QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints()
         r.pointType   = query.value(3).toInt();
         r.name        = query.value(4).toString();
         r.description = query.value(5).toString();
-        r.alias       = query.value(6).toString();
-        r.reference   = query.value(7).toString();
-        r.negative    = query.value(8).toInt();
-        r.timeTag     = query.value(9).toInt() != 0;
-        r.privateInfo = query.value(10).toString();
-        r.remark      = query.value(11).toString();
+        r.orderIndex  = query.value(6).toInt();
+        r.alias       = query.value(7).toString();
+        r.reference   = query.value(8).toString();
+        r.negative    = query.value(9).toInt();
+        r.timeTag     = query.value(10).toInt() != 0;
+        r.privateInfo = query.value(11).toString();
+        r.remark      = query.value(12).toString();
         result.append(r);
     }
     return result;
@@ -180,7 +192,7 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT id, project_id, point_no, point_type, name, description,"
-        "  alias, reference, negative, time_tag, private_info, remark"
+        "  order_index, alias, reference, negative, time_tag, private_info, remark"
         " FROM rcd_point WHERE project_id = ? AND point_no = ?"
     );
     query.addBindValue(projectId);
@@ -193,22 +205,24 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
         r.pointType   = query.value(3).toInt();
         r.name        = query.value(4).toString();
         r.description = query.value(5).toString();
-        r.alias       = query.value(6).toString();
-        r.reference   = query.value(7).toString();
-        r.negative    = query.value(8).toInt();
-        r.timeTag     = query.value(9).toInt() != 0;
-        r.privateInfo = query.value(10).toString();
-        r.remark      = query.value(11).toString();
+        r.orderIndex  = query.value(6).toInt();
+        r.alias       = query.value(7).toString();
+        r.reference   = query.value(8).toString();
+        r.negative    = query.value(9).toInt();
+        r.timeTag     = query.value(10).toInt() != 0;
+        r.privateInfo = query.value(11).toString();
+        r.remark      = query.value(12).toString();
     }
     return r;
 }
 
 
-void PointTableStore::deleteRcdPoints(int /*projectId*/)
+void PointTableStore::deleteRcdPoints(int projectId)
 {
     QSqlQuery q(m_db);
-    q.exec("DELETE FROM rcd_point");
-    q.exec("DELETE FROM sqlite_sequence WHERE name='rcd_point'");
+    q.prepare("DELETE FROM rcd_point WHERE project_id=?");
+    q.addBindValue(projectId);
+    q.exec();
 }
 
 // ====================================================================

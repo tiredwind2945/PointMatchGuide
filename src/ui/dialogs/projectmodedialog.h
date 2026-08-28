@@ -17,11 +17,11 @@ public:
     explicit ProjectModeDialog(QWidget *parent = nullptr);
     ~ProjectModeDialog() override;
 
-    /// 当前选择的模式标识（ProjectMode::kStationRemoteCheck / kMasterStationSimulation / kMasterStationPointMatch）
+    /// 当前选择的模式标识（ProjectMode 常量）。
     QString mode() const;
 
 private:
-    /// 三种模式的标识键（与轮播卡片顺序一致）
+    /// 模式标识键（与轮播卡片顺序一致）
     QStringList m_modeKeys;
 
     std::unique_ptr<Ui::ProjectModeDialog> ui;

@@ -1,0 +1,237 @@
+#include "sequenceforwardingengine.h"
+
+#include <algorithm>
+
+#include "pointmatchtransport.h"
+#include "sequenceforwardingpolicy.h"
+
+SequenceForwardingEngine::SequenceForwardingEngine(PointMatchTransport *transport,
+                                                   QObject *parent)
+    : QObject(parent)
+    , m_transport(transport)
+{
+    m_intervalTimer.setSingleShot(true);
+    connect(&m_intervalTimer, &QTimer::timeout, this, &SequenceForwardingEngine::startNext);
+    if (m_transport) {
+        connect(m_transport, &PointMatchTransport::channelStateChanged,
+                this, &SequenceForwardingEngine::onChannelStateChanged);
+    }
+}
+
+bool SequenceForwardingEngine::isLinkReady() const
+{
+    return m_transport && m_transport->is61850ServerRunning()
+        && m_transport->clientCount() > 0;
+}
+
+bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
+                                     const SequenceForwardingConfig &config)
+{
+    if (m_running || m_stopping || config.sendIntervalMs < 0
+        || !isValidSingleTypeTask(items) || !isLinkReady()) {
+        if (!m_running && !m_stopping)
+            emit stateChanged(QStringLiteral("未就绪"));
+        return false;
+    }
+
+    std::sort(items.begin(), items.end(), [](const SequenceForwardingItem &left,
+                                             const SequenceForwardingItem &right) {
+        if (left.orderIndex != right.orderIndex)
+            return left.orderIndex < right.orderIndex;
+        return left.rcdPointId < right.rcdPointId;
+    });
+
+    m_items = std::move(items);
+    m_config = config;
+    m_index = 0;
+    m_succeeded = 0;
+    m_failed = 0;
+    m_nextYxValue = m_config.yxFirstValue;
+    m_running = true;
+    m_paused = false;
+    m_stopping = false;
+    emit stateChanged(QStringLiteral("运行中"));
+    QMetaObject::invokeMethod(this, &SequenceForwardingEngine::startNext, Qt::QueuedConnection);
+    return true;
+}
+
+bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items, int intervalMs,
+                                     double ycInitialValue)
+{
+    SequenceForwardingConfig config;
+    config.sendIntervalMs = intervalMs;
+    config.ycInitialValue = ycInitialValue;
+    return start(std::move(items), config);
+}
+
+void SequenceForwardingEngine::pause()
+{
+    if (!m_running || m_paused)
+        return;
+    m_intervalTimer.stop();
+    m_paused = true;
+    emit stateChanged(QStringLiteral("已暂停"));
+}
+
+void SequenceForwardingEngine::resume()
+{
+    if (!m_running || !m_paused || m_stopping || !isLinkReady())
+        return;
+    m_paused = false;
+    emit stateChanged(QStringLiteral("运行中"));
+    QMetaObject::invokeMethod(this, &SequenceForwardingEngine::startNext, Qt::QueuedConnection);
+}
+
+void SequenceForwardingEngine::stop()
+{
+    if (!m_running || m_stopping)
+        return;
+    // 进入停止状态：取消后续计时，安全结束在途操作，避免残留排队调用调度下一点。
+    m_stopping = true;
+    m_intervalTimer.stop();
+    emit stateChanged(QStringLiteral("正在停止"));
+    finishRun(SequenceForwardingFinishReason::UserStopped);
+}
+
+void SequenceForwardingEngine::startNext()
+{
+    // 停止状态可能仍有排队中的调用到达；此时直接忽略，绝不调度下一点。
+    if (!m_running || m_paused || m_stopping)
+        return;
+    if (m_index >= m_items.size()) {
+        finishRun(SequenceForwardingFinishReason::Completed);
+        return;
+    }
+
+    const SequenceForwardingItem &item = m_items.at(m_index);
+    emit pointStarted(m_index + 1, m_items.size(), item);
+    processCurrent();
+}
+
+bool SequenceForwardingEngine::isValidSingleTypeTask(
+    const QVector<SequenceForwardingItem> &items) const
+{
+    if (!SequenceForwardingPolicy::isHomogeneous(items))
+        return false;
+    if (!SequenceForwardingPolicy::isOrderValid(items))
+        return false;
+    for (const auto &item : items) {
+        if (item.rcdPointId <= 0 || item.scdPointId <= 0
+            || item.scdReference.isEmpty()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void SequenceForwardingEngine::processCurrent()
+{
+    const SequenceForwardingItem &item = m_items.at(m_index);
+    if (!m_transport->is61850PointReady(item.scdReference, item.pointType)) {
+        // 目标点位当时不可用视为该点失败（不阻塞后续点）。
+        finishCurrent(QStringLiteral("FAILED"), {}, QStringLiteral("IEC 61850 点位当前不可用"));
+        return;
+    }
+
+    const QDateTime timestamp = QDateTime::currentDateTime();
+    const int maxAttempts = m_config.retryCount + 1;
+    QString sent;
+    bool yxValue = false;
+    double ycValue = 0.0;
+    if (item.pointType == PointType::YX) {
+        yxValue = m_nextYxValue;
+        m_nextYxValue = !m_nextYxValue;
+        sent = yxValue ? QStringLiteral("合") : QStringLiteral("分");
+    } else if (!SequenceForwardingPolicy::ycTestValue(m_config, m_index, true, ycValue)) {
+        finishCurrent(QStringLiteral("FAILED"), {},
+                      QStringLiteral("遥测测试值非法（NaN/Inf）"));
+        return;
+    } else {
+        sent = QString::number(ycValue, 'f', 2);
+    }
+
+    bool done = false;
+    for (int attempt = 1; attempt <= maxAttempts && !done; ++attempt) {
+        const QDateTime attemptStartedAt = QDateTime::currentDateTime();
+        bool success = false;
+        if (item.pointType == PointType::YX) {
+            success = m_transport->simulateYX(item.scdReference, yxValue, 0, timestamp);
+        } else {
+            success = m_transport->simulateYC(item.scdReference, ycValue, 0, timestamp);
+        }
+
+        const QString reason = success ? QString() : QStringLiteral("IEC 61850 模型更新失败");
+        emitAttempt(attempt, attempt > 1 ? QStringLiteral("RETRY")
+                                        : (item.pointType == PointType::YX
+                                               ? QStringLiteral("YX_WRITE")
+                                               : QStringLiteral("YC_WRITE")),
+                    sent, success, reason, attemptStartedAt);
+        if (success) {
+            finishCurrent(QStringLiteral("COMPLETED"), sent, {});
+            done = true;
+        } else if (attempt >= maxAttempts) {
+            finishCurrent(QStringLiteral("FAILED"), sent, reason);
+        }
+    }
+}
+
+void SequenceForwardingEngine::emitAttempt(int attemptNo, const QString &action,
+                                           const QString &value, bool success,
+                                           const QString &reason,
+                                           const QDateTime &startedAt)
+{
+    SequenceForwardingAttemptRecord attempt;
+    attempt.runId = 0;   // 由 Controller 回填当前运行 id
+    attempt.queueIndex = m_index + 1;
+    attempt.rcdPointId = m_items.at(m_index).rcdPointId;
+    attempt.attemptNo = attemptNo;
+    attempt.action = action;
+    attempt.value = value;
+    attempt.success = success;
+    attempt.reason = reason;
+    attempt.startedAt = startedAt;
+    attempt.finishedAt = QDateTime::currentDateTime();
+    emit attemptRecorded(attempt);
+}
+
+void SequenceForwardingEngine::finishCurrent(const QString &status, const QString &sentValue,
+                                             const QString &reason)
+{
+    SequenceForwardingResult result;
+    result.item = m_items.at(m_index);
+    result.queueIndex = m_index + 1;
+    result.status = status;
+    result.sentValue = sentValue;
+    result.reason = reason;
+    result.finishedAt = QDateTime::currentDateTime();
+    if (status == QLatin1String("COMPLETED"))
+        ++m_succeeded;
+    else
+        ++m_failed;
+    emit pointFinished(result);
+
+    ++m_index;
+    // 停止流程中不再调度下一点，避免残留计时器/排队调用。
+    if (m_running && !m_paused && !m_stopping)
+        m_intervalTimer.start(m_config.sendIntervalMs);
+}
+
+void SequenceForwardingEngine::finishRun(SequenceForwardingFinishReason reason)
+{
+    m_intervalTimer.stop();
+    m_running = false;
+    m_paused = false;
+    m_stopping = false;
+    emit stateChanged(reason == SequenceForwardingFinishReason::Completed
+        ? QStringLiteral("已完成") : QStringLiteral("已停止"));
+    emit finished(m_items.size(), m_index, m_succeeded, m_failed, reason);
+}
+
+void SequenceForwardingEngine::onChannelStateChanged()
+{
+    const bool ready = isLinkReady();
+    emit readinessChanged(ready);
+    // 运行时断开不丢失快照；暂停后由用户在链路恢复后明确继续。
+    if (m_running && !m_paused && !m_stopping && !ready)
+        pause();
+}

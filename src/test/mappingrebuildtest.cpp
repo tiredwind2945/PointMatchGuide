@@ -12,6 +12,7 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QCoreApplication>
 #include <QtSql/QSqlDatabase>
 #include <QtSql/QSqlQuery>
 #include <QtSql/QSqlError>
@@ -49,8 +50,11 @@ static bool mappingForMaster(QSqlQuery &q, int masterId,
     return true;
 }
 
-int main()
+int main(int argc, char *argv[])
 {
+    QCoreApplication app(argc, argv);
+    // SQLite 驱动随测试可执行文件部署在 install/bin/sqldrivers。
+    QCoreApplication::addLibraryPath(QCoreApplication::applicationDirPath());
     const int projectId = 1;
 
     // 临时目录，防止 Windows 下 SQLite 与已打开的 QTemporaryFile 句柄冲突
@@ -117,22 +121,22 @@ int main()
         CHECK(s1 > 0 && s2 > 0, "保存 SCD 点成功");
 
         // RCD 点：r1/r4 可关联 SCD；r2/r3 无 SCD 对应但仍必须保留。
-        const int r1 = pt.saveRcdPoint(projectId, 1, PointType::YX,
+        const int r1 = pt.saveRcdPoint(projectId, 1, 1, PointType::YX,
                                        QStringLiteral("线路遥信1"), QStringLiteral("描述"),
                                        QStringLiteral("别名"),
                                        QStringLiteral("IF1/MMXU1.Pos.stVal"),
                                        0, false, QString());
-        const int r2 = pt.saveRcdPoint(projectId, 1, PointType::YC,
+        const int r2 = pt.saveRcdPoint(projectId, 1, 1, PointType::YC,
                                        QStringLiteral("线路遥测1"), QStringLiteral("描述"),
                                        QStringLiteral("别名"),
                                        QStringLiteral("IF1/NO_REF_YC"),
                                        0, false, QString());
-        const int r3 = pt.saveRcdPoint(projectId, 2, PointType::YX,
+        const int r3 = pt.saveRcdPoint(projectId, 2, 2, PointType::YX,
                                        QStringLiteral("线路遥信2"), QStringLiteral("描述"),
                                        QStringLiteral("别名"),
                                        QStringLiteral("IF1/NO_REF_YX2"),
                                        0, false, QString());
-        const int r4 = pt.saveRcdPoint(projectId, 1, PointType::YK,
+        const int r4 = pt.saveRcdPoint(projectId, 1, 1, PointType::YK,
                                        QStringLiteral("断路器遥控"), QStringLiteral("描述"),
                                        QStringLiteral("别名"),
                                        QStringLiteral("IF1/CSWI1.Pos.Oper"),

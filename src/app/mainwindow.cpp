@@ -14,7 +14,9 @@
 #include "ui/controllers/pointmatchtransportadapter.h"
 #include "stationremotecheckcontroller.h"
 #include "core/masterstationpointmatchengine.h"
+#include "core/sequenceforwardingengine.h"
 #include "ui/controllers/masterstationpointmatchcontroller.h"
+#include "ui/controllers/sequenceforwardingcontroller.h"
 #include "backendverifycontroller.h"
 #include "reportpagecontroller.h"
 #include "logging/logmanager.h"
@@ -122,6 +124,8 @@ MainWindow::MainWindow(QWidget *parent)
             m_stationCheckCtrl->reloadPointTable();
         if (m_masterStationPointMatchController)
             m_masterStationPointMatchController->reloadMappings();
+        if (m_sequenceForwardingController)
+            m_sequenceForwardingController->reloadTaskTables();
     });
 
     this->initUI();
@@ -132,6 +136,8 @@ MainWindow::~MainWindow()
     // UI 尚存活时先终止业务与通信，避免 QObject 子对象析构阶段仍有协议回调。
     if (m_stationCheckEngine)
         m_stationCheckEngine->stop();
+    if (m_sequenceForwardingEngine)
+        m_sequenceForwardingEngine->stop();
     if (m_masterStationPointMatchEngine)
         m_masterStationPointMatchEngine->stop();
     if (m_simu104Ctrl)
@@ -193,8 +199,12 @@ void MainWindow::initUI()
             this, disconnectAllChannels);
     connect(ui->btn_master_station_disconnect_all, &QPushButton::clicked,
             this, disconnectAllChannels);
+        connect(ui->btn_sequence_forwarding_disconnect_all, &QPushButton::clicked,
+            this, disconnectAllChannels);
     connect(ui->chk_master_station_advanced, &QCheckBox::toggled,
             this, &MainWindow::setMasterStationAdvancedDebugVisible);
+        connect(ui->chk_sequence_forwarding_advanced, &QCheckBox::toggled,
+            this, &MainWindow::setSequenceForwardingAdvancedDebugVisible);
 
     connect(ui->stepBar, &StepBar::stepClicked, this, [=](int step){
         ui->stepBar->setCurrentStep(step);
@@ -329,6 +339,13 @@ void MainWindow::initChannelConfigPage()
 
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::serverStateChanged,
             this, [this](Ported61850Server::ServerState state) {
+        const QString sequenceStatus = state == Ported61850Server::Running
+            ? QStringLiteral("61850：服务已启动")
+            : (state == Ported61850Server::Starting
+                   ? QStringLiteral("61850：服务启动中")
+                   : QStringLiteral("61850：服务已停止"));
+        if (ui->lbl_sequence_forwarding_61850_status)
+            ui->lbl_sequence_forwarding_61850_status->setText(sequenceStatus);
         switch (state) {
         case Ported61850Server::Running:
             m_netConfigCtrl->updateChannelConnStatus(2, "已启动");
@@ -343,6 +360,12 @@ void MainWindow::initChannelConfigPage()
     });
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::clientCountChanged,
             this, [this](int count) {
+        if (ui->lbl_sequence_forwarding_61850_status) {
+            ui->lbl_sequence_forwarding_61850_status->setText(
+                m_simu61850Ctrl->isServerRunning()
+                    ? QStringLiteral("61850：服务已启动，客户端 %1 个").arg(count)
+                    : QStringLiteral("61850：服务已停止"));
+        }
         if (count > 0)
             m_netConfigCtrl->updateChannelConnStatus(2,
                 QString("客户端已连接（%1）").arg(count));
@@ -427,6 +450,7 @@ void MainWindow::initPointCheckPage()
     // 自动对点执行引擎与控制器（对点工作页 "自动对点" tab，控件在 .ui 中声明）
     m_pointMatchTransport = new PointMatchTransportAdapter(m_simu104Ctrl, m_simu61850Ctrl.get(), this);
     m_stationCheckEngine = new StationRemoteCheckEngine(m_pointMatchTransport, this);
+    m_sequenceForwardingEngine = std::make_unique<SequenceForwardingEngine>(m_pointMatchTransport);
     m_stationCheckCtrl = new StationRemoteCheckController(ui.get(), this, m_stationCheckEngine);
     m_stationCheckCtrl->init();
 
@@ -435,6 +459,18 @@ void MainWindow::initPointCheckPage()
     m_masterStationPointMatchController = new MasterStationPointMatchController(
         ui.get(), this, m_masterStationPointMatchEngine);
     m_masterStationPointMatchController->init();
+
+    // 顺序转发按 RCD 类型内顺序创建不可变任务快照，由独立 Engine 调度。
+    m_sequenceForwardingController = std::make_unique<SequenceForwardingController>(
+        ui.get(), m_sequenceForwardingEngine.get());
+    m_sequenceForwardingController->init();
+    // 打开顺序转发页时再次从当前工程读取 RCD 任务，避免已导入点表因页面初始时机而空白。
+    connect(ui->tab_point_check_workspace, &QTabWidget::currentChanged, this, [this](int index) {
+        if (index == ui->tab_point_check_workspace->indexOf(ui->tab_sequence_forwarding)
+            && m_sequenceForwardingController) {
+            m_sequenceForwardingController->reloadTaskTables();
+        }
+    });
 
     // 后台验证控制器（对点工作页 "后台验证" tab：告警导入 + 后台侧比对）
     m_backendCtrl = new BackendVerifyController(
@@ -447,6 +483,19 @@ void MainWindow::initAcceptanceReportPage()
     // 验收报告控制器（验收报告页：统计展示 + Excel/PDF 导出）
     m_reportCtrl = new ReportPageController(ui.get(), this);
     m_reportCtrl->init();
+    if (m_sequenceForwardingController) {
+        connect(m_sequenceForwardingController.get(),
+                &SequenceForwardingController::reportDataChanged,
+                m_reportCtrl, &ReportPageController::refresh);
+        connect(m_sequenceForwardingController.get(),
+            &SequenceForwardingController::reportNavigationRequested,
+            this, [this]() {
+                ui->stepBar->setCurrentStep(5);
+                ui->stk_main->setCurrentIndex(4);
+                if (m_reportCtrl)
+                m_reportCtrl->refresh();
+            });
+    }
     m_reportCtrl->refresh();
 }
 
@@ -467,13 +516,16 @@ void MainWindow::applyProjectMode()
     const int idx61850 = ui->tab_point_check_workspace->indexOf(ui->tab_debug_61850);
     const int idxStationCheck = ui->tab_point_check_workspace->indexOf(ui->tab_station_remote_check);
     const int idxMasterStationCheck = ui->tab_point_check_workspace->indexOf(ui->tab_master_station_point_match);
+    const int idxSequenceForwarding = ui->tab_point_check_workspace->indexOf(ui->tab_sequence_forwarding);
     const int idxBackend = ui->tab_point_check_workspace->indexOf(ui->tab_backend_verify);
     const bool station = m_projectMode == QLatin1String(ProjectMode::kStationRemoteCheck);
     const bool masterStation = m_projectMode == QLatin1String(ProjectMode::kMasterStationPointMatch);
+    const bool sequenceForwarding = m_projectMode == QLatin1String(ProjectMode::kSequenceForwarding);
     // station/master-station 都以各自自动对点页为主工作台，协议页通过高级调试开关显示。
     const bool show104 = masterStation ? m_masterStationAdvancedDebug
                                 : policy.simulator104 && (!station || m_stationAdvancedDebug);
     const bool show61850 = masterStation ? m_masterStationAdvancedDebug
+                                  : sequenceForwarding ? m_sequenceForwardingAdvancedDebug
                                   : policy.simulator61850 && (!station || m_stationAdvancedDebug);
     if (idx104 >= 0)
         ui->tab_point_check_workspace->setTabVisible(idx104, show104);
@@ -483,6 +535,8 @@ void MainWindow::applyProjectMode()
         ui->tab_point_check_workspace->setTabVisible(idxStationCheck, policy.localPointMatch);
     if (idxMasterStationCheck >= 0)
         ui->tab_point_check_workspace->setTabVisible(idxMasterStationCheck, policy.masterStationPointMatch);
+    if (idxSequenceForwarding >= 0)
+        ui->tab_point_check_workspace->setTabVisible(idxSequenceForwarding, policy.sequenceForwarding);
     if (idxBackend >= 0)
         ui->tab_point_check_workspace->setTabVisible(idxBackend, policy.backendVerification);
     ui->chk_station_check_advanced->setVisible(station && policy.localPointMatch);
@@ -491,12 +545,17 @@ void MainWindow::applyProjectMode()
     ui->chk_station_check_advanced->setChecked(m_stationAdvancedDebug);
     const QSignalBlocker masterStationAdvancedBlocker(ui->chk_master_station_advanced);
     ui->chk_master_station_advanced->setChecked(m_masterStationAdvancedDebug);
+    ui->chk_sequence_forwarding_advanced->setVisible(sequenceForwarding && policy.sequenceForwarding);
+    const QSignalBlocker sequenceForwardingAdvancedBlocker(ui->chk_sequence_forwarding_advanced);
+    ui->chk_sequence_forwarding_advanced->setChecked(m_sequenceForwardingAdvancedDebug);
     // 若当前页被新模式隐藏，切换到该模式第一个可用的厂站端功能页。
     if (!ui->tab_point_check_workspace->isTabVisible(ui->tab_point_check_workspace->currentIndex())) {
-        const int preferred = idxMasterStationCheck >= 0 && ui->tab_point_check_workspace->isTabVisible(idxMasterStationCheck)
+        const int preferred = idxSequenceForwarding >= 0 && ui->tab_point_check_workspace->isTabVisible(idxSequenceForwarding)
+            ? idxSequenceForwarding
+            : (idxMasterStationCheck >= 0 && ui->tab_point_check_workspace->isTabVisible(idxMasterStationCheck)
             ? idxMasterStationCheck
             : (idxStationCheck >= 0 && ui->tab_point_check_workspace->isTabVisible(idxStationCheck)
-                ? idxStationCheck : (show104 ? idx104 : idx61850));
+                ? idxStationCheck : (show104 ? idx104 : idx61850)));
         if (preferred >= 0)
             ui->tab_point_check_workspace->setCurrentIndex(preferred);
     }
@@ -523,6 +582,26 @@ void MainWindow::setMasterStationAdvancedDebugVisible(bool visible)
         const int idxMasterStation = ui->tab_point_check_workspace->indexOf(ui->tab_master_station_point_match);
         if (idxMasterStation >= 0)
             ui->tab_point_check_workspace->setCurrentIndex(idxMasterStation);
+    }
+}
+
+void MainWindow::setSequenceForwardingAdvancedDebugVisible(bool visible)
+{
+    if (m_projectMode != QLatin1String(ProjectMode::kSequenceForwarding))
+        return;
+    if (m_sequenceForwardingAdvancedDebug == visible)
+        return;
+    m_sequenceForwardingAdvancedDebug = visible;
+    applyProjectMode();
+    if (m_sequenceForwardingAdvancedDebug) {
+        const int idx61850 = ui->tab_point_check_workspace->indexOf(ui->tab_debug_61850);
+        if (idx61850 >= 0)
+            ui->tab_point_check_workspace->setCurrentIndex(idx61850);
+    } else {
+        const int idxSequenceForwarding = ui->tab_point_check_workspace->indexOf(
+            ui->tab_sequence_forwarding);
+        if (idxSequenceForwarding >= 0)
+            ui->tab_point_check_workspace->setCurrentIndex(idxSequenceForwarding);
     }
 }
 
@@ -615,8 +694,10 @@ void MainWindow::closeCurrentProject()
 
     // 停止自动对点引擎并复位面板
     if (m_stationCheckEngine) m_stationCheckEngine->stop();
+    if (m_sequenceForwardingEngine) m_sequenceForwardingEngine->stop();
     if (m_stationCheckCtrl) m_stationCheckCtrl->reset();
     if (m_masterStationPointMatchController) m_masterStationPointMatchController->reset();
+    if (m_sequenceForwardingController) m_sequenceForwardingController->reset();
     if (m_backendCtrl) m_backendCtrl->reset();
     if (m_reportCtrl) m_reportCtrl->reset();
 
@@ -715,6 +796,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     if (m_backendCtrl) m_backendCtrl->reloadPersisted();
     if (m_stationCheckCtrl) m_stationCheckCtrl->reloadPointTable();
     if (m_masterStationPointMatchController) m_masterStationPointMatchController->reloadMappings();
+    if (m_sequenceForwardingController) m_sequenceForwardingController->reloadTaskTables();
 
     // 更新窗口标题（含对点模式徽标）
     QString title = "自动对点向导";
@@ -733,6 +815,10 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         const int idxMasterStationCheck = ui->tab_point_check_workspace->indexOf(ui->tab_master_station_point_match);
         if (idxMasterStationCheck >= 0)
             ui->tab_point_check_workspace->setCurrentIndex(idxMasterStationCheck);
+    } else if (mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
+        const int idxSequenceForwarding = ui->tab_point_check_workspace->indexOf(ui->tab_sequence_forwarding);
+        if (idxSequenceForwarding >= 0)
+            ui->tab_point_check_workspace->setCurrentIndex(idxSequenceForwarding);
     }
 
     // 更新厂站名

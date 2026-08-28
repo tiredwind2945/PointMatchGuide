@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include "reportbuilder.h"
+#include "core/sequenceforwardingtypes.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -39,6 +40,8 @@ private:
     void fillBackendTable();
     /// 根据工程模式统一配置页面标题、筛选条件、统计卡片与明细列。
     void configureForMode();
+    /// 以顺序转发运行记录构建主报告页数据，而非复用验收点映射结果。
+    void buildSequenceForwardingReport();
     void rebuildDetailTable();
     bool filterRow(const ReportRow &row) const;
     void appendRow(QTableWidget *table, const ReportRow &row, bool colored);
@@ -46,4 +49,6 @@ private:
     Ui::MainWindow *ui;
     MainWindow *m_window;
     ReportData m_data;   // 最近一次构建的报告数据（供导出使用）
+    SequenceForwardingRunRecord m_sequenceRun;
+    QVector<SequenceForwardingResultRecord> m_sequenceResults;
 };

@@ -166,6 +166,7 @@ bool DBManager::openProject(const QString &projectDir)
     m_mappingStore.setDatabase(m_projectDb);
     m_masterStationPointMatchStore.setDatabase(m_projectDb);
     m_backendVerificationStore.setDatabase(m_projectDb);
+    m_sequenceForwardingStore.setDatabase(m_projectDb);
 
     m_projectStore.createTables();
     m_iedStore.createTables();
@@ -173,6 +174,7 @@ bool DBManager::openProject(const QString &projectDir)
     m_mappingStore.createTables();
     m_masterStationPointMatchStore.createTables();
     m_backendVerificationStore.createTables();
+    m_sequenceForwardingStore.createTables();
     m_channelStore.createTables();
     m_pointMatchConfigStore.setDatabase(m_projectDb);
     m_pointMatchConfigStore.createTables();
@@ -225,6 +227,58 @@ MasterStationPointMatchRunRecord DBManager::loadLatestMasterStationPointMatchRun
 QVector<MasterStationPointMatchResult> DBManager::loadLatestMasterStationPointMatchResults(int projectId)
 {
     return m_masterStationPointMatchStore.loadLatestResults(projectId);
+}
+
+SequenceForwardingConfig DBManager::loadSequenceForwardingConfig(int projectId)
+{
+    return m_sequenceForwardingStore.loadConfig(projectId);
+}
+
+bool DBManager::saveSequenceForwardingConfig(int projectId,
+                                             const SequenceForwardingConfig &config)
+{
+    return m_sequenceForwardingStore.saveConfig(projectId, config);
+}
+
+int DBManager::beginSequenceForwardingRun(int projectId, int pointType, int totalCount,
+                                          const SequenceForwardingConfig &config,
+                                          const QString &operatorName)
+{
+    return m_sequenceForwardingStore.beginRun(projectId, pointType, totalCount, config,
+                                              operatorName);
+}
+
+bool DBManager::finishSequenceForwardingRun(int runId, const QString &state, int processedCount,
+                                            int succeededCount, int failedCount)
+{
+    return m_sequenceForwardingStore.finishRun(runId, state, processedCount,
+                                               succeededCount, failedCount);
+}
+
+bool DBManager::saveSequenceForwardingResult(const SequenceForwardingResultRecord &result)
+{
+    return m_sequenceForwardingStore.saveResult(result);
+}
+
+bool DBManager::saveSequenceForwardingAttempt(
+    const SequenceForwardingAttemptRecord &attempt)
+{
+    return m_sequenceForwardingStore.saveAttempt(attempt);
+}
+
+QVector<SequenceForwardingAttemptRecord> DBManager::loadSequenceForwardingAttempts(int runId)
+{
+    return m_sequenceForwardingStore.loadAttempts(runId);
+}
+
+SequenceForwardingRunRecord DBManager::loadLatestSequenceForwardingRun(int projectId)
+{
+    return m_sequenceForwardingStore.loadLatestRun(projectId);
+}
+
+QVector<SequenceForwardingResultRecord> DBManager::loadSequenceForwardingResults(int runId)
+{
+    return m_sequenceForwardingStore.loadResults(runId);
 }
 
 int DBManager::beginBackendVerificationRun(int projectId)
@@ -428,13 +482,13 @@ void DBManager::deleteScdPoints(int projectId)
 // ====================================================================
 
 int DBManager::saveRcdPoint(int projectId,
-                            int pointNo, int pointType,
+                            int orderIndex, int pointNo, int pointType,
                             const QString &name, const QString &description,
                             const QString &alias, const QString &reference,
                             int negative, bool timeTag,
                             const QString &privateInfo)
 {
-    return m_pointStore.saveRcdPoint(projectId, pointNo, pointType, name, description,
+    return m_pointStore.saveRcdPoint(projectId, orderIndex, pointNo, pointType, name, description,
                                      alias, reference, negative, timeTag, privateInfo);
 }
 

@@ -390,3 +390,78 @@ bool ExcelReportWriter::exportAcceptanceReport(const QString &filePath, QTableWi
 
     return xlsx.saveAs(filePath);
 }
+
+bool ExcelReportWriter::exportSequenceForwardingReport(
+    const QString &filePath, const QString &projectName,
+    const SequenceForwardingRunRecord &run,
+    const QVector<SequenceForwardingResultRecord> &results)
+{
+    if (!run.isValid())
+        return false;
+
+    Document xlsx;
+    {
+        const QString sheetName = QStringLiteral("转发报告");
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+        xlsx.write(1, 1, QStringLiteral("顺序转发执行记录"));
+        const QString typeName = pointTypeName(run.pointType);
+        const QVector<QPair<QString, QString>> details{
+            {QStringLiteral("工程名称"), projectName},
+            {QStringLiteral("转发类型"), typeName},
+            {QStringLiteral("运行状态"), run.state},
+            {QStringLiteral("操作人"), run.operatorName},
+            {QStringLiteral("开始时间"), run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
+            {QStringLiteral("结束时间"), run.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
+            {QStringLiteral("相邻点间隔(ms)"), QString::number(run.config.sendIntervalMs)},
+            {QStringLiteral("遥信首发值"), run.config.yxFirstValue ? QStringLiteral("合") : QStringLiteral("分")},
+            {QStringLiteral("遥测起始值"), QString::number(run.config.ycInitialValue, 'f', 3)},
+            {QStringLiteral("任务点数"), QString::number(run.totalCount)},
+            {QStringLiteral("已处理"), QString::number(run.processedCount)},
+            {QStringLiteral("成功"), QString::number(run.succeededCount)},
+            {QStringLiteral("失败"), QString::number(run.failedCount)},
+            {QStringLiteral("未执行"), QString::number(qMax(0, run.totalCount - run.processedCount))}};
+        int row = 3;
+        for (const auto &detail : details) {
+            xlsx.write(row, 1, detail.first);
+            xlsx.write(row, 2, detail.second);
+            ++row;
+        }
+        row += 1;
+        xlsx.write(row, 1, QStringLiteral("结果说明"));
+        xlsx.write(row, 2, QStringLiteral("“完成”仅表示本工具已完成本地 IEC 61850 模型更新，"
+                                         "不代表通信网关机、远动机或调度主站已正确接收并通过验收。"));
+    }
+
+    {
+        const QString sheetName = QStringLiteral("逐点记录");
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+        const QStringList headers{
+            QStringLiteral("队列位置"), QStringLiteral("RCD顺序"), QStringLiteral("RCD点号"),
+            QStringLiteral("类型"), QStringLiteral("点名"), QStringLiteral("RCD Reference"),
+            QStringLiteral("61850 Reference"), QStringLiteral("IED"), QStringLiteral("结果"),
+            QStringLiteral("发送值"), QStringLiteral("原因"), QStringLiteral("完成时间")};
+        for (int column = 0; column < headers.size(); ++column)
+            xlsx.write(1, column + 1, headers.at(column));
+        int row = 2;
+        for (const auto &result : results) {
+            xlsx.write(row, 1, result.queueIndex);
+            xlsx.write(row, 2, result.orderIndex);
+            xlsx.write(row, 3, result.pointNo);
+            xlsx.write(row, 4, pointTypeName(result.pointType));
+            xlsx.write(row, 5, result.pointName);
+            xlsx.write(row, 6, result.rcdReference);
+            xlsx.write(row, 7, result.scdReference);
+            xlsx.write(row, 8, result.iedName);
+            xlsx.write(row, 9, result.status == QLatin1String("COMPLETED")
+                ? QStringLiteral("完成") : QStringLiteral("失败"));
+            xlsx.write(row, 10, result.sentValue);
+            xlsx.write(row, 11, result.reason);
+            xlsx.write(row, 12,
+                       result.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+            ++row;
+        }
+    }
+    return xlsx.saveAs(filePath);
+}

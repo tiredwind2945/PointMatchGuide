@@ -14,6 +14,7 @@
         <file>resources/mode/stationremotecheck.png</file>
         <file>resources/mode/masterstationsimulation.png</file>
         <file>resources/mode/masterstationpointmatch.png</file>
+        <file>resources/mode/sequenceforwarding.png</file>
         <file alias="dict/device.dict">resources/dict/device.dict</file>
         <file alias="dict/state.dict">resources/dict/state.dict</file>
         <file alias="dict/phase.dict">resources/dict/phase.dict</file>

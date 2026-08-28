@@ -2,6 +2,9 @@
 
 #include <QVariantMap>
 #include <QString>
+#include <QVector>
+
+#include "core/sequenceforwardingtypes.h"
 
 class QTableWidget;
 
@@ -16,4 +19,9 @@ public:
                                        const QVariantMap &stats);
     static bool exportAcceptanceReport(const QString &filePath, QTableWidget *table,
                                        const QVariantMap &stats);
+    /// 导出顺序转发最新一轮的参数快照、统计和逐点执行记录。
+    static bool exportSequenceForwardingReport(
+        const QString &filePath, const QString &projectName,
+        const SequenceForwardingRunRecord &run,
+        const QVector<SequenceForwardingResultRecord> &results);
 };

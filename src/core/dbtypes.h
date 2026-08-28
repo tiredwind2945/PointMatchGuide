@@ -148,6 +148,7 @@ struct ScdPointRecord {
 struct RcdPointRecord {
     int id = 0;
     int projectId = 0;
+    int orderIndex = 0;     // 同一点类型内的 RCD 转发顺序（从 1 开始）
     int pointNo = 0;
     int pointType = 0;       // 取值见 PointType 常量（1遥信 2遥测 3遥控 4遥调）
     QString name;

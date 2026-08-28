@@ -84,37 +84,46 @@ void RcdImportWorker::process()
         mapStore.deletePointMappings(m_projectId);
         ptStore.deleteRcdPoints(m_projectId);
         int tick = 0;
-        for (const auto &yx : yxList) {
-            ptStore.saveRcdPoint(m_projectId, yx.yxNo, PointType::YX,
-                                 yx.des, yx.des, yx.alias,
-                                 yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv);
+        bool writeOk = true;
+        for (int index = 0; index < yxList.size(); ++index) {
+            const auto &yx = yxList.at(index);
+            if (ptStore.saveRcdPoint(m_projectId, index + 1, yx.yxNo, PointType::YX,
+                                     yx.des, yx.des, yx.alias,
+                                     yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv) < 0)
+                writeOk = false;
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
-        for (const auto &yc : ycList) {
-            ptStore.saveRcdPoint(m_projectId, yc.ycNo, PointType::YC,
-                                 yc.des, yc.des, yc.alias,
-                                 yc.reference, 0, yc.timeTag, yc.priv);
+        for (int index = 0; index < ycList.size(); ++index) {
+            const auto &yc = ycList.at(index);
+            if (ptStore.saveRcdPoint(m_projectId, index + 1, yc.ycNo, PointType::YC,
+                                     yc.des, yc.des, yc.alias,
+                                     yc.reference, 0, yc.timeTag, yc.priv) < 0)
+                writeOk = false;
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
-        for (const auto &yk : ykList) {
-            ptStore.saveRcdPoint(m_projectId, yk.ykNo, PointType::YK,
-                                 yk.des, yk.des, QString(),
-                                 yk.reference, 0, false, yk.priv);
+        for (int index = 0; index < ykList.size(); ++index) {
+            const auto &yk = ykList.at(index);
+            if (ptStore.saveRcdPoint(m_projectId, index + 1, yk.ykNo, PointType::YK,
+                                     yk.des, yk.des, QString(),
+                                     yk.reference, 0, false, yk.priv) < 0)
+                writeOk = false;
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
-        for (const auto &yt : ytList) {
-            ptStore.saveRcdPoint(m_projectId, yt.ytNo, PointType::YT,
-                                 yt.des, yt.des, QString(),
-                                 yt.reference, 0, false, yt.priv);
+        for (int index = 0; index < ytList.size(); ++index) {
+            const auto &yt = ytList.at(index);
+            if (ptStore.saveRcdPoint(m_projectId, index + 1, yt.ytNo, PointType::YT,
+                                     yt.des, yt.des, QString(),
+                                     yt.reference, 0, false, yt.priv) < 0)
+                writeOk = false;
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
         // 提交必须成功：清库与写库在同一事务，提交失败则回滚，旧数据不丢失
         // （与 ScdWriteWorker 的原子化写库保证一致）
-        const bool commitOk = conn.commit();
+        const bool commitOk = writeOk && conn.commit();
         if (commitOk) {
             saved = totalPoints;
 
@@ -128,7 +137,9 @@ void RcdImportWorker::process()
                                     [this](const QString &text) { emit progressText(text); });
         } else {
             conn.rollback();
-            error = QStringLiteral("RCD 数据写库失败：%1").arg(conn.lastError().text());
+            error = writeOk
+                ? QStringLiteral("RCD 数据写库失败：%1").arg(conn.lastError().text())
+                : QStringLiteral("RCD 数据写库失败：存在无效或重复的类型内顺序。");
         }
 
         // 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警

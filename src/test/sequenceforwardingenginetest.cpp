@@ -1,0 +1,217 @@
+#include "core/sequenceforwardingengine.h"
+#include "core/pointmatchtransport.h"
+
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QTimer>
+
+#include <cstdio>
+
+namespace {
+
+class FakeTransport final : public PointMatchTransport
+{
+public:
+    bool serverRunning = true;
+    int clients = 1;
+    bool pointReady = true;
+    bool updateSucceeds = true;
+    QStringList yxWrites;
+    QStringList ycWrites;
+
+    bool is104Connected() const override { return false; }
+    int commonAddress() const override { return 0; }
+    bool is61850ServerRunning() const override { return serverRunning; }
+    int clientCount() const override { return clients; }
+    bool is61850PointReady(const QString &, int) const override { return pointReady; }
+    bool simulateYX(const QString &reference, bool value, quint8,
+                    const QDateTime &) override
+    {
+        yxWrites.append(reference + (value ? QStringLiteral("=1") : QStringLiteral("=0")));
+        return updateSucceeds;
+    }
+    bool simulateYC(const QString &reference, double value, quint8,
+                    const QDateTime &) override
+    {
+        ycWrites.append(reference + QStringLiteral("=%1").arg(value, 0, 'f', 2));
+        return updateSucceeds;
+    }
+    bool sendRemoteControl(int, bool) override { return false; }
+    bool sendSetpoint(int, double) override { return false; }
+};
+
+bool require(bool condition, const char *message)
+{
+    if (!condition)
+        std::fprintf(stderr, "FAIL: %s\n", message);
+    return condition;
+}
+
+SequenceForwardingItem item(int rcdId, int order, int type, const QString &reference)
+{
+    SequenceForwardingItem result;
+    result.mappingId = rcdId;
+    result.rcdPointId = rcdId;
+    result.scdPointId = rcdId;
+    result.orderIndex = order;
+    result.pointNo = rcdId;
+    result.pointType = type;
+    result.pointName = reference;
+    result.scdReference = reference;
+    return result;
+}
+
+bool waitForFinish(SequenceForwardingEngine &engine, int timeoutMs = 1000)
+{
+    QEventLoop loop;
+    bool finished = false;
+    QObject::connect(&engine, &SequenceForwardingEngine::finished,
+                     &loop, [&loop, &finished](int, int, int, int,
+                                               SequenceForwardingFinishReason) {
+                         finished = true;
+                         loop.quit();
+                     });
+    QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
+    loop.exec();
+    return finished;
+}
+
+}  // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    bool ok = true;
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        // 传入乱序任务，Engine 必须按 orderIndex 排序并只执行遥信。
+        ok &= require(engine.start({item(2, 2, PointType::YX, QStringLiteral("YX2")),
+                                    item(1, 1, PointType::YX, QStringLiteral("YX1"))}, 0),
+                      "遥信任务应启动");
+        ok &= require(waitForFinish(engine), "遥信任务应完成");
+        ok &= require(transport.yxWrites == QStringList{
+                          QStringLiteral("YX1=1"), QStringLiteral("YX2=0")},
+                      "遥信必须按 RCD 顺序执行并交替写值");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        ok &= require(engine.start({item(1, 1, PointType::YC, QStringLiteral("YC1")),
+                                    item(2, 2, PointType::YC, QStringLiteral("YC2"))}, 0, 10.0),
+                      "遥测任务应启动");
+        ok &= require(waitForFinish(engine), "遥测任务应完成");
+        ok &= require(transport.ycWrites == QStringList{
+                          QStringLiteral("YC1=10.00"), QStringLiteral("YC2=11.00")},
+                      "遥测必须使用顺序递增测试值");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.yxFirstValue = false;
+        ok &= require(engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1")),
+                                    item(2, 2, PointType::YX, QStringLiteral("YX2"))}, config),
+                      "自定义遥信首发值的任务应启动");
+        ok &= require(waitForFinish(engine), "自定义遥信首发值任务应完成");
+        ok &= require(transport.yxWrites == QStringList{
+                          QStringLiteral("YX1=0"), QStringLiteral("YX2=1")},
+                      "遥信首发值参数必须影响实际发送序列");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        bool pausedAfterFirst = false;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&engine, &pausedAfterFirst](const SequenceForwardingResult &result) {
+                             if (result.queueIndex == 1) {
+                                 engine.pause();
+                                 pausedAfterFirst = engine.isPaused();
+                                 QTimer::singleShot(0, &engine,
+                                                    &SequenceForwardingEngine::resume);
+                             }
+                         });
+        ok &= require(engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1")),
+                                    item(2, 2, PointType::YX, QStringLiteral("YX2"))}, 10),
+                      "暂停场景的遥信任务应启动");
+        ok &= require(waitForFinish(engine), "暂停后继续的任务应完成");
+        ok &= require(pausedAfterFirst && transport.yxWrites.size() == 2,
+                      "暂停后继续不得丢失剩余顺序任务");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        ok &= require(!engine.start({}), "空任务必须拒绝启动");
+        ok &= require(!engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1")),
+                                     item(2, 2, PointType::YC, QStringLiteral("YC1"))}),
+                      "遥信遥测混合任务必须拒绝启动");
+        transport.clients = 0;
+        ok &= require(!engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1"))}),
+                      "没有 IEC 61850 客户端时必须拒绝启动");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        int failures = 0;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&failures](const SequenceForwardingResult &result) {
+                             if (result.status == QLatin1String("FAILED"))
+                                 ++failures;
+                         });
+        transport.pointReady = false;
+        ok &= require(engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1"))}, 0),
+                      "链路已就绪时允许启动，单点可用性在执行阶段判断");
+        ok &= require(waitForFinish(engine), "不可用点任务应结束");
+        ok &= require(failures == 1, "不可用 IEC 61850 点必须记录失败");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.retryCount = 2;
+        transport.updateSucceeds = false;
+        int writeAttempts = 0;
+        QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
+                         [&writeAttempts](const SequenceForwardingAttemptRecord &attempt) {
+                             if (attempt.action == QLatin1String("YX_WRITE")
+                                 || attempt.action == QLatin1String("RETRY"))
+                                 ++writeAttempts;
+                         });
+        ok &= require(engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1"))}, config),
+                      "带重试配置的任务应启动");
+        ok &= require(waitForFinish(engine), "重试任务应结束");
+        // 1 次初始写 + 2 次重试 = 3 次尝试
+        ok &= require(writeAttempts == 3, "失败重试必须产生独立的多次尝试记录");
+        ok &= require(transport.yxWrites == QStringList{
+                          QStringLiteral("YX1=1"), QStringLiteral("YX1=1"),
+                          QStringLiteral("YX1=1")},
+                      "遥信重试必须重发同一个测试值");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.ycStrategy = SequenceForwardingYcStrategy::FixedValue;
+        config.ycInitialValue = 7.5;
+        ok &= require(engine.start({item(1, 1, PointType::YC, QStringLiteral("YC1")),
+                                    item(2, 2, PointType::YC, QStringLiteral("YC2"))}, config),
+                      "固定值遥测策略任务应启动");
+        ok &= require(waitForFinish(engine), "固定值遥测任务应完成");
+        ok &= require(transport.ycWrites == QStringList{
+                          QStringLiteral("YC1=7.50"), QStringLiteral("YC2=7.50")},
+                      "固定值策略应忽略队列索引");
+    }
+
+    return ok ? 0 : 1;
+}

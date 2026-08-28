@@ -15,10 +15,12 @@ class ValidationController;
 class NetworkConfigController;
 class ChannelConfigController;
 class StationRemoteCheckEngine;
+class SequenceForwardingEngine;
 class PointMatchTransportAdapter;
 class StationRemoteCheckController;
 class MasterStationPointMatchEngine;
 class MasterStationPointMatchController;
+class SequenceForwardingController;
 class BackendVerifyController;
 class ReportPageController;
 class LogManager;
@@ -52,12 +54,14 @@ public:
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
 
-    /// 当前对点模式标识（ProjectMode::kStationRemoteCheck / kMasterStationSimulation / kMasterStationPointMatch）
+    /// 当前对点模式标识（ProjectMode 常量）。
     QString projectMode() const { return m_projectMode; }
     /// 站内远动校核模式下显示或收起底层协议调试页。
     void setStationAdvancedDebugVisible(bool visible);
     /// 主厂站自动对点模式下显示或收起 104/61850 协议调试页。
     void setMasterStationAdvancedDebugVisible(bool visible);
+    /// 顺序转发模式下显示或收起 IEC 61850 装置模拟页。
+    void setSequenceForwardingAdvancedDebugVisible(bool visible);
     /// 主站模拟独立工作台已经打开时，启动流程不应再次显示五步向导主界面。
     bool isMasterSimWorkspaceActive() const;
 
@@ -109,6 +113,7 @@ private:
     QString m_projectMode;   ///< 当前工程对点模式（ProjectMode 常量）
     bool m_stationAdvancedDebug = false; ///< 站内模式是否临时显示协议调试页
     bool m_masterStationAdvancedDebug = false; ///< 主厂站模式是否临时显示协议调试页
+    bool m_sequenceForwardingAdvancedDebug = false; ///< 顺序转发模式是否显示协议调试页
 
     // ---- 导入的文件路径 ----
     QString m_selected_SCDFile;
@@ -132,10 +137,12 @@ private:
     std::unique_ptr<ChannelConfigController> m_channelCtrl;
     // 以下控制器均以 MainWindow 为 QObject 父对象，生命周期由 Qt 父子机制托管
     StationRemoteCheckEngine *m_stationCheckEngine = nullptr;
+    std::unique_ptr<SequenceForwardingEngine> m_sequenceForwardingEngine;
     PointMatchTransportAdapter *m_pointMatchTransport = nullptr;
     StationRemoteCheckController *m_stationCheckCtrl = nullptr;
     MasterStationPointMatchEngine *m_masterStationPointMatchEngine = nullptr;
     MasterStationPointMatchController *m_masterStationPointMatchController = nullptr;
+    std::unique_ptr<SequenceForwardingController> m_sequenceForwardingController;
     BackendVerifyController *m_backendCtrl = nullptr;
     ReportPageController *m_reportCtrl = nullptr;
     LogManager *m_logManager = nullptr;
