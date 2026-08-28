@@ -68,7 +68,7 @@ void ChannelConfigStore::createTables()
         "CREATE TABLE IF NOT EXISTS protocol_61850_config ("
         "  id             INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id     INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,"
-        "  version        TEXT    DEFAULT 'Edition 2',"
+        "  version        TEXT    DEFAULT 'Edition 1',"
         "  mms_port       INTEGER DEFAULT 102,"
         "  timesync       TEXT    DEFAULT '本地时钟',"
         "  goose_enabled  INTEGER DEFAULT 1,"

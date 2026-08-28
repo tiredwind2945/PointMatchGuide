@@ -155,15 +155,15 @@ void Simu61850Controller::apply61850SplitterDefault()
     m_61850SplitterApplied = true;
     if (m_window)
         m_window->removeEventFilter(this);
-    // 左 0 / 右 1：之后窗口缩放只伸缩右侧点表区，IED 树保持 240px。
+    // 左 0 / 右 1：之后窗口缩放只伸缩右侧点表区，IED 树保持 280px。
     // 注意：不能因宽度未就绪就 zero-delay 自旋重试——程序启动时 61850 页
     // 处于隐藏状态（stk_main 停在 step1），隐藏控件宽度恒为 0，自旋会以
     // 100% CPU 刷爆事件循环，导致全局卡顿（设置页面/启动进度条全部受累）。
     // QSplitter 的尺寸会被记住，页面显示后按此值布局即可。
     sp->setStretchFactor(0, 0);
     sp->setStretchFactor(1, 1);
-    const int rightW = sp->width() > 0 ? qMax(sp->width() - 240, 400) : 800;
-    sp->setSizes({240, rightW});
+    const int rightW = sp->width() > 0 ? qMax(sp->width() - 280, 400) : 800;
+    sp->setSizes({280, rightW});
 
 }
 
@@ -171,7 +171,7 @@ void Simu61850Controller::init()
 {
     Q_ASSERT_X(m_view.isComplete(), "Simu61850Controller::init",
                "61850 simulator view binding is incomplete");
-    // 拆分器初始宽度：IED 树默认 240px，剩余空间归右侧点表区。
+    // 拆分器初始宽度：IED 树默认 280px，剩余空间归右侧点表区。
     // .ui 的 sizes 属性不被 uic 支持（sizelist/stringlist 均不可用），
     // 且 init() 在窗口 show 前执行、此时宽度不可靠，故在窗口首个 Show 事件后设置
     if (m_view.mainSplitter)

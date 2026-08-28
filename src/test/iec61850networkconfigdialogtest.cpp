@@ -2,6 +2,7 @@
 #include "ui/dialogs/iec61850networkconfigdialog.h"
 
 #include <QRadioButton>
+#include <QCheckBox>
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QtTest>
@@ -58,6 +59,33 @@ private slots:
             QStringLiteral("tbw_ied_addresses"));
         QVERIFY(table);
         QVERIFY(!table->horizontalHeader()->stretchLastSection());
+    }
+
+    void disablesBNetworkWithoutDualMode()
+    {
+        Iec61850NetworkConfigWidget widget;
+        auto *bButton = widget.findChild<QRadioButton *>(
+            QStringLiteral("rdo_network_b"));
+        auto *dualBox = widget.findChild<QCheckBox *>(
+            QStringLiteral("chk_dual_network"));
+        QVERIFY(bButton);
+        QVERIFY(dualBox);
+
+        // 即使 B 网可用，未勾选双网时 B 网单选也必须置灰且不能选中。
+        widget.setBNetworkEnabled(true);
+        QVERIFY(!bButton->isEnabled());
+        QVERIFY(!widget.useBNetwork());
+
+        // 勾选双网后 B 网单选可操作。
+        widget.setDualNetworkEnabled(true);
+        QVERIFY(bButton->isEnabled());
+
+        // 停留在 B 网时取消双网：自动切回 A 网且 B 网置灰。
+        widget.setUseBNetwork(true);
+        QVERIFY(widget.useBNetwork());
+        widget.setDualNetworkEnabled(false);
+        QVERIFY(!bButton->isEnabled());
+        QVERIFY(!widget.useBNetwork());
     }
 };
 

@@ -220,7 +220,7 @@ struct ChannelBackendConfig {
 /// IEC61850 协议配置
 struct Protocol61850Config {
     int projectId = 0;
-    QString version = "Edition 2";
+    QString version = "Edition 1";
     int mmsPort = 102;
     QString timeSync = "本地时钟";
     bool gooseEnabled = false;

@@ -66,6 +66,9 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
 
     connect(ui->cmb_netcard, &QComboBox::currentTextChanged,
             this, &Iec61850NetworkConfigWidget::networkCardChanged);
+    // 未启用双网时不允许切到 B 网：B 网地址只作为双网的第二侧存在。
+    connect(ui->chk_dual_network, &QCheckBox::toggled,
+            this, &Iec61850NetworkConfigWidget::applyBNetworkEnablement);
     connect(ui->rdo_network_a, &QRadioButton::toggled, this, [this](bool checked) {
         if (checked)
             emit networkSideChanged(false);
@@ -74,6 +77,7 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
         if (checked)
             emit networkSideChanged(true);
     });
+    applyBNetworkEnablement();
 }
 
 Iec61850NetworkConfigWidget::~Iec61850NetworkConfigWidget() = default;
@@ -140,14 +144,31 @@ void Iec61850NetworkConfigWidget::setDualNetworkEnabled(bool enabled)
 
 void Iec61850NetworkConfigWidget::setBNetworkEnabled(bool enabled)
 {
-    ui->rdo_network_b->setEnabled(enabled);
-    if (!enabled && useBNetwork())
-        setUseBNetwork(false);
+    m_bNetworkAvailable = enabled;
+    applyBNetworkEnablement();
 }
 
 bool Iec61850NetworkConfigWidget::isBNetworkEnabled() const
 {
     return ui->rdo_network_b->isEnabled();
+}
+
+// B 网单选可用状态 = B 网可用性 × 双网开关。
+void Iec61850NetworkConfigWidget::applyBNetworkEnablement()
+{
+    const bool enabled =
+        m_bNetworkAvailable && ui->chk_dual_network->isChecked();
+    if (ui->rdo_network_b->isEnabled() == enabled)
+        return;
+    // 先切按钮可用状态，再在运行时显著变化（如取消双网）时通知外部。
+    ui->rdo_network_b->setEnabled(enabled);
+    // 双网被关闭且当前停在 B 网时：先把单选切回 A 网保证自身状态一致，
+    // 再发信号通知外部。外部槽位此刻仍以 B 侧展示态捕获本控件 le 字段
+    // （setUseBNetwork 只改单选与 IED 表格列，不改本机输入框），随后按新侧重载。
+    if (!enabled && ui->rdo_network_b->isChecked()) {
+        setUseBNetwork(false);
+        emit networkSideChanged(false);
+    }
 }
 
 void Iec61850NetworkConfigWidget::setIedAddressToolsEnabled(bool enabled)

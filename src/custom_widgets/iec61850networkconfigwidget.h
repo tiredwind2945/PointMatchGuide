@@ -30,6 +30,7 @@ public:
     void setUseBNetwork(bool useB);
     bool dualNetworkEnabled() const;
     void setDualNetworkEnabled(bool enabled);
+    /// 设置 B 网可用性（如物理网卡数量是否满足双网），实际是否可选由双网开关共同决定。
     void setBNetworkEnabled(bool enabled);
     bool isBNetworkEnabled() const;
     /// 主页面启用 IED 地址交换/复制菜单；独立弹窗只保留选择操作。
@@ -54,8 +55,11 @@ private:
     void selectNetworkCard(const QString &card);
     void refreshIedAddressColumn();
     void setAllIedsChecked(bool checked);
+    /// 按“B 网可用性 + 双网开关”刷新 B 网单选的可用状态。
+    void applyBNetworkEnablement();
 
     std::unique_ptr<Ui::Iec61850NetworkConfigWidget> ui;
     QVector<Iec61850IedAddressRow> m_iedRows;
     bool m_iedAddressToolsEnabled = false;
+    bool m_bNetworkAvailable = true;
 };

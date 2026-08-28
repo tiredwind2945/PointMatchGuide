@@ -159,10 +159,12 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850SvEnabled     = cfg.svEnabled;
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
-    // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
-    // 只有一张网卡时 B 网不可用，保存的 B 网配置退回 A 网。
+// 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
+    // 只有一张网卡或未启用双网时 B 网不可用：B 网只能作为双网的第二侧存在，
+    // 保存的单网 B 配置视为旧数据，退回 A 网并落库修正。
     const bool useB = (cfg.netType == "B")
-        && (WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2);
+        && (WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2)
+        && cfg.dualNetworkEnabled;
     if (cfg.netType == "B" && !useB) {
         cfg.netType = "A";
         DBManager::instance().saveProtocol61850Config(projectId, cfg);

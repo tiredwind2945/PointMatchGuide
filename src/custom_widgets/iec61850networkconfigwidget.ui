@@ -2,43 +2,255 @@
 <ui version="4.0">
  <class>Iec61850NetworkConfigWidget</class>
  <widget class="QWidget" name="Iec61850NetworkConfigWidget">
-  <property name="geometry"><rect><x>0</x><y>0</y><width>420</width><height>520</height></rect></property>
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>420</width>
+    <height>521</height>
+   </rect>
+  </property>
   <layout class="QVBoxLayout" name="vl_root">
-   <property name="leftMargin"><number>0</number></property>
-   <property name="topMargin"><number>0</number></property>
-   <property name="rightMargin"><number>0</number></property>
-   <property name="bottomMargin"><number>0</number></property>
-   <item><layout class="QHBoxLayout" name="hl_network_side">
-    <item><widget class="QRadioButton" name="rdo_network_a"><property name="text"><string>A网配置</string></property><property name="checked"><bool>true</bool></property></widget></item>
-    <item><widget class="QRadioButton" name="rdo_network_b"><property name="text"><string>B网配置</string></property></widget></item>
-    <item><spacer name="sp_network_side"><property name="orientation"><enum>Qt::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer></item>
-    <item><widget class="QCheckBox" name="chk_dual_network"><property name="toolTip"><string>启用后同时校验并使用 A、B 两张网卡</string></property><property name="text"><string>启用A/B双网</string></property></widget></item>
-   </layout></item>
-   <item><widget class="QLabel" name="lbl_local_title"><property name="font"><font><pointsize>11</pointsize><bold>true</bold></font></property><property name="text"><string>本机网络配置</string></property><property name="alignment"><set>Qt::AlignCenter</set></property></widget></item>
-   <item><layout class="QFormLayout" name="form_local">
-    <property name="labelAlignment"><set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set></property>
-    <item row="0" column="0"><widget class="QLabel" name="lbl_netcard"><property name="text"><string>网卡：</string></property></widget></item>
-    <item row="0" column="1"><widget class="QComboBox" name="cmb_netcard"><property name="minimumSize"><size><width>0</width><height>24</height></size></property></widget></item>
-    <item row="1" column="0"><widget class="QLabel" name="lbl_ip"><property name="text"><string>IP地址：</string></property></widget></item>
-    <item row="1" column="1"><widget class="QLineEdit" name="le_ip"><property name="minimumSize"><size><width>0</width><height>24</height></size></property><property name="placeholderText"><string>本机IP地址</string></property></widget></item>
-    <item row="2" column="0"><widget class="QLabel" name="lbl_mask"><property name="text"><string>子网掩码：</string></property></widget></item>
-    <item row="2" column="1"><widget class="QLineEdit" name="le_mask"><property name="minimumSize"><size><width>0</width><height>24</height></size></property><property name="placeholderText"><string>子网掩码</string></property></widget></item>
-    <item row="3" column="0"><widget class="QLabel" name="lbl_gateway"><property name="text"><string>网关：</string></property></widget></item>
-    <item row="3" column="1"><widget class="QLineEdit" name="le_gateway"><property name="minimumSize"><size><width>0</width><height>24</height></size></property><property name="placeholderText"><string>默认网关（可选）</string></property></widget></item>
-   </layout></item>
-   <item><widget class="QLabel" name="lbl_ied_title"><property name="font"><font><pointsize>11</pointsize><bold>true</bold></font></property><property name="text"><string>模拟装置IP配置</string></property><property name="alignment"><set>Qt::AlignCenter</set></property></widget></item>
-   <item><widget class="QLabel" name="lbl_ied_hint"><property name="text"><string>● IED设备（从SCD加载）</string></property></widget></item>
-   <item><widget class="QTableWidget" name="tbw_ied_addresses">
-    <property name="minimumSize"><size><width>300</width><height>140</height></size></property>
-    <property name="styleSheet"><string notr="true">QHeaderView{ background: transparent; }
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <item>
+    <layout class="QHBoxLayout" name="hl_network_side">
+     <property name="spacing">
+      <number>12</number>
+     </property>
+     <property name="leftMargin">
+      <number>6</number>
+     </property>
+     <property name="rightMargin">
+      <number>6</number>
+     </property>
+     <item>
+      <widget class="QRadioButton" name="rdo_network_a">
+       <property name="text">
+        <string>A网配置</string>
+       </property>
+       <property name="checked">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QRadioButton" name="rdo_network_b">
+       <property name="text">
+        <string>B网配置</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <spacer name="sp_network_side">
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <property name="sizeHint" stdset="0">
+        <size>
+         <width>40</width>
+         <height>20</height>
+        </size>
+       </property>
+      </spacer>
+     </item>
+     <item>
+      <widget class="QCheckBox" name="chk_dual_network">
+       <property name="toolTip">
+        <string>启用后同时校验并使用 A、B 两张网卡</string>
+       </property>
+       <property name="text">
+        <string>启用A/B双网</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbl_local_title">
+     <property name="font">
+      <font>
+       <pointsize>11</pointsize>
+       <weight>75</weight>
+       <bold>true</bold>
+      </font>
+     </property>
+     <property name="text">
+      <string>本机网络配置</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QFormLayout" name="form_local">
+     <property name="labelAlignment">
+      <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+     </property>
+     <item row="0" column="0">
+      <widget class="QLabel" name="lbl_netcard">
+       <property name="text">
+        <string>网卡：</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <widget class="QComboBox" name="cmb_netcard">
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>24</height>
+        </size>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QLabel" name="lbl_ip">
+       <property name="text">
+        <string>IP地址：</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QLineEdit" name="le_ip">
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>24</height>
+        </size>
+       </property>
+       <property name="placeholderText">
+        <string>本机IP地址</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="0">
+      <widget class="QLabel" name="lbl_mask">
+       <property name="text">
+        <string>子网掩码：</string>
+       </property>
+      </widget>
+     </item>
+     <item row="2" column="1">
+      <widget class="QLineEdit" name="le_mask">
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>24</height>
+        </size>
+       </property>
+       <property name="placeholderText">
+        <string>子网掩码</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="0">
+      <widget class="QLabel" name="lbl_gateway">
+       <property name="text">
+        <string>网关：</string>
+       </property>
+      </widget>
+     </item>
+     <item row="3" column="1">
+      <widget class="QLineEdit" name="le_gateway">
+       <property name="minimumSize">
+        <size>
+         <width>0</width>
+         <height>24</height>
+        </size>
+       </property>
+       <property name="placeholderText">
+        <string>默认网关（可选）</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+     <property name="sizeType">
+      <enum>QSizePolicy::Minimum</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>20</width>
+       <height>12</height>
+      </size>
+     </property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbl_ied_title">
+     <property name="font">
+      <font>
+       <pointsize>11</pointsize>
+       <weight>75</weight>
+       <bold>true</bold>
+      </font>
+     </property>
+     <property name="text">
+      <string>模拟装置IP配置</string>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignCenter</set>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbl_ied_hint">
+     <property name="text">
+      <string>● IED设备（从SCD加载）</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QTableWidget" name="tbw_ied_addresses">
+     <property name="minimumSize">
+      <size>
+       <width>300</width>
+       <height>140</height>
+      </size>
+     </property>
+     <property name="styleSheet">
+      <string notr="true">QHeaderView{ background: transparent; }
 QHeaderView::section { border: none; background: transparent; }
 QTableCornerButton::section{ background: transparent; border: none; }
-QTableWidget { border: none; background: transparent; }</string></property>
-    <property name="columnCount"><number>3</number></property>
-    <column><property name="text"><string/></property></column>
-    <column><property name="text"><string>IED名称</string></property></column>
-    <column><property name="text"><string>IP地址</string></property></column>
-   </widget></item>
+QTableWidget { border: none; background: transparent; }</string>
+     </property>
+     <property name="columnCount">
+      <number>3</number>
+     </property>
+     <column>
+      <property name="text">
+       <string/>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>IED名称</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>IP地址</string>
+      </property>
+     </column>
+    </widget>
+   </item>
   </layout>
  </widget>
  <resources/>
