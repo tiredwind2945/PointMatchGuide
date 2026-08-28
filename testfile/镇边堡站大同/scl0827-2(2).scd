@@ -36,7 +36,7 @@
 		<SubNetwork desc="MMS_A" name="MMS_A" type="MMS">
 			<ConnectedAP apName="S1" desc="站控层" iedName="C_G5001X">
 				<Address>
-					<P type="IP">172.16.1.2</P>
+					<P type="IP">172.18.87.235</P>
 					<P type="IP-SUBNET">255.255.0.0</P>
 					<P type="OSI-PSEL">00 00 00 01</P>
 					<P type="OSI-SSEL">00 01</P>

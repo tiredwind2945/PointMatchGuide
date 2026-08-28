@@ -37,6 +37,8 @@ int PointMatchTransportAdapter::clientCount() const
 { return m_simu61850 ? m_simu61850->clientCount() : 0; }
 bool PointMatchTransportAdapter::is61850PointReady(const QString &reference, int pointType) const
 { return m_simu61850 && m_simu61850->isPointReady(reference, pointType); }
+bool PointMatchTransportAdapter::readYXValue(const QString &reference, bool &value) const
+{ return m_simu61850 && m_simu61850->readYXValue(reference, value); }
 bool PointMatchTransportAdapter::simulateYX(const QString &reference, bool value, quint8 quality,
                                             const QDateTime &timestamp)
 { return m_simu61850 && m_simu61850->simulateYX(reference, value, quality, timestamp); }

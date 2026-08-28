@@ -61,5 +61,7 @@ private:
     SequenceForwardingEngine *m_engine = nullptr;
     int m_activeRunId = 0;
     int m_activeProjectId = 0;
+    int m_activePointType = PointType::Unknown;
+    bool m_persistenceFailed = false;
     QHash<QTableWidget *, QHash<int, QString>> m_columnFilters;
 };

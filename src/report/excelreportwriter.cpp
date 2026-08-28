@@ -394,7 +394,8 @@ bool ExcelReportWriter::exportAcceptanceReport(const QString &filePath, QTableWi
 bool ExcelReportWriter::exportSequenceForwardingReport(
     const QString &filePath, const QString &projectName,
     const SequenceForwardingRunRecord &run,
-    const QVector<SequenceForwardingResultRecord> &results)
+    const QVector<SequenceForwardingResultRecord> &results,
+    const QVector<SequenceForwardingAttemptRecord> &attempts)
 {
     if (!run.isValid())
         return false;
@@ -414,9 +415,14 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
             {QStringLiteral("操作人"), run.operatorName},
             {QStringLiteral("开始时间"), run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
             {QStringLiteral("结束时间"), run.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
-            {QStringLiteral("相邻点间隔(ms)"), QString::number(run.config.sendIntervalMs)},
-            {QStringLiteral("遥信首发值"), run.config.yxFirstValue ? QStringLiteral("合") : QStringLiteral("分")},
-            {QStringLiteral("遥测起始值"), QString::number(run.config.ycInitialValue, 'f', 3)},
+            {QStringLiteral("相邻点间隔(ms)"), run.pointType == PointType::Unknown
+                ? QStringLiteral("各类型独立配置") : QString::number(run.config.sendIntervalMs)},
+            {QStringLiteral("遥信执行规则"), QStringLiteral("每点依次发送分、合")},
+            {QStringLiteral("遥测发送规则"), run.pointType == PointType::Unknown
+                ? QStringLiteral("点号 + 各类型独立偏移量")
+                : QStringLiteral("点号 + %1").arg(run.config.ycValueOffset, 0, 'f', 3)},
+            {QStringLiteral("每阶段重试"), run.pointType == PointType::Unknown
+                ? QStringLiteral("各类型独立配置") : QString::number(run.config.retryCount)},
             {QStringLiteral("任务点数"), QString::number(run.totalCount)},
             {QStringLiteral("已处理"), QString::number(run.processedCount)},
             {QStringLiteral("成功"), QString::number(run.succeededCount)},
@@ -456,11 +462,37 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
             xlsx.write(row, 7, result.scdReference);
             xlsx.write(row, 8, result.iedName);
             xlsx.write(row, 9, result.status == QLatin1String("COMPLETED")
-                ? QStringLiteral("完成") : QStringLiteral("失败"));
+                ? QStringLiteral("完成")
+                : result.status == QLatin1String("PENDING") ? QStringLiteral("未执行")
+                : result.status == QLatin1String("UNKNOWN") ? QStringLiteral("状态未知")
+                : QStringLiteral("失败"));
             xlsx.write(row, 10, result.sentValue);
             xlsx.write(row, 11, result.reason);
             xlsx.write(row, 12,
                        result.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+            ++row;
+        }
+    }
+    {
+        const QString sheetName = QStringLiteral("写入尝试");
+        xlsx.addSheet(sheetName);
+        xlsx.selectSheet(sheetName);
+        const QStringList headers{QStringLiteral("队列位置"), QStringLiteral("尝试序号"),
+                                  QStringLiteral("动作"), QStringLiteral("写入值"),
+                                  QStringLiteral("结果"), QStringLiteral("原因"),
+                                  QStringLiteral("开始时间"), QStringLiteral("结束时间")};
+        for (int column = 0; column < headers.size(); ++column)
+            xlsx.write(1, column + 1, headers.at(column));
+        int row = 2;
+        for (const auto &attempt : attempts) {
+            xlsx.write(row, 1, attempt.queueIndex);
+            xlsx.write(row, 2, attempt.attemptNo);
+            xlsx.write(row, 3, attempt.action);
+            xlsx.write(row, 4, attempt.value);
+            xlsx.write(row, 5, attempt.success ? QStringLiteral("成功") : QStringLiteral("失败"));
+            xlsx.write(row, 6, attempt.reason);
+            xlsx.write(row, 7, attempt.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+            xlsx.write(row, 8, attempt.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
             ++row;
         }
     }

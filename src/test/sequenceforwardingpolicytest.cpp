@@ -105,32 +105,18 @@ int main(int argc, char *argv[])
                       == QStringLiteral("ORDER_INVALID"),
                   "无效顺序应返回 ORDER_INVALID");
 
-    // 遥测值策略
+    // 遥测发送值：RCD 点号加偏移量。
     SequenceForwardingConfig config;
-    config.ycStrategy = SequenceForwardingYcStrategy::OffsetByIndex;
-    config.ycInitialValue = 50.0;
+    config.ycValueOffset = 50.0;
     double v = 0.0;
-    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 0, true, v) && v == 50.0,
-                  "偏移策略第 0 项应为初值");
-    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 1, true, v) && v == 51.0,
-                  "偏移策略第 1 项应为初值+1");
+    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 0, v) && v == 50.0,
+                  "点号 0 应使用偏移量本身");
+    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 7, v) && v == 57.0,
+                  "点号 7 应发送点号加偏移量");
 
-    config.ycStrategy = SequenceForwardingYcStrategy::FixedValue;
-    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 5, true, v) && v == 50.0,
-                  "固定值策略应忽略索引");
-
-    config.ycStrategy = SequenceForwardingYcStrategy::MultiplyByIndex;
-    config.ycStepRatio = 0.1;
-    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 0, true, v) && qFuzzyCompare(v + 1.0, 51.0),
-                  "倍率策略第 0 项应为初值");
-    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 2, true, v)
-                      && qFuzzyCompare(v / 50.0, 1.2),
-                  "倍率策略第 2 项应为初值×1.2");
-
-    config.ycStrategy = SequenceForwardingYcStrategy::OffsetByIndex;
-    config.ycInitialValue = std::numeric_limits<double>::quiet_NaN();
-    ok &= require(!SequenceForwardingPolicy::ycTestValue(config, 0, true, v),
-                  "NaN 初值应拒发非法值");
+    config.ycValueOffset = std::numeric_limits<double>::quiet_NaN();
+    ok &= require(!SequenceForwardingPolicy::ycTestValue(config, 1, v),
+                  "NaN 偏移量应拒发非法值");
 
     return ok ? 0 : 1;
 }

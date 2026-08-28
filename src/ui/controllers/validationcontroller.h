@@ -104,6 +104,9 @@ private:
     /// 从数据库组装 IED 列表（含 AccessPoint 与点位）
     QVector<IEDInfo> loadIedList();
 
+    /// 当前工程是否已提供主站点表；决定一致性校验范围及主站列可见性。
+    bool hasMasterStationTable() const;
+
     Ui::MainWindow *ui;
     MainWindow *m_window;
 

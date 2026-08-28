@@ -8,6 +8,8 @@
 #include "ui_mainwindow.h"
 
 #include <QAbstractItemView>
+#include <algorithm>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDoubleSpinBox>
@@ -103,11 +105,11 @@ void SequenceForwardingController::init()
     connect(ui->spb_sequence_forwarding_interval,
             QOverload<int>::of(&QSpinBox::valueChanged), this,
             &SequenceForwardingController::saveConfig);
-    connect(ui->cmb_sequence_forwarding_yx_first,
-            QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-            &SequenceForwardingController::saveConfig);
-    connect(ui->dsb_sequence_forwarding_yc_initial,
+    connect(ui->dsb_sequence_forwarding_yc_offset,
             QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+            &SequenceForwardingController::saveConfig);
+    connect(ui->spb_sequence_forwarding_retry,
+            QOverload<int>::of(&QSpinBox::valueChanged), this,
             &SequenceForwardingController::saveConfig);
 
     if (m_engine) {
@@ -143,8 +145,12 @@ void SequenceForwardingController::init()
                               .arg(completed).arg(total).arg(succeeded).arg(failed)
                         : QStringLiteral("转发已停止：已处理：%1/%2，成功：%3，失败：%4")
                               .arg(completed).arg(total).arg(succeeded).arg(failed);
-                    ui->lbl_sequence_forwarding_yx_status->setText(summary);
-                    ui->lbl_sequence_forwarding_yc_status->setText(summary);
+                    const int activeType = m_activePointType;
+                    if (m_persistenceFailed)
+                        setStatusText(activeType,
+                                      QStringLiteral("转发已停止：运行记录保存失败，请检查数据库。"));
+                    else
+                        setStatusText(activeType, summary);
                     finishActiveRun(total, completed, succeeded, failed, reason);
                     updateActionButtons();
                     if (reason == SequenceForwardingFinishReason::Completed) {
@@ -191,6 +197,8 @@ void SequenceForwardingController::reset()
     ui->lbl_sequence_forwarding_yc_status->setText(QStringLiteral("就绪：等待加载遥测顺序任务。"));
     m_activeRunId = 0;
     m_activeProjectId = 0;
+    m_activePointType = PointType::Unknown;
+    m_persistenceFailed = false;
     updateActionButtons();
 }
 
@@ -322,8 +330,6 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
                          .arg(table->rowCount())
                          .arg(executableCount)
                          .arg(unmappedCount));
-    table->resizeColumnsToContents();
-    table->horizontalHeader()->setStretchLastSection(true);
     table->blockSignals(false);
 }
 
@@ -331,8 +337,8 @@ SequenceForwardingConfig SequenceForwardingController::currentConfig() const
 {
     SequenceForwardingConfig config;
     config.sendIntervalMs = ui->spb_sequence_forwarding_interval->value();
-    config.yxFirstValue = ui->cmb_sequence_forwarding_yx_first->currentIndex() == 0;
-    config.ycInitialValue = ui->dsb_sequence_forwarding_yc_initial->value();
+    config.ycValueOffset = ui->dsb_sequence_forwarding_yc_offset->value();
+    config.retryCount = ui->spb_sequence_forwarding_retry->value();
     return config;
 }
 
@@ -343,11 +349,11 @@ void SequenceForwardingController::loadConfig()
     const SequenceForwardingConfig config = DBManager::instance().loadSequenceForwardingConfig(
         DBManager::instance().currentProjectId());
     const QSignalBlocker intervalBlocker(ui->spb_sequence_forwarding_interval);
-    const QSignalBlocker yxBlocker(ui->cmb_sequence_forwarding_yx_first);
-    const QSignalBlocker ycBlocker(ui->dsb_sequence_forwarding_yc_initial);
+    const QSignalBlocker ycBlocker(ui->dsb_sequence_forwarding_yc_offset);
+    const QSignalBlocker retryBlocker(ui->spb_sequence_forwarding_retry);
     ui->spb_sequence_forwarding_interval->setValue(config.sendIntervalMs);
-    ui->cmb_sequence_forwarding_yx_first->setCurrentIndex(config.yxFirstValue ? 0 : 1);
-    ui->dsb_sequence_forwarding_yc_initial->setValue(config.ycInitialValue);
+    ui->dsb_sequence_forwarding_yc_offset->setValue(config.ycValueOffset);
+    ui->spb_sequence_forwarding_retry->setValue(config.retryCount);
 }
 
 void SequenceForwardingController::saveConfig()
@@ -417,7 +423,7 @@ void SequenceForwardingController::startCurrentType(int pointType)
         setStatusText(pointType, QStringLiteral("已有任务在运行，请先等待完成或停止。"));
         return;
     }
-    const auto snapshot = buildSnapshot(pointType);
+    auto snapshot = buildSnapshot(pointType);
     if (snapshot.isEmpty()) {
         setStatusText(pointType, QStringLiteral("没有选中的可执行点，无法开始转发。"));
         return;
@@ -428,22 +434,46 @@ void SequenceForwardingController::startCurrentType(int pointType)
         setStatusText(pointType, QStringLiteral("无法保存发送参数，未开始转发。"));
         return;
     }
-    if (!m_engine->start(snapshot, config)) {
+    std::sort(snapshot.begin(), snapshot.end(), [](const SequenceForwardingItem &left,
+                                                    const SequenceForwardingItem &right) {
+        return left.orderIndex == right.orderIndex
+            ? left.rcdPointId < right.rcdPointId : left.orderIndex < right.orderIndex;
+    });
+    QSet<int> allOrders;
+    QTableWidget *table = tableForType(ui, pointType);
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const int order = table->item(row, kColumnOrder)->text().toInt();
+        if (order <= 0 || allOrders.contains(order)) {
+            setStatusText(pointType, QStringLiteral("RCD 顺序存在缺失或重复，无法开始转发。"));
+            return;
+        }
+        allOrders.insert(order);
+    }
+    if (!m_engine->canStart(snapshot, config)) {
         setStatusText(pointType, QStringLiteral("无法开始：IEC 61850 Server、客户端或任务快照未就绪。"));
         updateActionButtons();
         return;
     }
-    // Engine 使用排队调用处理首点，因此在首个结果到达前即可安全建立本轮运行记录。
-    const int runId = DBManager::instance().beginSequenceForwardingRun(
-        DBManager::instance().currentProjectId(), pointType, snapshot.size(), config,
+    // 在引擎排队调度前原子保存全量快照，停止后的未执行点也能进入报告。
+    const int runId = DBManager::instance().beginSequenceForwardingRunWithSnapshot(
+        DBManager::instance().currentProjectId(), pointType, snapshot, config,
         DBManager::instance().currentUsername());
     if (runId <= 0) {
-        m_engine->stop();
-        setStatusText(pointType, QStringLiteral("无法创建运行记录，任务已安全停止。"));
+        setStatusText(pointType, QStringLiteral("无法创建完整运行快照，未开始转发。"));
         return;
     }
     m_activeRunId = runId;
     m_activeProjectId = DBManager::instance().currentProjectId();
+    m_activePointType = pointType;
+    m_persistenceFailed = false;
+    if (!m_engine->start(snapshot, config)) {
+        DBManager::instance().finishSequenceForwardingRun(
+            m_activeRunId, QStringLiteral("START_FAILED"), 0, 0, 0);
+        m_activeRunId = 0;
+        m_activeProjectId = 0;
+        m_activePointType = PointType::Unknown;
+        setStatusText(pointType, QStringLiteral("启动前链路状态发生变化，任务未执行。"));
+    }
 }
 
 void SequenceForwardingController::updateActionButtons()
@@ -476,8 +506,8 @@ void SequenceForwardingController::updateActionButtons()
     ui->btn_sequence_forwarding_yx_stop->setEnabled(running);
     ui->btn_sequence_forwarding_yc_stop->setEnabled(running);
     for (QWidget *widget : {static_cast<QWidget *>(ui->spb_sequence_forwarding_interval),
-                            static_cast<QWidget *>(ui->cmb_sequence_forwarding_yx_first),
-                            static_cast<QWidget *>(ui->dsb_sequence_forwarding_yc_initial)}) {
+                            static_cast<QWidget *>(ui->dsb_sequence_forwarding_yc_offset),
+                            static_cast<QWidget *>(ui->spb_sequence_forwarding_retry)}) {
         widget->setEnabled(!running);
     }
 }
@@ -523,7 +553,11 @@ void SequenceForwardingController::persistResult(const SequenceForwardingResult 
     record.sentValue = result.sentValue;
     record.reason = result.reason;
     record.finishedAt = result.finishedAt;
-    DBManager::instance().saveSequenceForwardingResult(record);
+    if (!DBManager::instance().saveSequenceForwardingResult(record)) {
+        m_persistenceFailed = true;
+        setStatusText(result.item.pointType, QStringLiteral("逐点记录保存失败，正在停止任务。"));
+        m_engine->stop();
+    }
 }
 
 void SequenceForwardingController::persistAttempt(
@@ -533,7 +567,11 @@ void SequenceForwardingController::persistAttempt(
         return;
     SequenceForwardingAttemptRecord copy = attempt;
     copy.runId = m_activeRunId;
-    DBManager::instance().saveSequenceForwardingAttempt(copy);
+    if (!DBManager::instance().saveSequenceForwardingAttempt(copy)) {
+        m_persistenceFailed = true;
+        setStatusText(m_activePointType, QStringLiteral("尝试记录保存失败，正在停止任务。"));
+        m_engine->stop();
+    }
 }
 
 void SequenceForwardingController::finishActiveRun(int total, int completed, int succeeded, int failed,
@@ -541,12 +579,18 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
 {
     if (m_activeRunId <= 0)
         return;
-    const QString state = reason == SequenceForwardingFinishReason::Completed
-        ? QStringLiteral("COMPLETED") : QStringLiteral("STOPPED");
-    DBManager::instance().finishSequenceForwardingRun(m_activeRunId, state, completed,
-                                                      succeeded, failed);
+    const QString state = m_persistenceFailed ? QStringLiteral("PERSISTENCE_FAILED")
+        : reason != SequenceForwardingFinishReason::Completed ? QStringLiteral("STOPPED")
+        // 所有点都已调度不代表每个点都成功，运行摘要必须显式区分此情形。
+        : failed > 0 ? QStringLiteral("COMPLETED_WITH_ERRORS")
+                     : QStringLiteral("COMPLETED");
+    const bool finished = DBManager::instance().finishSequenceForwardingRun(
+        m_activeRunId, state, completed, succeeded, failed);
+    if (!finished)
+        setStatusText(m_activePointType, QStringLiteral("转发结束，但运行摘要保存失败。"));
     m_activeRunId = 0;
     m_activeProjectId = 0;
+    m_activePointType = PointType::Unknown;
     Q_UNUSED(total)
     emit reportDataChanged();
 }

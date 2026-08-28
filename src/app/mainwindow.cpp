@@ -679,6 +679,13 @@ void MainWindow::closeCurrentProject()
         m_masterSimDialog->close();
         m_masterSimDialog = nullptr;
     }
+    // 先停止任务并保存终态，之后再关闭工程数据库，避免 finished 回调写库失败。
+    if (m_stationCheckEngine) m_stationCheckEngine->stop();
+    if (m_sequenceForwardingEngine) m_sequenceForwardingEngine->stop();
+    if (m_stationCheckCtrl) m_stationCheckCtrl->reset();
+    if (m_masterStationPointMatchController) m_masterStationPointMatchController->reset();
+    if (m_sequenceForwardingController) m_sequenceForwardingController->reset();
+
     DBManager::instance().closeProject();
     if (m_logManager) m_logManager->setProjectDir(QString());
     m_currentProjectDir.clear();
@@ -698,12 +705,7 @@ void MainWindow::closeCurrentProject()
     // 停止 B网模拟（61850）控制器
     if (m_simu61850Ctrl) m_simu61850Ctrl->shutdown();
 
-    // 停止自动对点引擎并复位面板
-    if (m_stationCheckEngine) m_stationCheckEngine->stop();
-    if (m_sequenceForwardingEngine) m_sequenceForwardingEngine->stop();
-    if (m_stationCheckCtrl) m_stationCheckCtrl->reset();
-    if (m_masterStationPointMatchController) m_masterStationPointMatchController->reset();
-    if (m_sequenceForwardingController) m_sequenceForwardingController->reset();
+    // 停止自动对点引擎并复位其余面板
     if (m_backendCtrl) m_backendCtrl->reset();
     if (m_reportCtrl) m_reportCtrl->reset();
 
@@ -799,6 +801,8 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 初始化 project ID
     m_currentProjectId = DBManager::instance().ensureProject(projName, stationName, mode);
+    // 上次异常退出不会触发正常 stop；重新打开工程时将遗留运行收口为“异常中断”。
+    DBManager::instance().recoverInterruptedSequenceForwardingRuns(m_currentProjectId);
     if (m_backendCtrl) m_backendCtrl->reloadPersisted();
     if (m_stationCheckCtrl) m_stationCheckCtrl->reloadPointTable();
     if (m_masterStationPointMatchController) m_masterStationPointMatchController->reloadMappings();

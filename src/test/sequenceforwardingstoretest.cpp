@@ -35,12 +35,13 @@ int main(int argc, char *argv[])
 
     SequenceForwardingConfig config;
     config.sendIntervalMs = 320;
-    config.yxFirstValue = false;
-    config.ycInitialValue = 12.5;
+    config.ycValueOffset = 12.5;
+    config.retryCount = 2;
     ok &= require(store.saveConfig(1, config), "发送参数应可保存");
     const SequenceForwardingConfig restored = store.loadConfig(1);
-    ok &= require(restored.sendIntervalMs == 320 && !restored.yxFirstValue
-                      && qFuzzyCompare(restored.ycInitialValue + 1.0, 13.5),
+    ok &= require(restored.sendIntervalMs == 320
+                      && qFuzzyCompare(restored.ycValueOffset + 1.0, 13.5)
+                      && restored.retryCount == 2,
                   "发送参数应完整恢复");
 
     const int runId = store.beginRun(1, PointType::YC, 2, config, QStringLiteral("operator"));
@@ -66,7 +67,9 @@ int main(int argc, char *argv[])
     result.sentValue = QStringLiteral("12.50");
     result.finishedAt = QDateTime::currentDateTime();
     ok &= require(store.saveResult(result), "逐点结果应可保存");
-    ok &= require(!store.saveResult(result), "同一运行队列位置不得重复保存");
+    result.status = QStringLiteral("COMPLETED");
+    result.reason = QStringLiteral("覆盖待执行快照后的最终状态");
+    ok &= require(store.saveResult(result), "同一运行队列位置应可更新最终状态");
     ok &= require(store.finishRun(runId, QStringLiteral("COMPLETED"), 1, 1, 0),
                   "运行摘要应可结束");
 
@@ -80,8 +83,36 @@ int main(int argc, char *argv[])
     const auto results = store.loadResults(runId);
     ok &= require(results.size() == 1 && results.first().orderIndex == 3
                       && results.first().scdReference == result.scdReference
-                      && results.first().sentValue == result.sentValue,
+                      && results.first().status == QStringLiteral("COMPLETED"),
                   "逐点记录应按队列位置恢复完整快照");
+
+    SequenceForwardingItem pending;
+    pending.mappingId = 9;
+    pending.rcdPointId = 20;
+    pending.scdPointId = 21;
+    pending.orderIndex = 4;
+    pending.pointNo = 502;
+    pending.pointType = PointType::YC;
+    pending.pointName = QStringLiteral("备用电压");
+    pending.scdReference = QStringLiteral("IED1LD0/MMXU2.TotV.mag.f");
+    const int snapshotRunId = store.beginRunWithSnapshot(
+        1, PointType::YC, {pending}, config, QStringLiteral("operator"));
+    const auto pendingResults = store.loadResults(snapshotRunId);
+    ok &= require(snapshotRunId > 0 && pendingResults.size() == 1
+                      && pendingResults.first().status == QStringLiteral("PENDING")
+                      && !pendingResults.first().finishedAt.isValid(),
+                  "任务开始时必须原子保存待执行点快照");
+    ok &= require(store.recoverInterruptedRuns(1), "重新打开工程时应可收口中断运行");
+    const SequenceForwardingRunRecord interrupted = store.loadLatestRun(1);
+    ok &= require(interrupted.id == snapshotRunId
+                      && interrupted.state == QStringLiteral("INTERRUPTED")
+                      && interrupted.processedCount == 0
+                      && interrupted.failedCount == 0
+                      && interrupted.finishedAt.isValid(),
+                  "遗留 RUNNING 运行必须标记为异常中断并保留待执行快照");
+    const auto runs = store.loadRuns(1);
+    ok &= require(runs.size() >= 2 && runs.first().id == snapshotRunId,
+                  "报告页应可按时间读取独立运行历史");
 
     // 尝试记录：同一点多次失败应保留多条历史，互不覆盖。
     SequenceForwardingAttemptRecord attempt1;

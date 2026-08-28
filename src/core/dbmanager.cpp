@@ -248,6 +248,14 @@ int DBManager::beginSequenceForwardingRun(int projectId, int pointType, int tota
                                               operatorName);
 }
 
+int DBManager::beginSequenceForwardingRunWithSnapshot(
+    int projectId, int pointType, const QVector<SequenceForwardingItem> &items,
+    const SequenceForwardingConfig &config, const QString &operatorName)
+{
+    return m_sequenceForwardingStore.beginRunWithSnapshot(projectId, pointType, items,
+                                                          config, operatorName);
+}
+
 bool DBManager::finishSequenceForwardingRun(int runId, const QString &state, int processedCount,
                                             int succeededCount, int failedCount)
 {
@@ -276,6 +284,11 @@ SequenceForwardingRunRecord DBManager::loadLatestSequenceForwardingRun(int proje
     return m_sequenceForwardingStore.loadLatestRun(projectId);
 }
 
+QVector<SequenceForwardingRunRecord> DBManager::loadSequenceForwardingRuns(int projectId, int limit)
+{
+    return m_sequenceForwardingStore.loadRuns(projectId, limit);
+}
+
 QVector<SequenceForwardingRunRecord> DBManager::loadLatestSequenceForwardingRuns(int projectId)
 {
     return m_sequenceForwardingStore.loadLatestRuns(projectId);
@@ -284,6 +297,11 @@ QVector<SequenceForwardingRunRecord> DBManager::loadLatestSequenceForwardingRuns
 QVector<SequenceForwardingResultRecord> DBManager::loadSequenceForwardingResults(int runId)
 {
     return m_sequenceForwardingStore.loadResults(runId);
+}
+
+bool DBManager::recoverInterruptedSequenceForwardingRuns(int projectId)
+{
+    return m_sequenceForwardingStore.recoverInterruptedRuns(projectId);
 }
 
 int DBManager::beginBackendVerificationRun(int projectId)

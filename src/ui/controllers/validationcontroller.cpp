@@ -303,6 +303,14 @@ void ValidationController::refreshDataVerifyTable(){
     const Qt::SortOrder sortOrder = ui->tbw_dataverify->horizontalHeader()->sortIndicatorOrder();
     ui->tbw_dataverify->setSortingEnabled(false);
     ui->tbw_dataverify->setRowCount(0);
+
+    const bool checkMaster = hasMasterStationTable();
+    // 未导入主站点表时不展示无意义的空列；重新导入后自动恢复三源视图。
+    for (int column = 6; column <= 8; ++column) {
+        ui->tbw_dataverify->setColumnHidden(column, !checkMaster);
+        if (!checkMaster)
+            m_coherenceColumnFilters.remove(column);
+    }
     // 重建会丢弃仅存于内存表格状态列的本轮校验结果，必须同步失效
     // “已校验”标记；总览按“本轮未校验”口径展示，不回退历史结果。
     m_coherenceValidated = false;
@@ -359,6 +367,12 @@ void ValidationController::refreshDataVerifyTable(){
     }
     // 重建后重应用当前筛选（radio/关键字），避免新表全量显示导致统计口径错乱
     applyCoherenceFilter();
+}
+
+bool ValidationController::hasMasterStationTable() const
+{
+    // 主站点表路径是工程当前是否提供第三方校验数据源的统一 UI 状态。
+    return m_window && !m_window->excelFile().trimmed().isEmpty();
 }
 
 void ValidationController::applyCoherenceFilter()
@@ -549,11 +563,15 @@ void ValidationController::updateCoherenceStats()
             QString("合成点：%1（不计入通过率）").arg(syntheticCount));
     if (ui->lbl_ci_manual)
         ui->lbl_ci_manual->setText(QString("人工确认：%1").arg(manualCount));
-    if (ui->lbl_ci_breakdown)
-        ui->lbl_ci_breakdown->setText(
-            QString("失败构成：无SCD %1，无主站 %2，名称 %3，引用 %4，类型 %5，其他 %6")
-                .arg(failNoScd).arg(failNoMaster).arg(failName).arg(failRef)
-                .arg(failType).arg(failOther));
+    if (ui->lbl_ci_breakdown) {
+        const QString breakdown = hasMasterStationTable()
+            ? QString("失败构成：无SCD %1，无主站 %2，名称 %3，引用 %4，类型 %5，其他 %6")
+                  .arg(failNoScd).arg(failNoMaster).arg(failName).arg(failRef)
+                  .arg(failType).arg(failOther)
+            : QString("失败构成：无SCD %1，引用 %2，类型 %3，其他 %4（仅RCD→SCD）")
+                  .arg(failNoScd).arg(failRef).arg(failType).arg(failOther);
+        ui->lbl_ci_breakdown->setText(breakdown);
+    }
 
     ui->lbl_ci_total->setText(QString("总数：%1（已检 %2）").arg(total).arg(checkedCount));
     ui->lbl_ci_yx->setText(QString("遥信：%1").arg(yxCount));
@@ -635,10 +653,13 @@ void ValidationController::runCoherenceCheck()
 
     // 名称匹配在工作线程执行（AsyncUtil 统一管理进度框/线程/自动释放）
     m_coherenceRunning = true;
+    const CoherenceCheckScope scope = hasMasterStationTable()
+        ? CoherenceCheckScope::RcdToScdToMaster
+        : CoherenceCheckScope::RcdToScd;
     const auto h = m_silentValidationBatch
-        ? AsyncUtil::spawnSilentWorker<CoherenceCheckWorker>(m_window, rows)
+        ? AsyncUtil::spawnSilentWorker<CoherenceCheckWorker>(m_window, rows, scope)
         : AsyncUtil::spawnWorker<CoherenceCheckWorker>(
-              m_window, "正在执行一致性校验...", rows);
+              m_window, "正在执行一致性校验...", rows, scope);
     connect(h.worker, &CoherenceCheckWorker::finished, this,
             [this, h](const QVector<CoherenceRowResult> &results) {
         onCoherenceFinished(results, h.progress, h.thread);

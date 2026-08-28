@@ -683,6 +683,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     validate/filevalidationworker.h
     import/scdworker.h
     import/scdwriteworker.h
+    import/rcdimportworker.cpp
+    import/rcdimportworker.h
     store/masterstationpointmatchstore.cpp
     store/masterstationpointmatchstore.h
     core/dbmanager.cpp

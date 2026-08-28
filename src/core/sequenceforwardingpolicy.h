@@ -20,10 +20,9 @@ bool isHomogeneous(const QVector<SequenceForwardingItem> &items);
 bool isOrderValid(const QVector<SequenceForwardingItem> &items);
 
 /// 计算遥测测试值。
-/// 策略由 config.ycStrategy 决定；intervalIndex 为本轮队列内的序号（从 0 起）。
+/// 发送值固定为 RCD 点号加上运行参数中的偏移量。
 /// 返回 false 表示无法生成合法值（NaN/Inf/超范围），value 不保证有效。
-bool ycTestValue(const SequenceForwardingConfig &config, int intervalIndex,
-                 bool useIndexOffset, double &value);
+bool ycTestValue(const SequenceForwardingConfig &config, int pointNo, double &value);
 
 /// 判定 RCD 点是否为可执行点，并返回稳定的不可执行原因代码。
 /// 返回空串表示可执行；否则返回原因代码（需求 7 节：

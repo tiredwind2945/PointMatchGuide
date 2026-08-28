@@ -6,14 +6,6 @@
 
 #include "dbtypes.h"
 
-/// 遥测测试值生成策略（需求 14 节：固定值/加偏移/乘比例）。
-enum class SequenceForwardingYcStrategy
-{
-    OffsetByIndex = 0,  ///< 初值 + 队列索引偏移（保持既有行为）
-    FixedValue,         ///< 全部使用 ycFixedValue
-    MultiplyByIndex,    ///< 初值 × (1 + 索引 × ycStepRatio)
-};
-
 /// 顺序转发一次运行使用的发送参数。
 ///
 /// 顺序转发任务项。任务开始后由调用方固定本轮选中的点集合。
@@ -38,11 +30,9 @@ struct SequenceForwardingItem
 struct SequenceForwardingConfig
 {
     int sendIntervalMs = 200;
-    bool yxFirstValue = true;
-    double ycInitialValue = 50.0;
-    SequenceForwardingYcStrategy ycStrategy = SequenceForwardingYcStrategy::OffsetByIndex;
-    double ycStepRatio = 0.0;   ///< MultiplyByIndex 策略的递增比例（例如 0.1 表示每次 +10%）
-    int retryCount = 0;          ///< 单点在失败后的安全上行更新重试次数
+    /// 遥测发送值 = RCD 点号 + 此偏移量。
+    double ycValueOffset = 0.0;
+    int retryCount = 0;          ///< 每个写入阶段失败后的额外重试次数
 };
 
 /// 顺序转发运行摘要，既用于页面展示，也用于报告导出。
@@ -95,7 +85,7 @@ struct SequenceForwardingAttemptRecord
     int queueIndex = 0;
     int rcdPointId = 0;
     int attemptNo = 0;
-    QString action;   ///< YX_WRITE / YC_WRITE / RETRY / UNKNOWN
+    QString action;   ///< YX_OFF / YX_ON / YC_WRITE（历史数据可保留其他动作）
     QString value;
     bool success = false;
     QString reason;

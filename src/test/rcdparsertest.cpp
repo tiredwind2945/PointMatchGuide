@@ -67,14 +67,17 @@ int main(int argc, char *argv[])
           "创建异常 RCD 测试文件");
     check(!parser.parse(invalid.fileName()).isSuccess(), "未知区段数据不计入有效解析结果");
 
-    // 对用户提供的现场文件做回归，遥调区段为空属于文件本身的真实状态。
+    // 可选的现场文件回归：只校验解析契约，不将某一份现场文件的点数硬编码为通用规则。
     if (argc > 1) {
-        check(RcdParser::isValidFile(QString::fromLocal8Bit(argv[1])),
-              "现场 001.rcd 通过格式预检");
+        const QString fieldFilePath = QString::fromLocal8Bit(argv[1]);
+        check(RcdParser::isValidFile(fieldFilePath), "现场 RCD 通过格式预检");
         RcdParser fieldParser;
-        check(fieldParser.parse(QString::fromLocal8Bit(argv[1])).isSuccess(), "解析现场 001.rcd");
-        check(fieldParser.ykList().size() == 254, "现场文件解析出 254 个遥控点");
-        check(fieldParser.ytList().isEmpty(), "现场文件空遥调区段解析为 0 点");
+        check(fieldParser.parse(fieldFilePath).isSuccess(), "解析现场 RCD");
+        const int fieldPointCount = fieldParser.yxList().size()
+                                    + fieldParser.ycList().size()
+                                    + fieldParser.ykList().size()
+                                    + fieldParser.ytList().size();
+        check(fieldPointCount > 0, "现场文件至少解析出一个有效点");
     }
 
     return g_failed == 0 ? 0 : 1;

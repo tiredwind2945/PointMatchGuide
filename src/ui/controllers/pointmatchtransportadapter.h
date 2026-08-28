@@ -19,6 +19,7 @@ public:
     bool is61850ServerRunning() const override;
     int clientCount() const override;
     bool is61850PointReady(const QString &reference, int pointType) const override;
+    bool readYXValue(const QString &reference, bool &value) const override;
     bool simulateYX(const QString &reference, bool value, quint8 quality,
                     const QDateTime &timestamp) override;
     bool simulateYC(const QString &reference, double value, quint8 quality,

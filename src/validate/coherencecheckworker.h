@@ -33,6 +33,13 @@ struct CoherenceRowResult
     bool failBackground = false;  // 失败行整行浅红背景
 };
 
+/// 一致性校验范围由已导入的数据源决定，避免把未提供的主站点表判为数据错误。
+enum class CoherenceCheckScope
+{
+    RcdToScd,
+    RcdToScdToMaster
+};
+
 /// 一致性校验工作线程（参照 ScdWorker 模式）
 ///
 /// 逐行名称匹配（PowerPointEnginePro）是最耗时环节，移入工作线程后
@@ -41,7 +48,7 @@ class CoherenceCheckWorker : public QObject
 {
     Q_OBJECT
 public:
-    explicit CoherenceCheckWorker(const QVector<CoherenceRow> &rows);
+    CoherenceCheckWorker(const QVector<CoherenceRow> &rows, CoherenceCheckScope scope);
 
 signals:
     /// 阶段文本（用于更新进度框标签）
@@ -56,6 +63,7 @@ public slots:
 
 private:
     QVector<CoherenceRow> m_rows;
+    CoherenceCheckScope m_scope = CoherenceCheckScope::RcdToScd;
 };
 
 Q_DECLARE_METATYPE(CoherenceRow)

@@ -20,6 +20,8 @@ public:
     virtual int clientCount() const = 0;
     /// 目标 Reference 是否存在、类型兼容且所属 IED 当前具备接收方。
     virtual bool is61850PointReady(const QString &reference, int pointType) const = 0;
+    /// 读取 Server 当前遥信值。顺序转发据此只在目标值相同时补一次反向变位。
+    virtual bool readYXValue(const QString &reference, bool &value) const = 0;
     /// 更新模型值、品质和时标；仅在模型实际接受更新时返回 true。
     virtual bool simulateYX(const QString &reference, bool value, quint8 quality,
                             const QDateTime &timestamp) = 0;

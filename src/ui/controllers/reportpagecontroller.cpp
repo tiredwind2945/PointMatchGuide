@@ -23,6 +23,29 @@
 #include <QMessageBox>
 #include <QSignalBlocker>
 #include <QMap>
+#include <algorithm>
+
+namespace {
+
+QString sequenceRunStateText(const QString &state)
+{
+    if (state == QLatin1String("RUNNING"))
+        return QStringLiteral("运行中");
+    if (state == QLatin1String("COMPLETED"))
+        return QStringLiteral("已完成");
+    if (state == QLatin1String("COMPLETED_WITH_ERRORS"))
+        return QStringLiteral("已完成（含失败）");
+    if (state == QLatin1String("STOPPED"))
+        return QStringLiteral("用户停止");
+    if (state == QLatin1String("INTERRUPTED"))
+        return QStringLiteral("异常中断");
+    if (state == QLatin1String("PERSISTENCE_FAILED"))
+        return QStringLiteral("记录保存失败");
+    return state;
+}
+
+} // namespace
+
 ReportPageController::ReportPageController(Ui::MainWindow *ui, MainWindow *window)
     : QObject(window)
     , ui(ui)
@@ -66,6 +89,12 @@ void ReportPageController::init()
             this, &ReportPageController::onExportExcel);
     connect(ui->btn_rpt_export_pdf, &QPushButton::clicked,
             this, &ReportPageController::onExportPdf);
+    connect(ui->cmb_rpt_sequence_run, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) {
+                if (ProjectMode::normalize(m_window->projectMode())
+                    == QLatin1String(ProjectMode::kSequenceForwarding))
+                    refresh();
+            });
 }
 
 void ReportPageController::reset()
@@ -74,6 +103,7 @@ void ReportPageController::reset()
     m_sequenceRun = SequenceForwardingRunRecord();
     m_sequenceRuns.clear();
     m_sequenceResults.clear();
+    m_sequenceAttempts.clear();
     ui->lbl_rpt_total->setText("0");
     ui->lbl_rpt_pass->setText("0");
     ui->lbl_rpt_fail->setText("0");
@@ -125,6 +155,9 @@ void ReportPageController::configureForMode()
     const bool masterStation = mode == QLatin1String(ProjectMode::kMasterStationPointMatch);
     const bool sequenceForwarding = mode == QLatin1String(ProjectMode::kSequenceForwarding);
 
+    ui->lbl_rpt_sequence_run->setVisible(sequenceForwarding);
+    ui->cmb_rpt_sequence_run->setVisible(sequenceForwarding);
+
     ui->lbl_rpt_title->setText(sequenceForwarding
         ? QStringLiteral("顺序转发执行记录")
         : (masterSim
@@ -149,10 +182,9 @@ void ReportPageController::configureForMode()
                                                              : QStringLiteral("成功率")));
     ui->grp_rpt_backend->setVisible(station);
     ui->w_rpt_right->setVisible(station);
-    ui->btn_rpt_export_excel->setText(sequenceForwarding
-        ? QStringLiteral("导出 EXCEL") : QStringLiteral("导出 EXCEL"));
-    // 顺序转发当前提供结构化 Excel 记录；PDF 模板尚不适配 RCD 顺序与参数快照。
-    ui->btn_rpt_export_pdf->setVisible(!sequenceForwarding);
+    ui->btn_rpt_export_excel->setText(QStringLiteral("导出 EXCEL"));
+    // 报告页已按顺序转发列配置明细，PDF 复用统一 ReportData 导出器。
+    ui->btn_rpt_export_pdf->setVisible(true);
     if (station) {
         ui->tbw_rpt_typestat->setColumnCount(6);
         ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
@@ -190,7 +222,7 @@ void ReportPageController::configureForMode()
     QSignalBlocker blocker(ui->cmb_rpt_status);
     ui->cmb_rpt_status->clear();
     if (sequenceForwarding) {
-        ui->cmb_rpt_status->addItems({"全部状态", "完成", "失败"});
+        ui->cmb_rpt_status->addItems({"全部状态", "完成", "失败", "未执行", "状态未知"});
     } else if (station) {
         ui->cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
                                       "TIMEOUT 超时", "后台一致", "后台可疑", "后台未找到"});
@@ -207,9 +239,8 @@ void ReportPageController::buildSequenceForwardingReport()
 {
     m_data = ReportData();
     m_sequenceRun = SequenceForwardingRunRecord();
-    m_sequenceRuns = DBManager::instance().loadLatestSequenceForwardingRuns(
-        m_window->projectId());
     m_sequenceResults.clear();
+    m_sequenceAttempts.clear();
     m_data.mode = QString::fromLatin1(ProjectMode::kSequenceForwarding);
     m_data.title = QStringLiteral("顺序转发执行记录");
     m_data.generatedTime = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
@@ -219,73 +250,72 @@ void ReportPageController::buildSequenceForwardingReport()
     m_data.projectName = info.value(QStringLiteral("Info/name")).toString();
     m_data.station = info.value(QStringLiteral("Info/stationName")).toString();
     m_data.createTime = info.value(QStringLiteral("Info/createTime")).toString();
-    if (m_sequenceRuns.isEmpty())
+    m_sequenceRuns = DBManager::instance().loadSequenceForwardingRuns(m_window->projectId());
+    if (m_sequenceRuns.isEmpty()) {
+        const QSignalBlocker runBlocker(ui->cmb_rpt_sequence_run);
+        ui->cmb_rpt_sequence_run->clear();
         return;
-
-    m_sequenceRun = m_sequenceRuns.first();
-    m_sequenceRun.pointType = PointType::Unknown;
-    m_sequenceRun.state = QStringLiteral("COMPLETED");
-    m_sequenceRun.totalCount = 0;
-    m_sequenceRun.processedCount = 0;
-    m_sequenceRun.succeededCount = 0;
-    m_sequenceRun.failedCount = 0;
-    m_sequenceRun.startedAt = QDateTime();
-    m_sequenceRun.finishedAt = QDateTime();
-    for (auto run : m_sequenceRuns) {
-        QVector<SequenceForwardingResultRecord> results =
-            DBManager::instance().loadSequenceForwardingResults(run.id);
-        if (run.state == QLatin1String("RUNNING")) {
-            run.processedCount = results.size();
-            run.succeededCount = 0;
-            run.failedCount = 0;
-            for (const auto &result : results) {
-                if (result.status == QLatin1String("COMPLETED"))
-                    ++run.succeededCount;
-                else
-                    ++run.failedCount;
+    }
+    const int requestedRunId = ui->cmb_rpt_sequence_run->currentData().toInt();
+    QSignalBlocker runBlocker(ui->cmb_rpt_sequence_run);
+    ui->cmb_rpt_sequence_run->clear();
+    int selectedIndex = 0;
+    for (int index = 0; index < m_sequenceRuns.size(); ++index) {
+        const auto &run = m_sequenceRuns.at(index);
+        ui->cmb_rpt_sequence_run->addItem(
+            QStringLiteral("%1 #%2 · %3 · %4")
+                .arg(pointTypeName(run.pointType)).arg(run.id)
+                .arg(run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")))
+                .arg(sequenceRunStateText(run.state)), run.id);
+        if (run.id == requestedRunId)
+            selectedIndex = index;
+    }
+    ui->cmb_rpt_sequence_run->setCurrentIndex(selectedIndex);
+    m_sequenceRun = m_sequenceRuns.at(selectedIndex);
+    {
+        // 单次运行只含一种点类型，避免保留前一次报告的类型筛选而隐藏全部结果。
+        const QSignalBlocker typeBlocker(ui->cmb_rpt_type);
+        ui->cmb_rpt_type->setCurrentIndex(0);
+    }
+    m_sequenceResults = DBManager::instance().loadSequenceForwardingResults(m_sequenceRun.id);
+    m_sequenceAttempts = DBManager::instance().loadSequenceForwardingAttempts(m_sequenceRun.id);
+    if (m_sequenceRun.state == QLatin1String("RUNNING")) {
+        m_sequenceRun.processedCount = 0;
+        m_sequenceRun.succeededCount = 0;
+        m_sequenceRun.failedCount = 0;
+        for (const auto &result : m_sequenceResults) {
+            if (result.status == QLatin1String("COMPLETED")) {
+                ++m_sequenceRun.processedCount;
+                ++m_sequenceRun.succeededCount;
+            } else if (result.status != QLatin1String("PENDING")) {
+                ++m_sequenceRun.processedCount;
+                ++m_sequenceRun.failedCount;
             }
         }
-        if (run.state == QLatin1String("RUNNING"))
-            m_sequenceRun.state = QStringLiteral("RUNNING");
-        else if (run.state != QLatin1String("COMPLETED")
-                 && m_sequenceRun.state != QLatin1String("RUNNING"))
-            m_sequenceRun.state = run.state;
-        m_sequenceRun.totalCount += run.totalCount;
-        m_sequenceRun.processedCount += run.processedCount;
-        m_sequenceRun.succeededCount += run.succeededCount;
-        m_sequenceRun.failedCount += run.failedCount;
-        if (!m_sequenceRun.startedAt.isValid() || (run.startedAt.isValid()
-                                                    && run.startedAt < m_sequenceRun.startedAt))
-            m_sequenceRun.startedAt = run.startedAt;
-        if (run.finishedAt.isValid() && (!m_sequenceRun.finishedAt.isValid()
-                                         || run.finishedAt > m_sequenceRun.finishedAt))
-            m_sequenceRun.finishedAt = run.finishedAt;
-
-        ReportTypeStat typeStat;
-        typeStat.type = pointTypeName(run.pointType);
-        typeStat.total = run.totalCount;
-        typeStat.executed = run.processedCount;
-        typeStat.pass = run.succeededCount;
-        typeStat.fail = run.failedCount;
-        typeStat.unexecuted = qMax(0, run.totalCount - run.processedCount);
-        typeStat.rate = run.processedCount > 0
-            ? 100.0 * run.succeededCount / run.processedCount : 0.0;
-        m_data.typeStats.append(typeStat);
-        m_sequenceResults += results;
     }
-
     m_data.total = m_sequenceRun.totalCount;
     m_data.executed = m_sequenceRun.processedCount;
     m_data.pass = m_sequenceRun.succeededCount;
     m_data.fail = m_sequenceRun.failedCount;
     m_data.unexecuted = qMax(0, m_data.total - m_data.executed);
     m_data.rate = m_data.executed > 0 ? 100.0 * m_data.pass / m_data.executed : 0.0;
-    m_data.runState = m_sequenceRun.state;
+    m_data.runState = sequenceRunStateText(m_sequenceRun.state);
     m_data.runStartTime = m_sequenceRun.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
     m_data.runFinishTime = m_sequenceRun.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
     if (m_sequenceRun.startedAt.isValid() && m_sequenceRun.finishedAt.isValid())
         m_data.elapsed = QString::number(m_sequenceRun.startedAt.secsTo(m_sequenceRun.finishedAt))
             + QStringLiteral("s");
+
+    ReportTypeStat typeStat;
+    typeStat.type = pointTypeName(m_sequenceRun.pointType);
+    typeStat.total = m_sequenceRun.totalCount;
+    typeStat.executed = m_sequenceRun.processedCount;
+    typeStat.pass = m_sequenceRun.succeededCount;
+    typeStat.fail = m_sequenceRun.failedCount;
+    typeStat.unexecuted = qMax(0, m_sequenceRun.totalCount - m_sequenceRun.processedCount);
+    typeStat.rate = m_sequenceRun.processedCount > 0
+        ? 100.0 * m_sequenceRun.succeededCount / m_sequenceRun.processedCount : 0.0;
+    m_data.typeStats.append(typeStat);
 
     for (const auto &result : m_sequenceResults) {
         ReportRow row;
@@ -297,7 +327,15 @@ void ReportPageController::buildSequenceForwardingReport()
         row.sent = result.sentValue;
         row.converted = QString::number(result.orderIndex); // 顺序转发页的 RCD 顺序列。
         row.ied = result.iedName;
+        const auto attempts = std::count_if(m_sequenceAttempts.cbegin(), m_sequenceAttempts.cend(),
+                                            [&result](const SequenceForwardingAttemptRecord &attempt) {
+                                                return attempt.queueIndex == result.queueIndex;
+                                            });
         row.reason = result.reason;
+        if (attempts > 1) {
+            const QString retryText = QStringLiteral("共%1次写入尝试").arg(attempts);
+            row.reason = row.reason.isEmpty() ? retryText : row.reason + QStringLiteral("；") + retryText;
+        }
         row.testTime = result.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
         m_data.rows.append(row);
     }
@@ -322,11 +360,11 @@ void ReportPageController::fillStatCards()
     if (!m_data.elapsed.isEmpty()) info << "对点耗时：" + m_data.elapsed;
     if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)
         && m_sequenceRun.isValid()) {
-        info << QStringLiteral("转发类型：遥信、遥测各自最近一轮");
+        info << QStringLiteral("转发类型：") + pointTypeName(m_sequenceRun.pointType);
         info << QStringLiteral("开始：") + m_data.runStartTime;
         if (!m_data.runFinishTime.isEmpty()) info << QStringLiteral("结束：") + m_data.runFinishTime;
         info << QStringLiteral("运行状态：") + m_data.runState;
-        info << QStringLiteral("已合并 %1 类最近运行记录").arg(m_sequenceRuns.size());
+        info << QStringLiteral("运行编号：%1").arg(m_sequenceRun.id);
     } else if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         if (!m_data.runStartTime.isEmpty()) info << "开始：" + m_data.runStartTime;
         if (!m_data.runFinishTime.isEmpty()) info << "结束：" + m_data.runFinishTime;
@@ -403,7 +441,7 @@ void ReportPageController::rebuildDetailTable()
                 .arg(m_data.backendNotFound));
     } else if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
         ui->lbl_rpt_summary->setText(m_sequenceRun.isValid()
-            ? QStringLiteral("两类最近运行记录合计：任务 %1，已处理 %2，成功 %3，失败 %4，未执行 %5。"
+            ? QStringLiteral("本次运行：任务 %1，已处理 %2，成功 %3，失败 %4，未执行 %5。"
                              "“完成”仅表示本地 IEC 61850 模型更新，不代表外部验收。")
                   .arg(m_data.total).arg(m_data.executed).arg(m_data.pass).arg(m_data.fail)
                   .arg(m_data.unexecuted)
@@ -434,7 +472,8 @@ bool ReportPageController::filterRow(const ReportRow &r) const
         return false;
     if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
         const QStringList statuses{QString(), QStringLiteral("COMPLETED"),
-                                   QStringLiteral("FAILED")};
+                       QStringLiteral("FAILED"), QStringLiteral("PENDING"),
+                       QStringLiteral("UNKNOWN")};
         const int index = ui->cmb_rpt_status->currentIndex();
         if (index > 0 && index < statuses.size() && r.status != statuses.at(index))
             return false;
@@ -469,8 +508,10 @@ void ReportPageController::appendRow(QTableWidget *table, const ReportRow &r, bo
     table->insertRow(row);
     QString displayStatus = r.status;
     if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
-        displayStatus = r.status == QLatin1String("COMPLETED")
-            ? QStringLiteral("完成") : QStringLiteral("失败");
+        displayStatus = r.status == QLatin1String("COMPLETED") ? QStringLiteral("完成")
+            : r.status == QLatin1String("PENDING") ? QStringLiteral("未执行")
+            : r.status == QLatin1String("UNKNOWN") ? QStringLiteral("状态未知")
+            : QStringLiteral("失败");
     } else if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         static const QMap<QString, QString> statusTexts{
             {QStringLiteral("UPDATED"), QStringLiteral("P6更新成功")},
@@ -484,6 +525,7 @@ void ReportPageController::appendRow(QTableWidget *table, const ReportRow &r, bo
     auto *stItem = new QTableWidgetItem(displayStatus);
     if (colored) {
         if (r.status == "PASS" || r.status == "UPDATED" || r.status == "COMPLETED") stItem->setForeground(Qt::darkGreen);
+        else if (r.status == "PENDING") stItem->setForeground(QColor(255, 140, 0));
         else if (r.status == "PAUSED") stItem->setForeground(QColor(255, 140, 0));
         else stItem->setForeground(Qt::red);
     }
@@ -550,7 +592,8 @@ void ReportPageController::onExportExcel()
         if (savePath.isEmpty())
             return;
         if (!ExcelReportWriter::exportSequenceForwardingReport(
-                savePath, m_data.projectName, m_sequenceRun, m_sequenceResults)) {
+                savePath, m_data.projectName, m_sequenceRun, m_sequenceResults,
+                m_sequenceAttempts)) {
             QMessageBox::warning(m_window, QStringLiteral("导出顺序转发报告"),
                                  QStringLiteral("Excel 导出失败，请检查文件是否被占用或目录是否可写。"));
             return;

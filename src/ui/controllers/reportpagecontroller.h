@@ -52,4 +52,5 @@ private:
     SequenceForwardingRunRecord m_sequenceRun;
     QVector<SequenceForwardingRunRecord> m_sequenceRuns;
     QVector<SequenceForwardingResultRecord> m_sequenceResults;
+    QVector<SequenceForwardingAttemptRecord> m_sequenceAttempts;
 };

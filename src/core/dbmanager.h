@@ -214,14 +214,19 @@ public:
     int beginSequenceForwardingRun(int projectId, int pointType, int totalCount,
                                    const SequenceForwardingConfig &config,
                                    const QString &operatorName);
+    int beginSequenceForwardingRunWithSnapshot(
+        int projectId, int pointType, const QVector<SequenceForwardingItem> &items,
+        const SequenceForwardingConfig &config, const QString &operatorName);
     bool finishSequenceForwardingRun(int runId, const QString &state, int processedCount,
                                      int succeededCount, int failedCount);
     bool saveSequenceForwardingResult(const SequenceForwardingResultRecord &result);
     bool saveSequenceForwardingAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadSequenceForwardingAttempts(int runId);
     SequenceForwardingRunRecord loadLatestSequenceForwardingRun(int projectId);
+    QVector<SequenceForwardingRunRecord> loadSequenceForwardingRuns(int projectId, int limit = 100);
     QVector<SequenceForwardingRunRecord> loadLatestSequenceForwardingRuns(int projectId);
     QVector<SequenceForwardingResultRecord> loadSequenceForwardingResults(int runId);
+    bool recoverInterruptedSequenceForwardingRuns(int projectId);
 
     // ---- 站内后台验证运行记录 ----
     int beginBackendVerificationRun(int projectId);

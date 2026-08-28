@@ -117,6 +117,9 @@ public:
     bool simulateYC(const QString &ref, double value, quint8 quality = 0,
                     const QDateTime &timestamp = {});
 
+    /// 读取模拟模型中当前遥信状态；仅供本地顺序转发决定是否需要预置反值。
+    bool readYXValue(const QString &ref, bool &value) const;
+
     /// 正式转发前检查目标 IED association、Reference、P6 节点和目标类型。
     bool isPointReady(const QString &ref, int pointType) const;
 

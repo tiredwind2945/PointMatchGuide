@@ -5,8 +5,10 @@
 #include "powerdictmanager.h"
 #include "refmatcher.h"
 
-CoherenceCheckWorker::CoherenceCheckWorker(const QVector<CoherenceRow> &rows)
+CoherenceCheckWorker::CoherenceCheckWorker(const QVector<CoherenceRow> &rows,
+                                           CoherenceCheckScope scope)
     : m_rows(rows)
+    , m_scope(scope)
 {
 }
 
@@ -65,18 +67,22 @@ void CoherenceCheckWorker::process()
         if (!synthetic && scdRef.isEmpty())
             errors << "无SCD对应点";
 
-        // 3. RCD → 主站关联
-        if (row.masterPointNo.isEmpty() || masterName.isEmpty())
-            errors << "无主站关联";
-        if (row.ioa.isEmpty())
-            errors << "无对应IOA";
+        // 3. 仅在工程已导入主站点表时校验 RCD → 主站关联。
+        const bool checkMaster = m_scope == CoherenceCheckScope::RcdToScdToMaster;
+        if (checkMaster) {
+            if (row.masterPointNo.isEmpty() || masterName.isEmpty())
+                errors << "无主站关联";
+            if (row.ioa.isEmpty())
+                errors << "无对应IOA";
+        }
 
         // 4. 类型一致性严格按 RCD → SCD → 主站顺序检查。
         if (row.rcdType > 0 && row.scdType > 0 && row.rcdType != row.scdType) {
             errors << QString("类型不一致(RCD=%1,SCD=%2)")
                           .arg(pointTypeName(row.rcdType), pointTypeName(row.scdType));
         }
-        if (row.rcdType > 0 && row.masterType > 0 && row.rcdType != row.masterType) {
+        if (checkMaster && row.rcdType > 0 && row.masterType > 0
+            && row.rcdType != row.masterType) {
             errors << QString("类型不一致(RCD=%1,主站=%2)")
                           .arg(pointTypeName(row.rcdType), pointTypeName(row.masterType));
         }
@@ -101,7 +107,7 @@ void CoherenceCheckWorker::process()
         const int nullPos = rcdNameForMatch.indexOf("_NULL_");
         if (nullPos >= 0)
             rcdNameForMatch = rcdNameForMatch.mid(nullPos + 6);
-        if (!masterName.isEmpty() && !rcdName.isEmpty()) {
+        if (checkMaster && !masterName.isEmpty() && !rcdName.isEmpty()) {
             double score = PowerPointEnginePro::match(masterName, rcdNameForMatch);
             if (score < 0.2)
                 errors << QString("名称不匹配(%1%)").arg(score * 100, 0, 'f', 0);
@@ -120,6 +126,8 @@ void CoherenceCheckWorker::process()
             res.role = "synthetic";
             res.reason = "合成点";
         } else if (errors.isEmpty()) {
+            if (!checkMaster)
+                notes.prepend("仅RCD→SCD");
             res.statusText = notes.isEmpty()
                 ? "√ 匹配"
                 : "√ 匹配（" + notes.join("；") + "）";

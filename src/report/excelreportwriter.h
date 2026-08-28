@@ -19,9 +19,10 @@ public:
                                        const QVariantMap &stats);
     static bool exportAcceptanceReport(const QString &filePath, QTableWidget *table,
                                        const QVariantMap &stats);
-    /// 导出顺序转发最新一轮的参数快照、统计和逐点执行记录。
+    /// 导出指定顺序转发运行的参数快照、统计、逐点结果和写入尝试。
     static bool exportSequenceForwardingReport(
         const QString &filePath, const QString &projectName,
         const SequenceForwardingRunRecord &run,
-        const QVector<SequenceForwardingResultRecord> &results);
+        const QVector<SequenceForwardingResultRecord> &results,
+        const QVector<SequenceForwardingAttemptRecord> &attempts);
 };

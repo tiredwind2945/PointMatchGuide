@@ -27,8 +27,9 @@ QString executabilityCode(int pointType, const RcdPointRecord &rcd,
         return QString::fromLatin1(kCodeOrderInvalid);
     if (mapping.mappingStatus == QStringLiteral("CONFLICT"))
         return QString::fromLatin1(kCodeMappingConflict);
-    const bool mappingConflict =
-        mapping.id <= 0 && mapping.mappingStatus == QStringLiteral("MANUAL");
+    // 人工映射缺少任一端点属于不完整配置，应明确提示冲突而非误报未映射。
+    const bool mappingConflict = mapping.mappingStatus == QStringLiteral("MANUAL")
+        && (mapping.id <= 0 || mapping.scdPointId <= 0);
     const bool hasMapping = mapping.id > 0 && mapping.scdPointId > 0;
     if (mappingConflict)
         return QString::fromLatin1(kCodeMappingConflict);
@@ -70,25 +71,9 @@ bool isOrderValid(const QVector<SequenceForwardingItem> &items)
     return true;
 }
 
-bool ycTestValue(const SequenceForwardingConfig &config, int intervalIndex,
-                 bool useIndexOffset, double &value)
+bool ycTestValue(const SequenceForwardingConfig &config, int pointNo, double &value)
 {
-    double result = config.ycInitialValue;
-    switch (config.ycStrategy) {
-    case SequenceForwardingYcStrategy::FixedValue:
-        // 固定值策略：全部使用初值，忽略队列索引。
-        result = config.ycInitialValue;
-        break;
-    case SequenceForwardingYcStrategy::MultiplyByIndex:
-        // 初值 × (1 + 索引 × 步进比例)。
-        result = config.ycInitialValue * (1.0 + intervalIndex * config.ycStepRatio);
-        break;
-    case SequenceForwardingYcStrategy::OffsetByIndex:
-    default:
-        // 初值 + 队列索引偏移（默认行为）。
-        result = config.ycInitialValue + (useIndexOffset ? intervalIndex : 0);
-        break;
-    }
+    const double result = pointNo + config.ycValueOffset;
 
     // 拒绝 NaN / Inf，避免把无效值写入模型（需求 14 节）。
     if (qIsNaN(result) || qIsInf(result)) {

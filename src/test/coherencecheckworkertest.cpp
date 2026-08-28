@@ -76,7 +76,7 @@ int main(int argc, char *argv[])
     rows.append(manual);
 
     QVector<CoherenceRowResult> results;
-    CoherenceCheckWorker worker(rows);
+    CoherenceCheckWorker worker(rows, CoherenceCheckScope::RcdToScdToMaster);
     QObject::connect(&worker, &CoherenceCheckWorker::finished,
                      [&results](const QVector<CoherenceRowResult> &value) {
         results = value;
@@ -97,6 +97,29 @@ int main(int argc, char *argv[])
               && results.value(4).reason.contains(QStringLiteral("类型不一致")),
           "RCD与主站类型不一致失败");
     CHECK(results.value(5).role == QStringLiteral("manual"), "人工确认优先");
+
+    QVector<CoherenceRow> twoSourceRows;
+    CoherenceRow twoSource = completeRow(0);
+    twoSource.masterPointNo.clear();
+    twoSource.masterName.clear();
+    twoSource.ioa.clear();
+    twoSource.masterType = PointType::YC; // 双源模式必须忽略残留的主站侧字段。
+    twoSourceRows.append(twoSource);
+
+    QVector<CoherenceRowResult> twoSourceResults;
+    CoherenceCheckWorker twoSourceWorker(twoSourceRows, CoherenceCheckScope::RcdToScd);
+    QObject::connect(&twoSourceWorker, &CoherenceCheckWorker::finished,
+                     [&twoSourceResults](const QVector<CoherenceRowResult> &value) {
+        twoSourceResults = value;
+    });
+    twoSourceWorker.process();
+
+    CHECK(twoSourceResults.value(0).role == QStringLiteral("pass"),
+          "未导入主站点表时完整RCD到SCD链通过");
+    CHECK(twoSourceResults.value(0).statusText.contains(QStringLiteral("仅RCD→SCD")),
+          "双源校验结果明确显示当前校验范围");
+    CHECK(!twoSourceResults.value(0).reason.contains(QStringLiteral("主站")),
+          "双源校验不产生主站缺失或类型错误");
 
     std::printf("\n%s (%d 项失败)\n",
                 failures == 0 ? "ALL PASS" : "HAS FAILURES", failures);

@@ -19,14 +19,23 @@ public:
 
     int beginRun(int projectId, int pointType, int totalCount,
                  const SequenceForwardingConfig &config, const QString &operatorName);
+    /// 原子创建运行摘要和全量待执行点快照，避免停止后丢失未执行点的审计记录。
+    int beginRunWithSnapshot(int projectId, int pointType,
+                             const QVector<SequenceForwardingItem> &items,
+                             const SequenceForwardingConfig &config,
+                             const QString &operatorName);
     bool finishRun(int runId, const QString &state, int processedCount,
                    int succeededCount, int failedCount);
     bool saveResult(const SequenceForwardingResultRecord &result);
     bool saveAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadAttempts(int runId) const;
     SequenceForwardingRunRecord loadLatestRun(int projectId) const;
+    /// 按时间倒序读取可供报告页选择的历史运行。
+    QVector<SequenceForwardingRunRecord> loadRuns(int projectId, int limit = 100) const;
     QVector<SequenceForwardingRunRecord> loadLatestRuns(int projectId) const;
     QVector<SequenceForwardingResultRecord> loadResults(int runId) const;
+    /// 工程重新打开时收口上次异常退出遗留的 RUNNING 运行。
+    bool recoverInterruptedRuns(int projectId);
 
 private:
     QSqlDatabase m_db;

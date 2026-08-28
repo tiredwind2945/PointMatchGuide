@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QHash>
 #include <QTimer>
 
 #include <cstdio>
@@ -15,7 +16,10 @@ public:
     bool serverRunning = true;
     int clients = 1;
     bool pointReady = true;
+    bool yxReadable = true;
     bool updateSucceeds = true;
+    bool failYxOn = false;
+    QHash<QString, bool> yxValues;
     QStringList yxWrites;
     QStringList ycWrites;
 
@@ -24,11 +28,17 @@ public:
     bool is61850ServerRunning() const override { return serverRunning; }
     int clientCount() const override { return clients; }
     bool is61850PointReady(const QString &, int) const override { return pointReady; }
+    bool readYXValue(const QString &reference, bool &value) const override
+    {
+        value = yxValues.value(reference, false);
+        return pointReady && yxReadable;
+    }
     bool simulateYX(const QString &reference, bool value, quint8,
                     const QDateTime &) override
     {
         yxWrites.append(reference + (value ? QStringLiteral("=1") : QStringLiteral("=0")));
-        return updateSucceeds;
+        yxValues.insert(reference, value);
+        return updateSucceeds && (!failYxOn || !value);
     }
     bool simulateYC(const QString &reference, double value, quint8,
                     const QDateTime &) override
@@ -92,8 +102,9 @@ int main(int argc, char *argv[])
                       "遥信任务应启动");
         ok &= require(waitForFinish(engine), "遥信任务应完成");
         ok &= require(transport.yxWrites == QStringList{
-                          QStringLiteral("YX1=1"), QStringLiteral("YX2=0")},
-                      "遥信必须按 RCD 顺序执行并交替写值");
+                          QStringLiteral("YX1=0"), QStringLiteral("YX1=1"),
+                          QStringLiteral("YX2=0"), QStringLiteral("YX2=1")},
+                      "每个遥信点应按 RCD 顺序完整发送分、合两个状态");
     }
 
     {
@@ -104,23 +115,31 @@ int main(int argc, char *argv[])
                       "遥测任务应启动");
         ok &= require(waitForFinish(engine), "遥测任务应完成");
         ok &= require(transport.ycWrites == QStringList{
-                          QStringLiteral("YC1=10.00"), QStringLiteral("YC2=11.00")},
-                      "遥测必须使用顺序递增测试值");
+                          QStringLiteral("YC1=11.00"), QStringLiteral("YC2=12.00")},
+                      "遥测发送值必须为点号加偏移量");
     }
 
     {
         FakeTransport transport;
+        transport.yxValues.insert(QStringLiteral("YX1"), true);
         SequenceForwardingEngine engine(&transport);
-        SequenceForwardingConfig config;
-        config.sendIntervalMs = 0;
-        config.yxFirstValue = false;
-        ok &= require(engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1")),
-                                    item(2, 2, PointType::YX, QStringLiteral("YX2"))}, config),
-                      "自定义遥信首发值的任务应启动");
-        ok &= require(waitForFinish(engine), "自定义遥信首发值任务应完成");
-        ok &= require(transport.yxWrites == QStringList{
-                          QStringLiteral("YX1=0"), QStringLiteral("YX2=1")},
-                      "遥信首发值参数必须影响实际发送序列");
+        bool pausedBetweenPhases = false;
+        QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
+                         [&engine, &pausedBetweenPhases](
+                             const SequenceForwardingAttemptRecord &attempt) {
+                             if (attempt.action == QLatin1String("YX_OFF")) {
+                                 engine.pause();
+                                 pausedBetweenPhases = engine.isPaused();
+                                 QTimer::singleShot(0, &engine,
+                                                    &SequenceForwardingEngine::resume);
+                             }
+                         });
+        ok &= require(engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1"))}, 0),
+                      "分合两个阶段之间的暂停场景应启动");
+        ok &= require(waitForFinish(engine), "分合两个阶段之间暂停后应可继续");
+        ok &= require(pausedBetweenPhases && transport.yxWrites == QStringList{
+                          QStringLiteral("YX1=0"), QStringLiteral("YX1=1")},
+                      "暂停和继续必须能在遥信分、合两个阶段之间生效");
     }
 
     {
@@ -140,7 +159,7 @@ int main(int argc, char *argv[])
                                     item(2, 2, PointType::YX, QStringLiteral("YX2"))}, 10),
                       "暂停场景的遥信任务应启动");
         ok &= require(waitForFinish(engine), "暂停后继续的任务应完成");
-        ok &= require(pausedAfterFirst && transport.yxWrites.size() == 2,
+        ok &= require(pausedAfterFirst && transport.yxWrites.size() == 4,
                       "暂停后继续不得丢失剩余顺序任务");
     }
 
@@ -178,23 +197,22 @@ int main(int argc, char *argv[])
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
         config.retryCount = 2;
-        transport.updateSucceeds = false;
+        transport.failYxOn = true;
         int writeAttempts = 0;
         QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
                          [&writeAttempts](const SequenceForwardingAttemptRecord &attempt) {
-                             if (attempt.action == QLatin1String("YX_WRITE")
-                                 || attempt.action == QLatin1String("RETRY"))
+                             if (attempt.action == QLatin1String("YX_ON"))
                                  ++writeAttempts;
                          });
         ok &= require(engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1"))}, config),
                       "带重试配置的任务应启动");
         ok &= require(waitForFinish(engine), "重试任务应结束");
-        // 1 次初始写 + 2 次重试 = 3 次尝试
+        // 目标值写入失败时，按重试参数完成 3 次尝试。
         ok &= require(writeAttempts == 3, "失败重试必须产生独立的多次尝试记录");
         ok &= require(transport.yxWrites == QStringList{
-                          QStringLiteral("YX1=1"), QStringLiteral("YX1=1"),
-                          QStringLiteral("YX1=1")},
-                      "遥信重试必须重发同一个测试值");
+                          QStringLiteral("YX1=0"), QStringLiteral("YX1=1"),
+                          QStringLiteral("YX1=1"), QStringLiteral("YX1=1")},
+                      "遥信合状态重试必须重发合状态，且不重复分状态");
     }
 
     {
@@ -202,15 +220,14 @@ int main(int argc, char *argv[])
         SequenceForwardingEngine engine(&transport);
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
-        config.ycStrategy = SequenceForwardingYcStrategy::FixedValue;
-        config.ycInitialValue = 7.5;
+        config.ycValueOffset = 7.5;
         ok &= require(engine.start({item(1, 1, PointType::YC, QStringLiteral("YC1")),
                                     item(2, 2, PointType::YC, QStringLiteral("YC2"))}, config),
-                      "固定值遥测策略任务应启动");
-        ok &= require(waitForFinish(engine), "固定值遥测任务应完成");
+                      "遥测偏移量任务应启动");
+        ok &= require(waitForFinish(engine), "遥测偏移量任务应完成");
         ok &= require(transport.ycWrites == QStringList{
-                          QStringLiteral("YC1=7.50"), QStringLiteral("YC2=7.50")},
-                      "固定值策略应忽略队列索引");
+                          QStringLiteral("YC1=8.50"), QStringLiteral("YC2=9.50")},
+                      "遥测偏移量应按每个点号独立计算");
     }
 
     return ok ? 0 : 1;

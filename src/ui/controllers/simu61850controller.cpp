@@ -743,6 +743,17 @@ bool Simu61850Controller::simulateYC(const QString &ref, double value, quint8 qu
     return modelUpdated && m_forwardUpdateSucceeded;
 }
 
+bool Simu61850Controller::readYXValue(const QString &ref, bool &value) const
+{
+    if (!m_model)
+        return false;
+    const int row = m_model->findRowByRef(ref);
+    if (row < 0 || m_model->pointAt(row).pointType != PointType::YX)
+        return false;
+    value = m_model->pointAt(row).currentValue.toBool();
+    return true;
+}
+
 void Simu61850Controller::populateIedTree()
 {
     if (!m_iedModel || !m_model) return;

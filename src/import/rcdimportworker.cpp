@@ -11,6 +11,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QDebug>
+#include <QStringList>
 
 RcdImportWorker::RcdImportWorker(const QString &projectDir, int projectId,
                                  const QString &filePath)
@@ -45,9 +46,25 @@ void RcdImportWorker::process()
     // 1. 解析（工作线程中执行，不阻塞主线程事件循环）
     emit progressText(QStringLiteral("正在解析 RCD 文件..."));
     RcdParser rcdParser;
-    if (!rcdParser.parse(m_filePath)) {
-        emit finished(false,
-            QStringLiteral("RCD 文件解析失败，数据未入库。\n可到「静态校验」页查看详细错误。"), 0);
+    const auto parseStatus = rcdParser.parse(m_filePath);
+    if (!parseStatus) {
+        // 将公共解析器提供的上下文反馈给用户，便于直接定位格式错误。
+        const auto &parseError = parseStatus.error();
+        QString message = QStringLiteral("RCD 文件解析失败，数据未入库：%1")
+                              .arg(parseError.message);
+        const int line = parseError.context.value(QStringLiteral("line")).toInt();
+        const QString field = parseError.context.value(QStringLiteral("field")).toString();
+        const QString value = parseError.context.value(QStringLiteral("value")).toString();
+        QStringList details;
+        if (line > 0)
+            details << QStringLiteral("第 %1 行").arg(line);
+        if (!field.isEmpty())
+            details << QStringLiteral("字段 %1").arg(field);
+        if (!value.isEmpty())
+            details << QStringLiteral("值 %1").arg(value);
+        if (!details.isEmpty())
+            message += QStringLiteral("（%1）").arg(details.join(QStringLiteral("，")));
+        emit finished(false, message, 0);
         return;
     }
 

@@ -3364,7 +3364,7 @@
        <item>
         <widget class="QTabWidget" name="tab_point_check_workspace">
          <property name="currentIndex">
-          <number>0</number>
+          <number>3</number>
          </property>
          <widget class="QWidget" name="tab_debug_104">
           <attribute name="title">
@@ -5226,85 +5226,10 @@
             </layout>
            </item>
            <item>
-            <layout class="QHBoxLayout" name="hl_sequence_forwarding_parameters">
-             <item>
-              <widget class="QLabel" name="lbl_sequence_forwarding_interval">
-               <property name="text">
-                <string>相邻点间隔(ms)：</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QSpinBox" name="spb_sequence_forwarding_interval">
-               <property name="maximum">
-                <number>600000</number>
-               </property>
-               <property name="value">
-                <number>200</number>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_sequence_forwarding_yx_first">
-               <property name="text">
-                <string>遥信首发值：</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QComboBox" name="cmb_sequence_forwarding_yx_first">
-               <item>
-                <property name="text">
-                 <string>合</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>分</string>
-                </property>
-               </item>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLabel" name="lbl_sequence_forwarding_yc_initial">
-               <property name="text">
-                <string>遥测起始值：</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QDoubleSpinBox" name="dsb_sequence_forwarding_yc_initial">
-               <property name="decimals">
-                <number>3</number>
-               </property>
-               <property name="minimum">
-                <double>-1000000000.000000000000000</double>
-               </property>
-               <property name="maximum">
-                <double>1000000000.000000000000000</double>
-               </property>
-               <property name="value">
-                <double>50.000000000000000</double>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <spacer name="sp_sequence_forwarding_parameters">
-               <property name="orientation">
-                <enum>Qt::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>40</width>
-                 <height>20</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
-            </layout>
-           </item>
-           <item>
             <widget class="QTabWidget" name="tab_sequence_forwarding_type">
+             <property name="currentIndex">
+              <number>0</number>
+             </property>
              <widget class="QWidget" name="tab_sequence_forwarding_yx">
               <attribute name="title">
                <string>遥信转发</string>
@@ -5316,6 +5241,66 @@
                   <widget class="QLabel" name="lbl_sequence_forwarding_yx_status">
                    <property name="text">
                     <string>就绪：等待加载遥信顺序任务。</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="horizontalSpacer_32">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeType">
+                    <enum>QSizePolicy::Minimum</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>36</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_interval">
+                   <property name="text">
+                    <string>间隔(ms)：</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QSpinBox" name="spb_sequence_forwarding_interval">
+                   <property name="maximum">
+                    <number>600000</number>
+                   </property>
+                   <property name="value">
+                    <number>200</number>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_retry">
+                   <property name="toolTip">
+                    <string>每个写入阶段失败后的额外尝试次数；遥信预置和目标写入分别计算。</string>
+                   </property>
+                   <property name="text">
+                    <string>阶段重试：</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QSpinBox" name="spb_sequence_forwarding_retry">
+                   <property name="maximum">
+                    <number>10</number>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yx_rule">
+                   <property name="toolTip">
+                    <string>每个遥信点固定先发送分状态，再发送合状态。</string>
+                   </property>
+                   <property name="text">
+                    <string>执行规则：每点分→合</string>
                    </property>
                   </widget>
                  </item>
@@ -5371,6 +5356,45 @@
                   <widget class="QLabel" name="lbl_sequence_forwarding_yc_status">
                    <property name="text">
                     <string>就绪：等待加载遥测顺序任务。</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="horizontalSpacer_34">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeType">
+                    <enum>QSizePolicy::Minimum</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>36</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yc_offset">
+                   <property name="toolTip">
+                    <string>每个遥测点发送值 = RCD 点号 + 偏移量。</string>
+                   </property>
+                   <property name="text">
+                    <string>发送偏移量：</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QDoubleSpinBox" name="dsb_sequence_forwarding_yc_offset">
+                   <property name="decimals">
+                    <number>3</number>
+                   </property>
+                   <property name="minimum">
+                    <double>-1000000000.000000000000000</double>
+                   </property>
+                   <property name="maximum">
+                    <double>1000000000.000000000000000</double>
                    </property>
                   </widget>
                  </item>
@@ -5978,6 +6002,16 @@
           <widget class="QComboBox" name="cmb_rpt_type"/>
          </item>
          <item>
+          <widget class="QLabel" name="lbl_rpt_sequence_run">
+           <property name="text">
+            <string>运行:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QComboBox" name="cmb_rpt_sequence_run"/>
+         </item>
+         <item>
           <spacer name="hl_rpt_toolbar_spacer">
            <property name="orientation">
             <enum>Qt::Horizontal</enum>
@@ -6059,10 +6093,10 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_104"/>
-  <buttongroup name="rdogroup_61850"/>
-  <buttongroup name="bgrp_simu104_control"/>
-  <buttongroup name="bgrp_backend_channel"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="rdogroup_104"/>
+  <buttongroup name="bgrp_backend_channel"/>
+  <buttongroup name="bgrp_simu104_control"/>
  </buttongroups>
 </ui>

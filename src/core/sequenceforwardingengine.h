@@ -40,13 +40,16 @@ public:
     bool isRunning() const { return m_running; }
     bool isPaused() const { return m_paused; }
     bool isLinkReady() const;
+    /// 仅校验启动前置条件，不修改当前任务状态，供 Controller 先持久化队列快照。
+    bool canStart(const QVector<SequenceForwardingItem> &items,
+                  const SequenceForwardingConfig &config) const;
 
 public slots:
     /// 启动同一类型任务。混入遥信/遥测或包含非法类型的快照会被拒绝。
     bool start(QVector<SequenceForwardingItem> items, const SequenceForwardingConfig &config);
     /// 保留便捷重载，供既有调用和最小化测试场景使用。
     bool start(QVector<SequenceForwardingItem> items, int intervalMs = 200,
-               double ycInitialValue = 50.0);
+               double ycValueOffset = 0.0);
     void pause();
     void resume();
     void stop();
@@ -63,11 +66,13 @@ signals:
 
 private slots:
     void startNext();
+    void executeCurrentAttempt();
     void onChannelStateChanged();
 
 private:
     bool isValidSingleTypeTask(const QVector<SequenceForwardingItem> &items) const;
     void processCurrent();
+    void scheduleCurrentAttempt();
     void finishCurrent(const QString &status, const QString &sentValue,
                        const QString &reason);
     void emitAttempt(int attemptNo, const QString &action, const QString &value,
@@ -78,11 +83,17 @@ private:
     QVector<SequenceForwardingItem> m_items;
     int m_index = 0;
     SequenceForwardingConfig m_config;
-    bool m_nextYxValue = true;
     bool m_running = false;
     bool m_paused = false;
     bool m_stopping = false;   ///< 停止流程中，拒绝新更新并安全结束在途操作
     int m_succeeded = 0;
     int m_failed = 0;
     QTimer m_intervalTimer;
+    QTimer m_attemptTimer;
+    enum class WritePhase { None, YxOff, YxOn, YcTarget };
+    WritePhase m_writePhase = WritePhase::None;
+    int m_phaseAttemptCount = 0;
+    int m_attemptNo = 0;
+    double m_ycTargetValue = 0.0;
+    QString m_currentSentValue;
 };

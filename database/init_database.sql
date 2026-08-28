@@ -449,8 +449,8 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_config
 (
     project_id       INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
     send_interval_ms INTEGER NOT NULL DEFAULT 200 CHECK(send_interval_ms >= 0),
-    yx_first_value   INTEGER NOT NULL DEFAULT 1 CHECK(yx_first_value IN (0, 1)),
-    yc_initial_value REAL NOT NULL DEFAULT 50.0,
+    yc_value_offset  REAL NOT NULL DEFAULT 0,
+    retry_count      INTEGER NOT NULL DEFAULT 0 CHECK(retry_count >= 0),
     updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -465,10 +465,7 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_run
     succeeded_count  INTEGER NOT NULL DEFAULT 0,
     failed_count     INTEGER NOT NULL DEFAULT 0,
     send_interval_ms INTEGER NOT NULL,
-    yx_first_value   INTEGER NOT NULL,
-    yc_initial_value REAL NOT NULL,
-    yc_strategy      INTEGER NOT NULL DEFAULT 0,
-    yc_step_ratio    REAL NOT NULL DEFAULT 0,
+    yc_value_offset  REAL NOT NULL,
     retry_count      INTEGER NOT NULL DEFAULT 0,
     operator_name    TEXT,
     started_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -497,7 +494,7 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_result
     status          VARCHAR(32) NOT NULL,
     sent_value      TEXT,
     reason          TEXT,
-    finished_at     DATETIME NOT NULL,
+    finished_at     DATETIME,
     UNIQUE(run_id, queue_index)
 );
 
