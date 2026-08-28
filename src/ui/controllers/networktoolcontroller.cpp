@@ -89,6 +89,8 @@ NetworkToolController::NetworkToolController(QObject *parent)
     });
 }
 
+NetworkToolController::~NetworkToolController() = default;
+
 void NetworkToolController::refreshNetworkInformation()
 {
     m_interfaces.clear();

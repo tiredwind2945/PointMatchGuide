@@ -17,6 +17,8 @@ class NetworkToolController : public QObject
     Q_OBJECT
 public:
     explicit NetworkToolController(QObject *parent = nullptr);
+    /// 放在 cpp 中生成，确保 unique_ptr 所持 Qt 前置声明类型在销毁时已完整定义。
+    ~NetworkToolController() override;
 
     /// 刷新本机网卡、路由、默认出口等基础信息。
     void refreshNetworkInformation();
