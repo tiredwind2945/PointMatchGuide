@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSet>
 #include <QVariant>
 
 void SequenceForwardingStore::createTables()
@@ -197,6 +198,53 @@ SequenceForwardingRunRecord SequenceForwardingStore::loadLatestRun(int projectId
     run.startedAt = query.value(15).toDateTime();
     run.finishedAt = query.value(16).toDateTime();
     return run;
+}
+
+QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadLatestRuns(int projectId) const
+{
+    QVector<SequenceForwardingRunRecord> runs;
+    if (projectId <= 0)
+        return runs;
+
+    QSqlQuery query(m_db);
+    query.prepare(
+        "SELECT id,project_id,point_type,state,total_count,processed_count,succeeded_count,failed_count,"
+        "send_interval_ms,yx_first_value,yc_initial_value,yc_strategy,yc_step_ratio,retry_count,"
+        "operator_name,started_at,finished_at FROM sequence_forwarding_run "
+        "WHERE project_id=? AND point_type IN (?,?) ORDER BY id DESC");
+    query.addBindValue(projectId);
+    query.addBindValue(PointType::YX);
+    query.addBindValue(PointType::YC);
+    if (!query.exec())
+        return runs;
+
+    QSet<int> loadedTypes;
+    while (query.next() && loadedTypes.size() < 2) {
+        const int pointType = query.value(2).toInt();
+        if (loadedTypes.contains(pointType))
+            continue;
+        loadedTypes.insert(pointType);
+        SequenceForwardingRunRecord run;
+        run.id = query.value(0).toInt();
+        run.projectId = query.value(1).toInt();
+        run.pointType = pointType;
+        run.state = query.value(3).toString();
+        run.totalCount = query.value(4).toInt();
+        run.processedCount = query.value(5).toInt();
+        run.succeededCount = query.value(6).toInt();
+        run.failedCount = query.value(7).toInt();
+        run.config.sendIntervalMs = query.value(8).toInt();
+        run.config.yxFirstValue = query.value(9).toBool();
+        run.config.ycInitialValue = query.value(10).toDouble();
+        run.config.ycStrategy = static_cast<SequenceForwardingYcStrategy>(query.value(11).toInt());
+        run.config.ycStepRatio = query.value(12).toDouble();
+        run.config.retryCount = query.value(13).toInt();
+        run.operatorName = query.value(14).toString();
+        run.startedAt = query.value(15).toDateTime();
+        run.finishedAt = query.value(16).toDateTime();
+        runs.append(run);
+    }
+    return runs;
 }
 
 QVector<SequenceForwardingResultRecord> SequenceForwardingStore::loadResults(int runId) const

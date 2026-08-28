@@ -72,6 +72,7 @@ void ReportPageController::reset()
 {
     m_data = ReportData();
     m_sequenceRun = SequenceForwardingRunRecord();
+    m_sequenceRuns.clear();
     m_sequenceResults.clear();
     ui->lbl_rpt_total->setText("0");
     ui->lbl_rpt_pass->setText("0");
@@ -205,8 +206,10 @@ void ReportPageController::configureForMode()
 void ReportPageController::buildSequenceForwardingReport()
 {
     m_data = ReportData();
+    m_sequenceRun = SequenceForwardingRunRecord();
+    m_sequenceRuns = DBManager::instance().loadLatestSequenceForwardingRuns(
+        m_window->projectId());
     m_sequenceResults.clear();
-    m_sequenceRun = DBManager::instance().loadLatestSequenceForwardingRun(m_window->projectId());
     m_data.mode = QString::fromLatin1(ProjectMode::kSequenceForwarding);
     m_data.title = QStringLiteral("顺序转发执行记录");
     m_data.generatedTime = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
@@ -216,21 +219,59 @@ void ReportPageController::buildSequenceForwardingReport()
     m_data.projectName = info.value(QStringLiteral("Info/name")).toString();
     m_data.station = info.value(QStringLiteral("Info/stationName")).toString();
     m_data.createTime = info.value(QStringLiteral("Info/createTime")).toString();
-    if (!m_sequenceRun.isValid())
+    if (m_sequenceRuns.isEmpty())
         return;
 
-    m_sequenceResults = DBManager::instance().loadSequenceForwardingResults(m_sequenceRun.id);
-    if (m_sequenceRun.state == QLatin1String("RUNNING")) {
-        // 运行尚未结束时，摘要统计由已持久化的逐点记录实时汇总。
-        m_sequenceRun.processedCount = m_sequenceResults.size();
-        m_sequenceRun.succeededCount = 0;
-        m_sequenceRun.failedCount = 0;
-        for (const auto &result : m_sequenceResults) {
-            if (result.status == QLatin1String("COMPLETED"))
-                ++m_sequenceRun.succeededCount;
-            else
-                ++m_sequenceRun.failedCount;
+    m_sequenceRun = m_sequenceRuns.first();
+    m_sequenceRun.pointType = PointType::Unknown;
+    m_sequenceRun.state = QStringLiteral("COMPLETED");
+    m_sequenceRun.totalCount = 0;
+    m_sequenceRun.processedCount = 0;
+    m_sequenceRun.succeededCount = 0;
+    m_sequenceRun.failedCount = 0;
+    m_sequenceRun.startedAt = QDateTime();
+    m_sequenceRun.finishedAt = QDateTime();
+    for (auto run : m_sequenceRuns) {
+        QVector<SequenceForwardingResultRecord> results =
+            DBManager::instance().loadSequenceForwardingResults(run.id);
+        if (run.state == QLatin1String("RUNNING")) {
+            run.processedCount = results.size();
+            run.succeededCount = 0;
+            run.failedCount = 0;
+            for (const auto &result : results) {
+                if (result.status == QLatin1String("COMPLETED"))
+                    ++run.succeededCount;
+                else
+                    ++run.failedCount;
+            }
         }
+        if (run.state == QLatin1String("RUNNING"))
+            m_sequenceRun.state = QStringLiteral("RUNNING");
+        else if (run.state != QLatin1String("COMPLETED")
+                 && m_sequenceRun.state != QLatin1String("RUNNING"))
+            m_sequenceRun.state = run.state;
+        m_sequenceRun.totalCount += run.totalCount;
+        m_sequenceRun.processedCount += run.processedCount;
+        m_sequenceRun.succeededCount += run.succeededCount;
+        m_sequenceRun.failedCount += run.failedCount;
+        if (!m_sequenceRun.startedAt.isValid() || (run.startedAt.isValid()
+                                                    && run.startedAt < m_sequenceRun.startedAt))
+            m_sequenceRun.startedAt = run.startedAt;
+        if (run.finishedAt.isValid() && (!m_sequenceRun.finishedAt.isValid()
+                                         || run.finishedAt > m_sequenceRun.finishedAt))
+            m_sequenceRun.finishedAt = run.finishedAt;
+
+        ReportTypeStat typeStat;
+        typeStat.type = pointTypeName(run.pointType);
+        typeStat.total = run.totalCount;
+        typeStat.executed = run.processedCount;
+        typeStat.pass = run.succeededCount;
+        typeStat.fail = run.failedCount;
+        typeStat.unexecuted = qMax(0, run.totalCount - run.processedCount);
+        typeStat.rate = run.processedCount > 0
+            ? 100.0 * run.succeededCount / run.processedCount : 0.0;
+        m_data.typeStats.append(typeStat);
+        m_sequenceResults += results;
     }
 
     m_data.total = m_sequenceRun.totalCount;
@@ -245,16 +286,6 @@ void ReportPageController::buildSequenceForwardingReport()
     if (m_sequenceRun.startedAt.isValid() && m_sequenceRun.finishedAt.isValid())
         m_data.elapsed = QString::number(m_sequenceRun.startedAt.secsTo(m_sequenceRun.finishedAt))
             + QStringLiteral("s");
-
-    ReportTypeStat typeStat;
-    typeStat.type = pointTypeName(m_sequenceRun.pointType);
-    typeStat.total = m_data.total;
-    typeStat.executed = m_data.executed;
-    typeStat.pass = m_data.pass;
-    typeStat.fail = m_data.fail;
-    typeStat.unexecuted = m_data.unexecuted;
-    typeStat.rate = m_data.rate;
-    m_data.typeStats.append(typeStat);
 
     for (const auto &result : m_sequenceResults) {
         ReportRow row;
@@ -291,15 +322,11 @@ void ReportPageController::fillStatCards()
     if (!m_data.elapsed.isEmpty()) info << "对点耗时：" + m_data.elapsed;
     if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)
         && m_sequenceRun.isValid()) {
-        info << QStringLiteral("转发类型：") + pointTypeName(m_sequenceRun.pointType);
+        info << QStringLiteral("转发类型：遥信、遥测各自最近一轮");
         info << QStringLiteral("开始：") + m_data.runStartTime;
         if (!m_data.runFinishTime.isEmpty()) info << QStringLiteral("结束：") + m_data.runFinishTime;
         info << QStringLiteral("运行状态：") + m_data.runState;
-        info << QStringLiteral("间隔：%1 ms").arg(m_sequenceRun.config.sendIntervalMs);
-        info << QStringLiteral("遥信首发：%1")
-                    .arg(m_sequenceRun.config.yxFirstValue ? QStringLiteral("合") : QStringLiteral("分"));
-        info << QStringLiteral("遥测起始：%1")
-                    .arg(QString::number(m_sequenceRun.config.ycInitialValue, 'f', 3));
+        info << QStringLiteral("已合并 %1 类最近运行记录").arg(m_sequenceRuns.size());
     } else if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         if (!m_data.runStartTime.isEmpty()) info << "开始：" + m_data.runStartTime;
         if (!m_data.runFinishTime.isEmpty()) info << "结束：" + m_data.runFinishTime;
@@ -376,7 +403,7 @@ void ReportPageController::rebuildDetailTable()
                 .arg(m_data.backendNotFound));
     } else if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
         ui->lbl_rpt_summary->setText(m_sequenceRun.isValid()
-            ? QStringLiteral("最近一轮：任务 %1，已处理 %2，成功 %3，失败 %4，未执行 %5。"
+            ? QStringLiteral("两类最近运行记录合计：任务 %1，已处理 %2，成功 %3，失败 %4，未执行 %5。"
                              "“完成”仅表示本地 IEC 61850 模型更新，不代表外部验收。")
                   .arg(m_data.total).arg(m_data.executed).arg(m_data.pass).arg(m_data.fail)
                   .arg(m_data.unexecuted)

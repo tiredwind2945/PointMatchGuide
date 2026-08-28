@@ -50,5 +50,6 @@ private:
     MainWindow *m_window;
     ReportData m_data;   // 最近一次构建的报告数据（供导出使用）
     SequenceForwardingRunRecord m_sequenceRun;
+    QVector<SequenceForwardingRunRecord> m_sequenceRuns;
     QVector<SequenceForwardingResultRecord> m_sequenceResults;
 };

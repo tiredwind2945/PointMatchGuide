@@ -405,7 +405,8 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
         xlsx.addSheet(sheetName);
         xlsx.selectSheet(sheetName);
         xlsx.write(1, 1, QStringLiteral("顺序转发执行记录"));
-        const QString typeName = pointTypeName(run.pointType);
+        const QString typeName = run.pointType == PointType::Unknown
+            ? QStringLiteral("遥信+遥测") : pointTypeName(run.pointType);
         const QVector<QPair<QString, QString>> details{
             {QStringLiteral("工程名称"), projectName},
             {QStringLiteral("转发类型"), typeName},

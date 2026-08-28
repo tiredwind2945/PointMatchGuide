@@ -276,6 +276,11 @@ SequenceForwardingRunRecord DBManager::loadLatestSequenceForwardingRun(int proje
     return m_sequenceForwardingStore.loadLatestRun(projectId);
 }
 
+QVector<SequenceForwardingRunRecord> DBManager::loadLatestSequenceForwardingRuns(int projectId)
+{
+    return m_sequenceForwardingStore.loadLatestRuns(projectId);
+}
+
 QVector<SequenceForwardingResultRecord> DBManager::loadSequenceForwardingResults(int runId)
 {
     return m_sequenceForwardingStore.loadResults(runId);

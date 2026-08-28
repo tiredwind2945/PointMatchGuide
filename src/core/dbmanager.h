@@ -220,6 +220,7 @@ public:
     bool saveSequenceForwardingAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadSequenceForwardingAttempts(int runId);
     SequenceForwardingRunRecord loadLatestSequenceForwardingRun(int projectId);
+    QVector<SequenceForwardingRunRecord> loadLatestSequenceForwardingRuns(int projectId);
     QVector<SequenceForwardingResultRecord> loadSequenceForwardingResults(int runId);
 
     // ---- 站内后台验证运行记录 ----

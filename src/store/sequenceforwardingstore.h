@@ -25,6 +25,7 @@ public:
     bool saveAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadAttempts(int runId) const;
     SequenceForwardingRunRecord loadLatestRun(int projectId) const;
+    QVector<SequenceForwardingRunRecord> loadLatestRuns(int projectId) const;
     QVector<SequenceForwardingResultRecord> loadResults(int runId) const;
 
 private:
