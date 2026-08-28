@@ -137,8 +137,10 @@ private slots:
     void onFilterChanged();
     void onIedClicked(const QModelIndex &index);
     void onServerStateChanged(Ported61850Server::ServerState state);
-    void onClientConnected(const QString &ip, const QString &iedName);
-    void onClientDisconnected(const QString &ip, const QString &iedName);
+    void onAssociationConnected(
+        const PowerComm::Iec61850::AssociationInfo &association);
+    void onAssociationDisconnected(
+        const PowerComm::Iec61850::AssociationInfo &association);
     void onReportSent(const QString &ied, const QString &ref);
     void onPointChanged(const QString &ied, const QString &ref,
                         const QVariant &value, quint8 quality,
@@ -217,7 +219,7 @@ private:
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;
-    QMap<QString, QMap<QString, int>> m_clientAssociations; // IP → IED → association 数
+    QMap<quint64, PowerComm::Iec61850::AssociationInfo> m_clientAssociations;
     bool m_forwardUpdateInProgress = false;
     bool m_forwardUpdateSucceeded = false;
     QTimer *m_autoTimer = nullptr;

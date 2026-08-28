@@ -92,6 +92,19 @@ int main(int argc, char *argv[])
                == QStringLiteral("pad"),
                "text must be trimmed before display")) return 1;
 
+    // ---- missingIpv4Addresses：启动前必须回读全部所选 IED 副 IP ----
+    const QStringList missing = WISCOM::NETWORK::missingIpv4Addresses(
+        {QStringLiteral("192.168.1.10"), QStringLiteral("192.168.1.101/24")},
+        {QStringLiteral("192.168.1.101"), QStringLiteral("192.168.1.102"),
+         QStringLiteral("192.168.1.102"), QStringLiteral("invalid")});
+    if (!check(missing == QStringList{QStringLiteral("192.168.1.102")},
+               "missing aliases must be normalized, deduplicated and invalid input ignored")) return 1;
+
+    if (!check(WISCOM::NETWORK::missingIpv4Addresses(
+                   {QStringLiteral("10.0.0.1"), QStringLiteral("10.0.0.2")},
+                   {QStringLiteral("10.0.0.1"), QStringLiteral("10.0.0.2")}).isEmpty(),
+               "all configured aliases must pass verification")) return 1;
+
     qDebug() << "privilegedlaunch test passed";
     return 0;
 }

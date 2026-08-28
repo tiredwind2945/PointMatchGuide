@@ -372,6 +372,7 @@ CREATE TABLE IF NOT EXISTS protocol_61850_config
     subnet          TEXT DEFAULT '',
     netcard         TEXT DEFAULT '',
     net_type        TEXT DEFAULT 'A',
+    dual_network_enabled INTEGER DEFAULT 0,
     local_ip        TEXT DEFAULT '',
     local_mask      TEXT DEFAULT '',
     local_gateway   TEXT DEFAULT '',

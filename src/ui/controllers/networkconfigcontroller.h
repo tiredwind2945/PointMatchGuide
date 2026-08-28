@@ -151,12 +151,15 @@ private:
         bool *connectedFlag;
         // 61850 扩展
         std::function<void(QJsonObject&)> extraJson;   // pkexec JSON 附加字段
-        std::function<void()> onAfterSuccess;           // 设置成功后的附加操作
+        std::function<bool(QString*)> onAfterSuccess;   // 附加操作/回读；false 阻断成功回调
         std::function<void()> onApplied;                // 网络已确认生效后的业务回调
     };
 
     /// 校验输入并通过 pkexec 提权（或 root 直接）设置网卡 IP
     void applyNetConfig(const NetConfigArgs &args);
+    /// 应用当前显示的单个 61850 网络槽位；双网包装器按 A→B 顺序调用。
+    void applyCurrentNetConfig61850(const std::function<void(qintptr)> &onApplied,
+                                    bool reserveListenSocket);
 
     /// 用户切换网卡后的公共处理：始终读取所选网卡的真实配置并刷新状态。
     /// 工程/通道载入使用 selectNetcard 阻断信号，因此不会覆盖已保存配置。

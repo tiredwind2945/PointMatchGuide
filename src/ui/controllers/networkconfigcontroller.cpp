@@ -32,6 +32,7 @@
 #include <QFile>
 #include <QDir>
 #include <QDebug>
+#include <QSignalBlocker>
 
 #include <memory>
 
@@ -557,6 +558,25 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     QString mask = args.maskLe->text().trimmed();
     QString gw   = args.gatewayLe->text().trimmed();
 
+    // 所有同步/异步平台路径最终汇入同一个成功门：附加操作或地址回读失败时，
+    // 不得触发业务 onApplied（61850 双网会用它继续下一腿或启动 Server）。
+    const auto completeSuccess = [this, args, netcard]() -> bool {
+        QString error;
+        if (args.onAfterSuccess && !args.onAfterSuccess(&error)) {
+            args.onStatusUpdate("设置失败");
+            QMessageBox::warning(m_window, args.tag,
+                error.isEmpty() ? QStringLiteral("附加网络配置未确认生效。") : error);
+            return false;
+        }
+        args.onSuccess(netcard);
+        if (args.connectedFlag)
+            *args.connectedFlag = false;
+        args.onStatusUpdate("网卡就绪");
+        if (args.onApplied)
+            args.onApplied();
+        return true;
+    };
+
     if (netcard.isEmpty()) {
         QMessageBox::warning(m_window, args.tag, "请选择要设置的网卡！");
         return;
@@ -573,12 +593,10 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     WISCOM::NETWORK::NetcardInfo curInfo = WISCOM::NETWORK::getNetcardInfoByName(netcard);
     if (curInfo.valid && curInfo.ip == ip && curInfo.netmask == mask
         && (gw.isEmpty() || curInfo.gateway == gw)) {
-        if (args.connectedFlag) *args.connectedFlag = false;
         qCInfo(logComm, "网卡IP已匹配 网卡=%s IP=%s", qUtf8Printable(netcard),
                qUtf8Printable(ip));
-        args.onStatusUpdate("网卡就绪");
         QMessageBox::information(m_window, args.tag, "网卡 IP 已匹配，无需重复设置。");
-        if (args.onApplied) args.onApplied();
+        completeSuccess();
         return;
     }
 
@@ -605,11 +623,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
                 qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                        qUtf8Printable(ip));
                 QMessageBox::information(m_window, args.tag, "网络设置成功！");
-                args.onSuccess(netcard);
-                if (args.connectedFlag) *args.connectedFlag = false;
-                args.onStatusUpdate("网卡就绪");
-                if (args.onAfterSuccess) args.onAfterSuccess();
-                if (args.onApplied) args.onApplied();
+                completeSuccess();
             } else {
                 QMessageBox::critical(m_window, args.tag,
                                       QString("网络设置失败！\n%1").arg(err));
@@ -647,12 +661,11 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
             "设置完成后可点击「测试连接」验证连通性。");
 
         // UAC 提权进程无退出码回传：短暂延迟后自动检测网卡 IP 是否已生效
-        QTimer::singleShot(4000, this, [this, args, netcard, ip, mask]() {
+        QTimer::singleShot(4000, this, [this, args, netcard, ip, mask, completeSuccess]() {
             const auto cur = WISCOM::NETWORK::getNetcardInfoByName(netcard);
             if (cur.valid && cur.ip == ip && cur.netmask == mask) {
                 QMessageBox::information(m_window, args.tag, "网卡 IP 已生效。");
-                args.onStatusUpdate("网卡就绪");
-                if (args.onApplied) args.onApplied();
+                completeSuccess();
             }
         });
         return;
@@ -694,7 +707,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         // 异步等待 pkexec 结束：通过退出码感知成功/失败，并在结束后清理临时文件
         auto *proc = new QProcess(this);
         connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-                this, [this, proc, tmpFile, netcard, ip, args](int exitCode, QProcess::ExitStatus status) {
+                this, [this, proc, tmpFile, netcard, ip, args, completeSuccess](int exitCode, QProcess::ExitStatus status) {
             proc->deleteLater();
             QFile::remove(tmpFile);   // helper 读取后也会删除，这里兜底清理
 
@@ -708,12 +721,8 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
                 qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                        qUtf8Printable(ip));
                 QMessageBox::information(m_window, args.tag, "网络设置成功！");
-                args.onSuccess(netcard);
-                if (args.connectedFlag) *args.connectedFlag = false;
-                args.onStatusUpdate("网卡就绪");
-                // 说明：非 root 场景的附加操作（61850 绑 IED IP）已由 pkexec
-                // 助手以 root 完成，这里不再调用 onAfterSuccess，避免重复绑定失败弹错
-                if (args.onApplied) args.onApplied();
+                // 提权助手负责修改；普通进程仍需回读副 IP，不能只相信退出码。
+                completeSuccess();
             } else {
                 qCWarning(logComm, "网络设置失败 网卡=%s exit=%d detail=%s",
                           qUtf8Printable(netcard), exitCode, qUtf8Printable(detail));
@@ -772,11 +781,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                qUtf8Printable(ip));
         QMessageBox::information(m_window, args.tag, "网络设置成功！");
-        args.onSuccess(netcard);
-        if (args.connectedFlag) *args.connectedFlag = false;
-        args.onStatusUpdate("网卡就绪");
-        if (args.onAfterSuccess) args.onAfterSuccess();
-        if (args.onApplied) args.onApplied();
+        completeSuccess();
     } else {
         // root 直连场景也尽量回传具体原因，不再只弹笼统的“失败”
         QMessageBox::critical(m_window, args.tag,
@@ -813,6 +818,38 @@ void NetworkConfigController::applyNetConfigBackend()
 
 void NetworkConfigController::applyNetConfig61850(const std::function<void(qintptr)> &onApplied)
 {
+    const Protocol61850Config protocol = DBManager::instance().loadProtocol61850Config(
+        DBManager::instance().currentProjectId());
+    if (!protocol.dualNetworkEnabled) {
+        applyCurrentNetConfig61850(onApplied, true);
+        return;
+    }
+
+    // 同一 MMS Server 只需要一个预留监听 socket；网络配置按 A→B 顺序应用，
+    // 最后在 B 网成功后移交监听句柄并启动服务。
+    const bool restoreB = ui->rdo_netconfig_61850_B->isChecked();
+    const auto showLeg = [this](bool useB) {
+        QSignalBlocker blockerA(ui->rdo_netconfig_61850_A);
+        QSignalBlocker blockerB(ui->rdo_netconfig_61850_B);
+        ui->rdo_netconfig_61850_A->setChecked(!useB);
+        ui->rdo_netconfig_61850_B->setChecked(useB);
+        applyNetSlotToUi(useB);
+        refreshIedIpColumn();
+    };
+    showLeg(false);
+    applyCurrentNetConfig61850([this, restoreB, onApplied, showLeg](qintptr) {
+        showLeg(true);
+        applyCurrentNetConfig61850([this, restoreB, onApplied, showLeg](qintptr listenSocket) {
+            showLeg(restoreB);
+            if (onApplied)
+                onApplied(listenSocket);
+        }, true);
+    }, false);
+}
+
+void NetworkConfigController::applyCurrentNetConfig61850(
+    const std::function<void(qintptr)> &onApplied, bool reserveListenSocket)
+{
     QString netcard = ui->cmb_61850_netcard->currentText();
     if (netcard.isEmpty()) {
         QMessageBox::information(m_window, "61850保存配置", "61850配置已保存。（未选择网卡，跳过网络设置）");
@@ -829,7 +866,7 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void(qintp
     const Protocol61850Config protocol = DBManager::instance().loadProtocol61850Config(
         DBManager::instance().currentProjectId());
     reservation->port = protocol.mmsPort > 0 ? protocol.mmsPort : 102;
-    if (!WISCOM::NETWORK::isRoot() && reservation->port < 1024) {
+    if (reserveListenSocket && !WISCOM::NETWORK::isRoot() && reservation->port < 1024) {
         reservation->socketPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
             + "/pmg_61850_listen_"
             + QString::number(QRandomGenerator::global()->generate64(), 16) + ".sock";
@@ -843,8 +880,22 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void(qintp
         }
     }
 #endif
-    const auto finishApplied = [this, reservation, onApplied]() {
+    const auto verifyIedAddresses = [netcard, iedIPs](QString *error) -> bool {
+        const QStringList missing = WISCOM::NETWORK::missingIpv4Addresses(netcard, iedIPs);
+        if (missing.isEmpty())
+            return true;
+        if (error) {
+            *error = QStringLiteral("网卡 %1 缺少以下 IED 服务 IP，已取消启动：\n%2")
+                         .arg(netcard, missing.join(QStringLiteral("\n")));
+        }
+        return false;
+    };
+    const auto finishApplied = [this, reservation, onApplied, verifyIedAddresses]() {
         QString error;
+        if (!verifyIedAddresses(&error)) {
+            QMessageBox::warning(m_window, "61850设置网络", error);
+            return;
+        }
         const qintptr listenSocket = reservation->take(&error);
         if (!error.isEmpty()) {
             QMessageBox::warning(m_window, "61850设置网络",
@@ -1008,12 +1059,17 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void(qintp
                 obj["listenPort"] = reservation->port;
             }
         },
-        [netcard, iedIPs, localMask, this]() {     // onAfterSuccess
-            if (!iedIPs.isEmpty()) {
+        [netcard, iedIPs, localMask, verifyIedAddresses](QString *error) -> bool {
+            // 管理员直连路径需要在当前进程添加副 IP；提权 helper 路径已经添加。
+            if (WISCOM::NETWORK::isRoot() && !iedIPs.isEmpty()) {
                 QString err;
-                if (!WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err, localMask))
-                    QMessageBox::warning(m_window, "61850设置网络", "IED IP 绑定失败：\n" + err);
+                if (!WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &err, localMask)) {
+                    if (error)
+                        *error = QStringLiteral("IED IP 绑定失败：\n") + err;
+                    return false;
+                }
             }
+            return verifyIedAddresses(error);
         },
         finishApplied
     });

@@ -2669,19 +2669,6 @@
                <number>6</number>
               </property>
               <item>
-               <spacer name="horizontalSpacer_10">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
                <widget class="QRadioButton" name="rdo_netconfig_61850_A">
                 <property name="text">
                  <string>A网配置</string>
@@ -2695,6 +2682,29 @@
                <widget class="QRadioButton" name="rdo_netconfig_61850_B">
                 <property name="text">
                  <string>B网配置</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="horizontalSpacer_10">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+              <item>
+               <widget class="QCheckBox" name="chk_61850_dual_network">
+                <property name="toolTip">
+                 <string>启用后同时校验并使用 A、B 两张网卡；MMS 仍由同一个服务实例监听</string>
+                </property>
+                <property name="text">
+                 <string>启用A/B双网</string>
                 </property>
                </widget>
               </item>
@@ -6125,10 +6135,10 @@ QTableWidget { border: none;  background: transparent; }</string>
  <resources/>
  <connections/>
  <buttongroups>
+  <buttongroup name="bgrp_simu104_control"/>
+  <buttongroup name="bgrp_backend_channel"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_61850"/>
-  <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="rdogroup_104"/>
-  <buttongroup name="bgrp_backend_channel"/>
  </buttongroups>
 </ui>

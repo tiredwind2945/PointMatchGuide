@@ -125,6 +125,7 @@ set(SRC_FILES
     core/dbmanager.cpp
     core/projectmanager.cpp
     core/projectmode.cpp
+    core/iec61850dualnetworkpolicy.cpp
     core/ptmverifier.cpp
     core/pointmatchtransport.h
     core/stationremotecheckengine.cpp
@@ -586,6 +587,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     store/masterstationpointmatchstore.cpp
     store/masterstationpointmatchstore.h
     core/dbmanager.cpp
+    core/iec61850dualnetworkpolicy.cpp
     core/stationremotecheckengine.cpp
     core/masterstationpointmatchengine.cpp
     core/masterstationpointmatchengine.h
@@ -610,6 +612,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     store/backendverificationstore.cpp
     store/backendverificationstore.h
     ui/controllers/networkconfigcontroller.cpp
+    ui/controllers/channelconfigcontroller.cpp
+    ui/controllers/channelconfigcontroller.h
     ui/controllers/simu104controller.cpp
     ui/controllers/simu104controller.h
     ui/controllers/simu61850controller.cpp
@@ -938,6 +942,29 @@ target_include_directories(pmg_networktoolvalidation_test PRIVATE ${PROJECT_SOUR
 target_link_libraries(pmg_networktoolvalidation_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
 set_target_properties(pmg_networktoolvalidation_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME networktoolvalidation COMMAND pmg_networktoolvalidation_test)
+
+# IEC 61850 A/B 双网纯策略：配置完整性、地址归属冲突和重叠地址边界。
+add_executable(pmg_iec61850dualnetworkpolicy_test
+    test/iec61850dualnetworkpolicytest.cpp
+    core/iec61850dualnetworkpolicy.cpp
+)
+target_include_directories(pmg_iec61850dualnetworkpolicy_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_iec61850dualnetworkpolicy_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
+set_target_properties(pmg_iec61850dualnetworkpolicy_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850dualnetworkpolicy COMMAND pmg_iec61850dualnetworkpolicy_test)
+
+add_executable(pmg_channelconfigstoredualnetwork_test
+    test/channelconfigstoredualnetworktest.cpp
+    store/channelconfigstore.cpp
+)
+target_include_directories(pmg_channelconfigstoredualnetwork_test PRIVATE
+    ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/store)
+target_link_libraries(pmg_channelconfigstoredualnetwork_test PRIVATE
+    Qt5::Core Qt5::Sql)
+set_target_properties(pmg_channelconfigstoredualnetwork_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME channelconfigstoredualnetwork COMMAND pmg_channelconfigstoredualnetwork_test)
 
 # 网络排障分层编译回归：验证 Controller、对话框、AutoUIC/MOC 的接口一致性。
 add_library(pmg_networktool_compile_test OBJECT

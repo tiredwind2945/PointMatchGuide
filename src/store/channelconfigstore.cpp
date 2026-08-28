@@ -55,10 +55,10 @@ void ChannelConfigStore::createTables()
 
     // ---- IEC61850 协议配置 ----
     // 旧版 protocol_61850_config 表缺 A/B 网本机配置列，不做数据迁移：
-    // 检测到旧结构（缺 netcard_b 列）时 DROP 重建，历史配置数据全部丢弃。
+    // 检测到旧结构（缺双网启用列）时 DROP 重建，历史配置数据全部丢弃。
     {
         QSqlQuery chk(m_db);
-        if (!chk.exec("SELECT netcard_b FROM protocol_61850_config LIMIT 1")) {
+        if (!chk.exec("SELECT dual_network_enabled FROM protocol_61850_config LIMIT 1")) {
             query.exec("PRAGMA foreign_keys = OFF");
             query.exec("DROP TABLE IF EXISTS protocol_61850_config");
             query.exec("PRAGMA foreign_keys = ON");
@@ -77,6 +77,7 @@ void ChannelConfigStore::createTables()
         "  subnet         TEXT    DEFAULT '',"
         "  netcard        TEXT    DEFAULT '',"
         "  net_type       TEXT    DEFAULT 'A',"
+        "  dual_network_enabled INTEGER DEFAULT 0,"
         "  local_ip       TEXT    DEFAULT '',"
         "  local_mask     TEXT    DEFAULT '',"
         "  local_gateway  TEXT    DEFAULT '',"
@@ -225,15 +226,16 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
     query.prepare(
         "INSERT INTO protocol_61850_config"
         "  (project_id, version, mms_port, goose_enabled, sv_enabled,"
-        "   scd_file, netcard, net_type, selected_ieds,"
+        "   scd_file, netcard, net_type, dual_network_enabled, selected_ieds,"
         "   local_ip, local_mask, local_gateway,"
         "   netcard_b, local_ip_b, local_mask_b, local_gateway_b, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id) DO UPDATE SET"
         "  version=excluded.version, mms_port=excluded.mms_port,"
         "  goose_enabled=excluded.goose_enabled, sv_enabled=excluded.sv_enabled,"
         "  scd_file=excluded.scd_file, netcard=excluded.netcard,"
-        "  net_type=excluded.net_type, selected_ieds=excluded.selected_ieds,"
+        "  net_type=excluded.net_type, dual_network_enabled=excluded.dual_network_enabled,"
+        "  selected_ieds=excluded.selected_ieds,"
         "  local_ip=excluded.local_ip, local_mask=excluded.local_mask,"
         "  local_gateway=excluded.local_gateway, netcard_b=excluded.netcard_b,"
         "  local_ip_b=excluded.local_ip_b, local_mask_b=excluded.local_mask_b,"
@@ -247,6 +249,7 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
     query.addBindValue(cfg.scdFile);
     query.addBindValue(cfg.netcard);
     query.addBindValue(cfg.netType.isEmpty() ? "A" : cfg.netType);
+    query.addBindValue(cfg.dualNetworkEnabled ? 1 : 0);
     query.addBindValue(cfg.selectedIeds.join(","));
     query.addBindValue(cfg.localIp);
     query.addBindValue(cfg.localMask);
@@ -271,7 +274,7 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT version, mms_port, goose_enabled, sv_enabled,"
-        "  scd_file, netcard, net_type, selected_ieds,"
+        "  scd_file, netcard, net_type, dual_network_enabled, selected_ieds,"
         "  local_ip, local_mask, local_gateway,"
         "  netcard_b, local_ip_b, local_mask_b, local_gateway_b"
         " FROM protocol_61850_config WHERE project_id = ?"
@@ -286,16 +289,17 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
         cfg.scdFile       = query.value(4).toString();
         cfg.netcard       = query.value(5).toString();
         cfg.netType       = query.value(6).toString();
-        QString iedsStr   = query.value(7).toString();
+        cfg.dualNetworkEnabled = query.value(7).toInt() != 0;
+        QString iedsStr   = query.value(8).toString();
         if (!iedsStr.isEmpty())
             cfg.selectedIeds = iedsStr.split(",", Qt::SkipEmptyParts);
-        cfg.localIp       = query.value(8).toString();
-        cfg.localMask     = query.value(9).toString();
-        cfg.localGateway  = query.value(10).toString();
-        cfg.netcardB      = query.value(11).toString();
-        cfg.localIpB      = query.value(12).toString();
-        cfg.localMaskB    = query.value(13).toString();
-        cfg.localGatewayB = query.value(14).toString();
+        cfg.localIp       = query.value(9).toString();
+        cfg.localMask     = query.value(10).toString();
+        cfg.localGateway  = query.value(11).toString();
+        cfg.netcardB      = query.value(12).toString();
+        cfg.localIpB      = query.value(13).toString();
+        cfg.localMaskB    = query.value(14).toString();
+        cfg.localGatewayB = query.value(15).toString();
     }
     return cfg;
 }

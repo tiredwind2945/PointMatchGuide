@@ -4,6 +4,7 @@
 #include "ui_mainwindow.h"
 #include "networkconfigcontroller.h"
 #include "dbmanager.h"
+#include "core/iec61850dualnetworkpolicy.h"
 #include "include/networkhelper.h"
 #include "ui/simuuihelper.h"
 
@@ -26,9 +27,6 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     , m_network(network)
 {
 }
-// IED 空选择哨兵：与“未配置（默认全选）”区分，避免全不选保存后重开变回全选
-static const QString NO_IED_SELECTED_SENTINEL = QStringLiteral("__NO_IED_SELECTED__");
-
 // 计算 IPv4 网络号（ip & mask），用于校验本机 IP 是否属于所选网卡的网段
 static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
 {
@@ -161,6 +159,7 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850MmsPort       = cfg.mmsPort;
     m_61850GooseEnabled  = cfg.gooseEnabled;
     m_61850SvEnabled     = cfg.svEnabled;
+    ui->chk_61850_dual_network->setChecked(cfg.dualNetworkEnabled);
 
     // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
     {
@@ -211,7 +210,9 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
         bool checked;
         if (cfg.selectedIeds.isEmpty())
             checked = true;   // 无配置 → 默认全选
-        else if (cfg.selectedIeds.size() == 1 && cfg.selectedIeds.first() == NO_IED_SELECTED_SENTINEL)
+        else if (cfg.selectedIeds.size() == 1
+                 && cfg.selectedIeds.first()
+                    == Iec61850DualNetworkPolicy::noIedSelectedSentinel())
             checked = false;  // 显式全不选（空选择哨兵）
         else
             checked = cfg.selectedIeds.contains(iedName);
@@ -317,8 +318,6 @@ QString ChannelConfigController::saveSection61850(int projectId)
         }
     }
 
-    QSqlDatabase::database("project_conn").transaction();
-
     // 保存协议级配置（A/B 网卡+本机IP、SCD文件、IED选择、版本/端口/GOOSE/SV）
     Protocol61850Config protoCfg;
     // 先把当前界面值固化到当前网络槽位（未切换过的网络使用内存槽位既有值）
@@ -338,6 +337,11 @@ QString ChannelConfigController::saveSection61850(int projectId)
     protoCfg.gooseEnabled = m_61850GooseEnabled;
     protoCfg.svEnabled    = m_61850SvEnabled;
     protoCfg.netType      = ui->rdo_netconfig_61850_B->isChecked() ? "B" : "A";
+    protoCfg.dualNetworkEnabled = ui->chk_61850_dual_network->isChecked();
+    const QString dualNetworkError =
+        Iec61850DualNetworkPolicy::validateConfig(protoCfg);
+    if (!dualNetworkError.isEmpty())
+        return dualNetworkError;
     {
         // 勾选是跨 A/B 网共享的 IED 属性，保存全部行的勾选（含被过滤隐藏的行）
         QStringList selected;
@@ -348,8 +352,9 @@ QString ChannelConfigController::saveSection61850(int projectId)
                 selected << nameItem->text();
         }
         protoCfg.selectedIeds = selected.isEmpty()
-            ? QStringList{NO_IED_SELECTED_SENTINEL} : selected;
+            ? QStringList{Iec61850DualNetworkPolicy::noIedSelectedSentinel()} : selected;
     }
+    QSqlDatabase::database("project_conn").transaction();
     if (!DBManager::instance().saveProtocol61850Config(projectId, protoCfg)) {
         QSqlDatabase::database("project_conn").rollback();
         return "协议配置写入失败";

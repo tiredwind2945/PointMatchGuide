@@ -229,6 +229,7 @@ struct Protocol61850Config {
     QString subnet;
     QString netcard;         // A 网网卡
     QString netType = "A";   // 当前配置的 A/B 网：A 或 B
+    bool dualNetworkEnabled = false; // true 时 A/B 两套网络同时用于 MMS 服务
     // A 网本机配置
     QString localIp;
     QString localMask;

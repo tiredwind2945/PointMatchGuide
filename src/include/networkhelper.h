@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QStringList>
+#include <QSet>
 #include <QDir>
 #include <QFileInfo>
 #include <QFileInfoList>
@@ -46,6 +47,7 @@ namespace WISCOM::NETWORK
     };
     struct NetcardInfo {
         QString ip;
+        QStringList ipv4Addresses; // 包含主 IP 与全部辅助 IPv4
         QString netmask;
         QString gateway;
         bool valid = false;
@@ -57,6 +59,7 @@ namespace WISCOM::NETWORK
     struct WinAdapterInfo {
         QString name;       // 友好名称（如 "以太网"）
         QString ip;
+        QStringList ipv4Addresses;
         QString netmask;
         QString gateway;
         QString mac;
@@ -150,6 +153,9 @@ namespace WISCOM::NETWORK
                     const auto *candidate = reinterpret_cast<const sockaddr_in *>(
                         ua->Address.lpSockaddr);
                     const quint32 hostIp = ntohl(candidate->sin_addr.s_addr);
+                    const QString candidateIp = QHostAddress(hostIp).toString();
+                    if (!candidateIp.isEmpty() && !info.ipv4Addresses.contains(candidateIp))
+                        info.ipv4Addresses.append(candidateIp);
                     const bool linkLocal = (hostIp & 0xFFFF0000u) == 0xA9FE0000u;
                     int score = 0;
                     if (ua->DadState == IpDadStatePreferred)
@@ -396,6 +402,7 @@ namespace WISCOM::NETWORK
         for (const auto &a : adapters) {
             if (a.name == netcard && a.valid) {
                 info.ip = a.ip;
+                info.ipv4Addresses = a.ipv4Addresses;
                 info.netmask = a.netmask;
                 info.gateway = a.gateway;
                 info.valid = true;
@@ -417,11 +424,17 @@ namespace WISCOM::NETWORK
         QRegularExpression reGateway(
             R"(default\s+via\s+(\d+\.\d+\.\d+\.\d+))");
 
-        // 读取第一个 IPv4 地址
-        QRegularExpressionMatch matchIp = reIpv4.match(output);
-        if (matchIp.hasMatch()) {
-            info.ip = matchIp.captured(1);
-            info.netmask = cidrToNetmask(matchIp.captured(2).toInt());
+        // 第一项保持主 IP 兼容语义，同时保留全部主/辅助 IPv4 供严格回读。
+        auto ipIt = reIpv4.globalMatch(output);
+        while (ipIt.hasNext()) {
+            const QRegularExpressionMatch matchIp = ipIt.next();
+            const QString address = QHostAddress(matchIp.captured(1)).toString();
+            if (!address.isEmpty() && !info.ipv4Addresses.contains(address))
+                info.ipv4Addresses.append(address);
+            if (info.ip.isEmpty()) {
+                info.ip = address;
+                info.netmask = cidrToNetmask(matchIp.captured(2).toInt());
+            }
         }
 
         // 读取默认网关（从 route 信息中获取）
@@ -437,6 +450,37 @@ namespace WISCOM::NETWORK
         info.valid = !info.ip.isEmpty();
         return info;
 #endif
+    }
+
+    /// 返回期望地址中尚未出现在网卡上的 IPv4；纯值比较部分便于单元测试。
+    inline QStringList missingIpv4Addresses(const QStringList &actual,
+                                            const QStringList &expected) {
+        QSet<QString> normalizedActual;
+        for (const QString &text : actual) {
+            QHostAddress address;
+            const QString pureIp = text.trimmed().section('/', 0, 0);
+            if (address.setAddress(pureIp)
+                && address.protocol() == QAbstractSocket::IPv4Protocol)
+                normalizedActual.insert(address.toString());
+        }
+        QStringList missing;
+        for (const QString &text : expected) {
+            QHostAddress address;
+            const QString pureIp = text.trimmed().section('/', 0, 0);
+            if (!address.setAddress(pureIp)
+                || address.protocol() != QAbstractSocket::IPv4Protocol)
+                continue;
+            const QString normalized = address.toString();
+            if (!normalizedActual.contains(normalized) && !missing.contains(normalized))
+                missing.append(normalized);
+        }
+        return missing;
+    }
+
+    /// 回读指定网卡的全部 IPv4，并返回未生效的期望地址。
+    inline QStringList missingIpv4Addresses(const QString &netcard,
+                                            const QStringList &expected) {
+        return missingIpv4Addresses(getNetcardInfoByName(netcard).ipv4Addresses, expected);
     }
 
     // 返回已配置 IPv4 地址的网卡列表（过滤 lo 及未配置 IP 的虚拟网卡）

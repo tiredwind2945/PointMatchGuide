@@ -3,6 +3,7 @@
 #include "./ui_mainwindow.h"
 #include "mainwindow.h"
 #include "dbmanager.h"
+#include "core/iec61850dualnetworkpolicy.h"
 #include "ui/simuuihelper.h"
 #include "ui/dialogs/iec61850simuhelper.h"
 #include "./include/networkhelper.h"
@@ -33,6 +34,7 @@
 #include <QDoubleValidator>
 #include <QThread>
 #include <QPointer>
+#include <QHash>
 
 using PowerComm::Iec61850::Goose::GooseEngine;
 using PowerComm::Iec61850::Goose::GoosePdu;
@@ -88,6 +90,17 @@ Simu61850View mainWindow61850View(Ui::MainWindow *ui)
     view.points = ui->tbv_61850;
     view.iedTree = ui->tv_61850_ied;
     return view;
+}
+
+QString validateServiceBindings(
+    const QVector<PowerComm::Iec61850::IedNetworkBinding> &bindings,
+    bool dualNetworkEnabled)
+{
+    QVector<Iec61850ServiceEndpoint> endpoints;
+    endpoints.reserve(bindings.size());
+    for (const auto &binding : bindings)
+        endpoints.append({binding.iedName, binding.serviceIp, binding.networkLeg});
+    return Iec61850DualNetworkPolicy::validateBindings(endpoints, dualNetworkEnabled);
 }
 
 } // namespace
@@ -365,10 +378,10 @@ bool Simu61850Controller::ensureServer()
     Ported61850Server *server = m_server.get();
     connect(server, &Ported61850Server::stateChanged,
             this, &Simu61850Controller::onServerStateChanged, Qt::QueuedConnection);
-    connect(server, &Ported61850Server::clientConnected,
-            this, &Simu61850Controller::onClientConnected, Qt::QueuedConnection);
-    connect(server, &Ported61850Server::clientDisconnected,
-            this, &Simu61850Controller::onClientDisconnected, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::associationConnected,
+            this, &Simu61850Controller::onAssociationConnected, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::associationDisconnected,
+            this, &Simu61850Controller::onAssociationDisconnected, Qt::QueuedConnection);
     connect(server, &Ported61850Server::reportSent,
             this, &Simu61850Controller::onReportSent, Qt::QueuedConnection);
     connect(server, &Ported61850Server::writeRequested,
@@ -423,18 +436,18 @@ void Simu61850Controller::setStandaloneScd(const QString &path,
         return;
     m_scdFile = path;
     m_standaloneIeds = ieds;
-    QMap<QString, QString> iedByIp;
+    QVector<PowerComm::Iec61850::IedNetworkBinding> bindings;
     for (const IEDInfo &ied : ieds) {
         for (const AccessPointInfo &accessPoint : ied.accessPoints) {
             if (!accessPoint.ip.trimmed().isEmpty())
-                iedByIp.insert(accessPoint.ip.trimmed(), ied.name);
+                bindings.append({accessPoint.ip.trimmed(), ied.name, QStringLiteral("A")});
             if (!accessPoint.ipB.trimmed().isEmpty())
-                iedByIp.insert(accessPoint.ipB.trimmed(), ied.name);
+                bindings.append({accessPoint.ipB.trimmed(), ied.name, QStringLiteral("B")});
         }
     }
     if (m_server) {
         m_server->setScdFile(path);
-        m_server->setIedByIpMap(iedByIp);
+        m_server->setIedBindings(bindings);
     }
     m_model->loadFromScd(ieds);
     populateIedTree();
@@ -540,7 +553,11 @@ void Simu61850Controller::refreshIpLabels()
                      ? DBManager::instance().currentProjectId() : 0;
     // 61850 是服务端，仅展示当前 A/B 网对应的本机监听 IP。
     const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
-    const QString localIp = (pcfg.netType == "B") ? pcfg.localIpB : pcfg.localIp;
+    const QString localIp = pcfg.dualNetworkEnabled
+        ? QStringLiteral("A:%1  B:%2")
+              .arg(pcfg.localIp.isEmpty() ? QStringLiteral("---") : pcfg.localIp,
+                   pcfg.localIpB.isEmpty() ? QStringLiteral("---") : pcfg.localIpB)
+        : ((pcfg.netType == "B") ? pcfg.localIpB : pcfg.localIp);
 
     if (m_view.localIp)
         m_view.localIp->setText(localIp.isEmpty() ? "---" : localIp);
@@ -556,6 +573,8 @@ bool Simu61850Controller::hasIpConfig() const
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
     const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
+    if (pcfg.dualNetworkEnabled)
+        return !pcfg.localIp.isEmpty() && !pcfg.localIpB.isEmpty();
     const QString localIp = (pcfg.netType == "B") ? pcfg.localIpB : pcfg.localIp;
     // 本模块是服务端，远动客户端 IP 不能替代本机监听地址。
     return !localIp.isEmpty();
@@ -600,11 +619,21 @@ void Simu61850Controller::updateStatsBar()
         scdFile = QFileInfo(m_scdFile).fileName();
 
     int iedCount = m_model ? m_model->uniqueIEDNames().size() : 0;
+    int clientsA = 0;
+    int clientsB = 0;
+    for (const auto &association : m_clientAssociations) {
+        if (association.networkLeg == QStringLiteral("A"))
+            ++clientsA;
+        else if (association.networkLeg == QStringLiteral("B"))
+            ++clientsB;
+    }
 
-    QString stats = QString("SCD：%1   IED：%2   Client：%3   Report：%4")
+    QString stats = QString("SCD：%1   IED：%2   Client：%3(A:%4/B:%5)   Report：%6")
         .arg(scdFile)
         .arg(iedCount)
         .arg(clientCount())
+        .arg(clientsA)
+        .arg(clientsB)
         .arg(reportCount());
     if (m_gooseRunning) {
         stats += QString("   GOOSE发:%1 收:%2")
@@ -621,12 +650,7 @@ bool Simu61850Controller::isServerRunning() const
 
 int Simu61850Controller::clientCount() const
 {
-    // 同一远端 IP 可能同时建立多个 association，必须累计而不能只数 IP。
-    int total = 0;
-    for (const auto &iedCounts : m_clientAssociations)
-        for (int count : iedCounts)
-            total += count;
-    return total;
+    return m_clientAssociations.size();
 }
 
 int Simu61850Controller::reportCount() const
@@ -706,7 +730,7 @@ void Simu61850Controller::populateIedTree()
     // IED 名称列按内容自适应并补偿 QSS padding，避免名称被截断
     m_view.iedTree->resizeColumnToContents(0);
     m_view.iedTree->setColumnWidth(0, m_view.iedTree->columnWidth(0) + 24);
-    m_view.iedTree->setColumnWidth(1, 60);
+    m_view.iedTree->setColumnWidth(1, 140);
 
     updateIedTreeStatus();
 }
@@ -718,9 +742,15 @@ void Simu61850Controller::updateIedTreeStatus()
     // 服务停止 → 全部"停止"；运行中按客户端连接区分"通信中/未连接"
     const bool srvRunning = m_server && m_server->isRunning();
     QMap<QString, int> iedClientCount;
-    for (const auto &iedCounts : m_clientAssociations)
-        for (auto it = iedCounts.cbegin(); it != iedCounts.cend(); ++it)
-            iedClientCount[it.key()] += it.value();
+    QMap<QString, int> iedAClientCount;
+    QMap<QString, int> iedBClientCount;
+    for (const auto &association : m_clientAssociations) {
+        ++iedClientCount[association.iedName];
+        if (association.networkLeg == QStringLiteral("A"))
+            ++iedAClientCount[association.iedName];
+        else if (association.networkLeg == QStringLiteral("B"))
+            ++iedBClientCount[association.iedName];
+    }
 
     for (int i = 0; i < m_iedModel->rowCount(); ++i) {
         auto *nameItem = m_iedModel->item(i, 0);
@@ -733,7 +763,16 @@ void Simu61850Controller::updateIedTreeStatus()
             statusItem->setText("停止");
             statusItem->setForeground(QBrush(Qt::gray));
         } else if (clients > 0) {
-            statusItem->setText(QString("通信中(%1)").arg(clients));
+            const int aClients = iedAClientCount.value(ied, 0);
+            const int bClients = iedBClientCount.value(ied, 0);
+            if (aClients > 0 && bClients > 0)
+                statusItem->setText(QString("双网在线(A%1/B%2)").arg(aClients).arg(bClients));
+            else if (aClients > 0)
+                statusItem->setText(QString("A网在线(%1)").arg(aClients));
+            else if (bClients > 0)
+                statusItem->setText(QString("B网在线(%1)").arg(bClients));
+            else
+                statusItem->setText(QString("通信中(%1)").arg(clients));
             statusItem->setForeground(QBrush(Qt::darkGreen));
         } else {
             statusItem->setText("未连接");
@@ -922,16 +961,24 @@ void Simu61850Controller::onStart()
         if (!ensureServer())
             return;
         m_server->setScdFile(m_scdFile);
-        QMap<QString, QString> iedByIp;
+        QVector<PowerComm::Iec61850::IedNetworkBinding> bindings;
         for (const IEDInfo &ied : m_standaloneIeds) {
             for (const AccessPointInfo &accessPoint : ied.accessPoints) {
                 if (!accessPoint.ip.trimmed().isEmpty())
-                    iedByIp.insert(accessPoint.ip.trimmed(), ied.name);
+                    bindings.append({accessPoint.ip.trimmed(), ied.name, QStringLiteral("A")});
                 if (!accessPoint.ipB.trimmed().isEmpty())
-                    iedByIp.insert(accessPoint.ipB.trimmed(), ied.name);
+                    bindings.append({accessPoint.ipB.trimmed(), ied.name, QStringLiteral("B")});
             }
         }
-        m_server->setIedByIpMap(iedByIp);
+        // 独立工具兼容单网 SCD；若文件同时带 A/B 地址仍会全部交给同一 MMS
+        // Server，重复/冲突地址由策略统一拒绝。
+        const QString bindingError = validateServiceBindings(bindings, false);
+        if (!bindingError.isEmpty()) {
+            QMessageBox::warning(m_window, "61850服务", bindingError);
+            releaseServer();
+            return;
+        }
+        m_server->setIedBindings(bindings);
         m_server->setIedFilter(m_model ? m_model->uniqueIEDNames() : QStringList());
         m_lastStartError.clear();
         const PowerComm::Status status = m_server->startServer(
@@ -959,30 +1006,93 @@ void Simu61850Controller::onStart()
 
     // 读取已保存的 61850 协议配置（网卡/本机IP/MMS端口），决定仿真服务绑定地址
     const Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
+    const QString configError = Iec61850DualNetworkPolicy::validateConfig(cfg);
+    if (!configError.isEmpty()) {
+        QMessageBox::warning(m_window, "61850服务", configError);
+        appendEvent(QStringLiteral("启动失败: ") + configError);
+        return;
+    }
     QString netcard = (cfg.netType == "B") ? cfg.netcardB : cfg.netcard;
-    const QString localIp = (cfg.netType == "B") ? cfg.localIpB : cfg.localIp;
     int mmsPort = cfg.mmsPort;
 
-    // 启动必须以真实网卡状态为准。网卡不存在或 IP 未生效时禁止回退到
-    // 0.0.0.0，否则协议栈会误报 Running，但远动实际上无法接入。
-    if (netcard.trimmed().isEmpty() || localIp.trimmed().isEmpty()) {
-        QMessageBox::warning(m_window, "61850服务", "本机61850网卡或IP未配置，无法启动服务。");
+    // 服务器、本机副 IP 和 IED 过滤必须使用同一份已保存选择；
+    // 显式“全不选”不能传成空过滤，否则底层会将空集合解释为全部 IED。
+    const QVector<QVariantMap> iedRows = DBManager::instance().loadIeds();
+    QStringList allIedNames;
+    for (const QVariantMap &iedRow : iedRows) {
+        const QString name = iedRow.value("name").toString().trimmed();
+        if (!name.isEmpty() && !allIedNames.contains(name))
+            allIedNames.append(name);
+    }
+    const QStringList enabledIeds = Iec61850DualNetworkPolicy::resolveSelectedIeds(
+        allIedNames, cfg.selectedIeds);
+    if (enabledIeds.isEmpty()) {
+        const QString error = QStringLiteral("未选择任何 IED，无法启动 61850 服务。");
+        QMessageBox::warning(m_window, "61850服务", error);
+        appendEvent(QStringLiteral("启动失败: ") + error);
         return;
     }
-    const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-    if (!nci.valid) {
-        QMessageBox::warning(m_window, "61850服务",
-            QString("网卡“%1”不存在、未启用或没有有效IPv4地址，无法启动服务。").arg(netcard));
-        appendEvent(QString("启动失败: 网卡 %1 未就绪").arg(netcard));
+
+    QVector<PowerComm::Iec61850::IedNetworkBinding> bindings;
+    QHash<QString, QStringList> expectedAddressesByLeg;
+    for (const QVariantMap &iedRow : iedRows) {
+        const QString name = iedRow.value("name").toString().trimmed();
+        if (!enabledIeds.contains(name))
+            continue;
+        const QString ipA = iedRow.value("ip").toString().trimmed();
+        const QString ipB = iedRow.value("ip_b").toString().trimmed();
+        if (!ipA.isEmpty() && (cfg.dualNetworkEnabled || cfg.netType != "B")) {
+            bindings.append({ipA, name, QStringLiteral("A")});
+            expectedAddressesByLeg[QStringLiteral("A")].append(ipA);
+        }
+        if (!ipB.isEmpty() && (cfg.dualNetworkEnabled || cfg.netType == "B")) {
+            bindings.append({ipB, name, QStringLiteral("B")});
+            expectedAddressesByLeg[QStringLiteral("B")].append(ipB);
+        }
+    }
+    const QString bindingError = validateServiceBindings(bindings, cfg.dualNetworkEnabled);
+    if (!bindingError.isEmpty()) {
+        QMessageBox::warning(m_window, "61850服务", bindingError);
+        appendEvent(QStringLiteral("启动失败: ") + bindingError);
         return;
     }
-    if (nci.ip != localIp) {
-        QMessageBox::warning(m_window, "61850服务",
-            QString("网卡“%1”当前IP为 %2，与配置IP %3 不一致，无法启动服务。")
-                .arg(netcard, nci.ip, localIp));
-        appendEvent(QString("启动失败: 网卡 %1 当前IP(%2)与配置IP(%3)不一致")
-                        .arg(netcard, nci.ip, localIp));
-        return;
+
+    // 双网使用同一个 MMS Server，启动前逐腿确认主 IP 与所选 IED 副 IP。
+    const QVector<QPair<QString, QPair<QString, QString>>> endpoints =
+        cfg.dualNetworkEnabled
+            ? QVector<QPair<QString, QPair<QString, QString>>>{
+                  {QStringLiteral("A"), {cfg.netcard, cfg.localIp}},
+                  {QStringLiteral("B"), {cfg.netcardB, cfg.localIpB}}}
+            : QVector<QPair<QString, QPair<QString, QString>>>{
+                  {cfg.netType == "B" ? QStringLiteral("B") : QStringLiteral("A"),
+                   {netcard, cfg.netType == "B" ? cfg.localIpB : cfg.localIp}}};
+    for (const auto &endpoint : endpoints) {
+        const QString leg = endpoint.first;
+        const QString card = endpoint.second.first;
+        const QString configuredIp = endpoint.second.second;
+        if (card.trimmed().isEmpty() || configuredIp.trimmed().isEmpty()) {
+            QMessageBox::warning(m_window, "61850服务",
+                QString("%1网的网卡或本机IP未配置，无法启动服务。").arg(leg));
+            return;
+        }
+        const WISCOM::NETWORK::NetcardInfo nci =
+            WISCOM::NETWORK::getNetcardInfoByName(card);
+        if (!nci.valid || nci.ip != configuredIp) {
+            QMessageBox::warning(m_window, "61850服务",
+                QString("%1网网卡“%2”当前IP为 %3，与配置IP %4 不一致，无法启动服务。")
+                    .arg(leg, card, nci.valid ? nci.ip : QStringLiteral("未就绪"), configuredIp));
+            appendEvent(QString("启动失败: %1网网卡 %2 未就绪或IP不一致").arg(leg, card));
+            return;
+        }
+        const QStringList missing = WISCOM::NETWORK::missingIpv4Addresses(
+            nci.ipv4Addresses, expectedAddressesByLeg.value(leg));
+        if (!missing.isEmpty()) {
+            const QString error = QStringLiteral("%1网网卡“%2”缺少所选 IED 服务 IP：\n%3")
+                                      .arg(leg, card, missing.join(QStringLiteral("\n")));
+            QMessageBox::warning(m_window, "61850服务", error);
+            appendEvent(QStringLiteral("启动失败: ") + error);
+            return;
+        }
     }
 
     if (!ensureServer())
@@ -1000,25 +1110,17 @@ void Simu61850Controller::onStart()
         autoResizeTableColumns();
     }
 
-    if (m_model)
-        m_server->setIedFilter(m_model->uniqueIEDNames());
+    m_server->setIedFilter(enabledIeds);
     if (m_server) {
-        // 私有 GetNameList 需按连接目的地址过滤出对应 IED 的域列表：
-        // 从工程 IED 表加载 IP→IED 映射（含 A/B 网两个地址）
-        QMap<QString, QString> iedByIp;
-        const auto iedRows = DBManager::instance().loadIeds();
-        for (const auto &iedRow : iedRows) {
-            const QString name = iedRow.value("name").toString();
-            const QString ip = iedRow.value("ip").toString();
-            const QString ipB = iedRow.value("ip_b").toString();
-            if (!name.isEmpty() && !ip.isEmpty()) iedByIp.insert(ip, name);
-            if (!name.isEmpty() && !ipB.isEmpty()) iedByIp.insert(ipB, name);
-        }
-        m_server->setIedByIpMap(iedByIp);
+        // 目的 IP 决定 GetNameList 可见的 IED 域，与上面启动前回读使用同一映射。
+        m_server->setIedBindings(bindings);
     }
     // 服务改为异步启动：SCD 加载/协议栈初始化在工作线程执行，界面不卡顿；
     // 启动结果通过 stateChanged/errorOccurred 信号回调（见 onServerStateChanged）
-    m_goosePending = cfg.gooseEnabled;
+    // 本阶段只实现 MMS 双网；双网模式不启动单网 GOOSE，避免造成“双网已覆盖”的误解。
+    m_goosePending = cfg.gooseEnabled && !cfg.dualNetworkEnabled;
+    if (cfg.dualNetworkEnabled && cfg.gooseEnabled)
+        appendEvent("双网模式当前仅启用 MMS；GOOSE 双网尚未实现，已跳过 GOOSE 启动");
     m_pendingGooseNetcard = netcard;
     m_lastStartError.clear();
     const PowerComm::Status startStatus = m_server->startServer(ip, port);
@@ -1422,32 +1524,23 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
     updateIedTreeStatus();
 }
 
-void Simu61850Controller::onClientConnected(const QString &ip, const QString &iedName)
+void Simu61850Controller::onAssociationConnected(
+    const PowerComm::Iec61850::AssociationInfo &association)
 {
-    // 日志由服务端 eventOccurred("Client 连接: ip (IED=name)") 统一输出，
-    // 此处仅维护客户端映射并刷新 IED 状态/统计栏，避免重复记日志
-    if (!ip.isEmpty()) {
-        m_clientAssociations[ip][iedName] = m_clientAssociations[ip].value(iedName, 0) + 1;
-    }
+    // 日志由协议门面统一输出；此处按稳定 ID 维护 association，避免同一远端
+    // 在 A/B 网建立多条连接时断开错删。
+    if (association.associationId != 0)
+        m_clientAssociations.insert(association.associationId, association);
     emit clientCountChanged(clientCount());
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
 }
 
-void Simu61850Controller::onClientDisconnected(const QString &ip, const QString &iedName)
+void Simu61850Controller::onAssociationDisconnected(
+    const PowerComm::Iec61850::AssociationInfo &association)
 {
-    // 日志由服务端 eventOccurred("Client 断开: ip") 统一输出
-    auto ipIt = m_clientAssociations.find(ip);
-    if (ipIt != m_clientAssociations.end()) {
-        const int remaining = ipIt.value().value(iedName, 0) - 1;
-        if (remaining > 0)
-            ipIt.value()[iedName] = remaining;
-        else
-            ipIt.value().remove(iedName);
-        if (ipIt.value().isEmpty())
-            m_clientAssociations.erase(ipIt);
-    }
+    m_clientAssociations.remove(association.associationId);
     emit clientCountChanged(clientCount());
     if (!hasActiveReceiver() && m_autoTimer && m_autoTimer->isActive()) {
         m_autoTimer->stop();
