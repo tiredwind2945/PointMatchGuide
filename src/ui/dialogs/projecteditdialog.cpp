@@ -7,7 +7,6 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QDir>
-#include <QSet>
 #include <QComboBox>
 
 static QString detectVoltageLevelFromFileName(const QString &filePath)
@@ -123,20 +122,19 @@ void ProjectEditDialog::onBrowseSCD()
 
 void ProjectEditDialog::fillFromScd(const QString &scdPath)
 {
-    ScdParser parser;
-    if (!parser.parse(scdPath))
+    // 新建工程只需要站名、描述和厂商，避免对大 SCD 执行完整点表解析。
+    const auto result = ScdParser::extractProjectInfo(scdPath);
+    if (!result)
         return;
 
-    auto substations = parser.getSubstations();
-    if (!substations.isEmpty()) {
-        const auto &sub = substations.first();
-        if (ui->editStation->text().trimmed().isEmpty())
-            ui->editStation->setText(sub.name);
-        if (ui->editDesc->toPlainText().trimmed().isEmpty())
-            ui->editDesc->setPlainText(sub.desc);
-        if (ui->editName->text().trimmed().isEmpty())
-            ui->editName->setText(sub.name);
-    }
+    const auto &projectInfo = result.value();
+    const auto &sub = projectInfo.substation;
+    if (ui->editStation->text().trimmed().isEmpty())
+        ui->editStation->setText(sub.name);
+    if (ui->editDesc->toPlainText().trimmed().isEmpty())
+        ui->editDesc->setPlainText(sub.desc);
+    if (ui->editName->text().trimmed().isEmpty())
+        ui->editName->setText(sub.name);
 
     QString voltage = detectVoltageLevelFromFileName(scdPath);
     if (!voltage.isEmpty()) {
@@ -147,13 +145,10 @@ void ProjectEditDialog::fillFromScd(const QString &scdPath)
             ui->cmbVoltage->setCurrentText(voltage);
     }
 
-    QSet<QString> manufacturers;
-    for (const auto &ied : parser.getIED()) {
-        if (!ied.manufacturer.isEmpty())
-            manufacturers.insert(ied.manufacturer);
+    if (!projectInfo.manufacturers.isEmpty()
+            && ui->editManufacturer->text().trimmed().isEmpty()) {
+        ui->editManufacturer->setText(projectInfo.manufacturers.join("; "));
     }
-    if (!manufacturers.isEmpty() && ui->editManufacturer->text().trimmed().isEmpty())
-        ui->editManufacturer->setText(manufacturers.values().join("; "));
 }
 
 QString ProjectEditDialog::projectName() const { return ui->editName->text().trimmed(); }
