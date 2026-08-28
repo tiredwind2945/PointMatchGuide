@@ -35,11 +35,12 @@ constexpr int kColumnPointNo = 2;
 constexpr int kColumnName = 3;
 constexpr int kColumnRcdReference = 4;
 constexpr int kColumnScdReference = 5;
-constexpr int kColumnMappingStatus = 6;
-constexpr int kColumnExecutionStatus = 7;
-constexpr int kColumnSentValue = 8;
-constexpr int kColumnReason = 9;
-constexpr int kColumnFinishedAt = 10;
+constexpr int kColumnIedName = 6;
+constexpr int kColumnMappingStatus = 7;
+constexpr int kColumnExecutionStatus = 8;
+constexpr int kColumnSentValue = 9;
+constexpr int kColumnReason = 10;
+constexpr int kColumnFinishedAt = 11;
 constexpr int kRoleExecutable = Qt::UserRole + 1;
 
 void setTextItem(QTableWidget *table, int row, int column, const QString &text)
@@ -204,11 +205,11 @@ void SequenceForwardingController::reset()
 
 void SequenceForwardingController::setupTable(QTableWidget *table)
 {
-    table->setColumnCount(11);
+    table->setColumnCount(12);
     table->setHorizontalHeaderLabels({
         QStringLiteral("选择"), QStringLiteral("顺序"), QStringLiteral("RCD点号"),
         QStringLiteral("点名"), QStringLiteral("RCD Reference"),
-        QStringLiteral("61850 Reference"), QStringLiteral("映射状态"),
+        QStringLiteral("61850 Reference"), QStringLiteral("IED"), QStringLiteral("映射状态"),
         QStringLiteral("执行状态"), QStringLiteral("发送值"), QStringLiteral("原因"),
         QStringLiteral("完成时间")});
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -305,6 +306,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         setTextItem(table, row, kColumnName, rcd.name);
         setTextItem(table, row, kColumnRcdReference, rcd.reference);
         setTextItem(table, row, kColumnScdReference, mapping.scdReference);
+        // 显示映射目标 IED，方便操作人员确认逐点转发的目标设备。
+        setTextItem(table, row, kColumnIedName, mapping.iedName);
         setTextItem(table, row, kColumnMappingStatus,
                     candidates.size() > 1 ? QStringLiteral("映射冲突")
                     : mapping.id > 0 && mapping.scdPointId > 0

@@ -39,6 +39,13 @@ bool pointMatchesFilter(const QString &filterIed, int filterType,
 bool pointHasReceiver(bool mmsIedConnected, bool gooseRunning,
                       const QStringList &gooseReferences, const QString &reference);
 
+/// 原始报文是否应投递到界面列表。总召报告属于批量操作，活跃期间仅显示
+/// 开始/完成摘要，详细帧保留在通信日志，防止主线程因瞬时大量帧而阻塞。
+inline bool shouldDisplayRawFrame(bool generalInterrogationActive)
+{
+    return !generalInterrogationActive;
+}
+
 /// 启动等待框的终态判定。服务已经运行（包括重复启动）或启动失败回到停止态时，
 /// 等待框都应立即结束；仅 Starting 等非终态继续等待。
 template<typename State>

@@ -9,6 +9,7 @@
 
 #include "iec61850simuhelper.h"
 #include "simu61850pointloader.h"
+#include "core/simucommunicationeventpolicy.h"
 
 #include <QtTest>
 
@@ -46,6 +47,8 @@ private slots:
     void pointReceiverPolicy();
     void scdPointsAreNormalized();
     void scdUnsupportedPointsAreIgnored();
+    void rawFramesAreSuppressedDuringGeneralInterrogation();
+    void rawFrameCacheIsBounded();
 };
 
 void Iec61850SimuHelperTest::scdPointsAreNormalized()
@@ -296,6 +299,21 @@ void Iec61850SimuHelperTest::pointReceiverPolicy()
     QVERIFY(!Iec61850Simu::pointHasReceiver(false, true, gooseRefs, QString()));
     // 异常状态：两条接收路径均不可用时必须拒绝。
     QVERIFY(!Iec61850Simu::pointHasReceiver(false, false, gooseRefs, target));
+}
+
+void Iec61850SimuHelperTest::rawFramesAreSuppressedDuringGeneralInterrogation()
+{
+    // 总召期间仅显示开始/完成摘要；结束后普通通信帧必须恢复显示。
+    QVERIFY(!Iec61850Simu::shouldDisplayRawFrame(true));
+    QVERIFY(Iec61850Simu::shouldDisplayRawFrame(false));
+}
+
+void Iec61850SimuHelperTest::rawFrameCacheIsBounded()
+{
+    // 正常、边界和异常行数均不得让列表保留数超过设定上限。
+    QCOMPARE(SimuCommunicationEventPolicy::rawFrameRowsToDiscard(500), 0);
+    QCOMPARE(SimuCommunicationEventPolicy::rawFrameRowsToDiscard(505), 5);
+    QCOMPARE(SimuCommunicationEventPolicy::rawFrameRowsToDiscard(-1), 0);
 }
 
 QTEST_MAIN(Iec61850SimuHelperTest)

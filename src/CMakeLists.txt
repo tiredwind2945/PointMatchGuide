@@ -907,6 +907,18 @@ target_link_libraries(pmg_iec61850simuhelper_test PRIVATE
     Qt5::Core Qt5::Test PowerComm::Data)
 add_test(NAME iec61850simuhelper COMMAND pmg_iec61850simuhelper_test)
 
+# IEC 61850 Server 公共门面：总召摘要信号须能被页面安全订阅。
+add_executable(pmg_iec61850serverfacade_test
+    test/iec61850serverfacadetest.cpp
+)
+target_include_directories(pmg_iec61850serverfacade_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+)
+target_link_libraries(pmg_iec61850serverfacade_test PRIVATE
+    Qt5::Core Qt5::Network Qt5::Xml Qt5::Test PowerComm::IEC61850Server
+)
+add_test(NAME iec61850serverfacade COMMAND pmg_iec61850serverfacade_test)
+
 # 映射重建单元测试（评审项5 跨 worker 公共流程重构的回归）
 # 用临时 SQLite 文件库执行 RCD→SCD→主站重建并校验结果；
 # 遥控/遥调名称相似度匹配（Control）依赖词典资源且属启发式，不在确定性单测覆盖。

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/simucommunicationeventpolicy.h"
+
 #include <QListWidget>
 #include <QDateTime>
 #include <QMenu>
@@ -67,8 +69,8 @@ inline void appendFrameToList(QListWidget *lw, const QByteArray &raw, bool sent)
             QString::fromLatin1(raw.toHex(' ').toUpper())));
     item->setForeground(sent ? QColor(0, 90, 180) : QColor(0, 130, 70));
     lw->addItem(item.release());
-    constexpr int MAX_FRAME_ROWS = 2000;
-    while (lw->count() > MAX_FRAME_ROWS) {
+    // 原始帧转为十六进制后体积较大，最多保留最近固定条数，避免报告突发拖慢主界面。
+    while (SimuCommunicationEventPolicy::rawFrameRowsToDiscard(lw->count()) > 0) {
         std::unique_ptr<QListWidgetItem> removed(lw->takeItem(0));
     }
     lw->scrollToBottom();

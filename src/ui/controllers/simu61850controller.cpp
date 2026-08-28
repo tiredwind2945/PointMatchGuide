@@ -5,7 +5,6 @@
 #include "dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "ui/simuuihelper.h"
-#include "ui/dialogs/iec61850simuhelper.h"
 #include "./include/networkhelper.h"
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
@@ -390,6 +389,12 @@ bool Simu61850Controller::ensureServer()
             this, &Simu61850Controller::onAssociationConnected, Qt::QueuedConnection);
     connect(server, &Ported61850Server::associationDisconnected,
             this, &Simu61850Controller::onAssociationDisconnected, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::generalInterrogationStarted,
+            this, &Simu61850Controller::onGeneralInterrogationStarted,
+            Qt::QueuedConnection);
+    connect(server, &Ported61850Server::generalInterrogationFinished,
+            this, &Simu61850Controller::onGeneralInterrogationFinished,
+            Qt::QueuedConnection);
     connect(server, &Ported61850Server::reportSent,
             this, &Simu61850Controller::onReportSent, Qt::QueuedConnection);
     connect(server, &Ported61850Server::writeRequested,
@@ -397,10 +402,16 @@ bool Simu61850Controller::ensureServer()
     connect(server, &Ported61850Server::eventOccurred,
             this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
     connect(server, &Ported61850Server::frameSent, this,
-            [this](const QByteArray &raw) { appendFrameToList(m_view.frames, raw, true); },
+            [this](const QByteArray &raw) {
+                if (Iec61850Simu::shouldDisplayRawFrame(!m_activeGiReports.isEmpty()))
+                    appendFrameToList(m_view.frames, raw, true);
+            },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::frameReceived, this,
-            [this](const QByteArray &raw) { appendFrameToList(m_view.frames, raw, false); },
+            [this](const QByteArray &raw) {
+                if (Iec61850Simu::shouldDisplayRawFrame(!m_activeGiReports.isEmpty()))
+                    appendFrameToList(m_view.frames, raw, false);
+            },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::errorOccurred, this,
             [this](const PowerComm::Error &error) {
@@ -1588,6 +1599,7 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_autoRow = -1;
         m_autoTick = 0;
         m_clientAssociations.clear();
+        m_activeGiReports.clear();
         emit clientCountChanged(0);
     }
     updateStatusBar();
@@ -1626,6 +1638,23 @@ void Simu61850Controller::onAssociationDisconnected(
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
+}
+
+void Simu61850Controller::onGeneralInterrogationStarted(const QString &reportReference,
+                                                        int itemCount)
+{
+    m_activeGiReports.insert(reportReference);
+    appendEvent(QStringLiteral("总召下发开始：%1，%2 个数据项")
+                    .arg(reportReference).arg(itemCount));
+}
+
+void Simu61850Controller::onGeneralInterrogationFinished(const QString &reportReference,
+                                                         int segmentCount, int itemCount,
+                                                         qint64 elapsedMs)
+{
+    m_activeGiReports.remove(reportReference);
+    appendEvent(QStringLiteral("总召下发完成：%1，%2 个分段、%3 个数据项，耗时 %4 ms")
+                    .arg(reportReference).arg(segmentCount).arg(itemCount).arg(elapsedMs));
 }
 
 void Simu61850Controller::onReportSent(const QString &ied, const QString &ref)

@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QMap>
+#include <QSet>
 #include <functional>
 #include <memory>
 #include "include/communicationfacades.h"
@@ -150,6 +151,10 @@ private slots:
         const PowerComm::Iec61850::AssociationInfo &association);
     void onAssociationDisconnected(
         const PowerComm::Iec61850::AssociationInfo &association);
+    /// 总召为批量报告，只展示开始/完成摘要并暂时抑制逐帧 UI 输出。
+    void onGeneralInterrogationStarted(const QString &reportReference, int itemCount);
+    void onGeneralInterrogationFinished(const QString &reportReference, int segmentCount,
+                                        int itemCount, qint64 elapsedMs);
     void onReportSent(const QString &ied, const QString &ref);
     void onPointChanged(const QString &ied, const QString &ref,
                         const QVariant &value, quint8 quality,
@@ -233,6 +238,8 @@ private:
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;
     QMap<quint64, PowerComm::Iec61850::AssociationInfo> m_clientAssociations;
+    /// 活跃总召期间不把大量原始报告帧逐条投递到主线程报文列表。
+    QSet<QString> m_activeGiReports;
     bool m_forwardUpdateInProgress = false;
     bool m_forwardUpdateSucceeded = false;
     QTimer *m_autoTimer = nullptr;
