@@ -2,7 +2,9 @@
 
 #include "core/sequenceforwardingengine.h"
 #include "core/sequenceforwardingpolicy.h"
+#include "custom_widgets/filterheaderview.h"
 #include "dbmanager.h"
+#include "ui/simuuihelper.h"
 #include "ui_mainwindow.h"
 
 #include <QAbstractItemView>
@@ -70,6 +72,8 @@ void SequenceForwardingController::init()
 {
     setupTable(ui->tbw_sequence_forwarding_yx);
     setupTable(ui->tbw_sequence_forwarding_yc);
+    setupFilterHeader(ui->tbw_sequence_forwarding_yx);
+    setupFilterHeader(ui->tbw_sequence_forwarding_yc);
 
     connect(ui->btn_sequence_forwarding_yx_start, &QPushButton::clicked, this,
             [this]() { startCurrentType(PointType::YX); });
@@ -115,6 +119,9 @@ void SequenceForwardingController::init()
                             == item.rcdPointId) {
                             table->item(row, kColumnExecutionStatus)->setText(
                                 QStringLiteral("执行中（%1/%2）").arg(index).arg(total));
+                            table->selectRow(row);
+                            table->scrollToItem(table->item(row, kColumnExecutionStatus),
+                                                QAbstractItemView::PositionAtCenter);
                             break;
                         }
                     }
@@ -204,6 +211,35 @@ void SequenceForwardingController::setupTable(QTableWidget *table)
     table->horizontalHeader()->setStretchLastSection(true);
 }
 
+void SequenceForwardingController::setupFilterHeader(QTableWidget *table)
+{
+    auto *filterHeader = new FilterHeaderView(Qt::Horizontal, table);
+    table->setHorizontalHeader(filterHeader);
+    filterHeader->setSortIndicatorShown(false);
+    connect(filterHeader, &FilterHeaderView::filterTextChanged, this,
+            [this, table](int column, const QString &text) {
+        const QString filter = text.trimmed();
+        if (filter.isEmpty())
+            m_columnFilters[table].remove(column);
+        else
+            m_columnFilters[table].insert(column, filter);
+        refilterTable(table);
+    });
+}
+
+void SequenceForwardingController::refilterTable(QTableWidget *table)
+{
+    const auto filters = m_columnFilters.value(table);
+    for (int row = 0; row < table->rowCount(); ++row) {
+        bool visible = true;
+        for (auto it = filters.cbegin(); visible && it != filters.cend(); ++it) {
+            const QTableWidgetItem *item = table->item(row, it.key());
+            visible = item && item->text().contains(it.value(), Qt::CaseInsensitive);
+        }
+        table->setRowHidden(row, !visible);
+    }
+}
+
 void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int pointType)
 {
     table->blockSignals(true);
@@ -278,6 +314,9 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
 
     const QString typeName = pointType == PointType::YX
         ? QStringLiteral("遥信") : QStringLiteral("遥测");
+    resizeTableColumnsToContents(table);
+    table->horizontalHeader()->setStretchLastSection(true);
+    refilterTable(table);
     statusLabel->setText(QStringLiteral("%1总数：%2，可执行：%3，未映射：%4")
                          .arg(typeName)
                          .arg(table->rowCount())

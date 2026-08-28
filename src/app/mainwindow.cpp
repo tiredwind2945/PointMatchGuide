@@ -361,10 +361,16 @@ void MainWindow::initChannelConfigPage()
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::clientCountChanged,
             this, [this](int count) {
         if (ui->lbl_sequence_forwarding_61850_status) {
-            ui->lbl_sequence_forwarding_61850_status->setText(
-                m_simu61850Ctrl->isServerRunning()
-                    ? QStringLiteral("61850：服务已启动，客户端 %1 个").arg(count)
-                    : QStringLiteral("61850：服务已停止"));
+            if (!m_simu61850Ctrl->isServerRunning()) {
+                ui->lbl_sequence_forwarding_61850_status->setText(
+                    QStringLiteral("61850：服务已停止"));
+            } else if (count > 0) {
+                ui->lbl_sequence_forwarding_61850_status->setText(
+                    QStringLiteral("61850：服务已启动，客户端 %1 个").arg(count));
+            } else {
+                ui->lbl_sequence_forwarding_61850_status->setText(
+                    QStringLiteral("61850：服务已启动，暂无客户端连接"));
+            }
         }
         if (count > 0)
             m_netConfigCtrl->updateChannelConnStatus(2,

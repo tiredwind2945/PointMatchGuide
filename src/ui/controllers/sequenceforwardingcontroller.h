@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QHash>
 #include <QVector>
 
 #include "core/sequenceforwardingtypes.h"
@@ -40,7 +41,9 @@ signals:
 
 private:
     void setupTable(QTableWidget *table);
+    void setupFilterHeader(QTableWidget *table);
     void reloadTaskTable(QTableWidget *table, int pointType);
+    void refilterTable(QTableWidget *table);
     QVector<SequenceForwardingItem> buildSnapshot(int pointType) const;
     SequenceForwardingConfig currentConfig() const;
     void loadConfig();
@@ -58,4 +61,5 @@ private:
     SequenceForwardingEngine *m_engine = nullptr;
     int m_activeRunId = 0;
     int m_activeProjectId = 0;
+    QHash<QTableWidget *, QHash<int, QString>> m_columnFilters;
 };

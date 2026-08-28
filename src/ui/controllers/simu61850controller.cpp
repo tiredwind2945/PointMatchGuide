@@ -1594,6 +1594,7 @@ void Simu61850Controller::onAssociationConnected(
     if (association.associationId != 0)
         m_clientAssociations.insert(association.associationId, association);
     emit clientCountChanged(clientCount());
+    updateStatusBar();
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
@@ -1604,6 +1605,7 @@ void Simu61850Controller::onAssociationDisconnected(
 {
     m_clientAssociations.remove(association.associationId);
     emit clientCountChanged(clientCount());
+    updateStatusBar();
     if (!hasActiveReceiver() && m_autoTimer && m_autoTimer->isActive()) {
         m_autoTimer->stop();
         m_autoRow = -1;

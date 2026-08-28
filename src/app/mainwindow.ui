@@ -5153,273 +5153,273 @@
             <widget class="QLabel" name="lbl_station_check_summary"/>
            </item>
           </layout>
-          </widget>
-          <widget class="QWidget" name="tab_sequence_forwarding">
-           <attribute name="title">
-            <string>顺序转发</string>
-           </attribute>
-           <layout class="QVBoxLayout" name="vl_sequence_forwarding">
-            <property name="leftMargin">
-             <number>6</number>
-            </property>
-            <property name="topMargin">
-             <number>6</number>
-            </property>
-            <property name="rightMargin">
-             <number>6</number>
-            </property>
-            <property name="bottomMargin">
-             <number>6</number>
-            </property>
-            <item>
-             <widget class="QLabel" name="lbl_sequence_forwarding_hint">
-              <property name="wordWrap">
-               <bool>true</bool>
-              </property>
-              <property name="text">
-               <string>按当前页面的 RCD 类型内顺序，将已映射的 IEC 61850 点位逐点转发。遥信和遥测任务相互独立，点击开始转发只执行当前页面。</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QCheckBox" name="chk_sequence_forwarding_advanced">
-              <property name="toolTip">
-               <string>显示 IEC 61850 装置模拟调试页面</string>
-              </property>
-              <property name="text">
-               <string>显示高级调试页面</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <layout class="QHBoxLayout" name="hl_sequence_forwarding_linkstatus">
-              <item>
-               <widget class="QLabel" name="lbl_sequence_forwarding_61850_status">
-                <property name="text">
-                 <string>61850：服务已停止</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <spacer name="sp_sequence_forwarding_linkstatus">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
-               <widget class="QPushButton" name="btn_sequence_forwarding_disconnect_all">
-                <property name="toolTip">
-                 <string>停止顺序转发、断开全部通道并停止61850服务</string>
-                </property>
-                <property name="text">
-                 <string>断开全部通道</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QHBoxLayout" name="hl_sequence_forwarding_parameters">
-              <item>
-               <widget class="QLabel" name="lbl_sequence_forwarding_interval">
-                <property name="text">
-                 <string>相邻点间隔(ms)：</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QSpinBox" name="spb_sequence_forwarding_interval">
-                <property name="maximum">
-                 <number>600000</number>
-                </property>
-                <property name="value">
-                 <number>200</number>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_sequence_forwarding_yx_first">
-                <property name="text">
-                 <string>遥信首发值：</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QComboBox" name="cmb_sequence_forwarding_yx_first">
-                <item>
-                 <property name="text">
-                  <string>合</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>分</string>
-                 </property>
-                </item>
-               </widget>
-              </item>
-              <item>
-               <widget class="QLabel" name="lbl_sequence_forwarding_yc_initial">
-                <property name="text">
-                 <string>遥测起始值：</string>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <widget class="QDoubleSpinBox" name="dsb_sequence_forwarding_yc_initial">
-                <property name="decimals">
-                 <number>3</number>
-                </property>
-                <property name="minimum">
-                 <double>-1000000000.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>1000000000.000000000000000</double>
-                </property>
-                <property name="value">
-                 <double>50.000000000000000</double>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <spacer name="sp_sequence_forwarding_parameters">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <widget class="QTabWidget" name="tab_sequence_forwarding_type">
-              <widget class="QWidget" name="tab_sequence_forwarding_yx">
-               <attribute name="title">
-                <string>遥信转发</string>
-               </attribute>
-               <layout class="QVBoxLayout" name="vl_sequence_forwarding_yx">
-                <item>
-                 <layout class="QHBoxLayout" name="hl_sequence_forwarding_yx_action">
-                  <item>
-                   <widget class="QLabel" name="lbl_sequence_forwarding_yx_status">
-                    <property name="text">
-                     <string>就绪：等待加载遥信顺序任务。</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
-                   <spacer name="sp_sequence_forwarding_yx_action">
-                    <property name="orientation">
-                     <enum>Qt::Horizontal</enum>
-                    </property>
-                    <property name="sizeHint" stdset="0">
-                     <size>
-                      <width>40</width>
-                      <height>20</height>
-                     </size>
-                    </property>
-                   </spacer>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="btn_sequence_forwarding_yx_start">
-                    <property name="text">
-                     <string>开始转发</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="btn_sequence_forwarding_yx_pause">
-                    <property name="text">
-                     <string>暂停</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="btn_sequence_forwarding_yx_stop">
-                    <property name="text">
-                     <string>停止</string>
-                    </property>
-                   </widget>
-                  </item>
-                 </layout>
-                </item>
-                <item>
-                 <widget class="QTableWidget" name="tbw_sequence_forwarding_yx"/>
-                </item>
-               </layout>
+         </widget>
+         <widget class="QWidget" name="tab_sequence_forwarding">
+          <attribute name="title">
+           <string>顺序转发</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="vl_sequence_forwarding">
+           <property name="leftMargin">
+            <number>6</number>
+           </property>
+           <property name="topMargin">
+            <number>6</number>
+           </property>
+           <property name="rightMargin">
+            <number>6</number>
+           </property>
+           <property name="bottomMargin">
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QLabel" name="lbl_sequence_forwarding_hint">
+             <property name="text">
+              <string>按当前页面的 RCD 类型内顺序，将已映射的 IEC 61850 点位逐点转发。遥信和遥测任务相互独立，点击开始转发只执行当前页面。</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="hl_sequence_forwarding_linkstatus">
+             <item>
+              <widget class="QCheckBox" name="chk_sequence_forwarding_advanced">
+               <property name="toolTip">
+                <string>显示 IEC 61850 装置模拟调试页面</string>
+               </property>
+               <property name="text">
+                <string>显示高级调试页面</string>
+               </property>
               </widget>
-              <widget class="QWidget" name="tab_sequence_forwarding_yc">
-               <attribute name="title">
-                <string>遥测转发</string>
-               </attribute>
-               <layout class="QVBoxLayout" name="vl_sequence_forwarding_yc">
-                <item>
-                 <layout class="QHBoxLayout" name="hl_sequence_forwarding_yc_action">
-                  <item>
-                   <widget class="QLabel" name="lbl_sequence_forwarding_yc_status">
-                    <property name="text">
-                     <string>就绪：等待加载遥测顺序任务。</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
-                   <spacer name="sp_sequence_forwarding_yc_action">
-                    <property name="orientation">
-                     <enum>Qt::Horizontal</enum>
-                    </property>
-                    <property name="sizeHint" stdset="0">
-                     <size>
-                      <width>40</width>
-                      <height>20</height>
-                     </size>
-                    </property>
-                   </spacer>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="btn_sequence_forwarding_yc_start">
-                    <property name="text">
-                     <string>开始转发</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="btn_sequence_forwarding_yc_pause">
-                    <property name="text">
-                     <string>暂停</string>
-                    </property>
-                   </widget>
-                  </item>
-                  <item>
-                   <widget class="QPushButton" name="btn_sequence_forwarding_yc_stop">
-                    <property name="text">
-                     <string>停止</string>
-                    </property>
-                   </widget>
-                  </item>
-                 </layout>
-                </item>
-                <item>
-                 <widget class="QTableWidget" name="tbw_sequence_forwarding_yc"/>
-                </item>
-               </layout>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_10">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_sequence_forwarding_61850_status">
+               <property name="text">
+                <string>61850：服务已停止</string>
+               </property>
               </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_sequence_forwarding_disconnect_all">
+               <property name="toolTip">
+                <string>停止顺序转发、断开全部通道并停止61850服务</string>
+               </property>
+               <property name="text">
+                <string>断开全部通道</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="hl_sequence_forwarding_parameters">
+             <item>
+              <widget class="QLabel" name="lbl_sequence_forwarding_interval">
+               <property name="text">
+                <string>相邻点间隔(ms)：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QSpinBox" name="spb_sequence_forwarding_interval">
+               <property name="maximum">
+                <number>600000</number>
+               </property>
+               <property name="value">
+                <number>200</number>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_sequence_forwarding_yx_first">
+               <property name="text">
+                <string>遥信首发值：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QComboBox" name="cmb_sequence_forwarding_yx_first">
+               <item>
+                <property name="text">
+                 <string>合</string>
+                </property>
+               </item>
+               <item>
+                <property name="text">
+                 <string>分</string>
+                </property>
+               </item>
+              </widget>
+             </item>
+             <item>
+              <widget class="QLabel" name="lbl_sequence_forwarding_yc_initial">
+               <property name="text">
+                <string>遥测起始值：</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QDoubleSpinBox" name="dsb_sequence_forwarding_yc_initial">
+               <property name="decimals">
+                <number>3</number>
+               </property>
+               <property name="minimum">
+                <double>-1000000000.000000000000000</double>
+               </property>
+               <property name="maximum">
+                <double>1000000000.000000000000000</double>
+               </property>
+               <property name="value">
+                <double>50.000000000000000</double>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="sp_sequence_forwarding_parameters">
+               <property name="orientation">
+                <enum>Qt::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QTabWidget" name="tab_sequence_forwarding_type">
+             <widget class="QWidget" name="tab_sequence_forwarding_yx">
+              <attribute name="title">
+               <string>遥信转发</string>
+              </attribute>
+              <layout class="QVBoxLayout" name="vl_sequence_forwarding_yx">
+               <item>
+                <layout class="QHBoxLayout" name="hl_sequence_forwarding_yx_action">
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yx_status">
+                   <property name="text">
+                    <string>就绪：等待加载遥信顺序任务。</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="sp_sequence_forwarding_yx_action">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>40</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_yx_start">
+                   <property name="text">
+                    <string>开始转发</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_yx_pause">
+                   <property name="text">
+                    <string>暂停</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_yx_stop">
+                   <property name="text">
+                    <string>停止</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </item>
+               <item>
+                <widget class="QTableWidget" name="tbw_sequence_forwarding_yx"/>
+               </item>
+              </layout>
              </widget>
-            </item>
-           </layout>
-          </widget>
-          <widget class="QWidget" name="tab_master_station_point_match">
+             <widget class="QWidget" name="tab_sequence_forwarding_yc">
+              <attribute name="title">
+               <string>遥测转发</string>
+              </attribute>
+              <layout class="QVBoxLayout" name="vl_sequence_forwarding_yc">
+               <item>
+                <layout class="QHBoxLayout" name="hl_sequence_forwarding_yc_action">
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yc_status">
+                   <property name="text">
+                    <string>就绪：等待加载遥测顺序任务。</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="sp_sequence_forwarding_yc_action">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>40</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_yc_start">
+                   <property name="text">
+                    <string>开始转发</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_yc_pause">
+                   <property name="text">
+                    <string>暂停</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_yc_stop">
+                   <property name="text">
+                    <string>停止</string>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </item>
+               <item>
+                <widget class="QTableWidget" name="tbw_sequence_forwarding_yc"/>
+               </item>
+              </layout>
+             </widget>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="tab_master_station_point_match">
           <attribute name="title">
            <string>主厂站自动对点</string>
           </attribute>
@@ -6059,10 +6059,10 @@
  <resources/>
  <connections/>
  <buttongroups>
+  <buttongroup name="rdogroup_104"/>
+  <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="bgrp_backend_channel"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
-  <buttongroup name="rdogroup_61850"/>
-  <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>
