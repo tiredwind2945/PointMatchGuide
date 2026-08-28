@@ -223,10 +223,11 @@ void NetworkToolValidationTest::parsesArpOutputs()
     QCOMPARE(windows.size(), 1);
     QCOMPARE(windows.first().macAddress, QStringLiteral("00-50-56-c0-00-01"));
 
-    const auto linux = NetworkTool::parseArpOutput(QStringLiteral(
+    // 不使用 linux 作为变量名：GCC 在部分配置下将其定义为平台预处理宏。
+    const auto linuxEntries = NetworkTool::parseArpOutput(QStringLiteral(
         "192.168.1.1 dev eth0 lladdr 00:50:56:c0:00:01 REACHABLE\n"));
-    QCOMPARE(linux.size(), 1);
-    QCOMPARE(linux.first().type, QStringLiteral("REACHABLE"));
+    QCOMPARE(linuxEntries.size(), 1);
+    QCOMPARE(linuxEntries.first().type, QStringLiteral("REACHABLE"));
 }
 
 void NetworkToolValidationTest::filtersExactListeningPort()
