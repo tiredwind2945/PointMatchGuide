@@ -24,16 +24,22 @@ Protocol61850Dialog::Protocol61850Dialog(QWidget *parent)
 
     m_gooseChk = new QCheckBox("启用GOOSE发布", this);
     m_svChk    = new QCheckBox("启用SV发布", this);
-
+    m_remoteDeviceClientIpLe = new QLineEdit(this);
+    m_monitoringBackendClientIpLe = new QLineEdit(this);
+    m_requireDualClientReportChk = new QCheckBox(
+        "转发要求远动机和监控后台均已启用报告", this);
     auto *form = new QFormLayout;
     form->addRow("协议版本：", m_versionCmb);
     form->addRow("端口：", m_portLe);
+    form->addRow("远动机 Client IP：", m_remoteDeviceClientIpLe);
+    form->addRow("监控后台 Client IP：", m_monitoringBackendClientIpLe);
 
     auto *chkLayout = new QHBoxLayout;
     chkLayout->addWidget(m_gooseChk);
     chkLayout->addStretch();
     chkLayout->addWidget(m_svChk);
     form->addRow("发布：", chkLayout);
+    form->addRow("双 Client：", m_requireDualClientReportChk);
 
     auto *btnBox = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -44,7 +50,7 @@ Protocol61850Dialog::Protocol61850Dialog(QWidget *parent)
     layout->addLayout(form);
     layout->addWidget(btnBox);
 
-    setFixedWidth(360);
+    setFixedWidth(440);
 }
 
 QString Protocol61850Dialog::version() const
@@ -86,4 +92,34 @@ bool Protocol61850Dialog::svEnabled() const
 void Protocol61850Dialog::setSvEnabled(bool on)
 {
     m_svChk->setChecked(on);
+}
+
+QString Protocol61850Dialog::remoteDeviceClientIp() const
+{
+    return m_remoteDeviceClientIpLe->text().trimmed();
+}
+
+void Protocol61850Dialog::setRemoteDeviceClientIp(const QString &ip)
+{
+    m_remoteDeviceClientIpLe->setText(ip.trimmed());
+}
+
+QString Protocol61850Dialog::monitoringBackendClientIp() const
+{
+    return m_monitoringBackendClientIpLe->text().trimmed();
+}
+
+void Protocol61850Dialog::setMonitoringBackendClientIp(const QString &ip)
+{
+    m_monitoringBackendClientIpLe->setText(ip.trimmed());
+}
+
+bool Protocol61850Dialog::requireDualClientReport() const
+{
+    return m_requireDualClientReportChk->isChecked();
+}
+
+void Protocol61850Dialog::setRequireDualClientReport(bool required)
+{
+    m_requireDualClientReportChk->setChecked(required);
 }

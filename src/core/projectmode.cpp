@@ -67,7 +67,7 @@ UiPolicy uiPolicy(const QString &mode)
         return {false, true, false, false, true, true, false, true, false};
     }
     if (normalized == QLatin1String(kSequenceForwarding)) {
-        // 顺序转发只模拟 IEC 61850 上行数据，不加载 104 与后台闭环能力。
+        // 顺序转发只模拟 IEC 61850 上行数据，不建立本工具主动连接后台的通道。
         return {false, true, false, false, false, true, false, false, true};
     }
     return {true, true, true, true, true, true, true, false, false};

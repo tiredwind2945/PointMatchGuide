@@ -61,6 +61,7 @@ private:
     void finishActiveRun(int total, int completed, int succeeded, int failed,
                          SequenceForwardingFinishReason reason);
     void setStatusText(int pointType, const QString &text);
+    void setTaskStatistics(int pointType, int total, int executable, int unmapped);
 
     Ui::MainWindow *ui = nullptr;
     SequenceForwardingEngine *m_engine = nullptr;

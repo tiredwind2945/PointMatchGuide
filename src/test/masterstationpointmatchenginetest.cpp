@@ -13,6 +13,7 @@ public:
     bool connected104 = true;
     bool running61850 = true;
     int clients = 1;
+    bool requiredReceivers = true;
     int yxSendCount = 0;
     int ycSendCount = 0;
     QString lastReference;
@@ -25,6 +26,7 @@ public:
     int commonAddress() const override { return 1; }
     bool is61850ServerRunning() const override { return running61850; }
     int clientCount() const override { return clients; }
+    bool hasRequiredReportReceivers() const override { return requiredReceivers && clients > 0; }
     bool is61850PointReady(const QString &, int) const override { return pointReady; }
     bool readYXValue(const QString &, bool &value) const override { value = false; return pointReady; }
     bool simulateYX(const QString &reference, bool value, quint8 quality,

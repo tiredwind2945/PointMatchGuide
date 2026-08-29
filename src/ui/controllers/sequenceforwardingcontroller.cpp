@@ -17,7 +17,6 @@
 #include <QDoubleValidator>
 #include <QHash>
 #include <QHeaderView>
-#include <QLabel>
 #include <QPushButton>
 #include <QSet>
 #include <QSignalBlocker>
@@ -62,12 +61,6 @@ QTableWidget *tableForType(Ui::MainWindow *ui, int pointType)
 {
     return pointType == PointType::YX
         ? ui->tbw_sequence_forwarding_yx : ui->tbw_sequence_forwarding_yc;
-}
-
-QLabel *statusForType(Ui::MainWindow *ui, int pointType)
-{
-    return pointType == PointType::YX
-        ? ui->lbl_sequence_forwarding_yx_status : ui->lbl_sequence_forwarding_yc_status;
 }
 
 /// 使用与 MappingStore 一致的三级规则定位 SCD 点，避免页面与自动映射口径漂移。
@@ -320,8 +313,8 @@ void SequenceForwardingController::reset()
         m_engine->stop();
     ui->tbw_sequence_forwarding_yx->setRowCount(0);
     ui->tbw_sequence_forwarding_yc->setRowCount(0);
-    ui->lbl_sequence_forwarding_yx_status->setText(QStringLiteral("就绪：等待加载遥信顺序任务。"));
-    ui->lbl_sequence_forwarding_yc_status->setText(QStringLiteral("就绪：等待加载遥测顺序任务。"));
+    setTaskStatistics(PointType::YX, 0, 0, 0);
+    setTaskStatistics(PointType::YC, 0, 0, 0);
     m_activeRunId = 0;
     m_activeProjectId = 0;
     m_activePointType = PointType::Unknown;
@@ -383,10 +376,10 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     captureManualValues(table, pointType);
     table->blockSignals(true);
     table->setRowCount(0);
-    QLabel *statusLabel = statusForType(ui, pointType);
 
     if (!DBManager::instance().isProjectOpen()) {
-        statusLabel->setText(QStringLiteral("未打开工程。"));
+        setStatusText(pointType, QStringLiteral("未打开工程。"));
+        setTaskStatistics(pointType, 0, 0, 0);
         table->blockSignals(false);
         return;
     }
@@ -511,11 +504,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     resizeTableColumnsToContents(table);
     table->horizontalHeader()->setStretchLastSection(true);
     refilterTable(table);
-    statusLabel->setText(QStringLiteral("%1总数：%2，可执行：%3，未映射：%4")
-                         .arg(typeName)
-                         .arg(table->rowCount())
-                         .arg(executableCount)
-                         .arg(unmappedCount));
+    setStatusText(pointType, QStringLiteral("就绪：已加载%1顺序任务。").arg(typeName));
+    setTaskStatistics(pointType, table->rowCount(), executableCount, unmappedCount);
     table->blockSignals(false);
     applyTransferMode(pointType);
 }
@@ -997,5 +987,29 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
 
 void SequenceForwardingController::setStatusText(int pointType, const QString &text)
 {
-    statusForType(ui, pointType)->setText(text);
+    // 当前界面将任务统计单独展示，状态信息保留在任务表提示中，
+    // 避免覆盖“总数 / 可执行 / 未映射”三个固定统计标签。
+    QTableWidget *table = tableForType(ui, pointType);
+    table->setToolTip(text);
+    table->setStatusTip(text);
+}
+
+void SequenceForwardingController::setTaskStatistics(int pointType, int total, int executable,
+                                                      int unmapped)
+{
+    if (pointType == PointType::YX) {
+        ui->lbl_sequence_forwarding_yx_total->setText(
+            QStringLiteral("遥信总数：%1").arg(total));
+        ui->lbl_sequence_forwarding_yx_executable->setText(
+            QStringLiteral("可执行：%1").arg(executable));
+        ui->lbl_sequence_forwarding_yx_unmapped->setText(
+            QStringLiteral("未映射：%1").arg(unmapped));
+        return;
+    }
+    ui->lbl_sequence_forwarding_yc_total->setText(
+        QStringLiteral("遥测总数：%1").arg(total));
+    ui->lbl_sequence_forwarding_yc_executable->setText(
+        QStringLiteral("可执行：%1").arg(executable));
+    ui->lbl_sequence_forwarding_yc_unmapped->setText(
+        QStringLiteral("未映射：%1").arg(unmapped));
 }

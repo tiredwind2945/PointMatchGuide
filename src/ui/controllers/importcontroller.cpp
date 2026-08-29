@@ -31,6 +31,16 @@ static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 #include <QCryptographicHash>
 #include <QDebug>
 
+namespace {
+
+/// 主站点表底层使用 QXlsx，只接受 Office Open XML 工作簿。
+bool isSupportedMasterPointTable(const QString &filePath)
+{
+    return QFileInfo(filePath).suffix().compare(QStringLiteral("xlsx"), Qt::CaseInsensitive) == 0;
+}
+
+}  // namespace
+
 ImportController::ImportController(Ui::MainWindow *ui, MainWindow *window)
     : ui(ui)
     , m_window(window)
@@ -51,11 +61,17 @@ void ImportController::init()
                 return;
         }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-        QString selectedFile = QFileDialog::getOpenFileName(m_window, tr("选择EXCEL文件"), lastDir, "EXCEL文件(*.xlsx *.XLSX *.xls *.XLS)");
+        QString selectedFile = QFileDialog::getOpenFileName(
+            m_window, tr("选择主站点表文件"), lastDir, tr("Excel 工作簿 (*.xlsx)"));
         if(!QFileInfo(selectedFile).isFile()) {
             // QMessageBox::warning(m_window, "提示", "请选择有效的EXCEL文件！");
             ui->lbl_isimport_excel->setText("未导入EXCEL文件");
             ui->lbl_isimport_excel->setToolTip("");
+            return;
+        }
+        if (!isSupportedMasterPointTable(selectedFile)) {
+            QMessageBox::warning(m_window, tr("主站点表导入"),
+                                 tr("仅支持 .xlsx 格式；请将 .xls 文件另存为 .xlsx 后再导入。"));
             return;
         }
 
@@ -703,6 +719,12 @@ void ImportController::startExcelImport(const QString &copiedFile)
 {
     if (m_excelImportInProgress)
         return;
+    // 即使调用方绕过文件对话框，也不允许把旧版 .xls 交给 QXlsx 解析器。
+    if (!isSupportedMasterPointTable(copiedFile)) {
+        QMessageBox::warning(m_window, tr("主站点表导入"),
+                             tr("仅支持 .xlsx 格式；请将 .xls 文件另存为 .xlsx 后再导入。"));
+        return;
+    }
     m_excelImportInProgress = true;
     m_excelImportLastFile = copiedFile;
 

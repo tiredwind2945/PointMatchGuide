@@ -23,7 +23,7 @@ SequenceForwardingEngine::SequenceForwardingEngine(PointMatchTransport *transpor
 bool SequenceForwardingEngine::isLinkReady() const
 {
     return m_transport && m_transport->is61850ServerRunning()
-        && m_transport->clientCount() > 0;
+        && m_transport->hasRequiredReportReceivers();
 }
 
 bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,

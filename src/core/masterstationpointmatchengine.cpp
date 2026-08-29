@@ -24,7 +24,7 @@ MasterStationPointMatchEngine::MasterStationPointMatchEngine(PointMatchTransport
     connect(m_transport, &PointMatchTransport::channelStateChanged, this, [this]() {
         if (m_running && (!m_transport->is104Connected()
                           || !m_transport->is61850ServerRunning()
-                          || m_transport->clientCount() <= 0)) {
+                          || !m_transport->hasRequiredReportReceivers())) {
             stop();
             emit stateChanged(QStringLiteral("已停止（通道断开）"));
         }
@@ -63,8 +63,8 @@ bool MasterStationPointMatchEngine::start(QString *error)
         return fail(QStringLiteral("104 接收通道未连接"));
     if (!m_transport->is61850ServerRunning())
         return fail(QStringLiteral("61850 服务未启动"));
-    if (m_transport->clientCount() <= 0)
-        return fail(QStringLiteral("通信网关机/远动机尚未接入 61850 服务"));
+    if (!m_transport->hasRequiredReportReceivers())
+        return fail(QStringLiteral("远动机或监控后台未接入 61850 服务，或尚未启用 RptEna"));
 
     m_running = true;
     m_paused = false;
@@ -138,11 +138,11 @@ void MasterStationPointMatchEngine::processYX(quint32 ioa, bool value, quint8 qu
     const PointMappingRecord &mapping = mappings.first();
     // 远动机/网关机全部断开时不得谎报“模型已更新”：模型写入无人订阅，
     // 单独给出原因，便于与 Reference/类型问题区分。
-    if (m_transport->clientCount() <= 0) {
+    if (!m_transport->hasRequiredReportReceivers()) {
         emitMappedRejected(mapping, ioa, PointType::YX,
                            value ? QStringLiteral("1") : QStringLiteral("0"),
                            quality, timestamp, QStringLiteral("SEND_FAILED"),
-                           QStringLiteral("通信网关机/远动机未接入 61850 服务"));
+                           QStringLiteral("远动机或监控后台未就绪，无法同时转发"));
         return;
     }
     if (!m_transport->is61850PointReady(mapping.scdReference, PointType::YX)) {
@@ -217,10 +217,10 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
 
     const PointMappingRecord &mapping = mappings.first();
     // 与遥信一致：远动机未接入时不得更新模型并谎报成功。
-    if (m_transport->clientCount() <= 0) {
+    if (!m_transport->hasRequiredReportReceivers()) {
         emitMappedRejected(mapping, ioa, PointType::YC, QString::number(value, 'g', 8),
                            quality, timestamp, QStringLiteral("SEND_FAILED"),
-                           QStringLiteral("通信网关机/远动机未接入 61850 服务"));
+                           QStringLiteral("远动机或监控后台未就绪，无法同时转发"));
         return;
     }
     if (!m_transport->is61850PointReady(mapping.scdReference, PointType::YC)) {

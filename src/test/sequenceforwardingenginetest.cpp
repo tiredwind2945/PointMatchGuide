@@ -15,6 +15,7 @@ class FakeTransport final : public PointMatchTransport
 public:
     bool serverRunning = true;
     int clients = 1;
+    bool requiredReceivers = true;
     bool pointReady = true;
     bool yxReadable = true;
     bool updateSucceeds = true;
@@ -27,6 +28,7 @@ public:
     int commonAddress() const override { return 0; }
     bool is61850ServerRunning() const override { return serverRunning; }
     int clientCount() const override { return clients; }
+    bool hasRequiredReportReceivers() const override { return requiredReceivers && clients > 0; }
     bool is61850PointReady(const QString &, int) const override { return pointReady; }
     bool readYXValue(const QString &reference, bool &value) const override
     {

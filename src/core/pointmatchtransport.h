@@ -18,6 +18,8 @@ public:
     virtual int commonAddress() const = 0;
     virtual bool is61850ServerRunning() const = 0;
     virtual int clientCount() const = 0;
+    /// 当前工程要求的 61850 报告接收方是否均已连接且启用 RptEna。
+    virtual bool hasRequiredReportReceivers() const = 0;
     /// 目标 Reference 是否存在、类型兼容且所属 IED 当前具备接收方。
     virtual bool is61850PointReady(const QString &reference, int pointType) const = 0;
     /// 读取 Server 当前遥信值。顺序转发据此只在目标值相同时补一次反向变位。

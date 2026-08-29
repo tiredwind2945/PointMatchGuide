@@ -23,6 +23,7 @@ class Iec61850ServerFacadeTest : public QObject
 
 private slots:
     void generalInterrogationSummarySignalsArePublic();
+    void perAssociationReportSignalsArePublic();
 };
 
 void Iec61850ServerFacadeTest::generalInterrogationSummarySignalsArePublic()
@@ -30,6 +31,15 @@ void Iec61850ServerFacadeTest::generalInterrogationSummarySignalsArePublic()
     const QMetaObject &metaObject = PowerComm::Iec61850::Iec61850Server::staticMetaObject;
     QVERIFY(hasSignal(metaObject, "generalInterrogationStarted"));
     QVERIFY(hasSignal(metaObject, "generalInterrogationFinished"));
+}
+
+void Iec61850ServerFacadeTest::perAssociationReportSignalsArePublic()
+{
+    const QMetaObject &metaObject = PowerComm::Iec61850::Iec61850Server::staticMetaObject;
+    QVERIFY(hasSignal(metaObject, "associationConnected"));
+    QVERIFY(hasSignal(metaObject, "associationDisconnected"));
+    QVERIFY(hasSignal(metaObject, "reportControlStateChanged"));
+    QVERIFY(hasSignal(metaObject, "reportSubmitted"));
 }
 
 QTEST_APPLESS_MAIN(Iec61850ServerFacadeTest)

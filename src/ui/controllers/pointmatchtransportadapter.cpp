@@ -24,6 +24,8 @@ PointMatchTransportAdapter::PointMatchTransportAdapter(
                 this, [this]() { emit channelStateChanged(); });
         connect(m_simu61850, &Simu61850Controller::clientCountChanged,
                 this, [this]() { emit channelStateChanged(); });
+        connect(m_simu61850, &Simu61850Controller::reportReadinessChanged,
+                this, [this]() { emit channelStateChanged(); });
     }
 }
 
@@ -35,6 +37,8 @@ bool PointMatchTransportAdapter::is61850ServerRunning() const
 { return m_simu61850 && m_simu61850->isServerRunning(); }
 int PointMatchTransportAdapter::clientCount() const
 { return m_simu61850 ? m_simu61850->clientCount() : 0; }
+bool PointMatchTransportAdapter::hasRequiredReportReceivers() const
+{ return m_simu61850 && m_simu61850->hasRequiredReportReceivers(); }
 bool PointMatchTransportAdapter::is61850PointReady(const QString &reference, int pointType) const
 { return m_simu61850 && m_simu61850->isPointReady(reference, pointType); }
 bool PointMatchTransportAdapter::readYXValue(const QString &reference, bool &value) const

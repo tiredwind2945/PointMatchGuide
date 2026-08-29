@@ -41,6 +41,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 #include "models/simu61850filterproxy.h"
 #include "validate/validatormanager.h"
 #include <QComboBox>
+#include <QApplication>
 #include <QMessageBox>
 #include <QSettings>
 #include <QFileDialog>
@@ -305,11 +306,17 @@ void MainWindow::initChannelConfigPage()
         dlg.setMmsPort(m_channelCtrl->mmsPort());
         dlg.setGooseEnabled(m_channelCtrl->gooseEnabled());
         dlg.setSvEnabled(m_channelCtrl->svEnabled());
+        dlg.setRemoteDeviceClientIp(m_channelCtrl->remoteDeviceClientIp());
+        dlg.setMonitoringBackendClientIp(m_channelCtrl->monitoringBackendClientIp());
+        dlg.setRequireDualClientReport(m_channelCtrl->requireDualClientReport());
         if (dlg.exec() == QDialog::Accepted) {
             m_channelCtrl->setProtocolVersion(dlg.version());
             m_channelCtrl->setMmsPort(dlg.mmsPort());
             m_channelCtrl->setGooseEnabled(dlg.gooseEnabled());
             m_channelCtrl->setSvEnabled(dlg.svEnabled());
+            m_channelCtrl->setRemoteDeviceClientIp(dlg.remoteDeviceClientIp());
+            m_channelCtrl->setMonitoringBackendClientIp(dlg.monitoringBackendClientIp());
+            m_channelCtrl->setRequireDualClientReport(dlg.requireDualClientReport());
             // 弹窗"确定"即持久化协议配置，取消勾选 GOOSE/SV 立即生效；
             // 否则未点"保存并应用"时库中仍为旧值，启动 61850 会额外触发 GOOSE 提权
             if (DBManager::instance().isProjectOpen()) {
@@ -318,6 +325,8 @@ void MainWindow::initChannelConfigPage()
                 if (!err.isEmpty())
                     QMessageBox::warning(this, "61850协议配置",
                                          "协议配置保存失败:\n" + err);
+                else if (m_simu61850Ctrl)
+                    m_simu61850Ctrl->reloadClientReadinessConfig();
             }
         }
     });
@@ -381,6 +390,20 @@ void MainWindow::initChannelConfigPage()
                 QString("客户端已连接（%1）").arg(count));
         else if (m_simu61850Ctrl->isServerRunning())
             m_netConfigCtrl->updateChannelConnStatus(2, "已启动");
+    });
+    connect(m_simu61850Ctrl.get(), &Simu61850Controller::reportReadinessChanged,
+            this, [this]() {
+        if (!m_simu61850Ctrl->isServerRunning())
+            return;
+        const bool ready = m_simu61850Ctrl->hasRequiredReportReceivers();
+        if (ui->lbl_sequence_forwarding_61850_status) {
+            ui->lbl_sequence_forwarding_61850_status->setText(ready
+                ? QStringLiteral("61850：远动机和监控后台报告已就绪")
+                : QStringLiteral("61850：等待远动机/监控后台连接并启用 RptEna"));
+        }
+        m_netConfigCtrl->updateChannelConnStatus(
+            2, ready ? QStringLiteral("双 Client 报告已就绪")
+                     : QStringLiteral("等待双 Client 报告就绪"));
     });
     connect(ui->btn_netconfig_backend, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
@@ -644,6 +667,14 @@ void MainWindow::showMasterSimDialog()
     // 主站模拟不进入五步向导，直接使用独立的 IEC 104 主站工作窗口。
     // 使用独立顶层窗口；若以主窗口为 owner，Windows 在隐藏 owner 时可能连带隐藏对话框。
     auto *dialog = new Iec104ClientDialog(nullptr);
+    // QDialog 即使 parent 为空仍保持 Qt::Dialog 类型；当承载它的主窗口随后隐藏时，
+    // Windows 可能不会为该对话框保留独立任务栏按钮。显式切换为 Qt::Window，
+    // 使主站模拟工作台成为真正的应用顶层窗口，并沿用全局应用图标。
+    dialog->setWindowFlags(((dialog->windowFlags() & ~Qt::WindowType_Mask) | Qt::Window)
+                           | Qt::WindowMinimizeButtonHint
+                           | Qt::WindowMaximizeButtonHint
+                           | Qt::WindowCloseButtonHint);
+    dialog->setWindowIcon(QApplication::windowIcon());
     dialog->setAttribute(Qt::WA_DeleteOnClose, true);
     dialog->setWindowModality(Qt::NonModal);
     dialog->setWindowTitle(QStringLiteral("主站模拟 - IEC 60870-5-104 客户端"));

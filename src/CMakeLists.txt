@@ -130,6 +130,7 @@ set(SRC_FILES
     core/projectmanager.cpp
     core/projectmode.cpp
 core/iec61850dualnetworkpolicy.cpp
+    core/iec61850clientreadinesspolicy.cpp
     core/iec61850networkvalidation.cpp
     core/iec61850networkrequestbuilder.cpp
     core/ptmverifier.cpp
@@ -456,6 +457,21 @@ set_target_properties(pmg_sequenceforwardingpolicy_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME sequenceforwardingpolicy COMMAND pmg_sequenceforwardingpolicy_test)
 
+# 双 Client 报告就绪策略：角色识别、IED 隔离、RptEna 断开与兼容策略。
+add_executable(pmg_iec61850clientreadinesspolicy_test
+    test/iec61850clientreadinesspolicytest.cpp
+    core/iec61850clientreadinesspolicy.cpp
+    core/iec61850clientreadinesspolicy.h
+)
+target_include_directories(pmg_iec61850clientreadinesspolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_iec61850clientreadinesspolicy_test PRIVATE Qt5::Core Qt5::Network)
+set_target_properties(pmg_iec61850clientreadinesspolicy_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850clientreadinesspolicy COMMAND pmg_iec61850clientreadinesspolicy_test)
+
 # 顺序转发 Excel 报告冒烟：确保摘要和逐点记录能够输出为可读取文件。
 add_executable(pmg_sequenceforwardingreport_test
     test/sequenceforwardingreporttest.cpp
@@ -689,6 +705,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     store/masterstationpointmatchstore.h
     core/dbmanager.cpp
     core/iec61850dualnetworkpolicy.cpp
+    core/iec61850clientreadinesspolicy.cpp
+    core/iec61850clientreadinesspolicy.h
     core/stationremotecheckengine.cpp
     core/sequenceforwardingengine.cpp
     core/sequenceforwardingengine.h
@@ -704,7 +722,13 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     report/excelreportwriter.h
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/pointmatchtransportadapter.h
+    ui/controllers/importcontroller.cpp
     ui/controllers/importcontroller.h
+    ui/dialogs/filecontentdialog.cpp
+    ui/dialogs/filecontentdialog.h
+    ui/dialogs/filecontentdialog.ui
+    ui/dialogs/importscddialog.h
+    ui/dialogs/importscddialog.ui
     ui/controllers/stationremotecheckcontroller.cpp
     ui/controllers/masterstationpointmatchcontroller.cpp
     ui/controllers/masterstationpointmatchcontroller.h

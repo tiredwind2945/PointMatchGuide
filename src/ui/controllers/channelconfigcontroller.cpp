@@ -33,6 +33,23 @@ static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
     return (ipOk && maskOk) ? (ipVal & maskVal) : 0;
 }
 
+/// 双 Client 角色按 MMS 对端源 IP 识别；错误地址会导致 Connection 只能显示为
+/// “未识别”，因此在保存高级配置时提前拒绝无效或冲突配置。
+static QString validateClientReportConfig(const Protocol61850Config &config)
+{
+    if (!config.requireDualClientReport)
+        return {};
+    QHostAddress remoteDevice;
+    QHostAddress monitoringBackend;
+    if (!remoteDevice.setAddress(config.remoteDeviceClientIp.trimmed()))
+        return QStringLiteral("远动机 Client IP 未填写或格式不合法");
+    if (!monitoringBackend.setAddress(config.monitoringBackendClientIp.trimmed()))
+        return QStringLiteral("监控后台 Client IP 未填写或格式不合法");
+    if (remoteDevice == monitoringBackend)
+        return QStringLiteral("远动机与监控后台 Client IP 不能相同");
+    return {};
+}
+
 void ChannelConfigController::saveCurrentChannel104Config(int projectId, int channelIndex)
 {
     // 通道从未配置（关键字段全空）→ 不落库，避免空值覆盖已保存配置
@@ -157,6 +174,9 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850MmsPort       = cfg.mmsPort;
     m_61850GooseEnabled  = cfg.gooseEnabled;
     m_61850SvEnabled     = cfg.svEnabled;
+    m_61850RemoteDeviceClientIp = cfg.remoteDeviceClientIp;
+    m_61850MonitoringBackendClientIp = cfg.monitoringBackendClientIp;
+    m_61850RequireDualClientReport = cfg.requireDualClientReport;
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
 // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
@@ -302,8 +322,8 @@ const Iec61850NetworkSettings fields = networkWidget->fields();
         }
     }
 
-    // 保存协议级配置（A/B 网卡+本机IP、SCD文件、IED选择、版本/端口/GOOSE/SV）
-    Protocol61850Config protoCfg;
+    // 保存协议级配置（A/B 网卡、本机 IP、IED 选择和协议参数）。
+    Protocol61850Config protoCfg = DBManager::instance().loadProtocol61850Config(projectId);
     // 先把当前界面值固化到当前网络槽位（未切换过的网络使用内存槽位既有值）
     m_network->captureNetSlotFromUi(networkWidget->useBNetwork());
     protoCfg.netcard    = m_network->netSlotA().netcard;
@@ -320,6 +340,14 @@ const Iec61850NetworkSettings fields = networkWidget->fields();
     protoCfg.mmsPort    = m_61850MmsPort;
     protoCfg.gooseEnabled = m_61850GooseEnabled;
     protoCfg.svEnabled    = m_61850SvEnabled;
+    protoCfg.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
+    protoCfg.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
+    protoCfg.requireDualClientReport = m_61850RequireDualClientReport;
+    const QString clientConfigError = validateClientReportConfig(protoCfg);
+    if (!clientConfigError.isEmpty()) {
+        QMessageBox::warning(m_window, "61850保存配置", clientConfigError);
+        return clientConfigError;
+    }
     protoCfg.netType      = networkWidget->useBNetwork() ? "B" : "A";
     protoCfg.dualNetworkEnabled = networkWidget->dualNetworkEnabled();
     const QString dualNetworkError =
@@ -352,7 +380,12 @@ QString ChannelConfigController::saveProtocol61850DialogSettings(int projectId)
     protoCfg.mmsPort       = m_61850MmsPort;
     protoCfg.gooseEnabled  = m_61850GooseEnabled;
     protoCfg.svEnabled     = m_61850SvEnabled;
-
+    protoCfg.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
+    protoCfg.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
+    protoCfg.requireDualClientReport = m_61850RequireDualClientReport;
+    const QString clientConfigError = validateClientReportConfig(protoCfg);
+    if (!clientConfigError.isEmpty())
+        return clientConfigError;
     // 直接落库：让弹窗"确定"立即生效，避免"取消勾选 GOOSE 未保存"导致启动时仍走 GOOSE 提权
     if (!DBManager::instance().saveProtocol61850Config(projectId, protoCfg))
         return "协议配置写入失败";

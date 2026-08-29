@@ -32,7 +32,8 @@ StationRemoteCheckEngine::StationRemoteCheckEngine(PointMatchTransport *transpor
 bool StationRemoteCheckEngine::isLinkReady() const
 {
     return m_transport && m_transport->is104Connected()
-        && m_transport->is61850ServerRunning();
+        && m_transport->is61850ServerRunning()
+        && m_transport->hasRequiredReportReceivers();
 }
 
 // ================= 执行调度 =================
@@ -197,7 +198,7 @@ bool StationRemoteCheckEngine::serverRunning() const
 
 int StationRemoteCheckEngine::serverClientCount() const
 {
-    return m_transport ? m_transport->clientCount() : 0;
+    return m_transport && m_transport->hasRequiredReportReceivers() ? 1 : 0;
 }
 
 void StationRemoteCheckEngine::startNext()

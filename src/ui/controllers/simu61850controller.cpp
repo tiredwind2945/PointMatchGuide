@@ -4,6 +4,7 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
+#include "core/iec61850clientreadinesspolicy.h"
 #include "ui/simuuihelper.h"
 #include "./include/networkhelper.h"
 #include "models/simu61850model.h"
@@ -21,6 +22,8 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTreeView>
+#include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QStandardItemModel>
 #include <QStandardItem>
 #include <QBrush>
@@ -88,6 +91,7 @@ Simu61850View mainWindow61850View(Ui::MainWindow *ui)
     view.bottomSplitter = ui->spl_61850_bottom;
     view.points = ui->tbv_61850;
     view.iedTree = ui->tv_61850_ied;
+    view.clientSessions = ui->tbw_61850_clients;
     return view;
 }
 
@@ -125,6 +129,10 @@ Simu61850Controller::Simu61850Controller(const Simu61850View &view, QWidget *win
     , m_window(window)
     , m_mode(mode)
 {
+    // 独立装置模拟工具没有工程级 Client 身份配置，保留“任一启用报告的
+    // Association 即可调试”的行为；主工程默认执行双 Client 就绪策略。
+    if (m_mode == Mode::Standalone)
+        m_clientReadinessConfig.requireDualClientReport = false;
 }
 
 Simu61850Controller::~Simu61850Controller()
@@ -240,6 +248,26 @@ void Simu61850Controller::init()
     m_view.bottomSplitter->setStretchFactor(0, 1);
     m_view.bottomSplitter->setStretchFactor(1, 2);
     m_view.bottomSplitter->setSizes(QList<int>() << 4000 << 6000);
+
+    if (m_view.clientSessions) {
+        m_view.clientSessions->setColumnCount(8);
+        m_view.clientSessions->setHorizontalHeaderLabels(
+            {QStringLiteral("角色"), QStringLiteral("Association"),
+             QStringLiteral("远端IP"), QStringLiteral("IED/网"),
+             QStringLiteral("通信"), QStringLiteral("RptEna / RCB"),
+             QStringLiteral("报告提交"), QStringLiteral("最后报告")});
+        m_view.clientSessions->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        m_view.clientSessions->setSelectionBehavior(QAbstractItemView::SelectRows);
+        m_view.clientSessions->setAlternatingRowColors(true);
+        m_view.clientSessions->horizontalHeader()->setStretchLastSection(true);
+        m_view.clientSessions->verticalHeader()->setVisible(false);
+    }
+    m_clientSessionRefreshTimer = new QTimer(this);
+    m_clientSessionRefreshTimer->setSingleShot(true);
+    connect(m_clientSessionRefreshTimer, &QTimer::timeout, this, [this]() {
+        updateClientSessionTable();
+        updateStatsBar();
+    });
 
     // 模拟值编辑统一走双击/右键对话框：禁用 view 行内编辑（NoEditTriggers），
     // 避免双击"模拟值"列时行内编辑器与赋值对话框同时出现
@@ -364,6 +392,7 @@ void Simu61850Controller::init()
 
     // ===== 刷新 61850 IP 标签 =====
     refreshIpLabels();
+    updateClientSessionTable();
 
     // 初始化操作按钮可用状态（服务初始为停止）
     onServerStateChanged(Ported61850Server::Stopped);
@@ -389,6 +418,11 @@ bool Simu61850Controller::ensureServer()
             this, &Simu61850Controller::onAssociationConnected, Qt::QueuedConnection);
     connect(server, &Ported61850Server::associationDisconnected,
             this, &Simu61850Controller::onAssociationDisconnected, Qt::QueuedConnection);
+    connect(server, &Ported61850Server::reportControlStateChanged,
+            this, &Simu61850Controller::onReportControlStateChanged,
+            Qt::QueuedConnection);
+    connect(server, &Ported61850Server::reportSubmitted,
+            this, &Simu61850Controller::onReportSubmitted, Qt::QueuedConnection);
     connect(server, &Ported61850Server::generalInterrogationStarted,
             this, &Simu61850Controller::onGeneralInterrogationStarted,
             Qt::QueuedConnection);
@@ -562,7 +596,12 @@ void Simu61850Controller::shutdown()
     m_autoRow = -1;
     if (m_server && m_serverEverStarted) m_server->stopServer();
     m_clientAssociations.clear();
+    m_clientReportControls.clear();
+    m_clientSubmittedReportCounts.clear();
+    m_clientLastReportTimes.clear();
     emit clientCountChanged(0);
+    emit reportReadinessChanged();
+    updateClientSessionTable();
     stopGoose();
     if (m_model) m_model->clear();
     if (m_iedModel) m_iedModel->clear();
@@ -595,6 +634,11 @@ void Simu61850Controller::refreshIpLabels()
                      ? DBManager::instance().currentProjectId() : 0;
     // 61850 是服务端，仅展示当前 A/B 网对应的本机监听 IP。
     const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
+    m_clientReadinessConfig = {pcfg.remoteDeviceClientIp,
+                               pcfg.monitoringBackendClientIp,
+                               pcfg.requireDualClientReport,
+                               ProjectMode::normalize(m_window->projectMode())
+                                   == QLatin1String(ProjectMode::kSequenceForwarding)};
     const QString localIp = pcfg.dualNetworkEnabled
         ? QStringLiteral("A:%1  B:%2")
               .arg(pcfg.localIp.isEmpty() ? QStringLiteral("---") : pcfg.localIp,
@@ -606,6 +650,7 @@ void Simu61850Controller::refreshIpLabels()
 
     // 本机监听 IP 未配置时不允许启动 61850 服务。
     updateActionButtons();
+    updateClientSessionTable();
 }
 
 bool Simu61850Controller::hasIpConfig() const
@@ -676,12 +721,27 @@ void Simu61850Controller::updateStatsBar()
             ++clientsB;
     }
 
-    QString stats = QString("SCD：%1   IED：%2   Client：%3(A:%4/B:%5)   Report：%6")
+    int remoteReady = 0;
+    int backendReady = 0;
+    for (const Iec61850ClientReceiverSession &session : clientReceiverSessions()) {
+        if (!session.reportEnabled)
+            continue;
+        const Iec61850ClientRole role = Iec61850ClientReadinessPolicy::roleForRemoteIp(
+            session.remoteIp, m_clientReadinessConfig);
+        if (role == Iec61850ClientRole::RemoteDevice)
+            ++remoteReady;
+        else if (role == Iec61850ClientRole::MonitoringBackend)
+            ++backendReady;
+    }
+    QString stats = QString("SCD：%1   IED：%2   Client：%3(A:%4/B:%5)   "
+                            "RptEna：远动%6/后台%7   模型更新：%8")
         .arg(scdFile)
         .arg(iedCount)
         .arg(clientCount())
         .arg(clientsA)
         .arg(clientsB)
+        .arg(remoteReady)
+        .arg(backendReady)
         .arg(reportCount());
     if (m_gooseRunning) {
         stats += QString("   GOOSE发:%1 收:%2")
@@ -706,9 +766,62 @@ int Simu61850Controller::reportCount() const
     return m_server ? m_server->reportCount() : 0;
 }
 
+QVector<Iec61850ClientReceiverSession> Simu61850Controller::clientReceiverSessions() const
+{
+    QVector<Iec61850ClientReceiverSession> sessions;
+    sessions.reserve(m_clientAssociations.size());
+    for (auto it = m_clientAssociations.cbegin(); it != m_clientAssociations.cend(); ++it) {
+        const PowerComm::Iec61850::AssociationInfo &association = it.value();
+        sessions.append({association.associationId, association.remoteIp,
+                 association.iedName, true,
+                         !m_clientReportControls.value(association.associationId).isEmpty()});
+    }
+    return sessions;
+}
+
+bool Simu61850Controller::hasRequiredReportReceivers() const
+{
+    if (!isServerRunning())
+        return false;
+    // 无模型时只检查“任一 IED”的会话，供链路状态栏使用；实际发点还会在
+    // isPointReady 中按目标 IED 再校验一次。
+    const QVector<Iec61850ClientReceiverSession> sessions = clientReceiverSessions();
+    if (!m_clientReadinessConfig.requireDualClientReport) {
+        for (const Iec61850ClientReceiverSession &session : sessions) {
+            if (session.connected && session.reportEnabled)
+                return true;
+        }
+        return false;
+    }
+    QSet<QString> ieds;
+    for (const Iec61850ClientReceiverSession &session : sessions)
+        ieds.insert(session.iedName);
+    for (const QString &iedName : ieds) {
+        if (Iec61850ClientReadinessPolicy::isForwardingReady(
+                iedName, sessions, m_clientReadinessConfig)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Simu61850Controller::reloadClientReadinessConfig()
+{
+    if (m_mode == Mode::Project && DBManager::instance().isProjectOpen()) {
+        const Protocol61850Config config = DBManager::instance().loadProtocol61850Config(
+            DBManager::instance().currentProjectId());
+        m_clientReadinessConfig = {config.remoteDeviceClientIp,
+                                   config.monitoringBackendClientIp,
+                                   config.requireDualClientReport};
+    }
+    updateClientSessionTable();
+    updateStatsBar();
+    emit reportReadinessChanged();
+}
+
 bool Simu61850Controller::isPointReady(const QString &ref, int pointType) const
 {
-    if (!isServerRunning() || clientCount() <= 0 || !m_model || !m_server)
+    if (!isServerRunning() || !m_model || !m_server)
         return false;
     const int row = m_model->findRowByRef(ref);
     if (row < 0)
@@ -722,7 +835,9 @@ bool Simu61850Controller::isPointReady(const QString &ref, int pointType) const
     const bool typeCompatible =
         (pointType == PointType::YX && targetType == PointType::YX)
         || (pointType == PointType::YC && targetType == PointType::YC);
-    return typeCompatible && m_server->hasDataReference(ref);
+    return typeCompatible && m_server->hasDataReference(ref)
+        && Iec61850ClientReadinessPolicy::isForwardingReady(
+            point.iedName, clientReceiverSessions(), m_clientReadinessConfig);
 }
 
 bool Simu61850Controller::simulateYX(const QString &ref, bool on, quint8 quality,
@@ -842,6 +957,59 @@ void Simu61850Controller::updateIedTreeStatus()
         if (m_model)
             m_model->setIedRunning(ied, srvRunning && clients > 0);
     }
+}
+
+void Simu61850Controller::updateClientSessionTable()
+{
+    if (!m_view.clientSessions)
+        return;
+    m_view.clientSessions->setRowCount(0);
+    const QList<quint64> associationIds = m_clientAssociations.keys();
+    for (quint64 associationId : associationIds) {
+        const PowerComm::Iec61850::AssociationInfo association =
+            m_clientAssociations.value(associationId);
+        const int row = m_view.clientSessions->rowCount();
+        m_view.clientSessions->insertRow(row);
+        const Iec61850ClientRole role = Iec61850ClientReadinessPolicy::roleForRemoteIp(
+            association.remoteIp, m_clientReadinessConfig);
+        const QSet<QString> reportControls = m_clientReportControls.value(associationId);
+        QStringList reportReferences = reportControls.values();
+        reportReferences.sort();
+        const quint64 submittedCount = m_clientSubmittedReportCounts.value(associationId);
+        const QDateTime lastReportAt = m_clientLastReportTimes.value(associationId);
+        const QString iedAndLeg = association.networkLeg.isEmpty()
+            ? association.iedName
+            : QStringLiteral("%1 / %2网").arg(association.iedName, association.networkLeg);
+        const QString reportState = reportReferences.isEmpty()
+            ? QStringLiteral("未启用")
+            : QStringLiteral("已启用（%1）").arg(reportReferences.join(QStringLiteral("；")));
+        const QStringList cells{
+            Iec61850ClientReadinessPolicy::roleName(role),
+            QString::number(associationId), association.remoteIp, iedAndLeg,
+            QStringLiteral("已连接"), reportState, QString::number(submittedCount),
+            lastReportAt.isValid()
+                ? lastReportAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
+                : QStringLiteral("---")};
+        for (int column = 0; column < cells.size(); ++column) {
+            auto *item = new QTableWidgetItem(cells.at(column));
+            item->setToolTip(cells.at(column));
+            if (column == 0) {
+                item->setForeground(role == Iec61850ClientRole::Unknown
+                    ? QBrush(QColor(200, 110, 0)) : QBrush(Qt::darkGreen));
+            } else if (column == 5 && reportReferences.isEmpty()) {
+                item->setForeground(QBrush(QColor(200, 110, 0)));
+            }
+            m_view.clientSessions->setItem(row, column, item);
+        }
+    }
+    m_view.clientSessions->resizeColumnsToContents();
+}
+
+void Simu61850Controller::scheduleClientSessionTableRefresh()
+{
+    if (!m_clientSessionRefreshTimer || m_clientSessionRefreshTimer->isActive())
+        return;
+    m_clientSessionRefreshTimer->start(200);
 }
 
 bool Simu61850Controller::hasActiveReceiver() const
@@ -1076,6 +1244,9 @@ void Simu61850Controller::onStart()
 
     // 读取已保存的 61850 协议配置（网卡/本机IP/MMS端口），决定仿真服务绑定地址
     const Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
+    m_clientReadinessConfig = {cfg.remoteDeviceClientIp,
+                               cfg.monitoringBackendClientIp,
+                               cfg.requireDualClientReport};
     const QString configError = Iec61850DualNetworkPolicy::validateConfig(cfg);
     if (!configError.isEmpty()) {
         QMessageBox::warning(m_window, "61850服务", configError);
@@ -1599,14 +1770,19 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_autoRow = -1;
         m_autoTick = 0;
         m_clientAssociations.clear();
+        m_clientReportControls.clear();
+        m_clientSubmittedReportCounts.clear();
+        m_clientLastReportTimes.clear();
         m_activeGiReports.clear();
         emit clientCountChanged(0);
+        emit reportReadinessChanged();
     }
     updateStatusBar();
     updateStatsBar();
     // 清理停止态资源后再刷新按钮，避免自动模拟停止按钮残留为可用。
     updateActionButtons();
     updateIedTreeStatus();
+    updateClientSessionTable();
 }
 
 void Simu61850Controller::onAssociationConnected(
@@ -1617,17 +1793,23 @@ void Simu61850Controller::onAssociationConnected(
     if (association.associationId != 0)
         m_clientAssociations.insert(association.associationId, association);
     emit clientCountChanged(clientCount());
+    emit reportReadinessChanged();
     updateStatusBar();
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
+    updateClientSessionTable();
 }
 
 void Simu61850Controller::onAssociationDisconnected(
     const PowerComm::Iec61850::AssociationInfo &association)
 {
     m_clientAssociations.remove(association.associationId);
+    m_clientReportControls.remove(association.associationId);
+    m_clientSubmittedReportCounts.remove(association.associationId);
+    m_clientLastReportTimes.remove(association.associationId);
     emit clientCountChanged(clientCount());
+    emit reportReadinessChanged();
     updateStatusBar();
     if (!hasActiveReceiver() && m_autoTimer && m_autoTimer->isActive()) {
         m_autoTimer->stop();
@@ -1638,6 +1820,44 @@ void Simu61850Controller::onAssociationDisconnected(
     updateActionButtons();
     updateIedTreeStatus();
     updateStatsBar();
+    updateClientSessionTable();
+}
+
+void Simu61850Controller::onReportControlStateChanged(
+    const PowerComm::Iec61850::ReportControlState &state)
+{
+    const quint64 associationId = state.association.associationId;
+    if (!m_clientAssociations.contains(associationId))
+        return;
+    QSet<QString> &reportControls = m_clientReportControls[associationId];
+    if (state.reportEnabled)
+        reportControls.insert(state.reportReference);
+    else
+        reportControls.remove(state.reportReference);
+    if (reportControls.isEmpty())
+        m_clientReportControls.remove(associationId);
+    const QString action = state.reportEnabled ? QStringLiteral("启用") : QStringLiteral("关闭");
+    const Iec61850ClientRole role = Iec61850ClientReadinessPolicy::roleForRemoteIp(
+        state.association.remoteIp, m_clientReadinessConfig);
+    appendEvent(QStringLiteral("%1 RptEna：%2（Association %3，%4）")
+                    .arg(action, state.reportReference).arg(associationId)
+                    .arg(Iec61850ClientReadinessPolicy::roleName(role)));
+    updateClientSessionTable();
+    updateStatsBar();
+    updateIedTreeStatus();
+    emit reportReadinessChanged();
+}
+
+void Simu61850Controller::onReportSubmitted(
+    const PowerComm::Iec61850::ReportDispatchInfo &dispatch)
+{
+    const quint64 associationId = dispatch.association.associationId;
+    if (!m_clientAssociations.contains(associationId))
+        return;
+    ++m_clientSubmittedReportCounts[associationId];
+    m_clientLastReportTimes.insert(associationId, dispatch.submittedAt);
+    // 报告频率可能很高，仅批量更新汇总和表格，不逐条添加业务事件。
+    scheduleClientSessionTableRefresh();
 }
 
 void Simu61850Controller::onGeneralInterrogationStarted(const QString &reportReference,

@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include "include/communicationfacades.h"
+#include "core/iec61850clientreadinesspolicy.h"
 #include <powercomm/iec61850/gse/goosetypes.h>
 #include "include/dataparsers.h"
 #include "models/communicationinfo.h"
@@ -26,6 +27,7 @@ class QRadioButton;
 class QSplitter;
 class QStandardItemModel;
 class QTableView;
+class QTableWidget;
 class QTimer;
 class QEvent;
 class QThread;
@@ -69,6 +71,7 @@ struct Simu61850View
     QSplitter *bottomSplitter = nullptr;
     QTableView *points = nullptr;
     QTreeView *iedTree = nullptr;
+    QTableWidget *clientSessions = nullptr;
 
     bool isComplete() const;
 };
@@ -109,6 +112,10 @@ public:
 
     /// 累计 Report 数（对点面板链路状态用）
     int reportCount() const;
+    /// 当前工程的远动机/监控后台报告就绪策略是否满足。
+    bool hasRequiredReportReceivers() const;
+    /// 刷新已保存的 Client 身份配置；高级配置保存后调用。
+    void reloadClientReadinessConfig();
 
     /// 按 reference 模拟遥信变位（供自动对点引擎发送；找不到点返回 false）
     bool simulateYX(const QString &ref, bool on, quint8 quality = 0,
@@ -136,6 +143,8 @@ signals:
     /// 转发真实 Server 状态与远动客户端数量，供通道建立页显示运行态。
     void serverStateChanged(Ported61850Server::ServerState state);
     void clientCountChanged(int count);
+    /// Association、RptEna 或 Client 身份配置改变时通知业务引擎重查链路。
+    void reportReadinessChanged();
     /// 远动 MMS Write 落地（供自动对点引擎下行验证）
     void mmsWriteReceived(const QString &ref, const QVariant &value);
 
@@ -151,6 +160,9 @@ private slots:
         const PowerComm::Iec61850::AssociationInfo &association);
     void onAssociationDisconnected(
         const PowerComm::Iec61850::AssociationInfo &association);
+    void onReportControlStateChanged(
+        const PowerComm::Iec61850::ReportControlState &state);
+    void onReportSubmitted(const PowerComm::Iec61850::ReportDispatchInfo &dispatch);
     /// 总召为批量报告，只展示开始/完成摘要并暂时抑制逐帧 UI 输出。
     void onGeneralInterrogationStarted(const QString &reportReference, int itemCount);
     void onGeneralInterrogationFinished(const QString &reportReference, int segmentCount,
@@ -176,6 +188,11 @@ private:
     QMap<QString, QString> loadScdDoDescs();
     /// 按服务状态 + 客户端连接刷新 IED 树"状态"列与点表行灰显
     void updateIedTreeStatus();
+    /// 刷新逐 association 的连接、RCB、RptEna 与报告提交状态。
+    void updateClientSessionTable();
+    /// 高频 Report 只批量刷新会话表，避免每帧重建 QTableWidget 卡住 UI。
+    void scheduleClientSessionTableRefresh();
+    QVector<Iec61850ClientReceiverSession> clientReceiverSessions() const;
     /// 是否有 Report/GOOSE 接收方：服务运行且（有客户端连接或 GOOSE 发布中）
     bool hasActiveReceiver() const;
     /// 按服务/连接状态刷新操作按钮可用性（无接收方时禁用批量与自动模拟）
@@ -238,11 +255,16 @@ private:
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;
     QMap<quint64, PowerComm::Iec61850::AssociationInfo> m_clientAssociations;
+    QMap<quint64, QSet<QString>> m_clientReportControls;
+    QMap<quint64, quint64> m_clientSubmittedReportCounts;
+    QMap<quint64, QDateTime> m_clientLastReportTimes;
+    Iec61850ClientReadinessConfig m_clientReadinessConfig;
     /// 活跃总召期间不把大量原始报告帧逐条投递到主线程报文列表。
     QSet<QString> m_activeGiReports;
     bool m_forwardUpdateInProgress = false;
     bool m_forwardUpdateSucceeded = false;
     QTimer *m_autoTimer = nullptr;
+    QTimer *m_clientSessionRefreshTimer = nullptr;
     int m_autoRow = -1;
     int m_autoTick = 0;
     double m_autoStep = 1.0;

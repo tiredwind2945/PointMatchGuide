@@ -181,7 +181,13 @@ void ReportPageController::configureForMode()
                                        : (sequenceForwarding ? QStringLiteral("本地成功率")
                                                              : QStringLiteral("成功率")));
     ui->grp_rpt_backend->setVisible(station);
-    ui->w_rpt_right->setVisible(station);
+    ui->w_rpt_right->setVisible(station || sequenceForwarding);
+    ui->lbl_rpt_typestat_title->setText(sequenceForwarding
+        ? QStringLiteral("本次运行统计") : QStringLiteral("按类型统计"));
+    ui->lbl_rpt_detail_title->setText(sequenceForwarding
+        ? QStringLiteral("逐点执行结果") : QStringLiteral("失败 / 可疑点明细"));
+    ui->lbl_rpt_backend_title->setText(sequenceForwarding
+        ? QStringLiteral("写入尝试记录") : QStringLiteral("后台侧验证"));
     ui->btn_rpt_export_excel->setText(QStringLiteral("导出 EXCEL"));
     // 报告页已按顺序转发列配置明细，PDF 复用统一 ReportData 导出器。
     ui->btn_rpt_export_pdf->setVisible(true);
@@ -402,6 +408,31 @@ void ReportPageController::fillBackendTable()
 {
     QTableWidget *table = ui->tbw_rpt_backend;
     table->setRowCount(0);
+    if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
+        table->setColumnCount(6);
+        table->setHorizontalHeaderLabels(
+            {"队列位置", "动作", "测试值", "结果", "开始时间", "原因"});
+        for (const auto &attempt : m_sequenceAttempts) {
+            const int row = table->rowCount();
+            table->insertRow(row);
+            table->setItem(row, 0, new QTableWidgetItem(QString::number(attempt.queueIndex)));
+            table->setItem(row, 1, new QTableWidgetItem(attempt.action));
+            table->setItem(row, 2, new QTableWidgetItem(attempt.value));
+            auto *resultItem = new QTableWidgetItem(attempt.success
+                ? QStringLiteral("成功") : QStringLiteral("失败"));
+            resultItem->setForeground(attempt.success ? Qt::darkGreen : Qt::red);
+            table->setItem(row, 3, resultItem);
+            table->setItem(row, 4, new QTableWidgetItem(
+                attempt.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))));
+            table->setItem(row, 5, new QTableWidgetItem(attempt.reason));
+        }
+        resizeTableColumnsToContents(table);
+        table->horizontalHeader()->setStretchLastSection(true);
+        return;
+    }
+    table->setColumnCount(6);
+    table->setHorizontalHeaderLabels(
+        {"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"});
     for (const auto &r : m_data.backendResults) {
         const int row = table->rowCount();
         table->insertRow(row);

@@ -49,7 +49,12 @@ public:
     void setGooseEnabled(bool on) { m_61850GooseEnabled = on; }
     bool svEnabled() const { return m_61850SvEnabled; }
     void setSvEnabled(bool on) { m_61850SvEnabled = on; }
-
+    QString remoteDeviceClientIp() const { return m_61850RemoteDeviceClientIp; }
+    void setRemoteDeviceClientIp(const QString &ip) { m_61850RemoteDeviceClientIp = ip; }
+    QString monitoringBackendClientIp() const { return m_61850MonitoringBackendClientIp; }
+    void setMonitoringBackendClientIp(const QString &ip) { m_61850MonitoringBackendClientIp = ip; }
+    bool requireDualClientReport() const { return m_61850RequireDualClientReport; }
+    void setRequireDualClientReport(bool required) { m_61850RequireDualClientReport = required; }
     /// 持久化协议弹窗配置（版本/MMS端口/GOOSE/SV），失败返回错误描述，成功返回空字符串。
     /// 与 saveSection61850 的区别：只写协议级字段，不校验网卡网段、不触碰网络设置
     QString saveProtocol61850DialogSettings(int projectId);
@@ -70,4 +75,7 @@ private:
     int m_61850MmsPort = 102;
     bool m_61850GooseEnabled = false;
     bool m_61850SvEnabled = false;
+    QString m_61850RemoteDeviceClientIp;
+    QString m_61850MonitoringBackendClientIp;
+    bool m_61850RequireDualClientReport = true;
 };
