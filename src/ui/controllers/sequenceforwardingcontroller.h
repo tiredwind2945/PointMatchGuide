@@ -11,6 +11,7 @@ namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
 class QTableWidget;
+class QPoint;
 class SequenceForwardingEngine;
 enum class SequenceForwardingFinishReason;
 struct SequenceForwardingItem;
@@ -46,9 +47,12 @@ private:
     void setupFilterHeader(QTableWidget *table);
     void reloadTaskTable(QTableWidget *table, int pointType);
     void refilterTable(QTableWidget *table);
+    void showTaskContextMenu(QTableWidget *table, int pointType, const QPoint &position);
+    void setAllExecutableSelected(QTableWidget *table, bool selected);
     /// 运行快照创建后冻结两张任务表，避免运行中修改选择或合成子信号。
     void setTaskTableInteractionLocked(QTableWidget *table, bool locked);
-    QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage) const;
+    QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage,
+                                                   int onlyRcdPointId = 0) const;
     bool isManualTransferMode(int pointType) const;
     void applyTransferMode(int pointType);
     void captureManualValues(QTableWidget *table, int pointType);
@@ -58,6 +62,8 @@ private:
     void loadConfig();
     void saveConfig();
     void startCurrentType(int pointType);
+    void startSinglePoint(QTableWidget *table, int pointType, int row);
+    void startType(int pointType, int onlyRcdPointId = 0);
     void updateActionButtons();
     void updateRowState(const SequenceForwardingResult &result);
     void persistResult(const SequenceForwardingResult &result);

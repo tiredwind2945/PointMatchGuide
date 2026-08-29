@@ -5189,10 +5189,10 @@
              <item>
               <widget class="QPushButton" name="btn_disconnect_all">
                <property name="toolTip">
-                <string>断开104连接并停止61850服务</string>
+                <string>断开 IEC 104 客户端并停止 IEC 61850 服务；所有 61850 Client 将断开</string>
                </property>
                <property name="text">
-                <string>断开全部通道</string>
+                <string>停止通信服务</string>
                </property>
               </widget>
              </item>
@@ -5408,10 +5408,10 @@
              <item>
               <widget class="QPushButton" name="btn_sequence_forwarding_disconnect_all">
                <property name="toolTip">
-                <string>停止顺序转发、断开全部通道并停止61850服务</string>
+                <string>停止顺序转发，断开 IEC 104 客户端并停止 IEC 61850 服务；所有 61850 Client 将断开</string>
                </property>
                <property name="text">
-                <string>断开全部通道</string>
+                <string>停止通信服务</string>
                </property>
               </widget>
              </item>
@@ -5822,10 +5822,10 @@
              <item>
               <widget class="QPushButton" name="btn_master_station_disconnect_all">
                <property name="toolTip">
-                <string>停止点位转发、断开104连接并停止61850服务</string>
+                <string>停止点位转发，断开 IEC 104 客户端并停止 IEC 61850 服务；所有 61850 Client 将断开</string>
                </property>
                <property name="text">
-                <string>断开全部通道</string>
+                <string>停止通信服务</string>
                </property>
               </widget>
              </item>

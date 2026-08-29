@@ -191,23 +191,25 @@ void MainWindow::initUI()
         m_logWindow->raise();
         m_logWindow->activateWindow();
     });
-    const auto disconnectAllChannels = [this]() {
-        // 先以明确原因停止任务，再关闭底层通道，避免状态被解释为正常完成。
+    const auto stopCommunicationServices = [this]() {
+        // 先以明确原因停止所有业务任务，再关闭底层通信；避免状态被解释为正常完成。
         if (m_stationCheckCtrl)
             m_stationCheckCtrl->handleAllChannelsDisconnected();
         if (m_masterStationPointMatchController)
             m_masterStationPointMatchController->handleAllChannelsDisconnected();
+        if (m_sequenceForwardingEngine)
+            m_sequenceForwardingEngine->stop();
         if (m_simu104Ctrl)
             m_simu104Ctrl->disconnectChannel();
         if (m_simu61850Ctrl)
             m_simu61850Ctrl->stopServer();
     };
     connect(ui->btn_disconnect_all, &QPushButton::clicked,
-            this, disconnectAllChannels);
+            this, stopCommunicationServices);
     connect(ui->btn_master_station_disconnect_all, &QPushButton::clicked,
-            this, disconnectAllChannels);
-        connect(ui->btn_sequence_forwarding_disconnect_all, &QPushButton::clicked,
-            this, disconnectAllChannels);
+            this, stopCommunicationServices);
+    connect(ui->btn_sequence_forwarding_disconnect_all, &QPushButton::clicked,
+            this, stopCommunicationServices);
     connect(ui->chk_master_station_advanced, &QCheckBox::toggled,
             this, &MainWindow::setMasterStationAdvancedDebugVisible);
         connect(ui->chk_sequence_forwarding_advanced, &QCheckBox::toggled,

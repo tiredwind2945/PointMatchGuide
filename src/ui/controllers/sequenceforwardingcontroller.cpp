@@ -8,6 +8,7 @@
 #include "ui/simuuihelper.h"
 #include "ui_mainwindow.h"
 
+#include <QAction>
 #include <QAbstractItemView>
 #include <algorithm>
 #include <QCheckBox>
@@ -26,6 +27,7 @@
 #include <QApplication>
 #include <QMessageBox>
 #include <QLineEdit>
+#include <QMenu>
 #include <QRadioButton>
 #include <QTimer>
 
@@ -359,10 +361,17 @@ void SequenceForwardingController::setupTable(QTableWidget *table)
                                      "Report 提交和对端处理状态请在 61850 Client 会话页查看。"));
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setContextMenuPolicy(Qt::CustomContextMenu);
     table->setAlternatingRowColors(true);
     table->setSortingEnabled(false);
     table->verticalHeader()->setVisible(false);
     table->horizontalHeader()->setStretchLastSection(true);
+    connect(table, &QTableWidget::customContextMenuRequested, this,
+            [this, table](const QPoint &position) {
+        const int pointType = table == ui->tbw_sequence_forwarding_yx
+            ? PointType::YX : PointType::YC;
+        showTaskContextMenu(table, pointType, position);
+    });
 }
 
 void SequenceForwardingController::setupFilterHeader(QTableWidget *table)
@@ -398,6 +407,50 @@ void SequenceForwardingController::refilterTable(QTableWidget *table)
         }
         table->setRowHidden(row, !visible);
     }
+}
+
+void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int pointType,
+                                                        const QPoint &position)
+{
+    if (!table)
+        return;
+
+    const bool running = m_engine && m_engine->isRunning();
+    QMenu menu(table);
+    QAction *selectAllAction = menu.addAction(QStringLiteral("全选可执行点"));
+    QAction *clearAllAction = menu.addAction(QStringLiteral("全不选"));
+    selectAllAction->setEnabled(!running);
+    clearAllAction->setEnabled(!running);
+    connect(selectAllAction, &QAction::triggered, this,
+            [this, table]() { setAllExecutableSelected(table, true); });
+    connect(clearAllAction, &QAction::triggered, this,
+            [this, table]() { setAllExecutableSelected(table, false); });
+
+    const QTableWidgetItem *clickedItem = table->itemAt(position);
+    const int row = clickedItem ? clickedItem->row() : -1;
+    const QTableWidgetItem *selectItem = row >= 0 ? table->item(row, kColumnSelect) : nullptr;
+    if (selectItem && selectItem->data(kRoleExecutable).toBool()) {
+        menu.addSeparator();
+        QAction *forwardAction = menu.addAction(QStringLiteral("转发此点"));
+        forwardAction->setEnabled(!running);
+        connect(forwardAction, &QAction::triggered, this,
+                [this, table, pointType, row]() { startSinglePoint(table, pointType, row); });
+    }
+    menu.exec(table->viewport()->mapToGlobal(position));
+}
+
+void SequenceForwardingController::setAllExecutableSelected(QTableWidget *table, bool selected)
+{
+    if (!table || (m_engine && m_engine->isRunning()))
+        return;
+
+    const QSignalBlocker blocker(table);
+    for (int row = 0; row < table->rowCount(); ++row) {
+        QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
+        if (selectItem && selectItem->data(kRoleExecutable).toBool())
+            selectItem->setCheckState(selected ? Qt::Checked : Qt::Unchecked);
+    }
+    updateActionButtons();
 }
 
 void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *table, bool locked)
@@ -784,7 +837,7 @@ void SequenceForwardingController::saveConfig()
 }
 
 QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
-    int pointType, QString *errorMessage) const
+    int pointType, QString *errorMessage, int onlyRcdPointId) const
 {
     QVector<SequenceForwardingItem> snapshot;
     if (!DBManager::instance().isProjectOpen())
@@ -796,9 +849,15 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
     QHash<int, QVariant> selectedManualValues;
     QTableWidget *table = tableForType(ui, pointType);
     for (int row = 0; row < table->rowCount(); ++row) {
-        if (table->item(row, kColumnSelect)->checkState() == Qt::Checked
-            && table->item(row, kColumnSelect)->data(kRoleExecutable).toBool()) {
-            const int rcdPointId = table->item(row, kColumnOrder)->data(Qt::UserRole).toInt();
+        const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
+        const QTableWidgetItem *orderItem = table->item(row, kColumnOrder);
+        if (!selectItem || !orderItem)
+            continue;
+        const int rcdPointId = orderItem->data(Qt::UserRole).toInt();
+        const bool selected = onlyRcdPointId > 0
+            ? rcdPointId == onlyRcdPointId
+            : selectItem->checkState() == Qt::Checked;
+        if (selected && selectItem->data(kRoleExecutable).toBool()) {
             if (isManualTransferMode(pointType)) {
                 const QVariant value = manualValueForRow(table, row, pointType);
                 bool valid = false;
@@ -867,6 +926,22 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
 
 void SequenceForwardingController::startCurrentType(int pointType)
 {
+    startType(pointType);
+}
+
+void SequenceForwardingController::startSinglePoint(QTableWidget *table, int pointType, int row)
+{
+    if (!table || row < 0 || row >= table->rowCount())
+        return;
+    const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
+    const QTableWidgetItem *orderItem = table->item(row, kColumnOrder);
+    if (!selectItem || !orderItem || !selectItem->data(kRoleExecutable).toBool())
+        return;
+    startType(pointType, orderItem->data(Qt::UserRole).toInt());
+}
+
+void SequenceForwardingController::startType(int pointType, int onlyRcdPointId)
+{
     if (!m_engine)
         return;
     // 同一 Eengine 同一时刻只能运行一个类型的任务；运行中直接拒绝并发启动。
@@ -875,7 +950,7 @@ void SequenceForwardingController::startCurrentType(int pointType)
         return;
     }
     QString snapshotError;
-    auto snapshot = buildSnapshot(pointType, &snapshotError);
+    auto snapshot = buildSnapshot(pointType, &snapshotError, onlyRcdPointId);
     if (snapshot.isEmpty()) {
         setStatusText(pointType, snapshotError.isEmpty()
                       ? QStringLiteral("没有选中的可执行点，无法开始转发。") : snapshotError);
@@ -898,15 +973,9 @@ void SequenceForwardingController::startCurrentType(int pointType)
         return left.orderIndex == right.orderIndex
             ? left.rcdPointId < right.rcdPointId : left.orderIndex < right.orderIndex;
     });
-    QSet<int> allOrders;
-    QTableWidget *table = tableForType(ui, pointType);
-    for (int row = 0; row < table->rowCount(); ++row) {
-        const int order = table->item(row, kColumnOrder)->text().toInt();
-        if (order <= 0 || allOrders.contains(order)) {
-            setStatusText(pointType, QStringLiteral("RCD 顺序存在缺失或重复，无法开始转发。"));
-            return;
-        }
-        allOrders.insert(order);
+    if (!SequenceForwardingPolicy::isOrderValid(snapshot)) {
+        setStatusText(pointType, QStringLiteral("所选点的 RCD 顺序存在缺失或重复，无法开始转发。"));
+        return;
     }
     if (!m_engine->canStart(snapshot, config)) {
         setStatusText(pointType, QStringLiteral("无法开始：IEC 61850 Server、客户端或任务快照未就绪。"));
