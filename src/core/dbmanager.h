@@ -131,6 +131,10 @@ public:
     QVector<RcdPointRecord> loadRcdPoints(int projectId);
     QVector<RcdPointRecord> loadAllRcdPoints();
     RcdPointRecord loadRcdPointByPointNo(int projectId, int pointNo);
+    int  saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
+                             const QString &reference, bool selected);
+    QVector<RcdMergedMemberRecord> loadRcdMergedMembers(int projectId);
+    bool selectRcdMergedMember(int projectId, int rcdPointId, int memberId);
     void deleteRcdPoints(int projectId);
 
     // ---- Master Point ----

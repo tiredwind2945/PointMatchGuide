@@ -5,7 +5,7 @@
 #include <QVector>
 #include "dbtypes.h"
 
-/// RCD / 主站点 / CIME 点存储（project.db）：rcd_point / master_point / cime_records 表
+/// RCD / 主站点 / CIME 点存储（project.db）：包含合成 RCD 子信号关系。
 class PointTableStore
 {
 public:
@@ -26,6 +26,10 @@ public:
     QVector<RcdPointRecord> loadRcdPoints(int projectId);
     QVector<RcdPointRecord> loadAllRcdPoints();
     RcdPointRecord loadRcdPointByPointNo(int projectId, int pointNo);
+    int saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
+                            const QString &reference, bool selected);
+    QVector<RcdMergedMemberRecord> loadRcdMergedMembers(int projectId);
+    bool selectRcdMergedMember(int projectId, int rcdPointId, int memberId);
     void deleteRcdPoints(int projectId);
 
     // ---- Master Point ----

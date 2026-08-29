@@ -818,6 +818,7 @@ add_test(NAME scdvalidator COMMAND pmg_scdvalidator_test)
 add_executable(pmg_storeintegration_test
     test/storeintegrationtest.cpp
     store/configstore.cpp
+    store/pointtablestore.cpp
     store/projectstore.cpp
 )
 target_include_directories(pmg_storeintegration_test PRIVATE

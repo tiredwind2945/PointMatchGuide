@@ -24,6 +24,12 @@ bool isOrderValid(const QVector<SequenceForwardingItem> &items);
 /// 返回 false 表示无法生成合法值（NaN/Inf/超范围），value 不保证有效。
 bool ycTestValue(const SequenceForwardingConfig &config, int pointNo, double &value);
 
+/// 校验手动遥信设置值；只有明确的 bool 值可以进入发送队列。
+bool manualYxValue(const QVariant &configuredValue, bool &value);
+
+/// 校验手动遥测设置值；拒绝无效、NaN 和 Inf。
+bool manualYcValue(const QVariant &configuredValue, double &value);
+
 /// 判定 RCD 点是否为可执行点，并返回稳定的不可执行原因代码。
 /// 返回空串表示可执行；否则返回原因代码（需求 7 节：
 /// UNMAPPED / MAPPING_CONFLICT / SCD_POINT_MISSING / REFERENCE_EMPTY /

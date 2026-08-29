@@ -29,6 +29,7 @@ int main(int argc, char *argv[])
     run.processedCount = 2;
     run.succeededCount = 1;
     run.failedCount = 1;
+    run.transferMode = SequenceForwardingTransferMode::Manual;
     run.config.sendIntervalMs = 300;
     run.config.ycValueOffset = 25.0;
     run.operatorName = QStringLiteral("operator");

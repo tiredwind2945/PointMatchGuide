@@ -5,7 +5,7 @@
 #include "dbmanager.h"
 #include "include/dataparsers.h"
 #include "ui/simuuihelper.h"
-static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
+static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 
 #include <QFileDialog>
 #include <QFileInfo>

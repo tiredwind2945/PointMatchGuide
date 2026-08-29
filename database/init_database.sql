@@ -172,6 +172,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_project_type_order
 CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference);
 CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no);
 
+-- 合成遥信/遥测的递归展开叶子信号；顺序转发页面从中选择实际下发目标。
+CREATE TABLE IF NOT EXISTS rcd_merged_member
+(
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id    INTEGER NOT NULL,
+    rcd_point_id  INTEGER NOT NULL,
+    sequence_no   INTEGER NOT NULL,
+    reference     TEXT NOT NULL,
+    is_selected   INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
+    FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,
+    UNIQUE(project_id, rcd_point_id, sequence_no)
+);
+CREATE INDEX IF NOT EXISTS idx_rcd_merged_member_point
+    ON rcd_merged_member(project_id, rcd_point_id, sequence_no);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_merged_member_selected
+    ON rcd_merged_member(rcd_point_id) WHERE is_selected = 1;
+
 --------------------------------------------------------
 -- 主站点表（ratio 为遥测变比，对点换算用）
 --------------------------------------------------------
@@ -451,6 +469,10 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_config
     send_interval_ms INTEGER NOT NULL DEFAULT 200 CHECK(send_interval_ms >= 0),
     yc_value_offset  REAL NOT NULL DEFAULT 0,
     retry_count      INTEGER NOT NULL DEFAULT 0 CHECK(retry_count >= 0),
+    yx_transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL'
+        CHECK(yx_transfer_mode IN ('MANUAL', 'AUTOMATIC')),
+    yc_transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL'
+        CHECK(yc_transfer_mode IN ('MANUAL', 'AUTOMATIC')),
     updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -467,6 +489,8 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_run
     send_interval_ms INTEGER NOT NULL,
     yc_value_offset  REAL NOT NULL,
     retry_count      INTEGER NOT NULL DEFAULT 0,
+    transfer_mode    VARCHAR(16) NOT NULL DEFAULT 'MANUAL'
+        CHECK(transfer_mode IN ('MANUAL', 'AUTOMATIC')),
     operator_name    TEXT,
     started_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     finished_at      DATETIME

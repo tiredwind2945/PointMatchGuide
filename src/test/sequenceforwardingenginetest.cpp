@@ -197,6 +197,7 @@ int main(int argc, char *argv[])
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
         config.retryCount = 2;
+        config.yxTransferMode = SequenceForwardingTransferMode::Automatic;
         transport.failYxOn = true;
         int writeAttempts = 0;
         QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
@@ -221,13 +222,52 @@ int main(int argc, char *argv[])
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
         config.ycValueOffset = 7.5;
+        config.ycTransferMode = SequenceForwardingTransferMode::Automatic;
         ok &= require(engine.start({item(1, 1, PointType::YC, QStringLiteral("YC1")),
                                     item(2, 2, PointType::YC, QStringLiteral("YC2"))}, config),
                       "遥测偏移量任务应启动");
         ok &= require(waitForFinish(engine), "遥测偏移量任务应完成");
         ok &= require(transport.ycWrites == QStringList{
                           QStringLiteral("YC1=8.50"), QStringLiteral("YC2=9.50")},
-                      "遥测偏移量应按每个点号独立计算");
+                  "遥测偏移量应按每个点号独立计算");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.yxTransferMode = SequenceForwardingTransferMode::Manual;
+        auto yx = item(1, 1, PointType::YX, QStringLiteral("YX1"));
+        yx.testValue = true;
+        ok &= require(engine.start({yx}, config), "手动遥信任务应启动");
+        ok &= require(waitForFinish(engine), "手动遥信任务应完成");
+        ok &= require(transport.yxWrites == QStringList{QStringLiteral("YX1=1")},
+                      "手动遥信只能发送表格设置的一个状态");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.ycTransferMode = SequenceForwardingTransferMode::Manual;
+        auto yc = item(1, 1, PointType::YC, QStringLiteral("YC1"));
+        yc.testValue = 66.25;
+        ok &= require(engine.start({yc}, config), "手动遥测任务应启动");
+        ok &= require(waitForFinish(engine), "手动遥测任务应完成");
+        ok &= require(transport.ycWrites == QStringList{QStringLiteral("YC1=66.25")},
+                      "手动遥测必须发送表格设置值而非点号偏移值");
+    }
+
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.yxTransferMode = SequenceForwardingTransferMode::Manual;
+        ok &= require(!engine.canStart(
+                          {item(1, 1, PointType::YX, QStringLiteral("YX1"))}, config),
+                      "手动模式缺少设置值时必须拒绝启动");
     }
 
     return ok ? 0 : 1;

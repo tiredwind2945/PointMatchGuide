@@ -7,7 +7,7 @@
 #include "mappingmanagerdialog.h"
 #include "report/excelreportwriter.h"
 #include "include/dataparsers.h"
-static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
+static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 #include "powerdictmanager.h"
 #include "powerpointenginepro.h"
 #include "include/constexprstring.h"
@@ -606,10 +606,9 @@ void ValidationController::runCoherenceCheck()
         }
     }
 
-    // 若表格为空，尝试刷新
-    if (ui->tbw_dataverify->rowCount() == 0) {
-        refreshDataVerifyTable();
-    }
+    // 每次校验都从数据库重载映射：导入/替换主站点表后，旧表格虽然非空，
+    // 但主站列可见性和关联数据都已过期，不能继续沿用上一次双源视图。
+    refreshDataVerifyTable();
     if (ui->tbw_dataverify->rowCount() == 0) {
         updateCoherenceStats();
         QMessageBox::warning(m_window, "提示", "表格为空，请先在「数据导入」页导入文件。");

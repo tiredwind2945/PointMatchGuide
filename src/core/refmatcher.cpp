@@ -28,6 +28,17 @@ QString extractLikePrefix(const QString &ref)
     return base;
 }
 
+QString alternateStateLeafReference(const QString &ref)
+{
+    constexpr char kGeneral[] = "$general";
+    constexpr char kStateValue[] = "$stVal";
+    if (ref.endsWith(QLatin1String(kGeneral), Qt::CaseInsensitive))
+        return ref.left(ref.size() - int(sizeof(kGeneral) - 1)) + QLatin1String(kStateValue);
+    if (ref.endsWith(QLatin1String(kStateValue), Qt::CaseInsensitive))
+        return ref.left(ref.size() - int(sizeof(kStateValue) - 1)) + QLatin1String(kGeneral);
+    return {};
+}
+
 bool scdContains(const QSet<QString> &scdRefs, const QString &rcdRef)
 {
     if (scdRefs.contains(rcdRef))

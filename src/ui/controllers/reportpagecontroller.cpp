@@ -263,9 +263,10 @@ void ReportPageController::buildSequenceForwardingReport()
     for (int index = 0; index < m_sequenceRuns.size(); ++index) {
         const auto &run = m_sequenceRuns.at(index);
         ui->cmb_rpt_sequence_run->addItem(
-            QStringLiteral("%1 #%2 · %3 · %4")
+            QStringLiteral("%1 #%2 · %3 · %4 · %5")
                 .arg(pointTypeName(run.pointType)).arg(run.id)
                 .arg(run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")))
+                .arg(sequenceForwardingTransferModeName(run.transferMode))
                 .arg(sequenceRunStateText(run.state)), run.id);
         if (run.id == requestedRunId)
             selectedIndex = index;
@@ -441,8 +442,9 @@ void ReportPageController::rebuildDetailTable()
                 .arg(m_data.backendNotFound));
     } else if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
         ui->lbl_rpt_summary->setText(m_sequenceRun.isValid()
-            ? QStringLiteral("本次运行：任务 %1，已处理 %2，成功 %3，失败 %4，未执行 %5。"
+            ? QStringLiteral("本次运行（%1）：任务 %2，已处理 %3，成功 %4，失败 %5，未执行 %6。"
                              "“完成”仅表示本地 IEC 61850 模型更新，不代表外部验收。")
+                  .arg(sequenceForwardingTransferModeName(m_sequenceRun.transferMode))
                   .arg(m_data.total).arg(m_data.executed).arg(m_data.pass).arg(m_data.fail)
                   .arg(m_data.unexecuted)
             : QStringLiteral("暂无顺序转发运行记录。"));

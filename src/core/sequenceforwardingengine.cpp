@@ -50,6 +50,7 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
     m_writePhase = WritePhase::None;
     m_phaseAttemptCount = 0;
     m_attemptNo = 0;
+    m_yxManualValue = false;
     m_running = true;
     m_paused = false;
     m_stopping = false;
@@ -61,8 +62,25 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
 bool SequenceForwardingEngine::canStart(const QVector<SequenceForwardingItem> &items,
                                         const SequenceForwardingConfig &config) const
 {
-    return !m_running && !m_stopping && config.sendIntervalMs >= 0
-        && config.retryCount >= 0 && isValidSingleTypeTask(items) && isLinkReady();
+    if (m_running || m_stopping || config.sendIntervalMs < 0 || config.retryCount < 0
+        || !isValidSingleTypeTask(items) || !isLinkReady()) {
+        return false;
+    }
+    // Engine 也校验手动快照，防止非 UI 调用者绕过页面后把空值写入模型。
+    for (const auto &item : items) {
+        if (sequenceForwardingTransferModeForType(config, item.pointType)
+            != SequenceForwardingTransferMode::Manual) {
+            continue;
+        }
+        bool yxValue = false;
+        double ycValue = 0.0;
+        const bool valid = item.pointType == PointType::YX
+            ? SequenceForwardingPolicy::manualYxValue(item.testValue, yxValue)
+            : SequenceForwardingPolicy::manualYcValue(item.testValue, ycValue);
+        if (!valid)
+            return false;
+    }
+    return true;
 }
 
 bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items, int intervalMs,
@@ -71,6 +89,9 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items, int 
     SequenceForwardingConfig config;
     config.sendIntervalMs = intervalMs;
     config.ycValueOffset = ycValueOffset;
+    // 兼容旧便捷接口：它语义上一直是自动规则，不应受 UI 默认手动模式影响。
+    config.yxTransferMode = SequenceForwardingTransferMode::Automatic;
+    config.ycTransferMode = SequenceForwardingTransferMode::Automatic;
     return start(std::move(items), config);
 }
 
@@ -150,7 +171,26 @@ void SequenceForwardingEngine::processCurrent()
 
     m_phaseAttemptCount = 0;
     m_attemptNo = 0;
-    if (item.pointType == PointType::YX) {
+    const SequenceForwardingTransferMode transferMode =
+        sequenceForwardingTransferModeForType(m_config, item.pointType);
+    if (transferMode == SequenceForwardingTransferMode::Manual) {
+        if (item.pointType == PointType::YX) {
+            if (!SequenceForwardingPolicy::manualYxValue(item.testValue, m_yxManualValue)) {
+                finishCurrent(QStringLiteral("FAILED"), {},
+                              QStringLiteral("遥信手动设置值缺失或非法"));
+                return;
+            }
+            m_currentSentValue = m_yxManualValue ? QStringLiteral("合") : QStringLiteral("分");
+            m_writePhase = WritePhase::YxManual;
+        } else if (!SequenceForwardingPolicy::manualYcValue(item.testValue, m_ycTargetValue)) {
+            finishCurrent(QStringLiteral("FAILED"), {},
+                          QStringLiteral("遥测手动设置值缺失或非法"));
+            return;
+        } else {
+            m_currentSentValue = QString::number(m_ycTargetValue, 'f', 3);
+            m_writePhase = WritePhase::YcTarget;
+        }
+    } else if (item.pointType == PointType::YX) {
         // 每个遥信点固定完整转发一次分、合状态，不依赖该点当前模型值。
         m_currentSentValue = QStringLiteral("分→合");
         m_writePhase = WritePhase::YxOff;
@@ -191,6 +231,11 @@ void SequenceForwardingEngine::executeCurrentAttempt()
         value = QStringLiteral("合");
         success = m_transport->simulateYX(item.scdReference, true, 0, startedAt);
         break;
+    case WritePhase::YxManual:
+        action = QStringLiteral("YX_WRITE");
+        value = m_currentSentValue;
+        success = m_transport->simulateYX(item.scdReference, m_yxManualValue, 0, startedAt);
+        break;
     case WritePhase::YcTarget:
         action = QStringLiteral("YC_WRITE");
         value = m_currentSentValue;
@@ -210,6 +255,7 @@ void SequenceForwardingEngine::executeCurrentAttempt()
         const QString failure = m_writePhase == WritePhase::YxOff
             ? QStringLiteral("遥信分状态写入失败，未发送合状态")
             : m_writePhase == WritePhase::YxOn ? QStringLiteral("遥信合状态写入失败")
+            : m_writePhase == WritePhase::YxManual ? QStringLiteral("遥信设置值写入失败")
                                                 : QStringLiteral("遥测目标值写入失败");
         finishCurrent(QStringLiteral("FAILED"), m_currentSentValue, failure);
         return;

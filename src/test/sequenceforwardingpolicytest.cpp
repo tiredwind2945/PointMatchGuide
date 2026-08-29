@@ -118,5 +118,19 @@ int main(int argc, char *argv[])
     ok &= require(!SequenceForwardingPolicy::ycTestValue(config, 1, v),
                   "NaN 偏移量应拒发非法值");
 
+    // 手动值必须是明确且可写入的类型。
+    bool yxValue = false;
+    ok &= require(SequenceForwardingPolicy::manualYxValue(QVariant(true), yxValue) && yxValue,
+                  "手动遥信合状态应通过校验");
+    ok &= require(!SequenceForwardingPolicy::manualYxValue(QVariant(QStringLiteral("合")), yxValue),
+                  "手动遥信文本值不得隐式转换");
+    double ycValue = 0.0;
+    ok &= require(SequenceForwardingPolicy::manualYcValue(QVariant(12.5), ycValue)
+                      && qFuzzyCompare(ycValue + 1.0, 13.5),
+                  "手动遥测数值应通过校验");
+    ok &= require(!SequenceForwardingPolicy::manualYcValue(
+                      QVariant(std::numeric_limits<double>::infinity()), ycValue),
+                  "手动遥测 Inf 应拒绝发送");
+
     return ok ? 0 : 1;
 }

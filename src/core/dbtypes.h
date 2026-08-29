@@ -159,6 +159,20 @@ struct RcdPointRecord {
     bool timeTag = false;
     QString privateInfo;
     QString remark;
+    /// 合成遥信/遥测递归展开后的叶子子信号，按公式出现顺序保存。
+    QStringList mergedReferences;
+    /// 顺序转发页面当前选中的子信号；普通点为空。
+    QString selectedMergedReference;
+};
+
+/// 合成 RCD 信号的一个可选叶子子信号。
+struct RcdMergedMemberRecord {
+    int id = 0;
+    int projectId = 0;
+    int rcdPointId = 0;
+    int sequenceNo = 0;
+    QString reference;
+    bool selected = false;
 };
 
 /// 主站点表

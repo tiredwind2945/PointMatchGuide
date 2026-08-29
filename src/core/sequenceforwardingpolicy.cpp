@@ -84,4 +84,22 @@ bool ycTestValue(const SequenceForwardingConfig &config, int pointNo, double &va
     return true;
 }
 
+bool manualYxValue(const QVariant &configuredValue, bool &value)
+{
+    if (!configuredValue.isValid() || configuredValue.type() != QVariant::Bool)
+        return false;
+    value = configuredValue.toBool();
+    return true;
+}
+
+bool manualYcValue(const QVariant &configuredValue, double &value)
+{
+    bool ok = false;
+    const double candidate = configuredValue.toDouble(&ok);
+    if (!ok || qIsNaN(candidate) || qIsInf(candidate))
+        return false;
+    value = candidate;
+    return true;
+}
+
 }  // namespace SequenceForwardingPolicy

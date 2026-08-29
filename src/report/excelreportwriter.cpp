@@ -411,17 +411,22 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
         const QVector<QPair<QString, QString>> details{
             {QStringLiteral("工程名称"), projectName},
             {QStringLiteral("转发类型"), typeName},
+            {QStringLiteral("转发方式"), sequenceForwardingTransferModeName(run.transferMode)},
             {QStringLiteral("运行状态"), run.state},
             {QStringLiteral("操作人"), run.operatorName},
             {QStringLiteral("开始时间"), run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
             {QStringLiteral("结束时间"), run.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
-            {QStringLiteral("相邻点间隔(ms)"), run.pointType == PointType::Unknown
+            {QStringLiteral("相邻点间隔(ms)"), run.transferMode == SequenceForwardingTransferMode::Manual
+                ? QStringLiteral("不适用") : run.pointType == PointType::Unknown
                 ? QStringLiteral("各类型独立配置") : QString::number(run.config.sendIntervalMs)},
-            {QStringLiteral("遥信执行规则"), QStringLiteral("每点依次发送分、合")},
-            {QStringLiteral("遥测发送规则"), run.pointType == PointType::Unknown
+            {QStringLiteral("遥信执行规则"), run.transferMode == SequenceForwardingTransferMode::Manual
+                ? QStringLiteral("按表格设置值发送一次") : QStringLiteral("每点依次发送分、合")},
+            {QStringLiteral("遥测发送规则"), run.transferMode == SequenceForwardingTransferMode::Manual
+                ? QStringLiteral("按表格设置值发送") : run.pointType == PointType::Unknown
                 ? QStringLiteral("点号 + 各类型独立偏移量")
                 : QStringLiteral("点号 + %1").arg(run.config.ycValueOffset, 0, 'f', 3)},
-            {QStringLiteral("每阶段重试"), run.pointType == PointType::Unknown
+            {QStringLiteral("每阶段重试"), run.transferMode == SequenceForwardingTransferMode::Manual
+                ? QStringLiteral("不适用") : run.pointType == PointType::Unknown
                 ? QStringLiteral("各类型独立配置") : QString::number(run.config.retryCount)},
             {QStringLiteral("任务点数"), QString::number(run.totalCount)},
             {QStringLiteral("已处理"), QString::number(run.processedCount)},

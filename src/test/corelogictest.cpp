@@ -74,6 +74,17 @@ void testRefMatcher()
           "不同 IED 的引用不能误匹配");
     CHECK(RefMatcher::extractLikePrefix(QStringLiteral("invalid")).isEmpty(),
           "非法引用不产生前缀");
+    CHECK(RefMatcher::alternateStateLeafReference(
+              QStringLiteral("IED1/LD0$ST$Op$general"))
+              == QStringLiteral("IED1/LD0$ST$Op$stVal"),
+          "兼容 RCD general 状态叶子与 SCD stVal 状态叶子");
+    CHECK(RefMatcher::alternateStateLeafReference(
+              QStringLiteral("IED1/LD0$ST$Op$stVal"))
+              == QStringLiteral("IED1/LD0$ST$Op$general"),
+          "兼容 SCD stVal 状态叶子与 RCD general 状态叶子");
+    CHECK(RefMatcher::alternateStateLeafReference(
+              QStringLiteral("IED1/LD0$MX$A$mag$f")).isEmpty(),
+          "非状态叶子不得放宽匹配");
 }
 
 void testValidationOverview()

@@ -3364,7 +3364,7 @@
        <item>
         <widget class="QTabWidget" name="tab_point_check_workspace">
          <property name="currentIndex">
-          <number>3</number>
+          <number>0</number>
          </property>
          <widget class="QWidget" name="tab_debug_104">
           <attribute name="title">
@@ -5238,6 +5238,23 @@
                <item>
                 <layout class="QHBoxLayout" name="hl_sequence_forwarding_yx_action">
                  <item>
+                  <widget class="QRadioButton" name="rdo_sequence_forwarding_yx_manual">
+                   <property name="text">
+                    <string>手动转发</string>
+                   </property>
+                   <property name="checked">
+                    <bool>true</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QRadioButton" name="rdo_sequence_forwarding_yx_automatic">
+                   <property name="text">
+                    <string>自动转发</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
                   <widget class="QLabel" name="lbl_sequence_forwarding_yx_status">
                    <property name="text">
                     <string>就绪：等待加载遥信顺序任务。</string>
@@ -5249,12 +5266,9 @@
                    <property name="orientation">
                     <enum>Qt::Horizontal</enum>
                    </property>
-                   <property name="sizeType">
-                    <enum>QSizePolicy::Minimum</enum>
-                   </property>
                    <property name="sizeHint" stdset="0">
                     <size>
-                     <width>36</width>
+                     <width>40</width>
                      <height>20</height>
                     </size>
                    </property>
@@ -5305,19 +5319,6 @@
                   </widget>
                  </item>
                  <item>
-                  <spacer name="sp_sequence_forwarding_yx_action">
-                   <property name="orientation">
-                    <enum>Qt::Horizontal</enum>
-                   </property>
-                   <property name="sizeHint" stdset="0">
-                    <size>
-                     <width>40</width>
-                     <height>20</height>
-                    </size>
-                   </property>
-                  </spacer>
-                 </item>
-                 <item>
                   <widget class="QPushButton" name="btn_sequence_forwarding_yx_start">
                    <property name="text">
                     <string>开始转发</string>
@@ -5353,6 +5354,23 @@
                <item>
                 <layout class="QHBoxLayout" name="hl_sequence_forwarding_yc_action">
                  <item>
+                  <widget class="QRadioButton" name="rdo_sequence_forwarding_yc_manual">
+                   <property name="text">
+                    <string>手动转发</string>
+                   </property>
+                   <property name="checked">
+                    <bool>true</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QRadioButton" name="rdo_sequence_forwarding_yc_automatic">
+                   <property name="text">
+                    <string>自动转发</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
                   <widget class="QLabel" name="lbl_sequence_forwarding_yc_status">
                    <property name="text">
                     <string>就绪：等待加载遥测顺序任务。</string>
@@ -5360,20 +5378,51 @@
                   </widget>
                  </item>
                  <item>
-                  <spacer name="horizontalSpacer_34">
+                  <spacer name="horizontalSpacer_35">
                    <property name="orientation">
                     <enum>Qt::Horizontal</enum>
                    </property>
-                   <property name="sizeType">
-                    <enum>QSizePolicy::Minimum</enum>
-                   </property>
                    <property name="sizeHint" stdset="0">
                     <size>
-                     <width>36</width>
+                     <width>40</width>
                      <height>20</height>
                     </size>
                    </property>
                   </spacer>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yc_interval">
+                   <property name="text">
+                    <string>间隔(ms)：</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QSpinBox" name="spb_sequence_forwarding_yc_interval">
+                   <property name="maximum">
+                    <number>600000</number>
+                   </property>
+                   <property name="value">
+                    <number>200</number>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yc_retry">
+                   <property name="toolTip">
+                    <string>每个遥测写入阶段失败后的额外尝试次数。</string>
+                   </property>
+                   <property name="text">
+                    <string>阶段重试：</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QSpinBox" name="spb_sequence_forwarding_yc_retry">
+                   <property name="maximum">
+                    <number>10</number>
+                   </property>
+                  </widget>
                  </item>
                  <item>
                   <widget class="QLabel" name="lbl_sequence_forwarding_yc_offset">
@@ -5397,19 +5446,6 @@
                     <double>1000000000.000000000000000</double>
                    </property>
                   </widget>
-                 </item>
-                 <item>
-                  <spacer name="sp_sequence_forwarding_yc_action">
-                   <property name="orientation">
-                    <enum>Qt::Horizontal</enum>
-                   </property>
-                   <property name="sizeHint" stdset="0">
-                    <size>
-                     <width>40</width>
-                     <height>20</height>
-                    </size>
-                   </property>
-                  </spacer>
                  </item>
                  <item>
                   <widget class="QPushButton" name="btn_sequence_forwarding_yc_start">
@@ -6093,10 +6129,10 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="bgrp_61850_sim_mode"/>
-  <buttongroup name="rdogroup_61850"/>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="bgrp_backend_channel"/>
+  <buttongroup name="rdogroup_104"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="bgrp_simu104_control"/>
+  <buttongroup name="rdogroup_61850"/>
  </buttongroups>
 </ui>

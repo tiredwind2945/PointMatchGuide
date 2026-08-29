@@ -44,7 +44,12 @@ private:
     void setupFilterHeader(QTableWidget *table);
     void reloadTaskTable(QTableWidget *table, int pointType);
     void refilterTable(QTableWidget *table);
-    QVector<SequenceForwardingItem> buildSnapshot(int pointType) const;
+    QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage) const;
+    bool isManualTransferMode(int pointType) const;
+    void applyTransferMode(int pointType);
+    void captureManualValues(QTableWidget *table, int pointType);
+    QVariant manualValueForRow(QTableWidget *table, int row, int pointType) const;
+    void createManualValueEditor(QTableWidget *table, int row, int pointType, int rcdPointId);
     SequenceForwardingConfig currentConfig() const;
     void loadConfig();
     void saveConfig();
@@ -64,4 +69,7 @@ private:
     int m_activePointType = PointType::Unknown;
     bool m_persistenceFailed = false;
     QHash<QTableWidget *, QHash<int, QString>> m_columnFilters;
+    /// 未开始运行时的手动设置值；以稳定的 RCD 主键保存，页面重载不丢失。
+    QHash<int, QVariant> m_manualValues;
+    int m_manualValuesProjectId = 0;
 };

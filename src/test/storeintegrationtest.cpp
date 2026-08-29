@@ -1,6 +1,7 @@
 // Store 层集成测试：通过临时 SQLite 文件验证多个 Store 的建表与 CRUD。
 // 覆盖正常写读、唯一约束、更新/删除、版本递增。
 #include "store/configstore.h"
+#include "store/pointtablestore.h"
 #include "store/projectstore.h"
 
 #include <QCoreApplication>
@@ -115,6 +116,41 @@ void testProjectStores(const QString &databasePath)
         CHECK(files.size() == 2 && files[0].value(QStringLiteral("is_current")).toInt() == 1
                   && files[1].value(QStringLiteral("is_current")).toInt() == 0,
               "同类型仅最新文件为当前版本");
+
+        PointTableStore pointStore;
+        pointStore.setDatabase(database);
+        pointStore.createTables();
+        const int rcdPointId = pointStore.saveRcdPoint(
+            projectId, 1, 1, PointType::YX, QStringLiteral("合成遥信"), {},
+            QStringLiteral("DST1"), QStringLiteral("DST1"), 0, true, {});
+        CHECK(rcdPointId > 0, "保存合成 RCD 遥信");
+        CHECK(pointStore.saveRcdMergedMember(projectId, rcdPointId, 1,
+                                              QStringLiteral("IED1/LD0$ST$A$stVal"), true) > 0
+                  && pointStore.saveRcdMergedMember(projectId, rcdPointId, 2,
+                                                     QStringLiteral("IED1/LD0$ST$B$stVal"), false) > 0,
+              "保存按公式顺序展开的合成子信号");
+        const auto rcdPoints = pointStore.loadRcdPoints(projectId);
+        CHECK(rcdPoints.size() == 1
+                  && rcdPoints.constFirst().mergedReferences
+                         == QStringList({QStringLiteral("IED1/LD0$ST$A$stVal"),
+                                         QStringLiteral("IED1/LD0$ST$B$stVal")})
+                  && rcdPoints.constFirst().selectedMergedReference
+                         == QStringLiteral("IED1/LD0$ST$A$stVal"),
+              "读取合成子信号顺序及默认第一项");
+        CHECK(pointStore.saveRcdMergedMember(projectId, rcdPointId, 3,
+                                              QStringLiteral("IED1/LD0$ST$C$stVal"), true) < 0,
+              "同一合成信号只允许一个默认子信号");
+        const auto members = pointStore.loadRcdMergedMembers(projectId);
+        CHECK(members.size() == 2
+                  && pointStore.selectRcdMergedMember(projectId, rcdPointId, members.at(1).id),
+              "切换合成子信号选择");
+        const auto selectedRcd = pointStore.loadRcdPointByPointNo(projectId, 1);
+        CHECK(selectedRcd.selectedMergedReference == QStringLiteral("IED1/LD0$ST$B$stVal"),
+              "重新读取时保留用户选择的子信号");
+        CHECK(!pointStore.selectRcdMergedMember(projectId, rcdPointId, 999999)
+                  && pointStore.loadRcdPointByPointNo(projectId, 1).selectedMergedReference
+                         == QStringLiteral("IED1/LD0$ST$B$stVal"),
+              "无效子信号选择不会清空既有选择");
 
         database.close();
     }

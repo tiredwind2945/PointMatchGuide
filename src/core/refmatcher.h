@@ -17,6 +17,10 @@ QString normalizeRcdRef(const QString &ref);
 /// 提取前缀："IED/LD$ST$DO$DA" → "IED/LD$ST$DO.DA"
 QString extractLikePrefix(const QString &ref);
 
+/// 返回 ST 状态叶子的兼容写法：general 与 stVal 互换；非这两种叶子返回空。
+/// 该转换只表达厂家 RCD/SCD 的叶子命名差异，不放宽 IED、LD、LN、FC 或 DO。
+QString alternateStateLeafReference(const QString &ref);
+
 /// RCD 引用在 SCD reference 集合中是否存在（精确 → 归一化 → 前缀）
 bool scdContains(const QSet<QString> &scdRefs, const QString &rcdRef);
 }

@@ -530,6 +530,23 @@ RcdPointRecord DBManager::loadRcdPointByPointNo(int projectId, int pointNo)
     return m_pointStore.loadRcdPointByPointNo(projectId, pointNo);
 }
 
+int DBManager::saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
+                                   const QString &reference, bool selected)
+{
+    return m_pointStore.saveRcdMergedMember(projectId, rcdPointId, sequenceNo,
+                                             reference, selected);
+}
+
+QVector<RcdMergedMemberRecord> DBManager::loadRcdMergedMembers(int projectId)
+{
+    return m_pointStore.loadRcdMergedMembers(projectId);
+}
+
+bool DBManager::selectRcdMergedMember(int projectId, int rcdPointId, int memberId)
+{
+    return m_pointStore.selectRcdMergedMember(projectId, rcdPointId, memberId);
+}
+
 void DBManager::deleteRcdPoints(int projectId)
 {
     m_pointStore.deleteRcdPoints(projectId);

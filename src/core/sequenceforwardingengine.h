@@ -90,10 +90,11 @@ private:
     int m_failed = 0;
     QTimer m_intervalTimer;
     QTimer m_attemptTimer;
-    enum class WritePhase { None, YxOff, YxOn, YcTarget };
+    enum class WritePhase { None, YxOff, YxOn, YxManual, YcTarget };
     WritePhase m_writePhase = WritePhase::None;
     int m_phaseAttemptCount = 0;
     int m_attemptNo = 0;
+    bool m_yxManualValue = false;
     double m_ycTargetValue = 0.0;
     QString m_currentSentValue;
 };

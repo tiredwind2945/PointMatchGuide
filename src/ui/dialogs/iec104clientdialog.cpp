@@ -3,7 +3,7 @@
 
 #include "dbtypes.h"
 #include "include/dataparsers.h"
-static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
+static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 
 #include <QFileDialog>
 #include <QFileInfo>

@@ -37,11 +37,15 @@ int main(int argc, char *argv[])
     config.sendIntervalMs = 320;
     config.ycValueOffset = 12.5;
     config.retryCount = 2;
+    config.yxTransferMode = SequenceForwardingTransferMode::Automatic;
+    config.ycTransferMode = SequenceForwardingTransferMode::Manual;
     ok &= require(store.saveConfig(1, config), "发送参数应可保存");
     const SequenceForwardingConfig restored = store.loadConfig(1);
     ok &= require(restored.sendIntervalMs == 320
                       && qFuzzyCompare(restored.ycValueOffset + 1.0, 13.5)
-                      && restored.retryCount == 2,
+                      && restored.retryCount == 2
+                      && restored.yxTransferMode == SequenceForwardingTransferMode::Automatic
+                      && restored.ycTransferMode == SequenceForwardingTransferMode::Manual,
                   "发送参数应完整恢复");
 
     const int runId = store.beginRun(1, PointType::YC, 2, config, QStringLiteral("operator"));
@@ -78,6 +82,7 @@ int main(int argc, char *argv[])
                       && run.state == QLatin1String("COMPLETED")
                       && run.totalCount == 2 && run.processedCount == 1
                       && run.succeededCount == 1 && run.failedCount == 0
+                      && run.transferMode == SequenceForwardingTransferMode::Manual
                       && run.finishedAt.isValid(),
                   "最近运行摘要应保留任务统计和终态");
     const auto results = store.loadResults(runId);
@@ -95,11 +100,13 @@ int main(int argc, char *argv[])
     pending.pointType = PointType::YC;
     pending.pointName = QStringLiteral("备用电压");
     pending.scdReference = QStringLiteral("IED1LD0/MMXU2.TotV.mag.f");
+    pending.testValue = 88.125;
     const int snapshotRunId = store.beginRunWithSnapshot(
         1, PointType::YC, {pending}, config, QStringLiteral("operator"));
     const auto pendingResults = store.loadResults(snapshotRunId);
     ok &= require(snapshotRunId > 0 && pendingResults.size() == 1
                       && pendingResults.first().status == QStringLiteral("PENDING")
+                      && pendingResults.first().sentValue == QStringLiteral("88.125")
                       && !pendingResults.first().finishedAt.isValid(),
                   "任务开始时必须原子保存待执行点快照");
     ok &= require(store.recoverInterruptedRuns(1), "重新打开工程时应可收口中断运行");

@@ -6,7 +6,7 @@
 #include "store/iedstore.h"
 #include "dbtypes.h"
 #include "include/dataparsers.h"
-static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
+static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -102,21 +102,39 @@ void RcdImportWorker::process()
         ptStore.deleteRcdPoints(m_projectId);
         int tick = 0;
         bool writeOk = true;
+        const auto saveMergedMembers = [&](int rcdPointId,
+                                           const QStringList &references) {
+            for (int index = 0; index < references.size(); ++index) {
+                // 第一个按公式顺序展开的子信号是顺序转发表的默认选择。
+                if (ptStore.saveRcdMergedMember(m_projectId, rcdPointId, index + 1,
+                                                references.at(index), index == 0) < 0) {
+                    writeOk = false;
+                }
+            }
+        };
         for (int index = 0; index < yxList.size(); ++index) {
             const auto &yx = yxList.at(index);
-            if (ptStore.saveRcdPoint(m_projectId, index + 1, yx.yxNo, PointType::YX,
-                                     yx.des, yx.des, yx.alias,
-                                     yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv) < 0)
+            const int rcdPointId = ptStore.saveRcdPoint(
+                m_projectId, index + 1, yx.yxNo, PointType::YX, yx.des, yx.des, yx.alias,
+                yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv);
+            if (rcdPointId < 0) {
                 writeOk = false;
+            } else {
+                saveMergedMembers(rcdPointId, yx.mergedReferences);
+            }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
         for (int index = 0; index < ycList.size(); ++index) {
             const auto &yc = ycList.at(index);
-            if (ptStore.saveRcdPoint(m_projectId, index + 1, yc.ycNo, PointType::YC,
-                                     yc.des, yc.des, yc.alias,
-                                     yc.reference, 0, yc.timeTag, yc.priv) < 0)
+            const int rcdPointId = ptStore.saveRcdPoint(
+                m_projectId, index + 1, yc.ycNo, PointType::YC, yc.des, yc.des, yc.alias,
+                yc.reference, 0, yc.timeTag, yc.priv);
+            if (rcdPointId < 0) {
                 writeOk = false;
+            } else {
+                saveMergedMembers(rcdPointId, yc.mergedReferences);
+            }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }

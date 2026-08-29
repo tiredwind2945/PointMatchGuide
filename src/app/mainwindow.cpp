@@ -31,7 +31,7 @@
 #include "projectmanager.h"
 #include "usermanagerdialog.h"
 #include "include/dataparsers.h"
-static_assert(RCD_PARSER_ABI_VERSION == 2, "RcdParser ABI mismatch");
+static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 #include "import/scdworker.h"
 #include "projecteditdialog.h"
 #include "projectmode.h"
@@ -120,6 +120,10 @@ MainWindow::MainWindow(QWidget *parent)
     });
     // 任一数据源导入都会重建或补充映射，自动对点表必须同步刷新。
     connect(m_importCtrl.get(), &ImportController::dataImported, this, [this]() {
+        // 数据源变化后立即重载一致性表格，使主站点表导入后恢复主站三列，
+        // 同时载入本次重建得到的主站关联，不必等待用户切换页面。
+        if (m_validationCtrl)
+            m_validationCtrl->refreshDataVerifyTable();
         if (m_stationCheckCtrl)
             m_stationCheckCtrl->reloadPointTable();
         if (m_masterStationPointMatchController)

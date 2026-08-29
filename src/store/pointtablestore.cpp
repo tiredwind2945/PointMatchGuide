@@ -3,6 +3,40 @@
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDebug>
+#include <QHash>
+
+namespace {
+
+/// 将合成信号子量附加到 RCD 点记录；读取顺序就是公式展开顺序。
+void hydrateMergedMembers(const QSqlDatabase &db, QVector<RcdPointRecord> &points)
+{
+    if (points.isEmpty())
+        return;
+
+    QHash<int, int> indexByRcdId;
+    for (int index = 0; index < points.size(); ++index)
+        indexByRcdId.insert(points.at(index).id, index);
+
+    QSqlQuery query(db);
+    if (!query.exec("SELECT rcd_point_id, reference, is_selected "
+                    "FROM rcd_merged_member ORDER BY rcd_point_id, sequence_no, id")) {
+        qWarning() << "Load RCD merged members failed:" << query.lastError().text();
+        return;
+    }
+    while (query.next()) {
+        const int rcdPointId = query.value(0).toInt();
+        const auto it = indexByRcdId.constFind(rcdPointId);
+        if (it == indexByRcdId.constEnd())
+            continue;
+        RcdPointRecord &point = points[*it];
+        const QString reference = query.value(1).toString();
+        point.mergedReferences.append(reference);
+        if (query.value(2).toInt() != 0)
+            point.selectedMergedReference = reference;
+    }
+}
+
+}  // namespace
 
 void PointTableStore::createTables()
 {
@@ -31,6 +65,23 @@ void PointTableStore::createTables()
                "ON rcd_point(project_id, point_type, order_index)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_ref ON rcd_point(reference)");
     query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_point_no ON rcd_point(point_no)");
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS rcd_merged_member ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id INTEGER NOT NULL,"
+        "  rcd_point_id INTEGER NOT NULL,"
+        "  sequence_no INTEGER NOT NULL,"
+        "  reference TEXT NOT NULL,"
+        "  is_selected INTEGER NOT NULL DEFAULT 0,"
+        "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,"
+        "  FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,"
+        "  UNIQUE(project_id, rcd_point_id, sequence_no)"
+        ")"
+    );
+    query.exec("CREATE INDEX IF NOT EXISTS idx_rcd_merged_member_point "
+               "ON rcd_merged_member(project_id, rcd_point_id, sequence_no)");
+    query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_rcd_merged_member_selected "
+               "ON rcd_merged_member(rcd_point_id) WHERE is_selected=1");
 
     // ---- 主站点表 ----
     query.exec(
@@ -151,6 +202,7 @@ QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
             r.remark      = query.value(12).toString();
             result.append(r);
         }
+    hydrateMergedMembers(m_db, result);
     return result;
 }
 
@@ -182,6 +234,7 @@ QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints()
         r.remark      = query.value(12).toString();
         result.append(r);
     }
+    hydrateMergedMembers(m_db, result);
     return result;
 }
 
@@ -213,13 +266,106 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
         r.privateInfo = query.value(11).toString();
         r.remark      = query.value(12).toString();
     }
-    return r;
+    if (r.id <= 0)
+        return r;
+    QVector<RcdPointRecord> points{r};
+    hydrateMergedMembers(m_db, points);
+    return points.constFirst();
+}
+
+int PointTableStore::saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
+                                         const QString &reference, bool selected)
+{
+    if (projectId <= 0 || rcdPointId <= 0 || sequenceNo <= 0 || reference.trimmed().isEmpty())
+        return -1;
+
+    QSqlQuery query(m_db);
+    query.prepare("INSERT INTO rcd_merged_member "
+                  "(project_id, rcd_point_id, sequence_no, reference, is_selected) "
+                  "VALUES (?, ?, ?, ?, ?)");
+    query.addBindValue(projectId);
+    query.addBindValue(rcdPointId);
+    query.addBindValue(sequenceNo);
+    query.addBindValue(reference);
+    query.addBindValue(selected ? 1 : 0);
+    if (!query.exec()) {
+        qWarning() << "Save RCD merged member failed:" << query.lastError().text();
+        return -1;
+    }
+    return query.lastInsertId().toInt();
+}
+
+QVector<RcdMergedMemberRecord> PointTableStore::loadRcdMergedMembers(int projectId)
+{
+    QVector<RcdMergedMemberRecord> result;
+    QSqlQuery query(m_db);
+    query.prepare("SELECT id, project_id, rcd_point_id, sequence_no, reference, is_selected "
+                  "FROM rcd_merged_member WHERE project_id=? "
+                  "ORDER BY rcd_point_id, sequence_no, id");
+    query.addBindValue(projectId);
+    if (!query.exec()) {
+        qWarning() << "Load RCD merged members failed:" << query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        RcdMergedMemberRecord record;
+        record.id = query.value(0).toInt();
+        record.projectId = query.value(1).toInt();
+        record.rcdPointId = query.value(2).toInt();
+        record.sequenceNo = query.value(3).toInt();
+        record.reference = query.value(4).toString();
+        record.selected = query.value(5).toInt() != 0;
+        result.append(record);
+    }
+    return result;
+}
+
+bool PointTableStore::selectRcdMergedMember(int projectId, int rcdPointId, int memberId)
+{
+    if (projectId <= 0 || rcdPointId <= 0 || memberId <= 0)
+        return false;
+
+    // 两次更新必须原子完成；目标记录不存在或更新失败时保留原先默认子信号。
+    if (!m_db.transaction()) {
+        qWarning() << "Begin selecting RCD merged member failed:" << m_db.lastError().text();
+        return false;
+    }
+
+    QSqlQuery clearQuery(m_db);
+    clearQuery.prepare("UPDATE rcd_merged_member SET is_selected=0 "
+                       "WHERE project_id=? AND rcd_point_id=?");
+    clearQuery.addBindValue(projectId);
+    clearQuery.addBindValue(rcdPointId);
+    if (!clearQuery.exec()) {
+        m_db.rollback();
+        return false;
+    }
+
+    QSqlQuery selectQuery(m_db);
+    selectQuery.prepare("UPDATE rcd_merged_member SET is_selected=1 "
+                        "WHERE id=? AND project_id=? AND rcd_point_id=?");
+    selectQuery.addBindValue(memberId);
+    selectQuery.addBindValue(projectId);
+    selectQuery.addBindValue(rcdPointId);
+    if (!selectQuery.exec() || selectQuery.numRowsAffected() != 1) {
+        m_db.rollback();
+        return false;
+    }
+    if (!m_db.commit()) {
+        qWarning() << "Commit selecting RCD merged member failed:" << m_db.lastError().text();
+        m_db.rollback();
+        return false;
+    }
+    return true;
 }
 
 
 void PointTableStore::deleteRcdPoints(int projectId)
 {
     QSqlQuery q(m_db);
+    q.prepare("DELETE FROM rcd_merged_member WHERE project_id=?");
+    q.addBindValue(projectId);
+    q.exec();
     q.prepare("DELETE FROM rcd_point WHERE project_id=?");
     q.addBindValue(projectId);
     q.exec();
@@ -431,6 +577,7 @@ void PointTableStore::deleteCimeRecords()
 void PointTableStore::clearAll()
 {
     QSqlQuery q(m_db);
+    q.exec("DELETE FROM rcd_merged_member");
     q.exec("DELETE FROM rcd_point");
     q.exec("DELETE FROM master_point");
     q.exec("DELETE FROM cime_records");
