@@ -35,6 +35,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 #include "import/scdworker.h"
 #include "projecteditdialog.h"
 #include "projectmode.h"
+#include "core/iec61850clientreadinesspolicy.h"
 #include "simu104senddialog.h"
 #include "protocol61850dialog.h"
 #include "models/simu104filterproxy.h"
@@ -70,6 +71,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 #include <QJsonArray>
 #include <QButtonGroup>
 #include <QLineEdit>
+#include <QLabel>
 #include <QPushButton>
 #include <QProcess>
 #include <QSet>
@@ -306,17 +308,11 @@ void MainWindow::initChannelConfigPage()
         dlg.setMmsPort(m_channelCtrl->mmsPort());
         dlg.setGooseEnabled(m_channelCtrl->gooseEnabled());
         dlg.setSvEnabled(m_channelCtrl->svEnabled());
-        dlg.setRemoteDeviceClientIp(m_channelCtrl->remoteDeviceClientIp());
-        dlg.setMonitoringBackendClientIp(m_channelCtrl->monitoringBackendClientIp());
-        dlg.setRequireDualClientReport(m_channelCtrl->requireDualClientReport());
         if (dlg.exec() == QDialog::Accepted) {
             m_channelCtrl->setProtocolVersion(dlg.version());
             m_channelCtrl->setMmsPort(dlg.mmsPort());
             m_channelCtrl->setGooseEnabled(dlg.gooseEnabled());
             m_channelCtrl->setSvEnabled(dlg.svEnabled());
-            m_channelCtrl->setRemoteDeviceClientIp(dlg.remoteDeviceClientIp());
-            m_channelCtrl->setMonitoringBackendClientIp(dlg.monitoringBackendClientIp());
-            m_channelCtrl->setRequireDualClientReport(dlg.requireDualClientReport());
             // 弹窗"确定"即持久化协议配置，取消勾选 GOOSE/SV 立即生效；
             // 否则未点"保存并应用"时库中仍为旧值，启动 61850 会额外触发 GOOSE 提权
             if (DBManager::instance().isProjectOpen()) {
@@ -370,6 +366,7 @@ void MainWindow::initChannelConfigPage()
             m_netConfigCtrl->updateChannelConnStatus(2, "已停止");
             break;
         }
+        update61850ClientReceiverStatus();
     });
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::clientCountChanged,
             this, [this](int count) {
@@ -390,6 +387,7 @@ void MainWindow::initChannelConfigPage()
                 QString("客户端已连接（%1）").arg(count));
         else if (m_simu61850Ctrl->isServerRunning())
             m_netConfigCtrl->updateChannelConnStatus(2, "已启动");
+        update61850ClientReceiverStatus();
     });
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::reportReadinessChanged,
             this, [this]() {
@@ -404,37 +402,24 @@ void MainWindow::initChannelConfigPage()
         m_netConfigCtrl->updateChannelConnStatus(
             2, ready ? QStringLiteral("双 Client 报告已就绪")
                      : QStringLiteral("等待双 Client 报告就绪"));
+        update61850ClientReceiverStatus();
     });
-    connect(ui->btn_netconfig_backend, &QPushButton::clicked, this, [this]() {
+    connect(ui->btn_61850_save_client_receivers, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
-            QMessageBox::warning(this, "后台应用配置", "请先打开工程！");
+            QMessageBox::warning(this, "报告接收方配置", "请先打开工程！");
             return;
         }
-        int projectId = DBManager::instance().currentProjectId();
-        QString err = m_channelCtrl->saveSectionBackend(projectId, m_currentBackendChannelIndex);
-        if (!err.isEmpty()) {
-            QMessageBox::warning(this, "后台应用配置", "后台配置保存失败:\n" + err);
+        const QString error = m_channelCtrl->saveClientReceiverConfig(
+            DBManager::instance().currentProjectId());
+        if (!error.isEmpty()) {
+            QMessageBox::warning(this, "报告接收方配置", "配置保存失败：\n" + error);
             return;
         }
-        // 保存成功后实际设置后台网卡（原实现只保存不应用）
-        m_netConfigCtrl->applyNetConfigBackend();
-    });
-
-    // ---- 后台通道互斥组与切换 ----
-    auto *backendGroup = setupChannelGroup("rdo_backend_channel", &m_currentBackendChannelIndex);
-    connect(backendGroup, &QButtonGroup::idClicked, this, [this](int id) {
-        m_netConfigCtrl->switchChannelBackend(
-            id, &m_currentBackendChannelIndex,
-            [this](int pid, int idx) { m_channelCtrl->saveCurrentChannelBackendConfig(pid, idx); },
-            [this](int pid, int idx) { m_channelCtrl->loadChannelBackendConfigToUI(pid, idx); },
-            [this]() {
-                ui->le_backend_ip->clear();
-                ui->le_backend_mask->clear();
-                ui->le_backend_gateway->clear();
-                ui->le_backend_remoteip->clear();
-                ui->le_backend_remoteport->clear();
-                ui->le_backend_timeout->clear();
-            });
+        if (m_simu61850Ctrl)
+            m_simu61850Ctrl->reloadClientReadinessConfig();
+        update61850ClientReceiverStatus();
+        QMessageBox::information(this, "报告接收方配置",
+            "已保存远动机和监控后台的 Client 源 IP 识别配置。");
     });
 
     // ---- 61850 通道互斥组与切换 ----
@@ -447,6 +432,27 @@ void MainWindow::initChannelConfigPage()
         // 61850 作为服务端时没有逐通道远端配置，切换仅影响模拟页面上下文。
         m_current61850ChannelIndex = id;
     });
+}
+
+void MainWindow::update61850ClientReceiverStatus()
+{
+    if (!m_simu61850Ctrl)
+        return;
+    const auto updateLabel = [this](QLabel *label, Iec61850ClientRole role) {
+        const QString status = m_simu61850Ctrl->clientReceiverStatus(role);
+        label->setText(status);
+        const bool ready = status.contains(QStringLiteral("RptEna 已启用"));
+        const bool pending = status == QStringLiteral("等待连接")
+            || status.contains(QStringLiteral("等待启用"));
+        label->setStyleSheet(ready
+            ? QStringLiteral("color: #228B22; font-weight: bold;")
+            : (pending ? QStringLiteral("color: #C86E00;")
+                       : QStringLiteral("color: #666666;")));
+    };
+    updateLabel(ui->lbl_61850_remote_device_client_state,
+                Iec61850ClientRole::RemoteDevice);
+    updateLabel(ui->lbl_61850_monitoring_backend_client_state,
+                Iec61850ClientRole::MonitoringBackend);
 }
 
 void MainWindow::startScdImport(const QString &filePath)
@@ -497,11 +503,11 @@ void MainWindow::initPointCheckPage()
     m_sequenceForwardingController = std::make_unique<SequenceForwardingController>(
         ui.get(), m_sequenceForwardingEngine.get());
     m_sequenceForwardingController->init();
-    // 打开顺序转发页时再次从当前工程读取 RCD 任务，避免已导入点表因页面初始时机而空白。
+    // 页面切换只补充首次加载；导入完成信号会主动强制刷新，避免大点表反复同步重建。
     connect(ui->tab_point_check_workspace, &QTabWidget::currentChanged, this, [this](int index) {
         if (index == ui->tab_point_check_workspace->indexOf(ui->tab_sequence_forwarding)
             && m_sequenceForwardingController) {
-            m_sequenceForwardingController->reloadTaskTables();
+            m_sequenceForwardingController->ensureTaskTablesLoaded();
         }
     });
 
@@ -596,7 +602,10 @@ void MainWindow::applyProjectMode()
     // ---- 通道配置页 通道建立页分组显隐 ----
     ui->grp_netconfig_104->setVisible(policy.channel104);
     ui->grp_netconfig_61850->setVisible(policy.channel61850);
-    ui->grp_netconfig_backend->setVisible(policy.channelBackend);
+    // 远动机和监控后台均为主动连入同一 Server 的 Client；旧后台主动连接配置
+    // 不再参与任何模式，统一由报告接收方区域按源 IP 展示和识别。
+    ui->grp_netconfig_backend->setVisible(false);
+    ui->grp_61850_report_receivers->setVisible(policy.channel61850);
 }
 
 void MainWindow::setMasterStationAdvancedDebugVisible(bool visible)
@@ -1019,13 +1028,13 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     // 加载网络配置
     if (m_currentProjectId > 0) {
         m_channelCtrl->loadChannel104ConfigToUI(m_currentProjectId, m_currentChannelIndex);
-        m_channelCtrl->loadChannelBackendConfigToUI(m_currentProjectId, m_currentBackendChannelIndex);
         m_channelCtrl->loadProtocol61850ConfigToUI(m_currentProjectId);
         // 同步当前通道索引到 61850 模拟，保证调试页面使用一致的通道上下文。
         if (m_simu61850Ctrl) {
             m_simu61850Ctrl->setChannelIndex(m_current61850ChannelIndex);
             m_simu61850Ctrl->refreshIpLabels();
         }
+        update61850ClientReceiverStatus();
     }
 
     // 刷新验收报告页（工程切换后统计随映射重建更新）

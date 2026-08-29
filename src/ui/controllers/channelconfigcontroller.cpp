@@ -15,6 +15,8 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QHostAddress>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 #include <QDebug>
 
 ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
@@ -23,6 +25,14 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     , m_window(window)
     , m_network(network)
 {
+    const QRegularExpression ipv4Pattern(
+        QStringLiteral("^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+                       "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+                       "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
+                       "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$"));
+    auto *clientIpValidator = new QRegularExpressionValidator(ipv4Pattern, this);
+    ui->le_61850_remote_device_client_ip->setValidator(clientIpValidator);
+    ui->le_61850_monitoring_backend_client_ip->setValidator(clientIpValidator);
 }
 // 计算 IPv4 网络号（ip & mask），用于校验本机 IP 是否属于所选网卡的网段
 static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
@@ -34,7 +44,7 @@ static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
 }
 
 /// 双 Client 角色按 MMS 对端源 IP 识别；错误地址会导致 Connection 只能显示为
-/// “未识别”，因此在保存高级配置时提前拒绝无效或冲突配置。
+/// “未识别”，因此在保存报告接收方配置时提前拒绝无效或冲突配置。
 static QString validateClientReportConfig(const Protocol61850Config &config)
 {
     if (!config.requireDualClientReport)
@@ -110,60 +120,6 @@ void ChannelConfigController::loadChannel104ConfigToUI(int projectId, int channe
         m_network->refreshChannelStatus(0, cfg.netcard);
 }
 
-void ChannelConfigController::saveCurrentChannelBackendConfig(int projectId, int channelIndex)
-{
-    // 通道从未配置 → 不落库，避免空值覆盖已保存配置
-    const QString netcard  = ui->cmb_backend_netcard->currentText().trimmed();
-    const QString ip       = ui->le_backend_ip->text().trimmed();
-    const QString mask     = ui->le_backend_mask->text().trimmed();
-    const QString gateway  = ui->le_backend_gateway->text().trimmed();
-    const QString remoteIp = ui->le_backend_remoteip->text().trimmed();
-    const int remotePort   = ui->le_backend_remoteport->text().trimmed().toInt();
-    const int timeout      = ui->le_backend_timeout->text().trimmed().toInt();
-    if (ip.isEmpty() && mask.isEmpty() && remoteIp.isEmpty()
-        && remotePort <= 0 && timeout <= 0)
-        return;
-    if (!isValidInput(ui->le_backend_ip) || !isValidInput(ui->le_backend_mask)
-        || !isValidInput(ui->le_backend_gateway) || !isValidInput(ui->le_backend_remoteip)
-        || !isValidInput(ui->le_backend_remoteport) || !isValidInput(ui->le_backend_timeout))
-        return;
-
-    ChannelBackendConfig cfg;
-    cfg.netcard    = netcard;
-    cfg.ip         = ip;
-    cfg.mask       = mask;
-    cfg.gateway    = gateway;
-    cfg.remoteIp   = remoteIp;
-    cfg.remotePort = remotePort > 0 ? remotePort : 2404;
-    cfg.timeout    = (timeout > 0) ? timeout : 10;
-    DBManager::instance().saveChannelBackendConfig(projectId, channelIndex + 1, cfg);
-}
-
-void ChannelConfigController::loadChannelBackendConfigToUI(int projectId, int channelIndex)
-{
-    ChannelBackendConfig cfg = DBManager::instance().loadChannelBackendConfig(projectId, channelIndex + 1);
-
-    // 设置网卡（先断开信号避免触发刷新）
-    m_network->selectNetcard(ui->cmb_backend_netcard, cfg.netcard);
-
-    ui->le_backend_ip->setText(cfg.ip);
-    ui->le_backend_mask->setText(cfg.mask);
-    ui->le_backend_gateway->setText(cfg.gateway);
-    ui->le_backend_remoteip->setText(cfg.remoteIp);
-    ui->le_backend_remoteport->setText(QString::number(cfg.remotePort));
-    ui->le_backend_timeout->setText(QString::number(cfg.timeout));
-
-    // 通道无本机配置数据 → 自动回填所选网卡的真实参数
-    if (!m_network->hasBackendLocalNetData())
-        m_network->fillNetcardInfo(ui->cmb_backend_netcard->currentText(),
-                        ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway);
-
-    if (!cfg.netcard.isEmpty())
-        m_network->refreshChannelStatus(1, cfg.netcard);
-    else if (!m_network->backendConnected())
-        m_network->updateChannelConnStatus(1, "未连接");
-}
-
 void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
 {
     auto *networkWidget = ui->w_61850_network_config;
@@ -177,6 +133,9 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850RemoteDeviceClientIp = cfg.remoteDeviceClientIp;
     m_61850MonitoringBackendClientIp = cfg.monitoringBackendClientIp;
     m_61850RequireDualClientReport = cfg.requireDualClientReport;
+    ui->le_61850_remote_device_client_ip->setText(cfg.remoteDeviceClientIp);
+    ui->le_61850_monitoring_backend_client_ip->setText(cfg.monitoringBackendClientIp);
+    ui->chk_61850_require_dual_client_report->setChecked(cfg.requireDualClientReport);
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
 // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
@@ -289,6 +248,11 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
 
 QString ChannelConfigController::saveSection61850(int projectId)
 {
+    const QString clientReceiverError = syncClientReceiverConfigFromUi();
+    if (!clientReceiverError.isEmpty()) {
+        QMessageBox::warning(m_window, "61850保存配置", clientReceiverError);
+        return clientReceiverError;
+    }
     auto *networkWidget = ui->w_61850_network_config;
 const Iec61850NetworkSettings fields = networkWidget->fields();
     const QString inputError = Iec61850NetworkValidation::validate(
@@ -392,30 +356,24 @@ QString ChannelConfigController::saveProtocol61850DialogSettings(int projectId)
     return {};
 }
 
-QString ChannelConfigController::saveSectionBackend(int projectId, int channelIndex)
+QString ChannelConfigController::syncClientReceiverConfigFromUi()
 {
-    if (!validateInput(ui->le_backend_ip, "本机IP地址")) return "本机IP地址未填写或非法";
-    if (!validateInput(ui->le_backend_mask, "子网掩码")) return "子网掩码未填写或非法";
-    if (!validateInput(ui->le_backend_remoteip, "后台IP地址")) return "后台IP地址未填写或非法";
-    if (!validateInput(ui->le_backend_remoteport, "后台端口号")) return "后台端口号未填写或非法";
-    if (!validateInput(ui->le_backend_timeout, "超时时间")) return "超时时间未填写或非法";
-    // 网关可空：非空时校验合法性
-    if (!ui->le_backend_gateway->text().trimmed().isEmpty() && !ui->le_backend_gateway->hasAcceptableInput()) {
-        ui->le_backend_gateway->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(m_window, "保存配置", "网关地址格式不合法！");
-        ui->le_backend_gateway->setFocus();
-        return "网关地址格式不合法";
-    }
+    m_61850RemoteDeviceClientIp = ui->le_61850_remote_device_client_ip->text().trimmed();
+    m_61850MonitoringBackendClientIp =
+        ui->le_61850_monitoring_backend_client_ip->text().trimmed();
+    m_61850RequireDualClientReport = ui->chk_61850_require_dual_client_report->isChecked();
 
-    ChannelBackendConfig cfg;
-    cfg.netcard    = ui->cmb_backend_netcard->currentText();
-    cfg.ip         = ui->le_backend_ip->text().trimmed();
-    cfg.mask       = ui->le_backend_mask->text().trimmed();
-    cfg.gateway    = ui->le_backend_gateway->text().trimmed();
-    cfg.remoteIp   = ui->le_backend_remoteip->text().trimmed();
-    cfg.remotePort = ui->le_backend_remoteport->text().trimmed().toInt();
-    cfg.timeout    = ui->le_backend_timeout->text().trimmed().toInt();
-    if (!DBManager::instance().saveChannelBackendConfig(projectId, channelIndex + 1, cfg))
-        return "数据库写入失败";
-    return {};
+    Protocol61850Config config;
+    config.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
+    config.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
+    config.requireDualClientReport = m_61850RequireDualClientReport;
+    return validateClientReportConfig(config);
+}
+
+QString ChannelConfigController::saveClientReceiverConfig(int projectId)
+{
+    const QString configError = syncClientReceiverConfigFromUi();
+    if (!configError.isEmpty())
+        return configError;
+    return saveProtocol61850DialogSettings(projectId);
 }

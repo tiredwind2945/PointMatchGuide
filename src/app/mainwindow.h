@@ -82,7 +82,6 @@ public:
     void setCimeFile(const QString &p) { m_selected_CIMEFile = p; }
 
     int current104ChannelIndex() const { return m_currentChannelIndex; }
-    int currentBackendChannelIndex() const { return m_currentBackendChannelIndex; }
     int current61850ChannelIndex() const { return m_current61850ChannelIndex; }
 
     Simu104Controller *simu104Controller() const { return m_simu104Ctrl; }
@@ -94,6 +93,8 @@ private:
     void closeCurrentProject();
     void refreshRecentProjectsMenu();
     QButtonGroup *setupChannelGroup(const QString &radioPrefix, int *currentIndex);
+    /// 刷新通道建立页中两个入站 MMS Client 的独立连接/报告状态。
+    void update61850ClientReceiverStatus();
     /// 按当前对点模式应用界面显隐（主站模拟预验收仅保留 104 模拟 tab 与 104 通道分组）
     void applyProjectMode();
     /// 打开或激活模拟主站专用的 IEC 104 客户端窗口。
@@ -126,7 +127,6 @@ private:
 
     // ---- 通道索引（通道配置页 通道互斥组，网络控制器经 getter 读取）----
     int m_currentChannelIndex = 0;
-    int m_currentBackendChannelIndex = 0;
     int m_current61850ChannelIndex = 0;
 
     // ---- 页面控制器 ----

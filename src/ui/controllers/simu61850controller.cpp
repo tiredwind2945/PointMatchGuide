@@ -636,9 +636,7 @@ void Simu61850Controller::refreshIpLabels()
     const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
     m_clientReadinessConfig = {pcfg.remoteDeviceClientIp,
                                pcfg.monitoringBackendClientIp,
-                               pcfg.requireDualClientReport,
-                               ProjectMode::normalize(m_window->projectMode())
-                                   == QLatin1String(ProjectMode::kSequenceForwarding)};
+                               pcfg.requireDualClientReport};
     const QString localIp = pcfg.dualNetworkEnabled
         ? QStringLiteral("A:%1  B:%2")
               .arg(pcfg.localIp.isEmpty() ? QStringLiteral("---") : pcfg.localIp,
@@ -777,6 +775,37 @@ QVector<Iec61850ClientReceiverSession> Simu61850Controller::clientReceiverSessio
                          !m_clientReportControls.value(association.associationId).isEmpty()});
     }
     return sessions;
+}
+
+QString Simu61850Controller::clientReceiverStatus(Iec61850ClientRole role) const
+{
+    const QString expectedIp = role == Iec61850ClientRole::RemoteDevice
+        ? m_clientReadinessConfig.remoteDeviceClientIp.trimmed()
+        : (role == Iec61850ClientRole::MonitoringBackend
+            ? m_clientReadinessConfig.monitoringBackendClientIp.trimmed() : QString());
+    if (expectedIp.isEmpty())
+        return QStringLiteral("未配置源 IP");
+    if (!isServerRunning())
+        return QStringLiteral("服务未启动");
+
+    int connectedCount = 0;
+    int reportEnabledCount = 0;
+    for (const Iec61850ClientReceiverSession &session : clientReceiverSessions()) {
+        if (Iec61850ClientReadinessPolicy::roleForRemoteIp(
+                session.remoteIp, m_clientReadinessConfig) != role) {
+            continue;
+        }
+        if (session.connected)
+            ++connectedCount;
+        if (session.connected && session.reportEnabled)
+            ++reportEnabledCount;
+    }
+    if (connectedCount == 0)
+        return QStringLiteral("等待连接");
+    if (reportEnabledCount == 0)
+        return QStringLiteral("已连接 %1 个，等待启用 RptEna").arg(connectedCount);
+    return QStringLiteral("已连接 %1 个，RptEna 已启用 %2 个")
+        .arg(connectedCount).arg(reportEnabledCount);
 }
 
 bool Simu61850Controller::hasRequiredReportReceivers() const

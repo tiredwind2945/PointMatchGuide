@@ -143,35 +143,6 @@ void NetworkConfigController::init()
     if (!ui->cmb_104_netcard->currentText().isEmpty())
         this->on104NetcardChanged(ui->cmb_104_netcard->currentText());
 
-    // === 后台通道：placeholder / 校验 / resetStyle / 网卡联动 / 测试连接 ===
-    ui->le_backend_ip->setPlaceholderText("请输入IP地址");
-    ui->le_backend_mask->setPlaceholderText("请输入子网掩码");
-    ui->le_backend_gateway->setPlaceholderText("请输入网关");
-    ui->le_backend_remoteip->setPlaceholderText("请输入后台IP地址");
-    ui->le_backend_remoteport->setPlaceholderText("端口");
-    ui->le_backend_timeout->setPlaceholderText("超时(秒)");
-
-    ui->le_backend_ip->setValidator(ipValidator);
-    ui->le_backend_mask->setValidator(ipValidator);
-    ui->le_backend_gateway->setValidator(ipValidator);
-    ui->le_backend_remoteip->setValidator(ipValidator);
-
-    ui->le_backend_remoteport->setValidator(portValidator);
-    QIntValidator *timeoutValidatorBackend = new QIntValidator(1, 600, this);
-    ui->le_backend_timeout->setValidator(timeoutValidatorBackend);
-
-    for (auto le : {ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
-                    ui->le_backend_remoteip, ui->le_backend_remoteport, ui->le_backend_timeout})
-        resetStyle(le);
-
-    // 后台网卡下拉 + 联动
-    ui->cmb_backend_netcard->addItems(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
-    connect(ui->cmb_backend_netcard, &QComboBox::currentTextChanged, this,
-            [this](const QString &netcard) { onBackendNetcardChanged(netcard); });
-
-    if (!ui->cmb_backend_netcard->currentText().isEmpty())
-        this->onBackendNetcardChanged(ui->cmb_backend_netcard->currentText());
-
     // 61850 绑定网卡下拉
     auto *network61850 = network61850Widget();
     network61850->setNetworkCards(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
@@ -205,30 +176,6 @@ void NetworkConfigController::init()
             this, &NetworkConfigController::swapIedAbIp);
     connect(network61850, &Iec61850NetworkConfigWidget::copyIedAddressesRequested,
             this, &NetworkConfigController::copyIedTable);
-    // 后台测试连接
-    m_backendTestSocket = new QTcpSocket(this);
-    m_backendTestTimer  = new QTimer(this);
-    m_backendTestTimer->setSingleShot(true);
-    connect(m_backendTestSocket, &QTcpSocket::connected, this, [this]() {
-        onTestConnected(ui->btn_conntest_backend, m_backendTestSocket,
-                        ui->le_backend_remoteip, ui->le_backend_remoteport,
-                        &m_backendTestPassed, &m_backendConnected,
-                        ui->lbl_connstatus_backend, m_backendTestTimer, "后台");
-    });
-    connect(m_backendTestSocket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::errorOccurred),
-            this, [this](QAbstractSocket::SocketError e) {
-        Q_UNUSED(e);
-        onTestError(m_backendTestTimer, ui->btn_conntest_backend,
-                    &m_backendTestPassed, &m_backendConnected,
-                    ui->lbl_connstatus_backend, m_backendTestSocket, "后台");
-    });
-    connect(m_backendTestTimer, &QTimer::timeout, this, [this]() {
-        onTestTimeout(m_backendTestSocket, ui->btn_conntest_backend,
-                      &m_backendTestPassed, &m_backendConnected,
-                      ui->lbl_connstatus_backend, "后台");
-    });
-    connect(ui->btn_conntest_backend, &QPushButton::clicked, this, &NetworkConfigController::testBackendConnection);
-
     // 连接断开时自动更新状态标签
     auto onDisconnected = [this](QTcpSocket *sock, bool *flag, QLabel *label) {
         connect(sock, &QTcpSocket::disconnected, this, [this, flag, label]() {
@@ -240,7 +187,6 @@ void NetworkConfigController::init()
         });
     };
     onDisconnected(m_testSocket, &m_104Connected, ui->lbl_connstatus_104);
-    onDisconnected(m_backendTestSocket, &m_backendConnected, ui->lbl_connstatus_backend);
     // 说明：通道配置页 的 socket 仅用于连通性探测，探测后即断开，不持有长连接，
     // 因此不需要连接监控定时器（原 connMonitor 会在测试成功后把“已连接”改回“未连接”）。
 }
@@ -320,17 +266,6 @@ bool NetworkConfigController::has104LocalNetData() const
     const int pid = DBManager::instance().currentProjectId();
     const Channel104Config cfg = DBManager::instance().loadChannel104Config(
         pid, m_window->current104ChannelIndex() + 1);
-    return !cfg.netcard.isEmpty() || !cfg.ip.isEmpty()
-        || !cfg.mask.isEmpty() || !cfg.gateway.isEmpty();
-}
-
-bool NetworkConfigController::hasBackendLocalNetData() const
-{
-    if (!DBManager::instance().isProjectOpen())
-        return false;
-    const int pid = DBManager::instance().currentProjectId();
-    const ChannelBackendConfig cfg = DBManager::instance().loadChannelBackendConfig(
-        pid, m_window->currentBackendChannelIndex() + 1);
     return !cfg.netcard.isEmpty() || !cfg.ip.isEmpty()
         || !cfg.mask.isEmpty() || !cfg.gateway.isEmpty();
 }
@@ -448,13 +383,6 @@ void NetworkConfigController::onTestTimeout(QTcpSocket *socket, QPushButton *btn
     QMessageBox::critical(m_window, "测试连接", QString("%1连接测试超时！").arg(name));
 }
 
-void NetworkConfigController::onBackendNetcardChanged(const QString &netcard)
-{
-    handleNetcardChanged(netcard,
-                         ui->le_backend_ip, ui->le_backend_mask, ui->le_backend_gateway,
-                         &m_backendConnected, ui->lbl_connstatus_backend);
-}
-
 void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
 {
     // 网卡切换只刷新本机配置字段；服务状态由 Server 状态信号统一更新。
@@ -471,15 +399,6 @@ void NetworkConfigController::updateBnetEnablement()
 {
     network61850Widget()->setBNetworkEnabled(
         WISCOM::NETWORK::getPhysicalNetworkCardsWithIp().size() >= 2);
-}
-
-void NetworkConfigController::testBackendConnection()
-{
-    int timeoutSec = ui->le_backend_timeout->text().trimmed().toInt();
-    if (timeoutSec <= 0) timeoutSec = 10;
-    startConnectionTest(ui->le_backend_remoteip, ui->le_backend_remoteport, timeoutSec * 1000,
-        ui->btn_conntest_backend, m_backendTestSocket, m_backendTestTimer,
-        &m_backendTestPassed, ui->lbl_connstatus_backend, "后台");
 }
 
 void NetworkConfigController::updateConnStatus(QLabel *label, const QString &status)
@@ -763,18 +682,6 @@ void NetworkConfigController::applyNetConfig104(const std::function<void()> &onA
     });
 }
 
-void NetworkConfigController::applyNetConfigBackend()
-{
-    applyNetConfig({
-        ui->cmb_backend_netcard->currentText(), ui->le_backend_ip->text(),
-        ui->le_backend_mask->text(), ui->le_backend_gateway->text(),
-        "后台本机", "pmg_netbackend", "--apply-net-backend", "设置网络",
-        [this](const QString &netcard) { onBackendNetcardChanged(netcard); },
-        [this](const QString &s) { updateConnStatus(ui->lbl_connstatus_backend, s); },
-        &m_backendConnected
-    });
-}
-
 void NetworkConfigController::applyNetConfig61850(const std::function<void(qintptr)> &onApplied)
 {
     const Protocol61850Config protocol = DBManager::instance().loadProtocol61850Config(
@@ -920,24 +827,20 @@ void NetworkConfigController::copyIedTable()
         QString("已复制 %1 行 IED 名称与 IP 地址。")
             .arg(network61850Widget()->visibleIedCount()));
 }
-// 指定通道（0=104 1=后台 2=61850）的连接状态标签刷新
+// 指定通道（0=104，2=61850）的连接状态标签刷新。
 void NetworkConfigController::refreshChannelStatus(int channel, const QString &netcard)
 {
     // 61850 底部标签只展示 Server 生命周期；网卡状态由启动校验负责提示。
     if (channel == 2)
         return;
-    bool *flag = nullptr;
-    QLabel *lbl = nullptr;
-    if (channel == 0)        { flag = &m_104Connected;     lbl = ui->lbl_connstatus_104; }
-    else                     { flag = &m_backendConnected; lbl = ui->lbl_connstatus_backend; }
-    refreshNetworkStatusWidget(netcard, flag, lbl);
+    if (channel == 0)
+        refreshNetworkStatusWidget(netcard, &m_104Connected, ui->lbl_connstatus_104);
 }
 
 void NetworkConfigController::updateChannelConnStatus(int channel, const QString &status)
 {
     QLabel *lbl = nullptr;
     if (channel == 0)      lbl = ui->lbl_connstatus_104;
-    else if (channel == 1) lbl = ui->lbl_connstatus_backend;
     else                   lbl = ui->lbl_connstatus_61850;
     updateConnStatus(lbl, status);
 }
@@ -945,12 +848,9 @@ void NetworkConfigController::updateChannelConnStatus(int channel, const QString
 void NetworkConfigController::resetChannelStates()
 {
     m_104Connected = false;
-    m_backendConnected = false;
     m_104TestPassed = false;
-    m_backendTestPassed = false;
     updateApplyButtonStates();
     updateConnStatus(ui->lbl_connstatus_104, "未连接");
-    updateConnStatus(ui->lbl_connstatus_backend, "未连接");
     updateConnStatus(ui->lbl_connstatus_61850, "未启动");
 }
 
@@ -962,16 +862,6 @@ void NetworkConfigController::switchChannel104(
 {
     switchChannel(id, currentIndex, m_testSocket, &m_104Connected, ui->lbl_connstatus_104,
                   saveFn, loadFn, clearFn, m_testTimeoutTimer, &m_104TestPassed, ui->btn_conntest_104);
-}
-
-void NetworkConfigController::switchChannelBackend(
-    int id, int *currentIndex,
-    const std::function<void(int,int)> &saveFn,
-    const std::function<void(int,int)> &loadFn,
-    const std::function<void()> &clearFn)
-{
-    switchChannel(id, currentIndex, m_backendTestSocket, &m_backendConnected, ui->lbl_connstatus_backend,
-                  saveFn, loadFn, clearFn, m_backendTestTimer, &m_backendTestPassed, ui->btn_conntest_backend);
 }
 
 void NetworkConfigController::setNetSlots(const NetConfigPair &a, const NetConfigPair &b)

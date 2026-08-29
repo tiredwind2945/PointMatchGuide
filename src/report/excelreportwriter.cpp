@@ -440,9 +440,10 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
             ++row;
         }
         row += 1;
-        xlsx.write(row, 1, QStringLiteral("结果说明"));
-        xlsx.write(row, 2, QStringLiteral("“完成”仅表示本工具已完成本地 IEC 61850 模型更新，"
-                                         "不代表通信网关机、远动机或调度主站已正确接收并通过验收。"));
+        xlsx.write(row, 1, QStringLiteral("本地模型写入结果说明"));
+        xlsx.write(row, 2, QStringLiteral("“完成”仅表示本工具已完成本地 IEC 61850 模型更新；"
+                                         "Report 提交按 Client Association/RCB 会话汇总观测，"
+                                         "不代表远动机、监控后台或调度主站已正确接收并通过验收。"));
     }
 
     {

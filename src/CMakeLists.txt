@@ -489,6 +489,26 @@ set_target_properties(pmg_sequenceforwardingreport_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME sequenceforwardingreport COMMAND pmg_sequenceforwardingreport_test)
 
+# 顺序转发 PDF 报告冒烟：覆盖专用运行摘要、逐点记录和写入尝试版式的离屏导出。
+add_executable(pmg_sequenceforwardingpdfreport_test
+    test/sequenceforwardingpdfreporttest.cpp
+    core/reportpdfwriter.cpp
+    core/reportpdfwriter.h
+    core/reportbuilder.h
+    core/sequenceforwardingtypes.h
+    core/projectmode.cpp
+    core/projectmode.h
+)
+target_include_directories(pmg_sequenceforwardingpdfreport_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_sequenceforwardingpdfreport_test PRIVATE
+    Qt5::Core Qt5::Gui Qt5::Sql PowerComm::Data)
+set_target_properties(pmg_sequenceforwardingpdfreport_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME sequenceforwardingpdfreport COMMAND pmg_sequenceforwardingpdfreport_test)
+
 # 主厂站自动对点核心链路：104 接收、唯一映射、转换与 61850 更新。
 add_executable(pmg_masterstationpointmatchengine_test
     test/masterstationpointmatchenginetest.cpp

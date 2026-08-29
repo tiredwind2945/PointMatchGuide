@@ -32,7 +32,7 @@ struct NetConfigPair
 
 /// 网络配置控制器（通道配置页 网络部分）
 ///
-/// 职责：网卡联动与自动回填、104/后台连接测试、pkexec 提权设置网络、
+/// 职责：网卡联动与自动回填、104 连接测试、pkexec 提权设置网络、
 ///       61850 A/B 网切换、IED 表展示。测试 socket/定时器与连接状态由本类持有。
 class NetworkConfigController : public QObject
 {
@@ -56,25 +56,19 @@ public:
     /// 当前 104 通道本机网络配置是否已有数据
     bool has104LocalNetData() const;
 
-    /// 当前后台通道本机网络配置是否已有数据
-    bool hasBackendLocalNetData() const;
-
     /// 61850 本机网络配置（A/B 网任一侧有数据即视为已配置）
     bool has61850LocalNetData() const;
-
-    /// 后台通道当前是否已连接（供通道配置回填判断）
-    bool backendConnected() const { return m_backendConnected; }
 
     /// 当前通道最近一次连接测试是否成功；切换通道或修改配置后自动失效。
     bool is104TestPassed() const { return m_104TestPassed && m_104Connected; }
 
-    /// 刷新指定通道（0=104 1=后台 2=61850）的连接状态标签
+    /// 刷新指定通道（0=104，2=61850）的连接状态标签
     void refreshChannelStatus(int channel, const QString &netcard);
 
-    /// 更新指定通道（0=104 1=后台 2=61850）的状态标签
+    /// 更新指定通道（0=104，2=61850）的状态标签
     void updateChannelConnStatus(int channel, const QString &status);
 
-    /// 复位三个通道的连接测试状态与标签（关闭/切换工程时调用）
+    /// 复位通道的连接测试状态与标签（关闭/切换工程时调用）
     void resetChannelStates();
 
     // ---- 通道切换（内部使用各自的 socket/定时器/状态）----
@@ -82,15 +76,9 @@ public:
                           const std::function<void(int,int)> &saveFn,
                           const std::function<void(int,int)> &loadFn,
                           const std::function<void()> &clearFn);
-    void switchChannelBackend(int id, int *currentIndex,
-                              const std::function<void(int,int)> &saveFn,
-                              const std::function<void(int,int)> &loadFn,
-                              const std::function<void()> &clearFn);
-
     // ---- 网络应用（替代原 slot_set_*_net）----
     /// 保存并应用 104 本机网络；网络确认生效后再执行完成回调。
     void applyNetConfig104(const std::function<void()> &onApplied = {});
-    void applyNetConfigBackend();
     /// 保存并应用 61850 本机网络；网络确认生效后再执行完成回调。
     /// 配置成功后回传预绑定的监听句柄；-1 表示端口无需预提权。
     void applyNetConfig61850(const std::function<void(qintptr)> &onApplied = {});
@@ -120,7 +108,6 @@ private:
 
     // ---- 网卡联动（网卡下拉变化）----
     void on104NetcardChanged(const QString &netcard);
-    void onBackendNetcardChanged(const QString &netcard);
     void on61850NetcardChanged(const QString &netcard);
 
     /// 按当前网卡数量刷新 B 网入口可用状态（启动与网卡变化时调用）
@@ -128,7 +115,6 @@ private:
 
     // ---- 连接测试入口 ----
     void test104Connection();
-    void testBackendConnection();
 
     // ---- 61850 A/B 网切换（保存原网络、载入目标网络、刷新 IED 表）----
     void switchNet61850Network(bool toB);
@@ -203,12 +189,6 @@ private:
     QTimer *m_testTimeoutTimer = nullptr;
     bool m_104Connected = false;
     bool m_104TestPassed = false;
-
-    // ---- 后台连接测试 ----
-    QTcpSocket *m_backendTestSocket = nullptr;
-    QTimer *m_backendTestTimer = nullptr;
-    bool m_backendConnected = false;
-    bool m_backendTestPassed = false;
 
     // ---- 61850 A/B 网槽位（切换时保存/恢复）----
     NetConfigPair m_61850NetA;

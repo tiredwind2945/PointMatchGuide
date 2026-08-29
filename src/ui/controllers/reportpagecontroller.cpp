@@ -718,7 +718,12 @@ void ReportPageController::onExportPdf()
         m_window, "导出验收报告", lastDir + "/验收报告.pdf", "PDF文件(*.pdf)");
     if (savePath.isEmpty()) return;
     QString err;
-    if (!ReportPdfWriter::write(m_data, savePath, &err)) {
+    const bool exported = m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)
+        ? ReportPdfWriter::writeSequenceForwarding(m_data.projectName, m_sequenceRun,
+                                                    m_sequenceResults, m_sequenceAttempts,
+                                                    savePath, &err)
+        : ReportPdfWriter::write(m_data, savePath, &err);
+    if (!exported) {
         QMessageBox::warning(m_window, "导出验收报告", "PDF 导出失败：\n" + err);
         return;
     }

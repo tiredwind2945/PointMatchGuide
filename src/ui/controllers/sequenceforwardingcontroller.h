@@ -30,6 +30,8 @@ public:
     void init();
     /// 工程打开、RCD/SCD/映射重新导入后刷新两种点类型的预览。
     void reloadTaskTables();
+    /// 页面切换时仅在尚未加载当前工程时补充加载，避免重复同步重建大点表。
+    void ensureTaskTablesLoaded();
     /// 工程关闭时清空预览，避免显示上一工程数据。
     void reset();
 
@@ -44,6 +46,8 @@ private:
     void setupFilterHeader(QTableWidget *table);
     void reloadTaskTable(QTableWidget *table, int pointType);
     void refilterTable(QTableWidget *table);
+    /// 运行快照创建后冻结两张任务表，避免运行中修改选择或合成子信号。
+    void setTaskTableInteractionLocked(QTableWidget *table, bool locked);
     QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage) const;
     bool isManualTransferMode(int pointType) const;
     void applyTransferMode(int pointType);
@@ -73,4 +77,7 @@ private:
     /// 未开始运行时的手动设置值；以稳定的 RCD 主键保存，页面重载不丢失。
     QHash<int, QVariant> m_manualValues;
     int m_manualValuesProjectId = 0;
+    /// 仅用于页面切换的轻量判断；导入完成时仍通过 reloadTaskTables 强制刷新。
+    int m_loadedProjectId = 0;
+    bool m_taskTablesLoaded = false;
 };

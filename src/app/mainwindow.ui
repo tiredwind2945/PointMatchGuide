@@ -1817,7 +1817,7 @@
         <number>0</number>
        </property>
        <item>
-        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,0,0">
+        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,0,0,0">
          <property name="spacing">
           <number>18</number>
          </property>
@@ -2754,12 +2754,163 @@
           </widget>
          </item>
          <item>
+          <widget class="QGroupBox" name="grp_61850_report_receivers">
+           <property name="title">
+            <string>IEC 61850 报告接收方</string>
+           </property>
+           <layout class="QVBoxLayout" name="vl_61850_report_receivers">
+            <property name="leftMargin">
+             <number>6</number>
+            </property>
+            <property name="topMargin">
+             <number>6</number>
+            </property>
+            <property name="rightMargin">
+             <number>6</number>
+            </property>
+            <property name="bottomMargin">
+             <number>6</number>
+            </property>
+            <item>
+             <widget class="QLabel" name="lbl_61850_report_receiver_hint">
+              <property name="text">
+               <string>远动机和监控后台均作为 MMS Client 主动连接本机 IEC 61850 服务端。本处仅按 Client 源 IP 识别角色，不会向对方发起连接。</string>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <layout class="QFormLayout" name="fl_61850_report_receivers">
+              <property name="labelAlignment">
+               <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+              </property>
+              <item row="0" column="0">
+               <widget class="QLabel" name="lbl_61850_remote_device_client_ip">
+                <property name="text">
+                 <string>远动机 Client 源 IP：</string>
+                </property>
+               </widget>
+              </item>
+              <item row="0" column="1">
+               <widget class="QLineEdit" name="le_61850_remote_device_client_ip">
+                <property name="placeholderText">
+                 <string>例如：192.168.1.10</string>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="0">
+               <widget class="QLabel" name="lbl_61850_remote_device_client_state_title">
+                <property name="text">
+                 <string>远动机状态：</string>
+                </property>
+               </widget>
+              </item>
+              <item row="1" column="1">
+               <widget class="QLabel" name="lbl_61850_remote_device_client_state">
+                <property name="text">
+                 <string>未配置</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="lbl_61850_monitoring_backend_client_ip">
+                <property name="text">
+                 <string>监控后台 Client 源 IP：</string>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QLineEdit" name="le_61850_monitoring_backend_client_ip">
+                <property name="placeholderText">
+                 <string>例如：192.168.1.11</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="0">
+               <widget class="QLabel" name="lbl_61850_monitoring_backend_client_state_title">
+                <property name="text">
+                 <string>监控后台状态：</string>
+                </property>
+               </widget>
+              </item>
+              <item row="3" column="1">
+               <widget class="QLabel" name="lbl_61850_monitoring_backend_client_state">
+                <property name="text">
+                 <string>未配置</string>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </item>
+            <item>
+             <widget class="QCheckBox" name="chk_61850_require_dual_client_report">
+              <property name="text">
+               <string>转发要求远动机和监控后台均已连接并启用报告（RptEna）</string>
+              </property>
+              <property name="checked">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <spacer name="verticalSpacer_2">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>20</width>
+                <height>40</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <layout class="QHBoxLayout" name="hl_61850_report_receivers_actions">
+              <item>
+               <widget class="QLabel" name="lbl_61850_report_receiver_rcb_hint">
+                <property name="text">
+                 <string>两端必须使用独立的 Report Control Block（RCB）。</string>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="hs_61850_report_receivers">
+                <property name="orientation">
+                 <enum>Qt::Horizontal</enum>
+                </property>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>40</width>
+                  <height>20</height>
+                 </size>
+                </property>
+               </spacer>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_61850_save_client_receivers">
+                <property name="text">
+                 <string>保存接收方配置</string>
+                </property>
+               </widget>
+              </item>
+             </layout>
+            </item>
+           </layout>
+          </widget>
+         </item>
+         <item>
           <widget class="QGroupBox" name="grp_netconfig_backend">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Expanding">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
+           </property>
+           <property name="visible">
+            <bool>false</bool>
            </property>
            <property name="title">
             <string>后台连接通道 - 61850</string>
@@ -6262,8 +6413,8 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_simu104_control"/>
+  <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="bgrp_backend_channel"/>
   <buttongroup name="rdogroup_104"/>

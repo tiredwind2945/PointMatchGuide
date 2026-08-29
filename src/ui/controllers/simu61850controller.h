@@ -114,7 +114,9 @@ public:
     int reportCount() const;
     /// 当前工程的远动机/监控后台报告就绪策略是否满足。
     bool hasRequiredReportReceivers() const;
-    /// 刷新已保存的 Client 身份配置；高级配置保存后调用。
+    /// 通道建立页使用的角色级汇总状态；一个角色可对多个 IED 建立独立 Association。
+    QString clientReceiverStatus(Iec61850ClientRole role) const;
+    /// 刷新已保存的 Client 身份配置；报告接收方配置保存后调用。
     void reloadClientReadinessConfig();
 
     /// 按 reference 模拟遥信变位（供自动对点引擎发送；找不到点返回 false）

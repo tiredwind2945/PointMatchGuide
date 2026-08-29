@@ -93,7 +93,7 @@ QString Iec61850ClientReadinessPolicy::readinessError(
         return QStringLiteral("指定 IED 尚无已启用 RptEna 的 Client");
     if (!isConfiguredRole(Iec61850ClientRole::RemoteDevice, config)
         || !isConfiguredRole(Iec61850ClientRole::MonitoringBackend, config)) {
-        return QStringLiteral("请在 61850 高级配置中填写远动机和监控后台 Client IP");
+        return QStringLiteral("请在通道建立页的报告接收方区域填写远动机和监控后台 Client 源 IP");
     }
     if (normalizedIp(config.remoteDeviceClientIp)
         == normalizedIp(config.monitoringBackendClientIp)) {

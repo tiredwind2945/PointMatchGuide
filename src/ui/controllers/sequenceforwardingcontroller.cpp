@@ -50,6 +50,9 @@ constexpr int kColumnSentValue = 11;
 constexpr int kColumnReason = 12;
 constexpr int kColumnFinishedAt = 13;
 constexpr int kRoleExecutable = Qt::UserRole + 1;
+constexpr const char *kPropertyMergedChildSelectable = "sequenceMergedChildSelectable";
+constexpr const char *kPropertyTaskInteractionLocked = "sequenceTaskInteractionLocked";
+constexpr int kFullAutoResizeRowLimit = 500;
 
 void setTextItem(QTableWidget *table, int row, int column, const QString &text)
 {
@@ -304,7 +307,23 @@ void SequenceForwardingController::reloadTaskTables()
     loadConfig();
     reloadTaskTable(ui->tbw_sequence_forwarding_yx, PointType::YX);
     reloadTaskTable(ui->tbw_sequence_forwarding_yc, PointType::YC);
+    m_loadedProjectId = projectId;
+    m_taskTablesLoaded = projectId > 0;
     updateActionButtons();
+}
+
+void SequenceForwardingController::ensureTaskTablesLoaded()
+{
+    if (!DBManager::instance().isProjectOpen())
+        return;
+
+    const int projectId = DBManager::instance().currentProjectId();
+    if (m_taskTablesLoaded && m_loadedProjectId == projectId) {
+        // 仅同步按钮可用性，页面切换不能重复执行大表重建。
+        updateActionButtons();
+        return;
+    }
+    reloadTaskTables();
 }
 
 void SequenceForwardingController::reset()
@@ -321,6 +340,8 @@ void SequenceForwardingController::reset()
     m_persistenceFailed = false;
     m_manualValues.clear();
     m_manualValuesProjectId = 0;
+    m_loadedProjectId = 0;
+    m_taskTablesLoaded = false;
     updateActionButtons();
 }
 
@@ -332,8 +353,10 @@ void SequenceForwardingController::setupTable(QTableWidget *table)
         QStringLiteral("点名"), QStringLiteral("设置值"), QStringLiteral("RCD Reference"),
         QStringLiteral("子信号"), QStringLiteral("61850 Reference"),
         QStringLiteral("IED"), QStringLiteral("映射状态"),
-        QStringLiteral("执行状态"), QStringLiteral("发送值"), QStringLiteral("原因"),
+        QStringLiteral("本地模型状态"), QStringLiteral("发送值"), QStringLiteral("原因"),
         QStringLiteral("完成时间")});
+    table->setToolTip(QStringLiteral("“本地模型状态”仅表示本工具更新 IEC 61850 Server 模型的结果；"
+                                     "Report 提交和对端处理状态请在 61850 Client 会话页查看。"));
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setAlternatingRowColors(true);
@@ -349,6 +372,8 @@ void SequenceForwardingController::setupFilterHeader(QTableWidget *table)
     filterHeader->setSortIndicatorShown(false);
     connect(filterHeader, &FilterHeaderView::filterTextChanged, this,
             [this, table](int column, const QString &text) {
+        if (m_engine && m_engine->isRunning())
+            return;
         const QString filter = text.trimmed();
         if (filter.isEmpty())
             m_columnFilters[table].remove(column);
@@ -360,6 +385,10 @@ void SequenceForwardingController::setupFilterHeader(QTableWidget *table)
 
 void SequenceForwardingController::refilterTable(QTableWidget *table)
 {
+    // 运行期间任务集合已创建为 Engine 快照，筛选变化不应改变操作者对当前任务的认知。
+    if (m_engine && m_engine->isRunning())
+        return;
+
     const auto filters = m_columnFilters.value(table);
     for (int row = 0; row < table->rowCount(); ++row) {
         bool visible = true;
@@ -371,9 +400,49 @@ void SequenceForwardingController::refilterTable(QTableWidget *table)
     }
 }
 
+void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *table, bool locked)
+{
+    if (!table)
+        return;
+
+    const QVariant previousState = table->property(kPropertyTaskInteractionLocked);
+    if (previousState.isValid() && previousState.toBool() == locked)
+        return;
+
+    // 修改 Item flags 也会触发 itemChanged；屏蔽它，避免状态刷新递归进入本函数。
+    const QSignalBlocker blocker(table);
+    table->setProperty(kPropertyTaskInteractionLocked, locked);
+    table->setSelectionMode(locked ? QAbstractItemView::NoSelection
+                                   : QAbstractItemView::ExtendedSelection);
+    if (QHeaderView *header = table->horizontalHeader())
+        header->setEnabled(!locked);
+
+    for (int row = 0; row < table->rowCount(); ++row) {
+        QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
+        if (selectItem) {
+            const bool executable = selectItem->data(kRoleExecutable).toBool();
+            selectItem->setFlags(locked || !executable
+                ? Qt::NoItemFlags
+                : Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+        }
+        if (auto *childSignalCombo = qobject_cast<QComboBox *>(
+                table->cellWidget(row, kColumnChildSignal))) {
+            const bool selectable = childSignalCombo
+                ->property(kPropertyMergedChildSelectable).toBool();
+            childSignalCombo->setEnabled(!locked && selectable);
+        }
+    }
+}
+
 void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int pointType)
 {
+    // 运行中的 Engine 只消费已固定的快照，不能用数据库重载替换正在展示的任务。
+    if (m_engine && m_engine->isRunning())
+        return;
+
     captureManualValues(table, pointType);
+    const bool updatesEnabled = table->updatesEnabled();
+    table->setUpdatesEnabled(false);
     table->blockSignals(true);
     table->setRowCount(0);
 
@@ -381,6 +450,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         setStatusText(pointType, QStringLiteral("未打开工程。"));
         setTaskStatistics(pointType, 0, 0, 0);
         table->blockSignals(false);
+        table->setUpdatesEnabled(updatesEnabled);
         return;
     }
 
@@ -429,7 +499,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         const int row = table->rowCount();
         table->insertRow(row);
         auto selectItem = std::make_unique<QTableWidgetItem>();
-        selectItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+        selectItem->setFlags(executable
+            ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable : Qt::NoItemFlags);
         selectItem->setCheckState(executable ? Qt::Checked : Qt::Unchecked);
         // 执行状态会在运行后改写；可执行资格单独保存，保证完成后可再次发起新一轮任务。
         selectItem->setData(kRoleExecutable, executable);
@@ -456,6 +527,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             childSignalCombo->setCurrentIndex(selectedIndex);
             // 原始 Reference 直连 SCD 时优先使用它；仍展示叶子信息供核对，
             // 但不允许选择一个不会参与执行的子信号。
+            childSignalCombo->setProperty(kPropertyMergedChildSelectable, mergedChildInUse);
             childSignalCombo->setEnabled(mergedChildInUse);
             if (!mergedChildInUse)
                 childSignalCombo->setToolTip(QStringLiteral("原始 RCD Reference 已匹配 SCD，优先使用直连映射"));
@@ -463,7 +535,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             connect(childSignalCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
                     [this, table, pointType, projectId, rcdPointId = rcd.id,
                      childSignalCombo](int index) {
-                if (index < 0)
+                if (index < 0 || (m_engine && m_engine->isRunning()))
                     return;
                 const int memberId = childSignalCombo->itemData(index).toInt();
                 if (!DBManager::instance().selectRcdMergedMember(projectId, rcdPointId,
@@ -501,13 +573,23 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
 
     const QString typeName = pointType == PointType::YX
         ? QStringLiteral("遥信") : QStringLiteral("遥测");
-    resizeTableColumnsToContents(table);
+    // resizeColumnsToContents 会遍历每个单元格；数千点时会明显阻塞 UI。
+    if (table->rowCount() <= kFullAutoResizeRowLimit) {
+        resizeTableColumnsToContents(table);
+    } else {
+        const QVector<int> widths{50, 64, 75, 150, 95, 220, 180,
+                                  250, 120, 140, 120, 100, 180, 150};
+        for (int column = 0; column < widths.size(); ++column)
+            table->setColumnWidth(column, widths.at(column));
+    }
     table->horizontalHeader()->setStretchLastSection(true);
     refilterTable(table);
     setStatusText(pointType, QStringLiteral("就绪：已加载%1顺序任务。").arg(typeName));
     setTaskStatistics(pointType, table->rowCount(), executableCount, unmappedCount);
     table->blockSignals(false);
     applyTransferMode(pointType);
+    setTaskTableInteractionLocked(table, false);
+    table->setUpdatesEnabled(updatesEnabled);
 }
 
 bool SequenceForwardingController::isManualTransferMode(int pointType) const
@@ -900,6 +982,8 @@ void SequenceForwardingController::updateActionButtons()
     }
     applyTransferMode(PointType::YX);
     applyTransferMode(PointType::YC);
+    setTaskTableInteractionLocked(ui->tbw_sequence_forwarding_yx, running);
+    setTaskTableInteractionLocked(ui->tbw_sequence_forwarding_yc, running);
 }
 
 void SequenceForwardingController::updateRowState(const SequenceForwardingResult &result)
