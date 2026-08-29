@@ -35,24 +35,6 @@ void ChannelConfigStore::createTables()
             query.exec("ALTER TABLE channel_104_config ADD COLUMN sco_format INTEGER DEFAULT 0");
     }
 
-    // ---- 后台通道配置 ----
-    query.exec(
-        "CREATE TABLE IF NOT EXISTS channel_backend_config ("
-        "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
-        "  project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,"
-        "  channel_no  INTEGER NOT NULL DEFAULT 1,"
-        "  netcard     TEXT    DEFAULT '',"
-        "  ip          TEXT    DEFAULT '',"
-        "  mask        TEXT    DEFAULT '',"
-        "  gateway     TEXT    DEFAULT '',"
-        "  remote_ip   TEXT    DEFAULT '',"
-        "  remote_port INTEGER DEFAULT 102,"
-        "  timeout     INTEGER DEFAULT 10,"
-        "  update_time DATETIME DEFAULT CURRENT_TIMESTAMP,"
-        "  UNIQUE(project_id, channel_no)"
-        ")"
-    );
-
     // ---- IEC61850 协议配置 ----
     // 旧版 protocol_61850_config 表缺 A/B 网本机配置列，不做数据迁移：
     // 检测到旧结构（缺双网启用列）时 DROP 重建，历史配置数据全部丢弃。
@@ -152,67 +134,6 @@ Channel104Config ChannelConfigStore::loadChannel104Config(int projectId, int cha
         cfg.timeout    = query.value(6).toInt();
         cfg.asdu       = query.value(7).toInt();
         cfg.scoFormat  = query.value(8).toInt();
-    }
-    return cfg;
-}
-
-// ====================================================================
-// channel_backend_config 表操作
-// ====================================================================
-
-
-bool ChannelConfigStore::saveChannelBackendConfig(int projectId, int channelNo, const ChannelBackendConfig &cfg)
-{
-    QSqlQuery query(m_db);
-    query.prepare(
-        "INSERT INTO channel_backend_config"
-        "  (project_id, channel_no, netcard, ip, mask, gateway,"
-        "   remote_ip, remote_port, timeout, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
-        " ON CONFLICT(project_id, channel_no) DO UPDATE SET"
-        "  netcard=excluded.netcard, ip=excluded.ip, mask=excluded.mask,"
-        "  gateway=excluded.gateway, remote_ip=excluded.remote_ip,"
-        "  remote_port=excluded.remote_port, timeout=excluded.timeout,"
-        "  update_time=CURRENT_TIMESTAMP"
-    );
-    query.addBindValue(projectId);
-    query.addBindValue(channelNo);
-    query.addBindValue(cfg.netcard);
-    query.addBindValue(cfg.ip);
-    query.addBindValue(cfg.mask);
-    query.addBindValue(cfg.gateway);
-    query.addBindValue(cfg.remoteIp);
-    query.addBindValue(cfg.remotePort);
-    query.addBindValue(cfg.timeout);
-
-    if (!query.exec()) {
-        qWarning() << "Save channel_backend_config failed:" << query.lastError().text();
-        return false;
-    }
-    return true;
-}
-
-
-ChannelBackendConfig ChannelConfigStore::loadChannelBackendConfig(int projectId, int channelNo)
-{
-    ChannelBackendConfig cfg;
-    cfg.channelNo = channelNo;
-    QSqlQuery query(m_db);
-    query.prepare(
-        "SELECT netcard, ip, mask, gateway, remote_ip, remote_port, timeout"
-        " FROM channel_backend_config WHERE project_id = ? AND channel_no = ?"
-    );
-    query.addBindValue(projectId);
-    query.addBindValue(channelNo);
-
-    if (query.exec() && query.next()) {
-        cfg.netcard    = query.value(0).toString();
-        cfg.ip         = query.value(1).toString();
-        cfg.mask       = query.value(2).toString();
-        cfg.gateway    = query.value(3).toString();
-        cfg.remoteIp   = query.value(4).toString();
-        cfg.remotePort = query.value(5).toInt();
-        cfg.timeout    = query.value(6).toInt();
     }
     return cfg;
 }

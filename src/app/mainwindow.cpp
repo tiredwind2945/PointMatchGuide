@@ -604,9 +604,6 @@ void MainWindow::applyProjectMode()
     // ---- 通道配置页 通道建立页分组显隐 ----
     ui->grp_netconfig_104->setVisible(policy.channel104);
     ui->grp_netconfig_61850->setVisible(policy.channel61850);
-    // 远动机和监控后台均为主动连入同一 Server 的 Client；旧后台主动连接配置
-    // 不再参与任何模式，统一由报告接收方区域按源 IP 展示和识别。
-    ui->grp_netconfig_backend->setVisible(false);
     ui->grp_61850_report_receivers->setVisible(policy.channel61850);
 }
 

@@ -359,25 +359,6 @@ CREATE TABLE IF NOT EXISTS channel_104_config
 );
 
 --------------------------------------------------------
--- 监控后台通道配置
---------------------------------------------------------
-CREATE TABLE IF NOT EXISTS channel_backend_config
-(
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-    channel_no  INTEGER NOT NULL DEFAULT 1,
-    netcard     TEXT DEFAULT '',
-    ip          TEXT DEFAULT '',
-    mask        TEXT DEFAULT '',
-    gateway     TEXT DEFAULT '',
-    remote_ip   TEXT DEFAULT '',
-    remote_port INTEGER DEFAULT 102,
-    timeout     INTEGER DEFAULT 10,
-    update_time DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(project_id, channel_no)
-);
-
---------------------------------------------------------
 -- IEC61850 协议级配置（版本/MMS端口/GOOSE/SV、A/B 网、IED 选择）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS protocol_61850_config

@@ -35,6 +35,14 @@ int main(int argc, char *argv[])
         store.setDatabase(database);
         store.createTables();
 
+        // 监控后台现为入站 MMS Client，不再维护本工具主动连接的独立通道表。
+        QSqlQuery legacyTableQuery(database);
+        CHECK(legacyTableQuery.exec(
+                  "SELECT 1 FROM sqlite_master "
+                  "WHERE type = 'table' AND name = 'channel_backend_config'"),
+              "query legacy backend channel table");
+        CHECK(!legacyTableQuery.next(), "legacy backend channel table must not be created");
+
         Protocol61850Config config;
         config.dualNetworkEnabled = true;
         config.netcard = "eth0";

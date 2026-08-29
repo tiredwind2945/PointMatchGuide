@@ -91,16 +91,22 @@ inline void reloadComboItems(QComboBox *cmb, const QStringList &items)
     cmb->blockSignals(false);
 }
 
-// 列宽自适应：resizeColumnsToContents 后每列再加宽补偿。
-// QSS 对单元格有 padding，仅 resizeColumnsToContents 会截断内容（61850 点表实测），
-// 因此所有表格统一走此函数，extraPadding 为每列追加的宽度（默认 24）。
+// 列宽自适应：同时按单元格和表头文本取最大宽度，再追加 QSS padding 补偿。
+// 仅 resizeColumnsToContents 不会以表头为基准；FilterHeaderView 会省略放不下的
+// 表头文字，导致内容为空的列显示“...”。
 inline void resizeTableColumnsToContents(QTableView *table, int extraPadding = 24)
 {
     if (!table || !table->horizontalHeader())
         return;
     table->resizeColumnsToContents();
-    for (int c = 0; c < table->horizontalHeader()->count(); ++c)
-        table->setColumnWidth(c, table->columnWidth(c) + extraPadding);
+    QHeaderView *header = table->horizontalHeader();
+    const QAbstractItemModel *model = table->model();
+    for (int c = 0; c < header->count(); ++c) {
+        const QString title = model
+            ? model->headerData(c, Qt::Horizontal, Qt::DisplayRole).toString() : QString();
+        const int titleWidth = header->fontMetrics().horizontalAdvance(title);
+        table->setColumnWidth(c, qMax(table->columnWidth(c), titleWidth) + extraPadding);
+    }
 }
 
 // 表头右键菜单：勾选显示/隐藏表格列（61850/104 点表共用），
