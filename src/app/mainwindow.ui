@@ -2774,7 +2774,7 @@
             <item>
              <widget class="QLabel" name="lbl_61850_report_receiver_hint">
               <property name="text">
-               <string>远动机和监控后台均作为 MMS Client 主动连接本机 IEC 61850 服务端。本处仅按 Client 源 IP 识别角色，不会向对方发起连接。</string>
+               <string>远动机和监控后台均作为 MMS Client 主动连接本机 IEC 61850 服务端。本处源 IP 为可选角色识别信息；目标 IED 只要有一个 Client 已连接并启用 RptEna 即可转发。</string>
               </property>
               <property name="wordWrap">
                <bool>true</bool>
@@ -2843,16 +2843,6 @@
                </widget>
               </item>
              </layout>
-            </item>
-            <item>
-             <widget class="QCheckBox" name="chk_61850_require_dual_client_report">
-              <property name="text">
-               <string>转发要求远动机和监控后台均已连接并启用报告（RptEna）</string>
-              </property>
-              <property name="checked">
-               <bool>true</bool>
-              </property>
-             </widget>
             </item>
             <item>
              <spacer name="verticalSpacer_2">

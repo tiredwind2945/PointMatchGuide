@@ -4,7 +4,7 @@
 #include <QVector>
 
 /// IEC 61850 报告接收方角色。角色只由工程配置中的源 IP 识别，未配置或不匹配
-/// 的 association 不参与“远动机 + 监控后台均就绪”的转发判定。
+/// 的 association 仅在状态展示中标识为“未识别”，仍可作为报告接收方。
 enum class Iec61850ClientRole {
     Unknown,
     RemoteDevice,
@@ -15,7 +15,6 @@ enum class Iec61850ClientRole {
 struct Iec61850ClientReadinessConfig {
     QString remoteDeviceClientIp;
     QString monitoringBackendClientIp;
-    bool requireDualClientReport = true;
 };
 
 /// 产品层维护的 Association 状态摘要，不携带协议栈对象或 UI 类型。
@@ -38,8 +37,7 @@ public:
     static bool isRoleReady(Iec61850ClientRole role, const QString &iedName,
                             const QVector<Iec61850ClientReceiverSession> &sessions,
                             const Iec61850ClientReadinessConfig &config);
-    /// 双 Client 模式要求两个配置 IP 均有效且分别报告就绪；兼容模式只要求
-    /// 至少一条 association 已启用报告。
+    /// 目标 IED 只要存在一条已连接且已启用报告的 association，即可转发。
     static bool isForwardingReady(const QString &iedName,
                                   const QVector<Iec61850ClientReceiverSession> &sessions,
                                   const Iec61850ClientReadinessConfig &config);

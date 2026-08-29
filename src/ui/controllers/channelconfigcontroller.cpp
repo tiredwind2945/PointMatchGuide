@@ -43,20 +43,22 @@ static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
     return (ipOk && maskOk) ? (ipVal & maskVal) : 0;
 }
 
-/// 双 Client 角色按 MMS 对端源 IP 识别；错误地址会导致 Connection 只能显示为
-/// “未识别”，因此在保存报告接收方配置时提前拒绝无效或冲突配置。
+/// Client 角色按 MMS 对端源 IP 识别。地址是可选项；未配置或未匹配的连接仍可
+/// 接收报告，但界面会显示为“未识别”。填写时必须为合法且不重复的 IPv4 地址。
 static QString validateClientReportConfig(const Protocol61850Config &config)
 {
-    if (!config.requireDualClientReport)
-        return {};
     QHostAddress remoteDevice;
     QHostAddress monitoringBackend;
-    if (!remoteDevice.setAddress(config.remoteDeviceClientIp.trimmed()))
-        return QStringLiteral("远动机 Client IP 未填写或格式不合法");
-    if (!monitoringBackend.setAddress(config.monitoringBackendClientIp.trimmed()))
-        return QStringLiteral("监控后台 Client IP 未填写或格式不合法");
-    if (remoteDevice == monitoringBackend)
+    const QString remoteDeviceIp = config.remoteDeviceClientIp.trimmed();
+    const QString monitoringBackendIp = config.monitoringBackendClientIp.trimmed();
+    if (!remoteDeviceIp.isEmpty() && !remoteDevice.setAddress(remoteDeviceIp))
+        return QStringLiteral("远动机 Client IP 格式不合法");
+    if (!monitoringBackendIp.isEmpty() && !monitoringBackend.setAddress(monitoringBackendIp))
+        return QStringLiteral("监控后台 Client IP 格式不合法");
+    if (!remoteDeviceIp.isEmpty() && !monitoringBackendIp.isEmpty()
+        && remoteDevice == monitoringBackend) {
         return QStringLiteral("远动机与监控后台 Client IP 不能相同");
+    }
     return {};
 }
 
@@ -132,10 +134,8 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850SvEnabled     = cfg.svEnabled;
     m_61850RemoteDeviceClientIp = cfg.remoteDeviceClientIp;
     m_61850MonitoringBackendClientIp = cfg.monitoringBackendClientIp;
-    m_61850RequireDualClientReport = cfg.requireDualClientReport;
     ui->le_61850_remote_device_client_ip->setText(cfg.remoteDeviceClientIp);
     ui->le_61850_monitoring_backend_client_ip->setText(cfg.monitoringBackendClientIp);
-    ui->chk_61850_require_dual_client_report->setChecked(cfg.requireDualClientReport);
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
 // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
@@ -306,7 +306,6 @@ const Iec61850NetworkSettings fields = networkWidget->fields();
     protoCfg.svEnabled    = m_61850SvEnabled;
     protoCfg.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
     protoCfg.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
-    protoCfg.requireDualClientReport = m_61850RequireDualClientReport;
     const QString clientConfigError = validateClientReportConfig(protoCfg);
     if (!clientConfigError.isEmpty()) {
         QMessageBox::warning(m_window, "61850保存配置", clientConfigError);
@@ -346,7 +345,6 @@ QString ChannelConfigController::saveProtocol61850DialogSettings(int projectId)
     protoCfg.svEnabled     = m_61850SvEnabled;
     protoCfg.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
     protoCfg.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
-    protoCfg.requireDualClientReport = m_61850RequireDualClientReport;
     const QString clientConfigError = validateClientReportConfig(protoCfg);
     if (!clientConfigError.isEmpty())
         return clientConfigError;
@@ -361,12 +359,10 @@ QString ChannelConfigController::syncClientReceiverConfigFromUi()
     m_61850RemoteDeviceClientIp = ui->le_61850_remote_device_client_ip->text().trimmed();
     m_61850MonitoringBackendClientIp =
         ui->le_61850_monitoring_backend_client_ip->text().trimmed();
-    m_61850RequireDualClientReport = ui->chk_61850_require_dual_client_report->isChecked();
 
     Protocol61850Config config;
     config.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
     config.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
-    config.requireDualClientReport = m_61850RequireDualClientReport;
     return validateClientReportConfig(config);
 }
 

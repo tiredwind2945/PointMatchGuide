@@ -88,7 +88,6 @@ void ChannelConfigStore::createTables()
         "  selected_ieds  TEXT    DEFAULT '',"
         "  remote_device_client_ip TEXT DEFAULT '',"
         "  monitoring_backend_client_ip TEXT DEFAULT '',"
-        "  require_dual_client_report INTEGER DEFAULT 1,"
         "  update_time    DATETIME DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(project_id)"
         ")"
@@ -232,9 +231,8 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
         "   scd_file, netcard, net_type, dual_network_enabled, selected_ieds,"
         "   local_ip, local_mask, local_gateway,"
         "   netcard_b, local_ip_b, local_mask_b, local_gateway_b,"
-        "   remote_device_client_ip, monitoring_backend_client_ip,"
-        "   require_dual_client_report, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "   remote_device_client_ip, monitoring_backend_client_ip, update_time)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id) DO UPDATE SET"
         "  version=excluded.version, mms_port=excluded.mms_port,"
         "  goose_enabled=excluded.goose_enabled, sv_enabled=excluded.sv_enabled,"
@@ -247,7 +245,6 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
         "  local_gateway_b=excluded.local_gateway_b,"
         "  remote_device_client_ip=excluded.remote_device_client_ip,"
         "  monitoring_backend_client_ip=excluded.monitoring_backend_client_ip,"
-        "  require_dual_client_report=excluded.require_dual_client_report,"
         "  update_time=CURRENT_TIMESTAMP"
     );
     query.addBindValue(projectId);
@@ -269,7 +266,6 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
     query.addBindValue(cfg.localGatewayB);
     query.addBindValue(cfg.remoteDeviceClientIp);
     query.addBindValue(cfg.monitoringBackendClientIp);
-    query.addBindValue(cfg.requireDualClientReport ? 1 : 0);
 
     if (!query.exec()) {
         qWarning() << "Save protocol_61850_config failed:" << query.lastError().text();
@@ -289,8 +285,7 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
         "  scd_file, netcard, net_type, dual_network_enabled, selected_ieds,"
         "  local_ip, local_mask, local_gateway,"
         "  netcard_b, local_ip_b, local_mask_b, local_gateway_b,"
-        "  remote_device_client_ip, monitoring_backend_client_ip,"
-        "  require_dual_client_report"
+        "  remote_device_client_ip, monitoring_backend_client_ip"
         " FROM protocol_61850_config WHERE project_id = ?"
     );
     query.addBindValue(projectId);
@@ -316,7 +311,6 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
         cfg.localGatewayB = query.value(15).toString();
         cfg.remoteDeviceClientIp = query.value(16).toString();
         cfg.monitoringBackendClientIp = query.value(17).toString();
-        cfg.requireDualClientReport = query.value(18).toInt() != 0;
     }
     return cfg;
 }

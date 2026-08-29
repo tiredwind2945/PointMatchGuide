@@ -255,11 +255,9 @@ struct Protocol61850Config {
     QString localMaskB;
     QString localGatewayB;
     QStringList selectedIeds;
-    /// 入站 MMS Client 身份：两个 Client 共用服务端模型，但使用独立 RCB。
+    /// 可选的入站 MMS Client 身份标识；两个 Client 共用服务端模型，但使用独立 RCB。
     QString remoteDeviceClientIp;
     QString monitoringBackendClientIp;
-    /// 自动对点/顺序转发要求远动机和监控后台均已连接并启用 RptEna。
-    bool requireDualClientReport = true;
 };
 
 /// 点映射

@@ -398,12 +398,12 @@ void MainWindow::initChannelConfigPage()
         const bool ready = m_simu61850Ctrl->hasRequiredReportReceivers();
         if (ui->lbl_sequence_forwarding_61850_status) {
             ui->lbl_sequence_forwarding_61850_status->setText(ready
-                ? QStringLiteral("61850：远动机和监控后台报告已就绪")
-                : QStringLiteral("61850：等待远动机/监控后台连接并启用 RptEna"));
+                ? QStringLiteral("61850：至少一个 Client 报告已就绪")
+                : QStringLiteral("61850：等待 Client 连接并启用 RptEna"));
         }
         m_netConfigCtrl->updateChannelConnStatus(
-            2, ready ? QStringLiteral("双 Client 报告已就绪")
-                     : QStringLiteral("等待双 Client 报告就绪"));
+            2, ready ? QStringLiteral("至少一个 Client 报告已就绪")
+                     : QStringLiteral("等待 Client 报告就绪"));
         update61850ClientReceiverStatus();
     });
     connect(ui->btn_61850_save_client_receivers, &QPushButton::clicked, this, [this]() {

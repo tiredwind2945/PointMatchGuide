@@ -457,7 +457,7 @@ set_target_properties(pmg_sequenceforwardingpolicy_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME sequenceforwardingpolicy COMMAND pmg_sequenceforwardingpolicy_test)
 
-# 双 Client 报告就绪策略：角色识别、IED 隔离、RptEna 断开与兼容策略。
+# 多 Client 报告就绪策略：角色识别、IED 隔离与 RptEna 断开。
 add_executable(pmg_iec61850clientreadinesspolicy_test
     test/iec61850clientreadinesspolicytest.cpp
     core/iec61850clientreadinesspolicy.cpp

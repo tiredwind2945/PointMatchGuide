@@ -34,7 +34,7 @@ public:
     /// 保存 61850 服务端网络和协议级配置；失败返回错误描述，成功返回空字符串
     QString saveSection61850(int projectId);
 
-    /// 保存远动机/监控后台的入站 Client 源 IP 与报告就绪策略。
+    /// 保存远动机/监控后台的入站 Client 源 IP 标识。
     /// 本工具不向这两个地址建立连接，它们只用于识别主动连入 Server 的角色。
     QString saveClientReceiverConfig(int projectId);
 
@@ -52,7 +52,7 @@ public:
     QString saveProtocol61850DialogSettings(int projectId);
 
 private:
-    /// 从通道建立页同步 Client 身份配置到内存，并校验双 Client 策略。
+    /// 从通道建立页同步可选的 Client 身份配置到内存并校验地址格式。
     QString syncClientReceiverConfigFromUi();
 
     /// 校验输入框非空且格式合法（hasAcceptableInput），不合法时标红并弹窗提示
@@ -72,5 +72,4 @@ private:
     bool m_61850SvEnabled = false;
     QString m_61850RemoteDeviceClientIp;
     QString m_61850MonitoringBackendClientIp;
-    bool m_61850RequireDualClientReport = true;
 };

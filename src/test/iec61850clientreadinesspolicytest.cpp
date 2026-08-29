@@ -18,7 +18,7 @@ int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
     const Iec61850ClientReadinessConfig config{
-        QStringLiteral("192.168.10.10"), QStringLiteral("192.168.10.20"), true};
+        QStringLiteral("192.168.10.10"), QStringLiteral("192.168.10.20")};
     const QVector<Iec61850ClientReceiverSession> ready{
         {1, QStringLiteral("192.168.10.10"), QStringLiteral("IED_A"), true, true},
         {2, QStringLiteral("192.168.10.20"), QStringLiteral("IED_A"), true, true}};
@@ -30,7 +30,7 @@ int main(int argc, char *argv[])
                 "remote device IP role");
     ok &= check(Iec61850ClientReadinessPolicy::isForwardingReady(
                     QStringLiteral("IED_A"), ready, config),
-                "both clients with enabled reports must be ready");
+                "one or more enabled reports must be ready");
 
     ok &= check(!Iec61850ClientReadinessPolicy::isForwardingReady(
                     QStringLiteral("IED_B"), ready, config),
@@ -38,14 +38,13 @@ int main(int argc, char *argv[])
 
     QVector<Iec61850ClientReceiverSession> backendDisabled = ready;
     backendDisabled[1].reportEnabled = false;
+    ok &= check(Iec61850ClientReadinessPolicy::isForwardingReady(
+                    QStringLiteral("IED_A"), backendDisabled, config),
+                "one report-enabled client must allow forwarding");
+
+    backendDisabled[0].reportEnabled = false;
     ok &= check(!Iec61850ClientReadinessPolicy::isForwardingReady(
                     QStringLiteral("IED_A"), backendDisabled, config),
-                "disabled backend report must block dual client forwarding");
-
-    Iec61850ClientReadinessConfig compatibility = config;
-    compatibility.requireDualClientReport = false;
-    ok &= check(Iec61850ClientReadinessPolicy::isForwardingReady(
-                    QStringLiteral("IED_A"), backendDisabled, compatibility),
-                "compatibility policy accepts one report-enabled client");
+                "no report-enabled client must block forwarding");
     return ok ? 0 : 1;
 }

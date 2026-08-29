@@ -404,7 +404,6 @@ CREATE TABLE IF NOT EXISTS protocol_61850_config
     selected_ieds   TEXT DEFAULT '',
     remote_device_client_ip TEXT DEFAULT '',
     monitoring_backend_client_ip TEXT DEFAULT '',
-    require_dual_client_report INTEGER DEFAULT 1,
     update_time     DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(project_id)
 );

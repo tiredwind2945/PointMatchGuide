@@ -416,6 +416,7 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
         return;
 
     const bool running = m_engine && m_engine->isRunning();
+    const bool linkReady = m_engine && m_engine->isLinkReady();
     QMenu menu(table);
     QAction *selectAllAction = menu.addAction(QStringLiteral("全选可执行点"));
     QAction *clearAllAction = menu.addAction(QStringLiteral("全不选"));
@@ -432,7 +433,26 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
     if (selectItem && selectItem->data(kRoleExecutable).toBool()) {
         menu.addSeparator();
         QAction *forwardAction = menu.addAction(QStringLiteral("转发此点"));
-        forwardAction->setEnabled(!running);
+        bool manualValueValid = true;
+        if (isManualTransferMode(pointType)) {
+            const QVariant value = manualValueForRow(table, row, pointType);
+            bool yxValue = false;
+            double ycValue = 0.0;
+            manualValueValid = pointType == PointType::YX
+                ? SequenceForwardingPolicy::manualYxValue(value, yxValue)
+                : SequenceForwardingPolicy::manualYcValue(value, ycValue);
+        }
+        // 单点转发除设置值合法外，至少还要有一个已连接且 RptEna 已启用的
+        // Client；这样不会创建一个必然无人接收的任务。
+        forwardAction->setEnabled(!running && linkReady && manualValueValid);
+        if (!linkReady) {
+            forwardAction->setToolTip(
+                QStringLiteral("请先启动 IEC 61850 服务，并确保至少一个 Client 已连接且启用 RptEna"));
+        } else if (!manualValueValid) {
+            forwardAction->setToolTip(pointType == PointType::YX
+                ? QStringLiteral("请先在“设置值”列选择分或合")
+                : QStringLiteral("请先在“设置值”列输入有效数值"));
+        }
         connect(forwardAction, &QAction::triggered, this,
                 [this, table, pointType, row]() { startSinglePoint(table, pointType, row); });
     }

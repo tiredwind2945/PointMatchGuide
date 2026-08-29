@@ -74,38 +74,20 @@ bool Iec61850ClientReadinessPolicy::isForwardingReady(
     const QString &iedName, const QVector<Iec61850ClientReceiverSession> &sessions,
     const Iec61850ClientReadinessConfig &config)
 {
-    if (!config.requireDualClientReport) {
-        for (const Iec61850ClientReceiverSession &session : sessions) {
-            if (session.connected && session.reportEnabled && session.iedName == iedName)
-                return true;
-        }
-        return false;
+    Q_UNUSED(config);
+    for (const Iec61850ClientReceiverSession &session : sessions) {
+        if (session.connected && session.reportEnabled && session.iedName == iedName)
+            return true;
     }
-    return isRoleReady(Iec61850ClientRole::RemoteDevice, iedName, sessions, config)
-        && isRoleReady(Iec61850ClientRole::MonitoringBackend, iedName, sessions, config);
+    return false;
 }
 
 QString Iec61850ClientReadinessPolicy::readinessError(
     const QString &iedName, const QVector<Iec61850ClientReceiverSession> &sessions,
     const Iec61850ClientReadinessConfig &config)
 {
-    if (!config.requireDualClientReport)
-        return QStringLiteral("指定 IED 尚无已启用 RptEna 的 Client");
-    if (!isConfiguredRole(Iec61850ClientRole::RemoteDevice, config)
-        || !isConfiguredRole(Iec61850ClientRole::MonitoringBackend, config)) {
-        return QStringLiteral("请在通道建立页的报告接收方区域填写远动机和监控后台 Client 源 IP");
-    }
-    if (normalizedIp(config.remoteDeviceClientIp)
-        == normalizedIp(config.monitoringBackendClientIp)) {
-        return QStringLiteral("远动机与监控后台 Client IP 不能相同");
-    }
-    const bool remoteReady = isRoleReady(Iec61850ClientRole::RemoteDevice, iedName,
-                                         sessions, config);
-    const bool backendReady = isRoleReady(Iec61850ClientRole::MonitoringBackend, iedName,
-                                          sessions, config);
-    if (!remoteReady && !backendReady)
-        return QStringLiteral("远动机和监控后台均未连接或未启用 RptEna");
-    if (!remoteReady)
-        return QStringLiteral("远动机未连接或未启用 RptEna");
-    return QStringLiteral("监控后台未连接或未启用 RptEna");
+    Q_UNUSED(iedName);
+    Q_UNUSED(sessions);
+    Q_UNUSED(config);
+    return QStringLiteral("指定 IED 尚无已连接且启用 RptEna 的 Client");
 }

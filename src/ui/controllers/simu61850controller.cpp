@@ -129,10 +129,8 @@ Simu61850Controller::Simu61850Controller(const Simu61850View &view, QWidget *win
     , m_window(window)
     , m_mode(mode)
 {
-    // 独立装置模拟工具没有工程级 Client 身份配置，保留“任一启用报告的
-    // Association 即可调试”的行为；主工程默认执行双 Client 就绪策略。
-    if (m_mode == Mode::Standalone)
-        m_clientReadinessConfig.requireDualClientReport = false;
+    // 所有模式都以目标 IED 的任一已启用 Report 的 Association 作为转发前提；
+    // 工程配置中的源 IP 仅用于在界面中标识远动机和监控后台角色。
 }
 
 Simu61850Controller::~Simu61850Controller()
@@ -635,8 +633,7 @@ void Simu61850Controller::refreshIpLabels()
     // 61850 是服务端，仅展示当前 A/B 网对应的本机监听 IP。
     const Protocol61850Config pcfg = DBManager::instance().loadProtocol61850Config(projectId);
     m_clientReadinessConfig = {pcfg.remoteDeviceClientIp,
-                               pcfg.monitoringBackendClientIp,
-                               pcfg.requireDualClientReport};
+                               pcfg.monitoringBackendClientIp};
     const QString localIp = pcfg.dualNetworkEnabled
         ? QStringLiteral("A:%1  B:%2")
               .arg(pcfg.localIp.isEmpty() ? QStringLiteral("---") : pcfg.localIp,
@@ -812,24 +809,12 @@ bool Simu61850Controller::hasRequiredReportReceivers() const
 {
     if (!isServerRunning())
         return false;
-    // 无模型时只检查“任一 IED”的会话，供链路状态栏使用；实际发点还会在
-    // isPointReady 中按目标 IED 再校验一次。
+    // 无模型时只检查任一已启用 Report 的会话，供链路状态栏使用；实际发点
+    // 还会在 isPointReady 中按目标 IED 再校验一次。
     const QVector<Iec61850ClientReceiverSession> sessions = clientReceiverSessions();
-    if (!m_clientReadinessConfig.requireDualClientReport) {
-        for (const Iec61850ClientReceiverSession &session : sessions) {
-            if (session.connected && session.reportEnabled)
-                return true;
-        }
-        return false;
-    }
-    QSet<QString> ieds;
-    for (const Iec61850ClientReceiverSession &session : sessions)
-        ieds.insert(session.iedName);
-    for (const QString &iedName : ieds) {
-        if (Iec61850ClientReadinessPolicy::isForwardingReady(
-                iedName, sessions, m_clientReadinessConfig)) {
+    for (const Iec61850ClientReceiverSession &session : sessions) {
+        if (session.connected && session.reportEnabled)
             return true;
-        }
     }
     return false;
 }
@@ -840,8 +825,7 @@ void Simu61850Controller::reloadClientReadinessConfig()
         const Protocol61850Config config = DBManager::instance().loadProtocol61850Config(
             DBManager::instance().currentProjectId());
         m_clientReadinessConfig = {config.remoteDeviceClientIp,
-                                   config.monitoringBackendClientIp,
-                                   config.requireDualClientReport};
+                                   config.monitoringBackendClientIp};
     }
     updateClientSessionTable();
     updateStatsBar();
@@ -1274,8 +1258,7 @@ void Simu61850Controller::onStart()
     // 读取已保存的 61850 协议配置（网卡/本机IP/MMS端口），决定仿真服务绑定地址
     const Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
     m_clientReadinessConfig = {cfg.remoteDeviceClientIp,
-                               cfg.monitoringBackendClientIp,
-                               cfg.requireDualClientReport};
+                               cfg.monitoringBackendClientIp};
     const QString configError = Iec61850DualNetworkPolicy::validateConfig(cfg);
     if (!configError.isEmpty()) {
         QMessageBox::warning(m_window, "61850服务", configError);
