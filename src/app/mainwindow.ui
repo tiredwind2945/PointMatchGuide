@@ -2808,7 +2808,11 @@
                </widget>
               </item>
               <item row="1" column="1">
-               <widget class="QComboBox" name="cmb_61850_remote_device_interface"/>
+               <widget class="QLabel" name="lbl_61850_remote_device_interface_value">
+                <property name="text">
+                 <string>未选择</string>
+                </property>
+               </widget>
               </item>
               <item row="2" column="0">
                <widget class="QLabel" name="lbl_61850_remote_device_client_state_title">

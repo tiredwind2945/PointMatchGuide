@@ -51,6 +51,9 @@ public:
     /// 与 saveSection61850 的区别：只写协议级字段，不校验网卡网段、不触碰网络设置
     QString saveProtocol61850DialogSettings(int projectId);
 
+    /// 左侧 61850 本机网络切换后，刷新远动机对应网卡的只读展示。
+    void refreshRemoteDeviceInterfaceDisplay();
+
 private:
     /// 从通道建立页同步可选的 Client 身份配置到内存并校验地址格式。
     QString syncClientReceiverConfigFromUi();

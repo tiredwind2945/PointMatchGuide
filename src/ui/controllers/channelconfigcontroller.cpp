@@ -18,6 +18,7 @@
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
 #include <QStringList>
+#include <QTimer>
 #include <QDebug>
 
 ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
@@ -35,11 +36,15 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     ui->le_61850_remote_device_client_ip->setValidator(clientIpValidator);
     ui->le_61850_monitoring_backend_client_ip->setValidator(clientIpValidator);
     const QStringList interfaces = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
-    for (QComboBox *combo : {ui->cmb_61850_remote_device_interface,
-                              ui->cmb_61850_monitoring_backend_interface}) {
-        combo->addItem(QString());
-        combo->addItems(interfaces);
-    }
+    ui->cmb_61850_monitoring_backend_interface->addItem(QString());
+    ui->cmb_61850_monitoring_backend_interface->addItems(interfaces);
+    connect(ui->w_61850_network_config, &Iec61850NetworkConfigWidget::networkCardChanged,
+            this, [this](const QString &) { refreshRemoteDeviceInterfaceDisplay(); });
+    connect(ui->w_61850_network_config, &Iec61850NetworkConfigWidget::networkSideChanged,
+            this, [this](bool) {
+        // 切网时由 NetworkConfigController 先恢复目标侧输入，再刷新此展示。
+        QTimer::singleShot(0, this, [this]() { refreshRemoteDeviceInterfaceDisplay(); });
+    });
 }
 // 计算 IPv4 网络号（ip & mask），用于校验本机 IP 是否属于所选网卡的网段
 static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
@@ -145,8 +150,6 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850MonitoringBackendInterface = cfg.monitoringBackendInterface;
     ui->le_61850_remote_device_client_ip->setText(cfg.remoteDeviceClientIp);
     ui->le_61850_monitoring_backend_client_ip->setText(cfg.monitoringBackendClientIp);
-    m_network->selectNetcard(ui->cmb_61850_remote_device_interface,
-                             cfg.remoteDeviceInterface);
     m_network->selectNetcard(ui->cmb_61850_monitoring_backend_interface,
                              cfg.monitoringBackendInterface);
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
@@ -199,6 +202,15 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
 
     // 按当前选中网络刷新 IP 列并过滤行
     m_network->refreshIedIpColumn();
+    refreshRemoteDeviceInterfaceDisplay();
+}
+
+void ChannelConfigController::refreshRemoteDeviceInterfaceDisplay()
+{
+    const QString interfaceName = ui->w_61850_network_config->fields().netcard.trimmed();
+    m_61850RemoteDeviceInterface = interfaceName;
+    ui->lbl_61850_remote_device_interface_value->setText(
+        interfaceName.isEmpty() ? QStringLiteral("未选择") : interfaceName);
 }
 
 bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)
@@ -376,7 +388,7 @@ QString ChannelConfigController::syncClientReceiverConfigFromUi()
     m_61850RemoteDeviceClientIp = ui->le_61850_remote_device_client_ip->text().trimmed();
     m_61850MonitoringBackendClientIp =
         ui->le_61850_monitoring_backend_client_ip->text().trimmed();
-    m_61850RemoteDeviceInterface = ui->cmb_61850_remote_device_interface->currentText().trimmed();
+    refreshRemoteDeviceInterfaceDisplay();
     m_61850MonitoringBackendInterface =
         ui->cmb_61850_monitoring_backend_interface->currentText().trimmed();
 
