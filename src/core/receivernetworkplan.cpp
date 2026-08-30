@@ -95,7 +95,7 @@ QString ReceiverNetworkPlanPolicy::build(const Iec61850ReceiverConfig &receivers
         return QStringLiteral("请至少选择一个具有当前侧服务 IP 的 IED。");
     for (const auto &receiver : receivers.receivers) {
         if (receiver.enabled)
-            result.peers.append({receiver.ip.trimmed(), receivers.directLink
+            result.peers.append(ReceiverNetworkPeer{receiver.ip.trimmed(), receivers.directLink
                 ? receiver.directInterface.trimmed() : result.carrier});
     }
     const QString validation = validate(result);
@@ -126,7 +126,7 @@ bool ReceiverNetworkPlanPolicy::decode(const QJsonObject &json, ReceiverNetworkP
         result.addresses.append(ip.toString());
     for (const auto &value : json.value("peers").toArray()) {
         const auto peer = value.toObject();
-        result.peers.append({peer.value("ip").toString(), peer.value("interface").toString()});
+        result.peers.append(ReceiverNetworkPeer{peer.value("ip").toString(), peer.value("interface").toString()});
     }
     if (!validate(result).isEmpty())
         return false;

@@ -95,7 +95,11 @@ void ReceiverNetworkTransactionTest::confirmationDoesNotReplaceNetworkVerificati
     QVERIFY(confirmation.required(plan, 8102, "project1", false));
     QVERIFY(confirmation.required(plan, 102, "project2", false));
     auto changed = plan;
-    changed.peers.append({"172.16.0.2", "eth0"});
+    // 显式指定单个元素类型，避免 GCC 将花括号同时匹配为 QVector 追加重载。
+    changed.peers.append(ReceiverNetworkPeer{QStringLiteral("172.16.0.2"), QStringLiteral("eth0")});
+    QCOMPARE(changed.peers.size(), plan.peers.size() + 1);
+    QCOMPARE(changed.peers.last().ip, QStringLiteral("172.16.0.2"));
+    QCOMPARE(changed.peers.last().interfaceName, QStringLiteral("eth0"));
     QVERIFY(confirmation.required(changed, 102, "project1", false));
     changed = plan;
     changed.addresses.append("172.16.0.101");
