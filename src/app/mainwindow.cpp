@@ -449,7 +449,7 @@ void MainWindow::initChannelConfigPage()
         m_linuxDirectLinkRouteCtrl->apply(routes, [this](bool success, const QString &detail) {
             if (success)
                 QMessageBox::information(this, "报告接收方配置",
-                    "已保存接收方配置，并应用两条 /32 主机路由及 ARP 防混乱参数。"
+                    "已保存接收方配置，并应用两条 /32 主机路由及双直连 ARP 参数。"
                     "重启后请按现场系统网络策略重新应用。");
             else
                 QMessageBox::warning(this, "报告接收方配置",

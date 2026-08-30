@@ -60,14 +60,19 @@ QString LinuxDirectLinkRouteTransaction::apply(
                        {"ip", {"-4", "route", "restore"}, original.output}};
         changes.append(change);
     }
-    const QStringList keys{"net.ipv4.conf.all.arp_ignore", "net.ipv4.conf.all.arp_announce"};
-    const QStringList values{"1", "2"};
+    // IED 副 IP 只绑定在远动机侧网卡，但双直连要求监控后台也能访问同一个 IED IP。
+    // arp_ignore=1 会拒绝另一张网卡收到的 ARP 请求，导致监控后台无法解析 IED MAC。
+    // 关闭该限制后，arp_filter 根据上面的 /32 回程路由仅在正确网卡应答，避免 ARP 漂移。
+    const QStringList keys{"net.ipv4.conf.all.arp_ignore", "net.ipv4.conf.all.arp_announce",
+                           "net.ipv4.conf.all.arp_filter"};
+    const QStringList values{"0", "2", "1"};
     for (int i = 0; i < keys.size(); ++i) {
         const Command snapshot{"sysctl", {"-n", keys.at(i)}, {}};
         const auto original = run(snapshot);
         bool valid = false;
         const int value = original.output.trimmed().toInt(&valid);
-        if (!original.success || !valid || value < 0 || value > (i == 0 ? 8 : 2))
+        const int maximum = i == 0 ? 8 : (i == 1 ? 2 : 1);
+        if (!original.success || !valid || value < 0 || value > maximum)
             return QStringLiteral("ARP 参数备份失败，未修改网络：") + failure(snapshot, original);
         Change sysctlChange;
         sysctlChange.apply = {"sysctl", {"-w", keys.at(i) + "=" + values.at(i)}, {}};

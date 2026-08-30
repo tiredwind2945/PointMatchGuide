@@ -132,7 +132,7 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
     return true;
 }
 
-/// pkexec 提权：为同网段双直连链路写入精确 /32 路由，并收敛 ARP 应答策略。
+/// pkexec 提权：为同网段双直连链路写入精确 /32 路由，并按回程路由过滤 ARP 应答。
 static bool applyDirectLinkRoutesFromJson(const QString &jsonPath)
 {
 #ifdef Q_OS_WIN

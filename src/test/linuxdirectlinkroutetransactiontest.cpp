@@ -21,7 +21,8 @@ struct FakeNetwork
                                      {"192.168.1.11/32", "blackhole metric 8"},
                                      {"10.0.0.0/8", "untouched"}};
     QHash<QString, int> settings{{"net.ipv4.conf.all.arp_ignore", 2},
-                                 {"net.ipv4.conf.all.arp_announce", 0}};
+                                 {"net.ipv4.conf.all.arp_announce", 0},
+                                 {"net.ipv4.conf.all.arp_filter", 0}};
     QHash<QByteArray, QPair<QString, QByteArray>> snapshots;
     QSet<QByteArray> absentRoutes;
     int calls = 0;
@@ -108,14 +109,15 @@ int main(int argc, char **argv)
         ok &= check(apply(network, config).isEmpty(), "valid route transaction must succeed");
         ok &= check(network.routes.value("192.168.1.10/32") == "dev eth0"
                         && network.routes.value("192.168.1.11/32") == "dev eth1"
-                        && network.settings.value("net.ipv4.conf.all.arp_ignore") == 1
+                        && network.settings.value("net.ipv4.conf.all.arp_ignore") == 0
                         && network.settings.value("net.ipv4.conf.all.arp_announce") == 2
+                        && network.settings.value("net.ipv4.conf.all.arp_filter") == 1
                         && network.routes.value("10.0.0.0/8") == "untouched",
-                    "successful transaction only changes intended targets");
+                    "successful transaction applies the return-route ARP policy only");
     }
-    // 两条路由、两个 sysctl 的每个失败位置都必须恢复，包括之前没有精确路由的情况。
+    // 两条路由、三个 ARP sysctl 的每个失败位置都必须恢复，包括之前没有精确路由的情况。
     for (bool existingRoutes : {false, true}) {
-        for (int step = 0; step < 4; ++step) {
+        for (int step = 0; step < 5; ++step) {
             FakeNetwork network;
             if (!existingRoutes) {
                 network.routes.remove("192.168.1.10/32");
@@ -132,7 +134,7 @@ int main(int argc, char **argv)
             ok &= check(network.writes == step + 1, "no later apply step after failure");
         }
     }
-    for (int step = 0; step < 6; ++step) {
+    for (int step = 0; step < 7; ++step) {
         FakeNetwork network;
         const auto originalRoutes = network.routes;
         network.failPreflight = step;
@@ -142,14 +144,14 @@ int main(int argc, char **argv)
     }
     {
         FakeNetwork network;
-        network.failWrite = 3;
+        network.failWrite = 4;
         network.failRestore = true;
         const QString error = apply(network, config);
         ok &= check(error.contains(QStringLiteral("回滚未完全成功"))
                         && error.contains("injected restore failure")
                         && error.contains("injected timeout after write"),
                     "rollback failure must preserve original and recovery errors");
-        ok &= check(network.rollbackCommands.size() == 6,
+        ok &= check(network.rollbackCommands.size() == 7,
                     "one undo failure must not skip other undo steps");
     }
     for (bool badArp : {false, true}) {
