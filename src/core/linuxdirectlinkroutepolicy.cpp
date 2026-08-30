@@ -40,10 +40,10 @@ QString LinuxDirectLinkRoutePolicy::validate(const LinuxDirectLinkRouteConfig &c
     if (remoteIp == backendIp)
         return QStringLiteral("远动机与监控后台 Client 源 IP 不能相同");
     if (!isSafeInterfaceName(config.remoteDeviceInterface))
-        return QStringLiteral("A 网网卡名称为空或包含不安全字符");
+        return QStringLiteral("远动机对应网卡名称为空或包含不安全字符");
     if (!isSafeInterfaceName(config.monitoringBackendInterface))
-        return QStringLiteral("B 网网卡名称为空或包含不安全字符");
+        return QStringLiteral("监控后台对应网卡名称为空或包含不安全字符");
     if (config.remoteDeviceInterface.trimmed() == config.monitoringBackendInterface.trimmed())
-        return QStringLiteral("两条直连链路必须使用不同网卡");
+        return QStringLiteral("双直连需要两张不同的物理网卡");
     return {};
 }

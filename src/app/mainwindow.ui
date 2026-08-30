@@ -2875,7 +2875,7 @@
               <item>
                <widget class="QCheckBox" name="chk_61850_linux_direct_link">
                 <property name="toolTip">
-                 <string>仅 Linux：保存接收方配置时，以管理员权限按远动机→A 网、监控后台→B 网写入临时 /32 路由及 ARP 参数。</string>
+                 <string>仅 Linux：保存接收方配置时，以管理员权限按远动机、监控后台各自对应的物理网卡写入临时 /32 路由及 ARP 参数。</string>
                 </property>
                 <property name="text">
                  <string>同网段双直连（保存时应用 Linux 路由）</string>
