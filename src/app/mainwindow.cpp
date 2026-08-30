@@ -434,11 +434,7 @@ void MainWindow::initChannelConfigPage()
         }
         const Protocol61850Config config = DBManager::instance().loadProtocol61850Config(
             DBManager::instance().currentProjectId());
-        if (!config.dualNetworkEnabled) {
-            QMessageBox::warning(this, "报告接收方配置",
-                "接收方配置已保存，但未应用双直连路由：请先在 61850 通道配置中启用双网。");
-            return;
-        }
+        // 写主机路由只依赖两张物理网卡，不依赖 61850 Server 的 A/B 双网服务开关。
         const LinuxDirectLinkRouteConfig routes{config.remoteDeviceClientIp, config.netcard,
                                                  config.monitoringBackendClientIp, config.netcardB};
         const QString routeError = LinuxDirectLinkRoutePolicy::validate(routes);
