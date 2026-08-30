@@ -181,11 +181,6 @@ void Simu104Controller::init()
     onClientStateChanged(Iec104Client::Disconnected);
 }
 
-void Simu104Controller::setChannelIndex(int index)
-{
-    m_channelIndex = index;
-}
-
 bool Simu104Controller::isClientConnected() const
 {
     return m_client && m_client->isConnected();
@@ -270,7 +265,7 @@ void Simu104Controller::refreshIpLabels()
 {
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
-    const Channel104Config cfg = DBManager::instance().loadChannel104Config(projectId, m_channelIndex + 1);
+    const Iec104Config cfg = DBManager::instance().loadIec104Config(projectId);
 
     if (ui->lbl_simu104_ip)
         ui->lbl_simu104_ip->setText(cfg.ip.isEmpty() ? "---" : cfg.ip);
@@ -293,12 +288,12 @@ void Simu104Controller::onConnect()
     // 进入连接前刷新 IP 标签
     refreshIpLabels();
 
-    // 从通道配置读取远动地址
+    // 从 IEC 104 配置读取远动地址。
     int projectId = DBManager::instance().isProjectOpen()
                      ? DBManager::instance().currentProjectId() : 0;
-    const Channel104Config cfg = DBManager::instance().loadChannel104Config(projectId, m_channelIndex + 1);
+    const Iec104Config cfg = DBManager::instance().loadIec104Config(projectId);
     if (cfg.remoteIp.isEmpty() || cfg.remotePort <= 0) {
-        QMessageBox::warning(m_window, "连接", "请先在通道建立页配置远动IP和端口！");
+        QMessageBox::warning(m_window, "连接", "请先在网络设置页配置远动IP和端口！");
         return;
     }
 

@@ -552,11 +552,6 @@ void Simu61850Controller::setStandaloneStartHandler(std::function<void()> handle
         m_standaloneStartHandler = std::move(handler);
 }
 
-void Simu61850Controller::setChannelIndex(int index)
-{
-    m_channelIndex = index;
-}
-
 void Simu61850Controller::reloadFromDB()
 {
     if (!m_model) return;

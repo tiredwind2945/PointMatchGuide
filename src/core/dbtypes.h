@@ -206,9 +206,8 @@ struct CimeRecord {
     QString updatedAt;
 };
 
-/// IEC104 通道配置
-struct Channel104Config {
-    int channelNo = 1;
+/// 每工程唯一的 IEC 104 客户端配置。
+struct Iec104Config {
     QString netcard;
     QString ip;
     QString mask;

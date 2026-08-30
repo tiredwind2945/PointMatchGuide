@@ -337,13 +337,12 @@ CREATE TABLE IF NOT EXISTS backend_verify_result
 );
 
 --------------------------------------------------------
--- IEC104 通道配置（每工程 4 通道）
+-- IEC104 客户端配置（每工程一组）
 --------------------------------------------------------
-CREATE TABLE IF NOT EXISTS channel_104_config
+CREATE TABLE IF NOT EXISTS iec104_config
 (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-    channel_no  INTEGER NOT NULL DEFAULT 1,
     netcard     TEXT DEFAULT '',
     ip          TEXT DEFAULT '',
     mask        TEXT DEFAULT '',
@@ -355,7 +354,7 @@ CREATE TABLE IF NOT EXISTS channel_104_config
     cot         INTEGER DEFAULT 5000,
     sco_format  INTEGER DEFAULT 0,
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(project_id, channel_no)
+    UNIQUE(project_id)
 );
 
 --------------------------------------------------------

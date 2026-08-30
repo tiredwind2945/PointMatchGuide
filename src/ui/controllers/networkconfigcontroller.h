@@ -30,7 +30,7 @@ struct NetConfigPair
     QString gateway;
 };
 
-/// 网络配置控制器（通道配置页 网络部分）
+/// 网络配置控制器（网络设置页）
 ///
 /// 职责：网卡联动与自动回填、104 连接测试、pkexec 提权设置网络、
 ///       61850 A/B 网切换、IED 表展示。测试 socket/定时器与连接状态由本类持有。
@@ -40,7 +40,7 @@ public:
     explicit NetworkConfigController(Ui::MainWindow *ui, MainWindow *window);
     ~NetworkConfigController() override;
 
-    /// 创建测试 socket/定时器并绑定通道配置页 网络相关信号（initChannelConfigPage 调用）
+    /// 创建测试 socket/定时器并绑定网络设置页相关信号（initChannelConfigPage 调用）
     void init();
 
     // ---- 网卡辅助 ----
@@ -53,13 +53,13 @@ public:
     /// 读取网卡当前网络字段，供复合网络控件整体回填。
     NetConfigPair netcardConfig(const QString &netcard) const;
 
-    /// 当前 104 通道本机网络配置是否已有数据
+    /// 当前 IEC 104 本机网络配置是否已有数据。
     bool has104LocalNetData() const;
 
     /// 61850 本机网络配置（A/B 网任一侧有数据即视为已配置）
     bool has61850LocalNetData() const;
 
-    /// 当前通道最近一次连接测试是否成功；切换通道或修改配置后自动失效。
+    /// 最近一次 IEC 104 连接测试是否成功；修改配置后自动失效。
     bool is104TestPassed() const { return m_104TestPassed && m_104Connected; }
 
     /// 刷新指定通道（0=104，2=61850）的连接状态标签
@@ -71,11 +71,6 @@ public:
     /// 复位通道的连接测试状态与标签（关闭/切换工程时调用）
     void resetChannelStates();
 
-    // ---- 通道切换（内部使用各自的 socket/定时器/状态）----
-    void switchChannel104(int id, int *currentIndex,
-                          const std::function<void(int,int)> &saveFn,
-                          const std::function<void(int,int)> &loadFn,
-                          const std::function<void()> &clearFn);
     // ---- 网络应用（替代原 slot_set_*_net）----
     /// 保存并应用 104 本机网络；网络确认生效后再执行完成回调。
     void applyNetConfig104(const std::function<void()> &onApplied = {});
@@ -146,7 +141,7 @@ private:
     /// 校验输入并通过 pkexec 提权（或 root 直接）设置网卡 IP
     void applyNetConfig(const NetConfigArgs &args);
     /// 用户切换网卡后的公共处理：始终读取所选网卡的真实配置并刷新状态。
-    /// 工程/通道载入使用 selectNetcard 阻断信号，因此不会覆盖已保存配置。
+    /// 工程载入使用 selectNetcard 阻断信号，因此不会覆盖已保存配置。
     void handleNetcardChanged(const QString &netcard,
                               QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe,
                               bool *connectedFlag, QLabel *statusLabel);
@@ -156,14 +151,6 @@ private:
                              QPushButton *btn, QTcpSocket *socket, QTimer *timer,
                              bool *testPassedFlag, QLabel *statusLabel,
                              const QString &title, bool *extraFlag = nullptr);
-
-    /// 通用通道切换：中止测试、保存旧通道、载入新通道
-    void switchChannel(int id, int *currentIndex, QTcpSocket *socket,
-                       bool *connected, QLabel *statusLabel,
-                       std::function<void(int,int)> saveFn,
-                       std::function<void(int,int)> loadFn,
-                       std::function<void()> clearFn,
-                       QTimer *testTimer, bool *testPassed, QPushButton *testBtn);
 
     void onTestConnected(QPushButton *btn, QTcpSocket *socket,
                          QLineEdit *ipLe, QLineEdit *portLe,

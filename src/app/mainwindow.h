@@ -9,7 +9,6 @@ QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
-class QButtonGroup;
 class ImportController;
 class ValidationController;
 class NetworkConfigController;
@@ -34,7 +33,7 @@ class Iec104ClientDialog;
 /// 职责收敛为：页面编排（5 步向导）、工程上下文（打开/关闭/最近工程）、
 /// 以及各页面控制器的组装。页面内具体逻辑已拆分为：
 ///   ImportController（数据导入页 数据导入）、ValidationController（数据校验页 校验）、
-///   ChannelConfigController + NetworkConfigController（通道配置页 通道与网络）、
+///   ChannelConfigController + NetworkConfigController（网络设置页）、
 ///   Simu104Controller / Simu61850Controller（对点工作页 模拟）。
 class MainWindow : public QWidget
 {
@@ -81,9 +80,6 @@ public:
     QString cimeFile() const { return m_selected_CIMEFile; }
     void setCimeFile(const QString &p) { m_selected_CIMEFile = p; }
 
-    int current104ChannelIndex() const { return m_currentChannelIndex; }
-    int current61850ChannelIndex() const { return m_current61850ChannelIndex; }
-
     Simu104Controller *simu104Controller() const { return m_simu104Ctrl; }
     Simu61850Controller *simu61850Controller() const { return m_simu61850Ctrl.get(); }
     BackendVerifyController *backendController() const { return m_backendCtrl; }
@@ -92,7 +88,6 @@ public:
 private:
     void closeCurrentProject();
     void refreshRecentProjectsMenu();
-    QButtonGroup *setupChannelGroup(const QString &radioPrefix, int *currentIndex);
     /// 刷新通道建立页中两个入站 MMS Client 的独立连接/报告状态。
     void update61850ClientReceiverStatus();
     /// 按当前对点模式应用界面显隐（主站模拟预验收仅保留 104 模拟 tab 与 104 通道分组）
@@ -124,10 +119,6 @@ private:
 
     // ---- 最近工程菜单 ----
     QMenu *m_recentMenu = nullptr;
-
-    // ---- 通道索引（通道配置页 通道互斥组，网络控制器经 getter 读取）----
-    int m_currentChannelIndex = 0;
-    int m_current61850ChannelIndex = 0;
 
     // ---- 页面控制器 ----
     // 以下四个控制器未挂 QObject 父对象，由 unique_ptr 独占持有（原先泄漏）

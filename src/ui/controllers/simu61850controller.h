@@ -96,7 +96,6 @@ public:
     /// 应用退出时同步等待协议线程结束；失败时保留对象，避免跨线程强制释放。
     bool shutdownAndWait(int timeoutMs = 10000);
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面/通道时调用）
-    void setChannelIndex(int index); // 同步当前 61850 通道索引
     void setScdFile(const QString &path); // 同步当前 SCD 文件路径（供状态栏显示）
     void setStandaloneScd(const QString &path, const QVector<IEDInfo> &ieds);
     void setStandaloneEndpoint(const QString &ip, quint16 port);
@@ -242,7 +241,6 @@ private:
     QString m_standaloneIp = QStringLiteral("0.0.0.0");
     quint16 m_standalonePort = 102;
     qintptr m_externalListenSocket = -1;
-    int m_channelIndex = 0;
 
     // SCD DOI 描述缓存（SCD 文件未变时跳过重复解析）
     QString m_cachedScdDescFile;

@@ -69,7 +69,6 @@ static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
-#include <QButtonGroup>
 #include <QLineEdit>
 #include <QLabel>
 #include <QPushButton>
@@ -248,26 +247,7 @@ void MainWindow::initChannelConfigPage()
     // ---- 网络部分：网卡联动 / 连接测试 / A-B 网 / IED 表 ----
     m_netConfigCtrl->init();
 
-    // ---- 104 通道互斥组与切换 ----
-    auto *channelGroup = setupChannelGroup("rdo_104_channel", &m_currentChannelIndex);
-    connect(channelGroup, &QButtonGroup::idClicked, this, [this](int id) {
-        if (m_simu104Ctrl) m_simu104Ctrl->setChannelIndex(id);
-        m_netConfigCtrl->switchChannel104(
-            id, &m_currentChannelIndex,
-            [this](int pid, int idx) { m_channelCtrl->saveCurrentChannel104Config(pid, idx); },
-            [this](int pid, int idx) { m_channelCtrl->loadChannel104ConfigToUI(pid, idx); },
-            [this]() {
-                ui->le_104_ip->clear();
-                ui->le_104_mask->clear();
-                ui->le_104_gateway->clear();
-                ui->le_104_remote_ip->clear();
-                ui->le_104_remote_port->clear();
-                ui->le_104_asdu->clear();
-                ui->le_104_timeout->clear();
-            });
-    });
-
-    // ---- 104 / 61850 / 后台 保存并应用网络 ----
+    // ---- IEC 104 / IEC 61850 保存并应用网络 ----
     connect(m_simu104Ctrl, &Simu104Controller::clientStateChanged,
             this, [this](Iec104Client::ConnState state) {
         switch (state) {
@@ -292,7 +272,7 @@ void MainWindow::initChannelConfigPage()
             return;
         }
         int projectId = DBManager::instance().currentProjectId();
-        QString err = m_channelCtrl->saveSection104(projectId, m_currentChannelIndex);
+        QString err = m_channelCtrl->saveSection104(projectId);
         if (!err.isEmpty()) {
             QMessageBox::warning(this, "104应用配置", "104配置保存失败:\n" + err);
             return;
@@ -437,16 +417,6 @@ void MainWindow::initChannelConfigPage()
             "本次未修改 Linux 网卡、路由或 ARP 参数，也未清理已有直连路由。");
     });
 
-    // ---- 61850 通道互斥组与切换 ----
-    auto *g = setupChannelGroup("rdo_61850_channel", &m_current61850ChannelIndex);
-    connect(g, &QButtonGroup::idClicked, this, [this](int id) {
-        if (m_simu61850Ctrl) {
-            m_simu61850Ctrl->setChannelIndex(id);
-            m_simu61850Ctrl->refreshIpLabels();
-        }
-        // 61850 作为服务端时没有逐通道远端配置，切换仅影响模拟页面上下文。
-        m_current61850ChannelIndex = id;
-    });
 }
 
 void MainWindow::update61850ClientReceiverStatus()
@@ -465,21 +435,6 @@ void MainWindow::update61850ClientReceiverStatus()
 void MainWindow::startScdImport(const QString &filePath)
 {
     if (m_importCtrl) m_importCtrl->startScdImport(filePath);
-}
-
-QButtonGroup *MainWindow::setupChannelGroup(const QString &radioPrefix, int *currentIndex)
-{
-    auto *g = new QButtonGroup(this);
-    g->setExclusive(true);
-    QAbstractButton *first = nullptr;
-    for (int i = 1; i <= 4; ++i) {
-        if (auto *b = findChild<QAbstractButton*>(radioPrefix + QString::number(i))) {
-            g->addButton(b, i - 1);
-            if (!first) first = b;
-        }
-    }
-    if (first) { first->setChecked(true); *currentIndex = 0; }
-    return g;
 }
 
 void MainWindow::initPointCheckPage()
@@ -1031,13 +986,10 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 加载网络配置
     if (m_currentProjectId > 0) {
-        m_channelCtrl->loadChannel104ConfigToUI(m_currentProjectId, m_currentChannelIndex);
+        m_channelCtrl->loadIec104ConfigToUi(m_currentProjectId);
         m_channelCtrl->loadProtocol61850ConfigToUI(m_currentProjectId);
-        // 同步当前通道索引到 61850 模拟，保证调试页面使用一致的通道上下文。
-        if (m_simu61850Ctrl) {
-            m_simu61850Ctrl->setChannelIndex(m_current61850ChannelIndex);
+        if (m_simu61850Ctrl)
             m_simu61850Ctrl->refreshIpLabels();
-        }
         update61850ClientReceiverStatus();
     }
 

@@ -7,12 +7,11 @@
 void ChannelConfigStore::createTables()
 {
     QSqlQuery query(m_db);
-    // ---- IEC104 通道配置 ----
+    // ---- 每工程唯一的 IEC104 客户端配置 ----
     query.exec(
-        "CREATE TABLE IF NOT EXISTS channel_104_config ("
+        "CREATE TABLE IF NOT EXISTS iec104_config ("
         "  id          INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  project_id  INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,"
-        "  channel_no  INTEGER NOT NULL DEFAULT 1,"
         "  netcard     TEXT    DEFAULT '',"
         "  ip          TEXT    DEFAULT '',"
         "  mask        TEXT    DEFAULT '',"
@@ -24,16 +23,9 @@ void ChannelConfigStore::createTables()
         "  cot         INTEGER DEFAULT 5000,"
         "  sco_format  INTEGER DEFAULT 0,"
         "  update_time DATETIME DEFAULT CURRENT_TIMESTAMP,"
-        "  UNIQUE(project_id, channel_no)"
+        "  UNIQUE(project_id)"
         ")"
     );
-
-    // 旧库迁移：早期版本无 sco_format 列，ALTER TABLE 补列（历史配置保持默认国标格式）
-    {
-        QSqlQuery chk(m_db);
-        if (!chk.exec("SELECT sco_format FROM channel_104_config LIMIT 1"))
-            query.exec("ALTER TABLE channel_104_config ADD COLUMN sco_format INTEGER DEFAULT 0");
-    }
 
     // ---- IEC61850 协议配置 ----
     // 旧版 protocol_61850_config 表缺 A/B 网本机配置列，不做数据迁移：
@@ -79,15 +71,15 @@ void ChannelConfigStore::createTables()
     );
 }
 
-bool ChannelConfigStore::saveChannel104Config(int projectId, int channelNo, const Channel104Config &cfg)
+bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg)
 {
     QSqlQuery query(m_db);
     query.prepare(
-        "INSERT INTO channel_104_config"
-        "  (project_id, channel_no, netcard, ip, mask, gateway,"
+        "INSERT INTO iec104_config"
+        "  (project_id, netcard, ip, mask, gateway,"
         "   remote_ip, remote_port, timeout, asdu, sco_format, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
-        " ON CONFLICT(project_id, channel_no) DO UPDATE SET"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        " ON CONFLICT(project_id) DO UPDATE SET"
         "  netcard=excluded.netcard, ip=excluded.ip, mask=excluded.mask,"
         "  gateway=excluded.gateway, remote_ip=excluded.remote_ip,"
         "  remote_port=excluded.remote_port, timeout=excluded.timeout,"
@@ -95,7 +87,6 @@ bool ChannelConfigStore::saveChannel104Config(int projectId, int channelNo, cons
         "  update_time=CURRENT_TIMESTAMP"
     );
     query.addBindValue(projectId);
-    query.addBindValue(channelNo);
     query.addBindValue(cfg.netcard);
     query.addBindValue(cfg.ip);
     query.addBindValue(cfg.mask);
@@ -107,25 +98,23 @@ bool ChannelConfigStore::saveChannel104Config(int projectId, int channelNo, cons
     query.addBindValue(cfg.scoFormat);
 
     if (!query.exec()) {
-        qWarning() << "Save channel_104_config failed:" << query.lastError().text();
+        qWarning() << "Save iec104_config failed:" << query.lastError().text();
         return false;
     }
     return true;
 }
 
 
-Channel104Config ChannelConfigStore::loadChannel104Config(int projectId, int channelNo)
+Iec104Config ChannelConfigStore::loadIec104Config(int projectId)
 {
-    Channel104Config cfg;
-    cfg.channelNo = channelNo;
+    Iec104Config cfg;
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT netcard, ip, mask, gateway, remote_ip, remote_port,"
         "  timeout, asdu, sco_format"
-        " FROM channel_104_config WHERE project_id = ? AND channel_no = ?"
+        " FROM iec104_config WHERE project_id = ?"
     );
     query.addBindValue(projectId);
-    query.addBindValue(channelNo);
 
     if (query.exec() && query.next()) {
         cfg.netcard    = query.value(0).toString();

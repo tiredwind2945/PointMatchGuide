@@ -27,7 +27,6 @@ public:
     void reloadFromDB();             // 重新加载点表并刷新视图（打开工程后调用）
     void shutdown();                 // 断开连接并清空点表（关闭工程时调用）
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
-    void setChannelIndex(int index); // 同步当前 104 通道索引
     bool isClientConnected() const;  // 104 客户端是否已连接（对点引擎链路检查用）
     int asduAddress() const;         // 当前通道公共地址（映射准入校验用）
 
@@ -99,8 +98,6 @@ private:
 
     Ui::MainWindow *ui;
     MainWindow *m_window;
-    int m_channelIndex = 0;
-
     Iec104Client *m_client = nullptr;
     Simu104Model *m_model = nullptr;
     Simu104FilterProxy *m_proxy = nullptr;

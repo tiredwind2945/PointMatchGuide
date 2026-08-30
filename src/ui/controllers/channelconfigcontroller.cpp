@@ -58,43 +58,9 @@ QString ChannelConfigController::refreshClientReceiverValidation()
     return ui->w_61850_receiver_config->validateConfiguration();
 }
 
-void ChannelConfigController::saveCurrentChannel104Config(int projectId, int channelIndex)
+void ChannelConfigController::loadIec104ConfigToUi(int projectId)
 {
-    // 通道从未配置（关键字段全空）→ 不落库，避免空值覆盖已保存配置
-    const QString netcard  = ui->cmb_104_netcard->currentText().trimmed();
-    const QString ip       = ui->le_104_ip->text().trimmed();
-    const QString mask     = ui->le_104_mask->text().trimmed();
-    const QString gateway  = ui->le_104_gateway->text().trimmed();
-    const QString remoteIp = ui->le_104_remote_ip->text().trimmed();
-    const int remotePort   = ui->le_104_remote_port->text().trimmed().toInt();
-    const int asdu         = ui->le_104_asdu->text().trimmed().toInt();
-    const int timeout      = ui->le_104_timeout->text().trimmed().toInt();
-    if (ip.isEmpty() && mask.isEmpty() && remoteIp.isEmpty()
-        && remotePort <= 0 && asdu <= 0 && timeout <= 0)
-        return;
-    // 中间态非法值（如未输完的 IP、越界端口）不入库，保留上次有效配置
-    if (!isValidInput(ui->le_104_ip) || !isValidInput(ui->le_104_mask)
-        || !isValidInput(ui->le_104_gateway) || !isValidInput(ui->le_104_remote_ip)
-        || !isValidInput(ui->le_104_remote_port) || !isValidInput(ui->le_104_asdu)
-        || !isValidInput(ui->le_104_timeout))
-        return;
-
-    Channel104Config cfg;
-    cfg.netcard    = netcard;
-    cfg.ip         = ip;
-    cfg.mask       = mask;
-    cfg.gateway    = gateway;
-    cfg.remoteIp   = remoteIp;
-    cfg.remotePort = remotePort > 0 ? remotePort : 2404;
-    cfg.asdu       = asdu > 0 ? asdu : 1;
-    cfg.timeout    = (timeout > 0) ? timeout : 3000;
-    cfg.scoFormat  = ui->cmb_104_sco_format->currentIndex() == 1 ? 1 : 0;
-    DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg);
-}
-
-void ChannelConfigController::loadChannel104ConfigToUI(int projectId, int channelIndex)
-{
-    Channel104Config cfg = DBManager::instance().loadChannel104Config(projectId, channelIndex + 1);
+    const Iec104Config cfg = DBManager::instance().loadIec104Config(projectId);
 
     // 设置网卡（先断开信号避免触发刷新）
     m_network->selectNetcard(ui->cmb_104_netcard, cfg.netcard);
@@ -213,13 +179,7 @@ bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)
     return true;
 }
 
-bool ChannelConfigController::isValidInput(QLineEdit *le) const
-{
-    // 空字段视为未填写（由"从未配置"守卫处理），非空时必须通过输入校验器
-    return le->text().trimmed().isEmpty() || le->hasAcceptableInput();
-}
-
-QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
+QString ChannelConfigController::saveSection104(int projectId)
 {
     if (ui->cmb_104_netcard->currentText().trimmed().isEmpty()) {
         QMessageBox::warning(m_window, "保存配置", "请先选择网卡！");
@@ -239,7 +199,7 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
         return "网关地址格式不合法";
     }
 
-    Channel104Config cfg104;
+    Iec104Config cfg104;
     cfg104.netcard    = ui->cmb_104_netcard->currentText();
     cfg104.ip         = ui->le_104_ip->text().trimmed();
     cfg104.mask       = ui->le_104_mask->text().trimmed();
@@ -249,7 +209,7 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
     cfg104.asdu       = ui->le_104_asdu->text().trimmed().toInt();
     cfg104.timeout    = ui->le_104_timeout->text().trimmed().toInt();
     cfg104.scoFormat  = ui->cmb_104_sco_format->currentIndex() == 1 ? 1 : 0;
-    if (!DBManager::instance().saveChannel104Config(projectId, channelIndex + 1, cfg104))
+    if (!DBManager::instance().saveIec104Config(projectId, cfg104))
         return "数据库写入失败";
     return {};
 }

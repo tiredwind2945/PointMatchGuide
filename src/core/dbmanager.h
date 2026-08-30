@@ -61,9 +61,9 @@ public:
                        const QString &mode = QString());
     QString projectMode() const;
 
-    // ---- IEC104 通道配置 ----
-    bool saveChannel104Config(int projectId, int channelNo, const Channel104Config &cfg);
-    Channel104Config loadChannel104Config(int projectId, int channelNo);
+    // ---- IEC104 客户端配置 ----
+    bool saveIec104Config(int projectId, const Iec104Config &cfg);
+    Iec104Config loadIec104Config(int projectId);
 
     QSqlDatabase projectDb() const { return m_projectDb; }
     // ---- IEC61850 协议配置 ----

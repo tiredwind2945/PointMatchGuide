@@ -350,14 +350,14 @@ QString DBManager::projectMode() const
 // 通道 / 协议配置
 // ====================================================================
 
-bool DBManager::saveChannel104Config(int projectId, int channelNo, const Channel104Config &cfg)
+bool DBManager::saveIec104Config(int projectId, const Iec104Config &cfg)
 {
-    return m_channelStore.saveChannel104Config(projectId, channelNo, cfg);
+    return m_channelStore.saveIec104Config(projectId, cfg);
 }
 
-Channel104Config DBManager::loadChannel104Config(int projectId, int channelNo)
+Iec104Config DBManager::loadIec104Config(int projectId)
 {
-    return m_channelStore.loadChannel104Config(projectId, channelNo);
+    return m_channelStore.loadIec104Config(projectId);
 }
 
 bool DBManager::saveProtocol61850Config(int projectId, const Protocol61850Config &cfg)

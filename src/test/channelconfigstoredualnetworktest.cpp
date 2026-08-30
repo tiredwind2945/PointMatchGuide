@@ -44,6 +44,29 @@ int main(int argc, char *argv[])
               "query legacy backend channel table");
         CHECK(!legacyTableQuery.next(), "legacy backend channel table must not be created");
 
+        // IEC 104 网络设置已收敛为每工程唯一配置，不再按通道号保存多组记录。
+        Iec104Config iec104;
+        iec104.netcard = "eth0";
+        iec104.ip = "192.168.10.10";
+        iec104.mask = "255.255.255.0";
+        iec104.gateway = "192.168.10.1";
+        iec104.remoteIp = "192.168.10.20";
+        iec104.remotePort = 2404;
+        iec104.timeout = 5000;
+        iec104.asdu = 2;
+        iec104.scoFormat = 1;
+        CHECK(store.saveIec104Config(1, iec104), "save single IEC 104 config");
+        iec104.timeout = 6000;
+        CHECK(store.saveIec104Config(1, iec104), "update single IEC 104 config");
+        const Iec104Config loaded104 = store.loadIec104Config(1);
+        CHECK(loaded104.remoteIp == iec104.remoteIp && loaded104.timeout == 6000
+                  && loaded104.scoFormat == 1,
+              "IEC 104 config must round trip as one project record");
+        QSqlQuery iec104CountQuery(database);
+        CHECK(iec104CountQuery.exec("SELECT COUNT(*) FROM iec104_config WHERE project_id = 1")
+                  && iec104CountQuery.next() && iec104CountQuery.value(0).toInt() == 1,
+              "IEC 104 config update must not create a second record");
+
         Protocol61850Config config;
         config.dualNetworkEnabled = true;
         config.netcard = "eth0";

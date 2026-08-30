@@ -11,9 +11,9 @@ class QLineEdit;
 class MainWindow;
 class NetworkConfigController;
 
-/// 通道配置控制器（通道配置页 通道部分）
+/// 协议配置控制器（网络设置页的 IEC 104/61850 配置部分）
 ///
-/// 职责：104/后台/61850 通道配置的保存与回填、61850 协议级配置
+/// 职责：IEC 104/61850 配置的保存与回填、61850 协议级配置
 ///       （版本/MMS端口/GOOSE/SV）。网络相关操作委托 NetworkConfigController。
 class ChannelConfigController : public QObject
 {
@@ -21,15 +21,14 @@ public:
     explicit ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
                                      NetworkConfigController *network);
 
-    void saveCurrentChannel104Config(int projectId, int channelIndex);
-    void loadChannel104ConfigToUI(int projectId, int channelIndex);
+    void loadIec104ConfigToUi(int projectId);
 
 
     /// 载入 61850 协议级配置（版本/端口/GOOSE/SV、A/B 网、SCD 文件、IED 表）
     void loadProtocol61850ConfigToUI(int projectId);
 
-    /// 保存 104 通道配置；失败返回错误描述，成功返回空字符串
-    QString saveSection104(int projectId, int channelIndex);
+    /// 保存 IEC 104 客户端配置；失败返回错误描述，成功返回空字符串。
+    QString saveSection104(int projectId);
 
     /// 保存 61850 服务端网络和协议级配置；失败返回错误描述，成功返回空字符串
     QString saveSection61850(int projectId);
@@ -57,9 +56,6 @@ private:
 
     /// 校验输入框非空且格式合法（hasAcceptableInput），不合法时标红并弹窗提示
     bool validateInput(QLineEdit *le, const QString &label);
-
-    /// 静默校验（通道切换自动保存用）：字段为空或格式合法返回 true
-    bool isValidInput(QLineEdit *le) const;
 
     Ui::MainWindow *ui;
     MainWindow *m_window;

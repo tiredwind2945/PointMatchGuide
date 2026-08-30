@@ -274,8 +274,7 @@ bool NetworkConfigController::has104LocalNetData() const
     if (!DBManager::instance().isProjectOpen())
         return false;
     const int pid = DBManager::instance().currentProjectId();
-    const Channel104Config cfg = DBManager::instance().loadChannel104Config(
-        pid, m_window->current104ChannelIndex() + 1);
+    const Iec104Config cfg = DBManager::instance().loadIec104Config(pid);
     return !cfg.netcard.isEmpty() || !cfg.ip.isEmpty()
         || !cfg.mask.isEmpty() || !cfg.gateway.isEmpty();
 }
@@ -715,43 +714,6 @@ void NetworkConfigController::applyNetConfig61850(const std::function<void(qintp
     });
 }
 
-void NetworkConfigController::switchChannel(int id, int *currentIndex, QTcpSocket *socket,
-                                bool *connected, QLabel *statusLabel,
-                                std::function<void(int,int)> saveFn,
-                                std::function<void(int,int)> loadFn,
-                                std::function<void()> clearFn,
-                                QTimer *testTimer,
-                                bool *testPassed,
-                                QPushButton *testBtn)
-{
-    // 取消进行中的连接测试：中止 socket、停止测试定时器并标记本次测试已结束，
-    // 避免 abort 触发的 errorOccurred/超时回调弹出误报的"测试失败/超时"弹窗。
-    if (socket && socket->state() != QAbstractSocket::UnconnectedState) {
-        socket->abort();
-        *connected = false;
-        updateConnStatus(statusLabel, "未连接");
-        if (testTimer) testTimer->stop();
-        if (testPassed) *testPassed = true;
-        if (testBtn) testBtn->setEnabled(true);
-    }
-
-    if (!DBManager::instance().isProjectOpen()) {
-        *currentIndex = id;
-        // 无工程时没有通道配置可载入，清空通道字段，避免界面残留上一通道数据造成误解
-        if (clearFn) clearFn();
-        return;
-    }
-
-    int projectId = DBManager::instance().currentProjectId();
-    saveFn(projectId, *currentIndex);
-    *currentIndex = id;
-    loadFn(projectId, id);
-    // 测试结果只属于原通道，切换后必须重新验证。
-    *connected = false;
-    if (testPassed) *testPassed = false;
-    updateApplyButtonStates();
-}
-
 void NetworkConfigController::captureNet61850Fields(NetConfigPair &slot)
 {
 const Iec61850NetworkSettings fields = network61850Widget()->fields();
@@ -862,16 +824,6 @@ void NetworkConfigController::resetChannelStates()
     updateApplyButtonStates();
     updateConnStatus(ui->lbl_connstatus_104, "未连接");
     updateConnStatus(ui->lbl_connstatus_61850, "未启动");
-}
-
-void NetworkConfigController::switchChannel104(
-    int id, int *currentIndex,
-    const std::function<void(int,int)> &saveFn,
-    const std::function<void(int,int)> &loadFn,
-    const std::function<void()> &clearFn)
-{
-    switchChannel(id, currentIndex, m_testSocket, &m_104Connected, ui->lbl_connstatus_104,
-                  saveFn, loadFn, clearFn, m_testTimeoutTimer, &m_104TestPassed, ui->btn_conntest_104);
 }
 
 void NetworkConfigController::setNetSlots(const NetConfigPair &a, const NetConfigPair &b)
