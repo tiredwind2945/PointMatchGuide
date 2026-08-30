@@ -15,6 +15,8 @@ QString normalizedIp(const QString &ip)
 bool isConfiguredRole(Iec61850ClientRole role,
                       const Iec61850ClientReadinessConfig &config)
 {
+    if (!config.receiverRoles.isEmpty())
+        return config.receiverRoles.values().contains(role);
     switch (role) {
     case Iec61850ClientRole::RemoteDevice:
         return !normalizedIp(config.remoteDeviceClientIp).isEmpty();
@@ -34,6 +36,8 @@ Iec61850ClientRole Iec61850ClientReadinessPolicy::roleForRemoteIp(
     const QString normalizedRemoteIp = normalizedIp(remoteIp);
     if (normalizedRemoteIp.isEmpty())
         return Iec61850ClientRole::Unknown;
+    if (!config.receiverRoles.isEmpty())
+        return config.receiverRoles.value(normalizedRemoteIp, Iec61850ClientRole::Unknown);
     if (normalizedRemoteIp == normalizedIp(config.remoteDeviceClientIp))
         return Iec61850ClientRole::RemoteDevice;
     if (normalizedRemoteIp == normalizedIp(config.monitoringBackendClientIp))

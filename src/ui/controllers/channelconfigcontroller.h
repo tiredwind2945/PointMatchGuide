@@ -34,8 +34,8 @@ public:
     /// 保存 61850 服务端网络和协议级配置；失败返回错误描述，成功返回空字符串
     QString saveSection61850(int projectId);
 
-    /// 保存远动机/监控后台的入站 Client 源 IP 标识。
-    /// 本工具不向这两个地址建立连接，它们只用于识别主动连入 Server 的角色。
+    /// 保存接入方案及接收方列表，不修改系统网络。
+    /// 源 IP 只用于识别主动连入 Server 的角色，不作为访问控制。
     QString saveClientReceiverConfig(int projectId);
 
     // ---- 61850 协议级配置（高级配置弹窗读写）----
@@ -51,17 +51,9 @@ public:
     /// 与 saveSection61850 的区别：只写协议级字段，不校验网卡网段、不触碰网络设置
     QString saveProtocol61850DialogSettings(int projectId);
 
-    /// 左侧 61850 本机网络切换后，刷新远动机对应网卡的只读展示。
-    void refreshRemoteDeviceInterfaceDisplay();
-
 private:
-    /// Linux 双直连时接收方 IP 必填；其他场景允许不配置角色识别。
-    bool clientReceiverAddressesRequired() const;
     /// 即时校验并更新错误提示，保存入口也调用该方法拦截非法值。
     QString refreshClientReceiverValidation();
-
-    /// 从通道建立页同步可选的 Client 身份配置到内存并校验地址格式。
-    QString syncClientReceiverConfigFromUi();
 
     /// 校验输入框非空且格式合法（hasAcceptableInput），不合法时标红并弹窗提示
     bool validateInput(QLineEdit *le, const QString &label);
@@ -82,4 +74,5 @@ private:
     QString m_61850MonitoringBackendClientIp;
     QString m_61850RemoteDeviceInterface;
     QString m_61850MonitoringBackendInterface;
+    QString m_61850ReceiverNetworkJson;
 };

@@ -250,6 +250,8 @@ struct Protocol61850Config {
     /// 同网段双直连时两端各自对应的本机物理网卡；不属于 IEC 61850 A/B 双网配置。
     QString remoteDeviceInterface;
     QString monitoringBackendInterface;
+    /// 接收方列表及接入方式方案；不代表 Linux 系统网络已经应用。
+    QString receiverNetworkJson;
 };
 
 /// 点映射

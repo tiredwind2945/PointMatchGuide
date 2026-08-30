@@ -10,8 +10,6 @@
 #include "validationcontroller.h"
 #include "networkconfigcontroller.h"
 #include "channelconfigcontroller.h"
-#include "linuxdirectlinkroutecontroller.h"
-#include "core/linuxdirectlinkroutepolicy.h"
 #include "stationremotecheckengine.h"
 #include "ui/controllers/pointmatchtransportadapter.h"
 #include "stationremotecheckcontroller.h"
@@ -109,12 +107,6 @@ MainWindow::MainWindow(QWidget *parent)
     m_validationCtrl = std::make_unique<ValidationController>(ui.get(), this);
     m_netConfigCtrl = std::make_unique<NetworkConfigController>(ui.get(), this);
     m_channelCtrl = std::make_unique<ChannelConfigController>(ui.get(), this, m_netConfigCtrl.get());
-    m_linuxDirectLinkRouteCtrl = std::make_unique<LinuxDirectLinkRouteController>(this);
-#ifdef Q_OS_WIN
-    // 双直连路由依赖 Linux 内核的 ip/sysctl；Windows 不展示不可用操作。
-    ui->chk_61850_linux_direct_link->setChecked(false);
-    ui->chk_61850_linux_direct_link->setVisible(false);
-#endif
 
     // SCD 导入结束后刷新 61850 模拟点表与第三页 61850 通道配置
     connect(m_importCtrl.get(), &ImportController::scdImportFinished, this, [this](bool ok) {
@@ -419,47 +411,30 @@ void MainWindow::initChannelConfigPage()
         // RptEna 状态不改变转发准入，只刷新接收方会话显示。
         update61850ClientReceiverStatus();
     });
-    connect(ui->btn_61850_save_client_receivers, &QPushButton::clicked, this, [this]() {
+    connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::configurationChanged,
+            this, &MainWindow::update61850ClientReceiverStatus);
+    connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::saveRequested,
+            this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
-            QMessageBox::warning(this, "报告接收方配置", "请先打开工程！");
+            QMessageBox::warning(this, "接收方配置", "请先打开工程！");
+            return;
+        }
+        if (m_simu61850Ctrl && m_simu61850Ctrl->isServerActive()) {
+            QMessageBox::warning(this, "接收方配置", "请先停止 61850 服务，再保存接入方案。");
             return;
         }
         const QString error = m_channelCtrl->saveClientReceiverConfig(
             DBManager::instance().currentProjectId());
         if (!error.isEmpty()) {
-            QMessageBox::warning(this, "报告接收方配置", "配置保存失败：\n" + error);
+            QMessageBox::warning(this, "接收方配置", "配置保存失败：\n" + error);
             return;
         }
         if (m_simu61850Ctrl)
             m_simu61850Ctrl->reloadClientReadinessConfig();
         update61850ClientReceiverStatus();
-        if (!ui->chk_61850_linux_direct_link->isChecked()) {
-            QMessageBox::information(this, "报告接收方配置",
-                "已保存远动机和监控后台的 Client 源 IP 识别配置。");
-            return;
-        }
-        const Protocol61850Config config = DBManager::instance().loadProtocol61850Config(
-            DBManager::instance().currentProjectId());
-        // 写主机路由只依赖两张物理网卡，不依赖 61850 Server 的 A/B 双网服务开关。
-        const LinuxDirectLinkRouteConfig routes{config.remoteDeviceClientIp,
-                                                 config.remoteDeviceInterface,
-                                                 config.monitoringBackendClientIp,
-                                                 config.monitoringBackendInterface};
-        const QString routeError = LinuxDirectLinkRoutePolicy::validate(routes);
-        if (!routeError.isEmpty()) {
-            QMessageBox::warning(this, "报告接收方配置",
-                "接收方配置已保存，但未应用双直连路由：\n" + routeError);
-            return;
-        }
-        m_linuxDirectLinkRouteCtrl->apply(routes, [this](bool success, const QString &detail) {
-            if (success)
-                QMessageBox::information(this, "报告接收方配置",
-                    "已保存接收方配置，并应用两条 /32 主机路由及双直连 ARP 参数。"
-                    "重启后请按现场系统网络策略重新应用。");
-            else
-                QMessageBox::warning(this, "报告接收方配置",
-                    "接收方配置已保存，但双直连路由应用失败：\n" + detail);
-        });
+        QMessageBox::information(this, "接收方配置",
+            "接入方案及接收方识别配置已保存。\n"
+            "本次未修改 Linux 网卡、路由或 ARP 参数，也未清理已有直连路由。");
     });
 
     // ---- 61850 通道互斥组与切换 ----
@@ -478,21 +453,13 @@ void MainWindow::update61850ClientReceiverStatus()
 {
     if (!m_simu61850Ctrl)
         return;
-    const auto updateLabel = [this](QLabel *label, Iec61850ClientRole role) {
-        const QString status = m_simu61850Ctrl->clientReceiverStatus(role);
-        label->setText(status);
-        const bool ready = status.contains(QStringLiteral("已连接"));
-        const bool pending = status == QStringLiteral("等待连接")
-            || status == QStringLiteral("未配置源 IP");
-        label->setStyleSheet(ready
-            ? QStringLiteral("color: #228B22; font-weight: bold;")
-            : (pending ? QStringLiteral("color: #C86E00;")
-                       : QStringLiteral("color: #666666;")));
-    };
-    updateLabel(ui->lbl_61850_remote_device_client_state,
-                Iec61850ClientRole::RemoteDevice);
-    updateLabel(ui->lbl_61850_monitoring_backend_client_state,
-                Iec61850ClientRole::MonitoringBackend);
+    const auto config = ui->w_61850_receiver_config->configuration();
+    for (int row = 0; row < config.receivers.size(); ++row) {
+        const auto &receiver = config.receivers[row];
+        ui->w_61850_receiver_config->setReceiverStatus(row,
+            receiver.enabled ? m_simu61850Ctrl->clientReceiverStatusForIp(receiver.ip)
+                             : QStringLiteral("未启用识别"));
+    }
 }
 
 void MainWindow::startScdImport(const QString &filePath)

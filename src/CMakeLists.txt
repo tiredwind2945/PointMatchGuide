@@ -133,6 +133,10 @@ set(SRC_FILES
     core/projectmode.cpp
 core/iec61850dualnetworkpolicy.cpp
     core/iec61850clientreadinesspolicy.cpp
+    core/iec61850receiverconfig.cpp
+    ui/iec61850receiverconfigwidget.cpp
+    ui/iec61850receiverconfigwidget.h
+    ui/iec61850receiverconfigwidget.ui
     core/linuxdirectlinkroutepolicy.cpp
     core/linuxdirectlinkroutetransaction.cpp
     core/iec61850networkvalidation.cpp
@@ -766,6 +770,13 @@ add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
+    app/mainwindow.cpp
+    ui/dialogs/logwindow.h
+    ui/dialogs/logwindow.ui
+    ui/dialogs/usermanagerdialog.h
+    ui/dialogs/usermanagerdialog.ui
+    ui/dialogs/projecteditdialog.h
+    ui/dialogs/projecteditdialog.ui
     app/linuxdirectlinkroutehelper.cpp
     core/linuxdirectlinkroutetransaction.cpp
     models/scdmodel.h
@@ -854,6 +865,10 @@ ui/controllers/networkconfigcontroller.cpp
     models/simu61850pointloader.h
     models/simu61850filterproxy.cpp
     models/simu61850filterproxy.h
+    core/iec61850receiverconfig.cpp
+    ui/iec61850receiverconfigwidget.cpp
+    ui/iec61850receiverconfigwidget.h
+    ui/iec61850receiverconfigwidget.ui
     core/filetransfer/remotefileinfo.cpp
     core/filetransfer/remotefileinfo.h
     core/filetransfer/fileformatutil.cpp
@@ -1191,6 +1206,22 @@ set_target_properties(pmg_iec61850dualnetworkpolicy_test PROPERTIES
 add_test(NAME iec61850dualnetworkpolicy COMMAND pmg_iec61850dualnetworkpolicy_test)
 
 # IEC 61850 服务网络输入校验：覆盖正常、边界和异常 IPv4/掩码/双网配置。
+add_executable(pmg_iec61850receiverconfig_test
+    test/iec61850receiverconfigtest.cpp
+    core/iec61850receiverconfig.cpp
+    core/iec61850networkvalidation.cpp
+    core/iec61850clientreadinesspolicy.cpp
+    ui/iec61850receiverconfigwidget.cpp
+    ui/iec61850receiverconfigwidget.h
+    ui/iec61850receiverconfigwidget.ui
+)
+target_include_directories(pmg_iec61850receiverconfig_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_iec61850receiverconfig_test PRIVATE
+    Qt5::Widgets Qt5::Network Qt5::Test)
+set_target_properties(pmg_iec61850receiverconfig_test PROPERTIES
+    AUTOMOC ON AUTOUIC ON AUTORCC OFF)
+add_test(NAME iec61850receiverconfig COMMAND pmg_iec61850receiverconfig_test)
+
 add_executable(pmg_iec61850networkvalidation_test
     test/iec61850networkvalidationtest.cpp
     core/iec61850networkvalidation.cpp
@@ -1237,11 +1268,13 @@ add_test(NAME iec61850networkrequestbuilder COMMAND pmg_iec61850networkrequestbu
 add_executable(pmg_channelconfigstoredualnetwork_test
     test/channelconfigstoredualnetworktest.cpp
     store/channelconfigstore.cpp
+    core/iec61850receiverconfig.cpp
+    core/iec61850networkvalidation.cpp
 )
 target_include_directories(pmg_channelconfigstoredualnetwork_test PRIVATE
     ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/store)
 target_link_libraries(pmg_channelconfigstoredualnetwork_test PRIVATE
-    Qt5::Core Qt5::Sql)
+    Qt5::Core Qt5::Sql Qt5::Network)
 set_target_properties(pmg_channelconfigstoredualnetwork_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME channelconfigstoredualnetwork COMMAND pmg_channelconfigstoredualnetwork_test)
@@ -1322,7 +1355,7 @@ if(WIN32)
     set_tests_properties(iec61850clientdialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"
     )
-    set_tests_properties(iec61850networkconfigdialog PROPERTIES
+    set_tests_properties(iec61850networkconfigdialog iec61850receiverconfig PROPERTIES
         TIMEOUT 30 LABELS "ui;widget"
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"
     )
@@ -1330,7 +1363,7 @@ else()
     set_tests_properties(iec61850clientdialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
-    set_tests_properties(iec61850networkconfigdialog PROPERTIES
+    set_tests_properties(iec61850networkconfigdialog iec61850receiverconfig PROPERTIES
         TIMEOUT 30 LABELS "ui;widget"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )

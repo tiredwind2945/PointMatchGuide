@@ -6,8 +6,8 @@
 #include "dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "core/iec61850networkvalidation.h"
-#include "core/linuxdirectlinkroutepolicy.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
+#include "ui/iec61850receiverconfigwidget.h"
 #include "include/networkhelper.h"
 #include "ui/simuuihelper.h"
 
@@ -27,39 +27,13 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     , m_window(window)
     , m_network(network)
 {
-    // 保留用户原始输入并即时提示，避免校验器静默丢弃非法粘贴或接受中间态。
-    for (QLineEdit *edit : {ui->le_61850_remote_device_client_ip,
-                            ui->le_61850_monitoring_backend_client_ip}) {
-        connect(edit, &QLineEdit::textChanged, this,
-                [this]() { refreshClientReceiverValidation(); });
-    }
-    connect(ui->chk_61850_linux_direct_link, &QCheckBox::toggled, this,
-            [this]() { refreshClientReceiverValidation(); });
-    refreshClientReceiverValidation();
-    const QStringList interfaces = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
-    ui->cmb_61850_monitoring_backend_interface->addItem(QString());
-    ui->cmb_61850_monitoring_backend_interface->addItems(interfaces);
+    auto *editor = ui->w_61850_receiver_config;
+    editor->setInterfaces(WISCOM::NETWORK::getPhysicalNetworkCards());
     connect(ui->w_61850_network_config,
             &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
             this, [this]() {
-        // 等网络控件完成重新枚举/网侧恢复，再同步接收端网卡显示。
-        QTimer::singleShot(0, this, [this]() {
-            auto *combo = this->ui->cmb_61850_monitoring_backend_interface;
-            const QString previous = combo->currentText();
-            const QSignalBlocker blocker(combo);
-            combo->clear();
-            combo->addItem(QString());
-            combo->addItems(WISCOM::NETWORK::getPhysicalNetworkCards());
-            combo->setCurrentIndex(qMax(0, combo->findText(previous)));
-            refreshRemoteDeviceInterfaceDisplay();
-        });
-    });
-    connect(ui->w_61850_network_config, &Iec61850NetworkConfigWidget::networkCardChanged,
-            this, [this](const QString &) { refreshRemoteDeviceInterfaceDisplay(); });
-    connect(ui->w_61850_network_config, &Iec61850NetworkConfigWidget::networkSideChanged,
-            this, [this](bool) {
-        // 切网时由 NetworkConfigController 先恢复目标侧输入，再刷新此展示。
-        QTimer::singleShot(0, this, [this]() { refreshRemoteDeviceInterfaceDisplay(); });
+        this->ui->w_61850_receiver_config->setInterfaces(
+            WISCOM::NETWORK::getPhysicalNetworkCards());
     });
 }
 // 计算 IPv4 网络号（ip & mask），用于校验本机 IP 是否属于所选网卡的网段
@@ -79,40 +53,9 @@ static QString validateClientReportConfig(const Protocol61850Config &config)
         config.remoteDeviceClientIp, config.monitoringBackendClientIp);
 }
 
-bool ChannelConfigController::clientReceiverAddressesRequired() const
-{
-#ifdef Q_OS_LINUX
-    return ui->chk_61850_linux_direct_link->isChecked();
-#else
-    return false;
-#endif
-}
-
 QString ChannelConfigController::refreshClientReceiverValidation()
 {
-    auto *remote = ui->le_61850_remote_device_client_ip;
-    auto *backend = ui->le_61850_monitoring_backend_client_ip;
-    const bool required = clientReceiverAddressesRequired();
-    QString remoteError = Iec61850NetworkValidation::validateClientAddress(
-        remote->text(), QStringLiteral("远动机 Client 源 IP"), required);
-    QString backendError = Iec61850NetworkValidation::validateClientAddress(
-        backend->text(), QStringLiteral("监控后台 Client 源 IP"), required);
-    const QString error = Iec61850NetworkValidation::validateClientReceivers(
-        remote->text(), backend->text(), required);
-    // 两个单值都合法时，组合错误表示重复地址，两个输入框同时标红。
-    if (remoteError.isEmpty() && backendError.isEmpty() && !error.isEmpty()) {
-        remoteError = error;
-        backendError = error;
-    }
-    const auto showError = [](QLineEdit *edit, const QString &message) {
-        edit->setStyleSheet(message.isEmpty() ? QString() : QStringLiteral("border: 1px solid red;"));
-        edit->setToolTip(message);
-    };
-    showError(remote, remoteError);
-    showError(backend, backendError);
-    ui->lbl_61850_receiver_validation_error->setText(error);
-    ui->lbl_61850_receiver_validation_error->setVisible(!error.isEmpty());
-    return error;
+    return ui->w_61850_receiver_config->validateConfiguration();
 }
 
 void ChannelConfigController::saveCurrentChannel104Config(int projectId, int channelIndex)
@@ -189,10 +132,18 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850MonitoringBackendClientIp = cfg.monitoringBackendClientIp;
     m_61850RemoteDeviceInterface = cfg.remoteDeviceInterface;
     m_61850MonitoringBackendInterface = cfg.monitoringBackendInterface;
-    ui->le_61850_remote_device_client_ip->setText(cfg.remoteDeviceClientIp);
-    ui->le_61850_monitoring_backend_client_ip->setText(cfg.monitoringBackendClientIp);
-    m_network->selectNetcard(ui->cmb_61850_monitoring_backend_interface,
-                             cfg.monitoringBackendInterface);
+    m_61850ReceiverNetworkJson = cfg.receiverNetworkJson;
+    Iec61850ReceiverConfig receivers = Iec61850ReceiverConfigPolicy::defaults();
+    const bool valid = cfg.receiverNetworkJson.isEmpty()
+        || Iec61850ReceiverConfigPolicy::decode(cfg.receiverNetworkJson, &receivers);
+    ui->w_61850_receiver_config->setEnabled(valid);
+    if (!valid) {
+        ui->w_61850_receiver_config->setConfiguration({});
+        QMessageBox::warning(m_window, QStringLiteral("接收方配置"),
+            QStringLiteral("接收方配置格式损坏，已禁止编辑，避免覆盖原配置。"));
+    } else {
+        ui->w_61850_receiver_config->setConfiguration(receivers);
+    }
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
 // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
@@ -243,15 +194,6 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
 
     // 按当前选中网络刷新 IP 列并过滤行
     m_network->refreshIedIpColumn();
-    refreshRemoteDeviceInterfaceDisplay();
-}
-
-void ChannelConfigController::refreshRemoteDeviceInterfaceDisplay()
-{
-    const QString interfaceName = ui->w_61850_network_config->fields().netcard.trimmed();
-    m_61850RemoteDeviceInterface = interfaceName;
-    ui->lbl_61850_remote_device_interface_value->setText(
-        interfaceName.isEmpty() ? QStringLiteral("未选择") : interfaceName);
 }
 
 bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)
@@ -314,13 +256,9 @@ QString ChannelConfigController::saveSection104(int projectId, int channelIndex)
 
 QString ChannelConfigController::saveSection61850(int projectId)
 {
-    const QString clientReceiverError = syncClientReceiverConfigFromUi();
-    if (!clientReceiverError.isEmpty()) {
-        QMessageBox::warning(m_window, "61850保存配置", clientReceiverError);
-        return clientReceiverError;
-    }
+    // 两个保存入口独立：接收方草稿不能阻止 IED 网络配置保存。
     auto *networkWidget = ui->w_61850_network_config;
-const Iec61850NetworkSettings fields = networkWidget->fields();
+    const Iec61850NetworkSettings fields = networkWidget->fields();
     const QString inputError = Iec61850NetworkValidation::validate(
         {fields.netcard, fields.ip, fields.mask, fields.gateway});
     if (!inputError.isEmpty()) {
@@ -407,6 +345,7 @@ QString ChannelConfigController::saveProtocol61850DialogSettings(int projectId)
 {
     // 先读回已保存的协议配置，仅覆盖弹窗涉及的 4 个字段，其余（网卡/IP/SCD/IED）保持不变
     Protocol61850Config protoCfg = DBManager::instance().loadProtocol61850Config(projectId);
+    protoCfg.receiverNetworkJson = m_61850ReceiverNetworkJson;
     protoCfg.version       = m_61850Version;
     protoCfg.mmsPort       = m_61850MmsPort;
     protoCfg.gooseEnabled  = m_61850GooseEnabled;
@@ -424,37 +363,37 @@ QString ChannelConfigController::saveProtocol61850DialogSettings(int projectId)
     return {};
 }
 
-QString ChannelConfigController::syncClientReceiverConfigFromUi()
+QString ChannelConfigController::saveClientReceiverConfig(int projectId)
 {
-    // 校验必须先于成员更新，避免无效输入污染后续高级配置保存。
     const QString error = refreshClientReceiverValidation();
     if (!error.isEmpty())
         return error;
-    m_61850RemoteDeviceClientIp = ui->le_61850_remote_device_client_ip->text().trimmed();
-    m_61850MonitoringBackendClientIp =
-        ui->le_61850_monitoring_backend_client_ip->text().trimmed();
-    refreshRemoteDeviceInterfaceDisplay();
-    m_61850MonitoringBackendInterface =
-        ui->cmb_61850_monitoring_backend_interface->currentText().trimmed();
-
-    Protocol61850Config config;
-    config.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
-    config.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
-    return validateClientReportConfig(config);
-}
-
-QString ChannelConfigController::saveClientReceiverConfig(int projectId)
-{
-    const QString configError = syncClientReceiverConfigFromUi();
-    if (!configError.isEmpty())
-        return configError;
-    if (clientReceiverAddressesRequired()) {
-        // 路由输入全部通过才允许落库；实际执行失败仍由主窗口单独报告。
-        const QString routeError = LinuxDirectLinkRoutePolicy::validate(
-            {m_61850RemoteDeviceClientIp, m_61850RemoteDeviceInterface,
-             m_61850MonitoringBackendClientIp, m_61850MonitoringBackendInterface});
-        if (!routeError.isEmpty())
-            return routeError;
+    const auto config = ui->w_61850_receiver_config->configuration();
+    auto saved = DBManager::instance().loadProtocol61850Config(projectId);
+    saved.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(config);
+    // 保留既有协议字段的单角色摘要；全部接收方识别以列表为准。
+    saved.remoteDeviceClientIp.clear();
+    saved.monitoringBackendClientIp.clear();
+    saved.remoteDeviceInterface.clear();
+    saved.monitoringBackendInterface.clear();
+    for (const auto &receiver : config.receivers) {
+        if (!receiver.enabled)
+            continue;
+        if (receiver.role == "remote" && saved.remoteDeviceClientIp.isEmpty()) {
+            saved.remoteDeviceClientIp = receiver.ip;
+            saved.remoteDeviceInterface = receiver.directInterface;
+        } else if (receiver.role == "backend" && saved.monitoringBackendClientIp.isEmpty()) {
+            saved.monitoringBackendClientIp = receiver.ip;
+            saved.monitoringBackendInterface = receiver.directInterface;
+        }
     }
-    return saveProtocol61850DialogSettings(projectId);
+    if (!DBManager::instance().saveProtocol61850Config(projectId, saved))
+        return QStringLiteral("协议配置写入失败");
+    // 数据库成功后才提交内存快照，避免失败的草稿被后续高级设置保存带入。
+    m_61850ReceiverNetworkJson = saved.receiverNetworkJson;
+    m_61850RemoteDeviceClientIp = saved.remoteDeviceClientIp;
+    m_61850MonitoringBackendClientIp = saved.monitoringBackendClientIp;
+    m_61850RemoteDeviceInterface = saved.remoteDeviceInterface;
+    m_61850MonitoringBackendInterface = saved.monitoringBackendInterface;
+    return {};
 }

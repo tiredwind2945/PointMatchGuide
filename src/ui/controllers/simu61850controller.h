@@ -106,6 +106,8 @@ public:
     /// 独立工具启动按钮的前置编排；处理器负责在异步网络设置成功后调用 startServer()。
     void setStandaloneStartHandler(std::function<void()> handler);
     bool isServerRunning() const;    // 供"模拟值"列编辑委托判断
+    /// 启动和停止过程中也不允许提交接收方身份变更。
+    bool isServerActive() const;
 
     /// 在线 MMS 客户端数（对点面板链路状态用）
     int clientCount() const;
@@ -116,6 +118,7 @@ public:
     bool hasRequiredReportReceivers() const;
     /// 通道建立页使用的角色级汇总状态；一个角色可对多个 IED 建立独立 Association。
     QString clientReceiverStatus(Iec61850ClientRole role) const;
+    QString clientReceiverStatusForIp(const QString &ip) const;
     /// 刷新已保存的 Client 身份配置；报告接收方配置保存后调用。
     void reloadClientReadinessConfig();
 

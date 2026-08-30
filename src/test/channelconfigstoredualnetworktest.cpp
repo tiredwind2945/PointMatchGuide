@@ -1,4 +1,5 @@
 #include "store/channelconfigstore.h"
+#include "core/iec61850receiverconfig.h"
 
 #include <QCoreApplication>
 #include <QSqlDatabase>
@@ -56,9 +57,27 @@ int main(int argc, char *argv[])
         config.monitoringBackendClientIp = QStringLiteral("192.168.10.20");
         config.remoteDeviceInterface = QStringLiteral("eth2");
         config.monitoringBackendInterface = QStringLiteral("eth3");
+        auto receivers = Iec61850ReceiverConfigPolicy::defaults();
+        receivers.switchInterface = "eth0";
+        receivers.receivers[0].ip = "172.16.0.1";
+        receivers.receivers[1].ip = "172.16.0.2";
+        receivers.receivers[2].ip = "172.16.0.3";
+        config.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(receivers);
         CHECK(store.saveProtocol61850Config(1, config), "save dual network config");
 
         const Protocol61850Config loaded = store.loadProtocol61850Config(1);
+        CHECK(loaded.receiverNetworkJson == config.receiverNetworkJson,
+              "network plan and all three receivers must round trip");
+        Iec61850ReceiverConfig decoded;
+        CHECK(Iec61850ReceiverConfigPolicy::decode(loaded.receiverNetworkJson, &decoded),
+              "decode persisted receiver plan");
+        CHECK(decoded.receivers.size() == 3 && decoded.switchInterface == "eth0",
+              "third receiver must not be lost");
+        auto changed = loaded;
+        changed.mmsPort = 8102;
+        CHECK(store.saveProtocol61850Config(1, changed), "update unrelated protocol setting");
+        CHECK(store.loadProtocol61850Config(1).receiverNetworkJson == config.receiverNetworkJson,
+              "protocol update must preserve receiver plan");
         CHECK(loaded.dualNetworkEnabled, "load dual network enabled");
         CHECK(loaded.netcard == "eth0" && loaded.netcardB == "eth1",
               "load both network cards");

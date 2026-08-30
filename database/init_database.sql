@@ -387,6 +387,7 @@ CREATE TABLE IF NOT EXISTS protocol_61850_config
     monitoring_backend_client_ip TEXT DEFAULT '',
     remote_device_interface TEXT DEFAULT '',
     monitoring_backend_interface TEXT DEFAULT '',
+    receiver_network_json TEXT DEFAULT '', -- 接收方列表及接入方案 JSON；不是网络应用状态
     update_time     DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(project_id)
 );

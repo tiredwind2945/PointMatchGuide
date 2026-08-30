@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QVector>
+#include <QHash>
 
 /// IEC 61850 报告接收方角色。角色只由工程配置中的源 IP 识别，未配置或不匹配
 /// 的 association 仅在状态展示中标识为“未识别”，仍可作为报告接收方。
@@ -15,6 +16,8 @@ enum class Iec61850ClientRole {
 struct Iec61850ClientReadinessConfig {
     QString remoteDeviceClientIp;
     QString monitoringBackendClientIp;
+    /// 当前列表中的全部启用接收方；同一角色可配置多个源 IP。
+    QHash<QString, Iec61850ClientRole> receiverRoles;
 };
 
 /// 产品层维护的 Association 状态摘要，不携带协议栈对象或 UI 类型。

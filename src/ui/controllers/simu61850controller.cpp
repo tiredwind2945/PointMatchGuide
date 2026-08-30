@@ -1,4 +1,5 @@
 #include "simu61850controller.h"
+#include "core/iec61850receiverconfig.h"
 #include "ui/dialogs/iec61850simuhelper.h"
 #include "./ui_mainwindow.h"
 #include "mainwindow.h"
@@ -765,6 +766,11 @@ bool Simu61850Controller::isServerRunning() const
     return m_server && m_server->isRunning();
 }
 
+bool Simu61850Controller::isServerActive() const
+{
+    return m_server && m_server->state() != Ported61850Server::Stopped;
+}
+
 int Simu61850Controller::clientCount() const
 {
     return m_clientAssociations.size();
@@ -817,6 +823,24 @@ QString Simu61850Controller::clientReceiverStatus(Iec61850ClientRole role) const
         .arg(connectedCount).arg(reportEnabledCount);
 }
 
+QString Simu61850Controller::clientReceiverStatusForIp(const QString &ip) const
+{
+    if (ip.trimmed().isEmpty())
+        return QStringLiteral("未配置源 IP");
+    if (!isServerRunning())
+        return QStringLiteral("服务未启动");
+    int connected = 0;
+    int enabled = 0;
+    for (const auto &session : clientReceiverSessions()) {
+        if (session.remoteIp != ip.trimmed() || !session.connected)
+            continue;
+        ++connected;
+        enabled += session.reportEnabled ? 1 : 0;
+    }
+    return connected == 0 ? QStringLiteral("等待连接")
+        : QStringLiteral("已连接 %1，RptEna %2").arg(connected).arg(enabled);
+}
+
 bool Simu61850Controller::hasRequiredReportReceivers() const
 {
     if (!isServerRunning())
@@ -838,6 +862,15 @@ void Simu61850Controller::reloadClientReadinessConfig()
             DBManager::instance().currentProjectId());
         m_clientReadinessConfig = {config.remoteDeviceClientIp,
                                    config.monitoringBackendClientIp};
+        Iec61850ReceiverConfig receivers;
+        if (Iec61850ReceiverConfigPolicy::decode(config.receiverNetworkJson, &receivers)) {
+            for (const auto &receiver : receivers.receivers) {
+                if (receiver.enabled)
+                    m_clientReadinessConfig.receiverRoles.insert(receiver.ip.trimmed(),
+                        receiver.role == "remote" ? Iec61850ClientRole::RemoteDevice
+                                                  : Iec61850ClientRole::MonitoringBackend);
+            }
+        }
     }
     updateClientSessionTable();
     updateStatsBar();

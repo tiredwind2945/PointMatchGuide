@@ -72,6 +72,7 @@ void ChannelConfigStore::createTables()
         "  monitoring_backend_client_ip TEXT DEFAULT '',"
         "  remote_device_interface TEXT DEFAULT '',"
         "  monitoring_backend_interface TEXT DEFAULT '',"
+        "  receiver_network_json TEXT DEFAULT '',"
         "  update_time    DATETIME DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(project_id)"
         ")"
@@ -155,8 +156,8 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
         "   local_ip, local_mask, local_gateway,"
         "   netcard_b, local_ip_b, local_mask_b, local_gateway_b,"
         "   remote_device_client_ip, monitoring_backend_client_ip,"
-        "   remote_device_interface, monitoring_backend_interface, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "   remote_device_interface, monitoring_backend_interface, receiver_network_json, update_time)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id) DO UPDATE SET"
         "  version=excluded.version, mms_port=excluded.mms_port,"
         "  goose_enabled=excluded.goose_enabled, sv_enabled=excluded.sv_enabled,"
@@ -171,6 +172,7 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
         "  monitoring_backend_client_ip=excluded.monitoring_backend_client_ip,"
         "  remote_device_interface=excluded.remote_device_interface,"
         "  monitoring_backend_interface=excluded.monitoring_backend_interface,"
+        "  receiver_network_json=excluded.receiver_network_json,"
         "  update_time=CURRENT_TIMESTAMP"
     );
     query.addBindValue(projectId);
@@ -194,6 +196,7 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
     query.addBindValue(cfg.monitoringBackendClientIp);
     query.addBindValue(cfg.remoteDeviceInterface);
     query.addBindValue(cfg.monitoringBackendInterface);
+    query.addBindValue(cfg.receiverNetworkJson);
 
     if (!query.exec()) {
         qWarning() << "Save protocol_61850_config failed:" << query.lastError().text();
@@ -214,7 +217,7 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
         "  local_ip, local_mask, local_gateway,"
         "  netcard_b, local_ip_b, local_mask_b, local_gateway_b,"
         "  remote_device_client_ip, monitoring_backend_client_ip,"
-        "  remote_device_interface, monitoring_backend_interface"
+        "  remote_device_interface, monitoring_backend_interface, receiver_network_json"
         " FROM protocol_61850_config WHERE project_id = ?"
     );
     query.addBindValue(projectId);
@@ -242,6 +245,7 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
         cfg.monitoringBackendClientIp = query.value(17).toString();
         cfg.remoteDeviceInterface = query.value(18).toString();
         cfg.monitoringBackendInterface = query.value(19).toString();
+        cfg.receiverNetworkJson = query.value(20).toString();
     }
     return cfg;
 }
