@@ -110,6 +110,7 @@ public:
     bool isServerRunning() const;    // 供"模拟值"列编辑委托判断
     /// 启动和停止过程中也不允许提交接收方身份变更。
     bool isServerActive() const;
+    bool isServerStopping() const { return m_serverStopping; }
 
     /// 在线 MMS 客户端数（对点面板链路状态用）
     int clientCount() const;
@@ -217,7 +218,7 @@ private:
     void waitForServerReady(const QString &ip, int port);
     /// 底层 MMS/P61850 使用进程级全局状态，服务只能按需创建且同一时刻仅有一个实例。
     bool ensureServer();
-    /// 服务停止后完整退出工作线程并释放全局协议栈实例。
+    /// 异步关停；工作线程真正退出后才释放全局协议栈实例。
     void releaseServer();
     bool askYCValue(int row, const QString &title, double *outValue = nullptr);
     // 点表列宽自适应：resizeColumnsToContents 后再给每列加宽（QSS 有 padding，防内容截断）
@@ -258,9 +259,8 @@ private:
     bool m_projectNetworkAuthorized = false;
 
     std::unique_ptr<Ported61850Server> m_server;
-    // 服务是否曾被成功启动：工作线程仅在 startServer 成功时创建。
-    // 未启动过即销毁时禁止调用 shutdownAndWait，否则会对未初始化的线程对象收尾导致堆损坏。
-    bool m_serverEverStarted = false;
+    // 底层构造即拥有工作线程，直到 shutdownFinished 才允许创建下一实例。
+    bool m_serverStopping = false;
     Simu61850Model *m_model = nullptr;
     Simu61850FilterProxy *m_proxy = nullptr;
     QStandardItemModel *m_iedModel = nullptr;

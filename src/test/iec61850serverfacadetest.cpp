@@ -24,6 +24,7 @@ class Iec61850ServerFacadeTest : public QObject
 private slots:
     void generalInterrogationSummarySignalsArePublic();
     void perAssociationReportSignalsArePublic();
+    void asyncShutdownIsPublic();
 };
 
 void Iec61850ServerFacadeTest::generalInterrogationSummarySignalsArePublic()
@@ -40,6 +41,17 @@ void Iec61850ServerFacadeTest::perAssociationReportSignalsArePublic()
     QVERIFY(hasSignal(metaObject, "associationDisconnected"));
     QVERIFY(hasSignal(metaObject, "reportControlStateChanged"));
     QVERIFY(hasSignal(metaObject, "reportSubmitted"));
+}
+
+void Iec61850ServerFacadeTest::asyncShutdownIsPublic()
+{
+    using Server = PowerComm::Iec61850::Iec61850Server;
+    QVERIFY(hasSignal(Server::staticMetaObject, "shutdownFinished"));
+    // 追加状态不能改变既有值；上层以此区分协议停止与线程退出。
+    QCOMPARE(int(Server::Stopped), 0);
+    QCOMPARE(int(Server::Starting), 1);
+    QCOMPARE(int(Server::Running), 2);
+    QVERIFY(Server::Stopping != Server::Stopped);
 }
 
 QTEST_APPLESS_MAIN(Iec61850ServerFacadeTest)

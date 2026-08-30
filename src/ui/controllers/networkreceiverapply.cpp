@@ -63,5 +63,5 @@ void NetworkConfigController::applyReceiverNetwork(bool startServer, bool restor
                 }
             }
             completion(success, socket, detail);
-        });
+        }, projectPath);
 }

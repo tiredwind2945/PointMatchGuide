@@ -77,7 +77,41 @@ private slots:
     void carrierSelectionIsAuthoritative();
     void numericRouteSnapshot();
     void migrateBeforeOldLinkDown();
+    void confirmationDoesNotReplaceNetworkVerification();
 };
+
+void ReceiverNetworkTransactionTest::confirmationDoesNotReplaceNetworkVerification()
+{
+    ReceiverNetworkPlan plan;
+    plan.carrier = "eth0";
+    plan.mask = "255.255.255.0";
+    plan.addresses = QStringList{"172.16.0.100"};
+    plan.peers = {{"172.16.0.1", "eth0"}};
+    ReceiverNetworkConfirmation confirmation;
+    QVERIFY(confirmation.required(plan, 102, "project1", false));
+    confirmation.applied(plan, 102, "project1");
+    QVERIFY(!confirmation.required(plan, 102, "project1", false));
+    QVERIFY(confirmation.required(plan, 102, "project1", true));
+    QVERIFY(confirmation.required(plan, 8102, "project1", false));
+    QVERIFY(confirmation.required(plan, 102, "project2", false));
+    auto changed = plan;
+    changed.peers.append({"172.16.0.2", "eth0"});
+    QVERIFY(confirmation.required(changed, 102, "project1", false));
+    changed = plan;
+    changed.addresses.append("172.16.0.101");
+    QVERIFY(confirmation.required(changed, 102, "project1", false));
+    confirmation.clear(); // 应用失败、取消或恢复后均不能复用确认。
+    QVERIFY(confirmation.required(plan, 102, "project1", false));
+
+    FakeNetwork network;
+    const auto resources = planFor(false, 2);
+    QVERIFY(network.apply(resources).isEmpty());
+    const int writes = network.writes;
+    network.verifyFails = true;
+    // 即使目标没变化且不需写入，启动仍执行真实后端校验，不信任确认快照。
+    QVERIFY(!network.apply(resources).isEmpty());
+    QCOMPARE(network.writes, writes);
+}
 
 void ReceiverNetworkTransactionTest::modeAndReceiverChanges()
 {

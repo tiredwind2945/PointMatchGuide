@@ -25,3 +25,14 @@ QJsonObject encode(const ReceiverNetworkPlan &plan);
 bool decode(const QJsonObject &json, ReceiverNetworkPlan *plan);
 QString preview(const ReceiverNetworkPlan &plan);
 }
+
+/// 仅复用本次会话中已成功应用方案的用户确认，绝不作为系统网络已就绪的凭据。
+class ReceiverNetworkConfirmation {
+public:
+    bool required(const ReceiverNetworkPlan &plan, quint16 port,
+                  const QString &context, bool restoreOnly) const;
+    void applied(const ReceiverNetworkPlan &plan, quint16 port, const QString &context);
+    void clear();
+private:
+    QJsonObject m_lastApplied;
+};

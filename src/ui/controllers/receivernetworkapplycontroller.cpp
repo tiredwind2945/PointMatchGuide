@@ -24,7 +24,7 @@ ReceiverNetworkApplyController::~ReceiverNetworkApplyController()
 }
 
 void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quint16 port,
-    bool reservePort, bool restoreOnly, Completion completion)
+    bool reservePort, bool restoreOnly, Completion completion, const QString &context)
 {
     if (m_busy) {
         if (completion)
@@ -36,6 +36,7 @@ void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quin
     Q_UNUSED(port);
     Q_UNUSED(reservePort);
     Q_UNUSED(restoreOnly);
+    Q_UNUSED(context);
     if (completion)
         completion(false, -1, QStringLiteral("接收方网络应用和恢复仅支持 Windows/Linux。"));
     return;
@@ -48,10 +49,13 @@ void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quin
     }
     m_busy = true;
     m_completion = std::move(completion);
+    const bool confirm = m_confirmation.required(plan, port, context, restoreOnly);
+    // 任何取消/执行失败都要求下次重新确认；只有完整应用成功才恢复此快照。
+    m_confirmation.clear();
     const QString message = restoreOnly
         ? QStringLiteral("恢复本工具管理的地址、路由及网卡收发状态，不删除原有配置。\n请确认 61850 服务已停止。")
         : ReceiverNetworkPlanPolicy::preview(plan);
-    if (QMessageBox::question(m_window, "应用接收方网络", message,
+    if (confirm && QMessageBox::question(m_window, "应用接收方网络", message,
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
         finish(false, QStringLiteral("已保存，未应用：用户取消操作。"));
         return;
@@ -92,9 +96,11 @@ void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quin
     emit stateChanged(QStringLiteral("应用中：正在申请权限或检查网络"));
     m_process = std::make_unique<QProcess>();
     connect(m_process.get(), QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-        [this, restoreOnly](int code, QProcess::ExitStatus status) {
+        [this, restoreOnly, plan, port, context](int code, QProcess::ExitStatus status) {
             const QString detail = QString::fromUtf8(m_process->readAllStandardError()).trimmed();
             const bool success = status == QProcess::NormalExit && code == 0;
+            if (success && !restoreOnly)
+                m_confirmation.applied(plan, port, context);
             finish(success, success ? (restoreOnly ? QStringLiteral("已恢复本工具的网络改动")
                 : QStringLiteral("已应用并回读验证；重启系统后需重新应用"))
                 : (code == 126 ? QStringLiteral("管理员认证已取消，未应用")
@@ -144,6 +150,8 @@ void ReceiverNetworkApplyController::finish(bool success, const QString &detail)
     m_progress.reset();
     m_requestFile.reset();
     m_busy = false;
+    if (!success)
+        m_confirmation.clear();
     emit stateChanged(success ? message : QStringLiteral("未就绪：") + message);
     auto completion = std::move(m_completion);
     if (completion)

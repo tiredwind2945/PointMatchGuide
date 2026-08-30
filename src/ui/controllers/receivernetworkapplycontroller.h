@@ -19,13 +19,14 @@ public:
     ~ReceiverNetworkApplyController() override;
     bool isBusy() const { return m_busy; }
     void apply(const ReceiverNetworkPlan &plan, quint16 port, bool reservePort,
-               bool restoreOnly, Completion completion);
+               bool restoreOnly, Completion completion, const QString &context = {});
 signals:
     void stateChanged(const QString &state);
 private:
     void finish(bool success, const QString &detail);
     QWidget *m_window;
     bool m_busy = false;
+    ReceiverNetworkConfirmation m_confirmation;
     Completion m_completion;
     std::unique_ptr<QProcess> m_process;
     std::unique_ptr<QTemporaryFile> m_requestFile;

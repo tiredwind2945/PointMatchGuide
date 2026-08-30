@@ -152,3 +152,27 @@ QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
     lines.append(QStringLiteral("配置仅在本次系统运行期生效。请先完成实际接线，应用后再启动服务。"));
     return lines.join('\n');
 }
+
+namespace {
+QJsonObject confirmationRequest(const ReceiverNetworkPlan &plan, quint16 port, const QString &context)
+{
+    return {{"plan", ReceiverNetworkPlanPolicy::encode(plan)}, {"port", int(port)}, {"context", context}};
+}
+}
+
+bool ReceiverNetworkConfirmation::required(const ReceiverNetworkPlan &plan, quint16 port,
+                                          const QString &context, bool restoreOnly) const
+{
+    return restoreOnly || m_lastApplied != confirmationRequest(plan, port, context);
+}
+
+void ReceiverNetworkConfirmation::applied(const ReceiverNetworkPlan &plan, quint16 port,
+                                         const QString &context)
+{
+    m_lastApplied = confirmationRequest(plan, port, context);
+}
+
+void ReceiverNetworkConfirmation::clear()
+{
+    m_lastApplied = {};
+}

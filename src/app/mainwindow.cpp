@@ -318,9 +318,11 @@ void MainWindow::initChannelConfigPage()
             this, [this](Ported61850Server::ServerState state) {
         const QString sequenceStatus = state == Ported61850Server::Running
             ? QStringLiteral("61850：服务已启动")
-            : (state == Ported61850Server::Starting
+            : (state == Ported61850Server::Stopping
+                   ? QStringLiteral("61850：服务停止中…")
+                   : (state == Ported61850Server::Starting
                    ? QStringLiteral("61850：服务启动中")
-                   : QStringLiteral("61850：服务已停止"));
+                   : QStringLiteral("61850：服务已停止")));
         if (ui->lbl_sequence_forwarding_61850_status)
             ui->lbl_sequence_forwarding_61850_status->setText(sequenceStatus);
         switch (state) {
@@ -330,16 +332,30 @@ void MainWindow::initChannelConfigPage()
         case Ported61850Server::Starting:
             m_netConfigCtrl->updateChannelConnStatus(2, "启动中...");
             break;
+        case Ported61850Server::Stopping:
+            m_netConfigCtrl->updateChannelConnStatus(2, "停止中...");
+            break;
         case Ported61850Server::Stopped:
             m_netConfigCtrl->updateChannelConnStatus(2, "已停止");
             break;
         }
+        // 停止是异步过程；实际退出前不允许重复停止或重新启动。
+        const bool stopping = state == Ported61850Server::Stopping;
+        for (auto *button : {ui->btn_disconnect_all, ui->btn_master_station_disconnect_all,
+                             ui->btn_sequence_forwarding_disconnect_all}) {
+            button->setEnabled(!stopping);
+            button->setText(stopping ? QStringLiteral("正在停止通信…") : QStringLiteral("停止通信服务"));
+        }
+        ui->btn_netconfig_61850->setEnabled(state == Ported61850Server::Stopped);
         update61850ClientReceiverStatus();
     });
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::clientCountChanged,
             this, [this](int count) {
         if (ui->lbl_sequence_forwarding_61850_status) {
-            if (!m_simu61850Ctrl->isServerRunning()) {
+            if (m_simu61850Ctrl->isServerStopping()) {
+                ui->lbl_sequence_forwarding_61850_status->setText(
+                    QStringLiteral("61850：服务停止中…"));
+            } else if (!m_simu61850Ctrl->isServerRunning()) {
                 ui->lbl_sequence_forwarding_61850_status->setText(
                     QStringLiteral("61850：服务已停止"));
             } else if (count > 0) {
@@ -350,7 +366,9 @@ void MainWindow::initChannelConfigPage()
                     QStringLiteral("61850：服务已启动，暂无客户端连接"));
             }
         }
-        if (count > 0)
+        if (m_simu61850Ctrl->isServerStopping())
+            m_netConfigCtrl->updateChannelConnStatus(2, "停止中...");
+        else if (count > 0)
             m_netConfigCtrl->updateChannelConnStatus(2,
                 QString("客户端已连接（%1）").arg(count));
         else if (m_simu61850Ctrl->isServerRunning())
