@@ -2880,46 +2880,19 @@
                </spacer>
               </item>
               <item>
+               <widget class="QCheckBox" name="chk_61850_linux_direct_link">
+                <property name="toolTip">
+                 <string>仅 Linux：保存接收方配置时，以管理员权限按远动机→A 网、监控后台→B 网写入临时 /32 路由及 ARP 参数。</string>
+                </property>
+                <property name="text">
+                 <string>同网段双直连（保存时应用 Linux 路由）</string>
+                </property>
+               </widget>
+              </item>
+              <item>
                <widget class="QPushButton" name="btn_61850_save_client_receivers">
                 <property name="text">
                  <string>保存接收方配置</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </item>
-            <item>
-             <layout class="QHBoxLayout" name="hl_61850_linux_direct_route">
-              <item>
-               <widget class="QLabel" name="lbl_61850_linux_direct_route_hint">
-                <property name="text">
-                 <string>双直连同网段：远动机走 A 网，监控后台走 B 网（需管理员权限）。</string>
-                </property>
-                <property name="wordWrap">
-                 <bool>true</bool>
-                </property>
-               </widget>
-              </item>
-              <item>
-               <spacer name="hs_61850_linux_direct_route">
-                <property name="orientation">
-                 <enum>Qt::Horizontal</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>40</width>
-                  <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item>
-               <widget class="QPushButton" name="btn_61850_apply_linux_direct_routes">
-                <property name="toolTip">
-                 <string>仅 Linux：按当前 A/B 网卡和两个 Client 源 IP 写入临时 /32 主机路由及 ARP 参数。</string>
-                </property>
-                <property name="text">
-                 <string>应用 Linux 双直连路由</string>
                 </property>
                </widget>
               </item>
