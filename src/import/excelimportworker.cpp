@@ -10,10 +10,14 @@
 #include <QDebug>
 
 ExcelImportWorker::ExcelImportWorker(const QString &projectDir, int projectId,
-                                     const QString &filePath)
+                                     const QString &filePath,
+                                     int yxOffset, int ycOffset, int ykOffset)
     : m_projectDir(projectDir)
     , m_projectId(projectId)
     , m_filePath(filePath)
+    , m_yxOffset(yxOffset)
+    , m_ycOffset(ycOffset)
+    , m_ykOffset(ykOffset)
 {
     // 每个实例使用唯一连接名：重复导入时旧连接已移除，避免 addDatabase 命名冲突
     m_connName = QStringLiteral("excel_worker_%1").arg(
@@ -82,14 +86,21 @@ void ExcelImportWorker::process()
             //   遥控/遥调段起始位置各工程不同（如荡田变信息量表表头 "104通道起始位置6002"），
             //   按 起始位置 + 序号 - 1 换算；表头未识别时退化为按序号保存（由界面偏移手动处理）。
             // 若不处理段偏移，总召数据（装置按 0x4001+ 上送）将因 IOA 不匹配被点表丢弃。
-            for (const auto &p : yxList)
-                ptStore.saveMasterPoint(m_projectId, p.id, p.signalName, p.signalName, 1, p.id, 0);
-            for (const auto &p : ycList)
-                ptStore.saveMasterPoint(m_projectId, p.id, p.signalName, p.signalName, 2,
-                                        p.id + 0x4000, 0, p.ratio);
-            for (const auto &p : ykList)
-                ptStore.saveMasterPoint(m_projectId, p.id, p.signalName, p.signalName, 3,
-                                        p.startIoa > 0 ? p.startIoa + p.id - 1 : p.id, 0);
+            for (const auto &p : yxList) {
+                const int pointNo = p.id + m_yxOffset;
+                ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName, 1, pointNo, 0);
+            }
+            for (const auto &p : ycList) {
+                const int pointNo = p.id + m_ycOffset;
+                ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName, 2,
+                                        pointNo + 0x4000, 0, p.ratio);
+            }
+            for (const auto &p : ykList) {
+                const int pointNo = p.id + m_ykOffset;
+                const int ioa = p.startIoa > 0 ? p.startIoa + pointNo - 1 : pointNo;
+                ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName, 3,
+                                        ioa, 0);
+            }
             conn.commit();
             saved = totalPoints;
 

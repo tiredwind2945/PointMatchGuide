@@ -165,6 +165,7 @@ core/iec61850dualnetworkpolicy.cpp
     ui/dialogs/protocol61850dialog.cpp
     ui/dialogs/pointmatchconfigdialog.cpp
     ui/dialogs/filecontentdialog.cpp
+    ui/dialogs/masteroffsetdialog.cpp
     ui/dialogs/filediffdialog.cpp
     ui/dialogs/applauncherdialog.cpp
     ui/dialogs/iec104serverdialog.cpp
@@ -257,6 +258,7 @@ set(UI_FILES
     ui/dialogs/iec61850networkconfigdialog.ui
     ui/dialogs/iec61850clientdialog.ui
     ui/dialogs/filecontentdialog.ui
+    ui/dialogs/masteroffsetdialog.ui
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.ui
     ui/dialogs/projecteditdialog.ui
@@ -767,6 +769,9 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/dialogs/filecontentdialog.cpp
     ui/dialogs/filecontentdialog.h
     ui/dialogs/filecontentdialog.ui
+    ui/dialogs/masteroffsetdialog.cpp
+    ui/dialogs/masteroffsetdialog.h
+    ui/dialogs/masteroffsetdialog.ui
     ui/dialogs/importscddialog.h
     ui/dialogs/importscddialog.ui
     ui/controllers/stationremotecheckcontroller.cpp
@@ -1206,6 +1211,30 @@ target_link_libraries(pmg_channelconfigstoredualnetwork_test PRIVATE
 set_target_properties(pmg_channelconfigstoredualnetwork_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME channelconfigstoredualnetwork COMMAND pmg_channelconfigstoredualnetwork_test)
+
+add_executable(pmg_excelimportoffset_test
+    test/excelimportoffsettest.cpp
+    import/excelimportworker.cpp
+    store/pointtablestore.cpp
+    store/mappingstore.cpp
+    store/iedstore.cpp
+    ui/dialogs/masteroffsetdialog.cpp
+    ui/dialogs/masteroffsetdialog.ui
+)
+target_include_directories(pmg_excelimportoffset_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}/store
+    ${PROJECT_SOURCE_DIR}/import
+    ${PROJECT_SOURCE_DIR}/ui/dialogs
+    ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(pmg_excelimportoffset_test PRIVATE
+    PowerComm::Data
+    QXlsx
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql)
+set_target_properties(pmg_excelimportoffset_test PROPERTIES
+    AUTOMOC ON AUTOUIC ON AUTORCC OFF)
+add_test(NAME excelimportoffset COMMAND pmg_excelimportoffset_test)
 
 # 网络排障分层编译回归：验证 Controller、对话框、AutoUIC/MOC 的接口一致性。
 add_library(pmg_networktool_compile_test OBJECT

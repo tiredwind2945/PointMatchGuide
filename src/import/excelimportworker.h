@@ -22,7 +22,11 @@ public:
     /// @param projectDir 工程目录（project.db 所在目录）
     /// @param projectId  当前工程 ID
     /// @param filePath   已复制到工程目录的主站点表路径
-    ExcelImportWorker(const QString &projectDir, int projectId, const QString &filePath);
+    /// @param yxOffset   遥信点号偏移量
+    /// @param ycOffset   遥测点号偏移量
+    /// @param ykOffset   遥控点号偏移量
+    ExcelImportWorker(const QString &projectDir, int projectId, const QString &filePath,
+                     int yxOffset = 0, int ycOffset = 0, int ykOffset = 0);
 
 signals:
     /// 阶段文本（用于更新进度框标签）
@@ -43,4 +47,7 @@ private:
     int m_projectId;
     QString m_filePath;
     QString m_connName;
+    int m_yxOffset = 0;
+    int m_ycOffset = 0;
+    int m_ykOffset = 0;
 };

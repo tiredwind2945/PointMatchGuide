@@ -1,6 +1,7 @@
 #include "importcontroller.h"
 #include "logging/logcategories.h"
 #include "filecontentdialog.h"
+#include "ui/dialogs/masteroffsetdialog.h"
 
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
@@ -75,6 +76,14 @@ void ImportController::init()
             return;
         }
 
+        // 弹出点号偏移设置小界面
+        MasterOffsetDialog offsetDlg(m_window);
+        if (offsetDlg.exec() != QDialog::Accepted)
+            return;
+        const int yxOffset = offsetDlg.yxOffset();
+        const int ycOffset = offsetDlg.ycOffset();
+        const int ykOffset = offsetDlg.ykOffset();
+
         // 复制文件到工程目录
         QString copiedFile = selectedFile;
         if (!m_window->projectDir().isEmpty()) {
@@ -101,7 +110,7 @@ void ImportController::init()
                     info.value("Info/stationName").toString()));
             }
             // 标签在导入结束后由 onExcelImportFinished 按结果更新
-            startExcelImport(copiedFile);
+            startExcelImport(copiedFile, yxOffset, ycOffset, ykOffset);
         }
         QFileInfo info(selectedFile);
         QSettings().setValue("LastOpenDir", info.absolutePath());
@@ -715,7 +724,7 @@ void ImportController::onRcdImportFinished(bool ok, const QString &err, int save
     QMessageBox::information(m_window, "提示", "RCD文件导入成功！");
 }
 
-void ImportController::startExcelImport(const QString &copiedFile)
+void ImportController::startExcelImport(const QString &copiedFile, int yxOffset, int ycOffset, int ykOffset)
 {
     if (m_excelImportInProgress)
         return;
@@ -750,7 +759,7 @@ void ImportController::startExcelImport(const QString &copiedFile)
 
     // 参照 SCD 导入模式：解析 + 写库 + 重建映射在工作线程执行
     QThread *thread = new QThread(this);
-    auto *worker = new ExcelImportWorker(projectDir, projectId, copiedFile);
+    auto *worker = new ExcelImportWorker(projectDir, projectId, copiedFile, yxOffset, ycOffset, ykOffset);
     worker->moveToThread(thread);
 
     connect(thread, &QThread::started, worker, &ExcelImportWorker::process);
