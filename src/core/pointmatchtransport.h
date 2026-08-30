@@ -18,7 +18,7 @@ public:
     virtual int commonAddress() const = 0;
     virtual bool is61850ServerRunning() const = 0;
     virtual int clientCount() const = 0;
-    /// 是否至少存在一个已连接且启用 RptEna 的 61850 报告接收方。
+    /// 是否至少存在一个已连接的 61850 Client（转发就绪的最小条件）。
     virtual bool hasRequiredReportReceivers() const = 0;
     /// 目标 Reference 是否存在、类型兼容且所属 IED 当前具备接收方。
     virtual bool is61850PointReady(const QString &reference, int pointType) const = 0;

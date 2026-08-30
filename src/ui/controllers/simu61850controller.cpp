@@ -799,8 +799,6 @@ QString Simu61850Controller::clientReceiverStatus(Iec61850ClientRole role) const
     }
     if (connectedCount == 0)
         return QStringLiteral("等待连接");
-    if (reportEnabledCount == 0)
-        return QStringLiteral("已连接 %1 个，等待启用 RptEna").arg(connectedCount);
     return QStringLiteral("已连接 %1 个，RptEna 已启用 %2 个")
         .arg(connectedCount).arg(reportEnabledCount);
 }
@@ -809,11 +807,11 @@ bool Simu61850Controller::hasRequiredReportReceivers() const
 {
     if (!isServerRunning())
         return false;
-    // 无模型时只检查任一已启用 Report 的会话，供链路状态栏使用；实际发点
-    // 还会在 isPointReady 中按目标 IED 再校验一次。
+    // 就绪只要求任一 Client 已连接；RptEna 仅作会话展示信息，不再作为
+    // 转发准入条件。实际发点还会在 isPointReady 中按目标 IED 再校验一次。
     const QVector<Iec61850ClientReceiverSession> sessions = clientReceiverSessions();
     for (const Iec61850ClientReceiverSession &session : sessions) {
-        if (session.connected && session.reportEnabled)
+        if (session.connected)
             return true;
     }
     return false;

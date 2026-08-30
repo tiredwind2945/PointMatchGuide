@@ -406,12 +406,12 @@ void MainWindow::initChannelConfigPage()
         const bool ready = m_simu61850Ctrl->hasRequiredReportReceivers();
         if (ui->lbl_sequence_forwarding_61850_status) {
             ui->lbl_sequence_forwarding_61850_status->setText(ready
-                ? QStringLiteral("61850：至少一个 Client 报告已就绪")
-                : QStringLiteral("61850：等待 Client 连接并启用 RptEna"));
+                ? QStringLiteral("61850：至少一个 Client 已连接")
+                : QStringLiteral("61850：等待 Client 连接"));
         }
         m_netConfigCtrl->updateChannelConnStatus(
-            2, ready ? QStringLiteral("至少一个 Client 报告已就绪")
-                     : QStringLiteral("等待 Client 报告就绪"));
+            2, ready ? QStringLiteral("至少一个 Client 已连接")
+                     : QStringLiteral("等待 Client 连接"));
         update61850ClientReceiverStatus();
     });
     connect(ui->btn_61850_save_client_receivers, &QPushButton::clicked, this, [this]() {
@@ -476,9 +476,9 @@ void MainWindow::update61850ClientReceiverStatus()
     const auto updateLabel = [this](QLabel *label, Iec61850ClientRole role) {
         const QString status = m_simu61850Ctrl->clientReceiverStatus(role);
         label->setText(status);
-        const bool ready = status.contains(QStringLiteral("RptEna 已启用"));
+        const bool ready = status.contains(QStringLiteral("已连接"));
         const bool pending = status == QStringLiteral("等待连接")
-            || status.contains(QStringLiteral("等待启用"));
+            || status == QStringLiteral("未配置源 IP");
         label->setStyleSheet(ready
             ? QStringLiteral("color: #228B22; font-weight: bold;")
             : (pending ? QStringLiteral("color: #C86E00;")

@@ -33,11 +33,11 @@ public:
     static Iec61850ClientRole roleForRemoteIp(
         const QString &remoteIp, const Iec61850ClientReadinessConfig &config);
     static QString roleName(Iec61850ClientRole role);
-    /// 指定 IED 上某角色是否至少有一条已连接且 RptEna 的 association。
+    /// 指定 IED 上某角色是否至少有一条已连接的 association。
     static bool isRoleReady(Iec61850ClientRole role, const QString &iedName,
                             const QVector<Iec61850ClientReceiverSession> &sessions,
                             const Iec61850ClientReadinessConfig &config);
-    /// 目标 IED 只要存在一条已连接且已启用报告的 association，即可转发。
+    /// 目标 IED 只要存在一条已连接的 association，即可转发。
     static bool isForwardingReady(const QString &iedName,
                                   const QVector<Iec61850ClientReceiverSession> &sessions,
                                   const Iec61850ClientReadinessConfig &config);

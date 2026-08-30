@@ -64,7 +64,7 @@ bool MasterStationPointMatchEngine::start(QString *error)
     if (!m_transport->is61850ServerRunning())
         return fail(QStringLiteral("61850 服务未启动"));
     if (!m_transport->hasRequiredReportReceivers())
-        return fail(QStringLiteral("尚无已连接且启用 RptEna 的 61850 Client"));
+        return fail(QStringLiteral("远动机/网关机未接入 61850 服务（尚无已连接的 Client）"));
 
     m_running = true;
     m_paused = false;
@@ -142,7 +142,7 @@ void MasterStationPointMatchEngine::processYX(quint32 ioa, bool value, quint8 qu
         emitMappedRejected(mapping, ioa, PointType::YX,
                            value ? QStringLiteral("1") : QStringLiteral("0"),
                            quality, timestamp, QStringLiteral("SEND_FAILED"),
-                           QStringLiteral("尚无已连接且启用 RptEna 的 61850 Client，无法转发"));
+                           QStringLiteral("尚无接入的 61850 Client，无法转发"));
         return;
     }
     if (!m_transport->is61850PointReady(mapping.scdReference, PointType::YX)) {
@@ -220,7 +220,7 @@ void MasterStationPointMatchEngine::processYC(quint32 ioa, float value, quint8 q
     if (!m_transport->hasRequiredReportReceivers()) {
         emitMappedRejected(mapping, ioa, PointType::YC, QString::number(value, 'g', 8),
                            quality, timestamp, QStringLiteral("SEND_FAILED"),
-                           QStringLiteral("尚无已连接且启用 RptEna 的 61850 Client，无法转发"));
+                           QStringLiteral("尚无接入的 61850 Client，无法转发"));
         return;
     }
     if (!m_transport->is61850PointReady(mapping.scdReference, PointType::YC)) {

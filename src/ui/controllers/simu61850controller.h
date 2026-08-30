@@ -145,7 +145,7 @@ signals:
     /// 转发真实 Server 状态与远动客户端数量，供通道建立页显示运行态。
     void serverStateChanged(Ported61850Server::ServerState state);
     void clientCountChanged(int count);
-    /// Association、RptEna 或 Client 身份配置改变时通知业务引擎重查链路。
+    /// Association 连接状态或 Client 身份配置改变时通知业务引擎重查链路。
     void reportReadinessChanged();
     /// 远动 MMS Write 落地（供自动对点引擎下行验证）
     void mmsWriteReceived(const QString &ref, const QVariant &value);

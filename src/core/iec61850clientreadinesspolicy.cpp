@@ -61,8 +61,9 @@ bool Iec61850ClientReadinessPolicy::isRoleReady(
 {
     if (!isConfiguredRole(role, config))
         return false;
+    // 就绪只要求 Client 已连接；RptEna 仅作会话展示信息，不再作为转发的准入条件。
     for (const Iec61850ClientReceiverSession &session : sessions) {
-        if (!session.connected || !session.reportEnabled || session.iedName != iedName)
+        if (!session.connected || session.iedName != iedName)
             continue;
         if (roleForRemoteIp(session.remoteIp, config) == role)
             return true;
@@ -75,8 +76,9 @@ bool Iec61850ClientReadinessPolicy::isForwardingReady(
     const Iec61850ClientReadinessConfig &config)
 {
     Q_UNUSED(config);
+    // 任一已连接的 association 即视为可转发；不再要求 RptEna。
     for (const Iec61850ClientReceiverSession &session : sessions) {
-        if (session.connected && session.reportEnabled && session.iedName == iedName)
+        if (session.connected && session.iedName == iedName)
             return true;
     }
     return false;
@@ -89,5 +91,5 @@ QString Iec61850ClientReadinessPolicy::readinessError(
     Q_UNUSED(iedName);
     Q_UNUSED(sessions);
     Q_UNUSED(config);
-    return QStringLiteral("指定 IED 尚无已连接且启用 RptEna 的 Client");
+    return QStringLiteral("指定 IED 尚无已连接的 Client");
 }

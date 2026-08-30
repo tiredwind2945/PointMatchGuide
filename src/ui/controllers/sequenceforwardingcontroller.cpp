@@ -446,12 +446,12 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
                 ? SequenceForwardingPolicy::manualYxValue(value, yxValue)
                 : SequenceForwardingPolicy::manualYcValue(value, ycValue);
         }
-        // 单点转发除设置值合法外，至少还要有一个已连接且 RptEna 已启用的
-        // Client；这样不会创建一个必然无人接收的任务。
+        // 单点转发除设置值合法外，至少还要有一个已连接的 Client；
+        // 这样保证有一个能接收报告的接收方。
         forwardAction->setEnabled(!running && linkReady && manualValueValid);
         if (!linkReady) {
             forwardAction->setToolTip(
-                QStringLiteral("请先启动 IEC 61850 服务，并确保至少一个 Client 已连接且启用 RptEna"));
+                QStringLiteral("请先启动 IEC 61850 服务，并确保至少一个 Client 已连接"));
         } else if (!manualValueValid) {
             forwardAction->setToolTip(pointType == PointType::YX
                 ? QStringLiteral("请先在“设置值”列选择分或合")
