@@ -49,6 +49,8 @@ private:
     void refilterTable(QTableWidget *table);
     void showTaskContextMenu(QTableWidget *table, int pointType, const QPoint &position);
     void setAllExecutableSelected(QTableWidget *table, bool selected);
+    /// 将手动输入的批量值应用到当前勾选且可执行的行。
+    void applyManualValueToChecked(int pointType);
     /// 运行快照创建后冻结两张任务表，避免运行中修改选择或合成子信号。
     void setTaskTableInteractionLocked(QTableWidget *table, bool locked);
     QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage,
@@ -72,6 +74,8 @@ private:
                          SequenceForwardingFinishReason reason);
     void setStatusText(int pointType, const QString &text);
     void setTaskStatistics(int pointType, int total, int executable, int unmapped);
+    /// 更新本轮已完成的成功/失败统计，不把未执行点计入失败。
+    void setRunStatistics(int pointType, int succeeded, int failed);
 
     Ui::MainWindow *ui = nullptr;
     SequenceForwardingEngine *m_engine = nullptr;
@@ -80,6 +84,9 @@ private:
     int m_activePointType = PointType::Unknown;
     bool m_persistenceFailed = false;
     QHash<QTableWidget *, QHash<int, QString>> m_columnFilters;
+    /// 两个 Tab 独立记录本轮已落地的逐点结果，供失败筛选和统计展示。
+    QHash<int, int> m_runSucceededCounts;
+    QHash<int, int> m_runFailedCounts;
     /// 未开始运行时的手动设置值；以稳定的 RCD 主键保存，页面重载不丢失。
     QHash<int, QVariant> m_manualValues;
     int m_manualValuesProjectId = 0;

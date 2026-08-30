@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1334</width>
+    <width>1457</width>
     <height>768</height>
    </rect>
   </property>
@@ -5016,6 +5016,63 @@
                   </widget>
                  </item>
                  <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yx_succeeded">
+                   <property name="text">
+                    <string>成功：0</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yx_failed">
+                   <property name="text">
+                    <string>失败：0</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="chk_sequence_forwarding_yx_failures_only">
+                   <property name="toolTip">
+                    <string>仅显示本轮已执行失败的点；运行期间不可切换，避免隐藏当前执行点。</string>
+                   </property>
+                   <property name="text">
+                    <string>仅看失败</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="horizontalSpacer_4">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeType">
+                    <enum>QSizePolicy::Minimum</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>24</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QComboBox" name="cmb_sequence_forwarding_yx_bulk_value">
+                   <property name="toolTip">
+                    <string>将选定的分或合状态批量应用到当前勾选的可执行点。</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_yx_apply_bulk_value">
+                   <property name="toolTip">
+                    <string>覆盖当前勾选点的逐点设置值。</string>
+                   </property>
+                   <property name="text">
+                    <string>应用到勾选点</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
                   <spacer name="horizontalSpacer_32">
                    <property name="orientation">
                     <enum>Qt::Horizontal</enum>
@@ -5174,6 +5231,66 @@
                   <widget class="QLabel" name="lbl_sequence_forwarding_yc_unmapped">
                    <property name="text">
                     <string>未映射：0</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yc_succeeded">
+                   <property name="text">
+                    <string>成功：0</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_yc_failed">
+                   <property name="text">
+                    <string>失败：0</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QCheckBox" name="chk_sequence_forwarding_yc_failures_only">
+                   <property name="toolTip">
+                    <string>仅显示本轮已执行失败的点；运行期间不可切换，避免隐藏当前执行点。</string>
+                   </property>
+                   <property name="text">
+                    <string>仅看失败</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="horizontalSpacer_39">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeType">
+                    <enum>QSizePolicy::Minimum</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>24</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QLineEdit" name="le_sequence_forwarding_yc_bulk_value">
+                   <property name="toolTip">
+                    <string>将输入的数值批量应用到当前勾选的可执行点。</string>
+                   </property>
+                   <property name="placeholderText">
+                    <string>批量设置值</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_yc_apply_bulk_value">
+                   <property name="toolTip">
+                    <string>覆盖当前勾选点的逐点设置值。</string>
+                   </property>
+                   <property name="text">
+                    <string>应用到勾选点</string>
                    </property>
                   </widget>
                  </item>
@@ -5945,9 +6062,9 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="rdogroup_61850"/>
-  <buttongroup name="rdogroup_104"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="rdogroup_61850"/>
   <buttongroup name="bgrp_simu104_control"/>
+  <buttongroup name="rdogroup_104"/>
  </buttongroups>
 </ui>

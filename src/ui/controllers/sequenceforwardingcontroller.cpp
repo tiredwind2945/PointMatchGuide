@@ -12,6 +12,7 @@
 #include <QAbstractItemView>
 #include <algorithm>
 #include <QCheckBox>
+#include <QColor>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDoubleSpinBox>
@@ -28,7 +29,9 @@
 #include <QMessageBox>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPalette>
 #include <QRadioButton>
+#include <QStyle>
 #include <QTimer>
 
 #include <qmath.h>
@@ -41,28 +44,80 @@ constexpr int kColumnSelect = 0;
 // 主站点表信息列：只从主站 Excel 点表取点号/点名作参考展示，不参与执行判定。
 constexpr int kColumnMasterPointNo = 1;
 constexpr int kColumnMasterName = 2;
-constexpr int kColumnOrder = 3;
-constexpr int kColumnPointNo = 4;
-constexpr int kColumnName = 5;
-constexpr int kColumnConfiguredValue = 6;
-constexpr int kColumnRcdReference = 7;
-constexpr int kColumnChildSignal = 8;
-constexpr int kColumnScdReference = 9;
-constexpr int kColumnIedName = 10;
-constexpr int kColumnMappingStatus = 11;
-constexpr int kColumnExecutionStatus = 12;
-constexpr int kColumnSentValue = 13;
-constexpr int kColumnReason = 14;
-constexpr int kColumnFinishedAt = 15;
+constexpr int kColumnPointNo = 3;
+constexpr int kColumnName = 4;
+constexpr int kColumnConfiguredValue = 5;
+constexpr int kColumnRcdReference = 6;
+constexpr int kColumnChildSignal = 7;
+constexpr int kColumnScdReference = 8;
+constexpr int kColumnIedName = 9;
+constexpr int kColumnMappingStatus = 10;
+constexpr int kColumnExecutionStatus = 11;
+constexpr int kColumnSentValue = 12;
+constexpr int kColumnReason = 13;
+constexpr int kColumnFinishedAt = 14;
 constexpr int kRoleExecutable = Qt::UserRole + 1;
+constexpr int kRoleRcdPointId = Qt::UserRole + 2;
 constexpr const char *kPropertyMergedChildSelectable = "sequenceMergedChildSelectable";
 constexpr const char *kPropertyTaskInteractionLocked = "sequenceTaskInteractionLocked";
 constexpr int kFullAutoResizeRowLimit = 500;
+
+enum class StatusTone {
+    Neutral,
+    Success,
+    Warning,
+    Error,
+    Progress
+};
 
 void setTextItem(QTableWidget *table, int row, int column, const QString &text)
 {
     auto item = std::make_unique<QTableWidgetItem>(text);
     table->setItem(row, column, item.release());
+}
+
+/// 为关键状态列提供一致的颜色和标准图标，文本仍保留以便筛选、复制和导出核对。
+void setStatusItem(QTableWidget *table, int row, int column, const QString &text,
+                   StatusTone tone, const QString &toolTip = {})
+{
+    setTextItem(table, row, column, text);
+    QTableWidgetItem *item = table->item(row, column);
+    if (!item)
+        return;
+
+    QStyle::StandardPixmap icon = QStyle::SP_FileIcon;
+    QColor color = QApplication::palette().color(QPalette::Text);
+    switch (tone) {
+    case StatusTone::Success:
+        icon = QStyle::SP_DialogApplyButton;
+        color = QColor(0, 128, 0);
+        break;
+    case StatusTone::Warning:
+        icon = QStyle::SP_MessageBoxWarning;
+        color = QColor(180, 110, 0);
+        break;
+    case StatusTone::Error:
+        icon = QStyle::SP_MessageBoxCritical;
+        color = QColor(190, 35, 35);
+        break;
+    case StatusTone::Progress:
+        icon = QStyle::SP_BrowserReload;
+        color = QColor(0, 90, 180);
+        break;
+    case StatusTone::Neutral:
+        break;
+    }
+    item->setForeground(color);
+    if (tone != StatusTone::Neutral)
+        item->setIcon(QApplication::style()->standardIcon(icon));
+    item->setToolTip(toolTip.isEmpty() ? text : toolTip);
+}
+
+/// 任务表不展示顺序列；行关联仍以 RCD 主键保存到选择项，避免依赖行号。
+int rcdPointIdForRow(const QTableWidget *table, int row)
+{
+    const QTableWidgetItem *selectItem = table ? table->item(row, kColumnSelect) : nullptr;
+    return selectItem ? selectItem->data(kRoleRcdPointId).toInt() : 0;
 }
 
 QTableWidget *tableForType(Ui::MainWindow *ui, int pointType)
@@ -159,6 +214,13 @@ void SequenceForwardingController::init()
     setupTable(ui->tbw_sequence_forwarding_yc);
     setupFilterHeader(ui->tbw_sequence_forwarding_yx);
     setupFilterHeader(ui->tbw_sequence_forwarding_yc);
+    ui->cmb_sequence_forwarding_yx_bulk_value->clear();
+    ui->cmb_sequence_forwarding_yx_bulk_value->addItem(QStringLiteral("批量设置值"));
+    ui->cmb_sequence_forwarding_yx_bulk_value->addItem(QStringLiteral("分"), false);
+    ui->cmb_sequence_forwarding_yx_bulk_value->addItem(QStringLiteral("合"), true);
+    ui->le_sequence_forwarding_yc_bulk_value->setValidator(
+        new QDoubleValidator(-1000000000.0, 1000000000.0, 3,
+                             ui->le_sequence_forwarding_yc_bulk_value));
 
     connect(ui->btn_sequence_forwarding_yx_start, &QPushButton::clicked, this,
             [this]() { startCurrentType(PointType::YX); });
@@ -185,6 +247,14 @@ void SequenceForwardingController::init()
             this, &SequenceForwardingController::updateActionButtons);
     connect(ui->tbw_sequence_forwarding_yc, &QTableWidget::itemChanged,
             this, &SequenceForwardingController::updateActionButtons);
+    connect(ui->chk_sequence_forwarding_yx_failures_only, &QCheckBox::toggled, this,
+            [this](bool) { refilterTable(ui->tbw_sequence_forwarding_yx); });
+    connect(ui->chk_sequence_forwarding_yc_failures_only, &QCheckBox::toggled, this,
+            [this](bool) { refilterTable(ui->tbw_sequence_forwarding_yc); });
+    connect(ui->btn_sequence_forwarding_yx_apply_bulk_value, &QPushButton::clicked, this,
+            [this]() { applyManualValueToChecked(PointType::YX); });
+    connect(ui->btn_sequence_forwarding_yc_apply_bulk_value, &QPushButton::clicked, this,
+            [this]() { applyManualValueToChecked(PointType::YC); });
     connect(ui->spb_sequence_forwarding_interval,
             QOverload<int>::of(&QSpinBox::valueChanged), this,
             [this](int value) {
@@ -237,10 +307,10 @@ void SequenceForwardingController::init()
                 [this](int index, int total, const SequenceForwardingItem &item) {
                     QTableWidget *table = tableForType(ui, item.pointType);
                     for (int row = 0; row < table->rowCount(); ++row) {
-                        if (table->item(row, kColumnOrder)->data(Qt::UserRole).toInt()
-                            == item.rcdPointId) {
-                            table->item(row, kColumnExecutionStatus)->setText(
-                                QStringLiteral("执行中（%1/%2）").arg(index).arg(total));
+                        if (rcdPointIdForRow(table, row) == item.rcdPointId) {
+                            setStatusItem(table, row, kColumnExecutionStatus,
+                                          QStringLiteral("执行中（%1/%2）").arg(index).arg(total),
+                                          StatusTone::Progress);
                             table->selectRow(row);
                             table->scrollToItem(table->item(row, kColumnExecutionStatus),
                                                 QAbstractItemView::PositionAtCenter);
@@ -339,6 +409,10 @@ void SequenceForwardingController::reset()
     ui->tbw_sequence_forwarding_yc->setRowCount(0);
     setTaskStatistics(PointType::YX, 0, 0, 0);
     setTaskStatistics(PointType::YC, 0, 0, 0);
+    setRunStatistics(PointType::YX, 0, 0);
+    setRunStatistics(PointType::YC, 0, 0);
+    ui->chk_sequence_forwarding_yx_failures_only->setChecked(false);
+    ui->chk_sequence_forwarding_yc_failures_only->setChecked(false);
     m_activeRunId = 0;
     m_activeProjectId = 0;
     m_activePointType = PointType::Unknown;
@@ -352,10 +426,10 @@ void SequenceForwardingController::reset()
 
 void SequenceForwardingController::setupTable(QTableWidget *table)
 {
-    table->setColumnCount(16);
+    table->setColumnCount(15);
     table->setHorizontalHeaderLabels({
         QStringLiteral("选择"), QStringLiteral("主站点号"), QStringLiteral("主站点名"),
-        QStringLiteral("顺序"), QStringLiteral("RCD点号"), QStringLiteral("RCD点名"),
+        QStringLiteral("RCD点号"), QStringLiteral("RCD点名"),
         QStringLiteral("设置值"), QStringLiteral("RCD Reference"),
         QStringLiteral("子信号"), QStringLiteral("61850 Reference"),
         QStringLiteral("IED"), QStringLiteral("映射状态"),
@@ -403,11 +477,18 @@ void SequenceForwardingController::refilterTable(QTableWidget *table)
         return;
 
     const auto filters = m_columnFilters.value(table);
+    const bool failuresOnly = table == ui->tbw_sequence_forwarding_yx
+        ? ui->chk_sequence_forwarding_yx_failures_only->isChecked()
+        : ui->chk_sequence_forwarding_yc_failures_only->isChecked();
     for (int row = 0; row < table->rowCount(); ++row) {
         bool visible = true;
         for (auto it = filters.cbegin(); visible && it != filters.cend(); ++it) {
             const QTableWidgetItem *item = table->item(row, it.key());
             visible = item && item->text().contains(it.value(), Qt::CaseInsensitive);
+        }
+        if (visible && failuresOnly) {
+            const QTableWidgetItem *status = table->item(row, kColumnExecutionStatus);
+            visible = status && status->text() == QStringLiteral("失败");
         }
         table->setRowHidden(row, !visible);
     }
@@ -477,6 +558,92 @@ void SequenceForwardingController::setAllExecutableSelected(QTableWidget *table,
     updateActionButtons();
 }
 
+void SequenceForwardingController::applyManualValueToChecked(int pointType)
+{
+    if (!isManualTransferMode(pointType) || (m_engine && m_engine->isRunning()))
+        return;
+
+    QTableWidget *table = tableForType(ui, pointType);
+    QVariant value;
+    QString valueName;
+    if (pointType == PointType::YX) {
+        value = ui->cmb_sequence_forwarding_yx_bulk_value->currentData();
+        valueName = ui->cmb_sequence_forwarding_yx_bulk_value->currentText();
+    } else {
+        const QString text = ui->le_sequence_forwarding_yc_bulk_value->text().trimmed();
+        bool ok = false;
+        const double number = text.toDouble(&ok);
+        if (ok && !qIsNaN(number) && !qIsInf(number))
+            value = number;
+        valueName = text;
+    }
+
+    bool yxValue = false;
+    double ycValue = 0.0;
+    const bool valueValid = pointType == PointType::YX
+        ? SequenceForwardingPolicy::manualYxValue(value, yxValue)
+        : SequenceForwardingPolicy::manualYcValue(value, ycValue);
+    if (!valueValid) {
+        QMessageBox::information(QApplication::activeWindow(), QStringLiteral("批量设置值"),
+                                 pointType == PointType::YX
+                                     ? QStringLiteral("请选择“分”或“合”。")
+                                     : QStringLiteral("请输入有效的遥测数值。"));
+        return;
+    }
+
+    int affectedCount = 0;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
+        if (selectItem && selectItem->data(kRoleExecutable).toBool()
+            && selectItem->checkState() == Qt::Checked) {
+            ++affectedCount;
+        }
+    }
+    if (affectedCount == 0) {
+        QMessageBox::information(QApplication::activeWindow(), QStringLiteral("批量设置值"),
+                                 QStringLiteral("没有已勾选的可执行点。"));
+        return;
+    }
+
+    const auto answer = QMessageBox::question(
+        QApplication::activeWindow(), QStringLiteral("确认批量设置"),
+        QStringLiteral("将“%1”应用到 %2 个已勾选的可执行点？\n已有逐点设置值将被覆盖。")
+            .arg(valueName).arg(affectedCount));
+    if (answer != QMessageBox::Yes)
+        return;
+
+    for (int row = 0; row < table->rowCount(); ++row) {
+        QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
+        if (!selectItem || !selectItem->data(kRoleExecutable).toBool()
+            || selectItem->checkState() != Qt::Checked) {
+            continue;
+        }
+        const int rcdPointId = rcdPointIdForRow(table, row);
+        if (rcdPointId <= 0)
+            continue;
+        m_manualValues.insert(rcdPointId, value);
+        if (pointType == PointType::YX) {
+            auto *editor = qobject_cast<QComboBox *>(
+                table->cellWidget(row, kColumnConfiguredValue));
+            if (editor) {
+                const QSignalBlocker blocker(editor);
+                editor->setCurrentIndex(yxValue ? 2 : 1);
+            }
+        } else {
+            auto *editor = qobject_cast<QLineEdit *>(
+                table->cellWidget(row, kColumnConfiguredValue));
+            if (editor) {
+                const QSignalBlocker blocker(editor);
+                editor->setText(SequenceForwardingPolicy::formatYcValue(ycValue));
+            }
+        }
+        if (QTableWidgetItem *display = table->item(row, kColumnConfiguredValue))
+            display->setText(pointType == PointType::YX ? valueName
+                                                         : SequenceForwardingPolicy::formatYcValue(ycValue));
+    }
+    updateActionButtons();
+}
+
 void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *table, bool locked)
 {
     if (!table)
@@ -525,14 +692,20 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     QHash<int, bool> previousSelection;
     if (!firstLoad) {
         for (int row = 0; row < table->rowCount(); ++row) {
-            const auto *order = table->item(row, kColumnOrder);
             const auto *selection = table->item(row, kColumnSelect);
-            if (order && selection && order->data(Qt::UserRole).toInt() > 0)
-                previousSelection.insert(order->data(Qt::UserRole).toInt(),
+            const int rcdPointId = rcdPointIdForRow(table, row);
+            if (selection && rcdPointId > 0)
+                previousSelection.insert(rcdPointId,
                                          selection->checkState() == Qt::Checked);
         }
     }
     const bool updatesEnabled = table->updatesEnabled();
+    QCheckBox *failuresOnly = pointType == PointType::YX
+        ? ui->chk_sequence_forwarding_yx_failures_only
+        : ui->chk_sequence_forwarding_yc_failures_only;
+    const QSignalBlocker failuresOnlyBlocker(failuresOnly);
+    failuresOnly->setChecked(false);
+    setRunStatistics(pointType, 0, 0);
     table->setUpdatesEnabled(false);
     table->blockSignals(true);
     table->setRowCount(0);
@@ -621,6 +794,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             rcd.id, executable, previousSelection, firstLoad) ? Qt::Checked : Qt::Unchecked);
         // 执行状态会在运行后改写；可执行资格单独保存，保证完成后可再次发起新一轮任务。
         selectItem->setData(kRoleExecutable, executable);
+        selectItem->setData(kRoleRcdPointId, spec.rcdPointId);
         table->setItem(row, kColumnSelect, selectItem.release());
         // 主站点表信息只作参考展示，与顺序转发执行逻辑无关；实际执行以 RCD 为准。
         setTextItem(table, row, kColumnMasterPointNo,
@@ -628,8 +802,6 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
                               : QStringLiteral("—"));
         setTextItem(table, row, kColumnMasterName,
                     hasMaster ? master.name : QStringLiteral("—"));
-        setTextItem(table, row, kColumnOrder,
-                    hasRcd ? QString::number(rcd.orderIndex) : QStringLiteral("—"));
         setTextItem(table, row, kColumnPointNo,
                     hasRcd ? QString::number(rcd.pointNo) : QStringLiteral("—"));
         setTextItem(table, row, kColumnName,
@@ -684,28 +856,34 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         // 显示映射目标 IED，方便操作人员确认逐点转发的目标设备。
         setTextItem(table, row, kColumnIedName,
                     hasRcd ? mapping.iedName : QStringLiteral("—"));
+        QString mappingStatus;
+        StatusTone mappingTone = StatusTone::Neutral;
         if (hasRcd) {
-            setTextItem(table, row, kColumnMappingStatus,
-                        mappingsByRcdPointId.value(rcd.id).size() > 1
-                            ? QStringLiteral("映射冲突")
-                        : mergedChildInUse && mapping.scdPointId > 0
-                            ? QStringLiteral("合成信号→子信号")
-                        : mergedChildInUse
-                            ? QStringLiteral("子信号未匹配 SCD")
-                        : mapping.id > 0 && mapping.scdPointId > 0
-                            ? QStringLiteral("RCD→SCD 已关联")
-                            : QStringLiteral("未建立映射"));
+            mappingStatus = mappingsByRcdPointId.value(rcd.id).size() > 1
+                ? QStringLiteral("映射冲突")
+                : mergedChildInUse && mapping.scdPointId > 0
+                    ? QStringLiteral("合成信号→子信号")
+                : mergedChildInUse
+                    ? QStringLiteral("子信号未匹配 SCD")
+                : mapping.id > 0 && mapping.scdPointId > 0
+                    ? QStringLiteral("RCD→SCD 已关联")
+                    : QStringLiteral("未建立映射");
+            mappingTone = mappingStatus == QStringLiteral("RCD→SCD 已关联")
+                ? StatusTone::Success
+                : mappingStatus == QStringLiteral("合成信号→子信号")
+                    ? StatusTone::Warning : StatusTone::Error;
         } else {
-            setTextItem(table, row, kColumnMappingStatus, QStringLiteral("—"));
+            mappingStatus = QStringLiteral("—");
         }
-        setTextItem(table, row, kColumnExecutionStatus, executionState);
+        setStatusItem(table, row, kColumnMappingStatus, mappingStatus, mappingTone);
+        setStatusItem(table, row, kColumnExecutionStatus, executionState,
+                      executable ? StatusTone::Success : StatusTone::Error,
+                      executable ? QStringLiteral("已满足转发前置条件") : code);
         setTextItem(table, row, kColumnSentValue, {});
         setTextItem(table, row, kColumnReason, code);
         setTextItem(table, row, kColumnFinishedAt, {});
 
-        // Engine 按此稳定 ID 创建快照，不依赖 UI 中的行号或当前显示排序。
-        // 无对应 RCD 的行 UserRole 为 0，不会进入快照。
-        table->item(row, kColumnOrder)->setData(Qt::UserRole, spec.rcdPointId);
+        // Engine 按选择项内的稳定 RCD 主键创建快照，不依赖当前行号或显示排序。
         table->item(row, kColumnScdReference)->setData(Qt::UserRole,
                                                        hasRcd ? mapping.id : 0);
     }
@@ -716,7 +894,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     if (table->rowCount() <= kFullAutoResizeRowLimit) {
         resizeTableColumnsToContents(table);
     } else {
-        const QVector<int> widths{50, 90, 160, 64, 75, 150, 95, 220, 180,
+        const QVector<int> widths{50, 90, 160, 75, 150, 95, 220, 180,
                                   250, 120, 140, 120, 100, 180, 150};
         for (int column = 0; column < widths.size(); ++column)
             table->setColumnWidth(column, widths.at(column));
@@ -744,11 +922,13 @@ void SequenceForwardingController::applyTransferMode(int pointType)
     const bool running = m_engine && m_engine->isRunning();
     QTableWidget *table = tableForType(ui, pointType);
     table->setColumnHidden(kColumnConfiguredValue, !manual);
-    // 自动规则完全由 RCD 顺序生成，界面无需额外展示该内部执行依据。
-    // 保留列及其稳定 RCD 主键，避免隐藏列破坏刷新、筛选和运行快照。
-    table->setColumnHidden(kColumnOrder, !manual);
 
     if (pointType == PointType::YX) {
+        for (QWidget *widget : {static_cast<QWidget *>(ui->cmb_sequence_forwarding_yx_bulk_value),
+                                static_cast<QWidget *>(ui->btn_sequence_forwarding_yx_apply_bulk_value)}) {
+            widget->setVisible(manual);
+            widget->setEnabled(manual && !running);
+        }
         for (QWidget *widget : {static_cast<QWidget *>(ui->lbl_sequence_forwarding_interval),
                                 static_cast<QWidget *>(ui->spb_sequence_forwarding_interval),
                                 static_cast<QWidget *>(ui->lbl_sequence_forwarding_retry),
@@ -760,6 +940,11 @@ void SequenceForwardingController::applyTransferMode(int pointType)
         ui->btn_sequence_forwarding_yx_start->setText(
             manual ? QStringLiteral("按设置值转发") : QStringLiteral("开始自动转发"));
     } else {
+        for (QWidget *widget : {static_cast<QWidget *>(ui->le_sequence_forwarding_yc_bulk_value),
+                                static_cast<QWidget *>(ui->btn_sequence_forwarding_yc_apply_bulk_value)}) {
+            widget->setVisible(manual);
+            widget->setEnabled(manual && !running);
+        }
         for (QWidget *widget : {static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_interval),
                                 static_cast<QWidget *>(ui->spb_sequence_forwarding_yc_interval),
                                 static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_retry),
@@ -785,10 +970,7 @@ void SequenceForwardingController::captureManualValues(QTableWidget *table, int 
     if (!table)
         return;
     for (int row = 0; row < table->rowCount(); ++row) {
-        QTableWidgetItem *orderItem = table->item(row, kColumnOrder);
-        if (!orderItem)
-            continue;
-        const int rcdPointId = orderItem->data(Qt::UserRole).toInt();
+        const int rcdPointId = rcdPointIdForRow(table, row);
         if (rcdPointId <= 0)
             continue;
         const QVariant value = manualValueForRow(table, row, pointType);
@@ -939,10 +1121,9 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
     QTableWidget *table = tableForType(ui, pointType);
     for (int row = 0; row < table->rowCount(); ++row) {
         const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
-        const QTableWidgetItem *orderItem = table->item(row, kColumnOrder);
-        if (!selectItem || !orderItem)
+        if (!selectItem)
             continue;
-        const int rcdPointId = orderItem->data(Qt::UserRole).toInt();
+        const int rcdPointId = rcdPointIdForRow(table, row);
         const bool selected = onlyRcdPointId > 0
             ? rcdPointId == onlyRcdPointId
             : selectItem->checkState() == Qt::Checked;
@@ -1023,10 +1204,9 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
     if (!table || row < 0 || row >= table->rowCount())
         return;
     const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
-    const QTableWidgetItem *orderItem = table->item(row, kColumnOrder);
-    if (!selectItem || !orderItem || !selectItem->data(kRoleExecutable).toBool())
+    if (!selectItem || !selectItem->data(kRoleExecutable).toBool())
         return;
-    startType(pointType, orderItem->data(Qt::UserRole).toInt());
+    startType(pointType, rcdPointIdForRow(table, row));
 }
 
 void SequenceForwardingController::startType(int pointType, int onlyRcdPointId)
@@ -1083,6 +1263,7 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId)
     m_activeProjectId = DBManager::instance().currentProjectId();
     m_activePointType = pointType;
     m_persistenceFailed = false;
+    setRunStatistics(pointType, 0, 0);
     if (!m_engine->start(snapshot, config)) {
         DBManager::instance().finishSequenceForwardingRun(
             m_activeRunId, QStringLiteral("START_FAILED"), 0, 0, 0);
@@ -1138,6 +1319,10 @@ void SequenceForwardingController::updateActionButtons()
                                  ui->rdo_sequence_forwarding_yc_automatic}) {
         button->setEnabled(!running);
     }
+    for (QCheckBox *filter : {ui->chk_sequence_forwarding_yx_failures_only,
+                              ui->chk_sequence_forwarding_yc_failures_only}) {
+        filter->setEnabled(!running);
+    }
     applyTransferMode(PointType::YX);
     applyTransferMode(PointType::YC);
     setTaskTableInteractionLocked(ui->tbw_sequence_forwarding_yx, running);
@@ -1148,17 +1333,24 @@ void SequenceForwardingController::updateRowState(const SequenceForwardingResult
 {
     QTableWidget *table = tableForType(ui, result.item.pointType);
     for (int row = 0; row < table->rowCount(); ++row) {
-        if (table->item(row, kColumnOrder)->data(Qt::UserRole).toInt()
-            != result.item.rcdPointId) {
+        if (rcdPointIdForRow(table, row) != result.item.rcdPointId) {
             continue;
         }
-        table->item(row, kColumnExecutionStatus)->setText(
-            result.status == QLatin1String("COMPLETED")
-                ? QStringLiteral("已完成") : QStringLiteral("失败"));
+        const bool succeeded = result.status == QLatin1String("COMPLETED");
+        setStatusItem(table, row, kColumnExecutionStatus,
+                      succeeded ? QStringLiteral("已完成") : QStringLiteral("失败"),
+                      succeeded ? StatusTone::Success : StatusTone::Error,
+                      result.reason);
         table->item(row, kColumnSentValue)->setText(result.sentValue);
         table->item(row, kColumnReason)->setText(result.reason);
         table->item(row, kColumnFinishedAt)->setText(
             result.finishedAt.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss")));
+        if (succeeded)
+            ++m_runSucceededCounts[result.item.pointType];
+        else
+            ++m_runFailedCounts[result.item.pointType];
+        setRunStatistics(result.item.pointType, m_runSucceededCounts.value(result.item.pointType),
+                         m_runFailedCounts.value(result.item.pointType));
         break;
     }
 }
@@ -1220,6 +1412,7 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
         m_activeRunId, state, completed, succeeded, failed);
     if (!finished)
         setStatusText(m_activePointType, QStringLiteral("转发结束，但运行摘要保存失败。"));
+    setRunStatistics(m_activePointType, succeeded, failed);
     m_activeRunId = 0;
     m_activeProjectId = 0;
     m_activePointType = PointType::Unknown;
@@ -1254,4 +1447,21 @@ void SequenceForwardingController::setTaskStatistics(int pointType, int total, i
         QStringLiteral("可执行：%1").arg(executable));
     ui->lbl_sequence_forwarding_yc_unmapped->setText(
         QStringLiteral("未映射：%1").arg(unmapped));
+}
+
+void SequenceForwardingController::setRunStatistics(int pointType, int succeeded, int failed)
+{
+    m_runSucceededCounts.insert(pointType, succeeded);
+    m_runFailedCounts.insert(pointType, failed);
+    if (pointType == PointType::YX) {
+        ui->lbl_sequence_forwarding_yx_succeeded->setText(
+            QStringLiteral("成功：%1").arg(succeeded));
+        ui->lbl_sequence_forwarding_yx_failed->setText(
+            QStringLiteral("失败：%1").arg(failed));
+        return;
+    }
+    ui->lbl_sequence_forwarding_yc_succeeded->setText(
+        QStringLiteral("成功：%1").arg(succeeded));
+    ui->lbl_sequence_forwarding_yc_failed->setText(
+        QStringLiteral("失败：%1").arg(failed));
 }
