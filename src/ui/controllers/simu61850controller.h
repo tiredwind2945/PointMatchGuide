@@ -147,6 +147,8 @@ signals:
     void clientCountChanged(int count);
     /// Association 连接状态或 Client 身份配置改变时通知业务引擎重查链路。
     void reportReadinessChanged();
+    /// 会话内 RptEna/RCB 状态汇总刷新完成；仅供界面更新接收方会话信息。
+    void clientSessionStateChanged();
     /// 远动 MMS Write 落地（供自动对点引擎下行验证）
     void mmsWriteReceived(const QString &ref, const QVariant &value);
 
@@ -192,7 +194,7 @@ private:
     void updateIedTreeStatus();
     /// 刷新逐 association 的连接、RCB、RptEna 与报告提交状态。
     void updateClientSessionTable();
-    /// 高频 Report 只批量刷新会话表，避免每帧重建 QTableWidget 卡住 UI。
+    /// 高频 Report/RCB 状态变化只批量刷新会话表，避免每帧重建 QTableWidget 卡住 UI。
     void scheduleClientSessionTableRefresh();
     QVector<Iec61850ClientReceiverSession> clientReceiverSessions() const;
     /// 是否有 Report/GOOSE 接收方：服务运行且（有客户端连接或 GOOSE 发布中）
@@ -260,6 +262,8 @@ private:
     QMap<quint64, QSet<QString>> m_clientReportControls;
     QMap<quint64, quint64> m_clientSubmittedReportCounts;
     QMap<quint64, QDateTime> m_clientLastReportTimes;
+    int m_pendingReportControlEnabledCount = 0;
+    int m_pendingReportControlDisabledCount = 0;
     Iec61850ClientReadinessConfig m_clientReadinessConfig;
     /// 活跃总召期间不把大量原始报告帧逐条投递到主线程报文列表。
     QSet<QString> m_activeGiReports;

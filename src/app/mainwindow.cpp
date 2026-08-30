@@ -414,6 +414,11 @@ void MainWindow::initChannelConfigPage()
                      : QStringLiteral("等待 Client 连接"));
         update61850ClientReceiverStatus();
     });
+    connect(m_simu61850Ctrl.get(), &Simu61850Controller::clientSessionStateChanged,
+            this, [this]() {
+        // RptEna 状态不改变转发准入，只刷新接收方会话显示。
+        update61850ClientReceiverStatus();
+    });
     connect(ui->btn_61850_save_client_receivers, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
             QMessageBox::warning(this, "报告接收方配置", "请先打开工程！");

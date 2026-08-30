@@ -265,6 +265,18 @@ void Simu61850Controller::init()
     connect(m_clientSessionRefreshTimer, &QTimer::timeout, this, [this]() {
         updateClientSessionTable();
         updateStatsBar();
+        if (m_pendingReportControlEnabledCount == 0
+            && m_pendingReportControlDisabledCount == 0) {
+            return;
+        }
+
+        // Client 建连会连续上报许多 RCB 状态，逐条写 QListWidget 并滚动会阻塞 UI。
+        appendEvent(QStringLiteral("RptEna 状态已更新：启用 %1 条，关闭 %2 条")
+                        .arg(m_pendingReportControlEnabledCount)
+                        .arg(m_pendingReportControlDisabledCount));
+        m_pendingReportControlEnabledCount = 0;
+        m_pendingReportControlDisabledCount = 0;
+        emit clientSessionStateChanged();
     });
 
     // 模拟值编辑统一走双击/右键对话框：禁用 view 行内编辑（NoEditTriggers），
@@ -597,6 +609,8 @@ void Simu61850Controller::shutdown()
     m_clientReportControls.clear();
     m_clientSubmittedReportCounts.clear();
     m_clientLastReportTimes.clear();
+    m_pendingReportControlEnabledCount = 0;
+    m_pendingReportControlDisabledCount = 0;
     emit clientCountChanged(0);
     emit reportReadinessChanged();
     updateClientSessionTable();
@@ -929,8 +943,11 @@ void Simu61850Controller::updateIedTreeStatus()
     QMap<QString, int> iedClientCount;
     QMap<QString, int> iedAClientCount;
     QMap<QString, int> iedBClientCount;
+    QSet<QString> connectedIeds;
     for (const auto &association : m_clientAssociations) {
         ++iedClientCount[association.iedName];
+        if (!association.iedName.isEmpty())
+            connectedIeds.insert(association.iedName);
         if (association.networkLeg == QStringLiteral("A"))
             ++iedAClientCount[association.iedName];
         else if (association.networkLeg == QStringLiteral("B"))
@@ -963,11 +980,11 @@ void Simu61850Controller::updateIedTreeStatus()
             statusItem->setText("未连接");
             statusItem->setForeground(QBrush(QColor(200, 110, 0)));
         }
-
-        // 点表行灰显联动：未连接 IED 的点行置灰（Simu61850Model::running）
-        if (m_model)
-            m_model->setIedRunning(ied, srvRunning && clients > 0);
     }
+
+    // 点表行灰显联动：批量更新避免每个 IED 都重复扫描完整点表。
+    if (m_model)
+        m_model->setIedRunningStates(srvRunning, connectedIeds);
 }
 
 void Simu61850Controller::updateClientSessionTable()
@@ -1013,7 +1030,6 @@ void Simu61850Controller::updateClientSessionTable()
             m_view.clientSessions->setItem(row, column, item);
         }
     }
-    m_view.clientSessions->resizeColumnsToContents();
 }
 
 void Simu61850Controller::scheduleClientSessionTableRefresh()
@@ -1783,6 +1799,8 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_clientReportControls.clear();
         m_clientSubmittedReportCounts.clear();
         m_clientLastReportTimes.clear();
+        m_pendingReportControlEnabledCount = 0;
+        m_pendingReportControlDisabledCount = 0;
         m_activeGiReports.clear();
         emit clientCountChanged(0);
         emit reportReadinessChanged();
@@ -1846,16 +1864,13 @@ void Simu61850Controller::onReportControlStateChanged(
         reportControls.remove(state.reportReference);
     if (reportControls.isEmpty())
         m_clientReportControls.remove(associationId);
-    const QString action = state.reportEnabled ? QStringLiteral("启用") : QStringLiteral("关闭");
-    const Iec61850ClientRole role = Iec61850ClientReadinessPolicy::roleForRemoteIp(
-        state.association.remoteIp, m_clientReadinessConfig);
-    appendEvent(QStringLiteral("%1 RptEna：%2（Association %3，%4）")
-                    .arg(action, state.reportReference).arg(associationId)
-                    .arg(Iec61850ClientReadinessPolicy::roleName(role)));
-    updateClientSessionTable();
-    updateStatsBar();
-    updateIedTreeStatus();
-    emit reportReadinessChanged();
+    if (state.reportEnabled)
+        ++m_pendingReportControlEnabledCount;
+    else
+        ++m_pendingReportControlDisabledCount;
+    // Client 建连时可能连续启用大量 RCB。RCB 状态不影响 IED 连通性，
+    // 因此仅合并刷新会话表、统计和一条摘要日志，避免逐条重绘/滚动 UI。
+    scheduleClientSessionTableRefresh();
 }
 
 void Simu61850Controller::onReportSubmitted(

@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QMap>
 #include <QHash>
+#include <QSet>
 #include "include/dataparsers.h"
 
 /// 61850 模拟点表行数据
@@ -94,8 +95,10 @@ public:
     /// 设置品质（bad=true 置 IV 无效位并触发 Report）
     void setPointQuality(int row, bool bad);
 
-    /// 按 IED 设置运行状态（未连接 IED 的点行置灰显示）
-    void setIedRunning(const QString &ied, bool running);
+    /// 依服务与 Client Association 状态批量设置 IED 运行态。
+    /// 一次遍历全点表，并将连续变更行合并为 dataChanged 通知，避免在多 IED
+    /// 工程中按 IED 重复扫描点表、逐行刷新导致界面卡顿。
+    void setIedRunningStates(bool serverRunning, const QSet<QString> &connectedIeds);
 
     /// 用 P6 模型的 DO 描述覆盖点表描述（与客户端显示一致，引用经匹配）
     void applyP6Descs(const QMap<QString, QString> &p6Descs);

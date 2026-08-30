@@ -545,14 +545,38 @@ QStringList Simu61850Model::uniqueFCs() const
     return list;
 }
 
-void Simu61850Model::setIedRunning(const QString &ied, bool running)
+void Simu61850Model::setIedRunningStates(bool serverRunning,
+                                         const QSet<QString> &connectedIeds)
 {
+    int changedRangeStart = -1;
+    int changedRangeEnd = -1;
+    const auto notifyChangedRange = [this, &changedRangeStart, &changedRangeEnd]() {
+        if (changedRangeStart < 0)
+            return;
+        emit dataChanged(index(changedRangeStart, 0), index(changedRangeEnd, ColCount - 1));
+        changedRangeStart = -1;
+        changedRangeEnd = -1;
+    };
+
     for (int i = 0; i < m_points.size(); ++i) {
         Simu61850Point &pt = m_points[i];
-        if (pt.iedName != ied || pt.running == running) continue;
+        const bool running = serverRunning && connectedIeds.contains(pt.iedName);
+        if (pt.running == running)
+            continue;
+
         pt.running = running;
-        emit dataChanged(index(i, 0), index(i, ColCount - 1));
+        if (changedRangeStart < 0) {
+            changedRangeStart = i;
+            changedRangeEnd = i;
+        } else if (i == changedRangeEnd + 1) {
+            changedRangeEnd = i;
+        } else {
+            notifyChangedRange();
+            changedRangeStart = i;
+            changedRangeEnd = i;
+        }
     }
+    notifyChangedRange();
 }
 
 void Simu61850Model::resetAllYX(bool onlyRunning)
