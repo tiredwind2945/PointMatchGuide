@@ -354,8 +354,8 @@ void SequenceForwardingController::setupTable(QTableWidget *table)
 {
     table->setColumnCount(16);
     table->setHorizontalHeaderLabels({
-        QStringLiteral("选择"), QStringLiteral("主站点点号"), QStringLiteral("主站点点名"),
-        QStringLiteral("顺序"), QStringLiteral("RCD点号"), QStringLiteral("点名"),
+        QStringLiteral("选择"), QStringLiteral("主站点号"), QStringLiteral("主站点名"),
+        QStringLiteral("顺序"), QStringLiteral("RCD点号"), QStringLiteral("RCD点名"),
         QStringLiteral("设置值"), QStringLiteral("RCD Reference"),
         QStringLiteral("子信号"), QStringLiteral("61850 Reference"),
         QStringLiteral("IED"), QStringLiteral("映射状态"),
@@ -744,6 +744,9 @@ void SequenceForwardingController::applyTransferMode(int pointType)
     const bool running = m_engine && m_engine->isRunning();
     QTableWidget *table = tableForType(ui, pointType);
     table->setColumnHidden(kColumnConfiguredValue, !manual);
+    // 自动规则完全由 RCD 顺序生成，界面无需额外展示该内部执行依据。
+    // 保留列及其稳定 RCD 主键，避免隐藏列破坏刷新、筛选和运行快照。
+    table->setColumnHidden(kColumnOrder, !manual);
 
     if (pointType == PointType::YX) {
         for (QWidget *widget : {static_cast<QWidget *>(ui->lbl_sequence_forwarding_interval),
