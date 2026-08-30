@@ -1,0 +1,94 @@
+// 回归：关闭/重开工程、失败初始化和 QApplication 之前的数据库清理。
+#include "core/dbmanager.h"
+
+#include <QCoreApplication>
+#include <QFile>
+#include <QScopeGuard>
+#include <QTemporaryDir>
+#include <cstdio>
+
+namespace {
+int failures = 0;
+int connectionWarnings = 0;
+
+void check(bool ok, const char *message)
+{
+    if (!ok) {
+        std::fprintf(stderr, "FAIL: %s\n", message);
+        ++failures;
+    }
+}
+
+void messageHandler(QtMsgType, const QMessageLogContext &, const QString &message)
+{
+    // removeDatabase 在 Store 仍持有副本时会发出警告，不能只检查连接名消失。
+    if (message.contains(QStringLiteral("still in use"))
+        || message.contains(QStringLiteral("duplicate connection name")))
+        ++connectionWarnings;
+    std::fprintf(stderr, "%s\n", message.toLocal8Bit().constData());
+}
+}
+
+int main(int argc, char **argv)
+{
+    {
+        QCoreApplication app(argc, argv);
+        const auto previousHandler = qInstallMessageHandler(messageHandler);
+        const auto restoreHandler = qScopeGuard([previousHandler] {
+            qInstallMessageHandler(previousHandler);
+        });
+        QTemporaryDir directory;
+        check(directory.isValid(), "temporary directory");
+        if (!directory.isValid())
+            return 1;
+
+        auto &manager = DBManager::instance();
+        {
+            // 与 App 相同的清理顺序；作用域返回后仍有 QCoreApplication。
+            const auto cleanup = qScopeGuard([&manager] {
+                manager.closeProject();
+                manager.closeConfig();
+            });
+            manager.closeProject();
+            manager.closeConfig();
+            check(!manager.initConfig(directory.filePath("missing/config.db")),
+                  "invalid config path fails");
+            manager.closeConfig();
+            check(!QSqlDatabase::contains("config_conn"), "failed config released");
+            const QString configPath = directory.filePath("config.db");
+            check(manager.initConfig(configPath), "config opens");
+            check(manager.login("admin", "admin123"), "config Store usable");
+            manager.closeConfig();
+            manager.closeConfig();
+            check(manager.initConfig(configPath), "config reopens after repeated close");
+
+            check(!manager.openProject(directory.filePath("absent")),
+                  "missing project fails");
+            manager.closeProject();
+            {
+                QFile project(directory.filePath("project.db"));
+                check(project.open(QIODevice::WriteOnly), "create empty project");
+            }
+            for (int iteration = 0; iteration < 3; ++iteration) {
+                check(manager.openProject(directory.path()), "project reopens");
+                check(manager.ensureProject("lifecycle", "", "station_remote_check") > 0,
+                      "project Store usable after reopen");
+                manager.closeProject();
+                manager.closeProject();
+                check(!manager.isProjectOpen() && manager.currentProjectId() == 0,
+                      "closed project state reset");
+                check(!QSqlDatabase::contains("project_conn"), "project connection removed");
+            }
+            // 留下两个打开的连接，验证退出守卫释放各 Store，而不是只测试手动关闭。
+            check(manager.openProject(directory.path()), "project open at shutdown");
+        }
+        check(!QSqlDatabase::contains("config_conn")
+                  && !QSqlDatabase::contains("project_conn"), "scope cleanup removed both connections");
+        check(connectionWarnings == 0, "no live-handle or duplicate-connection warnings");
+    }
+    // 模拟 main 返回后的静态单例析构：Qt 全局设施已清理，重复 close 必须为空操作。
+    DBManager::instance().closeProject();
+    DBManager::instance().closeConfig();
+    std::printf("database lifecycle: %d failures\n", failures);
+    return failures == 0 ? 0 : 1;
+}

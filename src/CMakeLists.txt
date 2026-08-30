@@ -933,6 +933,7 @@ target_include_directories(pmg_storeintegration_test PRIVATE
 target_link_libraries(pmg_storeintegration_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_storeintegration_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME storeintegration COMMAND pmg_storeintegration_test)
+add_subdirectory(test/dbmanagerlifecycle)
 
 # Qt Widgets 主要业务测试：映射管理 Model/Proxy 与工程模式选择对话框。
 add_executable(pmg_uibusiness_test

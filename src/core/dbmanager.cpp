@@ -61,13 +61,16 @@ bool DBManager::initConfig(const QString &dbPath)
 
 void DBManager::closeConfig()
 {
-    if (m_configOpen && m_configDb.isOpen()) {
+    // removeDatabase 前释放所有共享句柄；空句柄路径不再访问 Qt 全局连接表，
+    // 使 main 已完成清理后的静态单例析构保持无操作。
+    const QString connectionName = m_configDb.connectionName();
+    m_configStore.setDatabase(QSqlDatabase());
+    if (m_configDb.isValid())
         m_configDb.close();
-        m_configOpen = false;
-    }
-    // 移除连接名，避免下次 addDatabase 冲突（与 closeProject 保持一致）
-    if (QSqlDatabase::connectionNames().contains("config_conn"))
-        QSqlDatabase::removeDatabase("config_conn");
+    m_configDb = QSqlDatabase();
+    m_configOpen = false;
+    if (!connectionName.isEmpty())
+        QSqlDatabase::removeDatabase(connectionName);
 }
 
 bool DBManager::login(const QString &username, const QString &password, UserInfo *out)
@@ -185,16 +188,27 @@ bool DBManager::openProject(const QString &projectDir)
 
 void DBManager::closeProject()
 {
-    if (m_projectOpen && m_projectDb.isOpen()) {
+    // 所有 Store 都持有 QSqlDatabase 的副本，必须先解除注入，再移除连接。
+    const QString connectionName = m_projectDb.connectionName();
+    const QSqlDatabase empty;
+    m_projectStore.setDatabase(empty);
+    m_channelStore.setDatabase(empty);
+    m_iedStore.setDatabase(empty);
+    m_pointStore.setDatabase(empty);
+    m_mappingStore.setDatabase(empty);
+    m_pointMatchConfigStore.setDatabase(empty);
+    m_masterStationPointMatchStore.setDatabase(empty);
+    m_backendVerificationStore.setDatabase(empty);
+    m_sequenceForwardingStore.setDatabase(empty);
+    if (m_projectDb.isValid())
         m_projectDb.close();
-        m_projectOpen = false;
-    }
+    m_projectDb = QSqlDatabase();
+    m_projectOpen = false;
     m_projectDir.clear();
     m_currentProjectId = 0;
 
-    // 移除连接名，避免下次 addDatabase 冲突
-    if (QSqlDatabase::connectionNames().contains("project_conn"))
-        QSqlDatabase::removeDatabase("project_conn");
+    if (!connectionName.isEmpty())
+        QSqlDatabase::removeDatabase(connectionName);
 }
 
 int DBManager::ensureProject(const QString &name, const QString &desc, const QString &mode)

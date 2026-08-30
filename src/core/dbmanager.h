@@ -32,6 +32,7 @@ public:
 
     // ---- 配置库 ----
     bool initConfig(const QString &dbPath);
+    /// 应在 QApplication 析构前调用；先释放 Store 句柄，再移除命名连接。
     void closeConfig();
     /// 当前登录用户名（用于人工确认留痕；无登录信息时返回 "operator"）
     QString currentUsername();
@@ -51,6 +52,7 @@ public:
 
     // ---- 工程库 ----
     bool openProject(const QString &projectDir);
+    /// 调用前结束所有查询/任务并释放外部 projectDb() 副本；允许重复调用。
     void closeProject();
     bool isProjectOpen() const { return m_projectOpen; }
     QString currentProjectDir() const { return m_projectDir; }

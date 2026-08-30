@@ -323,7 +323,16 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
 - Store 建表语句与 `database/init_database.sql` 必须保持同步，不加入历史迁移分支。
 - 新协议通过门面和统一点事件接入，不让业务引擎感知第三方协议栈对象。
 
-## 14. 文档索引
+## 14. 程序退出
+
+程序退出时，App 通过作用域守卫保证窗口及控制器先析构，随后关闭工程库和
+配置库，最后销毁 QApplication。DBManager 移除命名连接前清空各 Store 的
+QSqlDatabase 副本；调用方须先结束查询并释放外部连接副本。静态单例在进程
+结束时不再访问 Qt 的全局连接表。启动取消、初始化失败也遵循同一清理顺序。
+退出阶段日志用于区分窗口/通信清理、数据库清理和 QApplication 后续清理；
+单条 `shutdown completed` 或 `QFileSystemWatcher` 警告不能代替 core 调用栈。
+
+## 15. 文档索引
 
 - [README](README.md)：项目能力、构建、测试和打包。
 - [AGENTS](AGENTS.md)：开发规范与工作约束。

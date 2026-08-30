@@ -21,6 +21,9 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QProcess>
+#include <QElapsedTimer>
+#include <QScopeGuard>
+#include <cstdio>
 
 // 通过 pkexec 提权执行网络设置后，由该函数读取临时文件并实际调用系统接口
 static bool applyNetConfigFromJson(const QString &jsonPath)
@@ -196,7 +199,27 @@ int main(int argc, char *argv[])
 #if QT_VERSION >= QT_VERSION_CHECK(5, 6, 0)
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
 #endif
+    // 此守卫在 QApplication 之后析构；用标准输出设施标记 Qt 清理完成，
+    // 避免 QApplication 销毁后再次使用 Qt 日志插件。
+    const auto applicationCleanupNotice = qScopeGuard([] {
+        std::fprintf(stderr, "Exit: QApplication destroyed\n");
+        std::fflush(stderr);
+    });
     QApplication a(argc, argv);
+    QElapsedTimer exitTimer;
+
+    // 声明在窗口之前：窗口/控制器先析构，数据库随后关闭，最后才销毁
+    // QApplication 和 SQL 插件。作用域守卫同时覆盖启动取消与初始化失败。
+    const auto databaseCleanup = qScopeGuard([&exitTimer] {
+        QElapsedTimer timer;
+        timer.start();
+        qInfo("Exit: windows destroyed (%lld ms since exit requested); closing databases",
+              static_cast<long long>(exitTimer.isValid() ? exitTimer.elapsed() : 0));
+        DBManager::instance().closeProject();
+        DBManager::instance().closeConfig();
+        qInfo("Exit: databases closed (%lld ms); QApplication cleanup next",
+              static_cast<long long>(timer.elapsed()));
+    });
 
     // 全局应用图标：所有窗口（含启动阶段的项目管理对话框）默认使用。
     // 注意：SVG 必须先经 QPixmap 加载再包成 QIcon（直接 QIcon(svg) 在该构建上会闪退，见 mainwindow 注释）
@@ -228,6 +251,8 @@ int main(int argc, char *argv[])
     const int projectManagerResult = pmDlg.exec();
     if (projectManagerResult == ProjectManagerDialog::ExitApplication) {
         // 启动阶段尚未进入主事件循环，直接返回才能确保主界面不再被打开。
+        exitTimer.start();
+        qInfo("Exit: startup cancelled; destroying windows");
         return 0;
     }
     if (projectManagerResult == QDialog::Accepted) {
@@ -254,5 +279,8 @@ int main(int argc, char *argv[])
     if (!w.isMasterSimWorkspaceActive())
         w.show();
 
-    return a.exec();
+    const int exitCode = a.exec();
+    exitTimer.start();
+    qInfo("Exit: main event loop stopped; destroying windows");
+    return exitCode;
 }
