@@ -441,10 +441,10 @@ void MainWindow::initChannelConfigPage()
         }
         const LinuxDirectLinkRouteConfig routes{config.remoteDeviceClientIp, config.netcard,
                                                  config.monitoringBackendClientIp, config.netcardB};
-        const QString error = LinuxDirectLinkRoutePolicy::validate(routes);
-        if (!error.isEmpty()) {
+        const QString routeError = LinuxDirectLinkRoutePolicy::validate(routes);
+        if (!routeError.isEmpty()) {
             QMessageBox::warning(this, "报告接收方配置",
-                "接收方配置已保存，但未应用双直连路由：\n" + error);
+                "接收方配置已保存，但未应用双直连路由：\n" + routeError);
             return;
         }
         m_linuxDirectLinkRouteCtrl->apply(routes, [this](bool success, const QString &detail) {
