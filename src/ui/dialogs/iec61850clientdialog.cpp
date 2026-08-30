@@ -44,6 +44,13 @@ QString typeTextOfFc(const QString &fc)
 /// 值的显示文本（时标取本地时间，其余用 QVariant 默认转换）
 QString valueText(const QVariant &v)
 {
+    // Core 保留 MMS 数组/结构的全部成员，不能用 toString() 显示成空值。
+    if (v.type() == QVariant::List) {
+        QStringList members;
+        for (const QVariant &member : v.toList())
+            members.append(valueText(member));
+        return QStringLiteral("[") + members.join(QStringLiteral(", ")) + QStringLiteral("]");
+    }
     if (v.type() == QVariant::DateTime)
         return v.toDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
     return v.toString();
@@ -291,10 +298,13 @@ bool Iec61850ClientDialog::readNextQueued()
     if (m_readQueue.isEmpty())
         return false;
     const QString item = m_readQueue.takeFirst();
-    if (m_client.readVariable(m_variableDomain, item))
+    if (m_client.readVariable(m_variableDomain, item)) {
+        setOperationPending(true);
         return true;
+    }
     appendEvent(QString("读取 %1 未受理，批量读取中止").arg(item));
     clearReadQueue();
+    setOperationPending(false);
     return false;
 }
 
@@ -432,6 +442,9 @@ void Iec61850ClientDialog::onNameListReceived(const QString &domain,
                                               const QStringList &names,
                                               const PowerComm::Error &error)
 {
+    // 丢弃切换域/断开前的旧结果，不能覆盖当前表或释放另一个请求的锁。
+    if (!domain.isEmpty() && domain != ui->cmb_domain->currentText())
+        return;
     const bool complete = !error;
     if (domain.isEmpty()) {
         // VMD 域列表
@@ -463,8 +476,8 @@ void Iec61850ClientDialog::onValueRead(const QString &domain, const QString &ite
                                        const QVariant &value,
                                        const PowerComm::Error &error)
 {
-    Q_UNUSED(domain);
-    setOperationPending(false);
+    if (domain != m_variableDomain || domain != ui->cmb_domain->currentText())
+        return;
     const bool ok = !error;
     if (ok) {
         // 更新行数据与可见单元格（避免整表重建）
@@ -477,18 +490,20 @@ void Iec61850ClientDialog::onValueRead(const QString &domain, const QString &ite
         }
         appendEvent(QString("读取 %1 = %2").arg(item, valueText(value)));
         // 批量读取链：还有排队项则继续
-        if (!m_readQueue.isEmpty())
-            readNextQueued();
+        if (!m_readQueue.isEmpty() && readNextQueued())
+            return;
     } else {
         appendEvent(QString("读取 %1 失败：%2").arg(item, error.message));
         clearReadQueue();
     }
+    setOperationPending(false);
 }
 
 void Iec61850ClientDialog::onWriteFinished(const QString &domain, const QString &item,
                                            const PowerComm::Error &error)
 {
-    Q_UNUSED(domain);
+    if (domain != m_variableDomain || domain != ui->cmb_domain->currentText())
+        return;
     setOperationPending(false);
     const bool ok = !error;
     appendEvent(ok ? QString("写入 %1 成功").arg(item)

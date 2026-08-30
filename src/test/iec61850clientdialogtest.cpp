@@ -4,6 +4,9 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTableWidget>
+#include <QTcpServer>
+#include <QPushButton>
+#include <QSpinBox>
 #include <QtTest>
 
 /// IEC 61850 客户端界面回归测试：
@@ -19,6 +22,8 @@ private slots:
     void scdModelFillsIedAndDescColumns();
     void reportUpdatesTableValues();
     void typeAndKeywordFilterHidesRows();
+    void batchReadLocksUntilLastResponse();
+    void oldDomainReadDoesNotUpdateNewTable();
 
 private:
     /// 通过私有槽注入变量列表（模拟协议栈回调）
@@ -26,6 +31,11 @@ private:
                               const QString &domain,
                               const QStringList &names)
     {
+        // 测试必须像真实浏览流程一样先选择域，再接收该域的变量列表。
+        auto *domains = dialog.findChild<QComboBox *>("cmb_domain");
+        if (domains->findText(domain) < 0)
+            domains->addItem(domain);
+        domains->setCurrentText(domain);
         const PowerComm::Error noError;
         return QMetaObject::invokeMethod(&dialog, "onNameListReceived",
                                          Qt::DirectConnection,
@@ -34,6 +44,87 @@ private:
                                          Q_ARG(PowerComm::Error, noError));
     }
 };
+
+namespace {
+QByteArray testTlv(quint8 tag, const QByteArray &data)
+{
+    return QByteArray(1, char(tag)) + QByteArray(1, char(data.size())) + data;
+}
+
+QByteArray testPacket(const QByteArray &data)
+{
+    QByteArray frame = QByteArray::fromHex("0300000002f080") + data;
+    frame[2] = char(frame.size() >> 8);
+    frame[3] = char(frame.size());
+    return frame;
+}
+
+QByteArray testReadResponse(int invokeId, bool success = true)
+{
+    const QByteArray mms = testTlv(0xA1,
+        testTlv(0x02, QByteArray(1, char(invokeId)))
+        + testTlv(0xA4, testTlv(0xA1, QByteArray::fromHex(success ? "830101" : "800103"))));
+    return testPacket(QByteArray::fromHex("01000100") + testTlv(0x61,
+        testTlv(0x30, QByteArray::fromHex("020103") + testTlv(0xA0, mms))));
+}
+} // namespace
+
+void Iec61850ClientDialogTest::batchReadLocksUntilLastResponse()
+{
+    // UI → 公共门面 → 本地 TCP 对端 → UI 的最小集成冒烟流程。
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    Iec61850ClientDialog dialog;
+    dialog.findChild<QSpinBox *>("sp_port")->setValue(server.serverPort());
+    QVERIFY(QMetaObject::invokeMethod(&dialog, "onConnect", Qt::DirectConnection));
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
+    peer->write(testPacket(QByteArray::fromHex("0e61a9")));
+    auto *readAll = dialog.findChild<QPushButton *>("btn_read_all");
+    auto *domains = dialog.findChild<QComboBox *>("cmb_domain");
+    QTRY_VERIFY(readAll->isEnabled());
+    QVERIFY(loadVariables(dialog, "IEDLD", {"A", "B"}));
+    QVERIFY(QMetaObject::invokeMethod(&dialog, "onReadAll", Qt::DirectConnection));
+    QVERIFY(!readAll->isEnabled());
+    QVERIFY(!domains->isEnabled());
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    peer->write(testReadResponse(1));
+    QTRY_COMPARE(table->item(0, 6)->text(), QString("true"));
+    QVERIFY(!readAll->isEnabled());
+    QVERIFY(!domains->isEnabled());
+    peer->write(testReadResponse(2));
+    QTRY_VERIFY(readAll->isEnabled());
+    QVERIFY(domains->isEnabled());
+    QCOMPARE(table->item(1, 6)->text(), QString("true"));
+
+    // 第一项失败即停止队列并解锁，不能卡住或继续读取第二项。
+    QVERIFY(QMetaObject::invokeMethod(&dialog, "onReadAll", Qt::DirectConnection));
+    QVERIFY(!readAll->isEnabled());
+    peer->write(testReadResponse(3, false));
+    QTRY_VERIFY(readAll->isEnabled());
+    QVERIFY(domains->isEnabled());
+
+    // 批量过程中断线也要清掉队列和在途状态，不能继续发下一项。
+    QVERIFY(QMetaObject::invokeMethod(&dialog, "onReadAll", Qt::DirectConnection));
+    peer->abort();
+    QTRY_VERIFY(dialog.findChild<QPushButton *>("btn_connect")->isEnabled());
+    QCOMPARE(table->rowCount(), 0);
+    QVERIFY(!readAll->isEnabled());
+}
+
+void Iec61850ClientDialogTest::oldDomainReadDoesNotUpdateNewTable()
+{
+    Iec61850ClientDialog dialog;
+    QVERIFY(loadVariables(dialog, "old", {"sameName"}));
+    QVERIFY(loadVariables(dialog, "new", {"sameName"}));
+    const PowerComm::Error noError;
+    const QVariant value(true);
+    QVERIFY(QMetaObject::invokeMethod(&dialog, "onValueRead", Qt::DirectConnection,
+        Q_ARG(QString, QString("old")), Q_ARG(QString, QString("sameName")),
+        Q_ARG(QVariant, value), Q_ARG(PowerComm::Error, noError)));
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    QVERIFY(table->item(0, 6)->text().isEmpty());
+}
 
 void Iec61850ClientDialogTest::domainChangeClearsStaleVariables()
 {
