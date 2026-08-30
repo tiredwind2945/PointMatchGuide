@@ -3,6 +3,7 @@
 #include "logindialog.h"
 #include "dbmanager.h"
 #include "core/linuxdirectlinkroutepolicy.h"
+#include "linuxdirectlinkroutehelper.h"
 #include <powercomm/platform/privilegedhelper.h>
 #include "include/networkhelper.h"
 #include "privilegedsockettransfer.h"
@@ -152,38 +153,10 @@ static bool applyDirectLinkRoutesFromJson(const QString &jsonPath)
     const QString backendIp = object.value(QStringLiteral("monitoringBackendIp")).toString();
     const QString backendInterface = object.value(QStringLiteral("monitoringBackendInterface")).toString();
     const LinuxDirectLinkRouteConfig config{remoteIp, remoteInterface, backendIp, backendInterface};
-    const QString validationError = LinuxDirectLinkRoutePolicy::validate(config);
-    if (!validationError.isEmpty()) {
-        qWarning() << "direct-link route configuration rejected:" << validationError;
-        return false;
-    }
-    const auto run = [](const QStringList &arguments) {
-        QProcess process;
-        process.start(QStringLiteral("ip"), arguments);
-        if (!process.waitForFinished(10000)
-            || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-            qWarning() << "route configuration failed:" << process.readAllStandardError();
-            return false;
-        }
-        return true;
-    };
-    if (!run({QStringLiteral("route"), QStringLiteral("replace"),
-              remoteIp + QStringLiteral("/32"), QStringLiteral("dev"), remoteInterface})
-        || !run({QStringLiteral("route"), QStringLiteral("replace"),
-                 backendIp + QStringLiteral("/32"), QStringLiteral("dev"), backendInterface})) {
-        return false;
-    }
-    for (const QString &setting : {QStringLiteral("net.ipv4.conf.all.arp_ignore=1"),
-                                   QStringLiteral("net.ipv4.conf.all.arp_announce=2")}) {
-        QProcess process;
-        process.start(QStringLiteral("sysctl"), {QStringLiteral("-w"), setting});
-        if (!process.waitForFinished(10000)
-            || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-            qWarning() << "ARP policy configuration failed:" << process.readAllStandardError();
-            return false;
-        }
-    }
-    return true;
+    const QString error = LinuxDirectLinkRouteHelper::apply(config);
+    if (!error.isEmpty())
+        qWarning().noquote() << error;
+    return error.isEmpty();
 #endif
 }
 

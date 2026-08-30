@@ -2,6 +2,8 @@
 #include "ui/dialogs/iec61850networkconfigdialog.h"
 
 #include <QRadioButton>
+#include <QToolButton>
+#include <QComboBox>
 #include <QCheckBox>
 #include <QHeaderView>
 #include <QTableWidget>
@@ -12,6 +14,58 @@ class Iec61850NetworkConfigDialogTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void refreshPreservesInputAndDiscoversNewCard()
+    {
+        Iec61850NetworkConfigWidget widget;
+        widget.setNetworkCards({QStringLiteral("Card A")});
+        const Iec61850NetworkSettings edited{
+            QStringLiteral("Card A"), QStringLiteral("192.168.5.20"),
+            QStringLiteral("255.255.255.0"), QStringLiteral("192.168.5.1")};
+        widget.setFields(edited);
+        widget.setDualNetworkEnabled(true);
+        widget.setBNetworkEnabled(false);
+        QSignalSpy cardChanges(&widget, &Iec61850NetworkConfigWidget::networkCardChanged);
+        // 用可控的枚举结果模拟插入网口，不依赖测试机的真实硬件。
+        connect(&widget, &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
+                &widget, [&widget]() {
+            widget.setNetworkCards({QStringLiteral("Card B"), QStringLiteral("Card A")});
+            widget.setBNetworkEnabled(true);
+        });
+        auto *button = widget.findChild<QToolButton *>(QStringLiteral("btn_refresh_netcards"));
+        QVERIFY(button);
+        button->click();
+        QCOMPARE(widget.fields().netcard, edited.netcard);
+        QCOMPARE(widget.fields().ip, edited.ip);
+        QCOMPARE(widget.fields().mask, edited.mask);
+        QCOMPARE(widget.fields().gateway, edited.gateway);
+        QCOMPARE(cardChanges.count(), 0);
+        QVERIFY(widget.isBNetworkEnabled());
+        auto *combo = widget.findChild<QComboBox *>(QStringLiteral("cmb_netcard"));
+        QVERIFY(combo);
+        QCOMPARE(combo->count(), 2);
+        QVERIFY(combo->findText(QStringLiteral("Card B")) >= 0);
+    }
+
+    void removedCardIsNotSilentlyReplaced()
+    {
+        Iec61850NetworkConfigWidget widget;
+        widget.setNetworkCards({QStringLiteral("Card A")});
+        widget.setFields({QStringLiteral("Card A"), QStringLiteral("192.168.5.20"),
+                          QStringLiteral("255.255.255.0"), {}});
+        widget.setNetworkCards({QStringLiteral("Card B")});
+        QVERIFY(widget.fields().netcard.isEmpty());
+        QCOMPARE(widget.fields().ip, QStringLiteral("192.168.5.20"));
+        widget.setNetworkCards({QStringLiteral("Card B")});
+        QVERIFY(widget.fields().netcard.isEmpty());
+        widget.setNetworkCards({});
+        QVERIFY(widget.fields().netcard.isEmpty());
+        widget.setNetworkCards({QStringLiteral("Card C")});
+        QCOMPARE(widget.fields().netcard, QStringLiteral("Card C"));
+        // 切回保存了已拔出网卡的槽位，也不得借用当前另一张网卡。
+        widget.setFields({QStringLiteral("Card A"), {}, {}, {}});
+        QVERIFY(widget.fields().netcard.isEmpty());
+    }
+
     void preservesEditedSideWhenSwitching()
     {
         Iec61850NetworkConfigDialog dialog;

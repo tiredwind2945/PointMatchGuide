@@ -78,6 +78,8 @@ private:
     void emitAttempt(int attemptNo, const QString &action, const QString &value,
                      bool success, const QString &reason, const QDateTime &startedAt);
     void finishRun(SequenceForwardingFinishReason reason);
+    /// 排队回调绑定运行代次，旧任务停止后不能启动新任务的下一点。
+    void queueStartNext();
 
     PointMatchTransport *m_transport = nullptr;
     QVector<SequenceForwardingItem> m_items;
@@ -86,6 +88,8 @@ private:
     bool m_running = false;
     bool m_paused = false;
     bool m_stopping = false;   ///< 停止流程中，拒绝新更新并安全结束在途操作
+    bool m_finishing = false;  ///< 终态信号发布期间禁止重入启动
+    quint64 m_runGeneration = 0;
     int m_succeeded = 0;
     int m_failed = 0;
     QTimer m_intervalTimer;

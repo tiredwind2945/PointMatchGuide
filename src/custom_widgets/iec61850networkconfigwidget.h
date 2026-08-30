@@ -46,6 +46,8 @@ public:
     int visibleIedCount() const;
 
 signals:
+    /// 仅请求重新枚举；系统网卡查询由外部编排层执行。
+    void refreshNetworkCardsRequested();
     void networkCardChanged(const QString &netcard);
     void networkSideChanged(bool useB);
     void swapIedAddressesRequested();

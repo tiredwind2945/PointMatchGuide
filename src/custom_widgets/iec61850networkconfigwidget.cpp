@@ -9,6 +9,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QStyle>
+#include <QToolButton>
 #include <QRadioButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
@@ -21,6 +23,10 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850NetworkConfigWidget>())
 {
     ui->setupUi(this);
+    ui->btn_refresh_netcards->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    ui->btn_refresh_netcards->setIconSize(QSize(18, 18));
+    connect(ui->btn_refresh_netcards, &QToolButton::clicked,
+            this, &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested);
     ui->tbw_ied_addresses->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tbw_ied_addresses->setSelectionMode(QAbstractItemView::SingleSelection);
     ui->tbw_ied_addresses->verticalHeader()->hide();
@@ -101,10 +107,12 @@ void Iec61850NetworkConfigWidget::setNetworkCards(const QStringList &cards)
 {
     QSignalBlocker blocker(ui->cmb_netcard);
     const QString current = ui->cmb_netcard->currentText();
+    const bool hadCards = ui->cmb_netcard->count() > 0;
     ui->cmb_netcard->clear();
     ui->cmb_netcard->addItems(cards);
     const int index = ui->cmb_netcard->findText(current);
-    if (index >= 0)
+    // 原网卡消失时清空选择，避免将旧 IP 配置静默关联到另一张网卡。
+    if (!current.isEmpty() || hadCards)
         ui->cmb_netcard->setCurrentIndex(index);
 }
 
@@ -114,8 +122,7 @@ void Iec61850NetworkConfigWidget::selectNetworkCard(const QString &card)
         return;
     QSignalBlocker blocker(ui->cmb_netcard);
     const int index = ui->cmb_netcard->findText(card);
-    if (index >= 0)
-        ui->cmb_netcard->setCurrentIndex(index);
+    ui->cmb_netcard->setCurrentIndex(index);
 }
 
 bool Iec61850NetworkConfigWidget::useBNetwork() const

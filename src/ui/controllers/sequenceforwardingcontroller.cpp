@@ -518,6 +518,20 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         return;
 
     captureManualValues(table, pointType);
+    // 只在同工程刷新时复用选择；按 RCD 主键保留，不能依赖变化后的行号。
+    const int currentProjectId = DBManager::instance().isProjectOpen()
+        ? DBManager::instance().currentProjectId() : 0;
+    const bool firstLoad = !m_taskTablesLoaded || m_loadedProjectId != currentProjectId;
+    QHash<int, bool> previousSelection;
+    if (!firstLoad) {
+        for (int row = 0; row < table->rowCount(); ++row) {
+            const auto *order = table->item(row, kColumnOrder);
+            const auto *selection = table->item(row, kColumnSelect);
+            if (order && selection && order->data(Qt::UserRole).toInt() > 0)
+                previousSelection.insert(order->data(Qt::UserRole).toInt(),
+                                         selection->checkState() == Qt::Checked);
+        }
+    }
     const bool updatesEnabled = table->updatesEnabled();
     table->setUpdatesEnabled(false);
     table->blockSignals(true);
@@ -603,7 +617,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         auto selectItem = std::make_unique<QTableWidgetItem>();
         selectItem->setFlags(executable
             ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable : Qt::NoItemFlags);
-        selectItem->setCheckState(executable ? Qt::Checked : Qt::Unchecked);
+        selectItem->setCheckState(SequenceForwardingPolicy::restoredSelection(
+            rcd.id, executable, previousSelection, firstLoad) ? Qt::Checked : Qt::Unchecked);
         // 执行状态会在运行后改写；可执行资格单独保存，保证完成后可再次发起新一轮任务。
         selectItem->setData(kRoleExecutable, executable);
         table->setItem(row, kColumnSelect, selectItem.release());

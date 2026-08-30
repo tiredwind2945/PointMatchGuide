@@ -518,7 +518,17 @@ namespace WISCOM::NETWORK
         return false;
     }
 
-    /// 仅返回已配置 IPv4 的物理网卡（虚拟/虚拟化网卡已过滤），供“绑定物理网卡”类界面使用
+    /// 网络配置用网卡列表：过滤虚拟网卡，允许网口尚无 IPv4 地址。
+    inline QStringList getPhysicalNetworkCards() {
+        // 网络配置入口需要包含尚未分配 IPv4 的新增网口。
+        QStringList result;
+        for (const QString &name : getAllNetworkCards())
+            if (!isVirtualNic(name))
+                result << name;
+        return result;
+    }
+
+    /// 仅用于需要现有 IPv4 地址的接口选择。
     inline QStringList getPhysicalNetworkCardsWithIp() {
         QStringList result;
         for (const QString &name : getNetworkCardsWithIp())

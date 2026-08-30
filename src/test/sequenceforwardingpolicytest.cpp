@@ -33,6 +33,25 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     bool ok = true;
 
+    // 首次加载默认全选；刷新、排序和切换子信号不扩大发送范围。
+    const QHash<int, bool> selection{{11, true}, {22, false}};
+    ok &= require(SequenceForwardingPolicy::restoredSelection(11, true, {}, true),
+                  "首次加载可执行点应默认选中");
+    ok &= require(!SequenceForwardingPolicy::restoredSelection(22, true, selection, false)
+                      && SequenceForwardingPolicy::restoredSelection(11, true, selection, false),
+                  "按稳定 RCD 主键保留取消和选中状态");
+    ok &= require(!SequenceForwardingPolicy::restoredSelection(33, true, selection, false),
+                  "刷新中新出现的点不应自动加入发送范围");
+    ok &= require(!SequenceForwardingPolicy::restoredSelection(11, false, selection, false)
+                      && !SequenceForwardingPolicy::restoredSelection(0, true, {}, true),
+                  "失效点和无 RCD 的参考行不可选中");
+    ok &= require(!SequenceForwardingPolicy::restoredSelection(11, true, {{11, false}}, false),
+                  "全不选后刷新仍不选中");
+    for (double value : {7.125, -0.001, 0.123456789012345, 1000000000.001, 0.0}) {
+        ok &= require(SequenceForwardingPolicy::formatYcValue(value).toDouble() == value,
+                      "遥测记录必须能无损还原为发送目标");
+    }
+
     // 同类型判定
     ok &= require(SequenceForwardingPolicy::isHomogeneous(
                       {item(1, 1, PointType::YX), item(2, 2, PointType::YX)}),

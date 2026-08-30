@@ -1,4 +1,5 @@
 #include "sequenceforwardingstore.h"
+#include "core/sequenceforwardingpolicy.h"
 
 #include <QDebug>
 #include <QSqlError>
@@ -45,7 +46,7 @@ QString pendingManualSentValue(const SequenceForwardingItem &item,
         return item.testValue.toBool() ? QStringLiteral("合") : QStringLiteral("分");
     bool ok = false;
     const double value = item.testValue.toDouble(&ok);
-    return ok ? QString::number(value, 'f', 3) : QString();
+    return ok ? SequenceForwardingPolicy::formatYcValue(value) : QString();
 }
 
 }  // namespace

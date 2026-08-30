@@ -30,7 +30,7 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
                                      const SequenceForwardingConfig &config)
 {
     if (!canStart(items, config)) {
-        if (!m_running && !m_stopping)
+        if (!m_running && !m_stopping && !m_finishing)
             emit stateChanged(QStringLiteral("未就绪"));
         return false;
     }
@@ -54,15 +54,18 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
     m_running = true;
     m_paused = false;
     m_stopping = false;
+    ++m_runGeneration;
+    const quint64 generation = m_runGeneration;
     emit stateChanged(QStringLiteral("运行中"));
-    QMetaObject::invokeMethod(this, &SequenceForwardingEngine::startNext, Qt::QueuedConnection);
+    if (m_running && generation == m_runGeneration)
+        queueStartNext();
     return true;
 }
 
 bool SequenceForwardingEngine::canStart(const QVector<SequenceForwardingItem> &items,
                                         const SequenceForwardingConfig &config) const
 {
-    if (m_running || m_stopping || config.sendIntervalMs < 0 || config.retryCount < 0
+    if (m_running || m_stopping || m_finishing || config.sendIntervalMs < 0 || config.retryCount < 0
         || !isValidSingleTypeTask(items) || !isLinkReady()) {
         return false;
     }
@@ -110,11 +113,14 @@ void SequenceForwardingEngine::resume()
     if (!m_running || !m_paused || m_stopping || !isLinkReady())
         return;
     m_paused = false;
+    const quint64 generation = m_runGeneration;
     emit stateChanged(QStringLiteral("运行中"));
+    if (!m_running || m_paused || m_stopping || generation != m_runGeneration)
+        return;
     if (m_writePhase != WritePhase::None)
         scheduleCurrentAttempt();
     else
-        QMetaObject::invokeMethod(this, &SequenceForwardingEngine::startNext, Qt::QueuedConnection);
+        queueStartNext();
 }
 
 void SequenceForwardingEngine::stop()
@@ -139,9 +145,21 @@ void SequenceForwardingEngine::startNext()
         return;
     }
 
-    const SequenceForwardingItem &item = m_items.at(m_index);
+    const quint64 generation = m_runGeneration;
+    const SequenceForwardingItem item = m_items.at(m_index);
     emit pointStarted(m_index + 1, m_items.size(), item);
+    if (!m_running || m_paused || m_stopping || generation != m_runGeneration)
+        return;
     processCurrent();
+}
+
+void SequenceForwardingEngine::queueStartNext()
+{
+    const quint64 generation = m_runGeneration;
+    QMetaObject::invokeMethod(this, [this, generation]() {
+        if (generation == m_runGeneration)
+            startNext();
+    }, Qt::QueuedConnection);
 }
 
 bool SequenceForwardingEngine::isValidSingleTypeTask(
@@ -187,7 +205,7 @@ void SequenceForwardingEngine::processCurrent()
                           QStringLiteral("遥测手动设置值缺失或非法"));
             return;
         } else {
-            m_currentSentValue = QString::number(m_ycTargetValue, 'f', 3);
+            m_currentSentValue = SequenceForwardingPolicy::formatYcValue(m_ycTargetValue);
             m_writePhase = WritePhase::YcTarget;
         }
     } else if (item.pointType == PointType::YX) {
@@ -199,7 +217,7 @@ void SequenceForwardingEngine::processCurrent()
                       QStringLiteral("遥测测试值非法（NaN/Inf）"));
         return;
     } else {
-        m_currentSentValue = QString::number(m_ycTargetValue, 'f', 2);
+        m_currentSentValue = SequenceForwardingPolicy::formatYcValue(m_ycTargetValue);
         m_writePhase = WritePhase::YcTarget;
     }
     scheduleCurrentAttempt();
@@ -215,7 +233,8 @@ void SequenceForwardingEngine::executeCurrentAttempt()
 {
     if (!m_running || m_paused || m_stopping || m_writePhase == WritePhase::None)
         return;
-    const SequenceForwardingItem &item = m_items.at(m_index);
+    const quint64 generation = m_runGeneration;
+    const SequenceForwardingItem item = m_items.at(m_index);
     const QDateTime startedAt = QDateTime::currentDateTime();
     bool success = false;
     QString action;
@@ -244,8 +263,13 @@ void SequenceForwardingEngine::executeCurrentAttempt()
     case WritePhase::None:
         return;
     }
+    if (!m_running || m_stopping || generation != m_runGeneration)
+        return;
     const QString reason = success ? QString() : QStringLiteral("IEC 61850 模型更新失败");
     emitAttempt(++m_attemptNo, action, value, success, reason, startedAt);
+    // 持久化槽位可能同步调用 stop()，终态之后不得再回报点完成或调度重试。
+    if (!m_running || m_stopping || generation != m_runGeneration)
+        return;
     if (!success) {
         ++m_phaseAttemptCount;
         if (m_phaseAttemptCount < m_config.retryCount + 1) {
@@ -291,6 +315,9 @@ void SequenceForwardingEngine::emitAttempt(int attemptNo, const QString &action,
 void SequenceForwardingEngine::finishCurrent(const QString &status, const QString &sentValue,
                                              const QString &reason)
 {
+    if (!m_running || m_stopping)
+        return;
+    const quint64 generation = m_runGeneration;
     m_attemptTimer.stop();
     m_writePhase = WritePhase::None;
     SequenceForwardingResult result;
@@ -304,24 +331,29 @@ void SequenceForwardingEngine::finishCurrent(const QString &status, const QStrin
         ++m_succeeded;
     else
         ++m_failed;
-    emit pointFinished(result);
-
+    // 先提交全部计数再通知持久化；槽位中停止时摘要也必须满足 processed=success+failed。
     ++m_index;
+    emit pointFinished(result);
     // 停止流程中不再调度下一点，避免残留计时器/排队调用。
-    if (m_running && !m_paused && !m_stopping)
+    if (m_running && !m_paused && !m_stopping && generation == m_runGeneration)
         m_intervalTimer.start(m_config.sendIntervalMs);
 }
 
 void SequenceForwardingEngine::finishRun(SequenceForwardingFinishReason reason)
 {
+    if (!m_running || m_finishing)
+        return;
+    m_finishing = true;
     m_intervalTimer.stop();
     m_attemptTimer.stop();
     m_running = false;
     m_paused = false;
     m_stopping = false;
+    m_writePhase = WritePhase::None;
     emit stateChanged(reason == SequenceForwardingFinishReason::Completed
         ? QStringLiteral("已完成") : QStringLiteral("已停止"));
     emit finished(m_items.size(), m_index, m_succeeded, m_failed, reason);
+    m_finishing = false;
 }
 
 void SequenceForwardingEngine::onChannelStateChanged()

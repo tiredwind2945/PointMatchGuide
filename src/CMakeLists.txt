@@ -107,6 +107,7 @@ endif()
 # 源代码文件（按目录分层：app=入口/主窗，core=业务服务，ui/controllers=页面控制器，ui/dialogs=对话框）
 set(SRC_FILES
     app/main.cpp
+    app/linuxdirectlinkroutehelper.cpp
     app/mainwindow.cpp
     app/privilegedsockettransfer.cpp
     ui/dialogs/importscddialog.cpp
@@ -133,6 +134,7 @@ set(SRC_FILES
 core/iec61850dualnetworkpolicy.cpp
     core/iec61850clientreadinesspolicy.cpp
     core/linuxdirectlinkroutepolicy.cpp
+    core/linuxdirectlinkroutetransaction.cpp
     core/iec61850networkvalidation.cpp
     core/iec61850networkrequestbuilder.cpp
     core/ptmverifier.cpp
@@ -428,9 +430,25 @@ set_target_properties(pmg_sequenceforwardingengine_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME sequenceforwardingengine COMMAND pmg_sequenceforwardingengine_test)
 
+# Engine/Store 集成：精度贯通与真实 SQLite 写入失败时的停止、报告统计。
+add_executable(pmg_sequenceforwardingpersistence_test
+    test/sequenceforwardingpersistencetest.cpp
+    core/sequenceforwardingengine.cpp
+    core/sequenceforwardingengine.h
+    core/pointmatchtransport.h
+    core/sequenceforwardingpolicy.cpp
+    store/sequenceforwardingstore.cpp
+)
+target_include_directories(pmg_sequenceforwardingpersistence_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_sequenceforwardingpersistence_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_sequenceforwardingpersistence_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME sequenceforwardingpersistence COMMAND pmg_sequenceforwardingpersistence_test)
+
 # 顺序转发持久化：参数、运行摘要和逐点结果必须在页面刷新后可稳定恢复。
 add_executable(pmg_sequenceforwardingstore_test
     test/sequenceforwardingstoretest.cpp
+    core/sequenceforwardingpolicy.cpp
     store/sequenceforwardingstore.cpp
     store/sequenceforwardingstore.h
     core/sequenceforwardingtypes.h
@@ -491,6 +509,19 @@ target_link_libraries(pmg_linuxdirectlinkroutepolicy_test PRIVATE Qt5::Core Qt5:
 set_target_properties(pmg_linuxdirectlinkroutepolicy_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME linuxdirectlinkroutepolicy COMMAND pmg_linuxdirectlinkroutepolicy_test)
+
+# 双直连事务故障注入：不触碰真实网卡，覆盖每个步骤失败后的完整状态恢复。
+add_executable(pmg_linuxdirectlinkroutetransaction_test
+    test/linuxdirectlinkroutetransactiontest.cpp
+    core/linuxdirectlinkroutetransaction.cpp
+    core/linuxdirectlinkroutepolicy.cpp
+    core/iec61850networkvalidation.cpp
+)
+target_include_directories(pmg_linuxdirectlinkroutetransaction_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_linuxdirectlinkroutetransaction_test PRIVATE Qt5::Core Qt5::Network)
+set_target_properties(pmg_linuxdirectlinkroutetransaction_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME linuxdirectlinkroutetransaction COMMAND pmg_linuxdirectlinkroutetransaction_test)
 
 # 顺序转发 Excel 报告冒烟：确保摘要和逐点记录能够输出为可读取文件。
 add_executable(pmg_sequenceforwardingreport_test
@@ -735,6 +766,8 @@ add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
+    app/linuxdirectlinkroutehelper.cpp
+    core/linuxdirectlinkroutetransaction.cpp
     models/scdmodel.h
     validate/filevalidationworker.h
     import/scdworker.h

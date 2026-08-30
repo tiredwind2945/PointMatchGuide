@@ -18,6 +18,7 @@
 #include <QHostAddress>
 #include <QStringList>
 #include <QTimer>
+#include <QSignalBlocker>
 #include <QDebug>
 
 ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
@@ -38,6 +39,21 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     const QStringList interfaces = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
     ui->cmb_61850_monitoring_backend_interface->addItem(QString());
     ui->cmb_61850_monitoring_backend_interface->addItems(interfaces);
+    connect(ui->w_61850_network_config,
+            &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
+            this, [this]() {
+        // 等网络控件完成重新枚举/网侧恢复，再同步接收端网卡显示。
+        QTimer::singleShot(0, this, [this]() {
+            auto *combo = this->ui->cmb_61850_monitoring_backend_interface;
+            const QString previous = combo->currentText();
+            const QSignalBlocker blocker(combo);
+            combo->clear();
+            combo->addItem(QString());
+            combo->addItems(WISCOM::NETWORK::getPhysicalNetworkCards());
+            combo->setCurrentIndex(qMax(0, combo->findText(previous)));
+            refreshRemoteDeviceInterfaceDisplay();
+        });
+    });
     connect(ui->w_61850_network_config, &Iec61850NetworkConfigWidget::networkCardChanged,
             this, [this](const QString &) { refreshRemoteDeviceInterfaceDisplay(); });
     connect(ui->w_61850_network_config, &Iec61850NetworkConfigWidget::networkSideChanged,
@@ -183,7 +199,7 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     // 只有一张网卡或未启用双网时 B 网不可用：B 网只能作为双网的第二侧存在，
     // 保存的单网 B 配置视为旧数据，退回 A 网并落库修正。
     const bool useB = (cfg.netType == "B")
-        && (WISCOM::NETWORK::getNetworkCardsWithIp().size() >= 2)
+        && (WISCOM::NETWORK::getPhysicalNetworkCards().size() >= 2)
         && cfg.dualNetworkEnabled;
     if (cfg.netType == "B" && !useB) {
         cfg.netType = "A";

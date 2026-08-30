@@ -106,6 +106,8 @@
       </widget>
      </item>
      <item row="0" column="1">
+      <layout class="QHBoxLayout" name="hl_netcard">
+       <item>
       <widget class="QComboBox" name="cmb_netcard">
        <property name="minimumSize">
         <size>
@@ -114,6 +116,14 @@
         </size>
        </property>
       </widget>
+       </item>
+       <item>
+        <widget class="QToolButton" name="btn_refresh_netcards">
+         <property name="toolTip"><string>重新扫描网卡列表，保留已填写的网络参数</string></property>
+         <property name="toolButtonStyle"><enum>Qt::ToolButtonIconOnly</enum></property>
+        </widget>
+       </item>
+      </layout>
      </item>
      <item row="1" column="0">
       <widget class="QLabel" name="lbl_ip">

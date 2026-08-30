@@ -23,6 +23,7 @@ public:
     QHash<QString, bool> yxValues;
     QStringList yxWrites;
     QStringList ycWrites;
+    QVector<double> ycTargets;
 
     bool is104Connected() const override { return false; }
     int commonAddress() const override { return 0; }
@@ -46,6 +47,7 @@ public:
                     const QDateTime &) override
     {
         ycWrites.append(reference + QStringLiteral("=%1").arg(value, 0, 'f', 2));
+        ycTargets.append(value);
         return updateSucceeds;
     }
     bool sendRemoteControl(int, bool) override { return false; }
@@ -272,5 +274,85 @@ int main(int argc, char *argv[])
                       "手动模式缺少设置值时必须拒绝启动");
     }
 
+    // attempt 持久化失败的同步 stop：终态后不能再产生点结果或重试。
+    for (bool writeSucceeds : {true, false}) {
+        FakeTransport transport;
+        transport.updateSucceeds = writeSucceeds;
+        SequenceForwardingEngine engine(&transport);
+        bool terminal = false;
+        int results = 0;
+        int finishes = 0;
+        QObject::connect(&engine, &SequenceForwardingEngine::finished,
+                         [&](int, int, int, int, SequenceForwardingFinishReason) {
+            terminal = true;
+            ++finishes;
+        });
+        QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
+                         [&](const SequenceForwardingAttemptRecord &) { engine.stop(); });
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const SequenceForwardingResult &) { ++results; });
+        ok &= require(engine.start({item(1, 1, PointType::YC, "YC1")}, 0), "停止测试应启动");
+        ok &= require(waitForFinish(engine), "attempt 回调停止应结束任务");
+        QCoreApplication::processEvents();
+        ok &= require(terminal && finishes == 1 && results == 0 && transport.ycTargets.size() == 1,
+                      "终态后不再回报点完成，也不得继续重试");
+    }
+    // result 持久化槽位同步 stop 时，摘要计数必须已经一致。
+    for (bool writeSucceeds : {true, false}) {
+        FakeTransport transport;
+        transport.updateSucceeds = writeSucceeds;
+        SequenceForwardingEngine engine(&transport);
+        int processed = -1, succeeded = -1, failed = -1;
+        QObject::connect(&engine, &SequenceForwardingEngine::finished,
+                         [&](int, int p, int s, int f, SequenceForwardingFinishReason) {
+            processed = p; succeeded = s; failed = f;
+        });
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const SequenceForwardingResult &) { engine.stop(); });
+        engine.start({item(1, 1, PointType::YC, "YC1"), item(2, 2, PointType::YC, "YC2")}, 0);
+        ok &= require(waitForFinish(engine), "result 回调停止应结束任务");
+        ok &= require(processed == 1 && processed == succeeded + failed
+                          && succeeded == (writeSucceeds ? 1 : 0) && transport.ycTargets.size() == 1,
+                      "停止摘要计数应一致且第二点不得执行");
+    }
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        QObject::connect(&engine, &SequenceForwardingEngine::pointStarted,
+                         [&](int, int, const SequenceForwardingItem &) { engine.stop(); });
+        engine.start({item(1, 1, PointType::YC, "YC1")}, 0);
+        ok &= require(waitForFinish(engine) && transport.ycTargets.isEmpty(),
+                      "pointStarted 回调停止不得继续写值");
+    }
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        engine.start({item(1, 1, PointType::YC, "OLD")}, 0);
+        engine.stop();
+        engine.start({item(2, 1, PointType::YC, "NEW")}, 0);
+        ok &= require(waitForFinish(engine) && transport.ycWrites == QStringList{"NEW=2.00"},
+                      "停止后立即重启不执行旧队列回调");
+    }
+    for (bool manual : {false, true}) {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        QString recorded, attempted;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const SequenceForwardingResult &result) { recorded = result.sentValue; });
+        QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
+                         [&](const SequenceForwardingAttemptRecord &attempt) { attempted = attempt.value; });
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.ycValueOffset = 0.125;
+        config.ycTransferMode = manual ? SequenceForwardingTransferMode::Manual
+                                      : SequenceForwardingTransferMode::Automatic;
+        auto point = item(7, 1, PointType::YC, "YC7");
+        point.testValue = 7.123456789;
+        engine.start({point}, config);
+        ok &= require(waitForFinish(engine) && transport.ycTargets.size() == 1
+                          && recorded.toDouble() == transport.ycTargets.first()
+                          && attempted == recorded,
+                      "手动/自动遥测的实际发送值、尝试记录和结果记录必须一致");
+    }
     return ok ? 0 : 1;
 }

@@ -145,8 +145,18 @@ void NetworkConfigController::init()
 
     // 61850 绑定网卡下拉
     auto *network61850 = network61850Widget();
-    network61850->setNetworkCards(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
+    network61850->setNetworkCards(WISCOM::NETWORK::getPhysicalNetworkCards());
     network61850->setIedAddressToolsEnabled(true);
+    connect(network61850, &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
+            this, [this, network61850]() {
+        const QString previousCard = network61850->fields().netcard;
+        const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCards();
+        network61850->setNetworkCards(cards);
+        // 新增网口不覆盖用户输入；原列表为空时才回填首次发现的网卡。
+        if (previousCard.isEmpty() && !network61850->fields().netcard.isEmpty())
+            on61850NetcardChanged(network61850->fields().netcard);
+        network61850->setBNetworkEnabled(cards.size() >= 2);
+    });
     connect(network61850, &Iec61850NetworkConfigWidget::networkCardChanged, this,
             [this](const QString &netcard) { on61850NetcardChanged(netcard); });
     const QString initial61850Card = network61850->fields().netcard;
@@ -163,7 +173,7 @@ void NetworkConfigController::init()
             return;
         }
         // B 网依赖双网卡冗余，只有一个网卡时 B 网配置不可用，提示并退回 A 网
-        if (WISCOM::NETWORK::getPhysicalNetworkCardsWithIp().size() < 2) {
+        if (WISCOM::NETWORK::getPhysicalNetworkCards().size() < 2) {
             QMessageBox::warning(m_window, "B 网配置", "当前仅有一个网卡，B 网配置不可用。");
             network61850Widget()->setUseBNetwork(false);
             return;
@@ -398,7 +408,7 @@ void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
 void NetworkConfigController::updateBnetEnablement()
 {
     network61850Widget()->setBNetworkEnabled(
-        WISCOM::NETWORK::getPhysicalNetworkCardsWithIp().size() >= 2);
+        WISCOM::NETWORK::getPhysicalNetworkCards().size() >= 2);
 }
 
 void NetworkConfigController::updateConnStatus(QLabel *label, const QString &status)

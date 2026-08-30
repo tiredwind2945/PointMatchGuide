@@ -25,7 +25,7 @@ Iec61850NetworkConfigDialog::Iec61850NetworkConfigDialog(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850NetworkConfigDialog>())
 {
     ui->setupUi(this);
-    const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
+    const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCards();
     ui->w_network_config->setNetworkCards(cards);
     ui->w_network_config->setBNetworkEnabled(cards.size() >= 2);
     if (!cards.isEmpty())
@@ -37,6 +37,17 @@ Iec61850NetworkConfigDialog::Iec61850NetworkConfigDialog(QWidget *parent)
             this, &Iec61850NetworkConfigDialog::onNetworkSideChanged);
     connect(ui->w_network_config, &Iec61850NetworkConfigWidget::networkCardChanged,
             this, &Iec61850NetworkConfigDialog::onNetworkCardChanged);
+    connect(ui->w_network_config, &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
+            this, [this]() {
+        auto *widget = ui->w_network_config;
+        const QString previousCard = widget->fields().netcard;
+        const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCards();
+        widget->setNetworkCards(cards);
+        if (previousCard.isEmpty() && !widget->fields().netcard.isEmpty())
+            onNetworkCardChanged(widget->fields().netcard);
+        // setBNetworkEnabled 可能切回 A 网，保留现有槽位切换流程以保存 B 侧输入。
+        widget->setBNetworkEnabled(cards.size() >= 2);
+    });
     applySide(false);
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QHash>
 #include <QVector>
 
 #include "dbtypes.h"
@@ -29,6 +30,13 @@ bool manualYxValue(const QVariant &configuredValue, bool &value);
 
 /// 校验手动遥测设置值；拒绝无效、NaN 和 Inf。
 bool manualYcValue(const QVariant &configuredValue, double &value);
+
+/// 记录值可无损转换回发送目标，避免固定小数位截断。
+QString formatYcValue(double value);
+
+/// 同工程刷新保留按 RCD 主键记录的选择；已失效点不可勾选，新点仅首次加载默认勾选。
+bool restoredSelection(int rcdPointId, bool executable,
+                       const QHash<int, bool> &previous, bool firstLoad);
 
 /// 判定 RCD 点是否为可执行点，并返回稳定的不可执行原因代码。
 /// 返回空串表示可执行；否则返回原因代码（需求 7 节：

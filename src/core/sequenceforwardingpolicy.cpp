@@ -6,8 +6,20 @@
 #include <qmath.h>
 
 #include <algorithm>
+#include <limits>
 
 namespace SequenceForwardingPolicy {
+
+QString formatYcValue(double value)
+{
+    return QString::number(value, 'g', std::numeric_limits<double>::max_digits10);
+}
+
+bool restoredSelection(int rcdPointId, bool executable,
+                       const QHash<int, bool> &previous, bool firstLoad)
+{
+    return rcdPointId > 0 && executable && previous.value(rcdPointId, firstLoad);
+}
 
 namespace {
 constexpr const char *kCodeUnmapped = "UNMAPPED";
