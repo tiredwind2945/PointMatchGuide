@@ -14,7 +14,7 @@ struct Iec61850ReceiverEntry {
 
 struct Iec61850ReceiverConfig {
     bool directLink = false;
-    QString switchInterface;
+    QString switchInterface; ///< 左侧 IED 承载网卡的派生快照，不是独立的网卡选择。
     QVector<Iec61850ReceiverEntry> receivers;
 };
 

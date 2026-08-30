@@ -293,6 +293,25 @@ add_executable(pointmatchguide
     ${RESOURCE_FILES}
 )
 
+# 接收方接线方案、受控网络事务及主界面编排；与独立工具的 A/B 网络链路分开。
+set(RECEIVER_NETWORK_SOURCES
+    core/windowsnetworkresourcepolicy.cpp
+    app/windowsnetworkbroker.cpp
+    app/windowsnetworkstate.cpp
+    app/windowsnetworkrows.cpp
+    app/windowsreceivernetworkhelper.cpp
+    core/linuxnetworkresourcecodec.cpp
+    core/receivernetworkplan.cpp
+    core/managednetworktransaction.cpp
+    app/linuxreceivernetworkhelper.cpp
+    app/mainwindownetwork.cpp
+    ui/controllers/channelconfigreceivernetwork.cpp
+    ui/controllers/networkreceiverapply.cpp
+    ui/controllers/receivernetworkapplycontroller.cpp
+    ui/controllers/receivernetworkapplycontroller.h
+    ui/controllers/simu61850networkstart.cpp
+)
+target_sources(pointmatchguide PRIVATE ${RECEIVER_NETWORK_SOURCES})
 # 第三方头文件
 target_include_directories(pointmatchguide
     PRIVATE
@@ -443,6 +462,7 @@ add_executable(pmg_sequenceforwardingpersistence_test
     core/sequenceforwardingpolicy.cpp
     store/sequenceforwardingstore.cpp
 )
+
 target_include_directories(pmg_sequenceforwardingpersistence_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_sequenceforwardingpersistence_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_sequenceforwardingpersistence_test PROPERTIES
@@ -770,6 +790,8 @@ add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
+    app/main.cpp
+    ${RECEIVER_NETWORK_SOURCES}
     app/mainwindow.cpp
     ui/dialogs/logwindow.h
     ui/dialogs/logwindow.ui
@@ -1208,12 +1230,16 @@ add_test(NAME iec61850dualnetworkpolicy COMMAND pmg_iec61850dualnetworkpolicy_te
 # IEC 61850 服务网络输入校验：覆盖正常、边界和异常 IPv4/掩码/双网配置。
 add_executable(pmg_iec61850receiverconfig_test
     test/iec61850receiverconfigtest.cpp
+    core/receivernetworkplan.cpp
     core/iec61850receiverconfig.cpp
     core/iec61850networkvalidation.cpp
     core/iec61850clientreadinesspolicy.cpp
     ui/iec61850receiverconfigwidget.cpp
     ui/iec61850receiverconfigwidget.h
     ui/iec61850receiverconfigwidget.ui
+    custom_widgets/iec61850networkconfigwidget.cpp
+    custom_widgets/iec61850networkconfigwidget.h
+    custom_widgets/iec61850networkconfigwidget.ui
 )
 target_include_directories(pmg_iec61850receiverconfig_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_iec61850receiverconfig_test PRIVATE
@@ -1221,6 +1247,59 @@ target_link_libraries(pmg_iec61850receiverconfig_test PRIVATE
 set_target_properties(pmg_iec61850receiverconfig_test PROPERTIES
     AUTOMOC ON AUTOUIC ON AUTORCC OFF)
 add_test(NAME iec61850receiverconfig COMMAND pmg_iec61850receiverconfig_test)
+
+# 假网络后端覆盖切换、恢复、中断及写后失败，不修改宿主机网卡。
+add_executable(pmg_receivernetworktransaction_test
+    core/linuxnetworkresourcecodec.cpp
+    test/receivernetworktransactiontest.cpp
+    core/managednetworktransaction.cpp
+    core/receivernetworkplan.cpp
+    core/iec61850receiverconfig.cpp
+    core/iec61850networkvalidation.cpp
+)
+target_include_directories(pmg_receivernetworktransaction_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_receivernetworktransaction_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
+set_target_properties(pmg_receivernetworktransaction_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME receivernetworktransaction COMMAND pmg_receivernetworktransaction_test)
+set_tests_properties(receivernetworktransaction PROPERTIES TIMEOUT 30 LABELS "unit;integration")
+
+# Windows 原生后端链接检查、只读系统冒烟及假后端事务回归；绝不配置测试机网卡。
+add_executable(pmg_windowsreceivernetwork_test
+    test/windowsreceivernetworktest.cpp
+    app/windowsnetworkbroker.cpp
+    app/windowsnetworkstate.cpp
+    app/windowsnetworkrows.cpp
+    app/windowsreceivernetworkhelper.cpp
+    core/windowsnetworkresourcepolicy.cpp
+    core/managednetworktransaction.cpp
+    core/receivernetworkplan.cpp
+    core/iec61850receiverconfig.cpp
+    core/iec61850networkvalidation.cpp
+)
+target_include_directories(pmg_windowsreceivernetwork_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_windowsreceivernetwork_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
+if(WIN32)
+    target_link_libraries(pmg_windowsreceivernetwork_test PRIVATE ws2_32 iphlpapi advapi32 shell32)
+endif()
+set_target_properties(pmg_windowsreceivernetwork_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME windowsreceivernetwork COMMAND pmg_windowsreceivernetwork_test)
+set_tests_properties(windowsreceivernetwork PROPERTIES TIMEOUT 30 LABELS "unit;integration;smoke;read-only")
+
+# 显式 opt-in 的隔离 namespace 冒烟；默认跳过，不操作宿主机网络。
+add_executable(pmg_linuxreceivernetwork_smoke
+    core/linuxnetworkresourcecodec.cpp
+    test/linuxreceivernetworksmoketest.cpp
+    app/linuxreceivernetworkhelper.cpp
+    core/managednetworktransaction.cpp
+    core/receivernetworkplan.cpp
+    core/iec61850receiverconfig.cpp
+    core/iec61850networkvalidation.cpp
+)
+target_include_directories(pmg_linuxreceivernetwork_smoke PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_linuxreceivernetwork_smoke PRIVATE Qt5::Core Qt5::Network)
+set_target_properties(pmg_linuxreceivernetwork_smoke PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME linuxreceivernetwork_smoke COMMAND pmg_linuxreceivernetwork_smoke)
+set_tests_properties(linuxreceivernetwork_smoke PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77 LABELS "smoke;linux;opt-in")
 
 add_executable(pmg_iec61850networkvalidation_test
     test/iec61850networkvalidationtest.cpp
@@ -1368,6 +1447,9 @@ else()
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
 endif()
+
+# 左右网络控件与方案生成在同一回归内联动验证，保留上面的 UI 平台设置。
+set_property(TEST iec61850receiverconfig APPEND PROPERTY LABELS integration)
 
 # 构建树直接运行数据库测试时，QSQLITE 尚未由 windeployqt 复制到输出目录。
 # 从 Qt5_DIR 推导原始插件目录，保证测试不依赖打包步骤。

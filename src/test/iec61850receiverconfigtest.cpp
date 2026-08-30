@@ -1,9 +1,13 @@
 #include "core/iec61850clientreadinesspolicy.h"
 #include "core/iec61850receiverconfig.h"
+#include "core/receivernetworkplan.h"
+#include "custom_widgets/iec61850networkconfigwidget.h"
 #include "ui/iec61850receiverconfigwidget.h"
 
 #include <QComboBox>
 #include <QPushButton>
+#include <QLabel>
+#include <QLineEdit>
 #include <QRadioButton>
 #include <QSignalSpy>
 #include <QTableWidget>
@@ -33,6 +37,8 @@ private slots:
     void roundTripAndCorruptInput();
     void modeSwitchPreservesDraft();
     void rowEditingAndStatus();
+    void sharedInterfaceFollowsIedSelection();
+    void missingCarrierDoesNotFallBackToSnapshot();
     void threeClientRoles();
 };
 
@@ -110,6 +116,7 @@ void Iec61850ReceiverConfigTest::modeSwitchPreservesDraft()
     Iec61850ReceiverConfigWidget widget;
     widget.setInterfaces({"eth0", "eth1", "eth2"});
     const auto config = exampleConfig();
+    widget.setCarrierInterface(config.switchInterface);
     widget.setConfiguration(config);
     auto *table = widget.findChild<QTableWidget *>("tbw_receiver_list");
     auto *direct = widget.findChild<QRadioButton *>("rdo_receiver_direct");
@@ -140,6 +147,7 @@ void Iec61850ReceiverConfigTest::modeSwitchPreservesDraft()
 void Iec61850ReceiverConfigTest::rowEditingAndStatus()
 {
     Iec61850ReceiverConfigWidget widget;
+    widget.setCarrierInterface("eth0");
     widget.setConfiguration(exampleConfig());
     auto *table = widget.findChild<QTableWidget *>("tbw_receiver_list");
     auto *add = widget.findChild<QPushButton *>("btn_receiver_add");
@@ -163,6 +171,111 @@ void Iec61850ReceiverConfigTest::rowEditingAndStatus()
     save->click();
     QCOMPARE(requested.count(), 1);
     QVERIFY(widget.validateConfiguration().isEmpty());
+    auto *restore = widget.findChild<QPushButton *>("btn_receiver_restore");
+    QVERIFY(restore && restore->isEnabled());
+    QCOMPARE(save->text(), QString("保存并应用接收方网络"));
+    QSignalSpy restored(&widget, &Iec61850ReceiverConfigWidget::restoreRequested);
+    restore->click();
+    QCOMPARE(restored.count(), 1);
+    widget.setApplyStatus("已应用并验证");
+    QCOMPARE(widget.findChild<QLabel *>("lbl_receiver_apply_status")->text(), QString("已应用并验证"));
+    table->item(0, 3)->setText("172.16.0.11");
+    QVERIFY(widget.findChild<QLabel *>("lbl_receiver_apply_status")->text().contains("尚未保存"));
+}
+
+void Iec61850ReceiverConfigTest::sharedInterfaceFollowsIedSelection()
+{
+    // 与通道 Controller 使用相同的单向绑定，不访问系统网卡或启动服务。
+    Iec61850NetworkConfigWidget left;
+    Iec61850ReceiverConfigWidget right;
+    connect(&left, &Iec61850NetworkConfigWidget::networkCardSelectionChanged,
+            &right, &Iec61850ReceiverConfigWidget::setCarrierInterface);
+    right.setInterfaces({"eth0", "eth1", "eth2"});
+    left.setNetworkCards({"eth0", "eth1", "eth2"});
+    auto config = exampleConfig();
+    config.switchInterface = "eth2"; // 接收方快照不能反向覆盖左侧。
+    right.setConfiguration(config);
+    auto *shared = right.findChild<QLineEdit *>("le_receiver_switch_interface");
+    auto *leftCombo = left.findChild<QComboBox *>("cmb_netcard");
+    auto *direct = right.findChild<QRadioButton *>("rdo_receiver_direct");
+    auto *switchMode = right.findChild<QRadioButton *>("rdo_receiver_switch");
+    QVERIFY(shared && shared->isReadOnly() && leftCombo && direct && switchMode);
+    QVERIFY(!right.findChild<QComboBox *>("cmb_receiver_switch_interface"));
+    QCOMPARE(shared->text(), left.fields().netcard);
+    QCOMPARE(right.configuration().switchInterface, QString("eth0"));
+
+    QSignalSpy userSelection(&left, &Iec61850NetworkConfigWidget::networkCardChanged);
+    QSignalSpy changed(&right, &Iec61850ReceiverConfigWidget::configurationChanged);
+    right.setApplyStatus("已应用");
+    const Iec61850NetworkSettings fields{"eth1", "172.16.0.100", "255.255.255.0", {}};
+    left.setFields(fields); // 模拟工程/A-B 槽位回填，不应触发系统 IP 回填。
+    QCOMPARE(userSelection.count(), 0);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(shared->text(), fields.netcard);
+    QCOMPARE(left.fields().ip, fields.ip);
+    QVERIFY(right.findChild<QLabel *>("lbl_receiver_apply_status")->text().contains("尚未保存"));
+    right.setCarrierInterface(" eth1 ");
+    QCOMPARE(changed.count(), 1); // 同值同步不能递归或重复触发状态刷新。
+
+    left.setIedRows({{"IED1", "172.16.0.101", {}, true}});
+    ReceiverNetworkPlan plan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(right.configuration(), left.fields(), false,
+        false, left.iedRows(), &plan).isEmpty());
+    QCOMPARE(plan.carrier, fields.netcard);
+    for (const auto &peer : plan.peers)
+        QCOMPARE(peer.interfaceName, fields.netcard);
+
+    direct->setChecked(true);
+    leftCombo->setCurrentIndex(leftCombo->findText("eth2"));
+    QCOMPARE(userSelection.count(), 1);
+    QCOMPARE(right.configuration().switchInterface, QString("eth2"));
+    for (int row = 0; row < config.receivers.size(); ++row)
+        QCOMPARE(right.configuration().receivers[row].directInterface, config.receivers[row].directInterface);
+    QVERIFY(ReceiverNetworkPlanPolicy::build(right.configuration(), left.fields(), false,
+        false, left.iedRows(), &plan).isEmpty());
+    QCOMPARE(plan.carrier, QString("eth2"));
+    QCOMPARE(plan.peers.at(0).interfaceName, QString("eth0"));
+    QCOMPARE(plan.peers.at(1).interfaceName, QString("eth1"));
+    switchMode->setChecked(true);
+    QCOMPARE(shared->text(), QString("eth2"));
+
+    // 保存再加载：右侧恢复接收方列表，网卡仍由当前工程的左侧字段决定。
+    Iec61850ReceiverConfig saved;
+    QVERIFY(Iec61850ReceiverConfigPolicy::decode(
+        Iec61850ReceiverConfigPolicy::encode(right.configuration()), &saved));
+    QCOMPARE(saved.switchInterface, QString("eth2"));
+    left.setFields(fields);
+    right.setConfiguration(saved);
+    QCOMPARE(right.configuration().switchInterface, fields.netcard);
+    QCOMPARE(shared->text(), fields.netcard);
+    QCOMPARE(left.fields().ip, fields.ip);
+    QVERIFY(right.findChild<QLabel *>("lbl_receiver_apply_status")->text().contains("未校验"));
+}
+
+void Iec61850ReceiverConfigTest::missingCarrierDoesNotFallBackToSnapshot()
+{
+    Iec61850NetworkConfigWidget left;
+    Iec61850ReceiverConfigWidget right;
+    connect(&left, &Iec61850NetworkConfigWidget::networkCardSelectionChanged,
+            &right, &Iec61850ReceiverConfigWidget::setCarrierInterface);
+    left.setNetworkCards({"eth0", "eth1"});
+    left.setFields({"eth1", "172.16.0.100", "255.255.255.0", {}});
+    right.setConfiguration(exampleConfig());
+    left.setNetworkCards({"eth9"}); // 原网卡消失，不能改用右侧快照或另一张网卡。
+    right.setInterfaces({"eth9"});
+    QCOMPARE(left.fields().netcard, QString());
+    QCOMPARE(right.configuration().switchInterface, QString());
+    QVERIFY(right.findChild<QLineEdit *>("le_receiver_switch_interface")->text().isEmpty());
+    QVERIFY(right.validateConfiguration().contains("左侧"));
+    QCOMPARE(right.configuration().receivers.at(1).directInterface, QString("eth1"));
+    ReceiverNetworkPlan plan;
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(right.configuration(), left.fields(), false,
+        false, {{"IED1", "172.16.0.101", {}, true}}, &plan).isEmpty());
+    left.setNetworkCards({"eth0", "eth1"}); // 网卡重新出现也不静默选择。
+    QVERIFY(right.configuration().switchInterface.isEmpty());
+    left.setFields({"eth1", "172.16.0.100", "255.255.255.0", {}});
+    QCOMPARE(right.configuration().switchInterface, QString("eth1"));
+    QVERIFY(right.validateConfiguration().isEmpty());
 }
 
 void Iec61850ReceiverConfigTest::threeClientRoles()

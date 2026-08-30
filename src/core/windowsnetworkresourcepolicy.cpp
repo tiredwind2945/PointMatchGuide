@@ -1,0 +1,60 @@
+#include "windowsnetworkresourcepolicy.h"
+#include <QSet>
+#include <QUuid>
+
+bool WindowsNetworkResourcePolicy::validId(const QString &id)
+{
+    const QUuid uuid(id);
+    return !uuid.isNull() && uuid.toString() == id;
+}
+
+QJsonObject WindowsNetworkResourcePolicy::address(const QString &ip, const QString &id)
+{
+    return {{"dev", id}, {"local", ip}, {"prefixlen", 32}, {"skipSource", true}, {"manual", true}};
+}
+
+QJsonObject WindowsNetworkResourcePolicy::route(const QString &ip, const QString &id)
+{
+    // NETMGMT 是系统协议类型，不是归属凭据；归属仍由写前记录和完整快照判定。
+    return {{"dev", id}, {"dst", ip + "/32"}, {"gateway", "0.0.0.0"},
+            {"metric", 5}, {"protocol", 3}, {"immortal", true}, {"publish", false},
+            {"loopback", false}, {"autoconfigure", false}, {"sitePrefix", 32}, {"infinite", true}};
+}
+
+QString WindowsNetworkResourcePolicy::build(const ReceiverNetworkPlan &plan,
+    const QMap<QString, QString> &interfaceIds, QVector<ManagedNetworkResource> *output)
+{
+    if (!output)
+        return QStringLiteral("Windows 网络资源输出为空。");
+    const QString error = ReceiverNetworkPlanPolicy::validate(plan);
+    if (!error.isEmpty())
+        return error;
+    QVector<ManagedNetworkResource> result;
+    QSet<QString> cards, names;
+    for (const auto &peer : plan.peers) {
+        const QString id = interfaceIds.value(peer.interfaceName);
+        if (!validId(id) || (plan.directLink && cards.contains(id)))
+            return QStringLiteral("网卡未找到，或多个接收方实际选择了同一网卡：") + peer.interfaceName;
+        if (!names.contains(peer.interfaceName)) {
+            names.insert(peer.interfaceName);
+            cards.insert(id);
+            result.append({"link", id, true});
+        }
+    }
+    const QString carrier = interfaceIds.value(plan.carrier);
+    if (!validId(carrier) || !cards.contains(carrier))
+        return QStringLiteral("IED 承载网卡未参与接收方网络。");
+    // 先设置收发模型，再添加地址与路由；恢复时先删除路由/地址，再恢复收发模型。
+    if (plan.directLink) {
+        for (const auto &id : cards) {
+            result.append({"hostmode", id + "/send", true});
+            result.append({"hostmode", id + "/receive", true});
+        }
+    }
+    for (const auto &ip : plan.addresses)
+        result.append({"address", ip, address(ip, carrier)});
+    for (const auto &peer : plan.peers)
+        result.append({"route", peer.ip, route(peer.ip, interfaceIds.value(peer.interfaceName))});
+    *output = result;
+    return {};
+}

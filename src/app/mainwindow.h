@@ -86,9 +86,11 @@ public:
     LogManager *logManager() const { return m_logManager; }
 
 private:
+    void apply61850Configuration(bool startServer, bool restoreOnly = false);
+    void closeEvent(QCloseEvent *event) override;
     void closeCurrentProject();
     void refreshRecentProjectsMenu();
-    /// 刷新通道建立页中两个入站 MMS Client 的独立连接/报告状态。
+    /// 刷新接收方列表中各源 IP 的连接/报告状态。
     void update61850ClientReceiverStatus();
     /// 按当前对点模式应用界面显隐（主站模拟预验收仅保留 104 模拟 tab 与 104 通道分组）
     void applyProjectMode();

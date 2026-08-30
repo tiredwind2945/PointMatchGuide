@@ -1,0 +1,27 @@
+#pragma once
+
+#include "iec61850receiverconfig.h"
+#include "iec61850networktypes.h"
+#include "iec61850networkvalidation.h"
+#include <QJsonObject>
+#include <QStringList>
+
+// 网络接线与 A/B 网无关；一份 IED 地址绑定在承载网卡，通过逐接收方回程路由共享。
+struct ReceiverNetworkPeer { QString ip; QString interfaceName; };
+struct ReceiverNetworkPlan {
+    bool directLink = false;
+    QString carrier;
+    QString mask;
+    QStringList addresses; // 首项为本机地址，其余为选中的 IED 地址。
+    QVector<ReceiverNetworkPeer> peers;
+};
+
+namespace ReceiverNetworkPlanPolicy {
+QString build(const Iec61850ReceiverConfig &receivers,
+              const Iec61850NetworkSettings &network, bool useB, bool dualNetwork,
+              const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan);
+QString validate(const ReceiverNetworkPlan &plan);
+QJsonObject encode(const ReceiverNetworkPlan &plan);
+bool decode(const QJsonObject &json, ReceiverNetworkPlan *plan);
+QString preview(const ReceiverNetworkPlan &plan);
+}

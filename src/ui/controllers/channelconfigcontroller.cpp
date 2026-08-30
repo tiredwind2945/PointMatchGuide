@@ -29,6 +29,10 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
 {
     auto *editor = ui->w_61850_receiver_config;
     editor->setInterfaces(WISCOM::NETWORK::getPhysicalNetworkCards());
+    auto *iedNetwork = ui->w_61850_network_config;
+    connect(iedNetwork, &Iec61850NetworkConfigWidget::networkCardSelectionChanged,
+            editor, &Iec61850ReceiverConfigWidget::setCarrierInterface);
+    editor->setCarrierInterface(iedNetwork->fields().netcard);
     connect(ui->w_61850_network_config,
             &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
             this, [this]() {
@@ -55,6 +59,7 @@ static QString validateClientReportConfig(const Protocol61850Config &config)
 
 QString ChannelConfigController::refreshClientReceiverValidation()
 {
+    ui->w_61850_receiver_config->setCarrierInterface(ui->w_61850_network_config->fields().netcard);
     return ui->w_61850_receiver_config->validateConfiguration();
 }
 
@@ -104,11 +109,8 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
         || Iec61850ReceiverConfigPolicy::decode(cfg.receiverNetworkJson, &receivers);
     ui->w_61850_receiver_config->setEnabled(valid);
     if (!valid) {
-        ui->w_61850_receiver_config->setConfiguration({});
         QMessageBox::warning(m_window, QStringLiteral("接收方配置"),
             QStringLiteral("接收方配置格式损坏，已禁止编辑，避免覆盖原配置。"));
-    } else {
-        ui->w_61850_receiver_config->setConfiguration(receivers);
     }
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
@@ -160,6 +162,10 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
 
     // 按当前选中网络刷新 IP 列并过滤行
     m_network->refreshIedIpColumn();
+    // 左侧配置全部回填后再刷新右侧，避免上个工程或 JSON 内的网卡快照成为来源。
+    auto *editor = ui->w_61850_receiver_config;
+    editor->setCarrierInterface(networkWidget->fields().netcard);
+    editor->setConfiguration(valid ? receivers : Iec61850ReceiverConfig{});
 }
 
 bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)

@@ -70,8 +70,10 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
             setAllIedsChecked(false);
     });
 
-    connect(ui->cmb_netcard, &QComboBox::currentTextChanged,
-            this, &Iec61850NetworkConfigWidget::networkCardChanged);
+    connect(ui->cmb_netcard, &QComboBox::currentTextChanged, this, [this](const QString &card) {
+        emit networkCardChanged(card);
+        emit networkCardSelectionChanged(fields().netcard);
+    });
     // 未启用双网时不允许切到 B 网：B 网地址只作为双网的第二侧存在。
     connect(ui->chk_dual_network, &QCheckBox::toggled,
             this, &Iec61850NetworkConfigWidget::applyBNetworkEnablement);
@@ -97,10 +99,14 @@ Iec61850NetworkSettings Iec61850NetworkConfigWidget::fields() const
 
 void Iec61850NetworkConfigWidget::setFields(const Iec61850NetworkSettings &fields)
 {
+    const QString previousCard = this->fields().netcard;
     selectNetworkCard(fields.netcard);
     ui->le_ip->setText(fields.ip);
     ui->le_mask->setText(fields.mask);
     ui->le_gateway->setText(fields.gateway);
+    // 配置回填只通知展示层，不能触发系统 IP 回填而覆盖刚加载的配置。
+    if (previousCard != this->fields().netcard)
+        emit networkCardSelectionChanged(this->fields().netcard);
 }
 
 void Iec61850NetworkConfigWidget::setNetworkCards(const QStringList &cards)
@@ -114,6 +120,8 @@ void Iec61850NetworkConfigWidget::setNetworkCards(const QStringList &cards)
     // 原网卡消失时清空选择，避免将旧 IP 配置静默关联到另一张网卡。
     if (!current.isEmpty() || hadCards)
         ui->cmb_netcard->setCurrentIndex(index);
+    if (current.trimmed() != fields().netcard)
+        emit networkCardSelectionChanged(fields().netcard);
 }
 
 void Iec61850NetworkConfigWidget::selectNetworkCard(const QString &card)

@@ -2,8 +2,8 @@
 #include "projectmanagerdialog.h"
 #include "logindialog.h"
 #include "dbmanager.h"
-#include "core/linuxdirectlinkroutepolicy.h"
-#include "linuxdirectlinkroutehelper.h"
+#include "linuxreceivernetworkhelper.h"
+#include "windowsnetworkbroker.h"
 #include <powercomm/platform/privilegedhelper.h>
 #include "include/networkhelper.h"
 #include "privilegedsockettransfer.h"
@@ -135,36 +135,15 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
     return true;
 }
 
-/// pkexec 提权：为同网段双直连链路写入精确 /32 路由，并按回程路由过滤 ARP 应答。
-static bool applyDirectLinkRoutesFromJson(const QString &jsonPath)
-{
-#ifdef Q_OS_WIN
-    Q_UNUSED(jsonPath);
-    return false;
-#else
-    QFile file(jsonPath);
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
-    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
-    file.close();
-    QFile::remove(jsonPath);
-    if (!document.isObject())
-        return false;
-    const QJsonObject object = document.object();
-    const QString remoteIp = object.value(QStringLiteral("remoteDeviceIp")).toString();
-    const QString remoteInterface = object.value(QStringLiteral("remoteDeviceInterface")).toString();
-    const QString backendIp = object.value(QStringLiteral("monitoringBackendIp")).toString();
-    const QString backendInterface = object.value(QStringLiteral("monitoringBackendInterface")).toString();
-    const LinuxDirectLinkRouteConfig config{remoteIp, remoteInterface, backendIp, backendInterface};
-    const QString error = LinuxDirectLinkRouteHelper::apply(config);
-    if (!error.isEmpty())
-        qWarning().noquote() << error;
-    return error.isEmpty();
-#endif
-}
-
 int main(int argc, char *argv[])
 {
+    // Windows 使用 Qt 的 Unicode 命令行读取中文临时目录；助手不初始化任何页面。
+    if (argc >= 2 && (qstrcmp(argv[1], "--elevate-receiver-network") == 0
+        || qstrcmp(argv[1], "--apply-windows-receiver-network") == 0)) {
+        QCoreApplication app(argc, argv);
+        const int result = WindowsNetworkBroker::dispatch(app.arguments());
+        return result < 0 ? 1 : result;
+    }
     QStringList processArguments;
     processArguments.reserve(argc);
     for (int i = 0; i < argc; ++i)
@@ -179,6 +158,31 @@ int main(int argc, char *argv[])
     // ---- pkexec 提权处理：网络设置（无窗口，静默执行后退出）----
     if (argc >= 3) {
         QString arg1 = QString::fromLocal8Bit(argv[1]);
+        if (arg1 == "--apply-receiver-network") {
+            QCoreApplication a(argc, argv);
+            QFile request(QString::fromLocal8Bit(argv[2]));
+            if (!request.open(QIODevice::ReadOnly) || request.size() > 1024 * 1024)
+                return 1;
+            const auto object = QJsonDocument::fromJson(request.readAll()).object();
+            ReceiverNetworkPlan plan;
+            const bool restore = object.value("restore").toBool();
+            if (!object.value("restore").isBool()
+                || (!restore && !ReceiverNetworkPlanPolicy::decode(object.value("plan").toObject(), &plan))) {
+                qWarning() << "接收方网络请求不合法";
+                return 1;
+            }
+            QString error = LinuxReceiverNetworkHelper::apply(plan, restore);
+            if (error.isEmpty() && !restore && !object.value("socket").toString().isEmpty()) {
+                const int port = object.value("port").toInt();
+                if (port < 1 || port >= 1024)
+                    error = QStringLiteral("网络已应用，但特权端口参数不合法。");
+                else if (!PrivilegedSocketTransfer::bindAndSend("0.0.0.0", quint16(port), object.value("socket").toString(), &error))
+                    error.prepend(QStringLiteral("网络已应用，但端口预绑定失败："));
+            }
+            if (!error.isEmpty())
+                qWarning().noquote() << error;
+            return error.isEmpty() ? 0 : 1;
+        }
         if (arg1 == "--apply-net-104" || arg1 == "--apply-net-backend") {
             QCoreApplication a(argc, argv);
             bool ok = applyNetConfigFromJson(QString::fromLocal8Bit(argv[2]));
@@ -191,7 +195,8 @@ int main(int argc, char *argv[])
         }
         if (arg1 == "--apply-direct-link-routes") {
             QCoreApplication a(argc, argv);
-            return applyDirectLinkRoutesFromJson(QString::fromLocal8Bit(argv[2])) ? 0 : 1;
+            qWarning() << "旧双直连入口已停用，请通过接收方网络页面应用受控方案。";
+            return 1;
         }
     }
 

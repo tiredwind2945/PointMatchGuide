@@ -8,6 +8,7 @@
 #include "dbmanager.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
 #include "ui/controllers/iec61850networkapplycontroller.h"
+#include "receivernetworkapplycontroller.h"
 
 #include <QComboBox>
 #include <QLineEdit>
@@ -40,7 +41,10 @@ NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow 
     , m_window(window)
     , m_61850NetworkApplyController(
           std::make_unique<Iec61850NetworkApplyController>(window))
+    , m_receiverNetworkApplyController(std::make_unique<ReceiverNetworkApplyController>(window))
 {
+    connect(m_receiverNetworkApplyController.get(), &ReceiverNetworkApplyController::stateChanged,
+        ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::setApplyStatus);
 }
 
 NetworkConfigController::~NetworkConfigController() = default;

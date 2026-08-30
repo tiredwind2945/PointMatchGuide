@@ -50,7 +50,7 @@ QString Iec61850ReceiverConfigPolicy::validate(const Iec61850ReceiverConfig &con
     if (enabled == 0)
         return QStringLiteral("请至少启用一个接收方");
     if (!config.directLink && config.switchInterface.trimmed().isEmpty())
-        return QStringLiteral("请选择交换机接入网卡");
+        return QStringLiteral("请在左侧选择 IED 网卡，交换机接入共用该网卡");
     return {};
 }
 

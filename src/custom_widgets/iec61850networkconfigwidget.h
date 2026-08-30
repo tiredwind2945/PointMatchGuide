@@ -48,7 +48,10 @@ public:
 signals:
     /// 仅请求重新枚举；系统网卡查询由外部编排层执行。
     void refreshNetworkCardsRequested();
+    /// 用户选择网卡的意图，外部可据此回填系统 IP；不由 setFields 触发。
     void networkCardChanged(const QString &netcard);
+    /// 当前选择实际变化（包括配置回填、网卡刷新），仅用于同步展示。
+    void networkCardSelectionChanged(const QString &netcard);
     void networkSideChanged(bool useB);
     void swapIedAddressesRequested();
     void copyIedAddressesRequested();

@@ -104,6 +104,9 @@ public:
     void setStandaloneNetworkMode(bool useBNetwork, bool dualNetworkEnabled);
     /// 独立工具启动按钮的前置编排；处理器负责在异步网络设置成功后调用 startServer()。
     void setStandaloneStartHandler(std::function<void()> handler);
+    void setProjectStartHandler(std::function<void()> handler);
+    /// 仅由网络应用成功回调调用，避免再次分派到网络设置入口。
+    void startServerAfterNetworkApply();
     bool isServerRunning() const;    // 供"模拟值"列编辑委托判断
     /// 启动和停止过程中也不允许提交接收方身份变更。
     bool isServerActive() const;
@@ -251,6 +254,8 @@ private:
     QString m_pendingGooseNetcard;
     QString m_lastStartError;
     std::function<void()> m_standaloneStartHandler;
+    std::function<void()> m_projectStartHandler;
+    bool m_projectNetworkAuthorized = false;
 
     std::unique_ptr<Ported61850Server> m_server;
     // 服务是否曾被成功启动：工作线程仅在 startServer 成功时创建。

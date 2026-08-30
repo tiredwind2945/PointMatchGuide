@@ -20,6 +20,7 @@ class QJsonObject;
 class MainWindow;
 class Iec61850NetworkConfigWidget;
 class Iec61850NetworkApplyController;
+class ReceiverNetworkApplyController;
 
 /// 61850 A/B 网各自的网卡与本机网络配置槽位
 struct NetConfigPair
@@ -77,6 +78,9 @@ public:
     /// 保存并应用 61850 本机网络；网络确认生效后再执行完成回调。
     /// 配置成功后回传预绑定的监听句柄；-1 表示端口无需预提权。
     void applyNetConfig61850(const std::function<void(qintptr)> &onApplied = {});
+    bool isReceiverNetworkBusy() const;
+    void applyReceiverNetwork(bool startServer, bool restoreOnly,
+        const std::function<void(bool, qintptr, const QString &)> &completion);
 
     // ---- 61850 A/B 网 ----
     void setNetSlots(const NetConfigPair &a, const NetConfigPair &b);
@@ -170,6 +174,7 @@ private:
     Ui::MainWindow *ui;
     MainWindow *m_window;
     std::unique_ptr<Iec61850NetworkApplyController> m_61850NetworkApplyController;
+    std::unique_ptr<ReceiverNetworkApplyController> m_receiverNetworkApplyController;
 
     // ---- 104 连接测试 ----
     QTcpSocket *m_testSocket = nullptr;

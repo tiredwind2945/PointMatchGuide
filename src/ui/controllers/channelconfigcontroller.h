@@ -36,6 +36,8 @@ public:
     /// 保存接入方案及接收方列表，不修改系统网络。
     /// 源 IP 只用于识别主动连入 Server 的角色，不作为访问控制。
     QString saveClientReceiverConfig(int projectId);
+    /// 将接线方案与当前 IED 网络一次性保存；校验失败不写库。
+    QString saveReceiverNetworkConfig(int projectId);
 
     // ---- 61850 协议级配置（高级配置弹窗读写）----
     QString protocolVersion() const { return m_61850Version; }

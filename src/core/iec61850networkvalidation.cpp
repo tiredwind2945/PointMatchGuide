@@ -110,6 +110,21 @@ QString Iec61850NetworkValidation::validateDualNetwork(
     return {};
 }
 
+QString Iec61850NetworkValidation::validateBoundServiceAddresses(const QString &localIp,
+    const QStringList &iedIps, const QStringList &actualIps)
+{
+    if (localIp.trimmed().isEmpty())
+        return QStringLiteral("本机服务 IP 未配置。");
+    QStringList expected = iedIps;
+    expected.prepend(localIp);
+    expected.removeDuplicates();
+    QStringList missing;
+    for (const auto &ip : expected)
+        if (!actualIps.contains(ip)) missing.append(ip);
+    return missing.isEmpty() ? QString()
+        : QStringLiteral("网卡缺少本机或所选 IED 服务 IP：\n") + missing.join('\n');
+}
+
 bool Iec61850NetworkValidation::isSameSubnet(const QString &leftIp,
                                              const QString &rightIp,
                                              const QString &maskText)

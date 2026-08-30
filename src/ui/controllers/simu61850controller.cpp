@@ -1,4 +1,5 @@
 #include "simu61850controller.h"
+#include "core/iec61850networkvalidation.h"
 #include "core/iec61850receiverconfig.h"
 #include "ui/dialogs/iec61850simuhelper.h"
 #include "./ui_mainwindow.h"
@@ -1235,6 +1236,10 @@ bool Simu61850Controller::askYCValue(int row, const QString &title, double *outV
 
 void Simu61850Controller::onStart()
 {
+    if (m_mode == Mode::Project && m_projectStartHandler && !m_projectNetworkAuthorized) {
+        m_projectStartHandler();
+        return;
+    }
     if (m_mode == Mode::Standalone) {
         if (m_scdFile.isEmpty() || !QFileInfo::exists(m_scdFile)) {
             QMessageBox::warning(m_window, "61850服务", "请先选择有效的 SCD 文件。");
@@ -1299,8 +1304,7 @@ void Simu61850Controller::onStart()
 
     // 读取已保存的 61850 协议配置（网卡/本机IP/MMS端口），决定仿真服务绑定地址
     const Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
-    m_clientReadinessConfig = {cfg.remoteDeviceClientIp,
-                               cfg.monitoringBackendClientIp};
+    reloadClientReadinessConfig(); // 启动不能把多接收方列表重置为两个固定角色。
     const QString configError = Iec61850DualNetworkPolicy::validateConfig(cfg);
     if (!configError.isEmpty()) {
         QMessageBox::warning(m_window, "61850服务", configError);
@@ -1386,18 +1390,17 @@ void Simu61850Controller::onStart()
         }
         const WISCOM::NETWORK::NetcardInfo nci =
             WISCOM::NETWORK::getNetcardInfoByName(card);
-        if (!nci.valid || nci.ip != configuredIp) {
+        if (!nci.valid) {
             QMessageBox::warning(m_window, "61850服务",
-                QString("%1网网卡“%2”当前IP为 %3，与配置IP %4 不一致，无法启动服务。")
-                    .arg(leg, card, nci.valid ? nci.ip : QStringLiteral("未就绪"), configuredIp));
-            appendEvent(QString("启动失败: %1网网卡 %2 未就绪或IP不一致").arg(leg, card));
+                QString("%1网网卡“%2”尚未就绪，无法启动服务。").arg(leg, card));
+            appendEvent(QString("启动失败: %1网网卡 %2 未就绪").arg(leg, card));
             return;
         }
-        const QStringList missing = WISCOM::NETWORK::missingIpv4Addresses(
-            nci.ipv4Addresses, expectedAddressesByLeg.value(leg));
-        if (!missing.isEmpty()) {
-            const QString error = QStringLiteral("%1网网卡“%2”缺少所选 IED 服务 IP：\n%3")
-                                      .arg(leg, card, missing.join(QStringLiteral("\n")));
+        // 新接线方案不替换网卡原主 IP；检查完整地址集，不能仅比较枚举中的第一个 IP。
+        const QString boundError = Iec61850NetworkValidation::validateBoundServiceAddresses(
+            configuredIp, expectedAddressesByLeg.value(leg), nci.ipv4Addresses);
+        if (!boundError.isEmpty()) {
+            const QString error = QStringLiteral("%1网网卡“%2”：%3").arg(leg, card, boundError);
             QMessageBox::warning(m_window, "61850服务", error);
             appendEvent(QStringLiteral("启动失败: ") + error);
             return;

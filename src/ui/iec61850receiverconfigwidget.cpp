@@ -39,8 +39,6 @@ Iec61850ReceiverConfigWidget::Iec61850ReceiverConfigWidget(QWidget *parent)
         refreshMode();
         edited();
     });
-    connect(m_ui->cmb_receiver_switch_interface, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, [this]() { edited(); });
     connect(m_ui->btn_receiver_add, &QPushButton::clicked, this, [this]() {
         const auto config = configuration();
         QString name;
@@ -65,6 +63,7 @@ Iec61850ReceiverConfigWidget::Iec61850ReceiverConfigWidget(QWidget *parent)
         }
     });
     connect(m_ui->btn_receiver_save, &QPushButton::clicked, this, &Iec61850ReceiverConfigWidget::saveRequested);
+    connect(m_ui->btn_receiver_restore, &QPushButton::clicked, this, &Iec61850ReceiverConfigWidget::restoreRequested);
     setConfiguration(Iec61850ReceiverConfigPolicy::defaults());
 }
 
@@ -103,7 +102,7 @@ Iec61850ReceiverConfig Iec61850ReceiverConfigWidget::configuration() const
 {
     Iec61850ReceiverConfig config;
     config.directLink = m_ui->rdo_receiver_direct->isChecked();
-    config.switchInterface = m_ui->cmb_receiver_switch_interface->currentData().toString();
+    config.switchInterface = m_carrierInterface;
     const auto *table = m_ui->tbw_receiver_list;
     for (int row = 0; row < table->rowCount(); ++row) {
         config.receivers.append({table->item(row, Name)->text().trimmed(),
@@ -121,12 +120,13 @@ void Iec61850ReceiverConfigWidget::setConfiguration(const Iec61850ReceiverConfig
     m_ui->tbw_receiver_list->setRowCount(0);
     m_ui->rdo_receiver_direct->setChecked(config.directLink);
     m_ui->rdo_receiver_switch->setChecked(!config.directLink);
-    fillInterfaces(m_ui->cmb_receiver_switch_interface, m_interfaces, config.switchInterface);
+    // switchInterface 仅为保存时的派生快照；加载接收方配置不能改变左侧承载卡。
     for (const auto &receiver : config.receivers)
         appendReceiver(receiver);
     refreshMode();
     m_loading = false;
     m_ui->lbl_receiver_error->clear();
+    setApplyStatus(QStringLiteral("未校验系统网络：请应用后再启动服务"));
 }
 
 void Iec61850ReceiverConfigWidget::setInterfaces(const QStringList &interfaces)
@@ -145,7 +145,18 @@ void Iec61850ReceiverConfigWidget::refreshMode()
     m_ui->tbw_receiver_list->setColumnHidden(Interface, !direct);
     m_ui->lbl_receiver_mode_hint->setText(direct
         ? QStringLiteral("各接收方分别直连不同网卡；两台远动机加一台后台需配置三张网卡。")
-        : QStringLiteral("所有接收方经交换机连接同一张本机网卡，无需逐接收方指定网卡。"));
+        : QStringLiteral("所有接收方与所选 IED 共用左侧网卡；请在左侧修改网卡，此处自动同步。"));
+}
+
+void Iec61850ReceiverConfigWidget::setCarrierInterface(const QString &interfaceName)
+{
+    const QString carrier = interfaceName.trimmed();
+    if (m_carrierInterface == carrier)
+        return;
+    m_carrierInterface = carrier;
+    m_ui->le_receiver_switch_interface->setText(carrier);
+    // 网卡改变使旧的“已应用”状态失效；直连行的网卡草稿保持不变。
+    edited();
 }
 
 void Iec61850ReceiverConfigWidget::edited()
@@ -153,7 +164,13 @@ void Iec61850ReceiverConfigWidget::edited()
     if (m_loading)
         return;
     validateConfiguration();
+    setApplyStatus(QStringLiteral("配置已修改，尚未保存和应用"));
     emit configurationChanged();
+}
+
+void Iec61850ReceiverConfigWidget::setApplyStatus(const QString &status)
+{
+    m_ui->lbl_receiver_apply_status->setText(status);
 }
 
 QString Iec61850ReceiverConfigWidget::validateConfiguration()

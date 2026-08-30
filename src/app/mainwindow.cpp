@@ -161,7 +161,8 @@ void MainWindow::initUI()
     // 构建上会破坏堆导致启动闪退（已实测二分确认）；QPixmap 走图片格式插件（qsvg），
     // 稳定可用（下方 logo 与 QSS 图片均走此路径）。
     this->setWindowIcon(QIcon(QPixmap(":/resources/appicon.svg")));
-    ui->lbl_logo->setPixmap(QPixmap(":/resources/stategrid_h1_white.svg").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    // 主页品牌 Logo 从内嵌资源加载，保留现有尺寸并等比缩放。
+    ui->lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
 
@@ -309,24 +310,9 @@ void MainWindow::initChannelConfigPage()
         }
     });
     connect(ui->btn_netconfig_61850, &QPushButton::clicked, this, [this]() {
-        if (!DBManager::instance().isProjectOpen()) {
-            QMessageBox::warning(this, "61850保存配置", "请先打开工程！");
-            return;
-        }
-        int projectId = DBManager::instance().currentProjectId();
-        QString err = m_channelCtrl->saveSection61850(projectId);
-        if (!err.isEmpty()) {
-            QMessageBox::warning(this, "61850保存配置", "61850配置保存失败:\n" + err);
-            return;
-        }
-        // 本机 B 网配置确认生效后再启动服务，避免异步提权期间提前绑定失败。
-        m_netConfigCtrl->applyNetConfig61850([this](qintptr listenSocket) {
-            if (m_simu61850Ctrl) {
-                m_simu61850Ctrl->setExternalListenSocket(listenSocket);
-                m_simu61850Ctrl->startServer();
-            }
-        });
+        apply61850Configuration(true);
     });
+    m_simu61850Ctrl->setProjectStartHandler([this]() { apply61850Configuration(true); });
 
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::serverStateChanged,
             this, [this](Ported61850Server::ServerState state) {
@@ -394,28 +380,9 @@ void MainWindow::initChannelConfigPage()
     connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::configurationChanged,
             this, &MainWindow::update61850ClientReceiverStatus);
     connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::saveRequested,
-            this, [this]() {
-        if (!DBManager::instance().isProjectOpen()) {
-            QMessageBox::warning(this, "接收方配置", "请先打开工程！");
-            return;
-        }
-        if (m_simu61850Ctrl && m_simu61850Ctrl->isServerActive()) {
-            QMessageBox::warning(this, "接收方配置", "请先停止 61850 服务，再保存接入方案。");
-            return;
-        }
-        const QString error = m_channelCtrl->saveClientReceiverConfig(
-            DBManager::instance().currentProjectId());
-        if (!error.isEmpty()) {
-            QMessageBox::warning(this, "接收方配置", "配置保存失败：\n" + error);
-            return;
-        }
-        if (m_simu61850Ctrl)
-            m_simu61850Ctrl->reloadClientReadinessConfig();
-        update61850ClientReceiverStatus();
-        QMessageBox::information(this, "接收方配置",
-            "接入方案及接收方识别配置已保存。\n"
-            "本次未修改 Linux 网卡、路由或 ARP 参数，也未清理已有直连路由。");
-    });
+            this, [this]() { apply61850Configuration(false); });
+    connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::restoreRequested,
+            this, [this]() { apply61850Configuration(false, true); });
 
 }
 
@@ -428,7 +395,7 @@ void MainWindow::update61850ClientReceiverStatus()
         const auto &receiver = config.receivers[row];
         ui->w_61850_receiver_config->setReceiverStatus(row,
             receiver.enabled ? m_simu61850Ctrl->clientReceiverStatusForIp(receiver.ip)
-                             : QStringLiteral("未启用识别"));
+                             : QStringLiteral("未启用"));
     }
 }
 
@@ -672,6 +639,8 @@ bool MainWindow::isMasterSimWorkspaceActive() const
 
 void MainWindow::closeCurrentProject()
 {
+    if (m_netConfigCtrl->isReceiverNetworkBusy())
+        return;
     if (m_currentProjectDir.isEmpty()) {
         qDebug() << "No project to close.";
         return;
@@ -753,6 +722,8 @@ void MainWindow::refreshRecentProjectsMenu()
             continue;
         QAction *act = m_recentMenu->addAction(r.name);
         connect(act, &QAction::triggered, this, [this, path = r.path]() {
+            if (m_netConfigCtrl->isReceiverNetworkBusy())
+                return;
             if (QFile::exists(path + "/project.db")) {
                 DBManager::instance().openProject(path);
                 loadProjectContext(path);
@@ -777,6 +748,10 @@ void MainWindow::refreshRecentProjectsMenu()
 
 void MainWindow::loadProjectContext(const QString &projectDir)
 {
+    if (m_netConfigCtrl->isReceiverNetworkBusy()) {
+        QMessageBox::warning(this, "切换工程", "网络操作正在进行，请完成后再切换工程。");
+        return;
+    }
     if (m_validationCtrl) m_validationCtrl->resetValidationState();
     if (m_stationCheckCtrl) m_stationCheckCtrl->reset();   // 切换工程时清空上次对点结果
     if (m_masterStationPointMatchController) m_masterStationPointMatchController->reset();

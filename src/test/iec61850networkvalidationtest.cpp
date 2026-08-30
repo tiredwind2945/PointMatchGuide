@@ -20,6 +20,19 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
 
+    // 已有 DHCP/主地址排在前面时，辅助本机 IP 和 IED IP 齐全即可启动。
+    const QStringList bound{"10.1.1.50", "172.16.0.100", "172.16.0.101"};
+    check(Iec61850NetworkValidation::validateBoundServiceAddresses(
+        "172.16.0.100", {"172.16.0.101"}, bound).isEmpty(), "secondary local IP is accepted");
+    check(!Iec61850NetworkValidation::validateBoundServiceAddresses(
+        "172.16.0.102", {"172.16.0.101"}, bound).isEmpty(), "missing local address blocks startup");
+    check(!Iec61850NetworkValidation::validateBoundServiceAddresses(
+        "172.16.0.100", {"172.16.0.102"}, bound).isEmpty(), "missing IED address blocks startup");
+    check(!Iec61850NetworkValidation::validateBoundServiceAddresses(
+        "", {}, bound).isEmpty(), "empty local address blocks startup");
+    check(!Iec61850NetworkValidation::validateBoundServiceAddresses(
+        "172.16.0.100", {"172.16.0.101"}, {}).isEmpty(), "empty actual address set blocks startup");
+
     // 接收方输入必须保持四段 IPv4 语义，不能被宽松解析器补全成其他地址。
     const QStringList invalidClients{
         "192.168.1", "192.168.1.", "192.168.1.256", "1", "3232235786",

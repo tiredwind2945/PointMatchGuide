@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 /// IEC 61850 服务端单侧网络输入。
 struct Iec61850NetworkSettings
@@ -24,6 +25,10 @@ public:
 
     /// 成功返回空字符串，失败返回可直接展示的中文原因。
     static QString validate(const Iec61850NetworkSettings &settings);
+
+    /// 增量网络应用可能把本机 IP 添加为辅助地址；启动要求地址存在，不要求它是首个地址。
+    static QString validateBoundServiceAddresses(const QString &localIp,
+        const QStringList &iedIps, const QStringList &actualIps);
 
     /// 校验 A/B 双网不能复用同一网卡或同一地址。
     static QString validateDualNetwork(const Iec61850NetworkSettings &networkA,

@@ -10,8 +10,8 @@
    </layout></item>
    <item><widget class="QWidget" name="w_receiver_switch_interface"><layout class="QHBoxLayout" name="hl_switch_interface">
     <property name="leftMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property>
-    <item><widget class="QLabel" name="lbl_switch_interface"><property name="text"><string>交换机接入网卡：</string></property></widget></item>
-    <item><widget class="QComboBox" name="cmb_receiver_switch_interface"/></item>
+    <item><widget class="QLabel" name="lbl_switch_interface"><property name="text"><string>共用左侧网卡：</string></property></widget></item>
+    <item><widget class="QLineEdit" name="le_receiver_switch_interface"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>请在左侧选择 IED 网卡</string></property><property name="toolTip"><string>与左侧 IED 网络配置共用同一张网卡，请在左侧修改。</string></property></widget></item>
    </layout></widget></item>
    <item><widget class="QLabel" name="lbl_receiver_mode_hint"><property name="wordWrap"><bool>true</bool></property></widget></item>
    <item><widget class="QTableWidget" name="tbw_receiver_list">
@@ -19,7 +19,7 @@
     <property name="selectionBehavior"><enum>QAbstractItemView::SelectRows</enum></property>
     <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
     <property name="alternatingRowColors"><bool>true</bool></property>
-    <column><property name="text"><string>启用识别</string></property></column>
+    <column><property name="text"><string>启用接收方</string></property></column>
     <column><property name="text"><string>接收方名称</string></property></column>
     <column><property name="text"><string>角色</string></property></column>
     <column><property name="text"><string>Client 源 IP</string></property></column>
@@ -31,8 +31,10 @@
     <item><widget class="QPushButton" name="btn_receiver_remove"><property name="text"><string>删除选中接收方</string></property></widget></item>
    </layout></item>
    <item><widget class="QLabel" name="lbl_receiver_error"><property name="styleSheet"><string notr="true">color: #c62828;</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-   <item><widget class="QLabel" name="lbl_receiver_apply_notice"><property name="text"><string>当前仅保存接入方案及接收方识别配置，不修改 Linux 网卡、路由或 ARP 参数。已有直连路由不会因切换选项而清除；系统网络应用及切换恢复将在后续接入。</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-   <item><widget class="QPushButton" name="btn_receiver_save"><property name="text"><string>保存接收方配置（不应用系统网络）</string></property></widget></item>
+   <item><widget class="QLabel" name="lbl_receiver_apply_notice"><property name="text"><string>Windows/Linux：保存并应用当前接收方及左侧所选 IED 网络。两种方式均由左侧网卡承载 IED IP；交换机共用该网卡，直连则分别指定接收方网卡且须包含左侧网卡。仅配置同网段单网服务，不修改默认网关、网桥、DHCP 或永久网络配置。切换前须停服务并调整实际接线；系统重启后需重新应用。</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
+   <item><widget class="QLabel" name="lbl_receiver_apply_status"><property name="wordWrap"><bool>true</bool></property></widget></item>
+   <item><widget class="QPushButton" name="btn_receiver_save"><property name="text"><string>保存并应用接收方网络</string></property></widget></item>
+   <item><widget class="QPushButton" name="btn_receiver_restore"><property name="text"><string>恢复本工具的网络改动</string></property></widget></item>
   </layout>
  </widget>
  <resources/>
