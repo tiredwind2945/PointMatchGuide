@@ -435,8 +435,10 @@ void MainWindow::initChannelConfigPage()
         const Protocol61850Config config = DBManager::instance().loadProtocol61850Config(
             DBManager::instance().currentProjectId());
         // 写主机路由只依赖两张物理网卡，不依赖 61850 Server 的 A/B 双网服务开关。
-        const LinuxDirectLinkRouteConfig routes{config.remoteDeviceClientIp, config.netcard,
-                                                 config.monitoringBackendClientIp, config.netcardB};
+        const LinuxDirectLinkRouteConfig routes{config.remoteDeviceClientIp,
+                                                 config.remoteDeviceInterface,
+                                                 config.monitoringBackendClientIp,
+                                                 config.monitoringBackendInterface};
         const QString routeError = LinuxDirectLinkRoutePolicy::validate(routes);
         if (!routeError.isEmpty()) {
             QMessageBox::warning(this, "报告接收方配置",

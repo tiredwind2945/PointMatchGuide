@@ -17,6 +17,7 @@
 #include <QHostAddress>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
+#include <QStringList>
 #include <QDebug>
 
 ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
@@ -33,6 +34,12 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     auto *clientIpValidator = new QRegularExpressionValidator(ipv4Pattern, this);
     ui->le_61850_remote_device_client_ip->setValidator(clientIpValidator);
     ui->le_61850_monitoring_backend_client_ip->setValidator(clientIpValidator);
+    const QStringList interfaces = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
+    for (QComboBox *combo : {ui->cmb_61850_remote_device_interface,
+                              ui->cmb_61850_monitoring_backend_interface}) {
+        combo->addItem(QString());
+        combo->addItems(interfaces);
+    }
 }
 // 计算 IPv4 网络号（ip & mask），用于校验本机 IP 是否属于所选网卡的网段
 static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
@@ -134,8 +141,14 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_61850SvEnabled     = cfg.svEnabled;
     m_61850RemoteDeviceClientIp = cfg.remoteDeviceClientIp;
     m_61850MonitoringBackendClientIp = cfg.monitoringBackendClientIp;
+    m_61850RemoteDeviceInterface = cfg.remoteDeviceInterface;
+    m_61850MonitoringBackendInterface = cfg.monitoringBackendInterface;
     ui->le_61850_remote_device_client_ip->setText(cfg.remoteDeviceClientIp);
     ui->le_61850_monitoring_backend_client_ip->setText(cfg.monitoringBackendClientIp);
+    m_network->selectNetcard(ui->cmb_61850_remote_device_interface,
+                             cfg.remoteDeviceInterface);
+    m_network->selectNetcard(ui->cmb_61850_monitoring_backend_interface,
+                             cfg.monitoringBackendInterface);
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
 // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
@@ -306,6 +319,8 @@ const Iec61850NetworkSettings fields = networkWidget->fields();
     protoCfg.svEnabled    = m_61850SvEnabled;
     protoCfg.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
     protoCfg.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
+    protoCfg.remoteDeviceInterface = m_61850RemoteDeviceInterface;
+    protoCfg.monitoringBackendInterface = m_61850MonitoringBackendInterface;
     const QString clientConfigError = validateClientReportConfig(protoCfg);
     if (!clientConfigError.isEmpty()) {
         QMessageBox::warning(m_window, "61850保存配置", clientConfigError);
@@ -345,6 +360,8 @@ QString ChannelConfigController::saveProtocol61850DialogSettings(int projectId)
     protoCfg.svEnabled     = m_61850SvEnabled;
     protoCfg.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;
     protoCfg.monitoringBackendClientIp = m_61850MonitoringBackendClientIp;
+    protoCfg.remoteDeviceInterface = m_61850RemoteDeviceInterface;
+    protoCfg.monitoringBackendInterface = m_61850MonitoringBackendInterface;
     const QString clientConfigError = validateClientReportConfig(protoCfg);
     if (!clientConfigError.isEmpty())
         return clientConfigError;
@@ -359,6 +376,9 @@ QString ChannelConfigController::syncClientReceiverConfigFromUi()
     m_61850RemoteDeviceClientIp = ui->le_61850_remote_device_client_ip->text().trimmed();
     m_61850MonitoringBackendClientIp =
         ui->le_61850_monitoring_backend_client_ip->text().trimmed();
+    m_61850RemoteDeviceInterface = ui->cmb_61850_remote_device_interface->currentText().trimmed();
+    m_61850MonitoringBackendInterface =
+        ui->cmb_61850_monitoring_backend_interface->currentText().trimmed();
 
     Protocol61850Config config;
     config.remoteDeviceClientIp = m_61850RemoteDeviceClientIp;

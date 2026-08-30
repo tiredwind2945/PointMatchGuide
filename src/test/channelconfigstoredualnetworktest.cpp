@@ -54,6 +54,8 @@ int main(int argc, char *argv[])
         config.selectedIeds = QStringList{QStringLiteral("IED1"), QStringLiteral("IED2")};
         config.remoteDeviceClientIp = QStringLiteral("192.168.10.10");
         config.monitoringBackendClientIp = QStringLiteral("192.168.10.20");
+        config.remoteDeviceInterface = QStringLiteral("eth2");
+        config.monitoringBackendInterface = QStringLiteral("eth3");
         CHECK(store.saveProtocol61850Config(1, config), "save dual network config");
 
         const Protocol61850Config loaded = store.loadProtocol61850Config(1);
@@ -67,6 +69,9 @@ int main(int argc, char *argv[])
         CHECK(loaded.remoteDeviceClientIp == "192.168.10.10"
                   && loaded.monitoringBackendClientIp == "192.168.10.20",
               "load client source IP identity configuration");
+        CHECK(loaded.remoteDeviceInterface == "eth2"
+                  && loaded.monitoringBackendInterface == "eth3",
+              "load direct-link physical interface configuration");
 
         database.close();
     }

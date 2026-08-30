@@ -72,4 +72,6 @@ private:
     bool m_61850SvEnabled = false;
     QString m_61850RemoteDeviceClientIp;
     QString m_61850MonitoringBackendClientIp;
+    QString m_61850RemoteDeviceInterface;
+    QString m_61850MonitoringBackendInterface;
 };

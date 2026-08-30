@@ -385,6 +385,8 @@ CREATE TABLE IF NOT EXISTS protocol_61850_config
     selected_ieds   TEXT DEFAULT '',
     remote_device_client_ip TEXT DEFAULT '',
     monitoring_backend_client_ip TEXT DEFAULT '',
+    remote_device_interface TEXT DEFAULT '',
+    monitoring_backend_interface TEXT DEFAULT '',
     update_time     DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(project_id)
 );
