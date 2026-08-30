@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QStringList>
 
 namespace {
 int failures = 0;
@@ -18,6 +19,37 @@ void check(bool condition, const char *message)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+
+    // 接收方输入必须保持四段 IPv4 语义，不能被宽松解析器补全成其他地址。
+    const QStringList invalidClients{
+        "192.168.1", "192.168.1.", "192.168.1.256", "1", "3232235786",
+        "192.168.001.10", "0xc0a8010a", "::1", "::ffff:192.168.1.10",
+        "192.168.1.10/24", "192.168.1.10:102", "host.local", "192.168. 1.10",
+        "0.0.0.0", "0.1.2.3", "127.0.0.1", "224.0.0.1", "239.1.1.1",
+        "240.0.0.1", "255.255.255.255"};
+    for (const QString &ip : invalidClients) {
+        check(!Iec61850NetworkValidation::validateClientReceivers(ip, "10.1.1.2").isEmpty(),
+              qPrintable("reject invalid remote: " + ip));
+        check(!Iec61850NetworkValidation::validateClientReceivers("10.1.1.2", ip).isEmpty(),
+              qPrintable("reject invalid backend: " + ip));
+    }
+    check(Iec61850NetworkValidation::validateClientReceivers("", "").isEmpty(),
+          "role identification remains optional without direct link");
+    check(Iec61850NetworkValidation::validateClientReceivers("", "192.168.1.11").isEmpty(),
+          "one identified receiver remains supported");
+    check(!Iec61850NetworkValidation::validateClientReceivers("", "192.168.1.11", true).isEmpty(),
+          "direct link requires remote address");
+    check(!Iec61850NetworkValidation::validateClientReceivers("192.168.1.10", "  ", true).isEmpty(),
+          "direct link requires backend address");
+    check(!Iec61850NetworkValidation::validateClientReceivers(
+              " 192.168.1.10 ", "192.168.1.10").isEmpty(), "duplicate addresses rejected");
+    check(Iec61850NetworkValidation::validateClientReceivers(
+              " 192.168.1.10 ", "192.168.1.11", true).isEmpty(), "valid pair trims whitespace");
+    check(Iec61850NetworkValidation::validateClientReceivers(
+              "1.0.0.1", "223.255.255.254", true).isEmpty(), "valid unicast boundaries");
+    check(Iec61850NetworkValidation::validateClientReceivers(
+              "10.1.1.0", "10.1.1.255", true).isEmpty(),
+          "do not assume a subnet mask from the last octet");
 
     Iec61850NetworkSettings valid{
         QStringLiteral("Ethernet 1"), QStringLiteral("192.168.10.20"),

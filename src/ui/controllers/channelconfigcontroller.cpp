@@ -6,6 +6,7 @@
 #include "dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "core/iec61850networkvalidation.h"
+#include "core/linuxdirectlinkroutepolicy.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
 #include "include/networkhelper.h"
 #include "ui/simuuihelper.h"
@@ -15,8 +16,6 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QHostAddress>
-#include <QRegularExpression>
-#include <QRegularExpressionValidator>
 #include <QStringList>
 #include <QTimer>
 #include <QDebug>
@@ -27,14 +26,15 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     , m_window(window)
     , m_network(network)
 {
-    const QRegularExpression ipv4Pattern(
-        QStringLiteral("^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
-                       "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
-                       "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
-                       "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$"));
-    auto *clientIpValidator = new QRegularExpressionValidator(ipv4Pattern, this);
-    ui->le_61850_remote_device_client_ip->setValidator(clientIpValidator);
-    ui->le_61850_monitoring_backend_client_ip->setValidator(clientIpValidator);
+    // 保留用户原始输入并即时提示，避免校验器静默丢弃非法粘贴或接受中间态。
+    for (QLineEdit *edit : {ui->le_61850_remote_device_client_ip,
+                            ui->le_61850_monitoring_backend_client_ip}) {
+        connect(edit, &QLineEdit::textChanged, this,
+                [this]() { refreshClientReceiverValidation(); });
+    }
+    connect(ui->chk_61850_linux_direct_link, &QCheckBox::toggled, this,
+            [this]() { refreshClientReceiverValidation(); });
+    refreshClientReceiverValidation();
     const QStringList interfaces = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
     ui->cmb_61850_monitoring_backend_interface->addItem(QString());
     ui->cmb_61850_monitoring_backend_interface->addItems(interfaces);
@@ -59,19 +59,44 @@ static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
 /// 接收报告，但界面会显示为“未识别”。填写时必须为合法且不重复的 IPv4 地址。
 static QString validateClientReportConfig(const Protocol61850Config &config)
 {
-    QHostAddress remoteDevice;
-    QHostAddress monitoringBackend;
-    const QString remoteDeviceIp = config.remoteDeviceClientIp.trimmed();
-    const QString monitoringBackendIp = config.monitoringBackendClientIp.trimmed();
-    if (!remoteDeviceIp.isEmpty() && !remoteDevice.setAddress(remoteDeviceIp))
-        return QStringLiteral("远动机 Client IP 格式不合法");
-    if (!monitoringBackendIp.isEmpty() && !monitoringBackend.setAddress(monitoringBackendIp))
-        return QStringLiteral("监控后台 Client IP 格式不合法");
-    if (!remoteDeviceIp.isEmpty() && !monitoringBackendIp.isEmpty()
-        && remoteDevice == monitoringBackend) {
-        return QStringLiteral("远动机与监控后台 Client IP 不能相同");
+    return Iec61850NetworkValidation::validateClientReceivers(
+        config.remoteDeviceClientIp, config.monitoringBackendClientIp);
+}
+
+bool ChannelConfigController::clientReceiverAddressesRequired() const
+{
+#ifdef Q_OS_LINUX
+    return ui->chk_61850_linux_direct_link->isChecked();
+#else
+    return false;
+#endif
+}
+
+QString ChannelConfigController::refreshClientReceiverValidation()
+{
+    auto *remote = ui->le_61850_remote_device_client_ip;
+    auto *backend = ui->le_61850_monitoring_backend_client_ip;
+    const bool required = clientReceiverAddressesRequired();
+    QString remoteError = Iec61850NetworkValidation::validateClientAddress(
+        remote->text(), QStringLiteral("远动机 Client 源 IP"), required);
+    QString backendError = Iec61850NetworkValidation::validateClientAddress(
+        backend->text(), QStringLiteral("监控后台 Client 源 IP"), required);
+    const QString error = Iec61850NetworkValidation::validateClientReceivers(
+        remote->text(), backend->text(), required);
+    // 两个单值都合法时，组合错误表示重复地址，两个输入框同时标红。
+    if (remoteError.isEmpty() && backendError.isEmpty() && !error.isEmpty()) {
+        remoteError = error;
+        backendError = error;
     }
-    return {};
+    const auto showError = [](QLineEdit *edit, const QString &message) {
+        edit->setStyleSheet(message.isEmpty() ? QString() : QStringLiteral("border: 1px solid red;"));
+        edit->setToolTip(message);
+    };
+    showError(remote, remoteError);
+    showError(backend, backendError);
+    ui->lbl_61850_receiver_validation_error->setText(error);
+    ui->lbl_61850_receiver_validation_error->setVisible(!error.isEmpty());
+    return error;
 }
 
 void ChannelConfigController::saveCurrentChannel104Config(int projectId, int channelIndex)
@@ -385,6 +410,10 @@ QString ChannelConfigController::saveProtocol61850DialogSettings(int projectId)
 
 QString ChannelConfigController::syncClientReceiverConfigFromUi()
 {
+    // 校验必须先于成员更新，避免无效输入污染后续高级配置保存。
+    const QString error = refreshClientReceiverValidation();
+    if (!error.isEmpty())
+        return error;
     m_61850RemoteDeviceClientIp = ui->le_61850_remote_device_client_ip->text().trimmed();
     m_61850MonitoringBackendClientIp =
         ui->le_61850_monitoring_backend_client_ip->text().trimmed();
@@ -403,5 +432,13 @@ QString ChannelConfigController::saveClientReceiverConfig(int projectId)
     const QString configError = syncClientReceiverConfigFromUi();
     if (!configError.isEmpty())
         return configError;
+    if (clientReceiverAddressesRequired()) {
+        // 路由输入全部通过才允许落库；实际执行失败仍由主窗口单独报告。
+        const QString routeError = LinuxDirectLinkRoutePolicy::validate(
+            {m_61850RemoteDeviceClientIp, m_61850RemoteDeviceInterface,
+             m_61850MonitoringBackendClientIp, m_61850MonitoringBackendInterface});
+        if (!routeError.isEmpty())
+            return routeError;
+    }
     return saveProtocol61850DialogSettings(projectId);
 }

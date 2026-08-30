@@ -1,6 +1,7 @@
 #include "iec61850networkvalidation.h"
 
 #include <QHostAddress>
+#include <QRegularExpression>
 
 namespace {
 
@@ -31,6 +32,41 @@ bool validContiguousMask(const QString &maskText, quint32 *maskValue = nullptr)
 }
 
 } // namespace
+
+QString Iec61850NetworkValidation::validateClientAddress(
+    const QString &ip, const QString &label, bool required)
+{
+    const QString text = ip.trimmed();
+    if (text.isEmpty())
+        return required ? label + QStringLiteral("不能为空（双直连需要两个接收方 IP）。") : QString();
+    // QHostAddress 会接受缩写、整数等形式，因此先限制为四段十进制格式。
+    static const QRegularExpression pattern(QStringLiteral(
+        "\\A(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
+        "(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}\\z"));
+    if (!pattern.match(text).hasMatch())
+        return label + QStringLiteral("格式不合法，请填写四段 IPv4 地址，每段为 0～255。");
+    const quint32 value = QHostAddress(text).toIPv4Address();
+    const quint32 firstOctet = value >> 24;
+    if (firstOctet == 0 || firstOctet == 127 || firstOctet >= 224)
+        return label + QStringLiteral("不能使用未指定、回环、组播、广播或保留地址。");
+    return {};
+}
+
+QString Iec61850NetworkValidation::validateClientReceivers(
+    const QString &remoteIp, const QString &backendIp, bool required)
+{
+    const QString remoteError = validateClientAddress(
+        remoteIp, QStringLiteral("远动机 Client 源 IP"), required);
+    if (!remoteError.isEmpty())
+        return remoteError;
+    const QString backendError = validateClientAddress(
+        backendIp, QStringLiteral("监控后台 Client 源 IP"), required);
+    if (!backendError.isEmpty())
+        return backendError;
+    if (!remoteIp.trimmed().isEmpty() && remoteIp.trimmed() == backendIp.trimmed())
+        return QStringLiteral("远动机与监控后台 Client 源 IP 不能相同。");
+    return {};
+}
 
 QString Iec61850NetworkValidation::validate(const Iec61850NetworkSettings &settings)
 {

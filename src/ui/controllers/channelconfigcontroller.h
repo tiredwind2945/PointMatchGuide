@@ -55,6 +55,11 @@ public:
     void refreshRemoteDeviceInterfaceDisplay();
 
 private:
+    /// Linux 双直连时接收方 IP 必填；其他场景允许不配置角色识别。
+    bool clientReceiverAddressesRequired() const;
+    /// 即时校验并更新错误提示，保存入口也调用该方法拦截非法值。
+    QString refreshClientReceiverValidation();
+
     /// 从通道建立页同步可选的 Client 身份配置到内存并校验地址格式。
     QString syncClientReceiverConfigFromUi();
 

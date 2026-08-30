@@ -477,6 +477,7 @@ add_test(NAME iec61850clientreadinesspolicy COMMAND pmg_iec61850clientreadinessp
 # Linux 双直连路由策略：输入校验必须阻断同网卡、同 IP 与不安全网卡名。
 add_executable(pmg_linuxdirectlinkroutepolicy_test
     test/linuxdirectlinkroutepolicytest.cpp
+    core/iec61850networkvalidation.cpp
     core/linuxdirectlinkroutepolicy.cpp
     core/linuxdirectlinkroutepolicy.h
 )

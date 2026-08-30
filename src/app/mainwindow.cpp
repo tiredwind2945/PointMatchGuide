@@ -112,6 +112,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_linuxDirectLinkRouteCtrl = std::make_unique<LinuxDirectLinkRouteController>(this);
 #ifdef Q_OS_WIN
     // 双直连路由依赖 Linux 内核的 ip/sysctl；Windows 不展示不可用操作。
+    ui->chk_61850_linux_direct_link->setChecked(false);
     ui->chk_61850_linux_direct_link->setVisible(false);
 #endif
 

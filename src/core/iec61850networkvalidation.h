@@ -15,6 +15,13 @@ struct Iec61850NetworkSettings
 class Iec61850NetworkValidation
 {
 public:
+    /// Client 源地址使用完整十进制 IPv4；空值是否允许由调用方的路由模式决定。
+    static QString validateClientAddress(const QString &ip, const QString &label,
+                                         bool required = false);
+    /// 校验两个接收方地址及重复地址，供页面保存和路由应用共用。
+    static QString validateClientReceivers(const QString &remoteIp, const QString &backendIp,
+                                           bool required = false);
+
     /// 成功返回空字符串，失败返回可直接展示的中文原因。
     static QString validate(const Iec61850NetworkSettings &settings);
 

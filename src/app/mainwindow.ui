@@ -1817,7 +1817,7 @@
         <number>0</number>
        </property>
        <item>
-        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,0,0,0">
+        <layout class="QHBoxLayout" name="horizontalLayout_5" stretch="0,0,0">
          <property name="spacing">
           <number>18</number>
          </property>
@@ -2774,7 +2774,7 @@
             <item>
              <widget class="QLabel" name="lbl_61850_report_receiver_hint">
               <property name="text">
-               <string>远动机和监控后台均作为 MMS Client 主动连接本机 IEC 61850 服务端。本处源 IP 为可选角色识别信息；目标 IED 只要有一个 Client 已连接并启用 RptEna 即可转发。</string>
+               <string>远动机和监控后台均作为 MMS Client 主动连接本机 IEC 61850 服务端。本处源 IP 用于角色识别，启用双直连时两端必填，否则可留空；目标 IED 只要有一个 Client 已连接并启用 RptEna 即可转发。</string>
               </property>
               <property name="wordWrap">
                <bool>true</bool>
@@ -2782,91 +2782,160 @@
              </widget>
             </item>
             <item>
-             <layout class="QFormLayout" name="fl_61850_report_receivers">
-              <property name="labelAlignment">
-               <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+             <spacer name="verticalSpacer_6">
+              <property name="orientation">
+               <enum>Qt::Vertical</enum>
               </property>
-              <item row="0" column="0">
-               <widget class="QLabel" name="lbl_61850_remote_device_client_ip">
-                <property name="text">
-                 <string>远动机 Client 源 IP：</string>
-                </property>
-               </widget>
+              <property name="sizeType">
+               <enum>QSizePolicy::Minimum</enum>
+              </property>
+              <property name="sizeHint" stdset="0">
+               <size>
+                <width>20</width>
+                <height>12</height>
+               </size>
+              </property>
+             </spacer>
+            </item>
+            <item>
+             <layout class="QVBoxLayout" name="vl_61850_receiver_fields">
+              <property name="spacing">
+               <number>6</number>
+              </property>
+              <item>
+               <layout class="QHBoxLayout" name="hl_61850_receiver_remote_ip" stretch="0,1">
+                <item>
+                 <widget class="QLabel" name="lbl_61850_remote_device_client_ip">
+                  <property name="text">
+                   <string>远动机 Client 源 IP：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLineEdit" name="le_61850_remote_device_client_ip">
+                  <property name="placeholderText">
+                   <string>例如：192.168.1.10</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
               </item>
-              <item row="0" column="1">
-               <widget class="QLineEdit" name="le_61850_remote_device_client_ip">
-                <property name="placeholderText">
-                 <string>例如：192.168.1.10</string>
-                </property>
-               </widget>
+              <item>
+               <layout class="QHBoxLayout" name="hl_61850_receiver_remote_interface" stretch="0,1">
+                <item>
+                 <widget class="QLabel" name="lbl_61850_remote_device_interface">
+                  <property name="text">
+                   <string>远动机对应网卡：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lbl_61850_remote_device_interface_value">
+                  <property name="text">
+                   <string>未选择</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
               </item>
-              <item row="1" column="0">
-               <widget class="QLabel" name="lbl_61850_remote_device_interface">
-                <property name="text">
-                 <string>远动机对应网卡：</string>
-                </property>
-               </widget>
+              <item>
+               <layout class="QHBoxLayout" name="hl_61850_receiver_remote_state" stretch="0,1">
+                <item>
+                 <widget class="QLabel" name="lbl_61850_remote_device_client_state_title">
+                  <property name="text">
+                   <string>远动机状态：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lbl_61850_remote_device_client_state">
+                  <property name="text">
+                   <string>未配置</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
               </item>
-              <item row="1" column="1">
-               <widget class="QLabel" name="lbl_61850_remote_device_interface_value">
-                <property name="text">
-                 <string>未选择</string>
+              <item>
+               <spacer name="verticalSpacer_4">
+                <property name="orientation">
+                 <enum>Qt::Vertical</enum>
                 </property>
-               </widget>
-              </item>
-              <item row="2" column="0">
-               <widget class="QLabel" name="lbl_61850_remote_device_client_state_title">
-                <property name="text">
-                 <string>远动机状态：</string>
+                <property name="sizeType">
+                 <enum>QSizePolicy::Minimum</enum>
                 </property>
-               </widget>
-              </item>
-              <item row="2" column="1">
-               <widget class="QLabel" name="lbl_61850_remote_device_client_state">
-                <property name="text">
-                 <string>未配置</string>
+                <property name="sizeHint" stdset="0">
+                 <size>
+                  <width>20</width>
+                  <height>24</height>
+                 </size>
                 </property>
-               </widget>
+               </spacer>
               </item>
-              <item row="3" column="0">
-               <widget class="QLabel" name="lbl_61850_monitoring_backend_client_ip">
-                <property name="text">
-                 <string>监控后台 Client 源 IP：</string>
-                </property>
-               </widget>
+              <item>
+               <layout class="QHBoxLayout" name="hl_61850_receiver_backend_ip" stretch="0,1">
+                <item>
+                 <widget class="QLabel" name="lbl_61850_monitoring_backend_client_ip">
+                  <property name="text">
+                   <string>监控后台 Client 源 IP：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLineEdit" name="le_61850_monitoring_backend_client_ip">
+                  <property name="placeholderText">
+                   <string>例如：192.168.1.11</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
               </item>
-              <item row="3" column="1">
-               <widget class="QLineEdit" name="le_61850_monitoring_backend_client_ip">
-                <property name="placeholderText">
-                 <string>例如：192.168.1.11</string>
-                </property>
-               </widget>
+              <item>
+               <layout class="QHBoxLayout" name="hl_61850_receiver_backend_interface" stretch="0,1">
+                <item>
+                 <widget class="QLabel" name="lbl_61850_monitoring_backend_interface">
+                  <property name="text">
+                   <string>监控后台对应网卡：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QComboBox" name="cmb_61850_monitoring_backend_interface"/>
+                </item>
+               </layout>
               </item>
-              <item row="4" column="0">
-               <widget class="QLabel" name="lbl_61850_monitoring_backend_interface">
-                <property name="text">
-                 <string>监控后台对应网卡：</string>
-                </property>
-               </widget>
-              </item>
-              <item row="4" column="1">
-               <widget class="QComboBox" name="cmb_61850_monitoring_backend_interface"/>
-              </item>
-              <item row="5" column="0">
-               <widget class="QLabel" name="lbl_61850_monitoring_backend_client_state_title">
-                <property name="text">
-                 <string>监控后台状态：</string>
-                </property>
-               </widget>
-              </item>
-              <item row="5" column="1">
-               <widget class="QLabel" name="lbl_61850_monitoring_backend_client_state">
-                <property name="text">
-                 <string>未配置</string>
-                </property>
-               </widget>
+              <item>
+               <layout class="QHBoxLayout" name="hl_61850_receiver_backend_state" stretch="0,1">
+                <item>
+                 <widget class="QLabel" name="lbl_61850_monitoring_backend_client_state_title">
+                  <property name="text">
+                   <string>监控后台状态：</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QLabel" name="lbl_61850_monitoring_backend_client_state">
+                  <property name="text">
+                   <string>未配置</string>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
               </item>
              </layout>
+            </item>
+            <item>
+             <widget class="QLabel" name="lbl_61850_receiver_validation_error">
+              <property name="styleSheet">
+               <string notr="true">color: #c62828;</string>
+              </property>
+              <property name="text">
+               <string/>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+             </widget>
             </item>
             <item>
              <spacer name="verticalSpacer_2">
@@ -5816,8 +5885,8 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="rdogroup_61850"/>
+  <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_104"/>
  </buttongroups>
