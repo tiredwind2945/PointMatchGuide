@@ -69,8 +69,10 @@ QString LinuxDirectLinkRouteTransaction::apply(
         const int value = original.output.trimmed().toInt(&valid);
         if (!original.success || !valid || value < 0 || value > (i == 0 ? 8 : 2))
             return QStringLiteral("ARP 参数备份失败，未修改网络：") + failure(snapshot, original);
-        changes.append({{"sysctl", {"-w", keys.at(i) + "=" + values.at(i)}, {}},
-                        {{"sysctl", {"-w", keys.at(i) + "=" + QString::number(value)}, {}}}});
+        Change sysctlChange;
+        sysctlChange.apply = {"sysctl", {"-w", keys.at(i) + "=" + values.at(i)}, {}};
+        sysctlChange.undo = {{"sysctl", {"-w", keys.at(i) + "=" + QString::number(value)}, {}}};
+        changes.append(sysctlChange);
     }
 
     for (int i = 0; i < changes.size(); ++i) {
