@@ -2802,12 +2802,27 @@
               <property name="spacing">
                <number>6</number>
               </property>
+              <property name="leftMargin">
+               <number>6</number>
+              </property>
+              <property name="rightMargin">
+               <number>6</number>
+              </property>
               <item>
                <layout class="QHBoxLayout" name="hl_61850_receiver_remote_ip" stretch="0,1">
                 <item>
                  <widget class="QLabel" name="lbl_61850_remote_device_client_ip">
+                  <property name="minimumSize">
+                   <size>
+                    <width>140</width>
+                    <height>0</height>
+                   </size>
+                  </property>
                   <property name="text">
                    <string>远动机 Client 源 IP：</string>
+                  </property>
+                  <property name="alignment">
+                   <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                   </property>
                  </widget>
                 </item>
@@ -2824,8 +2839,17 @@
                <layout class="QHBoxLayout" name="hl_61850_receiver_remote_interface" stretch="0,1">
                 <item>
                  <widget class="QLabel" name="lbl_61850_remote_device_interface">
+                  <property name="minimumSize">
+                   <size>
+                    <width>140</width>
+                    <height>0</height>
+                   </size>
+                  </property>
                   <property name="text">
                    <string>远动机对应网卡：</string>
+                  </property>
+                  <property name="alignment">
+                   <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                   </property>
                  </widget>
                 </item>
@@ -2842,8 +2866,17 @@
                <layout class="QHBoxLayout" name="hl_61850_receiver_remote_state" stretch="0,1">
                 <item>
                  <widget class="QLabel" name="lbl_61850_remote_device_client_state_title">
+                  <property name="minimumSize">
+                   <size>
+                    <width>140</width>
+                    <height>0</height>
+                   </size>
+                  </property>
                   <property name="text">
                    <string>远动机状态：</string>
+                  </property>
+                  <property name="alignment">
+                   <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                   </property>
                  </widget>
                 </item>
@@ -2876,8 +2909,17 @@
                <layout class="QHBoxLayout" name="hl_61850_receiver_backend_ip" stretch="0,1">
                 <item>
                  <widget class="QLabel" name="lbl_61850_monitoring_backend_client_ip">
+                  <property name="minimumSize">
+                   <size>
+                    <width>140</width>
+                    <height>0</height>
+                   </size>
+                  </property>
                   <property name="text">
                    <string>监控后台 Client 源 IP：</string>
+                  </property>
+                  <property name="alignment">
+                   <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                   </property>
                  </widget>
                 </item>
@@ -2894,8 +2936,17 @@
                <layout class="QHBoxLayout" name="hl_61850_receiver_backend_interface" stretch="0,1">
                 <item>
                  <widget class="QLabel" name="lbl_61850_monitoring_backend_interface">
+                  <property name="minimumSize">
+                   <size>
+                    <width>140</width>
+                    <height>0</height>
+                   </size>
+                  </property>
                   <property name="text">
                    <string>监控后台对应网卡：</string>
+                  </property>
+                  <property name="alignment">
+                   <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                   </property>
                  </widget>
                 </item>
@@ -2908,8 +2959,17 @@
                <layout class="QHBoxLayout" name="hl_61850_receiver_backend_state" stretch="0,1">
                 <item>
                  <widget class="QLabel" name="lbl_61850_monitoring_backend_client_state_title">
+                  <property name="minimumSize">
+                   <size>
+                    <width>140</width>
+                    <height>0</height>
+                   </size>
+                  </property>
                   <property name="text">
                    <string>监控后台状态：</string>
+                  </property>
+                  <property name="alignment">
+                   <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
                   </property>
                  </widget>
                 </item>
@@ -5886,8 +5946,8 @@
  <connections/>
  <buttongroups>
   <buttongroup name="rdogroup_61850"/>
-  <buttongroup name="bgrp_simu104_control"/>
-  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="rdogroup_104"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="bgrp_simu104_control"/>
  </buttongroups>
 </ui>
