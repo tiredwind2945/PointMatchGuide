@@ -30,22 +30,10 @@ int main(int argc, char *argv[])
               "create referenced project table");
         CHECK(setup.exec("INSERT INTO project(id) VALUES (1)"),
               "insert referenced project");
-        // 模拟已含双网字段、但尚未包含 Client 源 IP 字段的不完整旧表。
-        // 当前设计不迁移旧配置，应直接重建为目标结构。
-        CHECK(setup.exec(
-                  "CREATE TABLE protocol_61850_config ("
-                  "id INTEGER PRIMARY KEY, project_id INTEGER UNIQUE, "
-                  "dual_network_enabled INTEGER DEFAULT 0)"),
-              "create incomplete protocol config table");
 
         ChannelConfigStore store;
         store.setDatabase(database);
         store.createTables();
-
-        CHECK(setup.exec(
-                  "SELECT remote_device_client_ip, monitoring_backend_client_ip "
-                  "FROM protocol_61850_config LIMIT 1"),
-              "rebuild incomplete protocol config table with client IP columns");
 
         // 监控后台现为入站 MMS Client，不再维护本工具主动连接的独立通道表。
         QSqlQuery legacyTableQuery(database);

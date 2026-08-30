@@ -3,7 +3,6 @@
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDebug>
-#include <QStringList>
 
 void ChannelConfigStore::createTables()
 {
@@ -37,23 +36,11 @@ void ChannelConfigStore::createTables()
     }
 
     // ---- IEC61850 协议配置 ----
-    // protocol_61850_config 必须使用当前目标结构；不迁移旧配置。
-    // 任一当前必需字段缺失时直接 DROP 重建，历史协议配置数据全部丢弃。
+    // 旧版 protocol_61850_config 表缺 A/B 网本机配置列，不做数据迁移：
+    // 检测到旧结构（缺双网启用列）时 DROP 重建，历史配置数据全部丢弃。
     {
-        const QStringList requiredColumns{
-            QStringLiteral("dual_network_enabled"),
-            QStringLiteral("remote_device_client_ip"),
-            QStringLiteral("monitoring_backend_client_ip")};
-        bool currentSchema = true;
-        for (const QString &column : requiredColumns) {
-            QSqlQuery checkColumn(m_db);
-            if (!checkColumn.exec(QStringLiteral("SELECT %1 FROM protocol_61850_config LIMIT 1")
-                                      .arg(column))) {
-                currentSchema = false;
-                break;
-            }
-        }
-        if (!currentSchema) {
+        QSqlQuery chk(m_db);
+        if (!chk.exec("SELECT dual_network_enabled FROM protocol_61850_config LIMIT 1")) {
             query.exec("PRAGMA foreign_keys = OFF");
             query.exec("DROP TABLE IF EXISTS protocol_61850_config");
             query.exec("PRAGMA foreign_keys = ON");
