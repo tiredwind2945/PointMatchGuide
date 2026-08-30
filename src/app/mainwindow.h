@@ -28,6 +28,7 @@ class LogWindow;
 class Simu104Controller;
 class Simu61850Controller;
 class Iec104ClientDialog;
+class LinuxDirectLinkRouteController;
 
 /// 主窗口
 ///
@@ -135,6 +136,7 @@ private:
     std::unique_ptr<ValidationController> m_validationCtrl;
     std::unique_ptr<NetworkConfigController> m_netConfigCtrl;
     std::unique_ptr<ChannelConfigController> m_channelCtrl;
+    std::unique_ptr<LinuxDirectLinkRouteController> m_linuxDirectLinkRouteCtrl;
     // 以下控制器均以 MainWindow 为 QObject 父对象，生命周期由 Qt 父子机制托管
     StationRemoteCheckEngine *m_stationCheckEngine = nullptr;
     std::unique_ptr<SequenceForwardingEngine> m_sequenceForwardingEngine;

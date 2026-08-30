@@ -2,6 +2,7 @@
 #include "projectmanagerdialog.h"
 #include "logindialog.h"
 #include "dbmanager.h"
+#include "core/linuxdirectlinkroutepolicy.h"
 #include <powercomm/platform/privilegedhelper.h>
 #include "include/networkhelper.h"
 #include "privilegedsockettransfer.h"
@@ -18,6 +19,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QProcess>
 
 // 通过 pkexec 提权执行网络设置后，由该函数读取临时文件并实际调用系统接口
 static bool applyNetConfigFromJson(const QString &jsonPath)
@@ -129,6 +131,62 @@ static bool applyIedIPsFromJson(const QString &jsonPath)
     return true;
 }
 
+/// pkexec 提权：为同网段双直连链路写入精确 /32 路由，并收敛 ARP 应答策略。
+static bool applyDirectLinkRoutesFromJson(const QString &jsonPath)
+{
+#ifdef Q_OS_WIN
+    Q_UNUSED(jsonPath);
+    return false;
+#else
+    QFile file(jsonPath);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+    file.close();
+    QFile::remove(jsonPath);
+    if (!document.isObject())
+        return false;
+    const QJsonObject object = document.object();
+    const QString remoteIp = object.value(QStringLiteral("remoteDeviceIp")).toString();
+    const QString remoteInterface = object.value(QStringLiteral("remoteDeviceInterface")).toString();
+    const QString backendIp = object.value(QStringLiteral("monitoringBackendIp")).toString();
+    const QString backendInterface = object.value(QStringLiteral("monitoringBackendInterface")).toString();
+    const LinuxDirectLinkRouteConfig config{remoteIp, remoteInterface, backendIp, backendInterface};
+    const QString validationError = LinuxDirectLinkRoutePolicy::validate(config);
+    if (!validationError.isEmpty()) {
+        qWarning() << "direct-link route configuration rejected:" << validationError;
+        return false;
+    }
+    const auto run = [](const QStringList &arguments) {
+        QProcess process;
+        process.start(QStringLiteral("ip"), arguments);
+        if (!process.waitForFinished(10000)
+            || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+            qWarning() << "route configuration failed:" << process.readAllStandardError();
+            return false;
+        }
+        return true;
+    };
+    if (!run({QStringLiteral("route"), QStringLiteral("replace"),
+              remoteIp + QStringLiteral("/32"), QStringLiteral("dev"), remoteInterface})
+        || !run({QStringLiteral("route"), QStringLiteral("replace"),
+                 backendIp + QStringLiteral("/32"), QStringLiteral("dev"), backendInterface})) {
+        return false;
+    }
+    for (const QString &setting : {QStringLiteral("net.ipv4.conf.all.arp_ignore=1"),
+                                   QStringLiteral("net.ipv4.conf.all.arp_announce=2")}) {
+        QProcess process;
+        process.start(QStringLiteral("sysctl"), {QStringLiteral("-w"), setting});
+        if (!process.waitForFinished(10000)
+            || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+            qWarning() << "ARP policy configuration failed:" << process.readAllStandardError();
+            return false;
+        }
+    }
+    return true;
+#endif
+}
+
 int main(int argc, char *argv[])
 {
     QStringList processArguments;
@@ -154,6 +212,10 @@ int main(int argc, char *argv[])
             QCoreApplication a(argc, argv);
             bool ok = applyIedIPsFromJson(QString::fromLocal8Bit(argv[2]));
             return ok ? 0 : 1;
+        }
+        if (arg1 == "--apply-direct-link-routes") {
+            QCoreApplication a(argc, argv);
+            return applyDirectLinkRoutesFromJson(QString::fromLocal8Bit(argv[2])) ? 0 : 1;
         }
     }
 

@@ -114,6 +114,7 @@ set(SRC_FILES
     ui/controllers/validationcontroller.cpp
     ui/controllers/networkconfigcontroller.cpp
     ui/controllers/iec61850networkapplycontroller.cpp
+    ui/controllers/linuxdirectlinkroutecontroller.cpp
     ui/controllers/channelconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
     ui/controllers/simu61850controller.cpp
@@ -131,6 +132,7 @@ set(SRC_FILES
     core/projectmode.cpp
 core/iec61850dualnetworkpolicy.cpp
     core/iec61850clientreadinesspolicy.cpp
+    core/linuxdirectlinkroutepolicy.cpp
     core/iec61850networkvalidation.cpp
     core/iec61850networkrequestbuilder.cpp
     core/ptmverifier.cpp
@@ -472,6 +474,21 @@ set_target_properties(pmg_iec61850clientreadinesspolicy_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME iec61850clientreadinesspolicy COMMAND pmg_iec61850clientreadinesspolicy_test)
 
+# Linux 双直连路由策略：输入校验必须阻断同网卡、同 IP 与不安全网卡名。
+add_executable(pmg_linuxdirectlinkroutepolicy_test
+    test/linuxdirectlinkroutepolicytest.cpp
+    core/linuxdirectlinkroutepolicy.cpp
+    core/linuxdirectlinkroutepolicy.h
+)
+target_include_directories(pmg_linuxdirectlinkroutepolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_linuxdirectlinkroutepolicy_test PRIVATE Qt5::Core Qt5::Network)
+set_target_properties(pmg_linuxdirectlinkroutepolicy_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME linuxdirectlinkroutepolicy COMMAND pmg_linuxdirectlinkroutepolicy_test)
+
 # 顺序转发 Excel 报告冒烟：确保摘要和逐点记录能够输出为可读取文件。
 add_executable(pmg_sequenceforwardingreport_test
     test/sequenceforwardingreporttest.cpp
@@ -727,6 +744,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/iec61850dualnetworkpolicy.cpp
     core/iec61850clientreadinesspolicy.cpp
     core/iec61850clientreadinesspolicy.h
+    core/linuxdirectlinkroutepolicy.cpp
+    core/linuxdirectlinkroutepolicy.h
     core/stationremotecheckengine.cpp
     core/sequenceforwardingengine.cpp
     core/sequenceforwardingengine.h
@@ -763,6 +782,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
 ui/controllers/networkconfigcontroller.cpp
     ui/controllers/iec61850networkapplycontroller.cpp
     ui/controllers/iec61850networkapplycontroller.h
+    ui/controllers/linuxdirectlinkroutecontroller.cpp
+    ui/controllers/linuxdirectlinkroutecontroller.h
     ui/controllers/channelconfigcontroller.cpp
     ui/controllers/channelconfigcontroller.h
     ui/controllers/simu104controller.cpp

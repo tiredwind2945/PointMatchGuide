@@ -10,6 +10,8 @@
 #include "validationcontroller.h"
 #include "networkconfigcontroller.h"
 #include "channelconfigcontroller.h"
+#include "linuxdirectlinkroutecontroller.h"
+#include "core/linuxdirectlinkroutepolicy.h"
 #include "stationremotecheckengine.h"
 #include "ui/controllers/pointmatchtransportadapter.h"
 #include "stationremotecheckcontroller.h"
@@ -107,6 +109,12 @@ MainWindow::MainWindow(QWidget *parent)
     m_validationCtrl = std::make_unique<ValidationController>(ui.get(), this);
     m_netConfigCtrl = std::make_unique<NetworkConfigController>(ui.get(), this);
     m_channelCtrl = std::make_unique<ChannelConfigController>(ui.get(), this, m_netConfigCtrl.get());
+    m_linuxDirectLinkRouteCtrl = std::make_unique<LinuxDirectLinkRouteController>(this);
+#ifdef Q_OS_WIN
+    // 双直连路由依赖 Linux 内核的 ip/sysctl；Windows 不展示不可用操作。
+    ui->btn_61850_apply_linux_direct_routes->setVisible(false);
+    ui->lbl_61850_linux_direct_route_hint->setVisible(false);
+#endif
 
     // SCD 导入结束后刷新 61850 模拟点表与第三页 61850 通道配置
     connect(m_importCtrl.get(), &ImportController::scdImportFinished, this, [this](bool ok) {
@@ -422,6 +430,32 @@ void MainWindow::initChannelConfigPage()
         update61850ClientReceiverStatus();
         QMessageBox::information(this, "报告接收方配置",
             "已保存远动机和监控后台的 Client 源 IP 识别配置。");
+    });
+    connect(ui->btn_61850_apply_linux_direct_routes, &QPushButton::clicked, this, [this]() {
+        if (!DBManager::instance().isProjectOpen()) {
+            QMessageBox::warning(this, "Linux 双直连路由", "请先打开工程并保存 A/B 网与接收方配置。");
+            return;
+        }
+        const Protocol61850Config config = DBManager::instance().loadProtocol61850Config(
+            DBManager::instance().currentProjectId());
+        if (!config.dualNetworkEnabled) {
+            QMessageBox::warning(this, "Linux 双直连路由", "请先在 61850 通道配置中启用双网。");
+            return;
+        }
+        const LinuxDirectLinkRouteConfig routes{config.remoteDeviceClientIp, config.netcard,
+                                                 config.monitoringBackendClientIp, config.netcardB};
+        const QString error = LinuxDirectLinkRoutePolicy::validate(routes);
+        if (!error.isEmpty()) {
+            QMessageBox::warning(this, "Linux 双直连路由", error);
+            return;
+        }
+        m_linuxDirectLinkRouteCtrl->apply(routes, [this](bool success, const QString &detail) {
+            if (success)
+                QMessageBox::information(this, "Linux 双直连路由",
+                    "已应用两条 /32 主机路由及 ARP 防混乱参数。重启后请按现场系统网络策略重新应用。");
+            else
+                QMessageBox::warning(this, "Linux 双直连路由", detail);
+        });
     });
 
     // ---- 61850 通道互斥组与切换 ----
