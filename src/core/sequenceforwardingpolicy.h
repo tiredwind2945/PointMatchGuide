@@ -37,4 +37,22 @@ bool manualYcValue(const QVariant &configuredValue, double &value);
 QString executabilityCode(int pointType, const RcdPointRecord &rcd,
                           const PointMappingRecord &mapping);
 
+/// 顺序转发任务表的一行描述。
+/// 行以主站点表为基准：masterPointId > 0 为主站行；对应到 RCD 时 rcdPointId > 0。
+struct SequenceForwardingRow {
+    int masterPointId = 0;
+    int rcdPointId = 0;
+    int masterPointNo = 0;   // 主站行排序依据
+};
+
+/// 构建顺序转发任务表的行集合。
+/// 当前类型的全部主站点都作为主站行，主站经映射对应到 RCD 点时携带该 RCD；
+/// RCD 中无主站对应归属的点仍以“RCD 兜底行”保留，保证页面显示全部 RCD 点。
+/// 返回值按“主站行在前（点号升序）、RCD 兜底行在后”排序。
+QVector<SequenceForwardingRow> buildTaskRows(
+    int pointType,
+    const QVector<RcdPointRecord> &rcdPoints,
+    const QVector<MasterPointRecord> &masterPoints,
+    const QVector<PointMappingRecord> &mappings);
+
 }  // namespace SequenceForwardingPolicy

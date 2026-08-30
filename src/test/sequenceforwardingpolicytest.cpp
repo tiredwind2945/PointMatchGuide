@@ -132,5 +132,84 @@ int main(int argc, char *argv[])
                       QVariant(std::numeric_limits<double>::infinity()), ycValue),
                   "手动遥测 Inf 应拒绝发送");
 
+    // buildTaskRows：任务表以主站点表为行基准。
+    {
+        // 空输入应返回空集合。
+        const auto empty = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX, {}, {}, {});
+        ok &= require(empty.isEmpty(), "空输入应返回空行集合");
+
+        // 遥信场景：两个 YX 主站（一个已配对、一个未配对）、
+        // 一个 YX RCD、一个 YC RCD、一个 YK 主站。
+        // 非当前类型的主站/RCD 一律不进入本 Tab。
+        RcdPointRecord yxRcd;
+        yxRcd.id = 1;
+        yxRcd.orderIndex = 1;
+        yxRcd.pointType = PointType::YX;
+        RcdPointRecord ycRcd;
+        ycRcd.id = 2;
+        ycRcd.orderIndex = 2;
+        ycRcd.pointType = PointType::YC;
+        MasterPointRecord yxMaster;
+        yxMaster.id = 10;
+        yxMaster.masterPointNo = 3001;
+        yxMaster.pointType = PointType::YX;
+        MasterPointRecord yxMasterFree;
+        yxMasterFree.id = 11;
+        yxMasterFree.masterPointNo = 1001;
+        yxMasterFree.pointType = PointType::YX;
+        MasterPointRecord ykMaster;
+        ykMaster.id = 12;
+        ykMaster.masterPointNo = 5001;
+        ykMaster.pointType = PointType::YK;
+        PointMappingRecord paired;
+        paired.masterPointId = 10;
+        paired.rcdPointId = 1;
+
+        // 主站行全部保留（按点号升序），未配对的主站退化为参考行；
+        // 已配对 RCD 不再作为兜底行；YC/YK 被类型过滤掉。
+        const auto rows = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX,
+            {ycRcd, yxRcd},
+            {yxMaster, yxMasterFree, ykMaster},
+            {paired});
+        ok &= require(rows.size() == 2, "YX 应只得到 2 行（主站行）");
+        ok &= require(rows[0].masterPointId == 11 && rows[0].rcdPointId == 0,
+                      "未配对主站行（点号 1001）应在前且无 RCD");
+        ok &= require(rows[1].masterPointId == 10 && rows[1].rcdPointId == 1,
+                      "已配对主站行（点号 3001）应在后且携带 RCD");
+
+        // 无主站归属的 YX RCD 以兜底行保留，保证页面保留全部 RCD 点。
+        const auto fallback = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX, {yxRcd}, {}, {});
+        ok &= require(fallback.size() == 1
+                          && fallback[0].masterPointId == 0
+                          && fallback[0].rcdPointId == 1,
+                      "未被主站覆盖的 RCD 应保留为兜底行");
+
+        // 两个主站映射到同一 RCD：只归属第一个主站行，第二个退化为参考行，
+        // 避免同一 RCD 被重复转发。
+        PointMappingRecord dup2;
+        dup2.masterPointId = 11;
+        dup2.rcdPointId = 1;
+        const auto dup = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX, {yxRcd}, {yxMaster, yxMasterFree}, {paired, dup2});
+        ok &= require(dup.size() == 2
+                          && dup[0].rcdPointId == 1
+                          && dup[1].rcdPointId == 0,
+                      "同一 RCD 只归属一个主站行，重复主站退化为参考行");
+
+        // 非当前类型的主站不产生主站行；其指向的 RCD 作为兜底行保留。
+        PointMappingRecord wrongTypePairing;
+        wrongTypePairing.masterPointId = 12;   // YK 主站
+        wrongTypePairing.rcdPointId = 1;       // YX RCD
+        const auto wrongType = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX, {yxRcd}, {ykMaster}, {wrongTypePairing});
+        ok &= require(wrongType.size() == 1
+                          && wrongType[0].masterPointId == 0
+                          && wrongType[0].rcdPointId == 1,
+                      "非当前类型主站的关联 RCD 应作为兜底行保留");
+    }
+
     return ok ? 0 : 1;
 }

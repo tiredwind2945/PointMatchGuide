@@ -5,6 +5,8 @@
 #include <QtGlobal>
 #include <qmath.h>
 
+#include <algorithm>
+
 namespace SequenceForwardingPolicy {
 
 namespace {
@@ -100,6 +102,67 @@ bool manualYcValue(const QVariant &configuredValue, double &value)
         return false;
     value = candidate;
     return true;
+}
+
+QVector<SequenceForwardingRow> buildTaskRows(int pointType,
+    const QVector<RcdPointRecord> &rcdPoints,
+    const QVector<MasterPointRecord> &masterPoints,
+    const QVector<PointMappingRecord> &mappings)
+{
+    QHash<int, RcdPointRecord> rcdById;
+    for (const auto &rcd : rcdPoints)
+        rcdById.insert(rcd.id, rcd);
+    // 每个主站点取第一条带有 RCD 的映射作为对应关系；未建立映射则只有主站行。
+    QHash<int, int> rcdByMasterPointId;
+    for (const auto &mapping : mappings) {
+        if (mapping.masterPointId <= 0 || mapping.rcdPointId <= 0)
+            continue;
+        if (!rcdByMasterPointId.contains(mapping.masterPointId))
+            rcdByMasterPointId.insert(mapping.masterPointId, mapping.rcdPointId);
+    }
+
+    // 主站点表输入顺序不具契约性；先按点号排好，保证“谁保留 RCD”确定。
+    auto sortedMasters = masterPoints;
+    std::stable_sort(sortedMasters.begin(), sortedMasters.end(),
+        [](const MasterPointRecord &left, const MasterPointRecord &right) {
+            return left.masterPointNo < right.masterPointNo;
+        });
+    QVector<SequenceForwardingRow> rows;
+    QSet<int> coveredRcdIds;
+    for (const auto &mp : sortedMasters) {
+        if (mp.pointType != pointType)
+            continue;
+        SequenceForwardingRow row;
+        row.masterPointId = mp.id;
+        row.masterPointNo = mp.masterPointNo;
+        const int rcdId = rcdByMasterPointId.value(mp.id, 0);
+        const auto rcdIt = rcdById.constFind(rcdId);
+        // 同一 RCD 只归属一个主站行，避免重复执行（数据异常时第二个主站退化为参考行）。
+        if (rcdId > 0 && !coveredRcdIds.contains(rcdId)
+            && rcdIt != rcdById.constEnd() && rcdIt->pointType == pointType) {
+            row.rcdPointId = rcdId;
+            coveredRcdIds.insert(rcdId);
+        }
+        rows.append(row);
+    }
+    // RCD 中无主站对应归属的点仍保留显示，保证“页面必须保留全部 RCD 点”。
+    for (const auto &rcd : rcdPoints) {
+        if (rcd.pointType != pointType || coveredRcdIds.contains(rcd.id))
+            continue;
+        SequenceForwardingRow row;
+        row.rcdPointId = rcd.id;
+        rows.append(row);
+    }
+    // 主站行为主并按点号升序；RCD 兜底行排在其后。
+    std::stable_sort(rows.begin(), rows.end(),
+        [](const SequenceForwardingRow &left, const SequenceForwardingRow &right) {
+            if ((left.masterPointId > 0) != (right.masterPointId > 0))
+                return left.masterPointId > 0;
+            if (left.masterPointId > 0)
+                return left.masterPointNo < right.masterPointNo;
+            return left.rcdPointId < right.rcdPointId;
+        });
+    return rows;
 }
 
 }  // namespace SequenceForwardingPolicy

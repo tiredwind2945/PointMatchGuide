@@ -38,19 +38,22 @@
 namespace {
 
 constexpr int kColumnSelect = 0;
-constexpr int kColumnOrder = 1;
-constexpr int kColumnPointNo = 2;
-constexpr int kColumnName = 3;
-constexpr int kColumnConfiguredValue = 4;
-constexpr int kColumnRcdReference = 5;
-constexpr int kColumnChildSignal = 6;
-constexpr int kColumnScdReference = 7;
-constexpr int kColumnIedName = 8;
-constexpr int kColumnMappingStatus = 9;
-constexpr int kColumnExecutionStatus = 10;
-constexpr int kColumnSentValue = 11;
-constexpr int kColumnReason = 12;
-constexpr int kColumnFinishedAt = 13;
+// 主站点表信息列：只从主站 Excel 点表取点号/点名作参考展示，不参与执行判定。
+constexpr int kColumnMasterPointNo = 1;
+constexpr int kColumnMasterName = 2;
+constexpr int kColumnOrder = 3;
+constexpr int kColumnPointNo = 4;
+constexpr int kColumnName = 5;
+constexpr int kColumnConfiguredValue = 6;
+constexpr int kColumnRcdReference = 7;
+constexpr int kColumnChildSignal = 8;
+constexpr int kColumnScdReference = 9;
+constexpr int kColumnIedName = 10;
+constexpr int kColumnMappingStatus = 11;
+constexpr int kColumnExecutionStatus = 12;
+constexpr int kColumnSentValue = 13;
+constexpr int kColumnReason = 14;
+constexpr int kColumnFinishedAt = 15;
 constexpr int kRoleExecutable = Qt::UserRole + 1;
 constexpr const char *kPropertyMergedChildSelectable = "sequenceMergedChildSelectable";
 constexpr const char *kPropertyTaskInteractionLocked = "sequenceTaskInteractionLocked";
@@ -349,10 +352,11 @@ void SequenceForwardingController::reset()
 
 void SequenceForwardingController::setupTable(QTableWidget *table)
 {
-    table->setColumnCount(14);
+    table->setColumnCount(16);
     table->setHorizontalHeaderLabels({
-        QStringLiteral("选择"), QStringLiteral("顺序"), QStringLiteral("RCD点号"),
-        QStringLiteral("点名"), QStringLiteral("设置值"), QStringLiteral("RCD Reference"),
+        QStringLiteral("选择"), QStringLiteral("主站点点号"), QStringLiteral("主站点点名"),
+        QStringLiteral("顺序"), QStringLiteral("RCD点号"), QStringLiteral("点名"),
+        QStringLiteral("设置值"), QStringLiteral("RCD Reference"),
         QStringLiteral("子信号"), QStringLiteral("61850 Reference"),
         QStringLiteral("IED"), QStringLiteral("映射状态"),
         QStringLiteral("本地模型状态"), QStringLiteral("发送值"), QStringLiteral("原因"),
@@ -529,6 +533,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
 
     const int projectId = DBManager::instance().currentProjectId();
     const auto rcdPoints = DBManager::instance().loadRcdPoints(projectId);
+    const auto masterPoints = DBManager::instance().loadMasterPoints(projectId);
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
     const auto scdPoints = DBManager::instance().loadScdPoints(projectId);
     QHash<QString, ScdPointRecord> scdByReference;
@@ -543,30 +548,54 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         if (mapping.rcdPointId > 0)
             mappingsByRcdPointId[mapping.rcdPointId].append(mapping);
     }
+    QHash<int, RcdPointRecord> rcdById;
+    for (const auto &rcd : rcdPoints)
+        rcdById.insert(rcd.id, rcd);
+    QHash<int, MasterPointRecord> masterById;
+    for (const auto &mp : masterPoints)
+        masterById.insert(mp.id, mp);
+
+    // 任务表以主站点表为行基准：当前类型的全部主站点都显示，第 1/2 列
+    // 固定是主站点点号/点名，仅作参考；行建造规则下沉至 Policy 纯函数。
+    const auto rowSpecs = SequenceForwardingPolicy::buildTaskRows(
+        pointType, rcdPoints, masterPoints, mappings);
 
     int executableCount = 0;
     int unmappedCount = 0;
-    for (const auto &rcd : rcdPoints) {
-        if (rcd.pointType != pointType)
-            continue;
+    for (const auto &spec : rowSpecs) {
+        const bool hasMaster = spec.masterPointId > 0;
+        const bool hasRcd = spec.rcdPointId > 0;
+        const RcdPointRecord rcd = hasRcd ? rcdById.value(spec.rcdPointId)
+                                          : RcdPointRecord();
+        const MasterPointRecord master = hasMaster ? masterById.value(spec.masterPointId)
+                                                   : MasterPointRecord();
 
-        const auto candidates = mappingsByRcdPointId.value(rcd.id);
-        PointMappingRecord mapping = candidates.value(0);
-        if (candidates.size() > 1)
-            mapping.mappingStatus = QStringLiteral("CONFLICT");
-        const bool mergedChildInUse = usesMergedChild(rcd, scdByReference);
-        mapping = effectiveMapping(rcd, mapping, scdByReference);
-        // 可执行性判定下沉至 Policy 纯函数，返回稳定原因代码（需求 7 节）。
-        const QString code = SequenceForwardingPolicy::executabilityCode(
-            pointType, rcd, mapping);
-        QString executionState = QStringLiteral("可执行");
-        bool executable = code.isEmpty();
-        if (!executable) {
-            executionState = QStringLiteral("不可执行");
-            if (code == QStringLiteral("UNMAPPED"))
-                ++unmappedCount;
+        PointMappingRecord mapping;
+        QString code;
+        QString executionState = QStringLiteral("不可执行");
+        bool executable = false;
+        bool mergedChildInUse = false;
+        if (hasRcd) {
+            const auto candidates = mappingsByRcdPointId.value(rcd.id);
+            mapping = candidates.value(0);
+            if (candidates.size() > 1)
+                mapping.mappingStatus = QStringLiteral("CONFLICT");
+            mergedChildInUse = usesMergedChild(rcd, scdByReference);
+            mapping = effectiveMapping(rcd, mapping, scdByReference);
+            // 可执行性判定下沉至 Policy 纯函数，返回稳定原因代码（需求 7 节）。
+            code = SequenceForwardingPolicy::executabilityCode(pointType, rcd, mapping);
+            executionState = code.isEmpty() ? QStringLiteral("可执行")
+                                            : QStringLiteral("不可执行");
+            executable = code.isEmpty();
+            if (!executable) {
+                if (code == QStringLiteral("UNMAPPED"))
+                    ++unmappedCount;
+            } else {
+                ++executableCount;
+            }
         } else {
-            ++executableCount;
+            // 主站多出的点没有 RCD，仅作参考，明确提示不可执行。
+            code = QStringLiteral("无对应RCD点");
         }
 
         const int row = table->rowCount();
@@ -578,13 +607,26 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         // 执行状态会在运行后改写；可执行资格单独保存，保证完成后可再次发起新一轮任务。
         selectItem->setData(kRoleExecutable, executable);
         table->setItem(row, kColumnSelect, selectItem.release());
-        setTextItem(table, row, kColumnOrder, QString::number(rcd.orderIndex));
-        setTextItem(table, row, kColumnPointNo, QString::number(rcd.pointNo));
-        setTextItem(table, row, kColumnName, rcd.name);
-        createManualValueEditor(table, row, pointType, rcd.id);
-        setTextItem(table, row, kColumnRcdReference, rcd.reference);
+        // 主站点表信息只作参考展示，与顺序转发执行逻辑无关；实际执行以 RCD 为准。
+        setTextItem(table, row, kColumnMasterPointNo,
+                    hasMaster ? QString::number(master.masterPointNo)
+                              : QStringLiteral("—"));
+        setTextItem(table, row, kColumnMasterName,
+                    hasMaster ? master.name : QStringLiteral("—"));
+        setTextItem(table, row, kColumnOrder,
+                    hasRcd ? QString::number(rcd.orderIndex) : QStringLiteral("—"));
+        setTextItem(table, row, kColumnPointNo,
+                    hasRcd ? QString::number(rcd.pointNo) : QStringLiteral("—"));
+        setTextItem(table, row, kColumnName,
+                    hasRcd ? rcd.name : QStringLiteral("—"));
+        if (hasRcd)
+            createManualValueEditor(table, row, pointType, rcd.id);
+        else
+            setTextItem(table, row, kColumnConfiguredValue, QStringLiteral("—"));
+        setTextItem(table, row, kColumnRcdReference,
+                    hasRcd ? rcd.reference : QStringLiteral("—"));
         const auto memberCandidates = membersByRcdPointId.value(rcd.id);
-        if (memberCandidates.isEmpty()) {
+        if (!hasRcd || memberCandidates.isEmpty()) {
             setTextItem(table, row, kColumnChildSignal, QStringLiteral("—"));
         } else {
             // 让筛选和复制仍能读取单元格文本，组合框负责实际选择。
@@ -622,26 +664,35 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
                 });
             });
         }
-        setTextItem(table, row, kColumnScdReference, mapping.scdReference);
+        setTextItem(table, row, kColumnScdReference,
+                    hasRcd ? mapping.scdReference : QStringLiteral("—"));
         // 显示映射目标 IED，方便操作人员确认逐点转发的目标设备。
-        setTextItem(table, row, kColumnIedName, mapping.iedName);
-        setTextItem(table, row, kColumnMappingStatus,
-                    candidates.size() > 1 ? QStringLiteral("映射冲突")
-                    : mergedChildInUse && mapping.scdPointId > 0
-                        ? QStringLiteral("合成信号→子信号")
-                    : mergedChildInUse
-                        ? QStringLiteral("子信号未匹配 SCD")
-                    : mapping.id > 0 && mapping.scdPointId > 0
-                        ? QStringLiteral("RCD→SCD 已关联")
-                        : QStringLiteral("未建立映射"));
+        setTextItem(table, row, kColumnIedName,
+                    hasRcd ? mapping.iedName : QStringLiteral("—"));
+        if (hasRcd) {
+            setTextItem(table, row, kColumnMappingStatus,
+                        mappingsByRcdPointId.value(rcd.id).size() > 1
+                            ? QStringLiteral("映射冲突")
+                        : mergedChildInUse && mapping.scdPointId > 0
+                            ? QStringLiteral("合成信号→子信号")
+                        : mergedChildInUse
+                            ? QStringLiteral("子信号未匹配 SCD")
+                        : mapping.id > 0 && mapping.scdPointId > 0
+                            ? QStringLiteral("RCD→SCD 已关联")
+                            : QStringLiteral("未建立映射"));
+        } else {
+            setTextItem(table, row, kColumnMappingStatus, QStringLiteral("—"));
+        }
         setTextItem(table, row, kColumnExecutionStatus, executionState);
         setTextItem(table, row, kColumnSentValue, {});
         setTextItem(table, row, kColumnReason, code);
         setTextItem(table, row, kColumnFinishedAt, {});
 
         // Engine 按此稳定 ID 创建快照，不依赖 UI 中的行号或当前显示排序。
-        table->item(row, kColumnOrder)->setData(Qt::UserRole, rcd.id);
-        table->item(row, kColumnScdReference)->setData(Qt::UserRole, mapping.id);
+        // 无对应 RCD 的行 UserRole 为 0，不会进入快照。
+        table->item(row, kColumnOrder)->setData(Qt::UserRole, spec.rcdPointId);
+        table->item(row, kColumnScdReference)->setData(Qt::UserRole,
+                                                       hasRcd ? mapping.id : 0);
     }
 
     const QString typeName = pointType == PointType::YX
@@ -650,7 +701,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     if (table->rowCount() <= kFullAutoResizeRowLimit) {
         resizeTableColumnsToContents(table);
     } else {
-        const QVector<int> widths{50, 64, 75, 150, 95, 220, 180,
+        const QVector<int> widths{50, 90, 160, 64, 75, 150, 95, 220, 180,
                                   250, 120, 140, 120, 100, 180, 150};
         for (int column = 0; column < widths.size(); ++column)
             table->setColumnWidth(column, widths.at(column));
