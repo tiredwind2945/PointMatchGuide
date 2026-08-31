@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-# 可独立构建的界面预览测试，不配置或链接主程序及协议依赖。
+# 可独立构建的主题测试，不配置或链接主程序及协议依赖。
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(ThemePreviewTests LANGUAGES CXX)
     enable_testing()
@@ -8,6 +8,11 @@ endif()
 get_filename_component(PMG_THEME_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 add_executable(pmg_themepreview_test
     ../themepreviewtest.cpp
+    ../themepreviewtest.h
+    ${PMG_THEME_SOURCE}/custom_widgets/apptheme.cpp
+    ${PMG_THEME_SOURCE}/ui/thememanager.cpp
+    ${PMG_THEME_SOURCE}/ui/themestyle.cpp
+    ${PMG_THEME_SOURCE}/apptheme.qrc
     ${PMG_THEME_SOURCE}/custom_widgets/themepreviewbutton.cpp
     ${PMG_THEME_SOURCE}/custom_widgets/themepreviewbutton.h
     ${PMG_THEME_SOURCE}/themepreview.qrc)

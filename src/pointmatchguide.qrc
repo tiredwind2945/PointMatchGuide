@@ -1,6 +1,5 @@
 <RCC>
     <qresource prefix="/">
-        <file>resources/qss/qss.qss</file>
         <file>resources/appicon.svg</file>
         <file>resources/apps/app_filediff.svg</file>
         <file>resources/apps/app_104server.svg</file>

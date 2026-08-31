@@ -8,6 +8,10 @@ endif()
 get_filename_component(PMG_STYLE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 add_executable(pmg_uistyle_test
     uistyletest.cpp uistyletest.h
+    ${PMG_STYLE_SOURCE}/custom_widgets/apptheme.cpp
+    ${PMG_STYLE_SOURCE}/ui/thememanager.cpp
+    ${PMG_STYLE_SOURCE}/ui/themestyle.cpp
+    ${PMG_STYLE_SOURCE}/apptheme.qrc
     ${PMG_STYLE_SOURCE}/app/mainwindow.ui
     ${PMG_STYLE_SOURCE}/ui/dialogs/projectmanagerdialog.ui
     ${PMG_STYLE_SOURCE}/ui/dialogs/projecteditdialog.ui

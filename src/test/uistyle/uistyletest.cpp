@@ -9,6 +9,8 @@
 #include "ui/importfilerow.h"
 #include "custom_widgets/stepbar.h"
 #include "custom_widgets/wrappinglabel.h"
+#include "custom_widgets/themepreviewbutton.h"
+#include "ui/thememanager.h"
 #include <QtTest>
 #include <QtWidgets>
 
@@ -25,6 +27,33 @@ void prepareMain(Ui::MainWindow &ui)
     ui.lbl_substation->setText(QStringLiteral("样例变电站"));
     ui.stepBar->setStepTitles({QStringLiteral("数据导入"),QStringLiteral("静态校验"),
         QStringLiteral("通道配置"),QStringLiteral("自动对点"),QStringLiteral("验收报告")});
+}
+
+// Render explicit states without moving the desktop cursor or activating windows.
+QImage buttonImage(QAbstractButton &button, QStyle::State state)
+{
+    button.setEnabled(state.testFlag(QStyle::State_Enabled));
+    button.ensurePolished();
+    QImage image(button.size(),QImage::Format_ARGB32_Premultiplied);
+    image.fill(QColor("#222d5a"));
+    QPainter painter(&image);
+    if (qobject_cast<QToolButton *>(&button)) {
+        QStyleOptionToolButton option;
+        option.initFrom(&button);
+        option.state = state;
+        option.text = button.text();
+        option.toolButtonStyle = Qt::ToolButtonTextOnly;
+        option.subControls = QStyle::SC_ToolButton;
+        option.activeSubControls = QStyle::SC_ToolButton;
+        button.style()->drawComplexControl(QStyle::CC_ToolButton,&option,&painter,&button);
+    } else {
+        QStyleOptionButton option;
+        option.initFrom(&button);
+        option.state = state;
+        option.text = button.text();
+        button.style()->drawControl(QStyle::CE_PushButton,&option,&painter,&button);
+    }
+    return image;
 }
 }
 
@@ -229,6 +258,263 @@ void UiStyleTest::smallMainPages()
     QCOMPARE(ui.lbl_overview_title->font().pixelSize(),24);
     QCOMPARE(ui.lbl_rpt_title->font().pixelSize(),24);
     QCOMPARE(ui.lbl_rpt_total->font().pixelSize(),28);
+}
+
+void UiStyleTest::buttonRolesOnForms()
+{
+    QWidget main; Ui::MainWindow mainUi; mainUi.setupUi(&main);
+    QDialog login; Ui::LoginDialog loginUi; loginUi.setupUi(&login);
+    QDialog users; Ui::UserManagerDialog usersUi; usersUi.setupUi(&users);
+    QDialog projects; Ui::ProjectManagerDialog projectUi; projectUi.setupUi(&projects);
+    QDialog edit; Ui::ProjectEditDialog editUi; editUi.setupUi(&edit);
+    const QList<QPair<QAbstractButton *,QString>> roles{
+        {mainUi.btn_dataverify,"primary"}, {mainUi.btn_log,"toolbar"},
+        {mainUi.btn_all_apps,"toolbar"}, {mainUi.btn_login,"toolbar"},
+        {loginUi.loginBtn,"primary"}, {loginUi.cancelBtn,"secondary"},
+        {usersUi.addUserBtn,"success"}, {usersUi.deleteUserBtn,"danger"},
+        {usersUi.cancelBtn,"secondary"}, {projectUi.btn_openproject,"primary"},
+        {projectUi.btn_deleteproject,"danger"}, {editUi.btnOk,"primary"}};
+    for (const auto &entry : roles) {
+        auto *button = entry.first;
+        QCOMPARE(button->property("role").toString(),entry.second);
+        button->ensurePolished();
+        const auto original = buttonImage(*button,QStyle::State_Active | QStyle::State_Enabled);
+        button->setObjectName("unrelated_test_name");
+        button->style()->unpolish(button);
+        button->style()->polish(button);
+        QCOMPARE(buttonImage(*button,QStyle::State_Active | QStyle::State_Enabled),original);
+    }
+    for (auto *button : {loginUi.loginBtn,loginUi.cancelBtn,usersUi.addUserBtn,
+                         usersUi.deleteUserBtn,usersUi.cancelBtn})
+        QCOMPARE(button->property("buttonSize").toString(),QString("dialog"));
+    // Import-specific selectors remain scoped; general styles cannot depend on button names.
+    QVERIFY(!qApp->styleSheet().contains(QRegularExpression("Q(?:Push|Tool)Button\\s*#")));
+}
+
+void UiStyleTest::buttonRoleStates_data()
+{
+    QTest::addColumn<bool>("tool");
+    QTest::addColumn<QString>("role");
+    QTest::addColumn<QColor>("normal");
+    QTest::addColumn<QColor>("hover");
+    QTest::addColumn<QColor>("pressed");
+    QTest::newRow("primary") << false << QString("primary")
+        << QColor("#0d59b0") << QColor("#2375ba") << QColor("#123f75");
+    QTest::newRow("secondary") << false << QString("secondary")
+        << QColor("#123d7a") << QColor("#2375ba") << QColor("#123f75");
+    QTest::newRow("success") << false << QString("success")
+        << QColor("#104b48") << QColor("#124851") << QColor("#104b48");
+    QTest::newRow("danger") << false << QString("danger")
+        << QColor("#4b253c") << QColor("#4b3d37") << QColor("#4b253c");
+    QTest::newRow("toolbar-push") << false << QString("toolbar")
+        << QColor("#123d7a") << QColor("#2375ba") << QColor("#123f75");
+    QTest::newRow("toolbar-tool") << true << QString("toolbar")
+        << QColor("#123d7a") << QColor("#2375ba") << QColor("#123f75");
+    QTest::newRow("unset") << false << QString() << QColor() << QColor() << QColor();
+    QTest::newRow("unknown") << false << QString("unknown") << QColor() << QColor() << QColor();
+}
+
+void UiStyleTest::buttonRoleStates()
+{
+    QFETCH(bool,tool); QFETCH(QString,role);
+    QFETCH(QColor,normal); QFETCH(QColor,hover); QFETCH(QColor,pressed);
+    std::unique_ptr<QAbstractButton> button;
+    if (tool) button = std::make_unique<QToolButton>();
+    else button = std::make_unique<QPushButton>();
+    if (!role.isEmpty()) button->setProperty("role",role);
+    button->setText("Action");
+    button->resize(200,48);
+    const QStyle::State enabled = QStyle::State_Active | QStyle::State_Enabled;
+    const auto states = {enabled, enabled | QStyle::State_MouseOver,
+        enabled | QStyle::State_MouseOver | QStyle::State_Sunken};
+    const QList<QColor> backgrounds{normal,hover,pressed};
+    int index = 0;
+    for (const auto state : states) {
+        const auto image = buttonImage(*button,state);
+        if (normal.isValid()) QCOMPARE(image.pixelColor(100,3),backgrounds[index]);
+        else {
+            QPushButton fallback("Action"); fallback.resize(button->size());
+            QCOMPARE(image,buttonImage(fallback,state)); // Unset/unknown roles use default styling.
+        }
+        ++index;
+    }
+    const auto focused = buttonImage(*button,enabled | QStyle::State_MouseOver
+        | QStyle::State_Sunken | QStyle::State_HasFocus);
+    QCOMPARE(focused.pixelColor(100,0),QColor("#40beff"));
+    const auto disabled = buttonImage(*button,QStyle::State_Active);
+    QCOMPARE(disabled.pixelColor(100,3),QColor("#1a315f"));
+    QCOMPARE(button->palette().color(QPalette::Disabled,QPalette::ButtonText),QColor("#718bb0"));
+    // Disabled controls must remain disabled even with stale hover/focus/pressed flags.
+    QCOMPARE(buttonImage(*button,QStyle::State_Active | QStyle::State_MouseOver
+        | QStyle::State_Sunken | QStyle::State_HasFocus),disabled);
+}
+
+void UiStyleTest::themesAcrossForms()
+{
+    QTemporaryDir directory;
+    QSettings settings(directory.filePath("theme.ini"), QSettings::IniFormat);
+    ThemeManager manager(*qApp, settings);
+    QVERIFY(manager.restore());
+    QWidget main; Ui::MainWindow mainUi; mainUi.setupUi(&main); prepareMain(mainUi);
+    QDialog projects; Ui::ProjectManagerDialog ui; ui.setupUi(&projects);
+    QVERIFY(main.findChildren<ThemePreviewButton *>().isEmpty());
+    QCOMPARE(projects.findChildren<ThemePreviewButton *>().size(), 1);
+    manager.bind(ui.btn_theme);
+    ui.project_list->addItems({QStringLiteral("样例变电站 · 主厂站对点"),QStringLiteral("备用工程")});
+    ui.project_list->setCurrentRow(0);
+    ui.lbl_detailtitle->setText(QStringLiteral("样例变电站"));
+    ui.lbl_stationval->setText(QStringLiteral("样例 220kV 变电站"));
+    ui.lbl_descval->setText(QStringLiteral("自动对点工程：导入配置、校验点表并生成验收报告。"));
+    ui.lbl_modeval->setText(QStringLiteral("主厂站对点"));
+    ui.lbl_scdpathval->setText(QStringLiteral("D:/projects/sample/station.scd"));
+    ui.splitter->setSizes({3000,6000});
+    ImportPageWidget importPage;
+    ImportFileStatus imported;
+    imported.fileName = QStringLiteral("站点数据文件");
+    imported.filePath = "station.scd";
+    imported.importTime = "2024-05-20 14:30:22";
+    imported.pointCounts = {{QStringLiteral("遥信"),1280},{QStringLiteral("遥测"),640},
+        {QStringLiteral("遥控"),48},{QStringLiteral("遥调"),16}};
+    for (int type : {1, 2, 4}) importPage.setFileStatus(type,imported,true,false);
+    importPage.setFileStatus(3,ImportFileStatus(),true,false);
+    const QList<QColor> backgrounds{QColor("#222d5a"),QColor("#f7f9fc"),QColor("#11171e")};
+    const QList<QColor> viewColors{QColor("#ffffff"),QColor("#1677ff"),QColor("#2383ff")};
+    QImage previousIcon;
+    QRect firstButtonGeometry;
+    for (int index : {0, 1, 2, 0}) {
+        // 用户在项目管理页选择主题，同时更新已存在的主窗口和导入页。
+        ui.btn_theme->menu()->actions()[index]->trigger();
+        const QString id = appThemeId(manager.currentTheme());
+        settle(projects,QSize(1100,720));
+        QCOMPARE(projects.grab().toImage().pixelColor(2,2),backgrounds[index]);
+        QCOMPARE(ui.lbl_descval->font().pixelSize(),16);
+        QCOMPARE(ui.lbl_detailtitle->font().pixelSize(),20);
+        QVERIFY(projects.rect().contains(QRect(ui.btn_theme->mapTo(&projects,QPoint()),ui.btn_theme->size())));
+        QCOMPARE(ui.btn_theme->size(),QSize(44,34));
+        saveSnapshot(projects,"theme-"+id+"-projects");
+        for (int page = 0; page < mainUi.stk_main->count(); ++page) {
+            mainUi.stk_main->setCurrentIndex(page);
+            mainUi.stepBar->setCurrentStep(page+1);
+            settle(main,QSize(1280,720));
+            QCOMPARE(main.size(),QSize(1280,720));
+            QCOMPARE(mainUi.stk_main->x(),9);
+            QCOMPARE(main.grab().toImage().pixelColor(2,2),backgrounds[index]);
+            saveSnapshot(main,QString("theme-%1-main-%2").arg(id).arg(page));
+        }
+        settle(importPage,QSize(1774,887));
+        auto *view = importPage.viewButton(1);
+        QVERIFY(view->isEnabled());
+        QCOMPARE(view->palette().color(QPalette::ButtonText),viewColors[index]);
+        const auto icon = view->icon().pixmap(view->iconSize()).toImage();
+        QVERIFY(!icon.isNull());
+        if (!previousIcon.isNull()) QVERIFY(icon != previousIcon);
+        previousIcon = icon;
+        if (firstButtonGeometry.isNull()) firstButtonGeometry = view->geometry();
+        QCOMPARE(view->geometry(),firstButtonGeometry);
+        QVERIFY(!importPage.viewButton(3)->isEnabled());
+        QCOMPARE(importPage.grab().toImage().pixelColor(2,2),backgrounds[index]);
+        saveSnapshot(importPage,"theme-"+id+"-import");
+        // 后创建的窗口也继承当前主题，不需要再读取标准 QSS。
+        QDialog login; Ui::LoginDialog loginUi; loginUi.setupUi(&login);
+        settle(login,login.size());
+        QCOMPARE(login.grab().toImage().pixelColor(2,2),backgrounds[index]);
+        saveSnapshot(login,"theme-"+id+"-login");
+    }
+}
+
+void UiStyleTest::themedButtonStates()
+{
+    QTemporaryDir directory;
+    QSettings settings(directory.filePath("theme.ini"),QSettings::IniFormat);
+    ThemeManager manager(*qApp,settings);
+    const QStringList roles{"primary","secondary","success","danger","toolbar"};
+    const QStringList normal{"#0d59b0","#123d7a","#104b48","#4b253c","#123d7a"};
+    const QStringList hover{"#2375ba","#2375ba","#124851","#4b3d37","#2375ba"};
+    const QStringList pressed{"#123f75","#123f75","#104b48","#4b253c","#123f75"};
+    const auto enabled = QStyle::State_Active | QStyle::State_Enabled;
+    for (const auto theme : {AppTheme::Standard,AppTheme::Light,AppTheme::Dark}) {
+        QVERIFY(manager.setTheme(theme));
+        QJsonObject colors;
+        if (theme != AppTheme::Standard) {
+            QFile palette(":/theme/"+appThemeId(theme)+".json");
+            QVERIFY(palette.open(QIODevice::ReadOnly));
+            colors = QJsonDocument::fromJson(palette.readAll()).object().value("colors").toObject();
+        }
+        const auto color = [&colors](const QString &source) {
+            return QColor(colors.value(source).toString(source));
+        };
+        for (int role = 0; role < roles.size(); ++role) {
+            QPushButton button("Action");
+            button.setProperty("role",roles[role]); button.resize(200,48);
+            // 参考主题使用描边操作；覆盖默认底色不能吞掉 hover/pressed 反馈。
+            QColor normalColor = color(normal[role]);
+            if (theme == AppTheme::Light && role < 2) normalColor = QColor("#ffffff");
+            if (theme == AppTheme::Dark && (role < 2 || role == 4)) normalColor = QColor("#11171e");
+            QCOMPARE(buttonImage(button,enabled).pixelColor(100,3),normalColor);
+            QCOMPARE(buttonImage(button,enabled | QStyle::State_MouseOver).pixelColor(100,3),color(hover[role]));
+            QCOMPARE(buttonImage(button,enabled | QStyle::State_MouseOver | QStyle::State_Sunken)
+                .pixelColor(100,3),color(pressed[role]));
+            QCOMPARE(buttonImage(button,enabled | QStyle::State_HasFocus).pixelColor(100,0),color("#40beff"));
+            const auto disabled = buttonImage(button,QStyle::State_Active);
+            QCOMPARE(disabled.pixelColor(100,3),color("#1a315f"));
+            QCOMPARE(buttonImage(button,QStyle::State_Active | QStyle::State_MouseOver
+                | QStyle::State_Sunken | QStyle::State_HasFocus),disabled);
+            QCOMPARE(button.palette().color(QPalette::Disabled,QPalette::ButtonText),color("#718bb0"));
+        }
+    }
+    QVERIFY(manager.setTheme(AppTheme::Standard));
+}
+
+void UiStyleTest::darkReferenceImportStates()
+{
+    QTemporaryDir directory;
+    QSettings settings(directory.filePath("theme.ini"),QSettings::IniFormat);
+    ThemeManager manager(*qApp,settings);
+    QVERIFY(manager.setTheme(AppTheme::Dark));
+    ImportPageWidget page;
+    ImportFileStatus imported;
+    imported.filePath = "station.scd";
+    imported.importTime = "2024-05-20 14:30:22";
+    page.setFileStatus(1,imported,true,false);
+    page.setFileStatus(3,ImportFileStatus(),true,false);
+    settle(page,QSize(1774,887));
+    const auto enabled = QStyle::State_Active | QStyle::State_Enabled;
+    // 查看/首次导入蓝色描边，重新导入灰色描边；三者都是近黑底。
+    for (auto *button : {page.viewButton(1),page.importButton(1),page.importButton(3)}) {
+        const bool secondary = button == page.importButton(1);
+        const auto normal = buttonImage(*button,enabled);
+        const int x = button->width()/2;
+        QCOMPARE(normal.pixelColor(x,3),QColor("#11171e"));
+        QCOMPARE(normal.pixelColor(x,0),QColor(secondary ? "#505965" : "#2383ff"));
+        QCOMPARE(button->palette().color(QPalette::ButtonText),
+                 QColor(secondary ? "#bac0c9" : "#2383ff"));
+        QCOMPARE(buttonImage(*button,enabled | QStyle::State_MouseOver).pixelColor(x,3),QColor("#1a2c45"));
+        QCOMPARE(buttonImage(*button,enabled | QStyle::State_MouseOver | QStyle::State_Sunken)
+                 .pixelColor(x,3),QColor("#172c47"));
+        const auto disabled = buttonImage(*button,QStyle::State_Active);
+        QCOMPARE(disabled.pixelColor(x,3),QColor("#151c23"));
+        const auto disabledWithFlags = buttonImage(*button,QStyle::State_Active | QStyle::State_MouseOver
+                 | QStyle::State_Sunken | QStyle::State_HasFocus);
+        // 导入页原有 focus 几何规则会加宽描边；禁用色仍须压过所有交互色。
+        QCOMPARE(disabledWithFlags.pixelColor(x,4),QColor("#151c23"));
+        QCOMPARE(disabledWithFlags.pixelColor(x,0),QColor("#293039"));
+        QCOMPARE(button->palette().color(QPalette::Disabled,QPalette::ButtonText),QColor("#646d78"));
+    }
+    const auto rows = page.findChildren<ImportFileRow *>();
+    QCOMPARE(rows.size(),4);
+    const auto textColor = [](ImportFileRow *row, const char *name) {
+        return row->findChild<QLabel *>(name)->palette().color(QPalette::WindowText);
+    };
+    QCOMPARE(textColor(rows[0],"lbl_name"),QColor("#f4f5f7"));
+    QCOMPARE(textColor(rows[0],"lbl_description"),QColor("#bac0c9"));
+    QCOMPARE(textColor(rows[0],"lbl_import_time"),QColor("#bac0c9"));
+    QCOMPARE(textColor(rows[0],"lbl_feedback"),QColor("#bac0c9"));
+    QCOMPARE(textColor(rows[0],"lbl_status"),QColor("#58e58c"));
+    QCOMPARE(textColor(rows[3],"lbl_status"),QColor("#ffae26"));
+    imported.lastError = QStringLiteral("文件读取失败");
+    page.setFileStatus(1,imported,true,false);
+    QCOMPARE(textColor(rows[0],"lbl_feedback"),QColor("#ffae26"));
+    QVERIFY(manager.setTheme(AppTheme::Standard));
 }
 
 QTEST_MAIN(UiStyleTest)

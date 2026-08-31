@@ -97,6 +97,7 @@
      </item>
      <item>
       <widget class="QPushButton" name="btn_log">
+       <property name="role" stdset="0"><string notr="true">toolbar</string></property>
        <property name="text">
         <string>日志</string>
        </property>
@@ -104,16 +105,15 @@
      </item>
      <item>
      <widget class="QPushButton" name="btn_all_apps">
+       <property name="role" stdset="0"><string notr="true">toolbar</string></property>
        <property name="text">
         <string>全部应用</string>
       </property>
      </widget>
     </item>
-    <item>
-     <widget class="ThemePreviewButton" name="btn_theme_preview"/>
-    </item>
      <item>
       <widget class="QToolButton" name="btn_login">
+       <property name="role" stdset="0"><string notr="true">toolbar</string></property>
        <property name="text">
         <string>运维</string>
        </property>
@@ -257,6 +257,7 @@
              </item>
              <item>
               <widget class="QPushButton" name="btn_dataverify">
+               <property name="role" stdset="0"><string notr="true">primary</string></property>
                <property name="text">
                 <string>开始校验</string>
                </property>
@@ -5291,11 +5292,6 @@
   </layout>
  </widget>
  <customwidgets>
-  <customwidget>
-   <class>ThemePreviewButton</class>
-   <extends>QToolButton</extends>
-   <header>custom_widgets/themepreviewbutton.h</header>
-  </customwidget>
   <customwidget>
    <class>ImportPageWidget</class>
    <extends>QWidget</extends>

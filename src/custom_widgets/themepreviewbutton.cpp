@@ -5,6 +5,22 @@
 #include <QMenu>
 #include <QPixmap>
 #include <QPainter>
+#include <QEvent>
+#include <QTimer>
+
+namespace {
+// 保留现有 SVG 轮廓，只以控件当前前景色着色，确保浅/深背景都可辨认。
+QIcon themedIcon(const QString &name, const QColor &color)
+{
+    QPixmap pixmap(":/theme/" + name + ".svg");
+    if (pixmap.isNull()) return {};
+    QPainter painter(&pixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(), color);
+    painter.end();
+    return QIcon(pixmap);
+}
+}
 
 ThemePreviewMenu::ThemePreviewMenu(QWidget *parent)
     : QMenu(parent)
@@ -15,12 +31,15 @@ void ThemePreviewMenu::paintEvent(QPaintEvent *event)
 {
     QMenu::paintEvent(event);
     QPainter painter(this);
-    const QPixmap check(QStringLiteral(":/theme/check.svg"));
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(palette().color(QPalette::Link), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     for (auto *action : actions()) {
         if (action->isVisible() && action->isChecked()) {
             const QRect row = actionGeometry(action);
             // 菜单可能由 min-width 扩宽，不能以文字项的自然宽度计算右边距。
-            painter.drawPixmap(QRect(width() - 30, row.center().y() - 7, 16, 16), check);
+            const QPoint origin(width() - 30, row.center().y() - 7);
+            painter.drawPolyline(QPolygon({origin + QPoint(2, 8), origin + QPoint(6, 12),
+                                           origin + QPoint(14, 3)}));
         }
     }
 }
@@ -35,42 +54,84 @@ ThemePreviewButton::ThemePreviewButton(QWidget *parent)
     setIconSize(QSize(30, 20));
     setPopupMode(QToolButton::InstantPopup);
     setToolButtonStyle(Qt::ToolButtonIconOnly);
-    setAccessibleName(tr("切换主题（外观预览）"));
-    setToolTip(tr("主题外观预览：暂未实现主题切换"));
+    setAccessibleName(tr("切换主题"));
+    setProperty("role", "toolbar");
     setCursor(Qt::PointingHandCursor);
-    // 局部样式保持示意图中的白底蓝边，不改动任何全局样式。
+    // 局部样式仅保留图标按钮的几何约束，颜色完全继承全局主题。
     setStyleSheet(QStringLiteral(
-        "QToolButton { background: #FFFFFF; border: 1px solid #6C94FF;"
-        " border-radius: 6px; padding: 0; }"
-        "QToolButton:hover, QToolButton:pressed { background: #F0F5FF;"
-        " border-color: #3977FF; }"
-        "QToolButton:focus { border: 2px solid #3977FF; }"
+        "QToolButton { padding: 0; }"
         "QToolButton::menu-indicator { image: none; width: 0; height: 0; }"));
 
-    m_menu->setObjectName(QStringLiteral("menu_theme_preview"));
+    m_menu->setObjectName(QStringLiteral("menu_theme"));
     m_menu->setStyleSheet(QStringLiteral(
-        "QMenu { background: #FFFFFF; color: #273449; border: 1px solid #DFE5EF;"
-        " border-radius: 7px; padding: 5px 0; min-width: 208px; font-size: 13px; }"
-        "QMenu::item { padding: 9px 38px 9px 36px; background: transparent; }"
-        "QMenu::item:selected { background: #F1F5FF; color: #273449; }"
+        "QMenu { border-radius: 7px; padding: 5px 0; min-width: 208px; font-size: 16px; }"
+        "QMenu::item { padding: 9px 38px 9px 36px; }"
         "QMenu::icon { left: 14px; }"
         "QMenu::icon:checked { background: transparent; border: none; }"
         "QMenu::indicator { width: 0; image: none; }"));
 
-    // 使用菜单自带的互斥勾选作视觉反馈；不连接任何主题切换业务。
+    qRegisterMetaType<AppTheme>();
+    // QAction 的互斥组只负责交互，实际选中态由 ThemeManager 回写。
     m_actionGroup->setExclusive(true);
+    auto *standard = m_menu->addAction(QIcon(QPixmap(QStringLiteral(":/theme/palette.svg"))),
+                                       tr("标准"));
     auto *light = m_menu->addAction(QIcon(QPixmap(QStringLiteral(":/theme/sun.svg"))),
                                     tr("浅色模式"));
     auto *dark = m_menu->addAction(QIcon(QPixmap(QStringLiteral(":/theme/moon.svg"))),
                                    tr("深色模式"));
     light->setObjectName(QStringLiteral("act_theme_light"));
     dark->setObjectName(QStringLiteral("act_theme_dark"));
-    for (auto *action : {light, dark}) {
+    standard->setObjectName(QStringLiteral("act_theme_standard"));
+    standard->setData(QVariant::fromValue(AppTheme::Standard));
+    light->setData(QVariant::fromValue(AppTheme::Light));
+    dark->setData(QVariant::fromValue(AppTheme::Dark));
+    standard->setProperty("themeIcon", "palette");
+    light->setProperty("themeIcon", "sun");
+    dark->setProperty("themeIcon", "moon");
+    for (auto *action : {standard, light, dark}) {
         action->setCheckable(true);
         m_actionGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, action]() {
+            emit themeRequested(action->data().value<AppTheme>());
+        });
     }
-    light->setChecked(true);
     setMenu(m_menu.get());
+    setCurrentTheme(AppTheme::Standard);
+    refreshIcons();
 }
 
 ThemePreviewButton::~ThemePreviewButton() = default;
+
+void ThemePreviewButton::changeEvent(QEvent *event)
+{
+    QToolButton::changeEvent(event);
+    if (m_iconsPending || (event->type() != QEvent::PaletteChange && event->type() != QEvent::StyleChange))
+        return;
+    m_iconsPending = true;
+    QTimer::singleShot(0, this, [this]() {
+        refreshIcons();
+        m_iconsPending = false;
+    });
+}
+
+void ThemePreviewButton::refreshIcons()
+{
+    ensurePolished();
+    m_menu->ensurePolished();
+    setIcon(themedIcon("palette", palette().color(QPalette::ButtonText)));
+    for (auto *action : m_menu->actions())
+        action->setIcon(themedIcon(action->property("themeIcon").toString(),
+                                  m_menu->palette().color(QPalette::Text)));
+}
+
+void ThemePreviewButton::setCurrentTheme(AppTheme theme)
+{
+    for (auto *action : m_actionGroup->actions()) {
+        if (action->data().value<AppTheme>() != theme) continue;
+        m_current = theme;
+        action->setChecked(true);
+        setToolTip(tr("切换主题（当前：%1）").arg(action->text()));
+        m_menu->update();
+        return;
+    }
+}

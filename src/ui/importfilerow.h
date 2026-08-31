@@ -21,6 +21,7 @@ public:
     QPushButton *importButton() const;
     QPushButton *viewButton() const;
 protected:
+    void changeEvent(QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
 private:
     void updateElidedText();
@@ -30,5 +31,8 @@ private:
     QString m_accent;
     QString m_feedback;
     bool m_location = false;
+    bool m_initialized = false;
+    bool m_iconsPending = false;
     qreal m_scale = 1.0;
+    QList<int> m_columns;
 };

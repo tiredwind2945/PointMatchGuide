@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "ui/thememanager.h"
 #include "projectmanagerdialog.h"
 #include "logindialog.h"
 #include "dbmanager.h"
@@ -240,6 +241,12 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName("Wiscom System");
     QCoreApplication::setApplicationVersion(version_str);
 
+    // 首个窗口创建前恢复主题，项目管理页和后续窗口使用同一份样式。
+    QSettings appearanceSettings;
+    ThemeManager themes(a, appearanceSettings);
+    if (!themes.restore())
+        themes.setTheme(AppTheme::Standard);
+
     // ---- 配置库（config db） ----
     QString configDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     QDir().mkpath(configDir);
@@ -276,12 +283,6 @@ int main(int argc, char *argv[])
         }
     }
 
-    // 加载 QSS 样式
-    QFile qssFile(":/resources/qss/qss.qss");
-    if (qssFile.open(QFile::ReadOnly)) {
-        QString styleSheet = QLatin1String(qssFile.readAll());
-        a.setStyleSheet(styleSheet);
-    }
     
     // 主站模拟使用独立 IEC 104 工作台；该模式下不要再次显示五步向导。
     if (!w.isMasterSimWorkspaceActive())

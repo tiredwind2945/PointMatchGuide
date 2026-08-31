@@ -87,6 +87,8 @@
      </item>
      <item>
       <widget class="QPushButton" name="addUserBtn">
+       <property name="role" stdset="0"><string notr="true">success</string></property>
+       <property name="buttonSize" stdset="0"><string notr="true">dialog</string></property>
        <property name="text">
         <string>新增用户</string>
        </property>
@@ -94,6 +96,8 @@
      </item>
      <item>
       <widget class="QPushButton" name="deleteUserBtn">
+       <property name="role" stdset="0"><string notr="true">danger</string></property>
+       <property name="buttonSize" stdset="0"><string notr="true">dialog</string></property>
        <property name="text">
         <string>删除用户</string>
        </property>
@@ -101,6 +105,8 @@
      </item>
      <item>
       <widget class="QPushButton" name="cancelBtn">
+       <property name="role" stdset="0"><string notr="true">secondary</string></property>
+       <property name="buttonSize" stdset="0"><string notr="true">dialog</string></property>
        <property name="text">
         <string>关  闭</string>
        </property>

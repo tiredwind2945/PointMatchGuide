@@ -117,6 +117,8 @@ endif()
 
 # 源代码文件（按目录分层：app=入口/主窗，core=业务服务，ui/controllers=页面控制器，ui/dialogs=对话框）
 set(SRC_FILES
+    ui/thememanager.cpp
+    ui/themestyle.cpp
     app/main.cpp
     app/linuxdirectlinkroutehelper.cpp
     app/mainwindow.cpp
@@ -257,6 +259,7 @@ set(VALIDATE_FILES
     validate/validatormanager.cpp
 )
 set(CUSTOM_WIDGET_FILES
+    custom_widgets/apptheme.cpp
     custom_widgets/themepreviewbutton.cpp
     custom_widgets/stepbar.cpp
     custom_widgets/wrappinglabel.cpp
@@ -305,6 +308,7 @@ set(UI_FILES
     ui/dialogs/networktoolsettingsdialog.ui
 )
 set(RESOURCE_FILES
+    apptheme.qrc
     themepreview.qrc
     pointmatchguide.qrc
 )

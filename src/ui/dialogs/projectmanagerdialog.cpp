@@ -19,6 +19,7 @@
 #include <QInputDialog>
 #include <QStandardPaths>
 #include <QCloseEvent>
+#include "ui/thememanager.h"
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     : QDialog(parent)
@@ -31,11 +32,9 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
                    & ~Qt::WindowContextHelpButtonHint);
     ui->splitter->setSizes({3000, 6000});
 
-    // 样式表
-    QFile styleFile(":/resources/qss/qss.qss");
-    if (styleFile.open(QIODevice::ReadOnly)) {
-        setStyleSheet(QLatin1String(styleFile.readAll()));
-    }
+    // 与主窗口共用应用级主题，避免局部 QSS 锁死标准配色。
+    if (auto *themes = ThemeManager::applicationInstance())
+        themes->bind(ui->btn_theme);
 
     connect(ui->project_list, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row >= 0 && row < m_projects.size())

@@ -95,6 +95,9 @@
 
       </widget>
      </item>
+     <item>
+      <widget class="ThemePreviewButton" name="btn_theme"/>
+     </item>
     </layout>
    </item>
    <item>
@@ -548,6 +551,7 @@
          </item>
          <item>
           <widget class="QPushButton" name="btn_deleteproject">
+           <property name="role" stdset="0"><string notr="true">danger</string></property>
            <property name="minimumSize">
             <size>
              <width>0</width>
@@ -561,6 +565,7 @@
          </item>
          <item>
           <widget class="QPushButton" name="btn_openproject">
+           <property name="role" stdset="0"><string notr="true">primary</string></property>
            <property name="sizePolicy">
             <sizepolicy hsizetype="Minimum" vsizetype="Preferred">
              <horstretch>0</horstretch>
@@ -588,6 +593,7 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget><class>ThemePreviewButton</class><extends>QToolButton</extends><header>custom_widgets/themepreviewbutton.h</header></customwidget>
   <customwidget><class>WrappingLabel</class><extends>QLabel</extends><header>custom_widgets/wrappinglabel.h</header></customwidget>
  </customwidgets>
  <resources/>

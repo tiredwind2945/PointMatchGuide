@@ -16,6 +16,12 @@ private slots:
     void stepBarBounds();
     void wrappingLabelTextAndResize();
     void smallMainPages();
+    void buttonRolesOnForms();
+    void buttonRoleStates_data();
+    void buttonRoleStates();
+    void themesAcrossForms();
+    void themedButtonStates();
+    void darkReferenceImportStates();
 private:
     void saveSnapshot(QWidget &widget, const QString &name);
     QString m_captureDir;

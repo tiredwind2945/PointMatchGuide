@@ -1,5 +1,8 @@
-// 主题入口仅有展示交互：验证资源、菜单勾选和弹出行为，不启动主程序。
+// 独立主题服务与真实菜单测试；只使用临时设置，不启动主程序。
+#include "themepreviewtest.h"
 #include "custom_widgets/themepreviewbutton.h"
+#include "ui/thememanager.h"
+#include "ui/themestyle.h"
 
 #include <QAction>
 #include <QApplication>
@@ -10,17 +13,9 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <QtTest>
-
-class ThemePreviewTest : public QObject
-{
-    Q_OBJECT
-private slots:
-    void initTestCase();
-    void resourcesAndDefaultSelection();
-    void previewDoesNotChangeApplicationTheme();
-    void menuSmokeAndVisualCapture();
-};
 
 void ThemePreviewTest::initTestCase()
 {
@@ -33,6 +28,16 @@ void ThemePreviewTest::initTestCase()
     }
 }
 
+void ThemePreviewTest::cleanup()
+{
+    // 每个用例恢复标准主题，不让全局 QApplication 状态串扰下一用例。
+    const auto standard = loadThemeStyle(AppTheme::Standard);
+    QVERIFY(standard);
+    qApp->setPalette(standard->palette);
+    qApp->setStyleSheet(standard->styleSheet);
+    qApp->setProperty("appTheme", "standard");
+}
+
 void ThemePreviewTest::resourcesAndDefaultSelection()
 {
     ThemePreviewButton button;
@@ -40,25 +45,31 @@ void ThemePreviewTest::resourcesAndDefaultSelection()
     QCOMPARE(button.popupMode(), QToolButton::InstantPopup);
     QVERIFY(!button.icon().isNull());
     const auto actions = button.menu()->actions();
-    QCOMPARE(actions.size(), 2);
-    QCOMPARE(actions[0]->text(), QStringLiteral("浅色模式"));
-    QCOMPARE(actions[1]->text(), QStringLiteral("深色模式"));
+    QCOMPARE(actions.size(), 3);
+    QCOMPARE(actions[0]->text(), QStringLiteral("标准"));
+    QCOMPARE(actions[1]->text(), QStringLiteral("浅色模式"));
+    QCOMPARE(actions[2]->text(), QStringLiteral("深色模式"));
     QVERIFY(actions[0]->isChecked());
     QVERIFY(!actions[1]->isChecked());
+    QVERIFY(!actions[2]->isChecked());
+    QCOMPARE(button.currentTheme(), AppTheme::Standard);
     for (const auto *action : actions)
         QVERIFY(!action->icon().isNull());
     QVERIFY(!QPixmap(QStringLiteral(":/theme/check.svg")).isNull());
 }
 
-void ThemePreviewTest::previewDoesNotChangeApplicationTheme()
+void ThemePreviewTest::unboundButtonOnlyRequestsTheme()
 {
     ThemePreviewButton button;
     const QPalette originalPalette = qApp->palette();
     const QString originalStyles = qApp->styleSheet();
     const auto actions = button.menu()->actions();
     QSignalSpy triggered(button.menu(), &QMenu::triggered);
+    QSignalSpy requested(&button, &ThemePreviewButton::themeRequested);
     actions[1]->trigger();
     QCOMPARE(triggered.count(), 1);
+    QCOMPARE(requested.count(), 1);
+    QCOMPARE(requested.first().first().value<AppTheme>(), AppTheme::Light);
     QVERIFY(!actions[0]->isChecked());
     QVERIFY(actions[1]->isChecked());
     // 重复选择保持互斥，关闭/重建控件不保存选中状态。
@@ -70,17 +81,163 @@ void ThemePreviewTest::previewDoesNotChangeApplicationTheme()
     QVERIFY(anotherButton.menu()->actions()[0]->isChecked());
 }
 
+void ThemePreviewTest::themeResources_data()
+{
+    QTest::addColumn<AppTheme>("theme");
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<QColor>("background");
+    QTest::newRow("standard") << AppTheme::Standard << QString("standard") << QColor("#222d5a");
+    QTest::newRow("light") << AppTheme::Light << QString("light") << QColor("#f7f9fc");
+    QTest::newRow("dark") << AppTheme::Dark << QString("dark") << QColor("#11171e");
+}
+
+void ThemePreviewTest::themeResources()
+{
+    QFETCH(AppTheme, theme); QFETCH(QString, id); QFETCH(QColor, background);
+    QCOMPARE(appThemeId(theme), id);
+    QVERIFY(appThemeFromId(id));
+    QCOMPARE(*appThemeFromId(id), theme);
+    QString error;
+    const auto style = loadThemeStyle(theme, &error);
+    QVERIFY2(style, qPrintable(error)); // 每个标准颜色都必须在浅/深色板中有映射。
+    QCOMPARE(style->palette.color(QPalette::Window), background);
+    QFile standard(":/resources/qss/qss.qss");
+    QVERIFY(standard.open(QIODevice::ReadOnly));
+    const auto original = QString::fromUtf8(standard.readAll());
+    if (theme == AppTheme::Standard) QCOMPARE(style->styleSheet, original);
+    else {
+        QVERIFY(style->styleSheet != original);
+        QVERIFY(!style->styleSheet.contains("#222d5a"));
+        QVERIFY(!style->styleSheet.contains("#0a235c"));
+        QVERIFY(!style->styleSheet.contains("#0d2b63"));
+    }
+}
+
+void ThemePreviewTest::invalidPalette_data()
+{
+    QTest::addColumn<QString>("source");
+    QTest::addColumn<QByteArray>("json");
+    const QString source = "QWidget { color: #123456; }";
+    QTest::newRow("empty-style") << QString() << QByteArray();
+    QTest::newRow("whitespace-style") << QString(" \n") << QByteArray();
+    QTest::newRow("malformed-json") << source << QByteArray("{");
+    QTest::newRow("wrong-root") << source << QByteArray("[]");
+    QTest::newRow("missing-object") << source << QByteArray("{}");
+    QTest::newRow("unmapped-color") << source << QByteArray(R"({"colors":{}})");
+    QTest::newRow("bad-value") << source << QByteArray(R"({"colors":{"#123456":"red"}})");
+    QTest::newRow("bad-key") << source << QByteArray(R"({"colors":{"invalid":"#ffffff"}})");
+    QTest::newRow("non-string") << source << QByteArray(R"({"colors":{"#123456":42}})");
+}
+
+void ThemePreviewTest::invalidPalette()
+{
+    QFETCH(QString, source); QFETCH(QByteArray, json);
+    QString error;
+    QVERIFY(!composeThemeStyle(source, json, QString(), &error));
+    QVERIFY(!error.isEmpty());
+}
+
+void ThemePreviewTest::singlePassColorReplacement()
+{
+    // 转换目标同时也是源色时不可被再次替换；支持标准 QSS 中的大写十六进制。
+    const QString source = "QWidget { color:#AABBCC; background:#ddeeff; padding:9px; }";
+    const auto style = composeThemeStyle(source,
+        R"({"colors":{"#aabbcc":"#ddeeff","#ddeeff":"#112233"}})", "/* extra */");
+    QVERIFY(style);
+    QCOMPARE(style->styleSheet,
+        QString("QWidget { color:#ddeeff; background:#112233; padding:9px; }\n/* extra */"));
+    QVERIFY(!appThemeFromId("unknown"));
+    QVERIFY(!appThemeFromId(QString()));
+    QVERIFY(appThemeId(static_cast<AppTheme>(99)).isEmpty());
+}
+
+void ThemePreviewTest::settingsAndBoundButtons()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath("appearance.ini");
+    {
+        QSettings settings(path, QSettings::IniFormat);
+        settings.setValue("unrelated/value", 42);
+        settings.setValue("appearance/theme", "unknown-old-theme");
+        ThemeManager manager(*qApp, settings);
+        QCOMPARE(ThemeManager::applicationInstance(), &manager);
+        QVERIFY(manager.restore());
+        QCOMPARE(manager.currentTheme(), AppTheme::Standard);
+        ThemePreviewButton first, second;
+        manager.bind(&first); manager.bind(&second); manager.bind(nullptr);
+        // 显式选择标准应修复未知设置值，即使视觉上没有变化。
+        first.menu()->actions()[0]->trigger();
+        QCOMPARE(settings.value("appearance/theme").toString(), QString("standard"));
+        QSignalSpy changed(&manager, &ThemeManager::themeChanged);
+        for (int index : {1, 2, 0, 1}) {
+            first.menu()->actions()[index]->trigger();
+            const auto theme = first.menu()->actions()[index]->data().value<AppTheme>();
+            QCOMPARE(manager.currentTheme(), theme);
+            QCOMPARE(second.currentTheme(), theme);
+            QCOMPARE(first.currentTheme(), theme);
+            QVERIFY(second.menu()->actions()[index]->isChecked());
+            QCOMPARE(settings.value("appearance/theme").toString(), appThemeId(theme));
+            QCOMPARE(qApp->property("appTheme").toString(), appThemeId(theme));
+            for (int other = 0; other < 3; ++other)
+                QCOMPARE(first.menu()->actions()[other]->isChecked(), other == index);
+        }
+        QCOMPARE(changed.count(), 4);
+        first.menu()->actions()[1]->trigger();
+        QCOMPARE(changed.count(), 4); // 重复选择不重复 polish 所有窗口。
+        ThemePreviewButton late;
+        manager.bind(&late);
+        QCOMPARE(late.currentTheme(), AppTheme::Light);
+        QCOMPARE(settings.value("unrelated/value").toInt(), 42);
+    }
+    QVERIFY(!ThemeManager::applicationInstance());
+    // 模拟退出再启动，独立 QSettings 实例从临时磁盘设置恢复。
+    QSettings restored(path, QSettings::IniFormat);
+    ThemeManager manager(*qApp, restored);
+    QVERIFY(manager.restore());
+    QCOMPARE(manager.currentTheme(), AppTheme::Light);
+    QCOMPARE(qApp->palette().color(QPalette::Window), QColor("#f7f9fc"));
+}
+
+void ThemePreviewTest::invalidThemeDoesNotMutateApplication()
+{
+    QTemporaryDir directory;
+    QSettings settings(directory.filePath("appearance.ini"), QSettings::IniFormat);
+    ThemeManager manager(*qApp, settings);
+    QVERIFY(manager.restore());
+    QCOMPARE(manager.currentTheme(), AppTheme::Standard);
+    QVERIFY(!settings.contains("appearance/theme"));
+    QVERIFY(manager.setTheme(AppTheme::Dark));
+    const auto style = qApp->styleSheet();
+    const auto palette = qApp->palette();
+    QSignalSpy failed(&manager, &ThemeManager::themeChangeFailed);
+    QSignalSpy changed(&manager, &ThemeManager::themeChanged);
+    QVERIFY(!manager.setTheme(static_cast<AppTheme>(99)));
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(changed.count(), 0);
+    QCOMPARE(qApp->styleSheet(), style);
+    QCOMPARE(qApp->palette(), palette);
+    QCOMPARE(settings.value("appearance/theme").toString(), QString("dark"));
+}
+
+void ThemePreviewTest::menuSmokeAndVisualCapture_data()
+{
+    themeResources_data();
+}
+
 void ThemePreviewTest::menuSmokeAndVisualCapture()
 {
-    // 复用真实主窗口 QSS 验证局部按钮样式不受全局深色样式干扰。
-    QFile styleFile(QStringLiteral(PMG_THEME_SOURCE_DIR "/resources/qss/qss.qss"));
-    QVERIFY(styleFile.open(QIODevice::ReadOnly));
+    QFETCH(AppTheme, theme); QFETCH(QString, id);
+    QTemporaryDir directory;
+    QSettings settings(directory.filePath("appearance.ini"), QSettings::IniFormat);
+    ThemeManager manager(*qApp, settings);
+    QVERIFY(manager.setTheme(theme));
     QWidget header;
     header.setObjectName(QStringLiteral("MainWindow"));
-    header.setStyleSheet(QString::fromUtf8(styleFile.readAll()));
     QHBoxLayout layout(&header);
-    QPushButton apps(QStringLiteral("全部应用"));
+    QPushButton apps(QStringLiteral("进入主页"));
     ThemePreviewButton button;
+    manager.bind(&button);
     layout.addStretch();
     layout.addWidget(&apps);
     layout.addWidget(&button);
@@ -95,12 +252,11 @@ void ThemePreviewTest::menuSmokeAndVisualCapture()
     const QString captureDir = qEnvironmentVariable("PMG_THEME_CAPTURE_DIR");
     if (!captureDir.isEmpty()) {
         QVERIFY(QDir().mkpath(captureDir));
-        QVERIFY(header.grab().save(captureDir + QStringLiteral("/header.png")));
-        QVERIFY(button.menu()->grab().save(captureDir + QStringLiteral("/menu.png")));
+        QVERIFY(header.grab().save(captureDir + "/header-" + id + ".png"));
+        QVERIFY(button.menu()->grab().save(captureDir + "/menu-" + id + ".png"));
     }
     button.menu()->hide();
     QVERIFY(!button.menu()->isVisible());
 }
 
 QTEST_MAIN(ThemePreviewTest)
-#include "themepreviewtest.moc"

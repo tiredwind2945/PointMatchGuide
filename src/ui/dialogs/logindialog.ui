@@ -149,6 +149,8 @@
      </item>
      <item>
       <widget class="QPushButton" name="loginBtn">
+       <property name="role" stdset="0"><string notr="true">primary</string></property>
+       <property name="buttonSize" stdset="0"><string notr="true">dialog</string></property>
        <property name="minimumSize">
         <size>
          <width>100</width>
@@ -171,6 +173,8 @@
      </item>
      <item>
       <widget class="QPushButton" name="cancelBtn">
+       <property name="role" stdset="0"><string notr="true">secondary</string></property>
+       <property name="buttonSize" stdset="0"><string notr="true">dialog</string></property>
        <property name="minimumSize">
         <size>
          <width>100</width>

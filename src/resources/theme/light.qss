@@ -1,0 +1,18 @@
+/* 浅色参考：白色卡片、细灰边框、蓝色描边操作；只修正色板中的多义颜色。 */
+QPushButton[role="primary"]:enabled,
+QPushButton[role="secondary"]:enabled {
+    background: #ffffff;
+}
+
+QHeaderView,
+QHeaderView::section,
+QTableCornerButton::section,
+QTabBar::tab { background: #f8fafc; }
+
+QCheckBox::indicator:checked:enabled { background: #eaf2ff; }
+ImportPageWidget #lbl_name { color: #0f172a; }
+ImportPageWidget #lbl_dot_yk { border-color: #fff4e3; }
+ImportPageWidget #btn_import[primary="true"]:enabled:!hover:!pressed,
+ImportPageWidget #btn_import[primary="false"]:enabled:!hover:!pressed {
+    background: #ffffff;
+}

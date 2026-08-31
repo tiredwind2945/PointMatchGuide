@@ -7,6 +7,7 @@
 #include <QStyle>
 #include <QSvgRenderer>
 #include <QToolTip>
+#include <QTimer>
 
 namespace {
 // 使用随程序发布的 Fluent / Lucide 图标；只调整配色，不手绘图形。
@@ -69,9 +70,25 @@ ImportFileRow::ImportFileRow(QWidget *parent)
         QToolTip::showText(m_ui->btn_info->mapToGlobal(QPoint(0, m_ui->btn_info->height())),
                           m_ui->btn_info->toolTip(), m_ui->btn_info);
     });
+    m_initialized = true;
 }
 
 ImportFileRow::~ImportFileRow() = default;
+
+void ImportFileRow::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (!m_initialized || m_iconsPending ||
+        (event->type() != QEvent::StyleChange && event->type() != QEvent::PaletteChange))
+        return;
+    // QSS 重新 polish 会重置按钮 min-size；恢复自适应尺寸并刷新 SVG 配色。
+    m_iconsPending = true;
+    QTimer::singleShot(0, this, [this]() {
+        if (!m_columns.isEmpty()) setMetrics(m_scale, m_columns);
+        else updateIcons();
+        m_iconsPending = false;
+    });
+}
 
 void ImportFileRow::configure(const QString &name, const QString &description,
                               const QString &help, const QString &accent, bool location)
@@ -158,6 +175,7 @@ void ImportFileRow::setStatus(const ImportFileStatus &status, bool projectOpen, 
 
 void ImportFileRow::setMetrics(qreal scale, const QList<int> &columns)
 {
+    m_columns = columns;
     m_scale = scale;
     const auto px = [scale](int n) { return qRound(n * scale); };
     m_ui->hl_row->setContentsMargins(px(38), px(12), px(38), px(12));
