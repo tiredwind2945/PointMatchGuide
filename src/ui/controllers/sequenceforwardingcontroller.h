@@ -11,6 +11,7 @@ namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
 class QTableWidget;
+class QComboBox;
 class QPoint;
 class SequenceForwardingEngine;
 enum class SequenceForwardingFinishReason;
@@ -47,6 +48,10 @@ private:
     void setupFilterHeader(QTableWidget *table);
     void reloadTaskTable(QTableWidget *table, int pointType);
     void refilterTable(QTableWidget *table);
+    void refilterRow(QTableWidget *table, int row);
+    /// 只保存用户确认的子信号并更新对应行，不重建整个任务表。
+    void selectMergedChild(QTableWidget *table, int pointType, int projectId,
+                           int rcdPointId, QComboBox *combo, int index);
     void showTaskContextMenu(QTableWidget *table, int pointType, const QPoint &position);
     void setAllExecutableSelected(QTableWidget *table, bool selected);
     /// 将手动输入的批量值应用到当前勾选且可执行的行。
@@ -96,4 +101,9 @@ private:
     bool m_taskTablesLoaded = false;
     /// 编辑器使能只依赖模式和运行态，与每个 IED 的接入通知无关。
     QHash<int, QPair<bool, bool>> m_appliedTransferModes;
+    /// 当前任务表对应的数据快照；导入/工程刷新时替换，单行编辑不再全库重读。
+    QHash<int, RcdPointRecord> m_taskRcdPoints;
+    QHash<int, QVector<PointMappingRecord>> m_taskMappings;
+    QHash<QString, ScdPointRecord> m_taskScdByReference;
+    QHash<int, QVector<RcdMergedMemberRecord>> m_taskMergedMembers;
 };

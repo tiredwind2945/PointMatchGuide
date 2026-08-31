@@ -434,6 +434,10 @@ void SequenceForwardingController::reset()
     m_manualValuesProjectId = 0;
     m_loadedProjectId = 0;
     m_taskTablesLoaded = false;
+    m_taskRcdPoints.clear();
+    m_taskMappings.clear();
+    m_taskScdByReference.clear();
+    m_taskMergedMembers.clear();
     updateActionButtons();
 }
 
@@ -489,23 +493,28 @@ void SequenceForwardingController::refilterTable(QTableWidget *table)
     if (m_engine && m_engine->isRunning())
         return;
 
+    for (int row = 0; row < table->rowCount(); ++row)
+        refilterRow(table, row);
+}
+
+void SequenceForwardingController::refilterRow(QTableWidget *table, int row)
+{
     const auto filters = m_columnFilters.value(table);
+    bool visible = true;
+    for (auto it = filters.cbegin(); visible && it != filters.cend(); ++it) {
+        const auto *item = table->item(row, it.key());
+        visible = item && item->text().contains(it.value(), Qt::CaseInsensitive);
+    }
     const bool failuresOnly = table == ui->tbw_sequence_forwarding_yx
         ? ui->chk_sequence_forwarding_yx_failures_only->isChecked()
         : ui->chk_sequence_forwarding_yc_failures_only->isChecked();
-    for (int row = 0; row < table->rowCount(); ++row) {
-        bool visible = true;
-        for (auto it = filters.cbegin(); visible && it != filters.cend(); ++it) {
-            const QTableWidgetItem *item = table->item(row, it.key());
-            visible = item && item->text().contains(it.value(), Qt::CaseInsensitive);
-        }
-        if (visible && failuresOnly) {
-            const QTableWidgetItem *status = table->item(row, kColumnExecutionStatus);
-            visible = status && QStringList{QStringLiteral("失败"), QStringLiteral("部分完成"),
-                                            QStringLiteral("结果未知")}.contains(status->text());
-        }
-        table->setRowHidden(row, !visible);
+    if (visible && failuresOnly) {
+        const auto *status = table->item(row, kColumnExecutionStatus);
+        visible = status && QStringList{QStringLiteral("失败"), QStringLiteral("部分完成"),
+                                        QStringLiteral("结果未知")}.contains(status->text());
     }
+    if (table->isRowHidden(row) == visible)
+        table->setRowHidden(row, !visible);
 }
 
 void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int pointType,
@@ -754,6 +763,10 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     QHash<int, RcdPointRecord> rcdById;
     for (const auto &rcd : rcdPoints)
         rcdById.insert(rcd.id, rcd);
+    m_taskRcdPoints = rcdById;
+    m_taskMappings = mappingsByRcdPointId;
+    m_taskScdByReference = scdByReference;
+    m_taskMergedMembers = membersByRcdPointId;
     QHash<int, MasterPointRecord> masterById;
     for (const auto &mp : masterPoints)
         masterById.insert(mp.id, mp);
@@ -762,6 +775,10 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     // 固定是主站点点号/点名，仅作参考；行建造规则下沉至 Policy 纯函数。
     const auto rowSpecs = SequenceForwardingPolicy::buildTaskRows(
         pointType, rcdPoints, masterPoints, mappings);
+
+    // 一次分配行数；逐行 insertRow 会反复对已有的全部 cellWidget 做几何布局。
+    table->setRowCount(rowSpecs.size());
+    int nextRow = 0;
 
     int executableCount = 0;
     int unmappedCount = 0;
@@ -801,8 +818,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             code = QStringLiteral("无对应RCD点");
         }
 
-        const int row = table->rowCount();
-        table->insertRow(row);
+        const int row = nextRow++;
         auto selectItem = std::make_unique<QTableWidgetItem>();
         selectItem->setFlags(executable
             ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable : Qt::NoItemFlags);
@@ -834,7 +850,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         } else {
             // 让筛选和复制仍能读取单元格文本，组合框负责实际选择。
             setTextItem(table, row, kColumnChildSignal, rcd.selectedMergedReference);
-            auto *childSignalCombo = new QComboBox(table);
+            auto ownedCombo = std::make_unique<QComboBox>(table);
+            auto *childSignalCombo = ownedCombo.get();
             int selectedIndex = 0;
             for (int index = 0; index < memberCandidates.size(); ++index) {
                 const auto &member = memberCandidates.at(index);
@@ -849,22 +866,12 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             childSignalCombo->setEnabled(mergedChildInUse);
             if (!mergedChildInUse)
                 childSignalCombo->setToolTip(QStringLiteral("原始 RCD Reference 已匹配 SCD，优先使用直连映射"));
-            table->setCellWidget(row, kColumnChildSignal, childSignalCombo);
-            connect(childSignalCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            table->setCellWidget(row, kColumnChildSignal, ownedCombo.release());
+            // 只响应用户确认；初始化或程序化索引同步不能启动保存/重建任务。
+            connect(childSignalCombo, QOverload<int>::of(&QComboBox::activated), this,
                     [this, table, pointType, projectId, rcdPointId = rcd.id,
                      childSignalCombo](int index) {
-                if (index < 0 || (m_engine && m_engine->isRunning()))
-                    return;
-                const int memberId = childSignalCombo->itemData(index).toInt();
-                if (!DBManager::instance().selectRcdMergedMember(projectId, rcdPointId,
-                                                                  memberId)) {
-                    return;
-                }
-                // 当前信号发出期间不销毁组合框，排队后刷新显示和可执行状态。
-                QTimer::singleShot(0, this, [this, table, pointType]() {
-                    reloadTaskTable(table, pointType);
-                    updateActionButtons();
-                });
+                selectMergedChild(table, pointType, projectId, rcdPointId, childSignalCombo, index);
             });
         }
         setTextItem(table, row, kColumnScdReference,
@@ -923,6 +930,98 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     applyTransferMode(pointType);
     setTaskTableInteractionLocked(table, false);
     table->setUpdatesEnabled(updatesEnabled);
+}
+
+void SequenceForwardingController::selectMergedChild(QTableWidget *table, int pointType,
+    int projectId, int rcdPointId, QComboBox *combo, int index)
+{
+    auto &db = DBManager::instance();
+    if (!combo || index < 0 || !combo->property(kPropertyMergedChildSelectable).toBool()
+        || !m_taskTablesLoaded || m_loadedProjectId != projectId
+        || !db.isProjectOpen() || db.currentProjectId() != projectId
+        || (m_engine && m_engine->isRunning()) || !m_taskRcdPoints.contains(rcdPointId))
+        return;
+
+    auto &members = m_taskMergedMembers[rcdPointId];
+    const int memberId = combo->itemData(index).toInt();
+    int previousMemberId = 0;
+    QString reference;
+    for (const auto &member : members) {
+        if (member.selected)
+            previousMemberId = member.id;
+        if (member.id == memberId)
+            reference = member.reference;
+    }
+    if (previousMemberId == memberId)
+        return;
+    if (reference.isEmpty() || !db.selectRcdMergedMember(projectId, rcdPointId, memberId)) {
+        // 保存失败时回退编辑器；不能让显示目标和实际执行时读取的数据库不一致。
+        const QSignalBlocker blocker(combo);
+        combo->setCurrentIndex(combo->findData(previousMemberId));
+        setStatusText(pointType, QStringLiteral("子信号保存失败，已保留原选择，请检查工程数据库。"));
+        return;
+    }
+    for (auto &member : members)
+        member.selected = member.id == memberId;
+    auto &rcd = m_taskRcdPoints[rcdPointId];
+    rcd.selectedMergedReference = reference;
+    const auto candidates = m_taskMappings.value(rcdPointId);
+    auto mapping = candidates.value(0);
+    if (candidates.size() > 1)
+        mapping.mappingStatus = QStringLiteral("CONFLICT");
+    mapping = effectiveMapping(rcd, mapping, m_taskScdByReference);
+    const QString code = SequenceForwardingPolicy::executabilityCode(pointType, rcd, mapping);
+    const bool executable = code.isEmpty();
+    const QString mappingStatus = candidates.size() > 1 ? QStringLiteral("映射冲突")
+        : mapping.scdPointId > 0 ? QStringLiteral("合成信号→子信号")
+                                : QStringLiteral("子信号未匹配 SCD");
+
+    int executableCount = 0, unmappedCount = 0;
+    bool removedSuccess = false, removedFailure = false;
+    {
+        const QSignalBlocker blocker(table);
+        for (int row = 0; row < table->rowCount(); ++row) {
+            auto *selection = table->item(row, kColumnSelect);
+            if (rcdPointIdForRow(table, row) == rcdPointId) {
+                const QString oldStatus = table->item(row, kColumnExecutionStatus)->text();
+                removedSuccess |= oldStatus == QStringLiteral("已完成");
+                removedFailure |= QStringList{QStringLiteral("失败"), QStringLiteral("部分完成"),
+                                               QStringLiteral("结果未知")}.contains(oldStatus);
+                selection->setData(kRoleExecutable, executable);
+                selection->setFlags(executable ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable
+                                               : Qt::NoItemFlags);
+                if (!executable)
+                    selection->setCheckState(Qt::Unchecked);
+                if (auto *manualEditor = table->cellWidget(row, kColumnConfiguredValue))
+                    manualEditor->setEnabled(isManualTransferMode(pointType) && executable);
+                // 保留编辑器、勾选和手动值；同一 RCD 的投影行同步，但不动无关行。
+                if (auto *editor = qobject_cast<QComboBox *>(table->cellWidget(row, kColumnChildSignal))) {
+                    const QSignalBlocker editorBlocker(editor);
+                    editor->setCurrentIndex(editor->findData(memberId));
+                }
+                table->item(row, kColumnChildSignal)->setText(reference);
+                table->item(row, kColumnScdReference)->setText(mapping.scdReference);
+                table->item(row, kColumnScdReference)->setData(Qt::UserRole, mapping.id);
+                table->item(row, kColumnIedName)->setText(mapping.iedName);
+                setStatusItem(table, row, kColumnMappingStatus, mappingStatus,
+                              candidates.size() == 1 && mapping.scdPointId > 0
+                                  ? StatusTone::Warning : StatusTone::Error);
+                setStatusItem(table, row, kColumnExecutionStatus,
+                    executable ? QStringLiteral("可执行") : QStringLiteral("不可执行"),
+                    executable ? StatusTone::Success : StatusTone::Error, code);
+                table->item(row, kColumnReason)->setText(code);
+                table->item(row, kColumnSentValue)->setText({});
+                table->item(row, kColumnFinishedAt)->setText({});
+                refilterRow(table, row);
+            }
+            executableCount += selection && selection->data(kRoleExecutable).toBool();
+            unmappedCount += table->item(row, kColumnReason)->text() == QStringLiteral("UNMAPPED");
+        }
+    }
+    setTaskStatistics(pointType, table->rowCount(), executableCount, unmappedCount);
+    setRunStatistics(pointType, qMax(0, m_runSucceededCounts.value(pointType) - int(removedSuccess)),
+                     qMax(0, m_runFailedCounts.value(pointType) - int(removedFailure)));
+    updateActionButtons();
 }
 
 bool SequenceForwardingController::isManualTransferMode(int pointType) const

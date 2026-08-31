@@ -1,0 +1,405 @@
+#include "ui/controllers/sequenceforwardingcontroller.h"
+#include "core/dbmanager.h"
+#include "custom_widgets/filterheaderview.h"
+#include "ui_mainwindow.h"
+#include <QFile>
+#include <QPointer>
+#include <QSignalSpy>
+#include <QScopeGuard>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+#include <memory>
+
+namespace {
+constexpr int Select = 0, Manual = 5, Child = 7, Reference = 8, Status = 11, Reason = 13;
+constexpr int ExecutableRole = Qt::UserRole + 1;
+
+template<typename Widget> Widget *ownedWidget(QWidget &owner)
+{
+    // Qt 父对象管理这些测试控件；不构造 MainWindow 或任何网络模块。
+    return std::make_unique<Widget>(&owner).release();
+}
+
+struct Page {
+    QWidget owner;
+    Ui::MainWindow ui{};
+    std::unique_ptr<SequenceForwardingController> controller;
+    Page()
+    {
+#define CONTROL(name, type) ui.name = ownedWidget<type>(owner)
+        CONTROL(tbw_sequence_forwarding_yx, QTableWidget);
+        CONTROL(tbw_sequence_forwarding_yc, QTableWidget);
+        CONTROL(btn_sequence_forwarding_yx_start, QPushButton);
+        CONTROL(btn_sequence_forwarding_yx_pause, QPushButton);
+        CONTROL(btn_sequence_forwarding_yx_stop, QPushButton);
+        CONTROL(btn_sequence_forwarding_yc_start, QPushButton);
+        CONTROL(btn_sequence_forwarding_yc_pause, QPushButton);
+        CONTROL(btn_sequence_forwarding_yc_stop, QPushButton);
+        CONTROL(btn_sequence_forwarding_yx_apply_bulk_value, QPushButton);
+        CONTROL(btn_sequence_forwarding_yc_apply_bulk_value, QPushButton);
+        CONTROL(chk_sequence_forwarding_yx_failures_only, QCheckBox);
+        CONTROL(chk_sequence_forwarding_yc_failures_only, QCheckBox);
+        CONTROL(cmb_sequence_forwarding_yx_bulk_value, QComboBox);
+        CONTROL(le_sequence_forwarding_yc_bulk_value, QLineEdit);
+        CONTROL(dsb_sequence_forwarding_yc_offset, QDoubleSpinBox);
+        CONTROL(spb_sequence_forwarding_interval, QSpinBox);
+        CONTROL(spb_sequence_forwarding_retry, QSpinBox);
+        CONTROL(spb_sequence_forwarding_yc_interval, QSpinBox);
+        CONTROL(spb_sequence_forwarding_yc_retry, QSpinBox);
+        CONTROL(rdo_sequence_forwarding_yx_automatic, QRadioButton);
+        CONTROL(rdo_sequence_forwarding_yx_manual, QRadioButton);
+        CONTROL(rdo_sequence_forwarding_yc_automatic, QRadioButton);
+        CONTROL(rdo_sequence_forwarding_yc_manual, QRadioButton);
+        CONTROL(lbl_sequence_forwarding_interval, QLabel);
+        CONTROL(lbl_sequence_forwarding_retry, QLabel);
+        CONTROL(lbl_sequence_forwarding_yx_rule, QLabel);
+        CONTROL(lbl_sequence_forwarding_yc_interval, QLabel);
+        CONTROL(lbl_sequence_forwarding_yc_retry, QLabel);
+        CONTROL(lbl_sequence_forwarding_yc_offset, QLabel);
+        CONTROL(lbl_sequence_forwarding_yx_total, QLabel);
+        CONTROL(lbl_sequence_forwarding_yx_executable, QLabel);
+        CONTROL(lbl_sequence_forwarding_yx_unmapped, QLabel);
+        CONTROL(lbl_sequence_forwarding_yx_succeeded, QLabel);
+        CONTROL(lbl_sequence_forwarding_yx_failed, QLabel);
+        CONTROL(lbl_sequence_forwarding_yc_total, QLabel);
+        CONTROL(lbl_sequence_forwarding_yc_executable, QLabel);
+        CONTROL(lbl_sequence_forwarding_yc_unmapped, QLabel);
+        CONTROL(lbl_sequence_forwarding_yc_succeeded, QLabel);
+        CONTROL(lbl_sequence_forwarding_yc_failed, QLabel);
+#undef CONTROL
+        for (auto *radio : {ui.rdo_sequence_forwarding_yx_automatic,
+                            ui.rdo_sequence_forwarding_yx_manual,
+                            ui.rdo_sequence_forwarding_yc_automatic,
+                            ui.rdo_sequence_forwarding_yc_manual})
+            radio->setAutoExclusive(false);
+        ui.rdo_sequence_forwarding_yx_automatic->setChecked(true);
+        ui.rdo_sequence_forwarding_yc_automatic->setChecked(true);
+        controller = std::make_unique<SequenceForwardingController>(&ui, nullptr);
+        controller->init();
+        controller->reloadTaskTables();
+    }
+    QTableWidget *table(int type) const
+    {
+        return type == PointType::YX ? ui.tbw_sequence_forwarding_yx : ui.tbw_sequence_forwarding_yc;
+    }
+    void settleInitialLayout()
+    {
+        // 测量交互前先消费首次建表的布局事件，避免把初始化延迟误算成一次选择。
+        QTest::qWait(100);
+    }
+};
+
+QString reference(int row, int child)
+{
+    return QStringLiteral("IEDLD/GGIO1$ST$Ind%1$stVal").arg(row * 10 + child);
+}
+
+bool seed(int type, int count)
+{
+    auto &db = DBManager::instance();
+    const int project = db.currentProjectId();
+    const int ied = db.saveIED("IED", {}, {}, {}, {});
+    if (ied <= 0 || !db.projectDb().transaction())
+        return false;
+    bool ok = true;
+    for (int row = 0; row < count && ok; ++row) {
+        const int rcd = db.saveRcdPoint(project, row + 1, row + 1, type,
+            QStringLiteral("merged %1").arg(row), {}, {}, QStringLiteral("DST%1").arg(row), 0, true, {});
+        int firstScd = 0;
+        for (int child = 0; child < 2; ++child) {
+            const int scd = db.saveScdPoint(project, ied, "point", {}, type,
+                type == PointType::YX ? "ST" : "MX", "LD", "GGIO", "1", "Ind", "stVal",
+                reference(row, child), "IED");
+            if (child == 0)
+                firstScd = scd;
+            ok &= scd > 0 && db.saveRcdMergedMember(project, rcd, child + 1,
+                                                     reference(row, child), child == 0) > 0;
+        }
+        ok &= rcd > 0 && db.savePointMapping(project, firstScd, rcd, 0, 0, 1.0, "AUTO") > 0;
+        if (row == 0)
+            ok &= db.saveRcdMergedMember(project, rcd, 3, "missing", false) > 0;
+    }
+    if (ok)
+        return db.projectDb().commit();
+    db.projectDb().rollback();
+    return false;
+}
+}
+
+class SequenceForwardingSelectionTest final : public QObject
+{
+    Q_OBJECT
+private slots:
+    void init();
+    void cleanup();
+    void selectionDoesNotRebuildTable_data();
+    void selectionDoesNotRebuildTable();
+    void openingPopupWithoutSelection_data();
+    void openingPopupWithoutSelection();
+    void missingChildAndFailedSave();
+    void programmaticIndexChangeDoesNotSave();
+    void typeMismatchPreservesFiltersAndManualValue();
+    void fieldProjectSelection();
+private:
+    std::unique_ptr<QTemporaryDir> m_directory;
+};
+
+void SequenceForwardingSelectionTest::init()
+{
+    m_directory = std::make_unique<QTemporaryDir>();
+    QVERIFY(m_directory->isValid());
+    const QString fixture = qEnvironmentVariable("PMG_SEQUENCE_PROJECT_COPY");
+    if (QByteArray(QTest::currentTestFunction()) == "fieldProjectSelection" && !fixture.isEmpty()) {
+        // 只打开一次性副本，不能让 Controller 的保存操作写入用户正在使用的工程。
+        QVERIFY(QFile::copy(fixture, m_directory->filePath("project.db")));
+    } else {
+        QFile file(m_directory->filePath("project.db"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+    }
+    QVERIFY(DBManager::instance().openProject(m_directory->path()));
+    QVERIFY(DBManager::instance().ensureProject("selection test", {}, "sequence_forwarding") > 0);
+}
+
+void SequenceForwardingSelectionTest::cleanup()
+{
+    DBManager::instance().closeProject();
+    m_directory.reset();
+}
+
+void SequenceForwardingSelectionTest::selectionDoesNotRebuildTable_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::newRow("YX") << PointType::YX;
+    QTest::newRow("YC") << PointType::YC;
+}
+
+void SequenceForwardingSelectionTest::openingPopupWithoutSelection_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::addColumn<bool>("applicationStyle");
+    QTest::newRow("YX-default") << PointType::YX << false;
+    QTest::newRow("YC-default") << PointType::YC << false;
+    QTest::newRow("YX-app-style") << PointType::YX << true;
+    QTest::newRow("YC-app-style") << PointType::YC << true;
+}
+
+void SequenceForwardingSelectionTest::openingPopupWithoutSelection()
+{
+    QFETCH(int, type);
+    QFETCH(bool, applicationStyle);
+    const QString previousStyle = qApp->styleSheet();
+    const auto restoreStyle = qScopeGuard([&] { qApp->setStyleSheet(previousStyle); });
+    if (applicationStyle) {
+        QFile style(QFINDTESTDATA("../resources/qss/qss.qss"));
+        QVERIFY(style.open(QIODevice::ReadOnly));
+        qApp->setStyleSheet(QLatin1String(style.readAll()));
+    }
+    QVERIFY(seed(type, 1500));
+    Page page;
+    auto *table = page.table(type);
+    // 只展示目标任务表；其余 Controller 必需控件保留但隐藏，不加载整个主程序。
+    for (auto *widget : page.owner.findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
+        widget->hide();
+    page.owner.resize(1200, 420);
+    table->setGeometry(0, 0, 1200, 420);
+    table->show();
+    page.owner.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&page.owner));
+    page.owner.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&page.owner));
+    table->scrollToItem(table->item(0, Child));
+    QTest::qWait(50);
+    auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    QVERIFY(combo && combo->isVisible() && combo->isEnabled());
+    QSignalSpy selectionChanges(combo, QOverload<int>::of(&QComboBox::currentIndexChanged));
+    QSignalSpy removed(table->model(), &QAbstractItemModel::rowsRemoved);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    qint64 previous = 0, longestGap = 0;
+    int heartbeats = 0;
+    QTimer heartbeat;
+    connect(&heartbeat, &QTimer::timeout, &page.owner, [&] {
+        const qint64 now = elapsed.elapsed();
+        longestGap = qMax(longestGap, now - previous);
+        previous = now;
+        ++heartbeats;
+    });
+    heartbeat.start(20);
+    // 单独测展开入口和停留过程，不把合成鼠标点击的焦点切换混入本用例。
+    combo->showPopup();
+    qInfo() << "popup state: count=" << combo->count() << "enabled=" << combo->isEnabled()
+            << "view hidden=" << combo->view()->isHidden()
+            << "popup visible=" << combo->view()->window()->isVisible()
+            << "active popup=" << QApplication::activePopupWidget();
+    // Windows 弹出动画可能先显示过渡窗口；等待真实 popup 可见，但保留心跳计时。
+    QTRY_VERIFY(combo->view()->isVisible());
+    QTest::qWait(1800);
+    longestGap = qMax(longestGap, elapsed.elapsed() - previous);
+    combo->hidePopup();
+    heartbeat.stop();
+    qInfo() << "popup only, type=" << type << "selection changes=" << selectionChanges.count()
+            << "removed=" << removed.count() << "heartbeat=" << heartbeats
+            << "max UI gap(ms)=" << longestGap;
+    QCOMPARE(selectionChanges.count(), 0);
+    QCOMPARE(removed.count(), 0);
+    QVERIFY(heartbeats > 40);
+    QVERIFY2(longestGap < 500, "Opening the popup must not stall the UI for half a second");
+}
+
+void SequenceForwardingSelectionTest::selectionDoesNotRebuildTable()
+{
+    QFETCH(int, type);
+    QVERIFY(seed(type, 1500));
+    Page page;
+    auto *table = page.table(type);
+    QCOMPARE(table->rowCount(), 1500);
+    auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    QVERIFY(combo && combo->isEnabled());
+    QPointer<QWidget> untouchedEditor(table->cellWidget(1, Manual));
+    table->item(1, Select)->setCheckState(Qt::Unchecked);
+    table->item(1, Status)->setText(QStringLiteral("失败"));
+    table->item(1, Reason)->setText(QStringLiteral("unrelated result"));
+    page.settleInitialLayout();
+    QSignalSpy removed(table->model(), &QAbstractItemModel::rowsRemoved);
+    QSignalSpy inserted(table->model(), &QAbstractItemModel::rowsInserted);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    // 真实键盘确认事件进入组合框，再走实际 Controller/Store。
+    QTest::keyClick(combo, Qt::Key_Down);
+    const qint64 handlerElapsed = elapsed.elapsed();
+    qint64 eventDelay = -1;
+    QTimer::singleShot(0, &page.owner, [&] { eventDelay = elapsed.elapsed(); });
+    QTRY_VERIFY(eventDelay >= 0);
+    qInfo() << "selection on" << table->rowCount() << "rows: UI turn delay(ms)="
+            << eventDelay << "handler(ms)=" << handlerElapsed
+            << "removed batches=" << removed.count() << "inserted=" << inserted.count();
+    QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
+    QCOMPARE(removed.count(), 0);
+    QCOMPARE(inserted.count(), 0);
+    QVERIFY(untouchedEditor && untouchedEditor == table->cellWidget(1, Manual));
+    QCOMPARE(table->item(1, Select)->checkState(), Qt::Unchecked);
+    QCOMPARE(table->item(1, Reason)->text(), QStringLiteral("unrelated result"));
+    QVERIFY2(eventDelay < 500, "Changing one child must not occupy a UI turn for half a second");
+    QCOMPARE(DBManager::instance().loadRcdPointByPointNo(
+        DBManager::instance().currentProjectId(), 1).selectedMergedReference, reference(0, 1));
+}
+
+void SequenceForwardingSelectionTest::missingChildAndFailedSave()
+{
+    QVERIFY(seed(PointType::YX, 3));
+    Page page;
+    auto *table = page.table(PointType::YX);
+    auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    QVERIFY(combo);
+    QTest::keyClick(combo, Qt::Key_End);
+    QCoreApplication::processEvents();
+    QVERIFY(!table->item(0, Select)->data(ExecutableRole).toBool());
+    QCOMPARE(table->item(0, Select)->checkState(), Qt::Unchecked);
+    QCOMPARE(table->item(0, Reason)->text(), QStringLiteral("UNMAPPED"));
+    // 旧实现会销毁编辑器，所以每个阶段都从真实表格重新取控件。
+    combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    QTest::keyClick(combo, Qt::Key_Up);
+    QCoreApplication::processEvents();
+    QVERIFY(table->item(0, Select)->data(ExecutableRole).toBool());
+    QCOMPARE(table->item(0, Select)->checkState(), Qt::Unchecked);
+    combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    // 注入真实 SQLite 写入错误：UI 必须恢复已持久化选项，不能显示未保存的目标。
+    QSqlQuery failure(DBManager::instance().projectDb());
+    QVERIFY(failure.exec("CREATE TRIGGER reject_child BEFORE UPDATE ON rcd_merged_member "
+                        "BEGIN SELECT RAISE(ABORT, 'test write failure'); END"));
+    QTest::keyClick(combo, Qt::Key_Home);
+    QCoreApplication::processEvents();
+    QCOMPARE(combo->currentIndex(), 1);
+    QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
+}
+
+void SequenceForwardingSelectionTest::programmaticIndexChangeDoesNotSave()
+{
+    QVERIFY(seed(PointType::YX, 3));
+    Page page;
+    auto *table = page.table(PointType::YX);
+    auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    QVERIFY(combo);
+    combo->setCurrentIndex(1); // 初始化/模型同步不是用户确认，不应保存或刷新任务。
+    QCoreApplication::processEvents();
+    QCOMPARE(DBManager::instance().loadRcdPointByPointNo(
+        DBManager::instance().currentProjectId(), 1).selectedMergedReference, reference(0, 0));
+    QCOMPARE(table->item(0, Reference)->text(), reference(0, 0));
+    combo->setCurrentIndex(0);
+    QTest::keyClick(combo, Qt::Key_Down);
+    QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
+}
+
+void SequenceForwardingSelectionTest::typeMismatchPreservesFiltersAndManualValue()
+{
+    QVERIFY(seed(PointType::YX, 3));
+    auto &db = DBManager::instance();
+    const int project = db.currentProjectId();
+    const auto rcd = db.loadRcdPointByPointNo(project, 1);
+    const auto scd = db.loadScdPointByRef(project, reference(0, 0));
+    QVERIFY(db.saveScdPoint(project, scd.iedId, "wrong", {}, PointType::YC, "MX",
+                            "LD", "GGIO", "1", "AnIn", "mag", "wrong-type", "IED") > 0);
+    QVERIFY(db.saveRcdMergedMember(project, rcd.id, 4, "wrong-type", false) > 0);
+    Page page;
+    auto *table = page.table(PointType::YX);
+    page.ui.rdo_sequence_forwarding_yx_automatic->setChecked(false);
+    page.ui.rdo_sequence_forwarding_yx_manual->setChecked(true);
+    auto *manual = qobject_cast<QComboBox *>(table->cellWidget(0, Manual));
+    auto *child = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    auto *header = qobject_cast<FilterHeaderView *>(table->horizontalHeader());
+    QVERIFY(manual && child && header);
+    QTest::keyClick(manual, Qt::Key_End); // 合，切换子信号不得丢失手动值。
+    QVERIFY(QMetaObject::invokeMethod(header, "filterTextChanged", Qt::DirectConnection,
+        Q_ARG(int, Reference), Q_ARG(QString, reference(0, 0))));
+    QVERIFY(!table->isRowHidden(0));
+    QTest::keyClick(child, Qt::Key_End);
+    QCOMPARE(table->item(0, Reason)->text(), QStringLiteral("TYPE_MISMATCH"));
+    QVERIFY(table->isRowHidden(0));
+    QVERIFY(!manual->isEnabled());
+    QCOMPARE(manual->currentData(), QVariant(true));
+    QTest::keyClick(child, Qt::Key_Home);
+    QVERIFY(!table->isRowHidden(0));
+    QVERIFY(table->isRowHidden(1));
+    QVERIFY(manual->isEnabled());
+    QCOMPARE(table->item(0, Select)->checkState(), Qt::Unchecked);
+    QCOMPARE(manual->currentData(), QVariant(true));
+}
+
+void SequenceForwardingSelectionTest::fieldProjectSelection()
+{
+    if (qEnvironmentVariableIsEmpty("PMG_SEQUENCE_PROJECT_COPY"))
+        QSKIP("Optional field fixture: set PMG_SEQUENCE_PROJECT_COPY to a disposable database backup");
+    Page page;
+    auto *table = page.table(PointType::YX);
+    QComboBox *combo = nullptr;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        auto *candidate = qobject_cast<QComboBox *>(table->cellWidget(row, Child));
+        if (candidate && candidate->isEnabled() && candidate->count() > 1) {
+            combo = candidate;
+            break;
+        }
+    }
+    QVERIFY(combo);
+    page.settleInitialLayout();
+    QSignalSpy removed(table->model(), &QAbstractItemModel::rowsRemoved);
+    QSignalSpy inserted(table->model(), &QAbstractItemModel::rowsInserted);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    QTest::keyClick(combo, combo->currentIndex() + 1 < combo->count() ? Qt::Key_Down : Qt::Key_Up);
+    const qint64 handlerElapsed = elapsed.elapsed();
+    qint64 eventDelay = -1;
+    QTimer::singleShot(0, &page.owner, [&] { eventDelay = elapsed.elapsed(); });
+    QTRY_VERIFY(eventDelay >= 0);
+    qInfo() << "FIELD COPY rows=" << table->rowCount() << "UI turn delay(ms)=" << eventDelay
+            << "handler(ms)=" << handlerElapsed << "removed=" << removed.count()
+            << "inserted=" << inserted.count();
+    QCOMPARE(removed.count(), 0);
+    QCOMPARE(inserted.count(), 0);
+    QVERIFY(eventDelay < 500);
+}
+
+QTEST_MAIN(SequenceForwardingSelectionTest)
+#include "sequenceforwardingselectiontest.moc"
