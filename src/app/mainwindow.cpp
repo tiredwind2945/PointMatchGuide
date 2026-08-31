@@ -710,8 +710,6 @@ void MainWindow::closeCurrentProject()
     applyProjectMode();
 
     // 导入页状态由 Controller 统一刷新。
-    ui->lbl_substation->setText("");
-
     if (m_importCtrl) m_importCtrl->refreshFileCards(true);
 
     qDebug() << "Project closed.";
@@ -824,12 +822,6 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         const int idxSequenceForwarding = ui->tab_point_check_workspace->indexOf(ui->tab_sequence_forwarding);
         if (idxSequenceForwarding >= 0)
             ui->tab_point_check_workspace->setCurrentIndex(idxSequenceForwarding);
-    }
-
-    // 更新厂站名
-    if (!stationName.isEmpty()) {
-        auto *lblStation = this->findChild<QLabel*>("lbl_substation");
-        if (lblStation) lblStation->setText(stationName);
     }
 
     // 从 project_file 表查询各类型文件的当前版本
@@ -975,6 +967,9 @@ void MainWindow::loadProjectContext(const QString &projectDir)
 
     // 刷新验收报告页（工程切换后统计随映射重建更新）
     if (m_reportCtrl) m_reportCtrl->refresh();
+
+    // 每次打开五步向导工程时最大化；首次显示仍由启动流程控制。
+    setWindowState(Qt::WindowMaximized);
 
     qDebug() << "Project loaded:" << projectDir;
 }

@@ -23,8 +23,10 @@ void settle(QWidget &widget, const QSize &size)
 }
 void prepareMain(Ui::MainWindow &ui)
 {
-    ui.lbl_logo->setText(QStringLiteral("WISCOM"));
-    ui.lbl_substation->setText(QStringLiteral("样例变电站"));
+    // 顶栏布局使用与主窗口一致的 Logo 尺寸和入口显隐。
+    ui.lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png")
+        .scaled(150,50,Qt::KeepAspectRatio,Qt::SmoothTransformation));
+    ui.btn_login->hide();
     ui.stepBar->setStepTitles({QStringLiteral("数据导入"),QStringLiteral("静态校验"),
         QStringLiteral("通道配置"),QStringLiteral("自动对点"),QStringLiteral("验收报告")});
 }
