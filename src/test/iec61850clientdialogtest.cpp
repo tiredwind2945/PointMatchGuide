@@ -25,6 +25,7 @@ private slots:
     void batchReadLocksUntilLastResponse();
     void oldDomainReadDoesNotUpdateNewTable();
     void reportsWithoutReferencesStillDisplayValues();
+    void paginatedVariableListFillsTable();
 
 private:
     /// 通过私有槽注入变量列表（模拟协议栈回调）
@@ -75,7 +76,73 @@ QByteArray testReadResponse(int invokeId, bool success = true)
     return testPacket(QByteArray::fromHex("01000100") + testTlv(0x61,
         testTlv(0x30, QByteArray::fromHex("020103") + testTlv(0xA0, mms))));
 }
+
+// 使用短列表构造真实 MMS 响应，非末页省略 moreFollows，测试默认 TRUE。
+QByteArray testNameListResponse(int invokeId, const QStringList &names, bool moreFollows)
+{
+    QByteArray identifiers;
+    for (const QString &name : names)
+        identifiers += testTlv(0x1A, name.toUtf8());
+    const QByteArray data = testTlv(0xA0, identifiers)
+        + (moreFollows ? QByteArray() : QByteArray::fromHex("810100"));
+    const QByteArray mms = testTlv(0xA1,
+        testTlv(0x02, QByteArray(1, char(invokeId))) + testTlv(0xA1, data));
+    return testPacket(QByteArray::fromHex("01000100") + testTlv(0x61,
+        testTlv(0x30, QByteArray::fromHex("020103") + testTlv(0xA0, mms))));
+}
 } // namespace
+
+void Iec61850ClientDialogTest::paginatedVariableListFillsTable()
+{
+    // 从按钮发起域/变量查询，不直接注入回调；验证外部 Core 的跨 FC 分页能填表。
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    Iec61850ClientDialog dialog;
+    dialog.findChild<QLineEdit *>("le_ip")->setText("127.0.0.1");
+    dialog.findChild<QSpinBox *>("sp_port")->setValue(server.serverPort());
+    dialog.findChild<QPushButton *>("btn_connect")->click();
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
+    peer->write(testAssociationFrames());
+    auto *listDomains = dialog.findChild<QPushButton *>("btn_list_domains");
+    auto *listVars = dialog.findChild<QPushButton *>("btn_list_vars");
+    auto *domains = dialog.findChild<QComboBox *>("cmb_domain");
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    QTRY_VERIFY(listDomains->isEnabled());
+    listDomains->click();
+    peer->write(testNameListResponse(1, {"CG3501LD0"}, false));
+    QTRY_COMPARE(domains->currentText(), QString("CG3501LD0"));
+    QVERIFY(listVars->isEnabled());
+    listVars->click();
+    QVERIFY(!listVars->isEnabled());
+    QVERIFY(!domains->isEnabled());
+
+    const QStringList pages{"LLN0$CO$FunEna5$Cancel$ctlVal", "LLN0$BR$brcbRelayEna01$TrgOps"};
+    for (int page = 0; page < pages.size(); ++page) {
+        // 等待当前请求到达后清空，再验证收到响应后确实发出了下一页请求。
+        QTRY_VERIFY(peer->bytesAvailable() > 0);
+        peer->readAll();
+        peer->write(testNameListResponse(page + 2, {pages.at(page)}, true));
+        // TCP 可先到达上一请求或半包，不能把任意 bytesAvailable 当成完整续传。
+        const QByteArray cursor = testTlv(0x82, pages.at(page).toUtf8());
+        QTRY_COMPARE(peer->peek(peer->bytesAvailable()).right(cursor.size()), cursor);
+        QCOMPARE(table->rowCount(), 0);
+        QVERIFY(!listVars->isEnabled());
+        QVERIFY(!domains->isEnabled());
+    }
+    peer->write(testNameListResponse(4, {}, false));
+    QTRY_COMPARE(table->rowCount(), 2);
+    QVERIFY(listVars->isEnabled());
+    QVERIFY(domains->isEnabled());
+    // 表格可自行排序，但两页变量必须完整保留；无需加载 SCD。
+    QStringList actual;
+    for (int row = 0; row < table->rowCount(); ++row)
+        actual.append(table->item(row, 0)->text());
+    QStringList expected = pages;
+    actual.sort();
+    expected.sort();
+    QCOMPARE(actual, expected);
+}
 
 void Iec61850ClientDialogTest::batchReadLocksUntilLastResponse()
 {
