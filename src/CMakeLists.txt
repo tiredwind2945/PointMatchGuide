@@ -80,6 +80,10 @@ find_package(Qt5 REQUIRED COMPONENTS
     # SerialPort    # IEC103 串口模块暂未启用，待需要时取消注释
 )
 
+# std::thread 的系统依赖必须显式声明，不能依赖 Qt 或协议库间接带入 pthread。
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+
 # 公共通信核心只维护于 PowerCommCore。默认使用同级源码，也可由调用方覆盖路径。
 set(POWERCOMMCORE_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../../powercommcore" CACHE PATH
     "PowerCommCore 源码根目录")
@@ -352,6 +356,7 @@ target_link_libraries(pointmatchguide
         Qt5::Concurrent
         Qt5::Sql
         Qt5::Svg
+        Threads::Threads
         PowerComm::IEC104
         PowerComm::IEC61850
         PowerComm::Data
@@ -1074,7 +1079,8 @@ target_include_directories(pmg_iec61850traffic_test PRIVATE
     ${POWERCOMMCORE_SOURCE_DIR}/3rdparty/61850/inc
     ${POWERCOMMCORE_SOURCE_DIR}/3rdparty/61850/mmslite/inc)
 target_compile_definitions(pmg_iec61850traffic_test PRIVATE MMS_LITE DEBUG_SISCO P61850SRV_STATIC MMSSRV_STATIC)
-target_link_libraries(pmg_iec61850traffic_test PRIVATE Qt5::Core Qt5::Test PowerComm::IEC61850Server)
+target_link_libraries(pmg_iec61850traffic_test PRIVATE
+    Qt5::Core Qt5::Test PowerComm::IEC61850Server Threads::Threads)
 set_target_properties(pmg_iec61850traffic_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME iec61850traffic COMMAND pmg_iec61850traffic_test)
 set_tests_properties(iec61850traffic PROPERTIES TIMEOUT 30 LABELS "protocol;integration;stress")
@@ -1082,7 +1088,7 @@ set_tests_properties(iec61850traffic PROPERTIES TIMEOUT 30 LABELS "protocol;inte
 add_executable(pmg_asynclogwriter_test
     test/asynclogwritertest.cpp logging/asynclogwriter.cpp logging/logmanager.cpp)
 target_include_directories(pmg_asynclogwriter_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_asynclogwriter_test PRIVATE Qt5::Core Qt5::Test)
+target_link_libraries(pmg_asynclogwriter_test PRIVATE Qt5::Core Qt5::Test Threads::Threads)
 set_target_properties(pmg_asynclogwriter_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME asynclogwriter COMMAND pmg_asynclogwriter_test)
 set_tests_properties(asynclogwriter PROPERTIES TIMEOUT 30 LABELS "logging;integration;stress")
