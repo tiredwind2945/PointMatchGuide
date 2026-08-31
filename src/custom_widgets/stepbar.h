@@ -5,10 +5,14 @@
 #include <QStringList>
 #include <QVector>
 #include <QRect>
+#include <QColor>
 
 class StepBar : public QWidget
 {
     Q_OBJECT
+    Q_PROPERTY(QColor activeColor MEMBER m_activeColor)
+    Q_PROPERTY(QColor completedColor MEMBER m_completedColor)
+    Q_PROPERTY(QColor pendingColor MEMBER m_pendingColor)
 public:
     explicit StepBar(QWidget *parent = nullptr);
 
@@ -29,7 +33,11 @@ private:
     int m_currentStep = 1;
     QStringList m_titles;
 
-    QVector<QRect> m_clickRects;   // 每一步的点击区域
+    // QSS 管理颜色；绘制和点击共用单元格，避免窄窗口标题跨步。
+    QColor m_activeColor{"#40beff"};
+    QColor m_completedColor{"#62e7b2"};
+    QColor m_pendingColor{"#9fc4ff"};
+    QRect stepRect(int index) const;
 };
 
 #endif // STEPBAR_H

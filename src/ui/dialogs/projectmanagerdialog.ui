@@ -6,14 +6,14 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>860</width>
-    <height>596</height>
+    <width>1120</width>
+    <height>740</height>
    </rect>
   </property>
   <property name="minimumSize">
    <size>
-    <width>820</width>
-    <height>540</height>
+    <width>860</width>
+    <height>560</height>
    </size>
   </property>
   <property name="windowTitle">
@@ -45,9 +45,7 @@
          <verstretch>0</verstretch>
         </sizepolicy>
        </property>
-       <property name="styleSheet">
-        <string notr="true">font-size: 20px; font-weight: bold; color: #1976D2;</string>
-       </property>
+       <property name="role" stdset="0"><string notr="true">pageTitle</string></property>
        <property name="text">
         <string>项目管理</string>
        </property>
@@ -69,7 +67,7 @@
      <item>
       <widget class="QPushButton" name="btn_newproject">
        <property name="sizePolicy">
-        <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+        <sizepolicy hsizetype="Minimum" vsizetype="Preferred">
          <horstretch>0</horstretch>
          <verstretch>0</verstretch>
         </sizepolicy>
@@ -83,9 +81,7 @@
        <property name="text">
         <string>  + 新建工程</string>
        </property>
-       <property name="fixedHeight" stdset="0">
-        <number>0</number>
-       </property>
+
       </widget>
      </item>
      <item>
@@ -96,9 +92,7 @@
        <property name="text">
         <string>进入主页</string>
        </property>
-       <property name="fixedWidth" stdset="0">
-        <number>80</number>
-       </property>
+
       </widget>
      </item>
     </layout>
@@ -115,6 +109,8 @@
    </item>
    <item>
     <widget class="QSplitter" name="splitter">
+<property name="handleWidth"><number>8</number></property>
+<property name="childrenCollapsible"><bool>false</bool></property>
      <property name="sizePolicy">
       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
        <horstretch>0</horstretch>
@@ -166,76 +162,57 @@
       <property name="stretch" stdset="0">
        <number>6</number>
       </property>
-      <layout class="QVBoxLayout" name="right_grouplayout" stretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0,0">
-       <property name="spacing">
-        <number>10</number>
-       </property>
-       <property name="leftMargin">
-        <number>0</number>
-       </property>
-       <property name="topMargin">
-        <number>0</number>
-       </property>
-       <property name="rightMargin">
-        <number>0</number>
-       </property>
-       <property name="bottomMargin">
-        <number>8</number>
-       </property>
-       <item>
-        <widget class="QLabel" name="lbl_detailtitle">
-         <property name="styleSheet">
-          <string notr="true">font-size: 18px; font-weight: bold;</string>
-         </property>
+      <layout class="QVBoxLayout" name="right_grouplayout">
+ <property name="spacing"><number>16</number></property>
+ <property name="leftMargin"><number>0</number></property><property name="topMargin"><number>0</number></property>
+ <property name="rightMargin"><number>0</number></property><property name="bottomMargin"><number>0</number></property>
+ <!-- 长路径和描述自行滚动，底部按钮不随详情被挤出可视区。 -->
+ <item><widget class="QScrollArea" name="sa_project_details">
+  <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
+  <property name="widgetResizable"><bool>true</bool></property>
+  <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarAlwaysOff</enum></property>
+  <widget class="QWidget" name="w_project_details">
+   <layout class="QVBoxLayout" name="vl_project_details">
+    <property name="spacing"><number>18</number></property>
+    <property name="leftMargin"><number>8</number></property><property name="topMargin"><number>4</number></property>
+    <property name="rightMargin"><number>16</number></property><property name="bottomMargin"><number>8</number></property>
+    <item><widget class="WrappingLabel" name="lbl_detailtitle">
+         <!-- 长工程名/路径不参与横向最小宽度计算，按可用宽度换行。 -->
+         <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Minimum"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+         <property name="wordWrap"><bool>true</bool></property>
+         <property name="role" stdset="0"><string notr="true">title</string></property>
          <property name="text">
           <string>  请选择一个工程</string>
          </property>
          <property name="alignment">
-          <set>Qt::AlignCenter</set>
+          <set>Qt::AlignLeft|Qt::AlignVCenter</set>
          </property>
-        </widget>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_station">
-         <item>
-          <widget class="QLabel" name="lbl_stationtag">
+        </widget></item>
+    <!-- 单一网格按实际列宽计算换行高度，避免嵌套行布局只分配两行高度。 -->
+    <item><layout class="QGridLayout" name="grid_project_details" columnstretch="0,1">
+     <property name="horizontalSpacing"><number>16</number></property>
+     <property name="verticalSpacing"><number>16</number></property>
+<item row="0" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_stationtag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>变电站:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_stationval">
+          </widget></item>
+<item row="0" column="1"><widget class="WrappingLabel" name="lbl_stationval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -243,51 +220,28 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_voltage">
-         <item>
-          <widget class="QLabel" name="lbl_voltagetag">
+          </widget></item>
+<item row="1" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_voltagetag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>电压等级:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_voltageval">
+          </widget></item>
+<item row="1" column="1"><widget class="WrappingLabel" name="lbl_voltageval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -295,51 +249,28 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_manufacturer">
-         <item>
-          <widget class="QLabel" name="lbl_manufacturertag">
+          </widget></item>
+<item row="2" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_manufacturertag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>厂商:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_manufacturerval">
+          </widget></item>
+<item row="2" column="1"><widget class="WrappingLabel" name="lbl_manufacturerval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -347,51 +278,28 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_desc">
-         <item>
-          <widget class="QLabel" name="lbl_desctag">
+          </widget></item>
+<item row="3" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_desctag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>描述:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_descval">
+          </widget></item>
+<item row="3" column="1"><widget class="WrappingLabel" name="lbl_descval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -399,51 +307,28 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_mode">
-         <item>
-          <widget class="QLabel" name="lbl_modetag">
+          </widget></item>
+<item row="4" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_modetag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>对点模式:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_modeval">
+          </widget></item>
+<item row="4" column="1"><widget class="WrappingLabel" name="lbl_modeval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -451,61 +336,36 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <widget class="QFrame" name="detail_frame">
+          </widget></item>
+<item row="5" column="0" colspan="2"><widget class="QFrame" name="detail_frame">
          <property name="frameShape">
           <enum>QFrame::HLine</enum>
          </property>
          <property name="frameShadow">
           <enum>QFrame::Sunken</enum>
          </property>
-        </widget>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_scdpath">
-         <item>
-          <widget class="QLabel" name="lbl_scdpathtag">
+        </widget></item>
+<item row="6" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_scdpathtag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>SCD:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_scdpathval">
+          </widget></item>
+<item row="6" column="1"><widget class="WrappingLabel" name="lbl_scdpathval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -513,51 +373,28 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_rcdpath">
-         <item>
-          <widget class="QLabel" name="lbl_rcdpathtag">
+          </widget></item>
+<item row="7" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_rcdpathtag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>RCD:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_rcdpathval">
+          </widget></item>
+<item row="7" column="1"><widget class="WrappingLabel" name="lbl_rcdpathval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -565,51 +402,28 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_excelpath">
-         <item>
-          <widget class="QLabel" name="lbl_excelpathtag">
+          </widget></item>
+<item row="8" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_excelpathtag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>主站点表:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_excelpathval">
+          </widget></item>
+<item row="8" column="1"><widget class="WrappingLabel" name="lbl_excelpathval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -617,51 +431,28 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_cimepath">
-         <item>
-          <widget class="QLabel" name="lbl_cimepathtag">
+          </widget></item>
+<item row="9" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_cimepathtag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>CIME:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_cimepathval">
+          </widget></item>
+<item row="9" column="1"><widget class="WrappingLabel" name="lbl_cimepathval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -669,61 +460,36 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <widget class="QFrame" name="detail_frame2">
+          </widget></item>
+<item row="10" column="0" colspan="2"><widget class="QFrame" name="detail_frame2">
          <property name="frameShape">
           <enum>QFrame::HLine</enum>
          </property>
          <property name="frameShadow">
           <enum>QFrame::Sunken</enum>
          </property>
-        </widget>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="row_createtime">
-         <item>
-          <widget class="QLabel" name="lbl_createtimetag">
+        </widget></item>
+<item row="11" column="0" alignment="Qt::AlignTop"><widget class="QLabel" name="lbl_createtimetag">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+            <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true">min-width: 96px;</string>
-           </property>
+           <property name="role" stdset="0"><string notr="true">fieldLabel</string></property>
            <property name="text">
             <string>创建时间:</string>
            </property>
            <property name="alignment">
             <set>Qt::AlignRight|Qt::AlignTop|Qt::AlignTrailing</set>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_createtimeval">
+          </widget></item>
+<item row="11" column="1"><widget class="WrappingLabel" name="lbl_createtimeval">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+            <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
-           </property>
-           <property name="font">
-            <font>
-             <pointsize>14</pointsize>
-            </font>
-           </property>
-           <property name="styleSheet">
-            <string notr="true"/>
            </property>
            <property name="text">
             <string>—</string>
@@ -731,12 +497,9 @@
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <spacer name="right_spacer">
+          </widget></item>
+    </layout></item>
+    <item><spacer name="right_spacer">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
          </property>
@@ -749,9 +512,11 @@
            <height>40</height>
           </size>
          </property>
-        </spacer>
-       </item>
-       <item>
+        </spacer></item>
+   </layout>
+  </widget>
+ </widget></item>
+ <item>
         <layout class="QHBoxLayout" name="action_layout">
          <property name="spacing">
           <number>12</number>
@@ -797,7 +562,7 @@
          <item>
           <widget class="QPushButton" name="btn_openproject">
            <property name="sizePolicy">
-            <sizepolicy hsizetype="Minimum" vsizetype="Fixed">
+            <sizepolicy hsizetype="Minimum" vsizetype="Preferred">
              <horstretch>0</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
@@ -811,19 +576,20 @@
            <property name="text">
             <string>  打开工程</string>
            </property>
-           <property name="fixedHeight" stdset="0">
-            <number>0</number>
-           </property>
+
           </widget>
          </item>
         </layout>
        </item>
-      </layout>
+</layout>
      </widget>
     </widget>
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget><class>WrappingLabel</class><extends>QLabel</extends><header>custom_widgets/wrappinglabel.h</header></customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

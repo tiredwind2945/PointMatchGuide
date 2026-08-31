@@ -6,20 +6,14 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>520</width>
-    <height>500</height>
+    <width>680</width>
+    <height>620</height>
    </rect>
   </property>
   <property name="minimumSize">
    <size>
-    <width>520</width>
-    <height>500</height>
-   </size>
-  </property>
-  <property name="maximumSize">
-   <size>
-    <width>520</width>
-    <height>500</height>
+    <width>680</width>
+    <height>620</height>
    </size>
   </property>
   <property name="windowTitle">
@@ -67,7 +61,7 @@
       <widget class="QPushButton" name="btnBrowseSCD">
        <property name="maximumSize">
         <size>
-         <width>80</width>
+         <width>120</width>
          <height>16777215</height>
         </size>
        </property>
@@ -112,7 +106,7 @@
       </size>
      </property>
      <property name="styleSheet">
-      <string notr="true">background: #E0E0E0;</string>
+      <string notr="true">background: #285889;</string>
      </property>
      <property name="text">
       <string/>
@@ -121,9 +115,7 @@
    </item>
    <item>
     <widget class="QLabel" name="title_label">
-     <property name="styleSheet">
-      <string notr="true">font-size: 16px; font-weight: bold; color: #1976D2;</string>
-     </property>
+     <property name="role" stdset="0"><string notr="true">title</string></property>
      <property name="text">
       <string>工程信息</string>
      </property>
@@ -132,7 +124,7 @@
    <item>
     <layout class="QFormLayout" name="form">
      <property name="spacing">
-      <number>8</number>
+      <number>12</number>
      </property>
      <property name="labelAlignment">
       <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -330,9 +322,7 @@
          <height>16777215</height>
         </size>
        </property>
-       <property name="styleSheet">
-        <string notr="true">QPushButton { background: #1976D2; color: white; padding: 6px 16px; border-radius: 4px; }</string>
-       </property>
+       <property name="role" stdset="0"><string notr="true">primary</string></property>
        <property name="text">
         <string>确定</string>
        </property>

@@ -1,28 +1,31 @@
 #include "stepbar.h"
 #include <QPainter>
 #include <QMouseEvent>
+#include <QFontMetrics>
 
-StepBar::StepBar(QWidget *parent)
-    : QWidget(parent)
+StepBar::StepBar(QWidget *parent) : QWidget(parent)
 {
-    setMinimumHeight(60);
+    setMinimumHeight(64);
     setCursor(Qt::PointingHandCursor);
 }
 
 QSize StepBar::sizeHint() const
 {
-    return QSize(800, 60);
+    return QSize(900,64);
 }
 
 void StepBar::setStepCount(int count)
 {
-    m_stepCount = count;
+    // 非法步数不能导致绘制时除零。
+    m_stepCount = qMax(1,count);
+    m_currentStep = qBound(1,m_currentStep,m_stepCount);
+    updateGeometry();
     update();
 }
 
 void StepBar::setCurrentStep(int step)
 {
-    m_currentStep = step;
+    m_currentStep = qBound(1,step,m_stepCount);
     update();
 }
 
@@ -32,105 +35,71 @@ void StepBar::setStepTitles(const QStringList &titles)
     update();
 }
 
+QRect StepBar::stepRect(int index) const
+{
+    // 绘制与命中测试共用边界，整数余数也归属于最后几个单元。
+    const int left = width()*index/m_stepCount;
+    const int right = width()*(index+1)/m_stepCount;
+    return QRect(left,0,right-left,height());
+}
+
 void StepBar::paintEvent(QPaintEvent *)
 {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-
-    int h = height();
-    int centerY = h / 2;
-
-    int radius = 12;          // 主圆
-    int haloRadius = 16;      // 底圈
-    int textOffset = 10;
-    int stepSpacing = width() / m_stepCount;
-
-    QColor doneColor("#2ecc71");
-    QColor currentColor("#16a085");
-    QColor pendingColor("#777777");
-    QColor haloColor("#333333");
-
-    m_clickRects.clear();
-
-    for (int i = 0; i < m_stepCount; ++i) {
-        int stepIndex = i + 1;
-        int cx = stepSpacing / 2 + i * stepSpacing;
-
-        // ===== 箭头 =====
-        if (i > 0) {
-            p.setPen(QPen(QColor("#999999")));
-            QFont arrowFont = font();
-            arrowFont.setPointSize(14);
-            p.setFont(arrowFont);
-
-            p.drawText(QRect(cx - stepSpacing + radius,
-                             centerY - 10,
-                             stepSpacing - radius * 2,
-                             20),
-                       Qt::AlignCenter, "→");
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (int i=0;i<m_stepCount;++i) {
+        const QRect cell = stepRect(i).adjusted(6,8,-6,-8);
+        if (cell.width()<30) continue;
+        const bool current = i+1==m_currentStep;
+        const bool complete = i+1<m_currentStep;
+        const QColor color = current ? m_activeColor : complete ? m_completedColor : m_pendingColor;
+        if (current) {
+            QColor tint = m_activeColor;
+            tint.setAlpha(24);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(tint);
+            painter.drawRoundedRect(cell,8,8);
         }
-
-        // ===== 底圈（装饰）=====
-        p.setPen(Qt::NoPen);
-        p.setBrush(haloColor);
-        p.drawEllipse(QPoint(cx, centerY), haloRadius, haloRadius);
-
-        // ===== 主圆 =====
-        QColor circleColor;
-        if (stepIndex < m_currentStep)
-            circleColor = doneColor;
-        else if (stepIndex == m_currentStep)
-            circleColor = currentColor;
-        else
-            circleColor = pendingColor;
-
-        p.setBrush(circleColor);
-        p.drawEllipse(QPoint(cx, centerY), radius, radius);
-
-        // ===== 圆内文字 =====
-        p.setPen(Qt::white);
-        QFont f = font();
-        f.setBold(true);
-        p.setFont(f);
-
-        QString innerText = (stepIndex < m_currentStep)
-                                ? "✔"
-                                : QString::number(stepIndex);
-
-        p.drawText(QRect(cx - radius, centerY - radius,
-                         radius * 2, radius * 2),
-                   Qt::AlignCenter, innerText);
-
-        // ===== 右侧标题 =====
-        QRect textRect(cx + radius + textOffset,
-                       centerY - 12,
-                       stepSpacing - radius * 2,
-                       24);
-
-        if (i < m_titles.size()) {
-            p.setPen(Qt::white);
-            p.setFont(font());
-            p.drawText(textRect,
-                       Qt::AlignVCenter | Qt::AlignLeft,
-                       m_titles[i]);
+        const int radius=14;
+        const QPoint center(cell.left()+radius+10,cell.center().y());
+        QColor fill=color;
+        fill.setAlpha(current?64:28);
+        painter.setPen(QPen(color,current?2:1));
+        painter.setBrush(fill);
+        painter.drawEllipse(center,radius,radius);
+        QFont numberFont=font();
+        numberFont.setPixelSize(14);
+        numberFont.setBold(true);
+        painter.setFont(numberFont);
+        painter.setPen(color);
+        if (complete) {
+            // 直接绘制勾线，不依赖各平台中文字体是否包含勾选字符。
+            painter.setPen(QPen(color,2,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            const QPointF check[] = {QPointF(center.x()-5,center.y()),
+                QPointF(center.x()-1,center.y()+4),QPointF(center.x()+6,center.y()-4)};
+            painter.drawPolyline(check,3);
+        } else {
+            painter.drawText(QRect(center.x()-radius,center.y()-radius,2*radius,2*radius),
+                             Qt::AlignCenter,QString::number(i+1));
         }
-
-        // ===== 点击区域（圆 + 文字整体）=====
-        QRect clickRect(cx - haloRadius,
-                        centerY - haloRadius,
-                        stepSpacing,
-                        haloRadius * 2);
-
-        m_clickRects.append(clickRect);
+        QFont titleFont=font();
+        titleFont.setBold(current);
+        painter.setFont(titleFont);
+        const QRect textRect(center.x()+radius+10,cell.top(),
+                             qMax(0,cell.right()-center.x()-radius-18),cell.height());
+        // 长标题省略，不跨单元覆盖下一步。
+        const QString title=i<m_titles.size()?m_titles[i]:QString();
+        painter.drawText(textRect,Qt::AlignVCenter|Qt::AlignLeft,
+                         QFontMetrics(titleFont).elidedText(title,Qt::ElideRight,textRect.width()));
     }
 }
 
 void StepBar::mousePressEvent(QMouseEvent *event)
 {
-    for (int i = 0; i < m_clickRects.size(); ++i) {
-        if (m_clickRects[i].contains(event->pos())) {
-            emit stepClicked(i + 1);
-            break;
+    if (event->button()!=Qt::LeftButton) return;
+    for (int i=0;i<m_stepCount;++i)
+        if (stepRect(i).contains(event->pos())) {
+            emit stepClicked(i+1);
+            return;
         }
-    }
 }

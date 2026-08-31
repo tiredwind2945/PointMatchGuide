@@ -259,6 +259,8 @@ set(VALIDATE_FILES
 set(CUSTOM_WIDGET_FILES
     custom_widgets/themepreviewbutton.cpp
     custom_widgets/stepbar.cpp
+    custom_widgets/wrappinglabel.cpp
+    custom_widgets/wrappinglabel.h
     custom_widgets/iec61850networkconfigwidget.cpp
     custom_widgets/dropfilelineedit.cpp
     custom_widgets/filterheaderview.cpp
@@ -391,5 +393,7 @@ endif()
 
 # 测试与诊断程序仅在显式开启时加入构建，避免日常重复编译产品源码。
 if(BUILD_TESTING)
+    # 独立表单/样式回归，不启动主程序或协议服务。
+    add_subdirectory(test/uistyle)
     include(test/tests.cmake)
 endif()

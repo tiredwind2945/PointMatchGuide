@@ -5,16 +5,15 @@
  * 内层 #0d2b63；描边 #1a4d87；强调 #40beff；
  * 正文 #f0fcff；辅助文字 #9fc4ff；主操作 #0d59b0。
  *
- * 只管理外观与控件内部留白；页面 contentsMargins、列宽、
- * 行高和导入页自适应字号仍由原有 .ui / 页面代码管理。
+ * 正文 16px / 分组 18px / 页面标题 24px；数据表格保持 13px。
+ * 页面留白由 .ui 管理，导入页继续使用自己的自适应尺寸。
  * 控件规则按默认、交互、禁用顺序排列，不再末尾重复补色。
  **********************************************************/
 QWidget {
     background: transparent;
     color: #f0fcff;
     font-family: "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-    /* 保留现有基础字号，不在本次全局换肤中放大密集业务表格。 */
-    font-size: 13px;
+    font-size: 16px;
 }
 
 QMainWindow,
@@ -64,9 +63,10 @@ QFrame[role="panel"] {
 }
 
 QGroupBox {
-    margin-top: 12px;
-    padding-top: 8px;
+    margin-top: 18px;
+    padding: 14px 12px 12px;
     color: #40beff;
+    font-size: 18px;
     font-weight: bold;
 }
 
@@ -82,6 +82,8 @@ QGroupBox::title {
 QGroupBox[flat="true"] {
     background: transparent;
     border: none;
+    margin-top: 12px;
+    padding: 8px;
 }
 
 QLabel {
@@ -92,7 +94,20 @@ QLabel {
 
 QLabel[role="title"] {
     color: #40beff;
+    font-size: 20px;
     font-weight: bold;
+}
+
+QLabel[role="pageTitle"] {
+    color: #40beff;
+    font-size: 24px;
+    font-weight: bold;
+}
+
+QLabel[role="metric"] {
+    font-size: 28px;
+    font-weight: bold;
+    padding: 6px 0;
 }
 
 QLabel[role="secondary"] {
@@ -116,8 +131,9 @@ QPushButton {
     color: #ffffff;
     border: 1px solid #5b9fda;
     border-radius: 6px;
-    padding: 4px 12px;
-    min-width: 60px;
+    padding: 7px 16px;
+    min-width: 64px;
+    min-height: 22px;
     font-weight: normal;
 }
 
@@ -328,12 +344,13 @@ QComboBox {
 
 QLineEdit,
 QAbstractSpinBox {
-    padding: 4px 8px;
+    padding: 6px 10px;
+    min-height: 22px;
 }
 
 QComboBox {
-    padding: 4px 24px 4px 8px;
-    min-height: 20px;
+    padding: 6px 28px 6px 10px;
+    min-height: 22px;
 }
 
 QLineEdit:enabled:hover,
@@ -409,6 +426,52 @@ QListView {
 
 QTableView {
     gridline-color: #1a4d87;
+    font-size: 13px;
+}
+
+/* 数据表的编辑器、勾选框与表头单独保持紧凑；不把 16px 表单
+   字号和按钮高度带进现有 24px 数据行。树/日志同样保留数据密度。 */
+QTableView QWidget,
+QTreeView,
+QTreeView QWidget,
+QListWidget {
+    font-size: 13px;
+}
+
+QTableView QLineEdit,
+QTableView QAbstractSpinBox,
+QTreeView QLineEdit {
+    min-height: 0;
+    padding: 1px 4px;
+}
+
+QTableView QPushButton,
+QTableView QToolButton {
+    min-height: 0;
+    min-width: 0;
+    padding: 2px 8px;
+}
+
+QTableView QComboBox {
+    min-height: 0;
+    padding: 1px 24px 1px 4px;
+}
+
+/* 工程导航不是日志列表，保留可读字号和更宽松的条目间隔。 */
+QListWidget#project_list {
+    font-size: 16px;
+    border: none;
+    background: transparent;
+}
+
+QListWidget#project_list::item {
+    padding: 12px 14px;
+    margin: 3px 0;
+}
+
+QLabel[role="fieldLabel"] {
+    color: #9fc4ff;
+    min-width: 88px;
 }
 
 QTableView::item {
@@ -461,6 +524,7 @@ QListView::item:disabled {
 }
 
 QHeaderView {
+    font-size: 13px;
     background: #0d2b63;
     border: none;
     padding: 0;
@@ -506,7 +570,7 @@ QTabWidget::pane {
     background: #222d5a;
     border: 1px solid #1a4d87;
     border-radius: 6px;
-    padding: 4px;
+    padding: 8px;
     margin-top: -2px;
 }
 
@@ -521,7 +585,7 @@ QTabBar::tab {
     border-bottom: none;
     border-top-left-radius: 6px;
     border-top-right-radius: 6px;
-    padding: 6px 14px;
+    padding: 9px 18px;
     margin-right: 4px;
     min-width: 60px;
     font-weight: bold;
@@ -779,7 +843,15 @@ QToolTip {
     border: 1px solid #40beff;
     padding: 6px 10px;
     border-radius: 6px;
-    font-size: 12px;
+    font-size: 14px;
+}
+
+/* 自绘步骤条通过属性取色，避免残留独立的灰绿主题。 */
+StepBar {
+    font-size: 16px;
+    qproperty-activeColor: #40beff;
+    qproperty-completedColor: #62e7b2;
+    qproperty-pendingColor: #9fc4ff;
 }
 
 /* QFileDialog 仅豁免尺寸，不豁免全局颜色及状态。 */

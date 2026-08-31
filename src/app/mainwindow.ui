@@ -183,6 +183,17 @@
      </property>
      <widget class="ImportPageWidget" name="page_data_import"/>
      <widget class="QWidget" name="page_data_validation">
+      <!-- 页面自行滚动，隐藏页的最小尺寸不再撑大整个主窗口。 -->
+      <layout class="QVBoxLayout" name="vl_validation_viewport">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>0</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item><widget class="QScrollArea" name="sa_validation_page">
+        <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
+        <property name="widgetResizable"><bool>true</bool></property>
+        <widget class="QWidget" name="w_validation_content">
+
       <layout class="QVBoxLayout" name="verticalLayout_9">
        <property name="leftMargin">
         <number>0</number>
@@ -210,24 +221,22 @@
             <number>12</number>
            </property>
            <property name="leftMargin">
-            <number>6</number>
+            <number>12</number>
            </property>
            <property name="topMargin">
-            <number>6</number>
+            <number>12</number>
            </property>
            <property name="rightMargin">
-            <number>6</number>
+            <number>12</number>
            </property>
            <property name="bottomMargin">
-            <number>6</number>
+            <number>12</number>
            </property>
            <item>
             <layout class="QHBoxLayout" name="overviewTopBar">
              <item>
               <widget class="QLabel" name="lbl_overview_title">
-               <property name="styleSheet">
-                <string>font-size:18px;font-weight:bold;</string>
-               </property>
+               <property name="role" stdset="0"><string notr="true">pageTitle</string></property>
                <property name="text">
                 <string>校验总览</string>
                </property>
@@ -1487,8 +1496,23 @@
         </widget>
        </item>
       </layout>
+
+        </widget>
+       </widget></item>
+      </layout>
      </widget>
      <widget class="QWidget" name="page_channel_config">
+      <!-- 页面自行滚动，隐藏页的最小尺寸不再撑大整个主窗口。 -->
+      <layout class="QVBoxLayout" name="vl_channel_viewport">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>0</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item><widget class="QScrollArea" name="sa_channel_page">
+        <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
+        <property name="widgetResizable"><bool>true</bool></property>
+        <widget class="QWidget" name="w_channel_content">
+
       <layout class="QVBoxLayout" name="verticalLayout_4">
        <property name="leftMargin">
         <number>0</number>
@@ -2249,8 +2273,23 @@
         </layout>
        </item>
       </layout>
+
+        </widget>
+       </widget></item>
+      </layout>
      </widget>
      <widget class="QWidget" name="page_point_check">
+      <!-- 页面自行滚动，隐藏页的最小尺寸不再撑大整个主窗口。 -->
+      <layout class="QVBoxLayout" name="vl_pointcheck_viewport">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>0</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item><widget class="QScrollArea" name="sa_pointcheck_page">
+        <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
+        <property name="widgetResizable"><bool>true</bool></property>
+        <widget class="QWidget" name="w_pointcheck_content">
+
       <layout class="QVBoxLayout" name="vl_point_check_page">
        <property name="leftMargin">
         <number>0</number>
@@ -2757,7 +2796,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>24</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="text">
@@ -2782,7 +2821,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>24</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="text">
@@ -2840,7 +2879,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>28</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="text">
@@ -2865,7 +2904,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>28</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="text">
@@ -2890,7 +2929,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>28</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="text">
@@ -3033,7 +3072,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>24</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="decimals">
@@ -3094,7 +3133,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>28</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="text">
@@ -3119,7 +3158,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>28</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="text">
@@ -3144,7 +3183,7 @@
                            <property name="maximumSize">
                             <size>
                              <width>16777215</width>
-                             <height>28</height>
+                             <height>16777215</height>
                             </size>
                            </property>
                            <property name="text">
@@ -4958,8 +4997,23 @@
         </widget>
        </item>
       </layout>
+
+        </widget>
+       </widget></item>
+      </layout>
      </widget>
      <widget class="QWidget" name="page_acceptance_report">
+      <!-- 页面自行滚动，隐藏页的最小尺寸不再撑大整个主窗口。 -->
+      <layout class="QVBoxLayout" name="vl_report_viewport">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>0</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+       <item><widget class="QScrollArea" name="sa_report_page">
+        <property name="frameShape"><enum>QFrame::NoFrame</enum></property>
+        <property name="widgetResizable"><bool>true</bool></property>
+        <widget class="QWidget" name="w_report_content">
+
       <layout class="QVBoxLayout" name="verticalLayout_10">
        <property name="leftMargin">
         <number>0</number>
@@ -4975,9 +5029,7 @@
        </property>
        <item>
         <widget class="QLabel" name="lbl_rpt_title">
-         <property name="styleSheet">
-          <string>font-size:20px;font-weight:bold;</string>
-         </property>
+         <property name="role" stdset="0"><string notr="true">pageTitle</string></property>
          <property name="text">
           <string>变电站自动对点验收报告</string>
          </property>
@@ -5006,9 +5058,7 @@
            <layout class="QVBoxLayout" name="vl_rpt_total">
             <item>
              <widget class="QLabel" name="lbl_rpt_total">
-              <property name="styleSheet">
-               <string>font-size:24px;font-weight:bold;color:#1e6fff;</string>
-              </property>
+              <property name="role" stdset="0"><string notr="true">metric</string></property>
               <property name="text">
                <string>0</string>
               </property>
@@ -5025,9 +5075,8 @@
            <layout class="QVBoxLayout" name="vl_rpt_pass">
             <item>
              <widget class="QLabel" name="lbl_rpt_pass">
-              <property name="styleSheet">
-               <string>font-size:24px;font-weight:bold;color:#16a34a;</string>
-              </property>
+<property name="state" stdset="0"><string notr="true">success</string></property>
+              <property name="role" stdset="0"><string notr="true">metric</string></property>
               <property name="text">
                <string>0</string>
               </property>
@@ -5044,9 +5093,8 @@
            <layout class="QVBoxLayout" name="vl_rpt_fail">
             <item>
              <widget class="QLabel" name="lbl_rpt_fail">
-              <property name="styleSheet">
-               <string>font-size:24px;font-weight:bold;color:#dc2626;</string>
-              </property>
+<property name="state" stdset="0"><string notr="true">error</string></property>
+              <property name="role" stdset="0"><string notr="true">metric</string></property>
               <property name="text">
                <string>0</string>
               </property>
@@ -5063,9 +5111,7 @@
            <layout class="QVBoxLayout" name="vl_rpt_rate">
             <item>
              <widget class="QLabel" name="lbl_rpt_rate">
-              <property name="styleSheet">
-               <string>font-size:24px;font-weight:bold;color:#1e6fff;</string>
-              </property>
+              <property name="role" stdset="0"><string notr="true">metric</string></property>
               <property name="text">
                <string>—</string>
               </property>
@@ -5082,9 +5128,8 @@
            <layout class="QVBoxLayout" name="vl_rpt_backend">
             <item>
              <widget class="QLabel" name="lbl_rpt_backend">
-              <property name="styleSheet">
-               <string>font-size:24px;font-weight:bold;color:#16a34a;</string>
-              </property>
+<property name="state" stdset="0"><string notr="true">success</string></property>
+              <property name="role" stdset="0"><string notr="true">metric</string></property>
               <property name="text">
                <string>0</string>
               </property>
@@ -5235,6 +5280,10 @@
          </item>
         </layout>
        </item>
+      </layout>
+
+        </widget>
+       </widget></item>
       </layout>
      </widget>
     </widget>

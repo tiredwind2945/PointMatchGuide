@@ -1,0 +1,22 @@
+#pragma once
+#include <QObject>
+#include <QString>
+class QWidget;
+
+/// Real Designer forms rendered without product controllers or protocol services.
+class UiStyleTest : public QObject
+{
+    Q_OBJECT
+private slots:
+    void initTestCase();
+    void formSnapshots();
+    void typographyAndEditors();
+    void projectDetailsAndSmallWindow();
+    void importLayout();
+    void stepBarBounds();
+    void wrappingLabelTextAndResize();
+    void smallMainPages();
+private:
+    void saveSnapshot(QWidget &widget, const QString &name);
+    QString m_captureDir;
+};

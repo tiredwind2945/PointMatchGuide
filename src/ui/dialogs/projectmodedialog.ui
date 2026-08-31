@@ -31,9 +31,7 @@
    </property>
    <item>
     <widget class="QLabel" name="lbl_title">
-     <property name="styleSheet">
-      <string notr="true">font-size: 18px; font-weight: bold; color: #1976D2;</string>
-     </property>
+     <property name="role" stdset="0"><string notr="true">pageTitle</string></property>
      <property name="text">
       <string>请选择本工程的对点模式</string>
      </property>
@@ -41,9 +39,7 @@
    </item>
    <item>
     <widget class="QLabel" name="lbl_hint">
-     <property name="styleSheet">
-      <string notr="true">font-size: 13px; color: #888888;</string>
-     </property>
+     <property name="role" stdset="0"><string notr="true">secondary</string></property>
      <property name="text">
       <string>点击卡片选择模式，双击或点击确定按钮确认。</string>
      </property>
@@ -91,9 +87,7 @@
          <height>34</height>
         </size>
        </property>
-       <property name="styleSheet">
-        <string notr="true">font-size: 14px; background: #FFFFFF; color: #555555; border: 1px solid #CCCCCC; border-radius: 4px; padding: 6px 16px;</string>
-       </property>
+       <property name="role" stdset="0"><string notr="true">secondary</string></property>
        <property name="text">
         <string>取消</string>
        </property>
@@ -107,9 +101,7 @@
          <height>34</height>
         </size>
        </property>
-       <property name="styleSheet">
-        <string notr="true">QPushButton { font-size: 14px; background: #1976D2; color: white; border: none; border-radius: 4px; padding: 6px 16px; } QPushButton:hover { background: #1565C0; }</string>
-       </property>
+       <property name="role" stdset="0"><string notr="true">primary</string></property>
        <property name="text">
         <string>确定</string>
        </property>
