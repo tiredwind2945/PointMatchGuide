@@ -1,4 +1,5 @@
 <RCC>
+    <!-- 主程序与独立测试共用此资源清单；按前缀分组，保持运行时路径稳定。 -->
     <qresource prefix="/">
         <file>resources/appicon.svg</file>
         <file>resources/apps/app_filediff.svg</file>
@@ -11,6 +12,7 @@
         <file>resources/stategrid_h1_green.svg</file>
         <file>resources/stategrid_h1_white.svg</file>
         <file>resources/wiscomlogo.png</file>
+        <file>resources/qss/qss.qss</file>
         <file>resources/mode/stationremotecheck.png</file>
         <file>resources/mode/masterstationsimulation.png</file>
         <file>resources/mode/masterstationpointmatch.png</file>
@@ -22,5 +24,26 @@
         <file alias="dict/synonym.dict">resources/dict/synonym.dict</file>
         <file alias="database/init_database.sql">../database/init_database.sql</file>
         <file alias="p61850/basic_type.txt">resources/p61850/basic_type.txt</file>
+    </qresource>
+    <qresource prefix="/theme">
+        <file alias="light.json">resources/theme/light.json</file>
+        <file alias="dark.json">resources/theme/dark.json</file>
+        <file alias="light.qss">resources/theme/light.qss</file>
+        <file alias="dark.qss">resources/theme/dark.qss</file>
+        <file alias="palette.svg">resources/theme/palette.svg</file>
+        <file alias="sun.svg">resources/theme/sun.svg</file>
+        <file alias="moon.svg">resources/theme/moon.svg</file>
+        <file alias="check.svg">resources/theme/check.svg</file>
+    </qresource>
+    <qresource prefix="/import">
+        <file alias="importpage.qss">resources/import/importpage.qss</file>
+        <file alias="document.svg">resources/import/document.svg</file>
+        <file alias="location.svg">resources/import/location.svg</file>
+        <file alias="eye.svg">resources/import/eye.svg</file>
+        <file alias="upload.svg">resources/import/upload.svg</file>
+        <file alias="info.svg">resources/import/info.svg</file>
+        <file alias="chartcolumn.svg">resources/import/chartcolumn.svg</file>
+        <file alias="fluentlicense.txt">resources/import/fluentlicense.txt</file>
+        <file alias="lucidelicense.txt">resources/import/lucidelicense.txt</file>
     </qresource>
 </RCC>

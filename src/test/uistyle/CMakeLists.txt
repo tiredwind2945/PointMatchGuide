@@ -11,7 +11,6 @@ add_executable(pmg_uistyle_test
     ${PMG_STYLE_SOURCE}/custom_widgets/apptheme.cpp
     ${PMG_STYLE_SOURCE}/ui/thememanager.cpp
     ${PMG_STYLE_SOURCE}/ui/themestyle.cpp
-    ${PMG_STYLE_SOURCE}/apptheme.qrc
     ${PMG_STYLE_SOURCE}/app/mainwindow.ui
     ${PMG_STYLE_SOURCE}/ui/dialogs/projectmanagerdialog.ui
     ${PMG_STYLE_SOURCE}/ui/dialogs/projecteditdialog.ui
@@ -39,8 +38,7 @@ add_executable(pmg_uistyle_test
     ${PMG_STYLE_SOURCE}/ui/iec61850receiverconfigwidget.ui
     ${PMG_STYLE_SOURCE}/core/iec61850receiverconfig.cpp
     ${PMG_STYLE_SOURCE}/core/iec61850networkvalidation.cpp
-    ${PMG_STYLE_SOURCE}/importpage.qrc
-    ${PMG_STYLE_SOURCE}/themepreview.qrc)
+    ${PMG_STYLE_SOURCE}/pointmatchguide.qrc)
 target_include_directories(pmg_uistyle_test PRIVATE ${PMG_STYLE_SOURCE})
 target_link_libraries(pmg_uistyle_test PRIVATE Qt5::Widgets Qt5::Test Qt5::Svg Qt5::Network)
 target_compile_features(pmg_uistyle_test PRIVATE cxx_std_17)

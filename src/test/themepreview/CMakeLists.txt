@@ -12,10 +12,9 @@ add_executable(pmg_themepreview_test
     ${PMG_THEME_SOURCE}/custom_widgets/apptheme.cpp
     ${PMG_THEME_SOURCE}/ui/thememanager.cpp
     ${PMG_THEME_SOURCE}/ui/themestyle.cpp
-    ${PMG_THEME_SOURCE}/apptheme.qrc
     ${PMG_THEME_SOURCE}/custom_widgets/themepreviewbutton.cpp
     ${PMG_THEME_SOURCE}/custom_widgets/themepreviewbutton.h
-    ${PMG_THEME_SOURCE}/themepreview.qrc)
+    ${PMG_THEME_SOURCE}/pointmatchguide.qrc)
 target_include_directories(pmg_themepreview_test PRIVATE ${PMG_THEME_SOURCE})
 target_link_libraries(pmg_themepreview_test PRIVATE Qt5::Widgets Qt5::Test)
 target_compile_features(pmg_themepreview_test PRIVATE cxx_std_17)

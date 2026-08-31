@@ -5,7 +5,7 @@ add_executable(pmg_importux_test
     ../importuxtest.cpp
     ${PMG_IMPORT_SOURCE}/ui/importpagewidget.cpp
     ${PMG_IMPORT_SOURCE}/ui/importfilerow.cpp
-    ${PMG_IMPORT_SOURCE}/importpage.qrc
+    ${PMG_IMPORT_SOURCE}/pointmatchguide.qrc
     ${PMG_IMPORT_SOURCE}/ui/dialogs/filecontentdialog.cpp
     ${PMG_IMPORT_SOURCE}/ui/dialogs/filecontentviewstate.cpp
     ${PMG_IMPORT_SOURCE}/ui/dialogs/filecontentdialog.h

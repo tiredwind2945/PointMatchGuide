@@ -154,7 +154,6 @@ set(SRC_FILES
     ui/controllers/importfilecards.cpp
     ui/importpagewidget.cpp
     ui/importfilerow.cpp
-    importpage.qrc
     core/projectmode.cpp
 core/iec61850dualnetworkpolicy.cpp
     core/iec61850clientreadinesspolicy.cpp
@@ -308,8 +307,6 @@ set(UI_FILES
     ui/dialogs/networktoolsettingsdialog.ui
 )
 set(RESOURCE_FILES
-    apptheme.qrc
-    themepreview.qrc
     pointmatchguide.qrc
 )
 

@@ -58,6 +58,25 @@ void ThemePreviewTest::resourcesAndDefaultSelection()
     QVERIFY(!QPixmap(QStringLiteral(":/theme/check.svg")).isNull());
 }
 
+void ThemePreviewTest::consolidatedResourceAliases()
+{
+    // 资源合并不能改变已有调用路径；同时检查导入图标和许可证没有遗漏。
+    const QStringList paths{
+        ":/resources/qss/qss.qss", ":/resources/appicon.svg",
+        ":/dict/device.dict", ":/database/init_database.sql", ":/p61850/basic_type.txt",
+        ":/theme/light.json", ":/theme/dark.json", ":/theme/light.qss", ":/theme/dark.qss",
+        ":/theme/palette.svg", ":/theme/sun.svg", ":/theme/moon.svg", ":/theme/check.svg",
+        ":/import/importpage.qss", ":/import/document.svg", ":/import/location.svg",
+        ":/import/eye.svg", ":/import/upload.svg", ":/import/info.svg", ":/import/chartcolumn.svg",
+        ":/import/fluentlicense.txt", ":/import/lucidelicense.txt"};
+    for (const auto &path : paths) {
+        QFile resource(path);
+        QVERIFY2(resource.open(QIODevice::ReadOnly), qPrintable(path));
+        QVERIFY2(resource.size() > 0, qPrintable(path));
+    }
+    QVERIFY(!QFile::exists(":/theme/missing-resource.svg"));
+}
+
 void ThemePreviewTest::unboundButtonOnlyRequestsTheme()
 {
     ThemePreviewButton button;

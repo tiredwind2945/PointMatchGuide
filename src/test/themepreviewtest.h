@@ -9,6 +9,7 @@ private slots:
     void initTestCase();
     void cleanup();
     void resourcesAndDefaultSelection();
+    void consolidatedResourceAliases();
     void unboundButtonOnlyRequestsTheme();
     void themeResources_data();
     void themeResources();
