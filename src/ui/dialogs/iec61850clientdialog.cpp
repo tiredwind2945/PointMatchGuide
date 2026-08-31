@@ -171,13 +171,12 @@ void Iec61850ClientDialog::onChooseScd()
     const auto &ieds = parser.getIED();
     for (const IEDInfo &ied : ieds) {
         for (const Point &pt : ied.points) {
+            // ExtRef 的源 IED 可能不是当前容器 IED，使用点自身的完整引用。
+            const QString dom = pt.reference.section('/', 0, 0);
+            if (!dom.isEmpty() && !pt.iedName.isEmpty())
+                domainToIed.insert(dom, pt.iedName);
             if (pt.desc.trimmed().isEmpty())
                 continue;
-            // 域名 = IED 名 + LD 实例（LD 实例已含 IED 前缀时不重复拼接）
-            const QString dom = pt.ldInst.startsWith(ied.name)
-                                    ? pt.ldInst : ied.name + pt.ldInst;
-            if (!dom.isEmpty())
-                domainToIed.insert(dom, ied.name);
             // DA 级引用键（与 MMS 变量名拼接规则一致）：域/LN$FC$DO$DA
             QString doName = pt.doName;
             doName.replace(QLatin1Char('.'), QLatin1Char('$'));
@@ -192,17 +191,15 @@ void Iec61850ClientDialog::onChooseScd()
                                      + doName + "$" + daName,
                                  pt.desc.trimmed());
             }
-            // DOI 兜底键："LD/LN.DO"（LD 剥 IED 前缀）
-            const QString ldStrip = dom.startsWith(ied.name)
-                                        ? dom.mid(ied.name.size()) : dom;
+            // DOI 兜底必须保留完整域，不能跨 IED 合并同名 DO。
             const QString doTop = pt.doName.section(QLatin1Char('.'), 0, 0);
-            if (!ldStrip.isEmpty() && !doTop.isEmpty())
-                doiToDesc.insert(ldStrip + "/" + lnPart + "." + doTop,
+            if (!dom.isEmpty() && !doTop.isEmpty())
+                doiToDesc.insert(dom + "/" + lnPart + "." + doTop,
                                  pt.desc.trimmed());
         }
     }
-    // DOI 级描述（extractDoiDescs 键格式与上面一致）合并进兜底表
-    const QMap<QString, QString> doiDescs = ScdParser::extractDoiDescs(path);
+    // DOI 级描述与精确引用共用完整 MMS 域名。
+    const QMap<QString, QString> doiDescs = ScdParser::extractDoiDescsByDomain(path);
     for (auto it = doiDescs.constBegin(); it != doiDescs.constEnd(); ++it) {
         if (!it.value().trimmed().isEmpty())
             doiToDesc.insert(it.key(), it.value().trimmed());
@@ -640,15 +637,12 @@ QString Iec61850ClientDialog::descFor(const QString &domain, const QString &name
     const QString exact = m_refToDesc.value(domain + "/" + name);
     if (!exact.isEmpty())
         return exact;
-    // 2) DOI 兜底："LD/LN.DO"（LD 剥 IED 前缀；DO 取顶级名）
-    const QString ied = iedFor(domain);
-    const QString ldStrip = (!ied.isEmpty() && domain.startsWith(ied))
-                                ? domain.mid(ied.size()) : domain;
+    // 2) DOI 兜底："完整域/LN.DO"，IED 未映射也不能借用其他设备的描述。
     const QString ln = name.section(QLatin1Char('$'), 0, 0);
     const QString doTop = name.section(QLatin1Char('$'), 2, 2);
-    if (ldStrip.isEmpty() || ln.isEmpty() || doTop.isEmpty())
+    if (domain.isEmpty() || ln.isEmpty() || doTop.isEmpty())
         return QString();
-    return m_doiToDesc.value(ldStrip + "/" + ln + "." + doTop);
+    return m_doiToDesc.value(domain + "/" + ln + "." + doTop);
 }
 
 QString Iec61850ClientDialog::iedFor(const QString &domain) const

@@ -105,7 +105,7 @@ public:
     /// 用 P6 模型的 DO 描述覆盖点表描述（与客户端显示一致，引用经匹配）
     void applyP6Descs(const QMap<QString, QString> &p6Descs);
 
-    /// 用 DOI 描述覆盖点表描述（键 = "LD/LN.DO"，与客户端 parse_cid_from_file 一致）
+    /// 用 DOI 描述覆盖点表描述（键 = "完整域/LN.DO"，保留 IED 归属）
     void applyDoiDescs(const QMap<QString, QString> &doiDescs);
 
     /// 自动模拟：对指定行进行一步递增

@@ -17,6 +17,7 @@ private slots:
     void previewBoundsAndLifecycle();
     void associationStateIsImmediateAndLocal();
     void reloadAndEmptyModel();
+    void doiDescriptionsUseFullDomain();
 };
 
 void Iec61850UiBurstTest::previewBurstYieldsToUi()
@@ -173,6 +174,23 @@ void Iec61850UiBurstTest::reloadAndEmptyModel()
     model.loadFromScd(makeIeds(1, 1));
     model.setIedRunningStates(false, {});
     QVERIFY(!model.pointAt(0).running);
+}
+
+void Iec61850UiBurstTest::doiDescriptionsUseFullDomain()
+{
+    Simu61850Model model;
+    model.loadFromScd(makeIeds(3, 1));
+    // 同一 LD/LN/DO 分属不同设备；未知域及旧短键不能覆盖其他设备。
+    const QMap<QString, QString> descriptions{
+        {"IED000LD/GGIO1.Ind0", "Alpha"}, {"IED001LD/GGIO1.Ind0", "Beta"},
+        {"LD/GGIO1.Ind0", "ambiguous"}};
+    model.applyDoiDescs(descriptions);
+    QCOMPARE(model.pointAt(0).desc, QString("Alpha"));
+    QCOMPARE(model.pointAt(1).desc, QString("Beta"));
+    QVERIFY(model.pointAt(2).desc.isEmpty());
+    QSignalSpy changes(&model, &QAbstractItemModel::dataChanged);
+    model.applyDoiDescs(descriptions);
+    QCOMPARE(changes.size(), 0); // 重复应用不产生无意义刷新。
 }
 
 QTEST_MAIN(Iec61850UiBurstTest)

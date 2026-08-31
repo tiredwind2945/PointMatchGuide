@@ -43,7 +43,7 @@ QByteArray tlv(quint8 tag, const QByteArray &content)
 
 QByteArray vstr(const QString &text)
 {
-    return tlv(0x16, text.toUtf8());
+    return tlv(0x1A, text.toUtf8());
 }
 
 } // namespace
@@ -73,9 +73,9 @@ void Iec61850ReportDecoderTest::realBrcbFrameDecodesDatasetAndMembers()
     QVector<Iec61850ReportItem> items;
     QVERIFY(Iec61850Client::decodeInformationReport(raw.mid(a3), &dataset, &items));
 
-    // 数据集标识取报告内 "$ds" 引用
+    // 数据集标识来自 OptFlds 声明的 DataSet 字段
     QCOMPARE(dataset, QStringLiteral("PL1101LD0/LLN0$dsAlarm"));
-    // 最长引用段（Alm1..Alm6）与紧随的 6 个结构值一一配对
+    // inclusion 的 6 项与 DataRef、结构值一一配对
     QCOMPARE(items.size(), 6);
     for (int k = 0; k < 6; ++k) {
         QCOMPARE(items.at(k).ref,
@@ -88,6 +88,9 @@ void Iec61850ReportDecoderTest::realBrcbFrameDecodesDatasetAndMembers()
         QCOMPARE(members.at(0).toBool(), false);
         QCOMPARE(members.at(1).toString(), QStringLiteral("03 00 00"));
         QVERIFY(members.at(2).toDateTime().isValid());
+        // 抓包内的小数秒不同，不能全部截断为同一秒。
+        const int expectedMs[] = {919, 923, 926, 929, 933, 936};
+        QCOMPARE(members.at(2).toDateTime().time().msec(), expectedMs[k]);
     }
 }
 
@@ -111,9 +114,9 @@ void Iec61850ReportDecoderTest::simpleNamedListWithoutRefsKeepsValues()
 
 void Iec61850ReportDecoderTest::domainSpecificListPairsRefsWithValues()
 {
-    // listOfVMDSpecific：两个 域/变量 规范 + 两个布尔值，按位置配对
+    // listOfVariable：SEQUENCE → name [0] → domain-specific [1] → 两个 Identifier
     const auto objName = [](const QString &dom, const QString &item) {
-        return tlv(0xA1, vstr(dom) + vstr(item));
+        return tlv(0xA0, tlv(0xA1, vstr(dom) + vstr(item)));
     };
     const QByteArray vaSpec =
         tlv(0xA0, tlv(0x30, objName(QStringLiteral("PL1101LD0"),

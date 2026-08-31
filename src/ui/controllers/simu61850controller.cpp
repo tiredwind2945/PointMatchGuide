@@ -590,7 +590,7 @@ void Simu61850Controller::reloadFromDB()
     onFilterChanged();
     autoResizeTableColumns();
     // 注：打开工程/重新加载时不做 SCD desc 应用——SCD 导入时已用
-    // extractDoiDescs 同源解析并入库，loadFromDB 直接读出，避免重复解析大文件
+    // 完整域 DOI 索引同源解析并入库，loadFromDB 直接读出，避免重复解析大文件
 }
 
 void Simu61850Controller::autoResizeTableColumns()
@@ -1074,7 +1074,7 @@ bool Simu61850Controller::askYCValue(int row, const QString &title, double *outV
 void Simu61850Controller::applyP6DescsToModel()
 {
     // 点表名称列显示中文描述，与客户端一致（客户端从 .cid 的 DOI desc 解析）：
-    // 按行扫描 SCD 提取 DOI desc（O(N)，远快于 XML 流式解析）；
+    // 流式扫描 SCD 提取带完整域的 DOI desc；
     // 仅在初次加载 SCD 后调用（导入已同源解析入库，此处兜底刷新）；
     // 不叠加 P6 dU 兜底（O(N×M) 遍历过慢且 SCD DOI desc 已覆盖客户端同源）
     if (!m_model)
@@ -1086,13 +1086,13 @@ void Simu61850Controller::applyP6DescsToModel()
 
 QMap<QString, QString> Simu61850Controller::loadScdDoDescs()
 {
-    // 轻量提取 SCD 的 DOI 描述（键 LD/LN.DO，与客户端 parse_cid_from_file 一致）；
+    // 轻量提取 SCD 的 DOI 描述（键 完整域/LN.DO，隔离不同 IED）；
     // SCD 文件未变时复用缓存，避免重复解析大文件
     if (m_scdFile.isEmpty())
         return {};
     if (m_cachedScdDescFile == m_scdFile)
         return m_scdDescCache;
-    m_scdDescCache = ScdParser::extractDoiDescs(m_scdFile);
+    m_scdDescCache = ScdParser::extractDoiDescsByDomain(m_scdFile);
     m_cachedScdDescFile = m_scdFile;
     return m_scdDescCache;
 }

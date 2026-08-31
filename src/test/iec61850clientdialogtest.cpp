@@ -8,6 +8,8 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QtTest>
+#include <QTemporaryFile>
+#include <powercomm/data/parser/scdparser.h>
 
 /// IEC 61850 客户端界面回归测试：
 /// 覆盖跨域旧变量隔离、列表失败的数据保留、SCD 描述/IED 映射注入、
@@ -20,9 +22,11 @@ private slots:
     void domainChangeClearsStaleVariables();
     void failedDomainListKeepsExistingDomains();
     void scdModelFillsIedAndDescColumns();
+    void scdDescriptionsStayWithinSourceIed();
     void reportUpdatesTableValues();
     void typeAndKeywordFilterHidesRows();
     void batchReadLocksUntilLastResponse();
+    void utf8ReadDoesNotAbortBatch();
     void oldDomainReadDoesNotUpdateNewTable();
     void reportsWithoutReferencesStillDisplayValues();
     void paginatedVariableListFillsTable();
@@ -68,11 +72,12 @@ QByteArray testAssociationFrames()
         + testPacket(QByteArray::fromHex("0e750506130100160102c16b3169a003800101a262a512300780010081025101300780010081025101614c304a020101a0456143a10706052b0a030001a203020100a305a103020100be2c282a020103a025a923800300fa00810105820105a4168001018103050000820c03fffffffffffffffffffff8"));
 }
 
-QByteArray testReadResponse(int invokeId, bool success = true)
+QByteArray testReadResponse(int invokeId, bool success = true, const QByteArray &data = {})
 {
     const QByteArray mms = testTlv(0xA1,
         testTlv(0x02, QByteArray(1, char(invokeId)))
-        + testTlv(0xA4, testTlv(0xA1, QByteArray::fromHex(success ? "830101" : "800103"))));
+        + testTlv(0xA4, testTlv(0xA1, data.isEmpty()
+            ? QByteArray::fromHex(success ? "830101" : "800103") : data)));
     return testPacket(QByteArray::fromHex("01000100") + testTlv(0x61,
         testTlv(0x30, QByteArray::fromHex("020103") + testTlv(0xA0, mms))));
 }
@@ -142,6 +147,31 @@ void Iec61850ClientDialogTest::paginatedVariableListFillsTable()
     actual.sort();
     expected.sort();
     QCOMPARE(actual, expected);
+}
+
+void Iec61850ClientDialogTest::utf8ReadDoesNotAbortBatch()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    Iec61850ClientDialog dialog;
+    dialog.findChild<QLineEdit *>("le_ip")->setText("127.0.0.1");
+    dialog.findChild<QSpinBox *>("sp_port")->setValue(server.serverPort());
+    dialog.findChild<QPushButton *>("btn_connect")->click();
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
+    peer->write(testAssociationFrames());
+    auto *readAll = dialog.findChild<QPushButton *>("btn_read_all");
+    QTRY_VERIFY(readAll->isEnabled());
+    QVERIFY(loadVariables(dialog, "IEDLD", {"A", "B"}));
+    readAll->click();
+    const QString description = QStringLiteral("装置描述/型号");
+    peer->write(testReadResponse(1, true, testTlv(0x90, description.toUtf8())));
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    QTRY_COMPARE(table->item(0, 6)->text(), description);
+    QVERIFY(!readAll->isEnabled()); // MMSString 读取成功，批量队列必须继续。
+    peer->write(testReadResponse(2));
+    QTRY_COMPARE(table->item(1, 6)->text(), QString("true"));
+    QTRY_VERIFY(readAll->isEnabled());
 }
 
 void Iec61850ClientDialogTest::batchReadLocksUntilLastResponse()
@@ -246,7 +276,7 @@ void Iec61850ClientDialogTest::scdModelFillsIedAndDescColumns()
     // 注入 SCD 模型：域→IED 映射 + 精确引用描述 + DOI 级兜底描述
     QMap<QString, QString> domainToIed{{"PL1101LD0", "PL1101"}};
     QMap<QString, QString> refToDesc{{"PL1101LD0/GGIO1$ST$Alm1", QStringLiteral("断路器位置")}};
-    QMap<QString, QString> doiToDesc{{"LD0/GGIO1.Alm2", QStringLiteral("告警2")}};
+    QMap<QString, QString> doiToDesc{{"PL1101LD0/GGIO1.Alm2", QStringLiteral("告警2")}};
     dialog.applyScdModel(domainToIed, refToDesc, doiToDesc);
 
     QVERIFY(loadVariables(dialog, "PL1101LD0",
@@ -260,8 +290,35 @@ void Iec61850ClientDialogTest::scdModelFillsIedAndDescColumns()
     QCOMPARE(variables->item(0, 3)->text(), QString("ST"));
     QCOMPARE(variables->item(0, 4)->text(), QStringLiteral("遥信"));
     QCOMPARE(variables->item(0, 5)->text(), QStringLiteral("断路器位置"));
-    // 行 1：精确引用未命中，退化为 DOI 级描述（LD/LN.DO）
+    // 行 1：精确引用未命中，退化为 DOI 级描述（完整域/LN.DO）
     QCOMPARE(variables->item(1, 5)->text(), QStringLiteral("告警2"));
+}
+
+void Iec61850ClientDialogTest::scdDescriptionsStayWithinSourceIed()
+{
+    QTemporaryFile scd;
+    QVERIFY(scd.open());
+    const QByteArray xml =
+        "<SCL><IED name='IA'><AccessPoint name='AP'><Server><LDevice inst='LD0'>"
+        "<LN lnClass='GGIO' inst='1'><DOI name='Alm1' desc='Alpha'/></LN>"
+        "</LDevice></Server></AccessPoint></IED>"
+        "<IED name='IB'><AccessPoint name='AP'><Server><LDevice inst='LD0'>"
+        "<LN lnClass='GGIO' inst='1'><DOI name='Alm1' desc='Beta'/></LN>"
+        "</LDevice></Server></AccessPoint></IED></SCL>";
+    QCOMPARE(scd.write(xml), qint64(xml.size()));
+    scd.flush();
+    const auto descriptions = PowerComm::Data::ScdParser::extractDoiDescsByDomain(scd.fileName());
+    Iec61850ClientDialog dialog;
+    // 先获取变量，再加载 SCD；既验证首次描述，也验证已有行的刷新。
+    QVERIFY(loadVariables(dialog, "IBLD0", {"GGIO1$ST$Alm1$stVal"}));
+    dialog.applyScdModel({{"IALD0", "IA"}, {"IBLD0", "IB"}}, {}, descriptions);
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    QCOMPARE(table->item(0, 5)->text(), QString("Beta"));
+    QCOMPARE(table->item(0, 1)->text(), QString("IB"));
+    QVERIFY(loadVariables(dialog, "IALD0", {"GGIO1$ST$Alm1$stVal"}));
+    QCOMPARE(table->item(0, 5)->text(), QString("Alpha"));
+    QVERIFY(loadVariables(dialog, "ICLD0", {"GGIO1$ST$Alm1$stVal"}));
+    QVERIFY(table->item(0, 5)->text().isEmpty());
 }
 
 void Iec61850ClientDialogTest::reportUpdatesTableValues()
@@ -277,16 +334,18 @@ void Iec61850ClientDialogTest::reportUpdatesTableValues()
     domains->addItems({"PL1101LD0"});
     QVERIFY(loadVariables(dialog, "PL1101LD0", {"GGIO1$ST$Alm1"}));
 
-    // 模拟报告回填：引用 域/变量 命中当前表 → 值列与更新时间列刷新
+    // 单点 IEC 报告经真实 Core 解码再回填，RptID 不能冒充成员引用。
     QVector<Iec61850ReportItem> items;
-    Iec61850ReportItem item;
-    item.ref = QStringLiteral("PL1101LD0/GGIO1$ST$Alm1");
-    item.value = true;
-    item.ok = true;
-    items.append(item);
+    QString dataset;
+    const QByteArray values = testTlv(0x8A, "PL1101LD0/LLN0$BR$brcbAlarm")
+        + QByteArray::fromHex("840306040084020780")
+        + testTlv(0x8A, "PL1101LD0/GGIO1$ST$Alm1") + QByteArray::fromHex("830101");
+    const QByteArray pdu = testTlv(0xA3, testTlv(0xA0,
+        testTlv(0xA1, testTlv(0x80, "RPT")) + testTlv(0xA0, values)));
+    QVERIFY(Iec61850Client::decodeInformationReport(pdu, &dataset, &items));
     QVERIFY(QMetaObject::invokeMethod(&dialog, "onReportReceived",
                                       Qt::DirectConnection,
-                                      Q_ARG(QString, QStringLiteral("PL1101LD0/LLN0$dsAlarm")),
+                                      Q_ARG(QString, dataset),
                                       Q_ARG(QVector<Iec61850ReportItem>, items)));
 
     QCOMPARE(variables->item(0, 6)->text(), QString("true"));

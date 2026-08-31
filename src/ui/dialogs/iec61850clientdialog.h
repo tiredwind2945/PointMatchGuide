@@ -25,7 +25,7 @@ public:
 
     /// 注入 SCD 模型映射（选择 SCD 文件后由界面调用；公开以便单元测试）：
     /// domainToIed：域名（IED+LD）→ IED 名；refToDesc：完整引用 → 描述；
-    /// doiToDesc："LD/LN.DO" → DOI 级描述（兜底）
+    /// doiToDesc："完整域/LN.DO" → DOI 级描述（兜底，不接受剥 IED 的键）
     void applyScdModel(const QMap<QString, QString> &domainToIed,
                        const QMap<QString, QString> &refToDesc,
                        const QMap<QString, QString> &doiToDesc);
