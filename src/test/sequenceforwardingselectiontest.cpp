@@ -141,6 +141,9 @@ private slots:
     void missingChildAndFailedSave();
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
+    void childSignalNames_data();
+    void childSignalNames();
+    void duplicateChildNamesStayDistinct();
     void fieldProjectSelection();
 private:
     std::unique_ptr<QTemporaryDir> m_directory;
@@ -366,6 +369,87 @@ void SequenceForwardingSelectionTest::typeMismatchPreservesFiltersAndManualValue
     QVERIFY(manual->isEnabled());
     QCOMPARE(table->item(0, Select)->checkState(), Qt::Unchecked);
     QCOMPARE(manual->currentData(), QVariant(true));
+}
+
+void SequenceForwardingSelectionTest::childSignalNames_data()
+{
+    selectionDoesNotRebuildTable_data();
+}
+
+void SequenceForwardingSelectionTest::childSignalNames()
+{
+    QFETCH(int, type);
+    QVERIFY(seed(type, 1));
+    auto &db = DBManager::instance();
+    const int project = db.currentProjectId();
+    const auto rcd = db.loadRcdPointByPointNo(project, 1);
+    QSqlQuery names(db.projectDb());
+    // 实际导入的 name 常是 DO 技术名；描述应优先，空白描述回退到名称。
+    QVERIFY(names.exec(QStringLiteral("UPDATE scd_point SET name='Ind0', description=' 开关位置 ' WHERE reference='%1'")
+                           .arg(reference(0, 0))));
+    QVERIFY(names.exec(QStringLiteral("UPDATE scd_point SET name=' 子信号名称 ', description='   ' WHERE reference='%1'")
+                           .arg(reference(0, 1))));
+    const auto scd = db.loadScdPointByRef(project, reference(0, 0));
+    QVERIFY(db.saveScdPoint(project, scd.iedId, " ", "\t", type,
+        type == PointType::YX ? "ST" : "MX", "LD", "GGIO", "1", "Ind", "stVal",
+        reference(0, 3), "IED") > 0);
+    QVERIFY(db.saveRcdMergedMember(project, rcd.id, 4, reference(0, 3), false) > 0);
+
+    Page page;
+    auto *table = page.table(type);
+    auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    auto *header = qobject_cast<FilterHeaderView *>(table->horizontalHeader());
+    QVERIFY(combo && header);
+    QCOMPARE(combo->itemText(0), QStringLiteral("开关位置"));
+    QCOMPARE(combo->itemText(1), QStringLiteral("子信号名称"));
+    QCOMPARE(combo->itemText(2), QStringLiteral("missing")); // 未匹配 SCD，不编造名称。
+    QCOMPARE(combo->itemText(3), reference(0, 3)); // 有点位但无描述和名称。
+    QCOMPARE(table->item(0, Child)->text(), combo->currentText());
+    QVERIFY(combo->toolTip().contains(reference(0, 0)));
+    QVERIFY(combo->itemData(1, Qt::ToolTipRole).toString().contains(reference(0, 1)));
+    QVERIFY(table->item(0, Child)->toolTip().contains(reference(0, 0)));
+    const int secondMemberId = db.loadRcdMergedMembers(project).at(1).id;
+    QCOMPARE(combo->itemData(1).toInt(), secondMemberId);
+
+    // 按中文名称筛选，切换后仍只更新本行；显示名称不能变成执行 Reference。
+    QVERIFY(QMetaObject::invokeMethod(header, "filterTextChanged", Qt::DirectConnection,
+        Q_ARG(int, Child), Q_ARG(QString, QStringLiteral("子信号名称"))));
+    QVERIFY(table->isRowHidden(0));
+    QSignalSpy inserted(table->model(), &QAbstractItemModel::rowsInserted);
+    QTest::keyClick(combo, Qt::Key_Down);
+    QCOMPARE(table->item(0, Child)->text(), QStringLiteral("子信号名称"));
+    QVERIFY(!table->isRowHidden(0));
+    QVERIFY(combo->toolTip().contains(reference(0, 1)));
+    QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
+    QCOMPARE(db.loadRcdPointByPointNo(project, 1).selectedMergedReference, reference(0, 1));
+    QCOMPARE(inserted.count(), 0);
+}
+
+void SequenceForwardingSelectionTest::duplicateChildNamesStayDistinct()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    auto &db = DBManager::instance();
+    QSqlQuery names(db.projectDb());
+    QVERIFY(names.exec(QStringLiteral("UPDATE scd_point SET description='保护动作'")));
+    // RCD 的 general 叶子要与实际转发采用同一个 stVal 匹配规则。
+    const QString alias = QString(reference(0, 1)).replace("$stVal", "$general");
+    QVERIFY(names.exec(QStringLiteral("UPDATE rcd_merged_member SET reference='%1' WHERE sequence_no=2")
+                           .arg(alias)));
+    Page page;
+    auto *table = page.table(PointType::YX);
+    auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    QVERIFY(combo);
+    QVERIFY(combo->itemText(0).startsWith(QStringLiteral("保护动作")));
+    QVERIFY(combo->itemText(1).startsWith(QStringLiteral("保护动作")));
+    QVERIFY(combo->itemText(0) != combo->itemText(1));
+    QVERIFY(combo->itemText(0).contains(reference(0, 0)));
+    QVERIFY(combo->itemText(1).contains(alias));
+    QTest::keyClick(combo, Qt::Key_Down);
+    QCOMPARE(table->item(0, Child)->text(), combo->currentText());
+    QCOMPARE(db.loadRcdPointByPointNo(db.currentProjectId(), 1).selectedMergedReference, alias);
+    QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
+    QVERIFY(combo->toolTip().contains(alias));
+    QVERIFY(combo->toolTip().contains(reference(0, 1)));
 }
 
 void SequenceForwardingSelectionTest::fieldProjectSelection()

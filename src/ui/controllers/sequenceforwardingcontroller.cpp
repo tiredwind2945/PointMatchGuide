@@ -59,6 +59,7 @@ constexpr int kColumnReason = 13;
 constexpr int kColumnFinishedAt = 14;
 constexpr int kRoleExecutable = Qt::UserRole + 1;
 constexpr int kRoleRcdPointId = Qt::UserRole + 2;
+constexpr int kRoleChildReference = Qt::UserRole + 1; // 组合框选项内的原始引用，UserRole 仍是成员主键。
 constexpr const char *kPropertyMergedChildSelectable = "sequenceMergedChildSelectable";
 constexpr const char *kPropertyTaskInteractionLocked = "sequenceTaskInteractionLocked";
 constexpr int kFullAutoResizeRowLimit = 500;
@@ -165,6 +166,48 @@ const ScdPointRecord *findScdPoint(const QString &reference,
             return findScdPoint(compatibleReference, scdByReference, false);
     }
     return nullptr;
+}
+
+struct ChildSignalPresentation {
+    QString text;
+    QString toolTip;
+};
+
+/// 名称只用于展示；复用实际转发的 SCD 匹配结果，不改成员 ID 或执行 Reference。
+ChildSignalPresentation childSignalPresentation(const QString &reference,
+                                                const ScdPointRecord *point)
+{
+    const QString description = point ? point->description.trimmed() : QString();
+    const QString name = point ? point->name.trimmed() : QString();
+    const QString text = !description.isEmpty() ? description.simplified()
+        : !name.isEmpty() ? name.simplified()
+        : !reference.isEmpty() ? reference : QStringLiteral("未配置引用");
+    QStringList details;
+    if (!description.isEmpty())
+        details.append(QStringLiteral("描述：%1").arg(description));
+    if (!name.isEmpty())
+        details.append(QStringLiteral("名称：%1").arg(name));
+    if (point && !point->iedName.isEmpty())
+        details.append(QStringLiteral("IED：%1").arg(point->iedName));
+    details.append(QStringLiteral("Reference：%1").arg(reference));
+    if (point && point->reference != reference)
+        details.append(QStringLiteral("匹配 Reference：%1").arg(point->reference));
+    if (!point)
+        details.append(QStringLiteral("未匹配 SCD 点，暂无描述或名称"));
+    return {text, details.join(QLatin1Char('\n'))};
+}
+
+/// 表格项用于名称筛选/复制；组合框显示同一文本，完整引用留在提示和数据角色中。
+void syncChildSignalCell(QTableWidget *table, int row, QComboBox *combo)
+{
+    auto *cell = table->item(row, kColumnChildSignal);
+    cell->setText(combo->currentText());
+    cell->setData(Qt::UserRole, combo->currentData(kRoleChildReference));
+    QString toolTip = combo->currentData(Qt::ToolTipRole).toString();
+    if (!combo->property(kPropertyMergedChildSelectable).toBool())
+        toolTip += QStringLiteral("\n原始 RCD Reference 已匹配 SCD，优先使用直连映射");
+    cell->setToolTip(toolTip);
+    combo->setToolTip(toolTip);
 }
 
 /// 仅当原始 RCD Reference 未命中 SCD 时，才使用合成信号选定的叶子子信号。
@@ -782,6 +825,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
 
     int executableCount = 0;
     int unmappedCount = 0;
+    // 相同叶子可能出现在多个合成点中，匹配和描述仅解析一次；展开下拉时不查库。
+    QHash<QString, ChildSignalPresentation> childPresentations;
     for (const auto &spec : rowSpecs) {
         const bool hasMaster = spec.masterPointId > 0;
         const bool hasRcd = spec.rcdPointId > 0;
@@ -848,14 +893,28 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         if (!hasRcd || memberCandidates.isEmpty()) {
             setTextItem(table, row, kColumnChildSignal, QStringLiteral("—"));
         } else {
-            // 让筛选和复制仍能读取单元格文本，组合框负责实际选择。
-            setTextItem(table, row, kColumnChildSignal, rcd.selectedMergedReference);
+            setTextItem(table, row, kColumnChildSignal, {});
             auto ownedCombo = std::make_unique<QComboBox>(table);
             auto *childSignalCombo = ownedCombo.get();
+            QHash<QString, int> labelCounts;
+            for (const auto &member : memberCandidates) {
+                if (!childPresentations.contains(member.reference)) {
+                    childPresentations.insert(member.reference, childSignalPresentation(
+                        member.reference, findScdPoint(member.reference, scdByReference)));
+                }
+                ++labelCounts[childPresentations.value(member.reference).text];
+            }
             int selectedIndex = 0;
             for (int index = 0; index < memberCandidates.size(); ++index) {
                 const auto &member = memberCandidates.at(index);
-                childSignalCombo->addItem(member.reference, member.id);
+                const auto presentation = childPresentations.value(member.reference);
+                // 同名叶子必须仍可区分，避免把显示名当成唯一身份选错转发目标。
+                const QString label = labelCounts.value(presentation.text) > 1
+                    ? QStringLiteral("%1 [%2]").arg(presentation.text, member.reference)
+                    : presentation.text;
+                childSignalCombo->addItem(label, member.id);
+                childSignalCombo->setItemData(index, presentation.toolTip, Qt::ToolTipRole);
+                childSignalCombo->setItemData(index, member.reference, kRoleChildReference);
                 if (member.selected)
                     selectedIndex = index;
             }
@@ -864,8 +923,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             // 但不允许选择一个不会参与执行的子信号。
             childSignalCombo->setProperty(kPropertyMergedChildSelectable, mergedChildInUse);
             childSignalCombo->setEnabled(mergedChildInUse);
-            if (!mergedChildInUse)
-                childSignalCombo->setToolTip(QStringLiteral("原始 RCD Reference 已匹配 SCD，优先使用直连映射"));
+            syncChildSignalCell(table, row, childSignalCombo);
             table->setCellWidget(row, kColumnChildSignal, ownedCombo.release());
             // 只响应用户确认；初始化或程序化索引同步不能启动保存/重建任务。
             connect(childSignalCombo, QOverload<int>::of(&QComboBox::activated), this,
@@ -998,8 +1056,8 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
                 if (auto *editor = qobject_cast<QComboBox *>(table->cellWidget(row, kColumnChildSignal))) {
                     const QSignalBlocker editorBlocker(editor);
                     editor->setCurrentIndex(editor->findData(memberId));
+                    syncChildSignalCell(table, row, editor);
                 }
-                table->item(row, kColumnChildSignal)->setText(reference);
                 table->item(row, kColumnScdReference)->setText(mapping.scdReference);
                 table->item(row, kColumnScdReference)->setData(Qt::UserRole, mapping.id);
                 table->item(row, kColumnIedName)->setText(mapping.iedName);
