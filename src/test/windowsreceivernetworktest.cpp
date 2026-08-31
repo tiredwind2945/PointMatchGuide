@@ -79,7 +79,32 @@ private slots:
     void nativeRows();
     void brokerRejectsInvalidRequest();
     void brokerChildProcessSmoke();
+    void repairAndBorrowNativeAddressSnapshots();
 };
+
+void WindowsReceiverNetworkTest::repairAndBorrowNativeAddressSnapshots()
+{
+    FakeNetwork network;
+    const auto original = network.values;
+    const auto desired = resources(true);
+    QVERIFY(network.apply(desired).isEmpty());
+    // 使用 Windows 策略生成的真实字段形状，覆盖不再预先替换目标快照的调用链。
+    auto existing = WindowsNetworkResourcePolicy::address("172.16.0.100", card1);
+    existing.insert("prefixlen", 24);
+    existing.insert("skipSource", false);
+    existing.insert("manual", false);
+    network.values["address:172.16.0.100"] = existing;
+    network.values.remove("address:172.16.0.101");
+    network.values.remove("route:172.16.0.2");
+    const int writes = network.writes;
+    QVERIFY(network.apply(desired).isEmpty());
+    QCOMPARE(network.writes, writes + 2);
+    QCOMPARE(network.values.value("address:172.16.0.100"), QJsonValue(existing));
+    QVERIFY(network.apply({}).isEmpty());
+    auto expected = original;
+    expected.insert("address:172.16.0.100", existing);
+    QCOMPARE(network.values, expected);
+}
 
 void WindowsReceiverNetworkTest::directAndSwitchResources()
 {

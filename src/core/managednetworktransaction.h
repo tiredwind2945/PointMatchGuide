@@ -19,6 +19,7 @@ public:
         std::function<QString()> verify;
     };
     // state 为 root 管理的当前机器状态。空 desired 表示恢复本工具的全部改动。
+    // 当前目标按实况补齐/借用；清理旧资源仍校验归属。漂移后借用的资源不再归本工具删除。
     static QString apply(const QVector<ManagedNetworkResource> &desired,
                          const QJsonObject &state, const Backend &backend);
 };

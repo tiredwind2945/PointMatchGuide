@@ -57,6 +57,36 @@ int main(int argc, char **argv)
     if (!command({"-j", "-4", "address", "show"}, &output)) return 1;
     for (const auto &link : QJsonDocument::fromJson(output).array())
         if (!link.toObject().value("addr_info").toArray().isEmpty()) return 1;
+
+    // 接着验证真实内核中的资源丢失修复、属性变化借用及异卡同 IP 拒绝。
+    // 所有命令仍仅作用于上面隔离出的 dummy 网卡。
+    error = LinuxReceiverNetworkHelper::apply(plan, false);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+    if (!command({"-4", "address", "del", "172.16.0.101/32", "dev", "eth3"})
+        || !command({"-4", "route", "del", "172.16.0.3/32", "dev", "eth3", "proto", "242"})) return 1;
+    error = LinuxReceiverNetworkHelper::apply(plan, false);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+    if (!command({"-4", "address", "del", "172.16.0.101/32", "dev", "eth3"})
+        || !command({"-4", "address", "add", "172.16.0.101/16", "dev", "eth3", "noprefixroute"})) return 1;
+    error = LinuxReceiverNetworkHelper::apply(plan, false);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+    if (!command({"-4", "address", "add", "172.16.0.101/32", "dev", "eth2", "noprefixroute"})) return 1;
+    error = LinuxReceiverNetworkHelper::apply(plan, false);
+    if (!error.contains(QStringLiteral("当前资源与目标配置冲突"))) return 1;
+    if (!command({"-4", "address", "del", "172.16.0.101/32", "dev", "eth2"})) return 1;
+    error = LinuxReceiverNetworkHelper::apply(plan, true);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+    if (!command({"-j", "-4", "address", "show"}, &output)) return 1;
+    int retained = 0;
+    for (const auto &link : QJsonDocument::fromJson(output).array()) {
+        for (const auto &entry : link.toObject().value("addr_info").toArray()) {
+            const auto address = entry.toObject();
+            if (link.toObject().value("ifname") != "eth3"
+                || address.value("local") != "172.16.0.101" || address.value("prefixlen") != 16) return 1;
+            ++retained;
+        }
+    }
+    if (retained != 1) return 1; // 借用地址不能随旧归属一起被删除。
     return 0;
 #endif
 }

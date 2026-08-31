@@ -292,20 +292,8 @@ QString LinuxReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, bool 
     };
     if (!restoreOnly)
         backend.verify = [plan]() { return verify(plan); };
-    auto desired = restoreOnly ? QVector<ManagedNetworkResource>() : resources(plan);
-    for (auto &resource : desired) {
-        if (resource.kind != "address")
-            continue;
-        QJsonValue existing;
-        const QString error = readResource(resource.kind, resource.key, &existing);
-        if (!error.isEmpty())
-            return error;
-        const auto current = existing.toObject();
-        const auto target = resource.value.toObject();
-        // 已在正确网卡上的地址仅借用，保留原前缀/flags/租约；不接管、不删除。
-        if (current.value("dev") == target.value("dev") && current.value("local") == target.value("local"))
-            resource.value = existing;
-    }
+    // 同卡地址复用由事务在 pending 恢复后统一判断，避免提前取到过期快照。
+    const auto desired = restoreOnly ? QVector<ManagedNetworkResource>() : resources(plan);
     return ManagedNetworkTransaction::apply(desired, state, backend);
 #endif
 }

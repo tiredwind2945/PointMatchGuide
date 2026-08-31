@@ -78,7 +78,231 @@ private slots:
     void numericRouteSnapshot();
     void migrateBeforeOldLinkDown();
     void confirmationDoesNotReplaceNetworkVerification();
+    void missingResourcesAreRecreated();
+    void changedAddressIsBorrowed_data();
+    void changedAddressIsBorrowed();
+    void currentConflictsStillReject_data();
+    void currentConflictsStillReject();
+    void cleanupRequiresOwnership();
+    void settingsUseCurrentRecoveryBaseline();
+    void borrowingPersistenceAndVerificationFailures();
+    void borrowingChecksForConcurrentChanges();
+    void invalidDesiredDoesNotChangeState();
+    void interruptedRepairAndBorrowing();
 };
+
+namespace {
+QVector<ManagedNetworkResource> addressPlan()
+{
+    // .255 在 /16 中是合法主机地址；本次回归针对归属漂移，不按末字节猜广播地址。
+    return {{"address", "172.16.0.255", QJsonObject{{"dev", "eth0"},
+        {"local", "172.16.0.255"}, {"prefixlen", 32}, {"noprefixroute", true}, {"label", "eth0"}}}};
+}
+}
+
+void ReceiverNetworkTransactionTest::missingResourcesAreRecreated()
+{
+    FakeNetwork network;
+    const auto plan = planFor(false, 2);
+    QVERIFY(network.apply(plan).isEmpty());
+    network.values.remove("address:172.16.0.100");
+    network.values.remove("route:172.16.0.1");
+    const auto missing = network.values;
+    const int writes = network.writes;
+    network.failAt = writes + 2;
+    QVERIFY(network.apply(plan).contains(QStringLiteral("已回滚")));
+    QCOMPARE(network.values, missing); // 修复失败应回到“缺失”，不能恢复虚构的旧快照。
+    network.failAt = -1;
+    QVERIFY(network.apply(plan).isEmpty());
+    QCOMPARE(network.values.value("address:172.16.0.100"), plan.at(1).value);
+    QCOMPARE(network.values.value("route:172.16.0.1"), plan.at(2).value);
+    QVERIFY(network.apply({}).isEmpty());
+    QVERIFY(network.values.isEmpty());
+}
+
+void ReceiverNetworkTransactionTest::changedAddressIsBorrowed_data()
+{
+    QTest::addColumn<QString>("field");
+    QTest::addColumn<QJsonValue>("value");
+    QTest::newRow("linux-prefix") << QString("prefixlen") << QJsonValue(16);
+    QTest::newRow("linux-route-flag") << QString("noprefixroute") << QJsonValue(false);
+    QTest::newRow("linux-label") << QString("label") << QJsonValue("eth0:ied");
+    QTest::newRow("dhcp") << QString("dynamic") << QJsonValue(true);
+    QTest::newRow("windows-source-flag") << QString("skipSource") << QJsonValue(false);
+}
+
+void ReceiverNetworkTransactionTest::changedAddressIsBorrowed()
+{
+    QFETCH(QString, field);
+    QFETCH(QJsonValue, value);
+    FakeNetwork network;
+    const auto plan = addressPlan();
+    QVERIFY(network.apply(plan).isEmpty());
+    auto actual = plan.first().value.toObject();
+    actual.insert(field, value);
+    network.values["address:172.16.0.255"] = actual;
+    const auto external = network.values;
+    const int writes = network.writes;
+    QVERIFY(network.apply(plan).isEmpty());
+    QCOMPARE(network.writes, writes);
+    QCOMPARE(network.values, external);
+    QVERIFY(network.state.value("resources").toArray().isEmpty());
+    QVERIFY(network.apply(plan).isEmpty()); // 再次启动也只借用。
+    QVERIFY(network.apply({}).isEmpty());
+    QCOMPARE(network.values, external); // 不能仅更新 applied 快照后继续保留删除权限。
+}
+
+void ReceiverNetworkTransactionTest::currentConflictsStillReject_data()
+{
+    QTest::addColumn<QString>("key");
+    QTest::addColumn<QJsonValue>("actual");
+    QTest::newRow("address-moved") << QString("address:172.16.0.255")
+        << QJsonValue(QJsonObject{{"dev", "eth9"}, {"local", "172.16.0.255"}, {"prefixlen", 32}});
+    QTest::newRow("address-duplicate") << QString("address:172.16.0.255")
+        << QJsonValue(QJsonObject{{"duplicateAddress", "172.16.0.255"}});
+    QTest::newRow("wrong-route") << QString("route:172.16.0.1")
+        << QJsonValue(QJsonObject{{"dev", "eth9"}, {"gateway", "172.16.0.254"}});
+}
+
+void ReceiverNetworkTransactionTest::currentConflictsStillReject()
+{
+    QFETCH(QString, key);
+    QFETCH(QJsonValue, actual);
+    FakeNetwork network;
+    auto plan = addressPlan();
+    plan.append(ManagedNetworkResource{"route", "172.16.0.1", QJsonObject{{"dev", "eth0"}}});
+    QVERIFY(network.apply(plan).isEmpty());
+    network.values[key] = actual;
+    const auto external = network.values;
+    const auto state = network.state;
+    const int writes = network.writes;
+    const QString error = network.apply(plan);
+    QVERIFY(error.contains(key));
+    QVERIFY(error.contains(QStringLiteral("期望：")));
+    QVERIFY(error.contains(QStringLiteral("当前：")));
+    QCOMPARE(network.writes, writes);
+    QCOMPARE(network.values, external);
+    QCOMPARE(network.state, state);
+}
+
+void ReceiverNetworkTransactionTest::cleanupRequiresOwnership()
+{
+    FakeNetwork network;
+    const auto plan = addressPlan();
+    QVERIFY(network.apply(plan).isEmpty());
+    auto actual = plan.first().value.toObject();
+    actual.insert("prefixlen", 16);
+    network.values["address:172.16.0.255"] = actual;
+    const auto state = network.state;
+    const int writes = network.writes;
+    QVERIFY(network.apply({}).contains(QStringLiteral("无法安全删除或恢复")));
+    auto moved = plan;
+    auto destination = plan.first().value.toObject();
+    destination.insert("dev", "eth1");
+    moved[0].value = destination;
+    QVERIFY(!network.apply(moved).isEmpty()); // 未经确认不能移动已被外部改写的地址。
+    QCOMPARE(network.writes, writes);
+    QCOMPARE(network.state, state);
+    network.values.remove("address:172.16.0.255");
+    QVERIFY(network.apply({}).isEmpty()); // 本工具新增地址已经消失，无需删除。
+    QCOMPARE(network.writes, writes);
+    QVERIFY(network.state.value("resources").toArray().isEmpty());
+}
+
+void ReceiverNetworkTransactionTest::settingsUseCurrentRecoveryBaseline()
+{
+    FakeNetwork network;
+    network.values = {{"link:eth0", false}, {"sysctl:arp_ignore", 2}, {"hostmode:eth0/send", false}};
+    const QVector<ManagedNetworkResource> plan{{"link", "eth0", true},
+        {"sysctl", "arp_ignore", 0}, {"hostmode", "eth0/send", true}};
+    QVERIFY(network.apply(plan).isEmpty());
+    network.values = {{"link:eth0", false}, {"sysctl:arp_ignore", 1}, {"hostmode:eth0/send", false}};
+    const auto latest = network.values;
+    QVERIFY(network.apply(plan).isEmpty());
+    QVERIFY(network.apply({}).isEmpty());
+    QCOMPARE(network.values, latest); // 不能把管理员后来的 1 恢复为过期基线 2。
+}
+
+void ReceiverNetworkTransactionTest::borrowingPersistenceAndVerificationFailures()
+{
+    FakeNetwork network;
+    const auto plan = addressPlan();
+    QVERIFY(network.apply(plan).isEmpty());
+    auto current = plan.first().value.toObject();
+    current.insert("prefixlen", 16);
+    network.values["address:172.16.0.255"] = current;
+    const auto state = network.state;
+    const auto external = network.values;
+    const int writes = network.writes;
+    network.persistenceFails = true;
+    QVERIFY(!network.apply(plan).isEmpty());
+    QCOMPARE(network.state, state);
+    network.persistenceFails = false;
+    network.verifyFails = true;
+    QVERIFY(network.apply(plan).contains("wrong return interface"));
+    QCOMPARE(network.state, state);
+    QCOMPARE(network.values, external);
+    QCOMPARE(network.writes, writes);
+    network.verifyFails = false;
+    QVERIFY(network.apply(plan).isEmpty());
+}
+
+void ReceiverNetworkTransactionTest::borrowingChecksForConcurrentChanges()
+{
+    FakeNetwork network;
+    const auto plan = addressPlan();
+    network.values["address:172.16.0.255"] = plan.first().value;
+    auto backend = network.backend();
+    const auto read = backend.read;
+    int reads = 0;
+    backend.read = [&](const QString &kind, const QString &key, QJsonValue *value) {
+        if (++reads == 2) network.values.remove("address:172.16.0.255");
+        return read(kind, key, value);
+    };
+    QVERIFY(ManagedNetworkTransaction::apply(plan, network.state, backend)
+        .contains(QStringLiteral("应用后回读不一致")));
+    QCOMPARE(network.writes, 0);
+}
+
+void ReceiverNetworkTransactionTest::invalidDesiredDoesNotChangeState()
+{
+    FakeNetwork network;
+    auto plan = addressPlan();
+    QVERIFY(network.apply(plan).isEmpty());
+    const auto state = network.state;
+    const int writes = network.writes;
+    plan.append(plan.first());
+    QVERIFY(network.apply(plan).contains(QStringLiteral("目标资源重复或为空")));
+    plan.removeLast();
+    plan[0].value = QJsonValue(QJsonValue::Null);
+    QVERIFY(!network.apply(plan).isEmpty());
+    QCOMPARE(network.writes, writes);
+    QCOMPARE(network.state, state);
+}
+
+void ReceiverNetworkTransactionTest::interruptedRepairAndBorrowing()
+{
+    FakeNetwork network;
+    auto plan = addressPlan();
+    plan.append(ManagedNetworkResource{"route", "172.16.0.1", QJsonObject{{"dev", "eth0"}}});
+    QVERIFY(network.apply(plan).isEmpty());
+    auto actual = plan.first().value.toObject();
+    actual.insert("prefixlen", 16);
+    network.values["address:172.16.0.255"] = actual;
+    network.values.remove("route:172.16.0.1");
+    network.crashAt = network.writes + 1;
+    bool interrupted = false;
+    try { network.apply(plan); } catch (const std::runtime_error &) { interrupted = true; }
+    QVERIFY(interrupted);
+    QCOMPARE(network.state.value("phase").toString(), QString("pending"));
+    network.crashAt = -1;
+    // pending 先恢复到实际缺失状态，再补齐；同卡地址在恢复后重新判定借用。
+    QVERIFY(network.apply(plan).isEmpty());
+    QCOMPARE(network.values.value("address:172.16.0.255"), QJsonValue(actual));
+    QVERIFY(network.apply({}).isEmpty());
+    QCOMPARE(network.values.size(), 1);
+    QCOMPARE(network.values.value("address:172.16.0.255"), QJsonValue(actual));
+}
 
 void ReceiverNetworkTransactionTest::confirmationDoesNotReplaceNetworkVerification()
 {

@@ -265,16 +265,7 @@ QString WindowsReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, boo
         error = inspect(&ids);
         if (error.isEmpty()) error = WindowsNetworkResourcePolicy::build(plan, ids, &desired);
         if (!error.isEmpty()) return error;
-        for (auto &resource : desired) {
-            if (resource.kind != "address") continue;
-            QJsonValue current;
-            error = readResource(resource.kind, resource.key, &current);
-            if (!error.isEmpty()) return error;
-            // 原有同卡地址只借用（包括 DHCP）；不接管原有前缀或租约。
-            if (current.toObject().value("dev") == resource.value.toObject().value("dev")
-                && current.toObject().value("local") == resource.key)
-                resource.value = current;
-        }
+        // 地址复用统一交由 Core 事务判定，且在恢复 pending 事务之后读取实况。
     }
     ManagedNetworkTransaction::Backend backend;
     backend.read = readResource;
