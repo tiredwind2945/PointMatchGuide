@@ -24,6 +24,7 @@ private slots:
     void typeAndKeywordFilterHidesRows();
     void batchReadLocksUntilLastResponse();
     void oldDomainReadDoesNotUpdateNewTable();
+    void reportsWithoutReferencesStillDisplayValues();
 
 private:
     /// 通过私有槽注入变量列表（模拟协议栈回调）
@@ -59,6 +60,13 @@ QByteArray testPacket(const QByteArray &data)
     return frame;
 }
 
+// 独立编码的 COTP CC + COSP ACCEPT/CPA/AARE/MMS Initiate 响应。
+QByteArray testAssociationFrames()
+{
+    return QByteArray::fromHex("0300000b06d00001000200")
+        + testPacket(QByteArray::fromHex("0e750506130100160102c16b3169a003800101a262a512300780010081025101300780010081025101614c304a020101a0456143a10706052b0a030001a203020100a305a103020100be2c282a020103a025a923800300fa00810105820105a4168001018103050000820c03fffffffffffffffffffff8"));
+}
+
 QByteArray testReadResponse(int invokeId, bool success = true)
 {
     const QByteArray mms = testTlv(0xA1,
@@ -79,7 +87,7 @@ void Iec61850ClientDialogTest::batchReadLocksUntilLastResponse()
     QVERIFY(QMetaObject::invokeMethod(&dialog, "onConnect", Qt::DirectConnection));
     QTRY_VERIFY(server.hasPendingConnections());
     std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
-    peer->write(testPacket(QByteArray::fromHex("0e61a9")));
+    peer->write(testAssociationFrames());
     auto *readAll = dialog.findChild<QPushButton *>("btn_read_all");
     auto *domains = dialog.findChild<QComboBox *>("cmb_domain");
     QTRY_VERIFY(readAll->isEnabled());
@@ -247,6 +255,25 @@ void Iec61850ClientDialogTest::typeAndKeywordFilterHidesRows()
     typeFilter->setCurrentText(QStringLiteral("全部"));
     search->clear();
     QCOMPARE(variables->rowCount(), 2);
+}
+
+void Iec61850ClientDialogTest::reportsWithoutReferencesStillDisplayValues()
+{
+    Iec61850ClientDialog dialog;
+    QVERIFY(loadVariables(dialog, "IEDLD", {"A"}));
+    QVector<Iec61850ReportItem> values;
+    Iec61850ReportItem value;
+    value.value = QVariantList{true, qlonglong(-1)};
+    value.ok = true;
+    values.append(value);
+    QVERIFY(QMetaObject::invokeMethod(&dialog, "onReportReceived", Qt::DirectConnection,
+        Q_ARG(QString, QString("RPT")), Q_ARG(QVector<Iec61850ReportItem>, values)));
+    auto *reports = dialog.findChild<QListWidget *>("lw_reports");
+    QCOMPARE(reports->count(), 2);
+    QVERIFY(reports->item(1)->text().contains("[true, -1]"));
+    QVERIFY(reports->item(1)->text().contains(QStringLiteral("引用未知")));
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    QVERIFY(table->item(0, 6)->text().isEmpty()); // 不猜测归属、不回填。
 }
 
 QTEST_MAIN(Iec61850ClientDialogTest)

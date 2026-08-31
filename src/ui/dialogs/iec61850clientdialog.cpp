@@ -522,12 +522,15 @@ void Iec61850ClientDialog::onReportReceived(const QString &dataset,
                      .arg(items.size()));
     int applied = 0;
     const QString domain = ui->cmb_domain->currentText();
+    int memberIndex = 0;
     for (const Iec61850ReportItem &item : items) {
+        ++memberIndex;
+        appendReport(QString("    %1 = %2")
+                         .arg(item.ref.isEmpty() ? QString("成员 #%1（引用未知）").arg(memberIndex) : item.ref,
+                              item.ok ? valueText(item.value) : QStringLiteral("?")));
+        // 无引用仍展示值，但不能猜测归属并回填变量表。
         if (item.ref.isEmpty())
             continue;
-        appendReport(QString("    %1 = %2")
-                         .arg(item.ref,
-                              item.ok ? valueText(item.value) : QStringLiteral("?")));
         // 引用形如 域/变量名：命中当前变量表则回填值与更新时间
         const int slash = item.ref.indexOf(QLatin1Char('/'));
         if (slash <= 0 || slash + 1 >= item.ref.size())

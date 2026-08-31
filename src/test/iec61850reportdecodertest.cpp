@@ -81,8 +81,13 @@ void Iec61850ReportDecoderTest::realBrcbFrameDecodesDatasetAndMembers()
         QCOMPARE(items.at(k).ref,
                  QStringLiteral("PL1101LD0/GGIO1$ST$Alm%1").arg(k + 1));
         QVERIFY(items.at(k).ok);
-        QCOMPARE(items.at(k).value.type(), QVariant::Bool);
-        QCOMPARE(items.at(k).value.toBool(), false);
+        // 报告不得再用首个布尔值替代整个结构；品质和时标必须保留。
+        QCOMPARE(items.at(k).value.type(), QVariant::List);
+        const QVariantList members = items.at(k).value.toList();
+        QCOMPARE(members.size(), 3);
+        QCOMPARE(members.at(0).toBool(), false);
+        QCOMPARE(members.at(1).toString(), QStringLiteral("03 00 00"));
+        QVERIFY(members.at(2).toDateTime().isValid());
     }
 }
 
