@@ -173,6 +173,8 @@ struct RcdMergedMemberRecord {
     int sequenceNo = 0;
     QString reference;
     bool selected = false;
+    QString description;            // RCD 合并计算参与量 des，不是 SCD 描述或合成父点描述
+    QString alias;                  // RCD 参与量别名（如 OP1），描述缺失时用于识别
 };
 
 /// 主站点表

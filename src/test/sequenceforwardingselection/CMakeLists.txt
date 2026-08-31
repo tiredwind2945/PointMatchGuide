@@ -3,13 +3,16 @@ cmake_minimum_required(VERSION 3.16)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(SequenceForwardingSelectionTest LANGUAGES CXX)
     enable_testing()
-    find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Sql Test)
+    find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets Sql Test Xml)
 endif()
 get_filename_component(PMG_SELECTION_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 # 可指向隔离的旧版 Controller 目录，用同一测试/工程副本做修复前后对照。
 set(PMG_SELECTION_CONTROLLER_ROOT "${PMG_SELECTION_SOURCE}" CACHE PATH "Controller source root for comparison")
 add_executable(pmg_sequenceforwardingselection_test
     ../sequenceforwardingselectiontest.cpp
+    ${PMG_SELECTION_SOURCE}/import/rcdimportworker.cpp
+    ${PMG_SELECTION_SOURCE}/import/rcdimportworker.h
+    ${PMG_SELECTION_SOURCE}/store/mappingrebuild.cpp
     ${PMG_SELECTION_CONTROLLER_ROOT}/ui/controllers/sequenceforwardingcontroller.cpp
     ${PMG_SELECTION_CONTROLLER_ROOT}/ui/controllers/sequenceforwardingcontroller.h
     ${PMG_SELECTION_SOURCE}/ui/controllers/sequenceforwardingtable.cpp
@@ -34,7 +37,16 @@ add_executable(pmg_sequenceforwardingselection_test
 target_include_directories(pmg_sequenceforwardingselection_test PRIVATE
     ${PMG_SELECTION_CONTROLLER_ROOT} ${PMG_SELECTION_SOURCE} ${PMG_SELECTION_SOURCE}/core
     ${PMG_SELECTION_SOURCE}/ui/controllers)
-target_link_libraries(pmg_sequenceforwardingselection_test PRIVATE Qt5::Widgets Qt5::Sql Qt5::Test)
+target_link_libraries(pmg_sequenceforwardingselection_test PRIVATE Qt5::Widgets Qt5::Sql Qt5::Test Qt5::Xml)
+if(TARGET PowerComm::Data)
+    target_link_libraries(pmg_sequenceforwardingselection_test PRIVATE PowerComm::Data)
+else()
+    # 独立测试直接编译公共解析器源文件，不复制实现，也不构建产品或协议库。
+    set(POWERCOMMCORE_SOURCE_DIR "${PMG_SELECTION_SOURCE}/../../powercommcore" CACHE PATH "PowerCommCore source root")
+    target_sources(pmg_sequenceforwardingselection_test PRIVATE
+        ${POWERCOMMCORE_SOURCE_DIR}/src/data/parser/rcdparser.cpp)
+    target_include_directories(pmg_sequenceforwardingselection_test PRIVATE ${POWERCOMMCORE_SOURCE_DIR}/include)
+endif()
 target_compile_features(pmg_sequenceforwardingselection_test PRIVATE cxx_std_17)
 if(MSVC)
     target_compile_options(pmg_sequenceforwardingselection_test PRIVATE /utf-8)

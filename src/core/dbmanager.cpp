@@ -550,10 +550,11 @@ RcdPointRecord DBManager::loadRcdPointByPointNo(int projectId, int pointNo)
 }
 
 int DBManager::saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
-                                   const QString &reference, bool selected)
+                                    const QString &reference, bool selected,
+                                    const QString &description, const QString &alias)
 {
     return m_pointStore.saveRcdMergedMember(projectId, rcdPointId, sequenceNo,
-                                             reference, selected);
+                                          reference, selected, description, alias);
 }
 
 QVector<RcdMergedMemberRecord> DBManager::loadRcdMergedMembers(int projectId)

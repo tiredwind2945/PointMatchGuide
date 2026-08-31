@@ -181,6 +181,8 @@ CREATE TABLE IF NOT EXISTS rcd_merged_member
     sequence_no   INTEGER NOT NULL,
     reference     TEXT NOT NULL,
     is_selected   INTEGER NOT NULL DEFAULT 0,
+    description   TEXT, -- RCD 参与量 des，禁止用 SCD 描述替代
+    alias         TEXT, -- RCD 参与量别名
     FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
     FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,
     UNIQUE(project_id, rcd_point_id, sequence_no)

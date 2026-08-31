@@ -80,9 +80,30 @@ int main(int argc, char *argv[])
                                          QStringLiteral("非法顺序"), {}, {}, {}, 0, false, {}) < 0,
                       "非正顺序必须拒绝保存");
 
+        // 参与量描述/别名必须和引用一起落库；切换选择不能覆盖元数据。
+        const int rcdId = points.constFirst().id;
+        const int firstMember = store.saveRcdMergedMember(1, rcdId, 1, "IED/first", true,
+            QStringLiteral("智能终端B事故总信号"), "OP1");
+        const int secondMember = store.saveRcdMergedMember(1, rcdId, 2, "IED/second", false);
+        ok &= require(firstMember > 0 && secondMember > 0, "保存有描述和无描述的参与量");
+        auto members = store.loadRcdMergedMembers(1);
+        ok &= require(members.size() == 2
+            && members.at(0).description == QStringLiteral("智能终端B事故总信号")
+            && members.at(0).alias == "OP1" && members.at(0).reference == "IED/first"
+            && members.at(1).description.isEmpty() && members.at(1).alias.isEmpty(),
+            "参与量元数据必须原样读取，缺失值保持为空");
+        ok &= require(!store.selectRcdMergedMember(1, rcdId, 999999), "拒绝不存在的参与量");
+        ok &= require(store.loadRcdMergedMembers(1).value(0).selected, "失败选择保持原成员");
+        ok &= require(store.selectRcdMergedMember(1, rcdId, secondMember), "切换有效参与量");
+        members = store.loadRcdMergedMembers(1);
+        ok &= require(members.value(1).selected && !members.value(0).selected
+            && members.value(0).description == QStringLiteral("智能终端B事故总信号"),
+            "选择切换不丢失描述");
+
         // RCD 重导入只能清理当前工程，不能影响其他工程的顺序任务。
         store.deleteRcdPoints(1);
         ok &= require(store.loadRcdPoints(1).isEmpty(), "删除当前工程的 RCD 点");
+        ok &= require(store.loadRcdMergedMembers(1).isEmpty(), "重导入清理旧参与量及其描述");
         const auto otherProjectPoints = store.loadRcdPoints(2);
         ok &= require(otherProjectPoints.size() == 1
                           && otherProjectPoints.constFirst().pointNo == 3001,

@@ -1,5 +1,6 @@
 #include "ui/controllers/sequenceforwardingcontroller.h"
 #include "core/dbmanager.h"
+#include "import/rcdimportworker.h"
 #include "custom_widgets/filterheaderview.h"
 #include "ui_mainwindow.h"
 #include <QFile>
@@ -144,6 +145,7 @@ private slots:
     void childSignalNames_data();
     void childSignalNames();
     void duplicateChildNamesStayDistinct();
+    void importedRcdNames();
     void fieldProjectSelection();
 private:
     std::unique_ptr<QTemporaryDir> m_directory;
@@ -154,7 +156,8 @@ void SequenceForwardingSelectionTest::init()
     m_directory = std::make_unique<QTemporaryDir>();
     QVERIFY(m_directory->isValid());
     const QString fixture = qEnvironmentVariable("PMG_SEQUENCE_PROJECT_COPY");
-    if (QByteArray(QTest::currentTestFunction()) == "fieldProjectSelection" && !fixture.isEmpty()) {
+    if (QByteArray(QTest::currentTestFunction()) == "fieldProjectSelection" && !fixture.isEmpty()
+        && qEnvironmentVariableIsEmpty("PMG_SEQUENCE_RCD_SOURCE")) {
         // 只打开一次性副本，不能让 Controller 的保存操作写入用户正在使用的工程。
         QVERIFY(QFile::copy(fixture, m_directory->filePath("project.db")));
     } else {
@@ -384,13 +387,14 @@ void SequenceForwardingSelectionTest::childSignalNames()
     const int project = db.currentProjectId();
     const auto rcd = db.loadRcdPointByPointNo(project, 1);
     QSqlQuery names(db.projectDb());
-    // 实际导入的 name 常是 DO 技术名；描述应优先，空白描述回退到名称。
-    QVERIFY(names.exec(QStringLiteral("UPDATE scd_point SET name='Ind0', description=' 开关位置 ' WHERE reference='%1'")
+    // RCD 参与量描述优先、空白时回退别名，不能读取同一引用的 SCD 描述。
+    QVERIFY(names.exec(QStringLiteral("UPDATE scd_point SET name='SCD技术名', description='SCD错误来源'")));
+    QVERIFY(names.exec(QStringLiteral("UPDATE rcd_merged_member SET alias='OP1', description=' 开关位置 ' WHERE reference='%1'")
                            .arg(reference(0, 0))));
-    QVERIFY(names.exec(QStringLiteral("UPDATE scd_point SET name=' 子信号名称 ', description='   ' WHERE reference='%1'")
+    QVERIFY(names.exec(QStringLiteral("UPDATE rcd_merged_member SET alias=' 子信号名称 ', description='   ' WHERE reference='%1'")
                            .arg(reference(0, 1))));
     const auto scd = db.loadScdPointByRef(project, reference(0, 0));
-    QVERIFY(db.saveScdPoint(project, scd.iedId, " ", "\t", type,
+    QVERIFY(db.saveScdPoint(project, scd.iedId, "SCD名称", "SCD有描述但RCD没有", type,
         type == PointType::YX ? "ST" : "MX", "LD", "GGIO", "1", "Ind", "stVal",
         reference(0, 3), "IED") > 0);
     QVERIFY(db.saveRcdMergedMember(project, rcd.id, 4, reference(0, 3), false) > 0);
@@ -402,8 +406,8 @@ void SequenceForwardingSelectionTest::childSignalNames()
     QVERIFY(combo && header);
     QCOMPARE(combo->itemText(0), QStringLiteral("开关位置"));
     QCOMPARE(combo->itemText(1), QStringLiteral("子信号名称"));
-    QCOMPARE(combo->itemText(2), QStringLiteral("missing")); // 未匹配 SCD，不编造名称。
-    QCOMPARE(combo->itemText(3), reference(0, 3)); // 有点位但无描述和名称。
+    QCOMPARE(combo->itemText(2), QStringLiteral("missing")); // RCD 无名称，不编造名称。
+    QCOMPARE(combo->itemText(3), reference(0, 3)); // SCD 有描述仍不能代替 RCD 信息。
     QCOMPARE(table->item(0, Child)->text(), combo->currentText());
     QVERIFY(combo->toolTip().contains(reference(0, 0)));
     QVERIFY(combo->itemData(1, Qt::ToolTipRole).toString().contains(reference(0, 1)));
@@ -430,7 +434,7 @@ void SequenceForwardingSelectionTest::duplicateChildNamesStayDistinct()
     QVERIFY(seed(PointType::YX, 1));
     auto &db = DBManager::instance();
     QSqlQuery names(db.projectDb());
-    QVERIFY(names.exec(QStringLiteral("UPDATE scd_point SET description='保护动作'")));
+    QVERIFY(names.exec(QStringLiteral("UPDATE rcd_merged_member SET description='保护动作'")));
     // RCD 的 general 叶子要与实际转发采用同一个 stVal 匹配规则。
     const QString alias = QString(reference(0, 1)).replace("$stVal", "$general");
     QVERIFY(names.exec(QStringLiteral("UPDATE rcd_merged_member SET reference='%1' WHERE sequence_no=2")
@@ -452,10 +456,90 @@ void SequenceForwardingSelectionTest::duplicateChildNamesStayDistinct()
     QVERIFY(combo->toolTip().contains(reference(0, 1)));
 }
 
+void SequenceForwardingSelectionTest::importedRcdNames()
+{
+    auto &db = DBManager::instance();
+    const int project = db.currentProjectId();
+    const QString yxFirst = reference(0, 0), yxSecond = reference(0, 1);
+    const QString ycFirst = QStringLiteral("IEDLD/MMXU1$MX$A$mag$f");
+    const QString ycSecond = QStringLiteral("IEDLD/MMXU1$MX$B$mag$f");
+    const int ied = db.saveIED("IED", {}, {}, {}, {});
+    for (const auto &ref : {yxFirst, yxSecond, ycFirst, ycSecond}) {
+        const bool yx = ref.contains("$ST$");
+        QVERIFY(db.saveScdPoint(project, ied, "SCD技术名", "SCD描述不能用于子信号名称",
+            yx ? PointType::YX : PointType::YC, yx ? "ST" : "MX",
+            "LD", "GGIO", "1", "Ind", "stVal", ref, "IED") > 0);
+    }
+    const QString content = QStringLiteral(
+        "<!Entity=RCD>\n<合并计算参与量信息>\n@ sn reference des alias\n"
+        "# 1 %1 智能终端B事故总信号 OP1\n# 2 %2 智能终端A事故总信号 OP2\n"
+        "# 3 %3 A相电流 OP3\n# 4 %4 B相电流 OP4\n</合并计算参与量信息>\n"
+        "<合并计算生成量>\n@ sn merge_des data_id alias expression type private\n"
+        "# 1 父事故总 DST1 NULL OP1|DST2|OP1 YX NULL\n"
+        "# 2 子合成量 DST2 NULL OP2 YX NULL\n"
+        "# 3 父合成电流 DTS1 NULL OP3+OP4 YC NULL\n</合并计算生成量>\n"
+        "<遥信转发信息>\n@ sn yx_no reference des alias type negative timeTag private\n"
+        "# 1 11 DST1 父事故总 NULL SinglePoint Positive true NULL\n</遥信转发信息>\n"
+        "<遥测转发信息>\n@ sn yc_no reference des alias type timeTag factor offset threshold private\n"
+        "# 1 21 DTS1 父合成电流 NULL FloatValue true 1 0 0 NULL\n</遥测转发信息>\n")
+        .arg(yxFirst, yxSecond, ycFirst, ycSecond);
+    QFile source(m_directory->filePath("signals.rcd"));
+    QVERIFY(source.open(QIODevice::WriteOnly));
+    const auto bytes = content.toUtf8();
+    QCOMPARE(source.write(bytes), qint64(bytes.size()));
+    source.close();
+    RcdImportWorker importer(m_directory->path(), project, source.fileName());
+    QSignalSpy imported(&importer, &RcdImportWorker::finished);
+    importer.process();
+    QCOMPARE(imported.count(), 1);
+    QVERIFY2(imported.at(0).at(0).toBool(), qPrintable(imported.at(0).at(1).toString()));
+    const auto members = db.loadRcdMergedMembers(project);
+    QCOMPARE(members.size(), 4);
+    QCOMPARE(members.at(0).description, QStringLiteral("智能终端B事故总信号"));
+    QCOMPARE(members.at(0).alias, QStringLiteral("OP1"));
+    QCOMPARE(members.at(1).description, QStringLiteral("智能终端A事故总信号"));
+    QCOMPARE(members.at(2).description, QStringLiteral("A相电流"));
+    QCOMPARE(members.at(3).description, QStringLiteral("B相电流"));
+    Page page;
+    for (const int type : {PointType::YX, PointType::YC}) {
+        auto *table = page.table(type);
+        QCOMPARE(table->rowCount(), 1);
+        auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+        QVERIFY(combo && combo->isEnabled());
+        QCOMPARE(combo->itemText(0), type == PointType::YX
+            ? QStringLiteral("智能终端B事故总信号") : QStringLiteral("A相电流"));
+        QTest::keyClick(combo, Qt::Key_Down);
+        QCOMPARE(combo->currentText(), type == PointType::YX
+            ? QStringLiteral("智能终端A事故总信号") : QStringLiteral("B相电流"));
+        QCOMPARE(table->item(0, Child)->text(), combo->currentText());
+        QCOMPARE(table->item(0, Reference)->text(), type == PointType::YX ? yxSecond : ycSecond);
+        QCOMPARE(db.loadRcdPointByPointNo(project, type == PointType::YX ? 11 : 21).selectedMergedReference,
+                 type == PointType::YX ? yxSecond : ycSecond);
+    }
+    // 关闭重开后仍读到 RCD 名称，证明不是临时把原文件内容塞进控件。
+    db.closeProject();
+    QVERIFY(db.openProject(m_directory->path()));
+    // 与产品打开工程流程一致：打开连接后还需选定工程元数据，恢复 currentProjectId。
+    QCOMPARE(db.ensureProject("selection test", {}, "sequence_forwarding"), project);
+    QCOMPARE(db.loadRcdMergedMembers(project).at(0).description, members.at(0).description);
+    page.controller->reloadTaskTables();
+    QCOMPARE(page.table(PointType::YC)->rowCount(), 1);
+    QCOMPARE(page.table(PointType::YC)->item(0, Child)->text(), QStringLiteral("B相电流"));
+}
+
 void SequenceForwardingSelectionTest::fieldProjectSelection()
 {
-    if (qEnvironmentVariableIsEmpty("PMG_SEQUENCE_PROJECT_COPY"))
-        QSKIP("Optional field fixture: set PMG_SEQUENCE_PROJECT_COPY to a disposable database backup");
+    const QString rcdSource = qEnvironmentVariable("PMG_SEQUENCE_RCD_SOURCE");
+    if (!rcdSource.isEmpty()) {
+        // 现场 RCD 只读导入新建的临时工程，验证从参与量解析到下拉展示的真实链路。
+        RcdImportWorker importer(m_directory->path(), DBManager::instance().currentProjectId(), rcdSource);
+        QSignalSpy imported(&importer, &RcdImportWorker::finished);
+        importer.process();
+        QCOMPARE(imported.count(), 1);
+        QVERIFY2(imported.at(0).at(0).toBool(), qPrintable(imported.at(0).at(1).toString()));
+    } else if (qEnvironmentVariableIsEmpty("PMG_SEQUENCE_PROJECT_COPY")) {
+        QSKIP("Optional field fixture: set PMG_SEQUENCE_RCD_SOURCE or a current-schema PMG_SEQUENCE_PROJECT_COPY");
+    }
     Page page;
     auto *table = page.table(PointType::YX);
     QComboBox *combo = nullptr;
@@ -467,6 +551,36 @@ void SequenceForwardingSelectionTest::fieldProjectSelection()
         }
     }
     QVERIFY(combo);
+    if (!rcdSource.isEmpty()) {
+        const auto members = DBManager::instance().loadRcdMergedMembers(DBManager::instance().currentProjectId());
+        int described = 0;
+        QHash<int, QString> descriptions;
+        for (const auto &member : members) {
+            if (member.description.isEmpty())
+                continue;
+            ++described;
+            descriptions.insert(member.id, member.description.simplified());
+        }
+        QVERIFY(described > 0);
+        int displayed = 0;
+        for (const int type : {PointType::YX, PointType::YC}) {
+            auto *typedTable = page.table(type);
+            for (int row = 0; row < typedTable->rowCount(); ++row) {
+                auto *editor = qobject_cast<QComboBox *>(typedTable->cellWidget(row, Child));
+                if (!editor)
+                    continue;
+                for (int index = 0; index < editor->count(); ++index) {
+                    const QString description = descriptions.value(editor->itemData(index).toInt());
+                    if (description.isEmpty())
+                        continue;
+                    QVERIFY(editor->itemText(index).startsWith(description));
+                    ++displayed;
+                }
+            }
+        }
+        QCOMPARE(displayed, described);
+        qInfo() << "FIELD RCD described/displayed child members=" << described << displayed;
+    }
     page.settleInitialLayout();
     QSignalSpy removed(table->model(), &QAbstractItemModel::rowsRemoved);
     QSignalSpy inserted(table->model(), &QAbstractItemModel::rowsInserted);

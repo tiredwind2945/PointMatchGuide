@@ -173,27 +173,30 @@ struct ChildSignalPresentation {
     QString toolTip;
 };
 
-/// 名称只用于展示；复用实际转发的 SCD 匹配结果，不改成员 ID 或执行 Reference。
-ChildSignalPresentation childSignalPresentation(const QString &reference,
+/// 展示 RCD 参与量自身的描述；SCD 只提供目标引用/IED 核对信息，不能充当名称来源。
+ChildSignalPresentation childSignalPresentation(const RcdMergedMemberRecord &member,
                                                 const ScdPointRecord *point)
 {
-    const QString description = point ? point->description.trimmed() : QString();
-    const QString name = point ? point->name.trimmed() : QString();
+    const QString reference = member.reference;
+    const QString description = member.description.trimmed();
+    const QString name = member.alias.trimmed();
     const QString text = !description.isEmpty() ? description.simplified()
         : !name.isEmpty() ? name.simplified()
         : !reference.isEmpty() ? reference : QStringLiteral("未配置引用");
     QStringList details;
     if (!description.isEmpty())
-        details.append(QStringLiteral("描述：%1").arg(description));
+        details.append(QStringLiteral("RCD 描述：%1").arg(description));
     if (!name.isEmpty())
-        details.append(QStringLiteral("名称：%1").arg(name));
+        details.append(QStringLiteral("RCD 别名：%1").arg(name));
     if (point && !point->iedName.isEmpty())
         details.append(QStringLiteral("IED：%1").arg(point->iedName));
     details.append(QStringLiteral("Reference：%1").arg(reference));
     if (point && point->reference != reference)
         details.append(QStringLiteral("匹配 Reference：%1").arg(point->reference));
+    if (description.isEmpty())
+        details.append(QStringLiteral("RCD 参与量未提供描述"));
     if (!point)
-        details.append(QStringLiteral("未匹配 SCD 点，暂无描述或名称"));
+        details.append(QStringLiteral("未匹配 SCD 点"));
     return {text, details.join(QLatin1Char('\n'))};
 }
 
@@ -825,8 +828,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
 
     int executableCount = 0;
     int unmappedCount = 0;
-    // 相同叶子可能出现在多个合成点中，匹配和描述仅解析一次；展开下拉时不查库。
-    QHash<QString, ChildSignalPresentation> childPresentations;
+    // SCD 匹配按引用复用，但 RCD 描述按成员保留，同一引用的别名/描述可能不同。
+    QHash<QString, const ScdPointRecord *> childTargets;
     for (const auto &spec : rowSpecs) {
         const bool hasMaster = spec.masterPointId > 0;
         const bool hasRcd = spec.rcdPointId > 0;
@@ -897,17 +900,18 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             auto ownedCombo = std::make_unique<QComboBox>(table);
             auto *childSignalCombo = ownedCombo.get();
             QHash<QString, int> labelCounts;
+            QVector<ChildSignalPresentation> presentations;
             for (const auto &member : memberCandidates) {
-                if (!childPresentations.contains(member.reference)) {
-                    childPresentations.insert(member.reference, childSignalPresentation(
-                        member.reference, findScdPoint(member.reference, scdByReference)));
-                }
-                ++labelCounts[childPresentations.value(member.reference).text];
+                if (!childTargets.contains(member.reference))
+                    childTargets.insert(member.reference, findScdPoint(member.reference, scdByReference));
+                const auto presentation = childSignalPresentation(member, childTargets.value(member.reference));
+                ++labelCounts[presentation.text];
+                presentations.append(presentation);
             }
             int selectedIndex = 0;
             for (int index = 0; index < memberCandidates.size(); ++index) {
                 const auto &member = memberCandidates.at(index);
-                const auto presentation = childPresentations.value(member.reference);
+                const auto &presentation = presentations.at(index);
                 // 同名叶子必须仍可区分，避免把显示名当成唯一身份选错转发目标。
                 const QString label = labelCounts.value(presentation.text) > 1
                     ? QStringLiteral("%1 [%2]").arg(presentation.text, member.reference)

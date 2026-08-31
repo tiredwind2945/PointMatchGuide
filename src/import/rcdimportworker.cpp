@@ -6,7 +6,7 @@
 #include "store/iedstore.h"
 #include "dbtypes.h"
 #include "include/dataparsers.h"
-static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
+static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 
 #include <QSqlDatabase>
 #include <QSqlError>
@@ -110,11 +110,13 @@ void RcdImportWorker::process()
         int tick = 0;
         bool writeOk = true;
         const auto saveMergedMembers = [&](int rcdPointId,
-                                           const QStringList &references) {
-            for (int index = 0; index < references.size(); ++index) {
+                                           const QVector<PowerComm::Data::RcdMergedSignal> &members) {
+            for (int index = 0; index < members.size(); ++index) {
+                const auto &member = members.at(index);
                 // 第一个按公式顺序展开的子信号是顺序转发表的默认选择。
+                // 叶子描述与引用一同落库，不能改用 SCD 或父合成量的描述。
                 if (ptStore.saveRcdMergedMember(m_projectId, rcdPointId, index + 1,
-                                                references.at(index), index == 0) < 0) {
+                        member.reference, index == 0, member.description, member.alias) < 0) {
                     writeOk = false;
                 }
             }
@@ -127,7 +129,7 @@ void RcdImportWorker::process()
             if (rcdPointId < 0) {
                 writeOk = false;
             } else {
-                saveMergedMembers(rcdPointId, yx.mergedReferences);
+                saveMergedMembers(rcdPointId, yx.mergedSignals);
             }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
@@ -140,7 +142,7 @@ void RcdImportWorker::process()
             if (rcdPointId < 0) {
                 writeOk = false;
             } else {
-                saveMergedMembers(rcdPointId, yc.mergedReferences);
+                saveMergedMembers(rcdPointId, yc.mergedSignals);
             }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);

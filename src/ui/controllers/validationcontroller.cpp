@@ -7,7 +7,7 @@
 #include "mappingmanagerdialog.h"
 #include "report/excelreportwriter.h"
 #include "include/dataparsers.h"
-static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
+static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "powerdictmanager.h"
 #include "powerpointenginepro.h"
 #include "include/constexprstring.h"

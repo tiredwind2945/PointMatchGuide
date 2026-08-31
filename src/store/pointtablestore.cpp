@@ -73,6 +73,8 @@ void PointTableStore::createTables()
         "  sequence_no INTEGER NOT NULL,"
         "  reference TEXT NOT NULL,"
         "  is_selected INTEGER NOT NULL DEFAULT 0,"
+        "  description TEXT,"
+        "  alias TEXT,"
         "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,"
         "  FOREIGN KEY(rcd_point_id) REFERENCES rcd_point(id) ON DELETE CASCADE,"
         "  UNIQUE(project_id, rcd_point_id, sequence_no)"
@@ -274,20 +276,23 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
 }
 
 int PointTableStore::saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
-                                         const QString &reference, bool selected)
+                                         const QString &reference, bool selected,
+                                         const QString &description, const QString &alias)
 {
     if (projectId <= 0 || rcdPointId <= 0 || sequenceNo <= 0 || reference.trimmed().isEmpty())
         return -1;
 
     QSqlQuery query(m_db);
     query.prepare("INSERT INTO rcd_merged_member "
-                  "(project_id, rcd_point_id, sequence_no, reference, is_selected) "
-                  "VALUES (?, ?, ?, ?, ?)");
+                  "(project_id, rcd_point_id, sequence_no, reference, is_selected, description, alias) "
+                  "VALUES (?, ?, ?, ?, ?, ?, ?)");
     query.addBindValue(projectId);
     query.addBindValue(rcdPointId);
     query.addBindValue(sequenceNo);
     query.addBindValue(reference);
     query.addBindValue(selected ? 1 : 0);
+    query.addBindValue(description);
+    query.addBindValue(alias);
     if (!query.exec()) {
         qWarning() << "Save RCD merged member failed:" << query.lastError().text();
         return -1;
@@ -299,7 +304,7 @@ QVector<RcdMergedMemberRecord> PointTableStore::loadRcdMergedMembers(int project
 {
     QVector<RcdMergedMemberRecord> result;
     QSqlQuery query(m_db);
-    query.prepare("SELECT id, project_id, rcd_point_id, sequence_no, reference, is_selected "
+    query.prepare("SELECT id, project_id, rcd_point_id, sequence_no, reference, is_selected, description, alias "
                   "FROM rcd_merged_member WHERE project_id=? "
                   "ORDER BY rcd_point_id, sequence_no, id");
     query.addBindValue(projectId);
@@ -315,6 +320,8 @@ QVector<RcdMergedMemberRecord> PointTableStore::loadRcdMergedMembers(int project
         record.sequenceNo = query.value(3).toInt();
         record.reference = query.value(4).toString();
         record.selected = query.value(5).toInt() != 0;
+        record.description = query.value(6).toString();
+        record.alias = query.value(7).toString();
         result.append(record);
     }
     return result;

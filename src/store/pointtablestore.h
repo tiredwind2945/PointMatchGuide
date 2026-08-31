@@ -28,7 +28,8 @@ public:
     QVector<RcdPointRecord> loadAllRcdPoints();
     RcdPointRecord loadRcdPointByPointNo(int projectId, int pointNo);
     int saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
-                            const QString &reference, bool selected);
+                           const QString &reference, bool selected,
+                           const QString &description = {}, const QString &alias = {});
     QVector<RcdMergedMemberRecord> loadRcdMergedMembers(int projectId);
     bool selectRcdMergedMember(int projectId, int rcdPointId, int memberId);
     void deleteRcdPoints(int projectId);
