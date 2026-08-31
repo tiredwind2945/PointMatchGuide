@@ -43,8 +43,11 @@ NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow 
           std::make_unique<Iec61850NetworkApplyController>(window))
     , m_receiverNetworkApplyController(std::make_unique<ReceiverNetworkApplyController>(window))
 {
+    // 页面不再保留独立的应用状态标签；过程留在通信日志，交互反馈沿用进度框和结果弹窗。
     connect(m_receiverNetworkApplyController.get(), &ReceiverNetworkApplyController::stateChanged,
-        ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::setApplyStatus);
+        this, [](const QString &state) {
+            qCInfo(logComm).noquote() << QStringLiteral("接收方网络：") << state;
+        });
 }
 
 NetworkConfigController::~NetworkConfigController() = default;

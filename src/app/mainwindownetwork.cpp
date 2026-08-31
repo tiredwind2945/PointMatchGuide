@@ -7,7 +7,7 @@
 #include <QCloseEvent>
 #include <QMessageBox>
 
-void MainWindow::apply61850Configuration(bool startServer, bool restoreOnly)
+void MainWindow::saveAndStart61850()
 {
     if (!DBManager::instance().isProjectOpen()) {
         QMessageBox::warning(this, "61850 网络", "请先打开工程。");
@@ -18,28 +18,22 @@ void MainWindow::apply61850Configuration(bool startServer, bool restoreOnly)
         return;
     }
     const int projectId = DBManager::instance().currentProjectId();
-    const QString error = restoreOnly ? QString() : m_channelCtrl->saveReceiverNetworkConfig(projectId);
+    // 左侧 IED 与右侧接收方一起校验和保存；失败时不得操作系统网络或启动服务。
+    const QString error = m_channelCtrl->saveReceiverNetworkConfig(projectId);
     if (!error.isEmpty()) {
-        ui->w_61850_receiver_config->setApplyStatus("未应用：" + error);
         QMessageBox::warning(this, "61850 网络", error);
         return;
     }
     m_simu61850Ctrl->reloadClientReadinessConfig();
-    ui->w_61850_receiver_config->setApplyStatus("已保存，尚未应用");
-    m_netConfigCtrl->applyReceiverNetwork(startServer, restoreOnly,
-        [this, startServer, restoreOnly](bool success, qintptr socket, const QString &detail) {
+    m_netConfigCtrl->applyReceiverNetwork(true, false,
+        [this](bool success, qintptr socket, const QString &detail) {
             if (!success) {
-                ui->w_61850_receiver_config->setApplyStatus("未就绪：" + detail);
                 QMessageBox::warning(this, "61850 网络", detail);
                 return;
             }
             update61850ClientReceiverStatus();
-            if (startServer && !restoreOnly) {
-                m_simu61850Ctrl->setExternalListenSocket(socket);
-                m_simu61850Ctrl->startServerAfterNetworkApply();
-            } else {
-                QMessageBox::information(this, "61850 网络", detail);
-            }
+            m_simu61850Ctrl->setExternalListenSocket(socket);
+            m_simu61850Ctrl->startServerAfterNetworkApply();
         });
 }
 

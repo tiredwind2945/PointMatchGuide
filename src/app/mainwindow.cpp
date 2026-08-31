@@ -310,9 +310,9 @@ void MainWindow::initChannelConfigPage()
         }
     });
     connect(ui->btn_netconfig_61850, &QPushButton::clicked, this, [this]() {
-        apply61850Configuration(true);
+        saveAndStart61850();
     });
-    m_simu61850Ctrl->setProjectStartHandler([this]() { apply61850Configuration(true); });
+    m_simu61850Ctrl->setProjectStartHandler([this]() { saveAndStart61850(); });
 
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::serverStateChanged,
             this, [this](Ported61850Server::ServerState state) {
@@ -397,10 +397,6 @@ void MainWindow::initChannelConfigPage()
     });
     connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::configurationChanged,
             this, &MainWindow::update61850ClientReceiverStatus);
-    connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::saveRequested,
-            this, [this]() { apply61850Configuration(false); });
-    connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::restoreRequested,
-            this, [this]() { apply61850Configuration(false, true); });
 
 }
 

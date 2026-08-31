@@ -149,7 +149,7 @@ QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
 #else
     lines.append(QStringLiteral("切换时恢复本工具之前的改动；外部冲突会中止。直连会调整必要 ARP 参数。"));
 #endif
-    lines.append(QStringLiteral("配置仅在本次系统运行期生效。请先完成实际接线，应用后再启动服务。"));
+    lines.append(QStringLiteral("配置仅在本次系统运行期生效。请先完成实际接线；网络应用通过回读校验后才能启动服务。"));
     return lines.join('\n');
 }
 

@@ -86,7 +86,8 @@ public:
     LogManager *logManager() const { return m_logManager; }
 
 private:
-    void apply61850Configuration(bool startServer, bool restoreOnly = false);
+    /// 统一保存左右配置并应用网络，仅在成功后启动主工程 61850 服务。
+    void saveAndStart61850();
     void closeEvent(QCloseEvent *event) override;
     void closeCurrentProject();
     void refreshRecentProjectsMenu();

@@ -62,8 +62,6 @@ Iec61850ReceiverConfigWidget::Iec61850ReceiverConfigWidget(QWidget *parent)
             edited();
         }
     });
-    connect(m_ui->btn_receiver_save, &QPushButton::clicked, this, &Iec61850ReceiverConfigWidget::saveRequested);
-    connect(m_ui->btn_receiver_restore, &QPushButton::clicked, this, &Iec61850ReceiverConfigWidget::restoreRequested);
     setConfiguration(Iec61850ReceiverConfigPolicy::defaults());
 }
 
@@ -126,7 +124,6 @@ void Iec61850ReceiverConfigWidget::setConfiguration(const Iec61850ReceiverConfig
     refreshMode();
     m_loading = false;
     m_ui->lbl_receiver_error->clear();
-    setApplyStatus(QStringLiteral("未校验系统网络：请应用后再启动服务"));
 }
 
 void Iec61850ReceiverConfigWidget::setInterfaces(const QStringList &interfaces)
@@ -141,7 +138,9 @@ void Iec61850ReceiverConfigWidget::setInterfaces(const QStringList &interfaces)
 void Iec61850ReceiverConfigWidget::refreshMode()
 {
     const bool direct = m_ui->rdo_receiver_direct->isChecked();
-    m_ui->w_receiver_switch_interface->setVisible(!direct);
+    // 共用网卡行已直接放入布局，分别控制现有控件，不依赖额外容器。
+    m_ui->lbl_switch_interface->setVisible(!direct);
+    m_ui->le_receiver_switch_interface->setVisible(!direct);
     m_ui->tbw_receiver_list->setColumnHidden(Interface, !direct);
     m_ui->lbl_receiver_mode_hint->setText(direct
         ? QStringLiteral("各接收方分别直连不同网卡；两台远动机加一台后台需配置三张网卡。")
@@ -155,7 +154,7 @@ void Iec61850ReceiverConfigWidget::setCarrierInterface(const QString &interfaceN
         return;
     m_carrierInterface = carrier;
     m_ui->le_receiver_switch_interface->setText(carrier);
-    // 网卡改变使旧的“已应用”状态失效；直连行的网卡草稿保持不变。
+    // 网卡改变重新校验并通知调用方；直连行的网卡草稿保持不变。
     edited();
 }
 
@@ -164,13 +163,7 @@ void Iec61850ReceiverConfigWidget::edited()
     if (m_loading)
         return;
     validateConfiguration();
-    setApplyStatus(QStringLiteral("配置已修改，尚未保存和应用"));
     emit configurationChanged();
-}
-
-void Iec61850ReceiverConfigWidget::setApplyStatus(const QString &status)
-{
-    m_ui->lbl_receiver_apply_status->setText(status);
 }
 
 QString Iec61850ReceiverConfigWidget::validateConfiguration()

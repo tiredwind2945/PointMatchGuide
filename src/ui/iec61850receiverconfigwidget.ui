@@ -2,39 +2,183 @@
 <ui version="4.0">
  <class>Iec61850ReceiverConfigWidget</class>
  <widget class="QWidget" name="Iec61850ReceiverConfigWidget">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>345</width>
+    <height>625</height>
+   </rect>
+  </property>
   <layout class="QVBoxLayout" name="vl_receiver_config">
-   <item><widget class="QLabel" name="lbl_receiver_hint"><property name="text"><string>远动机及监控后台作为 MMS Client 主动连接本工具。源 IP 仅用于识别接收方，不限制其他 Client 连入。接入方式独立于 IEC 61850 A/B 网。</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-   <item><layout class="QHBoxLayout" name="hl_access_mode">
-    <item><widget class="QRadioButton" name="rdo_receiver_switch"><property name="text"><string>交换机接入</string></property><property name="checked"><bool>true</bool></property></widget></item>
-    <item><widget class="QRadioButton" name="rdo_receiver_direct"><property name="text"><string>多网卡直连</string></property></widget></item>
-   </layout></item>
-   <item><widget class="QWidget" name="w_receiver_switch_interface"><layout class="QHBoxLayout" name="hl_switch_interface">
-    <property name="leftMargin"><number>0</number></property><property name="rightMargin"><number>0</number></property>
-    <item><widget class="QLabel" name="lbl_switch_interface"><property name="text"><string>共用左侧网卡：</string></property></widget></item>
-    <item><widget class="QLineEdit" name="le_receiver_switch_interface"><property name="readOnly"><bool>true</bool></property><property name="placeholderText"><string>请在左侧选择 IED 网卡</string></property><property name="toolTip"><string>与左侧 IED 网络配置共用同一张网卡，请在左侧修改。</string></property></widget></item>
-   </layout></widget></item>
-   <item><widget class="QLabel" name="lbl_receiver_mode_hint"><property name="wordWrap"><bool>true</bool></property></widget></item>
-   <item><widget class="QTableWidget" name="tbw_receiver_list">
-    <property name="minimumSize"><size><width>0</width><height>190</height></size></property>
-    <property name="selectionBehavior"><enum>QAbstractItemView::SelectRows</enum></property>
-    <property name="selectionMode"><enum>QAbstractItemView::SingleSelection</enum></property>
-    <property name="alternatingRowColors"><bool>true</bool></property>
-    <column><property name="text"><string>启用接收方</string></property></column>
-    <column><property name="text"><string>接收方名称</string></property></column>
-    <column><property name="text"><string>角色</string></property></column>
-    <column><property name="text"><string>Client 源 IP</string></property></column>
-    <column><property name="text"><string>直连网卡</string></property></column>
-    <column><property name="text"><string>通信状态</string></property></column>
-   </widget></item>
-   <item><layout class="QHBoxLayout" name="hl_receiver_rows">
-    <item><widget class="QPushButton" name="btn_receiver_add"><property name="text"><string>添加接收方</string></property></widget></item>
-    <item><widget class="QPushButton" name="btn_receiver_remove"><property name="text"><string>删除选中接收方</string></property></widget></item>
-   </layout></item>
-   <item><widget class="QLabel" name="lbl_receiver_error"><property name="styleSheet"><string notr="true">color: #c62828;</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-   <item><widget class="QLabel" name="lbl_receiver_apply_notice"><property name="text"><string>Windows/Linux：保存并应用当前接收方及左侧所选 IED 网络。两种方式均由左侧网卡承载 IED IP；交换机共用该网卡，直连则分别指定接收方网卡且须包含左侧网卡。仅配置同网段单网服务，不修改默认网关、网桥、DHCP 或永久网络配置。切换前须停服务并调整实际接线；系统重启后需重新应用。</string></property><property name="wordWrap"><bool>true</bool></property></widget></item>
-   <item><widget class="QLabel" name="lbl_receiver_apply_status"><property name="wordWrap"><bool>true</bool></property></widget></item>
-   <item><widget class="QPushButton" name="btn_receiver_save"><property name="text"><string>保存并应用接收方网络</string></property></widget></item>
-   <item><widget class="QPushButton" name="btn_receiver_restore"><property name="text"><string>恢复本工具的网络改动</string></property></widget></item>
+   <item>
+    <widget class="QLabel" name="lbl_receiver_hint">
+     <property name="text">
+      <string>远动机及监控后台作为 MMS Client 主动连接本工具。源 IP 仅用于识别接收方，不限制其他 Client 连入。接入方式独立于 IEC 61850 A/B 网。</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="hl_access_mode">
+     <item>
+      <widget class="QRadioButton" name="rdo_receiver_switch">
+       <property name="text">
+        <string>交换机接入</string>
+       </property>
+       <property name="checked">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QRadioButton" name="rdo_receiver_direct">
+       <property name="text">
+        <string>多网卡直连</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="hl_switch_interface">
+     <property name="leftMargin">
+      <number>0</number>
+     </property>
+     <property name="rightMargin">
+      <number>0</number>
+     </property>
+     <item>
+      <widget class="QLabel" name="lbl_switch_interface">
+       <property name="text">
+        <string>共用左侧网卡：</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLineEdit" name="le_receiver_switch_interface">
+       <property name="toolTip">
+        <string>与左侧 IED 网络配置共用同一张网卡，请在左侧修改。</string>
+       </property>
+       <property name="readOnly">
+        <bool>true</bool>
+       </property>
+       <property name="placeholderText">
+        <string>请在左侧选择 IED 网卡</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbl_receiver_mode_hint">
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QTableWidget" name="tbw_receiver_list">
+     <property name="minimumSize">
+      <size>
+       <width>0</width>
+       <height>190</height>
+      </size>
+     </property>
+     <property name="alternatingRowColors">
+      <bool>true</bool>
+     </property>
+     <property name="selectionMode">
+      <enum>QAbstractItemView::SingleSelection</enum>
+     </property>
+     <property name="selectionBehavior">
+      <enum>QAbstractItemView::SelectRows</enum>
+     </property>
+     <column>
+      <property name="text">
+       <string>启用接收方</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>接收方名称</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>角色</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>Client 源 IP</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>直连网卡</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>通信状态</string>
+      </property>
+     </column>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="hl_receiver_rows">
+     <item>
+      <widget class="QPushButton" name="btn_receiver_add">
+       <property name="text">
+        <string>添加接收方</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="btn_receiver_remove">
+       <property name="text">
+        <string>删除选中接收方</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbl_receiver_error">
+     <property name="styleSheet">
+      <string notr="true">color: #c62828;</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="lbl_receiver_apply_notice">
+     <property name="text">
+      <string>Windows/Linux：通过左侧“保存并启动”统一保存 IED 和接收方配置，校验并应用网络成功后启动 61850 服务。两种方式均由左侧网卡承载 IED IP；交换机共用该网卡，直连则分别指定接收方网卡且须包含左侧网卡。仅配置同网段单网服务，不修改默认网关、网桥、DHCP 或永久网络配置。切换前须停服务并调整实际接线；停止服务不会恢复网络，系统重启后需再次保存并启动。</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>20</width>
+       <height>40</height>
+      </size>
+     </property>
+    </spacer>
+   </item>
   </layout>
  </widget>
  <resources/>

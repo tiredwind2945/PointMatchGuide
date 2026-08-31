@@ -6,7 +6,7 @@
 
 namespace Ui { class Iec61850ReceiverConfigWidget; }
 
-// 页面编辑器只操作方案值对象，不访问数据库或执行网络命令。
+// 页面编辑器只操作方案值对象；保存和应用由主页面统一启动入口处理。
 class Iec61850ReceiverConfigWidget : public QWidget
 {
     Q_OBJECT
@@ -20,10 +20,7 @@ public:
     void setCarrierInterface(const QString &interfaceName);
     void setReceiverStatus(int row, const QString &status);
     QString validateConfiguration();
-    void setApplyStatus(const QString &status);
 signals:
-    void saveRequested();
-    void restoreRequested();
     void configurationChanged();
 private:
     void appendReceiver(const Iec61850ReceiverEntry &receiver);
