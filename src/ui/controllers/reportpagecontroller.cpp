@@ -71,7 +71,8 @@ void ReportPageController::init()
         t->setSelectionBehavior(QAbstractItemView::SelectRows);
         t->setEditTriggers(QAbstractItemView::NoEditTriggers);
         t->setAlternatingRowColors(true);
-        t->horizontalHeader()->setStretchLastSection(true);
+        // 各列统一按内容定宽，末列不随表格剩余空间持续拉伸。
+        t->horizontalHeader()->setStretchLastSection(false);
         t->verticalHeader()->setVisible(false);
     }
     ui->cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
@@ -388,7 +389,7 @@ void ReportPageController::fillTypeTable()
                 s.executed > 0 ? QString("%1%").arg(s.rate, 0, 'f', 1) : "—"));
         }
     }
-    resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
+    resizeTableColumnsToContents(table);
 }
 
 void ReportPageController::fillBackendTable()
@@ -414,7 +415,6 @@ void ReportPageController::fillBackendTable()
             table->setItem(row, 5, new QTableWidgetItem(attempt.reason));
         }
         resizeTableColumnsToContents(table);
-        table->horizontalHeader()->setStretchLastSection(true);
         return;
     }
     table->setColumnCount(6);
@@ -436,7 +436,7 @@ void ReportPageController::fillBackendTable()
         table->setItem(row, 5, new QTableWidgetItem(
             r.backendTime.toString("yyyy-MM-dd HH:mm:ss.zzz")));
     }
-    resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
+    resizeTableColumnsToContents(table);
 }
 
 void ReportPageController::rebuildDetailTable()
@@ -449,7 +449,7 @@ void ReportPageController::rebuildDetailTable()
         appendRow(table, r, true);
         if (r.status == "PASS") pass++; else fail++;
     }
-    resizeTableColumnsToContents(table); table->horizontalHeader()->setStretchLastSection(true);
+    resizeTableColumnsToContents(table);
     if (m_data.mode == QLatin1String(ProjectMode::kStationRemoteCheck)) {
         ui->lbl_rpt_summary->setText(
             QString("可测试 %1，已执行 %2，未执行 %3；当前明细 %4 条：一致 %5，不一致 %6；"
