@@ -1,0 +1,8 @@
+<RCC>
+ <qresource prefix="/theme">
+  <file alias="palette.svg">resources/theme/palette.svg</file>
+  <file alias="sun.svg">resources/theme/sun.svg</file>
+  <file alias="moon.svg">resources/theme/moon.svg</file>
+  <file alias="check.svg">resources/theme/check.svg</file>
+ </qresource>
+</RCC>

@@ -243,6 +243,7 @@ set(VALIDATE_FILES
     validate/validatormanager.cpp
 )
 set(CUSTOM_WIDGET_FILES
+    custom_widgets/themepreviewbutton.cpp
     custom_widgets/stepbar.cpp
     custom_widgets/iec61850networkconfigwidget.cpp
     custom_widgets/dropfilelineedit.cpp
@@ -288,6 +289,7 @@ set(UI_FILES
     ui/dialogs/networktoolsettingsdialog.ui
 )
 set(RESOURCE_FILES
+    themepreview.qrc
     pointmatchguide.qrc
 )
 
@@ -1520,3 +1522,6 @@ if(EXISTS "${_qt5_plugin_dir}")
 endif()
 
 
+
+# Theme preview UI tests can also be built as a standalone test project.
+add_subdirectory(test/themepreview)

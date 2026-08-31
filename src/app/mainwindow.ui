@@ -110,6 +110,9 @@
       </widget>
      </item>
      <item>
+      <widget class="ThemePreviewButton" name="btn_theme_preview"/>
+     </item>
+     <item>
       <widget class="QToolButton" name="btn_login">
        <property name="text">
         <string>运维</string>
@@ -5556,6 +5559,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>ThemePreviewButton</class>
+   <extends>QToolButton</extends>
+   <header>custom_widgets/themepreviewbutton.h</header>
+  </customwidget>
   <customwidget>
    <class>Iec61850ReceiverConfigWidget</class>
    <extends>QWidget</extends>
