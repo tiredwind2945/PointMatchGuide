@@ -1,7 +1,11 @@
 #include "store/sequenceforwardingstore.h"
+#include "core/pointmatchtransport.h"
+#include "core/sequenceforwardingengine.h"
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QEventLoop>
+#include <QTimer>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 
@@ -14,11 +18,9 @@ bool require(bool condition, const char *message)
     return condition;
 }
 
-}  // namespace
-
-int main(int argc, char *argv[])
+// 存储回归：参数、队列快照、逐点结果及中断恢复。
+int runStoreTests()
 {
-    QCoreApplication app(argc, argv);
     QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
                                                  QStringLiteral("sequence-forwarding-store-test"));
     db.setDatabaseName(QStringLiteral(":memory:"));
@@ -121,6 +123,15 @@ int main(int argc, char *argv[])
     ok &= require(runs.size() >= 2 && runs.first().id == snapshotRunId,
                   "报告页应可按时间读取独立运行历史");
 
+    const int crashedRun = store.beginRunWithSnapshot(1, PointType::YC, {pending}, config, "crash");
+    ok &= require(store.markPointStarted(crashedRun, 1), "write-ahead mark must persist");
+    ok &= require(!store.markPointStarted(crashedRun, 1), "duplicate dispatch mark must be rejected");
+    ok &= require(store.recoverInterruptedRuns(1), "in-flight recovery must succeed");
+    const auto recovered = store.loadLatestRun(1);
+    ok &= require(store.loadResults(crashedRun).first().status == "UNKNOWN"
+                  && recovered.processedCount == 1 && recovered.succeededCount == 0 && recovered.failedCount == 1,
+                  "crash after dispatch must be unknown, never unexecuted or successful");
+
     // 尝试记录：同一点多次失败应保留多条历史，互不覆盖。
     SequenceForwardingAttemptRecord attempt1;
     attempt1.runId = runId;
@@ -146,4 +157,174 @@ int main(int argc, char *argv[])
                   "尝试历史应按队列与次数恢复且不覆盖");
     db.close();
     return ok ? 0 : 1;
+}
+
+class PersistenceTransport final : public PointMatchTransport
+{
+public:
+    QVector<double> targets;
+    bool is104Connected() const override { return false; }
+    int commonAddress() const override { return 0; }
+    bool is61850ServerRunning() const override { return true; }
+    int clientCount() const override { return 1; }
+    bool hasRequiredReportReceivers() const override { return true; }
+    bool is61850PointReady(const QString &, int) const override { return true; }
+    bool readYXValue(const QString &, bool &) const override { return false; }
+    bool simulateYX(const QString &, bool, quint8, const QDateTime &) override { return false; }
+    bool simulateYC(const QString &, double value, quint8, const QDateTime &) override
+    {
+        targets.append(value);
+        return true;
+    }
+    quint64 nextId = 0;
+    quint64 requestUpdate(const QString &ref, int type, const QVariant &value,
+                          const QDateTime &timestamp) override
+    {
+        const quint64 id = ++nextId;
+        QTimer::singleShot(0, this, [this, ref, type, value, timestamp, id]() {
+            const bool success = type == PointType::YC && simulateYC(ref, value.toDouble(), 0, timestamp);
+            emit updateFinished(id, success ? UpdateResult::Updated : UpdateResult::Rejected);
+        });
+        return id;
+    }
+    bool sendRemoteControl(int, bool) override { return false; }
+    bool sendSetpoint(int, double) override { return false; }
+};
+
+// Engine/Store 集成：真实 SQLite 写入失败必须停止发送并保留一致记录。
+int runPersistenceTests()
+{
+    auto db = QSqlDatabase::addDatabase("QSQLITE", "sequence-persistence-integration");
+    db.setDatabaseName(":memory:");
+    if (!db.open())
+        return 1;
+    QSqlQuery query(db);
+    if (!query.exec("CREATE TABLE project(id INTEGER PRIMARY KEY)")
+        || !query.exec("INSERT INTO project VALUES(1)"))
+        return 1;
+    SequenceForwardingStore store;
+    store.setDatabase(db);
+    store.createTables();
+    bool ok = true;
+    // 两个正常精度场景及两个真实 SQLite 写入失败场景，复用 Controller 的同步停止调用方式。
+    for (int scenario = 0; scenario < 5; ++scenario) {
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.ycValueOffset = 0.125;
+        config.ycTransferMode = scenario == 1 ? SequenceForwardingTransferMode::Manual
+                                             : SequenceForwardingTransferMode::Automatic;
+        SequenceForwardingItem point;
+        point.rcdPointId = point.scdPointId = point.orderIndex = 1;
+        point.pointNo = 7;
+        point.pointType = PointType::YC;
+        point.scdReference = "IED/YC";
+        point.testValue = 7.123456789;
+        auto next = point;
+        next.rcdPointId = next.scdPointId = next.orderIndex = 2;
+        next.scdReference = "IED/NEXT";
+        const QVector<SequenceForwardingItem> snapshot = scenario >= 2
+            ? QVector<SequenceForwardingItem>{point, next} : QVector<SequenceForwardingItem>{point};
+        const int runId = store.beginRunWithSnapshot(1, PointType::YC, snapshot, config, "tester");
+        ok &= require(runId > 0, "integration snapshot must be persisted");
+        if (scenario == 1)
+            ok &= require(store.loadResults(runId).first().sentValue.toDouble() == point.testValue.toDouble(),
+                        "manual planned value must keep full precision");
+        if (scenario == 4) {
+            ok &= require(query.exec("CREATE TEMP TRIGGER reject_write BEFORE UPDATE ON sequence_forwarding_result "
+                "WHEN NEW.status='IN_PROGRESS' BEGIN SELECT RAISE(FAIL, 'dispatch marker failed'); END"),
+                "dispatch failure injection must be created");
+        } else if (scenario >= 2) {
+            const QString table = scenario == 2 ? "sequence_forwarding_attempt" : "sequence_forwarding_result";
+            ok &= require(query.exec("CREATE TEMP TRIGGER reject_write BEFORE INSERT ON " + table
+                + " BEGIN SELECT RAISE(FAIL, 'injected persistence failure'); END"),
+                "failure injection trigger must be created");
+        }
+        PersistenceTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        QEventLoop loop;
+        bool terminal = false;
+        bool eventAfterTerminal = false;
+        bool persistenceFailed = false;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointDispatching,
+                         [&](int index, const SequenceForwardingItem &) {
+            if (!store.markPointStarted(runId, index)) {
+                persistenceFailed = true;
+                engine.stop();
+            }
+        });
+        QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
+                         [&](SequenceForwardingAttemptRecord attempt) {
+            eventAfterTerminal |= terminal;
+            attempt.runId = runId;
+            if (!store.saveAttempt(attempt)) {
+                persistenceFailed = true;
+                engine.stop();
+            }
+        });
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const SequenceForwardingResult &result) {
+            eventAfterTerminal |= terminal;
+            auto record = store.loadResults(runId).first();
+            record.status = result.status;
+            record.sentValue = result.sentValue;
+            record.finishedAt = result.finishedAt;
+            if (!store.saveResult(record)) {
+                persistenceFailed = true;
+                engine.stop();
+            }
+        });
+        QObject::connect(&engine, &SequenceForwardingEngine::finished,
+                         [&](int, int processed, int succeeded, int failed, SequenceForwardingFinishReason) {
+            terminal = true;
+            ok &= require(store.finishRun(runId, persistenceFailed ? "PERSISTENCE_FAILED" : "COMPLETED",
+                                         processed, succeeded, failed), "final summary must be saved");
+            loop.quit();
+        });
+        ok &= require(engine.start({point}, config), "integration engine must start");
+        QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+        loop.exec();
+        QCoreApplication::processEvents();
+        const auto run = store.loadLatestRun(1);
+        ok &= require(terminal && !eventAfterTerminal && run.processedCount == run.succeededCount + run.failedCount,
+                    "database failure stop must keep event order and coherent summary");
+        if (scenario < 2) {
+            const auto attempts = store.loadAttempts(runId);
+            const auto results = store.loadResults(runId);
+            ok &= require(transport.targets.size() == 1 && attempts.size() == 1 && results.size() == 1
+                            && attempts.first().value.toDouble() == transport.targets.first()
+                            && results.first().sentValue == attempts.first().value,
+                        "database attempt and result values must equal actual transport target");
+        } else {
+            ok &= require(run.state == "PERSISTENCE_FAILED", "write failure must be explicit in report state");
+            const auto details = store.loadResults(runId);
+            ok &= require(details.size() == 2 && transport.targets.size() == (scenario == 4 ? 0 : 1)
+                          && details.first().status == (scenario == 2 ? "COMPLETED" : scenario == 3 ? "UNKNOWN" : "PENDING")
+                          && details.last().status == "PENDING"
+                          && run.succeededCount == (scenario == 2 ? 1 : 0)
+                          && run.failedCount == (scenario == 3 ? 1 : 0),
+                          "persisted summary must equal actual detail; lost result is unknown, not pending or success");
+            ok &= require(query.exec("DROP TRIGGER reject_write"), "remove failure trigger for next scenario");
+        }
+    }
+    return ok ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    // 合并源码和测试目标，但保留 CTest 的独立分组及单项失败定位。
+    const QStringList arguments = app.arguments();
+    if (arguments.size() == 1) {
+        int result = runStoreTests();
+        result |= runPersistenceTests();
+        return result;
+    }
+    if (arguments.size() == 2 && arguments.at(1) == QLatin1String("--store"))
+        return runStoreTests();
+    if (arguments.size() == 2 && arguments.at(1) == QLatin1String("--persistence"))
+        return runPersistenceTests();
+    require(false, "未知测试分组");
+    return 2;
 }

@@ -1,0 +1,50 @@
+#include "ui/controllers/sequenceforwardingtable.h"
+
+#include <QApplication>
+#include <QTableWidget>
+#include <QDebug>
+#include <memory>
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    QTableWidget table(3, 15);
+    using namespace SequenceForwardingTable;
+    for (int row = 0; row < 3; ++row) {
+        auto cell = std::make_unique<QTableWidgetItem>();
+        cell->setData(RcdPointIdRole, row < 2 ? 1 : 2); // 同一 RCD 可对应多条展示行。
+        table.setItem(row, SelectColumn, cell.release());
+    }
+    beginRun(&table, {1, 2});
+    SequenceForwardingResultRecord result;
+    result.rcdPointId = 1;
+    result.status = QStringLiteral("COMPLETED");
+    result.sentValue = QStringLiteral("分→合");
+    result.reason = QStringLiteral("上一轮原因");
+    result.finishedAt = QDateTime::currentDateTime();
+    applyResult(&table, result);
+    bool ok = table.item(0, StatusColumn)->text() == QStringLiteral("已完成")
+        && table.item(1, SentValueColumn)->text() == result.sentValue;
+    // 第二轮缩小选择，所有显示行均应清掉旧运行的状态、值、原因和时刻。
+    beginRun(&table, {1});
+    for (int row = 0; row < 3; ++row) {
+        ok &= table.item(row, StatusColumn)->text()
+            == (row < 2 ? QStringLiteral("未执行") : QStringLiteral("未参与本轮"));
+        for (int column : {SentValueColumn, ReasonColumn, FinishedAtColumn})
+            ok &= table.item(row, column)->text().isEmpty();
+    }
+    table.item(0, StatusColumn)->setText(QStringLiteral("执行中（1/1）"));
+    result.status = QStringLiteral("PENDING");
+    applyResult(&table, result);
+    ok &= table.item(0, StatusColumn)->text() == QStringLiteral("未执行")
+        && table.item(0, SentValueColumn)->text().isEmpty()
+        && table.item(0, FinishedAtColumn)->text().isEmpty();
+    result.status = QStringLiteral("PARTIAL");
+    result.sentValue = QStringLiteral("分");
+    applyResult(&table, result);
+    ok &= table.item(1, StatusColumn)->text() == QStringLiteral("部分完成")
+        && table.item(1, SentValueColumn)->text() == QStringLiteral("分");
+    if (!ok)
+        qCritical() << "Run reset/stop projection retained stale or incomplete row data";
+    return ok ? 0 : 1;
+}

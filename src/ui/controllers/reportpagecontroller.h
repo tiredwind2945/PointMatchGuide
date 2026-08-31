@@ -2,7 +2,7 @@
 
 #include <QObject>
 #include "reportbuilder.h"
-#include "core/sequenceforwardingtypes.h"
+#include "core/sequenceforwarding.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }

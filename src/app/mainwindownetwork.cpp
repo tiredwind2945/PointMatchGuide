@@ -4,6 +4,8 @@
 #include "ui/controllers/channelconfigcontroller.h"
 #include "ui/controllers/networkconfigcontroller.h"
 #include "ui/controllers/simu61850controller.h"
+#include "core/sequenceforwardingengine.h"
+#include <QTimer>
 #include <QCloseEvent>
 #include <QMessageBox>
 
@@ -44,5 +46,23 @@ void MainWindow::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
+    if (deferUntilSequenceStopped([this]() { close(); })) {
+        event->ignore();
+        return;
+    }
     QWidget::closeEvent(event);
+}
+
+bool MainWindow::deferUntilSequenceStopped(const std::function<void()> &continuation)
+{
+    if (!m_sequenceForwardingEngine || !m_sequenceForwardingEngine->isRunning())
+        return false;
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    *connection = connect(m_sequenceForwardingEngine.get(), &SequenceForwardingEngine::finished,
+                          this, [this, continuation, connection]() {
+        disconnect(*connection);
+        QTimer::singleShot(0, this, continuation);
+    });
+    m_sequenceForwardingEngine->stop();
+    return true;
 }

@@ -5,7 +5,8 @@
 #include <QVariant>
 #include <QVector>
 
-#include "sequenceforwardingtypes.h"
+#include "sequenceforwarding.h"
+#include "pointmatchtransport.h"
 
 class PointMatchTransport;
 
@@ -14,7 +15,7 @@ struct SequenceForwardingResult
 {
     SequenceForwardingItem item;
     int queueIndex = 0;
-    QString status;       // COMPLETED / FAILED
+    QString status;       // COMPLETED / FAILED / PARTIAL / PENDING
     QString sentValue;
     QString reason;
     QDateTime finishedAt;
@@ -28,7 +29,7 @@ enum class SequenceForwardingFinishReason
 
 /// 按单一类型的 RCD 顺序逐点更新 IEC 61850 模型。
 ///
-/// 该 Engine 不判断网关机或主站是否收到数据；simulateYX/simulateYC 成功仅代表
+/// 该 Engine 不判断网关机或主站是否收到数据；异步 Updated 回执仅代表
 /// 本地模型已接受更新并由协议门面完成一次通知提交尝试。
 class SequenceForwardingEngine final : public QObject
 {
@@ -58,6 +59,8 @@ signals:
     void stateChanged(const QString &state);
     void readinessChanged(bool ready);
     void pointStarted(int queueIndex, int total, const SequenceForwardingItem &item);
+    /// 在首次提交写入前同步发布。持久化失败的接收方可 stop() 阻止本次派发。
+    void pointDispatching(int queueIndex, const SequenceForwardingItem &item);
     void pointFinished(const SequenceForwardingResult &result);
     /// 每次单点更新尝试（含失败重试）都触发，用于持久化 attempt 记录。
     void attemptRecorded(const SequenceForwardingAttemptRecord &attempt);
@@ -67,6 +70,7 @@ signals:
 private slots:
     void startNext();
     void executeCurrentAttempt();
+    void onUpdateFinished(quint64 requestId, PointMatchTransport::UpdateResult result);
     void onChannelStateChanged();
 
 private:
@@ -80,12 +84,15 @@ private:
     void finishRun(SequenceForwardingFinishReason reason);
     /// 排队回调绑定运行代次，旧任务停止后不能启动新任务的下一点。
     void queueStartNext();
+    void settleStoppedPoint();
+    void completeAttempt(PointMatchTransport::UpdateResult outcome);
 
     PointMatchTransport *m_transport = nullptr;
     QVector<SequenceForwardingItem> m_items;
     int m_index = 0;
     SequenceForwardingConfig m_config;
     bool m_running = false;
+    bool m_lastNotifiedReady = false; ///< 多 IED 接入只通知实际就绪变化，避免空闲页重复整表刷新
     bool m_paused = false;
     bool m_stopping = false;   ///< 停止流程中，拒绝新更新并安全结束在途操作
     bool m_finishing = false;  ///< 终态信号发布期间禁止重入启动
@@ -101,4 +108,13 @@ private:
     bool m_yxManualValue = false;
     double m_ycTargetValue = 0.0;
     QString m_currentSentValue;
+    quint64 m_pendingRequest = 0;
+    bool m_dispatching = false;
+    bool m_completing = false;
+    bool m_pointDispatched = false;
+    bool m_hadActualAttempt = false;
+    QStringList m_successfulValues;
+    QString m_attemptAction;
+    QString m_attemptValue;
+    QDateTime m_attemptStartedAt;
 };

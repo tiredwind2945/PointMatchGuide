@@ -277,6 +277,11 @@ bool DBManager::finishSequenceForwardingRun(int runId, const QString &state, int
                                                succeededCount, failedCount);
 }
 
+bool DBManager::markSequenceForwardingPointStarted(int runId, int queueIndex)
+{
+    return m_sequenceForwardingStore.markPointStarted(runId, queueIndex);
+}
+
 bool DBManager::saveSequenceForwardingResult(const SequenceForwardingResultRecord &result)
 {
     return m_sequenceForwardingStore.saveResult(result);

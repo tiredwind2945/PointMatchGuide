@@ -1,5 +1,5 @@
 #include "sequenceforwardingstore.h"
-#include "core/sequenceforwardingpolicy.h"
+#include "core/sequenceforwarding.h"
 
 #include <QDebug>
 #include <QSqlError>
@@ -214,20 +214,47 @@ int SequenceForwardingStore::beginRunWithSnapshot(
     return runId;
 }
 
+bool SequenceForwardingStore::markPointStarted(int runId, int queueIndex)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE sequence_forwarding_result SET status='IN_PROGRESS',sent_value=NULL,"
+                  "reason=NULL,finished_at=NULL WHERE run_id=? AND queue_index=? AND status='PENDING'");
+    query.addBindValue(runId);
+    query.addBindValue(queueIndex);
+    return query.exec() && query.numRowsAffected() == 1;
+}
+
 bool SequenceForwardingStore::finishRun(int runId, const QString &state, int processedCount,
                                         int succeededCount, int failedCount)
 {
-    if (runId <= 0)
+    Q_UNUSED(processedCount)
+    Q_UNUSED(succeededCount)
+    Q_UNUSED(failedCount)
+    if (runId <= 0 || !m_db.transaction())
         return false;
+    // 结果写入失败或异常退出时，保守收口在途点；不得用 Engine 内存计数替代审计明细。
     QSqlQuery query(m_db);
-    query.prepare("UPDATE sequence_forwarding_run SET state=?,processed_count=?,"
-                  "succeeded_count=?,failed_count=?,finished_at=CURRENT_TIMESTAMP WHERE id=?");
-    query.addBindValue(state);
-    query.addBindValue(processedCount);
-    query.addBindValue(succeededCount);
-    query.addBindValue(failedCount);
+    query.prepare("UPDATE sequence_forwarding_result SET status='UNKNOWN',"
+                  "reason='写入已派发，但最终结果未可靠保存；请核对实际模型状态',"
+                  "finished_at=CURRENT_TIMESTAMP WHERE run_id=? AND status='IN_PROGRESS'");
     query.addBindValue(runId);
-    return query.exec();
+    if (!query.exec()) {
+        m_db.rollback();
+        return false;
+    }
+    query.prepare("UPDATE sequence_forwarding_run SET state=?,"
+        "processed_count=(SELECT COUNT(*) FROM sequence_forwarding_result WHERE run_id=? AND status<>'PENDING'),"
+        "succeeded_count=(SELECT COUNT(*) FROM sequence_forwarding_result WHERE run_id=? AND status='COMPLETED'),"
+        "failed_count=(SELECT COUNT(*) FROM sequence_forwarding_result WHERE run_id=? AND status NOT IN ('PENDING','COMPLETED')),"
+        "finished_at=CURRENT_TIMESTAMP WHERE id=?");
+    query.addBindValue(state);
+    for (int i = 0; i < 4; ++i)
+        query.addBindValue(runId);
+    if (!query.exec() || query.numRowsAffected() != 1 || !m_db.commit()) {
+        m_db.rollback();
+        return false;
+    }
+    return true;
 }
 
 bool SequenceForwardingStore::saveResult(const SequenceForwardingResultRecord &result)
@@ -315,21 +342,17 @@ bool SequenceForwardingStore::recoverInterruptedRuns(int projectId)
     if (projectId <= 0)
         return false;
     QSqlQuery query(m_db);
-    query.prepare(
-        "UPDATE sequence_forwarding_run SET "
-        "state='INTERRUPTED',"
-        "processed_count=(SELECT COUNT(*) FROM sequence_forwarding_result r "
-        " WHERE r.run_id=sequence_forwarding_run.id AND r.status<>'PENDING'),"
-        "succeeded_count=(SELECT COUNT(*) FROM sequence_forwarding_result r "
-        " WHERE r.run_id=sequence_forwarding_run.id AND r.status='COMPLETED'),"
-        "failed_count=(SELECT COUNT(*) FROM sequence_forwarding_result r "
-        " WHERE r.run_id=sequence_forwarding_run.id "
-        " AND r.status<>'PENDING' AND r.status<>'COMPLETED'),"
-        "finished_at=CURRENT_TIMESTAMP WHERE project_id=? AND state='RUNNING'");
+    query.prepare("SELECT id FROM sequence_forwarding_run WHERE project_id=? AND state='RUNNING'");
     query.addBindValue(projectId);
-    if (!query.exec()) {
-        qWarning() << "Recover interrupted sequence forwarding runs failed:" << query.lastError().text();
+    if (!query.exec())
         return false;
+    QVector<int> ids;
+    while (query.next())
+        ids.append(query.value(0).toInt());
+    query.finish();
+    for (int id : ids) {
+        if (!finishRun(id, QStringLiteral("INTERRUPTED"), 0, 0, 0))
+            return false;
     }
     return true;
 }

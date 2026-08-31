@@ -393,10 +393,11 @@ bool ExcelReportWriter::exportAcceptanceReport(const QString &filePath, QTableWi
 
 bool ExcelReportWriter::exportSequenceForwardingReport(
     const QString &filePath, const QString &projectName,
-    const SequenceForwardingRunRecord &run,
+    const SequenceForwardingRunRecord &savedRun,
     const QVector<SequenceForwardingResultRecord> &results,
     const QVector<SequenceForwardingAttemptRecord> &attempts)
 {
+    const auto run = SequenceForwardingPolicy::summarizeResults(savedRun, results);
     if (!run.isValid())
         return false;
 
@@ -431,7 +432,7 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
             {QStringLiteral("任务点数"), QString::number(run.totalCount)},
             {QStringLiteral("已处理"), QString::number(run.processedCount)},
             {QStringLiteral("成功"), QString::number(run.succeededCount)},
-            {QStringLiteral("失败"), QString::number(run.failedCount)},
+            {QStringLiteral("异常"), QString::number(run.failedCount)},
             {QStringLiteral("未执行"), QString::number(qMax(0, run.totalCount - run.processedCount))}};
         int row = 3;
         for (const auto &detail : details) {
@@ -467,11 +468,7 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
             xlsx.write(row, 6, result.rcdReference);
             xlsx.write(row, 7, result.scdReference);
             xlsx.write(row, 8, result.iedName);
-            xlsx.write(row, 9, result.status == QLatin1String("COMPLETED")
-                ? QStringLiteral("完成")
-                : result.status == QLatin1String("PENDING") ? QStringLiteral("未执行")
-                : result.status == QLatin1String("UNKNOWN") ? QStringLiteral("状态未知")
-                : QStringLiteral("失败"));
+            xlsx.write(row, 9, SequenceForwardingPolicy::resultStatusText(result.status));
             xlsx.write(row, 10, result.sentValue);
             xlsx.write(row, 11, result.reason);
             xlsx.write(row, 12,
@@ -495,7 +492,7 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
             xlsx.write(row, 2, attempt.attemptNo);
             xlsx.write(row, 3, attempt.action);
             xlsx.write(row, 4, attempt.value);
-            xlsx.write(row, 5, attempt.success ? QStringLiteral("成功") : QStringLiteral("失败"));
+            xlsx.write(row, 5, attempt.success ? QStringLiteral("成功") : QStringLiteral("异常"));
             xlsx.write(row, 6, attempt.reason);
             xlsx.write(row, 7, attempt.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
             xlsx.write(row, 8, attempt.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));

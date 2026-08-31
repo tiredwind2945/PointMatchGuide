@@ -99,6 +99,8 @@ public:
     /// 一次遍历全点表，并将连续变更行合并为 dataChanged 通知，避免在多 IED
     /// 工程中按 IED 重复扫描点表、逐行刷新导致界面卡顿。
     void setIedRunningStates(bool serverRunning, const QSet<QString> &connectedIeds);
+    /// 单个 Association 变化仅更新所属 IED 的连续行，不扫描其他 IED。
+    void setIedRunningState(const QString &iedName, bool running);
 
     /// 用 P6 模型的 DO 描述覆盖点表描述（与客户端显示一致，引用经匹配）
     void applyP6Descs(const QMap<QString, QString> &p6Descs);

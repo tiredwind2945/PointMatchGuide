@@ -1,4 +1,4 @@
-#include "sequenceforwardingpolicy.h"
+#include "sequenceforwarding.h"
 
 #include <QSet>
 
@@ -7,6 +7,32 @@
 
 #include <algorithm>
 #include <limits>
+
+QString SequenceForwardingPolicy::resultStatusText(const QString &status)
+{
+    if (status == QLatin1String("COMPLETED")) return QStringLiteral("已完成");
+    if (status == QLatin1String("PENDING")) return QStringLiteral("未执行");
+    if (status == QLatin1String("IN_PROGRESS")) return QStringLiteral("执行中");
+    if (status == QLatin1String("PARTIAL")) return QStringLiteral("部分完成");
+    if (status == QLatin1String("UNKNOWN")) return QStringLiteral("结果未知");
+    return QStringLiteral("失败");
+}
+
+SequenceForwardingRunRecord SequenceForwardingPolicy::summarizeResults(
+    SequenceForwardingRunRecord run, const QVector<SequenceForwardingResultRecord> &results)
+{
+    run.processedCount = run.succeededCount = run.failedCount = 0;
+    for (const auto &result : results) {
+        if (result.status == QLatin1String("PENDING") || result.status == QLatin1String("IN_PROGRESS"))
+            continue;
+        ++run.processedCount;
+        if (result.status == QLatin1String("COMPLETED"))
+            ++run.succeededCount;
+        else
+            ++run.failedCount;
+    }
+    return run;
+}
 
 namespace SequenceForwardingPolicy {
 

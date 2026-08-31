@@ -222,6 +222,7 @@ public:
     bool finishSequenceForwardingRun(int runId, const QString &state, int processedCount,
                                      int succeededCount, int failedCount);
     bool saveSequenceForwardingResult(const SequenceForwardingResultRecord &result);
+    bool markSequenceForwardingPointStarted(int runId, int queueIndex);
     bool saveSequenceForwardingAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadSequenceForwardingAttempts(int runId);
     SequenceForwardingRunRecord loadLatestSequenceForwardingRun(int projectId);

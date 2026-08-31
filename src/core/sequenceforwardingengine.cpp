@@ -2,19 +2,27 @@
 
 #include <algorithm>
 #include "pointmatchtransport.h"
-#include "sequenceforwardingpolicy.h"
+#include "sequenceforwarding.h"
 
 SequenceForwardingEngine::SequenceForwardingEngine(PointMatchTransport *transport,
                                                    QObject *parent)
     : QObject(parent)
     , m_transport(transport)
 {
+    // Engine 可能在服务已连接后创建；缓存真实初态，首次断开也必须通知页面。
+    m_lastNotifiedReady = isLinkReady();
     m_intervalTimer.setSingleShot(true);
     connect(&m_intervalTimer, &QTimer::timeout, this, &SequenceForwardingEngine::startNext);
     m_attemptTimer.setSingleShot(true);
     connect(&m_attemptTimer, &QTimer::timeout, this,
             &SequenceForwardingEngine::executeCurrentAttempt);
     if (m_transport) {
+        connect(m_transport, &PointMatchTransport::updateFinished,
+                this, &SequenceForwardingEngine::onUpdateFinished);
+        connect(m_transport, &PointMatchTransport::updateDelayed, this, [this](quint64 id) {
+            if (m_running && id == m_pendingRequest)
+                stop(); // 超时但已执行的写入必须等实际结果，停止后不再派发/重试。
+        });
         connect(m_transport, &PointMatchTransport::channelStateChanged,
                 this, &SequenceForwardingEngine::onChannelStateChanged);
     }
@@ -51,6 +59,10 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
     m_phaseAttemptCount = 0;
     m_attemptNo = 0;
     m_yxManualValue = false;
+    m_pendingRequest = 0;
+    m_pointDispatched = false;
+    m_successfulValues.clear();
+    m_hadActualAttempt = false;
     m_running = true;
     m_paused = false;
     m_stopping = false;
@@ -100,7 +112,7 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items, int 
 
 void SequenceForwardingEngine::pause()
 {
-    if (!m_running || m_paused)
+    if (!m_running || m_paused || m_stopping)
         return;
     m_intervalTimer.stop();
     m_attemptTimer.stop();
@@ -132,13 +144,16 @@ void SequenceForwardingEngine::stop()
     m_intervalTimer.stop();
     m_attemptTimer.stop();
     emit stateChanged(QStringLiteral("正在停止"));
-    finishRun(SequenceForwardingFinishReason::UserStopped);
+    if (m_pendingRequest)
+        m_transport->cancelUpdate(m_pendingRequest);
+    if (!m_pendingRequest && !m_completing && !m_dispatching)
+        settleStoppedPoint();
 }
 
 void SequenceForwardingEngine::startNext()
 {
     // 停止状态可能仍有排队中的调用到达；此时直接忽略，绝不调度下一点。
-    if (!m_running || m_paused || m_stopping)
+    if (!m_running || m_paused || m_stopping || m_pendingRequest)
         return;
     if (m_index >= m_items.size()) {
         finishRun(SequenceForwardingFinishReason::Completed);
@@ -181,7 +196,10 @@ bool SequenceForwardingEngine::isValidSingleTypeTask(
 void SequenceForwardingEngine::processCurrent()
 {
     const SequenceForwardingItem &item = m_items.at(m_index);
-    if (!m_transport->is61850PointReady(item.scdReference, item.pointType)) {
+    m_pointDispatched = false;
+    m_hadActualAttempt = false;
+    m_successfulValues.clear();
+    if (!m_transport->isAsyncPointReady(item.scdReference, item.pointType)) {
         // 目标点位当时不可用视为该点失败（不阻塞后续点）。
         finishCurrent(QStringLiteral("FAILED"), {}, QStringLiteral("IEC 61850 点位当前不可用"));
         return;
@@ -225,72 +243,128 @@ void SequenceForwardingEngine::processCurrent()
 
 void SequenceForwardingEngine::scheduleCurrentAttempt()
 {
-    if (m_running && !m_paused && !m_stopping && m_writePhase != WritePhase::None)
+    if (m_running && !m_paused && !m_stopping && !m_pendingRequest
+        && m_writePhase != WritePhase::None)
         m_attemptTimer.start(0);
 }
 
 void SequenceForwardingEngine::executeCurrentAttempt()
 {
-    if (!m_running || m_paused || m_stopping || m_writePhase == WritePhase::None)
+    if (!m_running || m_paused || m_stopping || m_pendingRequest
+        || m_writePhase == WritePhase::None)
         return;
-    const quint64 generation = m_runGeneration;
-    const SequenceForwardingItem item = m_items.at(m_index);
-    const QDateTime startedAt = QDateTime::currentDateTime();
-    bool success = false;
-    QString action;
-    QString value;
+    const auto item = m_items.at(m_index);
+    if (!m_pointDispatched) {
+        m_dispatching = true;
+        m_pointDispatched = true;
+        emit pointDispatching(m_index + 1, item);
+        m_dispatching = false;
+        if (m_stopping) {
+            settleStoppedPoint();
+            return;
+        }
+    }
+    if (m_paused)
+        return;
+    m_attemptStartedAt = QDateTime::currentDateTime();
+    QVariant value;
     switch (m_writePhase) {
     case WritePhase::YxOff:
-        action = QStringLiteral("YX_OFF");
-        value = QStringLiteral("分");
-        success = m_transport->simulateYX(item.scdReference, false, 0, startedAt);
+        m_attemptAction = QStringLiteral("YX_OFF");
+        m_attemptValue = QStringLiteral("分");
+        value = false;
         break;
     case WritePhase::YxOn:
-        action = QStringLiteral("YX_ON");
-        value = QStringLiteral("合");
-        success = m_transport->simulateYX(item.scdReference, true, 0, startedAt);
+        m_attemptAction = QStringLiteral("YX_ON");
+        m_attemptValue = QStringLiteral("合");
+        value = true;
         break;
     case WritePhase::YxManual:
-        action = QStringLiteral("YX_WRITE");
-        value = m_currentSentValue;
-        success = m_transport->simulateYX(item.scdReference, m_yxManualValue, 0, startedAt);
+        m_attemptAction = QStringLiteral("YX_WRITE");
+        m_attemptValue = m_currentSentValue;
+        value = m_yxManualValue;
         break;
     case WritePhase::YcTarget:
-        action = QStringLiteral("YC_WRITE");
-        value = m_currentSentValue;
-        success = m_transport->simulateYC(item.scdReference, m_ycTargetValue, 0, startedAt);
+        m_attemptAction = QStringLiteral("YC_WRITE");
+        m_attemptValue = m_currentSentValue;
+        value = m_ycTargetValue;
         break;
     case WritePhase::None:
         return;
     }
-    if (!m_running || m_stopping || generation != m_runGeneration)
+    m_pendingRequest = m_transport->requestUpdate(item.scdReference, item.pointType,
+                                                  value, m_attemptStartedAt);
+    if (!m_pendingRequest)
+        completeAttempt(PointMatchTransport::UpdateResult::Rejected);
+}
+
+void SequenceForwardingEngine::onUpdateFinished(quint64 requestId,
+                                                PointMatchTransport::UpdateResult result)
+{
+    // 编号匹配同时隔离旧任务、已取消请求和其他通信使用者的回执。
+    if (!m_running || !m_pendingRequest || requestId != m_pendingRequest)
         return;
-    const QString reason = success ? QString() : QStringLiteral("IEC 61850 模型更新失败");
-    emitAttempt(++m_attemptNo, action, value, success, reason, startedAt);
-    // 持久化槽位可能同步调用 stop()，终态之后不得再回报点完成或调度重试。
-    if (!m_running || m_stopping || generation != m_runGeneration)
-        return;
-    if (!success) {
-        ++m_phaseAttemptCount;
-        if (m_phaseAttemptCount < m_config.retryCount + 1) {
-            scheduleCurrentAttempt();
-            return;
-        }
-        const QString failure = m_writePhase == WritePhase::YxOff
-            ? QStringLiteral("遥信分状态写入失败，未发送合状态")
-            : m_writePhase == WritePhase::YxOn ? QStringLiteral("遥信合状态写入失败")
-            : m_writePhase == WritePhase::YxManual ? QStringLiteral("遥信设置值写入失败")
-                                                : QStringLiteral("遥测目标值写入失败");
-        finishCurrent(QStringLiteral("FAILED"), m_currentSentValue, failure);
-        return;
-    }
-    if (m_writePhase == WritePhase::YxOff) {
+    m_pendingRequest = 0;
+    completeAttempt(result);
+}
+
+void SequenceForwardingEngine::completeAttempt(PointMatchTransport::UpdateResult outcome)
+{
+    using Outcome = PointMatchTransport::UpdateResult;
+    m_completing = true;
+    const bool success = outcome == Outcome::Updated;
+    const bool cancelled = outcome == Outcome::Cancelled;
+    const bool timedOut = outcome == Outcome::TimedOut;
+    const bool offPhase = m_writePhase == WritePhase::YxOff;
+    if (success)
+        m_successfulValues.append(m_attemptValue);
+    if (!cancelled && !timedOut)
+        m_hadActualAttempt = true;
+    const QString detail = success ? QString()
+        : cancelled ? QStringLiteral("请求在执行前取消，未写入模型")
+        : timedOut ? QStringLiteral("请求排队超时，已取消且未写入模型")
+                   : QStringLiteral("IEC 61850 模型更新失败");
+    emitAttempt(++m_attemptNo, m_attemptAction, m_attemptValue, success,
+                detail, m_attemptStartedAt);
+    // 持久化槽可能调用 stop()；先结算已经确认的本次写入，再发布运行终态。
+    if (success && !offPhase) {
+        finishCurrent(QStringLiteral("COMPLETED"), m_successfulValues.join(QStringLiteral("→")), {});
+    } else if (timedOut) {
+        stop();
+        finishCurrent(m_successfulValues.isEmpty() ? QStringLiteral("FAILED")
+                                                  : QStringLiteral("PARTIAL"),
+                      m_successfulValues.join(QStringLiteral("→")), detail);
+    } else if (m_stopping || cancelled) {
+        if (!m_stopping)
+            stop();
+    } else if (success) {
         m_writePhase = WritePhase::YxOn;
         m_phaseAttemptCount = 0;
-        scheduleCurrentAttempt();
-        return;
+    } else if (++m_phaseAttemptCount > m_config.retryCount) {
+        finishCurrent(m_successfulValues.isEmpty() ? QStringLiteral("FAILED")
+                                                  : QStringLiteral("PARTIAL"),
+                      m_successfulValues.join(QStringLiteral("→")),
+                      offPhase ? QStringLiteral("遥信分状态写入失败，未发送合状态") : detail);
     }
-    finishCurrent(QStringLiteral("COMPLETED"), m_currentSentValue, {});
+    m_completing = false;
+    if (m_stopping)
+        settleStoppedPoint();
+    else if (m_writePhase != WritePhase::None)
+        scheduleCurrentAttempt();
+}
+
+void SequenceForwardingEngine::settleStoppedPoint()
+{
+    if (m_pendingRequest || m_completing || m_dispatching)
+        return;
+    if (m_pointDispatched && m_writePhase != WritePhase::None) {
+        const QString status = !m_successfulValues.isEmpty() ? QStringLiteral("PARTIAL")
+            : m_hadActualAttempt ? QStringLiteral("FAILED") : QStringLiteral("PENDING");
+        finishCurrent(status, m_successfulValues.join(QStringLiteral("→")),
+                      status == QLatin1String("PENDING") ? QStringLiteral("停止时尚未写入")
+                      : QStringLiteral("任务停止，当前点未完成全部写入"));
+    }
+    finishRun(SequenceForwardingFinishReason::UserStopped);
 }
 
 void SequenceForwardingEngine::emitAttempt(int attemptNo, const QString &action,
@@ -315,21 +389,29 @@ void SequenceForwardingEngine::emitAttempt(int attemptNo, const QString &action,
 void SequenceForwardingEngine::finishCurrent(const QString &status, const QString &sentValue,
                                              const QString &reason)
 {
-    if (!m_running || m_stopping)
+    if (!m_running)
         return;
     const quint64 generation = m_runGeneration;
     m_attemptTimer.stop();
     m_writePhase = WritePhase::None;
+    m_pointDispatched = false;
     SequenceForwardingResult result;
     result.item = m_items.at(m_index);
     result.queueIndex = m_index + 1;
     result.status = status;
     result.sentValue = sentValue;
     result.reason = reason;
-    result.finishedAt = QDateTime::currentDateTime();
+    // 执行前取消时保留手动计划值，但不能伪造完成时刻或已确认发送值。
+    if (status == QLatin1String("PENDING")) {
+        if (sequenceForwardingTransferModeForType(m_config, result.item.pointType)
+            == SequenceForwardingTransferMode::Manual)
+            result.sentValue = m_currentSentValue;
+    } else {
+        result.finishedAt = QDateTime::currentDateTime();
+    }
     if (status == QLatin1String("COMPLETED"))
         ++m_succeeded;
-    else
+    else if (status != QLatin1String("PENDING"))
         ++m_failed;
     // 先提交全部计数再通知持久化；槽位中停止时摘要也必须满足 processed=success+failed。
     ++m_index;
@@ -352,14 +434,17 @@ void SequenceForwardingEngine::finishRun(SequenceForwardingFinishReason reason)
     m_writePhase = WritePhase::None;
     emit stateChanged(reason == SequenceForwardingFinishReason::Completed
         ? QStringLiteral("已完成") : QStringLiteral("已停止"));
-    emit finished(m_items.size(), m_index, m_succeeded, m_failed, reason);
+    emit finished(m_items.size(), m_succeeded + m_failed, m_succeeded, m_failed, reason);
     m_finishing = false;
 }
 
 void SequenceForwardingEngine::onChannelStateChanged()
 {
     const bool ready = isLinkReady();
-    emit readinessChanged(ready);
+    if (ready != m_lastNotifiedReady) {
+        m_lastNotifiedReady = ready;
+        emit readinessChanged(ready);
+    }
     // 运行时断开不丢失快照；暂停后由用户在链路恢复后明确继续。
     if (m_running && !m_paused && !m_stopping && !ready)
         pause();

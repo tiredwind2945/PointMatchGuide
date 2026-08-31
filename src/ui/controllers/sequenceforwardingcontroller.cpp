@@ -1,7 +1,8 @@
 #include "sequenceforwardingcontroller.h"
+#include "sequenceforwardingtable.h"
 
 #include "core/sequenceforwardingengine.h"
-#include "core/sequenceforwardingpolicy.h"
+#include "core/sequenceforwarding.h"
 #include "core/refmatcher.h"
 #include "custom_widgets/filterheaderview.h"
 #include "dbmanager.h"
@@ -303,6 +304,13 @@ void SequenceForwardingController::init()
             [transferModeChanged](bool checked) { transferModeChanged(PointType::YC, checked); });
 
     if (m_engine) {
+        connect(m_engine, &SequenceForwardingEngine::pointDispatching, this,
+                [this](int queueIndex, const SequenceForwardingItem &) {
+            if (!DBManager::instance().markSequenceForwardingPointStarted(m_activeRunId, queueIndex)) {
+                m_persistenceFailed = true;
+                m_engine->stop(); // 写前标记失败，禁止向协议线程派发。
+            }
+        });
         connect(m_engine, &SequenceForwardingEngine::pointStarted, this,
                 [this](int index, int total, const SequenceForwardingItem &item) {
                     QTableWidget *table = tableForType(ui, item.pointType);
@@ -322,8 +330,9 @@ void SequenceForwardingController::init()
                 });
         connect(m_engine, &SequenceForwardingEngine::pointFinished,
                 this, [this](const SequenceForwardingResult &result) {
-                    updateRowState(result);
                     persistResult(result);
+                    if (!m_persistenceFailed)
+                        updateRowState(result);
                 });
         connect(m_engine, &SequenceForwardingEngine::attemptRecorded,
                 this, &SequenceForwardingController::persistAttempt);
@@ -343,7 +352,7 @@ void SequenceForwardingController::init()
                         setStatusText(activeType, summary);
                     finishActiveRun(total, completed, succeeded, failed, reason);
                     updateActionButtons();
-                    if (reason == SequenceForwardingFinishReason::Completed) {
+                    if (reason == SequenceForwardingFinishReason::Completed && !m_persistenceFailed) {
                         QMessageBox box(QApplication::activeWindow());
                         box.setWindowTitle(QStringLiteral("顺序转发完成"));
                         box.setText(QStringLiteral("顺序转发已完成：%1 个点，成功 %2 个，失败 %3 个。")
@@ -403,8 +412,12 @@ void SequenceForwardingController::ensureTaskTablesLoaded()
 
 void SequenceForwardingController::reset()
 {
-    if (m_engine && m_engine->isRunning())
+    if (m_engine && m_engine->isRunning()) {
+        m_resetPending = true;
         m_engine->stop();
+        return; // 在途写入尚未结算时保留 runId 和数据库生命周期。
+    }
+    m_resetPending = false;
     ui->tbw_sequence_forwarding_yx->setRowCount(0);
     ui->tbw_sequence_forwarding_yc->setRowCount(0);
     setTaskStatistics(PointType::YX, 0, 0, 0);
@@ -488,7 +501,8 @@ void SequenceForwardingController::refilterTable(QTableWidget *table)
         }
         if (visible && failuresOnly) {
             const QTableWidgetItem *status = table->item(row, kColumnExecutionStatus);
-            visible = status && status->text() == QStringLiteral("失败");
+            visible = status && QStringList{QStringLiteral("失败"), QStringLiteral("部分完成"),
+                                            QStringLiteral("结果未知")}.contains(status->text());
         }
         table->setRowHidden(row, !visible);
     }
@@ -684,6 +698,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     if (m_engine && m_engine->isRunning())
         return;
 
+    // 重建后是新编辑器，即使模式相同也需要应用一次使能状态。
+    m_appliedTransferModes.remove(pointType);
     captureManualValues(table, pointType);
     // 只在同工程刷新时复用选择；按 RCD 主键保留，不能依赖变化后的行号。
     const int currentProjectId = DBManager::instance().isProjectOpen()
@@ -920,6 +936,11 @@ void SequenceForwardingController::applyTransferMode(int pointType)
 {
     const bool manual = isManualTransferMode(pointType);
     const bool running = m_engine && m_engine->isRunning();
+    const auto mode = qMakePair(manual, running);
+    if (m_appliedTransferModes.contains(pointType)
+        && m_appliedTransferModes.value(pointType) == mode)
+        return;
+    m_appliedTransferModes.insert(pointType, mode);
     QTableWidget *table = tableForType(ui, pointType);
     table->setColumnHidden(kColumnConfiguredValue, !manual);
 
@@ -1264,6 +1285,10 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId)
     m_activePointType = pointType;
     m_persistenceFailed = false;
     setRunStatistics(pointType, 0, 0);
+    QSet<int> selectedIds;
+    for (const auto &item : snapshot)
+        selectedIds.insert(item.rcdPointId);
+    SequenceForwardingTable::beginRun(tableForType(ui, pointType), selectedIds);
     if (!m_engine->start(snapshot, config)) {
         DBManager::instance().finishSequenceForwardingRun(
             m_activeRunId, QStringLiteral("START_FAILED"), 0, 0, 0);
@@ -1286,7 +1311,7 @@ void SequenceForwardingController::updateActionButtons()
                 && table->item(row, kColumnSelect)->data(kRoleExecutable).toBool()) {
                 hasChecked = true;
                 if (!isManualTransferMode(pointType))
-                    continue;
+                    return true;
                 const QVariant value = manualValueForRow(table, row, pointType);
                 bool yxValue = false;
                 double ycValue = 0.0;
@@ -1331,28 +1356,19 @@ void SequenceForwardingController::updateActionButtons()
 
 void SequenceForwardingController::updateRowState(const SequenceForwardingResult &result)
 {
-    QTableWidget *table = tableForType(ui, result.item.pointType);
-    for (int row = 0; row < table->rowCount(); ++row) {
-        if (rcdPointIdForRow(table, row) != result.item.rcdPointId) {
-            continue;
-        }
-        const bool succeeded = result.status == QLatin1String("COMPLETED");
-        setStatusItem(table, row, kColumnExecutionStatus,
-                      succeeded ? QStringLiteral("已完成") : QStringLiteral("失败"),
-                      succeeded ? StatusTone::Success : StatusTone::Error,
-                      result.reason);
-        table->item(row, kColumnSentValue)->setText(result.sentValue);
-        table->item(row, kColumnReason)->setText(result.reason);
-        table->item(row, kColumnFinishedAt)->setText(
-            result.finishedAt.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss")));
-        if (succeeded)
-            ++m_runSucceededCounts[result.item.pointType];
-        else
-            ++m_runFailedCounts[result.item.pointType];
-        setRunStatistics(result.item.pointType, m_runSucceededCounts.value(result.item.pointType),
-                         m_runFailedCounts.value(result.item.pointType));
-        break;
-    }
+    SequenceForwardingResultRecord record;
+    record.rcdPointId = result.item.rcdPointId;
+    record.status = result.status;
+    record.sentValue = result.sentValue;
+    record.reason = result.reason;
+    record.finishedAt = result.finishedAt;
+    SequenceForwardingTable::applyResult(tableForType(ui, result.item.pointType), record);
+    if (result.status == QLatin1String("COMPLETED"))
+        ++m_runSucceededCounts[result.item.pointType];
+    else if (result.status != QLatin1String("PENDING"))
+        ++m_runFailedCounts[result.item.pointType];
+    setRunStatistics(result.item.pointType, m_runSucceededCounts.value(result.item.pointType),
+                     m_runFailedCounts.value(result.item.pointType));
 }
 
 void SequenceForwardingController::persistResult(const SequenceForwardingResult &result)
@@ -1410,14 +1426,31 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
                      : QStringLiteral("COMPLETED");
     const bool finished = DBManager::instance().finishSequenceForwardingRun(
         m_activeRunId, state, completed, succeeded, failed);
-    if (!finished)
+    if (!finished) {
+        m_persistenceFailed = true;
         setStatusText(m_activePointType, QStringLiteral("转发结束，但运行摘要保存失败。"));
-    setRunStatistics(m_activePointType, succeeded, failed);
+    }
+    // 最终画面与报告均从落库明细投影，覆盖写入失败、未执行和停止前的“执行中”。
+    auto records = DBManager::instance().loadSequenceForwardingResults(m_activeRunId);
+    auto *table = tableForType(ui, m_activePointType);
+    for (auto &record : records) {
+        if (record.status == QLatin1String("IN_PROGRESS")) {
+            // 收口写库也失败时，仅在页面明确标注未知，不能留下仍在执行的假象。
+            record.status = QStringLiteral("UNKNOWN");
+            record.reason = QStringLiteral("最终记录保存失败，请核对实际模型状态");
+        }
+        SequenceForwardingTable::applyResult(table, record);
+    }
+    const auto summary = SequenceForwardingPolicy::summarizeResults({}, records);
+    setRunStatistics(m_activePointType, summary.succeededCount, summary.failedCount);
+    refilterTable(table);
     m_activeRunId = 0;
     m_activeProjectId = 0;
     m_activePointType = PointType::Unknown;
     Q_UNUSED(total)
     emit reportDataChanged();
+    if (m_resetPending)
+        reset();
 }
 
 void SequenceForwardingController::setStatusText(int pointType, const QString &text)
@@ -1457,11 +1490,11 @@ void SequenceForwardingController::setRunStatistics(int pointType, int succeeded
         ui->lbl_sequence_forwarding_yx_succeeded->setText(
             QStringLiteral("成功：%1").arg(succeeded));
         ui->lbl_sequence_forwarding_yx_failed->setText(
-            QStringLiteral("失败：%1").arg(failed));
+            QStringLiteral("异常：%1").arg(failed));
         return;
     }
     ui->lbl_sequence_forwarding_yc_succeeded->setText(
         QStringLiteral("成功：%1").arg(succeeded));
     ui->lbl_sequence_forwarding_yc_failed->setText(
-        QStringLiteral("失败：%1").arg(failed));
+        QStringLiteral("异常：%1").arg(failed));
 }

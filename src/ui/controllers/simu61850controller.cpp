@@ -6,6 +6,7 @@
 #include "dbmanager.h"
 #include "core/iec61850clientreadinesspolicy.h"
 #include "ui/simuuihelper.h"
+#include "ui/framepreviewbuffer.h"
 #include "./include/networkhelper.h"
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
@@ -246,9 +247,14 @@ void Simu61850Controller::init()
         m_view.clientSessions->horizontalHeader()->setStretchLastSection(true);
         m_view.clientSessions->verticalHeader()->setVisible(false);
     }
-    m_clientSessionRefreshTimer = new QTimer(this);
+    m_framePreview = std::make_unique<FramePreviewBuffer>(m_view.frames);
+    m_clientSessionRefreshTimer = std::make_unique<QTimer>(this).release();
     m_clientSessionRefreshTimer->setSingleShot(true);
     connect(m_clientSessionRefreshTimer, &QTimer::timeout, this, [this]() {
+        if (m_connectionViewDirty) {
+            m_connectionViewDirty = false;
+            updateIedTreeStatus();
+        }
         updateClientSessionTable();
         updateStatsBar();
         if (m_pendingReportControlEnabledCount == 0
@@ -407,6 +413,7 @@ bool Simu61850Controller::ensureServer()
     // Ported61850Server 构造时会初始化底层全局 MMS 状态，所以必须先取得唯一所有权。
     g_61850ServerOwner = this;
     m_server = std::make_unique<Ported61850Server>(nullptr);
+    bindAsyncUpdates();
     Ported61850Server *server = m_server.get();
     connect(server, &Ported61850Server::shutdownFinished, this, [this, server] {
         if (m_server.get() != server)
@@ -444,13 +451,13 @@ bool Simu61850Controller::ensureServer()
     connect(server, &Ported61850Server::frameSent, this,
             [this](const QByteArray &raw) {
                 if (Iec61850Simu::shouldDisplayRawFrame(!m_activeGiReports.isEmpty()))
-                    appendFrameToList(m_view.frames, raw, true);
+                    m_framePreview->enqueue(raw, true);
             },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::frameReceived, this,
             [this](const QByteArray &raw) {
                 if (Iec61850Simu::shouldDisplayRawFrame(!m_activeGiReports.isEmpty()))
-                    appendFrameToList(m_view.frames, raw, false);
+                    m_framePreview->enqueue(raw, false);
             },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::errorOccurred, this,
@@ -713,7 +720,8 @@ void Simu61850Controller::updateStatsBar()
     if (!m_scdFile.isEmpty())
         scdFile = QFileInfo(m_scdFile).fileName();
 
-    int iedCount = m_model ? m_model->uniqueIEDNames().size() : 0;
+    // IED 树已在点表加载时去重；统计刷新不再重复扫描整张点表。
+    const int iedCount = m_iedModel ? m_iedModel->rowCount() : 0;
     int clientsA = 0;
     int clientsB = 0;
     for (const auto &association : m_clientAssociations) {
@@ -869,7 +877,7 @@ void Simu61850Controller::reloadClientReadinessConfig()
     emit reportReadinessChanged();
 }
 
-bool Simu61850Controller::isPointReady(const QString &ref, int pointType) const
+bool Simu61850Controller::isPointReady(const QString &ref, int pointType, bool checkProtocolModel) const
 {
     if (!isServerRunning() || !m_model || !m_server)
         return false;
@@ -885,7 +893,7 @@ bool Simu61850Controller::isPointReady(const QString &ref, int pointType) const
     const bool typeCompatible =
         (pointType == PointType::YX && targetType == PointType::YX)
         || (pointType == PointType::YC && targetType == PointType::YC);
-    return typeCompatible && m_server->hasDataReference(ref)
+    return typeCompatible && (!checkProtocolModel || m_server->hasDataReference(ref))
         && Iec61850ClientReadinessPolicy::isForwardingReady(
             point.iedName, clientReceiverSessions(), m_clientReadinessConfig);
 }
@@ -1010,58 +1018,6 @@ void Simu61850Controller::updateIedTreeStatus()
     // 点表行灰显联动：批量更新避免每个 IED 都重复扫描完整点表。
     if (m_model)
         m_model->setIedRunningStates(srvRunning, connectedIeds);
-}
-
-void Simu61850Controller::updateClientSessionTable()
-{
-    if (!m_view.clientSessions)
-        return;
-    m_view.clientSessions->setRowCount(0);
-    const QList<quint64> associationIds = m_clientAssociations.keys();
-    for (quint64 associationId : associationIds) {
-        const PowerComm::Iec61850::AssociationInfo association =
-            m_clientAssociations.value(associationId);
-        const int row = m_view.clientSessions->rowCount();
-        m_view.clientSessions->insertRow(row);
-        const Iec61850ClientRole role = Iec61850ClientReadinessPolicy::roleForRemoteIp(
-            association.remoteIp, m_clientReadinessConfig);
-        const QSet<QString> reportControls = m_clientReportControls.value(associationId);
-        QStringList reportReferences = reportControls.values();
-        reportReferences.sort();
-        const quint64 submittedCount = m_clientSubmittedReportCounts.value(associationId);
-        const QDateTime lastReportAt = m_clientLastReportTimes.value(associationId);
-        const QString iedAndLeg = association.networkLeg.isEmpty()
-            ? association.iedName
-            : QStringLiteral("%1 / %2网").arg(association.iedName, association.networkLeg);
-        const QString reportState = reportReferences.isEmpty()
-            ? QStringLiteral("未启用")
-            : QStringLiteral("已启用（%1）").arg(reportReferences.join(QStringLiteral("；")));
-        const QStringList cells{
-            Iec61850ClientReadinessPolicy::roleName(role),
-            QString::number(associationId), association.remoteIp, iedAndLeg,
-            QStringLiteral("已连接"), reportState, QString::number(submittedCount),
-            lastReportAt.isValid()
-                ? lastReportAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
-                : QStringLiteral("---")};
-        for (int column = 0; column < cells.size(); ++column) {
-            auto *item = new QTableWidgetItem(cells.at(column));
-            item->setToolTip(cells.at(column));
-            if (column == 0) {
-                item->setForeground(role == Iec61850ClientRole::Unknown
-                    ? QBrush(QColor(200, 110, 0)) : QBrush(Qt::darkGreen));
-            } else if (column == 5 && reportReferences.isEmpty()) {
-                item->setForeground(QBrush(QColor(200, 110, 0)));
-            }
-            m_view.clientSessions->setItem(row, column, item);
-        }
-    }
-}
-
-void Simu61850Controller::scheduleClientSessionTableRefresh()
-{
-    if (!m_clientSessionRefreshTimer || m_clientSessionRefreshTimer->isActive())
-        return;
-    m_clientSessionRefreshTimer->start(200);
 }
 
 bool Simu61850Controller::hasActiveReceiver() const
@@ -1441,6 +1397,8 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_pendingReportControlEnabledCount = 0;
         m_pendingReportControlDisabledCount = 0;
         m_activeGiReports.clear();
+        if (m_framePreview)
+            m_framePreview->discardPending();
         emit clientCountChanged(0);
         emit reportReadinessChanged();
     }
@@ -1462,13 +1420,13 @@ void Simu61850Controller::onAssociationConnected(
     // 在 A/B 网建立多条连接时断开错删。
     if (association.associationId != 0)
         m_clientAssociations.insert(association.associationId, association);
+    refreshAssociationPointState(association.iedName);
     emit clientCountChanged(clientCount());
     emit reportReadinessChanged();
     updateStatusBar();
     updateActionButtons();
-    updateIedTreeStatus();
-    updateStatsBar();
-    updateClientSessionTable();
+    m_connectionViewDirty = true;
+    scheduleClientSessionTableRefresh();
 }
 
 void Simu61850Controller::onAssociationDisconnected(
@@ -1478,6 +1436,7 @@ void Simu61850Controller::onAssociationDisconnected(
     m_clientReportControls.remove(association.associationId);
     m_clientSubmittedReportCounts.remove(association.associationId);
     m_clientLastReportTimes.remove(association.associationId);
+    refreshAssociationPointState(association.iedName);
     emit clientCountChanged(clientCount());
     emit reportReadinessChanged();
     updateStatusBar();
@@ -1488,9 +1447,8 @@ void Simu61850Controller::onAssociationDisconnected(
         appendEvent("接收方已断开，自动模拟已停止");
     }
     updateActionButtons();
-    updateIedTreeStatus();
-    updateStatsBar();
-    updateClientSessionTable();
+    m_connectionViewDirty = true;
+    scheduleClientSessionTableRefresh();
 }
 
 void Simu61850Controller::onReportControlStateChanged(
@@ -1621,7 +1579,7 @@ void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
 {
     // 数据变化 → 更新 P6/触发 Report。手动操作由调用入口记录摘要；
     // 自动模拟和批量复位不逐点写 UI 日志，避免高频刷新主线程。
-    if (m_server && m_server->isRunning()) {
+    if (!m_applyingConfirmedUpdate && m_server && m_server->isRunning()) {
         const bool updated = m_server->updateData(ied, ref, value, quality, timestamp);
         if (m_forwardUpdateInProgress)
             m_forwardUpdateSucceeded = updated;

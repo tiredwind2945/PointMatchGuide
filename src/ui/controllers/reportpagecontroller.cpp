@@ -173,7 +173,7 @@ void ReportPageController::configureForMode()
                                : (masterSim ? QStringLiteral("确认通过")
                                          : (station ? QStringLiteral("一致")
                                                     : QStringLiteral("P6更新成功"))));
-    ui->grp_rpt_fail->setTitle(sequenceForwarding ? QStringLiteral("本地更新失败")
+    ui->grp_rpt_fail->setTitle(sequenceForwarding ? QStringLiteral("本地更新异常")
                                : (masterSim ? QStringLiteral("异常/未通过")
                                          : (station ? QStringLiteral("不一致")
                                                     : QStringLiteral("处理失败"))));
@@ -198,7 +198,7 @@ void ReportPageController::configureForMode()
     } else if (masterStation || sequenceForwarding) {
         ui->tbw_rpt_typestat->setColumnCount(5);
         ui->tbw_rpt_typestat->setHorizontalHeaderLabels(sequenceForwarding
-            ? QStringList{"类型", "任务点数", "本地更新成功", "本地更新失败", "本地成功率"}
+            ? QStringList{"类型", "任务点数", "本地更新成功", "本地更新异常", "本地成功率"}
             : QStringList{"类型", "处理数", "更新成功", "处理失败", "成功率"});
     } else {
         ui->tbw_rpt_typestat->setColumnCount(5);
@@ -228,7 +228,7 @@ void ReportPageController::configureForMode()
     QSignalBlocker blocker(ui->cmb_rpt_status);
     ui->cmb_rpt_status->clear();
     if (sequenceForwarding) {
-        ui->cmb_rpt_status->addItems({"全部状态", "完成", "失败", "未执行", "状态未知"});
+        ui->cmb_rpt_status->addItems({"全部状态", "完成", "失败", "未执行", "结果未知", "部分完成", "执行中"});
     } else if (station) {
         ui->cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
                                       "TIMEOUT 超时", "后台一致", "后台可疑", "后台未找到"});
@@ -286,20 +286,7 @@ void ReportPageController::buildSequenceForwardingReport()
     }
     m_sequenceResults = DBManager::instance().loadSequenceForwardingResults(m_sequenceRun.id);
     m_sequenceAttempts = DBManager::instance().loadSequenceForwardingAttempts(m_sequenceRun.id);
-    if (m_sequenceRun.state == QLatin1String("RUNNING")) {
-        m_sequenceRun.processedCount = 0;
-        m_sequenceRun.succeededCount = 0;
-        m_sequenceRun.failedCount = 0;
-        for (const auto &result : m_sequenceResults) {
-            if (result.status == QLatin1String("COMPLETED")) {
-                ++m_sequenceRun.processedCount;
-                ++m_sequenceRun.succeededCount;
-            } else if (result.status != QLatin1String("PENDING")) {
-                ++m_sequenceRun.processedCount;
-                ++m_sequenceRun.failedCount;
-            }
-        }
-    }
+    m_sequenceRun = SequenceForwardingPolicy::summarizeResults(m_sequenceRun, m_sequenceResults);
     m_data.total = m_sequenceRun.totalCount;
     m_data.executed = m_sequenceRun.processedCount;
     m_data.pass = m_sequenceRun.succeededCount;
@@ -473,7 +460,7 @@ void ReportPageController::rebuildDetailTable()
                 .arg(m_data.backendNotFound));
     } else if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
         ui->lbl_rpt_summary->setText(m_sequenceRun.isValid()
-            ? QStringLiteral("本次运行（%1）：任务 %2，已处理 %3，成功 %4，失败 %5，未执行 %6。"
+            ? QStringLiteral("本次运行（%1）：任务 %2，已处理 %3，成功 %4，异常 %5，未执行 %6。"
                              "“完成”仅表示本地 IEC 61850 模型更新，不代表外部验收。")
                   .arg(sequenceForwardingTransferModeName(m_sequenceRun.transferMode))
                   .arg(m_data.total).arg(m_data.executed).arg(m_data.pass).arg(m_data.fail)
@@ -506,7 +493,7 @@ bool ReportPageController::filterRow(const ReportRow &r) const
     if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
         const QStringList statuses{QString(), QStringLiteral("COMPLETED"),
                        QStringLiteral("FAILED"), QStringLiteral("PENDING"),
-                       QStringLiteral("UNKNOWN")};
+                       QStringLiteral("UNKNOWN"), QStringLiteral("PARTIAL"), QStringLiteral("IN_PROGRESS")};
         const int index = ui->cmb_rpt_status->currentIndex();
         if (index > 0 && index < statuses.size() && r.status != statuses.at(index))
             return false;
@@ -541,10 +528,7 @@ void ReportPageController::appendRow(QTableWidget *table, const ReportRow &r, bo
     table->insertRow(row);
     QString displayStatus = r.status;
     if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
-        displayStatus = r.status == QLatin1String("COMPLETED") ? QStringLiteral("完成")
-            : r.status == QLatin1String("PENDING") ? QStringLiteral("未执行")
-            : r.status == QLatin1String("UNKNOWN") ? QStringLiteral("状态未知")
-            : QStringLiteral("失败");
+        displayStatus = SequenceForwardingPolicy::resultStatusText(r.status);
     } else if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
         static const QMap<QString, QString> statusTexts{
             {QStringLiteral("UPDATED"), QStringLiteral("P6更新成功")},

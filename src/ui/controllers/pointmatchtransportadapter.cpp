@@ -18,6 +18,10 @@ PointMatchTransportAdapter::PointMatchTransportAdapter(
                 this, [this]() { emit channelStateChanged(); });
     }
     if (m_simu61850) {
+        connect(m_simu61850, &Simu61850Controller::updateFinished,
+                this, &PointMatchTransport::updateFinished);
+        connect(m_simu61850, &Simu61850Controller::updateDelayed,
+                this, &PointMatchTransport::updateDelayed);
         connect(m_simu61850, &Simu61850Controller::mmsWriteReceived,
                 this, &PointMatchTransport::mmsWriteReceived);
         connect(m_simu61850, &Simu61850Controller::serverStateChanged,
@@ -43,6 +47,14 @@ bool PointMatchTransportAdapter::is61850PointReady(const QString &reference, int
 { return m_simu61850 && m_simu61850->isPointReady(reference, pointType); }
 bool PointMatchTransportAdapter::readYXValue(const QString &reference, bool &value) const
 { return m_simu61850 && m_simu61850->readYXValue(reference, value); }
+
+bool PointMatchTransportAdapter::isAsyncPointReady(const QString &reference, int pointType) const
+{ return m_simu61850 && m_simu61850->isPointReady(reference, pointType, false); }
+quint64 PointMatchTransportAdapter::requestUpdate(const QString &reference, int pointType,
+                                                  const QVariant &value, const QDateTime &timestamp)
+{ return m_simu61850 ? m_simu61850->requestUpdate(reference, pointType, value, timestamp) : 0; }
+void PointMatchTransportAdapter::cancelUpdate(quint64 requestId)
+{ if (m_simu61850) m_simu61850->cancelUpdate(requestId); }
 bool PointMatchTransportAdapter::simulateYX(const QString &reference, bool value, quint8 quality,
                                             const QDateTime &timestamp)
 { return m_simu61850 && m_simu61850->simulateYX(reference, value, quality, timestamp); }

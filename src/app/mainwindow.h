@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 
 #include <QWidget>
 #include <QMenu>
@@ -90,6 +91,8 @@ private:
     void saveAndStart61850();
     void closeEvent(QCloseEvent *event) override;
     void closeCurrentProject();
+    /// 异步写入收口前保留工程数据库；完成后在下一轮事件循环继续关闭/切换。
+    bool deferUntilSequenceStopped(const std::function<void()> &continuation);
     void refreshRecentProjectsMenu();
     /// 刷新接收方列表中各源 IP 的连接/报告状态。
     void update61850ClientReceiverStatus();

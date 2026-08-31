@@ -1,4 +1,5 @@
 #pragma once
+#include "core/pointmatchtransport.h"
 
 #include <QObject>
 #include <QMap>
@@ -33,6 +34,7 @@ class QEvent;
 class QThread;
 class QTreeView;
 class QWidget;
+class FramePreviewBuffer;
 namespace PowerComm::Iec61850::Goose { class GooseEngine; }
 
 /// 61850 模拟页面控件绑定。
@@ -137,7 +139,11 @@ public:
     bool readYXValue(const QString &ref, bool &value) const;
 
     /// 正式转发前检查目标 IED association、Reference、P6 节点和目标类型。
-    bool isPointReady(const QString &ref, int pointType) const;
+    bool isPointReady(const QString &ref, int pointType, bool checkProtocolModel = true) const;
+    /// 顺序转发专用的异步入口；确认协议写入后再同步页面模型。
+    quint64 requestUpdate(const QString &ref, int pointType, const QVariant &value,
+                          const QDateTime &timestamp);
+    void cancelUpdate(quint64 requestId);
 
     /// 由通道建立页触发服务启动/由顶栏触发服务停止。
     void setExternalListenSocket(qintptr socketDescriptor);
@@ -148,6 +154,8 @@ public:
     void applyP6DescsToModel();
 
 signals:
+    void updateFinished(quint64 requestId, PointMatchTransport::UpdateResult result);
+    void updateDelayed(quint64 requestId);
     /// 转发真实 Server 状态与远动客户端数量，供通道建立页显示运行态。
     void serverStateChanged(Ported61850Server::ServerState state);
     void clientCountChanged(int count);
@@ -200,8 +208,9 @@ private:
     void updateIedTreeStatus();
     /// 刷新逐 association 的连接、RCB、RptEna 与报告提交状态。
     void updateClientSessionTable();
-    /// 高频 Report/RCB 状态变化只批量刷新会话表，避免每帧重建 QTableWidget 卡住 UI。
+    /// 接入和 Report/RCB 状态合并刷新；连接准入及点运行态仍立即更新。
     void scheduleClientSessionTableRefresh();
+    void refreshAssociationPointState(const QString &iedName);
     QVector<Iec61850ClientReceiverSession> clientReceiverSessions() const;
     /// 是否有 Report/GOOSE 接收方：服务运行且（有客户端连接或 GOOSE 发布中）
     bool hasActiveReceiver() const;
@@ -274,9 +283,20 @@ private:
     /// 活跃总召期间不把大量原始报告帧逐条投递到主线程报文列表。
     QSet<QString> m_activeGiReports;
     bool m_forwardUpdateInProgress = false;
+    void bindAsyncUpdates();
+    struct PendingUpdate {
+        QString reference;
+        int pointType = 0;
+        QVariant value;
+        QDateTime timestamp;
+    };
+    QHash<quint64, PendingUpdate> m_pendingUpdates;
+    bool m_applyingConfirmedUpdate = false;
     bool m_forwardUpdateSucceeded = false;
     QTimer *m_autoTimer = nullptr;
     QTimer *m_clientSessionRefreshTimer = nullptr;
+    std::unique_ptr<FramePreviewBuffer> m_framePreview;
+    bool m_connectionViewDirty = false;
     int m_autoRow = -1;
     int m_autoTick = 0;
     double m_autoStep = 1.0;

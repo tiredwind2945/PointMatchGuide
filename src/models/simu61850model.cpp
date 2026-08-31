@@ -1,11 +1,11 @@
 #include "simu61850model.h"
 #include "simu61850pointloader.h"
-#include "dbmanager.h"
 #include "../include/constexprstring.h"
 #include <QSet>
 #include <QColor>
 #include <QtMath>
 #include <QStringList>
+#include <algorithm>
 
 Simu61850Model::Simu61850Model(QObject *parent)
     : QAbstractTableModel(parent)
@@ -118,33 +118,6 @@ QVariant Simu61850Model::headerData(int section, Qt::Orientation orientation, in
 }
 
 // ================= 数据加载 =================
-void Simu61850Model::loadFromDB(int projectId)
-{
-    QVector<Simu61850Point> points;
-    auto scdPoints = DBManager::instance().loadScdPoints(projectId);
-    points.reserve(scdPoints.size());
-    for (const auto &sp : scdPoints) {
-        // 展示遥信/遥测/遥控/遥调（PointType::YX~YT），过滤其他类型点
-        if (sp.pointType < PointType::YX || sp.pointType > PointType::YT)
-            continue;
-
-        Simu61850Point pt;
-        pt.iedName   = sp.iedName;
-        pt.lnClass   = sp.lnClass;
-        pt.lnInst    = sp.lnInst;
-        pt.fc        = sp.fc;
-        pt.doName    = sp.doName;
-        pt.daName    = sp.daName;
-        pt.reference = sp.reference;
-        pt.desc      = sp.description;
-        pt.cdc       = sp.remark;
-        pt.pointType = sp.pointType;
-        points.append(pt);
-    }
-
-    loadPoints(std::move(points));
-}
-
 void Simu61850Model::loadFromScd(const QVector<IEDInfo> &ieds)
 {
     loadPoints(Iec61850Simu::pointsFromScd(ieds));
@@ -553,7 +526,9 @@ void Simu61850Model::setIedRunningStates(bool serverRunning,
     const auto notifyChangedRange = [this, &changedRangeStart, &changedRangeEnd]() {
         if (changedRangeStart < 0)
             return;
-        emit dataChanged(index(changedRangeStart, 0), index(changedRangeEnd, ColCount - 1));
+        // 连接只改变灰显，不改变显示值/排序/筛选条件。
+        emit dataChanged(index(changedRangeStart, 0), index(changedRangeEnd, ColCount - 1),
+                         {Qt::ForegroundRole});
         changedRangeStart = -1;
         changedRangeEnd = -1;
     };
@@ -577,6 +552,30 @@ void Simu61850Model::setIedRunningStates(bool serverRunning,
         }
     }
     notifyChangedRange();
+}
+
+void Simu61850Model::setIedRunningState(const QString &iedName, bool running)
+{
+    // loadPoints 保证 IED + reference 排序；二分定位后只遍历当前 IED 的点。
+    const auto first = std::lower_bound(m_points.cbegin(), m_points.cend(), iedName,
+        [](const Simu61850Point &point, const QString &name) { return point.iedName < name; });
+    int changedStart = -1;
+    int changedEnd = -1;
+    for (int row = int(first - m_points.cbegin()); row < m_points.size(); ++row) {
+        auto &point = m_points[row];
+        if (point.iedName != iedName)
+            break;
+        if (point.running == running)
+            continue;
+        point.running = running;
+        if (changedStart < 0)
+            changedStart = row;
+        changedEnd = row;
+    }
+    if (changedStart >= 0) {
+        emit dataChanged(index(changedStart, 0), index(changedEnd, ColCount - 1),
+                         {Qt::ForegroundRole});
+    }
 }
 
 void Simu61850Model::resetAllYX(bool onlyRunning)

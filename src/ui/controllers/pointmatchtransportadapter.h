@@ -20,6 +20,10 @@ public:
     int clientCount() const override;
     bool hasRequiredReportReceivers() const override;
     bool is61850PointReady(const QString &reference, int pointType) const override;
+    bool isAsyncPointReady(const QString &reference, int pointType) const override;
+    quint64 requestUpdate(const QString &reference, int pointType, const QVariant &value,
+                          const QDateTime &timestamp) override;
+    void cancelUpdate(quint64 requestId) override;
     bool readYXValue(const QString &reference, bool &value) const override;
     bool simulateYX(const QString &reference, bool value, quint8 quality,
                     const QDateTime &timestamp) override;

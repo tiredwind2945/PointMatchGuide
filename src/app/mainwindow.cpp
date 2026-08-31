@@ -653,6 +653,8 @@ bool MainWindow::isMasterSimWorkspaceActive() const
 
 void MainWindow::closeCurrentProject()
 {
+    if (deferUntilSequenceStopped([this]() { closeCurrentProject(); }))
+        return;
     if (m_netConfigCtrl->isReceiverNetworkBusy())
         return;
     if (m_currentProjectDir.isEmpty()) {
@@ -739,8 +741,12 @@ void MainWindow::refreshRecentProjectsMenu()
             if (m_netConfigCtrl->isReceiverNetworkBusy())
                 return;
             if (QFile::exists(path + "/project.db")) {
-                DBManager::instance().openProject(path);
-                loadProjectContext(path);
+                const auto open = [this, path]() {
+                    if (DBManager::instance().openProject(path))
+                        loadProjectContext(path);
+                };
+                if (!deferUntilSequenceStopped(open))
+                    open();
             } else {
                 QMessageBox::information(this, "提示",
                     "工程目录不存在或已损坏:\n" + path);

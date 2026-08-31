@@ -3,7 +3,7 @@
 #include <QSqlDatabase>
 #include <QVector>
 
-#include "core/sequenceforwardingtypes.h"
+#include "core/sequenceforwarding.h"
 
 /// 顺序转发参数、运行摘要和逐点结果的 SQLite 存储。
 ///
@@ -26,6 +26,8 @@ public:
                              const QString &operatorName);
     bool finishRun(int runId, const QString &state, int processedCount,
                    int succeededCount, int failedCount);
+    /// 首次派发前写入；若异常退出，IN_PROGRESS 只能恢复为 UNKNOWN，不能冒充未执行。
+    bool markPointStarted(int runId, int queueIndex);
     bool saveResult(const SequenceForwardingResultRecord &result);
     bool saveAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadAttempts(int runId) const;

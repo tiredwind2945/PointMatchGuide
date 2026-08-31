@@ -51,10 +51,7 @@ QString sequenceRunStateText(const QString &state)
 
 QString sequencePointStatusText(const QString &status)
 {
-    if (status == QLatin1String("COMPLETED")) return QStringLiteral("完成");
-    if (status == QLatin1String("PENDING")) return QStringLiteral("未执行");
-    if (status == QLatin1String("UNKNOWN")) return QStringLiteral("状态未知");
-    return QStringLiteral("失败");
+    return SequenceForwardingPolicy::resultStatusText(status);
 }
 
 QString sequencePointTypeText(int pointType)
@@ -326,11 +323,12 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 }
 
 bool ReportPdfWriter::writeSequenceForwarding(
-    const QString &projectName, const SequenceForwardingRunRecord &run,
+    const QString &projectName, const SequenceForwardingRunRecord &savedRun,
     const QVector<SequenceForwardingResultRecord> &results,
     const QVector<SequenceForwardingAttemptRecord> &attempts,
     const QString &filePath, QString *errorOut)
 {
+    const auto run = SequenceForwardingPolicy::summarizeResults(savedRun, results);
     if (!run.isValid()) {
         if (errorOut)
             *errorOut = QStringLiteral("缺少有效的顺序转发运行记录");
@@ -440,7 +438,7 @@ bool ReportPdfWriter::writeSequenceForwarding(
         {QStringLiteral("遥信规则"), yxRule},
         {QStringLiteral("遥测规则"), ycRule},
         {QStringLiteral("任务点数"), QString::number(run.totalCount)},
-        {QStringLiteral("已处理/成功/失败"), QStringLiteral("%1 / %2 / %3")
+        {QStringLiteral("已处理/成功/异常"), QStringLiteral("%1 / %2 / %3")
             .arg(run.processedCount).arg(run.succeededCount).arg(run.failedCount)}};
     for (int index = 0; index < summary.size(); index += 2) {
         ensureSpace(20);
@@ -506,7 +504,7 @@ bool ReportPdfWriter::writeSequenceForwarding(
         }
         tableRow({QString::number(attempt.queueIndex), QString::number(attempt.attemptNo),
                   attempt.action, attempt.value,
-                  attempt.success ? QStringLiteral("成功") : QStringLiteral("失败"),
+                  attempt.success ? QStringLiteral("成功") : QStringLiteral("异常"),
                   attempt.reason,
                   attempt.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
                   attempt.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},

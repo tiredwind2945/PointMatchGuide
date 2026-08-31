@@ -4,7 +4,7 @@
 #include <QString>
 #include <QVector>
 
-#include "core/sequenceforwardingtypes.h"
+#include "core/sequenceforwarding.h"
 
 class QTableWidget;
 

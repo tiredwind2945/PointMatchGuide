@@ -2,7 +2,7 @@
 
 #include <QString>
 #include "reportbuilder.h"
-#include "sequenceforwardingtypes.h"
+#include "sequenceforwarding.h"
 
 /// 验收报告 PDF 导出器（纯 QtGui 绘制，不依赖 Qt Widgets）
 ///

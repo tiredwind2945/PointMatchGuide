@@ -10,7 +10,7 @@ add_executable(pmg_dbmanagerlifecycle_test
     ../dbmanagerlifecycletest.cpp
     ${PMG_SOURCE}/core/dbmanager.cpp
     ${PMG_SOURCE}/core/refmatcher.cpp
-    ${PMG_SOURCE}/core/sequenceforwardingpolicy.cpp
+    ${PMG_SOURCE}/core/sequenceforwarding.cpp
     ${PMG_SOURCE}/store/configstore.cpp
     ${PMG_SOURCE}/store/projectstore.cpp
     ${PMG_SOURCE}/store/channelconfigstore.cpp

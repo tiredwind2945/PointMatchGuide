@@ -108,19 +108,23 @@
      <item row="0" column="1">
       <layout class="QHBoxLayout" name="hl_netcard">
        <item>
-      <widget class="QComboBox" name="cmb_netcard">
-       <property name="minimumSize">
-        <size>
-         <width>0</width>
-         <height>24</height>
-        </size>
-       </property>
-      </widget>
+        <widget class="QComboBox" name="cmb_netcard">
+         <property name="minimumSize">
+          <size>
+           <width>0</width>
+           <height>24</height>
+          </size>
+         </property>
+        </widget>
        </item>
        <item>
         <widget class="QToolButton" name="btn_refresh_netcards">
-         <property name="toolTip"><string>重新扫描网卡列表，保留已填写的网络参数</string></property>
-         <property name="toolButtonStyle"><enum>Qt::ToolButtonIconOnly</enum></property>
+         <property name="toolTip">
+          <string>重新扫描网卡列表，保留已填写的网络参数</string>
+         </property>
+         <property name="toolButtonStyle">
+          <enum>Qt::ToolButtonIconOnly</enum>
+         </property>
         </widget>
        </item>
       </layout>
@@ -186,6 +190,22 @@
       </widget>
      </item>
     </layout>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+     <property name="sizeType">
+      <enum>QSizePolicy::Minimum</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>20</width>
+       <height>18</height>
+      </size>
+     </property>
+    </spacer>
    </item>
    <item>
     <widget class="QLabel" name="lbl_ied_title">

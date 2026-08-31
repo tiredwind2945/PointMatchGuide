@@ -1,12 +1,15 @@
 #include "core/sequenceforwardingengine.h"
+#include "core/sequenceforwarding.h"
 #include "core/pointmatchtransport.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QHash>
+#include <QSet>
 #include <QTimer>
 
 #include <cstdio>
+#include <limits>
 
 namespace {
 
@@ -50,6 +53,46 @@ public:
         ycTargets.append(value);
         return updateSucceeds;
     }
+    int dispatchDelayMs = 0;
+    int completionDelayMs = 0;
+    int timeoutMs = -1;
+    quint64 nextRequestId = 0;
+    QSet<quint64> queued, executing;
+    quint64 requestUpdate(const QString &ref, int type, const QVariant &value,
+                          const QDateTime &timestamp) override
+    {
+        const quint64 id = ++nextRequestId;
+        queued.insert(id);
+        QTimer::singleShot(dispatchDelayMs, this, [this, id, ref, type, value, timestamp]() {
+            if (!queued.remove(id))
+                return;
+            executing.insert(id);
+            const bool success = type == PointType::YX
+                ? simulateYX(ref, value.toBool(), 0, timestamp)
+                : simulateYC(ref, value.toDouble(), 0, timestamp);
+            QTimer::singleShot(completionDelayMs, this, [this, id, success]() {
+                executing.remove(id);
+                emit updateFinished(id, success ? UpdateResult::Updated : UpdateResult::Rejected);
+            });
+        });
+        if (timeoutMs >= 0) {
+            QTimer::singleShot(timeoutMs, this, [this, id]() {
+                if (queued.remove(id))
+                    emit updateFinished(id, UpdateResult::TimedOut);
+                else if (executing.contains(id))
+                    emit updateDelayed(id);
+            });
+        }
+        return id;
+    }
+    void cancelUpdate(quint64 id) override
+    {
+        if (queued.remove(id)) {
+            QTimer::singleShot(0, this, [this, id]() {
+                emit updateFinished(id, UpdateResult::Cancelled);
+            });
+        }
+    }
     bool sendRemoteControl(int, bool) override { return false; }
     bool sendSetpoint(int, double) override { return false; }
 };
@@ -90,12 +133,113 @@ bool waitForFinish(SequenceForwardingEngine &engine, int timeoutMs = 1000)
     return finished;
 }
 
-}  // namespace
-
-int main(int argc, char *argv[])
+// 引擎回归：时序、暂停/停止、重试和发送值。
+int runEngineTests()
 {
-    QCoreApplication app(argc, argv);
     bool ok = true;
+    {
+        FakeTransport transport; // 构造时通道已经就绪。
+        SequenceForwardingEngine engine(&transport);
+        QVector<bool> readiness;
+        QObject::connect(&engine, &SequenceForwardingEngine::readinessChanged,
+                         [&](bool ready) { readiness.append(ready); });
+        transport.clients = 0;
+        emit transport.channelStateChanged();
+        ok &= require(readiness == QVector<bool>{false},
+                      "initially connected engine must notify its first disconnect");
+    }
+    {
+        FakeTransport transport;
+        transport.clients = 0;
+        SequenceForwardingEngine engine(&transport);
+        QVector<bool> readiness;
+        QObject::connect(&engine, &SequenceForwardingEngine::readinessChanged,
+                         [&](bool ready) { readiness.append(ready); });
+        // 未启动转发也会收到两个远动机的多 IED 接入通知；相同状态不应反复刷新 UI。
+        for (int i = 0; i < 200; ++i)
+            emit transport.channelStateChanged();
+        ok &= require(readiness.isEmpty(), "unchanged disconnected state must not flood idle UI");
+        transport.clients = 1;
+        for (int i = 0; i < 200; ++i)
+            emit transport.channelStateChanged();
+        ok &= require(readiness == QVector<bool>{true} && transport.yxWrites.isEmpty()
+                      && transport.ycWrites.isEmpty(), "idle connection burst must emit one readiness change and no writes");
+        ok &= require(engine.start({item(1, 1, PointType::YC, "YC1")}, 0),
+                      "ready task should start after connection burst");
+        transport.clients = 0;
+        emit transport.channelStateChanged();
+        ok &= require(engine.isPaused(), "disconnect must pause immediately without waiting for UI batching");
+        transport.clients = 1;
+        emit transport.channelStateChanged();
+        ok &= require(engine.isPaused() && readiness == QVector<bool>({true, false, true}),
+                      "reconnection must notify readiness but not automatically resume a paused task");
+        engine.stop();
+    }
+    {
+        FakeTransport transport;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingResult recorded;
+        int processed = -1;
+        QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
+                         [&](const auto &attempt) { if (attempt.action == "YX_OFF") engine.stop(); });
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const auto &result) { recorded = result; });
+        QObject::connect(&engine, &SequenceForwardingEngine::finished,
+                         [&](int, int count, int, int, auto) { processed = count; });
+        engine.start({item(1, 1, PointType::YX, "YX1")}, 0);
+        ok &= require(waitForFinish(engine) && recorded.status == "PARTIAL"
+                      && recorded.sentValue == QStringLiteral("分") && processed == 1
+                      && transport.yxWrites == QStringList{"YX1=0"},
+                      "off success followed by stop must persist a partial point, without on");
+    }
+    for (bool executing : {false, true}) {
+        FakeTransport transport;
+        transport.dispatchDelayMs = executing ? 0 : 50;
+        transport.completionDelayMs = executing ? 50 : 0;
+        transport.timeoutMs = 5;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.ycTransferMode = SequenceForwardingTransferMode::Automatic;
+        config.retryCount = 3;
+        QString status;
+        bool responsive = false, stillRunningAtDeadline = false;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const auto &result) { status = result.status; });
+        QTimer::singleShot(15, &engine, [&]() {
+            responsive = true;
+            stillRunningAtDeadline = engine.isRunning();
+        });
+        engine.start({item(1, 1, PointType::YC, "YC1"), item(2, 2, PointType::YC, "YC2")}, config);
+        ok &= require(waitForFinish(engine), "timed out request must settle");
+        QEventLoop drain;
+        QTimer::singleShot(65, &drain, &QEventLoop::quit);
+        drain.exec();
+        ok &= require(responsive && transport.ycTargets.size() == (executing ? 1 : 0)
+                      && status == (executing ? "COMPLETED" : "FAILED")
+                      && (!executing || stillRunningAtDeadline),
+                      "timeout must not block, duplicate, retry or declare executing write stopped early");
+    }
+    {
+        FakeTransport transport;
+        transport.dispatchDelayMs = 50;
+        SequenceForwardingEngine engine(&transport);
+        QString status;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const auto &result) { status = result.status; });
+        engine.start({item(1, 1, PointType::YC, "OLD")}, 0);
+        QTimer::singleShot(5, &engine, &SequenceForwardingEngine::stop);
+        ok &= require(waitForFinish(engine) && status == "PENDING", "queued cancellation stays unexecuted");
+        emit transport.updateFinished(1, PointMatchTransport::UpdateResult::Updated);
+        transport.dispatchDelayMs = 0;
+        engine.start({item(2, 1, PointType::YC, "NEW")}, 0);
+        ok &= require(waitForFinish(engine), "restart after cancellation must complete");
+        QEventLoop drain;
+        QTimer::singleShot(65, &drain, &QEventLoop::quit);
+        drain.exec();
+        ok &= require(transport.ycWrites == QStringList{"NEW=2.00"},
+                      "cancelled and stale callbacks cannot write into the next run");
+    }
+
 
     {
         FakeTransport transport;
@@ -281,6 +425,7 @@ int main(int argc, char *argv[])
         SequenceForwardingEngine engine(&transport);
         bool terminal = false;
         int results = 0;
+        bool resultAfterTerminal = false;
         int finishes = 0;
         QObject::connect(&engine, &SequenceForwardingEngine::finished,
                          [&](int, int, int, int, SequenceForwardingFinishReason) {
@@ -290,12 +435,12 @@ int main(int argc, char *argv[])
         QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
                          [&](const SequenceForwardingAttemptRecord &) { engine.stop(); });
         QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
-                         [&](const SequenceForwardingResult &) { ++results; });
+                         [&](const SequenceForwardingResult &) { resultAfterTerminal |= terminal; ++results; });
         ok &= require(engine.start({item(1, 1, PointType::YC, "YC1")}, 0), "停止测试应启动");
         ok &= require(waitForFinish(engine), "attempt 回调停止应结束任务");
         QCoreApplication::processEvents();
-        ok &= require(terminal && finishes == 1 && results == 0 && transport.ycTargets.size() == 1,
-                      "终态后不再回报点完成，也不得继续重试");
+        ok &= require(terminal && finishes == 1 && results == 1 && !resultAfterTerminal && transport.ycTargets.size() == 1,
+                      "确认过的写入先结算点结果，再结束运行；终态后无事件或重试");
     }
     // result 持久化槽位同步 stop 时，摘要计数必须已经一致。
     for (bool writeSucceeds : {true, false}) {
@@ -355,4 +500,261 @@ int main(int argc, char *argv[])
                       "手动/自动遥测的实际发送值、尝试记录和结果记录必须一致");
     }
     return ok ? 0 : 1;
+}
+
+SequenceForwardingItem item(int rcdId, int order, int type)
+{
+    SequenceForwardingItem result;
+    result.rcdPointId = rcdId;
+    result.scdPointId = rcdId;
+    result.orderIndex = order;
+    result.pointType = type;
+    result.scdReference = QStringLiteral("ref%1").arg(rcdId);
+    return result;
+}
+
+// 领域回归：参数代码、表格行集合、选择保留和可执行性。
+int runPolicyTests()
+{
+    bool ok = true;
+
+    SequenceForwardingConfig defaults;
+    ok &= require(defaults.yxTransferMode == SequenceForwardingTransferMode::Manual
+                      && defaults.ycTransferMode == SequenceForwardingTransferMode::Manual,
+                  "两个点类型默认均为手动转发");
+    for (const auto mode : {SequenceForwardingTransferMode::Manual,
+                            SequenceForwardingTransferMode::Automatic}) {
+        ok &= require(sequenceForwardingTransferModeFromCode(sequenceForwardingTransferModeCode(mode)) == mode,
+                      "转发模式持久化代码应可往返恢复");
+        ok &= require(!sequenceForwardingTransferModeName(mode).isEmpty(), "转发模式应有展示名称");
+    }
+    ok &= require(sequenceForwardingTransferModeFromCode(QString()) == SequenceForwardingTransferMode::Manual
+                      && sequenceForwardingTransferModeFromCode(QStringLiteral("UNKNOWN"))
+                          == SequenceForwardingTransferMode::Manual,
+                  "空或未知模式代码应安全回退手动模式");
+    defaults.yxTransferMode = SequenceForwardingTransferMode::Automatic;
+    ok &= require(sequenceForwardingTransferModeForType(defaults, PointType::YX)
+                          == SequenceForwardingTransferMode::Automatic
+                      && sequenceForwardingTransferModeForType(defaults, PointType::YC)
+                          == SequenceForwardingTransferMode::Manual,
+                  "遥信遥测模式必须独立读取");
+
+    // 首次加载默认全选；刷新、排序和切换子信号不扩大发送范围。
+    const QHash<int, bool> selection{{11, true}, {22, false}};
+    ok &= require(SequenceForwardingPolicy::restoredSelection(11, true, {}, true),
+                  "首次加载可执行点应默认选中");
+    ok &= require(!SequenceForwardingPolicy::restoredSelection(22, true, selection, false)
+                      && SequenceForwardingPolicy::restoredSelection(11, true, selection, false),
+                  "按稳定 RCD 主键保留取消和选中状态");
+    ok &= require(!SequenceForwardingPolicy::restoredSelection(33, true, selection, false),
+                  "刷新中新出现的点不应自动加入发送范围");
+    ok &= require(!SequenceForwardingPolicy::restoredSelection(11, false, selection, false)
+                      && !SequenceForwardingPolicy::restoredSelection(0, true, {}, true),
+                  "失效点和无 RCD 的参考行不可选中");
+    ok &= require(!SequenceForwardingPolicy::restoredSelection(11, true, {{11, false}}, false),
+                  "全不选后刷新仍不选中");
+    for (double value : {7.125, -0.001, 0.123456789012345, 1000000000.001, 0.0}) {
+        ok &= require(SequenceForwardingPolicy::formatYcValue(value).toDouble() == value,
+                      "遥测记录必须能无损还原为发送目标");
+    }
+
+    // 同类型判定
+    ok &= require(SequenceForwardingPolicy::isHomogeneous(
+                      {item(1, 1, PointType::YX), item(2, 2, PointType::YX)}),
+                  "同类型遥信集合应为同类型");
+    ok &= require(!SequenceForwardingPolicy::isHomogeneous({}),
+                  "空集合不应视为同类型");
+    ok &= require(!SequenceForwardingPolicy::isHomogeneous(
+                      {item(1, 1, PointType::YX), item(2, 2, PointType::YC)}),
+                  "遥信遥测混排不应视为同类型");
+    ok &= require(!SequenceForwardingPolicy::isHomogeneous(
+                      {item(1, 1, PointType::YK)}),
+                  "遥控不应视为顺序转发同类型");
+
+    // 顺序唯一性
+    ok &= require(SequenceForwardingPolicy::isOrderValid(
+                      {item(1, 1, PointType::YX), item(2, 3, PointType::YX)}),
+                  "非连续但唯一的顺序值应合法");
+    ok &= require(!SequenceForwardingPolicy::isOrderValid(
+                      {item(1, 1, PointType::YX), item(2, 1, PointType::YX)}),
+                  "重复顺序值应判为非法");
+    ok &= require(!SequenceForwardingPolicy::isOrderValid(
+                      {item(1, 0, PointType::YX)}),
+                  "缺失顺序（0）应判为非法");
+
+    // 可执行性原因代码
+    RcdPointRecord rcd;
+    rcd.id = 1;
+    rcd.orderIndex = 1;
+    rcd.pointType = PointType::YX;
+    PointMappingRecord mapping;
+    mapping.id = 9;
+    mapping.scdPointId = 5;
+    mapping.scdReference = QStringLiteral("IED1/ref");
+    mapping.scdPointType = PointType::YX;
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping).isEmpty(),
+                  "映射完整应可执行");
+    mapping.id = 0;
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping)
+                      == QStringLiteral("UNMAPPED"),
+                  "未映射应返回 UNMAPPED");
+    mapping.id = 9;
+    mapping.mappingStatus = QStringLiteral("MANUAL");
+    mapping.scdPointId = 0;
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping)
+                      == QStringLiteral("MAPPING_CONFLICT"),
+                  "映射冲突应返回 MAPPING_CONFLICT");
+    mapping.mappingStatus = QStringLiteral("CONFLICT");
+    mapping.scdPointId = 5;
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping)
+                      == QStringLiteral("MAPPING_CONFLICT"),
+                  "多个候选映射应返回 MAPPING_CONFLICT");
+    mapping.mappingStatus.clear();
+    mapping.scdPointId = 5;
+    mapping.scdReference.clear();
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping)
+                      == QStringLiteral("REFERENCE_EMPTY"),
+                  "Reference 为空应返回 REFERENCE_EMPTY");
+    mapping.scdReference = QStringLiteral("IED1/ref");
+    mapping.scdPointType = PointType::YC;
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping)
+                      == QStringLiteral("TYPE_MISMATCH"),
+                  "类型不兼容应返回 TYPE_MISMATCH");
+    mapping.scdPointType = PointType::YX;
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YK, rcd, mapping)
+                      == QStringLiteral("DIRECTION_UNSUPPORTED"),
+                  "遥控应返回 DIRECTION_UNSUPPORTED");
+    RcdPointRecord rcdBadOrder = rcd;
+    rcdBadOrder.orderIndex = 0;
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcdBadOrder, mapping)
+                      == QStringLiteral("ORDER_INVALID"),
+                  "无效顺序应返回 ORDER_INVALID");
+
+    // 遥测发送值：RCD 点号加偏移量。
+    SequenceForwardingConfig config;
+    config.ycValueOffset = 50.0;
+    double v = 0.0;
+    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 0, v) && v == 50.0,
+                  "点号 0 应使用偏移量本身");
+    ok &= require(SequenceForwardingPolicy::ycTestValue(config, 7, v) && v == 57.0,
+                  "点号 7 应发送点号加偏移量");
+
+    config.ycValueOffset = std::numeric_limits<double>::quiet_NaN();
+    ok &= require(!SequenceForwardingPolicy::ycTestValue(config, 1, v),
+                  "NaN 偏移量应拒发非法值");
+
+    // 手动值必须是明确且可写入的类型。
+    bool yxValue = false;
+    ok &= require(SequenceForwardingPolicy::manualYxValue(QVariant(true), yxValue) && yxValue,
+                  "手动遥信合状态应通过校验");
+    ok &= require(!SequenceForwardingPolicy::manualYxValue(QVariant(QStringLiteral("合")), yxValue),
+                  "手动遥信文本值不得隐式转换");
+    double ycValue = 0.0;
+    ok &= require(SequenceForwardingPolicy::manualYcValue(QVariant(12.5), ycValue)
+                      && qFuzzyCompare(ycValue + 1.0, 13.5),
+                  "手动遥测数值应通过校验");
+    ok &= require(!SequenceForwardingPolicy::manualYcValue(
+                      QVariant(std::numeric_limits<double>::infinity()), ycValue),
+                  "手动遥测 Inf 应拒绝发送");
+
+    // buildTaskRows：任务表以主站点表为行基准。
+    {
+        // 空输入应返回空集合。
+        const auto empty = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX, {}, {}, {});
+        ok &= require(empty.isEmpty(), "空输入应返回空行集合");
+
+        // 遥信场景：两个 YX 主站（一个已配对、一个未配对）、
+        // 一个 YX RCD、一个 YC RCD、一个 YK 主站。
+        // 非当前类型的主站/RCD 一律不进入本 Tab。
+        RcdPointRecord yxRcd;
+        yxRcd.id = 1;
+        yxRcd.orderIndex = 1;
+        yxRcd.pointType = PointType::YX;
+        RcdPointRecord ycRcd;
+        ycRcd.id = 2;
+        ycRcd.orderIndex = 2;
+        ycRcd.pointType = PointType::YC;
+        MasterPointRecord yxMaster;
+        yxMaster.id = 10;
+        yxMaster.masterPointNo = 3001;
+        yxMaster.pointType = PointType::YX;
+        MasterPointRecord yxMasterFree;
+        yxMasterFree.id = 11;
+        yxMasterFree.masterPointNo = 1001;
+        yxMasterFree.pointType = PointType::YX;
+        MasterPointRecord ykMaster;
+        ykMaster.id = 12;
+        ykMaster.masterPointNo = 5001;
+        ykMaster.pointType = PointType::YK;
+        PointMappingRecord paired;
+        paired.masterPointId = 10;
+        paired.rcdPointId = 1;
+
+        // 主站行全部保留（按点号升序），未配对的主站退化为参考行；
+        // 已配对 RCD 不再作为兜底行；YC/YK 被类型过滤掉。
+        const auto rows = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX,
+            {ycRcd, yxRcd},
+            {yxMaster, yxMasterFree, ykMaster},
+            {paired});
+        ok &= require(rows.size() == 2, "YX 应只得到 2 行（主站行）");
+        ok &= require(rows[0].masterPointId == 11 && rows[0].rcdPointId == 0,
+                      "未配对主站行（点号 1001）应在前且无 RCD");
+        ok &= require(rows[1].masterPointId == 10 && rows[1].rcdPointId == 1,
+                      "已配对主站行（点号 3001）应在后且携带 RCD");
+
+        // 无主站归属的 YX RCD 以兜底行保留，保证页面保留全部 RCD 点。
+        const auto fallback = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX, {yxRcd}, {}, {});
+        ok &= require(fallback.size() == 1
+                          && fallback[0].masterPointId == 0
+                          && fallback[0].rcdPointId == 1,
+                      "未被主站覆盖的 RCD 应保留为兜底行");
+
+        // 两个主站映射到同一 RCD：只归属第一个主站行，第二个退化为参考行，
+        // 避免同一 RCD 被重复转发。
+        PointMappingRecord dup2;
+        dup2.masterPointId = 11;
+        dup2.rcdPointId = 1;
+        const auto dup = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX, {yxRcd}, {yxMaster, yxMasterFree}, {paired, dup2});
+        ok &= require(dup.size() == 2
+                          && dup[0].rcdPointId == 1
+                          && dup[1].rcdPointId == 0,
+                      "同一 RCD 只归属一个主站行，重复主站退化为参考行");
+
+        // 非当前类型的主站不产生主站行；其指向的 RCD 作为兜底行保留。
+        PointMappingRecord wrongTypePairing;
+        wrongTypePairing.masterPointId = 12;   // YK 主站
+        wrongTypePairing.rcdPointId = 1;       // YX RCD
+        const auto wrongType = SequenceForwardingPolicy::buildTaskRows(
+            PointType::YX, {yxRcd}, {ykMaster}, {wrongTypePairing});
+        ok &= require(wrongType.size() == 1
+                          && wrongType[0].masterPointId == 0
+                          && wrongType[0].rcdPointId == 1,
+                      "非当前类型主站的关联 RCD 应作为兜底行保留");
+    }
+
+    return ok ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    // 合并源码和测试目标，但保留 CTest 的独立分组及单项失败定位。
+    const QStringList arguments = app.arguments();
+    if (arguments.size() == 1) {
+        int result = runEngineTests();
+        result |= runPolicyTests();
+        return result;
+    }
+    if (arguments.size() == 2 && arguments.at(1) == QLatin1String("--engine"))
+        return runEngineTests();
+    if (arguments.size() == 2 && arguments.at(1) == QLatin1String("--policy"))
+        return runPolicyTests();
+    require(false, "未知测试分组");
+    return 2;
 }

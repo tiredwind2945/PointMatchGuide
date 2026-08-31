@@ -4,7 +4,7 @@
 #include <QHash>
 #include <QVector>
 
-#include "core/sequenceforwardingtypes.h"
+#include "core/sequenceforwarding.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -83,6 +83,7 @@ private:
     int m_activeProjectId = 0;
     int m_activePointType = PointType::Unknown;
     bool m_persistenceFailed = false;
+    bool m_resetPending = false;
     QHash<QTableWidget *, QHash<int, QString>> m_columnFilters;
     /// 两个 Tab 独立记录本轮已落地的逐点结果，供失败筛选和统计展示。
     QHash<int, int> m_runSucceededCounts;
@@ -93,4 +94,6 @@ private:
     /// 仅用于页面切换的轻量判断；导入完成时仍通过 reloadTaskTables 强制刷新。
     int m_loadedProjectId = 0;
     bool m_taskTablesLoaded = false;
+    /// 编辑器使能只依赖模式和运行态，与每个 IED 的接入通知无关。
+    QHash<int, QPair<bool, bool>> m_appliedTransferModes;
 };

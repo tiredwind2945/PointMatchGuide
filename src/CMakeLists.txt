@@ -119,10 +119,16 @@ set(SRC_FILES
     ui/controllers/channelconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
     ui/controllers/simu61850controller.cpp
+    ui/controllers/simu61850controllerupdates.cpp
+    ui/controllers/simu61850controllersessions.cpp
+    ui/framepreviewbuffer.cpp
+    ui/framepreviewbuffer.h
     ui/controllers/stationremotecheckcontroller.cpp
     ui/controllers/pointmatchtransportadapter.cpp
     ui/controllers/masterstationpointmatchcontroller.cpp
     ui/controllers/sequenceforwardingcontroller.cpp
+    ui/controllers/sequenceforwardingtable.cpp
+    ui/controllers/sequenceforwardingtable.h
     ui/controllers/sequenceforwardingcontroller.h
     ui/controllers/backendverifycontroller.cpp
     ui/controllers/reportpagecontroller.cpp
@@ -146,9 +152,8 @@ core/iec61850dualnetworkpolicy.cpp
     core/stationremotecheckengine.cpp
     core/sequenceforwardingengine.cpp
     core/sequenceforwardingengine.h
-    core/sequenceforwardingpolicy.cpp
-    core/sequenceforwardingpolicy.h
-    core/sequenceforwardingtypes.h
+    core/sequenceforwarding.cpp
+    core/sequenceforwarding.h
     core/masterstationpointmatchengine.cpp
     core/masterstationpointmatchengine.h
     store/masterstationpointmatchstore.cpp
@@ -245,6 +250,7 @@ set(MODEL_FILES
     models/simu104model.cpp
     models/simu104filterproxy.cpp
     models/simu61850model.cpp
+    models/simu61850modelload.cpp
     models/simu61850pointloader.h
     models/simu61850filterproxy.cpp
     models/mappingmodel.cpp
@@ -434,14 +440,52 @@ target_link_libraries(pmg_pointtablestore_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_pointtablestore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME pointtablestore COMMAND pmg_pointtablestore_test)
 
-# 顺序转发状态机：覆盖按 RCD 顺序执行、遥信/遥测隔离、链路前置条件和单点失败。
+# 顺序转发按“领域/执行、存储、报告”组织测试源码；保留六个 CTest 分组。
+add_executable(pmg_sequenceforwardingtable_test
+    test/sequenceforwardingtabletest.cpp
+    ui/controllers/sequenceforwardingtable.cpp
+    core/sequenceforwarding.cpp)
+target_include_directories(pmg_sequenceforwardingtable_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_sequenceforwardingtable_test PRIVATE Qt5::Widgets)
+set_target_properties(pmg_sequenceforwardingtable_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME sequenceforwardingtable COMMAND pmg_sequenceforwardingtable_test)
+set_tests_properties(sequenceforwardingtable PROPERTIES TIMEOUT 30 LABELS "ui;sequenceforwarding")
+
+# 不启动协议服务：模拟接入状态和报文突发，验证界面限流及点准入即时更新。
+add_executable(pmg_iec61850uiburst_test
+    test/iec61850uibursttest.cpp
+    ui/framepreviewbuffer.cpp
+    ui/framepreviewbuffer.h
+    models/simu61850model.cpp
+    models/simu61850model.h)
+target_include_directories(pmg_iec61850uiburst_test PRIVATE
+    ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/models)
+target_link_libraries(pmg_iec61850uiburst_test PRIVATE Qt5::Widgets Qt5::Test PowerComm::Data)
+set_target_properties(pmg_iec61850uiburst_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850uiburst COMMAND pmg_iec61850uiburst_test -o -,txt)
+set_tests_properties(iec61850uiburst PROPERTIES TIMEOUT 30 LABELS "ui;integration;smoke")
+if(WIN32)
+    set_tests_properties(iec61850uiburst PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
+else()
+    set_tests_properties(iec61850uiburst PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+add_executable(pmg_iec61850dataupdaterequest_test
+    ${POWERCOMMCORE_SOURCE_DIR}/tests/testiec61850dataupdaterequest.cpp
+    ${POWERCOMMCORE_SOURCE_DIR}/src/iec61850/dataupdaterequest.cpp)
+target_include_directories(pmg_iec61850dataupdaterequest_test PRIVATE
+    ${POWERCOMMCORE_SOURCE_DIR}/src/iec61850)
+target_link_libraries(pmg_iec61850dataupdaterequest_test PRIVATE Qt5::Core)
+set_target_properties(pmg_iec61850dataupdaterequest_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850dataupdaterequest COMMAND pmg_iec61850dataupdaterequest_test)
+set_tests_properties(iec61850dataupdaterequest PROPERTIES TIMEOUT 30 LABELS "unit;protocol")
+
 add_executable(pmg_sequenceforwardingengine_test
     test/sequenceforwardingenginetest.cpp
     core/sequenceforwardingengine.cpp
     core/sequenceforwardingengine.h
-    core/sequenceforwardingpolicy.cpp
-    core/sequenceforwardingpolicy.h
-    core/sequenceforwardingtypes.h
+    core/sequenceforwarding.cpp
+    core/sequenceforwarding.h
     core/pointmatchtransport.h
 )
 target_include_directories(pmg_sequenceforwardingengine_test PRIVATE
@@ -451,31 +495,19 @@ target_include_directories(pmg_sequenceforwardingengine_test PRIVATE
 target_link_libraries(pmg_sequenceforwardingengine_test PRIVATE Qt5::Core)
 set_target_properties(pmg_sequenceforwardingengine_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
-add_test(NAME sequenceforwardingengine COMMAND pmg_sequenceforwardingengine_test)
+add_test(NAME sequenceforwardingengine COMMAND pmg_sequenceforwardingengine_test --engine)
+add_test(NAME sequenceforwardingpolicy COMMAND pmg_sequenceforwardingengine_test --policy)
 
-# Engine/Store 集成：精度贯通与真实 SQLite 写入失败时的停止、报告统计。
-add_executable(pmg_sequenceforwardingpersistence_test
-    test/sequenceforwardingpersistencetest.cpp
+# Store 单元回归与 Engine/Store 写入失败集成共用源码和目标。
+add_executable(pmg_sequenceforwardingstore_test
+    test/sequenceforwardingstoretest.cpp
+    core/sequenceforwarding.cpp
+    core/sequenceforwarding.h
     core/sequenceforwardingengine.cpp
     core/sequenceforwardingengine.h
     core/pointmatchtransport.h
-    core/sequenceforwardingpolicy.cpp
-    store/sequenceforwardingstore.cpp
-)
-
-target_include_directories(pmg_sequenceforwardingpersistence_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_sequenceforwardingpersistence_test PRIVATE Qt5::Core Qt5::Sql)
-set_target_properties(pmg_sequenceforwardingpersistence_test PROPERTIES
-    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
-add_test(NAME sequenceforwardingpersistence COMMAND pmg_sequenceforwardingpersistence_test)
-
-# 顺序转发持久化：参数、运行摘要和逐点结果必须在页面刷新后可稳定恢复。
-add_executable(pmg_sequenceforwardingstore_test
-    test/sequenceforwardingstoretest.cpp
-    core/sequenceforwardingpolicy.cpp
     store/sequenceforwardingstore.cpp
     store/sequenceforwardingstore.h
-    core/sequenceforwardingtypes.h
 )
 target_include_directories(pmg_sequenceforwardingstore_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -484,24 +516,9 @@ target_include_directories(pmg_sequenceforwardingstore_test PRIVATE
 )
 target_link_libraries(pmg_sequenceforwardingstore_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_sequenceforwardingstore_test PROPERTIES
-    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-add_test(NAME sequenceforwardingstore COMMAND pmg_sequenceforwardingstore_test)
-
-# 顺序转发纯函数规则：同类型/顺序唯一性/可执行性原因代码/遥测值策略。
-add_executable(pmg_sequenceforwardingpolicy_test
-    test/sequenceforwardingpolicytest.cpp
-    core/sequenceforwardingpolicy.cpp
-    core/sequenceforwardingpolicy.h
-    core/sequenceforwardingtypes.h
-)
-target_include_directories(pmg_sequenceforwardingpolicy_test PRIVATE
-    ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/core
-)
-target_link_libraries(pmg_sequenceforwardingpolicy_test PRIVATE Qt5::Core)
-set_target_properties(pmg_sequenceforwardingpolicy_test PROPERTIES
-    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-add_test(NAME sequenceforwardingpolicy COMMAND pmg_sequenceforwardingpolicy_test)
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME sequenceforwardingstore COMMAND pmg_sequenceforwardingstore_test --store)
+add_test(NAME sequenceforwardingpersistence COMMAND pmg_sequenceforwardingstore_test --persistence)
 
 # 多 Client 报告就绪策略：角色识别、IED 隔离与 RptEna 断开。
 add_executable(pmg_iec61850clientreadinesspolicy_test
@@ -547,42 +564,29 @@ set_target_properties(pmg_linuxdirectlinkroutetransaction_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME linuxdirectlinkroutetransaction COMMAND pmg_linuxdirectlinkroutetransaction_test)
 
-# 顺序转发 Excel 报告冒烟：确保摘要和逐点记录能够输出为可读取文件。
+# Excel/PDF 共用报告测试目标，各自独立执行并使用独立临时目录。
 add_executable(pmg_sequenceforwardingreport_test
     test/sequenceforwardingreporttest.cpp
     report/excelreportwriter.cpp
     report/excelreportwriter.h
-    core/sequenceforwardingtypes.h
+    core/reportpdfwriter.cpp
+    core/reportpdfwriter.h
+    core/reportbuilder.h
+    core/sequenceforwarding.cpp
+    core/sequenceforwarding.h
+    core/projectmode.cpp
+    core/projectmode.h
 )
 target_include_directories(pmg_sequenceforwardingreport_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
 )
 target_link_libraries(pmg_sequenceforwardingreport_test PRIVATE
-    Qt5::Core Qt5::Widgets QXlsx::QXlsx)
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql QXlsx::QXlsx PowerComm::Data)
 set_target_properties(pmg_sequenceforwardingreport_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-add_test(NAME sequenceforwardingreport COMMAND pmg_sequenceforwardingreport_test)
-
-# 顺序转发 PDF 报告冒烟：覆盖专用运行摘要、逐点记录和写入尝试版式的离屏导出。
-add_executable(pmg_sequenceforwardingpdfreport_test
-    test/sequenceforwardingpdfreporttest.cpp
-    core/reportpdfwriter.cpp
-    core/reportpdfwriter.h
-    core/reportbuilder.h
-    core/sequenceforwardingtypes.h
-    core/projectmode.cpp
-    core/projectmode.h
-)
-target_include_directories(pmg_sequenceforwardingpdfreport_test PRIVATE
-    ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/core
-)
-target_link_libraries(pmg_sequenceforwardingpdfreport_test PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Sql PowerComm::Data)
-set_target_properties(pmg_sequenceforwardingpdfreport_test PROPERTIES
-    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-add_test(NAME sequenceforwardingpdfreport COMMAND pmg_sequenceforwardingpdfreport_test)
+add_test(NAME sequenceforwardingreport COMMAND pmg_sequenceforwardingreport_test --excel)
+add_test(NAME sequenceforwardingpdfreport COMMAND pmg_sequenceforwardingreport_test --pdf)
 
 # 主厂站自动对点核心链路：104 接收、唯一映射、转换与 61850 更新。
 add_executable(pmg_masterstationpointmatchengine_test
@@ -844,6 +848,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/masterstationpointmatchcontroller.cpp
     ui/controllers/masterstationpointmatchcontroller.h
     ui/controllers/sequenceforwardingcontroller.cpp
+    ui/controllers/sequenceforwardingtable.cpp
+    ui/controllers/sequenceforwardingtable.h
     ui/controllers/sequenceforwardingcontroller.h
     ui/controllers/reportpagecontroller.cpp
     ui/controllers/reportpagecontroller.h
@@ -861,6 +867,10 @@ ui/controllers/networkconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
     ui/controllers/simu104controller.h
     ui/controllers/simu61850controller.cpp
+    ui/controllers/simu61850controllerupdates.cpp
+    ui/controllers/simu61850controllersessions.cpp
+    ui/framepreviewbuffer.cpp
+    ui/framepreviewbuffer.h
     ui/controllers/simu61850controller.h
     ui/dialogs/iec61850serverdialog.cpp
     ui/dialogs/iec61850serverdialog.h
@@ -883,6 +893,7 @@ ui/controllers/networkconfigcontroller.cpp
     models/simu104filterproxy.cpp
     models/simu104filterproxy.h
     models/simu61850model.cpp
+    models/simu61850modelload.cpp
     models/simu61850model.h
     models/simu61850pointloader.h
     models/simu61850filterproxy.cpp
@@ -1413,6 +1424,20 @@ set_tests_properties(
 networktoolvalidation iec61850networkvalidation iec61850networkrequestbuilder
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
+set_tests_properties(sequenceforwardingengine sequenceforwardingpolicy sequenceforwardingstore
+    PROPERTIES TIMEOUT 30 LABELS "unit;sequenceforwarding")
+set_tests_properties(sequenceforwardingpersistence
+    PROPERTIES TIMEOUT 30 LABELS "integration;sequenceforwarding")
+set_tests_properties(sequenceforwardingreport sequenceforwardingpdfreport
+    PROPERTIES TIMEOUT 30 LABELS "smoke;report;sequenceforwarding")
+# 报告只绘制到文件，不显示窗口；Windows 使用已部署的 qwindows 插件。
+if(WIN32)
+    set_tests_properties(sequenceforwardingreport sequenceforwardingpdfreport sequenceforwardingtable
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
+else()
+    set_tests_properties(sequenceforwardingreport sequenceforwardingpdfreport sequenceforwardingtable
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")
 set_tests_properties(uibusiness PROPERTIES
     TIMEOUT 30
@@ -1456,7 +1481,7 @@ set_property(TEST iec61850receiverconfig APPEND PROPERTY LABELS integration)
 get_filename_component(_qt5_root "${Qt5_DIR}/../../.." ABSOLUTE)
 set(_qt5_plugin_dir "${_qt5_root}/plugins")
 if(EXISTS "${_qt5_plugin_dir}")
-    set_tests_properties(mappingrebuild storeintegration sequenceforwardingstore PROPERTIES
+    set_tests_properties(mappingrebuild storeintegration sequenceforwardingstore sequenceforwardingpersistence PROPERTIES
         ENVIRONMENT "QT_PLUGIN_PATH=${_qt5_plugin_dir}"
     )
 endif()

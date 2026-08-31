@@ -484,6 +484,9 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_run
 CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_run_project
 ON sequence_forwarding_run(project_id, id);
 
+-- status: PENDING 未执行；IN_PROGRESS 已写入派发标记；COMPLETED 成功；
+-- FAILED 失败；PARTIAL 部分完成；UNKNOWN 已派发但最终结果未可靠保存。
+-- 终态统计以逐点记录为准：PARTIAL/UNKNOWN 计入异常，PENDING 不计入已处理。
 CREATE TABLE IF NOT EXISTS sequence_forwarding_result
 (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
