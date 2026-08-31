@@ -4,6 +4,8 @@
 #include <QVector>
 #include <QVariantMap>
 #include <memory>
+#include <QMap>
+#include <QFutureWatcher>
 
 #include "ui_filecontentdialog.h"
 
@@ -26,12 +28,15 @@ class FileContentDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit FileContentDialog(FileContentMode mode, QWidget *parent = nullptr);
+    explicit FileContentDialog(FileContentMode mode, QWidget *parent = nullptr,
+                               const QString &filePath = QString());
+    ~FileContentDialog() override;
 
 private slots:
     void onIedRowSelected(int row);
     void onFilterChanged();
     void onExport();
+    void updateRcdDetails();
 
 private:
     void loadScd();
@@ -41,11 +46,19 @@ private:
     void fillScdIeds();
     void fillScdPoints(const QString &iedName);
     void setSummary(const QString &text);
+    void updateSummary();
+    void restoreViewSettings();
+    void saveViewSettings();
+    QString settingsGroup() const;
     static QString typeName(int type);
-    static int typeIndex(const QString &typeNameText);
     static void setupTable(QTableWidget *table, const QStringList &headers);
 
     FileContentMode m_mode;
+    QString m_filePath;
+    QString m_currentIed;
+    QMap<QString, QString> m_mergedExpressions;
+    QString m_formulaStatus;
+    QFutureWatcher<QPair<QMap<QString, QString>, QString>> m_formulaWatcher;
 
     /// 由 .ui 生成的界面成员（结构/布局见 ui/dialogs/filecontentdialog.ui）
     std::unique_ptr<Ui::FileContentDialog> ui;

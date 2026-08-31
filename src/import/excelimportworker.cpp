@@ -79,49 +79,59 @@ void ExcelImportWorker::process()
             const int totalPoints = yxList.size() + ycList.size() + ykList.size();
             emit progressText(QStringLiteral("正在保存主站点表（共 %1 点）...").arg(totalPoints));
 
-            conn.transaction();
-            ptStore.deleteMasterPoints(m_projectId);
-            // 点表 IOA 即 104 信息体地址（与调度主站/远动装置的点表一致）：
-            //   遥信段 0x0001 起（IOA=序号）；遥测段 0x4001 起（IOA=序号+0x4000）；
-            //   遥控/遥调段起始位置各工程不同（如荡田变信息量表表头 "104通道起始位置6002"），
-            //   按 起始位置 + 序号 - 1 换算；表头未识别时退化为按序号保存（由界面偏移手动处理）。
-            // 若不处理段偏移，总召数据（装置按 0x4001+ 上送）将因 IOA 不匹配被点表丢弃。
-            for (const auto &p : yxList) {
-                const int pointNo = p.id + m_yxOffset;
-                ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName, 1, pointNo, 0);
-            }
-            for (const auto &p : ycList) {
-                const int pointNo = p.id + m_ycOffset;
-                ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName, 2,
-                                        pointNo + 0x4000, 0, p.ratio);
-            }
-            for (const auto &p : ykList) {
-                const int pointNo = p.id + m_ykOffset;
-                const int ioa = p.startIoa > 0 ? p.startIoa + pointNo - 1 : pointNo;
-                ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName, 3,
-                                        ioa, 0);
-            }
-            conn.commit();
-            saved = totalPoints;
+            ok = [&]() {
+                if (!conn.transaction()) {
+                    error = conn.lastError().text();
+                    return false;
+                }
+                bool writeOk = true;
+                ptStore.deleteMasterPoints(m_projectId);
+                // 保持原点号/IOA 换算规则；逐条检查写入结果，失败时整体回滚。
+                for (const auto &p : yxList) {
+                    const int pointNo = p.id + m_yxOffset;
+                    if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
+                                                PointType::YX, pointNo, 0) <= 0)
+                        writeOk = false;
+                }
+                for (const auto &p : ycList) {
+                    const int pointNo = p.id + m_ycOffset;
+                    if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
+                                                PointType::YC, pointNo + 0x4000, 0, p.ratio) <= 0)
+                        writeOk = false;
+                }
+                for (const auto &p : ykList) {
+                    const int pointNo = p.id + m_ykOffset;
+                    const int ioa = p.startIoa > 0 ? p.startIoa + pointNo - 1 : pointNo;
+                    if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
+                                                PointType::YK, ioa, 0) <= 0)
+                        writeOk = false;
+                }
 
-            // 2.2 将四类主站点统一附加到 RCD 核心映射行
-            const auto rcdAll    = ptStore.loadAllRcdPoints();
-            const auto masterAll = ptStore.loadMasterPoints(m_projectId);
-            if (!masterAll.isEmpty() && !rcdAll.isEmpty()) {
-                emit progressText(QStringLiteral("正在关联 RCD→主站点表..."));
-                conn.transaction();
-                mapStore.buildMasterToRcdMapping(m_projectId, masterAll, rcdAll, {});
-                conn.commit();
-            }
+                // 主站关联和点表写入在同一事务，避免失败后映射指向被回滚的点。
+                if (writeOk) {
+                    const auto rcdAll = ptStore.loadAllRcdPoints();
+                    const auto masterAll = ptStore.loadMasterPoints(m_projectId);
+                    if (!masterAll.isEmpty() && !rcdAll.isEmpty()) {
+                        emit progressText(QStringLiteral("正在关联 RCD→主站点表..."));
+                        mapStore.buildMasterToRcdMapping(m_projectId, masterAll, rcdAll, {});
+                    }
+                }
+                if (!writeOk || !conn.commit()) {
+                    error = QStringLiteral("主站点表写库失败，原数据保持不变：%1").arg(conn.lastError().text());
+                    conn.rollback();
+                    return false;
+                }
+                saved = totalPoints;
+                return true;
+            }();
 
             // 2.3 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警
             conn.close();
-            ok = true;
         }
     }
     // 连接句柄已全部销毁，此时移除连接最安全（含打开失败分支）
     closeConnection();
 
-    emit progressText(QStringLiteral("导入完成"));
+    emit progressText(ok ? QStringLiteral("导入完成") : QStringLiteral("导入失败"));
     emit finished(ok, error, saved);
 }

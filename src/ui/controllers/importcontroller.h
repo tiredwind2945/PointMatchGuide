@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "models/scdmodel.h"
+#include "models/importfilestatus.h"
+#include "core/pendingfileimport.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -33,6 +35,8 @@ public:
 
     /// 绑定数据导入页 的导入按钮（initImportPage 调用）
     void init();
+    /// 工程打开/关闭及导入完成时统一刷新卡片；换工程时清除上次尝试状态。
+    void refreshFileCards(bool resetAttempts = false);
 
     /// 异步解析 SCD 文件并写入 IED/Point 表（工作线程中执行）
     void startScdImport(const QString &filePath);
@@ -47,6 +51,7 @@ signals:
     void dataImported();
 
 private:
+    void updateFileStatus(int fileType, bool importing, const QString &error = QString());
     /// SCD 解析线程结束后的收尾：选择 IED、写库、刷新界面
     void onScdImportFinished(bool ok, const QString &err,
                              const QString &filePath,
@@ -80,6 +85,9 @@ private:
 
     Ui::MainWindow *ui;
     MainWindow *m_window;
+    QMap<int, ImportFileStatus> m_fileStatuses;
+    std::unique_ptr<PendingFileImport> m_pendingExcelImport;
+    std::unique_ptr<PendingFileImport> m_pendingRcdImport;
 
     // ---- SCD 导入暂存 ----
     // IED 树节点由 unique_ptr 独占持有，随列表析构自动释放（消除手动 delete）

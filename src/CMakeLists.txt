@@ -44,6 +44,7 @@ set(CMAKE_AUTORCC ON)
 # 但 ui/controllers 下的控制器仍会 #include "ui_mainwindow.h"，
 # 需让 AutoUic 在 .ui 所在目录查找，否则报 "user interface file ... could not be found"。
 set(CMAKE_AUTOUIC_SEARCH_PATHS
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/app
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/dialogs
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_widgets
@@ -140,6 +141,12 @@ set(SRC_FILES
     core/powerpointenginepro.cpp
     core/dbmanager.cpp
     core/projectmanager.cpp
+    core/pendingfileimport.cpp
+    models/importfilestatus.cpp
+    ui/controllers/importfilecards.cpp
+    ui/importpagewidget.cpp
+    ui/importfilerow.cpp
+    importpage.qrc
     core/projectmode.cpp
 core/iec61850dualnetworkpolicy.cpp
     core/iec61850clientreadinesspolicy.cpp
@@ -180,6 +187,7 @@ core/iec61850dualnetworkpolicy.cpp
     ui/dialogs/protocol61850dialog.cpp
     ui/dialogs/pointmatchconfigdialog.cpp
     ui/dialogs/filecontentdialog.cpp
+    ui/dialogs/filecontentviewstate.cpp
     ui/dialogs/masteroffsetdialog.cpp
     ui/dialogs/filediffdialog.cpp
     ui/dialogs/applauncherdialog.cpp
@@ -802,6 +810,11 @@ add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
+    core/pendingfileimport.cpp
+    models/importfilestatus.cpp
+    ui/controllers/importfilecards.cpp
+    ui/importpagewidget.cpp
+    ui/importfilerow.cpp
     app/main.cpp
     ${RECEIVER_NETWORK_SOURCES}
     app/mainwindow.cpp
@@ -845,6 +858,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/controllers/importcontroller.cpp
     ui/controllers/importcontroller.h
     ui/dialogs/filecontentdialog.cpp
+    ui/dialogs/filecontentviewstate.cpp
     ui/dialogs/filecontentdialog.h
     ui/dialogs/filecontentdialog.ui
     ui/dialogs/masteroffsetdialog.cpp
@@ -945,7 +959,8 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}/filetransfer
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
-    Qt5::Core Qt5::Widgets Qt5::Sql Qt5::Network QXlsx::QXlsx
+    Qt5::Concurrent
+    Qt5::Core Qt5::Widgets Qt5::Svg Qt5::Sql Qt5::Network QXlsx::QXlsx
     PowerComm::IEC104 PowerComm::IEC61850 PowerComm::Data)
 
 # RCD 解析回归：覆盖遥控、遥调、空区段及未知区段。
@@ -990,6 +1005,7 @@ target_link_libraries(pmg_storeintegration_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_storeintegration_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME storeintegration COMMAND pmg_storeintegration_test)
 add_subdirectory(test/dbmanagerlifecycle)
+add_subdirectory(test/importux)
 add_subdirectory(test/sequenceforwardingselection)
 
 # Qt Widgets 主要业务测试：映射管理 Model/Proxy 与工程模式选择对话框。

@@ -12,6 +12,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 3, "RcdParser ABI mismatch");
 #include <QSqlError>
 #include <QDebug>
 #include <QStringList>
+#include <QScopeGuard>
 
 RcdImportWorker::RcdImportWorker(const QString &projectDir, int projectId,
                                  const QString &filePath)
@@ -82,9 +83,10 @@ void RcdImportWorker::process()
     QString error;
     int saved = 0;
     {
+        // 在所有数据库/Store 句柄析构后移除连接，包含打开/开启事务失败路径。
+        const auto connectionCleanup = qScopeGuard([this]() { closeConnection(); });
         QSqlDatabase conn;
         if (!openConnection(conn, &error)) {
-            closeConnection();
             emit finished(false, error, 0);
             return;
         }
@@ -97,7 +99,12 @@ void RcdImportWorker::process()
 
         // 2. 写库：清空旧 RCD 数据 + 批量插入（显式事务，避免逐条提交导致卡顿）
         emit progressText(QStringLiteral("正在保存 RCD 点表（共 %1 点）...").arg(totalPoints));
-        conn.transaction();
+        if (!conn.transaction()) {
+            error = conn.lastError().text();
+            conn.close();
+            emit finished(false, error, 0);
+            return;
+        }
         mapStore.deletePointMappings(m_projectId);
         ptStore.deleteRcdPoints(m_projectId);
         int tick = 0;
@@ -181,8 +188,6 @@ void RcdImportWorker::process()
         conn.close();
         ok = commitOk;
     }
-    closeConnection();
-
     emit progressText(ok ? QStringLiteral("导入完成") : QStringLiteral("写库失败"));
     emit finished(ok, error, saved);
 }

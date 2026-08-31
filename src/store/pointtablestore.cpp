@@ -569,6 +569,54 @@ void PointTableStore::deleteCimeRecords()
     q.exec("DELETE FROM cime_records");
 }
 
+bool PointTableStore::replaceCimeRecords(const QVector<CimeRecord> &records, QString *error)
+{
+    const auto fail = [&](const QString &message) {
+        if (error) *error = message;
+        return false;
+    };
+    if (records.isEmpty())
+        return fail(QStringLiteral("未解析到有效的 CIME 遥信/遥测记录。"));
+    if (!m_db.transaction())
+        return fail(m_db.lastError().text());
+    QSqlQuery clear(m_db);
+    bool ok = clear.exec(QStringLiteral("DELETE FROM cime_records"));
+    for (const auto &record : records) {
+        if (!ok) break;
+        ok = saveCimeRecord(record.cimeType, record.mrid, record.name, record.pathName,
+                            record.substationId, record.voltageLevelId, record.bayId,
+                            record.fileMd5) > 0;
+    }
+    if (ok && m_db.commit())
+        return true;
+    m_db.rollback();
+    return fail(QStringLiteral("CIME 写库失败，已回滚，原数据保持不变。"));
+}
+
+QMap<QString, qint64> PointTableStore::importedPointCounts(int fileType) const
+{
+    // 表名来自固定白名单，不接受用户提供的 SQL 片段。
+    const QString table = fileType == 1 ? QStringLiteral("scd_point")
+                        : fileType == 2 ? QStringLiteral("rcd_point")
+                        : fileType == 3 ? QStringLiteral("cime_records")
+                        : fileType == 4 ? QStringLiteral("master_point") : QString();
+    QMap<QString, qint64> result;
+    if (table.isEmpty()) return result;
+    const QString column = fileType == 3 ? QStringLiteral("cime_type") : QStringLiteral("point_type");
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT %1, COUNT(*) FROM %2 GROUP BY %1").arg(column, table))) {
+        qWarning() << "Import point counts failed:" << query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        QString type = fileType == 3 ? query.value(0).toString() : pointTypeName(query.value(0).toInt());
+        if (type == QStringLiteral("YX")) type = QStringLiteral("遥信");
+        if (type == QStringLiteral("YC")) type = QStringLiteral("遥测");
+        result[type] += query.value(1).toLongLong();
+    }
+    return result;
+}
+
 // ====================================================================
 // Point Mapping CRUD
 // ====================================================================

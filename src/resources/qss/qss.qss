@@ -46,19 +46,7 @@ QFrame {
     margin: 0;
 }
 
-/* 首页文件区域与参考网页 mainCon 对应，属于真正的内容卡片。 */
-QFrame#scdFrame,
-QFrame#rcdFrame,
-QFrame#xlsxFrame,
-QFrame#cimeFrame {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #0a235c,
-        stop:1 #0e344e);
-    border: 1px solid #1a4d87;
-    border-radius: 4px;
-    padding: 2px;
-    margin: 3px;
-}
+/* 导入页布局尺寸位于 resources/import/importpage.qss；配色统一由本文件末尾维护。 */
 
 /* 水平/垂直分隔线只保留网页风格的细蓝线。 */
 QFrame#line,
@@ -1100,3 +1088,47 @@ QFileDialog QTreeView {
     alternate-background-color: #0a235c;
     border: 1px solid #1a4d87;
 }
+
+/**********************************************************
+ * 数据导入页：沿用深蓝工作区和操作按钮，四个文件行直接展示，不设独立表头。
+ **********************************************************/
+ImportPageWidget,
+ImportPageWidget #sa_import { background: #222d5a; }
+ImportPageWidget #w_import_table {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #0a235c, stop:1 #0e344e);
+    border-color: #1a4d87;
+}
+ImportFileRow { border-color: #1a4d87; }
+ImportPageWidget #lbl_name { color: #40beff; }
+ImportPageWidget #lbl_filename { color: #9fc4ff; }
+ImportPageWidget #lbl_description { color: #b8ddff; }
+ImportPageWidget #btn_info { background: transparent; color: #9fc4ff; }
+ImportPageWidget #btn_info:hover { background: #164b8b; }
+ImportPageWidget #btn_info:focus { border-color: #40beff; }
+ImportPageWidget #frm_counts { border-color: #285889; }
+ImportPageWidget QFrame[role="countTile"] { background: #0d2b63; border-color: #1a4d87; }
+ImportPageWidget QLabel[role="countType"] { color: #a9d7ff; }
+ImportPageWidget QLabel[role="countValue"] { color: #f0fcff; }
+ImportPageWidget #lbl_dot_yx { background: #1677ff; border-color: #153d73; }
+ImportPageWidget #lbl_dot_yc { background: #00b982; border-color: #124851; }
+ImportPageWidget #lbl_dot_yk { background: #ff9814; border-color: #4b3d37; }
+ImportPageWidget #lbl_dot_yt { background: #7950e8; border-color: #343969; }
+ImportPageWidget #lbl_empty_title,
+ImportPageWidget #lbl_empty_types { color: #9fc4ff; }
+ImportPageWidget #lbl_empty_icon { background: #163760; }
+ImportPageWidget #lbl_status[state="success"] { color: #62e7b2; background: #104b48; }
+ImportPageWidget #lbl_status[state="pending"] { color: #ffd082; background: #4b3d2c; }
+ImportPageWidget #lbl_status[state="loading"] { color: #75d8ff; background: #123d7a; }
+ImportPageWidget #lbl_status[state="error"] { color: #ff96a6; background: #4b253c; }
+ImportPageWidget #lbl_status[state="retained"] { color: #ffd082; background: #4b3d2c; }
+ImportPageWidget #lbl_feedback[failed="true"] { color: #ffd082; }
+/* 查看和首次导入使用全局按钮配色，重新导入降低强调度。 */
+ImportPageWidget #btn_import[primary="false"] { background: #123d7a; color: #b8ddff; border-color: #3572b0; }
+ImportPageWidget #btn_import[primary="true"] { background: #0d59b0; border-color: #00b8d4; }
+ImportPageWidget QPushButton:hover { background: #2375ba; border-color: #42d7ff; color: #ffffff; }
+ImportPageWidget #btn_import:hover { background: #2375ba; border-color: #42d7ff; color: #ffffff; }
+ImportPageWidget QPushButton:pressed,
+ImportPageWidget #btn_import:pressed { background: #123f75; border-color: #2f89c9; }
+ImportPageWidget QPushButton:focus { border-color: #40beff; }
+ImportPageWidget #btn_view:disabled,
+ImportPageWidget #btn_import:disabled { background: #1a315f; border-color: #315079; color: #718bb0; }

@@ -706,16 +706,10 @@ void MainWindow::closeCurrentProject()
     m_masterStationAdvancedDebug = false;
     applyProjectMode();
 
-    // 重置导入状态标签
-    ui->lbl_isimport_scd->setText("未导入SCD文件");
-    ui->lbl_isimport_scd->setToolTip("");
-    ui->lbl_isimport_rcd->setText("未导入RCD文件");
-    ui->lbl_isimport_rcd->setToolTip("");
-    ui->lbl_isimport_cime->setText("未导入CIME文件");
-    ui->lbl_isimport_cime->setToolTip("");
-    ui->lbl_isimport_excel->setText("未导入EXCEL文件");
-    ui->lbl_isimport_excel->setToolTip("");
+    // 导入页状态由 Controller 统一刷新。
     ui->lbl_substation->setText("");
+
+    if (m_importCtrl) m_importCtrl->refreshFileCards(true);
 
     qDebug() << "Project closed.";
 }
@@ -883,24 +877,11 @@ void MainWindow::loadProjectContext(const QString &projectDir)
         if (filePath.isEmpty() && !files.isEmpty())
             filePath = files.first()["file_path"].toString();
 
-        // 直接用 ui 访问器定位状态标签（不依赖 findChild，避免查找失败导致标签不刷新）
-        QLabel *lbl = (fileType == 1) ? ui->lbl_isimport_scd
-                    : (fileType == 2) ? ui->lbl_isimport_rcd
-                    : (fileType == 3) ? ui->lbl_isimport_cime
-                                      : ui->lbl_isimport_excel;
         const bool exists = !filePath.isEmpty() && QFile::exists(filePath);
         qInfo() << "loadFile type=" << fileType << "files=" << files.size()
                 << "exists=" << exists << "path=" << filePath;
         if (exists) {
             memberVar = filePath;
-            if (lbl) { lbl->setText("当前已导入"); lbl->setToolTip(filePath); }
-        } else {
-            if (lbl) {
-                lbl->setText("未导入");
-                lbl->setToolTip("");
-                if (!filePath.isEmpty())
-                    lbl->setStyleSheet("color: red;");
-            }
         }
     };
 
@@ -908,6 +889,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     loadFile(2 /* RCD */,  m_selected_RCDFile);
     loadFile(3 /* CIME */, m_selected_CIMEFile);
     loadFile(4 /* 主站点表 */, m_selected_ExcelFile);
+    if (m_importCtrl) m_importCtrl->refreshFileCards(true);
 
     if (m_projectMode == QLatin1String(ProjectMode::kMasterStationSimulation)) {
         // 主站模拟是独立 104 客户端工作流，不执行五步向导的映射重建、

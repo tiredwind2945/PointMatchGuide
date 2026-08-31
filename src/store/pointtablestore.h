@@ -3,6 +3,7 @@
 #include <QSqlDatabase>
 #include <QString>
 #include <QVector>
+#include <QMap>
 #include "dbtypes.h"
 
 /// RCD / 主站点 / CIME 点存储（project.db）：包含合成 RCD 子信号关系。
@@ -49,6 +50,11 @@ public:
                        const QString &bayId, const QString &fileMd5);
     QVector<CimeRecord> loadCimeRecords(const QString &fileMd5 = QString());
     void deleteCimeRecords();
+
+    /// 原子替换 CIME，任一记录失败均回滚，保留上一次成功导入的数据。
+    bool replaceCimeRecords(const QVector<CimeRecord> &records, QString *error = nullptr);
+    /// 按文件类型统计点数，不加载完整点表；类型编码同 project_file。
+    QMap<QString, qint64> importedPointCounts(int fileType) const;
 
     /// 清空本表族数据（rcd_point + master_point + cime_records）
     void clearAll();

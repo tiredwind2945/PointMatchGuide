@@ -1,0 +1,13 @@
+<RCC>
+ <qresource prefix="/import">
+  <file alias="importpage.qss">resources/import/importpage.qss</file>
+  <file alias="document.svg">resources/import/document.svg</file>
+  <file alias="location.svg">resources/import/location.svg</file>
+  <file alias="eye.svg">resources/import/eye.svg</file>
+  <file alias="upload.svg">resources/import/upload.svg</file>
+  <file alias="info.svg">resources/import/info.svg</file>
+  <file alias="chartcolumn.svg">resources/import/chartcolumn.svg</file>
+  <file alias="fluentlicense.txt">resources/import/fluentlicense.txt</file>
+  <file alias="lucidelicense.txt">resources/import/lucidelicense.txt</file>
+ </qresource>
+</RCC>

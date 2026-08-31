@@ -15,6 +15,13 @@
   </property>
   <layout class="QVBoxLayout" name="root_layout">
    <item>
+    <widget class="QLabel" name="lbl_source_file">
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="textFormat"><enum>Qt::PlainText</enum></property>
+     <property name="textInteractionFlags"><set>Qt::TextSelectableByMouse</set></property>
+    </widget>
+   </item>
+   <item>
     <layout class="QHBoxLayout" name="toolbar">
      <item>
       <widget class="QComboBox" name="typeFilter"/>
@@ -69,6 +76,18 @@
       <property name="stretch" stdset="0">
        <number>3</number>
       </property>
+     </widget>
+     <widget class="QGroupBox" name="grp_rcd_details">
+      <property name="title"><string>信号详情（只读，不改变顺序转发子信号选择）</string></property>
+      <layout class="QVBoxLayout" name="rcd_details_layout">
+       <item>
+        <widget class="QPlainTextEdit" name="txb_rcd_details">
+         <property name="readOnly"><bool>true</bool></property>
+         <property name="minimumSize"><size><width>0</width><height>110</height></size></property>
+         <property name="placeholderText"><string>选择一个 RCD 点，查看计算公式与子信号。</string></property>
+        </widget>
+       </item>
+      </layout>
      </widget>
     </widget>
    </item>

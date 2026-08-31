@@ -49,7 +49,8 @@ ImportController::ImportController(Ui::MainWindow *ui, MainWindow *window)
 }
 void ImportController::init()
 {
-    connect(ui->btn_importExcel, &QPushButton::clicked, this, [=](){
+    refreshFileCards(true);
+    connect(ui->page_data_import->importButton(4), &QPushButton::clicked, this, [=](){
         if (m_window->scdFile().isEmpty()) {
             QMessageBox::warning(m_window, "提示", "请先导入SCD文件！");
             return;
@@ -65,12 +66,10 @@ void ImportController::init()
         QString selectedFile = QFileDialog::getOpenFileName(
             m_window, tr("选择主站点表文件"), lastDir, tr("Excel 工作簿 (*.xlsx)"));
         if(!QFileInfo(selectedFile).isFile()) {
-            // QMessageBox::warning(m_window, "提示", "请选择有效的EXCEL文件！");
-            ui->lbl_isimport_excel->setText("未导入EXCEL文件");
-            ui->lbl_isimport_excel->setToolTip("");
             return;
         }
         if (!isSupportedMasterPointTable(selectedFile)) {
+            updateFileStatus(ProjectManager::FT_POINT, false, tr("仅支持 .xlsx 格式"));
             QMessageBox::warning(m_window, tr("主站点表导入"),
                                  tr("仅支持 .xlsx 格式；请将 .xls 文件另存为 .xlsx 后再导入。"));
             return;
@@ -84,130 +83,88 @@ void ImportController::init()
         const int ycOffset = offsetDlg.ycOffset();
         const int ykOffset = offsetDlg.ykOffset();
 
-        // 复制文件到工程目录
-        QString copiedFile = selectedFile;
-        if (!m_window->projectDir().isEmpty()) {
-            ProjectManager &pm = ProjectManager::instance();
-            // Project info from ini file
-            pm.setProjectDir(m_window->projectDir());
-            pm.ensureSubDir("files/point");
-
-            QString destPath;
-            int fid = pm.importFile(selectedFile, ProjectManager::FT_POINT,
-                                    &destPath);
-            if (fid > 0 && !destPath.isEmpty())
-                copiedFile = destPath;
-        }
-        m_window->setExcelFile(copiedFile);
-        ui->lbl_isimport_excel->setText("当前已导入");
-        ui->lbl_isimport_excel->setToolTip(copiedFile);
-        // 解析 Excel 写入 master_point 表，并建立与 RCD 的映射（异步工作线程，避免界面卡顿）
-        if (!m_window->projectDir().isEmpty()) {
-            if (m_window->projectId() <= 0) {
-                QSettings info(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
-                m_window->setProjectId(DBManager::instance().ensureProject(
-                    info.value("Info/name").toString(),
-                    info.value("Info/stationName").toString()));
-            }
-            // 标签在导入结束后由 onExcelImportFinished 按结果更新
-            startExcelImport(copiedFile, yxOffset, ycOffset, ykOffset);
-        }
-        QFileInfo info(selectedFile);
-        QSettings().setValue("LastOpenDir", info.absolutePath());
+        // 路径与卡片只在异步解析、写库成功后提交。
+        startExcelImport(selectedFile, yxOffset, ycOffset, ykOffset);
+        QSettings().setValue("LastOpenDir", QFileInfo(selectedFile).absolutePath());
     });
-    connect(ui->btn_importCIME, &QPushButton::clicked, this, [=](){
+    connect(ui->page_data_import->importButton(3), &QPushButton::clicked, this, [=](){
         if (m_window->scdFile().isEmpty()) {
             QMessageBox::warning(m_window, "提示", "请先导入SCD文件！");
             return;
         }
-        if (!m_window->cimeFile().isEmpty()) {
-            auto ret = QMessageBox::question(m_window, "替换文件",
-                "CIME点表已导入，是否替换？",
-                QMessageBox::Yes | QMessageBox::No);
-            if (ret != QMessageBox::Yes)
-                return;
-        }
-        QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
-        QString selectedFile = QFileDialog::getOpenFileName(m_window, tr("选择CIME文件"), lastDir, "CIME点表(*.cime *.CIME)");
-        if(!QFileInfo(selectedFile).isFile()){
-            // QMessageBox::warning(m_window, "提示", "请选择有效的CIME文件！");
-            ui->lbl_isimport_cime->setText("未导入CIME文件");
-            ui->lbl_isimport_cime->setToolTip("");
+        if (!m_window->cimeFile().isEmpty()
+            && QMessageBox::question(m_window, "替换文件", "CIME点表已导入，是否替换？",
+                                     QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+            return;
+        const QString selectedFile = QFileDialog::getOpenFileName(
+            m_window, tr("选择CIME文件"),
+            QSettings().value("LastOpenDir", QDir::homePath()).toString(), "CIME点表(*.cime *.CIME)");
+        // 取消选择不改标签、路径或当前版本。
+        if (!QFileInfo(selectedFile).isFile()) return;
+        QSettings().setValue("LastOpenDir", QFileInfo(selectedFile).absolutePath());
+        updateFileStatus(ProjectManager::FT_CIME, true);
+        const auto fail = [this](const QString &error) {
+            updateFileStatus(ProjectManager::FT_CIME, false, error);
+            QMessageBox::warning(m_window, tr("CIME导入"), error);
+        };
+        CIMEParser parser;
+        const auto result = parser.parseFile(selectedFile);
+        if (!result) {
+            fail(result.error().message);
             return;
         }
-
-        // 复制文件到工程目录
-        QString copiedFile = selectedFile;
-        if (!m_window->projectDir().isEmpty()) {
-            ProjectManager &pm = ProjectManager::instance();
-            // Project info from ini file
-            pm.setProjectDir(m_window->projectDir());
-            pm.ensureSubDir("files/cime");
-
-            QString destPath;
-            int fid = pm.importFile(selectedFile, ProjectManager::FT_CIME,
-                                    &destPath);
-            if (fid > 0 && !destPath.isEmpty())
-                copiedFile = destPath;
+        QFile file(selectedFile);
+        if (!file.open(QIODevice::ReadOnly)) {
+            fail(tr("无法读取 CIME 文件：%1").arg(file.errorString()));
+            return;
         }
-        m_window->setCimeFile(copiedFile);
-        ui->lbl_isimport_cime->setText("当前已导入");
-        ui->lbl_isimport_cime->setToolTip(copiedFile);
-
-        // 解析 CIME 文件并逐点写入 cime_records（遥信/遥测按类型入库）
-        bool parsed = true;
-        if (!m_window->projectDir().isEmpty()) {
-            QString fileMd5;
-            {
-                QFile f(copiedFile);
-                if (f.open(QIODevice::ReadOnly)) {
-                    QCryptographicHash hash(QCryptographicHash::Md5);
-                    while (!f.atEnd())
-                        hash.addData(f.read(64 * 1024));
-                    fileMd5 = hash.result().toHex().toLower();
+        QCryptographicHash hash(QCryptographicHash::Md5);
+        if (!hash.addData(&file)) {
+            fail(tr("无法读取完整 CIME 文件。"));
+            return;
+        }
+        const QString md5 = QString::fromLatin1(hash.result().toHex());
+        QVector<CimeRecord> records;
+        for (const auto &sub : parser.substations()) {
+            const auto append = [&](const QList<FesPoint> &points, const QString &type) {
+                for (const auto &point : points) {
+                    CimeRecord record;
+                    record.cimeType = type;
+                    record.mrid = point.mRID;
+                    record.name = point.name;
+                    record.pathName = sub.pathName;
+                    record.substationId = sub.mRID;
+                    record.fileMd5 = md5;
+                    records.append(record);
                 }
-            }
-
-            CIMEParser cimeParser;
-            const PowerComm::Status parseStatus = cimeParser.parseFile(copiedFile);
-            if (parseStatus) {
-                // 替换导入：先清空旧记录，避免新文件缺失的点残留
-                DBManager::instance().deleteCimeRecords();
-
-                const auto &subs = cimeParser.substations();
-                int saved = 0;
-                for (auto it = subs.constBegin(); it != subs.constEnd(); ++it) {
-                    const Substation &sub = it.value();
-                    const auto saveList = [&](const QList<FesPoint> &pts, const QString &type) {
-                        for (const auto &pt : pts) {
-                            int id = DBManager::instance().saveCimeRecord(
-                                type, pt.mRID, pt.name, sub.pathName, sub.mRID,
-                                QString(), QString(), fileMd5);
-                            if (id > 0) saved++;
-                        }
-                    };
-                    saveList(sub.yxPoints, "YX");
-                    saveList(sub.ycPoints, "YC");
-                }
-                qDebug() << "CIME records saved:" << saved << "fileMd5:" << fileMd5;
-            } else {
-                parsed = false;
-                qWarning() << "CIME parse failed:" << parseStatus.error().message;
-            }
+            };
+            append(sub.yxPoints, QStringLiteral("YX"));
+            append(sub.ycPoints, QStringLiteral("YC"));
         }
-
-        if (parsed) {
-            QMessageBox::information(m_window, "提示", "CIME文件导入成功！");
-            emit dataImported();
-        } else {
-            QMessageBox::warning(m_window, "CIME导入",
-                "CIME文件已复制到工程目录，但解析失败，数据未入库。\n可到「静态校验」页查看详细错误。");
+        if (records.isEmpty()) {
+            fail(tr("未解析到有效的 CIME 遥信/遥测记录，原数据保持不变。"));
+            return;
         }
-        QFileInfo info(selectedFile);
-        QSettings().setValue("LastOpenDir", info.absolutePath());
+        ProjectManager::instance().setProjectDir(m_window->projectDir());
+        PendingFileImport pending;
+        if (!pending.begin(selectedFile, ProjectManager::FT_CIME)) {
+            fail(tr("CIME文件登记失败，原数据保持不变。"));
+            return;
+        }
+        QString error;
+        if (!DBManager::instance().replaceCimeRecords(records, &error)) {
+            pending.rollback();
+            fail(error);
+            return;
+        }
+        m_window->setCimeFile(pending.filePath());
+        pending.commit();
+        updateFileStatus(ProjectManager::FT_CIME, false);
+        emit dataImported();
+        QMessageBox::information(m_window, tr("提示"), tr("CIME文件导入成功！"));
     });
 
-    connect(ui->btn_importSCD, &QPushButton::clicked, this, [=](){
+    connect(ui->page_data_import->importButton(1), &QPushButton::clicked, this, [=](){
         // 必须已打开工程才能导入SCD
         if (m_window->projectDir().isEmpty()) {
             QMessageBox::information(m_window, "提示", "请先通过「项目管理」新建或打开一个工程。");
@@ -239,7 +196,7 @@ void ImportController::init()
         startScdImport(scdFileToParse);
     });
 
-    connect(ui->btn_importRCD, &QPushButton::clicked, this, [=](){
+    connect(ui->page_data_import->importButton(2), &QPushButton::clicked, this, [=](){
         if (m_window->scdFile().isEmpty()) {
             QMessageBox::warning(m_window, "提示", "请先导入SCD文件！");
             return;
@@ -257,17 +214,17 @@ void ImportController::init()
             return;
 
         if (!RcdParser::isValidFile(selectedFile)) {
+            updateFileStatus(ProjectManager::FT_RCD, false, tr("选择的文件不是规范的RCD文件"));
             QMessageBox::warning(m_window, "提示", "选择的文件不是规范的RCD文件！");
             return;
         }
 
         QSettings().setValue("LastOpenDir", QFileInfo(selectedFile).absolutePath());
 
-        // 不做任何提交（不复制、不登记、不改状态）：文件复制、版本化入库、
-        // 标签更新全部推迟到解析成功（见 onRcdImportFinished 提交阶段），
-        // 解析失败时旧数据与旧版本状态原样保留
+        // 文件登记由 startRcdImport 暂存；解析/写库失败时撤销，成功后更新当前路径。
         if (!m_window->projectDir().isEmpty()) {
             if (m_window->projectId() <= 0) {
+                updateFileStatus(ProjectManager::FT_RCD, false, tr("工程ID无效"));
                 QSettings info(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
                 m_window->setProjectId(DBManager::instance().ensureProject(
                     info.value("Info/name").toString(),
@@ -280,8 +237,7 @@ void ImportController::init()
             m_rcdImportLastFile = selectedFile;
             startRcdImport(selectedFile);
         } else {
-            ui->lbl_isimport_rcd->setText("未导入RCD文件");
-            ui->lbl_isimport_rcd->setToolTip("");
+            refreshFileCards();
         }
     });
 
@@ -291,16 +247,19 @@ void ImportController::init()
             QMessageBox::information(m_window, "查看文件内容", "请先打开工程！");
             return;
         }
-        FileContentDialog dlg(mode, m_window);
+        const QString path = mode == FileContentMode::Scd ? m_window->scdFile()
+                           : mode == FileContentMode::Rcd ? m_window->rcdFile()
+                           : mode == FileContentMode::Master ? m_window->excelFile() : m_window->cimeFile();
+        FileContentDialog dlg(mode, m_window, path);
         dlg.exec();
     };
-    connect(ui->btn_viewSCD,  &QPushButton::clicked, this,
+    connect(ui->page_data_import->viewButton(1),  &QPushButton::clicked, this,
             [openContent]() { openContent(FileContentMode::Scd); });
-    connect(ui->btn_viewRCD,  &QPushButton::clicked, this,
+    connect(ui->page_data_import->viewButton(2),  &QPushButton::clicked, this,
             [openContent]() { openContent(FileContentMode::Rcd); });
-    connect(ui->btn_viewExcel, &QPushButton::clicked, this,
+    connect(ui->page_data_import->viewButton(4), &QPushButton::clicked, this,
             [openContent]() { openContent(FileContentMode::Master); });
-    connect(ui->btn_viewCIME, &QPushButton::clicked, this,
+    connect(ui->page_data_import->viewButton(3), &QPushButton::clicked, this,
             [openContent]() { openContent(FileContentMode::Cime); });
 }
 
@@ -317,11 +276,13 @@ void ImportController::startScdImport(const QString &filePath)
 
     // 检查文件是否存在
     if (!QFile::exists(filePath)) {
+        updateFileStatus(ProjectManager::FT_SCD, false, tr("SCD文件不存在"));
         qWarning() << "SCD file does not exist:" << filePath;
         QMessageBox::warning(m_window, "SCD导入", "SCD文件不存在：" + filePath);
         return;
     }
 
+    updateFileStatus(ProjectManager::FT_SCD, true);
     // 注册跨线程信号需要的元类型
     static bool registered = false;
     if (!registered) {
@@ -402,6 +363,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
     qDebug() << "=== onScdImportFinished called, ok:" << ok << "err:" << err;
 
     if (!ok) {
+        updateFileStatus(ProjectManager::FT_SCD, false, err.isEmpty() ? tr("SCD解析失败") : err);
         AsyncUtil::finishWorker(progress, thread);
         QMessageBox::warning(m_window, "SCD导入失败", err.isEmpty() ? "SCD解析失败，请检查文件格式" : err);
         cleanupScdImport();
@@ -448,6 +410,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
     // 本函数尚未做任何提交（无复制、无库表变更、无界面状态改动），
     // 旧数据与旧版本状态原样保留，退出即可
     if (selectedIedNames.isEmpty()) {
+        updateFileStatus(ProjectManager::FT_SCD, false);
         m_parsedIedData.clear();
         AsyncUtil::finishWorker(progress, thread);
         cleanupScdImport();
@@ -466,6 +429,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
     }
     if (m_window->projectId() <= 0) {
         qWarning() << "Cannot import SCD: no valid project ID";
+        updateFileStatus(ProjectManager::FT_SCD, false, tr("工程ID无效"));
         QMessageBox::warning(m_window, "SCD导入", "工程ID无效，SCD导入中止，工程数据未变更。");
         m_parsedIedData.clear();
         AsyncUtil::finishWorker(progress, thread);
@@ -485,6 +449,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         pm.setProjectDir(m_window->projectDir());
         const int fileId = pm.importFile(filePath, ProjectManager::FT_SCD, &destPath);
         if (fileId <= 0 || destPath.isEmpty()) {
+            updateFileStatus(ProjectManager::FT_SCD, false, tr("SCD文件登记失败"));
             QMessageBox::warning(m_window, "SCD导入", "SCD文件入库失败，工程数据未变更。");
             m_parsedIedData.clear();
             AsyncUtil::finishWorker(progress, thread);
@@ -506,8 +471,6 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
 
     // 更新界面与内存状态（此时才提交，失败/取消路径不会产生残留）
     m_window->setScdFile(destPath);
-    ui->lbl_isimport_scd->setText("当前已导入");
-    ui->lbl_isimport_scd->setToolTip(destPath);
 
     // 旧 IED/点位/映射数据不在此清除：改由 ScdWriteWorker 在写库事务内先清后写，
     // 清库与写库原子生效，写库失败时回滚、旧数据不丢失
@@ -550,6 +513,8 @@ void ImportController::startScdWriteBack(const QVector<IEDInfo> &selectedIeds)
     const int projectId = m_window->projectId();
     const QString projectDir = m_window->projectDir();
     if (projectId <= 0 || projectDir.isEmpty()) {
+        compensateScdVersionRegistration();
+        updateFileStatus(ProjectManager::FT_SCD, false, tr("工程未打开或工程 ID 无效"));
         QMessageBox::warning(m_window, "SCD导入", "工程未打开或工程 ID 无效，无法写库。");
         emit scdImportFinished(false);
         return;
@@ -577,6 +542,7 @@ void ImportController::onScdWriteFinished(bool ok, const QString &err, int saved
         compensateScdVersionRegistration();
         m_scdImportRegisteredFile.clear();
         m_scdImportPreviousFile.clear();
+        updateFileStatus(ProjectManager::FT_SCD, false, err.isEmpty() ? tr("SCD写库失败") : err);
         QMessageBox::warning(m_window, "SCD导入",
             err.isEmpty() ? "SCD 数据写库失败，已撤销本次导入，工程数据保持不变。"
                           : err);
@@ -590,6 +556,7 @@ void ImportController::onScdWriteFinished(bool ok, const QString &err, int saved
 
     // 通知主窗口刷新 61850 模拟点表与第三页 61850 通道配置
     qCInfo(logImport, "SCD导入完成 写库IED=%d", saved);
+    updateFileStatus(ProjectManager::FT_SCD, false);
     emit scdImportFinished(true);
     emit dataImported();
 }
@@ -626,13 +593,7 @@ void ImportController::compensateScdVersionRegistration()
 
     // 3. 恢复界面状态：上一版本路径与标签
     m_window->setScdFile(previous);
-    if (previous.isEmpty()) {
-        ui->lbl_isimport_scd->setText("未导入");
-        ui->lbl_isimport_scd->setToolTip("");
-    } else {
-        ui->lbl_isimport_scd->setText("当前已导入");
-        ui->lbl_isimport_scd->setToolTip(previous);
-    }
+    refreshFileCards();
 }
 
 // ====================================================================
@@ -650,15 +611,25 @@ void ImportController::startRcdImport(const QString &filePath)
     if (projectId <= 0 || projectDir.isEmpty()) {
         m_rcdImportInProgress = false;
         m_rcdImportLastFile.clear();
-        ui->lbl_isimport_rcd->setText("未导入RCD文件");
-        ui->lbl_isimport_rcd->setToolTip("");
+        updateFileStatus(ProjectManager::FT_RCD, false, tr("工程未打开或工程 ID 无效"));
         QMessageBox::warning(m_window, "RCD导入", "工程未打开或工程 ID 无效，无法导入。");
         return;
     }
 
-    // 解析 + 写库 + 重建映射在工作线程执行（参照 ExcelImportWorker 模式）
+    ProjectManager::instance().setProjectDir(projectDir);
+    m_pendingRcdImport = std::make_unique<PendingFileImport>();
+    if (!m_pendingRcdImport->begin(filePath, ProjectManager::FT_RCD)) {
+        m_rcdImportInProgress = false;
+        m_pendingRcdImport.reset();
+        updateFileStatus(ProjectManager::FT_RCD, false, tr("RCD文件登记失败，原数据保持不变"));
+        QMessageBox::warning(m_window, tr("RCD导入"), tr("RCD文件登记失败，原数据保持不变。"));
+        return;
+    }
+    m_rcdImportLastFile = m_pendingRcdImport->filePath();
+    updateFileStatus(ProjectManager::FT_RCD, true);
+    // 使用受管理的副本解析；失败撤销登记，避免写库后复制失败而丢失旧数据。
     auto h = AsyncUtil::spawnWorker<RcdImportWorker>(m_window, "正在解析 RCD 文件...",
-                                                     projectDir, projectId, filePath);
+                                                     projectDir, projectId, m_rcdImportLastFile);
     connect(h.worker, &RcdImportWorker::finished, this,
             [this, h](bool ok, const QString &err, int saved) {
         onRcdImportFinished(ok, err, saved, h.progress, h.thread);
@@ -674,50 +645,16 @@ void ImportController::onRcdImportFinished(bool ok, const QString &err, int save
     AsyncUtil::finishWorker(progress, thread);
 
     if (!ok) {
-        // 未做任何提交（无复制、无文件登记、无状态改动），旧数据原样保留。
-        // 已登记的 RCD 文件状态不变，按现有登记内容恢复标签
-        if (m_window->rcdFile().isEmpty()) {
-            ui->lbl_isimport_rcd->setText("未导入RCD文件");
-            ui->lbl_isimport_rcd->setToolTip("");
-        }
-        QMessageBox::warning(m_window, "RCD导入",
-            err.isEmpty() ? "RCD 导入失败。" : err);
+        m_pendingRcdImport.reset();
+        updateFileStatus(ProjectManager::FT_RCD, false, err.isEmpty() ? tr("RCD导入失败") : err);
+        QMessageBox::warning(m_window, "RCD导入", err.isEmpty() ? "RCD 导入失败。" : err);
         return;
     }
 
-    // ===== 提交阶段：解析成功，版本化登记 RCD 文件 =====
-    // 经 ProjectManager 复制到 files/rcd/N 并登记 project_file 新版本。
-    // 源文件已是当前登记的 RCD（同文件重导）时直接复用，不再新增版本
-    QString destPath;
-    if (m_rcdImportLastFile != m_window->rcdFile()) {
-        ProjectManager &pm = ProjectManager::instance();
-        pm.setProjectDir(m_window->projectDir());
-        const int fileId = pm.importFile(m_rcdImportLastFile, ProjectManager::FT_RCD, &destPath);
-        if (fileId <= 0 || destPath.isEmpty()) {
-            // 登记失败：数据已由工作线程写入并提交，此处清除本次写入，
-            // 避免"有数据无版本行"的残留（与 SCD 写库失败撤销登记的保证一致）。
-            // 上一版本行仍为 current（importFile 失败不会改动），无需恢复
-            auto &db = DBManager::instance();
-            db.deleteRcdPoints(m_window->projectId());
-            db.deletePointMappings(m_window->projectId());
-            m_rcdImportLastFile.clear();
-            if (m_window->rcdFile().isEmpty()) {
-                ui->lbl_isimport_rcd->setText("未导入RCD文件");
-                ui->lbl_isimport_rcd->setToolTip("");
-            }
-            QMessageBox::warning(m_window, "RCD导入",
-                "RCD文件入库失败，本次导入的数据已清除，请重新导入。");
-            return;
-        }
-    } else {
-        destPath = m_rcdImportLastFile;
-    }
-
-    // 更新界面与内存状态（此时才提交，失败路径不会产生残留）
-    m_window->setRcdFile(destPath);
-    m_rcdImportLastFile = destPath;
-    ui->lbl_isimport_rcd->setText("当前已导入");
-    ui->lbl_isimport_rcd->setToolTip(destPath);
+    m_pendingRcdImport->commit();
+    m_window->setRcdFile(m_rcdImportLastFile);
+    m_pendingRcdImport.reset();
+    updateFileStatus(ProjectManager::FT_RCD, false);
 
     qCInfo(logImport, "RCD导入完成 saved=%d", saved);
     emit dataImported();
@@ -730,6 +667,7 @@ void ImportController::startExcelImport(const QString &copiedFile, int yxOffset,
         return;
     // 即使调用方绕过文件对话框，也不允许把旧版 .xls 交给 QXlsx 解析器。
     if (!isSupportedMasterPointTable(copiedFile)) {
+        updateFileStatus(ProjectManager::FT_POINT, false, tr("仅支持 .xlsx 格式"));
         QMessageBox::warning(m_window, tr("主站点表导入"),
                              tr("仅支持 .xlsx 格式；请将 .xls 文件另存为 .xlsx 后再导入。"));
         return;
@@ -742,11 +680,22 @@ void ImportController::startExcelImport(const QString &copiedFile, int yxOffset,
     if (projectId <= 0 || projectDir.isEmpty()) {
         m_excelImportInProgress = false;
         m_excelImportLastFile.clear();
-        ui->lbl_isimport_excel->setText("未导入EXCEL文件");
-        ui->lbl_isimport_excel->setToolTip("");
+        updateFileStatus(ProjectManager::FT_POINT, false, tr("工程未打开或工程 ID 无效"));
         QMessageBox::warning(m_window, "主站点表导入", "工程未打开或工程 ID 无效，无法导入。");
         return;
     }
+
+    ProjectManager::instance().setProjectDir(projectDir);
+    m_pendingExcelImport = std::make_unique<PendingFileImport>();
+    if (!m_pendingExcelImport->begin(copiedFile, ProjectManager::FT_POINT)) {
+        m_excelImportInProgress = false;
+        m_pendingExcelImport.reset();
+        updateFileStatus(ProjectManager::FT_POINT, false, tr("主站点表登记失败，原数据保持不变"));
+        QMessageBox::warning(m_window, tr("主站点表导入"), tr("主站点表登记失败，原数据保持不变。"));
+        return;
+    }
+    m_excelImportLastFile = m_pendingExcelImport->filePath();
+    updateFileStatus(ProjectManager::FT_POINT, true);
 
     // 进度框（0~0 忙态，无百分比）；主线程事件循环保持空闲，由工作线程解析/写库
     auto *progress = new QProgressDialog("正在解析主站点表...", QString(), 0, 0, m_window);
@@ -759,7 +708,7 @@ void ImportController::startExcelImport(const QString &copiedFile, int yxOffset,
 
     // 参照 SCD 导入模式：解析 + 写库 + 重建映射在工作线程执行
     QThread *thread = new QThread(this);
-    auto *worker = new ExcelImportWorker(projectDir, projectId, copiedFile, yxOffset, ycOffset, ykOffset);
+    auto *worker = new ExcelImportWorker(projectDir, projectId, m_excelImportLastFile, yxOffset, ycOffset, ykOffset);
     worker->moveToThread(thread);
 
     connect(thread, &QThread::started, worker, &ExcelImportWorker::process);
@@ -783,17 +732,19 @@ void ImportController::onExcelImportFinished(bool ok, const QString &err, int sa
 
     if (!ok) {
         m_excelImportLastFile.clear();
-        ui->lbl_isimport_excel->setText("未导入EXCEL文件");
-        ui->lbl_isimport_excel->setToolTip("");
+        m_pendingExcelImport.reset();
+        updateFileStatus(ProjectManager::FT_POINT, false, err.isEmpty() ? tr("主站点表导入失败") : err);
         AsyncUtil::finishWorker(progress, thread);
         QMessageBox::warning(m_window, "主站点表导入",
             err.isEmpty() ? "导入失败。" : err);
         return;
     }
 
-    // 导入成功：更新标签，通知主窗口刷新
-    ui->lbl_isimport_excel->setText("当前已导入");
-    ui->lbl_isimport_excel->setToolTip(m_excelImportLastFile);
+    // 导入成功才更新当前文件，失败或取消时保持旧文件和统计摘要。
+    m_pendingExcelImport->commit();
+    m_window->setExcelFile(m_excelImportLastFile);
+    m_pendingExcelImport.reset();
+    updateFileStatus(ProjectManager::FT_POINT, false);
     AsyncUtil::finishWorker(progress, thread);
 
     qCInfo(logImport, "主站点表导入完成 saved=%d", saved);

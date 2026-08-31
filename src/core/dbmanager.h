@@ -152,6 +152,8 @@ public:
                          const QString &bayId, const QString &fileMd5);
     QVector<CimeRecord> loadCimeRecords(const QString &fileMd5 = QString());
     void deleteCimeRecords();
+    bool replaceCimeRecords(const QVector<CimeRecord> &records, QString *error = nullptr);
+    QMap<QString, qint64> importedPointCounts(int fileType) const;
 
     // ---- Point Mapping ----
     int  savePointMapping(int projectId,

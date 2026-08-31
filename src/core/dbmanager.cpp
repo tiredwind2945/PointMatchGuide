@@ -28,6 +28,16 @@ DBManager::~DBManager()
     closeProject();
 }
 
+bool DBManager::replaceCimeRecords(const QVector<CimeRecord> &records, QString *error)
+{
+    return m_pointStore.replaceCimeRecords(records, error);
+}
+
+QMap<QString, qint64> DBManager::importedPointCounts(int fileType) const
+{
+    return m_projectOpen ? m_pointStore.importedPointCounts(fileType) : QMap<QString, qint64>();
+}
+
 // ====================================================================
 // 配置库（config.db）
 // ====================================================================

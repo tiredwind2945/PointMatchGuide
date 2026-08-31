@@ -103,15 +103,15 @@
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btn_all_apps">
+     <widget class="QPushButton" name="btn_all_apps">
        <property name="text">
         <string>全部应用</string>
-       </property>
-      </widget>
-     </item>
-     <item>
-      <widget class="ThemePreviewButton" name="btn_theme_preview"/>
-     </item>
+      </property>
+     </widget>
+    </item>
+    <item>
+     <widget class="ThemePreviewButton" name="btn_theme_preview"/>
+    </item>
      <item>
       <widget class="QToolButton" name="btn_login">
        <property name="text">
@@ -181,324 +181,7 @@
      <property name="currentIndex">
       <number>0</number>
      </property>
-     <widget class="QWidget" name="page_data_import">
-      <property name="sizePolicy">
-       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-        <horstretch>0</horstretch>
-        <verstretch>0</verstretch>
-       </sizepolicy>
-      </property>
-      <layout class="QVBoxLayout" name="verticalLayout_3">
-       <property name="leftMargin">
-        <number>0</number>
-       </property>
-       <property name="topMargin">
-        <number>0</number>
-       </property>
-       <property name="rightMargin">
-        <number>0</number>
-       </property>
-       <property name="bottomMargin">
-        <number>0</number>
-       </property>
-       <item>
-        <widget class="QFrame" name="scdFrame">
-         <layout class="QVBoxLayout" name="scdVBox">
-          <item>
-           <layout class="QHBoxLayout" name="_13">
-            <item>
-             <widget class="QLabel" name="scdLabel">
-              <property name="text">
-               <string>SCD文件:</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_importSCD">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>导入</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_viewSCD">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>查看</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_2">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_3">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="lbl_isimport_scd">
-              <property name="text">
-               <string>当前未导入</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <widget class="QLabel" name="scdDesc">
-            <property name="text">
-             <string>变电站配置描述文件，描述所有IED的实例配置和通讯参数、IED之间的通讯配置以及变电站一次系统结构</string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QFrame" name="rcdFrame">
-         <layout class="QVBoxLayout" name="rcdVBox">
-          <item>
-           <layout class="QHBoxLayout" name="_12">
-            <item>
-             <widget class="QLabel" name="rcdLabel">
-              <property name="text">
-               <string>RCD文件:</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_importRCD">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>导入</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_viewRCD">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>查看</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_6">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_5">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="lbl_isimport_rcd">
-              <property name="text">
-               <string>当前未导入</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <widget class="QLabel" name="rcdDesc">
-            <property name="text">
-             <string>变电站网关机(远动机)配置文件，描述站内设备模型、通信配置、61850 数据对象 </string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QFrame" name="xlsxFrame">
-         <layout class="QVBoxLayout" name="designVBox_2">
-          <item>
-           <layout class="QHBoxLayout" name="_18">
-            <item>
-             <widget class="QLabel" name="designLabel_5">
-              <property name="text">
-               <string>主站点表:</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_importExcel">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>导入</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_viewExcel">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>查看</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_19">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_20">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="lbl_isimport_excel">
-              <property name="text">
-               <string>当前未导入</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <widget class="QLabel" name="designDesc_2">
-            <property name="text">
-             <string>主站点表来源是调度设计点表，主要以EXCEL形式发布，请根据模板的对应列维护点表文件，然后导入到系统中。</string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QFrame" name="cimeFrame">
-         <layout class="QVBoxLayout" name="designVBox">
-          <item>
-           <layout class="QHBoxLayout" name="_14">
-            <item>
-             <widget class="QLabel" name="designLabel">
-              <property name="text">
-               <string>CIME点表:</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_importCIME">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>导入</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_viewCIME">
-              <property name="minimumSize">
-               <size>
-                <width>0</width>
-                <height>36</height>
-               </size>
-              </property>
-              <property name="text">
-               <string>查看</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_7">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="label_9">
-              <property name="text">
-               <string/>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QLabel" name="lbl_isimport_cime">
-              <property name="text">
-               <string>当前未导入</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-          <item>
-           <widget class="QLabel" name="designDesc">
-            <property name="text">
-             <string>CIME 文件是电力自动化系统中用于汇总和定义全站测控点信息的点表文件，用于实现设备数据模型与后台监控、规约通信及数据库之间的统一映射。</string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-      </layout>
-     </widget>
+     <widget class="ImportPageWidget" name="page_data_import"/>
      <widget class="QWidget" name="page_data_validation">
       <layout class="QVBoxLayout" name="verticalLayout_9">
        <property name="leftMargin">
@@ -5563,6 +5246,12 @@
    <class>ThemePreviewButton</class>
    <extends>QToolButton</extends>
    <header>custom_widgets/themepreviewbutton.h</header>
+  </customwidget>
+  <customwidget>
+   <class>ImportPageWidget</class>
+   <extends>QWidget</extends>
+   <header>ui/importpagewidget.h</header>
+   <container>1</container>
   </customwidget>
   <customwidget>
    <class>Iec61850ReceiverConfigWidget</class>
