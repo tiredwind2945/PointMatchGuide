@@ -59,12 +59,13 @@ if [ "$BUILD" = "1" ]; then
     for d in "$REPO_ROOT/.build"/*/; do
         if [ -f "$d/build.ninja" ] || [ -f "$d/Makefile" ]; then BUILD_DIR="${d%/}"; break; fi
     done
+    # 发布只构建主程序及其依赖，不受已有 BUILD_TESTING 缓存影响。
     if [ -n "$BUILD_DIR" ]; then
-        ( cmake --build "$BUILD_DIR" ) \
+        ( cmake --build "$BUILD_DIR" --target pointmatchguide ) \
             || { echo "构建失败（可手动构建后再运行本脚本）" >&2; exit 1; }
     else
         echo "警告：未找到已配置的构建目录，回退为在 src 下原地构建（一般不是预期路径）" >&2
-        ( cd "$REPO_ROOT/src" && cmake --build . ) \
+        ( cd "$REPO_ROOT/src" && cmake --build . --target pointmatchguide ) \
             || { echo "构建失败（可手动构建后再运行本脚本）" >&2; exit 1; }
     fi
 fi

@@ -108,24 +108,40 @@
 
 ### Windows 预设
 
-预设包含工具链绝对路径。安装位置不同时，请修改 `src/CMakePresets.json` 或用普通 CMake 参数覆盖。
+`src/CMakePresets.json` 是被 Git 忽略的本机配置，包含工具链绝对路径。以下预设名以本机配置为例；其他机器请配置自己的预设，或使用下方通用方式。
 
 ```powershell
-cmake --preset msvc2019-release -S src
-cmake --build --preset msvc2019-release
+cd src
+cmake --preset msvc2019-release
+cmake --build --preset msvc2019-release --parallel
+cd ..
 ```
+
+本机 Release 构建预设同时指定 `pointmatchguide` 目标，因此即使已有缓存开启测试，也只编译主程序及其依赖；需要测试请使用下方独立测试预设。
 
 ### 通用方式
 
 ```bash
 cmake -S src -B .build/release \
   -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TESTING=OFF \
   -DCMAKE_PREFIX_PATH=/path/to/Qt/5.15
 cmake --build .build/release
 ```
 
+默认 `BUILD_TESTING=OFF`，全量构建只生成 `pointmatchguide` 及其必要依赖，不构建测试、诊断程序或编译回归目标，也不要求 Qt Test 模块。Qt Creator 中可在项目的 CMake 配置里将 `BUILD_TESTING` 设为 `OFF` 后重新配置。
+
+已有构建目录如果曾开启测试，需要显式传入 `-DBUILD_TESTING=OFF` 重新配置；不必清理已有产物。临时只构建主程序时，无论测试开关如何设置，都可以指定目标：
+
+```bash
+cmake --build .build/release --target pointmatchguide --parallel
+```
+
+`OFF` 默认值不会覆盖已有缓存，单独执行 `cmake --build` 也不会应用配置预设里的缓存变量；必须先重新配置。使用 Windows 预设时，将上述构建目录换为 `.build/msvc2019-release`，或在 `src` 目录使用 `cmake --build --preset msvc2019-release` 保留工具链环境。
+
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
+| `BUILD_TESTING` | `OFF` | 显式开启测试、协议诊断程序和编译回归目标；开启后需要 Qt Test |
 | `DEP_ROOT` | 仓库根目录下 `install` | 产物输出根目录 |
 | `POWERCOMM_QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | PowerCommCore 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
 | `EXT_INC_DIR` | 仓库外共享 `inc` 目录 | 可选公共头文件目录 |
@@ -134,6 +150,44 @@ cmake --build .build/release
 默认 Release 主程序位于 `install/bin/pointmatchguide[.exe]`。
 
 ## 测试
+
+测试目标集中维护于 `src/test/tests.cmake`，由顶层 CMake 在 `BUILD_TESTING=ON` 时加载。建议使用独立构建目录和产物目录，避免切换测试开关或覆盖日常主程序产物。
+
+本机 Windows 配置提供 `msvc2019-tests` 预设，复用 Release 工具链及环境，测试产物位于 `.build/msvc2019-tests/artifacts`。从仓库根目录执行：
+
+```powershell
+cd src
+cmake --preset msvc2019-tests
+cmake --build --preset msvc2019-tests --parallel
+ctest --preset msvc2019-tests
+cd ..
+```
+
+Linux 等环境使用普通 CMake 参数配置同样的独立目录：
+
+```bash
+cmake -S src -B .build/tests \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/5.15 \
+  -DBUILD_TESTING=ON \
+  -DDEP_ROOT="$PWD/.build/tests/artifacts"
+cmake --build .build/tests --parallel
+ctest --test-dir .build/tests --output-on-failure
+```
+
+也可以只构建并运行指定测试，避免每次全量构建；`ctest` 本身不会编译测试程序：
+
+```bash
+cmake --build .build/tests --target pmg_corelogic_test pmg_104_smoke --parallel
+ctest --test-dir .build/tests -R "^(corelogic|iec104_smoke)$" --output-on-failure
+```
+
+Windows 预设对应的按需命令在 `src` 目录执行：
+
+```powershell
+cmake --build --preset msvc2019-tests --target pmg_corelogic_test pmg_104_smoke --parallel
+ctest --preset msvc2019-tests -R "^(corelogic|iec104_smoke)$"
+```
 
 CMake 已按职责接入以下 CTest 用例：
 
@@ -145,10 +199,6 @@ CMake 已按职责接入以下 CTest 用例：
 - IEC 61850 产品适配：`iec61850reportdecoder`、`iec61850simuhelper`。
 - 协议冒烟：`iec104_smoke`；`pmg_104_gi_test` 用于连接真实 IEC 104 服务端，不属于默认 CTest。
 - PowerCommCore 内的协议门面、服务端、数据解析和生命周期测试由该仓库自行维护。
-
-```bash
-ctest --test-dir .build/release --output-on-failure
-```
 
 `mappingrebuild` 必须能加载 QSQLITE 插件。`pmg_104_gi_test` 是连接真实 IEC 104 服务端的诊断程序，不属于默认 CTest 用例。
 
@@ -171,6 +221,8 @@ ctest --test-dir .build/release --output-on-failure
 ```
 
 Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
+
+打包脚本的可选构建步骤均显式指定 `--target pointmatchguide`，不会因构建目录启用了测试而顺带构建测试程序。
 
 运行注意事项：
 

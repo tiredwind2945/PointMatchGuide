@@ -86,8 +86,8 @@ if ($Build) {
     Write-Step '开始构建 Release（msvc2019-release）...'
     Push-Location $SrcDir
     try {
-        # 当前预设：binaryDir = src/../install/bin，产物输出到 install/bin（见 src/CMakePresets.json / CMakeLists.txt）
-        cmake --build "..\.build\msvc2019-release" --config Release
+        # 中间文件在 .build，产物在 install/bin；即使缓存开启测试，发布也只构建主程序。
+        cmake --build "..\.build\msvc2019-release" --config Release --target pointmatchguide
         if ($LASTEXITCODE -ne 0) { throw 'CMake 构建失败' }
     } finally {
         Pop-Location
