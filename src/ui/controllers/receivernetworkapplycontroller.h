@@ -23,7 +23,9 @@ public:
 signals:
     void stateChanged(const QString &state);
 private:
-    void finish(bool success, const QString &detail);
+    void applyRequest(const ReceiverNetworkPlan &plan, quint16 port, bool reservePort,
+                      bool restoreOnly, Completion completion, const QString &context, bool allowPreview);
+    void finish(bool success, const QString &detail, const QStringList &warnings = {});
     QWidget *m_window;
     bool m_busy = false;
     ReceiverNetworkConfirmation m_confirmation;

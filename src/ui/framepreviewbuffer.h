@@ -20,7 +20,8 @@ public:
     static constexpr int RefreshIntervalMs = 100;
 
     explicit FramePreviewBuffer(QListWidget *view, QObject *parent = nullptr);
-    void enqueue(const QByteArray &raw, bool sent);
+    void enqueue(const QByteArray &raw, bool sent, int originalBytes = 0,
+                 const QDateTime &observedAt = {});
     void discardPending();
     int pendingFrameCount() const { return m_pending.size(); }
 

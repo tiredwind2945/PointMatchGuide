@@ -13,7 +13,8 @@ FramePreviewBuffer::FramePreviewBuffer(QListWidget *view, QObject *parent)
     connect(&m_timer, &QTimer::timeout, this, &FramePreviewBuffer::flush);
 }
 
-void FramePreviewBuffer::enqueue(const QByteArray &raw, bool sent)
+void FramePreviewBuffer::enqueue(const QByteArray &raw, bool sent, int originalBytes,
+                                 const QDateTime &observedAt)
 {
     if (!m_view || raw.isEmpty())
         return;
@@ -22,7 +23,9 @@ void FramePreviewBuffer::enqueue(const QByteArray &raw, bool sent)
         ++m_omitted;
     }
     // 入队时截取预览，避免尚未渲染的大报文长期占用内存；十六进制转换留到批次刷新。
-    m_pending.enqueue({raw.left(MaxPreviewBytes), QDateTime::currentDateTime(), raw.size(), sent});
+    m_pending.enqueue({raw.left(MaxPreviewBytes),
+                       observedAt.isValid() ? observedAt : QDateTime::currentDateTime(),
+                       qMax(originalBytes, raw.size()), sent});
     if (!m_timer.isActive())
         m_timer.start();
 }

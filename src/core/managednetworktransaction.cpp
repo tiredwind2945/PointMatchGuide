@@ -4,6 +4,20 @@
 #include <QSet>
 #include <QJsonDocument>
 
+QJsonObject ManagedNetworkFeedback::toJson() const
+{
+    return {{"warnings", QJsonArray::fromStringList(warnings)}, {"confirmations", confirmations}};
+}
+
+ManagedNetworkFeedback ManagedNetworkFeedback::fromJson(const QJsonObject &object)
+{
+    ManagedNetworkFeedback result;
+    for (const auto &value : object.value("warnings").toArray())
+        if (value.isString()) result.warnings.append(value.toString());
+    result.confirmations = object.value("confirmations").toArray();
+    return result;
+}
+
 namespace {
 QString id(const QJsonObject &entry) { return entry.value("kind").toString() + ':' + entry.value("key").toString(); }
 QJsonObject committed(const QJsonArray &entries) { return {{"version", 1}, {"phase", "committed"}, {"resources", entries}}; }
@@ -30,6 +44,21 @@ QJsonValue reusableTarget(const ManagedNetworkResource &resource, const QJsonVal
         && actual.value("dev") == device && actual.value("local") == resource.key)
         return current;
     return resource.value;
+}
+
+bool canConfirmAddressMove(const ManagedNetworkResource &resource, const QJsonValue &current)
+{
+    auto canonical = resource.value.toObject();
+    const auto actual = current.toObject();
+    const QString oldCard = actual.value("dev").toString();
+    // 只允许确认迁移与平台规范一致的静态 /32 辅助地址。主地址/DHCP 等需系统侧处理，
+    // 避免删 primary 时影响其他 secondary，且保证失败时能按原样恢复。
+    if (resource.kind != "address" || oldCard.isEmpty() || oldCard == canonical.value("dev").toString()
+        || canonical.value("local") != resource.key || canonical.value("prefixlen") != 32)
+        return false;
+    canonical.insert("dev", oldCard);
+    if (canonical.contains("label")) canonical.insert("label", oldCard);
+    return current == canonical;
 }
 
 // 先确认所有资源都处于事务预期状态，再按逆序恢复。遇到外部修改不猜测、不覆盖。
@@ -63,11 +92,65 @@ QString undo(const QJsonArray &changes, const ManagedNetworkTransaction::Backend
     }
     return errors.join('\n');
 }
+
+QString cleanupOld(const QJsonObject &state, const QSet<QString> &wanted,
+                   const ManagedNetworkTransaction::Backend &backend, ManagedNetworkFeedback *feedback)
+{
+    QJsonArray next, changes;
+    const auto entries = state.value("resources").toArray();
+    for (const auto &entry : entries)
+        if (wanted.contains(id(entry.toObject()))) next.append(entry);
+    const int warningsBefore = feedback->warnings.size();
+    for (int i = entries.size() - 1; i >= 0; --i) {
+        const auto entry = entries.at(i).toObject();
+        if (wanted.contains(id(entry))) continue;
+        QJsonValue current;
+        const QString error = backend.read(entry.value("kind").toString(), entry.value("key").toString(), &current);
+        if (!error.isEmpty() || (current != entry.value("original") && current != entry.value("applied"))) {
+            feedback->warnings.append(QStringLiteral("旧资源保留待清理：") + id(entry) + '\n'
+                + (error.isEmpty() ? conflict(QStringLiteral("当前状态已变化："), entry, entry.value("applied"), current) : error));
+            continue;
+        }
+        if (current != entry.value("original"))
+            changes.append(QJsonObject{{"kind", entry.value("kind")}, {"key", entry.value("key")},
+                {"before", current}, {"after", entry.value("original")}});
+    }
+    // 有依赖项无法清理时，整批旧资源保留，尤其不能先 down 仍承载保留地址的旧网卡。
+    if (feedback->warnings.size() != warningsBefore || next == entries) return {};
+    const QJsonObject pending{{"version", 1}, {"phase", "pending"}, {"purpose", "cleanup"},
+        {"previous", state}, {"changes", changes}};
+    QString error = backend.persist(pending);
+    if (!error.isEmpty()) return error; // 记录可靠性仍是硬边界，不能无记录修改系统。
+    // 把旧 applied 恢复到 original，顺序保持资源逆序；失败只回滚这批清理。
+    for (const auto &value : changes) {
+        const auto change = value.toObject();
+        QJsonValue current;
+        error = backend.read(change.value("kind").toString(), change.value("key").toString(), &current);
+        if (error.isEmpty() && current != change.value("before"))
+            error = QStringLiteral("清理前资源发生变化：") + id(change);
+        if (error.isEmpty()) error = backend.write(change.value("kind").toString(), change.value("key").toString(), change.value("after"));
+        if (error.isEmpty()) error = backend.read(change.value("kind").toString(), change.value("key").toString(), &current);
+        if (error.isEmpty() && current != change.value("after")) error = QStringLiteral("清理后回读不一致：") + id(change);
+        if (!error.isEmpty()) break;
+    }
+    if (!error.isEmpty()) {
+        const QString rollback = undo(changes, backend);
+        feedback->warnings.append(QStringLiteral("新配置已应用；旧资源清理未完成，保留记录：\n") + error
+            + (rollback.isEmpty() ? QString() : QStringLiteral("\n旧资源恢复未完成：") + rollback));
+        // 保留 applied/original 两端的历史证据；后续只清理精确匹配的旧资源。
+        return backend.persist(state);
+    }
+    return backend.persist(committed(next));
+}
 }
 
 QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &desired,
-                                         const QJsonObject &input, const Backend &backend)
+                                         const QJsonObject &input, const Backend &backend,
+                                         ManagedNetworkFeedback *feedback)
 {
+    ManagedNetworkFeedback ignored;
+    if (!feedback) feedback = &ignored;
+    *feedback = {};
     if (!backend.read || !backend.write || !backend.persist)
         return QStringLiteral("网络事务后端不完整。");
     QJsonObject state = input.isEmpty() ? committed({}) : input;
@@ -78,9 +161,12 @@ QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &
         if (!state.value("changes").isArray() || previous.value("version").toDouble() != 1.0
             || previous.value("phase") != "committed" || !previous.value("resources").isArray())
             return QStringLiteral("未完成事务记录损坏，禁止网络应用。");
-        const QString error = undo(state.value("changes").toArray(), backend);
+        // 可选清理中断不阻塞新配置。保留旧证据，由后续清理核对实际状态，禁止盲目覆盖。
+        const bool cleanup = state.value("purpose") == "cleanup";
+        const QString error = cleanup ? QString() : undo(state.value("changes").toArray(), backend);
         if (!error.isEmpty())
             return QStringLiteral("上次中断事务尚未恢复：\n") + error;
+        if (cleanup) feedback->warnings.append(QStringLiteral("上次旧资源清理中断，已保留记录并按当前配置继续。"));
         state = state.value("previous").toObject();
         const QString saved = backend.persist(state);
         if (!saved.isEmpty())
@@ -105,20 +191,32 @@ QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &
     for (const auto &resource : desired) {
         const QJsonObject spec{{"kind", resource.kind}, {"key", resource.key}};
         const QString key = id(spec);
-        if (wanted.contains(key) || resource.value.isNull() || resource.value.isUndefined())
+        if (wanted.contains(key) || resource.value.isNull() || resource.value.isUndefined()) {
+            feedback->confirmations = {};
             return QStringLiteral("目标资源重复或为空：") + key;
+        }
         wanted.insert(key);
         QJsonValue current;
         const QString error = backend.read(resource.kind, resource.key, &current);
-        if (!error.isEmpty())
+        if (!error.isEmpty()) {
+            feedback->confirmations = {};
             return error;
+        }
         const QJsonValue target = reusableTarget(resource, current);
         const bool owned = previous.contains(key) && current == previous.value(key).value("applied");
+        const QJsonObject move{{"kind", resource.kind}, {"key", resource.key}, {"before", current}, {"after", target}};
+        const bool confirmable = canConfirmAddressMove(resource, current);
+        const bool approved = confirmable && backend.approvedMoves.contains(move);
         // 失踪资源按本次新增补齐；漂移后仍可用的资源只借用，放弃旧的删除权限。
         // 设置类允许按当前需求重设，但恢复基线必须是本次实际值，而非过期快照。
-        if (!owned && !current.isNull() && current != target
-            && resource.kind != "sysctl" && resource.kind != "hostmode" && resource.kind != "link")
-            return conflict(QStringLiteral("当前资源与目标配置冲突，未修改网络："), spec, target, current);
+        if (!owned && !approved && !current.isNull() && current != target
+            && resource.kind != "sysctl" && resource.kind != "hostmode" && resource.kind != "link") {
+            if (confirmable) feedback->confirmations.append(move);
+            else {
+                feedback->confirmations = {};
+                return conflict(QStringLiteral("当前资源与目标配置冲突，未修改网络："), spec, target, current);
+            }
+        }
         auto requirement = spec;
         requirement.insert("after", target);
         required.append(requirement);
@@ -135,13 +233,21 @@ QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &
             next.append(entry);
         }
     }
+    if (!feedback->confirmations.isEmpty())
+        return QStringLiteral("以下辅助地址需要确认迁移；尚未应用本次配置。");
     // 新链路、地址和路由先就位，再逆序清理废弃资源；旧网卡必须最后恢复。
     // 否则先 down 旧网卡会使仍待迁移的路由产生 linkdown 标记，破坏校验及回滚。
     const auto oldResources = state.value("resources").toArray();
-    for (int i = oldResources.size() - 1; i >= 0; --i) {
-        auto entry = oldResources.at(i).toObject();
+    for (int i = 0; i < oldResources.size(); ++i) {
+        // 记录保留原依赖顺序，稍后的可选清理才逆序；显式恢复此处直接逆序执行。
+        auto entry = oldResources.at(desired.isEmpty() ? oldResources.size() - 1 - i : i).toObject();
         if (wanted.contains(id(entry)))
             continue;
+        if (!desired.isEmpty()) {
+            // 旧记录只用于稍后的尽力清理，不在本次配置应用前读取或比较旧网卡。
+            next.append(entry);
+            continue;
+        }
         QJsonValue current;
         const QString error = backend.read(entry.value("kind").toString(), entry.value("key").toString(), &current);
         if (!error.isEmpty())
@@ -192,6 +298,20 @@ QString ManagedNetworkTransaction::apply(const QVector<ManagedNetworkResource> &
         error = backend.verify();
     if (error.isEmpty() && needsCommit)
         error = backend.persist(committed(next));
+    if (error.isEmpty() && !desired.isEmpty()) {
+        error = cleanupOld(committed(next), wanted, backend, feedback);
+        for (const auto &value : required) {
+            if (!error.isEmpty()) break;
+            const auto requirement = value.toObject();
+            QJsonValue current;
+            error = backend.read(requirement.value("kind").toString(), requirement.value("key").toString(), &current);
+            if (error.isEmpty() && current != requirement.value("after"))
+                error = conflict(QStringLiteral("当前目标回读不一致："), requirement, requirement.value("after"), current);
+        }
+        // 即使旧资源清理失败，也只有当前配置不可用才阻止服务启动。
+        if (error.isEmpty() && backend.verify) error = backend.verify();
+        return error;
+    }
     if (error.isEmpty() || !needsCommit)
         return error;
     const QString rollback = undo(changes, backend);

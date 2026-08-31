@@ -1,6 +1,7 @@
 #include "receivernetworkapplycontroller.h"
 #include "app/privilegedsockettransfer.h"
 #include "include/networkhelper.h"
+#include "core/managednetworktransaction.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -11,6 +12,17 @@
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QUuid>
+#include <QTimer>
+#include <QNetworkInterface>
+
+namespace {
+QString displayCard(const QString &name)
+{
+    for (const auto &card : QNetworkInterface::allInterfaces())
+        if (card.name().compare(name, Qt::CaseInsensitive) == 0) return card.humanReadableName();
+    return name;
+}
+}
 
 ReceiverNetworkApplyController::ReceiverNetworkApplyController(QWidget *window)
     : QObject(window), m_window(window)
@@ -26,6 +38,12 @@ ReceiverNetworkApplyController::~ReceiverNetworkApplyController()
 void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quint16 port,
     bool reservePort, bool restoreOnly, Completion completion, const QString &context)
 {
+    applyRequest(plan, port, reservePort, restoreOnly, std::move(completion), context, true);
+}
+
+void ReceiverNetworkApplyController::applyRequest(const ReceiverNetworkPlan &plan, quint16 port,
+    bool reservePort, bool restoreOnly, Completion completion, const QString &context, bool allowPreview)
+{
     if (m_busy) {
         if (completion)
             completion(false, -1, QStringLiteral("网络操作正在执行。"));
@@ -37,6 +55,7 @@ void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quin
     Q_UNUSED(reservePort);
     Q_UNUSED(restoreOnly);
     Q_UNUSED(context);
+    Q_UNUSED(allowPreview);
     if (completion)
         completion(false, -1, QStringLiteral("接收方网络应用和恢复仅支持 Windows/Linux。"));
     return;
@@ -49,7 +68,7 @@ void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quin
     }
     m_busy = true;
     m_completion = std::move(completion);
-    const bool confirm = m_confirmation.required(plan, port, context, restoreOnly);
+    const bool confirm = allowPreview && m_confirmation.required(plan, port, context, restoreOnly);
     // 任何取消/执行失败都要求下次重新确认；只有完整应用成功才恢复此快照。
     m_confirmation.clear();
     const QString message = restoreOnly
@@ -96,15 +115,49 @@ void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quin
     emit stateChanged(QStringLiteral("应用中：正在申请权限或检查网络"));
     m_process = std::make_unique<QProcess>();
     connect(m_process.get(), QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-        [this, restoreOnly, plan, port, context](int code, QProcess::ExitStatus status) {
+        [this, restoreOnly, reservePort, plan, port, context](int code, QProcess::ExitStatus status) {
             const QString detail = QString::fromUtf8(m_process->readAllStandardError()).trimmed();
+            const auto feedback = ManagedNetworkFeedback::fromJson(
+                QJsonDocument::fromJson(m_process->readAllStandardOutput()).object());
             const bool success = status == QProcess::NormalExit && code == 0;
+            if (!success && status == QProcess::NormalExit && !restoreOnly && !feedback.confirmations.isEmpty()) {
+                m_progress.reset();
+                QStringList moves;
+                for (const auto &value : feedback.confirmations) {
+                    const auto move = value.toObject();
+                    moves.append(QStringLiteral("%1：%2 → %3").arg(move.value("key").toString(),
+                        displayCard(move.value("before").toObject().value("dev").toString()),
+                        displayCard(move.value("after").toObject().value("dev").toString())));
+                }
+                const auto answer = QMessageBox::question(m_window, QStringLiteral("确认迁移辅助 IP"),
+                    QStringLiteral("以下静态 /32 辅助地址无法确认为本工具管理，当前位于其他网卡：\n%1\n\n"
+                                   "迁移会从原网卡移除这些地址，可能影响其他程序的通信。是否迁移到界面选择的网卡？")
+                        .arg(moves.join('\n')), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+                if (answer != QMessageBox::Yes) {
+                    finish(false, QStringLiteral("已取消地址迁移；未启动服务。"));
+                    return;
+                }
+                auto approved = plan;
+                for (const auto &move : feedback.confirmations)
+                    if (!approved.approvedMoves.contains(move)) approved.approvedMoves.append(move);
+                if (m_receiver >= 0) PrivilegedSocketTransfer::closeReceiver(m_receiver, m_socketPath);
+                m_receiver = -1;
+                m_socketPath.clear();
+                m_requestFile.reset();
+                auto completion = std::move(m_completion);
+                // 离开 finished 信号栈后再销毁旧 QProcess；助手重读精确快照，确认不等于强制覆盖。
+                QTimer::singleShot(0, this, [this, approved, port, reservePort, completion, context] {
+                    m_busy = false;
+                    applyRequest(approved, port, reservePort, false, completion, context, false);
+                });
+                return;
+            }
             if (success && !restoreOnly)
                 m_confirmation.applied(plan, port, context);
             finish(success, success ? (restoreOnly ? QStringLiteral("已恢复本工具的网络改动")
                 : QStringLiteral("已应用并回读验证；重启系统后需重新应用"))
                 : (code == 126 ? QStringLiteral("管理员认证已取消，未应用")
-                    : (detail.isEmpty() ? QStringLiteral("网络应用失败或进程异常退出；下次操作将检查恢复记录") : detail)));
+                    : (detail.isEmpty() ? QStringLiteral("网络应用失败或进程异常退出；下次操作将检查恢复记录") : detail)), feedback.warnings);
         });
     connect(m_process.get(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
@@ -127,7 +180,7 @@ void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quin
 #endif
 }
 
-void ReceiverNetworkApplyController::finish(bool success, const QString &detail)
+void ReceiverNetworkApplyController::finish(bool success, const QString &detail, const QStringList &warnings)
 {
     if (!m_busy)
         return;
@@ -149,6 +202,10 @@ void ReceiverNetworkApplyController::finish(bool success, const QString &detail)
     }
     m_progress.reset();
     m_requestFile.reset();
+    if (success && !warnings.isEmpty()) {
+        message += QStringLiteral("\n注意：\n") + warnings.join('\n');
+        QMessageBox::warning(m_window, QStringLiteral("当前网络已应用，旧资源待清理"), warnings.join('\n'));
+    }
     m_busy = false;
     if (!success)
         m_confirmation.clear();

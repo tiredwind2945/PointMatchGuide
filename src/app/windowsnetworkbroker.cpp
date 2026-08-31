@@ -70,6 +70,7 @@ int elevated(const QString &pipeName, const QString &serverPid, const WindowsNet
     if (!SetNamedPipeHandleState(pipe.get(), &mode, nullptr, nullptr)) return 1;
     QByteArray bytes;
     QString error = transfer(pipe.get(), &bytes, false);
+    ManagedNetworkFeedback feedback;
     if (error.isEmpty()) {
         const auto object = QJsonDocument::fromJson(bytes).object();
         ReceiverNetworkPlan plan;
@@ -78,9 +79,9 @@ int elevated(const QString &pipeName, const QString &serverPid, const WindowsNet
             || (!restore && !ReceiverNetworkPlanPolicy::decode(object.value("plan").toObject(), &plan)))
             error = QStringLiteral("接收方网络请求不合法。");
         else
-            error = application ? application(plan, restore) : QStringLiteral("网络应用后端不可用。");
+            error = application ? application(plan, restore, &feedback) : QStringLiteral("网络应用后端不可用。");
     }
-    bytes = QJsonDocument(QJsonObject{{"success", error.isEmpty()}, {"error", error}}).toJson(QJsonDocument::Compact);
+    bytes = QJsonDocument(QJsonObject{{"success", error.isEmpty()}, {"error", error}, {"feedback", feedback.toJson()}}).toJson(QJsonDocument::Compact);
     const QString delivery = transfer(pipe.get(), &bytes, true);
     return error.isEmpty() && delivery.isEmpty() ? 0 : 1;
 }
@@ -156,6 +157,9 @@ int launch(const QString &requestPath, const QString &helperFlag, bool requestEl
         return report(error);
     }
     const auto result = QJsonDocument::fromJson(response).object();
+    // 非致命警告和待确认操作走 stdout JSON；stderr 继续只承载错误文本。
+    const auto feedback = QJsonDocument(result.value("feedback").toObject()).toJson(QJsonDocument::Compact);
+    std::fwrite(feedback.constData(), 1, size_t(feedback.size()), stdout);
     DWORD exitCode = 1;
     const bool exited = process && WaitForSingleObject(process.get(), 10000) == WAIT_OBJECT_0
         && GetExitCodeProcess(process.get(), &exitCode);

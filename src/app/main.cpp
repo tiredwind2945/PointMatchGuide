@@ -171,7 +171,10 @@ int main(int argc, char *argv[])
                 qWarning() << "接收方网络请求不合法";
                 return 1;
             }
-            QString error = LinuxReceiverNetworkHelper::apply(plan, restore);
+            ManagedNetworkFeedback feedback;
+            QString error = LinuxReceiverNetworkHelper::apply(plan, restore, &feedback);
+            const auto feedbackJson = QJsonDocument(feedback.toJson()).toJson(QJsonDocument::Compact);
+            std::fwrite(feedbackJson.constData(), 1, size_t(feedbackJson.size()), stdout);
             if (error.isEmpty() && !restore && !object.value("socket").toString().isEmpty()) {
                 const int port = object.value("port").toInt();
                 if (port < 1 || port >= 1024)

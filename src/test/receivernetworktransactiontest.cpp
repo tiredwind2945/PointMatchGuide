@@ -4,6 +4,7 @@
 #include <QtTest>
 #include <QMap>
 #include <stdexcept>
+#include <algorithm>
 
 namespace {
 // 注入资源后端，测试绝不修改宿主机网络。失败可发生在写入之后。
@@ -16,10 +17,13 @@ struct FakeNetwork {
     bool persistenceFails = false;
     bool verifyFails = false;
     bool emulateLinkDown = false;
+    QMap<QString, QString> readErrors;
+    ManagedNetworkFeedback feedback;
     ManagedNetworkTransaction::Backend backend()
     {
         return {
             [this](const QString &kind, const QString &key, QJsonValue *value) {
+                if (readErrors.contains(kind + ':' + key)) return readErrors.value(kind + ':' + key);
                 *value = values.value(kind + ':' + key, QJsonValue(QJsonValue::Null));
                 if (emulateLinkDown && kind == "route" && value->isObject()) {
                     auto route = value->toObject();
@@ -47,7 +51,7 @@ struct FakeNetwork {
         };
     }
     QString apply(const QVector<ManagedNetworkResource> &plan)
-    { return ManagedNetworkTransaction::apply(plan, state, backend()); }
+    { return ManagedNetworkTransaction::apply(plan, state, backend(), &feedback); }
 };
 
 QVector<ManagedNetworkResource> planFor(bool direct, int count)
@@ -89,6 +93,15 @@ private slots:
     void borrowingChecksForConcurrentChanges();
     void invalidDesiredDoesNotChangeState();
     void interruptedRepairAndBorrowing();
+    void removedOldCardDoesNotBlock();
+    void unrelatedOldChangeIsWarning();
+    void cleanupFailureKeepsNewConfiguration();
+    void interruptedCleanupDoesNotBlock();
+    void unmanagedAddressMoveNeedsFreshApproval();
+    void primaryAddressCannotBeMovedByApproval();
+    void finalReadbackStillBlocksStartup();
+    void feedbackRoundTrip();
+    void optionalCleanupKeepsDependencyOrder();
 };
 
 namespace {
@@ -534,6 +547,11 @@ void ReceiverNetworkTransactionTest::numericRouteSnapshot()
     QCOMPARE(normalized.value("dst").toString(), QString("172.16.0.1/32"));
     QVERIFY(!normalized.contains("table"));
     auto external = route;
+    external.insert("flags", QJsonArray{"linkdown"});
+    QCOMPARE(LinuxNetworkResourceCodec::routeSnapshot({external}, "172.16.0.1"), QJsonValue(normalized));
+    external.insert("flags", QJsonArray{"linkdown", "onlink"});
+    QVERIFY(LinuxNetworkResourceCodec::routeSnapshot({external}, "172.16.0.1") != normalized);
+    external = route;
     external.insert("gateway", "172.16.0.254");
     QVERIFY(LinuxNetworkResourceCodec::routeSnapshot({external}, "172.16.0.1") != normalized);
     QVERIFY(LinuxNetworkResourceCodec::routeSnapshot({}, "172.16.0.1").isNull());
@@ -564,6 +582,167 @@ void ReceiverNetworkTransactionTest::migrateBeforeOldLinkDown()
     QVERIFY(network.values.value("link:eth1").toBool());
     QVERIFY(network.apply({}).isEmpty());
     QCOMPARE(network.values, original);
+}
+
+namespace {
+QVector<ManagedNetworkResource> cardPlan(const QString &card)
+{
+    auto address = addressPlan().first();
+    auto value = address.value.toObject();
+    value.insert("dev", card);
+    value.insert("label", card);
+    address.value = value;
+    return {{"link", card, true}, address, {"route", "172.16.0.1", QJsonObject{{"dev", card}}}};
+}
+}
+
+void ReceiverNetworkTransactionTest::removedOldCardDoesNotBlock()
+{
+    FakeNetwork network;
+    network.values = {{"link:eth0", false}, {"link:eth1", false}};
+    QVERIFY(network.apply(cardPlan("eth0")).isEmpty());
+    network.values.remove("link:eth0");
+    network.values.remove("address:172.16.0.255");
+    network.values.remove("route:172.16.0.1");
+    network.readErrors["link:eth0"] = "old device no longer exists";
+    QVERIFY(network.apply(cardPlan("eth1")).isEmpty());
+    QVERIFY(!network.feedback.warnings.isEmpty());
+    QCOMPARE(network.values.value("address:172.16.0.255").toObject().value("dev").toString(), QString("eth1"));
+    const auto resources = network.state.value("resources").toArray();
+    QVERIFY(std::any_of(resources.begin(), resources.end(), [](const QJsonValue &value) {
+        return value.toObject().value("kind") == "link" && value.toObject().value("key") == "eth0";
+    })); // 无法清理的记录保留，不能偷偷丢失恢复信息。
+}
+
+void ReceiverNetworkTransactionTest::unrelatedOldChangeIsWarning()
+{
+    FakeNetwork network;
+    network.values["sysctl:arp_ignore"] = 2;
+    QVERIFY(network.apply(planFor(true, 1)).isEmpty());
+    network.values["sysctl:arp_ignore"] = 1;
+    const int writes = network.writes;
+    QVERIFY(network.apply(planFor(false, 1)).isEmpty());
+    QCOMPARE(network.writes, writes);
+    QVERIFY(network.feedback.warnings.join('\n').contains("sysctl:arp_ignore"));
+    QCOMPARE(network.values.value("sysctl:arp_ignore").toInt(), 1);
+    QVERIFY(!network.apply({}).isEmpty()); // 显式全部恢复仍不能覆盖外部修改。
+}
+
+void ReceiverNetworkTransactionTest::cleanupFailureKeepsNewConfiguration()
+{
+    FakeNetwork network;
+    network.values = {{"link:eth0", false}, {"link:eth1", false}};
+    QVERIFY(network.apply(cardPlan("eth0")).isEmpty());
+    network.failAt = network.writes + 4; // 新卡 UP、地址和路由迁移成功后，旧卡清理写后失败。
+    QVERIFY(network.apply(cardPlan("eth1")).isEmpty());
+    QVERIFY(!network.feedback.warnings.isEmpty());
+    QCOMPARE(network.values.value("route:172.16.0.1").toObject().value("dev").toString(), QString("eth1"));
+    QVERIFY(network.values.value("link:eth0").toBool());
+    QCOMPARE(network.state.value("phase").toString(), QString("committed"));
+    network.failAt = -1;
+    QVERIFY(network.apply(cardPlan("eth1")).isEmpty());
+    QVERIFY(network.feedback.warnings.isEmpty());
+    QVERIFY(!network.values.value("link:eth0").toBool());
+}
+
+void ReceiverNetworkTransactionTest::interruptedCleanupDoesNotBlock()
+{
+    FakeNetwork network;
+    network.values = {{"link:eth0", false}, {"link:eth1", false}};
+    QVERIFY(network.apply(cardPlan("eth0")).isEmpty());
+    network.crashAt = network.writes + 4;
+    bool crashed = false;
+    try { network.apply(cardPlan("eth1")); } catch (const std::runtime_error &) { crashed = true; }
+    QVERIFY(crashed);
+    QCOMPARE(network.state.value("purpose").toString(), QString("cleanup"));
+    network.crashAt = -1;
+    network.readErrors["link:eth0"] = "old device removed during cleanup";
+    QVERIFY(network.apply(cardPlan("eth1")).isEmpty());
+    QVERIFY(!network.feedback.warnings.isEmpty());
+    QCOMPARE(network.values.value("address:172.16.0.255").toObject().value("dev").toString(), QString("eth1"));
+}
+
+void ReceiverNetworkTransactionTest::unmanagedAddressMoveNeedsFreshApproval()
+{
+    FakeNetwork network;
+    const auto plan = addressPlan();
+    auto current = plan.first().value.toObject();
+    current.insert("dev", "eth1");
+    current.insert("label", "eth1");
+    network.values["address:172.16.0.255"] = current;
+    const auto original = network.values;
+    QVERIFY(!network.apply(plan).isEmpty());
+    QCOMPARE(network.feedback.confirmations.size(), 1);
+    QCOMPARE(network.writes, 0); // 未确认/取消时无网络写入。
+    auto backend = network.backend();
+    backend.approvedMoves = network.feedback.confirmations;
+    current.insert("dev", "eth2");
+    current.insert("label", "eth2");
+    network.values["address:172.16.0.255"] = current;
+    QVERIFY(!ManagedNetworkTransaction::apply(plan, network.state, backend, &network.feedback).isEmpty());
+    QCOMPARE(network.writes, 0); // 确认后又变化的资源必须重新确认，不能沿用授权。
+    network.values = original;
+    QVERIFY(ManagedNetworkTransaction::apply(plan, network.state, backend, &network.feedback).isEmpty());
+    QCOMPARE(network.values.value("address:172.16.0.255"), plan.first().value);
+    QVERIFY(network.apply({}).isEmpty());
+    QCOMPARE(network.values, original); // 确认迁移后仍记录并恢复用户原来所在的网卡。
+}
+
+void ReceiverNetworkTransactionTest::primaryAddressCannotBeMovedByApproval()
+{
+    FakeNetwork network;
+    const auto plan = addressPlan();
+    auto primary = plan.first().value.toObject();
+    primary.insert("dev", "eth1");
+    primary.insert("label", "eth1");
+    primary.insert("prefixlen", 24);
+    network.values["address:172.16.0.255"] = primary;
+    auto backend = network.backend();
+    backend.approvedMoves.append(QJsonObject{{"kind", "address"}, {"key", "172.16.0.255"},
+        {"before", primary}, {"after", plan.first().value}});
+    QVERIFY(!ManagedNetworkTransaction::apply(plan, network.state, backend, &network.feedback).isEmpty());
+    QVERIFY(network.feedback.confirmations.isEmpty());
+    QCOMPARE(network.writes, 0);
+}
+
+void ReceiverNetworkTransactionTest::finalReadbackStillBlocksStartup()
+{
+    FakeNetwork network;
+    auto backend = network.backend();
+    int verifies = 0;
+    backend.verify = [&] { return ++verifies == 1 ? QString() : QString("current return path is unusable"); };
+    const QString error = ManagedNetworkTransaction::apply(addressPlan(), network.state, backend, &network.feedback);
+    QVERIFY(error.contains("current return path is unusable"));
+    QCOMPARE(verifies, 2);
+}
+
+void ReceiverNetworkTransactionTest::feedbackRoundTrip()
+{
+    ManagedNetworkFeedback value;
+    value.warnings = QStringList{QStringLiteral("旧网口已消失")};
+    value.confirmations.append(QJsonObject{{"kind", "address"}, {"key", "172.16.0.255"}});
+    const auto decoded = ManagedNetworkFeedback::fromJson(value.toJson());
+    QCOMPARE(decoded.warnings, value.warnings);
+    QCOMPARE(decoded.confirmations, value.confirmations);
+}
+
+void ReceiverNetworkTransactionTest::optionalCleanupKeepsDependencyOrder()
+{
+    FakeNetwork network;
+    network.emulateLinkDown = true;
+    network.values = {{"link:eth0", false}, {"link:eth1", false}};
+    QVERIFY(network.apply(cardPlan("eth0")).isEmpty());
+    auto next = cardPlan("eth1");
+    next[1].key = "172.16.0.200";
+    auto address = next[1].value.toObject();
+    address.insert("local", next[1].key);
+    next[1].value = address;
+    next[2].key = "172.16.0.2";
+    QVERIFY(network.apply(next).isEmpty());
+    QVERIFY(network.feedback.warnings.isEmpty());
+    QVERIFY(!network.values.contains("route:172.16.0.1"));
+    QVERIFY(!network.values.contains("address:172.16.0.255"));
+    QVERIFY(!network.values.value("link:eth0").toBool());
 }
 
 QTEST_GUILESS_MAIN(ReceiverNetworkTransactionTest)

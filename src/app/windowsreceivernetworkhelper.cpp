@@ -250,11 +250,12 @@ QString WindowsReceiverNetworkHelper::inspect(QMap<QString, QString> *interfaces
 #endif
 }
 
-QString WindowsReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, bool restoreOnly)
+QString WindowsReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, bool restoreOnly, ManagedNetworkFeedback *feedback)
 {
 #ifndef Q_OS_WIN
     Q_UNUSED(plan);
     Q_UNUSED(restoreOnly);
+    Q_UNUSED(feedback);
     return QStringLiteral("仅支持 Windows。");
 #else
     // RegCreateKeyEx 和写网络 API 同时验证实际管理员权限；非管理员无法落地任何改动。
@@ -270,7 +271,8 @@ QString WindowsReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, boo
     ManagedNetworkTransaction::Backend backend;
     backend.read = readResource;
     backend.write = writeResource;
+    backend.approvedMoves = plan.approvedMoves;
     if (!restoreOnly) backend.verify = [plan, ids] { return verify(plan, ids); };
-    return WindowsNetworkState::transact(desired, backend);
+    return WindowsNetworkState::transact(desired, backend, feedback);
 #endif
 }

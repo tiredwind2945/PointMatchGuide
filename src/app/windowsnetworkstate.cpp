@@ -41,11 +41,12 @@ bool privateKey(HKEY key)
 #endif
 
 QString WindowsNetworkState::transact(const QVector<ManagedNetworkResource> &desired,
-                                     ManagedNetworkTransaction::Backend backend)
+                                     ManagedNetworkTransaction::Backend backend, ManagedNetworkFeedback *feedback)
 {
 #ifndef Q_OS_WIN
     Q_UNUSED(desired);
     Q_UNUSED(backend);
+    Q_UNUSED(feedback);
     return QStringLiteral("Windows 网络助手不适用于当前系统。");
 #else
     PSECURITY_DESCRIPTOR descriptor = nullptr;
@@ -91,6 +92,6 @@ QString WindowsNetworkState::transact(const QVector<ManagedNetworkResource> &des
             reinterpret_cast<const BYTE *>(data.constData()), DWORD(data.size()));
         return result == ERROR_SUCCESS ? QString() : QStringLiteral("无法写入网络恢复记录（%1）。").arg(result);
     };
-    return ManagedNetworkTransaction::apply(desired, state, backend);
+    return ManagedNetworkTransaction::apply(desired, state, backend, feedback);
 #endif
 }

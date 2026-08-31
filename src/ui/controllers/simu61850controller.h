@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QMap>
 #include <QSet>
+#include <QElapsedTimer>
 #include <functional>
 #include <memory>
 #include "include/communicationfacades.h"
@@ -181,6 +182,7 @@ private slots:
     void onReportControlStateChanged(
         const PowerComm::Iec61850::ReportControlState &state);
     void onReportSubmitted(const PowerComm::Iec61850::ReportDispatchInfo &dispatch);
+    void onTrafficSnapshot(const PowerComm::Iec61850::ServerTrafficSnapshot &snapshot);
     /// 总召为批量报告，只展示开始/完成摘要并暂时抑制逐帧 UI 输出。
     void onGeneralInterrogationStarted(const QString &reportReference, int itemCount);
     void onGeneralInterrogationFinished(const QString &reportReference, int segmentCount,
@@ -292,11 +294,18 @@ private:
     };
     QHash<quint64, PendingUpdate> m_pendingUpdates;
     bool m_applyingConfirmedUpdate = false;
+    bool m_handlingMmsWrite = false;
+    QSet<quint64> m_inboundUpdateRequests;
     bool m_forwardUpdateSucceeded = false;
     QTimer *m_autoTimer = nullptr;
     QTimer *m_clientSessionRefreshTimer = nullptr;
     std::unique_ptr<FramePreviewBuffer> m_framePreview;
     bool m_connectionViewDirty = false;
+    QElapsedTimer m_trafficSummaryClock;
+    quint64 m_receivedFrames = 0;
+    quint64 m_sentFrames = 0;
+    quint64 m_submittedReports = 0;
+    quint64 m_omittedFramePreviews = 0;
     int m_autoRow = -1;
     int m_autoTick = 0;
     double m_autoStep = 1.0;

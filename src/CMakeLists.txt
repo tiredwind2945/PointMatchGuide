@@ -186,6 +186,7 @@ core/iec61850dualnetworkpolicy.cpp
     ui/dialogs/iec61850clientdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
+    logging/asynclogwriter.cpp
     ui/dialogs/logwindow.cpp
     ui/dialogs/filetransferdialog.cpp
     ui/controllers/filetransfercontroller.cpp
@@ -1060,6 +1061,31 @@ target_include_directories(pmg_iec61850simuhelper_test PRIVATE
 target_link_libraries(pmg_iec61850simuhelper_test PRIVATE
     Qt5::Core Qt5::Test PowerComm::Data)
 add_test(NAME iec61850simuhelper COMMAND pmg_iec61850simuhelper_test)
+
+# 真正的跨线程监控和慢日志回归，不监听现场端口。
+add_executable(pmg_iec61850traffic_test
+    test/iec61850traffictest.cpp)
+target_include_directories(pmg_iec61850traffic_test PRIVATE
+    ${POWERCOMMCORE_SOURCE_DIR}/include ${POWERCOMMCORE_SOURCE_DIR}/src/iec61850
+    ${POWERCOMMCORE_SOURCE_DIR}/3rdparty/61850/mmssrc
+    ${POWERCOMMCORE_SOURCE_DIR}/3rdparty/61850/mmssrv
+    ${POWERCOMMCORE_SOURCE_DIR}/3rdparty/61850/p61850srv
+    ${POWERCOMMCORE_SOURCE_DIR}/3rdparty/61850/tool
+    ${POWERCOMMCORE_SOURCE_DIR}/3rdparty/61850/inc
+    ${POWERCOMMCORE_SOURCE_DIR}/3rdparty/61850/mmslite/inc)
+target_compile_definitions(pmg_iec61850traffic_test PRIVATE MMS_LITE DEBUG_SISCO P61850SRV_STATIC MMSSRV_STATIC)
+target_link_libraries(pmg_iec61850traffic_test PRIVATE Qt5::Core Qt5::Test PowerComm::IEC61850Server)
+set_target_properties(pmg_iec61850traffic_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850traffic COMMAND pmg_iec61850traffic_test)
+set_tests_properties(iec61850traffic PROPERTIES TIMEOUT 30 LABELS "protocol;integration;stress")
+
+add_executable(pmg_asynclogwriter_test
+    test/asynclogwritertest.cpp logging/asynclogwriter.cpp logging/logmanager.cpp)
+target_include_directories(pmg_asynclogwriter_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_asynclogwriter_test PRIVATE Qt5::Core Qt5::Test)
+set_target_properties(pmg_asynclogwriter_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME asynclogwriter COMMAND pmg_asynclogwriter_test)
+set_tests_properties(asynclogwriter PROPERTIES TIMEOUT 30 LABELS "logging;integration;stress")
 
 # IEC 61850 Server 公共门面：总召摘要信号须能被页面安全订阅。
 add_executable(pmg_iec61850serverfacade_test

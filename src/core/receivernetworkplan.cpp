@@ -109,7 +109,7 @@ QJsonObject ReceiverNetworkPlanPolicy::encode(const ReceiverNetworkPlan &plan)
     QJsonArray peers;
     for (const auto &peer : plan.peers)
         peers.append(QJsonObject{{"ip", peer.ip}, {"interface", peer.interfaceName}});
-    return {{"version", 1}, {"direct", plan.directLink}, {"carrier", plan.carrier},
+    return {{"version", 1}, {"direct", plan.directLink}, {"carrier", plan.carrier}, {"approvedMoves", plan.approvedMoves},
             {"mask", plan.mask}, {"addresses", QJsonArray::fromStringList(plan.addresses)}, {"peers", peers}};
 }
 
@@ -122,6 +122,9 @@ bool ReceiverNetworkPlanPolicy::decode(const QJsonObject &json, ReceiverNetworkP
     result.directLink = json.value("direct").toBool();
     result.carrier = json.value("carrier").toString();
     result.mask = json.value("mask").toString();
+    if (json.contains("approvedMoves") && !json.value("approvedMoves").isArray()) return false;
+    result.approvedMoves = json.value("approvedMoves").toArray();
+    if (result.approvedMoves.size() > 4096) return false;
     for (const auto &ip : json.value("addresses").toArray())
         result.addresses.append(ip.toString());
     for (const auto &value : json.value("peers").toArray()) {
@@ -145,9 +148,9 @@ QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
 #ifdef Q_OS_WIN
     if (plan.directLink)
         lines.append(QStringLiteral("Windows 直连会启用参与网卡的弱主机收发；该接口级设置也可能影响其他本机 IP，不是接收方访问白名单。请确保各线独立直连。"));
-    lines.append(QStringLiteral("不关闭 DHCP、不修改 DNS 或防火墙。切换时恢复本工具旧改动；外部冲突会中止。"));
+    lines.append(QStringLiteral("不关闭 DHCP、不修改 DNS 或防火墙。旧资源清理问题只警告；影响本次配置的冲突需先处理。"));
 #else
-    lines.append(QStringLiteral("切换时恢复本工具之前的改动；外部冲突会中止。直连会调整必要 ARP 参数。"));
+    lines.append(QStringLiteral("旧资源尽力清理，无法清理时保留记录并警告。直连会调整必要 ARP 参数。"));
 #endif
     lines.append(QStringLiteral("配置仅在本次系统运行期生效。请先完成实际接线；网络应用通过回读校验后才能启动服务。"));
     return lines.join('\n');
@@ -156,7 +159,9 @@ QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
 namespace {
 QJsonObject confirmationRequest(const ReceiverNetworkPlan &plan, quint16 port, const QString &context)
 {
-    return {{"plan", ReceiverNetworkPlanPolicy::encode(plan)}, {"port", int(port)}, {"context", context}};
+    auto target = plan;
+    target.approvedMoves = {}; // 方案预览缓存不包含单次迁移授权；授权永不沿用至下一次点击。
+    return {{"plan", ReceiverNetworkPlanPolicy::encode(target)}, {"port", int(port)}, {"context", context}};
 }
 }
 

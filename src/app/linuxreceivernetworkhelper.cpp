@@ -239,11 +239,12 @@ QString verify(const ReceiverNetworkPlan &plan)
 }
 }
 
-QString LinuxReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, bool restoreOnly)
+QString LinuxReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, bool restoreOnly, ManagedNetworkFeedback *feedback)
 {
 #ifndef Q_OS_LINUX
     Q_UNUSED(plan);
     Q_UNUSED(restoreOnly);
+    Q_UNUSED(feedback);
     return QStringLiteral("接收方网络应用仅支持 Linux。");
 #else
     if (geteuid() != 0)
@@ -280,6 +281,7 @@ QString LinuxReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, bool 
     ManagedNetworkTransaction::Backend backend;
     backend.read = readResource;
     backend.write = writeResource;
+    backend.approvedMoves = plan.approvedMoves;
     backend.persist = [statePath](const QJsonObject &object) {
         QSaveFile output(statePath);
         if (!output.open(QIODevice::WriteOnly))
@@ -294,6 +296,6 @@ QString LinuxReceiverNetworkHelper::apply(const ReceiverNetworkPlan &plan, bool 
         backend.verify = [plan]() { return verify(plan); };
     // 同卡地址复用由事务在 pending 恢复后统一判断，避免提前取到过期快照。
     const auto desired = restoreOnly ? QVector<ManagedNetworkResource>() : resources(plan);
-    return ManagedNetworkTransaction::apply(desired, state, backend);
+    return ManagedNetworkTransaction::apply(desired, state, backend, feedback);
 #endif
 }

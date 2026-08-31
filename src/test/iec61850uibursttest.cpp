@@ -70,6 +70,12 @@ void Iec61850UiBurstTest::previewBoundsAndLifecycle()
     QVERIFY(view.item(0)->text().size() < FramePreviewBuffer::MaxPreviewBytes * 3 + 150);
     QVERIFY(view.item(1)->text().contains(QStringLiteral("RX  01 02")));
     QVERIFY(view.item(0)->foreground() != view.item(1)->foreground());
+    // 生产线程已裁剪的帧仍需保留原长度和到达时间，不能伪装成完整的短报文。
+    const QDateTime observed(QDate(2026, 8, 31), QTime(12, 34, 56, 123));
+    preview.enqueue(QByteArray::fromHex("aabb"), true, 65536, observed);
+    QTRY_COMPARE(preview.pendingFrameCount(), 0);
+    QVERIFY(view.item(2)->text().contains(QStringLiteral("65536")));
+    QVERIFY(view.item(2)->text().startsWith(QStringLiteral("[12:34:56.123]")));
     const int previousBatches = batches.count();
     preview.enqueue("old service", true);
     preview.discardPending();

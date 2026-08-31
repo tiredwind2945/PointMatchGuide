@@ -87,6 +87,15 @@ int main(int argc, char **argv)
         }
     }
     if (retained != 1) return 1; // 借用地址不能随旧归属一起被删除。
+    error = LinuxReceiverNetworkHelper::apply(plan, false);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+    // 模拟 USB 网卡移除：旧地址/路由随设备消失，旧接口记录不能卡住新网卡启动。
+    if (!command({"link", "del", "eth3"})) return 1;
+    plan.carrier = "eth0";
+    for (auto &peer : plan.peers) peer.interfaceName = "eth0";
+    ManagedNetworkFeedback feedback;
+    error = LinuxReceiverNetworkHelper::apply(plan, false, &feedback);
+    if (!error.isEmpty() || feedback.warnings.isEmpty()) { qCritical().noquote() << error; return 1; }
     return 0;
 #endif
 }

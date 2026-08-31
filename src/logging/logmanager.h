@@ -3,9 +3,11 @@
 #include <QObject>
 #include <QDateTime>
 #include <QDate>
-#include <QFile>
+#include <QQueue>
+#include <QTimer>
 #include <QString>
 #include <QVector>
+#include "asynclogwriter.h"
 
 /// 日志管理器（Logger 核心，无 UI 依赖）
 ///
@@ -25,6 +27,7 @@ public:
     };
 
     explicit LogManager(QObject *parent = nullptr);
+    explicit LogManager(AsyncLogWriter::Sink sink, QObject *parent = nullptr);
     ~LogManager() override;
 
     /// 安装全局消息处理器（重复调用安全；析构自动卸载）
@@ -50,28 +53,18 @@ private:
     friend void logMessageHandler(QtMsgType type,
                                   const QMessageLogContext &ctx, const QString &msg);
     void handleMessage(QtMsgType type, const QString &category, const QString &msg);
-
-    /// 写入系统日志（全局恒写；工程仅相关模块）
-    void writeSystemLog(int level, const QString &category, const QString &line);
-    /// 写入通信报文日志（按协议分文件）
-    void writePacketLog(const QString &proto, const QString &line);
-    /// 按天 + 按大小轮转后写入指定文件
-    void writeRotated(QFile *file, QDate *fileDate, const QString &dir,
-                      const QString &proto, const QString &line);
+    void flushNotifications();
 
     QString m_globalSystemDir;
     QString m_globalPacketDir;
     QString m_sysProjectDir;    // 空表示无工程
     QString m_packetDir;        // 空或工程通信目录
-    QFile m_sysGlobalFile;
-    QFile m_sysProjectFile;
-    QFile m_packet104File;
-    QFile m_packetMmsFile;
-    QDate m_sysGlobalDate;
-    QDate m_sysProjectDate;
-    QDate m_packet104Date;
-    QDate m_packetMmsDate;
     /// 会话内最近日志环形缓冲（在 g_mutex 保护下读写）
-    QVector<LogEntry> m_recent;
+    QQueue<LogEntry> m_recent;
+    QQueue<LogEntry> m_notifications;
+    QTimer m_notificationTimer;
+    AsyncLogWriter::Sink m_sink;
+    std::shared_ptr<AsyncLogWriter> m_writer;
+    quint64 m_reportedDrops = 0;
     bool m_installed = false;
 };

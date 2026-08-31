@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTemporaryFile>
+#include <QProcess>
 #include <QtTest>
 #include <stdexcept>
 
@@ -29,6 +30,7 @@ struct FakeNetwork {
     QJsonObject state;
     int writes = 0, failAt = -1, crashAt = -1;
     bool verifyFails = false;
+    ManagedNetworkFeedback feedback;
     FakeNetwork()
     {
         for (const auto &id : cards) {
@@ -53,7 +55,7 @@ struct FakeNetwork {
         };
         backend.persist = [this](const QJsonObject &object) { state = object; return QString(); };
         backend.verify = [this] { return verifyFails ? QString("DAD or route mismatch") : QString(); };
-        return ManagedNetworkTransaction::apply(desired, state, backend);
+        return ManagedNetworkTransaction::apply(desired, state, backend, &feedback);
     }
 };
 QVector<ManagedNetworkResource> resources(bool direct)
@@ -80,6 +82,7 @@ private slots:
     void brokerRejectsInvalidRequest();
     void brokerChildProcessSmoke();
     void repairAndBorrowNativeAddressSnapshots();
+    void brokerDeliversFeedback();
 };
 
 void WindowsReceiverNetworkTest::repairAndBorrowNativeAddressSnapshots()
@@ -237,14 +240,26 @@ void WindowsReceiverNetworkTest::failureAtEveryWrite()
         QVERIFY2(network.apply(resources(true)).contains("已回滚"), qPrintable(QString::number(failure)));
         QCOMPARE(network.values, original);
     }
-    // 已应用方案切换失败后恢复上一个方案，而不是恢复为空。
+    // 目标应用失败恢复上个方案；可选清理失败则保留新方案、警告并保留旧归属。
     for (int failure = 1; failure <= 8; ++failure) {
         FakeNetwork network;
         QVERIFY(network.apply(resources(true)).isEmpty());
         const auto previous = network.values;
         network.failAt = network.writes + failure;
-        QVERIFY(network.apply(resources(false)).contains("已回滚"));
-        QCOMPARE(network.values, previous);
+        const QString error = network.apply(resources(false));
+        if (failure <= 2) { // 两条当前接收方路由需要改为共享网卡。
+            QVERIFY(error.contains("已回滚"));
+            QCOMPARE(network.values, previous);
+        } else {
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+            QVERIFY(!network.feedback.warnings.isEmpty());
+            QCOMPARE(network.values.value("route:172.16.0.2").toObject().value("dev").toString(), card1);
+            QVERIFY(network.values.value("hostmode:" + card2 + "/receive").toBool());
+            network.failAt = -1;
+            QVERIFY(network.apply(resources(false)).isEmpty());
+            QVERIFY(network.feedback.warnings.isEmpty());
+            QVERIFY(!network.values.value("hostmode:" + card2 + "/receive").toBool());
+        }
     }
 }
 
@@ -322,12 +337,44 @@ void WindowsReceiverNetworkTest::brokerChildProcessSmoke()
 #endif
 }
 
+void WindowsReceiverNetworkTest::brokerDeliversFeedback()
+{
+#ifdef Q_OS_WIN
+    QTemporaryFile request;
+    QVERIFY(request.open());
+    request.write(QJsonDocument(QJsonObject{{"restore", false},
+        {"plan", ReceiverNetworkPlanPolicy::encode(plan(true))}}).toJson());
+    request.flush();
+    for (const bool confirmation : {false, true}) {
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(), {"--test-run-broker-feedback", request.fileName(),
+            confirmation ? "--test-receiver-confirmation" : "--test-receiver-warning"});
+        QVERIFY(child.waitForFinished(15000));
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(child.exitCode(), confirmation ? 1 : 0);
+        const auto feedback = ManagedNetworkFeedback::fromJson(QJsonDocument::fromJson(child.readAllStandardOutput()).object());
+        QCOMPARE(feedback.confirmations.isEmpty(), !confirmation);
+        QCOMPARE(feedback.warnings.isEmpty(), confirmation);
+    }
+#else
+    QSKIP("Windows 管道反馈测试只在 Windows 上执行");
+#endif
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto args = app.arguments();
-    if (args.size() == 4 && (args.at(1) == "--test-receiver-success" || args.at(1) == "--test-receiver-failure")) {
-        return WindowsNetworkBroker::serve(args.at(2), args.at(3), [args](const ReceiverNetworkPlan &value, bool restore) {
+    if (args.size() == 4 && args.at(1) == "--test-run-broker-feedback")
+        return WindowsNetworkBroker::run(args.at(2), args.at(3), false);
+    if (args.size() == 4 && (args.at(1) == "--test-receiver-success" || args.at(1) == "--test-receiver-failure"
+        || args.at(1) == "--test-receiver-warning" || args.at(1) == "--test-receiver-confirmation")) {
+        return WindowsNetworkBroker::serve(args.at(2), args.at(3), [args](const ReceiverNetworkPlan &value, bool restore, ManagedNetworkFeedback *feedback) {
+            if (args.at(1) == "--test-receiver-warning") feedback->warnings.append("old card missing");
+            if (args.at(1) == "--test-receiver-confirmation") {
+                feedback->confirmations.append(QJsonObject{{"kind", "address"}, {"key", "172.16.0.101"}});
+                return QString("confirmation required");
+            }
             if (restore || value.peers.size() != 3 || args.at(1) == "--test-receiver-failure")
                 return QStringLiteral("injected helper failure");
             return QString(); // 禁止在测试助手中调用任何网络写入函数。

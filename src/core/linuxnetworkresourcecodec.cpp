@@ -17,8 +17,14 @@ QJsonValue LinuxNetworkResourceCodec::routeSnapshot(const QJsonArray &rows, cons
     const QString table = route.value("table").toVariant().toString();
     if (table == "main" || table == "254")
         route.remove("table");
-    if (route.value("flags").isArray() && route.value("flags").toArray().isEmpty())
-        route.remove("flags");
+    if (route.value("flags").isArray()) {
+        QJsonArray flags;
+        // linkdown 是链路运行状态，不是管理员改写路由；换线时不能据此丢失迁移权限。
+        for (const auto &flag : route.value("flags").toArray())
+            if (flag != "linkdown") flags.append(flag);
+        if (flags.isEmpty()) route.remove("flags");
+        else route.insert("flags", flags);
+    }
     // metric/gateway/multipath 等非预期字段保留，用于检测外部改动。
     return route;
 }

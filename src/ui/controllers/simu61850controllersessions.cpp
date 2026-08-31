@@ -1,11 +1,14 @@
 #include "simu61850controller.h"
 #include "models/simu61850model.h"
+#include "ui/framepreviewbuffer.h"
+#include "logging/logcategories.h"
 
 #include <QBrush>
 #include <QHeaderView>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTimer>
+#include <QListWidget>
 
 void Simu61850Controller::updateClientSessionTable()
 {
@@ -82,5 +85,46 @@ void Simu61850Controller::refreshAssociationPointState(const QString &iedName)
     // 点操作准入不等待 200ms 的会话表刷新。多客户端/双网断一条时，
     // 只要同 IED 仍有 Association，就不能把它错误地灰显和禁用。
     m_model->setIedRunningState(iedName, connected);
+}
+
+void Simu61850Controller::onTrafficSnapshot(
+    const PowerComm::Iec61850::ServerTrafficSnapshot &snapshot)
+{
+    // 停止后到达的最后一批监控数据不能重新填充已清空的页面状态。
+    if (!isServerRunning())
+        return;
+    // 该槽最多每 100ms 一次，生产线程已限制预览数量，不再逐帧排入 GUI 事件队列。
+    for (const auto &frame : snapshot.frames) {
+        if (m_framePreview)
+            m_framePreview->enqueue(frame.data, frame.sent, frame.originalBytes, frame.observedAt);
+    }
+    for (const auto &report : snapshot.reports) {
+        m_submittedReports += report.submittedCount;
+        const quint64 id = report.association.associationId;
+        if (!m_clientAssociations.contains(id))
+            continue;
+        m_clientSubmittedReportCounts[id] += report.submittedCount;
+        m_clientLastReportTimes[id] = report.lastSubmittedAt;
+    }
+    if (!snapshot.reports.isEmpty())
+        scheduleClientSessionTableRefresh();
+    m_receivedFrames += snapshot.receivedFrames;
+    m_sentFrames += snapshot.sentFrames;
+    m_omittedFramePreviews += snapshot.omittedPreviews;
+    if (m_view.frames) {
+        m_view.frames->setToolTip(QStringLiteral(
+            "报文为限量预览；最近统计窗口省略 %1 帧（含总召）。详情见通信日志；日志过载会单独提示。")
+                                    .arg(m_omittedFramePreviews));
+    }
+    if (!m_trafficSummaryClock.isValid())
+        m_trafficSummaryClock.start();
+    if (m_trafficSummaryClock.elapsed() >= 5000) {
+        // 低频统计为现场抓包排查提供流量范围，不逐帧向日志窗口和事件列表广播。
+        qCInfo(logComm) << "IEC61850 流量窗口(ms)=" << m_trafficSummaryClock.restart()
+                       << "RX=" << m_receivedFrames << "TX=" << m_sentFrames
+                       << "报告提交=" << m_submittedReports
+                       << "省略预览=" << m_omittedFramePreviews;
+        m_receivedFrames = m_sentFrames = m_submittedReports = m_omittedFramePreviews = 0;
+    }
 }
 

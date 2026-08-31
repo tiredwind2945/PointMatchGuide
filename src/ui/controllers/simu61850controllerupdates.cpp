@@ -10,6 +10,11 @@ void Simu61850Controller::bindAsyncUpdates()
             this, &Simu61850Controller::updateDelayed);
     connect(m_server.get(), &Ported61850Server::dataUpdateFinished, this,
         [this](quint64 id, Ported61850Server::DataUpdateResult result) {
+            if (m_inboundUpdateRequests.remove(id)) {
+                if (result != Ported61850Server::DataUpdateResult::Updated)
+                    appendEvent(QStringLiteral("MMS 接收值的异步模型回写未完成，请核查通信日志"));
+                return; // 页面已镜像接收值，不能再回写形成重复通知。
+            }
             if (!m_pendingUpdates.contains(id))
                 return;
             const auto update = m_pendingUpdates.take(id);

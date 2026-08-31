@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1457</width>
+    <width>1487</width>
     <height>768</height>
    </rect>
   </property>
@@ -1829,9 +1829,9 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-            <property name="title">
-             <string>IEC 104 网络设置</string>
-            </property>
+           <property name="title">
+            <string>IEC 104 网络设置</string>
+           </property>
            <layout class="QVBoxLayout" name="verticalLayout_5">
             <property name="leftMargin">
              <number>6</number>
@@ -2445,9 +2445,9 @@
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-            <property name="title">
-             <string>IEC 61850 服务端网络设置</string>
-            </property>
+           <property name="title">
+            <string>IEC 61850 服务端网络设置</string>
+           </property>
            <layout class="QVBoxLayout" name="verticalLayout_2">
             <property name="leftMargin">
              <number>6</number>
@@ -2523,11 +2523,11 @@
                   <height>24</height>
                  </size>
                 </property>
-                <property name="text">
-                 <string>保存并启动</string>
-                </property>
                 <property name="toolTip">
                  <string>统一保存左侧 IED 与右侧接收方配置；校验并应用网络（需要时提权），成功后启动 61850 服务。</string>
+                </property>
+                <property name="text">
+                 <string>保存并启动</string>
                 </property>
                </widget>
               </item>
@@ -2538,9 +2538,25 @@
          </item>
          <item>
           <widget class="QGroupBox" name="grp_61850_report_receivers">
-           <property name="title"><string>IEC 61850 接收方与接入方案</string></property>
+           <property name="title">
+            <string>IEC 61850 接收方与接入方案</string>
+           </property>
            <layout class="QVBoxLayout" name="vl_61850_report_receivers">
-            <item><widget class="Iec61850ReceiverConfigWidget" name="w_61850_receiver_config" native="true"/></item>
+            <property name="leftMargin">
+             <number>6</number>
+            </property>
+            <property name="topMargin">
+             <number>6</number>
+            </property>
+            <property name="rightMargin">
+             <number>6</number>
+            </property>
+            <property name="bottomMargin">
+             <number>6</number>
+            </property>
+            <item>
+             <widget class="Iec61850ReceiverConfigWidget" name="w_61850_receiver_config" native="true"/>
+            </item>
            </layout>
           </widget>
          </item>
@@ -5562,7 +5578,7 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="bgrp_simu104_control"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
  </buttongroups>
 </ui>

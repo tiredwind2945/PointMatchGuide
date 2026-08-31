@@ -1,153 +1,117 @@
 #include "logmanager.h"
 
-#include <QDir>
 #include <QMutex>
+#include <QMutexLocker>
 #include <QStandardPaths>
 #include <QSettings>
-#include <QCoreApplication>
 #include <QLoggingCategory>
 #include <cstdio>
 #include <cstdlib>
 
 namespace {
-LogManager *g_logger = nullptr;   // 全局 handler 的注册目标（实例归 MainWindow 所有，非单例）
-QMutex g_mutex;                   // 保护 g_logger、目录快照与会话缓冲等状态（短临界区）
-QMutex g_writeMutex;              // 串行化文件落盘（与状态锁分离，避免持锁 emit / 长时间持锁写盘）
-constexpr qint64 kMaxLogBytes = 20 * 1024 * 1024;   // 单文件 20MB 轮转
-constexpr int kRecentLogLimit = 2000;               // 会话内日志缓冲上限
+LogManager *g_logger = nullptr;
+// 只保护注册目标、不可变路径快照和内存队列；持锁时禁止写盘和发信号。
+QMutex g_mutex;
+constexpr int RecentLimit = 2000;
+constexpr int NotificationBatch = 64;
+constexpr int UiTextLimit = 4096;
 
 int levelOf(QtMsgType type)
 {
-    switch (type) {
-    case QtDebugMsg:    return 0;   // Debug
-    case QtInfoMsg:     return 1;   // Info
-    case QtWarningMsg:  return 2;   // Warning
-    default:            return 3;   // Error / Fatal
-    }
+    return type == QtDebugMsg ? 0 : type == QtInfoMsg ? 1 : type == QtWarningMsg ? 2 : 3;
 }
-
 const char *levelNameOf(QtMsgType type)
 {
-    switch (type) {
-    case QtDebugMsg:   return "DEBUG";
-    case QtInfoMsg:    return "INFO";
-    case QtWarningMsg: return "WARN";
-    default:           return "ERROR";
-    }
+    return type == QtDebugMsg ? "DEBUG" : type == QtInfoMsg ? "INFO"
+         : type == QtWarningMsg ? "WARN" : "ERROR";
 }
-
-/// 工程相关分类：除系统级（app/db/user）外的业务事件
 bool isProjectCategory(const QString &category)
 {
     return category == "log.project" || category == "log.import"
         || category == "log.validate" || category == "log.comm"
-        || category == "log.sim" || category == "log.ptm"
-        || category == "log.file";
+        || category == "log.sim" || category == "log.ptm" || category == "log.file";
 }
-} // namespace
+}
 
 void logMessageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
 {
-    LogManager *logger = nullptr;
+    bool handled = false;
+    std::shared_ptr<AsyncLogWriter> fatalWriter;
     {
-        // 只在锁内读取注册目标后立即释放：handleMessage 内部
-        // 的文件写盘 / 信号发出均不在状态锁内进行，避免持锁阻塞全部线程
-        QMutexLocker locker(&g_mutex);
-        logger = g_logger;
+        QMutexLocker lock(&g_mutex);
+        if (g_logger) {
+            // handleMessage 仅入队；注册锁同时保证卸载不会销毁在途 handler 的目标。
+            g_logger->handleMessage(type, QString::fromLatin1(ctx.category), msg);
+            handled = true;
+            if (type == QtFatalMsg)
+                fatalWriter = g_logger->m_writer;
+        }
     }
-    if (!logger) {
-        // 未安装时退回标准错误输出，避免静默丢失
-        fprintf(stderr, "%s\n", msg.toLocal8Bit().constData());
-        return;
+    if (!handled)
+        std::fprintf(stderr, "%s\n", qUtf8Printable(msg));
+    if (type == QtFatalMsg) {
+        if (fatalWriter)
+            fatalWriter->stopAndDrain();
+        std::abort();
     }
-    logger->handleMessage(type, ctx.category, msg);
 }
 
-LogManager::LogManager(QObject *parent)
-    : QObject(parent)
+LogManager::LogManager(QObject *parent) : LogManager(AsyncLogWriter::Sink{}, parent) {}
+LogManager::LogManager(AsyncLogWriter::Sink sink, QObject *parent)
+    : QObject(parent), m_sink(std::move(sink))
 {
+    m_notificationTimer.setInterval(100);
+    connect(&m_notificationTimer, &QTimer::timeout, this, &LogManager::flushNotifications);
 }
-
-LogManager::~LogManager()
-{
-    uninstall();
-}
+LogManager::~LogManager() { uninstall(); }
 
 void LogManager::install()
 {
-    {
-        QMutexLocker locker(&g_mutex);
-        if (m_installed)
-            return;
-    }
-
-    // 全局日志目录（系统日志 + 通信报文兜底）
+    QMutexLocker lock(&g_mutex);
+    if (m_installed)
+        return;
     const QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
-    const QString globalSystemDir = base + "/logs/system";
-    const QString globalPacketDir = base + "/logs/communication";
-    QDir().mkpath(globalSystemDir);
-    QDir().mkpath(globalPacketDir);
-
-    // 发布版默认关闭 Debug（未显式配置 QT_LOGGING_RULES 时）；
-    // 报文分类走 Info 级，不受此规则影响
+    m_globalSystemDir = base + QStringLiteral("/logs/system");
+    m_globalPacketDir = base + QStringLiteral("/logs/communication");
+    if (m_packetDir.isEmpty())
+        m_packetDir = m_globalPacketDir;
 #ifndef QT_DEBUG
     if (qEnvironmentVariableIsEmpty("QT_LOGGING_RULES"))
-        QLoggingCategory::setFilterRules("log.*.debug=false");
+        QLoggingCategory::setFilterRules(QStringLiteral("log.*.debug=false"));
 #endif
-
-    // 目录在写锁下发布；handler 目标在状态锁下发布（先目录后目标，
-    // 保证任何进入 handler 的消息都能看到已初始化的目录）
-    {
-        QMutexLocker locker(&g_writeMutex);
-        m_globalSystemDir = globalSystemDir;
-        m_globalPacketDir = globalPacketDir;
-    }
-    {
-        QMutexLocker locker(&g_mutex);
-        g_logger = this;
-        qInstallMessageHandler(logMessageHandler);
-        m_installed = true;
-    }
+    m_writer = std::make_shared<AsyncLogWriter>(m_sink);
+    m_reportedDrops = 0;
+    g_logger = this;
+    qInstallMessageHandler(logMessageHandler);
+    m_installed = true;
+    m_notificationTimer.start();
 }
 
 void LogManager::uninstall()
 {
-    if (m_installed) {
-        // 先摘除全局 handler（新消息不再进入），再置空注册目标，
-        // 避免在途消息持有一个即将析构的实例
-        qInstallMessageHandler(nullptr);
-        {
-            QMutexLocker locker(&g_mutex);
+    m_notificationTimer.stop();
+    std::shared_ptr<AsyncLogWriter> writer;
+    {
+        QMutexLocker lock(&g_mutex);
+        if (g_logger == this) {
+            qInstallMessageHandler(nullptr);
             g_logger = nullptr;
-            m_installed = false;
         }
+        m_installed = false;
+        writer = std::move(m_writer);
+        m_notifications.clear();
     }
-    // 等待在途写盘完成并关闭所有文件句柄（写锁保护）
-    QMutexLocker locker(&g_writeMutex);
-    m_sysGlobalFile.close();
-    m_sysProjectFile.close();
-    m_packet104File.close();
-    m_packetMmsFile.close();
+    // 仅退出时等待已受理日志落盘；此时不持注册锁，新日志不能等待旧文件 IO。
+    if (writer)
+        writer->stopAndDrain();
 }
 
 void LogManager::setProjectDir(const QString &dir)
 {
-    // 目录/文件句柄状态同时被写路径（handleMessage 写锁内）读取，
-    // 必须在同一把写锁下更新，避免与后台日志线程数据竞争
-    QMutexLocker locker(&g_writeMutex);
-    m_sysProjectDir = dir.isEmpty() ? QString() : dir + "/logs/system";
-    m_packetDir = dir.isEmpty() ? m_globalPacketDir : dir + "/logs/communication";
-    if (!dir.isEmpty()) {
-        QDir().mkpath(m_sysProjectDir);
-        QDir().mkpath(m_packetDir);
-    }
-    // 路径可能变化：关闭旧句柄，强制按新路径重开
-    m_sysProjectFile.close();
-    m_packet104File.close();
-    m_packetMmsFile.close();
-    m_sysProjectDate = QDate();
-    m_packet104Date = QDate();
-    m_packetMmsDate = QDate();
+    QMutexLocker lock(&g_mutex);
+    m_sysProjectDir = dir.isEmpty() ? QString() : dir + QStringLiteral("/logs/system");
+    m_packetDir = dir.isEmpty() ? m_globalPacketDir : dir + QStringLiteral("/logs/communication");
+    // 建目录和打开文件留在写盘线程；队列中旧日志继续使用入队时的工程路径。
 }
 
 void LogManager::loadRules(const QString &iniPath)
@@ -174,99 +138,60 @@ void LogManager::loadRules(const QString &iniPath)
 
 void LogManager::handleMessage(QtMsgType type, const QString &category, const QString &msg)
 {
-    // 通信报文：独立文件，不进系统日志，不刷普通日志窗口
-    const bool isPacket = (category == "log.comm.packet.104" || category == "log.comm.packet.mms");
-    const QString proto = category.endsWith("104") ? "104" : "mms";
-
-    const int level = levelOf(type);
+    // 仅由持有 g_mutex 的全局 handler 调用，不访问文件、不执行槽函数。
+    const bool packet = category == "log.comm.packet.104" || category == "log.comm.packet.mms";
     const QDateTime now = QDateTime::currentDateTime();
+    const int level = levelOf(type);
+    AsyncLogWriter::Entry entry;
+    entry.date = now.date();
+    if (packet) {
+        entry.directories = QStringList{m_packetDir};
+        entry.suffix = category.endsWith("104") ? QStringLiteral("104") : QStringLiteral("mms");
+        entry.line = msg.toUtf8();
+    } else {
+        QString preview = msg.left(UiTextLimit);
+        if (preview.size() < msg.size())
+            preview += QStringLiteral(" …（界面截断，详见日志）");
+        const LogEntry notification{now, level, category, preview};
+        if (m_recent.size() == RecentLimit)
+            m_recent.dequeue();
+        m_recent.enqueue(notification);
+        if (m_notifications.size() == RecentLimit)
+            m_notifications.dequeue();
+        m_notifications.enqueue(notification);
+        entry.directories = QStringList{m_globalSystemDir};
+        if (!m_sysProjectDir.isEmpty() && isProjectCategory(category))
+            entry.directories.append(m_sysProjectDir);
+        entry.line = (now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")) + ' '
+                      + QString::fromLatin1(levelNameOf(type)) + ' ' + category + ' ' + msg).toUtf8();
+    }
+    if (m_writer)
+        m_writer->enqueue(std::move(entry));
+}
 
-    // 阶段1：短临界区，仅更新会话内缓冲（供日志窗口回填历史）。
-    // 信号在锁外发出，slot 内即使再触发日志或调用 recentMessages 也不会递归死锁。
+void LogManager::flushNotifications()
+{
+    QVector<LogEntry> notifications;
     {
-        QMutexLocker locker(&g_mutex);
-        if (!isPacket) {
-            if (m_recent.size() >= kRecentLogLimit)
-                m_recent.remove(0);
-            m_recent.append({now, level, category, msg});
+        QMutexLocker lock(&g_mutex);
+        for (int i = 0; i < NotificationBatch && !m_notifications.isEmpty(); ++i)
+            notifications.append(m_notifications.dequeue());
+        const quint64 drops = m_writer ? m_writer->droppedEntries() : 0;
+        if (drops > m_reportedDrops) {
+            notifications.append({QDateTime::currentDateTime(), 2, QStringLiteral("log.app"),
+                QStringLiteral("日志写入过载：累计省略 %1 条记录，此段通信日志可能不完整").arg(drops)});
+            m_reportedDrops = drops;
         }
     }
-
-    // 阶段2：文件落盘由独立写锁串行化，不占用状态锁（不长时间阻塞其他线程）。
-    // 报文文件保留协议层原始内容（时间/方向/hex 由报文内容自带），
-    // 不套用系统日志的时间+等级+分类前缀，保持既有报文格式不变。
-    {
-        QMutexLocker locker(&g_writeMutex);
-        if (isPacket) {
-            writePacketLog(proto, msg);
-        } else {
-            const QString line = now.toString("yyyy-MM-dd HH:mm:ss.zzz") + " "
-                               + QString::fromLatin1(levelNameOf(type)) + " "
-                               + category + " " + msg;
-            writeSystemLog(level, category, line);
-        }
-    }
-
-    // 阶段3：信号在锁外发出；工作线程触发时经队列投递到 UI 线程
-    if (!isPacket)
-        emit messageLogged(now, level, category, msg);
-
-    if (type == QtFatalMsg)
-        std::abort();
+    // 工作线程不逐条向 GUI 排队，默认类别的第三方 qDebug 同样受到通知批次限制。
+    for (const auto &entry : notifications)
+        emit messageLogged(entry.time, entry.level, entry.category, entry.text);
 }
 
 QVector<LogManager::LogEntry> LogManager::recentMessages(int maxCount) const
 {
-    QMutexLocker locker(&g_mutex);
-    if (maxCount <= 0 || m_recent.size() <= maxCount)
-        return m_recent;
-    return m_recent.mid(m_recent.size() - maxCount);
-}
-
-void LogManager::writeSystemLog(int level, const QString &category, const QString &line)
-{
-    Q_UNUSED(level);
-    writeRotated(&m_sysGlobalFile, &m_sysGlobalDate, m_globalSystemDir, QString(), line);
-    if (!m_sysProjectDir.isEmpty() && isProjectCategory(category))
-        writeRotated(&m_sysProjectFile, &m_sysProjectDate, m_sysProjectDir, QString(), line);
-}
-
-void LogManager::writePacketLog(const QString &proto, const QString &line)
-{
-    if (proto == "104")
-        writeRotated(&m_packet104File, &m_packet104Date, m_packetDir, "104", line);
-    else
-        writeRotated(&m_packetMmsFile, &m_packetMmsDate, m_packetDir, "mms", line);
-}
-
-void LogManager::writeRotated(QFile *file, QDate *fileDate, const QString &dir,
-                              const QString &proto, const QString &line)
-{
-    if (dir.isEmpty())
-        return;
-    const QDate today = QDate::currentDate();
-    const QString path = dir + "/" + today.toString("yyyyMMdd")
-                       + (proto.isEmpty() ? QString() : "_" + proto) + ".log";
-
-    // 跨天：关闭旧文件，按新日期路径重开
-    if (*fileDate != today) {
-        file->close();
-        *fileDate = today;
-    }
-    if (!file->isOpen()) {
-        file->setFileName(path);
-        file->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
-    }
-    // 大小轮转：保留 .1/.2 两份
-    if (file->isOpen() && file->size() > kMaxLogBytes) {
-        file->close();
-        QFile::remove(path + ".2");
-        QFile::rename(path + ".1", path + ".2");
-        QFile::rename(path, path + ".1");
-        file->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
-    }
-    if (file->isOpen()) {
-        file->write(line.toUtf8() + "\n");
-        file->flush();
-    }
+    QMutexLocker lock(&g_mutex);
+    const auto recent = m_recent.toVector();
+    return maxCount <= 0 || recent.size() <= maxCount
+        ? recent : recent.mid(recent.size() - maxCount);
 }

@@ -38,6 +38,7 @@
 #include <QThread>
 #include <QPointer>
 #include <QHash>
+#include <QScopedValueRollback>
 
 using PowerComm::Iec61850::Goose::GooseEngine;
 using PowerComm::Iec61850::Goose::GoosePdu;
@@ -415,6 +416,9 @@ bool Simu61850Controller::ensureServer()
     m_server = std::make_unique<Ported61850Server>(nullptr);
     bindAsyncUpdates();
     Ported61850Server *server = m_server.get();
+    server->setBatchedMonitoringEnabled(true);
+    connect(server, &Ported61850Server::trafficSnapshot,
+            this, &Simu61850Controller::onTrafficSnapshot);
     connect(server, &Ported61850Server::shutdownFinished, this, [this, server] {
         if (m_server.get() != server)
             return;
@@ -1397,6 +1401,8 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_pendingReportControlEnabledCount = 0;
         m_pendingReportControlDisabledCount = 0;
         m_activeGiReports.clear();
+        m_trafficSummaryClock.invalidate();
+        m_receivedFrames = m_sentFrames = m_submittedReports = m_omittedFramePreviews = 0;
         if (m_framePreview)
             m_framePreview->discardPending();
         emit clientCountChanged(0);
@@ -1507,7 +1513,7 @@ void Simu61850Controller::onReportSent(const QString &ied, const QString &ref)
     Q_UNUSED(ied);
     Q_UNUSED(ref);
     // 高频 Report 只更新计数，手动操作已有摘要日志，避免自动模拟刷爆 UI。
-    updateStatsBar();
+    scheduleClientSessionTableRefresh();
 }
 
 void Simu61850Controller::onMmsWriteRequested(const QString &p6Ref, const QVariant &value)
@@ -1528,15 +1534,19 @@ void Simu61850Controller::onMmsWriteRequested(const QString &p6Ref, const QVaria
     }
     const Simu61850Point &pt = m_model->pointAt(row);
     const QString ref = pt.reference;
-    if (pt.pointType == PointType::YX || pt.pointType == PointType::YK) {   // 遥信/遥控 bool 落地
-        bool b = value.toBool();
-        if (!value.canConvert<bool>() && value.canConvert<int>())
-            b = value.toInt() != 0;
-        m_model->setYXValue(row, b);
-    } else if (pt.pointType == PointType::YC || pt.pointType == PointType::YT) {   // 遥测/遥调 double 落地
-        m_model->setYCSimValue(row, value.toDouble());
-    } else {
-        m_model->setCurrentValue(row, value);
+    {
+        // 接收回写不得同步等待正在处理客户端报文的 Worker，防止每次 Write 卡住 UI 5 秒。
+        const QScopedValueRollback<bool> handling(m_handlingMmsWrite, true);
+        if (pt.pointType == PointType::YX || pt.pointType == PointType::YK) {   // 遥信/遥控 bool 落地
+            bool b = value.toBool();
+            if (!value.canConvert<bool>() && value.canConvert<int>())
+                b = value.toInt() != 0;
+            m_model->setYXValue(row, b);
+        } else if (pt.pointType == PointType::YC || pt.pointType == PointType::YT) {   // 遥测/遥调 double 落地
+            m_model->setYCSimValue(row, value.toDouble());
+        } else {
+            m_model->setCurrentValue(row, value);
+        }
     }
     // 供自动对点引擎下行验证（替代原服务器线程内的直接转发）
     emit mmsWriteReceived(ref, value);
@@ -1580,9 +1590,15 @@ void Simu61850Controller::onPointChanged(const QString &ied, const QString &ref,
     // 数据变化 → 更新 P6/触发 Report。手动操作由调用入口记录摘要；
     // 自动模拟和批量复位不逐点写 UI 日志，避免高频刷新主线程。
     if (!m_applyingConfirmedUpdate && m_server && m_server->isRunning()) {
-        const bool updated = m_server->updateData(ied, ref, value, quality, timestamp);
-        if (m_forwardUpdateInProgress)
-            m_forwardUpdateSucceeded = updated;
+        if (m_handlingMmsWrite) {
+            const quint64 id = m_server->requestDataUpdate(ied, ref, value, quality, timestamp);
+            if (id)
+                m_inboundUpdateRequests.insert(id);
+        } else {
+            const bool updated = m_server->updateData(ied, ref, value, quality, timestamp);
+            if (m_forwardUpdateInProgress)
+                m_forwardUpdateSucceeded = updated;
+        }
     }
     // GOOSE 发布（仅当该点属于某个 GOOSE 数据集时才会触发变位报文）
     if (m_gooseRunning && m_goose) {
