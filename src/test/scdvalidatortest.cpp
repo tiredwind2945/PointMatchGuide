@@ -91,6 +91,21 @@ int main(int argc, char *argv[])
     CHECK(invalidResult.totalRuleCount == invalidResult.items.size(),
           "规则计数与结果条目数一致");
 
+    auto dualNetwork = valid;
+    dualNetwork[0].accessPoints[0].ipB = "192.0.3.10";
+    dualNetwork[1].accessPoints[0].ipB = "192.0.3.10";
+    dualNetwork[0].points[0].fc = "CF";
+    dualNetwork[1].points[0].fc = "DC";
+    ValidateResult dualResult;
+    ScdValidator(dualNetwork).validate(dualResult);
+    CHECK(countCode(dualResult, "SCD002", "Warning") == 1, "B网重复IP同样报告");
+    CHECK(countCode(dualResult, "SCD005", "Warning") == 0, "合法CF/DC与引用规则保持一致");
+    dualNetwork[0].accessPoints[0].ipB = dualNetwork[0].accessPoints[0].ip;
+    dualNetwork[1].accessPoints[0].ipB = dualNetwork[1].accessPoints[0].ip;
+    dualResult.clear();
+    ScdValidator(dualNetwork).validate(dualResult);
+    CHECK(countCode(dualResult, "SCD002", "Warning") == 0, "不同隔离网络的同IP不误报重复");
+
     invalidResult.clear();
     CHECK(invalidResult.items.isEmpty() && invalidResult.totalRuleCount == 0
               && invalidResult.errorCount == 0 && invalidResult.warningCount == 0,

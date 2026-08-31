@@ -10,6 +10,28 @@
 
 using namespace QXlsx;
 
+namespace {
+// 表头与数据共用可见列索引；隐藏行不占用Excel行号。
+void writeVisibleValidationTable(Document &xlsx, QTableWidget *table)
+{
+    QVector<int> columns;
+    for (int col = 0; col < table->columnCount(); ++col) {
+        if (table->isColumnHidden(col)) continue;
+        columns.append(col);
+        if (const auto *header = table->horizontalHeaderItem(col))
+            xlsx.write(1, columns.size(), header->text());
+    }
+    int outputRow = 2;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (table->isRowHidden(row)) continue;
+        for (int col = 0; col < columns.size(); ++col)
+            if (const auto *item = table->item(row, columns[col]))
+                xlsx.write(outputRow, col + 1, item->text());
+        ++outputRow;
+    }
+}
+} // namespace
+
 void ExcelReportWriter::exportDataTable(const QString &filePath, QTableWidget *table)
 {
     Document xlsx;
@@ -34,9 +56,10 @@ void ExcelReportWriter::exportDataTable(const QString &filePath, QTableWidget *t
     xlsx.saveAs(filePath);
 }
 
-void ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWidget *table,
+bool ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWidget *table,
                                          const QVariantMap &stats)
 {
+    if (!table) return false;
     Document xlsx;
 
     // ---- Sheet 1: 校验数据 ----
@@ -44,25 +67,7 @@ void ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWid
         QString sheetName = "校验数据";
         xlsx.addSheet(sheetName);
         xlsx.selectSheet(sheetName);
-
-        // 写表头
-        for (int col = 0; col < table->columnCount(); ++col) {
-            auto *hdr = table->horizontalHeaderItem(col);
-            if (hdr && !table->isColumnHidden(col))
-                xlsx.write(1, col + 1, hdr->text());
-        }
-
-        // 写数据（跳过隐藏列）
-        for (int row = 0; row < table->rowCount(); ++row) {
-            if (table->isRowHidden(row)) continue;
-            int xlCol = 1;
-            for (int col = 0; col < table->columnCount(); ++col) {
-                if (table->isColumnHidden(col)) continue;
-                auto *item = table->item(row, col);
-                if (item) xlsx.write(row + 2, xlCol, item->text());
-                xlCol++;
-            }
-        }
+        writeVisibleValidationTable(xlsx, table);
     }
 
     // ---- Sheet 2: 统计汇总 ----
@@ -92,6 +97,7 @@ void ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWid
         const QVector<int> fails = values(QStringLiteral("Fail"));
         const QVector<int> manuals = values(QStringLiteral("Manual"));
         const QVector<int> synthetics = values(QStringLiteral("Synthetic"));
+        const QVector<int> gateways = values(QStringLiteral("Gateway"));
         const QVector<int> unchecked = values(QStringLiteral("Unchecked"));
         int allPass = 0;
         int allFail = 0;
@@ -100,7 +106,7 @@ void ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWid
             allFail += fails.value(i);
         }
 
-        // 通过率口径与页面一致：通过 / (通过+失败)，合成点/人工确认/未检不计入分母
+        // 通过率口径与页面一致：通过 / (通过+失败)，特殊点/人工确认/未检不计入分母
         auto pct = [](int pass, int fail) -> QString {
             const int denom = pass + fail;
             return denom > 0
@@ -130,8 +136,9 @@ void ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWid
         writeRow(6,  "失败数", fails, false);
         writeRow(7,  "人工确认", manuals, false);
         writeRow(8,  "合成点", synthetics, false);
-        writeRow(9,  "未检", unchecked, false);
-        writeRow(10, "通过率", {}, true);
+        writeRow(9,  "网关监视", gateways, false);
+        writeRow(10, "未检", unchecked, false);
+        writeRow(11, "通过率", {}, true);
 
         // 附加信息
         int infoRow = 13;
@@ -147,12 +154,13 @@ void ExcelReportWriter::exportCoherenceReport(const QString &filePath, QTableWid
         xlsx.write(infoRow + 4, 2, stats.value("excelFile").toString());
     }
 
-    xlsx.saveAs(filePath);
+    return xlsx.saveAs(filePath);
 }
 
-void ExcelReportWriter::exportValidationReport(const QString &filePath, QTableWidget *table,
+bool ExcelReportWriter::exportValidationReport(const QString &filePath, QTableWidget *table,
                                         const QVariantMap &stats)
 {
+    if (!table) return false;
     Document xlsx;
 
     // ---- Sheet 1: 校验数据 ----
@@ -160,22 +168,7 @@ void ExcelReportWriter::exportValidationReport(const QString &filePath, QTableWi
         QString sheetName = "校验数据";
         xlsx.addSheet(sheetName);
         xlsx.selectSheet(sheetName);
-
-        for (int col = 0; col < table->columnCount(); ++col) {
-            auto *hdr = table->horizontalHeaderItem(col);
-            if (hdr && !table->isColumnHidden(col))
-                xlsx.write(1, col + 1, hdr->text());
-        }
-        for (int row = 0; row < table->rowCount(); ++row) {
-            if (table->isRowHidden(row)) continue;
-            int xlCol = 1;
-            for (int col = 0; col < table->columnCount(); ++col) {
-                if (table->isColumnHidden(col)) continue;
-                auto *item = table->item(row, col);
-                if (item) xlsx.write(row + 2, xlCol, item->text());
-                xlCol++;
-            }
-        }
+        writeVisibleValidationTable(xlsx, table);
     }
 
     // ---- Sheet 2: 统计汇总 ----
@@ -207,7 +200,7 @@ void ExcelReportWriter::exportValidationReport(const QString &filePath, QTableWi
         };
 
         int row = 4;
-        QStringList catOrder = {"SCD", "RCD", "CIME", "PointTable"};
+        QStringList catOrder = {"SCD", "RCD", "Mapping", "CIME", "PointTable"};
         for (const auto &cat : catOrder) {
             QVariantMap cm = cats.value(cat).toMap();
             int e = cm.value("Error", 0).toInt();
@@ -237,7 +230,7 @@ void ExcelReportWriter::exportValidationReport(const QString &filePath, QTableWi
         xlsx.write(infoRow,     2, QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss"));
     }
 
-    xlsx.saveAs(filePath);
+    return xlsx.saveAs(filePath);
 }
 
 bool ExcelReportWriter::exportAcceptanceReport(const QString &filePath, QTableWidget *table,

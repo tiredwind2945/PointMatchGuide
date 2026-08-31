@@ -10,11 +10,14 @@ PowerDictManager& PowerDictManager::instance()
 
 void PowerDictManager::loadFromResources()
 {
-    loadSet(":/dict/device.dict", deviceSet);
-    loadSet(":/dict/state.dict", stateSet);
-    loadSet(":/dict/phase.dict", phaseSet);
-    loadSet(":/dict/measure.dict", measureSet);
-    loadSynonym(":/dict/synonym.dict");
+    // 旧校验批次退出与新批次启动可能重叠，禁止读取期间再次修改容器。
+    std::call_once(m_loadOnce, [this] {
+        loadSet(":/dict/device.dict", deviceSet);
+        loadSet(":/dict/state.dict", stateSet);
+        loadSet(":/dict/phase.dict", phaseSet);
+        loadSet(":/dict/measure.dict", measureSet);
+        loadSynonym(":/dict/synonym.dict");
+    });
 }
 
 void PowerDictManager::loadSet(const QString& file,QSet<QString>& set)

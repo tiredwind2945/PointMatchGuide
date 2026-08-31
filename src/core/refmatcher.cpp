@@ -1,7 +1,136 @@
 #include "refmatcher.h"
+#include <QRegularExpression>
+#include <algorithm>
 
 namespace RefMatcher
 {
+
+QString canonicalReference(const QString &reference)
+{
+    const QString ref = reference.trimmed();
+    const int first = ref.indexOf('$');
+    const int second = ref.indexOf('$', first + 1);
+    if (first < 0 || second < 0)
+        return ref; // 旧式点分引用只做完整相等比较，不猜测 FC。
+    QString attributes = ref.mid(second + 1);
+    attributes.replace('.', '$');
+    return ref.left(second + 1) + attributes;
+}
+
+QString referenceFc(const QString &reference)
+{
+    return reference.contains('$') ? reference.section('$', 1, 1) : QString();
+}
+
+bool isKnownFc(const QString &fc)
+{
+    static const QSet<QString> values = {"ST", "MX", "CO", "SP", "CF", "DC", "SG", "SE",
+                                         "EX", "SR", "OR", "BL", "RP", "BR", "LG"};
+    return values.contains(fc);
+}
+
+QString gatewayIed(const QString &reference)
+{
+    static const QRegularExpression pattern(
+        QStringLiteral("^Gate\\.LD0\\.([A-Za-z0-9_]+)\\.(netAErr|netBErr)$"));
+    return pattern.match(reference.trimmed()).captured(1);
+}
+
+SignalKind signalKind(const QString &reference, bool hasMergedMembers)
+{
+    const QString ref = reference.trimmed();
+    static const QRegularExpression synthetic(QStringLiteral("^DST[A-Za-z0-9_]*$"));
+    if (hasMergedMembers || ref == QStringLiteral("NULL") || synthetic.match(ref).hasMatch())
+        return SignalKind::Synthetic;
+    if (!gatewayIed(ref).isEmpty())
+        return SignalKind::Gateway;
+    // 完整 MMS 域/LN$FC$DO[.SDO]$DA 或兼容旧式斜线/点分引用。
+    static const QRegularExpression mms(QStringLiteral(
+        "^[A-Za-z0-9_]+/[A-Za-z0-9_]+\\$[A-Z]{2}\\$[A-Za-z0-9_]+([.$][A-Za-z0-9_]+)*$"));
+    static const QRegularExpression legacy(QStringLiteral(
+        "^[A-Za-z0-9_]+/([A-Za-z0-9_]+/)?[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$"));
+    return (mms.match(ref).hasMatch() && isKnownFc(referenceFc(ref))) || legacy.match(ref).hasMatch()
+        ? SignalKind::Standard : SignalKind::Unknown;
+}
+
+bool MatchResult::complete() const
+{
+    return (kind == MatchKind::Exact || kind == MatchKind::Normalized) && candidates.size() == 1;
+}
+
+Index::Index(const QVector<Entry> &entries, const QSet<QString> &iedNames)
+    : m_iedNames(iedNames)
+{
+    for (const auto &entry : entries) {
+        if (entry.reference.trimmed().isEmpty())
+            continue;
+        const QString key = canonicalReference(entry.reference);
+        m_exact[key].append(entry);
+        // 带分隔符的祖先索引，不允许 Alm1 前缀误命中 Alm10，也不跨 FC 匹配。
+        QString parent = key;
+        while (parent.count('$') > 2) {
+            parent = parent.left(parent.lastIndexOf('$'));
+            m_descendants[parent].append(entry);
+        }
+        if (!entry.iedName.isEmpty()) {
+            m_iedNames.insert(entry.iedName);
+            if (!entry.ldInst.isEmpty())
+                m_domains.insert(entry.iedName + entry.ldInst);
+            m_domains.insert(entry.reference.section('/', 0, 0));
+        }
+    }
+}
+
+MatchResult Index::match(const QString &reference) const
+{
+    // 非标准引用即使被错误写入SCD点表，也不能变成合法的精确匹配。
+    if (signalKind(reference) != SignalKind::Standard)
+        return {MatchKind::Invalid, {}};
+    const QString key = canonicalReference(reference);
+    auto candidates = m_exact.value(key);
+    // 仅到 DO 的 MMS 引用即使与一条未展开的 FCDA 相等，也不是完整值叶子。
+    if (key.count('$') == 2) {
+        candidates += m_descendants.value(key);
+        if (!candidates.isEmpty())
+            return {candidates.size() > 1 ? MatchKind::Ambiguous : MatchKind::Partial, candidates};
+    }
+    if (!candidates.isEmpty()) {
+        if (candidates.size() > 1)
+            return {MatchKind::Ambiguous, candidates};
+        if (!candidates.first().valueLeafResolved)
+            return {MatchKind::Partial, candidates};
+        return {candidates.first().reference == reference.trimmed()
+                    ? MatchKind::Exact : MatchKind::Normalized, candidates};
+    }
+    candidates = m_descendants.value(key);
+    QString parent = key;
+    while (parent.count('$') > 2) {
+        parent = parent.left(parent.lastIndexOf('$'));
+        candidates += m_exact.value(parent);
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Entry &a, const Entry &b) {
+        return a.reference == b.reference ? a.id < b.id : a.reference < b.reference;
+    });
+    if (candidates.size() > 1)
+        return {MatchKind::Ambiguous, candidates};
+    if (!candidates.isEmpty())
+        return {MatchKind::Partial, candidates};
+    return {MatchKind::Missing, {}};
+}
+
+bool Index::containsIed(const QString &name) const { return m_iedNames.contains(name); }
+
+QString Index::domainProblem(const QString &reference) const
+{
+    const QString domain = reference.section('/', 0, 0);
+    if (m_domains.contains(domain))
+        return {};
+    for (const auto &ied : m_iedNames) {
+        if (domain == ied || domain.startsWith(ied))
+            return QStringLiteral("逻辑设备域未找到（可能未纳入SCD点集），请核对IED/LD：%1").arg(domain);
+    }
+    return QStringLiteral("引用的IED不存在：%1").arg(domain);
+}
 
 QString normalizeRcdRef(const QString &ref)
 {
@@ -41,18 +170,10 @@ QString alternateStateLeafReference(const QString &ref)
 
 bool scdContains(const QSet<QString> &scdRefs, const QString &rcdRef)
 {
-    if (scdRefs.contains(rcdRef))
-        return true;
-    const QString norm = normalizeRcdRef(rcdRef);
-    if (norm != rcdRef && scdRefs.contains(norm))
-        return true;
-    const QString prefix = extractLikePrefix(rcdRef);
-    if (prefix.isEmpty())
-        return false;
+    QVector<Entry> entries;
     for (const auto &ref : scdRefs)
-        if (ref.startsWith(prefix))
-            return true;
-    return false;
+        entries.append({ref, referenceFc(ref), {}, {}, 0});
+    return Index(entries).match(rcdRef).complete();
 }
 
 } // namespace RefMatcher

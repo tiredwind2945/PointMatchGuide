@@ -7,6 +7,9 @@
 #include <QStringList>
 #include <QVector>
 #include <QPoint>
+#include <QPointer>
+#include <QTimer>
+#include "validate/validationstate.h"
 #include "validate/validatetypes.h"
 #include "include/dataparsers.h"
 #include "validate/filevalidationworker.h"
@@ -28,6 +31,7 @@ class ValidationController : public QObject
 {
 public:
     explicit ValidationController(Ui::MainWindow *ui, MainWindow *window);
+    ~ValidationController() override;
 
     /// 绑定数据校验页 的按钮、表格与筛选信号（initValidationPage 调用）
     void init();
@@ -106,9 +110,14 @@ private:
 
     /// 当前工程是否已提供主站点表；决定一致性校验范围及主站列可见性。
     bool hasMasterStationTable() const;
+    QString gateText(int errors, int warnings, bool allRowsChecked) const;
 
     Ui::MainWindow *ui;
     MainWindow *m_window;
+    ValidationSession m_session;
+    QVector<QPointer<QThread>> m_threads; // 析构前等待工作线程，避免窗口关闭时销毁运行中线程。
+    QTimer m_fileFilterTimer;
+    QTimer m_coherenceFilterTimer;
 
     // ---- 校验缓存 ----
     ValidateResult m_lastValidateResult;

@@ -4,8 +4,20 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonArray>
 
 namespace {
+
+// 公式诊断与引用一起作为导入快照保存；损坏的诊断数据不可静默当作无错误。
+QStringList decodeMergedErrors(const QString &json)
+{
+    const auto doc = QJsonDocument::fromJson(json.toUtf8());
+    if (!doc.isArray()) return {QStringLiteral("合成公式诊断数据损坏，请重新导入RCD")};
+    QStringList errors;
+    for (const auto &value : doc.array()) errors.append(value.toString());
+    return errors;
+}
 
 /// 将合成信号子量附加到 RCD 点记录；读取顺序就是公式展开顺序。
 void hydrateMergedMembers(const QSqlDatabase &db, QVector<RcdPointRecord> &points)
@@ -56,6 +68,7 @@ void PointTableStore::createTables()
         "  negative    INTEGER,"
         "  time_tag    INTEGER,"
         "  private_info TEXT,"
+        "  merged_errors TEXT NOT NULL DEFAULT '[]',"
         "  remark      TEXT,"
         "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE"
         ")"
@@ -139,7 +152,7 @@ int PointTableStore::saveRcdPoint(int projectId,
                              const QString &name, const QString &description,
                              const QString &alias, const QString &reference,
                              int negative, bool timeTag,
-                             const QString &privateInfo)
+                             const QString &privateInfo, const QStringList &mergedErrors)
 {
     if (projectId <= 0 || orderIndex <= 0) {
         qWarning() << "Reject RCD point with invalid project/order:"
@@ -151,8 +164,8 @@ int PointTableStore::saveRcdPoint(int projectId,
     query.prepare(
         "INSERT INTO rcd_point "
         "  (project_id, order_index, point_no, point_type, name, description, alias,"
-        "   reference, negative, time_tag, private_info)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "   reference, negative, time_tag, private_info, merged_errors)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     query.addBindValue(projectId);
     query.addBindValue(orderIndex);
@@ -165,6 +178,8 @@ int PointTableStore::saveRcdPoint(int projectId,
     query.addBindValue(negative);
     query.addBindValue(timeTag ? 1 : 0);
     query.addBindValue(privateInfo);
+    query.addBindValue(QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(mergedErrors))
+                                       .toJson(QJsonDocument::Compact)));
 
     if (!query.exec()) {
         QString err = query.lastError().text();
@@ -182,7 +197,7 @@ QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT id, project_id, point_no, point_type, name, description,"
-        "  order_index, alias, reference, negative, time_tag, private_info, remark"
+        "  order_index, alias, reference, negative, time_tag, private_info, remark, merged_errors"
         " FROM rcd_point WHERE project_id = ? ORDER BY point_type, order_index, id"
     );
     query.addBindValue(projectId);
@@ -202,6 +217,7 @@ QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
             r.timeTag     = query.value(10).toInt() != 0;
             r.privateInfo = query.value(11).toString();
             r.remark      = query.value(12).toString();
+            r.mergedErrors = decodeMergedErrors(query.value(13).toString());
             result.append(r);
         }
     hydrateMergedMembers(m_db, result);
@@ -215,7 +231,7 @@ QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints()
     QSqlQuery query(m_db);
     query.exec(
         "SELECT id, project_id, point_no, point_type, name, description,"
-        "  order_index, alias, reference, negative, time_tag, private_info, remark"
+        "  order_index, alias, reference, negative, time_tag, private_info, remark, merged_errors"
         " FROM rcd_point ORDER BY project_id, point_type, order_index, id"
     );
 
@@ -234,6 +250,7 @@ QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints()
         r.timeTag     = query.value(10).toInt() != 0;
         r.privateInfo = query.value(11).toString();
         r.remark      = query.value(12).toString();
+        r.mergedErrors = decodeMergedErrors(query.value(13).toString());
         result.append(r);
     }
     hydrateMergedMembers(m_db, result);
@@ -247,7 +264,7 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT id, project_id, point_no, point_type, name, description,"
-        "  order_index, alias, reference, negative, time_tag, private_info, remark"
+        "  order_index, alias, reference, negative, time_tag, private_info, remark, merged_errors"
         " FROM rcd_point WHERE project_id = ? AND point_no = ?"
     );
     query.addBindValue(projectId);
@@ -267,6 +284,7 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
         r.timeTag     = query.value(10).toInt() != 0;
         r.privateInfo = query.value(11).toString();
         r.remark      = query.value(12).toString();
+        r.mergedErrors = decodeMergedErrors(query.value(13).toString());
     }
     if (r.id <= 0)
         return r;
@@ -497,6 +515,8 @@ MasterPointRecord PointTableStore::loadMasterPointByIoa(int projectId, int ioa)
 void PointTableStore::deleteMasterPoints(int /*projectId*/)
 {
     QSqlQuery q(m_db);
+    // 外键随后置空，必须在删除前撤销针对旧主站内容的人工确认，防止ID复用。
+    q.exec("UPDATE point_mapping SET manual_confirmed=0, operator_name=NULL WHERE master_point_id IS NOT NULL");
     q.exec("DELETE FROM master_point");
     q.exec("DELETE FROM sqlite_sequence WHERE name='master_point'");
 }

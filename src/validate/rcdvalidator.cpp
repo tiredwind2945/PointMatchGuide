@@ -1,4 +1,5 @@
 #include "rcdvalidator.h"
+#include "core/refmatcher.h"
 #include <QSet>
 #include <QRegularExpression>
 #include <QDebug>
@@ -79,26 +80,34 @@ void RcdValidator::checkIoaRange(ValidateResult &result)
 
 void RcdValidator::checkRefFormat(ValidateResult &result)
 {
-    // IEC61850 Reference 格式: IED/LD/LN.DO.DA 或 IEDLD/LN$FC$DO$DA
-    static const QRegularExpression refRe(
-        "^[A-Za-z0-9_]+/[A-Za-z0-9_]+/[A-Za-z0-9_]+\\.|["
-        "A-Za-z0-9_]+\\$[A-Z]+\\$[A-Za-z0-9_]+\\$[A-Za-z0-9_]+$"
-    );
-
-    for (const auto &yx : m_parser.yxList()) {
-        if (!yx.reference.isEmpty() && !refRe.match(yx.reference).hasMatch()) {
-            result.addWarning("RCD", "RCD003", "引用格式异常",
-                              QString("遥信 reference \"%1\" 格式异常").arg(yx.reference),
-                              yx.reference, "建议使用标准 IEC61850 引用格式",
-                              yx.sn, "遥信");
+    auto check = [&](const QString &reference, const QStringList &children,
+                     int sn, const QString &type) {
+        const auto errors = m_parser.mergedErrors(reference);
+        const auto kind = RefMatcher::signalKind(reference, !children.isEmpty() || !errors.isEmpty());
+        for (const auto &error : errors)
+            result.addError("RCD", "RCD005", "合成公式不完整", error, reference,
+                            "修正公式语法或参与量定义后重新导入", sn, type);
+        QStringList invalid;
+        if (kind == RefMatcher::SignalKind::Unknown)
+            invalid.append(reference);
+        for (const auto &child : children) {
+            const auto childKind = RefMatcher::signalKind(child);
+            if (childKind != RefMatcher::SignalKind::Standard
+                && childKind != RefMatcher::SignalKind::Gateway)
+                invalid.append(child);
         }
-    }
-    for (const auto &yc : m_parser.ycList()) {
-        if (!yc.reference.isEmpty() && !refRe.match(yc.reference).hasMatch()) {
-            result.addWarning("RCD", "RCD003", "引用格式异常",
-                              QString("遥测 reference \"%1\" 格式异常").arg(yc.reference),
-                              yc.reference, "建议使用标准 IEC61850 引用格式",
-                              yc.sn, "遥测");
-        }
-    }
+        for (const auto &ref : invalid)
+            result.addError("RCD", "RCD003", "引用未识别",
+                            QString("%1 reference未识别或子信号未展开：%2（父点：%3）")
+                            .arg(type, ref, reference), ref,
+                            "请检查完整引用及合成信号定义", sn, type);
+        if (kind == RefMatcher::SignalKind::Synthetic && children.isEmpty())
+            result.addError("RCD", "RCD004", "合成点无已解析子信号",
+                            "无法完成子信号引用校验：" + reference, reference,
+                            "请补全合成信号定义或重新导入RCD", sn, type);
+    };
+    for (const auto &yx : m_parser.yxList())
+        check(yx.reference, yx.mergedReferences, yx.sn, "遥信");
+    for (const auto &yc : m_parser.ycList())
+        check(yc.reference, yc.mergedReferences, yc.sn, "遥测");
 }

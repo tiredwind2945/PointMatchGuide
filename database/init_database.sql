@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS rcd_point
     negative    INTEGER,
     time_tag    INTEGER,
     private_info TEXT,
+    merged_errors TEXT NOT NULL DEFAULT '[]', -- 公式静态诊断，JSON字符串数组
     remark      TEXT,
     FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
 );

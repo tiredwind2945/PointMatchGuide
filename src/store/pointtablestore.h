@@ -23,7 +23,7 @@ public:
                      const QString &name, const QString &description,
                      const QString &alias, const QString &reference,
                      int negative, bool timeTag,
-                     const QString &privateInfo);
+                     const QString &privateInfo, const QStringList &mergedErrors = {});
     QVector<RcdPointRecord> loadRcdPoints(int projectId);
     QVector<RcdPointRecord> loadAllRcdPoints();
     RcdPointRecord loadRcdPointByPointNo(int projectId, int pointNo);

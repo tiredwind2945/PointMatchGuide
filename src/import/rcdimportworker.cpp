@@ -125,7 +125,7 @@ void RcdImportWorker::process()
             const auto &yx = yxList.at(index);
             const int rcdPointId = ptStore.saveRcdPoint(
                 m_projectId, index + 1, yx.yxNo, PointType::YX, yx.des, yx.des, yx.alias,
-                yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv);
+                yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv, rcdParser.mergedErrors(yx.reference));
             if (rcdPointId < 0) {
                 writeOk = false;
             } else {
@@ -138,7 +138,7 @@ void RcdImportWorker::process()
             const auto &yc = ycList.at(index);
             const int rcdPointId = ptStore.saveRcdPoint(
                 m_projectId, index + 1, yc.ycNo, PointType::YC, yc.des, yc.des, yc.alias,
-                yc.reference, 0, yc.timeTag, yc.priv);
+                yc.reference, 0, yc.timeTag, yc.priv, rcdParser.mergedErrors(yc.reference));
             if (rcdPointId < 0) {
                 writeOk = false;
             } else {

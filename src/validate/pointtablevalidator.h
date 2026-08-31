@@ -20,13 +20,10 @@ private:
     void checkPointDuplicate(ValidateResult &result, bool isYX);
     void checkEmptySignal(ValidateResult &result, bool isYX);
     void checkPointRange(ValidateResult &result, bool isYX);
-    void checkControlTable(ValidateResult &result);
-    void checkControlDuplicate(ValidateResult &result);
-    void checkControlEmptySignal(ValidateResult &result);
 
-    const QString &m_filePath;
+    QString m_filePath; // 持有路径快照，不引用调用方临时字符串。
+    QString m_parseError;
     QList<XlsxPoint> m_yxCache;  // 遥信缓存
     QList<XlsxPoint> m_ycCache;  // 遥测缓存
-    QList<XlsxPoint> m_ykCache;  // 遥控缓存
     bool m_parsed = false;
 };

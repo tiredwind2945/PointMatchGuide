@@ -161,6 +161,7 @@ struct RcdPointRecord {
     QString remark;
     /// 合成遥信/遥测递归展开后的叶子子信号，按公式出现顺序保存。
     QStringList mergedReferences;
+    QStringList mergedErrors; // 导入时保留公式静态错误，禁止部分展开被误判为通过。
     /// 顺序转发页面当前选中的子信号；普通点为空。
     QString selectedMergedReference;
 };

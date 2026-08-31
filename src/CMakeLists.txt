@@ -250,9 +250,12 @@ set(STORE_FILES
     store/projectstore.cpp
 )
 set(VALIDATE_FILES
+    validate/validationstate.h validate/validationstate.cpp
     validate/scdvalidator.cpp
     validate/rcdvalidator.cpp
     validate/mappingvalidator.cpp
+    validate/signalreferencecheck.h
+    validate/signalreferencecheck.cpp
     validate/pointtablevalidator.cpp
     validate/cimevalidator.cpp
     validate/validatormanager.cpp

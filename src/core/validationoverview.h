@@ -12,6 +12,7 @@ struct ValidationOverviewStats
     int unmatched = 0;
     int manual = 0;
     int synthetic = 0;
+    int gateway = 0; // 已验证监视IED，不作为普通点匹配通过
     int similar = 0;
     int suspect = 0;
     int different = 0;
@@ -28,6 +29,8 @@ struct ValidationOverviewStats
             ++manual;
         } else if (role == QStringLiteral("synthetic")) {
             ++synthetic;
+        } else if (role == QStringLiteral("gateway")) {
+            ++gateway;
         } else if (role == QStringLiteral("suspect")) {
             ++unmatched;
             ++suspect;

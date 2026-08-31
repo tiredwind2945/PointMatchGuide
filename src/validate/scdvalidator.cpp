@@ -1,4 +1,5 @@
 #include "scdvalidator.h"
+#include "core/refmatcher.h"
 #include <QSet>
 #include <QDebug>
 
@@ -38,19 +39,22 @@ void ScdValidator::checkIedNameDuplicate(ValidateResult &result)
 
 void ScdValidator::checkIedIpDuplicate(ValidateResult &result)
 {
-    QSet<QString> ips;
+    QSet<QString> ips[2]; // A/B网分别检查，隔离网络允许复用同一地址。
     int dupCount = 0;
     for (const auto &ied : m_ieds) {
         for (const auto &ap : ied.accessPoints) {
-            if (!ap.ip.isEmpty()) {
-                if (ips.contains(ap.ip)) {
+            const QStringList addresses = {ap.ip.trimmed(), ap.ipB.trimmed()};
+            for (int network = 0; network < addresses.size(); ++network) {
+                const QString &ip = addresses[network];
+                if (ip.isEmpty()) continue;
+                if (ips[network].contains(ip)) {
                     result.addWarning("SCD", "SCD002", "IED IP 重复",
-                                      QString("IED \"%1\" IP %2 与其他 IED 重复")
-                                          .arg(ied.name, ap.ip),
+                                      QString("IED \"%1\" %2网 IP %3 重复")
+                                          .arg(ied.name, network == 0 ? "A" : "B", ip),
                                       ied.name, "请检查通信配置");
                     dupCount++;
                 } else {
-                    ips.insert(ap.ip);
+                    ips[network].insert(ip);
                 }
             }
         }
@@ -93,10 +97,9 @@ void ScdValidator::checkReferenceDuplicate(ValidateResult &result)
 
 void ScdValidator::checkFcValid(ValidateResult &result)
 {
-    static const QSet<QString> validFcs = {"ST", "MX", "CO", "SP", "SG", "SE", "RP", "BR", "LG"};
     for (const auto &ied : m_ieds) {
         for (const auto &pt : ied.points) {
-            if (!pt.fc.isEmpty() && !validFcs.contains(pt.fc)) {
+            if (!pt.fc.isEmpty() && !RefMatcher::isKnownFc(pt.fc)) {
                 result.addWarning("SCD", "SCD005", "FC 不合法",
                                   QString("IED \"%1\" Reference \"%2\" FC=\"%3\" 不是标准 FC")
                                       .arg(ied.name, pt.reference, pt.fc),

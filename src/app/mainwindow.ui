@@ -762,14 +762,14 @@
                    <item>
                     <widget class="QLabel" name="lbl_ov_synthetic_title">
                      <property name="text">
-                      <string>合成点：</string>
+                      <string>合成点 / 网关监视：</string>
                      </property>
                     </widget>
                    </item>
                    <item>
                     <widget class="QLabel" name="lbl_ov_synthetic">
                      <property name="text">
-                      <string>0</string>
+                      <string>0 / 0</string>
                      </property>
                     </widget>
                    </item>

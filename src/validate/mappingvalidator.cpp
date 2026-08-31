@@ -1,129 +1,60 @@
 #include "mappingvalidator.h"
-#include "refmatcher.h"
-#include <QSet>
+#include "signalreferencecheck.h"
+#include "core/dbtypes.h"
 #include <QMap>
-#include <QDebug>
 
-MappingValidator::MappingValidator(const QVector<IEDInfo> &ieds,
-                                   const RcdParser &rcdParser)
-    : m_ieds(ieds)
-    , m_rcdParser(rcdParser)
+MappingValidator::MappingValidator(const QVector<IEDInfo> &ieds, const RcdParser &rcdParser)
+    : m_ieds(ieds), m_rcdParser(rcdParser)
 {
 }
 
 void MappingValidator::validate(ValidateResult &result)
 {
-    result.addInfo("Mapping", "MAP000", "开始 SCD ↔ RCD 一致性校核", "");
-
-    checkIedExist(result);
-    checkReferenceExist(result);
-    checkFcConsistency(result);
-    checkIoaUnique(result);
-    checkOrphanPoints(result);
-    checkUnconfiguredPoints(result);
-}
-
-QSet<QString> MappingValidator::buildScdReferences() const
-{
-    QSet<QString> refs;
-    for (const auto &ied : m_ieds) {
-        for (const auto &pt : ied.points) {
-            if (!pt.reference.isEmpty())
-                refs.insert(pt.reference);
-        }
-    }
-    return refs;
-}
-
-QSet<QString> MappingValidator::buildRcdReferences() const
-{
-    QSet<QString> refs;
-    for (const auto &yx : m_rcdParser.yxList()) {
-        if (!yx.reference.isEmpty())
-            refs.insert(yx.reference);
-    }
-    for (const auto &yc : m_rcdParser.ycList()) {
-        if (!yc.reference.isEmpty())
-            refs.insert(yc.reference);
-    }
-    return refs;
-}
-
-bool MappingValidator::isScdMatched(const QSet<QString> &scdRefs,
-                                    const QString &rcdRef) const
-{
-    return RefMatcher::scdContains(scdRefs, rcdRef);
-}
-
-void MappingValidator::checkIedExist(ValidateResult &result)
-{
+    result.addInfo("Mapping", "MAP000", "开始 RCD → SCD 一致性校核", "范围：遥信、遥测");
+    QVector<RefMatcher::Entry> entries;
     QSet<QString> iedNames;
-    for (const auto &ied : m_ieds)
-        iedNames.insert(ied.name);
-
-    QSet<QString> rcdIeds;
-    for (const auto &yx : m_rcdParser.yxList()) {
-        QString iedName = yx.reference.section('/', 0, 0);
-        if (!iedName.isEmpty()) rcdIeds.insert(iedName);
-    }
-    for (const auto &yc : m_rcdParser.ycList()) {
-        QString iedName = yc.reference.section('/', 0, 0);
-        if (!iedName.isEmpty()) rcdIeds.insert(iedName);
-    }
-
-    for (const auto &rcdIed : rcdIeds) {
-        if (!iedNames.contains(rcdIed)) {
-            result.addError("Mapping", "MAP001", "IED 不存在",
-                            QString("RCD 引用的 IED \"%1\" 在 SCD 中不存在").arg(rcdIed),
-                            rcdIed, "请检查 SCD 是否包含该 IED，或 RCD 引用是否正确");
-        }
-    }
-}
-
-void MappingValidator::checkReferenceExist(ValidateResult &result)
-{
-    auto scdRefs = buildScdReferences();
-    auto rcdRefs = buildRcdReferences();
-
-    for (const auto &ref : rcdRefs) {
-        if (!isScdMatched(scdRefs, ref)) {
-            result.addError("Mapping", "MAP004", "Reference 在 SCD 中不存在",
-                            QString("RCD 引用的 Reference \"%1\" 在 SCD 中未找到").arg(ref),
-                            ref, "请确认 SCD 包含该数据点，或检查 RCD 引用是否正确");
-        }
-    }
-}
-
-void MappingValidator::checkFcConsistency(ValidateResult &result)
-{
-    // 根据 reference 查找 SCD 中的 FC，对比 RCD 中点类型
-    QMap<QString, QString> scdFcMap;   // reference -> fc
     for (const auto &ied : m_ieds) {
-        for (const auto &pt : ied.points) {
-            if (!pt.reference.isEmpty())
-                scdFcMap[pt.reference] = pt.fc;
-        }
+        iedNames.insert(ied.name);
+        for (const auto &point : ied.points)
+            entries.append({point.reference, point.fc, ied.name, point.ldInst, 0, !point.daName.isEmpty()});
     }
+    const RefMatcher::Index index(entries, iedNames);
+    QSet<QString> covered;
+    auto check = [&](const QString &ref, int type, const QStringList &children, int sn) {
+        auto checked = checkSignalReference(index, ref, type, children, m_rcdParser.mergedErrors(ref));
+        covered.unite(checked.coveredReferences);
+        for (auto item : checked.issues) {
+            item.lineNumber = sn;
+            item.pointType = pointTypeName(type);
+            // 子信号错误保留所属父点，便于回到 RCD 定位。
+            if (checked.kind == RefMatcher::SignalKind::Synthetic)
+                item.description.prepend(QString("合成点 %1：").arg(ref));
+            result.addItem(item);
+        }
+        if (checked.valid() && checked.kind == RefMatcher::SignalKind::Synthetic)
+            result.addInfo("Mapping", "MAP011", "合成点子信号引用已验证",
+                           "仅验证已展开子信号的引用，不计算合成公式", ref, {}, sn, pointTypeName(type));
+        if (checked.valid() && checked.kind == RefMatcher::SignalKind::Gateway)
+            result.addInfo("Mapping", "MAP012", "网关监视目标IED已验证",
+                           "网关内部网络告警，无独立SCD数据点；不验证实时状态", ref, {}, sn, pointTypeName(type));
+    };
+    for (const auto &point : m_rcdParser.yxList())
+        check(point.reference, PointType::YX, point.mergedReferences, point.sn);
+    for (const auto &point : m_rcdParser.ycList())
+        check(point.reference, PointType::YC, point.mergedReferences, point.sn);
+    checkIoaUnique(result);
 
-    // RCD 遥信应对应 FC=ST，遥测应对应 FC=MX
-    for (const auto &yx : m_rcdParser.yxList()) {
-        QString fc = scdFcMap.value(yx.reference);
-        if (!fc.isEmpty() && fc != "ST") {
-            result.addWarning("Mapping", "MAP005", "FC 不一致",
-                              QString("Reference \"%1\" RCD 定义为遥信，但 SCD 中 FC=\"%2\"")
-                                  .arg(yx.reference, fc),
-                              yx.reference, "请检查 RCD 点类型定义");
-        }
+    // RCD 是范围基准；SCD 多出的可用数据不属于 RCD 错误，子信号计入覆盖。
+    QSet<QString> unconfigured;
+    for (const auto &entry : entries) {
+        const QString fc = entry.fc.isEmpty() ? RefMatcher::referenceFc(entry.reference) : entry.fc;
+        if ((fc == "ST" || fc == "MX")
+            && !covered.contains(RefMatcher::canonicalReference(entry.reference)))
+            unconfigured.insert(RefMatcher::canonicalReference(entry.reference));
     }
-    for (const auto &yc : m_rcdParser.ycList()) {
-        QString fc = scdFcMap.value(yc.reference);
-        if (!fc.isEmpty() && fc != "MX") {
-            result.addWarning("Mapping", "MAP005", "FC 不一致",
-                              QString("Reference \"%1\" RCD 定义为遥测，但 SCD 中 FC=\"%2\"")
-                                  .arg(yc.reference, fc),
-                              yc.reference, "请检查 RCD 点类型定义");
-        }
-    }
+    result.addInfo("Mapping", "MAP010", "SCD远动配置范围",
+                   QString("SCD中有 %1 个遥信/遥测引用未被RCD及其子信号使用（仅供参考）")
+                   .arg(unconfigured.size()));
 }
 
 void MappingValidator::checkIoaUnique(ValidateResult &result)
@@ -153,73 +84,5 @@ void MappingValidator::checkIoaUnique(ValidateResult &result)
         QMap<int, QString> ycMap;
         for (const auto &yc : m_rcdParser.ycList())
             check(yc.ycNo, yc.reference, ycMap, "遥测");
-    }
-}
-
-void MappingValidator::checkOrphanPoints(ValidateResult &result)
-{
-    auto scdRefs = buildScdReferences();
-    auto rcdRefs = buildRcdReferences();
-
-    QSet<QString> orphanRefs;
-    for (const auto &ref : rcdRefs) {
-        if (!isScdMatched(scdRefs, ref))
-            orphanRefs.insert(ref);
-    }
-
-    if (!orphanRefs.isEmpty()) {
-        result.addWarning("Mapping", "MAP009", "存在孤儿点",
-                          QString("RCD 中有 %1 个点在 SCD 中不存在").arg(orphanRefs.size()),
-                          {}, "请确认这些引用是否正确");
-        // 最多列出前 10 个
-        int count = 0;
-        for (const auto &ref : orphanRefs) {
-            if (++count > 10) {
-                result.addInfo("Mapping", "MAP009", "孤儿点列表",
-                               QString("... 及另外 %1 个").arg(orphanRefs.size() - 10));
-                break;
-            }
-            result.addInfo("Mapping", "MAP009", "孤儿点",
-                           QString("  %1").arg(ref), ref);
-        }
-    } else {
-        result.addInfo("Mapping", "MAP009", "无孤儿点", "所有 RCD 引用均在 SCD 中找到");
-    }
-}
-
-void MappingValidator::checkUnconfiguredPoints(ValidateResult &result)
-{
-    auto scdRefs = buildScdReferences();
-    auto rcdRefs = buildRcdReferences();
-
-    // RCD 引用连同其归一化形式都视为"已配置"，避免 $/点号 差异造成误报
-    QSet<QString> rcdCovered = rcdRefs;
-    for (const auto &ref : qAsConst(rcdRefs)) {
-        const QString norm = RefMatcher::normalizeRcdRef(ref);
-        if (norm != ref) rcdCovered.insert(norm);
-    }
-
-    QSet<QString> unconfigRefs;
-    for (const auto &ref : scdRefs) {
-        if (!rcdCovered.contains(ref))
-            unconfigRefs.insert(ref);
-    }
-
-    if (!unconfigRefs.isEmpty()) {
-        result.addWarning("Mapping", "MAP010", "存在未配置点",
-                          QString("SCD 中有 %1 个点未在 RCD 中配置").arg(unconfigRefs.size()),
-                          {}, "请检查这些点是否需要配置远动转发");
-        int count = 0;
-        for (const auto &ref : unconfigRefs) {
-            if (++count > 10) {
-                result.addInfo("Mapping", "MAP010", "未配置点列表",
-                               QString("... 及另外 %1 个").arg(unconfigRefs.size() - 10));
-                break;
-            }
-            result.addInfo("Mapping", "MAP010", "未配置点",
-                           QString("  %1").arg(ref), ref);
-        }
-    } else {
-        result.addInfo("Mapping", "MAP010", "无未配置点", "所有 SCD 点均在 RCD 中找到");
     }
 }

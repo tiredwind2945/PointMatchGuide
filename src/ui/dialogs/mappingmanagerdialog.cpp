@@ -321,6 +321,9 @@ void MappingManagerDialog::onApply()
     ok = db.updateMappingStatus(m_currentMappingId, ui->cmbStatus->currentText()) && ok;
     ok = db.updateMappingNotes(m_currentMappingId, ui->notes->text().trimmed()) && ok;
 
+    // 即使后续字段写入失败，关联可能已经修改，仍使旧快照失效。
+    emit mappingsChanged();
+
     if (!ok)
         QMessageBox::warning(this, "映射管理", "保存失败，请查看日志。");
     refresh();
@@ -339,6 +342,7 @@ void MappingManagerDialog::onCreate()
     const int id = DBManager::instance().savePointMapping(
         DBManager::instance().currentProjectId(), scdId, rcdId, masterId, 0, 0.0, "MANUAL");
     if (id > 0) {
+        emit mappingsChanged();
         refresh();
         QMessageBox::information(this, "新建映射", "已创建映射（MANUAL）。");
     } else {
@@ -367,6 +371,7 @@ void MappingManagerDialog::onDelete()
     ok = db.updateMappingStatus(m_currentMappingId, QStringLiteral("UNMAPPED")) && ok;
     ok = db.updateMappingNotes(m_currentMappingId, QString()) && ok;
     ok = db.setMappingManualConfirmed(m_currentMappingId, false, QString()) && ok;
+    emit mappingsChanged();
     if (ok)
         refresh();
     else

@@ -4,16 +4,20 @@
 #include <QString>
 #include <QVector>
 #include <QMetaType>
+#include "core/refmatcher.h"
 
 /// 一致性校验单行输入数据；每一行必须对应一个 RCD 核心点。
 struct CoherenceRow
 {
-    int rowIndex = 0;         // 表格行号，结果写回定位
+    int rowIndex = 0;         // 输入顺序，仅供诊断；UI使用mappingId定位。
+    int mappingId = 0;
     bool manualConfirmed = false;  // 人工确认过的映射
     QString rcdPointNo;
     QString rcdName;
     QString type;             // RCD 类型（遥信/遥测/遥控/遥调）
     QString rcdRef;
+    QStringList mergedReferences; // 解析器已展开的合成点叶子快照
+    QStringList mergedErrors; // 同一导入快照的公式完整性诊断
     QString scdRef;
     QString masterPointNo;
     QString masterName;
@@ -27,8 +31,9 @@ struct CoherenceRow
 struct CoherenceRowResult
 {
     int rowIndex = 0;
+    int mappingId = 0;
     QString statusText;       // 状态列显示文本
-    QString role;             // manual / synthetic / pass / diff / suspect
+    QString role;             // manual / synthetic / gateway / pass / diff / suspect
     QString reason;           // 结构化原因（UserRole+1），| 分隔
     bool failBackground = false;  // 失败行整行浅红背景
 };
@@ -48,7 +53,9 @@ class CoherenceCheckWorker : public QObject
 {
     Q_OBJECT
 public:
-    CoherenceCheckWorker(const QVector<CoherenceRow> &rows, CoherenceCheckScope scope);
+    CoherenceCheckWorker(const QVector<CoherenceRow> &rows, CoherenceCheckScope scope,
+                         const QVector<RefMatcher::Entry> &scdPoints,
+                         const QSet<QString> &iedNames);
 
 signals:
     /// 阶段文本（用于更新进度框标签）
@@ -64,6 +71,8 @@ public slots:
 private:
     QVector<CoherenceRow> m_rows;
     CoherenceCheckScope m_scope = CoherenceCheckScope::RcdToScd;
+    QVector<RefMatcher::Entry> m_scdPoints; // 全部SCD快照，不局限于已关联的可见行
+    QSet<QString> m_iedNames;
 };
 
 Q_DECLARE_METATYPE(CoherenceRow)

@@ -599,6 +599,7 @@ add_test(NAME rcdparser COMMAND pmg_rcdparser_test)
 add_executable(pmg_scdvalidator_test
     test/scdvalidatortest.cpp
     validate/scdvalidator.cpp
+    core/refmatcher.cpp
 )
 target_include_directories(pmg_scdvalidator_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -777,6 +778,7 @@ add_executable(pmg_coherencecheckworker_test
     test/coherencecheckworkertest.cpp
     validate/coherencecheckworker.h
     validate/coherencecheckworker.cpp
+    validate/signalreferencecheck.cpp
     core/refmatcher.cpp
     core/powerdictmanager.cpp
     core/powerpointenginepro.cpp
@@ -791,6 +793,54 @@ target_link_libraries(pmg_coherencecheckworker_test PRIVATE Qt5::Core Qt5::Concu
 set_target_properties(pmg_coherencecheckworker_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC ON)
 add_test(NAME coherencecheckworker COMMAND pmg_coherencecheckworker_test)
+
+# 文件与页面共用引用规则的集成测试；可附带真实SCD/RCD路径执行离线冒烟。
+add_executable(pmg_staticreference_test
+    test/staticreferencetest.cpp
+    validate/mappingvalidator.cpp
+    validate/rcdvalidator.cpp
+    validate/signalreferencecheck.cpp
+    core/refmatcher.cpp
+)
+target_include_directories(pmg_staticreference_test PRIVATE
+    ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/validate)
+target_link_libraries(pmg_staticreference_test PRIVATE Qt5::Core PowerComm::Data)
+set_target_properties(pmg_staticreference_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME staticreference COMMAND pmg_staticreference_test)
+set_tests_properties(staticreference PROPERTIES LABELS "unit;integration;validation")
+
+# 状态门槛、导出列对齐、主站文件错误的可执行回归，不链接主程序。
+add_executable(pmg_staticvalidationstate_test
+    test/staticvalidationstatetest.cpp validate/validationstate.cpp
+    validate/pointtablevalidator.cpp report/excelreportwriter.cpp core/sequenceforwarding.cpp)
+target_include_directories(pmg_staticvalidationstate_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_staticvalidationstate_test PRIVATE Qt5::Widgets PowerComm::Data QXlsx::QXlsx)
+set_target_properties(pmg_staticvalidationstate_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME staticvalidationstate COMMAND pmg_staticvalidationstate_test)
+set_tests_properties(staticvalidationstate PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    LABELS "unit;integration;validation")
+
+# 只编译校验页面接口与报表，不构建/启动主程序。
+add_library(pmg_staticvalidation_ui_compile_test OBJECT
+    validate/validationstate.cpp
+    import/rcdimportworker.cpp
+    ui/controllers/validationcontroller.cpp
+    ui/dialogs/mappingmanagerdialog.cpp
+    report/excelreportwriter.cpp
+    app/mainwindow.ui
+    ui/dialogs/mappingmanagerdialog.h
+    ui/dialogs/mappingmanagerdialog.ui
+    ui/dialogs/filediffdialog.h
+    ui/dialogs/filediffdialog.ui
+)
+target_include_directories(pmg_staticvalidation_ui_compile_test PRIVATE
+    ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/app
+    ${PROJECT_SOURCE_DIR}/ui/controllers ${PROJECT_SOURCE_DIR}/ui/dialogs
+    ${PROJECT_SOURCE_DIR}/models ${PROJECT_SOURCE_DIR}/custom_widgets)
+target_link_libraries(pmg_staticvalidation_ui_compile_test PRIVATE
+    Qt5::Widgets Qt5::Sql Qt5::Network Qt5::Concurrent Qt5::Svg PowerComm::Data QXlsx::QXlsx)
+set_target_properties(pmg_staticvalidation_ui_compile_test PROPERTIES
+    AUTOMOC ON AUTOUIC ON AUTORCC OFF)
 
 # 既有冒烟测试接入 CTest
 add_test(NAME iec104_smoke COMMAND pmg_104_smoke)

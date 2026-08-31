@@ -49,7 +49,7 @@ int main(int argc, char *argv[])
                                          QStringLiteral("遥信二"), {}, {}, {}, 0, false, {}) > 0,
                       "应保存顺序为 2 的遥信点");
         ok &= require(store.saveRcdPoint(1, 1, 1001, PointType::YX,
-                                         QStringLiteral("遥信一"), {}, {}, {}, 0, false, {}) > 0,
+                                         QStringLiteral("遥信一"), {}, {}, {}, 0, false, {}, {"未知参与量 OP404"}) > 0,
                       "应保存顺序为 1 的遥信点");
         // 遥测允许复用顺序值，因顺序只在同一点类型内唯一。
         ok &= require(store.saveRcdPoint(1, 1, 2001, PointType::YC,
@@ -60,6 +60,12 @@ int main(int argc, char *argv[])
                       "不同工程允许复用同类型顺序");
 
         const auto points = store.loadRcdPoints(1);
+        ok &= require(points.value(0).mergedErrors == QStringList{"未知参与量 OP404"},
+                      "工程RCD查询保留合成公式诊断");
+        ok &= require(store.loadRcdPointByPointNo(1, 1001).mergedErrors == points.value(0).mergedErrors,
+                      "单点查询保留合成公式诊断");
+        ok &= require(store.loadAllRcdPoints().value(0).mergedErrors == points.value(0).mergedErrors,
+                      "一致性校验快照查询保留合成公式诊断");
         ok &= require(points.size() == 3, "应读回全部 RCD 点");
         ok &= require(points.value(0).pointType == PointType::YX
                           && points.value(0).orderIndex == 1

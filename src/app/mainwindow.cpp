@@ -124,8 +124,11 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_importCtrl.get(), &ImportController::dataImported, this, [this]() {
         // 数据源变化后立即重载一致性表格，使主站点表导入后恢复主站三列，
         // 同时载入本次重建得到的主站关联，不必等待用户切换页面。
-        if (m_validationCtrl)
+        if (m_validationCtrl) {
+            m_validationCtrl->resetValidationState();
             m_validationCtrl->refreshDataVerifyTable();
+            m_validationCtrl->updateOverviewUI();
+        }
         if (m_stationCheckCtrl)
             m_stationCheckCtrl->reloadPointTable();
         if (m_masterStationPointMatchController)

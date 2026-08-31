@@ -265,11 +265,22 @@ bool MappingStore::updateMappingLinks(int mappingId, int scdPointId, int rcdPoin
     }
     QSqlQuery query(m_db);
     query.prepare(
-        "UPDATE point_mapping SET scd_point_id=?, rcd_point_id=?, master_point_id=?,"
+        "UPDATE point_mapping SET"
+        " manual_confirmed=CASE WHEN scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?"
+        " THEN manual_confirmed ELSE 0 END,"
+        " operator_name=CASE WHEN scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?"
+        " THEN operator_name ELSE NULL END,"
+        " scd_point_id=?, rcd_point_id=?, master_point_id=?,"
         " updated_at=CURRENT_TIMESTAMP WHERE id=?");
     const auto toVar = [](int id) {
         return id > 0 ? QVariant(id) : QVariant(QVariant::Int);   // 0/负值 → SQL NULL
     };
+    // NULL安全比较：仅实际关联变化时撤销人工确认，无修改的保存保留确认。
+    for (int comparison = 0; comparison < 2; ++comparison) {
+        query.addBindValue(toVar(scdPointId));
+        query.addBindValue(toVar(rcdPointId));
+        query.addBindValue(toVar(masterPointId));
+    }
     query.addBindValue(toVar(scdPointId));
     query.addBindValue(toVar(rcdPointId));
     query.addBindValue(toVar(masterPointId));
@@ -348,10 +359,11 @@ int MappingStore::buildRcdToScdMapping(int projectId,
                                      const QVector<RcdPointRecord> &rcdPoints,
                                      const std::function<void(int, int)> &progress)
 {
-    // 建立 SCD reference → id 索引
-    QMap<QString, int> scdRefMap;
+    // 保留重复候选，禁止覆盖成最后一条或选择第一个前缀。
+    QVector<RefMatcher::Entry> entries;
     for (const auto &sp : scdPoints)
-        scdRefMap[sp.reference] = sp.id;
+        entries.append({sp.reference, sp.fc, sp.iedName, sp.ldInst, sp.id, !sp.daName.isEmpty()});
+    const RefMatcher::Index index(entries);
 
     // 自动重建不允许保留无 RCD 的派生占位行；MANUAL 行由用户显式维护，
     // 但也必须关联 RCD 才符合当前模型。
@@ -367,33 +379,11 @@ int MappingStore::buildRcdToScdMapping(int projectId,
         const auto &rp = rcdPoints.at(i);
         int scdId = 0;
 
-        // 策略 1: 精确匹配
-        auto it = scdRefMap.find(rp.reference);
-        if (it != scdRefMap.end()) {
-            scdId = it.value();
-        }
-
-        // 策略 2: 归一化后匹配
-        if (scdId == 0) {
-            QString norm = RefMatcher::normalizeRcdRef(rp.reference);
-            if (norm != rp.reference) {
-                it = scdRefMap.find(norm);
-                if (it != scdRefMap.end())
-                    scdId = it.value();
-            }
-        }
-
-        // 策略 3: 前缀匹配（与校验器共用 RefMatcher 前缀口径）
-        if (scdId == 0) {
-            QString prefix = RefMatcher::extractLikePrefix(rp.reference);
-            if (!prefix.isEmpty()) {
-                for (const auto &sp : scdPoints) {
-                    if (sp.reference.startsWith(prefix)) {
-                        scdId = sp.id;
-                        break;
-                    }
-                }
-            }
+        if (RefMatcher::signalKind(rp.reference, !rp.mergedReferences.isEmpty())
+            == RefMatcher::SignalKind::Standard) {
+            const auto match = index.match(rp.reference);
+            if (match.complete())
+                scdId = match.candidates.first().id;
         }
 
         // 每个 RCD 点必须恰好有一条核心映射行。人工映射优先，自动重建不覆盖。
@@ -405,10 +395,14 @@ int MappingStore::buildRcdToScdMapping(int projectId,
         if (existing.exec() && existing.next()) {
             if (existing.value(1).toString() != QStringLiteral("MANUAL")) {
                 QSqlQuery update(m_db);
-                update.prepare("UPDATE point_mapping SET scd_point_id=?,"
+                update.prepare("UPDATE point_mapping SET"
+                               " manual_confirmed=CASE WHEN scd_point_id IS ? THEN manual_confirmed ELSE 0 END,"
+                               " operator_name=CASE WHEN scd_point_id IS ? THEN operator_name ELSE NULL END,"
+                               " scd_point_id=?,"
                                " mapping_status='UNMAPPED', updated_at=CURRENT_TIMESTAMP"
                                " WHERE id=?");
-                update.addBindValue(scdId > 0 ? QVariant(scdId) : QVariant(QVariant::Int));
+                for (int binding = 0; binding < 3; ++binding)
+                    update.addBindValue(scdId > 0 ? QVariant(scdId) : QVariant(QVariant::Int));
                 update.addBindValue(existing.value(0).toInt());
                 if (update.exec())
                     ++count;
@@ -441,13 +435,7 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
         if (rp.pointType >= PointType::YX && rp.pointType <= PointType::YT)
             rcdKeyMap[{rp.pointType, rp.pointNo}] = rp.id;
 
-    // 非人工行先解除主站关联，再按当前 RCD 点表确定性重建，避免旧关联残留。
-    QSqlQuery clearAutoMaster(m_db);
-    clearAutoMaster.prepare("UPDATE point_mapping SET master_point_id=NULL,"
-                            " mapping_status='UNMAPPED' WHERE project_id=?"
-                            " AND mapping_status!='MANUAL'");
-    clearAutoMaster.addBindValue(projectId);
-    clearAutoMaster.exec();
+    // 直接比较最终关联，不先清空后恢复，避免无变化的重建丢失人工确认。
 
     int count = 0;
     const int total = masterPoints.size();
@@ -477,9 +465,12 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
             if (query.value(2).toString() != QStringLiteral("MANUAL")) {
                 const bool hasScd = query.value(1).toInt() > 0;
                 QSqlQuery update(m_db);
-                update.prepare("UPDATE point_mapping SET master_point_id=?, mapping_status=?,"
+                update.prepare("UPDATE point_mapping SET"
+                               " manual_confirmed=CASE WHEN master_point_id IS ? THEN manual_confirmed ELSE 0 END,"
+                               " operator_name=CASE WHEN master_point_id IS ? THEN operator_name ELSE NULL END,"
+                               " master_point_id=?, mapping_status=?,"
                                " updated_at=CURRENT_TIMESTAMP WHERE id=?");
-                update.addBindValue(mp.id);
+                for (int binding = 0; binding < 3; ++binding) update.addBindValue(mp.id);
                 update.addBindValue(hasScd ? QStringLiteral("AUTO")
                                            : QStringLiteral("UNMAPPED"));
                 update.addBindValue(query.value(0).toInt());
@@ -493,6 +484,16 @@ int MappingStore::buildMasterToRcdMapping(int projectId,
                 ++count;
         }
         if (progress) progress(i + 1, total);
+    }
+    // 新主站点表未覆盖的自动行撤销旧关联及其确认。
+    QSqlQuery stale(m_db);
+    stale.prepare("SELECT id, scd_point_id, rcd_point_id FROM point_mapping"
+                  " WHERE project_id=? AND mapping_status!='MANUAL'");
+    stale.addBindValue(projectId);
+    if (stale.exec()) while (stale.next()) {
+        if (attachedRcdIds.contains(stale.value(2).toInt())) continue;
+        updateMappingLinks(stale.value(0).toInt(), stale.value(1).toInt(), stale.value(2).toInt(), 0);
+        updateMappingStatus(stale.value(0).toInt(), QStringLiteral("UNMAPPED"));
     }
     return count;
 }

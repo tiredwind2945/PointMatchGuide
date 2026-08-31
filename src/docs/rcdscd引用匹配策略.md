@@ -1,513 +1,84 @@
-# RCD/SCD IEC 61850 Reference 自动匹配策略
+# RCD/SCD 引用匹配策略
 
-> 状态：现行需求与规则说明。
-> 适用范围：RCD 点与 SCD 点的对点映射；P61850 模型匹配见 [P61850 模型引用匹配策略](p61850模型引用匹配策略.md)。
+- 状态：现行实现
+- 适用版本：当前主分支
+- 对应模块：`core/refmatcher.*`、`validate/signalreferencecheck.*`、`store/mappingstore.cpp`
+- 最后核对日期：2026-08-31
 
-## 一、功能目标
+## 范围与引用结构
 
-实现 RCD 文件中的 IEC61850 Reference 与 SCD 文件中的 IEC61850 Reference 自动匹配。
+所有自动映射以 RCD 为核心；静态跨文件校验与一致性页面只校验遥信、遥测。
+P61850 运行时模型查找是另一套策略，见 [P61850 模型引用匹配策略](p61850模型引用匹配策略.md)。
 
-由于不同厂家、不同工具生成的 Reference 格式存在差异：
+MMS 引用结构为 `域/LN$FC$DO$DA...`。域通常由 IED 名与 LDevice inst 拼接，
+不能直接把斜线前全部内容作为 IED 名。例如：
 
-* `$` 与 `.`
-* 是否包含 cVal
-* 是否包含 mag/f
-* DA层级显示不同
-
-不能采用简单字符串完全匹配。
-
-系统需要采用多级匹配策略，并输出匹配等级和可信度。
-
----
-
-# 二、Reference结构说明
-
-IEC61850 Reference基本结构：
-
-```
-IED/LN$FC$DO.DA
-```
-
-例如：
-
-```
-CT3501AMEAS/CBMMXU1$MX$A.phsA.mag
-```
-
-其中：
-
-| 部分  | 含义       |
-| --- | -------- |
-| IED | 智能电子设备名称 |
-| LN  | 逻辑节点     |
-| FC  | 功能约束     |
-| DO  | 数据对象     |
-| DA  | 数据属性     |
-
----
-
-# 三、匹配流程
-
-匹配按照优先级依次执行：
-
-```
-一级匹配
-    |
-    ↓
-二级匹配
-    |
-    ↓
-三级匹配
-    |
-    ↓
-四级匹配
-```
-
-一旦高等级匹配成功，不再继续匹配。
-
----
-
-# 四、一级匹配：Reference完整字符串匹配
-
-## 规则
-
-直接比较RCD和SCD原始Reference字符串。
-
-例如：
-
-RCD:
-
-```
-CT3501AMEAS/CBMMXU1$MX$A.phsA.cVal.mag.f
-```
-
-SCD:
-
-```
-CT3501AMEAS/CBMMXU1$MX$A.phsA.cVal.mag.f
-```
-
-完全一致。
-
-结果：
-
-```
-MATCH_EXACT
-```
-
-匹配等级：
-
-100%
-
----
-
-# 五、二级匹配：Reference标准化匹配（主要匹配方式）
-
-## 目的
-
-解决不同厂家Reference格式差异。
-
-例如：
-
-RCD:
-
-```
-CT3501AMEAS/CBMMXU1$MX$A$phsA$cVal$mag$f
-```
-
-SCD:
-
-```
-CT3501AMEAS/CBMMXU1$MX$A.phsA$mag
-```
-
-实际表示：
-
-```
-A相电流测量值
-```
-
----
-
-## 标准化规则
-
-将Reference解析成：
-
-```
-IED
-
-LN
-
-FC
-
-DO
-
-DA路径
-```
-
-例如：
-
-RCD：
-
-```
-CT3501AMEAS/CBMMXU1$MX$A$phsA$cVal$mag$f
-```
-
-解析：
-
-```
-IED:
-CT3501AMEAS
-
-LN:
-CBMMXU1
-
-FC:
-MX
-
-DO:
-A
-
-DA:
-phsA.cVal.mag.f
-```
-
-重新生成标准格式：
-
-```
-CT3501AMEAS/CBMMXU1$MX$A.phsA.cVal.mag.f
-```
-
----
-
-SCD：
-
-```
-CT3501AMEAS/CBMMXU1$MX$A.phsA$mag
-```
-
-解析：
-
-```
-IED:
-CT3501AMEAS
-
-LN:
-CBMMXU1
-
-FC:
-MX
-
-DO:
-A
-
-DA:
-phsA.mag
-```
-
-标准化：
-
-```
-CT3501AMEAS/CBMMXU1$MX$A.phsA.mag
-```
-
----
-
-## 标准化比较规则
-
-比较：
-
-```
-IED
-LN
-FC
-DO
-DA
-```
-
-其中：
-
-* 分隔符差异忽略
-* DA路径格式差异忽略
-
-匹配结果：
-
-```
-MATCH_NORMALIZED
-```
-
-匹配等级：
-
-95%
-
----
-
-# 六、三级匹配：DA语义匹配
-
-## 使用场景
-
-不同厂家对 IEC61850 数据属性显示方式不同。
-
-例如：
-
-RCD:
-
-```
-A.phsA.cVal.mag.f
-```
-
-SCD:
-
-```
-A.phsA.mag
-```
-
-实际含义：
-
-都是：
-
-```
-A相模拟量幅值
-```
-
----
-
-## DA等价规则
-
-系统建立DA语义映射。
-
-例如：
-
-以下认为等价：
-
-```
-cVal.mag.f
-
-cVal.mag.i
-
-mag
-```
-
-统一归类：
-
-```
-AnalogValueMagnitude
-```
-
----
-
-比较：
-
-```
-IED
-
-LN
-
-FC
-
-DO
-
-DA语义类型
-```
-
-匹配结果：
-
-```
-MATCH_SEMANTIC
-```
-
-匹配等级：
-
-90%
-
----
-
-# 七、四级匹配：DO级弱匹配
-
-## 使用场景
-
-Reference信息不完整。
-
-比较：
-
-```
-IED
-
-LN
-
-FC
-
-DO
-```
-
-例如：
-
-RCD：
-
-```
-CT3501AMEAS/CBMMXU1$MX$A
-```
-
-SCD：
-
-```
-CT3501AMEAS/CBMMXU1$MX$A.phsA.mag
-```
-
-结果：
-
-```
-MATCH_POSSIBLE
-```
-
-匹配等级：
-
-70%
-
----
-
-## 注意
-
-DO级匹配不能自动确认。
-
-原因：
-
-一个DO下面可能存在多个DA。
-
-例如：
-
-```
-MMXU1$MX$A
-
-    phsA.mag
-
-    phsA.ang
-
-    phsB.mag
-
-    phsC.mag
-```
-
-因此只能作为候选结果。
-
----
-
-# 八、不匹配
-
-经过以上规则仍无法匹配：
-
-结果：
-
-```
-NOT_MATCH
-```
-
----
-
-# 九、匹配结果定义
-
-数据库保存：
-
-```
-match_type
-
-similarity
-```
-
-match_type：
-
-| 值                | 说明             |
-| ---------------- | -------------- |
-| MATCH_EXACT      | 完整Reference匹配  |
-| MATCH_NORMALIZED | 标准化Reference匹配 |
-| MATCH_SEMANTIC   | 语义匹配           |
-| MATCH_POSSIBLE   | 疑似匹配           |
-| NOT_MATCH        | 未匹配            |
-
----
-
-# 十、Reference标准化字段设计
-
-SCD点表和RCD点表都保存：
-
-## reference_raw
-
-原始Reference。
-
-例如：
-
-```
-CT3501AMEAS/CBMMXU1$MX$A$phsA$cVal$mag$f
-```
-
----
-
-## reference_normalized
-
-标准化Reference。
-
-例如：
-
+```text
+C_B5011XMEAS/CBMMXU1$MX$A$phsA$cVal$mag$f
+IED = C_B5011X，LD = MEAS，LN = CBMMXU1，FC = MX
 ```
-CT3501AMEAS/CBMMXU1$MX$A.phsA.cVal.mag.f
-```
-
----
 
-## reference_key
+IED/LD 存在性以解析、入库的设备元数据和点引用域建立索引。
+SCD 点集中找不到某个域时，区分未知 IED 与可能的逻辑设备域问题；
+仅凭现有点集不能断言未收录的 LD 一定不存在于原始 XML。
 
-用于快速匹配的关键字段。
+## 唯一完整匹配
 
-例如：
+`RefMatcher::Index` 为一批 SCD 建立规范引用和对象祖先索引。
+DO/DA 路径中的 `.` 与 `$` 统一比较，其余名称、层级和 FC 必须保持完整。
+旧式斜线/点分引用只做完整相等比较，FC 从已解析记录取得。
 
-```
-IED|LN|FC|DO|DA
-```
+| 结果 | 含义 | 自动关联/校验 |
+| --- | --- | --- |
+| Exact | 唯一完整原始引用相等 | 可自动关联 |
+| Normalized | 唯一完整引用仅属性分隔符不同 | 可自动关联 |
+| Partial | 只有一个祖先/后代对象候选，或仅到 DO 的引用 | 不关联，报告待确认 |
+| Ambiguous | 多个规范引用记录或多个对象候选 | 不选第一条，报告候选数及示例 |
+| Missing | 没有完整或上下级对象候选 | 报告缺失/域问题 |
+| Invalid | 无法识别的引用 | 报告未识别 |
 
-内容：
+`Alm1` 不匹配 `Alm10`；不同相别、不同叶子和不同 FC 不可混用。
+不删掉 `cVal`、`mag`、`f/i`，也不把 `general` 与 `stVal` 自动视为同一叶子。
+缺省 DA 由 PowerComm::Data 根据 SCD 类型模板补全，不在匹配阶段猜测。
 
-```
-CT3501AMEAS|
-CBMMXU1|
-MX|
-A|
-phsA.mag
-```
+映射重建对唯一完整匹配才写入 SCD id；原来的自动误关联会被清空，
+RCD 核心行继续保留。人工映射不覆盖，但页面自动校验仍会检查其引用；
+用户显式“人工确认”保留独立人工结论，不等于自动规则通过。
 
----
+## 引用类别和校验
 
-# 十一、匹配优先级总结
+文件校验与一致性工作线程共同调用 `checkSignalReference`：
 
-```
-1. 完整Reference匹配
-        |
-        ↓
-2. 标准化Reference匹配
-        |
-        ↓
-3. DA语义匹配
-        |
-        ↓
-4. DO级候选匹配
-        |
-        ↓
-5. 未匹配
-```
+- 普通点：检查完整唯一匹配，遥信对应 ST、遥测对应 MX；规范化匹配同样检查 FC。
+- 合成点：已解析出子信号，或父引用为 `NULL` / `DST...` 标识。
+  不凭点名中“合成”文字免检；无已解析子信号则失败。每个已展开叶子都要验证。
+  遥信公式可依赖 MX 子信号，不强制子信号跟随父点类型。
+- 网关监视：目前明确支持 `Gate.LD0.<IED>.netAErr/netBErr`。
+  检查被监视 IED 存在，父点类型应为遥信，不要求存在独立 SCD 点。
+- 未识别引用：明确报告错误，不自动按合成点或网关点放行。
 
----
+合成点同时检查解析器的公式静态诊断及全部叶子引用：未知参与量、语法错误、
+循环依赖或无法展开均失败。合法共享子公式不当作循环。这里只检查完整性，不执行公式，
+也不证明业务逻辑或运行时值正确。网关监视只验证设备存在，不验证网络实时状态。
+两类成功结论单独显示和统计，不计入普通点自动通过率；
+任一检查失败则计入失败，显示具体子信号或目标设备。
 
-# 十二、设计原则
+页面还检查实际所选 SCD 关联与唯一候选相符；导入主站点表后继续检查主站
+点号、IOA、类型与名称，未导入时不要求主站信息。
 
-1. 不使用简单startsWith作为主要匹配方式。
-2. 不因为Reference前缀相同就认为是同一点。
-3. 必须区分：
+## 测试
 
-   * 遥测
-   * 遥信
-   * 遥控
-4. 匹配结果需要保存等级，方便人工复核。
-5. 原始Reference必须保留，方便问题追溯。
+测试目标放在 `src/test/tests.cmake`，仅在 `BUILD_TESTING=ON` 时加入，
+不改变主程序默认构建顺序：
 
-最终目标：
+- `pmg_corelogic_test`：规范化、域识别、部分匹配、重复候选及边界。
+- `pmg_staticreference_test`：真实 RCD 解析到文件校验的集成，及共享规则结果一致性；
+  可追加 SCD 路径和 RCD 路径执行离线样本冒烟。
+- `pmg_coherencecheckworker_test`：两源/三源、合成子信号、网关、错误 FC、旧映射。
+- `pmg_mappingrebuild_test`：SQLite 自动关联、歧义不选首条、重建和人工映射保护。
+- `pmg_staticvalidation_ui_compile_test`：校验 Controller、表单及导出器接口编译回归。
+- `pmg_staticvalidationstate_test`：批次世代、未完成门槛、零基主站点号、导出对齐及失败反馈。
 
-> 在保证准确性的前提下，兼容不同厂家SCD/RCD Reference格式差异，实现自动、高可靠的IEC61850点位匹配。
+RCD 的公式诊断随导入落库；SCD 同时保存按模板解析出的 DA 路径。
+未解析的对象/子对象只能部分匹配，不因字符串完全相等而放行。新元数据采用当前新库结构，
+需新建工程重新导入验证，不对历史工程库自动迁移。

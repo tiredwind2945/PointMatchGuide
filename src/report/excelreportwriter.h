@@ -13,9 +13,9 @@ class ExcelReportWriter
 {
 public:
     static void exportDataTable(const QString &filePath, QTableWidget *table);
-    static void exportCoherenceReport(const QString &filePath, QTableWidget *table,
+    static bool exportCoherenceReport(const QString &filePath, QTableWidget *table,
                                       const QVariantMap &stats);
-    static void exportValidationReport(const QString &filePath, QTableWidget *table,
+    static bool exportValidationReport(const QString &filePath, QTableWidget *table,
                                        const QVariantMap &stats);
     static bool exportAcceptanceReport(const QString &filePath, QTableWidget *table,
                                        const QVariantMap &stats);

@@ -225,6 +225,67 @@ int main(int argc, char *argv[])
         CHECK(m4It != masterStationPoints.cend() && m4It->mappingCount == 0
                   && m4It->mappingId == 0,
               "没有 point_mapping 的主站点仍显示为未映射");
+
+        // 以真实SQLite映射行为回归：完整匹配、旧前缀误关联的清除、歧义与人工保护。
+        auto scdPoints = ied.loadAllScdPoints();
+        auto rcdPoints = pt.loadAllRcdPoints();
+        auto corePoint = *std::find_if(rcdPoints.cbegin(), rcdPoints.cend(),
+            [r1](const RcdPointRecord &p) { return p.id == r1; });
+        auto candidate = *std::find_if(scdPoints.cbegin(), scdPoints.cend(),
+            [s1](const ScdPointRecord &p) { return p.id == s1; });
+        corePoint.reference = "IED1LD0/GGIO1$ST$Alm1$stVal";
+        candidate.reference = "IED1LD0/GGIO1$ST$Alm1.stVal";
+        map.buildRcdToScdMapping(projectId, {candidate}, {corePoint});
+        CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == s1,
+              "唯一完整规范化引用自动关联");
+        candidate.reference = "IED1LD0/GGIO1$ST$Alm1";
+        map.buildRcdToScdMapping(projectId, {candidate}, {corePoint});
+        CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == 0,
+              "仅部分引用时清除已有自动SCD关联");
+        candidate.reference = corePoint.reference;
+        auto duplicate = candidate;
+        duplicate.id = s2;
+        map.buildRcdToScdMapping(projectId, {candidate, duplicate}, {corePoint});
+        CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == 0,
+              "两个完整候选不能任取一条");
+        map.buildRcdToScdMapping(projectId, {duplicate, candidate}, {corePoint});
+        CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == 0,
+              "歧义结果不依赖SCD遍历顺序");
+        map.buildRcdToScdMapping(projectId, {candidate}, {corePoint});
+        q.prepare("UPDATE point_mapping SET mapping_status='MANUAL' WHERE rcd_point_id=?");
+        q.addBindValue(r1);
+        CHECK(q.exec(), "设置人工映射");
+        map.buildRcdToScdMapping(projectId, {candidate, duplicate}, {corePoint});
+        CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == s1 && status == "MANUAL",
+              "规则收紧不覆盖用户人工映射");
+
+        // 确认绑定关联内容，而不是仅绑定映射ID；无变化重建不能误清除。
+        const int mappingId = m1It->mappingId;
+        const auto confirmed = [&] {
+            QSqlQuery value(db);
+            value.prepare("SELECT manual_confirmed FROM point_mapping WHERE id=?");
+            value.addBindValue(mappingId);
+            return value.exec() && value.next() && value.value(0).toBool();
+        };
+        CHECK(map.setMappingManualConfirmed(mappingId, true, "tester"), "设置人工确认");
+        CHECK(map.updateMappingLinks(mappingId, s1, r1, m1) && confirmed(), "原关联不变保留确认");
+        CHECK(map.updateMappingLinks(mappingId, s2, r1, m1) && !confirmed(), "SCD关联变更撤销确认");
+        map.updateMappingLinks(mappingId, s1, r1, m1);
+        map.updateMappingStatus(mappingId, "AUTO");
+        map.setMappingManualConfirmed(mappingId, true, "tester");
+        map.buildRcdToScdMapping(projectId, scdPoints, rcdPoints);
+        map.buildMasterToRcdMapping(projectId, pt.loadMasterPoints(projectId), rcdPoints);
+        CHECK(confirmed(), "无变化自动重建保留确认");
+        map.buildRcdToScdMapping(projectId, {}, {corePoint});
+        CHECK(!confirmed(), "自动SCD关联失效撤销确认");
+        map.updateMappingLinks(mappingId, s1, r1, m1);
+        map.setMappingManualConfirmed(mappingId, true, "tester");
+        map.buildMasterToRcdMapping(projectId, {}, rcdPoints);
+        CHECK(!confirmed(), "主站不再覆盖该点时撤销确认");
+        map.updateMappingLinks(mappingId, s1, r1, m1);
+        map.setMappingManualConfirmed(mappingId, true, "tester");
+        pt.deleteMasterPoints(projectId);
+        CHECK(!confirmed(), "主站重导入前撤销确认，防止主键复用");
     } // 关闭连接句柄，允许 removeDatabase
 
     QSqlDatabase::removeDatabase(connName);

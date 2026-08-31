@@ -29,6 +29,10 @@ public:
     /// 定位并选中指定映射（用于一致性校验双击联动）；未找到时保持当前视图
     void locateMapping(int mappingId);
 
+signals:
+    /// 实际写入后通知使用映射快照的页面撤销旧结论。
+    void mappingsChanged();
+
 private slots:
     void refresh();        // 重新加载映射与点表
     void applyFilter();    // 按类型/关键字过滤（代理模型）

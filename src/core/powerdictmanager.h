@@ -4,6 +4,7 @@
 #include <QSet>
 #include <QHash>
 #include <QString>
+#include <mutex>
 
 class PowerDictManager
 {
@@ -22,6 +23,7 @@ public:
     QString normalize(const QString& w) const;
 
 private:
+    std::once_flag m_loadOnce; // 工作线程并发首次校验时只发布一份只读词典。
 
     QSet<QString> deviceSet;
     QSet<QString> stateSet;

@@ -3,6 +3,7 @@
 #include "core/dbtypes.h"
 
 #include <QCoreApplication>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <cstdio>
 
@@ -24,10 +25,11 @@ CoherenceRow completeRow(int rowIndex)
 {
     CoherenceRow row;
     row.rowIndex = rowIndex;
+    row.mappingId = rowIndex + 100;
     row.rcdPointNo = QStringLiteral("1");
     row.rcdName = QStringLiteral("断路器位置");
     row.type = QStringLiteral("遥信");
-    row.rcdRef = QStringLiteral("IED1/LD0$CO$Pos$Oper");
+    row.rcdRef = QStringLiteral("IED1LD0/GGIO1$ST$Pos$stVal");
     row.scdRef = row.rcdRef;
     row.masterPointNo = QStringLiteral("1");
     row.masterName = row.rcdName;
@@ -65,6 +67,7 @@ int main(int argc, char *argv[])
     synthetic.rcdRef = QStringLiteral("DST001");
     synthetic.scdRef.clear();
     synthetic.scdType = 0;
+    synthetic.mergedReferences = QStringList{completeRow(0).rcdRef};
     rows.append(synthetic);
 
     CoherenceRow typeMismatch = completeRow(4);
@@ -75,8 +78,60 @@ int main(int argc, char *argv[])
     manual.manualConfirmed = true;
     rows.append(manual);
 
+    // 特殊点、歧义和类型边界；所有测试使用同一完整SCD快照。
+    CoherenceRow noChildren = synthetic;
+    noChildren.rowIndex = 6;
+    noChildren.mergedReferences.clear();
+    rows.append(noChildren);
+    CoherenceRow missingChild = synthetic;
+    missingChild.rowIndex = 7;
+    missingChild.mergedReferences.append("MISSINGLD0/GGIO1$ST$Pos$stVal");
+    rows.append(missingChild);
+    CoherenceRow gateway = completeRow(8);
+    gateway.rcdRef = "Gate.LD0.IED1.netAErr";
+    gateway.scdRef.clear();
+    gateway.scdType = 0;
+    rows.append(gateway);
+    CoherenceRow missingGateway = gateway;
+    missingGateway.rowIndex = 9;
+    missingGateway.rcdRef = "Gate.LD0.MISSING.netBErr";
+    rows.append(missingGateway);
+    CoherenceRow misleadingName = completeRow(10);
+    misleadingName.rcdName = misleadingName.masterName = "合成名称不是免检依据";
+    misleadingName.rcdRef = "IED1LD0/GGIO1$ST$Absent$stVal";
+    misleadingName.scdRef.clear();
+    rows.append(misleadingName);
+    CoherenceRow partial = completeRow(11);
+    partial.rcdRef = "IED1LD0/GGIO1$ST$Pos";
+    rows.append(partial);
+    CoherenceRow ambiguous = completeRow(12);
+    ambiguous.rcdRef = "IED1MEAS/MMXU1$MX$A$phsA";
+    ambiguous.rcdType = ambiguous.scdType = ambiguous.masterType = PointType::YC;
+    ambiguous.scdRef = "IED1MEAS/MMXU1$MX$A$phsA$cVal$mag$f";
+    rows.append(ambiguous);
+    CoherenceRow analogChild = synthetic;
+    analogChild.rowIndex = 13;
+    analogChild.mergedReferences = QStringList{ambiguous.scdRef};
+    rows.append(analogChild);
+    CoherenceRow wrongFc = completeRow(14);
+    wrongFc.rcdRef = wrongFc.scdRef = ambiguous.scdRef;
+    rows.append(wrongFc);
+    CoherenceRow unknown = gateway;
+    unknown.rowIndex = 15;
+    unknown.rcdRef = "Gate.LD0.IED1.other";
+    rows.append(unknown);
+    CoherenceRow staleMapping = completeRow(16);
+    staleMapping.scdRef = ambiguous.scdRef;
+    rows.append(staleMapping);
+
+    const QVector<RefMatcher::Entry> entries{
+        {completeRow(0).rcdRef, "ST", "IED1", "LD0", 1},
+        {ambiguous.scdRef, "MX", "IED1", "MEAS", 2},
+        {"IED1MEAS/MMXU1$MX$A$phsA$cVal$ang$f", "MX", "IED1", "MEAS", 3}};
+    const QSet<QString> iedNames{"IED1"};
+
     QVector<CoherenceRowResult> results;
-    CoherenceCheckWorker worker(rows, CoherenceCheckScope::RcdToScdToMaster);
+    CoherenceCheckWorker worker(rows, CoherenceCheckScope::RcdToScdToMaster, entries, iedNames);
     QObject::connect(&worker, &CoherenceCheckWorker::finished,
                      [&results](const QVector<CoherenceRowResult> &value) {
         results = value;
@@ -97,6 +152,23 @@ int main(int argc, char *argv[])
               && results.value(4).reason.contains(QStringLiteral("类型不一致")),
           "RCD与主站类型不一致失败");
     CHECK(results.value(5).role == QStringLiteral("manual"), "人工确认优先");
+    CHECK(results.value(6).role == "suspect" && results.value(6).reason.contains("无已解析子信号"),
+          "无子信号合成点不得通过");
+    CHECK(results.value(7).role == "suspect" && results.value(7).reason.contains("MISSING"),
+          "任一子信号缺失必须报告具体引用");
+    CHECK(results.value(8).role == "gateway", "已知监视IED的网关告警单独分类");
+    CHECK(results.value(9).role == "suspect", "不存在的网关监视IED失败");
+    CHECK(results.value(10).role == "suspect", "点名含合成不能绕过引用校验");
+    CHECK(results.value(11).role == "suspect" && results.value(11).reason.contains("部分"),
+          "部分引用不能判通过");
+    CHECK(results.value(12).role == "suspect" && results.value(12).reason.contains("歧义"),
+          "多候选引用不能判通过");
+    CHECK(results.value(13).role == "synthetic", "遥信合成公式允许使用有效遥测子信号");
+    CHECK(results.value(14).role == "suspect" && results.value(14).reason.contains("FC"),
+          "引用匹配成功也必须校验FC");
+    CHECK(results.value(15).role == "suspect", "未知网关引用不得免检");
+    CHECK(results.value(16).role == "suspect" && results.value(16).reason.contains("引用不匹配"),
+          "旧映射指向其他叶子必须失败");
 
     QVector<CoherenceRow> twoSourceRows;
     CoherenceRow twoSource = completeRow(0);
@@ -107,7 +179,7 @@ int main(int argc, char *argv[])
     twoSourceRows.append(twoSource);
 
     QVector<CoherenceRowResult> twoSourceResults;
-    CoherenceCheckWorker twoSourceWorker(twoSourceRows, CoherenceCheckScope::RcdToScd);
+    CoherenceCheckWorker twoSourceWorker(twoSourceRows, CoherenceCheckScope::RcdToScd, entries, iedNames);
     QObject::connect(&twoSourceWorker, &CoherenceCheckWorker::finished,
                      [&twoSourceResults](const QVector<CoherenceRowResult> &value) {
         twoSourceResults = value;
@@ -120,6 +192,32 @@ int main(int argc, char *argv[])
           "双源校验结果明确显示当前校验范围");
     CHECK(!twoSourceResults.value(0).reason.contains(QStringLiteral("主站")),
           "双源校验不产生主站缺失或类型错误");
+
+    CHECK(twoSourceResults.value(0).mappingId == twoSource.mappingId,
+          "结果保留稳定映射ID，不依赖页面排序");
+    auto brokenFormula = twoSource;
+    brokenFormula.rcdRef = "DST1";
+    brokenFormula.mergedReferences = QStringList{twoSource.rcdRef};
+    brokenFormula.mergedErrors = QStringList{"公式包含未知参与量 OP404"};
+    CoherenceCheckWorker brokenWorker({brokenFormula}, CoherenceCheckScope::RcdToScd, entries, iedNames);
+    QVector<CoherenceRowResult> brokenResults;
+    QObject::connect(&brokenWorker, &CoherenceCheckWorker::finished,
+                     [&](const auto &value) { brokenResults = value; });
+    brokenWorker.process();
+    CHECK(brokenResults.value(0).role == "suspect" && brokenResults.value(0).reason.contains("OP404"),
+          "数据库公式错误不能被可匹配的部分子信号掩盖");
+
+    QVector<QFuture<QString>> concurrent;
+    for (int i = 0; i < 8; ++i) concurrent.append(QtConcurrent::run([twoSource, entries, iedNames] {
+        CoherenceCheckWorker check({twoSource}, CoherenceCheckScope::RcdToScd, entries, iedNames);
+        QString role;
+        QObject::connect(&check, &CoherenceCheckWorker::finished,
+                         [&](const auto &value) { role = value.value(0).role; });
+        check.process();
+        return role;
+    }));
+    for (auto &future : concurrent)
+        CHECK(future.result() == "pass", "新旧批次并发时词典只读且结论稳定");
 
     std::printf("\n%s (%d 项失败)\n",
                 failures == 0 ? "ALL PASS" : "HAS FAILURES", failures);

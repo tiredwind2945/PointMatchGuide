@@ -69,7 +69,7 @@ void testRefMatcher()
     CHECK(RefMatcher::scdContains(refs, rcd), "归一化后可匹配 SCD Reference");
     CHECK(RefMatcher::scdContains(
               refs, QStringLiteral("IED2/LD0$MX$A$phsA$cVal$mag$f")),
-          "多层 RCD Reference 可通过前缀匹配");
+          "多层 RCD Reference 完整规范化匹配");
     CHECK(!RefMatcher::scdContains(refs, QStringLiteral("IED9/LD0$ST$Pos$stVal")),
           "不同 IED 的引用不能误匹配");
     CHECK(RefMatcher::extractLikePrefix(QStringLiteral("invalid")).isEmpty(),
@@ -85,6 +85,40 @@ void testRefMatcher()
     CHECK(RefMatcher::alternateStateLeafReference(
               QStringLiteral("IED1/LD0$MX$A$mag$f")).isEmpty(),
           "非状态叶子不得放宽匹配");
+
+    // 对象和叶子必须区分；完整路径之前/之后的不同分隔符不改变层级。
+    const QString value = QStringLiteral("C_B5011XMEAS/CBMMXU1$MX$A$phsA$cVal$mag$f");
+    const QString ancestor = QStringLiteral("C_B5011XMEAS/CBMMXU1$MX$A$phsA");
+    QVector<RefMatcher::Entry> entries{
+        {value, "MX", "C_B5011X", "MEAS", 1},
+        {"C_B5011XLD0/GGIO1$ST$Alm10$stVal", "ST", "C_B5011X", "LD0", 2}};
+    RefMatcher::Index index(entries);
+    CHECK(index.match(value).complete(), "唯一完整引用可自动匹配");
+    CHECK(index.domainProblem(value).isEmpty(), "IED和LD拼接域不能误报IED不存在");
+    CHECK(index.domainProblem("C_B5011XBAD/GGIO1$ST$Alm1$stVal").contains("逻辑设备"),
+          "已知IED的未知逻辑设备单独报告");
+    CHECK(index.match(ancestor).kind == RefMatcher::MatchKind::Partial,
+          "仅命中一个后代也只能是部分匹配");
+    CHECK(!RefMatcher::Index({{ancestor.left(ancestor.lastIndexOf('$')), "MX", "C_B5011X", "MEAS", 9}})
+              .match(ancestor.left(ancestor.lastIndexOf('$'))).complete(),
+          "未展开的DO对象不能因字符串相等判为完整叶子");
+    CHECK(index.match("C_B5011XLD0/GGIO1$ST$Alm1$stVal").kind == RefMatcher::MatchKind::Missing,
+          "Alm1不能匹配Alm10");
+    CHECK(index.match("C_B5011XMEAS/CBMMXU1$MX$A$phsA$mag$f").kind == RefMatcher::MatchKind::Missing,
+          "不能省略cVal伪造叶子等价");
+    entries.append({"C_B5011XMEAS/CBMMXU1$MX$A.phsA.cVal.mag.f", "MX", "C_B5011X", "MEAS", 3});
+    CHECK(RefMatcher::Index(entries).match(value).kind == RefMatcher::MatchKind::Ambiguous,
+          "同一规范引用的多个记录不能自动选择第一条");
+    CHECK(RefMatcher::signalKind("Gate.LD0.C_B5011X.netAErr") == RefMatcher::SignalKind::Gateway,
+          "识别已支持的网关网络监视引用");
+    CHECK(RefMatcher::signalKind("Gate.LD0.C_B5011X.unknown") == RefMatcher::SignalKind::Unknown,
+          "未知网关引用不能免检");
+    CHECK(RefMatcher::signalKind("DSTIEDLD0/GGIO1$ST$Alm1$stVal") == RefMatcher::SignalKind::Standard,
+          "IED名称以DST开头不能误当合成点");
+    CHECK(RefMatcher::signalKind("garbage IED/GGIO1$ST$Alm1$stVal") == RefMatcher::SignalKind::Unknown,
+          "引用格式必须整串匹配");
+    CHECK(!RefMatcher::scdContains({"garbage"}, "garbage"),
+          "错误SCD记录中的非法引用也不能通过精确匹配");
 }
 
 void testValidationOverview()
@@ -101,6 +135,9 @@ void testValidationOverview()
     CHECK(stats.matched == 2 && stats.manual == 1, "自动通过和人工确认均计入已匹配");
     CHECK(stats.unmatched == 2, "疑似和不一致均计入未匹配");
     CHECK(stats.synthetic == 1, "合成点单独统计");
+    stats.addRole(QStringLiteral("gateway"));
+    CHECK(stats.gateway == 1 && stats.total == 7 && stats.matched == 2 && stats.unmatched == 2,
+          "网关监视独立统计，不混入合成点或普通点匹配");
     CHECK(stats.similar == 1 && stats.suspect == 1 && stats.different == 1,
           "名称匹配分类统计正确");
     CHECK(overviewDisplayValue(QStringLiteral(" 110kV "), QStringLiteral("220kV"))

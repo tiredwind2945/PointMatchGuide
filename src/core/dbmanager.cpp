@@ -528,10 +528,10 @@ int DBManager::saveRcdPoint(int projectId,
                             const QString &name, const QString &description,
                             const QString &alias, const QString &reference,
                             int negative, bool timeTag,
-                            const QString &privateInfo)
+                            const QString &privateInfo, const QStringList &mergedErrors)
 {
     return m_pointStore.saveRcdPoint(projectId, orderIndex, pointNo, pointType, name, description,
-                                     alias, reference, negative, timeTag, privateInfo);
+                                     alias, reference, negative, timeTag, privateInfo, mergedErrors);
 }
 
 QVector<RcdPointRecord> DBManager::loadRcdPoints(int projectId)

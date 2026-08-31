@@ -14,27 +14,10 @@ public:
     void validate(ValidateResult &result);
 
 private:
-    // Rule001: IED 是否存在
-    void checkIedExist(ValidateResult &result);
-    // Rule004: Reference 是否存在
-    void checkReferenceExist(ValidateResult &result);
-    // Rule005: FC 是否一致
-    void checkFcConsistency(ValidateResult &result);
     // Rule008: IOA 是否唯一
     void checkIoaUnique(ValidateResult &result);
-    // Rule009: 孤儿点（RCD 有但 SCD 无）
-    void checkOrphanPoints(ValidateResult &result);
-    // Rule010: 未配置点（SCD 有但 RCD 无）
-    void checkUnconfiguredPoints(ValidateResult &result);
 
     const QVector<IEDInfo> &m_ieds;
     const RcdParser &m_rcdParser;
 
-    // 构建 SCD 所有 reference 集合
-    QSet<QString> buildScdReferences() const;
-    // 构建 RCD 所有 reference 集合
-    QSet<QString> buildRcdReferences() const;
-
-    /// RCD 引用是否在 SCD 中存在（先精确、再归一化后精确）
-    bool isScdMatched(const QSet<QString> &scdRefs, const QString &rcdRef) const;
 };
