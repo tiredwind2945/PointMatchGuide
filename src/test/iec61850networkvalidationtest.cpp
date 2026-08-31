@@ -75,6 +75,14 @@ int main(int argc, char **argv)
     check(Iec61850NetworkValidation::validate(noGateway).isEmpty(),
           "empty gateway is allowed");
 
+    // 独立网络工具仍会应用网关，不能因接收方方案忽略网关而放宽这里的校验。
+    for (const QString &gateway : QStringList{"192.168.20.1", "not-an-ip"}) {
+        auto invalidGateway = valid;
+        invalidGateway.gateway = gateway;
+        check(!Iec61850NetworkValidation::validate(invalidGateway).isEmpty(),
+              "standalone network settings still reject invalid or off-subnet gateway");
+    }
+
     Iec61850NetworkSettings invalidIp = valid;
     invalidIp.ip = QStringLiteral("192.168.10.999");
     check(!Iec61850NetworkValidation::validate(invalidIp).isEmpty(),

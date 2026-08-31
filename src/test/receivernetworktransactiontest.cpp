@@ -497,8 +497,24 @@ void ReceiverNetworkTransactionTest::planValidationAndCodec()
     receivers.receivers[2].directInterface = "eth2;bad";
     QVERIFY(!ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &plan).isEmpty());
     receivers.receivers[2].directInterface = "eth2";
+    // 接收方方案从不配置网关：空值、同网段值、原网段残留及非法残留都不改变结果。
+    for (const bool direct : {false, true}) {
+        receivers.directLink = direct;
+        ReceiverNetworkPlan expected;
+        QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &expected).isEmpty());
+        for (const QString &gateway : QStringList{QString(), "172.16.0.254", "192.168.1.1", "not-an-ip"}) {
+            auto withGateway = network;
+            withGateway.gateway = gateway;
+            QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, withGateway, false, false, ieds, &plan).isEmpty());
+            QCOMPARE(ReceiverNetworkPlanPolicy::encode(plan), ReceiverNetworkPlanPolicy::encode(expected));
+        }
+    }
+    // 忽略无关网关不等于放宽服务 IP/掩码校验。
     auto badNetwork = network;
-    badNetwork.gateway = "not-an-ip";
+    badNetwork.ip = "172.16.0.999";
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(receivers, badNetwork, false, false, ieds, &plan).isEmpty());
+    badNetwork = network;
+    badNetwork.mask = "255.0.255.0";
     QVERIFY(!ReceiverNetworkPlanPolicy::build(receivers, badNetwork, false, false, ieds, &plan).isEmpty());
 }
 

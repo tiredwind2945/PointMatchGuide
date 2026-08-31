@@ -73,8 +73,10 @@ QString ReceiverNetworkPlanPolicy::build(const Iec61850ReceiverConfig &receivers
     result.directLink = receivers.directLink;
     result.carrier = network.netcard.trimmed();
     result.mask = network.mask.trimmed();
+    // 本方案仅添加服务地址及接收方主机路由，不使用或修改系统默认网关。
+    // 即便调用方带入了原网段的网关，也不能因此拒绝合法的服务 IP/掩码。
     const QString networkError = Iec61850NetworkValidation::validate(
-        {result.carrier, network.ip.trimmed(), result.mask, network.gateway.trimmed()});
+        {result.carrier, network.ip.trimmed(), result.mask, {}});
     if (!networkError.isEmpty())
         return networkError;
     result.addresses.append(network.ip.trimmed());

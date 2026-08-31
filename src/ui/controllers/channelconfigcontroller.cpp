@@ -30,6 +30,8 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     auto *editor = ui->w_61850_receiver_config;
     editor->setInterfaces(WISCOM::NETWORK::getPhysicalNetworkCards());
     auto *iedNetwork = ui->w_61850_network_config;
+    // 主工程统一走接收方回程路由方案，不修改默认网关；独立工具仍展示网关。
+    iedNetwork->setGatewayVisible(false);
     connect(iedNetwork, &Iec61850NetworkConfigWidget::networkCardSelectionChanged,
             editor, &Iec61850ReceiverConfigWidget::setCarrierInterface);
     editor->setCarrierInterface(iedNetwork->fields().netcard);

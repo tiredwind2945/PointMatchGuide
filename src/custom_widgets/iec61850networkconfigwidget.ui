@@ -248,6 +248,12 @@ QTableWidget { border: none; background: transparent; }</string>
      <property name="columnCount">
       <number>3</number>
      </property>
+     <property name="editTriggers">
+      <set>QAbstractItemView::NoEditTriggers</set>
+     </property>
+     <property name="toolTip">
+      <string>IED 名称和服务 IP 来自 SCD，此处仅供查看和勾选。</string>
+     </property>
      <column>
       <property name="text">
        <string/>

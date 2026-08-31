@@ -6,6 +6,9 @@
 #include <QComboBox>
 #include <QCheckBox>
 #include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QStyleOptionViewItem>
 #include <QTableWidget>
 #include <QtTest>
 
@@ -14,6 +17,68 @@ class Iec61850NetworkConfigDialogTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void iedIdentityAndAddressAreReadOnly()
+    {
+        Iec61850NetworkConfigWidget widget;
+        widget.setIedRows({{"IED1", "172.16.0.101", "172.16.1.101", true}});
+        auto *table = widget.findChild<QTableWidget *>("tbw_ied_addresses");
+        QVERIFY(table);
+        widget.show();
+        QTest::qWait(20);
+        QCOMPARE(table->editTriggers(), QAbstractItemView::EditTriggers(QAbstractItemView::NoEditTriggers));
+        for (const bool useB : {false, true}) {
+            widget.setUseBNetwork(useB);
+            for (const int column : {1, 2}) {
+                auto *item = table->item(0, column);
+                QVERIFY(!(item->flags() & Qt::ItemIsEditable));
+                const QString original = item->text();
+                // 同时覆盖双击与键盘编辑入口，避免显示值与应用地址产生分歧。
+                table->setCurrentItem(item);
+                QTest::mouseDClick(table->viewport(), Qt::LeftButton, Qt::NoModifier,
+                                  table->visualItemRect(item).center());
+                QTest::keyClick(table, Qt::Key_F2);
+                QVERIFY(table->findChildren<QLineEdit *>().isEmpty());
+                QCOMPARE(item->text(), original);
+            }
+            QCOMPARE(widget.selectedVisibleIedNames(), QStringList{"IED1"});
+            QCOMPARE(widget.selectedVisibleIedIps(), QStringList{useB ? "172.16.1.101" : "172.16.0.101"});
+        }
+        // 只读不能禁止复选框：通过真实鼠标操作验证勾选仍能改变执行选择。
+        // 复选框靠单元格左侧绘制，整格中心在不同样式下可能落在点击区域之外。
+        QStyleOptionViewItem option;
+        option.initFrom(table);
+        option.rect = table->visualItemRect(table->item(0, 0));
+        option.features = QStyleOptionViewItem::HasCheckIndicator;
+        option.checkState = Qt::Checked;
+        const QPoint checkbox = table->style()->subElementRect(
+            QStyle::SE_ItemViewItemCheckIndicator, &option, table).center();
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, checkbox);
+        QVERIFY(widget.selectedVisibleIedNames().isEmpty());
+        QVERIFY(!widget.iedRows().first().selected);
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, checkbox);
+        QCOMPARE(widget.selectedVisibleIedNames(), QStringList{"IED1"});
+        widget.setIedRows({});
+        QVERIFY(widget.iedRows().isEmpty());
+    }
+
+    void gatewayVisibilityDoesNotChangeStandaloneFields()
+    {
+        Iec61850NetworkConfigWidget widget;
+        auto *gateway = widget.findChild<QLineEdit *>("le_gateway");
+        auto *label = widget.findChild<QLabel *>("lbl_gateway");
+        QVERIFY(gateway && label);
+        QVERIFY(!gateway->isHidden() && !label->isHidden());
+        widget.setGatewayVisible(false);
+        widget.setNetworkCards({"eth0"});
+        widget.setFields({"eth0", "172.16.0.100", "255.255.255.0", "192.168.1.1"});
+        // 系统参数回填、A/B 显示刷新都不能把接收方方案隐藏的网关重新显示出来。
+        widget.setUseBNetwork(true);
+        QVERIFY(gateway->isHidden() && label->isHidden());
+        widget.setGatewayVisible(true);
+        QVERIFY(!gateway->isHidden() && !label->isHidden());
+        QCOMPARE(widget.fields().gateway, QString("192.168.1.1"));
+    }
+
     void refreshPreservesInputAndDiscoversNewCard()
     {
         Iec61850NetworkConfigWidget widget;

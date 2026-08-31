@@ -343,7 +343,7 @@ void Iec61850ReceiverConfigTest::combinedDraftPlan_data()
     QTest::addColumn<QString>("scenario");
     for (bool direct : {false, true}) {
         for (const auto &scenario : QStringList{"valid", "one-receiver", "no-ied",
-                 "no-receiver", "invalid-ip", "service-peer-conflict"}) {
+                 "no-receiver", "invalid-ip", "service-peer-conflict", "stale-gateway", "invalid-gateway"}) {
             const QString name = (direct ? "direct-" : "switch-") + scenario;
             QTest::newRow(qPrintable(name)) << direct << scenario;
         }
@@ -366,6 +366,12 @@ void Iec61850ReceiverConfigTest::combinedDraftPlan()
 
     // 模拟左右均有未保存编辑；启动用的方案必须同时读取当前两侧，而非旧快照。
     left.setFields({"eth1", "172.16.0.110", "255.255.255.0", {}});
+    left.setGatewayVisible(false);
+    if (scenario.endsWith("gateway")) {
+        auto fields = left.fields();
+        fields.gateway = scenario == "stale-gateway" ? "192.168.1.1" : "not-an-ip";
+        left.setFields(fields); // 模拟旧工程/系统回填，不依赖输入框阻止无关网关。
+    }
     left.setIedRows({{"IED1", "172.16.0.111", {}, scenario != "no-ied"}});
     auto *table = right.findChild<QTableWidget *>("tbw_receiver_list");
     QVERIFY(table);
@@ -384,7 +390,7 @@ void Iec61850ReceiverConfigTest::combinedDraftPlan()
     // 对应统一保存入口的左右联合校验，不启动服务或调用系统网络后端。
     const QString error = ReceiverNetworkPlanPolicy::build(right.configuration(), left.fields(),
         left.useBNetwork(), left.dualNetworkEnabled(), left.iedRows(), &plan);
-    if (scenario != "valid" && scenario != "one-receiver") {
+    if (scenario != "valid" && scenario != "one-receiver" && !scenario.endsWith("gateway")) {
         QVERIFY2(!error.isEmpty(), qPrintable(scenario));
         QVERIFY(plan.addresses.isEmpty()); // 失败不输出可执行的半份方案。
         QVERIFY(plan.peers.isEmpty());

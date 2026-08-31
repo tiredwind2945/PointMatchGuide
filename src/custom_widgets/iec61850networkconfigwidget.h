@@ -25,6 +25,8 @@ public:
     Iec61850NetworkSettings fields() const;
     void setFields(const Iec61850NetworkSettings &fields);
     void setNetworkCards(const QStringList &cards);
+    /// 由使用方决定是否展示网关；独立网络工具默认保留，接收方方案不配置网关。
+    void setGatewayVisible(bool visible);
 
     bool useBNetwork() const;
     void setUseBNetwork(bool useB);

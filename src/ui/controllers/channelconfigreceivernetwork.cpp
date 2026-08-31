@@ -34,7 +34,8 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
     (useB ? config.netcardB : config.netcard) = fields.netcard;
     (useB ? config.localIpB : config.localIp) = fields.ip.trimmed();
     (useB ? config.localMaskB : config.localMask) = fields.mask.trimmed();
-    (useB ? config.localGatewayB : config.localGateway) = fields.gateway.trimmed();
+    // 接收方方案不使用默认网关，不保存系统回填的无关网关作为待应用参数。
+    (useB ? config.localGatewayB : config.localGateway).clear();
     config.selectedIeds = network->selectedVisibleIedNames();
     config.scdFile = m_window->scdFile();
     config.version = m_61850Version;

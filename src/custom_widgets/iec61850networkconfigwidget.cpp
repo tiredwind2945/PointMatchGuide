@@ -133,6 +133,12 @@ void Iec61850NetworkConfigWidget::selectNetworkCard(const QString &card)
     ui->cmb_netcard->setCurrentIndex(index);
 }
 
+void Iec61850NetworkConfigWidget::setGatewayVisible(bool visible)
+{
+    ui->lbl_gateway->setVisible(visible);
+    ui->le_gateway->setVisible(visible);
+}
+
 bool Iec61850NetworkConfigWidget::useBNetwork() const
 {
     return ui->rdo_network_b->isChecked();
@@ -204,6 +210,8 @@ void Iec61850NetworkConfigWidget::setIedRows(
         ui->tbw_ied_addresses->setItem(row, 0, checkedItem.release());
         ui->tbw_ied_addresses->setItem(
             row, 1, std::make_unique<QTableWidgetItem>(rows.at(row).name).release());
+        // 名称和地址来自 SCD，只允许选择 IED，不能产生未写回数据源的表格编辑。
+        ui->tbw_ied_addresses->item(row, 1)->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
         ui->tbw_ied_addresses->setItem(row, 2, std::make_unique<QTableWidgetItem>().release());
     }
     refreshIedAddressColumn();
@@ -300,6 +308,7 @@ void Iec61850NetworkConfigWidget::refreshIedAddressColumn()
             ui->tbw_ied_addresses->setItem(row, 2, item);
         }
         item->setText(ip);
+        item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
         ui->tbw_ied_addresses->setRowHidden(row, ip.trimmed().isEmpty());
         if (!ip.trimmed().isEmpty())
             ++visibleCount;
