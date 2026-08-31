@@ -4,8 +4,10 @@
 #include "dbtypes.h"
 
 #include <QApplication>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QTemporaryDir>
+#include <xlsxdocument.h>
 
 #include <cstdio>
 
@@ -73,6 +75,103 @@ void testExcelImportWorkerOffset()
     QSqlDatabase::removeDatabase("test_offset_conn");
 }
 
+void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int ycCount = 2)
+{
+    QTemporaryDir directory;
+    CHECK(directory.isValid(), "创建表头导入测试目录");
+    if (!directory.isValid())
+        return;
+
+    if (filePath.isEmpty()) {
+        // 两列简表与现场省调文件一致：零起始点号、遥测名简称、没有遥控页。
+        QXlsx::Document workbook;
+        CHECK(workbook.addSheet(QStringLiteral("遥信")), "创建遥信页");
+        workbook.write(1, 1, QStringLiteral("点号"));
+        workbook.write(1, 2, QStringLiteral("信号描述"));
+        workbook.write(2, 1, 0);
+        workbook.write(2, 2, QStringLiteral("全站事故总信号"));
+        workbook.write(3, 1, 1);
+        workbook.write(3, 2, QStringLiteral("断路器合位"));
+        CHECK(workbook.addSheet(QStringLiteral("遥测")), "创建遥测页");
+        workbook.write(1, 1, QStringLiteral("点号"));
+        workbook.write(1, 2, QStringLiteral("遥测名"));
+        workbook.write(2, 1, 0);
+        workbook.write(2, 2, QStringLiteral("5011开关A相电流"));
+        workbook.write(3, 1, 1);
+        workbook.write(3, 2, QStringLiteral("5011开关B相电流"));
+        filePath = directory.filePath(QStringLiteral("provincial.xlsx"));
+        CHECK(workbook.saveAs(filePath), "保存两列主站点表");
+    }
+
+    const QString connectionName = QStringLiteral("test_header_conn");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(directory.filePath(QStringLiteral("project.db")));
+        CHECK(db.open(), "打开表头导入临时数据库");
+        if (db.isOpen()) {
+            PointTableStore store;
+            store.setDatabase(db);
+            store.createTables();
+            CHECK(store.saveMasterPoint(1, 999, QStringLiteral("old"), QStringLiteral("old"),
+                                        PointType::YX, 999, 1) > 0, "保存待替换旧点表");
+            ExcelImportWorker worker(directory.path(), 1, filePath);
+            int finishedCount = 0;
+            int savedCount = 0;
+            bool succeeded = false;
+            QString error;
+            QObject::connect(&worker, &ExcelImportWorker::finished, &worker,
+                             [&](bool ok, const QString &message, int saved) {
+                ++finishedCount;
+                succeeded = ok;
+                error = message;
+                savedCount = saved;
+            });
+            // 连续导入验证完整替换、独立连接释放，以及每个点的类型和地址。
+            for (int attempt = 0; attempt < 2; ++attempt) {
+                finishedCount = 0;
+                succeeded = false;
+                savedCount = 0;
+                error.clear();
+                worker.process();
+                CHECK(finishedCount == 1, "每次导入只完成一次");
+                CHECK(succeeded && error.isEmpty(), "简称表头主站点表导入成功");
+                CHECK(savedCount == yxCount + ycCount, "保存点数与工作簿一致");
+                const auto points = store.loadMasterPoints(1);
+                CHECK(points.size() == yxCount + ycCount, "重导后无残留旧点或重复点");
+                QSet<int> yxIds;
+                QSet<int> ycIds;
+                bool metadataValid = true;
+                bool zeroYxValid = false;
+                bool zeroYcValid = false;
+                for (const auto &point : points) {
+                    metadataValid &= point.projectId == 1 && point.masterPointNo >= 0
+                        && point.ratio == 1.0;
+                    if (point.pointType == PointType::YX) {
+                        metadataValid &= point.masterPointNo < yxCount
+                            && point.ioa == point.masterPointNo;
+                        yxIds.insert(point.masterPointNo);
+                        if (point.masterPointNo == 0)
+                            zeroYxValid = point.name == QStringLiteral("全站事故总信号");
+                    } else {
+                        metadataValid &= point.pointType == PointType::YC
+                            && point.masterPointNo < ycCount
+                            && point.ioa == point.masterPointNo + 0x4000;
+                        ycIds.insert(point.masterPointNo);
+                        if (point.masterPointNo == 0)
+                            zeroYcValid = point.name == QStringLiteral("5011开关A相电流");
+                    }
+                }
+                CHECK(yxIds.size() == yxCount && ycIds.size() == ycCount,
+                      "遥信遥测点号唯一且完整");
+                CHECK(metadataValid, "点类型、工程、IOA 与默认变比正确");
+                CHECK(zeroYxValid && zeroYcValid, "保留两类零号点及信号名称");
+            }
+            db.close();
+        }
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -81,6 +180,11 @@ int main(int argc, char *argv[])
 
     testMasterOffsetDialog();
     testExcelImportWorkerOffset();
+    testExcelImportWorkerHeaders();
+    // 现场省调文件按需传入，不将客户数据或开发机路径写进测试源码。
+    const QString fieldPath = qEnvironmentVariable("PMG_PROVINCIAL_FIELD_XLSX");
+    if (!fieldPath.isEmpty())
+        testExcelImportWorkerHeaders(fieldPath, 376, 299);
 
     if (g_failures > 0) {
         std::printf("测试失败，共 %d 处错误。\n", g_failures);
