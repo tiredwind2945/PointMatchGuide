@@ -1,4 +1,5 @@
 #include "refmatcher.h"
+#include "gatewaynetworkpolicy.h" // 统一识别 RCD 的 IED A/B 网通信控制点。
 #include <QRegularExpression>
 #include <algorithm>
 
@@ -31,9 +32,7 @@ bool isKnownFc(const QString &fc)
 
 QString gatewayIed(const QString &reference)
 {
-    static const QRegularExpression pattern(
-        QStringLiteral("^Gate\\.LD0\\.([A-Za-z0-9_]+)\\.(netAErr|netBErr)$"));
-    return pattern.match(reference.trimmed()).captured(1);
+    return gatewayNetworkTarget(reference).iedName;
 }
 
 SignalKind signalKind(const QString &reference, bool hasMergedMembers)

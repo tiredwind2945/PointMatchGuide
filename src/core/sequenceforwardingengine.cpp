@@ -11,6 +11,7 @@ SequenceForwardingEngine::SequenceForwardingEngine(PointMatchTransport *transpor
 {
     // Engine 可能在服务已连接后创建；缓存真实初态，首次断开也必须通知页面。
     m_lastNotifiedReady = isLinkReady();
+    m_lastNotifiedServerRunning = isServerRunning();
     m_intervalTimer.setSingleShot(true);
     connect(&m_intervalTimer, &QTimer::timeout, this, &SequenceForwardingEngine::startNext);
     m_attemptTimer.setSingleShot(true);
@@ -30,8 +31,13 @@ SequenceForwardingEngine::SequenceForwardingEngine(PointMatchTransport *transpor
 
 bool SequenceForwardingEngine::isLinkReady() const
 {
-    return m_transport && m_transport->is61850ServerRunning()
+    return isServerRunning()
         && m_transport->hasRequiredReportReceivers();
+}
+
+bool SequenceForwardingEngine::isServerRunning() const
+{
+    return m_transport && m_transport->is61850ServerRunning();
 }
 
 bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
@@ -77,10 +83,16 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
 bool SequenceForwardingEngine::canStart(const QVector<SequenceForwardingItem> &items,
                                         const SequenceForwardingConfig &config) const
 {
-    if (m_running || m_stopping || m_finishing || config.sendIntervalMs < 0 || config.retryCount < 0
-        || !isValidSingleTypeTask(items) || !isLinkReady()) {
+    if (m_running || m_stopping || m_finishing || config.sendIntervalMs < 0
+        || config.retryCount < 0 || !isValidSingleTypeTask(items)) {
         return false;
     }
+    // 纯通信控制队列在所有 Client 均断开时仍必须能执行“分=恢复连接”。
+    // 一旦混有普通点，则启动时仍要求报告接收方在线，避免数据变位无接收者。
+    const bool hasOrdinaryPoint = std::any_of(items.cbegin(), items.cend(),
+        [](const SequenceForwardingItem &item) { return !item.isGatewayNetworkAction(); });
+    if (hasOrdinaryPoint ? !isLinkReady() : !isServerRunning())
+        return false;
     // Engine 也校验手动快照，防止非 UI 调用者绕过页面后把空值写入模型。
     for (const auto &item : items) {
         if (config.transferMode != SequenceForwardingTransferMode::Manual) {
@@ -120,7 +132,8 @@ void SequenceForwardingEngine::pause()
 
 void SequenceForwardingEngine::resume()
 {
-    if (!m_running || !m_paused || m_stopping || !isLinkReady())
+    if (!m_running || !m_paused || m_stopping || m_index >= m_items.size()
+        || !isItemChannelReady(m_items.at(m_index)))
         return;
     m_paused = false;
     const quint64 generation = m_runGeneration;
@@ -160,6 +173,10 @@ void SequenceForwardingEngine::startNext()
 
     const quint64 generation = m_runGeneration;
     const SequenceForwardingItem item = m_items.at(m_index);
+    if (!isItemChannelReady(item)) {
+        pause();
+        return;
+    }
     emit pointStarted(m_index + 1, m_items.size(), item);
     if (!m_running || m_paused || m_stopping || generation != m_runGeneration)
         return;
@@ -183,12 +200,20 @@ bool SequenceForwardingEngine::isValidSingleTypeTask(
     if (!SequenceForwardingPolicy::isOrderValid(items))
         return false;
     for (const auto &item : items) {
-        if (item.rcdPointId <= 0 || item.scdPointId <= 0
-            || item.scdReference.isEmpty()) {
+        const bool validTarget = item.isGatewayNetworkAction()
+            ? item.scdPointId == 0 && !item.scdReference.isEmpty()
+            : item.scdPointId > 0 && !item.scdReference.isEmpty();
+        if (item.rcdPointId <= 0 || !validTarget) {
             return false;
         }
     }
     return true;
+}
+
+bool SequenceForwardingEngine::isItemChannelReady(
+    const SequenceForwardingItem &item) const
+{
+    return item.isGatewayNetworkAction() ? isServerRunning() : isLinkReady();
 }
 
 void SequenceForwardingEngine::processCurrent()
@@ -437,11 +462,15 @@ void SequenceForwardingEngine::finishRun(SequenceForwardingFinishReason reason)
 void SequenceForwardingEngine::onChannelStateChanged()
 {
     const bool ready = isLinkReady();
-    if (ready != m_lastNotifiedReady) {
+    const bool serverRunning = isServerRunning();
+    if (ready != m_lastNotifiedReady
+        || serverRunning != m_lastNotifiedServerRunning) {
         m_lastNotifiedReady = ready;
+        m_lastNotifiedServerRunning = serverRunning;
         emit readinessChanged(ready);
     }
     // 运行时断开不丢失快照；暂停后由用户在链路恢复后明确继续。
-    if (m_running && !m_paused && !m_stopping && !ready)
+    if (m_running && !m_paused && !m_stopping && m_index < m_items.size()
+        && !isItemChannelReady(m_items.at(m_index)))
         pause();
 }

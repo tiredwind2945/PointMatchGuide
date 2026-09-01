@@ -1,6 +1,7 @@
 #include "core/sequenceforwardingengine.h"
 #include "core/sequenceforwarding.h"
 #include "core/pointmatchtransport.h"
+#include "core/gatewaynetworkpolicy.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
@@ -114,7 +115,17 @@ SequenceForwardingItem item(int rcdId, int order, int type, const QString &refer
     result.pointNo = rcdId;
     result.pointType = type;
     result.pointName = reference;
+    result.rcdReference = reference;
     result.scdReference = reference;
+    return result;
+}
+
+SequenceForwardingItem gatewayItem(int rcdId, int order, const QString &reference,
+                                   bool value)
+{
+    auto result = item(rcdId, order, PointType::YX, reference);
+    result.scdPointId = 0;
+    result.testValue = value;
     return result;
 }
 
@@ -396,6 +407,34 @@ int runEngineTests()
 
     {
         FakeTransport transport;
+        transport.clients = 0;
+        transport.requiredReceivers = false;
+        SequenceForwardingEngine engine(&transport);
+        SequenceForwardingConfig config;
+        config.sendIntervalMs = 0;
+        config.transferMode = SequenceForwardingTransferMode::Manual;
+        const auto network = gatewayItem(
+            60, 60, QStringLiteral("Gate.LD0.P_B5011A.netAErr"), false);
+        ok &= require(engine.canStart({network}, config),
+                      "无客户端时通信控制点的分状态必须允许恢复 IED 连接");
+        ok &= require(engine.start({network}, config), "通信控制点任务应启动");
+        emit transport.channelStateChanged();
+        ok &= require(!engine.isPaused(), "通信控制点执行时客户端离线不能暂停自身");
+        ok &= require(waitForFinish(engine)
+                          && transport.yxWrites == QStringList{
+                              QStringLiteral("Gate.LD0.P_B5011A.netAErr=0")},
+                      "通信控制点应沿异步传输端口发送分状态");
+
+        auto ordinary = item(61, 61, PointType::YX, QStringLiteral("IED/YX"));
+        ordinary.testValue = false;
+        ok &= require(!engine.canStart({ordinary}, config),
+                      "无客户端时普通遥信仍必须拒绝启动");
+        ok &= require(!engine.canStart({network, ordinary}, config),
+                      "混合队列含普通遥信时仍必须要求客户端在线");
+    }
+
+    {
+        FakeTransport transport;
         SequenceForwardingEngine engine(&transport);
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
@@ -625,6 +664,28 @@ int runPolicyTests()
     ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcdBadOrder, mapping)
                       == QStringLiteral("ORDER_INVALID"),
                   "无效顺序应返回 ORDER_INVALID");
+    rcd.reference = QStringLiteral("Gate.LD0.P_B5011A.netAErr");
+    rcd.orderIndex = 60;
+    mapping.id = 9;
+    mapping.mappingStatus.clear();
+    mapping.scdPointId = 0;
+    mapping.scdReference.clear();
+    mapping.scdPointType = PointType::Unknown;
+    const GatewayNetworkTarget gateway = gatewayNetworkTarget(rcd.reference);
+    ok &= require(gateway.iedName == QStringLiteral("P_B5011A")
+                      && gateway.networkLeg == QStringLiteral("A"),
+                  "通信控制 Reference 应解析出目标 IED 和 A/B 网");
+    ok &= require(gatewayNetworkTarget(
+                      QStringLiteral("Gate.LD0.P_B5011A.netBErr")).networkLeg
+                      == QStringLiteral("B"),
+                  "B 网通信控制 Reference 应解析为 B 网");
+    ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping).isEmpty(),
+                  "通信控制点无 SCD 叶子时仍应可执行");
+    rcd.reference = QStringLiteral("Gate.LD0.P_B5011A.netCErr");
+    ok &= require(!gatewayNetworkTarget(rcd.reference).isValid()
+                      && SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping)
+                          == QStringLiteral("UNMAPPED"),
+                  "非 A/B 网伪点不能误判为通信控制点");
 
     // 遥测发送值：RCD 点号加偏移量。
     SequenceForwardingConfig config;

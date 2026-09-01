@@ -26,6 +26,7 @@ private slots:
     void perAssociationReportSignalsArePublic();
     void asyncShutdownIsPublic();
     void asyncUpdateReturnsOneActualResult();
+    void asyncIedNetworkUpdateValidatesAndRejectsWhileStopped();
 };
 
 void Iec61850ServerFacadeTest::generalInterrogationSummarySignalsArePublic()
@@ -72,6 +73,24 @@ void Iec61850ServerFacadeTest::asyncUpdateReturnsOneActualResult()
     server.cancelDataUpdate(id); // 完成后取消不能再通知一次。
     QTest::qWait(130);
     QCOMPARE(finished.size(), 1);
+    QVERIFY(server.shutdownAndWait(2000));
+}
+
+void Iec61850ServerFacadeTest::asyncIedNetworkUpdateValidatesAndRejectsWhileStopped()
+{
+    using Server = PowerComm::Iec61850::Iec61850Server;
+    Server server;
+    QSignalSpy finished(&server, &Server::dataUpdateFinished);
+    QCOMPARE(server.requestIedNetworkUpdate({}, "A", false), quint64(0));
+    QCOMPARE(server.requestIedNetworkUpdate("IED", "C", false), quint64(0));
+
+    const quint64 id = server.requestIedNetworkUpdate("IED", "a", false, 100);
+    QVERIFY(id != 0);
+    QCOMPARE(finished.size(), 0);
+    QTRY_COMPARE(finished.size(), 1);
+    QCOMPARE(finished.first().at(0).toULongLong(), id);
+    QCOMPARE(qvariant_cast<Server::DataUpdateResult>(finished.first().at(1)),
+             Server::DataUpdateResult::Rejected);
     QVERIFY(server.shutdownAndWait(2000));
 }
 

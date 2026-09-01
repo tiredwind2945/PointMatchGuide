@@ -5,6 +5,7 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
 #include "core/iec61850clientreadinesspolicy.h"
+#include "core/gatewaynetworkpolicy.h"
 #include "ui/simuuihelper.h"
 #include "ui/framepreviewbuffer.h"
 #include "./include/networkhelper.h"
@@ -883,7 +884,13 @@ void Simu61850Controller::reloadClientReadinessConfig()
 
 bool Simu61850Controller::isPointReady(const QString &ref, int pointType, bool checkProtocolModel) const
 {
-    if (!isServerRunning() || !m_model || !m_server)
+    if (!isServerRunning() || !m_server)
+        return false;
+    // Gate 伪点不属于 SCD/P6 数据模型，其目标是当前 Server 的 IED 网络开关。
+    // “恢复连接”在没有任何 Client 在线时也必须保持可执行。
+    if (gatewayNetworkTarget(ref).isValid())
+        return pointType == PointType::YX;
+    if (!m_model)
         return false;
     const int row = m_model->findRowByRef(ref);
     if (row < 0)

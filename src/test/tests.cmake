@@ -81,7 +81,8 @@ add_test(NAME pointtablestore COMMAND pmg_pointtablestore_test)
 add_executable(pmg_sequenceforwardingtable_test
     test/sequenceforwardingtabletest.cpp
     ui/controllers/sequenceforwardingtable.cpp
-    core/sequenceforwarding.cpp)
+    core/sequenceforwarding.cpp
+    core/gatewaynetworkpolicy.cpp)
 target_include_directories(pmg_sequenceforwardingtable_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_sequenceforwardingtable_test PRIVATE Qt5::Widgets)
 set_target_properties(pmg_sequenceforwardingtable_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
@@ -123,6 +124,7 @@ add_executable(pmg_sequenceforwardingengine_test
     core/sequenceforwardingengine.h
     core/sequenceforwarding.cpp
     core/sequenceforwarding.h
+    core/gatewaynetworkpolicy.cpp
     core/pointmatchtransport.h
 )
 target_include_directories(pmg_sequenceforwardingengine_test PRIVATE
@@ -140,6 +142,7 @@ add_executable(pmg_sequenceforwardingstore_test
     test/sequenceforwardingstoretest.cpp
     core/sequenceforwarding.cpp
     core/sequenceforwarding.h
+    core/gatewaynetworkpolicy.cpp
     core/sequenceforwardingengine.cpp
     core/sequenceforwardingengine.h
     core/pointmatchtransport.h
@@ -211,6 +214,7 @@ add_executable(pmg_sequenceforwardingreport_test
     core/reportbuilder.h
     core/sequenceforwarding.cpp
     core/sequenceforwarding.h
+    core/gatewaynetworkpolicy.cpp
     core/projectmode.cpp
     core/projectmode.h
 )
@@ -287,6 +291,7 @@ add_executable(pmg_corelogic_test
     test/corelogictest.cpp
     core/ptmverifier.cpp
     core/refmatcher.cpp
+    core/gatewaynetworkpolicy.cpp
     core/backendverifier.cpp
     core/powerdictmanager.cpp
     core/powerpointenginepro.cpp
@@ -464,6 +469,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     core/stationremotecheckengine.cpp
     core/sequenceforwardingengine.cpp
     core/sequenceforwardingengine.h
+    core/gatewaynetworkpolicy.cpp
     core/masterstationpointmatchengine.cpp
     core/masterstationpointmatchengine.h
     core/pointmatchtransport.h
@@ -600,6 +606,7 @@ add_executable(pmg_scdvalidator_test
     test/scdvalidatortest.cpp
     validate/scdvalidator.cpp
     core/refmatcher.cpp
+    core/gatewaynetworkpolicy.cpp
 )
 target_include_directories(pmg_scdvalidator_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -757,6 +764,7 @@ add_executable(pmg_mappingrebuild_test
     store/iedstore.cpp
     store/mappingrebuild.cpp
     core/refmatcher.cpp
+    core/gatewaynetworkpolicy.cpp
     core/powerdictmanager.cpp
     core/powerpointenginepro.cpp
     pointmatchguide.qrc
@@ -780,6 +788,7 @@ add_executable(pmg_coherencecheckworker_test
     validate/coherencecheckworker.cpp
     validate/signalreferencecheck.cpp
     core/refmatcher.cpp
+    core/gatewaynetworkpolicy.cpp
     core/powerdictmanager.cpp
     core/powerpointenginepro.cpp
     pointmatchguide.qrc
@@ -801,6 +810,7 @@ add_executable(pmg_staticreference_test
     validate/rcdvalidator.cpp
     validate/signalreferencecheck.cpp
     core/refmatcher.cpp
+    core/gatewaynetworkpolicy.cpp
 )
 target_include_directories(pmg_staticreference_test PRIVATE
     ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/validate)
@@ -812,7 +822,8 @@ set_tests_properties(staticreference PROPERTIES LABELS "unit;integration;validat
 # 状态门槛、导出列对齐、主站文件错误的可执行回归，不链接主程序。
 add_executable(pmg_staticvalidationstate_test
     test/staticvalidationstatetest.cpp validate/validationstate.cpp
-    validate/pointtablevalidator.cpp report/excelreportwriter.cpp core/sequenceforwarding.cpp)
+    validate/pointtablevalidator.cpp report/excelreportwriter.cpp core/sequenceforwarding.cpp
+    core/gatewaynetworkpolicy.cpp)
 target_include_directories(pmg_staticvalidationstate_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_staticvalidationstate_test PRIVATE Qt5::Widgets PowerComm::Data QXlsx::QXlsx)
 set_target_properties(pmg_staticvalidationstate_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)

@@ -40,6 +40,7 @@ public:
 
     bool isRunning() const { return m_running; }
     bool isPaused() const { return m_paused; }
+    bool isServerRunning() const;
     bool isLinkReady() const;
     /// 仅校验启动前置条件，不修改当前任务状态，供 Controller 先持久化队列快照。
     bool canStart(const QVector<SequenceForwardingItem> &items,
@@ -75,6 +76,8 @@ private slots:
 
 private:
     bool isValidSingleTypeTask(const QVector<SequenceForwardingItem> &items) const;
+    /// 通信控制点只要求 Server 运行；普通数据点还要求至少一个报告接收方在线。
+    bool isItemChannelReady(const SequenceForwardingItem &item) const;
     void processCurrent();
     void scheduleCurrentAttempt();
     void finishCurrent(const QString &status, const QString &sentValue,
@@ -93,6 +96,7 @@ private:
     SequenceForwardingConfig m_config;
     bool m_running = false;
     bool m_lastNotifiedReady = false; ///< 多 IED 接入只通知实际就绪变化，避免空闲页重复整表刷新
+    bool m_lastNotifiedServerRunning = false;
     bool m_paused = false;
     bool m_stopping = false;   ///< 停止流程中，拒绝新更新并安全结束在途操作
     bool m_finishing = false;  ///< 终态信号发布期间禁止重入启动

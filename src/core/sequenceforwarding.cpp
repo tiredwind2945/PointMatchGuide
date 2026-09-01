@@ -8,6 +8,13 @@
 #include <algorithm>
 #include <limits>
 
+#include "gatewaynetworkpolicy.h"
+
+bool SequenceForwardingItem::isGatewayNetworkAction() const
+{
+    return gatewayNetworkTarget(rcdReference).isValid();
+}
+
 QString SequenceForwardingPolicy::resultStatusText(const QString &status)
 {
     if (status == QLatin1String("COMPLETED")) return QStringLiteral("已完成");
@@ -67,6 +74,13 @@ QString executabilityCode(int pointType, const RcdPointRecord &rcd,
         return QString::fromLatin1(kCodeOrderInvalid);
     if (mapping.mappingStatus == QStringLiteral("CONFLICT"))
         return QString::fromLatin1(kCodeMappingConflict);
+    // Gate 网关监视点没有 SCD 叶子；其分/合值直接控制目标 IED 的 A/B 网通信。
+    // 仍要求 RCD 核心映射行存在，以保持主站显示范围和运行记录的稳定关联。
+    if (gatewayNetworkTarget(rcd.reference).isValid()) {
+        if (pointType != PointType::YX || rcd.pointType != PointType::YX)
+            return QString::fromLatin1(kCodeTypeMismatch);
+        return mapping.id > 0 ? QString() : QString::fromLatin1(kCodeUnmapped);
+    }
     // 人工映射缺少任一端点属于不完整配置，应明确提示冲突而非误报未映射。
     const bool mappingConflict = mapping.mappingStatus == QStringLiteral("MANUAL")
         && (mapping.id <= 0 || mapping.scdPointId <= 0);

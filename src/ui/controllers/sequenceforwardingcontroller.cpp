@@ -4,6 +4,7 @@
 #include "core/sequenceforwardingengine.h"
 #include "core/sequenceforwarding.h"
 #include "core/refmatcher.h"
+#include "core/gatewaynetworkpolicy.h" // 通信控制点没有 SCD 叶子，需单独展示与准入。
 #include "custom_widgets/filterheaderview.h"
 #include "dbmanager.h"
 #include "ui/simuuihelper.h"
@@ -569,6 +570,7 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
 
     const bool running = m_engine && m_engine->isRunning();
     const bool linkReady = m_engine && m_engine->isLinkReady();
+    const bool serverRunning = m_engine && m_engine->isServerRunning();
     QMenu menu(table);
     QAction *selectAllAction = menu.addAction(QStringLiteral("全选可执行点"));
     QAction *clearAllAction = menu.addAction(QStringLiteral("全不选"));
@@ -594,12 +596,14 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
                 ? SequenceForwardingPolicy::manualYxValue(value, yxValue)
                 : SequenceForwardingPolicy::manualYcValue(value, ycValue);
         }
-        // 单点转发除设置值合法外，至少还要有一个已连接的 Client；
-        // 这样保证有一个能接收报告的接收方。
-        forwardAction->setEnabled(!running && linkReady && manualValueValid);
-        if (!linkReady) {
+        const bool gatewayAction = gatewayNetworkTarget(
+            table->item(row, kColumnRcdReference)->text()).isValid();
+        const bool channelReady = gatewayAction ? serverRunning : linkReady;
+        forwardAction->setEnabled(!running && channelReady && manualValueValid);
+        if (!channelReady) {
             forwardAction->setToolTip(
-                QStringLiteral("请先启动 IEC 61850 服务，并确保至少一个 Client 已连接"));
+                gatewayAction ? QStringLiteral("请先启动 IEC 61850 服务")
+                              : QStringLiteral("请先启动 IEC 61850 服务，并确保至少一个 Client 已连接"));
         } else if (!manualValueValid) {
             forwardAction->setToolTip(pointType == PointType::YX
                 ? QStringLiteral("请先在“设置值”列选择分或合")
@@ -835,6 +839,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
                                           : RcdPointRecord();
         const MasterPointRecord master = hasMaster ? masterById.value(spec.masterPointId)
                                                    : MasterPointRecord();
+        const GatewayNetworkTarget gatewayTarget = gatewayNetworkTarget(rcd.reference);
 
         PointMappingRecord mapping;
         QString code;
@@ -935,15 +940,19 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             });
         }
         setTextItem(table, row, kColumnScdReference,
-                    hasRcd ? mapping.scdReference : QStringLiteral("—"));
+                    !hasRcd ? QStringLiteral("—")
+                    : gatewayTarget.isValid() ? rcd.reference : mapping.scdReference);
         // 显示映射目标 IED，方便操作人员确认逐点转发的目标设备。
         setTextItem(table, row, kColumnIedName,
-                    hasRcd ? mapping.iedName : QStringLiteral("—"));
+                    !hasRcd ? QStringLiteral("—")
+                    : gatewayTarget.isValid() ? gatewayTarget.iedName : mapping.iedName);
         QString mappingStatus;
         StatusTone mappingTone = StatusTone::Neutral;
         if (hasRcd) {
             mappingStatus = mappingsByRcdPointId.value(rcd.id).size() > 1
                 ? QStringLiteral("映射冲突")
+                : gatewayTarget.isValid()
+                    ? QStringLiteral("IED %1网通信控制").arg(gatewayTarget.networkLeg)
                 : mergedChildInUse && mapping.scdPointId > 0
                     ? QStringLiteral("合成信号→子信号")
                 : mergedChildInUse
@@ -951,7 +960,11 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
                 : mapping.id > 0 && mapping.scdPointId > 0
                     ? QStringLiteral("RCD→SCD 已关联")
                     : QStringLiteral("未建立映射");
-            mappingTone = mappingStatus == QStringLiteral("RCD→SCD 已关联")
+            mappingTone = mappingsByRcdPointId.value(rcd.id).size() > 1
+                ? StatusTone::Error
+                : gatewayTarget.isValid()
+                ? StatusTone::Warning
+                : mappingStatus == QStringLiteral("RCD→SCD 已关联")
                 ? StatusTone::Success
                 : mappingStatus == QStringLiteral("合成信号→子信号")
                     ? StatusTone::Warning : StatusTone::Error;
@@ -1341,8 +1354,11 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
         const bool mergedChildInUse = usesMergedChild(rcd, scdByReference);
         const PointMappingRecord mapping = effectiveMapping(
             rcd, candidates.constFirst(), scdByReference);
-        if (mapping.id <= 0 || mapping.scdPointId <= 0 || mapping.scdReference.isEmpty()
-            || mapping.scdPointType != rcd.pointType) {
+        const GatewayNetworkTarget gatewayTarget = gatewayNetworkTarget(rcd.reference);
+        const bool validGateway = gatewayTarget.isValid() && mapping.id > 0;
+        const bool validScdTarget = mapping.id > 0 && mapping.scdPointId > 0
+            && !mapping.scdReference.isEmpty() && mapping.scdPointType == rcd.pointType;
+        if (!validGateway && !validScdTarget) {
             continue;
         }
         SequenceForwardingItem item;
@@ -1350,14 +1366,14 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
         // DST/DTS 核心映射误记为本次执行映射。
         item.mappingId = mergedChildInUse ? 0 : mapping.id;
         item.rcdPointId = rcd.id;
-        item.scdPointId = mapping.scdPointId;
+        item.scdPointId = validGateway ? 0 : mapping.scdPointId;
         item.orderIndex = rcd.orderIndex;
         item.pointNo = rcd.pointNo;
         item.pointType = rcd.pointType;
         item.pointName = rcd.name;
         item.rcdReference = rcd.reference;
-        item.scdReference = mapping.scdReference;
-        item.iedName = mapping.iedName;
+        item.scdReference = validGateway ? rcd.reference : mapping.scdReference;
+        item.iedName = validGateway ? gatewayTarget.iedName : mapping.iedName;
         item.testValue = selectedManualValues.value(rcd.id);
         snapshot.append(item);
     }
@@ -1417,7 +1433,7 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId)
         return;
     }
     if (!m_engine->canStart(snapshot, config)) {
-        setStatusText(pointType, QStringLiteral("无法开始：IEC 61850 Server、客户端或任务快照未就绪。"));
+        setStatusText(pointType, QStringLiteral("无法开始：IEC 61850 Server、所需客户端或任务快照未就绪。"));
         updateActionButtons();
         return;
     }
@@ -1452,15 +1468,20 @@ void SequenceForwardingController::updateActionButtons()
 {
     const bool running = m_engine && m_engine->isRunning();
     const bool paused = m_engine && m_engine->isPaused();
-    const bool ready = m_engine && m_engine->isLinkReady();
-    const auto hasCheckedExecutable = [this](QTableWidget *table, int pointType) {
+    const bool linkReady = m_engine && m_engine->isLinkReady();
+    const bool serverRunning = m_engine && m_engine->isServerRunning();
+    const auto canStartChecked = [this, linkReady, serverRunning](QTableWidget *table,
+                                                                  int pointType) {
         bool hasChecked = false;
+        bool hasOrdinaryPoint = false;
         for (int row = 0; row < table->rowCount(); ++row) {
             if (table->item(row, kColumnSelect)->checkState() == Qt::Checked
                 && table->item(row, kColumnSelect)->data(kRoleExecutable).toBool()) {
                 hasChecked = true;
+                hasOrdinaryPoint |= !gatewayNetworkTarget(
+                    table->item(row, kColumnRcdReference)->text()).isValid();
                 if (!isManualTransferMode())
-                    return true;
+                    continue;
                 const QVariant value = manualValueForRow(table, row, pointType);
                 bool yxValue = false;
                 double ycValue = 0.0;
@@ -1470,14 +1491,16 @@ void SequenceForwardingController::updateActionButtons()
                     return false;
             }
         }
-        return hasChecked;
+        return hasChecked && (hasOrdinaryPoint ? linkReady : serverRunning);
     };
-    ui->btn_sequence_forwarding_yx_start->setEnabled(!running && ready
-        && hasCheckedExecutable(ui->tbw_sequence_forwarding_yx, PointType::YX));
-    ui->btn_sequence_forwarding_yc_start->setEnabled(!running && ready
-        && hasCheckedExecutable(ui->tbw_sequence_forwarding_yc, PointType::YC));
-    const QString startTip = ready ? QString()
-        : QStringLiteral("需先启动 IEC 61850 Server 并建立客户端连接");
+    ui->btn_sequence_forwarding_yx_start->setEnabled(!running
+        && canStartChecked(ui->tbw_sequence_forwarding_yx, PointType::YX));
+    ui->btn_sequence_forwarding_yc_start->setEnabled(!running
+        && canStartChecked(ui->tbw_sequence_forwarding_yc, PointType::YC));
+    const QString startTip = serverRunning
+        ? (linkReady ? QString()
+                     : QStringLiteral("普通数据点需至少一个 Client 已连接；通信控制点可直接执行"))
+        : QStringLiteral("需先启动 IEC 61850 Server");
     ui->btn_sequence_forwarding_yx_start->setToolTip(startTip);
     ui->btn_sequence_forwarding_yc_start->setToolTip(startTip);
     for (QPushButton *button : {ui->btn_sequence_forwarding_yx_pause,

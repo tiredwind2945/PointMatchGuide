@@ -24,6 +24,7 @@ add_executable(pmg_sequenceforwardingselection_test
     ${PMG_SELECTION_SOURCE}/core/dbmanager.cpp
     ${PMG_SELECTION_SOURCE}/core/refmatcher.cpp
     ${PMG_SELECTION_SOURCE}/core/sequenceforwarding.cpp
+    ${PMG_SELECTION_SOURCE}/core/gatewaynetworkpolicy.cpp
     ${PMG_SELECTION_SOURCE}/store/configstore.cpp
     ${PMG_SELECTION_SOURCE}/store/projectstore.cpp
     ${PMG_SELECTION_SOURCE}/store/channelconfigstore.cpp

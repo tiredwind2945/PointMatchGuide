@@ -52,6 +52,9 @@ struct SequenceForwardingItem
     QVariant initialValue;
     QVariant testValue;
     QVariant restoreValue;
+
+    /// 网关监视点没有 SCD 数据节点，执行目标保存在 RCD Reference 中。
+    bool isGatewayNetworkAction() const;
 };
 
 /// 参数在点击开始时复制到运行记录；运行中的界面修改不会影响已创建的快照。

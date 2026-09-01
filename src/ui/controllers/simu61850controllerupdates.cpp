@@ -1,6 +1,7 @@
 #include "simu61850controller.h"
 
 #include "core/dbtypes.h"
+#include "core/gatewaynetworkpolicy.h"
 #include "models/simu61850model.h"
 #include <QScopedValueRollback>
 
@@ -44,6 +45,16 @@ quint64 Simu61850Controller::requestUpdate(const QString &ref, int pointType,
 {
     if (!isPointReady(ref, pointType, false))
         return 0;
+    const GatewayNetworkTarget networkTarget = gatewayNetworkTarget(ref);
+    if (networkTarget.isValid()) {
+        // RCD 语义是“网络异常”：分(false)=通信正常/允许连接，
+        // 合(true)=通信异常/断开并禁止连接，因此 enabled 取反。
+        const quint64 id = m_server->requestIedNetworkUpdate(
+            networkTarget.iedName, networkTarget.networkLeg, !value.toBool());
+        if (id)
+            m_pendingUpdates.insert(id, {ref, pointType, value, timestamp});
+        return id;
+    }
     const int row = m_model->findRowByRef(ref);
     const quint64 id = m_server->requestDataUpdate(m_model->pointAt(row).iedName,
                                                   ref, value, 0, timestamp);

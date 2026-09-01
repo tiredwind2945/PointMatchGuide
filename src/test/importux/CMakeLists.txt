@@ -18,6 +18,7 @@ add_executable(pmg_importux_test
     ${PMG_IMPORT_SOURCE}/core/dbmanager.cpp
     ${PMG_IMPORT_SOURCE}/core/refmatcher.cpp
     ${PMG_IMPORT_SOURCE}/core/sequenceforwarding.cpp
+    ${PMG_IMPORT_SOURCE}/core/gatewaynetworkpolicy.cpp
     ${PMG_IMPORT_SOURCE}/store/configstore.cpp
     ${PMG_IMPORT_SOURCE}/store/projectstore.cpp
     ${PMG_IMPORT_SOURCE}/store/channelconfigstore.cpp

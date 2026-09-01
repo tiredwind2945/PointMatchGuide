@@ -173,6 +173,8 @@ core/iec61850dualnetworkpolicy.cpp
     core/sequenceforwardingengine.h
     core/sequenceforwarding.cpp
     core/sequenceforwarding.h
+    core/gatewaynetworkpolicy.cpp
+    core/gatewaynetworkpolicy.h
     core/masterstationpointmatchengine.cpp
     core/masterstationpointmatchengine.h
     store/masterstationpointmatchstore.cpp
