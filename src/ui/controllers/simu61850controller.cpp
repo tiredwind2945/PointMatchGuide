@@ -259,18 +259,28 @@ void Simu61850Controller::init()
         }
         updateClientSessionTable();
         updateStatsBar();
-        if (m_pendingReportControlEnabledCount == 0
-            && m_pendingReportControlDisabledCount == 0) {
-            return;
+        const bool reportControlChanged = m_pendingReportControlEnabledCount > 0
+            || m_pendingReportControlDisabledCount > 0;
+        if (reportControlChanged) {
+            // Client 建连会连续上报许多 RCB 状态，逐条写 QListWidget 并滚动会阻塞 UI。
+            appendEvent(QStringLiteral("RptEna 状态已更新：启用 %1 条，关闭 %2 条")
+                            .arg(m_pendingReportControlEnabledCount)
+                            .arg(m_pendingReportControlDisabledCount));
+            m_pendingReportControlEnabledCount = 0;
+            m_pendingReportControlDisabledCount = 0;
+            emit clientSessionStateChanged();
         }
 
-        // Client 建连会连续上报许多 RCB 状态，逐条写 QListWidget 并滚动会阻塞 UI。
-        appendEvent(QStringLiteral("RptEna 状态已更新：启用 %1 条，关闭 %2 条")
-                        .arg(m_pendingReportControlEnabledCount)
-                        .arg(m_pendingReportControlDisabledCount));
-        m_pendingReportControlEnabledCount = 0;
-        m_pendingReportControlDisabledCount = 0;
-        emit clientSessionStateChanged();
+        const Iec61850GiSummary gi = m_giSummaryAccumulator.take();
+        if (!gi.isEmpty()) {
+            // 大型 SCD 可能包含上千个 RCB；总召开始/完成必须按窗口汇总，
+            // 不能逐 RCB 插入并滚动事件列表。
+            appendEvent(QStringLiteral(
+                "总召汇总：启动 %1 个 RCB/%2 项，完成 %3 个 RCB/%4 个分段/%5 项，最大耗时 %6 ms")
+                            .arg(gi.startedReports).arg(gi.startedItems)
+                            .arg(gi.completedReports).arg(gi.segments)
+                            .arg(gi.completedItems).arg(gi.maximumElapsedMs));
+        }
     });
 
     // 模拟值编辑统一走双击/右键对话框：禁用 view 行内编辑（NoEditTriggers），
@@ -611,6 +621,7 @@ void Simu61850Controller::shutdown()
     m_clientLastReportTimes.clear();
     m_pendingReportControlEnabledCount = 0;
     m_pendingReportControlDisabledCount = 0;
+    m_giSummaryAccumulator.clear();
     emit clientCountChanged(0);
     emit reportReadinessChanged();
     updateClientSessionTable();
@@ -1407,6 +1418,7 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_clientLastReportTimes.clear();
         m_pendingReportControlEnabledCount = 0;
         m_pendingReportControlDisabledCount = 0;
+        m_giSummaryAccumulator.clear();
         m_activeGiReports.clear();
         m_trafficSummaryClock.invalidate();
         m_receivedFrames = m_sentFrames = m_submittedReports = m_omittedFramePreviews = 0;
@@ -1502,8 +1514,8 @@ void Simu61850Controller::onGeneralInterrogationStarted(const QString &reportRef
                                                         int itemCount)
 {
     m_activeGiReports.insert(reportReference);
-    appendEvent(QStringLiteral("总召下发开始：%1，%2 个数据项")
-                    .arg(reportReference).arg(itemCount));
+    m_giSummaryAccumulator.recordStarted(itemCount);
+    scheduleClientSessionTableRefresh();
 }
 
 void Simu61850Controller::onGeneralInterrogationFinished(const QString &reportReference,
@@ -1511,8 +1523,8 @@ void Simu61850Controller::onGeneralInterrogationFinished(const QString &reportRe
                                                          qint64 elapsedMs)
 {
     m_activeGiReports.remove(reportReference);
-    appendEvent(QStringLiteral("总召下发完成：%1，%2 个分段、%3 个数据项，耗时 %4 ms")
-                    .arg(reportReference).arg(segmentCount).arg(itemCount).arg(elapsedMs));
+    m_giSummaryAccumulator.recordFinished(segmentCount, itemCount, elapsedMs);
+    scheduleClientSessionTableRefresh();
 }
 
 void Simu61850Controller::onReportSent(const QString &ied, const QString &ref)

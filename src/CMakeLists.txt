@@ -160,6 +160,8 @@ set(SRC_FILES
     ui/importfilerow.cpp
     core/projectmode.cpp
 core/iec61850dualnetworkpolicy.cpp
+    core/iec61850gisummary.cpp
+    core/iec61850gisummary.h
     core/iec61850timesyncconfig.cpp
     core/iec61850timesyncconfig.h
     core/iec61850clientreadinesspolicy.cpp

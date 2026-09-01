@@ -1,6 +1,7 @@
 #include "ui/framepreviewbuffer.h"
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
+#include "core/iec61850gisummary.h"
 #include "core/simucommunicationeventpolicy.h"
 
 #include <QElapsedTimer>
@@ -21,6 +22,7 @@ private slots:
     void filtersAndExportsVisibleFrames();
     void associationStateIsImmediateAndLocal();
     void associationForegroundChangesDoNotRefilterProxy();
+    void generalInterrogationBurstIsAggregated();
     void reloadAndEmptyModel();
     void doiDescriptionsUseFullDomain();
 };
@@ -239,6 +241,24 @@ void Iec61850UiBurstTest::associationForegroundChangesDoNotRefilterProxy()
         model.setIedRunningState(ied.name, true);
     QCOMPARE(proxy.evaluationCount(), 0);
     QCOMPARE(proxy.rowCount(), 17000);
+}
+
+void Iec61850UiBurstTest::generalInterrogationBurstIsAggregated()
+{
+    Iec61850GiSummaryAccumulator accumulator;
+    // 仓库内 176 IED 样本包含 1478 个 ReportControl，模拟一次全量总召。
+    for (int rcb = 0; rcb < 1478; ++rcb) {
+        accumulator.recordStarted(64);
+        accumulator.recordFinished(2, 64, 10 + (rcb % 7));
+    }
+    const Iec61850GiSummary summary = accumulator.take();
+    QCOMPARE(summary.startedReports, quint64(1478));
+    QCOMPARE(summary.completedReports, quint64(1478));
+    QCOMPARE(summary.startedItems, quint64(1478 * 64));
+    QCOMPARE(summary.completedItems, quint64(1478 * 64));
+    QCOMPARE(summary.segments, quint64(1478 * 2));
+    QCOMPARE(summary.maximumElapsedMs, qint64(16));
+    QVERIFY(accumulator.take().isEmpty());
 }
 
 void Iec61850UiBurstTest::reloadAndEmptyModel()

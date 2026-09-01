@@ -1,5 +1,6 @@
 #pragma once
 #include "core/pointmatchtransport.h"
+#include "core/iec61850gisummary.h"
 
 #include <QObject>
 #include <QMap>
@@ -283,6 +284,7 @@ private:
     QMap<quint64, QDateTime> m_clientLastReportTimes;
     int m_pendingReportControlEnabledCount = 0;
     int m_pendingReportControlDisabledCount = 0;
+    Iec61850GiSummaryAccumulator m_giSummaryAccumulator;
     Iec61850ClientReadinessConfig m_clientReadinessConfig;
     /// 活跃总召报告集合，用于事件摘要和兼容逐帧模式下的功能标注。
     QSet<QString> m_activeGiReports;

@@ -94,6 +94,8 @@ add_executable(pmg_iec61850uiburst_test
     test/iec61850uibursttest.cpp
     ui/framepreviewbuffer.cpp
     ui/framepreviewbuffer.h
+    core/iec61850gisummary.cpp
+    core/iec61850gisummary.h
     models/simu61850model.cpp
     models/simu61850model.h
     models/columnfilterproxymodel.cpp
