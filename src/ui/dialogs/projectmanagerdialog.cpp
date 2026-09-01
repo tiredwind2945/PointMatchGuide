@@ -19,6 +19,7 @@
 #include <QInputDialog>
 #include <QStandardPaths>
 #include <QCloseEvent>
+#include <QStyle>
 #include "ui/thememanager.h"
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
@@ -36,6 +37,10 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     if (auto *themes = ThemeManager::applicationInstance())
         themes->bind(ui->btn_theme);
 
+    // 使用平台标准刷新图标，随当前主题自动适配，不增加独立图片资源。
+    ui->btn_refresh_projects->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    ui->btn_refresh_projects->setIconSize(QSize(20, 20));
+
     connect(ui->project_list, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row >= 0 && row < m_projects.size())
             showProjectDetail(row);
@@ -45,6 +50,8 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     connect(ui->btn_deleteproject, &QPushButton::clicked, this, &ProjectManagerDialog::onDeleteProject);
     connect(ui->btn_openproject,   &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
     connect(ui->btn_mainpage,      &QPushButton::clicked, this, &QDialog::reject);
+    connect(ui->btn_refresh_projects, &QToolButton::clicked,
+            this, &ProjectManagerDialog::onRefreshProjects);
 
     ui->project_list->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(ui->project_list, &QWidget::customContextMenuRequested,
@@ -64,6 +71,12 @@ void ProjectManagerDialog::closeEvent(QCloseEvent *event)
 
 void ProjectManagerDialog::refreshProjectList()
 {
+    // 手动刷新时尽量保持用户当前选择；目录失效时再自然回落到首项。
+    QString selectedPath;
+    const int selectedRow = ui->project_list->currentRow();
+    if (selectedRow >= 0 && selectedRow < m_projects.size())
+        selectedPath = m_projects[selectedRow].path;
+
     m_projects.clear();
     ui->project_list->clear();
 
@@ -95,7 +108,14 @@ void ProjectManagerDialog::refreshProjectList()
     }
 
     if (!m_projects.isEmpty()) {
-        ui->project_list->setCurrentRow(0);
+        int rowToSelect = 0;
+        for (int i = 0; i < m_projects.size(); ++i) {
+            if (m_projects[i].path == selectedPath) {
+                rowToSelect = i;
+                break;
+            }
+        }
+        ui->project_list->setCurrentRow(rowToSelect);
     } else {
         ui->lbl_detailtitle->setText("欢迎使用自动对点向导");
         ui->lbl_stationval->setText("点击左上角 \"新建工程\" 或 \"浏览工程目录\" 打开已有工程");
@@ -111,6 +131,12 @@ void ProjectManagerDialog::refreshProjectList()
         ui->btn_deleteproject->setEnabled(false);
         ui->btn_openproject->setEnabled(false);
     }
+}
+
+void ProjectManagerDialog::onRefreshProjects()
+{
+    // 重新读取配置库并现场检查工程目录，已被移动或删除的工程不再显示。
+    refreshProjectList();
 }
 
 void ProjectManagerDialog::showProjectDetail(int index)

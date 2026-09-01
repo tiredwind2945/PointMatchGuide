@@ -96,6 +96,34 @@
       </widget>
      </item>
      <item>
+      <widget class="QToolButton" name="btn_refresh_projects">
+       <property name="minimumSize">
+        <size>
+         <width>44</width>
+         <height>34</height>
+        </size>
+       </property>
+       <property name="maximumSize">
+        <size>
+         <width>44</width>
+         <height>34</height>
+        </size>
+       </property>
+       <property name="toolTip">
+        <string>刷新最近工程，重新检查工程目录是否存在</string>
+       </property>
+       <property name="accessibleName">
+        <string>刷新最近工程</string>
+       </property>
+       <property name="text">
+        <string>刷新</string>
+       </property>
+       <property name="role" stdset="0">
+        <string notr="true">toolbar</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="ThemePreviewButton" name="btn_theme"/>
      </item>
     </layout>

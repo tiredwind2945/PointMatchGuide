@@ -361,6 +361,8 @@ void UiStyleTest::themesAcrossForms()
     QDialog projects; Ui::ProjectManagerDialog ui; ui.setupUi(&projects);
     QVERIFY(main.findChildren<ThemePreviewButton *>().isEmpty());
     QCOMPARE(projects.findChildren<ThemePreviewButton *>().size(), 1);
+    QVERIFY(ui.btn_refresh_projects);
+    QCOMPARE(ui.btn_refresh_projects->size(), QSize(44, 34));
     manager.bind(ui.btn_theme);
     ui.project_list->addItems({QStringLiteral("样例变电站 · 主厂站对点"),QStringLiteral("备用工程")});
     ui.project_list->setCurrentRow(0);
@@ -393,6 +395,8 @@ void UiStyleTest::themesAcrossForms()
         QCOMPARE(ui.lbl_detailtitle->font().pixelSize(),20);
         QVERIFY(projects.rect().contains(QRect(ui.btn_theme->mapTo(&projects,QPoint()),ui.btn_theme->size())));
         QCOMPARE(ui.btn_theme->size(),QSize(44,34));
+        // 最近工程刷新入口固定在主题按钮左侧，缩放及主题切换均不得错位。
+        QVERIFY(ui.btn_refresh_projects->geometry().right() < ui.btn_theme->geometry().left());
         saveSnapshot(projects,"theme-"+id+"-projects");
         for (int page = 0; page < mainUi.stk_main->count(); ++page) {
             mainUi.stk_main->setCurrentIndex(page);
