@@ -24,11 +24,8 @@ void readRunRecord(const QSqlQuery &query, SequenceForwardingRunRecord &run)
     run.config.ycValueOffset = query.value(9).toDouble();
     run.config.retryCount = query.value(10).toInt();
     run.transferMode = sequenceForwardingTransferModeFromCode(query.value(11).toString());
-    // 运行记录只含一种点类型，补齐对应模式使报告的配置对象自洽。
-    if (run.pointType == PointType::YC)
-        run.config.ycTransferMode = run.transferMode;
-    else
-        run.config.yxTransferMode = run.transferMode;
+    // 运行记录固化了当次任务的全局转发方式，用于报告还原执行参数。
+    run.config.transferMode = run.transferMode;
     run.operatorName = query.value(12).toString();
     run.startedAt = query.value(13).toDateTime();
     run.finishedAt = query.value(14).toDateTime();
@@ -38,8 +35,8 @@ void readRunRecord(const QSqlQuery &query, SequenceForwardingRunRecord &run)
 QString pendingManualSentValue(const SequenceForwardingItem &item,
                                const SequenceForwardingConfig &config)
 {
-    if (sequenceForwardingTransferModeForType(config, item.pointType)
-        != SequenceForwardingTransferMode::Manual || !item.testValue.isValid()) {
+    if (config.transferMode != SequenceForwardingTransferMode::Manual
+        || !item.testValue.isValid()) {
         return {};
     }
     if (item.pointType == PointType::YX && item.testValue.type() == QVariant::Bool)
@@ -60,10 +57,8 @@ void SequenceForwardingStore::createTables()
         " send_interval_ms INTEGER NOT NULL DEFAULT 200 CHECK(send_interval_ms>=0),"
         " yc_value_offset REAL NOT NULL DEFAULT 0,"
         " retry_count INTEGER NOT NULL DEFAULT 0 CHECK(retry_count>=0),"
-        " yx_transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL' "
-        "CHECK(yx_transfer_mode IN ('MANUAL','AUTOMATIC')),"
-        " yc_transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL' "
-        "CHECK(yc_transfer_mode IN ('MANUAL','AUTOMATIC')),"
+        " transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL' "
+        "CHECK(transfer_mode IN ('MANUAL','AUTOMATIC')),"
         " updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)");
     query.exec(
         "CREATE TABLE IF NOT EXISTS sequence_forwarding_run ("
@@ -108,7 +103,7 @@ SequenceForwardingConfig SequenceForwardingStore::loadConfig(int projectId) cons
     if (projectId <= 0)
         return config;
     QSqlQuery query(m_db);
-    query.prepare("SELECT send_interval_ms,yc_value_offset,retry_count,yx_transfer_mode,yc_transfer_mode "
+    query.prepare("SELECT send_interval_ms,yc_value_offset,retry_count,transfer_mode "
                   "FROM sequence_forwarding_config WHERE project_id=?");
     query.addBindValue(projectId);
     if (!query.exec() || !query.next())
@@ -116,8 +111,7 @@ SequenceForwardingConfig SequenceForwardingStore::loadConfig(int projectId) cons
     config.sendIntervalMs = query.value(0).toInt();
     config.ycValueOffset = query.value(1).toDouble();
     config.retryCount = query.value(2).toInt();
-    config.yxTransferMode = sequenceForwardingTransferModeFromCode(query.value(3).toString());
-    config.ycTransferMode = sequenceForwardingTransferModeFromCode(query.value(4).toString());
+    config.transferMode = sequenceForwardingTransferModeFromCode(query.value(3).toString());
     return config;
 }
 
@@ -128,18 +122,17 @@ bool SequenceForwardingStore::saveConfig(int projectId, const SequenceForwarding
     QSqlQuery query(m_db);
     query.prepare(
         "INSERT INTO sequence_forwarding_config("
-        "project_id,send_interval_ms,yc_value_offset,retry_count,yx_transfer_mode,yc_transfer_mode,updated_at) "
-        "VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(project_id) DO UPDATE SET "
+        "project_id,send_interval_ms,yc_value_offset,retry_count,transfer_mode,updated_at) "
+        "VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(project_id) DO UPDATE SET "
         "send_interval_ms=excluded.send_interval_ms,"
         "yc_value_offset=excluded.yc_value_offset,retry_count=excluded.retry_count,"
-        "yx_transfer_mode=excluded.yx_transfer_mode,yc_transfer_mode=excluded.yc_transfer_mode,"
+        "transfer_mode=excluded.transfer_mode,"
         "updated_at=CURRENT_TIMESTAMP");
     query.addBindValue(projectId);
     query.addBindValue(config.sendIntervalMs);
     query.addBindValue(config.ycValueOffset);
     query.addBindValue(config.retryCount);
-    query.addBindValue(sequenceForwardingTransferModeCode(config.yxTransferMode));
-    query.addBindValue(sequenceForwardingTransferModeCode(config.ycTransferMode));
+    query.addBindValue(sequenceForwardingTransferModeCode(config.transferMode));
     if (!query.exec())
         qWarning() << "Save sequence forwarding config failed:" << query.lastError().text();
     return query.isActive();
@@ -163,8 +156,7 @@ int SequenceForwardingStore::beginRun(int projectId, int pointType, int totalCou
     query.addBindValue(config.sendIntervalMs);
     query.addBindValue(config.ycValueOffset);
     query.addBindValue(config.retryCount);
-    query.addBindValue(sequenceForwardingTransferModeCode(
-        sequenceForwardingTransferModeForType(config, pointType)));
+    query.addBindValue(sequenceForwardingTransferModeCode(config.transferMode));
     query.addBindValue(operatorName);
     if (!query.exec()) {
         qWarning() << "Begin sequence forwarding run failed:" << query.lastError().text();

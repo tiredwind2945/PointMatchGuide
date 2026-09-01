@@ -44,7 +44,8 @@ else()
     # 独立测试直接编译公共解析器源文件，不复制实现，也不构建产品或协议库。
     set(POWERCOMMCORE_SOURCE_DIR "${PMG_SELECTION_SOURCE}/../../powercommcore" CACHE PATH "PowerCommCore source root")
     target_sources(pmg_sequenceforwardingselection_test PRIVATE
-        ${POWERCOMMCORE_SOURCE_DIR}/src/data/parser/rcdparser.cpp)
+        ${POWERCOMMCORE_SOURCE_DIR}/src/data/parser/rcdparser.cpp
+        ${POWERCOMMCORE_SOURCE_DIR}/src/data/parser/rcdexpression.cpp)
     target_include_directories(pmg_sequenceforwardingselection_test PRIVATE ${POWERCOMMCORE_SOURCE_DIR}/include)
 endif()
 target_compile_features(pmg_sequenceforwardingselection_test PRIVATE cxx_std_17)

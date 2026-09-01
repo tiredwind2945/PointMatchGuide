@@ -4153,7 +4153,7 @@
                <item>
                 <widget class="QLabel" name="lbl_sequence_forwarding_hint">
                  <property name="text">
-                  <string>按当前页面的 RCD 类型内顺序，将已映射的 IEC 61850 点位逐点转发。遥信和遥测任务相互独立，点击开始转发只执行当前页面。</string>
+                  <string>按当前页面的 RCD 类型内顺序，将已映射的 IEC 61850 点位逐点转发。转发方式同时应用到遥信和遥测，点击开始转发只执行当前页面。</string>
                  </property>
                  <property name="wordWrap">
                   <bool>true</bool>
@@ -4163,12 +4163,52 @@
                <item>
                 <layout class="QHBoxLayout" name="hl_sequence_forwarding_linkstatus">
                  <item>
-                  <widget class="QCheckBox" name="chk_sequence_forwarding_advanced">
+                 <widget class="QCheckBox" name="chk_sequence_forwarding_advanced">
                    <property name="toolTip">
                     <string>显示 IEC 61850 装置模拟调试页面</string>
                    </property>
                    <property name="text">
                     <string>显示高级调试页面</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QFrame" name="line_sequence_forwarding_transfer_mode">
+                   <property name="frameShape">
+                    <enum>QFrame::VLine</enum>
+                   </property>
+                   <property name="frameShadow">
+                    <enum>QFrame::Sunken</enum>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QLabel" name="lbl_sequence_forwarding_transfer_mode">
+                   <property name="text">
+                    <string>转发方式：</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QRadioButton" name="rdo_sequence_forwarding_manual">
+                   <property name="toolTip">
+                    <string>切换后同时应用到遥信转发和遥测转发</string>
+                   </property>
+                   <property name="text">
+                    <string>手动转发</string>
+                   </property>
+                   <property name="checked">
+                    <bool>true</bool>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QRadioButton" name="rdo_sequence_forwarding_automatic">
+                   <property name="toolTip">
+                    <string>切换后同时应用到遥信转发和遥测转发</string>
+                   </property>
+                   <property name="text">
+                    <string>自动转发</string>
                    </property>
                   </widget>
                  </item>
@@ -4216,23 +4256,6 @@
                   <layout class="QVBoxLayout" name="vl_sequence_forwarding_yx">
                    <item>
                     <layout class="QHBoxLayout" name="hl_sequence_forwarding_yx_action">
-                     <item>
-                      <widget class="QRadioButton" name="rdo_sequence_forwarding_yx_manual">
-                       <property name="text">
-                        <string>手动转发</string>
-                       </property>
-                       <property name="checked">
-                        <bool>true</bool>
-                       </property>
-                      </widget>
-                     </item>
-                     <item>
-                      <widget class="QRadioButton" name="rdo_sequence_forwarding_yx_automatic">
-                       <property name="text">
-                        <string>自动转发</string>
-                       </property>
-                      </widget>
-                     </item>
                      <item>
                       <spacer name="horizontalSpacer_38">
                        <property name="orientation">
@@ -4435,23 +4458,6 @@
                   <layout class="QVBoxLayout" name="vl_sequence_forwarding_yc">
                    <item>
                     <layout class="QHBoxLayout" name="hl_sequence_forwarding_yc_action">
-                     <item>
-                      <widget class="QRadioButton" name="rdo_sequence_forwarding_yc_manual">
-                       <property name="text">
-                        <string>手动转发</string>
-                       </property>
-                       <property name="checked">
-                        <bool>true</bool>
-                       </property>
-                      </widget>
-                     </item>
-                     <item>
-                      <widget class="QRadioButton" name="rdo_sequence_forwarding_yc_automatic">
-                       <property name="text">
-                        <string>自动转发</string>
-                       </property>
-                      </widget>
-                     </item>
                      <item>
                       <spacer name="horizontalSpacer_37">
                        <property name="orientation">

@@ -199,7 +199,7 @@ int runEngineTests()
         transport.timeoutMs = 5;
         SequenceForwardingEngine engine(&transport);
         SequenceForwardingConfig config;
-        config.ycTransferMode = SequenceForwardingTransferMode::Automatic;
+        config.transferMode = SequenceForwardingTransferMode::Automatic;
         config.retryCount = 3;
         QString status;
         bool responsive = false, stillRunningAtDeadline = false;
@@ -345,7 +345,7 @@ int runEngineTests()
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
         config.retryCount = 2;
-        config.yxTransferMode = SequenceForwardingTransferMode::Automatic;
+        config.transferMode = SequenceForwardingTransferMode::Automatic;
         transport.failYxOn = true;
         int writeAttempts = 0;
         QObject::connect(&engine, &SequenceForwardingEngine::attemptRecorded,
@@ -370,7 +370,7 @@ int runEngineTests()
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
         config.ycValueOffset = 7.5;
-        config.ycTransferMode = SequenceForwardingTransferMode::Automatic;
+        config.transferMode = SequenceForwardingTransferMode::Automatic;
         ok &= require(engine.start({item(1, 1, PointType::YC, QStringLiteral("YC1")),
                                     item(2, 2, PointType::YC, QStringLiteral("YC2"))}, config),
                       "遥测偏移量任务应启动");
@@ -385,7 +385,7 @@ int runEngineTests()
         SequenceForwardingEngine engine(&transport);
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
-        config.yxTransferMode = SequenceForwardingTransferMode::Manual;
+        config.transferMode = SequenceForwardingTransferMode::Manual;
         auto yx = item(1, 1, PointType::YX, QStringLiteral("YX1"));
         yx.testValue = true;
         ok &= require(engine.start({yx}, config), "手动遥信任务应启动");
@@ -399,7 +399,7 @@ int runEngineTests()
         SequenceForwardingEngine engine(&transport);
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
-        config.ycTransferMode = SequenceForwardingTransferMode::Manual;
+        config.transferMode = SequenceForwardingTransferMode::Manual;
         auto yc = item(1, 1, PointType::YC, QStringLiteral("YC1"));
         yc.testValue = 66.25;
         ok &= require(engine.start({yc}, config), "手动遥测任务应启动");
@@ -412,7 +412,7 @@ int runEngineTests()
         FakeTransport transport;
         SequenceForwardingEngine engine(&transport);
         SequenceForwardingConfig config;
-        config.yxTransferMode = SequenceForwardingTransferMode::Manual;
+        config.transferMode = SequenceForwardingTransferMode::Manual;
         ok &= require(!engine.canStart(
                           {item(1, 1, PointType::YX, QStringLiteral("YX1"))}, config),
                       "手动模式缺少设置值时必须拒绝启动");
@@ -489,8 +489,8 @@ int runEngineTests()
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
         config.ycValueOffset = 0.125;
-        config.ycTransferMode = manual ? SequenceForwardingTransferMode::Manual
-                                      : SequenceForwardingTransferMode::Automatic;
+        config.transferMode = manual ? SequenceForwardingTransferMode::Manual
+                                     : SequenceForwardingTransferMode::Automatic;
         auto point = item(7, 1, PointType::YC, "YC7");
         point.testValue = 7.123456789;
         engine.start({point}, config);
@@ -519,9 +519,8 @@ int runPolicyTests()
     bool ok = true;
 
     SequenceForwardingConfig defaults;
-    ok &= require(defaults.yxTransferMode == SequenceForwardingTransferMode::Manual
-                      && defaults.ycTransferMode == SequenceForwardingTransferMode::Manual,
-                  "两个点类型默认均为手动转发");
+    ok &= require(defaults.transferMode == SequenceForwardingTransferMode::Manual,
+                  "全局转发方式默认应为手动转发");
     for (const auto mode : {SequenceForwardingTransferMode::Manual,
                             SequenceForwardingTransferMode::Automatic}) {
         ok &= require(sequenceForwardingTransferModeFromCode(sequenceForwardingTransferModeCode(mode)) == mode,
@@ -532,12 +531,9 @@ int runPolicyTests()
                       && sequenceForwardingTransferModeFromCode(QStringLiteral("UNKNOWN"))
                           == SequenceForwardingTransferMode::Manual,
                   "空或未知模式代码应安全回退手动模式");
-    defaults.yxTransferMode = SequenceForwardingTransferMode::Automatic;
-    ok &= require(sequenceForwardingTransferModeForType(defaults, PointType::YX)
-                          == SequenceForwardingTransferMode::Automatic
-                      && sequenceForwardingTransferModeForType(defaults, PointType::YC)
-                          == SequenceForwardingTransferMode::Manual,
-                  "遥信遥测模式必须独立读取");
+    defaults.transferMode = SequenceForwardingTransferMode::Automatic;
+    ok &= require(defaults.transferMode == SequenceForwardingTransferMode::Automatic,
+                  "遥信和遥测必须共用全局转发方式");
 
     // 首次加载默认全选；刷新、排序和切换子信号不扩大发送范围。
     const QHash<int, bool> selection{{11, true}, {22, false}};

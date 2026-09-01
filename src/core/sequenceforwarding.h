@@ -8,7 +8,7 @@
 
 #include "dbtypes.h"
 
-/// 顺序转发的值生成方式。每个点类型各自保存当前选择，运行时固定为快照。
+/// 顺序转发的值生成方式。遥信和遥测共用当前选择，运行时固定为快照。
 enum class SequenceForwardingTransferMode
 {
     Manual,
@@ -61,17 +61,9 @@ struct SequenceForwardingConfig
     /// 遥测发送值 = RCD 点号 + 此偏移量。
     double ycValueOffset = 0.0;
     int retryCount = 0;          ///< 每个写入阶段失败后的额外重试次数
-    /// 两个 Tab 的模式独立保存，切换 Tab 不覆盖对方选择。
-    SequenceForwardingTransferMode yxTransferMode = SequenceForwardingTransferMode::Manual;
-    SequenceForwardingTransferMode ycTransferMode = SequenceForwardingTransferMode::Manual;
+    /// 页面上的全局转发方式，同时应用到遥信和遥测任务。
+    SequenceForwardingTransferMode transferMode = SequenceForwardingTransferMode::Manual;
 };
-
-/// 返回某个点类型本轮执行应使用的转发模式。
-inline SequenceForwardingTransferMode sequenceForwardingTransferModeForType(
-    const SequenceForwardingConfig &config, int pointType)
-{
-    return pointType == PointType::YC ? config.ycTransferMode : config.yxTransferMode;
-}
 
 /// 顺序转发运行摘要，既用于页面展示，也用于报告导出。
 struct SequenceForwardingRunRecord

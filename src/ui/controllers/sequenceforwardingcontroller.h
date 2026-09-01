@@ -60,7 +60,7 @@ private:
     void setTaskTableInteractionLocked(QTableWidget *table, bool locked);
     QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage,
                                                    int onlyRcdPointId = 0) const;
-    bool isManualTransferMode(int pointType) const;
+    bool isManualTransferMode() const;
     void applyTransferMode(int pointType);
     void captureManualValues(QTableWidget *table, int pointType);
     QVariant manualValueForRow(QTableWidget *table, int row, int pointType) const;

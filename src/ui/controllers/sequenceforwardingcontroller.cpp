@@ -333,21 +333,19 @@ void SequenceForwardingController::init()
                 ui->spb_sequence_forwarding_retry->setValue(value);
                 saveConfig();
             });
-    const auto transferModeChanged = [this](int pointType, bool checked) {
+    const auto transferModeChanged = [this](bool checked) {
         if (!checked)
             return;
-        applyTransferMode(pointType);
+        // 转发方式是页面级配置，切换一次必须同时刷新两类任务的控件和执行规则。
+        applyTransferMode(PointType::YX);
+        applyTransferMode(PointType::YC);
         saveConfig();
         updateActionButtons();
     };
-    connect(ui->rdo_sequence_forwarding_yx_manual, &QRadioButton::toggled, this,
-            [transferModeChanged](bool checked) { transferModeChanged(PointType::YX, checked); });
-    connect(ui->rdo_sequence_forwarding_yx_automatic, &QRadioButton::toggled, this,
-            [transferModeChanged](bool checked) { transferModeChanged(PointType::YX, checked); });
-    connect(ui->rdo_sequence_forwarding_yc_manual, &QRadioButton::toggled, this,
-            [transferModeChanged](bool checked) { transferModeChanged(PointType::YC, checked); });
-    connect(ui->rdo_sequence_forwarding_yc_automatic, &QRadioButton::toggled, this,
-            [transferModeChanged](bool checked) { transferModeChanged(PointType::YC, checked); });
+    connect(ui->rdo_sequence_forwarding_manual, &QRadioButton::toggled, this,
+            transferModeChanged);
+    connect(ui->rdo_sequence_forwarding_automatic, &QRadioButton::toggled, this,
+            transferModeChanged);
 
     if (m_engine) {
         connect(m_engine, &SequenceForwardingEngine::pointDispatching, this,
@@ -588,7 +586,7 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
         menu.addSeparator();
         QAction *forwardAction = menu.addAction(QStringLiteral("转发此点"));
         bool manualValueValid = true;
-        if (isManualTransferMode(pointType)) {
+        if (isManualTransferMode()) {
             const QVariant value = manualValueForRow(table, row, pointType);
             bool yxValue = false;
             double ycValue = 0.0;
@@ -629,7 +627,7 @@ void SequenceForwardingController::setAllExecutableSelected(QTableWidget *table,
 
 void SequenceForwardingController::applyManualValueToChecked(int pointType)
 {
-    if (!isManualTransferMode(pointType) || (m_engine && m_engine->isRunning()))
+    if (!isManualTransferMode() || (m_engine && m_engine->isRunning()))
         return;
 
     QTableWidget *table = tableForType(ui, pointType);
@@ -1055,7 +1053,7 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
                 if (!executable)
                     selection->setCheckState(Qt::Unchecked);
                 if (auto *manualEditor = table->cellWidget(row, kColumnConfiguredValue))
-                    manualEditor->setEnabled(isManualTransferMode(pointType) && executable);
+                    manualEditor->setEnabled(isManualTransferMode() && executable);
                 // 保留编辑器、勾选和手动值；同一 RCD 的投影行同步，但不动无关行。
                 if (auto *editor = qobject_cast<QComboBox *>(table->cellWidget(row, kColumnChildSignal))) {
                     const QSignalBlocker editorBlocker(editor);
@@ -1086,16 +1084,14 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
     updateActionButtons();
 }
 
-bool SequenceForwardingController::isManualTransferMode(int pointType) const
+bool SequenceForwardingController::isManualTransferMode() const
 {
-    return pointType == PointType::YX
-        ? ui->rdo_sequence_forwarding_yx_manual->isChecked()
-        : ui->rdo_sequence_forwarding_yc_manual->isChecked();
+    return ui->rdo_sequence_forwarding_manual->isChecked();
 }
 
 void SequenceForwardingController::applyTransferMode(int pointType)
 {
-    const bool manual = isManualTransferMode(pointType);
+    const bool manual = isManualTransferMode();
     const bool running = m_engine && m_engine->isRunning();
     const auto mode = qMakePair(manual, running);
     if (m_appliedTransferModes.contains(pointType)
@@ -1242,9 +1238,7 @@ SequenceForwardingConfig SequenceForwardingController::currentConfig() const
     config.sendIntervalMs = ui->spb_sequence_forwarding_interval->value();
     config.ycValueOffset = ui->dsb_sequence_forwarding_yc_offset->value();
     config.retryCount = ui->spb_sequence_forwarding_retry->value();
-    config.yxTransferMode = isManualTransferMode(PointType::YX)
-        ? SequenceForwardingTransferMode::Manual : SequenceForwardingTransferMode::Automatic;
-    config.ycTransferMode = isManualTransferMode(PointType::YC)
+    config.transferMode = isManualTransferMode()
         ? SequenceForwardingTransferMode::Manual : SequenceForwardingTransferMode::Automatic;
     return config;
 }
@@ -1260,23 +1254,17 @@ void SequenceForwardingController::loadConfig()
     const QSignalBlocker ycBlocker(ui->dsb_sequence_forwarding_yc_offset);
     const QSignalBlocker retryBlocker(ui->spb_sequence_forwarding_retry);
     const QSignalBlocker ycRetryBlocker(ui->spb_sequence_forwarding_yc_retry);
-    const QSignalBlocker yxManualBlocker(ui->rdo_sequence_forwarding_yx_manual);
-    const QSignalBlocker yxAutoBlocker(ui->rdo_sequence_forwarding_yx_automatic);
-    const QSignalBlocker ycManualBlocker(ui->rdo_sequence_forwarding_yc_manual);
-    const QSignalBlocker ycAutoBlocker(ui->rdo_sequence_forwarding_yc_automatic);
+    const QSignalBlocker manualBlocker(ui->rdo_sequence_forwarding_manual);
+    const QSignalBlocker autoBlocker(ui->rdo_sequence_forwarding_automatic);
     ui->spb_sequence_forwarding_interval->setValue(config.sendIntervalMs);
     ui->spb_sequence_forwarding_yc_interval->setValue(config.sendIntervalMs);
     ui->dsb_sequence_forwarding_yc_offset->setValue(config.ycValueOffset);
     ui->spb_sequence_forwarding_retry->setValue(config.retryCount);
     ui->spb_sequence_forwarding_yc_retry->setValue(config.retryCount);
-    ui->rdo_sequence_forwarding_yx_manual->setChecked(
-        config.yxTransferMode == SequenceForwardingTransferMode::Manual);
-    ui->rdo_sequence_forwarding_yx_automatic->setChecked(
-        config.yxTransferMode == SequenceForwardingTransferMode::Automatic);
-    ui->rdo_sequence_forwarding_yc_manual->setChecked(
-        config.ycTransferMode == SequenceForwardingTransferMode::Manual);
-    ui->rdo_sequence_forwarding_yc_automatic->setChecked(
-        config.ycTransferMode == SequenceForwardingTransferMode::Automatic);
+    ui->rdo_sequence_forwarding_manual->setChecked(
+        config.transferMode == SequenceForwardingTransferMode::Manual);
+    ui->rdo_sequence_forwarding_automatic->setChecked(
+        config.transferMode == SequenceForwardingTransferMode::Automatic);
     applyTransferMode(PointType::YX);
     applyTransferMode(PointType::YC);
 }
@@ -1310,7 +1298,7 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
             ? rcdPointId == onlyRcdPointId
             : selectItem->checkState() == Qt::Checked;
         if (selected && selectItem->data(kRoleExecutable).toBool()) {
-            if (isManualTransferMode(pointType)) {
+            if (isManualTransferMode()) {
                 const QVariant value = manualValueForRow(table, row, pointType);
                 bool valid = false;
                 bool yxValue = false;
@@ -1415,7 +1403,7 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId)
     }
     // 手动模式的值与顺序已在任务项快照中固定，不沿用自动模式的等待或重试策略。
     SequenceForwardingConfig config = savedConfig;
-    if (isManualTransferMode(pointType)) {
+    if (isManualTransferMode()) {
         config.sendIntervalMs = 0;
         config.retryCount = 0;
     }
@@ -1471,7 +1459,7 @@ void SequenceForwardingController::updateActionButtons()
             if (table->item(row, kColumnSelect)->checkState() == Qt::Checked
                 && table->item(row, kColumnSelect)->data(kRoleExecutable).toBool()) {
                 hasChecked = true;
-                if (!isManualTransferMode(pointType))
+                if (!isManualTransferMode())
                     return true;
                 const QVariant value = manualValueForRow(table, row, pointType);
                 bool yxValue = false;
@@ -1499,10 +1487,8 @@ void SequenceForwardingController::updateActionButtons()
     }
     ui->btn_sequence_forwarding_yx_stop->setEnabled(running);
     ui->btn_sequence_forwarding_yc_stop->setEnabled(running);
-    for (QRadioButton *button : {ui->rdo_sequence_forwarding_yx_manual,
-                                 ui->rdo_sequence_forwarding_yx_automatic,
-                                 ui->rdo_sequence_forwarding_yc_manual,
-                                 ui->rdo_sequence_forwarding_yc_automatic}) {
+    for (QRadioButton *button : {ui->rdo_sequence_forwarding_manual,
+                                 ui->rdo_sequence_forwarding_automatic}) {
         button->setEnabled(!running);
     }
     for (QCheckBox *filter : {ui->chk_sequence_forwarding_yx_failures_only,

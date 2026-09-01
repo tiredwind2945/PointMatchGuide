@@ -49,10 +49,8 @@ struct Page {
         CONTROL(spb_sequence_forwarding_retry, QSpinBox);
         CONTROL(spb_sequence_forwarding_yc_interval, QSpinBox);
         CONTROL(spb_sequence_forwarding_yc_retry, QSpinBox);
-        CONTROL(rdo_sequence_forwarding_yx_automatic, QRadioButton);
-        CONTROL(rdo_sequence_forwarding_yx_manual, QRadioButton);
-        CONTROL(rdo_sequence_forwarding_yc_automatic, QRadioButton);
-        CONTROL(rdo_sequence_forwarding_yc_manual, QRadioButton);
+        CONTROL(rdo_sequence_forwarding_automatic, QRadioButton);
+        CONTROL(rdo_sequence_forwarding_manual, QRadioButton);
         CONTROL(lbl_sequence_forwarding_interval, QLabel);
         CONTROL(lbl_sequence_forwarding_retry, QLabel);
         CONTROL(lbl_sequence_forwarding_yx_rule, QLabel);
@@ -70,13 +68,7 @@ struct Page {
         CONTROL(lbl_sequence_forwarding_yc_succeeded, QLabel);
         CONTROL(lbl_sequence_forwarding_yc_failed, QLabel);
 #undef CONTROL
-        for (auto *radio : {ui.rdo_sequence_forwarding_yx_automatic,
-                            ui.rdo_sequence_forwarding_yx_manual,
-                            ui.rdo_sequence_forwarding_yc_automatic,
-                            ui.rdo_sequence_forwarding_yc_manual})
-            radio->setAutoExclusive(false);
-        ui.rdo_sequence_forwarding_yx_automatic->setChecked(true);
-        ui.rdo_sequence_forwarding_yc_automatic->setChecked(true);
+        ui.rdo_sequence_forwarding_automatic->setChecked(true);
         controller = std::make_unique<SequenceForwardingController>(&ui, nullptr);
         controller->init();
         controller->reloadTaskTables();
@@ -142,6 +134,7 @@ private slots:
     void missingChildAndFailedSave();
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
+    void globalTransferModeAppliesToBothTables();
     void childSignalNames_data();
     void childSignalNames();
     void duplicateChildNamesStayDistinct();
@@ -351,8 +344,7 @@ void SequenceForwardingSelectionTest::typeMismatchPreservesFiltersAndManualValue
     QVERIFY(db.saveRcdMergedMember(project, rcd.id, 4, "wrong-type", false) > 0);
     Page page;
     auto *table = page.table(PointType::YX);
-    page.ui.rdo_sequence_forwarding_yx_automatic->setChecked(false);
-    page.ui.rdo_sequence_forwarding_yx_manual->setChecked(true);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     auto *manual = qobject_cast<QComboBox *>(table->cellWidget(0, Manual));
     auto *child = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
     auto *header = qobject_cast<FilterHeaderView *>(table->horizontalHeader());
@@ -372,6 +364,28 @@ void SequenceForwardingSelectionTest::typeMismatchPreservesFiltersAndManualValue
     QVERIFY(manual->isEnabled());
     QCOMPARE(table->item(0, Select)->checkState(), Qt::Unchecked);
     QCOMPARE(manual->currentData(), QVariant(true));
+}
+
+void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    QVERIFY(seed(PointType::YC, 1));
+    Page page;
+
+    // 一个全局选择同时控制两张任务表，并持久化为唯一的领域配置。
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    QVERIFY(!page.table(PointType::YX)->isColumnHidden(Manual));
+    QVERIFY(!page.table(PointType::YC)->isColumnHidden(Manual));
+    QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
+                 DBManager::instance().currentProjectId()).transferMode,
+             SequenceForwardingTransferMode::Manual);
+
+    page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
+    QVERIFY(page.table(PointType::YX)->isColumnHidden(Manual));
+    QVERIFY(page.table(PointType::YC)->isColumnHidden(Manual));
+    QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
+                 DBManager::instance().currentProjectId()).transferMode,
+             SequenceForwardingTransferMode::Automatic);
 }
 
 void SequenceForwardingSelectionTest::childSignalNames_data()

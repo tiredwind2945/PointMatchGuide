@@ -39,17 +39,16 @@ int runStoreTests()
     config.sendIntervalMs = 320;
     config.ycValueOffset = 12.5;
     config.retryCount = 2;
-    config.yxTransferMode = SequenceForwardingTransferMode::Automatic;
-    config.ycTransferMode = SequenceForwardingTransferMode::Manual;
+    config.transferMode = SequenceForwardingTransferMode::Automatic;
     ok &= require(store.saveConfig(1, config), "发送参数应可保存");
     const SequenceForwardingConfig restored = store.loadConfig(1);
     ok &= require(restored.sendIntervalMs == 320
                       && qFuzzyCompare(restored.ycValueOffset + 1.0, 13.5)
                       && restored.retryCount == 2
-                      && restored.yxTransferMode == SequenceForwardingTransferMode::Automatic
-                      && restored.ycTransferMode == SequenceForwardingTransferMode::Manual,
+                      && restored.transferMode == SequenceForwardingTransferMode::Automatic,
                   "发送参数应完整恢复");
 
+    config.transferMode = SequenceForwardingTransferMode::Manual;
     const int runId = store.beginRun(1, PointType::YC, 2, config, QStringLiteral("operator"));
     ok &= require(runId > 0, "应创建顺序转发运行记录");
     ok &= require(store.beginRun(1, PointType::YK, 1, config, QString()) == 0,
@@ -211,8 +210,8 @@ int runPersistenceTests()
         SequenceForwardingConfig config;
         config.sendIntervalMs = 0;
         config.ycValueOffset = 0.125;
-        config.ycTransferMode = scenario == 1 ? SequenceForwardingTransferMode::Manual
-                                             : SequenceForwardingTransferMode::Automatic;
+        config.transferMode = scenario == 1 ? SequenceForwardingTransferMode::Manual
+                                            : SequenceForwardingTransferMode::Automatic;
         SequenceForwardingItem point;
         point.rcdPointId = point.scdPointId = point.orderIndex = 1;
         point.pointNo = 7;

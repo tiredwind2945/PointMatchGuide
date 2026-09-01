@@ -457,10 +457,8 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_config
     send_interval_ms INTEGER NOT NULL DEFAULT 200 CHECK(send_interval_ms >= 0),
     yc_value_offset  REAL NOT NULL DEFAULT 0,
     retry_count      INTEGER NOT NULL DEFAULT 0 CHECK(retry_count >= 0),
-    yx_transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL'
-        CHECK(yx_transfer_mode IN ('MANUAL', 'AUTOMATIC')),
-    yc_transfer_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL'
-        CHECK(yc_transfer_mode IN ('MANUAL', 'AUTOMATIC')),
+    transfer_mode    VARCHAR(16) NOT NULL DEFAULT 'MANUAL'
+        CHECK(transfer_mode IN ('MANUAL', 'AUTOMATIC')),
     updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

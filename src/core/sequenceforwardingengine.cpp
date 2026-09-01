@@ -83,8 +83,7 @@ bool SequenceForwardingEngine::canStart(const QVector<SequenceForwardingItem> &i
     }
     // Engine 也校验手动快照，防止非 UI 调用者绕过页面后把空值写入模型。
     for (const auto &item : items) {
-        if (sequenceForwardingTransferModeForType(config, item.pointType)
-            != SequenceForwardingTransferMode::Manual) {
+        if (config.transferMode != SequenceForwardingTransferMode::Manual) {
             continue;
         }
         bool yxValue = false;
@@ -105,8 +104,7 @@ bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items, int 
     config.sendIntervalMs = intervalMs;
     config.ycValueOffset = ycValueOffset;
     // 兼容旧便捷接口：它语义上一直是自动规则，不应受 UI 默认手动模式影响。
-    config.yxTransferMode = SequenceForwardingTransferMode::Automatic;
-    config.ycTransferMode = SequenceForwardingTransferMode::Automatic;
+    config.transferMode = SequenceForwardingTransferMode::Automatic;
     return start(std::move(items), config);
 }
 
@@ -207,8 +205,7 @@ void SequenceForwardingEngine::processCurrent()
 
     m_phaseAttemptCount = 0;
     m_attemptNo = 0;
-    const SequenceForwardingTransferMode transferMode =
-        sequenceForwardingTransferModeForType(m_config, item.pointType);
+    const SequenceForwardingTransferMode transferMode = m_config.transferMode;
     if (transferMode == SequenceForwardingTransferMode::Manual) {
         if (item.pointType == PointType::YX) {
             if (!SequenceForwardingPolicy::manualYxValue(item.testValue, m_yxManualValue)) {
@@ -403,8 +400,7 @@ void SequenceForwardingEngine::finishCurrent(const QString &status, const QStrin
     result.reason = reason;
     // 执行前取消时保留手动计划值，但不能伪造完成时刻或已确认发送值。
     if (status == QLatin1String("PENDING")) {
-        if (sequenceForwardingTransferModeForType(m_config, result.item.pointType)
-            == SequenceForwardingTransferMode::Manual)
+        if (m_config.transferMode == SequenceForwardingTransferMode::Manual)
             result.sentValue = m_currentSentValue;
     } else {
         result.finishedAt = QDateTime::currentDateTime();
