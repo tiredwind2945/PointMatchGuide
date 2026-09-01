@@ -18,6 +18,7 @@ private slots:
     void actualFacadeDoesNotQueuePerFrame();
     void legacySignalsKeepFullPayload();
     void boundsGiAndDisconnect();
+    void classifiesFrameFunctions();
     void pendingWakeupWaitsForConsumption();
 };
 
@@ -125,12 +126,44 @@ void Iec61850TrafficTest::boundsGiAndDisconnect()
     buffer.recordReport({1, {}, {}, "IED", {}});
     buffer.forgetAssociation(1);
     snapshot = buffer.take();
-    QCOMPARE(snapshot.frames.size(), 1);
-    QCOMPARE(snapshot.omittedPreviews, quint64(2));
+    QCOMPARE(snapshot.frames.size(), 3);
+    QCOMPARE(snapshot.omittedPreviews, quint64(0));
+    QCOMPARE(snapshot.frames.at(0).function, TrafficFrameFunction::GeneralInterrogation);
+    QCOMPARE(snapshot.frames.at(1).function, TrafficFrameFunction::GeneralInterrogation);
+    QCOMPARE(snapshot.frames.at(2).function, TrafficFrameFunction::Unknown);
     QVERIFY(snapshot.reports.isEmpty());
     QVERIFY(buffer.take().frames.isEmpty());
     buffer.setEnabled(false);
     QVERIFY(!buffer.recordReport({1, {}, {}, "IED", {}}));
+}
+
+void Iec61850TrafficTest::classifiesFrameFunctions()
+{
+    const auto wrapMms = [](const QByteArray &pdu) {
+        QByteArray frame = QByteArray::fromHex("020103a0");
+        frame.append(char(pdu.size()));
+        frame.append(pdu);
+        return frame;
+    };
+    Internal::ServerTrafficBuffer buffer;
+    buffer.setEnabled(true);
+    QVERIFY(buffer.recordFrame(wrapMms(QByteArray::fromHex("a300")), true));
+    QVERIFY(buffer.recordFrame(wrapMms(QByteArray::fromHex("a005020101a400")), false));
+    QVERIFY(buffer.recordFrame(wrapMms(QByteArray::fromHex("a105020101a500")), true));
+    QVERIFY(buffer.recordFrame("RCB$RptEna", false));
+    QVERIFY(buffer.recordFrame("CSWI1$Oper", false));
+    buffer.beginGi(QStringLiteral("IED/LLN0.RP.RCB"));
+    QVERIFY(buffer.recordFrame(wrapMms(QByteArray::fromHex("a300")), true));
+    buffer.endGi(QStringLiteral("IED/LLN0.RP.RCB"));
+
+    const auto frames = buffer.take().frames;
+    QCOMPARE(frames.size(), 6);
+    QCOMPARE(frames.at(0).function, TrafficFrameFunction::DataChange);
+    QCOMPARE(frames.at(1).function, TrafficFrameFunction::Read);
+    QCOMPARE(frames.at(2).function, TrafficFrameFunction::Write);
+    QCOMPARE(frames.at(3).function, TrafficFrameFunction::ReportControl);
+    QCOMPARE(frames.at(4).function, TrafficFrameFunction::Control);
+    QCOMPARE(frames.at(5).function, TrafficFrameFunction::GeneralInterrogation);
 }
 
 void Iec61850TrafficTest::pendingWakeupWaitsForConsumption()

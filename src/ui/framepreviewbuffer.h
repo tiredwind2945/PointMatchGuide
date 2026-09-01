@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QQueue>
+#include <QString>
 #include <QTimer>
 
 class QListWidget;
@@ -21,9 +22,15 @@ public:
 
     explicit FramePreviewBuffer(QListWidget *view, QObject *parent = nullptr);
     void enqueue(const QByteArray &raw, bool sent, int originalBytes = 0,
-                 const QDateTime &observedAt = {});
+                 const QDateTime &observedAt = {}, const QString &function = {});
     void discardPending();
     int pendingFrameCount() const { return m_pending.size(); }
+    /// 空字符串显示全部；其他值仅显示功能分类完全相同的报文，并作用于后续新报文。
+    void setFunctionFilter(const QString &function);
+    QString functionFilter() const { return m_functionFilter; }
+    int visibleFrameCount() const;
+    /// 将列表当前可见报文按显示顺序导出为 UTF-8 文本。
+    bool exportCurrentFrames(const QString &path, QString *errorMessage = nullptr) const;
 
 signals:
     /// 一批显示完成，omitted 是本批之前因预览队列满而省略的帧数。
@@ -36,9 +43,11 @@ private:
         QDateTime receivedAt;
         int originalBytes = 0;
         bool sent = false;
+        QString function;
     };
     QPointer<QListWidget> m_view;
     QQueue<Frame> m_pending;
     QTimer m_timer;
     quint64 m_omitted = 0;
+    QString m_functionFilter;
 };

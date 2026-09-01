@@ -315,7 +315,7 @@ void Simu61850Controller::init()
 
     // 事件日志右键菜单（参照 104 通信事件）
     setupEventListContextMenu(m_view.events);
-    setupEventListContextMenu(m_view.frames);
+    setupFrameListContextMenu();
     connect(m_view.iedTree, &QTreeView::clicked, this, &Simu61850Controller::onIedClicked);
 
     // 过滤栏信号
@@ -454,14 +454,14 @@ bool Simu61850Controller::ensureServer()
             this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
     connect(server, &Ported61850Server::frameSent, this,
             [this](const QByteArray &raw) {
-                if (Iec61850Simu::shouldDisplayRawFrame(!m_activeGiReports.isEmpty()))
-                    m_framePreview->enqueue(raw, true);
+                m_framePreview->enqueue(raw, true, 0, {},
+                    m_activeGiReports.isEmpty() ? QStringLiteral("MMS通信")
+                                                : QStringLiteral("总召"));
             },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::frameReceived, this,
             [this](const QByteArray &raw) {
-                if (Iec61850Simu::shouldDisplayRawFrame(!m_activeGiReports.isEmpty()))
-                    m_framePreview->enqueue(raw, false);
+                m_framePreview->enqueue(raw, false, 0, {}, QStringLiteral("MMS通信"));
             },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::errorOccurred, this,

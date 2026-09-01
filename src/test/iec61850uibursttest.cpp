@@ -3,9 +3,11 @@
 #include "core/simucommunicationeventpolicy.h"
 
 #include <QElapsedTimer>
+#include <QFile>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <memory>
 
@@ -15,6 +17,7 @@ class Iec61850UiBurstTest final : public QObject
 private slots:
     void previewBurstYieldsToUi();
     void previewBoundsAndLifecycle();
+    void filtersAndExportsVisibleFrames();
     void associationStateIsImmediateAndLocal();
     void reloadAndEmptyModel();
     void doiDescriptionsUseFullDomain();
@@ -73,10 +76,11 @@ void Iec61850UiBurstTest::previewBoundsAndLifecycle()
     QVERIFY(view.item(0)->foreground() != view.item(1)->foreground());
     // 生产线程已裁剪的帧仍需保留原长度和到达时间，不能伪装成完整的短报文。
     const QDateTime observed(QDate(2026, 8, 31), QTime(12, 34, 56, 123));
-    preview.enqueue(QByteArray::fromHex("aabb"), true, 65536, observed);
+    preview.enqueue(QByteArray::fromHex("aabb"), true, 65536, observed,
+                    QStringLiteral("总召"));
     QTRY_COMPARE(preview.pendingFrameCount(), 0);
     QVERIFY(view.item(2)->text().contains(QStringLiteral("65536")));
-    QVERIFY(view.item(2)->text().startsWith(QStringLiteral("[12:34:56.123]")));
+    QVERIFY(view.item(2)->text().startsWith(QStringLiteral("总召：[12:34:56.123]")));
     const int previousBatches = batches.count();
     preview.enqueue("old service", true);
     preview.discardPending();
@@ -92,6 +96,49 @@ void Iec61850UiBurstTest::previewBoundsAndLifecycle()
     QTRY_COMPARE(orphan.pendingFrameCount(), 0);
     orphan.enqueue("ignored", false);
     QCOMPARE(orphan.pendingFrameCount(), 0);
+}
+
+void Iec61850UiBurstTest::filtersAndExportsVisibleFrames()
+{
+    QListWidget view;
+    FramePreviewBuffer preview(&view);
+    preview.enqueue(QByteArray::fromHex("0102"), true, 0,
+                    QDateTime(QDate(2026, 9, 1), QTime(12, 0, 0, 1)),
+                    QStringLiteral("总召"));
+    preview.enqueue(QByteArray::fromHex("aabb"), true, 0,
+                    QDateTime(QDate(2026, 9, 1), QTime(12, 0, 0, 2)),
+                    QStringLiteral("变位"));
+    QTRY_COMPARE(preview.pendingFrameCount(), 0);
+    QCOMPARE(preview.visibleFrameCount(), 2);
+
+    preview.setFunctionFilter(QStringLiteral("总召"));
+    QCOMPARE(preview.functionFilter(), QStringLiteral("总召"));
+    QCOMPARE(preview.visibleFrameCount(), 1);
+    QVERIFY(!view.item(0)->isHidden());
+    QVERIFY(view.item(1)->isHidden());
+    // 当前筛选持续作用于新到报文，不能只过滤菜单打开前已有的行。
+    preview.enqueue(QByteArray::fromHex("ccdd"), false, 0,
+                    QDateTime(QDate(2026, 9, 1), QTime(12, 0, 0, 3)),
+                    QStringLiteral("变位"));
+    QTRY_COMPARE(preview.pendingFrameCount(), 0);
+    QCOMPARE(preview.visibleFrameCount(), 1);
+    QVERIFY(view.item(2)->isHidden());
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("筛选报文.txt"));
+    QString error;
+    QVERIFY2(preview.exportCurrentFrames(path, &error), qPrintable(error));
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QString exported = QString::fromUtf8(file.readAll());
+    exported.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    QCOMPARE(exported, QStringLiteral("总召：[12:00:00.001] TX  01 02\n"));
+    preview.setFunctionFilter(QString());
+    QCOMPARE(preview.visibleFrameCount(), 3);
+    QVERIFY(!preview.exportCurrentFrames(QString(), &error));
+    QVERIFY(!error.isEmpty());
 }
 
 namespace {

@@ -47,7 +47,6 @@ private slots:
     void pointReceiverPolicy();
     void scdPointsAreNormalized();
     void scdUnsupportedPointsAreIgnored();
-    void rawFramesAreSuppressedDuringGeneralInterrogation();
     void rawFrameCacheIsBounded();
 };
 
@@ -299,13 +298,6 @@ void Iec61850SimuHelperTest::pointReceiverPolicy()
     QVERIFY(!Iec61850Simu::pointHasReceiver(false, true, gooseRefs, QString()));
     // 异常状态：两条接收路径均不可用时必须拒绝。
     QVERIFY(!Iec61850Simu::pointHasReceiver(false, false, gooseRefs, target));
-}
-
-void Iec61850SimuHelperTest::rawFramesAreSuppressedDuringGeneralInterrogation()
-{
-    // 总召期间仅显示开始/完成摘要；结束后普通通信帧必须恢复显示。
-    QVERIFY(!Iec61850Simu::shouldDisplayRawFrame(true));
-    QVERIFY(Iec61850Simu::shouldDisplayRawFrame(false));
 }
 
 void Iec61850SimuHelperTest::rawFrameCacheIsBounded()

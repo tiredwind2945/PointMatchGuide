@@ -183,7 +183,7 @@ private slots:
         const PowerComm::Iec61850::ReportControlState &state);
     void onReportSubmitted(const PowerComm::Iec61850::ReportDispatchInfo &dispatch);
     void onTrafficSnapshot(const PowerComm::Iec61850::ServerTrafficSnapshot &snapshot);
-    /// 总召为批量报告，只展示开始/完成摘要并暂时抑制逐帧 UI 输出。
+    /// 总召为批量报告：展示开始/完成摘要，并为有界报文预览提供功能边界。
     void onGeneralInterrogationStarted(const QString &reportReference, int itemCount);
     void onGeneralInterrogationFinished(const QString &reportReference, int segmentCount,
                                         int itemCount, qint64 elapsedMs);
@@ -210,6 +210,8 @@ private:
     void updateIedTreeStatus();
     /// 刷新逐 association 的连接、RCB、RptEna 与报告提交状态。
     void updateClientSessionTable();
+    /// 报文列表右键菜单：复制、按功能筛选、导出当前可见报文、清空。
+    void setupFrameListContextMenu();
     /// 接入和 Report/RCB 状态合并刷新；连接准入及点运行态仍立即更新。
     void scheduleClientSessionTableRefresh();
     void refreshAssociationPointState(const QString &iedName);
@@ -282,7 +284,7 @@ private:
     int m_pendingReportControlEnabledCount = 0;
     int m_pendingReportControlDisabledCount = 0;
     Iec61850ClientReadinessConfig m_clientReadinessConfig;
-    /// 活跃总召期间不把大量原始报告帧逐条投递到主线程报文列表。
+    /// 活跃总召报告集合，用于事件摘要和兼容逐帧模式下的功能标注。
     QSet<QString> m_activeGiReports;
     bool m_forwardUpdateInProgress = false;
     void bindAsyncUpdates();
