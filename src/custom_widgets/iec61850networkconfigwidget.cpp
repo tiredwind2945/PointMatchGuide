@@ -2,14 +2,17 @@
 #include "ui_iec61850networkconfigwidget.h"
 
 #include "ui/simuuihelper.h"
-
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHeaderView>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
-#include <QStyle>
+#include <QPainter>
+#include <QPalette>
+#include <QPixmap>
 #include <QToolButton>
 #include <QRadioButton>
 #include <QRegularExpression>
@@ -23,8 +26,12 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850NetworkConfigWidget>())
 {
     ui->setupUi(this);
-    ui->btn_refresh_netcards->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-    ui->btn_refresh_netcards->setIconSize(QSize(18, 18));
+    // 与项目管理页的刷新按钮共用尺寸、留白和主题图标规则。
+    ui->btn_refresh_netcards->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
+    refreshNetworkCardsButtonIcon();
+    // 应用色板随主题切换后重新着色，不让自定义控件反向依赖主题管理服务。
+    connect(qApp, &QApplication::paletteChanged, this,
+            [this](const QPalette &) { refreshNetworkCardsButtonIcon(); });
     connect(ui->btn_refresh_netcards, &QToolButton::clicked,
             this, &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested);
     ui->tbw_ied_addresses->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -86,6 +93,22 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
             emit networkSideChanged(true);
     });
     applyBNetworkEnablement();
+}
+
+void Iec61850NetworkConfigWidget::refreshNetworkCardsButtonIcon()
+{
+    QPixmap pixmap(QStringLiteral(":/theme/refresh.svg"));
+    if (pixmap.isNull()) {
+        ui->btn_refresh_netcards->setIcon({});
+        return;
+    }
+
+    QPainter painter(&pixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(),
+                     ui->btn_refresh_netcards->palette().color(QPalette::ButtonText));
+    painter.end();
+    ui->btn_refresh_netcards->setIcon(QIcon(pixmap));
 }
 
 Iec61850NetworkConfigWidget::~Iec61850NetworkConfigWidget() = default;

@@ -98,6 +98,12 @@ private slots:
         });
         auto *button = widget.findChild<QToolButton *>(QStringLiteral("btn_refresh_netcards"));
         QVERIFY(button);
+        // 刷新按钮与项目管理页保持同一视觉规格，并使用主题图标资源。
+        QCOMPARE(button->minimumSize(), QSize(44, 34));
+        QCOMPARE(button->maximumSize(), QSize(44, 34));
+        QCOMPARE(button->iconSize(), QSize(30, 20));
+        QCOMPARE(button->accessibleName(), QStringLiteral("刷新网卡列表"));
+        QVERIFY(!button->icon().isNull());
         button->click();
         QCOMPARE(widget.fields().netcard, edited.netcard);
         QCOMPARE(widget.fields().ip, edited.ip);

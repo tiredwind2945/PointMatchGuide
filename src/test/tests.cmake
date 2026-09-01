@@ -1078,15 +1078,16 @@ add_executable(pmg_iec61850networkconfigdialog_test
     custom_widgets/iec61850networkconfigwidget.cpp
     custom_widgets/iec61850networkconfigwidget.ui
     core/iec61850networkvalidation.cpp
+    pointmatchguide.qrc
 )
 target_include_directories(pmg_iec61850networkconfigdialog_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_iec61850networkconfigdialog_test PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Test)
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Svg Qt5::Network Qt5::Test)
 if(WIN32)
     target_link_libraries(pmg_iec61850networkconfigdialog_test PRIVATE ws2_32 iphlpapi)
 endif()
 set_target_properties(pmg_iec61850networkconfigdialog_test PROPERTIES
-    AUTOMOC ON AUTOUIC ON AUTORCC OFF)
+    AUTOMOC ON AUTOUIC ON AUTORCC ON)
 add_test(NAME iec61850networkconfigdialog COMMAND pmg_iec61850networkconfigdialog_test)
 
 # IEC 61850 网络请求构建纯逻辑：主 IP 取界面填写值、IED 侧 IP 作副 IP、

@@ -59,6 +59,8 @@ signals:
     void copyIedAddressesRequested();
 
 private:
+    /// 使用主题资源重绘刷新图标，使其颜色始终匹配当前主题。
+    void refreshNetworkCardsButtonIcon();
     void selectNetworkCard(const QString &card);
     void refreshIedAddressColumn();
     void setAllIedsChecked(bool checked);
