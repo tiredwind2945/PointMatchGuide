@@ -363,6 +363,8 @@ void UiStyleTest::themesAcrossForms()
     QCOMPARE(projects.findChildren<ThemePreviewButton *>().size(), 1);
     QVERIFY(ui.btn_refresh_projects);
     QCOMPARE(ui.btn_refresh_projects->size(), QSize(44, 34));
+    QCOMPARE(ui.btn_refresh_projects->iconSize(), QSize(30, 20));
+    QVERIFY(!QPixmap(QStringLiteral(":/theme/refresh.svg")).isNull());
     manager.bind(ui.btn_theme);
     ui.project_list->addItems({QStringLiteral("样例变电站 · 主厂站对点"),QStringLiteral("备用工程")});
     ui.project_list->setCurrentRow(0);

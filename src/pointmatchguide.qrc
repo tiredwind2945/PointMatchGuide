@@ -34,6 +34,7 @@
         <file alias="sun.svg">resources/theme/sun.svg</file>
         <file alias="moon.svg">resources/theme/moon.svg</file>
         <file alias="check.svg">resources/theme/check.svg</file>
+        <file alias="refresh.svg">resources/theme/refresh.svg</file>
     </qresource>
     <qresource prefix="/import">
         <file alias="importpage.qss">resources/import/importpage.qss</file>

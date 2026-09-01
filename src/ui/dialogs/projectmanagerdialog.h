@@ -42,6 +42,7 @@ private slots:
 
 private:
     void refreshProjectList();
+    void refreshProjectsButtonIcon();
     void showProjectDetail(int index);
     bool createProjectDir(const QString &parentDir, const QString &projectName);
 

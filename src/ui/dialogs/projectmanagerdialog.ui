@@ -118,6 +118,12 @@
        <property name="text">
         <string>刷新</string>
        </property>
+       <property name="iconSize">
+        <size>
+         <width>30</width>
+         <height>20</height>
+        </size>
+       </property>
        <property name="role" stdset="0">
         <string notr="true">toolbar</string>
        </property>

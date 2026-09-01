@@ -19,7 +19,8 @@
 #include <QInputDialog>
 #include <QStandardPaths>
 #include <QCloseEvent>
-#include <QStyle>
+#include <QPainter>
+#include <QPixmap>
 #include "ui/thememanager.h"
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
@@ -34,12 +35,15 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     ui->splitter->setSizes({3000, 6000});
 
     // 与主窗口共用应用级主题，避免局部 QSS 锁死标准配色。
-    if (auto *themes = ThemeManager::applicationInstance())
+    if (auto *themes = ThemeManager::applicationInstance()) {
         themes->bind(ui->btn_theme);
+        connect(themes, &ThemeManager::themeChanged, this,
+                [this](AppTheme) { refreshProjectsButtonIcon(); });
+    }
 
-    // 使用平台标准刷新图标，随当前主题自动适配，不增加独立图片资源。
-    ui->btn_refresh_projects->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-    ui->btn_refresh_projects->setIconSize(QSize(20, 20));
+    // 与主题按钮使用相同的几何约束，图标颜色由当前主题色板统一生成。
+    ui->btn_refresh_projects->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
+    refreshProjectsButtonIcon();
 
     connect(ui->project_list, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row >= 0 && row < m_projects.size())
@@ -137,6 +141,23 @@ void ProjectManagerDialog::onRefreshProjects()
 {
     // 重新读取配置库并现场检查工程目录，已被移动或删除的工程不再显示。
     refreshProjectList();
+}
+
+void ProjectManagerDialog::refreshProjectsButtonIcon()
+{
+    QPixmap pixmap(QStringLiteral(":/theme/refresh.svg"));
+    if (pixmap.isNull()) {
+        ui->btn_refresh_projects->setIcon({});
+        return;
+    }
+
+    // SVG 只描述轮廓；运行时按按钮前景色着色，保持与主题按钮完全一致。
+    QPainter painter(&pixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(), ui->btn_refresh_projects->palette()
+                                      .color(QPalette::ButtonText));
+    painter.end();
+    ui->btn_refresh_projects->setIcon(QIcon(pixmap));
 }
 
 void ProjectManagerDialog::showProjectDetail(int index)
