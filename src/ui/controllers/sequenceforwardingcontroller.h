@@ -40,8 +40,6 @@ public:
 signals:
     /// 运行结束后通知主报告页刷新最新顺序转发记录。
     void reportDataChanged();
-    /// 请求主窗口跳转到报告页。
-    void reportNavigationRequested();
 
 private:
     void setupTable(QTableWidget *table);
@@ -59,7 +57,8 @@ private:
     /// 运行快照创建后冻结两张任务表，避免运行中修改选择或合成子信号。
     void setTaskTableInteractionLocked(QTableWidget *table, bool locked);
     QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage,
-                                                   int onlyRcdPointId = 0) const;
+                                                   int onlyRcdPointId = 0,
+                                                   bool forceManual = false) const;
     bool isManualTransferMode() const;
     void applyTransferMode(int pointType);
     void captureManualValues(QTableWidget *table, int pointType);
@@ -71,10 +70,14 @@ private:
     void startCurrentType(int pointType);
     /// 单点转发使用实时通信状态做前置门禁，避免双击入口绕过右键可用性判断。
     bool isSinglePointChannelReady(QTableWidget *table, int row) const;
+    /// 把单点手动值同步写入缓存、编辑器及单元格展示文本。
+    bool setManualValueForRow(QTableWidget *table, int pointType, int row,
+                              const QVariant &value);
     /// 单点手动转发缺少设置值时弹窗补齐，并同步回表格编辑器。
     bool ensureSinglePointManualValue(QTableWidget *table, int pointType, int row);
-    void startSinglePoint(QTableWidget *table, int pointType, int row);
-    void startType(int pointType, int onlyRcdPointId = 0);
+    void startSinglePoint(QTableWidget *table, int pointType, int row,
+                          bool useInvertedYxValue = false);
+    void startType(int pointType, int onlyRcdPointId = 0, bool forceManual = false);
     void updateActionButtons();
     void updateRowState(const SequenceForwardingResult &result);
     void persistResult(const SequenceForwardingResult &result);

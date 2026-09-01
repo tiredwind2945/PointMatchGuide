@@ -47,11 +47,16 @@ public:
     quint64 requestUpdate(const QString &reference, int pointType, const QVariant &value,
                           const QDateTime &) override
     {
-        // 不回送完成信号，让测试只观察“弹窗确认后已派发”的边界，避免完成提示框干扰。
         lastReference = reference;
         lastPointType = pointType;
         updateValues.append(value);
-        return ++nextRequestId;
+        const quint64 requestId = ++nextRequestId;
+        if (completeUpdates) {
+            QTimer::singleShot(0, this, [this, requestId] {
+                emit updateFinished(requestId, PointMatchTransport::UpdateResult::Updated);
+            });
+        }
+        return requestId;
     }
     bool sendRemoteControl(int, bool) override { return true; }
     bool sendSetpoint(int, double) override { return true; }
@@ -62,6 +67,7 @@ public:
     quint64 nextRequestId = 0;
     bool serverRunning = true;
     bool reportReceiverReady = true;
+    bool completeUpdates = false;
 };
 
 struct Page {
@@ -182,6 +188,9 @@ private slots:
     void globalTransferModeAppliesToBothTables();
     void doubleClickRequiresCommunicationReady_data();
     void doubleClickRequiresCommunicationReady();
+    void doubleClickYxUsesInverseValue_data();
+    void doubleClickYxUsesInverseValue();
+    void completionDoesNotOpenDialog();
     void doubleClickMasterNamePromptsAndForwards_data();
     void doubleClickMasterNamePromptsAndForwards();
     void childSignalNames_data();
@@ -482,8 +491,97 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
 void SequenceForwardingSelectionTest::doubleClickMasterNamePromptsAndForwards_data()
 {
     QTest::addColumn<int>("type");
-    QTest::newRow("YX") << PointType::YX;
     QTest::newRow("YC") << PointType::YC;
+}
+
+void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue_data()
+{
+    QTest::addColumn<bool>("hasValue");
+    QTest::addColumn<bool>("currentValue");
+    QTest::addColumn<bool>("automaticMode");
+    QTest::addColumn<bool>("expectedValue");
+    QTest::newRow("empty-to-close") << false << false << false << true;
+    QTest::newRow("close-to-open") << true << true << false << false;
+    QTest::newRow("open-to-close") << true << false << false << true;
+    QTest::newRow("automatic-empty-to-close") << false << false << true << true;
+}
+
+void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
+{
+    QFETCH(bool, hasValue);
+    QFETCH(bool, currentValue);
+    QFETCH(bool, automaticMode);
+    QFETCH(bool, expectedValue);
+    QVERIFY(seed(PointType::YX, 1));
+    RecordingTransport transport;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    if (automaticMode)
+        page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
+    else
+        page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    auto *table = page.table(PointType::YX);
+    auto *valueEditor = qobject_cast<QComboBox *>(table->cellWidget(0, Manual));
+    QVERIFY(valueEditor);
+    if (hasValue)
+        valueEditor->setCurrentIndex(currentValue ? 2 : 1);
+
+    bool dialogOpened = false;
+    QTimer::singleShot(0, &page.owner, [&] {
+        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        dialogOpened = true;
+        dialog->reject();
+    });
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_COMPARE(transport.updateValues.size(), 1);
+    QVERIFY(!dialogOpened);
+    QCOMPARE(transport.updateValues.first(), QVariant(expectedValue));
+    QCOMPARE(table->item(0, Manual)->text(),
+             expectedValue ? QStringLiteral("合") : QStringLiteral("分"));
+    if (automaticMode) {
+        // 双击是一次临时手动变位，不能改掉页面统一的自动转发配置。
+        QVERIFY(page.ui.rdo_sequence_forwarding_automatic->isChecked());
+        QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
+                     DBManager::instance().currentProjectId()).transferMode,
+                 SequenceForwardingTransferMode::Automatic);
+    }
+}
+
+void SequenceForwardingSelectionTest::completionDoesNotOpenDialog()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    bool runFinished = false;
+    connect(&engine, &SequenceForwardingEngine::finished, &page.owner,
+            [&](int, int, int, int, SequenceForwardingFinishReason) {
+        runFinished = true;
+    });
+
+    bool completionDialogOpened = false;
+    QTimer modalWatcher;
+    modalWatcher.setInterval(1);
+    connect(&modalWatcher, &QTimer::timeout, &page.owner, [&] {
+        QWidget *modal = QApplication::activeModalWidget();
+        if (!modal)
+            return;
+        completionDialogOpened = true;
+        modal->close();
+    });
+    modalWatcher.start();
+    QVERIFY(QMetaObject::invokeMethod(page.table(PointType::YX), "cellDoubleClicked",
+                                     Qt::DirectConnection, Q_ARG(int, 0),
+                                     Q_ARG(int, MasterName)));
+    QTRY_VERIFY(runFinished);
+    QCoreApplication::processEvents();
+    modalWatcher.stop();
+    QVERIFY(!completionDialogOpened);
 }
 
 void SequenceForwardingSelectionTest::doubleClickMasterNamePromptsAndForwards()
@@ -527,13 +625,8 @@ void SequenceForwardingSelectionTest::doubleClickMasterNamePromptsAndForwards()
     QVERIFY(acceptedDialogFound);
     QTRY_COMPARE(transport.updateValues.size(), 1);
     QCOMPARE(transport.lastPointType, type);
-    if (type == PointType::YX) {
-        QCOMPARE(transport.updateValues.first(), QVariant(false));
-        QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("分"));
-    } else {
-        QCOMPARE(transport.updateValues.first().toDouble(), 12.5);
-        QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("12.500"));
-    }
+    QCOMPARE(transport.updateValues.first().toDouble(), 12.5);
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("12.500"));
 }
 
 void SequenceForwardingSelectionTest::childSignalNames_data()

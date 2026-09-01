@@ -472,14 +472,6 @@ void MainWindow::initAcceptanceReportPage()
         connect(m_sequenceForwardingController.get(),
                 &SequenceForwardingController::reportDataChanged,
                 m_reportCtrl, &ReportPageController::refresh);
-        connect(m_sequenceForwardingController.get(),
-            &SequenceForwardingController::reportNavigationRequested,
-            this, [this]() {
-                ui->stepBar->setCurrentStep(5);
-                ui->stk_main->setCurrentIndex(4);
-                if (m_reportCtrl)
-                m_reportCtrl->refresh();
-            });
     }
     m_reportCtrl->refresh();
 }
