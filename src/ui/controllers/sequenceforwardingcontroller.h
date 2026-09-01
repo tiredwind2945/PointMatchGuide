@@ -63,7 +63,10 @@ private:
     void applyTransferMode(int pointType);
     void captureManualValues(QTableWidget *table, int pointType);
     QVariant manualValueForRow(QTableWidget *table, int row, int pointType) const;
-    void createManualValueEditor(QTableWidget *table, int row, int pointType, int rcdPointId);
+    void createManualValueEditor(QTableWidget *table, int row, int pointType,
+                                 int rcdPointId, int pointNo);
+    /// 偏移量变化后统一重置手动遥测值，保证表格展示与共享参数立即一致。
+    void resetManualYcValues(double ycValueOffset);
     SequenceForwardingConfig currentConfig() const;
     void loadConfig();
     void saveConfig();
@@ -72,12 +75,15 @@ private:
     bool isSinglePointChannelReady(QTableWidget *table, int row) const;
     /// 把单点手动值同步写入缓存、编辑器及单元格展示文本。
     bool setManualValueForRow(QTableWidget *table, int pointType, int row,
-                              const QVariant &value);
-    /// 单点手动转发缺少设置值时弹窗补齐，并同步回表格编辑器。
+                              const QVariant &value, bool updateActions = true);
+    /// 单点手动遥测完成后推进该行下一次发送值；失败结果保留原值重试。
+    void advanceSingleManualYcValue(const SequenceForwardingResult &result);
+    /// 单点手动值缺失时：遥测按共享偏移量恢复，遥信由用户选择，并同步回表格。
     bool ensureSinglePointManualValue(QTableWidget *table, int pointType, int row);
     void startSinglePoint(QTableWidget *table, int pointType, int row,
                           bool useInvertedYxValue = false);
-    void startType(int pointType, int onlyRcdPointId = 0, bool forceManual = false);
+    void startType(int pointType, int onlyRcdPointId = 0, bool forceManual = false,
+                   bool advanceManualYcAfterSuccess = false);
     void updateActionButtons();
     void updateRowState(const SequenceForwardingResult &result);
     void persistResult(const SequenceForwardingResult &result);
@@ -103,6 +109,8 @@ private:
     /// 未开始运行时的手动设置值；以稳定的 RCD 主键保存，页面重载不丢失。
     QHash<int, QVariant> m_manualValues;
     int m_manualValuesProjectId = 0;
+    /// 仅标记由双击/右键发起的单点手动遥测，批量任务完成时不自动改设置值。
+    int m_advancingManualYcPointId = 0;
     /// 仅用于页面切换的轻量判断；导入完成时仍通过 reloadTaskTables 强制刷新。
     int m_loadedProjectId = 0;
     bool m_taskTablesLoaded = false;

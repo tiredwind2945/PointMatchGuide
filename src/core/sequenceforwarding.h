@@ -61,8 +61,8 @@ struct SequenceForwardingItem
 struct SequenceForwardingConfig
 {
     int sendIntervalMs = 200;
-    /// 遥测发送值 = RCD 点号 + 此偏移量。
-    double ycValueOffset = 0.0;
+    /// 自动遥测值和手动遥测初始值/单点步进共用此偏移量。
+    double ycValueOffset = 0.1;
     int retryCount = 0;          ///< 每个写入阶段失败后的额外重试次数
     /// 页面上的全局转发方式，同时应用到遥信和遥测任务。
     SequenceForwardingTransferMode transferMode = SequenceForwardingTransferMode::Manual;
@@ -155,6 +155,12 @@ bool manualYxValue(const QVariant &configuredValue, bool &value);
 
 /// 校验手动遥测设置值；拒绝无效、NaN 和 Inf。
 bool manualYcValue(const QVariant &configuredValue, double &value);
+
+/// 手动遥测首次展示值为 RCD 点号加统一偏移量，供页面初始化和空值恢复共用。
+bool initialManualYcValue(int pointNo, double ycValueOffset, double &value);
+
+/// 单点手动遥测成功后生成下一次发送值；每次递增统一偏移量。
+bool nextManualYcValue(double sentValue, double ycValueOffset, double &value);
 
 /// 记录值可无损转换回发送目标，避免固定小数位截断。
 QString formatYcValue(double value);

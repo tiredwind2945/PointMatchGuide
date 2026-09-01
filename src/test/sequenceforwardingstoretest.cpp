@@ -35,6 +35,9 @@ int runStoreTests()
     store.setDatabase(db);
     store.createTables();
 
+    ok &= require(qAbs(store.loadConfig(1).ycValueOffset - 0.1) < 0.000001,
+                  "未保存配置时遥测偏移量默认应为 0.1");
+
     SequenceForwardingConfig config;
     config.sendIntervalMs = 320;
     config.ycValueOffset = 12.5;

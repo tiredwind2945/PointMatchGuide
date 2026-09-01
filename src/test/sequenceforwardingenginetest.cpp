@@ -713,6 +713,16 @@ int runPolicyTests()
     ok &= require(!SequenceForwardingPolicy::manualYcValue(
                       QVariant(std::numeric_limits<double>::infinity()), ycValue),
                   "手动遥测 Inf 应拒绝发送");
+    ok &= require(SequenceForwardingPolicy::initialManualYcValue(60, 0.1, ycValue)
+                      && qAbs(ycValue - 60.1) < 0.000001,
+                  "手动遥测初始值应使用共享偏移量");
+    ok &= require(SequenceForwardingPolicy::nextManualYcValue(ycValue, 0.25, ycValue)
+                      && qAbs(ycValue - 60.35) < 0.000001,
+                  "手动遥测单点成功后应继续增加共享偏移量");
+    double overflowYcValue = 0.0;
+    ok &= require(!SequenceForwardingPolicy::nextManualYcValue(
+                      std::numeric_limits<double>::max(), 0.1, overflowYcValue),
+                  "手动遥测步进产生 Inf 时应拒绝更新下一次值");
 
     // buildTaskRows：任务表以主站点表为行基准。
     {

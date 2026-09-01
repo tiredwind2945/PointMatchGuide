@@ -313,7 +313,11 @@ void SequenceForwardingController::init()
             });
     connect(ui->dsb_sequence_forwarding_yc_offset,
             QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
-            &SequenceForwardingController::saveConfig);
+            [this](double value) {
+                saveConfig();
+                // 共享参数改变后立即重算手动值，避免首发值和后续步进使用不同偏移量。
+                resetManualYcValues(value);
+            });
     connect(ui->spb_sequence_forwarding_retry,
             QOverload<int>::of(&QSpinBox::valueChanged), this,
             [this](int value) {
@@ -379,6 +383,7 @@ void SequenceForwardingController::init()
                     persistResult(result);
                     if (!m_persistenceFailed)
                         updateRowState(result);
+                    advanceSingleManualYcValue(result);
                 });
         connect(m_engine, &SequenceForwardingEngine::attemptRecorded,
                 this, &SequenceForwardingController::persistAttempt);
@@ -397,6 +402,7 @@ void SequenceForwardingController::init()
                     else
                         setStatusText(activeType, summary);
                     finishActiveRun(total, completed, succeeded, failed, reason);
+                    m_advancingManualYcPointId = 0;
                     updateActionButtons();
                 });
         connect(m_engine, &SequenceForwardingEngine::readinessChanged,
@@ -464,6 +470,7 @@ void SequenceForwardingController::reset()
     m_persistenceFailed = false;
     m_manualValues.clear();
     m_manualValuesProjectId = 0;
+    m_advancingManualYcPointId = 0;
     m_loadedProjectId = 0;
     m_taskTablesLoaded = false;
     m_taskRcdPoints.clear();
@@ -885,14 +892,14 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             table->item(row, kColumnMasterName)->setToolTip(
                 pointType == PointType::YX
                     ? QStringLiteral("双击按当前设置值反向变位；空值按合位发送。")
-                    : QStringLiteral("双击转发此点；手动模式未设置值时会提示输入。"));
+                    : QStringLiteral("双击发送当前值；成功后自动增加当前遥测偏移量。"));
         }
         setTextItem(table, row, kColumnPointNo,
                     hasRcd ? QString::number(rcd.pointNo) : QStringLiteral("—"));
         setTextItem(table, row, kColumnName,
                     hasRcd ? rcd.name : QStringLiteral("—"));
         if (hasRcd)
-            createManualValueEditor(table, row, pointType, rcd.id);
+            createManualValueEditor(table, row, pointType, rcd.id, rcd.pointNo);
         else
             setTextItem(table, row, kColumnConfiguredValue, QStringLiteral("—"));
         setTextItem(table, row, kColumnRcdReference,
@@ -1141,11 +1148,15 @@ void SequenceForwardingController::applyTransferMode(int pointType)
         for (QWidget *widget : {static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_interval),
                                 static_cast<QWidget *>(ui->spb_sequence_forwarding_yc_interval),
                                 static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_retry),
-                                static_cast<QWidget *>(ui->spb_sequence_forwarding_yc_retry),
-                                static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_offset),
-                                static_cast<QWidget *>(ui->dsb_sequence_forwarding_yc_offset)}) {
+                                static_cast<QWidget *>(ui->spb_sequence_forwarding_yc_retry)}) {
             widget->setVisible(!manual);
             widget->setEnabled(!manual && !running);
+        }
+        // 偏移量同时服务手动和自动遥测，两种模式都应可直接查看和修改。
+        for (QWidget *widget : {static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_offset),
+                                static_cast<QWidget *>(ui->dsb_sequence_forwarding_yc_offset)}) {
+            widget->setVisible(true);
+            widget->setEnabled(!running);
         }
         ui->btn_sequence_forwarding_yc_start->setText(
             manual ? QStringLiteral("按设置值转发") : QStringLiteral("开始自动转发"));
@@ -1197,7 +1208,8 @@ QVariant SequenceForwardingController::manualValueForRow(QTableWidget *table, in
 }
 
 void SequenceForwardingController::createManualValueEditor(QTableWidget *table, int row,
-                                                            int pointType, int rcdPointId)
+                                                            int pointType, int rcdPointId,
+                                                            int pointNo)
 {
     setTextItem(table, row, kColumnConfiguredValue, {});
     if (pointType == PointType::YX) {
@@ -1228,9 +1240,17 @@ void SequenceForwardingController::createManualValueEditor(QTableWidget *table, 
     auto *editor = new QLineEdit(table);
     editor->setPlaceholderText(QStringLiteral("请输入数值"));
     editor->setValidator(new QDoubleValidator(-1000000000.0, 1000000000.0, 3, editor));
-    const QVariant savedValue = m_manualValues.value(rcdPointId);
-    if (savedValue.isValid())
-        editor->setText(QString::number(savedValue.toDouble(), 'f', 3));
+    QVariant savedValue = m_manualValues.value(rcdPointId);
+    double ycValue = 0.0;
+    if (!SequenceForwardingPolicy::manualYcValue(savedValue, ycValue)
+        && SequenceForwardingPolicy::initialManualYcValue(
+               pointNo, ui->dsb_sequence_forwarding_yc_offset->value(), ycValue)) {
+        // 新加载的遥测行直接提供可发送值，用户无需逐点输入即可双击转发。
+        savedValue = ycValue;
+        m_manualValues.insert(rcdPointId, savedValue);
+    }
+    if (SequenceForwardingPolicy::manualYcValue(savedValue, ycValue))
+        editor->setText(QString::number(ycValue, 'f', 3));
     table->item(row, kColumnConfiguredValue)->setText(editor->text());
     table->setCellWidget(row, kColumnConfiguredValue, editor);
     connect(editor, &QLineEdit::textChanged, this,
@@ -1388,6 +1408,25 @@ void SequenceForwardingController::startCurrentType(int pointType)
     startType(pointType);
 }
 
+void SequenceForwardingController::resetManualYcValues(double ycValueOffset)
+{
+    if (m_engine && m_engine->isRunning())
+        return;
+    QTableWidget *table = tableForType(ui, PointType::YC);
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const int rcdPointId = rcdPointIdForRow(table, row);
+        const auto rcd = m_taskRcdPoints.constFind(rcdPointId);
+        double initialValue = 0.0;
+        if (rcdPointId > 0 && rcd != m_taskRcdPoints.constEnd()
+            && SequenceForwardingPolicy::initialManualYcValue(
+                rcd->pointNo, ycValueOffset, initialValue)) {
+            // 批量重算只在末尾刷新一次按钮，避免大表按行触发全表扫描。
+            setManualValueForRow(table, PointType::YC, row, initialValue, false);
+        }
+    }
+    updateActionButtons();
+}
+
 bool SequenceForwardingController::isSinglePointChannelReady(QTableWidget *table, int row) const
 {
     if (!m_engine || !table || row < 0 || row >= table->rowCount())
@@ -1399,7 +1438,8 @@ bool SequenceForwardingController::isSinglePointChannelReady(QTableWidget *table
 }
 
 bool SequenceForwardingController::setManualValueForRow(QTableWidget *table, int pointType,
-                                                         int row, const QVariant &value)
+                                                         int row, const QVariant &value,
+                                                         bool updateActions)
 {
     const int rcdPointId = rcdPointIdForRow(table, row);
     if (rcdPointId <= 0)
@@ -1437,8 +1477,37 @@ bool SequenceForwardingController::setManualValueForRow(QTableWidget *table, int
         if (QTableWidgetItem *display = table->item(row, kColumnConfiguredValue))
             display->setText(text);
     }
-    updateActionButtons();
+    if (updateActions)
+        updateActionButtons();
     return true;
+}
+
+void SequenceForwardingController::advanceSingleManualYcValue(
+    const SequenceForwardingResult &result)
+{
+    if (result.item.rcdPointId != m_advancingManualYcPointId)
+        return;
+    // 一个单点运行只产生一个最终结果；无论成功失败都先清标记，避免重复推进。
+    m_advancingManualYcPointId = 0;
+    if (result.item.pointType != PointType::YC
+        || result.status != QLatin1String("COMPLETED")) {
+        return;
+    }
+
+    double sentValue = 0.0;
+    double nextValue = 0.0;
+    if (!SequenceForwardingPolicy::manualYcValue(result.sentValue, sentValue)
+        || !SequenceForwardingPolicy::nextManualYcValue(
+               sentValue, ui->dsb_sequence_forwarding_yc_offset->value(), nextValue)) {
+        return;
+    }
+    QTableWidget *table = tableForType(ui, PointType::YC);
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (rcdPointIdForRow(table, row) == result.item.rcdPointId) {
+            setManualValueForRow(table, PointType::YC, row, nextValue);
+            return;
+        }
+    }
 }
 
 bool SequenceForwardingController::ensureSinglePointManualValue(QTableWidget *table,
@@ -1456,6 +1525,16 @@ bool SequenceForwardingController::ensureSinglePointManualValue(QTableWidget *ta
     if (valid)
         return true;
 
+    if (pointType == PointType::YC) {
+        const int rcdPointId = rcdPointIdForRow(table, row);
+        double initialValue = 0.0;
+        // 遥测空值按共享偏移量恢复，保证双击入口不再要求用户补充输入。
+        return SequenceForwardingPolicy::initialManualYcValue(
+                   m_taskRcdPoints.value(rcdPointId).pointNo,
+                   ui->dsb_sequence_forwarding_yc_offset->value(), initialValue)
+            && setManualValueForRow(table, pointType, row, initialValue);
+    }
+
     const QTableWidgetItem *masterNameItem = table->item(row, kColumnMasterName);
     const QTableWidgetItem *rcdNameItem = table->item(row, kColumnName);
     QString pointName = masterNameItem ? masterNameItem->text().trimmed() : QString();
@@ -1464,28 +1543,16 @@ bool SequenceForwardingController::ensureSinglePointManualValue(QTableWidget *ta
     if (pointName.isEmpty())
         pointName = QStringLiteral("当前点");
 
-    if (pointType == PointType::YX) {
-        bool accepted = false;
-        const QString selected = QInputDialog::getItem(
-            table->window(), QStringLiteral("设置遥信转发值"),
-            QStringLiteral("主站点“%1”尚未设置值，请选择本次转发值：").arg(pointName),
-            {QStringLiteral("分"), QStringLiteral("合")}, 0, false, &accepted);
-        if (!accepted)
-            return false;
+    bool accepted = false;
+    const QString selected = QInputDialog::getItem(
+        table->window(), QStringLiteral("设置遥信转发值"),
+        QStringLiteral("主站点“%1”尚未设置值，请选择本次转发值：").arg(pointName),
+        {QStringLiteral("分"), QStringLiteral("合")}, 0, false, &accepted);
+    if (!accepted)
+        return false;
 
-        return setManualValueForRow(table, pointType, row,
-                                    selected == QLatin1String("合"));
-    } else {
-        bool accepted = false;
-        const double value = QInputDialog::getDouble(
-            table->window(), QStringLiteral("设置遥测转发值"),
-            QStringLiteral("主站点“%1”尚未设置值，请输入本次转发值：").arg(pointName),
-            0.0, -1000000000.0, 1000000000.0, 3, &accepted);
-        if (!accepted)
-            return false;
-
-        return setManualValueForRow(table, pointType, row, value);
-    }
+    return setManualValueForRow(table, pointType, row,
+                                selected == QLatin1String("合"));
 }
 
 void SequenceForwardingController::startSinglePoint(QTableWidget *table, int pointType, int row,
@@ -1528,10 +1595,12 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
     } else if (!ensureSinglePointManualValue(table, pointType, row)) {
         return;
     }
-    startType(pointType, rcdPointIdForRow(table, row), invertedYx);
+    const bool advanceManualYc = pointType == PointType::YC && isManualTransferMode();
+    startType(pointType, rcdPointIdForRow(table, row), invertedYx, advanceManualYc);
 }
 
-void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, bool forceManual)
+void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, bool forceManual,
+                                             bool advanceManualYcAfterSuccess)
 {
     if (!m_engine)
         return;
@@ -1540,6 +1609,7 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
         setStatusText(pointType, QStringLiteral("已有任务在运行，请先等待完成或停止。"));
         return;
     }
+    m_advancingManualYcPointId = 0;
     QString snapshotError;
     auto snapshot = buildSnapshot(pointType, &snapshotError, onlyRcdPointId, forceManual);
     if (snapshot.isEmpty()) {
@@ -1592,12 +1662,17 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
     for (const auto &item : snapshot)
         selectedIds.insert(item.rcdPointId);
     SequenceForwardingTable::beginRun(tableForType(ui, pointType), selectedIds);
+    m_advancingManualYcPointId = advanceManualYcAfterSuccess
+        && config.transferMode == SequenceForwardingTransferMode::Manual
+        && pointType == PointType::YC && snapshot.size() == 1
+        ? onlyRcdPointId : 0;
     if (!m_engine->start(snapshot, config)) {
         DBManager::instance().finishSequenceForwardingRun(
             m_activeRunId, QStringLiteral("START_FAILED"), 0, 0, 0);
         m_activeRunId = 0;
         m_activeProjectId = 0;
         m_activePointType = PointType::Unknown;
+        m_advancingManualYcPointId = 0;
         setStatusText(pointType, QStringLiteral("启动前链路状态发生变化，任务未执行。"));
     }
 }

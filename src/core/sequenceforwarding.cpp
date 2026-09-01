@@ -156,6 +156,28 @@ bool manualYcValue(const QVariant &configuredValue, double &value)
     return true;
 }
 
+bool initialManualYcValue(int pointNo, double ycValueOffset, double &value)
+{
+    const double candidate = double(pointNo) + ycValueOffset;
+    if (qIsNaN(candidate) || qIsInf(candidate)) {
+        value = 0.0;
+        return false;
+    }
+    value = candidate;
+    return true;
+}
+
+bool nextManualYcValue(double sentValue, double ycValueOffset, double &value)
+{
+    const double candidate = sentValue + ycValueOffset;
+    if (qIsNaN(candidate) || qIsInf(candidate) || candidate == sentValue) {
+        value = 0.0;
+        return false;
+    }
+    value = candidate;
+    return true;
+}
+
 QVector<SequenceForwardingRow> buildTaskRows(int pointType,
     const QVector<RcdPointRecord> &rcdPoints,
     const QVector<MasterPointRecord> &masterPoints,

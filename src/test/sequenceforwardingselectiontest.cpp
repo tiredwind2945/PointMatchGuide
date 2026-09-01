@@ -53,7 +53,7 @@ public:
         const quint64 requestId = ++nextRequestId;
         if (completeUpdates) {
             QTimer::singleShot(0, this, [this, requestId] {
-                emit updateFinished(requestId, PointMatchTransport::UpdateResult::Updated);
+                emit updateFinished(requestId, completionResult);
             });
         }
         return requestId;
@@ -68,6 +68,8 @@ public:
     bool serverRunning = true;
     bool reportReceiverReady = true;
     bool completeUpdates = false;
+    PointMatchTransport::UpdateResult completionResult =
+        PointMatchTransport::UpdateResult::Updated;
 };
 
 struct Page {
@@ -191,8 +193,8 @@ private slots:
     void doubleClickYxUsesInverseValue_data();
     void doubleClickYxUsesInverseValue();
     void completionDoesNotOpenDialog();
-    void doubleClickMasterNamePromptsAndForwards_data();
-    void doubleClickMasterNamePromptsAndForwards();
+    void doubleClickYcUsesDefaultAndAdvances();
+    void failedDoubleClickYcKeepsCurrentValue();
     void childSignalNames_data();
     void childSignalNames();
     void duplicateChildNamesStayDistinct();
@@ -483,15 +485,10 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
     QCoreApplication::processEvents();
     QVERIFY(!dialogOpened);
-    QVERIFY(table->item(0, Manual)->text().isEmpty());
+    QCOMPARE(table->item(0, Manual)->text(),
+             type == PointType::YC ? QStringLiteral("1.100") : QString());
     QCOMPARE(transport.updateValues.size(), 0);
     QVERIFY(table->toolTip().startsWith(QStringLiteral("无法转发：")));
-}
-
-void SequenceForwardingSelectionTest::doubleClickMasterNamePromptsAndForwards_data()
-{
-    QTest::addColumn<int>("type");
-    QTest::newRow("YC") << PointType::YC;
 }
 
 void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue_data()
@@ -584,49 +581,57 @@ void SequenceForwardingSelectionTest::completionDoesNotOpenDialog()
     QVERIFY(!completionDialogOpened);
 }
 
-void SequenceForwardingSelectionTest::doubleClickMasterNamePromptsAndForwards()
+void SequenceForwardingSelectionTest::doubleClickYcUsesDefaultAndAdvances()
 {
-    QFETCH(int, type);
-    QVERIFY(seed(type, 1));
+    QVERIFY(seed(PointType::YC, 1));
     RecordingTransport transport;
+    transport.completeUpdates = true;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
-    auto *table = page.table(type);
+    auto *table = page.table(PointType::YC);
     QVERIFY(table->item(0, Select)->data(ExecutableRole).toBool());
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.100"));
+    QVERIFY(page.ui.dsb_sequence_forwarding_yc_offset->isVisibleTo(&page.owner));
 
-    bool cancelledDialogFound = false;
-    QTimer::singleShot(0, &page.owner, [&] {
-        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-        if (!dialog)
-            return;
-        cancelledDialogFound = true;
-        dialog->reject();
-    });
-    // 取消补值不能启动转发，也不能污染设置值。
+    // 现有自动偏移量也是手动初始值和步进值，修改后当前表格立即统一重算。
+    page.ui.dsb_sequence_forwarding_yc_offset->setValue(0.25);
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.250"));
+
+    // 首次双击直接发送初始化值，成功结果返回后按共享偏移量准备下一次值。
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
-    QVERIFY(cancelledDialogFound);
-    QCOMPARE(transport.updateValues.size(), 0);
-    QVERIFY(table->item(0, Manual)->text().isEmpty());
-
-    bool acceptedDialogFound = false;
-    QTimer::singleShot(0, &page.owner, [&] {
-        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-        if (!dialog)
-            return;
-        acceptedDialogFound = true;
-        if (type == PointType::YC)
-            dialog->setDoubleValue(12.5);
-        dialog->accept();
-    });
-    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
-                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
-    QVERIFY(acceptedDialogFound);
     QTRY_COMPARE(transport.updateValues.size(), 1);
-    QCOMPARE(transport.lastPointType, type);
-    QCOMPARE(transport.updateValues.first().toDouble(), 12.5);
-    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("12.500"));
+    QTRY_VERIFY(!engine.isRunning());
+    QVERIFY(qAbs(transport.updateValues.at(0).toDouble() - 1.25) < 0.000001);
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.500"));
+    QVERIFY(!QApplication::activeModalWidget());
+
+    // 后续双击发送已经推进的值，并为下一次继续累加。
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_COMPARE(transport.updateValues.size(), 2);
+    QTRY_VERIFY(!engine.isRunning());
+    QVERIFY(qAbs(transport.updateValues.at(1).toDouble() - 1.5) < 0.000001);
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.750"));
+}
+
+void SequenceForwardingSelectionTest::failedDoubleClickYcKeepsCurrentValue()
+{
+    QVERIFY(seed(PointType::YC, 1));
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    transport.completionResult = PointMatchTransport::UpdateResult::Rejected;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    auto *table = page.table(PointType::YC);
+
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.updateValues.size(), 1);
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.100"));
 }
 
 void SequenceForwardingSelectionTest::childSignalNames_data()

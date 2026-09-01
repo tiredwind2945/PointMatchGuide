@@ -4605,7 +4605,7 @@
                      <item>
                       <widget class="QLabel" name="lbl_sequence_forwarding_yc_offset">
                        <property name="toolTip">
-                        <string>每个遥测点发送值 = RCD 点号 + 偏移量。</string>
+                        <string>自动转发发送值以及手动转发的初始值、成功后递增值，共用此偏移量。</string>
                        </property>
                        <property name="text">
                         <string>发送偏移量：</string>
@@ -4622,6 +4622,12 @@
                        </property>
                        <property name="maximum">
                         <double>1000000000.000000000000000</double>
+                       </property>
+                       <property name="singleStep">
+                        <double>0.100000000000000</double>
+                       </property>
+                       <property name="value">
+                        <double>0.100000000000000</double>
                        </property>
                       </widget>
                      </item>
