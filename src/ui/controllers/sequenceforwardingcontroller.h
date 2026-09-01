@@ -69,6 +69,8 @@ private:
     void loadConfig();
     void saveConfig();
     void startCurrentType(int pointType);
+    /// 单点转发使用实时通信状态做前置门禁，避免双击入口绕过右键可用性判断。
+    bool isSinglePointChannelReady(QTableWidget *table, int row) const;
     /// 单点手动转发缺少设置值时弹窗补齐，并同步回表格编辑器。
     bool ensureSinglePointManualValue(QTableWidget *table, int pointType, int row);
     void startSinglePoint(QTableWidget *table, int pointType, int row);

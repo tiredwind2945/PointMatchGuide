@@ -32,9 +32,9 @@ class RecordingTransport final : public PointMatchTransport
 public:
     bool is104Connected() const override { return false; }
     int commonAddress() const override { return 1; }
-    bool is61850ServerRunning() const override { return true; }
-    int clientCount() const override { return 1; }
-    bool hasRequiredReportReceivers() const override { return true; }
+    bool is61850ServerRunning() const override { return serverRunning; }
+    int clientCount() const override { return reportReceiverReady ? 1 : 0; }
+    bool hasRequiredReportReceivers() const override { return reportReceiverReady; }
     bool is61850PointReady(const QString &, int) const override { return true; }
     bool isAsyncPointReady(const QString &, int) const override { return true; }
     bool readYXValue(const QString &, bool &value) const override
@@ -60,6 +60,8 @@ public:
     int lastPointType = PointType::Unknown;
     QVector<QVariant> updateValues;
     quint64 nextRequestId = 0;
+    bool serverRunning = true;
+    bool reportReceiverReady = true;
 };
 
 struct Page {
@@ -178,6 +180,8 @@ private slots:
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
     void globalTransferModeAppliesToBothTables();
+    void doubleClickRequiresCommunicationReady_data();
+    void doubleClickRequiresCommunicationReady();
     void doubleClickMasterNamePromptsAndForwards_data();
     void doubleClickMasterNamePromptsAndForwards();
     void childSignalNames_data();
@@ -431,6 +435,48 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
                  DBManager::instance().currentProjectId()).transferMode,
              SequenceForwardingTransferMode::Automatic);
+}
+
+void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::addColumn<bool>("serverRunning");
+    QTest::addColumn<bool>("receiverReady");
+    QTest::newRow("YX-server-stopped") << PointType::YX << false << false;
+    QTest::newRow("YC-server-stopped") << PointType::YC << false << false;
+    QTest::newRow("YX-client-disconnected") << PointType::YX << true << false;
+    QTest::newRow("YC-client-disconnected") << PointType::YC << true << false;
+}
+
+void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
+{
+    QFETCH(int, type);
+    QFETCH(bool, serverRunning);
+    QFETCH(bool, receiverReady);
+    QVERIFY(seed(type, 1));
+    RecordingTransport transport;
+    transport.serverRunning = serverRunning;
+    transport.reportReceiverReady = receiverReady;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    auto *table = page.table(type);
+
+    bool dialogOpened = false;
+    QTimer::singleShot(0, &page.owner, [&] {
+        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        dialogOpened = true;
+        dialog->reject();
+    });
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QCoreApplication::processEvents();
+    QVERIFY(!dialogOpened);
+    QVERIFY(table->item(0, Manual)->text().isEmpty());
+    QCOMPARE(transport.updateValues.size(), 0);
+    QVERIFY(table->toolTip().startsWith(QStringLiteral("无法转发：")));
 }
 
 void SequenceForwardingSelectionTest::doubleClickMasterNamePromptsAndForwards_data()

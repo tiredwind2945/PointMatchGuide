@@ -579,8 +579,6 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
         return;
 
     const bool running = m_engine && m_engine->isRunning();
-    const bool linkReady = m_engine && m_engine->isLinkReady();
-    const bool serverRunning = m_engine && m_engine->isServerRunning();
     QMenu menu(table);
     QAction *selectAllAction = menu.addAction(QStringLiteral("全选可执行点"));
     QAction *clearAllAction = menu.addAction(QStringLiteral("全不选"));
@@ -608,7 +606,7 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
         }
         const bool gatewayAction = gatewayNetworkTarget(
             table->item(row, kColumnRcdReference)->text()).isValid();
-        const bool channelReady = gatewayAction ? serverRunning : linkReady;
+        const bool channelReady = isSinglePointChannelReady(table, row);
         // 缺少手动值时仍允许进入单点转发，由统一入口弹窗补值。
         forwardAction->setEnabled(!running && channelReady);
         if (!channelReady) {
@@ -1400,6 +1398,16 @@ void SequenceForwardingController::startCurrentType(int pointType)
     startType(pointType);
 }
 
+bool SequenceForwardingController::isSinglePointChannelReady(QTableWidget *table, int row) const
+{
+    if (!m_engine || !table || row < 0 || row >= table->rowCount())
+        return false;
+    const QTableWidgetItem *referenceItem = table->item(row, kColumnRcdReference);
+    const bool gatewayAction = referenceItem
+        && gatewayNetworkTarget(referenceItem->text()).isValid();
+    return gatewayAction ? m_engine->isServerRunning() : m_engine->isLinkReady();
+}
+
 bool SequenceForwardingController::ensureSinglePointManualValue(QTableWidget *table,
                                                                  int pointType, int row)
 {
@@ -1484,6 +1492,20 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
     // 运行中先走现有拒绝提示，不能在无法启动时再弹出值输入框。
     if (m_engine->isRunning()) {
         startType(pointType, rcdPointIdForRow(table, row));
+        return;
+    }
+    if (!isSinglePointChannelReady(table, row)) {
+        const QTableWidgetItem *referenceItem = table->item(row, kColumnRcdReference);
+        const bool gatewayAction = referenceItem
+            && gatewayNetworkTarget(referenceItem->text()).isValid();
+        if (!m_engine->isServerRunning()) {
+            setStatusText(pointType,
+                          QStringLiteral("无法转发：请先启动 IEC 61850 Server。"));
+        } else if (!gatewayAction) {
+            setStatusText(pointType,
+                          QStringLiteral("无法转发：请先连接至少一个 IEC 61850 Client。"));
+        }
+        updateActionButtons();
         return;
     }
     if (!ensureSinglePointManualValue(table, pointType, row))
