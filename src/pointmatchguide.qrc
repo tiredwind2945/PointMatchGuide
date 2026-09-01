@@ -13,6 +13,7 @@
         <file alias="resources/stategrid_h1_white.svg">resources/logo/stategrid_h1_white.svg</file>
         <file alias="resources/wiscomlogo.png">resources/logo/wiscomlogo.png</file>
         <file>resources/qss/qss.qss</file>
+        <file>resources/qss/iec61850client.qss</file>
         <file>resources/mode/stationremotecheck.png</file>
         <file>resources/mode/masterstationsimulation.png</file>
         <file>resources/mode/masterstationpointmatch.png</file>

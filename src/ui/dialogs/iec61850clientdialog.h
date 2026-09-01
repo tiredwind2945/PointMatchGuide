@@ -3,7 +3,9 @@
 #include <QDialog>
 #include <QDateTime>
 #include <QMap>
+#include <QSet>
 #include <QStringList>
+#include <QTimer>
 #include <memory>
 
 #include "include/communicationfacades.h"
@@ -34,11 +36,18 @@ private slots:
     void onConnect();
     void onDisconnect();
     void onChooseScd();
+    void onReadModel();
     void onListDomains();
     void onListVars();
     void onReadSelected();
     void onReadAll();
     void onWriteSelected();
+    void onSubscribeReports(bool enabled);
+    void onGeneralInterrogation();
+    void onExportLogs();
+    void onControlSelect();
+    void onControlOperate();
+    void onControlCancel();
     void onFilterChanged();
     void onRowDoubleClicked(int row, int column);
     void onClientStateChanged(Iec61850Client::State state);
@@ -49,9 +58,17 @@ private slots:
                      const QVariant &value, const PowerComm::Error &error);
     void onWriteFinished(const QString &domain, const QString &item,
                          const PowerComm::Error &error);
+    void onReportControlFinished(const QString &domain, const QString &rcbReference,
+                                 Iec61850Client::ReportControlAction action,
+                                 const PowerComm::Error &error);
+    void onControlFinished(const QString &domain, const QString &controlObject,
+                           Iec61850Client::ControlAction action,
+                           const PowerComm::Error &error);
     void onReportReceived(const QString &dataset,
                           const QVector<Iec61850ReportItem> &items);
     void onDomainChanged(const QString &domain);
+    void onRcbChanged();
+    void onClockTick();
 
 private:
     /// 变量表行数据（按变量名解析出的展示信息 + 运行态）
@@ -69,6 +86,14 @@ private:
     void appendEvent(const QString &event);
     void appendReport(const QString &line);
     void refreshTable();
+    /// 按当前域和变量名重建 LD/LN/FC/DO/DA 模型树。
+    void refreshModelTree();
+    /// 表格或模型树选择变化时同步右侧对象详情。
+    void updateDetailPane();
+    /// 连接状态、端点或当前域变化时同步左侧会话卡片。
+    void updateSessionPane();
+    /// 选择模型树叶子对应的实时数据行。
+    void selectVariableInTable(const QString &domain, const QString &name);
     /// 单行刷新（值/时间列），用于报告回填与单点读取后的局部更新
     void updateRowCells(int row, const VarRow &row_);
     /// 解析变量名为 LN/FC/类型并匹配描述，构建 VarRow
@@ -84,15 +109,39 @@ private:
     void clearReadQueue();
     /// 取队列中下一个变量发起读取；队列空或未受理返回 false
     bool readNextQueued();
+    /// 将已缓存的域变量切换为当前实时表。
+    void loadDomainVariables(const QString &domain);
+    /// 在线读模型期间依次读取各域，避免并发 MMS 请求。
+    bool requestNextModelDomain();
+    /// 从当前域变量中提取 RCB，并同步报告操作状态。
+    void refreshReportControls();
+    /// 由当前 ST/CO/SP 对象定位可控制的 LN$CO/SP$DO 基引用。
+    QString selectedControlObject() const;
+    bool controlObjectHas(const QString &controlObject, const QString &suffix) const;
+    Iec61850Client::ControlCommand controlCommandFromUi();
+    void performControl(Iec61850Client::ControlAction action);
+    void updateControlButtons();
+    QString selectedRcb() const;
 
     std::unique_ptr<Ui::Iec61850ClientDialog> ui;
     Iec61850Client m_client;
     QMap<QString, VarRow> m_rows;       ///< 变量名 → 行数据（当前域）
     QMap<QString, int> m_rowByName;     ///< 变量名 → 可见表格行号（refreshTable 重建）
+    QMap<QString, QStringList> m_domainVariables; ///< 在线模型缓存：域 → 变量
+    QMap<QString, QMap<QString, VarRow>> m_domainRows; ///< 各域最近读取值缓存
     QString m_variableDomain;           ///< 当前变量表所属域
     bool m_operationPending = false;
     QStringList m_readQueue;            ///< 读取全部队列（逐个在途请求）
+    QStringList m_modelReadQueue;       ///< 在线读模型待查询域队列
+    bool m_modelReadActive = false;
     int m_reportCount = 0;              ///< 已接收报告条数
+    QSet<QString> m_enabledRcbs;         ///< 当前会话中已成功启用的 域/RCB
+    quint8 m_controlNumber = 0;
+    QMap<QString, Iec61850Client::ControlCommand> m_selectedControlCommands;
+    Iec61850Client::ControlCommand m_pendingControlCommand;
+    QString m_pendingControlObject;
+    QDateTime m_associatedAt;
+    QTimer m_clockTimer;
 
     // SCD 模型映射（可选；未加载时 IED/描述列显示占位符）
     QMap<QString, QString> m_domainToIed;

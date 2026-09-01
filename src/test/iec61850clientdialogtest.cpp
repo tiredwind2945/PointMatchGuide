@@ -4,6 +4,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTableWidget>
+#include <QTreeWidget>
 #include <QTcpServer>
 #include <QPushButton>
 #include <QSpinBox>
@@ -30,6 +31,10 @@ private slots:
     void oldDomainReadDoesNotUpdateNewTable();
     void reportsWithoutReferencesStillDisplayValues();
     void paginatedVariableListFillsTable();
+    void redesignedWorkbenchExposesActions();
+    void onlineModelCachesAllDomains();
+    void reportAndControlActionsSendMmsWrites();
+    void rendersReferenceState();
 
 private:
     /// 通过私有槽注入变量列表（模拟协议栈回调）
@@ -78,6 +83,16 @@ QByteArray testReadResponse(int invokeId, bool success = true, const QByteArray 
         testTlv(0x02, QByteArray(1, char(invokeId)))
         + testTlv(0xA4, testTlv(0xA1, data.isEmpty()
             ? QByteArray::fromHex(success ? "830101" : "800103") : data)));
+    return testPacket(QByteArray::fromHex("01000100") + testTlv(0x61,
+        testTlv(0x30, QByteArray::fromHex("020103") + testTlv(0xA0, mms))));
+}
+
+QByteArray testWriteResponse(int invokeId, bool success = true)
+{
+    const QByteArray mms = testTlv(0xA1,
+        testTlv(0x02, QByteArray(1, char(invokeId)))
+        + testTlv(0xA5, success ? QByteArray::fromHex("8100")
+                                : QByteArray::fromHex("800103")));
     return testPacket(QByteArray::fromHex("01000100") + testTlv(0x61,
         testTlv(0x30, QByteArray::fromHex("020103") + testTlv(0xA0, mms))));
 }
@@ -143,7 +158,9 @@ void Iec61850ClientDialogTest::paginatedVariableListFillsTable()
     QStringList actual;
     for (int row = 0; row < table->rowCount(); ++row)
         actual.append(table->item(row, 0)->text());
-    QStringList expected = pages;
+    QStringList expected;
+    for (QString name : pages)
+        expected.append(name.replace('$', '.'));
     actual.sort();
     expected.sort();
     QCOMPARE(actual, expected);
@@ -170,7 +187,7 @@ void Iec61850ClientDialogTest::utf8ReadDoesNotAbortBatch()
     QTRY_COMPARE(table->item(0, 6)->text(), description);
     QVERIFY(!readAll->isEnabled()); // MMSString 读取成功，批量队列必须继续。
     peer->write(testReadResponse(2));
-    QTRY_COMPARE(table->item(1, 6)->text(), QString("true"));
+    QTRY_COMPARE(table->item(1, 6)->text(), QString("TRUE"));
     QTRY_VERIFY(readAll->isEnabled());
 }
 
@@ -194,13 +211,13 @@ void Iec61850ClientDialogTest::batchReadLocksUntilLastResponse()
     QVERIFY(!domains->isEnabled());
     auto *table = dialog.findChild<QTableWidget *>("table_vars");
     peer->write(testReadResponse(1));
-    QTRY_COMPARE(table->item(0, 6)->text(), QString("true"));
+    QTRY_COMPARE(table->item(0, 6)->text(), QString("TRUE"));
     QVERIFY(!readAll->isEnabled());
     QVERIFY(!domains->isEnabled());
     peer->write(testReadResponse(2));
     QTRY_VERIFY(readAll->isEnabled());
     QVERIFY(domains->isEnabled());
-    QCOMPARE(table->item(1, 6)->text(), QString("true"));
+    QCOMPARE(table->item(1, 6)->text(), QString("TRUE"));
 
     // 第一项失败即停止队列并解锁，不能卡住或继续读取第二项。
     QVERIFY(QMetaObject::invokeMethod(&dialog, "onReadAll", Qt::DirectConnection));
@@ -284,7 +301,9 @@ void Iec61850ClientDialogTest::scdModelFillsIedAndDescColumns()
     QCOMPARE(variables->rowCount(), 2);
 
     // 行 0：精确引用命中描述；IED 列来自域映射
-    QCOMPARE(variables->item(0, 0)->text(), QString("GGIO1$ST$Alm1"));
+    QCOMPARE(variables->item(0, 0)->text(), QString("GGIO1.ST.Alm1"));
+    QCOMPARE(variables->item(0, 0)->data(Qt::UserRole).toString(),
+             QString("GGIO1$ST$Alm1"));
     QCOMPARE(variables->item(0, 1)->text(), QString("PL1101"));
     QCOMPARE(variables->item(0, 2)->text(), QString("GGIO1"));
     QCOMPARE(variables->item(0, 3)->text(), QString("ST"));
@@ -348,7 +367,7 @@ void Iec61850ClientDialogTest::reportUpdatesTableValues()
                                       Q_ARG(QString, dataset),
                                       Q_ARG(QVector<Iec61850ReportItem>, items)));
 
-    QCOMPARE(variables->item(0, 6)->text(), QString("true"));
+    QCOMPARE(variables->item(0, 6)->text(), QString("TRUE"));
     QVERIFY(!variables->item(0, 7)->text().isEmpty());
     // 数据更新页有报告头与成员明细
     QVERIFY(reports->count() >= 2);
@@ -371,7 +390,7 @@ void Iec61850ClientDialogTest::typeAndKeywordFilterHidesRows()
     // 类型过滤：仅显示遥测
     typeFilter->setCurrentText(QStringLiteral("遥测"));
     QCOMPARE(variables->rowCount(), 1);
-    QCOMPARE(variables->item(0, 0)->text(), QString("MMXU1$MX$TotW"));
+    QCOMPARE(variables->item(0, 0)->text(), QString("MMXU1.MX.TotW"));
 
     // 关键字在类型过滤基础上进一步收窄（不匹配则无行）
     search->setText("alm");
@@ -396,10 +415,224 @@ void Iec61850ClientDialogTest::reportsWithoutReferencesStillDisplayValues()
         Q_ARG(QString, QString("RPT")), Q_ARG(QVector<Iec61850ReportItem>, values)));
     auto *reports = dialog.findChild<QListWidget *>("lw_reports");
     QCOMPARE(reports->count(), 2);
-    QVERIFY(reports->item(1)->text().contains("[true, -1]"));
+    QVERIFY(reports->item(1)->text().contains("[TRUE, -1]"));
     QVERIFY(reports->item(1)->text().contains(QStringLiteral("引用未知")));
     auto *table = dialog.findChild<QTableWidget *>("table_vars");
     QVERIFY(table->item(0, 6)->text().isEmpty()); // 不猜测归属、不回填。
+}
+
+void Iec61850ClientDialogTest::redesignedWorkbenchExposesActions()
+{
+    Iec61850ClientDialog dialog;
+    QVERIFY(dialog.findChild<QComboBox *>("cmb_local_ip"));
+    QVERIFY(dialog.findChild<QPushButton *>("btn_read_model"));
+    QVERIFY(dialog.findChild<QPushButton *>("btn_subscribe_reports"));
+    QVERIFY(dialog.findChild<QPushButton *>("btn_gi"));
+    QVERIFY(dialog.findChild<QPushButton *>("btn_export_logs"));
+    QVERIFY(dialog.findChild<QPushButton *>("btn_control_select"));
+    QVERIFY(dialog.findChild<QPushButton *>("btn_control_operate"));
+    QVERIFY(dialog.findChild<QPushButton *>("btn_control_cancel"));
+    QVERIFY(dialog.findChild<QTreeWidget *>("tree_model"));
+    QCOMPARE(dialog.findChild<QComboBox *>("cmb_local_ip")->itemData(0).toString(),
+             QString());
+    dialog.resize(1280, 720);
+    dialog.show();
+    QTest::qWait(20);
+    auto *exportButton = dialog.findChild<QPushButton *>("btn_export_logs");
+    const QPoint exportRight = exportButton->mapTo(&dialog,
+        QPoint(exportButton->width(), exportButton->height() / 2));
+    QVERIFY(exportRight.x() <= dialog.width() - 8);
+    QVERIFY(dialog.findChild<QPushButton *>("btn_close")->isVisible());
+}
+
+void Iec61850ClientDialogTest::onlineModelCachesAllDomains()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    Iec61850ClientDialog dialog;
+    dialog.findChild<QLineEdit *>("le_ip")->setText("127.0.0.1");
+    dialog.findChild<QSpinBox *>("sp_port")->setValue(server.serverPort());
+    dialog.findChild<QPushButton *>("btn_connect")->click();
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
+    peer->write(testAssociationFrames());
+    auto *readModel = dialog.findChild<QPushButton *>("btn_read_model");
+    QTRY_VERIFY(readModel->isEnabled());
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    peer->readAll();
+
+    readModel->click();
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    peer->readAll();
+    peer->write(testNameListResponse(1, {"IED1LD0", "IED2LD0"}, false));
+
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    peer->readAll();
+    peer->write(testNameListResponse(2, {"GGIO1$ST$Ind1$stVal"}, false));
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    peer->readAll();
+    peer->write(testNameListResponse(3, {"MMXU1$MX$A$mag$f"}, false));
+
+    QTRY_VERIFY(readModel->isEnabled());
+    auto *domains = dialog.findChild<QComboBox *>("cmb_domain");
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    auto *tree = dialog.findChild<QTreeWidget *>("tree_model");
+    QCOMPARE(domains->count(), 2);
+    QCOMPARE(table->rowCount(), 1);
+    QCOMPARE(table->item(0, 0)->data(Qt::UserRole).toString(),
+             QString("GGIO1$ST$Ind1$stVal"));
+    QVERIFY(tree->topLevelItemCount() >= 2);
+
+    domains->setCurrentText("IED2LD0");
+    QCOMPARE(table->rowCount(), 1);
+    QCOMPARE(table->item(0, 0)->data(Qt::UserRole).toString(),
+             QString("MMXU1$MX$A$mag$f"));
+}
+
+void Iec61850ClientDialogTest::reportAndControlActionsSendMmsWrites()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    Iec61850ClientDialog dialog;
+    dialog.findChild<QLineEdit *>("le_ip")->setText("127.0.0.1");
+    dialog.findChild<QSpinBox *>("sp_port")->setValue(server.serverPort());
+    dialog.findChild<QPushButton *>("btn_connect")->click();
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
+    peer->write(testAssociationFrames());
+    QTRY_VERIFY(dialog.findChild<QPushButton *>("btn_read_model")->isEnabled());
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    peer->readAll();
+
+    const QStringList names{
+        "LLN0$BR$brcb01$RptEna", "LLN0$BR$brcb01$GI",
+        "LLN0$BR$brcb01$DatSet", "XCBR1$ST$Pos$stVal",
+        "XCBR1$CO$Pos$SBOw", "XCBR1$CO$Pos$Oper", "XCBR1$CO$Pos$Cancel"};
+    QVERIFY(loadVariables(dialog, "IEDLD", names));
+
+    auto *subscribe = dialog.findChild<QPushButton *>("btn_subscribe_reports");
+    auto *gi = dialog.findChild<QPushButton *>("btn_gi");
+    auto *rcb = dialog.findChild<QComboBox *>("cmb_rcb");
+    QCOMPARE(rcb->currentText(), QString("LLN0$BR$brcb01"));
+    QVERIFY(subscribe->isEnabled());
+    subscribe->click();
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    QVERIFY(peer->readAll().contains("LLN0$BR$brcb01$RptEna"));
+    peer->write(testWriteResponse(1));
+    QTRY_VERIFY(gi->isEnabled());
+    QVERIFY(subscribe->isChecked());
+
+    gi->click();
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    QVERIFY(peer->readAll().contains("LLN0$BR$brcb01$GI"));
+    peer->write(testWriteResponse(2));
+    QTRY_VERIFY(subscribe->isEnabled());
+
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    int statusRow = -1;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (table->item(row, 0)->data(Qt::UserRole).toString()
+            == QLatin1String("XCBR1$ST$Pos$stVal")) {
+            statusRow = row;
+            break;
+        }
+    }
+    QVERIFY(statusRow >= 0);
+    table->setCurrentCell(statusRow, 0);
+    auto *select = dialog.findChild<QPushButton *>("btn_control_select");
+    auto *operate = dialog.findChild<QPushButton *>("btn_control_operate");
+    QVERIFY(select->isEnabled());
+    QVERIFY(operate->isEnabled());
+
+    select->click();
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    QByteArray controlFrame = peer->readAll();
+    QVERIFY(controlFrame.contains("XCBR1$CO$Pos$SBOw"));
+    QVERIFY(controlFrame.contains(QByteArray::fromHex("a2")));
+    peer->write(testWriteResponse(3));
+    QTRY_VERIFY(operate->isEnabled());
+
+    operate->click();
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    controlFrame = peer->readAll();
+    QVERIFY(controlFrame.contains("XCBR1$CO$Pos$Oper"));
+    peer->write(testWriteResponse(4));
+    QTRY_VERIFY(operate->isEnabled());
+}
+
+void Iec61850ClientDialogTest::rendersReferenceState()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    Iec61850ClientDialog dialog;
+    dialog.findChild<QLineEdit *>("le_ip")->setText("192.168.1.100");
+    dialog.findChild<QSpinBox *>("sp_port")->setValue(server.serverPort());
+    // 实际连接仍走回环对端，展示端点在连接建立后改成参考图地址。
+    dialog.findChild<QLineEdit *>("le_ip")->setText("127.0.0.1");
+    dialog.findChild<QPushButton *>("btn_connect")->click();
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
+    peer->write(testAssociationFrames());
+    QTRY_VERIFY(dialog.findChild<QPushButton *>("btn_read_model")->isEnabled());
+    dialog.findChild<QLineEdit *>("le_ip")->setText("192.168.1.100");
+
+    dialog.applyScdModel({{"IED_110kV_Bay1LD0", "IED_110kV_Bay1"}},
+                         {{"IED_110kV_Bay1LD0/XCBR1$ST$Pos$stVal", QStringLiteral("断路器位置")},
+                          {"IED_110kV_Bay1LD0/MMXU1$MX$A$phsA$cVal$mag$f", QStringLiteral("A相电流")},
+                          {"IED_110kV_Bay1LD0/GGIO1$ST$Ind1$stVal", QStringLiteral("开入状态")}},
+                         {});
+    const QString domain = QStringLiteral("IED_110kV_Bay1LD0");
+    const QStringList names{
+        "XCBR1$ST$Pos$stVal", "XCBR1$ST$Pos$q", "XCBR1$ST$Pos$t",
+        "XCBR1$CO$Pos$SBOw", "XCBR1$CO$Pos$Oper", "XCBR1$CO$Pos$Cancel",
+        "MMXU1$MX$A$phsA$cVal$mag$f", "MMXU1$MX$A$phsA$cVal$q",
+        "GGIO1$ST$Ind1$stVal", "GGIO1$ST$Ind1$q",
+        "LLN0$BR$brcbXCBR$RptEna", "LLN0$BR$brcbXCBR$DatSet",
+        "LLN0$BR$brcbXCBR$BufTm", "LLN0$BR$brcbXCBR$IntgPd",
+        "LLN0$BR$brcbXCBR$SqNum", "LLN0$BR$brcbXCBR$GI"};
+    QVERIFY(loadVariables(dialog, domain, names));
+    const auto injectValue = [&dialog, &domain](const QString &name, const QVariant &value) {
+        const PowerComm::Error noError;
+        return QMetaObject::invokeMethod(&dialog, "onValueRead", Qt::DirectConnection,
+            Q_ARG(QString, domain), Q_ARG(QString, name), Q_ARG(QVariant, value),
+            Q_ARG(PowerComm::Error, noError));
+    };
+    QVERIFY(injectValue("XCBR1$ST$Pos$stVal", true));
+    QVERIFY(injectValue("XCBR1$ST$Pos$q", QStringLiteral("0x0000")));
+    QVERIFY(injectValue("XCBR1$ST$Pos$t", QDateTime::currentDateTime()));
+    QVERIFY(injectValue("MMXU1$MX$A$phsA$cVal$mag$f", 220.35));
+    QVERIFY(injectValue("MMXU1$MX$A$phsA$cVal$q", QStringLiteral("0x0000")));
+    QVERIFY(injectValue("GGIO1$ST$Ind1$stVal", false));
+    QVERIFY(injectValue("LLN0$BR$brcbXCBR$RptEna", true));
+    QVERIFY(injectValue("LLN0$BR$brcbXCBR$DatSet", QStringLiteral("DS_XCBR")));
+    QVERIFY(injectValue("LLN0$BR$brcbXCBR$BufTm", 100));
+    QVERIFY(injectValue("LLN0$BR$brcbXCBR$IntgPd", 1000));
+    QVERIFY(injectValue("LLN0$BR$brcbXCBR$SqNum", 123));
+
+    QVector<Iec61850ReportItem> items;
+    items.append({domain + QStringLiteral("/XCBR1$ST$Pos$stVal"), true, true});
+    items.append({domain + QStringLiteral("/MMXU1$MX$A$phsA$cVal$mag$f"), 220.35, true});
+    QVERIFY(QMetaObject::invokeMethod(&dialog, "onReportReceived", Qt::DirectConnection,
+        Q_ARG(QString, QString("DS_XCBR")),
+        Q_ARG(QVector<Iec61850ReportItem>, items)));
+
+    auto *tree = dialog.findChild<QTreeWidget *>("tree_model");
+    tree->expandAll();
+    auto *table = dialog.findChild<QTableWidget *>("table_vars");
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (table->item(row, 0)->data(Qt::UserRole).toString()
+            == QLatin1String("XCBR1$ST$Pos$stVal")) {
+            table->setCurrentCell(row, 0);
+            break;
+        }
+    }
+    dialog.resize(1672, 887);
+    dialog.show();
+    QTest::qWait(80);
+    QCOMPARE(dialog.size(), QSize(1672, 887));
+    const QString screenshotPath = qEnvironmentVariable("PMG_IEC61850_SCREENSHOT");
+    if (!screenshotPath.isEmpty())
+        QVERIFY2(dialog.grab().save(screenshotPath), qPrintable(screenshotPath));
 }
 
 QTEST_MAIN(Iec61850ClientDialogTest)

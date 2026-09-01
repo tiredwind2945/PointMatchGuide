@@ -742,6 +742,7 @@ add_executable(pmg_iec61850clientdialog_test
     test/iec61850clientdialogtest.cpp
     ui/dialogs/iec61850clientdialog.cpp
     ui/dialogs/iec61850clientdialog.ui
+    pointmatchguide.qrc
     ui/framepreviewbuffer.cpp
     ui/framepreviewbuffer.h
     custom_widgets/communicationeventwidget.cpp

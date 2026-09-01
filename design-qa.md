@@ -1,0 +1,72 @@
+# IEC 61850 客户端界面 Design QA
+
+- source visual truth: `C:/Users/15717/AppData/Local/Temp/codex-clipboard-85cd307f-79cc-4bda-b6b7-bee9348f302c.png`
+- implementation screenshot: `D:/Code/pointmatchguide/.build/iec61850client-redesign-windows.png`
+- combined comparison: `D:/Code/pointmatchguide/.build/iec61850client-design-comparison.png`
+- viewport: 1672 × 887 desktop pixels
+- source pixels: 1672 × 887
+- implementation pixels: 1672 × 887
+- CSS/logical size: native Qt widget size 1672 × 887
+- density normalization: both captures are 1:1 Windows desktop pixels; no scaling before comparison
+- state: MMS associated; online model populated; XCBR position selected; RCB enabled; report and communication events populated
+
+## Full-view comparison evidence
+
+The final combined image places the source above the implementation at identical width. Both use the same
+top connection/action bar, left session and LD/LN/DO/DA tree, central real-time table, right object/control/RCB
+cards, two bottom activity regions, and a compact status footer. The implementation preserves the source's
+light neutral surface, blue primary action, green active/report state, fine card borders, and dense desktop rhythm.
+
+## Focused-region comparison evidence
+
+The right-side control and RCB region was inspected at original resolution because it contains the densest form
+layout. The final capture has separate non-overlapping RCB, RptEna, DataSet, BufTm, IntgPd, SqNum, report-count
+and member-count fields. The central table and top toolbar were also inspected at original resolution: persistent
+actions remain visible, selected state is legible, and full timestamps have a dedicated column. No separate crop
+was needed because both artifacts are already equal-size native-resolution captures and the original-resolution
+combined input keeps the text readable.
+
+## Required fidelity surfaces
+
+- Fonts and typography: Segoe UI with system CJK fallback, 14 px base text and 13 px dense data text; group titles,
+  field labels, values and selected rows retain clear hierarchy without wrapping or collision.
+- Spacing and layout rhythm: the three-column workbench and two-column activity area match the reference. Session
+  and activity heights were corrected after the first pass; cards use consistent 7 px radii and 10 px region gaps.
+- Colors and tokens: `#f5f7fa` canvas, white cards, gray-blue borders, `#087cf0` primary actions, green success and
+  red false/error states map closely to the source's semantic palette with readable contrast.
+- Image quality and assets: the target contains no product imagery, logo, or decorative raster asset. Standard
+  toolbar pictograms were not replaced with fake glyphs or handcrafted SVGs; the Qt implementation uses clear
+  text actions instead.
+- Copy and content: labels use standalone IEC 61850 terminology (读模型、加载 SCD、订阅报告、GI、Select、
+  Operate、Cancel、RptEna) and distinguish direct variable write from structured control.
+- States and interactions: connected/disconnected, pending/disabled, selection, active subscription, model search,
+  domain/type filtering, read, direct write, online model read, report control, control actions and log export are
+  wired. A 1280 × 720 layout regression verifies that the final toolbar action and close action remain visible.
+- Accessibility: native Qt controls retain keyboard focus and labels/tooltips; semantic state is conveyed by text
+  as well as color. The minimum tested viewport has no clipped persistent actions.
+
+## Comparison history
+
+### Pass 1 — blocked
+
+- [P1] RCB combo and RptEna value overlapped in the narrow right card.
+- [P2] The session card consumed too much vertical space and compressed the bottom activity area.
+- [P2] Hidden legacy metadata columns forced horizontal scrolling and truncated the primary value/time workflow.
+- Fixes: reorganized RCB status into a compact four-column grid; constrained the session card; reserved 190 px for
+  activity; widened the right panel; hid optional IED/LN/description columns by default while retaining the header
+  visibility menu; widened timestamps; increased typography and row rhythm.
+
+### Pass 2 — passed
+
+- Post-fix evidence: `D:/Code/pointmatchguide/.build/iec61850client-design-comparison.png`.
+- No P0/P1/P2 layout, overlap, clipping, hierarchy, color, typography, image-asset or core-interaction findings remain.
+
+## Residual P3 differences
+
+- The reference uses small toolbar icons; the existing Qt tool has no matching icon family, so the implementation
+  keeps unambiguous text actions instead of introducing inconsistent or fake artwork.
+- Report and communication history retain the project's reusable bounded event list and event/frame tabs rather
+  than reproducing the mock's illustrative column schema. Region placement and information hierarchy match, while
+  the existing widgets preserve raw-frame filtering, copying and export behavior.
+
+final result: passed
