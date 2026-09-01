@@ -7,6 +7,7 @@
 #include "ui/simuuihelper.h"
 #include "dbmanager.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
+#include "ui/iec61850receiverconfigwidget.h"
 #include "ui/controllers/iec61850networkapplycontroller.h"
 #include "receivernetworkapplycontroller.h"
 
@@ -48,6 +49,10 @@ NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow 
         this, [](const QString &state) {
             qCInfo(logComm).noquote() << QStringLiteral("接收方网络：") << state;
         });
+    connect(m_receiverNetworkApplyController.get(),
+            &ReceiverNetworkApplyController::timeSyncStatusChanged,
+            ui->w_61850_receiver_config,
+            &Iec61850ReceiverConfigWidget::setTimeSyncStatus);
 }
 
 NetworkConfigController::~NetworkConfigController() = default;

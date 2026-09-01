@@ -737,9 +737,11 @@ void ReceiverNetworkTransactionTest::feedbackRoundTrip()
     ManagedNetworkFeedback value;
     value.warnings = QStringList{QStringLiteral("旧网口已消失")};
     value.confirmations.append(QJsonObject{{"kind", "address"}, {"key", "172.16.0.255"}});
+    value.timeSync = QJsonObject{{"success", true}, {"offsetMs", 2}};
     const auto decoded = ManagedNetworkFeedback::fromJson(value.toJson());
     QCOMPARE(decoded.warnings, value.warnings);
     QCOMPARE(decoded.confirmations, value.confirmations);
+    QCOMPARE(decoded.timeSync, value.timeSync);
 }
 
 void ReceiverNetworkTransactionTest::optionalCleanupKeepsDependencyOrder()

@@ -28,11 +28,11 @@ void ChannelConfigStore::createTables()
     );
 
     // ---- IEC61850 协议配置 ----
-    // 旧版 protocol_61850_config 表缺 A/B 网本机配置列，不做数据迁移：
-    // 检测到旧结构（缺双网启用列）时 DROP 重建，历史配置数据全部丢弃。
+    // protocol_61850_config 不做历史迁移：缺少当前结构的任一关键列时 DROP 重建。
     {
         QSqlQuery chk(m_db);
-        if (!chk.exec("SELECT dual_network_enabled FROM protocol_61850_config LIMIT 1")) {
+        if (!chk.exec("SELECT dual_network_enabled, sntp_server, sntp_interface "
+                      "FROM protocol_61850_config LIMIT 1")) {
             query.exec("PRAGMA foreign_keys = OFF");
             query.exec("DROP TABLE IF EXISTS protocol_61850_config");
             query.exec("PRAGMA foreign_keys = ON");
@@ -45,6 +45,8 @@ void ChannelConfigStore::createTables()
         "  version        TEXT    DEFAULT 'Edition 1',"
         "  mms_port       INTEGER DEFAULT 102,"
         "  timesync       TEXT    DEFAULT '本地时钟',"
+        "  sntp_server    TEXT    DEFAULT '',"
+        "  sntp_interface TEXT    DEFAULT '',"
         "  goose_enabled  INTEGER DEFAULT 1,"
         "  sv_enabled     INTEGER DEFAULT 1,"
         "  scd_file       TEXT    DEFAULT '',"
@@ -140,15 +142,18 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
     QSqlQuery query(m_db);
     query.prepare(
         "INSERT INTO protocol_61850_config"
-        "  (project_id, version, mms_port, goose_enabled, sv_enabled,"
+        "  (project_id, version, mms_port, timesync, sntp_server, sntp_interface,"
+        "   goose_enabled, sv_enabled,"
         "   scd_file, netcard, net_type, dual_network_enabled, selected_ieds,"
         "   local_ip, local_mask, local_gateway,"
         "   netcard_b, local_ip_b, local_mask_b, local_gateway_b,"
         "   remote_device_client_ip, monitoring_backend_client_ip,"
         "   remote_device_interface, monitoring_backend_interface, receiver_network_json, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id) DO UPDATE SET"
         "  version=excluded.version, mms_port=excluded.mms_port,"
+        "  timesync=excluded.timesync, sntp_server=excluded.sntp_server,"
+        "  sntp_interface=excluded.sntp_interface,"
         "  goose_enabled=excluded.goose_enabled, sv_enabled=excluded.sv_enabled,"
         "  scd_file=excluded.scd_file, netcard=excluded.netcard,"
         "  net_type=excluded.net_type, dual_network_enabled=excluded.dual_network_enabled,"
@@ -167,6 +172,9 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
     query.addBindValue(projectId);
     query.addBindValue(cfg.version);
     query.addBindValue(cfg.mmsPort);
+    query.addBindValue(cfg.timeSync);
+    query.addBindValue(cfg.sntpServer);
+    query.addBindValue(cfg.sntpInterface);
     query.addBindValue(cfg.gooseEnabled ? 1 : 0);
     query.addBindValue(cfg.svEnabled ? 1 : 0);
     query.addBindValue(cfg.scdFile);
@@ -201,7 +209,8 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
     cfg.projectId = projectId;
     QSqlQuery query(m_db);
     query.prepare(
-        "SELECT version, mms_port, goose_enabled, sv_enabled,"
+        "SELECT version, mms_port, timesync, sntp_server, sntp_interface,"
+        "  goose_enabled, sv_enabled,"
         "  scd_file, netcard, net_type, dual_network_enabled, selected_ieds,"
         "  local_ip, local_mask, local_gateway,"
         "  netcard_b, local_ip_b, local_mask_b, local_gateway_b,"
@@ -214,27 +223,30 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
     if (query.exec() && query.next()) {
         cfg.version       = query.value(0).toString();
         cfg.mmsPort       = query.value(1).toInt();
-        cfg.gooseEnabled  = query.value(2).toInt() != 0;
-        cfg.svEnabled     = query.value(3).toInt() != 0;
-        cfg.scdFile       = query.value(4).toString();
-        cfg.netcard       = query.value(5).toString();
-        cfg.netType       = query.value(6).toString();
-        cfg.dualNetworkEnabled = query.value(7).toInt() != 0;
-        QString iedsStr   = query.value(8).toString();
+        cfg.timeSync      = query.value(2).toString();
+        cfg.sntpServer    = query.value(3).toString();
+        cfg.sntpInterface = query.value(4).toString();
+        cfg.gooseEnabled  = query.value(5).toInt() != 0;
+        cfg.svEnabled     = query.value(6).toInt() != 0;
+        cfg.scdFile       = query.value(7).toString();
+        cfg.netcard       = query.value(8).toString();
+        cfg.netType       = query.value(9).toString();
+        cfg.dualNetworkEnabled = query.value(10).toInt() != 0;
+        QString iedsStr   = query.value(11).toString();
         if (!iedsStr.isEmpty())
             cfg.selectedIeds = iedsStr.split(",", Qt::SkipEmptyParts);
-        cfg.localIp       = query.value(9).toString();
-        cfg.localMask     = query.value(10).toString();
-        cfg.localGateway  = query.value(11).toString();
-        cfg.netcardB      = query.value(12).toString();
-        cfg.localIpB      = query.value(13).toString();
-        cfg.localMaskB    = query.value(14).toString();
-        cfg.localGatewayB = query.value(15).toString();
-        cfg.remoteDeviceClientIp = query.value(16).toString();
-        cfg.monitoringBackendClientIp = query.value(17).toString();
-        cfg.remoteDeviceInterface = query.value(18).toString();
-        cfg.monitoringBackendInterface = query.value(19).toString();
-        cfg.receiverNetworkJson = query.value(20).toString();
+        cfg.localIp       = query.value(12).toString();
+        cfg.localMask     = query.value(13).toString();
+        cfg.localGateway  = query.value(14).toString();
+        cfg.netcardB      = query.value(15).toString();
+        cfg.localIpB      = query.value(16).toString();
+        cfg.localMaskB    = query.value(17).toString();
+        cfg.localGatewayB = query.value(18).toString();
+        cfg.remoteDeviceClientIp = query.value(19).toString();
+        cfg.monitoringBackendClientIp = query.value(20).toString();
+        cfg.remoteDeviceInterface = query.value(21).toString();
+        cfg.monitoringBackendInterface = query.value(22).toString();
+        cfg.receiverNetworkJson = query.value(23).toString();
     }
     return cfg;
 }

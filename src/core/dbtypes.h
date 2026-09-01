@@ -229,6 +229,8 @@ struct Protocol61850Config {
     QString version = "Edition 1";
     int mmsPort = 102;
     QString timeSync = "本地时钟";
+    QString sntpServer;      // 启用 SNTP 时的站内对时装置 IPv4
+    QString sntpInterface;   // 多网卡直连时到达对时装置的网卡
     bool gooseEnabled = false;
     bool svEnabled = false;
     QString scdFile;

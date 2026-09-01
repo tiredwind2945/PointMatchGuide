@@ -6,6 +6,7 @@
 #include "dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "core/iec61850networkvalidation.h"
+#include "core/iec61850timesyncconfig.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
 #include "ui/iec61850receiverconfigwidget.h"
 #include "include/networkhelper.h"
@@ -168,6 +169,9 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     auto *editor = ui->w_61850_receiver_config;
     editor->setCarrierInterface(networkWidget->fields().netcard);
     editor->setConfiguration(valid ? receivers : Iec61850ReceiverConfig{});
+    editor->setTimeSyncConfiguration({
+        Iec61850TimeSyncConfigPolicy::isEnabledMode(cfg.timeSync),
+        cfg.sntpServer, cfg.sntpInterface});
 }
 
 bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)
@@ -337,8 +341,12 @@ QString ChannelConfigController::saveClientReceiverConfig(int projectId)
     if (!error.isEmpty())
         return error;
     const auto config = ui->w_61850_receiver_config->configuration();
+    const auto timeSync = ui->w_61850_receiver_config->timeSyncConfiguration();
     auto saved = DBManager::instance().loadProtocol61850Config(projectId);
     saved.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(config);
+    saved.timeSync = Iec61850TimeSyncConfigPolicy::modeName(timeSync.enabled);
+    saved.sntpServer = timeSync.serverIp;
+    saved.sntpInterface = timeSync.interfaceName;
     // 保留既有协议字段的单角色摘要；全部接收方识别以列表为准。
     saved.remoteDeviceClientIp.clear();
     saved.monitoringBackendClientIp.clear();

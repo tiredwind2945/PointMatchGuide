@@ -318,6 +318,18 @@ void WindowsReceiverNetworkTest::brokerRejectsInvalidRequest()
     file.write("{\"restore\": false, \"plan\": {}}");
     file.flush();
     QCOMPARE(WindowsNetworkBroker::dispatch({"app", "--elevate-receiver-network", file.fileName()}), 1);
+
+    QTemporaryFile mismatchedTimeSync;
+    QVERIFY(mismatchedTimeSync.open());
+    mismatchedTimeSync.write(QJsonDocument(QJsonObject{
+        {"restore", false},
+        {"plan", ReceiverNetworkPlanPolicy::encode(plan(true))},
+        {"timeSync", Iec61850TimeSyncConfigPolicy::encode(
+             {true, "172.16.0.50", "eth2"})}}).toJson());
+    mismatchedTimeSync.flush();
+    // 对时装置必须先进入受控回程方案，不能利用同一次提权访问方案外地址。
+    QCOMPARE(WindowsNetworkBroker::dispatch(
+        {"app", "--elevate-receiver-network", mismatchedTimeSync.fileName()}), 1);
 #endif
 }
 
@@ -369,7 +381,10 @@ int main(int argc, char **argv)
         return WindowsNetworkBroker::run(args.at(2), args.at(3), false);
     if (args.size() == 4 && (args.at(1) == "--test-receiver-success" || args.at(1) == "--test-receiver-failure"
         || args.at(1) == "--test-receiver-warning" || args.at(1) == "--test-receiver-confirmation")) {
-        return WindowsNetworkBroker::serve(args.at(2), args.at(3), [args](const ReceiverNetworkPlan &value, bool restore, ManagedNetworkFeedback *feedback) {
+        return WindowsNetworkBroker::serve(args.at(2), args.at(3),
+            [args](const ReceiverNetworkPlan &value,
+                   const Iec61850TimeSyncConfig &, bool restore,
+                   ManagedNetworkFeedback *feedback) {
             if (args.at(1) == "--test-receiver-warning") feedback->warnings.append("old card missing");
             if (args.at(1) == "--test-receiver-confirmation") {
                 feedback->confirmations.append(QJsonObject{{"kind", "address"}, {"key", "172.16.0.101"}});
@@ -378,7 +393,7 @@ int main(int argc, char **argv)
             if (restore || value.peers.size() != 3 || args.at(1) == "--test-receiver-failure")
                 return QStringLiteral("injected helper failure");
             return QString(); // 禁止在测试助手中调用任何网络写入函数。
-        });
+            });
     }
     WindowsReceiverNetworkTest test;
     return QTest::qExec(&test, argc, argv);

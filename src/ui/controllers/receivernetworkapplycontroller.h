@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/receivernetworkplan.h"
+#include "core/iec61850timesyncconfig.h"
 #include <QObject>
 #include <functional>
 #include <memory>
@@ -18,12 +19,16 @@ public:
     explicit ReceiverNetworkApplyController(QWidget *window);
     ~ReceiverNetworkApplyController() override;
     bool isBusy() const { return m_busy; }
-    void apply(const ReceiverNetworkPlan &plan, quint16 port, bool reservePort,
+    void apply(const ReceiverNetworkPlan &plan,
+               const Iec61850TimeSyncConfig &timeSync, quint16 port, bool reservePort,
                bool restoreOnly, Completion completion, const QString &context = {});
 signals:
     void stateChanged(const QString &state);
+    void timeSyncStatusChanged(const QString &status, bool error);
 private:
-    void applyRequest(const ReceiverNetworkPlan &plan, quint16 port, bool reservePort,
+    void applyRequest(const ReceiverNetworkPlan &plan,
+                      const Iec61850TimeSyncConfig &timeSync,
+                      quint16 port, bool reservePort,
                       bool restoreOnly, Completion completion, const QString &context, bool allowPreview);
     void finish(bool success, const QString &detail, const QStringList &warnings = {});
     QWidget *m_window;

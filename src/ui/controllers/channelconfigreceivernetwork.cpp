@@ -5,6 +5,7 @@
 #include "core/dbmanager.h"
 #include "core/receivernetworkplan.h"
 #include "core/iec61850dualnetworkpolicy.h"
+#include "core/iec61850timesyncconfig.h"
 
 QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
 {
@@ -21,11 +22,15 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
     if (!inputError.isEmpty())
         return inputError;
     const auto receivers = editor->configuration();
+    const auto timeSync = editor->timeSyncConfiguration();
     ReceiverNetworkPlan plan;
     const QString error = ReceiverNetworkPlanPolicy::build(receivers, fields, network->useBNetwork(),
         network->dualNetworkEnabled(), network->iedRows(), &plan);
     if (!error.isEmpty())
         return error;
+    const QString timeSyncError = Iec61850TimeSyncConfigPolicy::appendToPlan(timeSync, &plan);
+    if (!timeSyncError.isEmpty())
+        return timeSyncError;
     // 两种接入方式都以左侧网卡承载 IED IP；右侧不能反向覆盖左侧选择。
     auto config = DBManager::instance().loadProtocol61850Config(projectId);
     const bool useB = network->useBNetwork();
@@ -42,6 +47,9 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
     config.mmsPort = m_61850MmsPort;
     config.gooseEnabled = m_61850GooseEnabled;
     config.svEnabled = m_61850SvEnabled;
+    config.timeSync = Iec61850TimeSyncConfigPolicy::modeName(timeSync.enabled);
+    config.sntpServer = timeSync.serverIp;
+    config.sntpInterface = timeSync.interfaceName;
     config.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(receivers);
     config.remoteDeviceClientIp.clear();
     config.monitoringBackendClientIp.clear();

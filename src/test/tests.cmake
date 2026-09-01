@@ -450,12 +450,16 @@ add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
+    app/main.cpp
+    app/iec61850timesynchelper.cpp
+    app/iec61850timesynchelper.h
+    app/windowsnetworkbroker.cpp
+    app/windowsnetworkbroker.h
     core/pendingfileimport.cpp
     models/importfilestatus.cpp
     ui/controllers/importfilecards.cpp
     ui/importpagewidget.cpp
     ui/importfilerow.cpp
-    app/main.cpp
     ${RECEIVER_NETWORK_SOURCES}
     app/mainwindow.cpp
     ui/dialogs/logwindow.h
@@ -527,6 +531,10 @@ ui/controllers/networkconfigcontroller.cpp
     ui/controllers/linuxdirectlinkroutecontroller.h
     ui/controllers/channelconfigcontroller.cpp
     ui/controllers/channelconfigcontroller.h
+    ui/controllers/channelconfigreceivernetwork.cpp
+    ui/controllers/networkreceiverapply.cpp
+    ui/controllers/receivernetworkapplycontroller.cpp
+    ui/controllers/receivernetworkapplycontroller.h
     ui/controllers/simu104controller.cpp
     ui/controllers/simu104controller.h
     ui/controllers/simu61850controller.cpp
@@ -562,6 +570,7 @@ ui/controllers/networkconfigcontroller.cpp
     models/simu61850filterproxy.cpp
     models/simu61850filterproxy.h
     core/iec61850receiverconfig.cpp
+    core/iec61850timesyncconfig.cpp
     ui/iec61850receiverconfigwidget.cpp
     ui/iec61850receiverconfigwidget.h
     ui/iec61850receiverconfigwidget.ui
@@ -602,7 +611,8 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Concurrent
     Qt5::Core Qt5::Widgets Qt5::Svg Qt5::Sql Qt5::Network QXlsx::QXlsx
-    PowerComm::IEC104 PowerComm::IEC61850 PowerComm::Data)
+    PowerComm::IEC104 PowerComm::IEC61850 PowerComm::Data
+    PowerComm::TimeSync PowerComm::PlatformHelpers)
 
 # RCD 解析回归：覆盖遥控、遥调、空区段及未知区段。
 add_executable(pmg_rcdparser_test
@@ -990,6 +1000,7 @@ add_executable(pmg_iec61850receiverconfig_test
     test/iec61850receiverconfigtest.cpp
     core/receivernetworkplan.cpp
     core/iec61850receiverconfig.cpp
+    core/iec61850timesyncconfig.cpp
     core/iec61850networkvalidation.cpp
     core/iec61850clientreadinesspolicy.cpp
     ui/iec61850receiverconfigwidget.cpp
@@ -1025,6 +1036,7 @@ set_tests_properties(receivernetworktransaction PROPERTIES TIMEOUT 30 LABELS "un
 add_executable(pmg_windowsreceivernetwork_test
     test/windowsreceivernetworktest.cpp
     app/windowsnetworkbroker.cpp
+    app/iec61850timesynchelper.cpp
     app/windowsnetworkstate.cpp
     app/windowsnetworkrows.cpp
     app/windowsreceivernetworkhelper.cpp
@@ -1032,10 +1044,12 @@ add_executable(pmg_windowsreceivernetwork_test
     core/managednetworktransaction.cpp
     core/receivernetworkplan.cpp
     core/iec61850receiverconfig.cpp
+    core/iec61850timesyncconfig.cpp
     core/iec61850networkvalidation.cpp
 )
 target_include_directories(pmg_windowsreceivernetwork_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_windowsreceivernetwork_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
+target_link_libraries(pmg_windowsreceivernetwork_test PRIVATE
+    PowerComm::TimeSync Qt5::Core Qt5::Network Qt5::Test)
 if(WIN32)
     target_link_libraries(pmg_windowsreceivernetwork_test PRIVATE ws2_32 iphlpapi advapi32 shell32)
 endif()

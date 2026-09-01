@@ -5,6 +5,7 @@
 #include "dbmanager.h"
 #include "linuxreceivernetworkhelper.h"
 #include "windowsnetworkbroker.h"
+#include "iec61850timesynchelper.h"
 #include <powercomm/platform/privilegedhelper.h>
 #include "include/networkhelper.h"
 #include "privilegedsockettransfer.h"
@@ -166,16 +167,31 @@ int main(int argc, char *argv[])
                 return 1;
             const auto object = QJsonDocument::fromJson(request.readAll()).object();
             ReceiverNetworkPlan plan;
+            Iec61850TimeSyncConfig timeSync;
             const bool restore = object.value("restore").toBool();
             if (!object.value("restore").isBool()
-                || (!restore && !ReceiverNetworkPlanPolicy::decode(object.value("plan").toObject(), &plan))) {
+                || (object.contains("timeSync")
+                    && (!object.value("timeSync").isObject()
+                        || !Iec61850TimeSyncConfigPolicy::decode(
+                            object.value("timeSync").toObject(), &timeSync)))
+                || (!restore
+                    && (!ReceiverNetworkPlanPolicy::decode(
+                            object.value("plan").toObject(), &plan)
+                        || !Iec61850TimeSyncConfigPolicy::validatePlanMembership(
+                            timeSync, plan).isEmpty()))) {
                 qWarning() << "接收方网络请求不合法";
                 return 1;
             }
             ManagedNetworkFeedback feedback;
             QString error = LinuxReceiverNetworkHelper::apply(plan, restore, &feedback);
-            const auto feedbackJson = QJsonDocument(feedback.toJson()).toJson(QJsonDocument::Compact);
-            std::fwrite(feedbackJson.constData(), 1, size_t(feedbackJson.size()), stdout);
+            if (error.isEmpty() && !restore) {
+                const QString syncError = Iec61850TimeSyncHelper::synchronizeSystemClock(
+                    timeSync, &feedback);
+                if (!syncError.isEmpty()) {
+                    error = QStringLiteral("网络已应用，但%1；未启动 61850 服务。")
+                                .arg(syncError);
+                }
+            }
             if (error.isEmpty() && !restore && !object.value("socket").toString().isEmpty()) {
                 const int port = object.value("port").toInt();
                 if (port < 1 || port >= 1024)
@@ -183,6 +199,8 @@ int main(int argc, char *argv[])
                 else if (!PrivilegedSocketTransfer::bindAndSend("0.0.0.0", quint16(port), object.value("socket").toString(), &error))
                     error.prepend(QStringLiteral("网络已应用，但端口预绑定失败："));
             }
+            const auto feedbackJson = QJsonDocument(feedback.toJson()).toJson(QJsonDocument::Compact);
+            std::fwrite(feedbackJson.constData(), 1, size_t(feedbackJson.size()), stdout);
             if (!error.isEmpty())
                 qWarning().noquote() << error;
             return error.isEmpty() ? 0 : 1;

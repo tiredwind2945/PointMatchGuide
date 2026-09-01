@@ -100,6 +100,7 @@ if(NOT EXISTS "${POWERCOMMCORE_SOURCE_DIR}/CMakeLists.txt")
 endif()
 set(POWERCOMM_BUILD_IEC103 OFF CACHE BOOL "pointmatchguide 暂不启用 IEC103" FORCE)
 set(POWERCOMM_BUILD_DATA ON CACHE BOOL "pointmatchguide 使用 PowerCommCore 工程数据模块" FORCE)
+set(POWERCOMM_BUILD_TIMESYNC ON CACHE BOOL "pointmatchguide 使用 PowerCommCore SNTP 对时模块" FORCE)
 set(POWERCOMM_QXLSX_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../3rdparty/QXlsx" CACHE PATH
     "PowerCommCore 主站点表解析使用的 QXlsx 源码" FORCE)
 set(POWERCOMM_BUILD_XLSX ON CACHE BOOL "pointmatchguide 使用 PowerCommCore 主站点表解析" FORCE)
@@ -121,6 +122,8 @@ set(SRC_FILES
     ui/thememanager.cpp
     ui/themestyle.cpp
     app/main.cpp
+    app/iec61850timesynchelper.cpp
+    app/iec61850timesynchelper.h
     app/linuxdirectlinkroutehelper.cpp
     app/mainwindow.cpp
     app/privilegedsockettransfer.cpp
@@ -157,6 +160,8 @@ set(SRC_FILES
     ui/importfilerow.cpp
     core/projectmode.cpp
 core/iec61850dualnetworkpolicy.cpp
+    core/iec61850timesyncconfig.cpp
+    core/iec61850timesyncconfig.h
     core/iec61850clientreadinesspolicy.cpp
     core/iec61850receiverconfig.cpp
     ui/iec61850receiverconfigwidget.cpp
@@ -384,6 +389,7 @@ target_link_libraries(pointmatchguide
         Threads::Threads
         PowerComm::IEC104
         PowerComm::IEC61850
+        PowerComm::TimeSync
         PowerComm::Data
         PowerComm::PlatformHelpers
         # Qt5::SerialPort   # IEC103 串口模块暂未启用

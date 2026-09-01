@@ -1,10 +1,12 @@
 #include "core/iec61850clientreadinesspolicy.h"
 #include "core/iec61850receiverconfig.h"
+#include "core/iec61850timesyncconfig.h"
 #include "core/receivernetworkplan.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
 #include "ui/iec61850receiverconfigwidget.h"
 
 #include <QComboBox>
+#include <QCheckBox>
 #include <QPushButton>
 #include <QLabel>
 #include <QLineEdit>
@@ -43,6 +45,8 @@ private slots:
     void missingCarrierDoesNotFallBackToSnapshot();
     void combinedDraftPlan_data();
     void combinedDraftPlan();
+    void timeSyncEditorAndPlan();
+    void timeSyncValidationAndCodec();
     void threeClientRoles();
 };
 
@@ -409,6 +413,90 @@ void Iec61850ReceiverConfigTest::combinedDraftPlan()
             QCOMPARE(peer.interfaceName, plan.carrier);
         QVERIFY(!plan.addresses.contains(peer.ip));
     }
+}
+
+void Iec61850ReceiverConfigTest::timeSyncEditorAndPlan()
+{
+    Iec61850ReceiverConfigWidget right;
+    right.setInterfaces({"eth0", "eth1", "eth2", "eth3"});
+    right.setCarrierInterface("eth0");
+    right.setConfiguration(exampleConfig());
+    right.setTimeSyncConfiguration({true, "172.16.0.50", "eth3"});
+
+    auto *enabled = right.findChild<QCheckBox *>("chk_timesync_enable");
+    auto *server = right.findChild<QLineEdit *>("le_timesync_server");
+    auto *interfaceCombo = right.findChild<QComboBox *>("cmb_timesync_interface");
+    auto *status = right.findChild<QLabel *>("lbl_timesync_status");
+    auto *direct = right.findChild<QRadioButton *>("rdo_receiver_direct");
+    auto *switchMode = right.findChild<QRadioButton *>("rdo_receiver_switch");
+    QVERIFY(enabled && server && interfaceCombo && status && direct && switchMode);
+    QVERIFY(enabled->isChecked());
+    QVERIFY(server->isEnabled());
+    QVERIFY(!interfaceCombo->isEnabled());
+    QCOMPARE(right.timeSyncConfiguration().interfaceName, QString("eth0"));
+
+    direct->setChecked(true);
+    QVERIFY(interfaceCombo->isEnabled());
+    QCOMPARE(interfaceCombo->currentData().toString(), QString("eth3"));
+    QCOMPARE(right.timeSyncConfiguration().interfaceName, QString("eth3"));
+    switchMode->setChecked(true);
+    QCOMPARE(right.timeSyncConfiguration().interfaceName, QString("eth0"));
+    right.setInterfaces({"eth0", "eth1", "eth2", "eth3"});
+    direct->setChecked(true);
+    QCOMPARE(interfaceCombo->currentData().toString(), QString("eth3"));
+
+    QSignalSpy changed(&right, &Iec61850ReceiverConfigWidget::configurationChanged);
+    right.setTimeSyncStatus(QStringLiteral("对时成功：偏差 2 ms，时延 1 ms"));
+    QCOMPARE(changed.count(), 0);
+    QVERIFY(status->text().startsWith(QStringLiteral("对时成功")));
+    server->setText("172.16.0.256");
+    QVERIFY(!right.validateConfiguration().isEmpty());
+    server->setText("172.16.0.50");
+
+    ReceiverNetworkPlan plan;
+    const Iec61850NetworkSettings network{"eth0", "172.16.0.100", "255.255.255.0", {}};
+    QVERIFY(ReceiverNetworkPlanPolicy::build(right.configuration(), network, false, false,
+        {{"IED1", "172.16.0.101", {}, true}}, &plan).isEmpty());
+    QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(
+        right.timeSyncConfiguration(), &plan).isEmpty());
+    QCOMPARE(plan.peers.last().ip, QString("172.16.0.50"));
+    QCOMPARE(plan.peers.last().interfaceName, QString("eth3"));
+    QVERIFY(Iec61850TimeSyncConfigPolicy::validatePlanMembership(
+        right.timeSyncConfiguration(), plan).isEmpty());
+}
+
+void Iec61850ReceiverConfigTest::timeSyncValidationAndCodec()
+{
+    Iec61850TimeSyncConfig disabled;
+    QCOMPARE(Iec61850TimeSyncConfigPolicy::modeName(false), QString("本地时钟"));
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::isEnabledMode("本地时钟"));
+    QVERIFY(Iec61850TimeSyncConfigPolicy::isEnabledMode("sntp"));
+    QVERIFY(Iec61850TimeSyncConfigPolicy::validateInput(disabled, false, {}).isEmpty());
+
+    Iec61850TimeSyncConfig config{true, "172.16.0.50", "eth2"};
+    Iec61850TimeSyncConfig decoded;
+    QVERIFY(Iec61850TimeSyncConfigPolicy::decode(
+        Iec61850TimeSyncConfigPolicy::encode(config), &decoded));
+    QCOMPARE(decoded.enabled, config.enabled);
+    QCOMPARE(decoded.serverIp, config.serverIp);
+    QCOMPARE(decoded.interfaceName, config.interfaceName);
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::decode({}, &decoded));
+
+    ReceiverNetworkPlan plan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(exampleConfig(),
+        {"eth0", "172.16.0.100", "255.255.255.0", {}}, false, false,
+        {{"IED1", "172.16.0.101", {}, true}}, &plan).isEmpty());
+    auto outside = config;
+    outside.serverIp = "172.17.0.50";
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(outside, &plan).isEmpty());
+    auto duplicate = config;
+    duplicate.serverIp = "172.16.0.1";
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(duplicate, &plan).isEmpty());
+    auto serviceConflict = config;
+    serviceConflict.serverIp = "172.16.0.101";
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(serviceConflict, &plan).isEmpty());
+    config.interfaceName.clear();
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::validateInput(config, true, "eth0").isEmpty());
 }
 
 void Iec61850ReceiverConfigTest::threeClientRoles()

@@ -1,5 +1,6 @@
 #include "windowsnetworkbroker.h"
 #include "windowsreceivernetworkhelper.h"
+#include "iec61850timesynchelper.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -18,6 +19,19 @@ struct HandleCloser { void operator()(void *value) const { if (value && value !=
 struct LocalCloser { void operator()(void *value) const { if (value) LocalFree(value); } };
 using Handle = std::unique_ptr<void, HandleCloser>;
 constexpr DWORD maxMessage = 1024 * 1024;
+
+bool decodeTimeSync(const QJsonObject &object, Iec61850TimeSyncConfig *config)
+{
+    if (!config)
+        return false;
+    if (!object.contains(QStringLiteral("timeSync"))) {
+        *config = {};
+        return true;
+    }
+    return object.value(QStringLiteral("timeSync")).isObject()
+        && Iec61850TimeSyncConfigPolicy::decode(
+            object.value(QStringLiteral("timeSync")).toObject(), config);
+}
 
 int report(const QString &message, int code = 1)
 {
@@ -74,12 +88,18 @@ int elevated(const QString &pipeName, const QString &serverPid, const WindowsNet
     if (error.isEmpty()) {
         const auto object = QJsonDocument::fromJson(bytes).object();
         ReceiverNetworkPlan plan;
+        Iec61850TimeSyncConfig timeSync;
         const bool restore = object.value("restore").toBool();
         if (!object.value("restore").isBool()
-            || (!restore && !ReceiverNetworkPlanPolicy::decode(object.value("plan").toObject(), &plan)))
+            || !decodeTimeSync(object, &timeSync)
+            || (!restore && (!ReceiverNetworkPlanPolicy::decode(
+                    object.value("plan").toObject(), &plan)
+                || !Iec61850TimeSyncConfigPolicy::validatePlanMembership(
+                    timeSync, plan).isEmpty())))
             error = QStringLiteral("接收方网络请求不合法。");
         else
-            error = application ? application(plan, restore, &feedback) : QStringLiteral("网络应用后端不可用。");
+            error = application ? application(plan, timeSync, restore, &feedback)
+                                : QStringLiteral("网络应用后端不可用。");
     }
     bytes = QJsonDocument(QJsonObject{{"success", error.isEmpty()}, {"error", error}, {"feedback", feedback.toJson()}}).toJson(QJsonDocument::Compact);
     const QString delivery = transfer(pipe.get(), &bytes, true);
@@ -95,8 +115,13 @@ int launch(const QString &requestPath, const QString &helperFlag, bool requestEl
     file.close();
     const auto object = QJsonDocument::fromJson(request).object();
     ReceiverNetworkPlan plan;
+    Iec61850TimeSyncConfig timeSync;
     if (!object.value("restore").isBool()
-        || (!object.value("restore").toBool() && !ReceiverNetworkPlanPolicy::decode(object.value("plan").toObject(), &plan)))
+        || !decodeTimeSync(object, &timeSync)
+        || (!object.value("restore").toBool()
+            && (!ReceiverNetworkPlanPolicy::decode(object.value("plan").toObject(), &plan)
+                || !Iec61850TimeSyncConfigPolicy::validatePlanMembership(
+                    timeSync, plan).isEmpty())))
         return report(QStringLiteral("网络方案不合法，未请求提权。"));
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)",
@@ -201,7 +226,20 @@ int WindowsNetworkBroker::dispatch(const QStringList &arguments)
     if (arguments.size() >= 2 && arguments.at(1) == "--elevate-receiver-network")
         return arguments.size() == 3 ? run(arguments.at(2), "--apply-windows-receiver-network", true) : 1;
     if (arguments.size() >= 2 && arguments.at(1) == "--apply-windows-receiver-network")
-        return arguments.size() == 4 ? serve(arguments.at(2), arguments.at(3), WindowsReceiverNetworkHelper::apply) : 1;
+        return arguments.size() == 4 ? serve(arguments.at(2), arguments.at(3),
+            [](const ReceiverNetworkPlan &plan,
+               const Iec61850TimeSyncConfig &timeSync, bool restore,
+               ManagedNetworkFeedback *feedback) {
+                const QString networkError = WindowsReceiverNetworkHelper::apply(
+                    plan, restore, feedback);
+                if (!networkError.isEmpty() || restore)
+                    return networkError;
+                const QString syncError = Iec61850TimeSyncHelper::synchronizeSystemClock(
+                    timeSync, feedback);
+                return syncError.isEmpty() ? QString()
+                    : QStringLiteral("网络已应用，但%1；未启动 61850 服务。")
+                          .arg(syncError);
+            }) : 1;
 #else
     Q_UNUSED(arguments);
 #endif

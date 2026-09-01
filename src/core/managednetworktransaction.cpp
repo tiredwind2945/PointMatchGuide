@@ -6,7 +6,8 @@
 
 QJsonObject ManagedNetworkFeedback::toJson() const
 {
-    return {{"warnings", QJsonArray::fromStringList(warnings)}, {"confirmations", confirmations}};
+    return {{"warnings", QJsonArray::fromStringList(warnings)},
+            {"confirmations", confirmations}, {"timeSync", timeSync}};
 }
 
 ManagedNetworkFeedback ManagedNetworkFeedback::fromJson(const QJsonObject &object)
@@ -15,6 +16,7 @@ ManagedNetworkFeedback ManagedNetworkFeedback::fromJson(const QJsonObject &objec
     for (const auto &value : object.value("warnings").toArray())
         if (value.isString()) result.warnings.append(value.toString());
     result.confirmations = object.value("confirmations").toArray();
+    result.timeSync = object.value("timeSync").toObject();
     return result;
 }
 

@@ -15,6 +15,8 @@ struct ManagedNetworkResource {
 struct ManagedNetworkFeedback {
     QStringList warnings;
     QJsonArray confirmations;
+    /// 提权辅助进程返回的 SNTP 尝试结果；为空表示未请求对时。
+    QJsonObject timeSync;
     QJsonObject toJson() const;
     static ManagedNetworkFeedback fromJson(const QJsonObject &object);
 };

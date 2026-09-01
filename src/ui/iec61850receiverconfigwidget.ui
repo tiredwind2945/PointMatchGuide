@@ -98,6 +98,82 @@
     </widget>
    </item>
    <item>
+    <widget class="QGroupBox" name="grp_timesync">
+     <property name="title">
+      <string>SNTP 对时</string>
+     </property>
+     <layout class="QGridLayout" name="gl_timesync">
+      <property name="leftMargin">
+       <number>6</number>
+      </property>
+      <property name="topMargin">
+       <number>6</number>
+      </property>
+      <property name="rightMargin">
+       <number>6</number>
+      </property>
+      <property name="bottomMargin">
+       <number>6</number>
+      </property>
+      <item row="0" column="0" colspan="2">
+       <widget class="QCheckBox" name="chk_timesync_enable">
+        <property name="text">
+         <string>启动 61850 服务前使用 SNTP 对时</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
+       <widget class="QLabel" name="lbl_timesync_server">
+        <property name="text">
+         <string>对时装置 IP：</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLineEdit" name="le_timesync_server">
+        <property name="toolTip">
+         <string>站内 SNTP/NTP 对时装置的单播 IPv4 地址，固定使用 UDP 123 端口。</string>
+        </property>
+        <property name="placeholderText">
+         <string>例如 192.168.1.10</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="lbl_timesync_interface">
+        <property name="text">
+         <string>对时网卡：</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QComboBox" name="cmb_timesync_interface">
+        <property name="toolTip">
+         <string>交换机接入自动使用左侧 IED 承载网卡；多网卡直连时选择能够到达对时装置的网卡。</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="lbl_timesync_status_title">
+        <property name="text">
+         <string>状态：</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QLabel" name="lbl_timesync_status">
+        <property name="text">
+         <string>使用本地时钟</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <widget class="QTableWidget" name="tbw_receiver_list">
      <property name="minimumSize">
       <size>
@@ -177,7 +253,7 @@
    <item>
     <widget class="QLabel" name="lbl_receiver_apply_notice">
      <property name="text">
-      <string>Windows/Linux：通过左侧“保存并启动”统一保存 IED 和接收方配置，校验并应用网络成功后启动 61850 服务。两种方式均由左侧网卡承载 IED IP；交换机共用该网卡，直连则分别指定接收方网卡且须包含左侧网卡。仅配置同网段单网服务，不修改默认网关、网桥、DHCP 或永久网络配置。切换前须停服务并调整实际接线；停止服务不会恢复网络，系统重启后需再次保存并启动。</string>
+      <string>Windows/Linux：通过左侧“保存并启动”统一保存 IED、接收方和可选 SNTP 对时配置，校验并应用网络；启用对时时须校时成功后才启动 61850 服务。两种方式均由左侧网卡承载 IED IP；交换机共用该网卡，直连则分别指定接收方及对时网卡且须包含左侧网卡。仅配置同网段单网服务，不修改默认网关、网桥、DHCP 或永久网络配置。切换前须停服务并调整实际接线；停止服务不会恢复网络，系统重启后需再次保存并启动。</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>

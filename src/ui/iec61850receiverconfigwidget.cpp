@@ -1,8 +1,11 @@
 #include "iec61850receiverconfigwidget.h"
 #include "ui_iec61850receiverconfigwidget.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
 #include <QSignalBlocker>
 
 namespace {
@@ -37,7 +40,19 @@ Iec61850ReceiverConfigWidget::Iec61850ReceiverConfigWidget(QWidget *parent)
     connect(table, &QTableWidget::itemChanged, this, [this]() { edited(); });
     connect(m_ui->rdo_receiver_direct, &QRadioButton::toggled, this, [this]() {
         refreshMode();
-        edited();
+        timeSyncEdited();
+    });
+    connect(m_ui->chk_timesync_enable, &QCheckBox::toggled, this, [this]() {
+        refreshTimeSyncControls();
+        timeSyncEdited();
+    });
+    connect(m_ui->le_timesync_server, &QLineEdit::textChanged,
+            this, [this]() { timeSyncEdited(); });
+    connect(m_ui->cmb_timesync_interface,
+            QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
+        if (!m_loading && m_ui->rdo_receiver_direct->isChecked())
+            m_timeSyncInterfaceDraft = m_ui->cmb_timesync_interface->currentData().toString();
+        timeSyncEdited();
     });
     connect(m_ui->btn_receiver_add, &QPushButton::clicked, this, [this]() {
         const auto config = configuration();
@@ -63,6 +78,7 @@ Iec61850ReceiverConfigWidget::Iec61850ReceiverConfigWidget(QWidget *parent)
         }
     });
     setConfiguration(Iec61850ReceiverConfigPolicy::defaults());
+    setTimeSyncConfiguration({});
 }
 
 Iec61850ReceiverConfigWidget::~Iec61850ReceiverConfigWidget() = default;
@@ -126,12 +142,43 @@ void Iec61850ReceiverConfigWidget::setConfiguration(const Iec61850ReceiverConfig
     m_ui->lbl_receiver_error->clear();
 }
 
+Iec61850TimeSyncConfig Iec61850ReceiverConfigWidget::timeSyncConfiguration() const
+{
+    Iec61850TimeSyncConfig config;
+    config.enabled = m_ui->chk_timesync_enable->isChecked();
+    config.serverIp = m_ui->le_timesync_server->text().trimmed();
+    config.interfaceName = m_ui->rdo_receiver_direct->isChecked()
+        ? m_ui->cmb_timesync_interface->currentData().toString().trimmed()
+        : m_carrierInterface;
+    return config;
+}
+
+void Iec61850ReceiverConfigWidget::setTimeSyncConfiguration(
+    const Iec61850TimeSyncConfig &config)
+{
+    const bool wasLoading = m_loading;
+    m_loading = true;
+    m_timeSyncInterfaceDraft = config.interfaceName.trimmed();
+    m_ui->chk_timesync_enable->setChecked(config.enabled);
+    m_ui->le_timesync_server->setText(config.serverIp.trimmed());
+    refreshTimeSyncControls();
+    m_loading = wasLoading;
+    setTimeSyncStatus(config.enabled ? QStringLiteral("待启动对时")
+                                     : QStringLiteral("使用本地时钟"));
+}
+
 void Iec61850ReceiverConfigWidget::setInterfaces(const QStringList &interfaces)
 {
     const auto config = configuration();
+    auto timeSync = timeSyncConfiguration();
+    // 交换机模式的有效网卡来自左侧 IED，但刷新候选网卡时仍需保留
+    // 用户在直连模式下选择的对时网卡草稿。
+    if (!m_ui->rdo_receiver_direct->isChecked())
+        timeSync.interfaceName = m_timeSyncInterfaceDraft;
     m_interfaces = interfaces;
     m_interfaces.removeDuplicates();
     setConfiguration(config);
+    setTimeSyncConfiguration(timeSync);
     emit configurationChanged();
 }
 
@@ -145,6 +192,22 @@ void Iec61850ReceiverConfigWidget::refreshMode()
     m_ui->lbl_receiver_mode_hint->setText(direct
         ? QStringLiteral("各接收方分别直连不同网卡；两台远动机加一台后台需配置三张网卡。")
         : QStringLiteral("所有接收方与所选 IED 共用左侧网卡；请在左侧修改网卡，此处自动同步。"));
+    refreshTimeSyncControls();
+}
+
+void Iec61850ReceiverConfigWidget::refreshTimeSyncControls()
+{
+    const bool enabled = m_ui->chk_timesync_enable->isChecked();
+    const bool direct = m_ui->rdo_receiver_direct->isChecked();
+    m_ui->le_timesync_server->setEnabled(enabled);
+    m_ui->cmb_timesync_interface->setEnabled(enabled && direct);
+    m_ui->lbl_timesync_interface->setText(direct
+        ? QStringLiteral("对时网卡：") : QStringLiteral("共用左侧网卡："));
+
+    const QString selected = direct ? m_timeSyncInterfaceDraft : m_carrierInterface;
+    const QStringList choices = direct ? m_interfaces
+        : (m_carrierInterface.isEmpty() ? QStringList() : QStringList{m_carrierInterface});
+    fillInterfaces(m_ui->cmb_timesync_interface, choices, selected);
 }
 
 void Iec61850ReceiverConfigWidget::setCarrierInterface(const QString &interfaceName)
@@ -155,7 +218,8 @@ void Iec61850ReceiverConfigWidget::setCarrierInterface(const QString &interfaceN
     m_carrierInterface = carrier;
     m_ui->le_receiver_switch_interface->setText(carrier);
     // 网卡改变重新校验并通知调用方；直连行的网卡草稿保持不变。
-    edited();
+    refreshTimeSyncControls();
+    timeSyncEdited();
 }
 
 void Iec61850ReceiverConfigWidget::edited()
@@ -166,11 +230,40 @@ void Iec61850ReceiverConfigWidget::edited()
     emit configurationChanged();
 }
 
+void Iec61850ReceiverConfigWidget::timeSyncEdited()
+{
+    if (m_loading)
+        return;
+    validateConfiguration();
+    setTimeSyncStatus(m_ui->chk_timesync_enable->isChecked()
+        ? QStringLiteral("配置已修改，待启动对时")
+        : QStringLiteral("使用本地时钟"));
+    emit configurationChanged();
+}
+
 QString Iec61850ReceiverConfigWidget::validateConfiguration()
 {
-    const QString error = Iec61850ReceiverConfigPolicy::validate(configuration());
+    QString error = Iec61850ReceiverConfigPolicy::validate(configuration());
+    if (error.isEmpty()) {
+        error = Iec61850TimeSyncConfigPolicy::validateInput(
+            timeSyncConfiguration(), m_ui->rdo_receiver_direct->isChecked(),
+            m_carrierInterface);
+    }
     m_ui->lbl_receiver_error->setText(error);
     return error;
+}
+
+void Iec61850ReceiverConfigWidget::setTimeSyncStatus(
+    const QString &status, bool error)
+{
+    m_ui->lbl_timesync_status->setText(status);
+    if (error) {
+        m_ui->lbl_timesync_status->setStyleSheet(QStringLiteral("color: #c62828;"));
+    } else if (status.startsWith(QStringLiteral("对时成功"))) {
+        m_ui->lbl_timesync_status->setStyleSheet(QStringLiteral("color: #2e7d32;"));
+    } else {
+        m_ui->lbl_timesync_status->setStyleSheet({});
+    }
 }
 
 void Iec61850ReceiverConfigWidget::setReceiverStatus(int row, const QString &status)

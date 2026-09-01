@@ -35,14 +35,19 @@ ReceiverNetworkApplyController::~ReceiverNetworkApplyController()
         PrivilegedSocketTransfer::closeReceiver(m_receiver, m_socketPath);
 }
 
-void ReceiverNetworkApplyController::apply(const ReceiverNetworkPlan &plan, quint16 port,
-    bool reservePort, bool restoreOnly, Completion completion, const QString &context)
+void ReceiverNetworkApplyController::apply(
+    const ReceiverNetworkPlan &plan, const Iec61850TimeSyncConfig &timeSync,
+    quint16 port, bool reservePort, bool restoreOnly, Completion completion,
+    const QString &context)
 {
-    applyRequest(plan, port, reservePort, restoreOnly, std::move(completion), context, true);
+    applyRequest(plan, timeSync, port, reservePort, restoreOnly,
+                 std::move(completion), context, true);
 }
 
-void ReceiverNetworkApplyController::applyRequest(const ReceiverNetworkPlan &plan, quint16 port,
-    bool reservePort, bool restoreOnly, Completion completion, const QString &context, bool allowPreview)
+void ReceiverNetworkApplyController::applyRequest(
+    const ReceiverNetworkPlan &plan, const Iec61850TimeSyncConfig &timeSync,
+    quint16 port, bool reservePort, bool restoreOnly, Completion completion,
+    const QString &context, bool allowPreview)
 {
     if (m_busy) {
         if (completion)
@@ -51,6 +56,7 @@ void ReceiverNetworkApplyController::applyRequest(const ReceiverNetworkPlan &pla
     }
 #if !defined(Q_OS_LINUX) && !defined(Q_OS_WIN)
     Q_UNUSED(plan);
+    Q_UNUSED(timeSync);
     Q_UNUSED(port);
     Q_UNUSED(reservePort);
     Q_UNUSED(restoreOnly);
@@ -79,7 +85,10 @@ void ReceiverNetworkApplyController::applyRequest(const ReceiverNetworkPlan &pla
         finish(false, QStringLiteral("已保存，未应用：用户取消操作。"));
         return;
     }
-    QJsonObject request{{"restore", restoreOnly}, {"plan", ReceiverNetworkPlanPolicy::encode(plan)}};
+    QJsonObject request{{"restore", restoreOnly},
+                        {"plan", ReceiverNetworkPlanPolicy::encode(plan)},
+                        {"timeSync", Iec61850TimeSyncConfigPolicy::encode(
+                            restoreOnly ? Iec61850TimeSyncConfig{} : timeSync)}};
 #ifdef Q_OS_LINUX
     if (!restoreOnly && reservePort && port < 1024) {
         m_socketPath = QDir::tempPath() + "/pmg_receiver_socket_" + QUuid::createUuid().toString(QUuid::Id128);
@@ -107,19 +116,37 @@ void ReceiverNetworkApplyController::applyRequest(const ReceiverNetworkPlan &pla
         return;
     }
     m_requestFile->close();
-    m_progress = std::make_unique<QProgressDialog>("正在检查并应用网络，请等待……", QString(), 0, 0, m_window);
+    m_progress = std::make_unique<QProgressDialog>(
+        timeSync.enabled && !restoreOnly
+            ? QStringLiteral("正在应用网络并执行 SNTP 对时，请等待……")
+            : QStringLiteral("正在检查并应用网络，请等待……"),
+        QString(), 0, 0, m_window);
     m_progress->setCancelButton(nullptr);
     m_progress->setWindowModality(Qt::ApplicationModal);
     m_progress->setMinimumDuration(0);
     m_progress->show();
+    if (timeSync.enabled && !restoreOnly)
+        emit timeSyncStatusChanged(QStringLiteral("对时中……"), false);
     emit stateChanged(QStringLiteral("应用中：正在申请权限或检查网络"));
     m_process = std::make_unique<QProcess>();
     connect(m_process.get(), QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-        [this, restoreOnly, reservePort, plan, port, context](int code, QProcess::ExitStatus status) {
+        [this, restoreOnly, reservePort, plan, timeSync, port, context](int code, QProcess::ExitStatus status) {
             const QString detail = QString::fromUtf8(m_process->readAllStandardError()).trimmed();
             const auto feedback = ManagedNetworkFeedback::fromJson(
                 QJsonDocument::fromJson(m_process->readAllStandardOutput()).object());
             const bool success = status == QProcess::NormalExit && code == 0;
+            if (!feedback.timeSync.isEmpty()) {
+                const bool syncSuccess = feedback.timeSync.value("success").toBool();
+                const qint64 offset = qRound64(feedback.timeSync.value("offsetMs").toDouble());
+                const qint64 delay = qRound64(feedback.timeSync.value("delayMs").toDouble());
+                const QString syncText = syncSuccess
+                    ? QStringLiteral("对时成功：偏差 %1 ms，时延 %2 ms").arg(offset).arg(delay)
+                    : QStringLiteral("对时失败：%1").arg(
+                        feedback.timeSync.value("error").toString(QStringLiteral("未知错误")));
+                emit timeSyncStatusChanged(syncText, !syncSuccess);
+            } else if (timeSync.enabled && !restoreOnly && !success) {
+                emit timeSyncStatusChanged(QStringLiteral("未对时：网络应用或提权失败"), true);
+            }
             if (!success && status == QProcess::NormalExit && !restoreOnly && !feedback.confirmations.isEmpty()) {
                 m_progress.reset();
                 QStringList moves;
@@ -146,9 +173,11 @@ void ReceiverNetworkApplyController::applyRequest(const ReceiverNetworkPlan &pla
                 m_requestFile.reset();
                 auto completion = std::move(m_completion);
                 // 离开 finished 信号栈后再销毁旧 QProcess；助手重读精确快照，确认不等于强制覆盖。
-                QTimer::singleShot(0, this, [this, approved, port, reservePort, completion, context] {
+                QTimer::singleShot(0, this,
+                    [this, approved, timeSync, port, reservePort, completion, context] {
                     m_busy = false;
-                    applyRequest(approved, port, reservePort, false, completion, context, false);
+                    applyRequest(approved, timeSync, port, reservePort, false,
+                                 completion, context, false);
                 });
                 return;
             }

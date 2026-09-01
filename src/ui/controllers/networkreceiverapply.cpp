@@ -2,6 +2,7 @@
 #include "receivernetworkapplycontroller.h"
 #include "core/dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
+#include "core/iec61850timesyncconfig.h"
 #include "core/receivernetworkplan.h"
 #include "app/privilegedsockettransfer.h"
 #include "app/mainwindow.h"
@@ -18,6 +19,9 @@ void NetworkConfigController::applyReceiverNetwork(bool startServer, bool restor
     const QString projectPath = m_window->projectDir();
     const auto config = DBManager::instance().loadProtocol61850Config(projectId);
     ReceiverNetworkPlan plan;
+    Iec61850TimeSyncConfig timeSync{
+        Iec61850TimeSyncConfigPolicy::isEnabledMode(config.timeSync),
+        config.sntpServer, config.sntpInterface};
     if (!restoreOnly) {
         Iec61850ReceiverConfig receivers;
         if (!Iec61850ReceiverConfigPolicy::decode(config.receiverNetworkJson, &receivers)) {
@@ -37,8 +41,15 @@ void NetworkConfigController::applyReceiverNetwork(bool startServer, bool restor
             completion(false, -1, error);
             return;
         }
+        const QString timeSyncError = Iec61850TimeSyncConfigPolicy::appendToPlan(
+            timeSync, &plan);
+        if (!timeSyncError.isEmpty()) {
+            completion(false, -1, timeSyncError);
+            return;
+        }
     }
-    m_receiverNetworkApplyController->apply(plan, quint16(config.mmsPort), startServer, restoreOnly,
+    m_receiverNetworkApplyController->apply(
+        plan, timeSync, quint16(config.mmsPort), startServer, restoreOnly,
         [this, projectId, projectPath, config, completion](bool success, qintptr socket, const QString &detail) {
             // 异步过程中工程不可切换；仍保留防线，避免把旧工程监听句柄交给新工程。
             if (success && (!DBManager::instance().isProjectOpen()
@@ -55,6 +66,8 @@ void NetworkConfigController::applyReceiverNetwork(bool startServer, bool restor
                     || current.localIpB != config.localIpB || current.localMask != config.localMask
                     || current.localMaskB != config.localMaskB || current.netType != config.netType
                     || current.dualNetworkEnabled != config.dualNetworkEnabled || current.mmsPort != config.mmsPort
+                    || current.timeSync != config.timeSync || current.sntpServer != config.sntpServer
+                    || current.sntpInterface != config.sntpInterface
                     || current.selectedIeds != config.selectedIeds || current.scdFile != config.scdFile) {
                     if (socket >= 0)
                         PrivilegedSocketTransfer::closeReceiver(socket, {});

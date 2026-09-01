@@ -370,6 +370,8 @@ CREATE TABLE IF NOT EXISTS protocol_61850_config
     version         TEXT DEFAULT 'Edition 1',
     mms_port        INTEGER DEFAULT 102,
     timesync        TEXT DEFAULT '本地时钟',
+    sntp_server     TEXT DEFAULT '',
+    sntp_interface  TEXT DEFAULT '',
     goose_enabled   INTEGER DEFAULT 1,
     sv_enabled      INTEGER DEFAULT 1,
     scd_file        TEXT DEFAULT '',

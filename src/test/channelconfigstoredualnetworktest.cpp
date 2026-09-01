@@ -80,6 +80,9 @@ int main(int argc, char *argv[])
         config.monitoringBackendClientIp = QStringLiteral("192.168.10.20");
         config.remoteDeviceInterface = QStringLiteral("eth2");
         config.monitoringBackendInterface = QStringLiteral("eth3");
+        config.timeSync = QStringLiteral("SNTP");
+        config.sntpServer = QStringLiteral("172.16.0.50");
+        config.sntpInterface = QStringLiteral("eth0");
         auto receivers = Iec61850ReceiverConfigPolicy::defaults();
         receivers.switchInterface = "eth0";
         receivers.receivers[0].ip = "172.16.0.1";
@@ -114,6 +117,9 @@ int main(int argc, char *argv[])
         CHECK(loaded.remoteDeviceInterface == "eth2"
                   && loaded.monitoringBackendInterface == "eth3",
               "load direct-link physical interface configuration");
+        CHECK(loaded.timeSync == "SNTP" && loaded.sntpServer == "172.16.0.50"
+                  && loaded.sntpInterface == "eth0",
+              "load SNTP mode, server and interface configuration");
 
         database.close();
     }
