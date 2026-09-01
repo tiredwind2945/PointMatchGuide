@@ -97,7 +97,7 @@
 
 ### 前置条件
 
-- CMake 3.21+（预设要求；顶层脚本最低声明 3.14）
+- CMake 3.22 或更高版本（与 PowerCommCore 的最低版本一致）
 - Qt 5.15 开发环境和 QSQLITE 插件
 - Windows：MSVC 2019 x64 + Ninja（仓库预设环境）
 - Linux：支持 C++17 的 GCC/Clang 及 Qt 5.15
