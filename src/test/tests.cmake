@@ -108,6 +108,20 @@ else()
     set_tests_properties(iec61850uiburst PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 
+add_executable(pmg_iec61850trafficbuffer_test
+    test/iec61850trafficbuffertest.cpp
+    ${POWERCOMMCORE_SOURCE_DIR}/src/iec61850/servertrafficbuffer.cpp)
+target_include_directories(pmg_iec61850trafficbuffer_test PRIVATE
+    ${POWERCOMMCORE_SOURCE_DIR}/include
+    ${POWERCOMMCORE_SOURCE_DIR}/src/iec61850)
+target_link_libraries(pmg_iec61850trafficbuffer_test PRIVATE Qt5::Core Qt5::Test)
+set_target_properties(pmg_iec61850trafficbuffer_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850trafficbuffer
+    COMMAND pmg_iec61850trafficbuffer_test -o -,txt)
+set_tests_properties(iec61850trafficbuffer PROPERTIES
+    TIMEOUT 10 LABELS "iec61850;performance;regression")
+
 add_executable(pmg_iec61850dataupdaterequest_test
     ${POWERCOMMCORE_SOURCE_DIR}/tests/testiec61850dataupdaterequest.cpp
     ${POWERCOMMCORE_SOURCE_DIR}/src/iec61850/dataupdaterequest.cpp)

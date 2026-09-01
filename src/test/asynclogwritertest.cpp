@@ -2,6 +2,7 @@
 #include "logging/logmanager.h"
 #include <QFile>
 #include <QDir>
+#include <QLoggingCategory>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -14,10 +15,26 @@ class AsyncLogWriterTest final : public QObject
 {
     Q_OBJECT
 private slots:
+    void releaseDefaultsDisableCorePacketDebug();
     void blockedDiskDoesNotBlockLoggingOrUi();
     void boundedQueueReportsLossAndKeepsLatest();
     void routingRotationAndDrain();
 };
+
+void AsyncLogWriterTest::releaseDefaultsDisableCorePacketDebug()
+{
+#ifdef QT_DEBUG
+    QSKIP("Debug 构建按设计允许调试日志");
+#else
+    if (!qEnvironmentVariableIsEmpty("QT_LOGGING_RULES"))
+        QSKIP("外部日志规则拥有更高优先级");
+    LogManager logger;
+    logger.install();
+    QLoggingCategory category("powercomm.comm.packet.mms");
+    QVERIFY(!category.isDebugEnabled());
+    logger.uninstall();
+#endif
+}
 
 void AsyncLogWriterTest::blockedDiskDoesNotBlockLoggingOrUi()
 {

@@ -40,6 +40,20 @@ bool isPacketCategory(const QString &category)
         || category == "powercomm.comm.packet.104"
         || category == "powercomm.comm.packet.mms";
 }
+
+QStringList defaultReleaseFilterRules()
+{
+    QStringList rules;
+#ifndef QT_DEBUG
+    if (qEnvironmentVariableIsEmpty("QT_LOGGING_RULES")) {
+        // PowerCommCore 使用 powercomm.* 命名空间；只关闭 log.* 会让 MMS 原始
+        // 报文 Debug 在 Release 中继续逐帧做 hex 转换和日志入队。
+        rules << QStringLiteral("log.*.debug=false")
+              << QStringLiteral("powercomm.*.debug=false");
+    }
+#endif
+    return rules;
+}
 }
 
 void logMessageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
@@ -84,10 +98,9 @@ void LogManager::install()
     m_globalPacketDir = base + QStringLiteral("/logs/communication");
     if (m_packetDir.isEmpty())
         m_packetDir = m_globalPacketDir;
-#ifndef QT_DEBUG
-    if (qEnvironmentVariableIsEmpty("QT_LOGGING_RULES"))
-        QLoggingCategory::setFilterRules(QStringLiteral("log.*.debug=false"));
-#endif
+    const QStringList defaultRules = defaultReleaseFilterRules();
+    if (!defaultRules.isEmpty())
+        QLoggingCategory::setFilterRules(defaultRules.join('\n'));
     m_writer = std::make_shared<AsyncLogWriter>(m_sink);
     m_reportedDrops = 0;
     g_logger = this;
@@ -135,11 +148,7 @@ void LogManager::loadRules(const QString &iniPath)
     // 合并规则而非整体替换：Release 下默认 Debug 关闭作为兜底置于最前，
     // 用户 ini 规则排在后（Qt 规则后匹配者优先），可显式打开某分类 Debug，
     // 避免 ini 存在但未配置 debug 规则时意外放开全部 Debug 日志。
-    QStringList merged;
-#ifndef QT_DEBUG
-    if (qEnvironmentVariableIsEmpty("QT_LOGGING_RULES"))
-        merged << QStringLiteral("log.*.debug=false");
-#endif
+    QStringList merged = defaultReleaseFilterRules();
     merged << rules;
     if (!merged.isEmpty())
         QLoggingCategory::setFilterRules(merged.join('\n'));
