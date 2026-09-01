@@ -1,7 +1,7 @@
 <RCC>
     <!-- 主程序与独立测试共用此资源清单；按前缀分组，保持运行时路径稳定。 -->
     <qresource prefix="/">
-        <file>resources/appicon.svg</file>
+        <file alias="resources/appicon.svg">resources/logo/appicon.svg</file>
         <file>resources/apps/app_filediff.svg</file>
         <file>resources/apps/app_104server.svg</file>
         <file>resources/apps/app_104client.svg</file>
@@ -9,9 +9,9 @@
         <file>resources/apps/app_61850client.svg</file>
         <file>resources/apps/app_filetransfer.svg</file>
         <file>resources/apps/app_networktool.svg</file>
-        <file>resources/stategrid_h1_green.svg</file>
-        <file>resources/stategrid_h1_white.svg</file>
-        <file>resources/wiscomlogo.png</file>
+        <file alias="resources/stategrid_h1_green.svg">resources/logo/stategrid_h1_green.svg</file>
+        <file alias="resources/stategrid_h1_white.svg">resources/logo/stategrid_h1_white.svg</file>
+        <file alias="resources/wiscomlogo.png">resources/logo/wiscomlogo.png</file>
         <file>resources/qss/qss.qss</file>
         <file>resources/mode/stationremotecheck.png</file>
         <file>resources/mode/masterstationsimulation.png</file>

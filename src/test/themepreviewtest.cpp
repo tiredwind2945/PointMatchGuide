@@ -63,6 +63,8 @@ void ThemePreviewTest::consolidatedResourceAliases()
     // 资源合并不能改变已有调用路径；同时检查导入图标和许可证没有遗漏。
     const QStringList paths{
         ":/resources/qss/qss.qss", ":/resources/appicon.svg",
+        ":/resources/stategrid_h1_green.svg", ":/resources/stategrid_h1_white.svg",
+        ":/resources/wiscomlogo.png",
         ":/dict/device.dict", ":/database/init_database.sql", ":/p61850/basic_type.txt",
         ":/theme/light.json", ":/theme/dark.json", ":/theme/light.qss", ":/theme/dark.qss",
         ":/theme/palette.svg", ":/theme/sun.svg", ":/theme/moon.svg", ":/theme/check.svg",
