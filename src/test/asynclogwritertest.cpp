@@ -34,6 +34,7 @@ void AsyncLogWriterTest::blockedDiskDoesNotBlockLoggingOrUi()
     logger.install();
     QSignalSpy notices(&logger, &LogManager::messageLogged);
     QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO, "log.comm.packet.mms").info("TX initial");
+    QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO, "powercomm.comm.packet.mms").info("TX core");
     const bool entered = sinkEntered.tryAcquire(1, 2000);
     std::atomic<bool> producerFinished{false};
     std::thread producer([&] {
@@ -59,7 +60,7 @@ void AsyncLogWriterTest::blockedDiskDoesNotBlockLoggingOrUi()
     QVERIFY(loggedWhileBlocked);
     QVERIFY(observedHeartbeat > 5);
     QVERIFY(observedNotices > 0 && observedNotices < 250);
-    QCOMPARE(stored.size(), 2001);
+    QCOMPARE(stored.size(), 2002);
     QCOMPARE(logger.recentMessages().size(), 1000);
 }
 

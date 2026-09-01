@@ -31,6 +31,15 @@ bool isProjectCategory(const QString &category)
         || category == "log.validate" || category == "log.comm"
         || category == "log.sim" || category == "log.ptm" || category == "log.file";
 }
+
+bool isPacketCategory(const QString &category)
+{
+    // PowerCommCore 使用独立命名空间；两套名称都必须走通信日志，不能进入
+    // 普通日志通知队列，否则 MMS 总召会按逐帧速度刷新界面。
+    return category == "log.comm.packet.104" || category == "log.comm.packet.mms"
+        || category == "powercomm.comm.packet.104"
+        || category == "powercomm.comm.packet.mms";
+}
 }
 
 void logMessageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
@@ -139,7 +148,7 @@ void LogManager::loadRules(const QString &iniPath)
 void LogManager::handleMessage(QtMsgType type, const QString &category, const QString &msg)
 {
     // 仅由持有 g_mutex 的全局 handler 调用，不访问文件、不执行槽函数。
-    const bool packet = category == "log.comm.packet.104" || category == "log.comm.packet.mms";
+    const bool packet = isPacketCategory(category);
     const QDateTime now = QDateTime::currentDateTime();
     const int level = levelOf(type);
     AsyncLogWriter::Entry entry;
