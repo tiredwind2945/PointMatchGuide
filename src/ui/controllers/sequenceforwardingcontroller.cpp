@@ -21,6 +21,7 @@
 #include <QDoubleValidator>
 #include <QHash>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QPushButton>
 #include <QSet>
 #include <QSignalBlocker>
@@ -512,6 +513,15 @@ void SequenceForwardingController::setupTable(QTableWidget *table)
             ? PointType::YX : PointType::YC;
         showTaskContextMenu(table, pointType, position);
     });
+    connect(table, &QTableWidget::cellDoubleClicked, this,
+            [this, table](int row, int column) {
+        // 主站点名是操作者识别目标的入口；其他列双击只保留原有查看行为，避免误发。
+        if (column != kColumnMasterName)
+            return;
+        const int pointType = table == ui->tbw_sequence_forwarding_yx
+            ? PointType::YX : PointType::YC;
+        startSinglePoint(table, pointType, row);
+    });
 }
 
 void SequenceForwardingController::setupFilterHeader(QTableWidget *table)
@@ -599,15 +609,16 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
         const bool gatewayAction = gatewayNetworkTarget(
             table->item(row, kColumnRcdReference)->text()).isValid();
         const bool channelReady = gatewayAction ? serverRunning : linkReady;
-        forwardAction->setEnabled(!running && channelReady && manualValueValid);
+        // 缺少手动值时仍允许进入单点转发，由统一入口弹窗补值。
+        forwardAction->setEnabled(!running && channelReady);
         if (!channelReady) {
             forwardAction->setToolTip(
                 gatewayAction ? QStringLiteral("请先启动 IEC 61850 服务")
                               : QStringLiteral("请先启动 IEC 61850 服务，并确保至少一个 Client 已连接"));
         } else if (!manualValueValid) {
             forwardAction->setToolTip(pointType == PointType::YX
-                ? QStringLiteral("请先在“设置值”列选择分或合")
-                : QStringLiteral("请先在“设置值”列输入有效数值"));
+                ? QStringLiteral("点击后选择本次转发的分或合")
+                : QStringLiteral("点击后输入本次转发的遥测值"));
         }
         connect(forwardAction, &QAction::triggered, this,
                 [this, table, pointType, row]() { startSinglePoint(table, pointType, row); });
@@ -885,6 +896,10 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
                               : QStringLiteral("—"));
         setTextItem(table, row, kColumnMasterName,
                     hasMaster ? master.name : QStringLiteral("—"));
+        if (executable) {
+            table->item(row, kColumnMasterName)->setToolTip(
+                QStringLiteral("双击转发此点；手动模式未设置值时会提示输入。"));
+        }
         setTextItem(table, row, kColumnPointNo,
                     hasRcd ? QString::number(rcd.pointNo) : QStringLiteral("—"));
         setTextItem(table, row, kColumnName,
@@ -1385,12 +1400,93 @@ void SequenceForwardingController::startCurrentType(int pointType)
     startType(pointType);
 }
 
+bool SequenceForwardingController::ensureSinglePointManualValue(QTableWidget *table,
+                                                                 int pointType, int row)
+{
+    if (!isManualTransferMode())
+        return true;
+
+    const QVariant currentValue = manualValueForRow(table, row, pointType);
+    bool yxValue = false;
+    double ycValue = 0.0;
+    const bool valid = pointType == PointType::YX
+        ? SequenceForwardingPolicy::manualYxValue(currentValue, yxValue)
+        : SequenceForwardingPolicy::manualYcValue(currentValue, ycValue);
+    if (valid)
+        return true;
+
+    const QTableWidgetItem *masterNameItem = table->item(row, kColumnMasterName);
+    const QTableWidgetItem *rcdNameItem = table->item(row, kColumnName);
+    QString pointName = masterNameItem ? masterNameItem->text().trimmed() : QString();
+    if (pointName.isEmpty() || pointName == QLatin1String("—"))
+        pointName = rcdNameItem ? rcdNameItem->text().trimmed() : QString();
+    if (pointName.isEmpty())
+        pointName = QStringLiteral("当前点");
+
+    const int rcdPointId = rcdPointIdForRow(table, row);
+    if (rcdPointId <= 0)
+        return false;
+
+    if (pointType == PointType::YX) {
+        bool accepted = false;
+        const QString selected = QInputDialog::getItem(
+            table->window(), QStringLiteral("设置遥信转发值"),
+            QStringLiteral("主站点“%1”尚未设置值，请选择本次转发值：").arg(pointName),
+            {QStringLiteral("分"), QStringLiteral("合")}, 0, false, &accepted);
+        if (!accepted)
+            return false;
+
+        const bool value = selected == QLatin1String("合");
+        auto *combo = qobject_cast<QComboBox *>(
+            table->cellWidget(row, kColumnConfiguredValue));
+        if (!combo)
+            return false;
+        {
+            const QSignalBlocker blocker(combo);
+            combo->setCurrentIndex(value ? 2 : 1);
+        }
+        m_manualValues.insert(rcdPointId, value);
+        if (QTableWidgetItem *display = table->item(row, kColumnConfiguredValue))
+            display->setText(value ? QStringLiteral("合") : QStringLiteral("分"));
+    } else {
+        bool accepted = false;
+        const double value = QInputDialog::getDouble(
+            table->window(), QStringLiteral("设置遥测转发值"),
+            QStringLiteral("主站点“%1”尚未设置值，请输入本次转发值：").arg(pointName),
+            0.0, -1000000000.0, 1000000000.0, 3, &accepted);
+        if (!accepted)
+            return false;
+
+        auto *editor = qobject_cast<QLineEdit *>(
+            table->cellWidget(row, kColumnConfiguredValue));
+        if (!editor)
+            return false;
+        const QString text = QString::number(value, 'f', 3);
+        {
+            const QSignalBlocker blocker(editor);
+            editor->setText(text);
+        }
+        m_manualValues.insert(rcdPointId, value);
+        if (QTableWidgetItem *display = table->item(row, kColumnConfiguredValue))
+            display->setText(text);
+    }
+    updateActionButtons();
+    return true;
+}
+
 void SequenceForwardingController::startSinglePoint(QTableWidget *table, int pointType, int row)
 {
-    if (!table || row < 0 || row >= table->rowCount())
+    if (!m_engine || !table || row < 0 || row >= table->rowCount())
         return;
     const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
     if (!selectItem || !selectItem->data(kRoleExecutable).toBool())
+        return;
+    // 运行中先走现有拒绝提示，不能在无法启动时再弹出值输入框。
+    if (m_engine->isRunning()) {
+        startType(pointType, rcdPointIdForRow(table, row));
+        return;
+    }
+    if (!ensureSinglePointManualValue(table, pointType, row))
         return;
     startType(pointType, rcdPointIdForRow(table, row));
 }

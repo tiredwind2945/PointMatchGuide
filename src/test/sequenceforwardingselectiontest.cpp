@@ -1,9 +1,12 @@
 #include "ui/controllers/sequenceforwardingcontroller.h"
 #include "core/dbmanager.h"
+#include "core/pointmatchtransport.h"
+#include "core/sequenceforwardingengine.h"
 #include "import/rcdimportworker.h"
 #include "custom_widgets/filterheaderview.h"
 #include "ui_mainwindow.h"
 #include <QFile>
+#include <QInputDialog>
 #include <QPointer>
 #include <QSignalSpy>
 #include <QScopeGuard>
@@ -14,7 +17,8 @@
 #include <memory>
 
 namespace {
-constexpr int Select = 0, Manual = 5, Child = 7, Reference = 8, Status = 11, Reason = 13;
+constexpr int Select = 0, MasterName = 2, Manual = 5, Child = 7, Reference = 8,
+              Status = 11, Reason = 13;
 constexpr int ExecutableRole = Qt::UserRole + 1;
 
 template<typename Widget> Widget *ownedWidget(QWidget &owner)
@@ -23,11 +27,46 @@ template<typename Widget> Widget *ownedWidget(QWidget &owner)
     return std::make_unique<Widget>(&owner).release();
 }
 
+class RecordingTransport final : public PointMatchTransport
+{
+public:
+    bool is104Connected() const override { return false; }
+    int commonAddress() const override { return 1; }
+    bool is61850ServerRunning() const override { return true; }
+    int clientCount() const override { return 1; }
+    bool hasRequiredReportReceivers() const override { return true; }
+    bool is61850PointReady(const QString &, int) const override { return true; }
+    bool isAsyncPointReady(const QString &, int) const override { return true; }
+    bool readYXValue(const QString &, bool &value) const override
+    {
+        value = false;
+        return true;
+    }
+    bool simulateYX(const QString &, bool, quint8, const QDateTime &) override { return true; }
+    bool simulateYC(const QString &, double, quint8, const QDateTime &) override { return true; }
+    quint64 requestUpdate(const QString &reference, int pointType, const QVariant &value,
+                          const QDateTime &) override
+    {
+        // 不回送完成信号，让测试只观察“弹窗确认后已派发”的边界，避免完成提示框干扰。
+        lastReference = reference;
+        lastPointType = pointType;
+        updateValues.append(value);
+        return ++nextRequestId;
+    }
+    bool sendRemoteControl(int, bool) override { return true; }
+    bool sendSetpoint(int, double) override { return true; }
+
+    QString lastReference;
+    int lastPointType = PointType::Unknown;
+    QVector<QVariant> updateValues;
+    quint64 nextRequestId = 0;
+};
+
 struct Page {
     QWidget owner;
     Ui::MainWindow ui{};
     std::unique_ptr<SequenceForwardingController> controller;
-    Page()
+    explicit Page(SequenceForwardingEngine *engine = nullptr)
     {
 #define CONTROL(name, type) ui.name = ownedWidget<type>(owner)
         CONTROL(tbw_sequence_forwarding_yx, QTableWidget);
@@ -69,7 +108,7 @@ struct Page {
         CONTROL(lbl_sequence_forwarding_yc_failed, QLabel);
 #undef CONTROL
         ui.rdo_sequence_forwarding_automatic->setChecked(true);
-        controller = std::make_unique<SequenceForwardingController>(&ui, nullptr);
+        controller = std::make_unique<SequenceForwardingController>(&ui, engine);
         controller->init();
         controller->reloadTaskTables();
     }
@@ -139,6 +178,8 @@ private slots:
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
     void globalTransferModeAppliesToBothTables();
+    void doubleClickMasterNamePromptsAndForwards_data();
+    void doubleClickMasterNamePromptsAndForwards();
     void childSignalNames_data();
     void childSignalNames();
     void duplicateChildNamesStayDistinct();
@@ -390,6 +431,63 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
                  DBManager::instance().currentProjectId()).transferMode,
              SequenceForwardingTransferMode::Automatic);
+}
+
+void SequenceForwardingSelectionTest::doubleClickMasterNamePromptsAndForwards_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::newRow("YX") << PointType::YX;
+    QTest::newRow("YC") << PointType::YC;
+}
+
+void SequenceForwardingSelectionTest::doubleClickMasterNamePromptsAndForwards()
+{
+    QFETCH(int, type);
+    QVERIFY(seed(type, 1));
+    RecordingTransport transport;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    auto *table = page.table(type);
+    QVERIFY(table->item(0, Select)->data(ExecutableRole).toBool());
+
+    bool cancelledDialogFound = false;
+    QTimer::singleShot(0, &page.owner, [&] {
+        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        cancelledDialogFound = true;
+        dialog->reject();
+    });
+    // 取消补值不能启动转发，也不能污染设置值。
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QVERIFY(cancelledDialogFound);
+    QCOMPARE(transport.updateValues.size(), 0);
+    QVERIFY(table->item(0, Manual)->text().isEmpty());
+
+    bool acceptedDialogFound = false;
+    QTimer::singleShot(0, &page.owner, [&] {
+        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        acceptedDialogFound = true;
+        if (type == PointType::YC)
+            dialog->setDoubleValue(12.5);
+        dialog->accept();
+    });
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QVERIFY(acceptedDialogFound);
+    QTRY_COMPARE(transport.updateValues.size(), 1);
+    QCOMPARE(transport.lastPointType, type);
+    if (type == PointType::YX) {
+        QCOMPARE(transport.updateValues.first(), QVariant(false));
+        QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("分"));
+    } else {
+        QCOMPARE(transport.updateValues.first().toDouble(), 12.5);
+        QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("12.500"));
+    }
 }
 
 void SequenceForwardingSelectionTest::childSignalNames_data()

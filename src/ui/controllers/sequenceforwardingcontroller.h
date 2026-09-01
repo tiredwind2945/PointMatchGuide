@@ -69,6 +69,8 @@ private:
     void loadConfig();
     void saveConfig();
     void startCurrentType(int pointType);
+    /// 单点手动转发缺少设置值时弹窗补齐，并同步回表格编辑器。
+    bool ensureSinglePointManualValue(QTableWidget *table, int pointType, int row);
     void startSinglePoint(QTableWidget *table, int pointType, int row);
     void startType(int pointType, int onlyRcdPointId = 0);
     void updateActionButtons();
