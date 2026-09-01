@@ -100,6 +100,9 @@ bool seed(int type, int count)
     for (int row = 0; row < count && ok; ++row) {
         const int rcd = db.saveRcdPoint(project, row + 1, row + 1, type,
             QStringLiteral("merged %1").arg(row), {}, {}, QStringLiteral("DST%1").arg(row), 0, true, {});
+        // 产品表格以主站点限定可见行；测试数据必须同时建立主站到 RCD 的关联。
+        const int master = db.saveMasterPoint(project, row + 1,
+            QStringLiteral("master %1").arg(row), {}, type, row + 1, 1);
         int firstScd = 0;
         for (int child = 0; child < 2; ++child) {
             const int scd = db.saveScdPoint(project, ied, "point", {}, type,
@@ -110,7 +113,8 @@ bool seed(int type, int count)
             ok &= scd > 0 && db.saveRcdMergedMember(project, rcd, child + 1,
                                                      reference(row, child), child == 0) > 0;
         }
-        ok &= rcd > 0 && db.savePointMapping(project, firstScd, rcd, 0, 0, 1.0, "AUTO") > 0;
+        ok &= rcd > 0 && master > 0
+            && db.savePointMapping(project, firstScd, rcd, master, 0, 1.0, "AUTO") > 0;
         if (row == 0)
             ok &= db.saveRcdMergedMember(project, rcd, 3, "missing", false) > 0;
     }
@@ -484,6 +488,11 @@ void SequenceForwardingSelectionTest::importedRcdNames()
             yx ? PointType::YX : PointType::YC, yx ? "ST" : "MX",
             "LD", "GGIO", "1", "Ind", "stVal", ref, "IED") > 0);
     }
+    // 先保存主站参考范围，RCD 导入后的映射重建会按“类型 + 类型内点号”关联。
+    QVERIFY(db.saveMasterPoint(project, 11, QStringLiteral("主站遥信"), {},
+                               PointType::YX, 11, 1) > 0);
+    QVERIFY(db.saveMasterPoint(project, 21, QStringLiteral("主站遥测"), {},
+                               PointType::YC, 21, 1) > 0);
     const QString content = QStringLiteral(
         "<!Entity=RCD>\n<合并计算参与量信息>\n@ sn reference des alias\n"
         "# 1 %1 智能终端B事故总信号 OP1\n# 2 %2 智能终端A事故总信号 OP2\n"

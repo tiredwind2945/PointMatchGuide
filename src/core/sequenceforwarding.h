@@ -177,8 +177,8 @@ struct SequenceForwardingRow {
 
 /// 构建顺序转发任务表的行集合。
 /// 当前类型的全部主站点都作为主站行，主站经映射对应到 RCD 点时携带该 RCD；
-/// RCD 中无主站对应归属的点仍以“RCD 兜底行”保留，保证页面显示全部 RCD 点。
-/// 返回值按“主站行在前（点号升序）、RCD 兜底行在后”排序。
+/// RCD 中无主站对应归属的点不进入页面，但不会被删除或改变业务数据。
+/// 返回值严格按主站点号升序排列，行数等于当前类型的主站点数量。
 QVector<SequenceForwardingRow> buildTaskRows(
     int pointType,
     const QVector<RcdPointRecord> &rcdPoints,

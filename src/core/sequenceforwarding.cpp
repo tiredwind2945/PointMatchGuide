@@ -159,7 +159,7 @@ QVector<SequenceForwardingRow> buildTaskRows(int pointType,
             rcdByMasterPointId.insert(mapping.masterPointId, mapping.rcdPointId);
     }
 
-    // 主站点表输入顺序不具契约性；先按点号排好，保证“谁保留 RCD”确定。
+    // 主站点表只限定页面可见范围；先按点号排序，执行时仍使用行内关联的 RCD。
     auto sortedMasters = masterPoints;
     std::stable_sort(sortedMasters.begin(), sortedMasters.end(),
         [](const MasterPointRecord &left, const MasterPointRecord &right) {
@@ -183,23 +183,6 @@ QVector<SequenceForwardingRow> buildTaskRows(int pointType,
         }
         rows.append(row);
     }
-    // RCD 中无主站对应归属的点仍保留显示，保证“页面必须保留全部 RCD 点”。
-    for (const auto &rcd : rcdPoints) {
-        if (rcd.pointType != pointType || coveredRcdIds.contains(rcd.id))
-            continue;
-        SequenceForwardingRow row;
-        row.rcdPointId = rcd.id;
-        rows.append(row);
-    }
-    // 主站行为主并按点号升序；RCD 兜底行排在其后。
-    std::stable_sort(rows.begin(), rows.end(),
-        [](const SequenceForwardingRow &left, const SequenceForwardingRow &right) {
-            if ((left.masterPointId > 0) != (right.masterPointId > 0))
-                return left.masterPointId > 0;
-            if (left.masterPointId > 0)
-                return left.masterPointNo < right.masterPointNo;
-            return left.rcdPointId < right.rcdPointId;
-        });
     return rows;
 }
 
