@@ -95,7 +95,11 @@ add_executable(pmg_iec61850uiburst_test
     ui/framepreviewbuffer.cpp
     ui/framepreviewbuffer.h
     models/simu61850model.cpp
-    models/simu61850model.h)
+    models/simu61850model.h
+    models/columnfilterproxymodel.cpp
+    models/columnfilterproxymodel.h
+    models/simu61850filterproxy.cpp
+    models/simu61850filterproxy.h)
 target_include_directories(pmg_iec61850uiburst_test PRIVATE
     ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/models)
 target_link_libraries(pmg_iec61850uiburst_test PRIVATE Qt5::Widgets Qt5::Test PowerComm::Data)

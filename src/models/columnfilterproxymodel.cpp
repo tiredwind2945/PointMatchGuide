@@ -3,9 +3,10 @@
 ColumnFilterProxyModel::ColumnFilterProxyModel(QObject *parent)
     : QSortFilterProxyModel(parent)
 {
-    // 不开启 dynamicSortFilter：模拟点表数据高频刷新，
-    // 由业务代理在筛选条件变化时手动 invalidateFilter，避免每次
-    // dataChanged 都触发全量重筛。
+    // Qt 默认开启 dynamicSortFilter，必须显式关闭。模拟点表连接状态、高频值
+    // 更新只改变显示角色，由业务代理在筛选条件变化时主动 invalidateFilter，
+    // 避免每次 dataChanged 都对大点表执行全量重筛和重排。
+    setDynamicSortFilter(false);
 }
 
 void ColumnFilterProxyModel::setColumnFilter(int column, const QString &text)

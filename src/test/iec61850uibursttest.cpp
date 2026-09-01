@@ -1,5 +1,6 @@
 #include "ui/framepreviewbuffer.h"
 #include "models/simu61850model.h"
+#include "models/simu61850filterproxy.h"
 #include "core/simucommunicationeventpolicy.h"
 
 #include <QElapsedTimer>
@@ -19,6 +20,7 @@ private slots:
     void previewBoundsAndLifecycle();
     void filtersAndExportsVisibleFrames();
     void associationStateIsImmediateAndLocal();
+    void associationForegroundChangesDoNotRefilterProxy();
     void reloadAndEmptyModel();
     void doiDescriptionsUseFullDomain();
 };
@@ -158,6 +160,26 @@ QVector<IEDInfo> makeIeds(int count, int pointsPerIed)
     }
     return ieds;
 }
+
+class CountingSimu61850FilterProxy final : public Simu61850FilterProxy
+{
+public:
+    using Simu61850FilterProxy::Simu61850FilterProxy;
+
+    int evaluationCount() const { return m_evaluationCount; }
+    void resetEvaluationCount() { m_evaluationCount = 0; }
+
+protected:
+    bool filterAcceptsRow(int sourceRow,
+                          const QModelIndex &sourceParent) const override
+    {
+        ++m_evaluationCount;
+        return Simu61850FilterProxy::filterAcceptsRow(sourceRow, sourceParent);
+    }
+
+private:
+    mutable int m_evaluationCount = 0;
+};
 }
 
 void Iec61850UiBurstTest::associationStateIsImmediateAndLocal()
@@ -197,6 +219,26 @@ void Iec61850UiBurstTest::associationStateIsImmediateAndLocal()
     model.setIedRunningStates(false, {});
     for (const auto &point : model.points())
         QVERIFY(!point.running);
+}
+
+void Iec61850UiBurstTest::associationForegroundChangesDoNotRefilterProxy()
+{
+    Simu61850Model model;
+    const auto ieds = makeIeds(170, 100);
+    model.loadFromScd(ieds);
+    model.setIedRunningStates(false, {});
+
+    CountingSimu61850FilterProxy proxy;
+    proxy.setSourceModel(&model);
+    QCOMPARE(proxy.rowCount(), 17000);
+    // 连接只改变 ForegroundRole。代理不得因此对 1.7 万行反复执行过滤，
+    // 否则 170 个 IED 同时建连会在 GUI 线程形成平方级工作量。
+    QVERIFY(!proxy.dynamicSortFilter());
+    proxy.resetEvaluationCount();
+    for (const auto &ied : ieds)
+        model.setIedRunningState(ied.name, true);
+    QCOMPARE(proxy.evaluationCount(), 0);
+    QCOMPARE(proxy.rowCount(), 17000);
 }
 
 void Iec61850UiBurstTest::reloadAndEmptyModel()
