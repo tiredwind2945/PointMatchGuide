@@ -272,6 +272,10 @@ set(VALIDATE_FILES
 )
 set(CUSTOM_WIDGET_FILES
     custom_widgets/apptheme.cpp
+    custom_widgets/communicationeventwidget.cpp
+    custom_widgets/communicationeventwidget.h
+    custom_widgets/framepreviewwidget.cpp
+    custom_widgets/framepreviewwidget.h
     custom_widgets/themepreviewbutton.cpp
     custom_widgets/stepbar.cpp
     custom_widgets/wrappinglabel.cpp

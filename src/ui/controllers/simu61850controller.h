@@ -24,7 +24,6 @@ class Simu61850FilterProxy;
 class QComboBox;
 class QLabel;
 class QLineEdit;
-class QListWidget;
 class QPushButton;
 class QRadioButton;
 class QSplitter;
@@ -36,7 +35,8 @@ class QEvent;
 class QThread;
 class QTreeView;
 class QWidget;
-class FramePreviewBuffer;
+class FramePreviewWidget;
+class CommunicationEventWidget;
 namespace PowerComm::Iec61850::Goose { class GooseEngine; }
 
 /// 61850 模拟页面控件绑定。
@@ -66,8 +66,8 @@ struct Simu61850View
     QLineEdit *step = nullptr;
     QLineEdit *minimum = nullptr;
     QLineEdit *maximum = nullptr;
-    QListWidget *events = nullptr;
-    QListWidget *frames = nullptr;
+    CommunicationEventWidget *events = nullptr;
+    FramePreviewWidget *frames = nullptr;
     QRadioButton *periodic = nullptr;
     QRadioButton *random = nullptr;
     QRadioButton *sine = nullptr;
@@ -303,7 +303,6 @@ private:
     bool m_forwardUpdateSucceeded = false;
     QTimer *m_autoTimer = nullptr;
     QTimer *m_clientSessionRefreshTimer = nullptr;
-    std::unique_ptr<FramePreviewBuffer> m_framePreview;
     bool m_connectionViewDirty = false;
     QElapsedTimer m_trafficSummaryClock;
     quint64 m_receivedFrames = 0;

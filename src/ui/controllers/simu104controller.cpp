@@ -10,6 +10,9 @@
 #include "filterheaderview.h"
 #include "logging/logcategories.h"
 #include "core/simu104eventpolicy.h"
+#include "core/simu104framepolicy.h"
+#include "custom_widgets/framepreviewwidget.h"
+#include "custom_widgets/communicationeventwidget.h"
 
 #include <QMessageBox>
 #include <QMenu>
@@ -36,14 +39,22 @@ void Simu104Controller::init()
 
     // ===== IEC104 Client =====
     m_client = new Iec104Client(this);
+    ui->lsw_simu104_frames->configure(simu104FrameFunctionFilters(),
+                                      QStringLiteral("IEC104报文"));
     connect(m_client, &Iec104Client::stateChanged,
             this, &Simu104Controller::onClientStateChanged);
     connect(m_client, &Iec104Client::eventOccurred,
             this, &Simu104Controller::onClientEvent);
     connect(m_client, &Iec104Client::frameSent, this,
-            [this](const QByteArray &raw) { appendFrameToList(ui->lsw_simu104_frames, raw, true); });
+            [this](const QByteArray &raw) {
+                ui->lsw_simu104_frames->enqueueFrame(
+                    raw, true, raw.size(), {}, simu104FrameFunction(raw, m_giInProgress));
+            });
     connect(m_client, &Iec104Client::frameReceived, this,
-            [this](const QByteArray &raw) { appendFrameToList(ui->lsw_simu104_frames, raw, false); });
+            [this](const QByteArray &raw) {
+                ui->lsw_simu104_frames->enqueueFrame(
+                    raw, false, raw.size(), {}, simu104FrameFunction(raw, m_giInProgress));
+            });
     connect(m_client, &Iec104Client::yxDataReceived,
             this, &Simu104Controller::onYXReceived);
     connect(m_client, &Iec104Client::ycDataReceived,
@@ -137,8 +148,6 @@ void Simu104Controller::init()
     });
 
     // ===== 事件日志右键菜单 =====
-    setupEventListContextMenu(ui->lsw_simu104_events);
-    setupEventListContextMenu(ui->lsw_simu104_frames);
 
     // ===== 连接按钮 =====
     connect(ui->btn_simu104_connect, &QPushButton::clicked,
@@ -243,6 +252,7 @@ void Simu104Controller::reloadControlPointCombos()
 void Simu104Controller::shutdown()
 {
     if (m_client) m_client->disconnect();
+    ui->lsw_simu104_frames->discardPending();
     if (m_model) m_model->loadFromDB(0);
     reloadControlPointCombos();   // 点表已清空，下拉随之清空
     // 清理筛选下拉，避免残留上一工程的 IED 项
@@ -277,7 +287,7 @@ void Simu104Controller::refreshIpLabels()
 
 void Simu104Controller::appendEvent(const QString &event)
 {
-    appendEventToList(ui->lsw_simu104_events, event);
+    ui->lsw_simu104_events->appendEvent(event);
     // 模拟器业务事件同步写入系统日志（log.sim），便于事后排查
     qCInfo(logSim, "%s", qUtf8Printable(event));
 }

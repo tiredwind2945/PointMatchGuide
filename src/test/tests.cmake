@@ -94,6 +94,10 @@ add_executable(pmg_iec61850uiburst_test
     test/iec61850uibursttest.cpp
     ui/framepreviewbuffer.cpp
     ui/framepreviewbuffer.h
+    custom_widgets/communicationeventwidget.cpp
+    custom_widgets/communicationeventwidget.h
+    custom_widgets/framepreviewwidget.cpp
+    custom_widgets/framepreviewwidget.h
     core/iec61850gisummary.cpp
     core/iec61850gisummary.h
     models/simu61850model.cpp
@@ -396,6 +400,17 @@ target_link_libraries(pmg_simu104eventpolicy_test PRIVATE Qt5::Core)
 set_target_properties(pmg_simu104eventpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME simu104eventpolicy COMMAND pmg_simu104eventpolicy_test)
 
+# IEC 104 报文分类：覆盖总召、四遥、对时、U 帧、总召窗口和异常输入。
+add_executable(pmg_simu104framepolicy_test
+    test/simu104framepolicytest.cpp
+)
+target_include_directories(pmg_simu104framepolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_simu104framepolicy_test PRIVATE Qt5::Core)
+set_target_properties(pmg_simu104framepolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME simu104framepolicy COMMAND pmg_simu104framepolicy_test)
+
 # 主站模拟 RCD 地址策略：覆盖四类点、未知类型和非法点号。
 add_executable(pmg_simu104mappingpolicy_test
     test/simu104mappingpolicytest.cpp
@@ -548,6 +563,10 @@ ui/controllers/networkconfigcontroller.cpp
     ui/controllers/simu61850controllersessions.cpp
     ui/framepreviewbuffer.cpp
     ui/framepreviewbuffer.h
+    custom_widgets/communicationeventwidget.cpp
+    custom_widgets/communicationeventwidget.h
+    custom_widgets/framepreviewwidget.cpp
+    custom_widgets/framepreviewwidget.h
     ui/controllers/simu61850controller.h
     ui/dialogs/iec61850serverdialog.cpp
     ui/dialogs/iec61850serverdialog.h

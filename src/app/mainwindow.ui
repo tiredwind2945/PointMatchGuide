@@ -3248,7 +3248,7 @@
                         <number>6</number>
                        </property>
                        <item>
-                        <widget class="QListWidget" name="lsw_simu104_events">
+                        <widget class="CommunicationEventWidget" name="lsw_simu104_events">
                          <property name="sizePolicy">
                           <sizepolicy hsizetype="Expanding" vsizetype="Minimum">
                            <horstretch>0</horstretch>
@@ -3280,7 +3280,7 @@
                         <number>6</number>
                        </property>
                        <item>
-                        <widget class="QListWidget" name="lsw_simu104_frames"/>
+                        <widget class="FramePreviewWidget" name="lsw_simu104_frames"/>
                        </item>
                       </layout>
                      </widget>
@@ -3874,7 +3874,7 @@
                       </attribute>
                       <layout class="QVBoxLayout" name="vl_61850_events_inner">
                        <item>
-                        <widget class="QListWidget" name="lw_61850_events">
+                        <widget class="CommunicationEventWidget" name="lw_61850_events">
                          <property name="alternatingRowColors">
                           <bool>true</bool>
                          </property>
@@ -3888,7 +3888,7 @@
                       </attribute>
                       <layout class="QVBoxLayout" name="vl_61850_frames">
                        <item>
-                        <widget class="QListWidget" name="lw_61850_frames"/>
+                        <widget class="FramePreviewWidget" name="lw_61850_frames"/>
                        </item>
                       </layout>
                      </widget>
@@ -5371,6 +5371,16 @@
    <extends>QWidget</extends>
    <header>custom_widgets/iec61850networkconfigwidget.h</header>
    <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>CommunicationEventWidget</class>
+   <extends>QListWidget</extends>
+   <header>custom_widgets/communicationeventwidget.h</header>
+  </customwidget>
+  <customwidget>
+   <class>FramePreviewWidget</class>
+   <extends>QListWidget</extends>
+   <header>custom_widgets/framepreviewwidget.h</header>
   </customwidget>
   <customwidget>
    <class>StepBar</class>

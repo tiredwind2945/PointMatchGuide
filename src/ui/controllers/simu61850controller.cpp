@@ -7,7 +7,8 @@
 #include "core/iec61850clientreadinesspolicy.h"
 #include "core/gatewaynetworkpolicy.h"
 #include "ui/simuuihelper.h"
-#include "ui/framepreviewbuffer.h"
+#include "custom_widgets/framepreviewwidget.h"
+#include "custom_widgets/communicationeventwidget.h"
 #include "./include/networkhelper.h"
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
@@ -249,7 +250,7 @@ void Simu61850Controller::init()
         m_view.clientSessions->horizontalHeader()->setStretchLastSection(true);
         m_view.clientSessions->verticalHeader()->setVisible(false);
     }
-    m_framePreview = std::make_unique<FramePreviewBuffer>(m_view.frames);
+    m_view.frames->configure({}, QStringLiteral("IEC61850报文"));
     m_clientSessionRefreshTimer = std::make_unique<QTimer>(this).release();
     m_clientSessionRefreshTimer->setSingleShot(true);
     connect(m_clientSessionRefreshTimer, &QTimer::timeout, this, [this]() {
@@ -325,7 +326,6 @@ void Simu61850Controller::init()
     // 服务错误信号
 
     // 事件日志右键菜单（参照 104 通信事件）
-    setupEventListContextMenu(m_view.events);
     setupFrameListContextMenu();
     connect(m_view.iedTree, &QTreeView::clicked, this, &Simu61850Controller::onIedClicked);
 
@@ -465,14 +465,14 @@ bool Simu61850Controller::ensureServer()
             this, &Simu61850Controller::appendEvent, Qt::QueuedConnection);
     connect(server, &Ported61850Server::frameSent, this,
             [this](const QByteArray &raw) {
-                m_framePreview->enqueue(raw, true, 0, {},
+                m_view.frames->enqueueFrame(raw, true, 0, {},
                     m_activeGiReports.isEmpty() ? QStringLiteral("MMS通信")
                                                 : QStringLiteral("总召"));
             },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::frameReceived, this,
             [this](const QByteArray &raw) {
-                m_framePreview->enqueue(raw, false, 0, {}, QStringLiteral("MMS通信"));
+                m_view.frames->enqueueFrame(raw, false, 0, {}, QStringLiteral("MMS通信"));
             },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::errorOccurred, this,
@@ -689,7 +689,8 @@ bool Simu61850Controller::hasIpConfig() const
 
 void Simu61850Controller::appendEvent(const QString &event)
 {
-    appendEventToList(m_view.events, event);
+    if (m_view.events)
+        m_view.events->appendEvent(event);
     // 模拟器业务事件同步写入系统日志（log.sim），便于事后排查
     qCInfo(logSim, "%s", qUtf8Printable(event));
 }
@@ -1422,8 +1423,8 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_activeGiReports.clear();
         m_trafficSummaryClock.invalidate();
         m_receivedFrames = m_sentFrames = m_submittedReports = m_omittedFramePreviews = 0;
-        if (m_framePreview)
-            m_framePreview->discardPending();
+        if (m_view.frames)
+            m_view.frames->discardPending();
         emit clientCountChanged(0);
         emit reportReadinessChanged();
     }

@@ -3,6 +3,7 @@
 #include "models/simu61850filterproxy.h"
 #include "core/iec61850gisummary.h"
 #include "core/simucommunicationeventpolicy.h"
+#include "custom_widgets/communicationeventwidget.h"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -20,6 +21,7 @@ private slots:
     void previewBurstYieldsToUi();
     void previewBoundsAndLifecycle();
     void filtersAndExportsVisibleFrames();
+    void communicationEventsAreTimestampedAndBounded();
     void associationStateIsImmediateAndLocal();
     void associationForegroundChangesDoNotRefilterProxy();
     void generalInterrogationBurstIsAggregated();
@@ -143,6 +145,22 @@ void Iec61850UiBurstTest::filtersAndExportsVisibleFrames()
     QCOMPARE(preview.visibleFrameCount(), 3);
     QVERIFY(!preview.exportCurrentFrames(QString(), &error));
     QVERIFY(!error.isEmpty());
+}
+
+void Iec61850UiBurstTest::communicationEventsAreTimestampedAndBounded()
+{
+    CommunicationEventWidget events;
+    const QDateTime observed(QDate(2026, 9, 1), QTime(8, 9, 10));
+    events.appendEvent(QStringLiteral("连接建立"), observed);
+    QCOMPARE(events.item(0)->text(), QStringLiteral("[08:09:10] 连接建立"));
+
+    events.setUpdatesEnabled(false);
+    for (int i = 0; i < CommunicationEventWidget::MaxRows; ++i)
+        events.appendEvent(QString::number(i), observed);
+    events.setUpdatesEnabled(true);
+    QCOMPARE(events.count(), CommunicationEventWidget::TrimmedRows);
+    QVERIFY(events.item(events.count() - 1)->text().endsWith(
+        QString::number(CommunicationEventWidget::MaxRows - 1)));
 }
 
 namespace {
