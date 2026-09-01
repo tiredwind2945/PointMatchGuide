@@ -48,3 +48,19 @@ inline QStringList simu104FrameFunctionFilters()
             QStringLiteral("遥控/遥调"), QStringLiteral("对时"), QStringLiteral("初始化"),
             QStringLiteral("链路管理"), QStringLiteral("测试帧"), QStringLiteral("104通信")};
 }
+
+/// 服务端收到总召激活请求后，后续应答数据应统一归入总召分类。
+inline bool simu104StartsGeneralInterrogation(const QByteArray &raw)
+{
+    return raw.size() > 8 && static_cast<quint8>(raw.at(0)) == 0x68
+        && static_cast<quint8>(raw.at(6)) == 100u
+        && (static_cast<quint8>(raw.at(8)) & 0x3fu) == 6u;
+}
+
+/// 服务端发出总召激活终止后结束总召分类窗口。
+inline bool simu104FinishesGeneralInterrogation(const QByteArray &raw)
+{
+    return raw.size() > 8 && static_cast<quint8>(raw.at(0)) == 0x68
+        && static_cast<quint8>(raw.at(6)) == 100u
+        && (static_cast<quint8>(raw.at(8)) & 0x3fu) == 10u;
+}

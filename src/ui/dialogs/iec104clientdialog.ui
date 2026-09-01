@@ -934,7 +934,7 @@
             <number>6</number>
            </property>
            <item>
-            <widget class="QListWidget" name="lw_events">
+            <widget class="CommunicationEventWidget" name="lw_events">
              <property name="alternatingRowColors">
               <bool>true</bool>
              </property>
@@ -960,7 +960,7 @@
             <number>6</number>
            </property>
            <item>
-            <widget class="QListWidget" name="lw_frames">
+            <widget class="FramePreviewWidget" name="lw_frames">
              <property name="font">
               <font>
                <family>Consolas</family>
@@ -987,6 +987,18 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>CommunicationEventWidget</class>
+   <extends>QListWidget</extends>
+   <header>custom_widgets/communicationeventwidget.h</header>
+  </customwidget>
+  <customwidget>
+   <class>FramePreviewWidget</class>
+   <extends>QListWidget</extends>
+   <header>custom_widgets/framepreviewwidget.h</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

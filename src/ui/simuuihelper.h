@@ -1,7 +1,5 @@
 #pragma once
 
-#include "core/simucommunicationeventpolicy.h"
-
 #include <QListWidget>
 #include <QDateTime>
 #include <QMenu>
@@ -12,11 +10,10 @@
 #include <QTableView>
 #include <QHeaderView>
 #include <QAbstractItemModel>
-#include <QColor>
 #include <memory>
 
-// 向事件列表追加一条带时间戳的记录，超出上限自动清理旧记录（104/61850 共用）
-inline void appendEventToList(QListWidget *lw, const QString &event)
+// 为非通信事件的辅助日志列表追加有界时间戳记录。
+inline void appendBoundedListItem(QListWidget *lw, const QString &event)
 {
     if (!lw) return;
     const QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
@@ -32,8 +29,8 @@ inline void appendEventToList(QListWidget *lw, const QString &event)
     lw->scrollToBottom();
 }
 
-// 为事件日志列表挂接「复制/清空」右键菜单（104/61850 共用）
-inline void setupEventListContextMenu(QListWidget *lw)
+// 为普通辅助列表挂接“复制/清空”右键菜单。
+inline void setupListContextMenu(QListWidget *lw)
 {
     if (!lw) return;
     lw->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -57,23 +54,6 @@ inline void setupEventListContextMenu(QListWidget *lw)
             lw->clear();
         }
     });
-}
-
-// 追加原始协议帧，统一展示方向、毫秒时间戳和十六进制内容。
-inline void appendFrameToList(QListWidget *lw, const QByteArray &raw, bool sent)
-{
-    if (!lw || raw.isEmpty()) return;
-    const QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss.zzz");
-    auto item = std::make_unique<QListWidgetItem>(
-        QString("[%1] %2  %3").arg(timestamp, sent ? "TX" : "RX",
-            QString::fromLatin1(raw.toHex(' ').toUpper())));
-    item->setForeground(sent ? QColor(0, 90, 180) : QColor(0, 130, 70));
-    lw->addItem(item.release());
-    // 原始帧转为十六进制后体积较大，最多保留最近固定条数，避免报告突发拖慢主界面。
-    while (SimuCommunicationEventPolicy::rawFrameRowsToDiscard(lw->count()) > 0) {
-        std::unique_ptr<QListWidgetItem> removed(lw->takeItem(0));
-    }
-    lw->scrollToBottom();
 }
 
 // 重建下拉项（首项"全部" + items），并尽量恢复原选中项

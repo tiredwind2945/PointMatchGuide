@@ -14,7 +14,7 @@ bool require(bool condition, const char *message)
 
 QByteArray iFrame(quint8 type)
 {
-    QByteArray frame(7, '\0');
+    QByteArray frame(9, '\0');
     frame[0] = static_cast<char>(0x68);
     frame[1] = 5;
     frame[6] = static_cast<char>(type);
@@ -56,6 +56,14 @@ int main(int argc, char **argv)
     ok &= require(simu104FrameFunction(QByteArray::fromHex("0102"), false)
                       == QStringLiteral("104通信"),
                   "非法或不完整帧应安全归入通用分类");
+    QByteArray giStart = iFrame(100);
+    giStart[8] = 6;
+    ok &= require(simu104StartsGeneralInterrogation(giStart),
+                  "总召激活请求应打开服务端分类窗口");
+    QByteArray giFinish = iFrame(100);
+    giFinish[8] = 10;
+    ok &= require(simu104FinishesGeneralInterrogation(giFinish),
+                  "总召激活终止应关闭服务端分类窗口");
 
     return ok ? 0 : 1;
 }

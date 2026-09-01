@@ -411,6 +411,17 @@ target_link_libraries(pmg_simu104framepolicy_test PRIVATE Qt5::Core)
 set_target_properties(pmg_simu104framepolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME simu104framepolicy COMMAND pmg_simu104framepolicy_test)
 
+# IEC 61850 报文分类：覆盖变位、读写、RCB、控制、总召、关联和异常输入。
+add_executable(pmg_simu61850framepolicy_test
+    test/simu61850framepolicytest.cpp
+)
+target_include_directories(pmg_simu61850framepolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/core
+)
+target_link_libraries(pmg_simu61850framepolicy_test PRIVATE Qt5::Core)
+set_target_properties(pmg_simu61850framepolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME simu61850framepolicy COMMAND pmg_simu61850framepolicy_test)
+
 # 主站模拟 RCD 地址策略：覆盖四类点、未知类型和非法点号。
 add_executable(pmg_simu104mappingpolicy_test
     test/simu104mappingpolicytest.cpp
@@ -567,6 +578,12 @@ ui/controllers/networkconfigcontroller.cpp
     custom_widgets/communicationeventwidget.h
     custom_widgets/framepreviewwidget.cpp
     custom_widgets/framepreviewwidget.h
+    ui/dialogs/iec104clientdialog.cpp
+    ui/dialogs/iec104clientdialog.h
+    ui/dialogs/iec104clientdialog.ui
+    ui/dialogs/iec104serverdialog.cpp
+    ui/dialogs/iec104serverdialog.h
+    ui/dialogs/iec104serverdialog.ui
     ui/controllers/simu61850controller.h
     ui/dialogs/iec61850serverdialog.cpp
     ui/dialogs/iec61850serverdialog.h
@@ -725,6 +742,12 @@ add_executable(pmg_iec61850clientdialog_test
     test/iec61850clientdialogtest.cpp
     ui/dialogs/iec61850clientdialog.cpp
     ui/dialogs/iec61850clientdialog.ui
+    ui/framepreviewbuffer.cpp
+    ui/framepreviewbuffer.h
+    custom_widgets/communicationeventwidget.cpp
+    custom_widgets/communicationeventwidget.h
+    custom_widgets/framepreviewwidget.cpp
+    custom_widgets/framepreviewwidget.h
 )
 target_include_directories(pmg_iec61850clientdialog_test PRIVATE
     ${PROJECT_SOURCE_DIR}

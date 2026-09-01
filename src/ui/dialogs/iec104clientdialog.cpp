@@ -2,6 +2,9 @@
 #include "ui_iec104clientdialog.h"
 
 #include "dbtypes.h"
+#include "core/simu104framepolicy.h"
+#include "custom_widgets/communicationeventwidget.h"
+#include "custom_widgets/framepreviewwidget.h"
 #include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 
@@ -9,20 +12,18 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include <QFileInfo>
 #include <QSettings>
 #include <QDir>
-#include <QApplication>
-#include <QClipboard>
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QHeaderView>
 #include <QDateTime>
-#include <QListWidgetItem>
-#include <QMenu>
 
 Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     : QDialog(parent)
     , ui(std::make_unique<Ui::Iec104ClientDialog>())
 {
     ui->setupUi(this);
+    ui->lw_frames->configure(simu104FrameFunctionFilters(),
+                             QStringLiteral("IEC104报文"));
 
     // 允许最小化/最大化窗口
     setWindowFlag(Qt::WindowMinimizeButtonHint, true);
@@ -44,34 +45,6 @@ Iec104ClientDialog::Iec104ClientDialog(QWidget *parent)
     ui->table_points->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
-
-    // 通信事件和原始报文使用相同的多行复制交互。
-    auto installLogCopyMenu = [this](QListWidget *list) {
-        list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        list->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(list, &QListWidget::customContextMenuRequested, this,
-                [list](const QPoint &pos) {
-            if (QListWidgetItem *clicked = list->itemAt(pos)) {
-                if (!clicked->isSelected()) {
-                    list->clearSelection();
-                    clicked->setSelected(true);
-                }
-            }
-            const QList<QListWidgetItem *> selected = list->selectedItems();
-            QMenu menu(list);
-            QAction *copyAction = menu.addAction(QStringLiteral("复制"));
-            copyAction->setEnabled(!selected.isEmpty());
-            if (menu.exec(list->viewport()->mapToGlobal(pos)) != copyAction)
-                return;
-            QStringList lines;
-            lines.reserve(selected.size());
-            for (const QListWidgetItem *item : selected)
-                lines.append(item->text());
-            QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
-        });
-    };
-    installLogCopyMenu(ui->lw_events);
-    installLogCopyMenu(ui->lw_frames);
 
     m_statusTimer.setInterval(1000);
     connect(&m_statusTimer, &QTimer::timeout, this, &Iec104ClientDialog::updateStatus);
@@ -846,40 +819,13 @@ void Iec104ClientDialog::updateStatus()
 
 void Iec104ClientDialog::appendEvent(const QString &event)
 {
-    if (!ui->lw_events)
-        return;
-    const QString ts = QDateTime::currentDateTime().toString("HH:mm:ss");
-    ui->lw_events->addItem(QString("[%1] %2").arg(ts, event));
-    if (ui->lw_events->count() > 1000) {
-        ui->lw_events->blockSignals(true);
-        while (ui->lw_events->count() > 900) {
-            // QListWidget 移交 takeItem() 的所有权，用智能指针自动回收。
-            std::unique_ptr<QListWidgetItem> removed(ui->lw_events->takeItem(0));
-        }
-        ui->lw_events->blockSignals(false);
-    }
-    ui->lw_events->scrollToBottom();
+    ui->lw_events->appendEvent(event);
 }
 
 void Iec104ClientDialog::appendFrame(const QByteArray &raw, bool sent)
 {
-    if (raw.isEmpty() || !ui->lw_frames)
-        return;
-
-    const QString timestamp = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
-    const QString direction = sent ? QStringLiteral("TX") : QStringLiteral("RX");
-    auto item = std::make_unique<QListWidgetItem>(
-        QStringLiteral("[%1] %2  %3").arg(timestamp, direction,
-            QString::fromLatin1(raw.toHex(' ').toUpper())));
-    item->setForeground(sent ? QColor(0, 90, 180) : QColor(0, 130, 70));
-    ui->lw_frames->addItem(item.release());
-
-    // 限制日志规模，避免长时间运行或总召产生无界内存增长。
-    constexpr int kMaxFrameLogRows = 2000;
-    while (ui->lw_frames->count() > kMaxFrameLogRows) {
-        std::unique_ptr<QListWidgetItem> removed(ui->lw_frames->takeItem(0));
-    }
-    ui->lw_frames->scrollToBottom();
+    ui->lw_frames->enqueueFrame(raw, sent, 0, {},
+                                simu104FrameFunction(raw, m_giInProgress));
 }
 
 quint64 Iec104ClientDialog::pointKey(int type, int ioa)

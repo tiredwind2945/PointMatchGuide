@@ -51,6 +51,8 @@ private:
                                 int &yxCnt, int &ycCnt, int &ykCnt);
     void refreshTable();
     void updateClientLabel();
+    /// 将原始帧按 IEC 104 功能分类后交给通用报文控件。
+    void appendFrame(const QByteArray &raw, bool sent);
     void applyPointToServer(int ioa, const PointRow &row, bool spontaneous);
     /// 按点表是否为空更新“启动”按钮可用性（无点表不可启动）
     void updateStartEnabled();
@@ -62,4 +64,5 @@ private:
     QTimer m_statusTimer;
     QMap<int, PointRow> m_points;
     QHash<QString, int> m_connectedIpCounts; ///< 客户端 IP → 当前连接数
+    bool m_giInProgress = false; ///< 总召应答期间将数据帧统一归类为总召
 };

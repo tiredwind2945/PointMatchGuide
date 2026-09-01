@@ -1,5 +1,8 @@
 #include "iec61850clientdialog.h"
 #include "ui_iec61850clientdialog.h"
+#include "core/simu61850framepolicy.h"
+#include "custom_widgets/communicationeventwidget.h"
+#include "custom_widgets/framepreviewwidget.h"
 #include "ui/simuuihelper.h"
 #include "include/dataparsers.h"
 
@@ -62,6 +65,8 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850ClientDialog>())
 {
     ui->setupUi(this);
+    ui->lw_frames->configure(simu61850FrameFunctionFilters(),
+                             QStringLiteral("IEC61850报文"));
     qRegisterMetaType<QVector<Iec61850ReportItem>>("QVector<Iec61850ReportItem>");
 
     // 类型过滤下拉（首项"全部"）
@@ -86,9 +91,8 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     ui->table_vars->horizontalHeader()->resizeSection(ColTime, 100);
     // 表头右键可勾选显示/隐藏列（与点表界面一致）
     setupTableHeaderContextMenu(ui->table_vars);
-    setupEventListContextMenu(ui->lw_events);
-    setupEventListContextMenu(ui->lw_reports);
-    setupEventListContextMenu(ui->lw_frames);
+    // 数据更新不是通信事件，仍使用普通列表的复制/清空菜单。
+    setupListContextMenu(ui->lw_reports);
 
     connect(ui->btn_connect, &QPushButton::clicked, this, &Iec61850ClientDialog::onConnect);
     connect(ui->btn_disconnect, &QPushButton::clicked, this, &Iec61850ClientDialog::onDisconnect);
@@ -116,9 +120,15 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     connect(&m_client, &Iec61850Client::eventOccurred,
             this, &Iec61850ClientDialog::onClientEvent);
     connect(&m_client, &Iec61850Client::frameSent, this,
-            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, true); });
+            [this](const QByteArray &raw) {
+                ui->lw_frames->enqueueFrame(raw, true, 0, {},
+                                            simu61850FrameFunction(raw));
+            });
     connect(&m_client, &Iec61850Client::frameReceived, this,
-            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, false); });
+            [this](const QByteArray &raw) {
+                ui->lw_frames->enqueueFrame(raw, false, 0, {},
+                                            simu61850FrameFunction(raw));
+            });
     connect(&m_client, &Iec61850Client::nameListReceived,
             this, &Iec61850ClientDialog::onNameListReceived);
     connect(&m_client, &Iec61850Client::valueRead,
@@ -510,7 +520,7 @@ void Iec61850ClientDialog::onWriteFinished(const QString &domain, const QString 
 void Iec61850ClientDialog::onReportReceived(const QString &dataset,
                                             const QVector<Iec61850ReportItem> &items)
 {
-    // 数据更新页：报告头 + 成员明细（条数上限由 appendEventToList 统一维护）
+    // 数据更新页：报告头 + 成员明细（普通列表由旧帮助函数维护容量）
     ++m_reportCount;
     ui->lbl_report_info->setText(QString("报告：%1 条").arg(m_reportCount));
 
@@ -549,12 +559,12 @@ void Iec61850ClientDialog::onReportReceived(const QString &dataset,
 
 void Iec61850ClientDialog::appendEvent(const QString &event)
 {
-    appendEventToList(ui->lw_events, event);
+    ui->lw_events->appendEvent(event);
 }
 
 void Iec61850ClientDialog::appendReport(const QString &line)
 {
-    appendEventToList(ui->lw_reports, line);
+    appendBoundedListItem(ui->lw_reports, line);
 }
 
 void Iec61850ClientDialog::refreshTable()

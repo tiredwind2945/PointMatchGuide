@@ -5,6 +5,7 @@
 #include "mainwindow.h"
 #include "dbmanager.h"
 #include "core/iec61850clientreadinesspolicy.h"
+#include "core/simu61850framepolicy.h"
 #include "core/gatewaynetworkpolicy.h"
 #include "ui/simuuihelper.h"
 #include "custom_widgets/framepreviewwidget.h"
@@ -466,13 +467,13 @@ bool Simu61850Controller::ensureServer()
     connect(server, &Ported61850Server::frameSent, this,
             [this](const QByteArray &raw) {
                 m_view.frames->enqueueFrame(raw, true, 0, {},
-                    m_activeGiReports.isEmpty() ? QStringLiteral("MMS通信")
-                                                : QStringLiteral("总召"));
+                    simu61850FrameFunction(raw, !m_activeGiReports.isEmpty()));
             },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::frameReceived, this,
             [this](const QByteArray &raw) {
-                m_view.frames->enqueueFrame(raw, false, 0, {}, QStringLiteral("MMS通信"));
+                m_view.frames->enqueueFrame(raw, false, 0, {},
+                                            simu61850FrameFunction(raw));
             },
             Qt::QueuedConnection);
     connect(server, &Ported61850Server::errorOccurred, this,

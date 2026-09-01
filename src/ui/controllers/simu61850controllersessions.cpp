@@ -1,4 +1,5 @@
 #include "simu61850controller.h"
+#include "core/simu61850framepolicy.h"
 #include "models/simu61850model.h"
 #include "custom_widgets/framepreviewwidget.h"
 #include "logging/logcategories.h"
@@ -29,21 +30,13 @@ QString frameFunctionName(PowerComm::Iec61850::TrafficFrameFunction function)
     return QStringLiteral("MMS通信");
 }
 
-QStringList frameFunctionFilters()
-{
-    return {QStringLiteral("总召"), QStringLiteral("变位"),
-            QStringLiteral("数据读取"), QStringLiteral("数据写入"),
-            QStringLiteral("报告控制"), QStringLiteral("遥控/遥调"),
-            QStringLiteral("模型查询"), QStringLiteral("关联"),
-            QStringLiteral("MMS通信")};
-}
-
 } // namespace
 
 void Simu61850Controller::setupFrameListContextMenu()
 {
     if (m_view.frames)
-        m_view.frames->configure(frameFunctionFilters(), QStringLiteral("IEC61850报文"));
+        m_view.frames->configure(simu61850FrameFunctionFilters(),
+                                 QStringLiteral("IEC61850报文"));
 }
 
 void Simu61850Controller::updateClientSessionTable()

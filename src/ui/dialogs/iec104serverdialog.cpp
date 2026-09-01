@@ -3,8 +3,10 @@
 
 #include "dbtypes.h"
 #include "dbmanager.h"
+#include "core/simu104framepolicy.h"
+#include "custom_widgets/communicationeventwidget.h"
+#include "custom_widgets/framepreviewwidget.h"
 #include "include/dataparsers.h"
-#include "ui/simuuihelper.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 
 #include <QFileDialog>
@@ -22,6 +24,8 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     , ui(std::make_unique<Ui::Iec104ServerDialog>())
 {
     ui->setupUi(this);
+    ui->lw_frames->configure(simu104FrameFunctionFilters(),
+                             QStringLiteral("IEC104报文"));
 
     // 允许最小化/最大化窗口
     setWindowFlag(Qt::WindowMinimizeButtonHint, true);
@@ -35,9 +39,6 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     ui->table_points->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
-    setupEventListContextMenu(ui->lw_events);
-    setupEventListContextMenu(ui->lw_frames);
-
     // 枚举本机已配置 IPv4 的物理网卡（虚拟网卡已过滤），选中后回填监听IP
     const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
     for (const QString &card : cards) {
@@ -79,9 +80,9 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     connect(&m_server, &Iec104Server::eventOccurred,
             this, &Iec104ServerDialog::onServerEvent);
     connect(&m_server, &Iec104Server::frameSent, this,
-            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, true); });
+            [this](const QByteArray &raw) { appendFrame(raw, true); });
     connect(&m_server, &Iec104Server::frameReceived, this,
-            [this](const QByteArray &raw) { appendFrameToList(ui->lw_frames, raw, false); });
+            [this](const QByteArray &raw) { appendFrame(raw, false); });
     connect(&m_server, &Iec104Server::commandReceived,
             this, &Iec104ServerDialog::onCommandReceived);
     connect(&m_server, &Iec104Server::pointUpdated,
@@ -281,11 +282,11 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
         const bool oldOn = pt.yxOn;
         pt.yxOn = !oldOn;
         applyPointToServer(ioa, pt, true);
-        appendEventToList(ui->lw_events,
-                          QString("%1变位 IOA=%2 %3→%4（自发上送）")
-                              .arg(pt.type == PointType::YX ? QStringLiteral("遥信")
-                                                           : QStringLiteral("遥控反馈"))
-                              .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分"));
+        ui->lw_events->appendEvent(
+            QString("%1变位 IOA=%2 %3→%4（自发上送）")
+                .arg(pt.type == PointType::YX ? QStringLiteral("遥信")
+                                              : QStringLiteral("遥控反馈"))
+                .arg(ioa).arg(oldOn ? "合" : "分").arg(pt.yxOn ? "合" : "分"));
     } else if (pt.type == PointType::YC) {
         // 遥测修改值：弹窗输入新值
         bool ok = false;
@@ -298,13 +299,13 @@ void Iec104ServerDialog::onRowDoubleClicked(int row, int column)
         // 大数值的第 3 位小数可能被舍入，界面回显即为线上真实值。
         pt.ycValue = static_cast<float>(v);
         applyPointToServer(ioa, pt, false);
-        appendEventToList(ui->lw_events,
-                          QString("遥测修改值 IOA=%1 → %2").arg(ioa).arg(pt.ycValue, 0, 'f', 3));
+        ui->lw_events->appendEvent(
+            QString("遥测修改值 IOA=%1 → %2").arg(ioa).arg(pt.ycValue, 0, 'f', 3));
     } else {
         // 未定义反馈语义的类型不允许通过双击误改为遥测值。
-        appendEventToList(ui->lw_events,
-                          QString("点类型 %1 不支持手动修改（IOA=%2）")
-                              .arg(pointTypeName(pt.type)).arg(ioa));
+        ui->lw_events->appendEvent(
+            QString("点类型 %1 不支持手动修改（IOA=%2）")
+                .arg(pointTypeName(pt.type)).arg(ioa));
         return;
     }
     refreshTable();
@@ -337,6 +338,7 @@ void Iec104ServerDialog::onServerStateChanged(bool running)
 {
     if (!running) {
         // lib60870 停止从站时不会逐条回调连接关闭，界面需主动清空旧连接。
+        m_giInProgress = false;
         m_connectedIpCounts.clear();
         updateClientLabel();
     }
@@ -357,15 +359,27 @@ void Iec104ServerDialog::onServerStateChanged(bool running)
 
 void Iec104ServerDialog::onServerEvent(const QString &event)
 {
-    // 复用公共事件列表工具（时间戳、上限截断与滚动行为全局一致）
-    appendEventToList(ui->lw_events, event);
+    ui->lw_events->appendEvent(event);
 }
 
 void Iec104ServerDialog::onCommandReceived(quint8 type, quint32 ioa, const QString &desc)
 {
     Q_UNUSED(type);
-    appendEventToList(ui->lw_events, QString("收到命令：%1").arg(desc));
+    ui->lw_events->appendEvent(QString("收到命令：%1").arg(desc));
     highlightRow(static_cast<int>(ioa));
+}
+
+void Iec104ServerDialog::appendFrame(const QByteArray &raw, bool sent)
+{
+    // 总召请求帧本身先展示，随后的应答数据保持在同一分类窗口内。
+    const bool startsGi = !sent && simu104StartsGeneralInterrogation(raw);
+    const bool giActive = m_giInProgress || startsGi;
+    ui->lw_frames->enqueueFrame(raw, sent, 0, {},
+                                simu104FrameFunction(raw, giActive));
+    if (startsGi)
+        m_giInProgress = true;
+    if (sent && simu104FinishesGeneralInterrogation(raw))
+        m_giInProgress = false;
 }
 
 // 点值变化（收到主站上送 / 遥控/遥调执行联动）：同步本地点表并刷新表格行
@@ -534,6 +548,6 @@ void Iec104ServerDialog::importPoints(const QMap<int, PointRow> &newPoints,
     }
     refreshTable();
     updateStartEnabled();
-    appendEventToList(ui->lw_events, summary);
+    ui->lw_events->appendEvent(summary);
     QMessageBox::information(this, "导入点表", summary);
 }
