@@ -128,6 +128,11 @@ QString appendLeg(const Iec61850ReceiverConfig &receivers,
     for (const auto &ied : ieds) {
         if (!ied.selected)
             continue;
+        // 同一 SCD 还可能包含仅用于 GOOSE/SV 的过程层 IED。这类 IED 在 A/B
+        // 两侧都没有 MMS 服务地址，不属于本服务的监听目标，也不应阻断启动。
+        // 只有至少进入一侧 MMS 子网、但双网地址不完整的 IED 才属于配置错误。
+        if (ied.ipA.trimmed().isEmpty() && ied.ipB.trimmed().isEmpty())
+            continue;
         const QString ip = (name == QStringLiteral("B") ? ied.ipB : ied.ipA).trimmed();
         if (ip.isEmpty()) {
             if (requireEveryIed)

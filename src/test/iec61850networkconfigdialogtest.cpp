@@ -169,7 +169,14 @@ private slots:
             {QStringLiteral("IED_A"), QStringLiteral("192.168.1.101"), {}, true},
             {QStringLiteral("IED_B"), {}, QStringLiteral("192.168.2.101"), true},
             {QStringLiteral("IED_AB"), QStringLiteral("192.168.1.102"),
-             QStringLiteral("192.168.2.102"), false}});
+             QStringLiteral("192.168.2.102"), false},
+            {QStringLiteral("IED_GOOSE_ONLY"), {}, {}, true}});
+
+        // 没有进入 MMS_A/MMS_B 的过程层 IED 即使来自“默认全选”，也不能
+        // 留下隐藏选择并进入服务网络方案。
+        QCOMPARE(widget.selectedIedNames(),
+                 QStringList({QStringLiteral("IED_A"), QStringLiteral("IED_B")}));
+        QVERIFY(!widget.iedRows().last().selected);
 
         widget.setUseBNetwork(false);
         QCOMPARE(widget.selectedVisibleIedNames(),
@@ -182,6 +189,7 @@ private slots:
             QStringLiteral("tbw_ied_addresses"));
         QVERIFY(table);
         QVERIFY(!table->horizontalHeader()->stretchLastSection());
+        QVERIFY(!(table->item(3, 0)->flags() & Qt::ItemIsUserCheckable));
     }
 
     void bNetworkFollowsDualModeWithoutDependingOnCardCount()

@@ -483,6 +483,12 @@ void Iec61850ReceiverConfigTest::dualSwitchPlan()
     incomplete[1].ipB.clear();
     QVERIFY(!ReceiverNetworkPlanPolicy::build(
         receivers, networkA, networkB, false, true, incomplete, &plan).isEmpty());
+    auto withGooseOnly = ieds;
+    withGooseOnly.append({"IED_GOOSE_ONLY", {}, {}, true});
+    QVERIFY(ReceiverNetworkPlanPolicy::build(
+        receivers, networkA, networkB, false, true, withGooseOnly, &plan).isEmpty());
+    QCOMPARE(plan.legs.at(0).addresses.size(), 3);
+    QCOMPARE(plan.legs.at(1).addresses.size(), 3);
     auto sameCardB = networkB;
     sameCardB.netcard = networkA.netcard;
     QVERIFY(!ReceiverNetworkPlanPolicy::build(

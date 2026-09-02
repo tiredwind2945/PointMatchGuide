@@ -221,9 +221,16 @@ void Iec61850NetworkConfigWidget::setIedRows(
     QSignalBlocker blocker(ui->tbw_ied_addresses);
     ui->tbw_ied_addresses->setRowCount(rows.size());
     for (int row = 0; row < rows.size(); ++row) {
+        const bool hasMmsAddress = !rows.at(row).ipA.trimmed().isEmpty()
+            || !rows.at(row).ipB.trimmed().isEmpty();
         auto checkedItem = std::make_unique<QTableWidgetItem>();
-        checkedItem->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
-        checkedItem->setCheckState(rows.at(row).selected ? Qt::Checked : Qt::Unchecked);
+        checkedItem->setFlags(hasMmsAddress
+            ? Qt::ItemFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled)
+            : Qt::NoItemFlags);
+        // 未进入任何 MMS 子网的过程层 IED 不能成为服务监听目标。它可能仍有
+        // GOOSE ConnectedAP，但不能因“默认全选”形成一个隐藏的无地址选择。
+        checkedItem->setCheckState(rows.at(row).selected && hasMmsAddress
+            ? Qt::Checked : Qt::Unchecked);
         ui->tbw_ied_addresses->setItem(row, 0, checkedItem.release());
         ui->tbw_ied_addresses->setItem(
             row, 1, std::make_unique<QTableWidgetItem>(rows.at(row).name).release());
@@ -249,8 +256,10 @@ QStringList Iec61850NetworkConfigWidget::selectedIedNames() const
 {
     QStringList names;
     for (const Iec61850IedAddressRow &row : iedRows()) {
-        if (row.selected && !row.name.trimmed().isEmpty())
+        if (row.selected && !row.name.trimmed().isEmpty()
+            && (!row.ipA.trimmed().isEmpty() || !row.ipB.trimmed().isEmpty())) {
             names.append(row.name.trimmed());
+        }
     }
     return names;
 }
@@ -338,7 +347,12 @@ void Iec61850NetworkConfigWidget::refreshIedAddressColumn()
 void Iec61850NetworkConfigWidget::setAllIedsChecked(bool checked)
 {
     for (int row = 0; row < ui->tbw_ied_addresses->rowCount(); ++row) {
-        if (auto *item = ui->tbw_ied_addresses->item(row, 0))
+        const bool hasMmsAddress = row < m_iedRows.size()
+            && (!m_iedRows.at(row).ipA.trimmed().isEmpty()
+                || !m_iedRows.at(row).ipB.trimmed().isEmpty());
+        if (auto *item = ui->tbw_ied_addresses->item(row, 0);
+            item && hasMmsAddress) {
             item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
+        }
     }
 }
