@@ -235,7 +235,7 @@ int WindowsNetworkBroker::dispatch(const QStringList &arguments)
                 if (!networkError.isEmpty() || restore)
                     return networkError;
                 const QString syncError = Iec61850TimeSyncHelper::synchronizeSystemClock(
-                    timeSync, feedback);
+                    timeSync, plan, feedback);
                 return syncError.isEmpty() ? QString()
                     : QStringLiteral("网络已应用，但%1；未启动 61850 服务。")
                           .arg(syncError);

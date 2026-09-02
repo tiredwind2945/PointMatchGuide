@@ -186,7 +186,7 @@ int main(int argc, char *argv[])
             QString error = LinuxReceiverNetworkHelper::apply(plan, restore, &feedback);
             if (error.isEmpty() && !restore) {
                 const QString syncError = Iec61850TimeSyncHelper::synchronizeSystemClock(
-                    timeSync, &feedback);
+                    timeSync, plan, &feedback);
                 if (!syncError.isEmpty()) {
                     error = QStringLiteral("网络已应用，但%1；未启动 61850 服务。")
                                 .arg(syncError);
