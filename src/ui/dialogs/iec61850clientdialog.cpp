@@ -30,6 +30,7 @@
 
 namespace {
 constexpr int kControlSelectionLifetimeSeconds = 30;
+constexpr auto kClientSettingsGroup = "Iec61850Client";
 
 // 变量表列索引（与 .ui 列定义一致）
 enum VarsCol {
@@ -74,6 +75,63 @@ QString valueText(const QVariant &v)
     if (v.type() == QVariant::Bool)
         return v.toBool() ? QStringLiteral("TRUE") : QStringLiteral("FALSE");
     return v.toString();
+}
+
+/// 将合并值编辑器的四个标准控制值映射为稳定索引。
+int operationControlChoice(const QString &text)
+{
+    const QString value = text.trimmed();
+    if (value.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0
+        || value == QStringLiteral("TRUE（合位）"))
+        return 0;
+    if (value.compare(QStringLiteral("false"), Qt::CaseInsensitive) == 0
+        || value == QStringLiteral("FALSE（分位）"))
+        return 1;
+    if (value == QStringLiteral("合位（DPC 2）"))
+        return 2;
+    if (value == QStringLiteral("分位（DPC 1）"))
+        return 3;
+    return -1;
+}
+
+/// 自动识别合并编辑器中的布尔、DPC、INT32 或 FLOAT32 值。
+bool parseOperationWriteValue(const QString &text, QVariant *value)
+{
+    if (!value)
+        return false;
+    switch (operationControlChoice(text)) {
+    case 0:
+        *value = true;
+        return true;
+    case 1:
+        *value = false;
+        return true;
+    case 2:
+        *value = 2;
+        return true;
+    case 3:
+        *value = 1;
+        return true;
+    default:
+        break;
+    }
+
+    bool integerOk = false;
+    const qlonglong integer = text.trimmed().toLongLong(&integerOk);
+    if (integerOk && integer >= std::numeric_limits<qint32>::min()
+        && integer <= std::numeric_limits<qint32>::max()) {
+        *value = static_cast<int>(integer);
+        return true;
+    }
+
+    bool floatOk = false;
+    const double number = text.trimmed().toDouble(&floatOk);
+    if (floatOk && std::isfinite(number)
+        && std::abs(number) <= std::numeric_limits<float>::max()) {
+        *value = number;
+        return true;
+    }
+    return false;
 }
 
 /// 表格使用面向工程人员的点号路径，UserRole 仍保存 MMS 原始变量名。
@@ -196,6 +254,10 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     setupListContextMenu(ui->lw_reports);
     ui->sp_workspace->setSizes({340, 840, 420});
     ui->sp_activity->setSizes({760, 760});
+    // 工作区与活动区使用纵向 splitter，现场调试时可按需扩大模型或日志区域。
+    ui->sp_main_activity->setStretchFactor(0, 3);
+    ui->sp_main_activity->setStretchFactor(1, 1);
+    ui->sp_main_activity->setSizes({620, 220});
     ui->sp_activity->setMinimumHeight(190);
     ui->grp_session->setMaximumHeight(165);
     ui->grp_report->setMinimumHeight(165);
@@ -213,6 +275,22 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     for (const QString &address : localAddresses)
         ui->cmb_local_ip->addItem(address, address);
 
+    // 独立工具恢复上次使用的端点；避免每次打开都退回 localhost，误连本机 102 端口。
+    QSettings clientSettings;
+    clientSettings.beginGroup(QLatin1String(kClientSettingsGroup));
+    const QString savedTarget = clientSettings.value(QStringLiteral("targetIp"))
+                                    .toString().trimmed();
+    if (!savedTarget.isEmpty())
+        ui->le_ip->setText(savedTarget);
+    const int savedPort = clientSettings.value(QStringLiteral("targetPort"), 102).toInt();
+    if (savedPort >= ui->sp_port->minimum() && savedPort <= ui->sp_port->maximum())
+        ui->sp_port->setValue(savedPort);
+    const QString savedLocal = clientSettings.value(QStringLiteral("localIp"))
+                                   .toString().trimmed();
+    const int savedLocalIndex = ui->cmb_local_ip->findData(savedLocal);
+    ui->cmb_local_ip->setCurrentIndex(savedLocalIndex >= 0 ? savedLocalIndex : 0);
+    clientSettings.endGroup();
+
     connect(ui->btn_connect, &QPushButton::clicked, this, &Iec61850ClientDialog::onConnect);
     connect(ui->btn_disconnect, &QPushButton::clicked, this, &Iec61850ClientDialog::onDisconnect);
     connect(ui->btn_choose_scd, &QPushButton::clicked,
@@ -227,7 +305,13 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     connect(ui->btn_read_all, &QPushButton::clicked, this, &Iec61850ClientDialog::onReadAll);
     connect(ui->btn_write, &QPushButton::clicked, this, &Iec61850ClientDialog::onWriteSelected);
     connect(ui->btn_focus_write, &QPushButton::clicked, this,
-            [this]() { ui->le_wr_value->setFocus(); });
+            [this]() { ui->cmb_operation_value->setFocus(); });
+    // 合并值编辑器既可选标准遥控值，也可直接输入整数/浮点写值。
+    ui->cmb_operation_value->lineEdit()->setClearButtonEnabled(true);
+    ui->cmb_operation_value->lineEdit()->setPlaceholderText(
+        QStringLiteral("选择控制值，或输入整数/浮点"));
+    connect(ui->cmb_operation_value, &QComboBox::currentTextChanged,
+            this, [this]() { updateOperationControls(); });
     connect(ui->btn_subscribe_reports, &QPushButton::clicked,
             this, &Iec61850ClientDialog::onSubscribeReports);
     connect(ui->btn_gi, &QPushButton::clicked,
@@ -240,8 +324,6 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
             this, &Iec61850ClientDialog::onControlOperate);
     connect(ui->btn_control_cancel, &QPushButton::clicked,
             this, &Iec61850ClientDialog::onControlCancel);
-    connect(ui->cmb_control_value, qOverload<int>(&QComboBox::currentIndexChanged),
-            this, [this]() { updateControlButtons(); });
     connect(ui->cmb_rcb, qOverload<int>(&QComboBox::currentIndexChanged),
             this, [this]() { onRcbChanged(); });
     connect(ui->cmb_domain, &QComboBox::currentTextChanged,
@@ -407,6 +489,14 @@ void Iec61850ClientDialog::onConnect()
         QMessageBox::warning(this, "连接", "本地 IP 无效或客户端仍处于连接状态。");
         return;
     }
+    // 保存已校验的连接参数，并将通信事件页切到前台，连接失败原因无需翻找报文页。
+    QSettings clientSettings;
+    clientSettings.beginGroup(QLatin1String(kClientSettingsGroup));
+    clientSettings.setValue(QStringLiteral("targetIp"), ip);
+    clientSettings.setValue(QStringLiteral("targetPort"), ui->sp_port->value());
+    clientSettings.setValue(QStringLiteral("localIp"), localAddress);
+    clientSettings.endGroup();
+    ui->tab_logs->setCurrentWidget(ui->tab_events);
     m_client.connectTo(ip, ui->sp_port->value());
 }
 
@@ -550,41 +640,13 @@ void Iec61850ClientDialog::onWriteSelected()
         QMessageBox::information(this, "写入", "当前变量列表不属于所选域，请重新获取变量。");
         return;
     }
-    const QString text = ui->le_wr_value->text().trimmed();
+    const QString text = ui->cmb_operation_value->currentText().trimmed();
     QVariant value;
-    switch (ui->cmb_wr_type->currentIndex()) {
-    case 0:   // 布尔
-        if (text == "1" || text.compare("true", Qt::CaseInsensitive) == 0) {
-            value = true;
-        } else if (text == "0" || text.compare("false", Qt::CaseInsensitive) == 0) {
-            value = false;
-        } else {
-            QMessageBox::warning(this, "写入", "布尔值只允许输入 0、1、false 或 true。");
-            return;
-        }
-        break;
-    case 1: { // 浮点
-        bool ok = false;
-        const double number = text.toDouble(&ok);
-        if (!ok || !std::isfinite(number)
-            || std::abs(number) > std::numeric_limits<float>::max()) {
-            QMessageBox::warning(this, "写入", "请输入有效的单精度浮点数。");
-            return;
-        }
-        value = number;
-        break;
-    }
-    default: { // 整数
-        bool ok = false;
-        const qlonglong number = text.toLongLong(&ok);
-        if (!ok || number < std::numeric_limits<qint32>::min()
-            || number > std::numeric_limits<qint32>::max()) {
-            QMessageBox::warning(this, "写入", "请输入有效的 32 位有符号整数。");
-            return;
-        }
-        value = static_cast<int>(number);
-        break;
-    }
+    if (!parseOperationWriteValue(text, &value)) {
+        QMessageBox::warning(
+            this, "写入",
+            "请选择 TRUE/FALSE/DPC，或输入有效的 32 位整数、单精度浮点数。");
+        return;
     }
     if (m_client.writeVariable(domain, item, value))
         setOperationPending(true);
@@ -666,7 +728,6 @@ void Iec61850ClientDialog::onClientStateChanged(Iec61850Client::State state)
     ui->btn_list_vars->setEnabled(assoc && !m_operationPending);
     ui->btn_read->setEnabled(assoc && !m_operationPending);
     ui->btn_read_all->setEnabled(assoc && !m_operationPending);
-    ui->btn_write->setEnabled(assoc && !m_operationPending);
     ui->cmb_domain->setEnabled(assoc && !m_operationPending);
     ui->le_ip->setEnabled(!assoc && !connecting);
     ui->sp_port->setEnabled(!assoc && !connecting);
@@ -677,7 +738,7 @@ void Iec61850ClientDialog::onClientStateChanged(Iec61850Client::State state)
                            && m_enabledRcbs.contains(ui->cmb_domain->currentText()
                                                     + QLatin1Char('/') + selectedRcb()));
     updateSessionPane();
-    updateControlButtons();
+    updateOperationControls();
     onClockTick();
 }
 
@@ -958,7 +1019,7 @@ void Iec61850ClientDialog::onControlFinished(
                       : QStringLiteral("控制 %1 %2 成功").arg(actionText,
                                                               controlObject));
     m_pendingControlObject.clear();
-    updateControlButtons();
+    updateOperationControls();
 }
 
 void Iec61850ClientDialog::onReportReceived(const QString &dataset,
@@ -1114,7 +1175,7 @@ void Iec61850ClientDialog::refreshTable()
     ui->lbl_footer_varinfo->setText(ui->lbl_varinfo->text());
     updateDetailPane();
     refreshReportControls();
-    updateControlButtons();
+    updateOperationControls();
 }
 
 void Iec61850ClientDialog::refreshModelTree()
@@ -1179,7 +1240,7 @@ void Iec61850ClientDialog::updateDetailPane()
         ui->lbl_detail_desc->setText(QStringLiteral("—"));
         ui->lbl_detail_value->setText(QStringLiteral("—"));
         ui->lbl_detail_time->setText(QStringLiteral("—"));
-        updateControlButtons();
+        updateOperationControls();
         return;
     }
     const VarRow &row = it.value();
@@ -1191,7 +1252,7 @@ void Iec61850ClientDialog::updateDetailPane()
     ui->lbl_detail_time->setText(
         row.hasValue ? row.updateTime.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
                      : QStringLiteral("—"));
-    updateControlButtons();
+    updateOperationControls();
 }
 
 void Iec61850ClientDialog::updateSessionPane()
@@ -1340,13 +1401,12 @@ void Iec61850ClientDialog::setOperationPending(bool pending)
     ui->btn_read_model->setEnabled(enabled);
     ui->btn_read->setEnabled(enabled);
     ui->btn_read_all->setEnabled(enabled);
-    ui->btn_write->setEnabled(enabled);
     ui->cmb_domain->setEnabled(enabled);
     ui->btn_subscribe_reports->setEnabled(enabled && !selectedRcb().isEmpty());
     ui->btn_gi->setEnabled(enabled
                            && m_enabledRcbs.contains(ui->cmb_domain->currentText()
                                                     + QLatin1Char('/') + selectedRcb()));
-    updateControlButtons();
+    updateOperationControls();
 }
 
 void Iec61850ClientDialog::loadDomainVariables(const QString &domain)
@@ -1491,7 +1551,7 @@ bool Iec61850ClientDialog::controlObjectHas(const QString &controlObject,
 Iec61850Client::ControlCommand Iec61850ClientDialog::controlCommandFromUi()
 {
     Iec61850Client::ControlCommand command;
-    switch (ui->cmb_control_value->currentIndex()) {
+    switch (operationControlChoice(ui->cmb_operation_value->currentText())) {
     case 0:
         command.value = true;
         command.valueKind = Iec61850Client::ControlValueKind::Boolean;
@@ -1536,6 +1596,14 @@ void Iec61850ClientDialog::performControl(Iec61850Client::ControlAction action)
     const bool hasSbow = controlObjectHas(controlObject, QStringLiteral("$SBOw"));
     const bool hasSbo = controlObjectHas(controlObject, QStringLiteral("$SBO"));
     const bool selectRequired = hasSbow || hasSbo;
+    const bool usesSelectedCommand = action != Iec61850Client::ControlAction::Select
+                                  && selected != m_selectedControlCommands.end();
+    if (!usesSelectedCommand
+        && operationControlChoice(ui->cmb_operation_value->currentText()) < 0) {
+        QMessageBox::information(
+            this, "控制", "遥控请选择 TRUE、FALSE、合位 DPC 2 或分位 DPC 1。");
+        return;
+    }
     if (action == Iec61850Client::ControlAction::Select && !selectRequired) {
         appendEvent(QStringLiteral("当前控制对象是直接控制模型，不需要 Select"));
         return;
@@ -1543,7 +1611,7 @@ void Iec61850ClientDialog::performControl(Iec61850Client::ControlAction action)
     if (action != Iec61850Client::ControlAction::Select && selectRequired
         && selected == m_selectedControlCommands.end()) {
         appendEvent(QStringLiteral("控制对象尚未 Select 或 Select 已超时"));
-        updateControlButtons();
+        updateOperationControls();
         return;
     }
     Iec61850Client::ControlCommand command;
@@ -1564,8 +1632,13 @@ void Iec61850ClientDialog::performControl(Iec61850Client::ControlAction action)
     }
 }
 
-void Iec61850ClientDialog::updateControlButtons()
+void Iec61850ClientDialog::updateOperationControls()
 {
+    const QString variable = selectedVariable();
+    const bool hasWriteTarget = !variable.isEmpty()
+        && !m_variableDomain.isEmpty()
+        && ui->cmb_domain->currentText() == m_variableDomain
+        && m_rows.contains(variable);
     const QString controlObject = selectedControlObject();
     const QString key = ui->cmb_domain->currentText() + QLatin1Char('/') + controlObject;
     auto selected = m_selectedControlCommands.find(key);
@@ -1576,17 +1649,80 @@ void Iec61850ClientDialog::updateControlButtons()
         appendEvent(QStringLiteral("控制对象 %1 的 Select 已超时，请重新选择")
                         .arg(controlObject));
     }
-    const bool ready = m_client.isAssociated() && !m_operationPending
-                    && !controlObject.isEmpty();
+    const bool associated = m_client.isAssociated();
+    const bool ready = associated && !m_operationPending && !controlObject.isEmpty();
     const bool hasSelection = selected != m_selectedControlCommands.end();
-    const bool selectRequired = controlObjectHas(controlObject, QStringLiteral("$SBOw"))
-                             || controlObjectHas(controlObject, QStringLiteral("$SBO"));
-    ui->cmb_control_value->setEnabled(ready && !hasSelection);
+    const bool hasSbow = controlObjectHas(controlObject, QStringLiteral("$SBOw"));
+    const bool hasSbo = controlObjectHas(controlObject, QStringLiteral("$SBO"));
+    const bool selectRequired = hasSbow || hasSbo;
+    const bool validControlValue = operationControlChoice(
+        ui->cmb_operation_value->currentText()) >= 0;
+    QVariant writeValue;
+    const bool validWriteValue = parseOperationWriteValue(
+        ui->cmb_operation_value->currentText(), &writeValue);
+
+    ui->lbl_operation_target->setText(
+        hasWriteTarget
+            ? QStringLiteral("写入：%1").arg(displayPath(variable))
+            : QStringLiteral("写入：请选择变量"));
+    ui->lbl_operation_target->setToolTip(
+        hasWriteTarget ? m_variableDomain + QLatin1Char('/') + variable : QString());
+    ui->lbl_operation_target->setProperty(
+        "state", hasWriteTarget ? "value" : "inactive");
+
+    QString controlState;
+    const char *controlStateStyle = "inactive";
+    const QString controlMode = hasSbow ? QStringLiteral("增强安全（SBOw）")
+                              : hasSbo ? QStringLiteral("普通安全（SBO）")
+                                       : QStringLiteral("直接控制");
+    if (!associated) {
+        controlState = controlObject.isEmpty()
+            ? QStringLiteral("控制：未连接")
+            : QStringLiteral("控制：%1 · %2 · 未连接")
+                  .arg(displayPath(controlObject), controlMode);
+    } else if (controlObject.isEmpty()) {
+        controlState = QStringLiteral("控制：当前变量无可用 Oper");
+    } else if (m_operationPending) {
+        controlState = QStringLiteral("控制：%1 · %2 · 操作进行中…")
+                           .arg(displayPath(controlObject), controlMode);
+        controlStateStyle = "pending";
+    } else if (hasSelection) {
+        const qint64 seconds = qMax<qint64>(
+            0, QDateTime::currentDateTime().secsTo(selected->expiresAt));
+        controlState = QStringLiteral("控制：%1 · %2 · 已 Select，剩余 %3 秒")
+                           .arg(displayPath(controlObject), controlMode)
+                           .arg(seconds);
+        controlStateStyle = "success";
+    } else if (!validControlValue) {
+        controlState = QStringLiteral("控制：%1 · %2 · 请选择标准控制值")
+                           .arg(displayPath(controlObject), controlMode);
+        controlStateStyle = "error";
+    } else if (selectRequired) {
+        controlState = QStringLiteral("控制：%1 · %2 · 待 Select")
+                           .arg(displayPath(controlObject), controlMode);
+        controlStateStyle = "pending";
+    } else {
+        controlState = QStringLiteral("控制：%1 · %2 · 可直接执行")
+                           .arg(displayPath(controlObject), controlMode);
+        controlStateStyle = "success";
+    }
+    ui->lbl_operation_control->setText(controlState);
+    ui->lbl_operation_control->setToolTip(
+        controlObject.isEmpty()
+            ? QString()
+            : ui->cmb_domain->currentText() + QLatin1Char('/') + controlObject);
+    ui->lbl_operation_control->setProperty("state", controlStateStyle);
+    refreshStyle(ui->lbl_operation_target);
+    refreshStyle(ui->lbl_operation_control);
+
+    const bool inputReady = associated && !m_operationPending && hasWriteTarget;
+    ui->cmb_operation_value->setEnabled(inputReady && !hasSelection);
+    ui->btn_write->setEnabled(inputReady && !hasSelection && validWriteValue);
     ui->btn_control_select->setEnabled(
-        ready && selectRequired && !hasSelection);
+        ready && validControlValue && selectRequired && !hasSelection);
     ui->btn_control_operate->setEnabled(
         ready && controlObjectHas(controlObject, QStringLiteral("$Oper"))
-        && (!selectRequired || hasSelection));
+        && (validControlValue || hasSelection) && (!selectRequired || hasSelection));
     ui->btn_control_cancel->setEnabled(
         ready && hasSelection
         && controlObjectHas(controlObject, QStringLiteral("$Cancel")));
@@ -1608,5 +1744,5 @@ void Iec61850ClientDialog::onClockTick()
             .arg(hours, 2, 10, QLatin1Char('0'))
             .arg(minutes, 2, 10, QLatin1Char('0'))
             .arg(seconds, 2, 10, QLatin1Char('0')));
-    updateControlButtons();
+    updateOperationControls();
 }

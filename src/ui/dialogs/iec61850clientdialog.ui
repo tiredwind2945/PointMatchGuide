@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1540</width>
-    <height>900</height>
+    <width>1241</width>
+    <height>755</height>
    </rect>
   </property>
   <property name="minimumSize">
@@ -254,87 +254,178 @@
     </widget>
    </item>
    <item>
-    <widget class="QSplitter" name="sp_workspace">
+    <widget class="QSplitter" name="sp_main_activity">
      <property name="orientation">
-      <enum>Qt::Horizontal</enum>
+      <enum>Qt::Vertical</enum>
      </property>
      <property name="childrenCollapsible">
       <bool>false</bool>
      </property>
-     <widget class="QWidget" name="w_left">
-      <layout class="QVBoxLayout" name="vl_left">
-       <property name="spacing">
-        <number>10</number>
-       </property>
-       <property name="leftMargin">
-        <number>0</number>
-       </property>
-       <property name="topMargin">
-        <number>0</number>
-       </property>
-       <property name="rightMargin">
-        <number>0</number>
-       </property>
-       <property name="bottomMargin">
-        <number>0</number>
-       </property>
-       <item>
-        <widget class="QGroupBox" name="grp_session">
-         <property name="title">
-          <string>设备 / 会话</string>
-         </property>
-         <layout class="QVBoxLayout" name="vl_session">
-          <property name="spacing">
-           <number>4</number>
+     <widget class="QSplitter" name="sp_workspace">
+      <property name="orientation">
+       <enum>Qt::Horizontal</enum>
+      </property>
+      <property name="childrenCollapsible">
+       <bool>false</bool>
+      </property>
+      <widget class="QWidget" name="w_left">
+       <layout class="QVBoxLayout" name="vl_left">
+        <property name="spacing">
+         <number>10</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <widget class="QGroupBox" name="grp_session">
+          <property name="title">
+           <string>设备 / 会话</string>
           </property>
-          <item>
-           <widget class="QListWidget" name="lsw_sessions">
-            <property name="minimumSize">
-             <size>
-              <width>0</width>
-              <height>82</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>16777215</width>
-              <height>110</height>
-             </size>
-            </property>
-            <property name="selectionMode">
-             <enum>QAbstractItemView::NoSelection</enum>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QLabel" name="lbl_scd_path">
-            <property name="text">
-             <string>模型：未加载</string>
-            </property>
-            <property name="textInteractionFlags">
-             <set>Qt::TextSelectableByMouse</set>
-            </property>
-            <property name="role" stdset="0">
-             <string>secondary</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="grp_model">
-         <property name="title">
-          <string>模型浏览  (LD / LN / DO / DA)</string>
-         </property>
-         <layout class="QVBoxLayout" name="vl_model">
-          <property name="spacing">
-           <number>6</number>
+          <layout class="QVBoxLayout" name="vl_session">
+           <property name="spacing">
+            <number>4</number>
+           </property>
+           <item>
+            <widget class="QListWidget" name="lsw_sessions">
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>82</height>
+              </size>
+             </property>
+             <property name="maximumSize">
+              <size>
+               <width>16777215</width>
+               <height>110</height>
+              </size>
+             </property>
+             <property name="selectionMode">
+              <enum>QAbstractItemView::NoSelection</enum>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="lbl_scd_path">
+             <property name="text">
+              <string>模型：未加载</string>
+             </property>
+             <property name="textInteractionFlags">
+              <set>Qt::TextSelectableByMouse</set>
+             </property>
+             <property name="role" stdset="0">
+              <string>secondary</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="grp_model">
+          <property name="title">
+           <string>模型浏览  (LD / LN / DO / DA)</string>
           </property>
+          <layout class="QVBoxLayout" name="vl_model">
+           <property name="spacing">
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QLineEdit" name="le_model_search">
+             <property name="placeholderText">
+              <string>搜索模型对象</string>
+             </property>
+             <property name="clearButtonEnabled">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="hl_domain">
+             <property name="spacing">
+              <number>5</number>
+             </property>
+             <item>
+              <widget class="QComboBox" name="cmb_domain">
+               <property name="minimumContentsLength">
+                <number>12</number>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_list_domains">
+               <property name="toolTip">
+                <string>刷新域列表</string>
+               </property>
+               <property name="text">
+                <string>域</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_list_vars">
+               <property name="toolTip">
+                <string>刷新当前域变量</string>
+               </property>
+               <property name="text">
+                <string>变量</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_read_all">
+               <property name="toolTip">
+                <string>依次读取当前域全部变量</string>
+               </property>
+               <property name="text">
+                <string>全读</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QTreeWidget" name="tree_model">
+             <property name="uniformRowHeights">
+              <bool>true</bool>
+             </property>
+             <property name="headerHidden">
+              <bool>true</bool>
+             </property>
+             <column>
+              <property name="text">
+               <string>对象</string>
+              </property>
+             </column>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QGroupBox" name="grp_realtime">
+       <property name="title">
+        <string>实时数据</string>
+       </property>
+       <layout class="QVBoxLayout" name="vl_realtime">
+        <property name="spacing">
+         <number>7</number>
+        </property>
+        <item>
+         <layout class="QHBoxLayout" name="hl_filter">
           <item>
-           <widget class="QLineEdit" name="le_model_search">
+           <widget class="QLineEdit" name="le_search">
             <property name="placeholderText">
-             <string>搜索模型对象</string>
+             <string>搜索对象路径或描述</string>
             </property>
             <property name="clearButtonEnabled">
              <bool>true</bool>
@@ -342,687 +433,602 @@
            </widget>
           </item>
           <item>
-           <layout class="QHBoxLayout" name="hl_domain">
-            <property name="spacing">
-             <number>5</number>
+           <widget class="QLabel" name="label_type">
+            <property name="text">
+             <string>类型</string>
             </property>
-            <item>
-             <widget class="QComboBox" name="cmb_domain">
-              <property name="minimumContentsLength">
-               <number>12</number>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_list_domains">
-              <property name="toolTip">
-               <string>刷新域列表</string>
-              </property>
-              <property name="text">
-               <string>域</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_list_vars">
-              <property name="toolTip">
-               <string>刷新当前域变量</string>
-              </property>
-              <property name="text">
-               <string>变量</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_read_all">
-              <property name="toolTip">
-               <string>依次读取当前域全部变量</string>
-              </property>
-              <property name="text">
-               <string>全读</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
+           </widget>
           </item>
           <item>
-           <widget class="QTreeWidget" name="tree_model">
-            <property name="uniformRowHeights">
-             <bool>true</bool>
+           <widget class="QComboBox" name="cmb_type">
+            <property name="maximumSize">
+             <size>
+              <width>105</width>
+              <height>16777215</height>
+             </size>
             </property>
-            <property name="headerHidden">
-             <bool>true</bool>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="lbl_varinfo">
+            <property name="text">
+             <string>变量：0</string>
             </property>
-            <column>
-             <property name="text">
-              <string>对象</string>
-             </property>
-            </column>
+            <property name="role" stdset="0">
+             <string>secondary</string>
+            </property>
            </widget>
           </item>
          </layout>
-        </widget>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QGroupBox" name="grp_realtime">
-      <property name="title">
-       <string>实时数据</string>
-      </property>
-      <layout class="QVBoxLayout" name="vl_realtime">
-       <property name="spacing">
-        <number>7</number>
-       </property>
-       <item>
-        <layout class="QHBoxLayout" name="hl_filter">
-         <item>
-          <widget class="QLineEdit" name="le_search">
-           <property name="placeholderText">
-            <string>搜索对象路径或描述</string>
+        </item>
+        <item>
+         <widget class="QTableWidget" name="table_vars">
+          <property name="editTriggers">
+           <set>QAbstractItemView::NoEditTriggers</set>
+          </property>
+          <property name="alternatingRowColors">
+           <bool>true</bool>
+          </property>
+          <property name="selectionMode">
+           <enum>QAbstractItemView::SingleSelection</enum>
+          </property>
+          <property name="selectionBehavior">
+           <enum>QAbstractItemView::SelectRows</enum>
+          </property>
+          <property name="showGrid">
+           <bool>false</bool>
+          </property>
+          <column>
+           <property name="text">
+            <string>对象路径</string>
            </property>
-           <property name="clearButtonEnabled">
-            <bool>true</bool>
+          </column>
+          <column>
+           <property name="text">
+            <string>IED</string>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="label_type">
+          </column>
+          <column>
+           <property name="text">
+            <string>LN</string>
+           </property>
+          </column>
+          <column>
+           <property name="text">
+            <string>FC</string>
+           </property>
+          </column>
+          <column>
            <property name="text">
             <string>类型</string>
            </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QComboBox" name="cmb_type">
-           <property name="maximumSize">
-            <size>
-             <width>105</width>
-             <height>16777215</height>
-            </size>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLabel" name="lbl_varinfo">
+          </column>
+          <column>
            <property name="text">
-            <string>变量：0</string>
+            <string>描述</string>
            </property>
-           <property name="role" stdset="0">
-            <string>secondary</string>
+          </column>
+          <column>
+           <property name="text">
+            <string>当前值</string>
            </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <widget class="QTableWidget" name="table_vars">
-         <property name="editTriggers">
-          <set>QAbstractItemView::NoEditTriggers</set>
-         </property>
-         <property name="alternatingRowColors">
-          <bool>true</bool>
-         </property>
-         <property name="selectionMode">
-          <enum>QAbstractItemView::SingleSelection</enum>
-         </property>
-         <property name="selectionBehavior">
-          <enum>QAbstractItemView::SelectRows</enum>
-         </property>
-         <property name="showGrid">
-          <bool>false</bool>
-         </property>
-         <column>
-          <property name="text">
-           <string>对象路径</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>IED</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>LN</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>FC</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>类型</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>描述</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>当前值</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>时标</string>
-          </property>
-         </column>
-        </widget>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QWidget" name="w_right">
-      <layout class="QVBoxLayout" name="vl_right">
-       <property name="spacing">
-        <number>10</number>
-       </property>
-       <property name="leftMargin">
-        <number>0</number>
-       </property>
-       <property name="topMargin">
-        <number>0</number>
-       </property>
-       <property name="rightMargin">
-        <number>0</number>
-       </property>
-       <property name="bottomMargin">
-        <number>0</number>
-       </property>
-       <item>
-        <widget class="QGroupBox" name="grp_detail">
-         <property name="title">
-          <string>对象详情 / 操作</string>
-         </property>
-         <layout class="QGridLayout" name="gl_detail">
-          <property name="horizontalSpacing">
-           <number>8</number>
-          </property>
-          <property name="verticalSpacing">
-           <number>7</number>
-          </property>
-          <item row="0" column="0">
-           <widget class="QLabel" name="label_detail_path">
-            <property name="text">
-             <string>对象路径</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="0" column="1">
-           <widget class="QLabel" name="lbl_detail_path">
-            <property name="text">
-             <string>—</string>
-            </property>
-            <property name="textInteractionFlags">
-             <set>Qt::TextSelectableByMouse</set>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="0">
-           <widget class="QLabel" name="label_detail_ln">
-            <property name="text">
-             <string>LN / FC</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="1">
-           <widget class="QLabel" name="lbl_detail_lnfc">
-            <property name="text">
-             <string>—</string>
-            </property>
-           </widget>
-          </item>
-          <item row="2" column="0">
-           <widget class="QLabel" name="label_detail_type">
-            <property name="text">
-             <string>类型</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="2" column="1">
-           <widget class="QLabel" name="lbl_detail_type">
-            <property name="text">
-             <string>—</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="0">
-           <widget class="QLabel" name="label_detail_desc">
-            <property name="text">
-             <string>描述</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="1">
-           <widget class="QLabel" name="lbl_detail_desc">
-            <property name="text">
-             <string>—</string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-          <item row="4" column="0">
-           <widget class="QLabel" name="label_detail_value">
-            <property name="text">
-             <string>当前值</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="4" column="1">
-           <widget class="QLabel" name="lbl_detail_value">
-            <property name="text">
-             <string>—</string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-            <property name="state" stdset="0">
-             <string>value</string>
-            </property>
-           </widget>
-          </item>
-          <item row="5" column="0">
-           <widget class="QLabel" name="label_detail_time">
-            <property name="text">
-             <string>更新时间</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="5" column="1">
-           <widget class="QLabel" name="lbl_detail_time">
-            <property name="text">
-             <string>—</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="grp_write">
-         <property name="title">
-          <string>控制 / 写入</string>
-         </property>
-         <layout class="QGridLayout" name="gl_write">
-          <item row="0" column="0">
-           <widget class="QLabel" name="label_wr_type">
-            <property name="text">
-             <string>类型</string>
-            </property>
-           </widget>
-          </item>
-          <item row="0" column="1">
-           <widget class="QComboBox" name="cmb_wr_type">
-            <item>
-             <property name="text">
-              <string>布尔</string>
-             </property>
-            </item>
-            <item>
-             <property name="text">
-              <string>浮点</string>
-             </property>
-            </item>
-            <item>
-             <property name="text">
-              <string>整数</string>
-             </property>
-            </item>
-           </widget>
-          </item>
-          <item row="1" column="0">
-           <widget class="QLabel" name="label_wr_value">
-            <property name="text">
-             <string>值</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="1">
-           <widget class="QLineEdit" name="le_wr_value">
-            <property name="text">
-             <string>0</string>
-            </property>
-           </widget>
-          </item>
-          <item row="2" column="0" colspan="2">
-           <widget class="QPushButton" name="btn_write">
-            <property name="text">
-             <string>直接写入选中对象</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>primary</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="0">
-           <widget class="QLabel" name="label_control_value">
-            <property name="text">
-             <string>控制值</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="1">
-           <widget class="QComboBox" name="cmb_control_value">
-            <item>
-             <property name="text">
-              <string>TRUE</string>
-             </property>
-            </item>
-            <item>
-             <property name="text">
-              <string>FALSE</string>
-             </property>
-            </item>
-            <item>
-             <property name="text">
-              <string>合位（DPC 2）</string>
-             </property>
-            </item>
-            <item>
-             <property name="text">
-              <string>分位（DPC 1）</string>
-             </property>
-            </item>
-           </widget>
-          </item>
-          <item row="4" column="0" colspan="2">
-           <layout class="QHBoxLayout" name="hl_control">
-            <property name="spacing">
-             <number>5</number>
-            </property>
-            <item>
-             <widget class="QPushButton" name="btn_control_select">
-              <property name="text">
-               <string>Select</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_control_operate">
-              <property name="text">
-               <string>Operate</string>
-              </property>
-             </widget>
-            </item>
-            <item>
-             <widget class="QPushButton" name="btn_control_cancel">
-              <property name="text">
-               <string>Cancel</string>
-              </property>
-             </widget>
-            </item>
-           </layout>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="grp_report">
-         <property name="title">
-          <string>报告状态</string>
-         </property>
-         <layout class="QGridLayout" name="gl_report">
-          <item row="0" column="0">
-           <widget class="QLabel" name="label_rcb">
-            <property name="text">
-             <string>RCB</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="0" column="1" colspan="3">
-           <widget class="QComboBox" name="cmb_rcb"/>
-          </item>
-          <item row="1" column="0">
-           <widget class="QLabel" name="label_report_enabled">
-            <property name="text">
-             <string>RptEna</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="1">
-           <widget class="QLabel" name="lbl_report_enabled">
-            <property name="text">
-             <string>FALSE</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="2">
-           <widget class="QLabel" name="label_report_total">
-            <property name="text">
-             <string>累计报告</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="1" column="3">
-           <widget class="QLabel" name="lbl_report_info">
-            <property name="text">
-             <string>0 条</string>
-            </property>
-           </widget>
-          </item>
-          <item row="2" column="0">
-           <widget class="QLabel" name="label_report_dataset">
-            <property name="text">
-             <string>DataSet</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="2" column="1" colspan="3">
-           <widget class="QLabel" name="lbl_report_dataset">
-            <property name="text">
-             <string>—</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="0">
-           <widget class="QLabel" name="label_report_buftm">
-            <property name="text">
-             <string>BufTm</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="1">
-           <widget class="QLabel" name="lbl_report_buftm">
-            <property name="text">
-             <string>—</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="2">
-           <widget class="QLabel" name="label_report_sqnum">
-            <property name="text">
-             <string>SqNum</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="3" column="3">
-           <widget class="QLabel" name="lbl_report_sqnum">
-            <property name="text">
-             <string>—</string>
-            </property>
-           </widget>
-          </item>
-          <item row="4" column="0">
-           <widget class="QLabel" name="label_report_intgpd">
-            <property name="text">
-             <string>IntgPd</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="4" column="1">
-           <widget class="QLabel" name="lbl_report_intgpd">
-            <property name="text">
-             <string>—</string>
-            </property>
-           </widget>
-          </item>
-          <item row="4" column="2">
-           <widget class="QLabel" name="label_report_members">
-            <property name="text">
-             <string>成员值</string>
-            </property>
-            <property name="role" stdset="0">
-             <string>field</string>
-            </property>
-           </widget>
-          </item>
-          <item row="4" column="3">
-           <widget class="QLabel" name="lbl_report_members">
-            <property name="text">
-             <string>0</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <spacer name="spacer_right">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
-        </spacer>
-       </item>
-      </layout>
-     </widget>
-    </widget>
-   </item>
-   <item>
-    <widget class="QSplitter" name="sp_activity">
-     <property name="orientation">
-      <enum>Qt::Horizontal</enum>
-     </property>
-     <property name="childrenCollapsible">
-      <bool>false</bool>
-     </property>
-     <widget class="QGroupBox" name="grp_report_events">
-      <property name="title">
-       <string>报告事件</string>
-      </property>
-      <layout class="QVBoxLayout" name="vl_report_events">
-       <item>
-        <widget class="QListWidget" name="lw_reports">
-         <property name="alternatingRowColors">
-          <bool>true</bool>
-         </property>
-        </widget>
-       </item>
-      </layout>
-     </widget>
-     <widget class="QGroupBox" name="grp_logs">
-      <property name="title">
-       <string>通信日志</string>
-      </property>
-      <layout class="QVBoxLayout" name="vl_logs">
-       <item>
-        <widget class="QTabWidget" name="tab_logs">
-         <property name="currentIndex">
-          <number>0</number>
-         </property>
-         <property name="documentMode">
-          <bool>true</bool>
-         </property>
-         <widget class="QWidget" name="tab_events">
-          <attribute name="title">
-           <string>事件</string>
-          </attribute>
-          <layout class="QVBoxLayout" name="vl_events">
-           <property name="leftMargin">
-            <number>0</number>
+          </column>
+          <column>
+           <property name="text">
+            <string>时标</string>
            </property>
-           <property name="topMargin">
-            <number>0</number>
+          </column>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="w_right">
+       <layout class="QVBoxLayout" name="vl_right">
+        <property name="spacing">
+         <number>10</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <widget class="QGroupBox" name="grp_detail">
+          <property name="title">
+           <string>对象详情 / 操作</string>
+          </property>
+          <layout class="QGridLayout" name="gl_detail">
+           <property name="horizontalSpacing">
+            <number>8</number>
            </property>
-           <property name="rightMargin">
-            <number>0</number>
+           <property name="verticalSpacing">
+            <number>7</number>
            </property>
-           <property name="bottomMargin">
-            <number>0</number>
-           </property>
-           <item>
-            <widget class="CommunicationEventWidget" name="lw_events">
-             <property name="alternatingRowColors">
+           <item row="0" column="0">
+            <widget class="QLabel" name="label_detail_path">
+             <property name="text">
+              <string>对象路径</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <widget class="QLabel" name="lbl_detail_path">
+             <property name="text">
+              <string>—</string>
+             </property>
+             <property name="textInteractionFlags">
+              <set>Qt::TextSelectableByMouse</set>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="label_detail_ln">
+             <property name="text">
+              <string>LN / FC</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QLabel" name="lbl_detail_lnfc">
+             <property name="text">
+              <string>—</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="label_detail_type">
+             <property name="text">
+              <string>类型</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QLabel" name="lbl_detail_type">
+             <property name="text">
+              <string>—</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="label_detail_desc">
+             <property name="text">
+              <string>描述</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <widget class="QLabel" name="lbl_detail_desc">
+             <property name="text">
+              <string>—</string>
+             </property>
+             <property name="wordWrap">
               <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="0">
+            <widget class="QLabel" name="label_detail_value">
+             <property name="text">
+              <string>当前值</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="1">
+            <widget class="QLabel" name="lbl_detail_value">
+             <property name="text">
+              <string>—</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+             <property name="state" stdset="0">
+              <string>value</string>
+             </property>
+            </widget>
+           </item>
+           <item row="5" column="0">
+            <widget class="QLabel" name="label_detail_time">
+             <property name="text">
+              <string>更新时间</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="5" column="1">
+            <widget class="QLabel" name="lbl_detail_time">
+             <property name="text">
+              <string>—</string>
              </property>
             </widget>
            </item>
           </layout>
          </widget>
-         <widget class="QWidget" name="tab_frames">
-          <attribute name="title">
-           <string>报文</string>
-          </attribute>
-          <layout class="QVBoxLayout" name="vl_frames">
-           <property name="leftMargin">
-            <number>0</number>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="grp_operation">
+          <property name="title">
+           <string>控制 / 写入</string>
+          </property>
+          <layout class="QGridLayout" name="gl_operation" columnstretch="0,1">
+           <property name="horizontalSpacing">
+            <number>8</number>
            </property>
-           <property name="topMargin">
-            <number>0</number>
+           <property name="verticalSpacing">
+            <number>7</number>
            </property>
-           <property name="rightMargin">
-            <number>0</number>
-           </property>
-           <property name="bottomMargin">
-            <number>0</number>
-           </property>
-           <item>
-            <widget class="FramePreviewWidget" name="lw_frames"/>
+           <item row="0" column="0" colspan="2">
+            <widget class="QLabel" name="lbl_operation_target">
+             <property name="text">
+              <string>写入：请选择变量</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+             <property name="state" stdset="0">
+              <string>inactive</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="0" colspan="2">
+            <widget class="QLabel" name="lbl_operation_control">
+             <property name="text">
+              <string>控制：当前变量无可用 Oper</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+             <property name="state" stdset="0">
+              <string>inactive</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="label_operation_value">
+             <property name="text">
+              <string>值</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1">
+            <widget class="QComboBox" name="cmb_operation_value">
+             <property name="editable">
+              <bool>true</bool>
+             </property>
+             <property name="insertPolicy">
+              <enum>QComboBox::NoInsert</enum>
+             </property>
+             <item>
+              <property name="text">
+               <string>TRUE（合位）</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>FALSE（分位）</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>合位（DPC 2）</string>
+              </property>
+             </item>
+             <item>
+              <property name="text">
+               <string>分位（DPC 1）</string>
+              </property>
+             </item>
+            </widget>
+           </item>
+           <item row="3" column="0" colspan="2">
+            <layout class="QHBoxLayout" name="hl_operation_actions">
+             <property name="spacing">
+              <number>6</number>
+             </property>
+             <item>
+              <widget class="QPushButton" name="btn_write">
+               <property name="toolTip">
+                <string>将当前值作为普通 MMS Write 写入选中变量</string>
+               </property>
+               <property name="text">
+                <string>写入</string>
+               </property>
+               <property name="role" stdset="0">
+                <string>primary</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_control_select">
+               <property name="toolTip">
+                <string>对 SBO/SBOw 控制对象执行选择</string>
+               </property>
+               <property name="text">
+                <string>Select</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_control_operate">
+               <property name="toolTip">
+                <string>执行当前控制值；SBO/SBOw 对象需先完成 Select</string>
+               </property>
+               <property name="text">
+                <string>Operate</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="btn_control_cancel">
+               <property name="toolTip">
+                <string>取消当前仍有效的 Select</string>
+               </property>
+               <property name="text">
+                <string>Cancel</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
            </item>
           </layout>
          </widget>
-        </widget>
-       </item>
-      </layout>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="grp_report">
+          <property name="title">
+           <string>RCB / 报告</string>
+          </property>
+          <layout class="QGridLayout" name="gl_report">
+           <item row="0" column="0">
+            <widget class="QLabel" name="label_rcb">
+             <property name="text">
+              <string>RCB</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="0" column="1" colspan="3">
+            <widget class="QComboBox" name="cmb_rcb"/>
+           </item>
+           <item row="1" column="0">
+            <widget class="QLabel" name="label_report_enabled">
+             <property name="text">
+              <string>RptEna</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QLabel" name="lbl_report_enabled">
+             <property name="text">
+              <string>FALSE</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="2">
+            <widget class="QLabel" name="label_report_total">
+             <property name="text">
+              <string>累计报告</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="1" column="3">
+            <widget class="QLabel" name="lbl_report_info">
+             <property name="text">
+              <string>0 条</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="0">
+            <widget class="QLabel" name="label_report_dataset">
+             <property name="text">
+              <string>DataSet</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="2" column="1" colspan="3">
+            <widget class="QLabel" name="lbl_report_dataset">
+             <property name="text">
+              <string>—</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="0">
+            <widget class="QLabel" name="label_report_buftm">
+             <property name="text">
+              <string>BufTm</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="1">
+            <widget class="QLabel" name="lbl_report_buftm">
+             <property name="text">
+              <string>—</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="2">
+            <widget class="QLabel" name="label_report_sqnum">
+             <property name="text">
+              <string>SqNum</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="3" column="3">
+            <widget class="QLabel" name="lbl_report_sqnum">
+             <property name="text">
+              <string>—</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="0">
+            <widget class="QLabel" name="label_report_intgpd">
+             <property name="text">
+              <string>IntgPd</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="1">
+            <widget class="QLabel" name="lbl_report_intgpd">
+             <property name="text">
+              <string>—</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="2">
+            <widget class="QLabel" name="label_report_members">
+             <property name="text">
+              <string>成员值</string>
+             </property>
+             <property name="role" stdset="0">
+              <string>field</string>
+             </property>
+            </widget>
+           </item>
+           <item row="4" column="3">
+            <widget class="QLabel" name="lbl_report_members">
+             <property name="text">
+              <string>0</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </widget>
+     <widget class="QSplitter" name="sp_activity">
+      <property name="orientation">
+       <enum>Qt::Horizontal</enum>
+      </property>
+      <property name="childrenCollapsible">
+       <bool>false</bool>
+      </property>
+      <widget class="QGroupBox" name="grp_report_events">
+       <property name="title">
+        <string>报告事件</string>
+       </property>
+       <layout class="QVBoxLayout" name="vl_report_events">
+        <item>
+         <widget class="QListWidget" name="lw_reports">
+          <property name="alternatingRowColors">
+           <bool>true</bool>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QGroupBox" name="grp_logs">
+       <property name="title">
+        <string>通信日志</string>
+       </property>
+       <layout class="QVBoxLayout" name="vl_logs">
+        <item>
+         <widget class="QTabWidget" name="tab_logs">
+          <property name="currentIndex">
+           <number>0</number>
+          </property>
+          <property name="documentMode">
+           <bool>true</bool>
+          </property>
+          <widget class="QWidget" name="tab_events">
+           <attribute name="title">
+            <string>事件</string>
+           </attribute>
+           <layout class="QVBoxLayout" name="vl_events">
+            <property name="leftMargin">
+             <number>0</number>
+            </property>
+            <property name="topMargin">
+             <number>0</number>
+            </property>
+            <property name="rightMargin">
+             <number>0</number>
+            </property>
+            <property name="bottomMargin">
+             <number>0</number>
+            </property>
+            <item>
+             <widget class="CommunicationEventWidget" name="lw_events">
+              <property name="alternatingRowColors">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+          <widget class="QWidget" name="tab_frames">
+           <attribute name="title">
+            <string>报文</string>
+           </attribute>
+           <layout class="QVBoxLayout" name="vl_frames">
+            <property name="leftMargin">
+             <number>0</number>
+            </property>
+            <property name="topMargin">
+             <number>0</number>
+            </property>
+            <property name="rightMargin">
+             <number>0</number>
+            </property>
+            <property name="bottomMargin">
+             <number>0</number>
+            </property>
+            <item>
+             <widget class="FramePreviewWidget" name="lw_frames"/>
+            </item>
+           </layout>
+          </widget>
+         </widget>
+        </item>
+       </layout>
+      </widget>
      </widget>
     </widget>
    </item>

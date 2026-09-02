@@ -2,6 +2,7 @@
 #include "ui/themestyle.h"
 
 #include <QComboBox>
+#include <QGroupBox>
 #include <QLineEdit>
 #include <QLabel>
 #include <QListWidget>
@@ -9,6 +10,8 @@
 #include <QTreeWidget>
 #include <QTcpServer>
 #include <QPushButton>
+#include <QSettings>
+#include <QSplitter>
 #include <QSpinBox>
 #include <QtTest>
 #include <QTemporaryFile>
@@ -22,6 +25,8 @@ class Iec61850ClientDialogTest : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase();
+    void init();
     void domainChangeClearsStaleVariables();
     void failedDomainListKeepsExistingDomains();
     void scdModelFillsIedAndDescColumns();
@@ -34,6 +39,10 @@ private slots:
     void reportsWithoutReferencesStillDisplayValues();
     void paginatedVariableListFillsTable();
     void redesignedWorkbenchExposesActions();
+    void unifiedOperationPanelWritesTypedValues();
+    void workspaceAndActivityUseVerticalSplitter();
+    void restoresConnectionSettings();
+    void liveConnectionWhenConfigured();
     void applicationThemesKeepWorkbenchVisible();
     void onlineModelCachesAllDomains();
     void reportAndControlActionsSendMmsWrites();
@@ -115,6 +124,19 @@ QByteArray testNameListResponse(int invokeId, const QStringList &names, bool mor
         testTlv(0x30, QByteArray::fromHex("020103") + testTlv(0xA0, mms))));
 }
 } // namespace
+
+void Iec61850ClientDialogTest::initTestCase()
+{
+    // 正式程序在 main 中配置组织名；测试进程也需配置，QSettings 才使用稳定作用域。
+    QCoreApplication::setOrganizationName(QStringLiteral("Wiscom System"));
+    QCoreApplication::setApplicationName(QStringLiteral("pmg_iec61850clientdialog_test"));
+}
+
+void Iec61850ClientDialogTest::init()
+{
+    // 每个用例从自动本地地址和 .ui 默认端点开始，避免连接参数跨用例持久化。
+    QSettings().remove(QStringLiteral("Iec61850Client"));
+}
 
 void Iec61850ClientDialogTest::paginatedVariableListFillsTable()
 {
@@ -452,6 +474,12 @@ void Iec61850ClientDialogTest::redesignedWorkbenchExposesActions()
     QVERIFY(dialog.findChild<QPushButton *>("btn_control_select"));
     QVERIFY(dialog.findChild<QPushButton *>("btn_control_operate"));
     QVERIFY(dialog.findChild<QPushButton *>("btn_control_cancel"));
+    QVERIFY(dialog.findChild<QGroupBox *>("grp_operation"));
+    QVERIFY(dialog.findChild<QComboBox *>("cmb_operation_value"));
+    QVERIFY(dialog.findChild<QLabel *>("lbl_operation_target"));
+    QVERIFY(dialog.findChild<QLabel *>("lbl_operation_control"));
+    QVERIFY(!dialog.findChild<QGroupBox *>("grp_write"));
+    QVERIFY(!dialog.findChild<QGroupBox *>("grp_control"));
     QVERIFY(dialog.findChild<QTreeWidget *>("tree_model"));
     QCOMPARE(dialog.findChild<QComboBox *>("cmb_local_ip")->itemData(0).toString(),
              QString());
@@ -463,6 +491,104 @@ void Iec61850ClientDialogTest::redesignedWorkbenchExposesActions()
         QPoint(exportButton->width(), exportButton->height() / 2));
     QVERIFY(exportRight.x() <= dialog.width() - 8);
     QVERIFY(!dialog.findChild<QPushButton *>("btn_close"));
+}
+
+void Iec61850ClientDialogTest::unifiedOperationPanelWritesTypedValues()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    Iec61850ClientDialog dialog;
+    dialog.findChild<QSpinBox *>("sp_port")->setValue(server.serverPort());
+    dialog.findChild<QPushButton *>("btn_connect")->click();
+    QTRY_VERIFY(server.hasPendingConnections());
+    std::unique_ptr<QTcpSocket> peer(server.nextPendingConnection());
+    peer->write(testAssociationFrames());
+    QTRY_VERIFY(dialog.findChild<QPushButton *>("btn_read_model")->isEnabled());
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    peer->readAll();
+
+    QVERIFY(loadVariables(dialog, "IEDLD", {"GGIO1$SP$Set$setVal"}));
+    auto *value = dialog.findChild<QComboBox *>("cmb_operation_value");
+    auto *write = dialog.findChild<QPushButton *>("btn_write");
+    QVERIFY(value->isEditable());
+
+    // 自由输入整数时自动选择 INT32 MMS 编码。
+    value->setEditText(QStringLiteral("42"));
+    QTRY_VERIFY(write->isEnabled());
+    write->click();
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    QByteArray frame = peer->readAll();
+    QVERIFY(frame.contains("GGIO1$SP$Set$setVal"));
+    QVERIFY(frame.contains(QByteArray::fromHex("85040000002a")));
+    peer->write(testWriteResponse(1));
+    QTRY_VERIFY(write->isEnabled());
+
+    // 预置遥控值也可直接作为布尔写值，与原型保持一个入口。
+    value->setCurrentIndex(0);
+    write->click();
+    QTRY_VERIFY(peer->bytesAvailable() > 0);
+    frame = peer->readAll();
+    QVERIFY(frame.contains(QByteArray::fromHex("830101")));
+    peer->write(testWriteResponse(2));
+    QTRY_VERIFY(write->isEnabled());
+}
+
+void Iec61850ClientDialogTest::workspaceAndActivityUseVerticalSplitter()
+{
+    Iec61850ClientDialog dialog;
+    dialog.resize(1280, 720);
+    dialog.show();
+    QTest::qWait(20);
+
+    auto *mainSplitter = dialog.findChild<QSplitter *>("sp_main_activity");
+    auto *workspace = dialog.findChild<QSplitter *>("sp_workspace");
+    auto *activity = dialog.findChild<QSplitter *>("sp_activity");
+    QVERIFY(mainSplitter);
+    QVERIFY(workspace);
+    QVERIFY(activity);
+    QCOMPARE(mainSplitter->orientation(), Qt::Vertical);
+    QCOMPARE(mainSplitter->count(), 2);
+    QCOMPARE(mainSplitter->indexOf(workspace), 0);
+    QCOMPARE(mainSplitter->indexOf(activity), 1);
+    QVERIFY(mainSplitter->handle(1)->isVisible());
+}
+
+void Iec61850ClientDialogTest::restoresConnectionSettings()
+{
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("Iec61850Client"));
+    settings.setValue(QStringLiteral("targetIp"), QStringLiteral("192.0.2.10"));
+    settings.setValue(QStringLiteral("targetPort"), 8102);
+    settings.setValue(QStringLiteral("localIp"), QStringLiteral("192.0.2.20"));
+    settings.endGroup();
+    settings.sync();
+
+    Iec61850ClientDialog dialog;
+    QCOMPARE(dialog.findChild<QLineEdit *>("le_ip")->text(),
+             QStringLiteral("192.0.2.10"));
+    QCOMPARE(dialog.findChild<QSpinBox *>("sp_port")->value(), 8102);
+    // 已离线或已删除的网卡地址不能继续强制绑定，应安全回到自动路由。
+    QCOMPARE(dialog.findChild<QComboBox *>("cmb_local_ip")->currentData().toString(),
+             QString());
+}
+
+void Iec61850ClientDialogTest::liveConnectionWhenConfigured()
+{
+    // 默认跳过；现场联调通过环境变量验证“连接按钮 → 门面 → 真实 IED”的完整路径。
+    const QString host = QString::fromLocal8Bit(qgetenv("PMG_IEC61850_TEST_HOST"));
+    if (host.isEmpty())
+        QSKIP("PMG_IEC61850_TEST_HOST is not configured");
+    bool portOk = false;
+    const int port = QString::fromLatin1(qgetenv("PMG_IEC61850_TEST_PORT")).toInt(&portOk);
+
+    Iec61850ClientDialog dialog;
+    dialog.findChild<QLineEdit *>("le_ip")->setText(host);
+    dialog.findChild<QSpinBox *>("sp_port")->setValue(portOk ? port : 102);
+    dialog.findChild<QComboBox *>("cmb_local_ip")->setCurrentIndex(0);
+    dialog.findChild<QPushButton *>("btn_connect")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        dialog.findChild<QPushButton *>("btn_read_model")->isEnabled(), 12000);
+    dialog.findChild<QPushButton *>("btn_disconnect")->click();
 }
 
 void Iec61850ClientDialogTest::applicationThemesKeepWorkbenchVisible()
@@ -603,9 +729,20 @@ void Iec61850ClientDialogTest::reportAndControlActionsSendMmsWrites()
     }
     QVERIFY(statusRow >= 0);
     table->setCurrentCell(statusRow, 0);
+    auto *writeTarget = dialog.findChild<QLabel *>("lbl_operation_target");
+    auto *operationValue = dialog.findChild<QComboBox *>("cmb_operation_value");
+    auto *writeButton = dialog.findChild<QPushButton *>("btn_write");
+    QVERIFY(writeTarget->text().contains("XCBR1.ST.Pos.stVal"));
+    QVERIFY(operationValue->isEnabled());
+    QVERIFY(writeButton->isEnabled());
+
     auto *select = dialog.findChild<QPushButton *>("btn_control_select");
     auto *operate = dialog.findChild<QPushButton *>("btn_control_operate");
-    auto *controlValue = dialog.findChild<QComboBox *>("cmb_control_value");
+    auto *controlValue = operationValue;
+    auto *controlState = dialog.findChild<QLabel *>("lbl_operation_control");
+    QVERIFY(controlState->text().contains("XCBR1.CO.Pos"));
+    QVERIFY(controlState->text().contains("Select"));
+    QVERIFY(controlState->text().contains("SBOw"));
     QVERIFY(select->isEnabled());
     QVERIFY(!operate->isEnabled());
 
@@ -616,6 +753,7 @@ void Iec61850ClientDialogTest::reportAndControlActionsSendMmsWrites()
     QVERIFY(controlFrame.contains(QByteArray::fromHex("a2")));
     peer->write(testWriteResponse(4));
     QTRY_VERIFY(operate->isEnabled());
+    QTRY_VERIFY(controlState->text().contains(QStringLiteral("已 Select")));
     QVERIFY(!controlValue->isEnabled());
 
     // 即使代码侧改变下拉索引，Operate 也必须使用 Select 时缓存的 TRUE 命令。
@@ -637,6 +775,8 @@ void Iec61850ClientDialogTest::reportAndControlActionsSendMmsWrites()
     peer->write(testWriteResponse(6));
     QTRY_VERIFY(controlValue->isEnabled());
     QVERIFY(!operate->isEnabled());
+    QVERIFY(writeButton->isEnabled());
+    QVERIFY(controlState->text().contains("Select"));
 }
 
 void Iec61850ClientDialogTest::normalSboControlUsesRead()
@@ -679,6 +819,15 @@ void Iec61850ClientDialogTest::normalSboControlUsesRead()
 
 void Iec61850ClientDialogTest::rendersReferenceState()
 {
+    // 截图按主程序实际应用主题渲染，不使用 Qt 测试进程的原生经典风格。
+    const QString originalStyle = qApp->styleSheet();
+    const QPalette originalPalette = qApp->palette();
+    QString themeError;
+    const auto theme = loadThemeStyle(AppTheme::Light, &themeError);
+    QVERIFY2(theme.has_value(), qPrintable(themeError));
+    qApp->setPalette(theme->palette);
+    qApp->setStyleSheet(theme->styleSheet);
+
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
     Iec61850ClientDialog dialog;
@@ -757,6 +906,8 @@ void Iec61850ClientDialogTest::rendersReferenceState()
     const QString screenshotPath = qEnvironmentVariable("PMG_IEC61850_SCREENSHOT");
     if (!screenshotPath.isEmpty())
         QVERIFY2(dialog.grab().save(screenshotPath), qPrintable(screenshotPath));
+    qApp->setPalette(originalPalette);
+    qApp->setStyleSheet(originalStyle);
 }
 
 QTEST_MAIN(Iec61850ClientDialogTest)

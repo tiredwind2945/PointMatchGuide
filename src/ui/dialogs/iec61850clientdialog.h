@@ -129,7 +129,8 @@ private:
     bool controlObjectHas(const QString &controlObject, const QString &suffix) const;
     Iec61850Client::ControlCommand controlCommandFromUi();
     void performControl(Iec61850Client::ControlAction action);
-    void updateControlButtons();
+    /// 同步合并的写入/遥控对象、Select 有效期与按钮状态。
+    void updateOperationControls();
     QString selectedRcb() const;
 
     std::unique_ptr<Ui::Iec61850ClientDialog> ui;
