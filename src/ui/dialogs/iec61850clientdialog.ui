@@ -19,7 +19,7 @@
   <property name="windowTitle">
    <string>IEC 61850 客户端</string>
   </property>
-  <layout class="QVBoxLayout" name="vl_root">
+  <layout class="QVBoxLayout" name="vl_root" stretch="0,1,0">
    <property name="spacing">
     <number>10</number>
    </property>
@@ -254,13 +254,7 @@
     </widget>
    </item>
    <item>
-    <widget class="QSplitter" name="sp_main_activity">
-     <property name="orientation">
-      <enum>Qt::Vertical</enum>
-     </property>
-     <property name="childrenCollapsible">
-      <bool>false</bool>
-     </property>
+    <widget class="QWidget" name="w_main_activity">
      <widget class="QSplitter" name="sp_workspace">
       <property name="orientation">
        <enum>Qt::Horizontal</enum>
@@ -942,6 +936,41 @@
         </item>
        </layout>
       </widget>
+     </widget>
+     <widget class="QFrame" name="frm_activity_grip">
+      <property name="toolTip">
+       <string>向上拖动展开报告与通信区，扩展部分覆盖工作区而不挤压其布局；双击还原</string>
+      </property>
+      <property name="cursor">
+       <cursorShape>SizeVerCursor</cursorShape>
+      </property>
+      <property name="frameShape">
+       <enum>QFrame::NoFrame</enum>
+      </property>
+      <layout class="QVBoxLayout" name="vl_activity_grip">
+       <property name="leftMargin">
+        <number>0</number>
+       </property>
+       <property name="topMargin">
+        <number>5</number>
+       </property>
+       <property name="rightMargin">
+        <number>0</number>
+       </property>
+       <property name="bottomMargin">
+        <number>5</number>
+       </property>
+       <item>
+        <widget class="QFrame" name="line_activity_grip">
+         <property name="frameShape">
+          <enum>QFrame::HLine</enum>
+         </property>
+         <property name="frameShadow">
+          <enum>QFrame::Sunken</enum>
+         </property>
+        </widget>
+       </item>
+      </layout>
      </widget>
      <widget class="QSplitter" name="sp_activity">
       <property name="orientation">

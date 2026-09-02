@@ -11,6 +11,8 @@
 #include "include/communicationfacades.h"
 
 namespace Ui { class Iec61850ClientDialog; }
+class QEvent;
+class QResizeEvent;
 
 /// 61850 客户端应用界面（独立版 MMS 客户端）
 ///
@@ -31,6 +33,12 @@ public:
     void applyScdModel(const QMap<QString, QString> &domainToIed,
                        const QMap<QString, QString> &refToDesc,
                        const QMap<QString, QString> &doiToDesc);
+
+protected:
+    /// 窗口变化时重新锚定底部抽屉，展开部分覆盖而不重排上方工作区。
+    void resizeEvent(QResizeEvent *event) override;
+    /// 处理抽屉拖动与双击还原。
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void onConnect();
@@ -131,6 +139,10 @@ private:
     void performControl(Iec61850Client::ControlAction action);
     /// 同步合并的写入/遥控对象、Select 有效期与按钮状态。
     void updateOperationControls();
+    /// 调整底部抽屉高度并执行屏幕内限位。
+    void setActivityDrawerHeight(int height);
+    /// 应用工作区固定占位 + 抽屉超出部分覆盖的几何布局。
+    void layoutActivityDrawer();
     QString selectedRcb() const;
 
     std::unique_ptr<Ui::Iec61850ClientDialog> ui;
@@ -156,6 +168,10 @@ private:
     QString m_pendingControlObject;
     QDateTime m_associatedAt;
     QTimer m_clockTimer;
+    int m_activityDrawerHeight = 220;
+    int m_activityDragStartHeight = 220;
+    int m_activityDragStartGlobalY = 0;
+    bool m_activityDragging = false;
 
     // SCD 模型映射（可选；未加载时 IED/描述列显示占位符）
     QMap<QString, QString> m_domainToIed;

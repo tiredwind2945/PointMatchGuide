@@ -2,10 +2,12 @@
 #include "ui/themestyle.h"
 
 #include <QComboBox>
+#include <QFrame>
 #include <QGroupBox>
 #include <QLineEdit>
 #include <QLabel>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QTableWidget>
 #include <QTreeWidget>
 #include <QTcpServer>
@@ -40,7 +42,7 @@ private slots:
     void paginatedVariableListFillsTable();
     void redesignedWorkbenchExposesActions();
     void unifiedOperationPanelWritesTypedValues();
-    void workspaceAndActivityUseVerticalSplitter();
+    void activityDrawerExpandsWithoutShrinkingWorkspace();
     void restoresConnectionSettings();
     void liveConnectionWhenConfigured();
     void applicationThemesKeepWorkbenchVisible();
@@ -533,24 +535,64 @@ void Iec61850ClientDialogTest::unifiedOperationPanelWritesTypedValues()
     QTRY_VERIFY(write->isEnabled());
 }
 
-void Iec61850ClientDialogTest::workspaceAndActivityUseVerticalSplitter()
+void Iec61850ClientDialogTest::activityDrawerExpandsWithoutShrinkingWorkspace()
 {
     Iec61850ClientDialog dialog;
     dialog.resize(1280, 720);
     dialog.show();
     QTest::qWait(20);
 
-    auto *mainSplitter = dialog.findChild<QSplitter *>("sp_main_activity");
+    auto *host = dialog.findChild<QWidget *>("w_main_activity");
     auto *workspace = dialog.findChild<QSplitter *>("sp_workspace");
     auto *activity = dialog.findChild<QSplitter *>("sp_activity");
-    QVERIFY(mainSplitter);
+    auto *grip = dialog.findChild<QFrame *>("frm_activity_grip");
+    QVERIFY(host);
     QVERIFY(workspace);
     QVERIFY(activity);
-    QCOMPARE(mainSplitter->orientation(), Qt::Vertical);
-    QCOMPARE(mainSplitter->count(), 2);
-    QCOMPARE(mainSplitter->indexOf(workspace), 0);
-    QCOMPARE(mainSplitter->indexOf(activity), 1);
-    QVERIFY(mainSplitter->handle(1)->isVisible());
+    QVERIFY(grip);
+    QCOMPARE(workspace->parentWidget(), host);
+    QCOMPARE(activity->parentWidget(), host);
+    QCOMPARE(grip->parentWidget(), host);
+
+    const QRect initialWorkspace = workspace->geometry();
+    const int initialActivityHeight = activity->height();
+    const QPoint localStart = grip->rect().center();
+    const QPoint globalStart = grip->mapToGlobal(localStart);
+    const QPoint globalMoved = globalStart - QPoint(0, 140);
+    const QPoint localMoved = grip->mapFromGlobal(globalMoved);
+
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(localStart),
+                      QPointF(globalStart), Qt::LeftButton, Qt::LeftButton,
+                      Qt::NoModifier);
+    QApplication::sendEvent(grip, &press);
+    QMouseEvent move(QEvent::MouseMove, QPointF(localMoved), QPointF(globalMoved),
+                     Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(grip, &move);
+    QMouseEvent release(QEvent::MouseButtonRelease, QPointF(localMoved),
+                        QPointF(globalMoved), Qt::LeftButton, Qt::NoButton,
+                        Qt::NoModifier);
+    QApplication::sendEvent(grip, &release);
+
+    // 向上拖动增加的高度覆盖在工作区上，不触发上方重排。
+    QCOMPARE(workspace->geometry(), initialWorkspace);
+    const QString drawerGeometry = QStringLiteral(
+        "host=%1, workspace=%2, activity=%3->%4")
+        .arg(host->height()).arg(workspace->height())
+        .arg(initialActivityHeight).arg(activity->height());
+    QVERIFY2(activity->height() >= initialActivityHeight + 130,
+             qPrintable(drawerGeometry));
+    QVERIFY(activity->geometry().intersects(workspace->geometry()));
+    const QString screenshotPath = qEnvironmentVariable(
+        "PMG_IEC61850_DRAWER_SCREENSHOT");
+    if (!screenshotPath.isEmpty())
+        QVERIFY2(dialog.grab().save(screenshotPath), qPrintable(screenshotPath));
+
+    QMouseEvent doubleClick(QEvent::MouseButtonDblClick, QPointF(localStart),
+                            QPointF(globalStart), Qt::LeftButton, Qt::LeftButton,
+                            Qt::NoModifier);
+    QApplication::sendEvent(grip, &doubleClick);
+    QCOMPARE(activity->height(), initialActivityHeight);
+    QCOMPARE(workspace->geometry(), initialWorkspace);
 }
 
 void Iec61850ClientDialogTest::restoresConnectionSettings()

@@ -41,6 +41,7 @@ QFrame {
 }
 
 QFrame#line,
+QFrame#line_activity_grip,
 QFrame#detail_frame,
 QFrame#detail_frame2 {
     background: #1a4d87;

@@ -12,6 +12,8 @@
 #include <QListWidgetItem>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QMouseEvent>
+#include <QResizeEvent>
 #include <QHostAddress>
 #include <QNetworkInterface>
 #include <QSaveFile>
@@ -30,6 +32,10 @@
 
 namespace {
 constexpr int kControlSelectionLifetimeSeconds = 30;
+constexpr int kActivityDrawerDefaultHeight = 220;
+constexpr int kActivityDrawerMinimumHeight = 120;
+constexpr int kActivityDrawerGripHeight = 12;
+constexpr int kWorkspaceVisibleFloor = 100;
 constexpr auto kClientSettingsGroup = "Iec61850Client";
 
 // 变量表列索引（与 .ui 列定义一致）
@@ -254,11 +260,13 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     setupListContextMenu(ui->lw_reports);
     ui->sp_workspace->setSizes({340, 840, 420});
     ui->sp_activity->setSizes({760, 760});
-    // 工作区与活动区使用纵向 splitter，现场调试时可按需扩大模型或日志区域。
-    ui->sp_main_activity->setStretchFactor(0, 3);
-    ui->sp_main_activity->setStretchFactor(1, 1);
-    ui->sp_main_activity->setSizes({620, 220});
-    ui->sp_activity->setMinimumHeight(190);
+    // 报告/通信区使用底部覆盖式抽屉：默认高度正常占位，
+    // 继续向上拖动时覆盖工作区，不再触发模型树/实时表格重排。
+    ui->sp_activity->setMinimumHeight(0);
+    ui->line_activity_grip->setAttribute(Qt::WA_TransparentForMouseEvents);
+    ui->frm_activity_grip->installEventFilter(this);
+    ui->frm_activity_grip->setMouseTracking(true);
+    QTimer::singleShot(0, this, [this]() { layoutActivityDrawer(); });
     ui->grp_session->setMaximumHeight(165);
     ui->grp_report->setMinimumHeight(165);
     ui->lsw_sessions->setSpacing(2);
@@ -393,6 +401,100 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
 }
 
 Iec61850ClientDialog::~Iec61850ClientDialog() = default;
+
+void Iec61850ClientDialog::resizeEvent(QResizeEvent *event)
+{
+    QDialog::resizeEvent(event);
+    layoutActivityDrawer();
+}
+
+bool Iec61850ClientDialog::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched != ui->frm_activity_grip)
+        return QDialog::eventFilter(watched, event);
+
+    auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+    if (!mouseEvent)
+        return QDialog::eventFilter(watched, event);
+
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+        if (mouseEvent->button() != Qt::LeftButton)
+            break;
+        m_activityDragging = true;
+        m_activityDragStartGlobalY = mouseEvent->globalPos().y();
+        // 以当前实际高度开始拖动，避免窗口缩小时的限位差值造成跳变。
+        m_activityDragStartHeight = ui->sp_activity->height()
+                                  + kActivityDrawerGripHeight;
+        ui->frm_activity_grip->grabMouse();
+        event->accept();
+        return true;
+    case QEvent::MouseMove:
+        if (!m_activityDragging)
+            break;
+        setActivityDrawerHeight(m_activityDragStartHeight
+                                + m_activityDragStartGlobalY
+                                - mouseEvent->globalPos().y());
+        event->accept();
+        return true;
+    case QEvent::MouseButtonRelease:
+        if (!m_activityDragging || mouseEvent->button() != Qt::LeftButton)
+            break;
+        m_activityDragging = false;
+        if (QWidget::mouseGrabber() == ui->frm_activity_grip)
+            ui->frm_activity_grip->releaseMouse();
+        event->accept();
+        return true;
+    case QEvent::MouseButtonDblClick:
+        if (mouseEvent->button() != Qt::LeftButton)
+            break;
+        m_activityDragging = false;
+        setActivityDrawerHeight(kActivityDrawerDefaultHeight);
+        event->accept();
+        return true;
+    default:
+        break;
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void Iec61850ClientDialog::setActivityDrawerHeight(int height)
+{
+    m_activityDrawerHeight = height;
+    layoutActivityDrawer();
+}
+
+void Iec61850ClientDialog::layoutActivityDrawer()
+{
+    const QRect bounds = ui->w_main_activity->rect();
+    if (bounds.width() <= 0 || bounds.height() <= 0)
+        return;
+
+    const int minimumDrawerHeight = qMin(kActivityDrawerMinimumHeight,
+                                         bounds.height());
+    const int maximumDrawerHeight = qMax(
+        minimumDrawerHeight, bounds.height() - kWorkspaceVisibleFloor);
+    // 仅限制本次布局的实际高度，不覆盖用户期望值；
+    // 初始布局或窗口临时缩小后，空间恢复时仍能回到原高度。
+    const int drawerHeight = qBound(minimumDrawerHeight, m_activityDrawerHeight,
+                                    maximumDrawerHeight);
+
+    // 默认高度以内正常占位；超过默认值后工作区保持原高度，新增部分向上覆盖。
+    const int reservedHeight = qMin(drawerHeight,
+                                    kActivityDrawerDefaultHeight);
+    const int workspaceHeight = qMax(0, bounds.height() - reservedHeight);
+    const int drawerTop = bounds.height() - drawerHeight;
+    const int activityHeight = qMax(
+        0, drawerHeight - kActivityDrawerGripHeight);
+
+    ui->sp_workspace->setGeometry(0, 0, bounds.width(), workspaceHeight);
+    ui->frm_activity_grip->setGeometry(
+        0, drawerTop, bounds.width(), kActivityDrawerGripHeight);
+    ui->sp_activity->setGeometry(
+        0, drawerTop + kActivityDrawerGripHeight, bounds.width(), activityHeight);
+    ui->sp_activity->raise();
+    ui->frm_activity_grip->raise();
+}
 
 void Iec61850ClientDialog::applyScdModel(const QMap<QString, QString> &domainToIed,
                                          const QMap<QString, QString> &refToDesc,
