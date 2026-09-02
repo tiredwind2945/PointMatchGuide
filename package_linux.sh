@@ -124,14 +124,19 @@ find_fcitx_input_plugin() {
 # 插件存在。缺少时停止打包，避免生成只能输入英文的损坏发布包。
 collect_input_method_plugins() {
     local plugin=""
+    local plugin_name=""
     local fcitx_plugin=""
     local target_dir="$BIN_DIR/plugins/platforminputcontexts"
 
     mkdir -p "$target_dir"
     if [ -n "$QT_DIR" ] && [ -d "$QT_DIR/plugins/platforminputcontexts" ]; then
-        for plugin in "$QT_DIR"/plugins/platforminputcontexts/*.so; do
+        for plugin_name in \
+            libcomposeplatforminputcontextplugin.so \
+            libibusplatforminputcontextplugin.so
+        do
+            plugin="$QT_DIR/plugins/platforminputcontexts/$plugin_name"
             [ -f "$plugin" ] || continue
-            cp -Lf "$plugin" "$target_dir/$(basename "$plugin")"
+            cp -Lf "$plugin" "$target_dir/$plugin_name"
             copy_input_plugin_dependencies "$plugin"
         done
     fi
@@ -156,7 +161,8 @@ validate_input_method_bundle() {
         echo "错误：发布目录缺少 Fcitx 输入法插件: $plugin" >&2
         exit 1
     fi
-    missing="$(LD_LIBRARY_PATH="$BIN_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+    # 不继承开发机 LD_LIBRARY_PATH，避免开发环境中的 Qt/ICU 路径掩盖漏打包。
+    missing="$(LD_LIBRARY_PATH="$BIN_DIR" \
         ldd "$plugin" 2>&1 | awk '/not found/ {print}')"
     if [ -n "$missing" ]; then
         echo "错误：Fcitx 输入法插件存在未解析依赖：" >&2
