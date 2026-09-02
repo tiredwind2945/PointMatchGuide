@@ -6,6 +6,7 @@
 #include <powercomm/timesync/sntpclient.h>
 
 #include <QEventLoop>
+#include <QJsonArray>
 
 QString Iec61850TimeSyncHelper::synchronizeSystemClock(
     const Iec61850TimeSyncConfig &config, const ReceiverNetworkPlan &plan,
@@ -30,10 +31,40 @@ QString Iec61850TimeSyncHelper::synchronizeSystemClock(
     options.localAddress = localAddress;
     options.maximumAbsoluteOffsetMs = 5 * 60 * 1000;
 
+    constexpr int kMaximumTraceEvents = 128;
+    QJsonArray traceEvents;
+    int omittedTraceEvents = 0;
     QEventLoop loop;
     bool completed = false;
     PowerComm::TimeSync::SntpResult result;
     PowerComm::Error finalError;
+    QObject::connect(&client, &PowerComm::TimeSync::SntpClient::traceEvent,
+                     &loop, [&](const PowerComm::TimeSync::SntpTraceEvent &event) {
+        if (traceEvents.size() >= kMaximumTraceEvents) {
+            ++omittedTraceEvents;
+            return;
+        }
+        traceEvents.append(QJsonObject{
+            {QStringLiteral("sequence"), traceEvents.size() + 1},
+            {QStringLiteral("timestampUtc"),
+             event.timestampUtc.toString(Qt::ISODateWithMs)},
+            {QStringLiteral("direction"),
+             event.outgoing ? QStringLiteral("TX") : QStringLiteral("RX")},
+            {QStringLiteral("localAddress"), event.localAddress},
+            {QStringLiteral("localPort"), int(event.localPort)},
+            {QStringLiteral("remoteAddress"), event.remoteAddress},
+            {QStringLiteral("remotePort"), int(event.remotePort)},
+            {QStringLiteral("datagramSize"), event.datagramSize},
+            {QStringLiteral("capturedHex"),
+             QString::fromLatin1(event.capturedBytes.toHex(' '))},
+            {QStringLiteral("truncated"),
+             event.capturedBytes.size() < event.datagramSize},
+            {QStringLiteral("version"), int(event.version)},
+            {QStringLiteral("mode"), int(event.mode)},
+            {QStringLiteral("stratum"), int(event.stratum)},
+            {QStringLiteral("disposition"), event.disposition},
+            {QStringLiteral("detail"), event.detail}});
+    });
     QObject::connect(&client, &PowerComm::TimeSync::SntpClient::finished,
                      &loop, [&](const auto &value, const PowerComm::Error &error) {
         result = value;
@@ -56,6 +87,9 @@ QString Iec61850TimeSyncHelper::synchronizeSystemClock(
     outcome.insert(QStringLiteral("offsetMs"), double(result.clockOffsetMs));
     outcome.insert(QStringLiteral("delayMs"), double(result.roundTripDelayMs));
     outcome.insert(QStringLiteral("adjusted"), result.systemClockAdjusted);
+    outcome.insert(QStringLiteral("trace"), traceEvents);
+    if (omittedTraceEvents > 0)
+        outcome.insert(QStringLiteral("omittedTraceEvents"), omittedTraceEvents);
     if (finalError) {
         outcome.insert(QStringLiteral("error"), finalError.message);
     } else if (!result.systemClockAdjusted) {

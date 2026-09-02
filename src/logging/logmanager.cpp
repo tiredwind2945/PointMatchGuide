@@ -37,8 +37,10 @@ bool isPacketCategory(const QString &category)
     // PowerCommCore 使用独立命名空间；两套名称都必须走通信日志，不能进入
     // 普通日志通知队列，否则 MMS 总召会按逐帧速度刷新界面。
     return category == "log.comm.packet.104" || category == "log.comm.packet.mms"
+        || category == "log.comm.packet.ntp"
         || category == "powercomm.comm.packet.104"
-        || category == "powercomm.comm.packet.mms";
+        || category == "powercomm.comm.packet.mms"
+        || category == "powercomm.comm.packet.ntp";
 }
 
 QStringList defaultReleaseFilterRules()
@@ -164,7 +166,8 @@ void LogManager::handleMessage(QtMsgType type, const QString &category, const QS
     entry.date = now.date();
     if (packet) {
         entry.directories = QStringList{m_packetDir};
-        entry.suffix = category.endsWith("104") ? QStringLiteral("104") : QStringLiteral("mms");
+        entry.suffix = category.endsWith("104") ? QStringLiteral("104")
+            : (category.endsWith("ntp") ? QStringLiteral("ntp") : QStringLiteral("mms"));
         entry.line = msg.toUtf8();
     } else {
         QString preview = msg.left(UiTextLimit);

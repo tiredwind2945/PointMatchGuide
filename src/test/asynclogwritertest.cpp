@@ -16,10 +16,25 @@ class AsyncLogWriterTest final : public QObject
     Q_OBJECT
 private slots:
     void releaseDefaultsDisableCorePacketDebug();
+    void ntpPacketCategoryRoutesToCommunicationLog();
     void blockedDiskDoesNotBlockLoggingOrUi();
     void boundedQueueReportsLossAndKeepsLatest();
     void routingRotationAndDrain();
 };
+
+void AsyncLogWriterTest::ntpPacketCategoryRoutesToCommunicationLog()
+{
+    QVector<AsyncLogWriter::Entry> stored;
+    LogManager logger([&](const auto &entries) { stored += entries; });
+    logger.install();
+    QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO,
+                   "log.comm.packet.ntp").info("TX test");
+    logger.uninstall();
+
+    QCOMPARE(stored.size(), 1);
+    QCOMPARE(stored.first().suffix, QStringLiteral("ntp"));
+    QCOMPARE(stored.first().line, QByteArray("TX test"));
+}
 
 void AsyncLogWriterTest::releaseDefaultsDisableCorePacketDebug()
 {

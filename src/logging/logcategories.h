@@ -14,6 +14,7 @@ Q_DECLARE_LOGGING_CATEGORY(logComm)       // log.comm       通信事件
 Q_DECLARE_LOGGING_CATEGORY(logCommPacket104) // log.comm.packet.104 104 报文
 Q_DECLARE_LOGGING_CATEGORY(logCommPacket103) // log.comm.packet.103 103 报文
 Q_DECLARE_LOGGING_CATEGORY(logCommPacketMms) // log.comm.packet.mms MMS 报文
+Q_DECLARE_LOGGING_CATEGORY(logCommPacketNtp) // log.comm.packet.ntp SNTP/NTP 报文诊断
 Q_DECLARE_LOGGING_CATEGORY(logSim)        // log.sim        模拟器业务层
 Q_DECLARE_LOGGING_CATEGORY(logPtm)        // log.ptm        自动对点
 Q_DECLARE_LOGGING_CATEGORY(logFile)       // log.file       文件读写

@@ -2,6 +2,7 @@
 #include "app/privilegedsockettransfer.h"
 #include "include/networkhelper.h"
 #include "core/managednetworktransaction.h"
+#include "logging/logcategories.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -21,6 +22,47 @@ QString displayCard(const QString &name)
     for (const auto &card : QNetworkInterface::allInterfaces())
         if (card.name().compare(name, Qt::CaseInsensitive) == 0) return card.humanReadableName();
     return name;
+}
+
+/// 把提权助手返回的有界 SNTP 诊断写入独立通信日志，供现场直接对比报文。
+void writeTimeSyncTrace(const QJsonObject &timeSync)
+{
+    const QJsonArray trace = timeSync.value(QStringLiteral("trace")).toArray();
+    for (const auto &value : trace) {
+        const QJsonObject event = value.toObject();
+        const QString line = QStringLiteral(
+            "%1 #%2 %3 local=%4:%5 remote=%6:%7 len=%8 VN=%9 Mode=%10 "
+            "Stratum=%11 result=%12 detail=%13 hex=%14")
+            .arg(event.value(QStringLiteral("timestampUtc")).toString())
+            .arg(event.value(QStringLiteral("sequence")).toInt())
+            .arg(event.value(QStringLiteral("direction")).toString())
+            .arg(event.value(QStringLiteral("localAddress")).toString())
+            .arg(event.value(QStringLiteral("localPort")).toInt())
+            .arg(event.value(QStringLiteral("remoteAddress")).toString())
+            .arg(event.value(QStringLiteral("remotePort")).toInt())
+            .arg(event.value(QStringLiteral("datagramSize")).toInt())
+            .arg(event.value(QStringLiteral("version")).toInt())
+            .arg(event.value(QStringLiteral("mode")).toInt())
+            .arg(event.value(QStringLiteral("stratum")).toInt())
+            .arg(event.value(QStringLiteral("disposition")).toString())
+            .arg(event.value(QStringLiteral("detail")).toString())
+            .arg(event.value(QStringLiteral("capturedHex")).toString());
+        qCInfo(logCommPacketNtp).noquote() << line;
+    }
+    const int omitted = timeSync.value(QStringLiteral("omittedTraceEvents")).toInt();
+    if (omitted > 0) {
+        qCWarning(logCommPacketNtp).noquote()
+            << QStringLiteral("SNTP 诊断达到上限，省略 %1 条事件").arg(omitted);
+    }
+    qCInfo(logCommPacketNtp).noquote()
+        << QStringLiteral("RESULT server=%1 local=%2 success=%3 offsetMs=%4 delayMs=%5 error=%6")
+               .arg(timeSync.value(QStringLiteral("server")).toString(),
+                    timeSync.value(QStringLiteral("localAddress")).toString(),
+                    timeSync.value(QStringLiteral("success")).toBool()
+                        ? QStringLiteral("true") : QStringLiteral("false"))
+               .arg(qRound64(timeSync.value(QStringLiteral("offsetMs")).toDouble()))
+               .arg(qRound64(timeSync.value(QStringLiteral("delayMs")).toDouble()))
+               .arg(timeSync.value(QStringLiteral("error")).toString());
 }
 }
 
@@ -136,6 +178,7 @@ void ReceiverNetworkApplyController::applyRequest(
                 QJsonDocument::fromJson(m_process->readAllStandardOutput()).object());
             const bool success = status == QProcess::NormalExit && code == 0;
             if (!feedback.timeSync.isEmpty()) {
+                writeTimeSyncTrace(feedback.timeSync);
                 const bool syncSuccess = feedback.timeSync.value("success").toBool();
                 const qint64 offset = qRound64(feedback.timeSync.value("offsetMs").toDouble());
                 const qint64 delay = qRound64(feedback.timeSync.value("delayMs").toDouble());
