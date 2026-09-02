@@ -12,6 +12,7 @@
 #include "store/iedstore.h"
 #include "store/mappingstore.h"
 #include "store/pointmatchconfigstore.h"
+#include "store/pointtableimportconfigstore.h"
 #include "store/pointtablestore.h"
 #include "store/projectstore.h"
 #include "store/masterstationpointmatchstore.h"
@@ -60,6 +61,8 @@ public:
     int  ensureProject(const QString &name, const QString &desc = QString(),
                        const QString &mode = QString());
     QString projectMode() const;
+    PointTableImportConfig loadPointTableImportConfig(int projectId, int fileType) const;
+    bool savePointTableImportConfig(int projectId, const PointTableImportConfig &config);
 
     // ---- IEC104 客户端配置 ----
     bool saveIec104Config(int projectId, const Iec104Config &cfg);
@@ -272,6 +275,7 @@ private:
     PointTableStore m_pointStore;
     MappingStore m_mappingStore;   // 依赖 m_iedStore（构造时注入）
     PointMatchConfigStore m_pointMatchConfigStore;
+    PointTableImportConfigStore m_pointTableImportConfigStore;
     MasterStationPointMatchStore m_masterStationPointMatchStore;
     BackendVerificationStore m_backendVerificationStore;
     SequenceForwardingStore m_sequenceForwardingStore;

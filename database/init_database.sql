@@ -216,6 +216,22 @@ CREATE INDEX IF NOT EXISTS idx_master_no ON master_point(master_point_no);
 CREATE INDEX IF NOT EXISTS idx_master_ioa ON master_point(ioa);
 
 --------------------------------------------------------
+-- 点表导入偏移参数（按工程和文件类型区分，2 RCD / 4 主站点表）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS point_table_import_config
+(
+    project_id INTEGER NOT NULL,
+    file_type  INTEGER NOT NULL,
+    yx_offset  INTEGER NOT NULL DEFAULT 0,
+    yc_offset  INTEGER NOT NULL DEFAULT 0,
+    yk_offset  INTEGER NOT NULL DEFAULT 0,
+    yt_offset  INTEGER NOT NULL DEFAULT 0,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(project_id, file_type),
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
+);
+
+--------------------------------------------------------
 -- CIME 数据表（一次模型侧）
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS cime_records

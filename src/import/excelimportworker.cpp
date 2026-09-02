@@ -3,6 +3,8 @@
 #include "store/iedstore.h"
 #include "store/mappingstore.h"
 #include "store/pointtablestore.h"
+#include "store/pointtableimportconfigstore.h"
+#include "core/projectmanager.h"
 #include "dbtypes.h"
 
 #include <QSqlDatabase>
@@ -74,6 +76,8 @@ void ExcelImportWorker::process()
             mapStore.setDatabase(conn);
             IedStore iedStore;
             iedStore.setDatabase(conn);
+            PointTableImportConfigStore importConfigStore;
+            importConfigStore.setDatabase(conn);
 
             // 2.1 先清空旧主站点数据（保留 RCD→SCD 映射），批量插入用事务
             const int totalPoints = yxList.size() + ycList.size() + ykList.size();
@@ -106,6 +110,15 @@ void ExcelImportWorker::process()
                                                 PointType::YK, ioa, 0) <= 0)
                         writeOk = false;
                 }
+
+                // 偏移参数与点表数据同事务提交；失败时保留上次成功配置。
+                PointTableImportConfig importConfig;
+                importConfig.fileType = ProjectManager::FT_POINT;
+                importConfig.yxOffset = m_yxOffset;
+                importConfig.ycOffset = m_ycOffset;
+                importConfig.ykOffset = m_ykOffset;
+                if (writeOk && !importConfigStore.save(m_projectId, importConfig))
+                    writeOk = false;
 
                 // 主站关联和点表写入在同一事务，避免失败后映射指向被回滚的点。
                 if (writeOk) {

@@ -26,6 +26,7 @@ add_executable(pmg_importux_test
     ${PMG_IMPORT_SOURCE}/store/pointtablestore.cpp
     ${PMG_IMPORT_SOURCE}/store/mappingstore.cpp
     ${PMG_IMPORT_SOURCE}/store/pointmatchconfigstore.cpp
+    ${PMG_IMPORT_SOURCE}/store/pointtableimportconfigstore.cpp
     ${PMG_IMPORT_SOURCE}/store/masterstationpointmatchstore.cpp
     ${PMG_IMPORT_SOURCE}/store/backendverificationstore.cpp
     ${PMG_IMPORT_SOURCE}/store/sequenceforwardingstore.cpp)

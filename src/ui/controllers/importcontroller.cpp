@@ -77,6 +77,9 @@ void ImportController::init()
 
         // 弹出点号偏移设置小界面
         MasterOffsetDialog offsetDlg(m_window);
+        const auto savedOffsets = DBManager::instance().loadPointTableImportConfig(
+            m_window->projectId(), ProjectManager::FT_POINT);
+        offsetDlg.setOffsets(savedOffsets.yxOffset, savedOffsets.ycOffset, savedOffsets.ykOffset);
         if (offsetDlg.exec() != QDialog::Accepted)
             return;
         const int yxOffset = offsetDlg.yxOffset();

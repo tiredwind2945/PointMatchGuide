@@ -190,6 +190,8 @@ core/iec61850dualnetworkpolicy.cpp
     store/backendverificationstore.h
     store/sequenceforwardingstore.cpp
     store/sequenceforwardingstore.h
+    store/pointtableimportconfigstore.cpp
+    store/pointtableimportconfigstore.h
     core/backendverifier.cpp
     core/reportbuilder.cpp
     core/masterstationreportbuilder.cpp

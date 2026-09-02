@@ -165,6 +165,12 @@ void ImportUxTest::excelWriteRollback()
 {
     auto &db = DBManager::instance();
     QVERIFY(db.saveMasterPoint(m_projectId, 9, "old", "old", PointType::YX, 9, 1) > 0);
+    PointTableImportConfig previousConfig;
+    previousConfig.fileType = ProjectManager::FT_POINT;
+    previousConfig.yxOffset = 3;
+    previousConfig.ycOffset = 4;
+    previousConfig.ykOffset = 5;
+    QVERIFY(db.savePointTableImportConfig(m_projectId, previousConfig));
     const auto invalid = writeFile("invalid.xlsx", "not a workbook");
     bool ok = true;
     ExcelImportWorker failed(m_dir->path(), m_projectId, invalid);
@@ -182,16 +188,29 @@ void ImportUxTest::excelWriteRollback()
     // 注入真实写入失败，验证清旧数据与插新数据可以一起回滚。
     QSqlQuery query(db.projectDb());
     QVERIFY(query.exec("CREATE TRIGGER fail_master BEFORE INSERT ON master_point BEGIN SELECT RAISE(FAIL,'test failure'); END"));
-    ExcelImportWorker writer(m_dir->path(), m_projectId, path);
+    ExcelImportWorker writer(m_dir->path(), m_projectId, path, 10, 20, 30);
     connect(&writer, &ExcelImportWorker::finished, this, [&](bool success, const QString &, int) { ok = success; });
     writer.process();
     QVERIFY(!ok);
     QCOMPARE(db.loadAllMasterPoints().size(), 1);
     QCOMPARE(db.loadAllMasterPoints().first().name, QStringLiteral("old"));
+    QCOMPARE(db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_POINT).yxOffset, 3);
     QVERIFY(query.exec("DROP TRIGGER fail_master"));
     writer.process();
     QVERIFY(ok);
     QCOMPARE(db.loadAllMasterPoints().first().name, QStringLiteral("new"));
+    QCOMPARE(db.loadAllMasterPoints().first().masterPointNo, 11);
+    const auto savedConfig = db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_POINT);
+    QCOMPARE(savedConfig.yxOffset, 10);
+    QCOMPARE(savedConfig.ycOffset, 20);
+    QCOMPARE(savedConfig.ykOffset, 30);
+    // RCD 使用独立记录并已预留遥调偏移，不与主站点表配置互相覆盖。
+    PointTableImportConfig rcdConfig;
+    rcdConfig.fileType = ProjectManager::FT_RCD;
+    rcdConfig.ytOffset = 40;
+    QVERIFY(db.savePointTableImportConfig(m_projectId, rcdConfig));
+    QCOMPARE(db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_RCD).ytOffset, 40);
+    QCOMPARE(db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_POINT).yxOffset, 10);
     QCOMPARE(db.importedPointCounts(ProjectManager::FT_POINT).value(QStringLiteral("遥信")), qint64(1));
 }
 

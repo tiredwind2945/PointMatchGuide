@@ -306,6 +306,15 @@ struct PointMatchConfig {
     int    sendIntervalMs = 200;         // 相邻点发送间隔（毫秒）
 };
 
+/// 工程点表导入偏移参数；按文件类型分别保存，避免主站点表与 RCD 相互覆盖。
+struct PointTableImportConfig {
+    int fileType = 0;
+    int yxOffset = 0;
+    int ycOffset = 0;
+    int ykOffset = 0;
+    int ytOffset = 0;
+};
+
 /// 主厂站自动对点页面只读记录。
 /// 以主站点表为基准，即使没有 point_mapping 记录也必须返回该主站点。
 struct MasterStationPointRecord {

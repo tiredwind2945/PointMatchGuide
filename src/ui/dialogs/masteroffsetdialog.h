@@ -24,6 +24,8 @@ public:
     int ycOffset() const;
     /// 获取遥控点号偏移量
     int ykOffset() const;
+    /// 回填当前工程上一次成功导入主站点表时使用的偏移参数。
+    void setOffsets(int yxOffset, int ycOffset, int ykOffset);
 
 private slots:
     void onAllOffsetChanged(int value);

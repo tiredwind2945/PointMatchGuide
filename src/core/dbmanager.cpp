@@ -180,6 +180,7 @@ bool DBManager::openProject(const QString &projectDir)
     m_masterStationPointMatchStore.setDatabase(m_projectDb);
     m_backendVerificationStore.setDatabase(m_projectDb);
     m_sequenceForwardingStore.setDatabase(m_projectDb);
+    m_pointTableImportConfigStore.setDatabase(m_projectDb);
 
     m_projectStore.createTables();
     m_iedStore.createTables();
@@ -191,6 +192,7 @@ bool DBManager::openProject(const QString &projectDir)
     m_channelStore.createTables();
     m_pointMatchConfigStore.setDatabase(m_projectDb);
     m_pointMatchConfigStore.createTables();
+    m_pointTableImportConfigStore.createTables();
 
     m_projectOpen = true;
     return true;
@@ -207,6 +209,7 @@ void DBManager::closeProject()
     m_pointStore.setDatabase(empty);
     m_mappingStore.setDatabase(empty);
     m_pointMatchConfigStore.setDatabase(empty);
+    m_pointTableImportConfigStore.setDatabase(empty);
     m_masterStationPointMatchStore.setDatabase(empty);
     m_backendVerificationStore.setDatabase(empty);
     m_sequenceForwardingStore.setDatabase(empty);
@@ -225,6 +228,17 @@ int DBManager::ensureProject(const QString &name, const QString &desc, const QSt
 {
     m_currentProjectId = m_projectStore.ensureProject(name, desc, mode);
     return m_currentProjectId;
+}
+
+PointTableImportConfig DBManager::loadPointTableImportConfig(int projectId, int fileType) const
+{
+    return m_pointTableImportConfigStore.load(projectId, fileType);
+}
+
+bool DBManager::savePointTableImportConfig(int projectId,
+                                           const PointTableImportConfig &config)
+{
+    return m_pointTableImportConfigStore.save(projectId, config);
 }
 
 int DBManager::beginMasterStationPointMatchRun(int projectId)
