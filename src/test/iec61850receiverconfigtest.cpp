@@ -491,7 +491,23 @@ void Iec61850ReceiverConfigTest::timeSyncValidationAndCodec()
     QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(outside, &plan).isEmpty());
     auto duplicate = config;
     duplicate.serverIp = "172.16.0.1";
-    QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(duplicate, &plan).isEmpty());
+    duplicate.interfaceName = "eth0";
+    const int peerCount = plan.peers.size();
+    QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(duplicate, &plan).isEmpty());
+    QCOMPARE(plan.peers.size(), peerCount); // 远动机同时提供 SNTP 时复用已有对端。
+    QVERIFY(Iec61850TimeSyncConfigPolicy::validatePlanMembership(duplicate, plan).isEmpty());
+
+    auto directReceivers = exampleConfig();
+    directReceivers.directLink = true;
+    ReceiverNetworkPlan directPlan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(directReceivers,
+        {"eth0", "172.16.0.100", "255.255.255.0", {}}, false, false,
+        {{"IED1", "172.16.0.101", {}, true}}, &directPlan).isEmpty());
+    duplicate.interfaceName = "eth0";
+    QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(duplicate, &directPlan).isEmpty());
+    QCOMPARE(directPlan.peers.size(), directReceivers.receivers.size());
+    duplicate.interfaceName = "eth2";
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(duplicate, &directPlan).isEmpty());
     auto serviceConflict = config;
     serviceConflict.serverIp = "172.16.0.101";
     QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(serviceConflict, &plan).isEmpty());

@@ -54,14 +54,21 @@ QString Iec61850TimeSyncConfigPolicy::appendToPlan(
     const QString serverIp = config.serverIp.trimmed();
     if (plan->addresses.contains(serverIp))
         return QStringLiteral("对时装置 IP 与本机或 IED 服务 IP 冲突：") + serverIp;
+    const QString expectedInterface = plan->directLink
+        ? config.interfaceName.trimmed() : plan->carrier;
     for (const auto &peer : plan->peers) {
-        if (peer.ip == serverIp)
-            return QStringLiteral("对时装置 IP 与接收方 IP 重复：") + serverIp;
+        if (peer.ip != serverIp)
+            continue;
+        // 远动机或监控后台可以同时提供 SNTP。复用已有对端和主机路由，
+        // 避免为了同一个物理设备向网络方案追加重复 IP。
+        if (peer.interfaceName == expectedInterface)
+            return {};
+        return QStringLiteral("对时装置 IP 已由接收方网卡 %1 使用，不能同时指定网卡 %2：%3")
+            .arg(peer.interfaceName, expectedInterface, serverIp);
     }
 
     ReceiverNetworkPlan result = *plan;
-    result.peers.append({serverIp, result.directLink
-        ? config.interfaceName.trimmed() : result.carrier});
+    result.peers.append({serverIp, expectedInterface});
     const QString planError = ReceiverNetworkPlanPolicy::validate(result);
     if (!planError.isEmpty())
         return QStringLiteral("对时装置网络配置无效：") + planError;

@@ -23,7 +23,7 @@ bool isEnabledMode(const QString &mode);
 QString validateInput(const Iec61850TimeSyncConfig &config, bool directLink,
                       const QString &carrierInterface);
 
-/// 将对时装置作为附加网络对端加入既有接收方方案，并执行完整网络校验。
+/// 将对时装置加入既有接收方方案；同 IP、同网卡时复用已有对端和路由。
 QString appendToPlan(const Iec61850TimeSyncConfig &config,
                      ReceiverNetworkPlan *plan);
 
