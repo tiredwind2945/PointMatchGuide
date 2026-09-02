@@ -562,6 +562,8 @@ void ImportController::onScdWriteFinished(bool ok, const QString &err, int saved
     updateFileStatus(ProjectManager::FT_SCD, false);
     emit scdImportFinished(true);
     emit dataImported();
+    // 与 RCD、主站点表和 CIME 保持一致：完整写库并重建映射成功后再提示。
+    QMessageBox::information(m_window, tr("提示"), tr("SCD文件导入成功！"));
 }
 
 void ImportController::compensateScdVersionRegistration()

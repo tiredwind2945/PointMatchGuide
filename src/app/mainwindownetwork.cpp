@@ -36,6 +36,12 @@ void MainWindow::saveAndStart61850()
             update61850ClientReceiverStatus();
             m_simu61850Ctrl->setExternalListenSocket(socket);
             m_simu61850Ctrl->startServerAfterNetworkApply();
+            // 启动流程会等待协议服务进入 Running/Stopped；只在本次“保存并启动”
+            // 确认真正运行后提示，不能把网络应用成功误报为服务启动成功。
+            if (m_simu61850Ctrl->isServerRunning()) {
+                QMessageBox::information(this, QStringLiteral("61850服务"),
+                    QStringLiteral("网络配置已应用，61850服务启动成功。"));
+            }
         });
 }
 
