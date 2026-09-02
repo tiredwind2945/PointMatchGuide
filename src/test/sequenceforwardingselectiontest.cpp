@@ -574,6 +574,9 @@ void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
         page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     auto *table = page.table(PointType::YX);
     QVERIFY(!table->cellWidget(0, Manual));
+    table->clearSelection();
+    QSignalSpy selectionChanges(table->selectionModel(),
+                                &QItemSelectionModel::selectionChanged);
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
     QTRY_COMPARE(transport.updateValues.size(), 1);
@@ -581,6 +584,9 @@ void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
     QCOMPARE(transport.updateValues.first(), QVariant(expectedValue));
     QCOMPARE(table->item(0, Manual)->text(),
              expectedValue ? QStringLiteral("合") : QStringLiteral("分"));
+    // 手动双击不能触发表格重新选择；自动模式的跟随行为不在此处约束。
+    if (!automaticMode)
+        QCOMPARE(selectionChanges.count(), 0);
     if (automaticMode) {
         // 双击是一次临时手动变位，不能改掉页面统一的自动转发配置。
         QVERIFY(page.ui.rdo_sequence_forwarding_automatic->isChecked());

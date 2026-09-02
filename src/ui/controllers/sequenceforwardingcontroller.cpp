@@ -366,9 +366,13 @@ void SequenceForwardingController::init()
                             setStatusItem(table, row, kColumnExecutionStatus,
                                           QStringLiteral("执行中（%1/%2）").arg(index).arg(total),
                                           StatusTone::Progress);
-                            table->selectRow(row);
-                            table->scrollToItem(table->item(row, kColumnExecutionStatus),
-                                                QAbstractItemView::PositionAtCenter);
+                            // 手动双击时保持用户当前视口和选择，避免发送后表格跳动；
+                            // 自动任务仍跟随当前执行点，便于观察长队列进度。
+                            if (!isManualTransferMode()) {
+                                table->selectRow(row);
+                                table->scrollToItem(table->item(row, kColumnExecutionStatus),
+                                                    QAbstractItemView::PositionAtCenter);
+                            }
                             break;
                         }
                     }
