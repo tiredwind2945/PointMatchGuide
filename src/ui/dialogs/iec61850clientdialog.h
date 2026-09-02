@@ -65,7 +65,8 @@ private slots:
                            Iec61850Client::ControlAction action,
                            const PowerComm::Error &error);
     void onReportReceived(const QString &dataset,
-                          const QVector<Iec61850ReportItem> &items);
+                          const QVector<Iec61850ReportItem> &items,
+                          const Iec61850ReportMetadata &metadata);
     void onDomainChanged(const QString &domain);
     void onRcbChanged();
     void onClockTick();
@@ -81,6 +82,12 @@ private:
         QVariant value;         ///< 最近读取/报告值
         QDateTime updateTime;   ///< 值更新时间
         bool hasValue = false;  ///< 是否已获得过值
+    };
+
+    /// 本地 Select 状态必须绑定原命令并有明确失效时间，避免界面值与实际 Operate 不一致。
+    struct SelectedControl {
+        Iec61850Client::ControlCommand command;
+        QDateTime expiresAt;
     };
 
     void appendEvent(const QString &event);
@@ -109,6 +116,8 @@ private:
     void clearReadQueue();
     /// 取队列中下一个变量发起读取；队列空或未受理返回 false
     bool readNextQueued();
+    /// 结束批量读取并记录成功/失败汇总。
+    void finishReadBatch();
     /// 将已缓存的域变量切换为当前实时表。
     void loadDomainVariables(const QString &domain);
     /// 在线读模型期间依次读取各域，避免并发 MMS 请求。
@@ -132,12 +141,16 @@ private:
     QString m_variableDomain;           ///< 当前变量表所属域
     bool m_operationPending = false;
     QStringList m_readQueue;            ///< 读取全部队列（逐个在途请求）
+    bool m_readBatchActive = false;
+    int m_readBatchTotal = 0;
+    int m_readBatchSucceeded = 0;
+    int m_readBatchFailed = 0;
     QStringList m_modelReadQueue;       ///< 在线读模型待查询域队列
     bool m_modelReadActive = false;
     int m_reportCount = 0;              ///< 已接收报告条数
     QSet<QString> m_enabledRcbs;         ///< 当前会话中已成功启用的 域/RCB
     quint8 m_controlNumber = 0;
-    QMap<QString, Iec61850Client::ControlCommand> m_selectedControlCommands;
+    QMap<QString, SelectedControl> m_selectedControlCommands;
     Iec61850Client::ControlCommand m_pendingControlCommand;
     QString m_pendingControlObject;
     QDateTime m_associatedAt;

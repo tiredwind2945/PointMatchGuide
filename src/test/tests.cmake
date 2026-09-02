@@ -742,6 +742,10 @@ add_executable(pmg_iec61850clientdialog_test
     test/iec61850clientdialogtest.cpp
     ui/dialogs/iec61850clientdialog.cpp
     ui/dialogs/iec61850clientdialog.ui
+    ui/themestyle.cpp
+    ui/themestyle.h
+    custom_widgets/apptheme.cpp
+    custom_widgets/apptheme.h
     pointmatchguide.qrc
     ui/framepreviewbuffer.cpp
     ui/framepreviewbuffer.h
@@ -1270,6 +1274,10 @@ if(WIN32)
     set_tests_properties(iec61850clientdialog PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"
     )
+    # 多配置生成器把测试程序放在 bin/Release，而 Qt 运行库部署在 bin。
+    set_property(TEST iec61850clientdialog iec61850reportdecoder
+        PROPERTY ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:${DEP_ROOT}/bin")
     set_tests_properties(iec61850networkconfigdialog iec61850receiverconfig PROPERTIES
         TIMEOUT 30 LABELS "ui;widget"
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"

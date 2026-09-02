@@ -78,6 +78,14 @@ QGroupBox::title {
     color: #40beff;
 }
 
+/* 独立通信工具也复用主界面的工具栏/状态栏语义，不维护窗口私有 QSS。 */
+QFrame[role="toolbar"],
+QFrame[role="statusbar"] {
+    background: #0a235c;
+    border: 1px solid #1a4d87;
+    border-radius: 6px;
+}
+
 /* 已有 flat 分组是面板内部的信息分区，不再叠加一层渐变。 */
 QGroupBox[flat="true"] {
     background: transparent;
@@ -104,6 +112,16 @@ QLabel[role="metric"] {
 
 QLabel[role="secondary"] {
     color: #9fc4ff;
+}
+
+QLabel[role="field"],
+QLabel[state="inactive"] {
+    color: #9fc4ff;
+}
+
+QLabel[state="value"] {
+    color: #f0fcff;
+    font-weight: bold;
 }
 
 /* 预留与导入页一致的状态语义；不改动代码中已有状态转换。 */

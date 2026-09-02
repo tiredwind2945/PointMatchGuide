@@ -1,5 +1,10 @@
 # IEC 61850 客户端界面 Design QA
 
+> 2026-09-02 follow-up: the user explicitly superseded the reference's standalone light
+> palette. The workbench now inherits the application's active global theme and native
+> system title bar; the comparison below remains evidence for structure, spacing and
+> information hierarchy, not for the current color palette.
+
 - source visual truth: `C:/Users/15717/AppData/Local/Temp/codex-clipboard-85cd307f-79cc-4bda-b6b7-bee9348f302c.png`
 - implementation screenshot: `D:/Code/pointmatchguide/.build/iec61850client-redesign-windows.png`
 - combined comparison: `D:/Code/pointmatchguide/.build/iec61850client-design-comparison.png`

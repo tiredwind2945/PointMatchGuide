@@ -11,4 +11,5 @@ using Iec104Client = PowerComm::Iec104::Iec104Client;
 using Iec104Server = PowerComm::Iec104::Iec104Server;
 using Iec61850Client = PowerComm::Iec61850::Iec61850Client;
 using Iec61850ReportItem = PowerComm::Iec61850::ReportItem;
+using Iec61850ReportMetadata = PowerComm::Iec61850::ReportMetadata;
 using Ported61850Server = PowerComm::Iec61850::Iec61850Server;

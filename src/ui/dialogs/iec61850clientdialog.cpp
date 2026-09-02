@@ -11,7 +11,6 @@
 #include <QTreeWidgetItem>
 #include <QListWidgetItem>
 #include <QFileDialog>
-#include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QNetworkInterface>
@@ -23,11 +22,15 @@
 #include <QStyle>
 #include <QColor>
 #include <QBrush>
+#include <QLabel>
+#include <QPalette>
 #include <cmath>
 #include <limits>
 #include <functional>
 
 namespace {
+constexpr int kControlSelectionLifetimeSeconds = 30;
+
 // 变量表列索引（与 .ui 列定义一致）
 enum VarsCol {
     ColName = 0,    ///< 变量名
@@ -80,6 +83,29 @@ QString displayPath(const QString &name)
     return path.replace(QLatin1Char('$'), QLatin1Char('.'));
 }
 
+/// 由应用 QSS 的语义状态取得颜色，避免本模块维护独立主题色常量。
+QColor semanticTextColor(const char *state)
+{
+    QLabel probe;
+    probe.setProperty("state", state);
+    probe.ensurePolished();
+    return probe.palette().color(QPalette::WindowText);
+}
+
+QString reportReasonText(quint8 reason)
+{
+    static const QStringList names{
+        QStringLiteral("数据变化"), QStringLiteral("品质变化"),
+        QStringLiteral("数据更新"), QStringLiteral("完整性"),
+        QStringLiteral("GI"), QStringLiteral("应用触发")};
+    QStringList active;
+    for (int bit = 0; bit < names.size(); ++bit) {
+        if (reason & quint8(1U << bit))
+            active.append(names.at(bit));
+    }
+    return active.isEmpty() ? QStringLiteral("未提供") : active.join(QLatin1Char('/'));
+}
+
 QTreeWidgetItem *ensureTreeChild(QTreeWidget *tree, QTreeWidgetItem *parent,
                                  const QString &text)
 {
@@ -125,12 +151,18 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850ClientDialog>())
 {
     ui->setupUi(this);
-    QFile styleFile(QStringLiteral(":/resources/qss/iec61850client.qss"));
-    if (styleFile.open(QIODevice::ReadOnly | QIODevice::Text))
-        setStyleSheet(QString::fromUtf8(styleFile.readAll()));
+    // 独立工具使用原生系统标题栏，关闭由系统按钮处理；不再在 .ui 中维护重复按钮。
+    setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+    setWindowFlag(Qt::WindowSystemMenuHint, true);
+    setWindowFlag(Qt::WindowMinimizeButtonHint, true);
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setWindowFlag(Qt::WindowCloseButtonHint, true);
+    // 不设置窗口局部 QSS，直接继承 ThemeManager 应用到 QApplication 的当前主题；
+    // 主题运行时切换时，Qt 会自动重绘本窗口及其子控件。
     ui->lw_frames->configure(simu61850FrameFunctionFilters(),
                              QStringLiteral("IEC61850报文"));
     qRegisterMetaType<QVector<Iec61850ReportItem>>("QVector<Iec61850ReportItem>");
+    qRegisterMetaType<Iec61850ReportMetadata>("Iec61850ReportMetadata");
 
     // 类型过滤下拉（首项"全部"）
     ui->cmb_type->addItem(QStringLiteral("全部"));
@@ -208,6 +240,8 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
             this, &Iec61850ClientDialog::onControlOperate);
     connect(ui->btn_control_cancel, &QPushButton::clicked,
             this, &Iec61850ClientDialog::onControlCancel);
+    connect(ui->cmb_control_value, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, [this]() { updateControlButtons(); });
     connect(ui->cmb_rcb, qOverload<int>(&QComboBox::currentIndexChanged),
             this, [this]() { onRcbChanged(); });
     connect(ui->cmb_domain, &QComboBox::currentTextChanged,
@@ -239,8 +273,6 @@ Iec61850ClientDialog::Iec61850ClientDialog(QWidget *parent)
                 for (int i = 0; i < ui->tree_model->topLevelItemCount(); ++i)
                     applyTreeFilter(ui->tree_model->topLevelItem(i), text.trimmed());
             });
-    connect(ui->btn_close, &QPushButton::clicked, this, &QDialog::accept);
-
     connect(&m_client, &Iec61850Client::stateChanged,
             this, &Iec61850ClientDialog::onClientStateChanged);
     connect(&m_client, &Iec61850Client::eventOccurred,
@@ -461,7 +493,12 @@ void Iec61850ClientDialog::onReadAll()
     m_readQueue.clear();
     for (auto it = m_rows.constBegin(); it != m_rows.constEnd(); ++it)
         m_readQueue.append(it.key());
-    appendEvent(QString("开始批量读取：%1 个变量").arg(m_readQueue.size()));
+    m_readBatchActive = true;
+    m_readBatchTotal = m_readQueue.size();
+    m_readBatchSucceeded = 0;
+    m_readBatchFailed = 0;
+    appendEvent(QString("开始批量读取：%1 个变量；单项不可读时继续后续变量")
+                    .arg(m_readBatchTotal));
     if (!readNextQueued())
         clearReadQueue();
 }
@@ -485,6 +522,20 @@ bool Iec61850ClientDialog::readNextQueued()
 void Iec61850ClientDialog::clearReadQueue()
 {
     m_readQueue.clear();
+    m_readBatchActive = false;
+    m_readBatchTotal = 0;
+    m_readBatchSucceeded = 0;
+    m_readBatchFailed = 0;
+}
+
+void Iec61850ClientDialog::finishReadBatch()
+{
+    appendEvent(QStringLiteral("批量读取完成：成功 %1，失败 %2，共 %3 个变量")
+                    .arg(m_readBatchSucceeded)
+                    .arg(m_readBatchFailed)
+                    .arg(m_readBatchTotal));
+    clearReadQueue();
+    setOperationPending(false);
 }
 
 void Iec61850ClientDialog::onWriteSelected()
@@ -735,12 +786,19 @@ void Iec61850ClientDialog::onValueRead(const QString &domain, const QString &ite
                 refreshReportControls();
         }
         appendEvent(QString("读取 %1 = %2").arg(item, valueText(value)));
-        // 批量读取链：还有排队项则继续
-        if (!m_readQueue.isEmpty() && readNextQueued())
-            return;
+        if (m_readBatchActive)
+            ++m_readBatchSucceeded;
     } else {
         appendEvent(QString("读取 %1 失败：%2").arg(item, error.message));
-        clearReadQueue();
+        if (m_readBatchActive)
+            ++m_readBatchFailed;
+    }
+    if (m_readBatchActive) {
+        // AccessDenied/对象不可读只影响当前项；继续读取后续 ST/MX/RCB 成员。
+        if (!m_readQueue.isEmpty() && readNextQueued())
+            return;
+        finishReadBatch();
+        return;
     }
     setOperationPending(false);
 }
@@ -765,9 +823,18 @@ void Iec61850ClientDialog::onSubscribeReports(bool enabled)
         QMessageBox::information(this, "订阅报告", "请先读模型并选择一个报告控制块。");
         return;
     }
-    if (m_client.setReportEnabled(ui->cmb_domain->currentText(), rcb, enabled)) {
+    Iec61850Client::ReportControlOptions options;
+    // 只在在线模型明确暴露预约成员时启用预约，兼容不支持该成员的旧装置。
+    options.reserve = rcb.contains(QStringLiteral("$BR$"))
+        ? controlObjectHas(rcb, QStringLiteral("$ResvTms"))
+        : controlObjectHas(rcb, QStringLiteral("$Resv"));
+    if (m_client.setReportEnabled(ui->cmb_domain->currentText(), rcb, enabled,
+                                  options)) {
         ui->lbl_report_enabled->setText(QStringLiteral("处理中…"));
         setOperationPending(true);
+        if (options.reserve)
+            appendEvent(enabled ? QStringLiteral("报告启用前正在预约控制块")
+                                : QStringLiteral("报告停用后将释放控制块预约"));
     } else {
         const QSignalBlocker blocker(ui->btn_subscribe_reports);
         ui->btn_subscribe_reports->setChecked(!enabled);
@@ -870,11 +937,16 @@ void Iec61850ClientDialog::onControlFinished(
 {
     setOperationPending(false);
     const QString key = domain + QLatin1Char('/') + controlObject;
-    if (!error && action == Iec61850Client::ControlAction::Select)
-        m_selectedControlCommands.insert(key, m_pendingControlCommand);
-    if (action == Iec61850Client::ControlAction::Cancel
-        || action == Iec61850Client::ControlAction::Operate
-        || (error && action == Iec61850Client::ControlAction::Select))
+    if (!error && action == Iec61850Client::ControlAction::Select) {
+        SelectedControl selected;
+        selected.command = m_pendingControlCommand;
+        selected.expiresAt = QDateTime::currentDateTime().addSecs(
+            kControlSelectionLifetimeSeconds);
+        m_selectedControlCommands.insert(key, selected);
+    }
+    // Operate/Cancel 失败时保留原 Select 及其原命令，允许在超时前重试或取消。
+    if (!error && (action == Iec61850Client::ControlAction::Cancel
+                   || action == Iec61850Client::ControlAction::Operate))
         m_selectedControlCommands.remove(key);
     const QString actionText = action == Iec61850Client::ControlAction::Select
         ? QStringLiteral("Select")
@@ -890,27 +962,58 @@ void Iec61850ClientDialog::onControlFinished(
 }
 
 void Iec61850ClientDialog::onReportReceived(const QString &dataset,
-                                            const QVector<Iec61850ReportItem> &items)
+                                            const QVector<Iec61850ReportItem> &items,
+                                            const Iec61850ReportMetadata &metadata)
 {
     // 数据更新页：报告头 + 成员明细（普通列表由旧帮助函数维护容量）
     ++m_reportCount;
     ui->lbl_report_info->setText(QString("%1 条").arg(m_reportCount));
     ui->lbl_report_dataset->setText(dataset.isEmpty() ? QStringLiteral("—") : dataset);
     ui->lbl_report_members->setText(QString::number(items.size()));
+    if (metadata.hasSequenceNumber)
+        ui->lbl_report_sqnum->setText(QString::number(metadata.sequenceNumber));
 
-    appendReport(QString("── 报告 %1（%2 个成员值）")
-                     .arg(dataset.isEmpty() ? QStringLiteral("-") : dataset)
+    QStringList header;
+    header.append(QStringLiteral("报告 %1").arg(
+        metadata.reportId.isEmpty() ? QStringLiteral("-") : metadata.reportId));
+    header.append(QStringLiteral("DataSet=%1").arg(
+        dataset.isEmpty() ? QStringLiteral("-") : dataset));
+    if (metadata.hasSequenceNumber)
+        header.append(QStringLiteral("SqNum=%1").arg(metadata.sequenceNumber));
+    if (metadata.hasEntryTime)
+        header.append(QStringLiteral("时标=%1").arg(
+            metadata.entryTime.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))));
+    if (metadata.hasBufferOverflow)
+        header.append(QStringLiteral("溢出=%1").arg(metadata.bufferOverflow
+                                                       ? QStringLiteral("是")
+                                                       : QStringLiteral("否")));
+    if (metadata.hasEntryId)
+        header.append(QStringLiteral("EntryID=%1").arg(
+            QString::fromLatin1(metadata.entryId.toHex().toUpper())));
+    if (metadata.hasConfigurationRevision)
+        header.append(QStringLiteral("ConfRev=%1").arg(metadata.configurationRevision));
+    if (metadata.segmented) {
+        header.append(QStringLiteral("分段=%1%2")
+                          .arg(metadata.subSequenceNumber)
+                          .arg(metadata.moreSegmentsFollow ? QStringLiteral("（后续）")
+                                                          : QStringLiteral("（末段）")));
+    }
+    appendReport(QStringLiteral("── %1（%2 个成员值）")
+                     .arg(header.join(QStringLiteral("，")))
                      .arg(items.size()));
     int applied = 0;
     const QString domain = ui->cmb_domain->currentText();
+    const QDateTime reportTime = metadata.hasEntryTime && metadata.entryTime.isValid()
+        ? metadata.entryTime : QDateTime::currentDateTime();
     int memberIndex = 0;
     for (const Iec61850ReportItem &item : items) {
         ++memberIndex;
-        appendReport(QString("    %1 = %2")
+        appendReport(QString("    %1 = %2；原因=%3")
                          .arg(item.ref.isEmpty()
                                   ? QString("成员 #%1（引用未知）").arg(memberIndex)
                                   : displayPath(item.ref),
-                              item.ok ? valueText(item.value) : QStringLiteral("?")));
+                              item.ok ? valueText(item.value) : QStringLiteral("?"),
+                              reportReasonText(item.reasonForInclusion)));
         // 无引用仍展示值，但不能猜测归属并回填变量表。
         if (item.ref.isEmpty())
             continue;
@@ -920,14 +1023,23 @@ void Iec61850ClientDialog::onReportReceived(const QString &dataset,
             continue;
         const QString refDomain = item.ref.left(slash);
         const QString refItem = item.ref.mid(slash + 1);
-        if (!item.ok || refDomain != domain || !m_rows.contains(refItem))
+        if (!item.ok)
             continue;
-        auto it = m_rows.find(refItem);
-        it->value = item.value;
-        it->updateTime = QDateTime::currentDateTime();
-        it->hasValue = true;
-        updateRowCells(m_rowByName.value(refItem, -1), it.value());
-        ++applied;
+        auto cachedDomain = m_domainRows.find(refDomain);
+        if (cachedDomain != m_domainRows.end() && cachedDomain->contains(refItem)) {
+            VarRow &cached = (*cachedDomain)[refItem];
+            cached.value = item.value;
+            cached.updateTime = reportTime;
+            cached.hasValue = true;
+        }
+        if (refDomain == domain && m_rows.contains(refItem)) {
+            auto it = m_rows.find(refItem);
+            it->value = item.value;
+            it->updateTime = reportTime;
+            it->hasValue = true;
+            updateRowCells(m_rowByName.value(refItem, -1), it.value());
+            ++applied;
+        }
     }
     if (applied > 0)
         appendEvent(QString("报告回填 %1 个变量值").arg(applied));
@@ -1141,9 +1253,9 @@ void Iec61850ClientDialog::updateRowCells(int row, const VarRow &row_)
     if (auto *item = ui->table_vars->item(row, ColValue)) {
         const QString text = item->text();
         if (text.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0)
-            item->setForeground(QColor(QStringLiteral("#07883c")));
+            item->setForeground(semanticTextColor("success"));
         else if (text.compare(QLatin1String("false"), Qt::CaseInsensitive) == 0)
-            item->setForeground(QColor(QStringLiteral("#d53f3f")));
+            item->setForeground(semanticTextColor("error"));
         else
             item->setForeground(QBrush());
     }
@@ -1413,13 +1525,37 @@ void Iec61850ClientDialog::performControl(Iec61850Client::ControlAction action)
         return;
     }
     const QString key = domain + QLatin1Char('/') + controlObject;
+    auto selected = m_selectedControlCommands.find(key);
+    if (selected != m_selectedControlCommands.end()
+        && selected->expiresAt <= QDateTime::currentDateTime()) {
+        m_selectedControlCommands.erase(selected);
+        selected = m_selectedControlCommands.end();
+        appendEvent(QStringLiteral("控制对象 %1 的 Select 已超时，请重新选择")
+                        .arg(controlObject));
+    }
+    const bool hasSbow = controlObjectHas(controlObject, QStringLiteral("$SBOw"));
+    const bool hasSbo = controlObjectHas(controlObject, QStringLiteral("$SBO"));
+    const bool selectRequired = hasSbow || hasSbo;
+    if (action == Iec61850Client::ControlAction::Select && !selectRequired) {
+        appendEvent(QStringLiteral("当前控制对象是直接控制模型，不需要 Select"));
+        return;
+    }
+    if (action != Iec61850Client::ControlAction::Select && selectRequired
+        && selected == m_selectedControlCommands.end()) {
+        appendEvent(QStringLiteral("控制对象尚未 Select 或 Select 已超时"));
+        updateControlButtons();
+        return;
+    }
     Iec61850Client::ControlCommand command;
     if (action != Iec61850Client::ControlAction::Select
-        && m_selectedControlCommands.contains(key))
-        command = m_selectedControlCommands.value(key);
+        && selected != m_selectedControlCommands.end())
+        command = selected->command;
     else
         command = controlCommandFromUi();
-    if (m_client.control(domain, controlObject, action, command)) {
+    const Iec61850Client::SelectMode selectMode = hasSbow
+        ? Iec61850Client::SelectMode::SelectWithValue
+        : Iec61850Client::SelectMode::Normal;
+    if (m_client.control(domain, controlObject, action, command, selectMode)) {
         m_pendingControlCommand = command;
         m_pendingControlObject = key;
         setOperationPending(true);
@@ -1431,15 +1567,29 @@ void Iec61850ClientDialog::performControl(Iec61850Client::ControlAction action)
 void Iec61850ClientDialog::updateControlButtons()
 {
     const QString controlObject = selectedControlObject();
+    const QString key = ui->cmb_domain->currentText() + QLatin1Char('/') + controlObject;
+    auto selected = m_selectedControlCommands.find(key);
+    if (selected != m_selectedControlCommands.end()
+        && selected->expiresAt <= QDateTime::currentDateTime()) {
+        m_selectedControlCommands.erase(selected);
+        selected = m_selectedControlCommands.end();
+        appendEvent(QStringLiteral("控制对象 %1 的 Select 已超时，请重新选择")
+                        .arg(controlObject));
+    }
     const bool ready = m_client.isAssociated() && !m_operationPending
                     && !controlObject.isEmpty();
-    ui->cmb_control_value->setEnabled(ready);
+    const bool hasSelection = selected != m_selectedControlCommands.end();
+    const bool selectRequired = controlObjectHas(controlObject, QStringLiteral("$SBOw"))
+                             || controlObjectHas(controlObject, QStringLiteral("$SBO"));
+    ui->cmb_control_value->setEnabled(ready && !hasSelection);
     ui->btn_control_select->setEnabled(
-        ready && controlObjectHas(controlObject, QStringLiteral("$SBOw")));
+        ready && selectRequired && !hasSelection);
     ui->btn_control_operate->setEnabled(
-        ready && controlObjectHas(controlObject, QStringLiteral("$Oper")));
+        ready && controlObjectHas(controlObject, QStringLiteral("$Oper"))
+        && (!selectRequired || hasSelection));
     ui->btn_control_cancel->setEnabled(
-        ready && controlObjectHas(controlObject, QStringLiteral("$Cancel")));
+        ready && hasSelection
+        && controlObjectHas(controlObject, QStringLiteral("$Cancel")));
 }
 
 void Iec61850ClientDialog::onClockTick()
@@ -1458,4 +1608,5 @@ void Iec61850ClientDialog::onClockTick()
             .arg(hours, 2, 10, QLatin1Char('0'))
             .arg(minutes, 2, 10, QLatin1Char('0'))
             .arg(seconds, 2, 10, QLatin1Char('0')));
+    updateControlButtons();
 }
