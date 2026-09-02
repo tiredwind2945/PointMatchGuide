@@ -58,7 +58,6 @@
       </spacer>
      </item>
      <item>
-      <!-- 步骤条宽屏最多 900px，多余宽度由两侧留白分担；窄屏仍可收缩。 -->
       <widget class="StepBar" name="stepBar" native="true">
        <property name="sizePolicy">
         <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
@@ -2306,8 +2305,8 @@
            <rect>
             <x>0</x>
             <y>0</y>
-            <width>1469</width>
-            <height>427</height>
+            <width>1285</width>
+            <height>661</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="vl_point_check_page">
@@ -4163,7 +4162,7 @@
                <item>
                 <layout class="QHBoxLayout" name="hl_sequence_forwarding_linkstatus">
                  <item>
-                 <widget class="QCheckBox" name="chk_sequence_forwarding_advanced">
+                  <widget class="QCheckBox" name="chk_sequence_forwarding_advanced">
                    <property name="toolTip">
                     <string>显示 IEC 61850 装置模拟调试页面</string>
                    </property>
@@ -4256,22 +4255,6 @@
                   <layout class="QVBoxLayout" name="vl_sequence_forwarding_yx">
                    <item>
                     <layout class="QHBoxLayout" name="hl_sequence_forwarding_yx_action">
-                     <item>
-                      <spacer name="horizontalSpacer_38">
-                       <property name="orientation">
-                        <enum>Qt::Horizontal</enum>
-                       </property>
-                       <property name="sizeType">
-                        <enum>QSizePolicy::Minimum</enum>
-                       </property>
-                       <property name="sizeHint" stdset="0">
-                        <size>
-                         <width>24</width>
-                         <height>20</height>
-                        </size>
-                       </property>
-                      </spacer>
-                     </item>
                      <item>
                       <widget class="QLabel" name="lbl_sequence_forwarding_yx_total">
                        <property name="text">
@@ -4458,22 +4441,6 @@
                   <layout class="QVBoxLayout" name="vl_sequence_forwarding_yc">
                    <item>
                     <layout class="QHBoxLayout" name="hl_sequence_forwarding_yc_action">
-                     <item>
-                      <spacer name="horizontalSpacer_37">
-                       <property name="orientation">
-                        <enum>Qt::Horizontal</enum>
-                       </property>
-                       <property name="sizeType">
-                        <enum>QSizePolicy::Minimum</enum>
-                       </property>
-                       <property name="sizeHint" stdset="0">
-                        <size>
-                         <width>24</width>
-                         <height>20</height>
-                        </size>
-                       </property>
-                      </spacer>
-                     </item>
                      <item>
                       <widget class="QLabel" name="lbl_sequence_forwarding_yc_total">
                        <property name="text">
@@ -5061,8 +5028,8 @@
            <rect>
             <x>0</x>
             <y>0</y>
-            <width>465</width>
-            <height>578</height>
+            <width>1262</width>
+            <height>678</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_10">
@@ -5398,7 +5365,7 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="bgrp_61850_sim_mode"/>
   <buttongroup name="bgrp_simu104_control"/>
+  <buttongroup name="bgrp_61850_sim_mode"/>
  </buttongroups>
 </ui>

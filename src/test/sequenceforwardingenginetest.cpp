@@ -610,6 +610,8 @@ int runPolicyTests()
         ok &= require(SequenceForwardingPolicy::formatYcValue(value).toDouble() == value,
                       "遥测记录必须能无损还原为发送目标");
     }
+    ok &= require(SequenceForwardingPolicy::formatYcValue(179.1) == QStringLiteral("179.1"),
+                  "遥测发送值不得展开 double 的末尾二进制误差");
 
     // 同类型判定
     ok &= require(SequenceForwardingPolicy::isHomogeneous(

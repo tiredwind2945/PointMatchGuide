@@ -6,8 +6,6 @@
 #include <qmath.h>
 
 #include <algorithm>
-#include <limits>
-
 #include "gatewaynetworkpolicy.h"
 
 bool SequenceForwardingItem::isGatewayNetworkAction() const
@@ -45,7 +43,9 @@ namespace SequenceForwardingPolicy {
 
 QString formatYcValue(double value)
 {
-    return QString::number(value, 'g', std::numeric_limits<double>::max_digits10);
+    // 页面输入最多 3 位小数且绝对值不超过 1e9，15 位有效数字足以保留业务精度；
+    // 避免 max_digits10 把 179.1 之类的二进制浮点误差展开成长小数。
+    return QString::number(value, 'g', 15);
 }
 
 bool restoredSelection(int rcdPointId, bool executable,

@@ -162,7 +162,7 @@ bool initialManualYcValue(int pointNo, double ycValueOffset, double &value);
 /// 单点手动遥测成功后生成下一次发送值；每次递增统一偏移量。
 bool nextManualYcValue(double sentValue, double ycValueOffset, double &value);
 
-/// 记录值可无损转换回发送目标，避免固定小数位截断。
+/// 按页面允许的业务精度生成简洁遥测文本，隐藏 double 的末尾二进制误差。
 QString formatYcValue(double value);
 
 /// 同工程刷新保留按 RCD 主键记录的选择；已失效点不可勾选，新点仅首次加载默认勾选。
