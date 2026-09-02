@@ -21,6 +21,7 @@ public:
     int clients = 1;
     bool requiredReceivers = true;
     bool pointReady = true;
+    bool pointChannelReady = true;
     bool yxReadable = true;
     bool updateSucceeds = true;
     bool failYxOn = false;
@@ -35,6 +36,8 @@ public:
     int clientCount() const override { return clients; }
     bool hasRequiredReportReceivers() const override { return requiredReceivers && clients > 0; }
     bool is61850PointReady(const QString &, int) const override { return pointReady; }
+    bool is61850PointChannelReady(const QString &, int) const override
+    { return hasRequiredReportReceivers() && pointChannelReady; }
     bool readYXValue(const QString &reference, bool &value) const override
     {
         value = yxValues.value(reference, false);
@@ -185,6 +188,21 @@ int runEngineTests()
         ok &= require(engine.isPaused() && readiness == QVector<bool>({true, false, true}),
                       "reconnection must notify readiness but not automatically resume a paused task");
         engine.stop();
+    }
+    {
+        FakeTransport transport;
+        transport.pointChannelReady = false; // 其他 IED 在线，但当前目标 IED 尚未连接。
+        SequenceForwardingEngine engine(&transport);
+        ok &= require(engine.start({item(1, 1, PointType::YC, "YC1")}, 0),
+                      "全局链路在线时允许创建目标 IED 待连接的任务");
+        QCoreApplication::processEvents();
+        ok &= require(engine.isPaused() && transport.ycWrites.isEmpty(),
+                      "当前目标 IED 断开时必须暂停，不能把点直接记为失败");
+        transport.pointChannelReady = true;
+        emit transport.channelStateChanged();
+        engine.resume();
+        ok &= require(waitForFinish(engine) && transport.ycWrites.size() == 1,
+                      "目标 IED 恢复后应由用户继续并完成原快照");
     }
     {
         FakeTransport transport;

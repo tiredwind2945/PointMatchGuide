@@ -27,14 +27,19 @@ void Simu61850Controller::bindAsyncUpdates()
             case Ported61850Server::DataUpdateResult::Cancelled: outcome = Result::Cancelled; break;
             case Ported61850Server::DataUpdateResult::TimedOut: outcome = Result::TimedOut; break;
             }
-            if (outcome == Result::Updated && m_model) {
-                const int row = m_model->findRowByRef(update.reference);
-                // 页面更新仍发布 dataChanged/GOOSE，但不能重复回写已确认的 MMS 数据。
-                QScopedValueRollback<bool> applying(m_applyingConfirmedUpdate, true);
-                if (row >= 0 && update.pointType == PointType::YX)
-                    m_model->setYXValue(row, update.value.toBool(), 0, update.timestamp);
-                else if (row >= 0 && update.pointType == PointType::YC)
-                    m_model->setYCSimValue(row, update.value.toDouble(), 0, update.timestamp);
+            if (outcome == Result::Updated) {
+                if (gatewayNetworkTarget(update.reference).isValid()) {
+                    // Gate 伪点没有模型行；只在协议确认成功后更新当前网络异常状态。
+                    m_gatewayNetworkValues.insert(update.reference.trimmed(), update.value.toBool());
+                } else if (m_model) {
+                    const int row = m_model->findRowByRef(update.reference);
+                    // 页面更新仍发布 dataChanged/GOOSE，但不能重复回写已确认的 MMS 数据。
+                    QScopedValueRollback<bool> applying(m_applyingConfirmedUpdate, true);
+                    if (row >= 0 && update.pointType == PointType::YX)
+                        m_model->setYXValue(row, update.value.toBool(), 0, update.timestamp);
+                    else if (row >= 0 && update.pointType == PointType::YC)
+                        m_model->setYCSimValue(row, update.value.toDouble(), 0, update.timestamp);
+                }
             }
             emit updateFinished(id, outcome);
         });

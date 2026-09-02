@@ -78,12 +78,15 @@ private:
                               const QVariant &value, bool updateActions = true);
     /// 单点手动遥测完成后推进该行下一次发送值；失败结果保留原值重试。
     void advanceSingleManualYcValue(const SequenceForwardingResult &result);
+    /// 双击遥信失败后重新读取模型值，保证表格与下一次反向变位方向一致。
+    void syncFailedSingleYxValue(const SequenceForwardingResult &result);
     /// 单点手动值缺失时：遥测按共享偏移量恢复，遥信由用户选择，并同步回表格。
     bool ensureSinglePointManualValue(QTableWidget *table, int pointType, int row);
     void startSinglePoint(QTableWidget *table, int pointType, int row,
                           bool useInvertedYxValue = false);
-    void startType(int pointType, int onlyRcdPointId = 0, bool forceManual = false,
-                   bool advanceManualYcAfterSuccess = false);
+    bool startType(int pointType, int onlyRcdPointId = 0, bool forceManual = false,
+                   bool advanceManualYcAfterSuccess = false,
+                   const QVariant &singleInitialYxValue = {});
     void updateActionButtons();
     void updateRowState(const SequenceForwardingResult &result);
     void persistResult(const SequenceForwardingResult &result);

@@ -35,12 +35,12 @@ public:
     bool is61850ServerRunning() const override { return serverRunning; }
     int clientCount() const override { return reportReceiverReady ? 1 : 0; }
     bool hasRequiredReportReceivers() const override { return reportReceiverReady; }
-    bool is61850PointReady(const QString &, int) const override { return true; }
-    bool isAsyncPointReady(const QString &, int) const override { return true; }
+    bool is61850PointReady(const QString &, int) const override { return pointReady; }
+    bool isAsyncPointReady(const QString &, int) const override { return pointReady; }
     bool readYXValue(const QString &, bool &value) const override
     {
-        value = false;
-        return true;
+        value = yxValue;
+        return yxReadable;
     }
     bool simulateYX(const QString &, bool, quint8, const QDateTime &) override { return true; }
     bool simulateYC(const QString &, double, quint8, const QDateTime &) override { return true; }
@@ -53,6 +53,10 @@ public:
         const quint64 requestId = ++nextRequestId;
         if (completeUpdates) {
             QTimer::singleShot(0, this, [this, requestId] {
+                if (completionResult == PointMatchTransport::UpdateResult::Updated
+                    && lastPointType == PointType::YX && !updateValues.isEmpty()) {
+                    yxValue = updateValues.constLast().toBool();
+                }
                 emit updateFinished(requestId, completionResult);
             });
         }
@@ -67,6 +71,9 @@ public:
     quint64 nextRequestId = 0;
     bool serverRunning = true;
     bool reportReceiverReady = true;
+    bool pointReady = true;
+    bool yxReadable = true;
+    bool yxValue = false;
     bool completeUpdates = false;
     PointMatchTransport::UpdateResult completionResult =
         PointMatchTransport::UpdateResult::Updated;
@@ -192,6 +199,8 @@ private slots:
     void doubleClickRequiresCommunicationReady();
     void doubleClickYxUsesInverseValue_data();
     void doubleClickYxUsesInverseValue();
+    void unreadableYxDoubleClickIsSilent();
+    void failedYxDoubleClickRetriesModelInverse();
     void completionDoesNotOpenDialog();
     void doubleClickYcUsesDefaultAndAdvances();
     void failedDoubleClickYcKeepsCurrentValue();
@@ -453,10 +462,13 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady_data
     QTest::addColumn<int>("type");
     QTest::addColumn<bool>("serverRunning");
     QTest::addColumn<bool>("receiverReady");
-    QTest::newRow("YX-server-stopped") << PointType::YX << false << false;
-    QTest::newRow("YC-server-stopped") << PointType::YC << false << false;
-    QTest::newRow("YX-client-disconnected") << PointType::YX << true << false;
-    QTest::newRow("YC-client-disconnected") << PointType::YC << true << false;
+    QTest::addColumn<bool>("pointReady");
+    QTest::newRow("YX-server-stopped") << PointType::YX << false << false << false;
+    QTest::newRow("YC-server-stopped") << PointType::YC << false << false << false;
+    QTest::newRow("YX-client-disconnected") << PointType::YX << true << false << false;
+    QTest::newRow("YC-client-disconnected") << PointType::YC << true << false << false;
+    QTest::newRow("YX-other-ied-connected") << PointType::YX << true << true << false;
+    QTest::newRow("YC-other-ied-connected") << PointType::YC << true << true << false;
 }
 
 void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
@@ -464,10 +476,12 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
     QFETCH(int, type);
     QFETCH(bool, serverRunning);
     QFETCH(bool, receiverReady);
+    QFETCH(bool, pointReady);
     QVERIFY(seed(type, 1));
     RecordingTransport transport;
     transport.serverRunning = serverRunning;
     transport.reportReceiverReady = receiverReady;
+    transport.pointReady = pointReady;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
@@ -493,24 +507,28 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
 
 void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue_data()
 {
-    QTest::addColumn<bool>("hasValue");
-    QTest::addColumn<bool>("currentValue");
+    QTest::addColumn<bool>("hasTableValue");
+    QTest::addColumn<bool>("tableValue");
+    QTest::addColumn<bool>("modelValue");
     QTest::addColumn<bool>("automaticMode");
     QTest::addColumn<bool>("expectedValue");
-    QTest::newRow("empty-to-close") << false << false << false << true;
-    QTest::newRow("close-to-open") << true << true << false << false;
-    QTest::newRow("open-to-close") << true << false << false << true;
-    QTest::newRow("automatic-empty-to-close") << false << false << true << true;
+    QTest::newRow("empty-model-open-to-close") << false << false << false << false << true;
+    QTest::newRow("model-close-to-open") << true << true << true << false << false;
+    QTest::newRow("stale-table-close-model-open") << true << true << false << false << true;
+    QTest::newRow("stale-table-open-model-close") << true << false << true << false << false;
+    QTest::newRow("automatic-uses-model") << false << false << false << true << true;
 }
 
 void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
 {
-    QFETCH(bool, hasValue);
-    QFETCH(bool, currentValue);
+    QFETCH(bool, hasTableValue);
+    QFETCH(bool, tableValue);
+    QFETCH(bool, modelValue);
     QFETCH(bool, automaticMode);
     QFETCH(bool, expectedValue);
     QVERIFY(seed(PointType::YX, 1));
     RecordingTransport transport;
+    transport.yxValue = modelValue;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
     if (automaticMode)
@@ -520,8 +538,8 @@ void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
     auto *table = page.table(PointType::YX);
     auto *valueEditor = qobject_cast<QComboBox *>(table->cellWidget(0, Manual));
     QVERIFY(valueEditor);
-    if (hasValue)
-        valueEditor->setCurrentIndex(currentValue ? 2 : 1);
+    if (hasTableValue)
+        valueEditor->setCurrentIndex(tableValue ? 2 : 1);
 
     bool dialogOpened = false;
     QTimer::singleShot(0, &page.owner, [&] {
@@ -545,6 +563,60 @@ void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
                      DBManager::instance().currentProjectId()).transferMode,
                  SequenceForwardingTransferMode::Automatic);
     }
+}
+
+void SequenceForwardingSelectionTest::unreadableYxDoubleClickIsSilent()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    RecordingTransport transport;
+    transport.yxReadable = false;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    auto *table = page.table(PointType::YX);
+
+    bool dialogOpened = false;
+    QTimer::singleShot(0, &page.owner, [&] {
+        if (QApplication::activeModalWidget()) {
+            dialogOpened = true;
+            QApplication::activeModalWidget()->close();
+        }
+    });
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QCoreApplication::processEvents();
+    QVERIFY(!dialogOpened);
+    QCOMPARE(transport.updateValues.size(), 0);
+    QVERIFY(table->item(0, Manual)->text().isEmpty());
+    QVERIFY(table->toolTip().contains(QStringLiteral("无法读取当前遥信值")));
+}
+
+void SequenceForwardingSelectionTest::failedYxDoubleClickRetriesModelInverse()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    RecordingTransport transport;
+    transport.yxValue = false;
+    transport.completeUpdates = true;
+    transport.completionResult = PointMatchTransport::UpdateResult::Rejected;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    auto *table = page.table(PointType::YX);
+
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.updateValues.size(), 1);
+    QCOMPARE(transport.updateValues.at(0), QVariant(true));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("分"));
+
+    // 模型仍为“分”，下一次必须继续尝试发送“合”，不能按失败的计划值反向。
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.updateValues.size(), 2);
+    QCOMPARE(transport.updateValues.at(1), QVariant(true));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("分"));
 }
 
 void SequenceForwardingSelectionTest::completionDoesNotOpenDialog()

@@ -123,6 +123,8 @@ public:
     int reportCount() const;
     /// 当前工程的远动机/监控后台报告就绪策略是否满足。
     bool hasRequiredReportReceivers() const;
+    /// 仅检查目标 IED 的 Association；Reference/类型错误仍交给逐点执行记录失败。
+    bool isPointChannelReady(const QString &ref, int pointType) const;
     /// 通道建立页使用的角色级汇总状态；一个角色可对多个 IED 建立独立 Association。
     QString clientReceiverStatus(Iec61850ClientRole role) const;
     QString clientReceiverStatusForIp(const QString &ip) const;
@@ -137,7 +139,7 @@ public:
     bool simulateYC(const QString &ref, double value, quint8 quality = 0,
                     const QDateTime &timestamp = {});
 
-    /// 读取模拟模型中当前遥信状态；仅供本地顺序转发决定是否需要预置反值。
+    /// 读取当前遥信状态；普通点来自模型镜像，网关伪点来自已确认的网络控制状态。
     bool readYXValue(const QString &ref, bool &value) const;
 
     /// 正式转发前检查目标 IED association、Reference、P6 节点和目标类型。
@@ -297,6 +299,8 @@ private:
         QDateTime timestamp;
     };
     QHash<quint64, PendingUpdate> m_pendingUpdates;
+    /// Gate 网络异常伪点不在 SCD 模型中，单独保存协议确认后的当前值。
+    QHash<QString, bool> m_gatewayNetworkValues;
     bool m_applyingConfirmedUpdate = false;
     bool m_handlingMmsWrite = false;
     QSet<quint64> m_inboundUpdateRequests;

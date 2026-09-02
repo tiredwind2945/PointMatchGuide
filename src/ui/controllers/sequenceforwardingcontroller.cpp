@@ -384,6 +384,7 @@ void SequenceForwardingController::init()
                     if (!m_persistenceFailed)
                         updateRowState(result);
                     advanceSingleManualYcValue(result);
+                    syncFailedSingleYxValue(result);
                 });
         connect(m_engine, &SequenceForwardingEngine::attemptRecorded,
                 this, &SequenceForwardingController::persistAttempt);
@@ -588,7 +589,7 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
     const QTableWidgetItem *selectItem = row >= 0 ? table->item(row, kColumnSelect) : nullptr;
     if (selectItem && selectItem->data(kRoleExecutable).toBool()) {
         menu.addSeparator();
-        QAction *forwardAction = menu.addAction(QStringLiteral("转发此点"));
+        QAction *forwardAction = menu.addAction(QStringLiteral("按设置值转发此点"));
         bool manualValueValid = true;
         if (isManualTransferMode()) {
             const QVariant value = manualValueForRow(table, row, pointType);
@@ -606,7 +607,7 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table, int 
         if (!channelReady) {
             forwardAction->setToolTip(
                 gatewayAction ? QStringLiteral("请先启动 IEC 61850 服务")
-                              : QStringLiteral("请先启动 IEC 61850 服务，并确保至少一个 Client 已连接"));
+                              : QStringLiteral("请先启动 IEC 61850 服务，并确保目标 IED 已连接且点位可用"));
         } else if (!manualValueValid) {
             forwardAction->setToolTip(pointType == PointType::YX
                 ? QStringLiteral("点击后选择本次转发的分或合")
@@ -891,7 +892,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         if (executable) {
             table->item(row, kColumnMasterName)->setToolTip(
                 pointType == PointType::YX
-                    ? QStringLiteral("双击按当前设置值反向变位；空值按合位发送。")
+                    ? QStringLiteral("双击读取当前 IEC 61850 模型值并发送反值。")
                     : QStringLiteral("双击发送当前值；成功后自动增加当前遥测偏移量。"));
         }
         setTextItem(table, row, kColumnPointNo,
@@ -1434,7 +1435,14 @@ bool SequenceForwardingController::isSinglePointChannelReady(QTableWidget *table
     const QTableWidgetItem *referenceItem = table->item(row, kColumnRcdReference);
     const bool gatewayAction = referenceItem
         && gatewayNetworkTarget(referenceItem->text()).isValid();
-    return gatewayAction ? m_engine->isServerRunning() : m_engine->isLinkReady();
+    if (gatewayAction)
+        return m_engine->isServerRunning();
+    const QTableWidgetItem *targetItem = table->item(row, kColumnScdReference);
+    const QString targetReference = targetItem ? targetItem->text().trimmed() : QString();
+    const int pointType = table == ui->tbw_sequence_forwarding_yx
+        ? PointType::YX : PointType::YC;
+    // 单点入口必须检查当前目标 IED，不能被其他 IED 的在线 association 误放行。
+    return !targetReference.isEmpty() && m_engine->isPointReady(targetReference, pointType);
 }
 
 bool SequenceForwardingController::setManualValueForRow(QTableWidget *table, int pointType,
@@ -1510,6 +1518,28 @@ void SequenceForwardingController::advanceSingleManualYcValue(
     }
 }
 
+void SequenceForwardingController::syncFailedSingleYxValue(
+    const SequenceForwardingResult &result)
+{
+    if (result.item.pointType != PointType::YX || !result.item.initialValue.isValid()
+        || result.status == QLatin1String("COMPLETED")) {
+        return;
+    }
+
+    bool currentValue = false;
+    if (!m_engine->readCurrentYxValue(result.item.scdReference, currentValue)
+        && !SequenceForwardingPolicy::manualYxValue(result.item.initialValue, currentValue)) {
+        return;
+    }
+    QTableWidget *table = tableForType(ui, PointType::YX);
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (rcdPointIdForRow(table, row) == result.item.rcdPointId) {
+            setManualValueForRow(table, PointType::YX, row, currentValue);
+            return;
+        }
+    }
+}
+
 bool SequenceForwardingController::ensureSinglePointManualValue(QTableWidget *table,
                                                                  int pointType, int row)
 {
@@ -1577,37 +1607,47 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
                           QStringLiteral("无法转发：请先启动 IEC 61850 Server。"));
         } else if (!gatewayAction) {
             setStatusText(pointType,
-                          QStringLiteral("无法转发：请先连接至少一个 IEC 61850 Client。"));
+                          QStringLiteral("无法转发：目标 IED 未连接或点位当前不可用。"));
         }
         updateActionButtons();
         return;
     }
     const bool invertedYx = useInvertedYxValue && pointType == PointType::YX;
+    bool currentYxValue = false;
     if (invertedYx) {
-        bool currentValue = false;
-        const bool hasCurrentValue = SequenceForwardingPolicy::manualYxValue(
-            manualValueForRow(table, row, pointType), currentValue);
-        // 空值按“当前为分”处理，首次双击直接生成合位；后续每次双击交替变位。
-        if (!setManualValueForRow(table, pointType, row,
-                                  hasCurrentValue ? !currentValue : true)) {
+        const QTableWidgetItem *referenceItem = table->item(row, kColumnScdReference);
+        const QString reference = referenceItem ? referenceItem->text().trimmed() : QString();
+        // 表格设置值可能过期；每次双击都读取 Server 当前模型，再发送其反值。
+        if (reference.isEmpty()
+            || !m_engine->readCurrentYxValue(reference, currentYxValue)) {
+            setStatusText(pointType, QStringLiteral("无法转发：无法读取当前遥信值。"));
+            return;
+        }
+        if (!setManualValueForRow(table, pointType, row, !currentYxValue)) {
             return;
         }
     } else if (!ensureSinglePointManualValue(table, pointType, row)) {
         return;
     }
     const bool advanceManualYc = pointType == PointType::YC && isManualTransferMode();
-    startType(pointType, rcdPointIdForRow(table, row), invertedYx, advanceManualYc);
+    if (!startType(pointType, rcdPointIdForRow(table, row), invertedYx, advanceManualYc,
+                   invertedYx ? QVariant(currentYxValue) : QVariant())
+        && invertedYx) {
+        // 读取后若任务尚未真正启动，恢复实时值，不能把计划值伪装成已落地状态。
+        setManualValueForRow(table, pointType, row, currentYxValue);
+    }
 }
 
-void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, bool forceManual,
-                                             bool advanceManualYcAfterSuccess)
+bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, bool forceManual,
+                                             bool advanceManualYcAfterSuccess,
+                                             const QVariant &singleInitialYxValue)
 {
     if (!m_engine)
-        return;
+        return false;
     // 同一 Eengine 同一时刻只能运行一个类型的任务；运行中直接拒绝并发启动。
     if (m_engine->isRunning()) {
         setStatusText(pointType, QStringLiteral("已有任务在运行，请先等待完成或停止。"));
-        return;
+        return false;
     }
     m_advancingManualYcPointId = 0;
     QString snapshotError;
@@ -1615,13 +1655,17 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
     if (snapshot.isEmpty()) {
         setStatusText(pointType, snapshotError.isEmpty()
                       ? QStringLiteral("没有选中的可执行点，无法开始转发。") : snapshotError);
-        return;
+        return false;
+    }
+    if (singleInitialYxValue.isValid() && pointType == PointType::YX
+        && snapshot.size() == 1) {
+        snapshot[0].initialValue = singleInitialYxValue;
     }
     const SequenceForwardingConfig savedConfig = currentConfig();
     if (!DBManager::instance().saveSequenceForwardingConfig(
             DBManager::instance().currentProjectId(), savedConfig)) {
         setStatusText(pointType, QStringLiteral("无法保存发送参数，未开始转发。"));
-        return;
+        return false;
     }
     // 手动模式的值与顺序已在任务项快照中固定，不沿用自动模式的等待或重试策略。
     SequenceForwardingConfig config = savedConfig;
@@ -1638,12 +1682,12 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
     });
     if (!SequenceForwardingPolicy::isOrderValid(snapshot)) {
         setStatusText(pointType, QStringLiteral("所选点的 RCD 顺序存在缺失或重复，无法开始转发。"));
-        return;
+        return false;
     }
     if (!m_engine->canStart(snapshot, config)) {
         setStatusText(pointType, QStringLiteral("无法开始：IEC 61850 Server、所需客户端或任务快照未就绪。"));
         updateActionButtons();
-        return;
+        return false;
     }
     // 在引擎排队调度前原子保存全量快照，停止后的未执行点也能进入报告。
     const int runId = DBManager::instance().beginSequenceForwardingRunWithSnapshot(
@@ -1651,7 +1695,7 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
         DBManager::instance().currentUsername());
     if (runId <= 0) {
         setStatusText(pointType, QStringLiteral("无法创建完整运行快照，未开始转发。"));
-        return;
+        return false;
     }
     m_activeRunId = runId;
     m_activeProjectId = DBManager::instance().currentProjectId();
@@ -1674,7 +1718,9 @@ void SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
         m_activePointType = PointType::Unknown;
         m_advancingManualYcPointId = 0;
         setStatusText(pointType, QStringLiteral("启动前链路状态发生变化，任务未执行。"));
+        return false;
     }
+    return true;
 }
 
 void SequenceForwardingController::updateActionButtons()

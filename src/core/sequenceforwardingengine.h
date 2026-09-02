@@ -42,6 +42,10 @@ public:
     bool isPaused() const { return m_paused; }
     bool isServerRunning() const;
     bool isLinkReady() const;
+    /// 检查目标 Reference、类型及所属 IED 的实时转发就绪状态。
+    bool isPointReady(const QString &reference, int pointType) const;
+    /// 读取 Server 当前遥信值；双击反向变位必须以模型实时值为准。
+    bool readCurrentYxValue(const QString &reference, bool &value) const;
     /// 仅校验启动前置条件，不修改当前任务状态，供 Controller 先持久化队列快照。
     bool canStart(const QVector<SequenceForwardingItem> &items,
                   const SequenceForwardingConfig &config) const;
@@ -76,7 +80,7 @@ private slots:
 
 private:
     bool isValidSingleTypeTask(const QVector<SequenceForwardingItem> &items) const;
-    /// 通信控制点只要求 Server 运行；普通数据点还要求至少一个报告接收方在线。
+    /// 通信控制点只要求 Server 运行；普通数据点要求当前目标 IED 的接收方在线。
     bool isItemChannelReady(const SequenceForwardingItem &item) const;
     void processCurrent();
     void scheduleCurrentAttempt();

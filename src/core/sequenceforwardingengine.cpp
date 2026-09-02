@@ -40,6 +40,16 @@ bool SequenceForwardingEngine::isServerRunning() const
     return m_transport && m_transport->is61850ServerRunning();
 }
 
+bool SequenceForwardingEngine::isPointReady(const QString &reference, int pointType) const
+{
+    return m_transport && m_transport->isAsyncPointReady(reference, pointType);
+}
+
+bool SequenceForwardingEngine::readCurrentYxValue(const QString &reference, bool &value) const
+{
+    return m_transport && m_transport->readYXValue(reference, value);
+}
+
 bool SequenceForwardingEngine::start(QVector<SequenceForwardingItem> items,
                                      const SequenceForwardingConfig &config)
 {
@@ -213,7 +223,10 @@ bool SequenceForwardingEngine::isValidSingleTypeTask(
 bool SequenceForwardingEngine::isItemChannelReady(
     const SequenceForwardingItem &item) const
 {
-    return item.isGatewayNetworkAction() ? isServerRunning() : isLinkReady();
+    return item.isGatewayNetworkAction()
+        ? isServerRunning()
+        : isServerRunning()
+            && m_transport->is61850PointChannelReady(item.scdReference, item.pointType);
 }
 
 void SequenceForwardingEngine::processCurrent()

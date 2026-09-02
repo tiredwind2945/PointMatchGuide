@@ -45,6 +45,9 @@ bool PointMatchTransportAdapter::hasRequiredReportReceivers() const
 { return m_simu61850 && m_simu61850->hasRequiredReportReceivers(); }
 bool PointMatchTransportAdapter::is61850PointReady(const QString &reference, int pointType) const
 { return m_simu61850 && m_simu61850->isPointReady(reference, pointType); }
+bool PointMatchTransportAdapter::is61850PointChannelReady(const QString &reference,
+                                                          int pointType) const
+{ return m_simu61850 && m_simu61850->isPointChannelReady(reference, pointType); }
 bool PointMatchTransportAdapter::readYXValue(const QString &reference, bool &value) const
 { return m_simu61850 && m_simu61850->readYXValue(reference, value); }
 

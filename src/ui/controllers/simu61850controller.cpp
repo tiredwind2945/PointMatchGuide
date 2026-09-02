@@ -873,6 +873,23 @@ bool Simu61850Controller::hasRequiredReportReceivers() const
     return false;
 }
 
+bool Simu61850Controller::isPointChannelReady(const QString &ref, int pointType) const
+{
+    if (!isServerRunning())
+        return false;
+    if (gatewayNetworkTarget(ref).isValid())
+        return pointType == PointType::YX;
+    if (!m_model)
+        return hasRequiredReportReceivers();
+    const int row = m_model->findRowByRef(ref);
+    if (row < 0)
+        return hasRequiredReportReceivers();
+    const Simu61850Point &point = m_model->pointAt(row);
+    // 只把目标 IED 的 Association 断开解释为可恢复暂停；模型/类型错误由执行阶段记失败。
+    return Iec61850ClientReadinessPolicy::isForwardingReady(
+        point.iedName, clientReceiverSessions(), m_clientReadinessConfig);
+}
+
 void Simu61850Controller::reloadClientReadinessConfig()
 {
     if (m_mode == Mode::Project && DBManager::instance().isProjectOpen()) {
@@ -953,6 +970,13 @@ bool Simu61850Controller::simulateYC(const QString &ref, double value, quint8 qu
 
 bool Simu61850Controller::readYXValue(const QString &ref, bool &value) const
 {
+    if (gatewayNetworkTarget(ref).isValid()) {
+        if (!isServerRunning())
+            return false;
+        // 服务启动时网络默认允许连接，对应“网络异常=false（分）”。
+        value = m_gatewayNetworkValues.value(ref.trimmed(), false);
+        return true;
+    }
     if (!m_model)
         return false;
     const int row = m_model->findRowByRef(ref);
@@ -1422,6 +1446,7 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_pendingReportControlDisabledCount = 0;
         m_giSummaryAccumulator.clear();
         m_activeGiReports.clear();
+        m_gatewayNetworkValues.clear();
         m_trafficSummaryClock.invalidate();
         m_receivedFrames = m_sentFrames = m_submittedReports = m_omittedFramePreviews = 0;
         if (m_view.frames)
