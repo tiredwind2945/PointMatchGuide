@@ -90,6 +90,46 @@ void setTextItem(QTableWidget *table, int row, int column, const QString &text)
     table->setItem(row, column, item.release());
 }
 
+QString pointReadinessReason(PointMatchReadiness readiness)
+{
+    switch (readiness) {
+    case PointMatchReadiness::ServerStopped:
+        return QStringLiteral("IEC 61850 Server 未启动");
+    case PointMatchReadiness::ClientDisconnected:
+        return QStringLiteral("IEC 61850 Client 未连接");
+    case PointMatchReadiness::IedDisconnected:
+        return QStringLiteral("目标 IED 未连接");
+    case PointMatchReadiness::ReferenceUnavailable:
+        return QStringLiteral("IEC 61850 点位不存在或 Reference 不可用");
+    case PointMatchReadiness::PointStopped:
+        return QStringLiteral("目标点位未运行");
+    case PointMatchReadiness::TypeMismatch:
+        return QStringLiteral("目标点位类型不匹配");
+    case PointMatchReadiness::Ready:
+        return {};
+    }
+    return QStringLiteral("通信状态未知");
+}
+
+QString pointReadinessCode(PointMatchReadiness readiness)
+{
+    switch (readiness) {
+    case PointMatchReadiness::ServerStopped: return QStringLiteral("SERVER_STOPPED");
+    case PointMatchReadiness::ClientDisconnected: return QStringLiteral("CLIENT_DISCONNECTED");
+    case PointMatchReadiness::IedDisconnected: return QStringLiteral("IED_DISCONNECTED");
+    case PointMatchReadiness::ReferenceUnavailable: return QStringLiteral("REFERENCE_UNAVAILABLE");
+    case PointMatchReadiness::PointStopped: return QStringLiteral("POINT_STOPPED");
+    case PointMatchReadiness::TypeMismatch: return QStringLiteral("TYPE_MISMATCH");
+    case PointMatchReadiness::Ready: return {};
+    }
+    return QStringLiteral("READINESS_UNKNOWN");
+}
+
+QString reasonToolTip(const QString &reason, const QString &code)
+{
+    return code.isEmpty() ? reason : QStringLiteral("%1\n原因代码：%2").arg(reason, code);
+}
+
 /// 为关键状态列提供一致的颜色和标准图标，文本仍保留以便筛选、复制和导出核对。
 void setStatusItem(QTableWidget *table, int row, int column, const QString &text,
                    StatusTone tone, const QString &toolTip = {})
@@ -275,6 +315,10 @@ SequenceForwardingController::SequenceForwardingController(Ui::MainWindow *ui,
     , ui(ui)
     , m_engine(engine)
 {
+    m_runtimeReasonRefreshTimer.setSingleShot(true);
+    m_runtimeReasonRefreshTimer.setInterval(100);
+    connect(&m_runtimeReasonRefreshTimer, &QTimer::timeout, this,
+            &SequenceForwardingController::refreshRuntimeUnavailableReasons);
 }
 
 void SequenceForwardingController::init()
@@ -421,6 +465,10 @@ void SequenceForwardingController::init()
                 });
         connect(m_engine, &SequenceForwardingEngine::readinessChanged,
                 this, [this](bool) { updateActionButtons(); });
+        connect(m_engine, &SequenceForwardingEngine::pointReadinessChanged, this, [this]() {
+            if (!m_runtimeUnavailableRows.isEmpty())
+                m_runtimeReasonRefreshTimer.start();
+        });
         connect(m_engine, &SequenceForwardingEngine::stateChanged,
                 this, [this](const QString &) { updateActionButtons(); });
     }
@@ -434,6 +482,8 @@ void SequenceForwardingController::reloadTaskTables()
     // 运行队列已是不可变快照；运行中重载页面会掩盖实时状态，留待任务结束后刷新。
     if (m_engine && m_engine->isRunning())
         return;
+    m_runtimeReasonRefreshTimer.stop();
+    m_runtimeUnavailableRows.clear();
     const int projectId = DBManager::instance().isProjectOpen()
         ? DBManager::instance().currentProjectId() : 0;
     if (m_manualValuesProjectId != projectId) {
@@ -488,6 +538,8 @@ void SequenceForwardingController::reset()
     m_manualValues.clear();
     m_manualValuesProjectId = 0;
     m_acceptanceProgress.clear();
+    m_runtimeReasonRefreshTimer.stop();
+    m_runtimeUnavailableRows.clear();
     m_advancingManualYcPointId = 0;
     m_loadedProjectId = 0;
     m_taskTablesLoaded = false;
@@ -778,8 +830,9 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             }
         } else {
             // 主站多出的点没有 RCD，仅作参考，明确提示不可执行。
-            code = QStringLiteral("无对应RCD点");
+            code = QStringLiteral("RCD_POINT_MISSING");
         }
+        const QString unavailableReason = SequenceForwardingPolicy::executabilityReason(code);
 
         const int row = nextRow++;
         auto selectItem = std::make_unique<QTableWidgetItem>();
@@ -899,9 +952,14 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
                           ? (pointType == PointType::YX
                                  ? QStringLiteral("已成功转发过一次分和一次合")
                                  : QStringLiteral("已成功转发过至少一次遥测值"))
-                          : executable ? QStringLiteral("已满足转发前置条件") : code);
+                          : executable ? QStringLiteral("已满足转发前置条件")
+                                       : reasonToolTip(unavailableReason, code));
         setTextItem(table, row, kColumnSentValue, {});
-        setTextItem(table, row, kColumnReason, code);
+        SequenceForwardingTable::setReason(
+            table, row, unavailableReason,
+            executable ? SequenceForwardingTable::ReasonKind::None
+                       : SequenceForwardingTable::ReasonKind::StaticUnavailable,
+            code);
         setTextItem(table, row, kColumnFinishedAt, {});
 
         // Engine 按选择项内的稳定 RCD 主键创建快照，不依赖当前行号或显示排序。
@@ -969,6 +1027,7 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
         mapping.mappingStatus = QStringLiteral("CONFLICT");
     mapping = effectiveMapping(rcd, mapping, m_taskScdByReference);
     const QString code = SequenceForwardingPolicy::executabilityCode(pointType, rcd, mapping);
+    const QString unavailableReason = SequenceForwardingPolicy::executabilityReason(code);
     const bool executable = code.isEmpty();
     const bool accepted = executable
         && m_acceptanceProgress.value(rcdPointId).isAccepted(pointType);
@@ -1013,14 +1072,21 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
                         ? (pointType == PointType::YX
                                ? QStringLiteral("已成功转发过一次分和一次合")
                                : QStringLiteral("已成功转发过至少一次遥测值"))
-                        : code);
-                table->item(row, kColumnReason)->setText(code);
+                        : executable ? QStringLiteral("已满足转发前置条件")
+                                     : reasonToolTip(unavailableReason, code));
+                SequenceForwardingTable::setReason(
+                    table, row, unavailableReason,
+                    executable ? SequenceForwardingTable::ReasonKind::None
+                               : SequenceForwardingTable::ReasonKind::StaticUnavailable,
+                    code);
                 table->item(row, kColumnSentValue)->setText({});
                 table->item(row, kColumnFinishedAt)->setText({});
                 refilterRow(table, row);
             }
             executableCount += selection && selection->data(kRoleExecutable).toBool();
-            unmappedCount += table->item(row, kColumnReason)->text() == QStringLiteral("UNMAPPED");
+            unmappedCount += table->item(row, kColumnReason)
+                ->data(SequenceForwardingTable::ReasonCodeRole).toString()
+                == QStringLiteral("UNMAPPED");
         }
     }
     setTaskStatistics(pointType, table->rowCount(), executableCount, unmappedCount);
@@ -1284,21 +1350,71 @@ void SequenceForwardingController::resetManualYcValues(double ycValueOffset)
     updateActionButtons();
 }
 
-bool SequenceForwardingController::isSinglePointChannelReady(QTableWidget *table, int row) const
+PointMatchReadiness SequenceForwardingController::singlePointReadiness(
+    QTableWidget *table, int row) const
 {
     if (!m_engine || !table || row < 0 || row >= table->rowCount())
-        return false;
+        return PointMatchReadiness::ReferenceUnavailable;
     const QTableWidgetItem *referenceItem = table->item(row, kColumnRcdReference);
     const bool gatewayAction = referenceItem
         && gatewayNetworkTarget(referenceItem->text()).isValid();
-    if (gatewayAction)
-        return m_engine->isServerRunning();
     const QTableWidgetItem *targetItem = table->item(row, kColumnScdReference);
-    const QString targetReference = targetItem ? targetItem->text().trimmed() : QString();
+    const QString targetReference = gatewayAction && referenceItem
+        ? referenceItem->text().trimmed()
+        : targetItem ? targetItem->text().trimmed() : QString();
     const int pointType = table == ui->tbw_sequence_forwarding_yx
         ? PointType::YX : PointType::YC;
     // 单点入口必须检查当前目标 IED，不能被其他 IED 的在线 association 误放行。
-    return !targetReference.isEmpty() && m_engine->isPointReady(targetReference, pointType);
+    return targetReference.isEmpty()
+        ? PointMatchReadiness::ReferenceUnavailable
+        : m_engine->pointReadiness(targetReference, pointType);
+}
+
+void SequenceForwardingController::setRuntimeUnavailableReason(
+    QTableWidget *table, int row, PointMatchReadiness readiness)
+{
+    if (!table || readiness == PointMatchReadiness::Ready)
+        return;
+    SequenceForwardingTable::setReason(
+        table, row, pointReadinessReason(readiness),
+        SequenceForwardingTable::ReasonKind::RuntimeUnavailable,
+        pointReadinessCode(readiness));
+    m_runtimeUnavailableRows[table].insert(row);
+}
+
+void SequenceForwardingController::refreshRuntimeUnavailableReasons()
+{
+    if (!m_engine)
+        return;
+    for (QTableWidget *table : {ui->tbw_sequence_forwarding_yx,
+                                ui->tbw_sequence_forwarding_yc}) {
+        const QSet<int> trackedRows = m_runtimeUnavailableRows.value(table);
+        QSet<int> remainingRows;
+        for (int row : trackedRows) {
+            const QTableWidgetItem *reasonItem = table && row >= 0 && row < table->rowCount()
+                ? table->item(row, kColumnReason) : nullptr;
+            if (!reasonItem
+                || reasonItem->data(SequenceForwardingTable::ReasonKindRole).toInt()
+                    != static_cast<int>(SequenceForwardingTable::ReasonKind::RuntimeUnavailable)) {
+                continue;
+            }
+            const PointMatchReadiness readiness = singlePointReadiness(table, row);
+            if (readiness == PointMatchReadiness::Ready) {
+                SequenceForwardingTable::setReason(
+                    table, row, {}, SequenceForwardingTable::ReasonKind::None);
+                continue;
+            }
+            SequenceForwardingTable::setReason(
+                table, row, pointReadinessReason(readiness),
+                SequenceForwardingTable::ReasonKind::RuntimeUnavailable,
+                pointReadinessCode(readiness));
+            remainingRows.insert(row);
+        }
+        if (remainingRows.isEmpty())
+            m_runtimeUnavailableRows.remove(table);
+        else
+            m_runtimeUnavailableRows.insert(table, remainingRows);
+    }
 }
 
 bool SequenceForwardingController::setManualValueForRow(QTableWidget *table, int pointType,
@@ -1422,17 +1538,11 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
         startType(pointType, rcdPointIdForRow(table, row), useInvertedYxValue);
         return;
     }
-    if (!isSinglePointChannelReady(table, row)) {
-        const QTableWidgetItem *referenceItem = table->item(row, kColumnRcdReference);
-        const bool gatewayAction = referenceItem
-            && gatewayNetworkTarget(referenceItem->text()).isValid();
-        if (!m_engine->isServerRunning()) {
-            setStatusText(pointType,
-                          QStringLiteral("无法转发：请先启动 IEC 61850 Server。"));
-        } else if (!gatewayAction) {
-            setStatusText(pointType,
-                          QStringLiteral("无法转发：目标 IED 未连接或点位当前不可用。"));
-        }
+    const PointMatchReadiness readiness = singlePointReadiness(table, row);
+    if (readiness != PointMatchReadiness::Ready) {
+        const QString reason = pointReadinessReason(readiness);
+        setRuntimeUnavailableReason(table, row, readiness);
+        setStatusText(pointType, QStringLiteral("无法转发：%1。").arg(reason));
         updateActionButtons();
         return;
     }
@@ -1444,6 +1554,14 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
         // 表格设置值可能过期；每次双击都读取 Server 当前模型，再发送其反值。
         if (reference.isEmpty()
             || !m_engine->readCurrentYxValue(reference, currentYxValue)) {
+            // 读值失败不能被稍后到达的连接恢复定时器误清除；它只在再次读值成功后消失。
+            m_runtimeUnavailableRows[table].remove(row);
+            if (m_runtimeUnavailableRows.value(table).isEmpty())
+                m_runtimeUnavailableRows.remove(table);
+            SequenceForwardingTable::setReason(
+                table, row, QStringLiteral("无法读取当前遥信值"),
+                SequenceForwardingTable::ReasonKind::RuntimeUnavailable,
+                QStringLiteral("VALUE_UNREADABLE"));
             setStatusText(pointType, QStringLiteral("无法转发：无法读取当前遥信值。"));
             return;
         }
@@ -1454,9 +1572,14 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
         return;
     }
     const bool advanceManualYc = pointType == PointType::YC && isManualTransferMode();
-    if (!startType(pointType, rcdPointIdForRow(table, row), invertedYx, advanceManualYc,
-                   invertedYx ? QVariant(currentYxValue) : QVariant())
-        && invertedYx) {
+    const bool started = startType(
+        pointType, rcdPointIdForRow(table, row), invertedYx, advanceManualYc,
+        invertedYx ? QVariant(currentYxValue) : QVariant());
+    if (started) {
+        m_runtimeUnavailableRows[table].remove(row);
+        if (m_runtimeUnavailableRows.value(table).isEmpty())
+            m_runtimeUnavailableRows.remove(table);
+    } else if (invertedYx) {
         // 读取后若任务尚未真正启动，恢复实时值，不能把计划值伪装成已落地状态。
         setManualValueForRow(table, pointType, row, currentYxValue);
     }

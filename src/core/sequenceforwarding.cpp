@@ -121,6 +121,29 @@ QString executabilityCode(int pointType, const RcdPointRecord &rcd,
     return {};
 }
 
+QString executabilityReason(const QString &code)
+{
+    if (code.isEmpty())
+        return {};
+    if (code == QLatin1String(kCodeUnmapped))
+        return QStringLiteral("未建立 RCD 到 IEC 61850 点的映射");
+    if (code == QLatin1String(kCodeMappingConflict))
+        return QStringLiteral("映射冲突或映射信息不完整");
+    if (code == QLatin1String(kCodeTypeMismatch))
+        return QStringLiteral("RCD 与 IEC 61850 点类型不一致");
+    if (code == QLatin1String(kCodeReferenceEmpty))
+        return QStringLiteral("IEC 61850 Reference 为空");
+    if (code == QLatin1String(kCodeDirectionUnsupported))
+        return QStringLiteral("该点类型不支持顺序转发");
+    if (code == QLatin1String(kCodeOrderInvalid))
+        return QStringLiteral("RCD 类型内顺序无效");
+    if (code == QLatin1String("SCD_POINT_MISSING"))
+        return QStringLiteral("对应的 SCD 点不存在");
+    if (code == QLatin1String("RCD_POINT_MISSING"))
+        return QStringLiteral("无对应 RCD 点");
+    return code;
+}
+
 bool isHomogeneous(const QVector<SequenceForwardingItem> &items)
 {
     if (items.isEmpty())

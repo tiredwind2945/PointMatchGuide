@@ -44,6 +44,8 @@ public:
     bool isLinkReady() const;
     /// 检查目标 Reference、类型及所属 IED 的实时转发就绪状态。
     bool isPointReady(const QString &reference, int pointType) const;
+    /// 返回目标点的结构化实时就绪原因，供 UI 显示准确的不可执行说明。
+    PointMatchReadiness pointReadiness(const QString &reference, int pointType) const;
     /// 读取 Server 当前遥信值；双击反向变位必须以模型实时值为准。
     bool readCurrentYxValue(const QString &reference, bool &value) const;
     /// 仅校验启动前置条件，不修改当前任务状态，供 Controller 先持久化队列快照。
@@ -63,6 +65,8 @@ public slots:
 signals:
     void stateChanged(const QString &state);
     void readinessChanged(bool ready);
+    /// 任一 Client/Server 状态变化时触发；页面应自行节流并只复查必要的点。
+    void pointReadinessChanged();
     void pointStarted(int queueIndex, int total, const SequenceForwardingItem &item);
     /// 在首次提交写入前同步发布。持久化失败的接收方可 stop() 阻止本次派发。
     void pointDispatching(int queueIndex, const SequenceForwardingItem &item);

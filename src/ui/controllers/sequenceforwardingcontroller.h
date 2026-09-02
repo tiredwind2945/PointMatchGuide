@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QHash>
 #include <QSet>
+#include <QTimer>
 #include <QVector>
 
 #include "core/sequenceforwarding.h"
@@ -18,6 +19,7 @@ class SequenceForwardingEngine;
 enum class SequenceForwardingFinishReason;
 struct SequenceForwardingItem;
 struct SequenceForwardingResult;
+enum class PointMatchReadiness;
 
 /// 顺序转发页面控制器。
 ///
@@ -69,8 +71,13 @@ private:
     void loadConfig();
     void saveConfig();
     void startCurrentType(int pointType);
-    /// 单点转发使用实时通信状态做前置门禁，避免双击入口绕过右键可用性判断。
-    bool isSinglePointChannelReady(QTableWidget *table, int row) const;
+    /// 单点转发返回结构化实时就绪状态，避免把 IED 离线与点位错误混为一类。
+    PointMatchReadiness singlePointReadiness(QTableWidget *table, int row) const;
+    /// 标记一次运行时不可执行原因，并仅跟踪该行用于通信恢复后的局部复查。
+    void setRuntimeUnavailableReason(QTableWidget *table, int row,
+                                     PointMatchReadiness readiness);
+    /// 只复查曾因通信状态失败的行，不扫描完整任务表。
+    void refreshRuntimeUnavailableReasons();
     /// 把双击单点的下一次发送值同步写入缓存和只读展示单元格。
     bool setManualValueForRow(QTableWidget *table, int pointType, int row,
                               const QVariant &value, bool updateActions = true);
@@ -115,6 +122,10 @@ private:
     int m_manualValuesProjectId = 0;
     /// 从成功 attempt 恢复并在本次运行中持续累计的逐点验收进度。
     QHash<int, SequenceForwardingAcceptanceProgress> m_acceptanceProgress;
+    /// 每张表仅保存曾被实时通信门禁拦截的行；通信风暴下不触发全表刷新。
+    QHash<QTableWidget *, QSet<int>> m_runtimeUnavailableRows;
+    /// 合并密集的 Client 上下线通知，避免 170 个 IED 接入时重复刷新原因。
+    QTimer m_runtimeReasonRefreshTimer;
     /// 仅标记由双击发起的单点手动遥测，成功后推进下一次发送值。
     int m_advancingManualYcPointId = 0;
     /// 仅用于页面切换的轻量判断；导入完成时仍通过 reloadTaskTables 强制刷新。

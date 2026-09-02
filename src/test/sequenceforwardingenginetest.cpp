@@ -667,6 +667,12 @@ int runPolicyTests()
     ok &= require(SequenceForwardingPolicy::executabilityCode(PointType::YX, rcd, mapping)
                       == QStringLiteral("UNMAPPED"),
                   "未映射应返回 UNMAPPED");
+    ok &= require(SequenceForwardingPolicy::executabilityReason(QStringLiteral("UNMAPPED"))
+                      == QStringLiteral("未建立 RCD 到 IEC 61850 点的映射"),
+                  "稳定原因代码应转换为可读中文");
+    ok &= require(SequenceForwardingPolicy::executabilityReason(QStringLiteral("CUSTOM_REASON"))
+                      == QStringLiteral("CUSTOM_REASON"),
+                  "未知原因代码必须保留原文");
     mapping.id = 9;
     mapping.mappingStatus = QStringLiteral("MANUAL");
     mapping.scdPointId = 0;

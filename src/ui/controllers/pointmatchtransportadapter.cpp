@@ -53,6 +53,13 @@ bool PointMatchTransportAdapter::readYXValue(const QString &reference, bool &val
 
 bool PointMatchTransportAdapter::isAsyncPointReady(const QString &reference, int pointType) const
 { return m_simu61850 && m_simu61850->isPointReady(reference, pointType, false); }
+PointMatchReadiness PointMatchTransportAdapter::asyncPointReadiness(
+    const QString &reference, int pointType) const
+{
+    return m_simu61850
+        ? m_simu61850->pointReadiness(reference, pointType, false)
+        : PointMatchReadiness::ServerStopped;
+}
 quint64 PointMatchTransportAdapter::requestUpdate(const QString &reference, int pointType,
                                                   const QVariant &value, const QDateTime &timestamp)
 { return m_simu61850 ? m_simu61850->requestUpdate(reference, pointType, value, timestamp) : 0; }

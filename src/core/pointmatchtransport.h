@@ -4,6 +4,18 @@
 #include <QDateTime>
 #include <QVariant>
 
+/// IEC 61850 单点发送前的结构化就绪结果；协议层只返回状态，不包含界面文案。
+enum class PointMatchReadiness
+{
+    Ready,
+    ServerStopped,
+    ClientDisconnected,
+    IedDisconnected,
+    ReferenceUnavailable,
+    PointStopped,
+    TypeMismatch
+};
+
 /// 自动对点所需的通信端口。
 ///
 /// 业务引擎只依赖该抽象，不依赖任何界面控制器；界面层负责提供协议适配器。
@@ -38,6 +50,17 @@ public:
     /// 异步转发只检查本地就绪快照，协议引用检查由 Worker 在写入时完成。
     virtual bool isAsyncPointReady(const QString &reference, int pointType) const
     { return is61850PointReady(reference, pointType); }
+    /// 返回异步转发的具体未就绪原因；未提供精细实现的适配器仍可沿用布尔接口。
+    virtual PointMatchReadiness asyncPointReadiness(const QString &reference,
+                                                    int pointType) const
+    {
+        if (!is61850ServerRunning())
+            return PointMatchReadiness::ServerStopped;
+        if (!hasRequiredReportReceivers())
+            return PointMatchReadiness::ClientDisconnected;
+        return isAsyncPointReady(reference, pointType)
+            ? PointMatchReadiness::Ready : PointMatchReadiness::ReferenceUnavailable;
+    }
     /// 返回 0 表示未提交。非零请求必须异步通知一次终态；不得回退到阻塞写入。
     virtual quint64 requestUpdate(const QString &, int, const QVariant &, const QDateTime &)
     { return 0; }

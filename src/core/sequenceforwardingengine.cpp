@@ -42,7 +42,14 @@ bool SequenceForwardingEngine::isServerRunning() const
 
 bool SequenceForwardingEngine::isPointReady(const QString &reference, int pointType) const
 {
-    return m_transport && m_transport->isAsyncPointReady(reference, pointType);
+    return pointReadiness(reference, pointType) == PointMatchReadiness::Ready;
+}
+
+PointMatchReadiness SequenceForwardingEngine::pointReadiness(const QString &reference,
+                                                             int pointType) const
+{
+    return m_transport ? m_transport->asyncPointReadiness(reference, pointType)
+                       : PointMatchReadiness::ServerStopped;
 }
 
 bool SequenceForwardingEngine::readCurrentYxValue(const QString &reference, bool &value) const
@@ -474,6 +481,7 @@ void SequenceForwardingEngine::finishRun(SequenceForwardingFinishReason reason)
 
 void SequenceForwardingEngine::onChannelStateChanged()
 {
+    emit pointReadinessChanged();
     const bool ready = isLinkReady();
     const bool serverRunning = isServerRunning();
     if (ready != m_lastNotifiedReady

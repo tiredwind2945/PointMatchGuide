@@ -188,6 +188,8 @@ bool restoredSelection(int rcdPointId, bool executable,
 /// TYPE_MISMATCH / DIRECTION_UNSUPPORTED / ORDER_INVALID 等）。
 QString executabilityCode(int pointType, const RcdPointRecord &rcd,
                           const PointMappingRecord &mapping);
+/// 将稳定原因代码转换为面向操作者的中文说明；未知代码保留原文，便于诊断。
+QString executabilityReason(const QString &code);
 
 /// 顺序转发任务表的一行描述。
 /// 行以主站点表为基准：masterPointId > 0 为主站行；对应到 RCD 时 rcdPointId > 0。

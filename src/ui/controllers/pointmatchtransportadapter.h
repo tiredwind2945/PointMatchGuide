@@ -22,6 +22,8 @@ public:
     bool is61850PointReady(const QString &reference, int pointType) const override;
     bool is61850PointChannelReady(const QString &reference, int pointType) const override;
     bool isAsyncPointReady(const QString &reference, int pointType) const override;
+    PointMatchReadiness asyncPointReadiness(const QString &reference,
+                                            int pointType) const override;
     quint64 requestUpdate(const QString &reference, int pointType, const QVariant &value,
                           const QDateTime &timestamp) override;
     void cancelUpdate(quint64 requestId) override;

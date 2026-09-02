@@ -79,6 +79,32 @@ QIcon SequenceForwardingTable::executionStatusIcon(ExecutionStatusVisual visual)
     return accepted;
 }
 
+void SequenceForwardingTable::setReason(QTableWidget *table, int row, const QString &detail,
+                                        ReasonKind kind, const QString &technicalCode)
+{
+    if (!table || row < 0 || row >= table->rowCount())
+        return;
+    QString text;
+    if (!detail.isEmpty()) {
+        if (kind == ReasonKind::StaticUnavailable || kind == ReasonKind::RuntimeUnavailable)
+            text = QStringLiteral("不可执行：") + detail;
+        else if (kind == ReasonKind::ExecutionFailure)
+            text = QStringLiteral("执行失败：") + detail;
+        else if (kind == ReasonKind::NotExecuted)
+            text = QStringLiteral("未执行：") + detail;
+        else
+            text = detail;
+    } else {
+        kind = ReasonKind::None;
+    }
+    put(table, row, ReasonColumn, text);
+    QTableWidgetItem *item = table->item(row, ReasonColumn);
+    item->setData(ReasonKindRole, static_cast<int>(kind));
+    item->setData(ReasonCodeRole, technicalCode);
+    item->setToolTip(technicalCode.isEmpty()
+        ? text : QStringLiteral("%1\n原因代码：%2").arg(text, technicalCode));
+}
+
 void SequenceForwardingTable::beginRun(QTableWidget *table, const QSet<int> &selectedRcdIds,
                                        bool preserveUnselected)
 {
@@ -89,8 +115,9 @@ void SequenceForwardingTable::beginRun(QTableWidget *table, const QSet<int> &sel
         if (!selected && preserveUnselected)
             continue;
         put(table, row, StatusColumn, selected ? QStringLiteral("未执行") : QStringLiteral("未参与本轮"));
-        for (int column : {SentValueColumn, ReasonColumn, FinishedAtColumn})
+        for (int column : {SentValueColumn, FinishedAtColumn})
             put(table, row, column, {});
+        setReason(table, row, {}, ReasonKind::None);
     }
 }
 
@@ -110,7 +137,12 @@ void SequenceForwardingTable::applyResult(QTableWidget *table,
             status->setIcon(executionStatusIcon(ExecutionStatusVisual::Completed));
         status->setToolTip(result.reason);
         put(table, row, SentValueColumn, pending ? QString() : result.sentValue);
-        put(table, row, ReasonColumn, result.reason);
+        const ReasonKind reasonKind = result.status == QLatin1String("COMPLETED")
+            ? ReasonKind::None
+            : pending ? ReasonKind::NotExecuted : ReasonKind::ExecutionFailure;
+        setReason(table, row,
+                  result.status == QLatin1String("COMPLETED") ? QString() : result.reason,
+                  reasonKind);
         put(table, row, FinishedAtColumn, pending ? QString()
             : result.finishedAt.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss")));
     }

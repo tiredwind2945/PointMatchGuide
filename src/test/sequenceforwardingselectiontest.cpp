@@ -36,6 +36,14 @@ public:
     bool hasRequiredReportReceivers() const override { return reportReceiverReady; }
     bool is61850PointReady(const QString &, int) const override { return pointReady; }
     bool isAsyncPointReady(const QString &, int) const override { return pointReady; }
+    PointMatchReadiness asyncPointReadiness(const QString &, int) const override
+    {
+        if (!serverRunning)
+            return PointMatchReadiness::ServerStopped;
+        if (!reportReceiverReady)
+            return PointMatchReadiness::ClientDisconnected;
+        return pointReady ? PointMatchReadiness::Ready : pointReadinessFailure;
+    }
     bool readYXValue(const QString &, bool &value) const override
     {
         value = yxValue;
@@ -71,6 +79,7 @@ public:
     bool serverRunning = true;
     bool reportReceiverReady = true;
     bool pointReady = true;
+    PointMatchReadiness pointReadinessFailure = PointMatchReadiness::IedDisconnected;
     bool yxReadable = true;
     bool yxValue = false;
     bool completeUpdates = false;
@@ -367,7 +376,9 @@ void SequenceForwardingSelectionTest::missingChildAndFailedSave()
     QCoreApplication::processEvents();
     QVERIFY(!table->item(0, Select)->data(ExecutableRole).toBool());
     QCOMPARE(table->item(0, Select)->checkState(), Qt::Unchecked);
-    QCOMPARE(table->item(0, Reason)->text(), QStringLiteral("UNMAPPED"));
+    QCOMPARE(table->item(0, Reason)->text(),
+             QStringLiteral("不可执行：未建立 RCD 到 IEC 61850 点的映射"));
+    QVERIFY(table->item(0, Reason)->toolTip().contains(QStringLiteral("UNMAPPED")));
     // 旧实现会销毁编辑器，所以每个阶段都从真实表格重新取控件。
     combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
     QTest::keyClick(combo, Qt::Key_Up);
@@ -424,7 +435,9 @@ void SequenceForwardingSelectionTest::typeMismatchPreservesFiltersAndManualValue
         Q_ARG(int, Reference), Q_ARG(QString, reference(0, 0))));
     QVERIFY(!table->isRowHidden(0));
     QTest::keyClick(child, Qt::Key_End);
-    QCOMPARE(table->item(0, Reason)->text(), QStringLiteral("TYPE_MISMATCH"));
+    QCOMPARE(table->item(0, Reason)->text(),
+             QStringLiteral("不可执行：RCD 与 IEC 61850 点类型不一致"));
+    QVERIFY(table->item(0, Reason)->toolTip().contains(QStringLiteral("TYPE_MISMATCH")));
     QVERIFY(table->isRowHidden(0));
     QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
     QTest::keyClick(child, Qt::Key_Home);
@@ -516,12 +529,40 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady_data
     QTest::addColumn<bool>("serverRunning");
     QTest::addColumn<bool>("receiverReady");
     QTest::addColumn<bool>("pointReady");
-    QTest::newRow("YX-server-stopped") << PointType::YX << false << false << false;
-    QTest::newRow("YC-server-stopped") << PointType::YC << false << false << false;
-    QTest::newRow("YX-client-disconnected") << PointType::YX << true << false << false;
-    QTest::newRow("YC-client-disconnected") << PointType::YC << true << false << false;
-    QTest::newRow("YX-other-ied-connected") << PointType::YX << true << true << false;
-    QTest::newRow("YC-other-ied-connected") << PointType::YC << true << true << false;
+    QTest::addColumn<int>("pointFailure");
+    QTest::addColumn<QString>("expectedReason");
+    QTest::addColumn<QString>("expectedCode");
+    const int iedDisconnected = static_cast<int>(PointMatchReadiness::IedDisconnected);
+    const int referenceUnavailable = static_cast<int>(PointMatchReadiness::ReferenceUnavailable);
+    const QString serverStopped = QStringLiteral("不可执行：IEC 61850 Server 未启动");
+    const QString clientDisconnected = QStringLiteral("不可执行：IEC 61850 Client 未连接");
+    const QString iedUnavailable = QStringLiteral("不可执行：目标 IED 未连接");
+    const QString pointUnavailable =
+        QStringLiteral("不可执行：IEC 61850 点位不存在或 Reference 不可用");
+    QTest::newRow("YX-server-stopped")
+        << PointType::YX << false << false << false << iedDisconnected << serverStopped
+        << QStringLiteral("SERVER_STOPPED");
+    QTest::newRow("YC-server-stopped")
+        << PointType::YC << false << false << false << iedDisconnected << serverStopped
+        << QStringLiteral("SERVER_STOPPED");
+    QTest::newRow("YX-client-disconnected")
+        << PointType::YX << true << false << false << iedDisconnected << clientDisconnected
+        << QStringLiteral("CLIENT_DISCONNECTED");
+    QTest::newRow("YC-client-disconnected")
+        << PointType::YC << true << false << false << iedDisconnected << clientDisconnected
+        << QStringLiteral("CLIENT_DISCONNECTED");
+    QTest::newRow("YX-other-ied-connected")
+        << PointType::YX << true << true << false << iedDisconnected << iedUnavailable
+        << QStringLiteral("IED_DISCONNECTED");
+    QTest::newRow("YC-other-ied-connected")
+        << PointType::YC << true << true << false << iedDisconnected << iedUnavailable
+        << QStringLiteral("IED_DISCONNECTED");
+    QTest::newRow("YX-point-unavailable")
+        << PointType::YX << true << true << false << referenceUnavailable << pointUnavailable
+        << QStringLiteral("REFERENCE_UNAVAILABLE");
+    QTest::newRow("YC-point-unavailable")
+        << PointType::YC << true << true << false << referenceUnavailable << pointUnavailable
+        << QStringLiteral("REFERENCE_UNAVAILABLE");
 }
 
 void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
@@ -530,11 +571,15 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
     QFETCH(bool, serverRunning);
     QFETCH(bool, receiverReady);
     QFETCH(bool, pointReady);
+    QFETCH(int, pointFailure);
+    QFETCH(QString, expectedReason);
+    QFETCH(QString, expectedCode);
     QVERIFY(seed(type, 1));
     RecordingTransport transport;
     transport.serverRunning = serverRunning;
     transport.reportReceiverReady = receiverReady;
     transport.pointReady = pointReady;
+    transport.pointReadinessFailure = static_cast<PointMatchReadiness>(pointFailure);
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
@@ -548,6 +593,23 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
              type == PointType::YC ? QStringLiteral("1.1") : QString());
     QCOMPARE(transport.updateValues.size(), 0);
     QVERIFY(table->toolTip().startsWith(QStringLiteral("无法转发：")));
+    QCOMPARE(table->item(0, Reason)->text(), expectedReason);
+    QVERIFY(table->item(0, Reason)->toolTip().contains(expectedCode));
+
+    // 通信条件恢复后由合并定时器只复查已失败行，不需要再次双击才清除。
+    transport.serverRunning = true;
+    transport.reportReceiverReady = true;
+    transport.pointReady = true;
+    emit transport.channelStateChanged();
+    QTRY_VERIFY(table->item(0, Reason)->text().isEmpty());
+
+    // 清除临时原因后仍必须能够正常执行，且不能重新写入旧原因。
+    transport.completeUpdates = true;
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.updateValues.size(), 1);
+    QVERIFY(table->item(0, Reason)->text().isEmpty());
 }
 
 void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue_data()
@@ -622,6 +684,9 @@ void SequenceForwardingSelectionTest::unreadableYxDoubleClickIsSilent()
     QCOMPARE(transport.updateValues.size(), 0);
     QVERIFY(table->item(0, Manual)->text().isEmpty());
     QVERIFY(table->toolTip().contains(QStringLiteral("无法读取当前遥信值")));
+    QCOMPARE(table->item(0, Reason)->text(),
+             QStringLiteral("不可执行：无法读取当前遥信值"));
+    QVERIFY(table->item(0, Reason)->toolTip().contains(QStringLiteral("VALUE_UNREADABLE")));
 }
 
 void SequenceForwardingSelectionTest::failedYxDoubleClickRetriesModelInverse()
@@ -642,6 +707,7 @@ void SequenceForwardingSelectionTest::failedYxDoubleClickRetriesModelInverse()
     QCOMPARE(transport.updateValues.size(), 1);
     QCOMPARE(transport.updateValues.at(0), QVariant(true));
     QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("分"));
+    QVERIFY(table->item(0, Reason)->text().startsWith(QStringLiteral("执行失败：")));
 
     // 模型仍为“分”，下一次必须继续尝试发送“合”，不能按失败的计划值反向。
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,

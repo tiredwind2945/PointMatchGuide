@@ -31,7 +31,12 @@ int main(int argc, char **argv)
     applyResult(&table, result);
     ok &= table.item(0, StatusColumn)->text() == QStringLiteral("已完成")
         && table.item(0, StatusColumn)->icon().cacheKey() == completedIcon
+        && table.item(0, ReasonColumn)->text().isEmpty()
         && table.item(1, SentValueColumn)->text() == result.sentValue;
+    setReason(&table, 2, QStringLiteral("未建立映射"), ReasonKind::StaticUnavailable,
+              QStringLiteral("UNMAPPED"));
+    ok &= table.item(2, ReasonColumn)->text() == QStringLiteral("不可执行：未建立映射")
+        && table.item(2, ReasonColumn)->toolTip().contains(QStringLiteral("UNMAPPED"));
     // 手动单点开始时只重置当前点，其他行保留此前的状态和结果。
     table.item(2, StatusColumn)->setText(QStringLiteral("历史状态"));
     table.item(2, SentValueColumn)->setText(QStringLiteral("历史值"));
@@ -52,12 +57,14 @@ int main(int argc, char **argv)
     result.status = QStringLiteral("PENDING");
     applyResult(&table, result);
     ok &= table.item(0, StatusColumn)->text() == QStringLiteral("未执行")
+        && table.item(0, ReasonColumn)->text() == QStringLiteral("未执行：上一轮原因")
         && table.item(0, SentValueColumn)->text().isEmpty()
         && table.item(0, FinishedAtColumn)->text().isEmpty();
     result.status = QStringLiteral("PARTIAL");
     result.sentValue = QStringLiteral("分");
     applyResult(&table, result);
     ok &= table.item(1, StatusColumn)->text() == QStringLiteral("部分完成")
+        && table.item(1, ReasonColumn)->text() == QStringLiteral("执行失败：上一轮原因")
         && table.item(1, SentValueColumn)->text() == QStringLiteral("分");
     if (!ok)
         qCritical() << "Run reset/stop projection retained stale or incomplete row data";
