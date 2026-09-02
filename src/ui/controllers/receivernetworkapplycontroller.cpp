@@ -1,8 +1,8 @@
 #include "receivernetworkapplycontroller.h"
-#include "app/continuoussntphelper.h"
-#include "app/privilegedsockettransfer.h"
-#include "app/iec61850timesynchelper.h"
-#include "include/networkhelper.h"
+#include "platform/timesync/continuoussntprunner.h"
+#include "platform/privilege/privilegedsockettransfer.h"
+#include "platform/timesync/iec61850timesyncservice.h"
+#include "platform/network/networkhelper.h"
 #include "core/managednetworktransaction.h"
 #include "logging/logcategories.h"
 
@@ -57,7 +57,7 @@ void writeTimeSyncTrace(const QJsonObject &timeSync)
             << QStringLiteral("SNTP 诊断达到上限，省略 %1 条事件").arg(omitted);
     }
     const QString diagnosis =
-        Iec61850TimeSyncHelper::noResponseDiagnosis(timeSync);
+        Iec61850TimeSyncService::noResponseDiagnosis(timeSync);
     if (!diagnosis.isEmpty()) {
         qCWarning(logCommPacketNtp).noquote()
             << QStringLiteral("DIAG code=NO_RESPONSE_AFTER_TX %1").arg(diagnosis);
@@ -201,7 +201,7 @@ void ReceiverNetworkApplyController::applyRequest(
                 m_processOutput.remove(0, newline + 1);
                 QString event;
                 ManagedNetworkFeedback feedback;
-                if (!ContinuousSntpHelper::decodeEvent(line, &event, &feedback))
+                if (!ContinuousSntpRunner::decodeEvent(line, &event, &feedback))
                     continue;
                 const bool ready = event == QStringLiteral("ready");
                 updateTimeSyncFeedback(feedback, true);

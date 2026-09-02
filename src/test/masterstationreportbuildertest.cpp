@@ -1,5 +1,5 @@
 #include "core/reportbuilder.h"
-#include "core/projectmode.h"
+#include "pointmatch/common/core/projectmode.h"
 
 #include <QCoreApplication>
 #include <QDebug>

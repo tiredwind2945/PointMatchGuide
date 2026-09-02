@@ -1,4 +1,4 @@
-#include "store/channelconfigstore.h"
+#include "store/configuration/channelconfigstore.h"
 #include "core/iec61850receiverconfig.h"
 
 #include <QCoreApplication>

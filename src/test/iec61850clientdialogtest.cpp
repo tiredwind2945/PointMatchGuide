@@ -1,5 +1,5 @@
-#include "ui/dialogs/iec61850clientdialog.h"
-#include "ui/themestyle.h"
+#include "tools/iec61850client/iec61850clientdialog.h"
+#include "ui/theme/themestyle.h"
 
 #include <QComboBox>
 #include <QFrame>

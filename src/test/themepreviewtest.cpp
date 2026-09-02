@@ -1,8 +1,8 @@
 // 独立主题服务与真实菜单测试；只使用临时设置，不启动主程序。
 #include "themepreviewtest.h"
 #include "custom_widgets/themepreviewbutton.h"
-#include "ui/thememanager.h"
-#include "ui/themestyle.h"
+#include "ui/theme/thememanager.h"
+#include "ui/theme/themestyle.h"
 
 #include <QAction>
 #include <QApplication>

@@ -10,7 +10,7 @@ add_subdirectory(test/themepreview)
 # ====================================================================
 add_executable(pmg_104_smoke
     test/iec104smoketest.cpp
-    core/ptmverifier.cpp
+    pointmatch/common/core/ptmverifier.cpp
 )
 target_include_directories(pmg_104_smoke PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -55,10 +55,10 @@ add_test(NAME pointtype COMMAND pmg_pointtype_test)
 # 对点模式能力策略单元测试（防止正式模式误加载主站侧功能）
 add_executable(pmg_projectmode_test
     test/projectmodetest.cpp
-    core/projectmode.cpp
+    pointmatch/common/core/projectmode.cpp
 )
 target_include_directories(pmg_projectmode_test PRIVATE
-    ${PROJECT_SOURCE_DIR}/core
+    ${PROJECT_SOURCE_DIR}
 )
 target_link_libraries(pmg_projectmode_test PRIVATE Qt5::Core)
 add_test(NAME projectmode COMMAND pmg_projectmode_test)
@@ -66,7 +66,7 @@ add_test(NAME projectmode COMMAND pmg_projectmode_test)
 # RCD 顺序持久化测试：顺序按点类型隔离、读取稳定且拒绝非法或重复值。
 add_executable(pmg_pointtablestore_test
     test/pointtablestoretest.cpp
-    store/pointtablestore.cpp
+    store/pointdata/pointtablestore.cpp
 )
 target_include_directories(pmg_pointtablestore_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -80,10 +80,13 @@ add_test(NAME pointtablestore COMMAND pmg_pointtablestore_test)
 # 顺序转发按“领域/执行、存储、报告”组织测试源码；保留六个 CTest 分组。
 add_executable(pmg_sequenceforwardingtable_test
     test/sequenceforwardingtabletest.cpp
-    ui/controllers/sequenceforwardingtable.cpp
-    core/sequenceforwarding.cpp
+    pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
     core/gatewaynetworkpolicy.cpp)
-target_include_directories(pmg_sequenceforwardingtable_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_include_directories(pmg_sequenceforwardingtable_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
 target_link_libraries(pmg_sequenceforwardingtable_test PRIVATE Qt5::Widgets)
 set_target_properties(pmg_sequenceforwardingtable_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME sequenceforwardingtable COMMAND pmg_sequenceforwardingtable_test)
@@ -92,8 +95,8 @@ set_tests_properties(sequenceforwardingtable PROPERTIES TIMEOUT 30 LABELS "ui;se
 # 不启动协议服务：模拟接入状态和报文突发，验证界面限流及点准入即时更新。
 add_executable(pmg_iec61850uiburst_test
     test/iec61850uibursttest.cpp
-    ui/framepreviewbuffer.cpp
-    ui/framepreviewbuffer.h
+    custom_widgets/framepreviewbuffer.cpp
+    custom_widgets/framepreviewbuffer.h
     custom_widgets/communicationeventwidget.cpp
     custom_widgets/communicationeventwidget.h
     custom_widgets/framepreviewwidget.cpp
@@ -144,12 +147,12 @@ set_tests_properties(iec61850dataupdaterequest PROPERTIES TIMEOUT 30 LABELS "uni
 
 add_executable(pmg_sequenceforwardingengine_test
     test/sequenceforwardingenginetest.cpp
-    core/sequenceforwardingengine.cpp
-    core/sequenceforwardingengine.h
-    core/sequenceforwarding.cpp
-    core/sequenceforwarding.h
+    pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
+    pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwarding.h
     core/gatewaynetworkpolicy.cpp
-    core/pointmatchtransport.h
+    pointmatch/common/core/pointmatchtransport.h
 )
 target_include_directories(pmg_sequenceforwardingengine_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -164,14 +167,14 @@ add_test(NAME sequenceforwardingpolicy COMMAND pmg_sequenceforwardingengine_test
 # Store 单元回归与 Engine/Store 写入失败集成共用源码和目标。
 add_executable(pmg_sequenceforwardingstore_test
     test/sequenceforwardingstoretest.cpp
-    core/sequenceforwarding.cpp
-    core/sequenceforwarding.h
+    pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwarding.h
     core/gatewaynetworkpolicy.cpp
-    core/sequenceforwardingengine.cpp
-    core/sequenceforwardingengine.h
-    core/pointmatchtransport.h
-    store/sequenceforwardingstore.cpp
-    store/sequenceforwardingstore.h
+    pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
+    pointmatch/common/core/pointmatchtransport.h
+    pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
+    pointmatch/sequenceforwarding/store/sequenceforwardingstore.h
 )
 target_include_directories(pmg_sequenceforwardingstore_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -236,11 +239,11 @@ add_executable(pmg_sequenceforwardingreport_test
     core/reportpdfwriter.cpp
     core/reportpdfwriter.h
     core/reportbuilder.h
-    core/sequenceforwarding.cpp
-    core/sequenceforwarding.h
+    pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwarding.h
     core/gatewaynetworkpolicy.cpp
-    core/projectmode.cpp
-    core/projectmode.h
+    pointmatch/common/core/projectmode.cpp
+    pointmatch/common/core/projectmode.h
 )
 target_include_directories(pmg_sequenceforwardingreport_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -256,8 +259,8 @@ add_test(NAME sequenceforwardingpdfreport COMMAND pmg_sequenceforwardingreport_t
 # 主厂站自动对点核心链路：104 接收、唯一映射、转换与 61850 更新。
 add_executable(pmg_masterstationpointmatchengine_test
     test/masterstationpointmatchenginetest.cpp
-    core/masterstationpointmatchengine.cpp
-    core/pointmatchtransport.h
+    pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
+    pointmatch/common/core/pointmatchtransport.h
 )
 target_include_directories(pmg_masterstationpointmatchengine_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -285,11 +288,14 @@ add_test(NAME iec104initializationmarker COMMAND pmg_iec104initializationmarker_
 # 主厂站自动对点运行和点级结果持久化回归。
 add_executable(pmg_masterstationpointmatchstore_test
     test/masterstationpointmatchstoretest.cpp
-    store/masterstationpointmatchstore.cpp
-    core/masterstationpointmatchengine.cpp
-    core/pointmatchtransport.h
+    pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
+    pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
+    pointmatch/common/core/pointmatchtransport.h
 )
-target_include_directories(pmg_masterstationpointmatchstore_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_include_directories(pmg_masterstationpointmatchstore_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/core
+)
 target_link_libraries(pmg_masterstationpointmatchstore_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_masterstationpointmatchstore_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
 add_test(NAME masterstationpointmatchstore COMMAND pmg_masterstationpointmatchstore_test)
@@ -297,7 +303,7 @@ add_test(NAME masterstationpointmatchstore COMMAND pmg_masterstationpointmatchst
 # 主厂站自动对点报告纯逻辑：状态归类、暂停口径、运行摘要和专用明细字段。
 add_executable(pmg_masterstationreportbuilder_test
     test/masterstationreportbuildertest.cpp
-    core/masterstationreportbuilder.cpp
+    pointmatch/masterstationpointmatch/core/masterstationreportbuilder.cpp
 )
 target_include_directories(pmg_masterstationreportbuilder_test PRIVATE ${PROJECT_SOURCE_DIR})
 # reportbuilder.h 通过 dataparsers.h 使用 PowerCommCore 的公共数据类型；
@@ -313,12 +319,12 @@ add_test(NAME masterstationreportbuilder COMMAND pmg_masterstationreportbuilder_
 # 核心业务纯逻辑测试：对点值/品质判定、Reference 匹配、后台告警核对。
 add_executable(pmg_corelogic_test
     test/corelogictest.cpp
-    core/ptmverifier.cpp
-    core/refmatcher.cpp
+    pointmatch/common/core/ptmverifier.cpp
+    projectdata/matching/refmatcher.cpp
     core/gatewaynetworkpolicy.cpp
-    core/backendverifier.cpp
-    core/powerdictmanager.cpp
-    core/powerpointenginepro.cpp
+    pointmatch/stationremotecheck/core/backendverifier.cpp
+    projectdata/matching/powerdictmanager.cpp
+    projectdata/matching/powerpointenginepro.cpp
 )
 target_include_directories(pmg_corelogic_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -343,7 +349,7 @@ add_test(NAME historyeventparser COMMAND pmg_historyeventparser_test)
 # 自动对点参数存储测试：覆盖默认 200 ms 发送间隔及自定义值持久化。
 add_executable(pmg_pointmatchconfigstore_test
     test/pointmatchconfigstoretest.cpp
-    store/pointmatchconfigstore.cpp
+    store/configuration/pointmatchconfigstore.cpp
 )
 target_include_directories(pmg_pointmatchconfigstore_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -359,6 +365,7 @@ add_executable(pmg_pointmatchselection_test
     test/pointmatchselectiontest.cpp
 )
 target_include_directories(pmg_pointmatchselection_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
 )
 target_link_libraries(pmg_pointmatchselection_test PRIVATE Qt5::Core)
@@ -381,7 +388,7 @@ add_test(NAME privilegedlaunch COMMAND pmg_privilegedlaunch_test)
 # Linux 一次提权启动：Linux 验证 SCM_RIGHTS 正常/异常路径；其他平台执行兼容性编译。
 add_executable(pmg_privilegedsockettransfer_test
     test/privilegedsockettransfertest.cpp
-    app/privilegedsockettransfer.cpp
+    platform/privilege/privilegedsockettransfer.cpp
 )
 target_include_directories(pmg_privilegedsockettransfer_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_privilegedsockettransfer_test PRIVATE Qt5::Core)
@@ -449,6 +456,7 @@ add_executable(pmg_stationremotecheckpolicy_test
     test/stationremotecheckpolicytest.cpp
 )
 target_include_directories(pmg_stationremotecheckpolicy_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
 )
 target_link_libraries(pmg_stationremotecheckpolicy_test PRIVATE Qt5::Core)
@@ -458,7 +466,7 @@ add_test(NAME stationremotecheckpolicy COMMAND pmg_stationremotecheckpolicy_test
 # 站内后台验证持久化：覆盖源时标/接收时刻、日志及同点重复事件结果。
 add_executable(pmg_backendverificationstore_test
     test/backendverificationstoretest.cpp
-    store/backendverificationstore.cpp
+    pointmatch/stationremotecheck/store/backendverificationstore.cpp
 )
 target_include_directories(pmg_backendverificationstore_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -474,6 +482,7 @@ add_executable(pmg_masterstationrowfilter_test
     test/masterstationrowfiltertest.cpp
 )
 target_include_directories(pmg_masterstationrowfilter_test PRIVATE
+    ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
 )
 target_link_libraries(pmg_masterstationrowfilter_test PRIVATE Qt5::Core)
@@ -483,60 +492,74 @@ add_test(NAME masterstationrowfilter COMMAND pmg_masterstationrowfilter_test)
 # 自动对点分层编译回归：确保业务引擎只依赖通信抽象，UI 适配器接口保持可编译。
 add_library(pmg_pointmatch_layer_compile_test OBJECT
     app/main.cpp
-    app/iec61850timesynchelper.cpp
-    app/iec61850timesynchelper.h
-    app/continuoussntphelper.cpp
-    app/continuoussntphelper.h
-    app/windowsnetworkbroker.cpp
-    app/windowsnetworkbroker.h
-    core/pendingfileimport.cpp
+    platform/timesync/iec61850timesyncservice.cpp
+    platform/timesync/iec61850timesyncservice.h
+    platform/timesync/continuoussntprunner.cpp
+    platform/timesync/continuoussntprunner.h
+    platform/network/windowsnetworkbroker.cpp
+    platform/network/windowsnetworkbroker.h
+    projectdata/import/pendingfileimport.cpp
     models/importfilestatus.cpp
     ui/controllers/importfilecards.cpp
-    ui/importpagewidget.cpp
-    ui/importfilerow.cpp
+    ui/pages/import/importpagewidget.cpp
+    ui/pages/import/importfilerow.cpp
     ${RECEIVER_NETWORK_SOURCES}
     app/mainwindow.cpp
+    tools/launcher/applauncherdialog.cpp
+    tools/launcher/applauncherdialog.h
+    tools/launcher/applauncherdialog.ui
+    tools/filediff/filediffdialog.cpp
+    tools/filediff/filediffdialog.h
+    tools/filediff/filediffdialog.ui
+    pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.cpp
+    pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.h
     ui/dialogs/logwindow.h
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.h
     ui/dialogs/usermanagerdialog.ui
     ui/dialogs/projecteditdialog.h
     ui/dialogs/projecteditdialog.ui
-    app/linuxdirectlinkroutehelper.cpp
+    platform/network/linuxdirectlinkrouteexecutor.cpp
     core/linuxdirectlinkroutetransaction.cpp
     models/scdmodel.h
-    validate/filevalidationworker.h
-    import/scdworker.h
-    import/scdwriteworker.h
-    import/rcdimportworker.cpp
-    import/rcdimportworker.h
-    store/masterstationpointmatchstore.cpp
-    store/masterstationpointmatchstore.h
-    core/dbmanager.cpp
+    projectdata/validate/filevalidationworker.h
+    projectdata/import/scdworker.h
+    projectdata/import/scdwriteworker.h
+    projectdata/import/rcdimportworker.cpp
+    projectdata/import/rcdimportworker.h
+    pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
+    pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h
+    store/facade/dbmanager.cpp
     core/iec61850dualnetworkpolicy.cpp
     core/iec61850networkhealth.cpp
     core/iec61850clientreadinesspolicy.cpp
     core/iec61850clientreadinesspolicy.h
     core/linuxdirectlinkroutepolicy.cpp
     core/linuxdirectlinkroutepolicy.h
-    core/stationremotecheckengine.cpp
-    core/sequenceforwardingengine.cpp
-    core/sequenceforwardingengine.h
+    pointmatch/stationremotecheck/core/stationremotecheckengine.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
     core/gatewaynetworkpolicy.cpp
-    core/masterstationpointmatchengine.cpp
-    core/masterstationpointmatchengine.h
-    core/pointmatchtransport.h
+    pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
+    pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h
+    pointmatch/common/core/pointmatchtransport.h
     core/reportbuilder.cpp
-    core/masterstationreportbuilder.cpp
+    pointmatch/masterstationpointmatch/core/masterstationreportbuilder.cpp
     core/reportbuilder.h
     core/reportpdfwriter.cpp
     core/reportpdfwriter.h
     report/excelreportwriter.cpp
     report/excelreportwriter.h
-    ui/controllers/pointmatchtransportadapter.cpp
-    ui/controllers/pointmatchtransportadapter.h
+    pointmatch/common/ui/pointmatchtransportadapter.cpp
+    pointmatch/common/ui/pointmatchtransportadapter.h
     ui/controllers/importcontroller.cpp
     ui/controllers/importcontroller.h
+    ui/context/projectuicontext.h
+    ui/controllers/validationcontroller.cpp
+    ui/controllers/validationcontroller.h
+    ui/dialogs/mappingmanagerdialog.cpp
+    ui/dialogs/mappingmanagerdialog.h
+    ui/dialogs/mappingmanagerdialog.ui
     ui/dialogs/filecontentdialog.cpp
     ui/dialogs/filecontentviewstate.cpp
     ui/dialogs/filecontentdialog.h
@@ -546,19 +569,19 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     ui/dialogs/masteroffsetdialog.ui
     ui/dialogs/importscddialog.h
     ui/dialogs/importscddialog.ui
-    ui/controllers/stationremotecheckcontroller.cpp
-    ui/controllers/masterstationpointmatchcontroller.cpp
-    ui/controllers/masterstationpointmatchcontroller.h
-    ui/controllers/sequenceforwardingcontroller.cpp
-    ui/controllers/sequenceforwardingtable.cpp
-    ui/controllers/sequenceforwardingtable.h
-    ui/controllers/sequenceforwardingcontroller.h
+    pointmatch/stationremotecheck/ui/stationremotecheckcontroller.cpp
+    pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.cpp
+    pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.h
+    pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp
+    pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
+    pointmatch/sequenceforwarding/ui/sequenceforwardingtable.h
+    pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h
     ui/controllers/reportpagecontroller.cpp
     ui/controllers/reportpagecontroller.h
-    ui/controllers/backendverifycontroller.cpp
-    ui/controllers/backendverifycontroller.h
-    store/backendverificationstore.cpp
-    store/backendverificationstore.h
+    pointmatch/stationremotecheck/ui/backendverifycontroller.cpp
+    pointmatch/stationremotecheck/ui/backendverifycontroller.h
+    pointmatch/stationremotecheck/store/backendverificationstore.cpp
+    pointmatch/stationremotecheck/store/backendverificationstore.h
 ui/controllers/networkconfigcontroller.cpp
     ui/controllers/linuxdirectlinkroutecontroller.cpp
     ui/controllers/linuxdirectlinkroutecontroller.h
@@ -573,25 +596,25 @@ ui/controllers/networkconfigcontroller.cpp
     ui/controllers/simu61850controller.cpp
     ui/controllers/simu61850controllerupdates.cpp
     ui/controllers/simu61850controllersessions.cpp
-    ui/framepreviewbuffer.cpp
-    ui/framepreviewbuffer.h
+    custom_widgets/framepreviewbuffer.cpp
+    custom_widgets/framepreviewbuffer.h
     custom_widgets/communicationeventwidget.cpp
     custom_widgets/communicationeventwidget.h
     custom_widgets/framepreviewwidget.cpp
     custom_widgets/framepreviewwidget.h
-    ui/dialogs/iec104clientdialog.cpp
-    ui/dialogs/iec104clientdialog.h
-    ui/dialogs/iec104clientdialog.ui
-    ui/dialogs/iec104serverdialog.cpp
-    ui/dialogs/iec104serverdialog.h
-    ui/dialogs/iec104serverdialog.ui
+    tools/iec104client/iec104clientdialog.cpp
+    tools/iec104client/iec104clientdialog.h
+    tools/iec104client/iec104clientdialog.ui
+    tools/iec104server/iec104serverdialog.cpp
+    tools/iec104server/iec104serverdialog.h
+    tools/iec104server/iec104serverdialog.ui
     ui/controllers/simu61850controller.h
-    ui/dialogs/iec61850serverdialog.cpp
-    ui/dialogs/iec61850serverdialog.h
-    ui/dialogs/iec61850serverdialog.ui
-    ui/dialogs/iec61850networkconfigdialog.cpp
-    ui/dialogs/iec61850networkconfigdialog.h
-    ui/dialogs/iec61850networkconfigdialog.ui
+    tools/iec61850server/iec61850serverdialog.cpp
+    tools/iec61850server/iec61850serverdialog.h
+    tools/iec61850server/iec61850serverdialog.ui
+    tools/iec61850server/iec61850networkconfigdialog.cpp
+    tools/iec61850server/iec61850networkconfigdialog.h
+    tools/iec61850server/iec61850networkconfigdialog.ui
     custom_widgets/iec61850networkconfigwidget.cpp
     custom_widgets/iec61850networkconfigwidget.h
     custom_widgets/iec61850networkconfigwidget.ui
@@ -614,34 +637,34 @@ ui/controllers/networkconfigcontroller.cpp
     models/simu61850filterproxy.h
     core/iec61850receiverconfig.cpp
     core/iec61850timesyncconfig.cpp
-    ui/iec61850receiverconfigwidget.cpp
-    ui/iec61850receiverconfigwidget.h
-    ui/iec61850receiverconfigwidget.ui
-    core/filetransfer/remotefileinfo.cpp
-    core/filetransfer/remotefileinfo.h
-    core/filetransfer/fileformatutil.cpp
-    core/filetransfer/fileformatutil.h
-    core/filetransfer/filetransferstatemachine.cpp
-    core/filetransfer/filetransferstatemachine.h
-    filetransfer/ifiletransferclient.cpp
-    filetransfer/ifiletransferclient.h
-    filetransfer/filetransferfactory.cpp
-    filetransfer/filetransferfactory.h
-    filetransfer/iec104filetransferclient.cpp
-    filetransfer/iec104filetransferclient.h
-    filetransfer/iec61850filetransferclient.cpp
-    filetransfer/iec61850filetransferclient.h
-    ui/controllers/filetransfercontroller.cpp
-    ui/controllers/filetransfercontroller.h
-    ui/dialogs/filetransferdialog.cpp
-    ui/dialogs/filetransferdialog.h
-    ui/dialogs/filetransferdialog.ui
+    ui/pages/network/iec61850receiverconfigwidget.cpp
+    ui/pages/network/iec61850receiverconfigwidget.h
+    ui/pages/network/iec61850receiverconfigwidget.ui
+    tools/filetransfer/core/remotefileinfo.cpp
+    tools/filetransfer/core/remotefileinfo.h
+    tools/filetransfer/core/fileformatutil.cpp
+    tools/filetransfer/core/fileformatutil.h
+    tools/filetransfer/core/filetransferstatemachine.cpp
+    tools/filetransfer/core/filetransferstatemachine.h
+    tools/filetransfer/protocol/ifiletransferclient.cpp
+    tools/filetransfer/protocol/ifiletransferclient.h
+    tools/filetransfer/protocol/filetransferfactory.cpp
+    tools/filetransfer/protocol/filetransferfactory.h
+    tools/filetransfer/protocol/iec104filetransferclient.cpp
+    tools/filetransfer/protocol/iec104filetransferclient.h
+    tools/filetransfer/protocol/iec61850filetransferclient.cpp
+    tools/filetransfer/protocol/iec61850filetransferclient.h
+    tools/filetransfer/ui/filetransfercontroller.cpp
+    tools/filetransfer/ui/filetransfercontroller.h
+    tools/filetransfer/ui/filetransferdialog.cpp
+    tools/filetransfer/ui/filetransferdialog.h
+    tools/filetransfer/ui/filetransferdialog.ui
     app/mainwindow.ui
 )
 target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
-    ${PROJECT_SOURCE_DIR}/core/filetransfer
+    ${PROJECT_SOURCE_DIR}/tools/filetransfer/core
     ${PROJECT_SOURCE_DIR}/app
     ${PROJECT_SOURCE_DIR}/ui/controllers
     ${PROJECT_SOURCE_DIR}/models
@@ -649,7 +672,8 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/custom_widgets
     ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
-    ${PROJECT_SOURCE_DIR}/filetransfer
+    ${PROJECT_SOURCE_DIR}/tools/filetransfer/protocol
+    ${PROJECT_SOURCE_DIR}/tools/filetransfer/ui
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Concurrent
@@ -671,14 +695,14 @@ add_test(NAME rcdparser COMMAND pmg_rcdparser_test)
 # SCD 校验器规则级测试：直接构造解析结果，避免与 XML 解析职责耦合。
 add_executable(pmg_scdvalidator_test
     test/scdvalidatortest.cpp
-    validate/scdvalidator.cpp
-    core/refmatcher.cpp
+    projectdata/validate/scdvalidator.cpp
+    projectdata/matching/refmatcher.cpp
     core/gatewaynetworkpolicy.cpp
 )
 target_include_directories(pmg_scdvalidator_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/models
-    ${PROJECT_SOURCE_DIR}/validate
+    ${PROJECT_SOURCE_DIR}/projectdata/validate
 )
 target_link_libraries(pmg_scdvalidator_test PRIVATE
     Qt5::Core Qt5::Xml PowerComm::DataModel)
@@ -688,9 +712,9 @@ add_test(NAME scdvalidator COMMAND pmg_scdvalidator_test)
 # Store 层集成测试：临时 SQLite 库覆盖配置与工程文件流程。
 add_executable(pmg_storeintegration_test
     test/storeintegrationtest.cpp
-    store/configstore.cpp
-    store/pointtablestore.cpp
-    store/projectstore.cpp
+    store/metadata/configstore.cpp
+    store/pointdata/pointtablestore.cpp
+    store/metadata/projectstore.cpp
 )
 target_include_directories(pmg_storeintegration_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -710,9 +734,9 @@ add_executable(pmg_uibusiness_test
     models/mappingmodel.cpp
     models/columnfilterproxymodel.cpp
     models/mappingfilterproxy.cpp
-    core/projectmode.cpp
-    ui/dialogs/projectmodedialog.cpp
-    ui/dialogs/projectmodedialog.ui
+    pointmatch/common/core/projectmode.cpp
+    pointmatch/common/ui/projectmodedialog.cpp
+    pointmatch/common/ui/projectmodedialog.ui
     ui/dialogs/projecteditdialog.cpp
     ui/dialogs/projecteditdialog.ui
     custom_widgets/modeslideshow/modecard.cpp
@@ -741,15 +765,15 @@ add_test(NAME uibusiness COMMAND pmg_uibusiness_test)
 # SCD 描述/IED 映射注入、报告值回填与类型/关键字过滤。
 add_executable(pmg_iec61850clientdialog_test
     test/iec61850clientdialogtest.cpp
-    ui/dialogs/iec61850clientdialog.cpp
-    ui/dialogs/iec61850clientdialog.ui
-    ui/themestyle.cpp
-    ui/themestyle.h
+    tools/iec61850client/iec61850clientdialog.cpp
+    tools/iec61850client/iec61850clientdialog.ui
+    ui/theme/themestyle.cpp
+    ui/theme/themestyle.h
     custom_widgets/apptheme.cpp
     custom_widgets/apptheme.h
     pointmatchguide.qrc
-    ui/framepreviewbuffer.cpp
-    ui/framepreviewbuffer.h
+    custom_widgets/framepreviewbuffer.cpp
+    custom_widgets/framepreviewbuffer.h
     custom_widgets/communicationeventwidget.cpp
     custom_widgets/communicationeventwidget.h
     custom_widgets/framepreviewwidget.cpp
@@ -778,13 +802,12 @@ target_link_libraries(pmg_iec61850reportdecoder_test PRIVATE
     Qt5::Core Qt5::Network Qt5::Test PowerComm::IEC61850Client)
 add_test(NAME iec61850reportdecoder COMMAND pmg_iec61850reportdecoder_test)
 
-# IEC 61850 服务端模拟界面纯逻辑测试：点表过滤谓词与自动模拟取值算法
-# （header-only helper，不依赖 61850 协议栈与 Widgets）
+# IEC 61850 服务端模拟策略测试：点表过滤谓词与自动模拟取值算法。
+# 该策略只依赖 Qt Core，不依赖 61850 协议栈与 Widgets。
 add_executable(pmg_iec61850simuhelper_test
     test/iec61850simuhelpertest.cpp
 )
 target_include_directories(pmg_iec61850simuhelper_test PRIVATE
-    ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/models
     ${PROJECT_SOURCE_DIR}/core
     ${PROJECT_SOURCE_DIR}
@@ -837,14 +860,14 @@ add_test(NAME iec61850serverfacade COMMAND pmg_iec61850serverfacade_test)
 # 注意：运行本测试需要 QSQLITE 驱动插件可加载（ctest 前先 windeployqt 部署）。
 add_executable(pmg_mappingrebuild_test
     test/mappingrebuildtest.cpp
-    store/mappingstore.cpp
-    store/pointtablestore.cpp
-    store/iedstore.cpp
-    store/mappingrebuild.cpp
-    core/refmatcher.cpp
+    store/pointdata/mappingstore.cpp
+    store/pointdata/pointtablestore.cpp
+    store/pointdata/iedstore.cpp
+    projectdata/mapping/mappingrebuild.cpp
+    projectdata/matching/refmatcher.cpp
     core/gatewaynetworkpolicy.cpp
-    core/powerdictmanager.cpp
-    core/powerpointenginepro.cpp
+    projectdata/matching/powerdictmanager.cpp
+    projectdata/matching/powerpointenginepro.cpp
     pointmatchguide.qrc
 )
 target_include_directories(pmg_mappingrebuild_test PRIVATE
@@ -862,19 +885,19 @@ add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
 # RCD 核心一致性规则：覆盖完整链、缺 SCD、缺主站、合成点、类型冲突和人工确认。
 add_executable(pmg_coherencecheckworker_test
     test/coherencecheckworkertest.cpp
-    validate/coherencecheckworker.h
-    validate/coherencecheckworker.cpp
-    validate/signalreferencecheck.cpp
-    core/refmatcher.cpp
+    projectdata/validate/coherencecheckworker.h
+    projectdata/validate/coherencecheckworker.cpp
+    projectdata/validate/signalreferencecheck.cpp
+    projectdata/matching/refmatcher.cpp
     core/gatewaynetworkpolicy.cpp
-    core/powerdictmanager.cpp
-    core/powerpointenginepro.cpp
+    projectdata/matching/powerdictmanager.cpp
+    projectdata/matching/powerpointenginepro.cpp
     pointmatchguide.qrc
 )
 target_include_directories(pmg_coherencecheckworker_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
-    ${PROJECT_SOURCE_DIR}/validate
+    ${PROJECT_SOURCE_DIR}/projectdata/validate
 )
 target_link_libraries(pmg_coherencecheckworker_test PRIVATE Qt5::Core Qt5::Concurrent)
 set_target_properties(pmg_coherencecheckworker_test PROPERTIES
@@ -884,14 +907,14 @@ add_test(NAME coherencecheckworker COMMAND pmg_coherencecheckworker_test)
 # 文件与页面共用引用规则的集成测试；可附带真实SCD/RCD路径执行离线冒烟。
 add_executable(pmg_staticreference_test
     test/staticreferencetest.cpp
-    validate/mappingvalidator.cpp
-    validate/rcdvalidator.cpp
-    validate/signalreferencecheck.cpp
-    core/refmatcher.cpp
+    projectdata/validate/mappingvalidator.cpp
+    projectdata/validate/rcdvalidator.cpp
+    projectdata/validate/signalreferencecheck.cpp
+    projectdata/matching/refmatcher.cpp
     core/gatewaynetworkpolicy.cpp
 )
 target_include_directories(pmg_staticreference_test PRIVATE
-    ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/validate)
+    ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/projectdata/validate)
 target_link_libraries(pmg_staticreference_test PRIVATE Qt5::Core PowerComm::Data)
 set_target_properties(pmg_staticreference_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME staticreference COMMAND pmg_staticreference_test)
@@ -899,8 +922,8 @@ set_tests_properties(staticreference PROPERTIES LABELS "unit;integration;validat
 
 # 状态门槛、导出列对齐、主站文件错误的可执行回归，不链接主程序。
 add_executable(pmg_staticvalidationstate_test
-    test/staticvalidationstatetest.cpp validate/validationstate.cpp
-    validate/pointtablevalidator.cpp report/excelreportwriter.cpp core/sequenceforwarding.cpp
+    test/staticvalidationstatetest.cpp projectdata/validate/validationstate.cpp
+    projectdata/validate/pointtablevalidator.cpp report/excelreportwriter.cpp pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
     core/gatewaynetworkpolicy.cpp)
 target_include_directories(pmg_staticvalidationstate_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_staticvalidationstate_test PRIVATE Qt5::Widgets PowerComm::Data QXlsx::QXlsx)
@@ -911,16 +934,16 @@ set_tests_properties(staticvalidationstate PROPERTIES ENVIRONMENT "QT_QPA_PLATFO
 
 # 只编译校验页面接口与报表，不构建/启动主程序。
 add_library(pmg_staticvalidation_ui_compile_test OBJECT
-    validate/validationstate.cpp
-    import/rcdimportworker.cpp
+    projectdata/validate/validationstate.cpp
+    projectdata/import/rcdimportworker.cpp
     ui/controllers/validationcontroller.cpp
     ui/dialogs/mappingmanagerdialog.cpp
     report/excelreportwriter.cpp
     app/mainwindow.ui
     ui/dialogs/mappingmanagerdialog.h
     ui/dialogs/mappingmanagerdialog.ui
-    ui/dialogs/filediffdialog.h
-    ui/dialogs/filediffdialog.ui
+    tools/filediff/filediffdialog.h
+    tools/filediff/filediffdialog.ui
 )
 target_include_directories(pmg_staticvalidation_ui_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/core ${PROJECT_SOURCE_DIR}/app
@@ -995,9 +1018,9 @@ add_test(NAME filterheader COMMAND pmg_filterheader_test)
 # 文件传输核心逻辑单元测试：状态机、按钮矩阵、格式化工具。
 add_executable(pmg_filetransfercore_test
     test/filetransfercoretest.cpp
-    core/filetransfer/remotefileinfo.cpp
-    core/filetransfer/fileformatutil.cpp
-    core/filetransfer/filetransferstatemachine.cpp
+    tools/filetransfer/core/remotefileinfo.cpp
+    tools/filetransfer/core/fileformatutil.cpp
+    tools/filetransfer/core/filetransferstatemachine.cpp
 )
 target_include_directories(pmg_filetransfercore_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -1010,18 +1033,19 @@ add_test(NAME filetransfercore COMMAND pmg_filetransfercore_test)
 # 文件传输生命周期回归：连接中关闭时必须安全停止协议线程并释放客户端。
 add_executable(pmg_filetransferlifecycle_test
     test/filetransferlifecycletest.cpp
-    core/filetransfer/remotefileinfo.cpp
-    core/filetransfer/filetransferstatemachine.cpp
-    filetransfer/ifiletransferclient.cpp
-    filetransfer/filetransferfactory.cpp
-    filetransfer/iec104filetransferclient.cpp
-    filetransfer/iec61850filetransferclient.cpp
-    ui/controllers/filetransfercontroller.cpp
+    tools/filetransfer/core/remotefileinfo.cpp
+    tools/filetransfer/core/filetransferstatemachine.cpp
+    tools/filetransfer/protocol/ifiletransferclient.cpp
+    tools/filetransfer/protocol/filetransferfactory.cpp
+    tools/filetransfer/protocol/iec104filetransferclient.cpp
+    tools/filetransfer/protocol/iec61850filetransferclient.cpp
+    tools/filetransfer/ui/filetransfercontroller.cpp
 )
 target_include_directories(pmg_filetransferlifecycle_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
-    ${PROJECT_SOURCE_DIR}/filetransfer
+    ${PROJECT_SOURCE_DIR}/tools/filetransfer/protocol
+    ${PROJECT_SOURCE_DIR}/tools/filetransfer/ui
 )
 target_link_libraries(pmg_filetransferlifecycle_test PRIVATE Qt5::Core Qt5::Network)
 set_target_properties(pmg_filetransferlifecycle_test PROPERTIES
@@ -1031,7 +1055,7 @@ add_test(NAME filetransferlifecycle COMMAND pmg_filetransferlifecycle_test)
 # 网络排障输入策略：覆盖 IPv4、域名、IPv6 边界及命令注入文本。
 add_executable(pmg_networktoolvalidation_test
     test/networktoolvalidationtest.cpp
-    core/networktool/networktoolvalidation.cpp
+    tools/networktool/core/networktoolvalidation.cpp
 )
 target_include_directories(pmg_networktoolvalidation_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_networktoolvalidation_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
@@ -1069,9 +1093,9 @@ add_executable(pmg_iec61850receiverconfig_test
     core/iec61850timesyncconfig.cpp
     core/iec61850networkvalidation.cpp
     core/iec61850clientreadinesspolicy.cpp
-    ui/iec61850receiverconfigwidget.cpp
-    ui/iec61850receiverconfigwidget.h
-    ui/iec61850receiverconfigwidget.ui
+    ui/pages/network/iec61850receiverconfigwidget.cpp
+    ui/pages/network/iec61850receiverconfigwidget.h
+    ui/pages/network/iec61850receiverconfigwidget.ui
     custom_widgets/iec61850networkconfigwidget.cpp
     custom_widgets/iec61850networkconfigwidget.h
     custom_widgets/iec61850networkconfigwidget.ui
@@ -1101,11 +1125,11 @@ set_tests_properties(receivernetworktransaction PROPERTIES TIMEOUT 30 LABELS "un
 # Windows 原生后端链接检查、只读系统冒烟及假后端事务回归；绝不配置测试机网卡。
 add_executable(pmg_windowsreceivernetwork_test
     test/windowsreceivernetworktest.cpp
-    app/windowsnetworkbroker.cpp
-    app/iec61850timesynchelper.cpp
-    app/windowsnetworkstate.cpp
-    app/windowsnetworkrows.cpp
-    app/windowsreceivernetworkhelper.cpp
+    platform/network/windowsnetworkbroker.cpp
+    platform/timesync/iec61850timesyncservice.cpp
+    platform/network/windowsnetworkstate.cpp
+    platform/network/windowsnetworkrows.cpp
+    platform/network/windowsreceivernetworkexecutor.cpp
     core/windowsnetworkresourcepolicy.cpp
     core/managednetworktransaction.cpp
     core/receivernetworkplan.cpp
@@ -1127,7 +1151,7 @@ set_tests_properties(windowsreceivernetwork PROPERTIES TIMEOUT 30 LABELS "unit;i
 add_executable(pmg_linuxreceivernetwork_smoke
     core/linuxnetworkresourcecodec.cpp
     test/linuxreceivernetworksmoketest.cpp
-    app/linuxreceivernetworkhelper.cpp
+    platform/network/linuxreceivernetworkexecutor.cpp
     core/managednetworktransaction.cpp
     core/receivernetworkplan.cpp
     core/iec61850receiverconfig.cpp
@@ -1153,8 +1177,8 @@ add_test(NAME iec61850networkvalidation COMMAND pmg_iec61850networkvalidation_te
 # 独立工具网络弹窗 UI 回归：A/B 网切换必须保存离开侧输入并载入目标侧。
 add_executable(pmg_iec61850networkconfigdialog_test
     test/iec61850networkconfigdialogtest.cpp
-    ui/dialogs/iec61850networkconfigdialog.cpp
-    ui/dialogs/iec61850networkconfigdialog.ui
+    tools/iec61850server/iec61850networkconfigdialog.cpp
+    tools/iec61850server/iec61850networkconfigdialog.ui
     custom_widgets/iec61850networkconfigwidget.cpp
     custom_widgets/iec61850networkconfigwidget.ui
     core/iec61850networkvalidation.cpp
@@ -1185,7 +1209,7 @@ add_test(NAME iec61850networkrequestbuilder COMMAND pmg_iec61850networkrequestbu
 
 add_executable(pmg_channelconfigstoredualnetwork_test
     test/channelconfigstoredualnetworktest.cpp
-    store/channelconfigstore.cpp
+    store/configuration/channelconfigstore.cpp
     core/iec61850receiverconfig.cpp
     core/iec61850networkvalidation.cpp
 )
@@ -1199,10 +1223,14 @@ add_test(NAME channelconfigstoredualnetwork COMMAND pmg_channelconfigstoredualne
 
 add_executable(pmg_excelimportoffset_test
     test/excelimportoffsettest.cpp
-    import/excelimportworker.cpp
-    store/pointtablestore.cpp
-    store/mappingstore.cpp
-    store/iedstore.cpp
+    projectdata/import/excelimportworker.cpp
+    projectdata/mapping/mappingrebuild.cpp
+    projectdata/matching/refmatcher.cpp
+    core/gatewaynetworkpolicy.cpp
+    store/pointdata/pointtablestore.cpp
+    store/pointdata/mappingstore.cpp
+    store/pointdata/iedstore.cpp
+    store/configuration/pointtableimportconfigstore.cpp
     ui/dialogs/masteroffsetdialog.cpp
     ui/dialogs/masteroffsetdialog.ui
 )
@@ -1210,7 +1238,7 @@ target_include_directories(pmg_excelimportoffset_test PRIVATE
     ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/core
     ${PROJECT_SOURCE_DIR}/store
-    ${PROJECT_SOURCE_DIR}/import
+    ${PROJECT_SOURCE_DIR}/projectdata/import
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(pmg_excelimportoffset_test PRIVATE
@@ -1223,16 +1251,16 @@ add_test(NAME excelimportoffset COMMAND pmg_excelimportoffset_test)
 
 # 网络排障分层编译回归：验证 Controller、对话框、AutoUIC/MOC 的接口一致性。
 add_library(pmg_networktool_compile_test OBJECT
-    core/networktool/networktoolservices.h
-    core/networktool/networktoolvalidation.cpp
-    ui/controllers/networktoolcontroller.cpp
-    ui/controllers/networktoolcontroller.h
-    ui/dialogs/networktooldialog.cpp
-    ui/dialogs/networktooldialog.h
-    ui/dialogs/networktooldialog.ui
-    ui/dialogs/networktoolsettingsdialog.cpp
-    ui/dialogs/networktoolsettingsdialog.h
-    ui/dialogs/networktoolsettingsdialog.ui
+    tools/networktool/core/networktoolservices.h
+    tools/networktool/core/networktoolvalidation.cpp
+    tools/networktool/ui/networktoolcontroller.cpp
+    tools/networktool/ui/networktoolcontroller.h
+    tools/networktool/ui/networktooldialog.cpp
+    tools/networktool/ui/networktooldialog.h
+    tools/networktool/ui/networktooldialog.ui
+    tools/networktool/ui/networktoolsettingsdialog.cpp
+    tools/networktool/ui/networktoolsettingsdialog.h
+    tools/networktool/ui/networktoolsettingsdialog.ui
 )
 target_include_directories(pmg_networktool_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}
@@ -1270,8 +1298,13 @@ set_tests_properties(iec104_smoke PROPERTIES TIMEOUT 60 LABELS "smoke;protocol")
 set_tests_properties(uibusiness PROPERTIES
     TIMEOUT 30
     LABELS "ui;model"
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 )
+if(WIN32)
+    set_tests_properties(uibusiness PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms")
+else()
+    set_tests_properties(uibusiness PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
 set_tests_properties(modeslideshow PROPERTIES
     TIMEOUT 30
     LABELS "ui;widget"

@@ -1,9 +1,9 @@
 #include "reportbuilder.h"
 
-#include "dbmanager.h"
-#include "backendverifier.h"
-#include "projectmode.h"
-#include "stationremotecheckpolicy.h"
+#include "store/facade/dbmanager.h"
+#include "pointmatch/stationremotecheck/core/backendverifier.h"
+#include "pointmatch/common/core/projectmode.h"
+#include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
 
 #include <QSettings>
 #include <QDateTime>

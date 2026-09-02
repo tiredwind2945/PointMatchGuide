@@ -1,5 +1,5 @@
-#include "core/masterstationpointmatchengine.h"
-#include "core/pointmatchtransport.h"
+#include "pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h"
+#include "pointmatch/common/core/pointmatchtransport.h"
 
 #include <QCoreApplication>
 #include <QDebug>

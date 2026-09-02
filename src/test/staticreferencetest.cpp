@@ -1,7 +1,7 @@
 // 真实解析器 → 统一引用规则 → 文件校验集成；只使用临时文件，不修改工程。
-#include "validate/mappingvalidator.h"
-#include "validate/rcdvalidator.h"
-#include "validate/signalreferencecheck.h"
+#include "projectdata/validate/mappingvalidator.h"
+#include "projectdata/validate/rcdvalidator.h"
+#include "projectdata/validate/signalreferencecheck.h"
 #include "core/dbtypes.h"
 #include <QCoreApplication>
 #include <QTemporaryFile>

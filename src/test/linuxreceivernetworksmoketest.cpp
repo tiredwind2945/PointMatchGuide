@@ -1,4 +1,4 @@
-#include "app/linuxreceivernetworkhelper.h"
+#include "platform/network/linuxreceivernetworkexecutor.h"
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QJsonArray>

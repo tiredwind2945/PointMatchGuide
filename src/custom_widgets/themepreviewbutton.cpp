@@ -1,4 +1,4 @@
-#include "themepreviewbutton.h"
+#include "custom_widgets/themepreviewbutton.h"
 
 #include <QAction>
 #include <QActionGroup>

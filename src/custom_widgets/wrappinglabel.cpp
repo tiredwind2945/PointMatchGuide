@@ -1,4 +1,4 @@
-#include "wrappinglabel.h"
+#include "custom_widgets/wrappinglabel.h"
 #include <QEvent>
 #include <QPainter>
 #include <QResizeEvent>

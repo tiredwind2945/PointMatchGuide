@@ -8,7 +8,8 @@ namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
 class QLineEdit;
-class MainWindow;
+class QWidget;
+class ProjectUiContext;
 class NetworkConfigController;
 
 /// 协议配置控制器（网络设置页的 IEC 104/61850 配置部分）
@@ -18,7 +19,9 @@ class NetworkConfigController;
 class ChannelConfigController : public QObject
 {
 public:
-    explicit ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
+    explicit ChannelConfigController(Ui::MainWindow *ui,
+                                     QWidget *window,
+                                     ProjectUiContext *projectContext,
                                      NetworkConfigController *network);
 
     void loadIec104ConfigToUi(int projectId);
@@ -60,7 +63,8 @@ private:
     bool validateInput(QLineEdit *le, const QString &label);
 
     Ui::MainWindow *ui;
-    MainWindow *m_window;
+    QWidget *m_window;
+    ProjectUiContext *m_projectContext;
     NetworkConfigController *m_network;
 
     // ---- 61850 协议级配置（供高级配置弹窗/保存使用）----

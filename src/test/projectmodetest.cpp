@@ -1,4 +1,4 @@
-#include "projectmode.h"
+#include "pointmatch/common/core/projectmode.h"
 
 #include <QCoreApplication>
 #include <QDebug>

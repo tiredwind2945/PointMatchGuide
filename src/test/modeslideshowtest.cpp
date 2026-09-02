@@ -1,7 +1,7 @@
 // ModeSlideShow 轮播选择器单元测试
 // 覆盖：几何布局计算、模式管理、索引切换、信号发射。
-#include "modeslideshow.h"
-#include "modecard.h"
+#include "custom_widgets/modeslideshow/modeslideshow.h"
+#include "custom_widgets/modeslideshow/modecard.h"
 
 #include <QSignalSpy>
 #include <QSize>
@@ -70,7 +70,8 @@ void ModeSlideShowTest::cardRects_sideCardsAreSymmetric()
     const auto rects = ModeSlideShow::computeCardRects(widgetSize,
                                                        QSize(546, 280));
 
-    QCOMPARE(rects.center.center().x(), widgetSize.width() / 2);
+    // Qt 偶数宽度像素矩形为 0..width-1，中心应与 QWidget::rect() 口径一致。
+    QCOMPARE(rects.center.center().x(), QRect(QPoint(0, 0), widgetSize).center().x());
     QCOMPARE(rects.center.left() - rects.left.right(),
              rects.right.left() - rects.center.right());
     QCOMPARE(rects.left.size(), rects.right.size());

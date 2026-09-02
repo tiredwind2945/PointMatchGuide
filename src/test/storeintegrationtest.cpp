@@ -1,8 +1,8 @@
 // Store 层集成测试：通过临时 SQLite 文件验证多个 Store 的建表与 CRUD。
 // 覆盖正常写读、唯一约束、更新/删除、版本递增。
-#include "store/configstore.h"
-#include "store/pointtablestore.h"
-#include "store/projectstore.h"
+#include "store/metadata/configstore.h"
+#include "store/metadata/projectstore.h"
+#include "store/pointdata/pointtablestore.h"
 
 #include <QCoreApplication>
 #include <QSqlDatabase>

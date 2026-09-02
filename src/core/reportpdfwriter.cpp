@@ -1,5 +1,5 @@
 #include "reportpdfwriter.h"
-#include "projectmode.h"
+#include "pointmatch/common/core/projectmode.h"
 
 #include <QPdfWriter>
 #include <QPainter>

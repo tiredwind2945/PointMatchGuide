@@ -1,5 +1,5 @@
-#include "framepreviewwidget.h"
-#include "ui/framepreviewbuffer.h"
+#include "custom_widgets/framepreviewwidget.h"
+#include "custom_widgets/framepreviewbuffer.h"
 
 #include <QAction>
 #include <QActionGroup>

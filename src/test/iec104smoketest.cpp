@@ -50,7 +50,7 @@ constexpr quint8 COT_ACT_CON = 7;
 constexpr quint8 COT_DEACT_CON = 9;
 } // namespace
 #include "dbtypes.h"
-#include "ptmverifier.h"
+#include "pointmatch/common/core/ptmverifier.h"
 
 #include <cmath>
 #include <cstdio>

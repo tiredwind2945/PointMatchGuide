@@ -1,5 +1,5 @@
-#include "modeslideshow.h"
-#include "modecard.h"
+#include "custom_widgets/modeslideshow/modeslideshow.h"
+#include "custom_widgets/modeslideshow/modecard.h"
 #include <QPropertyAnimation>
 #include <QGraphicsDropShadowEffect>
 #include <QGraphicsOpacityEffect>

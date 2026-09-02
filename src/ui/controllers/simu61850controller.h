@@ -1,5 +1,5 @@
 #pragma once
-#include "core/pointmatchtransport.h"
+#include "pointmatch/common/core/pointmatchtransport.h"
 #include "core/iec61850gisummary.h"
 #include "core/iec61850networkhealth.h"
 
@@ -19,7 +19,6 @@ QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
-class MainWindow;
 class Simu61850Model;
 class Simu61850FilterProxy;
 class QComboBox;
@@ -90,7 +89,7 @@ class Simu61850Controller : public QObject
 public:
     enum class Mode { Project, Standalone };
 
-    explicit Simu61850Controller(Ui::MainWindow *ui, MainWindow *window);
+    explicit Simu61850Controller(Ui::MainWindow *ui, QWidget *window);
     explicit Simu61850Controller(const Simu61850View &view, QWidget *window,
                                  Mode mode = Mode::Project);
     ~Simu61850Controller() override;

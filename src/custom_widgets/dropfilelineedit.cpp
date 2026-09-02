@@ -1,4 +1,4 @@
-#include "dropfilelineedit.h"
+#include "custom_widgets/dropfilelineedit.h"
 
 #include <QDragEnterEvent>
 #include <QDropEvent>

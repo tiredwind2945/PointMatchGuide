@@ -1,11 +1,11 @@
 #include "simu61850controller.h"
-#include "app/privilegedsockettransfer.h"
-#include "core/dbmanager.h"
+#include "platform/privilege/privilegedsockettransfer.h"
+#include "store/facade/dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "core/iec61850networkvalidation.h"
-#include "include/networkhelper.h"
+#include "platform/network/networkhelper.h"
 #include "models/simu61850model.h"
-#include "ui/dialogs/iec61850simuhelper.h"
+#include "core/simulation/iec61850simulationpolicy.h"
 
 #include <QDialog>
 #include <QElapsedTimer>

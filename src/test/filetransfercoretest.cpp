@@ -1,9 +1,9 @@
 #include <QCoreApplication>
 #include <cstdio>
 
-#include "core/filetransfer/remotefileinfo.h"
-#include "core/filetransfer/fileformatutil.h"
-#include "core/filetransfer/filetransferstatemachine.h"
+#include "tools/filetransfer/core/fileformatutil.h"
+#include "tools/filetransfer/core/filetransferstatemachine.h"
+#include "tools/filetransfer/core/remotefileinfo.h"
 
 using namespace FileTransfer;
 

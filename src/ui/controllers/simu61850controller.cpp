@@ -1,19 +1,18 @@
 #include "simu61850controller.h"
 #include "core/iec61850receiverconfig.h"
-#include "ui/dialogs/iec61850simuhelper.h"
+#include "core/simulation/iec61850simulationpolicy.h"
 #include "./ui_mainwindow.h"
-#include "mainwindow.h"
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "core/iec61850clientreadinesspolicy.h"
 #include "core/simu61850framepolicy.h"
 #include "core/gatewaynetworkpolicy.h"
-#include "ui/simuuihelper.h"
+#include "ui/helpers/simuuihelper.h"
 #include "custom_widgets/framepreviewwidget.h"
 #include "custom_widgets/communicationeventwidget.h"
-#include "./include/networkhelper.h"
+#include "platform/network/networkhelper.h"
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
-#include "filterheaderview.h"
+#include "custom_widgets/filterheaderview.h"
 #include "include/dataparsers.h"
 #include <powercomm/iec61850/gse/gooseengine.h>
 #include <powercomm/iec61850/gse/goosebuilder.h>
@@ -109,7 +108,7 @@ bool Simu61850View::isComplete() const
         && mainSplitter && bottomSplitter && points && iedTree;
 }
 
-Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, MainWindow *window)
+Simu61850Controller::Simu61850Controller(Ui::MainWindow *ui, QWidget *window)
     : Simu61850Controller(mainWindow61850View(ui), window, Mode::Project)
 {
 }

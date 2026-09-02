@@ -1,5 +1,5 @@
 // 回归：关闭/重开工程、失败初始化和 QApplication 之前的数据库清理。
-#include "core/dbmanager.h"
+#include "store/facade/dbmanager.h"
 
 #include <QCoreApplication>
 #include <QFile>

@@ -1,6 +1,6 @@
 #include "pointmatchconfigdialog.h"
 
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 
 #include <QDoubleSpinBox>
 #include <QSpinBox>

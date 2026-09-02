@@ -1,9 +1,10 @@
 #pragma once
+
+#include "ui/context/projectuicontext.h"
 #include <functional>
 
 #include <QWidget>
 #include <QMenu>
-#include <QPointer>
 #include <memory>
 
 QT_BEGIN_NAMESPACE
@@ -27,7 +28,7 @@ class LogManager;
 class LogWindow;
 class Simu104Controller;
 class Simu61850Controller;
-class Iec104ClientDialog;
+class MasterStationSimulationController;
 
 /// 主窗口
 ///
@@ -36,14 +37,13 @@ class Iec104ClientDialog;
 ///   ImportController（数据导入页 数据导入）、ValidationController（数据校验页 校验）、
 ///   ChannelConfigController + NetworkConfigController（网络设置页）、
 ///   Simu104Controller / Simu61850Controller（对点工作页 模拟）。
-class MainWindow : public QWidget
+class MainWindow : public QWidget, public ProjectUiContext
 {
     Q_OBJECT
 
 public:
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
-    static MainWindow *getMainWindow() { return mainwindow_pointer; }
 
     void initUI();
     void initImportPage();
@@ -55,7 +55,7 @@ public:
     void startScdImport(const QString &filePath);
 
     /// 当前对点模式标识（ProjectMode 常量）。
-    QString projectMode() const { return m_projectMode; }
+    QString projectMode() const override { return m_projectMode; }
     /// 站内远动校核模式下显示或收起底层协议调试页。
     void setStationAdvancedDebugVisible(bool visible);
     /// 主厂站自动对点模式下显示或收起 104/61850 协议调试页。
@@ -68,23 +68,18 @@ public:
     // ====================================================================
     //  供控制器访问的工程上下文
     // ====================================================================
-    QString projectDir() const { return m_currentProjectDir; }
-    int projectId() const { return m_currentProjectId; }
-    void setProjectId(int id) { m_currentProjectId = id; }
+    QString projectDir() const override { return m_currentProjectDir; }
+    int projectId() const override { return m_currentProjectId; }
+    void setProjectId(int id) override { m_currentProjectId = id; }
 
-    QString scdFile() const { return m_selected_SCDFile; }
-    void setScdFile(const QString &p) { m_selected_SCDFile = p; }
-    QString rcdFile() const { return m_selected_RCDFile; }
-    void setRcdFile(const QString &p) { m_selected_RCDFile = p; }
-    QString excelFile() const { return m_selected_ExcelFile; }
-    void setExcelFile(const QString &p) { m_selected_ExcelFile = p; }
-    QString cimeFile() const { return m_selected_CIMEFile; }
-    void setCimeFile(const QString &p) { m_selected_CIMEFile = p; }
-
-    Simu104Controller *simu104Controller() const { return m_simu104Ctrl; }
-    Simu61850Controller *simu61850Controller() const { return m_simu61850Ctrl.get(); }
-    BackendVerifyController *backendController() const { return m_backendCtrl; }
-    LogManager *logManager() const { return m_logManager; }
+    QString scdFile() const override { return m_selected_SCDFile; }
+    void setScdFile(const QString &p) override { m_selected_SCDFile = p; }
+    QString rcdFile() const override { return m_selected_RCDFile; }
+    void setRcdFile(const QString &p) override { m_selected_RCDFile = p; }
+    QString excelFile() const override { return m_selected_ExcelFile; }
+    void setExcelFile(const QString &p) override { m_selected_ExcelFile = p; }
+    QString cimeFile() const override { return m_selected_CIMEFile; }
+    void setCimeFile(const QString &p) override { m_selected_CIMEFile = p; }
 
 private:
     /// 统一保存左右配置并应用网络，仅在成功后启动主工程 61850 服务。
@@ -98,16 +93,12 @@ private:
     void update61850ClientReceiverStatus();
     /// 按当前对点模式应用界面显隐（主站模拟预验收仅保留 104 模拟 tab 与 104 通道分组）
     void applyProjectMode();
-    /// 打开或激活模拟主站专用的 IEC 104 客户端窗口。
-    void showMasterSimDialog();
-
 private slots:
     void slot_openUserManager();
 
 private:
     // ui 由 unique_ptr 独占持有（~MainWindow 自动释放，无需手动 delete）
     std::unique_ptr<Ui::MainWindow> ui;
-    static MainWindow *mainwindow_pointer;
 
     // ---- 工程状态 ----
     QString m_currentProjectDir;
@@ -148,5 +139,5 @@ private:
     // ---- A/B 网模拟控制器（对点工作页）----
     Simu104Controller *m_simu104Ctrl = nullptr;
     std::unique_ptr<Simu61850Controller> m_simu61850Ctrl;
-    QPointer<Iec104ClientDialog> m_masterSimDialog;
+    std::unique_ptr<MasterStationSimulationController> m_masterStationSimulationController;
 };

@@ -10,8 +10,8 @@ add_executable(pmg_themepreview_test
     ../themepreviewtest.cpp
     ../themepreviewtest.h
     ${PMG_THEME_SOURCE}/custom_widgets/apptheme.cpp
-    ${PMG_THEME_SOURCE}/ui/thememanager.cpp
-    ${PMG_THEME_SOURCE}/ui/themestyle.cpp
+    ${PMG_THEME_SOURCE}/ui/theme/thememanager.cpp
+    ${PMG_THEME_SOURCE}/ui/theme/themestyle.cpp
     ${PMG_THEME_SOURCE}/custom_widgets/themepreviewbutton.cpp
     ${PMG_THEME_SOURCE}/custom_widgets/themepreviewbutton.h
     ${PMG_THEME_SOURCE}/pointmatchguide.qrc)

@@ -17,7 +17,7 @@ class QComboBox;
 class QLineEdit;
 class QPushButton;
 class QJsonObject;
-class MainWindow;
+class QWidget;
 class Iec61850NetworkConfigWidget;
 class ReceiverNetworkApplyController;
 
@@ -37,7 +37,7 @@ struct NetConfigPair
 class NetworkConfigController : public QObject
 {
 public:
-    explicit NetworkConfigController(Ui::MainWindow *ui, MainWindow *window);
+    explicit NetworkConfigController(Ui::MainWindow *ui, QWidget *window);
     ~NetworkConfigController() override;
 
     /// 创建测试 socket/定时器并绑定网络设置页相关信号（initChannelConfigPage 调用）
@@ -165,7 +165,7 @@ private:
     void updateConnStatus(QLabel *label, const QString &status);
     void updateApplyButtonStates();
     Ui::MainWindow *ui;
-    MainWindow *m_window;
+    QWidget *m_window;
     std::unique_ptr<ReceiverNetworkApplyController> m_receiverNetworkApplyController;
 
     // ---- 104 连接测试 ----

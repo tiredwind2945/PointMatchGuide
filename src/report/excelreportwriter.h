@@ -4,7 +4,7 @@
 #include <QString>
 #include <QVector>
 
-#include "core/sequenceforwarding.h"
+#include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 
 class QTableWidget;
 

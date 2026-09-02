@@ -1,10 +1,10 @@
 #include "filecontentdialog.h"
 
 #include "ui_filecontentdialog.h"
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "dbtypes.h"
 #include "report/excelreportwriter.h"
-#include "ui/simuuihelper.h"
+#include "ui/helpers/simuuihelper.h"
 #include "include/dataparsers.h"
 
 #include <QTableWidget>

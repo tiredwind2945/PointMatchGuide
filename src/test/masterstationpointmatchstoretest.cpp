@@ -1,4 +1,4 @@
-#include "store/masterstationpointmatchstore.h"
+#include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
 
 #include <QCoreApplication>
 #include <QDebug>

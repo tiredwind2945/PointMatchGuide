@@ -1,4 +1,4 @@
-#include "pointmatchselection.h"
+#include "pointmatch/common/core/pointmatchselection.h"
 
 #include <QCoreApplication>
 #include <QDebug>

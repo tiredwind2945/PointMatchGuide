@@ -10,35 +10,35 @@ get_filename_component(PMG_SELECTION_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../.." 
 set(PMG_SELECTION_CONTROLLER_ROOT "${PMG_SELECTION_SOURCE}" CACHE PATH "Controller source root for comparison")
 add_executable(pmg_sequenceforwardingselection_test
     ../sequenceforwardingselectiontest.cpp
-    ${PMG_SELECTION_SOURCE}/import/rcdimportworker.cpp
-    ${PMG_SELECTION_SOURCE}/import/rcdimportworker.h
-    ${PMG_SELECTION_SOURCE}/store/mappingrebuild.cpp
-    ${PMG_SELECTION_CONTROLLER_ROOT}/ui/controllers/sequenceforwardingcontroller.cpp
-    ${PMG_SELECTION_CONTROLLER_ROOT}/ui/controllers/sequenceforwardingcontroller.h
-    ${PMG_SELECTION_SOURCE}/ui/controllers/sequenceforwardingtable.cpp
+    ${PMG_SELECTION_SOURCE}/projectdata/import/rcdimportworker.cpp
+    ${PMG_SELECTION_SOURCE}/projectdata/import/rcdimportworker.h
+    ${PMG_SELECTION_SOURCE}/projectdata/mapping/mappingrebuild.cpp
+    ${PMG_SELECTION_CONTROLLER_ROOT}/pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp
+    ${PMG_SELECTION_CONTROLLER_ROOT}/pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h
+    ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
     ${PMG_SELECTION_SOURCE}/custom_widgets/filterheaderview.cpp
     ${PMG_SELECTION_SOURCE}/custom_widgets/filterheaderview.h
-    ${PMG_SELECTION_SOURCE}/core/sequenceforwardingengine.cpp
-    ${PMG_SELECTION_SOURCE}/core/sequenceforwardingengine.h
-    ${PMG_SELECTION_SOURCE}/core/pointmatchtransport.h
-    ${PMG_SELECTION_SOURCE}/core/dbmanager.cpp
-    ${PMG_SELECTION_SOURCE}/core/refmatcher.cpp
-    ${PMG_SELECTION_SOURCE}/core/sequenceforwarding.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
+    ${PMG_SELECTION_SOURCE}/pointmatch/common/core/pointmatchtransport.h
+    ${PMG_SELECTION_SOURCE}/store/facade/dbmanager.cpp
+    ${PMG_SELECTION_SOURCE}/projectdata/matching/refmatcher.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
     ${PMG_SELECTION_SOURCE}/core/gatewaynetworkpolicy.cpp
-    ${PMG_SELECTION_SOURCE}/store/configstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/projectstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/channelconfigstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/iedstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/pointtablestore.cpp
-    ${PMG_SELECTION_SOURCE}/store/pointtableimportconfigstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/mappingstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/pointmatchconfigstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/masterstationpointmatchstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/backendverificationstore.cpp
-    ${PMG_SELECTION_SOURCE}/store/sequenceforwardingstore.cpp)
+    ${PMG_SELECTION_SOURCE}/store/metadata/configstore.cpp
+    ${PMG_SELECTION_SOURCE}/store/metadata/projectstore.cpp
+    ${PMG_SELECTION_SOURCE}/store/configuration/channelconfigstore.cpp
+    ${PMG_SELECTION_SOURCE}/store/pointdata/iedstore.cpp
+    ${PMG_SELECTION_SOURCE}/store/pointdata/pointtablestore.cpp
+    ${PMG_SELECTION_SOURCE}/store/configuration/pointtableimportconfigstore.cpp
+    ${PMG_SELECTION_SOURCE}/store/pointdata/mappingstore.cpp
+    ${PMG_SELECTION_SOURCE}/store/configuration/pointmatchconfigstore.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/stationremotecheck/store/backendverificationstore.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp)
 target_include_directories(pmg_sequenceforwardingselection_test PRIVATE
     ${PMG_SELECTION_CONTROLLER_ROOT} ${PMG_SELECTION_SOURCE} ${PMG_SELECTION_SOURCE}/core
-    ${PMG_SELECTION_SOURCE}/ui/controllers)
+    ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/ui)
 target_link_libraries(pmg_sequenceforwardingselection_test PRIVATE Qt5::Widgets Qt5::Sql Qt5::Test Qt5::Xml)
 if(TARGET PowerComm::Data)
     target_link_libraries(pmg_sequenceforwardingselection_test PRIVATE PowerComm::Data)

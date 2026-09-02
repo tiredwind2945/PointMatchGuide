@@ -1,5 +1,5 @@
 #include "custom_widgets/iec61850networkconfigwidget.h"
-#include "ui/dialogs/iec61850networkconfigdialog.h"
+#include "tools/iec61850server/iec61850networkconfigdialog.h"
 
 #include <QRadioButton>
 #include <QToolButton>

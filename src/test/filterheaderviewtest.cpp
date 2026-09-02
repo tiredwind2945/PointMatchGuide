@@ -1,5 +1,5 @@
-#include "filterheaderview.h"
-#include "numericsorttablewidgetitem.h"
+#include "custom_widgets/filterheaderview.h"
+#include "custom_widgets/numericsorttablewidgetitem.h"
 
 #include <QApplication>
 #include <QCoreApplication>

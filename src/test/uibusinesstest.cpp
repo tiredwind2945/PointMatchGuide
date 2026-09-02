@@ -1,11 +1,11 @@
 // Qt Widgets 主要业务界面测试：覆盖映射表模型/筛选代理及工程模式选择。
 // 使用公开行为和 objectName 定位控件，可在 offscreen 平台无窗口运行。
-#include "core/projectmode.h"
+#include "pointmatch/common/core/projectmode.h"
 #include "models/mappingfilterproxy.h"
 #include "models/mappingmodel.h"
 #include "ui/dialogs/projecteditdialog.h"
-#include "ui/dialogs/projectmodedialog.h"
-#include "modeslideshow.h"
+#include "pointmatch/common/ui/projectmodedialog.h"
+#include "custom_widgets/modeslideshow/modeslideshow.h"
 
 #include <QColor>
 #include <QComboBox>

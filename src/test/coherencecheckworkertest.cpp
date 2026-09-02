@@ -1,4 +1,4 @@
-#include "validate/coherencecheckworker.h"
+#include "projectdata/validate/coherencecheckworker.h"
 
 #include "core/dbtypes.h"
 

@@ -2,7 +2,7 @@
 
 - 状态：现行实现
 - 适用版本：当前主分支
-- 对应模块：`core/refmatcher.*`、`validate/signalreferencecheck.*`、`store/mappingstore.cpp`
+- 对应模块：`projectdata/matching/refmatcher.*`、`projectdata/mapping/mappingrebuild.*`、`projectdata/validate/signalreferencecheck.*`；`store/pointdata/mappingstore.*` 只负责映射持久化。
 - 最后核对日期：2026-08-31
 
 ## 范围与引用结构

@@ -44,14 +44,25 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)   	# 让 moc/uic 能找到当前目录头文�
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-# 重构后 .ui 按目录分层（app/mainwindow.ui、ui/dialogs/projectmanagerdialog.ui），
-# 但 ui/controllers 下的控制器仍会 #include "ui_mainwindow.h"，
+# 重构后 .ui 按 app、dialogs 和 pages 分层，ui/controllers 下的控制器仍会
+# include "ui_mainwindow.h"，
 # 需让 AutoUic 在 .ui 所在目录查找，否则报 "user interface file ... could not be found"。
 set(CMAKE_AUTOUIC_SEARCH_PATHS
     ${CMAKE_CURRENT_SOURCE_DIR}/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/app
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/dialogs
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/pages/import
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/pages/network
     ${CMAKE_CURRENT_SOURCE_DIR}/custom_widgets
+    ${CMAKE_CURRENT_SOURCE_DIR}/pointmatch/common/ui
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/launcher
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/filediff
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/filetransfer/ui
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/networktool/ui
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec104client
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec104server
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec61850client
+    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec61850server
 )
 
 # 查找 Qt5 模块：不再硬编码路径。
@@ -117,18 +128,24 @@ if(TARGET lib60870-shared)
     )
 endif()
 
-# 源代码文件（按目录分层：app=入口/主窗，core=业务服务，ui/controllers=页面控制器，ui/dialogs=对话框）
+# 源代码文件。四种对点模式集中于 pointmatch，每种模式内部保留 core/store/ui 边界。
 set(SRC_FILES
-    ui/thememanager.cpp
-    ui/themestyle.cpp
+    ui/theme/thememanager.cpp
+    ui/theme/themestyle.cpp
+    ui/context/projectuicontext.h
     app/main.cpp
-    app/iec61850timesynchelper.cpp
-    app/iec61850timesynchelper.h
-    app/continuoussntphelper.cpp
-    app/continuoussntphelper.h
-    app/linuxdirectlinkroutehelper.cpp
+    platform/timesync/iec61850timesyncservice.cpp
+    platform/timesync/iec61850timesyncservice.h
+    platform/timesync/continuoussntprunner.cpp
+    platform/timesync/continuoussntprunner.h
+    platform/network/linuxdirectlinkrouteexecutor.cpp
+    platform/network/linuxdirectlinkrouteexecutor.h
+    platform/network/networkhelper.h
+    ui/helpers/simuuihelper.h
+    core/simulation/iec61850simulationpolicy.h
     app/mainwindow.cpp
-    app/privilegedsockettransfer.cpp
+    platform/privilege/privilegedsockettransfer.cpp
+    platform/privilege/privilegedsockettransfer.h
     ui/dialogs/importscddialog.cpp
     ui/controllers/importcontroller.cpp
     ui/controllers/validationcontroller.cpp
@@ -139,28 +156,29 @@ set(SRC_FILES
     ui/controllers/simu61850controller.cpp
     ui/controllers/simu61850controllerupdates.cpp
     ui/controllers/simu61850controllersessions.cpp
-    ui/framepreviewbuffer.cpp
-    ui/framepreviewbuffer.h
-    ui/controllers/stationremotecheckcontroller.cpp
-    ui/controllers/pointmatchtransportadapter.cpp
-    ui/controllers/masterstationpointmatchcontroller.cpp
-    ui/controllers/sequenceforwardingcontroller.cpp
-    ui/controllers/sequenceforwardingtable.cpp
-    ui/controllers/sequenceforwardingtable.h
-    ui/controllers/sequenceforwardingcontroller.h
-    ui/controllers/backendverifycontroller.cpp
+    pointmatch/common/ui/pointmatchtransportadapter.cpp
+    pointmatch/common/ui/pointmatchtransportadapter.h
+    pointmatch/stationremotecheck/ui/stationremotecheckcontroller.cpp
+    pointmatch/stationremotecheck/ui/stationremotecheckcontroller.h
+    pointmatch/stationremotecheck/ui/backendverifycontroller.cpp
+    pointmatch/stationremotecheck/ui/backendverifycontroller.h
+    pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.cpp
+    pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.h
+    pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.cpp
+    pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.h
+    pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp
+    pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h
+    pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
+    pointmatch/sequenceforwarding/ui/sequenceforwardingtable.h
     ui/controllers/reportpagecontroller.cpp
-    core/powerdictmanager.cpp
-    core/powerpointenginepro.cpp
-    core/dbmanager.cpp
     core/projectmanager.cpp
-    core/pendingfileimport.cpp
     models/importfilestatus.cpp
     ui/controllers/importfilecards.cpp
-    ui/importpagewidget.cpp
-    ui/importfilerow.cpp
-    core/projectmode.cpp
-core/iec61850dualnetworkpolicy.cpp
+    ui/pages/import/importpagewidget.cpp
+    ui/pages/import/importfilerow.cpp
+    pointmatch/common/core/projectmode.cpp
+    pointmatch/common/core/projectmode.h
+    core/iec61850dualnetworkpolicy.cpp
     core/iec61850networkhealth.cpp
     core/iec61850networkhealth.h
     core/iec61850gisummary.cpp
@@ -169,111 +187,135 @@ core/iec61850dualnetworkpolicy.cpp
     core/iec61850timesyncconfig.h
     core/iec61850clientreadinesspolicy.cpp
     core/iec61850receiverconfig.cpp
-    ui/iec61850receiverconfigwidget.cpp
-    ui/iec61850receiverconfigwidget.h
-    ui/iec61850receiverconfigwidget.ui
+    ui/pages/network/iec61850receiverconfigwidget.cpp
+    ui/pages/network/iec61850receiverconfigwidget.h
+    ui/pages/network/iec61850receiverconfigwidget.ui
     core/linuxdirectlinkroutepolicy.cpp
     core/linuxdirectlinkroutetransaction.cpp
     core/iec61850networkvalidation.cpp
     core/iec61850networkrequestbuilder.cpp
-    core/ptmverifier.cpp
-    core/pointmatchtransport.h
-    core/stationremotecheckengine.cpp
-    core/sequenceforwardingengine.cpp
-    core/sequenceforwardingengine.h
-    core/sequenceforwarding.cpp
-    core/sequenceforwarding.h
+    pointmatch/common/core/ptmverifier.cpp
+    pointmatch/common/core/ptmverifier.h
+    pointmatch/common/core/ptmtypes.h
+    pointmatch/common/core/pointmatchselection.h
+    pointmatch/common/core/pointmatchtransport.h
+    pointmatch/stationremotecheck/core/stationremotecheckengine.cpp
+    pointmatch/stationremotecheck/core/stationremotecheckengine.h
+    pointmatch/stationremotecheck/core/stationremotecheckpolicy.h
+    pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
+    pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwarding.h
     core/gatewaynetworkpolicy.cpp
     core/gatewaynetworkpolicy.h
-    core/masterstationpointmatchengine.cpp
-    core/masterstationpointmatchengine.h
-    store/masterstationpointmatchstore.cpp
-    store/masterstationpointmatchstore.h
-    store/backendverificationstore.cpp
-    store/backendverificationstore.h
-    store/sequenceforwardingstore.cpp
-    store/sequenceforwardingstore.h
-    store/pointtableimportconfigstore.cpp
-    store/pointtableimportconfigstore.h
-    core/backendverifier.cpp
+    pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
+    pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h
+    pointmatch/masterstationpointmatch/core/masterstationmappingpolicy.h
+    pointmatch/masterstationpointmatch/core/masterstationrowfilter.h
+    pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
+    pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h
+    pointmatch/stationremotecheck/store/backendverificationstore.cpp
+    pointmatch/stationremotecheck/store/backendverificationstore.h
+    pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
+    pointmatch/sequenceforwarding/store/sequenceforwardingstore.h
+    pointmatch/stationremotecheck/core/backendverifier.cpp
+    pointmatch/stationremotecheck/core/backendverifier.h
     core/reportbuilder.cpp
-    core/masterstationreportbuilder.cpp
+    pointmatch/masterstationpointmatch/core/masterstationreportbuilder.cpp
     core/reportpdfwriter.cpp
-    core/refmatcher.cpp
     ui/dialogs/logindialog.cpp
     ui/dialogs/usermanagerdialog.cpp
     ui/dialogs/projectmanagerdialog.cpp
     ui/dialogs/projecteditdialog.cpp
-    ui/dialogs/projectmodedialog.cpp
+    pointmatch/common/ui/projectmodedialog.cpp
+    pointmatch/common/ui/projectmodedialog.h
     ui/dialogs/mappingmanagerdialog.cpp
     ui/dialogs/protocol61850dialog.cpp
     ui/dialogs/pointmatchconfigdialog.cpp
     ui/dialogs/filecontentdialog.cpp
     ui/dialogs/filecontentviewstate.cpp
     ui/dialogs/masteroffsetdialog.cpp
-    ui/dialogs/filediffdialog.cpp
-    ui/dialogs/applauncherdialog.cpp
-    ui/dialogs/iec104serverdialog.cpp
-    ui/dialogs/iec104clientdialog.cpp
-    ui/dialogs/iec61850serverdialog.cpp
-    ui/dialogs/iec61850networkconfigdialog.cpp
-    ui/dialogs/iec61850clientdialog.cpp
+    tools/filediff/filediffdialog.cpp
+    tools/launcher/applauncherdialog.cpp
+    tools/iec104server/iec104serverdialog.cpp
+    tools/iec104client/iec104clientdialog.cpp
+    tools/iec61850server/iec61850serverdialog.cpp
+    tools/iec61850server/iec61850networkconfigdialog.cpp
+    tools/iec61850client/iec61850clientdialog.cpp
     logging/logcategories.cpp
     logging/logmanager.cpp
     logging/asynclogwriter.cpp
     ui/dialogs/logwindow.cpp
-    ui/dialogs/filetransferdialog.cpp
-    ui/controllers/filetransfercontroller.cpp
-    ui/dialogs/networktooldialog.cpp
-    ui/dialogs/networktoolsettingsdialog.cpp
-    ui/controllers/networktoolcontroller.cpp
-    core/networktool/networktooltypes.h
-    core/networktool/networktoolservices.h
-    core/networktool/networktoolvalidation.cpp
-    core/filetransfer/remotefileinfo.cpp
-    core/filetransfer/fileformatutil.cpp
-    core/filetransfer/filetransferstatemachine.cpp
-    filetransfer/ifiletransferclient.cpp
-    filetransfer/filetransferfactory.cpp
-    filetransfer/iec104filetransferclient.cpp
-    filetransfer/iec61850filetransferclient.cpp
+    tools/filetransfer/ui/filetransferdialog.cpp
+    tools/filetransfer/ui/filetransfercontroller.cpp
+    tools/networktool/ui/networktooldialog.cpp
+    tools/networktool/ui/networktoolsettingsdialog.cpp
+    tools/networktool/ui/networktoolcontroller.cpp
+    tools/networktool/core/networktooltypes.h
+    tools/networktool/core/networktoolservices.h
+    tools/networktool/core/networktoolvalidation.cpp
+    tools/filetransfer/core/remotefileinfo.cpp
+    tools/filetransfer/core/fileformatutil.cpp
+    tools/filetransfer/core/filetransferstatemachine.cpp
+    tools/filetransfer/protocol/ifiletransferclient.cpp
+    tools/filetransfer/protocol/filetransferfactory.cpp
+    tools/filetransfer/protocol/iec104filetransferclient.cpp
+    tools/filetransfer/protocol/iec61850filetransferclient.cpp
 )
-set(PARSER_FILES
-    import/scdworker.h
-    import/excelimportworker.h
-    import/excelimportworker.cpp
-    ui/asyncutil.h
-    import/rcdimportworker.h
-    import/rcdimportworker.cpp
-    import/scdwriteworker.h
-    import/scdwriteworker.cpp
-    validate/filevalidationworker.h
-    validate/filevalidationworker.cpp
-    validate/coherencecheckworker.h
-    validate/coherencecheckworker.cpp
-    report/excelreportwriter.cpp
+set(PROJECT_DATA_FILES
+    projectdata/import/scdworker.h
+    projectdata/import/excelimportworker.h
+    projectdata/import/excelimportworker.cpp
+    projectdata/import/pendingfileimport.h
+    projectdata/import/pendingfileimport.cpp
+    ui/helpers/asyncutil.h
+    projectdata/import/rcdimportworker.h
+    projectdata/import/rcdimportworker.cpp
+    projectdata/import/scdwriteworker.h
+    projectdata/import/scdwriteworker.cpp
+    projectdata/validate/filevalidationworker.h
+    projectdata/validate/filevalidationworker.cpp
+    projectdata/validate/coherencecheckworker.h
+    projectdata/validate/coherencecheckworker.cpp
+    projectdata/validate/validationoverview.h
+    projectdata/validate/validationstate.h
+    projectdata/validate/validationstate.cpp
+    projectdata/validate/scdvalidator.cpp
+    projectdata/validate/rcdvalidator.cpp
+    projectdata/validate/mappingvalidator.cpp
+    projectdata/validate/signalreferencecheck.h
+    projectdata/validate/signalreferencecheck.cpp
+    projectdata/validate/pointtablevalidator.cpp
+    projectdata/validate/cimevalidator.cpp
+    projectdata/validate/validatormanager.cpp
+    projectdata/matching/refmatcher.h
+    projectdata/matching/refmatcher.cpp
+    projectdata/matching/powerdictmanager.h
+    projectdata/matching/powerdictmanager.cpp
+    projectdata/matching/powerpointenginepro.h
+    projectdata/matching/powerpointenginepro.cpp
+    projectdata/mapping/mappingrebuild.h
+    projectdata/mapping/mappingrebuild.cpp
 )
 set(STORE_FILES
-    store/channelconfigstore.cpp
-    store/configstore.cpp
-    store/iedstore.cpp
-    store/mappingstore.cpp
-    store/mappingrebuild.cpp
-    store/mappingrebuild.h
-    store/pointtablestore.cpp
-    store/pointmatchconfigstore.cpp
-    store/projectstore.cpp
-)
-set(VALIDATE_FILES
-    validate/validationstate.h validate/validationstate.cpp
-    validate/scdvalidator.cpp
-    validate/rcdvalidator.cpp
-    validate/mappingvalidator.cpp
-    validate/signalreferencecheck.h
-    validate/signalreferencecheck.cpp
-    validate/pointtablevalidator.cpp
-    validate/cimevalidator.cpp
-    validate/validatormanager.cpp
+    store/facade/dbmanager.cpp
+    store/facade/dbmanager.h
+    store/metadata/configstore.cpp
+    store/metadata/configstore.h
+    store/metadata/projectstore.cpp
+    store/metadata/projectstore.h
+    store/configuration/channelconfigstore.cpp
+    store/configuration/channelconfigstore.h
+    store/configuration/pointmatchconfigstore.cpp
+    store/configuration/pointmatchconfigstore.h
+    store/configuration/pointtableimportconfigstore.cpp
+    store/configuration/pointtableimportconfigstore.h
+    store/pointdata/iedstore.cpp
+    store/pointdata/iedstore.h
+    store/pointdata/mappingstore.cpp
+    store/pointdata/mappingstore.h
+    store/pointdata/pointtablestore.cpp
+    store/pointdata/pointtablestore.h
 )
 set(CUSTOM_WIDGET_FILES
     custom_widgets/apptheme.cpp
@@ -281,6 +323,8 @@ set(CUSTOM_WIDGET_FILES
     custom_widgets/communicationeventwidget.h
     custom_widgets/framepreviewwidget.cpp
     custom_widgets/framepreviewwidget.h
+    custom_widgets/framepreviewbuffer.cpp
+    custom_widgets/framepreviewbuffer.h
     custom_widgets/themepreviewbutton.cpp
     custom_widgets/stepbar.cpp
     custom_widgets/wrappinglabel.cpp
@@ -308,25 +352,25 @@ set(SIMU104_FILES
 set(UI_FILES
     app/mainwindow.ui
     ui/dialogs/projectmanagerdialog.ui
-    ui/dialogs/filediffdialog.ui
-    ui/dialogs/applauncherdialog.ui
-    ui/dialogs/iec104serverdialog.ui
-    ui/dialogs/iec104clientdialog.ui
-    ui/dialogs/iec61850serverdialog.ui
-    ui/dialogs/iec61850networkconfigdialog.ui
-    ui/dialogs/iec61850clientdialog.ui
+    tools/filediff/filediffdialog.ui
+    tools/launcher/applauncherdialog.ui
+    tools/iec104server/iec104serverdialog.ui
+    tools/iec104client/iec104clientdialog.ui
+    tools/iec61850server/iec61850serverdialog.ui
+    tools/iec61850server/iec61850networkconfigdialog.ui
+    tools/iec61850client/iec61850clientdialog.ui
     ui/dialogs/filecontentdialog.ui
     ui/dialogs/masteroffsetdialog.ui
     ui/dialogs/logwindow.ui
     ui/dialogs/usermanagerdialog.ui
     ui/dialogs/projecteditdialog.ui
-    ui/dialogs/projectmodedialog.ui
+    pointmatch/common/ui/projectmodedialog.ui
     ui/dialogs/mappingmanagerdialog.ui
     ui/dialogs/importscddialog.ui
     ui/dialogs/logindialog.ui
-    ui/dialogs/filetransferdialog.ui
-    ui/dialogs/networktooldialog.ui
-    ui/dialogs/networktoolsettingsdialog.ui
+    tools/filetransfer/ui/filetransferdialog.ui
+    tools/networktool/ui/networktooldialog.ui
+    tools/networktool/ui/networktoolsettingsdialog.ui
 )
 set(RESOURCE_FILES
     pointmatchguide.qrc
@@ -336,9 +380,9 @@ add_executable(pointmatchguide
     WIN32
     ${SRC_FILES}
     ${UI_FILES}
-    ${PARSER_FILES}
+    ${PROJECT_DATA_FILES}
     ${STORE_FILES}
-    ${VALIDATE_FILES}
+    report/excelreportwriter.cpp
     ${CUSTOM_WIDGET_FILES}
     ${MODEL_FILES}
     ${SIMU104_FILES}
@@ -348,14 +392,19 @@ add_executable(pointmatchguide
 # 接收方接线方案、受控网络事务及主/独立 61850 工具的统一网络编排。
 set(RECEIVER_NETWORK_SOURCES
     core/windowsnetworkresourcepolicy.cpp
-    app/windowsnetworkbroker.cpp
-    app/windowsnetworkstate.cpp
-    app/windowsnetworkrows.cpp
-    app/windowsreceivernetworkhelper.cpp
+    platform/network/windowsnetworkbroker.cpp
+    platform/network/windowsnetworkbroker.h
+    platform/network/windowsnetworkstate.cpp
+    platform/network/windowsnetworkstate.h
+    platform/network/windowsnetworkrows.cpp
+    platform/network/windowsnetworkrows.h
+    platform/network/windowsreceivernetworkexecutor.cpp
+    platform/network/windowsreceivernetworkexecutor.h
     core/linuxnetworkresourcecodec.cpp
     core/receivernetworkplan.cpp
     core/managednetworktransaction.cpp
-    app/linuxreceivernetworkhelper.cpp
+    platform/network/linuxreceivernetworkexecutor.cpp
+    platform/network/linuxreceivernetworkexecutor.h
     app/mainwindownetwork.cpp
     ui/controllers/channelconfigreceivernetwork.cpp
     ui/controllers/networkreceiverapply.cpp
@@ -377,9 +426,26 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/custom_widgets
         ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
         ${PROJECT_SOURCE_DIR}/models
-        ${PROJECT_SOURCE_DIR}/core/filetransfer
-        ${PROJECT_SOURCE_DIR}/core/networktool
-        ${PROJECT_SOURCE_DIR}/filetransfer
+        ${PROJECT_SOURCE_DIR}/tools/filetransfer/core
+        ${PROJECT_SOURCE_DIR}/tools/filetransfer/protocol
+        ${PROJECT_SOURCE_DIR}/tools/filetransfer/ui
+        ${PROJECT_SOURCE_DIR}/tools/networktool/core
+        ${PROJECT_SOURCE_DIR}/tools/networktool/ui
+        ${PROJECT_SOURCE_DIR}/platform/network
+        ${PROJECT_SOURCE_DIR}/platform/timesync
+        ${PROJECT_SOURCE_DIR}/ui/helpers
+        ${PROJECT_SOURCE_DIR}/pointmatch/common/core
+        ${PROJECT_SOURCE_DIR}/pointmatch/common/ui
+        ${PROJECT_SOURCE_DIR}/pointmatch/stationremotecheck/core
+        ${PROJECT_SOURCE_DIR}/pointmatch/stationremotecheck/store
+        ${PROJECT_SOURCE_DIR}/pointmatch/stationremotecheck/ui
+        ${PROJECT_SOURCE_DIR}/pointmatch/masterstationsimulation/ui
+        ${PROJECT_SOURCE_DIR}/pointmatch/masterstationpointmatch/core
+        ${PROJECT_SOURCE_DIR}/pointmatch/masterstationpointmatch/store
+        ${PROJECT_SOURCE_DIR}/pointmatch/masterstationpointmatch/ui
+        ${PROJECT_SOURCE_DIR}/pointmatch/sequenceforwarding/core
+        ${PROJECT_SOURCE_DIR}/pointmatch/sequenceforwarding/store
+        ${PROJECT_SOURCE_DIR}/pointmatch/sequenceforwarding/ui
 )
 # 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
 set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")

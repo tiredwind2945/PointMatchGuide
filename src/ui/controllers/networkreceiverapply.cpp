@@ -1,11 +1,10 @@
 #include "networkconfigcontroller.h"
 #include "receivernetworkapplycontroller.h"
-#include "core/dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "core/iec61850timesyncconfig.h"
 #include "core/receivernetworkplan.h"
-#include "app/privilegedsockettransfer.h"
-#include "app/mainwindow.h"
+#include "platform/privilege/privilegedsockettransfer.h"
 
 bool NetworkConfigController::isReceiverNetworkBusy() const
 {
@@ -16,7 +15,7 @@ void NetworkConfigController::applyReceiverNetwork(bool startServer, bool restor
     const std::function<void(bool, qintptr, const QString &)> &completion)
 {
     const int projectId = DBManager::instance().currentProjectId();
-    const QString projectPath = m_window->projectDir();
+    const QString projectPath = DBManager::instance().currentProjectDir();
     const auto config = DBManager::instance().loadProtocol61850Config(projectId);
     ReceiverNetworkPlan plan;
     Iec61850TimeSyncConfig timeSync{
@@ -56,7 +55,8 @@ void NetworkConfigController::applyReceiverNetwork(bool startServer, bool restor
         [this, projectId, projectPath, config, completion](bool success, qintptr socket, const QString &detail) {
             // 异步过程中工程不可切换；仍保留防线，避免把旧工程监听句柄交给新工程。
             if (success && (!DBManager::instance().isProjectOpen()
-                || projectId != DBManager::instance().currentProjectId() || projectPath != m_window->projectDir())) {
+                || projectId != DBManager::instance().currentProjectId()
+                || projectPath != DBManager::instance().currentProjectDir())) {
                 if (socket >= 0)
                     PrivilegedSocketTransfer::closeReceiver(socket, {});
                 completion(false, -1, QStringLiteral("工程已变化；网络已应用但未启动服务。"));

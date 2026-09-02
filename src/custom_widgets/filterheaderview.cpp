@@ -1,4 +1,4 @@
-#include "filterheaderview.h"
+#include "custom_widgets/filterheaderview.h"
 
 #include <QAbstractItemModel>
 #include <QApplication>

@@ -5267,13 +5267,13 @@
   <customwidget>
    <class>ImportPageWidget</class>
    <extends>QWidget</extends>
-   <header>ui/importpagewidget.h</header>
+   <header>ui/pages/import/importpagewidget.h</header>
    <container>1</container>
   </customwidget>
   <customwidget>
    <class>Iec61850ReceiverConfigWidget</class>
    <extends>QWidget</extends>
-   <header>ui/iec61850receiverconfigwidget.h</header>
+   <header>ui/pages/network/iec61850receiverconfigwidget.h</header>
    <container>1</container>
   </customwidget>
   <customwidget>

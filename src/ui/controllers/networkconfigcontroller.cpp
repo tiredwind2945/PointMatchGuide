@@ -1,14 +1,13 @@
 #include "networkconfigcontroller.h"
 
-#include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "logging/logcategories.h"
-#include "include/networkhelper.h"
-#include "ui/simuuihelper.h"
-#include "dbmanager.h"
+#include "platform/network/networkhelper.h"
+#include "ui/helpers/simuuihelper.h"
+#include "store/facade/dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
-#include "ui/iec61850receiverconfigwidget.h"
+#include "ui/pages/network/iec61850receiverconfigwidget.h"
 #include "receivernetworkapplycontroller.h"
 
 #include <QComboBox>
@@ -37,7 +36,7 @@
 
 #include <memory>
 
-NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow *window)
+NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, QWidget *window)
     : ui(ui)
     , m_window(window)
     , m_receiverNetworkApplyController(std::make_unique<ReceiverNetworkApplyController>(window))

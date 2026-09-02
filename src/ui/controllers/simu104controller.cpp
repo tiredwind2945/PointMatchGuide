@@ -1,13 +1,12 @@
 #include "simu104controller.h"
 #include "./ui_mainwindow.h"
-#include "mainwindow.h"
-#include "dbmanager.h"
-#include "ui/simuuihelper.h"
+#include "store/facade/dbmanager.h"
+#include "ui/helpers/simuuihelper.h"
 #include "simu104senddialog.h"
 #include "logindialog.h"
 #include "models/simu104model.h"
 #include "models/simu104filterproxy.h"
-#include "filterheaderview.h"
+#include "custom_widgets/filterheaderview.h"
 #include "logging/logcategories.h"
 #include "core/simu104eventpolicy.h"
 #include "core/simu104framepolicy.h"
@@ -24,7 +23,7 @@
 #include <QIntValidator>
 #include <QItemSelectionModel>
 
-Simu104Controller::Simu104Controller(Ui::MainWindow *ui, MainWindow *window)
+Simu104Controller::Simu104Controller(Ui::MainWindow *ui, QWidget *window)
     : QObject(window)
     , ui(ui)
     , m_window(window)

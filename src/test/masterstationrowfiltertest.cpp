@@ -1,4 +1,4 @@
-#include "masterstationrowfilter.h"
+#include "pointmatch/masterstationpointmatch/core/masterstationrowfilter.h"
 
 #include <QCoreApplication>
 #include <QDebug>

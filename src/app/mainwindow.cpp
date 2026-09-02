@@ -2,45 +2,45 @@
 #include <QTimer>
 #include "./ui_mainwindow.h"
 #include "importscddialog.h"
-#include "ui/dialogs/applauncherdialog.h"
-#include "ui/dialogs/iec104clientdialog.h"
+#include "tools/launcher/applauncherdialog.h"
+#include "pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.h"
 #include "simu104controller.h"
 #include "simu61850controller.h"
 #include "importcontroller.h"
 #include "validationcontroller.h"
 #include "networkconfigcontroller.h"
 #include "channelconfigcontroller.h"
-#include "stationremotecheckengine.h"
-#include "ui/controllers/pointmatchtransportadapter.h"
-#include "stationremotecheckcontroller.h"
-#include "core/masterstationpointmatchengine.h"
-#include "core/sequenceforwardingengine.h"
-#include "ui/controllers/masterstationpointmatchcontroller.h"
-#include "ui/controllers/sequenceforwardingcontroller.h"
-#include "backendverifycontroller.h"
+#include "pointmatch/stationremotecheck/core/stationremotecheckengine.h"
+#include "pointmatch/common/ui/pointmatchtransportadapter.h"
+#include "pointmatch/stationremotecheck/ui/stationremotecheckcontroller.h"
+#include "pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h"
+#include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
+#include "pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.h"
+#include "pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h"
+#include "pointmatch/stationremotecheck/ui/backendverifycontroller.h"
 #include "reportpagecontroller.h"
 #include "logging/logmanager.h"
 #include "ui/dialogs/logwindow.h"
 #include "logging/logcategories.h"
-#include "ui/simuuihelper.h"
+#include "ui/helpers/simuuihelper.h"
 #include "./include/constexprstring.h"
-#include "./include/networkhelper.h"
-#include "powerdictmanager.h"
-#include "powerpointenginepro.h"
-#include "dbmanager.h"
+#include "platform/network/networkhelper.h"
+#include "projectdata/matching/powerdictmanager.h"
+#include "projectdata/matching/powerpointenginepro.h"
+#include "store/facade/dbmanager.h"
 #include "projectmanager.h"
 #include "usermanagerdialog.h"
 #include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
-#include "import/scdworker.h"
+#include "projectdata/import/scdworker.h"
 #include "projecteditdialog.h"
-#include "projectmode.h"
+#include "pointmatch/common/core/projectmode.h"
 #include "core/iec61850clientreadinesspolicy.h"
 #include "simu104senddialog.h"
 #include "protocol61850dialog.h"
 #include "models/simu104filterproxy.h"
 #include "models/simu61850filterproxy.h"
-#include "validate/validatormanager.h"
+#include "projectdata/validate/validatormanager.h"
 #include <QComboBox>
 #include <QApplication>
 #include <QMessageBox>
@@ -79,13 +79,13 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include <QMenu>
 #include <QSqlDatabase>
 #include <QSqlError>
-MainWindow *MainWindow::mainwindow_pointer = nullptr;
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent)
     , ui(std::make_unique<Ui::MainWindow>())
 {
     ui->setupUi(this);
-    mainwindow_pointer = this;
+    m_masterStationSimulationController =
+        std::make_unique<MasterStationSimulationController>(this);
 
     // 日志系统：全局消息处理器（无单例，实例归主窗口持有）
     m_logManager = new LogManager(this);
@@ -97,15 +97,16 @@ MainWindow::MainWindow(QWidget *parent)
     qCInfo(logApp, "PointMatchGuide 启动 版本=%s",
            qUtf8Printable(QCoreApplication::applicationVersion()));
 
-    // 对点工作页 模拟控制器（持有 ui 与主窗口，供 104/61850 模拟页联动）
+    // 对点工作页模拟控制器仅持有生成 UI 和 QWidget 父对象。
     m_simu104Ctrl = new Simu104Controller(ui.get(), this);
     m_simu61850Ctrl = std::make_unique<Simu61850Controller>(ui.get(), this);
 
-    // 数据导入页~3 控制器（数据导入 / 静态校验 / 通道与网络配置）
-    m_importCtrl = std::make_unique<ImportController>(ui.get(), this);
-    m_validationCtrl = std::make_unique<ValidationController>(ui.get(), this);
+    // 页面 Controller 通过最小工程上下文读取会话状态，由 App 层负责组装。
+    m_importCtrl = std::make_unique<ImportController>(ui.get(), this, this);
+    m_validationCtrl = std::make_unique<ValidationController>(ui.get(), this, this);
     m_netConfigCtrl = std::make_unique<NetworkConfigController>(ui.get(), this);
-    m_channelCtrl = std::make_unique<ChannelConfigController>(ui.get(), this, m_netConfigCtrl.get());
+    m_channelCtrl = std::make_unique<ChannelConfigController>(
+        ui.get(), this, this, m_netConfigCtrl.get());
 
     // SCD 导入结束后刷新 61850 模拟点表与第三页 61850 通道配置
     connect(m_importCtrl.get(), &ImportController::scdImportFinished, this, [this](bool ok) {
@@ -153,7 +154,6 @@ MainWindow::~MainWindow()
         m_simu104Ctrl->shutdown();
     if (m_simu61850Ctrl && !m_simu61850Ctrl->shutdownAndWait())
         qCritical() << "主窗口退出：61850 通信线程未能在限定时间内结束";
-    mainwindow_pointer = nullptr;
 }
 
 void MainWindow::initUI()
@@ -485,12 +485,16 @@ void MainWindow::initPointCheckPage()
     m_stationCheckEngine = new StationRemoteCheckEngine(m_pointMatchTransport, this);
     m_sequenceForwardingEngine = std::make_unique<SequenceForwardingEngine>(m_pointMatchTransport);
     m_stationCheckCtrl = new StationRemoteCheckController(ui.get(), this, m_stationCheckEngine);
+    connect(m_stationCheckCtrl,
+            &StationRemoteCheckController::advancedDebugVisibilityRequested,
+            this, &MainWindow::setStationAdvancedDebugVisible);
     m_stationCheckCtrl->init();
 
     // 主厂站自动对点使用相反的数据方向：104 接收后按三表映射更新 61850 模型。
     m_masterStationPointMatchEngine = new MasterStationPointMatchEngine(m_pointMatchTransport, this);
     m_masterStationPointMatchController = new MasterStationPointMatchController(
-        ui.get(), this, m_masterStationPointMatchEngine);
+        ui.get(), this, m_masterStationPointMatchEngine,
+        m_simu104Ctrl, m_simu61850Ctrl.get());
     m_masterStationPointMatchController->init();
 
     // 顺序转发按 RCD 类型内顺序创建不可变任务快照，由独立 Engine 调度。
@@ -514,7 +518,7 @@ void MainWindow::initPointCheckPage()
 void MainWindow::initAcceptanceReportPage()
 {
     // 验收报告控制器（验收报告页：统计展示 + Excel/PDF 导出）
-    m_reportCtrl = new ReportPageController(ui.get(), this);
+    m_reportCtrl = new ReportPageController(ui.get(), this, this, m_backendCtrl);
     m_reportCtrl->init();
     if (m_sequenceForwardingController) {
         connect(m_sequenceForwardingController.get(),
@@ -646,52 +650,11 @@ void MainWindow::setStationAdvancedDebugVisible(bool visible)
     }
 }
 
-void MainWindow::showMasterSimDialog()
-{
-    if (m_masterSimDialog) {
-        m_masterSimDialog->showNormal();
-        m_masterSimDialog->raise();
-        m_masterSimDialog->activateWindow();
-        QTimer::singleShot(0, this, [this]() { hide(); });
-        return;
-    }
-
-    // 主站模拟不进入五步向导，直接使用独立的 IEC 104 主站工作窗口。
-    // 使用独立顶层窗口；若以主窗口为 owner，Windows 在隐藏 owner 时可能连带隐藏对话框。
-    auto *dialog = new Iec104ClientDialog(nullptr);
-    // QDialog 即使 parent 为空仍保持 Qt::Dialog 类型；当承载它的主窗口随后隐藏时，
-    // Windows 可能不会为该对话框保留独立任务栏按钮。显式切换为 Qt::Window，
-    // 使主站模拟工作台成为真正的应用顶层窗口，并沿用全局应用图标。
-    dialog->setWindowFlags(((dialog->windowFlags() & ~Qt::WindowType_Mask) | Qt::Window)
-                           | Qt::WindowMinimizeButtonHint
-                           | Qt::WindowMaximizeButtonHint
-                           | Qt::WindowCloseButtonHint);
-    dialog->setWindowIcon(QApplication::windowIcon());
-    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-    dialog->setWindowModality(Qt::NonModal);
-    dialog->setWindowTitle(QStringLiteral("主站模拟 - IEC 60870-5-104 客户端"));
-    m_masterSimDialog = dialog;
-    connect(dialog, &QDialog::finished, this, [this, dialog]() {
-        if (m_masterSimDialog == dialog)
-            m_masterSimDialog = nullptr;
-        // 主站模拟是一次独立工作会话，关闭工作台即关闭隐藏的主窗口并退出。
-        QTimer::singleShot(0, this, &QWidget::close);
-    });
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
-    // 工程管理对话框退出或 main.cpp 首次 show 可能发生在当前调用之后，
-    // 延迟到事件循环尾部隐藏，确保最终可见窗口只有主站模拟工作台。
-    QTimer::singleShot(0, this, [this]() {
-        if (m_masterSimDialog)
-            hide();
-    });
-}
-
 bool MainWindow::isMasterSimWorkspaceActive() const
 {
     return m_projectMode == QLatin1String(ProjectMode::kMasterStationSimulation)
-        && !m_masterSimDialog.isNull();
+        && m_masterStationSimulationController
+        && m_masterStationSimulationController->isWorkspaceActive();
 }
 
 void MainWindow::closeCurrentProject()
@@ -706,10 +669,8 @@ void MainWindow::closeCurrentProject()
     }
     qDebug() << "Closing project:" << m_currentProjectDir;
     qCInfo(logProject, "关闭工程：%s", qUtf8Printable(m_currentProjectDir));
-    if (m_masterSimDialog) {
-        m_masterSimDialog->close();
-        m_masterSimDialog = nullptr;
-    }
+    if (m_masterStationSimulationController)
+        m_masterStationSimulationController->closeWorkspace();
     // 先停止任务并保存终态，之后再关闭工程数据库，避免 finished 回调写库失败。
     if (m_stationCheckEngine) m_stationCheckEngine->stop();
     if (m_sequenceForwardingEngine) m_sequenceForwardingEngine->stop();
@@ -934,7 +895,7 @@ void MainWindow::loadProjectContext(const QString &projectDir)
                 QStringLiteral("以下文件已被删除，已自动清除记录：\n  %1\n\n请在主站模拟窗口重新导入。")
                     .arg(missingFiles.join(QStringLiteral("\n  "))));
         }
-        showMasterSimDialog();
+        m_masterStationSimulationController->showWorkspace();
         qDebug() << "Master simulation project loaded:" << projectDir;
         return;
     }

@@ -1,6 +1,6 @@
 #include "projecteditdialog.h"
 #include "include/dataparsers.h"
-#include "projectmode.h"
+#include "pointmatch/common/core/projectmode.h"
 
 #include <QFileDialog>
 #include <QFileInfo>

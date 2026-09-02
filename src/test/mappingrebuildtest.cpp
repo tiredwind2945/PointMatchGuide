@@ -18,10 +18,10 @@
 #include <QtSql/QSqlError>
 
 #include "dbtypes.h"
-#include "store/iedstore.h"
-#include "store/mappingrebuild.h"
-#include "store/mappingstore.h"
-#include "store/pointtablestore.h"
+#include "store/pointdata/iedstore.h"
+#include "projectdata/mapping/mappingrebuild.h"
+#include "store/pointdata/mappingstore.h"
+#include "store/pointdata/pointtablestore.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -235,27 +235,30 @@ int main(int argc, char *argv[])
             [s1](const ScdPointRecord &p) { return p.id == s1; });
         corePoint.reference = "IED1LD0/GGIO1$ST$Alm1$stVal";
         candidate.reference = "IED1LD0/GGIO1$ST$Alm1.stVal";
-        map.buildRcdToScdMapping(projectId, {candidate}, {corePoint});
+        MappingRebuild::buildRcdToScdMapping(map, projectId, {candidate}, {corePoint});
         CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == s1,
               "唯一完整规范化引用自动关联");
         candidate.reference = "IED1LD0/GGIO1$ST$Alm1";
-        map.buildRcdToScdMapping(projectId, {candidate}, {corePoint});
+        MappingRebuild::buildRcdToScdMapping(map, projectId, {candidate}, {corePoint});
         CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == 0,
               "仅部分引用时清除已有自动SCD关联");
         candidate.reference = corePoint.reference;
         auto duplicate = candidate;
         duplicate.id = s2;
-        map.buildRcdToScdMapping(projectId, {candidate, duplicate}, {corePoint});
+        MappingRebuild::buildRcdToScdMapping(
+            map, projectId, {candidate, duplicate}, {corePoint});
         CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == 0,
               "两个完整候选不能任取一条");
-        map.buildRcdToScdMapping(projectId, {duplicate, candidate}, {corePoint});
+        MappingRebuild::buildRcdToScdMapping(
+            map, projectId, {duplicate, candidate}, {corePoint});
         CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == 0,
               "歧义结果不依赖SCD遍历顺序");
-        map.buildRcdToScdMapping(projectId, {candidate}, {corePoint});
+        MappingRebuild::buildRcdToScdMapping(map, projectId, {candidate}, {corePoint});
         q.prepare("UPDATE point_mapping SET mapping_status='MANUAL' WHERE rcd_point_id=?");
         q.addBindValue(r1);
         CHECK(q.exec(), "设置人工映射");
-        map.buildRcdToScdMapping(projectId, {candidate, duplicate}, {corePoint});
+        MappingRebuild::buildRcdToScdMapping(
+            map, projectId, {candidate, duplicate}, {corePoint});
         CHECK(mappingForMaster(q, m1, &rcd, &scd, &status) && scd == s1 && status == "MANUAL",
               "规则收紧不覆盖用户人工映射");
 
@@ -273,14 +276,15 @@ int main(int argc, char *argv[])
         map.updateMappingLinks(mappingId, s1, r1, m1);
         map.updateMappingStatus(mappingId, "AUTO");
         map.setMappingManualConfirmed(mappingId, true, "tester");
-        map.buildRcdToScdMapping(projectId, scdPoints, rcdPoints);
-        map.buildMasterToRcdMapping(projectId, pt.loadMasterPoints(projectId), rcdPoints);
+        MappingRebuild::buildRcdToScdMapping(map, projectId, scdPoints, rcdPoints);
+        MappingRebuild::buildMasterToRcdMapping(
+            map, projectId, pt.loadMasterPoints(projectId), rcdPoints);
         CHECK(confirmed(), "无变化自动重建保留确认");
-        map.buildRcdToScdMapping(projectId, {}, {corePoint});
+        MappingRebuild::buildRcdToScdMapping(map, projectId, {}, {corePoint});
         CHECK(!confirmed(), "自动SCD关联失效撤销确认");
         map.updateMappingLinks(mappingId, s1, r1, m1);
         map.setMappingManualConfirmed(mappingId, true, "tester");
-        map.buildMasterToRcdMapping(projectId, {}, rcdPoints);
+        MappingRebuild::buildMasterToRcdMapping(map, projectId, {}, rcdPoints);
         CHECK(!confirmed(), "主站不再覆盖该点时撤销确认");
         map.updateMappingLinks(mappingId, s1, r1, m1);
         map.setMappingManualConfirmed(mappingId, true, "tester");

@@ -1,4 +1,4 @@
-#include "ui/framepreviewbuffer.h"
+#include "custom_widgets/framepreviewbuffer.h"
 #include "models/simu61850model.h"
 #include "models/simu61850filterproxy.h"
 #include "core/iec61850gisummary.h"

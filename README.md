@@ -78,7 +78,7 @@
 - [PowerCommCore](../powercommcore)：统一提供 IEC 60870-5-104、IEC 61850
   Client/Server、GOOSE，以及 SCD、RCD、CIME、主站 Excel 点表解析；lib60870-C、
   MMSLite/P61850 均由该核心封装和管理。
-- Windows、Linux；另有仅在 Android 构建时启用的移动端 IEC 104 App
+- Windows、Linux
 
 本仓库自带第三方源码的来源、集成方式和许可证说明见
 [3rdparty/README.md](3rdparty/README.md)。通信核心所使用的 MMSLite 和 lib60870-C
@@ -90,7 +90,7 @@
 
 - PowerCommCore 是协议门面、通信生命周期、平台提权辅助和工程数据解析的权威实现。
 - `src/include/communicationfacades.h` 只提供产品侧兼容别名，防止 lib60870、MMSLite 或 P6 内部类型进入 UI 和 Core。
-- `src/import` 编排异步导入、写库和映射重建，`src/report` 负责产品 Excel 报表输出；工程文件及后台历史事件解析均由 `PowerComm::Data` 提供。
+- `src/projectdata` 集中编排工程数据导入、匹配、映射重建和校验，`src/report` 负责产品 Excel 报表输出；工程文件及后台历史事件解析均由 `PowerComm::Data` 提供。
 - 产品代码只依赖 PowerCommCore 公开头文件、Qt 值类型和 signals/slots，不得重新引入已迁移的协议源码。
 
 ## 构建
@@ -236,19 +236,35 @@ Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt
 ```text
 pointmatchguide/
 ├── src/
-│   ├── app/                 程序入口、主窗口及 Android 移动端
-│   ├── core/                工程、映射、对点、验证和报告业务服务
-│   ├── import/              工程文件异步导入、写库和映射重建 Worker
+│   ├── app/                 程序入口、主窗口和应用组装
+│   ├── core/                跨模式工程、网络和报告业务
+│   ├── pointmatch/          四种对点模式、共享契约及模式内 Core/Store/UI
+│   ├── platform/            网络执行器、提权通信与时间同步服务
+│   ├── tools/               七个独立工具、全部应用入口及工具内分层
+│   ├── projectdata/         工程数据导入、校验、语义匹配及映射重建
+│   │   ├── import/          异步导入、写库及导入事务生命周期
+│   │   ├── validate/        文件与跨文件校验器及异步校验 Worker
+│   │   ├── matching/        Reference 与点名称语义匹配
+│   │   └── mapping/         导入后的确定性映射重建流程
 │   ├── report/              产品侧 Excel 报表导出
-│   ├── store/               SQLite 数据访问层
-│   ├── validate/            文件与跨文件校验器及异步校验 Worker
+│   ├── store/               通用持久化层
+│   │   ├── facade/          DBManager 数据库组合门面
+│   │   ├── metadata/        用户、最近工程及工程元数据
+│   │   ├── configuration/   通道、对点及点表导入配置
+│   │   └── pointdata/       IED、点表与映射 CRUD
 │   ├── models/              Qt Model/Proxy Model
-│   ├── ui/                  页面控制器、对话框和 UI 辅助
+│   ├── ui/                  主程序共享界面适配层
+│   │   ├── context/         Controller 使用的最小工程会话端口
+│   │   ├── controllers/     跨页面用例编排与异步生命周期
+│   │   ├── dialogs/         主程序共享业务对话框
+│   │   ├── helpers/         通用 Widgets 辅助函数
+│   │   ├── pages/           导入、网络等主工作流页面控件
+│   │   └── theme/           主题与样式应用
 │   ├── logging/             分类日志
 │   ├── resources/           图标、样式、词典和协议资源
 │   ├── test/                单元测试与协议冒烟测试
 │   └── docs/                模块及架构设计文档
-├── database/                SQLite 表结构与数据库说明
+├── database/                SQLite 目标表结构与数据库设计文档
 ├── 3rdparty/                本项目直接使用的 QXlsx
 ├── doc/                     用户手册、规范与参考资料
 ├── testfile/                示例工程文件和测试数据

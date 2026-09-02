@@ -1,11 +1,11 @@
-#include "core/dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "core/projectmanager.h"
-#include "core/pendingfileimport.h"
+#include "projectdata/import/pendingfileimport.h"
 #include "models/importfilestatus.h"
-#include "import/excelimportworker.h"
+#include "projectdata/import/excelimportworker.h"
 #include "ui/dialogs/filecontentdialog.h"
-#include "ui/importpagewidget.h"
-#include "ui/importfilerow.h"
+#include "ui/pages/import/importpagewidget.h"
+#include "ui/pages/import/importfilerow.h"
 #include <QFile>
 #include <QFontDatabase>
 #include <QHeaderView>

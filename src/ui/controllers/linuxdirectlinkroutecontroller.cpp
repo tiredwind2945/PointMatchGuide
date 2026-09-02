@@ -1,6 +1,6 @@
 #include "linuxdirectlinkroutecontroller.h"
 
-#include "include/networkhelper.h"
+#include "platform/network/networkhelper.h"
 
 #include <QCoreApplication>
 #include <QFile>

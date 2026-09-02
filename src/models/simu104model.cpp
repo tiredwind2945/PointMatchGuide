@@ -1,5 +1,5 @@
 #include "simu104model.h"
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "core/simu104mappingpolicy.h"
 #include <QColor>
 #include <QSet>

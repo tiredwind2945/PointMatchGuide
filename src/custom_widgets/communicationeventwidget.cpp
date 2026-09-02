@@ -1,4 +1,4 @@
-#include "communicationeventwidget.h"
+#include "custom_widgets/communicationeventwidget.h"
 
 #include <QAction>
 #include <QApplication>

@@ -1,7 +1,7 @@
 #include "filecontentdialog.h"
 
 #include "dbtypes.h"
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include <QHeaderView>
 #include <QSettings>
 

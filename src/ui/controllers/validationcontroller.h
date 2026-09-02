@@ -9,19 +9,20 @@
 #include <QPoint>
 #include <QPointer>
 #include <QTimer>
-#include "validate/validationstate.h"
-#include "validate/validatetypes.h"
+#include "projectdata/validate/validationstate.h"
+#include "projectdata/validate/validatetypes.h"
 #include "include/dataparsers.h"
-#include "validate/filevalidationworker.h"
-#include "validate/coherencecheckworker.h"
+#include "projectdata/validate/filevalidationworker.h"
+#include "projectdata/validate/coherencecheckworker.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
-class MainWindow;
 class QProgressDialog;
 class QThread;
+class QWidget;
+class ProjectUiContext;
 
 /// 静态校验控制器（数据校验页）
 ///
@@ -30,7 +31,9 @@ class QThread;
 class ValidationController : public QObject
 {
 public:
-    explicit ValidationController(Ui::MainWindow *ui, MainWindow *window);
+    explicit ValidationController(Ui::MainWindow *ui,
+                                  QWidget *window,
+                                  ProjectUiContext *projectContext);
     ~ValidationController() override;
 
     /// 绑定数据校验页 的按钮、表格与筛选信号（initValidationPage 调用）
@@ -113,7 +116,8 @@ private:
     QString gateText(int errors, int warnings, bool allRowsChecked) const;
 
     Ui::MainWindow *ui;
-    MainWindow *m_window;
+    QWidget *m_window;
+    ProjectUiContext *m_projectContext;
     ValidationSession m_session;
     QVector<QPointer<QThread>> m_threads; // 析构前等待工作线程，避免窗口关闭时销毁运行中线程。
     QTimer m_fileFilterTimer;

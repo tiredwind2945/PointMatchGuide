@@ -1,9 +1,9 @@
 // 核心纯逻辑回归测试：不依赖数据库、界面或外部网络。
 // 覆盖对点值判定、IEC 61850 引用匹配及后台告警核对的关键边界。
-#include "core/backendverifier.h"
-#include "core/ptmverifier.h"
-#include "core/refmatcher.h"
-#include "core/validationoverview.h"
+#include "pointmatch/stationremotecheck/core/backendverifier.h"
+#include "pointmatch/common/core/ptmverifier.h"
+#include "projectdata/matching/refmatcher.h"
+#include "projectdata/validate/validationoverview.h"
 
 #include <QCoreApplication>
 #include <QDateTime>

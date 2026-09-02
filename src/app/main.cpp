@@ -1,15 +1,15 @@
 #include "mainwindow.h"
-#include "ui/thememanager.h"
+#include "ui/theme/thememanager.h"
 #include "projectmanagerdialog.h"
 #include "logindialog.h"
-#include "dbmanager.h"
-#include "linuxreceivernetworkhelper.h"
-#include "windowsnetworkbroker.h"
-#include "iec61850timesynchelper.h"
-#include "continuoussntphelper.h"
+#include "store/facade/dbmanager.h"
+#include "platform/network/linuxreceivernetworkexecutor.h"
+#include "platform/network/windowsnetworkbroker.h"
+#include "platform/timesync/iec61850timesyncservice.h"
+#include "platform/timesync/continuoussntprunner.h"
 #include <powercomm/platform/privilegedhelper.h>
-#include "include/networkhelper.h"
-#include "privilegedsockettransfer.h"
+#include "platform/network/networkhelper.h"
+#include "platform/privilege/privilegedsockettransfer.h"
 
 #include <QApplication>
 #include <QDir>
@@ -111,10 +111,10 @@ int main(int argc, char *argv[])
                 return 1;
             }
             ManagedNetworkFeedback feedback;
-            QString error = LinuxReceiverNetworkHelper::apply(plan, restore, &feedback);
+            QString error = LinuxReceiverNetworkExecutor::apply(plan, restore, &feedback);
             const bool networkApplied = error.isEmpty() && !restore;
             if (error.isEmpty() && !restore) {
-                const QString syncError = Iec61850TimeSyncHelper::synchronizeSystemClock(
+                const QString syncError = Iec61850TimeSyncService::synchronizeSystemClock(
                     timeSync, plan, &feedback);
                 if (!syncError.isEmpty()) {
                     error = QStringLiteral("网络已应用，但%1；未启动 61850 服务。")
@@ -133,7 +133,7 @@ int main(int argc, char *argv[])
             if (!error.isEmpty() && networkApplied
                 && object.value("rollbackOnPostApplyFailure").toBool()) {
                 ManagedNetworkFeedback rollbackFeedback;
-                const QString rollback = LinuxReceiverNetworkHelper::apply(
+                const QString rollback = LinuxReceiverNetworkExecutor::apply(
                     ReceiverNetworkPlan{}, true, &rollbackFeedback);
                 if (rollback.isEmpty())
                     error += QStringLiteral("\n已回滚本次网络改动。");
@@ -150,11 +150,11 @@ int main(int argc, char *argv[])
             }
             // 首次对时和端口交接都已完成，可以让 UI 启动服务；随后保持本次
             // pkexec 权限，在独立事件循环中周期校时，不能再让网络进度框等进程退出。
-            const QByteArray ready = ContinuousSntpHelper::encodeEvent(
+            const QByteArray ready = ContinuousSntpRunner::encodeEvent(
                 QStringLiteral("ready"), feedback);
             std::fwrite(ready.constData(), 1, size_t(ready.size()), stdout);
             std::fflush(stdout);
-            return ContinuousSntpHelper::run(timeSync, plan);
+            return ContinuousSntpRunner::run(timeSync, plan);
         }
         if (arg1 == "--apply-net-104" || arg1 == "--apply-net-backend") {
             QCoreApplication a(argc, argv);

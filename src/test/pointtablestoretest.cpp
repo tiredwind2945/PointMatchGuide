@@ -1,4 +1,4 @@
-#include "store/pointtablestore.h"
+#include "store/pointdata/pointtablestore.h"
 
 #include <QCoreApplication>
 #include <QSqlDatabase>

@@ -1,26 +1,26 @@
 #include "validationcontroller.h"
-#include "core/validationoverview.h"
+#include "projectdata/validate/validationoverview.h"
 
-#include "mainwindow.h"
+#include "ui/context/projectuicontext.h"
 #include "ui_mainwindow.h"
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "mappingmanagerdialog.h"
 #include "report/excelreportwriter.h"
 #include "include/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
-#include "powerdictmanager.h"
-#include "powerpointenginepro.h"
+#include "projectdata/matching/powerdictmanager.h"
+#include "projectdata/matching/powerpointenginepro.h"
 #include "include/constexprstring.h"
-#include "validate/validatormanager.h"
+#include "projectdata/validate/validatormanager.h"
 #include "logging/logcategories.h"
-#include "filediffdialog.h"
-#include "refmatcher.h"
-#include "ui/simuuihelper.h"
-#include "ui/asyncutil.h"
+#include "tools/filediff/filediffdialog.h"
+#include "projectdata/matching/refmatcher.h"
+#include "ui/helpers/simuuihelper.h"
+#include "ui/helpers/asyncutil.h"
 #include "custom_widgets/filterheaderview.h"
 #include "custom_widgets/numericsorttablewidgetitem.h"
-#include "validate/coherencecheckworker.h"
-#include "validate/filevalidationworker.h"
+#include "projectdata/validate/coherencecheckworker.h"
+#include "projectdata/validate/filevalidationworker.h"
 
 #include <QMessageBox>
 #include <QApplication>
@@ -53,10 +53,14 @@ constexpr int COHERENCE_TYPE_COLUMN = 2;
 constexpr int COHERENCE_STATUS_COLUMN = 9;
 }
 
-ValidationController::ValidationController(Ui::MainWindow *ui, MainWindow *window)
+ValidationController::ValidationController(Ui::MainWindow *ui,
+                                           QWidget *window,
+                                           ProjectUiContext *projectContext)
     : ui(ui)
     , m_window(window)
+    , m_projectContext(projectContext)
 {
+    Q_ASSERT(m_projectContext);
     // 跨线程信号参数类型注册（工作线程回传校验结果）
     qRegisterMetaType<ValidateResult>("ValidateResult");
     qRegisterMetaType<CoherenceRowResult>("CoherenceRowResult");
@@ -76,13 +80,13 @@ ValidationController::~ValidationController()
 QString ValidationController::gateText(int errors, int warnings, bool allRowsChecked) const
 {
     ValidationGateInput input;
-    if (!m_window->scdFile().isEmpty()) input.requiredCategories.insert("SCD");
-    if (!m_window->rcdFile().isEmpty()) input.requiredCategories.insert("RCD");
-    if (!m_window->excelFile().isEmpty()) input.requiredCategories.insert("PointTable");
-    if (!m_window->cimeFile().isEmpty()) input.requiredCategories.insert("CIME");
+    if (!m_projectContext->scdFile().isEmpty()) input.requiredCategories.insert("SCD");
+    if (!m_projectContext->rcdFile().isEmpty()) input.requiredCategories.insert("RCD");
+    if (!m_projectContext->excelFile().isEmpty()) input.requiredCategories.insert("PointTable");
+    if (!m_projectContext->cimeFile().isEmpty()) input.requiredCategories.insert("CIME");
     input.completedCategories = m_validatedCategories;
     input.running = m_fileValidationRunning || m_coherenceRunning;
-    input.coherenceRequired = !m_window->rcdFile().isEmpty();
+    input.coherenceRequired = !m_projectContext->rcdFile().isEmpty();
     input.coherenceComplete = m_coherenceValidated && allRowsChecked;
     input.errors = errors;
     input.warnings = warnings;
@@ -256,12 +260,12 @@ void ValidationController::init()
                 stats[k + "Unchecked"] = unchecked[t];
             }
             // 工程名从工程信息文件读取，避免依赖窗口标题字符串
-            QSettings projInfo(m_window->projectDir() + "/project_info.ini",
+            QSettings projInfo(m_projectContext->projectDir() + "/project_info.ini",
                                QSettings::IniFormat);
             stats["projectName"] = projInfo.value("Info/name").toString();
-            stats["scdFile"]   = m_window->scdFile();
-            stats["rcdFile"]   = m_window->rcdFile();
-            stats["excelFile"] = m_window->excelFile();
+            stats["scdFile"]   = m_projectContext->scdFile();
+            stats["rcdFile"]   = m_projectContext->rcdFile();
+            stats["excelFile"] = m_projectContext->excelFile();
 
             if (!ExcelReportWriter::exportCoherenceReport(savePath, ui->tbw_dataverify, stats)) {
                 QMessageBox::warning(m_window, "导出失败", "无法保存报告，请检查目标目录权限或文件是否被占用。");
@@ -369,14 +373,14 @@ void ValidationController::refreshDataVerifyTable(){
     // “已校验”标记；总览按“本轮未校验”口径展示，不回退历史结果。
     m_coherenceValidated = false;
 
-    if (!DBManager::instance().isProjectOpen() || m_window->projectId() <= 0) {
+    if (!DBManager::instance().isProjectOpen() || m_projectContext->projectId() <= 0) {
         qDebug() << "No project open.";
         ui->tbw_dataverify->setSortingEnabled(sortingEnabled);
         return;
     }
 
     // point_mapping 每行对应一个 RCD 核心点，依次展示其 SCD、主站关联。
-    const auto mappings = DBManager::instance().loadPointMappings(m_window->projectId());
+    const auto mappings = DBManager::instance().loadPointMappings(m_projectContext->projectId());
     for (const auto &m : mappings) {
         // 一致性校验产品范围仅包含遥信、遥测；遥控、遥调仍保留 RCD 核心映射，
         // 但不进入本页面的校验、统计和报告。
@@ -427,7 +431,7 @@ void ValidationController::refreshDataVerifyTable(){
 bool ValidationController::hasMasterStationTable() const
 {
     // 主站点表路径是工程当前是否提供第三方校验数据源的统一 UI 状态。
-    return m_window && !m_window->excelFile().trimmed().isEmpty();
+    return !m_projectContext->excelFile().trimmed().isEmpty();
 }
 
 void ValidationController::applyCoherenceFilter()
@@ -668,7 +672,7 @@ void ValidationController::runCoherenceCheck()
         onCheckCompleted();
         return;
     }
-    if (m_window->projectId() <= 0) {
+    if (m_projectContext->projectId() <= 0) {
         updateCoherenceStats();
         QMessageBox::warning(m_window, "错误", "工程未打开");
         onCheckCompleted();
@@ -727,7 +731,7 @@ void ValidationController::runCoherenceCheck()
         ? AsyncUtil::spawnSilentWorker<CoherenceCheckWorker>(m_window, rows, scope, scdEntries, iedNames)
         : AsyncUtil::spawnWorker<CoherenceCheckWorker>(
               m_window, "正在执行一致性校验...", rows, scope, scdEntries, iedNames);
-    const auto ticket = m_session.ticket(m_window->projectDir());
+    const auto ticket = m_session.ticket(m_projectContext->projectDir());
     m_threads.append(h.thread);
     connect(h.thread, &QThread::destroyed, this, [this] {
         m_threads.erase(std::remove_if(m_threads.begin(), m_threads.end(),
@@ -735,7 +739,7 @@ void ValidationController::runCoherenceCheck()
     });
     connect(h.worker, &CoherenceCheckWorker::finished, this,
             [this, h, ticket](const QVector<CoherenceRowResult> &results) {
-        if (!m_session.accepts(ticket, m_window->projectDir())) {
+        if (!m_session.accepts(ticket, m_projectContext->projectDir())) {
             AsyncUtil::finishWorker(h.progress, h.thread);
             return;
         }
@@ -816,9 +820,9 @@ void ValidationController::touchLastCheckTime()
 {
     // 校验结果不再持久化到数据库；仅在工程 project_info.ini 留存
     // 最近校验时间戳，供总览页跨会话追溯。
-    if (m_window->projectId() <= 0)
+    if (m_projectContext->projectId() <= 0)
         return;
-    QSettings projInfo(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
+    QSettings projInfo(m_projectContext->projectDir() + "/project_info.ini", QSettings::IniFormat);
     projInfo.setValue("Validation/lastCheckTime",
                       QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss"));
 }
@@ -1009,17 +1013,17 @@ void ValidationController::resetValidationState()
 
 void ValidationController::restoreExistingProjectValidation()
 {
-    if (m_window->projectId() <= 0)
+    if (m_projectContext->projectId() <= 0)
         return;
 
     // 复用按钮的完整“一键校验”编排：清理缓存、等待两项任务、
     // 统一刷新总览；仅抑制最终的汇总结果弹窗。
     onFileTypeChanged();
 
-    const bool hasValidationFile = !m_window->scdFile().isEmpty()
-        || !m_window->rcdFile().isEmpty()
-        || !m_window->cimeFile().isEmpty()
-        || !m_window->excelFile().isEmpty();
+    const bool hasValidationFile = !m_projectContext->scdFile().isEmpty()
+        || !m_projectContext->rcdFile().isEmpty()
+        || !m_projectContext->cimeFile().isEmpty()
+        || !m_projectContext->excelFile().isEmpty();
     if (hasValidationFile && ui->tbw_dataverify->rowCount() > 0)
         startAllChecks(false);
 }
@@ -1044,7 +1048,7 @@ void ValidationController::refreshValidationPage()
 void ValidationController::updateOverviewTop()
 {
     // 左上：工程信息
-    QSettings projInfo(m_window->projectDir() + "/project_info.ini", QSettings::IniFormat);
+    QSettings projInfo(m_projectContext->projectDir() + "/project_info.ini", QSettings::IniFormat);
     if (ui->lbl_ov_project_name)
         ui->lbl_ov_project_name->setText(overviewDisplayValue(projInfo.value("Info/name").toString()));
     if (ui->lbl_ov_station_name)
@@ -1052,7 +1056,7 @@ void ValidationController::updateOverviewTop()
     if (ui->lbl_ov_voltage) {
         const QString storedVoltage = projInfo.value("Info/voltageLevel").toString();
         ui->lbl_ov_voltage->setText(overviewDisplayValue(
-            storedVoltage, detectVoltageLevelFromFileName(m_window->scdFile())));
+            storedVoltage, detectVoltageLevelFromFileName(m_projectContext->scdFile())));
     }
     if (ui->lbl_ov_manufacturer) {
         QString mfgr = projInfo.value("Info/manufacturer").toString();
@@ -1071,10 +1075,10 @@ void ValidationController::updateOverviewTop()
         else
             lbl->setText("❌ 未导入");
     };
-    setFileStatus(ui->lbl_ov_scd_status, m_window->scdFile());
-    setFileStatus(ui->lbl_ov_rcd_status, m_window->rcdFile());
-    setFileStatus(ui->lbl_ov_point_status, m_window->excelFile());
-    setFileStatus(ui->lbl_ov_cime_status, m_window->cimeFile());
+    setFileStatus(ui->lbl_ov_scd_status, m_projectContext->scdFile());
+    setFileStatus(ui->lbl_ov_rcd_status, m_projectContext->rcdFile());
+    setFileStatus(ui->lbl_ov_point_status, m_projectContext->excelFile());
+    setFileStatus(ui->lbl_ov_cime_status, m_projectContext->cimeFile());
 
     auto &db = DBManager::instance();
     auto getVer = [&](int fileType) {
@@ -1176,8 +1180,8 @@ void ValidationController::updateOverviewUI()
 
     // 最近一次校验时间（校验完成时写入工程 project_info.ini，跨会话可追溯）
     if (ui->lbl_ov_check_time) {
-        if (m_window->projectId() > 0) {
-            QSettings projInfo(m_window->projectDir() + "/project_info.ini",
+        if (m_projectContext->projectId() > 0) {
+            QSettings projInfo(m_projectContext->projectDir() + "/project_info.ini",
                                QSettings::IniFormat);
             const QString lastCheck = projInfo.value("Validation/lastCheckTime").toString();
             ui->lbl_ov_check_time->setText(lastCheck.isEmpty() ? "—" : lastCheck);
@@ -1202,10 +1206,10 @@ void ValidationController::onFileTypeChanged()
     auto setPath = [](QLabel *lbl, const QString &path) {
         if (lbl) lbl->setText(path.isEmpty() ? "—" : path);
     };
-    setPath(ui->lbl_fv_scd_path, m_window->scdFile());
-    setPath(ui->lbl_fv_rcd_path, m_window->rcdFile());
-    setPath(ui->lbl_fv_cime_path, m_window->cimeFile());
-    setPath(ui->lbl_fv_point_path, m_window->excelFile());
+    setPath(ui->lbl_fv_scd_path, m_projectContext->scdFile());
+    setPath(ui->lbl_fv_rcd_path, m_projectContext->rcdFile());
+    setPath(ui->lbl_fv_cime_path, m_projectContext->cimeFile());
+    setPath(ui->lbl_fv_point_path, m_projectContext->excelFile());
 
     // 未导入的文件取消勾选并禁用
     auto setCheckState = [](QCheckBox *chk, const QString &path) {
@@ -1215,10 +1219,10 @@ void ValidationController::onFileTypeChanged()
         if (!ok) chk->setToolTip("文件未导入");
         else     chk->setToolTip(path);
     };
-    setCheckState(ui->chk_fv_scd, m_window->scdFile());
-    setCheckState(ui->chk_fv_rcd, m_window->rcdFile());
-    setCheckState(ui->chk_fv_cime, m_window->cimeFile());
-    setCheckState(ui->chk_fv_pointtable, m_window->excelFile());
+    setCheckState(ui->chk_fv_scd, m_projectContext->scdFile());
+    setCheckState(ui->chk_fv_rcd, m_projectContext->rcdFile());
+    setCheckState(ui->chk_fv_cime, m_projectContext->cimeFile());
+    setCheckState(ui->chk_fv_pointtable, m_projectContext->excelFile());
 }
 
 void ValidationController::runFileValidation()
@@ -1239,10 +1243,10 @@ void ValidationController::runFileValidation()
     auto setPath = [](QLabel *lbl, const QString &path) {
         if (lbl) lbl->setText(path.isEmpty() ? "—" : path);
     };
-    setPath(ui->lbl_fv_scd_path, m_window->scdFile());
-    setPath(ui->lbl_fv_rcd_path, m_window->rcdFile());
-    setPath(ui->lbl_fv_cime_path, m_window->cimeFile());
-    setPath(ui->lbl_fv_point_path, m_window->excelFile());
+    setPath(ui->lbl_fv_scd_path, m_projectContext->scdFile());
+    setPath(ui->lbl_fv_rcd_path, m_projectContext->rcdFile());
+    setPath(ui->lbl_fv_cime_path, m_projectContext->cimeFile());
+    setPath(ui->lbl_fv_point_path, m_projectContext->excelFile());
 
     // 收集所有选中的分类（使用用户实际勾选状态）
     struct FileTypeInfo {
@@ -1251,10 +1255,10 @@ void ValidationController::runFileValidation()
         QString filePath;
     };
     QVector<FileTypeInfo> types = {
-        {"SCD",        checkedSCD,   m_window->scdFile()},
-        {"RCD",        checkedRCD,   m_window->rcdFile()},
-        {"CIME",       checkedCIME,  m_window->cimeFile()},
-        {"PointTable", checkedPoint, m_window->excelFile()},
+        {"SCD",        checkedSCD,   m_projectContext->scdFile()},
+        {"RCD",        checkedRCD,   m_projectContext->rcdFile()},
+        {"CIME",       checkedCIME,  m_projectContext->cimeFile()},
+        {"PointTable", checkedPoint, m_projectContext->excelFile()},
     };
 
     // 收集所有选中的分类
@@ -1298,14 +1302,14 @@ void ValidationController::runFileValidation()
             m_lastValidateResult.addError(
                 "SCD", "SCD900", "工程未打开",
                 "SCD 校验需要先打开工程并导入 SCD 文件。",
-                QFileInfo(m_window->scdFile()).fileName());
+                QFileInfo(m_projectContext->scdFile()).fileName());
         } else {
             iedList = loadIedList();
             if (iedList.isEmpty()) {
                 m_lastValidateResult.addError(
                     "SCD", "SCD901", "SCD 未解析出 IED",
                     "数据库中没有 SCD 解析结果，请先在「数据导入」页导入并解析 SCD 文件。",
-                    QFileInfo(m_window->scdFile()).fileName());
+                    QFileInfo(m_projectContext->scdFile()).fileName());
             }
         }
     }
@@ -1315,16 +1319,16 @@ void ValidationController::runFileValidation()
 
     const auto h = m_silentValidationBatch
         ? AsyncUtil::spawnSilentWorker<FileValidationWorker>(m_window,
-              selectedCategories, m_window->scdFile(), m_window->rcdFile(),
-              m_window->cimeFile(), m_window->excelFile(), iedList)
+              selectedCategories, m_projectContext->scdFile(), m_projectContext->rcdFile(),
+              m_projectContext->cimeFile(), m_projectContext->excelFile(), iedList)
         : AsyncUtil::spawnWorker<FileValidationWorker>(m_window, "正在校验文件...",
-              selectedCategories, m_window->scdFile(), m_window->rcdFile(),
-              m_window->cimeFile(), m_window->excelFile(), iedList);
-    const auto ticket = m_session.ticket(m_window->projectDir());
+              selectedCategories, m_projectContext->scdFile(), m_projectContext->rcdFile(),
+              m_projectContext->cimeFile(), m_projectContext->excelFile(), iedList);
+    const auto ticket = m_session.ticket(m_projectContext->projectDir());
     m_threads.append(h.thread);
     connect(h.worker, &FileValidationWorker::finished, this,
             [this, h, selectedCategories, ticket](const ValidateResult &result) {
-        if (!m_session.accepts(ticket, m_window->projectDir())) {
+        if (!m_session.accepts(ticket, m_projectContext->projectDir())) {
             AsyncUtil::finishWorker(h.progress, h.thread);
             return;
         }

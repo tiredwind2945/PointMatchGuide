@@ -5,12 +5,12 @@
 #include "ui_logindialog.h"
 #include "ui_usermanagerdialog.h"
 #include "ui_masteroffsetdialog.h"
-#include "ui/importpagewidget.h"
-#include "ui/importfilerow.h"
+#include "ui/pages/import/importpagewidget.h"
+#include "ui/pages/import/importfilerow.h"
 #include "custom_widgets/stepbar.h"
 #include "custom_widgets/wrappinglabel.h"
 #include "custom_widgets/themepreviewbutton.h"
-#include "ui/thememanager.h"
+#include "ui/theme/thememanager.h"
 #include <QtTest>
 #include <QtWidgets>
 

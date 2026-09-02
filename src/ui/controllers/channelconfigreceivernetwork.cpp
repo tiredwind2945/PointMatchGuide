@@ -1,8 +1,8 @@
 #include "channelconfigcontroller.h"
 #include "networkconfigcontroller.h"
+#include "ui/context/projectuicontext.h"
 #include "ui_mainwindow.h"
-#include "mainwindow.h"
-#include "core/dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "core/receivernetworkplan.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "core/iec61850timesyncconfig.h"
@@ -51,7 +51,7 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
     config.localGatewayB.clear();
     config.selectedIeds = config.dualNetworkEnabled
         ? network->selectedIedNames() : network->selectedVisibleIedNames();
-    config.scdFile = m_window->scdFile();
+    config.scdFile = m_projectContext->scdFile();
     config.version = m_61850Version;
     config.mmsPort = m_61850MmsPort;
     config.gooseEnabled = m_61850GooseEnabled;

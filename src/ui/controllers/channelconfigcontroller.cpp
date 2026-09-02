@@ -1,16 +1,16 @@
 #include "channelconfigcontroller.h"
 
-#include "mainwindow.h"
+#include "ui/context/projectuicontext.h"
 #include "ui_mainwindow.h"
 #include "networkconfigcontroller.h"
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "core/iec61850dualnetworkpolicy.h"
 #include "core/iec61850networkvalidation.h"
 #include "core/iec61850timesyncconfig.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
-#include "ui/iec61850receiverconfigwidget.h"
-#include "include/networkhelper.h"
-#include "ui/simuuihelper.h"
+#include "ui/pages/network/iec61850receiverconfigwidget.h"
+#include "platform/network/networkhelper.h"
+#include "ui/helpers/simuuihelper.h"
 
 #include <QMessageBox>
 #include <QSqlDatabase>
@@ -22,12 +22,16 @@
 #include <QSignalBlocker>
 #include <QDebug>
 
-ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow *window,
+ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui,
+                                                 QWidget *window,
+                                                 ProjectUiContext *projectContext,
                                                  NetworkConfigController *network)
     : ui(ui)
     , m_window(window)
+    , m_projectContext(projectContext)
     , m_network(network)
 {
+    Q_ASSERT(m_projectContext);
     auto *editor = ui->w_61850_receiver_config;
     editor->setInterfaces(WISCOM::NETWORK::getPhysicalNetworkCards());
     auto *iedNetwork = ui->w_61850_network_config;
@@ -311,7 +315,7 @@ QString ChannelConfigController::saveSection61850(int projectId)
     ui->w_61850_receiver_config->setNetworkContext(networkWidget->useBNetwork(),
         networkWidget->dualNetworkEnabled(), protoCfg.netcard, protoCfg.netcardB);
     // SCD 由工程导入流程统一管理，网络配置页不再维护文件路径副本。
-    protoCfg.scdFile    = m_window->scdFile();
+    protoCfg.scdFile    = m_projectContext->scdFile();
     protoCfg.version    = m_61850Version;
     protoCfg.mmsPort    = m_61850MmsPort;
     protoCfg.gooseEnabled = m_61850GooseEnabled;

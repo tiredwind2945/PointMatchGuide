@@ -1,7 +1,7 @@
 #include "core/managednetworktransaction.h"
 #include "core/receivernetworkplan.h"
 #include "core/linuxnetworkresourcecodec.h"
-#include "app/continuoussntphelper.h"
+#include "platform/timesync/continuoussntprunner.h"
 #include <QtTest>
 #include <QMap>
 #include <stdexcept>

@@ -1,5 +1,6 @@
-#include "import/excelimportworker.h"
-#include "store/pointtablestore.h"
+#include "projectdata/import/excelimportworker.h"
+#include "store/configuration/pointtableimportconfigstore.h"
+#include "store/pointdata/pointtablestore.h"
 #include "ui/dialogs/masteroffsetdialog.h"
 #include "dbtypes.h"
 
@@ -112,6 +113,10 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
             PointTableStore store;
             store.setDatabase(db);
             store.createTables();
+            // 导入 Worker 会在同一事务中保存四遥偏移，测试库需包含当前配置表。
+            PointTableImportConfigStore importConfigStore;
+            importConfigStore.setDatabase(db);
+            importConfigStore.createTables();
             CHECK(store.saveMasterPoint(1, 999, QStringLiteral("old"), QStringLiteral("old"),
                                         PointType::YX, 999, 1) > 0, "保存待替换旧点表");
             ExcelImportWorker worker(directory.path(), 1, filePath);

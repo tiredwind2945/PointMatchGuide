@@ -1,8 +1,9 @@
 #include "importcontroller.h"
 
-#include "mainwindow.h"
+#include "ui/context/projectuicontext.h"
+
 #include "ui_mainwindow.h"
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include <QDateTime>
 #include <QFileInfo>
 
@@ -17,8 +18,9 @@ void ImportController::updateFileStatus(int fileType, bool importing, const QStr
 void ImportController::refreshFileCards(bool resetAttempts)
 {
     if (resetAttempts) m_fileStatuses.clear();
-    const QString paths[] = {QString(), m_window->scdFile(), m_window->rcdFile(),
-                             m_window->cimeFile(), m_window->excelFile()};
+    const QString paths[] = {QString(), m_projectContext->scdFile(),
+                             m_projectContext->rcdFile(), m_projectContext->cimeFile(),
+                             m_projectContext->excelFile()};
     auto &db = DBManager::instance();
     bool busy = false;
     for (const auto &status : qAsConst(m_fileStatuses)) busy |= status.importing;

@@ -1,4 +1,4 @@
-#include "stepbar.h"
+#include "custom_widgets/stepbar.h"
 #include <QPainter>
 #include <QMouseEvent>
 #include <QFontMetrics>

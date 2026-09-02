@@ -8,20 +8,22 @@ endif()
 get_filename_component(PMG_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 add_executable(pmg_dbmanagerlifecycle_test
     ../dbmanagerlifecycletest.cpp
-    ${PMG_SOURCE}/core/dbmanager.cpp
-    ${PMG_SOURCE}/core/refmatcher.cpp
-    ${PMG_SOURCE}/core/sequenceforwarding.cpp
+    ${PMG_SOURCE}/store/facade/dbmanager.cpp
+    ${PMG_SOURCE}/projectdata/mapping/mappingrebuild.cpp
+    ${PMG_SOURCE}/projectdata/matching/refmatcher.cpp
+    ${PMG_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
     ${PMG_SOURCE}/core/gatewaynetworkpolicy.cpp
-    ${PMG_SOURCE}/store/configstore.cpp
-    ${PMG_SOURCE}/store/projectstore.cpp
-    ${PMG_SOURCE}/store/channelconfigstore.cpp
-    ${PMG_SOURCE}/store/iedstore.cpp
-    ${PMG_SOURCE}/store/pointtablestore.cpp
-    ${PMG_SOURCE}/store/mappingstore.cpp
-    ${PMG_SOURCE}/store/pointmatchconfigstore.cpp
-    ${PMG_SOURCE}/store/masterstationpointmatchstore.cpp
-    ${PMG_SOURCE}/store/backendverificationstore.cpp
-    ${PMG_SOURCE}/store/sequenceforwardingstore.cpp
+    ${PMG_SOURCE}/store/metadata/configstore.cpp
+    ${PMG_SOURCE}/store/metadata/projectstore.cpp
+    ${PMG_SOURCE}/store/configuration/channelconfigstore.cpp
+    ${PMG_SOURCE}/store/configuration/pointtableimportconfigstore.cpp
+    ${PMG_SOURCE}/store/pointdata/iedstore.cpp
+    ${PMG_SOURCE}/store/pointdata/pointtablestore.cpp
+    ${PMG_SOURCE}/store/pointdata/mappingstore.cpp
+    ${PMG_SOURCE}/store/configuration/pointmatchconfigstore.cpp
+    ${PMG_SOURCE}/pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
+    ${PMG_SOURCE}/pointmatch/stationremotecheck/store/backendverificationstore.cpp
+    ${PMG_SOURCE}/pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
 )
 target_include_directories(pmg_dbmanagerlifecycle_test PRIVATE ${PMG_SOURCE} ${PMG_SOURCE}/core)
 target_link_libraries(pmg_dbmanagerlifecycle_test PRIVATE Qt5::Core Qt5::Sql)

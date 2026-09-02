@@ -1,5 +1,5 @@
-#include "core/filetransfer/remotefileinfo.h"
-#include "ui/controllers/filetransfercontroller.h"
+#include "tools/filetransfer/core/remotefileinfo.h"
+#include "tools/filetransfer/ui/filetransfercontroller.h"
 
 #include <QCoreApplication>
 #include <QTimer>

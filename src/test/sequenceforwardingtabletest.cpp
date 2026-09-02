@@ -1,4 +1,4 @@
-#include "ui/controllers/sequenceforwardingtable.h"
+#include "pointmatch/sequenceforwarding/ui/sequenceforwardingtable.h"
 
 #include <QApplication>
 #include <QTableWidget>

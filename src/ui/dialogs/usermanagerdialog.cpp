@@ -1,6 +1,6 @@
 #include "usermanagerdialog.h"
-#include "dbmanager.h"
-#include "ui/simuuihelper.h"
+#include "store/facade/dbmanager.h"
+#include "ui/helpers/simuuihelper.h"
 
 #include <QHeaderView>
 #include <QInputDialog>

@@ -1,6 +1,6 @@
 // 门槛/世代策略与实际Excel读写的回归测试，不启动产品程序。
-#include "validate/validationstate.h"
-#include "validate/pointtablevalidator.h"
+#include "projectdata/validate/validationstate.h"
+#include "projectdata/validate/pointtablevalidator.h"
 #include "report/excelreportwriter.h"
 #include "xlsxdocument.h"
 #include <QApplication>

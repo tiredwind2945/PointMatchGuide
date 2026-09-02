@@ -1,7 +1,7 @@
-#include "app/windowsnetworkbroker.h"
-#include "app/windowsreceivernetworkhelper.h"
-#include "app/windowsnetworkrows.h"
-#include "app/iec61850timesynchelper.h"
+#include "platform/network/windowsnetworkbroker.h"
+#include "platform/network/windowsreceivernetworkexecutor.h"
+#include "platform/network/windowsnetworkrows.h"
+#include "platform/timesync/iec61850timesyncservice.h"
 #include "core/windowsnetworkresourcepolicy.h"
 #include <QJsonArray>
 #include <QJsonDocument>

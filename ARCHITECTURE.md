@@ -55,12 +55,12 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 
 | 模式 | 标识 | 本工具职责 | 当前能力策略 |
 | --- | --- | --- | --- |
-| 站内远动校核 | `station` | 同时模拟 104 主站和 61850 间隔层设备 | 启用本地闭环、后台核对及 A/B/C 网配置 |
-| 模拟主站对点 | `master_sim` | 模拟 104 主站，配合继保仪或真实装置发点 | 启用 104 主站能力，不启用本机装置模拟和后台自动核对 |
-| 主厂站自动对点 | `formal` | 厂站端执行器和 61850 装置模拟器 | 不启用本机 104 主站判定；外部任务协同是既定边界，仍需独立接口模块完善 |
+| 站内远动校核 | `station_remote_check` | 同时模拟 104 主站和 61850 间隔层设备 | 启用本地闭环、后台核对及 A/B/C 网配置 |
+| 模拟主站对点 | `master_station_simulation` | 模拟 104 主站，配合继保仪或真实装置发点 | 启用 104 主站能力，不启用本机装置模拟和后台自动核对 |
+| 主厂站自动对点 | `master_station_point_match` | 厂站端执行器和 61850 装置模拟器 | 不启用本机 104 主站判定；外部任务协同是既定边界，仍需独立接口模块完善 |
 | 顺序转发模式 | `sequence_forwarding` | 按 RCD 同类型顺序更新 61850 模型 | 已接入模式选择、顺序持久化、双 Tab 独立执行与本地模型更新；已持久化运行快照、写前标记、逐点结果和尝试记录 |
 
-模式能力集中由 `core/projectmode.*` 的 `UiPolicy` 表达，主窗口根据策略装配页面和通道。禁止在各业务槽函数中重复散布模式字符串判断。
+模式能力集中由 `pointmatch/common/core/projectmode.*` 的 `UiPolicy` 表达，主窗口根据策略装配页面和通道。禁止在各业务槽函数中重复散布模式字符串判断。
 
 完整流程与主站/厂站职责见 [对点模式介绍](src/docs/架构/对点模式介绍.md)。
 
@@ -68,14 +68,14 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│ App / UI                                                    │
-│ main、MainWindow、.ui、Dialogs、Custom Widgets              │
+│ App / UI / Tools                                            │
+│ main、MainWindow、独立工具、共享 Dialogs、Custom Widgets      │
 ├──────────────────────────────────────────────────────────────┤
 │ UI Controllers / Models                                     │
 │ 页面编排、用户交互、Model/View、异步任务生命周期             │
 ├──────────────────────────────────────────────────────────────┤
-│ Core / Validate                                              │
-│ 工程模式、映射、校验、对点状态机、后台核对、报告数据          │
+│ PointMatch / Core / Validate                                 │
+│ 四种模式、共享契约、映射、校验、状态机、后台核对、报告数据     │
 ├───────────────────────┬──────────────────────────────────────┤
 │ Parser                │ Store                                │
 │ 文件 → 领域数据        │ 领域数据 ↔ SQLite                    │
@@ -89,19 +89,27 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 
 ### 4.1 App 与 UI
 
-- `src/app`：程序入口、配置库初始化、主窗口和移动端入口。
+- `src/app`：程序入口、配置库初始化、主窗口和应用组装。
 - `src/app/mainwindow.ui`：五步工作流和主要页面布局。
-- `src/ui/dialogs`：独立业务对话框，界面优先由 `.ui` 文件定义。
+- `src/ui/context`：App 层向页面 Controller 提供的最小工程会话端口。
+- `src/ui/dialogs`：主程序共享业务对话框，界面优先由 `.ui` 文件定义。
+- `src/ui/pages`：主工作流页面和页面专属复合控件。
+- `src/ui/theme`：主题选择、样式生成和应用，不读取工程业务状态。
+- `src/tools`：可从“全部应用”独立启动的工具及其专属 Core/Protocol/UI。
 - `src/custom_widgets`：可复用控件，不承载工程业务规则。
 
 UI 只负责展示、采集输入和触发用例，不应包含协议编解码、SQL 或核心判定算法。
 
 ### 4.2 UI Controllers 与 Models
 
-- `src/ui/controllers`：连接界面信号，调用 Core、Import、Store、Validate 或协议门面，并管理页面状态。
+- `src/ui/controllers`：连接共享页面信号，调用 Core、Import、Store、Validate 或协议门面，并管理页面状态。
+- `src/pointmatch/*/ui`：编排所属对点模式；共享模式选择和通信适配位于 `pointmatch/common/ui`。
 - `src/models`：为大点表提供 `QAbstractItemModel` 和筛选代理，隔离数据与视图渲染。
 
 Controller 是界面适配层，不是业务规则的最终归属。可复用的判断和状态机应下沉至 Core，以便脱离 Widget 测试。
+Controller 不得反向依赖 App 层的 `MainWindow` 类型：父窗口统一使用 `QWidget`，
+工程模式、目录和导入文件等会话状态通过 `ProjectUiContext` 注入；Controller
+需要协作时由 App 层显式注入目标 Controller 或连接信号。
 
 IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 `Simu61850View` 控件绑定同时服务主窗口页面和 `Iec61850ServerDialog`。
@@ -111,38 +119,71 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 批量操作、自动模拟或客户端生命周期逻辑。解析后的独立 SCD 快照经
 `pointsFromScd` 规范化后进入同一 Model。
 
-### 4.3 Core
+### 4.3 独立工具
 
-`src/core` 保存跨页面复用的业务能力：
+`src/tools` 按可独立启动的产品功能组织：
 
-- `ProjectManager` / `ProjectMode`：工程生命周期与工作模式策略。
-- `DBManager`：数据库门面和 Store 组合入口。
+- `launcher`：工具注册和单实例窗口生命周期。
+- `iec104client` / `iec104server`：IEC 104 独立客户端和服务端。
+- `iec61850client` / `iec61850server`：IEC 61850 独立客户端、服务端和服务端网络配置。
+- `filediff`：文件差异查看，同时供静态校验页面复用。
+- `filetransfer`：按 `core/protocol/ui` 分层的文件传输工具。
+- `networktool`：按 `core/ui` 分层的网络排障工具。
+
+工具可依赖共享 Core、Models、Custom Widgets、Platform 和协议门面。除 launcher 创建工具窗口外，工具之间不互相依赖；共享业务模块不得依赖 launcher。
+
+### 4.4 Core
+
+`src/core` 保存跨模式、跨页面复用的业务能力：
+
+- `ProjectManager`：工程生命周期；`ProjectMode` 位于 `pointmatch/common/core`。
 - `RefMatcher` / `PowerPointEnginePro`：引用与名称匹配。
-- `PointMatchEngine` / `PtmVerifier`：自动对点编排与结果判定。
-- `BackendVerifier`：发送记录和后台历史事件核对。
 - `ReportBuilder` / `ReportPdfWriter`：报告数据汇总与 PDF 输出。
 
 Core 不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObject`、signals/slots 或纯数据回调，而不是操作界面控件。
 
-### 4.4 Import、Validate 与 Report
+### 4.5 对点模式
+
+`src/pointmatch` 采用功能优先、模式内分层的结构：
+
+- `common`：模式标识、`UiPolicy`、通信抽象、选择规则、值判定和公共适配。
+- `stationremotecheck`：站内远动校核及后台核对。
+- `masterstationsimulation`：主站模拟预验收独立工作台编排。
+- `masterstationpointmatch`：主厂站自动对点、模式专属映射/报告和执行记录。
+- `sequenceforwarding`：顺序转发任务、执行记录和页面编排。
+
+模式目录内部按需拆分 `core/`、`store/`、`ui/`。通用协议模拟器、共享报告 Writer 和 DB 门面不归入任一模式。
+
+### 4.6 ProjectData 与 Report
 
 - `PowerComm::Data`：解析 SCD、RCD、CIME、主站 Excel 点表和后台历史事件，产品侧不保留这些解析器副本。
-- `src/import`：在工作线程中编排 Core 解析、Store 写入和映射重建。
-- `src/validate`：执行单文件及跨文件规则，并承载异步校验 Worker。
+- `src/projectdata/import`：管理导入事务，并在工作线程中编排 Core 解析和 Store 写入。
+- `src/projectdata/matching`：提供 Reference 和点名称语义匹配规则，供校验、映射及对点模式复用。
+- `src/projectdata/mapping`：在独立数据库连接上编排确定性映射重建。
+- `src/projectdata/validate`：执行单文件及跨文件规则，并承载异步校验 Worker。
 - `src/report`：在 UI 边界导出 Excel 报表。
 
 解析器只负责把外部格式转换为稳定领域结构；校验器负责解释结构是否满足工程规则。两者分离后，可以直接构造领域数据测试校验规则，也可以用最小文件样本测试解析器。
 
 耗时导入通过 Worker 在工作线程执行，结果以信号返回 UI Controller。
 
-### 4.5 Store 与数据库门面
+### 4.7 Store 与数据库门面
 
-- `src/store`：按表族拆分 CRUD、查询和映射重建。
-- `DBManager`：管理配置库、当前工程库以及 Store 的统一访问。
+- `src/store/facade`：`DBManager` 数据库门面，组合配置库、当前工程库和各 Store。
+- `src/store/metadata`：用户、最近工程、工程元数据和导入文件记录。
+- `src/store/configuration`：通道、自动对点参数和点表导入配置。
+- `src/store/pointdata`：IED、点表及映射 CRUD；映射重建流程位于 `src/projectdata/mapping`。
+- `src/pointmatch/*/store`：只保存对应模式的运行、结果和尝试记录。
+
+根目录 `database/` 是 SQLite 目标表结构和设计文档，`src/store/` 是运行时持久化代码。二者职责不同，因此代码目录使用 `store`，不使用 `database`。
 
 业务层不直接拼接 SQL，也不持有 UI 状态。数据库代码只面向当前表结构，不承担历史数据库迁移；表结构变化必须同步修改 `database/init_database.sql`。
 
-### 4.6 协议层
+### 4.8 平台与协议层
+
+- `src/platform/network`：Windows/Linux 网络资源执行器、只读探测及 Windows 提权 Broker。
+- `src/platform/privilege`：Unix 提权进程间的受控句柄传递。
+- `src/platform/timesync`：IEC 61850 对时服务和持续 SNTP Runner。
 
 - `PowerCommCore`（默认位于仓库同级 `../powercommcore`）：统一提供 IEC104、
   IEC61850 Client/Server 与 GOOSE 公共门面；本仓库不再维护协议实现副本。
@@ -163,11 +204,12 @@ Core 不得依赖 Qt Widgets。若业务对象需要异步通知，使用 `QObje
 允许的主要依赖方向：
 
 ```text
-App/UI → UI Controllers/Models → Core → Store/Parser/Validate
-                                  └──→ Protocol Facades
+App/UI → PointMatch UI/UI Controllers/Models → PointMatch Core/Core
+                                              ├──→ Store/Parser/Validate
+                                              └──→ Protocol Facades
 
 Store → SQLite/Qt Sql
-Import/Validate → PowerComm::Data、Store、Qt Core
+ProjectData → PowerComm::Data、Store、Qt Core
 Protocol Facades → Qt Core/Network、第三方协议栈
 ```
 
@@ -352,4 +394,4 @@ QSqlDatabase 副本；调用方须先结束查询并释放外部连接副本。�
 共享 PowerCommCore 在 Worker 执行入口使用可取消门闩，确保排队超时/取消后不会迟到写入；
 已开始的原子更新必须结算真实结果后才允许结束任务和关闭工程库。
 Store 按实际逐点记录计算统计，部分完成与结果未知计入异常。任务表的本轮状态清理和渲染
-由 `ui/controllers/sequenceforwardingtable.*` 承担，无数据库访问和业务判断。
+由 `pointmatch/sequenceforwarding/ui/sequenceforwardingtable.*` 承担，无数据库访问和业务判断。

@@ -9,9 +9,9 @@ QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
-class MainWindow;
 class Simu104Model;
 class Simu104FilterProxy;
+class QWidget;
 
 // （IEC104 主站）控制器
 // 职责：管理 104 客户端、点表模型/代理及对点工作页 上半部分 UI 联动；
@@ -20,7 +20,7 @@ class Simu104Controller : public QObject
 {
     Q_OBJECT
 public:
-    explicit Simu104Controller(Ui::MainWindow *ui, MainWindow *window);
+    explicit Simu104Controller(Ui::MainWindow *ui, QWidget *window);
     ~Simu104Controller() override;
 
     void init();                     // 创建客户端/模型/代理并绑定信号（initPointCheckPage 调用）
@@ -97,7 +97,7 @@ private:
     bool requireLoginReauth();
 
     Ui::MainWindow *ui;
-    MainWindow *m_window;
+    QWidget *m_window;
     Iec104Client *m_client = nullptr;
     Simu104Model *m_model = nullptr;
     Simu104FilterProxy *m_proxy = nullptr;

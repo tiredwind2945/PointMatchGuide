@@ -1,6 +1,6 @@
-#include "store/sequenceforwardingstore.h"
-#include "core/pointmatchtransport.h"
-#include "core/sequenceforwardingengine.h"
+#include "pointmatch/sequenceforwarding/store/sequenceforwardingstore.h"
+#include "pointmatch/common/core/pointmatchtransport.h"
+#include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
 
 #include <QCoreApplication>
 #include <QDebug>

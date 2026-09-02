@@ -4,7 +4,7 @@
 #include "core/receivernetworkplan.h"
 #include "core/iec61850networkrequestbuilder.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
-#include "ui/iec61850receiverconfigwidget.h"
+#include "ui/pages/network/iec61850receiverconfigwidget.h"
 
 #include <QComboBox>
 #include <QCheckBox>

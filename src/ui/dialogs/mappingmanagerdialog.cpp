@@ -1,10 +1,10 @@
 #include "mappingmanagerdialog.h"
 
-#include "dbmanager.h"
-#include "ui/simuuihelper.h"
+#include "store/facade/dbmanager.h"
+#include "ui/helpers/simuuihelper.h"
 #include "models/mappingmodel.h"
 #include "models/mappingfilterproxy.h"
-#include "filterheaderview.h"
+#include "custom_widgets/filterheaderview.h"
 
 #include <QTableView>
 #include <QHeaderView>

@@ -1,5 +1,5 @@
 #include "simu61850model.h"
-#include "core/dbmanager.h"
+#include "store/facade/dbmanager.h"
 
 // 数据库入口单独实现，内存点表与接入状态可以脱离数据库做回归验证。
 void Simu61850Model::loadFromDB(int projectId)

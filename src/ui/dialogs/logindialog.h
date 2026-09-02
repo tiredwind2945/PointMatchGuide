@@ -2,7 +2,7 @@
 
 #include <QDialog>
 #include <memory>
-#include "dbmanager.h"
+#include "store/facade/dbmanager.h"
 
 namespace Ui { class LoginDialog; }
 

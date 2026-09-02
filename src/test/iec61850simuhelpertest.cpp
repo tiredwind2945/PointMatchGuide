@@ -1,13 +1,13 @@
 // IEC 61850 服务端模拟界面纯逻辑单元测试
 //
-// 覆盖 iec61850simuhelper.h：
+// 覆盖 IEC 61850 模拟策略：
 //   - nextAutoValue：周期（递增/回绕/负步长）、随机（边界/中值/越界截断）、
 //     正弦（幅值范围/序列推进）三类模式的正常、边界输入；
 //   - pointMatchesFilter：空过滤全通过、IED/类型/FC 单项与组合过滤、
 //     关键字匹配引用或描述（不区分大小写）、"全部" 语义。
 //   - serverStartHasFinished：启动中继续等待，已运行/失败停止立即结束等待。
 
-#include "iec61850simuhelper.h"
+#include "core/simulation/iec61850simulationpolicy.h"
 #include "simu61850pointloader.h"
 #include "core/simucommunicationeventpolicy.h"
 

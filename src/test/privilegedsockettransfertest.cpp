@@ -1,4 +1,4 @@
-#include "app/privilegedsockettransfer.h"
+#include "platform/privilege/privilegedsockettransfer.h"
 
 #include <QCoreApplication>
 #include <QDir>

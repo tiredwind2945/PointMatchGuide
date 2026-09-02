@@ -1,9 +1,9 @@
 #include "projectmanagerdialog.h"
 #include "ui_projectmanagerdialog.h"
 #include "projecteditdialog.h"
-#include "projectmodedialog.h"
-#include "projectmode.h"
-#include "dbmanager.h"
+#include "pointmatch/common/ui/projectmodedialog.h"
+#include "pointmatch/common/core/projectmode.h"
+#include "store/facade/dbmanager.h"
 
 #include <cstdlib>
 #include <QFile>
@@ -21,7 +21,7 @@
 #include <QCloseEvent>
 #include <QPainter>
 #include <QPixmap>
-#include "ui/thememanager.h"
+#include "ui/theme/thememanager.h"
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     : QDialog(parent)

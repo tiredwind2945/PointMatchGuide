@@ -1,4 +1,4 @@
-#include "core/networktool/networktoolvalidation.h"
+#include "tools/networktool/core/networktoolvalidation.h"
 
 #include <QtTest>
 

@@ -10,7 +10,7 @@
 
 #include "models/scdmodel.h"
 #include "models/importfilestatus.h"
-#include "core/pendingfileimport.h"
+#include "projectdata/import/pendingfileimport.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -19,19 +19,22 @@ QT_END_NAMESPACE
 class QProgressDialog;
 class QStandardItem;
 class QThread;
-class MainWindow;
+class QWidget;
+class ProjectUiContext;
 class ExcelImportWorker;
 
 /// 数据导入控制器（数据导入页）
 ///
 /// 职责：管理 SCD/RCD/CIME/主站点表的导入流程与 SCD 后台解析线程，
 ///       文件复制入库、IED 选择与写库由本类统一编排。
-///       与 MainWindow 通过 getter/setter 交换工程状态，不持有业务层单例以外依赖。
+///       通过 ProjectUiContext 交换工程状态，不依赖 App 层窗口类型。
 class ImportController : public QObject
 {
     Q_OBJECT
 public:
-    explicit ImportController(Ui::MainWindow *ui, MainWindow *window);
+    explicit ImportController(Ui::MainWindow *ui,
+                              QWidget *window,
+                              ProjectUiContext *projectContext);
 
     /// 绑定数据导入页 的导入按钮（initImportPage 调用）
     void init();
@@ -84,7 +87,8 @@ private:
                                QProgressDialog *progress, QThread *thread);
 
     Ui::MainWindow *ui;
-    MainWindow *m_window;
+    QWidget *m_window;
+    ProjectUiContext *m_projectContext;
     QMap<int, ImportFileStatus> m_fileStatuses;
     std::unique_ptr<PendingFileImport> m_pendingExcelImport;
     std::unique_ptr<PendingFileImport> m_pendingRcdImport;

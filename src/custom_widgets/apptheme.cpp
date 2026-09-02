@@ -1,4 +1,4 @@
-#include "apptheme.h"
+#include "custom_widgets/apptheme.h"
 
 QString appThemeId(AppTheme theme)
 {

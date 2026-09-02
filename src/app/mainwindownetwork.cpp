@@ -1,10 +1,10 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
-#include "core/dbmanager.h"
+#include "store/facade/dbmanager.h"
 #include "ui/controllers/channelconfigcontroller.h"
 #include "ui/controllers/networkconfigcontroller.h"
 #include "ui/controllers/simu61850controller.h"
-#include "core/sequenceforwardingengine.h"
+#include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
 #include <QTimer>
 #include <QCloseEvent>
 #include <QMessageBox>

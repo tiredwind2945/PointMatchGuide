@@ -1,4 +1,4 @@
-#include "stationremotecheckpolicy.h"
+#include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
 
 #include <QCoreApplication>
 #include <cstdio>

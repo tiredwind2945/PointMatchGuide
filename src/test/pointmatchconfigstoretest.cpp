@@ -1,4 +1,4 @@
-#include "store/pointmatchconfigstore.h"
+#include "store/configuration/pointmatchconfigstore.h"
 
 #include <QCoreApplication>
 #include <QSqlDatabase>

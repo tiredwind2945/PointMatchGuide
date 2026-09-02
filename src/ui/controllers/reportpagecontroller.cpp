@@ -1,13 +1,13 @@
 #include "reportpagecontroller.h"
 
-#include "mainwindow.h"
+#include "ui/context/projectuicontext.h"
 #include "ui_mainwindow.h"
-#include "backendverifycontroller.h"
-#include "dbmanager.h"
+#include "pointmatch/stationremotecheck/ui/backendverifycontroller.h"
+#include "store/facade/dbmanager.h"
 #include "report/excelreportwriter.h"
 #include "reportpdfwriter.h"
-#include "ui/simuuihelper.h"
-#include "projectmode.h"
+#include "ui/helpers/simuuihelper.h"
+#include "pointmatch/common/core/projectmode.h"
 
 #include <QComboBox>
 #include <QLineEdit>
@@ -46,11 +46,17 @@ QString sequenceRunStateText(const QString &state)
 
 } // namespace
 
-ReportPageController::ReportPageController(Ui::MainWindow *ui, MainWindow *window)
+ReportPageController::ReportPageController(Ui::MainWindow *ui,
+                                           QWidget *window,
+                                           ProjectUiContext *projectContext,
+                                           BackendVerifyController *backendController)
     : QObject(window)
     , ui(ui)
     , m_window(window)
+    , m_projectContext(projectContext)
+    , m_backendController(backendController)
 {
+    Q_ASSERT(m_projectContext);
 }
 
 void ReportPageController::init()
@@ -92,7 +98,7 @@ void ReportPageController::init()
             this, &ReportPageController::onExportPdf);
     connect(ui->cmb_rpt_sequence_run, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) {
-                if (ProjectMode::normalize(m_window->projectMode())
+                if (ProjectMode::normalize(m_projectContext->projectMode())
                     == QLatin1String(ProjectMode::kSequenceForwarding))
                     refresh();
             });
@@ -121,11 +127,11 @@ void ReportPageController::refresh()
 {
     configureForMode();
     // 未打开工程时显示占位提示
-    if (m_window->projectDir().isEmpty() || m_window->projectId() <= 0) {
+    if (m_projectContext->projectDir().isEmpty() || m_projectContext->projectId() <= 0) {
         reset();
         return;
     }
-    if (ProjectMode::normalize(m_window->projectMode())
+    if (ProjectMode::normalize(m_projectContext->projectMode())
         == QLatin1String(ProjectMode::kSequenceForwarding)) {
         buildSequenceForwardingReport();
         fillStatCards();
@@ -137,20 +143,20 @@ void ReportPageController::refresh()
     // 复用后台验证页已导入的告警记录与阈值参数，保证统计口径一致
     QVector<HistoryEvent> events;
     QVector<BackendVerifyResult> backendResults;
-    if (m_window->backendController())
-        events = m_window->backendController()->events();
-    if (m_window->backendController())
-        backendResults = m_window->backendController()->results();
+    if (m_backendController)
+        events = m_backendController->events();
+    if (m_backendController)
+        backendResults = m_backendController->results();
     m_data = ReportBuilder::build(
-        m_window->projectDir(), m_window->projectId(), events,
+        m_projectContext->projectDir(), m_projectContext->projectId(), events,
         ui->spb_bv_threshold->value(), ui->spb_bv_window->value(),
-        m_window->projectMode(), backendResults);
+        m_projectContext->projectMode(), backendResults);
     fillStatCards(); fillTypeTable(); fillBackendTable(); rebuildDetailTable();
 }
 
 void ReportPageController::configureForMode()
 {
-    const QString mode = ProjectMode::normalize(m_window->projectMode());
+    const QString mode = ProjectMode::normalize(m_projectContext->projectMode());
     const bool station = mode == QLatin1String(ProjectMode::kStationRemoteCheck);
     const bool masterSim = mode == QLatin1String(ProjectMode::kMasterStationSimulation);
     const bool masterStation = mode == QLatin1String(ProjectMode::kMasterStationPointMatch);
@@ -252,12 +258,13 @@ void ReportPageController::buildSequenceForwardingReport()
     m_data.title = QStringLiteral("顺序转发执行记录");
     m_data.generatedTime = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
 
-    QSettings info(m_window->projectDir() + QStringLiteral("/project_info.ini"),
+    QSettings info(m_projectContext->projectDir() + QStringLiteral("/project_info.ini"),
                    QSettings::IniFormat);
     m_data.projectName = info.value(QStringLiteral("Info/name")).toString();
     m_data.station = info.value(QStringLiteral("Info/stationName")).toString();
     m_data.createTime = info.value(QStringLiteral("Info/createTime")).toString();
-    m_sequenceRuns = DBManager::instance().loadSequenceForwardingRuns(m_window->projectId());
+    m_sequenceRuns = DBManager::instance().loadSequenceForwardingRuns(
+        m_projectContext->projectId());
     if (m_sequenceRuns.isEmpty()) {
         const QSignalBlocker runBlocker(ui->cmb_rpt_sequence_run);
         ui->cmb_rpt_sequence_run->clear();

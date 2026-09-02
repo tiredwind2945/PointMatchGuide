@@ -2,14 +2,16 @@
 
 #include <QObject>
 #include "reportbuilder.h"
-#include "core/sequenceforwarding.h"
+#include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
 
-class MainWindow;
 class QTableWidget;
+class QWidget;
+class ProjectUiContext;
+class BackendVerifyController;
 
 /// 验收报告页控制器（验收报告页）
 ///
@@ -19,7 +21,10 @@ class ReportPageController : public QObject
 {
     Q_OBJECT
 public:
-    explicit ReportPageController(Ui::MainWindow *ui, MainWindow *window);
+    explicit ReportPageController(Ui::MainWindow *ui,
+                                  QWidget *window,
+                                  ProjectUiContext *projectContext,
+                                  BackendVerifyController *backendController);
 
     /// 初始化表格列/下拉项并绑定信号（initAcceptanceReportPage 调用）
     void init();
@@ -47,7 +52,9 @@ private:
     void appendRow(QTableWidget *table, const ReportRow &row, bool colored);
 
     Ui::MainWindow *ui;
-    MainWindow *m_window;
+    QWidget *m_window;
+    ProjectUiContext *m_projectContext;
+    BackendVerifyController *m_backendController;
     ReportData m_data;   // 最近一次构建的报告数据（供导出使用）
     SequenceForwardingRunRecord m_sequenceRun;
     QVector<SequenceForwardingRunRecord> m_sequenceRuns;

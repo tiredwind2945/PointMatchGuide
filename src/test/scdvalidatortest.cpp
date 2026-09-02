@@ -1,6 +1,6 @@
 // SCD 规则级测试：直接构造解析结果，隔离 XML 解析与校验职责。
 // 覆盖 IED 名称/IP、AccessPoint、Reference 和 FC 五类规则。
-#include "validate/scdvalidator.h"
+#include "projectdata/validate/scdvalidator.h"
 
 #include <QCoreApplication>
 

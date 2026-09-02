@@ -1,4 +1,4 @@
-#include "modecard.h"
+#include "custom_widgets/modeslideshow/modecard.h"
 #include <QPainter>
 #include <QPainterPath>
 #include <QFontMetrics>

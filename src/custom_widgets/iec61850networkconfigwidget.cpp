@@ -1,7 +1,7 @@
-#include "iec61850networkconfigwidget.h"
+#include "custom_widgets/iec61850networkconfigwidget.h"
 #include "ui_iec61850networkconfigwidget.h"
 
-#include "ui/simuuihelper.h"
+#include "ui/helpers/simuuihelper.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>

@@ -4,8 +4,8 @@
 #include <QVector>
 #include <QDateTime>
 #include "include/dataparsers.h"
-#include "backendverifier.h"
-#include "store/masterstationpointmatchstore.h"
+#include "pointmatch/stationremotecheck/core/backendverifier.h"
+#include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
 
 /// 验收报告中的类型统计
 struct ReportTypeStat
