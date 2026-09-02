@@ -185,6 +185,11 @@ QVector<ManagedNetworkResource> resources(const ReceiverNetworkPlan &plan)
     QVector<ManagedNetworkResource> result;
     QSet<QString> cards;
     for (const auto &networkLeg : plan.legs) {
+        // serviceOnly 方案没有 peer，承载网卡本身仍是事务管理的链路资源。
+        if (plan.serviceOnly && !cards.contains(networkLeg.carrier)) {
+            cards.insert(networkLeg.carrier);
+            result.append({"link", networkLeg.carrier, true});
+        }
         for (const auto &peer : networkLeg.peers) {
             if (!cards.contains(peer.interfaceName)) {
                 cards.insert(peer.interfaceName);

@@ -12,7 +12,7 @@
 
 namespace Ui { class Iec61850ServerDialog; }
 class Simu61850Controller;
-class Iec61850NetworkApplyController;
+class ReceiverNetworkApplyController;
 
 /// 独立 61850 装置模拟工具。
 ///
@@ -39,7 +39,7 @@ private:
 
     std::unique_ptr<Ui::Iec61850ServerDialog> ui;
     std::unique_ptr<Simu61850Controller> m_controller;
-    std::unique_ptr<Iec61850NetworkApplyController> m_networkApplyController;
+    std::unique_ptr<ReceiverNetworkApplyController> m_networkApplyController;
     QVector<IEDInfo> m_currentIeds;
     QStringList m_selectedIedNames;
     Iec61850NetworkSettings m_networkA;

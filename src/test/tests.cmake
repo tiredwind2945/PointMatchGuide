@@ -514,6 +514,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     store/masterstationpointmatchstore.h
     core/dbmanager.cpp
     core/iec61850dualnetworkpolicy.cpp
+    core/iec61850networkhealth.cpp
     core/iec61850clientreadinesspolicy.cpp
     core/iec61850clientreadinesspolicy.h
     core/linuxdirectlinkroutepolicy.cpp
@@ -559,8 +560,6 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     store/backendverificationstore.cpp
     store/backendverificationstore.h
 ui/controllers/networkconfigcontroller.cpp
-    ui/controllers/iec61850networkapplycontroller.cpp
-    ui/controllers/iec61850networkapplycontroller.h
     ui/controllers/linuxdirectlinkroutecontroller.cpp
     ui/controllers/linuxdirectlinkroutecontroller.h
     ui/controllers/channelconfigcontroller.cpp
@@ -1043,12 +1042,24 @@ add_test(NAME networktoolvalidation COMMAND pmg_networktoolvalidation_test)
 add_executable(pmg_iec61850dualnetworkpolicy_test
     test/iec61850dualnetworkpolicytest.cpp
     core/iec61850dualnetworkpolicy.cpp
+    core/iec61850networkvalidation.cpp
 )
 target_include_directories(pmg_iec61850dualnetworkpolicy_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_iec61850dualnetworkpolicy_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
 set_target_properties(pmg_iec61850dualnetworkpolicy_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME iec61850dualnetworkpolicy COMMAND pmg_iec61850dualnetworkpolicy_test)
+
+# IEC 61850 服务运行期 A/B 网健康状态：链路、别名与服务地址丢失判定。
+add_executable(pmg_iec61850networkhealth_test
+    test/iec61850networkhealthtest.cpp
+    core/iec61850networkhealth.cpp
+)
+target_include_directories(pmg_iec61850networkhealth_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_iec61850networkhealth_test PRIVATE Qt5::Core Qt5::Test)
+set_target_properties(pmg_iec61850networkhealth_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME iec61850networkhealth COMMAND pmg_iec61850networkhealth_test)
 
 # IEC 61850 服务网络输入校验：覆盖正常、边界和异常 IPv4/掩码/双网配置。
 add_executable(pmg_iec61850receiverconfig_test

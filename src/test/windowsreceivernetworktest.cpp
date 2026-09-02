@@ -86,6 +86,7 @@ private slots:
     void repairAndBorrowNativeAddressSnapshots();
     void brokerDeliversFeedback();
     void timeSyncNoResponseDiagnosis();
+    void serviceOnlyResources();
 };
 
 void WindowsReceiverNetworkTest::timeSyncNoResponseDiagnosis()
@@ -107,6 +108,21 @@ void WindowsReceiverNetworkTest::timeSyncNoResponseDiagnosis()
     QVERIFY(Iec61850TimeSyncHelper::noResponseDiagnosis(outcome).isEmpty());
     outcome.insert("success", true);
     QVERIFY(Iec61850TimeSyncHelper::noResponseDiagnosis(outcome).isEmpty());
+}
+
+void WindowsReceiverNetworkTest::serviceOnlyResources()
+{
+    ReceiverNetworkPlan service;
+    service.serviceOnly = true;
+    service.legs = {{"A", "eth0", "255.255.255.0",
+                     {"172.16.0.254", "172.16.0.101"}, {}},
+                    {"B", "eth1", "255.255.255.0",
+                     {"172.17.0.254", "172.17.0.101"}, {}}};
+    QVector<ManagedNetworkResource> result;
+    QVERIFY(WindowsNetworkResourcePolicy::build(service, cards, &result).isEmpty());
+    QCOMPARE(result.size(), 6); // 两个 link + 四个服务地址，不生成接收方路由。
+    QCOMPARE(result.at(0).kind, QStringLiteral("link"));
+    QCOMPARE(result.at(2).kind, QStringLiteral("address"));
 }
 
 void WindowsReceiverNetworkTest::repairAndBorrowNativeAddressSnapshots()

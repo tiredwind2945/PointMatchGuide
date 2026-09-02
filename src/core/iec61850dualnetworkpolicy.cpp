@@ -1,17 +1,11 @@
 #include "iec61850dualnetworkpolicy.h"
+#include "iec61850networkvalidation.h"
 
 #include <QHostAddress>
 #include <QMap>
 #include <QSet>
 
 namespace {
-
-bool isValidIpv4(const QString &text)
-{
-    QHostAddress address;
-    return address.setAddress(text.trimmed())
-        && address.protocol() == QAbstractSocket::IPv4Protocol;
-}
 
 QString normalizedIpv4(const QString &text)
 {
@@ -21,38 +15,16 @@ QString normalizedIpv4(const QString &text)
         ? address.toString() : QString{};
 }
 
-bool isValidIpv4Mask(const QString &text)
-{
-    QHostAddress address;
-    if (!address.setAddress(text.trimmed())
-        || address.protocol() != QAbstractSocket::IPv4Protocol) {
-        return false;
-    }
-    // 合法掩码取反后必须是连续低位 1（2^n-1）。
-    const quint32 inverse = ~address.toIPv4Address();
-    return (inverse & (inverse + 1U)) == 0;
-}
-
 } // namespace
 
 QString Iec61850DualNetworkPolicy::validateConfig(const Protocol61850Config &config)
 {
     if (!config.dualNetworkEnabled)
         return {};
-    if (config.netcard.trimmed().isEmpty() || config.netcardB.trimmed().isEmpty()
-        || config.localIp.trimmed().isEmpty() || config.localIpB.trimmed().isEmpty()
-        || config.localMask.trimmed().isEmpty() || config.localMaskB.trimmed().isEmpty()) {
-        return QStringLiteral("启用双网时必须完整配置 A/B 两张网卡、IP 和掩码");
-    }
-    if (config.netcard.trimmed() == config.netcardB.trimmed())
-        return QStringLiteral("启用双网时 A/B 网卡不能相同");
-    if (!isValidIpv4(config.localIp) || !isValidIpv4(config.localIpB))
-        return QStringLiteral("A/B 网本机 IP 格式不合法");
-    if (!isValidIpv4Mask(config.localMask) || !isValidIpv4Mask(config.localMaskB))
-        return QStringLiteral("A/B 网子网掩码格式不合法");
-    if (normalizedIpv4(config.localIp) == normalizedIpv4(config.localIpB))
-        return QStringLiteral("当前版本不支持 A/B 网使用相同的本机 IP");
-    return {};
+    return Iec61850NetworkValidation::validateDualNetwork(
+        {config.netcard, config.localIp, config.localMask, config.localGateway},
+        {config.netcardB, config.localIpB, config.localMaskB,
+         config.localGatewayB});
 }
 
 QString Iec61850DualNetworkPolicy::validateBindings(
@@ -122,4 +94,18 @@ QStringList Iec61850DualNetworkPolicy::resolveSelectedIeds(
             result.append(ied);
     }
     return result;
+}
+
+QString Iec61850DualNetworkPolicy::firstUnusedNetworkCard(
+    const QStringList &cards, const QString &usedCard)
+{
+    const QString used = usedCard.trimmed();
+    for (const QString &card : cards) {
+        const QString candidate = card.trimmed();
+        if (!candidate.isEmpty()
+            && candidate.compare(used, Qt::CaseInsensitive) != 0) {
+            return candidate;
+        }
+    }
+    return {};
 }

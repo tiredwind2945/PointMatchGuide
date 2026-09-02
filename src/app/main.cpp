@@ -22,7 +22,6 @@
 #include <QDebug>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonArray>
 #include <QProcess>
 #include <QElapsedTimer>
 #include <QScopeGuard>
@@ -64,78 +63,6 @@ static bool applyNetConfigFromJson(const QString &jsonPath)
     }
     qWarning() << "applyNetConfigFromJson: unknown osId:" << osId;
     return false;
-}
-
-// pkexec 提权：为 61850 网卡设置静态 IP + 绑定 IED IP
-static bool applyIedIPsFromJson(const QString &jsonPath)
-{
-    QFile f(jsonPath);
-    if (!f.open(QIODevice::ReadOnly))
-        return false;
-    QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    f.close();
-    QFile::remove(jsonPath);
-    if (!doc.isObject())
-        return false;
-
-    QJsonObject obj = doc.object();
-    QString netcard = obj.value("netcard").toString();
-    QString osId    = obj.value("osId").toString();
-    QString ip      = obj.value("ip").toString();
-    QString mask    = obj.value("mask").toString();
-    QString gateway = obj.value("gateway").toString();
-    QString socketPath = obj.value("listenSocketPath").toString();
-    const int listenPort = obj.value("listenPort").toInt(102);
-    QJsonArray ipArr = obj.value("iedIPs").toArray();
-    QStringList iedIPs;
-    for (const auto &v : ipArr)
-        iedIPs << v.toString();
-
-    // 1. 设置本机静态 IP（若提供了 ip/mask）
-    if (!ip.isEmpty() && !mask.isEmpty()) {
-        if (osId == "windows") {
-            if (!WISCOM::NETWORK::setNetConfig_Windows(netcard, ip, mask, gateway)) {
-                qWarning() << "setNetConfig_Windows failed for" << netcard;
-                return false;
-            }
-        } else if (osId == "kylin" || osId == "kylin-v10") {
-            QString errMsg;
-            if (!WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errMsg)) {
-                qWarning() << "setNetConfig_Kylin failed:" << errMsg;
-                return false;
-            }
-        } else if (osId == "ubuntu") {
-            if (!WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway)) {
-                qWarning() << "setNetConfig_Ubuntu failed for" << netcard;
-                return false;
-            }
-        } else if (osId == "linx") {
-            if (!WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway)) {
-                qWarning() << "setNetConfig_Linx failed for" << netcard;
-                return false;
-            }
-        }
-    }
-
-    // 2. 添加 IED IP
-    QString errMsg;
-    bool ok = WISCOM::NETWORK::addIedIPs(netcard, iedIPs, &errMsg, mask);
-    if (!ok) {
-        qWarning() << "addIedIPs failed:" << errMsg;
-        return false;
-    }
-
-#ifndef Q_OS_WIN
-    // 同一次 root 授权内预绑定 MMS 特权端口，并把监听句柄交回普通用户进程。
-    if (!socketPath.isEmpty() && listenPort > 0 && listenPort < 1024) {
-        if (!PrivilegedSocketTransfer::bindAndSend(
-                QStringLiteral("0.0.0.0"), quint16(listenPort), socketPath, &errMsg)) {
-            qWarning() << "reserve IEC61850 listen port failed:" << errMsg;
-            return false;
-        }
-    }
-#endif
-    return true;
 }
 
 int main(int argc, char *argv[])
@@ -185,6 +112,7 @@ int main(int argc, char *argv[])
             }
             ManagedNetworkFeedback feedback;
             QString error = LinuxReceiverNetworkHelper::apply(plan, restore, &feedback);
+            const bool networkApplied = error.isEmpty() && !restore;
             if (error.isEmpty() && !restore) {
                 const QString syncError = Iec61850TimeSyncHelper::synchronizeSystemClock(
                     timeSync, plan, &feedback);
@@ -199,6 +127,19 @@ int main(int argc, char *argv[])
                     error = QStringLiteral("网络已应用，但特权端口参数不合法。");
                 else if (!PrivilegedSocketTransfer::bindAndSend("0.0.0.0", quint16(port), object.value("socket").toString(), &error))
                     error.prepend(QStringLiteral("网络已应用，但端口预绑定失败："));
+            }
+            // 独立模拟器没有持续对时诉求；若端口交接等后置步骤失败，立即恢复
+            // 本次受控地址，不能留下“A 已生效、服务未启动”的半完成现场状态。
+            if (!error.isEmpty() && networkApplied
+                && object.value("rollbackOnPostApplyFailure").toBool()) {
+                ManagedNetworkFeedback rollbackFeedback;
+                const QString rollback = LinuxReceiverNetworkHelper::apply(
+                    ReceiverNetworkPlan{}, true, &rollbackFeedback);
+                if (rollback.isEmpty())
+                    error += QStringLiteral("\n已回滚本次网络改动。");
+                else
+                    error += QStringLiteral("\n网络恢复失败，请停止操作并检查恢复记录：")
+                        + rollback;
             }
             if (!error.isEmpty())
                 qWarning().noquote() << error;
@@ -218,11 +159,6 @@ int main(int argc, char *argv[])
         if (arg1 == "--apply-net-104" || arg1 == "--apply-net-backend") {
             QCoreApplication a(argc, argv);
             bool ok = applyNetConfigFromJson(QString::fromLocal8Bit(argv[2]));
-            return ok ? 0 : 1;
-        }
-        if (arg1 == "--apply-net-61850") {
-            QCoreApplication a(argc, argv);
-            bool ok = applyIedIPsFromJson(QString::fromLocal8Bit(argv[2]));
             return ok ? 0 : 1;
         }
         if (arg1 == "--apply-direct-link-routes") {

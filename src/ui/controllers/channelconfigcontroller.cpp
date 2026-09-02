@@ -136,10 +136,9 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     networkWidget->setDualNetworkEnabled(cfg.dualNetworkEnabled);
 
 // 恢复上次保存的 A/B 网选择（阻止信号，避免表格重建前触发刷新）
-    // 只有一张网卡或未启用双网时 B 网不可用：B 网只能作为双网的第二侧存在，
+    // B 网是双网配置的第二个编辑页；物理网卡数量和 A/B 网卡重复在保存时校验。
     // 保存的单网 B 配置视为旧数据，退回 A 网并落库修正。
     const bool useB = (cfg.netType == "B")
-        && (WISCOM::NETWORK::getPhysicalNetworkCards().size() >= 2)
         && cfg.dualNetworkEnabled;
     if (cfg.netType == "B" && !useB) {
         cfg.netType = "A";
@@ -249,50 +248,66 @@ QString ChannelConfigController::saveSection61850(int projectId)
 {
     // 两个保存入口独立：接收方草稿不能阻止 IED 网络配置保存。
     auto *networkWidget = ui->w_61850_network_config;
-    const Iec61850NetworkSettings fields = networkWidget->fields();
-    const QString inputError = Iec61850NetworkValidation::validate(
-        {fields.netcard, fields.ip, fields.mask, fields.gateway});
+    // 先固化当前编辑侧，再对真正要保存的完整 A/B 快照统一校验；否则停留在
+    // A 网保存时，B 网中的非法掩码、网络地址等会被静默写库，直到启动才失败。
+    m_network->captureNetSlotFromUi(networkWidget->useBNetwork());
+    const NetConfigPair slotA = m_network->netSlotA();
+    const NetConfigPair slotB = m_network->netSlotB();
+    const Iec61850NetworkSettings networkA{
+        slotA.netcard, slotA.ip, slotA.mask, slotA.gateway};
+    const Iec61850NetworkSettings networkB{
+        slotB.netcard, slotB.ip, slotB.mask, slotB.gateway};
+    const bool dualNetwork = networkWidget->dualNetworkEnabled();
+    const QString inputError = dualNetwork
+        ? Iec61850NetworkValidation::validateDualNetwork(networkA, networkB)
+        : Iec61850NetworkValidation::validate(
+              networkWidget->useBNetwork() ? networkB : networkA);
     if (!inputError.isEmpty()) {
         QMessageBox::warning(m_window, "保存配置", inputError);
         return inputError;
     }
-    // 双网冗余要求 A/B 网各用一张网卡：仅在 B 网激活保存时校验两者网卡不能相同
-    if (networkWidget->useBNetwork()) {
-        const QString aCard = m_network->netSlotA().netcard;
-        const QString bCard = fields.netcard;
-        if (!aCard.isEmpty() && !bCard.isEmpty() && aCard == bCard) {
-            QMessageBox::warning(m_window, "保存配置", "A 网与 B 网网卡不能相同，请为 B 网选择另一张网卡。");
-            return "A/B 网网卡相同";
-        }
-    }
 
-    // 本机 IP 应属于所选网卡的真实网段（网卡能获取到 IP 时校验）
-    {
-        const QString netcard = fields.netcard;
-        const WISCOM::NETWORK::NetcardInfo nci = WISCOM::NETWORK::getNetcardInfoByName(netcard);
-        const QString ip = fields.ip;
-        const QString mask = fields.mask;
-        if (nci.valid && calcNetworkAddr(ip, mask) != calcNetworkAddr(nci.ip, nci.netmask)) {
-            QMessageBox::StandardButton ret = QMessageBox::warning(m_window, "保存配置",
-                "本机 IP 不在所选网卡的真实网段内，继续保存将需要重新设置网卡 IP。\n\n是否仍要保存？",
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-            if (ret != QMessageBox::Yes)
-                return "本机 IP 与网卡网段不匹配";
+    // 双网时同时核对 A/B 两侧真实网段，一次提示完整差异，避免只检查当前页。
+    QStringList mismatchedLegs;
+    const auto checkRealSubnet = [&mismatchedLegs](
+        const QString &leg, const Iec61850NetworkSettings &settings) {
+        const WISCOM::NETWORK::NetcardInfo nci =
+            WISCOM::NETWORK::getNetcardInfoByName(settings.netcard);
+        if (nci.valid && calcNetworkAddr(settings.ip, settings.mask)
+                != calcNetworkAddr(nci.ip, nci.netmask)) {
+            mismatchedLegs.append(QStringLiteral("%1网（%2）")
+                                      .arg(leg, settings.netcard));
         }
+    };
+    if (dualNetwork) {
+        checkRealSubnet(QStringLiteral("A"), networkA);
+        checkRealSubnet(QStringLiteral("B"), networkB);
+    } else {
+        checkRealSubnet(networkWidget->useBNetwork() ? QStringLiteral("B")
+                                                      : QStringLiteral("A"),
+                        networkWidget->useBNetwork() ? networkB : networkA);
+    }
+    if (!mismatchedLegs.isEmpty()) {
+        const QMessageBox::StandardButton ret = QMessageBox::warning(
+            m_window, "保存配置",
+            QStringLiteral("以下本机 IP 不在所选网卡的当前真实网段内：\n%1\n\n"
+                           "继续保存将在启动时重新应用网络，是否仍要保存？")
+                .arg(mismatchedLegs.join('\n')),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (ret != QMessageBox::Yes)
+            return "本机 IP 与网卡网段不匹配";
     }
 
     // 保存协议级配置（A/B 网卡、本机 IP、IED 选择和协议参数）。
     Protocol61850Config protoCfg = DBManager::instance().loadProtocol61850Config(projectId);
-    // 先把当前界面值固化到当前网络槽位（未切换过的网络使用内存槽位既有值）
-    m_network->captureNetSlotFromUi(networkWidget->useBNetwork());
-    protoCfg.netcard    = m_network->netSlotA().netcard;
-    protoCfg.localIp    = m_network->netSlotA().ip;
-    protoCfg.localMask  = m_network->netSlotA().mask;
-    protoCfg.localGateway = m_network->netSlotA().gateway;
-    protoCfg.netcardB   = m_network->netSlotB().netcard;
-    protoCfg.localIpB   = m_network->netSlotB().ip;
-    protoCfg.localMaskB = m_network->netSlotB().mask;
-    protoCfg.localGatewayB = m_network->netSlotB().gateway;
+    protoCfg.netcard    = slotA.netcard;
+    protoCfg.localIp    = slotA.ip;
+    protoCfg.localMask  = slotA.mask;
+    protoCfg.localGateway = slotA.gateway;
+    protoCfg.netcardB   = slotB.netcard;
+    protoCfg.localIpB   = slotB.ip;
+    protoCfg.localMaskB = slotB.mask;
+    protoCfg.localGatewayB = slotB.gateway;
     ui->w_61850_receiver_config->setNetworkContext(networkWidget->useBNetwork(),
         networkWidget->dualNetworkEnabled(), protoCfg.netcard, protoCfg.netcardB);
     // SCD 由工程导入流程统一管理，网络配置页不再维护文件路径副本。

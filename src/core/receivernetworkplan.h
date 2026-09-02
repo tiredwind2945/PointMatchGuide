@@ -18,15 +18,21 @@ struct ReceiverNetworkLeg {
 };
 struct ReceiverNetworkPlan {
     bool directLink = false; // 仅单网允许直连；双网固定为交换机接入。
+    // 独立装置模拟器只管理本机/IED 服务地址，不生成接收方回程路由。
+    bool serviceOnly = false;
     QVector<ReceiverNetworkLeg> legs;
     QJsonArray approvedMoves; // 单次请求的用户确认，不保存到工程配置；助手仍逐项匹配实际快照。
 };
+struct Iec61850NetworkApplyRequest;
 
 namespace ReceiverNetworkPlanPolicy {
 QString build(const Iec61850ReceiverConfig &receivers,
               const Iec61850NetworkSettings &networkA,
               const Iec61850NetworkSettings &networkB, bool useB, bool dualNetwork,
               const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan);
+/// 把独立模拟器的 A/B 服务地址请求转换为受控事务方案。
+QString buildServiceOnly(const Iec61850NetworkApplyRequest &request,
+                         ReceiverNetworkPlan *plan);
 /// 单网兼容入口；双网调用必须显式提供 A/B 两套网络字段。
 QString build(const Iec61850ReceiverConfig &receivers,
               const Iec61850NetworkSettings &network, bool useB, bool dualNetwork,

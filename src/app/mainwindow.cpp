@@ -319,8 +319,10 @@ void MainWindow::initChannelConfigPage()
 
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::serverStateChanged,
             this, [this](Ported61850Server::ServerState state) {
+        const QString networkFault = m_simu61850Ctrl->networkFaultStatus();
         const QString sequenceStatus = state == Ported61850Server::Running
-            ? QStringLiteral("61850：服务已启动")
+            ? (networkFault.isEmpty() ? QStringLiteral("61850：服务已启动")
+                                      : QStringLiteral("61850：") + networkFault)
             : (state == Ported61850Server::Stopping
                    ? QStringLiteral("61850：服务停止中…")
                    : (state == Ported61850Server::Starting
@@ -330,7 +332,8 @@ void MainWindow::initChannelConfigPage()
             ui->lbl_sequence_forwarding_61850_status->setText(sequenceStatus);
         switch (state) {
         case Ported61850Server::Running:
-            m_netConfigCtrl->updateChannelConnStatus(2, "已启动");
+            m_netConfigCtrl->updateChannelConnStatus(
+                2, networkFault.isEmpty() ? QStringLiteral("已启动") : networkFault);
             break;
         case Ported61850Server::Starting:
             m_netConfigCtrl->updateChannelConnStatus(2, "启动中...");
@@ -354,6 +357,7 @@ void MainWindow::initChannelConfigPage()
     });
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::clientCountChanged,
             this, [this](int count) {
+        const QString networkFault = m_simu61850Ctrl->networkFaultStatus();
         if (ui->lbl_sequence_forwarding_61850_status) {
             if (m_simu61850Ctrl->isServerStopping()) {
                 ui->lbl_sequence_forwarding_61850_status->setText(
@@ -361,6 +365,9 @@ void MainWindow::initChannelConfigPage()
             } else if (!m_simu61850Ctrl->isServerRunning()) {
                 ui->lbl_sequence_forwarding_61850_status->setText(
                     QStringLiteral("61850：服务已停止"));
+            } else if (!networkFault.isEmpty()) {
+                ui->lbl_sequence_forwarding_61850_status->setText(
+                    QStringLiteral("61850：") + networkFault);
             } else if (count > 0) {
                 ui->lbl_sequence_forwarding_61850_status->setText(
                     QStringLiteral("61850：服务已启动，客户端 %1 个").arg(count));
@@ -371,6 +378,8 @@ void MainWindow::initChannelConfigPage()
         }
         if (m_simu61850Ctrl->isServerStopping())
             m_netConfigCtrl->updateChannelConnStatus(2, "停止中...");
+        else if (!networkFault.isEmpty())
+            m_netConfigCtrl->updateChannelConnStatus(2, networkFault);
         else if (count > 0)
             m_netConfigCtrl->updateChannelConnStatus(2,
                 QString("客户端已连接（%1）").arg(count));
@@ -382,6 +391,15 @@ void MainWindow::initChannelConfigPage()
             this, [this]() {
         if (!m_simu61850Ctrl->isServerRunning())
             return;
+        const QString networkFault = m_simu61850Ctrl->networkFaultStatus();
+        if (!networkFault.isEmpty()) {
+            if (ui->lbl_sequence_forwarding_61850_status)
+                ui->lbl_sequence_forwarding_61850_status->setText(
+                    QStringLiteral("61850：") + networkFault);
+            m_netConfigCtrl->updateChannelConnStatus(2, networkFault);
+            update61850ClientReceiverStatus();
+            return;
+        }
         const bool ready = m_simu61850Ctrl->hasRequiredReportReceivers();
         if (ui->lbl_sequence_forwarding_61850_status) {
             ui->lbl_sequence_forwarding_61850_status->setText(ready
@@ -396,6 +414,27 @@ void MainWindow::initChannelConfigPage()
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::clientSessionStateChanged,
             this, [this]() {
         // RptEna 状态不改变转发准入，只刷新接收方会话显示。
+        update61850ClientReceiverStatus();
+    });
+    connect(m_simu61850Ctrl.get(), &Simu61850Controller::networkHealthChanged,
+            this, [this](const QString &status, bool healthy) {
+        if (!m_simu61850Ctrl->isServerRunning())
+            return;
+        const QString channelStatus = healthy
+            ? (m_simu61850Ctrl->clientCount() > 0
+                   ? QStringLiteral("客户端已连接（%1）")
+                         .arg(m_simu61850Ctrl->clientCount())
+                   : QStringLiteral("已启动"))
+            : status;
+        m_netConfigCtrl->updateChannelConnStatus(2, channelStatus);
+        if (ui->lbl_sequence_forwarding_61850_status) {
+            ui->lbl_sequence_forwarding_61850_status->setText(healthy
+                ? (m_simu61850Ctrl->clientCount() > 0
+                       ? QStringLiteral("61850：服务已启动，客户端 %1 个")
+                             .arg(m_simu61850Ctrl->clientCount())
+                       : QStringLiteral("61850：服务已启动，暂无客户端连接"))
+                : QStringLiteral("61850：") + status);
+        }
         update61850ClientReceiverStatus();
     });
     connect(ui->w_61850_receiver_config, &Iec61850ReceiverConfigWidget::configurationChanged,

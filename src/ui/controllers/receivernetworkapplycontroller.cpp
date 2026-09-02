@@ -90,16 +90,17 @@ ReceiverNetworkApplyController::~ReceiverNetworkApplyController()
 void ReceiverNetworkApplyController::apply(
     const ReceiverNetworkPlan &plan, const Iec61850TimeSyncConfig &timeSync,
     quint16 port, bool reservePort, bool restoreOnly, Completion completion,
-    const QString &context)
+    const QString &context, bool rollbackOnPostApplyFailure)
 {
     applyRequest(plan, timeSync, port, reservePort, restoreOnly,
-                 std::move(completion), context, true);
+                 std::move(completion), context, true,
+                 rollbackOnPostApplyFailure);
 }
 
 void ReceiverNetworkApplyController::applyRequest(
     const ReceiverNetworkPlan &plan, const Iec61850TimeSyncConfig &timeSync,
     quint16 port, bool reservePort, bool restoreOnly, Completion completion,
-    const QString &context, bool allowPreview)
+    const QString &context, bool allowPreview, bool rollbackOnPostApplyFailure)
 {
     if (m_busy) {
         if (completion)
@@ -142,6 +143,7 @@ void ReceiverNetworkApplyController::applyRequest(
     stopContinuousHelper();
     QJsonObject request{{"restore", restoreOnly},
                         {"plan", ReceiverNetworkPlanPolicy::encode(plan)},
+                        {"rollbackOnPostApplyFailure", rollbackOnPostApplyFailure},
                         {"timeSync", Iec61850TimeSyncConfigPolicy::encode(
                             restoreOnly ? Iec61850TimeSyncConfig{} : timeSync)}};
 #ifdef Q_OS_LINUX
@@ -218,7 +220,8 @@ void ReceiverNetworkApplyController::applyRequest(
             m_processError.append(process->readAllStandardError());
     });
     connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-        [this, process, restoreOnly, reservePort, plan, timeSync, port, context](int code, QProcess::ExitStatus status) {
+        [this, process, restoreOnly, reservePort, plan, timeSync, port, context,
+         rollbackOnPostApplyFailure](int code, QProcess::ExitStatus status) {
             if (process != m_process.get())
                 return;
             m_processOutput.append(process->readAllStandardOutput());
@@ -273,10 +276,12 @@ void ReceiverNetworkApplyController::applyRequest(
                 auto completion = std::move(m_completion);
                 // 离开 finished 信号栈后再销毁旧 QProcess；助手重读精确快照，确认不等于强制覆盖。
                 QTimer::singleShot(0, this,
-                    [this, approved, timeSync, port, reservePort, completion, context] {
+                    [this, approved, timeSync, port, reservePort, completion, context,
+                     rollbackOnPostApplyFailure] {
                     m_busy = false;
                     applyRequest(approved, timeSync, port, reservePort, false,
-                                 completion, context, false);
+                                 completion, context, false,
+                                 rollbackOnPostApplyFailure);
                 });
                 return;
             }

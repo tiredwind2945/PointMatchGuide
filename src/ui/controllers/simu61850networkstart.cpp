@@ -12,6 +12,8 @@
 #include <QFileInfo>
 #include <QLabel>
 #include <QMessageBox>
+#include <QNetworkAddressEntry>
+#include <QNetworkInterface>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScopedValueRollback>
@@ -29,12 +31,120 @@ QString validateServiceBindings(
         endpoints.append({binding.iedName, binding.serviceIp, binding.networkLeg});
     return Iec61850DualNetworkPolicy::validateBindings(endpoints, dualNetworkEnabled);
 }
+
+QVector<Iec61850NetworkInterfaceSnapshot> networkInterfaceSnapshots()
+{
+    QVector<Iec61850NetworkInterfaceSnapshot> result;
+    const auto interfaces = QNetworkInterface::allInterfaces();
+    result.reserve(interfaces.size());
+    for (const QNetworkInterface &item : interfaces) {
+        Iec61850NetworkInterfaceSnapshot snapshot;
+        snapshot.names = QStringList{item.name(), item.humanReadableName()};
+        snapshot.names.removeDuplicates();
+        const auto flags = item.flags();
+        snapshot.administrativelyUp = flags.testFlag(QNetworkInterface::IsUp);
+        snapshot.carrierRunning = flags.testFlag(QNetworkInterface::IsRunning);
+        for (const QNetworkAddressEntry &entry : item.addressEntries()) {
+            if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol)
+                snapshot.ipv4Addresses.append(entry.ip().toString());
+        }
+        result.append(snapshot);
+    }
+    return result;
+}
 } // namespace
 
 // 服务启停和网络授权入口集中在本文件，便于审查完整生命周期。
 void Simu61850Controller::setProjectStartHandler(std::function<void()> handler)
 {
     m_projectStartHandler = std::move(handler);
+}
+
+void Simu61850Controller::setNetworkMonitorTargets(
+    const QVector<Iec61850NetworkMonitorTarget> &targets)
+{
+    m_networkMonitorTargets = targets;
+    m_networkHealth = {};
+    m_pendingNetworkHealth = {};
+    m_pendingNetworkHealthSamples = 0;
+}
+
+QString Simu61850Controller::networkFaultStatus() const
+{
+    return m_networkHealth.state == Iec61850NetworkHealthState::Degraded
+            || m_networkHealth.state == Iec61850NetworkHealthState::Disconnected
+        ? m_networkHealth.summary : QString();
+}
+
+void Simu61850Controller::startNetworkMonitor()
+{
+    if (m_networkMonitorTargets.isEmpty())
+        return;
+    if (!m_networkMonitorTimer) {
+        m_networkMonitorTimer = new QTimer(this);
+        m_networkMonitorTimer->setInterval(2000);
+        connect(m_networkMonitorTimer, &QTimer::timeout,
+                this, &Simu61850Controller::pollNetworkHealth);
+    }
+    // 启动前已做严格回读；这里立即建立运行基线，之后的变化连续两次确认以抗抖。
+    applyNetworkHealth(Iec61850NetworkHealthPolicy::evaluate(
+        m_networkMonitorTargets, networkInterfaceSnapshots()), true);
+    m_networkMonitorTimer->start();
+}
+
+void Simu61850Controller::stopNetworkMonitor()
+{
+    if (m_networkMonitorTimer)
+        m_networkMonitorTimer->stop();
+    m_networkHealth = {};
+    m_pendingNetworkHealth = {};
+    m_pendingNetworkHealthSamples = 0;
+}
+
+void Simu61850Controller::pollNetworkHealth()
+{
+    if (!isServerRunning())
+        return;
+    const Iec61850NetworkHealth sample = Iec61850NetworkHealthPolicy::evaluate(
+        m_networkMonitorTargets, networkInterfaceSnapshots());
+    if (sample == m_networkHealth) {
+        m_pendingNetworkHealth = {};
+        m_pendingNetworkHealthSamples = 0;
+        return;
+    }
+    if (sample == m_pendingNetworkHealth) {
+        ++m_pendingNetworkHealthSamples;
+    } else {
+        m_pendingNetworkHealth = sample;
+        m_pendingNetworkHealthSamples = 1;
+    }
+    if (m_pendingNetworkHealthSamples >= 2)
+        applyNetworkHealth(sample);
+}
+
+void Simu61850Controller::applyNetworkHealth(
+    const Iec61850NetworkHealth &health, bool initialSample)
+{
+    const Iec61850NetworkHealth previous = m_networkHealth;
+    m_networkHealth = health;
+    m_pendingNetworkHealth = {};
+    m_pendingNetworkHealthSamples = 0;
+    if (health == previous && !initialSample)
+        return;
+
+    if (health.state == Iec61850NetworkHealthState::Healthy) {
+        if (initialSample)
+            appendEvent(QStringLiteral("A/B 网络持续监测已启动：") + health.summary);
+        else if (previous.state == Iec61850NetworkHealthState::Degraded
+                 || previous.state == Iec61850NetworkHealthState::Disconnected)
+            appendEvent(QStringLiteral("A/B 网络已恢复：") + health.summary);
+    } else if (health.state == Iec61850NetworkHealthState::Degraded
+               || health.state == Iec61850NetworkHealthState::Disconnected) {
+        appendEvent(health.summary);
+    }
+    updateStatusBar();
+    emit networkHealthChanged(health.summary,
+        health.state == Iec61850NetworkHealthState::Healthy);
 }
 
 void Simu61850Controller::startServerAfterNetworkApply()
@@ -344,6 +454,13 @@ void Simu61850Controller::onStart()
             return;
         }
     }
+    QVector<Iec61850NetworkMonitorTarget> monitorTargets;
+    monitorTargets.reserve(endpoints.size());
+    for (const auto &endpoint : endpoints) {
+        monitorTargets.append(
+            {endpoint.first, endpoint.second.first, endpoint.second.second});
+    }
+    setNetworkMonitorTargets(monitorTargets);
 
     if (!ensureServer())
         return;

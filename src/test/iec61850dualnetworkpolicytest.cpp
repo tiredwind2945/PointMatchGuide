@@ -12,6 +12,7 @@ private slots:
     void rejectsBindingConflicts();
     void rejectsIncompleteDualBindings();
     void resolvesSavedIedSelection();
+    void choosesFirstUnusedNetworkCard();
 };
 
 void Iec61850DualNetworkPolicyTest::acceptsCompleteDualNetwork()
@@ -44,6 +45,10 @@ void Iec61850DualNetworkPolicyTest::rejectsMissingAndDuplicateNetworkConfig()
     QVERIFY(!Iec61850DualNetworkPolicy::validateConfig(config).isEmpty());
 
     config.localMaskB = "255.0.255.0";
+    QVERIFY(!Iec61850DualNetworkPolicy::validateConfig(config).isEmpty());
+
+    config.localMaskB = "255.255.255.255";
+    config.localIpB = "0.0.0.0";
     QVERIFY(!Iec61850DualNetworkPolicy::validateConfig(config).isEmpty());
 }
 
@@ -94,6 +99,17 @@ void Iec61850DualNetworkPolicyTest::resolvesSavedIedSelection()
     QCOMPARE(Iec61850DualNetworkPolicy::resolveSelectedIeds(
                  all, {Iec61850DualNetworkPolicy::noIedSelectedSentinel()}),
              QStringList());
+}
+
+void Iec61850DualNetworkPolicyTest::choosesFirstUnusedNetworkCard()
+{
+    const QStringList cards{QStringLiteral("Card A"), QStringLiteral("Card B"),
+                            QStringLiteral("Card C")};
+    QCOMPARE(Iec61850DualNetworkPolicy::firstUnusedNetworkCard(
+                 cards, QStringLiteral("card a")),
+             QStringLiteral("Card B"));
+    QVERIFY(Iec61850DualNetworkPolicy::firstUnusedNetworkCard(
+                {QStringLiteral("Card A")}, QStringLiteral("Card A")).isEmpty());
 }
 
 QTEST_APPLESS_MAIN(Iec61850DualNetworkPolicyTest)

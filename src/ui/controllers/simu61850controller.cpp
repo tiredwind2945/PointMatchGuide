@@ -19,6 +19,7 @@
 #include <powercomm/iec61850/gse/goosebuilder.h>
 #include "logging/logcategories.h"
 
+#include <algorithm>
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QHeaderView>
@@ -713,8 +714,16 @@ void Simu61850Controller::updateStatusBar()
         lbl->setStyleSheet("color: orange; font-weight: bold;");
         break;
     case Ported61850Server::Running:
-        lbl->setText("● 运行中");
-        lbl->setStyleSheet("color: green; font-weight: bold;");
+        if (m_networkHealth.state == Iec61850NetworkHealthState::Disconnected) {
+            lbl->setText(QStringLiteral("● ") + m_networkHealth.summary);
+            lbl->setStyleSheet("color: red; font-weight: bold;");
+        } else if (m_networkHealth.state == Iec61850NetworkHealthState::Degraded) {
+            lbl->setText(QStringLiteral("● ") + m_networkHealth.summary);
+            lbl->setStyleSheet("color: orange; font-weight: bold;");
+        } else {
+            lbl->setText("● 运行中");
+            lbl->setStyleSheet("color: green; font-weight: bold;");
+        }
         break;
     case Ported61850Server::Starting:
         lbl->setText("● 启动中...");
@@ -921,29 +930,50 @@ void Simu61850Controller::reloadClientReadinessConfig()
 
 bool Simu61850Controller::isPointReady(const QString &ref, int pointType, bool checkProtocolModel) const
 {
+    return pointReadiness(ref, pointType, checkProtocolModel) == PointMatchReadiness::Ready;
+}
+
+PointMatchReadiness Simu61850Controller::pointReadiness(
+    const QString &ref, int pointType, bool checkProtocolModel) const
+{
     if (!isServerRunning() || !m_server)
-        return false;
+        return PointMatchReadiness::ServerStopped;
     // Gate 伪点不属于 SCD/P6 数据模型，其目标是当前 Server 的 IED 网络开关。
     // “恢复连接”在没有任何 Client 在线时也必须保持可执行。
     if (gatewayNetworkTarget(ref).isValid())
-        return pointType == PointType::YX;
+        return pointType == PointType::YX ? PointMatchReadiness::Ready
+                                          : PointMatchReadiness::TypeMismatch;
     if (!m_model)
-        return false;
+        return PointMatchReadiness::ReferenceUnavailable;
     const int row = m_model->findRowByRef(ref);
     if (row < 0)
-        return false;
+        return PointMatchReadiness::ReferenceUnavailable;
     const Simu61850Point &point = m_model->pointAt(row);
     // 正式主厂站转发必须要求目标 Reference 所属 IED 已建立 association。
     // 其他 IED 在线只能说明 Server 存在客户端，不能证明当前点具备接收方。
-    if (!point.running)
-        return false;
     const int targetType = point.pointType;
     const bool typeCompatible =
         (pointType == PointType::YX && targetType == PointType::YX)
         || (pointType == PointType::YC && targetType == PointType::YC);
-    return typeCompatible && (!checkProtocolModel || m_server->hasDataReference(ref))
-        && Iec61850ClientReadinessPolicy::isForwardingReady(
-            point.iedName, clientReceiverSessions(), m_clientReadinessConfig);
+    if (!typeCompatible)
+        return PointMatchReadiness::TypeMismatch;
+    if (checkProtocolModel && !m_server->hasDataReference(ref))
+        return PointMatchReadiness::ReferenceUnavailable;
+    const QVector<Iec61850ClientReceiverSession> sessions = clientReceiverSessions();
+    const bool anyClientConnected = std::any_of(
+        sessions.cbegin(), sessions.cend(),
+        [](const Iec61850ClientReceiverSession &session) { return session.connected; });
+    if (!anyClientConnected)
+        return PointMatchReadiness::ClientDisconnected;
+    if (!Iec61850ClientReadinessPolicy::isForwardingReady(
+            point.iedName, sessions, m_clientReadinessConfig)) {
+        return PointMatchReadiness::IedDisconnected;
+    }
+    // running 会随目标 IED Association 刷新；必须在 Association 判断之后检查，
+    // 否则 IED 离线会被误报为普通的点位停止。
+    if (!point.running)
+        return PointMatchReadiness::PointStopped;
+    return PointMatchReadiness::Ready;
 }
 
 bool Simu61850Controller::simulateYX(const QString &ref, bool on, quint8 quality,
@@ -1429,6 +1459,10 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
     // 协议栈停止并不等于工作线程退出；唯一所有权和停止态留到 shutdownFinished。
     if (m_serverStopping && state != Ported61850Server::Stopping)
         return;
+    if (state == Ported61850Server::Running)
+        startNetworkMonitor();
+    else if (state == Ported61850Server::Stopped)
+        stopNetworkMonitor();
     emit serverStateChanged(state);
     // 异步启动完成后再启动 GOOSE；启动失败则清理待启动标记并提示原因
     if (state == Ported61850Server::Running && m_goosePending) {

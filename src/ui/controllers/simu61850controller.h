@@ -1,6 +1,7 @@
 #pragma once
 #include "core/pointmatchtransport.h"
 #include "core/iec61850gisummary.h"
+#include "core/iec61850networkhealth.h"
 
 #include <QObject>
 #include <QMap>
@@ -106,6 +107,11 @@ public:
     void setStandaloneSelectedIeds(const QStringList &iedNames);
     /// 设置独立工具使用的网络侧；单网仅发布当前侧，双网同时发布 A/B 地址。
     void setStandaloneNetworkMode(bool useBNetwork, bool dualNetworkEnabled);
+    /// 设置服务运行期要持续监测的 A/B 承载网卡与本机服务地址。
+    void setNetworkMonitorTargets(
+        const QVector<Iec61850NetworkMonitorTarget> &targets);
+    /// 非空表示服务仍运行但网络已降级或全部中断。
+    QString networkFaultStatus() const;
     /// 独立工具启动按钮的前置编排；处理器负责在异步网络设置成功后调用 startServer()。
     void setStandaloneStartHandler(std::function<void()> handler);
     void setProjectStartHandler(std::function<void()> handler);
@@ -144,6 +150,9 @@ public:
 
     /// 正式转发前检查目标 IED association、Reference、P6 节点和目标类型。
     bool isPointReady(const QString &ref, int pointType, bool checkProtocolModel = true) const;
+    /// 返回点位、类型、目标 IED Association 等具体未就绪原因。
+    PointMatchReadiness pointReadiness(const QString &ref, int pointType,
+                                       bool checkProtocolModel = true) const;
     /// 顺序转发专用的异步入口；确认协议写入后再同步页面模型。
     quint64 requestUpdate(const QString &ref, int pointType, const QVariant &value,
                           const QDateTime &timestamp);
@@ -167,6 +176,8 @@ signals:
     void reportReadinessChanged();
     /// 会话内 RptEna/RCB 状态汇总刷新完成；仅供界面更新接收方会话信息。
     void clientSessionStateChanged();
+    /// A/B 网卡掉线、地址丢失或恢复时发出；服务本身不因瞬时链路故障强制停止。
+    void networkHealthChanged(const QString &status, bool healthy);
     /// 远动 MMS Write 落地（供自动对点引擎下行验证）
     void mmsWriteReceived(const QString &ref, const QVariant &value);
 
@@ -245,6 +256,11 @@ private:
     bool m_61850SplitterApplied = false;
     /// MMS 遥控/遥调等落地后定位并选中点表对应行（被过滤隐藏时先重置过滤）
     void highlightPointRow(int modelRow);
+    void startNetworkMonitor();
+    void stopNetworkMonitor();
+    void pollNetworkHealth();
+    void applyNetworkHealth(const Iec61850NetworkHealth &health,
+                            bool initialSample = false);
 
     // GOOSE 仿真：启动/停止（依赖 SCD 中的 GSEControl 与 Communication/GSE）
     void startGoose(bool gooseEnabled, const QString &netcard);
@@ -307,6 +323,11 @@ private:
     bool m_forwardUpdateSucceeded = false;
     QTimer *m_autoTimer = nullptr;
     QTimer *m_clientSessionRefreshTimer = nullptr;
+    QTimer *m_networkMonitorTimer = nullptr;
+    QVector<Iec61850NetworkMonitorTarget> m_networkMonitorTargets;
+    Iec61850NetworkHealth m_networkHealth;
+    Iec61850NetworkHealth m_pendingNetworkHealth;
+    int m_pendingNetworkHealthSamples = 0;
     bool m_connectionViewDirty = false;
     QElapsedTimer m_trafficSummaryClock;
     quint64 m_receivedFrames = 0;

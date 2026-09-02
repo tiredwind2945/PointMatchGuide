@@ -70,6 +70,13 @@ int main(int argc, char **argv)
     check(Iec61850NetworkValidation::validate(valid).isEmpty(),
           "valid static network settings");
 
+    for (const QString &ip : QStringList{"0.0.0.0", "127.0.0.1", "224.0.0.1"}) {
+        auto invalidLocal = valid;
+        invalidLocal.ip = ip;
+        check(!Iec61850NetworkValidation::validate(invalidLocal).isEmpty(),
+              qPrintable("reject invalid local service address: " + ip));
+    }
+
     Iec61850NetworkSettings noGateway = valid;
     noGateway.gateway.clear();
     check(Iec61850NetworkValidation::validate(noGateway).isEmpty(),

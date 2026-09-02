@@ -1,4 +1,5 @@
 #include "receivernetworkplan.h"
+#include "iec61850networkrequestbuilder.h"
 
 #include <QJsonArray>
 #include <QRegularExpression>
@@ -25,6 +26,8 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
         return QStringLiteral("网络方案必须包含一条或两条网络腿。");
     if (plan.legs.size() == 2 && plan.directLink)
         return QStringLiteral("IEC 61850 A/B 双网仅支持交换机接入。");
+    if (plan.serviceOnly && plan.directLink)
+        return QStringLiteral("独立模拟服务地址方案不支持直连接收方模式。");
 
     QSet<QString> legNames, carriers, addresses, peers;
     for (const auto &networkLeg : plan.legs) {
@@ -32,7 +35,9 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
             || legNames.contains(networkLeg.name))
             return QStringLiteral("网络腿名称无效或重复。");
         if (!safeInterface(networkLeg.carrier) || networkLeg.addresses.isEmpty()
-            || networkLeg.addresses.size() > 4096 || networkLeg.peers.isEmpty()
+            || networkLeg.addresses.size() > 4096
+            || (!plan.serviceOnly && networkLeg.peers.isEmpty())
+            || (plan.serviceOnly && !networkLeg.peers.isEmpty())
             || networkLeg.peers.size() > 32)
             return QStringLiteral("%1 网承载网卡、服务地址或接收方数量不合法（最多 32 个接收方）。")
                 .arg(networkLeg.name);
@@ -83,7 +88,7 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
             peers.insert(peer.ip);
             legCards.insert(peer.interfaceName);
         }
-        if (!legCards.contains(networkLeg.carrier))
+        if (!plan.serviceOnly && !legCards.contains(networkLeg.carrier))
             return QStringLiteral("%1 网 IED 承载网卡必须参与接收方网络。")
                 .arg(networkLeg.name);
     }
@@ -189,6 +194,43 @@ QString ReceiverNetworkPlanPolicy::build(const Iec61850ReceiverConfig &receivers
     return validation;
 }
 
+QString ReceiverNetworkPlanPolicy::buildServiceOnly(
+    const Iec61850NetworkApplyRequest &request, ReceiverNetworkPlan *plan)
+{
+    if (!plan)
+        return QStringLiteral("网络方案输出为空。");
+    *plan = {};
+    if (request.legs.isEmpty() || request.legs.size() > 2)
+        return QStringLiteral("独立模拟器网络方案必须包含一条或两条网络腿。");
+
+    ReceiverNetworkPlan result;
+    result.serviceOnly = true;
+    for (const Iec61850NetworkApplyLeg &source : request.legs) {
+        ReceiverNetworkLeg leg;
+        QString sourceName = source.name.trimmed().toUpper();
+        if (sourceName.endsWith(QStringLiteral("网")))
+            sourceName.chop(1);
+        if (sourceName != QStringLiteral("A")
+            && sourceName != QStringLiteral("B")) {
+            return QStringLiteral("独立模拟器网络腿名称无效：") + source.name;
+        }
+        leg.name = sourceName;
+        leg.carrier = source.network.netcard.trimmed();
+        leg.mask = source.network.mask.trimmed();
+        leg.addresses.append(source.network.ip.trimmed());
+        for (const QString &ip : source.iedIps) {
+            const QString address = ip.trimmed();
+            if (!address.isEmpty() && !leg.addresses.contains(address))
+                leg.addresses.append(address);
+        }
+        result.legs.append(leg);
+    }
+    const QString error = validate(result);
+    if (error.isEmpty())
+        *plan = result;
+    return error;
+}
+
 QString ReceiverNetworkPlanPolicy::build(const Iec61850ReceiverConfig &receivers,
     const Iec61850NetworkSettings &network, bool useB, bool dualNetwork,
     const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan)
@@ -213,7 +255,8 @@ QJsonObject ReceiverNetworkPlanPolicy::encode(const ReceiverNetworkPlan &plan)
             {"mask", networkLeg.mask},
             {"addresses", QJsonArray::fromStringList(networkLeg.addresses)}, {"peers", peers}});
     }
-    return {{"version", 2}, {"direct", plan.directLink}, {"legs", legs},
+    return {{"version", plan.serviceOnly ? 3 : 2}, {"direct", plan.directLink},
+            {"serviceOnly", plan.serviceOnly}, {"legs", legs},
             {"approvedMoves", plan.approvedMoves}};
 }
 
@@ -234,7 +277,10 @@ bool ReceiverNetworkPlanPolicy::decode(const QJsonObject &json, ReceiverNetworkP
         legs.append(QJsonObject{{"name", "A"}, {"carrier", json.value("carrier")},
             {"mask", json.value("mask")}, {"addresses", json.value("addresses")},
             {"peers", json.value("peers")}});
-    } else if (version == 2 && json.value("legs").isArray()) {
+    } else if ((version == 2 || version == 3) && json.value("legs").isArray()) {
+        if (version == 3 && !json.value("serviceOnly").isBool())
+            return false;
+        result.serviceOnly = version == 3 && json.value("serviceOnly").toBool();
         legs = json.value("legs").toArray();
     } else {
         return false;
@@ -273,10 +319,11 @@ bool ReceiverNetworkPlanPolicy::decode(const QJsonObject &json, ReceiverNetworkP
 
 QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
 {
-    QStringList lines{plan.directLink ? QStringLiteral("多网卡直连")
+    QStringList lines{plan.serviceOnly ? QStringLiteral("独立模拟器 A/B 服务地址")
+                                      : (plan.directLink ? QStringLiteral("多网卡直连")
                                       : (plan.legs.size() == 2
                                              ? QStringLiteral("A/B 双网交换机接入")
-                                             : QStringLiteral("交换机接入"))};
+                                             : QStringLiteral("交换机接入")))};
     for (const auto &networkLeg : plan.legs) {
         lines.append(QStringLiteral("%1 网：承载网卡 %2；本机/IED 地址共 %3 个")
             .arg(networkLeg.name, networkLeg.carrier)
@@ -284,7 +331,9 @@ QString ReceiverNetworkPlanPolicy::preview(const ReceiverNetworkPlan &plan)
         for (const auto &peer : networkLeg.peers)
             lines.append(QStringLiteral("  %1/32 → %2").arg(peer.ip, peer.interfaceName));
     }
-    lines.append(QStringLiteral("仅添加必要地址和上述回程路由，不修改默认网关、网桥或系统永久网络文件。"));
+    lines.append(plan.serviceOnly
+        ? QStringLiteral("仅添加本机和 IED 服务地址，不修改默认网关、网桥或系统永久网络文件。")
+        : QStringLiteral("仅添加必要地址和上述回程路由，不修改默认网关、网桥或系统永久网络文件。"));
     lines.append(QStringLiteral("新增 IP 作为 /32 辅助地址；已有同卡地址仅借用，不改前缀。此方案处理 MMS，不复制 GOOSE 到其他网卡。"));
 #ifdef Q_OS_WIN
     if (plan.directLink)

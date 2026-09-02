@@ -6,9 +6,9 @@
 #include "include/networkhelper.h"
 #include "ui/simuuihelper.h"
 #include "dbmanager.h"
+#include "core/iec61850dualnetworkpolicy.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
 #include "ui/iec61850receiverconfigwidget.h"
-#include "ui/controllers/iec61850networkapplycontroller.h"
 #include "receivernetworkapplycontroller.h"
 
 #include <QComboBox>
@@ -40,8 +40,6 @@
 NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, MainWindow *window)
     : ui(ui)
     , m_window(window)
-    , m_61850NetworkApplyController(
-          std::make_unique<Iec61850NetworkApplyController>(window))
     , m_receiverNetworkApplyController(std::make_unique<ReceiverNetworkApplyController>(window))
 {
     // 页面不再保留独立的应用状态标签；过程留在通信日志，交互反馈沿用进度框和结果弹窗。
@@ -167,7 +165,6 @@ void NetworkConfigController::init()
         // 新增网口不覆盖用户输入；原列表为空时才回填首次发现的网卡。
         if (previousCard.isEmpty() && !network61850->fields().netcard.isEmpty())
             on61850NetcardChanged(network61850->fields().netcard);
-        network61850->setBNetworkEnabled(cards.size() >= 2);
     });
     connect(network61850, &Iec61850NetworkConfigWidget::networkCardChanged, this,
             [this](const QString &netcard) { on61850NetcardChanged(netcard); });
@@ -184,16 +181,8 @@ void NetworkConfigController::init()
             switchNet61850Network(false);
             return;
         }
-        // B 网依赖双网卡冗余，只有一个网卡时 B 网配置不可用，提示并退回 A 网
-        if (WISCOM::NETWORK::getPhysicalNetworkCards().size() < 2) {
-            QMessageBox::warning(m_window, "B 网配置", "当前仅有一个网卡，B 网配置不可用。");
-            network61850Widget()->setUseBNetwork(false);
-            return;
-        }
         switchNet61850Network(true);    // 切到 B 网
     });
-    // 只有一个网卡时直接置灰 B 网配置入口（网卡变化时由 updateBnetEnablement 刷新）
-    updateBnetEnablement();
     connect(network61850, &Iec61850NetworkConfigWidget::swapIedAddressesRequested,
             this, &NetworkConfigController::swapIedAbIp);
     connect(network61850, &Iec61850NetworkConfigWidget::copyIedAddressesRequested,
@@ -410,16 +399,7 @@ void NetworkConfigController::on61850NetcardChanged(const QString &netcard)
     const NetConfigPair config = netcardConfig(netcard);
     network61850Widget()->setFields(
         {config.netcard, config.ip, config.mask, config.gateway});
-    // 网卡数量可能因热插拔变化，顺带刷新 B 网入口可用状态
-    updateBnetEnablement();
     updateApplyButtonStates();
-}
-
-// 按当前网卡数量刷新 B 网入口可用状态（双网冗余需要至少两张网卡）
-void NetworkConfigController::updateBnetEnablement()
-{
-    network61850Widget()->setBNetworkEnabled(
-        WISCOM::NETWORK::getPhysicalNetworkCards().size() >= 2);
 }
 
 void NetworkConfigController::updateConnStatus(QLabel *label, const QString &status)
@@ -431,7 +411,8 @@ void NetworkConfigController::updateConnStatus(QLabel *label, const QString &sta
         (status == "已连接" || status == "已启动" || status == "测试通过"
          || status.startsWith("客户端已连接"))
             ? QStringLiteral("color: green; font-weight: bold;")
-        : (status == "未连接" || status == "已停止" || status == "测试失败")
+        : (status == "未连接" || status == "已停止" || status == "测试失败"
+           || status.startsWith(QStringLiteral("网络中断")))
             ? QStringLiteral("color: red;")
             : QStringLiteral("color: orange;");
     if (unchanged && label->styleSheet() == style)
@@ -703,29 +684,6 @@ void NetworkConfigController::applyNetConfig104(const std::function<void()> &onA
     });
 }
 
-void NetworkConfigController::applyNetConfig61850(const std::function<void(qintptr)> &onApplied)
-{
-    const Protocol61850Config protocol = DBManager::instance().loadProtocol61850Config(
-        DBManager::instance().currentProjectId());
-    captureNetSlotFromUi(network61850Widget()->useBNetwork());
-
-    // 与独立工具共用的请求构建规则：主 IP 取界面填写值，所选 IED 的 A/B 侧
-    // 服务 IP 作为各自网卡的副 IP。
-    Iec61850NetworkApplyRequest request = buildIec61850NetworkApplyRequest(
-        {m_61850NetA.netcard, m_61850NetA.ip, m_61850NetA.mask, m_61850NetA.gateway},
-        {m_61850NetB.netcard, m_61850NetB.ip, m_61850NetB.mask, m_61850NetB.gateway},
-        protocol.netType == QStringLiteral("B"),
-        protocol.dualNetworkEnabled,
-        network61850Widget()->iedRows());
-    request.listenPort = protocol.mmsPort > 0 ? protocol.mmsPort : 102;
-
-    m_61850NetworkApplyController->apply(request,
-        [onApplied](bool success, qintptr listenSocket) {
-        if (success && onApplied)
-            onApplied(listenSocket);
-    });
-}
-
 void NetworkConfigController::captureNet61850Fields(NetConfigPair &slot)
 {
 const Iec61850NetworkSettings fields = network61850Widget()->fields();
@@ -737,7 +695,7 @@ const Iec61850NetworkSettings fields = network61850Widget()->fields();
 
 void NetworkConfigController::applyNet61850Fields(const NetConfigPair &slot)
 {
-    // 槽位未指定网卡时保留控件当前项；指定网卡不存在时控件同样保持当前项。
+    // 空槽位显示为空；指定网卡不存在时下拉框同样进入未选择状态。
     auto *network = network61850Widget();
     network->setFields({slot.netcard, slot.ip, slot.mask, slot.gateway});
 }
@@ -755,10 +713,14 @@ void NetworkConfigController::switchNet61850Network(bool toB)
     const bool targetEmpty = target.netcard.isEmpty() && target.ip.isEmpty()
         && target.mask.isEmpty() && target.gateway.isEmpty();
     if (targetEmpty) {
-        const NetConfigPair config = netcardConfig(
-            network61850Widget()->fields().netcard);
+        const QString usedCard = toB ? m_61850NetA.netcard : m_61850NetB.netcard;
+        const QString candidate = Iec61850DualNetworkPolicy::firstUnusedNetworkCard(
+            WISCOM::NETWORK::getPhysicalNetworkCards(), usedCard);
+        const NetConfigPair config = netcardConfig(candidate);
         network61850Widget()->setFields(
             {config.netcard, config.ip, config.mask, config.gateway});
+        // 自动选择属于目标槽位，立即固化，接收方网络上下文才能看到正确 A/B 网卡。
+        captureNet61850Fields(toB ? m_61850NetB : m_61850NetA);
     }
     // 刷新 IED 表 IP 列与行过滤
     refreshIedIpColumn();

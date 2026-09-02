@@ -2,6 +2,7 @@
 #include "core/iec61850receiverconfig.h"
 #include "core/iec61850timesyncconfig.h"
 #include "core/receivernetworkplan.h"
+#include "core/iec61850networkrequestbuilder.h"
 #include "custom_widgets/iec61850networkconfigwidget.h"
 #include "ui/iec61850receiverconfigwidget.h"
 
@@ -51,6 +52,7 @@ private slots:
     void timeSyncEditorAndPlan();
     void timeSyncValidationAndCodec();
     void threeClientRoles();
+    void standaloneServicePlan();
 };
 
 void Iec61850ReceiverConfigTest::threeReceiversAndSingleReceiver()
@@ -605,6 +607,37 @@ void Iec61850ReceiverConfigTest::threeClientRoles()
         Iec61850ClientRole::RemoteDevice, "IED1", sessions, config));
     QVERIFY(Iec61850ClientReadinessPolicy::isForwardingReady("IED1", sessions, config));
     QVERIFY(!Iec61850ClientReadinessPolicy::isForwardingReady("IED2", sessions, config));
+}
+
+void Iec61850ReceiverConfigTest::standaloneServicePlan()
+{
+    Iec61850NetworkApplyRequest request;
+    request.legs = {
+        {QStringLiteral("A网"),
+         {QStringLiteral("eth0"), QStringLiteral("172.16.0.254"),
+          QStringLiteral("255.255.255.0"), {}},
+         {QStringLiteral("172.16.0.101")}},
+        {QStringLiteral("B网"),
+         {QStringLiteral("eth1"), QStringLiteral("172.17.0.254"),
+          QStringLiteral("255.255.255.0"), {}},
+         {QStringLiteral("172.17.0.101")}}};
+    ReceiverNetworkPlan plan;
+    QVERIFY(ReceiverNetworkPlanPolicy::buildServiceOnly(request, &plan).isEmpty());
+    QVERIFY(plan.serviceOnly);
+    QCOMPARE(plan.legs.size(), 2);
+    QVERIFY(plan.legs.first().peers.isEmpty());
+
+    ReceiverNetworkPlan decoded;
+    QVERIFY(ReceiverNetworkPlanPolicy::decode(
+        ReceiverNetworkPlanPolicy::encode(plan), &decoded));
+    QVERIFY(decoded.serviceOnly);
+    QCOMPARE(decoded.legs.at(1).carrier, QStringLiteral("eth1"));
+
+    request.legs[1].network.netcard = QStringLiteral("eth0");
+    QVERIFY(!ReceiverNetworkPlanPolicy::buildServiceOnly(request, &plan).isEmpty());
+    request.legs[1].name = QStringLiteral("C网");
+    request.legs[1].network.netcard = QStringLiteral("eth1");
+    QVERIFY(!ReceiverNetworkPlanPolicy::buildServiceOnly(request, &plan).isEmpty());
 }
 
 QTEST_MAIN(Iec61850ReceiverConfigTest)

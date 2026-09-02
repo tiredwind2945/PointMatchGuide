@@ -133,7 +133,6 @@ set(SRC_FILES
     ui/controllers/importcontroller.cpp
     ui/controllers/validationcontroller.cpp
     ui/controllers/networkconfigcontroller.cpp
-    ui/controllers/iec61850networkapplycontroller.cpp
     ui/controllers/linuxdirectlinkroutecontroller.cpp
     ui/controllers/channelconfigcontroller.cpp
     ui/controllers/simu104controller.cpp
@@ -162,6 +161,8 @@ set(SRC_FILES
     ui/importfilerow.cpp
     core/projectmode.cpp
 core/iec61850dualnetworkpolicy.cpp
+    core/iec61850networkhealth.cpp
+    core/iec61850networkhealth.h
     core/iec61850gisummary.cpp
     core/iec61850gisummary.h
     core/iec61850timesyncconfig.cpp
@@ -344,7 +345,7 @@ add_executable(pointmatchguide
     ${RESOURCE_FILES}
 )
 
-# 接收方接线方案、受控网络事务及主界面编排；与独立工具的 A/B 网络链路分开。
+# 接收方接线方案、受控网络事务及主/独立 61850 工具的统一网络编排。
 set(RECEIVER_NETWORK_SOURCES
     core/windowsnetworkresourcepolicy.cpp
     app/windowsnetworkbroker.cpp

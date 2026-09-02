@@ -27,7 +27,6 @@ Iec61850NetworkConfigDialog::Iec61850NetworkConfigDialog(QWidget *parent)
     ui->setupUi(this);
     const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCards();
     ui->w_network_config->setNetworkCards(cards);
-    ui->w_network_config->setBNetworkEnabled(cards.size() >= 2);
     if (!cards.isEmpty())
         m_networkA = currentInterfaceSettings(cards.at(0));
     if (cards.size() >= 2)
@@ -45,8 +44,6 @@ Iec61850NetworkConfigDialog::Iec61850NetworkConfigDialog(QWidget *parent)
         widget->setNetworkCards(cards);
         if (previousCard.isEmpty() && !widget->fields().netcard.isEmpty())
             onNetworkCardChanged(widget->fields().netcard);
-        // setBNetworkEnabled 可能切回 A 网，保留现有槽位切换流程以保存 B 侧输入。
-        widget->setBNetworkEnabled(cards.size() >= 2);
     });
     applySide(false);
 }
@@ -63,7 +60,7 @@ void Iec61850NetworkConfigDialog::setInitialSettings(
     if (!networkB.netcard.trimmed().isEmpty())
         m_networkB = networkB;
     ui->w_network_config->setDualNetworkEnabled(dualNetwork);
-    applySide(useB && ui->w_network_config->isBNetworkEnabled());
+    applySide(useB && dualNetwork);
 }
 
 void Iec61850NetworkConfigDialog::setIedRows(

@@ -32,6 +32,18 @@ QString WindowsNetworkResourcePolicy::build(const ReceiverNetworkPlan &plan,
     QVector<ManagedNetworkResource> result;
     QSet<QString> cards, names;
     for (const auto &networkLeg : plan.legs) {
+        // 独立模拟器没有接收方 peer，仍需显式确认承载网卡存在并处于启用状态。
+        if (plan.serviceOnly) {
+            const QString id = interfaceIds.value(networkLeg.carrier);
+            if (!validId(id))
+                return QStringLiteral("%1 网承载网卡未找到：%2")
+                    .arg(networkLeg.name, networkLeg.carrier);
+            if (!names.contains(networkLeg.carrier)) {
+                names.insert(networkLeg.carrier);
+                cards.insert(id);
+                result.append({"link", id, true});
+            }
+        }
         for (const auto &peer : networkLeg.peers) {
             const QString id = interfaceIds.value(peer.interfaceName);
             if (!validId(id) || (plan.directLink && cards.contains(id)))

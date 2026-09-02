@@ -75,14 +75,21 @@ QString Iec61850NetworkValidation::validate(const Iec61850NetworkSettings &setti
 
     quint32 ip = 0;
     quint32 mask = 0;
-    if (!ipv4Value(settings.ip, &ip))
-        return QStringLiteral("请输入合法的本机 IPv4 地址。");
+    const QString addressError = validateClientAddress(
+        settings.ip, QStringLiteral("本机 IPv4 地址"), true);
+    if (!addressError.isEmpty() || !ipv4Value(settings.ip, &ip))
+        return addressError.isEmpty()
+            ? QStringLiteral("请输入合法的本机 IPv4 地址。") : addressError;
     if (!validContiguousMask(settings.mask, &mask))
         return QStringLiteral("请输入合法且连续的子网掩码。");
     if (!settings.gateway.trimmed().isEmpty()) {
         quint32 gateway = 0;
-        if (!ipv4Value(settings.gateway, &gateway))
-            return QStringLiteral("请输入合法的网关 IPv4 地址，或将网关留空。");
+        const QString gatewayError = validateClientAddress(
+            settings.gateway, QStringLiteral("网关 IPv4 地址"), true);
+        if (!gatewayError.isEmpty() || !ipv4Value(settings.gateway, &gateway))
+            return gatewayError.isEmpty()
+                ? QStringLiteral("请输入合法的网关 IPv4 地址，或将网关留空。")
+                : gatewayError;
         if ((gateway & mask) != (ip & mask))
             return QStringLiteral("网关与本机 IP 不在同一网段。");
     }

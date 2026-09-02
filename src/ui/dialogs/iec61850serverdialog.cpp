@@ -3,9 +3,10 @@
 
 #include "include/dataparsers.h"
 #include "ui/controllers/simu61850controller.h"
-#include "ui/controllers/iec61850networkapplycontroller.h"
+#include "ui/controllers/receivernetworkapplycontroller.h"
 #include "ui/dialogs/iec61850networkconfigdialog.h"
 #include "core/iec61850networkrequestbuilder.h"
+#include "core/receivernetworkplan.h"
 
 #include <QDir>
 #include <QCloseEvent>
@@ -74,7 +75,7 @@ Iec61850ServerDialog::Iec61850ServerDialog(QWidget *parent)
     m_controller = std::make_unique<Simu61850Controller>(
         standalone61850View(ui.get()), this, Simu61850Controller::Mode::Standalone);
     m_networkApplyController =
-        std::make_unique<Iec61850NetworkApplyController>(this);
+        std::make_unique<ReceiverNetworkApplyController>(this);
     m_controller->setStandaloneStartHandler(
         [this]() { startWithNetworkConfiguration(); });
 
@@ -93,6 +94,12 @@ Iec61850ServerDialog::~Iec61850ServerDialog() = default;
 
 void Iec61850ServerDialog::closeEvent(QCloseEvent *event)
 {
+    if (m_networkApplyController && m_networkApplyController->isBusy()) {
+        QMessageBox::information(this, QStringLiteral("61850设置网络"),
+            QStringLiteral("网络正在应用或回滚，请等待操作完成后再关闭窗口。"));
+        event->ignore();
+        return;
+    }
     // 服务运行中直接关闭会在析构里强制停服；先确认避免误操作中断在途连接。
     if (m_controller->isServerRunning() &&
         QMessageBox::question(this, QStringLiteral("退出 61850 服务"),
@@ -162,18 +169,30 @@ void Iec61850ServerDialog::startWithNetworkConfiguration()
     const Iec61850NetworkApplyRequest request = buildIec61850NetworkApplyRequest(
         m_networkA, m_networkB, m_useBNetwork, m_dualNetworkEnabled,
         networkIedRows());
+    ReceiverNetworkPlan plan;
+    const QString planError = ReceiverNetworkPlanPolicy::buildServiceOnly(request, &plan);
+    if (!planError.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("61850设置网络"), planError);
+        return;
+    }
 
     ui->btn_service->setEnabled(false);
     ui->btn_service->setText(QStringLiteral("设置网络中..."));
-    m_networkApplyController->apply(request,
-        [this](bool success, qintptr listenSocket) {
+    m_networkApplyController->apply(plan, {}, 102, true, false,
+        [this, plan](bool success, qintptr listenSocket, const QString &detail) {
         ui->btn_service->setEnabled(true);
         ui->btn_service->setText(QStringLiteral("启动服务"));
-        if (!success)
+        if (!success) {
+            QMessageBox::warning(this, QStringLiteral("61850设置网络"), detail);
             return;
+        }
+        QVector<Iec61850NetworkMonitorTarget> monitorTargets;
+        for (const ReceiverNetworkLeg &leg : plan.legs)
+            monitorTargets.append({leg.name, leg.carrier, leg.addresses.first()});
+        m_controller->setNetworkMonitorTargets(monitorTargets);
         m_controller->setExternalListenSocket(listenSocket);
         m_controller->startServer();
-    });
+    }, QStringLiteral("独立 61850 装置模拟器"), true);
 }
 
 QVector<Iec61850IedAddressRow> Iec61850ServerDialog::networkIedRows() const

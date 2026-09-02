@@ -81,7 +81,8 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
         emit networkCardChanged(card);
         emit networkCardSelectionChanged(fields().netcard);
     });
-    // 未启用双网时不允许切到 B 网：B 网地址只作为双网的第二侧存在。
+    // B 网入口只跟随双网开关；网卡是否足够由保存/应用校验统一报告，
+    // 避免现场网卡尚未启用或枚举暂时不完整时无法进入 B 网配置。
     connect(ui->chk_dual_network, &QCheckBox::toggled, this, [this](bool enabled) {
         applyBNetworkEnablement();
         emit dualNetworkChanged(enabled);
@@ -151,9 +152,12 @@ void Iec61850NetworkConfigWidget::setNetworkCards(const QStringList &cards)
 
 void Iec61850NetworkConfigWidget::selectNetworkCard(const QString &card)
 {
-    if (card.trimmed().isEmpty())
-        return;
     QSignalBlocker blocker(ui->cmb_netcard);
+    if (card.trimmed().isEmpty()) {
+        // 空槽位必须显示为空，不能继承刚离开的 A/B 网卡造成隐式重复配置。
+        ui->cmb_netcard->setCurrentIndex(-1);
+        return;
+    }
     const int index = ui->cmb_netcard->findText(card);
     ui->cmb_netcard->setCurrentIndex(index);
 }
@@ -188,22 +192,10 @@ void Iec61850NetworkConfigWidget::setDualNetworkEnabled(bool enabled)
     ui->chk_dual_network->setChecked(enabled);
 }
 
-void Iec61850NetworkConfigWidget::setBNetworkEnabled(bool enabled)
-{
-    m_bNetworkAvailable = enabled;
-    applyBNetworkEnablement();
-}
-
-bool Iec61850NetworkConfigWidget::isBNetworkEnabled() const
-{
-    return ui->rdo_network_b->isEnabled();
-}
-
-// B 网单选可用状态 = B 网可用性 × 双网开关。
+// B 网是双网配置的第二个编辑页，勾选双网后必须始终允许进入。
 void Iec61850NetworkConfigWidget::applyBNetworkEnablement()
 {
-    const bool enabled =
-        m_bNetworkAvailable && ui->chk_dual_network->isChecked();
+    const bool enabled = ui->chk_dual_network->isChecked();
     if (ui->rdo_network_b->isEnabled() == enabled)
         return;
     // 先切按钮可用状态，再在运行时显著变化（如取消双网）时通知外部。

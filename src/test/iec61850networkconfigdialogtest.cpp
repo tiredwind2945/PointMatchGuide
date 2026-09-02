@@ -88,13 +88,11 @@ private slots:
             QStringLiteral("255.255.255.0"), QStringLiteral("192.168.5.1")};
         widget.setFields(edited);
         widget.setDualNetworkEnabled(true);
-        widget.setBNetworkEnabled(false);
         QSignalSpy cardChanges(&widget, &Iec61850NetworkConfigWidget::networkCardChanged);
         // 用可控的枚举结果模拟插入网口，不依赖测试机的真实硬件。
         connect(&widget, &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
                 &widget, [&widget]() {
             widget.setNetworkCards({QStringLiteral("Card B"), QStringLiteral("Card A")});
-            widget.setBNetworkEnabled(true);
         });
         auto *button = widget.findChild<QToolButton *>(QStringLiteral("btn_refresh_netcards"));
         QVERIFY(button);
@@ -110,7 +108,8 @@ private slots:
         QCOMPARE(widget.fields().mask, edited.mask);
         QCOMPARE(widget.fields().gateway, edited.gateway);
         QCOMPARE(cardChanges.count(), 0);
-        QVERIFY(widget.isBNetworkEnabled());
+        auto *bButton = widget.findChild<QRadioButton *>(QStringLiteral("rdo_network_b"));
+        QVERIFY(bButton && bButton->isEnabled());
         auto *combo = widget.findChild<QComboBox *>(QStringLiteral("cmb_netcard"));
         QVERIFY(combo);
         QCOMPARE(combo->count(), 2);
@@ -150,7 +149,6 @@ private slots:
 
         auto *widget = dialog.findChild<Iec61850NetworkConfigWidget *>();
         QVERIFY(widget);
-        widget->setBNetworkEnabled(true);
         Iec61850NetworkSettings editedA = widget->fields();
         editedA.ip = QStringLiteral("192.168.1.20");
         widget->setFields(editedA);
@@ -186,7 +184,7 @@ private slots:
         QVERIFY(!table->horizontalHeader()->stretchLastSection());
     }
 
-    void disablesBNetworkWithoutDualMode()
+    void bNetworkFollowsDualModeWithoutDependingOnCardCount()
     {
         Iec61850NetworkConfigWidget widget;
         auto *bButton = widget.findChild<QRadioButton *>(
@@ -196,21 +194,35 @@ private slots:
         QVERIFY(bButton);
         QVERIFY(dualBox);
 
-        // 即使 B 网可用，未勾选双网时 B 网单选也必须置灰且不能选中。
-        widget.setBNetworkEnabled(true);
+        // 未勾选双网时 B 网单选必须置灰且不能选中。
         QVERIFY(!bButton->isEnabled());
         QVERIFY(!widget.useBNetwork());
 
-        // 勾选双网后 B 网单选可操作。
-        widget.setDualNetworkEnabled(true);
+        // 即使只枚举到一张网卡，勾选双网后也应允许进入 B 网配置；
+        // 网卡不足或重复由保存/应用校验给出明确错误。
+        widget.setNetworkCards({QStringLiteral("Card A")});
+        QTest::mouseClick(dualBox, Qt::LeftButton);
         QVERIFY(bButton->isEnabled());
+        QTest::mouseClick(bButton, Qt::LeftButton);
+        QVERIFY(widget.useBNetwork());
 
         // 停留在 B 网时取消双网：自动切回 A 网且 B 网置灰。
-        widget.setUseBNetwork(true);
-        QVERIFY(widget.useBNetwork());
-        widget.setDualNetworkEnabled(false);
+        QTest::mouseClick(dualBox, Qt::LeftButton);
         QVERIFY(!bButton->isEnabled());
         QVERIFY(!widget.useBNetwork());
+    }
+
+    void emptyFieldsClearInheritedNetworkCard()
+    {
+        Iec61850NetworkConfigWidget widget;
+        widget.setNetworkCards({QStringLiteral("Card A"), QStringLiteral("Card B")});
+        widget.setFields({QStringLiteral("Card A"), QStringLiteral("192.168.1.10"),
+                          QStringLiteral("255.255.255.0"), {}});
+        QCOMPARE(widget.fields().netcard, QStringLiteral("Card A"));
+
+        // 空 B 槽位不能继续显示刚离开的 A 网卡，否则会形成隐式重复配置。
+        widget.setFields({});
+        QVERIFY(widget.fields().netcard.isEmpty());
     }
 };
 

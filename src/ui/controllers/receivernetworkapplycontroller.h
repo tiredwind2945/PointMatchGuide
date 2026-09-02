@@ -24,7 +24,8 @@ public:
     bool isBusy() const { return m_busy; }
     void apply(const ReceiverNetworkPlan &plan,
                const Iec61850TimeSyncConfig &timeSync, quint16 port, bool reservePort,
-               bool restoreOnly, Completion completion, const QString &context = {});
+               bool restoreOnly, Completion completion, const QString &context = {},
+               bool rollbackOnPostApplyFailure = false);
 signals:
     void stateChanged(const QString &state);
     void timeSyncStatusChanged(const QString &status, bool error);
@@ -32,7 +33,8 @@ private:
     void applyRequest(const ReceiverNetworkPlan &plan,
                       const Iec61850TimeSyncConfig &timeSync,
                       quint16 port, bool reservePort,
-                      bool restoreOnly, Completion completion, const QString &context, bool allowPreview);
+                      bool restoreOnly, Completion completion, const QString &context,
+                      bool allowPreview, bool rollbackOnPostApplyFailure);
     void updateTimeSyncFeedback(const ManagedNetworkFeedback &feedback,
                                 bool continuous);
     void stopContinuousHelper();

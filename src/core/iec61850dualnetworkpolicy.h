@@ -29,4 +29,7 @@ QString noIedSelectedSentinel();
 QStringList resolveSelectedIeds(const QStringList &allIeds,
                                 const QStringList &configuredSelection);
 
+/// 从枚举顺序中选择第一张未被另一网侧占用的物理网卡。
+QString firstUnusedNetworkCard(const QStringList &cards, const QString &usedCard);
+
 } // namespace Iec61850DualNetworkPolicy
