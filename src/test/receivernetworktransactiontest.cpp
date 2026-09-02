@@ -1,6 +1,7 @@
 #include "core/managednetworktransaction.h"
 #include "core/receivernetworkplan.h"
 #include "core/linuxnetworkresourcecodec.h"
+#include "app/continuoussntphelper.h"
 #include <QtTest>
 #include <QMap>
 #include <stdexcept>
@@ -101,6 +102,7 @@ private slots:
     void primaryAddressCannotBeMovedByApproval();
     void finalReadbackStillBlocksStartup();
     void feedbackRoundTrip();
+    void continuousTimeSyncProtocol();
     void optionalCleanupKeepsDependencyOrder();
 };
 
@@ -742,6 +744,43 @@ void ReceiverNetworkTransactionTest::feedbackRoundTrip()
     QCOMPARE(decoded.warnings, value.warnings);
     QCOMPARE(decoded.confirmations, value.confirmations);
     QCOMPARE(decoded.timeSync, value.timeSync);
+}
+
+void ReceiverNetworkTransactionTest::continuousTimeSyncProtocol()
+{
+    ManagedNetworkFeedback value;
+    value.warnings = QStringList{QStringLiteral("旧资源暂缓清理")};
+    value.timeSync = QJsonObject{{QStringLiteral("success"), true},
+                                 {QStringLiteral("offsetMs"), 3.5},
+                                 {QStringLiteral("continuous"), true}};
+
+    QString event;
+    ManagedNetworkFeedback decoded;
+    const QByteArray ready = ContinuousSntpHelper::encodeEvent(
+        QStringLiteral("ready"), value);
+    QVERIFY(ready.endsWith('\n'));
+    QVERIFY(ContinuousSntpHelper::decodeEvent(ready, &event, &decoded));
+    QCOMPARE(event, QStringLiteral("ready"));
+    QCOMPARE(decoded.warnings, value.warnings);
+    QCOMPARE(decoded.timeSync, value.timeSync);
+
+    const QByteArray update = ContinuousSntpHelper::encodeEvent(
+        QStringLiteral("timesync"), value);
+    QVERIFY(ContinuousSntpHelper::decodeEvent(update, &event, &decoded));
+    QCOMPARE(event, QStringLiteral("timesync"));
+
+    // 只接受固定事件类型和完整对象，防止任意 stdout 被当成已就绪结果。
+    QVERIFY(!ContinuousSntpHelper::decodeEvent(
+        QByteArrayLiteral("{\"event\":\"ready\"}"), &event, &decoded));
+    QVERIFY(!ContinuousSntpHelper::decodeEvent(
+        QByteArrayLiteral("{\"event\":\"ready\",\"feedback\":{}}"),
+        &event, &decoded));
+    QVERIFY(!ContinuousSntpHelper::decodeEvent(
+        QByteArrayLiteral("{\"event\":\"unknown\",\"feedback\":{}}"),
+        &event, &decoded));
+    QVERIFY(!ContinuousSntpHelper::decodeEvent(
+        QByteArray(1024 * 1024 + 1, 'x'), &event, &decoded));
+    QVERIFY(!ContinuousSntpHelper::decodeEvent(ready, nullptr, &decoded));
 }
 
 void ReceiverNetworkTransactionTest::optionalCleanupKeepsDependencyOrder()

@@ -6,6 +6,7 @@
 #include "linuxreceivernetworkhelper.h"
 #include "windowsnetworkbroker.h"
 #include "iec61850timesynchelper.h"
+#include "continuoussntphelper.h"
 #include <powercomm/platform/privilegedhelper.h>
 #include "include/networkhelper.h"
 #include "privilegedsockettransfer.h"
@@ -199,11 +200,20 @@ int main(int argc, char *argv[])
                 else if (!PrivilegedSocketTransfer::bindAndSend("0.0.0.0", quint16(port), object.value("socket").toString(), &error))
                     error.prepend(QStringLiteral("网络已应用，但端口预绑定失败："));
             }
-            const auto feedbackJson = QJsonDocument(feedback.toJson()).toJson(QJsonDocument::Compact);
-            std::fwrite(feedbackJson.constData(), 1, size_t(feedbackJson.size()), stdout);
             if (!error.isEmpty())
                 qWarning().noquote() << error;
-            return error.isEmpty() ? 0 : 1;
+            if (!error.isEmpty() || restore || !timeSync.enabled) {
+                const auto feedbackJson = QJsonDocument(feedback.toJson()).toJson(QJsonDocument::Compact);
+                std::fwrite(feedbackJson.constData(), 1, size_t(feedbackJson.size()), stdout);
+                return error.isEmpty() ? 0 : 1;
+            }
+            // 首次对时和端口交接都已完成，可以让 UI 启动服务；随后保持本次
+            // pkexec 权限，在独立事件循环中周期校时，不能再让网络进度框等进程退出。
+            const QByteArray ready = ContinuousSntpHelper::encodeEvent(
+                QStringLiteral("ready"), feedback);
+            std::fwrite(ready.constData(), 1, size_t(ready.size()), stdout);
+            std::fflush(stdout);
+            return ContinuousSntpHelper::run(timeSync, plan);
         }
         if (arg1 == "--apply-net-104" || arg1 == "--apply-net-backend") {
             QCoreApplication a(argc, argv);

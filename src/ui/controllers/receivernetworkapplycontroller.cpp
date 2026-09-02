@@ -1,4 +1,5 @@
 #include "receivernetworkapplycontroller.h"
+#include "app/continuoussntphelper.h"
 #include "app/privilegedsockettransfer.h"
 #include "app/iec61850timesynchelper.h"
 #include "include/networkhelper.h"
@@ -80,6 +81,7 @@ ReceiverNetworkApplyController::ReceiverNetworkApplyController(QWidget *window)
 
 ReceiverNetworkApplyController::~ReceiverNetworkApplyController()
 {
+    stopContinuousHelper();
     if (m_receiver >= 0)
         PrivilegedSocketTransfer::closeReceiver(m_receiver, m_socketPath);
 }
@@ -134,6 +136,9 @@ void ReceiverNetworkApplyController::applyRequest(
         finish(false, QStringLiteral("已保存，未应用：用户取消操作。"));
         return;
     }
+    // 只有新方案已通过校验且用户确认执行，才结束旧的持续校时；取消或非法输入
+    // 不应破坏当前已经工作的对时会话。
+    stopContinuousHelper();
     QJsonObject request{{"restore", restoreOnly},
                         {"plan", ReceiverNetworkPlanPolicy::encode(plan)},
                         {"timeSync", Iec61850TimeSyncConfigPolicy::encode(
@@ -178,22 +183,65 @@ void ReceiverNetworkApplyController::applyRequest(
         emit timeSyncStatusChanged(QStringLiteral("对时中……"), false);
     emit stateChanged(QStringLiteral("应用中：正在申请权限或检查网络"));
     m_process = std::make_unique<QProcess>();
-    connect(m_process.get(), QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-        [this, restoreOnly, reservePort, plan, timeSync, port, context](int code, QProcess::ExitStatus status) {
-            const QString detail = QString::fromUtf8(m_process->readAllStandardError()).trimmed();
+    m_processOutput.clear();
+    m_processError.clear();
+    m_continuousHelperReady = false;
+    QProcess *process = m_process.get();
+    connect(process, &QProcess::readyReadStandardOutput, this,
+        [this, process, restoreOnly, plan, port, context] {
+            if (process != m_process.get())
+                return;
+            m_processOutput.append(process->readAllStandardOutput());
+            int newline = -1;
+            while ((newline = m_processOutput.indexOf('\n')) >= 0) {
+                const QByteArray line = m_processOutput.left(newline);
+                m_processOutput.remove(0, newline + 1);
+                QString event;
+                ManagedNetworkFeedback feedback;
+                if (!ContinuousSntpHelper::decodeEvent(line, &event, &feedback))
+                    continue;
+                const bool ready = event == QStringLiteral("ready");
+                updateTimeSyncFeedback(feedback, true);
+                if (!ready || !m_busy)
+                    continue;
+                m_continuousHelperReady = true;
+                if (!restoreOnly)
+                    m_confirmation.applied(plan, port, context);
+                finish(true,
+                       QStringLiteral("已应用并回读验证；持续 SNTP 对时已启动；重启系统后需重新应用"),
+                       feedback.warnings);
+            }
+        });
+    connect(process, &QProcess::readyReadStandardError, this, [this, process] {
+        if (process == m_process.get())
+            m_processError.append(process->readAllStandardError());
+    });
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+        [this, process, restoreOnly, reservePort, plan, timeSync, port, context](int code, QProcess::ExitStatus status) {
+            if (process != m_process.get())
+                return;
+            m_processOutput.append(process->readAllStandardOutput());
+            m_processError.append(process->readAllStandardError());
+            if (m_continuousHelperReady) {
+                m_continuousHelperReady = false;
+                if (!m_stoppingContinuousHelper) {
+                    qCWarning(logComm).noquote()
+                        << QStringLiteral("持续 SNTP 对时助手已退出：code=%1 status=%2 %3")
+                               .arg(code).arg(int(status))
+                               .arg(QString::fromUtf8(m_processError).trimmed());
+                    emit timeSyncStatusChanged(
+                        QStringLiteral("对时失败：持续对时助手已停止，请重新保存并启动"), true);
+                }
+                return;
+            }
+            if (!m_busy)
+                return;
+            const QString detail = QString::fromUtf8(m_processError).trimmed();
             const auto feedback = ManagedNetworkFeedback::fromJson(
-                QJsonDocument::fromJson(m_process->readAllStandardOutput()).object());
+                QJsonDocument::fromJson(m_processOutput).object());
             const bool success = status == QProcess::NormalExit && code == 0;
             if (!feedback.timeSync.isEmpty()) {
-                writeTimeSyncTrace(feedback.timeSync);
-                const bool syncSuccess = feedback.timeSync.value("success").toBool();
-                const qint64 offset = qRound64(feedback.timeSync.value("offsetMs").toDouble());
-                const qint64 delay = qRound64(feedback.timeSync.value("delayMs").toDouble());
-                const QString syncText = syncSuccess
-                    ? QStringLiteral("对时成功：偏差 %1 ms，时延 %2 ms").arg(offset).arg(delay)
-                    : QStringLiteral("对时失败：%1").arg(
-                        feedback.timeSync.value("error").toString(QStringLiteral("未知错误")));
-                emit timeSyncStatusChanged(syncText, !syncSuccess);
+                updateTimeSyncFeedback(feedback, false);
             } else if (timeSync.enabled && !restoreOnly && !success) {
                 emit timeSyncStatusChanged(QStringLiteral("未对时：网络应用或提权失败"), true);
             }
@@ -238,8 +286,8 @@ void ReceiverNetworkApplyController::applyRequest(
                 : (code == 126 ? QStringLiteral("管理员认证已取消，未应用")
                     : (detail.isEmpty() ? QStringLiteral("网络应用失败或进程异常退出；下次操作将检查恢复记录") : detail)), feedback.warnings);
         });
-    connect(m_process.get(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (process == m_process.get() && error == QProcess::FailedToStart)
             finish(false, QStringLiteral("无法启动网络提权助手。"));
     });
     const QString app = QCoreApplication::applicationFilePath();
@@ -259,6 +307,55 @@ void ReceiverNetworkApplyController::applyRequest(
 #endif
 }
 
+void ReceiverNetworkApplyController::updateTimeSyncFeedback(
+    const ManagedNetworkFeedback &feedback, bool continuous)
+{
+    if (feedback.timeSync.isEmpty())
+        return;
+    writeTimeSyncTrace(feedback.timeSync);
+    const bool success = feedback.timeSync.value(QStringLiteral("success")).toBool();
+    const qint64 offset = qRound64(
+        feedback.timeSync.value(QStringLiteral("offsetMs")).toDouble());
+    const qint64 delay = qRound64(
+        feedback.timeSync.value(QStringLiteral("delayMs")).toDouble());
+    QString status;
+    if (success) {
+        status = continuous
+            ? QStringLiteral("对时成功（持续运行）：偏差 %1 ms，时延 %2 ms")
+                  .arg(offset).arg(delay)
+            : QStringLiteral("对时成功：偏差 %1 ms，时延 %2 ms")
+                  .arg(offset).arg(delay);
+    } else {
+        const QString error = feedback.timeSync.value(QStringLiteral("error"))
+                                  .toString(QStringLiteral("未知错误"));
+        status = continuous
+            ? QStringLiteral("对时失败（将自动重试）：%1").arg(error)
+            : QStringLiteral("对时失败：%1").arg(error);
+    }
+    emit timeSyncStatusChanged(status, !success);
+}
+
+void ReceiverNetworkApplyController::stopContinuousHelper()
+{
+#ifdef Q_OS_LINUX
+    if (!m_process || !m_continuousHelperReady
+        || m_process->state() == QProcess::NotRunning) {
+        return;
+    }
+    // 私有 stdin 是普通用户进程持有的能力边界；不缓存口令，也不安装常驻服务。
+    // 单次 SNTP 最长等待 3 秒，因此给当前轮次留出完成和退出事件循环的时间。
+    m_stoppingContinuousHelper = true;
+    m_process->write("stop\n");
+    m_process->closeWriteChannel();
+    if (!m_process->waitForFinished(5000)) {
+        qCWarning(logComm)
+            << QStringLiteral("持续 SNTP 对时助手未在程序退出期限内结束");
+    }
+    m_continuousHelperReady = false;
+    m_stoppingContinuousHelper = false;
+#endif
+}
+
 void ReceiverNetworkApplyController::finish(bool success, const QString &detail, const QStringList &warnings)
 {
     if (!m_busy)
@@ -272,6 +369,7 @@ void ReceiverNetworkApplyController::finish(bool success, const QString &detail,
             if (listenSocket < 0) {
                 success = false;
                 message = QStringLiteral("网络已应用，但端口交接失败：") + error;
+                stopContinuousHelper();
             }
         } else {
             PrivilegedSocketTransfer::closeReceiver(m_receiver, m_socketPath);

@@ -485,6 +485,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     app/main.cpp
     app/iec61850timesynchelper.cpp
     app/iec61850timesynchelper.h
+    app/continuoussntphelper.cpp
+    app/continuoussntphelper.h
     app/windowsnetworkbroker.cpp
     app/windowsnetworkbroker.h
     core/pendingfileimport.cpp

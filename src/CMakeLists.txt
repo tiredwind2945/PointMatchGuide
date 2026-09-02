@@ -124,6 +124,8 @@ set(SRC_FILES
     app/main.cpp
     app/iec61850timesynchelper.cpp
     app/iec61850timesynchelper.h
+    app/continuoussntphelper.cpp
+    app/continuoussntphelper.h
     app/linuxdirectlinkroutehelper.cpp
     app/mainwindow.cpp
     app/privilegedsockettransfer.cpp

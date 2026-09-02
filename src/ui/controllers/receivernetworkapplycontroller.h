@@ -2,6 +2,8 @@
 
 #include "core/receivernetworkplan.h"
 #include "core/iec61850timesyncconfig.h"
+#include "core/managednetworktransaction.h"
+#include <QByteArray>
 #include <QObject>
 #include <functional>
 #include <memory>
@@ -11,7 +13,8 @@ class QProcess;
 class QTemporaryFile;
 class QProgressDialog;
 
-// 每次应用都走独立提权进程；UI 不等待系统命令，不允许重复应用。
+// 每次应用走独立提权进程；Linux 启用 SNTP 时该进程持续到重新应用或程序退出。
+// UI 只消费异步结果，不阻塞系统命令，也不允许重复应用。
 class ReceiverNetworkApplyController : public QObject {
     Q_OBJECT
 public:
@@ -30,12 +33,19 @@ private:
                       const Iec61850TimeSyncConfig &timeSync,
                       quint16 port, bool reservePort,
                       bool restoreOnly, Completion completion, const QString &context, bool allowPreview);
+    void updateTimeSyncFeedback(const ManagedNetworkFeedback &feedback,
+                                bool continuous);
+    void stopContinuousHelper();
     void finish(bool success, const QString &detail, const QStringList &warnings = {});
     QWidget *m_window;
     bool m_busy = false;
     ReceiverNetworkConfirmation m_confirmation;
     Completion m_completion;
     std::unique_ptr<QProcess> m_process;
+    QByteArray m_processOutput;
+    QByteArray m_processError;
+    bool m_continuousHelperReady = false;
+    bool m_stoppingContinuousHelper = false;
     std::unique_ptr<QTemporaryFile> m_requestFile;
     std::unique_ptr<QProgressDialog> m_progress;
     QString m_socketPath;

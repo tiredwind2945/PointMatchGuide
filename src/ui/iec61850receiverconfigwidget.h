@@ -22,7 +22,7 @@ public:
     /// 左侧 IED 网络是承载网卡的唯一来源；右侧只显示，不反向修改左侧。
     void setCarrierInterface(const QString &interfaceName);
     void setReceiverStatus(int row, const QString &status);
-    /// 显示本次启动前对时结果；配置错误与接收方通信状态各自独立。
+    /// 显示首次及运行期间的对时结果；配置错误与接收方通信状态各自独立。
     void setTimeSyncStatus(const QString &status, bool error = false);
     QString validateConfiguration();
 signals:
