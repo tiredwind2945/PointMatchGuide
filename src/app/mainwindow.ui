@@ -2305,8 +2305,8 @@
            <rect>
             <x>0</x>
             <y>0</y>
-            <width>1285</width>
-            <height>661</height>
+            <width>1262</width>
+            <height>678</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="vl_point_check_page">
@@ -4306,7 +4306,7 @@
                         <enum>Qt::Horizontal</enum>
                        </property>
                        <property name="sizeType">
-                        <enum>QSizePolicy::Minimum</enum>
+                        <enum>QSizePolicy::Expanding</enum>
                        </property>
                        <property name="sizeHint" stdset="0">
                         <size>
@@ -4462,7 +4462,7 @@
                         <enum>Qt::Horizontal</enum>
                        </property>
                        <property name="sizeType">
-                        <enum>QSizePolicy::Minimum</enum>
+                        <enum>QSizePolicy::Expanding</enum>
                        </property>
                        <property name="sizeHint" stdset="0">
                         <size>
