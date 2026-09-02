@@ -50,6 +50,122 @@ PKG_NAME="PointMatchGuide_${VERSION}"
 
 step() { echo "== $*"; }
 
+# 把输入法插件的非系统运行库复制到发布目录。Qt 输入上下文插件不是主程序的
+# 直接依赖，单纯对 pointmatchguide 执行 ldd 不会收集 Qt5DBus/FcitxQt5 等库。
+copy_input_plugin_dependencies() {
+    local plugin="$1"
+    local dependency=""
+    local dependency_name=""
+
+    while IFS= read -r dependency; do
+        [ -f "$dependency" ] || continue
+        dependency_name="$(basename "$dependency")"
+        case "$dependency_name" in
+            libQt5*.so.*|libFcitx*.so.*|libfcitx*.so.*|libibus-*.so.*)
+                cp -Lf "$dependency" "$BIN_DIR/$dependency_name"
+                ;;
+        esac
+    done < <(
+        LD_LIBRARY_PATH="${QT_DIR:+$QT_DIR/lib:}${LD_LIBRARY_PATH:-}" \
+            ldd "$plugin" 2>/dev/null | awk '/=> \/.*\// {print $3}'
+    )
+}
+
+# 优先使用当前 Qt 安装或发行版的 Fcitx 插件；同套 Qt Creator 自带插件只作
+# 最后兜底，避免把可能含开发机 RPATH 的工具插件优先带入发布包。
+find_fcitx_input_plugin() {
+    local multiarch=""
+    local qt_tool_root=""
+    local qmake_plugin_root=""
+    local candidate=""
+    local candidates=()
+
+    if [ -n "$QT_DIR" ]; then
+        qt_tool_root="$(dirname "$(dirname "$QT_DIR")")"
+        candidates+=(
+            "$QT_DIR/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+        )
+    fi
+    if command -v qmake >/dev/null 2>&1; then
+        qmake_plugin_root="$(qmake -query QT_INSTALL_PLUGINS 2>/dev/null || true)"
+        [ -n "$qmake_plugin_root" ] && candidates+=(
+            "$qmake_plugin_root/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+        )
+    fi
+    if command -v gcc >/dev/null 2>&1; then
+        multiarch="$(gcc -print-multiarch 2>/dev/null || true)"
+    elif command -v dpkg-architecture >/dev/null 2>&1; then
+        multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || true)"
+    fi
+    [ -n "$multiarch" ] && candidates+=(
+        "/usr/lib/$multiarch/qt5/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+    )
+    candidates+=(
+        "/usr/lib/x86_64-linux-gnu/qt5/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+        "/usr/lib/qt5/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+    )
+    if [ -n "$qt_tool_root" ]; then
+        candidates+=(
+            "$qt_tool_root/Tools/QtCreator/lib/Qt/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+            "$qt_tool_root/Tools/QtCreator-10.0/lib/Qt/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+        )
+    fi
+
+    for candidate in "${candidates[@]}"; do
+        if [ -f "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# 收集 Qt 自带的 compose/IBus 插件，并确保 Kylin/Fcitx 部署必需的 Fcitx
+# 插件存在。缺少时停止打包，避免生成只能输入英文的损坏发布包。
+collect_input_method_plugins() {
+    local plugin=""
+    local fcitx_plugin=""
+    local target_dir="$BIN_DIR/plugins/platforminputcontexts"
+
+    mkdir -p "$target_dir"
+    if [ -n "$QT_DIR" ] && [ -d "$QT_DIR/plugins/platforminputcontexts" ]; then
+        for plugin in "$QT_DIR"/plugins/platforminputcontexts/*.so; do
+            [ -f "$plugin" ] || continue
+            cp -Lf "$plugin" "$target_dir/$(basename "$plugin")"
+            copy_input_plugin_dependencies "$plugin"
+        done
+    fi
+
+    fcitx_plugin="$(find_fcitx_input_plugin || true)"
+    if [ -z "$fcitx_plugin" ]; then
+        echo "错误：未找到 Qt5 Fcitx 输入法插件。请先安装 fcitx-frontend-qt5 后重新打包。" >&2
+        exit 1
+    fi
+    cp -Lf "$fcitx_plugin" "$target_dir/libfcitxplatforminputcontextplugin.so"
+    copy_input_plugin_dependencies "$fcitx_plugin"
+    echo "   Fcitx 输入法插件: $fcitx_plugin"
+}
+
+# 校验插件本体和动态依赖。该校验在生成 .run 前执行，防止遗漏 Qt5DBus 或
+# FcitxQt5 运行库的问题延迟到目标机才暴露。
+validate_input_method_bundle() {
+    local plugin="$BIN_DIR/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+    local missing=""
+
+    if [ ! -f "$plugin" ]; then
+        echo "错误：发布目录缺少 Fcitx 输入法插件: $plugin" >&2
+        exit 1
+    fi
+    missing="$(LD_LIBRARY_PATH="$BIN_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        ldd "$plugin" 2>&1 | awk '/not found/ {print}')"
+    if [ -n "$missing" ]; then
+        echo "错误：Fcitx 输入法插件存在未解析依赖：" >&2
+        echo "$missing" >&2
+        exit 1
+    fi
+    echo "   Fcitx 输入法插件及动态依赖校验通过"
+}
+
 # ---- 1) 可选：先构建 Release（尽力而为；不同机器构建目录可能不同）----
 if [ "$BUILD" = "1" ]; then
     step "开始构建 Release ..."
@@ -157,6 +273,30 @@ else
     echo "警告：未找到 Qt 目录，也未安装 linuxdeployqt，Qt 运行库将不会被收集。" >&2
 fi
 
+# linuxdeployqt 默认不保证收集桌面输入法插件，手动分支此前也遗漏了该目录；
+# 两条打包路径都统一执行输入法收集和依赖校验。
+collect_input_method_plugins
+validate_input_method_bundle
+
+# 目录包也必须通过启动器运行，才能稳定设置私有 Qt 插件路径及输入法模块。
+cat > "$PKG_ROOT/run.sh" <<'DIRECTORY_LAUNCHER_EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export LD_LIBRARY_PATH="$APP_ROOT/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export QT_PLUGIN_PATH="$APP_ROOT/bin/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$APP_ROOT/bin/plugins/platforms"
+if [ -z "${QT_IM_MODULE:-}" ]; then
+    case "${XMODIFIERS:-}" in
+        *@im=fcitx*) export QT_IM_MODULE=fcitx ;;
+        *@im=ibus*)  export QT_IM_MODULE=ibus ;;
+    esac
+fi
+cd "$APP_ROOT/bin"
+exec ./pointmatchguide "$@"
+DIRECTORY_LAUNCHER_EOF
+chmod +x "$PKG_ROOT/run.sh"
+
 # ---- 7) 使用说明 ----
 step "生成使用说明 ..."
 cat > "$PKG_ROOT/使用说明.txt" <<EOF
@@ -164,7 +304,7 @@ PointMatchGuide $VERSION 发布包
 ==============================
 
 运行方式：
-    目录版：    chmod +x bin/pointmatchguide && ./bin/pointmatchguide
+    目录版：    chmod +x run.sh && ./run.sh
     单文件版：  chmod +x ${PKG_NAME}.run && ./${PKG_NAME}.run
                 （自动解压到临时目录运行，退出后自动清理）
 
@@ -200,7 +340,14 @@ TMPDIR="$(mktemp -d /tmp/pmg_XXXXXX)"
 trap 'rm -rf "$TMPDIR"' EXIT
 tail -n +"$SKIP" "$0" | tar xz -C "$TMPDIR" || { echo "解压失败" >&2; exit 1; }
 export LD_LIBRARY_PATH="$TMPDIR/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export QT_QPA_PLATFORM_PLUGIN_PATH="$TMPDIR/bin/plugins"
+export QT_PLUGIN_PATH="$TMPDIR/bin/plugins"
+export QT_QPA_PLATFORM_PLUGIN_PATH="$TMPDIR/bin/plugins/platforms"
+if [ -z "${QT_IM_MODULE:-}" ]; then
+    case "${XMODIFIERS:-}" in
+        *@im=fcitx*) export QT_IM_MODULE=fcitx ;;
+        *@im=ibus*)  export QT_IM_MODULE=ibus ;;
+    esac
+fi
 cd "$TMPDIR/bin"
 ./pointmatchguide "$@"
 exit $?

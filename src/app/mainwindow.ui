@@ -4317,36 +4317,6 @@
                       </spacer>
                      </item>
                      <item>
-                      <widget class="QComboBox" name="cmb_sequence_forwarding_yx_bulk_value">
-                       <property name="toolTip">
-                        <string>将选定的分或合状态批量应用到当前勾选的可执行点。</string>
-                       </property>
-                      </widget>
-                     </item>
-                     <item>
-                      <widget class="QPushButton" name="btn_sequence_forwarding_yx_apply_bulk_value">
-                       <property name="toolTip">
-                        <string>覆盖当前勾选点的逐点设置值。</string>
-                       </property>
-                       <property name="text">
-                        <string>应用到勾选点</string>
-                       </property>
-                      </widget>
-                     </item>
-                     <item>
-                      <spacer name="horizontalSpacer_32">
-                       <property name="orientation">
-                        <enum>Qt::Horizontal</enum>
-                       </property>
-                       <property name="sizeHint" stdset="0">
-                        <size>
-                         <width>40</width>
-                         <height>20</height>
-                        </size>
-                       </property>
-                      </spacer>
-                     </item>
-                     <item>
                       <widget class="QLabel" name="lbl_sequence_forwarding_interval">
                        <property name="text">
                         <string>间隔(ms)：</string>
@@ -4497,39 +4467,6 @@
                        <property name="sizeHint" stdset="0">
                         <size>
                          <width>24</width>
-                         <height>20</height>
-                        </size>
-                       </property>
-                      </spacer>
-                     </item>
-                     <item>
-                      <widget class="QLineEdit" name="le_sequence_forwarding_yc_bulk_value">
-                       <property name="toolTip">
-                        <string>将输入的数值批量应用到当前勾选的可执行点。</string>
-                       </property>
-                       <property name="placeholderText">
-                        <string>批量设置值</string>
-                       </property>
-                      </widget>
-                     </item>
-                     <item>
-                      <widget class="QPushButton" name="btn_sequence_forwarding_yc_apply_bulk_value">
-                       <property name="toolTip">
-                        <string>覆盖当前勾选点的逐点设置值。</string>
-                       </property>
-                       <property name="text">
-                        <string>应用到勾选点</string>
-                       </property>
-                      </widget>
-                     </item>
-                     <item>
-                      <spacer name="horizontalSpacer_35">
-                       <property name="orientation">
-                        <enum>Qt::Horizontal</enum>
-                       </property>
-                       <property name="sizeHint" stdset="0">
-                        <size>
-                         <width>40</width>
                          <height>20</height>
                         </size>
                        </property>

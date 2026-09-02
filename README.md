@@ -220,7 +220,7 @@ CMake 已按职责接入以下 CTest 用例：
 ./package_linux.sh --dir
 ```
 
-Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
+Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。Linux 打包机须安装 `fcitx-frontend-qt5`，脚本会把 Fcitx 输入上下文插件及 Qt5DBus/FcitxQt5 依赖收入发布包并在缺失时停止打包；目录包应通过根目录的 `run.sh` 启动，以设置私有 Qt 插件路径和输入法模块。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
 
 打包脚本的可选构建步骤均显式指定 `--target pointmatchguide`，不会因构建目录启用了测试而顺带构建测试程序。
 

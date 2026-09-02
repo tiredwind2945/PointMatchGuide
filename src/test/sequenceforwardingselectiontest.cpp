@@ -7,8 +7,6 @@
 #include "custom_widgets/filterheaderview.h"
 #include "ui_mainwindow.h"
 #include <QFile>
-#include <QInputDialog>
-#include <QPointer>
 #include <QSignalSpy>
 #include <QScopeGuard>
 #include <QSqlQuery>
@@ -18,8 +16,8 @@
 #include <memory>
 
 namespace {
-constexpr int Select = 0, MasterPointNo = 1, MasterName = 2, Manual = 5, Child = 7, Reference = 8,
-              Status = 11, Reason = 13;
+constexpr int Select = 0, MasterPointNo = 1, MasterName = 2, Manual = 5, RcdReference = 6,
+              Child = 7, Reference = 8, Status = 11, Reason = 13;
 constexpr int ExecutableRole = Qt::UserRole + 1;
 
 template<typename Widget> Widget *ownedWidget(QWidget &owner)
@@ -95,12 +93,8 @@ struct Page {
         CONTROL(btn_sequence_forwarding_yc_start, QPushButton);
         CONTROL(btn_sequence_forwarding_yc_pause, QPushButton);
         CONTROL(btn_sequence_forwarding_yc_stop, QPushButton);
-        CONTROL(btn_sequence_forwarding_yx_apply_bulk_value, QPushButton);
-        CONTROL(btn_sequence_forwarding_yc_apply_bulk_value, QPushButton);
         CONTROL(chk_sequence_forwarding_yx_failures_only, QCheckBox);
         CONTROL(chk_sequence_forwarding_yc_failures_only, QCheckBox);
-        CONTROL(cmb_sequence_forwarding_yx_bulk_value, QComboBox);
-        CONTROL(le_sequence_forwarding_yc_bulk_value, QLineEdit);
         CONTROL(dsb_sequence_forwarding_yc_offset, QDoubleSpinBox);
         CONTROL(spb_sequence_forwarding_interval, QSpinBox);
         CONTROL(spb_sequence_forwarding_retry, QSpinBox);
@@ -196,6 +190,7 @@ private slots:
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
     void globalTransferModeAppliesToBothTables();
+    void referenceColumnsAreHiddenByDefault();
     void masterPointNumberRemovesSavedImportOffset_data();
     void masterPointNumberRemovesSavedImportOffset();
     void doubleClickRequiresCommunicationReady_data();
@@ -329,7 +324,7 @@ void SequenceForwardingSelectionTest::selectionDoesNotRebuildTable()
     QCOMPARE(table->rowCount(), 1500);
     auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
     QVERIFY(combo && combo->isEnabled());
-    QPointer<QWidget> untouchedEditor(table->cellWidget(1, Manual));
+    const QString untouchedNextValue = table->item(1, Manual)->text();
     table->item(1, Select)->setCheckState(Qt::Unchecked);
     table->item(1, Status)->setText(QStringLiteral("失败"));
     table->item(1, Reason)->setText(QStringLiteral("unrelated result"));
@@ -350,7 +345,8 @@ void SequenceForwardingSelectionTest::selectionDoesNotRebuildTable()
     QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
     QCOMPARE(removed.count(), 0);
     QCOMPARE(inserted.count(), 0);
-    QVERIFY(untouchedEditor && untouchedEditor == table->cellWidget(1, Manual));
+    QVERIFY(!table->cellWidget(1, Manual));
+    QCOMPARE(table->item(1, Manual)->text(), untouchedNextValue);
     QCOMPARE(table->item(1, Select)->checkState(), Qt::Unchecked);
     QCOMPARE(table->item(1, Reason)->text(), QStringLiteral("unrelated result"));
     QVERIFY2(eventDelay < 500, "Changing one child must not occupy a UI turn for half a second");
@@ -406,36 +402,34 @@ void SequenceForwardingSelectionTest::programmaticIndexChangeDoesNotSave()
 
 void SequenceForwardingSelectionTest::typeMismatchPreservesFiltersAndManualValue()
 {
-    QVERIFY(seed(PointType::YX, 3));
+    QVERIFY(seed(PointType::YC, 3));
     auto &db = DBManager::instance();
     const int project = db.currentProjectId();
     const auto rcd = db.loadRcdPointByPointNo(project, 1);
     const auto scd = db.loadScdPointByRef(project, reference(0, 0));
-    QVERIFY(db.saveScdPoint(project, scd.iedId, "wrong", {}, PointType::YC, "MX",
-                            "LD", "GGIO", "1", "AnIn", "mag", "wrong-type", "IED") > 0);
+    QVERIFY(db.saveScdPoint(project, scd.iedId, "wrong", {}, PointType::YX, "ST",
+                            "LD", "GGIO", "1", "Ind", "stVal", "wrong-type", "IED") > 0);
     QVERIFY(db.saveRcdMergedMember(project, rcd.id, 4, "wrong-type", false) > 0);
     Page page;
-    auto *table = page.table(PointType::YX);
+    auto *table = page.table(PointType::YC);
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
-    auto *manual = qobject_cast<QComboBox *>(table->cellWidget(0, Manual));
     auto *child = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
     auto *header = qobject_cast<FilterHeaderView *>(table->horizontalHeader());
-    QVERIFY(manual && child && header);
-    QTest::keyClick(manual, Qt::Key_End); // 合，切换子信号不得丢失手动值。
+    QVERIFY(child && header);
+    QVERIFY(!table->cellWidget(0, Manual));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
     QVERIFY(QMetaObject::invokeMethod(header, "filterTextChanged", Qt::DirectConnection,
         Q_ARG(int, Reference), Q_ARG(QString, reference(0, 0))));
     QVERIFY(!table->isRowHidden(0));
     QTest::keyClick(child, Qt::Key_End);
     QCOMPARE(table->item(0, Reason)->text(), QStringLiteral("TYPE_MISMATCH"));
     QVERIFY(table->isRowHidden(0));
-    QVERIFY(!manual->isEnabled());
-    QCOMPARE(manual->currentData(), QVariant(true));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
     QTest::keyClick(child, Qt::Key_Home);
     QVERIFY(!table->isRowHidden(0));
     QVERIFY(table->isRowHidden(1));
-    QVERIFY(manual->isEnabled());
     QCOMPARE(table->item(0, Select)->checkState(), Qt::Unchecked);
-    QCOMPARE(manual->currentData(), QVariant(true));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
 }
 
 void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
@@ -448,6 +442,10 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     QVERIFY(!page.table(PointType::YX)->isColumnHidden(Manual));
     QVERIFY(!page.table(PointType::YC)->isColumnHidden(Manual));
+    QVERIFY(page.ui.btn_sequence_forwarding_yx_start->isHidden());
+    QVERIFY(page.ui.btn_sequence_forwarding_yc_start->isHidden());
+    QVERIFY(!page.table(PointType::YX)->cellWidget(0, Manual));
+    QVERIFY(!page.table(PointType::YC)->cellWidget(0, Manual));
     QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
                  DBManager::instance().currentProjectId()).transferMode,
              SequenceForwardingTransferMode::Manual);
@@ -455,9 +453,21 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
     QVERIFY(page.table(PointType::YX)->isColumnHidden(Manual));
     QVERIFY(page.table(PointType::YC)->isColumnHidden(Manual));
+    QVERIFY(!page.ui.btn_sequence_forwarding_yx_start->isHidden());
+    QVERIFY(!page.ui.btn_sequence_forwarding_yc_start->isHidden());
     QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
                  DBManager::instance().currentProjectId()).transferMode,
              SequenceForwardingTransferMode::Automatic);
+}
+
+void SequenceForwardingSelectionTest::referenceColumnsAreHiddenByDefault()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    Page page;
+    auto *table = page.table(PointType::YX);
+    QVERIFY(qobject_cast<FilterHeaderView *>(table->horizontalHeader()));
+    QVERIFY(table->isColumnHidden(RcdReference));
+    QVERIFY(table->isColumnHidden(Reference));
 }
 
 void SequenceForwardingSelectionTest::masterPointNumberRemovesSavedImportOffset_data()
@@ -528,42 +538,28 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     auto *table = page.table(type);
 
-    bool dialogOpened = false;
-    QTimer::singleShot(0, &page.owner, [&] {
-        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-        if (!dialog)
-            return;
-        dialogOpened = true;
-        dialog->reject();
-    });
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
     QCoreApplication::processEvents();
-    QVERIFY(!dialogOpened);
+    QVERIFY(!QApplication::activeModalWidget());
     QCOMPARE(table->item(0, Manual)->text(),
-             type == PointType::YC ? QStringLiteral("1.100") : QString());
+             type == PointType::YC ? QStringLiteral("1.1") : QString());
     QCOMPARE(transport.updateValues.size(), 0);
     QVERIFY(table->toolTip().startsWith(QStringLiteral("无法转发：")));
 }
 
 void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue_data()
 {
-    QTest::addColumn<bool>("hasTableValue");
-    QTest::addColumn<bool>("tableValue");
     QTest::addColumn<bool>("modelValue");
     QTest::addColumn<bool>("automaticMode");
     QTest::addColumn<bool>("expectedValue");
-    QTest::newRow("empty-model-open-to-close") << false << false << false << false << true;
-    QTest::newRow("model-close-to-open") << true << true << true << false << false;
-    QTest::newRow("stale-table-close-model-open") << true << true << false << false << true;
-    QTest::newRow("stale-table-open-model-close") << true << false << true << false << false;
-    QTest::newRow("automatic-uses-model") << false << false << false << true << true;
+    QTest::newRow("model-open-to-close") << false << false << true;
+    QTest::newRow("model-close-to-open") << true << false << false;
+    QTest::newRow("automatic-uses-model") << false << true << true;
 }
 
 void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
 {
-    QFETCH(bool, hasTableValue);
-    QFETCH(bool, tableValue);
     QFETCH(bool, modelValue);
     QFETCH(bool, automaticMode);
     QFETCH(bool, expectedValue);
@@ -577,23 +573,11 @@ void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
     else
         page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     auto *table = page.table(PointType::YX);
-    auto *valueEditor = qobject_cast<QComboBox *>(table->cellWidget(0, Manual));
-    QVERIFY(valueEditor);
-    if (hasTableValue)
-        valueEditor->setCurrentIndex(tableValue ? 2 : 1);
-
-    bool dialogOpened = false;
-    QTimer::singleShot(0, &page.owner, [&] {
-        auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
-        if (!dialog)
-            return;
-        dialogOpened = true;
-        dialog->reject();
-    });
+    QVERIFY(!table->cellWidget(0, Manual));
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
     QTRY_COMPARE(transport.updateValues.size(), 1);
-    QVERIFY(!dialogOpened);
+    QVERIFY(!QApplication::activeModalWidget());
     QCOMPARE(transport.updateValues.first(), QVariant(expectedValue));
     QCOMPARE(table->item(0, Manual)->text(),
              expectedValue ? QStringLiteral("合") : QStringLiteral("分"));
@@ -704,12 +688,12 @@ void SequenceForwardingSelectionTest::doubleClickYcUsesDefaultAndAdvances()
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     auto *table = page.table(PointType::YC);
     QVERIFY(table->item(0, Select)->data(ExecutableRole).toBool());
-    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.100"));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
     QVERIFY(page.ui.dsb_sequence_forwarding_yc_offset->isVisibleTo(&page.owner));
 
     // 现有自动偏移量也是手动初始值和步进值，修改后当前表格立即统一重算。
     page.ui.dsb_sequence_forwarding_yc_offset->setValue(0.25);
-    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.250"));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.25"));
 
     // 首次双击直接发送初始化值，成功结果返回后按共享偏移量准备下一次值。
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
@@ -717,7 +701,7 @@ void SequenceForwardingSelectionTest::doubleClickYcUsesDefaultAndAdvances()
     QTRY_COMPARE(transport.updateValues.size(), 1);
     QTRY_VERIFY(!engine.isRunning());
     QVERIFY(qAbs(transport.updateValues.at(0).toDouble() - 1.25) < 0.000001);
-    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.500"));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.5"));
     QVERIFY(!QApplication::activeModalWidget());
 
     // 后续双击发送已经推进的值，并为下一次继续累加。
@@ -726,7 +710,7 @@ void SequenceForwardingSelectionTest::doubleClickYcUsesDefaultAndAdvances()
     QTRY_COMPARE(transport.updateValues.size(), 2);
     QTRY_VERIFY(!engine.isRunning());
     QVERIFY(qAbs(transport.updateValues.at(1).toDouble() - 1.5) < 0.000001);
-    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.750"));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.75"));
 }
 
 void SequenceForwardingSelectionTest::failedDoubleClickYcKeepsCurrentValue()
@@ -744,7 +728,7 @@ void SequenceForwardingSelectionTest::failedDoubleClickYcKeepsCurrentValue()
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
     QTRY_VERIFY(!engine.isRunning());
     QCOMPARE(transport.updateValues.size(), 1);
-    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.100"));
+    QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
 }
 
 void SequenceForwardingSelectionTest::childSignalNames_data()

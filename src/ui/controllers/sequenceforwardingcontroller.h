@@ -50,10 +50,8 @@ private:
     /// 只保存用户确认的子信号并更新对应行，不重建整个任务表。
     void selectMergedChild(QTableWidget *table, int pointType, int projectId,
                            int rcdPointId, QComboBox *combo, int index);
-    void showTaskContextMenu(QTableWidget *table, int pointType, const QPoint &position);
+    void showTaskContextMenu(QTableWidget *table, const QPoint &position);
     void setAllExecutableSelected(QTableWidget *table, bool selected);
-    /// 将手动输入的批量值应用到当前勾选且可执行的行。
-    void applyManualValueToChecked(int pointType);
     /// 运行快照创建后冻结两张任务表，避免运行中修改选择或合成子信号。
     void setTaskTableInteractionLocked(QTableWidget *table, bool locked);
     QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage,
@@ -61,10 +59,9 @@ private:
                                                    bool forceManual = false) const;
     bool isManualTransferMode() const;
     void applyTransferMode(int pointType);
-    void captureManualValues(QTableWidget *table, int pointType);
     QVariant manualValueForRow(QTableWidget *table, int row, int pointType) const;
-    void createManualValueEditor(QTableWidget *table, int row, int pointType,
-                                 int rcdPointId, int pointNo);
+    void createNextValueCell(QTableWidget *table, int row, int pointType,
+                             int rcdPointId, int pointNo);
     /// 偏移量变化后统一重置手动遥测值，保证表格展示与共享参数立即一致。
     void resetManualYcValues(double ycValueOffset);
     SequenceForwardingConfig currentConfig() const;
@@ -73,14 +70,14 @@ private:
     void startCurrentType(int pointType);
     /// 单点转发使用实时通信状态做前置门禁，避免双击入口绕过右键可用性判断。
     bool isSinglePointChannelReady(QTableWidget *table, int row) const;
-    /// 把单点手动值同步写入缓存、编辑器及单元格展示文本。
+    /// 把双击单点的下一次发送值同步写入缓存和只读展示单元格。
     bool setManualValueForRow(QTableWidget *table, int pointType, int row,
                               const QVariant &value, bool updateActions = true);
     /// 单点手动遥测完成后推进该行下一次发送值；失败结果保留原值重试。
     void advanceSingleManualYcValue(const SequenceForwardingResult &result);
     /// 双击遥信失败后重新读取模型值，保证表格与下一次反向变位方向一致。
     void syncFailedSingleYxValue(const SequenceForwardingResult &result);
-    /// 单点手动值缺失时：遥测按共享偏移量恢复，遥信由用户选择，并同步回表格。
+    /// 单点遥测值缺失时按共享偏移量恢复；遥信只允许实时反向变位。
     bool ensureSinglePointManualValue(QTableWidget *table, int pointType, int row);
     void startSinglePoint(QTableWidget *table, int pointType, int row,
                           bool useInvertedYxValue = false);
@@ -109,15 +106,15 @@ private:
     /// 两个 Tab 独立记录本轮已落地的逐点结果，供失败筛选和统计展示。
     QHash<int, int> m_runSucceededCounts;
     QHash<int, int> m_runFailedCounts;
-    /// 未开始运行时的手动设置值；以稳定的 RCD 主键保存，页面重载不丢失。
+    /// 双击单点的下一次发送值；以稳定的 RCD 主键保存，页面重载不丢失。
     QHash<int, QVariant> m_manualValues;
     int m_manualValuesProjectId = 0;
-    /// 仅标记由双击/右键发起的单点手动遥测，批量任务完成时不自动改设置值。
+    /// 仅标记由双击发起的单点手动遥测，成功后推进下一次发送值。
     int m_advancingManualYcPointId = 0;
     /// 仅用于页面切换的轻量判断；导入完成时仍通过 reloadTaskTables 强制刷新。
     int m_loadedProjectId = 0;
     bool m_taskTablesLoaded = false;
-    /// 编辑器使能只依赖模式和运行态，与每个 IED 的接入通知无关。
+    /// 页面模式控件状态只依赖模式和运行态，与每个 IED 的接入通知无关。
     QHash<int, QPair<bool, bool>> m_appliedTransferModes;
     /// 当前任务表对应的数据快照；导入/工程刷新时替换，单行编辑不再全库重读。
     QHash<int, RcdPointRecord> m_taskRcdPoints;
