@@ -77,6 +77,8 @@ constexpr int kFullAutoResizeRowLimit = 500;
 enum class StatusTone {
     Neutral,
     Success,
+    Ready,
+    Accepted,
     Warning,
     Error,
     Progress
@@ -97,31 +99,41 @@ void setStatusItem(QTableWidget *table, int row, int column, const QString &text
     if (!item)
         return;
 
-    QStyle::StandardPixmap icon = QStyle::SP_FileIcon;
+    QIcon statusIcon;
     QColor color = QApplication::palette().color(QPalette::Text);
     switch (tone) {
     case StatusTone::Success:
-        icon = QStyle::SP_DialogApplyButton;
+        statusIcon = QApplication::style()->standardIcon(QStyle::SP_DialogApplyButton);
         color = QColor(0, 128, 0);
         break;
+    case StatusTone::Ready:
+        statusIcon = SequenceForwardingTable::executionStatusIcon(
+            SequenceForwardingTable::ExecutionStatusVisual::Ready);
+        color = QColor(0, 90, 180);
+        break;
+    case StatusTone::Accepted:
+        statusIcon = SequenceForwardingTable::executionStatusIcon(
+            SequenceForwardingTable::ExecutionStatusVisual::Accepted);
+        color = QColor(156, 100, 0);
+        break;
     case StatusTone::Warning:
-        icon = QStyle::SP_MessageBoxWarning;
+        statusIcon = QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning);
         color = QColor(180, 110, 0);
         break;
     case StatusTone::Error:
-        icon = QStyle::SP_MessageBoxCritical;
+        statusIcon = QApplication::style()->standardIcon(QStyle::SP_MessageBoxCritical);
         color = QColor(190, 35, 35);
         break;
     case StatusTone::Progress:
-        icon = QStyle::SP_BrowserReload;
+        statusIcon = QApplication::style()->standardIcon(QStyle::SP_BrowserReload);
         color = QColor(0, 90, 180);
         break;
     case StatusTone::Neutral:
         break;
     }
     item->setForeground(color);
-    if (tone != StatusTone::Neutral)
-        item->setIcon(QApplication::style()->standardIcon(icon));
+    if (!statusIcon.isNull())
+        item->setIcon(statusIcon);
     item->setToolTip(toolTip.isEmpty() ? text : toolTip);
 }
 
@@ -495,7 +507,8 @@ void SequenceForwardingController::setupTable(QTableWidget *table)
         QStringLiteral("下次发送值"), QStringLiteral("RCD Reference"),
         QStringLiteral("子信号"), QStringLiteral("61850 Reference"),
         QStringLiteral("IED"), QStringLiteral("映射状态"),
-        QStringLiteral("本地模型状态"), QStringLiteral("发送值"), QStringLiteral("原因"),
+        QStringLiteral("本地模型状态"), QStringLiteral("发送值"),
+        QStringLiteral("不可执行原因"),
         QStringLiteral("完成时间")});
     table->setToolTip(QStringLiteral("“本地模型状态”仅表示本工具更新 IEC 61850 Server 模型的结果；"
                                      "Report 提交和对端处理状态请在 61850 Client 会话页查看。"));
@@ -880,7 +893,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         }
         setStatusItem(table, row, kColumnMappingStatus, mappingStatus, mappingTone);
         setStatusItem(table, row, kColumnExecutionStatus, executionState,
-                      executable ? StatusTone::Success : StatusTone::Error,
+                      accepted ? StatusTone::Accepted
+                               : executable ? StatusTone::Ready : StatusTone::Error,
                       accepted
                           ? (pointType == PointType::YX
                                  ? QStringLiteral("已成功转发过一次分和一次合")
@@ -993,7 +1007,8 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
                 setStatusItem(table, row, kColumnExecutionStatus,
                     accepted ? QStringLiteral("已验收")
                              : executable ? QStringLiteral("可执行") : QStringLiteral("不可执行"),
-                    executable ? StatusTone::Success : StatusTone::Error,
+                    accepted ? StatusTone::Accepted
+                             : executable ? StatusTone::Ready : StatusTone::Error,
                     accepted
                         ? (pointType == PointType::YX
                                ? QStringLiteral("已成功转发过一次分和一次合")
@@ -1621,7 +1636,7 @@ void SequenceForwardingController::applyAcceptanceStatuses(
             continue;
         }
         setStatusItem(table, row, kColumnExecutionStatus, QStringLiteral("已验收"),
-                      StatusTone::Success,
+                      StatusTone::Accepted,
                       pointType == PointType::YX
                           ? QStringLiteral("已成功转发过一次分和一次合")
                           : QStringLiteral("已成功转发过至少一次遥测值"));

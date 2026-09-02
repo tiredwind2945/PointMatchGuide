@@ -4,15 +4,25 @@
 #include "core/sequenceforwarding.h"
 
 class QTableWidget;
+class QIcon;
 
 /// 任务表的本轮结果投影；不访问数据库、不决定执行规则。
 namespace SequenceForwardingTable {
+/// 执行状态使用不同图形表达不同阶段，避免仅靠相近的绿色文字判断。
+enum class ExecutionStatusVisual {
+    Ready,
+    Completed,
+    Accepted
+};
+
 constexpr int SelectColumn = 0;
 constexpr int StatusColumn = 11;
 constexpr int SentValueColumn = 12;
 constexpr int ReasonColumn = 13;
 constexpr int FinishedAtColumn = 14;
 constexpr int RcdPointIdRole = Qt::UserRole + 2;
+/// 返回跨平台一致的状态图标：可执行、已完成和已验收分别使用三角、勾和徽章。
+QIcon executionStatusIcon(ExecutionStatusVisual visual);
 /// 初始化本轮展示；单点手动任务可保留未参与行的既有状态和结果。
 void beginRun(QTableWidget *table, const QSet<int> &selectedRcdIds,
               bool preserveUnselected = false);

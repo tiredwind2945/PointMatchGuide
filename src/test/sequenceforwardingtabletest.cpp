@@ -10,6 +10,12 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QTableWidget table(3, 15);
     using namespace SequenceForwardingTable;
+    const qint64 readyIcon = executionStatusIcon(ExecutionStatusVisual::Ready).cacheKey();
+    const qint64 completedIcon = executionStatusIcon(ExecutionStatusVisual::Completed).cacheKey();
+    const qint64 acceptedIcon = executionStatusIcon(ExecutionStatusVisual::Accepted).cacheKey();
+    bool ok = readyIcon != 0 && completedIcon != 0 && acceptedIcon != 0
+        && readyIcon != completedIcon && readyIcon != acceptedIcon
+        && completedIcon != acceptedIcon;
     for (int row = 0; row < 3; ++row) {
         auto cell = std::make_unique<QTableWidgetItem>();
         cell->setData(RcdPointIdRole, row < 2 ? 1 : 2); // 同一 RCD 可对应多条展示行。
@@ -23,7 +29,8 @@ int main(int argc, char **argv)
     result.reason = QStringLiteral("上一轮原因");
     result.finishedAt = QDateTime::currentDateTime();
     applyResult(&table, result);
-    bool ok = table.item(0, StatusColumn)->text() == QStringLiteral("已完成")
+    ok &= table.item(0, StatusColumn)->text() == QStringLiteral("已完成")
+        && table.item(0, StatusColumn)->icon().cacheKey() == completedIcon
         && table.item(1, SentValueColumn)->text() == result.sentValue;
     // 手动单点开始时只重置当前点，其他行保留此前的状态和结果。
     table.item(2, StatusColumn)->setText(QStringLiteral("历史状态"));

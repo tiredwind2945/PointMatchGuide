@@ -757,19 +757,28 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
     Page page(&engine);
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     auto *table = page.table(type);
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("可执行"));
+    const qint64 readyIcon = table->item(0, Status)->icon().cacheKey();
+    QVERIFY(readyIcon != 0);
 
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
     QTRY_VERIFY(!engine.isRunning());
     QCOMPARE(transport.updateValues.size(), 1);
     if (type == PointType::YX) {
-        QVERIFY(table->item(0, Status)->text() != QStringLiteral("已验收"));
+        QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已完成"));
+        const qint64 completedIcon = table->item(0, Status)->icon().cacheKey();
+        QVERIFY(completedIcon != 0);
+        QVERIFY(completedIcon != readyIcon);
         QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                          Q_ARG(int, 0), Q_ARG(int, MasterName)));
         QTRY_VERIFY(!engine.isRunning());
         QCOMPARE(transport.updateValues.size(), 2);
     }
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
+    const qint64 acceptedIcon = table->item(0, Status)->icon().cacheKey();
+    QVERIFY(acceptedIcon != 0);
+    QVERIFY(acceptedIcon != readyIcon);
 
     // 验收来源是已落库成功 attempt，重载工程任务表后仍应恢复。
     page.controller->reloadTaskTables();
