@@ -8,6 +8,35 @@
 #include <QEventLoop>
 #include <QJsonArray>
 
+QString Iec61850TimeSyncHelper::noResponseDiagnosis(const QJsonObject &outcome)
+{
+    if (outcome.value(QStringLiteral("success")).toBool()
+        || !outcome.value(QStringLiteral("error")).toString()
+                .contains(QStringLiteral("超时"))) {
+        return {};
+    }
+
+    int transmitted = 0;
+    int received = 0;
+    for (const auto &value : outcome.value(QStringLiteral("trace")).toArray()) {
+        const QString direction = value.toObject()
+            .value(QStringLiteral("direction")).toString();
+        if (direction == QStringLiteral("TX"))
+            ++transmitted;
+        else if (direction == QStringLiteral("RX"))
+            ++received;
+    }
+    if (transmitted == 0 || received != 0)
+        return {};
+
+    return QStringLiteral(
+        "请求已从 %1 发往 %2:123，但未收到任何 SNTP 响应。优先检查时钟源的"
+        "客户端绑定 IP/访问白名单是否已放行 %1；UDP 123 防火墙、VLAN、ARP 和"
+        "返回路由异常也会产生相同现象，客户端无法仅凭静默丢包唯一判定原因。")
+        .arg(outcome.value(QStringLiteral("localAddress")).toString(),
+             outcome.value(QStringLiteral("server")).toString());
+}
+
 QString Iec61850TimeSyncHelper::synchronizeSystemClock(
     const Iec61850TimeSyncConfig &config, const ReceiverNetworkPlan &plan,
     ManagedNetworkFeedback *feedback)

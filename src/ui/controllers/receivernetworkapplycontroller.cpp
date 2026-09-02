@@ -1,5 +1,6 @@
 #include "receivernetworkapplycontroller.h"
 #include "app/privilegedsockettransfer.h"
+#include "app/iec61850timesynchelper.h"
 #include "include/networkhelper.h"
 #include "core/managednetworktransaction.h"
 #include "logging/logcategories.h"
@@ -53,6 +54,12 @@ void writeTimeSyncTrace(const QJsonObject &timeSync)
     if (omitted > 0) {
         qCWarning(logCommPacketNtp).noquote()
             << QStringLiteral("SNTP 诊断达到上限，省略 %1 条事件").arg(omitted);
+    }
+    const QString diagnosis =
+        Iec61850TimeSyncHelper::noResponseDiagnosis(timeSync);
+    if (!diagnosis.isEmpty()) {
+        qCWarning(logCommPacketNtp).noquote()
+            << QStringLiteral("DIAG code=NO_RESPONSE_AFTER_TX %1").arg(diagnosis);
     }
     qCInfo(logCommPacketNtp).noquote()
         << QStringLiteral("RESULT server=%1 local=%2 success=%3 offsetMs=%4 delayMs=%5 error=%6")

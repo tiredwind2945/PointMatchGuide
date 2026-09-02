@@ -1,6 +1,7 @@
 #include "app/windowsnetworkbroker.h"
 #include "app/windowsreceivernetworkhelper.h"
 #include "app/windowsnetworkrows.h"
+#include "app/iec61850timesynchelper.h"
 #include "core/windowsnetworkresourcepolicy.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -83,7 +84,29 @@ private slots:
     void brokerChildProcessSmoke();
     void repairAndBorrowNativeAddressSnapshots();
     void brokerDeliversFeedback();
+    void timeSyncNoResponseDiagnosis();
 };
+
+void WindowsReceiverNetworkTest::timeSyncNoResponseDiagnosis()
+{
+    QJsonObject outcome{{"success", false},
+                        {"server", "172.16.0.1"},
+                        {"localAddress", "172.16.0.254"},
+                        {"error", QStringLiteral("SNTP 请求超时")},
+                        {"trace", QJsonArray{QJsonObject{{"direction", "TX"}}}}};
+    const QString diagnosis =
+        Iec61850TimeSyncHelper::noResponseDiagnosis(outcome);
+    QVERIFY(diagnosis.contains(QStringLiteral("客户端绑定 IP")));
+    QVERIFY(diagnosis.contains(QStringLiteral("172.16.0.254")));
+    QVERIFY(diagnosis.contains(QStringLiteral("无法仅凭静默丢包唯一判定")));
+
+    outcome.insert("trace", QJsonArray{
+        QJsonObject{{"direction", "TX"}},
+        QJsonObject{{"direction", "RX"}}});
+    QVERIFY(Iec61850TimeSyncHelper::noResponseDiagnosis(outcome).isEmpty());
+    outcome.insert("success", true);
+    QVERIFY(Iec61850TimeSyncHelper::noResponseDiagnosis(outcome).isEmpty());
+}
 
 void WindowsReceiverNetworkTest::repairAndBorrowNativeAddressSnapshots()
 {
