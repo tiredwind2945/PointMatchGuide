@@ -322,10 +322,8 @@ void ReceiverNetworkTransactionTest::interruptedRepairAndBorrowing()
 void ReceiverNetworkTransactionTest::confirmationDoesNotReplaceNetworkVerification()
 {
     ReceiverNetworkPlan plan;
-    plan.carrier = "eth0";
-    plan.mask = "255.255.255.0";
-    plan.addresses = QStringList{"172.16.0.100"};
-    plan.peers = {{"172.16.0.1", "eth0"}};
+    plan.legs.append({"A", "eth0", "255.255.255.0",
+                      {"172.16.0.100"}, {{"172.16.0.1", "eth0"}}});
     ReceiverNetworkConfirmation confirmation;
     QVERIFY(confirmation.required(plan, 102, "project1", false));
     confirmation.applied(plan, 102, "project1");
@@ -335,13 +333,14 @@ void ReceiverNetworkTransactionTest::confirmationDoesNotReplaceNetworkVerificati
     QVERIFY(confirmation.required(plan, 102, "project2", false));
     auto changed = plan;
     // 显式指定单个元素类型，避免 GCC 将花括号同时匹配为 QVector 追加重载。
-    changed.peers.append(ReceiverNetworkPeer{QStringLiteral("172.16.0.2"), QStringLiteral("eth0")});
-    QCOMPARE(changed.peers.size(), plan.peers.size() + 1);
-    QCOMPARE(changed.peers.last().ip, QStringLiteral("172.16.0.2"));
-    QCOMPARE(changed.peers.last().interfaceName, QStringLiteral("eth0"));
+    changed.legs.first().peers.append(
+        ReceiverNetworkPeer{QStringLiteral("172.16.0.2"), QStringLiteral("eth0")});
+    QCOMPARE(changed.legs.first().peers.size(), plan.legs.first().peers.size() + 1);
+    QCOMPARE(changed.legs.first().peers.last().ip, QStringLiteral("172.16.0.2"));
+    QCOMPARE(changed.legs.first().peers.last().interfaceName, QStringLiteral("eth0"));
     QVERIFY(confirmation.required(changed, 102, "project1", false));
     changed = plan;
-    changed.addresses.append("172.16.0.101");
+    changed.legs.first().addresses.append("172.16.0.101");
     QVERIFY(confirmation.required(changed, 102, "project1", false));
     confirmation.clear(); // 应用失败、取消或恢复后均不能复用确认。
     QVERIFY(confirmation.required(plan, 102, "project1", false));
@@ -472,18 +471,19 @@ void ReceiverNetworkTransactionTest::planValidationAndCodec()
     receivers.switchInterface = "eth3";
     for (int i = 0; i < receivers.receivers.size(); ++i) {
         receivers.receivers[i].ip = QStringLiteral("172.16.0.%1").arg(i + 1);
+        receivers.receivers[i].ipB = QStringLiteral("172.16.0.%1").arg(i + 11);
         receivers.receivers[i].directInterface = QStringLiteral("eth%1").arg(i);
     }
     const Iec61850NetworkSettings network{"eth0", "172.16.0.100", "255.255.255.0", {}};
     const QVector<Iec61850IedAddressRow> ieds{{"IED1", "172.16.0.101", "172.16.0.201", true}};
     ReceiverNetworkPlan plan;
     QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &plan).isEmpty());
-    QCOMPARE(plan.carrier, QString("eth0")); // 交换机共用左侧网卡，忽略右侧快照。
-    for (const auto &peer : plan.peers) QCOMPARE(peer.interfaceName, QString("eth0"));
+    QCOMPARE(plan.legs.first().carrier, QString("eth0")); // 交换机共用左侧网卡，忽略右侧快照。
+    for (const auto &peer : plan.legs.first().peers) QCOMPARE(peer.interfaceName, QString("eth0"));
     receivers.directLink = true;
     QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, true, false, ieds, &plan).isEmpty());
-    QCOMPARE(plan.carrier, QString("eth0"));
-    QVERIFY(plan.addresses.contains("172.16.0.201"));
+    QCOMPARE(plan.legs.first().carrier, QString("eth0"));
+    QVERIFY(plan.legs.first().addresses.contains("172.16.0.201"));
     ReceiverNetworkPlan decoded;
     QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(plan), &decoded));
     QCOMPARE(ReceiverNetworkPlanPolicy::encode(decoded), ReceiverNetworkPlanPolicy::encode(plan));
@@ -525,6 +525,7 @@ void ReceiverNetworkTransactionTest::carrierSelectionIsAuthoritative()
     auto receivers = Iec61850ReceiverConfigPolicy::defaults();
     for (int row = 0; row < receivers.receivers.size(); ++row) {
         receivers.receivers[row].ip = QStringLiteral("172.16.0.%1").arg(row + 1);
+        receivers.receivers[row].ipB = QStringLiteral("172.17.0.%1").arg(row + 1);
         receivers.receivers[row].directInterface = QStringLiteral("eth%1").arg(row);
     }
     const Iec61850NetworkSettings network{"eth1", "172.16.0.100", "255.255.255.0", {}};
@@ -534,8 +535,9 @@ void ReceiverNetworkTransactionTest::carrierSelectionIsAuthoritative()
     for (const auto &snapshot : QStringList{QString(), "eth9", "bad;interface"}) {
         receivers.switchInterface = snapshot;
         QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &plan).isEmpty());
-        QCOMPARE(plan.carrier, QString("eth1"));
-        for (const auto &peer : plan.peers) QCOMPARE(peer.interfaceName, plan.carrier);
+        QCOMPARE(plan.legs.first().carrier, QString("eth1"));
+        for (const auto &peer : plan.legs.first().peers)
+            QCOMPARE(peer.interfaceName, plan.legs.first().carrier);
     }
     receivers.switchInterface = "eth0";
     for (const auto &invalidCard : QStringList{QString(), "bad;interface"}) {
@@ -545,14 +547,14 @@ void ReceiverNetworkTransactionTest::carrierSelectionIsAuthoritative()
     }
     receivers.directLink = true;
     QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &plan).isEmpty());
-    QCOMPARE(plan.peers.at(0).interfaceName, QString("eth0"));
-    QCOMPARE(plan.peers.at(2).interfaceName, QString("eth2"));
+    QCOMPARE(plan.legs.first().peers.at(0).interfaceName, QString("eth0"));
+    QCOMPARE(plan.legs.first().peers.at(2).interfaceName, QString("eth2"));
     auto outside = network;
     outside.netcard = "eth9";
     QVERIFY(!ReceiverNetworkPlanPolicy::build(receivers, outside, false, false, ieds, &plan).isEmpty());
     receivers.directLink = false;
     QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, outside, false, false, ieds, &plan).isEmpty());
-    QCOMPARE(plan.carrier, QString("eth9"));
+    QCOMPARE(plan.legs.first().carrier, QString("eth9"));
 }
 
 void ReceiverNetworkTransactionTest::numericRouteSnapshot()

@@ -82,8 +82,10 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
         emit networkCardSelectionChanged(fields().netcard);
     });
     // 未启用双网时不允许切到 B 网：B 网地址只作为双网的第二侧存在。
-    connect(ui->chk_dual_network, &QCheckBox::toggled,
-            this, &Iec61850NetworkConfigWidget::applyBNetworkEnablement);
+    connect(ui->chk_dual_network, &QCheckBox::toggled, this, [this](bool enabled) {
+        applyBNetworkEnablement();
+        emit dualNetworkChanged(enabled);
+    });
     connect(ui->rdo_network_a, &QRadioButton::toggled, this, [this](bool checked) {
         if (checked)
             emit networkSideChanged(false);

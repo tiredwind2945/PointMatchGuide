@@ -21,8 +21,10 @@ Iec61850ReceiverConfig exampleConfig()
 {
     auto config = Iec61850ReceiverConfigPolicy::defaults();
     config.switchInterface = "eth0";
+    config.switchInterfaceB = "eth1";
     for (int row = 0; row < config.receivers.size(); ++row) {
         config.receivers[row].ip = QStringLiteral("172.16.0.%1").arg(row + 1);
+        config.receivers[row].ipB = QStringLiteral("172.17.0.%1").arg(row + 1);
         config.receivers[row].directInterface = QStringLiteral("eth%1").arg(row);
     }
     return config;
@@ -45,6 +47,7 @@ private slots:
     void missingCarrierDoesNotFallBackToSnapshot();
     void combinedDraftPlan_data();
     void combinedDraftPlan();
+    void dualSwitchPlan();
     void timeSyncEditorAndPlan();
     void timeSyncValidationAndCodec();
     void threeClientRoles();
@@ -132,17 +135,17 @@ void Iec61850ReceiverConfigTest::modeSwitchPreservesDraft()
     auto *sharedLabel = widget.findChild<QLabel *>("lbl_switch_interface");
     auto *shared = widget.findChild<QLineEdit *>("le_receiver_switch_interface");
     QVERIFY(table && direct && switchMode && sharedLabel && shared);
-    QVERIFY(table->isColumnHidden(4));
+    QVERIFY(table->isColumnHidden(5));
     QVERIFY(!sharedLabel->isHidden() && !shared->isHidden());
     direct->setChecked(true);
-    QVERIFY(!table->isColumnHidden(4));
+    QVERIFY(!table->isColumnHidden(5));
     QVERIFY(sharedLabel->isHidden() && shared->isHidden());
     table->item(1, 3)->setText("172.16.0.22");
-    auto *interfaceCombo = qobject_cast<QComboBox *>(table->cellWidget(1, 4));
+    auto *interfaceCombo = qobject_cast<QComboBox *>(table->cellWidget(1, 5));
     QVERIFY(interfaceCombo);
     interfaceCombo->setCurrentIndex(interfaceCombo->findData("eth2"));
     switchMode->setChecked(true);
-    QVERIFY(table->isColumnHidden(4));
+    QVERIFY(table->isColumnHidden(5));
     QVERIFY(!sharedLabel->isHidden() && !shared->isHidden());
     QCOMPARE(widget.configuration().switchInterface, config.switchInterface);
     direct->setChecked(true);
@@ -174,7 +177,7 @@ void Iec61850ReceiverConfigTest::receiverEditorHasNoNetworkActions()
     auto *notice = widget.findChild<QLabel *>("lbl_receiver_apply_notice");
     QVERIFY(notice);
     QVERIFY(notice->text().contains("保存并启动"));
-    QVERIFY(notice->text().contains("停止服务不会恢复网络"));
+    QVERIFY(notice->text().contains("A/B 双网"));
 }
 
 void Iec61850ReceiverConfigTest::rowEditingAndStatus()
@@ -190,8 +193,8 @@ void Iec61850ReceiverConfigTest::rowEditingAndStatus()
     widget.setReceiverStatus(0, "已连接");
     widget.setReceiverStatus(1, "等待连接");
     widget.setReceiverStatus(-1, "无效行");
-    QCOMPARE(table->item(0, 5)->text(), QString("已连接"));
-    QCOMPARE(table->item(1, 5)->text(), QString("等待连接"));
+    QCOMPARE(table->item(0, 6)->text(), QString("已连接"));
+    QCOMPARE(table->item(1, 6)->text(), QString("等待连接"));
     QCOMPARE(changed.count(), 0); // 状态刷新不触发配置更新或递归。
     add->click();
     QCOMPARE(table->rowCount(), 4);
@@ -205,7 +208,7 @@ void Iec61850ReceiverConfigTest::rowEditingAndStatus()
     table->item(0, 3)->setText("172.16.0.11");
     QCOMPARE(changed.count(), 1);
     QCOMPARE(widget.configuration().receivers.at(0).ip, QString("172.16.0.11"));
-    QCOMPARE(table->item(0, 5)->text(), QString("已连接"));
+    QCOMPARE(table->item(0, 6)->text(), QString("已连接"));
     QVERIFY(widget.validateConfiguration().isEmpty());
 }
 
@@ -282,8 +285,8 @@ void Iec61850ReceiverConfigTest::sharedInterfaceFollowsIedSelection()
     ReceiverNetworkPlan plan;
     QVERIFY(ReceiverNetworkPlanPolicy::build(right.configuration(), left.fields(), false,
         false, left.iedRows(), &plan).isEmpty());
-    QCOMPARE(plan.carrier, fields.netcard);
-    for (const auto &peer : plan.peers)
+    QCOMPARE(plan.legs.first().carrier, fields.netcard);
+    for (const auto &peer : plan.legs.first().peers)
         QCOMPARE(peer.interfaceName, fields.netcard);
 
     direct->setChecked(true);
@@ -294,9 +297,9 @@ void Iec61850ReceiverConfigTest::sharedInterfaceFollowsIedSelection()
         QCOMPARE(right.configuration().receivers[row].directInterface, config.receivers[row].directInterface);
     QVERIFY(ReceiverNetworkPlanPolicy::build(right.configuration(), left.fields(), false,
         false, left.iedRows(), &plan).isEmpty());
-    QCOMPARE(plan.carrier, QString("eth2"));
-    QCOMPARE(plan.peers.at(0).interfaceName, QString("eth0"));
-    QCOMPARE(plan.peers.at(1).interfaceName, QString("eth1"));
+    QCOMPARE(plan.legs.first().carrier, QString("eth2"));
+    QCOMPARE(plan.legs.first().peers.at(0).interfaceName, QString("eth0"));
+    QCOMPARE(plan.legs.first().peers.at(1).interfaceName, QString("eth1"));
     switchMode->setChecked(true);
     QCOMPARE(shared->text(), QString("eth2"));
 
@@ -396,23 +399,92 @@ void Iec61850ReceiverConfigTest::combinedDraftPlan()
         left.useBNetwork(), left.dualNetworkEnabled(), left.iedRows(), &plan);
     if (scenario != "valid" && scenario != "one-receiver" && !scenario.endsWith("gateway")) {
         QVERIFY2(!error.isEmpty(), qPrintable(scenario));
-        QVERIFY(plan.addresses.isEmpty()); // 失败不输出可执行的半份方案。
-        QVERIFY(plan.peers.isEmpty());
+        QVERIFY(plan.legs.isEmpty()); // 失败不输出可执行的半份方案。
         return;
     }
     QVERIFY2(error.isEmpty(), qPrintable(error));
     QCOMPARE(plan.directLink, direct);
-    QCOMPARE(plan.carrier, QString("eth1"));
-    QCOMPARE(plan.addresses, QStringList({"172.16.0.110", "172.16.0.111"}));
-    QCOMPARE(plan.peers.size(), scenario == "one-receiver" ? 1 : 3);
+    const auto &networkLeg = plan.legs.first();
+    QCOMPARE(networkLeg.carrier, QString("eth1"));
+    QCOMPARE(networkLeg.addresses, QStringList({"172.16.0.110", "172.16.0.111"}));
+    QCOMPARE(networkLeg.peers.size(), scenario == "one-receiver" ? 1 : 3);
     const int editedPeer = scenario == "one-receiver" ? 0 : 1;
-    QCOMPARE(plan.peers.at(editedPeer).ip, QString("172.16.0.22"));
-    QCOMPARE(plan.peers.at(editedPeer).interfaceName, QString("eth1"));
-    for (const auto &peer : plan.peers) {
+    QCOMPARE(networkLeg.peers.at(editedPeer).ip, QString("172.16.0.22"));
+    QCOMPARE(networkLeg.peers.at(editedPeer).interfaceName, QString("eth1"));
+    for (const auto &peer : networkLeg.peers) {
         if (!direct)
-            QCOMPARE(peer.interfaceName, plan.carrier);
-        QVERIFY(!plan.addresses.contains(peer.ip));
+            QCOMPARE(peer.interfaceName, networkLeg.carrier);
+        QVERIFY(!networkLeg.addresses.contains(peer.ip));
     }
+}
+
+void Iec61850ReceiverConfigTest::dualSwitchPlan()
+{
+    const auto receivers = exampleConfig();
+    const Iec61850NetworkSettings networkA{
+        "eth0", "172.16.0.100", "255.255.255.0", {}};
+    const Iec61850NetworkSettings networkB{
+        "eth1", "172.17.0.100", "255.255.255.0", {}};
+    const QVector<Iec61850IedAddressRow> ieds{
+        {"IED1", "172.16.0.101", "172.17.0.101", true},
+        {"IED2", "172.16.0.102", "172.17.0.102", true}};
+    ReceiverNetworkPlan plan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(
+        receivers, networkA, networkB, false, true, ieds, &plan).isEmpty());
+    QCOMPARE(plan.legs.size(), 2);
+    QCOMPARE(plan.legs.at(0).name, QString("A"));
+    QCOMPARE(plan.legs.at(1).name, QString("B"));
+    QCOMPARE(plan.legs.at(0).carrier, QString("eth0"));
+    QCOMPARE(plan.legs.at(1).carrier, QString("eth1"));
+    QCOMPARE(plan.legs.at(0).peers.first().ip, QString("172.16.0.1"));
+    QCOMPARE(plan.legs.at(1).peers.first().ip, QString("172.17.0.1"));
+    const Iec61850TimeSyncConfig timeSync{true, "172.16.0.50", "eth9"};
+    QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(timeSync, &plan).isEmpty());
+    QCOMPARE(plan.legs.at(0).peers.last().ip, QString("172.16.0.50"));
+    QCOMPARE(plan.legs.at(0).peers.last().interfaceName, QString("eth0"));
+    QCOMPARE(plan.legs.at(1).peers.size(), receivers.receivers.size());
+    QVERIFY(Iec61850TimeSyncConfigPolicy::validatePlanMembership(timeSync, plan).isEmpty());
+
+    QVector<Iec61850IedAddressRow> bulkIeds;
+    bulkIeds.reserve(170);
+    for (int i = 0; i < 170; ++i) {
+        bulkIeds.append({QStringLiteral("IED%1").arg(i + 1),
+            QStringLiteral("172.16.0.%1").arg(i + 10),
+            QStringLiteral("172.17.0.%1").arg(i + 10), true});
+    }
+    auto bulkA = networkA;
+    auto bulkB = networkB;
+    bulkA.ip = "172.16.0.250";
+    bulkB.ip = "172.17.0.250";
+    QVERIFY(ReceiverNetworkPlanPolicy::build(
+        receivers, bulkA, bulkB, false, true, bulkIeds, &plan).isEmpty());
+    QCOMPARE(plan.legs.at(0).addresses.size(), 171);
+    QCOMPARE(plan.legs.at(1).addresses.size(), 171);
+
+    Iec61850ReceiverConfigWidget widget;
+    widget.setConfiguration(receivers);
+    widget.setNetworkContext(false, true, "eth0", "eth1");
+    auto *table = widget.findChild<QTableWidget *>("tbw_receiver_list");
+    auto *directMode = widget.findChild<QRadioButton *>("rdo_receiver_direct");
+    QVERIFY(table && directMode && !directMode->isEnabled());
+    QVERIFY(!table->isColumnHidden(3) && !table->isColumnHidden(4));
+    widget.setTimeSyncConfiguration({true, "172.16.0.50", "eth9"});
+    QCOMPARE(widget.timeSyncConfiguration().interfaceName, QString("eth0"));
+    QVERIFY(widget.validateConfiguration().isEmpty());
+
+    auto direct = receivers;
+    direct.directLink = true;
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(
+        direct, networkA, networkB, false, true, ieds, &plan).isEmpty());
+    QVERIFY(plan.legs.isEmpty());
+    auto incomplete = ieds;
+    incomplete[1].ipB.clear();
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(
+        receivers, networkA, networkB, false, true, incomplete, &plan).isEmpty());
+    auto sameCardB = networkB;
+    sameCardB.netcard = networkA.netcard;
+    QVERIFY(!ReceiverNetworkPlanPolicy::build(
+        receivers, networkA, sameCardB, false, true, ieds, &plan).isEmpty());
 }
 
 void Iec61850ReceiverConfigTest::timeSyncEditorAndPlan()
@@ -459,8 +531,8 @@ void Iec61850ReceiverConfigTest::timeSyncEditorAndPlan()
         {{"IED1", "172.16.0.101", {}, true}}, &plan).isEmpty());
     QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(
         right.timeSyncConfiguration(), &plan).isEmpty());
-    QCOMPARE(plan.peers.last().ip, QString("172.16.0.50"));
-    QCOMPARE(plan.peers.last().interfaceName, QString("eth3"));
+    QCOMPARE(plan.legs.first().peers.last().ip, QString("172.16.0.50"));
+    QCOMPARE(plan.legs.first().peers.last().interfaceName, QString("eth3"));
     QVERIFY(Iec61850TimeSyncConfigPolicy::validatePlanMembership(
         right.timeSyncConfiguration(), plan).isEmpty());
 }
@@ -492,9 +564,9 @@ void Iec61850ReceiverConfigTest::timeSyncValidationAndCodec()
     auto duplicate = config;
     duplicate.serverIp = "172.16.0.1";
     duplicate.interfaceName = "eth0";
-    const int peerCount = plan.peers.size();
+    const int peerCount = plan.legs.first().peers.size();
     QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(duplicate, &plan).isEmpty());
-    QCOMPARE(plan.peers.size(), peerCount); // 远动机同时提供 SNTP 时复用已有对端。
+    QCOMPARE(plan.legs.first().peers.size(), peerCount); // 远动机同时提供 SNTP 时复用已有对端。
     QVERIFY(Iec61850TimeSyncConfigPolicy::validatePlanMembership(duplicate, plan).isEmpty());
 
     auto directReceivers = exampleConfig();
@@ -505,7 +577,7 @@ void Iec61850ReceiverConfigTest::timeSyncValidationAndCodec()
         {{"IED1", "172.16.0.101", {}, true}}, &directPlan).isEmpty());
     duplicate.interfaceName = "eth0";
     QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(duplicate, &directPlan).isEmpty());
-    QCOMPARE(directPlan.peers.size(), directReceivers.receivers.size());
+    QCOMPARE(directPlan.legs.first().peers.size(), directReceivers.receivers.size());
     duplicate.interfaceName = "eth2";
     QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(duplicate, &directPlan).isEmpty());
     auto serviceConflict = config;

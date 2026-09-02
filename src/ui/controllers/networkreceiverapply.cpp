@@ -34,9 +34,12 @@ void NetworkConfigController::applyReceiverNetwork(bool startServer, bool restor
             rows.append({name, row.value("ip").toString(), row.value("ip_b").toString(), config.selectedIeds.contains(name)});
         }
         const bool useB = config.netType == "B";
-        const Iec61850NetworkSettings settings{useB ? config.netcardB : config.netcard,
-            useB ? config.localIpB : config.localIp, useB ? config.localMaskB : config.localMask, {}};
-        const QString error = ReceiverNetworkPlanPolicy::build(receivers, settings, useB, config.dualNetworkEnabled, rows, &plan);
+        const Iec61850NetworkSettings settingsA{
+            config.netcard, config.localIp, config.localMask, {}};
+        const Iec61850NetworkSettings settingsB{
+            config.netcardB, config.localIpB, config.localMaskB, {}};
+        const QString error = ReceiverNetworkPlanPolicy::build(receivers,
+            settingsA, settingsB, useB, config.dualNetworkEnabled, rows, &plan);
         if (!error.isEmpty()) {
             completion(false, -1, error);
             return;

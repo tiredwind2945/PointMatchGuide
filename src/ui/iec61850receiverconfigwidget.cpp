@@ -9,7 +9,7 @@
 #include <QSignalBlocker>
 
 namespace {
-enum Column { Enabled, Name, Role, Ip, Interface, Status };
+enum Column { Enabled, Name, Role, IpA, IpB, Interface, Status };
 
 void fillInterfaces(QComboBox *combo, const QStringList &interfaces, const QString &selected)
 {
@@ -35,7 +35,8 @@ Iec61850ReceiverConfigWidget::Iec61850ReceiverConfigWidget(QWidget *parent)
     table->setColumnWidth(Enabled, 75);
     table->setColumnWidth(Name, 120);
     table->setColumnWidth(Role, 100);
-    table->setColumnWidth(Ip, 140);
+    table->setColumnWidth(IpA, 140);
+    table->setColumnWidth(IpB, 140);
     table->setColumnWidth(Interface, 140);
     connect(table, &QTableWidget::itemChanged, this, [this]() { edited(); });
     connect(m_ui->rdo_receiver_direct, &QRadioButton::toggled, this, [this]() {
@@ -66,7 +67,7 @@ Iec61850ReceiverConfigWidget::Iec61850ReceiverConfigWidget(QWidget *parent)
                 duplicate = duplicate || entry.name == name;
         } while (duplicate);
         m_loading = true;
-        appendReceiver({name, "remote", {}, {}, true});
+        appendReceiver({name, "remote", {}, {}, {}, true});
         m_loading = false;
         edited();
     });
@@ -99,7 +100,8 @@ void Iec61850ReceiverConfigWidget::appendReceiver(const Iec61850ReceiverEntry &r
         table->setItem(row, column, item.release()); // 所有权交给 Qt 表格。
     }
     table->item(row, Name)->setText(receiver.name);
-    table->item(row, Ip)->setText(receiver.ip);
+    table->item(row, IpA)->setText(receiver.ip);
+    table->item(row, IpB)->setText(receiver.ipB);
     auto role = std::make_unique<QComboBox>();
     role->addItem(QStringLiteral("远动机"), "remote");
     role->addItem(QStringLiteral("监控后台"), "backend");
@@ -116,12 +118,14 @@ Iec61850ReceiverConfig Iec61850ReceiverConfigWidget::configuration() const
 {
     Iec61850ReceiverConfig config;
     config.directLink = m_ui->rdo_receiver_direct->isChecked();
-    config.switchInterface = m_carrierInterface;
+    config.switchInterface = m_carrierInterfaceA;
+    config.switchInterfaceB = m_carrierInterfaceB;
     const auto *table = m_ui->tbw_receiver_list;
     for (int row = 0; row < table->rowCount(); ++row) {
         config.receivers.append({table->item(row, Name)->text().trimmed(),
             qobject_cast<QComboBox *>(table->cellWidget(row, Role))->currentData().toString(),
-            table->item(row, Ip)->text().trimmed(),
+            table->item(row, IpA)->text().trimmed(),
+            table->item(row, IpB)->text().trimmed(),
             qobject_cast<QComboBox *>(table->cellWidget(row, Interface))->currentData().toString(),
             table->item(row, Enabled)->checkState() == Qt::Checked});
     }
@@ -132,8 +136,9 @@ void Iec61850ReceiverConfigWidget::setConfiguration(const Iec61850ReceiverConfig
 {
     m_loading = true;
     m_ui->tbw_receiver_list->setRowCount(0);
-    m_ui->rdo_receiver_direct->setChecked(config.directLink);
-    m_ui->rdo_receiver_switch->setChecked(!config.directLink);
+    const bool direct = config.directLink && !m_dualNetworkEnabled;
+    m_ui->rdo_receiver_direct->setChecked(direct);
+    m_ui->rdo_receiver_switch->setChecked(!direct);
     // switchInterface 仅为保存时的派生快照；加载接收方配置不能改变左侧承载卡。
     for (const auto &receiver : config.receivers)
         appendReceiver(receiver);
@@ -147,9 +152,9 @@ Iec61850TimeSyncConfig Iec61850ReceiverConfigWidget::timeSyncConfiguration() con
     Iec61850TimeSyncConfig config;
     config.enabled = m_ui->chk_timesync_enable->isChecked();
     config.serverIp = m_ui->le_timesync_server->text().trimmed();
-    config.interfaceName = m_ui->rdo_receiver_direct->isChecked()
+    config.interfaceName = (m_ui->rdo_receiver_direct->isChecked() && !m_dualNetworkEnabled)
         ? m_ui->cmb_timesync_interface->currentData().toString().trimmed()
-        : m_carrierInterface;
+        : m_carrierInterfaceA;
     return config;
 }
 
@@ -185,11 +190,16 @@ void Iec61850ReceiverConfigWidget::setInterfaces(const QStringList &interfaces)
 void Iec61850ReceiverConfigWidget::refreshMode()
 {
     const bool direct = m_ui->rdo_receiver_direct->isChecked();
+    m_ui->rdo_receiver_direct->setEnabled(!m_dualNetworkEnabled);
     // 共用网卡行已直接放入布局，分别控制现有控件，不依赖额外容器。
     m_ui->lbl_switch_interface->setVisible(!direct);
     m_ui->le_receiver_switch_interface->setVisible(!direct);
     m_ui->tbw_receiver_list->setColumnHidden(Interface, !direct);
-    m_ui->lbl_receiver_mode_hint->setText(direct
+    m_ui->tbw_receiver_list->setColumnHidden(IpA, !m_dualNetworkEnabled && m_useBNetwork);
+    m_ui->tbw_receiver_list->setColumnHidden(IpB, !m_dualNetworkEnabled && !m_useBNetwork);
+    m_ui->lbl_receiver_mode_hint->setText(m_dualNetworkEnabled
+        ? QStringLiteral("A/B 双网均通过交换机接入；每个接收方须分别填写 A、B 网 Client 源 IP。")
+        : direct
         ? QStringLiteral("各接收方分别直连不同网卡；两台远动机加一台后台需配置三张网卡。")
         : QStringLiteral("所有接收方与所选 IED 共用左侧网卡；请在左侧修改网卡，此处自动同步。"));
     refreshTimeSyncControls();
@@ -198,28 +208,52 @@ void Iec61850ReceiverConfigWidget::refreshMode()
 void Iec61850ReceiverConfigWidget::refreshTimeSyncControls()
 {
     const bool enabled = m_ui->chk_timesync_enable->isChecked();
-    const bool direct = m_ui->rdo_receiver_direct->isChecked();
+    const bool direct = m_ui->rdo_receiver_direct->isChecked() && !m_dualNetworkEnabled;
     m_ui->le_timesync_server->setEnabled(enabled);
     m_ui->cmb_timesync_interface->setEnabled(enabled && direct);
     m_ui->lbl_timesync_interface->setText(direct
-        ? QStringLiteral("对时网卡：") : QStringLiteral("共用左侧网卡："));
+        ? QStringLiteral("对时网卡：") : QStringLiteral("固定使用 A 网卡："));
 
-    const QString selected = direct ? m_timeSyncInterfaceDraft : m_carrierInterface;
+    const QString selected = direct ? m_timeSyncInterfaceDraft : m_carrierInterfaceA;
     const QStringList choices = direct ? m_interfaces
-        : (m_carrierInterface.isEmpty() ? QStringList() : QStringList{m_carrierInterface});
+        : (m_carrierInterfaceA.isEmpty() ? QStringList() : QStringList{m_carrierInterfaceA});
     fillInterfaces(m_ui->cmb_timesync_interface, choices, selected);
 }
 
 void Iec61850ReceiverConfigWidget::setCarrierInterface(const QString &interfaceName)
 {
     const QString carrier = interfaceName.trimmed();
-    if (m_carrierInterface == carrier)
+    QString &target = m_useBNetwork ? m_carrierInterfaceB : m_carrierInterfaceA;
+    if (target == carrier)
         return;
-    m_carrierInterface = carrier;
-    m_ui->le_receiver_switch_interface->setText(carrier);
+    target = carrier;
+    m_ui->le_receiver_switch_interface->setText(m_dualNetworkEnabled
+        ? QStringLiteral("A: %1；B: %2").arg(m_carrierInterfaceA, m_carrierInterfaceB)
+        : carrier);
     // 网卡改变重新校验并通知调用方；直连行的网卡草稿保持不变。
     refreshTimeSyncControls();
     timeSyncEdited();
+}
+
+void Iec61850ReceiverConfigWidget::setNetworkContext(
+    bool useB, bool dualNetwork, const QString &carrierA, const QString &carrierB)
+{
+    const bool wasLoading = m_loading;
+    m_loading = true;
+    m_useBNetwork = useB;
+    m_dualNetworkEnabled = dualNetwork;
+    m_carrierInterfaceA = carrierA.trimmed();
+    m_carrierInterfaceB = carrierB.trimmed();
+    // 双网不保留直连执行路径；切回单网后用户仍可重新选择直连。
+    if (m_dualNetworkEnabled)
+        m_ui->rdo_receiver_switch->setChecked(true);
+    m_ui->le_receiver_switch_interface->setText(m_dualNetworkEnabled
+        ? QStringLiteral("A: %1；B: %2").arg(m_carrierInterfaceA, m_carrierInterfaceB)
+        : (m_useBNetwork ? m_carrierInterfaceB : m_carrierInterfaceA));
+    refreshMode();
+    m_loading = wasLoading;
+    if (!m_loading)
+        edited();
 }
 
 void Iec61850ReceiverConfigWidget::edited()
@@ -243,11 +277,13 @@ void Iec61850ReceiverConfigWidget::timeSyncEdited()
 
 QString Iec61850ReceiverConfigWidget::validateConfiguration()
 {
-    QString error = Iec61850ReceiverConfigPolicy::validate(configuration());
+    QString error = Iec61850ReceiverConfigPolicy::validate(
+        configuration(), m_useBNetwork, m_dualNetworkEnabled);
     if (error.isEmpty()) {
         error = Iec61850TimeSyncConfigPolicy::validateInput(
-            timeSyncConfiguration(), m_ui->rdo_receiver_direct->isChecked(),
-            m_carrierInterface);
+            timeSyncConfiguration(),
+            m_ui->rdo_receiver_direct->isChecked() && !m_dualNetworkEnabled,
+            m_carrierInterfaceA);
     }
     m_ui->lbl_receiver_error->setText(error);
     return error;

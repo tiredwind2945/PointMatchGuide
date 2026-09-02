@@ -15,33 +15,42 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
         return QStringLiteral("MMS 端口应为 1～65535。");
     if (!editor->isEnabled())
         return QStringLiteral("接收方配置不可编辑，请检查工程配置。");
-    const auto fields = network->fields();
-    // 保存入口再同步一次，覆盖外部批量回填时阻塞控件信号的情形。
-    editor->setCarrierInterface(fields.netcard);
+    // 先固化当前正在编辑的一侧，再以 A/B 完整快照构建同一事务方案。
+    m_network->captureNetSlotFromUi(network->useBNetwork());
+    const NetConfigPair slotA = m_network->netSlotA();
+    const NetConfigPair slotB = m_network->netSlotB();
+    editor->setNetworkContext(network->useBNetwork(), network->dualNetworkEnabled(),
+                              slotA.netcard, slotB.netcard);
     const QString inputError = editor->validateConfiguration();
     if (!inputError.isEmpty())
         return inputError;
     const auto receivers = editor->configuration();
     const auto timeSync = editor->timeSyncConfiguration();
     ReceiverNetworkPlan plan;
-    const QString error = ReceiverNetworkPlanPolicy::build(receivers, fields, network->useBNetwork(),
+    const QString error = ReceiverNetworkPlanPolicy::build(receivers,
+        {slotA.netcard, slotA.ip, slotA.mask, {}},
+        {slotB.netcard, slotB.ip, slotB.mask, {}}, network->useBNetwork(),
         network->dualNetworkEnabled(), network->iedRows(), &plan);
     if (!error.isEmpty())
         return error;
     const QString timeSyncError = Iec61850TimeSyncConfigPolicy::appendToPlan(timeSync, &plan);
     if (!timeSyncError.isEmpty())
         return timeSyncError;
-    // 两种接入方式都以左侧网卡承载 IED IP；右侧不能反向覆盖左侧选择。
+    // 接收方配置只派生左侧 A/B 网卡，不允许右侧反向覆盖。
     auto config = DBManager::instance().loadProtocol61850Config(projectId);
     const bool useB = network->useBNetwork();
     config.netType = useB ? "B" : "A";
-    config.dualNetworkEnabled = false;
-    (useB ? config.netcardB : config.netcard) = fields.netcard;
-    (useB ? config.localIpB : config.localIp) = fields.ip.trimmed();
-    (useB ? config.localMaskB : config.localMask) = fields.mask.trimmed();
-    // 接收方方案不使用默认网关，不保存系统回填的无关网关作为待应用参数。
-    (useB ? config.localGatewayB : config.localGateway).clear();
-    config.selectedIeds = network->selectedVisibleIedNames();
+    config.dualNetworkEnabled = network->dualNetworkEnabled();
+    config.netcard = slotA.netcard;
+    config.localIp = slotA.ip.trimmed();
+    config.localMask = slotA.mask.trimmed();
+    config.localGateway.clear();
+    config.netcardB = slotB.netcard;
+    config.localIpB = slotB.ip.trimmed();
+    config.localMaskB = slotB.mask.trimmed();
+    config.localGatewayB.clear();
+    config.selectedIeds = config.dualNetworkEnabled
+        ? network->selectedIedNames() : network->selectedVisibleIedNames();
     config.scdFile = m_window->scdFile();
     config.version = m_61850Version;
     config.mmsPort = m_61850MmsPort;
@@ -49,7 +58,8 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
     config.svEnabled = m_61850SvEnabled;
     config.timeSync = Iec61850TimeSyncConfigPolicy::modeName(timeSync.enabled);
     config.sntpServer = timeSync.serverIp;
-    config.sntpInterface = timeSync.interfaceName;
+    // SNTP 固定跟随 A 网，持久化派生后的 A 网卡便于异步一致性核对。
+    config.sntpInterface = timeSync.enabled ? slotA.netcard : QString();
     config.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(receivers);
     config.remoteDeviceClientIp.clear();
     config.monitoringBackendClientIp.clear();
@@ -58,11 +68,13 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
     for (const auto &receiver : receivers.receivers) {
         if (!receiver.enabled)
             continue;
+        const QString summaryIp = (!config.dualNetworkEnabled && useB)
+            ? receiver.ipB : receiver.ip;
         if (receiver.role == "remote" && config.remoteDeviceClientIp.isEmpty()) {
-            config.remoteDeviceClientIp = receiver.ip;
+            config.remoteDeviceClientIp = summaryIp;
             config.remoteDeviceInterface = receiver.directInterface;
         } else if (receiver.role == "backend" && config.monitoringBackendClientIp.isEmpty()) {
-            config.monitoringBackendClientIp = receiver.ip;
+            config.monitoringBackendClientIp = summaryIp;
             config.monitoringBackendInterface = receiver.directInterface;
         }
     }
@@ -73,6 +85,5 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
     m_61850MonitoringBackendClientIp = config.monitoringBackendClientIp;
     m_61850RemoteDeviceInterface = config.remoteDeviceInterface;
     m_61850MonitoringBackendInterface = config.monitoringBackendInterface;
-    m_network->captureNetSlotFromUi(useB);
     return {};
 }

@@ -410,9 +410,18 @@ void MainWindow::update61850ClientReceiverStatus()
     const auto config = ui->w_61850_receiver_config->configuration();
     for (int row = 0; row < config.receivers.size(); ++row) {
         const auto &receiver = config.receivers[row];
-        ui->w_61850_receiver_config->setReceiverStatus(row,
-            receiver.enabled ? m_simu61850Ctrl->clientReceiverStatusForIp(receiver.ip)
-                             : QStringLiteral("未启用"));
+        QString status = QStringLiteral("未启用");
+        if (receiver.enabled) {
+            const QString statusA = m_simu61850Ctrl->clientReceiverStatusForIp(receiver.ip);
+            if (ui->w_61850_receiver_config->dualNetworkEnabled()) {
+                const QString statusB = m_simu61850Ctrl->clientReceiverStatusForIp(receiver.ipB);
+                status = QStringLiteral("A: %1；B: %2").arg(statusA, statusB);
+            } else {
+                status = ui->w_61850_receiver_config->useBNetwork()
+                    ? m_simu61850Ctrl->clientReceiverStatusForIp(receiver.ipB) : statusA;
+            }
+        }
+        ui->w_61850_receiver_config->setReceiverStatus(row, status);
     }
 }
 

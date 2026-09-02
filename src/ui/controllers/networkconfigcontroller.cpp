@@ -762,6 +762,9 @@ void NetworkConfigController::switchNet61850Network(bool toB)
     }
     // 刷新 IED 表 IP 列与行过滤
     refreshIedIpColumn();
+    ui->w_61850_receiver_config->setNetworkContext(toB,
+        network61850Widget()->dualNetworkEnabled(), m_61850NetA.netcard,
+        m_61850NetB.netcard);
 }
 
 void NetworkConfigController::refreshIedIpColumn()

@@ -9,14 +9,18 @@
 Iec61850ReceiverConfig Iec61850ReceiverConfigPolicy::defaults()
 {
     Iec61850ReceiverConfig config;
-    config.receivers = {{QStringLiteral("远动机1"), "remote", {}, {}, true},
-                        {QStringLiteral("远动机2"), "remote", {}, {}, true},
-                        {QStringLiteral("监控后台"), "backend", {}, {}, true}};
+    config.receivers = {{QStringLiteral("远动机1"), "remote", {}, {}, {}, true},
+                        {QStringLiteral("远动机2"), "remote", {}, {}, {}, true},
+                        {QStringLiteral("监控后台"), "backend", {}, {}, {}, true}};
     return config;
 }
 
-QString Iec61850ReceiverConfigPolicy::validate(const Iec61850ReceiverConfig &config)
+QString Iec61850ReceiverConfigPolicy::validate(
+    const Iec61850ReceiverConfig &config, bool useB, bool dualNetwork)
 {
+    if (dualNetwork && config.directLink)
+        return QStringLiteral("IEC 61850 A/B 双网仅支持交换机接入，请切换为交换机接入。");
+
     QSet<QString> names, ips, interfaces;
     int enabled = 0;
     for (const auto &receiver : config.receivers) {
@@ -29,15 +33,29 @@ QString Iec61850ReceiverConfigPolicy::validate(const Iec61850ReceiverConfig &con
         if (!receiver.enabled)
             continue;
         ++enabled;
-        const QString ip = receiver.ip.trimmed();
-        if (ip.isEmpty())
-            return name + QStringLiteral("：请填写 Client 源 IP");
-        const QString error = Iec61850NetworkValidation::validateClientAddress(ip, name, false);
-        if (!error.isEmpty())
-            return error;
-        if (ips.contains(ip))
-            return name + QStringLiteral("：Client 源 IP 与其他启用的接收方重复");
-        ips.insert(ip);
+        const auto validateLeg = [&](const QString &ip, const QString &leg) -> QString {
+            const QString address = ip.trimmed();
+            if (address.isEmpty())
+                return name + QStringLiteral("：请填写 %1 网 Client 源 IP").arg(leg);
+            const QString error = Iec61850NetworkValidation::validateClientAddress(
+                address, name + ' ' + leg + QStringLiteral("网"), false);
+            if (!error.isEmpty())
+                return error;
+            if (ips.contains(address))
+                return name + QStringLiteral("：%1 网 Client 源 IP 与其他已配置地址重复").arg(leg);
+            ips.insert(address);
+            return {};
+        };
+        if (dualNetwork || !useB) {
+            const QString error = validateLeg(receiver.ip, QStringLiteral("A"));
+            if (!error.isEmpty())
+                return error;
+        }
+        if (dualNetwork || useB) {
+            const QString error = validateLeg(receiver.ipB, QStringLiteral("B"));
+            if (!error.isEmpty())
+                return error;
+        }
         if (config.directLink) {
             const QString interfaceName = receiver.directInterface.trimmed();
             if (interfaceName.isEmpty())
@@ -49,8 +67,12 @@ QString Iec61850ReceiverConfigPolicy::validate(const Iec61850ReceiverConfig &con
     }
     if (enabled == 0)
         return QStringLiteral("请至少启用一个接收方");
-    if (!config.directLink && config.switchInterface.trimmed().isEmpty())
-        return QStringLiteral("请在左侧选择 IED 网卡，交换机接入共用该网卡");
+    if (!config.directLink) {
+        if ((dualNetwork || !useB) && config.switchInterface.trimmed().isEmpty())
+            return QStringLiteral("请先在左侧配置 A 网 IED 承载网卡，交换机接入共用该网卡");
+        if ((dualNetwork || useB) && config.switchInterfaceB.trimmed().isEmpty())
+            return QStringLiteral("请先在左侧配置 B 网 IED 承载网卡，交换机接入共用该网卡");
+    }
     return {};
 }
 
@@ -59,13 +81,14 @@ QString Iec61850ReceiverConfigPolicy::encode(const Iec61850ReceiverConfig &confi
     QJsonArray rows;
     for (const auto &receiver : config.receivers) {
         rows.append(QJsonObject{{"name", receiver.name.trimmed()}, {"role", receiver.role},
-                               {"ip", receiver.ip.trimmed()},
+                               {"ipA", receiver.ip.trimmed()}, {"ipB", receiver.ipB.trimmed()},
                                {"interface", receiver.directInterface.trimmed()},
                                {"enabled", receiver.enabled}});
     }
     return QString::fromUtf8(QJsonDocument(QJsonObject{
-        {"version", 1}, {"mode", config.directLink ? "direct" : "switch"},
-        {"switchInterface", config.switchInterface.trimmed()}, {"receivers", rows}
+        {"version", 2}, {"mode", config.directLink ? "direct" : "switch"},
+        {"switchInterfaceA", config.switchInterface.trimmed()},
+        {"switchInterfaceB", config.switchInterfaceB.trimmed()}, {"receivers", rows}
     }).toJson(QJsonDocument::Compact));
 }
 
@@ -76,24 +99,38 @@ bool Iec61850ReceiverConfigPolicy::decode(const QString &json, Iec61850ReceiverC
     const QJsonDocument document = QJsonDocument::fromJson(json.toUtf8());
     const QJsonObject object = document.object();
     const QString mode = object.value("mode").toString();
-    if (!document.isObject() || object.value("version").toDouble() != 1.0
-        || (mode != "direct" && mode != "switch") || !object.value("receivers").isArray()
-        || !object.value("switchInterface").isString())
+    const int version = object.value("version").toInt();
+    if (!document.isObject() || (version != 1 && version != 2)
+        || (mode != "direct" && mode != "switch") || !object.value("receivers").isArray())
         return false;
     Iec61850ReceiverConfig result;
     result.directLink = mode == "direct";
-    result.switchInterface = object.value("switchInterface").toString();
+    if (version == 1) {
+        if (!object.value("switchInterface").isString())
+            return false;
+        result.switchInterface = object.value("switchInterface").toString();
+    } else {
+        if (!object.value("switchInterfaceA").isString()
+            || !object.value("switchInterfaceB").isString())
+            return false;
+        result.switchInterface = object.value("switchInterfaceA").toString();
+        result.switchInterfaceB = object.value("switchInterfaceB").toString();
+    }
     for (const auto &value : object.value("receivers").toArray()) {
         if (!value.isObject())
             return false;
         const auto row = value.toObject();
         const QString role = row.value("role").toString();
+        const QString ipAKey = version == 1 ? QStringLiteral("ip") : QStringLiteral("ipA");
         if (!row.value("enabled").isBool() || !row.value("name").isString()
-            || !row.value("ip").isString() || !row.value("interface").isString()
+            || !row.value(ipAKey).isString() || !row.value("interface").isString()
+            || (version == 2 && !row.value("ipB").isString())
             || (role != "remote" && role != "backend"))
             return false;
         result.receivers.append({row.value("name").toString(), row.value("role").toString(),
-                                 row.value("ip").toString(), row.value("interface").toString(),
+                                 row.value(ipAKey).toString(),
+                                 version == 2 ? row.value("ipB").toString() : QString(),
+                                 row.value("interface").toString(),
                                  row.value("enabled").toBool()});
     }
     *config = result;

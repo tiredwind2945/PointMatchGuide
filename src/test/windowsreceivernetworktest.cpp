@@ -19,11 +19,12 @@ ReceiverNetworkPlan plan(bool direct)
 {
     ReceiverNetworkPlan value;
     value.directLink = direct;
-    value.carrier = "eth0";
-    value.mask = "255.255.255.0";
-    value.addresses = QStringList{"172.16.0.100", "172.16.0.101"};
+    ReceiverNetworkLeg networkLeg{"A", "eth0", "255.255.255.0",
+        {"172.16.0.100", "172.16.0.101"}, {}};
     for (int i = 0; i < 3; ++i)
-        value.peers.append({QStringLiteral("172.16.0.%1").arg(i + 1), direct ? QStringLiteral("eth%1").arg(i) : "eth0"});
+        networkLeg.peers.append({QStringLiteral("172.16.0.%1").arg(i + 1),
+            direct ? QStringLiteral("eth%1").arg(i) : "eth0"});
+    value.legs.append(networkLeg);
     return value;
 }
 struct FakeNetwork {
@@ -146,6 +147,20 @@ void WindowsReceiverNetworkTest::directAndSwitchResources()
         QVERIFY(resource.kind != "hostmode");
         if (resource.kind == "route") QCOMPARE(resource.value.toObject().value("dev").toString(), card1);
     }
+
+    auto dual = plan(false);
+    dual.legs.append({"B", "eth1", "255.255.255.0",
+        {"172.17.0.100", "172.17.0.101"},
+        {{"172.17.0.1", "eth1"}, {"172.17.0.2", "eth1"},
+         {"172.17.0.3", "eth1"}}});
+    QVector<ManagedNetworkResource> dualResources;
+    QVERIFY(WindowsNetworkResourcePolicy::build(dual, cards, &dualResources).isEmpty());
+    QCOMPARE(dualResources.size(), 12); // 两个 link、四个地址、六条精确回程路由。
+    QMap<QString, QJsonValue> dualValues;
+    for (const auto &resource : dualResources)
+        dualValues.insert(resource.kind + ':' + resource.key, resource.value);
+    QCOMPARE(dualValues.value("address:172.17.0.101").toObject().value("dev").toString(), card2);
+    QCOMPARE(dualValues.value("route:172.17.0.2").toObject().value("dev").toString(), card2);
 }
 
 void WindowsReceiverNetworkTest::invalidIdentityAndAliases()
@@ -160,23 +175,25 @@ void WindowsReceiverNetworkTest::invalidIdentityAndAliases()
     QVERIFY(!WindowsNetworkResourcePolicy::build(plan(true), mapping, &result).isEmpty());
     QVERIFY(!WindowsNetworkResourcePolicy::build(plan(false), cards, nullptr).isEmpty());
     auto config = plan(false);
-    config.carrier = QStringLiteral("以太网 2");
-    for (auto &peer : config.peers) peer.interfaceName = config.carrier;
+    config.legs.first().carrier = QStringLiteral("以太网 2");
+    for (auto &peer : config.legs.first().peers)
+        peer.interfaceName = config.legs.first().carrier;
 #ifdef Q_OS_WIN
-    QVERIFY(WindowsNetworkResourcePolicy::build(config, {{config.carrier, card1}}, &result).isEmpty());
+    QVERIFY(WindowsNetworkResourcePolicy::build(
+        config, {{config.legs.first().carrier, card1}}, &result).isEmpty());
     ReceiverNetworkPlan decoded;
     QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(config), &decoded));
 #else
     QVERIFY(!ReceiverNetworkPlanPolicy::validate(config).isEmpty());
 #endif
     for (const auto &bad : QStringList{"bad\nname", "bad;command", "../path", "bad\\path", ""}) {
-        config.carrier = bad;
-        for (auto &peer : config.peers) peer.interfaceName = bad;
+        config.legs.first().carrier = bad;
+        for (auto &peer : config.legs.first().peers) peer.interfaceName = bad;
         QVERIFY(!ReceiverNetworkPlanPolicy::validate(config).isEmpty());
     }
     for (const auto &ip : QStringList{"127.0.0.1", "224.0.0.1", "172.16.0.001", "172.16.1", " 172.16.0.100"}) {
         config = plan(false);
-        config.addresses[0] = ip;
+        config.legs.first().addresses[0] = ip;
         QVERIFY(!ReceiverNetworkPlanPolicy::validate(config).isEmpty());
     }
 }
@@ -224,7 +241,7 @@ void WindowsReceiverNetworkTest::switchRestoreAndBorrow()
     QCOMPARE(network.values, original);
     QVERIFY(network.apply(resources(true)).isEmpty());
     auto reduced = plan(true);
-    reduced.peers.removeLast();
+    reduced.legs.first().peers.removeLast();
     QVector<ManagedNetworkResource> next;
     QVERIFY(WindowsNetworkResourcePolicy::build(reduced, cards, &next).isEmpty());
     QVERIFY(network.apply(next).isEmpty());
@@ -238,11 +255,11 @@ void WindowsReceiverNetworkTest::receiverCountBoundaries()
 {
     for (const int count : {0, 1, 32, 33}) {
         auto value = plan(true);
-        value.peers.clear();
+        value.legs.first().peers.clear();
         QMap<QString, QString> mapping;
         for (int i = 0; i < count; ++i) {
             const QString name = QStringLiteral("eth%1").arg(i);
-            value.peers.append({QStringLiteral("172.16.0.%1").arg(i + 1), name});
+            value.legs.first().peers.append({QStringLiteral("172.16.0.%1").arg(i + 1), name});
             mapping.insert(name, QStringLiteral("{00000000-0000-0000-0000-%1}").arg(i + 1, 12, 16, QLatin1Char('0')));
         }
         QVector<ManagedNetworkResource> output;
@@ -413,7 +430,8 @@ int main(int argc, char **argv)
                 feedback->confirmations.append(QJsonObject{{"kind", "address"}, {"key", "172.16.0.101"}});
                 return QString("confirmation required");
             }
-            if (restore || value.peers.size() != 3 || args.at(1) == "--test-receiver-failure")
+            if (restore || value.legs.first().peers.size() != 3
+                || args.at(1) == "--test-receiver-failure")
                 return QStringLiteral("injected helper failure");
             return QString(); // 禁止在测试助手中调用任何网络写入函数。
             });

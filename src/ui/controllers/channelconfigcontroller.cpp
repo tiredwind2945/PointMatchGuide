@@ -33,9 +33,23 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui, MainWindow 
     auto *iedNetwork = ui->w_61850_network_config;
     // 主工程统一走接收方回程路由方案，不修改默认网关；独立工具仍展示网关。
     iedNetwork->setGatewayVisible(false);
+    const auto syncReceiverNetworkContext = [this, iedNetwork, editor]() {
+        NetConfigPair networkA = m_network->netSlotA();
+        NetConfigPair networkB = m_network->netSlotB();
+        (iedNetwork->useBNetwork() ? networkB : networkA).netcard =
+            iedNetwork->fields().netcard;
+        editor->setNetworkContext(iedNetwork->useBNetwork(),
+            iedNetwork->dualNetworkEnabled(), networkA.netcard, networkB.netcard);
+    };
     connect(iedNetwork, &Iec61850NetworkConfigWidget::networkCardSelectionChanged,
-            editor, &Iec61850ReceiverConfigWidget::setCarrierInterface);
-    editor->setCarrierInterface(iedNetwork->fields().netcard);
+            this, [syncReceiverNetworkContext](const QString &) {
+        syncReceiverNetworkContext();
+    });
+    connect(iedNetwork, &Iec61850NetworkConfigWidget::networkSideChanged,
+            this, [syncReceiverNetworkContext](bool) { syncReceiverNetworkContext(); });
+    connect(iedNetwork, &Iec61850NetworkConfigWidget::dualNetworkChanged,
+            this, [syncReceiverNetworkContext](bool) { syncReceiverNetworkContext(); });
+    syncReceiverNetworkContext();
     connect(ui->w_61850_network_config,
             &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
             this, [this]() {
@@ -62,7 +76,11 @@ static QString validateClientReportConfig(const Protocol61850Config &config)
 
 QString ChannelConfigController::refreshClientReceiverValidation()
 {
-    ui->w_61850_receiver_config->setCarrierInterface(ui->w_61850_network_config->fields().netcard);
+    auto *network = ui->w_61850_network_config;
+    m_network->captureNetSlotFromUi(network->useBNetwork());
+    ui->w_61850_receiver_config->setNetworkContext(network->useBNetwork(),
+        network->dualNetworkEnabled(), m_network->netSlotA().netcard,
+        m_network->netSlotB().netcard);
     return ui->w_61850_receiver_config->validateConfiguration();
 }
 
@@ -167,8 +185,9 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     m_network->refreshIedIpColumn();
     // 左侧配置全部回填后再刷新右侧，避免上个工程或 JSON 内的网卡快照成为来源。
     auto *editor = ui->w_61850_receiver_config;
-    editor->setCarrierInterface(networkWidget->fields().netcard);
     editor->setConfiguration(valid ? receivers : Iec61850ReceiverConfig{});
+    editor->setNetworkContext(networkWidget->useBNetwork(), cfg.dualNetworkEnabled,
+                              cfg.netcard, cfg.netcardB);
     editor->setTimeSyncConfiguration({
         Iec61850TimeSyncConfigPolicy::isEnabledMode(cfg.timeSync),
         cfg.sntpServer, cfg.sntpInterface});
@@ -274,6 +293,8 @@ QString ChannelConfigController::saveSection61850(int projectId)
     protoCfg.localIpB   = m_network->netSlotB().ip;
     protoCfg.localMaskB = m_network->netSlotB().mask;
     protoCfg.localGatewayB = m_network->netSlotB().gateway;
+    ui->w_61850_receiver_config->setNetworkContext(networkWidget->useBNetwork(),
+        networkWidget->dualNetworkEnabled(), protoCfg.netcard, protoCfg.netcardB);
     // SCD 由工程导入流程统一管理，网络配置页不再维护文件路径副本。
     protoCfg.scdFile    = m_window->scdFile();
     protoCfg.version    = m_61850Version;
@@ -355,11 +376,13 @@ QString ChannelConfigController::saveClientReceiverConfig(int projectId)
     for (const auto &receiver : config.receivers) {
         if (!receiver.enabled)
             continue;
+        const QString summaryIp = (saved.netType == QStringLiteral("B")
+            && !saved.dualNetworkEnabled) ? receiver.ipB : receiver.ip;
         if (receiver.role == "remote" && saved.remoteDeviceClientIp.isEmpty()) {
-            saved.remoteDeviceClientIp = receiver.ip;
+            saved.remoteDeviceClientIp = summaryIp;
             saved.remoteDeviceInterface = receiver.directInterface;
         } else if (receiver.role == "backend" && saved.monitoringBackendClientIp.isEmpty()) {
-            saved.monitoringBackendClientIp = receiver.ip;
+            saved.monitoringBackendClientIp = summaryIp;
             saved.monitoringBackendInterface = receiver.directInterface;
         }
     }

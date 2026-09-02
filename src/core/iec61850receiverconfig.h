@@ -3,24 +3,28 @@
 #include <QString>
 #include <QVector>
 
-// 接收方接线方案独立于 IEC 61850 A/B 网，保存方案不表示系统网络已应用。
+// 接收方接线方案保存 MMS Client 的 A/B 源地址；保存方案不表示系统网络已应用。
 struct Iec61850ReceiverEntry {
     QString name;
     QString role = QStringLiteral("remote");
-    QString ip;
+    QString ip; ///< A 网 Client 源 IP；保留字段名以兼容单网配置调用方。
+    QString ipB;
     QString directInterface;
     bool enabled = true;
 };
 
 struct Iec61850ReceiverConfig {
     bool directLink = false;
-    QString switchInterface; ///< 左侧 IED 承载网卡的派生快照，不是独立的网卡选择。
+    QString switchInterface; ///< A 网承载网卡派生快照，不是独立的网卡选择。
+    QString switchInterfaceB; ///< B 网承载网卡派生快照。
     QVector<Iec61850ReceiverEntry> receivers;
 };
 
 namespace Iec61850ReceiverConfigPolicy {
 Iec61850ReceiverConfig defaults();
-QString validate(const Iec61850ReceiverConfig &config);
+/// 双网仅允许交换机接入；单网仍保留原有直连能力。
+QString validate(const Iec61850ReceiverConfig &config, bool useB = false,
+                 bool dualNetwork = false);
 QString encode(const Iec61850ReceiverConfig &config);
 bool decode(const QString &json, Iec61850ReceiverConfig *config);
 }

@@ -31,19 +31,23 @@ QString WindowsNetworkResourcePolicy::build(const ReceiverNetworkPlan &plan,
         return error;
     QVector<ManagedNetworkResource> result;
     QSet<QString> cards, names;
-    for (const auto &peer : plan.peers) {
-        const QString id = interfaceIds.value(peer.interfaceName);
-        if (!validId(id) || (plan.directLink && cards.contains(id)))
-            return QStringLiteral("网卡未找到，或多个接收方实际选择了同一网卡：") + peer.interfaceName;
-        if (!names.contains(peer.interfaceName)) {
-            names.insert(peer.interfaceName);
-            cards.insert(id);
-            result.append({"link", id, true});
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &peer : networkLeg.peers) {
+            const QString id = interfaceIds.value(peer.interfaceName);
+            if (!validId(id) || (plan.directLink && cards.contains(id)))
+                return QStringLiteral("网卡未找到，或多个接收方实际选择了同一网卡：")
+                    + peer.interfaceName;
+            if (!names.contains(peer.interfaceName)) {
+                names.insert(peer.interfaceName);
+                cards.insert(id);
+                result.append({"link", id, true});
+            }
         }
+        const QString carrier = interfaceIds.value(networkLeg.carrier);
+        if (!validId(carrier) || !cards.contains(carrier))
+            return QStringLiteral("%1 网 IED 承载网卡未参与接收方网络。")
+                .arg(networkLeg.name);
     }
-    const QString carrier = interfaceIds.value(plan.carrier);
-    if (!validId(carrier) || !cards.contains(carrier))
-        return QStringLiteral("IED 承载网卡未参与接收方网络。");
     // 先设置收发模型，再添加地址与路由；恢复时先删除路由/地址，再恢复收发模型。
     if (plan.directLink) {
         for (const auto &id : cards) {
@@ -51,10 +55,14 @@ QString WindowsNetworkResourcePolicy::build(const ReceiverNetworkPlan &plan,
             result.append({"hostmode", id + "/receive", true});
         }
     }
-    for (const auto &ip : plan.addresses)
-        result.append({"address", ip, address(ip, carrier)});
-    for (const auto &peer : plan.peers)
-        result.append({"route", peer.ip, route(peer.ip, interfaceIds.value(peer.interfaceName))});
+    for (const auto &networkLeg : plan.legs) {
+        const QString carrier = interfaceIds.value(networkLeg.carrier);
+        for (const auto &ip : networkLeg.addresses)
+            result.append({"address", ip, address(ip, carrier)});
+        for (const auto &peer : networkLeg.peers)
+            result.append({"route", peer.ip,
+                route(peer.ip, interfaceIds.value(peer.interfaceName))});
+    }
     *output = result;
     return {};
 }

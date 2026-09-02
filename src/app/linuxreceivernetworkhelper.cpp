@@ -184,21 +184,30 @@ QVector<ManagedNetworkResource> resources(const ReceiverNetworkPlan &plan)
 {
     QVector<ManagedNetworkResource> result;
     QSet<QString> cards;
-    for (const auto &peer : plan.peers) {
-        if (!cards.contains(peer.interfaceName)) {
-            cards.insert(peer.interfaceName);
-            result.append({"link", peer.interfaceName, true});
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &peer : networkLeg.peers) {
+            if (!cards.contains(peer.interfaceName)) {
+                cards.insert(peer.interfaceName);
+                result.append({"link", peer.interfaceName, true});
+            }
         }
     }
     // 每个新增 IP 使用独立 /32，避免删除一个 primary 地址时内核连带删除同前缀 secondary。
     // 掩码用于方案同网段校验；不替换用户已有主 IP/前缀，也不生成隐式宽前缀路由。
-    for (const auto &ip : plan.addresses)
-        result.append({"address", ip, QJsonObject{{"dev", plan.carrier}, {"local", ip},
-            {"prefixlen", 32}, {"noprefixroute", true}, {"label", plan.carrier}}});
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &ip : networkLeg.addresses)
+            result.append({"address", ip, QJsonObject{{"dev", networkLeg.carrier},
+                {"local", ip}, {"prefixlen", 32}, {"noprefixroute", true},
+                {"label", networkLeg.carrier}}});
+    }
     // 两种接线都显式限定已配置接收方的回程网卡，避免被同网段既有宽前缀路由抢占。
-    for (const auto &peer : plan.peers)
-        result.append({"route", peer.ip, QJsonObject{{"dst", peer.ip + "/32"}, {"dev", peer.interfaceName},
-            {"scope", "link"}, {"protocol", LinuxNetworkResourceCodec::routeProtocol}}});
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &peer : networkLeg.peers)
+            result.append({"route", peer.ip,
+                QJsonObject{{"dst", peer.ip + "/32"}, {"dev", peer.interfaceName},
+                    {"scope", "link"},
+                    {"protocol", LinuxNetworkResourceCodec::routeProtocol}}});
+    }
     if (plan.directLink) {
         result.append({"sysctl", "net.ipv4.conf.all.arp_ignore", 0});
         for (const auto &card : cards) {
@@ -214,25 +223,36 @@ QVector<ManagedNetworkResource> resources(const ReceiverNetworkPlan &plan)
 QString verify(const ReceiverNetworkPlan &plan)
 {
     if (!plan.directLink) {
-        QJsonValue all, card;
+        QJsonValue all;
         QString error = readResource("sysctl", "net.ipv4.conf.all.arp_ignore", &all);
-        if (error.isEmpty())
-            error = readResource("sysctl", "net.ipv4.conf." + plan.carrier + ".arp_ignore", &card);
         if (!error.isEmpty())
             return error;
-        if (qMax(all.toInt(), card.toInt()) > 1)
-            return QStringLiteral("交换机网卡现有 ARP 应答限制不支持本方案，请检查系统配置。");
-    }
-    // 不以 ping 代替回程验证；逐服务源 IP 检查实际策略路由，避免 policy rule 绕过 main。
-    for (const auto &peer : plan.peers) {
-        for (const auto &source : plan.addresses) {
-            QJsonArray rows;
-            const QString error = query({"-j", "-4", "route", "get", peer.ip, "from", source}, &rows);
+        for (const auto &networkLeg : plan.legs) {
+            QJsonValue card;
+            error = readResource("sysctl",
+                "net.ipv4.conf." + networkLeg.carrier + ".arp_ignore", &card);
             if (!error.isEmpty())
                 return error;
-            if (rows.size() != 1 || rows.first().toObject().value("dev") != peer.interfaceName
-                || rows.first().toObject().contains("gateway"))
-                return QStringLiteral("实际回程与方案不符：%1 → %2，请检查策略路由。").arg(source, peer.ip);
+            if (qMax(all.toInt(), card.toInt()) > 1)
+                return QStringLiteral("%1 网交换机网卡现有 ARP 应答限制不支持本方案，请检查系统配置。")
+                    .arg(networkLeg.name);
+        }
+    }
+    // 不以 ping 代替回程验证；逐服务源 IP 检查实际策略路由，避免 policy rule 绕过 main。
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &peer : networkLeg.peers) {
+            for (const auto &source : networkLeg.addresses) {
+                QJsonArray rows;
+                const QString error = query(
+                    {"-j", "-4", "route", "get", peer.ip, "from", source}, &rows);
+                if (!error.isEmpty())
+                    return error;
+                if (rows.size() != 1
+                    || rows.first().toObject().value("dev") != peer.interfaceName
+                    || rows.first().toObject().contains("gateway"))
+                    return QStringLiteral("%1 网实际回程与方案不符：%2 → %3，请检查策略路由。")
+                        .arg(networkLeg.name, source, peer.ip);
+            }
         }
     }
     return {};

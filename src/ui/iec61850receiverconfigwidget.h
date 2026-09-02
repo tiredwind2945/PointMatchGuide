@@ -19,8 +19,13 @@ public:
     Iec61850TimeSyncConfig timeSyncConfiguration() const;
     void setTimeSyncConfiguration(const Iec61850TimeSyncConfig &config);
     void setInterfaces(const QStringList &interfaces);
-    /// 左侧 IED 网络是承载网卡的唯一来源；右侧只显示，不反向修改左侧。
+    /// 兼容入口：更新当前正在编辑的一侧承载网卡。
     void setCarrierInterface(const QString &interfaceName);
+    /// 左侧 A/B 网络是承载网卡的唯一来源；右侧只显示，不反向修改左侧。
+    void setNetworkContext(bool useB, bool dualNetwork,
+                           const QString &carrierA, const QString &carrierB);
+    bool dualNetworkEnabled() const { return m_dualNetworkEnabled; }
+    bool useBNetwork() const { return m_useBNetwork; }
     void setReceiverStatus(int row, const QString &status);
     /// 显示首次及运行期间的对时结果；配置错误与接收方通信状态各自独立。
     void setTimeSyncStatus(const QString &status, bool error = false);
@@ -35,7 +40,10 @@ private:
     void timeSyncEdited();
     std::unique_ptr<Ui::Iec61850ReceiverConfigWidget> m_ui;
     QStringList m_interfaces;
-    QString m_carrierInterface;
+    QString m_carrierInterfaceA;
+    QString m_carrierInterfaceB;
     QString m_timeSyncInterfaceDraft;
+    bool m_useBNetwork = false;
+    bool m_dualNetworkEnabled = false;
     bool m_loading = false;
 };

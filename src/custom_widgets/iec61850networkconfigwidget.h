@@ -55,6 +55,7 @@ signals:
     /// 当前选择实际变化（包括配置回填、网卡刷新），仅用于同步展示。
     void networkCardSelectionChanged(const QString &netcard);
     void networkSideChanged(bool useB);
+    void dualNetworkChanged(bool enabled);
     void swapIedAddressesRequested();
     void copyIedAddressesRequested();
 

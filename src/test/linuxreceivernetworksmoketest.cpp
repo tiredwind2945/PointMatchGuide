@@ -35,18 +35,30 @@ int main(int argc, char **argv)
     };
     for (int i = 0; i < 4; ++i)
         if (!command({"link", "add", QStringLiteral("eth%1").arg(i), "type", "dummy"})) return 1;
+
+    // 先验证 A/B 交换机方案确实以一个事务应用两条腿，并能完整恢复。
+    ReceiverNetworkPlan dualPlan;
+    dualPlan.legs = {
+        {"A", "eth0", "255.255.255.0", {"172.16.0.100", "172.16.0.101"},
+         {{"172.16.0.1", "eth0"}}},
+        {"B", "eth1", "255.255.255.0", {"172.17.0.100", "172.17.0.101"},
+         {{"172.17.0.1", "eth1"}}}};
+    QString error = LinuxReceiverNetworkHelper::apply(dualPlan, false);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+    error = LinuxReceiverNetworkHelper::apply(dualPlan, true);
+    if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
+
     ReceiverNetworkPlan plan;
     plan.directLink = true;
-    plan.carrier = "eth0";
-    plan.mask = "255.255.255.0";
-    plan.addresses = QStringList{"172.16.0.100", "172.16.0.101"};
-    plan.peers = {{"172.16.0.1", "eth0"}, {"172.16.0.2", "eth1"}, {"172.16.0.3", "eth2"}};
-    QString error = LinuxReceiverNetworkHelper::apply(plan, false);
+    plan.legs.append({"A", "eth0", "255.255.255.0",
+        {"172.16.0.100", "172.16.0.101"},
+        {{"172.16.0.1", "eth0"}, {"172.16.0.2", "eth1"}, {"172.16.0.3", "eth2"}}});
+    error = LinuxReceiverNetworkHelper::apply(plan, false);
     if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
     // 实际搬迁服务地址和回程网卡，再恢复所有本工具创建的资源。
     plan.directLink = false;
-    plan.carrier = "eth3";
-    for (auto &peer : plan.peers) peer.interfaceName = "eth3";
+    plan.legs.first().carrier = "eth3";
+    for (auto &peer : plan.legs.first().peers) peer.interfaceName = "eth3";
     error = LinuxReceiverNetworkHelper::apply(plan, false);
     if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
     error = LinuxReceiverNetworkHelper::apply(plan, true);
@@ -91,8 +103,8 @@ int main(int argc, char **argv)
     if (!error.isEmpty()) { qCritical().noquote() << error; return 1; }
     // 模拟 USB 网卡移除：旧地址/路由随设备消失，旧接口记录不能卡住新网卡启动。
     if (!command({"link", "del", "eth3"})) return 1;
-    plan.carrier = "eth0";
-    for (auto &peer : plan.peers) peer.interfaceName = "eth0";
+    plan.legs.first().carrier = "eth0";
+    for (auto &peer : plan.legs.first().peers) peer.interfaceName = "eth0";
     ManagedNetworkFeedback feedback;
     error = LinuxReceiverNetworkHelper::apply(plan, false, &feedback);
     if (!error.isEmpty() || feedback.warnings.isEmpty()) { qCritical().noquote() << error; return 1; }

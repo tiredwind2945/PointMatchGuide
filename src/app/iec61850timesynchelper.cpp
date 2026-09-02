@@ -44,13 +44,16 @@ QString Iec61850TimeSyncHelper::synchronizeSystemClock(
     if (!config.enabled)
         return {};
 
-    // 网络方案首项是本机 61850 服务地址。现场通常有多张网卡，且 Windows
-    // 辅助地址使用 SkipAsSource，必须显式绑定该地址，不能依赖系统自动选源。
-    const QString localAddress = plan.addresses.value(0).trimmed();
+    // SNTP 固定跟随 A 网。现场通常有多张网卡，且 Windows 辅助地址使用
+    // SkipAsSource，必须显式绑定 A 网主地址，不能依赖系统自动选源。
+    const ReceiverNetworkLeg *aLeg = ReceiverNetworkPlanPolicy::leg(
+        plan, QStringLiteral("A"));
+    const QString localAddress = aLeg ? aLeg->addresses.value(0).trimmed() : QString();
     if (localAddress.isEmpty())
-        return QStringLiteral("SNTP 对时失败：本机 61850 服务 IP 为空");
+        return QStringLiteral("SNTP 对时失败：A 网本机 61850 服务 IP 为空");
 
     QJsonObject outcome{{QStringLiteral("attempted"), true},
+                        {QStringLiteral("networkLeg"), QStringLiteral("A")},
                         {QStringLiteral("server"), config.serverIp.trimmed()},
                         {QStringLiteral("localAddress"), localAddress}};
     PowerComm::TimeSync::SntpClient client;

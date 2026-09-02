@@ -46,17 +46,23 @@ QString Iec61850TimeSyncConfigPolicy::appendToPlan(
 {
     if (!plan)
         return QStringLiteral("对时网络方案输出为空。");
+    const ReceiverNetworkLeg *aLeg = ReceiverNetworkPlanPolicy::leg(*plan, QStringLiteral("A"));
+    if (config.enabled && !aLeg)
+        return QStringLiteral("SNTP 对时固定使用 A 网，请先配置并启用 A 网。");
     const QString inputError = validateInput(
-        config, plan->directLink, plan->carrier);
+        config, plan->directLink, aLeg ? aLeg->carrier : QString());
     if (!inputError.isEmpty() || !config.enabled)
         return inputError;
 
     const QString serverIp = config.serverIp.trimmed();
-    if (plan->addresses.contains(serverIp))
-        return QStringLiteral("对时装置 IP 与本机或 IED 服务 IP 冲突：") + serverIp;
+    for (const auto &networkLeg : plan->legs) {
+        if (networkLeg.addresses.contains(serverIp))
+            return QStringLiteral("对时装置 IP 与 %1 网本机或 IED 服务 IP 冲突：%2")
+                .arg(networkLeg.name, serverIp);
+    }
     const QString expectedInterface = plan->directLink
-        ? config.interfaceName.trimmed() : plan->carrier;
-    for (const auto &peer : plan->peers) {
+        ? config.interfaceName.trimmed() : aLeg->carrier;
+    for (const auto &peer : aLeg->peers) {
         if (peer.ip != serverIp)
             continue;
         // 远动机或监控后台可以同时提供 SNTP。复用已有对端和主机路由，
@@ -68,7 +74,12 @@ QString Iec61850TimeSyncConfigPolicy::appendToPlan(
     }
 
     ReceiverNetworkPlan result = *plan;
-    result.peers.append({serverIp, expectedInterface});
+    for (auto &networkLeg : result.legs) {
+        if (networkLeg.name == QStringLiteral("A")) {
+            networkLeg.peers.append({serverIp, expectedInterface});
+            break;
+        }
+    }
     const QString planError = ReceiverNetworkPlanPolicy::validate(result);
     if (!planError.isEmpty())
         return QStringLiteral("对时装置网络配置无效：") + planError;
@@ -79,12 +90,16 @@ QString Iec61850TimeSyncConfigPolicy::appendToPlan(
 QString Iec61850TimeSyncConfigPolicy::validatePlanMembership(
     const Iec61850TimeSyncConfig &config, const ReceiverNetworkPlan &plan)
 {
-    const QString inputError = validateInput(config, plan.directLink, plan.carrier);
+    const ReceiverNetworkLeg *aLeg = ReceiverNetworkPlanPolicy::leg(plan, QStringLiteral("A"));
+    if (config.enabled && !aLeg)
+        return QStringLiteral("SNTP 对时网络方案缺少 A 网。");
+    const QString inputError = validateInput(
+        config, plan.directLink, aLeg ? aLeg->carrier : QString());
     if (!inputError.isEmpty() || !config.enabled)
         return inputError;
     const QString expectedInterface = plan.directLink
-        ? config.interfaceName.trimmed() : plan.carrier;
-    for (const auto &peer : plan.peers) {
+        ? config.interfaceName.trimmed() : aLeg->carrier;
+    for (const auto &peer : aLeg->peers) {
         if (peer.ip == config.serverIp.trimmed()
             && peer.interfaceName == expectedInterface) {
             return {};

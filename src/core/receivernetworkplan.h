@@ -7,22 +7,32 @@
 #include <QJsonArray>
 #include <QStringList>
 
-// 网络接线与 A/B 网无关；一份 IED 地址绑定在承载网卡，通过逐接收方回程路由共享。
 struct ReceiverNetworkPeer { QString ip; QString interfaceName; };
-struct ReceiverNetworkPlan {
-    bool directLink = false;
+/// 一条独立的 IEC 61850 网络腿；双网方案固定包含 A、B 两条腿。
+struct ReceiverNetworkLeg {
+    QString name;
     QString carrier;
     QString mask;
     QStringList addresses; // 首项为本机地址，其余为选中的 IED 地址。
     QVector<ReceiverNetworkPeer> peers;
+};
+struct ReceiverNetworkPlan {
+    bool directLink = false; // 仅单网允许直连；双网固定为交换机接入。
+    QVector<ReceiverNetworkLeg> legs;
     QJsonArray approvedMoves; // 单次请求的用户确认，不保存到工程配置；助手仍逐项匹配实际快照。
 };
 
 namespace ReceiverNetworkPlanPolicy {
 QString build(const Iec61850ReceiverConfig &receivers,
+              const Iec61850NetworkSettings &networkA,
+              const Iec61850NetworkSettings &networkB, bool useB, bool dualNetwork,
+              const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan);
+/// 单网兼容入口；双网调用必须显式提供 A/B 两套网络字段。
+QString build(const Iec61850ReceiverConfig &receivers,
               const Iec61850NetworkSettings &network, bool useB, bool dualNetwork,
               const QVector<Iec61850IedAddressRow> &ieds, ReceiverNetworkPlan *plan);
 QString validate(const ReceiverNetworkPlan &plan);
+const ReceiverNetworkLeg *leg(const ReceiverNetworkPlan &plan, const QString &name);
 QJsonObject encode(const ReceiverNetworkPlan &plan);
 bool decode(const QJsonObject &json, ReceiverNetworkPlan *plan);
 QString preview(const ReceiverNetworkPlan &plan);

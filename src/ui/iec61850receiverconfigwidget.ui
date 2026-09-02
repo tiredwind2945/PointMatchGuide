@@ -26,7 +26,7 @@
    <item>
     <widget class="QLabel" name="lbl_receiver_hint">
      <property name="text">
-      <string>远动机及监控后台作为 MMS Client 主动连接本工具。源 IP 仅用于识别接收方，不限制其他 Client 连入。接入方式独立于 IEC 61850 A/B 网。</string>
+      <string>远动机及监控后台作为 MMS Client 主动连接本工具。源 IP 仅用于识别接收方，不限制其他 Client 连入；A/B 双网仅支持交换机接入。</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>
@@ -142,14 +142,14 @@
       <item row="2" column="0">
        <widget class="QLabel" name="lbl_timesync_interface">
         <property name="text">
-         <string>对时网卡：</string>
+         <string>固定使用 A 网卡：</string>
         </property>
        </widget>
       </item>
       <item row="2" column="1">
        <widget class="QComboBox" name="cmb_timesync_interface">
         <property name="toolTip">
-         <string>交换机接入自动使用左侧 IED 承载网卡；多网卡直连时选择能够到达对时装置的网卡。</string>
+         <string>SNTP 固定使用 A 网主 IP 和 A 网承载网卡；单网直连时选择能够到达对时装置的网卡。</string>
         </property>
        </widget>
       </item>
@@ -207,7 +207,12 @@
      </column>
      <column>
       <property name="text">
-       <string>Client 源 IP</string>
+       <string>A 网 Client 源 IP</string>
+      </property>
+     </column>
+     <column>
+      <property name="text">
+       <string>B 网 Client 源 IP</string>
       </property>
      </column>
      <column>
@@ -253,7 +258,7 @@
    <item>
     <widget class="QLabel" name="lbl_receiver_apply_notice">
      <property name="text">
-      <string>Windows/Linux：通过左侧“保存并启动”统一保存 IED、接收方和可选 SNTP 对时配置，校验并应用网络；启用对时时须首次校时成功后才启动 61850 服务，Linux 随后每 60 秒持续重试至程序退出。两种方式均由左侧网卡承载 IED IP；交换机共用该网卡，直连则分别指定接收方及对时网卡且须包含左侧网卡。仅配置同网段单网服务，不修改默认网关、网桥、DHCP 或永久网络配置。切换前须停服务并调整实际接线；停止服务不会恢复网络，系统重启后需再次保存并启动。</string>
+      <string>Windows/Linux：通过左侧“保存并启动”统一保存并应用网络。A/B 双网仅支持交换机接入，一次性应用并回读两张网后启动同一个 MMS 服务；SNTP 固定使用 A 网，首次校时成功后才启动服务，Linux 随后每 60 秒持续重试。单网仍可使用原有直连方式。网络应用不修改默认网关、网桥、DHCP 或永久网络配置；GOOSE 暂不使用双网。</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>

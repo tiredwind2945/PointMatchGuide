@@ -192,35 +192,41 @@ QString verify(const ReceiverNetworkPlan &plan, const QMap<QString, QString> &id
     timer.start();
     while (true) {
         bool tentative = false;
-        for (const auto &ip : plan.addresses) {
-            MIB_IF_ROW2 link{};
-            QString error = interfaceRow(ids.value(plan.carrier), &link);
-            if (!error.isEmpty()) return error;
-            MIB_UNICASTIPADDRESS_ROW row{};
-            InitializeUnicastIpAddressEntry(&row);
-            row.InterfaceLuid = link.InterfaceLuid;
-            row.Address = addressOf(ip);
-            error = failure("检查服务地址 " + ip, GetUnicastIpAddressEntry(&row));
-            if (!error.isEmpty()) return error;
-            if (row.DadState == IpDadStateTentative) tentative = true;
-            else if (row.DadState != IpDadStatePreferred)
-                return QStringLiteral("地址 %1 未就绪或检测到重复地址（DAD=%2）。").arg(ip).arg(int(row.DadState));
+        for (const auto &networkLeg : plan.legs) {
+            for (const auto &ip : networkLeg.addresses) {
+                MIB_IF_ROW2 link{};
+                QString error = interfaceRow(ids.value(networkLeg.carrier), &link);
+                if (!error.isEmpty()) return error;
+                MIB_UNICASTIPADDRESS_ROW row{};
+                InitializeUnicastIpAddressEntry(&row);
+                row.InterfaceLuid = link.InterfaceLuid;
+                row.Address = addressOf(ip);
+                error = failure("检查服务地址 " + ip, GetUnicastIpAddressEntry(&row));
+                if (!error.isEmpty()) return error;
+                if (row.DadState == IpDadStateTentative) tentative = true;
+                else if (row.DadState != IpDadStatePreferred)
+                    return QStringLiteral("%1 网地址 %2 未就绪或检测到重复地址（DAD=%3）。")
+                        .arg(networkLeg.name, ip).arg(int(row.DadState));
+            }
         }
         if (!tentative) break;
         if (timer.elapsed() >= 15000) return QStringLiteral("等待地址重复检测超时，请检查网线及 IP 冲突。");
         QThread::msleep(100); // 仅助手进程等待，主界面不阻塞。
     }
-    for (const auto &peer : plan.peers) {
-        for (const auto &ip : plan.addresses) {
-            const auto source = addressOf(ip), destination = addressOf(peer.ip);
-            MIB_IPFORWARD_ROW2 route{};
-            SOCKADDR_INET bestSource{};
-            const QString error = failure("校验回程 " + ip + " → " + peer.ip,
-                GetBestRoute2(nullptr, 0, &source, &destination, 0, &route, &bestSource));
-            if (!error.isEmpty()) return error;
-            if (idFor(route.InterfaceLuid) != ids.value(peer.interfaceName)
-                || route.NextHop.Ipv4.sin_addr.s_addr != 0)
-                return QStringLiteral("实际回程网卡与接入方案不一致：%1 → %2。").arg(ip, peer.ip);
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &peer : networkLeg.peers) {
+            for (const auto &ip : networkLeg.addresses) {
+                const auto source = addressOf(ip), destination = addressOf(peer.ip);
+                MIB_IPFORWARD_ROW2 route{};
+                SOCKADDR_INET bestSource{};
+                const QString error = failure("校验回程 " + ip + " → " + peer.ip,
+                    GetBestRoute2(nullptr, 0, &source, &destination, 0, &route, &bestSource));
+                if (!error.isEmpty()) return error;
+                if (idFor(route.InterfaceLuid) != ids.value(peer.interfaceName)
+                    || route.NextHop.Ipv4.sin_addr.s_addr != 0)
+                    return QStringLiteral("%1 网实际回程网卡与接入方案不一致：%2 → %3。")
+                        .arg(networkLeg.name, ip, peer.ip);
+            }
         }
     }
     return {};

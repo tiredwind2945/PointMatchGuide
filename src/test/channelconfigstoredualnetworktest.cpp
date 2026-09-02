@@ -85,9 +85,13 @@ int main(int argc, char *argv[])
         config.sntpInterface = QStringLiteral("eth0");
         auto receivers = Iec61850ReceiverConfigPolicy::defaults();
         receivers.switchInterface = "eth0";
+        receivers.switchInterfaceB = "eth1";
         receivers.receivers[0].ip = "172.16.0.1";
         receivers.receivers[1].ip = "172.16.0.2";
         receivers.receivers[2].ip = "172.16.0.3";
+        receivers.receivers[0].ipB = "172.17.0.1";
+        receivers.receivers[1].ipB = "172.17.0.2";
+        receivers.receivers[2].ipB = "172.17.0.3";
         config.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(receivers);
         CHECK(store.saveProtocol61850Config(1, config), "save dual network config");
 
@@ -97,8 +101,10 @@ int main(int argc, char *argv[])
         Iec61850ReceiverConfig decoded;
         CHECK(Iec61850ReceiverConfigPolicy::decode(loaded.receiverNetworkJson, &decoded),
               "decode persisted receiver plan");
-        CHECK(decoded.receivers.size() == 3 && decoded.switchInterface == "eth0",
-              "third receiver must not be lost");
+        CHECK(decoded.receivers.size() == 3 && decoded.switchInterface == "eth0"
+                  && decoded.switchInterfaceB == "eth1"
+                  && decoded.receivers[2].ipB == "172.17.0.3",
+              "A/B receiver endpoints and third receiver must not be lost");
         auto changed = loaded;
         changed.mmsPort = 8102;
         CHECK(store.saveProtocol61850Config(1, changed), "update unrelated protocol setting");

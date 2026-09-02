@@ -63,8 +63,9 @@ void writeTimeSyncTrace(const QJsonObject &timeSync)
             << QStringLiteral("DIAG code=NO_RESPONSE_AFTER_TX %1").arg(diagnosis);
     }
     qCInfo(logCommPacketNtp).noquote()
-        << QStringLiteral("RESULT server=%1 local=%2 success=%3 offsetMs=%4 delayMs=%5 error=%6")
-               .arg(timeSync.value(QStringLiteral("server")).toString(),
+        << QStringLiteral("RESULT leg=%1 server=%2 local=%3 success=%4 offsetMs=%5 delayMs=%6 error=%7")
+               .arg(timeSync.value(QStringLiteral("networkLeg")).toString(QStringLiteral("A")),
+                    timeSync.value(QStringLiteral("server")).toString(),
                     timeSync.value(QStringLiteral("localAddress")).toString(),
                     timeSync.value(QStringLiteral("success")).toBool()
                         ? QStringLiteral("true") : QStringLiteral("false"))

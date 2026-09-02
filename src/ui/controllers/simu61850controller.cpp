@@ -900,10 +900,17 @@ void Simu61850Controller::reloadClientReadinessConfig()
         Iec61850ReceiverConfig receivers;
         if (Iec61850ReceiverConfigPolicy::decode(config.receiverNetworkJson, &receivers)) {
             for (const auto &receiver : receivers.receivers) {
-                if (receiver.enabled)
-                    m_clientReadinessConfig.receiverRoles.insert(receiver.ip.trimmed(),
-                        receiver.role == "remote" ? Iec61850ClientRole::RemoteDevice
-                                                  : Iec61850ClientRole::MonitoringBackend);
+                if (receiver.enabled) {
+                    const auto role = receiver.role == "remote"
+                        ? Iec61850ClientRole::RemoteDevice
+                        : Iec61850ClientRole::MonitoringBackend;
+                    if (!receiver.ip.trimmed().isEmpty())
+                        m_clientReadinessConfig.receiverRoles.insert(
+                            receiver.ip.trimmed(), role);
+                    if (!receiver.ipB.trimmed().isEmpty())
+                        m_clientReadinessConfig.receiverRoles.insert(
+                            receiver.ipB.trimmed(), role);
+                }
             }
         }
     }
