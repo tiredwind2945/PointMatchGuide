@@ -322,6 +322,12 @@ QVector<SequenceForwardingAttemptRecord> DBManager::loadSequenceForwardingAttemp
     return m_sequenceForwardingStore.loadAttempts(runId);
 }
 
+QHash<int, SequenceForwardingAcceptanceProgress>
+DBManager::loadSequenceForwardingAcceptanceProgress(int projectId)
+{
+    return m_sequenceForwardingStore.loadAcceptanceProgress(projectId);
+}
+
 SequenceForwardingRunRecord DBManager::loadLatestSequenceForwardingRun(int projectId)
 {
     return m_sequenceForwardingStore.loadLatestRun(projectId);

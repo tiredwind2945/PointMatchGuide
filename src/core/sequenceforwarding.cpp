@@ -13,6 +13,31 @@ bool SequenceForwardingItem::isGatewayNetworkAction() const
     return gatewayNetworkTarget(rcdReference).isValid();
 }
 
+void SequenceForwardingAcceptanceProgress::recordSuccessfulAttempt(
+    const QString &action, const QString &value)
+{
+    const QString normalizedValue = value.trimmed();
+    if (action == QLatin1String("YX_OFF")
+        || (action == QLatin1String("YX_WRITE") && normalizedValue == QStringLiteral("分"))) {
+        yxOffSucceeded = true;
+    } else if (action == QLatin1String("YX_ON")
+               || (action == QLatin1String("YX_WRITE")
+                   && normalizedValue == QStringLiteral("合"))) {
+        yxOnSucceeded = true;
+    } else if (action == QLatin1String("YC_WRITE")) {
+        ycSucceeded = true;
+    }
+}
+
+bool SequenceForwardingAcceptanceProgress::isAccepted(int pointType) const
+{
+    if (pointType == PointType::YX)
+        return yxOffSucceeded && yxOnSucceeded;
+    if (pointType == PointType::YC)
+        return ycSucceeded;
+    return false;
+}
+
 QString SequenceForwardingPolicy::resultStatusText(const QString &status)
 {
     if (status == QLatin1String("COMPLETED")) return QStringLiteral("已完成");

@@ -428,6 +428,9 @@ void SequenceForwardingController::reloadTaskTables()
         m_manualValues.clear();
         m_manualValuesProjectId = projectId;
     }
+    m_acceptanceProgress = projectId > 0
+        ? DBManager::instance().loadSequenceForwardingAcceptanceProgress(projectId)
+        : QHash<int, SequenceForwardingAcceptanceProgress>();
     loadConfig();
     reloadTaskTable(ui->tbw_sequence_forwarding_yx, PointType::YX);
     reloadTaskTable(ui->tbw_sequence_forwarding_yc, PointType::YC);
@@ -472,6 +475,7 @@ void SequenceForwardingController::reset()
     m_persistenceFailed = false;
     m_manualValues.clear();
     m_manualValuesProjectId = 0;
+    m_acceptanceProgress.clear();
     m_advancingManualYcPointId = 0;
     m_loadedProjectId = 0;
     m_taskTablesLoaded = false;
@@ -735,6 +739,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         QString code;
         QString executionState = QStringLiteral("不可执行");
         bool executable = false;
+        bool accepted = false;
         bool mergedChildInUse = false;
         if (hasRcd) {
             const auto candidates = mappingsByRcdPointId.value(rcd.id);
@@ -748,6 +753,10 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
             executionState = code.isEmpty() ? QStringLiteral("可执行")
                                             : QStringLiteral("不可执行");
             executable = code.isEmpty();
+            accepted = executable
+                && m_acceptanceProgress.value(rcd.id).isAccepted(pointType);
+            if (accepted)
+                executionState = QStringLiteral("已验收");
             if (!executable) {
                 if (code == QStringLiteral("UNMAPPED"))
                     ++unmappedCount;
@@ -872,7 +881,11 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         setStatusItem(table, row, kColumnMappingStatus, mappingStatus, mappingTone);
         setStatusItem(table, row, kColumnExecutionStatus, executionState,
                       executable ? StatusTone::Success : StatusTone::Error,
-                      executable ? QStringLiteral("已满足转发前置条件") : code);
+                      accepted
+                          ? (pointType == PointType::YX
+                                 ? QStringLiteral("已成功转发过一次分和一次合")
+                                 : QStringLiteral("已成功转发过至少一次遥测值"))
+                          : executable ? QStringLiteral("已满足转发前置条件") : code);
         setTextItem(table, row, kColumnSentValue, {});
         setTextItem(table, row, kColumnReason, code);
         setTextItem(table, row, kColumnFinishedAt, {});
@@ -943,6 +956,8 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
     mapping = effectiveMapping(rcd, mapping, m_taskScdByReference);
     const QString code = SequenceForwardingPolicy::executabilityCode(pointType, rcd, mapping);
     const bool executable = code.isEmpty();
+    const bool accepted = executable
+        && m_acceptanceProgress.value(rcdPointId).isAccepted(pointType);
     const QString mappingStatus = candidates.size() > 1 ? QStringLiteral("映射冲突")
         : mapping.scdPointId > 0 ? QStringLiteral("合成信号→子信号")
                                 : QStringLiteral("子信号未匹配 SCD");
@@ -976,8 +991,14 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
                               candidates.size() == 1 && mapping.scdPointId > 0
                                   ? StatusTone::Warning : StatusTone::Error);
                 setStatusItem(table, row, kColumnExecutionStatus,
-                    executable ? QStringLiteral("可执行") : QStringLiteral("不可执行"),
-                    executable ? StatusTone::Success : StatusTone::Error, code);
+                    accepted ? QStringLiteral("已验收")
+                             : executable ? QStringLiteral("可执行") : QStringLiteral("不可执行"),
+                    executable ? StatusTone::Success : StatusTone::Error,
+                    accepted
+                        ? (pointType == PointType::YX
+                               ? QStringLiteral("已成功转发过一次分和一次合")
+                               : QStringLiteral("已成功转发过至少一次遥测值"))
+                        : code);
                 table->item(row, kColumnReason)->setText(code);
                 table->item(row, kColumnSentValue)->setText({});
                 table->item(row, kColumnFinishedAt)->setText({});
@@ -1493,7 +1514,12 @@ bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
     QSet<int> selectedIds;
     for (const auto &item : snapshot)
         selectedIds.insert(item.rcdPointId);
-    SequenceForwardingTable::beginRun(tableForType(ui, pointType), selectedIds);
+    const bool singleManualRun = config.transferMode == SequenceForwardingTransferMode::Manual
+        && snapshot.size() == 1;
+    SequenceForwardingTable::beginRun(tableForType(ui, pointType), selectedIds,
+                                      singleManualRun);
+    // 已验收是跨多轮累计状态，自动任务也不能把未选中的已验收点降级为“未参与本轮”。
+    applyAcceptanceStatuses(tableForType(ui, pointType), pointType, selectedIds);
     m_advancingManualYcPointId = advanceManualYcAfterSuccess
         && config.transferMode == SequenceForwardingTransferMode::Manual
         && pointType == PointType::YC && snapshot.size() == 1
@@ -1570,13 +1596,36 @@ void SequenceForwardingController::updateRowState(const SequenceForwardingResult
     record.sentValue = result.sentValue;
     record.reason = result.reason;
     record.finishedAt = result.finishedAt;
-    SequenceForwardingTable::applyResult(tableForType(ui, result.item.pointType), record);
+    QTableWidget *table = tableForType(ui, result.item.pointType);
+    SequenceForwardingTable::applyResult(table, record);
+    applyAcceptanceStatuses(table, result.item.pointType);
     if (result.status == QLatin1String("COMPLETED"))
         ++m_runSucceededCounts[result.item.pointType];
     else if (result.status != QLatin1String("PENDING"))
         ++m_runFailedCounts[result.item.pointType];
     setRunStatistics(result.item.pointType, m_runSucceededCounts.value(result.item.pointType),
                      m_runFailedCounts.value(result.item.pointType));
+}
+
+void SequenceForwardingController::applyAcceptanceStatuses(
+    QTableWidget *table, int pointType, const QSet<int> &excludedRcdIds)
+{
+    if (!table)
+        return;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const int rcdPointId = rcdPointIdForRow(table, row);
+        const QTableWidgetItem *selection = table->item(row, kColumnSelect);
+        if (rcdPointId <= 0 || excludedRcdIds.contains(rcdPointId)
+            || !selection || !selection->data(kRoleExecutable).toBool()
+            || !m_acceptanceProgress.value(rcdPointId).isAccepted(pointType)) {
+            continue;
+        }
+        setStatusItem(table, row, kColumnExecutionStatus, QStringLiteral("已验收"),
+                      StatusTone::Success,
+                      pointType == PointType::YX
+                          ? QStringLiteral("已成功转发过一次分和一次合")
+                          : QStringLiteral("已成功转发过至少一次遥测值"));
+    }
 }
 
 void SequenceForwardingController::persistResult(const SequenceForwardingResult &result)
@@ -1619,7 +1668,10 @@ void SequenceForwardingController::persistAttempt(
         m_persistenceFailed = true;
         setStatusText(m_activePointType, QStringLiteral("尝试记录保存失败，正在停止任务。"));
         m_engine->stop();
+        return;
     }
+    if (copy.success)
+        m_acceptanceProgress[copy.rcdPointId].recordSuccessfulAttempt(copy.action, copy.value);
 }
 
 void SequenceForwardingController::finishActiveRun(int total, int completed, int succeeded, int failed,
@@ -1649,6 +1701,7 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
         }
         SequenceForwardingTable::applyResult(table, record);
     }
+    applyAcceptanceStatuses(table, m_activePointType);
     const auto summary = SequenceForwardingPolicy::summarizeResults({}, records);
     setRunStatistics(m_activePointType, summary.succeededCount, summary.failedCount);
     refilterTable(table);

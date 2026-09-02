@@ -157,6 +157,43 @@ int runStoreTests()
                       && attempts.at(1).attemptNo == 2 && attempts.at(1).success
                       && attempts.at(1).action == QStringLiteral("RETRY"),
                   "尝试历史应按队列与次数恢复且不覆盖");
+
+    // 验收进度跨运行聚合成功 attempt，失败和未知动作不得计入。
+    const int acceptanceRunId = store.beginRun(
+        1, PointType::YX, 1, config, QStringLiteral("acceptance"));
+    SequenceForwardingAttemptRecord acceptanceAttempt;
+    acceptanceAttempt.runId = acceptanceRunId;
+    acceptanceAttempt.queueIndex = 1;
+    acceptanceAttempt.rcdPointId = 30;
+    acceptanceAttempt.attemptNo = 1;
+    acceptanceAttempt.action = QStringLiteral("YX_WRITE");
+    acceptanceAttempt.value = QStringLiteral("合");
+    acceptanceAttempt.success = true;
+    acceptanceAttempt.finishedAt = QDateTime::currentDateTime();
+    ok &= require(store.saveAttempt(acceptanceAttempt), "遥信合成功应保存");
+    auto acceptance = store.loadAcceptanceProgress(1);
+    ok &= require(!acceptance.value(30).isAccepted(PointType::YX),
+                  "只有遥信合成功时不能验收");
+    acceptanceAttempt.attemptNo = 2;
+    acceptanceAttempt.action = QStringLiteral("YX_OFF");
+    acceptanceAttempt.value = QStringLiteral("分");
+    ok &= require(store.saveAttempt(acceptanceAttempt), "遥信分成功应保存");
+    acceptanceAttempt.rcdPointId = 40;
+    acceptanceAttempt.attemptNo = 3;
+    acceptanceAttempt.action = QStringLiteral("YC_WRITE");
+    acceptanceAttempt.value = QStringLiteral("40.1");
+    ok &= require(store.saveAttempt(acceptanceAttempt), "遥测成功应保存");
+    acceptanceAttempt.rcdPointId = 50;
+    acceptanceAttempt.attemptNo = 4;
+    acceptanceAttempt.action = QStringLiteral("YX_ON");
+    acceptanceAttempt.value = QStringLiteral("合");
+    acceptanceAttempt.success = false;
+    ok &= require(store.saveAttempt(acceptanceAttempt), "失败尝试仍应保存");
+    acceptance = store.loadAcceptanceProgress(1);
+    ok &= require(acceptance.value(30).isAccepted(PointType::YX)
+                      && acceptance.value(40).isAccepted(PointType::YC)
+                      && !acceptance.value(50).isAccepted(PointType::YX),
+                  "工程验收进度应跨运行恢复且只累计成功尝试");
     db.close();
     return ok ? 0 : 1;
 }

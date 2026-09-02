@@ -13,6 +13,8 @@ constexpr int SentValueColumn = 12;
 constexpr int ReasonColumn = 13;
 constexpr int FinishedAtColumn = 14;
 constexpr int RcdPointIdRole = Qt::UserRole + 2;
-void beginRun(QTableWidget *table, const QSet<int> &selectedRcdIds);
+/// 初始化本轮展示；单点手动任务可保留未参与行的既有状态和结果。
+void beginRun(QTableWidget *table, const QSet<int> &selectedRcdIds,
+              bool preserveUnselected = false);
 void applyResult(QTableWidget *table, const SequenceForwardingResultRecord &result);
 }

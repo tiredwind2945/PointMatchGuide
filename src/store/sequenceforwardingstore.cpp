@@ -470,3 +470,37 @@ QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(i
     }
     return attempts;
 }
+
+QHash<int, SequenceForwardingAcceptanceProgress>
+SequenceForwardingStore::loadAcceptanceProgress(int projectId) const
+{
+    QHash<int, SequenceForwardingAcceptanceProgress> progressByPoint;
+    if (projectId <= 0)
+        return progressByPoint;
+
+    QSqlQuery query(m_db);
+    query.prepare(
+        "SELECT a.rcd_point_id,"
+        "MAX(CASE WHEN a.action='YX_OFF' OR (a.action='YX_WRITE' AND TRIM(a.value)='分') "
+        "THEN 1 ELSE 0 END),"
+        "MAX(CASE WHEN a.action='YX_ON' OR (a.action='YX_WRITE' AND TRIM(a.value)='合') "
+        "THEN 1 ELSE 0 END),"
+        "MAX(CASE WHEN a.action='YC_WRITE' THEN 1 ELSE 0 END) "
+        "FROM sequence_forwarding_attempt a "
+        "INNER JOIN sequence_forwarding_run r ON r.id=a.run_id "
+        "WHERE r.project_id=? AND a.success=1 GROUP BY a.rcd_point_id");
+    query.addBindValue(projectId);
+    if (!query.exec())
+        return progressByPoint;
+    while (query.next()) {
+        const int rcdPointId = query.value(0).toInt();
+        if (rcdPointId <= 0)
+            continue;
+        SequenceForwardingAcceptanceProgress progress;
+        progress.yxOffSucceeded = query.value(1).toBool();
+        progress.yxOnSucceeded = query.value(2).toBool();
+        progress.ycSucceeded = query.value(3).toBool();
+        progressByPoint.insert(rcdPointId, progress);
+    }
+    return progressByPoint;
+}

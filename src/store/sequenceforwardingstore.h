@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QSqlDatabase>
+#include <QHash>
 #include <QVector>
 
 #include "core/sequenceforwarding.h"
@@ -31,6 +32,9 @@ public:
     bool saveResult(const SequenceForwardingResultRecord &result);
     bool saveAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadAttempts(int runId) const;
+    /// 聚合工程内全部成功 attempt，恢复跨多轮的逐点验收进度。
+    QHash<int, SequenceForwardingAcceptanceProgress> loadAcceptanceProgress(
+        int projectId) const;
     SequenceForwardingRunRecord loadLatestRun(int projectId) const;
     /// 按时间倒序读取可供报告页选择的历史运行。
     QVector<SequenceForwardingRunRecord> loadRuns(int projectId, int limit = 100) const;

@@ -613,6 +613,20 @@ int runPolicyTests()
     ok &= require(SequenceForwardingPolicy::formatYcValue(179.1) == QStringLiteral("179.1"),
                   "遥测发送值不得展开 double 的末尾二进制误差");
 
+    // 验收进度只累计成功 attempt：遥信分、合均成功，遥测任意一次成功。
+    SequenceForwardingAcceptanceProgress acceptance;
+    acceptance.recordSuccessfulAttempt(QStringLiteral("YX_WRITE"), QStringLiteral("合"));
+    ok &= require(!acceptance.isAccepted(PointType::YX),
+                  "遥信只成功一个状态时不能验收");
+    acceptance.recordSuccessfulAttempt(QStringLiteral("YX_OFF"), QStringLiteral("分"));
+    ok &= require(acceptance.isAccepted(PointType::YX),
+                  "遥信分、合均成功后应验收");
+    ok &= require(!acceptance.isAccepted(PointType::YC),
+                  "遥信成功记录不能误验收遥测");
+    acceptance.recordSuccessfulAttempt(QStringLiteral("YC_WRITE"), QStringLiteral("1.1"));
+    ok &= require(acceptance.isAccepted(PointType::YC),
+                  "遥测任意一次成功后应验收");
+
     // 同类型判定
     ok &= require(SequenceForwardingPolicy::isHomogeneous(
                       {item(1, 1, PointType::YX), item(2, 2, PointType::YX)}),

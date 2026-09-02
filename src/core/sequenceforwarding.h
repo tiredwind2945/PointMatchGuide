@@ -127,6 +127,19 @@ struct SequenceForwardingAttemptRecord
     QDateTime finishedAt;
 };
 
+/// 一个 RCD 点跨多轮发送累计的验收进度。
+struct SequenceForwardingAcceptanceProgress
+{
+    bool yxOffSucceeded = false;
+    bool yxOnSucceeded = false;
+    bool ycSucceeded = false;
+
+    /// 只记录已确认成功的 attempt；未知动作和值不改变进度。
+    void recordSuccessfulAttempt(const QString &action, const QString &value);
+    /// 遥信要求分、合均成功过；遥测任意一次成功即可验收。
+    bool isAccepted(int pointType) const;
+};
+
 /// 顺序转发模式的纯函数规则集合。
 ///
 /// 规则与上面的领域数据共用一个入口，保持无 UI、无网络依赖，

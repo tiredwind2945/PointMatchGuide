@@ -25,6 +25,14 @@ int main(int argc, char **argv)
     applyResult(&table, result);
     bool ok = table.item(0, StatusColumn)->text() == QStringLiteral("已完成")
         && table.item(1, SentValueColumn)->text() == result.sentValue;
+    // 手动单点开始时只重置当前点，其他行保留此前的状态和结果。
+    table.item(2, StatusColumn)->setText(QStringLiteral("历史状态"));
+    table.item(2, SentValueColumn)->setText(QStringLiteral("历史值"));
+    beginRun(&table, {1}, true);
+    ok &= table.item(0, StatusColumn)->text() == QStringLiteral("未执行")
+        && table.item(0, SentValueColumn)->text().isEmpty()
+        && table.item(2, StatusColumn)->text() == QStringLiteral("历史状态")
+        && table.item(2, SentValueColumn)->text() == QStringLiteral("历史值");
     // 第二轮缩小选择，所有显示行均应清掉旧运行的状态、值、原因和时刻。
     beginRun(&table, {1});
     for (int row = 0; row < 3; ++row) {

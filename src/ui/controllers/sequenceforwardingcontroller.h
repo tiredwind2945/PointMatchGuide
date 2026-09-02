@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QHash>
+#include <QSet>
 #include <QVector>
 
 #include "core/sequenceforwarding.h"
@@ -86,6 +87,9 @@ private:
                    const QVariant &singleInitialYxValue = {});
     void updateActionButtons();
     void updateRowState(const SequenceForwardingResult &result);
+    /// 将跨多轮累计达到条件的点统一标记为“已验收”。
+    void applyAcceptanceStatuses(QTableWidget *table, int pointType,
+                                 const QSet<int> &excludedRcdIds = {});
     void persistResult(const SequenceForwardingResult &result);
     void persistAttempt(const SequenceForwardingAttemptRecord &attempt);
     void finishActiveRun(int total, int completed, int succeeded, int failed,
@@ -109,6 +113,8 @@ private:
     /// 双击单点的下一次发送值；以稳定的 RCD 主键保存，页面重载不丢失。
     QHash<int, QVariant> m_manualValues;
     int m_manualValuesProjectId = 0;
+    /// 从成功 attempt 恢复并在本次运行中持续累计的逐点验收进度。
+    QHash<int, SequenceForwardingAcceptanceProgress> m_acceptanceProgress;
     /// 仅标记由双击发起的单点手动遥测，成功后推进下一次发送值。
     int m_advancingManualYcPointId = 0;
     /// 仅用于页面切换的轻量判断；导入完成时仍通过 reloadTaskTables 强制刷新。

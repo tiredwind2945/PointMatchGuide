@@ -202,6 +202,8 @@ private slots:
     void completionDoesNotOpenDialog();
     void doubleClickYcUsesDefaultAndAdvances();
     void failedDoubleClickYcKeepsCurrentValue();
+    void successfulValuesAccumulateAcceptance_data();
+    void successfulValuesAccumulateAcceptance();
     void childSignalNames_data();
     void childSignalNames();
     void duplicateChildNamesStayDistinct();
@@ -735,6 +737,43 @@ void SequenceForwardingSelectionTest::failedDoubleClickYcKeepsCurrentValue()
     QTRY_VERIFY(!engine.isRunning());
     QCOMPARE(transport.updateValues.size(), 1);
     QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
+}
+
+void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::newRow("YX-needs-off-and-on") << PointType::YX;
+    QTest::newRow("YC-needs-one-success") << PointType::YC;
+}
+
+void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
+{
+    QFETCH(int, type);
+    QVERIFY(seed(type, 1));
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    transport.yxValue = false; // 第一次遥信双击发送合，第二次发送分。
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    auto *table = page.table(type);
+
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.updateValues.size(), 1);
+    if (type == PointType::YX) {
+        QVERIFY(table->item(0, Status)->text() != QStringLiteral("已验收"));
+        QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                         Q_ARG(int, 0), Q_ARG(int, MasterName)));
+        QTRY_VERIFY(!engine.isRunning());
+        QCOMPARE(transport.updateValues.size(), 2);
+    }
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
+
+    // 验收来源是已落库成功 attempt，重载工程任务表后仍应恢复。
+    page.controller->reloadTaskTables();
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
 }
 
 void SequenceForwardingSelectionTest::childSignalNames_data()

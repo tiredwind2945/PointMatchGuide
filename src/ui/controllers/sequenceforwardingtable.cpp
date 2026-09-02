@@ -21,11 +21,15 @@ void put(QTableWidget *table, int row, int column, const QString &text)
 }
 }
 
-void SequenceForwardingTable::beginRun(QTableWidget *table, const QSet<int> &selectedRcdIds)
+void SequenceForwardingTable::beginRun(QTableWidget *table, const QSet<int> &selectedRcdIds,
+                                       bool preserveUnselected)
 {
     const QSignalBlocker blocker(table);
     for (int row = 0; row < table->rowCount(); ++row) {
         const bool selected = selectedRcdIds.contains(pointId(table, row));
+        // 手动逐点操作是连续核对过程，不能让本次未点击的行丢失既有结果。
+        if (!selected && preserveUnselected)
+            continue;
         put(table, row, StatusColumn, selected ? QStringLiteral("未执行") : QStringLiteral("未参与本轮"));
         for (int column : {SentValueColumn, ReasonColumn, FinishedAtColumn})
             put(table, row, column, {});

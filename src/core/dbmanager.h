@@ -231,6 +231,8 @@ public:
     bool markSequenceForwardingPointStarted(int runId, int queueIndex);
     bool saveSequenceForwardingAttempt(const SequenceForwardingAttemptRecord &attempt);
     QVector<SequenceForwardingAttemptRecord> loadSequenceForwardingAttempts(int runId);
+    QHash<int, SequenceForwardingAcceptanceProgress> loadSequenceForwardingAcceptanceProgress(
+        int projectId);
     SequenceForwardingRunRecord loadLatestSequenceForwardingRun(int projectId);
     QVector<SequenceForwardingRunRecord> loadSequenceForwardingRuns(int projectId, int limit = 100);
     QVector<SequenceForwardingRunRecord> loadLatestSequenceForwardingRuns(int projectId);
