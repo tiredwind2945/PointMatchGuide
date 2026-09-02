@@ -30,6 +30,7 @@ add_executable(pmg_sequenceforwardingselection_test
     ${PMG_SELECTION_SOURCE}/store/channelconfigstore.cpp
     ${PMG_SELECTION_SOURCE}/store/iedstore.cpp
     ${PMG_SELECTION_SOURCE}/store/pointtablestore.cpp
+    ${PMG_SELECTION_SOURCE}/store/pointtableimportconfigstore.cpp
     ${PMG_SELECTION_SOURCE}/store/mappingstore.cpp
     ${PMG_SELECTION_SOURCE}/store/pointmatchconfigstore.cpp
     ${PMG_SELECTION_SOURCE}/store/masterstationpointmatchstore.cpp

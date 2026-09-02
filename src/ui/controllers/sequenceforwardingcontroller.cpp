@@ -5,6 +5,7 @@
 #include "core/sequenceforwarding.h"
 #include "core/refmatcher.h"
 #include "core/gatewaynetworkpolicy.h" // 通信控制点没有 SCD 叶子，需单独展示与准入。
+#include "core/projectmanager.h"
 #include "custom_widgets/filterheaderview.h"
 #include "dbmanager.h"
 #include "ui/simuuihelper.h"
@@ -42,6 +43,16 @@
 #include <memory>
 
 namespace {
+
+/// 返回主站点表导入时已写入 master_point_no 的类型偏移，供页面还原 Excel 原始点号。
+int masterPointStoredOffset(int pointType, const PointTableImportConfig &config)
+{
+    if (pointType == PointType::YX)
+        return config.yxOffset;
+    if (pointType == PointType::YC)
+        return config.ycOffset;
+    return 0;
+}
 
 constexpr int kColumnSelect = 0;
 // 主站点表信息列：只从主站 Excel 点表取点号/点名作参考展示，不参与执行判定。
@@ -798,6 +809,9 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     const int projectId = DBManager::instance().currentProjectId();
     const auto rcdPoints = DBManager::instance().loadRcdPoints(projectId);
     const auto masterPoints = DBManager::instance().loadMasterPoints(projectId);
+    const auto importConfig = DBManager::instance().loadPointTableImportConfig(
+        projectId, ProjectManager::FT_POINT);
+    const int masterPointOffset = masterPointStoredOffset(pointType, importConfig);
     const auto mappings = DBManager::instance().loadPointMappings(projectId);
     const auto scdPoints = DBManager::instance().loadScdPoints(projectId);
     QHash<QString, ScdPointRecord> scdByReference;
@@ -883,9 +897,11 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         selectItem->setData(kRoleExecutable, executable);
         selectItem->setData(kRoleRcdPointId, spec.rcdPointId);
         table->setItem(row, kColumnSelect, selectItem.release());
-        // 主站点表信息只作参考展示，与顺序转发执行逻辑无关；实际执行以 RCD 为准。
+        // 主站点表信息只作参考展示；数据库点号已在导入时叠加本类型偏移，页面将其扣除，
+        // 不回写 master_point，也不改变仍以 RCD 为准的转发逻辑。
         setTextItem(table, row, kColumnMasterPointNo,
-                    hasMaster ? QString::number(master.masterPointNo)
+                    hasMaster ? QString::number(qint64(master.masterPointNo)
+                                                  - qint64(masterPointOffset))
                               : QStringLiteral("—"));
         setTextItem(table, row, kColumnMasterName,
                     hasMaster ? master.name : QStringLiteral("—"));

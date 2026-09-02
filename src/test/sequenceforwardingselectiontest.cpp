@@ -1,6 +1,7 @@
 #include "ui/controllers/sequenceforwardingcontroller.h"
 #include "core/dbmanager.h"
 #include "core/pointmatchtransport.h"
+#include "core/projectmanager.h"
 #include "core/sequenceforwardingengine.h"
 #include "import/rcdimportworker.h"
 #include "custom_widgets/filterheaderview.h"
@@ -17,7 +18,7 @@
 #include <memory>
 
 namespace {
-constexpr int Select = 0, MasterName = 2, Manual = 5, Child = 7, Reference = 8,
+constexpr int Select = 0, MasterPointNo = 1, MasterName = 2, Manual = 5, Child = 7, Reference = 8,
               Status = 11, Reason = 13;
 constexpr int ExecutableRole = Qt::UserRole + 1;
 
@@ -195,6 +196,8 @@ private slots:
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
     void globalTransferModeAppliesToBothTables();
+    void masterPointNumberRemovesSavedImportOffset_data();
+    void masterPointNumberRemovesSavedImportOffset();
     void doubleClickRequiresCommunicationReady_data();
     void doubleClickRequiresCommunicationReady();
     void doubleClickYxUsesInverseValue_data();
@@ -455,6 +458,44 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
                  DBManager::instance().currentProjectId()).transferMode,
              SequenceForwardingTransferMode::Automatic);
+}
+
+void SequenceForwardingSelectionTest::masterPointNumberRemovesSavedImportOffset_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::addColumn<int>("offset");
+    QTest::newRow("YX") << PointType::YX << 1000;
+    QTest::newRow("YC") << PointType::YC << 2000;
+}
+
+void SequenceForwardingSelectionTest::masterPointNumberRemovesSavedImportOffset()
+{
+    QFETCH(int, type);
+    QFETCH(int, offset);
+    QVERIFY(seed(type, 1));
+
+    auto &db = DBManager::instance();
+    constexpr int rawPointNo = 1;
+    QSqlQuery storedPoint(db.projectDb());
+    storedPoint.prepare(QStringLiteral(
+        "UPDATE master_point SET master_point_no=? WHERE project_id=? AND point_type=?"));
+    storedPoint.addBindValue(rawPointNo + offset);
+    storedPoint.addBindValue(db.currentProjectId());
+    storedPoint.addBindValue(type);
+    QVERIFY(storedPoint.exec());
+
+    PointTableImportConfig config;
+    config.fileType = ProjectManager::FT_POINT;
+    config.yxOffset = type == PointType::YX ? offset : 7;
+    config.ycOffset = type == PointType::YC ? offset : 9;
+    QVERIFY(db.savePointTableImportConfig(db.currentProjectId(), config));
+
+    Page page;
+    auto *table = page.table(type);
+    QCOMPARE(table->item(0, MasterPointNo)->text(), QString::number(rawPointNo));
+    // 页面还原只影响显示，数据库继续保留导入时加过偏移的点号。
+    QCOMPARE(db.loadMasterPoints(db.currentProjectId()).constFirst().masterPointNo,
+             rawPointNo + offset);
 }
 
 void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady_data()
