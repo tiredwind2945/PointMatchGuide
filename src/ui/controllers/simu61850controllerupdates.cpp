@@ -52,8 +52,8 @@ quint64 Simu61850Controller::requestUpdate(const QString &ref, int pointType,
         return 0;
     const GatewayNetworkTarget networkTarget = gatewayNetworkTarget(ref);
     if (networkTarget.isValid()) {
-        // RCD 语义是“网络异常”：分(false)=通信正常/允许连接，
-        // 合(true)=通信异常/断开并禁止连接，因此 enabled 取反。
+        // RCD 语义是“网络异常”：分(false)=允许 Client 连接，
+        // 合(true)=断开当前连接但不阻止后续主动重连，因此 enabled 取反。
         const quint64 id = m_server->requestIedNetworkUpdate(
             networkTarget.iedName, networkTarget.networkLeg, !value.toBool());
         if (id)
