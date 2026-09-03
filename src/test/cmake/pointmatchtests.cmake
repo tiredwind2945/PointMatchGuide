@@ -292,6 +292,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.cpp
     pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.h
     pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp
+    pointmatch/sequenceforwarding/ui/sequenceforwardingmanualsession.cpp
     pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
     pointmatch/sequenceforwarding/ui/sequenceforwardingtable.h
     pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h

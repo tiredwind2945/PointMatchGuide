@@ -65,6 +65,47 @@ SequenceForwardingRunRecord SequenceForwardingPolicy::summarizeResults(
     return run;
 }
 
+SequenceForwardingManualSessionProgress SequenceForwardingPolicy::summarizeManualSession(
+    const QVector<SequenceForwardingResultRecord> &results,
+    const QVector<SequenceForwardingAttemptRecord> &attempts)
+{
+    SequenceForwardingManualSessionProgress summary;
+    QSet<int> attemptedPoints;
+    QHash<int, SequenceForwardingAcceptanceProgress> successfulValues;
+    for (const auto &attempt : attempts) {
+        if (attempt.rcdPointId <= 0)
+            continue;
+        attemptedPoints.insert(attempt.rcdPointId);
+        ++summary.attemptCount;
+        if (attempt.success) {
+            successfulValues[attempt.rcdPointId]
+                .recordSuccessfulAttempt(attempt.action, attempt.value);
+        }
+    }
+
+    for (const auto &result : results) {
+        SequenceForwardingManualTypeProgress *type = nullptr;
+        if (result.pointType == PointType::YX)
+            type = &summary.yx;
+        else if (result.pointType == PointType::YC)
+            type = &summary.yc;
+        if (!type)
+            continue;
+
+        ++type->totalCount;
+        if (attemptedPoints.contains(result.rcdPointId))
+            ++type->attemptedCount;
+        else
+            ++type->unattemptedCount;
+        if (result.pointType == PointType::YX) {
+            const auto progress = successfulValues.value(result.rcdPointId);
+            if (progress.yxOffSucceeded != progress.yxOnSucceeded)
+                ++type->singleStateCount;
+        }
+    }
+    return summary;
+}
+
 namespace SequenceForwardingPolicy {
 
 QString formatYcValue(double value)

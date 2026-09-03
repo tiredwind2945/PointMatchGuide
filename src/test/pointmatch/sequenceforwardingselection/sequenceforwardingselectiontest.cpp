@@ -15,6 +15,7 @@
 #include <QTest>
 #include <QTimer>
 #include <memory>
+#include <utility>
 
 namespace {
 constexpr int Select = 0, MasterPointNo = 1, MasterName = 2, Manual = 5, RcdReference = 6,
@@ -92,7 +93,8 @@ struct Page {
     QWidget owner;
     Ui::MainWindow ui{};
     std::unique_ptr<SequenceForwardingController> controller;
-    explicit Page(SequenceForwardingEngine *engine = nullptr)
+    explicit Page(SequenceForwardingEngine *engine = nullptr,
+                  SequenceForwardingController::ManualSessionConfirmation confirmation = {})
     {
 #define CONTROL(name, type) ui.name = ownedWidget<type>(owner)
         CONTROL(tbw_sequence_forwarding_yx, QTableWidget);
@@ -103,6 +105,7 @@ struct Page {
         CONTROL(btn_sequence_forwarding_yc_start, QPushButton);
         CONTROL(btn_sequence_forwarding_yc_pause, QPushButton);
         CONTROL(btn_sequence_forwarding_yc_stop, QPushButton);
+        CONTROL(btn_sequence_forwarding_manual_session, QPushButton);
         CONTROL(chk_sequence_forwarding_yx_failures_only, QCheckBox);
         CONTROL(chk_sequence_forwarding_yc_failures_only, QCheckBox);
         CONTROL(dsb_sequence_forwarding_yc_offset, QDoubleSpinBox);
@@ -140,6 +143,7 @@ struct Page {
         BIND(btn_sequence_forwarding_yc_start);
         BIND(btn_sequence_forwarding_yc_pause);
         BIND(btn_sequence_forwarding_yc_stop);
+        BIND(btn_sequence_forwarding_manual_session);
         BIND(chk_sequence_forwarding_yx_failures_only);
         BIND(chk_sequence_forwarding_yc_failures_only);
         BIND(dsb_sequence_forwarding_yc_offset);
@@ -166,7 +170,8 @@ struct Page {
         BIND(lbl_sequence_forwarding_yc_succeeded);
         BIND(lbl_sequence_forwarding_yc_failed);
 #undef BIND
-        controller = std::make_unique<SequenceForwardingController>(view, engine);
+        controller = std::make_unique<SequenceForwardingController>(
+            view, engine, std::move(confirmation));
         controller->init();
         controller->reloadTaskTables();
     }
@@ -179,6 +184,13 @@ struct Page {
         // 测量交互前先消费首次建表的布局事件，避免把初始化延迟误算成一次选择。
         QTest::qWait(100);
     }
+    void startManualSession()
+    {
+        ui.rdo_sequence_forwarding_manual->setChecked(true);
+        ui.btn_sequence_forwarding_manual_session->click();
+        QCOMPARE(ui.btn_sequence_forwarding_manual_session->text(),
+                 QStringLiteral("结束转发并生成报告"));
+    }
 };
 
 QString reference(int row, int child)
@@ -186,7 +198,7 @@ QString reference(int row, int child)
     return QStringLiteral("IEDLD/GGIO1$ST$Ind%1$stVal").arg(row * 10 + child);
 }
 
-bool seed(int type, int count)
+bool seed(int type, int count, int referenceBase = 0)
 {
     auto &db = DBManager::instance();
     const int project = db.currentProjectId();
@@ -204,11 +216,11 @@ bool seed(int type, int count)
         for (int child = 0; child < 2; ++child) {
             const int scd = db.saveScdPoint(project, ied, "point", {}, type,
                 type == PointType::YX ? "ST" : "MX", "LD", "GGIO", "1", "Ind", "stVal",
-                reference(row, child), "IED");
+                reference(row + referenceBase, child), "IED");
             if (child == 0)
                 firstScd = scd;
             ok &= scd > 0 && db.saveRcdMergedMember(project, rcd, child + 1,
-                                                     reference(row, child), child == 0) > 0;
+                                                     reference(row + referenceBase, child), child == 0) > 0;
         }
         ok &= rcd > 0 && master > 0
             && db.savePointMapping(project, firstScd, rcd, master, 0, 1.0, "AUTO") > 0;
@@ -239,6 +251,7 @@ private slots:
     void referenceColumnsAreHiddenByDefault();
     void masterPointNumberRemovesSavedImportOffset_data();
     void masterPointNumberRemovesSavedImportOffset();
+    void doubleClickNeedsStartedManualSession();
     void doubleClickRequiresCommunicationReady_data();
     void doubleClickRequiresCommunicationReady();
     void doubleClickYxUsesInverseValue_data();
@@ -250,6 +263,7 @@ private slots:
     void failedDoubleClickYcKeepsCurrentValue();
     void successfulValuesAccumulateAcceptance_data();
     void successfulValuesAccumulateAcceptance();
+    void incompleteManualSessionPromptsBeforeReport();
     void childSignalNames_data();
     void childSignalNames();
     void duplicateChildNamesStayDistinct();
@@ -494,6 +508,9 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
 
     // 一个全局选择同时控制两张任务表，并持久化为唯一的领域配置。
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    QVERIFY(!page.ui.btn_sequence_forwarding_manual_session->isHidden());
+    QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
+             QStringLiteral("开始手动转发"));
     QVERIFY(!page.table(PointType::YX)->isColumnHidden(Manual));
     QVERIFY(!page.table(PointType::YC)->isColumnHidden(Manual));
     QVERIFY(page.ui.btn_sequence_forwarding_yx_start->isHidden());
@@ -505,6 +522,7 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
              SequenceForwardingTransferMode::Manual);
 
     page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
+    QVERIFY(page.ui.btn_sequence_forwarding_manual_session->isHidden());
     QVERIFY(page.table(PointType::YX)->isColumnHidden(Manual));
     QVERIFY(page.table(PointType::YC)->isColumnHidden(Manual));
     QVERIFY(!page.ui.btn_sequence_forwarding_yx_start->isHidden());
@@ -560,6 +578,31 @@ void SequenceForwardingSelectionTest::masterPointNumberRemovesSavedImportOffset(
     // 页面还原只影响显示，数据库继续保留导入时加过偏移的点号。
     QCOMPARE(db.loadMasterPoints(db.currentProjectId()).constFirst().masterPointNo,
              rawPointNo + offset);
+}
+
+void SequenceForwardingSelectionTest::doubleClickNeedsStartedManualSession()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    auto *table = page.table(PointType::YX);
+
+    // 自动模式和仅切到手动但尚未开始批次时，双击都必须保持静默且不发送。
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QCOMPARE(transport.updateValues.size(), 0);
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QCOMPARE(transport.updateValues.size(), 0);
+    QVERIFY(!QApplication::activeModalWidget());
+
+    page.startManualSession();
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_COMPARE(transport.updateValues.size(), 1);
 }
 
 void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady_data()
@@ -621,7 +664,7 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
     transport.pointReadinessFailure = static_cast<PointMatchReadiness>(pointFailure);
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
-    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    page.startManualSession();
     auto *table = page.table(type);
 
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
@@ -654,27 +697,21 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
 void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue_data()
 {
     QTest::addColumn<bool>("modelValue");
-    QTest::addColumn<bool>("automaticMode");
     QTest::addColumn<bool>("expectedValue");
-    QTest::newRow("model-open-to-close") << false << false << true;
-    QTest::newRow("model-close-to-open") << true << false << false;
-    QTest::newRow("automatic-uses-model") << false << true << true;
+    QTest::newRow("model-open-to-close") << false << true;
+    QTest::newRow("model-close-to-open") << true << false;
 }
 
 void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
 {
     QFETCH(bool, modelValue);
-    QFETCH(bool, automaticMode);
     QFETCH(bool, expectedValue);
     QVERIFY(seed(PointType::YX, 1));
     RecordingTransport transport;
     transport.yxValue = modelValue;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
-    if (automaticMode)
-        page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
-    else
-        page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    page.startManualSession();
     auto *table = page.table(PointType::YX);
     QVERIFY(!table->cellWidget(0, Manual));
     table->clearSelection();
@@ -687,16 +724,8 @@ void SequenceForwardingSelectionTest::doubleClickYxUsesInverseValue()
     QCOMPARE(transport.updateValues.first(), QVariant(expectedValue));
     QCOMPARE(table->item(0, Manual)->text(),
              expectedValue ? QStringLiteral("合") : QStringLiteral("分"));
-    // 手动双击不能触发表格重新选择；自动模式的跟随行为不在此处约束。
-    if (!automaticMode)
-        QCOMPARE(selectionChanges.count(), 0);
-    if (automaticMode) {
-        // 双击是一次临时手动变位，不能改掉页面统一的自动转发配置。
-        QVERIFY(page.ui.rdo_sequence_forwarding_automatic->isChecked());
-        QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
-                     DBManager::instance().currentProjectId()).transferMode,
-                 SequenceForwardingTransferMode::Automatic);
-    }
+    // 手动双击不能触发表格重新选择或把当前行滚动到页面中央。
+    QCOMPARE(selectionChanges.count(), 0);
 }
 
 void SequenceForwardingSelectionTest::unreadableYxDoubleClickIsSilent()
@@ -706,7 +735,7 @@ void SequenceForwardingSelectionTest::unreadableYxDoubleClickIsSilent()
     transport.yxReadable = false;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
-    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    page.startManualSession();
     auto *table = page.table(PointType::YX);
 
     bool dialogOpened = false;
@@ -737,7 +766,7 @@ void SequenceForwardingSelectionTest::failedYxDoubleClickRetriesModelInverse()
     transport.completionResult = PointMatchTransport::UpdateResult::Rejected;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
-    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    page.startManualSession();
     auto *table = page.table(PointType::YX);
 
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
@@ -764,7 +793,7 @@ void SequenceForwardingSelectionTest::completionDoesNotOpenDialog()
     transport.completeUpdates = true;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
-    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    page.startManualSession();
     bool runFinished = false;
     connect(&engine, &SequenceForwardingEngine::finished, &page.owner,
             [&](int, int, int, int, SequenceForwardingFinishReason) {
@@ -798,7 +827,7 @@ void SequenceForwardingSelectionTest::doubleClickYcUsesDefaultAndAdvances()
     transport.completeUpdates = true;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
-    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    page.startManualSession();
     auto *table = page.table(PointType::YC);
     QVERIFY(table->item(0, Select)->data(ExecutableRole).toBool());
     QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
@@ -834,7 +863,7 @@ void SequenceForwardingSelectionTest::failedDoubleClickYcKeepsCurrentValue()
     transport.completionResult = PointMatchTransport::UpdateResult::Rejected;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
-    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    page.startManualSession();
     auto *table = page.table(PointType::YC);
 
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
@@ -860,11 +889,12 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
     transport.yxValue = false; // 第一次遥信双击发送合，第二次发送分。
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
-    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     auto *table = page.table(type);
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("可执行"));
     const qint64 readyIcon = table->item(0, Status)->icon().cacheKey();
     QVERIFY(readyIcon != 0);
+    page.startManualSession();
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("未执行"));
 
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
@@ -886,8 +916,71 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
     QVERIFY(acceptedIcon != readyIcon);
 
     // 验收来源是已落库成功 attempt，重载工程任务表后仍应恢复。
+    page.ui.btn_sequence_forwarding_manual_session->click();
+    QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
+             QStringLiteral("开始手动转发"));
     page.controller->reloadTaskTables();
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
+}
+
+void SequenceForwardingSelectionTest::incompleteManualSessionPromptsBeforeReport()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    // 两类点使用不同 Reference，避免测试数据自身把已有 SCD 点更新成另一类型。
+    QVERIFY(seed(PointType::YC, 1, 10));
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    transport.yxValue = false;
+    SequenceForwardingEngine engine(&transport);
+    bool warningSeen = false;
+    QString warningText;
+    Page page(&engine, [&](const QString &detail) {
+        warningSeen = true;
+        warningText = detail;
+        return true;
+    });
+    page.startManualSession();
+
+    // 同一遥信完成合、分两次发送；遥测尚未发送，整个会话仍只有一份运行记录。
+    auto *yxTable = page.table(PointType::YX);
+    for (int index = 0; index < 2; ++index) {
+        QVERIFY(QMetaObject::invokeMethod(yxTable, "cellDoubleClicked", Qt::DirectConnection,
+                                         Q_ARG(int, 0), Q_ARG(int, MasterName)));
+        QTRY_VERIFY(!engine.isRunning());
+    }
+
+    auto &db = DBManager::instance();
+    const auto running = db.loadLatestSequenceForwardingRun(db.currentProjectId());
+    QCOMPARE(running.pointType, PointType::Unknown);
+    QCOMPARE(db.loadSequenceForwardingResults(running.id).size(), 2);
+    QCOMPARE(db.loadSequenceForwardingAttempts(running.id).size(), 2);
+    const auto progress = SequenceForwardingPolicy::summarizeManualSession(
+        db.loadSequenceForwardingResults(running.id),
+        db.loadSequenceForwardingAttempts(running.id));
+    QCOMPARE(progress.yc.totalCount, 1);
+    QCOMPARE(progress.yc.unattemptedCount, 1);
+    QVERIFY(progress.hasCoverageWarning());
+    QVERIFY(db.loadSequenceForwardingRuns(db.currentProjectId(), 10).isEmpty());
+    QTRY_VERIFY(page.ui.btn_sequence_forwarding_manual_session->isEnabled());
+
+    page.ui.btn_sequence_forwarding_manual_session->click();
+    QVERIFY(warningSeen);
+    QVERIFY(warningText.contains(QStringLiteral("遥测：0/1，尚未开始")));
+    QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
+             QStringLiteral("开始手动转发"));
+
+    const auto runs = db.loadSequenceForwardingRuns(db.currentProjectId(), 10);
+    QCOMPARE(runs.size(), 1);
+    QCOMPARE(runs.first().pointType, PointType::Unknown);
+    QCOMPARE(runs.first().state, QStringLiteral("MANUALLY_ENDED_INCOMPLETE"));
+    QCOMPARE(runs.first().totalCount, 2);
+    const auto results = db.loadSequenceForwardingResults(runs.first().id);
+    const auto attempts = db.loadSequenceForwardingAttempts(runs.first().id);
+    QCOMPARE(results.size(), 2);
+    QCOMPARE(attempts.size(), 2);
+    QCOMPARE(attempts.at(0).attemptNo, 1);
+    QCOMPARE(attempts.at(1).attemptNo, 2);
+    QCOMPARE(results.at(1).status, QStringLiteral("PENDING"));
 }
 
 void SequenceForwardingSelectionTest::childSignalNames_data()

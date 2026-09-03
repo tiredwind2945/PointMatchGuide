@@ -57,6 +57,10 @@ int runStoreTests()
     ok &= require(runId > 0, "应创建顺序转发运行记录");
     ok &= require(store.beginRun(1, PointType::YK, 1, config, QString()) == 0,
                   "遥控不应创建顺序转发运行");
+    SequenceForwardingConfig automaticConfig = config;
+    automaticConfig.transferMode = SequenceForwardingTransferMode::Automatic;
+    ok &= require(store.beginRun(1, PointType::Unknown, 1, automaticConfig, QString()) == 0,
+                  "混合类型只允许用于手动转发批次");
 
     SequenceForwardingResultRecord result;
     result.runId = runId;
@@ -126,7 +130,8 @@ int runStoreTests()
     ok &= require(runs.size() >= 2 && runs.first().id == snapshotRunId,
                   "报告页应可按时间读取独立运行历史");
 
-    const int crashedRun = store.beginRunWithSnapshot(1, PointType::YC, {pending}, config, "crash");
+    const int crashedRun = store.beginRunWithSnapshot(
+        1, PointType::YC, {pending}, automaticConfig, "crash");
     ok &= require(store.markPointStarted(crashedRun, 1), "write-ahead mark must persist");
     ok &= require(!store.markPointStarted(crashedRun, 1), "duplicate dispatch mark must be rejected");
     ok &= require(store.recoverInterruptedRuns(1), "in-flight recovery must succeed");
@@ -134,6 +139,34 @@ int runStoreTests()
     ok &= require(store.loadResults(crashedRun).first().status == "UNKNOWN"
                   && recovered.processedCount == 1 && recovered.succeededCount == 0 && recovered.failedCount == 1,
                   "crash after dispatch must be unknown, never unexecuted or successful");
+
+    // 手动综合批次允许遥信和遥测共用运行，并允许同一点完成后再次双击发送。
+    SequenceForwardingItem manualYx = pending;
+    manualYx.rcdPointId = 31;
+    manualYx.scdPointId = 32;
+    manualYx.orderIndex = 1;
+    manualYx.pointType = PointType::YX;
+    manualYx.testValue.clear();
+    const int manualSessionId = store.beginRunWithSnapshot(
+        1, PointType::Unknown, {manualYx, pending}, config, QStringLiteral("manual session"));
+    ok &= require(manualSessionId > 0
+                      && store.loadResults(manualSessionId).size() == 2,
+                  "手动批次应原子保存遥信和遥测综合快照");
+    ok &= require(store.markPointStarted(manualSessionId, 1),
+                  "手动批次首次派发应成功");
+    SequenceForwardingResultRecord manualResult = store.loadResults(manualSessionId).first();
+    manualResult.status = QStringLiteral("COMPLETED");
+    manualResult.sentValue = QStringLiteral("合");
+    manualResult.finishedAt = QDateTime::currentDateTime();
+    ok &= require(store.saveResult(manualResult)
+                      && store.markPointStarted(manualSessionId, 1),
+                  "手动批次同一点完成后应允许再次派发");
+
+    const int emptySessionId = store.beginRunWithSnapshot(
+        1, PointType::Unknown, {pending}, config, QStringLiteral("empty session"));
+    ok &= require(emptySessionId > 0 && store.discardEmptyRun(emptySessionId)
+                      && store.loadResults(emptySessionId).isEmpty(),
+                  "没有写入尝试的空手动批次应可丢弃且不生成报告");
 
     // 尝试记录：同一点多次失败应保留多条历史，互不覆盖。
     SequenceForwardingAttemptRecord attempt1;

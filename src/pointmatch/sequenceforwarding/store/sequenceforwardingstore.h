@@ -27,6 +27,8 @@ public:
                              const QString &operatorName);
     bool finishRun(int runId, const QString &state, int processedCount,
                    int succeededCount, int failedCount);
+    /// 删除尚无写入尝试的空手动批次；已有审计记录的运行禁止删除。
+    bool discardEmptyRun(int runId);
     /// 首次派发前写入；若异常退出，IN_PROGRESS 只能恢复为 UNKNOWN，不能冒充未执行。
     bool markPointStarted(int runId, int queueIndex);
     bool saveResult(const SequenceForwardingResultRecord &result);

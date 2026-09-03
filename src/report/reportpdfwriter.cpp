@@ -44,7 +44,11 @@ QString masterStationStatusText(const QString &status)
 QString sequenceRunStateText(const QString &state)
 {
     if (state == QLatin1String("COMPLETED")) return QStringLiteral("完成");
+    if (state == QLatin1String("COMPLETED_WITH_ERRORS")) return QStringLiteral("完成（含失败）");
+    if (state == QLatin1String("MANUALLY_ENDED_INCOMPLETE")) return QStringLiteral("手动结束（未完成）");
     if (state == QLatin1String("STOPPED")) return QStringLiteral("已停止");
+    if (state == QLatin1String("INTERRUPTED")) return QStringLiteral("异常中断");
+    if (state == QLatin1String("PERSISTENCE_FAILED")) return QStringLiteral("记录保存失败");
     if (state == QLatin1String("START_FAILED")) return QStringLiteral("启动失败");
     if (state == QLatin1String("RUNNING")) return QStringLiteral("运行中");
     return state.isEmpty() ? QStringLiteral("未知") : state;
@@ -59,7 +63,8 @@ QString sequencePointTypeText(int pointType)
 {
     return pointType == PointType::YX ? QStringLiteral("遥信")
         : pointType == PointType::YC ? QStringLiteral("遥测")
-        : QStringLiteral("未知");
+        : pointType == PointType::Unknown ? QStringLiteral("遥信+遥测")
+                                         : QStringLiteral("未知");
 }
 
 } // namespace
@@ -422,11 +427,11 @@ bool ReportPdfWriter::writeSequenceForwarding(
     const QString interval = run.transferMode == SequenceForwardingTransferMode::Manual
         ? QStringLiteral("不适用") : QString::number(run.config.sendIntervalMs);
     const QString yxRule = run.transferMode == SequenceForwardingTransferMode::Manual
-        ? QStringLiteral("按表格设置值发送一次") : QStringLiteral("每点依次发送分、合");
+        ? QStringLiteral("双击时读取实时值并发送反值") : QStringLiteral("每点依次发送分、合");
     const QString ycRule = run.transferMode == SequenceForwardingTransferMode::Manual
-        ? QStringLiteral("按表格设置值发送")
+        ? QStringLiteral("双击发送下次值，成功后按偏移量递增")
         : QStringLiteral("RCD 点号 + %1").arg(run.config.ycValueOffset, 0, 'f', 3);
-    const QVector<QPair<QString, QString>> summary{
+    QVector<QPair<QString, QString>> summary{
         {QStringLiteral("工程名称"), projectName},
         {QStringLiteral("转发类型"), pointType},
         {QStringLiteral("转发方式"), sequenceForwardingTransferModeName(run.transferMode)},
@@ -441,6 +446,26 @@ bool ReportPdfWriter::writeSequenceForwarding(
         {QStringLiteral("任务点数"), QString::number(run.totalCount)},
         {QStringLiteral("已处理/成功/异常"), QStringLiteral("%1 / %2 / %3")
             .arg(run.processedCount).arg(run.succeededCount).arg(run.failedCount)}};
+    if (run.pointType == PointType::Unknown) {
+        // 综合手动批次按类型补充覆盖统计，便于现场直接识别漏测的整类点。
+        for (int type : {PointType::YX, PointType::YC}) {
+            QVector<SequenceForwardingResultRecord> typeResults;
+            for (const auto &result : results) {
+                if (result.pointType == type)
+                    typeResults.append(result);
+            }
+            if (typeResults.isEmpty())
+                continue;
+            SequenceForwardingRunRecord typeRun;
+            typeRun.totalCount = typeResults.size();
+            typeRun = SequenceForwardingPolicy::summarizeResults(typeRun, typeResults);
+            summary.append({pointTypeName(type) + QStringLiteral("（总/已处理/成功/异常/未执行）"),
+                QStringLiteral("%1 / %2 / %3 / %4 / %5")
+                    .arg(typeRun.totalCount).arg(typeRun.processedCount)
+                    .arg(typeRun.succeededCount).arg(typeRun.failedCount)
+                    .arg(typeRun.totalCount - typeRun.processedCount)});
+        }
+    }
     for (int index = 0; index < summary.size(); index += 2) {
         ensureSpace(20);
         keyValue(summary.at(index).first, summary.at(index).second, kMargin, half - 8);

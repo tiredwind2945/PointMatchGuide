@@ -14,6 +14,7 @@ add_executable(pmg_sequenceforwardingselection_test
     ${PMG_SELECTION_SOURCE}/projectdata/import/rcdimportworker.h
     ${PMG_SELECTION_SOURCE}/projectdata/mapping/mappingrebuild.cpp
     ${PMG_SELECTION_CONTROLLER_ROOT}/pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp
+    ${PMG_SELECTION_CONTROLLER_ROOT}/pointmatch/sequenceforwarding/ui/sequenceforwardingmanualsession.cpp
     ${PMG_SELECTION_CONTROLLER_ROOT}/pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h
     ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
     ${PMG_SELECTION_SOURCE}/ui/widgets/filterheaderview.cpp

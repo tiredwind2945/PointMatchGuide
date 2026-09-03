@@ -1,6 +1,5 @@
 #include "mainwindow.h"
 #include "app/mainwindowcontrollerbindings.h"
-#include <QTimer>
 #include "./ui_mainwindow.h"
 #include "ui/pages/import/importscddialog.h"
 #include "tools/launcher/applauncherdialog.h"
@@ -39,6 +38,8 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "simulation/models/simu104filterproxy.h"
 #include "simulation/models/simu61850filterproxy.h"
 #include "projectdata/validate/validatormanager.h"
+
+#include <QTimer>
 #include <QComboBox>
 #include <QApplication>
 #include <QMessageBox>
@@ -178,12 +179,7 @@ MainWindow::~MainWindow()
 void MainWindow::initUI()
 {
     this->setWindowTitle("自动对点向导");
-    // 窗口图标：SVG 必须先经 QPixmap 加载再包成 QIcon。
-    // 直接 QIcon("xxx.svg") 走 SVG 图标引擎（qsvgicon），在该 Qt 5.15.2 (msvc2019_64)
-    // 构建上会破坏堆导致启动闪退（已实测二分确认）；QPixmap 走图片格式插件（qsvg），
-    // 稳定可用（下方 logo 与 QSS 图片均走此路径）。
     this->setWindowIcon(QIcon(QPixmap(":/resources/appicon.svg")));
-    // 主页品牌 Logo 从内嵌资源加载，保留现有尺寸并等比缩放。
     ui->lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
@@ -219,6 +215,8 @@ void MainWindow::initUI()
             m_stationCheckCtrl->handleAllChannelsDisconnected();
         if (m_masterStationPointMatchController)
             m_masterStationPointMatchController->handleAllChannelsDisconnected();
+        if (m_sequenceForwardingController)
+            m_sequenceForwardingController->interruptManualSession();
         if (m_sequenceForwardingEngine)
             m_sequenceForwardingEngine->stop();
         if (m_simu104Ctrl)

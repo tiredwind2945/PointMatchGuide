@@ -628,6 +628,48 @@ int runPolicyTests()
     ok &= require(acceptance.isAccepted(PointType::YC),
                   "遥测任意一次成功后应验收");
 
+    // 手动批次结束提示只统计从未尝试的点；失败尝试不应误报为“未转发”。
+    QVector<SequenceForwardingResultRecord> manualResults(3);
+    manualResults[0].rcdPointId = 101;
+    manualResults[0].pointType = PointType::YX;
+    manualResults[1].rcdPointId = 102;
+    manualResults[1].pointType = PointType::YX;
+    manualResults[2].rcdPointId = 201;
+    manualResults[2].pointType = PointType::YC;
+    SequenceForwardingAttemptRecord yxOn;
+    yxOn.rcdPointId = 101;
+    yxOn.action = QStringLiteral("YX_WRITE");
+    yxOn.value = QStringLiteral("合");
+    yxOn.success = true;
+    SequenceForwardingAttemptRecord yxFailed = yxOn;
+    yxFailed.rcdPointId = 102;
+    yxFailed.success = false;
+    auto manualProgress = SequenceForwardingPolicy::summarizeManualSession(
+        manualResults, {yxOn, yxFailed});
+    ok &= require(manualProgress.hasAnyAttempt()
+                      && manualProgress.yx.totalCount == 2
+                      && manualProgress.yx.attemptedCount == 2
+                      && manualProgress.yx.unattemptedCount == 0
+                      && manualProgress.yx.singleStateCount == 1
+                      && manualProgress.yc.totalCount == 1
+                      && manualProgress.yc.attemptedCount == 0
+                      && manualProgress.yc.unattemptedCount == 1
+                      && manualProgress.hasCoverageWarning(),
+                  "手动批次应区分未转发、失败和遥信单状态");
+    SequenceForwardingAttemptRecord yxOff = yxOn;
+    yxOff.action = QStringLiteral("YX_WRITE");
+    yxOff.value = QStringLiteral("分");
+    SequenceForwardingAttemptRecord yc = yxOn;
+    yc.rcdPointId = 201;
+    yc.action = QStringLiteral("YC_WRITE");
+    yc.value = QStringLiteral("201.1");
+    manualProgress = SequenceForwardingPolicy::summarizeManualSession(
+        manualResults, {yxOn, yxFailed, yxOff, yc});
+    ok &= require(manualProgress.yx.singleStateCount == 0
+                      && manualProgress.yc.unattemptedCount == 0
+                      && !manualProgress.hasCoverageWarning(),
+                  "全部点已尝试且遥信分合齐全时不应提示遗漏");
+
     // 同类型判定
     ok &= require(SequenceForwardingPolicy::isHomogeneous(
                       {item(1, 1, PointType::YX), item(2, 2, PointType::YX)}),

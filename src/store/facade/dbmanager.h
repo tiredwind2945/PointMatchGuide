@@ -230,6 +230,7 @@ public:
         const SequenceForwardingConfig &config, const QString &operatorName);
     bool finishSequenceForwardingRun(int runId, const QString &state, int processedCount,
                                      int succeededCount, int failedCount);
+    bool discardEmptySequenceForwardingRun(int runId);
     bool saveSequenceForwardingResult(const SequenceForwardingResultRecord &result);
     bool markSequenceForwardingPointStarted(int runId, int queueIndex);
     bool saveSequenceForwardingAttempt(const SequenceForwardingAttemptRecord &attempt);

@@ -244,6 +244,7 @@ MasterStationPointMatchView masterStationPointMatch(Ui::MainWindow &ui)
 SequenceForwardingView sequenceForwarding(Ui::MainWindow &ui)
 {
     SequenceForwardingView view;
+    view.btn_sequence_forwarding_manual_session = ui.btn_sequence_forwarding_manual_session;
     view.btn_sequence_forwarding_yc_pause = ui.btn_sequence_forwarding_yc_pause;
     view.btn_sequence_forwarding_yc_start = ui.btn_sequence_forwarding_yc_start;
     view.btn_sequence_forwarding_yc_stop = ui.btn_sequence_forwarding_yc_stop;

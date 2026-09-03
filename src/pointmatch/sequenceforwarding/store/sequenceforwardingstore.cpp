@@ -143,8 +143,11 @@ int SequenceForwardingStore::beginRun(int projectId, int pointType, int totalCou
                                       const SequenceForwardingConfig &config,
                                       const QString &operatorName)
 {
+    const bool supportedType = pointType == PointType::YX || pointType == PointType::YC
+        || (pointType == PointType::Unknown
+            && config.transferMode == SequenceForwardingTransferMode::Manual);
     if (projectId <= 0 || totalCount <= 0 || config.retryCount < 0
-        || (pointType != PointType::YX && pointType != PointType::YC))
+        || !supportedType)
         return 0;
     QSqlQuery query(m_db);
     query.prepare(
@@ -211,9 +214,13 @@ bool SequenceForwardingStore::markPointStarted(int runId, int queueIndex)
 {
     QSqlQuery query(m_db);
     query.prepare("UPDATE sequence_forwarding_result SET status='IN_PROGRESS',sent_value=NULL,"
-                  "reason=NULL,finished_at=NULL WHERE run_id=? AND queue_index=? AND status='PENDING'");
+                  "reason=NULL,finished_at=NULL WHERE run_id=? AND queue_index=? AND ("
+                  "status='PENDING' OR (status IN ('COMPLETED','FAILED','PARTIAL','UNKNOWN') "
+                  "AND EXISTS(SELECT 1 FROM sequence_forwarding_run r WHERE r.id=? "
+                  "AND r.state='RUNNING' AND r.transfer_mode='MANUAL')))");
     query.addBindValue(runId);
     query.addBindValue(queueIndex);
+    query.addBindValue(runId);
     return query.exec() && query.numRowsAffected() == 1;
 }
 
@@ -243,6 +250,37 @@ bool SequenceForwardingStore::finishRun(int runId, const QString &state, int pro
     query.addBindValue(state);
     for (int i = 0; i < 4; ++i)
         query.addBindValue(runId);
+    if (!query.exec() || query.numRowsAffected() != 1 || !m_db.commit()) {
+        m_db.rollback();
+        return false;
+    }
+    return true;
+}
+
+bool SequenceForwardingStore::discardEmptyRun(int runId)
+{
+    if (runId <= 0 || !m_db.transaction())
+        return false;
+    // 测试库或外部调用方可能尚未启用 SQLite foreign_keys，不能依赖级联删除。
+    // 先确认没有发送尝试，再显式删除快照与运行，整个过程保持原子性。
+    QSqlQuery query(m_db);
+    query.prepare("SELECT state,EXISTS(SELECT 1 FROM sequence_forwarding_attempt WHERE run_id=?) "
+                  "FROM sequence_forwarding_run WHERE id=?");
+    query.addBindValue(runId);
+    query.addBindValue(runId);
+    if (!query.exec() || !query.next() || query.value(0).toString() != QLatin1String("RUNNING")
+        || query.value(1).toBool()) {
+        m_db.rollback();
+        return false;
+    }
+    query.prepare("DELETE FROM sequence_forwarding_result WHERE run_id=?");
+    query.addBindValue(runId);
+    if (!query.exec()) {
+        m_db.rollback();
+        return false;
+    }
+    query.prepare("DELETE FROM sequence_forwarding_run WHERE id=? AND state='RUNNING'");
+    query.addBindValue(runId);
     if (!query.exec() || query.numRowsAffected() != 1 || !m_db.commit()) {
         m_db.rollback();
         return false;
@@ -317,7 +355,7 @@ QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadRuns(int proje
         "SELECT id,project_id,point_type,state,total_count,processed_count,succeeded_count,failed_count,"
         "send_interval_ms,yc_value_offset,retry_count,transfer_mode,"
         "operator_name,started_at,finished_at FROM sequence_forwarding_run "
-        "WHERE project_id=? ORDER BY id DESC LIMIT ?");
+        "WHERE project_id=? AND state<>'RUNNING' ORDER BY id DESC LIMIT ?");
     query.addBindValue(projectId);
     query.addBindValue(limit);
     if (!query.exec())
@@ -450,7 +488,7 @@ QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(i
     QSqlQuery query(m_db);
     query.prepare("SELECT id,run_id,queue_index,rcd_point_id,attempt_no,action,value,success,"
                   "reason,started_at,finished_at FROM sequence_forwarding_attempt "
-                  "WHERE run_id=? ORDER BY queue_index,attempt_no");
+                  "WHERE run_id=? ORDER BY id");
     query.addBindValue(runId);
     if (!query.exec())
         return attempts;

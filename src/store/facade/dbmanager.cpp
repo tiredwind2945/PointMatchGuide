@@ -303,6 +303,11 @@ bool DBManager::finishSequenceForwardingRun(int runId, const QString &state, int
                                                succeededCount, failedCount);
 }
 
+bool DBManager::discardEmptySequenceForwardingRun(int runId)
+{
+    return m_sequenceForwardingStore.discardEmptyRun(runId);
+}
+
 bool DBManager::markSequenceForwardingPointStarted(int runId, int queueIndex)
 {
     return m_sequenceForwardingStore.markPointStarted(runId, queueIndex);

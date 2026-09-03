@@ -96,6 +96,29 @@ int runExcelReportTests()
                   && saved.read(3, 9).toString() == QStringLiteral("结果未知")
                   && saved.read(4, 9).toString() == QStringLiteral("未执行"),
                   "export must distinguish partial, unknown and pending");
+
+    // 一个手动批次合并遥信和遥测，但总计下仍要按类型显示覆盖情况。
+    run.pointType = PointType::Unknown;
+    run.state = QStringLiteral("MANUALLY_ENDED_INCOMPLETE");
+    run.totalCount = 2;
+    auto ycPending = result;
+    ycPending.queueIndex = 2;
+    ycPending.pointType = PointType::YC;
+    ycPending.pointName = QStringLiteral("母线电压");
+    ycPending.status = QStringLiteral("PENDING");
+    ycPending.sentValue.clear();
+    const QString mixedPath = output.filePath(QStringLiteral("mixed-manual.xlsx"));
+    ok &= require(ExcelReportWriter::exportSequenceForwardingReport(
+                      mixedPath, QStringLiteral("测试工程"), run, {result, ycPending}, {attempt}),
+                  "mixed manual report should export");
+    QXlsx::Document mixed(mixedPath);
+    mixed.selectSheet(QStringLiteral("转发报告"));
+    ok &= require(mixed.read(4, 2).toString() == QStringLiteral("遥信+遥测")
+                      && mixed.read(6, 2).toString() == QStringLiteral("手动结束（未完成）"),
+                  "mixed manual run should use readable type and terminal state");
+    ok &= require(mixed.read(19, 2).toString() == QStringLiteral("1 / 1 / 1 / 0 / 0")
+                      && mixed.read(20, 2).toString() == QStringLiteral("1 / 0 / 0 / 0 / 1"),
+                  "mixed manual report should preserve per-type coverage statistics");
     return ok ? 0 : 1;
 }
 

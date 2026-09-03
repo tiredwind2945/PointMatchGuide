@@ -12,6 +12,18 @@
 using namespace QXlsx;
 
 namespace {
+QString sequenceRunStateText(const QString &state)
+{
+    if (state == QLatin1String("COMPLETED")) return QStringLiteral("完成");
+    if (state == QLatin1String("COMPLETED_WITH_ERRORS")) return QStringLiteral("完成（含失败）");
+    if (state == QLatin1String("MANUALLY_ENDED_INCOMPLETE")) return QStringLiteral("手动结束（未完成）");
+    if (state == QLatin1String("STOPPED")) return QStringLiteral("已停止");
+    if (state == QLatin1String("INTERRUPTED")) return QStringLiteral("异常中断");
+    if (state == QLatin1String("PERSISTENCE_FAILED")) return QStringLiteral("记录保存失败");
+    if (state == QLatin1String("START_FAILED")) return QStringLiteral("启动失败");
+    return state;
+}
+
 // 表头与数据共用可见列索引；隐藏行不占用Excel行号。
 void writeVisibleValidationTable(Document &xlsx, QTableWidget *table)
 {
@@ -403,11 +415,11 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
         xlsx.write(1, 1, QStringLiteral("顺序转发执行记录"));
         const QString typeName = run.pointType == PointType::Unknown
             ? QStringLiteral("遥信+遥测") : pointTypeName(run.pointType);
-        const QVector<QPair<QString, QString>> details{
+        QVector<QPair<QString, QString>> details{
             {QStringLiteral("工程名称"), projectName},
             {QStringLiteral("转发类型"), typeName},
             {QStringLiteral("转发方式"), sequenceForwardingTransferModeName(run.transferMode)},
-            {QStringLiteral("运行状态"), run.state},
+            {QStringLiteral("运行状态"), sequenceRunStateText(run.state)},
             {QStringLiteral("操作人"), run.operatorName},
             {QStringLiteral("开始时间"), run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
             {QStringLiteral("结束时间"), run.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
@@ -415,9 +427,9 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
                 ? QStringLiteral("不适用") : run.pointType == PointType::Unknown
                 ? QStringLiteral("各类型独立配置") : QString::number(run.config.sendIntervalMs)},
             {QStringLiteral("遥信执行规则"), run.transferMode == SequenceForwardingTransferMode::Manual
-                ? QStringLiteral("按表格设置值发送一次") : QStringLiteral("每点依次发送分、合")},
+                ? QStringLiteral("双击时读取实时值并发送反值") : QStringLiteral("每点依次发送分、合")},
             {QStringLiteral("遥测发送规则"), run.transferMode == SequenceForwardingTransferMode::Manual
-                ? QStringLiteral("按表格设置值发送") : run.pointType == PointType::Unknown
+                ? QStringLiteral("双击发送下次值，成功后按偏移量递增") : run.pointType == PointType::Unknown
                 ? QStringLiteral("点号 + 各类型独立偏移量")
                 : QStringLiteral("点号 + %1").arg(run.config.ycValueOffset, 0, 'f', 3)},
             {QStringLiteral("每阶段重试"), run.transferMode == SequenceForwardingTransferMode::Manual
@@ -428,6 +440,26 @@ bool ExcelReportWriter::exportSequenceForwardingReport(
             {QStringLiteral("成功"), QString::number(run.succeededCount)},
             {QStringLiteral("异常"), QString::number(run.failedCount)},
             {QStringLiteral("未执行"), QString::number(qMax(0, run.totalCount - run.processedCount))}};
+        if (run.pointType == PointType::Unknown) {
+            // 综合手动批次除总计外再列出两类点，避免一种类型未转发被总数掩盖。
+            for (int pointType : {PointType::YX, PointType::YC}) {
+                QVector<SequenceForwardingResultRecord> typeResults;
+                for (const auto &result : results) {
+                    if (result.pointType == pointType)
+                        typeResults.append(result);
+                }
+                if (typeResults.isEmpty())
+                    continue;
+                SequenceForwardingRunRecord typeRun;
+                typeRun.totalCount = typeResults.size();
+                typeRun = SequenceForwardingPolicy::summarizeResults(typeRun, typeResults);
+                details.append({pointTypeName(pointType) + QStringLiteral("统计（总/已处理/成功/异常/未执行）"),
+                    QStringLiteral("%1 / %2 / %3 / %4 / %5")
+                        .arg(typeRun.totalCount).arg(typeRun.processedCount)
+                        .arg(typeRun.succeededCount).arg(typeRun.failedCount)
+                        .arg(typeRun.totalCount - typeRun.processedCount)});
+            }
+        }
         int row = 3;
         for (const auto &detail : details) {
             xlsx.write(row, 1, detail.first);

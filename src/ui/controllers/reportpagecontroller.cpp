@@ -38,6 +38,8 @@ QString sequenceRunStateText(const QString &state)
         return QStringLiteral("已完成");
     if (state == QLatin1String("COMPLETED_WITH_ERRORS"))
         return QStringLiteral("已完成（含失败）");
+    if (state == QLatin1String("MANUALLY_ENDED_INCOMPLETE"))
+        return QStringLiteral("手动结束（未完成）");
     if (state == QLatin1String("STOPPED"))
         return QStringLiteral("用户停止");
     if (state == QLatin1String("INTERRUPTED"))
@@ -45,6 +47,12 @@ QString sequenceRunStateText(const QString &state)
     if (state == QLatin1String("PERSISTENCE_FAILED"))
         return QStringLiteral("记录保存失败");
     return state;
+}
+
+QString sequenceRunPointTypeText(int pointType)
+{
+    return pointType == PointType::Unknown
+        ? QStringLiteral("遥信+遥测") : pointTypeName(pointType);
 }
 
 } // namespace
@@ -281,7 +289,7 @@ void ReportPageController::buildSequenceForwardingReport()
         const auto &run = m_sequenceRuns.at(index);
         m_view.cmb_rpt_sequence_run->addItem(
             QStringLiteral("%1 #%2 · %3 · %4 · %5")
-                .arg(pointTypeName(run.pointType)).arg(run.id)
+                .arg(sequenceRunPointTypeText(run.pointType)).arg(run.id)
                 .arg(run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")))
                 .arg(sequenceForwardingTransferModeName(run.transferMode))
                 .arg(sequenceRunStateText(run.state)), run.id);
@@ -311,16 +319,29 @@ void ReportPageController::buildSequenceForwardingReport()
         m_data.elapsed = QString::number(m_sequenceRun.startedAt.secsTo(m_sequenceRun.finishedAt))
             + QStringLiteral("s");
 
-    ReportTypeStat typeStat;
-    typeStat.type = pointTypeName(m_sequenceRun.pointType);
-    typeStat.total = m_sequenceRun.totalCount;
-    typeStat.executed = m_sequenceRun.processedCount;
-    typeStat.pass = m_sequenceRun.succeededCount;
-    typeStat.fail = m_sequenceRun.failedCount;
-    typeStat.unexecuted = qMax(0, m_sequenceRun.totalCount - m_sequenceRun.processedCount);
-    typeStat.rate = m_sequenceRun.processedCount > 0
-        ? 100.0 * m_sequenceRun.succeededCount / m_sequenceRun.processedCount : 0.0;
-    m_data.typeStats.append(typeStat);
+    // 手动批次可同时包含遥信和遥测，类型统计必须按逐点快照分别汇总。
+    for (int pointType : {PointType::YX, PointType::YC}) {
+        QVector<SequenceForwardingResultRecord> typeResults;
+        for (const auto &result : m_sequenceResults) {
+            if (result.pointType == pointType)
+                typeResults.append(result);
+        }
+        if (typeResults.isEmpty())
+            continue;
+        SequenceForwardingRunRecord typeRun;
+        typeRun.totalCount = typeResults.size();
+        typeRun = SequenceForwardingPolicy::summarizeResults(typeRun, typeResults);
+        ReportTypeStat typeStat;
+        typeStat.type = pointTypeName(pointType);
+        typeStat.total = typeRun.totalCount;
+        typeStat.executed = typeRun.processedCount;
+        typeStat.pass = typeRun.succeededCount;
+        typeStat.fail = typeRun.failedCount;
+        typeStat.unexecuted = qMax(0, typeRun.totalCount - typeRun.processedCount);
+        typeStat.rate = typeRun.processedCount > 0
+            ? 100.0 * typeRun.succeededCount / typeRun.processedCount : 0.0;
+        m_data.typeStats.append(typeStat);
+    }
 
     for (const auto &result : m_sequenceResults) {
         ReportRow row;
@@ -365,7 +386,7 @@ void ReportPageController::fillStatCards()
     if (!m_data.elapsed.isEmpty()) info << "对点耗时：" + m_data.elapsed;
     if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)
         && m_sequenceRun.isValid()) {
-        info << QStringLiteral("转发类型：") + pointTypeName(m_sequenceRun.pointType);
+        info << QStringLiteral("转发类型：") + sequenceRunPointTypeText(m_sequenceRun.pointType);
         info << QStringLiteral("开始：") + m_data.runStartTime;
         if (!m_data.runFinishTime.isEmpty()) info << QStringLiteral("结束：") + m_data.runFinishTime;
         info << QStringLiteral("运行状态：") + m_data.runState;

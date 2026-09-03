@@ -42,6 +42,7 @@ target_sources(pointmatchguide PRIVATE
     pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
     pointmatch/sequenceforwarding/store/sequenceforwardingstore.h
     pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp
+    pointmatch/sequenceforwarding/ui/sequenceforwardingmanualsession.cpp
     pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h
     pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
     pointmatch/sequenceforwarding/ui/sequenceforwardingtable.h

@@ -480,6 +480,10 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_config
     updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- state: RUNNING 运行中；COMPLETED 完成；COMPLETED_WITH_ERRORS 完成但含失败；
+-- STOPPED 用户停止；MANUALLY_ENDED_INCOMPLETE 手动确认结束但覆盖不完整；
+-- INTERRUPTED 通信/工程/程序关闭导致中断；PERSISTENCE_FAILED 记录保存失败；
+-- START_FAILED 启动失败。手动空批次直接删除，不保留运行记录。
 CREATE TABLE IF NOT EXISTS sequence_forwarding_run
 (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,

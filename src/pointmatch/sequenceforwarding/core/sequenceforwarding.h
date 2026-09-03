@@ -141,6 +141,31 @@ struct SequenceForwardingAcceptanceProgress
     bool isAccepted(int pointType) const;
 };
 
+/// 手动批次中某一类型的覆盖进度；失败尝试计入“已尝试”，不冒充“未转发”。
+struct SequenceForwardingManualTypeProgress
+{
+    int totalCount = 0;
+    int attemptedCount = 0;
+    int unattemptedCount = 0;
+    /// 仅用于遥信：本批次只成功发送过分、合其中一种状态的点数。
+    int singleStateCount = 0;
+};
+
+/// 手动批次结束前使用的覆盖摘要；由 Core 计算，UI 只负责组织确认文案。
+struct SequenceForwardingManualSessionProgress
+{
+    SequenceForwardingManualTypeProgress yx;
+    SequenceForwardingManualTypeProgress yc;
+    int attemptCount = 0;
+
+    bool hasAnyAttempt() const { return attemptCount > 0; }
+    bool hasCoverageWarning() const
+    {
+        return yx.unattemptedCount > 0 || yc.unattemptedCount > 0
+            || yx.singleStateCount > 0;
+    }
+};
+
 /// 顺序转发模式的纯函数规则集合。
 ///
 /// 规则与上面的领域数据共用一个入口，保持无 UI、无网络依赖，
@@ -151,6 +176,11 @@ namespace SequenceForwardingPolicy {
 QString resultStatusText(const QString &status);
 SequenceForwardingRunRecord summarizeResults(SequenceForwardingRunRecord run,
     const QVector<SequenceForwardingResultRecord> &results);
+
+/// 按当前手动批次的快照和 attempt 计算未转发及遥信单状态数量。
+SequenceForwardingManualSessionProgress summarizeManualSession(
+    const QVector<SequenceForwardingResultRecord> &results,
+    const QVector<SequenceForwardingAttemptRecord> &attempts);
 
 /// 一批任务项是否属于同一点类型（遥信或遥测）。
 bool isHomogeneous(const QVector<SequenceForwardingItem> &items);

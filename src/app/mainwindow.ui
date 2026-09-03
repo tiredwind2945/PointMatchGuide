@@ -166,8 +166,8 @@
            <rect>
             <x>0</x>
             <y>0</y>
-            <width>1262</width>
-            <height>678</height>
+            <width>639</width>
+            <height>527</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_9">
@@ -1509,8 +1509,8 @@
            <rect>
             <x>0</x>
             <y>0</y>
-            <width>1262</width>
-            <height>678</height>
+            <width>1046</width>
+            <height>408</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_4">
@@ -4159,12 +4159,12 @@
                    <property name="text">
                     <string>显示高级调试页面</string>
                    </property>
-                 </widget>
+                  </widget>
                  </item>
                  <item>
                   <widget class="QLabel" name="lbl_sequence_forwarding_transfer_mode_separator">
                    <property name="text">
-                    <string>|</string>
+                    <string>  |  </string>
                    </property>
                   </widget>
                  </item>
@@ -4206,6 +4206,32 @@
                    <property name="sizeHint" stdset="0">
                     <size>
                      <width>40</width>
+                     <height>20</height>
+                    </size>
+                   </property>
+                  </spacer>
+                 </item>
+                 <item>
+                  <widget class="QPushButton" name="btn_sequence_forwarding_manual_session">
+                   <property name="toolTip">
+                    <string>开始后，遥信和遥测双击发送记录将汇总到同一份手动转发报告</string>
+                   </property>
+                   <property name="text">
+                    <string>开始手动转发</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <spacer name="horizontalSpacer_3">
+                   <property name="orientation">
+                    <enum>Qt::Horizontal</enum>
+                   </property>
+                   <property name="sizeType">
+                    <enum>QSizePolicy::Minimum</enum>
+                   </property>
+                   <property name="sizeHint" stdset="0">
+                    <size>
+                     <width>24</width>
                      <height>20</height>
                     </size>
                    </property>
@@ -4260,42 +4286,42 @@
                       </widget>
                      </item>
                      <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yx_unmapped">
-                      <property name="text">
-                       <string>未映射：0</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yx_mapping_separator">
-                      <property name="text">
-                       <string>|</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yx_succeeded">
-                      <property name="text">
-                       <string>成功：0</string>
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yx_unmapped">
+                       <property name="text">
+                        <string>未映射：0</string>
                        </property>
                       </widget>
                      </item>
                      <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yx_failed">
-                      <property name="text">
-                       <string>失败：0</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yx_failure_separator">
-                      <property name="text">
-                       <string>|</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QCheckBox" name="chk_sequence_forwarding_yx_failures_only">
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yx_mapping_separator">
+                       <property name="text">
+                        <string>|</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yx_succeeded">
+                       <property name="text">
+                        <string>成功：0</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yx_failed">
+                       <property name="text">
+                        <string>失败：0</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yx_failure_separator">
+                       <property name="text">
+                        <string>|</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QCheckBox" name="chk_sequence_forwarding_yx_failures_only">
                        <property name="toolTip">
                         <string>仅显示本轮已执行失败的点；运行期间不可切换，避免隐藏当前执行点。</string>
                        </property>
@@ -4433,42 +4459,42 @@
                       </widget>
                      </item>
                      <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yc_unmapped">
-                      <property name="text">
-                       <string>未映射：0</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yc_mapping_separator">
-                      <property name="text">
-                       <string>|</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yc_succeeded">
-                      <property name="text">
-                       <string>成功：0</string>
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yc_unmapped">
+                       <property name="text">
+                        <string>未映射：0</string>
                        </property>
                       </widget>
                      </item>
                      <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yc_failed">
-                      <property name="text">
-                       <string>失败：0</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QLabel" name="lbl_sequence_forwarding_yc_failure_separator">
-                      <property name="text">
-                       <string>|</string>
-                      </property>
-                     </widget>
-                    </item>
-                    <item>
-                     <widget class="QCheckBox" name="chk_sequence_forwarding_yc_failures_only">
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yc_mapping_separator">
+                       <property name="text">
+                        <string>|</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yc_succeeded">
+                       <property name="text">
+                        <string>成功：0</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yc_failed">
+                       <property name="text">
+                        <string>失败：0</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QLabel" name="lbl_sequence_forwarding_yc_failure_separator">
+                       <property name="text">
+                        <string>|</string>
+                       </property>
+                      </widget>
+                     </item>
+                     <item>
+                      <widget class="QCheckBox" name="chk_sequence_forwarding_yc_failures_only">
                        <property name="toolTip">
                         <string>仅显示本轮已执行失败的点；运行期间不可切换，避免隐藏当前执行点。</string>
                        </property>
@@ -4986,8 +5012,8 @@
            <rect>
             <x>0</x>
             <y>0</y>
-            <width>465</width>
-            <height>578</height>
+            <width>1262</width>
+            <height>678</height>
            </rect>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_10">
@@ -5323,7 +5349,7 @@
  <resources/>
  <connections/>
  <buttongroups>
-  <buttongroup name="bgrp_simu104_control"/>
   <buttongroup name="bgrp_61850_sim_mode"/>
+  <buttongroup name="bgrp_simu104_control"/>
  </buttongroups>
 </ui>

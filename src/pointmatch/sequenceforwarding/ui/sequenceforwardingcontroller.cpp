@@ -39,6 +39,7 @@
 #include <qmath.h>
 
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -311,10 +312,12 @@ PointMappingRecord effectiveMapping(const RcdPointRecord &rcd,
 }  // namespace
 
 SequenceForwardingController::SequenceForwardingController(const SequenceForwardingView &view,
-                                                           SequenceForwardingEngine *engine)
+                                                           SequenceForwardingEngine *engine,
+                                                           ManualSessionConfirmation confirmation)
     : QObject(nullptr)
     , m_view(view)
     , m_engine(engine)
+    , m_manualSessionConfirmation(std::move(confirmation))
 {
     m_runtimeReasonRefreshTimer.setSingleShot(true);
     m_runtimeReasonRefreshTimer.setInterval(100);
@@ -333,6 +336,13 @@ void SequenceForwardingController::init()
             [this]() { startCurrentType(PointType::YX); });
     connect(m_view.btn_sequence_forwarding_yc_start, &QPushButton::clicked, this,
             [this]() { startCurrentType(PointType::YC); });
+    connect(m_view.btn_sequence_forwarding_manual_session, &QPushButton::clicked, this,
+            [this]() {
+        if (isManualSessionActive())
+            requestFinishManualSession();
+        else
+            startManualSession();
+    });
     const auto pauseOrResume = [this]() {
         if (!m_engine)
             return;
@@ -409,8 +419,11 @@ void SequenceForwardingController::init()
 
     if (m_engine) {
         connect(m_engine, &SequenceForwardingEngine::pointDispatching, this,
-                [this](int queueIndex, const SequenceForwardingItem &) {
-            if (!DBManager::instance().markSequenceForwardingPointStarted(m_activeRunId, queueIndex)) {
+                [this](int queueIndex, const SequenceForwardingItem &item) {
+            const int storedQueueIndex = persistedQueueIndex(queueIndex, item.rcdPointId);
+            if (storedQueueIndex <= 0
+                || !DBManager::instance().markSequenceForwardingPointStarted(
+                    m_activeRunId, storedQueueIndex)) {
                 m_persistenceFailed = true;
                 m_engine->stop(); // 写前标记失败，禁止向协议线程派发。
             }
@@ -481,7 +494,7 @@ void SequenceForwardingController::init()
 void SequenceForwardingController::reloadTaskTables()
 {
     // 运行队列已是不可变快照；运行中重载页面会掩盖实时状态，留待任务结束后刷新。
-    if (m_engine && m_engine->isRunning())
+    if ((m_engine && m_engine->isRunning()) || isManualSessionActive())
         return;
     m_runtimeReasonRefreshTimer.stop();
     m_runtimeUnavailableRows.clear();
@@ -520,9 +533,12 @@ void SequenceForwardingController::reset()
 {
     if (m_engine && m_engine->isRunning()) {
         m_resetPending = true;
+        m_manualSessionInterruptionPending = isManualSessionActive();
         m_engine->stop();
         return; // 在途写入尚未结算时保留 runId 和数据库生命周期。
     }
+    if (isManualSessionActive())
+        finishManualSession(QStringLiteral("INTERRUPTED"));
     m_resetPending = false;
     m_view.tbw_sequence_forwarding_yx->setRowCount(0);
     m_view.tbw_sequence_forwarding_yc->setRowCount(0);
@@ -535,6 +551,7 @@ void SequenceForwardingController::reset()
     m_activeRunId = 0;
     m_activeProjectId = 0;
     m_activePointType = PointType::Unknown;
+    clearManualSessionState();
     m_persistenceFailed = false;
     m_manualValues.clear();
     m_manualValuesProjectId = 0;
@@ -583,7 +600,7 @@ void SequenceForwardingController::setupTable(QTableWidget *table)
             return;
         const int pointType = table == m_view.tbw_sequence_forwarding_yx
             ? PointType::YX : PointType::YC;
-        // 遥信双击是一次明确的人工变位，不受页面当前自动/手动方式影响。
+        // 双击只作为已开始手动批次中的单点操作，自动模式不能隐式创建手动运行。
         startSinglePoint(table, pointType, row, pointType == PointType::YX);
     });
 }
@@ -645,7 +662,7 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table,
     if (!table)
         return;
 
-    const bool running = m_engine && m_engine->isRunning();
+    const bool running = (m_engine && m_engine->isRunning()) || isManualSessionActive();
     QMenu menu(table);
     QAction *selectAllAction = menu.addAction(QStringLiteral("全选可执行点"));
     QAction *clearAllAction = menu.addAction(QStringLiteral("全不选"));
@@ -661,7 +678,7 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table,
 
 void SequenceForwardingController::setAllExecutableSelected(QTableWidget *table, bool selected)
 {
-    if (!table || (m_engine && m_engine->isRunning()))
+    if (!table || (m_engine && m_engine->isRunning()) || isManualSessionActive())
         return;
 
     const QSignalBlocker blocker(table);
@@ -710,7 +727,7 @@ void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *t
 void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int pointType)
 {
     // 运行中的 Engine 只消费已固定的快照，不能用数据库重载替换正在展示的任务。
-    if (m_engine && m_engine->isRunning())
+    if ((m_engine && m_engine->isRunning()) || isManualSessionActive())
         return;
 
     // 重建后需要重新应用当前模式的列和按钮可见性。
@@ -1096,63 +1113,6 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
     updateActionButtons();
 }
 
-bool SequenceForwardingController::isManualTransferMode() const
-{
-    return m_view.rdo_sequence_forwarding_manual->isChecked();
-}
-
-void SequenceForwardingController::applyTransferMode(int pointType)
-{
-    const bool manual = isManualTransferMode();
-    const bool running = m_engine && m_engine->isRunning();
-    const auto mode = qMakePair(manual, running);
-    if (m_appliedTransferModes.contains(pointType)
-        && m_appliedTransferModes.value(pointType) == mode)
-        return;
-    m_appliedTransferModes.insert(pointType, mode);
-    QTableWidget *table = tableForType(m_view, pointType);
-    table->setColumnHidden(kColumnConfiguredValue, !manual);
-
-    if (pointType == PointType::YX) {
-        for (QWidget *widget : {static_cast<QWidget *>(m_view.lbl_sequence_forwarding_interval),
-                                static_cast<QWidget *>(m_view.spb_sequence_forwarding_interval),
-                                static_cast<QWidget *>(m_view.lbl_sequence_forwarding_retry),
-                                static_cast<QWidget *>(m_view.spb_sequence_forwarding_retry),
-                                static_cast<QWidget *>(m_view.lbl_sequence_forwarding_yx_rule)}) {
-            widget->setVisible(!manual);
-            widget->setEnabled(!manual && !running);
-        }
-    } else {
-        for (QWidget *widget : {static_cast<QWidget *>(m_view.lbl_sequence_forwarding_yc_interval),
-                                static_cast<QWidget *>(m_view.spb_sequence_forwarding_yc_interval),
-                                static_cast<QWidget *>(m_view.lbl_sequence_forwarding_yc_retry),
-                                static_cast<QWidget *>(m_view.spb_sequence_forwarding_yc_retry)}) {
-            widget->setVisible(!manual);
-            widget->setEnabled(!manual && !running);
-        }
-        // 偏移量同时服务手动和自动遥测，两种模式都应可直接查看和修改。
-        for (QWidget *widget : {static_cast<QWidget *>(m_view.lbl_sequence_forwarding_yc_offset),
-                                static_cast<QWidget *>(m_view.dsb_sequence_forwarding_yc_offset)}) {
-            widget->setVisible(true);
-            widget->setEnabled(!running);
-        }
-    }
-    // 手动模式只保留双击单点入口；多选启动、暂停和停止仅供自动转发使用。
-    const auto automaticButtons = pointType == PointType::YX
-        ? std::array<QPushButton *, 3>{m_view.btn_sequence_forwarding_yx_start,
-                                      m_view.btn_sequence_forwarding_yx_pause,
-                                      m_view.btn_sequence_forwarding_yx_stop}
-        : std::array<QPushButton *, 3>{m_view.btn_sequence_forwarding_yc_start,
-                                      m_view.btn_sequence_forwarding_yc_pause,
-                                      m_view.btn_sequence_forwarding_yc_stop};
-    for (QPushButton *button : automaticButtons) {
-        button->setVisible(!manual);
-    }
-    QPushButton *startButton = pointType == PointType::YX
-        ? m_view.btn_sequence_forwarding_yx_start : m_view.btn_sequence_forwarding_yc_start;
-    startButton->setText(QStringLiteral("开始自动转发"));
-}
-
 QVariant SequenceForwardingController::manualValueForRow(QTableWidget *table, int row,
                                                           int pointType) const
 {
@@ -1280,6 +1240,17 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
     if (selectedRcdIds.isEmpty())
         return snapshot;
 
+    return buildItems(pointType, selectedRcdIds, selectedManualValues);
+}
+
+QVector<SequenceForwardingItem> SequenceForwardingController::buildItems(
+    int pointType, const QSet<int> &rcdPointIds,
+    const QHash<int, QVariant> &manualValues) const
+{
+    QVector<SequenceForwardingItem> snapshot;
+    if (rcdPointIds.isEmpty() || !DBManager::instance().isProjectOpen())
+        return snapshot;
+
     const int projectId = DBManager::instance().currentProjectId();
     QHash<int, QVector<PointMappingRecord>> mappingsByRcdPointId;
     for (const auto &mapping : DBManager::instance().loadPointMappings(projectId)) {
@@ -1290,7 +1261,7 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
     for (const auto &scd : DBManager::instance().loadScdPoints(projectId))
         scdByReference.insert(scd.reference, scd);
     for (const auto &rcd : DBManager::instance().loadRcdPoints(projectId)) {
-        if (rcd.pointType != pointType || !selectedRcdIds.contains(rcd.id))
+        if (rcd.pointType != pointType || !rcdPointIds.contains(rcd.id))
             continue;
         const auto candidates = mappingsByRcdPointId.value(rcd.id);
         if (candidates.size() != 1)
@@ -1318,9 +1289,14 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
         item.rcdReference = rcd.reference;
         item.scdReference = validGateway ? rcd.reference : mapping.scdReference;
         item.iedName = validGateway ? gatewayTarget.iedName : mapping.iedName;
-        item.testValue = selectedManualValues.value(rcd.id);
+        item.testValue = manualValues.value(rcd.id);
         snapshot.append(item);
     }
+    std::sort(snapshot.begin(), snapshot.end(), [](const SequenceForwardingItem &left,
+                                                   const SequenceForwardingItem &right) {
+        return left.orderIndex == right.orderIndex
+            ? left.rcdPointId < right.rcdPointId : left.orderIndex < right.orderIndex;
+    });
     return snapshot;
 }
 
@@ -1531,6 +1507,14 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
 {
     if (!m_engine || !table || row < 0 || row >= table->rowCount())
         return;
+    if (!isManualTransferMode()) {
+        setStatusText(pointType, QStringLiteral("请先切换到手动转发并开始手动批次。"));
+        return;
+    }
+    if (!isManualSessionActive()) {
+        setStatusText(pointType, QStringLiteral("请先点击“开始手动转发”。"));
+        return;
+    }
     const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
     if (!selectItem || !selectItem->data(kRoleExecutable).toBool())
         return;
@@ -1599,7 +1583,19 @@ bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
     }
     m_advancingManualYcPointId = 0;
     QString snapshotError;
-    auto snapshot = buildSnapshot(pointType, &snapshotError, onlyRcdPointId, forceManual);
+    const bool manualSessionDispatch = isManualSessionActive()
+        && isManualTransferMode() && onlyRcdPointId > 0;
+    QVector<SequenceForwardingItem> snapshot;
+    if (manualSessionDispatch) {
+        const auto item = m_manualSessionItems.constFind(onlyRcdPointId);
+        if (item != m_manualSessionItems.constEnd()) {
+            SequenceForwardingItem dispatchItem = item.value();
+            dispatchItem.testValue = m_manualValues.value(onlyRcdPointId);
+            snapshot.append(dispatchItem);
+        }
+    } else {
+        snapshot = buildSnapshot(pointType, &snapshotError, onlyRcdPointId, forceManual);
+    }
     if (snapshot.isEmpty()) {
         setStatusText(pointType, snapshotError.isEmpty()
                       ? QStringLiteral("没有选中的可执行点，无法开始转发。") : snapshotError);
@@ -1637,10 +1633,11 @@ bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
         updateActionButtons();
         return false;
     }
-    // 在引擎排队调度前原子保存全量快照，停止后的未执行点也能进入报告。
-    const int runId = DBManager::instance().beginSequenceForwardingRunWithSnapshot(
-        DBManager::instance().currentProjectId(), pointType, snapshot, config,
-        DBManager::instance().currentUsername());
+    // 自动任务创建独立运行；手动单点复用“开始手动转发”创建的混合类型批次。
+    const int runId = manualSessionDispatch ? m_manualSessionRunId
+        : DBManager::instance().beginSequenceForwardingRunWithSnapshot(
+              DBManager::instance().currentProjectId(), pointType, snapshot, config,
+              DBManager::instance().currentUsername());
     if (runId <= 0) {
         setStatusText(pointType, QStringLiteral("无法创建完整运行快照，未开始转发。"));
         return false;
@@ -1649,23 +1646,32 @@ bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
     m_activeProjectId = DBManager::instance().currentProjectId();
     m_activePointType = pointType;
     m_persistenceFailed = false;
-    setRunStatistics(pointType, 0, 0);
+    if (!manualSessionDispatch)
+        setRunStatistics(pointType, 0, 0);
     QSet<int> selectedIds;
     for (const auto &item : snapshot)
         selectedIds.insert(item.rcdPointId);
-    const bool singleManualRun = config.transferMode == SequenceForwardingTransferMode::Manual
-        && snapshot.size() == 1;
-    SequenceForwardingTable::beginRun(tableForType(m_view, pointType), selectedIds,
-                                      singleManualRun);
-    // 已验收是跨多轮累计状态，自动任务也不能把未选中的已验收点降级为“未参与本轮”。
-    applyAcceptanceStatuses(tableForType(m_view, pointType), pointType, selectedIds);
+    if (!manualSessionDispatch) {
+        const bool singleManualRun = config.transferMode == SequenceForwardingTransferMode::Manual
+            && snapshot.size() == 1;
+        SequenceForwardingTable::beginRun(tableForType(m_view, pointType), selectedIds,
+                                          singleManualRun);
+        // 已验收是跨多轮累计状态，自动任务也不能把未选中的已验收点降级为“未参与本轮”。
+        applyAcceptanceStatuses(tableForType(m_view, pointType), pointType, selectedIds);
+    }
+    m_activeManualAttemptOffset = manualSessionDispatch
+        ? m_manualSessionAttemptCountByQueue.value(
+              m_manualSessionQueueByRcdPoint.value(onlyRcdPointId))
+        : 0;
     m_advancingManualYcPointId = advanceManualYcAfterSuccess
         && config.transferMode == SequenceForwardingTransferMode::Manual
         && pointType == PointType::YC && snapshot.size() == 1
         ? onlyRcdPointId : 0;
     if (!m_engine->start(snapshot, config)) {
-        DBManager::instance().finishSequenceForwardingRun(
-            m_activeRunId, QStringLiteral("START_FAILED"), 0, 0, 0);
+        if (!manualSessionDispatch) {
+            DBManager::instance().finishSequenceForwardingRun(
+                m_activeRunId, QStringLiteral("START_FAILED"), 0, 0, 0);
+        }
         m_activeRunId = 0;
         m_activeProjectId = 0;
         m_activePointType = PointType::Unknown;
@@ -1679,6 +1685,7 @@ bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
 void SequenceForwardingController::updateActionButtons()
 {
     const bool running = m_engine && m_engine->isRunning();
+    const bool manualSession = isManualSessionActive();
     const bool paused = m_engine && m_engine->isPaused();
     const bool linkReady = m_engine && m_engine->isLinkReady();
     const bool serverRunning = m_engine && m_engine->isServerRunning();
@@ -1713,18 +1720,28 @@ void SequenceForwardingController::updateActionButtons()
     }
     m_view.btn_sequence_forwarding_yx_stop->setEnabled(running);
     m_view.btn_sequence_forwarding_yc_stop->setEnabled(running);
+    m_view.btn_sequence_forwarding_manual_session->setVisible(isManualTransferMode());
+    m_view.btn_sequence_forwarding_manual_session->setText(manualSession
+        ? QStringLiteral("结束转发并生成报告") : QStringLiteral("开始手动转发"));
+    m_view.btn_sequence_forwarding_manual_session->setEnabled(
+        isManualTransferMode() && !running && DBManager::instance().isProjectOpen());
+    m_view.btn_sequence_forwarding_manual_session->setToolTip(manualSession
+        ? QStringLiteral("结束本轮手动转发；存在未转发点时将先汇总提示")
+        : QStringLiteral("开始记录遥信和遥测双击发送，结束后生成一份综合报告"));
     for (QRadioButton *button : {m_view.rdo_sequence_forwarding_manual,
                                  m_view.rdo_sequence_forwarding_automatic}) {
-        button->setEnabled(!running);
+        button->setEnabled(!running && !manualSession);
     }
     for (QCheckBox *filter : {m_view.chk_sequence_forwarding_yx_failures_only,
                               m_view.chk_sequence_forwarding_yc_failures_only}) {
-        filter->setEnabled(!running);
+        filter->setEnabled(!running && !manualSession);
     }
     applyTransferMode(PointType::YX);
     applyTransferMode(PointType::YC);
-    setTaskTableInteractionLocked(m_view.tbw_sequence_forwarding_yx, running);
-    setTaskTableInteractionLocked(m_view.tbw_sequence_forwarding_yc, running);
+    setTaskTableInteractionLocked(m_view.tbw_sequence_forwarding_yx,
+                                  running || manualSession);
+    setTaskTableInteractionLocked(m_view.tbw_sequence_forwarding_yc,
+                                  running || manualSession);
 }
 
 void SequenceForwardingController::updateRowState(const SequenceForwardingResult &result)
@@ -1774,7 +1791,7 @@ void SequenceForwardingController::persistResult(const SequenceForwardingResult 
     SequenceForwardingResultRecord record;
     record.runId = m_activeRunId;
     record.projectId = m_activeProjectId;
-    record.queueIndex = result.queueIndex;
+    record.queueIndex = persistedQueueIndex(result.queueIndex, result.item.rcdPointId);
     record.mappingId = result.item.mappingId;
     record.rcdPointId = result.item.rcdPointId;
     record.scdPointId = result.item.scdPointId;
@@ -1789,7 +1806,8 @@ void SequenceForwardingController::persistResult(const SequenceForwardingResult 
     record.sentValue = result.sentValue;
     record.reason = result.reason;
     record.finishedAt = result.finishedAt;
-    if (!DBManager::instance().saveSequenceForwardingResult(record)) {
+    if (record.queueIndex <= 0
+        || !DBManager::instance().saveSequenceForwardingResult(record)) {
         m_persistenceFailed = true;
         setStatusText(result.item.pointType, QStringLiteral("逐点记录保存失败，正在停止任务。"));
         m_engine->stop();
@@ -1803,11 +1821,19 @@ void SequenceForwardingController::persistAttempt(
         return;
     SequenceForwardingAttemptRecord copy = attempt;
     copy.runId = m_activeRunId;
-    if (!DBManager::instance().saveSequenceForwardingAttempt(copy)) {
+    copy.queueIndex = persistedQueueIndex(attempt.queueIndex, attempt.rcdPointId);
+    if (isManualSessionActive() && m_activeRunId == m_manualSessionRunId)
+        copy.attemptNo += m_activeManualAttemptOffset;
+    if (copy.queueIndex <= 0
+        || !DBManager::instance().saveSequenceForwardingAttempt(copy)) {
         m_persistenceFailed = true;
         setStatusText(m_activePointType, QStringLiteral("尝试记录保存失败，正在停止任务。"));
         m_engine->stop();
         return;
+    }
+    if (isManualSessionActive() && m_activeRunId == m_manualSessionRunId) {
+        m_manualSessionAttemptCountByQueue[copy.queueIndex] = qMax(
+            m_manualSessionAttemptCountByQueue.value(copy.queueIndex), copy.attemptNo);
     }
     if (copy.success)
         m_acceptanceProgress[copy.rcdPointId].recordSuccessfulAttempt(copy.action, copy.value);
@@ -1818,6 +1844,25 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
 {
     if (m_activeRunId <= 0)
         return;
+    const bool manualSessionDispatch = isManualSessionActive()
+        && m_activeRunId == m_manualSessionRunId;
+    if (manualSessionDispatch) {
+        m_activeRunId = 0;
+        m_activeProjectId = 0;
+        m_activePointType = PointType::Unknown;
+        m_activeManualAttemptOffset = 0;
+        const bool resetPending = m_resetPending;
+        if (m_persistenceFailed) {
+            finishManualSession(QStringLiteral("PERSISTENCE_FAILED"));
+        } else if (m_manualSessionInterruptionPending || resetPending) {
+            finishManualSession(QStringLiteral("INTERRUPTED"));
+        }
+        if (resetPending) {
+            m_resetPending = false;
+            reset();
+        }
+        return;
+    }
     const QString state = m_persistenceFailed ? QStringLiteral("PERSISTENCE_FAILED")
         : reason != SequenceForwardingFinishReason::Completed ? QStringLiteral("STOPPED")
         // 所有点都已调度不代表每个点都成功，运行摘要必须显式区分此情形。

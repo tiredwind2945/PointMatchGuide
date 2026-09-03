@@ -5,6 +5,7 @@
 #include "ui/controllers/networkconfigcontroller.h"
 #include "simulation/ui/simu61850controller.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
+#include "pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h"
 #include <QTimer>
 #include <QCloseEvent>
 #include <QMessageBox>
@@ -56,6 +57,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
+    if (m_sequenceForwardingController)
+        m_sequenceForwardingController->interruptManualSession();
     QWidget::closeEvent(event);
 }
 

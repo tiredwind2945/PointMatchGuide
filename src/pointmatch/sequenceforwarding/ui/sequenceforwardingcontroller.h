@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <QVector>
 
+#include <functional>
+
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 
 class QCheckBox;
@@ -27,6 +29,7 @@ enum class PointMatchReadiness;
 /// 顺序转发控制器所需的最小页面控件集合。
 struct SequenceForwardingView
 {
+    QPushButton *btn_sequence_forwarding_manual_session = nullptr;
     QPushButton *btn_sequence_forwarding_yc_pause = nullptr;
     QPushButton *btn_sequence_forwarding_yc_start = nullptr;
     QPushButton *btn_sequence_forwarding_yc_stop = nullptr;
@@ -69,8 +72,11 @@ class SequenceForwardingController : public QObject
 {
     Q_OBJECT
 public:
+    using ManualSessionConfirmation = std::function<bool(const QString &detail)>;
+
     explicit SequenceForwardingController(const SequenceForwardingView &view,
-                                          SequenceForwardingEngine *engine);
+                                          SequenceForwardingEngine *engine,
+                                          ManualSessionConfirmation confirmation = {});
 
     /// 初始化两张任务表及其不可执行的开始按钮。
     void init();
@@ -80,6 +86,8 @@ public:
     void ensureTaskTablesLoaded();
     /// 工程关闭时清空预览，避免显示上一工程数据。
     void reset();
+    /// 停止通信或关闭窗口时无交互收口当前手动批次，保留已写入的现场记录。
+    void interruptManualSession();
 
 signals:
     /// 运行结束后通知主报告页刷新最新顺序转发记录。
@@ -101,7 +109,22 @@ private:
     QVector<SequenceForwardingItem> buildSnapshot(int pointType, QString *errorMessage,
                                                    int onlyRcdPointId = 0,
                                                    bool forceManual = false) const;
+    QVector<SequenceForwardingItem> buildItems(
+        int pointType, const QSet<int> &rcdPointIds,
+        const QHash<int, QVariant> &manualValues = {}) const;
+    /// 冻结开始时两张表的全部可执行点；筛选和自动任务勾选不改变手动批次范围。
+    QVector<SequenceForwardingItem> buildManualSessionSnapshot() const;
     bool isManualTransferMode() const;
+    bool isManualSessionActive() const { return m_manualSessionRunId > 0; }
+    void startManualSession();
+    void requestFinishManualSession();
+    bool finishManualSession(const QString &state);
+    void clearManualSessionState();
+    int persistedQueueIndex(int engineQueueIndex, int rcdPointId) const;
+    QString manualSessionWarningText(
+        const SequenceForwardingManualSessionProgress &progress) const;
+    /// 生产环境显示确认框；测试可注入无窗口回调验证同一分支。
+    bool confirmIncompleteManualSession(const QString &detail) const;
     void applyTransferMode(int pointType);
     QVariant manualValueForRow(QTableWidget *table, int row, int pointType) const;
     void createNextValueCell(QTableWidget *table, int row, int pointType,
@@ -149,9 +172,17 @@ private:
 
     SequenceForwardingView m_view;
     SequenceForwardingEngine *m_engine = nullptr;
+    ManualSessionConfirmation m_manualSessionConfirmation;
     int m_activeRunId = 0;
     int m_activeProjectId = 0;
     int m_activePointType = PointType::Unknown;
+    /// 手动模式从“开始”到“结束”共用一个混合类型运行记录；单点 Engine 运行只是其子操作。
+    int m_manualSessionRunId = 0;
+    QHash<int, int> m_manualSessionQueueByRcdPoint;
+    QHash<int, SequenceForwardingItem> m_manualSessionItems;
+    QHash<int, int> m_manualSessionAttemptCountByQueue;
+    int m_activeManualAttemptOffset = 0;
+    bool m_manualSessionInterruptionPending = false;
     bool m_persistenceFailed = false;
     bool m_resetPending = false;
     QHash<QTableWidget *, QHash<int, QString>> m_columnFilters;
