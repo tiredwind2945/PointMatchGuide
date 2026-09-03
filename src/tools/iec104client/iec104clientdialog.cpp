@@ -1,11 +1,11 @@
 #include "iec104clientdialog.h"
 #include "ui_iec104clientdialog.h"
 
-#include "dbtypes.h"
-#include "core/simu104framepolicy.h"
-#include "custom_widgets/communicationeventwidget.h"
-#include "custom_widgets/framepreviewwidget.h"
-#include "include/dataparsers.h"
+#include "projectdata/pointtypes.h"
+#include "simulation/core/simu104framepolicy.h"
+#include "ui/widgets/communicationeventwidget.h"
+#include "ui/widgets/framepreviewwidget.h"
+#include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 
 #include <QFileDialog>

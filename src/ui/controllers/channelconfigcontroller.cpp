@@ -1,15 +1,14 @@
 #include "channelconfigcontroller.h"
 
 #include "ui/context/projectuicontext.h"
-#include "ui_mainwindow.h"
 #include "networkconfigcontroller.h"
 #include "store/facade/dbmanager.h"
-#include "core/iec61850dualnetworkpolicy.h"
-#include "core/iec61850networkvalidation.h"
-#include "core/iec61850timesyncconfig.h"
-#include "custom_widgets/iec61850networkconfigwidget.h"
+#include "platform/network/common/iec61850dualnetworkpolicy.h"
+#include "platform/network/common/iec61850networkvalidation.h"
+#include "platform/network/common/iec61850timesyncconfig.h"
+#include "ui/components/network/iec61850networkconfigwidget.h"
 #include "ui/pages/network/iec61850receiverconfigwidget.h"
-#include "platform/network/networkhelper.h"
+#include "platform/network/common/networkinterfacequery.h"
 #include "ui/helpers/simuuihelper.h"
 
 #include <QMessageBox>
@@ -22,19 +21,19 @@
 #include <QSignalBlocker>
 #include <QDebug>
 
-ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui,
+ChannelConfigController::ChannelConfigController(const ChannelConfigView &view,
                                                  QWidget *window,
                                                  ProjectUiContext *projectContext,
                                                  NetworkConfigController *network)
-    : ui(ui)
+    : m_view(view)
     , m_window(window)
     , m_projectContext(projectContext)
     , m_network(network)
 {
     Q_ASSERT(m_projectContext);
-    auto *editor = ui->w_61850_receiver_config;
-    editor->setInterfaces(WISCOM::NETWORK::getPhysicalNetworkCards());
-    auto *iedNetwork = ui->w_61850_network_config;
+    auto *editor = m_view.w_61850_receiver_config;
+    editor->setInterfaces(NetworkInterfaceQuery::physicalInterfaceNames());
+    auto *iedNetwork = m_view.w_61850_network_config;
     // 主工程统一走接收方回程路由方案，不修改默认网关；独立工具仍展示网关。
     iedNetwork->setGatewayVisible(false);
     const auto syncReceiverNetworkContext = [this, iedNetwork, editor]() {
@@ -54,11 +53,11 @@ ChannelConfigController::ChannelConfigController(Ui::MainWindow *ui,
     connect(iedNetwork, &Iec61850NetworkConfigWidget::dualNetworkChanged,
             this, [syncReceiverNetworkContext](bool) { syncReceiverNetworkContext(); });
     syncReceiverNetworkContext();
-    connect(ui->w_61850_network_config,
+    connect(m_view.w_61850_network_config,
             &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
             this, [this]() {
-        this->ui->w_61850_receiver_config->setInterfaces(
-            WISCOM::NETWORK::getPhysicalNetworkCards());
+        this->m_view.w_61850_receiver_config->setInterfaces(
+            NetworkInterfaceQuery::physicalInterfaceNames());
     });
 }
 // 计算 IPv4 网络号（ip & mask），用于校验本机 IP 是否属于所选网卡的网段
@@ -80,12 +79,12 @@ static QString validateClientReportConfig(const Protocol61850Config &config)
 
 QString ChannelConfigController::refreshClientReceiverValidation()
 {
-    auto *network = ui->w_61850_network_config;
+    auto *network = m_view.w_61850_network_config;
     m_network->captureNetSlotFromUi(network->useBNetwork());
-    ui->w_61850_receiver_config->setNetworkContext(network->useBNetwork(),
+    m_view.w_61850_receiver_config->setNetworkContext(network->useBNetwork(),
         network->dualNetworkEnabled(), m_network->netSlotA().netcard,
         m_network->netSlotB().netcard);
-    return ui->w_61850_receiver_config->validateConfiguration();
+    return m_view.w_61850_receiver_config->validateConfiguration();
 }
 
 void ChannelConfigController::loadIec104ConfigToUi(int projectId)
@@ -93,21 +92,21 @@ void ChannelConfigController::loadIec104ConfigToUi(int projectId)
     const Iec104Config cfg = DBManager::instance().loadIec104Config(projectId);
 
     // 设置网卡（先断开信号避免触发刷新）
-    m_network->selectNetcard(ui->cmb_104_netcard, cfg.netcard);
+    m_network->selectNetcard(m_view.cmb_104_netcard, cfg.netcard);
 
-    ui->le_104_ip->setText(cfg.ip);
-    ui->le_104_mask->setText(cfg.mask);
-    ui->le_104_gateway->setText(cfg.gateway);
-    ui->le_104_remote_ip->setText(cfg.remoteIp);
-    ui->le_104_remote_port->setText(QString::number(cfg.remotePort));
-    ui->le_104_asdu->setText(QString::number(cfg.asdu));
-    ui->le_104_timeout->setText(QString::number(cfg.timeout));
-    ui->cmb_104_sco_format->setCurrentIndex(cfg.scoFormat == 1 ? 1 : 0);
+    m_view.le_104_ip->setText(cfg.ip);
+    m_view.le_104_mask->setText(cfg.mask);
+    m_view.le_104_gateway->setText(cfg.gateway);
+    m_view.le_104_remote_ip->setText(cfg.remoteIp);
+    m_view.le_104_remote_port->setText(QString::number(cfg.remotePort));
+    m_view.le_104_asdu->setText(QString::number(cfg.asdu));
+    m_view.le_104_timeout->setText(QString::number(cfg.timeout));
+    m_view.cmb_104_sco_format->setCurrentIndex(cfg.scoFormat == 1 ? 1 : 0);
 
     // 通道无本机配置数据 → 自动回填所选网卡的真实参数
     if (!m_network->has104LocalNetData())
-        m_network->fillNetcardInfo(ui->cmb_104_netcard->currentText(),
-                        ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway);
+        m_network->fillNetcardInfo(m_view.cmb_104_netcard->currentText(),
+                        m_view.le_104_ip, m_view.le_104_mask, m_view.le_104_gateway);
 
     // 刷新网卡状态（不触发 slot_104_netcard_changed，避免覆盖已从DB加载的ip/mask/gateway）
     if (!cfg.netcard.isEmpty())
@@ -116,7 +115,7 @@ void ChannelConfigController::loadIec104ConfigToUi(int projectId)
 
 void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
 {
-    auto *networkWidget = ui->w_61850_network_config;
+    auto *networkWidget = m_view.w_61850_network_config;
     Protocol61850Config cfg = DBManager::instance().loadProtocol61850Config(projectId);
 
     // 协议级配置（版本/端口/GOOSE/SV）保存到成员变量，供高级配置弹窗读取
@@ -132,7 +131,7 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     Iec61850ReceiverConfig receivers = Iec61850ReceiverConfigPolicy::defaults();
     const bool valid = cfg.receiverNetworkJson.isEmpty()
         || Iec61850ReceiverConfigPolicy::decode(cfg.receiverNetworkJson, &receivers);
-    ui->w_61850_receiver_config->setEnabled(valid);
+    m_view.w_61850_receiver_config->setEnabled(valid);
     if (!valid) {
         QMessageBox::warning(m_window, QStringLiteral("接收方配置"),
             QStringLiteral("接收方配置格式损坏，已禁止编辑，避免覆盖原配置。"));
@@ -187,7 +186,7 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     // 按当前选中网络刷新 IP 列并过滤行
     m_network->refreshIedIpColumn();
     // 左侧配置全部回填后再刷新右侧，避免上个工程或 JSON 内的网卡快照成为来源。
-    auto *editor = ui->w_61850_receiver_config;
+    auto *editor = m_view.w_61850_receiver_config;
     editor->setConfiguration(valid ? receivers : Iec61850ReceiverConfig{});
     editor->setNetworkContext(networkWidget->useBNetwork(), cfg.dualNetworkEnabled,
                               cfg.netcard, cfg.netcardB);
@@ -215,34 +214,34 @@ bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)
 
 QString ChannelConfigController::saveSection104(int projectId)
 {
-    if (ui->cmb_104_netcard->currentText().trimmed().isEmpty()) {
+    if (m_view.cmb_104_netcard->currentText().trimmed().isEmpty()) {
         QMessageBox::warning(m_window, "保存配置", "请先选择网卡！");
         return "网卡未选择";
     }
-    if (!validateInput(ui->le_104_ip, "本机IP地址")) return "本机IP地址未填写或非法";
-    if (!validateInput(ui->le_104_mask, "子网掩码")) return "子网掩码未填写或非法";
-    if (!validateInput(ui->le_104_remote_ip, "远动IP地址")) return "远动IP地址未填写或非法";
-    if (!validateInput(ui->le_104_remote_port, "远动端口号")) return "远动端口号未填写或非法";
-    if (!validateInput(ui->le_104_asdu, "ASDU地址")) return "ASDU地址未填写或非法";
-    if (!validateInput(ui->le_104_timeout, "超时时间")) return "超时时间未填写或非法";
+    if (!validateInput(m_view.le_104_ip, "本机IP地址")) return "本机IP地址未填写或非法";
+    if (!validateInput(m_view.le_104_mask, "子网掩码")) return "子网掩码未填写或非法";
+    if (!validateInput(m_view.le_104_remote_ip, "远动IP地址")) return "远动IP地址未填写或非法";
+    if (!validateInput(m_view.le_104_remote_port, "远动端口号")) return "远动端口号未填写或非法";
+    if (!validateInput(m_view.le_104_asdu, "ASDU地址")) return "ASDU地址未填写或非法";
+    if (!validateInput(m_view.le_104_timeout, "超时时间")) return "超时时间未填写或非法";
     // gateway非空时校验合法性
-    if (!ui->le_104_gateway->text().trimmed().isEmpty() && !ui->le_104_gateway->hasAcceptableInput()) {
-        ui->le_104_gateway->setStyleSheet("border: 1px solid red;");
+    if (!m_view.le_104_gateway->text().trimmed().isEmpty() && !m_view.le_104_gateway->hasAcceptableInput()) {
+        m_view.le_104_gateway->setStyleSheet("border: 1px solid red;");
         QMessageBox::warning(m_window, "保存配置", "网关地址格式不合法！");
-        ui->le_104_gateway->setFocus();
+        m_view.le_104_gateway->setFocus();
         return "网关地址格式不合法";
     }
 
     Iec104Config cfg104;
-    cfg104.netcard    = ui->cmb_104_netcard->currentText();
-    cfg104.ip         = ui->le_104_ip->text().trimmed();
-    cfg104.mask       = ui->le_104_mask->text().trimmed();
-    cfg104.gateway    = ui->le_104_gateway->text().trimmed();
-    cfg104.remoteIp   = ui->le_104_remote_ip->text().trimmed();
-    cfg104.remotePort = ui->le_104_remote_port->text().trimmed().toInt();
-    cfg104.asdu       = ui->le_104_asdu->text().trimmed().toInt();
-    cfg104.timeout    = ui->le_104_timeout->text().trimmed().toInt();
-    cfg104.scoFormat  = ui->cmb_104_sco_format->currentIndex() == 1 ? 1 : 0;
+    cfg104.netcard    = m_view.cmb_104_netcard->currentText();
+    cfg104.ip         = m_view.le_104_ip->text().trimmed();
+    cfg104.mask       = m_view.le_104_mask->text().trimmed();
+    cfg104.gateway    = m_view.le_104_gateway->text().trimmed();
+    cfg104.remoteIp   = m_view.le_104_remote_ip->text().trimmed();
+    cfg104.remotePort = m_view.le_104_remote_port->text().trimmed().toInt();
+    cfg104.asdu       = m_view.le_104_asdu->text().trimmed().toInt();
+    cfg104.timeout    = m_view.le_104_timeout->text().trimmed().toInt();
+    cfg104.scoFormat  = m_view.cmb_104_sco_format->currentIndex() == 1 ? 1 : 0;
     if (!DBManager::instance().saveIec104Config(projectId, cfg104))
         return "数据库写入失败";
     return {};
@@ -251,7 +250,7 @@ QString ChannelConfigController::saveSection104(int projectId)
 QString ChannelConfigController::saveSection61850(int projectId)
 {
     // 两个保存入口独立：接收方草稿不能阻止 IED 网络配置保存。
-    auto *networkWidget = ui->w_61850_network_config;
+    auto *networkWidget = m_view.w_61850_network_config;
     // 先固化当前编辑侧，再对真正要保存的完整 A/B 快照统一校验；否则停留在
     // A 网保存时，B 网中的非法掩码、网络地址等会被静默写库，直到启动才失败。
     m_network->captureNetSlotFromUi(networkWidget->useBNetwork());
@@ -275,8 +274,8 @@ QString ChannelConfigController::saveSection61850(int projectId)
     QStringList mismatchedLegs;
     const auto checkRealSubnet = [&mismatchedLegs](
         const QString &leg, const Iec61850NetworkSettings &settings) {
-        const WISCOM::NETWORK::NetcardInfo nci =
-            WISCOM::NETWORK::getNetcardInfoByName(settings.netcard);
+        const NetworkInterfaceInfo nci =
+            NetworkInterfaceQuery::find(settings.netcard);
         if (nci.valid && calcNetworkAddr(settings.ip, settings.mask)
                 != calcNetworkAddr(nci.ip, nci.netmask)) {
             mismatchedLegs.append(QStringLiteral("%1网（%2）")
@@ -312,7 +311,7 @@ QString ChannelConfigController::saveSection61850(int projectId)
     protoCfg.localIpB   = slotB.ip;
     protoCfg.localMaskB = slotB.mask;
     protoCfg.localGatewayB = slotB.gateway;
-    ui->w_61850_receiver_config->setNetworkContext(networkWidget->useBNetwork(),
+    m_view.w_61850_receiver_config->setNetworkContext(networkWidget->useBNetwork(),
         networkWidget->dualNetworkEnabled(), protoCfg.netcard, protoCfg.netcardB);
     // SCD 由工程导入流程统一管理，网络配置页不再维护文件路径副本。
     protoCfg.scdFile    = m_projectContext->scdFile();
@@ -380,8 +379,8 @@ QString ChannelConfigController::saveClientReceiverConfig(int projectId)
     const QString error = refreshClientReceiverValidation();
     if (!error.isEmpty())
         return error;
-    const auto config = ui->w_61850_receiver_config->configuration();
-    const auto timeSync = ui->w_61850_receiver_config->timeSyncConfiguration();
+    const auto config = m_view.w_61850_receiver_config->configuration();
+    const auto timeSync = m_view.w_61850_receiver_config->timeSyncConfiguration();
     auto saved = DBManager::instance().loadProtocol61850Config(projectId);
     saved.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(config);
     saved.timeSync = Iec61850TimeSyncConfigPolicy::modeName(timeSync.enabled);

@@ -1,12 +1,11 @@
 #include "stationremotecheckcontroller.h"
 
-#include "ui_mainwindow.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckengine.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
 #include "pointmatchconfigdialog.h"
 #include "store/facade/dbmanager.h"
 #include "report/excelreportwriter.h"
-#include "custom_widgets/filterheaderview.h"
+#include "ui/widgets/filterheaderview.h"
 #include "ui/helpers/simuuihelper.h"
 
 #include <QComboBox>
@@ -26,10 +25,11 @@
 #include <QMessageBox>
 #include <memory>
 
-StationRemoteCheckController::StationRemoteCheckController(Ui::MainWindow *ui, QWidget *window,
+StationRemoteCheckController::StationRemoteCheckController(const StationRemoteCheckView &view,
+                                                           QWidget *window,
                                            StationRemoteCheckEngine *engine)
     : QObject(window)
-    , ui(ui)
+    , m_view(view)
     , m_window(window)
     , m_engine(engine)
 {
@@ -37,26 +37,26 @@ StationRemoteCheckController::StationRemoteCheckController(Ui::MainWindow *ui, Q
 
 void StationRemoteCheckController::init()
 {
-    ui->cmb_station_check_scope->addItems(
+    m_view.cmb_station_check_scope->addItems(
         {"全部RCD点", "仅自动关联", "仅人工关联", "仅未关联", "仅未测", "仅失败"});
-    ui->cmb_station_check_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
+    m_view.cmb_station_check_type->addItems({"全部", "遥信", "遥测", "遥控", "遥调"});
 
-    ui->tbw_station_check_result->setColumnCount(11);
-    ui->tbw_station_check_result->setHorizontalHeaderLabels(
+    m_view.tbw_station_check_result->setColumnCount(11);
+    m_view.tbw_station_check_result->setHorizontalHeaderLabels(
         {"选择", "RCD点号", "类型", "RCD点名称", "RCD Reference",
          "61850 Reference", "测试值", "实际值", "状态", "误差(%)", "失败原因"});
-    ui->tbw_station_check_result->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_station_check_result->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    ui->tbw_station_check_result->setAlternatingRowColors(true);
-    ui->tbw_station_check_result->verticalHeader()->setVisible(false);
+    m_view.tbw_station_check_result->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_view.tbw_station_check_result->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_view.tbw_station_check_result->setAlternatingRowColors(true);
+    m_view.tbw_station_check_result->verticalHeader()->setVisible(false);
     // 与其它点表统一使用双层表头：第二行支持逐列包含过滤，右键可管理列显隐。
     auto *filterHeader = new FilterHeaderView(Qt::Horizontal,
-                                               ui->tbw_station_check_result);
-    ui->tbw_station_check_result->setHorizontalHeader(filterHeader);
+                                               m_view.tbw_station_check_result);
+    m_view.tbw_station_check_result->setHorizontalHeader(filterHeader);
     filterHeader->setStretchLastSection(true);
     // 校核表按引擎任务顺序展示，不提供表头排序，保证行与运行中结果稳定对应。
     filterHeader->setSortIndicatorShown(false);
-    ui->tbw_station_check_result->setSortingEnabled(false);
+    m_view.tbw_station_check_result->setSortingEnabled(false);
     connect(filterHeader, &FilterHeaderView::filterTextChanged, this,
             [this](int column, const QString &text) {
         const QString filter = text.trimmed();
@@ -67,23 +67,23 @@ void StationRemoteCheckController::init()
         refilterTable();
     });
 
-    ui->prg_station_check_progress->setRange(0, 100);
-    ui->prg_station_check_progress->setValue(0);
+    m_view.prg_station_check_progress->setRange(0, 100);
+    m_view.prg_station_check_progress->setValue(0);
 
-    connect(ui->btn_station_check_start, &QPushButton::clicked, this, &StationRemoteCheckController::onStart);
-    connect(ui->btn_station_check_stop, &QPushButton::clicked, this, &StationRemoteCheckController::onStop);
-    connect(ui->btn_station_check_pause, &QPushButton::clicked, this, &StationRemoteCheckController::onPause);
-    connect(ui->btn_station_check_config, &QPushButton::clicked, this, &StationRemoteCheckController::onConfig);
-    connect(ui->btn_station_check_export, &QPushButton::clicked, this, &StationRemoteCheckController::onExport);
-    connect(ui->chk_station_check_advanced, &QCheckBox::toggled,
+    connect(m_view.btn_station_check_start, &QPushButton::clicked, this, &StationRemoteCheckController::onStart);
+    connect(m_view.btn_station_check_stop, &QPushButton::clicked, this, &StationRemoteCheckController::onStop);
+    connect(m_view.btn_station_check_pause, &QPushButton::clicked, this, &StationRemoteCheckController::onPause);
+    connect(m_view.btn_station_check_config, &QPushButton::clicked, this, &StationRemoteCheckController::onConfig);
+    connect(m_view.btn_station_check_export, &QPushButton::clicked, this, &StationRemoteCheckController::onExport);
+    connect(m_view.chk_station_check_advanced, &QCheckBox::toggled,
             this, &StationRemoteCheckController::advancedDebugVisibilityRequested);
-    connect(ui->cmb_station_check_scope, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(m_view.cmb_station_check_scope, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { reloadPointTable(); });
-    connect(ui->cmb_station_check_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(m_view.cmb_station_check_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) { reloadPointTable(); });
-    connect(ui->tbw_station_check_result, &QTableWidget::cellDoubleClicked,
+    connect(m_view.tbw_station_check_result, &QTableWidget::cellDoubleClicked,
             this, &StationRemoteCheckController::onTableDoubleClicked);
-    connect(ui->tbw_station_check_result, &QTableWidget::itemChanged,
+    connect(m_view.tbw_station_check_result, &QTableWidget::itemChanged,
             this, [this](QTableWidgetItem *item) {
         if (m_loadingTable || !item || item->column() != 0
             || (m_engine && m_engine->isRunning())) return;
@@ -115,21 +115,21 @@ void StationRemoteCheckController::reset()
 {
     if (m_engine && m_engine->isRunning())
         m_engine->stop();
-    ui->tbw_station_check_result->setRowCount(0);
+    m_view.tbw_station_check_result->setRowCount(0);
     m_mappingRows.clear();
     m_selectedMappingIds.clear();
     m_knownMappingIds.clear();
     m_selectionInitialized = false;
     m_finishedCount = 0;
-    ui->prg_station_check_progress->setValue(0);
-    ui->lbl_station_check_current->setText("就绪");
-    ui->lbl_station_check_summary->clear();
-    ui->btn_station_check_start->setEnabled(true);
-    ui->btn_station_check_stop->setEnabled(false);
-    ui->btn_station_check_pause->setText("暂停");
-    ui->btn_station_check_pause->setEnabled(false);
-    ui->cmb_station_check_scope->setEnabled(true);
-    ui->cmb_station_check_type->setEnabled(true);
+    m_view.prg_station_check_progress->setValue(0);
+    m_view.lbl_station_check_current->setText("就绪");
+    m_view.lbl_station_check_summary->clear();
+    m_view.btn_station_check_start->setEnabled(true);
+    m_view.btn_station_check_stop->setEnabled(false);
+    m_view.btn_station_check_pause->setText("暂停");
+    m_view.btn_station_check_pause->setEnabled(false);
+    m_view.cmb_station_check_scope->setEnabled(true);
+    m_view.cmb_station_check_type->setEnabled(true);
     refreshLinkStatus();
 }
 
@@ -141,17 +141,17 @@ void StationRemoteCheckController::handleAllChannelsDisconnected()
     }
 
     // 即使当前没有运行任务，用户主动断开后也应看到明确的通道状态。
-    ui->btn_station_check_start->setEnabled(true);
-    ui->btn_station_check_stop->setEnabled(false);
-    ui->btn_station_check_pause->setEnabled(false);
-    ui->btn_station_check_pause->setText("暂停");
-    ui->lbl_station_check_current->setText("已停止（通道断开）");
-    ui->lbl_station_check_summary->setText("自动对点已停止：通道已断开");
+    m_view.btn_station_check_start->setEnabled(true);
+    m_view.btn_station_check_stop->setEnabled(false);
+    m_view.btn_station_check_pause->setEnabled(false);
+    m_view.btn_station_check_pause->setText("暂停");
+    m_view.lbl_station_check_current->setText("已停止（通道断开）");
+    m_view.lbl_station_check_summary->setText("自动对点已停止：通道已断开");
 }
 
 void StationRemoteCheckController::reloadPointTable()
 {
-    QTableWidget *table = ui->tbw_station_check_result;
+    QTableWidget *table = m_view.tbw_station_check_result;
     m_loadingTable = true;
     table->setRowCount(0);
     m_mappingRows.clear();
@@ -161,8 +161,8 @@ void StationRemoteCheckController::reloadPointTable()
     }
 
     const QStringList scopeKeys = {"", "AUTO", "MANUAL", "UNMAPPED", "UNTESTED", "FAILED"};
-    const QString scope = scopeKeys.value(ui->cmb_station_check_scope->currentIndex());
-    const int typeFilter = ui->cmb_station_check_type->currentIndex();
+    const QString scope = scopeKeys.value(m_view.cmb_station_check_scope->currentIndex());
+    const int typeFilter = m_view.cmb_station_check_type->currentIndex();
     const auto mappings = DBManager::instance().loadPointMappings(
         DBManager::instance().currentProjectId());
 
@@ -267,7 +267,7 @@ void StationRemoteCheckController::onStart()
     }
     prepareRunUi();
     m_engine->startSelected(DBManager::instance().currentProjectId(), mappingIds,
-                            ui->spb_station_check_testvalue->value());
+                            m_view.spb_station_check_testvalue->value());
 }
 
 void StationRemoteCheckController::onStop()
@@ -280,10 +280,10 @@ void StationRemoteCheckController::onPause()
     if (!m_engine || !m_engine->isRunning()) return;
     if (m_engine->isPaused()) {
         m_engine->resume();
-        ui->btn_station_check_pause->setText("暂停");
+        m_view.btn_station_check_pause->setText("暂停");
     } else {
         m_engine->pause();
-        ui->btn_station_check_pause->setText("继续");
+        m_view.btn_station_check_pause->setText("继续");
     }
 }
 
@@ -299,7 +299,7 @@ void StationRemoteCheckController::onConfig()
 
 void StationRemoteCheckController::onExport()
 {
-    if (ui->tbw_station_check_result->rowCount() == 0) {
+    if (m_view.tbw_station_check_result->rowCount() == 0) {
         QMessageBox::information(m_window, "导出结果", "暂无对点结果，请先执行对点。");
         return;
     }
@@ -307,7 +307,7 @@ void StationRemoteCheckController::onExport()
     const QString savePath = QFileDialog::getSaveFileName(
         m_window, "导出对点结果", lastDir + "/对点结果.xlsx", "Excel文件(*.xlsx)");
     if (savePath.isEmpty()) return;
-    ExcelReportWriter::exportDataTable(savePath, ui->tbw_station_check_result);
+    ExcelReportWriter::exportDataTable(savePath, m_view.tbw_station_check_result);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(m_window, "导出结果", "对点结果已导出。");
 }
@@ -316,14 +316,14 @@ void StationRemoteCheckController::onExport()
 
 void StationRemoteCheckController::onTableDoubleClicked(int row, int)
 {
-    if (!ui->tbw_station_check_result->item(row, 1)) return;
+    if (!m_view.tbw_station_check_result->item(row, 1)) return;
     if (m_engine && m_engine->isRunning()) {
         QMessageBox::information(m_window, "单点重测", "请先停止当前对点，再双击重测单点。");
         return;
     }
-    const int mappingId = ui->tbw_station_check_result->item(row, 1)->data(Qt::UserRole).toInt();
+    const int mappingId = m_view.tbw_station_check_result->item(row, 1)->data(Qt::UserRole).toInt();
     if (mappingId <= 0) return;
-    const QTableWidgetItem *selectItem = ui->tbw_station_check_result->item(row, 0);
+    const QTableWidgetItem *selectItem = m_view.tbw_station_check_result->item(row, 0);
     if (!selectItem || !(selectItem->flags() & Qt::ItemIsEnabled)) {
         QMessageBox::information(m_window, "单点重测", "该点缺少有效映射，当前不可测试。");
         return;
@@ -339,7 +339,7 @@ void StationRemoteCheckController::onTableDoubleClicked(int row, int)
     if (DBManager::instance().isProjectOpen()) {
         prepareRunUi();
         if (!m_engine->retest(DBManager::instance().currentProjectId(),
-                               mappingId, ui->spb_station_check_testvalue->value())) {
+                               mappingId, m_view.spb_station_check_testvalue->value())) {
             restoreIdleUi();
             QMessageBox::warning(m_window, "单点重测", "无法建立该点的重测任务，请刷新点表后重试。");
         }
@@ -348,8 +348,8 @@ void StationRemoteCheckController::onTableDoubleClicked(int row, int)
 
 void StationRemoteCheckController::onPointStarted(int index, int total, const QString &name)
 {
-    ui->prg_station_check_progress->setRange(0, total);
-    ui->prg_station_check_progress->setValue(index - 1);
+    m_view.prg_station_check_progress->setRange(0, total);
+    m_view.prg_station_check_progress->setValue(index - 1);
 
     QString text = QString("[%1/%2] %3").arg(index).arg(total).arg(name);
     if (index > 0 && m_startTime.isValid()) {
@@ -357,33 +357,33 @@ void StationRemoteCheckController::onPointStarted(int index, int total, const QS
         const qint64 remainSec = elapsedMs * (total - index + 1) / qMax(1, index) / 1000;
         text += QString("  剩余约 %1s").arg(remainSec);
     }
-    ui->lbl_station_check_current->setText(text);
+    m_view.lbl_station_check_current->setText(text);
 }
 
 void StationRemoteCheckController::onPointFinished(const PtmResult &r)
 {
     updateResultRow(r);
     m_finishedCount++;
-    ui->prg_station_check_progress->setValue(m_finishedCount);
+    m_view.prg_station_check_progress->setValue(m_finishedCount);
 }
 
 void StationRemoteCheckController::onFinished(int total, int pass, int fail, PtmFinishReason reason)
 {
-    ui->btn_station_check_start->setEnabled(true);
-    ui->btn_station_check_stop->setEnabled(false);
-    ui->btn_station_check_pause->setText("暂停");
-    ui->btn_station_check_pause->setEnabled(false);
-    ui->cmb_station_check_scope->setEnabled(true);
-    ui->cmb_station_check_type->setEnabled(true);
+    m_view.btn_station_check_start->setEnabled(true);
+    m_view.btn_station_check_stop->setEnabled(false);
+    m_view.btn_station_check_pause->setText("暂停");
+    m_view.btn_station_check_pause->setEnabled(false);
+    m_view.cmb_station_check_scope->setEnabled(true);
+    m_view.cmb_station_check_type->setEnabled(true);
     switch (reason) {
     case PtmFinishReason::Completed:
-        ui->lbl_station_check_current->setText("完成");
+        m_view.lbl_station_check_current->setText("完成");
         break;
     case PtmFinishReason::UserStopped:
-        ui->lbl_station_check_current->setText("已停止");
+        m_view.lbl_station_check_current->setText("已停止");
         break;
     case PtmFinishReason::ChannelDisconnected:
-        ui->lbl_station_check_current->setText("已停止（通道断开）");
+        m_view.lbl_station_check_current->setText("已停止（通道断开）");
         break;
     }
 
@@ -402,31 +402,31 @@ void StationRemoteCheckController::onFinished(int total, int pass, int fail, Ptm
         summary.prepend("任务已停止；");
     else if (reason == PtmFinishReason::ChannelDisconnected)
         summary.prepend("通道断开，任务已停止；");
-    ui->lbl_station_check_summary->setText(summary);
+    m_view.lbl_station_check_summary->setText(summary);
 }
 
 void StationRemoteCheckController::prepareRunUi()
 {
     m_finishedCount = 0;
-    ui->prg_station_check_progress->setValue(0);
-    ui->lbl_station_check_summary->clear();
+    m_view.prg_station_check_progress->setValue(0);
+    m_view.lbl_station_check_summary->clear();
     m_startTime = QDateTime::currentDateTime();
-    ui->btn_station_check_start->setEnabled(false);
-    ui->btn_station_check_stop->setEnabled(true);
-    ui->btn_station_check_pause->setText("暂停");
-    ui->btn_station_check_pause->setEnabled(true);
-    ui->cmb_station_check_scope->setEnabled(false);
-    ui->cmb_station_check_type->setEnabled(false);
+    m_view.btn_station_check_start->setEnabled(false);
+    m_view.btn_station_check_stop->setEnabled(true);
+    m_view.btn_station_check_pause->setText("暂停");
+    m_view.btn_station_check_pause->setEnabled(true);
+    m_view.cmb_station_check_scope->setEnabled(false);
+    m_view.cmb_station_check_type->setEnabled(false);
 }
 
 void StationRemoteCheckController::restoreIdleUi()
 {
-    ui->btn_station_check_start->setEnabled(true);
-    ui->btn_station_check_stop->setEnabled(false);
-    ui->btn_station_check_pause->setText("暂停");
-    ui->btn_station_check_pause->setEnabled(false);
-    ui->cmb_station_check_scope->setEnabled(true);
-    ui->cmb_station_check_type->setEnabled(true);
+    m_view.btn_station_check_start->setEnabled(true);
+    m_view.btn_station_check_stop->setEnabled(false);
+    m_view.btn_station_check_pause->setText("暂停");
+    m_view.btn_station_check_pause->setEnabled(false);
+    m_view.cmb_station_check_scope->setEnabled(true);
+    m_view.cmb_station_check_type->setEnabled(true);
 }
 
 void StationRemoteCheckController::refreshLinkStatus()
@@ -435,15 +435,15 @@ void StationRemoteCheckController::refreshLinkStatus()
     const bool c104 = m_engine->link104Connected();
     const bool srv = m_engine->serverRunning();
 
-    ui->lbl_header_104->setText(QString("104：%1").arg(c104 ? "已连接" : "未连接"));
-    ui->lbl_header_104->setStyleSheet(c104 ? "color: green; font-weight: bold;" : "color: red;");
-    ui->lbl_header_61850->setText(QString("61850：%1").arg(srv ? "运行中" : "已停止"));
-    ui->lbl_header_61850->setStyleSheet(srv ? "color: green; font-weight: bold;" : "color: red;");
+    m_view.lbl_header_104->setText(QString("104：%1").arg(c104 ? "已连接" : "未连接"));
+    m_view.lbl_header_104->setStyleSheet(c104 ? "color: green; font-weight: bold;" : "color: red;");
+    m_view.lbl_header_61850->setText(QString("61850：%1").arg(srv ? "运行中" : "已停止"));
+    m_view.lbl_header_61850->setStyleSheet(srv ? "color: green; font-weight: bold;" : "color: red;");
 }
 
 void StationRemoteCheckController::updateResultRow(const PtmResult &r)
 {
-    QTableWidget *table = ui->tbw_station_check_result;
+    QTableWidget *table = m_view.tbw_station_check_result;
     const int row = m_mappingRows.value(r.mappingId, -1);
     if (row < 0) return;
 
@@ -466,7 +466,7 @@ void StationRemoteCheckController::updateResultRow(const PtmResult &r)
 
 void StationRemoteCheckController::refilterTable()
 {
-    QTableWidget *table = ui->tbw_station_check_result;
+    QTableWidget *table = m_view.tbw_station_check_result;
     int visibleCount = 0;
     for (int row = 0; row < table->rowCount(); ++row) {
         bool visible = true;
@@ -480,7 +480,7 @@ void StationRemoteCheckController::refilterTable()
             ++visibleCount;
     }
     if (!m_engine || !m_engine->isRunning()) {
-        ui->lbl_station_check_summary->setText(QString("当前显示 %1 点，已选择 %2 点")
+        m_view.lbl_station_check_summary->setText(QString("当前显示 %1 点，已选择 %2 点")
             .arg(visibleCount).arg(checkedMappingIds().size()));
     }
 }
@@ -488,7 +488,7 @@ void StationRemoteCheckController::refilterTable()
 QVector<int> StationRemoteCheckController::checkedMappingIds() const
 {
     QVector<int> ids;
-    const QTableWidget *table = ui->tbw_station_check_result;
+    const QTableWidget *table = m_view.tbw_station_check_result;
     for (int row = 0; row < table->rowCount(); ++row) {
         const QTableWidgetItem *item = table->item(row, 0);
         if (item && item->checkState() == Qt::Checked)

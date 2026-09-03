@@ -4,7 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
-#include "dbtypes.h"
+#include "store/metadata/metadatatypes.h"
 
 /// 配置库存储（config.db）：用户与最近工程
 ///

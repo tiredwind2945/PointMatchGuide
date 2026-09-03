@@ -5,7 +5,9 @@
 #include <QTimer>
 #include <QDateTime>
 #include "pointmatch/common/core/ptmtypes.h"
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
+#include "store/configuration/configurationtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 
 class PointMatchTransport;
 

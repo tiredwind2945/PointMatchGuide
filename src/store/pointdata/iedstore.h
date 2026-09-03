@@ -4,7 +4,8 @@
 #include <QString>
 #include <QVector>
 #include <QVariantMap>
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 
 /// IED 与 SCD 点存储（project.db）：ied / scd_point 表
 class IedStore

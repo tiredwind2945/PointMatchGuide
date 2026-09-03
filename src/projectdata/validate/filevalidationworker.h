@@ -6,7 +6,7 @@
 #include <QVector>
 
 #include "projectdata/validate/validatetypes.h"
-#include "models/scdmodel.h"
+#include "integration/powercomm/dataparsers.h"
 
 /// 文件校验工作线程（参照 ScdWorker 模式）
 ///

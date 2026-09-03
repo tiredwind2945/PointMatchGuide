@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QSqlDatabase>
-#include "dbtypes.h"
+#include "store/configuration/configurationtypes.h"
 
 /// 协议配置存储（project.db）：IEC 104 客户端与 IEC 61850 服务端配置。
 class ChannelConfigStore

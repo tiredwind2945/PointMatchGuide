@@ -1,12 +1,12 @@
 #include "iec61850serverdialog.h"
 #include "ui_iec61850serverdialog.h"
 
-#include "include/dataparsers.h"
-#include "ui/controllers/simu61850controller.h"
+#include "integration/powercomm/dataparsers.h"
+#include "simulation/ui/simu61850controller.h"
 #include "ui/controllers/receivernetworkapplycontroller.h"
 #include "iec61850networkconfigdialog.h"
-#include "core/iec61850networkrequestbuilder.h"
-#include "core/receivernetworkplan.h"
+#include "platform/network/common/iec61850networkrequestbuilder.h"
+#include "platform/network/common/receivernetworkplan.h"
 
 #include <QDir>
 #include <QCloseEvent>

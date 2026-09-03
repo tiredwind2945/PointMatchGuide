@@ -1,5 +1,6 @@
 #pragma once
 
+#include "projectdata/pointtypes.h"
 #include <QObject>
 #include <QHash>
 #include <QSet>
@@ -8,18 +9,58 @@
 
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
+class QCheckBox;
 class QTableWidget;
 class QComboBox;
+class QDoubleSpinBox;
+class QLabel;
 class QPoint;
+class QPushButton;
+class QRadioButton;
+class QSpinBox;
 class SequenceForwardingEngine;
 enum class SequenceForwardingFinishReason;
 struct SequenceForwardingItem;
 struct SequenceForwardingResult;
 enum class PointMatchReadiness;
+
+/// 顺序转发控制器所需的最小页面控件集合。
+struct SequenceForwardingView
+{
+    QPushButton *btn_sequence_forwarding_yc_pause = nullptr;
+    QPushButton *btn_sequence_forwarding_yc_start = nullptr;
+    QPushButton *btn_sequence_forwarding_yc_stop = nullptr;
+    QPushButton *btn_sequence_forwarding_yx_pause = nullptr;
+    QPushButton *btn_sequence_forwarding_yx_start = nullptr;
+    QPushButton *btn_sequence_forwarding_yx_stop = nullptr;
+    QCheckBox *chk_sequence_forwarding_yc_failures_only = nullptr;
+    QCheckBox *chk_sequence_forwarding_yx_failures_only = nullptr;
+    QDoubleSpinBox *dsb_sequence_forwarding_yc_offset = nullptr;
+    QLabel *lbl_sequence_forwarding_interval = nullptr;
+    QLabel *lbl_sequence_forwarding_retry = nullptr;
+    QLabel *lbl_sequence_forwarding_yc_executable = nullptr;
+    QLabel *lbl_sequence_forwarding_yc_failed = nullptr;
+    QLabel *lbl_sequence_forwarding_yc_interval = nullptr;
+    QLabel *lbl_sequence_forwarding_yc_offset = nullptr;
+    QLabel *lbl_sequence_forwarding_yc_retry = nullptr;
+    QLabel *lbl_sequence_forwarding_yc_succeeded = nullptr;
+    QLabel *lbl_sequence_forwarding_yc_total = nullptr;
+    QLabel *lbl_sequence_forwarding_yc_unmapped = nullptr;
+    QLabel *lbl_sequence_forwarding_yx_executable = nullptr;
+    QLabel *lbl_sequence_forwarding_yx_failed = nullptr;
+    QLabel *lbl_sequence_forwarding_yx_rule = nullptr;
+    QLabel *lbl_sequence_forwarding_yx_succeeded = nullptr;
+    QLabel *lbl_sequence_forwarding_yx_total = nullptr;
+    QLabel *lbl_sequence_forwarding_yx_unmapped = nullptr;
+    QRadioButton *rdo_sequence_forwarding_automatic = nullptr;
+    QRadioButton *rdo_sequence_forwarding_manual = nullptr;
+    QSpinBox *spb_sequence_forwarding_interval = nullptr;
+    QSpinBox *spb_sequence_forwarding_retry = nullptr;
+    QSpinBox *spb_sequence_forwarding_yc_interval = nullptr;
+    QSpinBox *spb_sequence_forwarding_yc_retry = nullptr;
+    QTableWidget *tbw_sequence_forwarding_yc = nullptr;
+    QTableWidget *tbw_sequence_forwarding_yx = nullptr;
+};
 
 /// 顺序转发页面控制器。
 ///
@@ -28,7 +69,7 @@ class SequenceForwardingController : public QObject
 {
     Q_OBJECT
 public:
-    explicit SequenceForwardingController(Ui::MainWindow *ui,
+    explicit SequenceForwardingController(const SequenceForwardingView &view,
                                           SequenceForwardingEngine *engine);
 
     /// 初始化两张任务表及其不可执行的开始按钮。
@@ -106,7 +147,7 @@ private:
     /// 更新本轮已完成的成功/失败统计，不把未执行点计入失败。
     void setRunStatistics(int pointType, int succeeded, int failed);
 
-    Ui::MainWindow *ui = nullptr;
+    SequenceForwardingView m_view;
     SequenceForwardingEngine *m_engine = nullptr;
     int m_activeRunId = 0;
     int m_activeProjectId = 0;

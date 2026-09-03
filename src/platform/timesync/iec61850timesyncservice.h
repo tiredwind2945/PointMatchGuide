@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/iec61850timesyncconfig.h"
+#include "platform/network/common/iec61850timesyncconfig.h"
 
 #include <QJsonObject>
 #include <QString>

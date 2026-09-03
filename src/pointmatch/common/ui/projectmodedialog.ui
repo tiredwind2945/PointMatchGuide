@@ -118,7 +118,7 @@
   <customwidget>
    <class>ModeSlideShow</class>
    <extends>QWidget</extends>
-   <header>custom_widgets/modeslideshow/modeslideshow.h</header>
+   <header>ui/widgets/modeslideshow/modeslideshow.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

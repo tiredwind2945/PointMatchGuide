@@ -1,7 +1,7 @@
 #include "pointmatchtransportadapter.h"
 
-#include "simu104controller.h"
-#include "simu61850controller.h"
+#include "simulation/ui/simu104controller.h"
+#include "simulation/ui/simu61850controller.h"
 
 PointMatchTransportAdapter::PointMatchTransportAdapter(
     Simu104Controller *simu104, Simu61850Controller *simu61850, QObject *parent)

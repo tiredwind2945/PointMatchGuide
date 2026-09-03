@@ -25,35 +25,41 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 else()
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib/release)
 endif()
-# 设置C++标准
+
+# 设置 C++ 标准。
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-# 移植层(SISCO 协议栈)大量使用 #if defined(linux) 判断平台；
-# 开启 C++ 扩展(gnu++17)会连带引入该宏，此处手动补充以兼容严格标准编译
+
+# 移植层（SISCO 协议栈）大量使用 #if defined(linux) 判断平台；
+# 开启 C++ 扩展（gnu++17）会连带引入该宏，此处手动补充以兼容严格标准编译。
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_compile_definitions(linux)
 endif()
-# MSVC 下将源文件编码统一为 UTF-8（解决中文注释/字符串乱码）
+
+# MSVC 下将源文件编码统一为 UTF-8（解决中文注释/字符串乱码）。
 if(MSVC)
     add_compile_options("/utf-8")
 endif()
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)	# # 导出编译数据库，供 clangd、AI、静态分析工具使用
-set(CMAKE_INCLUDE_CURRENT_DIR ON)   	# 让 moc/uic 能找到当前目录头文件
-# 设置Qt的moc/uic/rcc文件自动输出
+
+# 导出编译数据库，供 clangd、AI 和静态分析工具使用。
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# 让 moc/uic 能找到当前目录头文件。
+set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
-# 重构后 .ui 按 app、dialogs 和 pages 分层，ui/controllers 下的控制器仍会
-# include "ui_mainwindow.h"，
-# 需让 AutoUic 在 .ui 所在目录查找，否则报 "user interface file ... could not be found"。
+
+# .ui 按 app、dialogs、pages 和共享业务组件分层；只有 App 组装适配器
+# include "ui_mainwindow.h"。AutoUic 仍需在各表单目录查找生成输入。
 set(CMAKE_AUTOUIC_SEARCH_PATHS
     ${CMAKE_CURRENT_SOURCE_DIR}/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/app
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/dialogs
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/components/network
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/pages/import
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/pages/validation
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/pages/network
-    ${CMAKE_CURRENT_SOURCE_DIR}/custom_widgets
     ${CMAKE_CURRENT_SOURCE_DIR}/pointmatch/common/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/launcher
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/filediff
@@ -66,7 +72,7 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS
 )
 
 # 查找 Qt5 模块：不再硬编码路径。
-# 优先级：-DQt5_DIR / -DCMAKE_PREFIX_PATH > 平台已知安装位置回退
+# 优先级：-DQt5_DIR / -DCMAKE_PREFIX_PATH > 平台已知安装位置回退。
 if(NOT Qt5_DIR AND NOT CMAKE_PREFIX_PATH)
     if(WIN32)
         foreach(_qt_hint
@@ -78,7 +84,7 @@ if(NOT Qt5_DIR AND NOT CMAKE_PREFIX_PATH)
             endif()
         endforeach()
     else()
-        # 麒麟/Ubuntu 部署机 Qt 安装位置
+        # 麒麟/Ubuntu 部署机 Qt 安装位置。
         if(EXISTS "/usr/wiscom/tools/Qt5.15.2/5.15.2/gcc_64/lib/cmake/Qt5")
             set(Qt5_DIR "/usr/wiscom/tools/Qt5.15.2/5.15.2/gcc_64/lib/cmake/Qt5")
         endif()
@@ -92,7 +98,7 @@ find_package(Qt5 REQUIRED COMPONENTS
     Concurrent
     Sql
     Svg
-    # SerialPort    # IEC103 串口模块暂未启用，待需要时取消注释
+    # SerialPort    # IEC103 串口模块暂未启用，待需要时取消注释。
 )
 # 主程序不依赖 Qt Test，只有启用测试时才要求安装该模块。
 if(BUILD_TESTING)
@@ -128,304 +134,29 @@ if(TARGET lib60870-shared)
     )
 endif()
 
-# 源代码文件。四种对点模式集中于 pointmatch，每种模式内部保留 core/store/ui 边界。
-set(SRC_FILES
-    ui/theme/thememanager.cpp
-    ui/theme/themestyle.cpp
-    ui/context/projectuicontext.h
-    app/main.cpp
-    platform/timesync/iec61850timesyncservice.cpp
-    platform/timesync/iec61850timesyncservice.h
-    platform/timesync/continuoussntprunner.cpp
-    platform/timesync/continuoussntprunner.h
-    platform/network/linuxdirectlinkrouteexecutor.cpp
-    platform/network/linuxdirectlinkrouteexecutor.h
-    platform/network/networkhelper.h
-    ui/helpers/simuuihelper.h
-    core/simulation/iec61850simulationpolicy.h
-    app/mainwindow.cpp
-    platform/privilege/privilegedsockettransfer.cpp
-    platform/privilege/privilegedsockettransfer.h
-    ui/dialogs/importscddialog.cpp
-    ui/controllers/importcontroller.cpp
-    ui/controllers/validationcontroller.cpp
-    ui/controllers/networkconfigcontroller.cpp
-    ui/controllers/linuxdirectlinkroutecontroller.cpp
-    ui/controllers/channelconfigcontroller.cpp
-    ui/controllers/simu104controller.cpp
-    ui/controllers/simu61850controller.cpp
-    ui/controllers/simu61850controllerupdates.cpp
-    ui/controllers/simu61850controllersessions.cpp
-    pointmatch/common/ui/pointmatchtransportadapter.cpp
-    pointmatch/common/ui/pointmatchtransportadapter.h
-    pointmatch/stationremotecheck/ui/stationremotecheckcontroller.cpp
-    pointmatch/stationremotecheck/ui/stationremotecheckcontroller.h
-    pointmatch/stationremotecheck/ui/backendverifycontroller.cpp
-    pointmatch/stationremotecheck/ui/backendverifycontroller.h
-    pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.cpp
-    pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.h
-    pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.cpp
-    pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.h
-    pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp
-    pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h
-    pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
-    pointmatch/sequenceforwarding/ui/sequenceforwardingtable.h
-    ui/controllers/reportpagecontroller.cpp
-    core/projectmanager.cpp
-    models/importfilestatus.cpp
-    ui/controllers/importfilecards.cpp
-    ui/pages/import/importpagewidget.cpp
-    ui/pages/import/importfilerow.cpp
-    pointmatch/common/core/projectmode.cpp
-    pointmatch/common/core/projectmode.h
-    core/iec61850dualnetworkpolicy.cpp
-    core/iec61850networkhealth.cpp
-    core/iec61850networkhealth.h
-    core/iec61850gisummary.cpp
-    core/iec61850gisummary.h
-    core/iec61850timesyncconfig.cpp
-    core/iec61850timesyncconfig.h
-    core/iec61850clientreadinesspolicy.cpp
-    core/iec61850receiverconfig.cpp
-    ui/pages/network/iec61850receiverconfigwidget.cpp
-    ui/pages/network/iec61850receiverconfigwidget.h
-    ui/pages/network/iec61850receiverconfigwidget.ui
-    core/linuxdirectlinkroutepolicy.cpp
-    core/linuxdirectlinkroutetransaction.cpp
-    core/iec61850networkvalidation.cpp
-    core/iec61850networkrequestbuilder.cpp
-    pointmatch/common/core/ptmverifier.cpp
-    pointmatch/common/core/ptmverifier.h
-    pointmatch/common/core/ptmtypes.h
-    pointmatch/common/core/pointmatchselection.h
-    pointmatch/common/core/pointmatchtransport.h
-    pointmatch/stationremotecheck/core/stationremotecheckengine.cpp
-    pointmatch/stationremotecheck/core/stationremotecheckengine.h
-    pointmatch/stationremotecheck/core/stationremotecheckpolicy.h
-    pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
-    pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
-    pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
-    pointmatch/sequenceforwarding/core/sequenceforwarding.h
-    core/gatewaynetworkpolicy.cpp
-    core/gatewaynetworkpolicy.h
-    pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
-    pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h
-    pointmatch/masterstationpointmatch/core/masterstationmappingpolicy.h
-    pointmatch/masterstationpointmatch/core/masterstationrowfilter.h
-    pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
-    pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h
-    pointmatch/stationremotecheck/store/backendverificationstore.cpp
-    pointmatch/stationremotecheck/store/backendverificationstore.h
-    pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
-    pointmatch/sequenceforwarding/store/sequenceforwardingstore.h
-    pointmatch/stationremotecheck/core/backendverifier.cpp
-    pointmatch/stationremotecheck/core/backendverifier.h
-    core/reportbuilder.cpp
-    pointmatch/masterstationpointmatch/core/masterstationreportbuilder.cpp
-    core/reportpdfwriter.cpp
-    ui/dialogs/logindialog.cpp
-    ui/dialogs/usermanagerdialog.cpp
-    ui/dialogs/projectmanagerdialog.cpp
-    ui/dialogs/projecteditdialog.cpp
-    pointmatch/common/ui/projectmodedialog.cpp
-    pointmatch/common/ui/projectmodedialog.h
-    ui/dialogs/mappingmanagerdialog.cpp
-    ui/dialogs/protocol61850dialog.cpp
-    ui/dialogs/pointmatchconfigdialog.cpp
-    ui/dialogs/filecontentdialog.cpp
-    ui/dialogs/filecontentviewstate.cpp
-    ui/dialogs/masteroffsetdialog.cpp
-    tools/filediff/filediffdialog.cpp
-    tools/launcher/applauncherdialog.cpp
-    tools/iec104server/iec104serverdialog.cpp
-    tools/iec104client/iec104clientdialog.cpp
-    tools/iec61850server/iec61850serverdialog.cpp
-    tools/iec61850server/iec61850networkconfigdialog.cpp
-    tools/iec61850client/iec61850clientdialog.cpp
-    logging/logcategories.cpp
-    logging/logmanager.cpp
-    logging/asynclogwriter.cpp
-    ui/dialogs/logwindow.cpp
-    tools/filetransfer/ui/filetransferdialog.cpp
-    tools/filetransfer/ui/filetransfercontroller.cpp
-    tools/networktool/ui/networktooldialog.cpp
-    tools/networktool/ui/networktoolsettingsdialog.cpp
-    tools/networktool/ui/networktoolcontroller.cpp
-    tools/networktool/core/networktooltypes.h
-    tools/networktool/core/networktoolservices.h
-    tools/networktool/core/networktoolvalidation.cpp
-    tools/filetransfer/core/remotefileinfo.cpp
-    tools/filetransfer/core/fileformatutil.cpp
-    tools/filetransfer/core/filetransferstatemachine.cpp
-    tools/filetransfer/protocol/ifiletransferclient.cpp
-    tools/filetransfer/protocol/filetransferfactory.cpp
-    tools/filetransfer/protocol/iec104filetransferclient.cpp
-    tools/filetransfer/protocol/iec61850filetransferclient.cpp
-)
-set(PROJECT_DATA_FILES
-    projectdata/import/scdworker.h
-    projectdata/import/excelimportworker.h
-    projectdata/import/excelimportworker.cpp
-    projectdata/import/pendingfileimport.h
-    projectdata/import/pendingfileimport.cpp
-    ui/helpers/asyncutil.h
-    projectdata/import/rcdimportworker.h
-    projectdata/import/rcdimportworker.cpp
-    projectdata/import/scdwriteworker.h
-    projectdata/import/scdwriteworker.cpp
-    projectdata/validate/filevalidationworker.h
-    projectdata/validate/filevalidationworker.cpp
-    projectdata/validate/coherencecheckworker.h
-    projectdata/validate/coherencecheckworker.cpp
-    projectdata/validate/validationoverview.h
-    projectdata/validate/validationstate.h
-    projectdata/validate/validationstate.cpp
-    projectdata/validate/scdvalidator.cpp
-    projectdata/validate/rcdvalidator.cpp
-    projectdata/validate/mappingvalidator.cpp
-    projectdata/validate/signalreferencecheck.h
-    projectdata/validate/signalreferencecheck.cpp
-    projectdata/validate/pointtablevalidator.cpp
-    projectdata/validate/cimevalidator.cpp
-    projectdata/validate/validatormanager.cpp
-    projectdata/matching/refmatcher.h
-    projectdata/matching/refmatcher.cpp
-    projectdata/matching/powerdictmanager.h
-    projectdata/matching/powerdictmanager.cpp
-    projectdata/matching/powerpointenginepro.h
-    projectdata/matching/powerpointenginepro.cpp
-    projectdata/mapping/mappingrebuild.h
-    projectdata/mapping/mappingrebuild.cpp
-)
-set(STORE_FILES
-    store/facade/dbmanager.cpp
-    store/facade/dbmanager.h
-    store/metadata/configstore.cpp
-    store/metadata/configstore.h
-    store/metadata/projectstore.cpp
-    store/metadata/projectstore.h
-    store/configuration/channelconfigstore.cpp
-    store/configuration/channelconfigstore.h
-    store/configuration/pointmatchconfigstore.cpp
-    store/configuration/pointmatchconfigstore.h
-    store/configuration/pointtableimportconfigstore.cpp
-    store/configuration/pointtableimportconfigstore.h
-    store/pointdata/iedstore.cpp
-    store/pointdata/iedstore.h
-    store/pointdata/mappingstore.cpp
-    store/pointdata/mappingstore.h
-    store/pointdata/pointtablestore.cpp
-    store/pointdata/pointtablestore.h
-)
-set(CUSTOM_WIDGET_FILES
-    custom_widgets/apptheme.cpp
-    custom_widgets/communicationeventwidget.cpp
-    custom_widgets/communicationeventwidget.h
-    custom_widgets/framepreviewwidget.cpp
-    custom_widgets/framepreviewwidget.h
-    custom_widgets/framepreviewbuffer.cpp
-    custom_widgets/framepreviewbuffer.h
-    custom_widgets/themepreviewbutton.cpp
-    custom_widgets/stepbar.cpp
-    custom_widgets/wrappinglabel.cpp
-    custom_widgets/wrappinglabel.h
-    custom_widgets/iec61850networkconfigwidget.cpp
-    custom_widgets/dropfilelineedit.cpp
-    custom_widgets/filterheaderview.cpp
-    custom_widgets/modeslideshow/modecard.cpp
-    custom_widgets/modeslideshow/modeslideshow.cpp
-)
-set(MODEL_FILES
-    models/columnfilterproxymodel.cpp
-    models/simu104model.cpp
-    models/simu104filterproxy.cpp
-    models/simu61850model.cpp
-    models/simu61850modelload.cpp
-    models/simu61850pointloader.h
-    models/simu61850filterproxy.cpp
-    models/mappingmodel.cpp
-    models/mappingfilterproxy.cpp
-)
-set(SIMU104_FILES
-    ui/dialogs/simu104senddialog.cpp
-)
-set(UI_FILES
-    app/mainwindow.ui
-    ui/dialogs/projectmanagerdialog.ui
-    tools/filediff/filediffdialog.ui
-    tools/launcher/applauncherdialog.ui
-    tools/iec104server/iec104serverdialog.ui
-    tools/iec104client/iec104clientdialog.ui
-    tools/iec61850server/iec61850serverdialog.ui
-    tools/iec61850server/iec61850networkconfigdialog.ui
-    tools/iec61850client/iec61850clientdialog.ui
-    ui/dialogs/filecontentdialog.ui
-    ui/dialogs/masteroffsetdialog.ui
-    ui/dialogs/logwindow.ui
-    ui/dialogs/usermanagerdialog.ui
-    ui/dialogs/projecteditdialog.ui
-    pointmatch/common/ui/projectmodedialog.ui
-    ui/dialogs/mappingmanagerdialog.ui
-    ui/dialogs/importscddialog.ui
-    ui/dialogs/logindialog.ui
-    tools/filetransfer/ui/filetransferdialog.ui
-    tools/networktool/ui/networktooldialog.ui
-    tools/networktool/ui/networktoolsettingsdialog.ui
-)
-set(RESOURCE_FILES
-    pointmatchguide.qrc
-)
+# 主目标只负责组装；各模块在 cmake/<module>.cmake 中维护自己的源码清单。
+add_executable(pointmatchguide WIN32)
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/app.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/logging.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/pointmatch.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/projectdata.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/store.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/report.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/simulation.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/platform.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/ui.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/tools.cmake")
 
-add_executable(pointmatchguide
-    WIN32
-    ${SRC_FILES}
-    ${UI_FILES}
-    ${PROJECT_DATA_FILES}
-    ${STORE_FILES}
-    report/excelreportwriter.cpp
-    ${CUSTOM_WIDGET_FILES}
-    ${MODEL_FILES}
-    ${SIMU104_FILES}
-    ${RESOURCE_FILES}
-)
-
-# 接收方接线方案、受控网络事务及主/独立 61850 工具的统一网络编排。
-set(RECEIVER_NETWORK_SOURCES
-    core/windowsnetworkresourcepolicy.cpp
-    platform/network/windowsnetworkbroker.cpp
-    platform/network/windowsnetworkbroker.h
-    platform/network/windowsnetworkstate.cpp
-    platform/network/windowsnetworkstate.h
-    platform/network/windowsnetworkrows.cpp
-    platform/network/windowsnetworkrows.h
-    platform/network/windowsreceivernetworkexecutor.cpp
-    platform/network/windowsreceivernetworkexecutor.h
-    core/linuxnetworkresourcecodec.cpp
-    core/receivernetworkplan.cpp
-    core/managednetworktransaction.cpp
-    platform/network/linuxreceivernetworkexecutor.cpp
-    platform/network/linuxreceivernetworkexecutor.h
-    app/mainwindownetwork.cpp
-    ui/controllers/channelconfigreceivernetwork.cpp
-    ui/controllers/networkreceiverapply.cpp
-    ui/controllers/receivernetworkapplycontroller.cpp
-    ui/controllers/receivernetworkapplycontroller.h
-    ui/controllers/simu61850networkstart.cpp
-)
-target_sources(pointmatchguide PRIVATE ${RECEIVER_NETWORK_SOURCES})
-# 第三方头文件
 target_include_directories(pointmatchguide
     PRIVATE
         ${PROJECT_SOURCE_DIR}
-        ${PROJECT_SOURCE_DIR}/include
         ${PROJECT_SOURCE_DIR}/app
-        ${PROJECT_SOURCE_DIR}/core
         ${PROJECT_SOURCE_DIR}/ui/controllers
         ${PROJECT_SOURCE_DIR}/ui/dialogs
         ${PROJECT_SOURCE_DIR}/store
-        ${PROJECT_SOURCE_DIR}/custom_widgets
-        ${PROJECT_SOURCE_DIR}/custom_widgets/modeslideshow
-        ${PROJECT_SOURCE_DIR}/models
+        ${PROJECT_SOURCE_DIR}/ui/widgets
+        ${PROJECT_SOURCE_DIR}/ui/widgets/modeslideshow
+        ${PROJECT_SOURCE_DIR}/ui/models
         ${PROJECT_SOURCE_DIR}/tools/filetransfer/core
         ${PROJECT_SOURCE_DIR}/tools/filetransfer/protocol
         ${PROJECT_SOURCE_DIR}/tools/filetransfer/ui
@@ -447,13 +178,13 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/pointmatch/sequenceforwarding/store
         ${PROJECT_SOURCE_DIR}/pointmatch/sequenceforwarding/ui
 )
-# 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）
+
+# 外部共享头文件目录（部署环境存在时使用，可 -DEXT_INC_DIR=... 覆盖）。
 set(EXT_INC_DIR "${PROJECT_SOURCE_DIR}/../../../inc" CACHE PATH "外部共享头文件目录（可选）")
 if(EXISTS "${EXT_INC_DIR}")
     target_include_directories(pointmatchguide PRIVATE ${EXT_INC_DIR})
 endif()
 
-# 链接库
 target_link_libraries(pointmatchguide
     PRIVATE
         Qt5::Widgets
@@ -469,21 +200,21 @@ target_link_libraries(pointmatchguide
         PowerComm::TimeSync
         PowerComm::Data
         PowerComm::PlatformHelpers
-        # Qt5::SerialPort   # IEC103 串口模块暂未启用
+        # Qt5::SerialPort   # IEC103 串口模块暂未启用。
 )
 if(WIN32)
     # QXlsx 由 add_subdirectory 提供；网络枚举（GetAdaptersAddresses）
-    # 与 UAC 提权（ShellExecuteW）需要系统库
+    # 与 UAC 提权（ShellExecuteW）需要系统库。
     target_link_libraries(pointmatchguide PRIVATE
         QXlsx::QXlsx ws2_32 iphlpapi shell32 advapi32)
 else()
-    # QXlsx 与 Windows 一致，由 3rdparty/QXlsx 源码 add_subdirectory 提供
+    # QXlsx 与 Windows 一致，由 3rdparty/QXlsx 源码 add_subdirectory 提供。
     target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx)
 endif()
 
 # 测试与诊断程序仅在显式开启时加入构建，避免日常重复编译产品源码。
 if(BUILD_TESTING)
     # 独立表单/样式回归，不启动主程序或协议服务。
-    add_subdirectory(test/uistyle)
+    add_subdirectory(test/ui/uistyle)
     include(test/tests.cmake)
 endif()

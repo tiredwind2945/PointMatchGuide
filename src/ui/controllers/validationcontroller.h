@@ -11,18 +11,90 @@
 #include <QTimer>
 #include "projectdata/validate/validationstate.h"
 #include "projectdata/validate/validatetypes.h"
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 #include "projectdata/validate/filevalidationworker.h"
 #include "projectdata/validate/coherencecheckworker.h"
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
 class QProgressDialog;
+class QPushButton;
+class QRadioButton;
+class QTableWidget;
 class QThread;
 class QWidget;
 class ProjectUiContext;
+
+/// 静态校验控制器所需的最小页面控件集合。
+struct ValidationView
+{
+    QPushButton *btn_dataverify = nullptr;
+    QPushButton *btn_export_coherence = nullptr;
+    QPushButton *btn_export_file = nullptr;
+    QPushButton *btn_file_diff = nullptr;
+    QPushButton *btn_mapping_manage = nullptr;
+    QPushButton *btn_verify_coherence = nullptr;
+    QPushButton *btn_vertify_file = nullptr;
+    QCheckBox *chk_fv_cime = nullptr;
+    QCheckBox *chk_fv_pointtable = nullptr;
+    QCheckBox *chk_fv_rcd = nullptr;
+    QCheckBox *chk_fv_scd = nullptr;
+    QComboBox *cmb_filter_type = nullptr;
+    QLabel *lbl_ci_breakdown = nullptr;
+    QLabel *lbl_ci_fail = nullptr;
+    QLabel *lbl_ci_manual = nullptr;
+    QLabel *lbl_ci_pass = nullptr;
+    QLabel *lbl_ci_rate = nullptr;
+    QLabel *lbl_ci_rate_types = nullptr;
+    QLabel *lbl_ci_synthetic = nullptr;
+    QLabel *lbl_ci_total = nullptr;
+    QLabel *lbl_ci_yc = nullptr;
+    QLabel *lbl_ci_yx = nullptr;
+    QLabel *lbl_fv_cime_path = nullptr;
+    QLabel *lbl_fv_err = nullptr;
+    QLabel *lbl_fv_info = nullptr;
+    QLabel *lbl_fv_point_path = nullptr;
+    QLabel *lbl_fv_rcd_path = nullptr;
+    QLabel *lbl_fv_scd_path = nullptr;
+    QLabel *lbl_fv_warn = nullptr;
+    QLabel *lbl_ov_check_time = nullptr;
+    QLabel *lbl_ov_cime_result = nullptr;
+    QLabel *lbl_ov_cime_status = nullptr;
+    QLabel *lbl_ov_create_time = nullptr;
+    QLabel *lbl_ov_file_err = nullptr;
+    QLabel *lbl_ov_file_warn = nullptr;
+    QLabel *lbl_ov_gate_result = nullptr;
+    QLabel *lbl_ov_import_time = nullptr;
+    QLabel *lbl_ov_manual = nullptr;
+    QLabel *lbl_ov_manufacturer = nullptr;
+    QLabel *lbl_ov_matched = nullptr;
+    QLabel *lbl_ov_name_diff = nullptr;
+    QLabel *lbl_ov_name_similar = nullptr;
+    QLabel *lbl_ov_name_suspect = nullptr;
+    QLabel *lbl_ov_point_result = nullptr;
+    QLabel *lbl_ov_point_status = nullptr;
+    QLabel *lbl_ov_project_name = nullptr;
+    QLabel *lbl_ov_rcd_result = nullptr;
+    QLabel *lbl_ov_rcd_status = nullptr;
+    QLabel *lbl_ov_rcd_ver = nullptr;
+    QLabel *lbl_ov_scd_result = nullptr;
+    QLabel *lbl_ov_scd_status = nullptr;
+    QLabel *lbl_ov_scd_ver = nullptr;
+    QLabel *lbl_ov_station_name = nullptr;
+    QLabel *lbl_ov_synthetic = nullptr;
+    QLabel *lbl_ov_total_points = nullptr;
+    QLabel *lbl_ov_unmatched = nullptr;
+    QLabel *lbl_ov_voltage = nullptr;
+    QLineEdit *le_filter_coherence = nullptr;
+    QLineEdit *le_filter_file = nullptr;
+    QRadioButton *rdo_all_page2 = nullptr;
+    QRadioButton *rdo_yc_page2 = nullptr;
+    QRadioButton *rdo_yx_page2 = nullptr;
+    QTableWidget *tbw_dataverify = nullptr;
+    QTableWidget *tbw_fv_problems = nullptr;
+};
 
 /// 静态校验控制器（数据校验页）
 ///
@@ -31,7 +103,7 @@ class ProjectUiContext;
 class ValidationController : public QObject
 {
 public:
-    explicit ValidationController(Ui::MainWindow *ui,
+    explicit ValidationController(const ValidationView &view,
                                   QWidget *window,
                                   ProjectUiContext *projectContext);
     ~ValidationController() override;
@@ -115,7 +187,7 @@ private:
     bool hasMasterStationTable() const;
     QString gateText(int errors, int warnings, bool allRowsChecked) const;
 
-    Ui::MainWindow *ui;
+    ValidationView m_view;
     QWidget *m_window;
     ProjectUiContext *m_projectContext;
     ValidationSession m_session;

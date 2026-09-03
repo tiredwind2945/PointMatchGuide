@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/linuxdirectlinkroutepolicy.h"
+#include "platform/network/linux/linuxdirectlinkroutepolicy.h"
 
 #include <QObject>
 #include <functional>

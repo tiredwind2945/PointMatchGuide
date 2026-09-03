@@ -1,5 +1,5 @@
 #pragma once
-#include "custom_widgets/apptheme.h"
+#include "ui/theme/apptheme.h"
 #include <QObject>
 
 class QApplication;

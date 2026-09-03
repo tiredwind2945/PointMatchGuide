@@ -4,8 +4,8 @@
 #include "projectdata/mapping/mappingrebuild.h"
 #include "store/pointdata/pointtablestore.h"
 #include "store/pointdata/iedstore.h"
-#include "dbtypes.h"
-#include "include/dataparsers.h"
+#include "projectdata/pointtypes.h"
+#include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 
 #include <QSqlDatabase>

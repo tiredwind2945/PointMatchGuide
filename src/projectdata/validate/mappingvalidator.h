@@ -1,7 +1,7 @@
 #pragma once
 
 #include "validatetypes.h"
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 
 /// SCD 与 RCD 一致性校核（核心）
 class MappingValidator

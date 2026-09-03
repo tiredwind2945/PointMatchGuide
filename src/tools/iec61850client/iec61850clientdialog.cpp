@@ -1,10 +1,10 @@
 #include "iec61850clientdialog.h"
 #include "ui_iec61850clientdialog.h"
-#include "core/simu61850framepolicy.h"
-#include "custom_widgets/communicationeventwidget.h"
-#include "custom_widgets/framepreviewwidget.h"
+#include "simulation/core/simu61850framepolicy.h"
+#include "ui/widgets/communicationeventwidget.h"
+#include "ui/widgets/framepreviewwidget.h"
 #include "ui/helpers/simuuihelper.h"
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 
 #include <QMessageBox>
 #include <QHeaderView>

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 
 #include <QDateTime>
 #include <QHash>

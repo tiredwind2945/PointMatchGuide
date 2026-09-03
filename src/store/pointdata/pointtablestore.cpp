@@ -1,3 +1,4 @@
+#include "projectdata/pointtypes.h"
 #include "store/pointdata/pointtablestore.h"
 
 #include <QSqlQuery>

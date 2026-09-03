@@ -4,7 +4,7 @@
 #include <QSet>
 #include <QStandardItem>
 #include <QDebug>
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 
 class ScdWorker : public QObject
 {

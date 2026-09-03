@@ -1,5 +1,5 @@
 #include "signalreferencecheck.h"
-#include "core/dbtypes.h"
+#include "projectdata/pointtypes.h"
 
 namespace {
 

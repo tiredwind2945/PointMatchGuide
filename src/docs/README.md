@@ -56,7 +56,7 @@
 | 系统边界、分层和依赖方向 | `ARCHITECTURE.md` |
 | 当前交付能力与入口 | `README.md` |
 | SQLite 目标表结构 | `database/init_database.sql` |
-| 实际构建目标与第三方集成 | `src/CMakeLists.txt` |
+| 实际构建目标与第三方集成 | `src/CMakeLists.txt`、`src/cmake/*.cmake` |
 | 产品发布版本 | Windows/Linux 打包脚本；两者及用户手册必须同步 |
 
 出现冲突时，先按上表修正非权威文档；若权威来源本身错误，应与实现在同一变更中同步修正。

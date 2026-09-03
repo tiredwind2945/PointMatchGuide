@@ -89,7 +89,7 @@
 当前仓库不再维护 IEC 104、IEC 61850、GOOSE 及 SCD/RCD/CIME/主站 Excel 解析器的实现副本：
 
 - PowerCommCore 是协议门面、通信生命周期、平台提权辅助和工程数据解析的权威实现。
-- `src/include/communicationfacades.h` 只提供产品侧兼容别名，防止 lib60870、MMSLite 或 P6 内部类型进入 UI 和 Core。
+- `src/integration/powercomm` 只提供 PowerCommCore 公共门面的产品侧适配头，防止 lib60870、MMSLite 或 P6 内部类型进入 UI 和业务模块。
 - `src/projectdata` 集中编排工程数据导入、匹配、映射重建和校验，`src/report` 负责产品 Excel 报表输出；工程文件及后台历史事件解析均由 `PowerComm::Data` 提供。
 - 产品代码只依赖 PowerCommCore 公开头文件、Qt 值类型和 signals/slots，不得重新引入已迁移的协议源码。
 
@@ -151,7 +151,7 @@ cmake --build .build/release --target pointmatchguide --parallel
 
 ## 测试
 
-测试目标集中维护于 `src/test/tests.cmake`，由顶层 CMake 在 `BUILD_TESTING=ON` 时加载。建议使用独立构建目录和产物目录，避免切换测试开关或覆盖日常主程序产物。
+测试源码按生产模块镜像放在 `src/test/<module>`，模块目标清单位于 `src/test/cmake`；`src/test/tests.cmake` 仅按稳定顺序加载这些清单。顶层 CMake 在 `BUILD_TESTING=ON` 时启用测试。建议使用独立构建目录和产物目录，避免切换测试开关或覆盖日常主程序产物。
 
 本机 Windows 配置提供 `msvc2019-tests` 预设，复用 Release 工具链及环境，测试产物位于 `.build/msvc2019-tests/artifacts`。从仓库根目录执行：
 
@@ -237,35 +237,44 @@ Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt
 pointmatchguide/
 ├── src/
 │   ├── app/                 程序入口、主窗口和应用组装
-│   ├── core/                跨模式工程、网络和报告业务
+│   ├── integration/         外部公共门面的产品侧适配边界
+│   │   └── powercomm/       PowerCommCore 兼容别名和适配头
 │   ├── pointmatch/          四种对点模式、共享契约及模式内 Core/Store/UI
-│   ├── platform/            网络执行器、提权通信与时间同步服务
+│   ├── platform/            网络规则与执行器、提权通信及时间同步服务
+│   │   └── network/         common 规则及 Linux/Windows 平台实现
 │   ├── tools/               七个独立工具、全部应用入口及工具内分层
 │   ├── projectdata/         工程数据导入、校验、语义匹配及映射重建
 │   │   ├── import/          异步导入、写库及导入事务生命周期
 │   │   ├── validate/        文件与跨文件校验器及异步校验 Worker
 │   │   ├── matching/        Reference 与点名称语义匹配
 │   │   └── mapping/         导入后的确定性映射重建流程
-│   ├── report/              产品侧 Excel 报表导出
+│   ├── report/              共享报告数据汇总及 Excel/PDF 输出
+│   ├── simulation/          104/61850 模拟功能模块
+│   │   ├── core/            点快照构建与模拟规则
+│   │   ├── models/          模拟点表 Model/Proxy
+│   │   └── ui/              模拟页面编排及专属对话框
 │   ├── store/               通用持久化层
 │   │   ├── facade/          DBManager 数据库组合门面
 │   │   ├── metadata/        用户、最近工程及工程元数据
 │   │   ├── configuration/   通道、对点及点表导入配置
 │   │   └── pointdata/       IED、点表与映射 CRUD
-│   ├── models/              Qt Model/Proxy Model
 │   ├── ui/                  主程序共享界面适配层
+│   │   ├── components/      主程序与独立工具共享的复合控件
 │   │   ├── context/         Controller 使用的最小工程会话端口
 │   │   ├── controllers/     跨页面用例编排与异步生命周期
 │   │   ├── dialogs/         主程序共享业务对话框
 │   │   ├── helpers/         通用 Widgets 辅助函数
-│   │   ├── pages/           导入、网络等主工作流页面控件
-│   │   └── theme/           主题与样式应用
+│   │   ├── models/          Qt Model/Proxy Model
+│   │   ├── pages/           主工作流页面控件及页面专属对话框
+│   │   ├── theme/           主题与样式应用
+│   │   └── widgets/         无业务规则的可复用控件
 │   ├── logging/             分类日志
 │   ├── resources/           图标、样式、词典和协议资源
-│   ├── test/                单元测试与协议冒烟测试
+│   ├── test/                按生产模块镜像组织的测试源码和 CMake 清单
 │   └── docs/                模块及架构设计文档
 ├── database/                SQLite 目标表结构与数据库设计文档
 ├── 3rdparty/                本项目直接使用的 QXlsx
+├── packaging/windows/       Windows SFX 打包资源
 ├── doc/                     用户手册、规范与参考资料
 ├── testfile/                示例工程文件和测试数据
 ├── package_windows.bat      Windows 单文件打包

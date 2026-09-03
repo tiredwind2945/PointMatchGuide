@@ -8,13 +8,9 @@
 #include <memory>
 #include <vector>
 
-#include "models/scdmodel.h"
-#include "models/importfilestatus.h"
+#include "integration/powercomm/dataparsers.h"
+#include "ui/pages/import/importfilestatus.h"
 #include "projectdata/import/pendingfileimport.h"
-
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
 
 class QProgressDialog;
 class QStandardItem;
@@ -22,6 +18,13 @@ class QThread;
 class QWidget;
 class ProjectUiContext;
 class ExcelImportWorker;
+class ImportPageWidget;
+
+/// 数据导入控制器所需的页面绑定。
+struct ImportView
+{
+    ImportPageWidget *page_data_import = nullptr;
+};
 
 /// 数据导入控制器（数据导入页）
 ///
@@ -32,7 +35,7 @@ class ImportController : public QObject
 {
     Q_OBJECT
 public:
-    explicit ImportController(Ui::MainWindow *ui,
+    explicit ImportController(const ImportView &view,
                               QWidget *window,
                               ProjectUiContext *projectContext);
 
@@ -86,7 +89,7 @@ private:
     void onExcelImportFinished(bool ok, const QString &err, int saved,
                                QProgressDialog *progress, QThread *thread);
 
-    Ui::MainWindow *ui;
+    ImportView m_view;
     QWidget *m_window;
     ProjectUiContext *m_projectContext;
     QMap<int, ImportFileStatus> m_fileStatuses;

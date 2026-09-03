@@ -1,3 +1,4 @@
+#include "projectdata/pointtypes.h"
 #include "backendverifier.h"
 
 #include "projectdata/matching/powerdictmanager.h"

@@ -6,7 +6,8 @@
 #include <QString>
 #include <QVariant>
 
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 
 /// 顺序转发的值生成方式。遥信和遥测共用当前选择，运行时固定为快照。
 enum class SequenceForwardingTransferMode

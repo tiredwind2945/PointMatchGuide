@@ -1,3 +1,4 @@
+#include "projectdata/pointtypes.h"
 #include "sequenceforwardingengine.h"
 
 #include <algorithm>

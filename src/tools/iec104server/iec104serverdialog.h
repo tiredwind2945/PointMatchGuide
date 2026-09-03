@@ -1,12 +1,13 @@
 #pragma once
 
+#include "projectdata/pointtypes.h"
 #include <QDialog>
 #include <QTimer>
 #include <QMap>
 #include <QHash>
 #include <memory>
 
-#include "include/communicationfacades.h"
+#include "integration/powercomm/communicationfacades.h"
 
 namespace Ui { class Iec104ServerDialog; }
 

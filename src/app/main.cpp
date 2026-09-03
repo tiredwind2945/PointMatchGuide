@@ -3,12 +3,12 @@
 #include "projectmanagerdialog.h"
 #include "logindialog.h"
 #include "store/facade/dbmanager.h"
-#include "platform/network/linuxreceivernetworkexecutor.h"
-#include "platform/network/windowsnetworkbroker.h"
+#include "platform/network/linux/linuxreceivernetworkexecutor.h"
+#include "platform/network/windows/windowsnetworkbroker.h"
 #include "platform/timesync/iec61850timesyncservice.h"
 #include "platform/timesync/continuoussntprunner.h"
 #include <powercomm/platform/privilegedhelper.h>
-#include "platform/network/networkhelper.h"
+#include "platform/network/common/networkconfigurationexecutor.h"
 #include "platform/privilege/privilegedsockettransfer.h"
 
 #include <QApplication>
@@ -27,7 +27,7 @@
 #include <QScopeGuard>
 #include <cstdio>
 
-// 通过 pkexec 提权执行网络设置后，由该函数读取临时文件并实际调用系统接口
+// 通过管理员助手读取结构化请求，再交由当前平台执行器修改网卡。
 static bool applyNetConfigFromJson(const QString &jsonPath)
 {
     QFile f(jsonPath);
@@ -39,30 +39,17 @@ static bool applyNetConfigFromJson(const QString &jsonPath)
     if (!doc.isObject())
         return false;
 
-    QJsonObject obj = doc.object();
-    QString netcard = obj.value("netcard").toString();
-    QString ip      = obj.value("ip").toString();
-    QString mask    = obj.value("mask").toString();
-    QString gateway = obj.value("gateway").toString();
-    QString osId    = obj.value("osId").toString();
-
-    if (osId == "windows") {
-        // Windows：netsh 设置静态 IP（本模式由 UAC 提权启动，具备管理员权限）
-        return WISCOM::NETWORK::setNetConfig_Windows(netcard, ip, mask, gateway);
-    } else if (osId == "kylin" || osId == "kylin-v10") {
-        QString errMsg;
-        const bool ok = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gateway, &errMsg);
-        if (!ok)
-            // 失败原因写到 stderr：UI 侧通过 pkexec 子进程捕获后展示给用户
-            qWarning() << "setNetConfig_Kylin failed:" << errMsg;
-        return ok;
-    } else if (osId == "ubuntu") {
-        return WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gateway);
-    } else if (osId == "linx") {
-        return WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gateway);
-    }
-    qWarning() << "applyNetConfigFromJson: unknown osId:" << osId;
-    return false;
+    const QJsonObject object = doc.object();
+    const NetworkConfigurationRequest request{
+        object.value(QStringLiteral("netcard")).toString(),
+        object.value(QStringLiteral("ip")).toString(),
+        object.value(QStringLiteral("mask")).toString(),
+        object.value(QStringLiteral("gateway")).toString()};
+    const NetworkConfigurationResult result =
+        NetworkConfigurationExecutor::applyStatic(request);
+    if (!result.success)
+        qWarning().noquote() << result.error;
+    return result.success;
 }
 
 int main(int argc, char *argv[])

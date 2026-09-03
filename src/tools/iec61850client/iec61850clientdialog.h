@@ -8,7 +8,7 @@
 #include <QTimer>
 #include <memory>
 
-#include "include/communicationfacades.h"
+#include "integration/powercomm/communicationfacades.h"
 
 namespace Ui { class Iec61850ClientDialog; }
 class QEvent;

@@ -6,13 +6,36 @@
 #include <QSet>
 #include "pointmatch/common/core/ptmtypes.h"
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
 class StationRemoteCheckEngine;
+class QCheckBox;
+class QComboBox;
+class QDoubleSpinBox;
+class QLabel;
+class QProgressBar;
+class QPushButton;
+class QTableWidget;
 class QTableWidgetItem;
 class QWidget;
+
+/// 站内远动校核控制器所需的最小页面控件集合。
+struct StationRemoteCheckView
+{
+    QPushButton *btn_station_check_config = nullptr;
+    QPushButton *btn_station_check_export = nullptr;
+    QPushButton *btn_station_check_pause = nullptr;
+    QPushButton *btn_station_check_start = nullptr;
+    QPushButton *btn_station_check_stop = nullptr;
+    QCheckBox *chk_station_check_advanced = nullptr;
+    QComboBox *cmb_station_check_scope = nullptr;
+    QComboBox *cmb_station_check_type = nullptr;
+    QLabel *lbl_header_104 = nullptr;
+    QLabel *lbl_header_61850 = nullptr;
+    QLabel *lbl_station_check_current = nullptr;
+    QLabel *lbl_station_check_summary = nullptr;
+    QProgressBar *prg_station_check_progress = nullptr;
+    QDoubleSpinBox *spb_station_check_testvalue = nullptr;
+    QTableWidget *tbw_station_check_result = nullptr;
+};
 
 /// 自动对点控制器（对点工作页 "站内远动校核" tab）
 ///
@@ -22,7 +45,7 @@ class StationRemoteCheckController : public QObject
 {
     Q_OBJECT
 public:
-    explicit StationRemoteCheckController(Ui::MainWindow *ui, QWidget *window,
+    explicit StationRemoteCheckController(const StationRemoteCheckView &view, QWidget *window,
                                   StationRemoteCheckEngine *engine);
 
     /// 初始化下拉项/表格列并绑定信号（initPointCheckPage 调用）
@@ -66,7 +89,7 @@ private:
     static QString checkStatusText(const QString &status);
     static void applyStatusStyle(QTableWidgetItem *item, const QString &status);
 
-    Ui::MainWindow *ui;
+    StationRemoteCheckView m_view;
     QWidget *m_window;
     StationRemoteCheckEngine *m_engine = nullptr;
     QDateTime m_startTime;

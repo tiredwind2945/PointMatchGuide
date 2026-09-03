@@ -3,7 +3,7 @@
 #include <QSqlDatabase>
 #include <QString>
 #include <QVector>
-#include "dbtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 
 /// 点映射存储（project.db）：point_mapping 表的建表、查询和写入。
 class MappingStore

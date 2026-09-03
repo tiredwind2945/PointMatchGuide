@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QList>
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 
 class QSqlDatabase;
 class PointTableStore;

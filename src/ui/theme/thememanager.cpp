@@ -1,6 +1,6 @@
 #include "thememanager.h"
 #include "themestyle.h"
-#include "custom_widgets/themepreviewbutton.h"
+#include "ui/widgets/themepreviewbutton.h"
 #include <QApplication>
 #include <QDebug>
 #include <QSettings>

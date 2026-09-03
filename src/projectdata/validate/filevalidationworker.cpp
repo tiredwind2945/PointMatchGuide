@@ -2,7 +2,7 @@
 
 #include <QFileInfo>
 
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "projectdata/validate/validatormanager.h"
 

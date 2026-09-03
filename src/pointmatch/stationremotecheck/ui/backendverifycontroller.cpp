@@ -1,6 +1,5 @@
 #include "backendverifycontroller.h"
 
-#include "ui_mainwindow.h"
 #include "store/facade/dbmanager.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckengine.h"
 #include "report/excelreportwriter.h"
@@ -13,6 +12,8 @@
 #include <QHeaderView>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QDoubleSpinBox>
+#include <QSpinBox>
 #include <QSettings>
 #include <QDir>
 #include <QMessageBox>
@@ -47,10 +48,10 @@ QVector<HistoryEvent> fromRecords(const QVector<BackendHistoryEventRecord> &reco
 }
 }
 
-BackendVerifyController::BackendVerifyController(Ui::MainWindow *ui, QWidget *window,
+BackendVerifyController::BackendVerifyController(const BackendVerifyView &view, QWidget *window,
                                                  StationRemoteCheckEngine *engine)
     : QObject(window)
-    , ui(ui)
+    , m_view(view)
     , m_window(window)
     , m_engine(engine)
 {
@@ -58,38 +59,38 @@ BackendVerifyController::BackendVerifyController(Ui::MainWindow *ui, QWidget *wi
 
 void BackendVerifyController::init()
 {
-    ui->tbw_bv_master_events->setColumnCount(5);
-    ui->tbw_bv_master_events->setHorizontalHeaderLabels(
+    m_view.tbw_bv_master_events->setColumnCount(5);
+    m_view.tbw_bv_master_events->setHorizontalHeaderLabels(
         {"104 IOA", "模拟主站值", "品质", "源端时标", "模拟主站接收时间"});
-    ui->tbw_bv_master_events->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_bv_master_events->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    ui->tbw_bv_master_events->setAlternatingRowColors(true);
-    ui->tbw_bv_master_events->horizontalHeader()->setStretchLastSection(true);
-    ui->tbw_bv_master_events->verticalHeader()->setVisible(false);
+    m_view.tbw_bv_master_events->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_view.tbw_bv_master_events->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_view.tbw_bv_master_events->setAlternatingRowColors(true);
+    m_view.tbw_bv_master_events->horizontalHeader()->setStretchLastSection(true);
+    m_view.tbw_bv_master_events->verticalHeader()->setVisible(false);
 
-    ui->tbw_bv_events->setColumnCount(8);
-    ui->tbw_bv_events->setHorizontalHeaderLabels(
+    m_view.tbw_bv_events->setColumnCount(8);
+    m_view.tbw_bv_events->setHorizontalHeaderLabels(
         {"时间", "等级", "厂站", "间隔", "装置", "告警对象", "告警动作", "序号"});
-    ui->tbw_bv_events->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_bv_events->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    ui->tbw_bv_events->setAlternatingRowColors(true);
-    ui->tbw_bv_events->horizontalHeader()->setStretchLastSection(true);
-    ui->tbw_bv_events->verticalHeader()->setVisible(false);
+    m_view.tbw_bv_events->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_view.tbw_bv_events->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_view.tbw_bv_events->setAlternatingRowColors(true);
+    m_view.tbw_bv_events->horizontalHeader()->setStretchLastSection(true);
+    m_view.tbw_bv_events->verticalHeader()->setVisible(false);
 
-    ui->tbw_bv_results->setColumnCount(13);
-    ui->tbw_bv_results->setHorizontalHeaderLabels(
+    m_view.tbw_bv_results->setColumnCount(13);
+    m_view.tbw_bv_results->setHorizontalHeaderLabels(
         {"结果", "主站点表名称", "104 IOA", "模拟主站值", "源端时标",
          "模拟主站接收时间", "后台时间", "厂站", "间隔", "装置",
          "后台对象", "后台动作", "备注"});
-    ui->tbw_bv_results->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_bv_results->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    ui->tbw_bv_results->setAlternatingRowColors(true);
-    ui->tbw_bv_results->horizontalHeader()->setStretchLastSection(true);
-    ui->tbw_bv_results->verticalHeader()->setVisible(false);
+    m_view.tbw_bv_results->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_view.tbw_bv_results->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_view.tbw_bv_results->setAlternatingRowColors(true);
+    m_view.tbw_bv_results->horizontalHeader()->setStretchLastSection(true);
+    m_view.tbw_bv_results->verticalHeader()->setVisible(false);
 
-    connect(ui->btn_bv_import, &QPushButton::clicked, this, &BackendVerifyController::onImport);
-    connect(ui->btn_bv_verify, &QPushButton::clicked, this, &BackendVerifyController::onVerify);
-    connect(ui->btn_bv_export, &QPushButton::clicked, this, &BackendVerifyController::onExport);
+    connect(m_view.btn_bv_import, &QPushButton::clicked, this, &BackendVerifyController::onImport);
+    connect(m_view.btn_bv_verify, &QPushButton::clicked, this, &BackendVerifyController::onVerify);
+    connect(m_view.btn_bv_export, &QPushButton::clicked, this, &BackendVerifyController::onExport);
     if (m_engine) {
         connect(m_engine, &StationRemoteCheckEngine::acceptedMasterYx,
                 this, &BackendVerifyController::onMasterYxReceived);
@@ -101,10 +102,10 @@ void BackendVerifyController::init()
                 m_events.clear();
                 m_results.clear();
                 m_filePath.clear();
-                ui->tbw_bv_master_events->setRowCount(0);
-                ui->tbw_bv_events->setRowCount(0);
-                ui->tbw_bv_results->setRowCount(0);
-                ui->lbl_bv_filestatus->setText(QStringLiteral("等待导入本轮告警文件"));
+                m_view.tbw_bv_master_events->setRowCount(0);
+                m_view.tbw_bv_events->setRowCount(0);
+                m_view.tbw_bv_results->setRowCount(0);
+                m_view.lbl_bv_filestatus->setText(QStringLiteral("等待导入本轮告警文件"));
                 m_captureRun = true;
                 // 仅在正式收到首条遥信时创建后台验证轮次；纯遥测/遥控任务
                 // 不应生成空轮次并遮蔽上一轮有效后台验证记录。
@@ -116,7 +117,7 @@ void BackendVerifyController::init()
             m_captureRun = false;
             if (m_runId > 0)
                 DBManager::instance().finishBackendVerificationRun(m_runId);
-            ui->lbl_bv_summary->setText(
+            m_view.lbl_bv_summary->setText(
                 QStringLiteral("模拟主站已收到 %1 条任务遥信；请导入后台日志后开始比对")
                     .arg(m_masterEvents.size()));
         });
@@ -131,11 +132,11 @@ void BackendVerifyController::reset()
     m_captureRun = false;
     m_runId = -1;
     m_filePath.clear();
-    ui->lbl_bv_filestatus->setText("未导入告警文件");
-    ui->tbw_bv_events->setRowCount(0);
-    ui->tbw_bv_master_events->setRowCount(0);
-    ui->tbw_bv_results->setRowCount(0);
-    ui->lbl_bv_summary->clear();
+    m_view.lbl_bv_filestatus->setText("未导入告警文件");
+    m_view.tbw_bv_events->setRowCount(0);
+    m_view.tbw_bv_master_events->setRowCount(0);
+    m_view.tbw_bv_results->setRowCount(0);
+    m_view.lbl_bv_summary->clear();
 }
 
 void BackendVerifyController::reloadPersisted()
@@ -152,11 +153,11 @@ void BackendVerifyController::reloadPersisted()
     refreshMasterEventTable();
     refreshEventTable();
     refreshResultTable(m_results);
-    ui->lbl_bv_filestatus->setText(QStringLiteral("已恢复：%1（%2 条）")
+    m_view.lbl_bv_filestatus->setText(QStringLiteral("已恢复：%1（%2 条）")
         .arg(m_filePath.isEmpty() ? QStringLiteral("后台日志")
                                   : QFileInfo(m_filePath).fileName())
         .arg(m_events.size()));
-    ui->lbl_bv_summary->setText(
+    m_view.lbl_bv_summary->setText(
         QStringLiteral("已恢复：模拟主站遥信 %1 条，比对结果 %2 条")
             .arg(m_masterEvents.size()).arg(m_results.size()));
 }
@@ -182,7 +183,7 @@ void BackendVerifyController::onImport()
 
     m_events = parser.events();
     m_filePath = path;
-    ui->lbl_bv_filestatus->setText(QString("文件：%1（编码 %2，共 %3 条）")
+    m_view.lbl_bv_filestatus->setText(QString("文件：%1（编码 %2，共 %3 条）")
         .arg(QFileInfo(path).fileName()).arg(parser.encoding()).arg(m_events.size()));
     refreshEventTable();
     if (m_runId > 0 && !DBManager::instance().replaceBackendHistoryEvents(
@@ -214,7 +215,7 @@ void BackendVerifyController::onVerify()
     }
     m_results = BackendVerifier::verify(
         m_masterEvents, m_events, mappings,
-        ui->spb_bv_threshold->value(), ui->spb_bv_window->value());
+        m_view.spb_bv_threshold->value(), m_view.spb_bv_window->value());
 
     refreshResultTable(m_results);
     if (m_runId > 0
@@ -228,14 +229,14 @@ void BackendVerifyController::onVerify()
         else if (r.status == "SUSPECT") suspect++;
         else notFound++;
     }
-    ui->lbl_bv_summary->setText(QString("模拟主站收到 %1 条遥信：一致 %2，可疑 %3，未找到/未映射 %4，一致率 %5%")
+    m_view.lbl_bv_summary->setText(QString("模拟主站收到 %1 条遥信：一致 %2，可疑 %3，未找到/未映射 %4，一致率 %5%")
         .arg(m_results.size()).arg(pass).arg(suspect).arg(notFound)
         .arg(m_results.isEmpty() ? 0.0 : 100.0 * pass / m_results.size(), 0, 'f', 1));
 }
 
 void BackendVerifyController::onExport()
 {
-    if (ui->tbw_bv_results->rowCount() == 0) {
+    if (m_view.tbw_bv_results->rowCount() == 0) {
         QMessageBox::information(m_window, "导出比对结果", "暂无比对结果，请先导入告警并比对。");
         return;
     }
@@ -243,14 +244,14 @@ void BackendVerifyController::onExport()
     const QString savePath = QFileDialog::getSaveFileName(
         m_window, "导出比对结果", lastDir + "/后台比对结果.xlsx", "Excel文件(*.xlsx)");
     if (savePath.isEmpty()) return;
-    ExcelReportWriter::exportDataTable(savePath, ui->tbw_bv_results);
+    ExcelReportWriter::exportDataTable(savePath, m_view.tbw_bv_results);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(m_window, "导出比对结果", "比对结果已导出。");
 }
 
 void BackendVerifyController::refreshEventTable()
 {
-    QTableWidget *table = ui->tbw_bv_events;
+    QTableWidget *table = m_view.tbw_bv_events;
     table->setRowCount(0);
     for (const auto &e : m_events) {
         const int row = table->rowCount();
@@ -271,7 +272,7 @@ void BackendVerifyController::refreshEventTable()
 
 void BackendVerifyController::refreshResultTable(const QVector<BackendVerifyResult> &results)
 {
-    QTableWidget *table = ui->tbw_bv_results;
+    QTableWidget *table = m_view.tbw_bv_results;
     table->setRowCount(0);
     for (const auto &r : results) {
         const int row = table->rowCount();
@@ -306,7 +307,7 @@ void BackendVerifyController::refreshResultTable(const QVector<BackendVerifyResu
 
 void BackendVerifyController::refreshMasterEventTable()
 {
-    QTableWidget *table = ui->tbw_bv_master_events;
+    QTableWidget *table = m_view.tbw_bv_master_events;
     table->setRowCount(0);
     for (const auto &event : m_masterEvents) {
         const int row = table->rowCount();
@@ -347,6 +348,6 @@ void BackendVerifyController::onMasterYxReceived(quint32 ioa, bool value, quint8
             DBManager::instance().currentProjectId());
     m_masterEvents.append(event);
     if (m_runId > 0 && !DBManager::instance().appendBackendMasterEvent(m_runId, event))
-        ui->lbl_bv_summary->setText(QStringLiteral("模拟主站遥信持久化失败，请检查工程库"));
+        m_view.lbl_bv_summary->setText(QStringLiteral("模拟主站遥信持久化失败，请检查工程库"));
     refreshMasterEventTable();
 }

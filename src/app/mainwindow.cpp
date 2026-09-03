@@ -1,11 +1,12 @@
 #include "mainwindow.h"
+#include "app/mainwindowcontrollerbindings.h"
 #include <QTimer>
 #include "./ui_mainwindow.h"
-#include "importscddialog.h"
+#include "ui/pages/import/importscddialog.h"
 #include "tools/launcher/applauncherdialog.h"
 #include "pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.h"
-#include "simu104controller.h"
-#include "simu61850controller.h"
+#include "simulation/ui/simu104controller.h"
+#include "simulation/ui/simu61850controller.h"
 #include "importcontroller.h"
 #include "validationcontroller.h"
 #include "networkconfigcontroller.h"
@@ -23,23 +24,20 @@
 #include "ui/dialogs/logwindow.h"
 #include "logging/logcategories.h"
 #include "ui/helpers/simuuihelper.h"
-#include "./include/constexprstring.h"
-#include "platform/network/networkhelper.h"
 #include "projectdata/matching/powerdictmanager.h"
 #include "projectdata/matching/powerpointenginepro.h"
 #include "store/facade/dbmanager.h"
-#include "projectmanager.h"
 #include "usermanagerdialog.h"
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "projectdata/import/scdworker.h"
 #include "projecteditdialog.h"
 #include "pointmatch/common/core/projectmode.h"
-#include "core/iec61850clientreadinesspolicy.h"
-#include "simu104senddialog.h"
+#include "platform/network/common/iec61850clientreadinesspolicy.h"
+#include "simulation/ui/simu104senddialog.h"
 #include "protocol61850dialog.h"
-#include "models/simu104filterproxy.h"
-#include "models/simu61850filterproxy.h"
+#include "simulation/models/simu104filterproxy.h"
+#include "simulation/models/simu61850filterproxy.h"
 #include "projectdata/validate/validatormanager.h"
 #include <QComboBox>
 #include <QApplication>
@@ -79,6 +77,21 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include <QMenu>
 #include <QSqlDatabase>
 #include <QSqlError>
+#include <QStringList>
+
+namespace {
+
+/// 主工作流步骤标题属于应用装配层，不作为跨层公共常量暴露。
+const QStringList kWorkflowStepTitles = {
+    QStringLiteral("数据导入"),
+    QStringLiteral("静态校验"),
+    QStringLiteral("通道建立"),
+    QStringLiteral("数据模拟"),
+    QStringLiteral("查看报告")
+};
+
+} // namespace
+
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent)
     , ui(std::make_unique<Ui::MainWindow>())
@@ -98,15 +111,21 @@ MainWindow::MainWindow(QWidget *parent)
            qUtf8Printable(QCoreApplication::applicationVersion()));
 
     // 对点工作页模拟控制器仅持有生成 UI 和 QWidget 父对象。
-    m_simu104Ctrl = new Simu104Controller(ui.get(), this);
-    m_simu61850Ctrl = std::make_unique<Simu61850Controller>(ui.get(), this);
+    m_simu104Ctrl = new Simu104Controller(
+        MainWindowControllerBindings::simu104(*ui), this);
+    m_simu61850Ctrl = std::make_unique<Simu61850Controller>(
+        MainWindowControllerBindings::simu61850(*ui), this);
 
     // 页面 Controller 通过最小工程上下文读取会话状态，由 App 层负责组装。
-    m_importCtrl = std::make_unique<ImportController>(ui.get(), this, this);
-    m_validationCtrl = std::make_unique<ValidationController>(ui.get(), this, this);
-    m_netConfigCtrl = std::make_unique<NetworkConfigController>(ui.get(), this);
+    m_importCtrl = std::make_unique<ImportController>(
+        MainWindowControllerBindings::importPage(*ui), this, this);
+    m_validationCtrl = std::make_unique<ValidationController>(
+        MainWindowControllerBindings::validation(*ui), this, this);
+    m_netConfigCtrl = std::make_unique<NetworkConfigController>(
+        MainWindowControllerBindings::networkConfig(*ui), this);
     m_channelCtrl = std::make_unique<ChannelConfigController>(
-        ui.get(), this, this, m_netConfigCtrl.get());
+        MainWindowControllerBindings::channelConfig(*ui),
+        this, this, m_netConfigCtrl.get());
 
     // SCD 导入结束后刷新 61850 模拟点表与第三页 61850 通道配置
     connect(m_importCtrl.get(), &ImportController::scdImportFinished, this, [this](bool ok) {
@@ -172,7 +191,7 @@ void MainWindow::initUI()
     m_recentMenu = nullptr;
 
     ui->stepBar->setStepCount(5);
-    ui->stepBar->setStepTitles(WISCOM::VAR::LS_STEPBAR_TITLE);
+    ui->stepBar->setStepTitles(kWorkflowStepTitles);
 
     this->initImportPage();
     this->initValidationPage();
@@ -484,7 +503,9 @@ void MainWindow::initPointCheckPage()
     m_pointMatchTransport = new PointMatchTransportAdapter(m_simu104Ctrl, m_simu61850Ctrl.get(), this);
     m_stationCheckEngine = new StationRemoteCheckEngine(m_pointMatchTransport, this);
     m_sequenceForwardingEngine = std::make_unique<SequenceForwardingEngine>(m_pointMatchTransport);
-    m_stationCheckCtrl = new StationRemoteCheckController(ui.get(), this, m_stationCheckEngine);
+    m_stationCheckCtrl = new StationRemoteCheckController(
+        MainWindowControllerBindings::stationRemoteCheck(*ui),
+        this, m_stationCheckEngine);
     connect(m_stationCheckCtrl,
             &StationRemoteCheckController::advancedDebugVisibilityRequested,
             this, &MainWindow::setStationAdvancedDebugVisible);
@@ -493,13 +514,15 @@ void MainWindow::initPointCheckPage()
     // 主厂站自动对点使用相反的数据方向：104 接收后按三表映射更新 61850 模型。
     m_masterStationPointMatchEngine = new MasterStationPointMatchEngine(m_pointMatchTransport, this);
     m_masterStationPointMatchController = new MasterStationPointMatchController(
-        ui.get(), this, m_masterStationPointMatchEngine,
+        MainWindowControllerBindings::masterStationPointMatch(*ui),
+        this, m_masterStationPointMatchEngine,
         m_simu104Ctrl, m_simu61850Ctrl.get());
     m_masterStationPointMatchController->init();
 
     // 顺序转发按 RCD 类型内顺序创建不可变任务快照，由独立 Engine 调度。
     m_sequenceForwardingController = std::make_unique<SequenceForwardingController>(
-        ui.get(), m_sequenceForwardingEngine.get());
+        MainWindowControllerBindings::sequenceForwarding(*ui),
+        m_sequenceForwardingEngine.get());
     m_sequenceForwardingController->init();
     // 页面切换只补充首次加载；导入完成信号会主动强制刷新，避免大点表反复同步重建。
     connect(ui->tab_point_check_workspace, &QTabWidget::currentChanged, this, [this](int index) {
@@ -511,14 +534,17 @@ void MainWindow::initPointCheckPage()
 
     // 后台验证控制器（对点工作页 "后台验证" tab：告警导入 + 后台侧比对）
     m_backendCtrl = new BackendVerifyController(
-        ui.get(), this, m_stationCheckEngine);
+        MainWindowControllerBindings::backendVerify(*ui),
+        this, m_stationCheckEngine);
     m_backendCtrl->init();
 }
 
 void MainWindow::initAcceptanceReportPage()
 {
     // 验收报告控制器（验收报告页：统计展示 + Excel/PDF 导出）
-    m_reportCtrl = new ReportPageController(ui.get(), this, this, m_backendCtrl);
+    m_reportCtrl = new ReportPageController(
+        MainWindowControllerBindings::reportPage(*ui),
+        this, this, m_backendCtrl);
     m_reportCtrl->init();
     if (m_sequenceForwardingController) {
         connect(m_sequenceForwardingController.get(),

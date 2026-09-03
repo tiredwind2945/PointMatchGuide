@@ -3,7 +3,7 @@
 #include "store/facade/dbmanager.h"
 #include "ui/controllers/channelconfigcontroller.h"
 #include "ui/controllers/networkconfigcontroller.h"
-#include "ui/controllers/simu61850controller.h"
+#include "simulation/ui/simu61850controller.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
 #include <QTimer>
 #include <QCloseEvent>

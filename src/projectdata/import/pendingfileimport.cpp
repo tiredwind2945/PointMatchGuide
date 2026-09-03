@@ -1,7 +1,7 @@
 #include "projectdata/import/pendingfileimport.h"
 
 #include "store/facade/dbmanager.h"
-#include "projectmanager.h"
+#include "projectdata/import/projectmanager.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QDebug>

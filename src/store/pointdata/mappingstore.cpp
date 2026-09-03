@@ -1,6 +1,6 @@
 #include "store/pointdata/mappingstore.h"
 
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
 
 #include <QSqlQuery>
 #include <QSqlError>

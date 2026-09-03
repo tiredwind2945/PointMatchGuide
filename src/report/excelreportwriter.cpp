@@ -1,3 +1,4 @@
+#include "projectdata/pointtypes.h"
 #include "excelreportwriter.h"
 #include "xlsxdocument.h"
 

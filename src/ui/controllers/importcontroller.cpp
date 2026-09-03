@@ -1,14 +1,14 @@
 #include "importcontroller.h"
 #include "logging/logcategories.h"
-#include "filecontentdialog.h"
-#include "ui/dialogs/masteroffsetdialog.h"
+#include "ui/pages/import/filecontentdialog.h"
+#include "ui/pages/import/masteroffsetdialog.h"
+#include "ui/pages/import/importpagewidget.h"
 
 #include "ui/context/projectuicontext.h"
-#include "ui_mainwindow.h"
-#include "importscddialog.h"
+#include "ui/pages/import/importscddialog.h"
 #include "store/facade/dbmanager.h"
-#include "projectmanager.h"
-#include "include/dataparsers.h"
+#include "projectdata/import/projectmanager.h"
+#include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "projectdata/import/scdworker.h"
 #include "projectdata/import/excelimportworker.h"
@@ -42,10 +42,10 @@ bool isSupportedMasterPointTable(const QString &filePath)
 
 }  // namespace
 
-ImportController::ImportController(Ui::MainWindow *ui,
+ImportController::ImportController(const ImportView &view,
                                    QWidget *window,
                                    ProjectUiContext *projectContext)
-    : ui(ui)
+    : m_view(view)
     , m_window(window)
     , m_projectContext(projectContext)
 {
@@ -54,7 +54,7 @@ ImportController::ImportController(Ui::MainWindow *ui,
 void ImportController::init()
 {
     refreshFileCards(true);
-    connect(ui->page_data_import->importButton(4), &QPushButton::clicked, this, [=](){
+    connect(m_view.page_data_import->importButton(4), &QPushButton::clicked, this, [=](){
         if (m_projectContext->scdFile().isEmpty()) {
             QMessageBox::warning(m_window, "提示", "请先导入SCD文件！");
             return;
@@ -94,7 +94,7 @@ void ImportController::init()
         startExcelImport(selectedFile, yxOffset, ycOffset, ykOffset);
         QSettings().setValue("LastOpenDir", QFileInfo(selectedFile).absolutePath());
     });
-    connect(ui->page_data_import->importButton(3), &QPushButton::clicked, this, [=](){
+    connect(m_view.page_data_import->importButton(3), &QPushButton::clicked, this, [=](){
         if (m_projectContext->scdFile().isEmpty()) {
             QMessageBox::warning(m_window, "提示", "请先导入SCD文件！");
             return;
@@ -171,7 +171,7 @@ void ImportController::init()
         QMessageBox::information(m_window, tr("提示"), tr("CIME文件导入成功！"));
     });
 
-    connect(ui->page_data_import->importButton(1), &QPushButton::clicked, this, [=](){
+    connect(m_view.page_data_import->importButton(1), &QPushButton::clicked, this, [=](){
         // 必须已打开工程才能导入SCD
         if (m_projectContext->projectDir().isEmpty()) {
             QMessageBox::information(m_window, "提示", "请先通过「项目管理」新建或打开一个工程。");
@@ -203,7 +203,7 @@ void ImportController::init()
         startScdImport(scdFileToParse);
     });
 
-    connect(ui->page_data_import->importButton(2), &QPushButton::clicked, this, [=](){
+    connect(m_view.page_data_import->importButton(2), &QPushButton::clicked, this, [=](){
         if (m_projectContext->scdFile().isEmpty()) {
             QMessageBox::warning(m_window, "提示", "请先导入SCD文件！");
             return;
@@ -261,13 +261,13 @@ void ImportController::init()
         FileContentDialog dlg(mode, m_window, path);
         dlg.exec();
     };
-    connect(ui->page_data_import->viewButton(1),  &QPushButton::clicked, this,
+    connect(m_view.page_data_import->viewButton(1),  &QPushButton::clicked, this,
             [openContent]() { openContent(FileContentMode::Scd); });
-    connect(ui->page_data_import->viewButton(2),  &QPushButton::clicked, this,
+    connect(m_view.page_data_import->viewButton(2),  &QPushButton::clicked, this,
             [openContent]() { openContent(FileContentMode::Rcd); });
-    connect(ui->page_data_import->viewButton(4), &QPushButton::clicked, this,
+    connect(m_view.page_data_import->viewButton(4), &QPushButton::clicked, this,
             [openContent]() { openContent(FileContentMode::Master); });
-    connect(ui->page_data_import->viewButton(3), &QPushButton::clicked, this,
+    connect(m_view.page_data_import->viewButton(3), &QPushButton::clicked, this,
             [openContent]() { openContent(FileContentMode::Cime); });
 }
 

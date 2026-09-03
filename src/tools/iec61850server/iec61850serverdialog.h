@@ -6,9 +6,9 @@
 #include <QVector>
 #include <memory>
 
-#include "include/dataparsers.h"
-#include "core/iec61850networktypes.h"
-#include "core/iec61850networkvalidation.h"
+#include "integration/powercomm/dataparsers.h"
+#include "platform/network/common/iec61850networktypes.h"
+#include "platform/network/common/iec61850networkvalidation.h"
 
 namespace Ui { class Iec61850ServerDialog; }
 class Simu61850Controller;

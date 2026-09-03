@@ -1,12 +1,13 @@
 #include "iec104serverdialog.h"
 #include "ui_iec104serverdialog.h"
 
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 #include "store/facade/dbmanager.h"
-#include "core/simu104framepolicy.h"
-#include "custom_widgets/communicationeventwidget.h"
-#include "custom_widgets/framepreviewwidget.h"
-#include "include/dataparsers.h"
+#include "simulation/core/simu104framepolicy.h"
+#include "ui/widgets/communicationeventwidget.h"
+#include "ui/widgets/framepreviewwidget.h"
+#include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 
 #include <QFileDialog>
@@ -17,7 +18,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QHeaderView>
-#include "platform/network/networkhelper.h"
+#include "platform/network/common/networkinterfacequery.h"
 
 Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     : QDialog(parent)
@@ -40,10 +41,10 @@ Iec104ServerDialog::Iec104ServerDialog(QWidget *parent)
     ui->table_points->setEditTriggers(QAbstractItemView::NoEditTriggers);
     ui->table_points->setAlternatingRowColors(true);
     // 枚举本机已配置 IPv4 的物理网卡（虚拟网卡已过滤），选中后回填监听IP
-    const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCardsWithIp();
+    const QStringList cards =
+        NetworkInterfaceQuery::physicalInterfaceNames(true);
     for (const QString &card : cards) {
-        const WISCOM::NETWORK::NetcardInfo info =
-            WISCOM::NETWORK::getNetcardInfoByName(card);
+        const NetworkInterfaceInfo info = NetworkInterfaceQuery::find(card);
         if (!info.valid)
             continue;
         const QString ip = info.ip;

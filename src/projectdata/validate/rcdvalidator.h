@@ -1,7 +1,7 @@
 #pragma once
 
 #include "validatetypes.h"
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 
 /// RCD 文件合法性校核
 class RcdValidator

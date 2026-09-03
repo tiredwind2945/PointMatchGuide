@@ -754,12 +754,12 @@
   <customwidget>
    <class>ThemePreviewButton</class>
    <extends>QToolButton</extends>
-   <header>custom_widgets/themepreviewbutton.h</header>
+   <header>ui/widgets/themepreviewbutton.h</header>
   </customwidget>
   <customwidget>
    <class>WrappingLabel</class>
    <extends>QLabel</extends>
-   <header>custom_widgets/wrappinglabel.h</header>
+   <header>ui/widgets/wrappinglabel.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

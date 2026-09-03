@@ -1,0 +1,326 @@
+#include "linuxreceivernetworkexecutor.h"
+#include "platform/network/common/managednetworktransaction.h"
+#include "platform/network/linux/linuxnetworkresourcecodec.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QLockFile>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSet>
+#include <QStandardPaths>
+#ifdef Q_OS_LINUX
+#include <sys/stat.h>
+#include <unistd.h>
+#include <cerrno>
+#endif
+
+namespace {
+// 只在独立提权进程内同步执行。绝不使用 shell 拼接网络命令。
+QString run(const QString &program, const QStringList &args, QByteArray *output = nullptr)
+{
+    const QString path = QStandardPaths::findExecutable(program, {"/usr/sbin", "/sbin", "/usr/bin", "/bin"});
+    if (path.isEmpty())
+        return QStringLiteral("缺少系统命令：") + program;
+    QProcess process;
+    process.start(path, args);
+    if (!process.waitForStarted(10000))
+        return process.errorString();
+    process.closeWriteChannel();
+    if (!process.waitForFinished(10000)) {
+        process.kill();
+        process.waitForFinished(1000);
+        return QStringLiteral("网络命令超时：") + program + ' ' + args.join(' ');
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        return QString::fromUtf8(process.readAllStandardError()).trimmed()
+            + QStringLiteral(" [%1 %2]").arg(program, args.join(' '));
+    if (output)
+        *output = process.readAllStandardOutput();
+    return {};
+}
+
+QString query(const QStringList &args, QJsonArray *rows)
+{
+    QByteArray output;
+    const QString error = run("ip", args, &output);
+    if (!error.isEmpty())
+        return error;
+    const auto document = QJsonDocument::fromJson(output);
+    if (!document.isArray())
+        return QStringLiteral("ip 命令未返回有效 JSON，请检查 iproute2 版本。");
+    *rows = document.array();
+    return {};
+}
+
+bool validCard(const QString &card)
+{
+    static const QRegularExpression pattern("^[a-zA-Z0-9_-]{1,15}$");
+    return pattern.match(card).hasMatch() && card != "lo" && card != "all" && card != "default";
+}
+
+bool validKey(const QString &kind, const QString &key)
+{
+    if (kind == "link")
+        return validCard(key);
+    if (kind == "sysctl") {
+        static const QRegularExpression pattern("^net\\.ipv4\\.conf\\.([a-zA-Z0-9_-]{1,15})\\.(arp_ignore|arp_announce|arp_filter)$");
+        const auto match = pattern.match(key);
+        return match.hasMatch() && (match.captured(1) == "all" || validCard(match.captured(1)));
+    }
+    return (kind == "address" || kind == "route") && !key.isEmpty()
+        && Iec61850NetworkValidation::validateClientAddress(key, "IP", true).isEmpty();
+}
+
+QString readResource(const QString &kind, const QString &key, QJsonValue *value)
+{
+    if (!validKey(kind, key))
+        return QStringLiteral("网络资源键不合法：") + kind + ':' + key;
+    if (kind == "sysctl") {
+        QByteArray output;
+        const QString error = run("sysctl", {"-n", key}, &output);
+        bool ok = false;
+        const int setting = output.trimmed().toInt(&ok);
+        if (!error.isEmpty() || !ok || setting < 0 || setting > 8)
+            return error.isEmpty() ? QStringLiteral("ARP 参数回读异常：") + key : error;
+        *value = setting;
+        return {};
+    }
+    QJsonArray rows;
+    if (kind == "link") {
+        const QString error = query({"-j", "link", "show", "dev", key}, &rows);
+        if (!error.isEmpty() || rows.size() != 1)
+            return error.isEmpty() ? QStringLiteral("未找到网卡：") + key : error;
+        *value = rows.first().toObject().value("flags").toArray().contains("UP");
+        return {};
+    }
+    if (kind == "route") {
+        const QString error = query({"-N", "-j", "-4", "route", "show", "table", "main", "exact", key + "/32"}, &rows);
+        if (!error.isEmpty())
+            return error;
+        *value = LinuxNetworkResourceCodec::routeSnapshot(rows, key);
+        return {};
+    }
+    const QString error = query({"-j", "-4", "address", "show"}, &rows);
+    if (!error.isEmpty())
+        return error;
+    *value = QJsonValue(QJsonValue::Null);
+    for (const auto &row : rows) {
+        const auto link = row.toObject();
+        for (const auto &address : link.value("addr_info").toArray()) {
+            const auto info = address.toObject();
+            if (info.value("local") != key)
+                continue;
+            if (!value->isNull()) {
+                *value = QJsonObject{{"duplicateAddress", key}};
+                return {};
+            }
+            const QString card = link.value("ifname").toString();
+            QJsonObject normalized{{"dev", card}, {"local", key}, {"prefixlen", info.value("prefixlen")},
+                {"noprefixroute", info.value("noprefixroute").toBool()}, {"label", info.value("label").toString(card)}};
+            // 动态租约不能被当成本工具可管理的永久辅助地址。
+            if (info.value("dynamic").toBool() || info.value("valid_life_time").toDouble(4294967295.0) != 4294967295.0)
+                normalized.insert("dynamic", true);
+            *value = normalized;
+        }
+    }
+    return {};
+}
+
+QString writeResource(const QString &kind, const QString &key, const QJsonValue &target)
+{
+    if (!validKey(kind, key))
+        return QStringLiteral("非法网络资源。");
+    if (kind == "sysctl") {
+        const int number = target.toInt(-1);
+        const int maximum = key.endsWith("arp_ignore") ? 8 : (key.endsWith("arp_announce") ? 2 : 1);
+        if (!target.isDouble() || number < 0 || number > maximum)
+            return QStringLiteral("非法 ARP 参数值。");
+        return run("sysctl", {"-w", key + '=' + QString::number(number)});
+    }
+    if (kind == "link") {
+        if (!target.isBool())
+            return QStringLiteral("非法网卡状态。");
+        return run("ip", {"link", "set", "dev", key, target.toBool() ? "up" : "down"});
+    }
+    QJsonValue current;
+    QString error = readResource(kind, key, &current);
+    if (!error.isEmpty())
+        return error;
+    const auto old = current.toObject();
+    const auto desired = target.toObject();
+    if ((!current.isNull() && !validCard(old.value("dev").toString()))
+        || (!target.isNull() && !validCard(desired.value("dev").toString())))
+        return QStringLiteral("网络资源网卡不合法，禁止覆盖。");
+    if (kind == "route") {
+        if ((!current.isNull() && old.value("protocol").toInt() != LinuxNetworkResourceCodec::routeProtocol)
+            || (!target.isNull() && desired.value("protocol").toInt() != LinuxNetworkResourceCodec::routeProtocol))
+            return QStringLiteral("拒绝删除或恢复非本工具协议标记的路由。");
+        if (!current.isNull()) {
+            error = run("ip", {"-4", "route", "del", key + "/32", "dev", old.value("dev").toString(),
+                "proto", QString::number(LinuxNetworkResourceCodec::routeProtocol), "table", "main"});
+            if (!error.isEmpty())
+                return error;
+        }
+        return target.isNull() ? QString() : run("ip", {"-4", "route", "add", key + "/32", "dev", desired.value("dev").toString(),
+            "scope", "link", "proto", QString::number(LinuxNetworkResourceCodec::routeProtocol), "table", "main"});
+    }
+    if ((!current.isNull() && (old.value("prefixlen").toInt(-1) < 0 || old.value("dynamic").toBool()))
+        || (!target.isNull() && (desired.value("prefixlen").toInt(-1) < 0 || desired.value("prefixlen").toInt() > 32)))
+        return QStringLiteral("非法或动态地址，禁止覆盖。");
+    if (!current.isNull()) {
+        error = run("ip", {"-4", "address", "del", key + '/' + QString::number(old.value("prefixlen").toInt()), "dev", old.value("dev").toString()});
+        if (!error.isEmpty())
+            return error;
+    }
+    return target.isNull() ? QString() : run("ip", {"-4", "address", "add", key + '/' + QString::number(desired.value("prefixlen").toInt()),
+        "dev", desired.value("dev").toString(), "noprefixroute"});
+}
+
+QVector<ManagedNetworkResource> resources(const ReceiverNetworkPlan &plan)
+{
+    QVector<ManagedNetworkResource> result;
+    QSet<QString> cards;
+    for (const auto &networkLeg : plan.legs) {
+        // serviceOnly 方案没有 peer，承载网卡本身仍是事务管理的链路资源。
+        if (plan.serviceOnly && !cards.contains(networkLeg.carrier)) {
+            cards.insert(networkLeg.carrier);
+            result.append({"link", networkLeg.carrier, true});
+        }
+        for (const auto &peer : networkLeg.peers) {
+            if (!cards.contains(peer.interfaceName)) {
+                cards.insert(peer.interfaceName);
+                result.append({"link", peer.interfaceName, true});
+            }
+        }
+    }
+    // 每个新增 IP 使用独立 /32，避免删除一个 primary 地址时内核连带删除同前缀 secondary。
+    // 掩码用于方案同网段校验；不替换用户已有主 IP/前缀，也不生成隐式宽前缀路由。
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &ip : networkLeg.addresses)
+            result.append({"address", ip, QJsonObject{{"dev", networkLeg.carrier},
+                {"local", ip}, {"prefixlen", 32}, {"noprefixroute", true},
+                {"label", networkLeg.carrier}}});
+    }
+    // 两种接线都显式限定已配置接收方的回程网卡，避免被同网段既有宽前缀路由抢占。
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &peer : networkLeg.peers)
+            result.append({"route", peer.ip,
+                QJsonObject{{"dst", peer.ip + "/32"}, {"dev", peer.interfaceName},
+                    {"scope", "link"},
+                    {"protocol", LinuxNetworkResourceCodec::routeProtocol}}});
+    }
+    if (plan.directLink) {
+        result.append({"sysctl", "net.ipv4.conf.all.arp_ignore", 0});
+        for (const auto &card : cards) {
+            const QString key = "net.ipv4.conf." + card;
+            result.append({"sysctl", key + ".arp_ignore", 0});
+            result.append({"sysctl", key + ".arp_announce", 2});
+            result.append({"sysctl", key + ".arp_filter", 1});
+        }
+    }
+    return result;
+}
+
+QString verify(const ReceiverNetworkPlan &plan)
+{
+    if (!plan.directLink) {
+        QJsonValue all;
+        QString error = readResource("sysctl", "net.ipv4.conf.all.arp_ignore", &all);
+        if (!error.isEmpty())
+            return error;
+        for (const auto &networkLeg : plan.legs) {
+            QJsonValue card;
+            error = readResource("sysctl",
+                "net.ipv4.conf." + networkLeg.carrier + ".arp_ignore", &card);
+            if (!error.isEmpty())
+                return error;
+            if (qMax(all.toInt(), card.toInt()) > 1)
+                return QStringLiteral("%1 网交换机网卡现有 ARP 应答限制不支持本方案，请检查系统配置。")
+                    .arg(networkLeg.name);
+        }
+    }
+    // 不以 ping 代替回程验证；逐服务源 IP 检查实际策略路由，避免 policy rule 绕过 main。
+    for (const auto &networkLeg : plan.legs) {
+        for (const auto &peer : networkLeg.peers) {
+            for (const auto &source : networkLeg.addresses) {
+                QJsonArray rows;
+                const QString error = query(
+                    {"-j", "-4", "route", "get", peer.ip, "from", source}, &rows);
+                if (!error.isEmpty())
+                    return error;
+                if (rows.size() != 1
+                    || rows.first().toObject().value("dev") != peer.interfaceName
+                    || rows.first().toObject().contains("gateway"))
+                    return QStringLiteral("%1 网实际回程与方案不符：%2 → %3，请检查策略路由。")
+                        .arg(networkLeg.name, source, peer.ip);
+            }
+        }
+    }
+    return {};
+}
+}
+
+QString LinuxReceiverNetworkExecutor::apply(const ReceiverNetworkPlan &plan, bool restoreOnly, ManagedNetworkFeedback *feedback)
+{
+#ifndef Q_OS_LINUX
+    Q_UNUSED(plan);
+    Q_UNUSED(restoreOnly);
+    Q_UNUSED(feedback);
+    return QStringLiteral("接收方网络应用仅支持 Linux。");
+#else
+    if (geteuid() != 0)
+        return QStringLiteral("需要管理员权限。");
+    if (!restoreOnly) {
+        const QString error = ReceiverNetworkPlanPolicy::validate(plan);
+        if (!error.isEmpty())
+            return error;
+    }
+    // /run 随系统启动清空：网络改动和恢复记录都只属于当前内核运行期。
+    const QByteArray directory("/run/pointmatchguide-network");
+    if (::mkdir(directory.constData(), 0700) != 0 && errno != EEXIST)
+        return QStringLiteral("无法创建网络归属记录目录。");
+    struct stat metadata{};
+    if (::lstat(directory.constData(), &metadata) != 0 || !S_ISDIR(metadata.st_mode)
+        || metadata.st_uid != 0 || (metadata.st_mode & 0077) != 0)
+        return QStringLiteral("网络归属目录权限不安全，拒绝执行。");
+    QLockFile lock(QString::fromUtf8(directory) + "/apply.lock");
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock(0))
+        return QStringLiteral("其他网络应用正在执行，未修改网络。");
+    const QString statePath = QString::fromUtf8(directory) + "/state.json";
+    QJsonObject state;
+    QFile file(statePath);
+    if (file.exists()) {
+        if (QFileInfo(file).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size() > 16 * 1024 * 1024)
+            return QStringLiteral("无法安全读取网络恢复记录。");
+        const auto document = QJsonDocument::fromJson(file.readAll());
+        if (!document.isObject())
+            return QStringLiteral("网络恢复记录损坏，禁止覆盖。");
+        state = document.object();
+        file.close();
+    }
+    ManagedNetworkTransaction::Backend backend;
+    backend.read = readResource;
+    backend.write = writeResource;
+    backend.approvedMoves = plan.approvedMoves;
+    backend.persist = [statePath](const QJsonObject &object) {
+        QSaveFile output(statePath);
+        if (!output.open(QIODevice::WriteOnly))
+            return output.errorString();
+        output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        const auto data = QJsonDocument(object).toJson(QJsonDocument::Compact);
+        if (output.write(data) != data.size() || !output.commit())
+            return output.errorString();
+        return QString();
+    };
+    if (!restoreOnly)
+        backend.verify = [plan]() { return verify(plan); };
+    // 同卡地址复用由事务在 pending 恢复后统一判断，避免提前取到过期快照。
+    const auto desired = restoreOnly ? QVector<ManagedNetworkResource>() : resources(plan);
+    return ManagedNetworkTransaction::apply(desired, state, backend, feedback);
+#endif
+}

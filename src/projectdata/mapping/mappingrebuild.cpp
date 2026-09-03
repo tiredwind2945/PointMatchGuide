@@ -5,7 +5,8 @@
 #include <QSet>
 #include <QVector>
 
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 #include "projectdata/matching/refmatcher.h"
 #include "store/pointdata/iedstore.h"
 #include "store/pointdata/mappingstore.h"

@@ -5,7 +5,7 @@
 #include <QVector>
 #include <memory>
 
-#include "custom_widgets/iec61850networkconfigwidget.h"
+#include "ui/components/network/iec61850networkconfigwidget.h"
 
 namespace Ui { class Iec61850NetworkConfigDialog; }
 

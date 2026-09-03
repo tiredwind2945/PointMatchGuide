@@ -718,12 +718,12 @@
   <customwidget>
    <class>CommunicationEventWidget</class>
    <extends>QListWidget</extends>
-   <header>custom_widgets/communicationeventwidget.h</header>
+   <header>ui/widgets/communicationeventwidget.h</header>
   </customwidget>
   <customwidget>
    <class>FramePreviewWidget</class>
    <extends>QListWidget</extends>
-   <header>custom_widgets/framepreviewwidget.h</header>
+   <header>ui/widgets/framepreviewwidget.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

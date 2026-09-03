@@ -6,7 +6,10 @@
 #include <QSqlDatabase>
 #include <functional>
 
-#include "dbtypes.h"
+#include "store/configuration/configurationtypes.h"
+#include "store/metadata/metadatatypes.h"
+#include "store/pointdata/pointdatarecords.h"
+#include "pointmatch/stationremotecheck/core/backendverificationtypes.h"
 #include "store/configuration/channelconfigstore.h"
 #include "store/configuration/pointmatchconfigstore.h"
 #include "store/configuration/pointtableimportconfigstore.h"

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "core/iec61850receiverconfig.h"
-#include "core/iec61850timesyncconfig.h"
+#include "platform/network/common/iec61850receiverconfig.h"
+#include "platform/network/common/iec61850timesyncconfig.h"
 #include <QWidget>
 #include <memory>
 

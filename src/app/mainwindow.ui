@@ -5279,23 +5279,23 @@
   <customwidget>
    <class>Iec61850NetworkConfigWidget</class>
    <extends>QWidget</extends>
-   <header>custom_widgets/iec61850networkconfigwidget.h</header>
+   <header>ui/components/network/iec61850networkconfigwidget.h</header>
    <container>1</container>
   </customwidget>
   <customwidget>
    <class>CommunicationEventWidget</class>
    <extends>QListWidget</extends>
-   <header>custom_widgets/communicationeventwidget.h</header>
+   <header>ui/widgets/communicationeventwidget.h</header>
   </customwidget>
   <customwidget>
    <class>FramePreviewWidget</class>
    <extends>QListWidget</extends>
-   <header>custom_widgets/framepreviewwidget.h</header>
+   <header>ui/widgets/framepreviewwidget.h</header>
   </customwidget>
   <customwidget>
    <class>StepBar</class>
    <extends>QWidget</extends>
-   <header>custom_widgets/stepbar.h</header>
+   <header>ui/widgets/stepbar.h</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

@@ -1,5 +1,5 @@
 #include "projectdata/matching/refmatcher.h"
-#include "gatewaynetworkpolicy.h" // 统一识别 RCD 的 IED A/B 网通信控制点。
+#include "projectdata/matching/gatewaynetworkpolicy.h" // 统一识别 RCD 的 IED A/B 网通信控制点。
 #include <QRegularExpression>
 #include <algorithm>
 

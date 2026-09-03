@@ -1,11 +1,11 @@
+#include "projectdata/pointtypes.h"
 #include "reportpagecontroller.h"
 
 #include "ui/context/projectuicontext.h"
-#include "ui_mainwindow.h"
 #include "pointmatch/stationremotecheck/ui/backendverifycontroller.h"
 #include "store/facade/dbmanager.h"
 #include "report/excelreportwriter.h"
-#include "reportpdfwriter.h"
+#include "report/reportpdfwriter.h"
 #include "ui/helpers/simuuihelper.h"
 #include "pointmatch/common/core/projectmode.h"
 
@@ -17,6 +17,9 @@
 #include <QTableWidgetItem>
 #include <QHeaderView>
 #include <QFileDialog>
+#include <QDoubleSpinBox>
+#include <QGroupBox>
+#include <QSpinBox>
 #include <QFileInfo>
 #include <QSettings>
 #include <QDir>
@@ -46,12 +49,12 @@ QString sequenceRunStateText(const QString &state)
 
 } // namespace
 
-ReportPageController::ReportPageController(Ui::MainWindow *ui,
+ReportPageController::ReportPageController(const ReportPageView &view,
                                            QWidget *window,
                                            ProjectUiContext *projectContext,
                                            BackendVerifyController *backendController)
     : QObject(window)
-    , ui(ui)
+    , m_view(view)
     , m_window(window)
     , m_projectContext(projectContext)
     , m_backendController(backendController)
@@ -62,18 +65,18 @@ ReportPageController::ReportPageController(Ui::MainWindow *ui,
 void ReportPageController::init()
 {
     // 类型统计表展示计划与执行口径，避免“总点数”被误解为已执行数。
-    ui->tbw_rpt_typestat->setColumnCount(6);
-    ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
+    m_view.tbw_rpt_typestat->setColumnCount(6);
+    m_view.tbw_rpt_typestat->setHorizontalHeaderLabels(
         {"类型", "可测试", "已执行", "一致", "不一致", "未执行"});
-    ui->tbw_rpt_backend->setColumnCount(6);
-    ui->tbw_rpt_backend->setHorizontalHeaderLabels(
+    m_view.tbw_rpt_backend->setColumnCount(6);
+    m_view.tbw_rpt_backend->setHorizontalHeaderLabels(
         {"结果", "点名称", "IOA", "后台对象", "后台动作", "后台时间"});
     // 明细表 14 列，含后台验证结果列
-    ui->tbw_rpt_detail->setColumnCount(14);
-    ui->tbw_rpt_detail->setHorizontalHeaderLabels(
+    m_view.tbw_rpt_detail->setColumnCount(14);
+    m_view.tbw_rpt_detail->setHorizontalHeaderLabels(
         {"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
          "误差(%)", "原因", "测试时间", "后台结果", "后台对象", "后台动作", "后台时间"});
-    for (auto *t : {ui->tbw_rpt_typestat, ui->tbw_rpt_backend, ui->tbw_rpt_detail}) {
+    for (auto *t : {m_view.tbw_rpt_typestat, m_view.tbw_rpt_backend, m_view.tbw_rpt_detail}) {
         t->setSelectionBehavior(QAbstractItemView::SelectRows);
         t->setEditTriggers(QAbstractItemView::NoEditTriggers);
         t->setAlternatingRowColors(true);
@@ -81,22 +84,22 @@ void ReportPageController::init()
         t->horizontalHeader()->setStretchLastSection(false);
         t->verticalHeader()->setVisible(false);
     }
-    ui->cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
+    m_view.cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
                                   "TIMEOUT 超时", "后台一致", "后台可疑", "后台未找到"});
-    ui->cmb_rpt_type->addItems({"全部类型", "遥信", "遥测", "遥控", "遥调"});
-    connect(ui->le_rpt_filter, &QLineEdit::textChanged,
+    m_view.cmb_rpt_type->addItems({"全部类型", "遥信", "遥测", "遥控", "遥调"});
+    connect(m_view.le_rpt_filter, &QLineEdit::textChanged,
             this, &ReportPageController::rebuildDetailTable);
-    connect(ui->cmb_rpt_status, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(m_view.cmb_rpt_status, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &ReportPageController::rebuildDetailTable);
-    connect(ui->cmb_rpt_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(m_view.cmb_rpt_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &ReportPageController::rebuildDetailTable);
-    connect(ui->btn_rpt_refresh, &QPushButton::clicked,
+    connect(m_view.btn_rpt_refresh, &QPushButton::clicked,
             this, &ReportPageController::refresh);
-    connect(ui->btn_rpt_export_excel, &QPushButton::clicked,
+    connect(m_view.btn_rpt_export_excel, &QPushButton::clicked,
             this, &ReportPageController::onExportExcel);
-    connect(ui->btn_rpt_export_pdf, &QPushButton::clicked,
+    connect(m_view.btn_rpt_export_pdf, &QPushButton::clicked,
             this, &ReportPageController::onExportPdf);
-    connect(ui->cmb_rpt_sequence_run, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(m_view.cmb_rpt_sequence_run, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int) {
                 if (ProjectMode::normalize(m_projectContext->projectMode())
                     == QLatin1String(ProjectMode::kSequenceForwarding))
@@ -111,16 +114,16 @@ void ReportPageController::reset()
     m_sequenceRuns.clear();
     m_sequenceResults.clear();
     m_sequenceAttempts.clear();
-    ui->lbl_rpt_total->setText("0");
-    ui->lbl_rpt_pass->setText("0");
-    ui->lbl_rpt_fail->setText("0");
-    ui->lbl_rpt_rate->setText("—");
-    ui->lbl_rpt_backend->setText("0");
-    ui->lbl_rpt_info->setText("未生成报告（打开工程并完成对点后查看）");
-    ui->lbl_rpt_summary->clear();
-    ui->tbw_rpt_typestat->setRowCount(0);
-    ui->tbw_rpt_backend->setRowCount(0);
-    ui->tbw_rpt_detail->setRowCount(0);
+    m_view.lbl_rpt_total->setText("0");
+    m_view.lbl_rpt_pass->setText("0");
+    m_view.lbl_rpt_fail->setText("0");
+    m_view.lbl_rpt_rate->setText("—");
+    m_view.lbl_rpt_backend->setText("0");
+    m_view.lbl_rpt_info->setText("未生成报告（打开工程并完成对点后查看）");
+    m_view.lbl_rpt_summary->clear();
+    m_view.tbw_rpt_typestat->setRowCount(0);
+    m_view.tbw_rpt_backend->setRowCount(0);
+    m_view.tbw_rpt_detail->setRowCount(0);
 }
 
 void ReportPageController::refresh()
@@ -149,7 +152,7 @@ void ReportPageController::refresh()
         backendResults = m_backendController->results();
     m_data = ReportBuilder::build(
         m_projectContext->projectDir(), m_projectContext->projectId(), events,
-        ui->spb_bv_threshold->value(), ui->spb_bv_window->value(),
+        m_view.spb_bv_threshold->value(), m_view.spb_bv_window->value(),
         m_projectContext->projectMode(), backendResults);
     fillStatCards(); fillTypeTable(); fillBackendTable(); rebuildDetailTable();
 }
@@ -162,88 +165,88 @@ void ReportPageController::configureForMode()
     const bool masterStation = mode == QLatin1String(ProjectMode::kMasterStationPointMatch);
     const bool sequenceForwarding = mode == QLatin1String(ProjectMode::kSequenceForwarding);
 
-    ui->lbl_rpt_sequence_run->setVisible(sequenceForwarding);
-    ui->cmb_rpt_sequence_run->setVisible(sequenceForwarding);
+    m_view.lbl_rpt_sequence_run->setVisible(sequenceForwarding);
+    m_view.cmb_rpt_sequence_run->setVisible(sequenceForwarding);
 
-    ui->lbl_rpt_title->setText(sequenceForwarding
+    m_view.lbl_rpt_title->setText(sequenceForwarding
         ? QStringLiteral("顺序转发执行记录")
         : (masterSim
         ? QStringLiteral("模拟主站预验收报告")
         : (station ? QStringLiteral("站内远动校核验收报告")
                    : QStringLiteral("主厂站自动对点厂站侧执行报告"))));
 
-    ui->grp_rpt_total->setTitle(sequenceForwarding ? QStringLiteral("任务点数")
+    m_view.grp_rpt_total->setTitle(sequenceForwarding ? QStringLiteral("任务点数")
                                 : (masterSim ? QStringLiteral("已验点数")
                                           : (station ? QStringLiteral("可测试点数")
                                                      : QStringLiteral("处理点数"))));
-    ui->grp_rpt_pass->setTitle(sequenceForwarding ? QStringLiteral("本地更新成功")
+    m_view.grp_rpt_pass->setTitle(sequenceForwarding ? QStringLiteral("本地更新成功")
                                : (masterSim ? QStringLiteral("确认通过")
                                          : (station ? QStringLiteral("一致")
                                                     : QStringLiteral("P6更新成功"))));
-    ui->grp_rpt_fail->setTitle(sequenceForwarding ? QStringLiteral("本地更新异常")
+    m_view.grp_rpt_fail->setTitle(sequenceForwarding ? QStringLiteral("本地更新异常")
                                : (masterSim ? QStringLiteral("异常/未通过")
                                          : (station ? QStringLiteral("不一致")
                                                     : QStringLiteral("处理失败"))));
-    ui->grp_rpt_rate->setTitle(station ? QStringLiteral("已执行通过率")
+    m_view.grp_rpt_rate->setTitle(station ? QStringLiteral("已执行通过率")
                                        : (sequenceForwarding ? QStringLiteral("本地成功率")
                                                              : QStringLiteral("成功率")));
-    ui->grp_rpt_backend->setVisible(station);
-    ui->w_rpt_right->setVisible(station || sequenceForwarding);
-    ui->lbl_rpt_typestat_title->setText(sequenceForwarding
+    m_view.grp_rpt_backend->setVisible(station);
+    m_view.w_rpt_right->setVisible(station || sequenceForwarding);
+    m_view.lbl_rpt_typestat_title->setText(sequenceForwarding
         ? QStringLiteral("本次运行统计") : QStringLiteral("按类型统计"));
-    ui->lbl_rpt_detail_title->setText(sequenceForwarding
+    m_view.lbl_rpt_detail_title->setText(sequenceForwarding
         ? QStringLiteral("逐点执行结果") : QStringLiteral("失败 / 可疑点明细"));
-    ui->lbl_rpt_backend_title->setText(sequenceForwarding
+    m_view.lbl_rpt_backend_title->setText(sequenceForwarding
         ? QStringLiteral("写入尝试记录") : QStringLiteral("后台侧验证"));
-    ui->btn_rpt_export_excel->setText(QStringLiteral("导出 EXCEL"));
+    m_view.btn_rpt_export_excel->setText(QStringLiteral("导出 EXCEL"));
     // 报告页已按顺序转发列配置明细，PDF 复用统一 ReportData 导出器。
-    ui->btn_rpt_export_pdf->setVisible(true);
+    m_view.btn_rpt_export_pdf->setVisible(true);
     if (station) {
-        ui->tbw_rpt_typestat->setColumnCount(6);
-        ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
+        m_view.tbw_rpt_typestat->setColumnCount(6);
+        m_view.tbw_rpt_typestat->setHorizontalHeaderLabels(
             {"类型", "可测试", "已执行", "一致", "不一致", "未执行"});
     } else if (masterStation || sequenceForwarding) {
-        ui->tbw_rpt_typestat->setColumnCount(5);
-        ui->tbw_rpt_typestat->setHorizontalHeaderLabels(sequenceForwarding
+        m_view.tbw_rpt_typestat->setColumnCount(5);
+        m_view.tbw_rpt_typestat->setHorizontalHeaderLabels(sequenceForwarding
             ? QStringList{"类型", "任务点数", "本地更新成功", "本地更新异常", "本地成功率"}
             : QStringList{"类型", "处理数", "更新成功", "处理失败", "成功率"});
     } else {
-        ui->tbw_rpt_typestat->setColumnCount(5);
-        ui->tbw_rpt_typestat->setHorizontalHeaderLabels(
+        m_view.tbw_rpt_typestat->setColumnCount(5);
+        m_view.tbw_rpt_typestat->setHorizontalHeaderLabels(
             {"类型", "总点数", "通过", "失败", "通过率"});
     }
     if (sequenceForwarding) {
-        ui->tbw_rpt_detail->setHorizontalHeaderLabels(
+        m_view.tbw_rpt_detail->setHorizontalHeaderLabels(
             {"结果", "RCD点号", "点名", "61850 Reference", "类型", "发送值",
              "IED", "RCD顺序", "原因", "完成时间", "", "", "", ""});
         for (int column = 0; column < 14; ++column)
-            ui->tbw_rpt_detail->setColumnHidden(column, column >= 10);
+            m_view.tbw_rpt_detail->setColumnHidden(column, column >= 10);
     } else if (masterStation) {
-        ui->tbw_rpt_detail->setHorizontalHeaderLabels(
+        m_view.tbw_rpt_detail->setHorizontalHeaderLabels(
             {"状态", "点名称", "IOA", "类型", "104接收值", "61850转换值",
              "104品质", "IED", "Reference", "处理原因", "点位时间", "", "", ""});
         for (int column = 0; column < 14; ++column)
-            ui->tbw_rpt_detail->setColumnHidden(column, column >= 11);
+            m_view.tbw_rpt_detail->setColumnHidden(column, column >= 11);
     } else {
-        ui->tbw_rpt_detail->setHorizontalHeaderLabels(
+        m_view.tbw_rpt_detail->setHorizontalHeaderLabels(
             {"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
              "误差(%)", "原因", "测试时间", "后台结果", "后台对象", "后台动作", "后台时间"});
         for (int column = 0; column < 14; ++column)
-            ui->tbw_rpt_detail->setColumnHidden(column, !station && column >= 10);
+            m_view.tbw_rpt_detail->setColumnHidden(column, !station && column >= 10);
     }
 
-    QSignalBlocker blocker(ui->cmb_rpt_status);
-    ui->cmb_rpt_status->clear();
+    QSignalBlocker blocker(m_view.cmb_rpt_status);
+    m_view.cmb_rpt_status->clear();
     if (sequenceForwarding) {
-        ui->cmb_rpt_status->addItems({"全部状态", "完成", "失败", "未执行", "结果未知", "部分完成", "执行中"});
+        m_view.cmb_rpt_status->addItems({"全部状态", "完成", "失败", "未执行", "结果未知", "部分完成", "执行中"});
     } else if (station) {
-        ui->cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
+        m_view.cmb_rpt_status->addItems({"全部状态", "PASS 一致", "FAIL 不一致",
                                       "TIMEOUT 超时", "后台一致", "后台可疑", "后台未找到"});
     } else if (masterSim) {
-        ui->cmb_rpt_status->addItems({"全部状态", "PASS 确认通过",
+        m_view.cmb_rpt_status->addItems({"全部状态", "PASS 确认通过",
                                       "FAIL 异常/未通过", "TIMEOUT 超时"});
     } else {
-        ui->cmb_rpt_status->addItems({"全部状态", "P6更新成功", "发送失败",
+        m_view.cmb_rpt_status->addItems({"全部状态", "P6更新成功", "发送失败",
                                       "未映射", "映射歧义", "数据无效", "暂停期间收到"});
     }
 }
@@ -266,17 +269,17 @@ void ReportPageController::buildSequenceForwardingReport()
     m_sequenceRuns = DBManager::instance().loadSequenceForwardingRuns(
         m_projectContext->projectId());
     if (m_sequenceRuns.isEmpty()) {
-        const QSignalBlocker runBlocker(ui->cmb_rpt_sequence_run);
-        ui->cmb_rpt_sequence_run->clear();
+        const QSignalBlocker runBlocker(m_view.cmb_rpt_sequence_run);
+        m_view.cmb_rpt_sequence_run->clear();
         return;
     }
-    const int requestedRunId = ui->cmb_rpt_sequence_run->currentData().toInt();
-    QSignalBlocker runBlocker(ui->cmb_rpt_sequence_run);
-    ui->cmb_rpt_sequence_run->clear();
+    const int requestedRunId = m_view.cmb_rpt_sequence_run->currentData().toInt();
+    QSignalBlocker runBlocker(m_view.cmb_rpt_sequence_run);
+    m_view.cmb_rpt_sequence_run->clear();
     int selectedIndex = 0;
     for (int index = 0; index < m_sequenceRuns.size(); ++index) {
         const auto &run = m_sequenceRuns.at(index);
-        ui->cmb_rpt_sequence_run->addItem(
+        m_view.cmb_rpt_sequence_run->addItem(
             QStringLiteral("%1 #%2 · %3 · %4 · %5")
                 .arg(pointTypeName(run.pointType)).arg(run.id)
                 .arg(run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")))
@@ -285,12 +288,12 @@ void ReportPageController::buildSequenceForwardingReport()
         if (run.id == requestedRunId)
             selectedIndex = index;
     }
-    ui->cmb_rpt_sequence_run->setCurrentIndex(selectedIndex);
+    m_view.cmb_rpt_sequence_run->setCurrentIndex(selectedIndex);
     m_sequenceRun = m_sequenceRuns.at(selectedIndex);
     {
         // 单次运行只含一种点类型，避免保留前一次报告的类型筛选而隐藏全部结果。
-        const QSignalBlocker typeBlocker(ui->cmb_rpt_type);
-        ui->cmb_rpt_type->setCurrentIndex(0);
+        const QSignalBlocker typeBlocker(m_view.cmb_rpt_type);
+        m_view.cmb_rpt_type->setCurrentIndex(0);
     }
     m_sequenceResults = DBManager::instance().loadSequenceForwardingResults(m_sequenceRun.id);
     m_sequenceAttempts = DBManager::instance().loadSequenceForwardingAttempts(m_sequenceRun.id);
@@ -345,13 +348,13 @@ void ReportPageController::buildSequenceForwardingReport()
 
 void ReportPageController::fillStatCards()
 {
-    ui->lbl_rpt_total->setText(QString::number(m_data.total));
-    ui->lbl_rpt_pass->setText(QString::number(m_data.pass));
-    ui->lbl_rpt_fail->setText(QString::number(m_data.fail));
-    ui->lbl_rpt_rate->setText(m_data.executed > 0
+    m_view.lbl_rpt_total->setText(QString::number(m_data.total));
+    m_view.lbl_rpt_pass->setText(QString::number(m_data.pass));
+    m_view.lbl_rpt_fail->setText(QString::number(m_data.fail));
+    m_view.lbl_rpt_rate->setText(m_data.executed > 0
         ? QString("%1%").arg(m_data.rate, 0, 'f', 1) : "—");
-    ui->lbl_rpt_backend->setText(QString::number(m_data.backendPass));
-    ui->grp_rpt_backend->setToolTip(QString("一致 %1，可疑 %2，未找到 %3")
+    m_view.lbl_rpt_backend->setText(QString::number(m_data.backendPass));
+    m_view.grp_rpt_backend->setToolTip(QString("一致 %1，可疑 %2，未找到 %3")
         .arg(m_data.backendPass).arg(m_data.backendSuspect).arg(m_data.backendNotFound));
     QStringList info;
     if (!m_data.projectName.isEmpty()) info << "工程：" + m_data.projectName;
@@ -372,12 +375,12 @@ void ReportPageController::fillStatCards()
         if (!m_data.runFinishTime.isEmpty()) info << "结束：" + m_data.runFinishTime;
         if (!m_data.runState.isEmpty()) info << "运行状态：" + m_data.runState;
     }
-    ui->lbl_rpt_info->setText(info.join("　　"));
+    m_view.lbl_rpt_info->setText(info.join("　　"));
 }
 
 void ReportPageController::fillTypeTable()
 {
-    QTableWidget *table = ui->tbw_rpt_typestat;
+    QTableWidget *table = m_view.tbw_rpt_typestat;
     table->setRowCount(0);
     for (const auto &s : m_data.typeStats) {
         const int row = table->rowCount();
@@ -401,7 +404,7 @@ void ReportPageController::fillTypeTable()
 
 void ReportPageController::fillBackendTable()
 {
-    QTableWidget *table = ui->tbw_rpt_backend;
+    QTableWidget *table = m_view.tbw_rpt_backend;
     table->setRowCount(0);
     if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
         table->setColumnCount(6);
@@ -448,7 +451,7 @@ void ReportPageController::fillBackendTable()
 
 void ReportPageController::rebuildDetailTable()
 {
-    QTableWidget *table = ui->tbw_rpt_detail;
+    QTableWidget *table = m_view.tbw_rpt_detail;
     table->setRowCount(0);
     int pass = 0, fail = 0;
     for (const auto &r : m_data.rows) {
@@ -458,7 +461,7 @@ void ReportPageController::rebuildDetailTable()
     }
     resizeTableColumnsToContents(table);
     if (m_data.mode == QLatin1String(ProjectMode::kStationRemoteCheck)) {
-        ui->lbl_rpt_summary->setText(
+        m_view.lbl_rpt_summary->setText(
             QString("可测试 %1，已执行 %2，未执行 %3；当前明细 %4 条：一致 %5，不一致 %6；"
                     "后台验证：一致 %7，可疑 %8，未找到 %9")
                 .arg(m_data.total).arg(m_data.executed).arg(m_data.unexecuted)
@@ -466,7 +469,7 @@ void ReportPageController::rebuildDetailTable()
                 .arg(m_data.backendPass).arg(m_data.backendSuspect)
                 .arg(m_data.backendNotFound));
     } else if (m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)) {
-        ui->lbl_rpt_summary->setText(m_sequenceRun.isValid()
+        m_view.lbl_rpt_summary->setText(m_sequenceRun.isValid()
             ? QStringLiteral("本次运行（%1）：任务 %2，已处理 %3，成功 %4，异常 %5，未执行 %6。"
                              "“完成”仅表示本地 IEC 61850 模型更新，不代表外部验收。")
                   .arg(sequenceForwardingTransferModeName(m_sequenceRun.transferMode))
@@ -474,14 +477,14 @@ void ReportPageController::rebuildDetailTable()
                   .arg(m_data.unexecuted)
             : QStringLiteral("暂无顺序转发运行记录。"));
     } else if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
-        ui->lbl_rpt_summary->setText(table->rowCount() == 0
+        m_view.lbl_rpt_summary->setText(table->rowCount() == 0
             ? QStringLiteral("最近一次运行暂无正式点级处理记录")
             : QString("执行明细 %1 条：P6更新成功 %2，处理失败 %3，暂停 %4。"
                       "更新成功不代表远动已收到，客户端仍需启用RptEna。")
                   .arg(table->rowCount()).arg(m_data.pass).arg(m_data.fail)
                   .arg(m_data.paused));
     } else {
-        ui->lbl_rpt_summary->setText(
+        m_view.lbl_rpt_summary->setText(
             QString("预验收明细 %1 条：通过 %2，异常/未通过 %3")
                 .arg(table->rowCount()).arg(pass).arg(fail));
     }
@@ -489,7 +492,7 @@ void ReportPageController::rebuildDetailTable()
 
 bool ReportPageController::filterRow(const ReportRow &r) const
 {
-    const QString kw = ui->le_rpt_filter->text().trimmed();
+    const QString kw = m_view.le_rpt_filter->text().trimmed();
     if (!kw.isEmpty() && !r.name.contains(kw, Qt::CaseInsensitive) &&
         !r.ref.contains(kw, Qt::CaseInsensitive) &&
         !r.ied.contains(kw, Qt::CaseInsensitive) &&
@@ -501,7 +504,7 @@ bool ReportPageController::filterRow(const ReportRow &r) const
         const QStringList statuses{QString(), QStringLiteral("COMPLETED"),
                        QStringLiteral("FAILED"), QStringLiteral("PENDING"),
                        QStringLiteral("UNKNOWN"), QStringLiteral("PARTIAL"), QStringLiteral("IN_PROGRESS")};
-        const int index = ui->cmb_rpt_status->currentIndex();
+        const int index = m_view.cmb_rpt_status->currentIndex();
         if (index > 0 && index < statuses.size() && r.status != statuses.at(index))
             return false;
     } else if (m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
@@ -509,10 +512,10 @@ bool ReportPageController::filterRow(const ReportRow &r) const
             QStringLiteral("SEND_FAILED"), QStringLiteral("UNMAPPED"),
             QStringLiteral("AMBIGUOUS"), QStringLiteral("INVALID_VALUE"),
             QStringLiteral("PAUSED")};
-        const int index = ui->cmb_rpt_status->currentIndex();
+        const int index = m_view.cmb_rpt_status->currentIndex();
         if (index > 0 && index < statuses.size() && r.status != statuses.at(index))
             return false;
-    } else switch (ui->cmb_rpt_status->currentIndex()) {
+    } else switch (m_view.cmb_rpt_status->currentIndex()) {
     case 1: if (r.status != "PASS") return false; break;
     case 2: if (r.status != "FAIL") return false; break;
     case 3: if (r.status != "TIMEOUT") return false; break;
@@ -523,8 +526,8 @@ bool ReportPageController::filterRow(const ReportRow &r) const
         break;
     default: break;
     }
-    const int typeIdx = ui->cmb_rpt_type->currentIndex();
-    if (typeIdx > 0 && r.type != ui->cmb_rpt_type->itemText(typeIdx))
+    const int typeIdx = m_view.cmb_rpt_type->currentIndex();
+    if (typeIdx > 0 && r.type != m_view.cmb_rpt_type->itemText(typeIdx))
         return false;
     return true;
 }
@@ -677,10 +680,10 @@ void ReportPageController::onExportExcel()
     stats["typeRows"] = typeRows;
     // 明细 Sheet 使用未过滤的全量数据
     QTableWidget fullTable;
-    fullTable.setColumnCount(ui->tbw_rpt_detail->columnCount());
-    for (int c = 0; c < ui->tbw_rpt_detail->columnCount(); ++c)
+    fullTable.setColumnCount(m_view.tbw_rpt_detail->columnCount());
+    for (int c = 0; c < m_view.tbw_rpt_detail->columnCount(); ++c)
         fullTable.setHorizontalHeaderItem(
-            c, new QTableWidgetItem(ui->tbw_rpt_detail->horizontalHeaderItem(c)->text()));
+            c, new QTableWidgetItem(m_view.tbw_rpt_detail->horizontalHeaderItem(c)->text()));
     if (m_data.mode != QLatin1String(ProjectMode::kStationRemoteCheck)) {
         const int firstHidden = m_data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch) ? 11 : 10;
         for (int column = firstHidden; column <= 13; ++column)

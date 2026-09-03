@@ -1,16 +1,17 @@
 #include "channelconfigcontroller.h"
 #include "networkconfigcontroller.h"
 #include "ui/context/projectuicontext.h"
-#include "ui_mainwindow.h"
+#include "ui/components/network/iec61850networkconfigwidget.h"
+#include "ui/pages/network/iec61850receiverconfigwidget.h"
 #include "store/facade/dbmanager.h"
-#include "core/receivernetworkplan.h"
-#include "core/iec61850dualnetworkpolicy.h"
-#include "core/iec61850timesyncconfig.h"
+#include "platform/network/common/receivernetworkplan.h"
+#include "platform/network/common/iec61850dualnetworkpolicy.h"
+#include "platform/network/common/iec61850timesyncconfig.h"
 
 QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
 {
-    auto *network = ui->w_61850_network_config;
-    auto *editor = ui->w_61850_receiver_config;
+    auto *network = m_view.w_61850_network_config;
+    auto *editor = m_view.w_61850_receiver_config;
     if (m_61850MmsPort < 1 || m_61850MmsPort > 65535)
         return QStringLiteral("MMS 端口应为 1～65535。");
     if (!editor->isEnabled())

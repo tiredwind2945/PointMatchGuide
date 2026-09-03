@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QSqlDatabase>
-#include "dbtypes.h"
+#include "store/configuration/configurationtypes.h"
 
 /// 自动对点参数存储（project.db）：point_match_config 表（每工程一行）
 class PointMatchConfigStore

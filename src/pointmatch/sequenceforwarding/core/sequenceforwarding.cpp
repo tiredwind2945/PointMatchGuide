@@ -1,3 +1,4 @@
+#include "projectdata/pointtypes.h"
 #include "sequenceforwarding.h"
 
 #include <QSet>
@@ -6,7 +7,7 @@
 #include <qmath.h>
 
 #include <algorithm>
-#include "gatewaynetworkpolicy.h"
+#include "projectdata/matching/gatewaynetworkpolicy.h"
 
 bool SequenceForwardingItem::isGatewayNetworkAction() const
 {

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dbtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 
 #include <QSet>
 #include <QVector>

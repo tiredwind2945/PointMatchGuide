@@ -2,8 +2,8 @@
 #include "platform/timesync/continuoussntprunner.h"
 #include "platform/privilege/privilegedsockettransfer.h"
 #include "platform/timesync/iec61850timesyncservice.h"
-#include "platform/network/networkhelper.h"
-#include "core/managednetworktransaction.h"
+#include "platform/privilege/privilegedprocesslauncher.h"
+#include "platform/network/common/managednetworktransaction.h"
 #include "logging/logcategories.h"
 
 #include <QCoreApplication>
@@ -17,6 +17,13 @@
 #include <QUuid>
 #include <QTimer>
 #include <QNetworkInterface>
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 QString displayCard(const QString &name)
@@ -304,10 +311,10 @@ void ReceiverNetworkApplyController::applyRequest(
     });
     m_process->start(app, {"--elevate-receiver-network", m_requestFile->fileName()});
 #else
-    if (WISCOM::NETWORK::isRoot())
+    if (PrivilegedProcessLauncher::hasElevatedPrivileges())
         m_process->start(app, {"--apply-receiver-network", m_requestFile->fileName()});
     else
-        m_process->start("pkexec", WISCOM::NETWORK::buildPkexecHelperArgs(
+        m_process->start("pkexec", PrivilegedProcessLauncher::buildPkexecArguments(
             app, "--apply-receiver-network", m_requestFile->fileName()));
 #endif
 #endif

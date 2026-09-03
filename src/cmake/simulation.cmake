@@ -1,0 +1,35 @@
+# IEC 104/61850 装置模拟的领域策略、模型与页面编排。
+target_sources(pointmatchguide PRIVATE
+    simulation/core/iec61850gisummary.cpp
+    simulation/core/iec61850gisummary.h
+    simulation/core/iec61850simulationpolicy.h
+    simulation/core/simulationpointtypes.h
+    simulation/core/simu104commandpolicy.h
+    simulation/core/simu104eventpolicy.h
+    simulation/core/simu104framepolicy.h
+    simulation/core/simu104mappingpolicy.h
+    simulation/core/simu104pointbuilder.cpp
+    simulation/core/simu104pointbuilder.h
+    simulation/core/simu61850framepolicy.h
+    simulation/core/simu61850pointbuilder.cpp
+    simulation/core/simu61850pointbuilder.h
+    simulation/core/simucommunicationeventpolicy.h
+    simulation/models/simu104filterproxy.cpp
+    simulation/models/simu104filterproxy.h
+    simulation/models/simu104model.cpp
+    simulation/models/simu104model.h
+    simulation/models/simu61850filterproxy.cpp
+    simulation/models/simu61850filterproxy.h
+    simulation/models/simu61850model.cpp
+    simulation/models/simu61850model.h
+    simulation/ui/simu104controller.cpp
+    simulation/ui/simu104controller.h
+    simulation/ui/simu104senddialog.cpp
+    simulation/ui/simu104senddialog.h
+    simulation/ui/simu61850controller.cpp
+    simulation/ui/simu61850controller.h
+    simulation/ui/simu61850controllergoose.cpp
+    simulation/ui/simu61850controllersessions.cpp
+    simulation/ui/simu61850controllerupdates.cpp
+    simulation/ui/simu61850networkstart.cpp
+)

@@ -1,7 +1,7 @@
 #include "iec61850timesyncservice.h"
 
-#include "core/managednetworktransaction.h"
-#include "core/receivernetworkplan.h"
+#include "platform/network/common/managednetworktransaction.h"
+#include "platform/network/common/receivernetworkplan.h"
 
 #include <powercomm/timesync/sntpclient.h>
 

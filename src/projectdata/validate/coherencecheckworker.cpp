@@ -1,6 +1,6 @@
 #include "projectdata/validate/coherencecheckworker.h"
 
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
 #include "projectdata/matching/powerpointenginepro.h"
 #include "projectdata/matching/powerdictmanager.h"
 #include "projectdata/matching/refmatcher.h"

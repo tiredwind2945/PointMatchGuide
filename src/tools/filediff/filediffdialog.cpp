@@ -2,7 +2,7 @@
 
 #include "ui_filediffdialog.h"
 #include "store/facade/dbmanager.h"
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "report/excelreportwriter.h"
 #include "ui/helpers/simuuihelper.h"

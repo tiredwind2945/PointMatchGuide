@@ -1,6 +1,6 @@
 #include "linuxdirectlinkroutecontroller.h"
 
-#include "platform/network/networkhelper.h"
+#include "platform/privilege/privilegedprocesslauncher.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -51,7 +51,7 @@ void LinuxDirectLinkRouteController::apply(const LinuxDirectLinkRouteConfig &con
     auto *process = new QProcess(this);
     connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [process, tempFile, completion](int exitCode, QProcess::ExitStatus status) {
-        const QString error = WISCOM::NETWORK::tailOfText(
+        const QString error = PrivilegedProcessLauncher::tailOfText(
             QString::fromUtf8(process->readAllStandardError()), 800);
         process->deleteLater();
         QFile::remove(tempFile);
@@ -70,7 +70,8 @@ void LinuxDirectLinkRouteController::apply(const LinuxDirectLinkRouteConfig &con
         if (completion)
             completion(false, QStringLiteral("无法启动 pkexec"));
     });
-    process->start(QStringLiteral("pkexec"), WISCOM::NETWORK::buildPkexecHelperArgs(
+    process->start(QStringLiteral("pkexec"),
+        PrivilegedProcessLauncher::buildPkexecArguments(
         QCoreApplication::applicationFilePath(), QStringLiteral("--apply-direct-link-routes"), tempFile));
 #endif
 }

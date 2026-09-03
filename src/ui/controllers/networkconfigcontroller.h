@@ -6,10 +6,6 @@
 #include <functional>
 #include <memory>
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
 class QTcpSocket;
 class QTimer;
 class QLabel;
@@ -19,7 +15,27 @@ class QPushButton;
 class QJsonObject;
 class QWidget;
 class Iec61850NetworkConfigWidget;
+class Iec61850ReceiverConfigWidget;
 class ReceiverNetworkApplyController;
+
+/// 网络配置控制器所需的最小页面控件集合。
+struct NetworkConfigView
+{
+    QPushButton *btn_conntest_104 = nullptr;
+    QPushButton *btn_netconfig_104 = nullptr;
+    QComboBox *cmb_104_netcard = nullptr;
+    QLabel *lbl_connstatus_104 = nullptr;
+    QLabel *lbl_connstatus_61850 = nullptr;
+    QLineEdit *le_104_asdu = nullptr;
+    QLineEdit *le_104_gateway = nullptr;
+    QLineEdit *le_104_ip = nullptr;
+    QLineEdit *le_104_mask = nullptr;
+    QLineEdit *le_104_remote_ip = nullptr;
+    QLineEdit *le_104_remote_port = nullptr;
+    QLineEdit *le_104_timeout = nullptr;
+    Iec61850NetworkConfigWidget *w_61850_network_config = nullptr;
+    Iec61850ReceiverConfigWidget *w_61850_receiver_config = nullptr;
+};
 
 /// 61850 A/B 网各自的网卡与本机网络配置槽位
 struct NetConfigPair
@@ -37,7 +53,7 @@ struct NetConfigPair
 class NetworkConfigController : public QObject
 {
 public:
-    explicit NetworkConfigController(Ui::MainWindow *ui, QWidget *window);
+    explicit NetworkConfigController(const NetworkConfigView &view, QWidget *window);
     ~NetworkConfigController() override;
 
     /// 创建测试 socket/定时器并绑定网络设置页相关信号（initChannelConfigPage 调用）
@@ -164,7 +180,7 @@ private:
 
     void updateConnStatus(QLabel *label, const QString &status);
     void updateApplyButtonStates();
-    Ui::MainWindow *ui;
+    NetworkConfigView m_view;
     QWidget *m_window;
     std::unique_ptr<ReceiverNetworkApplyController> m_receiverNetworkApplyController;
 

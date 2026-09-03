@@ -1,8 +1,8 @@
 #pragma once
 
-#include "core/receivernetworkplan.h"
-#include "core/iec61850timesyncconfig.h"
-#include "core/managednetworktransaction.h"
+#include "platform/network/common/receivernetworkplan.h"
+#include "platform/network/common/iec61850timesyncconfig.h"
+#include "platform/network/common/managednetworktransaction.h"
 #include <QByteArray>
 #include <QObject>
 #include <functional>

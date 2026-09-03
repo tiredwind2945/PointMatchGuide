@@ -1,12 +1,13 @@
 #include "networkconfigcontroller.h"
 
-#include "ui_mainwindow.h"
 #include "logging/logcategories.h"
-#include "platform/network/networkhelper.h"
+#include "platform/network/common/networkconfigurationexecutor.h"
+#include "platform/network/common/networkinterfacequery.h"
+#include "platform/privilege/privilegedprocesslauncher.h"
 #include "ui/helpers/simuuihelper.h"
 #include "store/facade/dbmanager.h"
-#include "core/iec61850dualnetworkpolicy.h"
-#include "custom_widgets/iec61850networkconfigwidget.h"
+#include "platform/network/common/iec61850dualnetworkpolicy.h"
+#include "ui/components/network/iec61850networkconfigwidget.h"
 #include "ui/pages/network/iec61850receiverconfigwidget.h"
 #include "receivernetworkapplycontroller.h"
 
@@ -23,6 +24,14 @@
 #include <QIntValidator>
 #include <QApplication>
 #include <QClipboard>
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QHostAddress>
@@ -36,8 +45,8 @@
 
 #include <memory>
 
-NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, QWidget *window)
-    : ui(ui)
+NetworkConfigController::NetworkConfigController(const NetworkConfigView &view, QWidget *window)
+    : m_view(view)
     , m_window(window)
     , m_receiverNetworkApplyController(std::make_unique<ReceiverNetworkApplyController>(window))
 {
@@ -48,7 +57,7 @@ NetworkConfigController::NetworkConfigController(Ui::MainWindow *ui, QWidget *wi
         });
     connect(m_receiverNetworkApplyController.get(),
             &ReceiverNetworkApplyController::timeSyncStatusChanged,
-            ui->w_61850_receiver_config,
+            m_view.w_61850_receiver_config,
             &Iec61850ReceiverConfigWidget::setTimeSyncStatus);
 }
 
@@ -56,14 +65,14 @@ NetworkConfigController::~NetworkConfigController() = default;
 
 Iec61850NetworkConfigWidget *NetworkConfigController::network61850Widget() const
 {
-    return ui->w_61850_network_config;
+    return m_view.w_61850_network_config;
 }
 
 void NetworkConfigController::init()
 {
     // 104 主动连接远端，测试通过后才允许保存并连接；61850 是本机服务端，
     // 其启动条件在保存和应用网络配置时校验。
-    ui->btn_netconfig_104->setEnabled(false);
+    m_view.btn_netconfig_104->setEnabled(false);
     // 异步连接测试 socket（104）
     m_testSocket = new QTcpSocket(this);
     // IEC 104 目标通常位于隔离工业局域网，禁止继承系统 HTTP/SOCKS 代理；
@@ -72,31 +81,31 @@ void NetworkConfigController::init()
     m_testTimeoutTimer = new QTimer(this);
     m_testTimeoutTimer->setSingleShot(true);
     connect(m_testSocket, &QTcpSocket::connected, this, [this]() {
-        onTestConnected(ui->btn_conntest_104, m_testSocket,
-                        ui->le_104_remote_ip, ui->le_104_remote_port,
+        onTestConnected(m_view.btn_conntest_104, m_testSocket,
+                        m_view.le_104_remote_ip, m_view.le_104_remote_port,
                         &m_104TestPassed, &m_104Connected,
-                        ui->lbl_connstatus_104, m_testTimeoutTimer, "104");
+                        m_view.lbl_connstatus_104, m_testTimeoutTimer, "104");
     });
     connect(m_testSocket, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError e) {
         Q_UNUSED(e);
-        onTestError(m_testTimeoutTimer, ui->btn_conntest_104,
+        onTestError(m_testTimeoutTimer, m_view.btn_conntest_104,
                     &m_104TestPassed, &m_104Connected,
-                    ui->lbl_connstatus_104, m_testSocket, "104");
+                    m_view.lbl_connstatus_104, m_testSocket, "104");
     });
     connect(m_testTimeoutTimer, &QTimer::timeout, this, [this]() {
-        onTestTimeout(m_testSocket, ui->btn_conntest_104,
+        onTestTimeout(m_testSocket, m_view.btn_conntest_104,
                       &m_104TestPassed, &m_104Connected,
-                      ui->lbl_connstatus_104, "104");
+                      m_view.lbl_connstatus_104, "104");
     });
-    connect(ui->btn_conntest_104, &QPushButton::clicked,
+    connect(m_view.btn_conntest_104, &QPushButton::clicked,
             this, &NetworkConfigController::test104Connection);
-    ui->le_104_remote_ip->setPlaceholderText("请输入IP地址");
-    ui->le_104_remote_port->setPlaceholderText("请输入端口号");
-    ui->le_104_ip->setPlaceholderText("请输入IP地址");
-    ui->le_104_mask->setPlaceholderText("请输入子网掩码");
-    ui->le_104_gateway->setPlaceholderText("请输入网关");
-    ui->le_104_asdu->setPlaceholderText("请输入ASDU地址");
-    ui->le_104_timeout->setPlaceholderText("请输入超时时间(ms)");
+    m_view.le_104_remote_ip->setPlaceholderText("请输入IP地址");
+    m_view.le_104_remote_port->setPlaceholderText("请输入端口号");
+    m_view.le_104_ip->setPlaceholderText("请输入IP地址");
+    m_view.le_104_mask->setPlaceholderText("请输入子网掩码");
+    m_view.le_104_gateway->setPlaceholderText("请输入网关");
+    m_view.le_104_asdu->setPlaceholderText("请输入ASDU地址");
+    m_view.le_104_timeout->setPlaceholderText("请输入超时时间(ms)");
 
     // 网卡下拉框
     QRegularExpression ipRegex(
@@ -105,18 +114,18 @@ void NetworkConfigController::init()
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\."
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
     QRegularExpressionValidator *ipValidator = new QRegularExpressionValidator(ipRegex, this);
-    ui->le_104_ip->setValidator(ipValidator);
-    ui->le_104_mask->setValidator(ipValidator);
-    ui->le_104_gateway->setValidator(ipValidator);
-    ui->le_104_remote_ip->setValidator(ipValidator);
+    m_view.le_104_ip->setValidator(ipValidator);
+    m_view.le_104_mask->setValidator(ipValidator);
+    m_view.le_104_gateway->setValidator(ipValidator);
+    m_view.le_104_remote_ip->setValidator(ipValidator);
     
     QIntValidator *portValidator = new QIntValidator(1, 65535, this);
-    ui->le_104_remote_port->setValidator(portValidator);
+    m_view.le_104_remote_port->setValidator(portValidator);
 
     QIntValidator *intValidator = new QIntValidator(1, 65535, this);
-    ui->le_104_asdu->setValidator(intValidator);
+    m_view.le_104_asdu->setValidator(intValidator);
     QIntValidator *timeoutValidator = new QIntValidator(100, 60000, this);
-    ui->le_104_timeout->setValidator(timeoutValidator);
+    m_view.le_104_timeout->setValidator(timeoutValidator);
 
     // 监听输入框变化，重置样式
     auto resetStyle = [this](QLineEdit* le) {
@@ -125,8 +134,8 @@ void NetworkConfigController::init()
         });
     };
     QList<QLineEdit*> list_le = {
-        ui->le_104_remote_ip, ui->le_104_remote_port, ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
-        ui->le_104_asdu, ui->le_104_timeout
+        m_view.le_104_remote_ip, m_view.le_104_remote_port, m_view.le_104_ip, m_view.le_104_mask, m_view.le_104_gateway,
+        m_view.le_104_asdu, m_view.le_104_timeout
     };
     for(auto le : list_le) resetStyle(le);
     for (auto *le : list_le) {
@@ -136,30 +145,33 @@ void NetworkConfigController::init()
                 m_104TestPassed = true; // abort 期间抑制 errorOccurred 的失败弹窗
                 m_testTimeoutTimer->stop();
                 m_testSocket->abort();
-                ui->btn_conntest_104->setEnabled(true);
+                m_view.btn_conntest_104->setEnabled(true);
             }
             m_104TestPassed = false;
             m_104Connected = false;
-            updateConnStatus(ui->lbl_connstatus_104, "未测试");
+            updateConnStatus(m_view.lbl_connstatus_104, "未测试");
             updateApplyButtonStates();
         });
     }
 
-    ui->cmb_104_netcard->addItems(WISCOM::NETWORK::getPhysicalNetworkCardsWithIp());
-    connect(ui->cmb_104_netcard, &QComboBox::currentTextChanged, this,
+    m_view.cmb_104_netcard->addItems(
+        NetworkInterfaceQuery::physicalInterfaceNames(true));
+    connect(m_view.cmb_104_netcard, &QComboBox::currentTextChanged, this,
             [this](const QString &netcard) { on104NetcardChanged(netcard); });
 
-    if (!ui->cmb_104_netcard->currentText().isEmpty())
-        this->on104NetcardChanged(ui->cmb_104_netcard->currentText());
+    if (!m_view.cmb_104_netcard->currentText().isEmpty())
+        this->on104NetcardChanged(m_view.cmb_104_netcard->currentText());
 
     // 61850 绑定网卡下拉
     auto *network61850 = network61850Widget();
-    network61850->setNetworkCards(WISCOM::NETWORK::getPhysicalNetworkCards());
+    network61850->setNetworkCards(
+        NetworkInterfaceQuery::physicalInterfaceNames());
     network61850->setIedAddressToolsEnabled(true);
     connect(network61850, &Iec61850NetworkConfigWidget::refreshNetworkCardsRequested,
             this, [this, network61850]() {
         const QString previousCard = network61850->fields().netcard;
-        const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCards();
+        const QStringList cards =
+            NetworkInterfaceQuery::physicalInterfaceNames();
         network61850->setNetworkCards(cards);
         // 新增网口不覆盖用户输入；原列表为空时才回填首次发现的网卡。
         if (previousCard.isEmpty() && !network61850->fields().netcard.isEmpty())
@@ -171,7 +183,7 @@ void NetworkConfigController::init()
     if (!initial61850Card.isEmpty())
         this->on61850NetcardChanged(initial61850Card);
     // 该标签只表达 61850 Server 生命周期，不展示网卡探测结果。
-    updateConnStatus(ui->lbl_connstatus_61850, "未启动");
+    updateConnStatus(m_view.lbl_connstatus_61850, "未启动");
 
     // 61850 A/B 网切换：交换网卡+本机IP配置并刷新 IED 表 IP 列
     connect(network61850, &Iec61850NetworkConfigWidget::networkSideChanged,
@@ -196,7 +208,7 @@ void NetworkConfigController::init()
             updateConnStatus(label, "未连接");
         });
     };
-    onDisconnected(m_testSocket, &m_104Connected, ui->lbl_connstatus_104);
+    onDisconnected(m_testSocket, &m_104Connected, m_view.lbl_connstatus_104);
     // 说明：通道配置页 的 socket 仅用于连通性探测，探测后即断开，不持有长连接，
     // 因此不需要连接监控定时器（原 connMonitor 会在测试成功后把“已连接”改回“未连接”）。
 }
@@ -210,7 +222,7 @@ void NetworkConfigController::refreshNetworkStatusWidget(const QString &netcard,
         return;
     }
 
-    bool isUp = WISCOM::NETWORK::isNetcardUp(trimmedNetcard);
+    const bool isUp = NetworkInterfaceQuery::find(trimmedNetcard).up;
     if (!isUp) {
         if (connectedFlag) *connectedFlag = false;
         updateConnStatus(statusLabel, "网卡未就绪");
@@ -233,7 +245,7 @@ void NetworkConfigController::handleNetcardChanged(const QString &netcard,
 
 void NetworkConfigController::fillNetcardInfo(const QString &netcard, QLineEdit *ipLe, QLineEdit *maskLe, QLineEdit *gwLe)
 {
-    WISCOM::NETWORK::NetcardInfo info = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    const NetworkInterfaceInfo info = NetworkInterfaceQuery::find(netcard);
     if (info.valid) {
         ipLe->setText(info.ip);
         maskLe->setText(info.netmask);
@@ -247,8 +259,7 @@ void NetworkConfigController::fillNetcardInfo(const QString &netcard, QLineEdit 
 
 NetConfigPair NetworkConfigController::netcardConfig(const QString &netcard) const
 {
-    const WISCOM::NETWORK::NetcardInfo info =
-        WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    const NetworkInterfaceInfo info = NetworkInterfaceQuery::find(netcard);
     if (!info.valid)
         return {netcard, {}, {}, {}};
     return {netcard, info.ip, info.netmask, info.gateway};
@@ -295,8 +306,8 @@ void NetworkConfigController::on104NetcardChanged(const QString &netcard)
 {
     m_104TestPassed = false;
     handleNetcardChanged(netcard,
-                         ui->le_104_ip, ui->le_104_mask, ui->le_104_gateway,
-                         &m_104Connected, ui->lbl_connstatus_104);
+                         m_view.le_104_ip, m_view.le_104_mask, m_view.le_104_gateway,
+                         &m_104Connected, m_view.lbl_connstatus_104);
     updateApplyButtonStates();
 }
 
@@ -329,11 +340,11 @@ void NetworkConfigController::test104Connection()
 {
     m_104Connected = false;
     updateApplyButtonStates();
-    int timeoutMs = ui->le_104_timeout->text().trimmed().toInt();
+    int timeoutMs = m_view.le_104_timeout->text().trimmed().toInt();
     if (timeoutMs <= 0) timeoutMs = 3000;
-    startConnectionTest(ui->le_104_remote_ip, ui->le_104_remote_port, timeoutMs,
-        ui->btn_conntest_104, m_testSocket, m_testTimeoutTimer,
-        &m_104TestPassed, ui->lbl_connstatus_104, "远动");
+    startConnectionTest(m_view.le_104_remote_ip, m_view.le_104_remote_port, timeoutMs,
+        m_view.btn_conntest_104, m_testSocket, m_testTimeoutTimer,
+        &m_104TestPassed, m_view.lbl_connstatus_104, "远动");
 }
 
 void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *socket,
@@ -423,7 +434,7 @@ void NetworkConfigController::updateConnStatus(QLabel *label, const QString &sta
 
 void NetworkConfigController::updateApplyButtonStates()
 {
-    ui->btn_netconfig_104->setEnabled(is104TestPassed());
+    m_view.btn_netconfig_104->setEnabled(is104TestPassed());
 }
 
 void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
@@ -471,7 +482,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
 
     // 检测当前 IP 是否已匹配
     // 网关可空：为空时视为“不要求网关一致”，避免把已匹配误判为需要重设
-    WISCOM::NETWORK::NetcardInfo curInfo = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    const NetworkInterfaceInfo curInfo = NetworkInterfaceQuery::find(netcard);
     if (curInfo.valid && curInfo.ip == ip && curInfo.netmask == mask
         && (gw.isEmpty() || curInfo.gateway == gw)) {
         qCInfo(logComm, "网卡IP已匹配 网卡=%s IP=%s", qUtf8Printable(netcard),
@@ -486,27 +497,28 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     if (QMessageBox::question(m_window, args.tag, msg, QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
         return;
 
-#ifdef Q_OS_WIN
-    // ================= Windows：netsh 设置（需管理员权限）=================
-    {
-        QJsonObject obj;
-        obj["netcard"] = netcard;
-        obj["ip"]      = ip;
-        obj["mask"]    = mask;
-        obj["gateway"] = gw;
-        obj["osId"]    = "windows";
+    const NetworkConfigurationRequest request{netcard, ip, mask, gw};
+    QJsonObject requestObject;
+    requestObject[QStringLiteral("netcard")] = request.interfaceName;
+    requestObject[QStringLiteral("ip")] = request.ip;
+    requestObject[QStringLiteral("mask")] = request.netmask;
+    requestObject[QStringLiteral("gateway")] = request.gateway;
 
-        // 已以管理员身份运行：直接执行 netsh
-        if (WISCOM::NETWORK::isRoot()) {
-            QString err;
-            if (WISCOM::NETWORK::setNetConfig_Windows(netcard, ip, mask, gw, &err)) {
+#ifdef Q_OS_WIN
+    // ================= Windows：静态网络设置（需管理员权限）=================
+    {
+        // 已以管理员身份运行：直接交给 Windows 平台执行器。
+        if (PrivilegedProcessLauncher::hasElevatedPrivileges()) {
+            const NetworkConfigurationResult result =
+                NetworkConfigurationExecutor::applyStatic(request);
+            if (result.success) {
                 qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                        qUtf8Printable(ip));
                 QMessageBox::information(m_window, args.tag, "网络设置成功！");
                 completeSuccess();
             } else {
                 QMessageBox::critical(m_window, args.tag,
-                                      QString("网络设置失败！\n%1").arg(err));
+                    QStringLiteral("网络设置失败！\n%1").arg(result.error));
             }
             return;
         }
@@ -521,7 +533,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
             QMessageBox::warning(m_window, args.tag, "无法写入临时配置文件！");
             return;
         }
-        f.write(QJsonDocument(obj).toJson());
+        f.write(QJsonDocument(requestObject).toJson());
         f.close();
 
         const QString appPath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
@@ -542,7 +554,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
 
         // UAC 提权进程无退出码回传：短暂延迟后自动检测网卡 IP 是否已生效
         QTimer::singleShot(4000, this, [this, args, netcard, ip, mask, completeSuccess]() {
-            const auto cur = WISCOM::NETWORK::getNetcardInfoByName(netcard);
+            const auto cur = NetworkInterfaceQuery::find(netcard);
             if (cur.valid && cur.ip == ip && cur.netmask == mask) {
                 QMessageBox::information(m_window, args.tag, "网卡 IP 已生效。");
                 completeSuccess();
@@ -551,21 +563,17 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         return;
     }
 #else
-    WISCOM::NETWORK::OsInfo os = WISCOM::NETWORK::getOSInfo();
+    const NetworkPlatformInfo platform =
+        NetworkConfigurationExecutor::currentPlatform();
 
-    if (!WISCOM::NETWORK::isRoot()) {
-        if (os.id != "kylin" && os.id != "kylin-v10" && os.id != "ubuntu" && os.id != "linx") {
+    if (!PrivilegedProcessLauncher::hasElevatedPrivileges()) {
+        if (!platform.staticConfigurationSupported) {
             QMessageBox::warning(m_window, args.tag,
-                QString("当前操作系统 (%1) 不支持自动设置网络。\n请手动配置网卡后重试。").arg(os.name));
+                QStringLiteral("当前操作系统 (%1) 不支持自动设置网络。\n"
+                               "请手动配置网卡后重试。")
+                    .arg(platform.name));
             return;
         }
-
-        QJsonObject obj;
-        obj["netcard"] = netcard;
-        obj["ip"]      = ip;
-        obj["mask"]    = mask;
-        obj["gateway"] = gw;
-        obj["osId"]    = os.id;
 
         QString tmpFile = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
                           + "/" + args.tmpFilePrefix + "_"
@@ -576,7 +584,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
             QMessageBox::warning(m_window, args.tag, "无法写入临时配置文件！");
             return;
         }
-        f.write(QJsonDocument(obj).toJson());
+        f.write(QJsonDocument(requestObject).toJson());
         // 临时文件仅属主可读写，避免网卡/IP 信息泄露
         f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
         f.close();
@@ -590,8 +598,8 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
             proc->deleteLater();
             QFile::remove(tmpFile);   // helper 读取后也会删除，这里兜底清理
 
-            // 汇总提权链路的诊断输出（helper 的 qWarning 与 nmcli/netplan stderr）
-            const QString detail = WISCOM::NETWORK::tailOfText(
+            // 汇总提权链路与平台执行器输出的诊断信息。
+            const QString detail = PrivilegedProcessLauncher::tailOfText(
                 QString::fromUtf8(proc->readAllStandardError()), 800);
 
             // helper 仅在设置成功时返回 0，退出码即为权威结果
@@ -613,7 +621,7 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
                     text = QStringLiteral("网络设置未完成：认证窗口被取消。"
                                           "请重新点击「设置网络」并完成密码认证。");
                 } else if (!detail.isEmpty()) {
-                    // 其余退出码（127=pkexec 拒绝/找不到程序，1=nmcli/netplan 失败等）
+                    // 其余退出码（127=pkexec 拒绝/找不到程序，1=平台执行失败等）
                     // 都把真实原因透出给用户，避免只能看到笼统的失败提示
                     text = QStringLiteral("网络设置未完成。\n详细原因：\n%1").arg(detail);
                 } else {
@@ -634,38 +642,26 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
         });
         // 经 /bin/sh 中转启动：绕过 pkexec 对非 root 属主程序的执行限制，
         // 并为随包 Qt 运行库补回被 pkexec 清掉的 LD_LIBRARY_PATH 等环境变量
-        proc->start("pkexec", WISCOM::NETWORK::buildPkexecHelperArgs(
+        proc->start("pkexec", PrivilegedProcessLauncher::buildPkexecArguments(
                                   appPath, args.pkexecArg, tmpFile));
         QMessageBox::information(m_window, args.tag,
             "正在请求管理员权限……\n请在弹出的认证窗口中输入密码完成网络设置。");
         return;
     }
 
-    // root 直接执行
-    auto doSet = [&](QString *errMsg) -> bool {
-        if (os.id == "kylin" || os.id == "kylin-v10") {
-            QString err;
-            const bool ok = WISCOM::NETWORK::setNetConfig_Kylin(netcard, {ip}, mask, gw, &err);
-            if (errMsg) *errMsg = err;
-            return ok;
-        }
-        if (os.id == "ubuntu") return WISCOM::NETWORK::setNetConfig_Ubuntu(netcard, ip, mask, gw);
-        if (os.id == "linx")   return WISCOM::NETWORK::setNetConfig_Linx(netcard, {ip}, mask, gw);
-        if (errMsg) *errMsg = QStringLiteral("不支持的系统: %1").arg(os.id);
-        return false;
-    };
-
-    QString setErr;
-    if (doSet(&setErr)) {
+    // 已提权进程直接交给当前平台执行器，UI 不再判断 Linux 发行版。
+    const NetworkConfigurationResult result =
+        NetworkConfigurationExecutor::applyStatic(request);
+    if (result.success) {
         qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                qUtf8Printable(ip));
         QMessageBox::information(m_window, args.tag, "网络设置成功！");
         completeSuccess();
     } else {
-        // root 直连场景也尽量回传具体原因，不再只弹笼统的“失败”
         QMessageBox::critical(m_window, args.tag,
-                              setErr.isEmpty() ? QStringLiteral("网络设置失败！")
-                                               : QStringLiteral("网络设置失败！\n%1").arg(setErr));
+            result.error.isEmpty()
+                ? QStringLiteral("网络设置失败！")
+                : QStringLiteral("网络设置失败！\n%1").arg(result.error));
     }
 #endif
 }
@@ -673,11 +669,11 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
 void NetworkConfigController::applyNetConfig104(const std::function<void()> &onApplied)
 {
     applyNetConfig({
-        ui->cmb_104_netcard->currentText(), ui->le_104_ip->text(),
-        ui->le_104_mask->text(), ui->le_104_gateway->text(),
+        m_view.cmb_104_netcard->currentText(), m_view.le_104_ip->text(),
+        m_view.le_104_mask->text(), m_view.le_104_gateway->text(),
         QString(), "pmg_net104", "--apply-net-104", "设置网络",
         [this](const QString &netcard) { on104NetcardChanged(netcard); },
-        [this](const QString &s) { updateConnStatus(ui->lbl_connstatus_104, s); },
+        [this](const QString &s) { updateConnStatus(m_view.lbl_connstatus_104, s); },
         &m_104Connected,
         onApplied
     });
@@ -714,7 +710,7 @@ void NetworkConfigController::switchNet61850Network(bool toB)
     if (targetEmpty) {
         const QString usedCard = toB ? m_61850NetA.netcard : m_61850NetB.netcard;
         const QString candidate = Iec61850DualNetworkPolicy::firstUnusedNetworkCard(
-            WISCOM::NETWORK::getPhysicalNetworkCards(), usedCard);
+            NetworkInterfaceQuery::physicalInterfaceNames(), usedCard);
         const NetConfigPair config = netcardConfig(candidate);
         network61850Widget()->setFields(
             {config.netcard, config.ip, config.mask, config.gateway});
@@ -723,7 +719,7 @@ void NetworkConfigController::switchNet61850Network(bool toB)
     }
     // 刷新 IED 表 IP 列与行过滤
     refreshIedIpColumn();
-    ui->w_61850_receiver_config->setNetworkContext(toB,
+    m_view.w_61850_receiver_config->setNetworkContext(toB,
         network61850Widget()->dualNetworkEnabled(), m_61850NetA.netcard,
         m_61850NetB.netcard);
 }
@@ -782,14 +778,14 @@ void NetworkConfigController::refreshChannelStatus(int channel, const QString &n
     if (channel == 2)
         return;
     if (channel == 0)
-        refreshNetworkStatusWidget(netcard, &m_104Connected, ui->lbl_connstatus_104);
+        refreshNetworkStatusWidget(netcard, &m_104Connected, m_view.lbl_connstatus_104);
 }
 
 void NetworkConfigController::updateChannelConnStatus(int channel, const QString &status)
 {
     QLabel *lbl = nullptr;
-    if (channel == 0)      lbl = ui->lbl_connstatus_104;
-    else                   lbl = ui->lbl_connstatus_61850;
+    if (channel == 0)      lbl = m_view.lbl_connstatus_104;
+    else                   lbl = m_view.lbl_connstatus_61850;
     updateConnStatus(lbl, status);
 }
 
@@ -798,8 +794,8 @@ void NetworkConfigController::resetChannelStates()
     m_104Connected = false;
     m_104TestPassed = false;
     updateApplyButtonStates();
-    updateConnStatus(ui->lbl_connstatus_104, "未连接");
-    updateConnStatus(ui->lbl_connstatus_61850, "未启动");
+    updateConnStatus(m_view.lbl_connstatus_104, "未连接");
+    updateConnStatus(m_view.lbl_connstatus_61850, "未启动");
 }
 
 void NetworkConfigController::setNetSlots(const NetConfigPair &a, const NetConfigPair &b)

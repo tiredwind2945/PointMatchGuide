@@ -1,3 +1,4 @@
+#include "projectdata/pointtypes.h"
 #include "sequenceforwardingstore.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 

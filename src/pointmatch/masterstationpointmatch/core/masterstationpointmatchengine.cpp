@@ -1,3 +1,4 @@
+#include "projectdata/pointtypes.h"
 #include "masterstationpointmatchengine.h"
 
 #include "pointmatch/common/core/pointmatchtransport.h"

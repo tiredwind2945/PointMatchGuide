@@ -3,8 +3,9 @@
 #include <QDateTime>
 #include <QVector>
 
-#include "dbtypes.h"
-#include "include/dataparsers.h"
+#include "pointmatch/stationremotecheck/core/backendverificationtypes.h"
+#include "store/pointdata/pointdatarecords.h"
+#include "integration/powercomm/dataparsers.h"
 
 /// 站内远动后台验证：以主站点表名称为依据，一对一比较模拟主站遥信和后台日志。
 class BackendVerifier

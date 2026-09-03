@@ -1,5 +1,6 @@
 #pragma once
 
+#include "projectdata/pointtypes.h"
 #include <QDialog>
 #include <QTimer>
 #include <QMap>
@@ -7,8 +8,8 @@
 #include <QDateTime>
 #include <memory>
 
-#include "core/simu104commandpolicy.h"
-#include "include/communicationfacades.h"
+#include "simulation/core/simu104commandpolicy.h"
+#include "integration/powercomm/communicationfacades.h"
 
 class QComboBox;
 

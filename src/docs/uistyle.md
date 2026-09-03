@@ -2,7 +2,7 @@
 
 - 状态：现行
 - 适用版本：当前主分支
-- 对应模块：`resources/logo`、`resources/qss`、`resources/theme`、`ui/theme`、`ui/dialogs`、`app/mainwindow.ui`、`custom_widgets`
+- 对应模块：`resources/logo`、`resources/qss`、`resources/theme`、`ui/theme`、`ui/dialogs`、`ui/widgets`、`app/mainwindow.ui`
 - 最后核对日期：2026-08-31
 
 ## 视觉层级

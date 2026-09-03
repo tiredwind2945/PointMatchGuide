@@ -4,7 +4,7 @@
 #include <QString>
 #include <QVector>
 
-#include "models/scdmodel.h"
+#include "integration/powercomm/dataparsers.h"
 
 class QSqlDatabase;
 

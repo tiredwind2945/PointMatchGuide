@@ -1,8 +1,8 @@
 #include "iec61850networkconfigdialog.h"
 #include "ui_iec61850networkconfigdialog.h"
 
-#include "core/iec61850networkvalidation.h"
-#include "platform/network/networkhelper.h"
+#include "platform/network/common/iec61850networkvalidation.h"
+#include "platform/network/common/networkinterfacequery.h"
 
 #include <QMessageBox>
 #include <QRadioButton>
@@ -11,8 +11,7 @@ namespace {
 
 Iec61850NetworkSettings currentInterfaceSettings(const QString &netcard)
 {
-    const WISCOM::NETWORK::NetcardInfo info =
-        WISCOM::NETWORK::getNetcardInfoByName(netcard);
+    const NetworkInterfaceInfo info = NetworkInterfaceQuery::find(netcard);
     if (!info.valid)
         return {netcard, {}, {}, {}};
     return {netcard, info.ip, info.netmask, info.gateway};
@@ -25,7 +24,7 @@ Iec61850NetworkConfigDialog::Iec61850NetworkConfigDialog(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850NetworkConfigDialog>())
 {
     ui->setupUi(this);
-    const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCards();
+    const QStringList cards = NetworkInterfaceQuery::physicalInterfaceNames();
     ui->w_network_config->setNetworkCards(cards);
     if (!cards.isEmpty())
         m_networkA = currentInterfaceSettings(cards.at(0));
@@ -40,7 +39,7 @@ Iec61850NetworkConfigDialog::Iec61850NetworkConfigDialog(QWidget *parent)
             this, [this]() {
         auto *widget = ui->w_network_config;
         const QString previousCard = widget->fields().netcard;
-        const QStringList cards = WISCOM::NETWORK::getPhysicalNetworkCards();
+        const QStringList cards = NetworkInterfaceQuery::physicalInterfaceNames();
         widget->setNetworkCards(cards);
         if (previousCard.isEmpty() && !widget->fields().netcard.isEmpty())
             onNetworkCardChanged(widget->fields().netcard);

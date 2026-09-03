@@ -1,17 +1,55 @@
 #pragma once
 
 #include <QObject>
-#include "reportbuilder.h"
+#include "report/reportbuilder.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
+class QComboBox;
+class QDoubleSpinBox;
+class QGroupBox;
+class QLabel;
+class QLineEdit;
+class QPushButton;
+class QSpinBox;
 class QTableWidget;
 class QWidget;
 class ProjectUiContext;
 class BackendVerifyController;
+
+/// 验收报告控制器所需的最小页面控件集合。
+struct ReportPageView
+{
+    QPushButton *btn_rpt_export_excel = nullptr;
+    QPushButton *btn_rpt_export_pdf = nullptr;
+    QPushButton *btn_rpt_refresh = nullptr;
+    QComboBox *cmb_rpt_sequence_run = nullptr;
+    QComboBox *cmb_rpt_status = nullptr;
+    QComboBox *cmb_rpt_type = nullptr;
+    QGroupBox *grp_rpt_backend = nullptr;
+    QGroupBox *grp_rpt_fail = nullptr;
+    QGroupBox *grp_rpt_pass = nullptr;
+    QGroupBox *grp_rpt_rate = nullptr;
+    QGroupBox *grp_rpt_total = nullptr;
+    QLabel *lbl_rpt_backend = nullptr;
+    QLabel *lbl_rpt_backend_title = nullptr;
+    QLabel *lbl_rpt_detail_title = nullptr;
+    QLabel *lbl_rpt_fail = nullptr;
+    QLabel *lbl_rpt_info = nullptr;
+    QLabel *lbl_rpt_pass = nullptr;
+    QLabel *lbl_rpt_rate = nullptr;
+    QLabel *lbl_rpt_sequence_run = nullptr;
+    QLabel *lbl_rpt_summary = nullptr;
+    QLabel *lbl_rpt_title = nullptr;
+    QLabel *lbl_rpt_total = nullptr;
+    QLabel *lbl_rpt_typestat_title = nullptr;
+    QLineEdit *le_rpt_filter = nullptr;
+    QDoubleSpinBox *spb_bv_threshold = nullptr;
+    QSpinBox *spb_bv_window = nullptr;
+    QTableWidget *tbw_rpt_backend = nullptr;
+    QTableWidget *tbw_rpt_detail = nullptr;
+    QTableWidget *tbw_rpt_typestat = nullptr;
+    QWidget *w_rpt_right = nullptr;
+};
 
 /// 验收报告页控制器（验收报告页）
 ///
@@ -21,7 +59,7 @@ class ReportPageController : public QObject
 {
     Q_OBJECT
 public:
-    explicit ReportPageController(Ui::MainWindow *ui,
+    explicit ReportPageController(const ReportPageView &view,
                                   QWidget *window,
                                   ProjectUiContext *projectContext,
                                   BackendVerifyController *backendController);
@@ -51,7 +89,7 @@ private:
     bool filterRow(const ReportRow &row) const;
     void appendRow(QTableWidget *table, const ReportRow &row, bool colored);
 
-    Ui::MainWindow *ui;
+    ReportPageView m_view;
     QWidget *m_window;
     ProjectUiContext *m_projectContext;
     BackendVerifyController *m_backendController;

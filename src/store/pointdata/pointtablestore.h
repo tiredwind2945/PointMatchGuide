@@ -4,7 +4,8 @@
 #include <QString>
 #include <QVector>
 #include <QMap>
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 
 /// RCD / 主站点 / CIME 点存储（project.db）：包含合成 RCD 子信号关系。
 class PointTableStore

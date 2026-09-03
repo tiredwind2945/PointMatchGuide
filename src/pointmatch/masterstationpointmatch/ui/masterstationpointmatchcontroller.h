@@ -5,14 +5,30 @@
 #include <QHash>
 #include <QObject>
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
+class QComboBox;
+class QLabel;
+class QPushButton;
+class QTableWidget;
 class QWidget;
 class QTimer;
 class Simu104Controller;
 class Simu61850Controller;
+
+/// 主厂站自动对点控制器所需的最小页面控件集合。
+struct MasterStationPointMatchView
+{
+    QPushButton *btn_master_station_clear = nullptr;
+    QPushButton *btn_master_station_pause = nullptr;
+    QPushButton *btn_master_station_start = nullptr;
+    QPushButton *btn_master_station_stop = nullptr;
+    QComboBox *cmb_master_station_status = nullptr;
+    QComboBox *cmb_master_station_type = nullptr;
+    QLabel *lbl_master_station_104status = nullptr;
+    QLabel *lbl_master_station_61850status = nullptr;
+    QLabel *lbl_master_station_runstatus = nullptr;
+    QLabel *lbl_master_station_summary = nullptr;
+    QTableWidget *tbw_master_station_result = nullptr;
+};
 
 /// 自动对点控制器（对点工作页 "主厂站自动对点" tab）
 ///
@@ -22,7 +38,7 @@ class MasterStationPointMatchController final : public QObject
 {
     Q_OBJECT
 public:
-    MasterStationPointMatchController(Ui::MainWindow *ui,
+    MasterStationPointMatchController(const MasterStationPointMatchView &view,
                                       QWidget *window,
                                       MasterStationPointMatchEngine *engine,
                                       Simu104Controller *simu104Controller,
@@ -52,7 +68,7 @@ private:
     static QString pointTypeText(int pointType);
     static QString statusText(const QString &status);
 
-    Ui::MainWindow *ui = nullptr;
+    MasterStationPointMatchView m_view;
     QWidget *m_window = nullptr;
     MasterStationPointMatchEngine *m_engine = nullptr;
     Simu104Controller *m_simu104Controller = nullptr;

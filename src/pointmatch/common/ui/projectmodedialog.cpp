@@ -1,7 +1,7 @@
 #include "projectmodedialog.h"
 #include "ui_projectmodedialog.h"
 #include "pointmatch/common/core/projectmode.h"
-#include "custom_widgets/modeslideshow/modeslideshow.h"
+#include "ui/widgets/modeslideshow/modeslideshow.h"
 
 #include <QPushButton>
 

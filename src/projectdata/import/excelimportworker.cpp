@@ -5,8 +5,9 @@
 #include "store/pointdata/iedstore.h"
 #include "store/pointdata/mappingstore.h"
 #include "store/pointdata/pointtablestore.h"
-#include "core/projectmanager.h"
-#include "dbtypes.h"
+#include "projectdata/import/projectmanager.h"
+#include "projectdata/pointtypes.h"
+#include "store/configuration/configurationtypes.h"
 
 #include <QSqlDatabase>
 #include <QSqlError>

@@ -1,15 +1,15 @@
+#include "projectdata/pointtypes.h"
 #include "sequenceforwardingcontroller.h"
 #include "sequenceforwardingtable.h"
 
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 #include "projectdata/matching/refmatcher.h"
-#include "core/gatewaynetworkpolicy.h" // 通信控制点没有 SCD 叶子，需单独展示与准入。
-#include "core/projectmanager.h"
-#include "custom_widgets/filterheaderview.h"
+#include "projectdata/matching/gatewaynetworkpolicy.h" // 通信控制点没有 SCD 叶子，需单独展示与准入。
+#include "projectdata/import/projectmanager.h"
+#include "ui/widgets/filterheaderview.h"
 #include "store/facade/dbmanager.h"
 #include "ui/helpers/simuuihelper.h"
-#include "ui_mainwindow.h"
 
 #include <QAction>
 #include <QAbstractItemView>
@@ -21,6 +21,7 @@
 #include <QDoubleSpinBox>
 #include <QHash>
 #include <QHeaderView>
+#include <QLabel>
 #include <QPushButton>
 #include <QSet>
 #include <QSignalBlocker>
@@ -184,10 +185,10 @@ int rcdPointIdForRow(const QTableWidget *table, int row)
     return selectItem ? selectItem->data(kRoleRcdPointId).toInt() : 0;
 }
 
-QTableWidget *tableForType(Ui::MainWindow *ui, int pointType)
+QTableWidget *tableForType(const SequenceForwardingView &view, int pointType)
 {
     return pointType == PointType::YX
-        ? ui->tbw_sequence_forwarding_yx : ui->tbw_sequence_forwarding_yc;
+        ? view.tbw_sequence_forwarding_yx : view.tbw_sequence_forwarding_yc;
 }
 
 /// 使用与 MappingStore 一致的三级规则定位 SCD 点，避免页面与自动映射口径漂移。
@@ -309,10 +310,10 @@ PointMappingRecord effectiveMapping(const RcdPointRecord &rcd,
 
 }  // namespace
 
-SequenceForwardingController::SequenceForwardingController(Ui::MainWindow *ui,
+SequenceForwardingController::SequenceForwardingController(const SequenceForwardingView &view,
                                                            SequenceForwardingEngine *engine)
     : QObject(nullptr)
-    , ui(ui)
+    , m_view(view)
     , m_engine(engine)
 {
     m_runtimeReasonRefreshTimer.setSingleShot(true);
@@ -323,14 +324,14 @@ SequenceForwardingController::SequenceForwardingController(Ui::MainWindow *ui,
 
 void SequenceForwardingController::init()
 {
-    setupTable(ui->tbw_sequence_forwarding_yx);
-    setupTable(ui->tbw_sequence_forwarding_yc);
-    setupFilterHeader(ui->tbw_sequence_forwarding_yx);
-    setupFilterHeader(ui->tbw_sequence_forwarding_yc);
+    setupTable(m_view.tbw_sequence_forwarding_yx);
+    setupTable(m_view.tbw_sequence_forwarding_yc);
+    setupFilterHeader(m_view.tbw_sequence_forwarding_yx);
+    setupFilterHeader(m_view.tbw_sequence_forwarding_yc);
 
-    connect(ui->btn_sequence_forwarding_yx_start, &QPushButton::clicked, this,
+    connect(m_view.btn_sequence_forwarding_yx_start, &QPushButton::clicked, this,
             [this]() { startCurrentType(PointType::YX); });
-    connect(ui->btn_sequence_forwarding_yc_start, &QPushButton::clicked, this,
+    connect(m_view.btn_sequence_forwarding_yc_start, &QPushButton::clicked, this,
             [this]() { startCurrentType(PointType::YC); });
     const auto pauseOrResume = [this]() {
         if (!m_engine)
@@ -341,55 +342,55 @@ void SequenceForwardingController::init()
             m_engine->pause();
         updateActionButtons();
     };
-    connect(ui->btn_sequence_forwarding_yx_pause, &QPushButton::clicked, this, pauseOrResume);
-    connect(ui->btn_sequence_forwarding_yc_pause, &QPushButton::clicked, this, pauseOrResume);
+    connect(m_view.btn_sequence_forwarding_yx_pause, &QPushButton::clicked, this, pauseOrResume);
+    connect(m_view.btn_sequence_forwarding_yc_pause, &QPushButton::clicked, this, pauseOrResume);
     const auto stop = [this]() {
         if (m_engine)
             m_engine->stop();
     };
-    connect(ui->btn_sequence_forwarding_yx_stop, &QPushButton::clicked, this, stop);
-    connect(ui->btn_sequence_forwarding_yc_stop, &QPushButton::clicked, this, stop);
-    connect(ui->tbw_sequence_forwarding_yx, &QTableWidget::itemChanged,
+    connect(m_view.btn_sequence_forwarding_yx_stop, &QPushButton::clicked, this, stop);
+    connect(m_view.btn_sequence_forwarding_yc_stop, &QPushButton::clicked, this, stop);
+    connect(m_view.tbw_sequence_forwarding_yx, &QTableWidget::itemChanged,
             this, &SequenceForwardingController::updateActionButtons);
-    connect(ui->tbw_sequence_forwarding_yc, &QTableWidget::itemChanged,
+    connect(m_view.tbw_sequence_forwarding_yc, &QTableWidget::itemChanged,
             this, &SequenceForwardingController::updateActionButtons);
-    connect(ui->chk_sequence_forwarding_yx_failures_only, &QCheckBox::toggled, this,
-            [this](bool) { refilterTable(ui->tbw_sequence_forwarding_yx); });
-    connect(ui->chk_sequence_forwarding_yc_failures_only, &QCheckBox::toggled, this,
-            [this](bool) { refilterTable(ui->tbw_sequence_forwarding_yc); });
-    connect(ui->spb_sequence_forwarding_interval,
+    connect(m_view.chk_sequence_forwarding_yx_failures_only, &QCheckBox::toggled, this,
+            [this](bool) { refilterTable(m_view.tbw_sequence_forwarding_yx); });
+    connect(m_view.chk_sequence_forwarding_yc_failures_only, &QCheckBox::toggled, this,
+            [this](bool) { refilterTable(m_view.tbw_sequence_forwarding_yc); });
+    connect(m_view.spb_sequence_forwarding_interval,
             QOverload<int>::of(&QSpinBox::valueChanged), this,
             [this](int value) {
-                const QSignalBlocker blocker(ui->spb_sequence_forwarding_yc_interval);
-                ui->spb_sequence_forwarding_yc_interval->setValue(value);
+                const QSignalBlocker blocker(m_view.spb_sequence_forwarding_yc_interval);
+                m_view.spb_sequence_forwarding_yc_interval->setValue(value);
                 saveConfig();
             });
-    connect(ui->dsb_sequence_forwarding_yc_offset,
+    connect(m_view.dsb_sequence_forwarding_yc_offset,
             QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
             [this](double value) {
                 saveConfig();
                 // 共享参数改变后立即重算手动值，避免首发值和后续步进使用不同偏移量。
                 resetManualYcValues(value);
             });
-    connect(ui->spb_sequence_forwarding_retry,
+    connect(m_view.spb_sequence_forwarding_retry,
             QOverload<int>::of(&QSpinBox::valueChanged), this,
             [this](int value) {
-                const QSignalBlocker blocker(ui->spb_sequence_forwarding_yc_retry);
-                ui->spb_sequence_forwarding_yc_retry->setValue(value);
+                const QSignalBlocker blocker(m_view.spb_sequence_forwarding_yc_retry);
+                m_view.spb_sequence_forwarding_yc_retry->setValue(value);
                 saveConfig();
             });
-    connect(ui->spb_sequence_forwarding_yc_interval,
+    connect(m_view.spb_sequence_forwarding_yc_interval,
             QOverload<int>::of(&QSpinBox::valueChanged), this,
             [this](int value) {
-                const QSignalBlocker blocker(ui->spb_sequence_forwarding_interval);
-                ui->spb_sequence_forwarding_interval->setValue(value);
+                const QSignalBlocker blocker(m_view.spb_sequence_forwarding_interval);
+                m_view.spb_sequence_forwarding_interval->setValue(value);
                 saveConfig();
             });
-    connect(ui->spb_sequence_forwarding_yc_retry,
+    connect(m_view.spb_sequence_forwarding_yc_retry,
             QOverload<int>::of(&QSpinBox::valueChanged), this,
             [this](int value) {
-                const QSignalBlocker blocker(ui->spb_sequence_forwarding_retry);
-                ui->spb_sequence_forwarding_retry->setValue(value);
+                const QSignalBlocker blocker(m_view.spb_sequence_forwarding_retry);
+                m_view.spb_sequence_forwarding_retry->setValue(value);
                 saveConfig();
             });
     const auto transferModeChanged = [this](bool checked) {
@@ -401,9 +402,9 @@ void SequenceForwardingController::init()
         saveConfig();
         updateActionButtons();
     };
-    connect(ui->rdo_sequence_forwarding_manual, &QRadioButton::toggled, this,
+    connect(m_view.rdo_sequence_forwarding_manual, &QRadioButton::toggled, this,
             transferModeChanged);
-    connect(ui->rdo_sequence_forwarding_automatic, &QRadioButton::toggled, this,
+    connect(m_view.rdo_sequence_forwarding_automatic, &QRadioButton::toggled, this,
             transferModeChanged);
 
     if (m_engine) {
@@ -416,7 +417,7 @@ void SequenceForwardingController::init()
         });
         connect(m_engine, &SequenceForwardingEngine::pointStarted, this,
                 [this](int index, int total, const SequenceForwardingItem &item) {
-                    QTableWidget *table = tableForType(ui, item.pointType);
+                    QTableWidget *table = tableForType(m_view, item.pointType);
                     for (int row = 0; row < table->rowCount(); ++row) {
                         if (rcdPointIdForRow(table, row) == item.rcdPointId) {
                             setStatusItem(table, row, kColumnExecutionStatus,
@@ -494,8 +495,8 @@ void SequenceForwardingController::reloadTaskTables()
         ? DBManager::instance().loadSequenceForwardingAcceptanceProgress(projectId)
         : QHash<int, SequenceForwardingAcceptanceProgress>();
     loadConfig();
-    reloadTaskTable(ui->tbw_sequence_forwarding_yx, PointType::YX);
-    reloadTaskTable(ui->tbw_sequence_forwarding_yc, PointType::YC);
+    reloadTaskTable(m_view.tbw_sequence_forwarding_yx, PointType::YX);
+    reloadTaskTable(m_view.tbw_sequence_forwarding_yc, PointType::YC);
     m_loadedProjectId = projectId;
     m_taskTablesLoaded = projectId > 0;
     updateActionButtons();
@@ -523,14 +524,14 @@ void SequenceForwardingController::reset()
         return; // 在途写入尚未结算时保留 runId 和数据库生命周期。
     }
     m_resetPending = false;
-    ui->tbw_sequence_forwarding_yx->setRowCount(0);
-    ui->tbw_sequence_forwarding_yc->setRowCount(0);
+    m_view.tbw_sequence_forwarding_yx->setRowCount(0);
+    m_view.tbw_sequence_forwarding_yc->setRowCount(0);
     setTaskStatistics(PointType::YX, 0, 0, 0);
     setTaskStatistics(PointType::YC, 0, 0, 0);
     setRunStatistics(PointType::YX, 0, 0);
     setRunStatistics(PointType::YC, 0, 0);
-    ui->chk_sequence_forwarding_yx_failures_only->setChecked(false);
-    ui->chk_sequence_forwarding_yc_failures_only->setChecked(false);
+    m_view.chk_sequence_forwarding_yx_failures_only->setChecked(false);
+    m_view.chk_sequence_forwarding_yc_failures_only->setChecked(false);
     m_activeRunId = 0;
     m_activeProjectId = 0;
     m_activePointType = PointType::Unknown;
@@ -580,7 +581,7 @@ void SequenceForwardingController::setupTable(QTableWidget *table)
         // 主站点名是操作者识别目标的入口；其他列双击只保留原有查看行为，避免误发。
         if (column != kColumnMasterName)
             return;
-        const int pointType = table == ui->tbw_sequence_forwarding_yx
+        const int pointType = table == m_view.tbw_sequence_forwarding_yx
             ? PointType::YX : PointType::YC;
         // 遥信双击是一次明确的人工变位，不受页面当前自动/手动方式影响。
         startSinglePoint(table, pointType, row, pointType == PointType::YX);
@@ -626,9 +627,9 @@ void SequenceForwardingController::refilterRow(QTableWidget *table, int row)
         const auto *item = table->item(row, it.key());
         visible = item && item->text().contains(it.value(), Qt::CaseInsensitive);
     }
-    const bool failuresOnly = table == ui->tbw_sequence_forwarding_yx
-        ? ui->chk_sequence_forwarding_yx_failures_only->isChecked()
-        : ui->chk_sequence_forwarding_yc_failures_only->isChecked();
+    const bool failuresOnly = table == m_view.tbw_sequence_forwarding_yx
+        ? m_view.chk_sequence_forwarding_yx_failures_only->isChecked()
+        : m_view.chk_sequence_forwarding_yc_failures_only->isChecked();
     if (visible && failuresOnly) {
         const auto *status = table->item(row, kColumnExecutionStatus);
         visible = status && QStringList{QStringLiteral("失败"), QStringLiteral("部分完成"),
@@ -730,8 +731,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     }
     const bool updatesEnabled = table->updatesEnabled();
     QCheckBox *failuresOnly = pointType == PointType::YX
-        ? ui->chk_sequence_forwarding_yx_failures_only
-        : ui->chk_sequence_forwarding_yc_failures_only;
+        ? m_view.chk_sequence_forwarding_yx_failures_only
+        : m_view.chk_sequence_forwarding_yc_failures_only;
     const QSignalBlocker failuresOnlyBlocker(failuresOnly);
     failuresOnly->setChecked(false);
     setRunStatistics(pointType, 0, 0);
@@ -1097,7 +1098,7 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
 
 bool SequenceForwardingController::isManualTransferMode() const
 {
-    return ui->rdo_sequence_forwarding_manual->isChecked();
+    return m_view.rdo_sequence_forwarding_manual->isChecked();
 }
 
 void SequenceForwardingController::applyTransferMode(int pointType)
@@ -1109,46 +1110,46 @@ void SequenceForwardingController::applyTransferMode(int pointType)
         && m_appliedTransferModes.value(pointType) == mode)
         return;
     m_appliedTransferModes.insert(pointType, mode);
-    QTableWidget *table = tableForType(ui, pointType);
+    QTableWidget *table = tableForType(m_view, pointType);
     table->setColumnHidden(kColumnConfiguredValue, !manual);
 
     if (pointType == PointType::YX) {
-        for (QWidget *widget : {static_cast<QWidget *>(ui->lbl_sequence_forwarding_interval),
-                                static_cast<QWidget *>(ui->spb_sequence_forwarding_interval),
-                                static_cast<QWidget *>(ui->lbl_sequence_forwarding_retry),
-                                static_cast<QWidget *>(ui->spb_sequence_forwarding_retry),
-                                static_cast<QWidget *>(ui->lbl_sequence_forwarding_yx_rule)}) {
+        for (QWidget *widget : {static_cast<QWidget *>(m_view.lbl_sequence_forwarding_interval),
+                                static_cast<QWidget *>(m_view.spb_sequence_forwarding_interval),
+                                static_cast<QWidget *>(m_view.lbl_sequence_forwarding_retry),
+                                static_cast<QWidget *>(m_view.spb_sequence_forwarding_retry),
+                                static_cast<QWidget *>(m_view.lbl_sequence_forwarding_yx_rule)}) {
             widget->setVisible(!manual);
             widget->setEnabled(!manual && !running);
         }
     } else {
-        for (QWidget *widget : {static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_interval),
-                                static_cast<QWidget *>(ui->spb_sequence_forwarding_yc_interval),
-                                static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_retry),
-                                static_cast<QWidget *>(ui->spb_sequence_forwarding_yc_retry)}) {
+        for (QWidget *widget : {static_cast<QWidget *>(m_view.lbl_sequence_forwarding_yc_interval),
+                                static_cast<QWidget *>(m_view.spb_sequence_forwarding_yc_interval),
+                                static_cast<QWidget *>(m_view.lbl_sequence_forwarding_yc_retry),
+                                static_cast<QWidget *>(m_view.spb_sequence_forwarding_yc_retry)}) {
             widget->setVisible(!manual);
             widget->setEnabled(!manual && !running);
         }
         // 偏移量同时服务手动和自动遥测，两种模式都应可直接查看和修改。
-        for (QWidget *widget : {static_cast<QWidget *>(ui->lbl_sequence_forwarding_yc_offset),
-                                static_cast<QWidget *>(ui->dsb_sequence_forwarding_yc_offset)}) {
+        for (QWidget *widget : {static_cast<QWidget *>(m_view.lbl_sequence_forwarding_yc_offset),
+                                static_cast<QWidget *>(m_view.dsb_sequence_forwarding_yc_offset)}) {
             widget->setVisible(true);
             widget->setEnabled(!running);
         }
     }
     // 手动模式只保留双击单点入口；多选启动、暂停和停止仅供自动转发使用。
     const auto automaticButtons = pointType == PointType::YX
-        ? std::array<QPushButton *, 3>{ui->btn_sequence_forwarding_yx_start,
-                                      ui->btn_sequence_forwarding_yx_pause,
-                                      ui->btn_sequence_forwarding_yx_stop}
-        : std::array<QPushButton *, 3>{ui->btn_sequence_forwarding_yc_start,
-                                      ui->btn_sequence_forwarding_yc_pause,
-                                      ui->btn_sequence_forwarding_yc_stop};
+        ? std::array<QPushButton *, 3>{m_view.btn_sequence_forwarding_yx_start,
+                                      m_view.btn_sequence_forwarding_yx_pause,
+                                      m_view.btn_sequence_forwarding_yx_stop}
+        : std::array<QPushButton *, 3>{m_view.btn_sequence_forwarding_yc_start,
+                                      m_view.btn_sequence_forwarding_yc_pause,
+                                      m_view.btn_sequence_forwarding_yc_stop};
     for (QPushButton *button : automaticButtons) {
         button->setVisible(!manual);
     }
     QPushButton *startButton = pointType == PointType::YX
-        ? ui->btn_sequence_forwarding_yx_start : ui->btn_sequence_forwarding_yc_start;
+        ? m_view.btn_sequence_forwarding_yx_start : m_view.btn_sequence_forwarding_yc_start;
     startButton->setText(QStringLiteral("开始自动转发"));
 }
 
@@ -1177,7 +1178,7 @@ void SequenceForwardingController::createNextValueCell(QTableWidget *table, int 
     double ycValue = 0.0;
     if (!SequenceForwardingPolicy::manualYcValue(savedValue, ycValue)
         && SequenceForwardingPolicy::initialManualYcValue(
-               pointNo, ui->dsb_sequence_forwarding_yc_offset->value(), ycValue)) {
+               pointNo, m_view.dsb_sequence_forwarding_yc_offset->value(), ycValue)) {
         // 新加载的遥测行直接提供可发送值，用户无需逐点输入即可双击转发。
         savedValue = ycValue;
         m_manualValues.insert(rcdPointId, savedValue);
@@ -1190,9 +1191,9 @@ void SequenceForwardingController::createNextValueCell(QTableWidget *table, int 
 SequenceForwardingConfig SequenceForwardingController::currentConfig() const
 {
     SequenceForwardingConfig config;
-    config.sendIntervalMs = ui->spb_sequence_forwarding_interval->value();
-    config.ycValueOffset = ui->dsb_sequence_forwarding_yc_offset->value();
-    config.retryCount = ui->spb_sequence_forwarding_retry->value();
+    config.sendIntervalMs = m_view.spb_sequence_forwarding_interval->value();
+    config.ycValueOffset = m_view.dsb_sequence_forwarding_yc_offset->value();
+    config.retryCount = m_view.spb_sequence_forwarding_retry->value();
     config.transferMode = isManualTransferMode()
         ? SequenceForwardingTransferMode::Manual : SequenceForwardingTransferMode::Automatic;
     return config;
@@ -1204,21 +1205,21 @@ void SequenceForwardingController::loadConfig()
         return;
     const SequenceForwardingConfig config = DBManager::instance().loadSequenceForwardingConfig(
         DBManager::instance().currentProjectId());
-    const QSignalBlocker intervalBlocker(ui->spb_sequence_forwarding_interval);
-    const QSignalBlocker ycIntervalBlocker(ui->spb_sequence_forwarding_yc_interval);
-    const QSignalBlocker ycBlocker(ui->dsb_sequence_forwarding_yc_offset);
-    const QSignalBlocker retryBlocker(ui->spb_sequence_forwarding_retry);
-    const QSignalBlocker ycRetryBlocker(ui->spb_sequence_forwarding_yc_retry);
-    const QSignalBlocker manualBlocker(ui->rdo_sequence_forwarding_manual);
-    const QSignalBlocker autoBlocker(ui->rdo_sequence_forwarding_automatic);
-    ui->spb_sequence_forwarding_interval->setValue(config.sendIntervalMs);
-    ui->spb_sequence_forwarding_yc_interval->setValue(config.sendIntervalMs);
-    ui->dsb_sequence_forwarding_yc_offset->setValue(config.ycValueOffset);
-    ui->spb_sequence_forwarding_retry->setValue(config.retryCount);
-    ui->spb_sequence_forwarding_yc_retry->setValue(config.retryCount);
-    ui->rdo_sequence_forwarding_manual->setChecked(
+    const QSignalBlocker intervalBlocker(m_view.spb_sequence_forwarding_interval);
+    const QSignalBlocker ycIntervalBlocker(m_view.spb_sequence_forwarding_yc_interval);
+    const QSignalBlocker ycBlocker(m_view.dsb_sequence_forwarding_yc_offset);
+    const QSignalBlocker retryBlocker(m_view.spb_sequence_forwarding_retry);
+    const QSignalBlocker ycRetryBlocker(m_view.spb_sequence_forwarding_yc_retry);
+    const QSignalBlocker manualBlocker(m_view.rdo_sequence_forwarding_manual);
+    const QSignalBlocker autoBlocker(m_view.rdo_sequence_forwarding_automatic);
+    m_view.spb_sequence_forwarding_interval->setValue(config.sendIntervalMs);
+    m_view.spb_sequence_forwarding_yc_interval->setValue(config.sendIntervalMs);
+    m_view.dsb_sequence_forwarding_yc_offset->setValue(config.ycValueOffset);
+    m_view.spb_sequence_forwarding_retry->setValue(config.retryCount);
+    m_view.spb_sequence_forwarding_yc_retry->setValue(config.retryCount);
+    m_view.rdo_sequence_forwarding_manual->setChecked(
         config.transferMode == SequenceForwardingTransferMode::Manual);
-    ui->rdo_sequence_forwarding_automatic->setChecked(
+    m_view.rdo_sequence_forwarding_automatic->setChecked(
         config.transferMode == SequenceForwardingTransferMode::Automatic);
     applyTransferMode(PointType::YX);
     applyTransferMode(PointType::YC);
@@ -1244,7 +1245,7 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(
     QSet<int> selectedRcdIds;
     QHash<int, QVariant> selectedManualValues;
     const bool manualSnapshot = forceManual || isManualTransferMode();
-    QTableWidget *table = tableForType(ui, pointType);
+    QTableWidget *table = tableForType(m_view, pointType);
     for (int row = 0; row < table->rowCount(); ++row) {
         const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
         if (!selectItem)
@@ -1335,7 +1336,7 @@ void SequenceForwardingController::resetManualYcValues(double ycValueOffset)
 {
     if (m_engine && m_engine->isRunning())
         return;
-    QTableWidget *table = tableForType(ui, PointType::YC);
+    QTableWidget *table = tableForType(m_view, PointType::YC);
     for (int row = 0; row < table->rowCount(); ++row) {
         const int rcdPointId = rcdPointIdForRow(table, row);
         const auto rcd = m_taskRcdPoints.constFind(rcdPointId);
@@ -1362,7 +1363,7 @@ PointMatchReadiness SequenceForwardingController::singlePointReadiness(
     const QString targetReference = gatewayAction && referenceItem
         ? referenceItem->text().trimmed()
         : targetItem ? targetItem->text().trimmed() : QString();
-    const int pointType = table == ui->tbw_sequence_forwarding_yx
+    const int pointType = table == m_view.tbw_sequence_forwarding_yx
         ? PointType::YX : PointType::YC;
     // 单点入口必须检查当前目标 IED，不能被其他 IED 的在线 association 误放行。
     return targetReference.isEmpty()
@@ -1386,8 +1387,8 @@ void SequenceForwardingController::refreshRuntimeUnavailableReasons()
 {
     if (!m_engine)
         return;
-    for (QTableWidget *table : {ui->tbw_sequence_forwarding_yx,
-                                ui->tbw_sequence_forwarding_yc}) {
+    for (QTableWidget *table : {m_view.tbw_sequence_forwarding_yx,
+                                m_view.tbw_sequence_forwarding_yc}) {
         const QSet<int> trackedRows = m_runtimeUnavailableRows.value(table);
         QSet<int> remainingRows;
         for (int row : trackedRows) {
@@ -1462,10 +1463,10 @@ void SequenceForwardingController::advanceSingleManualYcValue(
     double nextValue = 0.0;
     if (!SequenceForwardingPolicy::manualYcValue(result.sentValue, sentValue)
         || !SequenceForwardingPolicy::nextManualYcValue(
-               sentValue, ui->dsb_sequence_forwarding_yc_offset->value(), nextValue)) {
+               sentValue, m_view.dsb_sequence_forwarding_yc_offset->value(), nextValue)) {
         return;
     }
-    QTableWidget *table = tableForType(ui, PointType::YC);
+    QTableWidget *table = tableForType(m_view, PointType::YC);
     for (int row = 0; row < table->rowCount(); ++row) {
         if (rcdPointIdForRow(table, row) == result.item.rcdPointId) {
             setManualValueForRow(table, PointType::YC, row, nextValue);
@@ -1487,7 +1488,7 @@ void SequenceForwardingController::syncFailedSingleYxValue(
         && !SequenceForwardingPolicy::manualYxValue(result.item.initialValue, currentValue)) {
         return;
     }
-    QTableWidget *table = tableForType(ui, PointType::YX);
+    QTableWidget *table = tableForType(m_view, PointType::YX);
     for (int row = 0; row < table->rowCount(); ++row) {
         if (rcdPointIdForRow(table, row) == result.item.rcdPointId) {
             setManualValueForRow(table, PointType::YX, row, currentValue);
@@ -1517,7 +1518,7 @@ bool SequenceForwardingController::ensureSinglePointManualValue(QTableWidget *ta
         // 遥测空值按共享偏移量恢复，保证双击入口不再要求用户补充输入。
         return SequenceForwardingPolicy::initialManualYcValue(
                    m_taskRcdPoints.value(rcdPointId).pointNo,
-                   ui->dsb_sequence_forwarding_yc_offset->value(), initialValue)
+                   m_view.dsb_sequence_forwarding_yc_offset->value(), initialValue)
             && setManualValueForRow(table, pointType, row, initialValue);
     }
 
@@ -1654,10 +1655,10 @@ bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
         selectedIds.insert(item.rcdPointId);
     const bool singleManualRun = config.transferMode == SequenceForwardingTransferMode::Manual
         && snapshot.size() == 1;
-    SequenceForwardingTable::beginRun(tableForType(ui, pointType), selectedIds,
+    SequenceForwardingTable::beginRun(tableForType(m_view, pointType), selectedIds,
                                       singleManualRun);
     // 已验收是跨多轮累计状态，自动任务也不能把未选中的已验收点降级为“未参与本轮”。
-    applyAcceptanceStatuses(tableForType(ui, pointType), pointType, selectedIds);
+    applyAcceptanceStatuses(tableForType(m_view, pointType), pointType, selectedIds);
     m_advancingManualYcPointId = advanceManualYcAfterSuccess
         && config.transferMode == SequenceForwardingTransferMode::Manual
         && pointType == PointType::YC && snapshot.size() == 1
@@ -1695,35 +1696,35 @@ void SequenceForwardingController::updateActionButtons()
         return hasChecked && (hasOrdinaryPoint ? linkReady : serverRunning);
     };
     const bool automatic = !isManualTransferMode();
-    ui->btn_sequence_forwarding_yx_start->setEnabled(automatic && !running
-        && canStartChecked(ui->tbw_sequence_forwarding_yx));
-    ui->btn_sequence_forwarding_yc_start->setEnabled(automatic && !running
-        && canStartChecked(ui->tbw_sequence_forwarding_yc));
+    m_view.btn_sequence_forwarding_yx_start->setEnabled(automatic && !running
+        && canStartChecked(m_view.tbw_sequence_forwarding_yx));
+    m_view.btn_sequence_forwarding_yc_start->setEnabled(automatic && !running
+        && canStartChecked(m_view.tbw_sequence_forwarding_yc));
     const QString startTip = serverRunning
         ? (linkReady ? QString()
                      : QStringLiteral("普通数据点需至少一个 Client 已连接；通信控制点可直接执行"))
         : QStringLiteral("需先启动 IEC 61850 Server");
-    ui->btn_sequence_forwarding_yx_start->setToolTip(startTip);
-    ui->btn_sequence_forwarding_yc_start->setToolTip(startTip);
-    for (QPushButton *button : {ui->btn_sequence_forwarding_yx_pause,
-                                ui->btn_sequence_forwarding_yc_pause}) {
+    m_view.btn_sequence_forwarding_yx_start->setToolTip(startTip);
+    m_view.btn_sequence_forwarding_yc_start->setToolTip(startTip);
+    for (QPushButton *button : {m_view.btn_sequence_forwarding_yx_pause,
+                                m_view.btn_sequence_forwarding_yc_pause}) {
         button->setEnabled(running);
         button->setText(paused ? QStringLiteral("继续") : QStringLiteral("暂停"));
     }
-    ui->btn_sequence_forwarding_yx_stop->setEnabled(running);
-    ui->btn_sequence_forwarding_yc_stop->setEnabled(running);
-    for (QRadioButton *button : {ui->rdo_sequence_forwarding_manual,
-                                 ui->rdo_sequence_forwarding_automatic}) {
+    m_view.btn_sequence_forwarding_yx_stop->setEnabled(running);
+    m_view.btn_sequence_forwarding_yc_stop->setEnabled(running);
+    for (QRadioButton *button : {m_view.rdo_sequence_forwarding_manual,
+                                 m_view.rdo_sequence_forwarding_automatic}) {
         button->setEnabled(!running);
     }
-    for (QCheckBox *filter : {ui->chk_sequence_forwarding_yx_failures_only,
-                              ui->chk_sequence_forwarding_yc_failures_only}) {
+    for (QCheckBox *filter : {m_view.chk_sequence_forwarding_yx_failures_only,
+                              m_view.chk_sequence_forwarding_yc_failures_only}) {
         filter->setEnabled(!running);
     }
     applyTransferMode(PointType::YX);
     applyTransferMode(PointType::YC);
-    setTaskTableInteractionLocked(ui->tbw_sequence_forwarding_yx, running);
-    setTaskTableInteractionLocked(ui->tbw_sequence_forwarding_yc, running);
+    setTaskTableInteractionLocked(m_view.tbw_sequence_forwarding_yx, running);
+    setTaskTableInteractionLocked(m_view.tbw_sequence_forwarding_yc, running);
 }
 
 void SequenceForwardingController::updateRowState(const SequenceForwardingResult &result)
@@ -1734,7 +1735,7 @@ void SequenceForwardingController::updateRowState(const SequenceForwardingResult
     record.sentValue = result.sentValue;
     record.reason = result.reason;
     record.finishedAt = result.finishedAt;
-    QTableWidget *table = tableForType(ui, result.item.pointType);
+    QTableWidget *table = tableForType(m_view, result.item.pointType);
     SequenceForwardingTable::applyResult(table, record);
     applyAcceptanceStatuses(table, result.item.pointType);
     if (result.status == QLatin1String("COMPLETED"))
@@ -1830,7 +1831,7 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
     }
     // 最终画面与报告均从落库明细投影，覆盖写入失败、未执行和停止前的“执行中”。
     auto records = DBManager::instance().loadSequenceForwardingResults(m_activeRunId);
-    auto *table = tableForType(ui, m_activePointType);
+    auto *table = tableForType(m_view, m_activePointType);
     for (auto &record : records) {
         if (record.status == QLatin1String("IN_PROGRESS")) {
             // 收口写库也失败时，仅在页面明确标注未知，不能留下仍在执行的假象。
@@ -1856,7 +1857,7 @@ void SequenceForwardingController::setStatusText(int pointType, const QString &t
 {
     // 当前界面将任务统计单独展示，状态信息保留在任务表提示中，
     // 避免覆盖“总数 / 可执行 / 未映射”三个固定统计标签。
-    QTableWidget *table = tableForType(ui, pointType);
+    QTableWidget *table = tableForType(m_view, pointType);
     table->setToolTip(text);
     table->setStatusTip(text);
 }
@@ -1865,19 +1866,19 @@ void SequenceForwardingController::setTaskStatistics(int pointType, int total, i
                                                       int unmapped)
 {
     if (pointType == PointType::YX) {
-        ui->lbl_sequence_forwarding_yx_total->setText(
+        m_view.lbl_sequence_forwarding_yx_total->setText(
             QStringLiteral("遥信总数：%1").arg(total));
-        ui->lbl_sequence_forwarding_yx_executable->setText(
+        m_view.lbl_sequence_forwarding_yx_executable->setText(
             QStringLiteral("可执行：%1").arg(executable));
-        ui->lbl_sequence_forwarding_yx_unmapped->setText(
+        m_view.lbl_sequence_forwarding_yx_unmapped->setText(
             QStringLiteral("未映射：%1").arg(unmapped));
         return;
     }
-    ui->lbl_sequence_forwarding_yc_total->setText(
+    m_view.lbl_sequence_forwarding_yc_total->setText(
         QStringLiteral("遥测总数：%1").arg(total));
-    ui->lbl_sequence_forwarding_yc_executable->setText(
+    m_view.lbl_sequence_forwarding_yc_executable->setText(
         QStringLiteral("可执行：%1").arg(executable));
-    ui->lbl_sequence_forwarding_yc_unmapped->setText(
+    m_view.lbl_sequence_forwarding_yc_unmapped->setText(
         QStringLiteral("未映射：%1").arg(unmapped));
 }
 
@@ -1886,14 +1887,14 @@ void SequenceForwardingController::setRunStatistics(int pointType, int succeeded
     m_runSucceededCounts.insert(pointType, succeeded);
     m_runFailedCounts.insert(pointType, failed);
     if (pointType == PointType::YX) {
-        ui->lbl_sequence_forwarding_yx_succeeded->setText(
+        m_view.lbl_sequence_forwarding_yx_succeeded->setText(
             QStringLiteral("成功：%1").arg(succeeded));
-        ui->lbl_sequence_forwarding_yx_failed->setText(
+        m_view.lbl_sequence_forwarding_yx_failed->setText(
             QStringLiteral("异常：%1").arg(failed));
         return;
     }
-    ui->lbl_sequence_forwarding_yc_succeeded->setText(
+    m_view.lbl_sequence_forwarding_yc_succeeded->setText(
         QStringLiteral("成功：%1").arg(succeeded));
-    ui->lbl_sequence_forwarding_yc_failed->setText(
+    m_view.lbl_sequence_forwarding_yc_failed->setText(
         QStringLiteral("异常：%1").arg(failed));
 }

@@ -3,14 +3,29 @@
 #include <QObject>
 #include <QString>
 
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
-
+class QComboBox;
 class QLineEdit;
 class QWidget;
 class ProjectUiContext;
 class NetworkConfigController;
+class Iec61850NetworkConfigWidget;
+class Iec61850ReceiverConfigWidget;
+
+/// 通道配置控制器所需的最小页面控件集合。
+struct ChannelConfigView
+{
+    QComboBox *cmb_104_netcard = nullptr;
+    QComboBox *cmb_104_sco_format = nullptr;
+    QLineEdit *le_104_asdu = nullptr;
+    QLineEdit *le_104_gateway = nullptr;
+    QLineEdit *le_104_ip = nullptr;
+    QLineEdit *le_104_mask = nullptr;
+    QLineEdit *le_104_remote_ip = nullptr;
+    QLineEdit *le_104_remote_port = nullptr;
+    QLineEdit *le_104_timeout = nullptr;
+    Iec61850NetworkConfigWidget *w_61850_network_config = nullptr;
+    Iec61850ReceiverConfigWidget *w_61850_receiver_config = nullptr;
+};
 
 /// 协议配置控制器（网络设置页的 IEC 104/61850 配置部分）
 ///
@@ -19,7 +34,7 @@ class NetworkConfigController;
 class ChannelConfigController : public QObject
 {
 public:
-    explicit ChannelConfigController(Ui::MainWindow *ui,
+    explicit ChannelConfigController(const ChannelConfigView &view,
                                      QWidget *window,
                                      ProjectUiContext *projectContext,
                                      NetworkConfigController *network);
@@ -62,7 +77,7 @@ private:
     /// 校验输入框非空且格式合法（hasAcceptableInput），不合法时标红并弹窗提示
     bool validateInput(QLineEdit *le, const QString &label);
 
-    Ui::MainWindow *ui;
+    ChannelConfigView m_view;
     QWidget *m_window;
     ProjectUiContext *m_projectContext;
     NetworkConfigController *m_network;

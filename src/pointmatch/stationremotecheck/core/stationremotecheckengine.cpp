@@ -1,3 +1,4 @@
+#include "projectdata/pointtypes.h"
 #include "stationremotecheckengine.h"
 #include "logging/logcategories.h"
 

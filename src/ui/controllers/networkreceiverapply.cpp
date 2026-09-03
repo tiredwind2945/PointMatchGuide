@@ -1,9 +1,9 @@
 #include "networkconfigcontroller.h"
 #include "receivernetworkapplycontroller.h"
 #include "store/facade/dbmanager.h"
-#include "core/iec61850dualnetworkpolicy.h"
-#include "core/iec61850timesyncconfig.h"
-#include "core/receivernetworkplan.h"
+#include "platform/network/common/iec61850dualnetworkpolicy.h"
+#include "platform/network/common/iec61850timesyncconfig.h"
+#include "platform/network/common/receivernetworkplan.h"
 #include "platform/privilege/privilegedsockettransfer.h"
 
 bool NetworkConfigController::isReceiverNetworkBusy() const

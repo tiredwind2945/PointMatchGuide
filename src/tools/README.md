@@ -18,7 +18,7 @@ tools/
 
 - `launcher` 只维护工具注册和窗口生命周期，不承载工具业务。
 - 简单工具的专属窗口直接放在工具目录；包含完整业务链的工具按 `core/`、`protocol/`、`ui/` 分层。
-- 工具可依赖共享 Core、Models、Custom Widgets、平台适配和 PowerCommCore 门面。
+- 工具可依赖共享 Core、UI Models、UI Components、UI Widgets、平台适配和 PowerCommCore 门面。
 - 工具之间不得直接调用；新增入口统一注册到 `launcher/applauncherdialog.*`。
 - 被主页面与独立工具共同使用的 Controller、Model 和规则继续保留在共享目录，不复制到工具内部。
 - `filediff` 也是静态校验页使用的文件差异查看模块；共享调用方只依赖其公开对话框，不依赖 launcher。

@@ -4,8 +4,8 @@
 #include "store/pointdata/mappingstore.h"
 #include "projectdata/mapping/mappingrebuild.h"
 #include "store/pointdata/pointtablestore.h"
-#include "dbtypes.h"
-#include "include/dataparsers.h"
+#include "projectdata/pointtypes.h"
+#include "integration/powercomm/dataparsers.h"
 
 #include <QSqlDatabase>
 #include <QSqlError>

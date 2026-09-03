@@ -2,7 +2,7 @@
 
 #include <QSqlDatabase>
 
-#include "core/dbtypes.h"
+#include "store/configuration/configurationtypes.h"
 
 /// 工程点表导入参数存储：主站点表、RCD 等文件类型各保存一组四遥偏移。
 class PointTableImportConfigStore

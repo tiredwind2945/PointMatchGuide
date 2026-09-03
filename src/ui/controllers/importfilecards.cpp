@@ -1,8 +1,8 @@
 #include "importcontroller.h"
 
 #include "ui/context/projectuicontext.h"
+#include "ui/pages/import/importpagewidget.h"
 
-#include "ui_mainwindow.h"
 #include "store/facade/dbmanager.h"
 #include <QDateTime>
 #include <QFileInfo>
@@ -46,6 +46,6 @@ void ImportController::refreshFileCards(bool resetAttempts)
                 status.pointCounts = db.importedPointCounts(type);
             }
         }
-        ui->page_data_import->setFileStatus(type, status, db.isProjectOpen(), busy);
+        m_view.page_data_import->setFileStatus(type, status, db.isProjectOpen(), busy);
     }
 }

@@ -1,24 +1,23 @@
+#include "projectdata/pointtypes.h"
 #include "validationcontroller.h"
 #include "projectdata/validate/validationoverview.h"
 
 #include "ui/context/projectuicontext.h"
-#include "ui_mainwindow.h"
 #include "store/facade/dbmanager.h"
-#include "mappingmanagerdialog.h"
+#include "ui/pages/validation/mappingmanagerdialog.h"
 #include "report/excelreportwriter.h"
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "projectdata/matching/powerdictmanager.h"
 #include "projectdata/matching/powerpointenginepro.h"
-#include "include/constexprstring.h"
 #include "projectdata/validate/validatormanager.h"
 #include "logging/logcategories.h"
 #include "tools/filediff/filediffdialog.h"
 #include "projectdata/matching/refmatcher.h"
 #include "ui/helpers/simuuihelper.h"
 #include "ui/helpers/asyncutil.h"
-#include "custom_widgets/filterheaderview.h"
-#include "custom_widgets/numericsorttablewidgetitem.h"
+#include "ui/widgets/filterheaderview.h"
+#include "ui/widgets/numericsorttablewidgetitem.h"
 #include "projectdata/validate/coherencecheckworker.h"
 #include "projectdata/validate/filevalidationworker.h"
 
@@ -46,17 +45,26 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include <QProgressDialog>
 #include <QCoreApplication>
 #include <QThread>
+#include <QStringList>
 #include <algorithm>
 
 namespace {
 constexpr int COHERENCE_TYPE_COLUMN = 2;
 constexpr int COHERENCE_STATUS_COLUMN = 9;
+
+/// 一致性表头只服务校验页面，由页面控制器就近维护。
+const QStringList kCoherenceHeaders = {
+    QStringLiteral("RCD点号"), QStringLiteral("RCD点名"), QStringLiteral("类型"),
+    QStringLiteral("RCD Reference"), QStringLiteral("SCD Reference"),
+    QStringLiteral("IED名称"), QStringLiteral("主站点号"), QStringLiteral("主站点名称"),
+    QStringLiteral("IOA"), QStringLiteral("校验结果")
+};
 }
 
-ValidationController::ValidationController(Ui::MainWindow *ui,
+ValidationController::ValidationController(const ValidationView &view,
                                            QWidget *window,
                                            ProjectUiContext *projectContext)
-    : ui(ui)
+    : m_view(view)
     , m_window(window)
     , m_projectContext(projectContext)
 {
@@ -149,12 +157,12 @@ void ValidationController::init()
     connect(&m_fileFilterTimer, &QTimer::timeout, this, &ValidationController::applyFilter);
     connect(&m_coherenceFilterTimer, &QTimer::timeout, this, &ValidationController::applyCoherenceFilter);
     // 总览页面 (tab_vertify)
-    connect(ui->btn_dataverify, &QPushButton::clicked, this, &ValidationController::runAllChecks);
+    connect(m_view.btn_dataverify, &QPushButton::clicked, this, &ValidationController::runAllChecks);
 
     // 文件校验页 (tab_vertifyfile)
-    connect(ui->btn_vertify_file, &QPushButton::clicked, this, &ValidationController::runFileValidation);
-    connect(ui->btn_export_file, &QPushButton::clicked, this, [=](){
-        if (ui->tbw_fv_problems->rowCount() == 0) {
+    connect(m_view.btn_vertify_file, &QPushButton::clicked, this, &ValidationController::runFileValidation);
+    connect(m_view.btn_export_file, &QPushButton::clicked, this, [=](){
+        if (m_view.tbw_fv_problems->rowCount() == 0) {
             QMessageBox::information(m_window, "提示", "暂无校验结果，请先点击「开始校验」。");
             return;
         }
@@ -166,9 +174,9 @@ void ValidationController::init()
             // 收集统计：按分类+级别
             QMap<QString, QMap<QString, int>> catLevelCnt;
             int totalErr = 0, totalWarn = 0, totalInfo = 0;
-            for (int r = 0; r < ui->tbw_fv_problems->rowCount(); ++r) {
-                auto *catItem = ui->tbw_fv_problems->item(r, 0); // 分类
-                auto *lvItem  = ui->tbw_fv_problems->item(r, 2); // 级别
+            for (int r = 0; r < m_view.tbw_fv_problems->rowCount(); ++r) {
+                auto *catItem = m_view.tbw_fv_problems->item(r, 0); // 分类
+                auto *lvItem  = m_view.tbw_fv_problems->item(r, 2); // 级别
                 if (!catItem || !lvItem) continue;
                 QString cat = catItem->text();
                 QString lv  = lvItem->text();
@@ -192,7 +200,7 @@ void ValidationController::init()
             }
             fvStats["cats"] = catsMap;
 
-            if (!ExcelReportWriter::exportValidationReport(savePath, ui->tbw_fv_problems, fvStats)) {
+            if (!ExcelReportWriter::exportValidationReport(savePath, m_view.tbw_fv_problems, fvStats)) {
                 QMessageBox::warning(m_window, "导出失败", "无法保存报告，请检查目标目录权限或文件是否被占用。");
                 return;
             }
@@ -202,28 +210,28 @@ void ValidationController::init()
         QSettings().setValue("LastOpenDir", info.absolutePath());
     });
     // SCD / RCD 文件版本对比
-    connect(ui->btn_file_diff, &QPushButton::clicked, this, [this]() {
+    connect(m_view.btn_file_diff, &QPushButton::clicked, this, [this]() {
         FileDiffDialog dlg(m_window);
         dlg.exec();
     });
-    connect(ui->cmb_filter_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    connect(m_view.cmb_filter_type, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &ValidationController::applyFilter);
-    connect(ui->le_filter_file, &QLineEdit::textChanged,
+    connect(m_view.le_filter_file, &QLineEdit::textChanged,
             this, [this] { m_fileFilterTimer.start(); });
 
     // 一致性校验页 (tab_verifycoherence)
-    connect(ui->btn_verify_coherence, &QPushButton::clicked, this, &ValidationController::runCoherenceCheck);
-    connect(ui->btn_export_coherence, &QPushButton::clicked, this, [=](){
+    connect(m_view.btn_verify_coherence, &QPushButton::clicked, this, &ValidationController::runCoherenceCheck);
+    connect(m_view.btn_export_coherence, &QPushButton::clicked, this, [=](){
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString savePath = QFileDialog::getSaveFileName(m_window, tr("保存校验结果"), lastDir + "/校验结果.xlsx", "Excel文件(*.xlsx)");
         if(!savePath.isEmpty()) {
             // 收集统计数据（与页面口径一致：通过/失败/人工确认/合成点/未检 按类型分类）
             int total[5] = {0}, pass[5] = {0}, fail[5] = {0};
             int manual[5] = {0}, synthetic[5] = {0}, gateway[5] = {0}, unchecked[5] = {0};
-            for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-                if (ui->tbw_dataverify->isRowHidden(r)) continue;
-                auto *typeItem = ui->tbw_dataverify->item(r, 2);
-                auto *stItem   = ui->tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
+            for (int r = 0; r < m_view.tbw_dataverify->rowCount(); ++r) {
+                if (m_view.tbw_dataverify->isRowHidden(r)) continue;
+                auto *typeItem = m_view.tbw_dataverify->item(r, 2);
+                auto *stItem   = m_view.tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
                 if (!typeItem) continue;
                 int type = typeItem->data(Qt::UserRole).toInt();
                 if (type == 0)
@@ -267,7 +275,7 @@ void ValidationController::init()
             stats["rcdFile"]   = m_projectContext->rcdFile();
             stats["excelFile"] = m_projectContext->excelFile();
 
-            if (!ExcelReportWriter::exportCoherenceReport(savePath, ui->tbw_dataverify, stats)) {
+            if (!ExcelReportWriter::exportCoherenceReport(savePath, m_view.tbw_dataverify, stats)) {
                 QMessageBox::warning(m_window, "导出失败", "无法保存报告，请检查目标目录权限或文件是否被占用。");
                 return;
             }
@@ -277,7 +285,7 @@ void ValidationController::init()
         }
     });
     // 点映射人工修正入口
-    connect(ui->btn_mapping_manage, &QPushButton::clicked, this, [this]() {
+    connect(m_view.btn_mapping_manage, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
             QMessageBox::information(m_window, "映射管理", "请先打开工程！");
             return;
@@ -292,20 +300,20 @@ void ValidationController::init()
     });
 
     // 点位映射表
-    ui->tbw_dataverify->setColumnCount(WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE.size());
-    ui->tbw_dataverify->setHorizontalHeaderLabels(WISCOM::VAR::LBL_TABLEHEADERS_COHERENCE);
-    ui->tbw_dataverify->verticalHeader()->setVisible(true);
-    ui->tbw_dataverify->setAlternatingRowColors(true);
-    ui->tbw_dataverify->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tbw_dataverify->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_view.tbw_dataverify->setColumnCount(kCoherenceHeaders.size());
+    m_view.tbw_dataverify->setHorizontalHeaderLabels(kCoherenceHeaders);
+    m_view.tbw_dataverify->verticalHeader()->setVisible(true);
+    m_view.tbw_dataverify->setAlternatingRowColors(true);
+    m_view.tbw_dataverify->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_view.tbw_dataverify->setEditTriggers(QAbstractItemView::NoEditTriggers);
     // 使用统一的双行过滤表头：第二行支持逐列包含过滤，右键菜单负责列显隐。
-    auto *coherenceHeader = new FilterHeaderView(Qt::Horizontal, ui->tbw_dataverify);
-    ui->tbw_dataverify->setHorizontalHeader(coherenceHeader);
+    auto *coherenceHeader = new FilterHeaderView(Qt::Horizontal, m_view.tbw_dataverify);
+    m_view.tbw_dataverify->setHorizontalHeader(coherenceHeader);
     coherenceHeader->setSectionResizeMode(QHeaderView::Interactive);
     coherenceHeader->setStretchLastSection(true);
     // QTableWidget 默认未启用排序；没有排序状态时 FilterHeaderView 不会绘制
     // 当前排序列右下角的升/降序箭头。与两个模拟点表保持一致。
-    ui->tbw_dataverify->setSortingEnabled(true);
+    m_view.tbw_dataverify->setSortingEnabled(true);
     connect(coherenceHeader, &FilterHeaderView::filterTextChanged, this,
             [this](int column, const QString &text) {
         const QString filter = text.trimmed();
@@ -317,30 +325,30 @@ void ValidationController::init()
     });
 
     // 表格体右键菜单：手动标记该点位已匹配（人工确认）
-    ui->tbw_dataverify->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(ui->tbw_dataverify, &QTableWidget::customContextMenuRequested,
+    m_view.tbw_dataverify->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_view.tbw_dataverify, &QTableWidget::customContextMenuRequested,
             this, &ValidationController::onDataVerifyContextMenu);
 
     // 文件校验表格也加同样的功能
-    setupColumnHideMenu(ui->tbw_fv_problems, {"分类", "数据类型", "等级", "错误码", "对象", "描述"});
+    setupColumnHideMenu(m_view.tbw_fv_problems, {"分类", "数据类型", "等级", "错误码", "对象", "描述"});
 
     // 过滤：Radio 切换 + 关键字搜索
-    connect(ui->rdo_all_page2, &QRadioButton::toggled, this, [=](bool checked){
+    connect(m_view.rdo_all_page2, &QRadioButton::toggled, this, [=](bool checked){
         if(checked) applyCoherenceFilter();
     });
-    connect(ui->rdo_yx_page2, &QRadioButton::toggled, this, [=](bool checked){
+    connect(m_view.rdo_yx_page2, &QRadioButton::toggled, this, [=](bool checked){
         if(checked) applyCoherenceFilter();
     });
-    connect(ui->rdo_yc_page2, &QRadioButton::toggled, this, [=](bool checked){
+    connect(m_view.rdo_yc_page2, &QRadioButton::toggled, this, [=](bool checked){
         if(checked) applyCoherenceFilter();
     });
-    connect(ui->le_filter_coherence, &QLineEdit::textChanged, this, [=](const QString &) {
+    connect(m_view.le_filter_coherence, &QLineEdit::textChanged, this, [=](const QString &) {
         m_coherenceFilterTimer.start();
     });
 
     // 双击定位到映射管理
-    connect(ui->tbw_dataverify, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
-        auto *noItem = ui->tbw_dataverify->item(row, 0);
+    connect(m_view.tbw_dataverify, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        auto *noItem = m_view.tbw_dataverify->item(row, 0);
         const int mappingId = noItem ? noItem->data(Qt::UserRole).toInt() : 0;
         MappingManagerDialog dlg(m_window);
         connect(&dlg, &MappingManagerDialog::mappingsChanged, this, [this] {
@@ -356,16 +364,16 @@ void ValidationController::init()
 
 void ValidationController::refreshDataVerifyTable(){
     // 填表期间必须暂停排序：否则 setItem 可能即时移动行，导致后续列写入到错误行。
-    const bool sortingEnabled = ui->tbw_dataverify->isSortingEnabled();
-    const int sortColumn = ui->tbw_dataverify->horizontalHeader()->sortIndicatorSection();
-    const Qt::SortOrder sortOrder = ui->tbw_dataverify->horizontalHeader()->sortIndicatorOrder();
-    ui->tbw_dataverify->setSortingEnabled(false);
-    ui->tbw_dataverify->setRowCount(0);
+    const bool sortingEnabled = m_view.tbw_dataverify->isSortingEnabled();
+    const int sortColumn = m_view.tbw_dataverify->horizontalHeader()->sortIndicatorSection();
+    const Qt::SortOrder sortOrder = m_view.tbw_dataverify->horizontalHeader()->sortIndicatorOrder();
+    m_view.tbw_dataverify->setSortingEnabled(false);
+    m_view.tbw_dataverify->setRowCount(0);
 
     const bool checkMaster = hasMasterStationTable();
     // 未导入主站点表时不展示无意义的空列；重新导入后自动恢复三源视图。
     for (int column = 6; column <= 8; ++column) {
-        ui->tbw_dataverify->setColumnHidden(column, !checkMaster);
+        m_view.tbw_dataverify->setColumnHidden(column, !checkMaster);
         if (!checkMaster)
             m_coherenceColumnFilters.remove(column);
     }
@@ -375,7 +383,7 @@ void ValidationController::refreshDataVerifyTable(){
 
     if (!DBManager::instance().isProjectOpen() || m_projectContext->projectId() <= 0) {
         qDebug() << "No project open.";
-        ui->tbw_dataverify->setSortingEnabled(sortingEnabled);
+        m_view.tbw_dataverify->setSortingEnabled(sortingEnabled);
         return;
     }
 
@@ -386,8 +394,8 @@ void ValidationController::refreshDataVerifyTable(){
         // 但不进入本页面的校验、统计和报告。
         if (m.rcdPointType != PointType::YX && m.rcdPointType != PointType::YC)
             continue;
-        const int row = ui->tbw_dataverify->rowCount();
-        ui->tbw_dataverify->insertRow(row);
+        const int row = m_view.tbw_dataverify->rowCount();
+        m_view.tbw_dataverify->insertRow(row);
         // RCD 点号格同时携带映射 id 与映射状态，供右键“人工确认”使用。
         auto *noItem = new NumericSortTableWidgetItem(
             m.rcdPointNo > 0 ? QString::number(m.rcdPointNo) : "");
@@ -395,34 +403,34 @@ void ValidationController::refreshDataVerifyTable(){
         noItem->setData(Qt::UserRole + 1, m.mappingStatus);
         noItem->setData(Qt::UserRole + 2, m.manualConfirmed ? 1 : 0);
         noItem->setData(Qt::UserRole + 3, m.rcdPointId);
-        ui->tbw_dataverify->setItem(row, 0, noItem);
-        ui->tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.rcdPointName));
+        m_view.tbw_dataverify->setItem(row, 0, noItem);
+        m_view.tbw_dataverify->setItem(row, 1, new QTableWidgetItem(m.rcdPointName));
         auto *typeItem = new QTableWidgetItem(pointTypeName(
             m.rcdPointType != 0 ? m.rcdPointType : m.scdPointType));
         // 携带三侧原始类型，供 RCD→SCD→主站类型一致性检查使用。
         typeItem->setData(Qt::UserRole, m.rcdPointType);
         typeItem->setData(Qt::UserRole + 1, m.scdPointType);
         typeItem->setData(Qt::UserRole + 2, m.masterPointType);
-        ui->tbw_dataverify->setItem(row, 2, typeItem);
+        m_view.tbw_dataverify->setItem(row, 2, typeItem);
         auto *rcdRefItem = new QTableWidgetItem(m.rcdReference);
         rcdRefItem->setToolTip(m.rcdReference);
-        ui->tbw_dataverify->setItem(row, 3, rcdRefItem);
+        m_view.tbw_dataverify->setItem(row, 3, rcdRefItem);
         auto *scdRefItem = new QTableWidgetItem(m.scdReference);
         scdRefItem->setToolTip(m.scdReference);
-        ui->tbw_dataverify->setItem(row, 4, scdRefItem);
-        ui->tbw_dataverify->setItem(row, 5, new QTableWidgetItem(m.iedName));
-        ui->tbw_dataverify->setItem(row, 6, new NumericSortTableWidgetItem(
+        m_view.tbw_dataverify->setItem(row, 4, scdRefItem);
+        m_view.tbw_dataverify->setItem(row, 5, new QTableWidgetItem(m.iedName));
+        m_view.tbw_dataverify->setItem(row, 6, new NumericSortTableWidgetItem(
             m.masterPointNo > 0 ? QString::number(m.masterPointNo) : ""));
-        ui->tbw_dataverify->setItem(row, 7, new QTableWidgetItem(m.masterPointName));
-        ui->tbw_dataverify->setItem(row, 8, new NumericSortTableWidgetItem(
+        m_view.tbw_dataverify->setItem(row, 7, new QTableWidgetItem(m.masterPointName));
+        m_view.tbw_dataverify->setItem(row, 8, new NumericSortTableWidgetItem(
             m.masterIoa > 0 ? QString::number(m.masterIoa) : ""));
     }
 
-    resizeTableColumnsToContents(ui->tbw_dataverify);
+    resizeTableColumnsToContents(m_view.tbw_dataverify);
     if (sortingEnabled) {
-        ui->tbw_dataverify->setSortingEnabled(true);
+        m_view.tbw_dataverify->setSortingEnabled(true);
         if (sortColumn >= 0)
-            ui->tbw_dataverify->sortItems(sortColumn, sortOrder);
+            m_view.tbw_dataverify->sortItems(sortColumn, sortOrder);
     }
     // 重建后重应用当前筛选（radio/关键字），避免新表全量显示导致统计口径错乱
     applyCoherenceFilter();
@@ -436,17 +444,17 @@ bool ValidationController::hasMasterStationTable() const
 
 void ValidationController::applyCoherenceFilter()
 {
-    const QString keyword = ui->le_filter_coherence->text().trimmed();
-    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+    const QString keyword = m_view.le_filter_coherence->text().trimmed();
+    for (int row = 0; row < m_view.tbw_dataverify->rowCount(); ++row) {
         bool show = true;
-        const QString type = ui->tbw_dataverify->item(row, 2)
-                             ? ui->tbw_dataverify->item(row, 2)->text() : QString();
-        if (ui->rdo_yx_page2->isChecked() && type != "遥信") show = false;
-        if (ui->rdo_yc_page2->isChecked() && type != "遥测") show = false;
+        const QString type = m_view.tbw_dataverify->item(row, 2)
+                             ? m_view.tbw_dataverify->item(row, 2)->text() : QString();
+        if (m_view.rdo_yx_page2->isChecked() && type != "遥信") show = false;
+        if (m_view.rdo_yc_page2->isChecked() && type != "遥测") show = false;
         if (show && !keyword.isEmpty()) {
             bool kwMatch = false;
-            for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
-                auto *item = ui->tbw_dataverify->item(row, col);
+            for (int col = 0; col < m_view.tbw_dataverify->columnCount(); ++col) {
+                auto *item = m_view.tbw_dataverify->item(row, col);
                 if (item && item->text().contains(keyword, Qt::CaseInsensitive)) {
                     kwMatch = true;
                     break;
@@ -457,10 +465,10 @@ void ValidationController::applyCoherenceFilter()
         // 表头逐列条件与 Radio、全局关键字叠加，统一采用不区分大小写的包含匹配。
         for (auto it = m_coherenceColumnFilters.cbegin();
              show && it != m_coherenceColumnFilters.cend(); ++it) {
-            const auto *item = ui->tbw_dataverify->item(row, it.key());
+            const auto *item = m_view.tbw_dataverify->item(row, it.key());
             show = item && item->text().contains(it.value(), Qt::CaseInsensitive);
         }
-        ui->tbw_dataverify->setRowHidden(row, !show);
+        m_view.tbw_dataverify->setRowHidden(row, !show);
     }
     updateCoherenceStats();
 }
@@ -485,7 +493,7 @@ void ValidationController::startAllChecks(bool showSummary)
     m_suppressAllChecksSummary = !showSummary;
     m_silentValidationBatch = !showSummary;
     m_pendingChecks = 2;
-    ui->btn_dataverify->setEnabled(false);
+    m_view.btn_dataverify->setEnabled(false);
     runFileValidation();
     runCoherenceCheck();
 }
@@ -505,7 +513,7 @@ void ValidationController::onCheckCompleted()
     m_suppressAllChecksSummary = false;
     m_silentValidationBatch = false;
     m_pendingChecks = 0;
-    ui->btn_dataverify->setEnabled(true);
+    m_view.btn_dataverify->setEnabled(true);
 }
 
 void ValidationController::showAllChecksSummary()
@@ -517,9 +525,9 @@ void ValidationController::showAllChecksSummary()
         else if (item.level == "Warning") fileWarn++;
     }
     ValidationOverviewStats coherence;
-    if (ui->tbw_dataverify->columnCount() > COHERENCE_STATUS_COLUMN) {
-        for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-            auto *si = ui->tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
+    if (m_view.tbw_dataverify->columnCount() > COHERENCE_STATUS_COLUMN) {
+        for (int r = 0; r < m_view.tbw_dataverify->rowCount(); ++r) {
+            auto *si = m_view.tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
             coherence.addRole(si ? si->data(Qt::UserRole).toString() : QString());
         }
     }
@@ -548,11 +556,11 @@ void ValidationController::updateCoherenceStats()
     int failOther = 0;
     int yxCount = 0, ycCount = 0;
 
-    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-        if (ui->tbw_dataverify->isRowHidden(row)) continue;
+    for (int row = 0; row < m_view.tbw_dataverify->rowCount(); ++row) {
+        if (m_view.tbw_dataverify->isRowHidden(row)) continue;
         total++;
-        auto *typeItem = ui->tbw_dataverify->item(row, COHERENCE_TYPE_COLUMN);
-        auto *statusItem = ui->tbw_dataverify->item(row, COHERENCE_STATUS_COLUMN);
+        auto *typeItem = m_view.tbw_dataverify->item(row, COHERENCE_TYPE_COLUMN);
+        auto *statusItem = m_view.tbw_dataverify->item(row, COHERENCE_STATUS_COLUMN);
         // 类型以 RCD 为准，缺失时仅为兼容异常行回退到 SCD。
         int type = 0;
         if (typeItem) {
@@ -612,31 +620,31 @@ void ValidationController::updateCoherenceStats()
                          .arg(pointTypeName(t), rateText)
                          .arg(typePass[t]).arg(denom);
     }
-    if (ui->lbl_ci_rate_types)
-        ui->lbl_ci_rate_types->setText(typeRates.join("　　"));
-    if (ui->lbl_ci_synthetic)
-        ui->lbl_ci_synthetic->setText(
+    if (m_view.lbl_ci_rate_types)
+        m_view.lbl_ci_rate_types->setText(typeRates.join("　　"));
+    if (m_view.lbl_ci_synthetic)
+        m_view.lbl_ci_synthetic->setText(
             QString("合成点：%1；网关监视：%2（不计入通过率）")
                 .arg(syntheticCount).arg(gatewayCount));
-    if (ui->lbl_ci_manual)
-        ui->lbl_ci_manual->setText(QString("人工确认：%1").arg(manualCount));
-    if (ui->lbl_ci_breakdown) {
+    if (m_view.lbl_ci_manual)
+        m_view.lbl_ci_manual->setText(QString("人工确认：%1").arg(manualCount));
+    if (m_view.lbl_ci_breakdown) {
         const QString breakdown = hasMasterStationTable()
             ? QString("失败构成：无SCD %1，无主站 %2，名称 %3，引用 %4，类型 %5，其他 %6")
                   .arg(failNoScd).arg(failNoMaster).arg(failName).arg(failRef)
                   .arg(failType).arg(failOther)
             : QString("失败构成：无SCD %1，引用 %2，类型 %3，其他 %4（仅RCD→SCD）")
                   .arg(failNoScd).arg(failRef).arg(failType).arg(failOther);
-        ui->lbl_ci_breakdown->setText(breakdown);
+        m_view.lbl_ci_breakdown->setText(breakdown);
     }
 
-    ui->lbl_ci_total->setText(QString("总数：%1（已检 %2）").arg(total).arg(checkedCount));
-    ui->lbl_ci_yx->setText(QString("遥信：%1").arg(yxCount));
-    ui->lbl_ci_yc->setText(QString("遥测：%1").arg(ycCount));
-    ui->lbl_ci_pass->setText(QString("通过：%1").arg(passCount));
-    ui->lbl_ci_fail->setText(QString("失败：%1").arg(failCount));
+    m_view.lbl_ci_total->setText(QString("总数：%1（已检 %2）").arg(total).arg(checkedCount));
+    m_view.lbl_ci_yx->setText(QString("遥信：%1").arg(yxCount));
+    m_view.lbl_ci_yc->setText(QString("遥测：%1").arg(ycCount));
+    m_view.lbl_ci_pass->setText(QString("通过：%1").arg(passCount));
+    m_view.lbl_ci_fail->setText(QString("失败：%1").arg(failCount));
     // 已校验但全部失败时应显示 0.0%，只有完全未校验才显示占位符。
-    ui->lbl_ci_rate->setText(checkedCount > 0
+    m_view.lbl_ci_rate->setText(checkedCount > 0
         ? QString("通过率：%1%").arg(rate, 0, 'f', 1)
         : QStringLiteral("通过率：—"));
 }
@@ -654,10 +662,10 @@ void ValidationController::runCoherenceCheck()
 
     // 清空状态列。
     const int statusCol = COHERENCE_STATUS_COLUMN;
-    for(int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
-        ui->tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem(""));
-        for(int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
-            QTableWidgetItem *it = ui->tbw_dataverify->item(row, col);
+    for(int row = 0; row < m_view.tbw_dataverify->rowCount(); ++row) {
+        m_view.tbw_dataverify->setItem(row, statusCol, new QTableWidgetItem(""));
+        for(int col = 0; col < m_view.tbw_dataverify->columnCount(); ++col) {
+            QTableWidgetItem *it = m_view.tbw_dataverify->item(row, col);
             if (it)
                 it->setBackground(Qt::white);
         }
@@ -666,7 +674,7 @@ void ValidationController::runCoherenceCheck()
     // 每次校验都从数据库重载映射：导入/替换主站点表后，旧表格虽然非空，
     // 但主站列可见性和关联数据都已过期，不能继续沿用上一次双源视图。
     refreshDataVerifyTable();
-    if (ui->tbw_dataverify->rowCount() == 0) {
+    if (m_view.tbw_dataverify->rowCount() == 0) {
         updateCoherenceStats();
         QMessageBox::warning(m_window, "提示", "表格为空，请先在「数据导入」页导入文件。");
         onCheckCompleted();
@@ -692,15 +700,15 @@ void ValidationController::runCoherenceCheck()
     for (const auto &point : db.loadAllRcdPoints())
         rcdPoints.insert(point.id, point);
     QVector<CoherenceRow> rows;
-    rows.reserve(ui->tbw_dataverify->rowCount());
+    rows.reserve(m_view.tbw_dataverify->rowCount());
     auto cellText = [&](int row, int col) -> QString {
-        auto *it = ui->tbw_dataverify->item(row, col);
+        auto *it = m_view.tbw_dataverify->item(row, col);
         return it ? it->text().trimmed() : QString();
     };
-    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row) {
+    for (int row = 0; row < m_view.tbw_dataverify->rowCount(); ++row) {
         CoherenceRow r;
         r.rowIndex = row;
-        auto *noItem = ui->tbw_dataverify->item(row, 0);
+        auto *noItem = m_view.tbw_dataverify->item(row, 0);
         r.manualConfirmed = noItem && noItem->data(Qt::UserRole + 2).toInt() != 0;
         r.mappingId = noItem ? noItem->data(Qt::UserRole).toInt() : 0;
         const auto point = rcdPoints.value(noItem ? noItem->data(Qt::UserRole + 3).toInt() : 0);
@@ -714,7 +722,7 @@ void ValidationController::runCoherenceCheck()
         r.masterPointNo = cellText(row, 6);
         r.masterName = cellText(row, 7);
         r.ioa = cellText(row, 8);
-        if (auto *typeItem = ui->tbw_dataverify->item(row, 2)) {
+        if (auto *typeItem = m_view.tbw_dataverify->item(row, 2)) {
             r.rcdType = typeItem->data(Qt::UserRole).toInt();
             r.scdType = typeItem->data(Qt::UserRole + 1).toInt();
             r.masterType = typeItem->data(Qt::UserRole + 2).toInt();
@@ -760,18 +768,18 @@ void ValidationController::onCoherenceFinished(
     const int statusCol = COHERENCE_STATUS_COLUMN;
 
     // 校验期间用户可能排序；按稳定映射ID定位，写回期间暂停自动重排。
-    const bool sortingEnabled = ui->tbw_dataverify->isSortingEnabled();
-    const int sortColumn = ui->tbw_dataverify->horizontalHeader()->sortIndicatorSection();
-    const Qt::SortOrder sortOrder = ui->tbw_dataverify->horizontalHeader()->sortIndicatorOrder();
-    ui->tbw_dataverify->setSortingEnabled(false);
+    const bool sortingEnabled = m_view.tbw_dataverify->isSortingEnabled();
+    const int sortColumn = m_view.tbw_dataverify->horizontalHeader()->sortIndicatorSection();
+    const Qt::SortOrder sortOrder = m_view.tbw_dataverify->horizontalHeader()->sortIndicatorOrder();
+    m_view.tbw_dataverify->setSortingEnabled(false);
 
     QHash<int, int> rowByMappingId;
-    for (int row = 0; row < ui->tbw_dataverify->rowCount(); ++row)
-        if (const auto *item = ui->tbw_dataverify->item(row, 0))
+    for (int row = 0; row < m_view.tbw_dataverify->rowCount(); ++row)
+        if (const auto *item = m_view.tbw_dataverify->item(row, 0))
             rowByMappingId.insert(item->data(Qt::UserRole).toInt(), row);
     for (const auto &res : results) {
         const int row = rowByMappingId.value(res.mappingId, -1);
-        if (row < 0 || row >= ui->tbw_dataverify->rowCount())
+        if (row < 0 || row >= m_view.tbw_dataverify->rowCount())
             continue;
 
         // 状态列写回（颜色/角色/结构化原因与旧同步实现一致）
@@ -787,25 +795,25 @@ void ValidationController::onCoherenceFinished(
         }
         stItem->setData(Qt::UserRole, res.role);
         stItem->setData(Qt::UserRole + 1, res.reason);
-        ui->tbw_dataverify->setItem(row, statusCol, stItem);
+        m_view.tbw_dataverify->setItem(row, statusCol, stItem);
 
         // 失败行整行浅红背景（普通样式，不做闪烁动画）
         if (res.failBackground) {
             const QColor rowRed(255, 218, 218);
-            for (int col = 0; col < ui->tbw_dataverify->columnCount(); ++col) {
-                if (auto *it = ui->tbw_dataverify->item(row, col))
+            for (int col = 0; col < m_view.tbw_dataverify->columnCount(); ++col) {
+                if (auto *it = m_view.tbw_dataverify->item(row, col))
                     it->setBackground(rowRed);
             }
         }
     }
 
     if (sortingEnabled) {
-        ui->tbw_dataverify->setSortingEnabled(true);
+        m_view.tbw_dataverify->setSortingEnabled(true);
         if (sortColumn >= 0)
-            ui->tbw_dataverify->sortItems(sortColumn, sortOrder);
+            m_view.tbw_dataverify->sortItems(sortColumn, sortOrder);
     }
 
-    resizeTableColumnsToContents(ui->tbw_dataverify);
+    resizeTableColumnsToContents(m_view.tbw_dataverify);
     // 状态列刚刚批量写回，需重新应用表头状态过滤条件并同步可见行统计。
     applyCoherenceFilter();
     // 校验结果不入库，仅刷新最近校验时间供总览追溯
@@ -831,20 +839,20 @@ void ValidationController::touchLastCheckTime()
 
 void ValidationController::onDataVerifyContextMenu(const QPoint &pos)
 {
-    const int row = ui->tbw_dataverify->rowAt(pos.y());
+    const int row = m_view.tbw_dataverify->rowAt(pos.y());
     if (row < 0)
         return;
-    const int col = ui->tbw_dataverify->columnAt(pos.x());
+    const int col = m_view.tbw_dataverify->columnAt(pos.x());
 
-    auto *noItem = ui->tbw_dataverify->item(row, 0);
+    auto *noItem = m_view.tbw_dataverify->item(row, 0);
     const int mappingId = noItem ? noItem->data(Qt::UserRole).toInt() : 0;
 
-    const QString name = ui->tbw_dataverify->item(row, 1)
-                         ? ui->tbw_dataverify->item(row, 1)->text() : QString();
+    const QString name = m_view.tbw_dataverify->item(row, 1)
+                         ? m_view.tbw_dataverify->item(row, 1)->text() : QString();
     const bool manualConfirmed = noItem && noItem->data(Qt::UserRole + 2).toInt() != 0;
 
     // 复制所选单元格内容
-    auto *cellItem = ui->tbw_dataverify->item(row, col);
+    auto *cellItem = m_view.tbw_dataverify->item(row, col);
     const QString cellText = cellItem ? cellItem->text() : QString();
 
     QMenu menu(m_window);
@@ -860,7 +868,7 @@ void ValidationController::onDataVerifyContextMenu(const QPoint &pos)
     QAction *actManage = menu.addAction("在映射管理中编辑…");
     actManage->setEnabled(mappingId > 0);
 
-    QAction *chosen = menu.exec(ui->tbw_dataverify->viewport()->mapToGlobal(pos));
+    QAction *chosen = menu.exec(m_view.tbw_dataverify->viewport()->mapToGlobal(pos));
     if (chosen == actCopy) {
         QApplication::clipboard()->setText(cellText);
     } else if (chosen == actMark) {
@@ -881,7 +889,7 @@ void ValidationController::onDataVerifyContextMenu(const QPoint &pos)
 
 void ValidationController::markRowManuallyMatched(int row)
 {
-    auto *noItem = ui->tbw_dataverify->item(row, 0);
+    auto *noItem = m_view.tbw_dataverify->item(row, 0);
     if (!noItem)
         return;
     const int mappingId = noItem->data(Qt::UserRole).toInt();
@@ -889,8 +897,8 @@ void ValidationController::markRowManuallyMatched(int row)
         return;
 
     // 确认门槛：人工确认将跳过自动校验规则并计入"人工确认"（不计入自动通过率）
-    const QString name = ui->tbw_dataverify->item(row, 1)
-                         ? ui->tbw_dataverify->item(row, 1)->text() : QString();
+    const QString name = m_view.tbw_dataverify->item(row, 1)
+                         ? m_view.tbw_dataverify->item(row, 1)->text() : QString();
     const QString msg = name.isEmpty()
         ? "确认该点位已人工验收匹配？\n将跳过自动校验规则，单独计入\"人工确认\"。"
         : QString("确认该点位已人工验收匹配？\n点位：%1\n将跳过自动校验规则，单独计入\"人工确认\"。")
@@ -914,7 +922,7 @@ void ValidationController::markRowManuallyMatched(int row)
 
 void ValidationController::clearRowManualMatch(int row)
 {
-    auto *noItem = ui->tbw_dataverify->item(row, 0);
+    auto *noItem = m_view.tbw_dataverify->item(row, 0);
     if (!noItem)
         return;
     const int mappingId = noItem->data(Qt::UserRole).toInt();
@@ -987,7 +995,7 @@ void ValidationController::resetValidationState()
     m_fileValidationRunning = false;
     m_coherenceRunning = false;
     // 工程切换时移除上一工程的表格角色，避免总览从旧行重新统计出残留结果。
-    ui->tbw_dataverify->setRowCount(0);
+    m_view.tbw_dataverify->setRowCount(0);
     m_validatedCategories.clear();
     m_lastValidateResult.clear();
     m_categorizedResults.clear();
@@ -1002,13 +1010,13 @@ void ValidationController::resetValidationState()
     m_suppressAllChecksSummary = false;
     m_silentValidationBatch = false;
     m_coherenceColumnFilters.clear();
-    ui->le_filter_coherence->clear();
-    ui->rdo_all_page2->setChecked(true);
+    m_view.le_filter_coherence->clear();
+    m_view.rdo_all_page2->setChecked(true);
     if (auto *header = qobject_cast<FilterHeaderView *>(
-            ui->tbw_dataverify->horizontalHeader()))
+            m_view.tbw_dataverify->horizontalHeader()))
         header->clearFilters();
-    if (ui->btn_dataverify)
-        ui->btn_dataverify->setEnabled(true);
+    if (m_view.btn_dataverify)
+        m_view.btn_dataverify->setEnabled(true);
 }
 
 void ValidationController::restoreExistingProjectValidation()
@@ -1024,7 +1032,7 @@ void ValidationController::restoreExistingProjectValidation()
         || !m_projectContext->rcdFile().isEmpty()
         || !m_projectContext->cimeFile().isEmpty()
         || !m_projectContext->excelFile().isEmpty();
-    if (hasValidationFile && ui->tbw_dataverify->rowCount() > 0)
+    if (hasValidationFile && m_view.tbw_dataverify->rowCount() > 0)
         startAllChecks(false);
 }
 
@@ -1049,22 +1057,22 @@ void ValidationController::updateOverviewTop()
 {
     // 左上：工程信息
     QSettings projInfo(m_projectContext->projectDir() + "/project_info.ini", QSettings::IniFormat);
-    if (ui->lbl_ov_project_name)
-        ui->lbl_ov_project_name->setText(overviewDisplayValue(projInfo.value("Info/name").toString()));
-    if (ui->lbl_ov_station_name)
-        ui->lbl_ov_station_name->setText(overviewDisplayValue(projInfo.value("Info/stationName").toString()));
-    if (ui->lbl_ov_voltage) {
+    if (m_view.lbl_ov_project_name)
+        m_view.lbl_ov_project_name->setText(overviewDisplayValue(projInfo.value("Info/name").toString()));
+    if (m_view.lbl_ov_station_name)
+        m_view.lbl_ov_station_name->setText(overviewDisplayValue(projInfo.value("Info/stationName").toString()));
+    if (m_view.lbl_ov_voltage) {
         const QString storedVoltage = projInfo.value("Info/voltageLevel").toString();
-        ui->lbl_ov_voltage->setText(overviewDisplayValue(
+        m_view.lbl_ov_voltage->setText(overviewDisplayValue(
             storedVoltage, detectVoltageLevelFromFileName(m_projectContext->scdFile())));
     }
-    if (ui->lbl_ov_manufacturer) {
+    if (m_view.lbl_ov_manufacturer) {
         QString mfgr = projInfo.value("Info/manufacturer").toString();
-        ui->lbl_ov_manufacturer->setText(overviewDisplayValue(mfgr));
+        m_view.lbl_ov_manufacturer->setText(overviewDisplayValue(mfgr));
     }
-    if (ui->lbl_ov_create_time) {
+    if (m_view.lbl_ov_create_time) {
         QString ct = projInfo.value("Info/createTime").toString();
-        ui->lbl_ov_create_time->setText(overviewDisplayValue(ct));
+        m_view.lbl_ov_create_time->setText(overviewDisplayValue(ct));
     }
 
     // 右上：文件状态
@@ -1075,10 +1083,10 @@ void ValidationController::updateOverviewTop()
         else
             lbl->setText("❌ 未导入");
     };
-    setFileStatus(ui->lbl_ov_scd_status, m_projectContext->scdFile());
-    setFileStatus(ui->lbl_ov_rcd_status, m_projectContext->rcdFile());
-    setFileStatus(ui->lbl_ov_point_status, m_projectContext->excelFile());
-    setFileStatus(ui->lbl_ov_cime_status, m_projectContext->cimeFile());
+    setFileStatus(m_view.lbl_ov_scd_status, m_projectContext->scdFile());
+    setFileStatus(m_view.lbl_ov_rcd_status, m_projectContext->rcdFile());
+    setFileStatus(m_view.lbl_ov_point_status, m_projectContext->excelFile());
+    setFileStatus(m_view.lbl_ov_cime_status, m_projectContext->cimeFile());
 
     auto &db = DBManager::instance();
     auto getVer = [&](int fileType) {
@@ -1087,8 +1095,8 @@ void ValidationController::updateOverviewTop()
             if (f["is_current"].toInt() == 1) return f["version"].toString();
         return files.isEmpty() ? QString("—") : files.first()["version"].toString();
     };
-    if (ui->lbl_ov_scd_ver)  ui->lbl_ov_scd_ver->setText(getVer(1));
-    if (ui->lbl_ov_rcd_ver)  ui->lbl_ov_rcd_ver->setText(getVer(2));
+    if (m_view.lbl_ov_scd_ver)  m_view.lbl_ov_scd_ver->setText(getVer(1));
+    if (m_view.lbl_ov_rcd_ver)  m_view.lbl_ov_rcd_ver->setText(getVer(2));
     // 导入时间：取四类当前文件中最近一次入库时间（无记录显示 —）。
     auto getImportTime = [&](int fileType) {
         auto files = db.getProjectFiles(fileType);
@@ -1103,8 +1111,8 @@ void ValidationController::updateOverviewTop()
         if (importTime != QStringLiteral("—") && importTime > latestImportTime)
             latestImportTime = importTime;
     }
-    if (ui->lbl_ov_import_time)
-        ui->lbl_ov_import_time->setText(overviewDisplayValue(latestImportTime));
+    if (m_view.lbl_ov_import_time)
+        m_view.lbl_ov_import_time->setText(overviewDisplayValue(latestImportTime));
 }
 
 void ValidationController::updateOverviewUI()
@@ -1146,47 +1154,47 @@ void ValidationController::updateOverviewUI()
     };
 
     // 左下：文件校验结果
-    if (ui->lbl_ov_scd_result)   ui->lbl_ov_scd_result->setText(fmtResult("SCD", scdPass, scdWarn, scdErr));
-    if (ui->lbl_ov_rcd_result)   ui->lbl_ov_rcd_result->setText(fmtResult("RCD", rcdPass, rcdWarn, rcdErr));
-    if (ui->lbl_ov_point_result) ui->lbl_ov_point_result->setText(fmtResult("PointTable", ptPass, ptWarn, ptErr));
-    if (ui->lbl_ov_cime_result)  ui->lbl_ov_cime_result->setText(fmtResult("CIME", cimePass, cimeWarn, cimeErr));
+    if (m_view.lbl_ov_scd_result)   m_view.lbl_ov_scd_result->setText(fmtResult("SCD", scdPass, scdWarn, scdErr));
+    if (m_view.lbl_ov_rcd_result)   m_view.lbl_ov_rcd_result->setText(fmtResult("RCD", rcdPass, rcdWarn, rcdErr));
+    if (m_view.lbl_ov_point_result) m_view.lbl_ov_point_result->setText(fmtResult("PointTable", ptPass, ptWarn, ptErr));
+    if (m_view.lbl_ov_cime_result)  m_view.lbl_ov_cime_result->setText(fmtResult("CIME", cimePass, cimeWarn, cimeErr));
     // 本轮未出结果时显示 0，与“从未校验”状态保持一致；完成后由回调刷新。
-    if (ui->lbl_ov_file_err)
-        ui->lbl_ov_file_err->setText(
+    if (m_view.lbl_ov_file_err)
+        m_view.lbl_ov_file_err->setText(
             QString::number(scdErr + rcdErr + ptErr + cimeErr));
-    if (ui->lbl_ov_file_warn)
-        ui->lbl_ov_file_warn->setText(
+    if (m_view.lbl_ov_file_warn)
+        m_view.lbl_ov_file_warn->setText(
             QString::number(scdWarn + rcdWarn + ptWarn + cimeWarn));
 
     // 右下：按完整 RCD 核心行统计，不受一致性页 Radio/关键字筛选影响。
     ValidationOverviewStats coherence;
-    for (int r = 0; r < ui->tbw_dataverify->rowCount(); ++r) {
-        const auto *statusItem = ui->tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
+    for (int r = 0; r < m_view.tbw_dataverify->rowCount(); ++r) {
+        const auto *statusItem = m_view.tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
         coherence.addRole(statusItem ? statusItem->data(Qt::UserRole).toString() : QString());
     }
 
     // 本轮未校验（含打开工程后台静默重校期间）时不回退历史记录，
     // 统计按 0 展示，校验完成后由线程完成回调刷新。
 
-    if (ui->lbl_ov_total_points) ui->lbl_ov_total_points->setText(QString::number(coherence.total));
-    if (ui->lbl_ov_matched)      ui->lbl_ov_matched->setText(QString::number(coherence.matched));
-    if (ui->lbl_ov_unmatched)    ui->lbl_ov_unmatched->setText(QString::number(coherence.unmatched));
-    if (ui->lbl_ov_manual)       ui->lbl_ov_manual->setText(QString::number(coherence.manual));
-    if (ui->lbl_ov_synthetic)
-        ui->lbl_ov_synthetic->setText(QString("%1 / %2").arg(coherence.synthetic).arg(coherence.gateway));
-    if (ui->lbl_ov_name_similar) ui->lbl_ov_name_similar->setText(QString::number(coherence.similar));
-    if (ui->lbl_ov_name_suspect) ui->lbl_ov_name_suspect->setText(QString::number(coherence.suspect));
-    if (ui->lbl_ov_name_diff)    ui->lbl_ov_name_diff->setText(QString::number(coherence.different));
+    if (m_view.lbl_ov_total_points) m_view.lbl_ov_total_points->setText(QString::number(coherence.total));
+    if (m_view.lbl_ov_matched)      m_view.lbl_ov_matched->setText(QString::number(coherence.matched));
+    if (m_view.lbl_ov_unmatched)    m_view.lbl_ov_unmatched->setText(QString::number(coherence.unmatched));
+    if (m_view.lbl_ov_manual)       m_view.lbl_ov_manual->setText(QString::number(coherence.manual));
+    if (m_view.lbl_ov_synthetic)
+        m_view.lbl_ov_synthetic->setText(QString("%1 / %2").arg(coherence.synthetic).arg(coherence.gateway));
+    if (m_view.lbl_ov_name_similar) m_view.lbl_ov_name_similar->setText(QString::number(coherence.similar));
+    if (m_view.lbl_ov_name_suspect) m_view.lbl_ov_name_suspect->setText(QString::number(coherence.suspect));
+    if (m_view.lbl_ov_name_diff)    m_view.lbl_ov_name_diff->setText(QString::number(coherence.different));
 
     // 最近一次校验时间（校验完成时写入工程 project_info.ini，跨会话可追溯）
-    if (ui->lbl_ov_check_time) {
+    if (m_view.lbl_ov_check_time) {
         if (m_projectContext->projectId() > 0) {
             QSettings projInfo(m_projectContext->projectDir() + "/project_info.ini",
                                QSettings::IniFormat);
             const QString lastCheck = projInfo.value("Validation/lastCheckTime").toString();
-            ui->lbl_ov_check_time->setText(lastCheck.isEmpty() ? "—" : lastCheck);
+            m_view.lbl_ov_check_time->setText(lastCheck.isEmpty() ? "—" : lastCheck);
         } else {
-            ui->lbl_ov_check_time->setText("—");
+            m_view.lbl_ov_check_time->setText("—");
         }
     }
 
@@ -1197,7 +1205,7 @@ void ValidationController::updateOverviewUI()
     const QString gate = gateText(totalErr + coherence.unmatched, totalWarn,
         coherence.total > 0 && coherence.total == coherence.matched + coherence.unmatched
             + coherence.synthetic + coherence.gateway);
-    if (ui->lbl_ov_gate_result) ui->lbl_ov_gate_result->setText(gate);
+    if (m_view.lbl_ov_gate_result) m_view.lbl_ov_gate_result->setText(gate);
 }
 
 void ValidationController::onFileTypeChanged()
@@ -1206,10 +1214,10 @@ void ValidationController::onFileTypeChanged()
     auto setPath = [](QLabel *lbl, const QString &path) {
         if (lbl) lbl->setText(path.isEmpty() ? "—" : path);
     };
-    setPath(ui->lbl_fv_scd_path, m_projectContext->scdFile());
-    setPath(ui->lbl_fv_rcd_path, m_projectContext->rcdFile());
-    setPath(ui->lbl_fv_cime_path, m_projectContext->cimeFile());
-    setPath(ui->lbl_fv_point_path, m_projectContext->excelFile());
+    setPath(m_view.lbl_fv_scd_path, m_projectContext->scdFile());
+    setPath(m_view.lbl_fv_rcd_path, m_projectContext->rcdFile());
+    setPath(m_view.lbl_fv_cime_path, m_projectContext->cimeFile());
+    setPath(m_view.lbl_fv_point_path, m_projectContext->excelFile());
 
     // 未导入的文件取消勾选并禁用
     auto setCheckState = [](QCheckBox *chk, const QString &path) {
@@ -1219,10 +1227,10 @@ void ValidationController::onFileTypeChanged()
         if (!ok) chk->setToolTip("文件未导入");
         else     chk->setToolTip(path);
     };
-    setCheckState(ui->chk_fv_scd, m_projectContext->scdFile());
-    setCheckState(ui->chk_fv_rcd, m_projectContext->rcdFile());
-    setCheckState(ui->chk_fv_cime, m_projectContext->cimeFile());
-    setCheckState(ui->chk_fv_pointtable, m_projectContext->excelFile());
+    setCheckState(m_view.chk_fv_scd, m_projectContext->scdFile());
+    setCheckState(m_view.chk_fv_rcd, m_projectContext->rcdFile());
+    setCheckState(m_view.chk_fv_cime, m_projectContext->cimeFile());
+    setCheckState(m_view.chk_fv_pointtable, m_projectContext->excelFile());
 }
 
 void ValidationController::runFileValidation()
@@ -1234,19 +1242,19 @@ void ValidationController::runFileValidation()
     }
 
     // 获取选中的文件类型（先于 onFileTypeChanged 保存用户勾选状态）
-    bool checkedSCD   = ui->chk_fv_scd->isChecked();
-    bool checkedRCD   = ui->chk_fv_rcd->isChecked();
-    bool checkedCIME  = ui->chk_fv_cime->isChecked();
-    bool checkedPoint = ui->chk_fv_pointtable->isChecked();
+    bool checkedSCD   = m_view.chk_fv_scd->isChecked();
+    bool checkedRCD   = m_view.chk_fv_rcd->isChecked();
+    bool checkedCIME  = m_view.chk_fv_cime->isChecked();
+    bool checkedPoint = m_view.chk_fv_pointtable->isChecked();
 
     // 更新文件路径显示（不会改变复选框状态）
     auto setPath = [](QLabel *lbl, const QString &path) {
         if (lbl) lbl->setText(path.isEmpty() ? "—" : path);
     };
-    setPath(ui->lbl_fv_scd_path, m_projectContext->scdFile());
-    setPath(ui->lbl_fv_rcd_path, m_projectContext->rcdFile());
-    setPath(ui->lbl_fv_cime_path, m_projectContext->cimeFile());
-    setPath(ui->lbl_fv_point_path, m_projectContext->excelFile());
+    setPath(m_view.lbl_fv_scd_path, m_projectContext->scdFile());
+    setPath(m_view.lbl_fv_rcd_path, m_projectContext->rcdFile());
+    setPath(m_view.lbl_fv_cime_path, m_projectContext->cimeFile());
+    setPath(m_view.lbl_fv_point_path, m_projectContext->excelFile());
 
     // 收集所有选中的分类（使用用户实际勾选状态）
     struct FileTypeInfo {
@@ -1370,9 +1378,9 @@ void ValidationController::onFileValidationFinished(
         else if (item.level == "Warning") warn++;
         else info++;
     }
-    ui->lbl_fv_err->setText(QString::number(err));
-    ui->lbl_fv_warn->setText(QString::number(warn));
-    ui->lbl_fv_info->setText(QString::number(info));
+    m_view.lbl_fv_err->setText(QString::number(err));
+    m_view.lbl_fv_warn->setText(QString::number(warn));
+    m_view.lbl_fv_info->setText(QString::number(info));
     // 校验结果不入库，仅刷新最近校验时间供总览追溯
     touchLastCheckTime();
 
@@ -1394,7 +1402,7 @@ void ValidationController::applyFilter()
 
     // 文件类型筛选
     QString categoryFilter;
-    switch (ui->cmb_filter_type->currentIndex()) {
+    switch (m_view.cmb_filter_type->currentIndex()) {
     case 1: categoryFilter = "SCD"; break;
     case 2: categoryFilter = "RCD"; break;
     case 3: categoryFilter = "CIME"; break;
@@ -1403,7 +1411,7 @@ void ValidationController::applyFilter()
     }
 
     // 关键字筛选
-    QString keyword = ui->le_filter_file->text().trimmed();
+    QString keyword = m_view.le_filter_file->text().trimmed();
 
     // 组合筛选
     QVector<ValidateItem> filtered;
@@ -1432,34 +1440,34 @@ void ValidationController::applyFilter()
         else if (item.level == "Warning") fvWarn++;
         else fvInfo++;
     }
-    ui->lbl_fv_err->setText(QString::number(fvErr));
-    ui->lbl_fv_warn->setText(QString::number(fvWarn));
-    ui->lbl_fv_info->setText(QString::number(fvInfo));
+    m_view.lbl_fv_err->setText(QString::number(fvErr));
+    m_view.lbl_fv_warn->setText(QString::number(fvWarn));
+    m_view.lbl_fv_info->setText(QString::number(fvInfo));
 
     // 重建表格
-    ui->tbw_fv_problems->setRowCount(0);
+    m_view.tbw_fv_problems->setRowCount(0);
     for (const auto &item : filtered) {
-        int row = ui->tbw_fv_problems->rowCount();
-        ui->tbw_fv_problems->insertRow(row);
+        int row = m_view.tbw_fv_problems->rowCount();
+        m_view.tbw_fv_problems->insertRow(row);
 
-        ui->tbw_fv_problems->setItem(row, 0, new QTableWidgetItem(item.category));
+        m_view.tbw_fv_problems->setItem(row, 0, new QTableWidgetItem(item.category));
         // 数据类型列
         QString pt = item.pointType.isEmpty() ? "—" : item.pointType;
-        ui->tbw_fv_problems->setItem(row, 1, new QTableWidgetItem(pt));
+        m_view.tbw_fv_problems->setItem(row, 1, new QTableWidgetItem(pt));
         auto *levelItem = new QTableWidgetItem(item.level);
         levelItem->setForeground(item.level == "Error" ? Qt::red
                                 : item.level == "Warning" ? QColor(255, 165, 0)
                                 : Qt::darkGray);
-        ui->tbw_fv_problems->setItem(row, 2, levelItem);
-        ui->tbw_fv_problems->setItem(row, 3, new QTableWidgetItem(item.code));
-        ui->tbw_fv_problems->setItem(row, 4, new QTableWidgetItem(item.objectName));
+        m_view.tbw_fv_problems->setItem(row, 2, levelItem);
+        m_view.tbw_fv_problems->setItem(row, 3, new QTableWidgetItem(item.code));
+        m_view.tbw_fv_problems->setItem(row, 4, new QTableWidgetItem(item.objectName));
 
         // 描述列：点位[点号] + 描述
         QString desc;
         if (item.lineNumber > 0)
             desc = QString("点位[%1] ").arg(item.lineNumber);
         desc += item.description;
-        ui->tbw_fv_problems->setItem(row, 5, new QTableWidgetItem(desc));
+        m_view.tbw_fv_problems->setItem(row, 5, new QTableWidgetItem(desc));
     }
-    resizeTableColumnsToContents(ui->tbw_fv_problems);
+    resizeTableColumnsToContents(m_view.tbw_fv_problems);
 }

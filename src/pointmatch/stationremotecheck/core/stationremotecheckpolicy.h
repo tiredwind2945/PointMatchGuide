@@ -1,6 +1,7 @@
 #pragma once
 
-#include "dbtypes.h"
+#include "projectdata/pointtypes.h"
+#include "store/pointdata/pointdatarecords.h"
 
 /// 站内远动校核的点位选择规则。该模式只以 RCD 点号确定 104 通信地址。
 namespace StationRemoteCheckPolicy {

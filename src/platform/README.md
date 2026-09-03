@@ -1,9 +1,11 @@
 # 平台适配模块
 
-本目录收敛依赖操作系统能力的实现，不承载页面业务，也不依赖 Qt Widgets。
+本目录收敛网络和系统能力的纯规则与平台实现，不承载页面业务，也不依赖 Qt Widgets。
 
-- `network/`：网卡探测、接收方网络执行器、直连路由执行器、Windows 提权 Broker 和网络状态事务。
-- `privilege/`：Unix 提权进程间的监听句柄传递等基础设施。
+- `network/common/`：跨平台网络值对象、查询契约、配置请求、校验、方案、健康判定和受控事务。
+- `network/linux/`：Linux 网卡查询、静态配置、接收方网络和直连路由执行器。
+- `network/windows/`：Windows 网卡查询、静态配置、网络资源执行器、状态回读与提权 Broker。
+- `privilege/`：管理员权限检测、提权启动参数及 Unix 提权进程间的监听句柄传递。
 - `timesync/`：IEC 61850 系统对时服务和持续 SNTP Runner。
 
-命名使用 `Service`、`Runner`、`Executor` 表达职责。旧的 `Helper` 命名仅保留迁移期命名空间别名，新代码不得继续使用。`networkhelper.h` 仍是兼容入口，后续按只读探测、配置服务和平台 Backend 继续拆分。
+命名使用 `Service`、`Runner`、`Query`、`Executor` 表达职责。网络查询只返回值快照；系统修改必须经对应平台 Executor，页面不得直接运行网络配置命令。

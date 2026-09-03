@@ -3,14 +3,30 @@
 #include <QObject>
 #include <QVector>
 #include "pointmatch/stationremotecheck/core/backendverifier.h"
-#include "include/dataparsers.h"
-
-QT_BEGIN_NAMESPACE
-namespace Ui { class MainWindow; }
-QT_END_NAMESPACE
+#include "integration/powercomm/dataparsers.h"
 
 class StationRemoteCheckEngine;
+class QDoubleSpinBox;
+class QLabel;
+class QPushButton;
+class QSpinBox;
+class QTableWidget;
 class QWidget;
+
+/// 后台验证控制器所需的最小页面控件集合。
+struct BackendVerifyView
+{
+    QPushButton *btn_bv_export = nullptr;
+    QPushButton *btn_bv_import = nullptr;
+    QPushButton *btn_bv_verify = nullptr;
+    QLabel *lbl_bv_filestatus = nullptr;
+    QLabel *lbl_bv_summary = nullptr;
+    QDoubleSpinBox *spb_bv_threshold = nullptr;
+    QSpinBox *spb_bv_window = nullptr;
+    QTableWidget *tbw_bv_events = nullptr;
+    QTableWidget *tbw_bv_master_events = nullptr;
+    QTableWidget *tbw_bv_results = nullptr;
+};
 
 /// 后台验证控制器（站内远动校核模式下的 "后台验证" tab）
 ///
@@ -19,7 +35,7 @@ class BackendVerifyController : public QObject
 {
     Q_OBJECT
 public:
-    explicit BackendVerifyController(Ui::MainWindow *ui, QWidget *window,
+    explicit BackendVerifyController(const BackendVerifyView &view, QWidget *window,
                                      StationRemoteCheckEngine *engine);
 
     /// 初始化表格列并绑定信号（initPointCheckPage 调用）
@@ -48,7 +64,7 @@ private:
     void refreshMasterEventTable();
     void refreshResultTable(const QVector<BackendVerifyResult> &results);
 
-    Ui::MainWindow *ui;
+    BackendVerifyView m_view;
     QWidget *m_window;
     StationRemoteCheckEngine *m_engine = nullptr;
     QVector<HistoryEvent> m_events;

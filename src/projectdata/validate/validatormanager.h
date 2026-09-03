@@ -1,7 +1,7 @@
 #pragma once
 
 #include "validatetypes.h"
-#include "include/dataparsers.h"
+#include "integration/powercomm/dataparsers.h"
 
 /// 校核管理器 - 统一调度所有 Validator
 class ValidatorManager

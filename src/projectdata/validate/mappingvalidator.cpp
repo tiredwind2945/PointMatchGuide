@@ -1,6 +1,6 @@
 #include "mappingvalidator.h"
 #include "signalreferencecheck.h"
-#include "core/dbtypes.h"
+#include "projectdata/pointtypes.h"
 #include <QMap>
 
 MappingValidator::MappingValidator(const QVector<IEDInfo> &ieds, const RcdParser &rcdParser)

@@ -3,7 +3,7 @@
 #include <QSqlDatabase>
 #include <QVector>
 
-#include "dbtypes.h"
+#include "pointmatch/stationremotecheck/core/backendverificationtypes.h"
 
 /// 站内后台验证持久化：保存每轮模拟主站实收、后台日志及事件级比对结果。
 class BackendVerificationStore

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "models/importfilestatus.h"
+#include "ui/pages/import/importfilestatus.h"
 #include <QWidget>
 #include <memory>
 

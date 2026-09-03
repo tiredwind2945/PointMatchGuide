@@ -11,7 +11,7 @@
   </layout>
  </widget>
  <customwidgets>
-  <customwidget><class>Iec61850NetworkConfigWidget</class><extends>QWidget</extends><header>custom_widgets/iec61850networkconfigwidget.h</header><container>1</container></customwidget>
+  <customwidget><class>Iec61850NetworkConfigWidget</class><extends>QWidget</extends><header>ui/components/network/iec61850networkconfigwidget.h</header><container>1</container></customwidget>
  </customwidgets>
  <resources/>
  <connections>
