@@ -34,6 +34,7 @@ private slots:
     void onNewProject();
     void onOpenProject();
     void onDeleteProject();
+    void onDeleteProjectFiles();
     void onEditProject();
     void onBrowseProject();
     void onRefreshProjects();

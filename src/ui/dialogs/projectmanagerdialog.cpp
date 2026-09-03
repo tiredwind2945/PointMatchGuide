@@ -377,6 +377,38 @@ void ProjectManagerDialog::onDeleteProject()
     }
 }
 
+void ProjectManagerDialog::onDeleteProjectFiles()
+{
+    int row = ui->project_list->currentRow();
+    if (row < 0 || row >= m_projects.size()) return;
+
+    const auto &p = m_projects[row];
+
+    // 彻底删除具有不可逆后果，先加载工程名与路径供确认提示展示。
+    auto ret = QMessageBox::warning(this, "确认彻底删除",
+        QString("确定要彻底删除工程 \"%1\" 吗？\n"
+                "该操作将从磁盘删除整个工程文件夹及其全部数据：\n%2\n\n"
+                "删除后不可恢复，请谨慎操作。").arg(p.name, p.path),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+
+    if (ret != QMessageBox::Yes)
+        return;
+
+    // 先删除最近工程记录，再删除文件；顺序反过来时若文件删除失败，
+    // 记录已移除会将工程从列表消失，需保证要么都成功要么都失败。
+    QDir dir(p.path);
+    if (dir.exists()) {
+        if (!dir.removeRecursively()) {
+            QMessageBox::critical(this, "删除失败",
+                QString("无法删除工程文件夹：\n%1\n\n请确认文件未被占用后重试。").arg(p.path));
+            return;
+        }
+    }
+
+    DBManager::instance().removeRecentProject(p.path);
+    refreshProjectList();
+}
+
 void ProjectManagerDialog::onContextMenu(const QPoint &pos)
 {
     QListWidgetItem *item = ui->project_list->itemAt(pos);
@@ -389,6 +421,9 @@ void ProjectManagerDialog::onContextMenu(const QPoint &pos)
     menu.addSeparator();
     QAction *actDelete = menu.addAction("从列表中移除");
     connect(actDelete, &QAction::triggered, this, &ProjectManagerDialog::onDeleteProject);
+    menu.addSeparator();
+    QAction *actDeleteFiles = menu.addAction("删除此工程");
+    connect(actDeleteFiles, &QAction::triggered, this, &ProjectManagerDialog::onDeleteProjectFiles);
     menu.exec(ui->project_list->mapToGlobal(pos));
 }
 
