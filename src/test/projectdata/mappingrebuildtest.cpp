@@ -291,6 +291,20 @@ int main(int argc, char *argv[])
         map.setMappingManualConfirmed(mappingId, true, "tester");
         pt.deleteMasterPoints(projectId);
         CHECK(!confirmed(), "主站重导入前撤销确认，防止主键复用");
+
+        // RCD 重导入只能清理目标工程映射，不得把同库其他工程一并删除。
+        CHECK(q.exec("INSERT INTO project(id, name) VALUES(2, '其他工程')"), "创建其他工程");
+        const int otherRcd = pt.saveRcdPoint(2, 1, 1, PointType::YX,
+                                             QStringLiteral("其他工程点"), {}, {}, {},
+                                             0, false, {});
+        CHECK(otherRcd > 0
+                  && map.savePointMapping(2, 0, otherRcd, 0, 0, 0.0, "UNMAPPED") > 0,
+              "保存其他工程映射");
+        QString deleteError;
+        CHECK(map.deletePointMappings(projectId, &deleteError) && deleteError.isEmpty(),
+              "按工程清理映射成功");
+        CHECK(!map.hasPointMappings(projectId) && map.hasPointMappings(2),
+              "清理目标工程不影响其他工程映射");
     } // 关闭连接句柄，允许 removeDatabase
 
     QSqlDatabase::removeDatabase(connName);

@@ -26,7 +26,9 @@ struct Entry {
     QString iedName;
     QString ldInst;
     int id = 0;
-    bool valueLeafResolved = true; // SCD解析/存储提供，不能凭路径层数推断SDO为值叶子。
+    // SCD 解析/存储提供；旧记录缺失该元数据时，匹配器仅认可明确的标准值叶子，
+    // 不会凭路径层数把任意 SDO 误判为完整值。
+    bool valueLeafResolved = true;
 };
 
 enum class MatchKind { Exact, Normalized, Partial, Ambiguous, Missing, Invalid };

@@ -4,6 +4,7 @@
 #include "projectdata/import/pendingfileimport.h"
 #include "ui/pages/import/importfilestatus.h"
 #include "projectdata/import/excelimportworker.h"
+#include "projectdata/import/scdwriteworker.h"
 #include "ui/pages/import/filecontentdialog.h"
 #include "ui/pages/import/importpagewidget.h"
 #include "ui/pages/import/importfilerow.h"
@@ -18,6 +19,7 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 #include "xlsxdocument.h"
 
 /// 真实 SQLite、Worker 与窗口集成回归；不启动完整产品或协议服务。
@@ -31,6 +33,7 @@ private slots:
     void registrationRollback_data();
     void registrationRollback();
     void excelWriteRollback();
+    void scdReimportPreservesOtherTables();
     void cimeWriteRollback();
     void rcdDetailsAndSettings();
     void scdAndCimeCounts();
@@ -189,6 +192,7 @@ void ImportUxTest::excelWriteRollback()
     // 注入真实写入失败，验证清旧数据与插新数据可以一起回滚。
     QSqlQuery query(db.projectDb());
     QVERIFY(query.exec("CREATE TRIGGER fail_master BEFORE INSERT ON master_point BEGIN SELECT RAISE(FAIL,'test failure'); END"));
+    // 保留无预览结果的兼容入口，确保 Worker 仍可独立解析并导入。
     ExcelImportWorker writer(m_dir->path(), m_projectId, path, 10, 20, 30);
     connect(&writer, &ExcelImportWorker::finished, this, [&](bool success, const QString &, int) { ok = success; });
     writer.process();
@@ -213,6 +217,54 @@ void ImportUxTest::excelWriteRollback()
     QCOMPARE(db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_RCD).ytOffset, 40);
     QCOMPARE(db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_POINT).yxOffset, 10);
     QCOMPARE(db.importedPointCounts(ProjectManager::FT_POINT).value(QStringLiteral("遥信")), qint64(1));
+}
+
+void ImportUxTest::scdReimportPreservesOtherTables()
+{
+    auto &db = DBManager::instance();
+    const QString reference = QStringLiteral("IED1LD0/GGIO1$ST$Ind1$stVal");
+    const int rcdId = db.saveRcdPoint(m_projectId, 1, 1, PointType::YX,
+        QStringLiteral("RCD点"), {}, {}, reference, 0, false, {});
+    QVERIFY(rcdId > 0);
+    const int compositeId = db.saveRcdPoint(m_projectId, 2, 2, PointType::YX,
+        QStringLiteral("RCD合成点"), {}, {}, QStringLiteral("DST1"), 0, false, {});
+    QVERIFY(compositeId > 0);
+    QVERIFY(db.saveRcdMergedMember(m_projectId, compositeId, 1, reference, true,
+                                   QStringLiteral("子信号")) > 0);
+    QVERIFY(db.saveMasterPoint(m_projectId, 1, QStringLiteral("主站点"), {},
+                               PointType::YX, 1, 1) > 0);
+    QVERIFY(db.saveCimeRecord(QStringLiteral("YX"), QStringLiteral("cime-1"),
+        QStringLiteral("CIME点"), QStringLiteral("站/间隔"), {}, {}, {},
+        QStringLiteral("md5")) > 0);
+
+    IEDInfo ied;
+    ied.name = QStringLiteral("IED1");
+    Point point;
+    point.iedName = ied.name;
+    point.fc = QStringLiteral("ST");
+    point.reference = reference;
+    point.doName = QStringLiteral("Ind1");
+    point.daName = QStringLiteral("stVal");
+    ied.points.append(point);
+
+    ScdWriteWorker worker(m_dir->path(), m_projectId, {ied});
+    QSignalSpy finished(&worker, &ScdWriteWorker::finished);
+    worker.process();
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(finished.first().at(0).toBool());
+
+    QCOMPARE(db.loadRcdPoints(m_projectId).size(), 2);
+    QCOMPARE(db.loadRcdMergedMembers(m_projectId).size(), 1);
+    QVERIFY(db.loadRcdMergedMembers(m_projectId).first().selected);
+    QCOMPARE(db.loadMasterPoints(m_projectId).size(), 1);
+    QCOMPARE(db.loadCimeRecords().size(), 1);
+    const auto mappings = db.loadPointMappings(m_projectId);
+    QCOMPARE(mappings.size(), 2);
+    const auto standard = std::find_if(mappings.cbegin(), mappings.cend(),
+        [rcdId](const PointMappingRecord &mapping) { return mapping.rcdPointId == rcdId; });
+    QVERIFY(standard != mappings.cend());
+    QVERIFY(standard->scdPointId > 0);
+    QVERIFY(standard->masterPointId > 0);
 }
 
 void ImportUxTest::cimeWriteRollback()

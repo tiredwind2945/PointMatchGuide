@@ -6,6 +6,29 @@
 namespace RefMatcher
 {
 
+namespace {
+
+bool hasExplicitValueLeaf(const QString &reference)
+{
+    const QString ref = canonicalReference(reference);
+    const QStringList parts = ref.split('$');
+    if (parts.size() < 4)
+        return false;
+
+    const QString fc = parts.at(1);
+    const QString leaf = parts.constLast();
+    // 兼容旧工程中 da_name 未同步回填、但 Reference 已明确包含值属性的记录。
+    // 这里只识别 IEC 61850 中确定的值叶子，不把任意多层 SDO 路径当成完整值。
+    if (fc == QLatin1String("ST"))
+        return leaf == QLatin1String("stVal") || leaf == QLatin1String("general");
+    if (fc == QLatin1String("MX") && parts.size() >= 5)
+        return (leaf == QLatin1String("f") || leaf == QLatin1String("i"))
+            && parts.at(parts.size() - 2) == QLatin1String("mag");
+    return false;
+}
+
+} // namespace
+
 QString canonicalReference(const QString &reference)
 {
     const QString ref = reference.trimmed();
@@ -96,7 +119,10 @@ MatchResult Index::match(const QString &reference) const
     if (!candidates.isEmpty()) {
         if (candidates.size() > 1)
             return {MatchKind::Ambiguous, candidates};
-        if (!candidates.first().valueLeafResolved)
+        // da_name 是首选依据；旧工程可能只保存了已补全的 Reference，
+        // 此时允许由明确的标准值叶子恢复，不能把合法精确匹配降为部分匹配。
+        if (!candidates.first().valueLeafResolved
+            && !hasExplicitValueLeaf(candidates.first().reference))
             return {MatchKind::Partial, candidates};
         return {candidates.first().reference == reference.trimmed()
                     ? MatchKind::Exact : MatchKind::Normalized, candidates};

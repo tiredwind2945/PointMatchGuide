@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QSqlDatabase>
 #include <QSqlError>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 
 #include <cstdio>
@@ -44,6 +45,9 @@ int main(int argc, char *argv[])
         PointTableStore store;
         store.setDatabase(database);
         store.createTables();
+        QString schemaError;
+        ok &= require(store.validateRcdSchema(&schemaError) && schemaError.isEmpty(),
+                      "新建工程的 RCD 表结构应通过校验");
 
         // 遥信按 RCD 解析顺序插入为 2、1，读取时必须恢复为 1、2。
         ok &= require(store.saveRcdPoint(1, 2, 1002, PointType::YX,
@@ -80,12 +84,20 @@ int main(int argc, char *argv[])
                           && points.value(2).orderIndex == 1,
                       "遥测必须使用独立顺序空间");
 
+        QString duplicateError;
         ok &= require(store.saveRcdPoint(1, 1, 1003, PointType::YX,
-                                         QStringLiteral("重复顺序"), {}, {}, {}, 0, false, {}) < 0,
+                                         QStringLiteral("重复顺序"), {}, {}, {}, 0, false,
+                                         {}, {}, &duplicateError) < 0,
                       "同工程同类型的重复顺序必须拒绝保存");
+        ok &= require(duplicateError.contains(QStringLiteral("UNIQUE"), Qt::CaseInsensitive),
+                      "重复顺序必须返回真实唯一约束错误");
+        QString invalidOrderError;
         ok &= require(store.saveRcdPoint(1, 0, 1004, PointType::YX,
-                                         QStringLiteral("非法顺序"), {}, {}, {}, 0, false, {}) < 0,
+                                         QStringLiteral("非法顺序"), {}, {}, {}, 0, false,
+                                         {}, {}, &invalidOrderError) < 0,
                       "非正顺序必须拒绝保存");
+        ok &= require(invalidOrderError.contains(QStringLiteral("orderIndex")),
+                      "非法顺序必须返回可定位的参数错误");
 
         // 参与量描述/别名必须和引用一起落库；切换选择不能覆盖元数据。
         const int rcdId = points.constFirst().id;
@@ -108,7 +120,9 @@ int main(int argc, char *argv[])
             "选择切换不丢失描述");
 
         // RCD 重导入只能清理当前工程，不能影响其他工程的顺序任务。
-        store.deleteRcdPoints(1);
+        QString deleteError;
+        ok &= require(store.deleteRcdPoints(1, &deleteError) && deleteError.isEmpty(),
+                      "删除当前工程 RCD 数据应成功");
         ok &= require(store.loadRcdPoints(1).isEmpty(), "删除当前工程的 RCD 点");
         ok &= require(store.loadRcdMergedMembers(1).isEmpty(), "重导入清理旧参与量及其描述");
         const auto otherProjectPoints = store.loadRcdPoints(2);
@@ -119,5 +133,37 @@ int main(int argc, char *argv[])
         database.close();
     }
     QSqlDatabase::removeDatabase(connectionName);
+
+    // 历史表只诊断、不补列：导入层据此在清库前拒绝并提示新建工程。
+    const QString oldConnectionName = QStringLiteral("point_table_store_old_schema_test");
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), oldConnectionName);
+        database.setDatabaseName(temporaryDir.filePath(QStringLiteral("old-project.db")));
+        ok &= require(database.open(), "应打开历史结构测试库");
+        QSqlQuery schema(database);
+        ok &= require(schema.exec(
+            "CREATE TABLE rcd_point (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, "
+            "order_index INTEGER NOT NULL, point_no INTEGER, point_type INTEGER, name TEXT, "
+            "description TEXT, alias TEXT, reference TEXT, negative INTEGER, time_tag INTEGER, "
+            "private_info TEXT, remark TEXT)"), "应创建缺少诊断字段的历史 RCD 表");
+        ok &= require(schema.exec(
+            "CREATE TABLE rcd_merged_member (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, "
+            "rcd_point_id INTEGER NOT NULL, sequence_no INTEGER NOT NULL, reference TEXT NOT NULL, "
+            "is_selected INTEGER NOT NULL DEFAULT 0)"), "应创建缺少元数据字段的历史合并成员表");
+
+        PointTableStore store;
+        store.setDatabase(database);
+        QString schemaError;
+        ok &= require(!store.validateRcdSchema(&schemaError), "历史 RCD 表结构必须被拒绝");
+        ok &= require(schemaError.contains(QStringLiteral("rcd_point"))
+                          && schemaError.contains(QStringLiteral("merged_errors"))
+                          && schemaError.contains(QStringLiteral("rcd_merged_member"))
+                          && schemaError.contains(QStringLiteral("description"))
+                          && schemaError.contains(QStringLiteral("alias"))
+                          && schemaError.contains(QStringLiteral("不迁移历史库")),
+                      "历史库诊断必须列出缺失字段和处理方式");
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(oldConnectionName);
     return ok ? 0 : 1;
 }

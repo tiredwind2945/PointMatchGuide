@@ -129,6 +129,8 @@ cmake -S src -B .build/release \
 cmake --build .build/release
 ```
 
+Unix Makefiles、Ninja 等单配置生成器未指定 `CMAKE_BUILD_TYPE` 时默认使用 `Release`；仍可显式传入 `Debug`、`RelWithDebInfo` 或 `MinSizeRel`。Visual Studio 等多配置生成器继续在构建阶段选择配置。
+
 默认 `BUILD_TESTING=OFF`，全量构建只生成 `pointmatchguide` 及其必要依赖，不构建测试、诊断程序或编译回归目标，也不要求 Qt Test 模块。Qt Creator 中可在项目的 CMake 配置里将 `BUILD_TESTING` 设为 `OFF` 后重新配置。
 
 已有构建目录如果曾开启测试，需要显式传入 `-DBUILD_TESTING=OFF` 重新配置；不必清理已有产物。临时只构建主程序时，无论测试开关如何设置，都可以指定目标：
@@ -141,6 +143,7 @@ cmake --build .build/release --target pointmatchguide --parallel
 
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
+| `CMAKE_BUILD_TYPE` | `Release`（仅单配置生成器） | 选择优化、调试信息及断言配置 |
 | `BUILD_TESTING` | `OFF` | 显式开启测试、协议诊断程序和编译回归目标；开启后需要 Qt Test |
 | `DEP_ROOT` | 仓库根目录下 `install` | 产物输出根目录 |
 | `POWERCOMM_QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | PowerCommCore 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
@@ -206,18 +209,18 @@ CMake 已按职责接入以下 CTest 用例：
 
 ```powershell
 # Windows：复用已有 Release 产物，生成 dist 下的单文件程序
-.\package_windows.bat
+.\packaging\package_windows.bat
 
 # 先构建再打包
-.\package_windows.bat -Build
+.\packaging\package_windows.bat -Build
 ```
 
 ```bash
 # Linux：默认生成单文件 .run
-./package_linux.sh
+./packaging/package_linux.sh
 
 # 仅生成目录包
-./package_linux.sh --dir
+./packaging/package_linux.sh --dir
 ```
 
 Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。Linux 打包机须安装 `fcitx-frontend-qt5`，脚本会把 Fcitx 输入上下文插件及 Qt5DBus/FcitxQt5 依赖收入发布包并在缺失时停止打包；目录包应通过根目录的 `run.sh` 启动，以设置私有 Qt 插件路径和输入法模块。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
@@ -274,9 +277,10 @@ pointmatchguide/
 │   └── docs/                模块及架构设计文档
 ├── database/                SQLite 目标表结构与数据库设计文档
 ├── 3rdparty/                本项目直接使用的 QXlsx
-├── packaging/windows/       Windows SFX 打包资源
+├── packaging/               Windows/Linux 发布打包脚本与辅助资源
+│   ├── package_windows.bat  Windows 单文件打包
+│   ├── package_linux.sh     Linux 单文件/目录打包
+│   └── tools/               Windows SFX 模块与清单
 ├── doc/                     用户手册、规范与参考资料
-├── testfile/                示例工程文件和测试数据
-├── package_windows.bat      Windows 单文件打包
-└── package_linux.sh         Linux 单文件/目录打包
+└── testfile/                示例工程文件和测试数据
 ```

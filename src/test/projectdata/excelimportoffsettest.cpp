@@ -1,10 +1,12 @@
 #include "projectdata/import/excelimportworker.h"
+#include "projectdata/import/masterpointtablepreview.h"
 #include "store/configuration/pointtableimportconfigstore.h"
 #include "store/pointdata/pointtablestore.h"
 #include "ui/pages/import/masteroffsetdialog.h"
 #include "projectdata/pointtypes.h"
 
 #include <QApplication>
+#include <QLabel>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QTemporaryDir>
@@ -33,6 +35,30 @@ void testMasterOffsetDialog()
     CHECK(dlg.yxOffset() == 0, "默认遥信偏移量为 0");
     CHECK(dlg.ycOffset() == 0, "默认遥测偏移量为 0");
     CHECK(dlg.ykOffset() == 0, "默认遥控偏移量为 0");
+
+    MasterPointTypeSummary yx;
+    yx.hasPoints = true;
+    yx.minimumPointNo = 0;
+    yx.pointCount = 10;
+    MasterPointTypeSummary yc;
+    yc.hasPoints = true;
+    yc.minimumPointNo = 100;
+    yc.pointCount = 6;
+    dlg.setPointSummaries(yx, yc, {});
+    dlg.setOffsets(1, -10, 5);
+
+    const auto *yxOriginal = dlg.findChild<QLabel *>(QStringLiteral("lbl_yx_original"));
+    const auto *yxAdjusted = dlg.findChild<QLabel *>(QStringLiteral("lbl_yx_adjusted"));
+    const auto *ycAdjusted = dlg.findChild<QLabel *>(QStringLiteral("lbl_yc_adjusted"));
+    const auto *ykOriginal = dlg.findChild<QLabel *>(QStringLiteral("lbl_yk_original"));
+    CHECK(yxOriginal && yxOriginal->text() == QStringLiteral("0"),
+          "显示遥信原始最小点号");
+    CHECK(yxAdjusted && yxAdjusted->text() == QStringLiteral("1"),
+          "遥信导入后起始号跟随偏移量");
+    CHECK(ycAdjusted && ycAdjusted->text() == QStringLiteral("90"),
+          "遥测支持负偏移起始号预览");
+    CHECK(ykOriginal && ykOriginal->text() == QStringLiteral("无数据"),
+          "文件无对应点类型时显示无数据");
 }
 
 void testExcelImportWorkerOffset()
@@ -104,6 +130,15 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
         CHECK(workbook.saveAs(filePath), "保存两列主站点表");
     }
 
+    // 导入前预览与实际导入复用同一份解析结果。
+    const MasterPointTablePreview preview = loadMasterPointTablePreview(filePath);
+    CHECK(preview.isValid(), "解析主站点表起始号预览");
+    if (preview.isValid()) {
+        CHECK(preview.yx.pointCount == yxCount, "预览遥信点数正确");
+        CHECK(preview.yc.pointCount == ycCount, "预览遥测点数正确");
+        CHECK(!preview.yk.hasPoints, "预览识别无遥控数据");
+    }
+
     const QString connectionName = QStringLiteral("test_header_conn");
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
@@ -119,7 +154,8 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
             importConfigStore.createTables();
             CHECK(store.saveMasterPoint(1, 999, QStringLiteral("old"), QStringLiteral("old"),
                                         PointType::YX, 999, 1) > 0, "保存待替换旧点表");
-            ExcelImportWorker worker(directory.path(), 1, filePath);
+            ExcelImportWorker worker(directory.path(), 1, filePath, 0, 0, 0,
+                                     preview.pointTable);
             int finishedCount = 0;
             int savedCount = 0;
             bool succeeded = false;

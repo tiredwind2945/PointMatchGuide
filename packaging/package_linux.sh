@@ -43,7 +43,8 @@ for arg in "$@"; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$SCRIPT_DIR"
+# 脚本位于 packaging/，仓库根目录是脚本目录的上一级。
+REPO_ROOT="$(dirname "$SCRIPT_DIR")"
 VERSION="1.2.0"
 DIST_DIR="${OUT_DIR:-$(dirname "$REPO_ROOT")/dist}"
 PKG_NAME="PointMatchGuide_${VERSION}"

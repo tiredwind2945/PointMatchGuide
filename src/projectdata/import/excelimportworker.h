@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QList>
+#include <memory>
 #include "integration/powercomm/dataparsers.h"
 
 class QSqlDatabase;
@@ -27,6 +28,10 @@ public:
     /// @param ykOffset   遥控点号偏移量
     ExcelImportWorker(const QString &projectDir, int projectId, const QString &filePath,
                      int yxOffset = 0, int ycOffset = 0, int ykOffset = 0);
+    /// 复用导入前预览的解析结果，避免再次读取同一份 XLSX。
+    ExcelImportWorker(const QString &projectDir, int projectId, const QString &filePath,
+                     int yxOffset, int ycOffset, int ykOffset,
+                     std::shared_ptr<const XlsxPointTable> parsedPointTable);
 
 signals:
     /// 阶段文本（用于更新进度框标签）
@@ -50,4 +55,5 @@ private:
     int m_yxOffset = 0;
     int m_ycOffset = 0;
     int m_ykOffset = 0;
+    std::shared_ptr<const XlsxPointTable> m_parsedPointTable;
 };

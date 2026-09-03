@@ -355,7 +355,7 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
 | 桌面 UI、SQLite、IEC 104、MMS | 支持 | 支持 |
 | MMS 102 端口 | 通常可直接绑定 | 特权端口，需要提升权限 |
 | GOOSE 原始套接字 | 当前不作为正式支持路径 | 支持，需要 root/CAP_NET_RAW |
-| 发布打包 | `package_windows.bat`、windeployqt、7-Zip | `package_linux.sh`、linuxdeployqt/ldd |
+| 发布打包 | `packaging/package_windows.bat`、windeployqt、7-Zip | `packaging/package_linux.sh`、linuxdeployqt/ldd |
 | 网络系统依赖 | Winsock、IP Helper 等 | POSIX socket 与平台网络库 |
 
 平台差异应收敛在协议适配、网络辅助和打包层，业务规则与 Store 接口保持一致。

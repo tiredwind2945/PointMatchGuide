@@ -6,14 +6,14 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>560</width>
-    <height>340</height>
+    <width>700</width>
+    <height>390</height>
    </rect>
   </property>
   <property name="minimumSize">
    <size>
-    <width>560</width>
-    <height>340</height>
+    <width>700</width>
+    <height>390</height>
    </size>
   </property>
   <property name="windowTitle">
@@ -39,7 +39,7 @@
     <widget class="QLabel" name="lbl_tip">
      <property name="role" stdset="0"><string notr="true">secondary</string></property>
      <property name="text">
-      <string>导入主站点表时可设置点号偏移增量。例如：文件中遥信点号为 0-9，设置偏移量为 1 后，数据库与界面将直接显示为 1-10。</string>
+      <string>下方显示当前文件各类点的最小点号。修改偏移量后，可在导入前确认实际起始号。</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>
@@ -51,7 +51,7 @@
      <property name="title">
       <string>点号偏移设置</string>
      </property>
-     <layout class="QFormLayout" name="form_layout">
+     <layout class="QGridLayout" name="grid_offset">
       <property name="horizontalSpacing">
        <number>12</number>
       </property>
@@ -81,14 +81,90 @@
         </property>
        </widget>
       </item>
+      <item row="0" column="2" colspan="3">
+       <spacer name="spacer_all">
+        <property name="orientation">
+         <enum>Qt::Horizontal</enum>
+        </property>
+        <property name="sizeHint" stdset="0">
+         <size>
+          <width>40</width>
+          <height>20</height>
+         </size>
+        </property>
+       </spacer>
+      </item>
       <item row="1" column="0">
-       <widget class="QLabel" name="lbl_yx">
+       <widget class="QLabel" name="lbl_type_header">
         <property name="text">
-         <string>遥信点号偏移:</string>
+         <string>点位类型</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
         </property>
        </widget>
       </item>
       <item row="1" column="1">
+       <widget class="QLabel" name="lbl_original_header">
+        <property name="text">
+         <string>原始起始号</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="2">
+       <widget class="QLabel" name="lbl_offset_header">
+        <property name="text">
+         <string>偏移量</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="3">
+       <widget class="QLabel" name="lbl_adjusted_header">
+        <property name="text">
+         <string>导入后起始号</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="4">
+       <widget class="QLabel" name="lbl_count_header">
+        <property name="text">
+         <string>点位数量</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="lbl_yx">
+        <property name="text">
+         <string>遥信</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QLabel" name="lbl_yx_original">
+        <property name="text">
+         <string>无数据</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="2">
        <widget class="QSpinBox" name="spb_yx_offset">
         <property name="minimum">
          <number>-100000</number>
@@ -101,14 +177,47 @@
         </property>
        </widget>
       </item>
-      <item row="2" column="0">
-       <widget class="QLabel" name="lbl_yc">
+      <item row="2" column="3">
+       <widget class="QLabel" name="lbl_yx_adjusted">
         <property name="text">
-         <string>遥测点号偏移:</string>
+         <string>—</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
         </property>
        </widget>
       </item>
-      <item row="2" column="1">
+      <item row="2" column="4">
+       <widget class="QLabel" name="lbl_yx_count">
+        <property name="text">
+         <string>0</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
+       <widget class="QLabel" name="lbl_yc">
+        <property name="text">
+         <string>遥测</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="1">
+       <widget class="QLabel" name="lbl_yc_original">
+        <property name="text">
+         <string>无数据</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="2">
        <widget class="QSpinBox" name="spb_yc_offset">
         <property name="minimum">
          <number>-100000</number>
@@ -121,14 +230,47 @@
         </property>
        </widget>
       </item>
-      <item row="3" column="0">
-       <widget class="QLabel" name="lbl_yk">
+      <item row="3" column="3">
+       <widget class="QLabel" name="lbl_yc_adjusted">
         <property name="text">
-         <string>遥控点号偏移:</string>
+         <string>—</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
         </property>
        </widget>
       </item>
-      <item row="3" column="1">
+      <item row="3" column="4">
+       <widget class="QLabel" name="lbl_yc_count">
+        <property name="text">
+         <string>0</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="0">
+       <widget class="QLabel" name="lbl_yk">
+        <property name="text">
+         <string>遥控</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1">
+       <widget class="QLabel" name="lbl_yk_original">
+        <property name="text">
+         <string>无数据</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="2">
        <widget class="QSpinBox" name="spb_yk_offset">
         <property name="minimum">
          <number>-100000</number>
@@ -138,6 +280,26 @@
         </property>
         <property name="value">
          <number>0</number>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="3">
+       <widget class="QLabel" name="lbl_yk_adjusted">
+        <property name="text">
+         <string>—</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="4">
+       <widget class="QLabel" name="lbl_yk_count">
+        <property name="text">
+         <string>0</string>
+        </property>
+        <property name="alignment">
+         <set>Qt::AlignCenter</set>
         </property>
        </widget>
       </item>

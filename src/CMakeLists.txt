@@ -5,6 +5,14 @@ project(PointMatchGuide
     LANGUAGES CXX
 )
 
+# Unix Makefiles、Ninja 等单配置生成器未指定构建类型时默认使用 Release。
+# 用户显式传入 Debug、RelWithDebInfo 或 MinSizeRel 时保留其选择；多配置生成器由构建阶段选择配置。
+if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "构建类型" FORCE)
+    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS
+        Debug Release RelWithDebInfo MinSizeRel)
+endif()
+
 # 日常只构建主程序及其依赖；测试、诊断程序和编译回归需显式开启。
 option(BUILD_TESTING "构建 PointMatchGuide 测试和诊断程序" OFF)
 if(BUILD_TESTING)

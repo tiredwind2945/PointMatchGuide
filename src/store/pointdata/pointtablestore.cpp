@@ -5,10 +5,32 @@
 #include <QSqlError>
 #include <QDebug>
 #include <QHash>
+#include <QSet>
 #include <QJsonDocument>
 #include <QJsonArray>
 
 namespace {
+
+void assignError(QString *error, const QString &message)
+{
+    if (error)
+        *error = message;
+}
+
+/// 读取表字段用于当前结构校验；不执行 ALTER 或任何数据迁移。
+bool tableColumns(const QSqlDatabase &db, const QString &table,
+                  QSet<QString> *columns, QString *error)
+{
+    QSqlQuery query(db);
+    if (!query.exec(QStringLiteral("PRAGMA table_info(%1)").arg(table))) {
+        assignError(error, QStringLiteral("无法读取表 %1 结构：%2")
+                               .arg(table, query.lastError().text()));
+        return false;
+    }
+    while (query.next())
+        columns->insert(query.value(1).toString());
+    return true;
+}
 
 // 公式诊断与引用一起作为导入快照保存；损坏的诊断数据不可静默当作无错误。
 QStringList decodeMergedErrors(const QString &json)
@@ -50,6 +72,63 @@ void hydrateMergedMembers(const QSqlDatabase &db, QVector<RcdPointRecord> &point
 }
 
 }  // namespace
+
+bool PointTableStore::validateRcdSchema(QString *error) const
+{
+    if (!m_db.isValid() || !m_db.isOpen()) {
+        assignError(error, QStringLiteral("工程数据库未打开。"));
+        return false;
+    }
+
+    const struct RequiredTable {
+        QString name;
+        QStringList columns;
+    } requiredTables[] = {
+        {QStringLiteral("rcd_point"),
+         {QStringLiteral("id"), QStringLiteral("project_id"), QStringLiteral("order_index"),
+          QStringLiteral("point_no"), QStringLiteral("point_type"), QStringLiteral("name"),
+          QStringLiteral("description"), QStringLiteral("alias"), QStringLiteral("reference"),
+          QStringLiteral("negative"), QStringLiteral("time_tag"), QStringLiteral("private_info"),
+          QStringLiteral("merged_errors"), QStringLiteral("remark")}},
+        {QStringLiteral("rcd_merged_member"),
+         {QStringLiteral("id"), QStringLiteral("project_id"), QStringLiteral("rcd_point_id"),
+          QStringLiteral("sequence_no"), QStringLiteral("reference"), QStringLiteral("is_selected"),
+          QStringLiteral("description"), QStringLiteral("alias")}}
+    };
+
+    QStringList issues;
+    for (const auto &required : requiredTables) {
+        QSet<QString> actual;
+        QString queryError;
+        if (!tableColumns(m_db, required.name, &actual, &queryError)) {
+            assignError(error, queryError);
+            return false;
+        }
+        if (actual.isEmpty()) {
+            issues.append(QStringLiteral("缺少表 %1").arg(required.name));
+            continue;
+        }
+        QStringList missing;
+        for (const auto &column : required.columns) {
+            if (!actual.contains(column))
+                missing.append(column);
+        }
+        if (!missing.isEmpty()) {
+            issues.append(QStringLiteral("%1 缺少字段 %2")
+                              .arg(required.name, missing.join(QStringLiteral("、"))));
+        }
+    }
+
+    if (issues.isEmpty()) {
+        assignError(error, QString());
+        return true;
+    }
+    assignError(error,
+                QStringLiteral("工程数据库不是当前表结构：%1。"
+                               "本程序不迁移历史库，请使用当前版本新建工程后重新导入。")
+                    .arg(issues.join(QStringLiteral("；"))));
+    return false;
+}
 
 void PointTableStore::createTables()
 {
@@ -153,21 +232,29 @@ int PointTableStore::saveRcdPoint(int projectId,
                              const QString &name, const QString &description,
                              const QString &alias, const QString &reference,
                              int negative, bool timeTag,
-                             const QString &privateInfo, const QStringList &mergedErrors)
+                             const QString &privateInfo, const QStringList &mergedErrors,
+                             QString *error)
 {
+    assignError(error, QString());
     if (projectId <= 0 || orderIndex <= 0) {
+        assignError(error, QStringLiteral("工程 ID 或类型内顺序无效（projectId=%1, orderIndex=%2）")
+                               .arg(projectId).arg(orderIndex));
         qWarning() << "Reject RCD point with invalid project/order:"
                    << projectId << orderIndex;
         return -1;
     }
 
     QSqlQuery query(m_db);
-    query.prepare(
+    if (!query.prepare(
         "INSERT INTO rcd_point "
         "  (project_id, order_index, point_no, point_type, name, description, alias,"
         "   reference, negative, time_tag, private_info, merged_errors)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    );
+    )) {
+        assignError(error, query.lastError().text());
+        qWarning() << "Prepare rcd_point insert failed:" << query.lastError().text();
+        return -1;
+    }
     query.addBindValue(projectId);
     query.addBindValue(orderIndex);
     query.addBindValue(pointNo);
@@ -183,7 +270,8 @@ int PointTableStore::saveRcdPoint(int projectId,
                                        .toJson(QJsonDocument::Compact)));
 
     if (!query.exec()) {
-        QString err = query.lastError().text();
+        const QString err = query.lastError().text();
+        assignError(error, err);
         qWarning() << "Save rcd_point failed:" << err
                    << "projectId=" << projectId << "pointNo=" << pointNo;
         return -1;
@@ -296,15 +384,23 @@ RcdPointRecord PointTableStore::loadRcdPointByPointNo(int projectId, int pointNo
 
 int PointTableStore::saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
                                          const QString &reference, bool selected,
-                                         const QString &description, const QString &alias)
+                                         const QString &description, const QString &alias,
+                                         QString *error)
 {
-    if (projectId <= 0 || rcdPointId <= 0 || sequenceNo <= 0 || reference.trimmed().isEmpty())
+    assignError(error, QString());
+    if (projectId <= 0 || rcdPointId <= 0 || sequenceNo <= 0 || reference.trimmed().isEmpty()) {
+        assignError(error, QStringLiteral("合并成员的工程、RCD 点、顺序或 Reference 无效。"));
         return -1;
+    }
 
     QSqlQuery query(m_db);
-    query.prepare("INSERT INTO rcd_merged_member "
-                  "(project_id, rcd_point_id, sequence_no, reference, is_selected, description, alias) "
-                  "VALUES (?, ?, ?, ?, ?, ?, ?)");
+    if (!query.prepare("INSERT INTO rcd_merged_member "
+                       "(project_id, rcd_point_id, sequence_no, reference, is_selected, description, alias) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+        assignError(error, query.lastError().text());
+        qWarning() << "Prepare RCD merged member insert failed:" << query.lastError().text();
+        return -1;
+    }
     query.addBindValue(projectId);
     query.addBindValue(rcdPointId);
     query.addBindValue(sequenceNo);
@@ -313,6 +409,7 @@ int PointTableStore::saveRcdMergedMember(int projectId, int rcdPointId, int sequ
     query.addBindValue(description);
     query.addBindValue(alias);
     if (!query.exec()) {
+        assignError(error, query.lastError().text());
         qWarning() << "Save RCD merged member failed:" << query.lastError().text();
         return -1;
     }
@@ -386,15 +483,33 @@ bool PointTableStore::selectRcdMergedMember(int projectId, int rcdPointId, int m
 }
 
 
-void PointTableStore::deleteRcdPoints(int projectId)
+bool PointTableStore::deleteRcdPoints(int projectId, QString *error)
 {
+    assignError(error, QString());
+    if (projectId <= 0) {
+        assignError(error, QStringLiteral("清理 RCD 数据时工程 ID 无效。"));
+        return false;
+    }
     QSqlQuery q(m_db);
-    q.prepare("DELETE FROM rcd_merged_member WHERE project_id=?");
+    if (!q.prepare("DELETE FROM rcd_merged_member WHERE project_id=?")) {
+        assignError(error, QStringLiteral("准备清理 RCD 合并成员失败：%1").arg(q.lastError().text()));
+        return false;
+    }
     q.addBindValue(projectId);
-    q.exec();
-    q.prepare("DELETE FROM rcd_point WHERE project_id=?");
+    if (!q.exec()) {
+        assignError(error, QStringLiteral("清理 RCD 合并成员失败：%1").arg(q.lastError().text()));
+        return false;
+    }
+    if (!q.prepare("DELETE FROM rcd_point WHERE project_id=?")) {
+        assignError(error, QStringLiteral("准备清理 RCD 点表失败：%1").arg(q.lastError().text()));
+        return false;
+    }
     q.addBindValue(projectId);
-    q.exec();
+    if (!q.exec()) {
+        assignError(error, QStringLiteral("清理 RCD 点表失败：%1").arg(q.lastError().text()));
+        return false;
+    }
+    return true;
 }
 
 // ====================================================================

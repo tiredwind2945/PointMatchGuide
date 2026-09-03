@@ -155,6 +155,7 @@ add_test(NAME scdversion COMMAND pmg_scdversion_test)
 add_executable(pmg_excelimportoffset_test
     test/projectdata/excelimportoffsettest.cpp
     projectdata/import/excelimportworker.cpp
+    projectdata/import/masterpointtablepreview.cpp
     projectdata/mapping/mappingrebuild.cpp
     projectdata/matching/refmatcher.cpp
     projectdata/matching/gatewaynetworkpolicy.cpp

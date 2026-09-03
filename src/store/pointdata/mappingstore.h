@@ -46,7 +46,8 @@ public:
                                  const QString &reason = QString());
     /// 删除单条映射
     bool deletePointMapping(int mappingId);
-    void deletePointMappings(int projectId);
+    /// 删除指定工程的映射，供导入事务感知并回滚清理失败。
+    bool deletePointMappings(int projectId, QString *error = nullptr);
 
     /// 清空本表族数据（point_mapping）
     void clearAll();

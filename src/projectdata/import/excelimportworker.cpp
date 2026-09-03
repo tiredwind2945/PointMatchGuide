@@ -12,16 +12,27 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QDebug>
+#include <utility>
 
 ExcelImportWorker::ExcelImportWorker(const QString &projectDir, int projectId,
                                      const QString &filePath,
                                      int yxOffset, int ycOffset, int ykOffset)
+    : ExcelImportWorker(projectDir, projectId, filePath,
+                        yxOffset, ycOffset, ykOffset, {})
+{
+}
+
+ExcelImportWorker::ExcelImportWorker(
+    const QString &projectDir, int projectId, const QString &filePath,
+    int yxOffset, int ycOffset, int ykOffset,
+    std::shared_ptr<const XlsxPointTable> parsedPointTable)
     : m_projectDir(projectDir)
     , m_projectId(projectId)
     , m_filePath(filePath)
     , m_yxOffset(yxOffset)
     , m_ycOffset(ycOffset)
     , m_ykOffset(ykOffset)
+    , m_parsedPointTable(std::move(parsedPointTable))
 {
     // 每个实例使用唯一连接名：重复导入时旧连接已移除，避免 addDatabase 命名冲突
     m_connName = QStringLiteral("excel_worker_%1").arg(
@@ -47,14 +58,20 @@ void ExcelImportWorker::closeConnection()
 
 void ExcelImportWorker::process()
 {
-    // 1. 解析（工作线程中执行，不阻塞主线程事件循环）
-    emit progressText(QStringLiteral("正在解析遥信/遥测/遥控表..."));
-    const auto parseResult = XlsxParser::parse(m_filePath);
-    if (!parseResult) {
-        emit finished(false, parseResult.error().message, 0);
-        return;
+    // 1. 优先复用导入前预览已解析的点表；独立调用 Worker 时仍保留后台解析能力。
+    XlsxPointTable parsedPointTable;
+    if (!m_parsedPointTable) {
+        emit progressText(QStringLiteral("正在解析遥信/遥测/遥控表..."));
+        const auto parseResult = XlsxParser::parse(m_filePath);
+        if (!parseResult) {
+            emit finished(false, parseResult.error().message, 0);
+            return;
+        }
+        parsedPointTable = parseResult.value();
     }
-    const XlsxPointTable &pointTable = parseResult.value();
+    const XlsxPointTable &pointTable = m_parsedPointTable
+        ? *m_parsedPointTable
+        : parsedPointTable;
     const auto &yxList = pointTable.yxPoints;
     const auto &ycList = pointTable.ycPoints;
     const auto &ykList = pointTable.ykPoints;

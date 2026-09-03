@@ -254,6 +254,8 @@ private slots:
     void childSignalNames();
     void duplicateChildNamesStayDistinct();
     void importedRcdNames();
+    void outdatedRcdSchemaIsReported();
+    void rcdWriteErrorIsReportedAndRolledBack();
     void fieldProjectSelection();
 private:
     std::unique_ptr<QTemporaryDir> m_directory;
@@ -1044,6 +1046,91 @@ void SequenceForwardingSelectionTest::importedRcdNames()
     page.controller->reloadTaskTables();
     QCOMPARE(page.table(PointType::YC)->rowCount(), 1);
     QCOMPARE(page.table(PointType::YC)->item(0, Child)->text(), QStringLiteral("B相电流"));
+}
+
+void SequenceForwardingSelectionTest::outdatedRcdSchemaIsReported()
+{
+    auto &db = DBManager::instance();
+    QSqlQuery schema(db.projectDb());
+    // 构造真实工程中曾出现的旧表：导入只能诊断，不得自动补列。
+    QVERIFY(schema.exec("DROP TABLE point_mapping"));
+    QVERIFY(schema.exec("DROP TABLE rcd_merged_member"));
+    QVERIFY(schema.exec("DROP TABLE rcd_point"));
+    QVERIFY(schema.exec(
+        "CREATE TABLE rcd_point (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, "
+        "order_index INTEGER NOT NULL, point_no INTEGER, point_type INTEGER, name TEXT, "
+        "description TEXT, alias TEXT, reference TEXT, negative INTEGER, time_tag INTEGER, "
+        "private_info TEXT, remark TEXT)"));
+    QVERIFY(schema.exec(
+        "CREATE TABLE rcd_merged_member (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "project_id INTEGER NOT NULL, rcd_point_id INTEGER NOT NULL, sequence_no INTEGER NOT NULL, "
+        "reference TEXT NOT NULL, is_selected INTEGER NOT NULL DEFAULT 0)"));
+    QVERIFY(schema.exec(QStringLiteral(
+        "INSERT INTO rcd_point(project_id, order_index, point_no, point_type, name) "
+        "VALUES(%1, 1, 99, %2, 'old')")
+        .arg(db.currentProjectId()).arg(PointType::YX)));
+
+    const QString content = QStringLiteral(
+        "<!Entity=RCD>\n<遥信转发信息>\n"
+        "@ sn yx_no reference des alias type negative timeTag private\n"
+        "# 1 1 IEDLD/GGIO1$ST$Ind1$stVal 遥信 NULL SinglePoint Positive true NULL\n"
+        "</遥信转发信息>\n");
+    QFile source(m_directory->filePath("old-schema.rcd"));
+    QVERIFY(source.open(QIODevice::WriteOnly));
+    QCOMPARE(source.write(content.toUtf8()), qint64(content.toUtf8().size()));
+    source.close();
+
+    RcdImportWorker importer(m_directory->path(), db.currentProjectId(), source.fileName());
+    QSignalSpy imported(&importer, &RcdImportWorker::finished);
+    importer.process();
+    QCOMPARE(imported.count(), 1);
+    QVERIFY(!imported.at(0).at(0).toBool());
+    const QString error = imported.at(0).at(1).toString();
+    QVERIFY(error.contains(QStringLiteral("merged_errors")));
+    QVERIFY(error.contains(QStringLiteral("description")));
+    QVERIFY(error.contains(QStringLiteral("alias")));
+    QVERIFY(error.contains(QStringLiteral("不迁移历史库")));
+    QVERIFY(!error.contains(QStringLiteral("顺序重复")));
+    QVERIFY(schema.exec("SELECT COUNT(*) FROM rcd_point WHERE point_no=99"));
+    QVERIFY(schema.next());
+    QCOMPARE(schema.value(0).toInt(), 1); // 结构校验在清库前失败，原数据必须保留。
+}
+
+void SequenceForwardingSelectionTest::rcdWriteErrorIsReportedAndRolledBack()
+{
+    auto &db = DBManager::instance();
+    const int project = db.currentProjectId();
+    QVERIFY(db.saveRcdPoint(project, 1, 99, PointType::YX,
+                            QStringLiteral("旧 RCD 点"), {}, {}, {}, 0, false, {}) > 0);
+    QSqlQuery failure(db.projectDb());
+    QVERIFY(failure.exec(
+        "CREATE TRIGGER reject_rcd_insert BEFORE INSERT ON rcd_point "
+        "BEGIN SELECT RAISE(ABORT, 'test rcd write failure'); END"));
+
+    const QString content = QStringLiteral(
+        "<!Entity=RCD>\n<遥信转发信息>\n"
+        "@ sn yx_no reference des alias type negative timeTag private\n"
+        "# 1 1 IEDLD/GGIO1$ST$Ind1$stVal 遥信一 NULL SinglePoint Positive true NULL\n"
+        "# 2 2 IEDLD/GGIO1$ST$Ind2$stVal 遥信二 NULL SinglePoint Positive true NULL\n"
+        "</遥信转发信息>\n");
+    QFile source(m_directory->filePath("write-failure.rcd"));
+    QVERIFY(source.open(QIODevice::WriteOnly));
+    const QByteArray bytes = content.toUtf8();
+    QCOMPARE(source.write(bytes), qint64(bytes.size()));
+    source.close();
+
+    RcdImportWorker importer(m_directory->path(), project, source.fileName());
+    QSignalSpy imported(&importer, &RcdImportWorker::finished);
+    importer.process();
+    QCOMPARE(imported.count(), 1);
+    QVERIFY(!imported.at(0).at(0).toBool());
+    const QString error = imported.at(0).at(1).toString();
+    QVERIFY(error.contains(QStringLiteral("保存遥信第 1 条失败")));
+    QVERIFY(error.contains(QStringLiteral("test rcd write failure")));
+    QVERIFY(!error.contains(QStringLiteral("存在无效或重复的类型内顺序")));
+    QVERIFY(failure.exec("SELECT COUNT(*) FROM rcd_point WHERE point_no=99"));
+    QVERIFY(failure.next());
+    QCOMPARE(failure.value(0).toInt(), 1); // 清库和首条写入与失败一起回滚。
 }
 
 void SequenceForwardingSelectionTest::fieldProjectSelection()

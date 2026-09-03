@@ -97,6 +97,15 @@ void RcdImportWorker::process()
         IedStore iedStore;
         iedStore.setDatabase(conn);
 
+        // 导入依赖当前表结构；项目明确不迁移历史库，因此在清理旧数据前
+        // 给出精确字段诊断，避免把结构错误误报成顺序重复。
+        if (!ptStore.validateRcdSchema(&error)) {
+            error.prepend(QStringLiteral("RCD 数据写库失败："));
+            conn.close();
+            emit finished(false, error, 0);
+            return;
+        }
+
         // 2. 写库：清空旧 RCD 数据 + 批量插入（显式事务，避免逐条提交导致卡顿）
         emit progressText(QStringLiteral("正在保存 RCD 点表（共 %1 点）...").arg(totalPoints));
         if (!conn.transaction()) {
@@ -105,69 +114,97 @@ void RcdImportWorker::process()
             emit finished(false, error, 0);
             return;
         }
-        mapStore.deletePointMappings(m_projectId);
-        ptStore.deleteRcdPoints(m_projectId);
         int tick = 0;
         bool writeOk = true;
+        QString writeError;
+        if (!mapStore.deletePointMappings(m_projectId, &writeError)
+            || !ptStore.deleteRcdPoints(m_projectId, &writeError)) {
+            writeOk = false;
+        }
         const auto saveMergedMembers = [&](int rcdPointId,
                                            const QVector<PowerComm::Data::RcdMergedSignal> &members) {
-            for (int index = 0; index < members.size(); ++index) {
+            for (int index = 0; index < members.size() && writeOk; ++index) {
                 const auto &member = members.at(index);
                 // 第一个按公式顺序展开的子信号是顺序转发表的默认选择。
                 // 叶子描述与引用一同落库，不能改用 SCD 或父合成量的描述。
+                QString storeError;
                 if (ptStore.saveRcdMergedMember(m_projectId, rcdPointId, index + 1,
-                        member.reference, index == 0, member.description, member.alias) < 0) {
+                        member.reference, index == 0, member.description, member.alias,
+                        &storeError) < 0) {
                     writeOk = false;
+                    writeError = QStringLiteral("保存合并成员第 %1 条失败（Reference=%2）：%3")
+                                     .arg(index + 1).arg(member.reference, storeError);
                 }
             }
         };
-        for (int index = 0; index < yxList.size(); ++index) {
+        for (int index = 0; index < yxList.size() && writeOk; ++index) {
             const auto &yx = yxList.at(index);
+            QString storeError;
             const int rcdPointId = ptStore.saveRcdPoint(
                 m_projectId, index + 1, yx.yxNo, PointType::YX, yx.des, yx.des, yx.alias,
-                yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv, rcdParser.mergedErrors(yx.reference));
+                yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv,
+                rcdParser.mergedErrors(yx.reference), &storeError);
             if (rcdPointId < 0) {
                 writeOk = false;
+                writeError = QStringLiteral("保存遥信第 %1 条失败（点号=%2）：%3")
+                                 .arg(index + 1).arg(yx.yxNo).arg(storeError);
             } else {
                 saveMergedMembers(rcdPointId, yx.mergedSignals);
             }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
-        for (int index = 0; index < ycList.size(); ++index) {
+        for (int index = 0; index < ycList.size() && writeOk; ++index) {
             const auto &yc = ycList.at(index);
+            QString storeError;
             const int rcdPointId = ptStore.saveRcdPoint(
                 m_projectId, index + 1, yc.ycNo, PointType::YC, yc.des, yc.des, yc.alias,
-                yc.reference, 0, yc.timeTag, yc.priv, rcdParser.mergedErrors(yc.reference));
+                yc.reference, 0, yc.timeTag, yc.priv,
+                rcdParser.mergedErrors(yc.reference), &storeError);
             if (rcdPointId < 0) {
                 writeOk = false;
+                writeError = QStringLiteral("保存遥测第 %1 条失败（点号=%2）：%3")
+                                 .arg(index + 1).arg(yc.ycNo).arg(storeError);
             } else {
                 saveMergedMembers(rcdPointId, yc.mergedSignals);
             }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
-        for (int index = 0; index < ykList.size(); ++index) {
+        for (int index = 0; index < ykList.size() && writeOk; ++index) {
             const auto &yk = ykList.at(index);
+            QString storeError;
             if (ptStore.saveRcdPoint(m_projectId, index + 1, yk.ykNo, PointType::YK,
                                      yk.des, yk.des, QString(),
-                                     yk.reference, 0, false, yk.priv) < 0)
+                                     yk.reference, 0, false, yk.priv, {}, &storeError) < 0) {
                 writeOk = false;
+                writeError = QStringLiteral("保存遥控第 %1 条失败（点号=%2）：%3")
+                                 .arg(index + 1).arg(yk.ykNo).arg(storeError);
+            }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
-        for (int index = 0; index < ytList.size(); ++index) {
+        for (int index = 0; index < ytList.size() && writeOk; ++index) {
             const auto &yt = ytList.at(index);
+            QString storeError;
             if (ptStore.saveRcdPoint(m_projectId, index + 1, yt.ytNo, PointType::YT,
                                      yt.des, yt.des, QString(),
-                                     yt.reference, 0, false, yt.priv) < 0)
+                                     yt.reference, 0, false, yt.priv, {}, &storeError) < 0) {
                 writeOk = false;
+                writeError = QStringLiteral("保存遥调第 %1 条失败（点号=%2）：%3")
+                                 .arg(index + 1).arg(yt.ytNo).arg(storeError);
+            }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
         }
         // 提交必须成功：清库与写库在同一事务，提交失败则回滚，旧数据不丢失
         // （与 ScdWriteWorker 的原子化写库保证一致）
-        const bool commitOk = writeOk && conn.commit();
+        bool commitOk = false;
+        if (writeOk) {
+            commitOk = conn.commit();
+            if (!commitOk)
+                writeError = QStringLiteral("提交导入事务失败：%1").arg(conn.lastError().text());
+        }
         if (commitOk) {
             saved = totalPoints;
 
@@ -181,9 +218,9 @@ void RcdImportWorker::process()
                                     [this](const QString &text) { emit progressText(text); });
         } else {
             conn.rollback();
-            error = writeOk
-                ? QStringLiteral("RCD 数据写库失败：%1").arg(conn.lastError().text())
-                : QStringLiteral("RCD 数据写库失败：存在无效或重复的类型内顺序。");
+            if (writeError.isEmpty())
+                writeError = QStringLiteral("未知数据库错误");
+            error = QStringLiteral("RCD 数据写库失败：%1").arg(writeError);
         }
 
         // 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警

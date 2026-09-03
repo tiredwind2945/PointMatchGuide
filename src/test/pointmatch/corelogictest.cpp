@@ -95,6 +95,12 @@ void testRefMatcher()
         {"C_B5011XLD0/GGIO1$ST$Alm10$stVal", "ST", "C_B5011X", "LD0", 2}};
     RefMatcher::Index index(entries);
     CHECK(index.match(value).complete(), "唯一完整引用可自动匹配");
+    const QString persistedState =
+        QStringLiteral("ZY1002PROT/sysGGIO1$ST$Ind1$stVal");
+    const RefMatcher::Index legacyMetadata({
+        {persistedState, "ST", "ZY1002PROT", "", 3, false}});
+    CHECK(legacyMetadata.match(persistedState).complete(),
+          "完整stVal引用不因旧记录缺少da_name降级为部分匹配");
     CHECK(index.domainProblem(value).isEmpty(), "IED和LD拼接域不能误报IED不存在");
     CHECK(index.domainProblem("C_B5011XBAD/GGIO1$ST$Alm1$stVal").contains("逻辑设备"),
           "已知IED的未知逻辑设备单独报告");
@@ -103,6 +109,9 @@ void testRefMatcher()
     CHECK(!RefMatcher::Index({{ancestor.left(ancestor.lastIndexOf('$')), "MX", "C_B5011X", "MEAS", 9}})
               .match(ancestor.left(ancestor.lastIndexOf('$'))).complete(),
           "未展开的DO对象不能因字符串相等判为完整叶子");
+    CHECK(!RefMatcher::Index({{ancestor, "MX", "C_B5011X", "MEAS", 10, false}})
+              .match(ancestor).complete(),
+          "缺少da_name的多层SDO仍不能冒充值叶子");
     CHECK(index.match("C_B5011XLD0/GGIO1$ST$Alm1$stVal").kind == RefMatcher::MatchKind::Missing,
           "Alm1不能匹配Alm10");
     CHECK(index.match("C_B5011XMEAS/CBMMXU1$MX$A$phsA$mag$f").kind == RefMatcher::MatchKind::Missing,

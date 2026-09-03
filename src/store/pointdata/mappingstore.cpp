@@ -379,11 +379,28 @@ bool MappingStore::updateMappingTestResult(int mappingId, const QString &status,
 }
 
 
-void MappingStore::deletePointMappings(int /*projectId*/)
+bool MappingStore::deletePointMappings(int projectId, QString *error)
 {
+    if (error)
+        error->clear();
+    if (projectId <= 0) {
+        if (error)
+            *error = QStringLiteral("清理点映射时工程 ID 无效。");
+        return false;
+    }
     QSqlQuery q(m_db);
-    q.exec("DELETE FROM point_mapping");
-    q.exec("DELETE FROM sqlite_sequence WHERE name='point_mapping'");
+    if (!q.prepare("DELETE FROM point_mapping WHERE project_id=?")) {
+        if (error)
+            *error = QStringLiteral("准备清理工程点映射失败：%1").arg(q.lastError().text());
+        return false;
+    }
+    q.addBindValue(projectId);
+    if (!q.exec()) {
+        if (error)
+            *error = QStringLiteral("清理工程点映射失败：%1").arg(q.lastError().text());
+        return false;
+    }
+    return true;
 }
 
 

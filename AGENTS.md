@@ -60,10 +60,11 @@ pointmatchguide/
 │   ├── docs/                 工程需求、详细设计与模块说明
 │   └── test/                 按生产模块镜像组织的单元、集成及冒烟测试
 ├── 3rdparty/                 本项目直接集成的 QXlsx
-├── packaging/windows/        Windows 发布所需的 SFX 模块与清单
-├── testfile/                 测试样本与协议冒烟数据
-├── package_windows.bat       Windows 发布打包
-└── package_linux.sh          Linux 发布打包
+├── packaging/                Windows/Linux 发布打包脚本与辅助资源
+│   ├── package_windows.bat   Windows 发布打包
+│   ├── package_linux.sh      Linux 发布打包
+│   └── tools/                Windows 发布所需的 SFX 模块与清单
+└── testfile/                 测试样本与协议冒烟数据
 ```
 
 `.build/`、`src/out/`、`install/`、`dist/` 等是本地构建或发布产物目录，不得在其中编写或维护源码，不得将临时产物当作源文件提交。

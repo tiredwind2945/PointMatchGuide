@@ -14,6 +14,7 @@ add_executable(pmg_importux_test
     ${PMG_IMPORT_SOURCE}/projectdata/import/pendingfileimport.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/import/projectmanager.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/import/excelimportworker.cpp
+    ${PMG_IMPORT_SOURCE}/projectdata/import/scdwriteworker.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/mapping/mappingrebuild.cpp
     ${PMG_IMPORT_SOURCE}/report/excelreportwriter.cpp
     ${PMG_IMPORT_SOURCE}/store/facade/dbmanager.cpp

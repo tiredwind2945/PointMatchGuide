@@ -170,6 +170,22 @@ int main(int argc, char *argv[])
     CHECK(results.value(16).role == "suspect" && results.value(16).reason.contains("引用不匹配"),
           "旧映射指向其他叶子必须失败");
 
+    // 数据库旧记录可能遗漏 da_name，但完整 stVal Reference 本身已经明确到值叶子。
+    CoherenceRow persistedLeaf = completeRow(17);
+    persistedLeaf.rcdRef = QStringLiteral("ZY1002PROT/sysGGIO1$ST$Ind1$stVal");
+    persistedLeaf.scdRef = persistedLeaf.rcdRef;
+    const QVector<RefMatcher::Entry> persistedEntries{
+        {persistedLeaf.rcdRef, "ST", "ZY1002PROT", "", 4, false}};
+    QVector<CoherenceRowResult> persistedResults;
+    CoherenceCheckWorker persistedWorker({persistedLeaf},
+        CoherenceCheckScope::RcdToScdToMaster, persistedEntries, {"ZY1002PROT"});
+    QObject::connect(&persistedWorker, &CoherenceCheckWorker::finished,
+                     [&](const auto &value) { persistedResults = value; });
+    persistedWorker.process();
+    CHECK(persistedResults.value(0).role == "pass"
+              && !persistedResults.value(0).reason.contains("部分"),
+          "一致性页面接受缺少da_name元数据的完整stVal引用");
+
     QVector<CoherenceRow> twoSourceRows;
     CoherenceRow twoSource = completeRow(0);
     twoSource.masterPointNo.clear();

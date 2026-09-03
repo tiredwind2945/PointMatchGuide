@@ -3,9 +3,13 @@
 #include <QDialog>
 #include <memory>
 
+#include "projectdata/import/masterpointtablepreview.h"
+
 QT_BEGIN_NAMESPACE
 namespace Ui { class MasterOffsetDialog; }
 QT_END_NAMESPACE
+
+class QLabel;
 
 /// 主站点表导入点号偏移量设置对话框
 ///
@@ -26,10 +30,23 @@ public:
     int ykOffset() const;
     /// 回填当前工程上一次成功导入主站点表时使用的偏移参数。
     void setOffsets(int yxOffset, int ycOffset, int ykOffset);
+    /// 显示当前所选主站点表的原始点号范围与点数。
+    void setPointSummaries(const MasterPointTypeSummary &yx,
+                           const MasterPointTypeSummary &yc,
+                           const MasterPointTypeSummary &yk);
 
 private slots:
     void onAllOffsetChanged(int value);
+    void updatePointPreview();
 
 private:
+    /// 刷新三类点的原始起始号、导入后起始号和点数。
+    void updateTypePreview(const MasterPointTypeSummary &summary,
+                           int offset, QLabel *originalLabel,
+                           QLabel *adjustedLabel, QLabel *countLabel);
+
     std::unique_ptr<Ui::MasterOffsetDialog> ui;
+    MasterPointTypeSummary m_yxSummary;
+    MasterPointTypeSummary m_ycSummary;
+    MasterPointTypeSummary m_ykSummary;
 };

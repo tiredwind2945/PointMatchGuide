@@ -18,22 +18,27 @@ public:
     /// 创建 rcd_point / master_point / cime_records 表（含索引）
     void createTables();
 
+    /// 校验 RCD 导入所需的当前表结构；只诊断，不修改旧库。
+    bool validateRcdSchema(QString *error = nullptr) const;
+
     // ---- RCD Point ----
     int saveRcdPoint(int projectId,
                      int orderIndex, int pointNo, int pointType,
                      const QString &name, const QString &description,
                      const QString &alias, const QString &reference,
                      int negative, bool timeTag,
-                     const QString &privateInfo, const QStringList &mergedErrors = {});
+                     const QString &privateInfo, const QStringList &mergedErrors = {},
+                     QString *error = nullptr);
     QVector<RcdPointRecord> loadRcdPoints(int projectId);
     QVector<RcdPointRecord> loadAllRcdPoints();
     RcdPointRecord loadRcdPointByPointNo(int projectId, int pointNo);
     int saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
                            const QString &reference, bool selected,
-                           const QString &description = {}, const QString &alias = {});
+                           const QString &description = {}, const QString &alias = {},
+                           QString *error = nullptr);
     QVector<RcdMergedMemberRecord> loadRcdMergedMembers(int projectId);
     bool selectRcdMergedMember(int projectId, int rcdPointId, int memberId);
-    void deleteRcdPoints(int projectId);
+    bool deleteRcdPoints(int projectId, QString *error = nullptr);
 
     // ---- Master Point ----
     int saveMasterPoint(int projectId,

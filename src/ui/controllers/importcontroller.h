@@ -82,8 +82,13 @@ private:
     /// 并把上一登记版本恢复为 current、恢复界面状态
     void compensateScdVersionRegistration();
 
+    /// 后台解析当前选择的主站点表，再展示带起始点号的偏移设置窗口。
+    void prepareExcelOffsetSelection(const QString &selectedFile);
+
     /// 主站点表导入（异步，工作线程中执行解析 + 写库 + 重建映射，参照 SCD 导入模式）
-    void startExcelImport(const QString &copiedFile, int yxOffset = 0, int ycOffset = 0, int ykOffset = 0);
+    void startExcelImport(const QString &copiedFile, int yxOffset = 0,
+                          int ycOffset = 0, int ykOffset = 0,
+                          std::shared_ptr<const XlsxPointTable> parsedPointTable = {});
 
     /// 主站点表导入线程结束后的收尾：关闭进度框、更新标签、提示结果
     void onExcelImportFinished(bool ok, const QString &err, int saved,

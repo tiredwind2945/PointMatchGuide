@@ -15,9 +15,8 @@ rem         package_windows.bat -SfxModule <exe>  -> SFX module
 rem ================================================================
 chcp 65001 >nul
 setlocal
-set "ROOT=%~dp0"
-rem 去掉结尾反斜杠：避免传参时 "路径\" 的 \" 被 Windows 解析成转义引号导致路径含非法字符
-set "ROOT=%ROOT:~0,-1%"
+rem 脚本位于 packaging\，仓库根目录是脚本目录的上一级。
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "PSFILE=%TEMP%\pmg_package_%RANDOM%.ps1"
 
 rem ---- extract the embedded PowerShell packaging script ----
@@ -54,7 +53,7 @@ exit /b
 #   -OutDir       输出根目录（默认：项目根目录下的 dist）
 #   -QtBin        Qt bin 目录（默认 C:\Qt\5.15.2\msvc2019_64\bin）
 #   -SevenZip     7-Zip 路径（默认 C:\Program Files\7-Zip\7z.exe）
-#   -SfxModule    SFX 模块（默认仓库 packaging\windows\7zSD.sfx）
+#   -SfxModule    SFX 模块（默认仓库 packaging\tools\7zSD.sfx）
 #   -RepoRoot     仓库根目录（bat 自动传入，一般无需手填）
 # ===================================================================
 param(
@@ -196,7 +195,7 @@ $sfxExe = ""
 if ($Sfx) {
     Write-Step '生成单文件自解压版...'
     if (-not (Test-Path $SevenZip)) { throw "找不到 7-Zip: $SevenZip" }
-    if (-not $SfxModule) { $SfxModule = Join-Path $RepoRoot 'packaging\windows\7zSD.sfx' }
+    if (-not $SfxModule) { $SfxModule = Join-Path $RepoRoot 'packaging\tools\7zSD.sfx' }
     if (-not (Test-Path $SfxModule)) {
         throw "找不到 SFX 模块: $SfxModule`n（请使用 -SfxModule 指定 7zSD.sfx，或从 7-Zip LZMA SDK 获取）"
     }

@@ -59,17 +59,18 @@ void ScdWriteWorker::process()
         PointTableStore ptStore;
         ptStore.setDatabase(conn);
 
-        // 1. 同一事务内先清空旧 IED/点位/映射，再写入新数据。
+        // 1. 同一事务内只清空旧 SCD/IED 与失效映射，再写入新 SCD 数据。
         //    清库与写库共用事务：写库失败（磁盘满/DB 异常等）时一并回滚，
-        //    旧数据不丢失（原实现先在主线程清库再异步写库，写库失败即空库）
+        //    旧数据不丢失；RCD、主站点表、CIME 及 RCD 子信号选择必须保留，
+        //    成功后使用这些既有数据重新建立映射。
         const int total = m_ieds.size();
         emit progressText(QStringLiteral("正在写入 IED 数据（共 %1 个 IED）...").arg(total));
         conn.transaction();
         mapStore.clearAll();
         iedStore.clearAll();
-        ptStore.clearAll();
         QSqlQuery clearSeq(conn);
-        clearSeq.exec(QStringLiteral("DELETE FROM sqlite_sequence"));
+        clearSeq.exec(QStringLiteral(
+            "DELETE FROM sqlite_sequence WHERE name IN ('ied', 'scd_point')"));
         int index = 0;
         for (const IEDInfo &ied : m_ieds) {
             emit progressText(QStringLiteral("正在写入 %1 ...").arg(ied.name));

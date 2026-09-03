@@ -12,6 +12,7 @@
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "projectdata/import/scdworker.h"
 #include "projectdata/import/excelimportworker.h"
+#include "projectdata/import/masterpointtablepreview.h"
 #include "projectdata/import/rcdimportworker.h"
 #include "projectdata/import/scdwriteworker.h"
 #include "ui/helpers/asyncutil.h"
@@ -31,6 +32,9 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include <QSqlDatabase>
 #include <QCryptographicHash>
 #include <QDebug>
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
+#include <utility>
 
 namespace {
 
@@ -79,20 +83,7 @@ void ImportController::init()
             return;
         }
 
-        // 弹出点号偏移设置小界面
-        MasterOffsetDialog offsetDlg(m_window);
-        const auto savedOffsets = DBManager::instance().loadPointTableImportConfig(
-            m_projectContext->projectId(), ProjectManager::FT_POINT);
-        offsetDlg.setOffsets(savedOffsets.yxOffset, savedOffsets.ycOffset, savedOffsets.ykOffset);
-        if (offsetDlg.exec() != QDialog::Accepted)
-            return;
-        const int yxOffset = offsetDlg.yxOffset();
-        const int ycOffset = offsetDlg.ycOffset();
-        const int ykOffset = offsetDlg.ykOffset();
-
-        // 路径与卡片只在异步解析、写库成功后提交。
-        startExcelImport(selectedFile, yxOffset, ycOffset, ykOffset);
-        QSettings().setValue("LastOpenDir", QFileInfo(selectedFile).absolutePath());
+        prepareExcelOffsetSelection(selectedFile);
     });
     connect(m_view.page_data_import->importButton(3), &QPushButton::clicked, this, [=](){
         if (m_projectContext->scdFile().isEmpty()) {
@@ -671,7 +662,54 @@ void ImportController::onRcdImportFinished(bool ok, const QString &err, int save
     QMessageBox::information(m_window, "提示", "RCD文件导入成功！");
 }
 
-void ImportController::startExcelImport(const QString &copiedFile, int yxOffset, int ycOffset, int ykOffset)
+void ImportController::prepareExcelOffsetSelection(const QString &selectedFile)
+{
+    // XLSX 解析可能较慢，先在后台生成起始点号预览，避免阻塞主窗口。
+    auto *progress = AsyncUtil::createBusyDialog(
+        tr("正在读取主站点表起始点号..."), m_window);
+    auto *watcher = new QFutureWatcher<MasterPointTablePreview>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this,
+            [this, selectedFile, progress, watcher]() {
+        progress->close();
+        progress->deleteLater();
+        const MasterPointTablePreview preview = watcher->result();
+        watcher->deleteLater();
+
+        if (!preview.isValid()) {
+            const QString error = preview.error.isEmpty()
+                ? tr("主站点表解析失败。")
+                : preview.error;
+            updateFileStatus(ProjectManager::FT_POINT, false, error);
+            QMessageBox::warning(m_window, tr("主站点表导入"), error);
+            return;
+        }
+
+        MasterOffsetDialog offsetDialog(m_window);
+        offsetDialog.setPointSummaries(preview.yx, preview.yc, preview.yk);
+        const auto savedOffsets = DBManager::instance().loadPointTableImportConfig(
+            m_projectContext->projectId(), ProjectManager::FT_POINT);
+        offsetDialog.setOffsets(
+            savedOffsets.yxOffset, savedOffsets.ycOffset, savedOffsets.ykOffset);
+        if (offsetDialog.exec() != QDialog::Accepted)
+            return;
+
+        // 路径与卡片只在异步写库成功后提交；解析结果直接交给 Worker 复用。
+        startExcelImport(selectedFile,
+                         offsetDialog.yxOffset(),
+                         offsetDialog.ycOffset(),
+                         offsetDialog.ykOffset(),
+                         preview.pointTable);
+        QSettings().setValue(
+            QStringLiteral("LastOpenDir"), QFileInfo(selectedFile).absolutePath());
+    });
+    watcher->setFuture(QtConcurrent::run([selectedFile]() {
+        return loadMasterPointTablePreview(selectedFile);
+    }));
+}
+
+void ImportController::startExcelImport(
+    const QString &copiedFile, int yxOffset, int ycOffset, int ykOffset,
+    std::shared_ptr<const XlsxPointTable> parsedPointTable)
 {
     if (m_excelImportInProgress)
         return;
@@ -718,7 +756,9 @@ void ImportController::startExcelImport(const QString &copiedFile, int yxOffset,
 
     // 参照 SCD 导入模式：解析 + 写库 + 重建映射在工作线程执行
     QThread *thread = new QThread(this);
-    auto *worker = new ExcelImportWorker(projectDir, projectId, m_excelImportLastFile, yxOffset, ycOffset, ykOffset);
+    auto *worker = new ExcelImportWorker(
+        projectDir, projectId, m_excelImportLastFile,
+        yxOffset, ycOffset, ykOffset, std::move(parsedPointTable));
     worker->moveToThread(thread);
 
     connect(thread, &QThread::started, worker, &ExcelImportWorker::process);
