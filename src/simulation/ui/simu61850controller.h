@@ -244,6 +244,11 @@ private:
     bool ensureServer();
     /// 异步关停；工作线程真正退出后才释放全局协议栈实例。
     void releaseServer();
+    void beginServerPerformanceTrace(const QString &listenIp, int port,
+                                     int selectedIedCount, int bindingCount);
+    void failServerPerformanceTrace(const QString &reason);
+    void beginServerStopPerformanceTrace(const QString &trigger);
+    void finishServerStopPerformanceTrace(bool completed);
     bool askYCValue(int row, const QString &title, double *outValue = nullptr);
     // 点表列宽自适应：resizeColumnsToContents 后再给每列加宽（QSS 有 padding，防内容截断）
     void autoResizeTableColumns();
@@ -331,6 +336,13 @@ private:
     Iec61850NetworkHealth m_pendingNetworkHealth;
     int m_pendingNetworkHealthSamples = 0;
     bool m_connectionViewDirty = false;
+    QString m_performanceServerSessionId;
+    QElapsedTimer m_serverStartPerformanceClock;
+    QElapsedTimer m_serverRuntimePerformanceClock;
+    QElapsedTimer m_serverStopPerformanceClock;
+    QHash<quint64, qint64> m_associationConnectedAtMs;
+    qint64 m_previousAssociationConnectedMs = -1;
+    quint64 m_associationConnectionSequence = 0;
     QElapsedTimer m_trafficSummaryClock;
     quint64 m_receivedFrames = 0;
     quint64 m_sentFrames = 0;

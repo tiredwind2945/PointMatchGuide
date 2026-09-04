@@ -3,4 +3,8 @@ target_sources(pointmatchguide PRIVATE
     logging/logcategories.cpp
     logging/logmanager.cpp
     logging/asynclogwriter.cpp
+    logging/performancelog.cpp
+    logging/performancelog.h
+    logging/performancemonitor.cpp
+    logging/performancemonitor.h
 )

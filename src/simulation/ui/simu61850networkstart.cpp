@@ -7,11 +7,14 @@
 #include "platform/network/common/networkinterfacequery.h"
 #include "simulation/models/simu61850model.h"
 #include "simulation/core/iec61850simulationpolicy.h"
+#include "logging/logcategories.h"
+#include "logging/performancelog.h"
 
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QLabel>
+#include <QJsonObject>
 #include <QMessageBox>
 #include <QNetworkAddressEntry>
 #include <QNetworkInterface>
@@ -132,6 +135,32 @@ void Simu61850Controller::applyNetworkHealth(
     m_pendingNetworkHealthSamples = 0;
     if (health == previous && !initialSample)
         return;
+
+    const auto stateName = [](Iec61850NetworkHealthState state) {
+        switch (state) {
+        case Iec61850NetworkHealthState::Unknown: return QStringLiteral("unknown");
+        case Iec61850NetworkHealthState::Healthy: return QStringLiteral("healthy");
+        case Iec61850NetworkHealthState::Degraded: return QStringLiteral("degraded");
+        case Iec61850NetworkHealthState::Disconnected: return QStringLiteral("disconnected");
+        }
+        return QStringLiteral("unknown");
+    };
+    const QJsonObject performanceFields{
+        {QStringLiteral("server_session"), m_performanceServerSessionId},
+        {QStringLiteral("initial_sample"), initialSample},
+        {QStringLiteral("state"), stateName(health.state)},
+        {QStringLiteral("summary"), health.summary}
+    };
+    if (health.state == Iec61850NetworkHealthState::Degraded
+        || health.state == Iec61850NetworkHealthState::Disconnected) {
+        qCWarning(logPerformance61850).noquote()
+            << performanceLogEvent(QStringLiteral("network_health_changed"),
+                                   performanceFields);
+    } else {
+        qCInfo(logPerformance61850).noquote()
+            << performanceLogEvent(QStringLiteral("network_health_changed"),
+                                   performanceFields);
+    }
 
     if (health.state == Iec61850NetworkHealthState::Healthy) {
         if (initialSample)
@@ -329,9 +358,12 @@ void Simu61850Controller::onStart()
             : m_standaloneSelectedIeds;
         m_server->setIedFilter(enabledIeds);
         m_lastStartError.clear();
+        beginServerPerformanceTrace(m_standaloneIp, m_standalonePort,
+                                    enabledIeds.size(), bindings.size());
         const PowerComm::Status status = m_server->startServer(
             m_standaloneIp, m_standalonePort);
         if (!status) {
+            failServerPerformanceTrace(status.error().message);
             QMessageBox::warning(m_window, "61850服务", status.error().message);
             releaseServer();
         } else {
@@ -490,8 +522,10 @@ void Simu61850Controller::onStart()
         appendEvent("双网模式当前仅启用 MMS；GOOSE 双网尚未实现，已跳过 GOOSE 启动");
     m_pendingGooseNetcard = netcard;
     m_lastStartError.clear();
+    beginServerPerformanceTrace(ip, port, enabledIeds.size(), bindings.size());
     const PowerComm::Status startStatus = m_server->startServer(ip, port);
     if (!startStatus) {
+        failServerPerformanceTrace(startStatus.error().message);
         m_goosePending = false;
         QMessageBox::warning(m_window, "61850服务",
             QString("61850服务启动失败！\n绑定IP: %1  端口: %2\n\n%3")
@@ -527,12 +561,15 @@ bool Simu61850Controller::shutdownAndWait(int timeoutMs)
     if (m_autoTimer) m_autoTimer->stop();
     m_autoRow = -1;
     stopGoose();
-    m_clientAssociations.clear();
     // Ported61850Server 在构造时即启动工作线程，因此即使协议尚未监听，
     // 释放前也必须走统一关停流程。
     if (!m_server)
         return true;
-    return m_server->shutdownAndWait(timeoutMs);
+    beginServerStopPerformanceTrace(QStringLiteral("shutdown_and_wait"));
+    m_clientAssociations.clear();
+    const bool completed = m_server->shutdownAndWait(timeoutMs);
+    finishServerStopPerformanceTrace(completed);
+    return completed;
 }
 
 void Simu61850Controller::startServer()

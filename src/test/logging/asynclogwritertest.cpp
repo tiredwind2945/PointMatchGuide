@@ -1,5 +1,6 @@
 #include "logging/asynclogwriter.h"
 #include "logging/logmanager.h"
+#include "logging/performancemonitor.h"
 #include <QFile>
 #include <QDir>
 #include <QLoggingCategory>
@@ -17,10 +18,100 @@ class AsyncLogWriterTest final : public QObject
 private slots:
     void releaseDefaultsDisableCorePacketDebug();
     void ntpPacketCategoryRoutesToCommunicationLog();
+    void performanceCategoryUsesIndependentRoute();
+    void blockedPerformanceDiskDoesNotBlockSystemLogging();
+    void performanceMonitorRecordsSummaryAndStall();
     void blockedDiskDoesNotBlockLoggingOrUi();
     void boundedQueueReportsLossAndKeepsLatest();
     void routingRotationAndDrain();
 };
+
+void AsyncLogWriterTest::performanceCategoryUsesIndependentRoute()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+    QVector<AsyncLogWriter::Entry> systemEntries;
+    QVector<AsyncLogWriter::Entry> performanceEntries;
+    LogManager logger(
+        [&](const auto &entries) { systemEntries += entries; },
+        [&](const auto &entries) { performanceEntries += entries; });
+    logger.install();
+    logger.setProjectDir(project.path());
+    QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO,
+                   "log.performance.runtime").info("{\"event\":\"test\"}");
+    QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO,
+                   "powercomm.performance.iec61850").info("{\"event\":\"core_test\"}");
+    logger.uninstall();
+
+    QVERIFY(systemEntries.isEmpty());
+    QCOMPARE(performanceEntries.size(), 2);
+    QCOMPARE(performanceEntries.first().directories.size(), 2);
+    QVERIFY(performanceEntries.first().directories.first().endsWith("/logs/performance"));
+    QCOMPARE(performanceEntries.first().directories.last(),
+             project.path() + QStringLiteral("/logs/performance"));
+    QVERIFY(performanceEntries.first().line.contains("log.performance.runtime"));
+    QVERIFY(performanceEntries.first().line.contains("\"event\":\"test\""));
+    QVERIFY(performanceEntries.last().line.contains("powercomm.performance.iec61850"));
+    QVERIFY(logger.recentMessages().isEmpty());
+}
+
+void AsyncLogWriterTest::blockedPerformanceDiskDoesNotBlockSystemLogging()
+{
+    QSemaphore performanceEntered, releasePerformance, systemWritten;
+    LogManager logger(
+        [&](const auto &) { systemWritten.release(); },
+        [&](const auto &) {
+            performanceEntered.release();
+            releasePerformance.acquire();
+        });
+    logger.install();
+    QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO,
+                   "log.performance.runtime").info("blocked performance sink");
+    const bool performanceBlocked = performanceEntered.tryAcquire(1, 2000);
+    QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO, "log.app").info("system still writable");
+    const bool systemCompleted = systemWritten.tryAcquire(1, 2000);
+    releasePerformance.release();
+    logger.uninstall();
+
+    QVERIFY(performanceBlocked);
+    QVERIFY(systemCompleted);
+}
+
+void AsyncLogWriterTest::performanceMonitorRecordsSummaryAndStall()
+{
+    QVector<AsyncLogWriter::Entry> performanceEntries;
+    LogManager logger(
+        AsyncLogWriter::Sink{},
+        [&](const auto &entries) { performanceEntries += entries; });
+    logger.install();
+
+    PerformanceMonitor::Config config;
+    config.probeIntervalMs = 20;
+    config.summaryIntervalMs = 50;
+    config.eventLoopStallWarningMs = 30;
+    qint64 residentBytes = 1024;
+    PerformanceMonitor monitor(config, [&] {
+        residentBytes += 256;
+        return ProcessMetrics{12.5, residentBytes};
+    });
+    monitor.start();
+    QTest::qWait(30);
+    QTest::qSleep(80); // 故意阻塞当前（主）线程，让下一次精确定时器暴露迟到。
+    QTest::qWait(80);
+    monitor.stop();
+    logger.uninstall();
+
+    QByteArray stored;
+    for (const auto &entry : performanceEntries)
+        stored += entry.line + '\n';
+    QVERIFY(stored.contains("\"event\":\"monitor_started\""));
+    QVERIFY(stored.contains("\"event\":\"runtime_summary\""));
+    QVERIFY(stored.contains("\"event\":\"event_loop_stall\""));
+    QVERIFY(stored.contains("\"event\":\"monitor_stopped\""));
+    QVERIFY(stored.contains("\"resident_delta_bytes\""));
+    QVERIFY(stored.contains("\"max_process_cpu_percent\""));
+    QVERIFY(stored.contains("\"max_resident_bytes\""));
+}
 
 void AsyncLogWriterTest::ntpPacketCategoryRoutesToCommunicationLog()
 {

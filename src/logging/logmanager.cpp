@@ -43,6 +43,15 @@ bool isPacketCategory(const QString &category)
         || category == "powercomm.comm.packet.ntp";
 }
 
+bool isPerformanceCategory(const QString &category)
+{
+    // PowerCommCore 后续可直接使用自身命名空间输出阶段耗时，无需产品侧再改分流器。
+    return category == QStringLiteral("log.performance")
+        || category.startsWith(QStringLiteral("log.performance."))
+        || category == QStringLiteral("powercomm.performance")
+        || category.startsWith(QStringLiteral("powercomm.performance."));
+}
+
 QStringList defaultReleaseFilterRules()
 {
     QStringList rules;
@@ -64,14 +73,17 @@ void logMessageHandler(QtMsgType type, const QMessageLogContext &ctx, const QStr
 {
     bool handled = false;
     std::shared_ptr<AsyncLogWriter> fatalWriter;
+    std::shared_ptr<AsyncLogWriter> fatalPerformanceWriter;
     {
         QMutexLocker lock(&g_mutex);
         if (g_logger) {
             // handleMessage 仅入队；注册锁同时保证卸载不会销毁在途 handler 的目标。
             g_logger->handleMessage(type, QString::fromLatin1(ctx.category), msg);
             handled = true;
-            if (type == QtFatalMsg)
+            if (type == QtFatalMsg) {
                 fatalWriter = g_logger->m_writer;
+                fatalPerformanceWriter = g_logger->m_performanceWriter;
+            }
         }
     }
     if (!handled)
@@ -79,13 +91,22 @@ void logMessageHandler(QtMsgType type, const QMessageLogContext &ctx, const QStr
     if (type == QtFatalMsg) {
         if (fatalWriter)
             fatalWriter->stopAndDrain();
+        if (fatalPerformanceWriter)
+            fatalPerformanceWriter->stopAndDrain();
         std::abort();
     }
 }
 
 LogManager::LogManager(QObject *parent) : LogManager(AsyncLogWriter::Sink{}, parent) {}
 LogManager::LogManager(AsyncLogWriter::Sink sink, QObject *parent)
-    : QObject(parent), m_sink(std::move(sink))
+    : LogManager(sink, sink, parent)
+{
+}
+LogManager::LogManager(AsyncLogWriter::Sink sink,
+                       AsyncLogWriter::Sink performanceSink, QObject *parent)
+    : QObject(parent)
+    , m_sink(std::move(sink))
+    , m_performanceSink(std::move(performanceSink))
 {
     m_notificationTimer.setInterval(100);
     connect(&m_notificationTimer, &QTimer::timeout, this, &LogManager::flushNotifications);
@@ -100,13 +121,16 @@ void LogManager::install()
     const QString base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     m_globalSystemDir = base + QStringLiteral("/logs/system");
     m_globalPacketDir = base + QStringLiteral("/logs/communication");
+    m_globalPerformanceDir = base + QStringLiteral("/logs/performance");
     if (m_packetDir.isEmpty())
         m_packetDir = m_globalPacketDir;
     const QStringList defaultRules = defaultReleaseFilterRules();
     if (!defaultRules.isEmpty())
         QLoggingCategory::setFilterRules(defaultRules.join('\n'));
     m_writer = std::make_shared<AsyncLogWriter>(m_sink);
+    m_performanceWriter = std::make_shared<AsyncLogWriter>(m_performanceSink);
     m_reportedDrops = 0;
+    m_reportedPerformanceDrops = 0;
     g_logger = this;
     qInstallMessageHandler(logMessageHandler);
     m_installed = true;
@@ -117,6 +141,7 @@ void LogManager::uninstall()
 {
     m_notificationTimer.stop();
     std::shared_ptr<AsyncLogWriter> writer;
+    std::shared_ptr<AsyncLogWriter> performanceWriter;
     {
         QMutexLocker lock(&g_mutex);
         if (g_logger == this) {
@@ -125,11 +150,14 @@ void LogManager::uninstall()
         }
         m_installed = false;
         writer = std::move(m_writer);
+        performanceWriter = std::move(m_performanceWriter);
         m_notifications.clear();
     }
     // 仅退出时等待已受理日志落盘；此时不持注册锁，新日志不能等待旧文件 IO。
     if (writer)
         writer->stopAndDrain();
+    if (performanceWriter)
+        performanceWriter->stopAndDrain();
 }
 
 void LogManager::setProjectDir(const QString &dir)
@@ -137,6 +165,8 @@ void LogManager::setProjectDir(const QString &dir)
     QMutexLocker lock(&g_mutex);
     m_sysProjectDir = dir.isEmpty() ? QString() : dir + QStringLiteral("/logs/system");
     m_packetDir = dir.isEmpty() ? m_globalPacketDir : dir + QStringLiteral("/logs/communication");
+    m_performanceProjectDir = dir.isEmpty()
+        ? QString() : dir + QStringLiteral("/logs/performance");
     // 建目录和打开文件留在写盘线程；队列中旧日志继续使用入队时的工程路径。
 }
 
@@ -162,11 +192,21 @@ void LogManager::handleMessage(QtMsgType type, const QString &category, const QS
 {
     // 仅由持有 g_mutex 的全局 handler 调用，不访问文件、不执行槽函数。
     const bool packet = isPacketCategory(category);
+    const bool performance = isPerformanceCategory(category);
     const QDateTime now = QDateTime::currentDateTime();
     const int level = levelOf(type);
     AsyncLogWriter::Entry entry;
     entry.date = now.date();
-    if (packet) {
+    if (performance) {
+        entry.directories = QStringList{m_globalPerformanceDir};
+        if (!m_performanceProjectDir.isEmpty())
+            entry.directories.append(m_performanceProjectDir);
+        entry.line = (now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")) + ' '
+                      + QString::fromLatin1(levelNameOf(type)) + ' ' + category + ' ' + msg).toUtf8();
+        if (m_performanceWriter)
+            m_performanceWriter->enqueue(std::move(entry));
+        return;
+    } else if (packet) {
         entry.directories = QStringList{m_packetDir};
         entry.suffix = category.endsWith("104") ? QStringLiteral("104")
             : (category.endsWith("ntp") ? QStringLiteral("ntp") : QStringLiteral("mms"));
@@ -204,6 +244,14 @@ void LogManager::flushNotifications()
             notifications.append({QDateTime::currentDateTime(), 2, QStringLiteral("log.app"),
                 QStringLiteral("日志写入过载：累计省略 %1 条记录，此段通信日志可能不完整").arg(drops)});
             m_reportedDrops = drops;
+        }
+        const quint64 performanceDrops = m_performanceWriter
+            ? m_performanceWriter->droppedEntries() : 0;
+        if (performanceDrops > m_reportedPerformanceDrops) {
+            notifications.append({QDateTime::currentDateTime(), 2, QStringLiteral("log.app"),
+                QStringLiteral("性能日志写入过载：累计省略 %1 条诊断记录")
+                    .arg(performanceDrops)});
+            m_reportedPerformanceDrops = performanceDrops;
         }
     }
     // 工作线程不逐条向 GUI 排队，默认类别的第三方 qDebug 同样受到通知批次限制。

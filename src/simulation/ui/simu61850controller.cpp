@@ -16,6 +16,7 @@
 #include "integration/powercomm/dataparsers.h"
 #include <powercomm/iec61850/gse/gooseengine.h>
 #include "logging/logcategories.h"
+#include "logging/performancelog.h"
 
 #include <algorithm>
 #include <QMessageBox>
@@ -41,6 +42,8 @@
 #include <QPointer>
 #include <QHash>
 #include <QScopedValueRollback>
+#include <QJsonObject>
+#include <QUuid>
 
 #include <QLabel>
 #include <QEvent>
@@ -227,6 +230,15 @@ void Simu61850Controller::init()
             appendEvent(QStringLiteral("RptEna 状态已更新：启用 %1 条，关闭 %2 条")
                             .arg(m_pendingReportControlEnabledCount)
                             .arg(m_pendingReportControlDisabledCount));
+            const QJsonObject performanceFields{
+                {QStringLiteral("server_session"), m_performanceServerSessionId},
+                {QStringLiteral("enabled"), m_pendingReportControlEnabledCount},
+                {QStringLiteral("disabled"), m_pendingReportControlDisabledCount},
+                {QStringLiteral("active_associations"), m_clientAssociations.size()}
+            };
+            qCInfo(logPerformance61850).noquote()
+                << performanceLogEvent(QStringLiteral("report_control_window"),
+                                       performanceFields);
             m_pendingReportControlEnabledCount = 0;
             m_pendingReportControlDisabledCount = 0;
             emit clientSessionStateChanged();
@@ -241,6 +253,18 @@ void Simu61850Controller::init()
                             .arg(gi.startedReports).arg(gi.startedItems)
                             .arg(gi.completedReports).arg(gi.segments)
                             .arg(gi.completedItems).arg(gi.maximumElapsedMs));
+            const QJsonObject performanceFields{
+                {QStringLiteral("server_session"), m_performanceServerSessionId},
+                {QStringLiteral("started_reports"), double(gi.startedReports)},
+                {QStringLiteral("started_items"), double(gi.startedItems)},
+                {QStringLiteral("completed_reports"), double(gi.completedReports)},
+                {QStringLiteral("segments"), double(gi.segments)},
+                {QStringLiteral("completed_items"), double(gi.completedItems)},
+                {QStringLiteral("maximum_elapsed_ms"), double(gi.maximumElapsedMs)}
+            };
+            qCInfo(logPerformance61850).noquote()
+                << performanceLogEvent(QStringLiteral("general_interrogation_window"),
+                                       performanceFields);
         }
     });
 
@@ -450,10 +474,88 @@ bool Simu61850Controller::ensureServer()
     return true;
 }
 
+void Simu61850Controller::beginServerPerformanceTrace(
+    const QString &listenIp, int port, int selectedIedCount, int bindingCount)
+{
+    m_performanceServerSessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_serverStartPerformanceClock.start();
+    m_serverRuntimePerformanceClock.invalidate();
+    m_serverStopPerformanceClock.invalidate();
+    m_associationConnectedAtMs.clear();
+    m_previousAssociationConnectedMs = -1;
+    m_associationConnectionSequence = 0;
+
+    const QJsonObject fields{
+        {QStringLiteral("server_session"), m_performanceServerSessionId},
+        {QStringLiteral("mode"), m_mode == Mode::Project
+             ? QStringLiteral("project") : QStringLiteral("standalone")},
+        {QStringLiteral("listen_ip"), listenIp},
+        {QStringLiteral("port"), port},
+        {QStringLiteral("selected_ied_count"), selectedIedCount},
+        {QStringLiteral("binding_count"), bindingCount},
+        {QStringLiteral("point_count"), m_model ? m_model->rowCount() : 0},
+        {QStringLiteral("scd_file"), QFileInfo(m_scdFile).fileName()}
+    };
+    qCInfo(logPerformance61850).noquote()
+        << performanceLogEvent(QStringLiteral("server_start_requested"), fields);
+}
+
+void Simu61850Controller::failServerPerformanceTrace(const QString &reason)
+{
+    if (!m_serverStartPerformanceClock.isValid())
+        return;
+    const QJsonObject fields{
+        {QStringLiteral("server_session"), m_performanceServerSessionId},
+        {QStringLiteral("duration_ms"), double(m_serverStartPerformanceClock.elapsed())},
+        {QStringLiteral("reason"), reason}
+    };
+    qCWarning(logPerformance61850).noquote()
+        << performanceLogEvent(QStringLiteral("server_start_failed"), fields);
+    m_serverStartPerformanceClock.invalidate();
+}
+
+void Simu61850Controller::beginServerStopPerformanceTrace(const QString &trigger)
+{
+    if (m_performanceServerSessionId.isEmpty()
+        || m_serverStopPerformanceClock.isValid())
+        return;
+    m_serverStopPerformanceClock.start();
+    const QJsonObject fields{
+        {QStringLiteral("server_session"), m_performanceServerSessionId},
+        {QStringLiteral("trigger"), trigger},
+        {QStringLiteral("server_uptime_ms"), m_serverRuntimePerformanceClock.isValid()
+             ? double(m_serverRuntimePerformanceClock.elapsed()) : -1.0},
+        {QStringLiteral("active_associations"), m_clientAssociations.size()}
+    };
+    qCInfo(logPerformance61850).noquote()
+        << performanceLogEvent(QStringLiteral("server_stop_requested"), fields);
+}
+
+void Simu61850Controller::finishServerStopPerformanceTrace(bool completed)
+{
+    if (!m_serverStopPerformanceClock.isValid())
+        return;
+    const QJsonObject fields{
+        {QStringLiteral("server_session"), m_performanceServerSessionId},
+        {QStringLiteral("duration_ms"), double(m_serverStopPerformanceClock.elapsed())},
+        {QStringLiteral("completed"), completed}
+    };
+    if (completed) {
+        qCInfo(logPerformance61850).noquote()
+            << performanceLogEvent(QStringLiteral("server_stop_finished"), fields);
+        m_serverStopPerformanceClock.invalidate();
+        m_serverRuntimePerformanceClock.invalidate();
+    } else {
+        qCWarning(logPerformance61850).noquote()
+            << performanceLogEvent(QStringLiteral("server_stop_timeout"), fields);
+    }
+}
+
 void Simu61850Controller::releaseServer()
 {
     if (!m_server || m_serverStopping)
         return;
+    beginServerStopPerformanceTrace(QStringLiteral("asynchronous"));
     m_serverStopping = true;
     m_server->shutdown();
     onServerStateChanged(Ported61850Server::Stopping);
@@ -1433,6 +1535,24 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
     // 协议栈停止并不等于工作线程退出；唯一所有权和停止态留到 shutdownFinished。
     if (m_serverStopping && state != Ported61850Server::Stopping)
         return;
+    if (state == Ported61850Server::Running
+        && m_serverStartPerformanceClock.isValid()) {
+        const QJsonObject fields{
+            {QStringLiteral("server_session"), m_performanceServerSessionId},
+            {QStringLiteral("duration_ms"), double(m_serverStartPerformanceClock.elapsed())},
+            {QStringLiteral("point_count"), m_model ? m_model->rowCount() : 0}
+        };
+        qCInfo(logPerformance61850).noquote()
+            << performanceLogEvent(QStringLiteral("server_start_finished"), fields);
+        m_serverStartPerformanceClock.invalidate();
+        m_serverRuntimePerformanceClock.start();
+    } else if (state == Ported61850Server::Stopped
+               && m_serverStartPerformanceClock.isValid()) {
+        failServerPerformanceTrace(m_lastStartError.isEmpty()
+            ? QStringLiteral("protocol_backend_stopped") : m_lastStartError);
+    }
+    if (state == Ported61850Server::Stopped)
+        finishServerStopPerformanceTrace(true);
     if (state == Ported61850Server::Running)
         startNetworkMonitor();
     else if (state == Ported61850Server::Stopped)
@@ -1457,6 +1577,9 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_clientReportControls.clear();
         m_clientSubmittedReportCounts.clear();
         m_clientLastReportTimes.clear();
+        m_associationConnectedAtMs.clear();
+        m_previousAssociationConnectedMs = -1;
+        m_associationConnectionSequence = 0;
         m_clientSessionRowsDirty = true;
         m_clientSessionStatsDirty = true;
         m_clientSessionStateDirtyIds.clear();
@@ -1490,6 +1613,28 @@ void Simu61850Controller::onAssociationConnected(
     // 在 A/B 网建立多条连接时断开错删。
     if (association.associationId != 0)
         m_clientAssociations.insert(association.associationId, association);
+    const qint64 connectedAtMs = m_serverRuntimePerformanceClock.isValid()
+        ? m_serverRuntimePerformanceClock.elapsed() : -1;
+    if (association.associationId != 0)
+        m_associationConnectedAtMs.insert(association.associationId, connectedAtMs);
+    ++m_associationConnectionSequence;
+    const QJsonObject performanceFields{
+        {QStringLiteral("server_session"), m_performanceServerSessionId},
+        {QStringLiteral("association_id"), QString::number(association.associationId)},
+        {QStringLiteral("remote_ip"), association.remoteIp},
+        {QStringLiteral("local_ip"), association.localIp},
+        {QStringLiteral("ied"), association.iedName},
+        {QStringLiteral("network_leg"), association.networkLeg},
+        {QStringLiteral("sequence"), double(m_associationConnectionSequence)},
+        {QStringLiteral("active_associations"), m_clientAssociations.size()},
+        {QStringLiteral("server_uptime_ms"), double(connectedAtMs)},
+        {QStringLiteral("gap_since_previous_ms"), m_previousAssociationConnectedMs >= 0
+             && connectedAtMs >= 0 ? double(connectedAtMs - m_previousAssociationConnectedMs)
+                                  : -1.0}
+    };
+    qCInfo(logPerformance61850).noquote()
+        << performanceLogEvent(QStringLiteral("association_connected"), performanceFields);
+    m_previousAssociationConnectedMs = connectedAtMs;
     m_clientSessionRowsDirty = true;
     refreshAssociationPointState(association.iedName);
     emit clientCountChanged(clientCount());
@@ -1503,10 +1648,29 @@ void Simu61850Controller::onAssociationConnected(
 void Simu61850Controller::onAssociationDisconnected(
     const PowerComm::Iec61850::AssociationInfo &association)
 {
+    const qint64 disconnectedAtMs = m_serverRuntimePerformanceClock.isValid()
+        ? m_serverRuntimePerformanceClock.elapsed() : -1;
+    const qint64 connectedAtMs = m_associationConnectedAtMs.value(
+        association.associationId, -1);
+    m_associationConnectedAtMs.remove(association.associationId);
     m_clientAssociations.remove(association.associationId);
     m_clientReportControls.remove(association.associationId);
     m_clientSubmittedReportCounts.remove(association.associationId);
     m_clientLastReportTimes.remove(association.associationId);
+    const QJsonObject performanceFields{
+        {QStringLiteral("server_session"), m_performanceServerSessionId},
+        {QStringLiteral("association_id"), QString::number(association.associationId)},
+        {QStringLiteral("remote_ip"), association.remoteIp},
+        {QStringLiteral("local_ip"), association.localIp},
+        {QStringLiteral("ied"), association.iedName},
+        {QStringLiteral("network_leg"), association.networkLeg},
+        {QStringLiteral("server_uptime_ms"), double(disconnectedAtMs)},
+        {QStringLiteral("online_duration_ms"), connectedAtMs >= 0 && disconnectedAtMs >= 0
+             ? double(disconnectedAtMs - connectedAtMs) : -1.0},
+        {QStringLiteral("active_associations"), m_clientAssociations.size()}
+    };
+    qCInfo(logPerformance61850).noquote()
+        << performanceLogEvent(QStringLiteral("association_disconnected"), performanceFields);
     m_clientSessionRowsDirty = true;
     m_clientSessionStateDirtyIds.remove(association.associationId);
     refreshAssociationPointState(association.iedName);
@@ -1531,6 +1695,7 @@ void Simu61850Controller::onReportControlStateChanged(
     if (!m_clientAssociations.contains(associationId))
         return;
     QSet<QString> &reportControls = m_clientReportControls[associationId];
+    const bool firstReportEnable = state.reportEnabled && reportControls.isEmpty();
     if (state.reportEnabled)
         reportControls.insert(state.reportReference);
     else
@@ -1542,6 +1707,21 @@ void Simu61850Controller::onReportControlStateChanged(
         ++m_pendingReportControlEnabledCount;
     else
         ++m_pendingReportControlDisabledCount;
+    if (firstReportEnable) {
+        const qint64 nowMs = m_serverRuntimePerformanceClock.isValid()
+            ? m_serverRuntimePerformanceClock.elapsed() : -1;
+        const qint64 connectedAtMs = m_associationConnectedAtMs.value(associationId, -1);
+        const QJsonObject fields{
+            {QStringLiteral("server_session"), m_performanceServerSessionId},
+            {QStringLiteral("association_id"), QString::number(associationId)},
+            {QStringLiteral("ied"), state.association.iedName},
+            {QStringLiteral("report_reference"), state.reportReference},
+            {QStringLiteral("after_connection_ms"), connectedAtMs >= 0 && nowMs >= 0
+                 ? double(nowMs - connectedAtMs) : -1.0}
+        };
+        qCInfo(logPerformance61850).noquote()
+            << performanceLogEvent(QStringLiteral("association_first_report_enabled"), fields);
+    }
     // Client 建连时可能连续启用大量 RCB。RCB 状态不影响 IED 连通性，
     // 因此仅合并刷新会话表、统计和一条摘要日志，避免逐条重绘/滚动 UI。
     scheduleClientSessionTableRefresh();

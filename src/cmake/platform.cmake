@@ -1,5 +1,7 @@
-# 网络执行、提权通信与时间同步等平台适配。
+# 进程诊断、网络执行、提权通信与时间同步等平台适配。
 target_sources(pointmatchguide PRIVATE
+    platform/diagnostics/processmetrics.cpp
+    platform/diagnostics/processmetrics.h
     platform/timesync/iec61850timesyncservice.cpp
     platform/timesync/iec61850timesyncservice.h
     platform/timesync/continuoussntprunner.cpp

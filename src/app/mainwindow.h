@@ -26,6 +26,7 @@ class BackendVerifyController;
 class ReportPageController;
 class LogManager;
 class LogWindow;
+class PerformanceMonitor;
 class Simu104Controller;
 class Simu61850Controller;
 class MasterStationSimulationController;
@@ -135,6 +136,7 @@ private:
     ReportPageController *m_reportCtrl = nullptr;
     LogManager *m_logManager = nullptr;
     LogWindow *m_logWindow = nullptr;
+    PerformanceMonitor *m_performanceMonitor = nullptr;
 
     // ---- A/B 网模拟控制器（对点工作页）----
     Simu104Controller *m_simu104Ctrl = nullptr;

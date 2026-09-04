@@ -262,6 +262,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 ### 4.8 平台与协议层
 
+- `src/platform/diagnostics`：跨平台进程 CPU、驻留内存等只读诊断采样；不解释业务状态。
 - `src/platform/network/common`：跨平台网络值对象、查询契约、配置请求、校验、方案、健康判定和受控事务。
 - `src/platform/network/linux`：Linux 网卡查询、静态配置、网络资源、接收方网络和直连路由执行器。
 - `src/platform/network/windows`：Windows 网卡查询、静态配置、网络资源、状态回读、接收方执行器和提权 Broker。
@@ -430,9 +431,9 @@ Reference、失败原因和可确定的处理建议写入详情及悬浮提示�
 
 ## 9. 日志与可观测性
 
-系统日志使用 `QLoggingCategory` 分类；完整协议报文与普通运行日志分离。业务和协议层只发出日志事件，不依赖日志窗口。
+系统日志使用 `QLoggingCategory` 分类；完整协议报文、普通运行日志与性能诊断日志分离。性能日志使用独立目录和独立有界异步写入队列，避免通信报文过载时丢失关键诊断时间线；常驻探针在 GUI 主线程检测事件循环迟到，并通过 `platform/diagnostics` 读取进程 CPU 与 RSS。
 
-关键分类包括 `log.app`、`log.project`、`log.db`、`log.import`、`log.validate`、`log.comm`、`log.sim` 和 `log.ptm`。详细格式、轮转与归属规则见 [日志系统设计](src/docs/架构/日志系统设计.md)。
+关键分类包括 `log.app`、`log.project`、`log.db`、`log.import`、`log.validate`、`log.comm`、`log.sim`、`log.ptm`、`log.performance.runtime` 和 `log.performance.iec61850`。详细格式、轮转与归属规则见 [日志系统设计](src/docs/架构/日志系统设计.md)。
 
 ## 10. 测试架构
 

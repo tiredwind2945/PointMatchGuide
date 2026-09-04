@@ -19,3 +19,5 @@ Q_DECLARE_LOGGING_CATEGORY(logSim)        // log.sim        模拟器业务层
 Q_DECLARE_LOGGING_CATEGORY(logPtm)        // log.ptm        自动对点
 Q_DECLARE_LOGGING_CATEGORY(logFile)       // log.file       文件读写
 Q_DECLARE_LOGGING_CATEGORY(logUser)       // log.user       用户登录/退出
+Q_DECLARE_LOGGING_CATEGORY(logPerformanceRuntime) // log.performance.runtime 进程与主线程
+Q_DECLARE_LOGGING_CATEGORY(logPerformance61850)   // log.performance.iec61850 服务端性能

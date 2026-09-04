@@ -21,6 +21,7 @@
 #include "pointmatch/stationremotecheck/ui/backendverifycontroller.h"
 #include "reportpagecontroller.h"
 #include "logging/logmanager.h"
+#include "logging/performancemonitor.h"
 #include "ui/dialogs/logwindow.h"
 #include "logging/logcategories.h"
 #include "ui/helpers/simuuihelper.h"
@@ -112,6 +113,8 @@ MainWindow::MainWindow(QWidget *parent)
         m_logManager->loadRules(logIni);
     qCInfo(logApp, "PointMatchGuide 启动 版本=%s",
            qUtf8Printable(QCoreApplication::applicationVersion()));
+    m_performanceMonitor = new PerformanceMonitor(this);
+    m_performanceMonitor->start();
 
     // 对点工作页模拟控制器仅持有生成 UI 和 QWidget 父对象。
     m_simu104Ctrl = new Simu104Controller(
@@ -176,6 +179,8 @@ MainWindow::~MainWindow()
         m_simu104Ctrl->shutdown();
     if (m_simu61850Ctrl && !m_simu61850Ctrl->shutdownAndWait())
         qCritical() << "主窗口退出：61850 通信线程未能在限定时间内结束";
+    if (m_performanceMonitor)
+        m_performanceMonitor->stop();
 }
 
 void MainWindow::initUI()

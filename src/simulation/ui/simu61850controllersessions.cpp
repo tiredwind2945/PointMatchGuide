@@ -3,10 +3,12 @@
 #include "simulation/models/simu61850model.h"
 #include "ui/widgets/framepreviewwidget.h"
 #include "logging/logcategories.h"
+#include "logging/performancelog.h"
 
 #include <QBrush>
 #include <QDateTime>
 #include <QHeaderView>
+#include <QJsonObject>
 #include <QPalette>
 #include <QSignalBlocker>
 #include <QTableWidget>
@@ -190,10 +192,22 @@ void Simu61850Controller::onTrafficSnapshot(
         m_trafficSummaryClock.start();
     if (m_trafficSummaryClock.elapsed() >= 5000) {
         // 低频统计为现场抓包排查提供流量范围，不逐帧向日志窗口和事件列表广播。
-        qCInfo(logComm) << "IEC61850 流量窗口(ms)=" << m_trafficSummaryClock.restart()
-                       << "RX=" << m_receivedFrames << "TX=" << m_sentFrames
-                       << "报告提交=" << m_submittedReports
-                       << "省略预览=" << m_omittedFramePreviews;
+        const qint64 windowMs = m_trafficSummaryClock.restart();
+        const QJsonObject fields{
+            {QStringLiteral("server_session"), m_performanceServerSessionId},
+            {QStringLiteral("window_ms"), double(windowMs)},
+            {QStringLiteral("active_associations"), m_clientAssociations.size()},
+            {QStringLiteral("received_frames"), double(m_receivedFrames)},
+            {QStringLiteral("sent_frames"), double(m_sentFrames)},
+            {QStringLiteral("submitted_reports"), double(m_submittedReports)},
+            {QStringLiteral("omitted_previews"), double(m_omittedFramePreviews)},
+            {QStringLiteral("received_frames_per_second"), windowMs > 0
+                 ? double(m_receivedFrames) * 1000.0 / double(windowMs) : 0.0},
+            {QStringLiteral("sent_frames_per_second"), windowMs > 0
+                 ? double(m_sentFrames) * 1000.0 / double(windowMs) : 0.0}
+        };
+        qCInfo(logPerformance61850).noquote()
+            << performanceLogEvent(QStringLiteral("traffic_window"), fields);
         m_receivedFrames = m_sentFrames = m_submittedReports = m_omittedFramePreviews = 0;
     }
 }

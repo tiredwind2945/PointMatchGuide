@@ -325,6 +325,7 @@ ui/controllers/networkconfigcontroller.cpp
     simulation/ui/simu61850controllergoose.cpp
     simulation/ui/simu61850controllerupdates.cpp
     simulation/ui/simu61850controllersessions.cpp
+    simulation/ui/simu61850networkstart.cpp
     ui/widgets/framepreviewbuffer.cpp
     ui/widgets/framepreviewbuffer.h
     ui/widgets/communicationeventwidget.cpp

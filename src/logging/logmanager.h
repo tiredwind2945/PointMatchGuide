@@ -11,7 +11,7 @@
 
 /// 日志管理器（Logger 核心，无 UI 依赖）
 ///
-/// 职责：安装全局 Qt 消息处理器，按分类分流（系统/工程/通信报文），
+/// 职责：安装全局 Qt 消息处理器，按分类分流（系统/工程/通信报文/性能），
 /// 格式化落盘（按天 + 按大小轮转），并向日志窗口发信号。
 /// 不使用单例：实例由 MainWindow 持有，install() 注册到全局 handler。
 class LogManager : public QObject
@@ -28,6 +28,8 @@ public:
 
     explicit LogManager(QObject *parent = nullptr);
     explicit LogManager(AsyncLogWriter::Sink sink, QObject *parent = nullptr);
+    LogManager(AsyncLogWriter::Sink sink, AsyncLogWriter::Sink performanceSink,
+               QObject *parent = nullptr);
     ~LogManager() override;
 
     /// 安装全局消息处理器（重复调用安全；析构自动卸载）
@@ -57,14 +59,20 @@ private:
 
     QString m_globalSystemDir;
     QString m_globalPacketDir;
+    QString m_globalPerformanceDir;
     QString m_sysProjectDir;    // 空表示无工程
     QString m_packetDir;        // 空或工程通信目录
+    QString m_performanceProjectDir; // 空表示无工程
     /// 会话内最近日志环形缓冲（在 g_mutex 保护下读写）
     QQueue<LogEntry> m_recent;
     QQueue<LogEntry> m_notifications;
     QTimer m_notificationTimer;
     AsyncLogWriter::Sink m_sink;
+    AsyncLogWriter::Sink m_performanceSink;
     std::shared_ptr<AsyncLogWriter> m_writer;
+    /// 性能诊断不能与海量报文共享待写队列，否则最需要时可能被报文淘汰。
+    std::shared_ptr<AsyncLogWriter> m_performanceWriter;
     quint64 m_reportedDrops = 0;
+    quint64 m_reportedPerformanceDrops = 0;
     bool m_installed = false;
 };
