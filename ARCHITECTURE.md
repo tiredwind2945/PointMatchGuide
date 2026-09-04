@@ -66,7 +66,7 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 
 完整流程与主站/厂站职责见 [对点模式介绍](src/docs/架构/对点模式介绍.md)。
 
-## 4. 分层架构
+## 4. 分层架构与目录映射
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
@@ -88,6 +88,67 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 │ Qt / SQLite / QXlsx / PowerCommCore                         │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+架构级目录图如下。它描述源码归属和稳定模块边界，不枚举模块内部实现文件，也不包含 `.build/`、`src/out/`、`install/`、`dist/` 等构建或发布产物：
+
+```text
+pointmatchguide/
+├── AGENTS.md                 AI 开发、执行、测试与命名约束
+├── ARCHITECTURE.md           系统级架构与目录职责权威入口
+├── README.md                 产品能力、构建、测试和使用入口
+├── database/                 SQLite 目标表结构与数据库设计
+├── doc/                      面向用户和运维的文档
+├── src/
+│   ├── app/                  程序入口、MainWindow 与应用组装
+│   ├── cmake/                按生产模块拆分的主程序源码清单
+│   ├── integration/
+│   │   └── powercomm/        PowerCommCore 公共门面的产品侧适配
+│   ├── pointmatch/           对点模式及模式内 Core/Store/UI
+│   │   ├── common/           模式标识、共享契约、规则和公共适配
+│   │   ├── stationremotecheck/
+│   │   ├── masterstationsimulation/
+│   │   ├── masterstationpointmatch/
+│   │   └── sequenceforwarding/
+│   ├── platform/             跨平台网络、提权与时间同步
+│   │   ├── network/          common 规则及 Linux/Windows 执行器
+│   │   ├── privilege/        提权启动与受控通信基础设施
+│   │   └── timesync/         对时 Runner 与 Service
+│   ├── tools/                独立工具、全部应用入口及工具内分层
+│   ├── projectdata/          工程数据导入、校验、匹配与映射
+│   │   ├── import/           异步导入、写库及事务生命周期
+│   │   ├── validate/         单文件、跨文件规则及异步 Worker
+│   │   ├── matching/         Reference 与点名称语义匹配
+│   │   └── mapping/          确定性映射重建流程
+│   ├── report/               共享报告数据及 Excel/PDF 输出
+│   ├── simulation/           104/61850 模拟功能
+│   │   ├── core/             点快照、构建器与模拟规则
+│   │   ├── models/           模拟点表 Model 与筛选代理
+│   │   └── ui/               模拟页面编排与专属对话框
+│   ├── store/                通用持久化能力
+│   │   ├── facade/           DBManager 应用级数据库组合门面
+│   │   ├── metadata/         用户、最近工程及工程元数据
+│   │   ├── configuration/    通道、对点及点表导入配置
+│   │   └── pointdata/        IED、点表与映射 CRUD
+│   ├── ui/                   主程序共享界面适配层
+│   │   ├── context/          Controller 使用的最小工程会话端口
+│   │   ├── components/       主程序与工具共享的业务感知控件
+│   │   ├── controllers/      跨页面用例编排与异步生命周期
+│   │   ├── dialogs/          跨页面共享的主程序对话框
+│   │   ├── helpers/          通用 Widgets 辅助函数
+│   │   ├── pages/            主工作流页面及页面专属组件
+│   │   ├── theme/            主题与样式应用
+│   │   ├── widgets/          无业务规则的可复用视觉控件
+│   │   └── models/           跨功能复用的 Qt Model/Proxy
+│   ├── logging/              分类日志与文件生命周期
+│   ├── resources/            图片、样式和字典等资源
+│   ├── docs/                 工程需求、详细设计和模块说明
+│   └── test/                 按生产模块镜像的测试及 CMake 清单
+├── 3rdparty/                 本项目直接集成的 QXlsx
+├── packaging/               Windows/Linux 发布打包脚本与资源
+└── testfile/                 测试样本与协议冒烟数据
+```
+
+新增或调整顶层、`src` 一级及架构关键二级目录时，必须同步更新本图；更细的内部结构由对应模块或专题文档维护。
 
 ### 4.1 App 与 UI
 

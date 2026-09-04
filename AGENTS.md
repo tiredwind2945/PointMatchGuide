@@ -9,7 +9,7 @@
 
 以下改动开始前必须阅读 `ARCHITECTURE.md` 的相关章节：
 
-- 新增或移动模块、引入跨模块依赖、修改公共接口：阅读“分层架构”和“依赖规则”。
+- 新增或移动模块、引入跨模块依赖、修改公共接口：阅读“分层架构与目录映射”和“依赖规则”。
 - 修改异步任务、QObject 生命周期、协议线程或数据库连接：阅读“运行时与线程模型”“数据架构”和“程序退出”。
 - 修改导入、校验、自动对点、报告或顺序转发流程：阅读“关键业务流程”及其链接的专题文档。
 - 修改平台网络、协议适配或第三方边界：阅读“平台差异”和“第三方边界”。
@@ -44,6 +44,22 @@
 ## 技术栈
 
 Qt 5.15、C++17、CMake、SQLite，支持 Windows 与 Linux。
+
+---
+
+## 模块快速定位
+
+完整目录与职责映射见 `ARCHITECTURE.md` 的“分层架构与目录映射”；日常定位可先按以下入口判断：
+
+- `src/app`、`src/ui`：应用组装、主工作流页面和共享界面适配。
+- `src/pointmatch`：四种对点模式及其共享契约、Core、Store 和 UI。
+- `src/projectdata`：工程数据导入、校验、语义匹配和确定性映射重建。
+- `src/simulation`：104/61850 模拟规则、快照、Model 和页面编排。
+- `src/store`：数据库组合门面、元数据、配置及通用点数据 CRUD；模式专属 Store 位于对应 `pointmatch/<mode>`。
+- `src/report`：跨模式共享的报告数据与 Excel/PDF 输出。
+- `src/platform`、`src/integration/powercomm`：平台能力及 PowerCommCore 产品侧边界。
+- `src/tools`：可独立启动的工具及工具内 Core/Protocol/UI。
+- `src/cmake`、`src/test`、`database`：生产源码清单、镜像测试和 SQLite 目标表结构。
 
 ---
 

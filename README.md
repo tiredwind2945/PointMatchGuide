@@ -236,51 +236,12 @@ Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt
 
 ## 目录结构
 
-```text
-pointmatchguide/
-├── src/
-│   ├── app/                 程序入口、主窗口和应用组装
-│   ├── integration/         外部公共门面的产品侧适配边界
-│   │   └── powercomm/       PowerCommCore 兼容别名和适配头
-│   ├── pointmatch/          四种对点模式、共享契约及模式内 Core/Store/UI
-│   ├── platform/            网络规则与执行器、提权通信及时间同步服务
-│   │   └── network/         common 规则及 Linux/Windows 平台实现
-│   ├── tools/               七个独立工具、全部应用入口及工具内分层
-│   ├── projectdata/         工程数据导入、校验、语义匹配及映射重建
-│   │   ├── import/          异步导入、写库及导入事务生命周期
-│   │   ├── validate/        文件与跨文件校验器及异步校验 Worker
-│   │   ├── matching/        Reference 与点名称语义匹配
-│   │   └── mapping/         导入后的确定性映射重建流程
-│   ├── report/              共享报告数据汇总及 Excel/PDF 输出
-│   ├── simulation/          104/61850 模拟功能模块
-│   │   ├── core/            点快照构建与模拟规则
-│   │   ├── models/          模拟点表 Model/Proxy
-│   │   └── ui/              模拟页面编排及专属对话框
-│   ├── store/               通用持久化层
-│   │   ├── facade/          DBManager 数据库组合门面
-│   │   ├── metadata/        用户、最近工程及工程元数据
-│   │   ├── configuration/   通道、对点及点表导入配置
-│   │   └── pointdata/       IED、点表与映射 CRUD
-│   ├── ui/                  主程序共享界面适配层
-│   │   ├── components/      主程序与独立工具共享的复合控件
-│   │   ├── context/         Controller 使用的最小工程会话端口
-│   │   ├── controllers/     跨页面用例编排与异步生命周期
-│   │   ├── dialogs/         主程序共享业务对话框
-│   │   ├── helpers/         通用 Widgets 辅助函数
-│   │   ├── models/          Qt Model/Proxy Model
-│   │   ├── pages/           主工作流页面控件及页面专属对话框
-│   │   ├── theme/           主题与样式应用
-│   │   └── widgets/         无业务规则的可复用控件
-│   ├── logging/             分类日志
-│   ├── resources/           图标、样式、词典和协议资源
-│   ├── test/                按生产模块镜像组织的测试源码和 CMake 清单
-│   └── docs/                模块及架构设计文档
-├── database/                SQLite 目标表结构与数据库设计文档
-├── 3rdparty/                本项目直接使用的 QXlsx
-├── packaging/               Windows/Linux 发布打包脚本与辅助资源
-│   ├── package_windows.bat  Windows 单文件打包
-│   ├── package_linux.sh     Linux 单文件/目录打包
-│   └── tools/               Windows SFX 模块与清单
-├── doc/                     用户手册、规范与参考资料
-└── testfile/                示例工程文件和测试数据
-```
+项目按功能模块组织，而不是把所有共享代码集中到通用 Core。完整、权威的目录树和模块归属见 [架构说明：分层架构与目录映射](ARCHITECTURE.md#4-分层架构与目录映射)。
+
+常用入口：
+
+- `src/`：生产源码、模块化 CMake 清单、测试和工程文档。
+- `database/`：SQLite 目标表结构与数据库设计。
+- `packaging/`：Windows/Linux 发布打包脚本与辅助资源。
+- `doc/`：面向用户、实施和运维的文档。
+- `testfile/`：示例工程文件、测试样本和协议冒烟数据。
