@@ -206,6 +206,8 @@ private:
     int m_manualValuesProjectId = 0;
     /// 从成功 attempt 恢复并在本次运行中持续累计的逐点验收进度。
     QHash<int, SequenceForwardingAcceptanceProgress> m_acceptanceProgress;
+    /// 手动批次只按本轮成功值判定即时“已验收”，不能复用历史半状态。
+    QHash<int, SequenceForwardingAcceptanceProgress> m_manualSessionAcceptanceProgress;
     /// 每张表仅保存曾被实时通信门禁拦截的行；通信风暴下不触发全表刷新。
     QHash<QTableWidget *, QSet<int>> m_runtimeUnavailableRows;
     /// 合并密集的 Client 上下线通知，避免 170 个 IED 接入时重复刷新原因。

@@ -2050,8 +2050,10 @@ void SequenceForwardingController::updateRowState(const SequenceForwardingResult
 void SequenceForwardingController::applyAcceptanceStatus(
     QTableWidget *table, int pointType, int rcdPointId)
 {
+    const auto &progress = isManualSessionActive()
+        ? m_manualSessionAcceptanceProgress : m_acceptanceProgress;
     if (!table || rcdPointId <= 0
-        || !m_acceptanceProgress.value(rcdPointId).isAccepted(pointType)) {
+        || !progress.value(rcdPointId).isAccepted(pointType)) {
         return;
     }
     for (int row = 0; row < table->rowCount(); ++row) {
@@ -2140,8 +2142,13 @@ void SequenceForwardingController::persistAttempt(
         m_manualSessionAttemptCountByQueue[copy.queueIndex] = qMax(
             m_manualSessionAttemptCountByQueue.value(copy.queueIndex), copy.attemptNo);
     }
-    if (copy.success)
+    if (copy.success) {
         m_acceptanceProgress[copy.rcdPointId].recordSuccessfulAttempt(copy.action, copy.value);
+        if (isManualSessionActive() && m_activeRunId == m_manualSessionRunId) {
+            m_manualSessionAcceptanceProgress[copy.rcdPointId]
+                .recordSuccessfulAttempt(copy.action, copy.value);
+        }
+    }
 }
 
 void SequenceForwardingController::finishActiveRun(int total, int completed, int succeeded, int failed,

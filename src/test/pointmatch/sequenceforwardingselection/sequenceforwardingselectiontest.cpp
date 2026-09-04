@@ -1358,6 +1358,21 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
              QStringLiteral("开始手动转发"));
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
 
+    if (type == PointType::YX) {
+        // 新手动批次必须重新覆盖本轮分、合。历史已经验收过，不能导致本轮
+        // 第一次成功后直接显示“已验收”。
+        page.startManualSession();
+        QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                         Q_ARG(int, 0), Q_ARG(int, MasterName)));
+        QTRY_VERIFY(!engine.isRunning());
+        QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已完成"));
+        QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                         Q_ARG(int, 0), Q_ARG(int, MasterName)));
+        QTRY_VERIFY(!engine.isRunning());
+        QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
+        page.ui.btn_sequence_forwarding_manual_session->click();
+    }
+
     // 新批次先清空表格中的历史状态；空批次取消后恢复持久化的累计验收状态。
     page.startManualSession();
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("未执行"));

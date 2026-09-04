@@ -77,6 +77,7 @@ void SequenceForwardingController::startManualSession()
     m_manualSessionItems.clear();
     m_manualSessionAttemptCountByQueue.clear();
     m_manualSessionResultStatuses.clear();
+    m_manualSessionAcceptanceProgress.clear();
     for (int index = 0; index < snapshot.size(); ++index) {
         const SequenceForwardingItem &item = snapshot.at(index);
         m_manualSessionQueueByRcdPoint.insert(item.rcdPointId, index + 1);
@@ -250,6 +251,7 @@ void SequenceForwardingController::clearManualSessionState()
     m_manualSessionItems.clear();
     m_manualSessionAttemptCountByQueue.clear();
     m_manualSessionResultStatuses.clear();
+    m_manualSessionAcceptanceProgress.clear();
     m_activeManualAttemptOffset = 0;
     m_manualSessionInterruptionPending = false;
     m_manualDispatchLinkLost = false;
