@@ -27,6 +27,7 @@ private slots:
     void associationStateIsImmediateAndLocal();
     void associationForegroundChangesDoNotRefilterProxy();
     void generalInterrogationBurstIsAggregated();
+    void p6ReferenceLookupIsIndexed();
     void reloadAndEmptyModel();
     void doiDescriptionsUseFullDomain();
 };
@@ -302,6 +303,55 @@ void Iec61850UiBurstTest::generalInterrogationBurstIsAggregated()
     QCOMPARE(summary.segments, quint64(1478 * 2));
     QCOMPARE(summary.maximumElapsedMs, qint64(16));
     QVERIFY(accumulator.take().isEmpty());
+}
+
+void Iec61850UiBurstTest::p6ReferenceLookupIsIndexed()
+{
+    Simu61850Model model;
+    model.loadPoints(buildSimu61850Points(makeIeds(100, 1000)));
+    const QString target = QStringLiteral("IED099LD/GGIO1$ST$Ind999$stVal");
+    const int expectedRow = model.findRowByRef(target);
+    QVERIFY(expectedRow >= 0);
+    QCOMPARE(model.findRowByP6Ref(target), expectedRow);
+    const QString strippedTarget = target.mid(QStringLiteral("IED099").size());
+    const int firstAmbiguousRow = model.findRowByIedRef(
+        QStringLiteral("IED000"), QStringLiteral("IED000") + strippedTarget);
+    // 不含 IED 的旧兼容引用存在歧义时，保持原线性查找的“排序后首行”语义。
+    QCOMPARE(model.findRowByP6Ref(strippedTarget), firstAmbiguousRow);
+    QCOMPARE(model.findRowByIedRef(QStringLiteral("IED099"), target), expectedRow);
+
+    // 持续 MMS Write 不能为每个事件扫描 10 万行。宽松上限只用于区分哈希索引
+    // 与原来的 O(N) 全表查找，不约束不同构建机的微小时间差。
+    QElapsedTimer elapsed;
+    elapsed.start();
+    for (int i = 0; i < 50000; ++i)
+        QCOMPARE(model.findRowByP6Ref(target), expectedRow);
+    QVERIFY2(elapsed.elapsed() < 3000, qPrintable(
+        QStringLiteral("50000 indexed P6 lookups took %1 ms").arg(elapsed.elapsed())));
+
+    QVector<Simu61850Point> compatibilityPoints;
+    Simu61850Point control;
+    control.iedName = QStringLiteral("IED1");
+    control.reference = QStringLiteral("IED1LD/CSWI1$CO$Pos$");
+    compatibilityPoints.append(control);
+    Simu61850Point measured;
+    measured.iedName = QStringLiteral("IED1");
+    measured.reference = QStringLiteral("IED1LD/MMXU1$MX$A$stVal");
+    compatibilityPoints.append(measured);
+    model.loadPoints(compatibilityPoints);
+    QVERIFY(model.findRowByP6Ref(QStringLiteral("IED1LD/CSWI1$CO$Pos$Oper")) >= 0);
+    QVERIFY(model.findRowByP6Ref(QStringLiteral("IED1LD/MMXU1$MX$A$cVal$mag$f")) >= 0);
+
+    QVector<Simu61850Point> normalizedPoints;
+    Simu61850Point normalizedFirst;
+    normalizedFirst.reference = QStringLiteral("IED1LD/GGIO1$ST$Ind$q$stVal");
+    normalizedPoints.append(normalizedFirst);
+    Simu61850Point exactLater;
+    exactLater.reference = QStringLiteral("IED1LD/GGIO1$ST$Ind.q$stVal");
+    normalizedPoints.append(exactLater);
+    model.loadPoints(normalizedPoints);
+    // 点号/$ 两种兼容写法同时存在时，继续保持旧线性查找的首行语义。
+    QCOMPARE(model.findRowByP6Ref(exactLater.reference), 0);
 }
 
 void Iec61850UiBurstTest::reloadAndEmptyModel()

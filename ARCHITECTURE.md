@@ -186,6 +186,9 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 `simulation/core` 的点快照构建器规范化，再通过 `loadPoints` 进入同一 Model；Model
 本身不访问数据库或协议栈。
 
+`Simu61850Model` 在装载快照时同步建立完整引用、P6 兼容引用和 IED 限定引用索引；
+持续 MMS Write/控制回写按索引定位行，不得为单条通信事件扫描全量点表。
+
 ### 4.3 独立工具
 
 `src/tools` 按可独立启动的产品功能组织：

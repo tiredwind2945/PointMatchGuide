@@ -162,7 +162,7 @@ void Simu61850Controller::onTrafficSnapshot(
     // 停止后到达的最后一批监控数据不能重新填充已清空的页面状态。
     if (!isServerRunning())
         return;
-    // 该槽最多每 100ms 一次，生产线程已限制预览数量，不再逐帧排入 GUI 事件队列。
+    // 该槽最多每 200ms 一次，生产线程已限制预览数量，不再逐帧排入 GUI 事件队列。
     for (const auto &frame : snapshot.frames) {
         if (m_view.frames)
             m_view.frames->enqueueFrame(frame.data, frame.sent, frame.originalBytes,

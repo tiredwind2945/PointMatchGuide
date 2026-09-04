@@ -124,9 +124,11 @@ signals:
                       const QDateTime &timestamp);
 
 private:
-    /// 重建 reference → 行号索引（loadPoints/clear 后调用）
+    /// 重建各类 reference → 行号索引（loadPoints/clear 后调用）
     void rebuildRefIndex();
 
     QVector<Simu61850Point> m_points;
     QHash<QString, int> m_refIndex;   // reference → 行号，加速 MMS Read/Write 查找
+    QHash<QString, int> m_p6RefIndex; // 完整/剥 IED 前缀的 P6 reference → 行号
+    QHash<QString, int> m_iedRefIndex; // IED + reference → 行号
 };

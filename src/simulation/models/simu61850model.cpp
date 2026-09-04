@@ -388,10 +388,10 @@ int Simu61850Model::findRowByP6Ref(const QString &p6Ref) const
     if (!base.endsWith('$'))
         candidates.append(base + "$");          // DO 级点表行（FCDA 无 daName）
     candidates.append(base + "$stVal");         // FCDA 带 stVal
-    if (base.endsWith("$mag$f"))
-        candidates.append(base.left(base.size() - 6) + "$stVal");   // "$mag$f" 长 6
-    else if (base.endsWith("$cVal$mag$f"))
+    if (base.endsWith("$cVal$mag$f"))
         candidates.append(base.left(base.size() - 11) + "$stVal"); // "$cVal$mag$f" 长 11
+    else if (base.endsWith("$mag$f"))
+        candidates.append(base.left(base.size() - 6) + "$stVal");   // "$mag$f" 长 6
     else if (base.endsWith("$setMag$f")) {
         const QString doLevel = base.left(base.size() - 8);   // 剥掉 "$setMag$f"
         candidates.append(doLevel + "$setMag");               // daName="setMag"（无 .f）
@@ -402,41 +402,52 @@ int Simu61850Model::findRowByP6Ref(const QString &p6Ref) const
     for (const QString &cand : candidates) {
         // 点表行可能用点号写 SDO 结构（PPV.phsAB），与候选的 $ 分隔归一比较
         const QString candDotted = QString(cand).replace('.', '$');
-        for (int i = 0; i < m_points.size(); ++i) {
-            const Simu61850Point &pt = m_points.at(i);
-            // P6 引用含 LD 全名（IED名+LDInst名，如 CG3501MEAS/...），与点表
-            // reference 格式一致，直接按完整引用比较即可命中；再兜底剥 IED
-            // 前缀比较，兼容 P6 LD 名不含 IED 前缀的模型；点号/$ 双向归一
-            if (pt.reference == cand || pt.reference == candDotted)
-                return i;
-            const QString stripped =
-                pt.reference.startsWith(pt.iedName) ? pt.reference.mid(pt.iedName.size())
-                                                    : pt.reference;
-            if (stripped == cand || stripped == candDotted)
-                return i;
+        const auto exactIt = m_p6RefIndex.constFind(cand);
+        if (candDotted != cand) {
+            const auto normalizedIt = m_p6RefIndex.constFind(candDotted);
+            if (exactIt != m_p6RefIndex.constEnd()
+                && normalizedIt != m_p6RefIndex.constEnd()) {
+                // 旧实现逐行同时比较两种写法；两者都存在时也必须返回先出现的行。
+                return qMin(exactIt.value(), normalizedIt.value());
+            }
+            if (normalizedIt != m_p6RefIndex.constEnd())
+                return normalizedIt.value();
         }
+        if (exactIt != m_p6RefIndex.constEnd())
+            return exactIt.value();
     }
     return -1;
 }
 
 int Simu61850Model::findRowByIedRef(const QString &ied, const QString &ref) const
 {
-    for (int i = 0; i < m_points.size(); ++i) {
-        if (m_points[i].iedName == ied && m_points[i].reference == ref)
-            return i;
-    }
-    return -1;
+    const auto it = m_iedRefIndex.constFind(ied + '\n' + ref);
+    return it != m_iedRefIndex.constEnd() ? it.value() : -1;
 }
 
 // 重建 reference → 行号索引；重复引用保留首次出现的行（与旧线性查找语义一致）
 void Simu61850Model::rebuildRefIndex()
 {
     m_refIndex.clear();
+    m_p6RefIndex.clear();
+    m_iedRefIndex.clear();
     m_refIndex.reserve(m_points.size() * 2);
+    m_p6RefIndex.reserve(m_points.size() * 4);
+    m_iedRefIndex.reserve(m_points.size() * 2);
     for (int i = 0; i < m_points.size(); ++i) {
-        const QString &ref = m_points[i].reference;
+        const Simu61850Point &point = m_points.at(i);
+        const QString &ref = point.reference;
         if (!ref.isEmpty() && !m_refIndex.contains(ref))
             m_refIndex.insert(ref, i);
+        if (!ref.isEmpty() && !m_p6RefIndex.contains(ref))
+            m_p6RefIndex.insert(ref, i);
+        const QString stripped = ref.startsWith(point.iedName)
+            ? ref.mid(point.iedName.size()) : ref;
+        if (!stripped.isEmpty() && !m_p6RefIndex.contains(stripped))
+            m_p6RefIndex.insert(stripped, i);
+        const QString iedRef = point.iedName + '\n' + ref;
+        if (!ref.isEmpty() && !m_iedRefIndex.contains(iedRef))
+            m_iedRefIndex.insert(iedRef, i);
     }
 }
 
@@ -647,5 +658,7 @@ void Simu61850Model::clear()
     beginResetModel();
     m_points.clear();
     m_refIndex.clear();
+    m_p6RefIndex.clear();
+    m_iedRefIndex.clear();
     endResetModel();
 }
