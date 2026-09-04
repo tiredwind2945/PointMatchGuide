@@ -284,6 +284,7 @@ private slots:
     void sharedStatusIgnoresInactiveSource();
     void longSharedStatusDoesNotExpandPage();
     void globalTransferModeAppliesToBothTables();
+    void loadedTransferModeRefreshesGuidance();
     void transferModeControlsLockDuringActiveRun();
     void newRunClearsPreviousLocalResults_data();
     void newRunClearsPreviousLocalResults();
@@ -623,8 +624,14 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     QVERIFY(!page.statusText().contains(QStringLiteral("开始自动转发")));
     QVERIFY(!page.table(PointType::YX)->isColumnHidden(Manual));
     QVERIFY(!page.table(PointType::YC)->isColumnHidden(Manual));
+    QVERIFY(page.table(PointType::YX)->isColumnHidden(Select));
+    QVERIFY(page.table(PointType::YC)->isColumnHidden(Select));
     QVERIFY(page.ui.btn_sequence_forwarding_yx_start->isHidden());
     QVERIFY(page.ui.btn_sequence_forwarding_yc_start->isHidden());
+    QVERIFY(!(page.table(PointType::YX)->item(0, Select)->flags()
+              & Qt::ItemIsUserCheckable));
+    QVERIFY(!(page.table(PointType::YC)->item(0, Select)->flags()
+              & Qt::ItemIsUserCheckable));
     QVERIFY(!page.table(PointType::YX)->cellWidget(0, Manual));
     QVERIFY(!page.table(PointType::YC)->cellWidget(0, Manual));
     QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
@@ -635,8 +642,14 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     QVERIFY(page.ui.btn_sequence_forwarding_manual_session->isHidden());
     QVERIFY(page.table(PointType::YX)->isColumnHidden(Manual));
     QVERIFY(page.table(PointType::YC)->isColumnHidden(Manual));
+    QVERIFY(!page.table(PointType::YX)->isColumnHidden(Select));
+    QVERIFY(!page.table(PointType::YC)->isColumnHidden(Select));
     QVERIFY(!page.ui.btn_sequence_forwarding_yx_start->isHidden());
     QVERIFY(!page.ui.btn_sequence_forwarding_yc_start->isHidden());
+    QVERIFY(page.table(PointType::YX)->item(0, Select)->flags()
+            & Qt::ItemIsUserCheckable);
+    QVERIFY(page.table(PointType::YC)->item(0, Select)->flags()
+            & Qt::ItemIsUserCheckable);
     QVERIFY(page.statusText().contains(QStringLiteral("自动转发待开始")));
     QVERIFY(page.statusText().contains(QStringLiteral("勾选可执行点")));
     QVERIFY(page.statusText().contains(QStringLiteral("目标 IED Client 连接")));
@@ -646,6 +659,27 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
                  DBManager::instance().currentProjectId()).transferMode,
              SequenceForwardingTransferMode::Automatic);
+}
+
+void SequenceForwardingSelectionTest::loadedTransferModeRefreshesGuidance()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    SequenceForwardingConfig config;
+    config.transferMode = SequenceForwardingTransferMode::Automatic;
+    QVERIFY(DBManager::instance().saveSequenceForwardingConfig(
+        DBManager::instance().currentProjectId(), config));
+    Page page;
+    QVERIFY(page.ui.rdo_sequence_forwarding_automatic->isChecked());
+    QVERIFY(page.statusText().contains(QStringLiteral("自动转发待开始")));
+
+    config.transferMode = SequenceForwardingTransferMode::Manual;
+    QVERIFY(DBManager::instance().saveSequenceForwardingConfig(
+        DBManager::instance().currentProjectId(), config));
+    page.controller->reloadTaskTables();
+
+    QVERIFY(page.ui.rdo_sequence_forwarding_manual->isChecked());
+    QVERIFY(page.statusText().contains(QStringLiteral("手动转发待开始")));
+    QVERIFY(!page.statusText().contains(QStringLiteral("自动转发待开始")));
 }
 
 void SequenceForwardingSelectionTest::transferModeControlsLockDuringActiveRun()

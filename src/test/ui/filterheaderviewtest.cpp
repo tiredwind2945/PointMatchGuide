@@ -19,6 +19,7 @@ private slots:
     void clearFiltersEmitsEmptyConditions();
     void sizeHintGrowsWithFont();
     void numericItemsSortByValueAndTextFallsBack();
+    void alwaysHiddenSectionSurvivesShowAll();
 };
 
 void FilterHeaderViewTest::clearFiltersEmitsEmptyConditions()
@@ -82,6 +83,24 @@ void FilterHeaderViewTest::numericItemsSortByValueAndTextFallsBack()
     const NumericSortTableWidgetItem textA(QStringLiteral("A2"));
     const NumericSortTableWidgetItem textB(QStringLiteral("B1"));
     QVERIFY(textA < textB);
+}
+
+void FilterHeaderViewTest::alwaysHiddenSectionSurvivesShowAll()
+{
+    QTableView table;
+    QStandardItemModel model(1, 3, &table);
+    table.setModel(&model);
+    auto *header = new FilterHeaderView(Qt::Horizontal, &table);
+    table.setHorizontalHeader(header);
+
+    header->setSectionAlwaysHidden(0, true);
+    header->hideSection(1);
+    header->showAllColumns();
+    QVERIFY(header->isSectionHidden(0));
+    QVERIFY(!header->isSectionHidden(1));
+
+    header->setSectionAlwaysHidden(0, false);
+    QVERIFY(!header->isSectionHidden(0));
 }
 
 QTEST_MAIN(FilterHeaderViewTest)

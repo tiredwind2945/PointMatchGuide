@@ -75,6 +75,7 @@ constexpr int kRoleRcdPointId = Qt::UserRole + 2;
 constexpr int kRoleChildReference = Qt::UserRole + 1; // 组合框选项内的原始引用，UserRole 仍是成员主键。
 constexpr const char *kPropertyMergedChildSelectable = "sequenceMergedChildSelectable";
 constexpr const char *kPropertyTaskInteractionLocked = "sequenceTaskInteractionLocked";
+constexpr const char *kPropertyTaskSelectionEnabled = "sequenceTaskSelectionEnabled";
 constexpr int kFullAutoResizeRowLimit = 500;
 
 QString pointContext(const QTableWidget *table, int row)
@@ -547,21 +548,7 @@ void SequenceForwardingController::init()
         applyTransferMode(PointType::YC);
         saveConfig();
         updateActionButtons();
-        if (!isManualTransferMode()) {
-            setStatusText(
-                PointType::Unknown,
-                QStringLiteral(
-                    "自动转发待开始：请在“遥信转发”或“遥测转发”Tab 勾选可执行点，"
-                    "再点击当前 Tab 的“开始自动转发”。启动时会逐项检查所选点对应的"
-                    "目标 IED Client 连接、Reference 与点位可用状态；点级未就绪会记录失败"
-                    "并自动跳过，不阻塞后续点。"));
-        } else {
-            setStatusText(
-                PointType::Unknown,
-                QStringLiteral(
-                    "手动转发待开始：点击“开始手动转发”创建本轮批次；随后双击“主站点名”"
-                    "逐点发送，遥信发送当前模型值的反值，遥测发送表格中的“下次发送值”。"));
-        }
+        publishTransferModeGuidance();
     };
     connect(m_view.rdo_sequence_forwarding_manual, &QRadioButton::toggled, this,
             transferModeChanged);
@@ -737,6 +724,9 @@ void SequenceForwardingController::reloadTaskTables()
     m_loadedProjectId = projectId;
     m_taskTablesLoaded = projectId > 0;
     updateActionButtons();
+    // 两张表重建期间会发布“已加载”状态；最后恢复当前方式指引，避免覆盖配置加载结果。
+    if (projectId > 0)
+        publishTransferModeGuidance();
 }
 
 void SequenceForwardingController::ensureTaskTablesLoaded()
@@ -907,7 +897,8 @@ void SequenceForwardingController::refilterRow(QTableWidget *table, int row)
 void SequenceForwardingController::showTaskContextMenu(QTableWidget *table,
                                                         const QPoint &position)
 {
-    if (!table)
+    // 勾选及批量选择只决定自动队列；手动批次固定包含全部可执行点，避免提供无效入口。
+    if (!table || isManualTransferMode())
         return;
 
     const bool running = (m_engine && m_engine->isRunning()) || isManualSessionActive();
@@ -926,7 +917,8 @@ void SequenceForwardingController::showTaskContextMenu(QTableWidget *table,
 
 void SequenceForwardingController::setAllExecutableSelected(QTableWidget *table, bool selected)
 {
-    if (!table || (m_engine && m_engine->isRunning()) || isManualSessionActive())
+    if (!table || isManualTransferMode()
+        || (m_engine && m_engine->isRunning()) || isManualSessionActive())
         return;
 
     const QSignalBlocker blocker(table);
@@ -943,13 +935,19 @@ void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *t
     if (!table)
         return;
 
+    const bool selectionEnabled = !locked && !isManualTransferMode();
     const QVariant previousState = table->property(kPropertyTaskInteractionLocked);
-    if (previousState.isValid() && previousState.toBool() == locked)
+    const QVariant previousSelectionState = table->property(kPropertyTaskSelectionEnabled);
+    if (previousState.isValid() && previousState.toBool() == locked
+        && previousSelectionState.isValid()
+        && previousSelectionState.toBool() == selectionEnabled) {
         return;
+    }
 
     // 修改 Item flags 也会触发 itemChanged；屏蔽它，避免状态刷新递归进入本函数。
     const QSignalBlocker blocker(table);
     table->setProperty(kPropertyTaskInteractionLocked, locked);
+    table->setProperty(kPropertyTaskSelectionEnabled, selectionEnabled);
     // 运行期间只冻结会改变任务快照的控件，仍允许选行、滚动和复制。
     // NoSelection 会让不可执行点静默返回后看起来像整张表被卡死。
     table->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -963,7 +961,7 @@ void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *t
         QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
         if (selectItem) {
             const bool executable = selectItem->data(kRoleExecutable).toBool();
-            selectItem->setFlags(locked || !executable
+            selectItem->setFlags(!selectionEnabled || !executable
                 ? Qt::NoItemFlags
                 : Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
         }
@@ -1446,6 +1444,25 @@ void SequenceForwardingController::saveConfig()
         return;
     DBManager::instance().saveSequenceForwardingConfig(DBManager::instance().currentProjectId(),
                                                        currentConfig());
+}
+
+void SequenceForwardingController::publishTransferModeGuidance()
+{
+    if (!isManualTransferMode()) {
+        setStatusText(
+            PointType::Unknown,
+            QStringLiteral(
+                "自动转发待开始：请在“遥信转发”或“遥测转发”Tab 勾选可执行点，"
+                "再点击当前 Tab 的“开始自动转发”。启动时会逐项检查所选点对应的"
+                "目标 IED Client 连接、Reference 与点位可用状态；点级未就绪会记录失败"
+                "并自动跳过，不阻塞后续点。"));
+        return;
+    }
+    setStatusText(
+        PointType::Unknown,
+        QStringLiteral(
+            "手动转发待开始：点击“开始手动转发”创建本轮批次；随后双击“主站点名”"
+            "逐点发送，遥信发送当前模型值的反值，遥测发送表格中的“下次发送值”。"));
 }
 
 QVector<SequenceForwardingItem> SequenceForwardingController::buildSnapshot(

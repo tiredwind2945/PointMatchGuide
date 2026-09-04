@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QPoint>
 #include <QPointer>
+#include <QSet>
 
 class QLineEdit;
 
@@ -27,6 +28,9 @@ public:
 
     void setFilterRowVisible(bool visible);
     bool isFilterRowVisible() const;
+    /// 标记业务上必须隐藏的列；“显示所有列”不会恢复这些列。
+    void setSectionAlwaysHidden(int logicalIndex, bool hidden);
+    void showAllColumns();
 
 signals:
     void filterTextChanged(int logicalIndex, const QString &text);
@@ -57,4 +61,5 @@ private:
     bool m_filterRowVisible = true;
     int m_pressedLogical = -1;   // 按压中的列（用于绘制按下高亮）
     QMap<int, QPointer<QLineEdit>> m_editors;
+    QSet<int> m_alwaysHiddenSections;
 };

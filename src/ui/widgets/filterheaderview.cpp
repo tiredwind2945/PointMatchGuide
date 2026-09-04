@@ -114,6 +114,29 @@ bool FilterHeaderView::isFilterRowVisible() const
     return m_filterRowVisible;
 }
 
+void FilterHeaderView::setSectionAlwaysHidden(int logicalIndex, bool hidden)
+{
+    if (logicalIndex < 0 || logicalIndex >= count())
+        return;
+    if (hidden) {
+        m_alwaysHiddenSections.insert(logicalIndex);
+        hideSection(logicalIndex);
+    } else {
+        m_alwaysHiddenSections.remove(logicalIndex);
+        showSection(logicalIndex);
+    }
+    updateEditorGeometries();
+}
+
+void FilterHeaderView::showAllColumns()
+{
+    for (int i = 0; i < count(); ++i) {
+        if (!m_alwaysHiddenSections.contains(i))
+            showSection(i);
+    }
+    updateEditorGeometries();
+}
+
 void FilterHeaderView::paintSection(QPainter *painter,
                                     const QRect &rect,
                                     int logicalIndex) const
@@ -260,9 +283,7 @@ void FilterHeaderView::showColumnMenu(int logicalIndex, const QPoint &globalPos)
         hideSection(logicalIndex);
         updateEditorGeometries();
     } else if (chosen == showAllAction) {
-        for (int i = 0; i < count(); ++i)
-            showSection(i);
-        updateEditorGeometries();
+        showAllColumns();
     } else if (chosen == filterRowAction) {
         setFilterRowVisible(!m_filterRowVisible);
     } else if (chosen == copyNameAction) {

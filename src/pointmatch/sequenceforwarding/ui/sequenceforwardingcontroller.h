@@ -140,6 +140,8 @@ private:
     SequenceForwardingConfig currentConfig() const;
     void loadConfig();
     void saveConfig();
+    /// 按当前全局转发方式刷新共享底栏，配置恢复与用户切换使用同一套指引。
+    void publishTransferModeGuidance();
     void startCurrentType(int pointType);
     /// 单点转发返回结构化实时就绪状态，避免把 IED 离线与点位错误混为一类。
     PointMatchReadiness singlePointReadiness(QTableWidget *table, int row) const;

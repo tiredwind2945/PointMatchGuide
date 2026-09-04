@@ -4,6 +4,7 @@
 
 #include "store/facade/dbmanager.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
+#include "ui/widgets/filterheaderview.h"
 
 #include <QDoubleSpinBox>
 #include <QLabel>
@@ -300,6 +301,11 @@ void SequenceForwardingController::applyTransferMode(int pointType)
         return;
     m_appliedTransferModes.insert(pointType, mode);
     QTableWidget *table = tableForType(m_view, pointType);
+    // 选择列只用于组织自动队列；手动批次固定覆盖全部可执行点，直接隐藏更清晰。
+    if (auto *header = qobject_cast<FilterHeaderView *>(table->horizontalHeader()))
+        header->setSectionAlwaysHidden(kColumnSelect, manual);
+    else
+        table->setColumnHidden(kColumnSelect, manual);
     table->setColumnHidden(kColumnConfiguredValue, !manual);
 
     if (pointType == PointType::YX) {
