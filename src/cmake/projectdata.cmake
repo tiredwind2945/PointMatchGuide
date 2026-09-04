@@ -21,6 +21,7 @@ target_sources(pointmatchguide PRIVATE
     projectdata/import/scdwriteworker.cpp
     projectdata/validate/filevalidationworker.h
     projectdata/validate/filevalidationworker.cpp
+    projectdata/validate/validationsnapshot.h
     projectdata/validate/coherencecheckworker.h
     projectdata/validate/coherencecheckworker.cpp
     projectdata/validate/validationoverview.h

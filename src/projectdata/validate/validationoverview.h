@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include "coherencecheckworker.h"
 
 /// 校验总览的一致性统计结果。
 ///
@@ -18,23 +19,23 @@ struct ValidationOverviewStats
     int different = 0;
 
     /// 记录一个一致性校验角色；未知或空角色只计入总数。
-    void addRole(const QString &role)
+    void addStatus(CoherenceRowResult::Status status)
     {
         ++total;
-        if (role == QStringLiteral("pass")) {
+        if (status == CoherenceRowResult::Status::Pass) {
             ++matched;
             ++similar;
-        } else if (role == QStringLiteral("manual")) {
+        } else if (status == CoherenceRowResult::Status::Manual) {
             ++matched;
             ++manual;
-        } else if (role == QStringLiteral("synthetic")) {
+        } else if (status == CoherenceRowResult::Status::Synthetic) {
             ++synthetic;
-        } else if (role == QStringLiteral("gateway")) {
+        } else if (status == CoherenceRowResult::Status::Gateway) {
             ++gateway;
-        } else if (role == QStringLiteral("suspect")) {
+        } else if (status == CoherenceRowResult::Status::Suspect) {
             ++unmatched;
             ++suspect;
-        } else if (role == QStringLiteral("diff")) {
+        } else if (status == CoherenceRowResult::Status::Different) {
             ++unmatched;
             ++different;
         }

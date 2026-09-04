@@ -7,6 +7,19 @@
 
 #include "projectdata/validate/validatetypes.h"
 #include "integration/powercomm/dataparsers.h"
+#include "projectdata/validate/validationsnapshot.h"
+
+struct ValidationDataSnapshot
+{
+    QString projectDir;
+    QStringList categories;
+    QString scdFile;
+    QString rcdFile;
+    QString cimeFile;
+    QString excelFile;
+    QVector<IEDInfo> ieds;
+    CoherenceSnapshot coherence;
+};
 
 /// 文件校验工作线程（参照 ScdWorker 模式）
 ///
@@ -23,12 +36,7 @@ public:
     /// @param cimeFile    CIME 文件路径（CIME 校验时使用）
     /// @param excelFile   主站点表路径（PointTable 校验时使用）
     /// @param ieds        数据库加载的 IED 列表（SCD 校验与映射校验的数据源）
-    FileValidationWorker(const QStringList &categories,
-                         const QString &scdFile,
-                         const QString &rcdFile,
-                         const QString &cimeFile,
-                         const QString &excelFile,
-                         const QVector<IEDInfo> &ieds);
+    explicit FileValidationWorker(const ValidationDataSnapshot &snapshot);
 
 signals:
     /// 阶段文本（用于更新进度框标签）

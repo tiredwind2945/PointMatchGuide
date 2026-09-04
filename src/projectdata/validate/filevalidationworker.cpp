@@ -6,18 +6,13 @@
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "projectdata/validate/validatormanager.h"
 
-FileValidationWorker::FileValidationWorker(const QStringList &categories,
-                                           const QString &scdFile,
-                                           const QString &rcdFile,
-                                           const QString &cimeFile,
-                                           const QString &excelFile,
-                                           const QVector<IEDInfo> &ieds)
-    : m_categories(categories)
-    , m_scdFile(scdFile)
-    , m_rcdFile(rcdFile)
-    , m_cimeFile(cimeFile)
-    , m_excelFile(excelFile)
-    , m_ieds(ieds)
+FileValidationWorker::FileValidationWorker(const ValidationDataSnapshot &snapshot)
+    : m_categories(snapshot.categories)
+    , m_scdFile(snapshot.scdFile)
+    , m_rcdFile(snapshot.rcdFile)
+    , m_cimeFile(snapshot.cimeFile)
+    , m_excelFile(snapshot.excelFile)
+    , m_ieds(snapshot.ieds)
 {
 }
 

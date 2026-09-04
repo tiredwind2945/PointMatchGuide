@@ -7,14 +7,19 @@
 #include "signalreferencecheck.h"
 #include <QThread>
 
+CoherenceCheckWorker::CoherenceCheckWorker(const CoherenceSnapshot &snapshot)
+    : m_rows(snapshot.coherenceRows)
+    , m_scope(snapshot.coherenceScope)
+    , m_scdPoints(snapshot.scdEntries)
+    , m_iedNames(snapshot.iedNames)
+{
+}
+
 CoherenceCheckWorker::CoherenceCheckWorker(const QVector<CoherenceRow> &rows,
                                            CoherenceCheckScope scope,
                                            const QVector<RefMatcher::Entry> &scdPoints,
                                            const QSet<QString> &iedNames)
-    : m_rows(rows)
-    , m_scope(scope)
-    , m_scdPoints(scdPoints)
-    , m_iedNames(iedNames)
+    : m_rows(rows), m_scope(scope), m_scdPoints(scdPoints), m_iedNames(iedNames)
 {
 }
 
@@ -50,7 +55,7 @@ void CoherenceCheckWorker::process()
         // 人工确认过的映射直接判定，跳过自动规则（与映射管理 MANUAL 解耦）
         if (row.manualConfirmed) {
             res.statusText = "✓ 人工确认";
-            res.role = "manual";
+            res.role = CoherenceRowResult::Status::Manual;
             res.reason = "人工确认";
             results.append(res);
             continue;
@@ -135,11 +140,11 @@ void CoherenceCheckWorker::process()
 
         if (synthetic && errors.isEmpty()) {
             res.statusText = "◌ 合成点（子信号引用已验证）";
-            res.role = "synthetic";
+            res.role = CoherenceRowResult::Status::Synthetic;
             res.reason = "合成点子信号引用已验证；未计算合成公式";
         } else if (gateway && errors.isEmpty()) {
             res.statusText = "◌ 网关监视（目标IED已验证）";
-            res.role = "gateway";
+            res.role = CoherenceRowResult::Status::Gateway;
             res.reason = "网关内部告警；目标IED已验证，未验证实时状态";
         } else if (errors.isEmpty()) {
             if (!checkMaster)
@@ -147,11 +152,12 @@ void CoherenceCheckWorker::process()
             res.statusText = notes.isEmpty()
                 ? "√ 匹配"
                 : "√ 匹配（" + notes.join("；") + "）";
-            res.role = "pass";
+            res.role = CoherenceRowResult::Status::Pass;
             res.reason = QString();
         } else {
             res.statusText = "× " + errors.join("; ");
-            res.role = nameDifferent ? "diff" : "suspect";
+            res.role = nameDifferent ? CoherenceRowResult::Status::Different
+                                     : CoherenceRowResult::Status::Suspect;
             res.reason = errors.join("|");
             res.failBackground = true;
         }

@@ -135,17 +135,20 @@ void testValidationOverview()
 {
     std::printf("--- 校验总览统计 ---\n");
     ValidationOverviewStats stats;
-    for (const QString &role : {QStringLiteral("pass"), QStringLiteral("manual"),
-                                QStringLiteral("synthetic"), QStringLiteral("suspect"),
-                                QStringLiteral("diff"), QString()}) {
-        stats.addRole(role);
+    for (const auto status : {CoherenceRowResult::Status::Pass,
+                              CoherenceRowResult::Status::Manual,
+                              CoherenceRowResult::Status::Synthetic,
+                              CoherenceRowResult::Status::Suspect,
+                              CoherenceRowResult::Status::Different,
+                              CoherenceRowResult::Status::Unchecked}) {
+        stats.addStatus(status);
     }
 
     CHECK(stats.total == 6, "总览统计包含完整数据集");
     CHECK(stats.matched == 2 && stats.manual == 1, "自动通过和人工确认均计入已匹配");
     CHECK(stats.unmatched == 2, "疑似和不一致均计入未匹配");
     CHECK(stats.synthetic == 1, "合成点单独统计");
-    stats.addRole(QStringLiteral("gateway"));
+    stats.addStatus(CoherenceRowResult::Status::Gateway);
     CHECK(stats.gateway == 1 && stats.total == 7 && stats.matched == 2 && stats.unmatched == 2,
           "网关监视独立统计，不混入合成点或普通点匹配");
     CHECK(stats.similar == 1 && stats.suspect == 1 && stats.different == 1,

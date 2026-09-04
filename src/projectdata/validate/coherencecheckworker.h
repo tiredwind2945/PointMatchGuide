@@ -4,28 +4,7 @@
 #include <QString>
 #include <QVector>
 #include <QMetaType>
-#include "projectdata/matching/refmatcher.h"
-
-/// 一致性校验单行输入数据；每一行必须对应一个 RCD 核心点。
-struct CoherenceRow
-{
-    int rowIndex = 0;         // 输入顺序，仅供诊断；UI使用mappingId定位。
-    int mappingId = 0;
-    bool manualConfirmed = false;  // 人工确认过的映射
-    QString rcdPointNo;
-    QString rcdName;
-    QString type;             // RCD 类型（遥信/遥测/遥控/遥调）
-    QString rcdRef;
-    QStringList mergedReferences; // 解析器已展开的合成点叶子快照
-    QStringList mergedErrors; // 同一导入快照的公式完整性诊断
-    QString scdRef;
-    QString masterPointNo;
-    QString masterName;
-    QString ioa;
-    int rcdType = 0;
-    int scdType = 0;
-    int masterType = 0;
-};
+#include "projectdata/validate/validationsnapshot.h"
 
 /// 一致性校验单行结果（工作线程计算，主线程写回表格）
 struct CoherenceRowResult
@@ -33,18 +12,13 @@ struct CoherenceRowResult
     int rowIndex = 0;
     int mappingId = 0;
     QString statusText;       // 状态列显示文本
-    QString role;             // manual / synthetic / gateway / pass / diff / suspect
+    enum class Status { Unchecked, Manual, Synthetic, Gateway, Pass, Different, Suspect };
+    Status role = Status::Unchecked;
     QString reason;           // 结构化原因（UserRole+1），| 分隔
     bool failBackground = false;  // 失败行整行浅红背景
 };
 
 /// 一致性校验范围由已导入的数据源决定，避免把未提供的主站点表判为数据错误。
-enum class CoherenceCheckScope
-{
-    RcdToScd,
-    RcdToScdToMaster
-};
-
 /// 一致性校验工作线程（参照 ScdWorker 模式）
 ///
 /// 逐行名称匹配（PowerPointEnginePro）是最耗时环节，移入工作线程后
@@ -53,6 +27,7 @@ class CoherenceCheckWorker : public QObject
 {
     Q_OBJECT
 public:
+    explicit CoherenceCheckWorker(const CoherenceSnapshot &snapshot);
     CoherenceCheckWorker(const QVector<CoherenceRow> &rows, CoherenceCheckScope scope,
                          const QVector<RefMatcher::Entry> &scdPoints,
                          const QSet<QString> &iedNames);
@@ -75,5 +50,24 @@ private:
     QSet<QString> m_iedNames;
 };
 
-Q_DECLARE_METATYPE(CoherenceRow)
 Q_DECLARE_METATYPE(CoherenceRowResult)
+Q_DECLARE_METATYPE(CoherenceRowResult::Status)
+
+inline QString coherenceStatusName(CoherenceRowResult::Status status)
+{
+    switch (status) {
+    case CoherenceRowResult::Status::Manual: return QStringLiteral("manual");
+    case CoherenceRowResult::Status::Synthetic: return QStringLiteral("synthetic");
+    case CoherenceRowResult::Status::Gateway: return QStringLiteral("gateway");
+    case CoherenceRowResult::Status::Pass: return QStringLiteral("pass");
+    case CoherenceRowResult::Status::Different: return QStringLiteral("diff");
+    case CoherenceRowResult::Status::Suspect: return QStringLiteral("suspect");
+    case CoherenceRowResult::Status::Unchecked: return {};
+    }
+    return {};
+}
+
+inline bool operator==(CoherenceRowResult::Status status, const QString &name)
+{ return coherenceStatusName(status) == name; }
+inline bool operator==(CoherenceRowResult::Status status, const char *name)
+{ return coherenceStatusName(status) == QString::fromLatin1(name); }

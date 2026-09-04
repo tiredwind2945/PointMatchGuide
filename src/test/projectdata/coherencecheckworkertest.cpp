@@ -131,7 +131,13 @@ int main(int argc, char *argv[])
     const QSet<QString> iedNames{"IED1"};
 
     QVector<CoherenceRowResult> results;
-    CoherenceCheckWorker worker(rows, CoherenceCheckScope::RcdToScdToMaster, entries, iedNames);
+    CoherenceSnapshot snapshot;
+    snapshot.coherenceRows = rows;
+    snapshot.coherenceScope = CoherenceCheckScope::RcdToScdToMaster;
+    snapshot.scdEntries = entries;
+    snapshot.iedNames = iedNames;
+    CoherenceCheckWorker worker(snapshot);
+    rows[0].rcdRef.clear(); // Worker 必须持有创建时的不可变副本。
     QObject::connect(&worker, &CoherenceCheckWorker::finished,
                      [&results](const QVector<CoherenceRowResult> &value) {
         results = value;
@@ -139,6 +145,7 @@ int main(int argc, char *argv[])
     worker.process();
 
     CHECK(results.size() == rows.size(), "每个RCD核心行均返回校验结果");
+    CHECK(results.value(0).role == QStringLiteral("pass"), "校验批次不受源数据后续修改影响");
     CHECK(results.value(0).role == QStringLiteral("pass"), "完整遥信三段链通过");
     CHECK(results.value(1).role == QStringLiteral("suspect")
               && results.value(1).reason.contains(QStringLiteral("无SCD")),
@@ -228,7 +235,7 @@ int main(int argc, char *argv[])
         CoherenceCheckWorker check({twoSource}, CoherenceCheckScope::RcdToScd, entries, iedNames);
         QString role;
         QObject::connect(&check, &CoherenceCheckWorker::finished,
-                         [&](const auto &value) { role = value.value(0).role; });
+                         [&](const auto &value) { role = coherenceStatusName(value.value(0).role); });
         check.process();
         return role;
     }));

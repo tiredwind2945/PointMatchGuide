@@ -132,7 +132,7 @@ void sampleSmoke(const QString &scdPath, const QString &rcdPath)
     int fileIssues = 0;
     QMap<QString, int> ruleCounts;
     for (const auto &item : fileResult.items) {
-        if (item.level == "Error" && item.code != "MAP008") {
+        if (item.severity == ValidationSeverity::Error && item.code != "MAP008") {
             ++fileIssues;
             ++ruleCounts[item.code];
             if (fileIssues <= 3)

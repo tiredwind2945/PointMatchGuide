@@ -7,7 +7,7 @@ void issue(SignalReferenceResult &result, const QString &code,
            const QString &message, const QString &reference)
 {
     // 不完整或有歧义的引用也是未完成校验，不能以 Info 掩盖为通过。
-    result.issues.append({"Mapping", "Error", code, "RCD引用校验未通过",
+    result.issues.append({ValidationCategory::Mapping, ValidationSeverity::Error, code, "RCD引用校验未通过",
                           message, reference, "请检查原始文件及引用，修正后重新校验"});
 }
 

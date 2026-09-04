@@ -231,7 +231,7 @@ void ValidationController::init()
             for (int r = 0; r < m_view.tbw_dataverify->rowCount(); ++r) {
                 if (m_view.tbw_dataverify->isRowHidden(r)) continue;
                 auto *typeItem = m_view.tbw_dataverify->item(r, 2);
-                auto *stItem   = m_view.tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
+                auto *mappingItem = m_view.tbw_dataverify->item(r, 0);
                 if (!typeItem) continue;
                 int type = typeItem->data(Qt::UserRole).toInt();
                 if (type == 0)
@@ -239,17 +239,21 @@ void ValidationController::init()
                 if (type < PointType::YX || type > PointType::YC)
                     continue;   // 未知类型不计入统计（表内仍保留）
                 total[type]++;
-                if (!stItem) { unchecked[type]++; continue; }
-                const QString role = stItem->data(Qt::UserRole).toString();
-                if (role == "pass") {
+                const auto resultIt = mappingItem
+                    ? m_coherenceResults.constFind(mappingItem->data(Qt::UserRole).toInt())
+                    : m_coherenceResults.cend();
+                if (resultIt == m_coherenceResults.cend()) { unchecked[type]++; continue; }
+                const auto status = resultIt->role;
+                if (status == CoherenceRowResult::Status::Pass) {
                     pass[type]++;
-                } else if (role == "manual") {
+                } else if (status == CoherenceRowResult::Status::Manual) {
                     manual[type]++;
-                } else if (role == "synthetic") {
+                } else if (status == CoherenceRowResult::Status::Synthetic) {
                     synthetic[type]++;
-                } else if (role == "gateway") {
+                } else if (status == CoherenceRowResult::Status::Gateway) {
                     gateway[type]++;
-                } else if (role == "diff" || role == "suspect") {
+                } else if (status == CoherenceRowResult::Status::Different
+                           || status == CoherenceRowResult::Status::Suspect) {
                     fail[type]++;
                 } else {
                     unchecked[type]++;
@@ -494,6 +498,13 @@ void ValidationController::startAllChecks(bool showSummary)
     m_silentValidationBatch = !showSummary;
     m_pendingChecks = 2;
     m_view.btn_dataverify->setEnabled(false);
+    QStringList categories;
+    if (m_view.chk_fv_scd->isChecked()) categories << QStringLiteral("SCD");
+    if (m_view.chk_fv_rcd->isChecked()) categories << QStringLiteral("RCD");
+    if (m_view.chk_fv_cime->isChecked()) categories << QStringLiteral("CIME");
+    if (m_view.chk_fv_pointtable->isChecked()) categories << QStringLiteral("PointTable");
+    m_batchSnapshot = buildValidationSnapshot(categories);
+    m_hasBatchSnapshot = true;
     runFileValidation();
     runCoherenceCheck();
 }
@@ -521,15 +532,14 @@ void ValidationController::showAllChecksSummary()
     // 统计弹窗（数据已由两个校验线程的完成回调更新完毕）
     int fileErr = 0, fileWarn = 0;
     for (const auto &item : m_lastValidateResult.items) {
-        if (item.level == "Error")   fileErr++;
-        else if (item.level == "Warning") fileWarn++;
+        if (item.severity == ValidationSeverity::Error) fileErr++;
+        else if (item.severity == ValidationSeverity::Warning) fileWarn++;
     }
     ValidationOverviewStats coherence;
-    if (m_view.tbw_dataverify->columnCount() > COHERENCE_STATUS_COLUMN) {
-        for (int r = 0; r < m_view.tbw_dataverify->rowCount(); ++r) {
-            auto *si = m_view.tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
-            coherence.addRole(si ? si->data(Qt::UserRole).toString() : QString());
-        }
+    for (int mappingId : m_coherenceMappingIds) {
+        const auto it = m_coherenceResults.constFind(mappingId);
+        coherence.addStatus(it == m_coherenceResults.cend()
+            ? CoherenceRowResult::Status::Unchecked : it->role);
     }
     QString msg;
     msg += QString("📄 文件校验：%1 条错误，%2 条警告\n").arg(fileErr).arg(fileWarn);
@@ -560,7 +570,7 @@ void ValidationController::updateCoherenceStats()
         if (m_view.tbw_dataverify->isRowHidden(row)) continue;
         total++;
         auto *typeItem = m_view.tbw_dataverify->item(row, COHERENCE_TYPE_COLUMN);
-        auto *statusItem = m_view.tbw_dataverify->item(row, COHERENCE_STATUS_COLUMN);
+        auto *mappingItem = m_view.tbw_dataverify->item(row, 0);
         // 类型以 RCD 为准，缺失时仅为兼容异常行回退到 SCD。
         int type = 0;
         if (typeItem) {
@@ -570,26 +580,30 @@ void ValidationController::updateCoherenceStats()
             if (typeItem->text() == "遥信") yxCount++;
             else if (typeItem->text() == "遥测") ycCount++;
         }
-        if (!statusItem)
+        const auto resultIt = mappingItem
+            ? m_coherenceResults.constFind(mappingItem->data(Qt::UserRole).toInt())
+            : m_coherenceResults.cend();
+        if (resultIt == m_coherenceResults.cend())
             continue;
-        const QString role = statusItem->data(Qt::UserRole).toString();
-        if (role == "pass") {
+        const auto status = resultIt->role;
+        if (status == CoherenceRowResult::Status::Pass) {
             checkedCount++; passCount++;
             if (type >= PointType::YX && type <= PointType::YC) typePass[type]++;
-        } else if (role == "synthetic") {
+        } else if (status == CoherenceRowResult::Status::Synthetic) {
             syntheticCount++;
-        } else if (role == "gateway") {
+        } else if (status == CoherenceRowResult::Status::Gateway) {
             gatewayCount++;
-        } else if (role == "manual") {
+        } else if (status == CoherenceRowResult::Status::Manual) {
             manualCount++;   // 人工确认：不计入自动通过率/失败
-        } else if (role == "diff" || role == "suspect") {
+        } else if (status == CoherenceRowResult::Status::Different
+                   || status == CoherenceRowResult::Status::Suspect) {
             checkedCount++; failCount++;
             if (type >= PointType::YX && type <= PointType::YC) typeFail[type]++;
-            if (role == "diff") diffCount++;
+            if (status == CoherenceRowResult::Status::Different) diffCount++;
             else suspectCount++;
             // 失败原因分布（与状态文本解耦，来自 UserRole+1 的结构化原因）
             const QStringList reasons =
-                statusItem->data(Qt::UserRole + 1).toString().split('|', Qt::SkipEmptyParts);
+                resultIt->reason.split('|', Qt::SkipEmptyParts);
             for (const QString &r : reasons) {
                 if (r.contains("无SCD")) failNoScd++;
                 else if (r.contains("无主站")) failNoMaster++;
@@ -659,6 +673,7 @@ void ValidationController::runCoherenceCheck()
 
     // 新一轮开始后先撤销“已完成”标记，完成回调再置回。
     m_coherenceValidated = false;
+    m_coherenceResults.clear();
 
     // 清空状态列。
     const int statusCol = COHERENCE_STATUS_COLUMN;
@@ -687,58 +702,20 @@ void ValidationController::runCoherenceCheck()
         return;
     }
 
-    // 从表格提取本次校验所需数据（主线程快速读取，耗时匹配交给工作线程）
-    // 引用候选必须来自完整 SCD；子信号按 RCD 主键取得，不受页面排序/筛选影响。
-    auto &db = DBManager::instance();
-    QVector<RefMatcher::Entry> scdEntries;
-    for (const auto &point : db.loadAllScdPoints())
-        scdEntries.append({point.reference, point.fc, point.iedName, point.ldInst, point.id, !point.daName.isEmpty()});
-    QSet<QString> iedNames;
-    for (const auto &ied : db.loadIeds())
-        iedNames.insert(ied.value("name").toString());
-    QHash<int, RcdPointRecord> rcdPoints;
-    for (const auto &point : db.loadAllRcdPoints())
-        rcdPoints.insert(point.id, point);
-    QVector<CoherenceRow> rows;
-    rows.reserve(m_view.tbw_dataverify->rowCount());
-    auto cellText = [&](int row, int col) -> QString {
-        auto *it = m_view.tbw_dataverify->item(row, col);
-        return it ? it->text().trimmed() : QString();
-    };
-    for (int row = 0; row < m_view.tbw_dataverify->rowCount(); ++row) {
-        CoherenceRow r;
-        r.rowIndex = row;
-        auto *noItem = m_view.tbw_dataverify->item(row, 0);
-        r.manualConfirmed = noItem && noItem->data(Qt::UserRole + 2).toInt() != 0;
-        r.mappingId = noItem ? noItem->data(Qt::UserRole).toInt() : 0;
-        const auto point = rcdPoints.value(noItem ? noItem->data(Qt::UserRole + 3).toInt() : 0);
-        r.mergedReferences = point.mergedReferences;
-        r.mergedErrors = point.mergedErrors;
-        r.rcdPointNo = cellText(row, 0);
-        r.rcdName = cellText(row, 1);
-        r.type = cellText(row, 2);
-        r.rcdRef = cellText(row, 3);
-        r.scdRef = cellText(row, 4);
-        r.masterPointNo = cellText(row, 6);
-        r.masterName = cellText(row, 7);
-        r.ioa = cellText(row, 8);
-        if (auto *typeItem = m_view.tbw_dataverify->item(row, 2)) {
-            r.rcdType = typeItem->data(Qt::UserRole).toInt();
-            r.scdType = typeItem->data(Qt::UserRole + 1).toInt();
-            r.masterType = typeItem->data(Qt::UserRole + 2).toInt();
-        }
-        rows.append(r);
+    if (!m_showStatsAfter || !m_hasBatchSnapshot) {
+        m_batchSnapshot = buildValidationSnapshot({});
+        m_hasBatchSnapshot = true;
     }
+    m_coherenceMappingIds.clear();
+    for (const auto &row : m_batchSnapshot.coherence.coherenceRows)
+        m_coherenceMappingIds.append(row.mappingId);
 
     // 名称匹配在工作线程执行（AsyncUtil 统一管理进度框/线程/自动释放）
     m_coherenceRunning = true;
-    const CoherenceCheckScope scope = hasMasterStationTable()
-        ? CoherenceCheckScope::RcdToScdToMaster
-        : CoherenceCheckScope::RcdToScd;
     const auto h = m_silentValidationBatch
-        ? AsyncUtil::spawnSilentWorker<CoherenceCheckWorker>(m_window, rows, scope, scdEntries, iedNames)
+        ? AsyncUtil::spawnSilentWorker<CoherenceCheckWorker>(m_window, m_batchSnapshot.coherence)
         : AsyncUtil::spawnWorker<CoherenceCheckWorker>(
-              m_window, "正在执行一致性校验...", rows, scope, scdEntries, iedNames);
+              m_window, "正在执行一致性校验...", m_batchSnapshot.coherence);
     const auto ticket = m_session.ticket(m_projectContext->projectDir());
     m_threads.append(h.thread);
     connect(h.thread, &QThread::destroyed, this, [this] {
@@ -778,22 +755,24 @@ void ValidationController::onCoherenceFinished(
         if (const auto *item = m_view.tbw_dataverify->item(row, 0))
             rowByMappingId.insert(item->data(Qt::UserRole).toInt(), row);
     for (const auto &res : results) {
+        m_coherenceResults.insert(res.mappingId, res);
         const int row = rowByMappingId.value(res.mappingId, -1);
         if (row < 0 || row >= m_view.tbw_dataverify->rowCount())
             continue;
 
         // 状态列写回（颜色/角色/结构化原因与旧同步实现一致）
         auto *stItem = new QTableWidgetItem(res.statusText);
-        if (res.role == "manual") {
+        if (res.role == CoherenceRowResult::Status::Manual) {
             stItem->setForeground(QColor(0, 90, 180));
-        } else if (res.role == "synthetic" || res.role == "gateway") {
+        } else if (res.role == CoherenceRowResult::Status::Synthetic
+                   || res.role == CoherenceRowResult::Status::Gateway) {
             stItem->setForeground(Qt::gray);
-        } else if (res.role == "pass") {
+        } else if (res.role == CoherenceRowResult::Status::Pass) {
             stItem->setForeground(Qt::darkGreen);
         } else {
             stItem->setForeground(Qt::red);
         }
-        stItem->setData(Qt::UserRole, res.role);
+        stItem->setData(Qt::UserRole, static_cast<int>(res.role));
         stItem->setData(Qt::UserRole + 1, res.reason);
         m_view.tbw_dataverify->setItem(row, statusCol, stItem);
 
@@ -988,6 +967,73 @@ QVector<IEDInfo> ValidationController::loadIedList()
     return iedList;
 }
 
+ValidationDataSnapshot ValidationController::buildValidationSnapshot(const QStringList &categories)
+{
+    ValidationDataSnapshot snapshot;
+    snapshot.projectDir = m_projectContext->projectDir();
+    snapshot.categories = categories;
+    snapshot.scdFile = m_projectContext->scdFile();
+    snapshot.rcdFile = m_projectContext->rcdFile();
+    snapshot.cimeFile = m_projectContext->cimeFile();
+    snapshot.excelFile = m_projectContext->excelFile();
+    snapshot.ieds = loadIedList();
+    snapshot.coherence.coherenceScope = hasMasterStationTable()
+        ? CoherenceCheckScope::RcdToScdToMaster : CoherenceCheckScope::RcdToScd;
+
+    auto &db = DBManager::instance();
+    for (const auto &point : db.loadAllScdPoints())
+        snapshot.coherence.scdEntries.append({point.reference, point.fc, point.iedName,
+                                              point.ldInst, point.id, !point.daName.isEmpty()});
+    for (const auto &ied : db.loadIeds())
+        snapshot.coherence.iedNames.insert(ied.value("name").toString());
+    QHash<int, RcdPointRecord> rcdPoints;
+    for (const auto &point : db.loadAllRcdPoints())
+        rcdPoints.insert(point.id, point);
+    for (const auto &mapping : db.loadPointMappings(m_projectContext->projectId())) {
+        if (mapping.rcdPointType != PointType::YX && mapping.rcdPointType != PointType::YC)
+            continue;
+        const auto point = rcdPoints.value(mapping.rcdPointId);
+        CoherenceRow row;
+        row.rowIndex = snapshot.coherence.coherenceRows.size();
+        row.mappingId = mapping.id;
+        row.manualConfirmed = mapping.manualConfirmed;
+        row.rcdPointNo = mapping.rcdPointNo > 0 ? QString::number(mapping.rcdPointNo) : QString();
+        row.rcdName = mapping.rcdPointName.trimmed();
+        row.type = pointTypeName(mapping.rcdPointType);
+        row.rcdRef = mapping.rcdReference.trimmed();
+        row.mergedReferences = point.mergedReferences;
+        row.mergedErrors = point.mergedErrors;
+        row.scdRef = mapping.scdReference.trimmed();
+        row.masterPointNo = mapping.masterPointNo > 0 ? QString::number(mapping.masterPointNo) : QString();
+        row.masterName = mapping.masterPointName.trimmed();
+        row.ioa = mapping.masterIoa > 0 ? QString::number(mapping.masterIoa) : QString();
+        row.rcdType = mapping.rcdPointType;
+        row.scdType = mapping.scdPointType;
+        row.masterType = mapping.masterPointType;
+        snapshot.coherence.coherenceRows.append(row);
+    }
+    return snapshot;
+}
+
+void ValidationController::invalidateCoherenceResults()
+{
+    m_coherenceValidated = false;
+    m_coherenceResults.clear();
+    m_coherenceMappingIds.clear();
+    for (int row = 0; row < m_view.tbw_dataverify->rowCount(); ++row) {
+        if (const auto *mappingItem = m_view.tbw_dataverify->item(row, 0))
+            m_coherenceMappingIds.append(mappingItem->data(Qt::UserRole).toInt());
+        m_view.tbw_dataverify->setItem(row, COHERENCE_STATUS_COLUMN,
+                                       new QTableWidgetItem(QString()));
+        for (int column = 0; column < m_view.tbw_dataverify->columnCount(); ++column) {
+            if (auto *item = m_view.tbw_dataverify->item(row, column))
+                item->setBackground(QBrush());
+        }
+    }
+    updateCoherenceStats();
+    updateOverviewUI();
+}
+
 void ValidationController::resetValidationState()
 {
     m_session.invalidate();
@@ -1005,6 +1051,9 @@ void ValidationController::resetValidationState()
     m_coherenceSuspectCount = 0;
     m_coherenceDiffCount = 0;
     m_coherenceValidated = false;
+    m_coherenceResults.clear();
+    m_coherenceMappingIds.clear();
+    m_hasBatchSnapshot = false;
     m_pendingChecks = 0;
     m_showStatsAfter = false;
     m_suppressAllChecksSummary = false;
@@ -1128,21 +1177,21 @@ void ValidationController::updateOverviewUI()
     int ptErr = 0, ptWarn = 0, ptPass = 0;
     int cimeErr = 0, cimeWarn = 0, cimePass = 0;
     for (const auto &item : m_lastValidateResult.items) {
-        if (item.category == "SCD") {
-            if (item.level == "Error") scdErr++;
-            else if (item.level == "Warning") scdWarn++;
+        if (item.category == ValidationCategory::Scd) {
+            if (item.severity == ValidationSeverity::Error) scdErr++;
+            else if (item.severity == ValidationSeverity::Warning) scdWarn++;
             else scdPass++;
-        } else if (item.category == "RCD" || item.category == "Mapping") {
-            if (item.level == "Error") rcdErr++;
-            else if (item.level == "Warning") rcdWarn++;
+        } else if (item.category == ValidationCategory::Rcd || item.category == ValidationCategory::Mapping) {
+            if (item.severity == ValidationSeverity::Error) rcdErr++;
+            else if (item.severity == ValidationSeverity::Warning) rcdWarn++;
             else rcdPass++;
-        } else if (item.category == "PointTable") {
-            if (item.level == "Error") ptErr++;
-            else if (item.level == "Warning") ptWarn++;
+        } else if (item.category == ValidationCategory::PointTable) {
+            if (item.severity == ValidationSeverity::Error) ptErr++;
+            else if (item.severity == ValidationSeverity::Warning) ptWarn++;
             else ptPass++;
-        } else if (item.category == "CIME") {
-            if (item.level == "Error") cimeErr++;
-            else if (item.level == "Warning") cimeWarn++;
+        } else if (item.category == ValidationCategory::Cime) {
+            if (item.severity == ValidationSeverity::Error) cimeErr++;
+            else if (item.severity == ValidationSeverity::Warning) cimeWarn++;
             else cimePass++;
         }
     }
@@ -1168,9 +1217,10 @@ void ValidationController::updateOverviewUI()
 
     // 右下：按完整 RCD 核心行统计，不受一致性页 Radio/关键字筛选影响。
     ValidationOverviewStats coherence;
-    for (int r = 0; r < m_view.tbw_dataverify->rowCount(); ++r) {
-        const auto *statusItem = m_view.tbw_dataverify->item(r, COHERENCE_STATUS_COLUMN);
-        coherence.addRole(statusItem ? statusItem->data(Qt::UserRole).toString() : QString());
+    for (int mappingId : m_coherenceMappingIds) {
+        const auto it = m_coherenceResults.constFind(mappingId);
+        coherence.addStatus(it == m_coherenceResults.cend()
+            ? CoherenceRowResult::Status::Unchecked : it->role);
     }
 
     // 本轮未校验（含打开工程后台静默重校期间）时不回退历史记录，
@@ -1288,16 +1338,24 @@ void ValidationController::runFileValidation()
         return;
     }
 
+    if (!m_showStatsAfter || !m_hasBatchSnapshot) {
+        m_batchSnapshot = buildValidationSnapshot(selectedCategories);
+        m_hasBatchSnapshot = true;
+    }
+
     // 任一输入重校都会使旧跨文件结果失效；同时重算计数，避免反复累加。
     ValidateResult retained;
     for (const auto &item : m_lastValidateResult.items) {
-        const bool expiredMapping = item.category == "Mapping"
+        const bool expiredMapping = item.category == ValidationCategory::Mapping
             && (selectedCategories.contains("SCD") || selectedCategories.contains("RCD"));
-        if (!selectedCategories.contains(item.category) && !expiredMapping)
+        if (!selectedCategories.contains(validationCategoryName(item.category)) && !expiredMapping)
             retained.addItem(item);
     }
     m_lastValidateResult = retained;
     for (const auto &category : selectedCategories) m_validatedCategories.remove(category);
+    if (selectedCategories.contains(QStringLiteral("SCD"))
+        || selectedCategories.contains(QStringLiteral("RCD")))
+        invalidateCoherenceResults();
     // 重校开始即撤销对应明细，避免运行期间导出上一轮已失效的结果。
     m_categorizedResults["_all"] = retained.items;
     applyFilter();
@@ -1312,7 +1370,7 @@ void ValidationController::runFileValidation()
                 "SCD 校验需要先打开工程并导入 SCD 文件。",
                 QFileInfo(m_projectContext->scdFile()).fileName());
         } else {
-            iedList = loadIedList();
+            iedList = m_batchSnapshot.ieds;
             if (iedList.isEmpty()) {
                 m_lastValidateResult.addError(
                     "SCD", "SCD901", "SCD 未解析出 IED",
@@ -1326,12 +1384,9 @@ void ValidationController::runFileValidation()
     m_fileValidationRunning = true;
 
     const auto h = m_silentValidationBatch
-        ? AsyncUtil::spawnSilentWorker<FileValidationWorker>(m_window,
-              selectedCategories, m_projectContext->scdFile(), m_projectContext->rcdFile(),
-              m_projectContext->cimeFile(), m_projectContext->excelFile(), iedList)
+        ? AsyncUtil::spawnSilentWorker<FileValidationWorker>(m_window, m_batchSnapshot)
         : AsyncUtil::spawnWorker<FileValidationWorker>(m_window, "正在校验文件...",
-              selectedCategories, m_projectContext->scdFile(), m_projectContext->rcdFile(),
-              m_projectContext->cimeFile(), m_projectContext->excelFile(), iedList);
+              m_batchSnapshot);
     const auto ticket = m_session.ticket(m_projectContext->projectDir());
     m_threads.append(h.thread);
     connect(h.worker, &FileValidationWorker::finished, this,
@@ -1365,8 +1420,8 @@ void ValidationController::onFileValidationFinished(
     // 从缓存结果中筛选所有选中类型的条目
     QVector<ValidateItem> items;
     for (const auto &item : m_lastValidateResult.items) {
-        if (selectedCategories.contains(item.category)
-            || (item.category == "Mapping" && selectedCategories.contains("SCD")
+        if (selectedCategories.contains(validationCategoryName(item.category))
+            || (item.category == ValidationCategory::Mapping && selectedCategories.contains("SCD")
                 && selectedCategories.contains("RCD")))
             items.append(item);
     }
@@ -1374,8 +1429,8 @@ void ValidationController::onFileValidationFinished(
     // 更新统计
     int err = 0, warn = 0, info = 0;
     for (const auto &item : items) {
-        if (item.level == "Error") err++;
-        else if (item.level == "Warning") warn++;
+        if (item.severity == ValidationSeverity::Error) err++;
+        else if (item.severity == ValidationSeverity::Warning) warn++;
         else info++;
     }
     m_view.lbl_fv_err->setText(QString::number(err));
@@ -1386,7 +1441,7 @@ void ValidationController::onFileValidationFinished(
 
     // 缓存条目供筛选使用
     m_categorizedResults.clear();
-    m_categorizedResults["_all"] = items;
+    m_categorizedResults["_all"] = m_lastValidateResult.items;
 
     // 应用当前筛选条件
     applyFilter();
@@ -1416,14 +1471,15 @@ void ValidationController::applyFilter()
     // 组合筛选
     QVector<ValidateItem> filtered;
     for (const auto &item : allItems) {
-        if (!categoryFilter.isEmpty() && item.category != categoryFilter
-            && !(categoryFilter == "RCD" && item.category == "Mapping"))
+        const QString categoryName = validationCategoryName(item.category);
+        if (!categoryFilter.isEmpty() && categoryName != categoryFilter
+            && !(categoryFilter == "RCD" && item.category == ValidationCategory::Mapping))
             continue;
 
         if (!keyword.isEmpty()) {
-            bool matched = item.category.contains(keyword, Qt::CaseInsensitive) ||
+            bool matched = categoryName.contains(keyword, Qt::CaseInsensitive) ||
                            item.pointType.contains(keyword, Qt::CaseInsensitive) ||
-                           item.level.contains(keyword, Qt::CaseInsensitive) ||
+                           validationSeverityName(item.severity).contains(keyword, Qt::CaseInsensitive) ||
                            item.code.contains(keyword, Qt::CaseInsensitive) ||
                            item.objectName.contains(keyword, Qt::CaseInsensitive) ||
                            item.description.contains(keyword, Qt::CaseInsensitive);
@@ -1436,8 +1492,8 @@ void ValidationController::applyFilter()
     // 更新统计（根据当前筛选结果，Info 一并计入并在表格中展示）
     int fvErr = 0, fvWarn = 0, fvInfo = 0;
     for (const auto &item : filtered) {
-        if (item.level == "Error")      fvErr++;
-        else if (item.level == "Warning") fvWarn++;
+        if (item.severity == ValidationSeverity::Error) fvErr++;
+        else if (item.severity == ValidationSeverity::Warning) fvWarn++;
         else fvInfo++;
     }
     m_view.lbl_fv_err->setText(QString::number(fvErr));
@@ -1450,13 +1506,13 @@ void ValidationController::applyFilter()
         int row = m_view.tbw_fv_problems->rowCount();
         m_view.tbw_fv_problems->insertRow(row);
 
-        m_view.tbw_fv_problems->setItem(row, 0, new QTableWidgetItem(item.category));
+        m_view.tbw_fv_problems->setItem(row, 0, new QTableWidgetItem(validationCategoryName(item.category)));
         // 数据类型列
         QString pt = item.pointType.isEmpty() ? "—" : item.pointType;
         m_view.tbw_fv_problems->setItem(row, 1, new QTableWidgetItem(pt));
-        auto *levelItem = new QTableWidgetItem(item.level);
-        levelItem->setForeground(item.level == "Error" ? Qt::red
-                                : item.level == "Warning" ? QColor(255, 165, 0)
+        auto *levelItem = new QTableWidgetItem(validationSeverityName(item.severity));
+        levelItem->setForeground(item.severity == ValidationSeverity::Error ? Qt::red
+                                : item.severity == ValidationSeverity::Warning ? QColor(255, 165, 0)
                                 : Qt::darkGray);
         m_view.tbw_fv_problems->setItem(row, 2, levelItem);
         m_view.tbw_fv_problems->setItem(row, 3, new QTableWidgetItem(item.code));

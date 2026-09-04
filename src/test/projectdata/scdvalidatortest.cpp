@@ -24,7 +24,7 @@ int countCode(const ValidateResult &result, const QString &code, const QString &
 {
     int count = 0;
     for (const auto &item : result.items) {
-        if (item.code == code && item.level == level)
+        if (item.code == code && validationSeverityName(item.severity) == level)
             ++count;
     }
     return count;

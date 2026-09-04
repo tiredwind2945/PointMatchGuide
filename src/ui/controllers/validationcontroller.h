@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QMap>
+#include <QHash>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -182,6 +183,8 @@ private:
 
     /// 从数据库组装 IED 列表（含 AccessPoint 与点位）
     QVector<IEDInfo> loadIedList();
+    ValidationDataSnapshot buildValidationSnapshot(const QStringList &categories);
+    void invalidateCoherenceResults();
 
     /// 当前工程是否已提供主站点表；决定一致性校验范围及主站列可见性。
     bool hasMasterStationTable() const;
@@ -197,6 +200,10 @@ private:
 
     // ---- 校验缓存 ----
     ValidateResult m_lastValidateResult;
+    ValidationDataSnapshot m_batchSnapshot;
+    bool m_hasBatchSnapshot = false;
+    QHash<int, CoherenceRowResult> m_coherenceResults;
+    QVector<int> m_coherenceMappingIds;
     QMap<QString, QVector<ValidateItem>> m_categorizedResults;
     QMap<int, QString> m_coherenceColumnFilters; // 一致性表格逐列包含条件
     QSet<QString> m_validatedCategories;
