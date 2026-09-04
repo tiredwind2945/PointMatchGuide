@@ -10,6 +10,7 @@
 #include "ui/widgets/stepbar.h"
 #include "ui/widgets/wrappinglabel.h"
 #include "ui/widgets/themepreviewbutton.h"
+#include "ui/theme/themedicon.h"
 #include "ui/theme/thememanager.h"
 #include <QtTest>
 #include <QtWidgets>
@@ -434,6 +435,64 @@ void UiStyleTest::themesAcrossForms()
         QCOMPARE(login.grab().toImage().pixelColor(2,2),backgrounds[index]);
         saveSnapshot(login,"theme-"+id+"-login");
     }
+}
+
+void UiStyleTest::projectMenuIconsFollowTheme()
+{
+    QTemporaryDir directory;
+    QSettings settings(directory.filePath("theme.ini"), QSettings::IniFormat);
+    ThemeManager manager(*qApp, settings);
+    const QList<QPair<QString, QString>> actions{
+        {QStringLiteral(":/theme/projectedit.svg"), QStringLiteral("编辑此项目")},
+        {QStringLiteral(":/theme/listremove.svg"), QStringLiteral("从列表中移除")},
+        {QStringLiteral(":/theme/projectdelete.svg"), QStringLiteral("删除此工程")}};
+
+    const auto strokeColor = [](const QIcon &icon, QIcon::Mode mode) {
+        const QImage image = icon.pixmap(QSize(20, 20), mode).toImage();
+        QColor color;
+        int maximumAlpha = -1;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                if (image.pixelColor(x, y).alpha() > maximumAlpha) {
+                    color = image.pixelColor(x, y);
+                    maximumAlpha = color.alpha();
+                }
+        return color.rgb();
+    };
+
+    QList<QRgb> themeColors;
+    for (const auto theme : {AppTheme::Standard, AppTheme::Light, AppTheme::Dark}) {
+        QVERIFY(manager.setTheme(theme));
+        QMenu menu;
+        menu.ensurePolished();
+        const QPalette palette = menu.palette();
+        themeColors.append(palette.color(QPalette::Active, QPalette::Text).rgb());
+
+        for (int index = 0; index < actions.size(); ++index) {
+            const QString &resource = actions[index].first;
+            QVERIFY2(QFile::exists(resource), qPrintable(resource));
+            const QIcon icon = createThemedIcon(resource, palette);
+            QVERIFY(!icon.isNull());
+            QCOMPARE(strokeColor(icon, QIcon::Normal),
+                     palette.color(QPalette::Active, QPalette::Text).rgb());
+            QCOMPARE(strokeColor(icon, QIcon::Active),
+                     palette.color(QPalette::Active, QPalette::HighlightedText).rgb());
+            QCOMPARE(strokeColor(icon, QIcon::Disabled),
+                     palette.color(QPalette::Disabled, QPalette::Text).rgb());
+            QAction *action = menu.addAction(icon, actions[index].second);
+            action->setIconVisibleInMenu(true);
+            QVERIFY(action->isIconVisibleInMenu());
+            if (index + 1 < actions.size())
+                menu.addSeparator();
+        }
+        settle(menu, menu.sizeHint());
+        saveSnapshot(menu, QStringLiteral("theme-%1-project-menu")
+                           .arg(appThemeId(theme)));
+    }
+    QCOMPARE(themeColors.size(), 3);
+    QVERIFY(themeColors[0] != themeColors[1]);
+    QVERIFY(themeColors[0] != themeColors[2]);
+    QVERIFY(themeColors[1] != themeColors[2]);
 }
 
 void UiStyleTest::themedButtonStates()

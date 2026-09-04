@@ -2,6 +2,8 @@
 target_sources(pointmatchguide PRIVATE
     ui/theme/apptheme.cpp
     ui/theme/apptheme.h
+    ui/theme/themedicon.cpp
+    ui/theme/themedicon.h
     ui/theme/thememanager.cpp
     ui/theme/themestyle.cpp
     ui/context/projectuicontext.h

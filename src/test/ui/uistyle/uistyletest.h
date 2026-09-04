@@ -20,6 +20,7 @@ private slots:
     void buttonRoleStates_data();
     void buttonRoleStates();
     void themesAcrossForms();
+    void projectMenuIconsFollowTheme();
     void themedButtonStates();
     void darkReferenceImportStates();
 private:

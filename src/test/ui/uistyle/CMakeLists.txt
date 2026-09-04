@@ -9,6 +9,8 @@ get_filename_component(PMG_STYLE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../.." A
 add_executable(pmg_uistyle_test
     uistyletest.cpp uistyletest.h
     ${PMG_STYLE_SOURCE}/ui/theme/apptheme.cpp
+    ${PMG_STYLE_SOURCE}/ui/theme/themedicon.cpp
+    ${PMG_STYLE_SOURCE}/ui/theme/themedicon.h
     ${PMG_STYLE_SOURCE}/ui/theme/thememanager.cpp
     ${PMG_STYLE_SOURCE}/ui/theme/themestyle.cpp
     ${PMG_STYLE_SOURCE}/app/mainwindow.ui

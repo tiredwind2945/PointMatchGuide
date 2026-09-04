@@ -4,6 +4,7 @@
 #include "pointmatch/common/ui/projectmodedialog.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "store/facade/dbmanager.h"
+#include "ui/theme/themedicon.h"
 
 #include <cstdlib>
 #include <QFile>
@@ -426,13 +427,28 @@ void ProjectManagerDialog::onContextMenu(const QPoint &pos)
     ui->project_list->setCurrentItem(item);
 
     QMenu menu(this);
-    QAction *actEdit = menu.addAction("编辑此项目");
+    menu.setObjectName(QStringLiteral("menu_project_actions"));
+    menu.ensurePolished();
+
+    QAction *actEdit = menu.addAction(
+        createThemedIcon(QStringLiteral(":/theme/projectedit.svg"), menu.palette()),
+        QStringLiteral("编辑此项目"));
+    actEdit->setObjectName(QStringLiteral("act_project_edit"));
+    actEdit->setIconVisibleInMenu(true);
     connect(actEdit, &QAction::triggered, this, &ProjectManagerDialog::onEditProject);
     menu.addSeparator();
-    QAction *actDelete = menu.addAction("从列表中移除");
+    QAction *actDelete = menu.addAction(
+        createThemedIcon(QStringLiteral(":/theme/listremove.svg"), menu.palette()),
+        QStringLiteral("从列表中移除"));
+    actDelete->setObjectName(QStringLiteral("act_project_remove"));
+    actDelete->setIconVisibleInMenu(true);
     connect(actDelete, &QAction::triggered, this, &ProjectManagerDialog::onDeleteProject);
     menu.addSeparator();
-    QAction *actDeleteFiles = menu.addAction("删除此工程");
+    QAction *actDeleteFiles = menu.addAction(
+        createThemedIcon(QStringLiteral(":/theme/projectdelete.svg"), menu.palette()),
+        QStringLiteral("删除此工程"));
+    actDeleteFiles->setObjectName(QStringLiteral("act_project_delete"));
+    actDeleteFiles->setIconVisibleInMenu(true);
     connect(actDeleteFiles, &QAction::triggered, this, &ProjectManagerDialog::onDeleteProjectFiles);
     menu.exec(ui->project_list->mapToGlobal(pos));
 }
