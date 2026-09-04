@@ -11,10 +11,21 @@ add_executable(pmg_importux_test
     ${PMG_IMPORT_SOURCE}/ui/pages/import/filecontentdialog.h
     ${PMG_IMPORT_SOURCE}/ui/pages/import/filecontentdialog.ui
     ${PMG_IMPORT_SOURCE}/ui/pages/import/importfilestatus.cpp
+    ${PMG_IMPORT_SOURCE}/ui/pages/import/importscddialog.cpp
+    ${PMG_IMPORT_SOURCE}/ui/pages/import/importscddialog.ui
+    ${PMG_IMPORT_SOURCE}/ui/pages/import/masteroffsetdialog.cpp
+    ${PMG_IMPORT_SOURCE}/ui/pages/import/masteroffsetdialog.ui
+    ${PMG_IMPORT_SOURCE}/ui/controllers/importcontroller.cpp
+    ${PMG_IMPORT_SOURCE}/ui/controllers/importfilecards.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/import/pendingfileimport.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/import/projectmanager.cpp
+    ${PMG_IMPORT_SOURCE}/projectdata/import/cimeimportworker.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/import/excelimportworker.cpp
+    ${PMG_IMPORT_SOURCE}/projectdata/import/masterpointtablepreview.cpp
+    ${PMG_IMPORT_SOURCE}/projectdata/import/rcdimportworker.cpp
+    ${PMG_IMPORT_SOURCE}/projectdata/import/rcdpointtablepreview.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/import/scdwriteworker.cpp
+    ${PMG_IMPORT_SOURCE}/projectdata/import/scdworker.h
     ${PMG_IMPORT_SOURCE}/projectdata/mapping/mappingrebuild.cpp
     ${PMG_IMPORT_SOURCE}/report/excelreportwriter.cpp
     ${PMG_IMPORT_SOURCE}/store/facade/dbmanager.cpp
@@ -29,6 +40,7 @@ add_executable(pmg_importux_test
     ${PMG_IMPORT_SOURCE}/store/pointdata/mappingstore.cpp
     ${PMG_IMPORT_SOURCE}/store/configuration/pointmatchconfigstore.cpp
     ${PMG_IMPORT_SOURCE}/store/configuration/pointtableimportconfigstore.cpp
+    ${PMG_IMPORT_SOURCE}/logging/logcategories.cpp
     ${PMG_IMPORT_SOURCE}/pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
     ${PMG_IMPORT_SOURCE}/pointmatch/stationremotecheck/store/backendverificationstore.cpp
     ${PMG_IMPORT_SOURCE}/pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp)

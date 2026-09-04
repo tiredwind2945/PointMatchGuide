@@ -15,7 +15,7 @@ class PointTableStore;
 // 工作线程内重建点映射的公共流程（RCD 导入 / SCD 写库共用，消除重复样板）
 // ====================================================================
 // 约定：调用方须已打开独立数据库连接，并已将三个 Store 绑定到该连接；
-// 本模块负责加载关联数据、按需在独立事务中执行各类映射重建。
+// 调用方负责事务边界；重建失败必须由调用方回滚导入事务。
 namespace MappingRebuild {
 
 /// 需要重建的映射类型（按位组合）
@@ -48,13 +48,14 @@ int buildMasterToRcdMapping(MappingStore &mapStore,
 /// @param flags      需要重建的映射类型组合
 /// @param progressCb 进度回调（done/total）
 /// @param textCb     阶段文本回调（进度框标签）
-void rebuild(QSqlDatabase &conn,
+bool rebuild(QSqlDatabase &conn,
              MappingStore &mapStore,
              IedStore &iedStore,
              PointTableStore &ptStore,
              int projectId,
              int flags,
              const std::function<void(int, int)> &progressCb,
-             const std::function<void(const QString &)> &textCb);
+             const std::function<void(const QString &)> &textCb,
+             QString *error = nullptr);
 
 } // namespace MappingRebuild

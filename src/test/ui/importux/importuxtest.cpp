@@ -5,6 +5,7 @@
 #include "ui/pages/import/importfilestatus.h"
 #include "projectdata/import/excelimportworker.h"
 #include "projectdata/import/scdwriteworker.h"
+#include "projectdata/import/cimeimportworker.h"
 #include "ui/pages/import/filecontentdialog.h"
 #include "ui/pages/import/importpagewidget.h"
 #include "ui/pages/import/importfilerow.h"
@@ -20,6 +21,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <algorithm>
+#include <limits>
 #include "xlsxdocument.h"
 
 /// 真实 SQLite、Worker 与窗口集成回归；不启动完整产品或协议服务。
@@ -135,7 +137,16 @@ void ImportUxTest::registrationRollback()
     QFETCH(int, type);
     const auto source = writeFile("source.dat", "old");
     QVERIFY(!source.isEmpty());
-    { PendingFileImport first; QVERIFY(first.begin(source, type)); first.commit(); }
+    {
+        PendingFileImport first;
+        QVERIFY(first.begin(source, type));
+        const auto registration = first.registration();
+        QVERIFY(registration.needsRegistration);
+        QVERIFY(DBManager::instance().saveProjectFile(
+                    registration.fileType, registration.version, registration.fileName,
+                    registration.filePath, registration.fileSize, registration.md5) > 0);
+        first.commit();
+    }
     const auto previous = currentFile(type);
     const auto originalMetadata = DBManager::instance().getProjectFiles(type).first();
     {
@@ -192,17 +203,24 @@ void ImportUxTest::excelWriteRollback()
     // 注入真实写入失败，验证清旧数据与插新数据可以一起回滚。
     QSqlQuery query(db.projectDb());
     QVERIFY(query.exec("CREATE TRIGGER fail_master BEFORE INSERT ON master_point BEGIN SELECT RAISE(FAIL,'test failure'); END"));
-    // 保留无预览结果的兼容入口，确保 Worker 仍可独立解析并导入。
-    ExcelImportWorker writer(m_dir->path(), m_projectId, path, 10, 20, 30);
+    // 稳定快照的版本登记必须与点表事务同步成功或回滚。
+    PendingFileImport pendingWorkbook;
+    QVERIFY(pendingWorkbook.begin(path, ProjectManager::FT_POINT));
+    const QString stableWorkbook = pendingWorkbook.filePath();
+    ExcelImportWorker writer(m_dir->path(), m_projectId, stableWorkbook, 10, 20, 30,
+                             pendingWorkbook.registration());
     connect(&writer, &ExcelImportWorker::finished, this, [&](bool success, const QString &, int) { ok = success; });
     writer.process();
     QVERIFY(!ok);
+    QVERIFY(currentFile(ProjectManager::FT_POINT).isEmpty());
     QCOMPARE(db.loadAllMasterPoints().size(), 1);
     QCOMPARE(db.loadAllMasterPoints().first().name, QStringLiteral("old"));
     QCOMPARE(db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_POINT).yxOffset, 3);
     QVERIFY(query.exec("DROP TRIGGER fail_master"));
     writer.process();
     QVERIFY(ok);
+    pendingWorkbook.commit();
+    QCOMPARE(currentFile(ProjectManager::FT_POINT), stableWorkbook);
     QCOMPARE(db.loadAllMasterPoints().first().name, QStringLiteral("new"));
     QCOMPARE(db.loadAllMasterPoints().first().masterPointNo, 11);
     const auto savedConfig = db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_POINT);
@@ -217,6 +235,25 @@ void ImportUxTest::excelWriteRollback()
     QCOMPARE(db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_RCD).ytOffset, 40);
     QCOMPARE(db.loadPointTableImportConfig(m_projectId, ProjectManager::FT_POINT).yxOffset, 10);
     QCOMPARE(db.importedPointCounts(ProjectManager::FT_POINT).value(QStringLiteral("遥信")), qint64(1));
+
+    auto overflowTable = std::make_shared<XlsxPointTable>();
+    XlsxPoint overflowPoint;
+    overflowPoint.id = std::numeric_limits<int>::max();
+    overflowPoint.signalName = QStringLiteral("溢出点");
+    overflowTable->yxPoints.append(overflowPoint);
+    bool overflowOk = true;
+    QString overflowError;
+    ExcelImportWorker overflowWorker(
+        m_dir->path(), m_projectId, QString(), 1, 0, 0, overflowTable);
+    connect(&overflowWorker, &ExcelImportWorker::finished, this,
+            [&](bool success, const QString &message, int) {
+        overflowOk = success;
+        overflowError = message;
+    });
+    overflowWorker.process();
+    QVERIFY(!overflowOk);
+    QVERIFY(overflowError.contains(QStringLiteral("超出整数范围")));
+    QCOMPARE(db.loadAllMasterPoints().first().name, QStringLiteral("new"));
 }
 
 void ImportUxTest::scdReimportPreservesOtherTables()
@@ -247,11 +284,22 @@ void ImportUxTest::scdReimportPreservesOtherTables()
     point.daName = QStringLiteral("stVal");
     ied.points.append(point);
 
-    ScdWriteWorker worker(m_dir->path(), m_projectId, {ied});
+    const QString scdSource = writeFile(QStringLiteral("source.scd"), QByteArray("stable-scd"));
+    PendingFileImport pendingScd;
+    QVERIFY(pendingScd.begin(scdSource, ProjectManager::FT_SCD));
+    const QString stableScd = pendingScd.filePath();
+    ScdWriteWorker worker(m_dir->path(), m_projectId, {ied}, pendingScd.registration(),
+                          QStringLiteral("2007"), QStringLiteral("1"),
+                          QStringLiteral("A"), QStringLiteral("test"));
     QSignalSpy finished(&worker, &ScdWriteWorker::finished);
     worker.process();
     QCOMPARE(finished.count(), 1);
     QVERIFY(finished.first().at(0).toBool());
+    pendingScd.commit();
+    QCOMPARE(currentFile(ProjectManager::FT_SCD), stableScd);
+    const auto scdFiles = db.getProjectFiles(ProjectManager::FT_SCD);
+    QCOMPARE(scdFiles.first().value(QStringLiteral("scd_edition")).toString(),
+             QStringLiteral("2007"));
 
     QCOMPARE(db.loadRcdPoints(m_projectId).size(), 2);
     QCOMPARE(db.loadRcdMergedMembers(m_projectId).size(), 1);
@@ -265,6 +313,38 @@ void ImportUxTest::scdReimportPreservesOtherTables()
     QVERIFY(standard != mappings.cend());
     QVERIFY(standard->scdPointId > 0);
     QVERIFY(standard->masterPointId > 0);
+
+    QSqlQuery failure(db.projectDb());
+    QVERIFY(failure.exec(QStringLiteral(
+        "CREATE TRIGGER fail_scd_point BEFORE INSERT ON scd_point "
+        "WHEN NEW.reference='bad' BEGIN SELECT RAISE(FAIL,'test failure'); END")));
+    IEDInfo rejectedIed;
+    rejectedIed.name = QStringLiteral("IED2");
+    Point rejectedPoint;
+    rejectedPoint.iedName = rejectedIed.name;
+    rejectedPoint.fc = QStringLiteral("ST");
+    rejectedPoint.reference = QStringLiteral("bad");
+    rejectedPoint.doName = QStringLiteral("Bad");
+    rejectedPoint.daName = QStringLiteral("stVal");
+    rejectedIed.points.append(rejectedPoint);
+    ScdWriteWorker rejected(m_dir->path(), m_projectId, {rejectedIed});
+    QSignalSpy rejectedFinished(&rejected, &ScdWriteWorker::finished);
+    rejected.process();
+    QVERIFY(!rejectedFinished.first().at(0).toBool());
+    QCOMPARE(db.loadAllScdPoints().size(), 1);
+    QCOMPARE(db.loadAllScdPoints().first().reference, reference);
+    QVERIFY(failure.exec(QStringLiteral("DROP TRIGGER fail_scd_point")));
+
+    QVERIFY(failure.exec(QStringLiteral(
+        "CREATE TRIGGER fail_mapping BEFORE INSERT ON point_mapping "
+        "BEGIN SELECT RAISE(FAIL,'test mapping failure'); END")));
+    ScdWriteWorker mappingRejected(m_dir->path(), m_projectId, {ied});
+    QSignalSpy mappingFinished(&mappingRejected, &ScdWriteWorker::finished);
+    mappingRejected.process();
+    QVERIFY(!mappingFinished.first().at(0).toBool());
+    QCOMPARE(db.loadAllScdPoints().size(), 1);
+    QCOMPARE(db.loadAllScdPoints().first().reference, reference);
+    QVERIFY(failure.exec(QStringLiteral("DROP TRIGGER fail_mapping")));
 }
 
 void ImportUxTest::cimeWriteRollback()
@@ -284,6 +364,27 @@ void ImportUxTest::cimeWriteRollback()
     QCOMPARE(db.loadCimeRecords().first().mrid, QStringLiteral("old"));
     QCOMPARE(db.importedPointCounts(ProjectManager::FT_CIME).value(QStringLiteral("遥信")), qint64(1));
     QVERIFY(db.importedPointCounts(999).isEmpty());
+
+    const QByteArray cime =
+        "<Substation::SB>\n"
+        "# 1 station-id StationA /Area/StationA\n"
+        "</Substation::SB>\n"
+        "<FesYX::SB>\n"
+        "# 1 point-id x station-id x SignalA 1 0\n"
+        "</FesYX::SB>\n";
+    const QString cimePath = writeFile(QStringLiteral("valid.cime"), cime);
+    PendingFileImport pending;
+    QVERIFY(pending.begin(cimePath, ProjectManager::FT_CIME));
+    const QString stableCime = pending.filePath();
+    CimeImportWorker worker(m_dir->path(), m_projectId, stableCime,
+                            pending.registration());
+    QSignalSpy finished(&worker, &CimeImportWorker::finished);
+    worker.process();
+    QVERIFY(finished.first().at(0).toBool());
+    pending.commit();
+    QCOMPARE(currentFile(ProjectManager::FT_CIME), stableCime);
+    QCOMPARE(db.loadCimeRecords().size(), 1);
+    QCOMPARE(db.loadCimeRecords().first().mrid, QStringLiteral("point-id"));
 }
 
 void ImportUxTest::rcdDetailsAndSettings()

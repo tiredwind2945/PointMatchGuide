@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "projectdata/import/rcdpointtablepreview.h"
+#include "projectdata/import/projectmanager.h"
 
 class QSqlDatabase;
 
@@ -19,14 +20,16 @@ class RcdImportWorker : public QObject
 public:
     /// @param projectDir 工程目录（project.db 所在目录）
     /// @param projectId  当前工程 ID
-    /// @param filePath   待解析的 RCD 源文件路径（解析成功后才由控制器登记入工程目录）
+    /// @param filePath   工程目录中的稳定 RCD 快照
     RcdImportWorker(const QString &projectDir, int projectId, const QString &filePath,
                     int yxOffset = 0, int ycOffset = 0,
-                    int ykOffset = 0, int ytOffset = 0);
-    /// 复用导入前预览结果，避免用户确认偏移后再次解析同一份 RCD。
+                    int ykOffset = 0, int ytOffset = 0,
+                    const ProjectFileRegistration &fileRegistration = {});
+    /// 复用稳定快照的导入前预览结果。
     RcdImportWorker(const QString &projectDir, int projectId, const QString &filePath,
                     int yxOffset, int ycOffset, int ykOffset, int ytOffset,
-                    std::shared_ptr<const RcdPointTableData> parsedPointTable);
+                    std::shared_ptr<const RcdPointTableData> parsedPointTable,
+                    const ProjectFileRegistration &fileRegistration = {});
 
 signals:
     /// 阶段文本（用于更新进度框标签）
@@ -54,4 +57,5 @@ private:
     int m_ykOffset = 0;
     int m_ytOffset = 0;
     std::shared_ptr<const RcdPointTableData> m_parsedPointTable;
+    ProjectFileRegistration m_fileRegistration;
 };

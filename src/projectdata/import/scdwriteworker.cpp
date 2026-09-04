@@ -4,19 +4,29 @@
 #include "store/pointdata/mappingstore.h"
 #include "projectdata/mapping/mappingrebuild.h"
 #include "store/pointdata/pointtablestore.h"
+#include "store/metadata/projectstore.h"
 #include "projectdata/pointtypes.h"
 #include "integration/powercomm/dataparsers.h"
 
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QScopeGuard>
 #include <QDebug>
 
 ScdWriteWorker::ScdWriteWorker(const QString &projectDir, int projectId,
-                               const QVector<IEDInfo> &ieds)
+                               const QVector<IEDInfo> &ieds,
+                               const ProjectFileRegistration &fileRegistration,
+                               const QString &edition, const QString &headerVersion,
+                               const QString &headerRevision, const QString &toolId)
     : m_projectDir(projectDir)
     , m_projectId(projectId)
     , m_ieds(ieds)
+    , m_fileRegistration(fileRegistration)
+    , m_edition(edition)
+    , m_headerVersion(headerVersion)
+    , m_headerRevision(headerRevision)
+    , m_toolId(toolId)
 {
     // 每个实例使用唯一连接名：重复导入时旧连接已移除，避免 addDatabase 命名冲突
     m_connName = QStringLiteral("scd_write_%1").arg(
@@ -46,9 +56,9 @@ void ScdWriteWorker::process()
     QString error;
     int savedCount = 0;
     {
+        const auto connectionCleanup = qScopeGuard([this]() { closeConnection(); });
         QSqlDatabase conn;
         if (!openConnection(conn, &error)) {
-            closeConnection();
             emit finished(false, error, 0);
             return;
         }
@@ -58,6 +68,8 @@ void ScdWriteWorker::process()
         mapStore.setDatabase(conn);
         PointTableStore ptStore;
         ptStore.setDatabase(conn);
+        ProjectStore projectStore;
+        projectStore.setDatabase(conn);
 
         // 1. 同一事务内只清空旧 SCD/IED 与失效映射，再写入新 SCD 数据。
         //    清库与写库共用事务：写库失败（磁盘满/DB 异常等）时一并回滚，
@@ -65,14 +77,39 @@ void ScdWriteWorker::process()
         //    成功后使用这些既有数据重新建立映射。
         const int total = m_ieds.size();
         emit progressText(QStringLiteral("正在写入 IED 数据（共 %1 个 IED）...").arg(total));
-        conn.transaction();
-        mapStore.clearAll();
-        iedStore.clearAll();
-        QSqlQuery clearSeq(conn);
-        clearSeq.exec(QStringLiteral(
-            "DELETE FROM sqlite_sequence WHERE name IN ('ied', 'scd_point')"));
+        if (m_ieds.isEmpty()) {
+            error = QStringLiteral("未选择任何可写入的 IED 数据。");
+            conn.close();
+            emit finished(false, error, 0);
+            return;
+        }
+        if (!conn.transaction()) {
+            error = QStringLiteral("无法开始 SCD 导入事务：%1").arg(conn.lastError().text());
+            conn.close();
+            emit finished(false, error, 0);
+            return;
+        }
+        bool writeOk = true;
+        const auto execSql = [&](const QString &sql, const QString &message) {
+            QSqlQuery query(conn);
+            if (query.exec(sql))
+                return true;
+            error = message + QStringLiteral("：") + query.lastError().text();
+            return false;
+        };
+        writeOk = execSql(QStringLiteral("DELETE FROM point_mapping"),
+                          QStringLiteral("清理旧点映射失败"))
+            && execSql(QStringLiteral("DELETE FROM scd_point"),
+                       QStringLiteral("清理旧 SCD 点位失败"))
+            && execSql(QStringLiteral("DELETE FROM ied"),
+                       QStringLiteral("清理旧 IED 失败"))
+            && execSql(QStringLiteral(
+                           "DELETE FROM sqlite_sequence WHERE name IN ('ied', 'scd_point')"),
+                       QStringLiteral("重置 SCD 数据序号失败"));
         int index = 0;
         for (const IEDInfo &ied : m_ieds) {
+            if (!writeOk)
+                break;
             emit progressText(QStringLiteral("正在写入 %1 ...").arg(ied.name));
 
             QString apName, apIp, apSubnet, apGateway, apIpB, apSubnetB, apGatewayB;
@@ -91,56 +128,69 @@ void ScdWriteWorker::process()
                 ied.name, ied.manufacturer, ied.desc, apName, apIp,
                 apSubnet, apGateway, apIpB, apSubnetB, apGatewayB);
             if (iedId < 0) {
-                qWarning() << "Failed to save IED:" << ied.name;
-                continue;
+                error = QStringLiteral("保存 IED %1 失败。").arg(ied.name);
+                writeOk = false;
+                break;
             }
 
             for (const Point &pt : ied.points) {
                 const int pointType = pointTypeFromFc(pt.fc);
 
-                iedStore.saveScdPoint(
+                if (iedStore.saveScdPoint(
                     m_projectId, iedId,
                     pt.doName, pt.desc, pointType, pt.fc,
                     pt.ldInst, pt.lnClass, pt.lnInst,
                     pt.doName, pt.daName, pt.reference,
-                    ied.name);
+                    ied.name) <= 0) {
+                    error = QStringLiteral("保存 IED %1 的点位 %2 失败。").arg(ied.name, pt.reference);
+                    writeOk = false;
+                    break;
+                }
             }
+            if (!writeOk)
+                break;
             savedCount++;
             emit progress(++index, total);
         }
 
         // 提交前判定结果：全部 IED 写入失败（如同名冲突）时视为整体失败，
         // 回滚避免"已登记版本但无任何 IED 数据"的空库（此时提交已失败无回滚余地）
-        bool commitOk = false;
-        if (savedCount == 0 && !m_ieds.isEmpty()) {
-            conn.rollback();
-            error = QStringLiteral("未能写入任何 IED 数据，本次导入已回滚。");
-        } else {
-            commitOk = conn.commit();
-            if (!commitOk) {
-                conn.rollback();
-                error = QStringLiteral("IED 数据写库失败：%1").arg(conn.lastError().text());
-            }
-        }
-
-        // 2. 重建点映射：须在事务提交成功后立即重建，否则 104 点表 IED 列与映射表
-        //    为空直到重开工程（与原 UI 线程逻辑一致）
-        if (commitOk && savedCount > 0) {
+        if (writeOk) {
             const auto progressCb = [this](int done, int total) {
                 if (total > 0) emit progress(done, total);
             };
-            MappingRebuild::rebuild(conn, mapStore, iedStore, ptStore, m_projectId,
-                                    MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd,
-                                    progressCb,
-                                    [this](const QString &text) { emit progressText(text); });
+            writeOk = MappingRebuild::rebuild(
+                conn, mapStore, iedStore, ptStore, m_projectId,
+                MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd,
+                progressCb, [this](const QString &text) { emit progressText(text); }, &error);
+        }
+        if (writeOk && m_fileRegistration.needsRegistration) {
+            writeOk = projectStore.saveProjectFileInTransaction(
+                m_fileRegistration.fileType, m_fileRegistration.version,
+                m_fileRegistration.fileName, m_fileRegistration.filePath,
+                m_fileRegistration.fileSize, m_fileRegistration.md5) > 0;
+            if (!writeOk)
+                error = QStringLiteral("登记 SCD 文件版本失败。");
+        }
+        if (writeOk && m_fileRegistration.isValid()) {
+            writeOk = projectStore.updateProjectFileScdVersion(
+                m_fileRegistration.filePath, m_edition, m_headerVersion,
+                m_headerRevision, m_toolId);
+            if (!writeOk)
+                error = QStringLiteral("保存 SCD 版本信息失败。");
+        }
+
+        const bool commitOk = writeOk && conn.commit();
+        if (!commitOk) {
+            if (writeOk)
+                error = QStringLiteral("SCD 导入事务提交失败：%1").arg(conn.lastError().text());
+            conn.rollback();
         }
 
         // 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警
         conn.close();
         ok = commitOk;
     }
-    closeConnection();
-
     emit progressText(QStringLiteral("写库完成"));
     emit finished(ok, error, savedCount);
 }

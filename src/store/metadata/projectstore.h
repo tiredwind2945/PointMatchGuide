@@ -30,6 +30,10 @@ public:
     int saveProjectFile(int fileType, const QString &version,
                         const QString &fileName, const QString &filePath,
                         qint64 fileSize = 0, const QString &md5 = QString());
+    /// 调用方已开启事务时使用；插入版本与 current 切换均检查结果。
+    int saveProjectFileInTransaction(int fileType, const QString &version,
+                                     const QString &fileName, const QString &filePath,
+                                     qint64 fileSize = 0, const QString &md5 = QString());
     /// 替换型写入：先删除同类型旧记录再插入新记录，避免重复导入时
     /// UNIQUE(file_type, version) 冲突（适用于 SCD 这类固定单版本的导入）
     int replaceProjectFile(int fileType, const QString &version,

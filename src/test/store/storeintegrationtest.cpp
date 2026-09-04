@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 
 #include <cstdio>
@@ -117,6 +118,24 @@ void testProjectStores(const QString &databasePath)
         CHECK(files.size() == 2 && files[0].value(QStringLiteral("is_current")).toInt() == 1
                   && files[1].value(QStringLiteral("is_current")).toInt() == 0,
               "同类型仅最新文件为当前版本");
+
+        QSqlQuery failCurrent(database);
+        CHECK(failCurrent.exec(QStringLiteral(
+                  "CREATE TRIGGER reject_current_switch BEFORE UPDATE OF is_current ON project_file "
+                  "WHEN OLD.id=%1 AND NEW.is_current=0 "
+                  "BEGIN SELECT RAISE(FAIL,'test current failure'); END").arg(file2)),
+              "创建 current 切换失败触发器");
+        CHECK(projectStore.saveProjectFile(
+                  1, QString(), QStringLiteral("c.scd"), QStringLiteral("/tmp/c.scd"), 30,
+                  QStringLiteral("md5-c")) < 0,
+              "current 切换失败时文件版本保存失败");
+        const auto retainedFiles = projectStore.getProjectFiles(1);
+        CHECK(retainedFiles.size() == 2
+                  && retainedFiles[0].value(QStringLiteral("id")).toInt() == file2
+                  && retainedFiles[0].value(QStringLiteral("is_current")).toInt() == 1,
+              "current 切换失败时回滚新版本并保留原当前版本");
+        CHECK(failCurrent.exec(QStringLiteral("DROP TRIGGER reject_current_switch")),
+              "删除 current 切换失败触发器");
 
         PointTableStore pointStore;
         pointStore.setDatabase(database);

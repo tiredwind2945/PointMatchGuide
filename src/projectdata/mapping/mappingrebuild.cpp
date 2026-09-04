@@ -51,20 +51,20 @@ int buildRcdToScdMapping(MappingStore &mapStore,
         if (mappingIt != mappingsByRcd.cend()) {
             const auto &mapping = mappingIt.value();
             // 人工映射优先，自动重建不得覆盖用户选择。
-            if (mapping.mappingStatus != QStringLiteral("MANUAL")
-                && mapStore.updateMappingRecord(mapping.id,
-                                                scdPointId,
-                                                rcdPoint.id,
-                                                mapping.masterPointId,
-                                                QStringLiteral("UNMAPPED"))) {
+            if (mapping.mappingStatus != QStringLiteral("MANUAL")) {
+                if (!mapStore.updateMappingRecord(mapping.id, scdPointId, rcdPoint.id,
+                                                  mapping.masterPointId,
+                                                  QStringLiteral("UNMAPPED")))
+                    return -1;
                 ++count;
             }
         } else {
             const int mappingId = mapStore.savePointMapping(
                 projectId, scdPointId, rcdPoint.id, 0, 0,
                 scdPointId > 0 ? 1.0 : 0.0, QStringLiteral("UNMAPPED"));
-            if (mappingId > 0)
-                ++count;
+            if (mappingId <= 0)
+                return -1;
+            ++count;
         }
 
         if (progressCb)
@@ -116,20 +116,18 @@ int buildMasterToRcdMapping(MappingStore &mapStore,
                 const QString status = mapping.scdPointId > 0
                     ? QStringLiteral("AUTO")
                     : QStringLiteral("UNMAPPED");
-                if (mapStore.updateMappingRecord(mapping.id,
-                                                 mapping.scdPointId,
-                                                 rcdPointId,
-                                                 masterPoint.id,
-                                                 status)) {
-                    ++count;
-                }
+                if (!mapStore.updateMappingRecord(mapping.id, mapping.scdPointId,
+                                                  rcdPointId, masterPoint.id, status))
+                    return -1;
+                ++count;
             }
         } else {
             const int mappingId = mapStore.savePointMapping(
                 projectId, 0, rcdPointId, masterPoint.id, 0, 0.0,
                 QStringLiteral("UNMAPPED"));
-            if (mappingId > 0)
-                ++count;
+            if (mappingId <= 0)
+                return -1;
+            ++count;
         }
 
         if (progressCb)
@@ -142,20 +140,28 @@ int buildMasterToRcdMapping(MappingStore &mapStore,
             || attachedRcdIds.contains(mapping.rcdPointId)) {
             continue;
         }
-        mapStore.updateMappingRecord(mapping.id,
-                                     mapping.scdPointId,
-                                     mapping.rcdPointId,
-                                     0,
-                                     QStringLiteral("UNMAPPED"));
+        if (!mapStore.updateMappingRecord(mapping.id, mapping.scdPointId,
+                                          mapping.rcdPointId, 0,
+                                          QStringLiteral("UNMAPPED")))
+            return -1;
     }
     return count;
 }
 
-void rebuild(QSqlDatabase &conn, MappingStore &mapStore, IedStore &iedStore,
+bool rebuild(QSqlDatabase &conn, MappingStore &mapStore, IedStore &iedStore,
              PointTableStore &ptStore, int projectId, int flags,
              const std::function<void(int, int)> &progressCb,
-             const std::function<void(const QString &)> &textCb)
+             const std::function<void(const QString &)> &textCb,
+             QString *error)
 {
+    Q_UNUSED(conn);
+    if (error)
+        error->clear();
+    const auto fail = [error](const QString &message) {
+        if (error)
+            *error = message;
+        return false;
+    };
     // 提前一次性加载全部关联数据，各步骤按需使用（避免重复查询）
     const auto scdPoints      = iedStore.loadAllScdPoints();
     const auto rcdPoints      = ptStore.loadAllRcdPoints();
@@ -164,17 +170,16 @@ void rebuild(QSqlDatabase &conn, MappingStore &mapStore, IedStore &iedStore,
     // RCD 是唯一行基准；即使尚未导入 SCD，也必须为全部 RCD 点建立核心行。
     if ((flags & RcdToScd) && !rcdPoints.isEmpty()) {
         if (textCb) textCb(QStringLiteral("正在重建 RCD→SCD 映射..."));
-        conn.transaction();
-        buildRcdToScdMapping(mapStore, projectId, scdPoints, rcdPoints, progressCb);
-        conn.commit();
+        if (buildRcdToScdMapping(mapStore, projectId, scdPoints, rcdPoints, progressCb) < 0)
+            return fail(QStringLiteral("重建 RCD→SCD 映射失败。"));
     }
     // RCD→主站：需主站点与 RCD 都有数据
     if ((flags & MasterToRcd) && !projectMaster.isEmpty() && !rcdPoints.isEmpty()) {
         if (textCb) textCb(QStringLiteral("正在关联 RCD→主站点表..."));
-        conn.transaction();
-        buildMasterToRcdMapping(mapStore, projectId, projectMaster, rcdPoints, progressCb);
-        conn.commit();
+        if (buildMasterToRcdMapping(mapStore, projectId, projectMaster, rcdPoints, progressCb) < 0)
+            return fail(QStringLiteral("重建 RCD→主站点表映射失败。"));
     }
+    return true;
 }
 
 } // namespace MappingRebuild

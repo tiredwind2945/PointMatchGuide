@@ -5,6 +5,7 @@
 #include <QList>
 #include <memory>
 #include "integration/powercomm/dataparsers.h"
+#include "projectdata/import/projectmanager.h"
 
 class QSqlDatabase;
 class PointTableStore;
@@ -31,7 +32,11 @@ public:
     /// 复用导入前预览的解析结果，避免再次读取同一份 XLSX。
     ExcelImportWorker(const QString &projectDir, int projectId, const QString &filePath,
                      int yxOffset, int ycOffset, int ykOffset,
-                     std::shared_ptr<const XlsxPointTable> parsedPointTable);
+                     std::shared_ptr<const XlsxPointTable> parsedPointTable,
+                     const ProjectFileRegistration &fileRegistration = {});
+    ExcelImportWorker(const QString &projectDir, int projectId, const QString &filePath,
+                      int yxOffset, int ycOffset, int ykOffset,
+                      const ProjectFileRegistration &fileRegistration);
 
 signals:
     /// 阶段文本（用于更新进度框标签）
@@ -56,4 +61,5 @@ private:
     int m_ycOffset = 0;
     int m_ykOffset = 0;
     std::shared_ptr<const XlsxPointTable> m_parsedPointTable;
+    ProjectFileRegistration m_fileRegistration;
 };

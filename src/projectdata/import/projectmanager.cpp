@@ -37,8 +37,8 @@ QString ProjectManager::ensureSubDir(const QString &subPath)
 
     QString path = getSubDir(subPath);
     QDir dir(path);
-    if (!dir.exists())
-        dir.mkpath(".");
+    if (!dir.exists() && !dir.mkpath("."))
+        return {};
     return path;
 }
 
@@ -88,65 +88,79 @@ QString ProjectManager::createProjectDirs(const QString &parentDir, const QStrin
 int ProjectManager::importFile(const QString &srcPath, int fileType,
                                QString *outDestPath)
 {
-    if (m_projectDir.isEmpty()) {
-        qWarning() << "No project directory set.";
-        return -1;
-    }
-
-    QFileInfo srcInfo(srcPath);
-    if (!srcInfo.isFile()) {
-        qWarning() << "Source file not found:" << srcPath;
-        return -1;
-    }
-
-    // 1. 确定下一版本号
-    QString version = DBManager::instance().getNextFileVersion(fileType);
-
-    // 2. 构造目标路径：files/scd/N/filename.ext
-    QString typeDir = fileTypeName(fileType).toLower();
-    QString destDir = ensureSubDir(QString("files/%1/%2").arg(typeDir, version));
-    if (destDir.isEmpty())
-        return -1;
-
-    QString destPath = QDir(destDir).absoluteFilePath(srcInfo.fileName());
-
-    // 3. 文件名冲突时加时间戳
-    if (QFileInfo::exists(destPath)) {
-        QString base = srcInfo.completeBaseName();
-        QString ext  = srcInfo.suffix();
-        destPath = QDir(destDir).absoluteFilePath(
-            base + "_" + QString::number(QDateTime::currentMSecsSinceEpoch()) + "." + ext);
-    }
-
-    // 4. 复制文件
-    if (!QFile::copy(srcPath, destPath)) {
-        qWarning() << "Failed to copy file to:" << destPath;
-        return -1;
-    }
-
-    // 5. 计算 MD5
-    QString md5 = calculateMd5(destPath);
-
-    // 5.5 返回复制后的路径
     if (outDestPath)
-        *outDestPath = destPath;
-
-    // 6. 写入 project_file 表
-    qint64 fileSize = srcInfo.size();
+        outDestPath->clear();
+    ProjectFileRegistration registration;
+    if (!stageFile(srcPath, fileType, &registration))
+        return -1;
     int fileId = DBManager::instance().saveProjectFile(
-        fileType, version,
-        srcInfo.fileName(), destPath, fileSize, md5);
+        registration.fileType, registration.version, registration.fileName,
+        registration.filePath, registration.fileSize, registration.md5);
     if (fileId < 0) {
-        qWarning() << "Failed to save project_file, cleaning up:" << destPath;
-        QFile::remove(destPath);
+        qWarning() << "Failed to save project_file, cleaning up:" << registration.filePath;
+        discardStagedFile(registration);
         return -1;
     }
-
-    qDebug() << "File imported:" << srcPath
-             << "→" << destPath
-             << "version:" << version
-             << "md5:" << md5;
+    if (outDestPath)
+        *outDestPath = registration.filePath;
     return fileId;
+}
+
+bool ProjectManager::stageFile(const QString &srcPath, int fileType,
+                               ProjectFileRegistration *registration)
+{
+    if (registration)
+        *registration = {};
+    if (!registration || m_projectDir.isEmpty() || fileTypeName(fileType) == QStringLiteral("UNKNOWN"))
+        return false;
+
+    const QFileInfo srcInfo(srcPath);
+    if (!srcInfo.isFile())
+        return false;
+
+    ProjectFileRegistration staged;
+    staged.fileType = fileType;
+    staged.version = DBManager::instance().getNextFileVersion(fileType);
+    staged.fileName = srcInfo.fileName();
+    const QString destDir = ensureSubDir(QStringLiteral("files/%1/%2")
+        .arg(fileTypeName(fileType).toLower(), staged.version));
+    if (destDir.isEmpty())
+        return false;
+
+    staged.filePath = QDir(destDir).absoluteFilePath(staged.fileName);
+    if (QFileInfo::exists(staged.filePath)) {
+        const QString suffix = srcInfo.suffix().isEmpty()
+            ? QString() : QStringLiteral(".") + srcInfo.suffix();
+        staged.filePath = QDir(destDir).absoluteFilePath(
+            srcInfo.completeBaseName() + QStringLiteral("_")
+            + QString::number(QDateTime::currentMSecsSinceEpoch()) + suffix);
+    }
+    if (!QFile::copy(srcPath, staged.filePath)) {
+        QDir().rmdir(destDir);
+        return false;
+    }
+
+    const QFileInfo copiedInfo(staged.filePath);
+    staged.fileSize = copiedInfo.size();
+    staged.md5 = calculateMd5(staged.filePath);
+    staged.needsRegistration = true;
+    if (staged.md5.isEmpty()) {
+        discardStagedFile(staged);
+        return false;
+    }
+    *registration = staged;
+    return true;
+}
+
+bool ProjectManager::discardStagedFile(const ProjectFileRegistration &registration)
+{
+    if (!registration.needsRegistration || registration.filePath.isEmpty())
+        return true;
+    const QFileInfo info(registration.filePath);
+    const bool removed = !info.exists() || QFile::remove(registration.filePath);
+    if (removed)
+        QDir().rmdir(info.absolutePath());
+    return removed;
 }
 
 QString ProjectManager::getDestPath(const QString &srcPath, int fileType) const

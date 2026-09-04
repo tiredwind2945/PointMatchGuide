@@ -69,6 +69,21 @@ int ProjectStore::saveProjectFile(int fileType, const QString &version,
                                 const QString &fileName, const QString &filePath,
                                 qint64 fileSize, const QString &md5)
 {
+    if (!m_db.transaction())
+        return -1;
+    const int id = saveProjectFileInTransaction(
+        fileType, version, fileName, filePath, fileSize, md5);
+    if (id <= 0 || !m_db.commit()) {
+        m_db.rollback();
+        return -1;
+    }
+    return id;
+}
+
+int ProjectStore::saveProjectFileInTransaction(int fileType, const QString &version,
+                                                const QString &fileName, const QString &filePath,
+                                                qint64 fileSize, const QString &md5)
+{
     QString actualVersion = version;
     if (actualVersion.isEmpty())
         actualVersion = getNextFileVersion(fileType);
@@ -98,7 +113,10 @@ int ProjectStore::saveProjectFile(int fileType, const QString &version,
     update.prepare("UPDATE project_file SET is_current = 0 WHERE file_type = ? AND id != ?");
     update.addBindValue(fileType);
     update.addBindValue(newId);
-    update.exec();
+    if (!update.exec()) {
+        qWarning() << "Clear old current file failed:" << update.lastError().text();
+        return -1;
+    }
 
     return newId;
 }
@@ -112,12 +130,22 @@ int ProjectStore::replaceProjectFile(int fileType, const QString &version,
     // 适用场景：SCD 固定版本 "1.0" 重复导入时，saveProjectFile 会撞
     // UNIQUE(file_type, version) 约束而静默失败，导致旧行 metadata 陈旧、
     // 新文件无法入库。
+    if (!m_db.transaction())
+        return -1;
     QSqlQuery del(m_db);
     del.prepare("DELETE FROM project_file WHERE file_type = ?");
     del.addBindValue(fileType);
-    del.exec();
-
-    return saveProjectFile(fileType, version, fileName, filePath, fileSize, md5);
+    if (!del.exec()) {
+        m_db.rollback();
+        return -1;
+    }
+    const int id = saveProjectFileInTransaction(
+        fileType, version, fileName, filePath, fileSize, md5);
+    if (id <= 0 || !m_db.commit()) {
+        m_db.rollback();
+        return -1;
+    }
+    return id;
 }
 
 
@@ -144,7 +172,7 @@ bool ProjectStore::updateProjectFileScdVersion(const QString &filePath,
         qWarning() << "Update project_file scd version failed:" << query.lastError().text();
         return false;
     }
-    return true;
+    return query.numRowsAffected() == 1;
 }
 
 
@@ -165,21 +193,37 @@ bool ProjectStore::deleteProjectFile(int fileType, const QString &filePath)
 
 bool ProjectStore::setProjectFileCurrent(int fileType, int fileId)
 {
+    if (!m_db.transaction())
+        return false;
     QSqlQuery query(m_db);
     query.prepare("UPDATE project_file SET is_current = 0 WHERE file_type = ?");
     query.addBindValue(fileType);
-    query.exec();
-
-    if (fileId <= 0)
-        return true;  // 仅清除，不设新 current
-
-    query.prepare("UPDATE project_file SET is_current = 1 WHERE id = ?");
-    query.addBindValue(fileId);
     if (!query.exec()) {
-        qWarning() << "Set current flag failed:" << query.lastError().text();
+        m_db.rollback();
         return false;
     }
-    return true;
+
+    if (fileId <= 0) {
+        if (!m_db.commit()) {
+            m_db.rollback();
+            return false;
+        }
+        return true;
+    }
+
+    query.prepare("UPDATE project_file SET is_current = 1 WHERE id = ? AND file_type = ?");
+    query.addBindValue(fileId);
+    query.addBindValue(fileType);
+    if (!query.exec()) {
+        qWarning() << "Set current flag failed:" << query.lastError().text();
+        m_db.rollback();
+        return false;
+    }
+    if (query.numRowsAffected() != 1 || !m_db.commit()) {
+        m_db.rollback();
+        return false;
+    }
+    return query.numRowsAffected() == 1;
 }
 
 

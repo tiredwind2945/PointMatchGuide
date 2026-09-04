@@ -5,6 +5,7 @@
 #include <QVector>
 
 #include "integration/powercomm/dataparsers.h"
+#include "projectdata/import/projectmanager.h"
 
 class QSqlDatabase;
 
@@ -21,7 +22,10 @@ public:
     /// @param projectDir 工程目录（project.db 所在目录）
     /// @param projectId  当前工程 ID
     /// @param ieds       用户选中的 IED 完整数据（含点位）
-    ScdWriteWorker(const QString &projectDir, int projectId, const QVector<IEDInfo> &ieds);
+    ScdWriteWorker(const QString &projectDir, int projectId, const QVector<IEDInfo> &ieds,
+                   const ProjectFileRegistration &fileRegistration = {},
+                   const QString &edition = {}, const QString &headerVersion = {},
+                   const QString &headerRevision = {}, const QString &toolId = {});
 
 signals:
     /// 阶段文本（用于更新进度框标签）
@@ -43,5 +47,10 @@ private:
     QString m_projectDir;
     int m_projectId;
     QVector<IEDInfo> m_ieds;
+    ProjectFileRegistration m_fileRegistration;
+    QString m_edition;
+    QString m_headerVersion;
+    QString m_headerRevision;
+    QString m_toolId;
     QString m_connName;
 };

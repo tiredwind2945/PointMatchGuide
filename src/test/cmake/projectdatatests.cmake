@@ -163,6 +163,7 @@ add_executable(pmg_excelimportoffset_test
     store/pointdata/mappingstore.cpp
     store/pointdata/iedstore.cpp
     store/configuration/pointtableimportconfigstore.cpp
+    store/metadata/projectstore.cpp
     ui/pages/import/masteroffsetdialog.cpp
     ui/pages/import/masteroffsetdialog.ui
 )
@@ -191,6 +192,7 @@ add_executable(pmg_rcdimportoffset_test
     store/pointdata/mappingstore.cpp
     store/pointdata/iedstore.cpp
     store/configuration/pointtableimportconfigstore.cpp
+    store/metadata/projectstore.cpp
     ui/pages/import/masteroffsetdialog.cpp
     ui/pages/import/masteroffsetdialog.ui
 )

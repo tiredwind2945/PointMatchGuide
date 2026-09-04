@@ -8,24 +8,41 @@
 #include "projectdata/import/projectmanager.h"
 #include "projectdata/pointtypes.h"
 #include "store/configuration/configurationtypes.h"
+#include "store/metadata/projectstore.h"
 
 #include <QSqlDatabase>
 #include <QSqlError>
+#include <QSqlQuery>
 #include <QDebug>
+#include <limits>
 #include <utility>
+
+namespace {
+
+bool checkedInt(qint64 value, int *result)
+{
+    if (value < std::numeric_limits<int>::min()
+        || value > std::numeric_limits<int>::max())
+        return false;
+    *result = static_cast<int>(value);
+    return true;
+}
+
+} // namespace
 
 ExcelImportWorker::ExcelImportWorker(const QString &projectDir, int projectId,
                                      const QString &filePath,
                                      int yxOffset, int ycOffset, int ykOffset)
     : ExcelImportWorker(projectDir, projectId, filePath,
-                        yxOffset, ycOffset, ykOffset, {})
+                        yxOffset, ycOffset, ykOffset, {}, {})
 {
 }
 
 ExcelImportWorker::ExcelImportWorker(
     const QString &projectDir, int projectId, const QString &filePath,
     int yxOffset, int ycOffset, int ykOffset,
-    std::shared_ptr<const XlsxPointTable> parsedPointTable)
+    std::shared_ptr<const XlsxPointTable> parsedPointTable,
+    const ProjectFileRegistration &fileRegistration)
     : m_projectDir(projectDir)
     , m_projectId(projectId)
     , m_filePath(filePath)
@@ -33,10 +50,20 @@ ExcelImportWorker::ExcelImportWorker(
     , m_ycOffset(ycOffset)
     , m_ykOffset(ykOffset)
     , m_parsedPointTable(std::move(parsedPointTable))
+    , m_fileRegistration(fileRegistration)
 {
     // 每个实例使用唯一连接名：重复导入时旧连接已移除，避免 addDatabase 命名冲突
     m_connName = QStringLiteral("excel_worker_%1").arg(
         QString::number(reinterpret_cast<quintptr>(this), 16));
+}
+
+ExcelImportWorker::ExcelImportWorker(
+    const QString &projectDir, int projectId, const QString &filePath,
+    int yxOffset, int ycOffset, int ykOffset,
+    const ProjectFileRegistration &fileRegistration)
+    : ExcelImportWorker(projectDir, projectId, filePath, yxOffset, ycOffset, ykOffset,
+                        {}, fileRegistration)
+{
 }
 
 bool ExcelImportWorker::openConnection(QSqlDatabase &db, QString *error) const
@@ -97,6 +124,8 @@ void ExcelImportWorker::process()
             iedStore.setDatabase(conn);
             PointTableImportConfigStore importConfigStore;
             importConfigStore.setDatabase(conn);
+            ProjectStore projectStore;
+            projectStore.setDatabase(conn);
 
             // 2.1 先清空旧主站点数据（保留 RCD→SCD 映射），批量插入用事务
             const int totalPoints = yxList.size() + ycList.size() + ykList.size();
@@ -108,23 +137,52 @@ void ExcelImportWorker::process()
                     return false;
                 }
                 bool writeOk = true;
-                ptStore.deleteMasterPoints(m_projectId);
+                QSqlQuery clearMaster(conn);
+                clearMaster.prepare(QStringLiteral("DELETE FROM master_point WHERE project_id=?"));
+                clearMaster.addBindValue(m_projectId);
+                if (!clearMaster.exec()) {
+                    error = QStringLiteral("清理旧主站点表失败：%1").arg(clearMaster.lastError().text());
+                    writeOk = false;
+                }
                 // 保持原点号/IOA 换算规则；逐条检查写入结果，失败时整体回滚。
                 for (const auto &p : yxList) {
-                    const int pointNo = p.id + m_yxOffset;
+                    int pointNo = 0;
+                    if (!writeOk || !checkedInt(static_cast<qint64>(p.id) + m_yxOffset, &pointNo)) {
+                        if (writeOk) error = QStringLiteral("遥信点号叠加偏移后超出整数范围。");
+                        writeOk = false;
+                        break;
+                    }
                     if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
                                                 PointType::YX, pointNo, 0) <= 0)
                         writeOk = false;
                 }
                 for (const auto &p : ycList) {
-                    const int pointNo = p.id + m_ycOffset;
+                    int pointNo = 0;
+                    int ioa = 0;
+                    if (!writeOk
+                        || !checkedInt(static_cast<qint64>(p.id) + m_ycOffset, &pointNo)
+                        || !checkedInt(static_cast<qint64>(pointNo) + 0x4000, &ioa)) {
+                        if (writeOk) error = QStringLiteral("遥测点号或 IOA 叠加偏移后超出整数范围。");
+                        writeOk = false;
+                        break;
+                    }
                     if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
-                                                PointType::YC, pointNo + 0x4000, 0, p.ratio) <= 0)
+                                                PointType::YC, ioa, 0, p.ratio) <= 0)
                         writeOk = false;
                 }
                 for (const auto &p : ykList) {
-                    const int pointNo = p.id + m_ykOffset;
-                    const int ioa = p.startIoa > 0 ? p.startIoa + pointNo - 1 : pointNo;
+                    int pointNo = 0;
+                    int ioa = 0;
+                    const qint64 adjusted = static_cast<qint64>(p.id) + m_ykOffset;
+                    if (!writeOk || !checkedInt(adjusted, &pointNo)
+                        || !checkedInt(p.startIoa > 0
+                                           ? static_cast<qint64>(p.startIoa) + adjusted - 1
+                                           : adjusted,
+                                       &ioa)) {
+                        if (writeOk) error = QStringLiteral("遥控点号或 IOA 叠加偏移后超出整数范围。");
+                        writeOk = false;
+                        break;
+                    }
                     if (ptStore.saveMasterPoint(m_projectId, pointNo, p.signalName, p.signalName,
                                                 PointType::YK, ioa, 0) <= 0)
                         writeOk = false;
@@ -145,12 +203,25 @@ void ExcelImportWorker::process()
                     const auto masterAll = ptStore.loadMasterPoints(m_projectId);
                     if (!masterAll.isEmpty() && !rcdAll.isEmpty()) {
                         emit progressText(QStringLiteral("正在关联 RCD→主站点表..."));
-                        MappingRebuild::buildMasterToRcdMapping(
-                            mapStore, m_projectId, masterAll, rcdAll, {});
+                        if (MappingRebuild::buildMasterToRcdMapping(
+                                mapStore, m_projectId, masterAll, rcdAll, {}) < 0) {
+                            error = QStringLiteral("重建 RCD→主站点表映射失败。");
+                            writeOk = false;
+                        }
                     }
                 }
+                if (writeOk && m_fileRegistration.needsRegistration) {
+                    writeOk = projectStore.saveProjectFileInTransaction(
+                        m_fileRegistration.fileType, m_fileRegistration.version,
+                        m_fileRegistration.fileName, m_fileRegistration.filePath,
+                        m_fileRegistration.fileSize, m_fileRegistration.md5) > 0;
+                    if (!writeOk)
+                        error = QStringLiteral("登记主站点表文件版本失败。");
+                }
                 if (!writeOk || !conn.commit()) {
-                    error = QStringLiteral("主站点表写库失败，原数据保持不变：%1").arg(conn.lastError().text());
+                    if (error.isEmpty())
+                        error = QStringLiteral("主站点表写库失败，原数据保持不变：%1")
+                                    .arg(conn.lastError().text());
                     conn.rollback();
                     return false;
                 }

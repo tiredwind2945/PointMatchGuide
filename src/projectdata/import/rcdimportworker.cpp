@@ -6,6 +6,7 @@
 #include "store/pointdata/iedstore.h"
 #include "store/configuration/pointtableimportconfigstore.h"
 #include "store/configuration/configurationtypes.h"
+#include "store/metadata/projectstore.h"
 #include "projectdata/import/projectmanager.h"
 #include "projectdata/import/rcdpointtablepreview.h"
 #include "projectdata/pointtypes.h"
@@ -37,16 +38,18 @@ bool applyPointOffset(int originalPointNo, int offset, int *adjustedPointNo)
 
 RcdImportWorker::RcdImportWorker(const QString &projectDir, int projectId,
                                  const QString &filePath, int yxOffset, int ycOffset,
-                                 int ykOffset, int ytOffset)
+                                 int ykOffset, int ytOffset,
+                                 const ProjectFileRegistration &fileRegistration)
     : RcdImportWorker(projectDir, projectId, filePath,
-                      yxOffset, ycOffset, ykOffset, ytOffset, {})
+                      yxOffset, ycOffset, ykOffset, ytOffset, {}, fileRegistration)
 {
 }
 
 RcdImportWorker::RcdImportWorker(
     const QString &projectDir, int projectId, const QString &filePath,
     int yxOffset, int ycOffset, int ykOffset, int ytOffset,
-    std::shared_ptr<const RcdPointTableData> parsedPointTable)
+    std::shared_ptr<const RcdPointTableData> parsedPointTable,
+    const ProjectFileRegistration &fileRegistration)
     : m_projectDir(projectDir)
     , m_projectId(projectId)
     , m_filePath(filePath)
@@ -55,6 +58,7 @@ RcdImportWorker::RcdImportWorker(
     , m_ykOffset(ykOffset)
     , m_ytOffset(ytOffset)
     , m_parsedPointTable(std::move(parsedPointTable))
+    , m_fileRegistration(fileRegistration)
 {
     // 每个实例使用唯一连接名：重复导入时旧连接已移除，避免 addDatabase 命名冲突
     m_connName = QStringLiteral("rcd_worker_%1").arg(
@@ -121,6 +125,8 @@ void RcdImportWorker::process()
         iedStore.setDatabase(conn);
         PointTableImportConfigStore importConfigStore;
         importConfigStore.setDatabase(conn);
+        ProjectStore projectStore;
+        projectStore.setDatabase(conn);
 
         // 导入依赖当前表结构；项目明确不迁移历史库，因此在清理旧数据前
         // 给出精确字段诊断，避免把结构错误误报成顺序重复。
@@ -261,30 +267,34 @@ void RcdImportWorker::process()
             writeOk = false;
             writeError = QStringLiteral("保存 RCD 点号偏移参数失败");
         }
-        // 提交必须成功：清库与写库在同一事务，提交失败则回滚，旧数据不丢失
-        // （与 ScdWriteWorker 的原子化写库保证一致）
-        bool commitOk = false;
+        // 映射、文件版本登记与点表共用事务，任何一步失败都恢复上次成功状态。
         if (writeOk) {
-            commitOk = conn.commit();
-            if (!commitOk)
-                writeError = QStringLiteral("提交导入事务失败：%1").arg(conn.lastError().text());
-        }
-        if (commitOk) {
-            saved = totalPoints;
-
-            // 3. 重建映射（名称匹配等重活也在工作线程执行）
             const auto progressCb = [this](int done, int total) {
                 if (total > 0) emit progress(done, total);
             };
-            MappingRebuild::rebuild(conn, mapStore, iedStore, ptStore, m_projectId,
-                                    MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd,
-                                    progressCb,
-                                    [this](const QString &text) { emit progressText(text); });
-        } else {
+            writeOk = MappingRebuild::rebuild(
+                conn, mapStore, iedStore, ptStore, m_projectId,
+                MappingRebuild::RcdToScd | MappingRebuild::MasterToRcd,
+                progressCb, [this](const QString &text) { emit progressText(text); }, &writeError);
+        }
+        if (writeOk && m_fileRegistration.needsRegistration) {
+            writeOk = projectStore.saveProjectFileInTransaction(
+                m_fileRegistration.fileType, m_fileRegistration.version,
+                m_fileRegistration.fileName, m_fileRegistration.filePath,
+                m_fileRegistration.fileSize, m_fileRegistration.md5) > 0;
+            if (!writeOk)
+                writeError = QStringLiteral("登记 RCD 文件版本失败");
+        }
+        const bool commitOk = writeOk && conn.commit();
+        if (!commitOk) {
+            if (writeOk)
+                writeError = QStringLiteral("提交导入事务失败：%1").arg(conn.lastError().text());
             conn.rollback();
             if (writeError.isEmpty())
                 writeError = QStringLiteral("未知数据库错误");
             error = QStringLiteral("RCD 数据写库失败：%1").arg(writeError);
+        } else {
+            saved = totalPoints;
         }
 
         // 收尾：先关闭连接，句柄随作用域销毁后统一移除，避免 removeDatabase 告警

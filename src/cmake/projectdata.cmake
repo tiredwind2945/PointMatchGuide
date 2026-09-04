@@ -3,6 +3,8 @@ target_sources(pointmatchguide PRIVATE
     projectdata/pointtypes.h
     projectdata/import/projectmanager.cpp
     projectdata/import/projectmanager.h
+    projectdata/import/cimeimportworker.h
+    projectdata/import/cimeimportworker.cpp
     projectdata/import/scdworker.h
     projectdata/import/excelimportworker.h
     projectdata/import/excelimportworker.cpp

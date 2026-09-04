@@ -1,8 +1,9 @@
 #pragma once
 
 #include <QString>
+#include "projectdata/import/projectmanager.h"
 
-/// 文件登记的暂存生命周期：解析/写库失败时撤销新版本，恢复旧 current。
+/// 导入文件稳定快照的生命周期：事务成功前不登记 project_file，失败或取消时删除副本。
 /// 不持有数据库连接；在工程所属线程中创建、提交和销毁。
 class PendingFileImport
 {
@@ -14,12 +15,12 @@ public:
 
     bool begin(const QString &sourcePath, int fileType);
     QString filePath() const { return m_filePath; }
+    const ProjectFileRegistration &registration() const { return m_registration; }
     void commit();
     void rollback();
 
 private:
-    int m_fileType = 0;
-    int m_previousId = 0;
     QString m_filePath;
+    ProjectFileRegistration m_registration;
     bool m_pending = false;
 };
