@@ -106,6 +106,10 @@ void Iec61850NetworkConfigWidget::refreshNetworkCardsButtonIcon()
         return;
     }
 
+    // 控件未显示前（构造阶段）其 palette 尚未生效，先 ensurePolished
+    // 让主题色板参与计算，与项目管理页刷新按钮及主题按钮保持一致。
+    ui->btn_refresh_netcards->ensurePolished();
+
     QPainter painter(&pixmap);
     painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
     painter.fillRect(pixmap.rect(),

@@ -21,6 +21,7 @@
 #include <QCloseEvent>
 #include <QPainter>
 #include <QPixmap>
+#include <QApplication>
 #include "ui/theme/thememanager.h"
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
@@ -40,6 +41,11 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
         connect(themes, &ThemeManager::themeChanged, this,
                 [this](AppTheme) { refreshProjectsButtonIcon(); });
     }
+
+    // 与主题按钮及网络页刷新按钮共用着色规则：应用色板随主题切换后，
+    // 统一由 paletteChanged 触发重新着色，避免图标停留在旧主题颜色。
+    connect(qApp, &QApplication::paletteChanged, this,
+            [this](const QPalette &) { refreshProjectsButtonIcon(); });
 
     // 与主题按钮使用相同的几何约束，图标颜色由当前主题色板统一生成。
     ui->btn_refresh_projects->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
@@ -150,6 +156,10 @@ void ProjectManagerDialog::refreshProjectsButtonIcon()
         ui->btn_refresh_projects->setIcon({});
         return;
     }
+
+    // 控件未显示前（对话框构造阶段）其 palette 尚未生效，
+    // 先 ensurePolished 让主题色板参与计算，与主题按钮一致，避免启动时取到默认色。
+    ui->btn_refresh_projects->ensurePolished();
 
     // SVG 只描述轮廓；运行时按按钮前景色着色，保持与主题按钮完全一致。
     QPainter painter(&pixmap);
