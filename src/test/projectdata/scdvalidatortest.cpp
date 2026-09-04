@@ -106,6 +106,13 @@ int main(int argc, char *argv[])
     ScdValidator(dualNetwork).validate(dualResult);
     CHECK(countCode(dualResult, "SCD002", "Warning") == 0, "不同隔离网络的同IP不误报重复");
 
+    auto emptyFc = valid;
+    emptyFc[0].points[0].fc = QStringLiteral("   ");
+    ValidateResult emptyFcResult;
+    ScdValidator(emptyFc).validate(emptyFcResult);
+    CHECK(countCode(emptyFcResult, QStringLiteral("SCD005"), QStringLiteral("Warning")) == 1,
+          "空白 FC 产生 Warning");
+
     invalidResult.clear();
     CHECK(invalidResult.items.isEmpty() && invalidResult.totalRuleCount == 0
               && invalidResult.errorCount == 0 && invalidResult.warningCount == 0,

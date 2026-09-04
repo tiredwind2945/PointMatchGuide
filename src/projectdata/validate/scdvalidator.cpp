@@ -99,7 +99,8 @@ void ScdValidator::checkFcValid(ValidateResult &result)
 {
     for (const auto &ied : m_ieds) {
         for (const auto &pt : ied.points) {
-            if (!pt.fc.isEmpty() && !RefMatcher::isKnownFc(pt.fc)) {
+            const QString fc = pt.fc.trimmed();
+            if (fc.isEmpty() || !RefMatcher::isKnownFc(fc)) {
                 result.addWarning("SCD", "SCD005", "FC 不合法",
                                   QString("IED \"%1\" Reference \"%2\" FC=\"%3\" 不是标准 FC")
                                       .arg(ied.name, pt.reference, pt.fc),
