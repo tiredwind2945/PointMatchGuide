@@ -52,11 +52,11 @@ Qt 5.15、C++17、CMake、SQLite，支持 Windows 与 Linux。
 完整目录与职责映射见 `ARCHITECTURE.md` 的“分层架构与目录映射”；日常定位可先按以下入口判断：
 
 - `src/app`、`src/ui`：应用组装、主工作流页面和共享界面适配。
-- `src/pointmatch`：四种对点模式及其共享契约、Core、Store 和 UI。
+- `src/pointmatch`：四种对点模式、共享契约、跨模式报告聚合及模式内 Core/Store/Report/UI。
 - `src/projectdata`：工程数据导入、校验、语义匹配和确定性映射重建。
 - `src/simulation`：104/61850 模拟规则、快照、Model 和页面编排。
 - `src/store`：数据库组合门面、元数据、配置及通用点数据 CRUD；模式专属 Store 位于对应 `pointmatch/<mode>`。
-- `src/report`：跨模式共享的报告数据与 Excel/PDF 输出。
+- `src/report`：跨功能共享的报告值对象与 Excel/PDF Writer。
 - `src/platform`、`src/integration/powercomm`：平台能力及 PowerCommCore 产品侧边界。
 - `src/tools`：可独立启动的工具及工具内 Core/Protocol/UI。
 - `src/cmake`、`src/test`、`database`：生产源码清单、镜像测试和 SQLite 目标表结构。
@@ -71,7 +71,7 @@ Qt 5.15、C++17、CMake、SQLite，支持 Windows 与 Linux。
 - 业务层不得绕过 Store 拼接 SQL；Store 不得访问 Widget、弹出对话框或持有页面状态。
 - 每个线程使用独立的 `QSqlDatabase` 连接，禁止跨线程复用连接；跨线程优先传递值对象、不可变快照或明确注册的 Qt 元类型。
 - IEC 104、IEC 61850、GOOSE 和工程数据解析统一通过 PowerCommCore 公共门面提供；本仓库不得恢复协议栈或解析器副本，第三方类型不得扩散到 Core 和 UI。
-- 顶层不建立通用 `src/core`；共享代码必须归入职责最接近的功能模块。跨对点模式复用归入 `pointmatch/common` 或已有共享模块。
+- 顶层不建立通用 `src/core`；共享代码必须归入职责最接近的功能模块。`pointmatch/common` 只承载具体模式可依赖的底层共享能力，不得反向依赖具体模式；读取多个模式结果的高层聚合归入 `pointmatch/report`。
 - 独立工具在各自目录内按需分层；除 `tools/launcher` 负责注册和创建窗口外，工具之间不得直接依赖，共享模块不得依赖 launcher。
 - 通信和异步状态通知采用事件驱动，模块间解耦通知优先使用 signals/slots，不通过轮询 UI 状态驱动通信。
 - 非 QObject 业务对象优先使用智能指针；QObject 优先使用 Qt parent-child 管理生命周期。不得使用裸 `new/delete` 管理业务对象所有权，Qt 生命周期或第三方接口明确要求时除外。

@@ -6,6 +6,9 @@
 #include "store/facade/dbmanager.h"
 #include "report/excelreportwriter.h"
 #include "report/reportpdfwriter.h"
+#include "pointmatch/report/pointmatchreportbuilder.h"
+#include "pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.h"
+#include "pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h"
 #include "ui/helpers/simuuihelper.h"
 #include "pointmatch/common/core/projectmode.h"
 
@@ -22,11 +25,11 @@
 #include <QSpinBox>
 #include <QFileInfo>
 #include <QSettings>
+#include <QDateTime>
 #include <QDir>
 #include <QMessageBox>
 #include <QSignalBlocker>
 #include <QMap>
-#include <algorithm>
 
 namespace {
 
@@ -158,7 +161,7 @@ void ReportPageController::refresh()
         events = m_backendController->events();
     if (m_backendController)
         backendResults = m_backendController->results();
-    m_data = ReportBuilder::build(
+    m_data = PointMatchReportBuilder::build(
         m_projectContext->projectDir(), m_projectContext->projectId(), events,
         m_view.spb_bv_threshold->value(), m_view.spb_bv_window->value(),
         m_projectContext->projectMode(), backendResults);
@@ -265,20 +268,23 @@ void ReportPageController::buildSequenceForwardingReport()
     m_sequenceRun = SequenceForwardingRunRecord();
     m_sequenceResults.clear();
     m_sequenceAttempts.clear();
-    m_data.mode = QString::fromLatin1(ProjectMode::kSequenceForwarding);
-    m_data.title = QStringLiteral("顺序转发执行记录");
-    m_data.generatedTime = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
 
     QSettings info(m_projectContext->projectDir() + QStringLiteral("/project_info.ini"),
                    QSettings::IniFormat);
-    m_data.projectName = info.value(QStringLiteral("Info/name")).toString();
-    m_data.station = info.value(QStringLiteral("Info/stationName")).toString();
-    m_data.createTime = info.value(QStringLiteral("Info/createTime")).toString();
+    SequenceForwardingReportContext reportContext;
+    reportContext.projectName = info.value(QStringLiteral("Info/name")).toString();
+    reportContext.station = info.value(QStringLiteral("Info/stationName")).toString();
+    reportContext.createTime = info.value(QStringLiteral("Info/createTime")).toString();
+    reportContext.generatedTime = QDateTime::currentDateTime().toString(
+        QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+
     m_sequenceRuns = DBManager::instance().loadSequenceForwardingRuns(
         m_projectContext->projectId());
     if (m_sequenceRuns.isEmpty()) {
         const QSignalBlocker runBlocker(m_view.cmb_rpt_sequence_run);
         m_view.cmb_rpt_sequence_run->clear();
+        m_data = SequenceForwardingReportBuilder::build(
+            reportContext, m_sequenceRun, m_sequenceResults, m_sequenceAttempts).report;
         return;
     }
     const int requestedRunId = m_view.cmb_rpt_sequence_run->currentData().toInt();
@@ -305,66 +311,10 @@ void ReportPageController::buildSequenceForwardingReport()
     }
     m_sequenceResults = DBManager::instance().loadSequenceForwardingResults(m_sequenceRun.id);
     m_sequenceAttempts = DBManager::instance().loadSequenceForwardingAttempts(m_sequenceRun.id);
-    m_sequenceRun = SequenceForwardingPolicy::summarizeResults(m_sequenceRun, m_sequenceResults);
-    m_data.total = m_sequenceRun.totalCount;
-    m_data.executed = m_sequenceRun.processedCount;
-    m_data.pass = m_sequenceRun.succeededCount;
-    m_data.fail = m_sequenceRun.failedCount;
-    m_data.unexecuted = qMax(0, m_data.total - m_data.executed);
-    m_data.rate = m_data.executed > 0 ? 100.0 * m_data.pass / m_data.executed : 0.0;
-    m_data.runState = sequenceRunStateText(m_sequenceRun.state);
-    m_data.runStartTime = m_sequenceRun.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-    m_data.runFinishTime = m_sequenceRun.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-    if (m_sequenceRun.startedAt.isValid() && m_sequenceRun.finishedAt.isValid())
-        m_data.elapsed = QString::number(m_sequenceRun.startedAt.secsTo(m_sequenceRun.finishedAt))
-            + QStringLiteral("s");
-
-    // 手动批次可同时包含遥信和遥测，类型统计必须按逐点快照分别汇总。
-    for (int pointType : {PointType::YX, PointType::YC}) {
-        QVector<SequenceForwardingResultRecord> typeResults;
-        for (const auto &result : m_sequenceResults) {
-            if (result.pointType == pointType)
-                typeResults.append(result);
-        }
-        if (typeResults.isEmpty())
-            continue;
-        SequenceForwardingRunRecord typeRun;
-        typeRun.totalCount = typeResults.size();
-        typeRun = SequenceForwardingPolicy::summarizeResults(typeRun, typeResults);
-        ReportTypeStat typeStat;
-        typeStat.type = pointTypeName(pointType);
-        typeStat.total = typeRun.totalCount;
-        typeStat.executed = typeRun.processedCount;
-        typeStat.pass = typeRun.succeededCount;
-        typeStat.fail = typeRun.failedCount;
-        typeStat.unexecuted = qMax(0, typeRun.totalCount - typeRun.processedCount);
-        typeStat.rate = typeRun.processedCount > 0
-            ? 100.0 * typeRun.succeededCount / typeRun.processedCount : 0.0;
-        m_data.typeStats.append(typeStat);
-    }
-
-    for (const auto &result : m_sequenceResults) {
-        ReportRow row;
-        row.status = result.status;
-        row.name = result.pointName;
-        row.ioa = result.pointNo;
-        row.ref = result.scdReference;
-        row.type = pointTypeName(result.pointType);
-        row.sent = result.sentValue;
-        row.converted = QString::number(result.orderIndex); // 顺序转发页的 RCD 顺序列。
-        row.ied = result.iedName;
-        const auto attempts = std::count_if(m_sequenceAttempts.cbegin(), m_sequenceAttempts.cend(),
-                                            [&result](const SequenceForwardingAttemptRecord &attempt) {
-                                                return attempt.queueIndex == result.queueIndex;
-                                            });
-        row.reason = result.reason;
-        if (attempts > 1) {
-            const QString retryText = QStringLiteral("共%1次写入尝试").arg(attempts);
-            row.reason = row.reason.isEmpty() ? retryText : row.reason + QStringLiteral("；") + retryText;
-        }
-        row.testTime = result.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-        m_data.rows.append(row);
-    }
+    const auto buildResult = SequenceForwardingReportBuilder::build(
+        reportContext, m_sequenceRun, m_sequenceResults, m_sequenceAttempts);
+    m_sequenceRun = buildResult.summarizedRun;
+    m_data = buildResult.report;
 }
 
 void ReportPageController::fillStatCards()
@@ -639,7 +589,7 @@ void ReportPageController::onExportExcel()
             lastDir + QStringLiteral("/顺序转发执行记录.xlsx"), QStringLiteral("Excel文件(*.xlsx)"));
         if (savePath.isEmpty())
             return;
-        if (!ExcelReportWriter::exportSequenceForwardingReport(
+        if (!SequenceForwardingReportExport::exportExcel(
                 savePath, m_data.projectName, m_sequenceRun, m_sequenceResults,
                 m_sequenceAttempts)) {
             QMessageBox::warning(m_window, QStringLiteral("导出顺序转发报告"),
@@ -734,7 +684,7 @@ void ReportPageController::onExportPdf()
     if (savePath.isEmpty()) return;
     QString err;
     const bool exported = m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)
-        ? ReportPdfWriter::writeSequenceForwarding(m_data.projectName, m_sequenceRun,
+        ? SequenceForwardingReportExport::exportPdf(m_data.projectName, m_sequenceRun,
                                                     m_sequenceResults, m_sequenceAttempts,
                                                     savePath, &err)
         : ReportPdfWriter::write(m_data, savePath, &err);

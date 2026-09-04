@@ -1,12 +1,25 @@
-#include "projectdata/pointtypes.h"
 #include "reportpdfwriter.h"
-#include "pointmatch/common/core/projectmode.h"
 
+#include <QDateTime>
 #include <QPdfWriter>
 #include <QPainter>
 #include <QFont>
 #include <QFontMetrics>
 #include <QPageSize>
+#include <QRect>
+#include <QStringList>
+#include <QVector>
+
+// 报告模式字符串与 pointmatch/common/core/projectmode.h 中的模式常量保持一致，
+// 由对点模块在填充 ReportData::mode 时写入。report 通用输出层不反向依赖点匹配模块。
+namespace ReportModeText {
+// kStationRemoteCheck
+constexpr const char *kStationRemoteCheck = "station_remote_check";
+// kMasterStationSimulation
+constexpr const char *kMasterStationSimulation = "master_station_simulation";
+// kMasterStationPointMatch
+constexpr const char *kMasterStationPointMatch = "master_station_point_match";
+}
 
 namespace {
 
@@ -39,32 +52,6 @@ QString masterStationStatusText(const QString &status)
     if (status == QLatin1String("INVALID_VALUE")) return QStringLiteral("数据无效");
     if (status == QLatin1String("PAUSED")) return QStringLiteral("暂停期间收到");
     return status;
-}
-
-QString sequenceRunStateText(const QString &state)
-{
-    if (state == QLatin1String("COMPLETED")) return QStringLiteral("完成");
-    if (state == QLatin1String("COMPLETED_WITH_ERRORS")) return QStringLiteral("完成（含失败）");
-    if (state == QLatin1String("MANUALLY_ENDED_INCOMPLETE")) return QStringLiteral("手动结束（未完成）");
-    if (state == QLatin1String("STOPPED")) return QStringLiteral("已停止");
-    if (state == QLatin1String("INTERRUPTED")) return QStringLiteral("异常中断");
-    if (state == QLatin1String("PERSISTENCE_FAILED")) return QStringLiteral("记录保存失败");
-    if (state == QLatin1String("START_FAILED")) return QStringLiteral("启动失败");
-    if (state == QLatin1String("RUNNING")) return QStringLiteral("运行中");
-    return state.isEmpty() ? QStringLiteral("未知") : state;
-}
-
-QString sequencePointStatusText(const QString &status)
-{
-    return SequenceForwardingPolicy::resultStatusText(status);
-}
-
-QString sequencePointTypeText(int pointType)
-{
-    return pointType == PointType::YX ? QStringLiteral("遥信")
-        : pointType == PointType::YC ? QStringLiteral("遥测")
-        : pointType == PointType::Unknown ? QStringLiteral("遥信+遥测")
-                                         : QStringLiteral("未知");
 }
 
 } // namespace
@@ -167,7 +154,7 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             kvRow(keys[i + 1], vals.value(i + 1), kMargin + half, half - 8);
         y += 19;
     }
-    if (data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
+    if (data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch)) {
         kvRow(QStringLiteral("运行开始"), data.runStartTime, kMargin, usable / 2 - 8);
         kvRow(QStringLiteral("运行结束"), data.runFinishTime,
               kMargin + usable / 2, usable / 2 - 8);
@@ -179,9 +166,9 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 对点统计 =================
     sectionTitle("二、对点统计");
-    const bool station = data.mode == QLatin1String(ProjectMode::kStationRemoteCheck);
-    const bool masterStation = data.mode == QLatin1String(ProjectMode::kMasterStationPointMatch);
-    const bool masterSim = data.mode == QLatin1String(ProjectMode::kMasterStationSimulation);
+    const bool station = data.mode == QLatin1String(ReportModeText::kStationRemoteCheck);
+    const bool masterStation = data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch);
+    const bool masterSim = data.mode == QLatin1String(ReportModeText::kMasterStationSimulation);
     const QString totalLabel = masterStation ? QStringLiteral("处理点数")
                                       : (masterSim ? QStringLiteral("已验点数")
                                                    : QStringLiteral("总点数"));
@@ -323,222 +310,6 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             ? QStringList{"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""}
             : QStringList{"（暂无预验收记录）",
                           "", "", "", "", "", "", ""}, detailW, smallFont, false);
-
-    painter.end();
-    return true;
-}
-
-bool ReportPdfWriter::writeSequenceForwarding(
-    const QString &projectName, const SequenceForwardingRunRecord &savedRun,
-    const QVector<SequenceForwardingResultRecord> &results,
-    const QVector<SequenceForwardingAttemptRecord> &attempts,
-    const QString &filePath, QString *errorOut)
-{
-    const auto run = SequenceForwardingPolicy::summarizeResults(savedRun, results);
-    if (!run.isValid()) {
-        if (errorOut)
-            *errorOut = QStringLiteral("缺少有效的顺序转发运行记录");
-        return false;
-    }
-
-    QPdfWriter pdf(filePath);
-    pdf.setPageSize(QPageSize(QPageSize::A4));
-    pdf.setResolution(100);
-    pdf.setTitle(QStringLiteral("顺序转发执行记录"));
-    pdf.setCreator(QStringLiteral("PointMatchGuide"));
-
-    QPainter painter;
-    if (!painter.begin(&pdf)) {
-        if (errorOut)
-            *errorOut = QStringLiteral("无法创建 PDF 文件");
-        return false;
-    }
-
-    const QFont titleFont(QStringLiteral("Microsoft YaHei"), 16, QFont::Bold);
-    const QFont sectionFont(QStringLiteral("Microsoft YaHei"), 11, QFont::Bold);
-    const QFont baseFont(QStringLiteral("Microsoft YaHei"), 9);
-    const QFont tableFont(QStringLiteral("Microsoft YaHei"), 7);
-    const int usable = pdf.width() - 2 * kMargin;
-    int y = kTop;
-
-    auto newPage = [&]() {
-        pdf.newPage();
-        y = kTop;
-    };
-    auto ensureSpace = [&](int height) {
-        if (y + height > kBottom)
-            newPage();
-    };
-    auto sectionTitle = [&](const QString &title) {
-        ensureSpace(32);
-        painter.setFont(sectionFont);
-        painter.drawText(kMargin, y + 14, title);
-        y += 24;
-        painter.setPen(QPen(Qt::darkGray, 1));
-        painter.drawLine(kMargin, y, kMargin + usable, y);
-        y += 8;
-    };
-    auto keyValue = [&](const QString &key, const QString &value, int x, int width) {
-        painter.setFont(baseFont);
-        const QString keyText = key + QStringLiteral("：");
-        painter.drawText(x + 2, y + 13, keyText);
-        const int keyWidth = painter.fontMetrics().horizontalAdvance(keyText);
-        painter.drawText(x + keyWidth + 4, y + 13,
-                         painter.fontMetrics().elidedText(value, Qt::ElideRight,
-                                                          width - keyWidth - 8));
-    };
-    auto tableRow = [&](const QStringList &cells, const QVector<int> &widths, bool header) {
-        const int height = 18;
-        painter.setFont(tableFont);
-        const QFontMetrics metrics(tableFont);
-        int x = kMargin;
-        for (int index = 0; index < cells.size(); ++index) {
-            if (header)
-                painter.fillRect(x, y, widths.at(index), height, QColor(240, 242, 245));
-            painter.drawRect(x, y, widths.at(index), height);
-            const QString text = metrics.elidedText(cells.at(index), Qt::ElideRight,
-                                                    widths.at(index) - 6);
-            painter.drawText(x + 3, y + (height - metrics.height()) / 2 + metrics.ascent(),
-                             text);
-            x += widths.at(index);
-        }
-        y += height;
-    };
-    auto writeTableHeader = [&](const QStringList &headers, const QVector<int> &widths) {
-        ensureSpace(18);
-        tableRow(headers, widths, true);
-    };
-
-    painter.setFont(titleFont);
-    const QString title = QStringLiteral("顺序转发执行记录");
-    painter.drawText((pdf.width() - painter.fontMetrics().horizontalAdvance(title)) / 2,
-                     y + 18, title);
-    y += 28;
-    painter.setFont(baseFont);
-    painter.drawText(kMargin, y + 12,
-                     QStringLiteral("生成时间：")
-                         + QDateTime::currentDateTime().toString(
-                             QStringLiteral("yyyy-MM-dd HH:mm:ss")));
-    y += 24;
-
-    sectionTitle(QStringLiteral("一、运行摘要"));
-    const int half = usable / 2;
-    const QString pointType = sequencePointTypeText(run.pointType);
-    const QString interval = run.transferMode == SequenceForwardingTransferMode::Manual
-        ? QStringLiteral("不适用") : QString::number(run.config.sendIntervalMs);
-    const QString yxRule = run.transferMode == SequenceForwardingTransferMode::Manual
-        ? QStringLiteral("双击时读取实时值并发送反值") : QStringLiteral("每点依次发送分、合");
-    const QString ycRule = run.transferMode == SequenceForwardingTransferMode::Manual
-        ? QStringLiteral("双击发送下次值，成功后按偏移量递增")
-        : QStringLiteral("RCD 点号 + %1").arg(run.config.ycValueOffset, 0, 'f', 3);
-    QVector<QPair<QString, QString>> summary{
-        {QStringLiteral("工程名称"), projectName},
-        {QStringLiteral("转发类型"), pointType},
-        {QStringLiteral("转发方式"), sequenceForwardingTransferModeName(run.transferMode)},
-        {QStringLiteral("运行状态"), sequenceRunStateText(run.state)},
-        {QStringLiteral("开始时间"), run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
-        {QStringLiteral("结束时间"), run.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
-        {QStringLiteral("相邻点间隔(ms)"), interval},
-        {QStringLiteral("每阶段重试"), run.transferMode == SequenceForwardingTransferMode::Manual
-            ? QStringLiteral("不适用") : QString::number(run.config.retryCount)},
-        {QStringLiteral("遥信规则"), yxRule},
-        {QStringLiteral("遥测规则"), ycRule},
-        {QStringLiteral("任务点数"), QString::number(run.totalCount)},
-        {QStringLiteral("已处理/成功/异常"), QStringLiteral("%1 / %2 / %3")
-            .arg(run.processedCount).arg(run.succeededCount).arg(run.failedCount)}};
-    if (run.pointType == PointType::Unknown) {
-        // 综合手动批次按类型补充覆盖统计，便于现场直接识别漏测的整类点。
-        for (int type : {PointType::YX, PointType::YC}) {
-            QVector<SequenceForwardingResultRecord> typeResults;
-            for (const auto &result : results) {
-                if (result.pointType == type)
-                    typeResults.append(result);
-            }
-            if (typeResults.isEmpty())
-                continue;
-            SequenceForwardingRunRecord typeRun;
-            typeRun.totalCount = typeResults.size();
-            typeRun = SequenceForwardingPolicy::summarizeResults(typeRun, typeResults);
-            summary.append({pointTypeName(type) + QStringLiteral("（总/已处理/成功/异常/未执行）"),
-                QStringLiteral("%1 / %2 / %3 / %4 / %5")
-                    .arg(typeRun.totalCount).arg(typeRun.processedCount)
-                    .arg(typeRun.succeededCount).arg(typeRun.failedCount)
-                    .arg(typeRun.totalCount - typeRun.processedCount)});
-        }
-    }
-    for (int index = 0; index < summary.size(); index += 2) {
-        ensureSpace(20);
-        keyValue(summary.at(index).first, summary.at(index).second, kMargin, half - 8);
-        if (index + 1 < summary.size()) {
-            keyValue(summary.at(index + 1).first, summary.at(index + 1).second,
-                     kMargin + half, half - 8);
-        }
-        y += 19;
-    }
-    ensureSpace(30);
-    painter.setFont(tableFont);
-    painter.drawText(QRect(kMargin, y, usable, 28), Qt::AlignLeft | Qt::TextWordWrap,
-                     QStringLiteral("说明：逐点“完成”仅表示本工具完成 IEC 61850 Server 本地模型更新。"
-                                    "Report 提交按 Client Association/RCB 会话观测，"
-                                    "不代表远动机、监控后台或调度主站已处理。"));
-    y += 32;
-
-    sectionTitle(QStringLiteral("二、逐点本地模型更新记录"));
-    const QStringList resultHeaders{QStringLiteral("队列"), QStringLiteral("RCD顺序"),
-                                    QStringLiteral("点号"), QStringLiteral("点名"),
-                                    QStringLiteral("IED"), QStringLiteral("61850 Reference"),
-                                    QStringLiteral("发送值"), QStringLiteral("结果"),
-                                    QStringLiteral("原因"), QStringLiteral("完成时间")};
-    const QVector<int> resultWidths = calcWidths(
-        {0.05, 0.07, 0.06, 0.12, 0.09, 0.17, 0.08, 0.07, 0.16, 0.13}, usable);
-    writeTableHeader(resultHeaders, resultWidths);
-    for (const auto &result : results) {
-        if (y + 18 > kBottom) {
-            newPage();
-            painter.setFont(sectionFont);
-            painter.drawText(kMargin, y + 14, QStringLiteral("二、逐点本地模型更新记录（续）"));
-            y += 22;
-            writeTableHeader(resultHeaders, resultWidths);
-        }
-        tableRow({QString::number(result.queueIndex), QString::number(result.orderIndex),
-                  QString::number(result.pointNo), result.pointName, result.iedName,
-                  result.scdReference, result.sentValue, sequencePointStatusText(result.status),
-                  result.reason,
-                  result.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
-                 resultWidths, false);
-    }
-    if (results.isEmpty())
-        tableRow({QStringLiteral("（本轮暂无逐点记录）"), "", "", "", "", "", "", "", "", ""},
-                 resultWidths, false);
-
-    y += 8;
-    sectionTitle(QStringLiteral("三、本地写入尝试记录"));
-    const QStringList attemptHeaders{QStringLiteral("队列"), QStringLiteral("尝试"),
-                                     QStringLiteral("动作"), QStringLiteral("写入值"),
-                                     QStringLiteral("结果"), QStringLiteral("原因"),
-                                     QStringLiteral("开始时间"), QStringLiteral("结束时间")};
-    const QVector<int> attemptWidths = calcWidths(
-        {0.07, 0.07, 0.12, 0.11, 0.08, 0.24, 0.16, 0.15}, usable);
-    writeTableHeader(attemptHeaders, attemptWidths);
-    for (const auto &attempt : attempts) {
-        if (y + 18 > kBottom) {
-            newPage();
-            painter.setFont(sectionFont);
-            painter.drawText(kMargin, y + 14, QStringLiteral("三、本地写入尝试记录（续）"));
-            y += 22;
-            writeTableHeader(attemptHeaders, attemptWidths);
-        }
-        tableRow({QString::number(attempt.queueIndex), QString::number(attempt.attemptNo),
-                  attempt.action, attempt.value,
-                  attempt.success ? QStringLiteral("成功") : QStringLiteral("异常"),
-                  attempt.reason,
-                  attempt.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
-                  attempt.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
-                 attemptWidths, false);
-    }
-    if (attempts.isEmpty())
-        tableRow({QStringLiteral("（本轮无写入尝试记录）"), "", "", "", "", "", "", ""},
-                 attemptWidths, false);
 
     painter.end();
     return true;

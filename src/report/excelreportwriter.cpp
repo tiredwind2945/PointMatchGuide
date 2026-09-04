@@ -1,4 +1,3 @@
-#include "projectdata/pointtypes.h"
 #include "excelreportwriter.h"
 #include "xlsxdocument.h"
 
@@ -12,18 +11,6 @@
 using namespace QXlsx;
 
 namespace {
-QString sequenceRunStateText(const QString &state)
-{
-    if (state == QLatin1String("COMPLETED")) return QStringLiteral("完成");
-    if (state == QLatin1String("COMPLETED_WITH_ERRORS")) return QStringLiteral("完成（含失败）");
-    if (state == QLatin1String("MANUALLY_ENDED_INCOMPLETE")) return QStringLiteral("手动结束（未完成）");
-    if (state == QLatin1String("STOPPED")) return QStringLiteral("已停止");
-    if (state == QLatin1String("INTERRUPTED")) return QStringLiteral("异常中断");
-    if (state == QLatin1String("PERSISTENCE_FAILED")) return QStringLiteral("记录保存失败");
-    if (state == QLatin1String("START_FAILED")) return QStringLiteral("启动失败");
-    return state;
-}
-
 // 表头与数据共用可见列索引；隐藏行不占用Excel行号。
 void writeVisibleValidationTable(Document &xlsx, QTableWidget *table)
 {
@@ -394,136 +381,5 @@ bool ExcelReportWriter::exportAcceptanceReport(const QString &filePath, QTableWi
         }
     }
 
-    return xlsx.saveAs(filePath);
-}
-
-bool ExcelReportWriter::exportSequenceForwardingReport(
-    const QString &filePath, const QString &projectName,
-    const SequenceForwardingRunRecord &savedRun,
-    const QVector<SequenceForwardingResultRecord> &results,
-    const QVector<SequenceForwardingAttemptRecord> &attempts)
-{
-    const auto run = SequenceForwardingPolicy::summarizeResults(savedRun, results);
-    if (!run.isValid())
-        return false;
-
-    Document xlsx;
-    {
-        const QString sheetName = QStringLiteral("转发报告");
-        xlsx.addSheet(sheetName);
-        xlsx.selectSheet(sheetName);
-        xlsx.write(1, 1, QStringLiteral("顺序转发执行记录"));
-        const QString typeName = run.pointType == PointType::Unknown
-            ? QStringLiteral("遥信+遥测") : pointTypeName(run.pointType);
-        QVector<QPair<QString, QString>> details{
-            {QStringLiteral("工程名称"), projectName},
-            {QStringLiteral("转发类型"), typeName},
-            {QStringLiteral("转发方式"), sequenceForwardingTransferModeName(run.transferMode)},
-            {QStringLiteral("运行状态"), sequenceRunStateText(run.state)},
-            {QStringLiteral("操作人"), run.operatorName},
-            {QStringLiteral("开始时间"), run.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
-            {QStringLiteral("结束时间"), run.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))},
-            {QStringLiteral("相邻点间隔(ms)"), run.transferMode == SequenceForwardingTransferMode::Manual
-                ? QStringLiteral("不适用") : run.pointType == PointType::Unknown
-                ? QStringLiteral("各类型独立配置") : QString::number(run.config.sendIntervalMs)},
-            {QStringLiteral("遥信执行规则"), run.transferMode == SequenceForwardingTransferMode::Manual
-                ? QStringLiteral("双击时读取实时值并发送反值") : QStringLiteral("每点依次发送分、合")},
-            {QStringLiteral("遥测发送规则"), run.transferMode == SequenceForwardingTransferMode::Manual
-                ? QStringLiteral("双击发送下次值，成功后按偏移量递增") : run.pointType == PointType::Unknown
-                ? QStringLiteral("点号 + 各类型独立偏移量")
-                : QStringLiteral("点号 + %1").arg(run.config.ycValueOffset, 0, 'f', 3)},
-            {QStringLiteral("每阶段重试"), run.transferMode == SequenceForwardingTransferMode::Manual
-                ? QStringLiteral("不适用") : run.pointType == PointType::Unknown
-                ? QStringLiteral("各类型独立配置") : QString::number(run.config.retryCount)},
-            {QStringLiteral("任务点数"), QString::number(run.totalCount)},
-            {QStringLiteral("已处理"), QString::number(run.processedCount)},
-            {QStringLiteral("成功"), QString::number(run.succeededCount)},
-            {QStringLiteral("异常"), QString::number(run.failedCount)},
-            {QStringLiteral("未执行"), QString::number(qMax(0, run.totalCount - run.processedCount))}};
-        if (run.pointType == PointType::Unknown) {
-            // 综合手动批次除总计外再列出两类点，避免一种类型未转发被总数掩盖。
-            for (int pointType : {PointType::YX, PointType::YC}) {
-                QVector<SequenceForwardingResultRecord> typeResults;
-                for (const auto &result : results) {
-                    if (result.pointType == pointType)
-                        typeResults.append(result);
-                }
-                if (typeResults.isEmpty())
-                    continue;
-                SequenceForwardingRunRecord typeRun;
-                typeRun.totalCount = typeResults.size();
-                typeRun = SequenceForwardingPolicy::summarizeResults(typeRun, typeResults);
-                details.append({pointTypeName(pointType) + QStringLiteral("统计（总/已处理/成功/异常/未执行）"),
-                    QStringLiteral("%1 / %2 / %3 / %4 / %5")
-                        .arg(typeRun.totalCount).arg(typeRun.processedCount)
-                        .arg(typeRun.succeededCount).arg(typeRun.failedCount)
-                        .arg(typeRun.totalCount - typeRun.processedCount)});
-            }
-        }
-        int row = 3;
-        for (const auto &detail : details) {
-            xlsx.write(row, 1, detail.first);
-            xlsx.write(row, 2, detail.second);
-            ++row;
-        }
-        row += 1;
-        xlsx.write(row, 1, QStringLiteral("本地模型写入结果说明"));
-        xlsx.write(row, 2, QStringLiteral("“完成”仅表示本工具已完成本地 IEC 61850 模型更新；"
-                                         "Report 提交按 Client Association/RCB 会话汇总观测，"
-                                         "不代表远动机、监控后台或调度主站已正确接收并通过验收。"));
-    }
-
-    {
-        const QString sheetName = QStringLiteral("逐点记录");
-        xlsx.addSheet(sheetName);
-        xlsx.selectSheet(sheetName);
-        const QStringList headers{
-            QStringLiteral("队列位置"), QStringLiteral("RCD顺序"), QStringLiteral("RCD点号"),
-            QStringLiteral("类型"), QStringLiteral("点名"), QStringLiteral("RCD Reference"),
-            QStringLiteral("61850 Reference"), QStringLiteral("IED"), QStringLiteral("结果"),
-            QStringLiteral("发送值"), QStringLiteral("原因"), QStringLiteral("完成时间")};
-        for (int column = 0; column < headers.size(); ++column)
-            xlsx.write(1, column + 1, headers.at(column));
-        int row = 2;
-        for (const auto &result : results) {
-            xlsx.write(row, 1, result.queueIndex);
-            xlsx.write(row, 2, result.orderIndex);
-            xlsx.write(row, 3, result.pointNo);
-            xlsx.write(row, 4, pointTypeName(result.pointType));
-            xlsx.write(row, 5, result.pointName);
-            xlsx.write(row, 6, result.rcdReference);
-            xlsx.write(row, 7, result.scdReference);
-            xlsx.write(row, 8, result.iedName);
-            xlsx.write(row, 9, SequenceForwardingPolicy::resultStatusText(result.status));
-            xlsx.write(row, 10, result.sentValue);
-            xlsx.write(row, 11, result.reason);
-            xlsx.write(row, 12,
-                       result.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
-            ++row;
-        }
-    }
-    {
-        const QString sheetName = QStringLiteral("写入尝试");
-        xlsx.addSheet(sheetName);
-        xlsx.selectSheet(sheetName);
-        const QStringList headers{QStringLiteral("队列位置"), QStringLiteral("尝试序号"),
-                                  QStringLiteral("动作"), QStringLiteral("写入值"),
-                                  QStringLiteral("结果"), QStringLiteral("原因"),
-                                  QStringLiteral("开始时间"), QStringLiteral("结束时间")};
-        for (int column = 0; column < headers.size(); ++column)
-            xlsx.write(1, column + 1, headers.at(column));
-        int row = 2;
-        for (const auto &attempt : attempts) {
-            xlsx.write(row, 1, attempt.queueIndex);
-            xlsx.write(row, 2, attempt.attemptNo);
-            xlsx.write(row, 3, attempt.action);
-            xlsx.write(row, 4, attempt.value);
-            xlsx.write(row, 5, attempt.success ? QStringLiteral("成功") : QStringLiteral("异常"));
-            xlsx.write(row, 6, attempt.reason);
-            xlsx.write(row, 7, attempt.startedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
-            xlsx.write(row, 8, attempt.finishedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
-            ++row;
-        }
-    }
     return xlsx.saveAs(filePath);
 }

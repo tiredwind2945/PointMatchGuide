@@ -1,22 +1,39 @@
-#include "reportbuilder.h"
+#include "pointmatch/report/pointmatchreportbuilder.h"
 
 #include "projectdata/pointtypes.h"
-#include "pointmatch/stationremotecheck/core/backendverificationtypes.h"
-#include "store/facade/dbmanager.h"
-#include "pointmatch/stationremotecheck/core/backendverifier.h"
-#include "pointmatch/common/core/projectmode.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
+#include "pointmatch/common/core/projectmode.h"
+#include "store/facade/dbmanager.h"
+#include "pointmatch/masterstationpointmatch/report/masterstationreportbuilder.h"
 
 #include <QSettings>
 #include <QDateTime>
 #include <QFileInfo>
 #include <QMap>
 
-ReportData ReportBuilder::build(const QString &projectDir, int projectId,
-                                const QVector<HistoryEvent> &events,
-                                double nameThreshold, int timeWindowSec,
-                                const QString &mode,
-                                const QVector<BackendVerifyResult> &backendResults)
+namespace {
+
+/// 将点匹配模块的后台验证结果精简为报告层通用值对象。
+ReportBackendResult toReportBackendResult(const BackendVerifyResult &src)
+{
+    ReportBackendResult out;
+    out.name = src.name;
+    out.ioa = src.ioa;
+    out.backendObject = src.backendObject;
+    out.backendAction = src.backendAction;
+    out.backendTime = src.backendTime;
+    out.status = src.status;
+    out.note = src.note;
+    return out;
+}
+
+} // namespace
+
+ReportData PointMatchReportBuilder::build(const QString &projectDir, int projectId,
+                                          const QVector<HistoryEvent> &events,
+                                          double nameThreshold, int timeWindowSec,
+                                          const QString &mode,
+                                          const QVector<BackendVerifyResult> &backendResults)
 {
     ReportData d;
     d.mode = ProjectMode::normalize(mode);
@@ -40,7 +57,7 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
     d.voltage = QString();
 
     if (d.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)) {
-        return buildMasterStation(d,
+        return PointMatchReport::buildMasterStation(d,
             DBManager::instance().loadLatestMasterStationPointMatchRun(projectId),
             DBManager::instance().loadLatestMasterStationPointMatchResults(projectId));
     }
@@ -52,21 +69,12 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
     Q_UNUSED(timeWindowSec)
     // 后台验证必须复用页面基于“模拟主站实收事件”的结果，报告不得再从点表测试值推演。
     const auto backend = stationMode ? backendResults : QVector<BackendVerifyResult>();
-    d.backendResults = backend;
-    QMap<int, BackendVerifyResult> backendByMapping;
-    const auto severity = [](const QString &status) {
-        if (status == QLatin1String("PASS")) return 1;
-        if (status == QLatin1String("SUSPECT")) return 2;
-        return 3;
-    };
-    for (const auto &b : backend) {
+    for (const auto &b : backend)
+        d.backendResults.append(toReportBackendResult(b));
+    for (const auto &b : d.backendResults) {
         if (b.status == QLatin1String("PASS")) d.backendPass++;
         else if (b.status == QLatin1String("SUSPECT")) d.backendSuspect++;
         else d.backendNotFound++;
-        if (b.mappingId > 0
-            && (!backendByMapping.contains(b.mappingId)
-                || severity(b.status) > severity(backendByMapping.value(b.mappingId).status)))
-            backendByMapping.insert(b.mappingId, b);
     }
 
     QMap<int, ReportTypeStat> typeMap;
@@ -110,7 +118,7 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
         row.status = m.checkStatus;
         row.name   = stationMode ? m.rcdPointName
                                  : (!m.masterPointName.isEmpty() ? m.masterPointName
-                                                                 : m.rcdPointName);
+                                                                : m.rcdPointName);
         row.ioa    = stationMode ? StationRemoteCheckPolicy::protocolIoa(m) : m.masterIoa;
         row.ref    = m.scdReference;
         row.type   = pointTypeName(type);
@@ -132,17 +140,19 @@ ReportData ReportBuilder::build(const QString &projectDir, int projectId,
             }
         }
 
-        // 后台验证结果
-        if (backendByMapping.contains(m.id)) {
-            const auto &b = backendByMapping.value(m.id);
-            row.backendStatus = b.status;
-            row.backendPointName = b.name;
-            row.backendObject = b.backendObject;
-            row.backendAction = b.backendAction;
-            row.backendTime   = b.backendTime.isValid()
-                ? b.backendTime.toString("yyyy-MM-dd HH:mm:ss.zzz") : QString();
-            if (row.reason.isEmpty() && b.status == "SUSPECT")
-                row.reason = b.note;
+        // 后台验证结果：以同名同 IOA 回查后台验证记录，避免向报告层泄漏映射主键类型。
+        for (const auto &b : d.backendResults) {
+            if (!b.name.isEmpty() && b.name == row.name && b.ioa == row.ioa) {
+                row.backendStatus = b.status;
+                row.backendPointName = b.name;
+                row.backendObject = b.backendObject;
+                row.backendAction = b.backendAction;
+                row.backendTime   = b.backendTime.isValid()
+                    ? b.backendTime.toString("yyyy-MM-dd HH:mm:ss.zzz") : QString();
+                if (row.reason.isEmpty() && b.status == "SUSPECT")
+                    row.reason = b.note;
+                break;
+            }
         }
         d.rows.append(row);
 

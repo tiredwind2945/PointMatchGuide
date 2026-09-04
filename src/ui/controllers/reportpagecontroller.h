@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QObject>
-#include "report/reportbuilder.h"
+#include "report/reporttypes.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 
 class QComboBox;

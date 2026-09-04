@@ -103,8 +103,9 @@ pointmatchguide/
 │   ├── cmake/                按生产模块拆分的主程序源码清单
 │   ├── integration/
 │   │   └── powercomm/        PowerCommCore 公共门面的产品侧适配
-│   ├── pointmatch/           对点模式及模式内 Core/Store/UI
+│   ├── pointmatch/           对点模式及模式内 Core/Store/Report/UI
 │   │   ├── common/           模式标识、共享契约、规则和公共适配
+│   │   ├── report/           读取各模式公开结果的跨模式报告聚合
 │   │   ├── stationremotecheck/
 │   │   ├── masterstationsimulation/
 │   │   ├── masterstationpointmatch/
@@ -215,13 +216,14 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 `src/pointmatch` 采用功能优先、模式内分层的结构：
 
-- `common`：模式标识、`UiPolicy`、通信抽象、选择规则、值判定和公共适配。
+- `common`：模式标识、`UiPolicy`、通信抽象、选择规则、值判定和公共适配；作为底层共享模块，不得反向依赖具体模式。
+- `report`：跨模式报告聚合入口，可以读取各模式公开结果和 Store 门面，但不得包含模式业务规则或依赖 UI。
 - `stationremotecheck`：站内远动校核及后台核对。
 - `masterstationsimulation`：主站模拟预验收独立工作台的生命周期编排，复用 `tools/iec104client` 的 IEC 104 客户端窗口。
 - `masterstationpointmatch`：主厂站自动对点、模式专属映射/报告和执行记录。
-- `sequenceforwarding`：顺序转发任务、执行记录和页面编排。
+- `sequenceforwarding`：顺序转发任务、执行记录、专属报告构建/导出和页面编排。
 
-模式目录内部按需拆分 `core/`、`store/`、`ui/`。模式 Core 不得依赖同模式 UI；跨模式复用必须提升到 `pointmatch/common` 或现有共享模块。通用协议模拟器、共享报告 Writer 和 DB 门面不归入任一模式。
+模式目录内部按需拆分 `core/`、`store/`、`report/`、`ui/`。模式 Core 不得依赖同模式 UI；模式专属报告只消费本模式的公开值对象，不主动查询 Store，也不依赖 Widget。底层跨模式复用必须提升到 `pointmatch/common` 或现有共享模块；读取多个模式结果的高层报告聚合归入 `pointmatch/report`，不得下沉到 `common`。通用协议模拟器、共享报告值对象/Writer 和 DB 门面不归入任一模式。
 
 ### 4.6 ProjectData 与 Report
 
@@ -230,7 +232,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 - `src/projectdata/matching`：提供 Reference 和点名称语义匹配规则，供校验、映射及对点模式复用。
 - `src/projectdata/mapping`：在独立数据库连接上编排确定性映射重建；可以依赖 Store 接口，但不承担表级 CRUD。
 - `src/projectdata/validate`：执行单文件及跨文件规则，并承载异步校验 Worker。
-- `src/report`：集中保存共享报告数据汇总及 Excel/PDF 输出；产品侧 Writer 可以适配现有 Widget 输入，但可复用报告规则应优先消费稳定数据结构，且不得将 `QTableWidget` 等 Widgets 类型下沉到 PowerCommCore。
+- `src/report`：集中保存跨功能共享的报告值对象及 Excel/PDF Writer；模式统计与明细构建归入对应 `pointmatch/<mode>/report`，跨模式聚合入口归入 `pointmatch/report`。产品侧 Writer 可以适配现有 Widget 输入，但可复用报告规则应优先消费稳定数据结构，且不得将 `QTableWidget` 等 Widgets 类型下沉到 PowerCommCore。
 
 解析器只负责把外部格式转换为稳定领域结构；校验器负责解释结构是否满足工程规则。两者分离后，可以直接构造领域数据测试校验规则，也可以用最小文件样本测试解析器。
 

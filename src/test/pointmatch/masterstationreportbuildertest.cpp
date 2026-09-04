@@ -1,5 +1,5 @@
 #include "projectdata/pointtypes.h"
-#include "report/reportbuilder.h"
+#include "pointmatch/masterstationpointmatch/report/masterstationreportbuilder.h"
 #include "pointmatch/common/core/projectmode.h"
 
 #include <QCoreApplication>
@@ -50,7 +50,7 @@ int main(int argc, char *argv[])
     run.finishedAt = run.startedAt.addSecs(12);
     run.state = QStringLiteral("CHANNEL_DISCONNECTED");
 
-    const ReportData report = ReportBuilder::buildMasterStation(base, run, {
+    const ReportData report = PointMatchReport::buildMasterStation(base, run, {
         result(1, PointType::YX, QStringLiteral("UPDATED")),
         result(2, PointType::YC, QStringLiteral("SEND_FAILED")),
         result(3, PointType::YX, QStringLiteral("PAUSED"))});

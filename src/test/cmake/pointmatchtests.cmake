@@ -67,11 +67,10 @@ add_test(NAME sequenceforwardingpersistence COMMAND pmg_sequenceforwardingstore_
 
 add_executable(pmg_sequenceforwardingreport_test
     test/pointmatch/sequenceforwardingreporttest.cpp
-    report/excelreportwriter.cpp
-    report/excelreportwriter.h
-    report/reportpdfwriter.cpp
-    report/reportpdfwriter.h
-    report/reportbuilder.h
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.cpp
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.h
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.cpp
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h
     pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
     pointmatch/sequenceforwarding/core/sequenceforwarding.h
     projectdata/matching/gatewaynetworkpolicy.cpp
@@ -88,6 +87,7 @@ set_target_properties(pmg_sequenceforwardingreport_test PROPERTIES
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME sequenceforwardingreport COMMAND pmg_sequenceforwardingreport_test --excel)
 add_test(NAME sequenceforwardingpdfreport COMMAND pmg_sequenceforwardingreport_test --pdf)
+add_test(NAME sequenceforwardingreportbuilder COMMAND pmg_sequenceforwardingreport_test --builder)
 
 add_executable(pmg_masterstationpointmatchengine_test
     test/pointmatch/masterstationpointmatchenginetest.cpp
@@ -118,7 +118,7 @@ add_test(NAME masterstationpointmatchstore COMMAND pmg_masterstationpointmatchst
 
 add_executable(pmg_masterstationreportbuilder_test
     test/pointmatch/masterstationreportbuildertest.cpp
-    report/masterstationreportbuilder.cpp
+    pointmatch/masterstationpointmatch/report/masterstationreportbuilder.cpp
 )
 target_include_directories(pmg_masterstationreportbuilder_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_masterstationreportbuilder_test PRIVATE
@@ -262,13 +262,19 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
     pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h
     pointmatch/common/core/pointmatchtransport.h
-    report/masterstationreportbuilder.cpp
-    report/reportbuilder.cpp
-    report/reportbuilder.h
+    report/reporttypes.h
     report/reportpdfwriter.cpp
     report/reportpdfwriter.h
     report/excelreportwriter.cpp
     report/excelreportwriter.h
+    pointmatch/masterstationpointmatch/report/masterstationreportbuilder.cpp
+    pointmatch/masterstationpointmatch/report/masterstationreportbuilder.h
+    pointmatch/report/pointmatchreportbuilder.cpp
+    pointmatch/report/pointmatchreportbuilder.h
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.cpp
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.cpp
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.h
     pointmatch/common/ui/pointmatchtransportadapter.cpp
     pointmatch/common/ui/pointmatchtransportadapter.h
     ui/controllers/importcontroller.cpp

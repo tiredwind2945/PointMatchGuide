@@ -3,9 +3,6 @@
 #include <QString>
 #include <QVector>
 #include <QDateTime>
-#include "integration/powercomm/dataparsers.h"
-#include "pointmatch/stationremotecheck/core/backendverifier.h"
-#include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
 
 /// 验收报告中的类型统计
 struct ReportTypeStat
@@ -44,6 +41,20 @@ struct ReportRow
     QString ied;
 };
 
+/// 后台验证事件级结果（报告展示用，与本产品点匹配模块解耦的普通值对象）
+///
+/// report 层只消费该值对象，不依赖点匹配模块内部的 BackendVerifyResult 定义。
+struct ReportBackendResult
+{
+    QString name;
+    int ioa = 0;
+    QString backendObject;
+    QString backendAction;
+    QDateTime backendTime;
+    QString status;
+    QString note;
+};
+
 /// 验收报告数据
 struct ReportData
 {
@@ -73,25 +84,5 @@ struct ReportData
 
     QVector<ReportTypeStat> typeStats;
     QVector<ReportRow> rows;
-    QVector<BackendVerifyResult> backendResults; ///< 事件级结果，保留同一点多次变位
-};
-
-/// 验收报告构建器（纯逻辑，可测试）
-///
-/// 按报告固化的模式汇总工程信息、厂站侧执行结果及该模式允许的验证结果，
-/// 供 page_acceptance_report 展示与 Excel/PDF 导出使用。
-class ReportBuilder
-{
-public:
-    /// 构建报告数据；events 为空时后台验证列为空
-    static ReportData build(const QString &projectDir, int projectId,
-                            const QVector<HistoryEvent> &events,
-                            double nameThreshold = 0.5, int timeWindowSec = 60,
-                            const QString &mode = QString(),
-                            const QVector<BackendVerifyResult> &backendResults = {});
-
-    /// 纯逻辑构建主厂站报告，便于独立覆盖状态映射和统计口径。
-    static ReportData buildMasterStation(const ReportData &base,
-                                  const MasterStationPointMatchRunRecord &run,
-                                  const QVector<MasterStationPointMatchResult> &results);
+    QVector<ReportBackendResult> backendResults; ///< 事件级结果，保留同一点多次变位
 };

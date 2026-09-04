@@ -1,12 +1,14 @@
-#include "report/reportbuilder.h"
+#include "pointmatch/masterstationpointmatch/report/masterstationreportbuilder.h"
 
 #include "projectdata/pointtypes.h"
 
 #include <QMap>
 
-ReportData ReportBuilder::buildMasterStation(
-    const ReportData &base, const MasterStationPointMatchRunRecord &run,
-    const QVector<MasterStationPointMatchResult> &results)
+namespace PointMatchReport {
+
+ReportData buildMasterStation(const ReportData &base,
+                              const MasterStationPointMatchRunRecord &run,
+                              const QVector<MasterStationPointMatchResult> &results)
 {
     ReportData data = base;
     data.runState = run.state;
@@ -70,3 +72,5 @@ ReportData ReportBuilder::buildMasterStation(
     }
     return data;
 }
+
+}  // namespace PointMatchReport

@@ -1,4 +1,4 @@
-# 四种对点模式及其共享契约、Core、Store 和 UI 编排。
+# 四种对点模式及其共享契约、Core、Store、Report 和 UI 编排。
 target_sources(pointmatchguide PRIVATE
     pointmatch/common/core/projectmode.cpp
     pointmatch/common/core/projectmode.h
@@ -12,6 +12,8 @@ target_sources(pointmatchguide PRIVATE
     pointmatch/common/ui/projectmodedialog.cpp
     pointmatch/common/ui/projectmodedialog.h
     pointmatch/common/ui/projectmodedialog.ui
+    pointmatch/report/pointmatchreportbuilder.cpp
+    pointmatch/report/pointmatchreportbuilder.h
     pointmatch/stationremotecheck/core/stationremotecheckengine.cpp
     pointmatch/stationremotecheck/core/stationremotecheckengine.h
     pointmatch/stationremotecheck/core/stationremotecheckpolicy.h
@@ -33,6 +35,8 @@ target_sources(pointmatchguide PRIVATE
     pointmatch/masterstationpointmatch/core/masterstationrowfilter.h
     pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
     pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h
+    pointmatch/masterstationpointmatch/report/masterstationreportbuilder.cpp
+    pointmatch/masterstationpointmatch/report/masterstationreportbuilder.h
     pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.cpp
     pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.h
     pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
@@ -46,4 +50,8 @@ target_sources(pointmatchguide PRIVATE
     pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h
     pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp
     pointmatch/sequenceforwarding/ui/sequenceforwardingtable.h
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.cpp
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.cpp
+    pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.h
 )
