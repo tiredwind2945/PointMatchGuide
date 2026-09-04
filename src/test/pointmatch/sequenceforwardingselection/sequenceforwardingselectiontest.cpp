@@ -252,6 +252,10 @@ private slots:
     void globalTransferModeAppliesToBothTables();
     void manualSessionClearsHiddenFilters();
     void manualDisconnectCancelsCurrentDispatch();
+    void unavailableDoubleClickKeepsTableInteractive();
+    void resumeBeforeChannelRecoveryShowsReason();
+    void completedRunWithFailuresIsClearlyReported();
+    void nonSelectableChildUsesPlainCell();
     void referenceColumnsAreHiddenByDefault();
     void masterPointNumberRemovesSavedImportOffset_data();
     void masterPointNumberRemovesSavedImportOffset();
@@ -592,6 +596,112 @@ void SequenceForwardingSelectionTest::manualDisconnectCancelsCurrentDispatch()
     page.ui.btn_sequence_forwarding_manual_session->click();
     QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
              QStringLiteral("开始手动转发"));
+}
+
+void SequenceForwardingSelectionTest::unavailableDoubleClickKeepsTableInteractive()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    auto &db = DBManager::instance();
+    QVERIFY(db.saveMasterPoint(db.currentProjectId(), 2, QStringLiteral("无 RCD 的主站点"), {},
+                               PointType::YX, 2, 2) > 0);
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine, [](const QString &) { return true; });
+    auto *table = page.table(PointType::YX);
+    QCOMPARE(table->rowCount(), 2);
+
+    int executableRow = -1;
+    int unavailableRow = -1;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (table->item(row, Select)->data(ExecutableRole).toBool())
+            executableRow = row;
+        else
+            unavailableRow = row;
+    }
+    QVERIFY(executableRow >= 0);
+    QVERIFY(unavailableRow >= 0);
+    page.startManualSession();
+    QCOMPARE(table->selectionMode(), QAbstractItemView::ExtendedSelection);
+
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, unavailableRow), Q_ARG(int, MasterName)));
+    QVERIFY(!engine.isRunning());
+    QCOMPARE(transport.updateValues.size(), 0);
+    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+        QStringLiteral("无对应 RCD 点")));
+    QCOMPARE(table->selectionMode(), QAbstractItemView::ExtendedSelection);
+
+    // 不可执行行返回后，下一次双击可执行行仍能立即发送。
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, executableRow), Q_ARG(int, MasterName)));
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.updateValues.size(), 1);
+    page.ui.btn_sequence_forwarding_manual_session->click();
+}
+
+void SequenceForwardingSelectionTest::resumeBeforeChannelRecoveryShowsReason()
+{
+    QVERIFY(seed(PointType::YC, 1));
+    RecordingTransport transport;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+
+    page.ui.btn_sequence_forwarding_yc_start->click();
+    QVERIFY(engine.isRunning());
+    transport.pointReady = false;
+    emit transport.channelStateChanged();
+    QVERIFY(engine.isPaused());
+    QCOMPARE(page.ui.btn_sequence_forwarding_yc_pause->text(), QStringLiteral("继续"));
+
+    page.ui.btn_sequence_forwarding_yc_pause->click();
+    QVERIFY(engine.isPaused());
+    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+        QStringLiteral("当前目标 IED 或 Reference 尚未就绪")));
+    engine.stop();
+}
+
+void SequenceForwardingSelectionTest::completedRunWithFailuresIsClearlyReported()
+{
+    QVERIFY(seed(PointType::YC, 1));
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    transport.completionResult = PointMatchTransport::UpdateResult::Failed;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+
+    page.ui.btn_sequence_forwarding_yc_start->click();
+    QTRY_VERIFY(!engine.isRunning());
+    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+        QStringLiteral("转发完成（含失败点）")));
+    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(QStringLiteral("失败：1")));
+}
+
+void SequenceForwardingSelectionTest::nonSelectableChildUsesPlainCell()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    auto &db = DBManager::instance();
+    QSqlQuery direct(db.projectDb());
+    QVERIFY(direct.exec(QStringLiteral("UPDATE rcd_point SET reference='%1' WHERE point_no=1")
+                            .arg(reference(0, 0))));
+
+    {
+        Page page;
+        auto *table = page.table(PointType::YX);
+        QVERIFY(!table->cellWidget(0, Child));
+        QCOMPARE(table->item(0, Child)->text(), reference(0, 0));
+        QCOMPARE(table->item(0, Child)->data(Qt::UserRole).toString(), reference(0, 0));
+        QVERIFY(table->item(0, Child)->toolTip().contains(QStringLiteral("优先使用直连映射")));
+    }
+
+    // 原始 RCD Reference 未命中，但只有一个叶子时也没有选择意义。
+    QVERIFY(direct.exec("UPDATE rcd_point SET reference='DST0' WHERE point_no=1"));
+    QVERIFY(direct.exec("DELETE FROM rcd_merged_member WHERE sequence_no>1"));
+    Page page;
+    auto *table = page.table(PointType::YX);
+    QVERIFY(!table->cellWidget(0, Child));
+    QCOMPARE(table->item(0, Child)->text(), reference(0, 0));
+    QVERIFY(table->item(0, Child)->toolTip().contains(QStringLiteral("仅有一个子信号")));
 }
 
 void SequenceForwardingSelectionTest::referenceColumnsAreHiddenByDefault()

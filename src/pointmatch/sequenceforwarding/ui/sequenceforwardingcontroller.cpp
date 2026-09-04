@@ -346,10 +346,20 @@ void SequenceForwardingController::init()
     const auto pauseOrResume = [this]() {
         if (!m_engine)
             return;
-        if (m_engine->isPaused())
+        if (m_engine->isPaused()) {
             m_engine->resume();
-        else
+            if (m_engine->isPaused()) {
+                const QString reason = !m_engine->isServerRunning()
+                    ? QStringLiteral("IEC 61850 Server 未启动")
+                    : !m_engine->isLinkReady()
+                    ? QStringLiteral("所需 Client 尚未连接")
+                    : QStringLiteral("当前目标 IED 或 Reference 尚未就绪");
+                setStatusText(m_activePointType,
+                              QStringLiteral("无法继续：%1。").arg(reason));
+            }
+        } else {
             m_engine->pause();
+        }
         updateActionButtons();
     };
     connect(m_view.btn_sequence_forwarding_yx_pause, &QPushButton::clicked, this, pauseOrResume);
@@ -466,7 +476,9 @@ void SequenceForwardingController::init()
                     const QString summary = manualLinkLost
                         ? QStringLiteral("目标 IED 通信中断，本次发送已停止并按实际回执收口；连接恢复后可重新双击。")
                         : reason == SequenceForwardingFinishReason::Completed
-                        ? QStringLiteral("转发完成：%1/%2，成功：%3，失败：%4")
+                        ? (failed > 0
+                            ? QStringLiteral("转发完成（含失败点）：%1/%2，成功：%3，失败：%4")
+                            : QStringLiteral("转发完成：%1/%2，成功：%3，失败：%4"))
                               .arg(completed).arg(total).arg(succeeded).arg(failed)
                         : QStringLiteral("转发已停止：已处理：%1/%2，成功：%3，失败：%4")
                               .arg(completed).arg(total).arg(succeeded).arg(failed);
@@ -769,8 +781,9 @@ void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *t
     // 修改 Item flags 也会触发 itemChanged；屏蔽它，避免状态刷新递归进入本函数。
     const QSignalBlocker blocker(table);
     table->setProperty(kPropertyTaskInteractionLocked, locked);
-    table->setSelectionMode(locked ? QAbstractItemView::NoSelection
-                                   : QAbstractItemView::ExtendedSelection);
+    // 运行期间只冻结会改变任务快照的控件，仍允许选行、滚动和复制。
+    // NoSelection 会让不可执行点静默返回后看起来像整张表被卡死。
+    table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     if (QHeaderView *header = table->horizontalHeader())
         header->setEnabled(!locked);
 
@@ -939,6 +952,28 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         const auto memberCandidates = membersByRcdPointId.value(rcd.id);
         if (!hasRcd || memberCandidates.isEmpty()) {
             setTextItem(table, row, kColumnChildSignal, QStringLiteral("—"));
+        } else if (!mergedChildInUse || memberCandidates.size() == 1) {
+            // 直连 RCD 和唯一候选都没有可选项，使用普通单元格即可。大点表若为每行
+            // 常驻一个禁用的 QComboBox，会显著增加初始化布局和滚动成本。
+            const auto selected = std::find_if(
+                memberCandidates.cbegin(), memberCandidates.cend(),
+                [](const RcdMergedMemberRecord &member) { return member.selected; });
+            const auto &member = selected != memberCandidates.cend()
+                ? *selected : memberCandidates.constFirst();
+            if (!childTargets.contains(member.reference)) {
+                childTargets.insert(member.reference,
+                                    findScdPoint(member.reference, scdByReference));
+            }
+            const auto presentation = childSignalPresentation(
+                member, childTargets.value(member.reference));
+            setTextItem(table, row, kColumnChildSignal, presentation.text);
+            auto *childSignalItem = table->item(row, kColumnChildSignal);
+            childSignalItem->setData(Qt::UserRole, member.reference);
+            childSignalItem->setToolTip(
+                presentation.toolTip
+                + (!mergedChildInUse
+                       ? QStringLiteral("\n原始 RCD Reference 已匹配 SCD，优先使用直连映射")
+                       : QStringLiteral("\n仅有一个子信号，无需选择")));
         } else {
             setTextItem(table, row, kColumnChildSignal, {});
             auto ownedCombo = std::make_unique<QComboBox>(table);
@@ -967,10 +1002,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
                     selectedIndex = index;
             }
             childSignalCombo->setCurrentIndex(selectedIndex);
-            // 原始 Reference 直连 SCD 时优先使用它；仍展示叶子信息供核对，
-            // 但不允许选择一个不会参与执行的子信号。
-            childSignalCombo->setProperty(kPropertyMergedChildSelectable, mergedChildInUse);
-            childSignalCombo->setEnabled(mergedChildInUse);
+            childSignalCombo->setProperty(kPropertyMergedChildSelectable, true);
+            childSignalCombo->setEnabled(true);
             syncChildSignalCell(table, row, childSignalCombo);
             table->setCellWidget(row, kColumnChildSignal, ownedCombo.release());
             // 只响应用户确认；初始化或程序化索引同步不能启动保存/重建任务。
@@ -1558,8 +1591,18 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
         return;
     }
     const QTableWidgetItem *selectItem = table->item(row, kColumnSelect);
-    if (!selectItem || !selectItem->data(kRoleExecutable).toBool())
+    if (!selectItem || !selectItem->data(kRoleExecutable).toBool()) {
+        QString reason;
+        if (const QTableWidgetItem *reasonItem = table->item(row, kColumnReason))
+            reason = reasonItem->text().trimmed();
+        const QString prefix = QStringLiteral("不可执行：");
+        if (reason.startsWith(prefix))
+            reason.remove(0, prefix.size());
+        if (reason.isEmpty())
+            reason = QStringLiteral("该点不具备转发条件");
+        setStatusText(pointType, QStringLiteral("无法转发：%1。").arg(reason));
         return;
+    }
     // 运行中先走现有拒绝提示，不能在无法启动时再弹出值输入框。
     if (m_engine->isRunning()) {
         startType(pointType, rcdPointIdForRow(table, row), useInvertedYxValue);
