@@ -19,6 +19,7 @@ class QWidget;
 class ProjectUiContext;
 class ExcelImportWorker;
 class ImportPageWidget;
+struct RcdPointTableData;
 
 /// 数据导入控制器所需的页面绑定。
 struct ImportView
@@ -63,9 +64,14 @@ private:
                              const QString &filePath,
                              QProgressDialog *progress, QThread *thread);
 
-    /// RCD 导入（异步，工作线程中执行解析 + 写库 + 重建映射，参照 Excel 导入模式）
+    /// 后台解析当前选择的 RCD，再展示四遥起始点号与偏移设置窗口。
+    void prepareRcdOffsetSelection(const QString &selectedFile);
+
+    /// RCD 导入（异步，工作线程中执行写库 + 重建映射，参照 Excel 导入模式）
     /// @param filePath 待解析的 RCD 源文件路径（解析成功后才登记入工程目录）
-    void startRcdImport(const QString &filePath);
+    void startRcdImport(const QString &filePath, int yxOffset = 0,
+                        int ycOffset = 0, int ykOffset = 0, int ytOffset = 0,
+                        std::shared_ptr<const RcdPointTableData> parsedPointTable = {});
 
     /// RCD 导入线程结束后的收尾：关闭进度框、更新标签、提示结果
     void onRcdImportFinished(bool ok, const QString &err, int saved,

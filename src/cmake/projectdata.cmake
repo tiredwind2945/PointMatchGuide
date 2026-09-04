@@ -8,10 +8,13 @@ target_sources(pointmatchguide PRIVATE
     projectdata/import/excelimportworker.cpp
     projectdata/import/masterpointtablepreview.h
     projectdata/import/masterpointtablepreview.cpp
+    projectdata/import/pointtableimportpreview.h
     projectdata/import/pendingfileimport.h
     projectdata/import/pendingfileimport.cpp
     projectdata/import/rcdimportworker.h
     projectdata/import/rcdimportworker.cpp
+    projectdata/import/rcdpointtablepreview.h
+    projectdata/import/rcdpointtablepreview.cpp
     projectdata/import/scdwriteworker.h
     projectdata/import/scdwriteworker.cpp
     projectdata/validate/filevalidationworker.h

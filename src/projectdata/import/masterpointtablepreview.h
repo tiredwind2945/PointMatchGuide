@@ -1,17 +1,13 @@
 #pragma once
 
 #include "integration/powercomm/dataparsers.h"
+#include "projectdata/import/pointtableimportpreview.h"
 
 #include <QString>
 #include <memory>
 
-/// 主站点表单个点类型的编号摘要，用于导入前预览。
-struct MasterPointTypeSummary
-{
-    bool hasPoints = false;
-    int minimumPointNo = 0;
-    int pointCount = 0;
-};
+/// 保留既有名称，调用方可逐步迁移到通用的 PointTableTypeSummary。
+using MasterPointTypeSummary = PointTableTypeSummary;
 
 /// 主站点表预览结果。保留解析后点表，避免用户确认偏移量后再次解析文件。
 struct MasterPointTablePreview

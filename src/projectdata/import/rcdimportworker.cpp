@@ -4,6 +4,10 @@
 #include "projectdata/mapping/mappingrebuild.h"
 #include "store/pointdata/pointtablestore.h"
 #include "store/pointdata/iedstore.h"
+#include "store/configuration/pointtableimportconfigstore.h"
+#include "store/configuration/configurationtypes.h"
+#include "projectdata/import/projectmanager.h"
+#include "projectdata/import/rcdpointtablepreview.h"
 #include "projectdata/pointtypes.h"
 #include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
@@ -13,12 +17,44 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include <QDebug>
 #include <QStringList>
 #include <QScopeGuard>
+#include <limits>
+#include <utility>
+
+namespace {
+
+bool applyPointOffset(int originalPointNo, int offset, int *adjustedPointNo)
+{
+    const qint64 adjusted = static_cast<qint64>(originalPointNo) + offset;
+    if (adjusted < std::numeric_limits<int>::min()
+        || adjusted > std::numeric_limits<int>::max()) {
+        return false;
+    }
+    *adjustedPointNo = static_cast<int>(adjusted);
+    return true;
+}
+
+} // namespace
 
 RcdImportWorker::RcdImportWorker(const QString &projectDir, int projectId,
-                                 const QString &filePath)
+                                 const QString &filePath, int yxOffset, int ycOffset,
+                                 int ykOffset, int ytOffset)
+    : RcdImportWorker(projectDir, projectId, filePath,
+                      yxOffset, ycOffset, ykOffset, ytOffset, {})
+{
+}
+
+RcdImportWorker::RcdImportWorker(
+    const QString &projectDir, int projectId, const QString &filePath,
+    int yxOffset, int ycOffset, int ykOffset, int ytOffset,
+    std::shared_ptr<const RcdPointTableData> parsedPointTable)
     : m_projectDir(projectDir)
     , m_projectId(projectId)
     , m_filePath(filePath)
+    , m_yxOffset(yxOffset)
+    , m_ycOffset(ycOffset)
+    , m_ykOffset(ykOffset)
+    , m_ytOffset(ytOffset)
+    , m_parsedPointTable(std::move(parsedPointTable))
 {
     // 每个实例使用唯一连接名：重复导入时旧连接已移除，避免 addDatabase 命名冲突
     m_connName = QStringLiteral("rcd_worker_%1").arg(
@@ -44,35 +80,22 @@ void RcdImportWorker::closeConnection()
 
 void RcdImportWorker::process()
 {
-    // 1. 解析（工作线程中执行，不阻塞主线程事件循环）
-    emit progressText(QStringLiteral("正在解析 RCD 文件..."));
-    RcdParser rcdParser;
-    const auto parseStatus = rcdParser.parse(m_filePath);
-    if (!parseStatus) {
-        // 将公共解析器提供的上下文反馈给用户，便于直接定位格式错误。
-        const auto &parseError = parseStatus.error();
-        QString message = QStringLiteral("RCD 文件解析失败，数据未入库：%1")
-                              .arg(parseError.message);
-        const int line = parseError.context.value(QStringLiteral("line")).toInt();
-        const QString field = parseError.context.value(QStringLiteral("field")).toString();
-        const QString value = parseError.context.value(QStringLiteral("value")).toString();
-        QStringList details;
-        if (line > 0)
-            details << QStringLiteral("第 %1 行").arg(line);
-        if (!field.isEmpty())
-            details << QStringLiteral("字段 %1").arg(field);
-        if (!value.isEmpty())
-            details << QStringLiteral("值 %1").arg(value);
-        if (!details.isEmpty())
-            message += QStringLiteral("（%1）").arg(details.join(QStringLiteral("，")));
-        emit finished(false, message, 0);
-        return;
+    // 1. 优先复用导入前预览结果；独立调用 Worker 时仍可自行解析。
+    std::shared_ptr<const RcdPointTableData> pointTable = m_parsedPointTable;
+    if (!pointTable) {
+        emit progressText(QStringLiteral("正在解析 RCD 文件..."));
+        const RcdPointTablePreview preview = loadRcdPointTablePreview(m_filePath);
+        if (!preview.isValid()) {
+            emit finished(false, preview.error, 0);
+            return;
+        }
+        pointTable = preview.pointTable;
     }
 
-    const auto yxList = rcdParser.yxList();
-    const auto ycList = rcdParser.ycList();
-    const auto ykList = rcdParser.ykList();
-    const auto ytList = rcdParser.ytList();
+    const auto &yxList = pointTable->yxPoints;
+    const auto &ycList = pointTable->ycPoints;
+    const auto &ykList = pointTable->ykPoints;
+    const auto &ytList = pointTable->ytPoints;
     const int totalPoints = yxList.size() + ycList.size() + ykList.size() + ytList.size();
     if (totalPoints <= 0) {
         emit finished(false, QStringLiteral("未从文件中解析到有效的遥信/遥测/遥控/遥调数据。"), 0);
@@ -96,6 +119,8 @@ void RcdImportWorker::process()
         mapStore.setDatabase(conn);
         IedStore iedStore;
         iedStore.setDatabase(conn);
+        PointTableImportConfigStore importConfigStore;
+        importConfigStore.setDatabase(conn);
 
         // 导入依赖当前表结构；项目明确不迁移历史库，因此在清理旧数据前
         // 给出精确字段诊断，避免把结构错误误报成顺序重复。
@@ -140,14 +165,21 @@ void RcdImportWorker::process()
         for (int index = 0; index < yxList.size() && writeOk; ++index) {
             const auto &yx = yxList.at(index);
             QString storeError;
+            int pointNo = 0;
+            if (!applyPointOffset(yx.yxNo, m_yxOffset, &pointNo)) {
+                writeOk = false;
+                writeError = QStringLiteral("遥信第 %1 条点号叠加偏移后超出整数范围（原点号=%2，偏移=%3）")
+                                 .arg(index + 1).arg(yx.yxNo).arg(m_yxOffset);
+                break;
+            }
             const int rcdPointId = ptStore.saveRcdPoint(
-                m_projectId, index + 1, yx.yxNo, PointType::YX, yx.des, yx.des, yx.alias,
+                m_projectId, index + 1, pointNo, PointType::YX, yx.des, yx.des, yx.alias,
                 yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv,
-                rcdParser.mergedErrors(yx.reference), &storeError);
+                pointTable->mergedErrorsByReference.value(yx.reference), &storeError);
             if (rcdPointId < 0) {
                 writeOk = false;
                 writeError = QStringLiteral("保存遥信第 %1 条失败（点号=%2）：%3")
-                                 .arg(index + 1).arg(yx.yxNo).arg(storeError);
+                                 .arg(index + 1).arg(pointNo).arg(storeError);
             } else {
                 saveMergedMembers(rcdPointId, yx.mergedSignals);
             }
@@ -157,14 +189,21 @@ void RcdImportWorker::process()
         for (int index = 0; index < ycList.size() && writeOk; ++index) {
             const auto &yc = ycList.at(index);
             QString storeError;
+            int pointNo = 0;
+            if (!applyPointOffset(yc.ycNo, m_ycOffset, &pointNo)) {
+                writeOk = false;
+                writeError = QStringLiteral("遥测第 %1 条点号叠加偏移后超出整数范围（原点号=%2，偏移=%3）")
+                                 .arg(index + 1).arg(yc.ycNo).arg(m_ycOffset);
+                break;
+            }
             const int rcdPointId = ptStore.saveRcdPoint(
-                m_projectId, index + 1, yc.ycNo, PointType::YC, yc.des, yc.des, yc.alias,
+                m_projectId, index + 1, pointNo, PointType::YC, yc.des, yc.des, yc.alias,
                 yc.reference, 0, yc.timeTag, yc.priv,
-                rcdParser.mergedErrors(yc.reference), &storeError);
+                pointTable->mergedErrorsByReference.value(yc.reference), &storeError);
             if (rcdPointId < 0) {
                 writeOk = false;
                 writeError = QStringLiteral("保存遥测第 %1 条失败（点号=%2）：%3")
-                                 .arg(index + 1).arg(yc.ycNo).arg(storeError);
+                                 .arg(index + 1).arg(pointNo).arg(storeError);
             } else {
                 saveMergedMembers(rcdPointId, yc.mergedSignals);
             }
@@ -174,12 +213,19 @@ void RcdImportWorker::process()
         for (int index = 0; index < ykList.size() && writeOk; ++index) {
             const auto &yk = ykList.at(index);
             QString storeError;
-            if (ptStore.saveRcdPoint(m_projectId, index + 1, yk.ykNo, PointType::YK,
+            int pointNo = 0;
+            if (!applyPointOffset(yk.ykNo, m_ykOffset, &pointNo)) {
+                writeOk = false;
+                writeError = QStringLiteral("遥控第 %1 条点号叠加偏移后超出整数范围（原点号=%2，偏移=%3）")
+                                 .arg(index + 1).arg(yk.ykNo).arg(m_ykOffset);
+                break;
+            }
+            if (ptStore.saveRcdPoint(m_projectId, index + 1, pointNo, PointType::YK,
                                      yk.des, yk.des, QString(),
                                      yk.reference, 0, false, yk.priv, {}, &storeError) < 0) {
                 writeOk = false;
                 writeError = QStringLiteral("保存遥控第 %1 条失败（点号=%2）：%3")
-                                 .arg(index + 1).arg(yk.ykNo).arg(storeError);
+                                 .arg(index + 1).arg(pointNo).arg(storeError);
             }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
@@ -187,15 +233,33 @@ void RcdImportWorker::process()
         for (int index = 0; index < ytList.size() && writeOk; ++index) {
             const auto &yt = ytList.at(index);
             QString storeError;
-            if (ptStore.saveRcdPoint(m_projectId, index + 1, yt.ytNo, PointType::YT,
+            int pointNo = 0;
+            if (!applyPointOffset(yt.ytNo, m_ytOffset, &pointNo)) {
+                writeOk = false;
+                writeError = QStringLiteral("遥调第 %1 条点号叠加偏移后超出整数范围（原点号=%2，偏移=%3）")
+                                 .arg(index + 1).arg(yt.ytNo).arg(m_ytOffset);
+                break;
+            }
+            if (ptStore.saveRcdPoint(m_projectId, index + 1, pointNo, PointType::YT,
                                      yt.des, yt.des, QString(),
                                      yt.reference, 0, false, yt.priv, {}, &storeError) < 0) {
                 writeOk = false;
                 writeError = QStringLiteral("保存遥调第 %1 条失败（点号=%2）：%3")
-                                 .arg(index + 1).arg(yt.ytNo).arg(storeError);
+                                 .arg(index + 1).arg(pointNo).arg(storeError);
             }
             if ((++tick % 200) == 0 || tick == totalPoints)
                 emit progress(tick, totalPoints);
+        }
+        // RCD 偏移与 RCD 点表使用同一事务；任一步失败都保留上次成功数据及参数。
+        PointTableImportConfig importConfig;
+        importConfig.fileType = ProjectManager::FT_RCD;
+        importConfig.yxOffset = m_yxOffset;
+        importConfig.ycOffset = m_ycOffset;
+        importConfig.ykOffset = m_ykOffset;
+        importConfig.ytOffset = m_ytOffset;
+        if (writeOk && !importConfigStore.save(m_projectId, importConfig)) {
+            writeOk = false;
+            writeError = QStringLiteral("保存 RCD 点号偏移参数失败");
         }
         // 提交必须成功：清库与写库在同一事务，提交失败则回滚，旧数据不丢失
         // （与 ScdWriteWorker 的原子化写库保证一致）

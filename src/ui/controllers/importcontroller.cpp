@@ -13,6 +13,7 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include "projectdata/import/scdworker.h"
 #include "projectdata/import/excelimportworker.h"
 #include "projectdata/import/masterpointtablepreview.h"
+#include "projectdata/import/rcdpointtablepreview.h"
 #include "projectdata/import/rcdimportworker.h"
 #include "projectdata/import/scdwriteworker.h"
 #include "ui/helpers/asyncutil.h"
@@ -232,8 +233,7 @@ void ImportController::init()
                 QMessageBox::warning(m_window, "RCD导入", "工程ID无效，无法导入。");
                 return;
             }
-            m_rcdImportLastFile = selectedFile;
-            startRcdImport(selectedFile);
+            prepareRcdOffsetSelection(selectedFile);
         } else {
             refreshFileCards();
         }
@@ -601,7 +601,53 @@ void ImportController::compensateScdVersionRegistration()
 // RCD / 主站点表导入（异步工作线程，参照 Excel 导入模式）
 // ====================================================================
 
-void ImportController::startRcdImport(const QString &filePath)
+void ImportController::prepareRcdOffsetSelection(const QString &selectedFile)
+{
+    // RCD 解析与合成量递归展开可能较慢，在后台一次完成并交给正式导入复用。
+    auto *progress = AsyncUtil::createBusyDialog(
+        tr("正在读取 RCD 起始点号..."), m_window);
+    auto *watcher = new QFutureWatcher<RcdPointTablePreview>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this,
+            [this, selectedFile, progress, watcher]() {
+        progress->close();
+        progress->deleteLater();
+        const RcdPointTablePreview preview = watcher->result();
+        watcher->deleteLater();
+
+        if (!preview.isValid()) {
+            const QString error = preview.error.isEmpty()
+                ? tr("RCD 文件解析失败。")
+                : preview.error;
+            updateFileStatus(ProjectManager::FT_RCD, false, error);
+            QMessageBox::warning(m_window, tr("RCD导入"), error);
+            return;
+        }
+
+        MasterOffsetDialog offsetDialog(m_window);
+        offsetDialog.setRcdMode();
+        offsetDialog.setPointSummaries(preview.yx, preview.yc, preview.yk, preview.yt);
+        const auto savedOffsets = DBManager::instance().loadPointTableImportConfig(
+            m_projectContext->projectId(), ProjectManager::FT_RCD);
+        offsetDialog.setOffsets(savedOffsets.yxOffset, savedOffsets.ycOffset,
+                                savedOffsets.ykOffset, savedOffsets.ytOffset);
+        if (offsetDialog.exec() != QDialog::Accepted)
+            return;
+
+        startRcdImport(selectedFile,
+                       offsetDialog.yxOffset(),
+                       offsetDialog.ycOffset(),
+                       offsetDialog.ykOffset(),
+                       offsetDialog.ytOffset(),
+                       preview.pointTable);
+    });
+    watcher->setFuture(QtConcurrent::run([selectedFile]() {
+        return loadRcdPointTablePreview(selectedFile);
+    }));
+}
+
+void ImportController::startRcdImport(
+    const QString &filePath, int yxOffset, int ycOffset, int ykOffset, int ytOffset,
+    std::shared_ptr<const RcdPointTableData> parsedPointTable)
 {
     if (m_rcdImportInProgress)
         return;
@@ -628,9 +674,11 @@ void ImportController::startRcdImport(const QString &filePath)
     }
     m_rcdImportLastFile = m_pendingRcdImport->filePath();
     updateFileStatus(ProjectManager::FT_RCD, true);
-    // 使用受管理的副本解析；失败撤销登记，避免写库后复制失败而丢失旧数据。
+    // 使用受管理的文件副本登记；失败撤销登记，预解析快照直接交给 Worker 写库。
     auto h = AsyncUtil::spawnWorker<RcdImportWorker>(m_window, "正在解析 RCD 文件...",
-                                                     projectDir, projectId, m_rcdImportLastFile);
+                                                     projectDir, projectId, m_rcdImportLastFile,
+                                                     yxOffset, ycOffset, ykOffset, ytOffset,
+                                                     std::move(parsedPointTable));
     connect(h.worker, &RcdImportWorker::finished, this,
             [this, h](bool ok, const QString &err, int saved) {
         onRcdImportFinished(ok, err, saved, h.progress, h.thread);

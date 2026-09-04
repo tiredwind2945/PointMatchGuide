@@ -179,3 +179,30 @@ target_link_libraries(pmg_excelimportoffset_test PRIVATE
 set_target_properties(pmg_excelimportoffset_test PROPERTIES
     AUTOMOC ON AUTOUIC ON AUTORCC OFF)
 add_test(NAME excelimportoffset COMMAND pmg_excelimportoffset_test)
+
+add_executable(pmg_rcdimportoffset_test
+    test/projectdata/rcdimportoffsettest.cpp
+    projectdata/import/rcdimportworker.cpp
+    projectdata/import/rcdpointtablepreview.cpp
+    projectdata/mapping/mappingrebuild.cpp
+    projectdata/matching/refmatcher.cpp
+    projectdata/matching/gatewaynetworkpolicy.cpp
+    store/pointdata/pointtablestore.cpp
+    store/pointdata/mappingstore.cpp
+    store/pointdata/iedstore.cpp
+    store/configuration/pointtableimportconfigstore.cpp
+    ui/pages/import/masteroffsetdialog.cpp
+    ui/pages/import/masteroffsetdialog.ui
+)
+target_include_directories(pmg_rcdimportoffset_test PRIVATE
+    ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_rcdimportoffset_test PRIVATE
+    PowerComm::Data
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql)
+set_target_properties(pmg_rcdimportoffset_test PROPERTIES
+    AUTOMOC ON AUTOUIC ON AUTORCC OFF)
+if(MSVC)
+    target_compile_options(pmg_rcdimportoffset_test PRIVATE /utf-8)
+endif()
+add_test(NAME rcdimportoffset COMMAND pmg_rcdimportoffset_test)
+set_tests_properties(rcdimportoffset PROPERTIES LABELS "projectdata;import")
