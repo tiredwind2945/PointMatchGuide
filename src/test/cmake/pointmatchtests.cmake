@@ -277,6 +277,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.h
     pointmatch/common/ui/pointmatchtransportadapter.cpp
     pointmatch/common/ui/pointmatchtransportadapter.h
+    pointmatch/common/ui/pointmatchstatus.cpp
+    pointmatch/common/ui/pointmatchstatus.h
     ui/controllers/importcontroller.cpp
     ui/controllers/importcontroller.h
     ui/context/projectuicontext.h

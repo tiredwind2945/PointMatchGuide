@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QSet>
 #include "pointmatch/common/core/ptmtypes.h"
+#include "pointmatch/common/ui/pointmatchstatus.h"
 
 class StationRemoteCheckEngine;
 class QCheckBox;
@@ -32,6 +33,7 @@ struct StationRemoteCheckView
     QLabel *lbl_header_61850 = nullptr;
     QLabel *lbl_station_check_current = nullptr;
     QLabel *lbl_station_check_summary = nullptr;
+    PointMatchStatusView operationStatus;
     QProgressBar *prg_station_check_progress = nullptr;
     QDoubleSpinBox *spb_station_check_testvalue = nullptr;
     QTableWidget *tbw_station_check_result = nullptr;
@@ -88,6 +90,8 @@ private:
     static QString pointTypeText(int pointType);
     static QString checkStatusText(const QString &status);
     static void applyStatusStyle(QTableWidgetItem *item, const QString &status);
+    void showOperationStatus(PointMatchStatusLevel level, const QString &summary,
+                             const QString &detail = {}) const;
 
     StationRemoteCheckView m_view;
     QWidget *m_window;

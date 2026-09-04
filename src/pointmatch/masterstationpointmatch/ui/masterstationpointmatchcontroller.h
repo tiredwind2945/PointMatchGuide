@@ -1,6 +1,7 @@
 #pragma once
 
 #include "pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h"
+#include "pointmatch/common/ui/pointmatchstatus.h"
 
 #include <QHash>
 #include <QObject>
@@ -27,6 +28,7 @@ struct MasterStationPointMatchView
     QLabel *lbl_master_station_61850status = nullptr;
     QLabel *lbl_master_station_runstatus = nullptr;
     QLabel *lbl_master_station_summary = nullptr;
+    PointMatchStatusView operationStatus;
     QTableWidget *tbw_master_station_result = nullptr;
 };
 
@@ -67,6 +69,8 @@ private:
     static quint64 rowKey(int pointType, int ioa);
     static QString pointTypeText(int pointType);
     static QString statusText(const QString &status);
+    void showOperationStatus(PointMatchStatusLevel level, const QString &summary,
+                             const QString &detail = {}) const;
 
     MasterStationPointMatchView m_view;
     QWidget *m_window = nullptr;

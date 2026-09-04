@@ -4,6 +4,7 @@
 #include "store/facade/dbmanager.h"
 #include "pointmatch/masterstationpointmatch/core/masterstationrowfilter.h"
 #include "pointmatch/masterstationpointmatch/core/masterstationmappingpolicy.h"
+#include "pointmatch/common/core/projectmode.h"
 #include "simulation/ui/simu104controller.h"
 #include "simulation/ui/simu61850controller.h"
 #include "ui/widgets/filterheaderview.h"
@@ -117,6 +118,23 @@ void MasterStationPointMatchController::init()
         m_view.btn_master_station_stop->setEnabled(running);
         m_view.btn_master_station_pause->setText(m_engine->isPaused()
             ? QStringLiteral("继续") : QStringLiteral("暂停"));
+        const PointMatchStatusLevel level = state == QStringLiteral("运行中")
+                || state.contains(QStringLiteral("等待"))
+            ? PointMatchStatusLevel::Running
+            : state == QStringLiteral("已暂停") || state.contains(QStringLiteral("断开"))
+            ? PointMatchStatusLevel::Warning : PointMatchStatusLevel::Ready;
+        const QString detail = state.contains(QStringLiteral("等待"))
+            ? QStringLiteral("已加载 %1 条可转发映射；收到主站初始化完成标志后，才会放行后续点位。")
+                  .arg(m_engine->validMappingCount())
+            : state == QStringLiteral("运行中")
+            ? QStringLiteral("正在接收 IEC 104 点位并按三表映射更新 IEC 61850 模型；已收到 %1 点，更新 %2 点，异常 %3 点。")
+                  .arg(m_receivedCount).arg(m_updatedCount).arg(m_failedCount)
+            : state == QStringLiteral("已暂停")
+            ? QStringLiteral("暂停期间收到的数据只记录、不转发；点击“继续”后恢复处理新数据。")
+            : state.contains(QStringLiteral("断开"))
+            ? QStringLiteral("104 或 61850 通道已断开；恢复通道并重新开始前请核对运行记录。")
+            : QStringLiteral("本轮不再接收新的转发任务，已有结果仍保留在点表和运行记录中。");
+        showOperationStatus(level, QStringLiteral("转发状态：%1").arg(state), detail);
     });
 
     m_statusTimer = new QTimer(this);
@@ -197,6 +215,9 @@ void MasterStationPointMatchController::handleAllChannelsDisconnected()
                                                         QStringLiteral("CHANNEL_DISCONNECTED"));
     m_runId = 0;
     m_view.lbl_master_station_runstatus->setText(QStringLiteral("转发状态：已停止（通道断开）"));
+    showOperationStatus(
+        PointMatchStatusLevel::Warning, QStringLiteral("点位转发已停止"),
+        QStringLiteral("104 与 61850 通信服务已断开；重新开始前请恢复通道并核对三表映射。"));
 }
 
 void MasterStationPointMatchController::onStart()
@@ -212,12 +233,19 @@ void MasterStationPointMatchController::onStart()
     m_engine->setMappings(mappings);
     QString error;
     if (!m_engine->start(&error)) {
+        showOperationStatus(
+            PointMatchStatusLevel::Warning, QStringLiteral("无法开始主厂站自动对点"),
+            QStringLiteral("原因：%1。请检查工程、104/61850 通道和有效三表映射。")
+                .arg(error.isEmpty() ? QStringLiteral("前置条件未满足") : error));
         QMessageBox::warning(m_window, QStringLiteral("无法开始主厂站自动对点"), error);
         return;
     }
     m_runId = DBManager::instance().beginMasterStationPointMatchRun(projectId);
     if (m_runId <= 0) {
         m_engine->stop();
+        showOperationStatus(
+            PointMatchStatusLevel::Error, QStringLiteral("运行记录创建失败"),
+            QStringLiteral("点位转发已停止，未进入正式运行；请检查工程数据库是否可写。"));
         QMessageBox::warning(m_window, QStringLiteral("无法开始主厂站自动对点"),
                              QStringLiteral("无法创建运行记录，已停止转发"));
         return;
@@ -227,6 +255,10 @@ void MasterStationPointMatchController::onStart()
     m_failedCount = 0;
     m_pausedCount = 0;
     populatePointTable(rcdPoints, mappings);
+    showOperationStatus(
+        PointMatchStatusLevel::Running, QStringLiteral("等待主站初始化完成"),
+        QStringLiteral("已创建运行记录，%1 条映射可转发；初始化完成前收到的遥信、遥测不会写入 IEC 61850 模型。")
+            .arg(m_engine->validMappingCount()));
     // 客户端不发送总召。启动后先丢弃转发链路中的初始化数据；收到双方约定的
     // C_IC_NA_1 + ACT_TERM + QOI=20 标志后，引擎才放行后续自动对点数据。
 }
@@ -241,6 +273,9 @@ void MasterStationPointMatchController::onPause()
 
 void MasterStationPointMatchController::onStop()
 {
+    showOperationStatus(PointMatchStatusLevel::Running,
+                        QStringLiteral("正在停止点位转发"),
+                        QStringLiteral("正在停止接收新任务并保存本轮运行状态。"));
     m_engine->stop();
     if (m_runId > 0)
         DBManager::instance().finishMasterStationPointMatchRun(m_runId, QStringLiteral("STOPPED"));
@@ -250,6 +285,9 @@ void MasterStationPointMatchController::onStop()
 void MasterStationPointMatchController::onClear()
 {
     if (m_engine->isRunning()) {
+        showOperationStatus(PointMatchStatusLevel::Warning,
+                            QStringLiteral("无法清空运行状态"),
+                            QStringLiteral("点位转发仍在运行；请先停止任务，再清空页面运行结果。"));
         QMessageBox::information(m_window, QStringLiteral("清空记录"),
                                  QStringLiteral("请先停止点位转发。"));
         return;
@@ -267,6 +305,9 @@ void MasterStationPointMatchController::onClear()
         ? DBManager::instance().loadPointMappings(projectId)
         : QVector<PointMappingRecord>();
     populatePointTable(rcdPoints, mappings);
+    showOperationStatus(PointMatchStatusLevel::Ready,
+                        QStringLiteral("页面运行状态已清空"),
+                        QStringLiteral("RCD 基准点表和映射仍保留，可重新开始点位转发。"));
 }
 
 quint64 MasterStationPointMatchController::rowKey(int pointType, int ioa)
@@ -277,7 +318,8 @@ quint64 MasterStationPointMatchController::rowKey(int pointType, int ioa)
 void MasterStationPointMatchController::onPointProcessed(const MasterStationPointMatchResult &result)
 {
     // UI 更新和持久化使用同一份不可变结果，确保统计、页面和历史记录口径一致。
-    if (m_runId > 0)
+    const bool liveResult = m_runId > 0;
+    if (liveResult)
         DBManager::instance().saveMasterStationPointMatchResult(
             m_runId, DBManager::instance().currentProjectId(), result);
     ++m_receivedCount;
@@ -320,6 +362,34 @@ void MasterStationPointMatchController::onPointProcessed(const MasterStationPoin
         table->selectRow(row);
         table->scrollToItem(table->item(row, 1), QAbstractItemView::PositionAtCenter);
     }
+    if (liveResult) {
+        const bool updated = result.status == QLatin1String("UPDATED");
+        const QString point = result.pointName.trimmed().isEmpty()
+            ? QStringLiteral("IOA %1").arg(result.ioa) : result.pointName;
+        const QString target = result.reference.trimmed().isEmpty()
+            ? QStringLiteral("目标 Reference：—")
+            : QStringLiteral("目标：%1 / %2").arg(result.iedName, result.reference);
+        const QString valueDetail = QStringLiteral("IOA：%1；接收值：%2；转换值：%3；%4")
+            .arg(result.ioa)
+            .arg(result.receivedValue.isEmpty() ? QStringLiteral("—") : result.receivedValue,
+                 result.convertedValue.isEmpty() ? QStringLiteral("—") : result.convertedValue,
+                 target);
+        showOperationStatus(
+            updated ? PointMatchStatusLevel::Running : PointMatchStatusLevel::Warning,
+            updated ? QStringLiteral("模型已更新：%1").arg(point)
+                    : QStringLiteral("点位未转发：%1").arg(point),
+            updated ? valueDetail : QStringLiteral("%1；原因：%2")
+                .arg(valueDetail, result.reason.isEmpty()
+                    ? QStringLiteral("未返回具体原因") : result.reason));
+    }
+}
+
+void MasterStationPointMatchController::showOperationStatus(
+    PointMatchStatusLevel level, const QString &summary, const QString &detail) const
+{
+    PointMatchStatus::show(
+        m_view.operationStatus, QLatin1String(ProjectMode::kMasterStationPointMatch),
+        QStringLiteral("主厂站自动对点"), level, summary, detail);
 }
 
 void MasterStationPointMatchController::populatePointTable(

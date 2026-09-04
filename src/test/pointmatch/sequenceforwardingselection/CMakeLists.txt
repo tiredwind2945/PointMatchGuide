@@ -24,6 +24,8 @@ add_executable(pmg_sequenceforwardingselection_test
     ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
     ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
     ${PMG_SELECTION_SOURCE}/pointmatch/common/core/pointmatchtransport.h
+    ${PMG_SELECTION_SOURCE}/pointmatch/common/ui/pointmatchstatus.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/common/ui/pointmatchstatus.h
     ${PMG_SELECTION_SOURCE}/store/facade/dbmanager.cpp
     ${PMG_SELECTION_SOURCE}/projectdata/matching/refmatcher.cpp
     ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp

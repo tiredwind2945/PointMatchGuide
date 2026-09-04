@@ -2,6 +2,7 @@
 
 #include "pointmatch/stationremotecheck/core/stationremotecheckengine.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
+#include "pointmatch/common/core/projectmode.h"
 #include "pointmatchconfigdialog.h"
 #include "store/facade/dbmanager.h"
 #include "report/excelreportwriter.h"
@@ -147,6 +148,9 @@ void StationRemoteCheckController::handleAllChannelsDisconnected()
     m_view.btn_station_check_pause->setText("暂停");
     m_view.lbl_station_check_current->setText("已停止（通道断开）");
     m_view.lbl_station_check_summary->setText("自动对点已停止：通道已断开");
+    showOperationStatus(
+        PointMatchStatusLevel::Warning, QStringLiteral("自动对点已停止"),
+        QStringLiteral("104 与 61850 通信服务已断开；重新开始前请恢复通道并确认远动装置已接入。"));
 }
 
 void StationRemoteCheckController::reloadPointTable()
@@ -234,6 +238,10 @@ void StationRemoteCheckController::reloadPointTable()
     resizeTableColumnsToContents(table);
     table->horizontalHeader()->setStretchLastSection(true);
     refilterTable();
+    showOperationStatus(
+        PointMatchStatusLevel::Ready, QStringLiteral("校核点表已加载"),
+        QStringLiteral("当前视图 %1 点，已选择 %2 个可测试点；开始前请确认 104、61850 和远动装置均已就绪。")
+            .arg(table->rowCount()).arg(checkedMappingIds().size()));
 }
 
 // ================= 控制 =================
@@ -242,10 +250,19 @@ void StationRemoteCheckController::onStart()
 {
     if (!m_engine || m_engine->isRunning()) return;
     if (!DBManager::instance().isProjectOpen()) {
+        showOperationStatus(PointMatchStatusLevel::Warning,
+                            QStringLiteral("无法开始自动对点"),
+                            QStringLiteral("当前未打开工程；请先新建或打开工程并完成数据导入。"));
         QMessageBox::information(m_window, "自动对点", "请先打开工程！");
         return;
     }
     if (!m_engine->isLinkReady()) {
+        showOperationStatus(
+            PointMatchStatusLevel::Warning, QStringLiteral("对点链路未就绪"),
+            QStringLiteral("104：%1；61850 Server：%2；在线 Client：%3。请依次连接 104、启动 61850，并确认远动装置已接入。")
+                .arg(m_engine->link104Connected() ? QStringLiteral("已连接") : QStringLiteral("未连接"))
+                .arg(m_engine->serverRunning() ? QStringLiteral("运行中") : QStringLiteral("已停止"))
+                .arg(m_engine->serverClientCount()));
         QMessageBox::warning(m_window, "自动对点",
             "对点链路未就绪：\n"
             "1. 请在「通道建立」页面测试并连接 104 通道；\n"
@@ -256,23 +273,39 @@ void StationRemoteCheckController::onStart()
     if (m_engine->serverClientCount() == 0) {
         if (QMessageBox::question(m_window, "自动对点",
                 "当前 61850 服务没有在线 Client（远动可能未接入），对点将全部超时。\n仍要继续吗？",
-                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes)
+                QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+            showOperationStatus(
+                PointMatchStatusLevel::Warning, QStringLiteral("未开始自动对点"),
+                QStringLiteral("IEC 61850 Server 当前没有在线 Client，用户已取消继续；请确认远动装置接入后重试。"));
             return;
+        }
     }
 
     const QVector<int> mappingIds = checkedMappingIds();
     if (mappingIds.isEmpty()) {
+        showOperationStatus(
+            PointMatchStatusLevel::Warning, QStringLiteral("没有可执行点"),
+            QStringLiteral("当前筛选范围内未勾选可测试点；请调整筛选条件并至少勾选一个有效映射点。"));
         QMessageBox::information(m_window, "自动对点", "请至少勾选一个可测试点。");
         return;
     }
     prepareRunUi();
     m_engine->startSelected(DBManager::instance().currentProjectId(), mappingIds,
                             m_view.spb_station_check_testvalue->value());
+    showOperationStatus(
+        PointMatchStatusLevel::Running, QStringLiteral("自动对点已开始"),
+        QStringLiteral("已创建 %1 点任务，测试值 %2；正在等待首个点位执行。")
+            .arg(mappingIds.size()).arg(m_view.spb_station_check_testvalue->value()));
 }
 
 void StationRemoteCheckController::onStop()
 {
-    if (m_engine) m_engine->stop();
+    if (m_engine) {
+        showOperationStatus(PointMatchStatusLevel::Running,
+                            QStringLiteral("正在停止自动对点"),
+                            QStringLiteral("已停止调度新点，正在收口当前任务结果。"));
+        m_engine->stop();
+    }
 }
 
 void StationRemoteCheckController::onPause()
@@ -281,9 +314,15 @@ void StationRemoteCheckController::onPause()
     if (m_engine->isPaused()) {
         m_engine->resume();
         m_view.btn_station_check_pause->setText("暂停");
+        showOperationStatus(PointMatchStatusLevel::Running,
+                            QStringLiteral("自动对点已继续"),
+                            QStringLiteral("从下一未完成点继续执行。"));
     } else {
         m_engine->pause();
         m_view.btn_station_check_pause->setText("继续");
+        showOperationStatus(PointMatchStatusLevel::Warning,
+                            QStringLiteral("自动对点已暂停"),
+                            QStringLiteral("当前结果予以保留；点击“继续”将从下一未完成点恢复。"));
     }
 }
 
@@ -300,6 +339,9 @@ void StationRemoteCheckController::onConfig()
 void StationRemoteCheckController::onExport()
 {
     if (m_view.tbw_station_check_result->rowCount() == 0) {
+        showOperationStatus(PointMatchStatusLevel::Warning,
+                            QStringLiteral("无法导出结果"),
+                            QStringLiteral("当前没有对点结果；请先执行自动对点或单点重测。"));
         QMessageBox::information(m_window, "导出结果", "暂无对点结果，请先执行对点。");
         return;
     }
@@ -310,6 +352,8 @@ void StationRemoteCheckController::onExport()
     ExcelReportWriter::exportDataTable(savePath, m_view.tbw_station_check_result);
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(m_window, "导出结果", "对点结果已导出。");
+    showOperationStatus(PointMatchStatusLevel::Success,
+                        QStringLiteral("对点结果已导出"), savePath);
 }
 
 // ================= 进度与结果 =================
@@ -318,6 +362,9 @@ void StationRemoteCheckController::onTableDoubleClicked(int row, int)
 {
     if (!m_view.tbw_station_check_result->item(row, 1)) return;
     if (m_engine && m_engine->isRunning()) {
+        showOperationStatus(PointMatchStatusLevel::Warning,
+                            QStringLiteral("无法执行单点重测"),
+                            QStringLiteral("批量自动对点仍在运行；请先停止当前任务，再双击目标点。"));
         QMessageBox::information(m_window, "单点重测", "请先停止当前对点，再双击重测单点。");
         return;
     }
@@ -325,14 +372,24 @@ void StationRemoteCheckController::onTableDoubleClicked(int row, int)
     if (mappingId <= 0) return;
     const QTableWidgetItem *selectItem = m_view.tbw_station_check_result->item(row, 0);
     if (!selectItem || !(selectItem->flags() & Qt::ItemIsEnabled)) {
+        showOperationStatus(
+            PointMatchStatusLevel::Warning, QStringLiteral("该点不可测试"),
+            QStringLiteral("点位“%1”缺少有效的 RCD→SCD 映射；请先检查并修正映射关系。")
+                .arg(m_view.tbw_station_check_result->item(row, 3)->text()));
         QMessageBox::information(m_window, "单点重测", "该点缺少有效映射，当前不可测试。");
         return;
     }
     if (!m_engine || !m_engine->isLinkReady()) {
+        showOperationStatus(PointMatchStatusLevel::Warning,
+                            QStringLiteral("单点重测链路未就绪"),
+                            QStringLiteral("请先连接 104 通道、启动 61850 服务并确认远动装置已接入。"));
         QMessageBox::warning(m_window, "单点重测", "对点链路未就绪，请先连接 104 并启动 61850 服务。");
         return;
     }
     if (m_engine->serverClientCount() == 0) {
+        showOperationStatus(PointMatchStatusLevel::Warning,
+                            QStringLiteral("单点重测无法执行"),
+                            QStringLiteral("IEC 61850 Server 当前没有在线 Client；请确认远动装置已接入。"));
         QMessageBox::warning(m_window, "单点重测", "当前没有在线 61850 Client，无法执行单点重测。");
         return;
     }
@@ -341,6 +398,9 @@ void StationRemoteCheckController::onTableDoubleClicked(int row, int)
         if (!m_engine->retest(DBManager::instance().currentProjectId(),
                                mappingId, m_view.spb_station_check_testvalue->value())) {
             restoreIdleUi();
+            showOperationStatus(
+                PointMatchStatusLevel::Error, QStringLiteral("单点重测任务创建失败"),
+                QStringLiteral("点位映射可能已变化；请刷新点表并确认工程数据后重试。"));
             QMessageBox::warning(m_window, "单点重测", "无法建立该点的重测任务，请刷新点表后重试。");
         }
     }
@@ -358,6 +418,8 @@ void StationRemoteCheckController::onPointStarted(int index, int total, const QS
         text += QString("  剩余约 %1s").arg(remainSec);
     }
     m_view.lbl_station_check_current->setText(text);
+    showOperationStatus(PointMatchStatusLevel::Running,
+                        QStringLiteral("正在校核 %1").arg(name), text);
 }
 
 void StationRemoteCheckController::onPointFinished(const PtmResult &r)
@@ -365,6 +427,16 @@ void StationRemoteCheckController::onPointFinished(const PtmResult &r)
     updateResultRow(r);
     m_finishedCount++;
     m_view.prg_station_check_progress->setValue(m_finishedCount);
+    const bool passed = r.status == QLatin1String("PASS");
+    const QString values = QStringLiteral("发送值：%1；接收值：%2")
+        .arg(r.sent.isEmpty() ? QStringLiteral("—") : r.sent,
+             r.recv.isEmpty() ? QStringLiteral("—") : r.recv);
+    showOperationStatus(
+        passed ? PointMatchStatusLevel::Running : PointMatchStatusLevel::Warning,
+        passed ? QStringLiteral("点位校核通过：%1").arg(r.name)
+               : QStringLiteral("点位校核未通过：%1").arg(r.name),
+        passed ? values : QStringLiteral("%1；原因：%2")
+            .arg(values, r.reason.isEmpty() ? QStringLiteral("未返回具体原因") : r.reason));
 }
 
 void StationRemoteCheckController::onFinished(int total, int pass, int fail, PtmFinishReason reason)
@@ -403,6 +475,23 @@ void StationRemoteCheckController::onFinished(int total, int pass, int fail, Ptm
     else if (reason == PtmFinishReason::ChannelDisconnected)
         summary.prepend("通道断开，任务已停止；");
     m_view.lbl_station_check_summary->setText(summary);
+    const PointMatchStatusLevel level = reason == PtmFinishReason::Completed && fail == 0
+        ? PointMatchStatusLevel::Success : PointMatchStatusLevel::Warning;
+    const QString title = reason == PtmFinishReason::Completed
+        ? (fail == 0 ? QStringLiteral("自动对点完成")
+                     : QStringLiteral("自动对点完成，存在失败点"))
+        : reason == PtmFinishReason::ChannelDisconnected
+        ? QStringLiteral("自动对点因通道断开停止")
+        : QStringLiteral("自动对点已停止");
+    showOperationStatus(level, title, summary);
+}
+
+void StationRemoteCheckController::showOperationStatus(
+    PointMatchStatusLevel level, const QString &summary, const QString &detail) const
+{
+    PointMatchStatus::show(
+        m_view.operationStatus, QLatin1String(ProjectMode::kStationRemoteCheck),
+        QStringLiteral("站内远动校核"), level, summary, detail);
 }
 
 void StationRemoteCheckController::prepareRunUi()

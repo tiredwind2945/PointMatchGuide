@@ -9,6 +9,8 @@ target_sources(pointmatchguide PRIVATE
     pointmatch/common/core/pointmatchtransport.h
     pointmatch/common/ui/pointmatchtransportadapter.cpp
     pointmatch/common/ui/pointmatchtransportadapter.h
+    pointmatch/common/ui/pointmatchstatus.cpp
+    pointmatch/common/ui/pointmatchstatus.h
     pointmatch/common/ui/projectmodedialog.cpp
     pointmatch/common/ui/projectmodedialog.h
     pointmatch/common/ui/projectmodedialog.ui

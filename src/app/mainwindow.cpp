@@ -12,6 +12,7 @@
 #include "channelconfigcontroller.h"
 #include "pointmatch/stationremotecheck/core/stationremotecheckengine.h"
 #include "pointmatch/common/ui/pointmatchtransportadapter.h"
+#include "pointmatch/common/ui/pointmatchstatus.h"
 #include "pointmatch/stationremotecheck/ui/stationremotecheckcontroller.h"
 #include "pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
@@ -492,6 +493,12 @@ void MainWindow::startScdImport(const QString &filePath)
 
 void MainWindow::initPointCheckPage()
 {
+    PointMatchStatus::activate(
+        MainWindowControllerBindings::pointMatchStatus(*ui),
+        QLatin1String(ProjectMode::kStationRemoteCheck), QStringLiteral("站内远动校核"),
+        QStringLiteral("等待打开工程"),
+        QStringLiteral("打开工程后，底栏会集中显示操作结论、具体原因和处理建议。"));
+
     // ===== A网模拟（104）控制器 =====
     if (m_simu104Ctrl) m_simu104Ctrl->init();
 
@@ -578,6 +585,26 @@ void MainWindow::applyProjectMode()
     const bool station = m_projectMode == QLatin1String(ProjectMode::kStationRemoteCheck);
     const bool masterStation = m_projectMode == QLatin1String(ProjectMode::kMasterStationPointMatch);
     const bool sequenceForwarding = m_projectMode == QLatin1String(ProjectMode::kSequenceForwarding);
+    const PointMatchStatusView statusView = MainWindowControllerBindings::pointMatchStatus(*ui);
+    if (station) {
+        PointMatchStatus::activate(
+            statusView, QLatin1String(ProjectMode::kStationRemoteCheck),
+            QStringLiteral("站内远动校核"), QStringLiteral("等待开始自动对点"),
+            QStringLiteral("请确认 104 已连接、61850 服务已运行，并且远动装置已接入。"));
+    } else if (masterStation) {
+        PointMatchStatus::activate(
+            statusView, QLatin1String(ProjectMode::kMasterStationPointMatch),
+            QStringLiteral("主厂站自动对点"), QStringLiteral("等待开始点位转发"),
+            QStringLiteral("请确认三表映射有效、104 接收通道和 61850 服务均已就绪。"));
+    } else if (sequenceForwarding) {
+        PointMatchStatus::activate(
+            statusView, QLatin1String(ProjectMode::kSequenceForwarding),
+            QStringLiteral("顺序转发"), QStringLiteral("等待开始顺序转发"),
+            QStringLiteral("手动模式先开始批次再双击点位；自动模式只执行当前遥信或遥测 Tab。"));
+    } else if (statusView.container) {
+        // 主站模拟预验收使用独立工作台，本次不接入主界面共享底栏。
+        statusView.container->hide();
+    }
     // station/master-station 都以各自自动对点页为主工作台，协议页通过高级调试开关显示。
     const bool show104 = masterStation ? m_masterStationAdvancedDebug
                                 : policy.simulator104 && (!station || m_stationAdvancedDebug);
@@ -737,6 +764,11 @@ void MainWindow::closeCurrentProject()
     m_stationAdvancedDebug = false;
     m_masterStationAdvancedDebug = false;
     applyProjectMode();
+    PointMatchStatus::show(
+        MainWindowControllerBindings::pointMatchStatus(*ui),
+        QLatin1String(ProjectMode::kStationRemoteCheck), QStringLiteral("站内远动校核"),
+        PointMatchStatusLevel::Ready, QStringLiteral("等待打开工程"),
+        QStringLiteral("当前工程已关闭；请新建或打开工程后再执行对点操作。"));
 
     // 导入页状态由 Controller 统一刷新。
     if (m_importCtrl) m_importCtrl->refreshFileCards(true);

@@ -10,6 +10,7 @@
 #include <functional>
 
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
+#include "pointmatch/common/ui/pointmatchstatus.h"
 
 class QCheckBox;
 class QTableWidget;
@@ -41,7 +42,7 @@ struct SequenceForwardingView
     QDoubleSpinBox *dsb_sequence_forwarding_yc_offset = nullptr;
     QLabel *lbl_sequence_forwarding_interval = nullptr;
     QLabel *lbl_sequence_forwarding_retry = nullptr;
-    QLabel *lbl_sequence_forwarding_status = nullptr;
+    PointMatchStatusView operationStatus;
     QLabel *lbl_sequence_forwarding_yc_executable = nullptr;
     QLabel *lbl_sequence_forwarding_yc_failed = nullptr;
     QLabel *lbl_sequence_forwarding_yc_interval = nullptr;

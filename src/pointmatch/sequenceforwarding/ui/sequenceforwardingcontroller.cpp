@@ -4,6 +4,7 @@
 
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
+#include "pointmatch/common/core/projectmode.h"
 #include "projectdata/matching/refmatcher.h"
 #include "projectdata/matching/gatewaynetworkpolicy.h" // 通信控制点没有 SCD 叶子，需单独展示与准入。
 #include "projectdata/import/projectmanager.h"
@@ -75,6 +76,101 @@ constexpr int kRoleChildReference = Qt::UserRole + 1; // 组合框选项内的�
 constexpr const char *kPropertyMergedChildSelectable = "sequenceMergedChildSelectable";
 constexpr const char *kPropertyTaskInteractionLocked = "sequenceTaskInteractionLocked";
 constexpr int kFullAutoResizeRowLimit = 500;
+
+QString pointContext(const QTableWidget *table, int row)
+{
+    if (!table || row < 0 || row >= table->rowCount())
+        return {};
+    const auto textAt = [table, row](int column) {
+        const QTableWidgetItem *item = table->item(row, column);
+        return item ? item->text().trimmed() : QString();
+    };
+    const QString name = !textAt(kColumnMasterName).isEmpty()
+        ? textAt(kColumnMasterName) : textAt(kColumnName);
+    QStringList fields;
+    if (!name.isEmpty())
+        fields.append(QStringLiteral("点位“%1”").arg(name));
+    if (!textAt(kColumnPointNo).isEmpty())
+        fields.append(QStringLiteral("RCD 点号 %1").arg(textAt(kColumnPointNo)));
+    if (!textAt(kColumnIedName).isEmpty())
+        fields.append(QStringLiteral("IED %1").arg(textAt(kColumnIedName)));
+    if (!textAt(kColumnScdReference).isEmpty())
+        fields.append(QStringLiteral("Reference %1").arg(textAt(kColumnScdReference)));
+    return fields.join(QStringLiteral("，"));
+}
+
+PointMatchStatusLevel sequenceStatusLevel(const QString &text)
+{
+    if (text.contains(QStringLiteral("保存失败"))
+        || text.contains(QStringLiteral("记录收口失败"))
+        || text.contains(QStringLiteral("摘要保存失败"))) {
+        return PointMatchStatusLevel::Error;
+    }
+    if (text.startsWith(QStringLiteral("正在"))
+        || text.contains(QStringLiteral("已开始"))) {
+        return PointMatchStatusLevel::Running;
+    }
+    if (text.startsWith(QStringLiteral("就绪")))
+        return PointMatchStatusLevel::Ready;
+    if (text.contains(QStringLiteral("已结束"))
+        || (text.startsWith(QStringLiteral("转发完成"))
+            && !text.contains(QStringLiteral("失败点")))) {
+        return PointMatchStatusLevel::Success;
+    }
+    return PointMatchStatusLevel::Warning;
+}
+
+QString sequenceStatusSummary(const QString &text)
+{
+    if (text.startsWith(QStringLiteral("无法转发")))
+        return QStringLiteral("无法转发当前点");
+    if (text.startsWith(QStringLiteral("无法继续")))
+        return QStringLiteral("任务暂时无法继续");
+    if (text.contains(QStringLiteral("保存失败"))
+        || text.contains(QStringLiteral("记录收口失败")))
+        return QStringLiteral("转发记录保存失败");
+    if (text.startsWith(QStringLiteral("正在转发")))
+        return QStringLiteral("正在执行顺序转发");
+    if (text.startsWith(QStringLiteral("就绪")))
+        return QStringLiteral("顺序任务已加载");
+    if (text.startsWith(QStringLiteral("转发完成（含失败点）")))
+        return QStringLiteral("转发完成，存在失败点");
+    if (text.startsWith(QStringLiteral("转发完成")))
+        return QStringLiteral("顺序转发完成");
+    if (text.contains(QStringLiteral("已开始")))
+        return QStringLiteral("手动转发批次已开始");
+    if (text.contains(QStringLiteral("已结束")))
+        return QStringLiteral("手动转发批次已结束");
+    if (text.contains(QStringLiteral("无法开始")) || text.contains(QStringLiteral("未开始")))
+        return QStringLiteral("未开始顺序转发");
+    if (text.contains(QStringLiteral("已停止")))
+        return QStringLiteral("顺序转发已停止");
+    return QStringLiteral("顺序转发操作提示");
+}
+
+QString sequenceStatusDetail(const QString &text)
+{
+    QString hint;
+    if (text.contains(QStringLiteral("Server 未启动"))) {
+        hint = QStringLiteral("处理建议：先启动 IEC 61850 Server，再重新执行。");
+    } else if (text.contains(QStringLiteral("Client"))
+               || text.contains(QStringLiteral("IED 未连接"))) {
+        hint = QStringLiteral("处理建议：确认目标 IED 的 IEC 61850 Client 已建立 Association。");
+    } else if (text.contains(QStringLiteral("Reference"))
+               || text.contains(QStringLiteral("点位不存在"))
+               || text.contains(QStringLiteral("映射"))) {
+        hint = QStringLiteral("处理建议：刷新任务表并核对 RCD→SCD 映射、IED 和 Reference。");
+    } else if (text.contains(QStringLiteral("顺序存在缺失或重复"))) {
+        hint = QStringLiteral("处理建议：检查 RCD 同类型点的顺序字段，修正缺失或重复项后重新导入。");
+    } else if (text.contains(QStringLiteral("保存失败"))
+               || text.contains(QStringLiteral("数据库"))) {
+        hint = QStringLiteral("处理建议：检查工程目录写权限和 project.db 状态；本轮不要按成功处理。");
+    } else if (text.contains(QStringLiteral("手动转发"))
+               || text.contains(QStringLiteral("手动批次"))) {
+        hint = QStringLiteral("处理建议：选择手动转发，开始手动批次后再双击主站点名。");
+    }
+    return hint.isEmpty() ? text : text + QLatin1Char(' ') + hint;
+}
 
 enum class StatusTone {
     Neutral,
@@ -503,7 +599,7 @@ void SequenceForwardingController::init()
                 this, [this](const QString &state) {
             const bool activeManualDispatch = isManualSessionActive()
                 && m_activeRunId == m_manualSessionRunId;
-            if (state == QLatin1String("已暂停") && activeManualDispatch) {
+            if (state == QStringLiteral("已暂停") && activeManualDispatch) {
                 // 手动模式没有继续/停止按钮。目标 IED 在双击与真正派发之间掉线时，
                 // 结束本次子操作，不能把整个手动批次留在无出口的暂停状态。
                 m_manualDispatchLinkLost = true;
@@ -1605,7 +1701,8 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
             reason.remove(0, prefix.size());
         if (reason.isEmpty())
             reason = QStringLiteral("该点不具备转发条件");
-        setStatusText(pointType, QStringLiteral("无法转发：%1。").arg(reason));
+        setStatusText(pointType, QStringLiteral("无法转发：%1。%2")
+                          .arg(reason, pointContext(table, row)));
         return;
     }
     // 运行中先走现有拒绝提示，不能在无法启动时再弹出值输入框。
@@ -1617,7 +1714,8 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
     if (readiness != PointMatchReadiness::Ready) {
         const QString reason = pointReadinessReason(readiness);
         setRuntimeUnavailableReason(table, row, readiness);
-        setStatusText(pointType, QStringLiteral("无法转发：%1。").arg(reason));
+        setStatusText(pointType, QStringLiteral("无法转发：%1。%2")
+                          .arg(reason, pointContext(table, row)));
         updateActionButtons();
         return;
     }
@@ -1637,7 +1735,8 @@ void SequenceForwardingController::startSinglePoint(QTableWidget *table, int poi
                 table, row, QStringLiteral("无法读取当前遥信值"),
                 SequenceForwardingTable::ReasonKind::RuntimeUnavailable,
                 QStringLiteral("VALUE_UNREADABLE"));
-            setStatusText(pointType, QStringLiteral("无法转发：无法读取当前遥信值。"));
+            setStatusText(pointType, QStringLiteral("无法转发：无法读取当前遥信值。%1")
+                              .arg(pointContext(table, row)));
             return;
         }
         if (!setManualValueForRow(table, pointType, row, !currentYxValue)) {
@@ -2000,12 +2099,13 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
 
 void SequenceForwardingController::setStatusText(int pointType, const QString &text)
 {
-    const QString typePrefix = pointType == PointType::YX ? QStringLiteral("遥信：")
-        : pointType == PointType::YC ? QStringLiteral("遥测：") : QString();
-    if (m_view.lbl_sequence_forwarding_status) {
-        m_view.lbl_sequence_forwarding_status->setText(typePrefix + text);
-        m_view.lbl_sequence_forwarding_status->setToolTip(typePrefix + text);
-    }
+    const QString typeName = pointType == PointType::YX ? QStringLiteral("遥信")
+        : pointType == PointType::YC ? QStringLiteral("遥测") : QString();
+    const QString source = typeName.isEmpty() ? QStringLiteral("顺序转发")
+        : QStringLiteral("顺序转发 · %1").arg(typeName);
+    PointMatchStatus::show(
+        m_view.operationStatus, QLatin1String(ProjectMode::kSequenceForwarding), source,
+        sequenceStatusLevel(text), sequenceStatusSummary(text), sequenceStatusDetail(text));
     // 同时保留表格提示，兼容鼠标悬停和既有自动化测试。
     QTableWidget *table = tableForType(m_view, pointType);
     table->setToolTip(text);

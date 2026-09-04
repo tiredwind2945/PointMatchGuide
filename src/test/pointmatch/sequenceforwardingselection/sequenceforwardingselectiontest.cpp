@@ -2,12 +2,15 @@
 #include "pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h"
 #include "store/facade/dbmanager.h"
 #include "pointmatch/common/core/pointmatchtransport.h"
+#include "pointmatch/common/core/projectmode.h"
+#include "pointmatch/common/ui/pointmatchstatus.h"
 #include "projectdata/import/projectmanager.h"
 #include "pointmatch/sequenceforwarding/core/sequenceforwardingengine.h"
 #include "projectdata/import/rcdimportworker.h"
 #include "ui/widgets/filterheaderview.h"
 #include "ui_mainwindow.h"
 #include <QFile>
+#include <QFrame>
 #include <QSignalSpy>
 #include <QScopeGuard>
 #include <QSqlQuery>
@@ -37,6 +40,8 @@ public:
     int clientCount() const override { return reportReceiverReady ? 1 : 0; }
     bool hasRequiredReportReceivers() const override { return reportReceiverReady; }
     bool is61850PointReady(const QString &, int) const override { return pointReady; }
+    bool is61850PointChannelReady(const QString &, int) const override
+    { return reportReceiverReady && pointReady; }
     bool isAsyncPointReady(const QString &, int) const override { return pointReady; }
     PointMatchReadiness asyncPointReadiness(const QString &, int) const override
     {
@@ -117,7 +122,12 @@ struct Page {
         CONTROL(rdo_sequence_forwarding_manual, QRadioButton);
         CONTROL(lbl_sequence_forwarding_interval, QLabel);
         CONTROL(lbl_sequence_forwarding_retry, QLabel);
-        CONTROL(lbl_sequence_forwarding_status, QLabel);
+        CONTROL(frm_pointmatch_status, QFrame);
+        CONTROL(lbl_pointmatch_status_level, QLabel);
+        CONTROL(lbl_pointmatch_status_source, QLabel);
+        CONTROL(lbl_pointmatch_status_summary, QLabel);
+        CONTROL(lbl_pointmatch_status_detail, QLabel);
+        CONTROL(lbl_pointmatch_status_time, QLabel);
         CONTROL(lbl_sequence_forwarding_yx_rule, QLabel);
         CONTROL(lbl_sequence_forwarding_yc_interval, QLabel);
         CONTROL(lbl_sequence_forwarding_yc_retry, QLabel);
@@ -156,7 +166,10 @@ struct Page {
         BIND(rdo_sequence_forwarding_manual);
         BIND(lbl_sequence_forwarding_interval);
         BIND(lbl_sequence_forwarding_retry);
-        BIND(lbl_sequence_forwarding_status);
+        view.operationStatus = {
+            ui.frm_pointmatch_status, ui.lbl_pointmatch_status_level,
+            ui.lbl_pointmatch_status_source, ui.lbl_pointmatch_status_summary,
+            ui.lbl_pointmatch_status_detail, ui.lbl_pointmatch_status_time};
         BIND(lbl_sequence_forwarding_yx_rule);
         BIND(lbl_sequence_forwarding_yc_interval);
         BIND(lbl_sequence_forwarding_yc_retry);
@@ -172,6 +185,9 @@ struct Page {
         BIND(lbl_sequence_forwarding_yc_succeeded);
         BIND(lbl_sequence_forwarding_yc_failed);
 #undef BIND
+        PointMatchStatus::activate(
+            view.operationStatus, QLatin1String(ProjectMode::kSequenceForwarding),
+            QStringLiteral("顺序转发"), QStringLiteral("等待操作"), QStringLiteral("测试状态栏"));
         controller = std::make_unique<SequenceForwardingController>(
             view, engine, std::move(confirmation));
         controller->init();
@@ -192,6 +208,17 @@ struct Page {
         ui.btn_sequence_forwarding_manual_session->click();
         QCOMPARE(ui.btn_sequence_forwarding_manual_session->text(),
                  QStringLiteral("结束转发并生成报告"));
+    }
+    QString statusText() const
+    {
+        return PointMatchStatus::fullText(operationStatus());
+    }
+    PointMatchStatusView operationStatus() const
+    {
+        return {
+            ui.frm_pointmatch_status, ui.lbl_pointmatch_status_level,
+            ui.lbl_pointmatch_status_source, ui.lbl_pointmatch_status_summary,
+            ui.lbl_pointmatch_status_detail, ui.lbl_pointmatch_status_time};
     }
 };
 
@@ -249,6 +276,7 @@ private slots:
     void missingChildAndFailedSave();
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
+    void sharedStatusIgnoresInactiveSource();
     void globalTransferModeAppliesToBothTables();
     void manualSessionClearsHiddenFilters();
     void manualDisconnectCancelsCurrentDispatch();
@@ -508,6 +536,23 @@ void SequenceForwardingSelectionTest::typeMismatchPreservesFiltersAndManualValue
     QCOMPARE(table->item(0, Manual)->text(), QStringLiteral("1.1"));
 }
 
+void SequenceForwardingSelectionTest::sharedStatusIgnoresInactiveSource()
+{
+    Page page;
+    const QString before = page.statusText();
+    QVERIFY(!PointMatchStatus::show(
+        page.operationStatus(), QLatin1String(ProjectMode::kStationRemoteCheck),
+        QStringLiteral("站内远动校核"), PointMatchStatusLevel::Error,
+        QStringLiteral("非当前模式消息"), QStringLiteral("不应覆盖顺序转发状态")));
+    QCOMPARE(page.statusText(), before);
+
+    QVERIFY(PointMatchStatus::show(
+        page.operationStatus(), QLatin1String(ProjectMode::kSequenceForwarding),
+        QStringLiteral("顺序转发"), PointMatchStatusLevel::Warning,
+        QStringLiteral("当前模式消息"), QStringLiteral("应更新共享底栏")));
+    QVERIFY(page.statusText().contains(QStringLiteral("当前模式消息")));
+}
+
 void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
 {
     QVERIFY(seed(PointType::YX, 1));
@@ -598,7 +643,7 @@ void SequenceForwardingSelectionTest::manualDisconnectCancelsCurrentDispatch()
     QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
              QStringLiteral("结束转发并生成报告"));
     QCOMPARE(transport.updateValues.size(), 0);
-    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+    QVERIFY(page.statusText().contains(
         QStringLiteral("本次发送已停止")));
 
     page.ui.btn_sequence_forwarding_manual_session->click();
@@ -636,7 +681,7 @@ void SequenceForwardingSelectionTest::unavailableDoubleClickKeepsTableInteractiv
                                      Q_ARG(int, unavailableRow), Q_ARG(int, MasterName)));
     QVERIFY(!engine.isRunning());
     QCOMPARE(transport.updateValues.size(), 0);
-    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+    QVERIFY(page.statusText().contains(
         QStringLiteral("无对应 RCD 点")));
     QCOMPARE(table->selectionMode(), QAbstractItemView::ExtendedSelection);
 
@@ -655,6 +700,7 @@ void SequenceForwardingSelectionTest::resumeBeforeChannelRecoveryShowsReason()
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
 
+    page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
     page.ui.btn_sequence_forwarding_yc_start->click();
     QVERIFY(engine.isRunning());
     transport.pointReady = false;
@@ -664,7 +710,7 @@ void SequenceForwardingSelectionTest::resumeBeforeChannelRecoveryShowsReason()
 
     page.ui.btn_sequence_forwarding_yc_pause->click();
     QVERIFY(engine.isPaused());
-    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+    QVERIFY(page.statusText().contains(
         QStringLiteral("当前目标 IED 或 Reference 尚未就绪")));
     engine.stop();
 }
@@ -674,15 +720,16 @@ void SequenceForwardingSelectionTest::completedRunWithFailuresIsClearlyReported(
     QVERIFY(seed(PointType::YC, 1));
     RecordingTransport transport;
     transport.completeUpdates = true;
-    transport.completionResult = PointMatchTransport::UpdateResult::Failed;
+    transport.completionResult = PointMatchTransport::UpdateResult::Rejected;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
 
+    page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
     page.ui.btn_sequence_forwarding_yc_start->click();
     QTRY_VERIFY(!engine.isRunning());
-    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+    QVERIFY(page.statusText().contains(
         QStringLiteral("转发完成（含失败点）")));
-    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(QStringLiteral("失败：1")));
+    QVERIFY(page.statusText().contains(QStringLiteral("失败：1")));
 }
 
 void SequenceForwardingSelectionTest::nonSelectableChildUsesPlainCell()
@@ -855,8 +902,7 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
              type == PointType::YC ? QStringLiteral("1.1") : QString());
     QCOMPARE(transport.updateValues.size(), 0);
     QVERIFY(table->toolTip().startsWith(QStringLiteral("无法转发：")));
-    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
-        QStringLiteral("无法转发：")));
+    QVERIFY(page.statusText().contains(QStringLiteral("无法转发当前点")));
     QCOMPARE(table->item(0, Reason)->text(), expectedReason);
     QVERIFY(table->item(0, Reason)->toolTip().contains(expectedCode));
 

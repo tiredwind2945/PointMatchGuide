@@ -10,6 +10,7 @@
 #include "ui/controllers/reportpagecontroller.h"
 #include "pointmatch/stationremotecheck/ui/stationremotecheckcontroller.h"
 #include "pointmatch/stationremotecheck/ui/backendverifycontroller.h"
+#include "pointmatch/common/ui/pointmatchstatus.h"
 #include "pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.h"
 #include "pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h"
 
@@ -203,6 +204,18 @@ ChannelConfigView channelConfig(Ui::MainWindow &ui)
     return view;
 }
 
+PointMatchStatusView pointMatchStatus(Ui::MainWindow &ui)
+{
+    PointMatchStatusView view;
+    view.container = ui.frm_pointmatch_status;
+    view.level = ui.lbl_pointmatch_status_level;
+    view.source = ui.lbl_pointmatch_status_source;
+    view.summary = ui.lbl_pointmatch_status_summary;
+    view.detail = ui.lbl_pointmatch_status_detail;
+    view.time = ui.lbl_pointmatch_status_time;
+    return view;
+}
+
 StationRemoteCheckView stationRemoteCheck(Ui::MainWindow &ui)
 {
     StationRemoteCheckView view;
@@ -216,6 +229,7 @@ StationRemoteCheckView stationRemoteCheck(Ui::MainWindow &ui)
     view.cmb_station_check_type = ui.cmb_station_check_type;
     view.lbl_header_104 = ui.lbl_header_104;
     view.lbl_header_61850 = ui.lbl_header_61850;
+    view.operationStatus = pointMatchStatus(ui);
     view.lbl_station_check_current = ui.lbl_station_check_current;
     view.lbl_station_check_summary = ui.lbl_station_check_summary;
     view.prg_station_check_progress = ui.prg_station_check_progress;
@@ -237,6 +251,7 @@ MasterStationPointMatchView masterStationPointMatch(Ui::MainWindow &ui)
     view.lbl_master_station_61850status = ui.lbl_master_station_61850status;
     view.lbl_master_station_runstatus = ui.lbl_master_station_runstatus;
     view.lbl_master_station_summary = ui.lbl_master_station_summary;
+    view.operationStatus = pointMatchStatus(ui);
     view.tbw_master_station_result = ui.tbw_master_station_result;
     return view;
 }
@@ -256,7 +271,7 @@ SequenceForwardingView sequenceForwarding(Ui::MainWindow &ui)
     view.dsb_sequence_forwarding_yc_offset = ui.dsb_sequence_forwarding_yc_offset;
     view.lbl_sequence_forwarding_interval = ui.lbl_sequence_forwarding_interval;
     view.lbl_sequence_forwarding_retry = ui.lbl_sequence_forwarding_retry;
-    view.lbl_sequence_forwarding_status = ui.lbl_sequence_forwarding_status;
+    view.operationStatus = pointMatchStatus(ui);
     view.lbl_sequence_forwarding_yc_executable = ui.lbl_sequence_forwarding_yc_executable;
     view.lbl_sequence_forwarding_yc_failed = ui.lbl_sequence_forwarding_yc_failed;
     view.lbl_sequence_forwarding_yc_interval = ui.lbl_sequence_forwarding_yc_interval;

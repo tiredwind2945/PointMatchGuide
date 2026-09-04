@@ -87,6 +87,26 @@ QFrame[role="statusbar"] {
     border-radius: 6px;
 }
 
+/* 三种内嵌对点模式共用的固定底栏：结论与详细原因保持清晰层级。 */
+QFrame#frm_pointmatch_status {
+    min-height: 54px;
+}
+
+QFrame#frm_pointmatch_status QLabel#lbl_pointmatch_status_level,
+QFrame#frm_pointmatch_status QLabel#lbl_pointmatch_status_summary {
+    font-weight: 600;
+}
+
+QFrame#frm_pointmatch_status QLabel#lbl_pointmatch_status_source {
+    padding-right: 10px;
+    border-right: 1px solid #1a4d87;
+}
+
+QFrame#frm_pointmatch_status QLabel#lbl_pointmatch_status_detail,
+QFrame#frm_pointmatch_status QLabel#lbl_pointmatch_status_time {
+    font-size: 13px;
+}
+
 /* 已有 flat 分组是面板内部的信息分区，不再叠加一层渐变。 */
 QGroupBox[flat="true"] {
     background: transparent;
