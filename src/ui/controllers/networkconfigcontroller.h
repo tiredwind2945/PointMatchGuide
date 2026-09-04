@@ -62,8 +62,9 @@ public:
     void init();
 
     // ---- 网卡辅助 ----
-    /// 在下拉框中选择指定网卡；网卡不存在时仅记录日志并回退到当前项（不弹窗打断启动）
-    void selectNetcard(QComboBox *cmb, const QString &netcard);
+    /// 选择指定网卡；保存的网卡不存在时清空选择并返回 false，禁止把旧地址
+    /// 静默关联到当前机器的其他网卡。
+    bool selectNetcard(QComboBox *cmb, const QString &netcard);
 
     /// 将所选网卡的真实 IP/掩码/网关回填到输入框
     void fillNetcardInfo(const QString &netcard, QLineEdit *ipLe,
@@ -169,7 +170,8 @@ private:
     bool startConnectionTest(QLineEdit *ipLe, QLineEdit *portLe, int timeoutMs,
                              QPushButton *btn, QTcpSocket *socket, QTimer *timer,
                              bool *testPassedFlag, QLabel *statusLabel,
-                             const QString &title, bool *extraFlag = nullptr);
+                             const QString &title, bool *extraFlag = nullptr,
+                             const QString &localIp = {});
 
     void onTestConnected(QPushButton *btn, QTcpSocket *socket,
                          QLineEdit *ipLe, QLineEdit *portLe,

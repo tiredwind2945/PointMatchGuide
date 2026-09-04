@@ -335,18 +335,23 @@ NetConfigPair NetworkConfigController::netcardConfig(const QString &netcard) con
     return {netcard, info.ip, info.netmask, info.gateway};
 }
 
-void NetworkConfigController::selectNetcard(QComboBox *cmb, const QString &netcard)
+bool NetworkConfigController::selectNetcard(QComboBox *cmb, const QString &netcard)
 {
-    if (netcard.isEmpty())
-        return;
+    if (netcard.isEmpty()) {
+        // 新工程没有历史选择时沿用枚举出的默认项，后续会回填该网卡的
+        // 实际地址；只有明确保存过但已不存在的网卡才进入失效分支。
+        return !cmb->currentText().trimmed().isEmpty();
+    }
     QSignalBlocker blocker(cmb);
     const int idx = cmb->findText(netcard);
     if (idx >= 0) {
         cmb->setCurrentIndex(idx);
+        return true;
     } else {
-        // 网卡不存在时不弹窗打断启动/载入，仅记录日志并回退到当前项
-        qCWarning(logComm, "保存的网卡 %s 在当前机器上不存在，已回退到 %s",
-                  qUtf8Printable(netcard), qUtf8Printable(cmb->currentText()));
+        cmb->setCurrentIndex(-1);
+        qCWarning(logComm, "保存的网卡 %s 在当前机器上不存在，已清空选择",
+                  qUtf8Printable(netcard));
+        return false;
     }
 }
 
@@ -385,7 +390,7 @@ bool NetworkConfigController::startConnectionTest(
     QLineEdit *ipLe, QLineEdit *portLe, int timeoutMs,
     QPushButton *btn, QTcpSocket *socket, QTimer *timer,
     bool *testPassedFlag, QLabel *statusLabel,
-    const QString &title, bool *extraFlag)
+    const QString &title, bool *extraFlag, const QString &localIp)
 {
     QString remoteIp = ipLe->text().trimmed();
     int remotePort = portLe->text().trimmed().toInt();
@@ -399,6 +404,26 @@ bool NetworkConfigController::startConnectionTest(
     if (socket->state() != QAbstractSocket::UnconnectedState)
         socket->abort();
     timer->stop();
+
+    if (!localIp.trimmed().isEmpty()) {
+        QHostAddress localAddress;
+        if (!localAddress.setAddress(localIp.trimmed())
+            || localAddress.protocol() != QAbstractSocket::IPv4Protocol) {
+            btn->setEnabled(true);
+            QMessageBox::warning(m_window, "测试连接", "请输入有效的本机 IP 地址！");
+            return false;
+        }
+        // 测试必须走页面准备应用的本机地址，避免系统默认路由借用其他网卡
+        // 得出与正式 IEC 104 Client 不一致的连通结果。
+        if (!socket->bind(localAddress)) {
+            btn->setEnabled(true);
+            updateConnStatus(statusLabel, "测试失败");
+            QMessageBox::warning(m_window, "测试连接",
+                QString("无法绑定本机地址 %1：%2\n请先确认该地址已配置在所选网卡上。")
+                    .arg(localIp.trimmed(), socket->errorString()));
+            return false;
+        }
+    }
 
     updateConnStatus(statusLabel, "测试中...");
     socket->connectToHost(remoteIp, remotePort);
@@ -414,7 +439,8 @@ void NetworkConfigController::test104Connection()
     if (timeoutMs <= 0) timeoutMs = 3000;
     startConnectionTest(m_view.le_104_remote_ip, m_view.le_104_remote_port, timeoutMs,
         m_view.btn_conntest_104, m_testSocket, m_testTimeoutTimer,
-        &m_104TestPassed, m_view.lbl_connstatus_104, "远动");
+        &m_104TestPassed, m_view.lbl_connstatus_104, "远动", nullptr,
+        m_view.le_104_ip->text());
 }
 
 void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *socket,

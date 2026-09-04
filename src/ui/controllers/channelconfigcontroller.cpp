@@ -92,11 +92,14 @@ void ChannelConfigController::loadIec104ConfigToUi(int projectId)
     const Iec104Config cfg = DBManager::instance().loadIec104Config(projectId);
 
     // 设置网卡（先断开信号避免触发刷新）
-    m_network->selectNetcard(m_view.cmb_104_netcard, cfg.netcard);
+    const bool savedNetcardAvailable =
+        m_network->selectNetcard(m_view.cmb_104_netcard, cfg.netcard);
 
-    m_view.le_104_ip->setText(cfg.ip);
-    m_view.le_104_mask->setText(cfg.mask);
-    m_view.le_104_gateway->setText(cfg.gateway);
+    // 保存的网卡在当前机器不存在时，不得把它的地址静默挂到另一张网卡上。
+    // 远端协议参数仍可回填，本机网络必须由用户重新选择确认。
+    m_view.le_104_ip->setText(savedNetcardAvailable ? cfg.ip : QString());
+    m_view.le_104_mask->setText(savedNetcardAvailable ? cfg.mask : QString());
+    m_view.le_104_gateway->setText(savedNetcardAvailable ? cfg.gateway : QString());
     m_view.le_104_remote_ip->setText(cfg.remoteIp);
     m_view.le_104_remote_port->setText(QString::number(cfg.remotePort));
     m_view.le_104_asdu->setText(QString::number(cfg.asdu));
@@ -109,7 +112,7 @@ void ChannelConfigController::loadIec104ConfigToUi(int projectId)
                         m_view.le_104_ip, m_view.le_104_mask, m_view.le_104_gateway);
 
     // 刷新网卡状态（不触发 slot_104_netcard_changed，避免覆盖已从DB加载的ip/mask/gateway）
-    if (!cfg.netcard.isEmpty())
+    if (savedNetcardAvailable)
         m_network->refreshChannelStatus(0, cfg.netcard);
 }
 
