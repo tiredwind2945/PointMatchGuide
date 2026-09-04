@@ -1,8 +1,10 @@
 # PointMatchGuide 架构说明
 
-本文档是 PointMatchGuide 的统一架构入口，描述系统边界、分层职责、依赖方向、运行时模型、数据边界和主要设计决策。具体协议、业务页面和模块细节由文末链接的专题文档展开。
+本文档是 PointMatchGuide 的统一架构入口，也是系统边界、分层职责、依赖方向、运行时模型、数据边界和主要设计决策的系统级权威来源。`AGENTS.md` 只保留 AI 执行约束和少量高风险架构红线；文末链接的专题文档在各自范围内说明协议、业务页面和模块实现细节，但不得覆盖本文定义的系统级边界。
 
 开发规范、命名规则和代码生成约束见 [AGENTS.md](AGENTS.md)；项目功能、构建与使用入口见 [README.md](README.md)。
+
+状态约定：文中的“当前”“已实现”和“支持”表示现有能力；“待完善”“后续”和“演进”表示目标状态，不得据此假定对应实现已经存在。
 
 ## 1. 系统定位
 
@@ -53,12 +55,12 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 
 工作模式是工程的业务属性，决定本工具承担的通信角色和可用页面，而不只是界面显示选项。
 
-| 模式 | 标识 | 本工具职责 | 当前能力策略 |
+| 模式 | 标识 | 本工具职责 | 实现状态与能力边界 |
 | --- | --- | --- | --- |
-| 站内远动校核 | `station_remote_check` | 同时模拟 104 主站和 61850 间隔层设备 | 启用本地闭环、后台核对及 A/B/C 网配置 |
-| 模拟主站对点 | `master_station_simulation` | 模拟 104 主站，配合继保仪或真实装置发点 | 启用 104 主站能力，不启用本机装置模拟和后台自动核对 |
-| 主厂站自动对点 | `master_station_point_match` | 厂站端执行器和 61850 装置模拟器 | 不启用本机 104 主站判定；外部任务协同是既定边界，仍需独立接口模块完善 |
-| 顺序转发模式 | `sequence_forwarding` | 按 RCD 同类型顺序更新 61850 模型 | 已接入模式选择、顺序持久化、双 Tab 独立执行与本地模型更新；已持久化运行快照、写前标记、逐点结果和尝试记录 |
+| 站内远动校核 | `station_remote_check` | 同时模拟 104 主站和 61850 间隔层设备 | **当前：**启用本地闭环、后台核对及 A/B/C 网配置 |
+| 模拟主站对点 | `master_station_simulation` | 模拟 104 主站，配合继保仪或真实装置发点 | **当前：**启用 104 主站能力，不启用本机装置模拟和后台自动核对 |
+| 主厂站自动对点 | `master_station_point_match` | 厂站端执行器和 61850 装置模拟器 | **当前：**不启用本机 104 主站判定；**待完善：**通过独立接口模块实现外部任务协同 |
+| 顺序转发模式 | `sequence_forwarding` | 按 RCD 同类型顺序更新 61850 模型 | **当前：**已接入模式选择、顺序持久化、双 Tab 独立执行、本地模型更新、运行快照和逐点尝试记录 |
 
 模式能力集中由 `pointmatch/common/core/projectmode.*` 的 `UiPolicy` 表达，主窗口根据策略装配页面和通道。禁止在各业务槽函数中重复散布模式字符串判断。
 
@@ -89,12 +91,12 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 
 ### 4.1 App 与 UI
 
-- `src/app`：程序入口、配置库初始化、主窗口和应用组装；`mainwindowcontrollerbindings.*` 是 `Ui::MainWindow` 到各 Controller 最小 View 的唯一适配点。
+- `src/app`：程序入口、配置库初始化、主窗口和应用组装；`main.cpp` 只负责应用初始化和启动，`mainwindowcontrollerbindings.*` 是 `Ui::MainWindow` 到各 Controller 最小 View 的唯一适配点。
 - `src/app/mainwindow.ui`：五步工作流和主要页面布局。
 - `src/ui/context`：App 层向页面 Controller 提供的最小工程会话端口。
-- `src/ui/components`：主程序与独立工具共享的业务感知复合控件；只依赖共享值类型和 Widgets。
-- `src/ui/dialogs`：跨页面共享的主程序业务对话框，界面优先由 `.ui` 文件定义。
-- `src/ui/pages`：主工作流页面、页面专属复合控件及对话框。
+- `src/ui/components`：主程序与独立工具共享的业务感知复合控件；只依赖共享值类型和 Widgets，不访问 Store、协议栈或应用会话状态。
+- `src/ui/dialogs`：跨页面共享的主程序业务对话框，界面优先由 `.ui` 文件定义；页面、模式和工具专属对话框分别放入对应的 `ui/pages/<page>`、`pointmatch/<mode>/ui` 和 `tools/<tool>`。
+- `src/ui/pages`：主工作流页面、页面专属复合控件及对话框；跨页面纯视觉复用控件放入 `src/ui/widgets`。
 - `src/ui/theme`：主题选择、样式生成和应用，不读取工程业务状态。
 - `src/tools`：可从“全部应用”独立启动的工具及其专属 Core/Protocol/UI。
 - `src/ui/widgets`：可复用控件，不承载工程业务规则。
@@ -105,7 +107,7 @@ UI 只负责展示、采集输入和触发用例，不应包含协议编解码�
 
 - `src/ui/controllers`：连接共享页面信号，调用所属功能 Core、ProjectData、Simulation、Store、Validate 或协议门面，并管理页面状态。
 - `src/pointmatch/*/ui`：编排所属对点模式；共享模式选择和通信适配位于 `pointmatch/common/ui`。
-- `src/ui/models`：保存跨功能复用的 `QAbstractItemModel` 和筛选代理；模拟专属模型位于 `src/simulation/models`。
+- `src/ui/models`：保存跨功能复用的 `QAbstractItemModel` 和筛选代理；功能专属 Model 放入所属模块，例如模拟专属模型位于 `src/simulation/models`。所有 Model 均不得直接访问数据库或协议栈。
 
 Controller 是界面适配层，不是业务规则的最终归属。可复用的判断和状态机应下沉至所属功能 Core 或明确的共享模块，以便脱离 Widget 测试。
 Controller 不得反向依赖 App 层的 `MainWindow` 或生成的 `Ui::MainWindow` 类型：
@@ -139,7 +141,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 仓库不设置通用的顶层 `src/core`。共享规则按所有权归入最接近的功能模块：
 
-- `src/projectdata/pointtypes.h`：跨导入、校验、对点和报告使用的点类型及 IOA 归一化规则。
+- `src/projectdata/pointtypes.h`：供 Store、导入、校验、对点、模拟和报告共同使用的稳定点类型及 IOA 归一化规则；Store 对该文件的类型依赖是允许的共享值类型依赖，不表示 Store 可以依赖 ProjectData 的流程实现。
 - `src/projectdata/matching`：引用、名称及网关通信控制点语义匹配。
 - `src/simulation/core`：点快照、输入记录转换器，以及跨主程序与独立工具复用的 104/61850 模拟规则。
 - `src/simulation/models`：模拟专属 Model/Proxy，只消费值快照。
@@ -154,20 +156,20 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 - `common`：模式标识、`UiPolicy`、通信抽象、选择规则、值判定和公共适配。
 - `stationremotecheck`：站内远动校核及后台核对。
-- `masterstationsimulation`：主站模拟预验收独立工作台编排。
+- `masterstationsimulation`：主站模拟预验收独立工作台的生命周期编排，复用 `tools/iec104client` 的 IEC 104 客户端窗口。
 - `masterstationpointmatch`：主厂站自动对点、模式专属映射/报告和执行记录。
 - `sequenceforwarding`：顺序转发任务、执行记录和页面编排。
 
-模式目录内部按需拆分 `core/`、`store/`、`ui/`。通用协议模拟器、共享报告 Writer 和 DB 门面不归入任一模式。
+模式目录内部按需拆分 `core/`、`store/`、`ui/`。模式 Core 不得依赖同模式 UI；跨模式复用必须提升到 `pointmatch/common` 或现有共享模块。通用协议模拟器、共享报告 Writer 和 DB 门面不归入任一模式。
 
 ### 4.6 ProjectData 与 Report
 
 - `PowerComm::Data`：解析 SCD、RCD、CIME、主站 Excel 点表和后台历史事件，产品侧不保留这些解析器副本。
 - `src/projectdata/import`：管理工程文件目录、复制、登记和导入事务，并在工作线程中编排 PowerComm::Data 解析和 Store 写入。
 - `src/projectdata/matching`：提供 Reference 和点名称语义匹配规则，供校验、映射及对点模式复用。
-- `src/projectdata/mapping`：在独立数据库连接上编排确定性映射重建。
+- `src/projectdata/mapping`：在独立数据库连接上编排确定性映射重建；可以依赖 Store 接口，但不承担表级 CRUD。
 - `src/projectdata/validate`：执行单文件及跨文件规则，并承载异步校验 Worker。
-- `src/report`：集中保存共享报告数据汇总及 Excel/PDF 输出。
+- `src/report`：集中保存共享报告数据汇总及 Excel/PDF 输出；产品侧 Writer 可以适配现有 Widget 输入，但可复用报告规则应优先消费稳定数据结构，且不得将 `QTableWidget` 等 Widgets 类型下沉到 PowerCommCore。
 
 解析器只负责把外部格式转换为稳定领域结构；校验器负责解释结构是否满足工程规则。两者分离后，可以直接构造领域数据测试校验规则，也可以用最小文件样本测试解析器。
 
@@ -175,7 +177,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 ### 4.7 Store 与数据库门面
 
-- `src/store/facade`：`DBManager` 数据库门面，组合配置库、当前工程库和各 Store。
+- `src/store/facade`：`DBManager` 是应用范围的数据库组合门面，组合配置库、当前工程库、通用 Store 和模式专属 Store；它不是可供底层 Store 依赖的通用基础层。
 - `src/store/metadata`：用户、最近工程、工程元数据和导入文件记录。
 - `src/store/configuration`：通道、自动对点参数和点表导入配置。
 - `src/store/pointdata`：IED、点表及映射 CRUD；映射重建流程位于 `src/projectdata/mapping`。
@@ -184,6 +186,10 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 根目录 `database/` 是 SQLite 目标表结构和设计文档，`src/store/` 是运行时持久化代码。二者职责不同，因此代码目录使用 `store`，不使用 `database`。
 
 业务层不直接拼接 SQL，也不持有 UI 状态。数据库代码只面向当前表结构，不承担历史数据库迁移；表结构变化必须同步修改 `database/init_database.sql`。
+
+`DBManager` 作为组合门面可以聚合 `pointmatch/*/store` 及其稳定值类型；该例外不允许 `store/metadata`、`store/configuration` 或 `store/pointdata` 依赖 PointMatch Core/UI，也不允许模式业务逻辑进入 DBManager。
+
+现存兼容边界：`MainWindow` 仍通过 `DBManager::buildRcdToScdMapping` 和 `buildMasterToRcdMapping` 间接调用 `projectdata/mapping/MappingRebuild`，因此当前存在 `App → store/facade → projectdata/mapping` 的兼容链。该入口不是允许扩展的依赖方向；新代码不得继续向 `DBManager` 增加映射业务，调用方应逐步迁移为由 Controller 或导入用例编排 `projectdata/mapping → Store`。
 
 ### 4.8 平台与协议层
 
@@ -205,7 +211,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 - IEC 103 目前不是主程序已交付能力；后续如需接入，必须通过
   PowerCommCore 的公开门面，不在本仓库恢复协议实现副本。
 
-协议层不得依赖 Qt Widgets。协议事件通过 signals/slots 上送，由 Controller 或所属功能 Core 决定如何展示和处理。
+协议层不得依赖 Qt Widgets、页面 Controller 或 Store。协议事件通过 signals/slots 上送，由 Controller 或所属功能 Core 决定如何展示和处理，协议回调不得直接更新 Widget。
 
 ## 5. 依赖规则
 
@@ -213,13 +219,17 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 ```text
 App/UI → PointMatch UI/UI Controllers/UI Models → PointMatch Core/Simulation
+       └──→ Tools UI → Tools Core/Protocol ───┤
                                               ├──→ Store/ProjectData/Validate
                                               └──→ Protocol Facades
 
-Store → SQLite/Qt Sql
-ProjectData → PowerComm::Data、Store、Qt Core
+Store CRUD（metadata/configuration/pointdata）→ SQLite/Qt Sql、ProjectData 共享值类型（仅 `projectdata/pointtypes.h`）
+Store Facade（DBManager）→ 通用 Store、PointMatch 模式 Store 及稳定值类型
+ProjectData Import/Mapping/Validate → PowerComm::Data、Store、Qt Core
 Protocol Facades → Qt Core/Network、第三方协议栈
 ```
+
+上图表示目标依赖方向。当前 `store/facade → projectdata/mapping` 的兼容委托是“Store 与数据库门面”中记录的待治理例外，不得作为新增依赖的依据。
 
 禁止的依赖：
 
@@ -228,6 +238,8 @@ Protocol Facades → Qt Core/Network、第三方协议栈
 - 协议回调直接更新 Widget。
 - UI 绕过 Core/Store，直接修改协议内部状态或数据库表。
 - Parser 同时承担数据库写入；导入 Worker 可以编排“解析 → Store 写入”，但两个职责仍由独立对象完成。
+
+若新功能确需改变上述依赖方向，应先引入领域接口、门面或适配器并同步更新本文档，不得通过包含 UI 头文件或全局单例绕过分层。
 
 ## 6. 运行时与线程模型
 
@@ -322,6 +334,12 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
 
 正式模式没有主站侧结果时，不得用本地闭环结果冒充正式联调结论。
 
+### 8.5 顺序转发
+
+顺序转发通过 `PointMatchTransport` 的异步更新请求与唯一请求编号等待协议回执。共享 PowerCommCore 在 Worker 执行入口使用可取消门闩，确保排队超时或取消后不会迟到写入；已开始的原子更新必须结算真实结果后，才允许结束任务和关闭工程库。
+
+Store 按实际逐点记录计算统计，部分完成与结果未知计入异常。任务表的本轮状态清理和渲染由 `pointmatch/sequenceforwarding/ui/sequenceforwardingtable.*` 承担，不访问数据库，也不包含业务判断。
+
 ## 9. 日志与可观测性
 
 系统日志使用 `QLoggingCategory` 分类；完整协议报文与普通运行日志分离。业务和协议层只发出日志事件，不依赖日志窗口。
@@ -342,7 +360,7 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
 | IEC 61850 适配回归 | 验证客户端界面、Report 解码和模拟策略 | `iec61850clientdialog`、`iec61850reportdecoder`、`iec61850simuhelper` |
 | 现场诊断测试 | 连接真实设备，默认不进入 CTest | `pmg_104_gi_test` |
 
-新增核心逻辑必须覆盖正常、边界和异常输入；跨模块功能应增加集成测试；UI 测试优先验证行为、状态和信号，不测试像素级样式。
+测试覆盖和执行约束以 `AGENTS.md` 为准。测试层级应与生产模块边界一致，UI 测试聚焦行为、状态和信号，不承担像素级样式验证。
 
 生产构建清单与代码模块保持同一边界：`src/CMakeLists.txt` 创建并配置主目标，
 `src/cmake/<module>.cmake` 通过 `target_sources` 维护所属模块的源码。测试目标继续由
@@ -401,9 +419,3 @@ QSqlDatabase 副本；调用方须先结束查询并释放外部连接副本。�
 - [104 协议解析](src/docs/104协议解析.md)：IEC 104 解析和交互细节。
 - [61850 数据模拟需求](src/docs/61850数据模拟需求设计.md)：IEC 61850 模拟需求。
 - [GOOSE 仿真说明](src/docs/GOOSE仿真说明.md)：GOOSE 发布订阅和平台要求。
-
-顺序转发通过 `PointMatchTransport` 的异步更新请求与唯一请求编号等待协议回执。
-共享 PowerCommCore 在 Worker 执行入口使用可取消门闩，确保排队超时/取消后不会迟到写入；
-已开始的原子更新必须结算真实结果后才允许结束任务和关闭工程库。
-Store 按实际逐点记录计算统计，部分完成与结果未知计入异常。任务表的本轮状态清理和渲染
-由 `pointmatch/sequenceforwarding/ui/sequenceforwardingtable.*` 承担，无数据库访问和业务判断。

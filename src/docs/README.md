@@ -52,8 +52,9 @@
 
 | 主题 | 权威来源 |
 | --- | --- |
-| 开发、命名、数据库和测试约束 | `AGENTS.md` |
-| 系统边界、分层和依赖方向 | `ARCHITECTURE.md` |
+| AI 执行、开发、命名、数据库变更和测试约束 | `AGENTS.md` |
+| 系统边界、分层、模块职责、依赖方向、运行时和数据模型 | `ARCHITECTURE.md` |
+| 模块、协议和页面的实现细节 | 本索引列出的对应专题文档；不得覆盖 `ARCHITECTURE.md` 的系统级边界 |
 | 当前交付能力与入口 | `README.md` |
 | SQLite 目标表结构 | `database/init_database.sql` |
 | 实际构建目标与第三方集成 | `src/CMakeLists.txt`、`src/cmake/*.cmake` |
