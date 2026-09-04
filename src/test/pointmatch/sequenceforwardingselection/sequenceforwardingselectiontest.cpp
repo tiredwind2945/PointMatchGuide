@@ -117,6 +117,7 @@ struct Page {
         CONTROL(rdo_sequence_forwarding_manual, QRadioButton);
         CONTROL(lbl_sequence_forwarding_interval, QLabel);
         CONTROL(lbl_sequence_forwarding_retry, QLabel);
+        CONTROL(lbl_sequence_forwarding_status, QLabel);
         CONTROL(lbl_sequence_forwarding_yx_rule, QLabel);
         CONTROL(lbl_sequence_forwarding_yc_interval, QLabel);
         CONTROL(lbl_sequence_forwarding_yc_retry, QLabel);
@@ -155,6 +156,7 @@ struct Page {
         BIND(rdo_sequence_forwarding_manual);
         BIND(lbl_sequence_forwarding_interval);
         BIND(lbl_sequence_forwarding_retry);
+        BIND(lbl_sequence_forwarding_status);
         BIND(lbl_sequence_forwarding_yx_rule);
         BIND(lbl_sequence_forwarding_yc_interval);
         BIND(lbl_sequence_forwarding_yc_retry);
@@ -248,6 +250,8 @@ private slots:
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
     void globalTransferModeAppliesToBothTables();
+    void manualSessionClearsHiddenFilters();
+    void manualDisconnectCancelsCurrentDispatch();
     void referenceColumnsAreHiddenByDefault();
     void masterPointNumberRemovesSavedImportOffset_data();
     void masterPointNumberRemovesSavedImportOffset();
@@ -532,6 +536,64 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
              SequenceForwardingTransferMode::Automatic);
 }
 
+void SequenceForwardingSelectionTest::manualSessionClearsHiddenFilters()
+{
+    QVERIFY(seed(PointType::YX, 2));
+    RecordingTransport transport;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine, [](const QString &) { return true; });
+    auto *table = page.table(PointType::YX);
+    auto *header = qobject_cast<FilterHeaderView *>(table->horizontalHeader());
+    QVERIFY(header);
+
+    QVERIFY(QMetaObject::invokeMethod(header, "filterTextChanged", Qt::DirectConnection,
+                                     Q_ARG(int, MasterName),
+                                     Q_ARG(QString, QStringLiteral("不存在的点名"))));
+    page.ui.chk_sequence_forwarding_yx_failures_only->setChecked(true);
+    QVERIFY(table->isRowHidden(0));
+    QVERIFY(table->isRowHidden(1));
+
+    page.startManualSession();
+    QVERIFY(!page.ui.chk_sequence_forwarding_yx_failures_only->isChecked());
+    QVERIFY(!table->isRowHidden(0));
+    QVERIFY(!table->isRowHidden(1));
+    QCOMPARE(header->filterText(MasterName), QString());
+
+    page.ui.btn_sequence_forwarding_manual_session->click();
+    QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
+             QStringLiteral("开始手动转发"));
+}
+
+void SequenceForwardingSelectionTest::manualDisconnectCancelsCurrentDispatch()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    RecordingTransport transport;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine, [](const QString &) { return true; });
+    page.startManualSession();
+    auto *table = page.table(PointType::YX);
+
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QVERIFY(engine.isRunning());
+    transport.reportReceiverReady = false;
+    transport.pointReady = false;
+    emit transport.channelStateChanged();
+
+    QTRY_VERIFY(!engine.isRunning());
+    QVERIFY(!engine.isPaused());
+    QVERIFY(page.ui.btn_sequence_forwarding_manual_session->isEnabled());
+    QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
+             QStringLiteral("结束转发并生成报告"));
+    QCOMPARE(transport.updateValues.size(), 0);
+    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+        QStringLiteral("本次发送已停止")));
+
+    page.ui.btn_sequence_forwarding_manual_session->click();
+    QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
+             QStringLiteral("开始手动转发"));
+}
+
 void SequenceForwardingSelectionTest::referenceColumnsAreHiddenByDefault()
 {
     QVERIFY(seed(PointType::YX, 1));
@@ -675,6 +737,8 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady()
              type == PointType::YC ? QStringLiteral("1.1") : QString());
     QCOMPARE(transport.updateValues.size(), 0);
     QVERIFY(table->toolTip().startsWith(QStringLiteral("无法转发：")));
+    QVERIFY(page.ui.lbl_sequence_forwarding_status->text().contains(
+        QStringLiteral("无法转发：")));
     QCOMPARE(table->item(0, Reason)->text(), expectedReason);
     QVERIFY(table->item(0, Reason)->toolTip().contains(expectedCode));
 
@@ -888,18 +952,22 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
     transport.completeUpdates = true;
     transport.yxValue = false; // 第一次遥信双击发送合，第二次发送分。
     SequenceForwardingEngine engine(&transport);
-    Page page(&engine);
+    Page page(&engine, [](const QString &) { return true; });
     auto *table = page.table(type);
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("可执行"));
     const qint64 readyIcon = table->item(0, Status)->icon().cacheKey();
     QVERIFY(readyIcon != 0);
     page.startManualSession();
-    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("未执行"));
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("可执行"));
 
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
     QTRY_VERIFY(!engine.isRunning());
     QCOMPARE(transport.updateValues.size(), 1);
+    QCOMPARE(type == PointType::YX
+                 ? page.ui.lbl_sequence_forwarding_yx_succeeded->text()
+                 : page.ui.lbl_sequence_forwarding_yc_succeeded->text(),
+             QStringLiteral("成功：1"));
     if (type == PointType::YX) {
         QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已完成"));
         const qint64 completedIcon = table->item(0, Status)->icon().cacheKey();
@@ -909,6 +977,8 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
                                          Q_ARG(int, 0), Q_ARG(int, MasterName)));
         QTRY_VERIFY(!engine.isRunning());
         QCOMPARE(transport.updateValues.size(), 2);
+        QCOMPARE(page.ui.lbl_sequence_forwarding_yx_succeeded->text(),
+                 QStringLiteral("成功：1"));
     }
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
     const qint64 acceptedIcon = table->item(0, Status)->icon().cacheKey();
@@ -919,6 +989,13 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
     page.ui.btn_sequence_forwarding_manual_session->click();
     QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
              QStringLiteral("开始手动转发"));
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
+
+    // 新建空批次不得把历史验收状态重置为“未执行”，丢弃空批次后也应保持。
+    page.startManualSession();
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
+    page.ui.btn_sequence_forwarding_manual_session->click();
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
     page.controller->reloadTaskTables();
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
 }
@@ -1008,7 +1085,10 @@ void SequenceForwardingSelectionTest::childSignalNames()
         reference(0, 3), "IED") > 0);
     QVERIFY(db.saveRcdMergedMember(project, rcd.id, 4, reference(0, 3), false) > 0);
 
-    Page page;
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine, [](const QString &) { return true; });
     auto *table = page.table(type);
     auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
     auto *header = qobject_cast<FilterHeaderView *>(table->horizontalHeader());
@@ -1036,6 +1116,14 @@ void SequenceForwardingSelectionTest::childSignalNames()
     QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
     QCOMPARE(db.loadRcdPointByPointNo(project, 1).selectedMergedReference, reference(0, 1));
     QCOMPARE(inserted.count(), 0);
+
+    // 任务快照来自页面共用缓存；切换子信号后必须使用刚选中的执行 Reference。
+    page.startManualSession();
+    QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                     Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.lastReference, reference(0, 1));
+    page.ui.btn_sequence_forwarding_manual_session->click();
 }
 
 void SequenceForwardingSelectionTest::duplicateChildNamesStayDistinct()

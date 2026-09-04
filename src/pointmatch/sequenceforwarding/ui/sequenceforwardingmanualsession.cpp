@@ -76,23 +76,28 @@ void SequenceForwardingController::startManualSession()
     m_manualSessionQueueByRcdPoint.clear();
     m_manualSessionItems.clear();
     m_manualSessionAttemptCountByQueue.clear();
+    m_manualSessionResultStatuses.clear();
     for (int index = 0; index < snapshot.size(); ++index) {
         const SequenceForwardingItem &item = snapshot.at(index);
         m_manualSessionQueueByRcdPoint.insert(item.rcdPointId, index + 1);
         m_manualSessionItems.insert(item.rcdPointId, item);
     }
     m_manualSessionInterruptionPending = false;
+    m_manualDispatchLinkLost = false;
     m_persistenceFailed = false;
     m_appliedTransferModes.clear();
+    // 手动批次依靠双击逐点操作。开始前统一展示全部任务，避免既有筛选被锁定后
+    // 形成“快照里有点、页面却无点可点”的死路。
+    clearTaskFilters(m_view.tbw_sequence_forwarding_yx,
+                     m_view.chk_sequence_forwarding_yx_failures_only);
+    clearTaskFilters(m_view.tbw_sequence_forwarding_yc,
+                     m_view.chk_sequence_forwarding_yc_failures_only);
     setRunStatistics(PointType::YX, 0, 0);
     setRunStatistics(PointType::YC, 0, 0);
     for (int pointType : {PointType::YX, PointType::YC}) {
-        QSet<int> sessionIds;
-        for (const auto &item : snapshot) {
-            if (item.pointType == pointType)
-                sessionIds.insert(item.rcdPointId);
-        }
-        SequenceForwardingTable::beginRun(tableForType(m_view, pointType), sessionIds, true);
+        // 开始批次只冻结快照，不重置整表状态；未双击的点继续显示原有
+        // “可执行/已完成/已验收”，真正发送时只更新当前行。
+        applyAcceptanceStatuses(tableForType(m_view, pointType), pointType);
         setStatusText(pointType, QStringLiteral("手动转发已开始，双击主站点名发送。"));
     }
     updateActionButtons();
@@ -150,6 +155,8 @@ void SequenceForwardingController::requestFinishManualSession()
             return;
         }
         clearManualSessionState();
+        applyAcceptanceStatuses(tableForType(m_view, PointType::YX), PointType::YX);
+        applyAcceptanceStatuses(tableForType(m_view, PointType::YC), PointType::YC);
         updateActionButtons();
         return;
     }
@@ -193,6 +200,8 @@ bool SequenceForwardingController::finishManualSession(const QString &state)
         if (!DBManager::instance().discardEmptySequenceForwardingRun(runId))
             return false;
         clearManualSessionState();
+        applyAcceptanceStatuses(tableForType(m_view, PointType::YX), PointType::YX);
+        applyAcceptanceStatuses(tableForType(m_view, PointType::YC), PointType::YC);
         updateActionButtons();
         return true;
     }
@@ -206,6 +215,8 @@ bool SequenceForwardingController::finishManualSession(const QString &state)
         return false;
     }
     clearManualSessionState();
+    applyAcceptanceStatuses(tableForType(m_view, PointType::YX), PointType::YX);
+    applyAcceptanceStatuses(tableForType(m_view, PointType::YC), PointType::YC);
     setStatusText(PointType::YX, QStringLiteral("手动转发已结束，报告已生成。"));
     setStatusText(PointType::YC, QStringLiteral("手动转发已结束，报告已生成。"));
     emit reportDataChanged();
@@ -231,8 +242,10 @@ void SequenceForwardingController::clearManualSessionState()
     m_manualSessionQueueByRcdPoint.clear();
     m_manualSessionItems.clear();
     m_manualSessionAttemptCountByQueue.clear();
+    m_manualSessionResultStatuses.clear();
     m_activeManualAttemptOffset = 0;
     m_manualSessionInterruptionPending = false;
+    m_manualDispatchLinkLost = false;
     m_appliedTransferModes.clear();
 }
 

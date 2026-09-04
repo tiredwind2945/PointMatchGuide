@@ -462,7 +462,10 @@ void SequenceForwardingController::init()
         connect(m_engine, &SequenceForwardingEngine::finished, this,
                 [this](int total, int completed, int succeeded, int failed,
                        SequenceForwardingFinishReason reason) {
-                    const QString summary = reason == SequenceForwardingFinishReason::Completed
+                    const bool manualLinkLost = m_manualDispatchLinkLost;
+                    const QString summary = manualLinkLost
+                        ? QStringLiteral("目标 IED 通信中断，本次发送已停止并按实际回执收口；连接恢复后可重新双击。")
+                        : reason == SequenceForwardingFinishReason::Completed
                         ? QStringLiteral("转发完成：%1/%2，成功：%3，失败：%4")
                               .arg(completed).arg(total).arg(succeeded).arg(failed)
                         : QStringLiteral("转发已停止：已处理：%1/%2，成功：%3，失败：%4")
@@ -475,6 +478,7 @@ void SequenceForwardingController::init()
                         setStatusText(activeType, summary);
                     finishActiveRun(total, completed, succeeded, failed, reason);
                     m_advancingManualYcPointId = 0;
+                    m_manualDispatchLinkLost = false;
                     updateActionButtons();
                 });
         connect(m_engine, &SequenceForwardingEngine::readinessChanged,
@@ -484,7 +488,17 @@ void SequenceForwardingController::init()
                 m_runtimeReasonRefreshTimer.start();
         });
         connect(m_engine, &SequenceForwardingEngine::stateChanged,
-                this, [this](const QString &) { updateActionButtons(); });
+                this, [this](const QString &state) {
+            const bool activeManualDispatch = isManualSessionActive()
+                && m_activeRunId == m_manualSessionRunId;
+            if (state == QLatin1String("已暂停") && activeManualDispatch) {
+                // 手动模式没有继续/停止按钮。目标 IED 在双击与真正派发之间掉线时，
+                // 结束本次子操作，不能把整个手动批次留在无出口的暂停状态。
+                m_manualDispatchLinkLost = true;
+                m_engine->stop();
+            }
+            updateActionButtons();
+        });
     }
     applyTransferMode(PointType::YX);
     applyTransferMode(PointType::YC);
@@ -507,6 +521,37 @@ void SequenceForwardingController::reloadTaskTables()
     m_acceptanceProgress = projectId > 0
         ? DBManager::instance().loadSequenceForwardingAcceptanceProgress(projectId)
         : QHash<int, SequenceForwardingAcceptanceProgress>();
+    m_taskRcdPoints.clear();
+    m_taskRcdPointList.clear();
+    m_taskMasterPoints.clear();
+    m_taskPointMappings.clear();
+    m_taskMappings.clear();
+    m_taskScdByReference.clear();
+    m_taskMergedMembers.clear();
+    m_taskMasterYxOffset = 0;
+    m_taskMasterYcOffset = 0;
+    if (projectId > 0) {
+        // 两个 Tab 共用同一份不可变工程快照，避免在 GUI 线程重复读取整套工程数据。
+        m_taskRcdPointList = DBManager::instance().loadRcdPoints(projectId);
+        m_taskMasterPoints = DBManager::instance().loadMasterPoints(projectId);
+        m_taskPointMappings = DBManager::instance().loadPointMappings(projectId);
+        const auto scdPoints = DBManager::instance().loadScdPoints(projectId);
+        const auto mergedMembers = DBManager::instance().loadRcdMergedMembers(projectId);
+        const auto importConfig = DBManager::instance().loadPointTableImportConfig(
+            projectId, ProjectManager::FT_POINT);
+        m_taskMasterYxOffset = masterPointStoredOffset(PointType::YX, importConfig);
+        m_taskMasterYcOffset = masterPointStoredOffset(PointType::YC, importConfig);
+        for (const auto &rcd : std::as_const(m_taskRcdPointList))
+            m_taskRcdPoints.insert(rcd.id, rcd);
+        for (const auto &mapping : std::as_const(m_taskPointMappings)) {
+            if (mapping.rcdPointId > 0)
+                m_taskMappings[mapping.rcdPointId].append(mapping);
+        }
+        for (const auto &scd : scdPoints)
+            m_taskScdByReference.insert(scd.reference, scd);
+        for (const auto &member : mergedMembers)
+            m_taskMergedMembers[member.rcdPointId].append(member);
+    }
     loadConfig();
     reloadTaskTable(m_view.tbw_sequence_forwarding_yx, PointType::YX);
     reloadTaskTable(m_view.tbw_sequence_forwarding_yc, PointType::YC);
@@ -562,9 +607,16 @@ void SequenceForwardingController::reset()
     m_loadedProjectId = 0;
     m_taskTablesLoaded = false;
     m_taskRcdPoints.clear();
+    m_taskRcdPointList.clear();
+    m_taskMasterPoints.clear();
+    m_taskPointMappings.clear();
     m_taskMappings.clear();
     m_taskScdByReference.clear();
     m_taskMergedMembers.clear();
+    m_taskMasterYxOffset = 0;
+    m_taskMasterYcOffset = 0;
+    m_manualDispatchLinkLost = false;
+    m_manualSessionResultStatuses.clear();
     updateActionButtons();
 }
 
@@ -624,6 +676,21 @@ void SequenceForwardingController::setupFilterHeader(QTableWidget *table)
     // Reference 面向协议排障，业务人员默认只看点号、点名和映射结果。
     table->setColumnHidden(kColumnRcdReference, true);
     table->setColumnHidden(kColumnScdReference, true);
+}
+
+void SequenceForwardingController::clearTaskFilters(QTableWidget *table,
+                                                    QCheckBox *failuresOnly)
+{
+    if (!table || !failuresOnly)
+        return;
+    const QSignalBlocker failuresOnlyBlocker(failuresOnly);
+    failuresOnly->setChecked(false);
+    m_columnFilters.remove(table);
+    if (auto *header = qobject_cast<FilterHeaderView *>(table->horizontalHeader())) {
+        const QSignalBlocker headerBlocker(header);
+        header->clearFilters();
+    }
+    refilterTable(table);
 }
 
 void SequenceForwardingController::refilterTable(QTableWidget *table)
@@ -766,32 +833,15 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     }
 
     const int projectId = DBManager::instance().currentProjectId();
-    const auto rcdPoints = DBManager::instance().loadRcdPoints(projectId);
-    const auto masterPoints = DBManager::instance().loadMasterPoints(projectId);
-    const auto importConfig = DBManager::instance().loadPointTableImportConfig(
-        projectId, ProjectManager::FT_POINT);
-    const int masterPointOffset = masterPointStoredOffset(pointType, importConfig);
-    const auto mappings = DBManager::instance().loadPointMappings(projectId);
-    const auto scdPoints = DBManager::instance().loadScdPoints(projectId);
-    QHash<QString, ScdPointRecord> scdByReference;
-    for (const auto &scd : scdPoints)
-        scdByReference.insert(scd.reference, scd);
-    const auto mergedMembers = DBManager::instance().loadRcdMergedMembers(projectId);
-    QHash<int, QVector<RcdMergedMemberRecord>> membersByRcdPointId;
-    for (const auto &member : mergedMembers)
-        membersByRcdPointId[member.rcdPointId].append(member);
-    QHash<int, QVector<PointMappingRecord>> mappingsByRcdPointId;
-    for (const auto &mapping : mappings) {
-        if (mapping.rcdPointId > 0)
-            mappingsByRcdPointId[mapping.rcdPointId].append(mapping);
-    }
-    QHash<int, RcdPointRecord> rcdById;
-    for (const auto &rcd : rcdPoints)
-        rcdById.insert(rcd.id, rcd);
-    m_taskRcdPoints = rcdById;
-    m_taskMappings = mappingsByRcdPointId;
-    m_taskScdByReference = scdByReference;
-    m_taskMergedMembers = membersByRcdPointId;
+    const auto &rcdPoints = m_taskRcdPointList;
+    const auto &masterPoints = m_taskMasterPoints;
+    const auto &mappings = m_taskPointMappings;
+    const auto &rcdById = m_taskRcdPoints;
+    const auto &mappingsByRcdPointId = m_taskMappings;
+    const auto &scdByReference = m_taskScdByReference;
+    const auto &membersByRcdPointId = m_taskMergedMembers;
+    const int masterPointOffset = pointType == PointType::YX
+        ? m_taskMasterYxOffset : m_taskMasterYcOffset;
     QHash<int, MasterPointRecord> masterById;
     for (const auto &mp : masterPoints)
         masterById.insert(mp.id, mp);
@@ -1251,24 +1301,16 @@ QVector<SequenceForwardingItem> SequenceForwardingController::buildItems(
     if (rcdPointIds.isEmpty() || !DBManager::instance().isProjectOpen())
         return snapshot;
 
-    const int projectId = DBManager::instance().currentProjectId();
-    QHash<int, QVector<PointMappingRecord>> mappingsByRcdPointId;
-    for (const auto &mapping : DBManager::instance().loadPointMappings(projectId)) {
-        if (mapping.rcdPointId > 0)
-            mappingsByRcdPointId[mapping.rcdPointId].append(mapping);
-    }
-    QHash<QString, ScdPointRecord> scdByReference;
-    for (const auto &scd : DBManager::instance().loadScdPoints(projectId))
-        scdByReference.insert(scd.reference, scd);
-    for (const auto &rcd : DBManager::instance().loadRcdPoints(projectId)) {
+    for (auto it = m_taskRcdPoints.cbegin(); it != m_taskRcdPoints.cend(); ++it) {
+        const RcdPointRecord &rcd = it.value();
         if (rcd.pointType != pointType || !rcdPointIds.contains(rcd.id))
             continue;
-        const auto candidates = mappingsByRcdPointId.value(rcd.id);
+        const auto candidates = m_taskMappings.value(rcd.id);
         if (candidates.size() != 1)
             continue;
-        const bool mergedChildInUse = usesMergedChild(rcd, scdByReference);
+        const bool mergedChildInUse = usesMergedChild(rcd, m_taskScdByReference);
         const PointMappingRecord mapping = effectiveMapping(
-            rcd, candidates.constFirst(), scdByReference);
+            rcd, candidates.constFirst(), m_taskScdByReference);
         const GatewayNetworkTarget gatewayTarget = gatewayNetworkTarget(rcd.reference);
         const bool validGateway = gatewayTarget.isValid() && mapping.id > 0;
         const bool validScdTarget = mapping.id > 0 && mapping.scdPointId > 0
@@ -1755,6 +1797,16 @@ void SequenceForwardingController::updateRowState(const SequenceForwardingResult
     QTableWidget *table = tableForType(m_view, result.item.pointType);
     SequenceForwardingTable::applyResult(table, record);
     applyAcceptanceStatuses(table, result.item.pointType);
+    const bool manualSessionDispatch = isManualSessionActive()
+        && m_activeRunId == m_manualSessionRunId;
+    if (manualSessionDispatch) {
+        const QString previous = m_manualSessionResultStatuses.value(result.item.rcdPointId);
+        if (previous == QLatin1String("COMPLETED"))
+            --m_runSucceededCounts[result.item.pointType];
+        else if (!previous.isEmpty() && previous != QLatin1String("PENDING"))
+            --m_runFailedCounts[result.item.pointType];
+        m_manualSessionResultStatuses.insert(result.item.rcdPointId, result.status);
+    }
     if (result.status == QLatin1String("COMPLETED"))
         ++m_runSucceededCounts[result.item.pointType];
     else if (result.status != QLatin1String("PENDING"))
@@ -1900,8 +1952,13 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
 
 void SequenceForwardingController::setStatusText(int pointType, const QString &text)
 {
-    // 当前界面将任务统计单独展示，状态信息保留在任务表提示中，
-    // 避免覆盖“总数 / 可执行 / 未映射”三个固定统计标签。
+    const QString typePrefix = pointType == PointType::YX ? QStringLiteral("遥信：")
+        : pointType == PointType::YC ? QStringLiteral("遥测：") : QString();
+    if (m_view.lbl_sequence_forwarding_status) {
+        m_view.lbl_sequence_forwarding_status->setText(typePrefix + text);
+        m_view.lbl_sequence_forwarding_status->setToolTip(typePrefix + text);
+    }
+    // 同时保留表格提示，兼容鼠标悬停和既有自动化测试。
     QTableWidget *table = tableForType(m_view, pointType);
     table->setToolTip(text);
     table->setStatusTip(text);

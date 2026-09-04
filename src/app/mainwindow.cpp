@@ -209,20 +209,24 @@ void MainWindow::initUI()
         m_logWindow->raise();
         m_logWindow->activateWindow();
     });
-    const auto stopCommunicationServices = [this]() {
-        // 先以明确原因停止所有业务任务，再关闭底层通信；避免状态被解释为正常完成。
+    const std::function<void()> stopProtocolServices = [this]() {
+        if (m_simu104Ctrl)
+            m_simu104Ctrl->disconnectChannel();
+        if (m_simu61850Ctrl)
+            m_simu61850Ctrl->stopServer();
+    };
+    const auto stopCommunicationServices = [this, stopProtocolServices]() {
+        // 先以明确原因停止所有业务任务；顺序转发的在途原子更新结算后，
+        // 才能关闭底层通信，否则真实回执可能在 Server 关停期间丢失。
         if (m_stationCheckCtrl)
             m_stationCheckCtrl->handleAllChannelsDisconnected();
         if (m_masterStationPointMatchController)
             m_masterStationPointMatchController->handleAllChannelsDisconnected();
         if (m_sequenceForwardingController)
             m_sequenceForwardingController->interruptManualSession();
-        if (m_sequenceForwardingEngine)
-            m_sequenceForwardingEngine->stop();
-        if (m_simu104Ctrl)
-            m_simu104Ctrl->disconnectChannel();
-        if (m_simu61850Ctrl)
-            m_simu61850Ctrl->stopServer();
+        if (deferUntilSequenceStopped(stopProtocolServices))
+            return;
+        stopProtocolServices();
     };
     connect(ui->btn_disconnect_all, &QPushButton::clicked,
             this, stopCommunicationServices);

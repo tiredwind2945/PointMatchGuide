@@ -70,8 +70,8 @@ Simu61850Controller::Simu61850Controller(const Simu61850View &view, QWidget *win
     , m_window(window)
     , m_mode(mode)
 {
-    // 所有模式都以目标 IED 的任一已启用 Report 的 Association 作为转发前提；
-    // 工程配置中的源 IP 仅用于在界面中标识远动机和监控后台角色。
+    // 转发只要求目标 IED 存在 Association；RptEna/RCB 状态用于会话观测，
+    // 不作为本地模型更新门禁。工程源 IP 仅用于标识远动机和监控后台角色。
 }
 
 Simu61850Controller::~Simu61850Controller()

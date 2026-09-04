@@ -41,6 +41,7 @@ struct SequenceForwardingView
     QDoubleSpinBox *dsb_sequence_forwarding_yc_offset = nullptr;
     QLabel *lbl_sequence_forwarding_interval = nullptr;
     QLabel *lbl_sequence_forwarding_retry = nullptr;
+    QLabel *lbl_sequence_forwarding_status = nullptr;
     QLabel *lbl_sequence_forwarding_yc_executable = nullptr;
     QLabel *lbl_sequence_forwarding_yc_failed = nullptr;
     QLabel *lbl_sequence_forwarding_yc_interval = nullptr;
@@ -96,6 +97,7 @@ signals:
 private:
     void setupTable(QTableWidget *table);
     void setupFilterHeader(QTableWidget *table);
+    void clearTaskFilters(QTableWidget *table, QCheckBox *failuresOnly);
     void reloadTaskTable(QTableWidget *table, int pointType);
     void refilterTable(QTableWidget *table);
     void refilterRow(QTableWidget *table, int row);
@@ -183,12 +185,16 @@ private:
     QHash<int, int> m_manualSessionAttemptCountByQueue;
     int m_activeManualAttemptOffset = 0;
     bool m_manualSessionInterruptionPending = false;
+    /// 手动单点因目标链路丢失进入暂停时，自动取消本次发送并保留手动批次。
+    bool m_manualDispatchLinkLost = false;
     bool m_persistenceFailed = false;
     bool m_resetPending = false;
     QHash<QTableWidget *, QHash<int, QString>> m_columnFilters;
     /// 两个 Tab 独立记录本轮已落地的逐点结果，供失败筛选和统计展示。
     QHash<int, int> m_runSucceededCounts;
     QHash<int, int> m_runFailedCounts;
+    /// 手动批次按 RCD 点保存最新终态，统计与报告的“每点最终结果”口径一致。
+    QHash<int, QString> m_manualSessionResultStatuses;
     /// 双击单点的下一次发送值；以稳定的 RCD 主键保存，页面重载不丢失。
     QHash<int, QVariant> m_manualValues;
     int m_manualValuesProjectId = 0;
@@ -207,7 +213,12 @@ private:
     QHash<int, QPair<bool, bool>> m_appliedTransferModes;
     /// 当前任务表对应的数据快照；导入/工程刷新时替换，单行编辑不再全库重读。
     QHash<int, RcdPointRecord> m_taskRcdPoints;
+    QVector<RcdPointRecord> m_taskRcdPointList;
+    QVector<MasterPointRecord> m_taskMasterPoints;
+    QVector<PointMappingRecord> m_taskPointMappings;
     QHash<int, QVector<PointMappingRecord>> m_taskMappings;
     QHash<QString, ScdPointRecord> m_taskScdByReference;
     QHash<int, QVector<RcdMergedMemberRecord>> m_taskMergedMembers;
+    int m_taskMasterYxOffset = 0;
+    int m_taskMasterYcOffset = 0;
 };

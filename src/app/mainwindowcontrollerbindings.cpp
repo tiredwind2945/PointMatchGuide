@@ -256,6 +256,7 @@ SequenceForwardingView sequenceForwarding(Ui::MainWindow &ui)
     view.dsb_sequence_forwarding_yc_offset = ui.dsb_sequence_forwarding_yc_offset;
     view.lbl_sequence_forwarding_interval = ui.lbl_sequence_forwarding_interval;
     view.lbl_sequence_forwarding_retry = ui.lbl_sequence_forwarding_retry;
+    view.lbl_sequence_forwarding_status = ui.lbl_sequence_forwarding_status;
     view.lbl_sequence_forwarding_yc_executable = ui.lbl_sequence_forwarding_yc_executable;
     view.lbl_sequence_forwarding_yc_failed = ui.lbl_sequence_forwarding_yc_failed;
     view.lbl_sequence_forwarding_yc_interval = ui.lbl_sequence_forwarding_yc_interval;

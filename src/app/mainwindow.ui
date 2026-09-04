@@ -4257,6 +4257,19 @@
                 </layout>
                </item>
                <item>
+                <widget class="QLabel" name="lbl_sequence_forwarding_status">
+                 <property name="toolTip">
+                  <string>显示顺序转发操作结果和错误原因</string>
+                 </property>
+                 <property name="text">
+                  <string>就绪</string>
+                 </property>
+                 <property name="textInteractionFlags">
+                  <set>Qt::TextSelectableByMouse</set>
+                 </property>
+                </widget>
+               </item>
+               <item>
                 <widget class="QTabWidget" name="tab_sequence_forwarding_type">
                  <property name="currentIndex">
                   <number>0</number>
@@ -4309,7 +4322,7 @@
                      <item>
                       <widget class="QLabel" name="lbl_sequence_forwarding_yx_failed">
                        <property name="text">
-                        <string>失败：0</string>
+                        <string>异常：0</string>
                        </property>
                       </widget>
                      </item>
@@ -4482,7 +4495,7 @@
                      <item>
                       <widget class="QLabel" name="lbl_sequence_forwarding_yc_failed">
                        <property name="text">
-                        <string>失败：0</string>
+                        <string>异常：0</string>
                        </property>
                       </widget>
                      </item>
