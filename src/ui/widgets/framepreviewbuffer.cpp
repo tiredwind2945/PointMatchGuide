@@ -2,6 +2,7 @@
 #include "simulation/core/simucommunicationeventpolicy.h"
 
 #include <QListWidget>
+#include <QEvent>
 #include <QSaveFile>
 #include <QSignalBlocker>
 #include <QTextStream>
@@ -17,6 +18,8 @@ FramePreviewBuffer::FramePreviewBuffer(QListWidget *view, QObject *parent)
     m_timer.setSingleShot(true);
     m_timer.setInterval(RefreshIntervalMs);
     connect(&m_timer, &QTimer::timeout, this, &FramePreviewBuffer::flush);
+    if (m_view)
+        m_view->installEventFilter(this);
 }
 
 void FramePreviewBuffer::enqueue(const QByteArray &raw, bool sent, int originalBytes,
@@ -32,8 +35,17 @@ void FramePreviewBuffer::enqueue(const QByteArray &raw, bool sent, int originalB
     m_pending.enqueue({raw.left(MaxPreviewBytes),
                        observedAt.isValid() ? observedAt : QDateTime::currentDateTime(),
                        qMax(originalBytes, raw.size()), sent, function.trimmed()});
-    if (!m_timer.isActive())
+    if (m_view->isVisible() && !m_timer.isActive())
         m_timer.start();
+}
+
+bool FramePreviewBuffer::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_view && event->type() == QEvent::Show
+        && !m_pending.isEmpty() && !m_timer.isActive()) {
+        m_timer.start();
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 void FramePreviewBuffer::discardPending()
@@ -114,6 +126,9 @@ void FramePreviewBuffer::flush()
         discardPending();
         return;
     }
+    // 页面不可见时只保留有界的最新帧，显示后再分批渲染。
+    if (!m_view->isVisible())
+        return;
     const int frameCount = qMin(FramesPerBatch, m_pending.size());
     const quint64 omitted = m_omitted;
     m_omitted = 0;

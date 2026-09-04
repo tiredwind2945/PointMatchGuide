@@ -8,6 +8,7 @@
 #include <QTimer>
 
 class QListWidget;
+class QEvent;
 
 /// 原始帧仅作有界的界面预览；协议收发和完整通信日志不经过此队列。
 /// 所有方法在界面线程调用，接入突发只入队，不逐帧布局和滚动。
@@ -37,6 +38,7 @@ signals:
     void batchDisplayed(int frameCount, quint64 omitted);
 
 private:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void flush();
     struct Frame {
         QByteArray preview;

@@ -20,6 +20,7 @@ class Iec61850UiBurstTest final : public QObject
     Q_OBJECT
 private slots:
     void previewBurstYieldsToUi();
+    void hiddenPreviewDefersRendering();
     void previewBoundsAndLifecycle();
     void filtersAndExportsVisibleFrames();
     void communicationEventsAreTimestampedAndBounded();
@@ -33,13 +34,14 @@ private slots:
 void Iec61850UiBurstTest::previewBurstYieldsToUi()
 {
     QListWidget view;
+    view.show();
     QPushButton button;
     FramePreviewBuffer preview(&view);
     QSignalSpy batches(&preview, &FramePreviewBuffer::batchDisplayed);
     QSignalSpy clicks(&button, &QPushButton::clicked);
     QElapsedTimer elapsed;
     elapsed.start();
-    // 模型目录读取可产生大量非 GI 报文；即使隐藏报文页也不能逐帧做界面工作。
+    // 模型目录读取可产生大量非 GI 报文；可见页也必须分批让出事件循环。
     for (int i = 0; i < 10000; ++i)
         preview.enqueue(QByteArray::number(i), i % 2 == 0);
     QCOMPARE(view.count(), 0);
@@ -65,9 +67,29 @@ void Iec61850UiBurstTest::previewBurstYieldsToUi()
             << "ms; UI click delivered; batches:" << batches.count();
 }
 
+void Iec61850UiBurstTest::hiddenPreviewDefersRendering()
+{
+    QListWidget view;
+    FramePreviewBuffer preview(&view);
+    QSignalSpy batches(&preview, &FramePreviewBuffer::batchDisplayed);
+    for (int i = 0; i < FramePreviewBuffer::MaxPendingFrames + 20; ++i)
+        preview.enqueue(QByteArray::number(i), true);
+
+    QTest::qWait(FramePreviewBuffer::RefreshIntervalMs + 30);
+    QCOMPARE(view.count(), 0);
+    QCOMPARE(preview.pendingFrameCount(), FramePreviewBuffer::MaxPendingFrames);
+    QCOMPARE(batches.count(), 0);
+
+    view.show();
+    QTRY_COMPARE(preview.pendingFrameCount(), 0);
+    QVERIFY(!batches.isEmpty());
+    QCOMPARE(batches.first().at(1).toULongLong(), quint64(20));
+}
+
 void Iec61850UiBurstTest::previewBoundsAndLifecycle()
 {
     QListWidget view;
+    view.show();
     FramePreviewBuffer preview(&view);
     QSignalSpy batches(&preview, &FramePreviewBuffer::batchDisplayed);
     preview.enqueue({}, true);
@@ -97,6 +119,7 @@ void Iec61850UiBurstTest::previewBoundsAndLifecycle()
     QTRY_COMPARE(batches.count(), previousBatches + 1);
 
     auto destroyedView = std::make_unique<QListWidget>();
+    destroyedView->show();
     FramePreviewBuffer orphan(destroyedView.get());
     orphan.enqueue("frame", true);
     destroyedView.reset();
@@ -108,6 +131,7 @@ void Iec61850UiBurstTest::previewBoundsAndLifecycle()
 void Iec61850UiBurstTest::filtersAndExportsVisibleFrames()
 {
     QListWidget view;
+    view.show();
     FramePreviewBuffer preview(&view);
     preview.enqueue(QByteArray::fromHex("0102"), true, 0,
                     QDateTime(QDate(2026, 9, 1), QTime(12, 0, 0, 1)),

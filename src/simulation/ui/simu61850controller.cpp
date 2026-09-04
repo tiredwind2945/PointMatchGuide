@@ -88,6 +88,12 @@ bool Simu61850Controller::eventFilter(QObject *obj, QEvent *ev)
     // 窗口首次 Show 后应用拆分器默认宽度（IED 树 240px）
     if (obj == m_window && ev->type() == QEvent::Show && !m_61850SplitterApplied)
         apply61850SplitterDefault();
+    if (obj == m_view.clientSessions && ev->type() == QEvent::Show
+        && (m_clientSessionRowsDirty || m_clientSessionStatsDirty
+            || !m_clientSessionStateDirtyIds.isEmpty())) {
+        // Show 事件发生在父页面恢复布局期间，下一轮事件再更新可避免嵌套布局。
+        QTimer::singleShot(0, this, &Simu61850Controller::updateClientSessionTable);
+    }
     return QObject::eventFilter(obj, ev);
 }
 
@@ -198,8 +204,11 @@ void Simu61850Controller::init()
         m_view.clientSessions->setEditTriggers(QAbstractItemView::NoEditTriggers);
         m_view.clientSessions->setSelectionBehavior(QAbstractItemView::SelectRows);
         m_view.clientSessions->setAlternatingRowColors(true);
+        // 行号缓存依赖 Association 的稳定顺序；会话表没有排序业务需求。
+        m_view.clientSessions->setSortingEnabled(false);
         m_view.clientSessions->horizontalHeader()->setStretchLastSection(true);
         m_view.clientSessions->verticalHeader()->setVisible(false);
+        m_view.clientSessions->installEventFilter(this);
     }
     m_view.frames->configure({}, QStringLiteral("IEC61850报文"));
     m_clientSessionRefreshTimer = std::make_unique<QTimer>(this).release();
@@ -582,6 +591,9 @@ void Simu61850Controller::shutdown()
     m_clientReportControls.clear();
     m_clientSubmittedReportCounts.clear();
     m_clientLastReportTimes.clear();
+    m_clientSessionRowsDirty = true;
+    m_clientSessionStatsDirty = true;
+    m_clientSessionStateDirtyIds.clear();
     m_pendingReportControlEnabledCount = 0;
     m_pendingReportControlDisabledCount = 0;
     m_giSummaryAccumulator.clear();
@@ -884,6 +896,7 @@ void Simu61850Controller::reloadClientReadinessConfig()
             }
         }
     }
+    m_clientSessionRowsDirty = true;
     updateClientSessionTable();
     updateStatsBar();
     emit reportReadinessChanged();
@@ -1444,6 +1457,9 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
         m_clientReportControls.clear();
         m_clientSubmittedReportCounts.clear();
         m_clientLastReportTimes.clear();
+        m_clientSessionRowsDirty = true;
+        m_clientSessionStatsDirty = true;
+        m_clientSessionStateDirtyIds.clear();
         m_pendingReportControlEnabledCount = 0;
         m_pendingReportControlDisabledCount = 0;
         m_giSummaryAccumulator.clear();
@@ -1474,6 +1490,7 @@ void Simu61850Controller::onAssociationConnected(
     // 在 A/B 网建立多条连接时断开错删。
     if (association.associationId != 0)
         m_clientAssociations.insert(association.associationId, association);
+    m_clientSessionRowsDirty = true;
     refreshAssociationPointState(association.iedName);
     emit clientCountChanged(clientCount());
     emit reportReadinessChanged();
@@ -1490,6 +1507,8 @@ void Simu61850Controller::onAssociationDisconnected(
     m_clientReportControls.remove(association.associationId);
     m_clientSubmittedReportCounts.remove(association.associationId);
     m_clientLastReportTimes.remove(association.associationId);
+    m_clientSessionRowsDirty = true;
+    m_clientSessionStateDirtyIds.remove(association.associationId);
     refreshAssociationPointState(association.iedName);
     emit clientCountChanged(clientCount());
     emit reportReadinessChanged();
@@ -1518,6 +1537,7 @@ void Simu61850Controller::onReportControlStateChanged(
         reportControls.remove(state.reportReference);
     if (reportControls.isEmpty())
         m_clientReportControls.remove(associationId);
+    m_clientSessionStateDirtyIds.insert(associationId);
     if (state.reportEnabled)
         ++m_pendingReportControlEnabledCount;
     else
@@ -1535,6 +1555,7 @@ void Simu61850Controller::onReportSubmitted(
         return;
     ++m_clientSubmittedReportCounts[associationId];
     m_clientLastReportTimes.insert(associationId, dispatch.submittedAt);
+    m_clientSessionStatsDirty = true;
     // 报告频率可能很高，仅批量更新汇总和表格，不逐条添加业务事件。
     scheduleClientSessionTableRefresh();
 }

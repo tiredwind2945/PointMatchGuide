@@ -7,6 +7,7 @@
 #include <QBrush>
 #include <QDateTime>
 #include <QHeaderView>
+#include <QPalette>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTimer>
@@ -43,51 +44,86 @@ void Simu61850Controller::updateClientSessionTable()
 {
     if (!m_view.clientSessions)
         return;
+    if (!m_clientSessionRowsDirty && !m_clientSessionStatsDirty
+        && m_clientSessionStateDirtyIds.isEmpty())
+        return;
+    // 61850 高级页长期隐藏时只保留最新状态，不触发 QTableWidget 布局和绘制。
+    if (!m_view.clientSessions->isVisible())
+        return;
+
+    const QList<quint64> associationIds = m_clientAssociations.keys();
+    const bool rebuildRows = m_clientSessionRowsDirty
+        || associationIds != m_clientSessionRowIds
+        || m_view.clientSessions->rowCount() != associationIds.size();
     const QSignalBlocker blocker(m_view.clientSessions);
     const bool updatesEnabled = m_view.clientSessions->updatesEnabled();
-    const bool sortingEnabled = m_view.clientSessions->isSortingEnabled();
     m_view.clientSessions->setUpdatesEnabled(false);
-    m_view.clientSessions->setSortingEnabled(false);
-    m_view.clientSessions->setRowCount(0);
-    const QList<quint64> associationIds = m_clientAssociations.keys();
-    for (quint64 associationId : associationIds) {
-        const PowerComm::Iec61850::AssociationInfo association =
-            m_clientAssociations.value(associationId);
-        const int row = m_view.clientSessions->rowCount();
-        m_view.clientSessions->insertRow(row);
-        const Iec61850ClientRole role = Iec61850ClientReadinessPolicy::roleForRemoteIp(
-            association.remoteIp, m_clientReadinessConfig);
-        const QSet<QString> reportControls = m_clientReportControls.value(associationId);
-        QStringList reportReferences = reportControls.values();
-        reportReferences.sort();
+    if (rebuildRows)
+        m_view.clientSessions->setRowCount(associationIds.size());
+
+    const auto setCell = [this](int row, int column, const QString &text) {
+        QTableWidgetItem *item = m_view.clientSessions->item(row, column);
+        if (!item) {
+            item = new QTableWidgetItem;
+            m_view.clientSessions->setItem(row, column, item);
+        }
+        if (item->text() != text)
+            item->setText(text);
+        if (item->toolTip() != text)
+            item->setToolTip(text);
+        return item;
+    };
+
+    for (int row = 0; row < associationIds.size(); ++row) {
+        const quint64 associationId = associationIds.at(row);
         const quint64 submittedCount = m_clientSubmittedReportCounts.value(associationId);
         const QDateTime lastReportAt = m_clientLastReportTimes.value(associationId);
-        const QString iedAndLeg = association.networkLeg.isEmpty()
-            ? association.iedName
-            : QStringLiteral("%1 / %2网").arg(association.iedName, association.networkLeg);
-        const QString reportState = reportReferences.isEmpty()
-            ? QStringLiteral("未启用")
-            : QStringLiteral("已启用（%1）").arg(reportReferences.join(QStringLiteral("；")));
-        const QStringList cells{
-            Iec61850ClientReadinessPolicy::roleName(role),
-            QString::number(associationId), association.remoteIp, iedAndLeg,
-            QStringLiteral("已连接"), reportState, QString::number(submittedCount),
-            lastReportAt.isValid()
-                ? lastReportAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
-                : QStringLiteral("---")};
-        for (int column = 0; column < cells.size(); ++column) {
-            auto item = std::make_unique<QTableWidgetItem>(cells.at(column));
-            item->setToolTip(cells.at(column));
-            if (column == 0) {
-                item->setForeground(role == Iec61850ClientRole::Unknown
-                    ? QBrush(QColor(200, 110, 0)) : QBrush(Qt::darkGreen));
-            } else if (column == 5 && reportReferences.isEmpty()) {
-                item->setForeground(QBrush(QColor(200, 110, 0)));
+        if (rebuildRows) {
+            const PowerComm::Iec61850::AssociationInfo association =
+                m_clientAssociations.value(associationId);
+            const Iec61850ClientRole role = Iec61850ClientReadinessPolicy::roleForRemoteIp(
+                association.remoteIp, m_clientReadinessConfig);
+            const int reportControlCount = m_clientReportControls.value(associationId).size();
+            const QString iedAndLeg = association.networkLeg.isEmpty()
+                ? association.iedName
+                : QStringLiteral("%1 / %2网").arg(association.iedName, association.networkLeg);
+            const QString reportState = reportControlCount == 0
+                ? QStringLiteral("未启用")
+                : QStringLiteral("已启用（%1 条）").arg(reportControlCount);
+            const QStringList cells{
+                Iec61850ClientReadinessPolicy::roleName(role),
+                QString::number(associationId), association.remoteIp, iedAndLeg,
+                QStringLiteral("已连接"), reportState};
+            for (int column = 0; column < cells.size(); ++column) {
+                QTableWidgetItem *item = setCell(row, column, cells.at(column));
+                if (column == 0) {
+                    item->setForeground(role == Iec61850ClientRole::Unknown
+                        ? QBrush(QColor(200, 110, 0)) : QBrush(Qt::darkGreen));
+                } else if (column == 5) {
+                    item->setForeground(reportControlCount == 0
+                        ? QBrush(QColor(200, 110, 0))
+                        : QBrush(m_view.clientSessions->palette().color(QPalette::Text)));
+                }
             }
-            m_view.clientSessions->setItem(row, column, item.release());
+        } else if (m_clientSessionStateDirtyIds.contains(associationId)) {
+            const int reportControlCount = m_clientReportControls.value(associationId).size();
+            QTableWidgetItem *item = setCell(
+                row, 5, reportControlCount == 0 ? QStringLiteral("未启用")
+                                                : QStringLiteral("已启用（%1 条）")
+                                                      .arg(reportControlCount));
+            item->setForeground(reportControlCount == 0
+                ? QBrush(QColor(200, 110, 0))
+                : QBrush(m_view.clientSessions->palette().color(QPalette::Text)));
         }
+        setCell(row, 6, QString::number(submittedCount));
+        setCell(row, 7, lastReportAt.isValid()
+            ? lastReportAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
+            : QStringLiteral("---"));
     }
-    m_view.clientSessions->setSortingEnabled(sortingEnabled);
+    m_clientSessionRowIds = associationIds;
+    m_clientSessionRowsDirty = false;
+    m_clientSessionStatsDirty = false;
+    m_clientSessionStateDirtyIds.clear();
     m_view.clientSessions->setUpdatesEnabled(updatesEnabled);
 }
 
@@ -95,7 +131,9 @@ void Simu61850Controller::scheduleClientSessionTableRefresh()
 {
     if (!m_clientSessionRefreshTimer || m_clientSessionRefreshTimer->isActive())
         return;
-    m_clientSessionRefreshTimer->start(200);
+    // 会话统计用于观测，不参与转发门禁；1 秒合并足以保持可读性，并显著降低
+    // 300+ Association 周期报告时的主线程表格更新频率。
+    m_clientSessionRefreshTimer->start(1000);
 }
 
 void Simu61850Controller::refreshAssociationPointState(const QString &iedName)
@@ -136,8 +174,10 @@ void Simu61850Controller::onTrafficSnapshot(
         m_clientSubmittedReportCounts[id] += report.submittedCount;
         m_clientLastReportTimes[id] = report.lastSubmittedAt;
     }
-    if (!snapshot.reports.isEmpty())
+    if (!snapshot.reports.isEmpty()) {
+        m_clientSessionStatsDirty = true;
         scheduleClientSessionTableRefresh();
+    }
     m_receivedFrames += snapshot.receivedFrames;
     m_sentFrames += snapshot.sentFrames;
     m_omittedFramePreviews += snapshot.omittedPreviews;

@@ -64,6 +64,30 @@ QIcon drawExecutionStatusIcon(SequenceForwardingTable::ExecutionStatusVisual vis
     }
     return QIcon(pixmap);
 }
+
+void applyResultRow(QTableWidget *table, int row,
+                    const SequenceForwardingResultRecord &result)
+{
+    using namespace SequenceForwardingTable;
+    put(table, row, StatusColumn, SequenceForwardingPolicy::resultStatusText(result.status));
+    auto *status = table->item(row, StatusColumn);
+    const bool pending = result.status == QLatin1String("PENDING");
+    status->setForeground(pending ? QApplication::palette().color(QPalette::Text)
+        : result.status == QLatin1String("COMPLETED") ? QColor(0, 128, 0)
+                                                       : QColor(190, 35, 35));
+    if (result.status == QLatin1String("COMPLETED"))
+        status->setIcon(executionStatusIcon(ExecutionStatusVisual::Completed));
+    status->setToolTip(result.reason);
+    put(table, row, SentValueColumn, pending ? QString() : result.sentValue);
+    const ReasonKind reasonKind = result.status == QLatin1String("COMPLETED")
+        ? ReasonKind::None
+        : pending ? ReasonKind::NotExecuted : ReasonKind::ExecutionFailure;
+    setReason(table, row,
+              result.status == QLatin1String("COMPLETED") ? QString() : result.reason,
+              reasonKind);
+    put(table, row, FinishedAtColumn, pending ? QString()
+        : result.finishedAt.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss")));
+}
 }
 
 QIcon SequenceForwardingTable::executionStatusIcon(ExecutionStatusVisual visual)
@@ -134,22 +158,15 @@ void SequenceForwardingTable::applyResult(QTableWidget *table,
     for (int row = 0; row < table->rowCount(); ++row) {
         if (pointId(table, row) != result.rcdPointId)
             continue;
-        put(table, row, StatusColumn, SequenceForwardingPolicy::resultStatusText(result.status));
-        auto *status = table->item(row, StatusColumn);
-        const bool pending = result.status == QLatin1String("PENDING");
-        status->setForeground(pending ? QApplication::palette().color(QPalette::Text)
-            : result.status == QLatin1String("COMPLETED") ? QColor(0, 128, 0) : QColor(190, 35, 35));
-        if (result.status == QLatin1String("COMPLETED"))
-            status->setIcon(executionStatusIcon(ExecutionStatusVisual::Completed));
-        status->setToolTip(result.reason);
-        put(table, row, SentValueColumn, pending ? QString() : result.sentValue);
-        const ReasonKind reasonKind = result.status == QLatin1String("COMPLETED")
-            ? ReasonKind::None
-            : pending ? ReasonKind::NotExecuted : ReasonKind::ExecutionFailure;
-        setReason(table, row,
-                  result.status == QLatin1String("COMPLETED") ? QString() : result.reason,
-                  reasonKind);
-        put(table, row, FinishedAtColumn, pending ? QString()
-            : result.finishedAt.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss")));
+        applyResultRow(table, row, result);
     }
+}
+
+void SequenceForwardingTable::applyResultAtRow(
+    QTableWidget *table, int row, const SequenceForwardingResultRecord &result)
+{
+    if (!table || row < 0 || row >= table->rowCount())
+        return;
+    const QSignalBlocker blocker(table);
+    applyResultRow(table, row, result);
 }

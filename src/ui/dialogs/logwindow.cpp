@@ -23,6 +23,8 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QShowEvent>
+#include <QSignalBlocker>
 
 namespace {
 const char *kLevelNames[] = {"Debug", "Info", "Warning", "Error"};
@@ -63,32 +65,64 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
     connect(ui->table, &QTableWidget::customContextMenuRequested,
             this, &LogWindow::onCopyContextMenu);
 
-    // 回填创建前的历史日志：messageLogged 信号不会重发，
-    // 窗口创建前的消息从 LogManager 的会话缓冲读取（否则弹窗打开时为空）
-    const auto history = m_logger->recentMessages();
-    for (const auto &e : history) {
-        appendRow(e.time, e.level, e.category, e.text);
-        addModule(e.category);
-    }
-    // 回填完成后统一按内容+padding 自适应前三列（Interactive 模式下手动列宽）
-    resizeTableColumnsToContents(ui->table);
+    // 首次显示时再回填历史。LogWindow 对象会常驻，关闭后不能继续维护隐藏表格。
 }
 
 void LogWindow::onMessage(const QDateTime &time, int level,
                           const QString &category, const QString &text)
 {
+    if (!isVisible()) {
+        m_refreshWhenShown = true;
+        return;
+    }
     appendRow(time, level, category, text);
     addModule(category);
     if (ui->autoScroll->isChecked())
         ui->table->scrollToBottom();
 }
 
+void LogWindow::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    if (m_refreshWhenShown)
+        reloadRecentMessages();
+}
+
+void LogWindow::reloadRecentMessages()
+{
+    const auto history = m_logger->recentMessages();
+    const QSignalBlocker blocker(ui->table);
+    const bool updatesEnabled = ui->table->updatesEnabled();
+    ui->table->setUpdatesEnabled(false);
+    ui->table->setRowCount(0);
+    m_modules.clear();
+    for (const auto &entry : history) {
+        if (m_viewClearedAt.isValid() && entry.time <= m_viewClearedAt)
+            continue;
+        appendRow(entry.time, entry.level, entry.category, entry.text);
+        if (!entry.category.isEmpty())
+            m_modules.insert(entry.category);
+    }
+    refreshModuleCombo();
+    onFilterChanged();
+    resizeTableColumnsToContents(ui->table);
+    ui->table->setUpdatesEnabled(updatesEnabled);
+    if (ui->autoScroll->isChecked())
+        ui->table->scrollToBottom();
+    m_refreshWhenShown = false;
+}
+
 void LogWindow::appendRow(const QDateTime &time, int level,
                           const QString &category, const QString &text)
 {
-    // 上限控制：超限时移除最旧一行
-    if (ui->table->rowCount() >= kMaxRows)
-        ui->table->removeRow(0);
+    // 批量淘汰最旧行，避免达到上限后每条消息都触发一次全表前移。
+    if (ui->table->rowCount() >= kMaxRows) {
+        const bool updatesEnabled = ui->table->updatesEnabled();
+        ui->table->setUpdatesEnabled(false);
+        for (int i = 0; i < kTrimRows; ++i)
+            ui->table->removeRow(0);
+        ui->table->setUpdatesEnabled(updatesEnabled);
+    }
 
     const int row = ui->table->rowCount();
     ui->table->insertRow(row);
@@ -142,6 +176,8 @@ void LogWindow::addModule(const QString &category)
 void LogWindow::clearTable()
 {
     ui->table->setRowCount(0);
+    m_viewClearedAt = QDateTime::currentDateTime();
+    m_refreshWhenShown = false;
     m_modules.clear();
     ui->moduleFilter->blockSignals(true);
     ui->moduleFilter->clear();

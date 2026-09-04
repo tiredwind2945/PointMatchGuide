@@ -73,6 +73,14 @@ int main(int argc, char **argv)
     ok &= table.item(1, StatusColumn)->text() == QStringLiteral("部分完成")
         && table.item(1, ReasonColumn)->text() == QStringLiteral("执行失败：上一轮原因")
         && table.item(1, SentValueColumn)->text() == QStringLiteral("分");
+    // 运行期已有 RCD 行索引时只改指定行，不再扫描或误改同 ID 投影行。
+    table.item(0, StatusColumn)->setText(QStringLiteral("保留"));
+    result.status = QStringLiteral("COMPLETED");
+    result.sentValue = QStringLiteral("合");
+    applyResultAtRow(&table, 1, result);
+    ok &= table.item(0, StatusColumn)->text() == QStringLiteral("保留")
+        && table.item(1, StatusColumn)->text() == QStringLiteral("已完成")
+        && table.item(1, SentValueColumn)->text() == QStringLiteral("合");
     if (!ok)
         qCritical() << "Run reset/stop projection retained stale or incomplete row data";
     return ok ? 0 : 1;

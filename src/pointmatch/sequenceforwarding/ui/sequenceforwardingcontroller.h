@@ -103,6 +103,7 @@ private:
     void setupFilterHeader(QTableWidget *table);
     void clearTaskFilters(QTableWidget *table, QCheckBox *failuresOnly);
     void reloadTaskTable(QTableWidget *table, int pointType);
+    QVector<int> rowsForRcdPointId(QTableWidget *table, int rcdPointId) const;
     void refilterTable(QTableWidget *table);
     void refilterRow(QTableWidget *table, int row);
     /// 只保存用户确认的子信号并更新对应行，不重建整个任务表。
@@ -198,6 +199,8 @@ private:
     bool m_persistenceFailed = false;
     bool m_resetPending = false;
     QHash<QTableWidget *, QHash<int, QString>> m_columnFilters;
+    /// 运行期按稳定 RCD 主键直达展示行，避免每次双击和回执都遍历千行任务表。
+    QHash<QTableWidget *, QHash<int, QVector<int>>> m_taskRowsByRcdPointId;
     /// 两个 Tab 独立记录本轮已落地的逐点结果，供失败筛选和统计展示。
     QHash<int, int> m_runSucceededCounts;
     QHash<int, int> m_runFailedCounts;

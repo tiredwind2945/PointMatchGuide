@@ -569,20 +569,18 @@ void SequenceForwardingController::init()
         connect(m_engine, &SequenceForwardingEngine::pointStarted, this,
                 [this](int index, int total, const SequenceForwardingItem &item) {
                     QTableWidget *table = tableForType(m_view, item.pointType);
-                    for (int row = 0; row < table->rowCount(); ++row) {
-                        if (rcdPointIdForRow(table, row) == item.rcdPointId) {
-                            setStatusItem(table, row, kColumnExecutionStatus,
-                                          QStringLiteral("执行中（%1/%2）").arg(index).arg(total),
-                                          StatusTone::Progress);
-                            // 手动双击时保持用户当前视口和选择，避免发送后表格跳动；
-                            // 自动任务仍跟随当前执行点，便于观察长队列进度。
-                            if (!isManualTransferMode()) {
-                                table->selectRow(row);
-                                table->scrollToItem(table->item(row, kColumnExecutionStatus),
-                                                    QAbstractItemView::PositionAtCenter);
-                            }
-                            break;
-                        }
+                    const QVector<int> rows = rowsForRcdPointId(table, item.rcdPointId);
+                    for (int row : rows) {
+                        setStatusItem(table, row, kColumnExecutionStatus,
+                                      QStringLiteral("执行中（%1/%2）").arg(index).arg(total),
+                                      StatusTone::Progress);
+                    }
+                    // 手动双击时保持用户当前视口和选择，避免发送后表格跳动；
+                    // 自动任务仍跟随当前执行点，便于观察长队列进度。
+                    if (!isManualTransferMode() && !rows.isEmpty()) {
+                        table->selectRow(rows.first());
+                        table->scrollToItem(table->item(rows.first(), kColumnExecutionStatus),
+                                            QAbstractItemView::PositionAtCenter);
                     }
                     setStatusText(item.pointType, QStringLiteral("正在转发：%1（%2/%3）")
                                   .arg(item.pointName).arg(index).arg(total));
@@ -591,12 +589,8 @@ void SequenceForwardingController::init()
                 [this](int index, int total, const SequenceForwardingItem &item,
                        PointMatchReadiness readiness) {
                     QTableWidget *table = tableForType(m_view, item.pointType);
-                    for (int row = 0; row < table->rowCount(); ++row) {
-                        if (rcdPointIdForRow(table, row) == item.rcdPointId) {
-                            setRuntimeUnavailableReason(table, row, readiness);
-                            break;
-                        }
-                    }
+                    for (int row : rowsForRcdPointId(table, item.rcdPointId))
+                        setRuntimeUnavailableReason(table, row, readiness);
                     setStatusText(item.pointType,
                         QStringLiteral("自动转发已暂停：队列第 %1/%2 项，%3，原因：%4。"
                                        "连接恢复后点击“继续”；如需修改选择，请先停止本轮。")
@@ -678,6 +672,7 @@ void SequenceForwardingController::reloadTaskTables()
         return;
     m_runtimeReasonRefreshTimer.stop();
     m_runtimeUnavailableRows.clear();
+    m_taskRowsByRcdPointId.clear();
     const int projectId = DBManager::instance().isProjectOpen()
         ? DBManager::instance().currentProjectId() : 0;
     if (m_manualValuesProjectId != projectId) {
@@ -772,6 +767,7 @@ void SequenceForwardingController::reset()
     m_acceptanceProgress.clear();
     m_runtimeReasonRefreshTimer.stop();
     m_runtimeUnavailableRows.clear();
+    m_taskRowsByRcdPointId.clear();
     m_advancingManualYcPointId = 0;
     m_loadedProjectId = 0;
     m_taskTablesLoaded = false;
@@ -1006,6 +1002,7 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     table->setUpdatesEnabled(false);
     table->blockSignals(true);
     table->setRowCount(0);
+    m_taskRowsByRcdPointId[table].clear();
 
     if (!DBManager::instance().isProjectOpen()) {
         setStatusText(pointType, QStringLiteral("未打开工程。"));
@@ -1095,6 +1092,8 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
         selectItem->setData(kRoleExecutable, executable);
         selectItem->setData(kRoleRcdPointId, spec.rcdPointId);
         table->setItem(row, kColumnSelect, selectItem.release());
+        if (spec.rcdPointId > 0)
+            m_taskRowsByRcdPointId[table][spec.rcdPointId].append(row);
         // 主站点表信息只作参考展示；数据库点号已在导入时叠加本类型偏移，页面将其扣除，
         // 不回写 master_point，也不改变仍以 RCD 为准的转发逻辑。
         setTextItem(table, row, kColumnMasterPointNo,
@@ -1257,6 +1256,12 @@ void SequenceForwardingController::reloadTaskTable(QTableWidget *table, int poin
     applyTransferMode(pointType);
     setTaskTableInteractionLocked(table, false);
     table->setUpdatesEnabled(updatesEnabled);
+}
+
+QVector<int> SequenceForwardingController::rowsForRcdPointId(
+    QTableWidget *table, int rcdPointId) const
+{
+    return m_taskRowsByRcdPointId.value(table).value(rcdPointId);
 }
 
 void SequenceForwardingController::selectMergedChild(QTableWidget *table, int pointType,
@@ -1666,6 +1671,7 @@ bool SequenceForwardingController::setManualValueForRow(QTableWidget *table, int
     if (rcdPointId <= 0)
         return false;
 
+    const QSignalBlocker blocker(table);
     if (pointType == PointType::YX) {
         bool yxValue = false;
         if (!SequenceForwardingPolicy::manualYxValue(value, yxValue))
@@ -1682,7 +1688,7 @@ bool SequenceForwardingController::setManualValueForRow(QTableWidget *table, int
         if (QTableWidgetItem *display = table->item(row, kColumnConfiguredValue))
             display->setText(text);
     }
-    if (updateActions)
+    if (updateActions && !isManualSessionActive())
         updateActionButtons();
     return true;
 }
@@ -1707,12 +1713,8 @@ void SequenceForwardingController::advanceSingleManualYcValue(
         return;
     }
     QTableWidget *table = tableForType(m_view, PointType::YC);
-    for (int row = 0; row < table->rowCount(); ++row) {
-        if (rcdPointIdForRow(table, row) == result.item.rcdPointId) {
-            setManualValueForRow(table, PointType::YC, row, nextValue);
-            return;
-        }
-    }
+    for (int row : rowsForRcdPointId(table, result.item.rcdPointId))
+        setManualValueForRow(table, PointType::YC, row, nextValue, false);
 }
 
 void SequenceForwardingController::syncFailedSingleYxValue(
@@ -1729,12 +1731,8 @@ void SequenceForwardingController::syncFailedSingleYxValue(
         return;
     }
     QTableWidget *table = tableForType(m_view, PointType::YX);
-    for (int row = 0; row < table->rowCount(); ++row) {
-        if (rcdPointIdForRow(table, row) == result.item.rcdPointId) {
-            setManualValueForRow(table, PointType::YX, row, currentValue);
-            return;
-        }
-    }
+    for (int row : rowsForRcdPointId(table, result.item.rcdPointId))
+        setManualValueForRow(table, PointType::YX, row, currentValue, false);
 }
 
 bool SequenceForwardingController::ensureSinglePointManualValue(QTableWidget *table,
@@ -1883,7 +1881,7 @@ bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
         snapshot[0].initialValue = singleInitialYxValue;
     }
     const SequenceForwardingConfig savedConfig = currentConfig();
-    if (!DBManager::instance().saveSequenceForwardingConfig(
+    if (!manualSessionDispatch && !DBManager::instance().saveSequenceForwardingConfig(
             DBManager::instance().currentProjectId(), savedConfig)) {
         setStatusText(pointType, QStringLiteral("无法保存发送参数，未开始转发。"));
         return false;
@@ -1978,9 +1976,12 @@ void SequenceForwardingController::updateActionButtons()
         }
         return qMakePair(hasChecked, hasOrdinaryPoint);
     };
-    const auto yxSelection = checkedSelection(m_view.tbw_sequence_forwarding_yx);
-    const auto ycSelection = checkedSelection(m_view.tbw_sequence_forwarding_yc);
     const bool automatic = !isManualTransferMode();
+    // 手动批次和运行期的按钮状态不依赖勾选项，不再因每个状态单元格变化扫描两张表。
+    const auto yxSelection = automatic && !running && !manualSession
+        ? checkedSelection(m_view.tbw_sequence_forwarding_yx) : qMakePair(false, false);
+    const auto ycSelection = automatic && !running && !manualSession
+        ? checkedSelection(m_view.tbw_sequence_forwarding_yc) : qMakePair(false, false);
     m_view.btn_sequence_forwarding_yx_start->setEnabled(automatic && !running
         && yxSelection.first);
     m_view.btn_sequence_forwarding_yc_start->setEnabled(automatic && !running
@@ -2043,7 +2044,9 @@ void SequenceForwardingController::updateRowState(const SequenceForwardingResult
     record.reason = result.reason;
     record.finishedAt = result.finishedAt;
     QTableWidget *table = tableForType(m_view, result.item.pointType);
-    SequenceForwardingTable::applyResult(table, record);
+    const QVector<int> rows = rowsForRcdPointId(table, result.item.rcdPointId);
+    for (int row : rows)
+        SequenceForwardingTable::applyResultAtRow(table, row, record);
     if (result.status == QLatin1String("COMPLETED"))
         applyAcceptanceStatus(table, result.item.pointType, result.item.rcdPointId);
     const bool manualSessionDispatch = isManualSessionActive()
@@ -2073,10 +2076,9 @@ void SequenceForwardingController::applyAcceptanceStatus(
         || !progress.value(rcdPointId).isAccepted(pointType)) {
         return;
     }
-    for (int row = 0; row < table->rowCount(); ++row) {
+    for (int row : rowsForRcdPointId(table, rcdPointId)) {
         const QTableWidgetItem *selection = table->item(row, kColumnSelect);
-        if (rcdPointIdForRow(table, row) != rcdPointId || !selection
-            || !selection->data(kRoleExecutable).toBool()) {
+        if (!selection || !selection->data(kRoleExecutable).toBool()) {
             continue;
         }
         setStatusItem(table, row, kColumnExecutionStatus, QStringLiteral("已验收"),
@@ -2214,7 +2216,8 @@ void SequenceForwardingController::finishActiveRun(int total, int completed, int
             record.status = QStringLiteral("UNKNOWN");
             record.reason = QStringLiteral("最终记录保存失败，请核对实际模型状态");
         }
-        SequenceForwardingTable::applyResult(table, record);
+        for (int row : rowsForRcdPointId(table, record.rcdPointId))
+            SequenceForwardingTable::applyResultAtRow(table, row, record);
         if (record.status == QLatin1String("COMPLETED"))
             applyAcceptanceStatus(table, m_activePointType, record.rcdPointId);
     }

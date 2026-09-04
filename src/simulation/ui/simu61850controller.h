@@ -4,6 +4,7 @@
 #include "platform/network/common/iec61850networkhealth.h"
 
 #include <QObject>
+#include <QList>
 #include <QMap>
 #include <QSet>
 #include <QElapsedTimer>
@@ -296,6 +297,11 @@ private:
     QMap<quint64, QSet<QString>> m_clientReportControls;
     QMap<quint64, quint64> m_clientSubmittedReportCounts;
     QMap<quint64, QDateTime> m_clientLastReportTimes;
+    /// 会话表使用稳定 Association 行，报告流量只更新计数列；隐藏页延迟到显示时刷新。
+    QList<quint64> m_clientSessionRowIds;
+    bool m_clientSessionRowsDirty = true;
+    bool m_clientSessionStatsDirty = true;
+    QSet<quint64> m_clientSessionStateDirtyIds;
     int m_pendingReportControlEnabledCount = 0;
     int m_pendingReportControlDisabledCount = 0;
     Iec61850GiSummaryAccumulator m_giSummaryAccumulator;

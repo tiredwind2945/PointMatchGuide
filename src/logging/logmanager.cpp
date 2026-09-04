@@ -51,7 +51,9 @@ QStringList defaultReleaseFilterRules()
         // PowerCommCore 使用 powercomm.* 命名空间；只关闭 log.* 会让 MMS 原始
         // 报文 Debug 在 Release 中继续逐帧做 hex 转换和日志入队。
         rules << QStringLiteral("log.*.debug=false")
-              << QStringLiteral("powercomm.*.debug=false");
+              << QStringLiteral("powercomm.*.debug=false")
+              // 旧协议栈仍有未分类 qDebug；Release 默认关闭，避免报文期持续入队。
+              << QStringLiteral("default.debug=false");
     }
 #endif
     return rules;

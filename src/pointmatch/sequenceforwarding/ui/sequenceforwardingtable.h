@@ -42,4 +42,7 @@ void setReason(QTableWidget *table, int row, const QString &detail, ReasonKind k
 void beginRun(QTableWidget *table, const QSet<int> &selectedRcdIds,
               bool preserveUnselected = false);
 void applyResult(QTableWidget *table, const SequenceForwardingResultRecord &result);
+/// 已知稳定行号时只更新该行，避免连续手动转发反复扫描整张任务表。
+void applyResultAtRow(QTableWidget *table, int row,
+                      const SequenceForwardingResultRecord &result);
 }
