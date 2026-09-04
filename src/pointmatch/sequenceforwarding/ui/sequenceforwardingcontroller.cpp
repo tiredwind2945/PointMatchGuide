@@ -676,7 +676,9 @@ void SequenceForwardingController::setupFilterHeader(QTableWidget *table)
     filterHeader->setSortIndicatorShown(false);
     connect(filterHeader, &FilterHeaderView::filterTextChanged, this,
             [this, table](int column, const QString &text) {
-        if (m_engine && m_engine->isRunning())
+        // 自动任务运行中保持画面稳定；手动批次的快照已固定，过滤仅改变可见行，
+        // 不会改变转发范围，因此必须允许操作者继续查找点位。
+        if (m_engine && m_engine->isRunning() && !isManualSessionActive())
             return;
         const QString filter = text.trimmed();
         if (filter.isEmpty())
@@ -707,8 +709,8 @@ void SequenceForwardingController::clearTaskFilters(QTableWidget *table,
 
 void SequenceForwardingController::refilterTable(QTableWidget *table)
 {
-    // 运行期间任务集合已创建为 Engine 快照，筛选变化不应改变操作者对当前任务的认知。
-    if (m_engine && m_engine->isRunning())
+    // 自动任务运行期间保持画面稳定；手动批次允许按显示条件继续定位点位。
+    if (m_engine && m_engine->isRunning() && !isManualSessionActive())
         return;
 
     for (int row = 0; row < table->rowCount(); ++row)
@@ -784,8 +786,11 @@ void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *t
     // 运行期间只冻结会改变任务快照的控件，仍允许选行、滚动和复制。
     // NoSelection 会让不可执行点静默返回后看起来像整张表被卡死。
     table->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    if (QHeaderView *header = table->horizontalHeader())
-        header->setEnabled(!locked);
+    if (QHeaderView *header = table->horizontalHeader()) {
+        // 手动批次会持续较长时间，且依赖过滤快速定位待发送点。此时只冻结会
+        // 修改任务快照的勾选框和子信号选择，表头过滤始终可用。
+        header->setEnabled(!locked || isManualSessionActive());
+    }
 
     for (int row = 0; row < table->rowCount(); ++row) {
         QTableWidgetItem *selectItem = table->item(row, kColumnSelect);

@@ -562,6 +562,14 @@ void SequenceForwardingSelectionTest::manualSessionClearsHiddenFilters()
     QVERIFY(!table->isRowHidden(0));
     QVERIFY(!table->isRowHidden(1));
     QCOMPARE(header->filterText(MasterName), QString());
+    QVERIFY(header->isEnabled());
+
+    // 手动批次快照固定后，表头过滤仍是纯显示操作，必须能继续定位点位。
+    QVERIFY(QMetaObject::invokeMethod(header, "filterTextChanged", Qt::DirectConnection,
+                                     Q_ARG(int, MasterName),
+                                     Q_ARG(QString, QStringLiteral("master 0"))));
+    QVERIFY(!table->isRowHidden(0));
+    QVERIFY(table->isRowHidden(1));
 
     page.ui.btn_sequence_forwarding_manual_session->click();
     QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
