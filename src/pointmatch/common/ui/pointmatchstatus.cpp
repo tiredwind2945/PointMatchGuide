@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QFrame>
 #include <QLabel>
+#include <QSizePolicy>
 #include <QStyle>
 #include <QVariant>
 
@@ -49,6 +50,14 @@ bool isComplete(const PointMatchStatusView &view)
         && view.detail && view.time;
 }
 
+void makeMessageLabelShrinkable(QLabel *label)
+{
+    QSizePolicy policy = label->sizePolicy();
+    policy.setHorizontalPolicy(QSizePolicy::Ignored);
+    label->setSizePolicy(policy);
+    label->setMinimumWidth(0);
+}
+
 } // namespace
 
 void PointMatchStatus::activate(const PointMatchStatusView &view,
@@ -59,6 +68,10 @@ void PointMatchStatus::activate(const PointMatchStatusView &view,
 {
     if (!isComplete(view))
         return;
+    // 详情可能包含点名、Reference 和处理建议。忽略其横向 sizeHint，避免长消息
+    // 撑宽整个主页面并把同页操作按钮挤出窗口；完整文本仍保留在悬浮提示中。
+    makeMessageLabelShrinkable(view.summary);
+    makeMessageLabelShrinkable(view.detail);
     const QString previous = view.container->property(kActiveSourceProperty).toString();
     view.container->setProperty(kActiveSourceProperty, sourceKey);
     view.container->show();

@@ -157,8 +157,12 @@ void NetworkToolDialog::setupConnections()
         const QString path = QFileDialog::getSaveFileName(
             this, QStringLiteral("导出排障报告"), QString(),
             QStringLiteral("Markdown (*.md);;文本文件 (*.txt)"));
-        if (!path.isEmpty())
+        if (!path.isEmpty()) {
+            auto settings = m_controller->settings();
+            settings.lastTarget = ui->le_target->text().trimmed();
+            m_controller->setSettings(settings);
             m_controller->exportReport(path);
+        }
     });
 
     // ── Controller 信号 ──
@@ -205,10 +209,19 @@ void NetworkToolDialog::setupConnections()
             this, [this](ToolState state) {
         static const char *states[] = {"就绪", "检测中", "抓包中", "异常"};
         const int idx = static_cast<int>(state);
+        m_toolState = state;
         ui->lbl_tool_status->setText(QStringLiteral("状态：%1")
             .arg(QString::fromUtf8(states[idx])));
         ui->btn_capture_start->setEnabled(state != ToolState::Capturing);
         ui->btn_capture_stop->setEnabled(state == ToolState::Capturing);
+        if (state == ToolState::Capturing) {
+            m_captureRunning = true;
+            ui->lbl_capture_status->setText(m_capturePacketCount == 0
+                ? QStringLiteral("正在抓包…")
+                : QStringLiteral("已捕获 %1 个数据包").arg(m_capturePacketCount));
+        } else if (m_captureRunning) {
+            m_captureRunning = false;
+        }
     });
     connect(m_controller.get(), &NetworkToolController::taskRunningChanged,
             this, [this](TaskType task, bool running) {
@@ -221,16 +234,53 @@ void NetworkToolDialog::setupConnections()
             ui->btn_quick_61850->setEnabled(!running);
             ui->btn_tcp_probe_start->setEnabled(!running);
             ui->btn_interface_probe->setEnabled(!running);
+        } else if (task == TaskType::Diagnosis) {
+            ui->btn_diagnose->setEnabled(!running && ui->cmb_scenario->currentIndex() < 2);
+        } else if (task == TaskType::LocalPortLookup) {
+            ui->btn_local_port->setEnabled(!running);
+            ui->btn_refresh->setEnabled(!running);
+        } else if (task == TaskType::ArpLookup) {
+            ui->btn_arp_refresh->setEnabled(!running);
+            ui->btn_refresh->setEnabled(!running);
+        } else if (task == TaskType::RouteAnalysis) {
+            ui->btn_refresh->setEnabled(!running);
+            ui->btn_interface_details->setEnabled(!running);
+        } else if (task == TaskType::PacketCapture || task == TaskType::CaptureSave) {
+            ui->btn_capture_save->setEnabled(!running);
+        }
+    });
+
+    connect(m_controller.get(), &NetworkToolController::operationFinished,
+            this, [this](const OperationResult &result) {
+        if (result.task != TaskType::PacketCapture) return;
+        ui->lbl_capture_status->setText(result.success
+            ? QStringLiteral("抓包已停止，共 %1 个数据包").arg(m_capturePacketCount)
+            : QStringLiteral("抓包异常：%1").arg(result.summary));
+    });
+
+    connect(m_controller.get(), &NetworkToolController::packetCountChanged,
+            this, [this](quint64 packetCount) {
+        m_capturePacketCount = packetCount;
+        if (m_toolState == ToolState::Capturing) {
+            ui->lbl_capture_status->setText(packetCount == 0
+                ? QStringLiteral("正在抓包…")
+                : QStringLiteral("已捕获 %1 个数据包").arg(packetCount));
         }
     });
 
     connect(m_controller.get(), &NetworkToolController::routeAnalysisReady,
             this, [this](const RouteAnalysisResult &result) {
-        ui->txb_route_analysis->setText(formatRouteAnalysis(result));
+        const QString formatted = formatRouteAnalysis(result);
+        const QString existing = ui->txb_route_analysis->toPlainText();
+        ui->txb_route_analysis->setText(existing.isEmpty()
+            ? formatted : existing + QStringLiteral("\n\n") + formatted);
     });
     connect(m_controller.get(), &NetworkToolController::diagnosisReady,
             this, [this](const DiagnosisReport &report) {
-        QString text = QStringLiteral("诊断目标：%1\n").arg(report.target);
+        const QString scenario = report.scenario == Scenario::Iec61850
+            ? QStringLiteral("IEC 61850 MMS") : QStringLiteral("IEC 104");
+        QString text = QStringLiteral("诊断目标：%1\n场景：%2\n")
+            .arg(report.target, scenario);
         for (const DiagnosisStep &step : report.steps) {
             text += QStringLiteral("%1 %2：%3\n")
                 .arg(step.passed ? QStringLiteral("✓") : QStringLiteral("✕"),
@@ -257,6 +307,7 @@ void NetworkToolDialog::applyCommonTarget()
 
 void NetworkToolDialog::applyScenarioDefaults(int index)
 {
+    ui->btn_diagnose->setEnabled(index < 2);
     if (index >= 2)
         return;
     const int port = index == 0 ? 2404 : 102;
@@ -298,10 +349,21 @@ void NetworkToolDialog::showInterfaceDetails()
     QString detail;
     for (const NetworkInterfaceInfo &iface : interfaces) {
         detail += QStringLiteral("── %1 ──\n").arg(iface.name);
+        detail += QStringLiteral("  系统描述：%1\n").arg(
+            iface.description.isEmpty() ? QStringLiteral("-") : iface.description);
+        detail += QStringLiteral("  状态：%1\n").arg(iface.state);
         detail += QStringLiteral("  IPv4 地址：%1\n").arg(iface.ipv4Address);
         detail += QStringLiteral("  子网掩码：%1\n").arg(iface.netmask);
+        detail += QStringLiteral("  默认网关：%1\n").arg(
+            iface.gateway.isEmpty() ? QStringLiteral("-") : iface.gateway);
+        detail += QStringLiteral("  DNS：%1\n").arg(
+            iface.dns.isEmpty() ? QStringLiteral("-") : iface.dns);
         detail += QStringLiteral("  MAC 地址：%1\n").arg(iface.macAddress);
-        detail += QStringLiteral("  状态：%1\n").arg(iface.state);
+        detail += QStringLiteral("  MTU：%1\n").arg(iface.mtu > 0
+            ? QString::number(iface.mtu) : QStringLiteral("-"));
+        detail += QStringLiteral("  速率：%1\n").arg(iface.speedBitsPerSecond > 0
+            ? QStringLiteral("%1 Mbps").arg(iface.speedBitsPerSecond / 1000.0 / 1000.0, 0, 'f', 0)
+            : QStringLiteral("-"));
         detail += QStringLiteral("  Interface Index：%1\n\n").arg(iface.interfaceIndex);
     }
 
@@ -326,15 +388,7 @@ void NetworkToolDialog::showRouteAnalysis()
 {
     const QString target = ui->le_target->text().trimmed();
     if (target.isEmpty()) return;
-
-    const RouteAnalysisResult result = m_controller->analyzeTargetRoute(target);
-    const QString formatted = formatRouteAnalysis(result);
-    const QString existing = ui->txb_route_analysis->toPlainText();
-    if (existing.isEmpty()) {
-        ui->txb_route_analysis->setText(formatted);
-    } else {
-        ui->txb_route_analysis->setText(existing + QStringLiteral("\n\n") + formatted);
-    }
+    m_controller->requestRouteAnalysis(target);
 }
 
 void NetworkToolDialog::appendLog(const LogEntry &entry)

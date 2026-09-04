@@ -1618,6 +1618,40 @@
                     </property>
                    </widget>
                   </item>
+                  <item>
+                   <widget class="QToolButton" name="btn_refresh_104_netcards">
+                    <property name="minimumSize">
+                     <size>
+                      <width>44</width>
+                      <height>34</height>
+                     </size>
+                    </property>
+                    <property name="maximumSize">
+                     <size>
+                      <width>44</width>
+                      <height>34</height>
+                     </size>
+                    </property>
+                    <property name="toolTip">
+                     <string>重新扫描网卡列表，保留已填写的网络参数</string>
+                    </property>
+                    <property name="accessibleName">
+                     <string>刷新104网卡列表</string>
+                    </property>
+                    <property name="text">
+                     <string>刷新</string>
+                    </property>
+                    <property name="iconSize">
+                     <size>
+                      <width>30</width>
+                      <height>20</height>
+                     </size>
+                    </property>
+                    <property name="role" stdset="0">
+                     <string notr="true">toolbar</string>
+                    </property>
+                   </widget>
+                  </item>
                  </layout>
                 </item>
                 <item>

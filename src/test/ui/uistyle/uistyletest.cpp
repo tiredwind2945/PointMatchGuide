@@ -360,6 +360,12 @@ void UiStyleTest::themesAcrossForms()
     QWidget main; Ui::MainWindow mainUi; mainUi.setupUi(&main); prepareMain(mainUi);
     QDialog projects; Ui::ProjectManagerDialog ui; ui.setupUi(&projects);
     QVERIFY(main.findChildren<ThemePreviewButton *>().isEmpty());
+    QVERIFY(mainUi.btn_refresh_104_netcards);
+    QCOMPARE(mainUi.btn_refresh_104_netcards->minimumSize(), QSize(44, 34));
+    QCOMPARE(mainUi.btn_refresh_104_netcards->maximumSize(), QSize(44, 34));
+    QCOMPARE(mainUi.btn_refresh_104_netcards->iconSize(), QSize(30, 20));
+    QCOMPARE(mainUi.btn_refresh_104_netcards->accessibleName(),
+             QStringLiteral("刷新104网卡列表"));
     QCOMPARE(projects.findChildren<ThemePreviewButton *>().size(), 1);
     QVERIFY(ui.btn_refresh_projects);
     QCOMPARE(ui.btn_refresh_projects->size(), QSize(44, 34));

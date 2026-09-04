@@ -12,6 +12,7 @@ class QLabel;
 class QComboBox;
 class QLineEdit;
 class QPushButton;
+class QToolButton;
 class QJsonObject;
 class QWidget;
 class Iec61850NetworkConfigWidget;
@@ -23,6 +24,7 @@ struct NetworkConfigView
 {
     QPushButton *btn_conntest_104 = nullptr;
     QPushButton *btn_netconfig_104 = nullptr;
+    QToolButton *btn_refresh_104_netcards = nullptr;
     QComboBox *cmb_104_netcard = nullptr;
     QLabel *lbl_connstatus_104 = nullptr;
     QLabel *lbl_connstatus_61850 = nullptr;
@@ -120,6 +122,10 @@ private:
     // ---- 网卡联动（网卡下拉变化）----
     void on104NetcardChanged(const QString &netcard);
     void on61850NetcardChanged(const QString &netcard);
+    /// 重新枚举 104 网卡；保留当前选择及用户填写的网络参数。
+    void refresh104NetworkCards();
+    /// 按当前主题为 104 网卡刷新按钮着色。
+    void refresh104NetworkCardsButtonIcon();
 
     // ---- 连接测试入口 ----
     void test104Connection();

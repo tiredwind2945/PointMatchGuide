@@ -26,6 +26,7 @@ public:
     bool yxReadable = true;
     bool updateSucceeds = true;
     bool failYxOn = false;
+    QSet<QString> unavailableChannels;
     QHash<QString, bool> yxValues;
     QStringList yxWrites;
     QStringList ycWrites;
@@ -37,8 +38,11 @@ public:
     int clientCount() const override { return clients; }
     bool hasRequiredReportReceivers() const override { return requiredReceivers && clients > 0; }
     bool is61850PointReady(const QString &, int) const override { return pointReady; }
-    bool is61850PointChannelReady(const QString &, int) const override
-    { return hasRequiredReportReceivers() && pointChannelReady; }
+    bool is61850PointChannelReady(const QString &reference, int) const override
+    {
+        return hasRequiredReportReceivers() && pointChannelReady
+            && !unavailableChannels.contains(reference);
+    }
     bool readYXValue(const QString &reference, bool &value) const override
     {
         value = yxValues.value(reference, false);
@@ -181,29 +185,39 @@ int runEngineTests()
                       && transport.ycWrites.isEmpty(), "idle connection burst must emit one readiness change and no writes");
         ok &= require(engine.start({item(1, 1, PointType::YC, "YC1")}, 0),
                       "ready task should start after connection burst");
+        SequenceForwardingResult disconnectedResult;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const auto &result) { disconnectedResult = result; });
         transport.clients = 0;
         emit transport.channelStateChanged();
-        ok &= require(engine.isPaused(), "disconnect must pause immediately without waiting for UI batching");
+        ok &= require(waitForFinish(engine) && !engine.isPaused()
+                          && disconnectedResult.status == QLatin1String("FAILED")
+                          && disconnectedResult.reason.contains(QStringLiteral("已自动跳过")),
+                      "automatic task must fail and skip a disconnected point instead of pausing");
         transport.clients = 1;
         emit transport.channelStateChanged();
-        ok &= require(engine.isPaused() && readiness == QVector<bool>({true, false, true}),
-                      "reconnection must notify readiness but not automatically resume a paused task");
-        engine.stop();
+        ok &= require(readiness == QVector<bool>({true, false, true}),
+                      "disconnect and reconnection must still publish readiness changes");
     }
     {
         FakeTransport transport;
-        transport.pointChannelReady = false; // 其他 IED 在线，但当前目标 IED 尚未连接。
+        transport.unavailableChannels.insert(QStringLiteral("YC1"));
         SequenceForwardingEngine engine(&transport);
-        ok &= require(engine.start({item(1, 1, PointType::YC, "YC1")}, 0),
-                      "全局链路在线时允许创建目标 IED 待连接的任务");
-        QCoreApplication::processEvents();
-        ok &= require(engine.isPaused() && transport.ycWrites.isEmpty(),
-                      "当前目标 IED 断开时必须暂停，不能把点直接记为失败");
-        transport.pointChannelReady = true;
-        emit transport.channelStateChanged();
-        engine.resume();
-        ok &= require(waitForFinish(engine) && transport.ycWrites.size() == 1,
-                      "目标 IED 恢复后应由用户继续并完成原快照");
+        QVector<SequenceForwardingResult> results;
+        int skipped = 0;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointSkipped,
+                         [&](int, int, const auto &, PointMatchReadiness) { ++skipped; });
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const auto &result) { results.append(result); });
+        ok &= require(engine.start({item(1, 1, PointType::YC, "YC1"),
+                                    item(2, 2, PointType::YC, "YC2")}, 0),
+                      "task containing a disconnected target IED should start");
+        ok &= require(waitForFinish(engine) && skipped == 1 && results.size() == 2
+                          && results.at(0).status == QLatin1String("FAILED")
+                          && results.at(0).reason.contains(QStringLiteral("目标 IED 未连接"))
+                          && results.at(1).status == QLatin1String("COMPLETED")
+                          && transport.ycWrites == QStringList{QStringLiteral("YC2=2.00")},
+                      "disconnected target must be recorded and skipped while later points continue");
     }
     {
         FakeTransport transport;
@@ -349,8 +363,15 @@ int runEngineTests()
                                      item(2, 2, PointType::YC, QStringLiteral("YC1"))}),
                       "遥信遥测混合任务必须拒绝启动");
         transport.clients = 0;
-        ok &= require(!engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1"))}),
-                      "没有 IEC 61850 客户端时必须拒绝启动");
+        SequenceForwardingResult skippedResult;
+        QObject::connect(&engine, &SequenceForwardingEngine::pointFinished,
+                         [&](const auto &result) { skippedResult = result; });
+        ok &= require(engine.start({item(1, 1, PointType::YX, QStringLiteral("YX1"))}),
+                      "自动任务在没有 Client 时仍应创建并逐点记录结果");
+        ok &= require(waitForFinish(engine)
+                          && skippedResult.status == QLatin1String("FAILED")
+                          && skippedResult.reason.contains(QStringLiteral("Client 未连接")),
+                      "没有 Client 的自动点必须记录失败并跳过");
     }
 
     {

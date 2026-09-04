@@ -1,7 +1,38 @@
 #include "networktoolvalidation.h"
 #include <QHostAddress>
 #include <QRegularExpression>
+#include <limits>
 namespace NetworkTool {
+namespace {
+
+QString netmaskFromPrefix(int prefixLength)
+{
+    if (prefixLength < 0 || prefixLength > 32) return {};
+    const quint32 mask = prefixLength == 0 ? 0 : (~0u << (32 - prefixLength));
+    return QStringLiteral("%1.%2.%3.%4")
+        .arg((mask >> 24) & 0xFF).arg((mask >> 16) & 0xFF)
+        .arg((mask >> 8) & 0xFF).arg(mask & 0xFF);
+}
+
+int tokenIndex(const QStringList &tokens, const QString &token)
+{
+    for (int index = 0; index < tokens.size(); ++index) {
+        if (tokens.at(index) == token) return index;
+    }
+    return -1;
+}
+
+bool endpointUsesPort(const QString &endpoint, quint16 port)
+{
+    const int separator = endpoint.lastIndexOf(QLatin1Char(':'));
+    if (separator < 0) return false;
+    bool ok = false;
+    const uint value = endpoint.mid(separator + 1).toUInt(&ok);
+    return ok && value == port;
+}
+
+} // namespace
+
 bool isValidTarget(const QString &target)
 {
     const QString value = target.trimmed();
@@ -93,6 +124,65 @@ PingStatistics parsePingOutput(const QString &output)
     return stats;
 }
 
+QList<RouteInfo> parseRouteOutput(const QString &output, RouteOutputPlatform platform)
+{
+    QList<RouteInfo> routes;
+    if (platform == RouteOutputPlatform::Windows) {
+        const QRegularExpression pattern(QStringLiteral(
+            R"((\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\S+)\s+(\S+)\s+(\d+))"));
+        auto matches = pattern.globalMatch(output);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            QHostAddress destination;
+            QHostAddress netmask;
+            if (!destination.setAddress(match.captured(1))
+                || !netmask.setAddress(match.captured(2))) {
+                continue;
+            }
+            routes.append({match.captured(1), match.captured(2), match.captured(3),
+                           match.captured(4), match.captured(5).toInt()});
+        }
+        return routes;
+    }
+
+    for (const QString &rawLine : output.split(QLatin1Char('\n'))) {
+        const QStringList tokens = rawLine.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (tokens.isEmpty()) continue;
+
+        RouteInfo route;
+        if (tokens.first() == QStringLiteral("default")) {
+            route.destination = QStringLiteral("0.0.0.0");
+            route.netmask = QStringLiteral("0.0.0.0");
+        } else {
+            const QStringList network = tokens.first().split(QLatin1Char('/'));
+            QHostAddress address;
+            if (network.isEmpty() || network.size() > 2 || !address.setAddress(network.first())
+                || address.protocol() != QAbstractSocket::IPv4Protocol) {
+                continue;
+            }
+            bool prefixOk = network.size() == 1;
+            const int prefix = network.size() == 1 ? 32 : network.at(1).toInt(&prefixOk);
+            route.netmask = prefixOk ? netmaskFromPrefix(prefix) : QString();
+            if (route.netmask.isEmpty()) continue;
+            route.destination = address.toString();
+        }
+
+        const int deviceIndex = tokenIndex(tokens, QStringLiteral("dev"));
+        if (deviceIndex < 0 || deviceIndex + 1 >= tokens.size()) continue;
+        route.interfaceName = tokens.at(deviceIndex + 1);
+
+        const int gatewayIndex = tokenIndex(tokens, QStringLiteral("via"));
+        route.gateway = gatewayIndex >= 0 && gatewayIndex + 1 < tokens.size()
+            ? tokens.at(gatewayIndex + 1) : QStringLiteral("On-link");
+
+        const int metricIndex = tokenIndex(tokens, QStringLiteral("metric"));
+        route.metric = metricIndex >= 0 && metricIndex + 1 < tokens.size()
+            ? tokens.at(metricIndex + 1).toInt() : 0;
+        routes.append(route);
+    }
+    return routes;
+}
+
 RouteAnalysisResult analyzeRouteFromTable(const QString &target,
                                           const QList<RouteInfo> &routes,
                                           const QList<NetworkInterfaceInfo> &interfaces)
@@ -101,11 +191,14 @@ RouteAnalysisResult analyzeRouteFromTable(const QString &target,
     result.target = target;
 
     QHostAddress targetAddr;
-    if (!targetAddr.setAddress(target.trimmed()) || routes.isEmpty()) return result;
+    if (!targetAddr.setAddress(target.trimmed())
+        || targetAddr.protocol() != QAbstractSocket::IPv4Protocol
+        || routes.isEmpty()) return result;
 
     // 查找最匹配的路由（最长前缀匹配）
     const quint32 targetIPv4 = targetAddr.toIPv4Address();
     int bestPrefixLen = -1;
+    int bestMetric = std::numeric_limits<int>::max();
 
     for (const RouteInfo &route : routes) {
         QHostAddress routeDest;
@@ -122,8 +215,10 @@ RouteAnalysisResult analyzeRouteFromTable(const QString &target,
             int prefixLen = 0;
             while (maskBits & 0x80000000u) { ++prefixLen; maskBits <<= 1; }
 
-            if (prefixLen > bestPrefixLen) {
+            if (prefixLen > bestPrefixLen
+                || (prefixLen == bestPrefixLen && route.metric < bestMetric)) {
                 bestPrefixLen = prefixLen;
+                bestMetric = route.metric;
                 result.interfaceName = route.interfaceName;
                 result.nextHop = route.gateway;
                 result.isOnLink = (route.gateway.compare(QStringLiteral("On-link"), Qt::CaseInsensitive) == 0
@@ -189,10 +284,21 @@ QList<ArpEntry> parseArpOutput(const QString &output)
 QStringList filterListeningPort(const QString &output, quint16 port)
 {
     QStringList result;
-    const QRegularExpression endpointPattern(
-        QStringLiteral(R"((?:\[[^\]]+\]|\S+):(%1)(?=\s|$))").arg(port));
     for (const QString &line : output.split('\n')) {
-        if (endpointPattern.match(line).hasMatch()) result.append(line.trimmed());
+        const QStringList fields = line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        QString localEndpoint;
+        const bool windowsListening = fields.size() >= 4
+            && (fields.at(3).compare(QStringLiteral("LISTENING"), Qt::CaseInsensitive) == 0
+                || fields.at(3) == QStringLiteral("侦听"));
+        if (fields.size() >= 4 && fields.first().compare(QStringLiteral("TCP"), Qt::CaseInsensitive) == 0
+            && windowsListening) {
+            localEndpoint = fields.at(1);
+        } else if (fields.size() >= 4
+                   && fields.first().compare(QStringLiteral("LISTEN"), Qt::CaseInsensitive) == 0) {
+            localEndpoint = fields.at(3);
+        }
+        if (!localEndpoint.isEmpty() && endpointUsesPort(localEndpoint, port))
+            result.append(line.trimmed());
     }
     return result;
 }

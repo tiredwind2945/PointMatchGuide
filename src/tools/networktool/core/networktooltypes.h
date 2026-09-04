@@ -16,7 +16,9 @@ enum class TaskType {
     RouteAnalysis,
     ArpLookup,
     PacketCapture,
-    Diagnosis
+    CaptureSave,
+    Diagnosis,
+    ReportExport
 };
 
 enum class LogLevel { Info, Success, Warning, Error };

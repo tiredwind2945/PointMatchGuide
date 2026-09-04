@@ -1,7 +1,10 @@
 #pragma once
 
+#include "tools/networktool/core/networktoolservices.h"
 #include "tools/networktool/core/networktooltypes.h"
 
+#include <QHostAddress>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QProcess>
 #include <memory>
@@ -59,6 +62,8 @@ public:
     QList<NetworkInterfaceInfo> cachedInterfaces() const;
     /// 分析目标路由。
     RouteAnalysisResult analyzeTargetRoute(const QString &target) const;
+    /// 解析域名后异步分析目标路由，并通过 routeAnalysisReady 返回。
+    void requestRouteAnalysis(const QString &target);
     /// 关闭所有运行中的进程和连接。
     void shutdown();
 
@@ -83,14 +88,23 @@ private:
                          const QString &detail = QString());
     bool validateTarget(const QString &target, TaskType task);
     bool validatePort(int port, TaskType task);
+    bool validatePingParameters(const PingRequest &request, TaskType task);
+    void startPingProcess(const PingRequest &request, TaskType resultTask);
     void startTcpSocketProbe(const TcpProbeRequest &request, TaskType resultTask);
     void runSystemQuery(TaskType task, const QString &program, const QStringList &arguments);
-    void handleSystemQueryFinished(int exitCode);
+    void handleSystemQueryFinished(int exitCode, QProcess::ExitStatus status);
     void handlePingFinished(int exitCode, QProcess::ExitStatus status);
-    void parseRoutes(const QString &output);
     void updateDefaultGateway();
-    void appendReportLog(LogLevel level, const QString &message);
     void updateOverallState();
+    void beginOperation(TaskType task);
+    void resolveRouteAnalysis(const QString &target, bool forDiagnosis);
+    void completeRouteAnalysis(const QString &originalTarget,
+                               const QList<QHostAddress> &addresses,
+                               bool forDiagnosis,
+                               const QString &resolutionError = QString());
+    void continueDiagnosisAfterRoute(const RouteAnalysisResult &route,
+                                     const QString &resolvedTarget);
+    void updateCapturePacketCount();
     void advanceDiagnosis(TaskType task, bool success, const QString &summary,
                           const QString &detail);
     void saveSettings() const;
@@ -101,23 +115,34 @@ private:
     std::unique_ptr<QProcess> m_captureProcess;
     std::unique_ptr<QTcpSocket> m_tcpSocket;
     std::unique_ptr<QTimer> m_tcpTimer;
-    std::unique_ptr<QTimer> m_statusTimer;
+    std::unique_ptr<QTimer> m_captureCountTimer;
     TaskType m_queryTask = TaskType::LocalPortLookup;
+    TaskType m_pingTask = TaskType::Ping;
     TaskType m_tcpTask = TaskType::TcpProbe;
     QString m_capturePath;
     QList<LogEntry> m_reportLogs;
     NetworkToolSettings m_settings;
     QList<NetworkInterfaceInfo> m_interfaces;
     QList<RouteInfo> m_routes;
+    QList<ArpEntry> m_arpEntries;
     NetworkInterfaceInfo m_defaultGatewayIface;
+    Services::PcapPacketCounter m_capturePacketCounter;
+    QElapsedTimer m_tcpElapsedTimer;
     bool m_pingActive = false;
     bool m_tcpActive = false;
     bool m_queryActive = false;
     bool m_captureActive = false;
+    bool m_captureStopRequested = false;
+    bool m_captureSaveActive = false;
+    bool m_routeLookupActive = false;
+    bool m_errorState = false;
+    bool m_shuttingDown = false;
     bool m_diagnosisActive = false;
     TaskType m_diagnosisExpectedTask = TaskType::RouteAnalysis;
     DiagnosisReport m_diagnosisReport;
     DiagnosisRequest m_diagnosisRequest;
+    RouteAnalysisResult m_diagnosisRoute;
+    QString m_diagnosisResolvedTarget;
 };
 
 } // namespace NetworkTool

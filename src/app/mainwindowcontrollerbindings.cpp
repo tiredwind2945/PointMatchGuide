@@ -172,6 +172,7 @@ NetworkConfigView networkConfig(Ui::MainWindow &ui)
     NetworkConfigView view;
     view.btn_conntest_104 = ui.btn_conntest_104;
     view.btn_netconfig_104 = ui.btn_netconfig_104;
+    view.btn_refresh_104_netcards = ui.btn_refresh_104_netcards;
     view.cmb_104_netcard = ui.cmb_104_netcard;
     view.lbl_connstatus_104 = ui.lbl_connstatus_104;
     view.lbl_connstatus_61850 = ui.lbl_connstatus_61850;

@@ -195,12 +195,33 @@ add_test(NAME filetransferlifecycle COMMAND pmg_filetransferlifecycle_test)
 
 add_executable(pmg_networktoolvalidation_test
     test/tools/networktoolvalidationtest.cpp
+    tools/networktool/core/networktoolservices.cpp
     tools/networktool/core/networktoolvalidation.cpp
 )
 target_include_directories(pmg_networktoolvalidation_test PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(pmg_networktoolvalidation_test PRIVATE Qt5::Core Qt5::Network Qt5::Test)
+if(WIN32)
+    target_link_libraries(pmg_networktoolvalidation_test PRIVATE ws2_32 iphlpapi)
+endif()
 set_target_properties(pmg_networktoolvalidation_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME networktoolvalidation COMMAND pmg_networktoolvalidation_test)
+
+add_executable(pmg_networktoolcontroller_test
+    test/tools/networktoolcontrollertest.cpp
+    tools/networktool/core/networktoolservices.cpp
+    tools/networktool/core/networktoolvalidation.cpp
+    tools/networktool/ui/networktoolcontroller.cpp
+    tools/networktool/ui/networktoolcontroller.h
+)
+target_include_directories(pmg_networktoolcontroller_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_networktoolcontroller_test PRIVATE
+    Qt5::Core Qt5::Network Qt5::Concurrent Qt5::Test)
+if(WIN32)
+    target_link_libraries(pmg_networktoolcontroller_test PRIVATE ws2_32 iphlpapi)
+endif()
+set_target_properties(pmg_networktoolcontroller_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME networktoolcontroller COMMAND pmg_networktoolcontroller_test)
 
 add_executable(pmg_iec61850networkconfigdialog_test
     test/tools/iec61850networkconfigdialogtest.cpp
@@ -231,6 +252,7 @@ add_test(NAME iec61850networkconfigdialog COMMAND pmg_iec61850networkconfigdialo
 
 add_library(pmg_networktool_compile_test OBJECT
     tools/networktool/core/networktoolservices.h
+    tools/networktool/core/networktoolservices.cpp
     tools/networktool/core/networktoolvalidation.cpp
     tools/networktool/ui/networktoolcontroller.cpp
     tools/networktool/ui/networktoolcontroller.h
@@ -247,5 +269,8 @@ target_include_directories(pmg_networktool_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}/ui/dialogs
 )
 target_link_libraries(pmg_networktool_compile_test PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network)
+    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Concurrent)
+if(WIN32)
+    target_link_libraries(pmg_networktool_compile_test PRIVATE ws2_32 iphlpapi)
+endif()
 set_target_properties(pmg_networktool_compile_test PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC OFF)

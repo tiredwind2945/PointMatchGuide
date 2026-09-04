@@ -33,4 +33,7 @@ private:
     std::unique_ptr<Ui::NetworkToolDialog> ui;
     std::unique_ptr<NetworkTool::NetworkToolController> m_controller;
     std::unique_ptr<QTimer> m_statusTimer;
+    NetworkTool::ToolState m_toolState = NetworkTool::ToolState::Ready;
+    quint64 m_capturePacketCount = 0;
+    bool m_captureRunning = false;
 };

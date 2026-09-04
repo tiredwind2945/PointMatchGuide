@@ -94,10 +94,19 @@ void SequenceForwardingController::startManualSession()
                      m_view.chk_sequence_forwarding_yc_failures_only);
     setRunStatistics(PointType::YX, 0, 0);
     setRunStatistics(PointType::YC, 0, 0);
+    QSet<int> yxIds;
+    QSet<int> ycIds;
+    for (const SequenceForwardingItem &item : snapshot) {
+        if (item.pointType == PointType::YX)
+            yxIds.insert(item.rcdPointId);
+        else if (item.pointType == PointType::YC)
+            ycIds.insert(item.rcdPointId);
+    }
     for (int pointType : {PointType::YX, PointType::YC}) {
-        // 开始批次只冻结快照，不重置整表状态；未双击的点继续显示原有
-        // “可执行/已完成/已验收”，真正发送时只更新当前行。
-        applyAcceptanceStatuses(tableForType(m_view, pointType), pointType);
+        // 两类点共用一个手动批次；开始后统一清除上轮结果，表格只表达本轮进度。
+        SequenceForwardingTable::beginRun(
+            tableForType(m_view, pointType),
+            pointType == PointType::YX ? yxIds : ycIds, true);
         setStatusText(pointType, QStringLiteral("手动转发已开始，双击主站点名发送。"));
     }
     updateActionButtons();
@@ -215,11 +224,9 @@ bool SequenceForwardingController::finishManualSession(const QString &state)
         return false;
     }
     clearManualSessionState();
-    applyAcceptanceStatuses(tableForType(m_view, PointType::YX), PointType::YX);
-    applyAcceptanceStatuses(tableForType(m_view, PointType::YC), PointType::YC);
     setStatusText(PointType::YX, QStringLiteral("手动转发已结束，报告已生成。"));
     setStatusText(PointType::YC, QStringLiteral("手动转发已结束，报告已生成。"));
-    emit reportDataChanged();
+    emit reportDataChanged(runId);
     updateActionButtons();
     return true;
 }

@@ -6,7 +6,7 @@ set_tests_properties(
     pointtype projectmode pointtablestore sequenceforwardingengine sequenceforwardingstore sequenceforwardingreport corelogic historyeventparser scdvalidator storeintegration
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
     modeslideshow columnfilter filterheader filetransfercore filetransferlifecycle
-networktoolvalidation iec61850networkvalidation iec61850networkrequestbuilder
+    networktoolvalidation networktoolcontroller iec61850networkvalidation iec61850networkrequestbuilder
     PROPERTIES TIMEOUT 30 LABELS "unit"
 )
 set_tests_properties(sequenceforwardingengine sequenceforwardingpolicy sequenceforwardingstore

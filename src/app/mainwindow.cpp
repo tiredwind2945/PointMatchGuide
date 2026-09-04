@@ -26,6 +26,7 @@
 #include "ui/helpers/simuuihelper.h"
 #include "projectdata/matching/powerdictmanager.h"
 #include "projectdata/matching/powerpointenginepro.h"
+#include "projectdata/pointtypes.h"
 #include "store/facade/dbmanager.h"
 #include "usermanagerdialog.h"
 #include "integration/powercomm/dataparsers.h"
@@ -558,7 +559,30 @@ void MainWindow::initAcceptanceReportPage()
     if (m_sequenceForwardingController) {
         connect(m_sequenceForwardingController.get(),
                 &SequenceForwardingController::reportDataChanged,
-                m_reportCtrl, &ReportPageController::refresh);
+                m_reportCtrl, &ReportPageController::refreshSequenceForwardingRun);
+        connect(m_sequenceForwardingController.get(),
+                &SequenceForwardingController::automaticRunCompleted,
+                this, [this](int runId, int pointType, int total, int completed,
+                             int succeeded, int failed) {
+            QMessageBox box(this);
+            box.setIcon(failed > 0 ? QMessageBox::Warning : QMessageBox::Information);
+            box.setWindowTitle(QStringLiteral("自动转发完成"));
+            box.setText(QStringLiteral("%1自动转发已完成，报告已生成")
+                            .arg(pointTypeName(pointType)));
+            box.setInformativeText(
+                QStringLiteral("本轮任务：%1，已处理：%2，成功：%3，异常：%4。\n"
+                               "报告编号：#%5。完成仅表示本地 IEC 61850 模型更新结果。")
+                    .arg(total).arg(completed).arg(succeeded).arg(failed).arg(runId));
+            QPushButton *viewReport = box.addButton(
+                QStringLiteral("查看报告"), QMessageBox::AcceptRole);
+            box.addButton(QStringLiteral("留在当前页"), QMessageBox::RejectRole);
+            box.setDefaultButton(viewReport);
+            box.exec();
+            if (box.clickedButton() == viewReport) {
+                ui->stepBar->setCurrentStep(5);
+                ui->stk_main->setCurrentIndex(4);
+            }
+        });
     }
     m_reportCtrl->refresh();
 }

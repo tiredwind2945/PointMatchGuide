@@ -11,18 +11,23 @@
 #include "ui_mainwindow.h"
 #include <QFile>
 #include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QSignalSpy>
 #include <QScopeGuard>
+#include <QSizePolicy>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QVBoxLayout>
 #include <memory>
 #include <utility>
 
 namespace {
 constexpr int Select = 0, MasterPointNo = 1, MasterName = 2, Manual = 5, RcdReference = 6,
-              Child = 7, Reference = 8, Status = 11, Reason = 13;
+              Child = 7, Reference = 8, Status = 11, SentValue = 12, Reason = 13,
+              FinishedAt = 14;
 constexpr int ExecutableRole = Qt::UserRole + 1;
 
 template<typename Widget> Widget *ownedWidget(QWidget &owner)
@@ -277,10 +282,15 @@ private slots:
     void programmaticIndexChangeDoesNotSave();
     void typeMismatchPreservesFiltersAndManualValue();
     void sharedStatusIgnoresInactiveSource();
+    void longSharedStatusDoesNotExpandPage();
     void globalTransferModeAppliesToBothTables();
+    void transferModeControlsLockDuringActiveRun();
+    void newRunClearsPreviousLocalResults_data();
+    void newRunClearsPreviousLocalResults();
     void manualSessionClearsHiddenFilters();
     void manualDisconnectCancelsCurrentDispatch();
     void unavailableDoubleClickKeepsTableInteractive();
+    void automaticStartSkipsDisconnectedTargets();
     void resumeBeforeChannelRecoveryShowsReason();
     void completedRunWithFailuresIsClearlyReported();
     void nonSelectableChildUsesPlainCell();
@@ -553,6 +563,49 @@ void SequenceForwardingSelectionTest::sharedStatusIgnoresInactiveSource()
     QVERIFY(page.statusText().contains(QStringLiteral("当前模式消息")));
 }
 
+void SequenceForwardingSelectionTest::longSharedStatusDoesNotExpandPage()
+{
+    QWidget page;
+    auto *pageLayout = new QVBoxLayout(&page);
+    auto *frame = new QFrame(&page);
+    auto *statusLayout = new QHBoxLayout(frame);
+    auto *level = new QLabel(frame);
+    auto *source = new QLabel(frame);
+    auto *summary = new QLabel(frame);
+    auto *detail = new QLabel(frame);
+    auto *time = new QLabel(frame);
+    auto *messageLayout = new QVBoxLayout;
+    messageLayout->addWidget(summary);
+    messageLayout->addWidget(detail);
+    statusLayout->addWidget(level);
+    statusLayout->addWidget(source);
+    statusLayout->addLayout(messageLayout);
+    statusLayout->addWidget(time);
+    pageLayout->addWidget(frame);
+
+    const PointMatchStatusView view{frame, level, source, summary, detail, time};
+    PointMatchStatus::activate(
+        view, QLatin1String(ProjectMode::kSequenceForwarding), QStringLiteral("顺序转发 · 遥信"),
+        QStringLiteral("等待操作"), QStringLiteral("短详情"));
+    pageLayout->activate();
+    const int shortMinimumWidth = page.minimumSizeHint().width();
+
+    const QString longDetail = QStringLiteral(
+        "目标点不可执行，已自动跳过；请检查目标 IED Client 连接、Reference 和模型状态。")
+                                   .repeated(20);
+    QVERIFY(PointMatchStatus::show(
+        view, QLatin1String(ProjectMode::kSequenceForwarding), QStringLiteral("顺序转发 · 遥信"),
+        PointMatchStatusLevel::Warning, QStringLiteral("当前点已自动跳过"), longDetail));
+    statusLayout->activate();
+    pageLayout->activate();
+
+    QCOMPARE(summary->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored);
+    QCOMPARE(detail->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored);
+    QVERIFY(page.minimumSizeHint().width() <= shortMinimumWidth + 5);
+    QCOMPARE(detail->text(), longDetail);
+    QVERIFY(detail->toolTip().contains(longDetail));
+}
+
 void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
 {
     QVERIFY(seed(PointType::YX, 1));
@@ -560,10 +613,14 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     Page page;
 
     // 一个全局选择同时控制两张任务表，并持久化为唯一的领域配置。
+    page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
     page.ui.rdo_sequence_forwarding_manual->setChecked(true);
     QVERIFY(!page.ui.btn_sequence_forwarding_manual_session->isHidden());
     QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
              QStringLiteral("开始手动转发"));
+    QVERIFY(page.statusText().contains(QStringLiteral("手动转发待开始")));
+    QVERIFY(page.statusText().contains(QStringLiteral("双击“主站点名”")));
+    QVERIFY(!page.statusText().contains(QStringLiteral("开始自动转发")));
     QVERIFY(!page.table(PointType::YX)->isColumnHidden(Manual));
     QVERIFY(!page.table(PointType::YC)->isColumnHidden(Manual));
     QVERIFY(page.ui.btn_sequence_forwarding_yx_start->isHidden());
@@ -580,9 +637,103 @@ void SequenceForwardingSelectionTest::globalTransferModeAppliesToBothTables()
     QVERIFY(page.table(PointType::YC)->isColumnHidden(Manual));
     QVERIFY(!page.ui.btn_sequence_forwarding_yx_start->isHidden());
     QVERIFY(!page.ui.btn_sequence_forwarding_yc_start->isHidden());
+    QVERIFY(page.statusText().contains(QStringLiteral("自动转发待开始")));
+    QVERIFY(page.statusText().contains(QStringLiteral("勾选可执行点")));
+    QVERIFY(page.statusText().contains(QStringLiteral("目标 IED Client 连接")));
+    QVERIFY(!page.statusText().contains(QStringLiteral("请先切换到手动转发")));
+    QCOMPARE(page.table(PointType::YX)->toolTip(),
+             page.table(PointType::YC)->toolTip());
     QCOMPARE(DBManager::instance().loadSequenceForwardingConfig(
                  DBManager::instance().currentProjectId()).transferMode,
              SequenceForwardingTransferMode::Automatic);
+}
+
+void SequenceForwardingSelectionTest::transferModeControlsLockDuringActiveRun()
+{
+    QVERIFY(seed(PointType::YX, 1));
+    RecordingTransport transport;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine, [](const QString &) { return true; });
+
+    // 自动任务一旦开始，手动方式和手动批次入口都必须立即失效。
+    page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
+    QVERIFY(page.ui.btn_sequence_forwarding_yx_start->isEnabled());
+    page.ui.btn_sequence_forwarding_yx_start->click();
+    QVERIFY(engine.isRunning());
+    QVERIFY(!page.ui.rdo_sequence_forwarding_manual->isEnabled());
+    QVERIFY(!page.ui.rdo_sequence_forwarding_automatic->isEnabled());
+    QVERIFY(page.ui.rdo_sequence_forwarding_manual->toolTip().contains(
+        QStringLiteral("自动转发任务进行中")));
+    QVERIFY(!page.ui.btn_sequence_forwarding_manual_session->isEnabled());
+
+    engine.stop();
+    QVERIFY(!engine.isRunning());
+    QVERIFY(page.ui.rdo_sequence_forwarding_manual->isEnabled());
+    QVERIFY(page.ui.rdo_sequence_forwarding_automatic->isEnabled());
+
+    // 手动批次开始后，自动方式和两个 Tab 的自动开始入口都必须失效。
+    page.ui.rdo_sequence_forwarding_manual->setChecked(true);
+    page.ui.btn_sequence_forwarding_manual_session->click();
+    QCOMPARE(page.ui.btn_sequence_forwarding_manual_session->text(),
+             QStringLiteral("结束转发并生成报告"));
+    QVERIFY(!page.ui.rdo_sequence_forwarding_manual->isEnabled());
+    QVERIFY(!page.ui.rdo_sequence_forwarding_automatic->isEnabled());
+    QVERIFY(page.ui.rdo_sequence_forwarding_automatic->toolTip().contains(
+        QStringLiteral("手动转发批次进行中")));
+    QVERIFY(!page.ui.btn_sequence_forwarding_yx_start->isEnabled());
+    QVERIFY(!page.ui.btn_sequence_forwarding_yc_start->isEnabled());
+
+    page.ui.btn_sequence_forwarding_manual_session->click();
+    QVERIFY(page.ui.rdo_sequence_forwarding_manual->isEnabled());
+    QVERIFY(page.ui.rdo_sequence_forwarding_automatic->isEnabled());
+}
+
+void SequenceForwardingSelectionTest::newRunClearsPreviousLocalResults_data()
+{
+    QTest::addColumn<bool>("manual");
+    QTest::newRow("automatic-current-tab") << false;
+    QTest::newRow("manual-both-tabs") << true;
+}
+
+void SequenceForwardingSelectionTest::newRunClearsPreviousLocalResults()
+{
+    QFETCH(bool, manual);
+    QVERIFY(seed(PointType::YX, 1));
+    QVERIFY(seed(PointType::YC, 1, 10));
+    RecordingTransport transport;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine, [](const QString &) { return true; });
+
+    for (int pointType : {PointType::YX, PointType::YC}) {
+        QTableWidget *table = page.table(pointType);
+        table->item(0, Status)->setText(QStringLiteral("历史状态"));
+        table->item(0, SentValue)->setText(QStringLiteral("历史发送值"));
+        table->item(0, Reason)->setText(QStringLiteral("历史失败原因"));
+        table->item(0, FinishedAt)->setText(QStringLiteral("2026-09-04 10:00:00"));
+    }
+
+    if (manual) {
+        page.startManualSession();
+    } else {
+        page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
+        page.ui.btn_sequence_forwarding_yx_start->click();
+        QVERIFY(engine.isRunning());
+    }
+
+    const auto verifyCleared = [&page](int pointType) {
+        QTableWidget *table = page.table(pointType);
+        QCOMPARE(table->item(0, Status)->text(), QStringLiteral("未执行"));
+        QCOMPARE(table->item(0, SentValue)->text(), QString());
+        QCOMPARE(table->item(0, Reason)->text(), QString());
+        QCOMPARE(table->item(0, FinishedAt)->text(), QString());
+    };
+    verifyCleared(PointType::YX);
+    if (manual) {
+        verifyCleared(PointType::YC);
+    } else {
+        QCOMPARE(page.table(PointType::YC)->item(0, Status)->text(),
+                 QStringLiteral("历史状态"));
+    }
 }
 
 void SequenceForwardingSelectionTest::manualSessionClearsHiddenFilters()
@@ -693,6 +844,31 @@ void SequenceForwardingSelectionTest::unavailableDoubleClickKeepsTableInteractiv
     page.ui.btn_sequence_forwarding_manual_session->click();
 }
 
+void SequenceForwardingSelectionTest::automaticStartSkipsDisconnectedTargets()
+{
+    QVERIFY(seed(PointType::YX, 2));
+    RecordingTransport transport;
+    transport.pointReady = false;
+    transport.pointReadinessFailure = PointMatchReadiness::IedDisconnected;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine);
+    auto *table = page.table(PointType::YX);
+
+    page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
+    QVERIFY(page.ui.btn_sequence_forwarding_yx_start->isEnabled());
+    page.ui.btn_sequence_forwarding_yx_start->click();
+
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.updateValues.size(), 0);
+    QVERIFY(page.ui.rdo_sequence_forwarding_automatic->isEnabled());
+    QVERIFY(page.statusText().contains(QStringLiteral("转发完成（含失败点）")));
+    QVERIFY(page.statusText().contains(QStringLiteral("失败：2")));
+    QVERIFY(page.statusText().contains(QStringLiteral("未阻塞后续点")));
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("失败"));
+    QCOMPARE(table->item(0, Reason)->text(),
+             QStringLiteral("执行失败：已自动跳过：目标 IED 未连接"));
+}
+
 void SequenceForwardingSelectionTest::resumeBeforeChannelRecoveryShowsReason()
 {
     QVERIFY(seed(PointType::YC, 1));
@@ -703,15 +879,19 @@ void SequenceForwardingSelectionTest::resumeBeforeChannelRecoveryShowsReason()
     page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
     page.ui.btn_sequence_forwarding_yc_start->click();
     QVERIFY(engine.isRunning());
-    transport.pointReady = false;
+    transport.serverRunning = false;
     emit transport.channelStateChanged();
     QVERIFY(engine.isPaused());
     QCOMPARE(page.ui.btn_sequence_forwarding_yc_pause->text(), QStringLiteral("继续"));
+    QVERIFY(page.statusText().contains(QStringLiteral("自动转发已暂停")));
+    QVERIFY(page.statusText().contains(QStringLiteral("队列第 1/1 项")));
+    QVERIFY(page.statusText().contains(QStringLiteral("RCD 点号 1")));
+    QVERIFY(page.statusText().contains(QStringLiteral("IEC 61850 Server 未启动")));
 
     page.ui.btn_sequence_forwarding_yc_pause->click();
     QVERIFY(engine.isPaused());
     QVERIFY(page.statusText().contains(
-        QStringLiteral("当前目标 IED 或 Reference 尚未就绪")));
+        QStringLiteral("IEC 61850 Server 未启动")));
     engine.stop();
 }
 
@@ -723,6 +903,10 @@ void SequenceForwardingSelectionTest::completedRunWithFailuresIsClearlyReported(
     transport.completionResult = PointMatchTransport::UpdateResult::Rejected;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
+    QSignalSpy reportReady(page.controller.get(),
+                           &SequenceForwardingController::reportDataChanged);
+    QSignalSpy completion(page.controller.get(),
+                          &SequenceForwardingController::automaticRunCompleted);
 
     page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
     page.ui.btn_sequence_forwarding_yc_start->click();
@@ -730,6 +914,22 @@ void SequenceForwardingSelectionTest::completedRunWithFailuresIsClearlyReported(
     QVERIFY(page.statusText().contains(
         QStringLiteral("转发完成（含失败点）")));
     QVERIFY(page.statusText().contains(QStringLiteral("失败：1")));
+    QVERIFY(page.statusText().contains(QStringLiteral("报告已生成")));
+    QCOMPARE(reportReady.count(), 1);
+    QCOMPARE(completion.count(), 1);
+    const QList<QVariant> completionArguments = completion.takeFirst();
+    const int runId = completionArguments.at(0).toInt();
+    QVERIFY(runId > 0);
+    QCOMPARE(completionArguments.at(1).toInt(), PointType::YC);
+    QCOMPARE(completionArguments.at(2).toInt(), 1);
+    QCOMPARE(completionArguments.at(3).toInt(), 1);
+    QCOMPARE(completionArguments.at(4).toInt(), 0);
+    QCOMPARE(completionArguments.at(5).toInt(), 1);
+    QCOMPARE(reportReady.takeFirst().at(0).toInt(), runId);
+    const auto persisted = DBManager::instance().loadLatestSequenceForwardingRun(
+        DBManager::instance().currentProjectId());
+    QCOMPARE(persisted.id, runId);
+    QCOMPARE(persisted.state, QStringLiteral("COMPLETED_WITH_ERRORS"));
 }
 
 void SequenceForwardingSelectionTest::nonSelectableChildUsesPlainCell()
@@ -1021,6 +1221,8 @@ void SequenceForwardingSelectionTest::completionDoesNotOpenDialog()
     transport.completeUpdates = true;
     SequenceForwardingEngine engine(&transport);
     Page page(&engine);
+    QSignalSpy automaticCompletion(page.controller.get(),
+                                   &SequenceForwardingController::automaticRunCompleted);
     page.startManualSession();
     bool runFinished = false;
     connect(&engine, &SequenceForwardingEngine::finished, &page.owner,
@@ -1046,6 +1248,7 @@ void SequenceForwardingSelectionTest::completionDoesNotOpenDialog()
     QCoreApplication::processEvents();
     modalWatcher.stop();
     QVERIFY(!completionDialogOpened);
+    QCOMPARE(automaticCompletion.count(), 0);
 }
 
 void SequenceForwardingSelectionTest::doubleClickYcUsesDefaultAndAdvances()
@@ -1122,7 +1325,7 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
     const qint64 readyIcon = table->item(0, Status)->icon().cacheKey();
     QVERIFY(readyIcon != 0);
     page.startManualSession();
-    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("可执行"));
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("未执行"));
 
     QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
                                      Q_ARG(int, 0), Q_ARG(int, MasterName)));
@@ -1155,9 +1358,9 @@ void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
              QStringLiteral("开始手动转发"));
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
 
-    // 新建空批次不得把历史验收状态重置为“未执行”，丢弃空批次后也应保持。
+    // 新批次先清空表格中的历史状态；空批次取消后恢复持久化的累计验收状态。
     page.startManualSession();
-    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
+    QCOMPARE(table->item(0, Status)->text(), QStringLiteral("未执行"));
     page.ui.btn_sequence_forwarding_manual_session->click();
     QCOMPARE(table->item(0, Status)->text(), QStringLiteral("已验收"));
     page.controller->reloadTaskTables();

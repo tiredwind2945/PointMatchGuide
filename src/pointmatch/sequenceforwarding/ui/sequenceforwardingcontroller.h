@@ -92,8 +92,11 @@ public:
     void interruptManualSession();
 
 signals:
-    /// 运行结束后通知主报告页刷新最新顺序转发记录。
-    void reportDataChanged();
+    /// 运行结束后通知主报告页刷新并选中本轮顺序转发记录。
+    void reportDataChanged(int runId);
+    /// 自动任务自然完成且报告记录可靠落库后，交由 App 层提示并提供报告页入口。
+    void automaticRunCompleted(int runId, int pointType, int total, int completed,
+                               int succeeded, int failed);
 
 private:
     void setupTable(QTableWidget *table);
@@ -161,7 +164,9 @@ private:
                    const QVariant &singleInitialYxValue = {});
     void updateActionButtons();
     void updateRowState(const SequenceForwardingResult &result);
-    /// 将跨多轮累计达到条件的点统一标记为“已验收”。
+    /// 将指定点在本轮成功后达到的累计验收状态投影到任务表。
+    void applyAcceptanceStatus(QTableWidget *table, int pointType, int rcdPointId);
+    /// 工程重载或取消空批次时恢复跨多轮累计的“已验收”状态。
     void applyAcceptanceStatuses(QTableWidget *table, int pointType,
                                  const QSet<int> &excludedRcdIds = {});
     void persistResult(const SequenceForwardingResult &result);

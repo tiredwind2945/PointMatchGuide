@@ -37,7 +37,7 @@ public:
     /// 目标 Reference 是否存在、类型兼容且所属 IED 当前具备接收方。
     virtual bool is61850PointReady(const QString &reference, int pointType) const = 0;
     /// 当前点所属 IED 的通信链路是否就绪；默认沿用全局接收方状态。
-    /// 实现方可按 Reference 精确判断，用于运行中断线暂停。
+    /// 实现方可按 Reference 精确判断，供各模式决定点级跳过或中断策略。
     virtual bool is61850PointChannelReady(const QString &, int) const
     { return hasRequiredReportReceivers(); }
     /// 读取 Server 当前遥信值。

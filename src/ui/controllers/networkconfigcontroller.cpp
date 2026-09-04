@@ -14,6 +14,7 @@
 #include <QComboBox>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QToolButton>
 #include <QLabel>
 #include <QTimer>
 #include <QTcpSocket>
@@ -42,6 +43,10 @@
 #include <QDir>
 #include <QDebug>
 #include <QSignalBlocker>
+#include <QIcon>
+#include <QPainter>
+#include <QPalette>
+#include <QPixmap>
 
 #include <memory>
 
@@ -154,13 +159,16 @@ void NetworkConfigController::init()
         });
     }
 
-    m_view.cmb_104_netcard->addItems(
-        NetworkInterfaceQuery::physicalInterfaceNames(true));
     connect(m_view.cmb_104_netcard, &QComboBox::currentTextChanged, this,
             [this](const QString &netcard) { on104NetcardChanged(netcard); });
-
-    if (!m_view.cmb_104_netcard->currentText().isEmpty())
-        this->on104NetcardChanged(m_view.cmb_104_netcard->currentText());
+    m_view.btn_refresh_104_netcards->setStyleSheet(
+        QStringLiteral("QToolButton { padding: 0; }"));
+    refresh104NetworkCardsButtonIcon();
+    connect(qApp, &QApplication::paletteChanged, this,
+            [this](const QPalette &) { refresh104NetworkCardsButtonIcon(); });
+    connect(m_view.btn_refresh_104_netcards, &QToolButton::clicked,
+            this, &NetworkConfigController::refresh104NetworkCards);
+    refresh104NetworkCards();
 
     // 61850 绑定网卡下拉
     auto *network61850 = network61850Widget();
@@ -211,6 +219,68 @@ void NetworkConfigController::init()
     onDisconnected(m_testSocket, &m_104Connected, m_view.lbl_connstatus_104);
     // 说明：通道配置页 的 socket 仅用于连通性探测，探测后即断开，不持有长连接，
     // 因此不需要连接监控定时器（原 connMonitor 会在测试成功后把“已连接”改回“未连接”）。
+}
+
+void NetworkConfigController::refresh104NetworkCards()
+{
+    auto *combo = m_view.cmb_104_netcard;
+    const QString previousCard = combo->currentText().trimmed();
+    const bool hadCards = combo->count() > 0;
+    const QStringList cards = NetworkInterfaceQuery::physicalInterfaceNames(true);
+
+    {
+        QSignalBlocker blocker(combo);
+        combo->clear();
+        combo->addItems(cards);
+        const int previousIndex = combo->findText(previousCard);
+        // 首次发现网卡时允许选择第一项；后续刷新则只恢复原选择，原网卡
+        // 消失时保持未选择，不能把旧参数静默关联到另一张网卡。
+        if (!previousCard.isEmpty() || hadCards)
+            combo->setCurrentIndex(previousIndex);
+    }
+
+    const QString currentCard = combo->currentText().trimmed();
+    if (!hadCards && previousCard.isEmpty() && !currentCard.isEmpty()) {
+        on104NetcardChanged(currentCard);
+        return;
+    }
+
+    if (currentCard.isEmpty()) {
+        if (m_testSocket
+            && m_testSocket->state() != QAbstractSocket::UnconnectedState) {
+            // 原网卡已移除时终止仍在进行的探测，避免稍后的 connected 信号
+            // 将已经失效的网卡配置重新标记为测试成功。
+            m_104TestPassed = true;
+            m_testTimeoutTimer->stop();
+            m_testSocket->abort();
+            m_view.btn_conntest_104->setEnabled(true);
+        }
+        m_104TestPassed = false;
+        m_104Connected = false;
+        updateConnStatus(m_view.lbl_connstatus_104, QStringLiteral("未连接"));
+    } else {
+        // 刷新列表不回填 IP 字段，只重新探测当前网卡状态。
+        refreshNetworkStatusWidget(currentCard, &m_104Connected,
+                                   m_view.lbl_connstatus_104);
+    }
+    updateApplyButtonStates();
+}
+
+void NetworkConfigController::refresh104NetworkCardsButtonIcon()
+{
+    QPixmap pixmap(QStringLiteral(":/theme/refresh.svg"));
+    if (pixmap.isNull()) {
+        m_view.btn_refresh_104_netcards->setIcon({});
+        return;
+    }
+
+    m_view.btn_refresh_104_netcards->ensurePolished();
+    QPainter painter(&pixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(), m_view.btn_refresh_104_netcards->palette()
+                                          .color(QPalette::ButtonText));
+    painter.end();
+    m_view.btn_refresh_104_netcards->setIcon(QIcon(pixmap));
 }
 
 void NetworkConfigController::refreshNetworkStatusWidget(const QString &netcard, bool *connectedFlag, QLabel *statusLabel)

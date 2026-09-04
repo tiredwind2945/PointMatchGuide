@@ -1,5 +1,8 @@
 #include "tools/networktool/core/networktoolvalidation.h"
+#include "tools/networktool/core/networktoolservices.h"
 
+#include <QFile>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class NetworkToolValidationTest : public QObject
@@ -19,6 +22,13 @@ private slots:
     void parsesChineseWindowsPingOutput();
     void parsesArpOutputs();
     void filtersExactListeningPort();
+    void ignoresRemoteAndEstablishedPorts();
+    void parsesLinuxGatewayRoutesAndMetrics();
+    void choosesLowestMetricForEqualPrefixes();
+    void createsUniqueCapturePathsWithoutOverwrite();
+    void validatesAndClassifiesCaptureFilters();
+    void classifiesPingFailures();
+    void countsIncrementalPcapRecords();
 };
 
 void NetworkToolValidationTest::acceptsIpv4AndDomain()
@@ -239,6 +249,138 @@ void NetworkToolValidationTest::filtersExactListeningPort()
     const QStringList matched = NetworkTool::filterListeningPort(output, 2404);
     QCOMPARE(matched.size(), 2);
     QVERIFY(!matched.join('\n').contains(QStringLiteral(":12404")));
+}
+
+void NetworkToolValidationTest::ignoresRemoteAndEstablishedPorts()
+{
+    const QString output = QStringLiteral(
+        "TCP  192.168.1.10:50000  192.168.1.20:2404  ESTABLISHED  100\n"
+        "TCP  0.0.0.0:2404       0.0.0.0:0          ESTABLISHED  101\n"
+        "TCP  0.0.0.0:2404       0.0.0.0:0          LISTENING    102\n");
+    const QStringList matched = NetworkTool::filterListeningPort(output, 2404);
+    QCOMPARE(matched.size(), 1);
+    QVERIFY(matched.first().contains(QStringLiteral("LISTENING")));
+    QVERIFY(matched.first().endsWith(QStringLiteral("102")));
+}
+
+void NetworkToolValidationTest::parsesLinuxGatewayRoutesAndMetrics()
+{
+    const QString output = QStringLiteral(
+        "default via 192.168.1.1 dev eth0 proto dhcp metric 200\n"
+        "default via 10.10.10.1 dev eth1 proto static metric 50\n"
+        "10.0.0.0/8 via 192.168.1.254 dev eth0 proto static metric 10\n"
+        "192.168.1.0/24 dev eth0 proto kernel scope link\n");
+    const auto routes = NetworkTool::parseRouteOutput(
+        output, NetworkTool::RouteOutputPlatform::Linux);
+    QCOMPARE(routes.size(), 4);
+    QCOMPARE(routes.at(2).destination, QStringLiteral("10.0.0.0"));
+    QCOMPARE(routes.at(2).netmask, QStringLiteral("255.0.0.0"));
+    QCOMPARE(routes.at(2).gateway, QStringLiteral("192.168.1.254"));
+    QCOMPARE(routes.at(2).interfaceName, QStringLiteral("eth0"));
+    QCOMPARE(routes.at(2).metric, 10);
+}
+
+void NetworkToolValidationTest::choosesLowestMetricForEqualPrefixes()
+{
+    QList<NetworkTool::RouteInfo> routes{
+        {QStringLiteral("0.0.0.0"), QStringLiteral("0.0.0.0"),
+         QStringLiteral("192.168.1.1"), QStringLiteral("eth0"), 200},
+        {QStringLiteral("0.0.0.0"), QStringLiteral("0.0.0.0"),
+         QStringLiteral("10.10.10.1"), QStringLiteral("eth1"), 50}
+    };
+    QList<NetworkTool::NetworkInterfaceInfo> interfaces;
+    NetworkTool::NetworkInterfaceInfo first;
+    first.id = QStringLiteral("eth0");
+    first.name = QStringLiteral("以太网 1");
+    first.ipv4Address = QStringLiteral("192.168.1.10");
+    interfaces.append(first);
+    NetworkTool::NetworkInterfaceInfo second;
+    second.id = QStringLiteral("eth1");
+    second.name = QStringLiteral("以太网 2");
+    second.ipv4Address = QStringLiteral("10.10.10.50");
+    interfaces.append(second);
+
+    const auto result = NetworkTool::analyzeRouteFromTable(
+        QStringLiteral("8.8.8.8"), routes, interfaces);
+    QVERIFY(result.valid);
+    QCOMPARE(result.interfaceName, QStringLiteral("以太网 2"));
+    QCOMPARE(result.nextHop, QStringLiteral("10.10.10.1"));
+}
+
+void NetworkToolValidationTest::createsUniqueCapturePathsWithoutOverwrite()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    NetworkTool::PacketCaptureRequest request;
+    request.interfaceId = QStringLiteral("eth0");
+    QString error;
+    const QString first = NetworkTool::Services::createCapturePath(request, directory.path(), &error);
+    QVERIFY2(!first.isEmpty(), qPrintable(error));
+    const QString second = NetworkTool::Services::createCapturePath(request, directory.path(), &error);
+    QVERIFY2(!second.isEmpty(), qPrintable(error));
+    QVERIFY(first != second);
+    QVERIFY(!QFile::exists(first));
+    QVERIFY(!QFile::exists(second));
+
+    const QString existing = directory.filePath(QStringLiteral("existing.pcap"));
+    QFile file(existing);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    request.outputPath = existing;
+    QVERIFY(NetworkTool::Services::createCapturePath(request, directory.path(), &error).isEmpty());
+    QVERIFY(error.contains(QStringLiteral("已存在")));
+}
+
+void NetworkToolValidationTest::validatesAndClassifiesCaptureFilters()
+{
+    QVERIFY(NetworkTool::Services::isValidCaptureFilter(
+        QStringLiteral("host 192.168.1.10 and tcp port 2404")));
+    QVERIFY(!NetworkTool::Services::isValidCaptureFilter(QStringLiteral("tcp port 2404\ninvalid")));
+    QCOMPARE(NetworkTool::Services::captureFailureSummary(
+                 QStringLiteral("tcpdump: syntax error in filter expression")),
+             QStringLiteral("过滤表达式无效，请检查后重试"));
+    QCOMPARE(NetworkTool::Services::captureFailureSummary(
+                 QStringLiteral("Permission denied")),
+             QStringLiteral("抓包权限不足"));
+}
+
+void NetworkToolValidationTest::classifiesPingFailures()
+{
+    QCOMPARE(NetworkTool::Services::pingFailureSummary(
+                 QStringLiteral("Ping request could not find host device.invalid")),
+             QStringLiteral("Ping 域名解析失败"));
+    QCOMPARE(NetworkTool::Services::pingFailureSummary(
+                 QStringLiteral("Destination Host Unreachable")),
+             QStringLiteral("Ping 目标不可达"));
+    QCOMPARE(NetworkTool::Services::pingFailureSummary(
+                 QStringLiteral("Request timed out.")),
+             QStringLiteral("Ping 超时"));
+    QCOMPARE(NetworkTool::Services::pingFailureSummary(
+                 QStringLiteral("General failure.")),
+             QStringLiteral("本地网络异常"));
+}
+
+void NetworkToolValidationTest::countsIncrementalPcapRecords()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("sample.pcap"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray globalHeader = QByteArray::fromHex(
+        "d4c3b2a1020004000000000000000000ffff000001000000");
+    const QByteArray record = QByteArray::fromHex(
+        "0000000000000000040000000400000001020304");
+    QCOMPARE(file.write(globalHeader), static_cast<qint64>(globalHeader.size()));
+    QCOMPARE(file.write(record), static_cast<qint64>(record.size()));
+    file.flush();
+
+    NetworkTool::Services::PcapPacketCounter counter;
+    QCOMPARE(counter.update(path), quint64(1));
+    QCOMPARE(file.write(record), static_cast<qint64>(record.size()));
+    file.flush();
+    QCOMPARE(counter.update(path), quint64(2));
+    file.close();
 }
 
 QTEST_APPLESS_MAIN(NetworkToolValidationTest)

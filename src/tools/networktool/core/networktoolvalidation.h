@@ -3,6 +3,7 @@
 #include <QString>
 #include <QStringList>
 namespace NetworkTool {
+enum class RouteOutputPlatform { Windows, Linux };
 /// 校验 IPv4 或域名，避免将任意文本交给系统命令。
 bool isValidTarget(const QString &target);
 /// 校验端口范围 1~65535。
@@ -11,6 +12,8 @@ bool isValidPort(int port);
 QString captureFilter(const QString &target, quint16 port);
 /// 解析 Windows/Linux ping 输出，提取统计信息。
 PingStatistics parsePingOutput(const QString &output);
+/// 解析 route print 或 ip route show 输出，保留全部候选路由及 Metric。
+QList<RouteInfo> parseRouteOutput(const QString &output, RouteOutputPlatform platform);
 /// 从路由表文本中分析目标 IP 的出口网卡。
 RouteAnalysisResult analyzeRouteFromTable(const QString &target,
                                           const QList<RouteInfo> &routes,

@@ -31,5 +31,6 @@ target_sources(pointmatchguide PRIVATE
     tools/networktool/ui/networktoolsettingsdialog.ui
     tools/networktool/core/networktooltypes.h
     tools/networktool/core/networktoolservices.h
+    tools/networktool/core/networktoolservices.cpp
     tools/networktool/core/networktoolvalidation.cpp
 )

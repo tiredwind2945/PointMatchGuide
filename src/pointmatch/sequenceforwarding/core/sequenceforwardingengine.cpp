@@ -5,6 +5,31 @@
 #include "pointmatch/common/core/pointmatchtransport.h"
 #include "sequenceforwarding.h"
 
+namespace {
+
+QString skippedReadinessReason(PointMatchReadiness readiness)
+{
+    switch (readiness) {
+    case PointMatchReadiness::ClientDisconnected:
+        return QStringLiteral("IEC 61850 Client 未连接");
+    case PointMatchReadiness::IedDisconnected:
+        return QStringLiteral("目标 IED 未连接");
+    case PointMatchReadiness::ReferenceUnavailable:
+        return QStringLiteral("IEC 61850 点位不存在或 Reference 不可用");
+    case PointMatchReadiness::PointStopped:
+        return QStringLiteral("目标点位未运行");
+    case PointMatchReadiness::TypeMismatch:
+        return QStringLiteral("目标点位类型不匹配");
+    case PointMatchReadiness::ServerStopped:
+        return QStringLiteral("IEC 61850 Server 未启动");
+    case PointMatchReadiness::Ready:
+        return QStringLiteral("状态已恢复");
+    }
+    return QStringLiteral("通信状态未知");
+}
+
+} // namespace
+
 SequenceForwardingEngine::SequenceForwardingEngine(PointMatchTransport *transport,
                                                    QObject *parent)
     : QObject(parent)
@@ -51,6 +76,23 @@ PointMatchReadiness SequenceForwardingEngine::pointReadiness(const QString &refe
 {
     return m_transport ? m_transport->asyncPointReadiness(reference, pointType)
                        : PointMatchReadiness::ServerStopped;
+}
+
+PointMatchReadiness SequenceForwardingEngine::itemChannelReadiness(
+    const SequenceForwardingItem &item) const
+{
+    if (!isServerRunning())
+        return PointMatchReadiness::ServerStopped;
+    if (item.isGatewayNetworkAction())
+        return PointMatchReadiness::Ready;
+
+    const PointMatchReadiness readiness = pointReadiness(item.scdReference, item.pointType);
+    if (readiness != PointMatchReadiness::Ready)
+        return readiness;
+    // 兼容只实现布尔通道接口、尚未提供结构化目标 IED 状态的 Transport。
+    return m_transport
+            && m_transport->is61850PointChannelReady(item.scdReference, item.pointType)
+        ? PointMatchReadiness::Ready : PointMatchReadiness::IedDisconnected;
 }
 
 bool SequenceForwardingEngine::readCurrentYxValue(const QString &reference, bool &value) const
@@ -105,11 +147,14 @@ bool SequenceForwardingEngine::canStart(const QVector<SequenceForwardingItem> &i
         || config.retryCount < 0 || !isValidSingleTypeTask(items)) {
         return false;
     }
-    // 纯通信控制队列在所有 Client 均断开时仍必须能执行“分=恢复连接”。
-    // 一旦混有普通点，则启动时仍要求报告接收方在线，避免数据变位无接收者。
+    // Server 是整轮共享前置条件。自动任务的 Client/目标 IED 状态按点检查，
+    // 不可用点记失败并跳过；手动单点仍要求当前至少有接收方在线。
+    if (!isServerRunning())
+        return false;
+    const bool manual = config.transferMode == SequenceForwardingTransferMode::Manual;
     const bool hasOrdinaryPoint = std::any_of(items.cbegin(), items.cend(),
         [](const SequenceForwardingItem &item) { return !item.isGatewayNetworkAction(); });
-    if (hasOrdinaryPoint ? !isLinkReady() : !isServerRunning())
+    if (manual && hasOrdinaryPoint && !isLinkReady())
         return false;
     // Engine 也校验手动快照，防止非 UI 调用者绕过页面后把空值写入模型。
     for (const auto &item : items) {
@@ -151,7 +196,7 @@ void SequenceForwardingEngine::pause()
 void SequenceForwardingEngine::resume()
 {
     if (!m_running || !m_paused || m_stopping || m_index >= m_items.size()
-        || !isItemChannelReady(m_items.at(m_index)))
+        || !isServerRunning())
         return;
     m_paused = false;
     const quint64 generation = m_runGeneration;
@@ -191,8 +236,21 @@ void SequenceForwardingEngine::startNext()
 
     const quint64 generation = m_runGeneration;
     const SequenceForwardingItem item = m_items.at(m_index);
-    if (!isItemChannelReady(item)) {
-        pause();
+    m_pointDispatched = false;
+    m_hadActualAttempt = false;
+    m_successfulValues.clear();
+    const PointMatchReadiness readiness = itemChannelReadiness(item);
+    if (readiness != PointMatchReadiness::Ready) {
+        if (readiness == PointMatchReadiness::ServerStopped
+            || m_config.transferMode == SequenceForwardingTransferMode::Manual) {
+            emit pointBlocked(m_index + 1, m_items.size(), item, readiness);
+            pause();
+        } else {
+            emit pointSkipped(m_index + 1, m_items.size(), item, readiness);
+            finishCurrent(QStringLiteral("FAILED"), {},
+                          QStringLiteral("已自动跳过：%1")
+                              .arg(skippedReadinessReason(readiness)));
+        }
         return;
     }
     emit pointStarted(m_index + 1, m_items.size(), item);
@@ -226,15 +284,6 @@ bool SequenceForwardingEngine::isValidSingleTypeTask(
         }
     }
     return true;
-}
-
-bool SequenceForwardingEngine::isItemChannelReady(
-    const SequenceForwardingItem &item) const
-{
-    return item.isGatewayNetworkAction()
-        ? isServerRunning()
-        : isServerRunning()
-            && m_transport->is61850PointChannelReady(item.scdReference, item.pointType);
 }
 
 void SequenceForwardingEngine::processCurrent()
@@ -297,6 +346,22 @@ void SequenceForwardingEngine::executeCurrentAttempt()
         || m_writePhase == WritePhase::None)
         return;
     const auto item = m_items.at(m_index);
+    const PointMatchReadiness readiness = itemChannelReadiness(item);
+    if (readiness != PointMatchReadiness::Ready) {
+        if (readiness == PointMatchReadiness::ServerStopped
+            || m_config.transferMode == SequenceForwardingTransferMode::Manual) {
+            emit pointBlocked(m_index + 1, m_items.size(), item, readiness);
+            pause();
+        } else {
+            emit pointSkipped(m_index + 1, m_items.size(), item, readiness);
+            const bool partial = !m_successfulValues.isEmpty();
+            finishCurrent(partial ? QStringLiteral("PARTIAL") : QStringLiteral("FAILED"),
+                          m_successfulValues.join(QStringLiteral("→")),
+                          QStringLiteral("已自动跳过：%1")
+                              .arg(skippedReadinessReason(readiness)));
+        }
+        return;
+    }
     if (!m_pointDispatched) {
         m_dispatching = true;
         m_pointDispatched = true;
@@ -491,8 +556,16 @@ void SequenceForwardingEngine::onChannelStateChanged()
         m_lastNotifiedServerRunning = serverRunning;
         emit readinessChanged(ready);
     }
-    // 运行时断开不丢失快照；暂停后由用户在链路恢复后明确继续。
-    if (m_running && !m_paused && !m_stopping && m_index < m_items.size()
-        && !isItemChannelReady(m_items.at(m_index)))
-        pause();
+    // 自动任务的点级断链由下一次派发检查记失败并跳过；只有 Server 停止是
+    // 整轮阻塞条件。手动单点保持原有收口语义，由 Controller 在暂停后停止子操作。
+    if (m_running && !m_paused && !m_stopping && m_index < m_items.size()) {
+        const SequenceForwardingItem item = m_items.at(m_index);
+        const PointMatchReadiness readiness = itemChannelReadiness(item);
+        if (readiness != PointMatchReadiness::Ready
+            && (readiness == PointMatchReadiness::ServerStopped
+                || m_config.transferMode == SequenceForwardingTransferMode::Manual)) {
+            emit pointBlocked(m_index + 1, m_items.size(), item, readiness);
+            pause();
+        }
+    }
 }

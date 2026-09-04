@@ -22,5 +22,6 @@ tools/
 - 工具之间不得直接调用；新增入口统一注册到 `launcher/applauncherdialog.*`。
 - 被主页面与独立工具共同使用的 Controller、Model 和规则继续保留在共享目录，不复制到工具内部。
 - `filediff` 也是静态校验页使用的文件差异查看模块；共享调用方只依赖其公开对话框，不依赖 launcher。
+- `networktool/core` 负责平台命令生成、网卡信息补充、路由/ARP/端口结果解析和 PCAP 文件处理；`networktool/ui` 只负责任务编排、异步生命周期和展示。
 
 新增独立工具时，应同时添加对应目录、CMake 源文件、launcher 注册项和至少一个纯逻辑或编译回归测试。

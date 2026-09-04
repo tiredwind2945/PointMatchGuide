@@ -18,6 +18,7 @@ int main(int argc, char **argv)
         && completedIcon != acceptedIcon;
     for (int row = 0; row < 3; ++row) {
         auto cell = std::make_unique<QTableWidgetItem>();
+        cell->setData(ExecutableRole, true);
         cell->setData(RcdPointIdRole, row < 2 ? 1 : 2); // 同一 RCD 可对应多条展示行。
         table.setItem(row, SelectColumn, cell.release());
     }
@@ -45,14 +46,20 @@ int main(int argc, char **argv)
         && table.item(0, SentValueColumn)->text().isEmpty()
         && table.item(2, StatusColumn)->text() == QStringLiteral("历史状态")
         && table.item(2, SentValueColumn)->text() == QStringLiteral("历史值");
-    // 第二轮缩小选择，所有显示行均应清掉旧运行的状态、值、原因和时刻。
+    // 第二轮缩小选择，可执行行清掉旧运行结果；静态不可执行行保留当前原因。
+    table.item(2, SelectColumn)->setData(ExecutableRole, false);
+    setReason(&table, 2, QStringLiteral("未建立映射"), ReasonKind::StaticUnavailable,
+              QStringLiteral("UNMAPPED"));
     beginRun(&table, {1});
-    for (int row = 0; row < 3; ++row) {
-        ok &= table.item(row, StatusColumn)->text()
-            == (row < 2 ? QStringLiteral("未执行") : QStringLiteral("未参与本轮"));
+    for (int row = 0; row < 2; ++row) {
+        ok &= table.item(row, StatusColumn)->text() == QStringLiteral("未执行");
         for (int column : {SentValueColumn, ReasonColumn, FinishedAtColumn})
             ok &= table.item(row, column)->text().isEmpty();
     }
+    ok &= table.item(2, StatusColumn)->text() == QStringLiteral("历史状态")
+        && table.item(2, SentValueColumn)->text().isEmpty()
+        && table.item(2, ReasonColumn)->text() == QStringLiteral("不可执行：未建立映射")
+        && table.item(2, FinishedAtColumn)->text().isEmpty();
     table.item(0, StatusColumn)->setText(QStringLiteral("执行中（1/1）"));
     result.status = QStringLiteral("PENDING");
     applyResult(&table, result);

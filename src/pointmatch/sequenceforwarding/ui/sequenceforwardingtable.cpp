@@ -110,13 +110,19 @@ void SequenceForwardingTable::beginRun(QTableWidget *table, const QSet<int> &sel
 {
     const QSignalBlocker blocker(table);
     for (int row = 0; row < table->rowCount(); ++row) {
+        const QTableWidgetItem *selection = table->item(row, SelectColumn);
         const bool selected = selectedRcdIds.contains(pointId(table, row));
+        const QVariant executableData = selection ? selection->data(ExecutableRole) : QVariant();
+        const bool executable = !executableData.isValid() || executableData.toBool();
         // 手动逐点操作是连续核对过程，不能让本次未点击的行丢失既有结果。
-        if (!selected && preserveUnselected)
+        if (!selected && preserveUnselected && executable)
             continue;
-        put(table, row, StatusColumn, selected ? QStringLiteral("未执行") : QStringLiteral("未参与本轮"));
         for (int column : {SentValueColumn, FinishedAtColumn})
             put(table, row, column, {});
+        // 静态不可执行是本轮仍然有效的准入结论，只清除它可能残留的上轮结果值。
+        if (!selected && !executable)
+            continue;
+        put(table, row, StatusColumn, selected ? QStringLiteral("未执行") : QStringLiteral("未参与本轮"));
         setReason(table, row, {}, ReasonKind::None);
     }
 }

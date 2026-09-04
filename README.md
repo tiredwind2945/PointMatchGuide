@@ -196,9 +196,9 @@ CMake 已按职责接入以下 CTest 用例：
 
 - 模式与核心规则：`pointtype`、`projectmode`、`corelogic`、`pointmatchselection`、`simu104eventpolicy`、`simu104commandpolicy`、`masterstationrowfilter`。
 - 主厂站对点：`masterstationpointmatchengine`、`iec104initializationmarker`、`masterstationpointmatchstore`、`masterstationreportbuilder`。
-- 解析与校验：`historyeventparser`、`rcdparser`、`scdvalidator`、`scdversion`、`excelimportoffset`、`rcdimportoffset`。
+- 解析与校验：`historyeventparser`、`rcdparser`、`scdvalidator`、`scdversion`、`excelimportoffset`、`rcdimportoffset`、`networktoolvalidation`。
 - Store 与映射：`pointmatchconfigstore`、`storeintegration`、`mappingrebuild`。
-- Qt UI 与可复用控件：`uibusiness`、`modeslideshow`、`columnfilter`、`iec61850clientdialog`。
+- Qt UI 与可复用控件：`uibusiness`、`modeslideshow`、`columnfilter`、`iec61850clientdialog`、`networktoolcontroller`。
 - IEC 61850 产品适配：`iec61850reportdecoder`、`iec61850simuhelper`。
 - 协议冒烟：`iec104_smoke`；`pmg_104_gi_test` 用于连接真实 IEC 104 服务端，不属于默认 CTest。
 - PowerCommCore 内的协议门面、服务端、数据解析和生命周期测试由该仓库自行维护。

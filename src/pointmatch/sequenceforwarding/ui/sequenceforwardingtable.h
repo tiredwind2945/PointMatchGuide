@@ -29,6 +29,7 @@ constexpr int StatusColumn = 11;
 constexpr int SentValueColumn = 12;
 constexpr int ReasonColumn = 13;
 constexpr int FinishedAtColumn = 14;
+constexpr int ExecutableRole = Qt::UserRole + 1;
 constexpr int RcdPointIdRole = Qt::UserRole + 2;
 constexpr int ReasonKindRole = Qt::UserRole + 20;
 constexpr int ReasonCodeRole = Qt::UserRole + 21;
@@ -37,7 +38,7 @@ QIcon executionStatusIcon(ExecutionStatusVisual visual);
 /// 统一原因列的前缀、技术代码提示和语义角色。
 void setReason(QTableWidget *table, int row, const QString &detail, ReasonKind kind,
                const QString &technicalCode = {});
-/// 初始化本轮展示；单点手动任务可保留未参与行的既有状态和结果。
+/// 初始化本轮展示；静态不可执行行保留当前原因，单点手动任务可保留其他可执行行。
 void beginRun(QTableWidget *table, const QSet<int> &selectedRcdIds,
               bool preserveUnselected = false);
 void applyResult(QTableWidget *table, const SequenceForwardingResultRecord &result);

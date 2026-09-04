@@ -72,6 +72,8 @@ public:
 
     /// 重新构建报告数据并刷新界面（进入验收报告页/切工程时调用）
     void refresh();
+    /// 刷新顺序转发报告并优先选中刚结束的运行记录。
+    void refreshSequenceForwardingRun(int runId);
 
 private slots:
     void onExportExcel();
@@ -98,4 +100,5 @@ private:
     QVector<SequenceForwardingRunRecord> m_sequenceRuns;
     QVector<SequenceForwardingResultRecord> m_sequenceResults;
     QVector<SequenceForwardingAttemptRecord> m_sequenceAttempts;
+    int m_requestedSequenceRunId = 0;
 };

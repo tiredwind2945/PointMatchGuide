@@ -46,6 +46,8 @@ public:
     bool isPointReady(const QString &reference, int pointType) const;
     /// 返回目标点的结构化实时就绪原因，供 UI 显示准确的不可执行说明。
     PointMatchReadiness pointReadiness(const QString &reference, int pointType) const;
+    /// 返回任务项的实时就绪结果，供自动任务按点记录失败并跳过。
+    PointMatchReadiness itemChannelReadiness(const SequenceForwardingItem &item) const;
     /// 读取 Server 当前遥信值；双击反向变位必须以模型实时值为准。
     bool readCurrentYxValue(const QString &reference, bool &value) const;
     /// 仅校验启动前置条件，不修改当前任务状态，供 Controller 先持久化队列快照。
@@ -68,6 +70,12 @@ signals:
     /// 任一 Client/Server 状态变化时触发；页面应自行节流并只复查必要的点。
     void pointReadinessChanged();
     void pointStarted(int queueIndex, int total, const SequenceForwardingItem &item);
+    /// 当前任务项因全局 Server 停止而暂停；手动单点的运行时断链也沿用该信号收口。
+    void pointBlocked(int queueIndex, int total, const SequenceForwardingItem &item,
+                      PointMatchReadiness readiness);
+    /// 自动任务遇到点级未就绪时记录失败并继续后续点，不暂停整轮。
+    void pointSkipped(int queueIndex, int total, const SequenceForwardingItem &item,
+                      PointMatchReadiness readiness);
     /// 在首次提交写入前同步发布。持久化失败的接收方可 stop() 阻止本次派发。
     void pointDispatching(int queueIndex, const SequenceForwardingItem &item);
     void pointFinished(const SequenceForwardingResult &result);
@@ -84,8 +92,6 @@ private slots:
 
 private:
     bool isValidSingleTypeTask(const QVector<SequenceForwardingItem> &items) const;
-    /// 通信控制点只要求 Server 运行；普通数据点要求当前目标 IED 的接收方在线。
-    bool isItemChannelReady(const SequenceForwardingItem &item) const;
     void processCurrent();
     void scheduleCurrentAttempt();
     void finishCurrent(const QString &status, const QString &sentValue,

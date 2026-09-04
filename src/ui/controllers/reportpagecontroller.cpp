@@ -125,6 +125,7 @@ void ReportPageController::reset()
     m_sequenceRuns.clear();
     m_sequenceResults.clear();
     m_sequenceAttempts.clear();
+    m_requestedSequenceRunId = 0;
     m_view.lbl_rpt_total->setText("0");
     m_view.lbl_rpt_pass->setText("0");
     m_view.lbl_rpt_fail->setText("0");
@@ -135,6 +136,12 @@ void ReportPageController::reset()
     m_view.tbw_rpt_typestat->setRowCount(0);
     m_view.tbw_rpt_backend->setRowCount(0);
     m_view.tbw_rpt_detail->setRowCount(0);
+}
+
+void ReportPageController::refreshSequenceForwardingRun(int runId)
+{
+    m_requestedSequenceRunId = runId > 0 ? runId : 0;
+    refresh();
 }
 
 void ReportPageController::refresh()
@@ -285,9 +292,12 @@ void ReportPageController::buildSequenceForwardingReport()
         m_view.cmb_rpt_sequence_run->clear();
         m_data = SequenceForwardingReportBuilder::build(
             reportContext, m_sequenceRun, m_sequenceResults, m_sequenceAttempts).report;
+        m_requestedSequenceRunId = 0;
         return;
     }
-    const int requestedRunId = m_view.cmb_rpt_sequence_run->currentData().toInt();
+    const int requestedRunId = m_requestedSequenceRunId > 0
+        ? m_requestedSequenceRunId : m_view.cmb_rpt_sequence_run->currentData().toInt();
+    m_requestedSequenceRunId = 0;
     QSignalBlocker runBlocker(m_view.cmb_rpt_sequence_run);
     m_view.cmb_rpt_sequence_run->clear();
     int selectedIndex = 0;
