@@ -1,6 +1,7 @@
 #include "projectdata/import/cimeimportworker.h"
 
 #include "integration/powercomm/dataparsers.h"
+#include "projectdata/import/importdatabaseconnection.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/pointtablestore.h"
 
@@ -25,13 +26,8 @@ CimeImportWorker::CimeImportWorker(const QString &projectDir, int projectId,
 
 bool CimeImportWorker::openConnection(QSqlDatabase &db, QString *error) const
 {
-    db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connName);
-    db.setDatabaseName(m_projectDir + QStringLiteral("/project.db"));
-    if (db.open())
-        return true;
-    if (error)
-        *error = QStringLiteral("无法打开工程数据库：%1").arg(db.lastError().text());
-    return false;
+    return ImportDatabase::openProjectDatabase(
+        db, m_connName, m_projectDir + QStringLiteral("/project.db"), error);
 }
 
 void CimeImportWorker::closeConnection()

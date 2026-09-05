@@ -10,6 +10,15 @@ target_include_directories(pmg_pointtype_test PRIVATE
 target_link_libraries(pmg_pointtype_test PRIVATE Qt5::Core)
 add_test(NAME pointtype COMMAND pmg_pointtype_test)
 
+add_executable(pmg_importdatabaseconnection_test
+    test/projectdata/importdatabaseconnectiontest.cpp
+)
+target_include_directories(pmg_importdatabaseconnection_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_importdatabaseconnection_test PRIVATE Qt5::Core Qt5::Sql)
+set_target_properties(pmg_importdatabaseconnection_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME importdatabaseconnection COMMAND pmg_importdatabaseconnection_test)
+
 add_executable(pmg_historyeventparser_test
     test/projectdata/historyeventparsertest.cpp
 )

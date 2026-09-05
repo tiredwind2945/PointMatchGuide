@@ -15,7 +15,7 @@ void ProjectStore::createTables()
     // ---- 工程 ----
     query.exec(
         "CREATE TABLE IF NOT EXISTS project ("
-        "  id           INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  id           INTEGER PRIMARY KEY CHECK(id = 1),"
         "  name         TEXT NOT NULL,"
         "  description  TEXT,"
         "  point_match_mode TEXT NOT NULL DEFAULT 'station_remote_check',"
@@ -275,12 +275,48 @@ QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType)
 // ====================================================================
 
 
+int ProjectStore::projectRecordCount(QString *error) const
+{
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT COUNT(*) FROM project")) || !query.next()) {
+        if (error) {
+            *error = QStringLiteral("无法检查工程记录数量：%1")
+                         .arg(query.lastError().text());
+        }
+        return -1;
+    }
+    return query.value(0).toInt();
+}
+
+bool ProjectStore::validateSingleProject(QString *error) const
+{
+    const int count = projectRecordCount(error);
+    if (count < 0)
+        return false;
+    if (count <= 1)
+        return true;
+    if (error) {
+        *error = QStringLiteral("工程库包含 %1 条工程记录；每个 project.db 只允许一个工程。")
+                     .arg(count);
+    }
+    return false;
+}
+
 int ProjectStore::ensureProject(const QString &name, const QString &desc,
                                 const QString &mode)
 {
+    QString validationError;
+    if (!validateSingleProject(&validationError)) {
+        qCritical() << validationError;
+        return -1;
+    }
+
     int projectId = 0;
     QSqlQuery query(m_db);
-    query.exec("SELECT id FROM project LIMIT 1");
+    if (!query.exec(QStringLiteral("SELECT id FROM project"))) {
+        qCritical() << "Read project metadata failed:" << query.lastError().text();
+        return -1;
+    }
     if (query.next()) {
         projectId = query.value(0).toInt();
         const bool updateMode = !mode.isEmpty();

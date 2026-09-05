@@ -3,6 +3,7 @@
 #include "projectdata/import/rcdpointtablepreview.h"
 #include "projectdata/pointtypes.h"
 #include "store/configuration/pointtableimportconfigstore.h"
+#include "store/metadata/projectstore.h"
 #include "store/pointdata/iedstore.h"
 #include "store/pointdata/mappingstore.h"
 #include "store/pointdata/pointtablestore.h"
@@ -82,6 +83,11 @@ void createImportSchema(const QSqlDatabase &db)
     PointTableImportConfigStore configStore;
     configStore.setDatabase(db);
     configStore.createTables();
+    ProjectStore projectStore;
+    projectStore.setDatabase(db);
+    projectStore.createTables();
+    CHECK(projectStore.ensureProject(QStringLiteral("RCD 导入测试工程")) == 1,
+          "创建唯一测试工程记录");
 }
 
 struct ImportResult

@@ -1,5 +1,6 @@
 #include "excelimportworker.h"
 
+#include "projectdata/import/importdatabaseconnection.h"
 #include "projectdata/mapping/mappingrebuild.h"
 #include "store/configuration/pointtableimportconfigstore.h"
 #include "store/pointdata/iedstore.h"
@@ -68,14 +69,8 @@ ExcelImportWorker::ExcelImportWorker(
 
 bool ExcelImportWorker::openConnection(QSqlDatabase &db, QString *error) const
 {
-    db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connName);
-    db.setDatabaseName(m_projectDir + QStringLiteral("/project.db"));
-    if (!db.open()) {
-        if (error)
-            *error = QStringLiteral("无法打开工程数据库：%1").arg(db.lastError().text());
-        return false;
-    }
-    return true;
+    return ImportDatabase::openProjectDatabase(
+        db, m_connName, m_projectDir + QStringLiteral("/project.db"), error);
 }
 
 void ExcelImportWorker::closeConnection()

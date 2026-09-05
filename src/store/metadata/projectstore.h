@@ -18,7 +18,10 @@ public:
     /// 创建 project / project_file 表（含外键开关）
     void createTables();
 
-    /// 确保工程记录存在，返回工程 ID（不存在则插入）
+    /// 校验一库一工程约束；空的新建库合法，多于一条工程记录时失败。
+    bool validateSingleProject(QString *error = nullptr) const;
+
+    /// 确保唯一工程记录存在，返回工程 ID（不存在则插入，多于一条时失败）
     int ensureProject(const QString &name, const QString &desc = QString(),
                       const QString &mode = QString());
 
@@ -52,5 +55,7 @@ public:
                                      const QString &toolId);
 
 private:
+    int projectRecordCount(QString *error = nullptr) const;
+
     QSqlDatabase m_db;
 };

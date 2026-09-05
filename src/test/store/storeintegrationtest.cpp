@@ -102,6 +102,18 @@ void testProjectStores(const QString &databasePath)
             QStringLiteral("测试工程"), QStringLiteral("说明"),
             QStringLiteral("station_remote_check"));
         CHECK(projectId > 0, "创建工程记录");
+        CHECK(projectStore.validateSingleProject(), "新建库满足一库一工程约束");
+        CHECK(projectStore.ensureProject(QStringLiteral("测试工程-更新"),
+                                         QStringLiteral("更新说明")) == projectId,
+              "重复初始化更新唯一工程记录");
+        QSqlQuery projectCount(database);
+        CHECK(projectCount.exec(QStringLiteral("SELECT COUNT(*) FROM project"))
+                  && projectCount.next() && projectCount.value(0).toInt() == 1,
+              "重复初始化不会新增工程记录");
+        QSqlQuery secondProject(database);
+        CHECK(!secondProject.exec(QStringLiteral(
+                  "INSERT INTO project (id, name) VALUES (2, '非法第二工程')")),
+              "数据库约束拒绝第二条工程记录");
         CHECK(projectStore.projectMode() == QStringLiteral("station_remote_check"), "读取工程模式");
 
         const int file1 = projectStore.saveProjectFile(

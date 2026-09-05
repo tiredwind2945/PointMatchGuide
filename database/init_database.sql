@@ -59,7 +59,7 @@ INSERT OR IGNORE INTO users (username, password, role) VALUES
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS project
 (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    id          INTEGER PRIMARY KEY CHECK(id = 1), -- 每个 project.db 只允许一个工程
     name        TEXT NOT NULL,
     description TEXT,
     point_match_mode TEXT NOT NULL DEFAULT 'station_remote_check',
@@ -417,7 +417,7 @@ CREATE TABLE IF NOT EXISTS protocol_61850_config
 --------------------------------------------------------
 CREATE TABLE IF NOT EXISTS point_match_config
 (
-    project_id             INTEGER PRIMARY KEY,
+    project_id             INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
     yc_error_threshold_pct REAL DEFAULT 0.5,
     time_tolerance_sec     INTEGER DEFAULT 2,
     require_quality_good   INTEGER DEFAULT 1,

@@ -1,6 +1,7 @@
 #include "projectdata/import/excelimportworker.h"
 #include "projectdata/import/masterpointtablepreview.h"
 #include "store/configuration/pointtableimportconfigstore.h"
+#include "store/metadata/projectstore.h"
 #include "store/pointdata/pointtablestore.h"
 #include "ui/pages/import/masteroffsetdialog.h"
 #include "projectdata/pointtypes.h"
@@ -29,6 +30,14 @@ int g_failures = 0;
             ++g_failures;                                                            \
         }                                                                            \
     } while (false)
+
+bool ensureTestProject(const QSqlDatabase &database)
+{
+    ProjectStore projectStore;
+    projectStore.setDatabase(database);
+    projectStore.createTables();
+    return projectStore.ensureProject(QStringLiteral("导入测试工程")) == 1;
+}
 
 void testMasterOffsetDialog()
 {
@@ -85,6 +94,7 @@ void testExcelImportWorkerOffset()
         PointTableStore ptStore;
         ptStore.setDatabase(db);
         ptStore.createTables();
+        CHECK(ensureTestProject(db), "创建唯一测试工程记录");
 
         // 模拟解析遥信点号从 0-9，设置偏移量 1 存入数据库
         for (int rawId = 0; rawId < 10; ++rawId) {
@@ -162,6 +172,7 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
             PointTableImportConfigStore importConfigStore;
             importConfigStore.setDatabase(db);
             importConfigStore.createTables();
+            CHECK(ensureTestProject(db), "创建表头导入测试工程记录");
             CHECK(store.saveMasterPoint(1, 999, QStringLiteral("old"), QStringLiteral("old"),
                                         PointType::YX, 999, 1) > 0, "保存待替换旧点表");
             ExcelImportWorker worker(directory.path(), 1, filePath, 0, 0, 0,
@@ -262,6 +273,7 @@ void testLegacyXlsImport()
             PointTableImportConfigStore configStore;
             configStore.setDatabase(db);
             configStore.createTables();
+            CHECK(ensureTestProject(db), "创建 XLS 导入测试工程记录");
 
             ExcelImportWorker worker(directory.path(), 1, filePath, 1, 1, 1,
                                      preview.pointTable);
@@ -341,6 +353,7 @@ void testFieldXlsImport(const QString &filePath, int yxCount, int ycCount, int y
             PointTableImportConfigStore configStore;
             configStore.setDatabase(db);
             configStore.createTables();
+            CHECK(ensureTestProject(db), "创建现场 XLS 导入测试工程记录");
 
             ExcelImportWorker worker(directory.path(), 1, filePath, 0, 0, 0,
                                      preview.pointTable);

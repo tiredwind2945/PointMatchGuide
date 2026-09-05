@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QScopeGuard>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -65,6 +66,34 @@ int main(int argc, char **argv)
             check(!manager.openProject(directory.filePath("absent")),
                   "missing project fails");
             manager.closeProject();
+
+            QTemporaryDir invalidProjectDirectory;
+            check(invalidProjectDirectory.isValid(), "invalid project directory");
+            const QString invalidConnectionName = QStringLiteral("invalid_project_seed");
+            {
+                QSqlDatabase invalidDatabase = QSqlDatabase::addDatabase(
+                    QStringLiteral("QSQLITE"), invalidConnectionName);
+                invalidDatabase.setDatabaseName(
+                    invalidProjectDirectory.filePath(QStringLiteral("project.db")));
+                check(invalidDatabase.open(), "open invalid project seed database");
+                QSqlQuery seed(invalidDatabase);
+                check(seed.exec(QStringLiteral(
+                          "CREATE TABLE project ("
+                          "id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+                          "description TEXT, point_match_mode TEXT NOT NULL DEFAULT "
+                          "'station_remote_check', created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")),
+                      "create legacy project table without singleton constraint");
+                check(seed.exec(QStringLiteral(
+                          "INSERT INTO project (name) VALUES ('first'), ('second')")),
+                      "seed multiple project records");
+                invalidDatabase.close();
+            }
+            QSqlDatabase::removeDatabase(invalidConnectionName);
+            check(!manager.openProject(invalidProjectDirectory.path()),
+                  "project database with multiple records is rejected");
+            check(!manager.isProjectOpen() && !QSqlDatabase::contains("project_conn"),
+                  "rejected project connection is fully released");
+
             {
                 QFile project(directory.filePath("project.db"));
                 check(project.open(QIODevice::WriteOnly), "create empty project");
@@ -73,6 +102,9 @@ int main(int argc, char **argv)
                 check(manager.openProject(directory.path()), "project reopens");
                 check(manager.ensureProject("lifecycle", "", "station_remote_check") > 0,
                       "project Store usable after reopen");
+                PointMatchConfig invalidConfig;
+                check(!manager.savePointMatchConfig(999999, invalidConfig),
+                      "point-match config rejects an unknown project");
                 manager.closeProject();
                 manager.closeProject();
                 check(!manager.isProjectOpen() && manager.currentProjectId() == 0,

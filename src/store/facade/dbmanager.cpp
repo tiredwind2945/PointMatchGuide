@@ -185,6 +185,14 @@ bool DBManager::openProject(const QString &projectDir)
     m_pointTableImportConfigStore.setDatabase(m_projectDb);
 
     m_projectStore.createTables();
+
+    QString projectValidationError;
+    if (!m_projectStore.validateSingleProject(&projectValidationError)) {
+        qCritical() << "Invalid project database:" << projectValidationError;
+        closeProject();
+        return false;
+    }
+
     m_iedStore.createTables();
     m_pointStore.createTables();
     m_mappingStore.createTables();

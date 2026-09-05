@@ -9,7 +9,7 @@ void PointMatchConfigStore::createTables()
     QSqlQuery query(m_db);
     query.exec(
         "CREATE TABLE IF NOT EXISTS point_match_config ("
-        "  project_id INTEGER PRIMARY KEY,"
+        "  project_id INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,"
         "  yc_error_threshold_pct REAL DEFAULT 0.5,"
         "  time_tolerance_sec INTEGER DEFAULT 2,"
         "  require_quality_good INTEGER DEFAULT 1,"

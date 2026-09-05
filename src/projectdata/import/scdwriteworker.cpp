@@ -1,5 +1,6 @@
 #include "scdwriteworker.h"
 
+#include "projectdata/import/importdatabaseconnection.h"
 #include "store/pointdata/iedstore.h"
 #include "store/pointdata/mappingstore.h"
 #include "projectdata/mapping/mappingrebuild.h"
@@ -35,14 +36,8 @@ ScdWriteWorker::ScdWriteWorker(const QString &projectDir, int projectId,
 
 bool ScdWriteWorker::openConnection(QSqlDatabase &db, QString *error) const
 {
-    db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connName);
-    db.setDatabaseName(m_projectDir + QStringLiteral("/project.db"));
-    if (!db.open()) {
-        if (error)
-            *error = QStringLiteral("无法打开工程数据库：%1").arg(db.lastError().text());
-        return false;
-    }
-    return true;
+    return ImportDatabase::openProjectDatabase(
+        db, m_connName, m_projectDir + QStringLiteral("/project.db"), error);
 }
 
 void ScdWriteWorker::closeConnection()
