@@ -105,6 +105,9 @@
 - Linux：支持 C++17 的 GCC/Clang 及 Qt 5.15
 - 仓库同级目录中的完整 `powercommcore` 源码（可通过
   `POWERCOMMCORE_SOURCE_DIR` 指定其他位置）
+- 仓库同级目录中的完整 `powercomm-platform` 源码（可通过
+  `POWERCOMM_PLATFORM_SOURCE_DIR` 指定其他位置），以及其中
+  `3rdparty/zxing-cpp` 的固定 ZXing-C++ 2.3.0 源码
 - 本仓库 `3rdparty/QXlsx` 源码（通过 `POWERCOMM_QXLSX_SOURCE_DIR`
   指定其他位置）
 
@@ -132,6 +135,14 @@ cmake --build .build/release
 ```
 
 Unix Makefiles、Ninja 等单配置生成器未指定 `CMAKE_BUILD_TYPE` 时默认使用 `Release`；仍可显式传入 `Debug`、`RelWithDebInfo` 或 `MinSizeRel`。Visual Studio 等多配置生成器继续在构建阶段选择配置。
+
+若配置时提示找不到 `powercomm-platform`，默认目录是本仓库的同级目录。例如，
+`/home/epacs/Code/pointmatchguide/src/../../powercomm-platform` 指向
+`/home/epacs/Code/powercomm-platform`。请将完整平台源码放在该处，或在原配置命令中追加
+`-DPOWERCOMM_PLATFORM_SOURCE_DIR=/实际路径/powercomm-platform` 后重新配置。
+该目录须包含 `CMakeLists.txt`；其中的 `3rdparty/zxing-cpp` 也须包含 `CMakeLists.txt`。
+若 ZXing 源码单独存放，同时指定 `-DPMG_ZXING_SOURCE_DIR=/实际路径/zxing-cpp`。
+这两个路径均保存在 CMake 缓存中，更换依赖位置后需显式更新已有缓存值。
 
 默认 `BUILD_TESTING=OFF`，全量构建只生成 `pointmatchguide` 及其必要依赖，不构建测试、诊断程序或编译回归目标，也不要求 Qt Test 模块。Qt Creator 中可在项目的 CMake 配置里将 `BUILD_TESTING` 设为 `OFF` 后重新配置。
 
