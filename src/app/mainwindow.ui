@@ -93,24 +93,25 @@
       </spacer>
      </item>
      <item>
-      <widget class="QPushButton" name="btn_log">
+      <widget class="QToolButton" name="btn_log">
+       <property name="minimumSize"><size><width>34</width><height>34</height></size></property>
+       <property name="maximumSize"><size><width>34</width><height>34</height></size></property>
+       <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
        <property name="text">
         <string>日志</string>
        </property>
+       <property name="toolTip"><string>查看运行日志</string></property>
+       <property name="accessibleName"><string>日志</string></property>
+       <property name="iconSize"><size><width>20</width><height>20</height></size></property>
+       <property name="toolButtonStyle"><enum>Qt::ToolButtonIconOnly</enum></property>
+       <property name="styleSheet"><string notr="true">QToolButton { padding: 0; }</string></property>
        <property name="role" stdset="0">
         <string notr="true">toolbar</string>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btn_all_apps">
-       <property name="text">
-        <string>全部应用</string>
-       </property>
-       <property name="role" stdset="0">
-        <string notr="true">toolbar</string>
-       </property>
-      </widget>
+      <widget class="ThemePreviewButton" name="btn_theme"/>
      </item>
      <item>
       <widget class="QToolButton" name="btn_help">
@@ -5505,6 +5506,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>ThemePreviewButton</class>
+   <extends>QToolButton</extends>
+   <header>ui/widgets/themepreviewbutton.h</header>
+  </customwidget>
   <customwidget>
    <class>ImportPageWidget</class>
    <extends>QWidget</extends>

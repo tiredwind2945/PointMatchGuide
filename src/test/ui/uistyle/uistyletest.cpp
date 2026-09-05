@@ -269,10 +269,24 @@ void UiStyleTest::buttonRolesOnForms()
     QDialog login; Ui::LoginDialog loginUi; loginUi.setupUi(&login);
     QDialog users; Ui::UserManagerDialog usersUi; usersUi.setupUi(&users);
     QDialog projects; Ui::ProjectManagerDialog projectUi; projectUi.setupUi(&projects);
+    QVERIFY(!main.findChild<QPushButton *>("btn_all_apps"));
+    QVERIFY(!main.findChild<QPushButton *>("btn_project_manager"));
+    QCOMPARE(main.findChildren<ThemePreviewButton *>().size(), 1);
+    QVERIFY(qobject_cast<QToolButton *>(mainUi.btn_log));
+    QCOMPARE(mainUi.btn_log->size(), QSize(34, 34));
+    QCOMPARE(mainUi.btn_log->iconSize(), QSize(20, 20));
+    QCOMPARE(mainUi.btn_log->toolButtonStyle(), Qt::ToolButtonIconOnly);
+    QVERIFY(!mainUi.btn_log->menu());
+    QCOMPARE(mainUi.btn_log->accessibleName(), QStringLiteral("日志"));
+    QVERIFY(!QPixmap(QStringLiteral(":/theme/log.svg")).isNull());
+    QVERIFY(!projects.findChild<QPushButton *>("btn_mainpage"));
+    QCOMPARE(projectUi.btn_newproject->text(), QStringLiteral("新建工程"));
+    QCOMPARE(projectUi.btn_all_apps->text(), QStringLiteral("全部应用"));
+    QVERIFY(projects.findChildren<ThemePreviewButton *>().isEmpty());
     QDialog edit; Ui::ProjectEditDialog editUi; editUi.setupUi(&edit);
     const QList<QPair<QAbstractButton *,QString>> roles{
         {mainUi.btn_dataverify,"primary"}, {mainUi.btn_log,"toolbar"},
-        {mainUi.btn_all_apps,"toolbar"}, {mainUi.btn_login,"toolbar"},
+        {mainUi.btn_login,"toolbar"},
         {loginUi.loginBtn,"primary"}, {loginUi.cancelBtn,"secondary"},
         {usersUi.addUserBtn,"success"}, {usersUi.deleteUserBtn,"danger"},
         {usersUi.cancelBtn,"secondary"}, {projectUi.btn_openproject,"primary"},
@@ -360,19 +374,19 @@ void UiStyleTest::themesAcrossForms()
     QVERIFY(manager.restore());
     QWidget main; Ui::MainWindow mainUi; mainUi.setupUi(&main); prepareMain(mainUi);
     QDialog projects; Ui::ProjectManagerDialog ui; ui.setupUi(&projects);
-    QVERIFY(main.findChildren<ThemePreviewButton *>().isEmpty());
+    QCOMPARE(main.findChildren<ThemePreviewButton *>().size(), 1);
     QVERIFY(mainUi.btn_refresh_104_netcards);
     QCOMPARE(mainUi.btn_refresh_104_netcards->minimumSize(), QSize(44, 34));
     QCOMPARE(mainUi.btn_refresh_104_netcards->maximumSize(), QSize(44, 34));
     QCOMPARE(mainUi.btn_refresh_104_netcards->iconSize(), QSize(30, 20));
     QCOMPARE(mainUi.btn_refresh_104_netcards->accessibleName(),
              QStringLiteral("刷新104网卡列表"));
-    QCOMPARE(projects.findChildren<ThemePreviewButton *>().size(), 1);
+    QVERIFY(projects.findChildren<ThemePreviewButton *>().isEmpty());
     QVERIFY(ui.btn_refresh_projects);
     QCOMPARE(ui.btn_refresh_projects->size(), QSize(44, 34));
     QCOMPARE(ui.btn_refresh_projects->iconSize(), QSize(30, 20));
     QVERIFY(!QPixmap(QStringLiteral(":/theme/refresh.svg")).isNull());
-    manager.bind(ui.btn_theme);
+    manager.bind(mainUi.btn_theme);
     ui.project_list->addItems({QStringLiteral("样例变电站 · 主厂站对点"),QStringLiteral("备用工程")});
     ui.project_list->setCurrentRow(0);
     ui.lbl_detailtitle->setText(QStringLiteral("样例变电站"));
@@ -395,17 +409,20 @@ void UiStyleTest::themesAcrossForms()
     QImage previousIcon;
     QRect firstButtonGeometry;
     for (int index : {0, 1, 2, 0}) {
-        // 用户在项目管理页选择主题，同时更新已存在的主窗口和导入页。
-        ui.btn_theme->menu()->actions()[index]->trigger();
+        // 用户在主页选择主题，同时更新工程管理页和导入页。
+        mainUi.btn_theme->menu()->actions()[index]->trigger();
         const QString id = appThemeId(manager.currentTheme());
         settle(projects,QSize(1100,720));
+        settle(main,QSize(1280,720));
         QCOMPARE(projects.grab().toImage().pixelColor(2,2),backgrounds[index]);
         QCOMPARE(ui.lbl_descval->font().pixelSize(),16);
         QCOMPARE(ui.lbl_detailtitle->font().pixelSize(),20);
-        QVERIFY(projects.rect().contains(QRect(ui.btn_theme->mapTo(&projects,QPoint()),ui.btn_theme->size())));
-        QCOMPARE(ui.btn_theme->size(),QSize(44,34));
-        // 最近工程刷新入口固定在主题按钮左侧，缩放及主题切换均不得错位。
-        QVERIFY(ui.btn_refresh_projects->geometry().right() < ui.btn_theme->geometry().left());
+        QVERIFY(main.rect().contains(QRect(mainUi.btn_theme->mapTo(&main,QPoint()),
+                                           mainUi.btn_theme->size())));
+        QCOMPARE(mainUi.btn_theme->size(),QSize(44,34));
+        // 主题按钮固定在日志入口与帮助按钮之间。
+        QVERIFY(mainUi.btn_log->geometry().right() < mainUi.btn_theme->geometry().left());
+        QVERIFY(mainUi.btn_theme->geometry().right() < mainUi.btn_help->geometry().left());
         saveSnapshot(projects,"theme-"+id+"-projects");
         for (int page = 0; page < mainUi.stk_main->count(); ++page) {
             mainUi.stk_main->setCurrentIndex(page);

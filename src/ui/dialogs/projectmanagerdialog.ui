@@ -81,17 +81,17 @@
         </size>
        </property>
        <property name="text">
-        <string>  + 新建工程</string>
+        <string>新建工程</string>
        </property>
       </widget>
      </item>
      <item>
-      <widget class="QPushButton" name="btn_mainpage">
+      <widget class="QPushButton" name="btn_all_apps">
        <property name="toolTip">
-        <string>直接进入主页</string>
+        <string>无需打开工程即可使用独立工具</string>
        </property>
        <property name="text">
-        <string>进入主页</string>
+        <string>全部应用</string>
        </property>
       </widget>
      </item>
@@ -128,9 +128,6 @@
         <string notr="true">toolbar</string>
        </property>
       </widget>
-     </item>
-     <item>
-      <widget class="ThemePreviewButton" name="btn_theme"/>
      </item>
     </layout>
    </item>
@@ -751,11 +748,6 @@
   </layout>
  </widget>
  <customwidgets>
-  <customwidget>
-   <class>ThemePreviewButton</class>
-   <extends>QToolButton</extends>
-   <header>ui/widgets/themepreviewbutton.h</header>
-  </customwidget>
   <customwidget>
    <class>WrappingLabel</class>
    <extends>QLabel</extends>

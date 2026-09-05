@@ -1,4 +1,6 @@
 #include "mainwindow.h"
+#include "ui/dialogs/projectmanagerdialog.h"
+#include <QScopeGuard>
 #include "app/mainwindowcontrollerbindings.h"
 #include "./ui_mainwindow.h"
 #include "ui/pages/import/importscddialog.h"
@@ -193,6 +195,15 @@ void MainWindow::initUI()
     ui->lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
+    if (auto *themes = ThemeManager::applicationInstance())
+        themes->bind(ui->btn_theme);
+    const auto refreshLogIcon = [button = ui->btn_log] {
+        button->ensurePolished();
+        auto colors = button->palette();
+        colors.setColor(QPalette::Text, colors.color(QPalette::ButtonText));
+        button->setIcon(createThemedIcon(QStringLiteral(":/theme/log.svg"), colors));
+    };
+    refreshLogIcon();
     ui->btn_help->setMenu(new HelpMenu([this] { return projectDir(); }, this));
     const auto refreshHelpIcon = [button = ui->btn_help] {
         button->ensurePolished();
@@ -201,8 +212,10 @@ void MainWindow::initUI()
         button->setIcon(createThemedIcon(QStringLiteral(":/theme/help.svg"), colors));
     };
     refreshHelpIcon();
-    if (auto *themes = ThemeManager::applicationInstance())
+    if (auto *themes = ThemeManager::applicationInstance()) {
+        connect(themes, &ThemeManager::themeChanged, ui->btn_log, refreshLogIcon);
         connect(themes, &ThemeManager::themeChanged, ui->btn_help, refreshHelpIcon);
+    }
 
     m_recentMenu = nullptr;
 
@@ -216,16 +229,11 @@ void MainWindow::initUI()
     this->initAcceptanceReportPage();
 
     // signal-slot
-    // 主页“全部应用”入口：打开类安卓应用列表
-    connect(ui->btn_all_apps, &QPushButton::clicked, this, [this]() {
-        AppLauncherDialog dlg(this);
-        dlg.exec();
-    });
     // 日志窗口入口
-    connect(ui->btn_log, &QPushButton::clicked, this, [this]() {
+    connect(ui->btn_log, &QToolButton::clicked, this, [this]() {
         if (!m_logWindow)
             m_logWindow = new LogWindow(m_logManager, this);
-        m_logWindow->show();
+        m_logWindow->showMaximized();
         m_logWindow->raise();
         m_logWindow->activateWindow();
     });
@@ -756,68 +764,26 @@ bool MainWindow::isMasterSimWorkspaceActive() const
         && m_masterStationSimulationController->isWorkspaceActive();
 }
 
-void MainWindow::closeCurrentProject()
+bool MainWindow::selectProject()
 {
-    if (deferUntilSequenceStopped([this]() { closeCurrentProject(); }))
-        return;
-    if (m_netConfigCtrl->isReceiverNetworkBusy())
-        return;
-    if (m_currentProjectDir.isEmpty()) {
-        qDebug() << "No project to close.";
-        return;
-    }
-    qDebug() << "Closing project:" << m_currentProjectDir;
-    qCInfo(logProject, "关闭工程：%s", qUtf8Printable(m_currentProjectDir));
-    if (m_masterStationSimulationController)
-        m_masterStationSimulationController->closeWorkspace();
-    // 先停止任务并保存终态，之后再关闭工程数据库，避免 finished 回调写库失败。
-    if (m_stationCheckEngine) m_stationCheckEngine->stop();
-    if (m_sequenceForwardingEngine) m_sequenceForwardingEngine->stop();
-    if (m_stationCheckCtrl) m_stationCheckCtrl->reset();
-    if (m_masterStationPointMatchController) m_masterStationPointMatchController->reset();
-    if (m_sequenceForwardingController) m_sequenceForwardingController->reset();
-
-    DBManager::instance().closeProject();
-    if (m_logManager) m_logManager->setProjectDir(QString());
-    m_currentProjectDir.clear();
-    m_currentProjectId = 0;
-    m_selected_SCDFile.clear();
-    m_selected_RCDFile.clear();
-    m_selected_CIMEFile.clear();
-    m_selected_ExcelFile.clear();
-    if (m_validationCtrl) m_validationCtrl->resetValidationState();
-    if (m_validationCtrl) m_validationCtrl->updateOverviewUI();
-    // 复位通道配置页 网络控制器的连接测试状态，避免跨工程残留"已连接"
-    if (m_netConfigCtrl) m_netConfigCtrl->resetChannelStates();
-
-    // 清空 A网模拟（104）控制器
-    if (m_simu104Ctrl) m_simu104Ctrl->shutdown();
-
-    // 停止 B网模拟（61850）控制器
-    if (m_simu61850Ctrl) m_simu61850Ctrl->shutdown();
-
-    // 停止自动对点引擎并复位其余面板
-    if (m_backendCtrl) m_backendCtrl->reset();
-    if (m_reportCtrl) m_reportCtrl->reset();
-
-    // 重置窗口标题
-    this->setWindowTitle("自动对点向导");
-
-    // 复位为站内模式主工作台；协议调试页保持默认收起。
-    m_projectMode = ProjectMode::defaultMode();
-    m_stationAdvancedDebug = false;
-    m_masterStationAdvancedDebug = false;
-    applyProjectMode();
-    PointMatchStatus::show(
-        MainWindowControllerBindings::pointMatchStatus(*ui),
-        QLatin1String(ProjectMode::kStationRemoteCheck), QStringLiteral("站内远动校核"),
-        PointMatchStatusLevel::Ready, QStringLiteral("等待打开工程"),
-        QStringLiteral("当前工程已关闭；请新建或打开工程后再执行对点操作。"));
-
-    // 导入页状态由 Controller 统一刷新。
-    if (m_importCtrl) m_importCtrl->refreshFileCards(true);
-
-    qDebug() << "Project closed.";
+    // 两个顶层窗口交接期间不能因最后一个窗口关闭而退出事件循环。
+    const bool quitOnClose = QApplication::quitOnLastWindowClosed();
+    QApplication::setQuitOnLastWindowClosed(false);
+    const auto restoreQuitPolicy = qScopeGuard([quitOnClose]() {
+        QApplication::setQuitOnLastWindowClosed(quitOnClose);
+    });
+    ProjectManagerDialog dialog;
+    connect(&dialog, &ProjectManagerDialog::allAppsRequested, &dialog, [&dialog]() {
+        AppLauncherDialog launcher(&dialog);
+        launcher.exec();
+    });
+    hide();
+    if (dialog.exec() != QDialog::Accepted)
+        return false;
+    loadProjectContext(dialog.selectedProjectPath());
+    if (!isMasterSimWorkspaceActive())
+        show();
+    return true;
 }
 
 void MainWindow::refreshRecentProjectsMenu()

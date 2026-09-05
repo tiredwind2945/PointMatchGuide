@@ -33,7 +33,7 @@ class MasterStationSimulationController;
 
 /// 主窗口
 ///
-/// 职责收敛为：页面编排（5 步向导）、工程上下文（打开/关闭/最近工程）、
+/// 职责收敛为：页面编排（5 步向导）、工程上下文（启动选择/加载/最近工程）、
 /// 以及各页面控制器的组装。页面内具体逻辑已拆分为：
 ///   ImportController（数据导入页 数据导入）、ValidationController（数据校验页 校验）、
 ///   ChannelConfigController + NetworkConfigController（网络设置页）、
@@ -52,6 +52,8 @@ public:
     void initChannelConfigPage();
     void initPointCheckPage();
     void initAcceptanceReportPage();
+    /// 无工程时显示工程管理；仅成功打开工程后显示对应工作页面。
+    bool selectProject();
     void loadProjectContext(const QString &projectDir);
     void startScdImport(const QString &filePath);
 
@@ -86,7 +88,6 @@ private:
     /// 统一保存左右配置并应用网络，仅在成功后启动主工程 61850 服务。
     void saveAndStart61850();
     void closeEvent(QCloseEvent *event) override;
-    void closeCurrentProject();
     /// 异步写入收口前保留工程数据库；完成后在下一轮事件循环继续关闭/切换。
     bool deferUntilSequenceStopped(const std::function<void()> &continuation);
     void refreshRecentProjectsMenu();

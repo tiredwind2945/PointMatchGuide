@@ -98,3 +98,35 @@ set_target_properties(pmg_filterheader_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME filterheader COMMAND pmg_filterheader_test)
 
+
+# 工程入口集成回归：真实对话框与临时 SQLite，不启动主窗口或协议服务。
+get_target_property(PMG_PROJECT_MANAGER_STORE_SOURCES pmg_dbmanagerlifecycle_test SOURCES)
+list(FILTER PMG_PROJECT_MANAGER_STORE_SOURCES EXCLUDE REGEX "dbmanagerlifecycletest\\.cpp$")
+add_executable(pmg_projectmanager_test
+    test/ui/projectmanagertest.cpp
+    ${PMG_PROJECT_MANAGER_STORE_SOURCES}
+    ui/dialogs/projectmanagerdialog.cpp
+    ui/dialogs/projectmanagerdialog.h
+    ui/dialogs/projectmanagerdialog.ui
+    ui/dialogs/projecteditdialog.cpp
+    ui/dialogs/projecteditdialog.ui
+    pointmatch/common/core/projectmode.cpp
+    pointmatch/common/ui/projectmodedialog.cpp
+    pointmatch/common/ui/projectmodedialog.ui
+    ui/widgets/modeslideshow/modecard.cpp
+    ui/widgets/modeslideshow/modeslideshow.cpp
+    ui/theme/apptheme.cpp
+    ui/theme/themedicon.cpp
+    ui/theme/thememanager.cpp
+    ui/theme/themestyle.cpp
+    ui/widgets/themepreviewbutton.cpp
+    ui/widgets/wrappinglabel.cpp
+    pointmatchguide.qrc)
+target_include_directories(pmg_projectmanager_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_projectmanager_test PRIVATE Qt5::Widgets Qt5::Sql Qt5::Test PowerComm::Data)
+add_test(NAME projectmanager COMMAND pmg_projectmanager_test -o -,txt)
+set_tests_properties(projectmanager PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    # Qt 5.15 Windows 的 QMessageBox 需要原生平台后端（与 support 回归一致）。
+    set_tests_properties(projectmanager PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
+endif()

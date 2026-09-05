@@ -9,6 +9,15 @@
 #include "ui/pages/import/filecontentdialog.h"
 #include "ui/pages/import/importpagewidget.h"
 #include "ui/pages/import/importfilerow.h"
+#include "ui/controllers/importcontroller.h"
+#include "ui/context/projectuicontext.h"
+#include "ui/pages/import/importscddialog.h"
+#include <QMessageBox>
+#include <QThread>
+#include <QTimer>
+#include <QStandardItem>
+#include <QDirIterator>
+#include <functional>
 #include <QFile>
 #include <QFontDatabase>
 #include <QHeaderView>
@@ -24,6 +33,51 @@
 #include <limits>
 #include "xlsxdocument.h"
 
+namespace {
+class ImportProjectContext : public ProjectUiContext
+{
+public:
+    QString m_dir;
+    int m_id = 0;
+    QString m_scd;
+    QString projectMode() const override { return QStringLiteral("station_remote_check"); }
+    QString projectDir() const override { return m_dir; }
+    int projectId() const override { return m_id; }
+    void setProjectId(int id) override { m_id = id; }
+    QString scdFile() const override { return m_scd; }
+    void setScdFile(const QString &path) override { m_scd = path; }
+    QString rcdFile() const override { return {}; }
+    void setRcdFile(const QString &) override {}
+    QString excelFile() const override { return {}; }
+    void setExcelFile(const QString &) override {}
+    QString cimeFile() const override { return {}; }
+    void setCimeFile(const QString &) override {}
+};
+
+// 通过真实对话框的显示事件确认 IED，不访问 Controller 私有状态。
+class ScdDialogResponder : public QObject
+{
+public:
+    std::function<void()> m_beforeAccept;
+    bool m_selected = false;
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::Show) {
+            if (auto *dialog = qobject_cast<ImportScdDialog *>(object)) {
+                QTimer::singleShot(0, dialog, [this, dialog]() {
+                    m_selected = true;
+                    m_beforeAccept();
+                    dialog->accept();
+                });
+            } else if (auto *message = qobject_cast<QMessageBox *>(object)) {
+                QTimer::singleShot(0, message, &QDialog::accept);
+            }
+        }
+        return QObject::eventFilter(object, event);
+    }
+};
+}
+
 /// 真实 SQLite、Worker 与窗口集成回归；不启动完整产品或协议服务。
 class ImportUxTest : public QObject
 {
@@ -36,6 +90,8 @@ private slots:
     void registrationRollback();
     void excelWriteRollback();
     void scdReimportPreservesOtherTables();
+    void scdImportRequiresExistingProject_data();
+    void scdImportRequiresExistingProject();
     void cimeWriteRollback();
     void rcdDetailsAndSettings();
     void scdAndCimeCounts();
@@ -254,6 +310,77 @@ void ImportUxTest::excelWriteRollback()
     QVERIFY(!overflowOk);
     QVERIFY(overflowError.contains(QStringLiteral("超出整数范围")));
     QCOMPARE(db.loadAllMasterPoints().first().name, QStringLiteral("new"));
+}
+
+void ImportUxTest::scdImportRequiresExistingProject_data()
+{
+    QTest::addColumn<int>("state");
+    QTest::newRow("valid-project") << 1;
+    QTest::newRow("zero-id") << 0;
+    QTest::newRow("negative-id") << -1;
+    QTest::newRow("database-closed") << -2;
+    QTest::newRow("empty-directory") << -3;
+}
+
+void ImportUxTest::scdImportRequiresExistingProject()
+{
+    QFETCH(int, state);
+    auto &db = DBManager::instance();
+    // 没有工程记录时，旧兜底会在确认 IED 后调用 ensureProject 补建记录。
+    if (state == 0 || state == -1) {
+        QSqlQuery query(db.projectDb());
+        QVERIFY(query.exec("DELETE FROM project"));
+    }
+    const QString source = writeFile("minimal.scd",
+        "<SCL xmlns='http://www.iec.ch/61850/2003/SCL'>"
+        "<Header id='test' version='1'/>"
+        "<IED name='IED1' manufacturer='test'><AccessPoint name='AP1'>"
+        "<Server><LDevice inst='LD0'><LN0 lnClass='LLN0' inst=''/></LDevice>"
+        "</Server></AccessPoint></IED></SCL>");
+    QVERIFY(!source.isEmpty());
+    ImportProjectContext context;
+    context.m_dir = m_dir->path();
+    context.m_id = m_projectId;
+    ImportPageWidget page;
+    ImportController controller(ImportView{&page}, &page, &context);
+    QSignalSpy finished(&controller, &ImportController::scdImportFinished);
+    ScdDialogResponder responder;
+    responder.m_beforeAccept = [&]() {
+        if (state == 0 || state == -1)
+            context.m_id = state;
+        else if (state == -2)
+            db.closeProject();
+        else if (state == -3)
+            context.m_dir.clear();
+    };
+    qApp->installEventFilter(&responder);
+    controller.startScdImport(source);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+    QVERIFY(responder.m_selected);
+    QCOMPARE(finished.first().first().toBool(), state == 1);
+    // 确保异步 Worker 已退出，再销毁 Controller 和临时工程。
+    QTRY_VERIFY_WITH_TIMEOUT(controller.findChildren<QThread *>().isEmpty(), 10000);
+    qApp->removeEventFilter(&responder);
+    if (!db.isProjectOpen())
+        QVERIFY(db.openProject(m_dir->path()));
+    QSqlQuery query(db.projectDb());
+    QVERIFY(query.exec("SELECT COUNT(*) FROM project"));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toInt(), (state == 0 || state == -1) ? 0 : 1);
+    if (state == 1) {
+        QVERIFY(!currentFile(ProjectManager::FT_SCD).isEmpty());
+        QVERIFY(!context.scdFile().isEmpty());
+    } else {
+        QVERIFY(currentFile(ProjectManager::FT_SCD).isEmpty());
+        QVERIFY(context.scdFile().isEmpty());
+        if (state == 0 || state == -1)
+            QCOMPARE(context.projectId(), state);
+        // 中止后清理未登记的快照，保留用户源文件。
+        QDirIterator snapshots(m_dir->filePath("files/scd"), QDir::Files,
+                               QDirIterator::Subdirectories);
+        QVERIFY(!snapshots.hasNext());
+    }
+    QVERIFY(QFile::exists(source));
 }
 
 void ImportUxTest::scdReimportPreservesOtherTables()

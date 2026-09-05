@@ -155,6 +155,7 @@ pointmatchguide/
 
 - `src/app`：程序入口、配置库初始化、主窗口和应用组装；`main.cpp` 只负责应用初始化和启动，`mainwindowcontrollerbindings.*` 是 `Ui::MainWindow` 到各 Controller 最小 View 的唯一适配点。
 - `src/app/mainwindow.ui`：五步工作流和主要页面布局。
+- 工程管理页是启动入口，并提供无需工程的“全部应用”；工具启动由 App 层连接请求信号。只有工程数据库成功打开后才进入对应工作页面，取消选择或关闭管理页退出应用，打开失败留在管理页。主页不提供无工程入口或工程切换入口。
 - `src/ui/context`：App 层向页面 Controller 提供的最小工程会话端口。
 - `src/ui/components`：主程序与独立工具共享的业务感知复合控件；只依赖共享值类型和 Widgets，不访问 Store、协议栈或应用会话状态。
 - `src/ui/dialogs`：跨页面共享的主程序业务对话框，界面优先由 `.ui` 文件定义；页面、模式和工具专属对话框分别放入对应的 `ui/pages/<page>`、`pointmatch/<mode>/ui` 和 `tools/<tool>`。

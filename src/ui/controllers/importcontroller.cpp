@@ -382,20 +382,16 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
 
     // ===== 提交阶段：解析成功且用户已确认选择，开始原子写库 =====
 
-    // 确保 project ID 已初始化（写库前置条件）
-    if (m_projectContext->projectId() <= 0 && !m_projectContext->projectDir().isEmpty()) {
-        QSettings projInfo(m_projectContext->projectDir() + "/project_info.ini", QSettings::IniFormat);
-        m_projectContext->setProjectId(DBManager::instance().ensureProject(
-            projInfo.value("Info/name").toString(),
-            projInfo.value("Info/stationName").toString()));
-    }
-    if (m_projectContext->projectId() <= 0) {
+    // 工程只能由工程入口初始化；导入不得补建工程记录。
+    if (m_projectContext->projectId() <= 0 || m_projectContext->projectDir().isEmpty()
+        || !DBManager::instance().isProjectOpen()) {
         qWarning() << "Cannot import SCD: no valid project ID";
         updateFileStatus(ProjectManager::FT_SCD, false, tr("工程ID无效"));
         QMessageBox::warning(m_window, "SCD导入", "工程ID无效，SCD导入中止，工程数据未变更。");
         m_parsedIedData.clear();
         AsyncUtil::finishWorker(progress, thread);
         cleanupScdImport();
+        emit scdImportFinished(false);
         return;
     }
 

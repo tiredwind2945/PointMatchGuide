@@ -1,6 +1,5 @@
 #include "mainwindow.h"
 #include "ui/theme/thememanager.h"
-#include "projectmanagerdialog.h"
 #include "logindialog.h"
 #include "store/facade/dbmanager.h"
 #include "platform/network/linux/linuxreceivernetworkexecutor.h"
@@ -218,35 +217,13 @@ int main(int argc, char *argv[])
     }
     DBManager::instance().setCurrentUser(1);
 
-    // ---- 启动项目管理器 ----
-    // 项目管理对话框不带父窗口（主窗口此时尚未 show），
-    // 作为独立顶层窗口（Qt::Window 类型）保证任务栏显示按钮与图标
+    // 工程管理是统一入口；取消或关闭时不显示无工程的主页。
     MainWindow w;
-    ProjectManagerDialog pmDlg;
-    const int projectManagerResult = pmDlg.exec();
-    if (projectManagerResult == ProjectManagerDialog::ExitApplication) {
-        // 启动阶段尚未进入主事件循环，直接返回才能确保主界面不再被打开。
+    if (!w.selectProject()) {
         exitTimer.start();
-        qInfo("Exit: startup cancelled; destroying windows");
+        qInfo("Exit: project selection cancelled; destroying windows");
         return 0;
     }
-    if (projectManagerResult == QDialog::Accepted) {
-        QString projectPath = pmDlg.selectedProjectPath();
-        if (!projectPath.isEmpty()) {
-            if (!QFile::exists(projectPath + "/project.db")) {
-                QMessageBox::warning(&w, "错误", "工程数据库文件不存在:\n" + projectPath + "/project.db");
-            } else if (DBManager::instance().openProject(projectPath)) {
-                w.loadProjectContext(projectPath);
-            } else {
-                QMessageBox::warning(&w, "错误", "无法打开工程数据库:\n" + projectPath);
-            }
-        }
-    }
-
-    
-    // 主站模拟使用独立 IEC 104 工作台；该模式下不要再次显示五步向导。
-    if (!w.isMasterSimWorkspaceActive())
-        w.show();
 
     const int exitCode = a.exec();
     exitTimer.start();

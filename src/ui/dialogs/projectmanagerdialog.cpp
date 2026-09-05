@@ -23,7 +23,6 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QApplication>
-#include "ui/theme/thememanager.h"
 
 ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     : QDialog(parent)
@@ -36,19 +35,12 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
                    & ~Qt::WindowContextHelpButtonHint);
     ui->splitter->setSizes({3000, 6000});
 
-    // 与主窗口共用应用级主题，避免局部 QSS 锁死标准配色。
-    if (auto *themes = ThemeManager::applicationInstance()) {
-        themes->bind(ui->btn_theme);
-        connect(themes, &ThemeManager::themeChanged, this,
-                [this](AppTheme) { refreshProjectsButtonIcon(); });
-    }
-
-    // 与主题按钮及网络页刷新按钮共用着色规则：应用色板随主题切换后，
+    // 与主页主题按钮及网络页刷新按钮共用着色规则：应用色板随主题切换后，
     // 统一由 paletteChanged 触发重新着色，避免图标停留在旧主题颜色。
     connect(qApp, &QApplication::paletteChanged, this,
             [this](const QPalette &) { refreshProjectsButtonIcon(); });
 
-    // 与主题按钮使用相同的几何约束，图标颜色由当前主题色板统一生成。
+    // 与主页主题按钮使用相同的几何约束，图标颜色由当前主题色板统一生成。
     ui->btn_refresh_projects->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
     refreshProjectsButtonIcon();
 
@@ -60,7 +52,8 @@ ProjectManagerDialog::ProjectManagerDialog(QWidget *parent)
     connect(ui->btn_newproject,    &QPushButton::clicked, this, &ProjectManagerDialog::onNewProject);
     connect(ui->btn_deleteproject, &QPushButton::clicked, this, &ProjectManagerDialog::onDeleteProject);
     connect(ui->btn_openproject,   &QPushButton::clicked, this, &ProjectManagerDialog::onOpenProject);
-    connect(ui->btn_mainpage,      &QPushButton::clicked, this, &QDialog::reject);
+    connect(ui->btn_all_apps, &QPushButton::clicked,
+            this, &ProjectManagerDialog::allAppsRequested);
     connect(ui->btn_refresh_projects, &QToolButton::clicked,
             this, &ProjectManagerDialog::onRefreshProjects);
 
@@ -75,7 +68,7 @@ ProjectManagerDialog::~ProjectManagerDialog() { delete ui; }
 
 void ProjectManagerDialog::closeEvent(QCloseEvent *event)
 {
-    // 右上角系统关闭表示退出应用；页面内“进入主界面”仍走 reject()。
+    // 系统关闭结束工程选择，不打开工作页面。
     event->accept();
     done(ExitApplication);
 }
@@ -347,8 +340,24 @@ void ProjectManagerDialog::onOpenProject()
         QMessageBox::information(this, "提示", "请先选择一个工程");
         return;
     }
-    m_selectedPath = m_projects[row].path;
-    m_selectedName = m_projects[row].name;
+    openSelectedProject(m_projects[row].path, m_projects[row].name);
+}
+
+void ProjectManagerDialog::openSelectedProject(const QString &path, const QString &name)
+{
+    // 只有真实打开数据库后才结束选择；失败保留当前页面以便重试。
+    QSettings info(path + "/project_info.ini", QSettings::IniFormat);
+    auto &db = DBManager::instance();
+    if (!db.openProject(path)
+        || db.ensureProject(name, info.value("Info/stationName").toString(),
+                            ProjectMode::normalize(info.value("Info/mode").toString())) <= 0) {
+        db.closeProject();
+        QMessageBox::warning(this, QStringLiteral("打开失败"),
+                             QStringLiteral("无法打开工程数据库：\n%1/project.db").arg(path));
+        return;
+    }
+    m_selectedPath = path;
+    m_selectedName = name;
     accept();
 }
 
@@ -367,9 +376,7 @@ void ProjectManagerDialog::onBrowseProject()
     QSettings info(dir + "/project_info.ini", QSettings::IniFormat);
     QString name = info.value("Info/name", QDir(dir).dirName()).toString();
 
-    m_selectedPath = dir;
-    m_selectedName = name;
-    accept();
+    openSelectedProject(dir, name);
 }
 
 void ProjectManagerDialog::onDeleteProject()

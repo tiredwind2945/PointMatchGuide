@@ -502,9 +502,9 @@ QHeaderView::section:vertical {
 QTabWidget::pane {
     background: #222d5a;
     border: 1px solid #1a4d87;
-    border-radius: 6px;
+    border-radius: 10px;
     padding: 8px;
-    margin-top: -2px;
+    margin-top: 6px;
 }
 
 QTabBar {
@@ -515,23 +515,17 @@ QTabBar::tab {
     background: #0d2b63;
     color: #9fc4ff;
     border: 1px solid #1a4d87;
-    border-bottom: none;
-    border-top-left-radius: 6px;
-    border-top-right-radius: 6px;
-    padding: 9px 18px;
-    margin-right: 4px;
+    border-radius: 17px;
+    padding: 7px 18px;
+    margin-right: 8px;
     min-width: 60px;
-    font-weight: bold;
+    font-weight: normal;
 }
 
 QTabBar::tab:selected {
     background: #123d7a;
     color: #f0fcff;
     border-color: #40beff;
-}
-
-QTabBar::tab:!selected {
-    margin-top: 2px;
 }
 
 QToolBox::tab {

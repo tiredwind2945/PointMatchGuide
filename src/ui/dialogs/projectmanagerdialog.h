@@ -16,7 +16,7 @@ class ProjectManagerDialog : public QDialog
 {
     Q_OBJECT
 public:
-    /// 标题栏关闭使用独立结果码，与“进入主界面”的 Rejected 语义区分。
+    /// 标题栏关闭表示退出应用；Esc 取消同样不会进入主页。
     enum DialogResult {
         ExitApplication = QDialog::Rejected + 2
     };
@@ -26,6 +26,9 @@ public:
 
     QString selectedProjectPath() const { return m_selectedPath; }
     QString selectedProjectName() const { return m_selectedName; }
+
+signals:
+    void allAppsRequested();
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -42,6 +45,7 @@ private slots:
     void onDoubleClicked(QListWidgetItem *item);
 
 private:
+    void openSelectedProject(const QString &path, const QString &name);
     void refreshProjectList();
     void refreshProjectsButtonIcon();
     void showProjectDetail(int index);
