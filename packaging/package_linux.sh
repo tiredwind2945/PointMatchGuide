@@ -238,6 +238,7 @@ rm -rf "$PKG_ROOT"
 mkdir -p "$BIN_DIR" "$ETC_DIR"
 cp -f "$EXE" "$BIN_DIR/pointmatchguide"
 chmod +x "$BIN_DIR/pointmatchguide"
+cp -R "$REPO_ROOT/3rdparty/licenses" "$PKG_ROOT/licenses"
 
 # ---- 5) 61850 内核运行时配置目录（内核按 <exe>/../etc 查找）----
 # 注意：p61850.ini 由 Ported61850Server::writeIni 在首次启动 61850 服务时

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>QrSendDialog</class>
+ <widget class="QDialog" name="QrSendDialog">
+  <property name="windowTitle"><string>扫码导出日志</string></property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item><widget class="QLabel" name="lbl_file"><property name="textFormat"><enum>Qt::PlainText</enum></property><property name="text"><string>正在准备日志包…</string></property></widget></item>
+   <item><widget class="QLabel" name="lbl_instruction"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>请使用支持 PCQR/1 的接收端扫描。二维码循环播放，漏帧会在下一轮补齐；接收端提示校验完成后即可关闭。普通扫码软件无法接收此日志包。</string></property></widget></item>
+   <item><widget class="QLabel" name="lbl_qr"><property name="minimumSize"><size><width>440</width><height>440</height></size></property><property name="alignment"><set>Qt::AlignCenter</set></property><property name="text"><string>正在生成二维码…</string></property></widget></item>
+   <item><widget class="QLabel" name="lbl_status"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>正在准备…</string></property></widget></item>
+   <item><layout class="QHBoxLayout" name="controlsLayout">
+    <item><widget class="QLabel" name="lbl_interval"><property name="text"><string>每帧停留</string></property><property name="buddy"><cstring>spb_interval</cstring></property></widget></item>
+    <item><widget class="QSpinBox" name="spb_interval"><property name="suffix"><string> ms</string></property><property name="minimum"><number>100</number></property><property name="maximum"><number>2000</number></property><property name="singleStep"><number>100</number></property><property name="value"><number>300</number></property></widget></item>
+    <item><widget class="QPushButton" name="btn_pause"><property name="text"><string>暂停</string></property></widget></item>
+    <item><widget class="QPushButton" name="btn_close"><property name="text"><string>结束传输</string></property></widget></item>
+   </layout></item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

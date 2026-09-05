@@ -116,6 +116,7 @@ endif()
 # std::thread 的系统依赖必须显式声明，不能依赖 Qt 或协议库间接带入 pthread。
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
+include(cmake/supportdependencies.cmake)
 
 # 公共通信核心只维护于 PowerCommCore。默认使用同级源码，也可由调用方覆盖路径。
 set(POWERCOMMCORE_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../../powercommcore" CACHE PATH
@@ -208,6 +209,9 @@ target_link_libraries(pointmatchguide
         PowerComm::TimeSync
         PowerComm::Data
         PowerComm::PlatformHelpers
+        PowerComm::QrTransfer
+        ZXing::ZXing
+        Qt5::GuiPrivate
         # Qt5::SerialPort   # IEC103 串口模块暂未启用。
 )
 if(WIN32)

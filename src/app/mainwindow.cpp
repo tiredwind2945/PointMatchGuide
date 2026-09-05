@@ -23,6 +23,9 @@
 #include "logging/logmanager.h"
 #include "logging/performancemonitor.h"
 #include "ui/dialogs/logwindow.h"
+#include "ui/controllers/helpmenu.h"
+#include "ui/theme/themedicon.h"
+#include "ui/theme/thememanager.h"
 #include "logging/logcategories.h"
 #include "ui/helpers/simuuihelper.h"
 #include "projectdata/matching/powerdictmanager.h"
@@ -190,6 +193,16 @@ void MainWindow::initUI()
     ui->lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
+    ui->btn_help->setMenu(new HelpMenu([this] { return projectDir(); }, this));
+    const auto refreshHelpIcon = [button = ui->btn_help] {
+        button->ensurePolished();
+        auto colors = button->palette();
+        colors.setColor(QPalette::Text, colors.color(QPalette::ButtonText));
+        button->setIcon(createThemedIcon(QStringLiteral(":/theme/help.svg"), colors));
+    };
+    refreshHelpIcon();
+    if (auto *themes = ThemeManager::applicationInstance())
+        connect(themes, &ThemeManager::themeChanged, ui->btn_help, refreshHelpIcon);
 
     m_recentMenu = nullptr;
 

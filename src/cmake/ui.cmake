@@ -1,5 +1,15 @@
 # 主程序共享 UI、页面 Controller、Qt Model 与可复用 Widgets。
 target_sources(pointmatchguide PRIVATE
+    ui/controllers/helpmenu.cpp
+    ui/controllers/helpmenu.h
+    ui/dialogs/logexportdialog.cpp
+    ui/dialogs/logexportdialog.h
+    ui/dialogs/logexportdialog.ui
+    ui/dialogs/qrsenddialog.cpp
+    ui/dialogs/qrsenddialog.h
+    ui/dialogs/qrsenddialog.ui
+    ui/components/qrtransfer/qrframeimage.cpp
+    ui/components/qrtransfer/qrframeimage.h
     ui/theme/apptheme.cpp
     ui/theme/apptheme.h
     ui/theme/themedicon.cpp

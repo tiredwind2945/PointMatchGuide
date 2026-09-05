@@ -127,6 +127,7 @@ if (Test-Path $pkgRoot) { Remove-Item $pkgRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $binDir -Force | Out-Null
 New-Item -ItemType Directory -Path $etcDir  -Force | Out-Null
 Copy-Item $exe (Join-Path $binDir 'pointmatchguide.exe')
+Copy-Item (Join-Path $RepoRoot '3rdparty\licenses') (Join-Path $pkgRoot 'licenses') -Recurse -Force
 
 # ---- 4) windeployqt 收集 Qt 运行库与插件 ----
 Write-Step 'windeployqt 收集 Qt 运行库...'

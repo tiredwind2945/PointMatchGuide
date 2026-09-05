@@ -12,3 +12,10 @@
 - 集成方式：Windows 和 Linux 统一由 `src/CMakeLists.txt` 通过 `add_subdirectory`
   PowerCommCore 通过 `POWERCOMM_QXLSX_SOURCE_DIR` 编译本仓库中的 QXlsx
   源码，产品侧复用同一 target 导出报表，不依赖系统预编译库。
+
+## ZXing-C++
+
+- 来源：同级 powercomm-platform/3rdparty/zxing-cpp 的 v2.3.0 固定源码。
+- 用途：软件支持功能的二进制日志二维码编码及独立集成测试解码。
+- 集成：src/cmake/supportdependencies.cmake 显式接入；不复制实现源码，不向业务接口暴露 ZXing 类型。
+- 许可证：Apache-2.0；随附的 libzueci 为 BSD-3-Clause。发布脚本携带 licenses 目录内的许可文本。

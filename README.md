@@ -20,6 +20,8 @@
 - 后台验证：导入 CSV/TXT/XLSX 告警记录，与映射点表及测试结果比对。
 - 结果输出：导出校验、文件差异、对点及后台比对结果，以及 Excel/PDF 验收报告。
 - 日志中心：按级别、模块和关键字查看系统日志，并导出 CSV；性能诊断使用独立目录和写入队列，常驻记录主线程延迟、CPU/RSS，以及 IEC 61850 服务启动、Association 接入、总召和流量窗口。
+- 帮助菜单：查看当前版本、按日期选择全局/当前工程日志并导出 ZIP，或循环播放日志二维码。
+  扫码接收需兼容 PCQR/1 的接收端，尚未提供手机端；软件内更新暂不可用。
 
 > IEC 103 当前不是主程序已交付能力。后续如需接入，应通过 PowerCommCore 的公共门面实现。
 
@@ -147,6 +149,8 @@ cmake --build .build/release --target pointmatchguide --parallel
 | `BUILD_TESTING` | `OFF` | 显式开启测试、协议诊断程序和编译回归目标；开启后需要 Qt Test |
 | `DEP_ROOT` | 仓库根目录下 `install` | 产物输出根目录 |
 | `POWERCOMM_QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | PowerCommCore 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
+| `POWERCOMM_PLATFORM_SOURCE_DIR` | 同级 `powercomm-platform` | 仅启用 QrTransfer 的源码依赖 |
+| `PMG_ZXING_SOURCE_DIR` | 平台仓库的 `3rdparty/zxing-cpp` | 固定 ZXing-C++ 2.3.0，启用二进制 QR 编码器 |
 | `EXT_INC_DIR` | 仓库外共享 `inc` 目录 | 可选公共头文件目录 |
 | `Qt5_DIR` / `CMAKE_PREFIX_PATH` | 平台探测值 | Qt 5 CMake 包位置 |
 
@@ -199,6 +203,7 @@ CMake 已按职责接入以下 CTest 用例：
 - 解析与校验：`historyeventparser`、`rcdparser`、`scdvalidator`、`scdversion`、`excelimportoffset`、`rcdimportoffset`、`networktoolvalidation`。
 - Store 与映射：`pointmatchconfigstore`、`storeintegration`、`mappingrebuild`。
 - Qt UI 与可复用控件：`uibusiness`、`modeslideshow`、`columnfilter`、`iec61850clientdialog`、`networktoolcontroller`。
+- 软件支持：`support`（目标 `pmg_support_test`），覆盖日志 ZIP、文件范围和限额、PCQR/1 图像往返及漏帧恢复、暂停/关闭和帮助菜单。
 - IEC 61850 产品适配：`iec61850reportdecoder`、`iec61850simuhelper`。
 - 协议冒烟：`iec104_smoke`；`pmg_104_gi_test` 用于连接真实 IEC 104 服务端，不属于默认 CTest。
 - PowerCommCore 内的协议门面、服务端、数据解析和生命周期测试由该仓库自行维护。

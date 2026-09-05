@@ -158,6 +158,10 @@ pointmatchguide/
 - `src/ui/context`：App 层向页面 Controller 提供的最小工程会话端口。
 - `src/ui/components`：主程序与独立工具共享的业务感知复合控件；只依赖共享值类型和 Widgets，不访问 Store、协议栈或应用会话状态。
 - `src/ui/dialogs`：跨页面共享的主程序业务对话框，界面优先由 `.ui` 文件定义；页面、模式和工具专属对话框分别放入对应的 `ui/pages/<page>`、`pointmatch/<mode>/ui` 和 `tools/<tool>`。
+- 主窗口“帮助”菜单由 `ui/controllers/helpmenu.*` 装配软件更新状态、日志导出和关于；
+  只接收工程目录查询，不依赖 MainWindow。`ui/dialogs/logexportdialog.*` 编排日志包导出，
+  `qrsenddialog.*` 播放日志二维码；`ui/components/qrtransfer` 私有封装图像编码。
+  扫码传输是产品支持功能内部能力，不注册为独立应用。
 - `src/ui/pages`：主工作流页面、页面专属复合控件及对话框；跨页面纯视觉复用控件放入 `src/ui/widgets`。
 - `src/ui/theme`：主题选择、样式生成和应用，不读取工程业务状态。
 - `src/tools`：可从“全部应用”独立启动的工具及其专属 Core/Protocol/UI。
@@ -436,6 +440,16 @@ Reference、失败原因和可确定的处理建议写入详情及悬浮提示�
 
 系统日志使用 `QLoggingCategory` 分类；完整协议报文、普通运行日志与性能诊断日志分离。性能日志使用独立目录和独立有界异步写入队列，避免通信报文过载时丢失关键诊断时间线；常驻探针在 GUI 主线程检测事件循环迟到，并通过 `platform/diagnostics` 读取进程 CPU 与 RSS。
 
+日志导出由 `logging/logarchive.*` 枚举全局和当前工程的三类已落盘日志，按日期选择后生成
+ZIP；它不操作正在运行的写入器，不排空队列，不修改源文件。ZIP 适配私有使用 Qt5 Gui
+的 QZipWriter（现有 QXlsx 已要求该私有开发组件），不依赖 Widgets。每次最多 512 个文件、
+原始内容最多 64 MiB；二维码日志包最多 8 MiB。异步打包只持有文件值快照；二维码收发核心
+实例串行使用，单次最多一个图像编码任务，GUI 定时触发下一帧，关闭停止调度并等待在途任务收尾。
+
+当前日志二维码仅提供 LOG 标签的 PCQR/1 循环发送，接收端通过后续轮次补齐漏帧；
+不将播放帧数作为接收进度，不提供摄像头反馈、手机接收端或网络上传。软件更新入口目前
+仅说明不可用，不选择、接收或安装更新包；平台 Updater 完成验签和安装契约后再接入。
+
 关键分类包括 `log.app`、`log.project`、`log.db`、`log.import`、`log.validate`、`log.comm`、`log.sim`、`log.ptm`、`log.performance.runtime` 和 `log.performance.iec61850`。详细格式、轮转与归属规则见 [日志系统设计](src/docs/架构/日志系统设计.md)。
 
 ## 10. 测试架构
@@ -476,6 +490,10 @@ Reference、失败原因和可确定的处理建议写入详情及悬浮提示�
 - PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850、SCD、RCD、CIME 和主站点表解析，以及
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
 - Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
+- PowerCommPlatform：与 PowerCommCore 平级，通过 `PowerComm::QrTransfer` 提供 PCQR/1
+  字节传输；产品只启用 QrTransfer，不引入 Crypto、License、Updater。
+- ZXing-C++ 2.3.0：由 `cmake/supportdependencies.cmake` 显式接入同级平台仓库中的固定源码，
+  私有用于二维码图像编码和集成测试解码，第三方类型不出现在产品公共接口中。
 
 第三方类型和回调应由 PowerCommCore 门面转换为 `QString`、Qt 值类型和领域事件，避免第三方 API 扩散到业务层。本项目自带组件的许可证要求见 [第三方组件说明](3rdparty/README.md)，通信依赖的授权由 PowerCommCore 统一管理。
 
