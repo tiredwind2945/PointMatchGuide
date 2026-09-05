@@ -27,6 +27,32 @@ target_include_directories(pmg_storeintegration_test PRIVATE
 target_link_libraries(pmg_storeintegration_test PRIVATE Qt5::Core Qt5::Sql)
 set_target_properties(pmg_storeintegration_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME storeintegration COMMAND pmg_storeintegration_test)
+
+add_executable(pmg_schemacontract_test
+    test/store/schemacontracttest.cpp
+    store/metadata/configstore.cpp
+    store/metadata/projectstore.cpp
+    store/configuration/channelconfigstore.cpp
+    store/configuration/pointmatchconfigstore.cpp
+    store/configuration/pointtableimportconfigstore.cpp
+    store/pointdata/iedstore.cpp
+    store/pointdata/pointtablestore.cpp
+    store/pointdata/mappingstore.cpp
+    pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
+    pointmatch/stationremotecheck/store/backendverificationstore.cpp
+    projectdata/matching/gatewaynetworkpolicy.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
+    pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
+)
+target_include_directories(pmg_schemacontract_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_schemacontract_test PRIVATE Qt5::Core Qt5::Sql)
+file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/../database" PMG_DATABASE_DIR)
+target_compile_definitions(pmg_schemacontract_test PRIVATE
+    PMG_DATABASE_DIR="${PMG_DATABASE_DIR}")
+set_target_properties(pmg_schemacontract_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME schemacontract COMMAND pmg_schemacontract_test)
+
 add_subdirectory(test/store/dbmanagerlifecycle)
 add_executable(pmg_channelconfigstoredualnetwork_test
     test/store/channelconfigstoredualnetworktest.cpp

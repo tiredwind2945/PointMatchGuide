@@ -3,7 +3,7 @@
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
-    pointtype projectmode pointtablestore sequenceforwardingengine sequenceforwardingstore sequenceforwardingreport corelogic historyeventparser scdvalidator storeintegration
+    pointtype projectmode pointtablestore sequenceforwardingengine sequenceforwardingstore sequenceforwardingreport corelogic historyeventparser scdvalidator storeintegration schemacontract
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
     modeslideshow columnfilter filterheader filetransfercore filetransferlifecycle
     networktoolvalidation networktoolcontroller iec61850networkvalidation iec61850networkrequestbuilder
@@ -13,6 +13,9 @@ set_tests_properties(sequenceforwardingengine sequenceforwardingpolicy sequencef
     PROPERTIES TIMEOUT 30 LABELS "unit;sequenceforwarding")
 if(WIN32)
     set_property(TEST filetransfercore filetransferlifecycle
+        PROPERTY ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
+    set_property(TEST schemacontract
         PROPERTY ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
 endif()
@@ -80,7 +83,7 @@ set_property(TEST iec61850receiverconfig APPEND PROPERTY LABELS integration)
 get_filename_component(_qt5_root "${Qt5_DIR}/../../.." ABSOLUTE)
 set(_qt5_plugin_dir "${_qt5_root}/plugins")
 if(EXISTS "${_qt5_plugin_dir}")
-    set_tests_properties(mappingrebuild storeintegration sequenceforwardingstore sequenceforwardingpersistence PROPERTIES
+    set_tests_properties(mappingrebuild storeintegration schemacontract sequenceforwardingstore sequenceforwardingpersistence PROPERTIES
         ENVIRONMENT "QT_PLUGIN_PATH=${_qt5_plugin_dir}"
     )
 endif()

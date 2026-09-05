@@ -262,7 +262,9 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 根目录 `database/` 是 SQLite 目标表结构和设计文档，`src/store/` 是运行时持久化代码。二者职责不同，因此代码目录使用 `store`，不使用 `database`。
 
-业务层不直接拼接 SQL，也不持有 UI 状态。数据库代码只面向当前表结构，不承担历史数据库迁移；表结构变化必须同步修改 `database/init_database.sql`。
+业务层不直接拼接 SQL，也不持有 UI 状态。数据库代码只面向当前表结构，不承担历史数据库迁移；
+表结构变化必须同步修改对应的 `database/configschema.sql` 或
+`database/projectschema.sql`，并通过 Schema 契约测试。
 
 `DBManager` 作为组合门面可以聚合 `pointmatch/*/store` 及其稳定值类型；该例外不允许 `store/metadata`、`store/configuration` 或 `store/pointdata` 依赖 PointMatch Core/UI，也不允许模式业务逻辑进入 DBManager。
 
@@ -372,7 +374,11 @@ cime_records ─┘                        │
                                       └── ied
 ```
 
-表结构权威参考是 [init_database.sql](database/init_database.sql)，Store 对应关系见 [数据库设计](database/数据库设计.md)。
+`config.db` 与 `project.db` 的表结构权威参考分别是
+[configschema.sql](database/configschema.sql) 和
+[projectschema.sql](database/projectschema.sql)；Store 对应关系见
+[数据库设计](database/数据库设计.md)。运行时仍由各 Store 建表，测试比较两条建表路径的
+表、字段、外键、索引和检查约束，并检查设计文档的逐表逐字段覆盖，防止结构定义漂移。
 
 ## 8. 关键业务流程
 
@@ -511,7 +517,8 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 - 外部主站任务协同应形成独立的协议门面和任务领域模型，不与 IEC 104 远动业务通道混用。
 - 对点任务应从工程属性中独立出来，固化模式、点表版本、参数和执行快照。
 - 逐步将 Controller 中可复用的判断下沉至所属功能 Core 或明确的共享模块，保持 UI 可替换、核心逻辑可测试。
-- Store 建表语句与 `database/init_database.sql` 必须保持同步，不加入历史迁移分支。
+- Store 建表语句与对应的 `database/configschema.sql` 或
+  `database/projectschema.sql` 必须保持同步，由 Schema 契约测试校验；不加入历史迁移分支。
 - 新协议通过门面和统一点事件接入，不让业务引擎感知第三方协议栈对象。
 
 ## 14. 程序退出

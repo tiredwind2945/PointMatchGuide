@@ -22,7 +22,6 @@
         <file alias="dict/phase.dict">resources/dict/phase.dict</file>
         <file alias="dict/measure.dict">resources/dict/measure.dict</file>
         <file alias="dict/synonym.dict">resources/dict/synonym.dict</file>
-        <file alias="database/init_database.sql">../database/init_database.sql</file>
         <file alias="p61850/basic_type.txt">resources/p61850/basic_type.txt</file>
     </qresource>
     <qresource prefix="/theme">

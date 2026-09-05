@@ -58,7 +58,7 @@
 | 系统边界、分层、模块职责、依赖方向、运行时和数据模型 | `ARCHITECTURE.md` |
 | 模块、协议和页面的实现细节 | 本索引列出的对应专题文档；不得覆盖 `ARCHITECTURE.md` 的系统级边界 |
 | 当前交付能力与入口 | `README.md` |
-| SQLite 目标表结构 | `database/init_database.sql` |
+| SQLite 目标表结构 | `database/configschema.sql`、`database/projectschema.sql` |
 | 实际构建目标与第三方集成 | `src/CMakeLists.txt`、`src/cmake/*.cmake` |
 | 产品发布版本 | Windows/Linux 打包脚本；两者及用户手册必须同步 |
 

@@ -1,0 +1,456 @@
+// 数据库 Schema 契约测试：权威 SQL、Store 运行时建表结果和设计文档字段覆盖必须一致。
+#include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
+#include "pointmatch/sequenceforwarding/store/sequenceforwardingstore.h"
+#include "pointmatch/stationremotecheck/store/backendverificationstore.h"
+#include "store/configuration/channelconfigstore.h"
+#include "store/configuration/pointmatchconfigstore.h"
+#include "store/configuration/pointtableimportconfigstore.h"
+#include "store/metadata/configstore.h"
+#include "store/metadata/projectstore.h"
+#include "store/pointdata/iedstore.h"
+#include "store/pointdata/mappingstore.h"
+#include "store/pointdata/pointtablestore.h"
+
+#include <QCoreApplication>
+#include <QFile>
+#include <QMap>
+#include <QSet>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+
+#include <algorithm>
+#include <cstdio>
+
+namespace {
+
+int g_failures = 0;
+
+void fail(const QString &message)
+{
+    std::fprintf(stderr, "FAIL: %s\n", message.toUtf8().constData());
+    ++g_failures;
+}
+
+QString quotedIdentifier(QString identifier)
+{
+    identifier.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    return QStringLiteral("\"") + identifier + QStringLiteral("\"");
+}
+
+QString normalized(QString value)
+{
+    value = value.trimmed().toLower();
+    value.remove(QLatin1Char(' '));
+    value.remove(QLatin1Char('\t'));
+    value.remove(QLatin1Char('\r'));
+    value.remove(QLatin1Char('\n'));
+    return value;
+}
+
+QStringList splitSqlStatements(const QString &script)
+{
+    QStringList statements;
+    QString current;
+    bool singleQuoted = false;
+    bool doubleQuoted = false;
+    bool lineComment = false;
+
+    for (int index = 0; index < script.size(); ++index) {
+        const QChar ch = script.at(index);
+        const QChar next = index + 1 < script.size() ? script.at(index + 1) : QChar();
+
+        if (lineComment) {
+            if (ch == QLatin1Char('\n')) {
+                lineComment = false;
+                current.append(QLatin1Char(' '));
+            }
+            continue;
+        }
+        if (!singleQuoted && !doubleQuoted && ch == QLatin1Char('-')
+            && next == QLatin1Char('-')) {
+            lineComment = true;
+            ++index;
+            continue;
+        }
+        if (ch == QLatin1Char('\'') && !doubleQuoted) {
+            current.append(ch);
+            if (singleQuoted && next == QLatin1Char('\'')) {
+                current.append(next);
+                ++index;
+            } else {
+                singleQuoted = !singleQuoted;
+            }
+            continue;
+        }
+        if (ch == QLatin1Char('"') && !singleQuoted)
+            doubleQuoted = !doubleQuoted;
+        if (ch == QLatin1Char(';') && !singleQuoted && !doubleQuoted) {
+            const QString statement = current.trimmed();
+            if (!statement.isEmpty())
+                statements.append(statement);
+            current.clear();
+            continue;
+        }
+        current.append(ch);
+    }
+
+    const QString trailing = current.trimmed();
+    if (!trailing.isEmpty())
+        statements.append(trailing);
+    return statements;
+}
+
+bool executeSchemaFile(QSqlDatabase database, const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        fail(QStringLiteral("无法读取 Schema 文件：%1").arg(path));
+        return false;
+    }
+    const auto statements = splitSqlStatements(QString::fromUtf8(file.readAll()));
+    for (const QString &statement : statements) {
+        QSqlQuery query(database);
+        if (!query.exec(statement)) {
+            fail(QStringLiteral("执行 Schema 失败（%1）：%2")
+                     .arg(path, query.lastError().text()));
+            return false;
+        }
+    }
+    return true;
+}
+
+void verifyDocumentationCoverage(QSqlDatabase database, const QString &documentationPath)
+{
+    QFile file(documentationPath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        fail(QStringLiteral("无法读取数据库设计文档：%1").arg(documentationPath));
+        return;
+    }
+    const QStringList lines = QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'));
+
+    QStringList tableNames;
+    QSqlQuery tables(database);
+    if (!tables.exec(QStringLiteral(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name"))) {
+        fail(QStringLiteral("读取文档覆盖表清单失败：%1").arg(tables.lastError().text()));
+        return;
+    }
+    while (tables.next())
+        tableNames.append(tables.value(0).toString());
+    tables.finish();
+
+    for (const QString &table : tableNames) {
+        int sectionStart = -1;
+        const QString tableToken = QStringLiteral(" %1 ").arg(table);
+        for (int index = 0; index < lines.size(); ++index) {
+            if (lines.at(index).startsWith(QStringLiteral("### "))
+                && lines.at(index).contains(tableToken)) {
+                sectionStart = index;
+                break;
+            }
+        }
+        if (sectionStart < 0) {
+            fail(QStringLiteral("数据库设计文档缺少表章节：%1").arg(table));
+            continue;
+        }
+
+        int sectionEnd = lines.size();
+        for (int index = sectionStart + 1; index < lines.size(); ++index) {
+            if (lines.at(index).startsWith(QStringLiteral("### "))
+                || lines.at(index).startsWith(QStringLiteral("## "))) {
+                sectionEnd = index;
+                break;
+            }
+        }
+        const QString section = lines.mid(sectionStart, sectionEnd - sectionStart)
+                                    .join(QLatin1Char('\n'));
+
+        QSqlQuery columns(database);
+        if (!columns.exec(QStringLiteral("PRAGMA table_info(%1)")
+                              .arg(quotedIdentifier(table)))) {
+            fail(QStringLiteral("读取文档覆盖字段失败：%1").arg(columns.lastError().text()));
+            continue;
+        }
+        while (columns.next()) {
+            const QString column = columns.value(1).toString();
+            if (!section.contains(QStringLiteral("| %1 |").arg(column))) {
+                fail(QStringLiteral("数据库设计文档的 %1 章节缺少字段：%2")
+                         .arg(table, column));
+            }
+        }
+    }
+}
+
+QStringList checkExpressions(const QString &createSql)
+{
+    const QString sql = normalized(createSql);
+    QStringList expressions;
+    int offset = 0;
+    while ((offset = sql.indexOf(QStringLiteral("check("), offset)) >= 0) {
+        const int expressionStart = offset + 6;
+        int depth = 1;
+        bool quoted = false;
+        int cursor = expressionStart;
+        for (; cursor < sql.size() && depth > 0; ++cursor) {
+            const QChar ch = sql.at(cursor);
+            if (ch == QLatin1Char('\'')) {
+                if (quoted && cursor + 1 < sql.size()
+                    && sql.at(cursor + 1) == QLatin1Char('\'')) {
+                    ++cursor;
+                } else {
+                    quoted = !quoted;
+                }
+            } else if (!quoted && ch == QLatin1Char('(')) {
+                ++depth;
+            } else if (!quoted && ch == QLatin1Char(')')) {
+                --depth;
+            }
+        }
+        if (depth != 0)
+            break;
+        expressions.append(sql.mid(expressionStart, cursor - expressionStart - 1));
+        offset = cursor;
+    }
+    std::sort(expressions.begin(), expressions.end());
+    return expressions;
+}
+
+QSet<QString> schemaSnapshot(QSqlDatabase database)
+{
+    QSet<QString> snapshot;
+    QSqlQuery tables(database);
+    if (!tables.exec(QStringLiteral(
+            "SELECT name, sql FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%' ORDER BY name"))) {
+        fail(QStringLiteral("读取表清单失败：%1").arg(tables.lastError().text()));
+        return snapshot;
+    }
+
+    QMap<QString, QString> createSqlByTable;
+    while (tables.next())
+        createSqlByTable.insert(tables.value(0).toString(), tables.value(1).toString());
+    tables.finish();
+
+    for (auto tableIt = createSqlByTable.cbegin(); tableIt != createSqlByTable.cend(); ++tableIt) {
+        const QString table = tableIt.key();
+        snapshot.insert(QStringLiteral("table|%1").arg(table));
+        for (const QString &check : checkExpressions(tableIt.value()))
+            snapshot.insert(QStringLiteral("check|%1|%2").arg(table, check));
+
+        QSqlQuery columns(database);
+        if (!columns.exec(QStringLiteral("PRAGMA table_info(%1)").arg(quotedIdentifier(table)))) {
+            fail(QStringLiteral("读取字段失败：%1").arg(columns.lastError().text()));
+            continue;
+        }
+        while (columns.next()) {
+            snapshot.insert(QStringLiteral("column|%1|%2|%3|%4|%5|%6")
+                                .arg(table, columns.value(1).toString(),
+                                     normalized(columns.value(2).toString()),
+                                     columns.value(3).toString(),
+                                     normalized(columns.value(4).toString()),
+                                     columns.value(5).toString()));
+        }
+
+        QSqlQuery foreignKeys(database);
+        if (!foreignKeys.exec(
+                QStringLiteral("PRAGMA foreign_key_list(%1)").arg(quotedIdentifier(table)))) {
+            fail(QStringLiteral("读取外键失败：%1").arg(foreignKeys.lastError().text()));
+            continue;
+        }
+        while (foreignKeys.next()) {
+            snapshot.insert(QStringLiteral("foreignkey|%1|%2|%3|%4|%5|%6|%7|%8")
+                                .arg(table, foreignKeys.value(2).toString(),
+                                     foreignKeys.value(3).toString(),
+                                     foreignKeys.value(4).toString(),
+                                     normalized(foreignKeys.value(5).toString()),
+                                     normalized(foreignKeys.value(6).toString()),
+                                     normalized(foreignKeys.value(7).toString()),
+                                     normalized(foreignKeys.value(8).toString())));
+        }
+
+        QSqlQuery indexes(database);
+        if (!indexes.exec(QStringLiteral("PRAGMA index_list(%1)").arg(quotedIdentifier(table)))) {
+            fail(QStringLiteral("读取索引失败：%1").arg(indexes.lastError().text()));
+            continue;
+        }
+        while (indexes.next()) {
+            const QString indexName = indexes.value(1).toString();
+            const bool automatic = indexName.startsWith(QStringLiteral("sqlite_autoindex_"));
+            QStringList indexedColumns;
+            QSqlQuery indexColumns(database);
+            if (!indexColumns.exec(
+                    QStringLiteral("PRAGMA index_info(%1)").arg(quotedIdentifier(indexName)))) {
+                fail(QStringLiteral("读取索引字段失败：%1").arg(indexColumns.lastError().text()));
+                continue;
+            }
+            while (indexColumns.next())
+                indexedColumns.append(indexColumns.value(2).toString());
+
+            QString predicate;
+            if (!automatic) {
+                QSqlQuery definition(database);
+                definition.prepare(QStringLiteral(
+                    "SELECT sql FROM sqlite_master WHERE type='index' AND name=?"));
+                definition.addBindValue(indexName);
+                if (definition.exec() && definition.next()) {
+                    const QString indexSql = normalized(definition.value(0).toString());
+                    const int whereOffset = indexSql.indexOf(QStringLiteral("where"));
+                    if (whereOffset >= 0)
+                        predicate = indexSql.mid(whereOffset + 5);
+                }
+            }
+            snapshot.insert(QStringLiteral("index|%1|%2|%3|%4|%5|%6")
+                                .arg(table, automatic ? QStringLiteral("<auto>") : indexName,
+                                     indexes.value(2).toString(),
+                                     normalized(indexes.value(3).toString()),
+                                     indexes.value(4).toString(),
+                                     indexedColumns.join(QLatin1Char(',')) + predicate));
+        }
+        indexes.finish();
+    }
+    return snapshot;
+}
+
+void compareSchemas(const QString &label, const QSet<QString> &expected,
+                    const QSet<QString> &actual)
+{
+    QStringList missing = (expected - actual).values();
+    QStringList unexpected = (actual - expected).values();
+    std::sort(missing.begin(), missing.end());
+    std::sort(unexpected.begin(), unexpected.end());
+    for (const QString &entry : missing)
+        fail(QStringLiteral("%1 运行时缺少：%2").arg(label, entry));
+    for (const QString &entry : unexpected)
+        fail(QStringLiteral("%1 运行时多出：%2").arg(label, entry));
+}
+
+QSet<QString> createReferenceSchema(const QString &connectionName, const QString &databasePath,
+                                    const QString &schemaPath,
+                                    const QString &documentationPath)
+{
+    QSet<QString> snapshot;
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        database.setDatabaseName(databasePath);
+        if (!database.open()) {
+            fail(QStringLiteral("无法打开参考数据库：%1").arg(database.lastError().text()));
+        } else if (executeSchemaFile(database, schemaPath)) {
+            verifyDocumentationCoverage(database, documentationPath);
+            snapshot = schemaSnapshot(database);
+        }
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+    return snapshot;
+}
+
+QSet<QString> createRuntimeConfigSchema(const QString &connectionName,
+                                        const QString &databasePath)
+{
+    QSet<QString> snapshot;
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        database.setDatabaseName(databasePath);
+        if (!database.open()) {
+            fail(QStringLiteral("无法打开运行时配置库：%1").arg(database.lastError().text()));
+        } else {
+            ConfigStore store;
+            store.setDatabase(database);
+            store.createTables();
+            snapshot = schemaSnapshot(database);
+        }
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+    return snapshot;
+}
+
+QSet<QString> createRuntimeProjectSchema(const QString &connectionName,
+                                         const QString &databasePath)
+{
+    QSet<QString> snapshot;
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        database.setDatabaseName(databasePath);
+        if (!database.open()) {
+            fail(QStringLiteral("无法打开运行时工程库：%1").arg(database.lastError().text()));
+        } else {
+            ProjectStore project;
+            IedStore ied;
+            PointTableStore points;
+            MappingStore mapping;
+            MasterStationPointMatchStore masterStation;
+            BackendVerificationStore backend;
+            SequenceForwardingStore sequence;
+            ChannelConfigStore channel;
+            PointMatchConfigStore pointMatchConfig;
+            PointTableImportConfigStore importConfig;
+            project.setDatabase(database);
+            ied.setDatabase(database);
+            points.setDatabase(database);
+            mapping.setDatabase(database);
+            masterStation.setDatabase(database);
+            backend.setDatabase(database);
+            sequence.setDatabase(database);
+            channel.setDatabase(database);
+            pointMatchConfig.setDatabase(database);
+            importConfig.setDatabase(database);
+            project.createTables();
+            ied.createTables();
+            points.createTables();
+            mapping.createTables();
+            masterStation.createTables();
+            backend.createTables();
+            sequence.createTables();
+            channel.createTables();
+            pointMatchConfig.createTables();
+            importConfig.createTables();
+            snapshot = schemaSnapshot(database);
+        }
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+    return snapshot;
+}
+
+} // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication application(argc, argv);
+    QTemporaryDir directory;
+    if (!directory.isValid()) {
+        fail(QStringLiteral("无法创建临时目录"));
+        return 1;
+    }
+
+    const QString databaseDirectory = QString::fromUtf8(PMG_DATABASE_DIR);
+    const QString documentationPath = databaseDirectory + QStringLiteral("/数据库设计.md");
+    std::fprintf(stderr, "schema contract: config reference\n");
+    const auto expectedConfig = createReferenceSchema(
+        QStringLiteral("schema_reference_config"),
+        directory.filePath(QStringLiteral("reference-config.db")),
+        databaseDirectory + QStringLiteral("/configschema.sql"), documentationPath);
+    std::fprintf(stderr, "schema contract: config runtime\n");
+    const auto actualConfig = createRuntimeConfigSchema(
+        QStringLiteral("schema_runtime_config"),
+        directory.filePath(QStringLiteral("runtime-config.db")));
+    compareSchemas(QStringLiteral("config.db"), expectedConfig, actualConfig);
+
+    std::fprintf(stderr, "schema contract: project reference\n");
+    const auto expectedProject = createReferenceSchema(
+        QStringLiteral("schema_reference_project"),
+        directory.filePath(QStringLiteral("reference-project.db")),
+        databaseDirectory + QStringLiteral("/projectschema.sql"), documentationPath);
+    std::fprintf(stderr, "schema contract: project runtime\n");
+    const auto actualProject = createRuntimeProjectSchema(
+        QStringLiteral("schema_runtime_project"),
+        directory.filePath(QStringLiteral("runtime-project.db")));
+    compareSchemas(QStringLiteral("project.db"), expectedProject, actualProject);
+
+    std::printf("schema contract: %d failures\n", g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

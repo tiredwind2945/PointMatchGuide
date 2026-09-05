@@ -1,58 +1,13 @@
 -- =====================================================
--- PointMatchGuide Database Schema
--- SQLite v2.0（与 src/ 下各 Store::createTables 完全对齐）
+-- PointMatchGuide project.db 目标表结构
+-- SQLite v2.0（与工程 Store::createTables 完全对齐）
 --
--- 应用程序使用两个独立的 SQLite 数据库：
---   1. config.db  — 全局配置（用户、最近工程）
---   2. project.db — 工程数据（IED、点表、映射、通道配置）
---
--- 运行时会自动建表，本文件作为权威结构参考与初始化种子。
--- 本文件只描述当前目标结构，不定义或承担历史数据库迁移。
+-- 运行时由各工程 Store 自动建表；本文件是 project.db 当前目标结构的权威参考，
+-- 并由 Schema 契约测试校验与运行时建表结果的一致性。
+-- 本文件不定义或承担历史数据库迁移。
 -- =====================================================
 
 PRAGMA foreign_keys = ON;
-
--- =====================================================
--- 配置库 (config.db)  —— ConfigStore
--- =====================================================
-
---------------------------------------------------------
--- 用户表
---------------------------------------------------------
-CREATE TABLE IF NOT EXISTS users
-(
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    username        TEXT NOT NULL UNIQUE,
-    password        TEXT NOT NULL,
-    role            TEXT NOT NULL DEFAULT 'operator',
-    enable          INTEGER NOT NULL DEFAULT 1,
-    last_login_time DATETIME,
-    created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
---------------------------------------------------------
--- 最近工程
---------------------------------------------------------
-CREATE TABLE IF NOT EXISTS recent_projects
-(
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    name           TEXT NOT NULL,
-    path           TEXT NOT NULL UNIQUE,
-    station_name   TEXT,
-    last_open_time DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
---------------------------------------------------------
--- 初始用户（与 ConfigStore::seedSampleUsers 一致）
---------------------------------------------------------
-INSERT OR IGNORE INTO users (username, password, role) VALUES
-    ('admin',    'admin123', '管理员'),
-    ('operator', 'op123',    '操作员'),
-    ('viewer',   'view123',  '只读用户');
-
--- =====================================================
--- 工程库 (project.db)
--- =====================================================
 
 --------------------------------------------------------
 -- 工程（ProjectStore）
@@ -63,7 +18,7 @@ CREATE TABLE IF NOT EXISTS project
     name        TEXT NOT NULL,
     description TEXT,
     point_match_mode TEXT NOT NULL DEFAULT 'station_remote_check',
-    -- station_remote_check/master_station_simulation/master_station_point_match
+    -- station_remote_check/master_station_simulation/master_station_point_match/sequence_forwarding
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -550,23 +505,3 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_attempt
 
 CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_attempt_run
 ON sequence_forwarding_attempt(run_id, queue_index, attempt_no);
-
---------------------------------------------------------
--- IEC103 点表（IEC103 保护装置串行点表，FUN+INF 寻址）
---------------------------------------------------------
-CREATE TABLE IF NOT EXISTS iec103_point
-(
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    device_id   INTEGER NOT NULL DEFAULT 0,   -- 装置编号（保护/测控装置）
-    fun         INTEGER NOT NULL DEFAULT 0,   -- 功能类型（0-255）
-    inf         INTEGER NOT NULL DEFAULT 0,   -- 信息序号（0-255）
-    name        TEXT    DEFAULT '',
-    type        INTEGER DEFAULT 0,            -- 点类型（PointType：1遥信 2遥测 3遥控 4遥调）
-    unit        TEXT    DEFAULT '',
-    scale       REAL    DEFAULT 1.0,          -- 倍率（测量值原始值×scale=工程值）
-    remark      TEXT    DEFAULT '',
-    UNIQUE(device_id, fun, inf)
-);
-
-CREATE INDEX IF NOT EXISTS idx_iec103_device ON iec103_point(device_id);
-CREATE INDEX IF NOT EXISTS idx_iec103_funinf ON iec103_point(fun, inf);

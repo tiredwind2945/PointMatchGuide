@@ -239,7 +239,7 @@ CMake 已按职责接入以下 CTest 用例：
 - 模式与核心规则：`pointtype`、`projectmode`、`corelogic`、`pointmatchselection`、`simu104eventpolicy`、`simu104commandpolicy`、`masterstationrowfilter`。
 - 主厂站对点：`masterstationpointmatchengine`、`iec104initializationmarker`、`masterstationpointmatchstore`、`masterstationreportbuilder`。
 - 解析与校验：`historyeventparser`、`rcdparser`、`scdvalidator`、`scdversion`、`excelimportoffset`、`rcdimportoffset`、`networktoolvalidation`。
-- Store 与映射：`pointmatchconfigstore`、`storeintegration`、`mappingrebuild`。
+- Store 与映射：`pointmatchconfigstore`、`storeintegration`、`schemacontract`、`mappingrebuild`。
 - Qt UI 与可复用控件：`uibusiness`、`modeslideshow`、`columnfilter`、`iec61850clientdialog`、`networktoolcontroller`。
 - 软件支持：`support`（目标 `pmg_support_test`），覆盖日志 ZIP、文件范围和限额、PCQR/1 图像往返及漏帧恢复、暂停/关闭和帮助菜单。
 - IEC 61850 产品适配：`iec61850reportdecoder`、`iec61850simuhelper`。

@@ -70,7 +70,7 @@ void ThemePreviewTest::consolidatedResourceAliases()
         ":/resources/qss/qss.qss", ":/resources/appicon.svg",
         ":/resources/stategrid_h1_green.svg", ":/resources/stategrid_h1_white.svg",
         ":/resources/wiscomlogo.png",
-        ":/dict/device.dict", ":/database/init_database.sql", ":/p61850/basic_type.txt",
+        ":/dict/device.dict", ":/p61850/basic_type.txt",
         ":/theme/light.json", ":/theme/dark.json", ":/theme/light.qss", ":/theme/dark.qss",
         ":/theme/palette.svg", ":/theme/palettemenu.svg", ":/theme/sun.svg",
         ":/theme/moon.svg", ":/theme/check.svg",

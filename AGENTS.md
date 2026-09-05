@@ -5,7 +5,9 @@
 - 本文件是 AI 修改代码、执行测试、同步文档和遵循命名规范的权威入口。
 - `ARCHITECTURE.md` 是系统边界、分层、模块职责、依赖方向、运行时和数据模型的系统级权威来源。
 - `README.md` 保存当前交付能力以及构建、测试、打包和运行入口；实际目标与源码清单以 CMake 文件为准。
-- `database/init_database.sql` 是 SQLite 目标表结构的权威来源；`src/docs/README.md` 说明专题文档的状态和归属，专题文档只在自身范围内作为实现细节来源，不得覆盖 `ARCHITECTURE.md` 的系统级边界。
+- `database/configschema.sql` 与 `database/projectschema.sql` 分别是 `config.db` 和
+  `project.db` 目标表结构的权威来源；`src/docs/README.md` 说明专题文档的状态和归属，
+  专题文档只在自身范围内作为实现细节来源，不得覆盖 `ARCHITECTURE.md` 的系统级边界。
 
 以下改动开始前必须阅读 `ARCHITECTURE.md` 的相关章节：
 
@@ -110,7 +112,8 @@ Qt 5.15、C++17、CMake、SQLite，支持 Windows 与 Linux。
 ## 变更同步约束
 
 - 新增生产源码必须加入所属 `src/cmake/<module>.cmake`；新增测试及目标必须加入对应的 `src/test/cmake/*tests.cmake`。
-- 数据库代码只面向当前表结构，不考虑历史库迁移；表结构变更必须同步修改 `database/init_database.sql`。
+- 数据库代码只面向当前表结构，不考虑历史库迁移；表结构变更必须同步修改对应的
+  `database/configschema.sql` 或 `database/projectschema.sql`，并通过 Schema 契约测试。
 - 代码行为、目录职责、公共边界或运行流程变化导致现有文档失效，或引入需要记录的新契约时，必须同步更新 `ARCHITECTURE.md` 或 `src/docs/README.md` 指向的对应专题文档；系统级边界变化必须更新 `ARCHITECTURE.md`。仅恢复文档已明确规定的行为、且不改变既有契约的修复，无需为产生文档差异而改写文档。
 - 资源必须通过 QRC 或明确的运行时路径访问，不得写死开发机绝对路径。
 - `.build/`、`src/out/`、`install/`、`dist/` 等是构建或发布产物目录，不得在其中编写或维护源码，也不得将临时产物当作源文件提交。
