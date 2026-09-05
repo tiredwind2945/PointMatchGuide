@@ -309,6 +309,63 @@ void testLegacyXlsImport()
     QSqlDatabase::removeDatabase(connectionName);
 }
 
+void testFieldXlsImport(const QString &filePath, int yxCount, int ycCount, int ykCount)
+{
+    std::printf("--- 测试现场 XLS 主站点表完整导入 ---\n");
+    const MasterPointTablePreview preview = loadMasterPointTablePreview(filePath);
+    CHECK(preview.isValid(), "解析现场 XLS 主站点表预览");
+    if (!preview.isValid()) {
+        std::printf("解析错误: %s\n", qPrintable(preview.error));
+        return;
+    }
+    CHECK(preview.yx.hasPoints && preview.yc.hasPoints && preview.yk.hasPoints,
+          "现场 XLS 识别遥信、遥测和遥控数据");
+    CHECK(preview.yx.pointCount == yxCount && preview.yc.pointCount == ycCount
+              && preview.yk.pointCount == ykCount,
+          "现场 XLS 三类点数完整");
+    const int expectedCount = yxCount + ycCount + ykCount;
+
+    QTemporaryDir directory;
+    CHECK(directory.isValid(), "创建现场 XLS 导入测试目录");
+    if (!directory.isValid())
+        return;
+    const QString connectionName = QStringLiteral("test_field_xls_conn");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(directory.filePath(QStringLiteral("project.db")));
+        CHECK(db.open(), "打开现场 XLS 导入临时数据库");
+        if (db.isOpen()) {
+            PointTableStore store;
+            store.setDatabase(db);
+            store.createTables();
+            PointTableImportConfigStore configStore;
+            configStore.setDatabase(db);
+            configStore.createTables();
+
+            ExcelImportWorker worker(directory.path(), 1, filePath, 0, 0, 0,
+                                     preview.pointTable);
+            bool succeeded = false;
+            QString error;
+            int saved = 0;
+            QObject::connect(&worker, &ExcelImportWorker::finished, &worker,
+                             [&](bool ok, const QString &message, int count) {
+                succeeded = ok;
+                error = message;
+                saved = count;
+            });
+            worker.process();
+            if (!succeeded)
+                std::printf("导入错误: %s\n", qPrintable(error));
+            CHECK(succeeded && error.isEmpty(), "现场 XLS 主站点表写库成功");
+            CHECK(saved == expectedCount, "现场 XLS 三类点全部写入");
+            CHECK(store.loadMasterPoints(1).size() == expectedCount,
+                  "现场 XLS 入库点数与预览一致");
+            db.close();
+        }
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -323,6 +380,9 @@ int main(int argc, char *argv[])
     const QString fieldPath = qEnvironmentVariable("PMG_PROVINCIAL_FIELD_XLSX");
     if (!fieldPath.isEmpty())
         testExcelImportWorkerHeaders(fieldPath, 376, 299);
+    const QString fieldXlsPath = qEnvironmentVariable("PMG_FIELD_XLS");
+    if (!fieldXlsPath.isEmpty())
+        testFieldXlsImport(fieldXlsPath, 4100, 393, 181);
 
     if (g_failures > 0) {
         std::printf("测试失败，共 %d 处错误。\n", g_failures);
