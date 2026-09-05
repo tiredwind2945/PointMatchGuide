@@ -1,6 +1,7 @@
 #include "platform/network/windows/windowsnetworkbroker.h"
 #include "platform/network/windows/windowsreceivernetworkexecutor.h"
 #include "platform/timesync/iec61850timesyncservice.h"
+#include "platform/network/common/networkdhcpconfiguration.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -90,7 +91,10 @@ int elevated(const QString &pipeName, const QString &serverPid, const WindowsNet
         ReceiverNetworkPlan plan;
         Iec61850TimeSyncConfig timeSync;
         const bool restore = object.value("restore").toBool();
+        const QString dhcpInterface = object.value("dhcpInterface").toString();
         if (!object.value("restore").isBool()
+            || (object.contains("dhcpInterface") && !object.value("dhcpInterface").isString())
+            || (!dhcpInterface.isEmpty() && (!restore || !NetworkDhcpConfiguration::validateInterface(dhcpInterface).isEmpty()))
             || !decodeTimeSync(object, &timeSync)
             || (!restore && (!ReceiverNetworkPlanPolicy::decode(
                     object.value("plan").toObject(), &plan)
@@ -98,7 +102,7 @@ int elevated(const QString &pipeName, const QString &serverPid, const WindowsNet
                     timeSync, plan).isEmpty())))
             error = QStringLiteral("接收方网络请求不合法。");
         else
-            error = application ? application(plan, timeSync, restore, &feedback)
+            error = application ? application(plan, timeSync, restore, dhcpInterface, &feedback)
                                 : QStringLiteral("网络应用后端不可用。");
     }
     bytes = QJsonDocument(QJsonObject{{"success", error.isEmpty()}, {"error", error}, {"feedback", feedback.toJson()}}).toJson(QJsonDocument::Compact);
@@ -116,7 +120,11 @@ int launch(const QString &requestPath, const QString &helperFlag, bool requestEl
     const auto object = QJsonDocument::fromJson(request).object();
     ReceiverNetworkPlan plan;
     Iec61850TimeSyncConfig timeSync;
+    const QString dhcpInterface = object.value("dhcpInterface").toString();
     if (!object.value("restore").isBool()
+        || (object.contains("dhcpInterface") && !object.value("dhcpInterface").isString())
+        || (!dhcpInterface.isEmpty() && (!object.value("restore").toBool()
+            || !NetworkDhcpConfiguration::validateInterface(dhcpInterface).isEmpty()))
         || !decodeTimeSync(object, &timeSync)
         || (!object.value("restore").toBool()
             && (!ReceiverNetworkPlanPolicy::decode(object.value("plan").toObject(), &plan)
@@ -228,10 +236,15 @@ int WindowsNetworkBroker::dispatch(const QStringList &arguments)
     if (arguments.size() >= 2 && arguments.at(1) == "--apply-windows-receiver-network")
         return arguments.size() == 4 ? serve(arguments.at(2), arguments.at(3),
             [](const ReceiverNetworkPlan &plan,
-               const Iec61850TimeSyncConfig &timeSync, bool restore,
+               const Iec61850TimeSyncConfig &timeSync, bool restore, const QString &dhcpInterface,
                ManagedNetworkFeedback *feedback) {
                 const QString networkError = WindowsReceiverNetworkExecutor::apply(
                     plan, restore, feedback);
+                if (networkError.isEmpty() && !dhcpInterface.isEmpty()) {
+                    if (!feedback->warnings.isEmpty())
+                        return QStringLiteral("临时网络资源未完整清理，未恢复 DHCP：") + feedback->warnings.join('\n');
+                    return NetworkDhcpConfiguration::apply(dhcpInterface).error;
+                }
                 if (!networkError.isEmpty() || restore)
                     return networkError;
                 const QString syncError = Iec61850TimeSyncService::synchronizeSystemClock(

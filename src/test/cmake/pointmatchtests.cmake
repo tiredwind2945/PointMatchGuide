@@ -251,6 +251,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     platform/network/common/iec61850clientreadinesspolicy.cpp
     platform/network/common/iec61850clientreadinesspolicy.h
     platform/network/common/networkconfigurationexecutor.cpp
+    platform/network/common/networkdhcpconfiguration.cpp
     platform/network/common/networkinterfacequery.cpp
     platform/privilege/privilegedprocesslauncher.cpp
     platform/network/linux/linuxdirectlinkroutepolicy.cpp

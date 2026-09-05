@@ -151,6 +151,34 @@
          </property>
         </widget>
        </item>
+       <item>
+        <widget class="QToolButton" name="btn_dhcp_netcard">
+         <property name="minimumSize">
+          <size><width>44</width><height>34</height></size>
+         </property>
+         <property name="maximumSize">
+          <size><width>44</width><height>34</height></size>
+         </property>
+         <property name="toolTip">
+          <string>恢复dhcp：将所选网卡的 IPv4 地址改为自动获取，保留 DNS 设置</string>
+         </property>
+         <property name="accessibleName">
+          <string>恢复所选网卡DHCP</string>
+         </property>
+         <property name="text">
+          <string/>
+         </property>
+         <property name="toolButtonStyle">
+          <enum>Qt::ToolButtonIconOnly</enum>
+         </property>
+         <property name="iconSize">
+          <size><width>30</width><height>20</height></size>
+         </property>
+         <property name="role" stdset="0">
+          <string notr="true">toolbar</string>
+         </property>
+        </widget>
+       </item>
       </layout>
      </item>
      <item row="1" column="0">

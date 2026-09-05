@@ -26,6 +26,11 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850NetworkConfigWidget>())
 {
     ui->setupUi(this);
+    ui->btn_dhcp_netcard->hide();
+    ui->btn_dhcp_netcard->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
+    connect(ui->btn_dhcp_netcard, &QToolButton::clicked, this, [this] {
+        if (!fields().netcard.isEmpty()) emit restoreDhcpRequested(fields().netcard);
+    });
     // 与项目管理页的刷新按钮共用尺寸、留白和主题图标规则。
     ui->btn_refresh_netcards->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
     refreshNetworkCardsButtonIcon();
@@ -98,24 +103,35 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
     applyBNetworkEnablement();
 }
 
+void Iec61850NetworkConfigWidget::setDhcpRestoreVisible(bool visible)
+{
+    ui->btn_dhcp_netcard->setVisible(visible);
+}
+
+void Iec61850NetworkConfigWidget::setDhcpRestoreEnabled(bool enabled)
+{
+    ui->btn_dhcp_netcard->setEnabled(enabled && !fields().netcard.isEmpty());
+}
+
 void Iec61850NetworkConfigWidget::refreshNetworkCardsButtonIcon()
 {
-    QPixmap pixmap(QStringLiteral(":/theme/refresh.svg"));
-    if (pixmap.isNull()) {
-        ui->btn_refresh_netcards->setIcon({});
-        return;
-    }
-
-    // 控件未显示前（构造阶段）其 palette 尚未生效，先 ensurePolished
-    // 让主题色板参与计算，与项目管理页刷新按钮及主题按钮保持一致。
-    ui->btn_refresh_netcards->ensurePolished();
-
-    QPainter painter(&pixmap);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(pixmap.rect(),
-                     ui->btn_refresh_netcards->palette().color(QPalette::ButtonText));
-    painter.end();
-    ui->btn_refresh_netcards->setIcon(QIcon(pixmap));
+    // 刷新与恢复图标使用同一主题色，色板切换时重新生成。
+    const auto applyIcon = [](QToolButton *button, const QString &resource) {
+        if (!button) return;
+        QPixmap pixmap(resource);
+        if (pixmap.isNull()) {
+            button->setIcon({});
+            return;
+        }
+        button->ensurePolished();
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(pixmap.rect(), button->palette().color(QPalette::ButtonText));
+        painter.end();
+        button->setIcon(QIcon(pixmap));
+    };
+    applyIcon(ui->btn_refresh_netcards, QStringLiteral(":/theme/refresh.svg"));
+    applyIcon(ui->btn_dhcp_netcard, QStringLiteral(":/theme/restorenetwork.svg"));
 }
 
 Iec61850NetworkConfigWidget::~Iec61850NetworkConfigWidget() = default;

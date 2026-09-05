@@ -28,6 +28,9 @@ public:
     /// 由使用方决定是否展示网关；独立网络工具默认保留，接收方方案不配置网关。
     void setGatewayVisible(bool visible);
 
+    void setDhcpRestoreVisible(bool visible);
+    void setDhcpRestoreEnabled(bool enabled);
+
     bool useBNetwork() const;
     void setUseBNetwork(bool useB);
     bool dualNetworkEnabled() const;
@@ -47,6 +50,7 @@ public:
 signals:
     /// 仅请求重新枚举；系统网卡查询由外部编排层执行。
     void refreshNetworkCardsRequested();
+    void restoreDhcpRequested(const QString &netcard);
     /// 用户选择网卡的意图，外部可据此回填系统 IP；不由 setFields 触发。
     void networkCardChanged(const QString &netcard);
     /// 当前选择实际变化（包括配置回填、网卡刷新），仅用于同步展示。

@@ -17,6 +17,32 @@ class Iec61850NetworkConfigDialogTest : public QObject
 {
     Q_OBJECT
 private slots:
+    void dhcpButtonEmitsSelectedCardOnly()
+    {
+        Iec61850NetworkConfigWidget widget;
+        auto *button = widget.findChild<QToolButton *>("btn_dhcp_netcard");
+        QVERIFY(button);
+        QVERIFY(button->isHidden()); // 独立工具未接入系统恢复操作。
+        QVERIFY(button->toolTip().contains("恢复dhcp"));
+        widget.setDhcpRestoreVisible(true);
+        widget.setDhcpRestoreEnabled(true);
+        QVERIFY(!button->isEnabled());
+        QSignalSpy spy(&widget, &Iec61850NetworkConfigWidget::restoreDhcpRequested);
+        widget.setNetworkCards({"eth0", "eth1"});
+        widget.setFields({"eth1", "192.0.2.1", "255.255.255.0", {}});
+        widget.setDhcpRestoreEnabled(true);
+        QVERIFY(button->isEnabled());
+        button->click();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().first().toString(), QString("eth1"));
+        widget.setDhcpRestoreEnabled(false);
+        button->click();
+        QCOMPARE(spy.count(), 1);
+        widget.setNetworkCards({});
+        widget.setDhcpRestoreEnabled(true);
+        QVERIFY(!button->isEnabled());
+    }
+
     void iedIdentityAndAddressAreReadOnly()
     {
         Iec61850NetworkConfigWidget widget;

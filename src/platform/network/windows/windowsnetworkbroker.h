@@ -10,7 +10,7 @@ namespace WindowsNetworkBroker {
 int dispatch(const QStringList &arguments);
 // 传输与实际网络应用分离；测试可注入无副作用 handler 验证真实子进程管道。
 using Application = std::function<QString(const ReceiverNetworkPlan &,
-    const Iec61850TimeSyncConfig &, bool, ManagedNetworkFeedback *)>;
+    const Iec61850TimeSyncConfig &, bool, const QString &, ManagedNetworkFeedback *)>;
 int serve(const QString &pipeName, const QString &serverPid, const Application &application);
 int run(const QString &requestPath, const QString &helperFlag, bool requestElevation);
 }

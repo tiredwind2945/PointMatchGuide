@@ -25,7 +25,7 @@ public:
     void apply(const ReceiverNetworkPlan &plan,
                const Iec61850TimeSyncConfig &timeSync, quint16 port, bool reservePort,
                bool restoreOnly, Completion completion, const QString &context = {},
-               bool rollbackOnPostApplyFailure = false);
+               bool rollbackOnPostApplyFailure = false, const QString &dhcpInterface = {});
 signals:
     void stateChanged(const QString &state);
     void timeSyncStatusChanged(const QString &status, bool error);
@@ -34,7 +34,7 @@ private:
                       const Iec61850TimeSyncConfig &timeSync,
                       quint16 port, bool reservePort,
                       bool restoreOnly, Completion completion, const QString &context,
-                      bool allowPreview, bool rollbackOnPostApplyFailure);
+                      bool allowPreview, bool rollbackOnPostApplyFailure, const QString &dhcpInterface = {});
     void updateTimeSyncFeedback(const ManagedNetworkFeedback &feedback,
                                 bool continuous);
     void stopContinuousHelper();

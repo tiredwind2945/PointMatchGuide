@@ -97,17 +97,17 @@ ReceiverNetworkApplyController::~ReceiverNetworkApplyController()
 void ReceiverNetworkApplyController::apply(
     const ReceiverNetworkPlan &plan, const Iec61850TimeSyncConfig &timeSync,
     quint16 port, bool reservePort, bool restoreOnly, Completion completion,
-    const QString &context, bool rollbackOnPostApplyFailure)
+    const QString &context, bool rollbackOnPostApplyFailure, const QString &dhcpInterface)
 {
     applyRequest(plan, timeSync, port, reservePort, restoreOnly,
                  std::move(completion), context, true,
-                 rollbackOnPostApplyFailure);
+                 rollbackOnPostApplyFailure, dhcpInterface);
 }
 
 void ReceiverNetworkApplyController::applyRequest(
     const ReceiverNetworkPlan &plan, const Iec61850TimeSyncConfig &timeSync,
     quint16 port, bool reservePort, bool restoreOnly, Completion completion,
-    const QString &context, bool allowPreview, bool rollbackOnPostApplyFailure)
+    const QString &context, bool allowPreview, bool rollbackOnPostApplyFailure, const QString &dhcpInterface)
 {
     if (m_busy) {
         if (completion)
@@ -137,18 +137,22 @@ void ReceiverNetworkApplyController::applyRequest(
     const bool confirm = allowPreview && m_confirmation.required(plan, port, context, restoreOnly);
     // 任何取消/执行失败都要求下次重新确认；只有完整应用成功才恢复此快照。
     m_confirmation.clear();
-    const QString message = restoreOnly
+    const QString message = !dhcpInterface.isEmpty()
+        ? QStringLiteral("确定恢复网卡“%1”的 DHCP 吗？\n\n先清理本工具管理的临时地址和路由（包括 A/B 网），再将所选网卡的 IPv4 地址改为自动获取；DNS 设置保留。\n静态连接可能中断，请先停止通信服务。").arg(dhcpInterface)
+        : restoreOnly
         ? QStringLiteral("恢复本工具管理的地址、路由及网卡收发状态，不删除原有配置。\n请确认 61850 服务已停止。")
         : ReceiverNetworkPlanPolicy::preview(plan);
-    if (confirm && QMessageBox::question(m_window, "应用接收方网络", message,
+    if ((confirm || !dhcpInterface.isEmpty()) && QMessageBox::question(m_window,
+            dhcpInterface.isEmpty() ? QStringLiteral("应用接收方网络") : QStringLiteral("恢复 DHCP"), message,
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
-        finish(false, QStringLiteral("已保存，未应用：用户取消操作。"));
+        finish(false, dhcpInterface.isEmpty() ? QStringLiteral("已保存，未应用：用户取消操作。")
+                                            : QStringLiteral("已取消恢复 DHCP，未修改网卡。"));
         return;
     }
     // 只有新方案已通过校验且用户确认执行，才结束旧的持续校时；取消或非法输入
     // 不应破坏当前已经工作的对时会话。
     stopContinuousHelper();
-    QJsonObject request{{"restore", restoreOnly},
+    QJsonObject request{{"restore", restoreOnly}, {"dhcpInterface", dhcpInterface},
                         {"plan", ReceiverNetworkPlanPolicy::encode(plan)},
                         {"rollbackOnPostApplyFailure", rollbackOnPostApplyFailure},
                         {"timeSync", Iec61850TimeSyncConfigPolicy::encode(
@@ -181,7 +185,9 @@ void ReceiverNetworkApplyController::applyRequest(
     }
     m_requestFile->close();
     m_progress = std::make_unique<QProgressDialog>(
-        timeSync.enabled && !restoreOnly
+        !dhcpInterface.isEmpty()
+            ? QStringLiteral("正在清理临时网络配置并恢复 DHCP，请等待……")
+            : timeSync.enabled && !restoreOnly
             ? QStringLiteral("正在应用网络并执行 SNTP 对时，请等待……")
             : QStringLiteral("正在检查并应用网络，请等待……"),
         QString(), 0, 0, m_window);

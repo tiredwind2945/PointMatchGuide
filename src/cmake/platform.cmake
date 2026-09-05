@@ -28,6 +28,8 @@ target_sources(pointmatchguide PRIVATE
     platform/network/common/managednetworktransaction.cpp
     platform/network/common/managednetworktransaction.h
     platform/network/common/networkconfigurationexecutor.cpp
+    platform/network/common/networkdhcpconfiguration.cpp
+    platform/network/common/networkdhcpconfiguration.h
     platform/network/common/networkconfigurationexecutor.h
     platform/network/common/networkinterfacequery.cpp
     platform/network/common/networkinterfacequery.h

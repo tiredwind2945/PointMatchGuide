@@ -11,6 +11,7 @@
 #include "platform/network/common/networkconfigurationexecutor.h"
 #include "platform/privilege/privilegedsockettransfer.h"
 
+#include "platform/network/common/networkdhcpconfiguration.h"
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -84,7 +85,10 @@ int main(int argc, char *argv[])
             ReceiverNetworkPlan plan;
             Iec61850TimeSyncConfig timeSync;
             const bool restore = object.value("restore").toBool();
+            const QString dhcpInterface = object.value("dhcpInterface").toString();
             if (!object.value("restore").isBool()
+                || (object.contains("dhcpInterface") && !object.value("dhcpInterface").isString())
+                || (!dhcpInterface.isEmpty() && (!restore || !NetworkDhcpConfiguration::validateInterface(dhcpInterface).isEmpty()))
                 || (object.contains("timeSync")
                     && (!object.value("timeSync").isObject()
                         || !Iec61850TimeSyncConfigPolicy::decode(
@@ -99,6 +103,11 @@ int main(int argc, char *argv[])
             }
             ManagedNetworkFeedback feedback;
             QString error = LinuxReceiverNetworkExecutor::apply(plan, restore, &feedback);
+            if (error.isEmpty() && !dhcpInterface.isEmpty()) {
+                error = feedback.warnings.isEmpty()
+                    ? NetworkDhcpConfiguration::apply(dhcpInterface).error
+                    : QStringLiteral("临时网络资源未完整清理，未恢复 DHCP：") + feedback.warnings.join('\n');
+            }
             const bool networkApplied = error.isEmpty() && !restore;
             if (error.isEmpty() && !restore) {
                 const QString syncError = Iec61850TimeSyncService::synchronizeSystemClock(

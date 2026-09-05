@@ -57,7 +57,8 @@ NetworkConfigController::NetworkConfigController(const NetworkConfigView &view, 
 {
     // 页面不再保留独立的应用状态标签；过程留在通信日志，交互反馈沿用进度框和结果弹窗。
     connect(m_receiverNetworkApplyController.get(), &ReceiverNetworkApplyController::stateChanged,
-        this, [](const QString &state) {
+        this, [this](const QString &state) {
+            updateDhcpButtons();
             qCInfo(logComm).noquote() << QStringLiteral("接收方网络：") << state;
         });
     connect(m_receiverNetworkApplyController.get(),
@@ -67,6 +68,66 @@ NetworkConfigController::NetworkConfigController(const NetworkConfigView &view, 
 }
 
 NetworkConfigController::~NetworkConfigController() = default;
+
+void NetworkConfigController::setChannelActive(int channel, bool active)
+{
+    if (channel == 0) m_channel104Active = active;
+    else m_channel61850Active = active;
+    updateDhcpButtons();
+}
+
+void NetworkConfigController::updateDhcpButtons()
+{
+    // 多个通道可能共用系统网卡；必须等通信全部停止后才能清理受管资源。
+    const bool enabled = !m_channel104Active && !m_channel61850Active
+        && !m_receiverNetworkApplyController->isBusy();
+    if (m_view.btn_dhcp_104_netcard)
+        m_view.btn_dhcp_104_netcard->setEnabled(enabled
+            && !m_view.cmb_104_netcard->currentText().trimmed().isEmpty());
+    if (network61850Widget())
+        network61850Widget()->setDhcpRestoreEnabled(enabled);
+}
+
+void NetworkConfigController::restoreDhcp(const QString &netcard)
+{
+    const QString selected = netcard.trimmed();
+    if (m_channel104Active || m_channel61850Active || isReceiverNetworkBusy()
+        || (m_testSocket && m_testSocket->state() != QAbstractSocket::UnconnectedState)) {
+        QMessageBox::warning(m_window, "恢复 DHCP", "请先停止通信服务、连接测试及其他网络操作。");
+        return;
+    }
+    if (selected.isEmpty() || !NetworkInterfaceQuery::find(selected).valid) {
+        QMessageBox::warning(m_window, "恢复 DHCP", "所选网卡不存在，请刷新后重试。");
+        return;
+    }
+    m_receiverNetworkApplyController->apply({}, {}, 102, false, true,
+        [this, selected](bool success, qintptr, const QString &detail) {
+            updateDhcpButtons();
+            if (!success) {
+                QMessageBox::warning(m_window, "恢复 DHCP", detail);
+                return;
+            }
+            refresh104NetworkCards();
+            network61850Widget()->setNetworkCards(NetworkInterfaceQuery::physicalInterfaceNames());
+            // 同一网卡可能同时出现在 104 与 61850 中；只回填它的实际配置。
+            if (m_view.cmb_104_netcard->currentText().trimmed() == selected) {
+                on104NetcardChanged(selected);
+                m_104TestPassed = false;
+                m_104Connected = false;
+                updateApplyButtonStates();
+                updateConnStatus(m_view.lbl_connstatus_104, "未测试");
+            }
+            const NetConfigPair actual = netcardConfig(selected);
+            if (m_61850NetA.netcard == selected) m_61850NetA = actual;
+            if (m_61850NetB.netcard == selected) m_61850NetB = actual;
+            if (network61850Widget()->fields().netcard == selected)
+                on61850NetcardChanged(selected);
+            QMessageBox::information(m_window, "恢复 DHCP",
+                QStringLiteral("网卡“%1”已恢复 DHCP。地址获取取决于网络中的 DHCP 服务；可稍后切换网卡查看实际地址。\n工程中已保存的静态参数未自动修改。")
+                    .arg(selected));
+        }, {}, false, selected);
+    updateDhcpButtons();
+}
 
 Iec61850NetworkConfigWidget *NetworkConfigController::network61850Widget() const
 {
@@ -160,7 +221,7 @@ void NetworkConfigController::init()
     }
 
     connect(m_view.cmb_104_netcard, &QComboBox::currentTextChanged, this,
-            [this](const QString &netcard) { on104NetcardChanged(netcard); });
+            [this](const QString &netcard) { on104NetcardChanged(netcard); updateDhcpButtons(); });
     m_view.btn_refresh_104_netcards->setStyleSheet(
         QStringLiteral("QToolButton { padding: 0; }"));
     refresh104NetworkCardsButtonIcon();
@@ -168,10 +229,21 @@ void NetworkConfigController::init()
             [this](const QPalette &) { refresh104NetworkCardsButtonIcon(); });
     connect(m_view.btn_refresh_104_netcards, &QToolButton::clicked,
             this, &NetworkConfigController::refresh104NetworkCards);
+    if (m_view.btn_dhcp_104_netcard) {
+        m_view.btn_dhcp_104_netcard->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
+        connect(m_view.btn_dhcp_104_netcard, &QToolButton::clicked, this, [this] {
+            restoreDhcp(m_view.cmb_104_netcard->currentText());
+        });
+    }
     refresh104NetworkCards();
 
     // 61850 绑定网卡下拉
     auto *network61850 = network61850Widget();
+    network61850->setDhcpRestoreVisible(true);
+    connect(network61850, &Iec61850NetworkConfigWidget::restoreDhcpRequested,
+            this, &NetworkConfigController::restoreDhcp);
+    connect(network61850, &Iec61850NetworkConfigWidget::networkCardSelectionChanged,
+            this, [this] { updateDhcpButtons(); });
     network61850->setNetworkCards(
         NetworkInterfaceQuery::physicalInterfaceNames());
     network61850->setIedAddressToolsEnabled(true);
@@ -192,6 +264,7 @@ void NetworkConfigController::init()
         this->on61850NetcardChanged(initial61850Card);
     // 该标签只表达 61850 Server 生命周期，不展示网卡探测结果。
     updateConnStatus(m_view.lbl_connstatus_61850, "未启动");
+    updateDhcpButtons();
 
     // 61850 A/B 网切换：交换网卡+本机IP配置并刷新 IED 表 IP 列
     connect(network61850, &Iec61850NetworkConfigWidget::networkSideChanged,
@@ -239,6 +312,7 @@ void NetworkConfigController::refresh104NetworkCards()
             combo->setCurrentIndex(previousIndex);
     }
 
+    updateDhcpButtons();
     const QString currentCard = combo->currentText().trimmed();
     if (!hadCards && previousCard.isEmpty() && !currentCard.isEmpty()) {
         on104NetcardChanged(currentCard);
@@ -268,19 +342,23 @@ void NetworkConfigController::refresh104NetworkCards()
 
 void NetworkConfigController::refresh104NetworkCardsButtonIcon()
 {
-    QPixmap pixmap(QStringLiteral(":/theme/refresh.svg"));
-    if (pixmap.isNull()) {
-        m_view.btn_refresh_104_netcards->setIcon({});
-        return;
-    }
-
-    m_view.btn_refresh_104_netcards->ensurePolished();
-    QPainter painter(&pixmap);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(pixmap.rect(), m_view.btn_refresh_104_netcards->palette()
-                                          .color(QPalette::ButtonText));
-    painter.end();
-    m_view.btn_refresh_104_netcards->setIcon(QIcon(pixmap));
+    // 刷新与恢复图标使用同一主题色，色板切换时重新生成。
+    const auto applyIcon = [](QToolButton *button, const QString &resource) {
+        if (!button) return;
+        QPixmap pixmap(resource);
+        if (pixmap.isNull()) {
+            button->setIcon({});
+            return;
+        }
+        button->ensurePolished();
+        QPainter painter(&pixmap);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(pixmap.rect(), button->palette().color(QPalette::ButtonText));
+        painter.end();
+        button->setIcon(QIcon(pixmap));
+    };
+    applyIcon(m_view.btn_refresh_104_netcards, QStringLiteral(":/theme/refresh.svg"));
+    applyIcon(m_view.btn_dhcp_104_netcard, QStringLiteral(":/theme/restorenetwork.svg"));
 }
 
 void NetworkConfigController::refreshNetworkStatusWidget(const QString &netcard, bool *connectedFlag, QLabel *statusLabel)

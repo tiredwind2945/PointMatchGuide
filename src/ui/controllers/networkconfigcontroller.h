@@ -25,6 +25,7 @@ struct NetworkConfigView
     QPushButton *btn_conntest_104 = nullptr;
     QPushButton *btn_netconfig_104 = nullptr;
     QToolButton *btn_refresh_104_netcards = nullptr;
+    QToolButton *btn_dhcp_104_netcard = nullptr;
     QComboBox *cmb_104_netcard = nullptr;
     QLabel *lbl_connstatus_104 = nullptr;
     QLabel *lbl_connstatus_61850 = nullptr;
@@ -94,6 +95,7 @@ public:
     /// 保存并应用 104 本机网络；网络确认生效后再执行完成回调。
     void applyNetConfig104(const std::function<void()> &onApplied = {});
     bool isReceiverNetworkBusy() const;
+    void setChannelActive(int channel, bool active);
     void applyReceiverNetwork(bool startServer, bool restoreOnly,
         const std::function<void(bool, qintptr, const QString &)> &completion);
 
@@ -119,6 +121,10 @@ public:
 
 private:
     Iec61850NetworkConfigWidget *network61850Widget() const;
+    void restoreDhcp(const QString &netcard);
+    void updateDhcpButtons();
+    bool m_channel104Active = false;
+    bool m_channel61850Active = false;
 
     // ---- 网卡联动（网卡下拉变化）----
     void on104NetcardChanged(const QString &netcard);

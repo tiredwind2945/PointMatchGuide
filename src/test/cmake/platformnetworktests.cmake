@@ -1,5 +1,14 @@
 # platform/network 模块测试目标。由 test/tests.cmake 统一引入。
 
+add_executable(pmg_networkdhcpconfiguration_test
+    test/platform/network/networkdhcpconfigurationtest.cpp
+    platform/network/common/networkdhcpconfiguration.cpp
+)
+target_include_directories(pmg_networkdhcpconfiguration_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_networkdhcpconfiguration_test PRIVATE Qt5::Core Qt5::Test)
+set_target_properties(pmg_networkdhcpconfiguration_test PROPERTIES AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
+add_test(NAME networkdhcpconfiguration COMMAND pmg_networkdhcpconfiguration_test)
+
 add_executable(pmg_iec61850clientreadinesspolicy_test
     test/platform/network/iec61850clientreadinesspolicytest.cpp
     platform/network/common/iec61850clientreadinesspolicy.cpp
@@ -150,6 +159,7 @@ set_tests_properties(receivernetworktransaction PROPERTIES TIMEOUT 30 LABELS "un
 
 add_executable(pmg_windowsreceivernetwork_test
     test/platform/network/windowsreceivernetworktest.cpp
+    platform/network/common/networkdhcpconfiguration.cpp
     platform/network/windows/windowsnetworkbroker.cpp
     platform/timesync/iec61850timesyncservice.cpp
     platform/network/windows/windowsnetworkstate.cpp

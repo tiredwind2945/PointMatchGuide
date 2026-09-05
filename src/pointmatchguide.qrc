@@ -35,6 +35,7 @@
         <file alias="moon.svg">resources/theme/moon.svg</file>
         <file alias="check.svg">resources/theme/check.svg</file>
         <file alias="refresh.svg">resources/theme/refresh.svg</file>
+        <file alias="restorenetwork.svg">resources/theme/restorenetwork.svg</file>
         <file alias="projectedit.svg">resources/theme/projectedit.svg</file>
         <file alias="listremove.svg">resources/theme/listremove.svg</file>
         <file alias="projectdelete.svg">resources/theme/projectdelete.svg</file>

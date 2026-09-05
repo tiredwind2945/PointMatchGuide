@@ -400,6 +400,18 @@ void WindowsReceiverNetworkTest::brokerChildProcessSmoke()
     // 运行真实助手进程和管道认证/响应流程，但不提权，子进程只使用假应用回调。
     QCOMPARE(WindowsNetworkBroker::run(request.fileName(), "--test-receiver-success", false), 0);
     QCOMPARE(WindowsNetworkBroker::run(request.fileName(), "--test-receiver-failure", false), 1);
+    for (const auto &entry : QVector<QPair<QJsonObject, int>>{
+        {{{"restore", true}, {"dhcpInterface", "Ethernet test"}}, 0},
+        {{{"restore", true}, {"dhcpInterface", "wrong card"}}, 1},
+        {{{"restore", false}, {"dhcpInterface", "Ethernet test"}}, 1},
+        {{{"restore", true}, {"dhcpInterface", 42}}, 1},
+        {{{"restore", true}, {"dhcpInterface", "eth\n0"}}, 1}}) {
+        QTemporaryFile dhcp;
+        QVERIFY(dhcp.open());
+        dhcp.write(QJsonDocument(entry.first).toJson());
+        dhcp.flush();
+        QCOMPARE(WindowsNetworkBroker::run(dhcp.fileName(), "--test-receiver-success", false), entry.second);
+    }
 #else
     QSKIP("Windows 助手通信冒烟仅在 Windows 上执行");
 #endif
@@ -439,13 +451,14 @@ int main(int argc, char **argv)
         || args.at(1) == "--test-receiver-warning" || args.at(1) == "--test-receiver-confirmation")) {
         return WindowsNetworkBroker::serve(args.at(2), args.at(3),
             [args](const ReceiverNetworkPlan &value,
-                   const Iec61850TimeSyncConfig &, bool restore,
+                   const Iec61850TimeSyncConfig &, bool restore, const QString &dhcpInterface,
                    ManagedNetworkFeedback *feedback) {
             if (args.at(1) == "--test-receiver-warning") feedback->warnings.append("old card missing");
             if (args.at(1) == "--test-receiver-confirmation") {
                 feedback->confirmations.append(QJsonObject{{"kind", "address"}, {"key", "172.16.0.101"}});
                 return QString("confirmation required");
             }
+            if (!dhcpInterface.isEmpty()) return dhcpInterface == "Ethernet test" ? QString() : QString("wrong DHCP target");
             if (restore || value.legs.first().peers.size() != 3
                 || args.at(1) == "--test-receiver-failure")
                 return QStringLiteral("injected helper failure");

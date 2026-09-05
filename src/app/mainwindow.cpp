@@ -282,6 +282,7 @@ void MainWindow::initChannelConfigPage()
     // ---- IEC 104 / IEC 61850 保存并应用网络 ----
     connect(m_simu104Ctrl, &Simu104Controller::clientStateChanged,
             this, [this](Iec104Client::ConnState state) {
+        m_netConfigCtrl->setChannelActive(0, state != Iec104Client::Disconnected);
         switch (state) {
         case Iec104Client::Connected:
             m_netConfigCtrl->updateChannelConnStatus(0, "已连接");
@@ -348,6 +349,7 @@ void MainWindow::initChannelConfigPage()
     connect(m_simu61850Ctrl.get(), &Simu61850Controller::serverStateChanged,
             this, [this](Ported61850Server::ServerState state) {
         const QString networkFault = m_simu61850Ctrl->networkFaultStatus();
+        m_netConfigCtrl->setChannelActive(2, state != Ported61850Server::Stopped);
         const QString sequenceStatus = state == Ported61850Server::Running
             ? (networkFault.isEmpty() ? QStringLiteral("61850：服务已启动")
                                       : QStringLiteral("61850：") + networkFault)
