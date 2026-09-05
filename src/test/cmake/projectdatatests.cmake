@@ -179,6 +179,10 @@ target_link_libraries(pmg_excelimportoffset_test PRIVATE
     Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql)
 set_target_properties(pmg_excelimportoffset_test PROPERTIES
     AUTOMOC ON AUTOUIC ON AUTORCC OFF)
+add_custom_command(TARGET pmg_excelimportoffset_test POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${PROJECT_SOURCE_DIR}/../testfile/星中变/星中站信息表0430.xls"
+        "$<TARGET_FILE_DIR:pmg_excelimportoffset_test>/legacy-master-points.xls")
 add_test(NAME excelimportoffset COMMAND pmg_excelimportoffset_test)
 
 add_executable(pmg_rcdimportoffset_test

@@ -39,10 +39,12 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 
 namespace {
 
-/// 主站点表底层使用 QXlsx，只接受 Office Open XML 工作簿。
+/// 主站点表支持 Office Open XML 与 Excel 97-2003 二进制工作簿。
 bool isSupportedMasterPointTable(const QString &filePath)
 {
-    return QFileInfo(filePath).suffix().compare(QStringLiteral("xlsx"), Qt::CaseInsensitive) == 0;
+    const QString suffix = QFileInfo(filePath).suffix();
+    return suffix.compare(QStringLiteral("xlsx"), Qt::CaseInsensitive) == 0
+        || suffix.compare(QStringLiteral("xls"), Qt::CaseInsensitive) == 0;
 }
 
 }  // namespace
@@ -73,14 +75,15 @@ void ImportController::init()
         }
         QString lastDir = QSettings().value("LastOpenDir", QDir::homePath()).toString();
         QString selectedFile = QFileDialog::getOpenFileName(
-            m_window, tr("选择主站点表文件"), lastDir, tr("Excel 工作簿 (*.xlsx)"));
+            m_window, tr("选择主站点表文件"), lastDir,
+            tr("Excel 工作簿 (*.xlsx *.XLSX *.xls *.XLS)"));
         if(!QFileInfo(selectedFile).isFile()) {
             return;
         }
         if (!isSupportedMasterPointTable(selectedFile)) {
-            updateFileStatus(ProjectManager::FT_POINT, false, tr("仅支持 .xlsx 格式"));
+            updateFileStatus(ProjectManager::FT_POINT, false, tr("仅支持 .xlsx 或 .xls 格式"));
             QMessageBox::warning(m_window, tr("主站点表导入"),
-                                 tr("仅支持 .xlsx 格式；请将 .xls 文件另存为 .xlsx 后再导入。"));
+                                 tr("仅支持 .xlsx 或 .xls 格式的 Excel 工作簿。"));
             return;
         }
 
@@ -701,7 +704,7 @@ void ImportController::prepareExcelOffsetSelection(const QString &selectedFile)
         return;
     }
     const QString stableFile = m_pendingExcelImport->filePath();
-    // XLSX 解析可能较慢，先在后台生成起始点号预览，避免阻塞主窗口。
+    // Excel 解析可能较慢，先在后台生成起始点号预览，避免阻塞主窗口。
     auto *progress = AsyncUtil::createBusyDialog(
         tr("正在读取主站点表起始点号..."), m_window);
     auto *watcher = new QFutureWatcher<MasterPointTablePreview>(this);
@@ -753,11 +756,11 @@ void ImportController::startExcelImport(
 {
     if (m_excelImportInProgress)
         return;
-    // 即使调用方绕过文件对话框，也不允许把旧版 .xls 交给 QXlsx 解析器。
+    // 即使调用方绕过文件对话框，也只允许受支持的 Excel 工作簿格式。
     if (!isSupportedMasterPointTable(copiedFile)) {
-        updateFileStatus(ProjectManager::FT_POINT, false, tr("仅支持 .xlsx 格式"));
+        updateFileStatus(ProjectManager::FT_POINT, false, tr("仅支持 .xlsx 或 .xls 格式"));
         QMessageBox::warning(m_window, tr("主站点表导入"),
-                             tr("仅支持 .xlsx 格式；请将 .xls 文件另存为 .xlsx 后再导入。"));
+                             tr("仅支持 .xlsx 或 .xls 格式的 Excel 工作簿。"));
         return;
     }
     m_excelImportInProgress = true;

@@ -6,6 +6,8 @@
 #include "projectdata/pointtypes.h"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QLabel>
 #include <QSet>
 #include <QSqlDatabase>
@@ -213,6 +215,92 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
     QSqlDatabase::removeDatabase(connectionName);
 }
 
+void testLegacyXlsImport()
+{
+    std::printf("--- 测试 Excel 97-2003 主站点表导入 ---\n");
+    const QString filePath = QCoreApplication::applicationDirPath()
+        + QStringLiteral("/legacy-master-points.xls");
+    CHECK(QFileInfo::exists(filePath), "XLS 回归样本已复制到测试目录");
+    if (!QFileInfo::exists(filePath))
+        return;
+
+    const MasterPointTablePreview preview = loadMasterPointTablePreview(filePath);
+    CHECK(preview.isValid(), "解析 XLS 主站点表预览");
+    if (!preview.isValid())
+        return;
+    CHECK(preview.yx.minimumPointNo == 0 && preview.yx.pointCount == 2124,
+          "XLS 遥信点号与数量正确");
+    CHECK(preview.yc.minimumPointNo == 0 && preview.yc.pointCount == 341,
+          "XLS 遥测点号与数量正确");
+    CHECK(preview.yk.minimumPointNo == 0 && preview.yk.pointCount == 254,
+          "XLS 遥控点号与数量正确");
+    CHECK(!preview.pointTable->ykPoints.isEmpty()
+              && preview.pointTable->ykPoints.first().startIoa == 0x6001,
+          "从 XLS 配置页读取遥控起始 IOA");
+
+    QTemporaryDir directory;
+    CHECK(directory.isValid(), "创建 XLS 导入测试目录");
+    if (!directory.isValid())
+        return;
+    const QString connectionName = QStringLiteral("test_legacy_xls_conn");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(directory.filePath(QStringLiteral("project.db")));
+        CHECK(db.open(), "打开 XLS 导入临时数据库");
+        if (db.isOpen()) {
+            PointTableStore store;
+            store.setDatabase(db);
+            store.createTables();
+            PointTableImportConfigStore configStore;
+            configStore.setDatabase(db);
+            configStore.createTables();
+
+            ExcelImportWorker worker(directory.path(), 1, filePath, 1, 1, 1,
+                                     preview.pointTable);
+            bool succeeded = false;
+            QString error;
+            int saved = 0;
+            QObject::connect(&worker, &ExcelImportWorker::finished, &worker,
+                             [&](bool ok, const QString &message, int count) {
+                succeeded = ok;
+                error = message;
+                saved = count;
+            });
+            worker.process();
+            CHECK(succeeded && error.isEmpty(), "XLS 主站点表写库成功");
+            CHECK(saved == 2719, "XLS 三类点全部写入");
+
+            int yxCount = 0;
+            int ycCount = 0;
+            int ykCount = 0;
+            bool yxAddressValid = false;
+            bool ycAddressValid = false;
+            bool ykAddressValid = false;
+            for (const auto &point : store.loadMasterPoints(1)) {
+                if (point.pointType == PointType::YX) {
+                    ++yxCount;
+                    if (point.masterPointNo == 1)
+                        yxAddressValid = point.ioa == 1;
+                } else if (point.pointType == PointType::YC) {
+                    ++ycCount;
+                    if (point.masterPointNo == 1)
+                        ycAddressValid = point.ioa == 0x4001;
+                } else if (point.pointType == PointType::YK) {
+                    ++ykCount;
+                    if (point.masterPointNo == 1)
+                        ykAddressValid = point.ioa == 0x6001;
+                }
+            }
+            CHECK(yxCount == 2124 && ycCount == 341 && ykCount == 254,
+                  "XLS 入库后的点类型数量正确");
+            CHECK(yxAddressValid && ycAddressValid && ykAddressValid,
+                  "XLS 入库后的三类 IOA 正确");
+            db.close();
+        }
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -222,6 +310,7 @@ int main(int argc, char *argv[])
     testMasterOffsetDialog();
     testExcelImportWorkerOffset();
     testExcelImportWorkerHeaders();
+    testLegacyXlsImport();
     // 现场省调文件按需传入，不将客户数据或开发机路径写进测试源码。
     const QString fieldPath = qEnvironmentVariable("PMG_PROVINCIAL_FIELD_XLSX");
     if (!fieldPath.isEmpty())

@@ -78,7 +78,7 @@
 - C++17、CMake、Qt 5.15
 - Qt：Widgets、Xml、Network、WebSockets、Concurrent、Sql、Svg
 - SQLite（Qt SQL/QSQLITE）
-- [QXlsx](3rdparty/QXlsx)：Excel 点表读取和报告导出
+- [QXlsx](3rdparty/QXlsx)：XLSX 点表读取和报告导出；旧版 XLS 点表由 PowerCommCore 私有集成的 libxls 读取
 - [PowerCommCore](../powercommcore)：统一提供 IEC 60870-5-104、IEC 61850
   Client/Server、GOOSE，以及 SCD、RCD、CIME、主站 Excel 点表解析；lib60870-C、
   MMSLite/P61850 均由该核心封装和管理。
@@ -106,7 +106,8 @@
 - Windows：MSVC 2019 x64 + Ninja（仓库预设环境）
 - Linux：支持 C++17 的 GCC/Clang 及 Qt 5.15
 - 仓库同级目录中的完整 `powercommcore` 源码（可通过
-  `POWERCOMMCORE_SOURCE_DIR` 指定其他位置）
+  `POWERCOMMCORE_SOURCE_DIR` 指定其他位置），并已执行
+  `git -C ../powercommcore submodule update --init --recursive` 初始化其 libxls 依赖
 - 仓库同级目录中的完整 `powercomm-platform` 源码（可通过
   `POWERCOMM_PLATFORM_SOURCE_DIR` 指定其他位置），以及其中
   `3rdparty/zxing-cpp` 的固定 ZXing-C++ 2.3.0 源码

@@ -29,7 +29,7 @@ public:
     /// @param ykOffset   遥控点号偏移量
     ExcelImportWorker(const QString &projectDir, int projectId, const QString &filePath,
                      int yxOffset = 0, int ycOffset = 0, int ykOffset = 0);
-    /// 复用导入前预览的解析结果，避免再次读取同一份 XLSX。
+    /// 复用导入前预览的解析结果，避免再次读取同一份 Excel 工作簿。
     ExcelImportWorker(const QString &projectDir, int projectId, const QString &filePath,
                      int yxOffset, int ycOffset, int ykOffset,
                      std::shared_ptr<const XlsxPointTable> parsedPointTable,

@@ -488,7 +488,7 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 
 ## 12. 第三方边界
 
-- QXlsx：由 PowerCommCore 用于主站点表解析，产品 UI 层用于 Excel 报表输出。
+- QXlsx/libxls：由 PowerCommCore 分别用于 XLSX 与 XLS 主站点表解析；产品 UI 层使用 QXlsx 输出 Excel 报表。
 - PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850、SCD、RCD、CIME 和主站点表解析，以及
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
 - Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。

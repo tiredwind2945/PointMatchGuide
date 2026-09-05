@@ -16,7 +16,7 @@ ImportPageWidget::ImportPageWidget(QWidget *parent)
     m_ui->row_rcd->configure(tr("rcd"), tr("RCD 相关数据文件"),
         tr("远动配置文件，包含转发点及合成信号关系。支持 .rcd 文件。"), "#00b982");
     m_ui->row_master->configure(tr("主站点表"), tr("主站点信息数据文件"),
-        tr("调度主站点表，请按模板维护列。仅支持 .xlsx，不支持 .xls。"), "#f5a623", true);
+        tr("调度主站点表，请按模板维护列。支持 .xlsx 和 .xls。"), "#f5a623", true);
     m_ui->row_cime->configure(tr("cime"), tr("CIME 相关数据文件"),
         tr("全站测控点信息文件，用于设备模型与后台点表映射。"), "#7950e8");
     m_ui->row_cime->setProperty("lastRow", true);
