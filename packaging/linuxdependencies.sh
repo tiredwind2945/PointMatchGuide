@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
-# ZXing 不属于 Qt 安装目录；按 ldd 给出的加载名称复制实体文件，保留 SONAME，
-# 避免只带入 libzxing.so.2.3.0 或指向构建目录的符号链接。
-collect_zxing_runtime() {
+# ldd 包含传递依赖；收集工程/自定义安装目录中的库，以及可能由发行版提供的
+# Qt、ZXing 和 QXlsx。按加载名称复制实体文件，避免链接指向开发机目录。
+collect_application_runtime() {
     local executable="$1"
     local destination="$2"
     local qt_dir="$3"
@@ -23,14 +23,19 @@ collect_zxing_runtime() {
 
     while read -r name arrow resolved; do
         [ "$arrow" = "=>" ] || continue
+        resolved="${resolved% (*}"
         case "$name" in
-            libzxing.so*|libZXing.so*)
-                resolved="${resolved% (*}"
-                if [ ! -f "$resolved" ] || ! cp -Lf -- "$resolved" "$destination/$name"; then
-                    echo "错误：无法收集 ZXing 运行库：$name => $resolved" >&2
-                    return 1
-                fi
+            libQt5*.so*|libzxing.so*|libZXing.so*|libQXlsx*.so*) ;;
+            *)
+                # 不随包覆盖目标机的 glibc、动态加载器和图形驱动等系统库。
+                case "$resolved" in
+                    /lib/*|/lib64/*|/usr/lib/*|/usr/lib64/*) continue ;;
+                esac
                 ;;
         esac
+        if [ ! -f "$resolved" ] || ! cp -Lf -- "$resolved" "$destination/$name"; then
+            echo "错误：无法收集主程序运行库：$name => $resolved" >&2
+            return 1
+        fi
     done <<< "$dependencies"
 }
