@@ -168,7 +168,8 @@ target_include_directories(pmg_filetransfercore_test PRIVATE
     ${PROJECT_SOURCE_DIR}
 
 )
-target_link_libraries(pmg_filetransfercore_test PRIVATE Qt5::Core)
+target_link_libraries(pmg_filetransfercore_test PRIVATE
+    Qt5::Core PowerComm::FileTransfer)
 set_target_properties(pmg_filetransfercore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME filetransfercore COMMAND pmg_filetransfercore_test)
 
@@ -176,19 +177,15 @@ add_executable(pmg_filetransferlifecycle_test
     test/tools/filetransferlifecycletest.cpp
     tools/filetransfer/core/remotefileinfo.cpp
     tools/filetransfer/core/filetransferstatemachine.cpp
-    tools/filetransfer/protocol/ifiletransferclient.cpp
-    tools/filetransfer/protocol/filetransferfactory.cpp
-    tools/filetransfer/protocol/iec104filetransferclient.cpp
-    tools/filetransfer/protocol/iec61850filetransferclient.cpp
     tools/filetransfer/ui/filetransfercontroller.cpp
 )
 target_include_directories(pmg_filetransferlifecycle_test PRIVATE
     ${PROJECT_SOURCE_DIR}
 
-    ${PROJECT_SOURCE_DIR}/tools/filetransfer/protocol
     ${PROJECT_SOURCE_DIR}/tools/filetransfer/ui
 )
-target_link_libraries(pmg_filetransferlifecycle_test PRIVATE Qt5::Core Qt5::Network)
+target_link_libraries(pmg_filetransferlifecycle_test PRIVATE
+    Qt5::Core Qt5::Network PowerComm::FileTransfer)
 set_target_properties(pmg_filetransferlifecycle_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME filetransferlifecycle COMMAND pmg_filetransferlifecycle_test)

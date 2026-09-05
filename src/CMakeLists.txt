@@ -125,6 +125,8 @@ if(NOT EXISTS "${POWERCOMMCORE_SOURCE_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "未找到 PowerCommCore：${POWERCOMMCORE_SOURCE_DIR}")
 endif()
 set(POWERCOMM_BUILD_IEC103 OFF CACHE BOOL "pointmatchguide 暂不启用 IEC103" FORCE)
+set(POWERCOMM_BUILD_FILETRANSFER ON CACHE BOOL
+    "pointmatchguide 使用 PowerCommCore 文件传输协议门面" FORCE)
 set(POWERCOMM_BUILD_DATA ON CACHE BOOL "pointmatchguide 使用 PowerCommCore 工程数据模块" FORCE)
 set(POWERCOMM_BUILD_TIMESYNC ON CACHE BOOL "pointmatchguide 使用 PowerCommCore SNTP 对时模块" FORCE)
 set(POWERCOMM_QXLSX_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../3rdparty/QXlsx" CACHE PATH
@@ -167,7 +169,6 @@ target_include_directories(pointmatchguide
         ${PROJECT_SOURCE_DIR}/ui/widgets/modeslideshow
         ${PROJECT_SOURCE_DIR}/ui/models
         ${PROJECT_SOURCE_DIR}/tools/filetransfer/core
-        ${PROJECT_SOURCE_DIR}/tools/filetransfer/protocol
         ${PROJECT_SOURCE_DIR}/tools/filetransfer/ui
         ${PROJECT_SOURCE_DIR}/tools/networktool/core
         ${PROJECT_SOURCE_DIR}/tools/networktool/ui
@@ -206,6 +207,7 @@ target_link_libraries(pointmatchguide
         Threads::Threads
         PowerComm::IEC104
         PowerComm::IEC61850
+        PowerComm::FileTransfer
         PowerComm::TimeSync
         PowerComm::Data
         PowerComm::PlatformHelpers

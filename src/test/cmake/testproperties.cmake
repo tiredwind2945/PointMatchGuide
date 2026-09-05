@@ -11,6 +11,11 @@ set_tests_properties(
 )
 set_tests_properties(sequenceforwardingengine sequenceforwardingpolicy sequenceforwardingstore
     PROPERTIES TIMEOUT 30 LABELS "unit;sequenceforwarding")
+if(WIN32)
+    set_property(TEST filetransfercore filetransferlifecycle
+        PROPERTY ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
+endif()
 set_tests_properties(sequenceforwardingpersistence
     PROPERTIES TIMEOUT 30 LABELS "integration;sequenceforwarding")
 set_tests_properties(sequenceforwardingreport sequenceforwardingpdfreport

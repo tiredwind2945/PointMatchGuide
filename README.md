@@ -34,6 +34,7 @@
 - 静态校验：校验单文件结构、字段约束及跨文件一致性，支持新旧 SCD/RCD 差异比较。
 - IEC 104：通过 PowerCommCore 的 Client/Server 门面完成总召、遥信/遥测接收及遥控/遥调处理。
 - IEC 61850：通过 PowerCommCore 的 MMS/P61850 门面提供 SCD/CID 建模、Server、Report、控制和 GOOSE 能力；MMS Server 支持单实例承载 A/B 双网，GOOSE 双网尚未实现。
+- 文件传输：独立工具通过 `PowerComm::FileTransfer` 浏览并下载 IEC 104 / IEC 61850 远端文件；产品侧只负责任务编排、状态和展示。
 - 61850 接收方网络：支持多远动机/后台列表；Windows/Linux 同网段单网 MMS 通过“保存并启动”统一保存 IED、接收方和可选 SNTP 对时装置配置，应用交换机/多网卡直连方案，首次对时成功后再启动服务；Linux 复用本次授权在程序运行期间持续对时。主页面和独立模拟器均以受控事务原子应用 A/B 网络；服务运行后持续监测 A/B 链路及服务 IP，单腿故障显示网络降级并自动识别恢复。保留失败回滚与切换时的旧资源清理；Windows 使用 UAC、原生网络 API 和运行期归属记录。真实网卡应用、系统校时权限、Linux 隔离内核冒烟和三客户端现场联调仍需在目标环境验收，操作边界见 [接收方网络应用](src/docs/接收方网络应用.md)。
 - 站内远动校核：按映射逐点激励 IEC 61850 数据，核对 IEC 104 接收值、品质和时标，并可结合后台日志验证。
 - 主厂站自动对点：接收主站侧 IEC 104 初始化和逐点数据，根据主站点表、RCD 和 SCD 映射更新 IEC 61850 模型。
@@ -100,7 +101,7 @@
 - SQLite（Qt SQL/QSQLITE）
 - [QXlsx](3rdparty/QXlsx)：XLSX 点表读取和报告导出；旧版 XLS 点表由 PowerCommCore 私有集成的 libxls 读取
 - [PowerCommCore](../powercommcore)：统一提供 IEC 60870-5-104、IEC 61850
-  Client/Server、GOOSE，以及 SCD、RCD、CIME、主站 Excel 点表解析；lib60870-C、
+  Client/Server、文件传输、GOOSE，以及 SCD、RCD、CIME、主站 Excel 点表解析；lib60870-C、
   MMSLite/P61850 均由该核心封装和管理。
 - Windows、Linux
 
@@ -113,7 +114,7 @@
 
 ### 通信协议与解析迁移
 
-当前仓库不再维护 IEC 104、IEC 61850、GOOSE 及 SCD/RCD/CIME/主站 Excel 解析器的实现副本：
+当前仓库不再维护 IEC 104、IEC 61850、文件传输、GOOSE 及 SCD/RCD/CIME/主站 Excel 解析器的实现副本：
 
 - PowerCommCore 是协议门面、通信生命周期、平台提权辅助和工程数据解析的权威实现。
 - `src/integration/powercomm` 只提供 PowerCommCore 公共门面的产品侧适配头，防止 lib60870、MMSLite 或 P6 内部类型进入 UI 和业务模块。

@@ -4,6 +4,7 @@ namespace FileTransfer {
 
 void registerMetaTypes()
 {
+    PowerComm::FileTransfer::registerMetaTypes();
     qRegisterMetaType<RemoteFileInfo>("FileTransfer::RemoteFileInfo");
     qRegisterMetaType<QList<RemoteFileInfo>>("QList<FileTransfer::RemoteFileInfo>");
     qRegisterMetaType<TransferRecord>("FileTransfer::TransferRecord");

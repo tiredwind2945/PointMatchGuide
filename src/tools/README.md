@@ -10,14 +10,14 @@ tools/
 ├── iec61850client/    IEC 61850 客户端
 ├── iec61850server/    IEC 61850 服务端及其网络配置窗口
 ├── filediff/          SCD/RCD 文件对比
-├── filetransfer/      文件传输 Core、协议适配和 UI
+├── filetransfer/      文件传输产品 Core 与 UI（协议由 PowerCommCore 提供）
 └── networktool/       网络排障 Core 和 UI
 ```
 
 ## 依赖规则
 
 - `launcher` 只维护工具注册和窗口生命周期，不承载工具业务。
-- 简单工具的专属窗口直接放在工具目录；包含完整业务链的工具按 `core/`、`protocol/`、`ui/` 分层。
+- 简单工具的专属窗口直接放在工具目录；包含完整业务链的工具按职责拆分 `core/`、`ui/`，协议实现统一消费 PowerCommCore 公共门面。
 - 工具可依赖共享 Core、UI Models、UI Components、UI Widgets、平台适配和 PowerCommCore 门面。
 - 工具之间不得直接调用；新增入口统一注册到 `launcher/applauncherdialog.*`。
 - 被主页面与独立工具共同使用的 Controller、Model 和规则继续保留在共享目录，不复制到工具内部。

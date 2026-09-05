@@ -83,7 +83,7 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 │ 文件 → 领域数据        │ 领域数据 ↔ SQLite                    │
 ├───────────────────────┴──────────────────────────────────────┤
 │ Protocol Facades                                            │
-│ IEC 104、IEC 61850、GOOSE；只暴露事件和领域数据               │
+│ IEC 104、IEC 61850、文件传输、GOOSE；只暴露事件和领域数据     │
 ├──────────────────────────────────────────────────────────────┤
 │ Qt / SQLite / QXlsx / PowerCommCore                         │
 └──────────────────────────────────────────────────────────────┘
@@ -202,7 +202,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 - `iec104client` / `iec104server`：IEC 104 独立客户端和服务端。
 - `iec61850client` / `iec61850server`：IEC 61850 独立客户端、服务端和服务端网络配置。
 - `filediff`：文件差异查看，同时供静态校验页面复用。
-- `filetransfer`：按 `core/protocol/ui` 分层的文件传输工具。
+- `filetransfer`：只保留产品状态/格式化 Core 与 UI 编排；协议客户端由 `PowerComm::FileTransfer` 提供。
 - `networktool`：按 `core/ui` 分层的网络排障工具。
 
 工具可依赖相关功能模块、UI Models、UI Components、UI Widgets、Platform 和协议门面。除 launcher 创建工具窗口外，工具之间不互相依赖；共享业务模块不得依赖 launcher。
@@ -278,7 +278,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 - `src/platform/timesync`：IEC 61850 对时服务和持续 SNTP Runner。
 
 - `PowerCommCore`（默认位于仓库同级 `../powercommcore`）：统一提供 IEC104、
-  IEC61850 Client/Server 与 GOOSE 公共门面；本仓库不再维护协议实现副本。
+  IEC61850 Client/Server、FileTransfer 与 GOOSE 公共门面；本仓库不再维护协议实现副本。
 - `src/integration/powercomm`：产品侧 PowerCommCore 适配边界，只暴露公共
   Qt/领域值类型，不暴露 lib60870、MMSLite 或 P6Data。
 - 应用启动阶段通过 `PowerComm::PlatformHelpers` 的统一入口处理核心提权辅助
@@ -297,7 +297,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 ```text
 App/UI → PointMatch UI/UI Controllers/UI Models → PointMatch Core/Simulation
-       └──→ Tools UI → Tools Core/Protocol ───┤
+       └──→ Tools UI → Tools Core ────────────┤
                                               ├──→ Store/ProjectData/Validate
                                               └──→ Protocol Facades
 
@@ -329,6 +329,7 @@ Protocol Facades → Qt Core/Network、第三方协议栈
 | SCD/RCD/Excel 导入与一致性校验 Worker | 临时工作线程 | started/finished/progress 信号 |
 | IEC 104 Client/Server Worker | 专用 `QThread` | 排队信号调用和状态/数据事件 |
 | IEC 61850 Server 与 MMS 内核 | 专用工作线程 | 门面信号、排队调用 |
+| 文件传输客户端 | 每个工具窗口的专用 `QThread` | Controller 排队调用 `PowerComm::FileTransfer`，值对象/信号返回 |
 | 名称批量匹配 | QtConcurrent 线程池 | 结果集合/完成通知 |
 
 线程规则：
@@ -495,7 +496,7 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 ## 12. 第三方边界
 
 - QXlsx/libxls：由 PowerCommCore 分别用于 XLSX 与 XLS 主站点表解析；产品 UI 层使用 QXlsx 输出 Excel 报表。
-- PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850、SCD、RCD、CIME 和主站点表解析，以及
+- PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850、文件传输、SCD、RCD、CIME 和主站点表解析，以及
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
 - Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
 - PowerCommPlatform：与 PowerCommCore 平级，通过 `PowerComm::QrTransfer` 提供 PCQR/1

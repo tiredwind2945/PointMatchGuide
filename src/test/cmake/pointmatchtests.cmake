@@ -380,14 +380,6 @@ ui/controllers/networkconfigcontroller.cpp
     tools/filetransfer/core/fileformatutil.h
     tools/filetransfer/core/filetransferstatemachine.cpp
     tools/filetransfer/core/filetransferstatemachine.h
-    tools/filetransfer/protocol/ifiletransferclient.cpp
-    tools/filetransfer/protocol/ifiletransferclient.h
-    tools/filetransfer/protocol/filetransferfactory.cpp
-    tools/filetransfer/protocol/filetransferfactory.h
-    tools/filetransfer/protocol/iec104filetransferclient.cpp
-    tools/filetransfer/protocol/iec104filetransferclient.h
-    tools/filetransfer/protocol/iec61850filetransferclient.cpp
-    tools/filetransfer/protocol/iec61850filetransferclient.h
     tools/filetransfer/ui/filetransfercontroller.cpp
     tools/filetransfer/ui/filetransfercontroller.h
     tools/filetransfer/ui/filetransferdialog.cpp
@@ -415,13 +407,12 @@ target_include_directories(pmg_pointmatch_layer_compile_test PRIVATE
     ${PROJECT_SOURCE_DIR}/ui/dialogs
     ${PROJECT_SOURCE_DIR}/ui/widgets
     ${PROJECT_SOURCE_DIR}/ui/widgets/modeslideshow
-    ${PROJECT_SOURCE_DIR}/tools/filetransfer/protocol
     ${PROJECT_SOURCE_DIR}/tools/filetransfer/ui
 )
 target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Concurrent
     Qt5::Core Qt5::Widgets Qt5::Svg Qt5::Sql Qt5::Network QXlsx::QXlsx
-    PowerComm::IEC104 PowerComm::IEC61850 PowerComm::Data
+    PowerComm::IEC104 PowerComm::IEC61850 PowerComm::FileTransfer PowerComm::Data
     PowerComm::TimeSync PowerComm::PlatformHelpers)
 
 add_subdirectory(test/pointmatch/sequenceforwardingselection)

@@ -2,7 +2,7 @@
 
 #include "tools/filetransfer/core/filetransferstatemachine.h"
 #include "tools/filetransfer/core/remotefileinfo.h"
-#include "tools/filetransfer/protocol/ifiletransferclient.h"
+#include <powercomm/filetransfer/ifiletransferclient.h>
 
 #include <QObject>
 #include <QElapsedTimer>
@@ -11,6 +11,8 @@
 #include <functional>
 
 namespace FileTransfer {
+
+using IFileTransferClient = PowerComm::FileTransfer::IFileTransferClient;
 
 /// 文件传输用例编排器。
 /// 持有状态机和协议客户端，将用户操作编排为协议调用，管理传输记录。
@@ -80,7 +82,7 @@ private slots:
     void onClientProgress(qint64 current, qint64 total);
     void onClientFinished(bool success, const QString &message);
     void onClientOperationCancelled();
-    void onClientError(const QString &error);
+    void onClientError(const PowerComm::Error &error);
     void onClientProtocolLog(const QString &direction, const QString &message);
     void onClientRawFrame(bool isTx, const QByteArray &data);
 

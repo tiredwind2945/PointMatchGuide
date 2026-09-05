@@ -1,5 +1,5 @@
 #include "filetransfercontroller.h"
-#include "tools/filetransfer/protocol/filetransferfactory.h"
+#include <powercomm/filetransfer/filetransferfactory.h>
 
 #include <QDateTime>
 #include <QFileInfo>
@@ -15,7 +15,7 @@ FileTransferController::FileTransferController(QObject *parent,
     registerMetaTypes();
     if (!m_clientFactory) {
         m_clientFactory = [](Protocol protocol) {
-            return createClient(protocol);
+            return PowerComm::FileTransfer::createClient(protocol);
         };
     }
     m_clientThread.setObjectName(QStringLiteral("FileTransferProtocolWorker"));
@@ -268,11 +268,11 @@ void FileTransferController::onClientOperationCancelled()
     m_cancelRequested = false;
 }
 
-void FileTransferController::onClientError(const QString &error)
+void FileTransferController::onClientError(const PowerComm::Error &error)
 {
     if (sender() != m_client || m_shuttingDown)
         return;
-    addError(error);
+    addError(error.message);
     if (currentState() == State::Connecting)
         transitionTo(State::Idle);
     else if (currentState() == State::Listing)

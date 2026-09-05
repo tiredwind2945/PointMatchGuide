@@ -1,17 +1,16 @@
 #pragma once
 
+#include <powercomm/filetransfer/filetransfertypes.h>
+
 #include <QDateTime>
-#include <QByteArray>
 #include <QMetaType>
 #include <QString>
 
 namespace FileTransfer {
 
-/// 协议类型
-enum class Protocol {
-    Iec104,
-    Iec61850
-};
+using Protocol = PowerComm::FileTransfer::Protocol;
+using RemoteFileInfo = PowerComm::FileTransfer::RemoteFileInfo;
+using ConnectionParam = PowerComm::FileTransfer::ConnectionParam;
 
 /// 连接 / 传输状态机
 enum class State {
@@ -36,33 +35,6 @@ enum class TransferResult {
     Success,
     Failed,
     Cancelled
-};
-
-/// 远端文件信息
-struct RemoteFileInfo {
-    QString name;
-    QString fullPath;
-    bool isDirectory = false;
-    qint64 size = 0;
-    QDateTime modifyTime;
-    /// 协议侧不透明文件标识；IEC 104 使用两字节小端 NOF。
-    QByteArray protocolId;
-};
-
-/// 连接参数
-struct ConnectionParam {
-    QString host;
-    quint16 port = 0;
-    Protocol protocol = Protocol::Iec104;
-
-    /// IEC 104 专用：公共地址
-    quint16 ca = 0;
-    /// 传输超时（毫秒）
-    int timeoutMs = 10000;
-    /// 重试次数
-    int retryCount = 3;
-    /// IEC 61850 专用：MMS 文件读取块大小
-    int blockSize = 65536;
 };
 
 /// 传输记录（用于底部记录表）
@@ -98,5 +70,4 @@ QString stateText(State state);
 
 } // namespace FileTransfer
 
-Q_DECLARE_METATYPE(FileTransfer::RemoteFileInfo)
 Q_DECLARE_METATYPE(FileTransfer::TransferRecord)

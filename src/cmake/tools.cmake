@@ -20,10 +20,6 @@ target_sources(pointmatchguide PRIVATE
     tools/filetransfer/core/remotefileinfo.cpp
     tools/filetransfer/core/fileformatutil.cpp
     tools/filetransfer/core/filetransferstatemachine.cpp
-    tools/filetransfer/protocol/ifiletransferclient.cpp
-    tools/filetransfer/protocol/filetransferfactory.cpp
-    tools/filetransfer/protocol/iec104filetransferclient.cpp
-    tools/filetransfer/protocol/iec61850filetransferclient.cpp
     tools/networktool/ui/networktooldialog.cpp
     tools/networktool/ui/networktoolsettingsdialog.cpp
     tools/networktool/ui/networktoolcontroller.cpp
