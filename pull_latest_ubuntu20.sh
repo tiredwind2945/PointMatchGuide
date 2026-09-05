@@ -1,7 +1,7 @@
 #!/bin/sh
 
-# 在 Ubuntu 20.04 上同步 pointmatchguide 与同级 powercommcore 仓库。
-# 默认从脚本所在目录识别 pointmatchguide，并将 powercommcore 放在其同级目录。
+# 在 Ubuntu 20.04 上同步 pointmatchguide、powercommcore 与 powercomm-platform 仓库。
+# 默认从脚本所在目录识别 pointmatchguide，并将两个依赖仓库放在其同级目录。
 
 set -eu
 # 即使调用方误用 sh -x，也不在跟踪输出中暴露认证信息。
@@ -17,9 +17,11 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 WORKSPACE_DIR="$(dirname -- "${SCRIPT_DIR}")"
 POINTMATCHGUIDE_DIR="${SCRIPT_DIR}"
 POWERCOMMCORE_DIR="${WORKSPACE_DIR}/powercommcore"
+POWERCOMM_PLATFORM_DIR="${WORKSPACE_DIR}/powercomm-platform"
 
 POINTMATCHGUIDE_REMOTE="${GITLAB_BASE_URL%/}/${GITLAB_NAMESPACE}/pointmatchguide"
 POWERCOMMCORE_REMOTE="${GITLAB_BASE_URL%/}/${GITLAB_NAMESPACE}/powercommcore"
+POWERCOMM_PLATFORM_REMOTE="${GITLAB_BASE_URL%/}/${GITLAB_NAMESPACE}/powercomm-platform"
 
 log() {
     printf '[INFO] %s\n' "$*"
@@ -85,5 +87,6 @@ sync_repository() {
 
 sync_repository 'pointmatchguide' "${POINTMATCHGUIDE_DIR}" "${POINTMATCHGUIDE_REMOTE}"
 sync_repository 'powercommcore' "${POWERCOMMCORE_DIR}" "${POWERCOMMCORE_REMOTE}"
+sync_repository 'powercomm-platform' "${POWERCOMM_PLATFORM_DIR}" "${POWERCOMM_PLATFORM_REMOTE}"
 
-log '两个仓库均已同步到最新版本。'
+log '三个仓库均已同步到最新版本。'
