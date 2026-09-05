@@ -16,6 +16,7 @@ struct MasterPointTablePreview
     MasterPointTypeSummary yc;
     MasterPointTypeSummary yk;
     std::shared_ptr<const XlsxPointTable> pointTable;
+    QString recognitionSummary;
     QString error;
 
     bool isValid() const { return pointTable != nullptr; }

@@ -727,6 +727,7 @@ void ImportController::prepareExcelOffsetSelection(const QString &selectedFile)
 
         MasterOffsetDialog offsetDialog(m_window);
         offsetDialog.setPointSummaries(preview.yx, preview.yc, preview.yk);
+        offsetDialog.setImportDetails(preview.recognitionSummary);
         const auto savedOffsets = DBManager::instance().loadPointTableImportConfig(
             m_projectContext->projectId(), ProjectManager::FT_POINT);
         offsetDialog.setOffsets(

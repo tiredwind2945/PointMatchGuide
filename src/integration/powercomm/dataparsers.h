@@ -31,6 +31,7 @@ using YTInfo = PowerComm::Data::YTInfo;
 using YXInfo = PowerComm::Data::YXInfo;
 using XlsxParser = PowerComm::Data::XlsxParser;
 using XlsxPoint = PowerComm::Data::XlsxPoint;
+using XlsxSheetImportInfo = PowerComm::Data::XlsxSheetImportInfo;
 using XlsxPointTable = PowerComm::Data::XlsxPointTable;
 
 inline constexpr int RCD_PARSER_ABI_VERSION =

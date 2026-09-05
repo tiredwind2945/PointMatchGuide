@@ -56,6 +56,7 @@ int MasterOffsetDialog::ytOffset() const
 void MasterOffsetDialog::setRcdMode()
 {
     m_rcdMode = true;
+    ui->lbl_parse_summary->hide();
     setWindowTitle(QStringLiteral("设置 RCD 导入点号偏移量"));
     ui->lbl_tip->setText(QStringLiteral(
         "下方显示当前 RCD 各类点的最小点号。修改偏移量后，可在导入前确认实际起始号。"));
@@ -94,6 +95,15 @@ void MasterOffsetDialog::setPointSummaries(const MasterPointTypeSummary &yx,
     m_ykSummary = yk;
     m_ytSummary = yt;
     updatePointPreview();
+}
+
+void MasterOffsetDialog::setImportDetails(const QString &details)
+{
+    if (m_rcdMode)
+        return;
+    ui->lbl_parse_summary->setText(details);
+    ui->lbl_parse_summary->setVisible(!details.isEmpty());
+    resize(width(), details.isEmpty() ? 390 : 500);
 }
 
 void MasterOffsetDialog::onAllOffsetChanged(int value)

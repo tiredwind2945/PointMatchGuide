@@ -20,9 +20,13 @@ PointTableValidator::PointTableValidator(const QString &filePath)
         const XlsxPointTable &table = parseResult.value();
         m_yxCache = table.yxPoints;
         m_ycCache = table.ycPoints;
+        m_ykCache = table.ykPoints;
+        m_yxInfo = table.yxInfo;
+        m_ycInfo = table.ycInfo;
+        m_ykInfo = table.ykInfo;
 
         qDebug() << "[PointTableValidator] 解析完成 YX:" << m_yxCache.size()
-                 << "YC:" << m_ycCache.size();
+                 << "YC:" << m_ycCache.size() << "YK:" << m_ykCache.size();
     }
 }
 
@@ -39,16 +43,26 @@ void PointTableValidator::validate(ValidateResult &result)
         return;
     }
 
-    checkSheetExists(result, true);   // 遥信表
-    checkSheetExists(result, false);  // 遥测表
-    checkColumnMapping(result, true);
-    checkColumnMapping(result, false);
-    checkPointDuplicate(result, true);
-    checkPointDuplicate(result, false);
-    checkEmptySignal(result, true);
-    checkEmptySignal(result, false);
-    checkPointRange(result, true);
-    checkPointRange(result, false);
+    const auto validateType = [this, &result](const QString &type,
+                                              const QList<XlsxPoint> &points,
+                                              const XlsxSheetImportInfo &info,
+                                              bool required) {
+        checkSheetExists(result, type, points, required);
+        checkParserDiagnostics(result, type, info);
+        if (points.isEmpty()) {
+            if (required)
+                checkColumnMapping(result, type, points);
+            return;
+        }
+        checkColumnMapping(result, type, points);
+        checkPointDuplicate(result, type, points);
+        checkEmptySignal(result, type, points);
+        checkPointRange(result, type, points);
+    };
+    validateType(QStringLiteral("遥信"), m_yxCache, m_yxInfo, true);
+    validateType(QStringLiteral("遥测"), m_ycCache, m_ycInfo, true);
+    // 遥控表仍是可选项；一旦存在，就执行与遥信、遥测相同的质量校验。
+    validateType(QStringLiteral("遥控"), m_ykCache, m_ykInfo, false);
 }
 
 void PointTableValidator::checkFileExists(ValidateResult &result)
@@ -63,34 +77,35 @@ void PointTableValidator::checkFileExists(ValidateResult &result)
                    QString("文件 \"%1\" 存在").arg(QFileInfo(m_filePath).fileName()));
 }
 
-void PointTableValidator::checkSheetExists(ValidateResult &result, bool isYX)
+void PointTableValidator::checkSheetExists(ValidateResult &result, const QString &type,
+                                           const QList<XlsxPoint> &points, bool required)
 {
-    QString type = isYX ? "遥信" : "遥测";
-
-    const auto &points = isYX ? m_yxCache : m_ycCache;
     if (points.isEmpty()) {
-        result.addError("PointTable", "PT002", QString("%1表数据为空").arg(type),
-                        QString("文件中 %1 工作表无有效数据").arg(type),
-                        QFileInfo(m_filePath).fileName(),
-                        "请检查 Excel 文件是否包含遥信/遥测工作表及有效数据行");
+        if (required) {
+            result.addError("PointTable", "PT002", QString("%1表数据为空").arg(type),
+                            QString("文件中 %1 工作表无有效数据").arg(type),
+                            QFileInfo(m_filePath).fileName(),
+                            QString("请检查 Excel 文件是否包含%1工作表及有效数据行").arg(type));
+        } else {
+            result.addInfo("PointTable", "PT002", QString("%1表为可选项").arg(type),
+                           QString("文件未提供有效%1数据").arg(type));
+        }
         return;
     }
     result.addInfo("PointTable", "PT002", QString("%1表 Sheet 存在").arg(type),
                    QString("已读取 %1 个点").arg(points.size()));
 }
 
-void PointTableValidator::checkColumnMapping(ValidateResult &result, bool isYX)
+void PointTableValidator::checkColumnMapping(ValidateResult &result, const QString &type,
+                                             const QList<XlsxPoint> &points)
 {
-    QString type = isYX ? "遥信" : "遥测";
-
-    const auto &points = isYX ? m_yxCache : m_ycCache;
     if (points.isEmpty()) {
         result.addWarning("PointTable", "PT003",
                           QString("%1表列映射检测").arg(type),
                           QString("未从 %1 工作表中解析到有效数据，可能是列标题格式不匹配")
                               .arg(type),
                           QFileInfo(m_filePath).fileName(),
-                          "请确认表头包含「序号」/「点号」和「信号名称」列");
+                          "请确认表头包含点号/转发号/序号/顺序列和信号名称列");
         return;
     }
     result.addInfo("PointTable", "PT003",
@@ -98,11 +113,9 @@ void PointTableValidator::checkColumnMapping(ValidateResult &result, bool isYX)
                    QString("成功解析 %1 个点，列映射正常").arg(points.size()));
 }
 
-void PointTableValidator::checkPointDuplicate(ValidateResult &result, bool isYX)
+void PointTableValidator::checkPointDuplicate(ValidateResult &result, const QString &type,
+                                              const QList<XlsxPoint> &points)
 {
-    QString type = isYX ? "遥信" : "遥测";
-
-    const auto &points = isYX ? m_yxCache : m_ycCache;
     QSet<int> ids;
     int dupCount = 0;
     for (const auto &p : points) {
@@ -124,11 +137,9 @@ void PointTableValidator::checkPointDuplicate(ValidateResult &result, bool isYX)
                        QString("共 %1 个点，点号均无重复").arg(points.size()));
 }
 
-void PointTableValidator::checkEmptySignal(ValidateResult &result, bool isYX)
+void PointTableValidator::checkEmptySignal(ValidateResult &result, const QString &type,
+                                           const QList<XlsxPoint> &points)
 {
-    QString type = isYX ? "遥信" : "遥测";
-
-    const auto &points = isYX ? m_yxCache : m_ycCache;
     int emptyCount = 0;
     for (const auto &p : points) {
         if (p.signalName == "备用" ||
@@ -151,11 +162,9 @@ void PointTableValidator::checkEmptySignal(ValidateResult &result, bool isYX)
                        "所有信号描述均非空");
 }
 
-void PointTableValidator::checkPointRange(ValidateResult &result, bool isYX)
+void PointTableValidator::checkPointRange(ValidateResult &result, const QString &type,
+                                          const QList<XlsxPoint> &points)
 {
-    QString type = isYX ? "遥信" : "遥测";
-
-    const auto &points = isYX ? m_yxCache : m_ycCache;
     if (points.isEmpty()) return;
 
     int minId = points.first().id;
@@ -176,4 +185,25 @@ void PointTableValidator::checkPointRange(ValidateResult &result, bool isYX)
                    QString("%1点号范围").arg(type),
                    QString("点号范围: %1 ~ %2，共 %3 个")
                        .arg(minId).arg(maxId).arg(points.size()));
+}
+
+void PointTableValidator::checkParserDiagnostics(ValidateResult &result, const QString &type,
+                                                 const XlsxSheetImportInfo &info)
+{
+    if (!info.hasSheet())
+        return;
+    if (info.invalidPointNoRowCount > 0) {
+        result.addWarning("PointTable", "PT007",
+                          QString("%1无效点号行").arg(type),
+                          QString("解析时跳过 %1 行点号为空、非整数或小于 0 的数据")
+                              .arg(info.invalidPointNoRowCount),
+                          info.sheetName, "请检查被跳过行的点号");
+    }
+    if (info.emptySignalRowCount > 0) {
+        result.addWarning("PointTable", "PT008",
+                          QString("%1空信号行").arg(type),
+                          QString("解析时跳过 %1 行信号名称为空的数据")
+                              .arg(info.emptySignalRowCount),
+                          info.sheetName, "请补充信号名称或删除空点");
+    }
 }

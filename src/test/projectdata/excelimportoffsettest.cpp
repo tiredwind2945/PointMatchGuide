@@ -48,11 +48,13 @@ void testMasterOffsetDialog()
     yc.pointCount = 6;
     dlg.setPointSummaries(yx, yc, {});
     dlg.setOffsets(1, -10, 5);
+    dlg.setImportDetails(QStringLiteral("遥信：工作表“DI点表”，点号列“转发号”（A）"));
 
     const auto *yxOriginal = dlg.findChild<QLabel *>(QStringLiteral("lbl_yx_original"));
     const auto *yxAdjusted = dlg.findChild<QLabel *>(QStringLiteral("lbl_yx_adjusted"));
     const auto *ycAdjusted = dlg.findChild<QLabel *>(QStringLiteral("lbl_yc_adjusted"));
     const auto *ykOriginal = dlg.findChild<QLabel *>(QStringLiteral("lbl_yk_original"));
+    const auto *parseSummary = dlg.findChild<QLabel *>(QStringLiteral("lbl_parse_summary"));
     CHECK(yxOriginal && yxOriginal->text() == QStringLiteral("0"),
           "显示遥信原始最小点号");
     CHECK(yxAdjusted && yxAdjusted->text() == QStringLiteral("1"),
@@ -61,6 +63,9 @@ void testMasterOffsetDialog()
           "遥测支持负偏移起始号预览");
     CHECK(ykOriginal && ykOriginal->text() == QStringLiteral("无数据"),
           "文件无对应点类型时显示无数据");
+    CHECK(parseSummary && !parseSummary->isHidden()
+              && parseSummary->text().contains(QStringLiteral("转发号")),
+          "偏移确认窗口展示实际识别的工作表与点号列");
 }
 
 void testExcelImportWorkerOffset()
@@ -139,6 +144,9 @@ void testExcelImportWorkerHeaders(QString filePath = {}, int yxCount = 2, int yc
         CHECK(preview.yx.pointCount == yxCount, "预览遥信点数正确");
         CHECK(preview.yc.pointCount == ycCount, "预览遥测点数正确");
         CHECK(!preview.yk.hasPoints, "预览识别无遥控数据");
+        CHECK(preview.recognitionSummary.contains(QStringLiteral("点号列"))
+                  && preview.recognitionSummary.contains(QStringLiteral("信号列")),
+              "预览包含实际表头识别信息");
     }
 
     const QString connectionName = QStringLiteral("test_header_conn");

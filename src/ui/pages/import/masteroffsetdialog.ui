@@ -44,6 +44,23 @@
      <property name="wordWrap">
       <bool>true</bool>
      </property>
+   </widget>
+  </item>
+   <item>
+    <widget class="QLabel" name="lbl_parse_summary">
+     <property name="visible">
+      <bool>false</bool>
+     </property>
+     <property name="role" stdset="0"><string notr="true">secondary</string></property>
+     <property name="text">
+      <string/>
+     </property>
+     <property name="textInteractionFlags">
+      <set>Qt::TextSelectableByMouse</set>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
     </widget>
    </item>
    <item>

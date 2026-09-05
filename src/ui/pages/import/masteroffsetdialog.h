@@ -39,6 +39,8 @@ public:
                            const MasterPointTypeSummary &yc,
                            const MasterPointTypeSummary &yk,
                            const MasterPointTypeSummary &yt = {});
+    /// 展示主站 Excel 解析器实际选择的工作表、表头列和跳过行统计。
+    void setImportDetails(const QString &details);
 
 private slots:
     void onAllOffsetChanged(int value);

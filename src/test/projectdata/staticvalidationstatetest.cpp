@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 #include <QFile>
 #include <QTableWidget>
+#include <algorithm>
 #include <memory>
 #include <cstdio>
 
@@ -88,12 +89,27 @@ void checkExportAndMaster()
         doc.addSheet(sheet); doc.selectSheet(sheet);
         doc.write(1, 1, "点号"); doc.write(1, 2, "信号名称");
         doc.write(2, 1, 0); doc.write(2, 2, "测试信号");
-        if (sheet == "遥控") { doc.write(3, 1, 0); doc.write(3, 2, "重复遥控"); }
+        if (sheet == "遥控") {
+            doc.write(3, 1, 0); doc.write(3, 2, "重复遥控");
+            doc.write(4, 1, 2);
+        }
     }
     check(doc.saveAs(raw), "create zero-based master fixture");
     ValidateResult result;
     PointTableValidator(raw).validate(result);
-    check(result.errorCount == 0 && result.warningCount == 0, "zero-based YX/YC valid and YK excluded");
+    const bool foundYkDuplicate = std::any_of(
+        result.items.cbegin(), result.items.cend(), [](const ValidateItem &item) {
+            return item.code == QStringLiteral("PT004")
+                && item.title.contains(QStringLiteral("遥控"));
+        });
+    const bool foundSkippedYk = std::any_of(
+        result.items.cbegin(), result.items.cend(), [](const ValidateItem &item) {
+            return item.code == QStringLiteral("PT008")
+                && item.title.contains(QStringLiteral("遥控"));
+        });
+    check(result.errorCount == 1 && result.warningCount == 1
+              && foundYkDuplicate && foundSkippedYk,
+          "zero-based YX/YC valid and YK duplicate/empty rows are validated");
 }
 }
 int main(int argc, char **argv)

@@ -84,6 +84,9 @@
   MMSLite/P61850 均由该核心封装和管理。
 - Windows、Linux
 
+主站 XLS/XLSX 点表导入兼容点号、转发号、序号、顺序号以及受约束的顺序/编号表头，
+偏移确认窗口会展示解析器实际选择的工作表、点号列、信号列和被跳过的数据行。
+
 本仓库自带第三方源码的来源、集成方式和许可证说明见
 [3rdparty/README.md](3rdparty/README.md)。通信核心所使用的 MMSLite 和 lib60870-C
 由 PowerCommCore 统一管理，产品分发前仍必须在 PowerCommCore 侧确认授权与合规性。
