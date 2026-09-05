@@ -55,6 +55,11 @@ void ThemePreviewTest::resourcesAndDefaultSelection()
     QCOMPARE(button.currentTheme(), AppTheme::Standard);
     for (const auto *action : actions)
         QVERIFY(!action->icon().isNull());
+    QCOMPARE(actions[0]->property("themeIcon").toString(), QStringLiteral("palettemenu"));
+    QCOMPARE(QPixmap(QStringLiteral(":/theme/palette.svg")).size(), QSize(30, 20));
+    QCOMPARE(QPixmap(QStringLiteral(":/theme/palettemenu.svg")).size(), QSize(18, 18));
+    QCOMPARE(QPixmap(QStringLiteral(":/theme/sun.svg")).size(), QSize(18, 18));
+    QCOMPARE(QPixmap(QStringLiteral(":/theme/moon.svg")).size(), QSize(18, 18));
     QVERIFY(!QPixmap(QStringLiteral(":/theme/check.svg")).isNull());
 }
 
@@ -67,7 +72,8 @@ void ThemePreviewTest::consolidatedResourceAliases()
         ":/resources/wiscomlogo.png",
         ":/dict/device.dict", ":/database/init_database.sql", ":/p61850/basic_type.txt",
         ":/theme/light.json", ":/theme/dark.json", ":/theme/light.qss", ":/theme/dark.qss",
-        ":/theme/palette.svg", ":/theme/sun.svg", ":/theme/moon.svg", ":/theme/check.svg",
+        ":/theme/palette.svg", ":/theme/palettemenu.svg", ":/theme/sun.svg",
+        ":/theme/moon.svg", ":/theme/check.svg",
         ":/import/importpage.qss", ":/import/document.svg", ":/import/location.svg",
         ":/import/eye.svg", ":/import/upload.svg", ":/import/info.svg", ":/import/chartcolumn.svg",
         ":/import/fluentlicense.txt", ":/import/lucidelicense.txt"};

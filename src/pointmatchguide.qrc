@@ -31,6 +31,7 @@
         <file alias="light.qss">resources/theme/light.qss</file>
         <file alias="dark.qss">resources/theme/dark.qss</file>
         <file alias="palette.svg">resources/theme/palette.svg</file>
+        <file alias="palettemenu.svg">resources/theme/palettemenu.svg</file>
         <file alias="help.svg">resources/theme/help.svg</file>
         <file alias="log.svg">resources/theme/log.svg</file>
         <file alias="sun.svg">resources/theme/sun.svg</file>

@@ -73,7 +73,7 @@ ThemePreviewButton::ThemePreviewButton(QWidget *parent)
     qRegisterMetaType<AppTheme>();
     // QAction 的互斥组只负责交互，实际选中态由 ThemeManager 回写。
     m_actionGroup->setExclusive(true);
-    auto *standard = m_menu->addAction(QIcon(QPixmap(QStringLiteral(":/theme/palette.svg"))),
+    auto *standard = m_menu->addAction(QIcon(QPixmap(QStringLiteral(":/theme/palettemenu.svg"))),
                                        tr("标准"));
     auto *light = m_menu->addAction(QIcon(QPixmap(QStringLiteral(":/theme/sun.svg"))),
                                     tr("浅色模式"));
@@ -85,7 +85,7 @@ ThemePreviewButton::ThemePreviewButton(QWidget *parent)
     standard->setData(QVariant::fromValue(AppTheme::Standard));
     light->setData(QVariant::fromValue(AppTheme::Light));
     dark->setData(QVariant::fromValue(AppTheme::Dark));
-    standard->setProperty("themeIcon", "palette");
+    standard->setProperty("themeIcon", "palettemenu");
     light->setProperty("themeIcon", "sun");
     dark->setProperty("themeIcon", "moon");
     for (auto *action : {standard, light, dark}) {
