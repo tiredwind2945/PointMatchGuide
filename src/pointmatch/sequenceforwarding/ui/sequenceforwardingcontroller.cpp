@@ -948,8 +948,7 @@ void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *t
     // NoSelection 会让不可执行点静默返回后看起来像整张表被卡死。
     table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     if (QHeaderView *header = table->horizontalHeader()) {
-        // 手动批次会持续较长时间，且依赖过滤快速定位待发送点。此时只冻结会
-        // 修改任务快照的勾选框和子信号选择，表头过滤始终可用。
+        // 手动批次依赖过滤定位待发送点；子信号选择独立于批次锁定。
         header->setEnabled(!locked || isManualSessionActive());
     }
 
@@ -965,7 +964,7 @@ void SequenceForwardingController::setTaskTableInteractionLocked(QTableWidget *t
                 table->cellWidget(row, kColumnChildSignal))) {
             const bool selectable = childSignalCombo
                 ->property(kPropertyMergedChildSelectable).toBool();
-            childSignalCombo->setEnabled(!locked && selectable);
+            childSignalCombo->setEnabled(selectable);
         }
     }
 }
@@ -1271,7 +1270,7 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
     if (!combo || index < 0 || !combo->property(kPropertyMergedChildSelectable).toBool()
         || !m_taskTablesLoaded || m_loadedProjectId != projectId
         || !db.isProjectOpen() || db.currentProjectId() != projectId
-        || (m_engine && m_engine->isRunning()) || !m_taskRcdPoints.contains(rcdPointId))
+        || !m_taskRcdPoints.contains(rcdPointId))
         return;
 
     auto &members = m_taskMergedMembers[rcdPointId];
@@ -1323,7 +1322,9 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
                 removedFailure |= QStringList{QStringLiteral("失败"), QStringLiteral("部分完成"),
                                                QStringLiteral("结果未知")}.contains(oldStatus);
                 selection->setData(kRoleExecutable, executable);
-                selection->setFlags(executable ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable
+                selection->setFlags(executable && !isManualTransferMode()
+                                       && !(m_engine && m_engine->isRunning())
+                                       ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable
                                                : Qt::NoItemFlags);
                 if (!executable)
                     selection->setCheckState(Qt::Unchecked);
@@ -1366,8 +1367,9 @@ void SequenceForwardingController::selectMergedChild(QTableWidget *table, int po
         }
     }
     setTaskStatistics(pointType, table->rowCount(), executableCount, unmappedCount);
-    setRunStatistics(pointType, qMax(0, m_runSucceededCounts.value(pointType) - int(removedSuccess)),
-                     qMax(0, m_runFailedCounts.value(pointType) - int(removedFailure)));
+    if (!isManualSessionActive() && !(m_engine && m_engine->isRunning()))
+        setRunStatistics(pointType, qMax(0, m_runSucceededCounts.value(pointType) - int(removedSuccess)),
+                         qMax(0, m_runFailedCounts.value(pointType) - int(removedFailure)));
     updateActionButtons();
 }
 
@@ -1864,9 +1866,8 @@ bool SequenceForwardingController::startType(int pointType, int onlyRcdPointId, 
     if (manualSessionDispatch) {
         const auto item = m_manualSessionItems.constFind(onlyRcdPointId);
         if (item != m_manualSessionItems.constEnd()) {
-            SequenceForwardingItem dispatchItem = item.value();
-            dispatchItem.testValue = m_manualValues.value(onlyRcdPointId);
-            snapshot.append(dispatchItem);
+            // 批次保留点集合，每次发送重新读取当前子信号；在途 Engine 快照不变。
+            snapshot = buildItems(pointType, {onlyRcdPointId}, m_manualValues);
         }
     } else {
         snapshot = buildSnapshot(pointType, &snapshotError, onlyRcdPointId, forceManual);

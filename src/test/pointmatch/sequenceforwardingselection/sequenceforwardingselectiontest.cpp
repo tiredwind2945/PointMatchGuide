@@ -280,6 +280,8 @@ private slots:
     void openingPopupWithoutSelection();
     void missingChildAndFailedSave();
     void programmaticIndexChangeDoesNotSave();
+    void childSelectionDuringRun_data();
+    void childSelectionDuringRun();
     void typeMismatchPreservesFiltersAndManualValue();
     void sharedStatusIgnoresInactiveSource();
     void longSharedStatusDoesNotExpandPage();
@@ -511,6 +513,59 @@ void SequenceForwardingSelectionTest::programmaticIndexChangeDoesNotSave()
     combo->setCurrentIndex(0);
     QTest::keyClick(combo, Qt::Key_Down);
     QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
+}
+
+void SequenceForwardingSelectionTest::childSelectionDuringRun_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::addColumn<bool>("manual");
+    QTest::newRow("manual-yx") << PointType::YX << true;
+    QTest::newRow("manual-yc") << PointType::YC << true;
+    QTest::newRow("automatic-yx") << PointType::YX << false;
+    QTest::newRow("automatic-yc") << PointType::YC << false;
+}
+
+void SequenceForwardingSelectionTest::childSelectionDuringRun()
+{
+    QFETCH(int, type);
+    QFETCH(bool, manual);
+    QVERIFY(seed(type, 1));
+    RecordingTransport transport;
+    transport.completeUpdates = true;
+    SequenceForwardingEngine engine(&transport);
+    Page page(&engine, [](const QString &) { return true; });
+    auto *table = page.table(type);
+    auto *combo = qobject_cast<QComboBox *>(table->cellWidget(0, Child));
+    QVERIFY(combo);
+    if (manual) {
+        page.startManualSession();
+        QVERIFY(combo->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                         Q_ARG(int, 0), Q_ARG(int, MasterName)));
+    } else {
+        page.ui.rdo_sequence_forwarding_automatic->setChecked(true);
+        (type == PointType::YX ? page.ui.btn_sequence_forwarding_yx_start
+                              : page.ui.btn_sequence_forwarding_yc_start)->click();
+    }
+    QVERIFY(engine.isRunning());
+    QVERIFY(combo->isEnabled());
+    QTest::keyClick(combo, Qt::Key_Down);
+    QCOMPARE(table->item(0, Reference)->text(), reference(0, 1));
+    QTRY_VERIFY(!engine.isRunning());
+    QCOMPARE(transport.lastReference, reference(0, 0)); // 已派发快照不被编辑改写。
+    QVERIFY(combo->isEnabled());
+    if (manual) {
+        QVERIFY(QMetaObject::invokeMethod(table, "cellDoubleClicked", Qt::DirectConnection,
+                                         Q_ARG(int, 0), Q_ARG(int, MasterName)));
+        QTRY_VERIFY(!engine.isRunning());
+        QCOMPARE(transport.lastReference, reference(0, 1));
+        const auto run = DBManager::instance().loadLatestSequenceForwardingRun(
+            DBManager::instance().currentProjectId());
+        const auto results = DBManager::instance().loadSequenceForwardingResults(run.id);
+        QCOMPARE(results.size(), 1);
+        QCOMPARE(results.first().scdReference, reference(0, 1));
+        page.ui.btn_sequence_forwarding_manual_session->click();
+    }
 }
 
 void SequenceForwardingSelectionTest::typeMismatchPreservesFiltersAndManualValue()
