@@ -6,3 +6,10 @@ if(UNIX AND NOT APPLE)
             "${CMAKE_CURRENT_LIST_DIR}/../packaging/linuxdependenciestest.sh")
     set_tests_properties(linuxpackagingdependencies PROPERTIES TIMEOUT 30 LABELS "packaging")
 endif()
+if(WIN32)
+    find_program(PMG_POWERSHELL_EXECUTABLE NAMES powershell REQUIRED)
+    add_test(NAME windowspackagingdependencies
+        COMMAND "${PMG_POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
+            -File "${CMAKE_CURRENT_LIST_DIR}/../packaging/windowsdependenciestest.ps1")
+    set_tests_properties(windowspackagingdependencies PROPERTIES TIMEOUT 30 LABELS "packaging")
+endif()

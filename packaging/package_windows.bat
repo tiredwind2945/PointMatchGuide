@@ -1,8 +1,8 @@
 @echo off
 rem ================================================================
 rem PointMatchGuide - one-click Windows single-file packaging.
-rem Self-contained (no package_windows.ps1 needed): this file embeds
-rem the PowerShell packaging logic below and runs it.
+rem Embeds the packaging entry point and uses windowsdependencies.ps1
+rem for recursive runtime dependency collection.
 rem Produces PointMatchGuide_<version>_standalone.exe in dist\:
 rem   program + Qt libs + platform plugins + VC runtime in ONE exe.
 rem
@@ -12,6 +12,7 @@ rem         package_windows.bat -QtBin <dir>      -> Qt bin dir
 rem         package_windows.bat -SevenZip <exe>   -> 7-Zip path
 rem         package_windows.bat -OutDir <dir>     -> output root
 rem         package_windows.bat -SfxModule <exe>  -> SFX module
+rem         package_windows.bat -Dumpbin <exe>    -> MSVC dependency tool
 rem ================================================================
 chcp 65001 >nul
 setlocal
@@ -54,6 +55,7 @@ exit /b
 #   -QtBin        Qt bin 目录（默认 C:\Qt\5.15.2\msvc2019_64\bin）
 #   -SevenZip     7-Zip 路径（默认 C:\Program Files\7-Zip\7z.exe）
 #   -SfxModule    SFX 模块（默认仓库 packaging\tools\7zSD.sfx）
+#   -Dumpbin      MSVC dumpbin.exe（默认从 PATH 或 Visual Studio 探测）
 #   -RepoRoot     仓库根目录（bat 自动传入，一般无需手填）
 # ===================================================================
 param(
@@ -64,6 +66,7 @@ param(
     [string]$QtBin    = "",
     [string]$SevenZip = "",
     [string]$SfxModule = "",
+    [string]$Dumpbin = "",
     [string]$RepoRoot = ""
 )
 
@@ -72,6 +75,7 @@ $ErrorActionPreference = 'Stop'
 # 脚本被提取到临时目录运行，仓库根目录由 bat 传入
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $SrcDir   = Join-Path $RepoRoot 'src'
+. (Join-Path $RepoRoot 'packaging\windowsdependencies.ps1')
 $Version  = '1.2.0'
 
 if (-not $QtBin) { $QtBin = 'C:\Qt\5.15.2\msvc2019_64\bin' }
@@ -109,6 +113,8 @@ if (-not $exe) {
     throw '未找到 pointmatchguide.exe。请先构建 Release，或使用 -Build 参数自动构建。'
 }
 Write-Host "   使用: $exe"
+$Dumpbin = Find-PmgDumpbin -Path $Dumpbin
+$runtimeSearchDirectories = @((Split-Path -Parent $exe), $QtBin)
 
 # ---- 3) 组装发布目录 ----
 # 默认输出到项目根目录下的 dist（可用 -OutDir 覆盖）
@@ -129,6 +135,10 @@ New-Item -ItemType Directory -Path $etcDir  -Force | Out-Null
 Copy-Item $exe (Join-Path $binDir 'pointmatchguide.exe')
 Copy-Item (Join-Path $RepoRoot '3rdparty\licenses') (Join-Path $pkgRoot 'licenses') -Recurse -Force
 
+# 递归收集实际导入的工程 DLL（含 ZXing/QXlsx）及其传递依赖。
+Copy-PmgRuntimeDependencies -EntryFiles @($exe) -Destination $binDir `
+    -SearchDirectories $runtimeSearchDirectories -Dumpbin $Dumpbin
+
 # ---- 4) windeployqt 收集 Qt 运行库与插件 ----
 Write-Step 'windeployqt 收集 Qt 运行库...'
 if (-not (Test-Path $Windeploy)) { throw "找不到 windeployqt: $Windeploy" }
@@ -140,11 +150,19 @@ Write-Step '拷贝 VC 运行库...'
 $vcDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'concrt140.dll')
 foreach ($d in $vcDlls) {
     $sys = Join-Path $env:WINDIR "System32\$d"
-    if (Test-Path $sys) { Copy-Item $sys (Join-Path $binDir $d) -Force }
+    $target = Join-Path $binDir $d
+    if ((Test-Path $sys) -and -not (Test-Path $target)) { Copy-Item $sys $target }
 }
 # 顺带携带 vc_redist 安装包，目标机若仍缺运行库可手动安装
 $redist = Get-ChildItem 'C:\Qt\vcredist\*VC_redist.x64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($redist) { Copy-Item $redist.FullName (Join-Path $pkgRoot 'vcredist_x64.exe') }
+
+# Qt 插件通过动态加载使用，须作为独立入口校验，不能只检查 exe 的导入表。
+$runtimeEntries = @((Join-Path $binDir 'pointmatchguide.exe')) + @(
+    Get-ChildItem -LiteralPath $binDir -Filter '*.dll' -Recurse -File | ForEach-Object { $_.FullName }
+)
+Copy-PmgRuntimeDependencies -EntryFiles $runtimeEntries -Destination $binDir `
+    -SearchDirectories $runtimeSearchDirectories -Dumpbin $Dumpbin
 
 # ---- 6) 61850 内核运行时配置目录（内核按 <exe>/../etc 查找，exe 位于包内 bin/）----
 # 注意：p61850.ini 由 Ported61850Server::writeIni 在首次启动 61850 服务时自动生成

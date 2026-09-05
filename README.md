@@ -242,9 +242,9 @@ CMake 已按职责接入以下 CTest 用例：
 ./packaging/package_linux.sh --dir
 ```
 
-Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。两条路径都会先通过 `ldd` 收集主程序及其传递依赖中的工程私有库（包括 ZXing、QXlsx），按加载名称复制实体文件到 `bin/`；Qt、ZXing、QXlsx 即使安装在系统库目录也会收集，其余系统目录下的基础库与图形驱动仍由目标机提供。打包机主程序依赖缺失、运行库复制失败或 `linuxdeployqt` 失败时停止打包。Linux 打包机须安装 `fcitx-frontend-qt5`，脚本会把 Fcitx 输入上下文插件及 Qt5DBus/FcitxQt5 依赖收入发布包并在缺失时停止打包；目录包应通过根目录的 `run.sh` 启动，以设置私有 Qt 插件路径和输入法模块。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
+Windows 打包需要 `windeployqt`、7-Zip 和 MSVC `dumpbin.exe`（从 PATH 或 Visual Studio 自动探测，也可传 `-Dumpbin <路径>`）。脚本读取主程序和 Qt 插件的 DLL 导入表，递归从程序输出目录及 Qt bin 收集实际依赖的 ZXing、QXlsx 等 DLL；系统组件由 Windows 提供，VC 运行库本地部署，依赖缺失或检查失败时停止打包。Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。两条路径都会先通过 `ldd` 收集主程序及其传递依赖中的工程私有库（包括 ZXing、QXlsx），按加载名称复制实体文件到 `bin/`；Qt、ZXing、QXlsx 即使安装在系统库目录也会收集，其余系统目录下的基础库与图形驱动仍由目标机提供。打包机主程序依赖缺失、运行库复制失败或 `linuxdeployqt` 失败时停止打包。Linux 打包机须安装 `fcitx-frontend-qt5`，脚本会把 Fcitx 输入上下文插件及 Qt5DBus/FcitxQt5 依赖收入发布包并在缺失时停止打包；目录包应通过根目录的 `run.sh` 启动，以设置私有 Qt 插件路径和输入法模块。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
 
-打包依赖收集可独立回归，无需构建或启动主程序：`bash src/test/packaging/linuxdependenciestest.sh`。Linux 配置测试时也会注册 CTest 用例 `linuxpackagingdependencies`（需要 Bash）。
+打包依赖收集可独立回归，无需构建或启动主程序：`bash src/test/packaging/linuxdependenciestest.sh`。Linux 配置测试时也会注册 CTest 用例 `linuxpackagingdependencies`（需要 Bash）。Windows 对应命令为 `powershell -NoProfile -ExecutionPolicy Bypass -File src/test/packaging/windowsdependenciestest.ps1`，CTest 用例为 `windowspackagingdependencies`。
 
 打包脚本的可选构建步骤均显式指定 `--target pointmatchguide`，不会因构建目录启用了测试而顺带构建测试程序。
 
