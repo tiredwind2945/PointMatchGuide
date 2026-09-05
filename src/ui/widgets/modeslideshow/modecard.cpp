@@ -43,8 +43,9 @@ void ModeCard::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::SmoothPixmapTransform);
 
     // 圆角背景
-    QColor bg = m_selected ? QColor("#E3F2FD") : QColor("#FFFFFF");
-    p.setPen(QPen(QColor("#D8D8D8"), 1));
+    const QColor bg = m_selected ? QColor("#0D2B63") : QColor("#0A235C");
+    const QColor border = m_selected ? QColor("#40BEFF") : QColor("#1A4D87");
+    p.setPen(QPen(border, m_selected ? 2 : 1));
     p.setBrush(bg);
     p.drawRoundedRect(rect(), kCardRadius, kCardRadius);
 
@@ -82,7 +83,7 @@ void ModeCard::paintEvent(QPaintEvent *)
         const int overlayHeight = qMin(92, qMax(58, content.height() / 3));
         const QRect overlayRect(content.x(), content.bottom() - overlayHeight + 1,
                                 content.width(), overlayHeight);
-        p.fillRect(overlayRect, QColor(255, 255, 255, 225));
+        p.fillRect(overlayRect, QColor(10, 35, 92, 232));
         y = overlayRect.y() + 6;
     }
 
@@ -93,7 +94,7 @@ void ModeCard::paintEvent(QPaintEvent *)
         tf.setBold(true);
         tf.setPointSize(11);
         p.setFont(tf);
-        p.setPen(m_selected ? QColor("#1565C0") : QColor("#212121"));
+        p.setPen(m_selected ? QColor("#40BEFF") : QColor("#F0FCFF"));
 
         QFontMetrics fm(tf);
         int titleH = fm.height();
@@ -108,7 +109,7 @@ void ModeCard::paintEvent(QPaintEvent *)
     {
         QFont df = font();
         df.setPointSize(9);
-        p.setPen(QColor("#757575"));
+        p.setPen(QColor("#9FC4FF"));
 
         int remainH = content.bottom() - y;
         QRect descRect(content.x(), y, content.width(), remainH);
