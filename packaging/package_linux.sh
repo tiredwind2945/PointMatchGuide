@@ -43,6 +43,7 @@ for arg in "$@"; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/linuxdependencies.sh" || exit 1
 # 脚本位于 packaging/，仓库根目录是脚本目录的上一级。
 REPO_ROOT="$(dirname "$SCRIPT_DIR")"
 VERSION="1.2.0"
@@ -252,7 +253,8 @@ echo "   已就绪: $ETC_DIR（p61850.ini 首次启动 61850 服务时自动生�
 step "收集 Qt 运行库与插件 ..."
 if command -v linuxdeployqt >/dev/null 2>&1; then
     echo "   使用 linuxdeployqt ..."
-    linuxdeployqt "$BIN_DIR/pointmatchguide" -bundle-non-qt-libs
+    linuxdeployqt "$BIN_DIR/pointmatchguide" -bundle-non-qt-libs \
+        || { echo "错误：linuxdeployqt 部署失败。" >&2; exit 1; }
 elif [ -n "$QT_DIR" ] && [ -d "$QT_DIR/lib" ]; then
     echo "   使用手动收集（未安装 linuxdeployqt）..."
     QT_LIB="$QT_DIR/lib"
@@ -280,6 +282,9 @@ elif [ -n "$QT_DIR" ] && [ -d "$QT_DIR/lib" ]; then
 else
     echo "警告：未找到 Qt 目录，也未安装 linuxdeployqt，Qt 运行库将不会被收集。" >&2
 fi
+
+# 两条路径均补收集 Qt 目录之外的 ZXing；使用原始程序的 RPATH 定位构建产物。
+collect_zxing_runtime "$EXE" "$BIN_DIR" "$QT_DIR" || exit 1
 
 # linuxdeployqt 默认不保证收集桌面输入法插件，手动分支此前也遗漏了该目录；
 # 两条打包路径都统一执行输入法收集和依赖校验。

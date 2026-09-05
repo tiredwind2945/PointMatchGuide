@@ -239,7 +239,9 @@ CMake 已按职责接入以下 CTest 用例：
 ./packaging/package_linux.sh --dir
 ```
 
-Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。Linux 打包机须安装 `fcitx-frontend-qt5`，脚本会把 Fcitx 输入上下文插件及 Qt5DBus/FcitxQt5 依赖收入发布包并在缺失时停止打包；目录包应通过根目录的 `run.sh` 启动，以设置私有 Qt 插件路径和输入法模块。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
+Windows 打包需要 `windeployqt` 和 7-Zip；Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。两条路径都会额外收集主程序动态依赖的 ZXing 库（如 `libzxing.so.3`），按加载名称复制到 `bin/`；打包机主程序依赖缺失、ZXing 复制失败或 `linuxdeployqt` 失败时停止打包。Linux 打包机须安装 `fcitx-frontend-qt5`，脚本会把 Fcitx 输入上下文插件及 Qt5DBus/FcitxQt5 依赖收入发布包并在缺失时停止打包；目录包应通过根目录的 `run.sh` 启动，以设置私有 Qt 插件路径和输入法模块。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
+
+打包依赖收集可独立回归，无需构建或启动主程序：`bash src/test/packaging/linuxdependenciestest.sh`。Linux 配置测试时也会注册 CTest 用例 `linuxpackagingdependencies`（需要 Bash）。
 
 打包脚本的可选构建步骤均显式指定 `--target pointmatchguide`，不会因构建目录启用了测试而顺带构建测试程序。
 
