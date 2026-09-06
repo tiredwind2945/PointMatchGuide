@@ -7,6 +7,7 @@
 #include "platform/timesync/iec61850timesyncservice.h"
 #include "platform/timesync/continuoussntprunner.h"
 #include <powercomm/platform/privilegedhelper.h>
+#include <powercomm/equipmenticons/EquipmentIcons.h>
 #include "platform/network/common/networkconfigurationexecutor.h"
 #include "platform/privilege/privilegedsockettransfer.h"
 
@@ -174,6 +175,7 @@ int main(int argc, char *argv[])
         std::fflush(stderr);
     });
     QApplication a(argc, argv);
+    powercomm::equipmenticons::initialize();
     QElapsedTimer exitTimer;
 
     // 声明在窗口之前：窗口/控制器先析构，数据库随后关闭，最后才销毁

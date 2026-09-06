@@ -212,6 +212,7 @@ target_link_libraries(pointmatchguide
         PowerComm::Data
         PowerComm::PlatformHelpers
         PowerComm::QrTransfer
+        PowerComm::EquipmentIcons
         ZXing::ZXing
         Qt5::GuiPrivate
         # Qt5::SerialPort   # IEC103 串口模块暂未启用。

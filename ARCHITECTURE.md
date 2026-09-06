@@ -85,7 +85,7 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 │ Protocol Facades                                            │
 │ IEC 104、IEC 61850、文件传输、GOOSE；只暴露事件和领域数据     │
 ├──────────────────────────────────────────────────────────────┤
-│ Qt / SQLite / QXlsx / PowerCommCore                         │
+│ Qt / SQLite / QXlsx / PowerCommCore / PowerCommPlatform     │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -281,6 +281,9 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 - `PowerCommCore`（默认位于仓库同级 `../powercommcore`）：统一提供 IEC104、
   IEC61850 Client/Server、FileTransfer 与 GOOSE 公共门面；本仓库不再维护协议实现副本。
+- `PowerCommPlatform`（默认位于仓库同级 `../powercomm-platform`）：提供
+  `PowerComm::QrTransfer` 和 `PowerComm::EquipmentIcons`；设备 SVG 只在平台资源组件
+  维护，应用启动时显式注册，产品继续负责使用 QtSvg 渲染和界面编排。
 - `src/integration/powercomm`：产品侧 PowerCommCore 适配边界，只暴露公共
   Qt/领域值类型，不暴露 lib60870、MMSLite 或 P6Data。
 - 应用启动阶段通过 `PowerComm::PlatformHelpers` 的统一入口处理核心提权辅助
@@ -506,7 +509,8 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
 - Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
 - PowerCommPlatform：与 PowerCommCore 平级，通过 `PowerComm::QrTransfer` 提供 PCQR/1
-  字节传输；产品只启用 QrTransfer，不引入 Crypto、License、Updater。
+  字节传输，并通过 `PowerComm::EquipmentIcons` 提供跨产品设备 SVG；产品只启用这两个
+  独立组件，不引入 Crypto、License、Updater。
 - ZXing-C++ 2.3.0：由 `cmake/supportdependencies.cmake` 显式接入同级平台仓库中的固定源码，
   私有用于二维码图像编码和集成测试解码，第三方类型不出现在产品公共接口中。
 

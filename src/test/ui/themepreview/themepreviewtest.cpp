@@ -4,6 +4,8 @@
 #include "ui/theme/thememanager.h"
 #include "ui/theme/themestyle.h"
 
+#include <powercomm/equipmenticons/EquipmentIcons.h>
+
 #include <QAction>
 #include <QApplication>
 #include <QDir>
@@ -19,6 +21,7 @@
 
 void ThemePreviewTest::initTestCase()
 {
+    powercomm::equipmenticons::initialize();
     // Windows offscreen 平台不枚举系统字体，截图验证可显式注入本机字体。
     const QString fontPath = qEnvironmentVariable("PMG_THEME_FONT");
     if (!fontPath.isEmpty()) {
@@ -66,6 +69,39 @@ void ThemePreviewTest::resourcesAndDefaultSelection()
 void ThemePreviewTest::consolidatedResourceAliases()
 {
     // 资源合并不能改变已有调用路径；同时检查导入图标和许可证没有遗漏。
+    const QStringList equipmentIcons{
+        ":/equipment/primary/transformer.svg", ":/equipment/primary/circuitbreaker.svg",
+        ":/equipment/primary/disconnector.svg", ":/equipment/primary/earthingswitch.svg",
+        ":/equipment/primary/busbar.svg", ":/equipment/primary/currenttransformer.svg",
+        ":/equipment/primary/voltagetransformer.svg", ":/equipment/primary/surgearrester.svg",
+        ":/equipment/primary/reactor.svg", ":/equipment/primary/capacitor.svg",
+        ":/equipment/primary/gis.svg",
+        ":/equipment/secondary/protection.svg", ":/equipment/secondary/measurementcontrol.svg",
+        ":/equipment/secondary/intelligentterminal.svg", ":/equipment/secondary/mergingunit.svg",
+        ":/equipment/secondary/automatictransfer.svg", ":/equipment/secondary/faultrecorder.svg",
+        ":/equipment/secondary/synchronizing.svg", ":/equipment/secondary/energymeter.svg",
+        ":/equipment/secondary/protectioncontrol.svg", ":/equipment/secondary/dcmonitoring.svg",
+        ":/equipment/secondary/networkrecording.svg",
+        ":/equipment/automation/monitoringbackend.svg", ":/equipment/automation/telecontrol.svg",
+        ":/equipment/automation/gateway.svg", ":/equipment/automation/switch.svg",
+        ":/equipment/automation/router.svg", ":/equipment/automation/firewall.svg",
+        ":/equipment/automation/verticalencryption.svg", ":/equipment/automation/timesync.svg",
+        ":/equipment/automation/scadaserver.svg", ":/equipment/automation/protocolconverter.svg",
+        ":/equipment/auxiliary/dcpanel.svg", ":/equipment/auxiliary/battery.svg",
+        ":/equipment/auxiliary/ups.svg", ":/equipment/auxiliary/fireprotection.svg",
+        ":/equipment/auxiliary/bulletcamera.svg", ":/equipment/auxiliary/domecamera.svg",
+        ":/equipment/auxiliary/accesscontrol.svg",
+        ":/equipment/auxiliary/airconditioner.svg", ":/equipment/auxiliary/environmentmonitoring.svg",
+        ":/equipment/auxiliary/oilchromatography.svg", ":/equipment/auxiliary/sf6monitoring.svg",
+        ":/equipment/auxiliary/waterimmersion.svg", ":/equipment/auxiliary/windspeed.svg",
+        ":/equipment/auxiliary/winddirection.svg", ":/equipment/auxiliary/temperaturehumidity.svg",
+        ":/equipment/auxiliary/smoke.svg", ":/equipment/auxiliary/infraredintrusion.svg",
+        ":/equipment/auxiliary/doorcontact.svg", ":/equipment/auxiliary/illuminance.svg",
+        ":/equipment/auxiliary/rainsnow.svg", ":/equipment/auxiliary/auxiliarycontroller.svg",
+        ":/equipment/auxiliary/oxygensensor.svg", ":/equipment/auxiliary/hydrogensensor.svg",
+        ":/equipment/auxiliary/waterlevelsensor.svg", ":/equipment/auxiliary/lightingcontroller.svg",
+        ":/equipment/auxiliary/firealarmcontroller.svg", ":/equipment/auxiliary/nvr.svg",
+        ":/equipment/auxiliary/inspectionrobot.svg"};
     const QStringList paths{
         ":/resources/qss/qss.qss", ":/resources/appicon.svg",
         ":/resources/stategrid_h1_green.svg", ":/resources/stategrid_h1_white.svg",
@@ -77,11 +113,13 @@ void ThemePreviewTest::consolidatedResourceAliases()
         ":/import/importpage.qss", ":/import/document.svg", ":/import/location.svg",
         ":/import/eye.svg", ":/import/upload.svg", ":/import/info.svg", ":/import/chartcolumn.svg",
         ":/import/fluentlicense.txt", ":/import/lucidelicense.txt"};
-    for (const auto &path : paths) {
+    for (const auto &path : paths + equipmentIcons) {
         QFile resource(path);
         QVERIFY2(resource.open(QIODevice::ReadOnly), qPrintable(path));
         QVERIFY2(resource.size() > 0, qPrintable(path));
     }
+    for (const auto &path : equipmentIcons)
+        QCOMPARE(QPixmap(path).size(), QSize(64, 64));
     QVERIFY(!QFile::exists(":/theme/missing-resource.svg"));
 }
 

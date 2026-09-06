@@ -52,10 +52,12 @@
   多义颜色（例如浅色按钮底色、勾选框、导入文件标题）。
 - 色板转换按原始十六进制颜色单次扫描，不连续 replace；缺失映射或格式错误时拒绝应用，
   保留当前样式。新增标准 QSS 颜色须同步补齐两份色板，独立测试会检查覆盖。
-- 主程序资源统一登记在 `pointmatchguide.qrc`：产品 Logo 与应用图标集中在 `resources/logo`，
-  通过 QRC alias 保留原运行时路径；主题资源按 `/theme` 分组，导入页资源按
-  `/import` 分组；原标准路径 `:/resources/qss/qss.qss` 保持不变。主题、界面与导入测试
-  直接复用同一清单，不再分别维护 QRC，也不复制图片、样式和许可证文件。
+- 产品专属资源统一登记在 `pointmatchguide.qrc`：产品 Logo 与应用图标集中在
+  `resources/logo`，通过 QRC alias 保留原运行时路径；主题资源按 `/theme` 分组，
+  导入页资源按 `/import` 分组，原标准路径 `:/resources/qss/qss.qss` 保持不变。
+  跨产品设备图标由 PowerCommPlatform 的 `PowerComm::EquipmentIcons` 组件提供，
+  仍按 `/equipment/primary`、`/equipment/secondary`、`/equipment/automation` 和
+  `/equipment/auxiliary` 分类。应用和主题资源测试复用各自权威清单，不复制资源文件。
   主题菜单图标跟随前景色；“标准”项使用独立的 18×18 无箭头调色盘图标，顶栏按钮继续
   使用带下拉箭头的 30×20 图标，避免横向按钮图标缩入菜单方形槽后显得偏小。导入行在
   重新 polish 后恢复自适应尺寸，并刷新图标缓存，

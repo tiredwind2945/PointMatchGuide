@@ -103,6 +103,9 @@
 - [PowerCommCore](../powercommcore)：统一提供 IEC 60870-5-104、IEC 61850
   Client/Server、文件传输、GOOSE，以及 SCD、RCD、CIME、主站 Excel 点表解析；lib60870-C、
   MMSLite/P61850 均由该核心封装和管理。
+- [PowerCommPlatform](../powercomm-platform)：提供 PCQR/1 日志二维码传输和跨产品设备
+  SVG 资源；PointMatchGuide 分别链接 `PowerComm::QrTransfer` 与
+  `PowerComm::EquipmentIcons`，不保存设备图标副本。
 - Windows、Linux
 
 主站 XLS/XLSX 点表导入兼容点号、转发号、序号、顺序号以及受约束的顺序/编号表头，
@@ -187,7 +190,7 @@ cmake --build .build/release --target pointmatchguide --parallel
 | `BUILD_TESTING` | `OFF` | 显式开启测试、协议诊断程序和编译回归目标；开启后需要 Qt Test |
 | `DEP_ROOT` | 仓库根目录下 `install` | 产物输出根目录 |
 | `POWERCOMM_QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | PowerCommCore 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
-| `POWERCOMM_PLATFORM_SOURCE_DIR` | 同级 `powercomm-platform` | 仅启用 QrTransfer 的源码依赖 |
+| `POWERCOMM_PLATFORM_SOURCE_DIR` | 同级 `powercomm-platform` | 启用 QrTransfer 与 EquipmentIcons 的源码依赖 |
 | `PMG_ZXING_SOURCE_DIR` | 平台仓库的 `3rdparty/zxing-cpp` | 固定 ZXing-C++ 2.3.0，启用二进制 QR 编码器 |
 | `EXT_INC_DIR` | 仓库外共享 `inc` 目录 | 可选公共头文件目录 |
 | `Qt5_DIR` / `CMAKE_PREFIX_PATH` | 平台探测值 | Qt 5 CMake 包位置 |
