@@ -124,6 +124,8 @@ set(POWERCOMMCORE_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../../powercommcore" CACHE P
 if(NOT EXISTS "${POWERCOMMCORE_SOURCE_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "未找到 PowerCommCore：${POWERCOMMCORE_SOURCE_DIR}")
 endif()
+set(POWERCOMM_BUILD_PROFILE QT5_LEGACY CACHE STRING
+    "pointmatchguide 固定使用 Qt 5 与 Legacy IEC 61850 后端" FORCE)
 set(POWERCOMM_BUILD_IEC103 OFF CACHE BOOL "pointmatchguide 暂不启用 IEC103" FORCE)
 set(POWERCOMM_BUILD_FILETRANSFER ON CACHE BOOL
     "pointmatchguide 使用 PowerCommCore 文件传输协议门面" FORCE)
