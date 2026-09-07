@@ -1,5 +1,6 @@
 #include "uistyletest.h"
 #include "ui_mainwindow.h"
+#include "ui/widgets/windowchrome.h"
 #include "ui_projectmanagerdialog.h"
 #include "ui_projecteditdialog.h"
 #include "ui_logindialog.h"
@@ -27,7 +28,12 @@ void prepareMain(Ui::MainWindow &ui)
     // 顶栏布局使用与主窗口一致的 Logo 尺寸和入口显隐。
     ui.lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png")
         .scaled(150,50,Qt::KeepAspectRatio,Qt::SmoothTransformation));
+    ui.lbl_titlebar_icon->setPixmap(QPixmap(":/resources/appicon.svg")
+        .scaled(24,24,Qt::KeepAspectRatio,Qt::SmoothTransformation));
     ui.btn_login->hide();
+#if !defined(Q_OS_LINUX) && !defined(Q_OS_WIN)
+    ui.frm_window_titlebar->hide();
+#endif
     ui.stepBar->setStepTitles({QStringLiteral("数据导入"),QStringLiteral("静态校验"),
         QStringLiteral("通道配置"),QStringLiteral("自动对点"),QStringLiteral("验收报告")});
 }
@@ -93,6 +99,9 @@ void UiStyleTest::formSnapshots()
     Ui::MainWindow ui;
     ui.setupUi(&window);
     prepareMain(ui);
+    WindowChrome mainChrome(&window, ui.frm_window_titlebar, ui.lbl_window_title,
+                            ui.btn_window_minimize, ui.btn_window_maximize,
+                            ui.btn_window_close);
     for (int page = 0; page < ui.stk_main->count(); ++page) {
         ui.stk_main->setCurrentIndex(page);
         ui.stepBar->setCurrentStep(page+1);
@@ -250,6 +259,9 @@ void UiStyleTest::smallMainPages()
     Ui::MainWindow ui;
     ui.setupUi(&window);
     prepareMain(ui);
+    WindowChrome mainChrome(&window, ui.frm_window_titlebar, ui.lbl_window_title,
+                            ui.btn_window_minimize, ui.btn_window_maximize,
+                            ui.btn_window_close);
     for (int page=0;page<ui.stk_main->count();++page) {
         ui.stk_main->setCurrentIndex(page);
         settle(window,QSize(1280,720));
@@ -261,6 +273,54 @@ void UiStyleTest::smallMainPages()
     QCOMPARE(ui.lbl_overview_title->font().pixelSize(),24);
     QCOMPARE(ui.lbl_rpt_title->font().pixelSize(),24);
     QCOMPARE(ui.lbl_rpt_total->font().pixelSize(),28);
+}
+
+void UiStyleTest::windowChromeState()
+{
+    QWidget window;
+    Ui::MainWindow ui;
+    ui.setupUi(&window);
+    prepareMain(ui);
+    ui.frm_window_titlebar->show();
+    window.setWindowTitle(QStringLiteral("自动对点向导 — 示例工程 【顺序转发】"));
+
+    WindowChrome chrome(&window, ui.frm_window_titlebar, ui.lbl_window_title,
+                        ui.btn_window_minimize, ui.btn_window_maximize,
+                        ui.btn_window_close);
+    QCOMPARE(ui.lbl_window_title->text(), window.windowTitle());
+    QVERIFY(!ui.btn_window_minimize->icon().isNull());
+    QVERIFY(!ui.btn_window_maximize->icon().isNull());
+    QVERIFY(!ui.btn_window_close->icon().isNull());
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    QCOMPARE(window.findChildren<QWidget *>(
+                 QStringLiteral("window_resize_handle")).size(), 8);
+#else
+    QVERIFY(window.findChildren<QWidget *>(QStringLiteral("window_resize_handle")).isEmpty());
+#endif
+
+    window.setWindowTitle(QStringLiteral("已更新标题"));
+    QCOMPARE(ui.lbl_window_title->text(), QStringLiteral("已更新标题"));
+    QCOMPARE(ui.lbl_window_title->toolTip(), QStringLiteral("已更新标题"));
+
+    window.setWindowTitle(QString(400, QLatin1Char('W')));
+    QVERIFY(window.minimumSizeHint().width() <= 800);
+    window.setWindowTitle(QStringLiteral("已更新标题"));
+
+    settle(window, QSize(1280, 720));
+    saveSnapshot(window, QStringLiteral("window-chrome"));
+    QTest::mouseClick(ui.btn_window_maximize, Qt::LeftButton);
+    QTRY_VERIFY(window.isMaximized());
+    QCOMPARE(ui.btn_window_maximize->toolTip(), QStringLiteral("还原"));
+    for (QWidget *handle : window.findChildren<QWidget *>(
+             QStringLiteral("window_resize_handle")))
+        QVERIFY(!handle->isVisible());
+
+    QTest::mouseClick(ui.btn_window_maximize, Qt::LeftButton);
+    QTRY_VERIFY(!window.isMaximized());
+    QCOMPARE(ui.btn_window_maximize->toolTip(), QStringLiteral("最大化"));
+
+    QTest::mouseClick(ui.btn_window_close, Qt::LeftButton);
+    QTRY_VERIFY(!window.isVisible());
 }
 
 void UiStyleTest::buttonRolesOnForms()
@@ -373,6 +433,9 @@ void UiStyleTest::themesAcrossForms()
     ThemeManager manager(*qApp, settings);
     QVERIFY(manager.restore());
     QWidget main; Ui::MainWindow mainUi; mainUi.setupUi(&main); prepareMain(mainUi);
+    WindowChrome mainChrome(&main, mainUi.frm_window_titlebar,
+                            mainUi.lbl_window_title, mainUi.btn_window_minimize,
+                            mainUi.btn_window_maximize, mainUi.btn_window_close);
     QDialog projects; Ui::ProjectManagerDialog ui; ui.setupUi(&projects);
     QCOMPARE(main.findChildren<ThemePreviewButton *>().size(), 1);
     QVERIFY(mainUi.btn_refresh_104_netcards);
@@ -405,6 +468,8 @@ void UiStyleTest::themesAcrossForms()
     for (int type : {1, 2, 4}) importPage.setFileStatus(type,imported,true,false);
     importPage.setFileStatus(3,ImportFileStatus(),true,false);
     const QList<QColor> backgrounds{QColor("#222d5a"),QColor("#f7f9fc"),QColor("#11171e")};
+    const QList<QColor> titleBarBackgrounds{
+        QColor("#0a235c"), QColor("#ffffff"), QColor("#11171e")};
     const QList<QColor> viewColors{QColor("#ffffff"),QColor("#1677ff"),QColor("#2383ff")};
     QImage previousIcon;
     QRect firstButtonGeometry;
@@ -430,7 +495,9 @@ void UiStyleTest::themesAcrossForms()
             settle(main,QSize(1280,720));
             QCOMPARE(main.size(),QSize(1280,720));
             QCOMPARE(mainUi.stk_main->x(),9);
-            QCOMPARE(main.grab().toImage().pixelColor(2,2),backgrounds[index]);
+            QCOMPARE(main.grab().toImage().pixelColor(2,2),titleBarBackgrounds[index]);
+            QCOMPARE(main.grab().toImage().pixelColor(2,main.height()-2),
+                     backgrounds[index]);
             saveSnapshot(main,QString("theme-%1-main-%2").arg(id).arg(page));
         }
         settle(importPage,QSize(1774,887));

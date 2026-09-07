@@ -30,6 +30,7 @@ class PerformanceMonitor;
 class Simu104Controller;
 class Simu61850Controller;
 class MasterStationSimulationController;
+class WindowChrome;
 
 /// 主窗口
 ///
@@ -88,6 +89,9 @@ private:
     /// 统一保存左右配置并应用网络，仅在成功后启动主工程 61850 服务。
     void saveAndStart61850();
     void closeEvent(QCloseEvent *event) override;
+#ifdef Q_OS_WIN
+    bool nativeEvent(const QByteArray &eventType, void *message, long *result) override;
+#endif
     /// 异步写入收口前保留工程数据库；完成后在下一轮事件循环继续关闭/切换。
     bool deferUntilSequenceStopped(const std::function<void()> &continuation);
     void refreshRecentProjectsMenu();
@@ -143,4 +147,5 @@ private:
     Simu104Controller *m_simu104Ctrl = nullptr;
     std::unique_ptr<Simu61850Controller> m_simu61850Ctrl;
     std::unique_ptr<MasterStationSimulationController> m_masterStationSimulationController;
+    std::unique_ptr<WindowChrome> m_windowChrome;
 };

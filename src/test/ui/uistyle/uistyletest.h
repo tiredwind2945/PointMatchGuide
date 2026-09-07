@@ -23,6 +23,8 @@ private slots:
     void projectMenuIconsFollowTheme();
     void themedButtonStates();
     void darkReferenceImportStates();
+    // 窗口状态切换放在最后，避免 offscreen 平台的异步状态事件影响表单几何回归。
+    void windowChromeState();
 private:
     void saveSnapshot(QWidget &widget, const QString &name);
     QString m_captureDir;

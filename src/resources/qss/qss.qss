@@ -30,6 +30,47 @@ QStackedWidget#stk_main {
     margin: 0;
 }
 
+/* Linux/Windows 主窗口由应用绘制标题栏；平台行为由 App 层窗口适配器负责。 */
+QFrame#frm_window_titlebar {
+    background: #0a235c;
+    border: 1px solid #1a4d87;
+    border-radius: 0;
+}
+
+QLabel#lbl_window_title {
+    color: #f0fcff;
+    font-size: 15px;
+    font-weight: bold;
+}
+
+QToolButton[role="windowControl"] {
+    background: transparent;
+    color: #b8ddff;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+}
+
+QToolButton[role="windowControl"]:enabled:hover {
+    background: #164b8b;
+    border-color: #3572b0;
+}
+
+QToolButton[role="windowControl"]:enabled:pressed {
+    background: #123f75;
+}
+
+QToolButton[role="windowControl"][windowAction="close"]:enabled:hover {
+    background: #ff96a6;
+    border-color: #ff96a6;
+}
+
+QToolButton[role="windowControl"][windowAction="close"]:enabled:pressed {
+    background: #4b253c;
+}
+
 /* QFrame 包含滚动区、表格和标签等派生控件，基类只做透明复位。
    不使用 QTabWidget QFrame 等后代选择器覆盖数据视图区。 */
 QFrame {

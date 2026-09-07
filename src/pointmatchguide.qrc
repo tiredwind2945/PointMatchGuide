@@ -41,6 +41,10 @@
         <file alias="projectedit.svg">resources/theme/projectedit.svg</file>
         <file alias="listremove.svg">resources/theme/listremove.svg</file>
         <file alias="projectdelete.svg">resources/theme/projectdelete.svg</file>
+        <file alias="windowminimize.svg">resources/theme/windowminimize.svg</file>
+        <file alias="windowmaximize.svg">resources/theme/windowmaximize.svg</file>
+        <file alias="windowrestore.svg">resources/theme/windowrestore.svg</file>
+        <file alias="windowclose.svg">resources/theme/windowclose.svg</file>
     </qresource>
     <qresource prefix="/import">
         <file alias="importpage.qss">resources/import/importpage.qss</file>

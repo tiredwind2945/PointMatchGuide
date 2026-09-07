@@ -8,6 +8,8 @@ endif()
 get_filename_component(PMG_STYLE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 add_executable(pmg_uistyle_test
     uistyletest.cpp uistyletest.h
+    ${PMG_STYLE_SOURCE}/ui/widgets/windowchrome.cpp
+    ${PMG_STYLE_SOURCE}/ui/widgets/windowchrome.h
     ${PMG_STYLE_SOURCE}/ui/theme/apptheme.cpp
     ${PMG_STYLE_SOURCE}/ui/theme/themedicon.cpp
     ${PMG_STYLE_SOURCE}/ui/theme/themedicon.h
@@ -18,7 +20,6 @@ add_executable(pmg_uistyle_test
     ${PMG_STYLE_SOURCE}/ui/dialogs/projecteditdialog.ui
     ${PMG_STYLE_SOURCE}/ui/dialogs/logindialog.ui
     ${PMG_STYLE_SOURCE}/ui/dialogs/usermanagerdialog.ui
-    ${PMG_STYLE_SOURCE}/ui/pages/import/masteroffsetdialog.ui
     ${PMG_STYLE_SOURCE}/ui/pages/import/importpagewidget.cpp
     ${PMG_STYLE_SOURCE}/ui/pages/import/importpagewidget.h
     ${PMG_STYLE_SOURCE}/ui/pages/import/importpagewidget.ui
@@ -51,6 +52,9 @@ add_executable(pmg_uistyle_test
     ${PMG_STYLE_SOURCE}/pointmatchguide.qrc)
 target_include_directories(pmg_uistyle_test PRIVATE ${PMG_STYLE_SOURCE})
 target_link_libraries(pmg_uistyle_test PRIVATE Qt5::Widgets Qt5::Test Qt5::Svg Qt5::Network)
+if(WIN32)
+    target_link_libraries(pmg_uistyle_test PRIVATE dwmapi)
+endif()
 target_compile_features(pmg_uistyle_test PRIVATE cxx_std_17)
 target_compile_definitions(pmg_uistyle_test PRIVATE PMG_STYLE_SOURCE_DIR="${PMG_STYLE_SOURCE}")
 if(MSVC)
@@ -64,8 +68,36 @@ if(WIN32)
     get_filename_component(PMG_STYLE_QT_ROOT "${Qt5_DIR}/../../.." ABSOLUTE)
     set_tests_properties(uistyle PROPERTIES TIMEOUT 60 LABELS "ui;regression;smoke"
         ENVIRONMENT
-            "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=${PMG_STYLE_QT_ROOT}/plugins/platforms")
+            "PATH=${PMG_STYLE_QT_ROOT}/bin;QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORM_PLUGIN_PATH=${PMG_STYLE_QT_ROOT}/plugins/platforms")
 else()
     set_tests_properties(uistyle PROPERTIES TIMEOUT 60 LABELS "ui;regression;smoke"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
+add_executable(pmg_windowchrome_test
+    windowchrometest.cpp
+    ${PMG_STYLE_SOURCE}/ui/widgets/windowchrome.cpp
+    ${PMG_STYLE_SOURCE}/ui/widgets/windowchrome.h
+    ${PMG_STYLE_SOURCE}/ui/theme/themedicon.cpp
+    ${PMG_STYLE_SOURCE}/ui/theme/themedicon.h
+    ${PMG_STYLE_SOURCE}/pointmatchguide.qrc)
+target_include_directories(pmg_windowchrome_test PRIVATE ${PMG_STYLE_SOURCE})
+target_link_libraries(pmg_windowchrome_test PRIVATE Qt5::Widgets Qt5::Test Qt5::Svg)
+target_compile_features(pmg_windowchrome_test PRIVATE cxx_std_17)
+if(MSVC)
+    target_compile_options(pmg_windowchrome_test PRIVATE /utf-8)
+endif()
+if(WIN32)
+    target_link_libraries(pmg_windowchrome_test PRIVATE dwmapi)
+endif()
+set_target_properties(pmg_windowchrome_test PROPERTIES
+    AUTOMOC ON AUTOUIC OFF AUTORCC ON)
+add_test(NAME windowchrome COMMAND pmg_windowchrome_test -o -,txt)
+if(WIN32)
+    set_tests_properties(windowchrome PROPERTIES TIMEOUT 30 LABELS "ui;regression;windows"
+        ENVIRONMENT
+            "PATH=${PMG_STYLE_QT_ROOT}/bin;QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${PMG_STYLE_QT_ROOT}/plugins/platforms")
+else()
+    set_tests_properties(windowchrome PROPERTIES TIMEOUT 30 LABELS "ui;regression"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()

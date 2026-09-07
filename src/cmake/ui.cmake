@@ -76,6 +76,8 @@ target_sources(pointmatchguide PRIVATE
     ui/widgets/framepreviewwidget.cpp
     ui/widgets/framepreviewwidget.h
     ui/widgets/numericsorttablewidgetitem.h
+    ui/widgets/windowchrome.cpp
+    ui/widgets/windowchrome.h
     ui/widgets/stepbar.cpp
     ui/widgets/stepbar.h
     ui/widgets/themepreviewbutton.cpp

@@ -221,9 +221,9 @@ target_link_libraries(pointmatchguide
 )
 if(WIN32)
     # QXlsx 由 add_subdirectory 提供；网络枚举（GetAdaptersAddresses）
-    # 与 UAC 提权（ShellExecuteW）需要系统库。
+    # 与 UAC 提权（ShellExecuteW）、自定义窗口 DWM 外观需要系统库。
     target_link_libraries(pointmatchguide PRIVATE
-        QXlsx::QXlsx ws2_32 iphlpapi shell32 advapi32 psapi)
+        QXlsx::QXlsx ws2_32 iphlpapi shell32 advapi32 psapi dwmapi)
 else()
     # QXlsx 与 Windows 一致，由 3rdparty/QXlsx 源码 add_subdirectory 提供。
     target_link_libraries(pointmatchguide PRIVATE QXlsx::QXlsx)

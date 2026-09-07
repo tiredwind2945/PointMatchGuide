@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "ui/widgets/windowchrome.h"
 #include "ui/dialogs/projectmanagerdialog.h"
 #include <QScopeGuard>
 #include "app/mainwindowcontrollerbindings.h"
@@ -192,6 +193,18 @@ void MainWindow::initUI()
 {
     this->setWindowTitle("自动对点向导");
     this->setWindowIcon(QIcon(QPixmap(":/resources/appicon.svg")));
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+    setWindowFlags(windowFlags() | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint
+                   | Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint
+                   | Qt::WindowCloseButtonHint);
+    ui->lbl_titlebar_icon->setPixmap(windowIcon().pixmap(24, 24));
+    m_windowChrome = std::make_unique<WindowChrome>(
+        this, ui->frm_window_titlebar, ui->lbl_window_title,
+        ui->btn_window_minimize, ui->btn_window_maximize, ui->btn_window_close);
+#else
+    // 当前只替换 Linux/X11 和 Windows 主窗口装饰，其他平台保留原生标题栏。
+    ui->frm_window_titlebar->hide();
+#endif
     ui->lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     // temp hide (保留 btn_login 隐藏)
     ui->btn_login->hide();
@@ -284,6 +297,15 @@ void MainWindow::initUI()
         }
     });
 }
+
+#ifdef Q_OS_WIN
+bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, long *result)
+{
+    if (m_windowChrome && m_windowChrome->nativeEvent(eventType, message, result))
+        return true;
+    return QWidget::nativeEvent(eventType, message, result);
+}
+#endif
 
 void MainWindow::initImportPage()
 {
