@@ -20,6 +20,7 @@
 #    define WIN32_LEAN_AND_MEAN
 #  endif
 #  include <windows.h>
+#  include <windowsx.h>
 #  include <dwmapi.h>
 #endif
 
@@ -54,6 +55,28 @@ private:
     Qt::Edges m_edges;
 };
 
+#ifdef Q_OS_WIN
+UINT dpiForWindow(HWND window)
+{
+    using GetDpiForWindowFunction = UINT(WINAPI *)(HWND);
+    static const auto getDpiForWindow = reinterpret_cast<GetDpiForWindowFunction>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    return getDpiForWindow ? getDpiForWindow(window) : USER_DEFAULT_SCREEN_DPI;
+}
+
+int systemMetricForDpi(int metric, UINT dpi)
+{
+    using GetSystemMetricsForDpiFunction = int(WINAPI *)(int, UINT);
+    static const auto getSystemMetricsForDpi =
+        reinterpret_cast<GetSystemMetricsForDpiFunction>(
+            GetProcAddress(GetModuleHandleW(L"user32.dll"),
+                           "GetSystemMetricsForDpi"));
+    if (getSystemMetricsForDpi)
+        return getSystemMetricsForDpi(metric, dpi);
+    return MulDiv(GetSystemMetrics(metric), int(dpi), USER_DEFAULT_SCREEN_DPI);
+}
+#endif
+
 } // namespace
 
 WindowChrome::WindowChrome(QWidget *window, QWidget *titleBar, QLabel *titleLabel,
@@ -75,7 +98,7 @@ WindowChrome::WindowChrome(QWidget *window, QWidget *titleBar, QLabel *titleLabe
     Q_ASSERT(m_closeButton);
 
     m_window->installEventFilter(this);
-#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+#ifdef Q_OS_LINUX
     m_titleBar->installEventFilter(this);
     m_titleBar->setMouseTracking(true);
 #endif
@@ -96,7 +119,7 @@ WindowChrome::WindowChrome(QWidget *window, QWidget *titleBar, QLabel *titleLabe
     connect(m_maximizeButton, &QToolButton::clicked, this, &WindowChrome::toggleMaximized);
     connect(m_closeButton, &QToolButton::clicked, m_window, &QWidget::close);
 
-#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+#ifdef Q_OS_LINUX
     createResizeHandles();
 #endif
     refreshControlIcons();
@@ -120,6 +143,9 @@ bool WindowChrome::eventFilter(QObject *watched, QEvent *event)
             QTimer::singleShot(0, this, &WindowChrome::applyPlatformStyle);
             break;
         case QEvent::WindowStateChange:
+#ifdef Q_OS_WIN
+            cancelMaximizePress();
+#endif
             updateWindowState();
             layoutResizeHandles();
             break;
@@ -140,7 +166,7 @@ bool WindowChrome::eventFilter(QObject *watched, QEvent *event)
         return QObject::eventFilter(watched, event);
     }
 
-#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+#ifdef Q_OS_LINUX
     if (watched == m_titleBar) {
         auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         switch (event->type()) {
@@ -170,13 +196,6 @@ bool WindowChrome::eventFilter(QObject *watched, QEvent *event)
             }
             break;
         case QEvent::MouseButtonRelease:
-#ifdef Q_OS_WIN
-            if (mouseEvent && mouseEvent->button() == Qt::RightButton) {
-                m_titlePressed = false;
-                showSystemMenu(mouseEvent->globalPos());
-                return true;
-            }
-#endif
             m_titlePressed = false;
             break;
         case QEvent::UngrabMouse:
@@ -205,10 +224,13 @@ void WindowChrome::applyPlatformStyle()
     m_nativeWindowId = quintptr(windowId);
 
     LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
-    // QWidget 客户区承担全部窗口绘制。WS_CAPTION 会重复绘制系统按钮，
-    // WS_THICKFRAME 会在部分 Win10/Win11 主题下留下明显灰黑边，因此都清除；
-    // 移动和八方向缩放由 QWindow 的系统交互接口发起。
-    style &= ~(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME);
+    // 保留 WS_THICKFRAME，让 DWM 继续提供阴影、圆角、贴边和系统过渡动画；
+    // WM_NCCALCSIZE 会移除它原本占用的可见非客户区，标题栏仍完全由 QWidget 绘制。
+    style &= ~(WS_CAPTION | WS_BORDER | WS_DLGFRAME);
+    if (m_window->isFullScreen())
+        style &= ~WS_THICKFRAME;
+    else
+        style |= WS_THICKFRAME;
     style |= WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
     SetWindowLongPtrW(window, GWL_STYLE, style);
     SetWindowPos(window, nullptr, 0, 0, 0, 0,
@@ -219,17 +241,13 @@ void WindowChrome::applyPlatformStyle()
     const MARGINS clientMargins{0, 0, 0, 0};
     DwmExtendFrameIntoClientArea(window, &clientMargins);
 
-    // 新属性在 Win10 返回 E_INVALIDARG，忽略即可；Win11 使用应用主题和圆角，
-    // 并关闭 DWM 额外绘制的一像素外框。
+    // 新属性在 Win10 返回 E_INVALIDARG，忽略即可；Win11 使用应用主题和圆角。
     const BOOL darkMode = m_window->palette().color(QPalette::Window).lightness() < 128;
     DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(20), &darkMode,
                           sizeof(darkMode));
     const int roundCorners = 2; // DWMWCP_ROUND，Windows 11 Build 22000+
     DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(33), &roundCorners,
                           sizeof(roundCorners));
-    const COLORREF noBorder = 0xFFFFFFFE; // DWMWA_COLOR_NONE
-    DwmSetWindowAttribute(window, static_cast<DWMWINDOWATTRIBUTE>(34), &noBorder,
-                          sizeof(noBorder));
 #endif
 }
 
@@ -323,6 +341,47 @@ void WindowChrome::showSystemMenu(const QPoint &globalPosition)
 #endif
 }
 
+#ifdef Q_OS_WIN
+QPoint WindowChrome::fromNativeClientPosition(const QPoint &position) const
+{
+    // 只转换客户区局部坐标，避免混合 DPI 屏幕原点参与缩放。
+    const qreal scale = m_window->devicePixelRatioF();
+    return QPoint(int(std::floor(position.x() / scale)),
+                  int(std::floor(position.y() / scale)));
+}
+
+void WindowChrome::setMaximizeHovered(bool hovered)
+{
+    if (!m_maximizeButton || m_maximizeHovered == hovered)
+        return;
+    m_maximizeHovered = hovered;
+    m_maximizeButton->setAttribute(Qt::WA_UnderMouse, hovered);
+    QEvent event(hovered ? QEvent::Enter : QEvent::Leave);
+    QApplication::sendEvent(m_maximizeButton, &event);
+    m_maximizeButton->update();
+}
+
+void WindowChrome::cancelMaximizePress()
+{
+    const bool pressed = m_maximizePressed;
+    m_maximizePressed = false;
+    if (m_maximizeButton)
+        m_maximizeButton->setDown(false);
+    setMaximizeHovered(false);
+    const HWND window = reinterpret_cast<HWND>(m_nativeWindowId);
+    if (pressed && GetCapture() == window)
+        ReleaseCapture();
+}
+
+bool WindowChrome::containsWidgetAt(QWidget *widget, const QPoint &windowPosition) const
+{
+    if (!m_window || !widget || !widget->isVisible())
+        return false;
+    const QPoint widgetPosition = widget->mapFrom(m_window, windowPosition);
+    return widget->rect().contains(widgetPosition);
+}
+#endif
+
 void WindowChrome::updateWindowState()
 {
     if (!m_window)
@@ -369,6 +428,11 @@ bool WindowChrome::nativeEvent(const QByteArray &eventType, void *message, long 
         return false;
 
     switch (nativeMessage->message) {
+    case WM_NCCALCSIZE:
+        // 保留 WS_THICKFRAME 的 DWM/Aero 能力，但不为系统粗边框预留客户区内缩。
+        // 返回完整建议矩形，使 QWidget 从窗口左上角开始绘制。
+        *result = 0;
+        return true;
     case WM_GETMINMAXINFO: {
         auto *minMaxInfo = reinterpret_cast<MINMAXINFO *>(nativeMessage->lParam);
         MONITORINFO monitorInfo{sizeof(MONITORINFO)};
@@ -388,6 +452,138 @@ bool WindowChrome::nativeEvent(const QByteArray &eventType, void *message, long 
         *result = 0;
         return true;
     }
+    case WM_NCHITTEST: {
+        if (m_window->isFullScreen()) {
+            *result = HTCLIENT;
+            return true;
+        }
+        const POINT screenPosition{GET_X_LPARAM(nativeMessage->lParam),
+                                   GET_Y_LPARAM(nativeMessage->lParam)};
+        POINT clientPosition = screenPosition;
+        if (!ScreenToClient(window, &clientPosition))
+            break;
+        const QPoint windowPosition = fromNativeClientPosition(
+            QPoint(clientPosition.x, clientPosition.y));
+        // 控件优先于边缘命中，避免标题按钮上缘被系统缩放带截走。
+        if (containsWidgetAt(m_maximizeButton, windowPosition)) {
+            *result = m_maximizeButton->isEnabled() ? HTMAXBUTTON : HTCLIENT;
+            return true;
+        }
+        if (containsWidgetAt(m_minimizeButton, windowPosition)
+            || containsWidgetAt(m_closeButton, windowPosition)) {
+            *result = HTCLIENT;
+            return true;
+        }
+        RECT windowRect{};
+        if (!GetWindowRect(window, &windowRect))
+            break;
+
+        if (!IsZoomed(window)) {
+            const UINT dpi = dpiForWindow(window);
+            const int horizontalBorder = systemMetricForDpi(SM_CXSIZEFRAME, dpi)
+                + systemMetricForDpi(SM_CXPADDEDBORDER, dpi);
+            const int verticalBorder = systemMetricForDpi(SM_CYSIZEFRAME, dpi)
+                + systemMetricForDpi(SM_CXPADDEDBORDER, dpi);
+            const bool left = screenPosition.x < windowRect.left + horizontalBorder;
+            const bool right = screenPosition.x >= windowRect.right - horizontalBorder;
+            const bool top = screenPosition.y < windowRect.top + verticalBorder;
+            const bool bottom = screenPosition.y >= windowRect.bottom - verticalBorder;
+            if (top && left) { *result = HTTOPLEFT; return true; }
+            if (top && right) { *result = HTTOPRIGHT; return true; }
+            if (bottom && left) { *result = HTBOTTOMLEFT; return true; }
+            if (bottom && right) { *result = HTBOTTOMRIGHT; return true; }
+            if (left) { *result = HTLEFT; return true; }
+            if (right) { *result = HTRIGHT; return true; }
+            if (top) { *result = HTTOP; return true; }
+            if (bottom) { *result = HTBOTTOM; return true; }
+        }
+
+        if (containsWidgetAt(m_titleBar, windowPosition)) {
+            *result = HTCAPTION;
+            return true;
+        }
+        *result = HTCLIENT;
+        return true;
+    }
+    case WM_NCMOUSEMOVE: {
+        setMaximizeHovered(nativeMessage->wParam == HTMAXBUTTON);
+        TRACKMOUSEEVENT tracking{sizeof(TRACKMOUSEEVENT), TME_LEAVE | TME_NONCLIENT,
+                                 window, 0};
+        TrackMouseEvent(&tracking);
+        // 保留 DWM 的悬停处理，使 Win11 能显示 Snap Layouts。
+        LRESULT dwmResult = 0;
+        if (DwmDefWindowProc(window, nativeMessage->message, nativeMessage->wParam,
+                             nativeMessage->lParam, &dwmResult)) {
+            *result = long(dwmResult);
+            return true;
+        }
+        break;
+    }
+    case WM_NCMOUSELEAVE: {
+        setMaximizeHovered(false);
+        LRESULT dwmResult = 0;
+        if (DwmDefWindowProc(window, nativeMessage->message, nativeMessage->wParam,
+                             nativeMessage->lParam, &dwmResult)) {
+            *result = long(dwmResult);
+            return true;
+        }
+        break;
+    }
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+        if (nativeMessage->wParam == HTMAXBUTTON && m_maximizeButton
+            && m_maximizeButton->isEnabled()) {
+            m_maximizePressed = true;
+            m_maximizeButton->setDown(true);
+            SetCapture(window);
+            *result = 0;
+            return true;
+        }
+        break;
+    case WM_MOUSEMOVE:
+        if (m_maximizePressed) {
+            const QPoint position = fromNativeClientPosition(QPoint(
+                GET_X_LPARAM(nativeMessage->lParam), GET_Y_LPARAM(nativeMessage->lParam)));
+            const bool inside = containsWidgetAt(m_maximizeButton, position);
+            setMaximizeHovered(inside);
+            m_maximizeButton->setDown(inside);
+            *result = 0;
+            return true;
+        }
+        break;
+    case WM_LBUTTONUP:
+    case WM_NCLBUTTONUP:
+        if (m_maximizePressed) {
+            POINT position{GET_X_LPARAM(nativeMessage->lParam),
+                           GET_Y_LPARAM(nativeMessage->lParam)};
+            const bool valid = nativeMessage->message == WM_LBUTTONUP
+                || ScreenToClient(window, &position);
+            const bool click = valid && containsWidgetAt(m_maximizeButton,
+                fromNativeClientPosition(QPoint(position.x, position.y)));
+            cancelMaximizePress();
+            // 客户区按钮仍通过 clicked 信号执行动作，避免系统和 Qt 各切换一次。
+            if (click && m_maximizeButton)
+                m_maximizeButton->click();
+            *result = 0;
+            return true;
+        }
+        break;
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+        cancelMaximizePress();
+        break;
+    case WM_ACTIVATE:
+        if (LOWORD(nativeMessage->wParam) == WA_INACTIVE)
+            cancelMaximizePress();
+        break;
+    case WM_NCRBUTTONUP:
+        if (nativeMessage->wParam == HTCAPTION) {
+            showSystemMenu(QPoint(GET_X_LPARAM(nativeMessage->lParam),
+                                  GET_Y_LPARAM(nativeMessage->lParam)));
+            *result = 0;
+            return true;
+        }
+        break;
     case WM_DWMCOMPOSITIONCHANGED:
     case WM_THEMECHANGED:
     case WM_SETTINGCHANGE:

@@ -97,8 +97,13 @@
 
 - 主窗口内容区维持 9px 边距，`stk_main` 不额外叠加 QSS padding。Linux/X11 与 Windows
   主窗口使用贴合窗口边缘的应用内 46px 标题栏，支持拖动、双击最大化、八方向缩放及
-  最小化/还原/关闭；Windows 不保留系统粗边框，缩放由 Qt 系统交互接口发起，并继续支持
-  系统菜单。工程管理窗口和其他平台继续使用原生系统标题栏。
+  最小化/还原/关闭；Windows 保留 DWM 可缩放窗口样式以支持系统阴影、圆角、贴边和过渡动画，
+  通过原生客户区计算隐藏可见系统粗边框，并继续支持系统菜单。工程管理窗口和其他平台
+  继续使用原生系统标题栏。
+- Windows 原生命中先将屏幕坐标转换为客户区局部像素，再按窗口 DPR 转为 Qt 逻辑坐标；
+  最大化按钮返回 `HTMAXBUTTON`，并处理原生悬停、捕获、点击与取消，以接入 Win11 Snap Layouts。
+  系统动画、阴影和贴靠菜单仍受 Windows 版本、桌面合成与用户设置影响；自动回归覆盖
+  100%/125%/150%/200% 缩放下的消息交互和客户区边界，不代替 Win10/Win11 实机视觉验收。
 - 每次打开五步向导工程后，主窗口自动最大化，允许用户手动还原；工程管理窗口和主站模拟独立工作台保持原有显示行为。
 - 主窗口工作流顶栏按 Logo、步骤条、日志、全部应用排列，不再显示变电站名称；工程名与模式
   保留在窗口标题栏（Linux/Windows 为应用内标题栏，其他平台为原生标题栏）。
@@ -121,12 +126,15 @@
 测试只实例化真实 Designer 表单和纯展示控件，不启动主程序、访问工程数据库或连接协议服务。
 
 ```sh
-cmake -S src/test/uistyle -B <临时测试目录> -DCMAKE_PREFIX_PATH=<Qt5安装目录>
-cmake --build <临时测试目录> --target pmg_uistyle_test
-ctest --test-dir <临时测试目录> --output-on-failure
+cmake -S src/test/ui/uistyle -B <临时测试目录> -DCMAKE_PREFIX_PATH=<Qt5安装目录>
+cmake --build <临时测试目录> --config Release --target pmg_uistyle_test pmg_windowchrome_test
+ctest --test-dir <临时测试目录> -C Release -R "^(uistyle|windowchrome|windowchrome-dpi-.*)$" --output-on-failure
 ```
 
-Windows 请在 MSVC 开发环境中运行测试构建。测试默认使用 offscreen，Windows 自动加载系统中文字体；
+Windows 请在 MSVC 开发环境中运行测试构建。样式测试使用 offscreen，Windows 自动加载系统中文字体；
+`windowchrome` 与四档 `windowchrome-dpi-*` 使用 Windows 原生窗口插件，DPI 用例的 QtTest
+明细保存在测试构建目录的 `windowchrome-dpi-<倍率>.txt`。测试原生窗口消息、点击取消、
+负坐标原点、八方向命中、最大化/还原客户区边界与全屏状态；不启动主程序。
 也可通过 `PMG_STYLE_FONT` 指定字体，通过 `PMG_STYLE_CAPTURE_DIR` 保存截图。
 `PMG_STYLE_QSS` 仅用于诊断对比，不改变产品的资源加载方式。
 

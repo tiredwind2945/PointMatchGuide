@@ -97,6 +97,14 @@ if(WIN32)
     set_tests_properties(windowchrome PROPERTIES TIMEOUT 30 LABELS "ui;regression;windows"
         ENVIRONMENT
             "PATH=${PMG_STYLE_QT_ROOT}/bin;QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${PMG_STYLE_QT_ROOT}/plugins/platforms")
+    foreach(scale IN ITEMS 1 1.25 1.5 2)
+        add_test(NAME windowchrome-dpi-${scale} COMMAND pmg_windowchrome_test
+            -o "${CMAKE_CURRENT_BINARY_DIR}/windowchrome-dpi-${scale}.txt,txt")
+        set_tests_properties(windowchrome-dpi-${scale} PROPERTIES
+            TIMEOUT 30 RUN_SERIAL TRUE LABELS "ui;regression;windows"
+            ENVIRONMENT
+                "PATH=${PMG_STYLE_QT_ROOT}/bin;QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${PMG_STYLE_QT_ROOT}/plugins/platforms;QT_SCALE_FACTOR=${scale}")
+    endforeach()
 else()
     set_tests_properties(windowchrome PROPERTIES TIMEOUT 30 LABELS "ui;regression"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

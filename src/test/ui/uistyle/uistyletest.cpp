@@ -291,7 +291,7 @@ void UiStyleTest::windowChromeState()
     QVERIFY(!ui.btn_window_minimize->icon().isNull());
     QVERIFY(!ui.btn_window_maximize->icon().isNull());
     QVERIFY(!ui.btn_window_close->icon().isNull());
-#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
+#ifdef Q_OS_LINUX
     QCOMPARE(window.findChildren<QWidget *>(
                  QStringLiteral("window_resize_handle")).size(), 8);
 #else

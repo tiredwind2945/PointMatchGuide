@@ -11,8 +11,8 @@ class QWidget;
 
 /// 顶层应用窗口自定义标题栏的跨平台行为适配。
 ///
-/// 标题栏视觉由 MainWindow 的 .ui 定义。Linux 和 Windows 均通过 Qt 系统接口
-/// 发起窗口移动与缩放；Windows 原生消息只补齐最大化尺寸等平台行为。
+/// 标题栏视觉由 MainWindow 的 .ui 定义。Linux 通过 Qt 系统接口移动和缩放；
+/// Windows 保留 DWM 可缩放窗口样式，并通过原生命中测试隐藏系统边框、恢复 Aero 行为。
 class WindowChrome final : public QObject
 {
 public:
@@ -29,6 +29,14 @@ protected:
 
 private:
     void applyPlatformStyle();
+#ifdef Q_OS_WIN
+    bool containsWidgetAt(QWidget *widget, const QPoint &windowPosition) const;
+    QPoint fromNativeClientPosition(const QPoint &position) const;
+    void setMaximizeHovered(bool hovered);
+    void cancelMaximizePress();
+    bool m_maximizePressed = false;
+    bool m_maximizeHovered = false;
+#endif
     void createResizeHandles();
     void layoutResizeHandles();
     void refreshControlIcons();
