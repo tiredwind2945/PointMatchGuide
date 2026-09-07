@@ -413,6 +413,6 @@ target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Concurrent
     Qt5::Core Qt5::Widgets Qt5::Svg Qt5::Sql Qt5::Network QXlsx::QXlsx
     PowerComm::IEC104 PowerComm::IEC61850 PowerComm::FileTransfer PowerComm::Data
-    PowerComm::TimeSync PowerComm::PlatformHelpers)
+    PowerComm::TimeSync PowerComm::PlatformHelpers PowerComm::EquipmentIcons)
 
 add_subdirectory(test/pointmatch/sequenceforwardingselection)

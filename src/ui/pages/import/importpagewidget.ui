@@ -1,33 +1,48 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>ImportPageWidget</class>
- <!-- 参考图四列文件表；滚动区域在小窗口下保持所有操作可达。 -->
  <widget class="QWidget" name="ImportPageWidget">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>101</width>
+    <height>101</height>
+   </rect>
+  </property>
   <layout class="QVBoxLayout" name="vl_page">
+   <property name="spacing">
+    <number>0</number>
+   </property>
    <property name="leftMargin">
-    <number>16</number>
+    <number>0</number>
    </property>
    <property name="topMargin">
-    <number>16</number>
+    <number>0</number>
    </property>
    <property name="rightMargin">
-    <number>16</number>
+    <number>0</number>
    </property>
    <property name="bottomMargin">
-    <number>16</number>
-   </property>
-   <property name="spacing">
     <number>0</number>
    </property>
    <item>
     <widget class="QScrollArea" name="sa_import">
-     <property name="widgetResizable">
-      <bool>true</bool>
-     </property>
      <property name="frameShape">
       <enum>QFrame::NoFrame</enum>
      </property>
+     <property name="widgetResizable">
+      <bool>true</bool>
+     </property>
      <widget class="QWidget" name="w_import_table">
+      <property name="geometry">
+       <rect>
+        <x>0</x>
+        <y>0</y>
+        <width>880</width>
+        <height>496</height>
+       </rect>
+      </property>
       <property name="minimumSize">
        <size>
         <width>880</width>
@@ -35,6 +50,9 @@
        </size>
       </property>
       <layout class="QVBoxLayout" name="vl_table" stretch="211,193,192,166">
+       <property name="spacing">
+        <number>0</number>
+       </property>
        <property name="leftMargin">
         <number>1</number>
        </property>
@@ -47,20 +65,17 @@
        <property name="bottomMargin">
         <number>1</number>
        </property>
-       <property name="spacing">
-        <number>0</number>
-       </property>
        <item>
-        <widget class="ImportFileRow" name="row_scd"></widget>
+        <widget class="ImportFileRow" name="row_scd" native="true"/>
        </item>
        <item>
-        <widget class="ImportFileRow" name="row_rcd"></widget>
+        <widget class="ImportFileRow" name="row_rcd" native="true"/>
        </item>
        <item>
-        <widget class="ImportFileRow" name="row_master"></widget>
+        <widget class="ImportFileRow" name="row_master" native="true"/>
        </item>
        <item>
-        <widget class="ImportFileRow" name="row_cime"></widget>
+        <widget class="ImportFileRow" name="row_cime" native="true"/>
        </item>
       </layout>
      </widget>
@@ -76,6 +91,6 @@
    <container>1</container>
   </customwidget>
  </customwidgets>
- <resources />
- <connections />
+ <resources/>
+ <connections/>
 </ui>
