@@ -41,6 +41,13 @@ void WindowChromeTest::nativeWindowBehavior_data()
     QTest::addColumn<QPoint>("origin");
     QTest::newRow("primary") << QPoint(80, 80);
     QTest::newRow("negative-origin") << QPoint(-350, -100);
+    for (QScreen *screen : QGuiApplication::screens()) {
+        // 无任务栏副屏的工作区等于整屏，Qt 5.15 会把原生最大化同时标记为全屏。
+        if (screen->availableGeometry() == screen->geometry()) {
+            const QByteArray name = "unreserved-screen-" + screen->name().toUtf8();
+            QTest::newRow(name.constData()) << screen->geometry().topLeft() + QPoint(20, 20);
+        }
+    }
 }
 
 void WindowChromeTest::nativeWindowBehavior()
@@ -219,6 +226,14 @@ void WindowChromeTest::nativeWindowBehavior()
     QCOMPARE(clientRect.right, monitor.rcWork.right - monitor.rcWork.left);
     QCOMPARE(clientRect.bottom, monitor.rcWork.bottom - monitor.rcWork.top);
     QCOMPARE(hitTest(QPoint(1, 1)), LRESULT(HTCAPTION));
+    QCOMPARE(hitTest(maximizePosition()), LRESULT(HTMAXBUTTON));
+    // 主题变化会延迟重设原生样式，不得因 Qt 的全屏标记丢掉最大化窗口的边框身份。
+    SendMessageW(nativeWindow, WM_THEMECHANGED, 0, 0);
+    QTest::qWait(50);
+    QVERIFY(IsZoomed(nativeWindow));
+    QVERIFY(GetWindowLongPtrW(nativeWindow, GWL_STYLE) & WS_THICKFRAME);
+    QCOMPARE(hitTest(QPoint(1, 1)), LRESULT(HTCAPTION));
+    QCOMPARE(hitTest(maximizePosition()), LRESULT(HTMAXBUTTON));
 
     pressMaximize();
     releaseAt(maximizePosition());

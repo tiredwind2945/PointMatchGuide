@@ -227,7 +227,9 @@ void WindowChrome::applyPlatformStyle()
     // 保留 WS_THICKFRAME，让 DWM 继续提供阴影、圆角、贴边和系统过渡动画；
     // WM_NCCALCSIZE 会移除它原本占用的可见非客户区，标题栏仍完全由 QWidget 绘制。
     style &= ~(WS_CAPTION | WS_BORDER | WS_DLGFRAME);
-    if (m_window->isFullScreen())
+    // Qt 5.15 按几何判断全屏：无任务栏副屏上的最大化窗口也会同时带
+    // WindowFullScreen。原生 WS_MAXIMIZE 状态优先，不能撤销其缩放框架。
+    if (m_window->isFullScreen() && !IsZoomed(window))
         style &= ~WS_THICKFRAME;
     else
         style |= WS_THICKFRAME;
@@ -453,7 +455,9 @@ bool WindowChrome::nativeEvent(const QByteArray &eventType, void *message, long 
         return true;
     }
     case WM_NCHITTEST: {
-        if (m_window->isFullScreen()) {
+        // 工作区等于整屏时，Qt 可同时报告 Maximized 和 FullScreen；此时
+        // 仍须保留标题栏拖动及最大化按钮命中，只在真正全屏时关闭装饰交互。
+        if (m_window->isFullScreen() && !IsZoomed(window)) {
             *result = HTCLIENT;
             return true;
         }
