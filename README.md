@@ -201,6 +201,12 @@ cmake --build .build/release --target pointmatchguide --parallel
 
 测试源码按生产模块镜像放在 `src/test/<module>`，模块目标清单位于 `src/test/cmake`；`src/test/tests.cmake` 仅按稳定顺序加载这些清单。顶层 CMake 在 `BUILD_TESTING=ON` 时启用测试。建议使用独立构建目录和产物目录，避免切换测试开关或覆盖日常主程序产物。
 
+### 共享工程测试数据
+
+同级仓库 `../powercommtestdata` 统一保存本项目与其他 PowerComm 工程复用的 SCD、RCD、CIM/E、点表和历史事件等工程样本，可用于导入、校验、映射重建、跨文件关联和大文件人工验证。选择样本时以该仓库 `archive_manifest.csv` 中的稳定 ID 和 `CurrentPath` 为准，并核对 SHA-256；不要把共享工程文件复制到本仓库的 `testfile/` 或测试目录，也不要写死开发机绝对路径。
+
+本仓库已有的 `testfile/` 和 `src/test/` 夹具继续服务独立构建及可重复的自动化测试，并保持最小、合成或脱敏。需要共享样本的本地或集成验证应显式准备同级仓库；新增、归类、改名及测试用途统一在 `powercommtestdata` 中维护，并遵循其 README 与 `SAMPLE_INDEX.md`。
+
 本机 Windows 配置提供 `msvc2019-tests` 预设，复用 Release 工具链及环境，测试产物位于 `.build/msvc2019-tests/artifacts`。从仓库根目录执行：
 
 ```powershell
