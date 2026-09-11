@@ -5,7 +5,7 @@
   <property name="windowTitle"><string>扫码导出日志</string></property>
   <layout class="QVBoxLayout" name="verticalLayout">
    <item><widget class="QLabel" name="lbl_file"><property name="textFormat"><enum>Qt::PlainText</enum></property><property name="text"><string>正在准备日志包…</string></property></widget></item>
-   <item><widget class="QLabel" name="lbl_instruction"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>请使用支持 PCQR/1 的接收端扫描。二维码循环播放，漏帧会在下一轮补齐；接收端提示校验完成后即可关闭。普通扫码软件无法接收此日志包。</string></property></widget></item>
+   <item><widget class="QLabel" name="lbl_instruction"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>请使用支持 PCQR/1 的接收端扫描。二维码循环播放，漏帧会在下一轮补齐；接收端提示校验完成后即可关闭。普通扫码软件可以识别二维码，但不能还原此日志包。</string></property></widget></item>
    <item><widget class="QLabel" name="lbl_qr"><property name="minimumSize"><size><width>440</width><height>440</height></size></property><property name="alignment"><set>Qt::AlignCenter</set></property><property name="text"><string>正在生成二维码…</string></property></widget></item>
    <item><widget class="QLabel" name="lbl_status"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>正在准备…</string></property></widget></item>
    <item><layout class="QHBoxLayout" name="controlsLayout">

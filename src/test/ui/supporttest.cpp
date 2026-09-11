@@ -131,9 +131,11 @@ private slots:
             QVERIFY(decoded.isValid());
             const auto &bytes = decoded.bytes();
             const QByteArray raw(reinterpret_cast<const char *>(bytes.data()), int(bytes.size()));
-            QCOMPARE(raw, frame.frame);
-            if (!dropped && quint8(raw[5]) == 2) { dropped = true; continue; }
-            QVERIFY(receiver.pushFrame(raw) != ReceiveResult::Rejected);
+            QVERIFY(raw.startsWith("PCQR1:"));
+            const QByteArray decodedFrame = QByteArray::fromBase64(raw.mid(6));
+            QCOMPARE(decodedFrame, frame.frame);
+            if (!dropped && quint8(decodedFrame[5]) == 2) { dropped = true; continue; }
+            QVERIFY(receiver.pushFrame(decodedFrame) != ReceiveResult::Rejected);
         }
         QVERIFY(dropped);
         QVERIFY(receiver.isComplete());
