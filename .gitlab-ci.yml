@@ -48,14 +48,14 @@ build_qt5:
         make -j"$(nproc)"
         cd ..
       fi
-    - |
-      found=0
-      while IFS= read -r -d '' binary; do
-        cp "$binary" package/
-        found=1
-      done < <(find install/bin build -type f -perm -111 ! -name '*.so' ! -name '*.so.*' ! -name '*.a' -print0 2>/dev/null)
-      test "$found" -eq 1 || { echo '未找到可执行文件'; exit 1; }
-      ls -lh package
+         - |
+           test -x install/bin/pointmatchguide || {
+             echo '未找到 install/bin/pointmatchguide';
+             find install/bin -maxdepth 1 -type f -printf '%f\n' 2>/dev/null || true;
+             exit 1;
+           }
+           cp install/bin/pointmatchguide package/
+           ls -lh package
   artifacts:
     when: always
     expire_in: 7 days
