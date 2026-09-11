@@ -22,7 +22,7 @@ build_qt5:
     - rm -rf build package ../powercommcore ../powercomm-platform
     - mkdir -p build package
     - |
-      git config --global url."http://gitlab-ci-token:${CI_JOB_TOKEN}@172.18.87.100:8090/".insteadOf "${CI_SERVER_URL%/}/"
+      git config --global credential.helper '!f() { echo username=$GITLAB_DEPENDENCY_USER; echo password=$GITLAB_DEPENDENCY_PASSWORD; }; f'
       git clone --depth 1 "${CI_SERVER_URL%/}/jwang3/powercommcore.git" ../powercommcore
       git clone --depth 1 "${CI_SERVER_URL%/}/jwang3/powercomm-platform.git" ../powercomm-platform
     - |
