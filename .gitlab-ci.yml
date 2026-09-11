@@ -48,14 +48,14 @@ build_qt5:
         make -j"$(nproc)"
         cd ..
       fi
-         - |
-           test -x install/bin/pointmatchguide || {
-             echo '未找到 install/bin/pointmatchguide';
-             find install/bin -maxdepth 1 -type f -printf '%f\n' 2>/dev/null || true;
-             exit 1;
-           }
-           cp install/bin/pointmatchguide package/
-           ls -lh package
+    - |
+      test -x install/bin/pointmatchguide || {
+        echo '未找到 install/bin/pointmatchguide';
+        find install/bin -maxdepth 1 -type f -printf '%f\n' 2>/dev/null || true;
+        exit 1;
+      }
+      cp install/bin/pointmatchguide package/
+      ls -lh package
   artifacts:
     when: always
     expire_in: 7 days
