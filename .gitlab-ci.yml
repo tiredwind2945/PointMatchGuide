@@ -9,6 +9,8 @@ variables:
 
 build_qt5:
   stage: build
+  tags:
+    - qt5-ubuntu20
   image:
     name: $BUILD_IMAGE
     pull_policy: if-not-present
@@ -62,6 +64,8 @@ build_qt5:
 
 publish_to_nextcloud:
   stage: publish
+  tags:
+    - qt5-ubuntu20
   image:
     name: $BUILD_IMAGE
     pull_policy: if-not-present
