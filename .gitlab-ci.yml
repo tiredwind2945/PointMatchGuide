@@ -49,12 +49,10 @@ build_qt5:
         cd ..
       fi
     - |
-      test -x install/bin/pointmatchguide || {
-        echo '未找到 install/bin/pointmatchguide';
-        find install/bin -maxdepth 1 -type f -printf '%f\n' 2>/dev/null || true;
-        exit 1;
-      }
-      cp install/bin/pointmatchguide package/
+      bash packaging/package_linux.sh --out="$CI_PROJECT_DIR/package-output"
+      package_file="$(find package-output -maxdepth 1 -type f -name '*.run' -print -quit)"
+      test -n "$package_file" || { echo '未生成 Linux .run 发布包'; exit 1; }
+      cp "$package_file" package/
       ls -lh package
   artifacts:
     when: always
