@@ -50,6 +50,8 @@ build-linux-qt5:
     when: always
     paths:
       - install/bin/pointmatchguide
+      - install/bin/libZXing.so*
+      - install/bin/libQXlsxQt5.so*
       - .build/gitlab-linux/support-results.txt
 
 release-linux:
