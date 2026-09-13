@@ -430,6 +430,13 @@ bool WindowChrome::nativeEvent(const QByteArray &eventType, void *message, long 
         return false;
 
     switch (nativeMessage->message) {
+    case WM_NCACTIVATE:
+        // WS_THICKFRAME 保留系统交互，但边框由客户区绘制。失活时默认过程会
+        // 重画灰色系统框架；lParam=-1 仅禁止这次非客户区重绘，不阻止激活切换。
+        // 最小化窗口按 Win32 契约交还默认图标/标题处理。
+        *result = long(DefWindowProcW(window, WM_NCACTIVATE, nativeMessage->wParam,
+                                     IsIconic(window) ? nativeMessage->lParam : LPARAM(-1)));
+        return true;
     case WM_NCCALCSIZE:
         // 保留 WS_THICKFRAME 的 DWM/Aero 能力，但不为系统粗边框预留客户区内缩。
         // 返回完整建议矩形，使 QWidget 从窗口左上角开始绘制。
