@@ -1,15 +1,8 @@
 #pragma once
 
-#include <QString>
+#include <powercomm/common/pointtype.h>
 
-/// 全工程统一的点类型编号，避免在导入、校验、对点和报告中重复定义魔法值。
-namespace PointType {
-constexpr int Unknown = 0;
-constexpr int YX = 1;
-constexpr int YC = 2;
-constexpr int YK = 3;
-constexpr int YT = 4;
-}
+#include <QString>
 
 /// 点类型编号转换为界面和报告使用的中文名。
 inline QString pointTypeName(int type)

@@ -7,7 +7,7 @@ target_include_directories(pmg_pointtype_test PRIVATE
     ${PROJECT_SOURCE_DIR}
 
 )
-target_link_libraries(pmg_pointtype_test PRIVATE Qt5::Core)
+target_link_libraries(pmg_pointtype_test PRIVATE Qt5::Core PowerComm::Common)
 add_test(NAME pointtype COMMAND pmg_pointtype_test)
 
 add_executable(pmg_importdatabaseconnection_test
