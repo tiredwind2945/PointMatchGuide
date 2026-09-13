@@ -113,14 +113,16 @@ private slots:
         QByteArray data(1400, '\0');
         for (int i = 0; i < data.size(); ++i)
             data[i] = char(i & 255);
-        QrTransferSender sender;
+        SenderOptions senderOptions;
+        senderOptions.chunkBytes = 64;
+        QrTransferSender sender(senderOptions);
         ReceiverOptions options;
         options.allowedApplicationTags = QStringList{QStringLiteral("LOG")};
         QrTransferReceiver receiver(options);
         QVERIFY(sender.openData(data, "logs.zip", "LOG"));
         // Discard the first DATA image: the next full round must recover it without feedback.
         bool dropped = false;
-        for (int i = 0; i < 20 && !receiver.isComplete(); ++i) {
+        for (int i = 0; i < 40 && !receiver.isComplete(); ++i) {
             const auto frame = sender.nextFrame();
             const auto encoded = QrFrameImage::encode(frame.frame);
             QVERIFY2(encoded.error.isEmpty(), qPrintable(encoded.error));

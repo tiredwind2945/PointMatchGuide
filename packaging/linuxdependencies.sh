@@ -5,12 +5,12 @@
 collect_application_runtime() {
     local executable="$1"
     local destination="$2"
-    local qt_dir="$3"
+    local qt_lib_dir="$3"
     local executable_dir="$(dirname "$executable")"
     local dependencies=""
     local name="" arrow="" resolved=""
 
-    if ! dependencies="$(LC_ALL=C LD_LIBRARY_PATH="$executable_dir:$executable_dir/../lib:${qt_dir:+$qt_dir/lib:}${LD_LIBRARY_PATH:-}" \
+    if ! dependencies="$(LC_ALL=C LD_LIBRARY_PATH="$executable_dir:$executable_dir/../lib:${qt_lib_dir:+$qt_lib_dir:}${LD_LIBRARY_PATH:-}" \
         ldd "$executable" 2>&1)"; then
         echo "错误：无法检查主程序动态依赖：$dependencies" >&2
         return 1

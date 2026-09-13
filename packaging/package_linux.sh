@@ -32,6 +32,8 @@ BUILD=0
 DIR_ONLY=0
 OUT_DIR=""
 QT_DIR=""
+QT_LIB_DIR=""
+QT_PLUGIN_DIR=""
 for arg in "$@"; do
     case "$arg" in
         --build)  BUILD=1 ;;
@@ -68,7 +70,7 @@ copy_input_plugin_dependencies() {
                 ;;
         esac
     done < <(
-        LD_LIBRARY_PATH="${QT_DIR:+$QT_DIR/lib:}${LD_LIBRARY_PATH:-}" \
+        LD_LIBRARY_PATH="${QT_LIB_DIR:+$QT_LIB_DIR:}${LD_LIBRARY_PATH:-}" \
             ldd "$plugin" 2>/dev/null | awk '/=> \/.*\// {print $3}'
     )
 }
@@ -82,11 +84,13 @@ find_fcitx_input_plugin() {
     local candidate=""
     local candidates=()
 
+    if [ -n "$QT_PLUGIN_DIR" ]; then
+        candidates+=(
+            "$QT_PLUGIN_DIR/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
+        )
+    fi
     if [ -n "$QT_DIR" ]; then
         qt_tool_root="$(dirname "$(dirname "$QT_DIR")")"
-        candidates+=(
-            "$QT_DIR/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
-        )
     fi
     if command -v qmake >/dev/null 2>&1; then
         qmake_plugin_root="$(qmake -query QT_INSTALL_PLUGINS 2>/dev/null || true)"
@@ -131,12 +135,12 @@ collect_input_method_plugins() {
     local target_dir="$BIN_DIR/plugins/platforminputcontexts"
 
     mkdir -p "$target_dir"
-    if [ -n "$QT_DIR" ] && [ -d "$QT_DIR/plugins/platforminputcontexts" ]; then
+    if [ -n "$QT_PLUGIN_DIR" ] && [ -d "$QT_PLUGIN_DIR/platforminputcontexts" ]; then
         for plugin_name in \
             libcomposeplatforminputcontextplugin.so \
             libibusplatforminputcontextplugin.so
         do
-            plugin="$QT_DIR/plugins/platforminputcontexts/$plugin_name"
+            plugin="$QT_PLUGIN_DIR/platforminputcontexts/$plugin_name"
             [ -f "$plugin" ] || continue
             cp -Lf "$plugin" "$target_dir/$plugin_name"
             copy_input_plugin_dependencies "$plugin"
@@ -229,6 +233,14 @@ if [ -z "$QT_DIR" ]; then
         if [ -d "$d/lib" ]; then QT_DIR="$d"; break; fi
     done
 fi
+if [ -n "$QT_DIR" ]; then
+    [ -d "$QT_DIR/lib" ] && QT_LIB_DIR="$QT_DIR/lib"
+    [ -d "$QT_DIR/plugins" ] && QT_PLUGIN_DIR="$QT_DIR/plugins"
+fi
+if command -v qmake >/dev/null 2>&1; then
+    [ -n "$QT_LIB_DIR" ] || QT_LIB_DIR="$(qmake -query QT_INSTALL_LIBS 2>/dev/null || true)"
+    [ -n "$QT_PLUGIN_DIR" ] || QT_PLUGIN_DIR="$(qmake -query QT_INSTALL_PLUGINS 2>/dev/null || true)"
+fi
 
 # ---- 4) 组装发布目录 ----
 step "组装发布目录 ..."
@@ -252,15 +264,15 @@ echo "   已就绪: $ETC_DIR（p61850.ini 首次启动 61850 服务时自动生�
 # ---- 6) 收集 Qt 运行库与插件 ----
 step "收集 Qt 运行库与插件 ..."
 # 先用原始程序的 RPATH 定位工程运行库，再部署 Qt 插件；两条路径共享此步骤。
-collect_application_runtime "$EXE" "$BIN_DIR" "$QT_DIR" || exit 1
+collect_application_runtime "$EXE" "$BIN_DIR" "$QT_LIB_DIR" || exit 1
 if command -v linuxdeployqt >/dev/null 2>&1; then
     echo "   使用 linuxdeployqt ..."
-    LD_LIBRARY_PATH="$BIN_DIR:${QT_DIR:+$QT_DIR/lib:}${LD_LIBRARY_PATH:-}" \
+    LD_LIBRARY_PATH="$BIN_DIR:${QT_LIB_DIR:+$QT_LIB_DIR:}${LD_LIBRARY_PATH:-}" \
         linuxdeployqt "$BIN_DIR/pointmatchguide" -bundle-non-qt-libs \
         || { echo "错误：linuxdeployqt 部署失败。" >&2; exit 1; }
-elif [ -n "$QT_DIR" ] && [ -d "$QT_DIR/lib" ]; then
+elif [ -n "$QT_LIB_DIR" ] && [ -d "$QT_LIB_DIR" ]; then
     echo "   使用手动收集（未安装 linuxdeployqt）..."
-    QT_LIB="$QT_DIR/lib"
+    QT_LIB="$QT_LIB_DIR"
     # 主程序的 Qt 和工程运行库已统一收集，以下补齐插件及其常用依赖。
     # 常用 Qt 库（可能被插件间接依赖）
     cp -f "$QT_LIB"/libQt5Svg.so.5         "$BIN_DIR/" 2>/dev/null || true
@@ -273,12 +285,21 @@ elif [ -n "$QT_DIR" ] && [ -d "$QT_DIR/lib" ]; then
              "$BIN_DIR/plugins/iconengines" \
              "$BIN_DIR/plugins/styles" \
              "$BIN_DIR/plugins/xcbglintegrations"
-    cp -f "$QT_DIR/plugins/platforms/libqxcb.so"       "$BIN_DIR/plugins/platforms/" 2>/dev/null || true
-    cp -f "$QT_DIR/plugins/sqldrivers/libqsqlite.so"   "$BIN_DIR/plugins/sqldrivers/" 2>/dev/null || true
-    cp -f "$QT_DIR/plugins/imageformats/libqsvg.so"    "$BIN_DIR/plugins/imageformats/" 2>/dev/null || true
-    cp -f "$QT_DIR/plugins/iconengines/libqsvgicon.so" "$BIN_DIR/plugins/iconengines/" 2>/dev/null || true
-    cp -f "$QT_DIR/plugins/styles/"*.so                "$BIN_DIR/plugins/styles/" 2>/dev/null || true
-    cp -f "$QT_DIR/plugins/xcbglintegrations/"*.so     "$BIN_DIR/plugins/xcbglintegrations/" 2>/dev/null || true
+    for required_plugin in \
+        platforms/libqxcb.so \
+        sqldrivers/libqsqlite.so \
+        imageformats/libqsvg.so \
+        iconengines/libqsvgicon.so
+    do
+        if [ ! -f "$QT_PLUGIN_DIR/$required_plugin" ]; then
+            echo "错误：Qt 安装缺少发布必需插件: $QT_PLUGIN_DIR/$required_plugin" >&2
+            exit 1
+        fi
+        cp -Lf "$QT_PLUGIN_DIR/$required_plugin" "$BIN_DIR/plugins/$(dirname "$required_plugin")/" \
+            || { echo "错误：无法收集 Qt 插件: $required_plugin" >&2; exit 1; }
+    done
+    cp -f "$QT_PLUGIN_DIR/styles/"*.so                "$BIN_DIR/plugins/styles/" 2>/dev/null || true
+    cp -f "$QT_PLUGIN_DIR/xcbglintegrations/"*.so     "$BIN_DIR/plugins/xcbglintegrations/" 2>/dev/null || true
 else
     echo "警告：未找到 Qt 目录，也未安装 linuxdeployqt，Qt 运行库将不会被收集。" >&2
 fi
