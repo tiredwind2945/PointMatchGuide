@@ -8,6 +8,9 @@
 #include "platform/timesync/continuoussntprunner.h"
 #include <powercomm/platform/privilegedhelper.h>
 #include <powercomm/equipmenticons/EquipmentIcons.h>
+#include <powercomm/logging/LogManager.h>
+#include "logging/logcategories.h"
+#include "logging/logconfiguration.h"
 #include "platform/network/common/networkconfigurationexecutor.h"
 #include "platform/privilege/privilegedsockettransfer.h"
 
@@ -175,11 +178,31 @@ int main(int argc, char *argv[])
         std::fflush(stderr);
     });
     QApplication a(argc, argv);
+    // 应用信息
+    const QString app_name = QString::fromLocal8Bit("PointMatchGuide");
+    const QString version_str = QString::fromLatin1(PMG_PRODUCT_VERSION);
+    QCoreApplication::setApplicationName(app_name);
+    QCoreApplication::setOrganizationName("Wiscom System");
+    QCoreApplication::setApplicationVersion(version_str);
+
     powercomm::equipmenticons::initialize();
+    PowerComm::Logging::LogManager logManager(pointMatchLogConfiguration(), &a);
+    QString loggingError;
+    if (!logManager.install(&loggingError)) {
+        std::fprintf(stderr, "Logging initialization failed: %s\n",
+                     qUtf8Printable(loggingError));
+        return 1;
+    }
+    const QString logIni = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+                           + QStringLiteral("/logging.ini");
+    if (QFile::exists(logIni))
+        logManager.loadRules(logIni);
+    qCInfo(PointMatchGuide::Logging::appCategory, "PointMatchGuide 启动 版本=%s",
+           qUtf8Printable(QCoreApplication::applicationVersion()));
     QElapsedTimer exitTimer;
 
-    // 声明在窗口之前：窗口/控制器先析构，数据库随后关闭，最后才销毁
-    // QApplication 和 SQL 插件。作用域守卫同时覆盖启动取消与初始化失败。
+    // 声明在窗口之前：窗口/控制器先析构，数据库随后关闭，日志最后排空，
+    // 再销毁 QApplication 和 SQL 插件。作用域守卫覆盖启动取消与初始化失败。
     const auto databaseCleanup = qScopeGuard([&exitTimer] {
         QElapsedTimer timer;
         timer.start();
@@ -194,13 +217,6 @@ int main(int argc, char *argv[])
     // 全局应用图标：所有窗口（含启动阶段的项目管理对话框）默认使用。
     // 注意：SVG 必须先经 QPixmap 加载再包成 QIcon（直接 QIcon(svg) 在该构建上会闪退，见 mainwindow 注释）
     a.setWindowIcon(QIcon(QPixmap(":/resources/appicon.svg")));
-
-    // 应用信息
-    QString app_name = QString::fromLocal8Bit("PointMatchGuide");
-    const QString version_str = QString::fromLatin1(PMG_PRODUCT_VERSION);
-    QCoreApplication::setApplicationName(app_name);
-    QCoreApplication::setOrganizationName("Wiscom System");
-    QCoreApplication::setApplicationVersion(version_str);
 
     // 首个窗口创建前恢复主题，项目管理页和后续窗口使用同一份样式。
     QSettings appearanceSettings;
@@ -220,7 +236,7 @@ int main(int argc, char *argv[])
     DBManager::instance().setCurrentUser(1);
 
     // 工程管理是统一入口；取消或关闭时不显示无工程的主页。
-    MainWindow w;
+    MainWindow w(&logManager);
     if (!w.selectProject()) {
         exitTimer.start();
         qInfo("Exit: project selection cancelled; destroying windows");

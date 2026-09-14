@@ -308,7 +308,7 @@ void Simu104Controller::appendEvent(const QString &event)
 {
     m_view.lsw_simu104_events->appendEvent(event);
     // 模拟器业务事件同步写入系统日志（log.sim），便于事后排查
-    qCInfo(logSim, "%s", qUtf8Printable(event));
+    qCInfo(PointMatchGuide::Logging::simulationCategory, "%s", qUtf8Printable(event));
 }
 
 void Simu104Controller::onConnect()

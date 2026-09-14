@@ -236,7 +236,7 @@ void Simu61850Controller::init()
                 {QStringLiteral("disabled"), m_pendingReportControlDisabledCount},
                 {QStringLiteral("active_associations"), m_clientAssociations.size()}
             };
-            qCInfo(logPerformance61850).noquote()
+            qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
                 << performanceLogEvent(QStringLiteral("report_control_window"),
                                        performanceFields);
             m_pendingReportControlEnabledCount = 0;
@@ -262,7 +262,7 @@ void Simu61850Controller::init()
                 {QStringLiteral("completed_items"), double(gi.completedItems)},
                 {QStringLiteral("maximum_elapsed_ms"), double(gi.maximumElapsedMs)}
             };
-            qCInfo(logPerformance61850).noquote()
+            qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
                 << performanceLogEvent(QStringLiteral("general_interrogation_window"),
                                        performanceFields);
         }
@@ -496,7 +496,7 @@ void Simu61850Controller::beginServerPerformanceTrace(
         {QStringLiteral("point_count"), m_model ? m_model->rowCount() : 0},
         {QStringLiteral("scd_file"), QFileInfo(m_scdFile).fileName()}
     };
-    qCInfo(logPerformance61850).noquote()
+    qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
         << performanceLogEvent(QStringLiteral("server_start_requested"), fields);
 }
 
@@ -509,7 +509,7 @@ void Simu61850Controller::failServerPerformanceTrace(const QString &reason)
         {QStringLiteral("duration_ms"), double(m_serverStartPerformanceClock.elapsed())},
         {QStringLiteral("reason"), reason}
     };
-    qCWarning(logPerformance61850).noquote()
+    qCWarning(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
         << performanceLogEvent(QStringLiteral("server_start_failed"), fields);
     m_serverStartPerformanceClock.invalidate();
 }
@@ -527,7 +527,7 @@ void Simu61850Controller::beginServerStopPerformanceTrace(const QString &trigger
              ? double(m_serverRuntimePerformanceClock.elapsed()) : -1.0},
         {QStringLiteral("active_associations"), m_clientAssociations.size()}
     };
-    qCInfo(logPerformance61850).noquote()
+    qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
         << performanceLogEvent(QStringLiteral("server_stop_requested"), fields);
 }
 
@@ -541,12 +541,12 @@ void Simu61850Controller::finishServerStopPerformanceTrace(bool completed)
         {QStringLiteral("completed"), completed}
     };
     if (completed) {
-        qCInfo(logPerformance61850).noquote()
+        qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
             << performanceLogEvent(QStringLiteral("server_stop_finished"), fields);
         m_serverStopPerformanceClock.invalidate();
         m_serverRuntimePerformanceClock.invalidate();
     } else {
-        qCWarning(logPerformance61850).noquote()
+        qCWarning(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
             << performanceLogEvent(QStringLiteral("server_stop_timeout"), fields);
     }
 }
@@ -769,7 +769,7 @@ void Simu61850Controller::appendEvent(const QString &event)
     if (m_view.events)
         m_view.events->appendEvent(event);
     // 模拟器业务事件同步写入系统日志（log.sim），便于事后排查
-    qCInfo(logSim, "%s", qUtf8Printable(event));
+    qCInfo(PointMatchGuide::Logging::simulationCategory, "%s", qUtf8Printable(event));
 }
 
 void Simu61850Controller::updateStatusBar()
@@ -1542,7 +1542,7 @@ void Simu61850Controller::onServerStateChanged(Ported61850Server::ServerState st
             {QStringLiteral("duration_ms"), double(m_serverStartPerformanceClock.elapsed())},
             {QStringLiteral("point_count"), m_model ? m_model->rowCount() : 0}
         };
-        qCInfo(logPerformance61850).noquote()
+        qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
             << performanceLogEvent(QStringLiteral("server_start_finished"), fields);
         m_serverStartPerformanceClock.invalidate();
         m_serverRuntimePerformanceClock.start();
@@ -1632,7 +1632,7 @@ void Simu61850Controller::onAssociationConnected(
              && connectedAtMs >= 0 ? double(connectedAtMs - m_previousAssociationConnectedMs)
                                   : -1.0}
     };
-    qCInfo(logPerformance61850).noquote()
+    qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
         << performanceLogEvent(QStringLiteral("association_connected"), performanceFields);
     m_previousAssociationConnectedMs = connectedAtMs;
     m_clientSessionRowsDirty = true;
@@ -1669,7 +1669,7 @@ void Simu61850Controller::onAssociationDisconnected(
              ? double(disconnectedAtMs - connectedAtMs) : -1.0},
         {QStringLiteral("active_associations"), m_clientAssociations.size()}
     };
-    qCInfo(logPerformance61850).noquote()
+    qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
         << performanceLogEvent(QStringLiteral("association_disconnected"), performanceFields);
     m_clientSessionRowsDirty = true;
     m_clientSessionStateDirtyIds.remove(association.associationId);
@@ -1719,7 +1719,7 @@ void Simu61850Controller::onReportControlStateChanged(
             {QStringLiteral("after_connection_ms"), connectedAtMs >= 0 && nowMs >= 0
                  ? double(nowMs - connectedAtMs) : -1.0}
         };
-        qCInfo(logPerformance61850).noquote()
+        qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
             << performanceLogEvent(QStringLiteral("association_first_report_enabled"), fields);
     }
     // Client 建连时可能连续启用大量 RCB。RCB 状态不影响 IED 连通性，

@@ -153,11 +153,11 @@ void Simu61850Controller::applyNetworkHealth(
     };
     if (health.state == Iec61850NetworkHealthState::Degraded
         || health.state == Iec61850NetworkHealthState::Disconnected) {
-        qCWarning(logPerformance61850).noquote()
+        qCWarning(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
             << performanceLogEvent(QStringLiteral("network_health_changed"),
                                    performanceFields);
     } else {
-        qCInfo(logPerformance61850).noquote()
+        qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
             << performanceLogEvent(QStringLiteral("network_health_changed"),
                                    performanceFields);
     }

@@ -140,7 +140,7 @@ pointmatchguide/
 │   │   ├── theme/            主题与样式应用
 │   │   ├── widgets/          无业务规则的可复用视觉控件
 │   │   └── models/           跨功能复用的 Qt Model/Proxy
-│   ├── logging/              分类日志与文件生命周期
+│   ├── logging/              产品分类/上下文策略、性能探针与日志归档
 │   ├── resources/            图片、样式和字典等资源
 │   ├── docs/                 工程需求、详细设计和模块说明
 │   └── test/                 按生产模块镜像的测试及 CMake 清单
@@ -282,8 +282,9 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 - `PowerCommCore`（默认位于仓库同级 `../powercommcore`）：统一提供 IEC104、
   IEC61850 Client/Server、FileTransfer 与 GOOSE 公共门面；本仓库不再维护协议实现副本。
 - `PowerCommPlatform`（默认位于仓库同级 `../powercomm-platform`）：提供
-  `PowerComm::QrTransfer` 和 `PowerComm::EquipmentIcons`；设备 SVG 只在平台资源组件
-  维护，应用启动时显式注册，产品继续负责使用 QtSvg 渲染和界面编排。
+  `PowerComm::QrTransfer`、`PowerComm::EquipmentIcons` 和 `PowerComm::Logging`；设备 SVG
+  只在平台资源组件维护，通用日志处理器、异步写盘和轮转只在 Logging 维护。产品继续负责
+  QtSvg/UI、日志分类与工程上下文策略、归档和上传编排。
 - `src/integration/powercomm`：产品侧 PowerCommCore 适配边界，只暴露公共
   Qt/领域值类型，不暴露 lib60870、MMSLite 或 P6Data。
 - 应用启动阶段通过 `PowerComm::PlatformHelpers` 的统一入口处理核心提权辅助
@@ -456,7 +457,15 @@ Reference、失败原因和可确定的处理建议写入详情及悬浮提示�
 
 ## 9. 日志与可观测性
 
-系统日志使用 `QLoggingCategory` 分类；完整协议报文、普通运行日志与性能诊断日志分离。性能日志使用独立目录和独立有界异步写入队列，避免通信报文过载时丢失关键诊断时间线；常驻探针在 GUI 主线程检测事件循环迟到，并通过 `platform/diagnostics` 读取进程 CPU 与 RSS。探针保持每秒检测，活动期按分钟汇总、空闲期按 10 分钟汇总；进程周期汇总只进入全局性能目录，卡顿告警及工程/协议性能事件在工程打开期间同时进入工程性能目录。
+系统日志使用 `QLoggingCategory` 分类；最终可执行程序在 `main()` 中安装并持有
+`PowerComm::Logging`，覆盖窗口创建、业务运行和数据库关闭阶段。完整协议报文、普通运行日志
+与性能诊断日志分离；通用处理器、轮转和有界异步队列位于平台组件，产品侧
+`PointMatchGuide::Logging` 分类和 `logging/logconfiguration.*` 只定义产品分类、Release 规则
+和工程上下文路由。性能日志使用独立
+目录和独立写入队列，避免通信报文过载时丢失关键诊断时间线；常驻探针在 GUI 主线程检测
+事件循环迟到，并通过 `platform/diagnostics` 读取进程 CPU 与 RSS。探针保持每秒检测，活动期
+按分钟汇总、空闲期按 10 分钟汇总；进程周期汇总只进入全局性能目录，卡顿告警及工程/协议
+性能事件在工程打开期间同时进入工程性能目录。
 
 日志导出由 `logging/logarchive.*` 枚举全局和当前工程的三类已落盘日志，按日期选择后生成
 ZIP；它不操作正在运行的写入器，不排空队列，不修改源文件。ZIP 适配私有使用 Qt5 Gui
@@ -513,8 +522,9 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
 - Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
 - PowerCommPlatform：与 PowerCommCore 平级，通过 `PowerComm::QrTransfer` 提供 PCQR/1
-  字节传输，并通过 `PowerComm::EquipmentIcons` 提供跨产品设备 SVG；产品只启用这两个
-  独立组件，不引入 Crypto、License、Updater。
+  字节传输，通过 `PowerComm::EquipmentIcons` 提供跨产品设备 SVG，并通过
+  `PowerComm::Logging` 提供日志运行时；产品只启用这三个独立组件，不引入 Crypto、
+  License、Updater。PowerCommCore 仍只输出 Qt 分类日志，不依赖 PowerCommPlatform。
 - ZXing-C++ 2.3.0：由 `cmake/supportdependencies.cmake` 显式接入同级平台仓库中的固定源码，
   私有用于二维码图像编码和集成测试解码，第三方类型不出现在产品公共接口中。
 

@@ -387,6 +387,8 @@ ui/controllers/networkconfigcontroller.cpp
     tools/filetransfer/ui/filetransferdialog.ui
     app/mainwindow.ui
 )
+target_compile_definitions(pmg_pointmatch_layer_compile_test PRIVATE
+    PMG_PRODUCT_VERSION="${PROJECT_VERSION}")
 if(WIN32)
     target_sources(pmg_pointmatch_layer_compile_test PRIVATE
         platform/network/windows/windowsnetworkconfigurationexecutor.cpp
@@ -413,6 +415,7 @@ target_link_libraries(pmg_pointmatch_layer_compile_test PRIVATE
     Qt5::Concurrent
     Qt5::Core Qt5::Widgets Qt5::Svg Qt5::Sql Qt5::Network QXlsx::QXlsx
     PowerComm::IEC104 PowerComm::IEC61850 PowerComm::FileTransfer PowerComm::Data
-    PowerComm::TimeSync PowerComm::PlatformHelpers PowerComm::EquipmentIcons)
+    PowerComm::TimeSync PowerComm::PlatformHelpers PowerComm::EquipmentIcons
+    PowerComm::Logging)
 
 add_subdirectory(test/pointmatch/sequenceforwardingselection)

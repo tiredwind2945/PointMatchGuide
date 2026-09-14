@@ -59,7 +59,8 @@ NetworkConfigController::NetworkConfigController(const NetworkConfigView &view, 
     connect(m_receiverNetworkApplyController.get(), &ReceiverNetworkApplyController::stateChanged,
         this, [this](const QString &state) {
             updateDhcpButtons();
-            qCInfo(logComm).noquote() << QStringLiteral("接收方网络：") << state;
+            qCInfo(PointMatchGuide::Logging::communicationCategory).noquote()
+                << QStringLiteral("接收方网络：") << state;
         });
     connect(m_receiverNetworkApplyController.get(),
             &ReceiverNetworkApplyController::timeSyncStatusChanged,
@@ -427,7 +428,8 @@ bool NetworkConfigController::selectNetcard(QComboBox *cmb, const QString &netca
         return true;
     } else {
         cmb->setCurrentIndex(-1);
-        qCWarning(logComm, "保存的网卡 %s 在当前机器上不存在，已清空选择",
+        qCWarning(PointMatchGuide::Logging::communicationCategory,
+                  "保存的网卡 %s 在当前机器上不存在，已清空选择",
                   qUtf8Printable(netcard));
         return false;
     }
@@ -534,7 +536,8 @@ void NetworkConfigController::onTestConnected(QPushButton *btn, QTcpSocket *sock
     btn->setEnabled(true);
     QString remoteIp = ipLe->text().trimmed();
     int remotePort = portLe->text().trimmed().toInt();
-    qCInfo(logComm, "连接测试成功 通道=%s 目标=%s:%d",
+    qCInfo(PointMatchGuide::Logging::communicationCategory,
+           "连接测试成功 通道=%s 目标=%s:%d",
            qUtf8Printable(name), qUtf8Printable(remoteIp), remotePort);
     QMessageBox::information(m_window, "测试连接",
         QString("%1连接测试成功！\n目标地址: %2:%3").arg(name, remoteIp).arg(remotePort));
@@ -555,7 +558,8 @@ void NetworkConfigController::onTestError(QTimer *timer, QPushButton *btn,
     updateApplyButtonStates();
     updateConnStatus(statusLabel, "未连接");
     btn->setEnabled(true);
-    qCCritical(logComm, "连接测试失败 通道=%s 原因=%s",
+    qCCritical(PointMatchGuide::Logging::communicationCategory,
+               "连接测试失败 通道=%s 原因=%s",
                qUtf8Printable(name), qUtf8Printable(socket->errorString()));
     QMessageBox::critical(m_window, "测试连接",
         QString("%1连接测试失败！\n原因: %2").arg(name).arg(socket->errorString()));
@@ -573,7 +577,8 @@ void NetworkConfigController::onTestTimeout(QTcpSocket *socket, QPushButton *btn
     updateApplyButtonStates();
     updateConnStatus(statusLabel, "未连接");
     btn->setEnabled(true);
-    qCWarning(logComm, "连接测试超时 通道=%s", qUtf8Printable(name));
+    qCWarning(PointMatchGuide::Logging::communicationCategory,
+              "连接测试超时 通道=%s", qUtf8Printable(name));
     QMessageBox::critical(m_window, "测试连接", QString("%1连接测试超时！").arg(name));
 }
 
@@ -659,7 +664,8 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     const NetworkInterfaceInfo curInfo = NetworkInterfaceQuery::find(netcard);
     if (curInfo.valid && curInfo.ip == ip && curInfo.netmask == mask
         && (gw.isEmpty() || curInfo.gateway == gw)) {
-        qCInfo(logComm, "网卡IP已匹配 网卡=%s IP=%s", qUtf8Printable(netcard),
+        qCInfo(PointMatchGuide::Logging::communicationCategory,
+               "网卡IP已匹配 网卡=%s IP=%s", qUtf8Printable(netcard),
                qUtf8Printable(ip));
         QMessageBox::information(m_window, args.tag, "网卡 IP 已匹配，无需重复设置。");
         completeSuccess();
@@ -686,7 +692,8 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
             const NetworkConfigurationResult result =
                 NetworkConfigurationExecutor::applyStatic(request);
             if (result.success) {
-                qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
+                qCInfo(PointMatchGuide::Logging::communicationCategory,
+                       "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                        qUtf8Printable(ip));
                 QMessageBox::information(m_window, args.tag, "网络设置成功！");
                 completeSuccess();
@@ -779,13 +786,15 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
             // helper 仅在设置成功时返回 0，退出码即为权威结果
             const bool applied = (status == QProcess::NormalExit && exitCode == 0);
             if (applied) {
-                qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
+                qCInfo(PointMatchGuide::Logging::communicationCategory,
+                       "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                        qUtf8Printable(ip));
                 QMessageBox::information(m_window, args.tag, "网络设置成功！");
                 // 提权助手负责修改；普通进程仍需回读副 IP，不能只相信退出码。
                 completeSuccess();
             } else {
-                qCWarning(logComm, "网络设置失败 网卡=%s exit=%d detail=%s",
+                qCWarning(PointMatchGuide::Logging::communicationCategory,
+                          "网络设置失败 网卡=%s exit=%d detail=%s",
                           qUtf8Printable(netcard), exitCode, qUtf8Printable(detail));
                 QString text;
                 if (status != QProcess::NormalExit) {
@@ -827,7 +836,8 @@ void NetworkConfigController::applyNetConfig(const NetConfigArgs &args)
     const NetworkConfigurationResult result =
         NetworkConfigurationExecutor::applyStatic(request);
     if (result.success) {
-        qCInfo(logComm, "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
+        qCInfo(PointMatchGuide::Logging::communicationCategory,
+               "网络设置成功 网卡=%s IP=%s", qUtf8Printable(netcard),
                qUtf8Printable(ip));
         QMessageBox::information(m_window, args.tag, "网络设置成功！");
         completeSuccess();

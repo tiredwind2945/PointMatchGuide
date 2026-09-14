@@ -206,7 +206,7 @@ void Simu61850Controller::onTrafficSnapshot(
             {QStringLiteral("sent_frames_per_second"), windowMs > 0
                  ? double(m_sentFrames) * 1000.0 / double(windowMs) : 0.0}
         };
-        qCInfo(logPerformance61850).noquote()
+        qCInfo(PointMatchGuide::Logging::iec61850PerformanceCategory).noquote()
             << performanceLogEvent(QStringLiteral("traffic_window"), fields);
         m_receivedFrames = m_sentFrames = m_submittedReports = m_omittedFramePreviews = 0;
     }

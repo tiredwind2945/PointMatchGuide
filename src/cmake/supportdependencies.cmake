@@ -1,4 +1,5 @@
-# Product support uses only the byte transport module; no license/updater dependencies.
+# Product support enables only byte transfer, shared resources and logging;
+# it has no license/updater/crypto dependency.
 set(POWERCOMM_PLATFORM_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../../powercomm-platform" CACHE PATH
     "PowerCommPlatform source directory")
 if(NOT EXISTS "${POWERCOMM_PLATFORM_SOURCE_DIR}/CMakeLists.txt")
@@ -12,6 +13,7 @@ set(POWERCOMM_PLATFORM_BUILD_LICENSE OFF CACHE BOOL "Unused by product support" 
 set(POWERCOMM_PLATFORM_BUILD_UPDATER OFF CACHE BOOL "Software updater not yet implemented" FORCE)
 set(POWERCOMM_PLATFORM_BUILD_QRTRANSFER ON CACHE BOOL "Log QR transfer" FORCE)
 set(POWERCOMM_PLATFORM_BUILD_EQUIPMENTICONS ON CACHE BOOL "Shared equipment SVG resources" FORCE)
+set(POWERCOMM_PLATFORM_BUILD_LOGGING ON CACHE BOOL "Shared process logging runtime" FORCE)
 set(POWERCOMM_PLATFORM_BUILD_TESTS OFF CACHE BOOL "Tests managed by consumer" FORCE)
 set(POWERCOMM_PLATFORM_BUILD_EXAMPLES OFF CACHE BOOL "No platform examples" FORCE)
 set(POWERCOMM_PLATFORM_QT_MAJOR 5 CACHE STRING "Match product Qt" FORCE)

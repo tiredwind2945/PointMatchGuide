@@ -1,6 +1,6 @@
 #include "logwindow.h"
 #include "ui_logwindow.h"
-#include "logging/logmanager.h"
+#include <powercomm/logging/LogManager.h>
 #include "ui/helpers/simuuihelper.h"
 
 #include <QTableWidget>
@@ -30,7 +30,7 @@ namespace {
 const char *kLevelNames[] = {"Debug", "Info", "Warning", "Error"};
 }
 
-LogWindow::LogWindow(LogManager *logger, QWidget *parent)
+LogWindow::LogWindow(PowerComm::Logging::LogManager *logger, QWidget *parent)
     : QDialog(parent)
     , m_logger(logger)
     , ui(std::make_unique<Ui::LogWindow>())
@@ -58,7 +58,8 @@ LogWindow::LogWindow(LogManager *logger, QWidget *parent)
     });
     connect(ui->btnExport, &QPushButton::clicked, this, &LogWindow::onExport);
     connect(ui->btnClose, &QPushButton::clicked, this, &QDialog::accept);
-    connect(m_logger, &LogManager::messageLogged, this, &LogWindow::onMessage);
+    connect(m_logger, &PowerComm::Logging::LogManager::messageLogged,
+            this, &LogWindow::onMessage);
 
     // 右键菜单：复制选中行 / 复制全部 / 清空视图
     ui->table->setContextMenuPolicy(Qt::CustomContextMenu);

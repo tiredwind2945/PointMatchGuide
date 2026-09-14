@@ -342,7 +342,8 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
             else if (v.severity == ScdValidationItem::Warning) warnings++;
         }
         if (warnings > 0)
-            qCWarning(logImport, "SCD校验发现告警 count=%d，导入页不弹窗", warnings);
+            qCWarning(PointMatchGuide::Logging::importCategory,
+                      "SCD校验发现告警 count=%d，导入页不弹窗", warnings);
         if (errors > 0)
             QMessageBox::information(m_window, "SCD 校验结果",
                                      QString("❌ %1 个错误\n").arg(errors));
@@ -376,7 +377,7 @@ void ImportController::onScdImportFinished(bool ok, const QString &err,
         m_parsedIedData.clear();
         AsyncUtil::finishWorker(progress, thread);
         cleanupScdImport();
-        qCInfo(logImport, "SCD导入取消：未选择任何IED");
+        qCInfo(PointMatchGuide::Logging::importCategory, "SCD导入取消：未选择任何IED");
         return;
     }
 
@@ -488,7 +489,7 @@ void ImportController::onScdWriteFinished(bool ok, const QString &err, int saved
     m_projectContext->setScdFile(importedFile);
 
     // 通知主窗口刷新 61850 模拟点表与第三页 61850 通道配置
-    qCInfo(logImport, "SCD导入完成 写库IED=%d", saved);
+    qCInfo(PointMatchGuide::Logging::importCategory, "SCD导入完成 写库IED=%d", saved);
     updateFileStatus(ProjectManager::FT_SCD, false);
     emit scdImportFinished(true);
     emit dataImported();
@@ -552,7 +553,7 @@ void ImportController::onCimeImportFinished(bool ok, const QString &err, int sav
     m_pendingCimeImport.reset();
     m_projectContext->setCimeFile(importedFile);
     updateFileStatus(ProjectManager::FT_CIME, false);
-    qCInfo(logImport, "CIME导入完成 saved=%d", saved);
+    qCInfo(PointMatchGuide::Logging::importCategory, "CIME导入完成 saved=%d", saved);
     emit dataImported();
     QMessageBox::information(m_window, tr("提示"), tr("CIME文件导入成功！"));
 }
@@ -678,7 +679,7 @@ void ImportController::onRcdImportFinished(bool ok, const QString &err, int save
     m_pendingRcdImport.reset();
     updateFileStatus(ProjectManager::FT_RCD, false);
 
-    qCInfo(logImport, "RCD导入完成 saved=%d", saved);
+    qCInfo(PointMatchGuide::Logging::importCategory, "RCD导入完成 saved=%d", saved);
     emit dataImported();
     QMessageBox::information(m_window, "提示", "RCD文件导入成功！");
 }
@@ -836,7 +837,7 @@ void ImportController::onExcelImportFinished(bool ok, const QString &err, int sa
     updateFileStatus(ProjectManager::FT_POINT, false);
     AsyncUtil::finishWorker(progress, thread);
 
-    qCInfo(logImport, "主站点表导入完成 saved=%d", saved);
+    qCInfo(PointMatchGuide::Logging::importCategory, "主站点表导入完成 saved=%d", saved);
     emit dataImported();
     QMessageBox::information(m_window, "提示", "主站点表导入成功！");
 }

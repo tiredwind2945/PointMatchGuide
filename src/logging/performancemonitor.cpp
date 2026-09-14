@@ -73,7 +73,7 @@ void PerformanceMonitor::start()
         {QStringLiteral("stall_warning_ms"), m_config.eventLoopStallWarningMs}
     };
     addProcessMetrics(fields, metrics);
-    qCInfo(logPerformanceRuntimeSummary).noquote()
+    qCInfo(PointMatchGuide::Logging::runtimePerformanceSummaryCategory).noquote()
         << performanceLogEvent(QStringLiteral("monitor_started"), fields);
     m_timer.start();
 }
@@ -97,7 +97,7 @@ void PerformanceMonitor::stop()
     if (m_windowMaximumResidentBytes >= 0)
         fields.insert(QStringLiteral("window_max_resident_bytes"),
                       double(m_windowMaximumResidentBytes));
-    qCInfo(logPerformanceRuntimeSummary).noquote()
+    qCInfo(PointMatchGuide::Logging::runtimePerformanceSummaryCategory).noquote()
         << performanceLogEvent(QStringLiteral("monitor_stopped"), fields);
     m_uptime.invalidate();
 }
@@ -131,7 +131,7 @@ void PerformanceMonitor::probe()
             {QStringLiteral("event_loop_lag_ms"), double(lagMs)}
         };
         addProcessMetrics(fields, metrics);
-        qCWarning(logPerformanceRuntime).noquote()
+        qCWarning(PointMatchGuide::Logging::runtimePerformanceCategory).noquote()
             << performanceLogEvent(QStringLiteral("event_loop_stall"), fields);
     }
 
@@ -172,7 +172,7 @@ void PerformanceMonitor::probe()
         fields.insert(QStringLiteral("resident_delta_bytes"),
                       double(residentDeltaBytes));
     }
-    qCInfo(logPerformanceRuntimeSummary).noquote()
+    qCInfo(PointMatchGuide::Logging::runtimePerformanceSummaryCategory).noquote()
         << performanceLogEvent(QStringLiteral("runtime_summary"), fields);
 
     m_windowStartedMs = elapsedMs;

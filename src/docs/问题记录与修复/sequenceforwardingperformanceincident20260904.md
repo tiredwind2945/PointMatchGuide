@@ -51,7 +51,7 @@
 
 Release 默认同时关闭 `log.*.debug`、`powercomm.*.debug` 和旧栈未分类的 `default.debug`，减少默认高频诊断开销。需要完整 MMS 报文时应按现场诊断需要开启相应分类。
 
-代码入口：[simu61850controllersessions.cpp](../simulation/ui/simu61850controllersessions.cpp)、[framepreviewbuffer.cpp](../ui/widgets/framepreviewbuffer.cpp)、[logwindow.cpp](../ui/dialogs/logwindow.cpp)、[logmanager.cpp](../logging/logmanager.cpp)。对应提交：`pointmatchguide 0fd0068`。
+代码入口：[simu61850controllersessions.cpp](../../simulation/ui/simu61850controllersessions.cpp)、[framepreviewbuffer.cpp](../../ui/widgets/framepreviewbuffer.cpp)、[logwindow.cpp](../../ui/dialogs/logwindow.cpp)；日志运行时后来迁至 [PowerCommPlatform LogManager](../../../../powercomm-platform/src/logging/LogManager.cpp)。对应历史提交：`pointmatchguide 0fd0068`。
 
 已有的保护也纳入核查：Core 每 200 ms 汇总通信快照、每窗口最多保留 8 帧预览；UI 待处理队列最多 500 帧、每帧最多 512 字节，每 100 ms 最多渲染 64 帧；原始帧列表最多 500 行；通信事件列表超过 1000 行时裁剪到 900 行。普通日志窗口则使用独立的 5000 行上限和每次 500 行的批量淘汰。上述数值属于不同层次，不能混为同一个缓存。Core 的 8 帧采样保护早于本次修复已存在，不记作本次新增。
 

@@ -546,7 +546,8 @@ void ValidationController::showAllChecksSummary()
     msg += QString("🔗 一致性校验：%1 匹配，%2 不匹配，%3 合成点，%4 网关监视点")
                .arg(coherence.matched).arg(coherence.unmatched).arg(coherence.synthetic)
                .arg(coherence.gateway);
-    qCInfo(logValidate, "校验完成 文件错误=%d 警告=%d 一致性匹配=%d 不匹配=%d 合成点=%d",
+    qCInfo(PointMatchGuide::Logging::validationCategory,
+           "校验完成 文件错误=%d 警告=%d 一致性匹配=%d 不匹配=%d 合成点=%d",
            fileErr, fileWarn, coherence.matched, coherence.unmatched, coherence.synthetic);
     // 校验结论（门槛语义：存在错误时建议先修复）
     const QString gate = gateText(fileErr + coherence.unmatched, fileWarn,

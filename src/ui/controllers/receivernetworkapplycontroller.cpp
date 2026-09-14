@@ -56,20 +56,20 @@ void writeTimeSyncTrace(const QJsonObject &timeSync)
             .arg(event.value(QStringLiteral("disposition")).toString())
             .arg(event.value(QStringLiteral("detail")).toString())
             .arg(event.value(QStringLiteral("capturedHex")).toString());
-        qCInfo(logCommPacketNtp).noquote() << line;
+        qCInfo(PointMatchGuide::Logging::ntpPacketCategory).noquote() << line;
     }
     const int omitted = timeSync.value(QStringLiteral("omittedTraceEvents")).toInt();
     if (omitted > 0) {
-        qCWarning(logCommPacketNtp).noquote()
+        qCWarning(PointMatchGuide::Logging::ntpPacketCategory).noquote()
             << QStringLiteral("SNTP 诊断达到上限，省略 %1 条事件").arg(omitted);
     }
     const QString diagnosis =
         Iec61850TimeSyncService::noResponseDiagnosis(timeSync);
     if (!diagnosis.isEmpty()) {
-        qCWarning(logCommPacketNtp).noquote()
+        qCWarning(PointMatchGuide::Logging::ntpPacketCategory).noquote()
             << QStringLiteral("DIAG code=NO_RESPONSE_AFTER_TX %1").arg(diagnosis);
     }
-    qCInfo(logCommPacketNtp).noquote()
+    qCInfo(PointMatchGuide::Logging::ntpPacketCategory).noquote()
         << QStringLiteral("RESULT leg=%1 server=%2 local=%3 success=%4 offsetMs=%5 delayMs=%6 error=%7")
                .arg(timeSync.value(QStringLiteral("networkLeg")).toString(QStringLiteral("A")),
                     timeSync.value(QStringLiteral("server")).toString(),
@@ -242,7 +242,7 @@ void ReceiverNetworkApplyController::applyRequest(
             if (m_continuousHelperReady) {
                 m_continuousHelperReady = false;
                 if (!m_stoppingContinuousHelper) {
-                    qCWarning(logComm).noquote()
+                    qCWarning(PointMatchGuide::Logging::communicationCategory).noquote()
                         << QStringLiteral("持续 SNTP 对时助手已退出：code=%1 status=%2 %3")
                                .arg(code).arg(int(status))
                                .arg(QString::fromUtf8(m_processError).trimmed());
@@ -367,7 +367,7 @@ void ReceiverNetworkApplyController::stopContinuousHelper()
     m_process->write("stop\n");
     m_process->closeWriteChannel();
     if (!m_process->waitForFinished(5000)) {
-        qCWarning(logComm)
+        qCWarning(PointMatchGuide::Logging::communicationCategory)
             << QStringLiteral("持续 SNTP 对时助手未在程序退出期限内结束");
     }
     m_continuousHelperReady = false;

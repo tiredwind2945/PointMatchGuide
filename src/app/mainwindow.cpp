@@ -23,7 +23,7 @@
 #include "pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h"
 #include "pointmatch/stationremotecheck/ui/backendverifycontroller.h"
 #include "reportpagecontroller.h"
-#include "logging/logmanager.h"
+#include <powercomm/logging/LogManager.h>
 #include "logging/performancemonitor.h"
 #include "ui/dialogs/logwindow.h"
 #include "ui/controllers/helpmenu.h"
@@ -70,7 +70,6 @@ static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
 #include <QtMath>
 #include <QClipboard>
 #include <QTimer>
-#include <QStandardPaths>
 #include <QFile>
 #include <QDir>
 #include <QtGlobal>
@@ -102,23 +101,15 @@ const QStringList kWorkflowStepTitles = {
 
 } // namespace
 
-MainWindow::MainWindow(QWidget *parent)
+MainWindow::MainWindow(PowerComm::Logging::LogManager *logManager, QWidget *parent)
     : QWidget(parent)
     , ui(std::make_unique<Ui::MainWindow>())
+    , m_logManager(logManager)
 {
     ui->setupUi(this);
     m_masterStationSimulationController =
         std::make_unique<MasterStationSimulationController>(this);
 
-    // 日志系统：全局消息处理器（无单例，实例归主窗口持有）
-    m_logManager = new LogManager(this);
-    m_logManager->install();
-    const QString logIni = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
-                           + "/logging.ini";
-    if (QFile::exists(logIni))
-        m_logManager->loadRules(logIni);
-    qCInfo(logApp, "PointMatchGuide 启动 版本=%s",
-           qUtf8Printable(QCoreApplication::applicationVersion()));
     m_performanceMonitor = new PerformanceMonitor(this);
     m_performanceMonitor->start();
 
@@ -865,13 +856,14 @@ void MainWindow::loadProjectContext(const QString &projectDir)
     if (m_masterStationPointMatchController) m_masterStationPointMatchController->reset();
     if (m_backendCtrl) m_backendCtrl->reset();
     m_currentProjectDir = projectDir;
-    if (m_logManager) m_logManager->setProjectDir(projectDir);
+    if (m_logManager) m_logManager->setContextDirectory(projectDir);
 
     // 从 project_info.ini 读取工程名称
     QSettings info(projectDir + "/project_info.ini", QSettings::IniFormat);
     QString projName = info.value("Info/name").toString();
     QString stationName = info.value("Info/stationName").toString();
-    qCInfo(logProject, "打开工程：%s 名称=%s", qUtf8Printable(projectDir),
+    qCInfo(PointMatchGuide::Logging::projectCategory,
+           "打开工程：%s 名称=%s", qUtf8Printable(projectDir),
            qUtf8Printable(projName));
 
     // addRecentProject 是按路径 UPSERT：每次成功打开工程都刷新最近打开时间。

@@ -24,7 +24,7 @@ class MasterStationPointMatchController;
 class SequenceForwardingController;
 class BackendVerifyController;
 class ReportPageController;
-class LogManager;
+namespace PowerComm::Logging { class LogManager; }
 class LogWindow;
 class PerformanceMonitor;
 class Simu104Controller;
@@ -44,7 +44,8 @@ class MainWindow : public QWidget, public ProjectUiContext
     Q_OBJECT
 
 public:
-    MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(PowerComm::Logging::LogManager *logManager,
+                        QWidget *parent = nullptr);
     ~MainWindow();
 
     void initUI();
@@ -139,7 +140,7 @@ private:
     std::unique_ptr<SequenceForwardingController> m_sequenceForwardingController;
     BackendVerifyController *m_backendCtrl = nullptr;
     ReportPageController *m_reportCtrl = nullptr;
-    LogManager *m_logManager = nullptr;
+    PowerComm::Logging::LogManager *m_logManager = nullptr;
     LogWindow *m_logWindow = nullptr;
     PerformanceMonitor *m_performanceMonitor = nullptr;
 

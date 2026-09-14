@@ -7,7 +7,7 @@
 
 #include "ui_logwindow.h"
 
-class LogManager;
+namespace PowerComm::Logging { class LogManager; }
 class QShowEvent;
 
 /// 系统日志窗口（UI 层，订阅 LogManager::messageLogged 展示）
@@ -18,7 +18,8 @@ class LogWindow : public QDialog
 {
     Q_OBJECT
 public:
-    explicit LogWindow(LogManager *logger, QWidget *parent = nullptr);
+    explicit LogWindow(PowerComm::Logging::LogManager *logger,
+                       QWidget *parent = nullptr);
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -48,7 +49,7 @@ private:
     bool rowVisible(int row) const;
     QString rowsToText(const QList<int> &rows) const;
 
-    LogManager *m_logger;
+    PowerComm::Logging::LogManager *m_logger;
 
     /// 由 .ui 生成的界面成员（结构/布局见 ui/dialogs/logwindow.ui）
     std::unique_ptr<Ui::LogWindow> ui;
