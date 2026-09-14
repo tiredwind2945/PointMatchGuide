@@ -26,4 +26,5 @@ private:
     bool m_paused = false;
     bool m_closed = false;
     quint64 m_frames = 0;
+    QString m_currentFrameLabel;
 };

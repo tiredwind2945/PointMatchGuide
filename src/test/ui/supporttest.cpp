@@ -115,6 +115,7 @@ private slots:
             data[i] = char(i & 255);
         SenderOptions senderOptions;
         senderOptions.chunkBytes = 64;
+        senderOptions.sessionInterval = 2;
         QrTransferSender sender(senderOptions);
         ReceiverOptions options;
         options.allowedApplicationTags = QStringList{QStringLiteral("LOG")};
@@ -122,7 +123,8 @@ private slots:
         QVERIFY(sender.openData(data, "logs.zip", "LOG"));
         // Discard the first DATA image: the next full round must recover it without feedback.
         bool dropped = false;
-        for (int i = 0; i < 40 && !receiver.isComplete(); ++i) {
+        int sessionFrames = 0;
+        for (int i = 0; i < 100 && !receiver.isComplete(); ++i) {
             const auto frame = sender.nextFrame();
             const auto encoded = QrFrameImage::encode(frame.frame);
             QVERIFY2(encoded.error.isEmpty(), qPrintable(encoded.error));
@@ -136,10 +138,17 @@ private slots:
             QVERIFY(raw.startsWith("PCQR1:"));
             const QByteArray decodedFrame = QByteArray::fromBase64(raw.mid(6));
             QCOMPARE(decodedFrame, frame.frame);
+            if (quint8(decodedFrame[5]) == 1) {
+                ++sessionFrames;
+                QCOMPARE(encoded.frameLabel, QStringLiteral("SESSION 起始帧"));
+            }
+            if (quint8(decodedFrame[5]) == 2)
+                QVERIFY(encoded.frameLabel.startsWith(QStringLiteral("DATA #")));
             if (!dropped && quint8(decodedFrame[5]) == 2) { dropped = true; continue; }
             QVERIFY(receiver.pushFrame(decodedFrame) != ReceiveResult::Rejected);
         }
         QVERIFY(dropped);
+        QVERIFY(sessionFrames > 1);
         QVERIFY(receiver.isComplete());
         QCOMPARE(receiver.receivedData(), data);
         QVERIFY(!QrFrameImage::encode({}).error.isEmpty());
