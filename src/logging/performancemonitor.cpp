@@ -35,7 +35,12 @@ PerformanceMonitor::PerformanceMonitor(const Config &config,
     m_config.probeIntervalMs = qMax(1, m_config.probeIntervalMs);
     m_config.summaryIntervalMs = qMax(m_config.probeIntervalMs,
                                       m_config.summaryIntervalMs);
+    m_config.idleSummaryIntervalMs = qMax(m_config.summaryIntervalMs,
+                                          m_config.idleSummaryIntervalMs);
     m_config.eventLoopStallWarningMs = qMax(1, m_config.eventLoopStallWarningMs);
+    m_config.activityCpuPercent = qMax(0.0, m_config.activityCpuPercent);
+    m_config.activityResidentDeltaBytes = qMax<qint64>(
+        0, m_config.activityResidentDeltaBytes);
     m_timer.setInterval(m_config.probeIntervalMs);
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &PerformanceMonitor::probe);
@@ -64,10 +69,11 @@ void PerformanceMonitor::start()
         {QStringLiteral("process_id"), QString::number(QCoreApplication::applicationPid())},
         {QStringLiteral("probe_interval_ms"), m_config.probeIntervalMs},
         {QStringLiteral("summary_interval_ms"), m_config.summaryIntervalMs},
+        {QStringLiteral("idle_summary_interval_ms"), m_config.idleSummaryIntervalMs},
         {QStringLiteral("stall_warning_ms"), m_config.eventLoopStallWarningMs}
     };
     addProcessMetrics(fields, metrics);
-    qCInfo(logPerformanceRuntime).noquote()
+    qCInfo(logPerformanceRuntimeSummary).noquote()
         << performanceLogEvent(QStringLiteral("monitor_started"), fields);
     m_timer.start();
 }
@@ -91,7 +97,7 @@ void PerformanceMonitor::stop()
     if (m_windowMaximumResidentBytes >= 0)
         fields.insert(QStringLiteral("window_max_resident_bytes"),
                       double(m_windowMaximumResidentBytes));
-    qCInfo(logPerformanceRuntime).noquote()
+    qCInfo(logPerformanceRuntimeSummary).noquote()
         << performanceLogEvent(QStringLiteral("monitor_stopped"), fields);
     m_uptime.invalidate();
 }
@@ -133,10 +139,25 @@ void PerformanceMonitor::probe()
     if (windowMs < m_config.summaryIntervalMs)
         return;
 
+    const qint64 residentDeltaBytes = metrics.residentBytes >= 0
+            && m_windowStartResidentBytes >= 0
+        ? metrics.residentBytes - m_windowStartResidentBytes : 0;
+    const bool hasResidentDelta = metrics.residentBytes >= 0
+        && m_windowStartResidentBytes >= 0;
+    const bool activityObserved = m_windowStallCount > 0
+        || (m_windowMaximumCpuPercent >= m_config.activityCpuPercent
+            && m_windowMaximumCpuPercent >= 0.0)
+        || (hasResidentDelta
+            && qAbs(residentDeltaBytes) >= m_config.activityResidentDeltaBytes);
+    if (!activityObserved && windowMs < m_config.idleSummaryIntervalMs)
+        return;
+
     QJsonObject fields{
         {QStringLiteral("process_id"), QString::number(QCoreApplication::applicationPid())},
         {QStringLiteral("uptime_ms"), double(elapsedMs)},
         {QStringLiteral("window_ms"), double(windowMs)},
+        {QStringLiteral("summary_reason"), activityObserved
+             ? QStringLiteral("activity") : QStringLiteral("idle_heartbeat")},
         {QStringLiteral("max_event_loop_lag_ms"), double(m_windowMaximumLagMs)},
         {QStringLiteral("stall_count"), m_windowStallCount}
     };
@@ -147,11 +168,11 @@ void PerformanceMonitor::probe()
     if (m_windowMaximumResidentBytes >= 0)
         fields.insert(QStringLiteral("max_resident_bytes"),
                       double(m_windowMaximumResidentBytes));
-    if (metrics.residentBytes >= 0 && m_windowStartResidentBytes >= 0) {
+    if (hasResidentDelta) {
         fields.insert(QStringLiteral("resident_delta_bytes"),
-                      double(metrics.residentBytes - m_windowStartResidentBytes));
+                      double(residentDeltaBytes));
     }
-    qCInfo(logPerformanceRuntime).noquote()
+    qCInfo(logPerformanceRuntimeSummary).noquote()
         << performanceLogEvent(QStringLiteral("runtime_summary"), fields);
 
     m_windowStartedMs = elapsedMs;

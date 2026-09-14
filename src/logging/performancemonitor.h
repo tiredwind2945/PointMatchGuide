@@ -15,7 +15,10 @@ public:
     struct Config {
         int probeIntervalMs = 1000;
         int summaryIntervalMs = 60000;
+        int idleSummaryIntervalMs = 600000;
         int eventLoopStallWarningMs = 250;
+        double activityCpuPercent = 20.0;
+        qint64 activityResidentDeltaBytes = 8 * 1024 * 1024;
     };
     using MetricsProvider = std::function<ProcessMetrics()>;
 

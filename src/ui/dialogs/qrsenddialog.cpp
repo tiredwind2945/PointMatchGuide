@@ -7,26 +7,23 @@
 using namespace powercomm::qrtransfer;
 
 namespace {
-SenderOptions phoneSenderOptions(qint64 dataBytes)
+SenderOptions phoneSenderOptions()
 {
     SenderOptions options;
-    // The QR image adds a printable Base64 envelope for phone cameras. Small
-    // logs need substantially smaller DATA symbols; keep the larger values
-    // for large logs so the protocol's 8 MiB limit remains usable.
-    options.chunkBytes = dataBytes <= 1024 * 1024 ? 64
-        : dataBytes <= 4 * 1024 * 1024 ? 128 : 256;
-    // A camera receiver can start at any point in the loop, but alternating an
-    // identical SESSION before every DATA makes phone scanners repeatedly lock
-    // onto SESSION and miss the short-lived unique DATA symbols. Two DATA
-    // symbols between announcements keeps startup bounded without starving data.
-    options.sessionInterval = 2;
+    // 256 bytes keeps an 8 MiB package within the protocol's 32768-chunk limit
+    // while reducing a 1 KiB package to four DATA symbols. The printable QR
+    // remains well below the 2048-byte frame limit used by both endpoints.
+    options.chunkBytes = 256;
+    // Small packages finish one complete data group before the next round;
+    // larger packages still announce SESSION periodically for mid-round joins.
+    options.sessionInterval = 4;
     return options;
 }
 }
 
 QrSendDialog::QrSendDialog(const QByteArray &data, const QString &name, QWidget *parent)
     : QDialog(parent), m_ui(std::make_unique<Ui::QrSendDialog>()),
-      m_sender(std::make_shared<QrTransferSender>(phoneSenderOptions(data.size())))
+      m_sender(std::make_shared<QrTransferSender>(phoneSenderOptions()))
 {
     m_ui->setupUi(this);
     m_ui->lbl_file->setText(QStringLiteral("%1 · %2 KiB").arg(name).arg((data.size() + 1023) / 1024));

@@ -52,6 +52,13 @@ bool isPerformanceCategory(const QString &category)
         || category.startsWith(QStringLiteral("powercomm.performance."));
 }
 
+bool isGlobalOnlyPerformanceCategory(const QString &category)
+{
+    // 进程周期汇总属于应用全局时间线。工程目录只保留卡顿告警和工程/协议性能事件，
+    // 避免应用空闲时向全局、工程写入内容完全相同的心跳。
+    return category == QStringLiteral("log.performance.runtime.summary");
+}
+
 QStringList defaultReleaseFilterRules()
 {
     QStringList rules;
@@ -199,7 +206,8 @@ void LogManager::handleMessage(QtMsgType type, const QString &category, const QS
     entry.date = now.date();
     if (performance) {
         entry.directories = QStringList{m_globalPerformanceDir};
-        if (!m_performanceProjectDir.isEmpty())
+        if (!m_performanceProjectDir.isEmpty()
+            && !isGlobalOnlyPerformanceCategory(category))
             entry.directories.append(m_performanceProjectDir);
         entry.line = (now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")) + ' '
                       + QString::fromLatin1(levelNameOf(type)) + ' ' + category + ' ' + msg).toUtf8();

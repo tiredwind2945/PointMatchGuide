@@ -21,6 +21,7 @@ private slots:
     void performanceCategoryUsesIndependentRoute();
     void blockedPerformanceDiskDoesNotBlockSystemLogging();
     void performanceMonitorRecordsSummaryAndStall();
+    void performanceMonitorCoalescesIdleSummaries();
     void blockedDiskDoesNotBlockLoggingOrUi();
     void boundedQueueReportsLossAndKeepsLatest();
     void routingRotationAndDrain();
@@ -40,17 +41,23 @@ void AsyncLogWriterTest::performanceCategoryUsesIndependentRoute()
     QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO,
                    "log.performance.runtime").info("{\"event\":\"test\"}");
     QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO,
+                   "log.performance.runtime.summary").info("{\"event\":\"summary\"}");
+    QMessageLogger(__FILE__, __LINE__, Q_FUNC_INFO,
                    "powercomm.performance.iec61850").info("{\"event\":\"core_test\"}");
     logger.uninstall();
 
     QVERIFY(systemEntries.isEmpty());
-    QCOMPARE(performanceEntries.size(), 2);
+    QCOMPARE(performanceEntries.size(), 3);
     QCOMPARE(performanceEntries.first().directories.size(), 2);
     QVERIFY(performanceEntries.first().directories.first().endsWith("/logs/performance"));
     QCOMPARE(performanceEntries.first().directories.last(),
              project.path() + QStringLiteral("/logs/performance"));
     QVERIFY(performanceEntries.first().line.contains("log.performance.runtime"));
     QVERIFY(performanceEntries.first().line.contains("\"event\":\"test\""));
+    QCOMPARE(performanceEntries.at(1).directories.size(), 1);
+    QVERIFY(performanceEntries.at(1).line.contains("log.performance.runtime.summary"));
+    QVERIFY(performanceEntries.at(1).line.contains("\"event\":\"summary\""));
+    QCOMPARE(performanceEntries.last().directories.size(), 2);
     QVERIFY(performanceEntries.last().line.contains("powercomm.performance.iec61850"));
     QVERIFY(logger.recentMessages().isEmpty());
 }
@@ -88,7 +95,9 @@ void AsyncLogWriterTest::performanceMonitorRecordsSummaryAndStall()
     PerformanceMonitor::Config config;
     config.probeIntervalMs = 20;
     config.summaryIntervalMs = 50;
+    config.idleSummaryIntervalMs = 200;
     config.eventLoopStallWarningMs = 30;
+    config.activityCpuPercent = 10.0;
     qint64 residentBytes = 1024;
     PerformanceMonitor monitor(config, [&] {
         residentBytes += 256;
@@ -106,11 +115,46 @@ void AsyncLogWriterTest::performanceMonitorRecordsSummaryAndStall()
         stored += entry.line + '\n';
     QVERIFY(stored.contains("\"event\":\"monitor_started\""));
     QVERIFY(stored.contains("\"event\":\"runtime_summary\""));
+    QVERIFY(stored.contains("\"summary_reason\":\"activity\""));
     QVERIFY(stored.contains("\"event\":\"event_loop_stall\""));
     QVERIFY(stored.contains("\"event\":\"monitor_stopped\""));
     QVERIFY(stored.contains("\"resident_delta_bytes\""));
     QVERIFY(stored.contains("\"max_process_cpu_percent\""));
     QVERIFY(stored.contains("\"max_resident_bytes\""));
+}
+
+void AsyncLogWriterTest::performanceMonitorCoalescesIdleSummaries()
+{
+    QVector<AsyncLogWriter::Entry> performanceEntries;
+    LogManager logger(
+        AsyncLogWriter::Sink{},
+        [&](const auto &entries) { performanceEntries += entries; });
+    logger.install();
+
+    PerformanceMonitor::Config config;
+    config.probeIntervalMs = 10;
+    config.summaryIntervalMs = 30;
+    config.idleSummaryIntervalMs = 90;
+    config.eventLoopStallWarningMs = 1000;
+    config.activityCpuPercent = 20.0;
+    config.activityResidentDeltaBytes = 1024;
+    PerformanceMonitor monitor(config, [] {
+        return ProcessMetrics{0.0, 4096};
+    });
+    monitor.start();
+    QTest::qWait(130);
+    monitor.stop();
+    logger.uninstall();
+
+    QByteArray stored;
+    int summaryCount = 0;
+    for (const auto &entry : performanceEntries) {
+        stored += entry.line + '\n';
+        if (entry.line.contains("\"event\":\"runtime_summary\""))
+            ++summaryCount;
+    }
+    QCOMPARE(summaryCount, 1);
+    QVERIFY(stored.contains("\"summary_reason\":\"idle_heartbeat\""));
 }
 
 void AsyncLogWriterTest::ntpPacketCategoryRoutesToCommunicationLog()
