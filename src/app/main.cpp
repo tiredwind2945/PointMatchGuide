@@ -197,7 +197,7 @@ int main(int argc, char *argv[])
 
     // 应用信息
     QString app_name = QString::fromLocal8Bit("PointMatchGuide");
-    QString version_str = "1.1.0";
+    const QString version_str = QString::fromLatin1(PMG_PRODUCT_VERSION);
     QCoreApplication::setApplicationName(app_name);
     QCoreApplication::setOrganizationName("Wiscom System");
     QCoreApplication::setApplicationVersion(version_str);

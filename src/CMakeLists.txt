@@ -1,7 +1,7 @@
 # 与直接依赖 PowerCommCore 的最低版本保持一致，避免配置到子工程时才失败。
 cmake_minimum_required(VERSION 3.22)
 project(PointMatchGuide
-    VERSION 0.1
+    VERSION 1.2.0
     LANGUAGES CXX
 )
 
@@ -149,6 +149,8 @@ endif()
 
 # 主目标只负责组装；各模块在 cmake/<module>.cmake 中维护自己的源码清单。
 add_executable(pointmatchguide WIN32)
+target_compile_definitions(pointmatchguide PRIVATE
+    PMG_PRODUCT_VERSION=\"${PROJECT_VERSION}\")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/app.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/logging.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/pointmatch.cmake")

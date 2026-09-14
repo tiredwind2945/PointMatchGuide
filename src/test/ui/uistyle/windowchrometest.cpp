@@ -15,6 +15,7 @@ class ChromeHost final : public QWidget
 {
 public:
     WindowChrome *chrome = nullptr;
+    int defaultFrameActivations = 0;
 
 #ifdef Q_OS_WIN
 protected:
@@ -22,6 +23,8 @@ protected:
     {
         if (chrome && chrome->nativeEvent(eventType, message, result))
             return true;
+        if (chrome && static_cast<MSG *>(message)->message == WM_NCACTIVATE)
+            ++defaultFrameActivations;
         return QWidget::nativeEvent(eventType, message, result);
     }
 #endif
@@ -164,6 +167,46 @@ void WindowChromeTest::nativeWindowBehavior()
     const auto maximizePosition = [&] {
         return maximizeButton->mapTo(&window, maximizeButton->rect().center());
     };
+    const auto checkActivation = [&] {
+        // 第二个顶层窗口接收激活，相当于切走；同时检查默认非客户区重绘没有泄漏。
+        QWidget otherWindow;
+        otherWindow.setWindowTitle(QStringLiteral("窗口激活回归辅助窗口"));
+        otherWindow.resize(240, 120);
+        otherWindow.show();
+        const HWND otherHandle = reinterpret_cast<HWND>(otherWindow.winId());
+        SetActiveWindow(nativeWindow);
+        QTest::qWait(20);
+        QCOMPARE(GetActiveWindow(), nativeWindow);
+        RECT before{};
+        QVERIFY(GetWindowRect(nativeWindow, &before));
+        window.defaultFrameActivations = 0;
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            SetActiveWindow(otherHandle);
+            QTest::qWait(20);
+            QCOMPARE(GetActiveWindow(), otherHandle);
+            QVERIFY(!window.isActiveWindow());
+            // 来自其他进程时 lParam 可为 NULL，失活必须被允许，不能锁住焦点。
+            QVERIFY(SendMessageW(nativeWindow, WM_NCACTIVATE, FALSE, 0));
+            QCOMPARE(window.defaultFrameActivations, 0);
+            RECT client{};
+            POINT topLeft{0, 0};
+            QVERIFY(GetClientRect(nativeWindow, &client));
+            QVERIFY(ClientToScreen(nativeWindow, &topLeft));
+            QCOMPARE(topLeft.x, before.left);
+            QCOMPARE(topLeft.y, before.top);
+            QCOMPARE(client.right, before.right - before.left);
+            QCOMPARE(client.bottom, before.bottom - before.top);
+            QVERIFY(GetWindowLongPtrW(nativeWindow, GWL_STYLE) & WS_THICKFRAME);
+            QCOMPARE(hitTest(titleBar->mapTo(&window, QPoint(300, 20))), LRESULT(HTCAPTION));
+            QCOMPARE(hitTest(maximizePosition()), LRESULT(HTMAXBUTTON));
+            SetActiveWindow(nativeWindow);
+            QTest::qWait(20);
+            QCOMPARE(GetActiveWindow(), nativeWindow);
+            QVERIFY(window.isActiveWindow());
+            QCOMPARE(window.defaultFrameActivations, 0);
+        }
+    };
+    checkActivation();
     const auto pressMaximize = [&] {
         const QPoint screen = nativeScreenPosition(maximizePosition());
         const LRESULT hit = SendMessageW(nativeWindow, WM_NCHITTEST, 0,
@@ -227,6 +270,7 @@ void WindowChromeTest::nativeWindowBehavior()
     QCOMPARE(clientRect.bottom, monitor.rcWork.bottom - monitor.rcWork.top);
     QCOMPARE(hitTest(QPoint(1, 1)), LRESULT(HTCAPTION));
     QCOMPARE(hitTest(maximizePosition()), LRESULT(HTMAXBUTTON));
+    checkActivation();
     // 主题变化会延迟重设原生样式，不得因 Qt 的全屏标记丢掉最大化窗口的边框身份。
     SendMessageW(nativeWindow, WM_THEMECHANGED, 0, 0);
     QTest::qWait(50);

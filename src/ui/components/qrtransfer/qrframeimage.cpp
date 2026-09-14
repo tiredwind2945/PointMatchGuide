@@ -8,13 +8,17 @@ QrFrameImage::Result QrFrameImage::encode(const QByteArray &frame)
     if (frame.isEmpty() || frame.size() > 2048)
         return {{}, QStringLiteral("二维码帧长度无效。")};
     try {
-        std::wstring binary;
-        binary.reserve(size_t(frame.size()));
-        for (char byte : frame)
-            binary.push_back(wchar_t(quint8(byte)));
+        // Keep PCQR/1 as the payload protocol, but make the QR image payload
+        // printable so phone cameras and generic QR scanners can recognize it.
+        // The receiver removes this envelope before parsing the binary frame.
+        const QByteArray envelope = QByteArrayLiteral("PCQR1:") + frame.toBase64();
+        std::wstring text;
+        text.reserve(size_t(envelope.size()));
+        for (char byte : envelope)
+            text.push_back(wchar_t(quint8(byte)));
         const auto matrix = ZXing::MultiFormatWriter(ZXing::BarcodeFormat::QRCode)
-            .setEncoding(ZXing::CharacterSet::BINARY).setEccLevel(1).setMargin(4)
-            .encode(binary, 420, 420);
+            .setEncoding(ZXing::CharacterSet::UTF8).setEccLevel(1).setMargin(4)
+            .encode(text, 420, 420);
         QImage image(matrix.width(), matrix.height(), QImage::Format_Grayscale8);
         if (image.isNull())
             return {{}, QStringLiteral("无法分配二维码图像。")};
