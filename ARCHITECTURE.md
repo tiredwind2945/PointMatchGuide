@@ -456,7 +456,7 @@ Reference、失败原因和可确定的处理建议写入详情及悬浮提示�
 
 ## 9. 日志与可观测性
 
-系统日志使用 `QLoggingCategory` 分类；完整协议报文、普通运行日志与性能诊断日志分离。性能日志使用独立目录和独立有界异步写入队列，避免通信报文过载时丢失关键诊断时间线；常驻探针在 GUI 主线程检测事件循环迟到，并通过 `platform/diagnostics` 读取进程 CPU 与 RSS。
+系统日志使用 `QLoggingCategory` 分类；完整协议报文、普通运行日志与性能诊断日志分离。性能日志使用独立目录和独立有界异步写入队列，避免通信报文过载时丢失关键诊断时间线；常驻探针在 GUI 主线程检测事件循环迟到，并通过 `platform/diagnostics` 读取进程 CPU 与 RSS。探针保持每秒检测，活动期按分钟汇总、空闲期按 10 分钟汇总；进程周期汇总只进入全局性能目录，卡顿告警及工程/协议性能事件在工程打开期间同时进入工程性能目录。
 
 日志导出由 `logging/logarchive.*` 枚举全局和当前工程的三类已落盘日志，按日期选择后生成
 ZIP；它不操作正在运行的写入器，不排空队列，不修改源文件。ZIP 适配私有使用 Qt5 Gui
@@ -464,13 +464,13 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 原始内容最多 64 MiB；二维码日志包最多 8 MiB。异步打包只持有文件值快照；二维码收发核心
 实例串行使用，单次最多一个图像编码任务，GUI 定时触发下一帧，关闭停止调度并等待在途任务收尾。
 
-当前日志二维码仅提供 LOG 标签的 PCQR/1 循环发送；发送界面根据文件大小将 DATA 分片限制为 64/128/256 字节，
-二维码图像层采用 `PCQR1:` 加 Base64
+当前日志二维码仅提供 LOG 标签的 PCQR/1 循环发送；发送界面将 DATA 分片限制为 256 字节，
+每四个 DATA 后重发 SESSION，二维码图像层采用 `PCQR1:` 加 Base64
 的可打印封装，接收端去除封装后仍按原始帧处理；接收端通过后续轮次补齐漏帧。不将播放帧数
 作为接收进度，PointMatchGuide 本身不提供摄像头反馈、手机接收端或网络上传。软件更新入口目前
 仅说明不可用，不选择、接收或安装更新包；平台 Updater 完成验签和安装契约后再接入。
 
-关键分类包括 `log.app`、`log.project`、`log.db`、`log.import`、`log.validate`、`log.comm`、`log.sim`、`log.ptm`、`log.performance.runtime` 和 `log.performance.iec61850`。详细格式、轮转与归属规则见 [日志系统设计](src/docs/架构/日志系统设计.md)。
+关键分类包括 `log.app`、`log.project`、`log.db`、`log.import`、`log.validate`、`log.comm`、`log.sim`、`log.ptm`、`log.performance.runtime`、`log.performance.runtime.summary` 和 `log.performance.iec61850`。详细格式、轮转与归属规则见 [日志系统设计](src/docs/架构/日志系统设计.md)。
 
 ## 10. 测试架构
 
