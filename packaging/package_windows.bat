@@ -144,6 +144,9 @@ Write-Step 'windeployqt 收集 Qt 运行库...'
 if (-not (Test-Path $Windeploy)) { throw "找不到 windeployqt: $Windeploy" }
 & $Windeploy --release --no-compiler-runtime (Join-Path $binDir 'pointmatchguide.exe')
 if ($LASTEXITCODE -ne 0) { throw 'windeployqt 执行失败' }
+# 本产品只使用 SQLite。windeployqt 会默认部署同一 Qt 安装中的全部 SQL 驱动，
+# PostgreSQL 等未使用驱动可能依赖打包机未安装的客户端 DLL，不应进入发布包或依赖校验。
+Select-PmgQtSqlitePlugin -PluginDirectory (Join-Path $binDir 'sqldrivers')
 
 # ---- 5) VC 运行库（应用本地部署，目标机无需安装 vc_redist） ----
 Write-Step '拷贝 VC 运行库...'

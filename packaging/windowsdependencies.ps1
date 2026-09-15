@@ -31,6 +31,17 @@ function Get-PmgDllImports {
     }
 }
 
+function Select-PmgQtSqlitePlugin {
+    param([string]$PluginDirectory)
+    $sqlitePlugin = Join-Path $PluginDirectory 'qsqlite.dll'
+    if (-not (Test-Path -LiteralPath $sqlitePlugin -PathType Leaf)) {
+        throw "Required Qt SQLite plugin not found: $sqlitePlugin"
+    }
+    Get-ChildItem -LiteralPath $PluginDirectory -Filter '*.dll' -File |
+        Where-Object { $_.Name -ine 'qsqlite.dll' } |
+        Remove-Item -Force
+}
+
 function Copy-PmgRuntimeDependencies {
     param(
         [string[]]$EntryFiles,

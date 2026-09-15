@@ -75,6 +75,28 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $destination 'PluginSupport.dll')) 'Missing plugin dependency'
     Write-Host 'PASS: plugin dependency collected independently'
 
+    $sqlPluginDirectory = Join-Path $testRoot 'sqldrivers'
+    New-Item -ItemType Directory -Path $sqlPluginDirectory | Out-Null
+    foreach ($name in @('qsqlite.dll', 'qsqlodbc.dll', 'qsqlpsql.dll')) {
+        Set-Content -LiteralPath (Join-Path $sqlPluginDirectory $name) -Value $name
+    }
+    Select-PmgQtSqlitePlugin -PluginDirectory $sqlPluginDirectory
+    Assert-True (Test-Path -LiteralPath (Join-Path $sqlPluginDirectory 'qsqlite.dll')) `
+        'SQLite plugin was removed'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $sqlPluginDirectory 'qsqlodbc.dll'))) `
+        'ODBC plugin was retained'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $sqlPluginDirectory 'qsqlpsql.dll'))) `
+        'PostgreSQL plugin was retained'
+    Remove-Item -LiteralPath (Join-Path $sqlPluginDirectory 'qsqlite.dll')
+    try {
+        Select-PmgQtSqlitePlugin -PluginDirectory $sqlPluginDirectory
+        throw 'Expected missing SQLite plugin failure'
+    } catch {
+        Assert-True ($_.Exception.Message -like '*Required Qt SQLite plugin not found*') `
+            "Unexpected SQLite plugin error: $_"
+    }
+    Write-Host 'PASS: only required SQLite SQL plugin is retained'
+
     $script:imports['app.exe'] = @('unused.dll')
     function Copy-Item { throw 'Simulated copy failure' }
     Expect-Failure 'Simulated copy failure'
