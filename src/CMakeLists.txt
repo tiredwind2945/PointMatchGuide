@@ -116,11 +116,27 @@ endif()
 # std::thread 的系统依赖必须显式声明，不能依赖 Qt 或协议库间接带入 pthread。
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
+
+# PowerCommFramework 统一承载 Core 与 Foundation；两个组件仍按各自边界独立接入。
+set(POWERCOMM_FRAMEWORK_SOURCE_DIR
+    "${PROJECT_SOURCE_DIR}/../../powercommfoundation" CACHE PATH
+    "PowerCommFramework 源码根目录")
 include(cmake/supportdependencies.cmake)
 
-# 公共通信核心只维护于 PowerCommCore。默认使用同级源码，也可由调用方覆盖路径。
-set(POWERCOMMCORE_SOURCE_DIR "${PROJECT_SOURCE_DIR}/../../powercommcore" CACHE PATH
-    "PowerCommCore 源码根目录")
+# 公共通信核心只维护于 PowerCommFramework/core。保留既有变量名供调用方覆盖路径；
+# 已有构建目录若缓存的是迁移前默认值，则在重新配置时自动切换到新目录。
+set(_pmg_legacy_powercommcore_source_dir "${PROJECT_SOURCE_DIR}/../../powercommcore")
+set(_pmg_default_powercommcore_source_dir "${POWERCOMM_FRAMEWORK_SOURCE_DIR}/core")
+if(DEFINED POWERCOMMCORE_SOURCE_DIR
+        AND POWERCOMMCORE_SOURCE_DIR STREQUAL _pmg_legacy_powercommcore_source_dir)
+    set(POWERCOMMCORE_SOURCE_DIR "${_pmg_default_powercommcore_source_dir}" CACHE PATH
+        "PowerCommCore 源码根目录" FORCE)
+else()
+    set(POWERCOMMCORE_SOURCE_DIR "${_pmg_default_powercommcore_source_dir}" CACHE PATH
+        "PowerCommCore 源码根目录")
+endif()
+unset(_pmg_legacy_powercommcore_source_dir)
+unset(_pmg_default_powercommcore_source_dir)
 if(NOT EXISTS "${POWERCOMMCORE_SOURCE_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "未找到 PowerCommCore：${POWERCOMMCORE_SOURCE_DIR}")
 endif()

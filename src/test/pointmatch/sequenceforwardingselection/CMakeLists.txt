@@ -49,11 +49,26 @@ if(TARGET PowerComm::Data)
     target_link_libraries(pmg_sequenceforwardingselection_test PRIVATE PowerComm::Data)
 else()
     # 独立测试直接编译公共解析器源文件，不复制实现，也不构建产品或协议库。
-    set(POWERCOMMCORE_SOURCE_DIR "${PMG_SELECTION_SOURCE}/../../powercommcore" CACHE PATH "PowerCommCore source root")
+    set(_pmg_selection_legacy_core_dir "${PMG_SELECTION_SOURCE}/../../powercommcore")
+    set(_pmg_selection_default_core_dir
+        "${PMG_SELECTION_SOURCE}/../../powercommfoundation/core")
+    if(DEFINED POWERCOMMCORE_SOURCE_DIR
+            AND POWERCOMMCORE_SOURCE_DIR STREQUAL _pmg_selection_legacy_core_dir)
+        set(POWERCOMMCORE_SOURCE_DIR "${_pmg_selection_default_core_dir}" CACHE PATH
+            "PowerCommCore source root" FORCE)
+    else()
+        set(POWERCOMMCORE_SOURCE_DIR "${_pmg_selection_default_core_dir}" CACHE PATH
+            "PowerCommCore source root")
+    endif()
+    unset(_pmg_selection_legacy_core_dir)
+    unset(_pmg_selection_default_core_dir)
     target_sources(pmg_sequenceforwardingselection_test PRIVATE
         ${POWERCOMMCORE_SOURCE_DIR}/src/data/parser/rcdparser.cpp
-        ${POWERCOMMCORE_SOURCE_DIR}/src/data/parser/rcdexpression.cpp)
-    target_include_directories(pmg_sequenceforwardingselection_test PRIVATE ${POWERCOMMCORE_SOURCE_DIR}/include)
+        ${POWERCOMMCORE_SOURCE_DIR}/src/data/parser/rcdexpression.cpp
+        ${POWERCOMMCORE_SOURCE_DIR}/src/common/textencoding.cpp)
+    target_include_directories(pmg_sequenceforwardingselection_test PRIVATE
+        ${POWERCOMMCORE_SOURCE_DIR}/include
+        ${POWERCOMMCORE_SOURCE_DIR}/src/common)
 endif()
 target_compile_features(pmg_sequenceforwardingselection_test PRIVATE cxx_std_17)
 if(MSVC)

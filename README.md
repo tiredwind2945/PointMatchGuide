@@ -100,10 +100,10 @@
 - Qt：Widgets、Xml、Network、WebSockets、Concurrent、Sql、Svg
 - SQLite（Qt SQL/QSQLITE）
 - [QXlsx](3rdparty/QXlsx)：XLSX 点表读取和报告导出；旧版 XLS 点表由 PowerCommCore 私有集成的 libxls 读取
-- [PowerCommCore](../powercommcore)：统一提供 IEC 60870-5-104、IEC 61850
+- [PowerCommCore](../powercommfoundation/core)：统一提供 IEC 60870-5-104、IEC 61850
   Client/Server、文件传输、GOOSE，以及 SCD、RCD、CIME、主站 Excel 点表解析；lib60870-C、
   MMSLite/P61850 均由该核心封装和管理。
-- [PowerCommPlatform](../powercomm-platform)：提供 PCQR/1 日志二维码传输、跨产品设备
+- [PowerCommFoundation](../powercommfoundation/foundation)：提供 PCQR/1 日志二维码传输、跨产品设备
   SVG 资源和公共日志运行时；PointMatchGuide 分别链接 `PowerComm::QrTransfer`、
   `PowerComm::EquipmentIcons` 与 `PowerComm::Logging`，不保存设备图标或日志写盘器副本。
 - Windows、Linux
@@ -132,12 +132,11 @@
 - Qt 5.15 开发环境和 QSQLITE 插件
 - Windows：MSVC 2019 x64 + Ninja（仓库预设环境）
 - Linux：支持 C++17 的 GCC/Clang 及 Qt 5.15
-- 仓库同级目录中的完整 `powercommcore` 源码（可通过
-  `POWERCOMMCORE_SOURCE_DIR` 指定其他位置），并已执行
-  `git -C ../powercommcore submodule update --init --recursive` 初始化其 libxls 依赖
-- 仓库同级目录中的完整 `powercomm-platform` 源码（可通过
-  `POWERCOMM_PLATFORM_SOURCE_DIR` 指定其他位置），以及其中
-  `3rdparty/zxing-cpp` 的固定 ZXing-C++ 2.3.0 源码
+- 仓库同级目录中的完整 `powercommfoundation` 源码（可通过
+  `POWERCOMM_FRAMEWORK_SOURCE_DIR` 指定其他位置），并已执行
+  `git -C ../powercommfoundation submodule update --init --recursive` 初始化 Core 的 libxls
+  及 Foundation 的 ZXing-C++ 2.3.0 等依赖；Core 与 Foundation 仍分别从该仓库的
+  `core/` 和 `foundation/` 组件目录接入
 - 本仓库 `3rdparty/QXlsx` 源码（通过 `POWERCOMM_QXLSX_SOURCE_DIR`
   指定其他位置）
 
@@ -166,13 +165,15 @@ cmake --build .build/release
 
 Unix Makefiles、Ninja 等单配置生成器未指定 `CMAKE_BUILD_TYPE` 时默认使用 `Release`；仍可显式传入 `Debug`、`RelWithDebInfo` 或 `MinSizeRel`。Visual Studio 等多配置生成器继续在构建阶段选择配置。
 
-若配置时提示找不到 `powercomm-platform`，默认目录是本仓库的同级目录。例如，
-`/home/epacs/Code/pointmatchguide/src/../../powercomm-platform` 指向
-`/home/epacs/Code/powercomm-platform`。请将完整平台源码放在该处，或在原配置命令中追加
-`-DPOWERCOMM_PLATFORM_SOURCE_DIR=/实际路径/powercomm-platform` 后重新配置。
-该目录须包含 `CMakeLists.txt`；其中的 `3rdparty/zxing-cpp` 也须包含 `CMakeLists.txt`。
+若配置时提示找不到 PowerCommCore 或 PowerCommFoundation，默认框架目录是本仓库的同级目录。例如，
+`/home/epacs/Code/pointmatchguide/src/../../powercommfoundation` 指向
+`/home/epacs/Code/powercommfoundation`。请将完整框架源码放在该处，或在原配置命令中追加
+`-DPOWERCOMM_FRAMEWORK_SOURCE_DIR=/实际路径/powercommfoundation` 后重新配置。
+其 `core/`、`foundation/` 目录均须包含 `CMakeLists.txt`；后者的 `3rdparty/zxing-cpp`
+也须包含 `CMakeLists.txt`。
 若 ZXing 源码单独存放，同时指定 `-DPMG_ZXING_SOURCE_DIR=/实际路径/zxing-cpp`。
-这两个路径均保存在 CMake 缓存中，更换依赖位置后需显式更新已有缓存值。
+依赖路径均保存在 CMake 缓存中；本次迁移前的默认 Core 与 ZXing 路径会在重新配置时自动更新，
+显式配置的自定义路径则继续保留。后续再次更换自定义位置时需显式更新对应缓存值。
 
 默认 `BUILD_TESTING=OFF`，全量构建只生成 `pointmatchguide` 及其必要依赖，不构建测试、诊断程序或编译回归目标，也不要求 Qt Test 模块。Qt Creator 中可在项目的 CMake 配置里将 `BUILD_TESTING` 设为 `OFF` 后重新配置。
 
@@ -189,9 +190,11 @@ cmake --build .build/release --target pointmatchguide --parallel
 | `CMAKE_BUILD_TYPE` | `Release`（仅单配置生成器） | 选择优化、调试信息及断言配置 |
 | `BUILD_TESTING` | `OFF` | 显式开启测试、协议诊断程序和编译回归目标；开启后需要 Qt Test |
 | `DEP_ROOT` | 仓库根目录下 `install` | 产物输出根目录 |
+| `POWERCOMM_FRAMEWORK_SOURCE_DIR` | 同级 `powercommfoundation` | PowerCommFramework 源码根目录 |
+| `POWERCOMMCORE_SOURCE_DIR` | 框架仓库的 `core` | PowerCommCore 组件源码目录；可单独覆盖 |
+| `POWERCOMM_FOUNDATION_SOURCE_DIR` | 框架仓库的 `foundation` | QrTransfer、EquipmentIcons 与 Logging 组件源码目录；可单独覆盖 |
 | `POWERCOMM_QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | PowerCommCore 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
-| `POWERCOMM_PLATFORM_SOURCE_DIR` | 同级 `powercomm-platform` | 启用 QrTransfer、EquipmentIcons 与 Logging 的源码依赖 |
-| `PMG_ZXING_SOURCE_DIR` | 平台仓库的 `3rdparty/zxing-cpp` | 固定 ZXing-C++ 2.3.0，启用二进制 QR 编码器 |
+| `PMG_ZXING_SOURCE_DIR` | Foundation 组件的 `3rdparty/zxing-cpp` | 固定 ZXing-C++ 2.3.0，启用二进制 QR 编码器 |
 | `EXT_INC_DIR` | 仓库外共享 `inc` 目录 | 可选公共头文件目录 |
 | `Qt5_DIR` / `CMAKE_PREFIX_PATH` | 平台探测值 | Qt 5 CMake 包位置 |
 

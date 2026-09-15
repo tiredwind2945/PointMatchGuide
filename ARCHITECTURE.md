@@ -85,7 +85,7 @@ PointMatchGuide 是部署在变电站厂站侧的自动化联调与验收工具�
 │ Protocol Facades                                            │
 │ IEC 104、IEC 61850、文件传输、GOOSE；只暴露事件和领域数据     │
 ├──────────────────────────────────────────────────────────────┤
-│ Qt / SQLite / QXlsx / PowerCommCore / PowerCommPlatform     │
+│ Qt / SQLite / QXlsx / PowerCommCore / PowerCommFoundation   │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -279,9 +279,9 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 - `src/platform/privilege`：管理员权限检测、提权启动参数及 Unix 提权进程间的受控句柄传递。
 - `src/platform/timesync`：IEC 61850 对时服务和持续 SNTP Runner。
 
-- `PowerCommCore`（默认位于仓库同级 `../powercommcore`）：统一提供 IEC104、
-  IEC61850 Client/Server、FileTransfer 与 GOOSE 公共门面；本仓库不再维护协议实现副本。
-- `PowerCommPlatform`（默认位于仓库同级 `../powercomm-platform`）：提供
+- `PowerCommFramework`（默认位于仓库同级 `../powercommfoundation`）按组件接入：其中
+  `core/` 的 PowerCommCore 统一提供 IEC104、IEC61850 Client/Server、FileTransfer 与
+  GOOSE 公共门面，本仓库不再维护协议实现副本；`foundation/` 的 PowerCommFoundation 提供
   `PowerComm::QrTransfer`、`PowerComm::EquipmentIcons` 和 `PowerComm::Logging`；设备 SVG
   只在平台资源组件维护，通用日志处理器、异步写盘和轮转只在 Logging 维护。产品继续负责
   QtSvg/UI、日志分类与工程上下文策略、归档和上传编排。
@@ -521,11 +521,11 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 - PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850、文件传输、SCD、RCD、CIME 和主站点表解析，以及
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
 - Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
-- PowerCommPlatform：与 PowerCommCore 平级，通过 `PowerComm::QrTransfer` 提供 PCQR/1
+- PowerCommFoundation：与 PowerCommCore 同属 PowerCommFramework 且组件间相互独立，通过 `PowerComm::QrTransfer` 提供 PCQR/1
   字节传输，通过 `PowerComm::EquipmentIcons` 提供跨产品设备 SVG，并通过
   `PowerComm::Logging` 提供日志运行时；产品只启用这三个独立组件，不引入 Crypto、
-  License、Updater。PowerCommCore 仍只输出 Qt 分类日志，不依赖 PowerCommPlatform。
-- ZXing-C++ 2.3.0：由 `cmake/supportdependencies.cmake` 显式接入同级平台仓库中的固定源码，
+  License、Updater。PowerCommCore 仍只输出 Qt 分类日志，不依赖 PowerCommFoundation。
+- ZXing-C++ 2.3.0：由 `cmake/supportdependencies.cmake` 显式接入 PowerCommFoundation 组件中的固定源码，
   私有用于二维码图像编码和集成测试解码，第三方类型不出现在产品公共接口中。
 
 第三方类型和回调应由 PowerCommCore 门面转换为 `QString`、Qt 值类型和领域事件，避免第三方 API 扩散到业务层。本项目自带组件的许可证要求见 [第三方组件说明](3rdparty/README.md)，通信依赖的授权由 PowerCommCore 统一管理。

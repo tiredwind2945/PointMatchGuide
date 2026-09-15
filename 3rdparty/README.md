@@ -15,7 +15,7 @@
 
 ## ZXing-C++
 
-- 来源：同级 powercomm-platform/3rdparty/zxing-cpp 的 v2.3.0 固定源码。
+- 来源：同级 powercommfoundation/foundation/3rdparty/zxing-cpp 的 v2.3.0 固定源码。
 - 用途：软件支持功能的二进制日志二维码编码及独立集成测试解码。
 - 集成：src/cmake/supportdependencies.cmake 显式接入；不复制实现源码，不向业务接口暴露 ZXing 类型。
 - 许可证：Apache-2.0；随附的 libzueci 为 BSD-3-Clause。发布脚本携带 licenses 目录内的许可文本。

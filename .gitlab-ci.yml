@@ -19,20 +19,18 @@ build_qt5:
     - when: never
   script:
     - set -eu
-    - rm -rf build package ../powercommcore ../powercomm-platform
+    - rm -rf build package ../powercommfoundation
     - mkdir -p build package
     - |
       git config --global credential.helper '!f() { echo username=$GITLAB_DEPENDENCY_USER; echo password=$GITLAB_DEPENDENCY_PASSWORD; }; f'
-      git clone --depth 1 "${CI_SERVER_URL%/}/jwang3/powercommcore.git" ../powercommcore
-      git clone --depth 1 "${CI_SERVER_URL%/}/jwang3/powercomm-platform.git" ../powercomm-platform
+      git clone --depth 1 "${CI_SERVER_URL%/}/jwang3/powercomm-platform.git" ../powercommfoundation
     - |
       if [ -f src/CMakeLists.txt ]; then
         cmake -S src -B build -G Ninja \
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_CXX_STANDARD=17 \
           -DCMAKE_CXX_STANDARD_REQUIRED=ON \
-          -DPOWERCOMMCORE_SOURCE_DIR="$CI_PROJECT_DIR/../powercommcore" \
-          -DPOWERCOMM_PLATFORM_SOURCE_DIR="$CI_PROJECT_DIR/../powercomm-platform"
+          -DPOWERCOMM_FRAMEWORK_SOURCE_DIR="$CI_PROJECT_DIR/../powercommfoundation"
         cmake --build build --parallel "$(nproc)"
       elif [ -f CMakeLists.txt ]; then
         cmake -S . -B build -G Ninja \

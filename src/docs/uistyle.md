@@ -55,7 +55,7 @@
 - 产品专属资源统一登记在 `pointmatchguide.qrc`：产品 Logo 与应用图标集中在
   `resources/logo`，通过 QRC alias 保留原运行时路径；主题资源按 `/theme` 分组，
   导入页资源按 `/import` 分组，原标准路径 `:/resources/qss/qss.qss` 保持不变。
-  跨产品设备图标由 PowerCommPlatform 的 `PowerComm::EquipmentIcons` 组件提供，
+  跨产品设备图标由 PowerCommFoundation 的 `PowerComm::EquipmentIcons` 组件提供，
   仍按 `/equipment/primary`、`/equipment/secondary`、`/equipment/automation` 和
   `/equipment/auxiliary` 分类。应用和主题资源测试复用各自权威清单，不复制资源文件。
   主题菜单图标跟随前景色；“标准”项使用独立的 18×18 无箭头调色盘图标，顶栏按钮继续

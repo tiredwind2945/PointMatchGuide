@@ -351,18 +351,18 @@ void SequenceForwardingSelectionTest::cleanup()
 void SequenceForwardingSelectionTest::selectionDoesNotRebuildTable_data()
 {
     QTest::addColumn<int>("type");
-    QTest::newRow("YX") << PointType::YX;
-    QTest::newRow("YC") << PointType::YC;
+    QTest::newRow("YX") << int(PointType::YX);
+    QTest::newRow("YC") << int(PointType::YC);
 }
 
 void SequenceForwardingSelectionTest::openingPopupWithoutSelection_data()
 {
     QTest::addColumn<int>("type");
     QTest::addColumn<bool>("applicationStyle");
-    QTest::newRow("YX-default") << PointType::YX << false;
-    QTest::newRow("YC-default") << PointType::YC << false;
-    QTest::newRow("YX-app-style") << PointType::YX << true;
-    QTest::newRow("YC-app-style") << PointType::YC << true;
+    QTest::newRow("YX-default") << int(PointType::YX) << false;
+    QTest::newRow("YC-default") << int(PointType::YC) << false;
+    QTest::newRow("YX-app-style") << int(PointType::YX) << true;
+    QTest::newRow("YC-app-style") << int(PointType::YC) << true;
 }
 
 void SequenceForwardingSelectionTest::openingPopupWithoutSelection()
@@ -519,10 +519,10 @@ void SequenceForwardingSelectionTest::childSelectionDuringRun_data()
 {
     QTest::addColumn<int>("type");
     QTest::addColumn<bool>("manual");
-    QTest::newRow("manual-yx") << PointType::YX << true;
-    QTest::newRow("manual-yc") << PointType::YC << true;
-    QTest::newRow("automatic-yx") << PointType::YX << false;
-    QTest::newRow("automatic-yc") << PointType::YC << false;
+    QTest::newRow("manual-yx") << int(PointType::YX) << true;
+    QTest::newRow("manual-yc") << int(PointType::YC) << true;
+    QTest::newRow("automatic-yx") << int(PointType::YX) << false;
+    QTest::newRow("automatic-yc") << int(PointType::YC) << false;
 }
 
 void SequenceForwardingSelectionTest::childSelectionDuringRun()
@@ -1062,8 +1062,8 @@ void SequenceForwardingSelectionTest::masterPointNumberRemovesSavedImportOffset_
 {
     QTest::addColumn<int>("type");
     QTest::addColumn<int>("offset");
-    QTest::newRow("YX") << PointType::YX << 1000;
-    QTest::newRow("YC") << PointType::YC << 2000;
+    QTest::newRow("YX") << int(PointType::YX) << 1000;
+    QTest::newRow("YC") << int(PointType::YC) << 2000;
 }
 
 void SequenceForwardingSelectionTest::masterPointNumberRemovesSavedImportOffset()
@@ -1138,28 +1138,28 @@ void SequenceForwardingSelectionTest::doubleClickRequiresCommunicationReady_data
     const QString pointUnavailable =
         QStringLiteral("不可执行：IEC 61850 点位不存在或 Reference 不可用");
     QTest::newRow("YX-server-stopped")
-        << PointType::YX << false << false << false << iedDisconnected << serverStopped
+        << int(PointType::YX) << false << false << false << iedDisconnected << serverStopped
         << QStringLiteral("SERVER_STOPPED");
     QTest::newRow("YC-server-stopped")
-        << PointType::YC << false << false << false << iedDisconnected << serverStopped
+        << int(PointType::YC) << false << false << false << iedDisconnected << serverStopped
         << QStringLiteral("SERVER_STOPPED");
     QTest::newRow("YX-client-disconnected")
-        << PointType::YX << true << false << false << iedDisconnected << clientDisconnected
+        << int(PointType::YX) << true << false << false << iedDisconnected << clientDisconnected
         << QStringLiteral("CLIENT_DISCONNECTED");
     QTest::newRow("YC-client-disconnected")
-        << PointType::YC << true << false << false << iedDisconnected << clientDisconnected
+        << int(PointType::YC) << true << false << false << iedDisconnected << clientDisconnected
         << QStringLiteral("CLIENT_DISCONNECTED");
     QTest::newRow("YX-other-ied-connected")
-        << PointType::YX << true << true << false << iedDisconnected << iedUnavailable
+        << int(PointType::YX) << true << true << false << iedDisconnected << iedUnavailable
         << QStringLiteral("IED_DISCONNECTED");
     QTest::newRow("YC-other-ied-connected")
-        << PointType::YC << true << true << false << iedDisconnected << iedUnavailable
+        << int(PointType::YC) << true << true << false << iedDisconnected << iedUnavailable
         << QStringLiteral("IED_DISCONNECTED");
     QTest::newRow("YX-point-unavailable")
-        << PointType::YX << true << true << false << referenceUnavailable << pointUnavailable
+        << int(PointType::YX) << true << true << false << referenceUnavailable << pointUnavailable
         << QStringLiteral("REFERENCE_UNAVAILABLE");
     QTest::newRow("YC-point-unavailable")
-        << PointType::YC << true << true << false << referenceUnavailable << pointUnavailable
+        << int(PointType::YC) << true << true << false << referenceUnavailable << pointUnavailable
         << QStringLiteral("REFERENCE_UNAVAILABLE");
 }
 
@@ -1396,8 +1396,8 @@ void SequenceForwardingSelectionTest::failedDoubleClickYcKeepsCurrentValue()
 void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance_data()
 {
     QTest::addColumn<int>("type");
-    QTest::newRow("YX-needs-off-and-on") << PointType::YX;
-    QTest::newRow("YC-needs-one-success") << PointType::YC;
+    QTest::newRow("YX-needs-off-and-on") << int(PointType::YX);
+    QTest::newRow("YC-needs-one-success") << int(PointType::YC);
 }
 
 void SequenceForwardingSelectionTest::successfulValuesAccumulateAcceptance()
