@@ -4,7 +4,6 @@
 #include "ui/helpers/simuuihelper.h"
 #include "simulation/ui/simu104senddialog.h"
 #include "simulation/core/simu104pointbuilder.h"
-#include "ui/dialogs/logindialog.h"
 #include "simulation/models/simu104model.h"
 #include "simulation/models/simu104filterproxy.h"
 #include "ui/widgets/filterheaderview.h"
@@ -15,6 +14,7 @@
 #include "ui/widgets/communicationeventwidget.h"
 
 #include <QMessageBox>
+#include <QInputDialog>
 #include <QMenu>
 #include <QHeaderView>
 #include <QComboBox>
@@ -455,6 +455,10 @@ void Simu104Controller::sendControl(bool preset, bool yt)
                 QString("请先对 IOA=%1 执行遥调预置（且确认通过），再执行！").arg(ioa));
             return;
         }
+        if (!requireLoginReauth(kind + op, ioa)) {
+            appendEvent(QString("%1已取消（未通过二次认证）IOA=%2").arg(kind + op).arg(ioa));
+            return;
+        }
         // 执行必须复用预置时的设定值（装置按预置值校验执行，值不一致会被拒绝）；
         // 预置阶段取输入框当前值，执行阶段取预置时记录的值
         const float value = preset
@@ -471,8 +475,8 @@ void Simu104Controller::sendControl(bool preset, bool yt)
                 QString("请先对 IOA=%1 执行遥控预置（且确认通过），再执行！").arg(ioa));
             return;
         }
-        // 遥控操作存在风险：发送前需重新输入用户名密码（二次认证；60 秒内不重复询问）
-        if (!requireLoginReauth()) {
+        // 控制操作存在风险：发送前复核当前登录用户口令（60 秒内不重复询问）。
+        if (!requireLoginReauth(kind + op, ioa)) {
             appendEvent(QString("遥控已取消（未通过二次认证）IOA=%1").arg(ioa));
             return;
         }
@@ -643,6 +647,10 @@ void Simu104Controller::sendCancel(bool yt)
             return;
         ioa += 0x6000;
     }
+    if (!requireLoginReauth(kind + QStringLiteral("撤销"), ioa)) {
+        appendEvent(QString("%1撤销已取消（未通过二次认证）IOA=%2").arg(kind).arg(ioa));
+        return;
+    }
 
     const quint8 type = yt
         ? PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::ShortFloatSetpoint)
@@ -805,19 +813,47 @@ bool Simu104Controller::confirmOffsetIfNeeded(int ioa, bool fromCombo,
     return ans == QMessageBox::Ok;
 }
 
-// 遥控二次认证：弹登录框校验用户名密码；60 秒内已认证过则不重复询问
-bool Simu104Controller::requireLoginReauth()
+// 遥控/遥调二次认证：绑定当前登录身份；60 秒内复用认证但每次操作均留审计。
+bool Simu104Controller::requireLoginReauth(const QString &operation, int ioa)
 {
-    if (m_lastReauthTime.isValid()
-        && m_lastReauthTime.secsTo(QDateTime::currentDateTime()) < 60)
-        return true;
-
-    LoginDialog dlg(m_window);
-    dlg.setWindowTitle("遥控二次认证");
-    if (dlg.exec() != QDialog::Accepted)
+    auto &database = DBManager::instance();
+    const QString target = QStringLiteral("IEC104 IOA=%1").arg(ioa);
+    if (!database.canCurrentUser(DBManager::UserPermission::Operate)) {
+        database.recordSecurityAudit(QStringLiteral("CONTROL_REAUTH_104"), target,
+                                     operation, QStringLiteral("DENIED_ROLE"));
+        QMessageBox::warning(m_window, QStringLiteral("权限不足"),
+                             QStringLiteral("当前账号不能执行%1。").arg(operation));
         return false;
+    }
+    if (m_lastReauthTime.isValid()
+        && m_lastReauthTime.secsTo(QDateTime::currentDateTime()) < 60) {
+        database.recordSecurityAudit(QStringLiteral("CONTROL_REAUTH_104"), target,
+                                     operation, QStringLiteral("AUTHORIZED_CACHED"));
+        return true;
+    }
+
+    bool ok = false;
+    const QString password = QInputDialog::getText(
+        m_window, QStringLiteral("104控制操作身份复核"),
+        QStringLiteral("操作：%1\n用户：%2\n请输入当前用户密码：")
+            .arg(operation, database.currentUsername()),
+        QLineEdit::Password, QString(), &ok);
+    if (!ok) {
+        database.recordSecurityAudit(QStringLiteral("CONTROL_REAUTH_104"), target,
+                                     operation, QStringLiteral("CANCELLED"));
+        return false;
+    }
+    if (!database.reauthenticateCurrentUser(password)) {
+        database.recordSecurityAudit(QStringLiteral("CONTROL_REAUTH_104"), target,
+                                     operation, QStringLiteral("DENIED_PASSWORD"));
+        QMessageBox::warning(m_window, QStringLiteral("身份复核失败"),
+                             QStringLiteral("密码错误，控制操作已阻止。"));
+        return false;
+    }
 
     m_lastReauthTime = QDateTime::currentDateTime();
+    database.recordSecurityAudit(QStringLiteral("CONTROL_REAUTH_104"), target,
+                                 operation, QStringLiteral("AUTHORIZED"));
     return true;
 }
 

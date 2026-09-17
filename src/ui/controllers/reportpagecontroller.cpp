@@ -6,6 +6,7 @@
 #include "store/facade/dbmanager.h"
 #include "report/excelreportwriter.h"
 #include "report/reportpdfwriter.h"
+#include "report/reportintegrity.h"
 #include "pointmatch/report/pointmatchreportbuilder.h"
 #include "pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.h"
 #include "pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h"
@@ -17,6 +18,8 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QInputDialog>
+#include <QUuid>
 #include <QTableWidgetItem>
 #include <QHeaderView>
 #include <QFileDialog>
@@ -234,22 +237,30 @@ void ReportPageController::configureForMode()
             {"类型", "总点数", "通过", "失败", "通过率"});
     }
     if (sequenceForwarding) {
+        m_view.tbw_rpt_detail->setColumnCount(14);
         m_view.tbw_rpt_detail->setHorizontalHeaderLabels(
             {"结果", "RCD点号", "点名", "61850 Reference", "类型", "发送值",
              "IED", "RCD顺序", "原因", "完成时间", "", "", "", ""});
         for (int column = 0; column < 14; ++column)
             m_view.tbw_rpt_detail->setColumnHidden(column, column >= 10);
     } else if (masterStation) {
+        m_view.tbw_rpt_detail->setColumnCount(14);
         m_view.tbw_rpt_detail->setHorizontalHeaderLabels(
             {"状态", "点名称", "IOA", "类型", "104接收值", "61850转换值",
              "104品质", "IED", "Reference", "处理原因", "点位时间", "", "", ""});
         for (int column = 0; column < 14; ++column)
             m_view.tbw_rpt_detail->setColumnHidden(column, column >= 11);
     } else {
-        m_view.tbw_rpt_detail->setHorizontalHeaderLabels(
-            {"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
-             "误差(%)", "原因", "测试时间", "后台结果", "后台对象", "后台动作", "后台时间"});
-        for (int column = 0; column < 14; ++column)
+        m_view.tbw_rpt_detail->setColumnCount(station ? 19 : 14);
+        m_view.tbw_rpt_detail->setHorizontalHeaderLabels(station
+            ? QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
+                          "误差(%)", "原因", "测试时间", "动作时间", "复归时间",
+                          "验收时间", "验收人", "通道结果", "后台结果", "后台对象",
+                          "后台动作", "后台时间"}
+            : QStringList{"状态", "点名称", "IOA", "Reference", "类型", "发送值", "接收值",
+                          "误差(%)", "原因", "测试时间", "后台结果", "后台对象",
+                          "后台动作", "后台时间"});
+        for (int column = 0; column < m_view.tbw_rpt_detail->columnCount(); ++column)
             m_view.tbw_rpt_detail->setColumnHidden(column, !station && column >= 10);
     }
 
@@ -573,16 +584,79 @@ void ReportPageController::appendRow(QTableWidget *table, const ReportRow &r, bo
         r.error > 0 ? QString::number(r.error, 'f', 2) : ""));
     table->setItem(row, 8, new QTableWidgetItem(r.reason));
     table->setItem(row, 9, new QTableWidgetItem(r.testTime));
+    const bool station = m_data.mode == QLatin1String(ProjectMode::kStationRemoteCheck);
+    const int backendStart = station ? 15 : 10;
+    if (station) {
+        table->setItem(row, 10, new QTableWidgetItem(r.actionTime));
+        table->setItem(row, 11, new QTableWidgetItem(r.resetTime));
+        table->setItem(row, 12, new QTableWidgetItem(r.acceptanceTime));
+        table->setItem(row, 13, new QTableWidgetItem(r.acceptorName));
+        table->setItem(row, 14, new QTableWidgetItem(r.channelResults));
+    }
     auto *bsItem = new QTableWidgetItem(r.backendStatus);
     if (colored) {
         if (r.backendStatus == "PASS") bsItem->setForeground(Qt::darkGreen);
         else if (r.backendStatus == "SUSPECT") bsItem->setForeground(QColor(255, 140, 0));
         else if (!r.backendStatus.isEmpty()) bsItem->setForeground(Qt::red);
     }
-    table->setItem(row, 10, bsItem);
-    table->setItem(row, 11, new QTableWidgetItem(r.backendObject));
-    table->setItem(row, 12, new QTableWidgetItem(r.backendAction));
-    table->setItem(row, 13, new QTableWidgetItem(r.backendTime));
+    table->setItem(row, backendStart, bsItem);
+    table->setItem(row, backendStart + 1, new QTableWidgetItem(r.backendObject));
+    table->setItem(row, backendStart + 2, new QTableWidgetItem(r.backendAction));
+    table->setItem(row, backendStart + 3, new QTableWidgetItem(r.backendTime));
+}
+
+bool ReportPageController::authorizeReportSignature(ReportData *signedData)
+{
+    if (!signedData)
+        return false;
+    auto &database = DBManager::instance();
+    if (!database.canCurrentUser(DBManager::UserPermission::SignReport)) {
+        database.recordSecurityAudit(QStringLiteral("SIGN_REPORT"),
+                                     m_projectContext->projectDir(), QString(),
+                                     QStringLiteral("DENIED_ROLE"));
+        QMessageBox::warning(m_window, QStringLiteral("权限不足"),
+                             QStringLiteral("只读用户不能签署验收报告。"));
+        return false;
+    }
+    bool ok = false;
+    const QString password = QInputDialog::getText(
+        m_window, QStringLiteral("验收报告签署"),
+        QStringLiteral("验收人：%1\n请输入当前用户密码确认报告内容：")
+            .arg(database.currentUsername()),
+        QLineEdit::Password, QString(), &ok);
+    if (!ok)
+        return false;
+    if (!database.reauthenticateCurrentUser(password)) {
+        database.recordSecurityAudit(QStringLiteral("SIGN_REPORT"),
+                                     m_projectContext->projectDir(), QString(),
+                                     QStringLiteral("DENIED_PASSWORD"));
+        QMessageBox::warning(m_window, QStringLiteral("签署失败"),
+                             QStringLiteral("密码错误，报告未导出。"));
+        return false;
+    }
+    signedData->reportId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    signedData->signedBy = database.currentUsername();
+    signedData->signedAt = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+    database.recordSecurityAudit(QStringLiteral("SIGN_REPORT"), signedData->reportId,
+                                 m_projectContext->projectDir(), QStringLiteral("AUTHORIZED"));
+    return true;
+}
+
+bool ReportPageController::sealExportedReport(const QString &filePath,
+                                              const ReportData &signedData)
+{
+    ReportSealResult seal;
+    const bool sealed = ReportIntegrity::seal(filePath, signedData.reportId,
+                                               signedData.signedBy, signedData.signedAt, &seal);
+    DBManager::instance().recordSecurityAudit(
+        QStringLiteral("SEAL_REPORT"), signedData.reportId,
+        QStringLiteral("file=%1;sha256=%2").arg(filePath, seal.sha256),
+        sealed ? QStringLiteral("SUCCESS") : QStringLiteral("FAILED"));
+    if (!sealed) {
+        QMessageBox::warning(m_window, QStringLiteral("报告封存失败"), seal.error);
+        return false;
+    }
+    return true;
 }
 
 void ReportPageController::onExportExcel()
@@ -599,13 +673,19 @@ void ReportPageController::onExportExcel()
             lastDir + QStringLiteral("/顺序转发执行记录.xlsx"), QStringLiteral("Excel文件(*.xlsx)"));
         if (savePath.isEmpty())
             return;
+        ReportData signedData = m_data;
+        if (!authorizeReportSignature(&signedData))
+            return;
         if (!SequenceForwardingReportExport::exportExcel(
                 savePath, m_data.projectName, m_sequenceRun, m_sequenceResults,
-                m_sequenceAttempts)) {
+                m_sequenceAttempts, signedData.reportId, signedData.signedBy,
+                signedData.signedAt)) {
             QMessageBox::warning(m_window, QStringLiteral("导出顺序转发报告"),
                                  QStringLiteral("Excel 导出失败，请检查文件是否被占用或目录是否可写。"));
             return;
         }
+        if (!sealExportedReport(savePath, signedData))
+            return;
         QSettings().setValue(QStringLiteral("LastOpenDir"), QFileInfo(savePath).absolutePath());
         QMessageBox::information(m_window, QStringLiteral("导出顺序转发报告"),
                                  QStringLiteral("报告已导出到：\n%1").arg(savePath));
@@ -620,12 +700,18 @@ void ReportPageController::onExportExcel()
     const QString savePath = QFileDialog::getSaveFileName(
         m_window, "导出验收报告", lastDir + "/验收报告.xlsx", "Excel文件(*.xlsx)");
     if (savePath.isEmpty()) return;
+    ReportData signedData = m_data;
+    if (!authorizeReportSignature(&signedData))
+        return;
 
     // 汇总数据（键与 exportAcceptanceReport 约定一致）
     QVariantMap stats;
-    stats["projectName"] = m_data.projectName;
-    stats["title"] = m_data.title;
-    stats["mode"] = m_data.mode;
+    stats["projectName"] = signedData.projectName;
+    stats["title"] = signedData.title;
+    stats["mode"] = signedData.mode;
+    stats["reportId"] = signedData.reportId;
+    stats["signedBy"] = signedData.signedBy;
+    stats["signedAt"] = signedData.signedAt;
     stats["showBackend"] = m_data.mode == QLatin1String(ProjectMode::kStationRemoteCheck);
     stats["station"] = m_data.station;
     stats["voltage"] = m_data.voltage;
@@ -670,13 +756,15 @@ void ReportPageController::onExportExcel()
         for (int column = firstHidden; column <= 13; ++column)
             fullTable.setColumnHidden(column, true);
     }
-    for (const auto &r : m_data.rows)
+    for (const auto &r : signedData.rows)
         appendRow(&fullTable, r, false);
     if (!ExcelReportWriter::exportAcceptanceReport(savePath, &fullTable, stats)) {
         QMessageBox::warning(m_window, "导出验收报告",
                              "Excel 导出失败，请检查文件是否被占用或目录是否可写。");
         return;
     }
+    if (!sealExportedReport(savePath, signedData))
+        return;
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(m_window, "导出验收报告", "验收报告已导出到：\n" + savePath);
 }
@@ -692,16 +780,22 @@ void ReportPageController::onExportPdf()
     const QString savePath = QFileDialog::getSaveFileName(
         m_window, "导出验收报告", lastDir + "/验收报告.pdf", "PDF文件(*.pdf)");
     if (savePath.isEmpty()) return;
+    ReportData signedData = m_data;
+    if (!authorizeReportSignature(&signedData))
+        return;
     QString err;
-    const bool exported = m_data.mode == QLatin1String(ProjectMode::kSequenceForwarding)
-        ? SequenceForwardingReportExport::exportPdf(m_data.projectName, m_sequenceRun,
+    const bool exported = signedData.mode == QLatin1String(ProjectMode::kSequenceForwarding)
+        ? SequenceForwardingReportExport::exportPdf(signedData.projectName, m_sequenceRun,
                                                     m_sequenceResults, m_sequenceAttempts,
-                                                    savePath, &err)
-        : ReportPdfWriter::write(m_data, savePath, &err);
+                                                    savePath, &err, signedData.reportId,
+                                                    signedData.signedBy, signedData.signedAt)
+        : ReportPdfWriter::write(signedData, savePath, &err);
     if (!exported) {
         QMessageBox::warning(m_window, "导出验收报告", "PDF 导出失败：\n" + err);
         return;
     }
+    if (!sealExportedReport(savePath, signedData))
+        return;
     QSettings().setValue("LastOpenDir", QFileInfo(savePath).absolutePath());
     QMessageBox::information(m_window, "导出验收报告", "PDF 已导出到：\n" + savePath);
 }

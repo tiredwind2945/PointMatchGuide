@@ -29,6 +29,11 @@ struct ReportRow
     double error = 0.0;
     QString reason;          // 失败/超时原因
     QString testTime;
+    QString actionTime;
+    QString resetTime;
+    QString acceptanceTime;
+    QString acceptorName;
+    QString channelResults;
     // 后台验证列
     QString backendStatus;   // PASS / SUSPECT / NOT_FOUND
     QString backendPointName;// 后台验证使用的主站点表名称
@@ -81,6 +86,9 @@ struct ReportData
     QString runState;
     QString runStartTime;
     QString runFinishTime;
+    QString reportId;
+    QString signedBy;
+    QString signedAt;
 
     QVector<ReportTypeStat> typeStats;
     QVector<ReportRow> rows;

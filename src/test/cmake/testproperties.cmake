@@ -3,7 +3,7 @@
 # 为本地与 CI 运行提供稳定的分类和失败上限。协议冒烟涉及异步服务启动，
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
-    pointtype projectmode pointtablestore sequenceforwardingengine sequenceforwardingstore sequenceforwardingreport corelogic historyeventparser scdvalidator storeintegration schemacontract
+    pointtype projectmode pointtablestore sequenceforwardingengine sequenceforwardingstore sequenceforwardingreport corelogic reportintegrity historyeventparser scdvalidator storeintegration schemacontract
     mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
     modeslideshow columnfilter filterheader filetransfercore filetransferlifecycle
     networktoolvalidation networktoolcontroller iec61850networkvalidation iec61850networkrequestbuilder
@@ -15,7 +15,8 @@ if(WIN32)
     set_property(TEST filetransfercore filetransferlifecycle
         PROPERTY ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
-    set_property(TEST schemacontract
+    set_property(TEST schemacontract storeintegration reportintegrity
+        sequenceforwardingreport sequenceforwardingpdfreport sequenceforwardingreportbuilder
         PROPERTY ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
 endif()

@@ -87,7 +87,15 @@ QStringList splitSqlStatements(const QString &script)
         if (ch == QLatin1Char('"') && !singleQuoted)
             doubleQuoted = !doubleQuoted;
         if (ch == QLatin1Char(';') && !singleQuoted && !doubleQuoted) {
-            const QString statement = current.trimmed();
+            const QString trimmed = current.trimmed();
+            const bool triggerStatement = trimmed.startsWith(
+                QStringLiteral("CREATE TRIGGER"), Qt::CaseInsensitive);
+            if (triggerStatement && !trimmed.endsWith(
+                    QStringLiteral("END"), Qt::CaseInsensitive)) {
+                current.append(ch);
+                continue;
+            }
+            const QString statement = trimmed;
             if (!statement.isEmpty())
                 statements.append(statement);
             current.clear();

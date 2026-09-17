@@ -5,6 +5,8 @@ target_sources(pointmatchguide PRIVATE
     store/metadata/configstore.cpp
     store/metadata/configstore.h
     store/metadata/metadatatypes.h
+    store/metadata/passwordsecurity.cpp
+    store/metadata/passwordsecurity.h
     store/metadata/projectstore.cpp
     store/metadata/projectstore.h
     store/configuration/channelconfigstore.cpp

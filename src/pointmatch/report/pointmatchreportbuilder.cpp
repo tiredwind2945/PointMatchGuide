@@ -126,6 +126,11 @@ ReportData PointMatchReportBuilder::build(const QString &projectDir, int project
         row.recv   = m.testValueRecv;
         row.error  = m.testError;
         row.testTime = m.lastTestTime;
+        row.actionTime = m.actionTime;
+        row.resetTime = m.resetTime;
+        row.acceptanceTime = m.acceptanceTime;
+        row.acceptorName = m.acceptorName;
+        row.channelResults = m.channelResults;
 
         if (m.checkStatus == QLatin1String("PASS")) {
             d.pass++; ts.pass++;

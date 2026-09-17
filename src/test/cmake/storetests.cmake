@@ -9,14 +9,17 @@ target_include_directories(pmg_pointtablestore_test PRIVATE
 
     ${PROJECT_SOURCE_DIR}/store
 )
-target_link_libraries(pmg_pointtablestore_test PRIVATE Qt5::Core Qt5::Sql)
+target_link_libraries(pmg_pointtablestore_test PRIVATE Qt5::Core Qt5::Sql PowerComm::Common)
 set_target_properties(pmg_pointtablestore_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME pointtablestore COMMAND pmg_pointtablestore_test)
 
 add_executable(pmg_storeintegration_test
     test/store/storeintegrationtest.cpp
     store/metadata/configstore.cpp
+    store/metadata/passwordsecurity.cpp
+    store/pointdata/iedstore.cpp
     store/pointdata/pointtablestore.cpp
+    store/pointdata/mappingstore.cpp
     store/metadata/projectstore.cpp
 )
 target_include_directories(pmg_storeintegration_test PRIVATE
@@ -24,13 +27,14 @@ target_include_directories(pmg_storeintegration_test PRIVATE
 
     ${PROJECT_SOURCE_DIR}/store
 )
-target_link_libraries(pmg_storeintegration_test PRIVATE Qt5::Core Qt5::Sql)
+target_link_libraries(pmg_storeintegration_test PRIVATE Qt5::Core Qt5::Sql PowerComm::Common)
 set_target_properties(pmg_storeintegration_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME storeintegration COMMAND pmg_storeintegration_test)
 
 add_executable(pmg_schemacontract_test
     test/store/schemacontracttest.cpp
     store/metadata/configstore.cpp
+    store/metadata/passwordsecurity.cpp
     store/metadata/projectstore.cpp
     store/configuration/channelconfigstore.cpp
     store/configuration/pointmatchconfigstore.cpp
@@ -45,7 +49,7 @@ add_executable(pmg_schemacontract_test
     pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
 )
 target_include_directories(pmg_schemacontract_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_schemacontract_test PRIVATE Qt5::Core Qt5::Sql)
+target_link_libraries(pmg_schemacontract_test PRIVATE Qt5::Core Qt5::Sql PowerComm::Common)
 file(TO_CMAKE_PATH "${PROJECT_SOURCE_DIR}/../database" PMG_DATABASE_DIR)
 target_compile_definitions(pmg_schemacontract_test PRIVATE
     PMG_DATABASE_DIR="${PMG_DATABASE_DIR}")

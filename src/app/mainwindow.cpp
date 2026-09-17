@@ -31,10 +31,12 @@
 #include "ui/theme/thememanager.h"
 #include "logging/logcategories.h"
 #include "ui/helpers/simuuihelper.h"
+#include "ui/helpers/operationauthorizationfilter.h"
 #include "projectdata/matching/powerdictmanager.h"
 #include "projectdata/matching/powerpointenginepro.h"
 #include "projectdata/pointtypes.h"
 #include "store/facade/dbmanager.h"
+#include "store/metadata/passwordsecurity.h"
 #include "usermanagerdialog.h"
 #include "integration/powercomm/dataparsers.h"
 static_assert(RCD_PARSER_ABI_VERSION == 4, "RcdParser ABI mismatch");
@@ -161,6 +163,7 @@ MainWindow::MainWindow(PowerComm::Logging::LogManager *logManager, QWidget *pare
     });
 
     this->initUI();
+    initializeOperationAuthorization();
 }
 
 MainWindow::~MainWindow()
@@ -197,8 +200,61 @@ void MainWindow::initUI()
     ui->frm_window_titlebar->hide();
 #endif
     ui->lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    // temp hide (保留 btn_login 隐藏)
-    ui->btn_login->hide();
+    ui->btn_login->setText(DBManager::instance().currentUsername());
+    ui->btn_login->setToolTip(
+        QStringLiteral("当前用户：%1（%2）")
+            .arg(DBManager::instance().currentUsername(),
+                 DBManager::instance().currentUserRole()));
+    auto *accountMenu = new QMenu(ui->btn_login);
+    QAction *changePassword = accountMenu->addAction(QStringLiteral("修改密码"));
+    QAction *manageUsers = accountMenu->addAction(QStringLiteral("用户管理"));
+    manageUsers->setVisible(
+        DBManager::instance().canCurrentUser(DBManager::UserPermission::ManageUsers));
+    ui->btn_login->setMenu(accountMenu);
+    ui->btn_login->setPopupMode(QToolButton::InstantPopup);
+    connect(manageUsers, &QAction::triggered, this, &MainWindow::slot_openUserManager);
+    connect(changePassword, &QAction::triggered, this, [this]() {
+        bool ok = false;
+        const QString currentPassword = QInputDialog::getText(
+            this, QStringLiteral("修改密码"), QStringLiteral("请输入当前密码："),
+            QLineEdit::Password, QString(), &ok);
+        if (!ok)
+            return;
+        if (!DBManager::instance().reauthenticateCurrentUser(currentPassword)) {
+            DBManager::instance().recordSecurityAudit(
+                QStringLiteral("CHANGE_PASSWORD"), DBManager::instance().currentUsername(),
+                QString(), QStringLiteral("DENIED_PASSWORD"));
+            QMessageBox::warning(this, QStringLiteral("修改密码"),
+                                 QStringLiteral("当前密码错误。"));
+            return;
+        }
+        const QString newPassword = QInputDialog::getText(
+            this, QStringLiteral("修改密码"),
+            QStringLiteral("请输入新密码（至少10个字符，包含字母和数字）："),
+            QLineEdit::Password, QString(), &ok);
+        if (!ok)
+            return;
+        QString passwordError;
+        if (!PasswordSecurity::validateNewPassword(newPassword, &passwordError)) {
+            QMessageBox::warning(this, QStringLiteral("修改密码"), passwordError);
+            return;
+        }
+        const QString repeated = QInputDialog::getText(
+            this, QStringLiteral("修改密码"), QStringLiteral("请再次输入新密码："),
+            QLineEdit::Password, QString(), &ok);
+        if (!ok || repeated != newPassword) {
+            if (ok)
+                QMessageBox::warning(this, QStringLiteral("修改密码"),
+                                     QStringLiteral("两次输入的新密码不一致。"));
+            return;
+        }
+        if (DBManager::instance().changeCurrentPassword(newPassword))
+            QMessageBox::information(this, QStringLiteral("修改密码"),
+                                     QStringLiteral("密码修改成功。"));
+        else
+            QMessageBox::warning(this, QStringLiteral("修改密码"),
+                                 QStringLiteral("密码保存失败。"));
+    });
     if (auto *themes = ThemeManager::applicationInstance())
         themes->bind(ui->btn_theme);
     const auto refreshLogIcon = [button = ui->btn_log] {
@@ -630,8 +686,42 @@ void MainWindow::initAcceptanceReportPage()
 
 void MainWindow::slot_openUserManager()
 {
+    if (!DBManager::instance().canCurrentUser(DBManager::UserPermission::ManageUsers)) {
+        DBManager::instance().recordSecurityAudit(
+            QStringLiteral("OPEN_USER_MANAGER"), QStringLiteral("user_manager"),
+            QString(), QStringLiteral("DENIED_ROLE"));
+        QMessageBox::warning(this, QStringLiteral("权限不足"),
+                             QStringLiteral("只有管理员可以管理用户。"));
+        return;
+    }
     UserManagerDialog dlg(this);
     dlg.exec();
+}
+
+void MainWindow::initializeOperationAuthorization()
+{
+    m_operationAuthorization = std::make_unique<OperationAuthorizationFilter>(this);
+    const auto protect = [this](QObject *target, const char *action, const char *description) {
+        m_operationAuthorization->protect(
+            target, QString::fromLatin1(action), QString::fromUtf8(description));
+    };
+
+    protect(ui->btn_netconfig_104, "APPLY_NETWORK_104", "保存并应用104网络配置");
+    protect(ui->btn_netconfig_61850, "START_61850_SERVICE", "保存配置并启动61850服务");
+    protect(ui->btn_netconfig_advanced, "CHANGE_61850_PROTOCOL", "修改61850协议参数");
+    protect(ui->btn_61850_start, "START_61850_SERVICE", "启动61850服务");
+    protect(ui->btn_61850_send_all, "SEND_61850_VALUES", "批量发送61850点值");
+    protect(ui->btn_61850_auto_start, "START_61850_AUTOMATION", "启动61850自动模拟");
+    protect(ui->btn_61850_reset_yx, "RESET_61850_YX", "复归全部遥信");
+    protect(ui->btn_61850_reset_all, "RESET_61850_ALL", "复归全部模拟值");
+    protect(ui->tbv_61850->viewport(), "SEND_61850_POINT", "修改单个61850点值");
+
+    protect(ui->btn_station_check_start, "START_STATION_ACCEPTANCE", "启动站内远动校核");
+    protect(ui->btn_master_station_start, "START_MASTER_ACCEPTANCE", "启动主厂站自动对点");
+    protect(ui->btn_sequence_forwarding_yx_start, "START_SEQUENCE_YX", "启动遥信顺序转发");
+    protect(ui->btn_sequence_forwarding_yc_start, "START_SEQUENCE_YC", "启动遥测顺序转发");
+    protect(ui->btn_sequence_forwarding_manual_session, "START_SEQUENCE_MANUAL",
+            "开始顺序转发人工验收批次");
 }
 
 void MainWindow::applyProjectMode()

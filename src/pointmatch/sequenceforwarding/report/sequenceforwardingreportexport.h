@@ -15,13 +15,17 @@ namespace SequenceForwardingReportExport {
 bool exportExcel(const QString &filePath, const QString &projectName,
                  const SequenceForwardingRunRecord &run,
                  const QVector<SequenceForwardingResultRecord> &results,
-                 const QVector<SequenceForwardingAttemptRecord> &attempts);
+                 const QVector<SequenceForwardingAttemptRecord> &attempts,
+                 const QString &reportId = {}, const QString &signedBy = {},
+                 const QString &signedAt = {});
 
 /// 导出顺序转发专用 PDF，使用运行快照和逐次写入记录，不复用通用验收报告字段。
 bool exportPdf(const QString &projectName,
                const SequenceForwardingRunRecord &run,
                const QVector<SequenceForwardingResultRecord> &results,
                const QVector<SequenceForwardingAttemptRecord> &attempts,
-               const QString &filePath, QString *errorOut = nullptr);
+               const QString &filePath, QString *errorOut = nullptr,
+               const QString &reportId = {}, const QString &signedBy = {},
+               const QString &signedAt = {});
 
 }  // namespace SequenceForwardingReportExport

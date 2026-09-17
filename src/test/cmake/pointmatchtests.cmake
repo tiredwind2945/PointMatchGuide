@@ -146,6 +146,17 @@ target_link_libraries(pmg_corelogic_test PRIVATE Qt5::Core Qt5::Concurrent Power
 set_target_properties(pmg_corelogic_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME corelogic COMMAND pmg_corelogic_test)
 
+add_executable(pmg_reportintegrity_test
+    test/report/reportintegritytest.cpp
+    report/reportintegrity.cpp
+    report/reportintegrity.h
+)
+target_include_directories(pmg_reportintegrity_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_reportintegrity_test PRIVATE Qt5::Core)
+set_target_properties(pmg_reportintegrity_test PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+add_test(NAME reportintegrity COMMAND pmg_reportintegrity_test)
+
 add_executable(pmg_pointmatchconfigstore_test
     test/pointmatch/pointmatchconfigstoretest.cpp
     store/configuration/pointmatchconfigstore.cpp
@@ -231,6 +242,10 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/masterstationsimulation/ui/masterstationsimulationcontroller.h
     ui/dialogs/logwindow.h
     ui/dialogs/logwindow.ui
+    ui/dialogs/logindialog.cpp
+    ui/dialogs/logindialog.h
+    ui/dialogs/logindialog.ui
+    ui/dialogs/usermanagerdialog.cpp
     ui/dialogs/usermanagerdialog.h
     ui/dialogs/usermanagerdialog.ui
     ui/dialogs/projecteditdialog.h
@@ -264,6 +279,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h
     pointmatch/common/core/pointmatchtransport.h
     report/reporttypes.h
+    report/reportintegrity.cpp
+    report/reportintegrity.h
     report/reportpdfwriter.cpp
     report/reportpdfwriter.h
     report/excelreportwriter.cpp
@@ -307,6 +324,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.h
     ui/controllers/reportpagecontroller.cpp
     ui/controllers/reportpagecontroller.h
+    ui/helpers/operationauthorizationfilter.cpp
+    ui/helpers/operationauthorizationfilter.h
     pointmatch/stationremotecheck/ui/backendverifycontroller.cpp
     pointmatch/stationremotecheck/ui/backendverifycontroller.h
     pointmatch/stationremotecheck/store/backendverificationstore.cpp
@@ -369,6 +388,8 @@ ui/controllers/networkconfigcontroller.cpp
     simulation/core/simu61850pointbuilder.cpp
     simulation/core/simu61850pointbuilder.h
     simulation/core/simulationpointtypes.h
+    store/metadata/passwordsecurity.cpp
+    store/metadata/passwordsecurity.h
     platform/network/common/iec61850receiverconfig.cpp
     platform/network/common/iec61850timesyncconfig.cpp
     ui/pages/network/iec61850receiverconfigwidget.cpp

@@ -140,8 +140,8 @@ private:
     /// 写回测试结果；有 mappingId 时精确更新当前 RCD 行，否则按类型/IOA 更新。
     void writeManualResultToDb(int ioa, const QString &status, const QString &recv,
                                int pointType, int mappingId = 0);
-    /// 遥控二次认证：弹登录框校验用户名密码，通过返回 true
-    bool requireLoginReauth();
+    /// 遥控/遥调二次认证：只校验当前登录用户，不允许在操作中切换身份。
+    bool requireLoginReauth(const QString &operation, int ioa);
 
     Simu104View m_view;
     QWidget *m_window;

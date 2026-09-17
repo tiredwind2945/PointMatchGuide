@@ -246,7 +246,7 @@ bool ExcelReportWriter::exportAcceptanceReport(const QString &filePath, QTableWi
 
         xlsx.write(1, 1, stats.value("title", "变电站自动对点验收报告").toString());
         const QStringList keys = {"工程名称", "变电站", "电压等级", "厂家", "创建时间",
-                                  "报告生成时间", "对点耗时"};
+                                  "报告生成时间", "对点耗时", "报告编号", "验收签署人", "签署时间"};
         const QStringList vals = {
             stats.value("projectName").toString(),
             stats.value("station").toString(),
@@ -255,6 +255,9 @@ bool ExcelReportWriter::exportAcceptanceReport(const QString &filePath, QTableWi
             stats.value("createTime").toString(),
             stats.value("generatedTime").toString(),
             stats.value("elapsed").toString(),
+            stats.value("reportId").toString(),
+            stats.value("signedBy").toString(),
+            stats.value("signedAt").toString(),
         };
         int r = 3;
         for (int i = 0; i < keys.size(); ++i) {

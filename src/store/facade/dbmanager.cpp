@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QCoreApplication>
+#include <QDateTime>
 
 // ====================================================================
 // 生命周期
@@ -66,7 +67,7 @@ bool DBManager::initConfig(const QString &dbPath)
     qDebug() << "Config database opened:" << dbPath;
     m_configStore.setDatabase(m_configDb);
     m_configStore.createTables();
-    m_configStore.seedSampleUsers();
+    m_configStore.seedInitialAdministrator();
     m_configOpen = true;
     return true;
 }
@@ -81,42 +82,126 @@ void DBManager::closeConfig()
         m_configDb.close();
     m_configDb = QSqlDatabase();
     m_configOpen = false;
+    m_currentUser = UserInfo();
     if (!connectionName.isEmpty())
         QSqlDatabase::removeDatabase(connectionName);
 }
 
 bool DBManager::login(const QString &username, const QString &password, UserInfo *out)
 {
-    return m_configStore.login(username, password, out);
+    UserInfo user;
+    const bool accepted = m_configStore.login(username, password, &user);
+    SecurityAuditEntry audit;
+    audit.userId = accepted ? user.id : 0;
+    audit.username = username.trimmed();
+    audit.action = QStringLiteral("LOGIN");
+    audit.target = QStringLiteral("application");
+    audit.result = accepted ? QStringLiteral("SUCCESS") : QStringLiteral("DENIED");
+    m_configStore.appendSecurityAudit(audit);
+    if (!accepted)
+        return false;
+    m_currentUser = user;
+    if (out)
+        *out = user;
+    return true;
 }
 
-QString DBManager::currentUsername()
+bool DBManager::reauthenticateCurrentUser(const QString &password)
 {
-    const auto users = m_configStore.getAllUsers();
-    for (const auto &u : users)
-        if (u.id == m_currentUserId)
-            return u.username;
-    return QStringLiteral("operator");
+    return m_currentUser.id > 0
+        && m_configStore.verifyUserPassword(m_currentUser.id, password);
+}
+
+bool DBManager::changeCurrentPassword(const QString &newPassword)
+{
+    if (m_currentUser.id <= 0)
+        return false;
+    const bool changed = m_configStore.changePassword(m_currentUser.id, newPassword);
+    recordSecurityAudit(QStringLiteral("CHANGE_PASSWORD"), m_currentUser.username,
+                        QString(), changed ? QStringLiteral("SUCCESS")
+                                           : QStringLiteral("FAILED"));
+    if (changed)
+        m_currentUser.mustChangePassword = false;
+    return changed;
+}
+
+bool DBManager::canCurrentUser(UserPermission permission) const
+{
+    if (m_currentUser.id <= 0 || !m_currentUser.enabled)
+        return false;
+    if (permission == UserPermission::ManageUsers)
+        return m_currentUser.role == QLatin1String("管理员");
+    if (permission == UserPermission::Operate || permission == UserPermission::SignReport)
+        return m_currentUser.role == QLatin1String("管理员")
+            || m_currentUser.role == QLatin1String("操作员");
+    return false;
 }
 
 bool DBManager::addUser(const QString &username, const QString &password, const QString &role)
 {
-    return m_configStore.addUser(username, password, role);
+    if (!canCurrentUser(UserPermission::ManageUsers)) {
+        recordSecurityAudit(QStringLiteral("ADD_USER"), username, role,
+                            QStringLiteral("DENIED"));
+        return false;
+    }
+    const bool added = m_configStore.addUser(username, password, role);
+    recordSecurityAudit(QStringLiteral("ADD_USER"), username, role,
+                        added ? QStringLiteral("SUCCESS") : QStringLiteral("FAILED"));
+    return added;
 }
 
 bool DBManager::deleteUser(int userId)
 {
     // 不允许删除当前登录用户（守卫逻辑保留在门面，Store 保持纯粹）
-    if (userId == m_currentUserId) {
+    if (!canCurrentUser(UserPermission::ManageUsers)) {
+        recordSecurityAudit(QStringLiteral("DELETE_USER"), QString::number(userId),
+                            QString(), QStringLiteral("DENIED"));
+        return false;
+    }
+    if (userId == m_currentUser.id) {
         qWarning() << "Cannot delete current user:" << userId;
         return false;
     }
-    return m_configStore.deleteUser(userId);
+    const auto users = m_configStore.getAllUsers();
+    int administratorCount = 0;
+    bool targetIsAdministrator = false;
+    for (const auto &user : users) {
+        if (user.role == QLatin1String("管理员"))
+            ++administratorCount;
+        if (user.id == userId)
+            targetIsAdministrator = user.role == QLatin1String("管理员");
+    }
+    if (targetIsAdministrator && administratorCount <= 1)
+        return false;
+    const bool deleted = m_configStore.deleteUser(userId);
+    recordSecurityAudit(QStringLiteral("DELETE_USER"), QString::number(userId),
+                        QString(), deleted ? QStringLiteral("SUCCESS")
+                                           : QStringLiteral("FAILED"));
+    return deleted;
 }
 
 QVector<UserInfo> DBManager::getAllUsers()
 {
     return m_configStore.getAllUsers();
+}
+
+bool DBManager::recordSecurityAudit(const QString &action, const QString &target,
+                                    const QString &details, const QString &result)
+{
+    SecurityAuditEntry entry;
+    entry.userId = m_currentUser.id;
+    entry.username = m_currentUser.username;
+    entry.action = action;
+    entry.target = target;
+    entry.details = details;
+    entry.result = result;
+    return m_configStore.appendSecurityAudit(entry);
+}
+
+QVector<SecurityAuditEntry> DBManager::getSecurityAudit(int limit)
+{
+    return canCurrentUser(UserPermission::ManageUsers)
+        ? m_configStore.getSecurityAudit(limit) : QVector<SecurityAuditEntry>();
 }
 
 int DBManager::addRecentProject(const QString &name, const QString &path,
@@ -712,9 +797,16 @@ bool DBManager::updateMappingNotes(int mappingId, const QString &notes)
 
 bool DBManager::updateMappingTestResult(int mappingId, const QString &status,
                                         const QString &sent, const QString &recv,
-                                        double error, const QString &reason)
+                                        double error, const QString &reason,
+                                        const PointAcceptanceMetadata &metadata)
 {
-    return m_mappingStore.updateMappingTestResult(mappingId, status, sent, recv, error, reason);
+    PointAcceptanceMetadata completed = metadata;
+    if (completed.acceptanceTime.isEmpty())
+        completed.acceptanceTime = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+    if (completed.acceptorName.isEmpty())
+        completed.acceptorName = currentUsername();
+    return m_mappingStore.updateMappingTestResult(
+        mappingId, status, sent, recv, error, reason, completed);
 }
 
 bool DBManager::deletePointMapping(int mappingId)

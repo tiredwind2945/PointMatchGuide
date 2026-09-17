@@ -228,6 +228,11 @@ CREATE TABLE IF NOT EXISTS point_mapping
     test_value_recv VARCHAR(64),
     test_error      REAL,
     test_reason     TEXT,
+    action_time     TIMESTAMP,
+    reset_time      TIMESTAMP,
+    acceptance_time TIMESTAMP,
+    acceptor_name   VARCHAR(64),
+    channel_results TEXT,
     notes           TEXT,
     FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,
     FOREIGN KEY(scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,
@@ -242,6 +247,39 @@ CREATE INDEX IF NOT EXISTS idx_map_rcd ON point_mapping(rcd_point_id);
 CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_map_project_rcd_unique
     ON point_mapping(project_id, rcd_point_id) WHERE rcd_point_id IS NOT NULL;
+
+--------------------------------------------------------
+-- 逐点验收不可变记录（只追加，保留映射重建前的点快照）
+--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS point_acceptance_record
+(
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id      INTEGER NOT NULL,
+    mapping_id      INTEGER NOT NULL,
+    rcd_point_no    INTEGER,
+    point_type      INTEGER,
+    point_name      TEXT,
+    scd_reference   TEXT,
+    status          VARCHAR(32) NOT NULL,
+    sent_value      VARCHAR(64),
+    received_value  VARCHAR(64),
+    test_error      REAL,
+    reason          TEXT,
+    action_time     TIMESTAMP,
+    reset_time      TIMESTAMP,
+    acceptance_time TIMESTAMP NOT NULL,
+    acceptor_name   VARCHAR(64) NOT NULL,
+    channel_results TEXT,
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_point_acceptance_project
+ON point_acceptance_record(project_id, id);
+CREATE TRIGGER IF NOT EXISTS point_acceptance_no_update
+BEFORE UPDATE ON point_acceptance_record
+BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS point_acceptance_no_delete
+BEFORE DELETE ON point_acceptance_record
+BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END;
 
 --------------------------------------------------------
 -- 站内后台验证（模拟主站实收、后台日志和事件级结果）

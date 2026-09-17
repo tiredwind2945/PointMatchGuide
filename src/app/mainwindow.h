@@ -31,6 +31,7 @@ class Simu104Controller;
 class Simu61850Controller;
 class MasterStationSimulationController;
 class WindowChrome;
+class OperationAuthorizationFilter;
 
 /// 主窗口
 ///
@@ -100,6 +101,8 @@ private:
     void update61850ClientReceiverStatus();
     /// 按当前对点模式应用界面显隐（主站模拟预验收仅保留 104 模拟 tab 与 104 通道分组）
     void applyProjectMode();
+    /// 安装控制操作的角色限制、口令复核和审计入口。
+    void initializeOperationAuthorization();
 private slots:
     void slot_openUserManager();
 
@@ -149,4 +152,5 @@ private:
     std::unique_ptr<Simu61850Controller> m_simu61850Ctrl;
     std::unique_ptr<MasterStationSimulationController> m_masterStationSimulationController;
     std::unique_ptr<WindowChrome> m_windowChrome;
+    std::unique_ptr<OperationAuthorizationFilter> m_operationAuthorization;
 };

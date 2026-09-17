@@ -1,7 +1,7 @@
 #include "mainwindow.h"
 #include "ui/theme/thememanager.h"
-#include "logindialog.h"
 #include "store/facade/dbmanager.h"
+#include "ui/dialogs/logindialog.h"
 #include "platform/network/linux/linuxreceivernetworkexecutor.h"
 #include "platform/network/windows/windowsnetworkbroker.h"
 #include "platform/timesync/iec61850timesyncservice.h"
@@ -233,7 +233,12 @@ int main(int argc, char *argv[])
         QMessageBox::critical(nullptr, "数据库错误", "无法初始化配置数据库，程序将退出。");
         return 1;
     }
-    DBManager::instance().setCurrentUser(1);
+    LoginDialog login;
+    if (login.exec() != QDialog::Accepted) {
+        exitTimer.start();
+        qInfo("Exit: login cancelled; destroying windows");
+        return 0;
+    }
 
     // 工程管理是统一入口；取消或关闭时不显示无工程的主页。
     MainWindow w(&logManager);

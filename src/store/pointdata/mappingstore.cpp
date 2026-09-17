@@ -30,6 +30,11 @@ void MappingStore::createTables()
         "  test_value_recv VARCHAR(64),"
         "  test_error      REAL,"
         "  test_reason     TEXT,"
+        "  action_time     TIMESTAMP,"
+        "  reset_time      TIMESTAMP,"
+        "  acceptance_time TIMESTAMP,"
+        "  acceptor_name   VARCHAR(64),"
+        "  channel_results TEXT,"
         "  notes           TEXT,"
         "  FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE,"
         "  FOREIGN KEY(scd_point_id) REFERENCES scd_point(id) ON DELETE CASCADE,"
@@ -44,6 +49,36 @@ void MappingStore::createTables()
     query.exec("CREATE INDEX IF NOT EXISTS idx_map_master ON point_mapping(master_point_id)");
     query.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_map_project_rcd_unique "
                "ON point_mapping(project_id, rcd_point_id) WHERE rcd_point_id IS NOT NULL");
+
+    query.exec(
+        "CREATE TABLE IF NOT EXISTS point_acceptance_record ("
+        "  id              INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  project_id      INTEGER NOT NULL,"
+        "  mapping_id      INTEGER NOT NULL,"
+        "  rcd_point_no    INTEGER,"
+        "  point_type      INTEGER,"
+        "  point_name      TEXT,"
+        "  scd_reference   TEXT,"
+        "  status          VARCHAR(32) NOT NULL,"
+        "  sent_value      VARCHAR(64),"
+        "  received_value  VARCHAR(64),"
+        "  test_error      REAL,"
+        "  reason          TEXT,"
+        "  action_time     TIMESTAMP,"
+        "  reset_time      TIMESTAMP,"
+        "  acceptance_time TIMESTAMP NOT NULL,"
+        "  acceptor_name   VARCHAR(64) NOT NULL,"
+        "  channel_results TEXT,"
+        "  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"
+        ")");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_point_acceptance_project "
+               "ON point_acceptance_record(project_id, id)");
+    query.exec("CREATE TRIGGER IF NOT EXISTS point_acceptance_no_update "
+               "BEFORE UPDATE ON point_acceptance_record "
+               "BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END");
+    query.exec("CREATE TRIGGER IF NOT EXISTS point_acceptance_no_delete "
+               "BEFORE DELETE ON point_acceptance_record "
+               "BEGIN SELECT RAISE(ABORT, 'acceptance record is append-only'); END");
 
     // 旧库迁移：point_mapping 缺 manual_confirmed 列时补列
     {
@@ -80,30 +115,39 @@ int MappingStore::savePointMapping(int projectId,
     }
     // 检查是否已存在（相同三元组，NULL 字段用 IS NULL 匹配）
     QSqlQuery check(m_db);
-    QString checkSql = "SELECT id FROM point_mapping WHERE project_id = ?"
-                       "  AND scd_point_id IS ? AND rcd_point_id IS ? AND master_point_id IS ?";
+    const auto nullableId = [](int value) {
+        return value > 0 ? QVariant(value) : QVariant(QVariant::Int);
+    };
+    const QString checkSql =
+        "SELECT id FROM point_mapping WHERE project_id = :project_id"
+        "  AND scd_point_id IS :scd_point_id AND rcd_point_id IS :rcd_point_id"
+        "  AND master_point_id IS :master_point_id";
     check.prepare(checkSql);
-    check.addBindValue(projectId);
-    check.addBindValue(scdPointId > 0 ? scdPointId : QVariant());
-    check.addBindValue(rcdPointId > 0 ? rcdPointId : QVariant());
-    check.addBindValue(masterPointId > 0 ? masterPointId : QVariant());
+    check.bindValue(":project_id", projectId);
+    check.bindValue(":scd_point_id", nullableId(scdPointId));
+    check.bindValue(":rcd_point_id", nullableId(rcdPointId));
+    check.bindValue(":master_point_id", nullableId(masterPointId));
     if (check.exec() && check.next())
         return check.value(0).toInt();  // 已存在
 
     QSqlQuery query(m_db);
-    query.prepare(
+    if (!query.prepare(
         "INSERT INTO point_mapping "
         "  (project_id, scd_point_id, rcd_point_id, master_point_id,"
         "   cime_record_id, similarity, mapping_status)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)"
-    );
-    query.addBindValue(projectId);
-    query.addBindValue(scdPointId > 0 ? scdPointId : QVariant());
-    query.addBindValue(rcdPointId > 0 ? rcdPointId : QVariant());
-    query.addBindValue(masterPointId > 0 ? masterPointId : QVariant());
-    query.addBindValue(cimeRecordId > 0 ? cimeRecordId : QVariant());
-    query.addBindValue(similarity);
-    query.addBindValue(mappingStatus);
+        " VALUES (:project_id, :scd_point_id, :rcd_point_id, :master_point_id,"
+        "         :cime_record_id, :similarity, :mapping_status)"
+    )) {
+        qWarning() << "Prepare point_mapping insert failed:" << query.lastError().text();
+        return -1;
+    }
+    query.bindValue(":project_id", projectId);
+    query.bindValue(":scd_point_id", nullableId(scdPointId));
+    query.bindValue(":rcd_point_id", nullableId(rcdPointId));
+    query.bindValue(":master_point_id", nullableId(masterPointId));
+    query.bindValue(":cime_record_id", nullableId(cimeRecordId));
+    query.bindValue(":similarity", similarity);
+    query.bindValue(":mapping_status", mappingStatus);
 
     if (!query.exec()) {
         qWarning() << "Save point_mapping failed:" << query.lastError().text();
@@ -122,7 +166,8 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
         "  m.scd_point_id, m.rcd_point_id, m.master_point_id, m.cime_record_id,"
         "  m.similarity, m.mapping_status, m.operator_name, m.updated_at,"
         "  m.check_status, m.last_test_time, m.test_value_sent, m.test_value_recv,"
-        "  m.test_error, m.test_reason, m.notes,"
+        "  m.test_error, m.test_reason, m.action_time, m.reset_time,"
+        "  m.acceptance_time, m.acceptor_name, m.channel_results, m.notes,"
         "  s.reference AS scd_ref, s.name AS scd_name, s.point_type AS scd_type,"
         "  r.description AS rcd_name, r.point_no AS rcd_no, r.point_type AS rcd_type,"
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
@@ -156,23 +201,28 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.testValueRecv  = query.value(13).toString();
             r.testError      = query.value(14).toDouble();
             r.testReason     = query.value(15).toString();
-            r.notes          = query.value(16).toString();
+            r.actionTime     = query.value(16).toString();
+            r.resetTime      = query.value(17).toString();
+            r.acceptanceTime = query.value(18).toString();
+            r.acceptorName   = query.value(19).toString();
+            r.channelResults = query.value(20).toString();
+            r.notes          = query.value(21).toString();
             // JOIN 填充的展示信息
-            r.scdReference   = query.value(17).toString();
-            r.scdPointName   = query.value(18).toString();
-            r.scdPointType   = query.value(19).toInt();
-            r.rcdPointName   = query.value(20).toString();
-            r.rcdPointNo     = query.value(21).toInt();
-            r.rcdPointType   = query.value(22).toInt();
-            r.masterPointName= query.value(23).toString();
-            r.masterPointNo  = query.value(24).toInt();
-            r.iedName        = query.value(25).toString();
-            r.masterPointType= query.value(26).toInt();
-            r.masterIoa      = normalize104Ioa(r.masterPointType, query.value(27).toInt());
-            r.rcdReference   = query.value(28).toString();
-            r.masterRatio    = query.value(29).toDouble();
-            r.manualConfirmed = query.value(30).toInt() != 0;
-            r.masterAsdu      = query.value(31).toInt();
+            r.scdReference   = query.value(22).toString();
+            r.scdPointName   = query.value(23).toString();
+            r.scdPointType   = query.value(24).toInt();
+            r.rcdPointName   = query.value(25).toString();
+            r.rcdPointNo     = query.value(26).toInt();
+            r.rcdPointType   = query.value(27).toInt();
+            r.masterPointName= query.value(28).toString();
+            r.masterPointNo  = query.value(29).toInt();
+            r.iedName        = query.value(30).toString();
+            r.masterPointType= query.value(31).toInt();
+            r.masterIoa      = normalize104Ioa(r.masterPointType, query.value(32).toInt());
+            r.rcdReference   = query.value(33).toString();
+            r.masterRatio    = query.value(34).toDouble();
+            r.manualConfirmed = query.value(35).toInt() != 0;
+            r.masterAsdu      = query.value(36).toInt();
             result.append(r);
         }
     return result;
@@ -359,23 +409,67 @@ bool MappingStore::updateMappingNotes(int mappingId, const QString &notes)
 
 bool MappingStore::updateMappingTestResult(int mappingId, const QString &status,
                                            const QString &sent, const QString &recv,
-                                           double error, const QString &reason)
+                                           double error, const QString &reason,
+                                           const PointAcceptanceMetadata &metadata)
 {
+    if (!m_db.transaction()) {
+        qWarning() << "Start mapping result transaction failed:" << m_db.lastError().text();
+        return false;
+    }
     QSqlQuery query(m_db);
     query.prepare("UPDATE point_mapping SET check_status=?, test_value_sent=?,"
                   " test_value_recv=?, test_error=?, test_reason=?,"
-                  " last_test_time=CURRENT_TIMESTAMP WHERE id=?");
+                  " action_time=?, reset_time=?, acceptance_time=?, acceptor_name=?,"
+                  " channel_results=?, last_test_time=CURRENT_TIMESTAMP WHERE id=?");
     query.addBindValue(status);
     query.addBindValue(sent);
     query.addBindValue(recv);
     query.addBindValue(error);
     query.addBindValue(reason);
+    query.addBindValue(metadata.actionTime.isEmpty() ? QVariant() : metadata.actionTime);
+    query.addBindValue(metadata.resetTime.isEmpty() ? QVariant() : metadata.resetTime);
+    query.addBindValue(metadata.acceptanceTime);
+    query.addBindValue(metadata.acceptorName);
+    query.addBindValue(metadata.channelResults);
     query.addBindValue(mappingId);
     if (!query.exec()) {
         qWarning() << "Update mapping test result failed:" << query.lastError().text();
+        m_db.rollback();
         return false;
     }
-    return true;
+    QSqlQuery archive(m_db);
+    archive.prepare(
+        "INSERT INTO point_acceptance_record "
+        "(project_id, mapping_id, rcd_point_no, point_type, point_name, scd_reference,"
+        " status, sent_value, received_value, test_error, reason, action_time, reset_time,"
+        " acceptance_time, acceptor_name, channel_results) "
+        "SELECT m.project_id, m.id, r.point_no, r.point_type, r.description, s.reference,"
+        " ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM point_mapping m "
+        "LEFT JOIN rcd_point r ON r.id=m.rcd_point_id "
+        "LEFT JOIN scd_point s ON s.id=m.scd_point_id WHERE m.id=?");
+    archive.addBindValue(status);
+    archive.addBindValue(sent);
+    archive.addBindValue(recv);
+    archive.addBindValue(error);
+    archive.addBindValue(reason);
+    archive.addBindValue(metadata.actionTime.isEmpty() ? QVariant() : metadata.actionTime);
+    archive.addBindValue(metadata.resetTime.isEmpty() ? QVariant() : metadata.resetTime);
+    archive.addBindValue(metadata.acceptanceTime);
+    archive.addBindValue(metadata.acceptorName);
+    archive.addBindValue(metadata.channelResults);
+    archive.addBindValue(mappingId);
+    if (!archive.exec()) {
+        qWarning() << "Archive mapping test result failed:" << archive.lastError().text();
+        m_db.rollback();
+        return false;
+    }
+    QSqlQuery changed(m_db);
+    if (!changed.exec("SELECT changes()") || !changed.next() || changed.value(0).toInt() != 1) {
+        qWarning() << "Archive mapping test result did not append exactly one row";
+        m_db.rollback();
+        return false;
+    }
+    return m_db.commit();
 }
 
 

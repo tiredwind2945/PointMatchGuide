@@ -64,7 +64,8 @@ void UserManagerDialog::onAddUser()
         refreshTable();
         QMessageBox::information(this, "提示", "用户添加成功");
     } else {
-        QMessageBox::warning(this, "错误", "添加失败，用户名可能已存在");
+        QMessageBox::warning(this, "错误",
+            "添加失败。请确认用户名未重复，且密码至少10个字符并同时包含字母和数字。");
     }
 }
 

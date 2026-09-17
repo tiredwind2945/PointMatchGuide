@@ -90,6 +90,8 @@ private:
     void rebuildDetailTable();
     bool filterRow(const ReportRow &row) const;
     void appendRow(QTableWidget *table, const ReportRow &row, bool colored);
+    bool authorizeReportSignature(ReportData *signedData);
+    bool sealExportedReport(const QString &filePath, const ReportData &signedData);
 
     ReportPageView m_view;
     QWidget *m_window;

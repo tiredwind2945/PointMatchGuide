@@ -19,6 +19,8 @@ target_sources(pointmatchguide PRIVATE
     ui/context/projectuicontext.h
     ui/helpers/simuuihelper.h
     ui/helpers/asyncutil.h
+    ui/helpers/operationauthorizationfilter.cpp
+    ui/helpers/operationauthorizationfilter.h
     ui/controllers/importcontroller.cpp
     ui/controllers/validationcontroller.cpp
     ui/controllers/networkconfigcontroller.cpp

@@ -7,8 +7,22 @@ struct UserInfo
 {
     int id = 0;
     QString username;
-    QString password;
     QString role;
+    bool enabled = true;
+    bool mustChangePassword = false;
+};
+
+/// 配置库中的安全审计记录。
+struct SecurityAuditEntry
+{
+    int id = 0;
+    int userId = 0;
+    QString username;
+    QString action;
+    QString target;
+    QString details;
+    QString result;
+    QString createdAt;
 };
 
 /// 配置库中的最近工程记录。

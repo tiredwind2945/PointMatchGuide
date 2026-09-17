@@ -413,8 +413,19 @@ void StationRemoteCheckEngine::finishCurrent(const QString &status, const QStrin
 
 bool StationRemoteCheckEngine::saveResult(const PtmResult &r)
 {
+    PointAcceptanceMetadata metadata;
+    const QString sentTime = m_sentAt.toString(Qt::ISODateWithMs);
+    if (m_current.pointType == PointType::YX) {
+        if (r.sent == QLatin1String("合"))
+            metadata.actionTime = sentTime;
+        else if (r.sent == QLatin1String("分"))
+            metadata.resetTime = sentTime;
+    }
+    metadata.acceptanceTime = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+    metadata.channelResults = QStringLiteral("IEC104 IOA=%1；接收值=%2；结果=%3")
+        .arg(r.ioa).arg(r.recv, r.status);
     return DBManager::instance().updateMappingTestResult(
-        r.mappingId, r.status, r.sent, r.recv, r.error, r.reason);
+        r.mappingId, r.status, r.sent, r.recv, r.error, r.reason, metadata);
 }
 
 void StationRemoteCheckEngine::onChannelStateChanged()

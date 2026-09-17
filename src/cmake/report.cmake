@@ -2,6 +2,8 @@
 # 对点模式专属的报告构建与顺序转发导出归属 pointmatch 模块（见 pointmatch.cmake）。
 target_sources(pointmatchguide PRIVATE
     report/reporttypes.h
+    report/reportintegrity.cpp
+    report/reportintegrity.h
     report/reportpdfwriter.cpp
     report/reportpdfwriter.h
     report/excelreportwriter.cpp

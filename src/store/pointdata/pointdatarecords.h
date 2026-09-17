@@ -110,6 +110,11 @@ struct PointMappingRecord
     QString testValueRecv;
     double testError = 0.0;
     QString testReason;
+    QString actionTime;
+    QString resetTime;
+    QString acceptanceTime;
+    QString acceptorName;
+    QString channelResults;
     QString notes;
     QString scdReference;
     QString scdPointName;
@@ -125,6 +130,16 @@ struct PointMappingRecord
     double masterRatio = 1.0;
     QString rcdReference;
     QString iedName;
+};
+
+/// 最近一次逐点验收的签署与时序元数据。
+struct PointAcceptanceMetadata
+{
+    QString actionTime;
+    QString resetTime;
+    QString acceptanceTime;
+    QString acceptorName;
+    QString channelResults;
 };
 
 /// 主厂站自动对点页面使用的主站基准查询记录。

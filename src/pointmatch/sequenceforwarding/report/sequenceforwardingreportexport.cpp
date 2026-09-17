@@ -54,7 +54,9 @@ QVector<int> calcWidths(const QVector<qreal> &fracs, int usable)
 bool exportExcelImpl(const QString &filePath, const QString &projectName,
                      const SequenceForwardingRunRecord &savedRun,
                      const QVector<SequenceForwardingResultRecord> &results,
-                     const QVector<SequenceForwardingAttemptRecord> &attempts)
+                     const QVector<SequenceForwardingAttemptRecord> &attempts,
+                     const QString &reportId, const QString &signedBy,
+                     const QString &signedAt)
 {
     const auto run = SequenceForwardingPolicy::summarizeResults(savedRun, results);
     if (!run.isValid())
@@ -93,6 +95,11 @@ bool exportExcelImpl(const QString &filePath, const QString &projectName,
             {QStringLiteral("成功"), QString::number(run.succeededCount)},
             {QStringLiteral("异常"), QString::number(run.failedCount)},
             {QStringLiteral("未执行"), QString::number(qMax(0, run.totalCount - run.processedCount))}};
+        if (!reportId.isEmpty()) {
+            details.append({QStringLiteral("报告编号"), reportId});
+            details.append({QStringLiteral("验收签署人"), signedBy});
+            details.append({QStringLiteral("签署时间"), signedAt});
+        }
         if (run.pointType == PointType::Unknown) {
             // 综合手动批次除总计外再列出两类点，避免一种类型未转发被总数掩盖。
             for (int pointType : {PointType::YX, PointType::YC}) {
@@ -184,7 +191,9 @@ bool exportExcelImpl(const QString &filePath, const QString &projectName,
 bool exportPdfImpl(const QString &projectName, const SequenceForwardingRunRecord &savedRun,
                    const QVector<SequenceForwardingResultRecord> &results,
                    const QVector<SequenceForwardingAttemptRecord> &attempts,
-                   const QString &filePath, QString *errorOut)
+                   const QString &filePath, QString *errorOut,
+                   const QString &reportId, const QString &signedBy,
+                   const QString &signedAt)
 {
     const auto run = SequenceForwardingPolicy::summarizeResults(savedRun, results);
     if (!run.isValid()) {
@@ -300,6 +309,11 @@ bool exportPdfImpl(const QString &projectName, const SequenceForwardingRunRecord
         {QStringLiteral("任务点数"), QString::number(run.totalCount)},
         {QStringLiteral("已处理/成功/异常"), QStringLiteral("%1 / %2 / %3")
             .arg(run.processedCount).arg(run.succeededCount).arg(run.failedCount)}};
+    if (!reportId.isEmpty()) {
+        summary.append({QStringLiteral("报告编号"), reportId});
+        summary.append({QStringLiteral("验收签署人"), signedBy});
+        summary.append({QStringLiteral("签署时间"), signedAt});
+    }
     if (run.pointType == PointType::Unknown) {
         // 综合手动批次按类型补充覆盖统计，便于现场直接识别漏测的整类点。
         for (int type : {PointType::YX, PointType::YC}) {
@@ -405,18 +419,24 @@ namespace SequenceForwardingReportExport {
 bool exportExcel(const QString &filePath, const QString &projectName,
                  const SequenceForwardingRunRecord &run,
                  const QVector<SequenceForwardingResultRecord> &results,
-                 const QVector<SequenceForwardingAttemptRecord> &attempts)
+                 const QVector<SequenceForwardingAttemptRecord> &attempts,
+                 const QString &reportId, const QString &signedBy,
+                 const QString &signedAt)
 {
-    return exportExcelImpl(filePath, projectName, run, results, attempts);
+    return exportExcelImpl(filePath, projectName, run, results, attempts,
+                           reportId, signedBy, signedAt);
 }
 
 bool exportPdf(const QString &projectName,
                const SequenceForwardingRunRecord &run,
                const QVector<SequenceForwardingResultRecord> &results,
                const QVector<SequenceForwardingAttemptRecord> &attempts,
-               const QString &filePath, QString *errorOut)
+               const QString &filePath, QString *errorOut,
+               const QString &reportId, const QString &signedBy,
+               const QString &signedAt)
 {
-    return exportPdfImpl(projectName, run, results, attempts, filePath, errorOut);
+    return exportPdfImpl(projectName, run, results, attempts, filePath, errorOut,
+                         reportId, signedBy, signedAt);
 }
 
 }  // namespace SequenceForwardingReportExport

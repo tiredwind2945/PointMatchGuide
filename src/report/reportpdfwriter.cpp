@@ -144,9 +144,11 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     // ================= 工程信息 =================
     sectionTitle("一、工程信息");
     const QStringList keys = {"工程名称", "变电站", "电压等级", "厂家",
-                              "创建时间", "报告生成时间"};
+                              "创建时间", "报告生成时间", "报告编号", "验收签署人",
+                              "签署时间"};
     const QStringList vals = {data.projectName, data.station, data.voltage,
-                              data.manufacturer, data.createTime, data.generatedTime};
+                              data.manufacturer, data.createTime, data.generatedTime,
+                              data.reportId, data.signedBy, data.signedAt};
     for (int i = 0; i < keys.size(); i += 2) {
         const int half = usable / 2;
         kvRow(keys[i], vals.value(i), kMargin, half - 8);
@@ -310,6 +312,24 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             ? QStringList{"（暂无对点数据）", "", "", "", "", "", "", "", "", "", "", ""}
             : QStringList{"（暂无预验收记录）",
                           "", "", "", "", "", "", ""}, detailW, smallFont, false);
+
+    if (station) {
+        y += 8;
+        sectionTitle("七、逐点验收签署与时序留痕");
+        const QVector<int> traceW = calcWidths(
+            {0.12, 0.16, 0.14, 0.14, 0.14, 0.12, 0.18}, usable);
+        tableRow({"IOA", "点名称", "动作时间", "复归时间", "验收时间",
+                  "验收人", "通道结果"}, traceW, smallFont, true);
+        for (const auto &r : data.rows) {
+            tableRow({r.ioa > 0 ? QString::number(r.ioa) : QString(), r.name,
+                      r.actionTime, r.resetTime, r.acceptanceTime,
+                      r.acceptorName, r.channelResults},
+                     traceW, smallFont, false);
+        }
+        if (data.rows.isEmpty())
+            tableRow({"（暂无逐点验收留痕）", "", "", "", "", "", ""},
+                     traceW, smallFont, false);
+    }
 
     painter.end();
     return true;

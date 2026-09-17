@@ -3,6 +3,8 @@
 #include "projectdata/pointtypes.h"
 #include "store/metadata/configstore.h"
 #include "store/metadata/projectstore.h"
+#include "store/pointdata/iedstore.h"
+#include "store/pointdata/mappingstore.h"
 #include "store/pointdata/pointtablestore.h"
 
 #include <QCoreApplication>
@@ -40,18 +42,50 @@ void testConfigStore(const QString &databasePath)
         ConfigStore store;
         store.setDatabase(database);
         store.createTables();
-        store.seedSampleUsers();
-        CHECK(store.getAllUsers().size() == 3, "初始化三个示例用户");
+        store.seedInitialAdministrator();
+        CHECK(store.getAllUsers().size() == 1, "初始化唯一管理员");
 
         UserInfo user;
         CHECK(store.login(QStringLiteral("admin"), QStringLiteral("admin123"), &user),
               "正确账号可以登录");
         CHECK(user.role == QStringLiteral("管理员"), "登录返回完整用户信息");
+        CHECK(user.mustChangePassword, "初始管理员必须修改密码");
         CHECK(!store.login(QStringLiteral("admin"), QStringLiteral("wrong")),
               "错误密码不能登录");
-        CHECK(!store.addUser(QStringLiteral("admin"), QStringLiteral("other"),
-                             QStringLiteral("重复")),
+        QSqlQuery storedPassword(database);
+        CHECK(storedPassword.exec(QStringLiteral(
+                  "SELECT password_hash FROM users WHERE username='admin'"))
+                  && storedPassword.next()
+                  && storedPassword.value(0).toString().startsWith(QStringLiteral("pbkdf2-sha256$"))
+                  && !storedPassword.value(0).toString().contains(QStringLiteral("admin123")),
+              "密码只保存带盐PBKDF2散列");
+        CHECK(!store.changePassword(user.id, QStringLiteral("short1")),
+              "弱密码不能替换初始密码");
+        CHECK(store.changePassword(user.id, QStringLiteral("StrongPass2026")),
+              "强密码可以替换初始密码");
+        UserInfo changedUser;
+        CHECK(!store.login(QStringLiteral("admin"), QStringLiteral("admin123"))
+                  && store.login(QStringLiteral("admin"), QStringLiteral("StrongPass2026"),
+                                 &changedUser)
+                  && !changedUser.mustChangePassword,
+              "改密后旧密码失效且强制改密标记清除");
+        CHECK(!store.addUser(QStringLiteral("admin"), QStringLiteral("OtherPass2026"),
+                             QStringLiteral("管理员")),
               "用户名唯一约束生效");
+
+        SecurityAuditEntry audit;
+        audit.userId = changedUser.id;
+        audit.username = changedUser.username;
+        audit.action = QStringLiteral("TEST");
+        audit.target = QStringLiteral("storeintegration");
+        audit.result = QStringLiteral("SUCCESS");
+        CHECK(store.appendSecurityAudit(audit) && store.getSecurityAudit().size() == 1,
+              "安全审计记录只追加写入");
+        QSqlQuery mutateAudit(database);
+        CHECK(!mutateAudit.exec(QStringLiteral(
+                  "UPDATE security_audit_log SET result='CHANGED'"))
+                  && !mutateAudit.exec(QStringLiteral("DELETE FROM security_audit_log")),
+              "数据库触发器拒绝修改或删除安全审计");
 
         const QString path = QStringLiteral("D:/projects/station-a");
         const int recentId = store.addRecentProject(
@@ -152,6 +186,12 @@ void testProjectStores(const QString &databasePath)
         PointTableStore pointStore;
         pointStore.setDatabase(database);
         pointStore.createTables();
+        IedStore iedStore;
+        iedStore.setDatabase(database);
+        iedStore.createTables();
+        MappingStore mappingStore;
+        mappingStore.setDatabase(database);
+        mappingStore.createTables();
         const int rcdPointId = pointStore.saveRcdPoint(
             projectId, 1, 1, PointType::YX, QStringLiteral("合成遥信"), {},
             QStringLiteral("DST1"), QStringLiteral("DST1"), 0, true, {});
@@ -183,6 +223,30 @@ void testProjectStores(const QString &databasePath)
                   && pointStore.loadRcdPointByPointNo(projectId, 1).selectedMergedReference
                          == QStringLiteral("IED1/LD0$ST$B$stVal"),
               "无效子信号选择不会清空既有选择");
+
+        const int mappingId = mappingStore.savePointMapping(
+            projectId, 0, rcdPointId, 0, 0, 1.0, QStringLiteral("AUTO"));
+        CHECK(mappingId > 0, "保存逐点映射");
+        PointAcceptanceMetadata metadata;
+        metadata.actionTime = QStringLiteral("2026-09-17T10:00:00.000");
+        metadata.acceptanceTime = QStringLiteral("2026-09-17T10:00:01.000");
+        metadata.acceptorName = QStringLiteral("operator-a");
+        metadata.channelResults = QStringLiteral("IEC104 A=PASS");
+        CHECK(mappingStore.updateMappingTestResult(
+                  mappingId, QStringLiteral("PASS"), QStringLiteral("合"),
+                  QStringLiteral("合"), 0.0, QString(), metadata),
+              "逐点结果同时写入当前状态和不可变过程记录");
+        QSqlQuery acceptanceCount(database);
+        CHECK(acceptanceCount.exec(QStringLiteral(
+                  "SELECT COUNT(*), acceptor_name FROM point_acceptance_record"))
+                  && acceptanceCount.next() && acceptanceCount.value(0).toInt() == 1
+                  && acceptanceCount.value(1).toString() == QStringLiteral("operator-a"),
+              "逐点验收记录保存验收人和过程字段");
+        QSqlQuery mutateAcceptance(database);
+        CHECK(!mutateAcceptance.exec(QStringLiteral(
+                  "UPDATE point_acceptance_record SET status='FAIL'"))
+                  && !mutateAcceptance.exec(QStringLiteral("DELETE FROM point_acceptance_record")),
+              "数据库触发器拒绝修改或删除逐点验收记录");
 
         database.close();
     }

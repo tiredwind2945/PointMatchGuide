@@ -32,20 +32,33 @@
 class DBManager
 {
 public:
+    enum class UserPermission
+    {
+        Operate,
+        ManageUsers,
+        SignReport
+    };
+
     static DBManager& instance();
 
     // ---- 配置库 ----
     bool initConfig(const QString &dbPath);
     /// 应在 QApplication 析构前调用；先释放 Store 句柄，再移除命名连接。
     void closeConfig();
-    /// 当前登录用户名（用于人工确认留痕；无登录信息时返回 "operator"）
-    QString currentUsername();
+    /// 当前登录身份；未登录时返回空值，不再使用隐式 operator 身份。
+    QString currentUsername() const { return m_currentUser.username; }
+    QString currentUserRole() const { return m_currentUser.role; }
     bool login(const QString &username, const QString &password, UserInfo *out = nullptr);
+    bool reauthenticateCurrentUser(const QString &password);
+    bool changeCurrentPassword(const QString &newPassword);
+    bool canCurrentUser(UserPermission permission) const;
     bool addUser(const QString &username, const QString &password, const QString &role);
     bool deleteUser(int userId);
     QVector<UserInfo> getAllUsers();
-    void setCurrentUser(int userId) { m_currentUserId = userId; }
-    int  currentUserId() const { return m_currentUserId; }
+    bool recordSecurityAudit(const QString &action, const QString &target,
+                             const QString &details, const QString &result);
+    QVector<SecurityAuditEntry> getSecurityAudit(int limit = 200);
+    int  currentUserId() const { return m_currentUser.id; }
     int  addRecentProject(const QString &name, const QString &path,
                           const QString &stationName = QString());
     QVector<RecentProject> getRecentProjects();
@@ -184,7 +197,8 @@ public:
     /// 写回对点测试结果（状态/发送值/接收值/误差/时间）
     bool updateMappingTestResult(int mappingId, const QString &status,
                                  const QString &sent, const QString &recv, double error,
-                                 const QString &reason = QString());
+                                 const QString &reason = QString(),
+                                 const PointAcceptanceMetadata &metadata = {});
     /// 删除单条映射
     bool deletePointMapping(int mappingId);
     void deletePointMappings(int projectId);
@@ -270,7 +284,7 @@ private:
     QString m_projectDir;
     bool m_configOpen = false;
     bool m_projectOpen = false;
-    int  m_currentUserId = 0;
+    UserInfo m_currentUser;
     int  m_currentProjectId = 0;
 
     // ---- 按表族拆分的存储（声明顺序即构造顺序）----
