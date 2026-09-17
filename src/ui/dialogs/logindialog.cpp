@@ -2,6 +2,7 @@
 #include "ui_logindialog.h"
 #include "store/metadata/passwordsecurity.h"
 
+#include <QComboBox>
 #include <QInputDialog>
 #include <QMessageBox>
 
@@ -12,21 +13,46 @@ LoginDialog::LoginDialog(QWidget *parent)
     ui->setupUi(this);
     setWindowFlags(windowFlags() & ~Qt::WindowContextHelpButtonHint);
 
-    connect(ui->loginBtn, &QPushButton::clicked, this, &LoginDialog::onLogin);
-    connect(ui->cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
-    connect(ui->passwordEdit, &QLineEdit::returnPressed, this, &LoginDialog::onLogin);
-    connect(ui->usernameEdit, &QLineEdit::returnPressed, [this]() { ui->passwordEdit->setFocus(); });
+    const auto users = DBManager::instance().getAllUsers();
+    for (const UserInfo &user : users) {
+        if (!user.enabled)
+            continue;
+        ui->cmb_username->addItem(
+            QStringLiteral("%1  ·  %2").arg(user.username, user.role), user.username);
+    }
+
+    const bool hasAvailableUser = ui->cmb_username->count() > 0;
+    ui->cmb_username->setEnabled(hasAvailableUser);
+    ui->le_password->setEnabled(hasAvailableUser);
+    ui->btn_login->setEnabled(hasAvailableUser);
+    if (hasAvailableUser) {
+        ui->le_password->setFocus();
+    } else {
+        ui->lbl_status->setText(QStringLiteral("没有可登录的用户，请检查配置数据库"));
+    }
+
+    connect(ui->btn_login, &QPushButton::clicked, this, &LoginDialog::onLogin);
+    connect(ui->btn_cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(ui->le_password, &QLineEdit::returnPressed, this, &LoginDialog::onLogin);
+    connect(ui->cmb_username, QOverload<int>::of(&QComboBox::activated), this,
+            [this] {
+                ui->lbl_status->clear();
+                ui->le_password->clear();
+                ui->le_password->setFocus();
+            });
+    connect(ui->le_password, &QLineEdit::textChanged, this,
+            [this] { ui->lbl_status->clear(); });
 }
 
 LoginDialog::~LoginDialog() = default;
 
 void LoginDialog::onLogin()
 {
-    QString username = ui->usernameEdit->text().trimmed();
-    QString password = ui->passwordEdit->text();
+    const QString username = ui->cmb_username->currentData().toString();
+    const QString password = ui->le_password->text();
 
     if (username.isEmpty() || password.isEmpty()) {
-        ui->statusLabel->setText("请输入用户名和密码");
+        ui->lbl_status->setText(QStringLiteral("请选择用户并输入密码"));
         return;
     }
 
@@ -40,7 +66,7 @@ void LoginDialog::onLogin()
                     QStringLiteral("初始密码仅用于首次登录，请设置新密码："),
                     QLineEdit::Password, QString(), &ok);
                 if (!ok) {
-                    ui->statusLabel->setText(QStringLiteral("必须修改初始密码后才能进入系统"));
+                    ui->lbl_status->setText(QStringLiteral("必须修改初始密码后才能进入系统"));
                     return;
                 }
                 QString passwordError;
@@ -70,8 +96,8 @@ void LoginDialog::onLogin()
         m_user = user;
         accept();
     } else {
-        ui->statusLabel->setText("用户名或密码错误");
-        ui->passwordEdit->clear();
-        ui->passwordEdit->setFocus();
+        ui->lbl_status->setText(QStringLiteral("用户名或密码错误"));
+        ui->le_password->clear();
+        ui->le_password->setFocus();
     }
 }
