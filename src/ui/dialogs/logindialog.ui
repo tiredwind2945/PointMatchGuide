@@ -57,8 +57,8 @@ QLabel#lbl_user, QLabel#lbl_password {
     font-weight: 600;
 }
 QComboBox#cmb_username, QLineEdit#le_password {
-    min-height: 30px;
-    padding: 7px 12px;
+    min-height: 38px;
+    padding: 0 12px;
     color: #f8fbff;
     background-color: rgba(14, 43, 79, 220);
     border: 1px solid #315f8d;
@@ -76,6 +76,14 @@ QComboBox#cmb_username::drop-down {
     width: 30px;
     border: none;
     border-left: 1px solid #315f8d;
+    border-top-right-radius: 7px;
+    border-bottom-right-radius: 7px;
+    background-color: #16496f;
+}
+QComboBox#cmb_username::down-arrow {
+    image: url(:/resources/loginchevrondown.svg);
+    width: 12px;
+    height: 8px;
 }
 QComboBox#cmb_username QAbstractItemView {
     color: #f8fbff;
@@ -86,7 +94,8 @@ QComboBox#cmb_username QAbstractItemView {
     outline: none;
 }
 QPushButton#btn_login {
-    min-height: 42px;
+    min-height: 40px;
+    padding: 0 12px;
     color: #ffffff;
     background: #087eaa;
     border: 1px solid #4fd2ef;
@@ -107,7 +116,8 @@ QPushButton#btn_login:disabled {
     border-color: #31516c;
 }
 QPushButton#btn_cancel {
-    min-height: 40px;
+    min-height: 38px;
+    padding: 0 12px;
     color: #c5d7e8;
     background: transparent;
     border: 1px solid #496b8c;
@@ -120,7 +130,7 @@ QPushButton#btn_cancel:hover {
     border-color: #72cfee;
 }
 QLabel#lbl_status {
-    min-height: 20px;
+    min-height: 18px;
     color: #ff9d9d;
     font-size: 13px;
 }</string>
@@ -179,18 +189,18 @@ QLabel#lbl_status {
         <property name="maximumSize"><size><width>380</width><height>16777215</height></size></property>
         <property name="frameShape"><enum>QFrame::StyledPanel</enum></property>
         <layout class="QVBoxLayout" name="layout_login_card">
-         <property name="spacing"><number>10</number></property>
+         <property name="spacing"><number>8</number></property>
          <property name="leftMargin"><number>30</number></property>
-         <property name="topMargin"><number>28</number></property>
+         <property name="topMargin"><number>24</number></property>
          <property name="rightMargin"><number>30</number></property>
-         <property name="bottomMargin"><number>24</number></property>
+         <property name="bottomMargin"><number>20</number></property>
          <item><widget class="QLabel" name="lbl_title"><property name="text"><string>欢迎登录</string></property></widget></item>
          <item><widget class="QLabel" name="lbl_hint"><property name="text"><string>请选择账号并输入密码</string></property></widget></item>
          <item>
           <spacer name="spacer_form_top">
            <property name="orientation"><enum>Qt::Vertical</enum></property>
            <property name="sizeType"><enum>QSizePolicy::Fixed</enum></property>
-           <property name="sizeHint" stdset="0"><size><width>20</width><height>12</height></size></property>
+           <property name="sizeHint" stdset="0"><size><width>20</width><height>8</height></size></property>
           </spacer>
          </item>
          <item><widget class="QLabel" name="lbl_user"><property name="text"><string>用户账号</string></property></widget></item>
@@ -225,7 +235,8 @@ QLabel#lbl_status {
          <item>
           <spacer name="spacer_footer_top">
            <property name="orientation"><enum>Qt::Vertical</enum></property>
-           <property name="sizeHint" stdset="0"><size><width>20</width><height>14</height></size></property>
+           <property name="sizeType"><enum>QSizePolicy::Fixed</enum></property>
+           <property name="sizeHint" stdset="0"><size><width>20</width><height>4</height></size></property>
           </spacer>
          </item>
          <item>

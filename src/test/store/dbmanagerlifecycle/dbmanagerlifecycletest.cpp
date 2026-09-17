@@ -63,6 +63,49 @@ int main(int argc, char **argv)
             manager.closeConfig();
             check(manager.initConfig(configPath), "config reopens after repeated close");
 
+            manager.closeConfig();
+            const QString legacyConfigPath = directory.filePath("legacy-config.db");
+            const QString legacyConnectionName = QStringLiteral("legacy_config_seed");
+            {
+                QSqlDatabase legacyDatabase = QSqlDatabase::addDatabase(
+                    QStringLiteral("QSQLITE"), legacyConnectionName);
+                legacyDatabase.setDatabaseName(legacyConfigPath);
+                check(legacyDatabase.open(), "open legacy config database");
+                QSqlQuery legacy(legacyDatabase);
+                check(legacy.exec(QStringLiteral(
+                          "CREATE TABLE users ("
+                          "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                          "username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, "
+                          "role TEXT NOT NULL DEFAULT 'operator', "
+                          "enable INTEGER NOT NULL DEFAULT 1, "
+                          "last_login_time DATETIME, "
+                          "created_at DATETIME DEFAULT CURRENT_TIMESTAMP)")),
+                      "create incompatible legacy user table");
+                check(legacy.exec(QStringLiteral(
+                          "INSERT INTO users (username, password, role) "
+                          "VALUES ('legacy', 'plaintext', 'operator')")),
+                      "seed legacy plaintext user");
+                legacyDatabase.close();
+            }
+            QSqlDatabase::removeDatabase(legacyConnectionName);
+            check(manager.initConfig(legacyConfigPath),
+                  "incompatible config is replaced with current schema");
+            check(manager.getAllUsers().size() == 1
+                      && manager.login(QStringLiteral("admin"), QStringLiteral("admin123")),
+                  "replacement config seeds initial administrator");
+            QSqlQuery currentSchema(QSqlDatabase::database(QStringLiteral("config_conn")));
+            check(currentSchema.exec(QStringLiteral("PRAGMA table_info(users)")),
+                  "replacement user schema is readable");
+            bool hasPasswordHash = false;
+            bool hasPlaintextPassword = false;
+            while (currentSchema.next()) {
+                const QString column = currentSchema.value(1).toString();
+                hasPasswordHash = hasPasswordHash || column == QStringLiteral("password_hash");
+                hasPlaintextPassword = hasPlaintextPassword || column == QStringLiteral("password");
+            }
+            check(hasPasswordHash && !hasPlaintextPassword,
+                  "legacy plaintext user table is discarded");
+
             check(!manager.openProject(directory.filePath("absent")),
                   "missing project fails");
             manager.closeProject();

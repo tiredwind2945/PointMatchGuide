@@ -14,6 +14,7 @@ add_executable(pmg_dbmanagerlifecycle_test
     ${PMG_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
     ${PMG_SOURCE}/projectdata/matching/gatewaynetworkpolicy.cpp
     ${PMG_SOURCE}/store/metadata/configstore.cpp
+    ${PMG_SOURCE}/store/metadata/passwordsecurity.cpp
     ${PMG_SOURCE}/store/metadata/projectstore.cpp
     ${PMG_SOURCE}/store/configuration/channelconfigstore.cpp
     ${PMG_SOURCE}/store/configuration/pointtableimportconfigstore.cpp
@@ -26,6 +27,15 @@ add_executable(pmg_dbmanagerlifecycle_test
     ${PMG_SOURCE}/pointmatch/sequenceforwarding/store/sequenceforwardingstore.cpp
 )
 target_include_directories(pmg_dbmanagerlifecycle_test PRIVATE ${PMG_SOURCE})
+if(TARGET PowerComm::Common)
+    target_include_directories(pmg_dbmanagerlifecycle_test PRIVATE
+        $<TARGET_PROPERTY:PowerComm::Common,INTERFACE_INCLUDE_DIRECTORIES>)
+else()
+    get_filename_component(POWERCOMM_COMMON_INCLUDE
+        "${PMG_SOURCE}/../../powercommframework/core/include" ABSOLUTE)
+    target_include_directories(pmg_dbmanagerlifecycle_test PRIVATE
+        ${POWERCOMM_COMMON_INCLUDE})
+endif()
 target_link_libraries(pmg_dbmanagerlifecycle_test PRIVATE Qt5::Core Qt5::Sql)
 target_compile_features(pmg_dbmanagerlifecycle_test PRIVATE cxx_std_17)
 if(MSVC)
@@ -33,3 +43,13 @@ if(MSVC)
 endif()
 set_target_properties(pmg_dbmanagerlifecycle_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME dbmanagerlifecycle COMMAND pmg_dbmanagerlifecycle_test)
+set_tests_properties(dbmanagerlifecycle PROPERTIES TIMEOUT 30 LABELS "unit")
+if(WIN32)
+    set_property(TEST dbmanagerlifecycle PROPERTY ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt5::Core>")
+endif()
+get_filename_component(_qt5_root "${Qt5_DIR}/../../.." ABSOLUTE)
+if(EXISTS "${_qt5_root}/plugins")
+    set_tests_properties(dbmanagerlifecycle PROPERTIES
+        ENVIRONMENT "QT_PLUGIN_PATH=${_qt5_root}/plugins")
+endif()

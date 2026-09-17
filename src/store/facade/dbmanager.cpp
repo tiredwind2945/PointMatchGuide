@@ -10,6 +10,37 @@
 #include <QFileInfo>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QSet>
+
+namespace {
+
+bool hasCurrentUserSchema(const QSqlDatabase &database)
+{
+    QSqlQuery schema(database);
+    if (!schema.exec(QStringLiteral("PRAGMA table_info(users)")))
+        return false;
+
+    QSet<QString> columns;
+    while (schema.next())
+        columns.insert(schema.value(1).toString());
+
+    const QSet<QString> requiredColumns{
+        QStringLiteral("id"),
+        QStringLiteral("username"),
+        QStringLiteral("password_hash"),
+        QStringLiteral("role"),
+        QStringLiteral("enable"),
+        QStringLiteral("must_change_password"),
+        QStringLiteral("last_login_time"),
+        QStringLiteral("created_at")};
+    for (const QString &requiredColumn : requiredColumns) {
+        if (!columns.contains(requiredColumn))
+            return false;
+    }
+    return true;
+}
+
+} // namespace
 
 // ====================================================================
 // 生命周期
@@ -67,6 +98,36 @@ bool DBManager::initConfig(const QString &dbPath)
     qDebug() << "Config database opened:" << dbPath;
     m_configStore.setDatabase(m_configDb);
     m_configStore.createTables();
+
+    // 早期版本使用明文 password 字段，CREATE TABLE IF NOT EXISTS 不会把旧表
+    // 变为当前安全结构。配置库不做历史迁移：关闭连接并删除旧库，然后用当前
+    // Schema 重建，确保首次启动始终能够得到 admin 管理员。
+    if (!hasCurrentUserSchema(m_configDb)) {
+        m_configStore.setDatabase(QSqlDatabase());
+        m_configDb.close();
+        if (!QFile::remove(dbPath)) {
+            qCritical() << "Failed to remove incompatible config database:" << dbPath;
+            return false;
+        }
+        QFile::remove(dbPath + QStringLiteral("-wal"));
+        QFile::remove(dbPath + QStringLiteral("-shm"));
+        qWarning() << "Incompatible config database removed and will be recreated:" << dbPath;
+
+        if (!m_configDb.open()) {
+            qCritical() << "Failed to recreate config database:"
+                        << m_configDb.lastError().text();
+            return false;
+        }
+        QSqlQuery pragma(m_configDb);
+        pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
+        m_configStore.setDatabase(m_configDb);
+        m_configStore.createTables();
+        if (!hasCurrentUserSchema(m_configDb)) {
+            qCritical() << "Recreated config database does not match current schema";
+            return false;
+        }
+    }
+
     m_configStore.seedInitialAdministrator();
     m_configOpen = true;
     return true;
