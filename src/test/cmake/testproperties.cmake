@@ -4,7 +4,7 @@
 # 超时单独放宽；纯逻辑测试应在较短时间内完成。
 set_tests_properties(
     pointtype projectmode pointtablestore sequenceforwardingengine sequenceforwardingstore sequenceforwardingreport corelogic reportintegrity historyeventparser scdvalidator storeintegration schemacontract
-    mappingrebuild scdversion iec61850clientdialog masterstationrowfilter
+    mappingrebuild scdversion masterstationrowfilter
     modeslideshow columnfilter filterheader filetransfercore filetransferlifecycle
     networktoolvalidation networktoolcontroller iec61850networkvalidation iec61850networkrequestbuilder
     PROPERTIES TIMEOUT 30 LABELS "unit"
@@ -55,22 +55,16 @@ set_tests_properties(filterheader PROPERTIES
 )
 if(WIN32)
     # 当前 Qt 5 Windows 部署仅包含 qwindows 平台插件，offscreen 会卡在初始化。
-    set_tests_properties(iec61850clientdialog PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"
-    )
-    # 多配置生成器把测试程序放在 bin/Release，而 Qt 运行库部署在 bin。
-    set_property(TEST iec61850clientdialog iec61850reportdecoder
-        PROPERTY ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:${DEP_ROOT}/bin")
-    set_tests_properties(iec61850networkconfigdialog iec61850receiverconfig PROPERTIES
+    set_tests_properties(iec61850receiverconfig PROPERTIES
         TIMEOUT 30 LABELS "ui;widget"
         ENVIRONMENT "QT_QPA_PLATFORM=windows;QT_QPA_PLATFORM_PLUGIN_PATH=${DEP_ROOT}/bin/platforms"
     )
+    # 多配置生成器把测试程序放在 bin/Release，而 Qt 运行库部署在 bin。
+    set_property(TEST iec61850reportdecoder
+        PROPERTY ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:${DEP_ROOT}/bin")
 else()
-    set_tests_properties(iec61850clientdialog PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-    )
-    set_tests_properties(iec61850networkconfigdialog iec61850receiverconfig PROPERTIES
+    set_tests_properties(iec61850receiverconfig PROPERTIES
         TIMEOUT 30 LABELS "ui;widget"
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )

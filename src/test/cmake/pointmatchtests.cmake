@@ -359,12 +359,6 @@ ui/controllers/networkconfigcontroller.cpp
     tools/iec104server/iec104serverdialog.h
     tools/iec104server/iec104serverdialog.ui
     simulation/ui/simu61850controller.h
-    tools/iec61850server/iec61850serverdialog.cpp
-    tools/iec61850server/iec61850serverdialog.h
-    tools/iec61850server/iec61850serverdialog.ui
-    tools/iec61850server/iec61850networkconfigdialog.cpp
-    tools/iec61850server/iec61850networkconfigdialog.h
-    tools/iec61850server/iec61850networkconfigdialog.ui
     ui/components/network/iec61850networkconfigwidget.cpp
     ui/components/network/iec61850networkconfigwidget.h
     ui/components/network/iec61850networkconfigwidget.ui

@@ -5,8 +5,6 @@
         <file>resources/apps/app_filediff.svg</file>
         <file>resources/apps/app_104server.svg</file>
         <file>resources/apps/app_104client.svg</file>
-        <file>resources/apps/app_61850server.svg</file>
-        <file>resources/apps/app_61850client.svg</file>
         <file>resources/apps/app_filetransfer.svg</file>
         <file>resources/apps/app_networktool.svg</file>
         <file alias="resources/stategrid_h1_green.svg">resources/logo/stategrid_h1_green.svg</file>

@@ -8,12 +8,6 @@ target_sources(pointmatchguide PRIVATE
     tools/iec104server/iec104serverdialog.ui
     tools/iec104client/iec104clientdialog.cpp
     tools/iec104client/iec104clientdialog.ui
-    tools/iec61850server/iec61850serverdialog.cpp
-    tools/iec61850server/iec61850networkconfigdialog.cpp
-    tools/iec61850server/iec61850serverdialog.ui
-    tools/iec61850server/iec61850networkconfigdialog.ui
-    tools/iec61850client/iec61850clientdialog.cpp
-    tools/iec61850client/iec61850clientdialog.ui
     tools/filetransfer/ui/filetransferdialog.cpp
     tools/filetransfer/ui/filetransfercontroller.cpp
     tools/filetransfer/ui/filetransferdialog.ui

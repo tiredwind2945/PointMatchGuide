@@ -7,8 +7,6 @@ tools/
 ├── launcher/          全部应用注册表、单实例窗口管理
 ├── iec104client/      IEC 104 客户端
 ├── iec104server/      IEC 104 服务端
-├── iec61850client/    IEC 61850 客户端
-├── iec61850server/    IEC 61850 服务端及其网络配置窗口
 ├── filediff/          SCD/RCD 文件对比
 ├── filetransfer/      文件传输产品 Core 与 UI（协议由 PowerCommCore 提供）
 └── networktool/       网络排障 Core 和 UI

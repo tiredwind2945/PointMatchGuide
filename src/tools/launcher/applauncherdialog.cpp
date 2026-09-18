@@ -4,8 +4,6 @@
 #include "tools/filetransfer/ui/filetransferdialog.h"
 #include "tools/iec104client/iec104clientdialog.h"
 #include "tools/iec104server/iec104serverdialog.h"
-#include "tools/iec61850client/iec61850clientdialog.h"
-#include "tools/iec61850server/iec61850serverdialog.h"
 #include "tools/networktool/ui/networktooldialog.h"
 
 #include <QGridLayout>
@@ -36,12 +34,6 @@ void AppLauncherDialog::buildAppGrid()
         {QStringLiteral("iec104client"), QStringLiteral("通信模拟"), QStringLiteral("104客户端"),
          QStringLiteral(":/resources/apps/app_104client.svg"),
          QStringLiteral("IEC 60870-5-104 客户端（独立版主站模拟）"), true},
-        {QStringLiteral("iec61850server"), QStringLiteral("通信模拟"), QStringLiteral("61850服务端"),
-         QStringLiteral(":/resources/apps/app_61850server.svg"),
-         QStringLiteral("IEC 61850 MMS 服务端（独立版装置模拟）"), true},
-        {QStringLiteral("iec61850client"), QStringLiteral("通信模拟"), QStringLiteral("61850客户端"),
-         QStringLiteral(":/resources/apps/app_61850client.svg"),
-         QStringLiteral("IEC 61850 MMS 客户端（域/变量浏览、读写）"), true},
         // 文件服务
         {QStringLiteral("filetransfer"), QStringLiteral("通信模拟"), QStringLiteral("文件传输"),
          QStringLiteral(":/resources/apps/app_filetransfer.svg"),
@@ -95,7 +87,7 @@ void AppLauncherDialog::buildAppGrid()
             if (app.enabled) {
                 btn->setText(app.name);
             } else {
-                // 开发中占位：名称下追加“开发中”行，点击给出提示
+                // 开发中占位：名称下追加"开发中"行，点击给出提示
                 btn->setText(QStringLiteral("%1\n（开发中）").arg(app.name));
             }
             connect(btn, &QToolButton::clicked, this, [this, app]() { launchApp(app); });
@@ -130,14 +122,6 @@ void AppLauncherDialog::launchApp(const AppEntry &entry)
     }
     if (entry.key == QStringLiteral("iec104client")) {
         registerOpenApp(entry.key, std::make_unique<Iec104ClientDialog>(this));
-        return;
-    }
-    if (entry.key == QStringLiteral("iec61850server")) {
-        registerOpenApp(entry.key, std::make_unique<Iec61850ServerDialog>(this));
-        return;
-    }
-    if (entry.key == QStringLiteral("iec61850client")) {
-        registerOpenApp(entry.key, std::make_unique<Iec61850ClientDialog>(this));
         return;
     }
     if (entry.key == QStringLiteral("filetransfer")) {

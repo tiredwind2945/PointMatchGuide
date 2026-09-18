@@ -93,33 +93,6 @@ endif()
 set_target_properties(pmg_iec104initializationmarker_test PROPERTIES AUTOUIC OFF AUTORCC OFF)
 add_test(NAME iec104initializationmarker COMMAND pmg_iec104initializationmarker_test)
 
-add_executable(pmg_iec61850clientdialog_test
-    test/tools/iec61850clientdialogtest.cpp
-    tools/iec61850client/iec61850clientdialog.cpp
-    tools/iec61850client/iec61850clientdialog.ui
-    ui/theme/themestyle.cpp
-    ui/theme/themestyle.h
-    ui/theme/apptheme.cpp
-    ui/theme/apptheme.h
-    pointmatchguide.qrc
-    ui/widgets/framepreviewbuffer.cpp
-    ui/widgets/framepreviewbuffer.h
-    ui/widgets/communicationeventwidget.cpp
-    ui/widgets/communicationeventwidget.h
-    ui/widgets/framepreviewwidget.cpp
-    ui/widgets/framepreviewwidget.h
-)
-target_include_directories(pmg_iec61850clientdialog_test PRIVATE
-    ${PROJECT_SOURCE_DIR}
-    ${PROJECT_SOURCE_DIR}/ui
-    ${PROJECT_SOURCE_DIR}/ui/dialogs
-    ${PROJECT_SOURCE_DIR}/ui/models
-)
-target_link_libraries(pmg_iec61850clientdialog_test PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Network Qt5::Xml Qt5::Test
-    PowerComm::IEC61850Client PowerComm::Data)
-add_test(NAME iec61850clientdialog COMMAND pmg_iec61850clientdialog_test)
-
 add_executable(pmg_iec61850reportdecoder_test
     test/tools/iec61850reportdecodertest.cpp
 )
@@ -219,33 +192,6 @@ endif()
 set_target_properties(pmg_networktoolcontroller_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC OFF)
 add_test(NAME networktoolcontroller COMMAND pmg_networktoolcontroller_test)
-
-add_executable(pmg_iec61850networkconfigdialog_test
-    test/tools/iec61850networkconfigdialogtest.cpp
-    tools/iec61850server/iec61850networkconfigdialog.cpp
-    tools/iec61850server/iec61850networkconfigdialog.ui
-    ui/components/network/iec61850networkconfigwidget.cpp
-    ui/components/network/iec61850networkconfigwidget.ui
-    platform/network/common/iec61850networkvalidation.cpp
-    platform/network/common/networkinterfacequery.cpp
-    pointmatchguide.qrc
-)
-if(WIN32)
-    target_sources(pmg_iec61850networkconfigdialog_test PRIVATE
-        platform/network/windows/windowsnetworkinterfacequery.cpp)
-else()
-    target_sources(pmg_iec61850networkconfigdialog_test PRIVATE
-        platform/network/linux/linuxnetworkinterfacequery.cpp)
-endif()
-target_include_directories(pmg_iec61850networkconfigdialog_test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(pmg_iec61850networkconfigdialog_test PRIVATE
-    Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Svg Qt5::Network Qt5::Test)
-if(WIN32)
-    target_link_libraries(pmg_iec61850networkconfigdialog_test PRIVATE ws2_32 iphlpapi)
-endif()
-set_target_properties(pmg_iec61850networkconfigdialog_test PROPERTIES
-    AUTOMOC ON AUTOUIC ON AUTORCC ON)
-add_test(NAME iec61850networkconfigdialog COMMAND pmg_iec61850networkconfigdialog_test)
 
 add_library(pmg_networktool_compile_test OBJECT
     tools/networktool/core/networktoolservices.h

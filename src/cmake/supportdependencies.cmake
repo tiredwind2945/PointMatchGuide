@@ -4,6 +4,14 @@
 set(POWERCOMM_FOUNDATION_SOURCE_DIR
     "${POWERCOMM_FRAMEWORK_SOURCE_DIR}/foundation" CACHE PATH
     "PowerCommFoundation source directory")
+# 框架仓库更名前缓存的 foundation 路径在重新配置时自动切换到当前框架目录，
+# 显式配置且仍然存在的自定义路径继续保留。
+if(DEFINED POWERCOMM_FOUNDATION_SOURCE_DIR
+        AND NOT EXISTS "${POWERCOMM_FOUNDATION_SOURCE_DIR}"
+        AND EXISTS "${POWERCOMM_FRAMEWORK_SOURCE_DIR}/foundation/CMakeLists.txt")
+    set(POWERCOMM_FOUNDATION_SOURCE_DIR "${POWERCOMM_FRAMEWORK_SOURCE_DIR}/foundation" CACHE PATH
+        "PowerCommFoundation source directory" FORCE)
+endif()
 if(NOT EXISTS "${POWERCOMM_FOUNDATION_SOURCE_DIR}/CMakeLists.txt")
     message(FATAL_ERROR
         "PowerCommFoundation source not found: ${POWERCOMM_FOUNDATION_SOURCE_DIR}\n"

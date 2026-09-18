@@ -75,8 +75,6 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/networktool/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec104client
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec104server
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec61850client
-    ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec61850server
 )
 
 # 查找 Qt5 模块：不再硬编码路径。
@@ -118,9 +116,32 @@ set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
 # PowerCommFramework 统一承载 Core 与 Foundation；两个组件仍按各自边界独立接入。
-set(POWERCOMM_FRAMEWORK_SOURCE_DIR
-    "${PROJECT_SOURCE_DIR}/../../powercommfoundation" CACHE PATH
-    "PowerCommFramework 源码根目录")
+# 框架仓库现名 PowerCommFramework，更名前的检出仍使用 powercommfoundation，
+# 因此按同级目录探测两种命名；显式传入 -DPOWERCOMM_FRAMEWORK_SOURCE_DIR=... 时优先采用。
+set(_pmg_framework_dir_hints
+    "${PROJECT_SOURCE_DIR}/../../powercommframework"
+    "${PROJECT_SOURCE_DIR}/../../powercommfoundation")
+set(_pmg_default_powercomm_framework_dir "${PROJECT_SOURCE_DIR}/../../powercommframework")
+foreach(_pmg_framework_dir_hint IN LISTS _pmg_framework_dir_hints)
+    if(EXISTS "${_pmg_framework_dir_hint}/CMakeLists.txt")
+        set(_pmg_default_powercomm_framework_dir "${_pmg_framework_dir_hint}")
+        break()
+    endif()
+endforeach()
+unset(_pmg_framework_dir_hint)
+unset(_pmg_framework_dir_hints)
+# 已有构建目录若缓存的是更名前的同级路径，则在重新配置时自动切换到探测到的目录；
+# 显式配置且仍然存在的自定义路径继续保留。
+if(DEFINED POWERCOMM_FRAMEWORK_SOURCE_DIR
+        AND NOT EXISTS "${POWERCOMM_FRAMEWORK_SOURCE_DIR}"
+        AND EXISTS "${_pmg_default_powercomm_framework_dir}/CMakeLists.txt")
+    set(POWERCOMM_FRAMEWORK_SOURCE_DIR "${_pmg_default_powercomm_framework_dir}" CACHE PATH
+        "PowerCommFramework 源码根目录" FORCE)
+else()
+    set(POWERCOMM_FRAMEWORK_SOURCE_DIR "${_pmg_default_powercomm_framework_dir}" CACHE PATH
+        "PowerCommFramework 源码根目录")
+endif()
+unset(_pmg_default_powercomm_framework_dir)
 include(cmake/supportdependencies.cmake)
 
 # 公共通信核心只维护于 PowerCommFramework/core。保留既有变量名供调用方覆盖路径；

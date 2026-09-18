@@ -182,14 +182,11 @@ Controller 不得反向依赖 App 层的 `MainWindow` 或生成的 `Ui::MainWind
 目录和导入文件等会话状态通过 `ProjectUiContext` 注入。Controller 需要协作时由
 App 层显式注入目标 Controller 或连接信号。
 
-IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
-`Simu61850View` 控件绑定同时服务主窗口页面和 `Iec61850ServerDialog`。
-两种入口只允许在配置来源上不同：主窗口从工程库读取 SCD、网卡与协议配置，
-独立工具由用户手动选择 SCD，并使用默认监听地址 `0.0.0.0:102`。点表统一使用
-`Simu61850Model` / `Simu61850FilterProxy`，独立工具不得重新实现筛选、点操作、
-批量操作、自动模拟或客户端生命周期逻辑。工程 Store 记录和独立 SCD 快照均经
-`simulation/core` 的点快照构建器规范化，再通过 `loadPoints` 进入同一 Model；Model
-本身不访问数据库或协议栈。
+IEC 61850 装置模拟由主窗口“61850 装置模拟”页面提供：`Simu61850Controller` 通过
+`Simu61850View` 控件绑定编排页面用例，从工程库读取 SCD、网卡与协议配置。点表使用
+`Simu61850Model` / `Simu61850FilterProxy`，筛选、点操作、批量操作、自动模拟和客户端
+生命周期逻辑统一在公共实现中，不在页面内重复。工程 Store 记录经 `simulation/core`
+的点快照构建器规范化，再通过 `loadPoints` 进入 Model；Model 本身不访问数据库或协议栈。
 
 `Simu61850Model` 在装载快照时同步建立完整引用、P6 兼容引用和 IED 限定引用索引；
 持续 MMS Write/控制回写按索引定位行，不得为单条通信事件扫描全量点表。
@@ -200,7 +197,6 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 
 - `launcher`：工具注册和单实例窗口生命周期。
 - `iec104client` / `iec104server`：IEC 104 独立客户端和服务端。
-- `iec61850client` / `iec61850server`：IEC 61850 独立客户端、服务端和服务端网络配置。
 - `filediff`：文件差异查看，同时供静态校验页面复用。
 - `filetransfer`：只保留产品状态/格式化 Core 与 UI 编排；协议客户端由 `PowerComm::FileTransfer` 提供。
 - `networktool`：按 `core/ui` 分层的网络排障工具。
@@ -279,7 +275,7 @@ IEC 61850 装置模拟采用单一实现：`Simu61850Controller` 通过
 - `src/platform/privilege`：管理员权限检测、提权启动参数及 Unix 提权进程间的受控句柄传递。
 - `src/platform/timesync`：IEC 61850 对时服务和持续 SNTP Runner。
 
-- `PowerCommFramework`（默认位于仓库同级 `../powercommfoundation`）按组件接入：其中
+- `PowerCommFramework`（默认位于仓库同级 `../powercommframework`，兼容更名前同级 `powercommfoundation`）按组件接入：其中
   `core/` 的 PowerCommCore 统一提供 IEC104、IEC61850 Client/Server、FileTransfer 与
   GOOSE 公共门面，本仓库不再维护协议实现副本；`foundation/` 的 PowerCommFoundation 提供
   `PowerComm::QrTransfer`、`PowerComm::EquipmentIcons` 和 `PowerComm::Logging`；设备 SVG
@@ -503,7 +499,7 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 | Store 集成测试 | 临时 SQLite 数据库中的多 Store 协作 | `mappingrebuild`、`storeintegration` |
 | Qt UI 测试 | offscreen 下验证 Model/Proxy、Dialog 和信号 | `uibusiness` |
 | 协议冒烟测试 | 本机回环验证产品侧通信接入 | `iec104_smoke` |
-| IEC 61850 适配回归 | 验证客户端界面、Report 解码和模拟策略 | `iec61850clientdialog`、`iec61850reportdecoder`、`iec61850simuhelper` |
+| IEC 61850 适配回归 | 验证 Report 解码和模拟策略 | `iec61850reportdecoder`、`iec61850simuhelper` |
 | 现场诊断测试 | 连接真实设备，默认不进入 CTest | `pmg_104_gi_test` |
 
 测试覆盖和执行约束以 `AGENTS.md` 为准。测试层级应与生产模块边界一致，UI 测试聚焦行为、状态和信号，不承担像素级样式验证。

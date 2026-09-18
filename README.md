@@ -134,10 +134,10 @@ Excel/PDF 导出前需要当前用户口令签署，导出后生成 SHA-256 完�
 - Qt 5.15 开发环境和 QSQLITE 插件
 - Windows：MSVC 2019 x64 + Ninja（仓库预设环境）
 - Linux：支持 C++17 的 GCC/Clang 及 Qt 5.15
-- 仓库同级目录中的完整 `powercommfoundation` 源码（可通过
-  `POWERCOMM_FRAMEWORK_SOURCE_DIR` 指定其他位置），并已执行
-  `git -C ../powercommfoundation submodule update --init --recursive` 初始化 Core 的 libxls
-  及 Foundation 的 ZXing-C++ 2.3.0 等依赖；Core 与 Foundation 仍分别从该仓库的
+- 仓库同级目录中的完整 `PowerCommFramework` 源码（更名前的检出为 `powercommfoundation`，
+  两种同级命名都会被自动探测；可通过 `POWERCOMM_FRAMEWORK_SOURCE_DIR` 指定其他位置），
+  并已执行 `git -C ../PowerCommFramework submodule update --init --recursive` 初始化 Core 的
+  libxls 及 Foundation 的 ZXing-C++ 2.3.0 等依赖；Core 与 Foundation 仍分别从该仓库的
   `core/` 和 `foundation/` 组件目录接入
 - 本仓库 `3rdparty/QXlsx` 源码（通过 `POWERCOMM_QXLSX_SOURCE_DIR`
   指定其他位置）
@@ -167,14 +167,15 @@ cmake --build .build/release
 
 Unix Makefiles、Ninja 等单配置生成器未指定 `CMAKE_BUILD_TYPE` 时默认使用 `Release`；仍可显式传入 `Debug`、`RelWithDebInfo` 或 `MinSizeRel`。Visual Studio 等多配置生成器继续在构建阶段选择配置。
 
-若配置时提示找不到 PowerCommCore 或 PowerCommFoundation，默认框架目录是本仓库的同级目录。例如，
-`/home/epacs/Code/pointmatchguide/src/../../powercommfoundation` 指向
-`/home/epacs/Code/powercommfoundation`。请将完整框架源码放在该处，或在原配置命令中追加
-`-DPOWERCOMM_FRAMEWORK_SOURCE_DIR=/实际路径/powercommfoundation` 后重新配置。
+若配置时提示找不到 PowerCommCore 或 PowerCommFoundation，默认框架目录是本仓库的同级目录，按
+`powercommframework` 与更名前的 `powercommfoundation` 依次探测。例如，
+`/home/epacs/Code/pointmatchguide/src/../../powercommframework` 指向
+`/home/epacs/Code/powercommframework`。请将完整框架源码放在该处，或在原配置命令中追加
+`-DPOWERCOMM_FRAMEWORK_SOURCE_DIR=/实际路径/powercommframework` 后重新配置。
 其 `core/`、`foundation/` 目录均须包含 `CMakeLists.txt`；后者的 `3rdparty/zxing-cpp`
 也须包含 `CMakeLists.txt`。
 若 ZXing 源码单独存放，同时指定 `-DPMG_ZXING_SOURCE_DIR=/实际路径/zxing-cpp`。
-依赖路径均保存在 CMake 缓存中；本次迁移前的默认 Core 与 ZXing 路径会在重新配置时自动更新，
+依赖路径均保存在 CMake 缓存中；本次迁移前的默认框架、Core 与 ZXing 路径会在重新配置时自动更新，
 显式配置的自定义路径则继续保留。后续再次更换自定义位置时需显式更新对应缓存值。
 
 默认 `BUILD_TESTING=OFF`，全量构建只生成 `pointmatchguide` 及其必要依赖，不构建测试、诊断程序或编译回归目标，也不要求 Qt Test 模块。Qt Creator 中可在项目的 CMake 配置里将 `BUILD_TESTING` 设为 `OFF` 后重新配置。
@@ -192,7 +193,7 @@ cmake --build .build/release --target pointmatchguide --parallel
 | `CMAKE_BUILD_TYPE` | `Release`（仅单配置生成器） | 选择优化、调试信息及断言配置 |
 | `BUILD_TESTING` | `OFF` | 显式开启测试、协议诊断程序和编译回归目标；开启后需要 Qt Test |
 | `DEP_ROOT` | 仓库根目录下 `install` | 产物输出根目录 |
-| `POWERCOMM_FRAMEWORK_SOURCE_DIR` | 同级 `powercommfoundation` | PowerCommFramework 源码根目录 |
+| `POWERCOMM_FRAMEWORK_SOURCE_DIR` | 同级 `powercommframework`（兼容 `powercommfoundation`） | PowerCommFramework 源码根目录 |
 | `POWERCOMMCORE_SOURCE_DIR` | 框架仓库的 `core` | PowerCommCore 组件源码目录；可单独覆盖 |
 | `POWERCOMM_FOUNDATION_SOURCE_DIR` | 框架仓库的 `foundation` | QrTransfer、EquipmentIcons 与 Logging 组件源码目录；可单独覆盖 |
 | `POWERCOMM_QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | PowerCommCore 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
@@ -254,7 +255,7 @@ CMake 已按职责接入以下 CTest 用例：
 - 主厂站对点：`masterstationpointmatchengine`、`iec104initializationmarker`、`masterstationpointmatchstore`、`masterstationreportbuilder`。
 - 解析与校验：`historyeventparser`、`rcdparser`、`scdvalidator`、`scdversion`、`excelimportoffset`、`rcdimportoffset`、`networktoolvalidation`。
 - Store 与映射：`pointmatchconfigstore`、`storeintegration`、`schemacontract`、`mappingrebuild`。
-- Qt UI 与可复用控件：`uibusiness`、`modeslideshow`、`columnfilter`、`iec61850clientdialog`、`networktoolcontroller`。
+- Qt UI 与可复用控件：`uibusiness`、`modeslideshow`、`columnfilter`、`networktoolcontroller`。
 - 软件支持：`support`（目标 `pmg_support_test`），覆盖日志 ZIP、文件范围和限额、PCQR/1 图像往返及漏帧恢复、暂停/关闭和帮助菜单。
 - IEC 61850 产品适配：`iec61850reportdecoder`、`iec61850simuhelper`。
 - 协议冒烟：`iec104_smoke`；`pmg_104_gi_test` 用于连接真实 IEC 104 服务端，不属于默认 CTest。
