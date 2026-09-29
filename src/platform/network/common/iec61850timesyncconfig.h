@@ -24,6 +24,8 @@ QString validateInput(const Iec61850TimeSyncConfig &config, bool directLink,
                       const QString &carrierInterface);
 
 /// 将对时装置加入既有接收方方案；同 IP、同网卡时复用已有对端和路由。
+/// 从所选承载网卡或系统已配置的独立网卡解析 SNTP 源 IPv4；不修改系统配置。
+QString sourceAddress(const Iec61850TimeSyncConfig &config, const ReceiverNetworkPlan &plan);
 QString appendToPlan(const Iec61850TimeSyncConfig &config,
                      ReceiverNetworkPlan *plan);
 

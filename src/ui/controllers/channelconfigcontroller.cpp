@@ -11,6 +11,10 @@
 #include "platform/network/common/networkinterfacequery.h"
 #include "ui/helpers/simuuihelper.h"
 
+#include <QCheckBox>
+#include <QSet>
+#include <QLabel>
+#include <QToolButton>
 #include <QMessageBox>
 #include <QSqlDatabase>
 #include <QComboBox>
@@ -31,9 +35,34 @@ ChannelConfigController::ChannelConfigController(const ChannelConfigView &view,
     , m_network(network)
 {
     Q_ASSERT(m_projectContext);
+    for (int i = 0; i < 4; ++i) {
+        connect(m_view.channelEnabled[i], &QCheckBox::toggled,
+                m_view.channelAddresses[i], &QWidget::setEnabled);
+    }
+    m_view.w_61850_receiver_config->setChannelPageLayout(m_view.w_61850_timesync_host);
+    auto *parametersButton = m_view.btn_104_protocol_parameters;
+    // 标题和右侧指示符不截获点击，整行保持同一个可键盘操作的按钮。
+    m_view.lbl_104_protocol_title->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_view.lbl_104_protocol_arrow->setAttribute(Qt::WA_TransparentForMouseEvents);
+    connect(parametersButton, &QToolButton::toggled, this, [this](bool expanded) {
+        m_view.w_104_protocol_parameters->setVisible(expanded);
+        m_view.lbl_104_protocol_arrow->setText(expanded ? QStringLiteral("▴") : QStringLiteral("▾"));
+        m_view.btn_104_protocol_parameters->setToolTip(expanded
+            ? QStringLiteral("收起协议配置") : QStringLiteral("展开协议配置"));
+    });
+    parametersButton->setChecked(false);
+    m_view.w_104_protocol_parameters->hide();
+    parametersButton->setToolTip(QStringLiteral("展开协议配置"));
+    for (auto *field : {m_view.le_104_remote_port, m_view.le_104_asdu, m_view.le_104_timeout})
+        connect(field, &QLineEdit::textChanged, this, [this] { refresh104ParameterSummary(); });
+    connect(m_view.cmb_104_sco_format, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this] { refresh104ParameterSummary(); });
+    refresh104ParameterSummary();
     auto *editor = m_view.w_61850_receiver_config;
     editor->setInterfaces(NetworkInterfaceQuery::physicalInterfaceNames());
     auto *iedNetwork = m_view.w_61850_network_config;
+    iedNetwork->setChannelPageLayout();
+    iedNetwork->addProtocolSettingsControl(m_view.protocolSettingsControl);
     // 主工程统一走接收方回程路由方案，不修改默认网关；独立工具仍展示网关。
     iedNetwork->setGatewayVisible(false);
     const auto syncReceiverNetworkContext = [this, iedNetwork, editor]() {
@@ -60,6 +89,20 @@ ChannelConfigController::ChannelConfigController(const ChannelConfigView &view,
             NetworkInterfaceQuery::physicalInterfaceNames());
     });
 }
+void ChannelConfigController::refresh104ParameterSummary()
+{
+    const Iec104Config defaults;
+    const bool modified = m_view.le_104_remote_port->text().trimmed() != QString::number(defaults.remotePort)
+        || m_view.le_104_asdu->text().trimmed() != QString::number(defaults.asdu)
+        || m_view.le_104_timeout->text().trimmed() != QString::number(defaults.timeout)
+        || m_view.cmb_104_sco_format->currentIndex() != defaults.scoFormat;
+    const QString title = modified
+        ? QStringLiteral("协议配置 · 已修改") : QStringLiteral("协议配置");
+    m_view.btn_104_protocol_parameters->setText({});
+    m_view.btn_104_protocol_parameters->setAccessibleName(title);
+    m_view.lbl_104_protocol_title->setText(title);
+}
+
 // 计算 IPv4 网络号（ip & mask），用于校验本机 IP 是否属于所选网卡的网段
 static quint32 calcNetworkAddr(const QString &ip, const QString &mask)
 {
@@ -91,29 +134,18 @@ void ChannelConfigController::loadIec104ConfigToUi(int projectId)
 {
     const Iec104Config cfg = DBManager::instance().loadIec104Config(projectId);
 
-    // 设置网卡（先断开信号避免触发刷新）
-    const bool savedNetcardAvailable =
-        m_network->selectNetcard(m_view.cmb_104_netcard, cfg.netcard);
-
-    // 保存的网卡在当前机器不存在时，不得把它的地址静默挂到另一张网卡上。
-    // 远端协议参数仍可回填，本机网络必须由用户重新选择确认。
-    m_view.le_104_ip->setText(savedNetcardAvailable ? cfg.ip : QString());
-    m_view.le_104_mask->setText(savedNetcardAvailable ? cfg.mask : QString());
-    m_view.le_104_gateway->setText(savedNetcardAvailable ? cfg.gateway : QString());
-    m_view.le_104_remote_ip->setText(cfg.remoteIp);
+    for (int i = 0; i < 4; ++i) {
+        const auto channel = i < cfg.channels.size() ? cfg.channels.at(i)
+            : Iec104ChannelConfig{i == 0 ? cfg.remoteIp : QString(), i == 0};
+        m_view.channelAddresses[i]->setText(channel.remoteIp);
+        m_view.channelEnabled[i]->setChecked(channel.enabled);
+        m_view.channelAddresses[i]->setEnabled(channel.enabled);
+    }
+    m_view.cmb_104_active_channel->setCurrentIndex(qBound(0, cfg.activeChannel, 3));
     m_view.le_104_remote_port->setText(QString::number(cfg.remotePort));
     m_view.le_104_asdu->setText(QString::number(cfg.asdu));
     m_view.le_104_timeout->setText(QString::number(cfg.timeout));
     m_view.cmb_104_sco_format->setCurrentIndex(cfg.scoFormat == 1 ? 1 : 0);
-
-    // 通道无本机配置数据 → 自动回填所选网卡的真实参数
-    if (!m_network->has104LocalNetData())
-        m_network->fillNetcardInfo(m_view.cmb_104_netcard->currentText(),
-                        m_view.le_104_ip, m_view.le_104_mask, m_view.le_104_gateway);
-
-    // 刷新网卡状态（不触发 slot_104_netcard_changed，避免覆盖已从DB加载的ip/mask/gateway）
-    if (savedNetcardAvailable)
-        m_network->refreshChannelStatus(0, cfg.netcard);
 }
 
 void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
@@ -165,7 +197,7 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
         networkWidget->setFields(
             {current.netcard, current.ip, current.mask, current.gateway});
     }
-    // IED 表格（提示标签与行过滤由 refreshIedIpColumn 按当前网络统一处理）
+    // IED 表格（地址列、缺失提示与搜索展示由控件统一处理）
     // 轻量读取 IED 名称与 A/B 网 IP（不加载点表）
     const QVector<QVariantMap> iedRows = DBManager::instance().loadIeds();
     QVector<Iec61850IedAddressRow> widgetRows;
@@ -186,7 +218,7 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
     }
     networkWidget->setIedRows(widgetRows);
 
-    // 按当前选中网络刷新 IP 列并过滤行
+    // 刷新当前网络对应地址列；缺失地址的行仍保留并显示原因
     m_network->refreshIedIpColumn();
     // 左侧配置全部回填后再刷新右侧，避免上个工程或 JSON 内的网卡快照成为来源。
     auto *editor = m_view.w_61850_receiver_config;
@@ -200,6 +232,9 @@ void ChannelConfigController::loadProtocol61850ConfigToUI(int projectId)
 
 bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)
 {
+    if ((le->text().trimmed().isEmpty() || !le->hasAcceptableInput())
+        && m_view.w_104_protocol_parameters->isAncestorOf(le))
+        m_view.btn_104_protocol_parameters->setChecked(true);
     if (le->text().trimmed().isEmpty()) {
         le->setStyleSheet("border: 1px solid red;");
         QMessageBox::warning(m_window, "保存配置", QString("%1 不能为空！").arg(label));
@@ -217,30 +252,33 @@ bool ChannelConfigController::validateInput(QLineEdit *le, const QString &label)
 
 QString ChannelConfigController::saveSection104(int projectId)
 {
-    if (m_view.cmb_104_netcard->currentText().trimmed().isEmpty()) {
-        QMessageBox::warning(m_window, "保存配置", "请先选择网卡！");
-        return "网卡未选择";
+    QSet<QString> addresses;
+    for (int i = 0; i < 4; ++i) {
+        if (!m_view.channelEnabled[i]->isChecked())
+            continue;
+        auto *field = m_view.channelAddresses[i];
+        if (!validateInput(field, QStringLiteral("远动机 %1 IP").arg(i + 1)))
+            return QStringLiteral("远动机 %1 IP 未填写或非法").arg(i + 1);
+        const QString address = field->text().trimmed();
+        if (addresses.contains(address)) {
+            field->setFocus();
+            return QStringLiteral("已启用通道的远动机 IP 不能重复");
+        }
+        addresses.insert(address);
     }
-    if (!validateInput(m_view.le_104_ip, "本机IP地址")) return "本机IP地址未填写或非法";
-    if (!validateInput(m_view.le_104_mask, "子网掩码")) return "子网掩码未填写或非法";
-    if (!validateInput(m_view.le_104_remote_ip, "远动IP地址")) return "远动IP地址未填写或非法";
+    const int active = m_view.cmb_104_active_channel->currentIndex();
+    if (active < 0 || active >= 4 || !m_view.channelEnabled[active]->isChecked())
+        return QStringLiteral("请选择一个已启用的当前通道用于对点与遥控");
     if (!validateInput(m_view.le_104_remote_port, "远动端口号")) return "远动端口号未填写或非法";
     if (!validateInput(m_view.le_104_asdu, "ASDU地址")) return "ASDU地址未填写或非法";
     if (!validateInput(m_view.le_104_timeout, "超时时间")) return "超时时间未填写或非法";
-    // gateway非空时校验合法性
-    if (!m_view.le_104_gateway->text().trimmed().isEmpty() && !m_view.le_104_gateway->hasAcceptableInput()) {
-        m_view.le_104_gateway->setStyleSheet("border: 1px solid red;");
-        QMessageBox::warning(m_window, "保存配置", "网关地址格式不合法！");
-        m_view.le_104_gateway->setFocus();
-        return "网关地址格式不合法";
-    }
-
+    // 本机网络由操作系统管理，旧的网卡/IP 字段不再作为连接参数。
     Iec104Config cfg104;
-    cfg104.netcard    = m_view.cmb_104_netcard->currentText();
-    cfg104.ip         = m_view.le_104_ip->text().trimmed();
-    cfg104.mask       = m_view.le_104_mask->text().trimmed();
-    cfg104.gateway    = m_view.le_104_gateway->text().trimmed();
-    cfg104.remoteIp   = m_view.le_104_remote_ip->text().trimmed();
+    cfg104.activeChannel = active;
+    for (int i = 0; i < 4; ++i)
+        cfg104.channels.append({m_view.channelAddresses[i]->text().trimmed(),
+                                m_view.channelEnabled[i]->isChecked()});
+    cfg104.remoteIp = cfg104.channels.at(active).remoteIp;
     cfg104.remotePort = m_view.le_104_remote_port->text().trimmed().toInt();
     cfg104.asdu       = m_view.le_104_asdu->text().trimmed().toInt();
     cfg104.timeout    = m_view.le_104_timeout->text().trimmed().toInt();
@@ -304,7 +342,7 @@ QString ChannelConfigController::saveSection61850(int projectId)
             return "本机 IP 与网卡网段不匹配";
     }
 
-    // 保存协议级配置（A/B 网卡、本机 IP、IED 选择和协议参数）。
+    // 保存协议级配置（A/B 网卡、本机 IP、IED 选择和协议配置）。
     Protocol61850Config protoCfg = DBManager::instance().loadProtocol61850Config(projectId);
     protoCfg.netcard    = slotA.netcard;
     protoCfg.localIp    = slotA.ip;

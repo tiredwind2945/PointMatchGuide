@@ -438,12 +438,10 @@ void UiStyleTest::themesAcrossForms()
                             mainUi.btn_window_maximize, mainUi.btn_window_close);
     QDialog projects; Ui::ProjectManagerDialog ui; ui.setupUi(&projects);
     QCOMPARE(main.findChildren<ThemePreviewButton *>().size(), 1);
-    QVERIFY(mainUi.btn_refresh_104_netcards);
-    QCOMPARE(mainUi.btn_refresh_104_netcards->minimumSize(), QSize(44, 34));
-    QCOMPARE(mainUi.btn_refresh_104_netcards->maximumSize(), QSize(44, 34));
-    QCOMPARE(mainUi.btn_refresh_104_netcards->iconSize(), QSize(30, 20));
-    QCOMPARE(mainUi.btn_refresh_104_netcards->accessibleName(),
-             QStringLiteral("刷新104网卡列表"));
+    // 104 主站只配置对端，系统网络管理不再属于此表单。
+    QVERIFY(!main.findChild<QLineEdit *>(QStringLiteral("le_104_ip")));
+    QVERIFY(!main.findChild<QComboBox *>(QStringLiteral("cmb_104_netcard")));
+    QVERIFY(mainUi.label_mainIp->text().contains(QStringLiteral("通道配置")));
     QVERIFY(projects.findChildren<ThemePreviewButton *>().isEmpty());
     QVERIFY(ui.btn_refresh_projects);
     QCOMPARE(ui.btn_refresh_projects->size(), QSize(44, 34));

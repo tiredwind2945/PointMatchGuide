@@ -5,6 +5,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
     find_package(Qt5 5.15 REQUIRED COMPONENTS Core Sql)
 endif()
+option(POINTMATCH_ENABLE_TEST_SECURITY "启用测试验收安全流程" OFF)
 get_filename_component(PMG_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 add_executable(pmg_dbmanagerlifecycle_test
     dbmanagerlifecycletest.cpp
@@ -38,6 +39,8 @@ else()
 endif()
 target_link_libraries(pmg_dbmanagerlifecycle_test PRIVATE Qt5::Core Qt5::Sql)
 target_compile_features(pmg_dbmanagerlifecycle_test PRIVATE cxx_std_17)
+target_compile_definitions(pmg_dbmanagerlifecycle_test PRIVATE
+    POINTMATCH_ENABLE_TEST_SECURITY=$<BOOL:${POINTMATCH_ENABLE_TEST_SECURITY}>)
 if(MSVC)
     target_compile_options(pmg_dbmanagerlifecycle_test PRIVATE /utf-8)
 endif()

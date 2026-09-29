@@ -468,6 +468,7 @@ void ReceiverNetworkTransactionTest::addressMoveAndRollbackConflict()
 void ReceiverNetworkTransactionTest::planValidationAndCodec()
 {
     auto receivers = Iec61850ReceiverConfigPolicy::defaults();
+    receivers.receivers.insert(1, {QStringLiteral("远动机2"), "remote", {}, {}, {}, true});
     receivers.switchInterface = "eth3";
     for (int i = 0; i < receivers.receivers.size(); ++i) {
         receivers.receivers[i].ip = QStringLiteral("172.16.0.%1").arg(i + 1);
@@ -479,6 +480,15 @@ void ReceiverNetworkTransactionTest::planValidationAndCodec()
     ReceiverNetworkPlan plan;
     QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, false, false, ieds, &plan).isEmpty());
     QCOMPARE(plan.legs.first().carrier, QString("eth0")); // 交换机共用左侧网卡，忽略右侧快照。
+    auto differentSubnets = receivers;
+    differentSubnets.receivers[1].ip = "192.168.90.22";
+    ReceiverNetworkPlan switchPlan;
+    QVERIFY(ReceiverNetworkPlanPolicy::build(differentSubnets, network, false, false, ieds, &switchPlan).isEmpty());
+    QCOMPARE(switchPlan.legs.first().peers.at(1).ip, QString("192.168.90.22"));
+    QCOMPARE(switchPlan.legs.first().peers.at(1).interfaceName, QString("eth0"));
+    ReceiverNetworkPlan switchDecoded;
+    QVERIFY(ReceiverNetworkPlanPolicy::decode(ReceiverNetworkPlanPolicy::encode(switchPlan), &switchDecoded));
+    QCOMPARE(ReceiverNetworkPlanPolicy::encode(switchDecoded), ReceiverNetworkPlanPolicy::encode(switchPlan));
     for (const auto &peer : plan.legs.first().peers) QCOMPARE(peer.interfaceName, QString("eth0"));
     receivers.directLink = true;
     QVERIFY(ReceiverNetworkPlanPolicy::build(receivers, network, true, false, ieds, &plan).isEmpty());
@@ -523,6 +533,7 @@ void ReceiverNetworkTransactionTest::planValidationAndCodec()
 void ReceiverNetworkTransactionTest::carrierSelectionIsAuthoritative()
 {
     auto receivers = Iec61850ReceiverConfigPolicy::defaults();
+    receivers.receivers.insert(1, {QStringLiteral("远动机2"), "remote", {}, {}, {}, true});
     for (int row = 0; row < receivers.receivers.size(); ++row) {
         receivers.receivers[row].ip = QStringLiteral("172.16.0.%1").arg(row + 1);
         receivers.receivers[row].ipB = QStringLiteral("172.17.0.%1").arg(row + 1);

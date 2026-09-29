@@ -32,8 +32,10 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
         {slotA.netcard, slotA.ip, slotA.mask, {}},
         {slotB.netcard, slotB.ip, slotB.mask, {}}, network->useBNetwork(),
         network->dualNetworkEnabled(), network->iedRows(), &plan);
-    if (!error.isEmpty())
+    if (!error.isEmpty()) {
+        network->expandDetails();
         return error;
+    }
     const QString timeSyncError = Iec61850TimeSyncConfigPolicy::appendToPlan(timeSync, &plan);
     if (!timeSyncError.isEmpty())
         return timeSyncError;
@@ -59,8 +61,8 @@ QString ChannelConfigController::saveReceiverNetworkConfig(int projectId)
     config.svEnabled = m_61850SvEnabled;
     config.timeSync = Iec61850TimeSyncConfigPolicy::modeName(timeSync.enabled);
     config.sntpServer = timeSync.serverIp;
-    // SNTP 固定跟随 A 网，持久化派生后的 A 网卡便于异步一致性核对。
-    config.sntpInterface = timeSync.enabled ? slotA.netcard : QString();
+    // 持久化用户选择的对时网卡，供源地址绑定与异步一致性核对。
+    config.sntpInterface = timeSync.interfaceName;
     config.receiverNetworkJson = Iec61850ReceiverConfigPolicy::encode(receivers);
     config.remoteDeviceClientIp.clear();
     config.monitoringBackendClientIp.clear();

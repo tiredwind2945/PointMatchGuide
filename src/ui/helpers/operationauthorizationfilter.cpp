@@ -21,6 +21,12 @@ OperationAuthorizationFilter::OperationAuthorizationFilter(QWidget *dialogParent
 void OperationAuthorizationFilter::protect(QObject *target, const QString &action,
                                              const QString &description)
 {
+#if !POINTMATCH_ENABLE_TEST_SECURITY
+    Q_UNUSED(target);
+    Q_UNUSED(action);
+    Q_UNUSED(description);
+    return;
+#else
     if (!target)
         return;
     m_actions.insert(target, {action, description});
@@ -30,6 +36,7 @@ void OperationAuthorizationFilter::protect(QObject *target, const QString &actio
             + (widget->toolTip().isEmpty() ? QString() : QStringLiteral("\n"))
             + QStringLiteral("执行前需要当前用户口令复核，操作将写入安全审计。"));
     }
+#endif
 }
 
 bool OperationAuthorizationFilter::eventFilter(QObject *watched, QEvent *event)

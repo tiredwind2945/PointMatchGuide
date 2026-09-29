@@ -45,7 +45,7 @@ public:
     bool initConfig(const QString &dbPath);
     /// 应在 QApplication 析构前调用；先释放 Store 句柄，再移除命名连接。
     void closeConfig();
-    /// 当前登录身份；未登录时返回空值，不再使用隐式 operator 身份。
+    /// 测试安全模式返回登录身份；日常模式配置库打开后使用“本地操作员”。
     QString currentUsername() const { return m_currentUser.username; }
     QString currentUserRole() const { return m_currentUser.role; }
     bool login(const QString &username, const QString &password, UserInfo *out = nullptr);

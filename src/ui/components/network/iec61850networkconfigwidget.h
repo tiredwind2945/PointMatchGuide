@@ -22,9 +22,15 @@ public:
     explicit Iec61850NetworkConfigWidget(QWidget *parent = nullptr);
     ~Iec61850NetworkConfigWidget() override;
 
+    void setChannelPageLayout();
+    void addProtocolSettingsControl(QWidget *control);
+    void expandDetails();
     Iec61850NetworkSettings fields() const;
     void setFields(const Iec61850NetworkSettings &fields);
     void setNetworkCards(const QStringList &cards);
+    /// 展示 Controller 提供的 A/B 草稿概览；当前编辑侧实时覆盖摘要，不改变配置。
+    void setNetworkOverview(const Iec61850NetworkSettings &a,
+                            const Iec61850NetworkSettings &b);
     /// 由使用方决定是否展示网关；独立网络工具默认保留，接收方方案不配置网关。
     void setGatewayVisible(bool visible);
 
@@ -41,7 +47,7 @@ public:
     void setIedRows(const QVector<Iec61850IedAddressRow> &rows);
     QVector<Iec61850IedAddressRow> iedRows() const;
     QStringList selectedIedNames() const;
-    /// 返回当前 A/B 网侧可见且已勾选的 IED，用于单网服务收口。
+    /// 返回当前 A/B 网侧有地址且已勾选的 IED；搜索不改变单网服务范围。
     QStringList selectedVisibleIedNames() const;
     QStringList selectedVisibleIedIps() const;
     QString visibleIedAddressText() const;
@@ -66,10 +72,15 @@ private:
     void selectNetworkCard(const QString &card);
     void refreshIedAddressColumn();
     void setAllIedsChecked(bool checked);
+    void refreshNetworkOverview();
     /// 按双网开关刷新 B 网单选的可用状态；网卡完整性在保存/应用时校验。
     void applyBNetworkEnablement();
 
     std::unique_ptr<Ui::Iec61850NetworkConfigWidget> ui;
     QVector<Iec61850IedAddressRow> m_iedRows;
+    bool m_channelPageLayout = false;
     bool m_iedAddressToolsEnabled = false;
+    bool m_hasNetworkOverview = false;
+    Iec61850NetworkSettings m_overviewA;
+    Iec61850NetworkSettings m_overviewB;
 };

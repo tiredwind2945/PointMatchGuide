@@ -1,5 +1,8 @@
 #include "store/configuration/channelconfigstore.h"
 
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonDocument>
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDebug>
@@ -22,6 +25,8 @@ void ChannelConfigStore::createTables()
         "  asdu        INTEGER DEFAULT 1,"
         "  cot         INTEGER DEFAULT 5000,"
         "  sco_format  INTEGER DEFAULT 0,"
+        "  channels_json TEXT DEFAULT '',"
+        "  active_channel INTEGER DEFAULT 0,"
         "  update_time DATETIME DEFAULT CURRENT_TIMESTAMP,"
         "  UNIQUE(project_id)"
         ")"
@@ -75,17 +80,21 @@ void ChannelConfigStore::createTables()
 
 bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg)
 {
+    QJsonArray channels;
+    for (const auto &channel : cfg.channels)
+        channels.append(QJsonObject{{"ip", channel.remoteIp}, {"enabled", channel.enabled}});
     QSqlQuery query(m_db);
     query.prepare(
         "INSERT INTO iec104_config"
         "  (project_id, netcard, ip, mask, gateway,"
-        "   remote_ip, remote_port, timeout, asdu, sco_format, update_time)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+        "   remote_ip, remote_port, timeout, asdu, sco_format, channels_json, active_channel, update_time)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
         " ON CONFLICT(project_id) DO UPDATE SET"
         "  netcard=excluded.netcard, ip=excluded.ip, mask=excluded.mask,"
         "  gateway=excluded.gateway, remote_ip=excluded.remote_ip,"
         "  remote_port=excluded.remote_port, timeout=excluded.timeout,"
         "  asdu=excluded.asdu, sco_format=excluded.sco_format,"
+        "  channels_json=excluded.channels_json, active_channel=excluded.active_channel,"
         "  update_time=CURRENT_TIMESTAMP"
     );
     query.addBindValue(projectId);
@@ -98,6 +107,8 @@ bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg
     query.addBindValue(cfg.timeout);
     query.addBindValue(cfg.asdu);
     query.addBindValue(cfg.scoFormat);
+    query.addBindValue(QString::fromUtf8(QJsonDocument(channels).toJson(QJsonDocument::Compact)));
+    query.addBindValue(cfg.activeChannel);
 
     if (!query.exec()) {
         qWarning() << "Save iec104_config failed:" << query.lastError().text();
@@ -113,7 +124,7 @@ Iec104Config ChannelConfigStore::loadIec104Config(int projectId)
     QSqlQuery query(m_db);
     query.prepare(
         "SELECT netcard, ip, mask, gateway, remote_ip, remote_port,"
-        "  timeout, asdu, sco_format"
+        "  timeout, asdu, sco_format, channels_json, active_channel"
         " FROM iec104_config WHERE project_id = ?"
     );
     query.addBindValue(projectId);
@@ -128,6 +139,12 @@ Iec104Config ChannelConfigStore::loadIec104Config(int projectId)
         cfg.timeout    = query.value(6).toInt();
         cfg.asdu       = query.value(7).toInt();
         cfg.scoFormat  = query.value(8).toInt();
+        const auto channels = QJsonDocument::fromJson(query.value(9).toByteArray()).array();
+        for (const auto &entry : channels) {
+            const auto object = entry.toObject();
+            cfg.channels.append({object.value("ip").toString(), object.value("enabled").toBool()});
+        }
+        cfg.activeChannel = query.value(10).toInt();
     }
     return cfg;
 }

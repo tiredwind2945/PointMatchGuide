@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QDateTime>
 #include <QTimer>
+#include <array>
 #include "integration/powercomm/communicationfacades.h"
 
 class Simu104Model;
@@ -73,6 +74,7 @@ public:
     void shutdown();                 // 断开连接并清空点表（关闭工程时调用）
     void refreshIpLabels();          // 刷新本机/远动 IP 标签（切换页面时调用）
     bool isClientConnected() const;  // 104 客户端是否已连接（对点引擎链路检查用）
+    bool anyChannelActive() const;
     int asduAddress() const;         // 当前通道公共地址（映射准入校验用）
 
     /// 下发遥控：选择+执行（对点引擎下行用；未连接返回 false）
@@ -87,6 +89,7 @@ public:
 
 signals:
     /// 转发真实 IEC 104 客户端状态，供通道建立页同步正式连接状态。
+    void channelStateChanged(int channel, Iec104Client::ConnState state);
     void clientStateChanged(Iec104Client::ConnState state);
     /// 收到遥信（对点引擎订阅：IOA/值/品质/时标）
     void yxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &ts = {});
@@ -146,6 +149,10 @@ private:
     Simu104View m_view;
     QWidget *m_window;
     Iec104Client *m_client = nullptr;
+    std::array<Iec104Client *, 4> m_clients{};
+    std::array<Iec104Client::ConnState, 4> m_channelStates{
+        Iec104Client::Disconnected, Iec104Client::Disconnected,
+        Iec104Client::Disconnected, Iec104Client::Disconnected};
     Simu104Model *m_model = nullptr;
     Simu104FilterProxy *m_proxy = nullptr;
 

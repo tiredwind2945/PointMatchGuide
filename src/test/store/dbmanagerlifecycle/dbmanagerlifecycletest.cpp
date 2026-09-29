@@ -58,9 +58,56 @@ int main(int argc, char **argv)
             check(!QSqlDatabase::contains("config_conn"), "failed config released");
             const QString configPath = directory.filePath("config.db");
             check(manager.initConfig(configPath), "config opens");
-            check(manager.login("admin", "admin123"), "config Store usable");
+            using Permission = DBManager::UserPermission;
+            check(!manager.canCurrentUser(Permission::ManageUsers),
+                  "startup identity cannot manage accounts");
+#if POINTMATCH_ENABLE_TEST_SECURITY
+            check(manager.currentUsername().isEmpty()
+                      && !manager.canCurrentUser(Permission::Operate)
+                      && !manager.canCurrentUser(Permission::SignReport),
+                  "security mode requires login before operations and reports");
+#else
+            check(manager.currentUsername() == QStringLiteral("本地操作员")
+                      && manager.currentUserId() == 0
+                      && manager.canCurrentUser(Permission::Operate)
+                      && manager.canCurrentUser(Permission::SignReport),
+                  "daily mode provides local identity and password-free operations");
+            check(manager.recordSecurityAudit("LOCAL_OPERATION", "test", "", "SUCCESS"),
+                  "local identity can be recorded in audit without a database account");
+#endif
+            check(!manager.login("admin", "wrong") && !manager.login("", ""),
+                  "account validation still rejects invalid and empty credentials");
+            check(!manager.reauthenticateCurrentUser("admin123"),
+                  "local or absent identity is not an authenticated account");
+            UserInfo admin;
+            check(manager.login("admin", "admin123", &admin), "config Store usable");
+            check(admin.mustChangePassword && manager.canCurrentUser(Permission::ManageUsers)
+                      && manager.canCurrentUser(Permission::Operate)
+                      && manager.canCurrentUser(Permission::SignReport),
+                  "administrator retains permissions and initial password requirement");
+            check(manager.reauthenticateCurrentUser("admin123")
+                      && !manager.reauthenticateCurrentUser("wrong"),
+                  "password reauthentication retains credential checks");
+            check(manager.addUser("reader", "ReaderPass2026", QStringLiteral("只读用户")),
+                  "create read-only account");
+            check(manager.login("reader", "ReaderPass2026"), "read-only account login");
+            check(!manager.canCurrentUser(Permission::ManageUsers),
+                  "read-only account cannot manage users");
+#if POINTMATCH_ENABLE_TEST_SECURITY
+            check(!manager.canCurrentUser(Permission::Operate)
+                      && !manager.canCurrentUser(Permission::SignReport),
+                  "security mode enforces read-only role");
+#else
+            check(manager.canCurrentUser(Permission::Operate)
+                      && manager.canCurrentUser(Permission::SignReport),
+                  "daily operation permissions do not depend on account role");
+#endif
             manager.closeConfig();
             manager.closeConfig();
+            check(manager.currentUsername().isEmpty()
+                      && !manager.canCurrentUser(Permission::Operate)
+                      && !manager.canCurrentUser(Permission::SignReport),
+                  "closed configuration clears identity and operation permissions");
             check(manager.initConfig(configPath), "config reopens after repeated close");
 
             manager.closeConfig();

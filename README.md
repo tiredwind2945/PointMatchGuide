@@ -167,6 +167,12 @@ cmake --build .build/release
 
 Unix Makefiles、Ninja 等单配置生成器未指定 `CMAKE_BUILD_TYPE` 时默认使用 `Release`；仍可显式传入 `Debug`、`RelWithDebInfo` 或 `MinSizeRel`。Visual Studio 等多配置生成器继续在构建阶段选择配置。
 
+Linux 单配置构建的可执行文件输出到 `install/bin`，共享库（包括 QXlsx、ZXing）输出到
+`install/lib`，静态库输出到 `install/lib/release`；Debug 构建分别使用 `install/bin/debug`
+和 `install/lib/debug`。设置 `DEP_ROOT` 可以替换 `install` 根目录，构建产物通过 CMake
+自动生成的 RPATH 查找共享库。Windows 的 DLL 仍与可执行文件放在同一目录。
+旧构建留在 `install/bin` 的 `.so` 文件不会自动删除，重新构建成功后可清理对应的旧文件。
+
 若配置时提示找不到 PowerCommCore 或 PowerCommFoundation，默认框架目录是本仓库的同级目录，按
 `powercommframework` 与更名前的 `powercommfoundation` 依次探测。例如，
 `/home/epacs/Code/pointmatchguide/src/../../powercommframework` 指向
@@ -191,6 +197,7 @@ cmake --build .build/release --target pointmatchguide --parallel
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
 | `CMAKE_BUILD_TYPE` | `Release`（仅单配置生成器） | 选择优化、调试信息及断言配置 |
+| `POINTMATCH_ENABLE_TEST_SECURITY` | `OFF` | 测试验收安全流程：登录、首次改密、角色权限及操作/报告密码复核；与自动化测试构建开关独立 |
 | `BUILD_TESTING` | `OFF` | 显式开启测试、协议诊断程序和编译回归目标；开启后需要 Qt Test |
 | `DEP_ROOT` | 仓库根目录下 `install` | 产物输出根目录 |
 | `POWERCOMM_FRAMEWORK_SOURCE_DIR` | 同级 `powercommframework`（兼容 `powercommfoundation`） | PowerCommFramework 源码根目录 |
@@ -206,6 +213,21 @@ cmake --build .build/release --target pointmatchguide --parallel
 ## 测试
 
 测试源码按生产模块镜像放在 `src/test/<module>`，模块目标清单位于 `src/test/cmake`；`src/test/tests.cmake` 仅按稳定顺序加载这些清单。顶层 CMake 在 `BUILD_TESTING=ON` 时启用测试。建议使用独立构建目录和产物目录，避免切换测试开关或覆盖日常主程序产物。
+
+### 测试验收安全开关
+
+日常构建默认 `POINTMATCH_ENABLE_TEST_SECURITY=OFF`：直接进入工程管理，隐藏账号菜单，
+操作和报告导出免输密码，报告署名为“本地操作员”。报告封存和完整性校验保持启用。
+需要验收登录、首次改密、角色权限及操作密码复核时，在 CMake 配置参数中添加
+`-DPOINTMATCH_ENABLE_TEST_SECURITY=ON`；恢复日常模式设为 `OFF`，重新配置并编译。
+Qt Creator 可在项目的 CMake 配置中设置同名选项。`BUILD_TESTING` 只控制自动化测试目标，
+不会自动开启这些安全流程；已有账号、密码及配置库结构不受此开关影响。
+
+此开关的独立回归可配置 `src/test/ui/operationauthorization`（Release，设置 Qt 路径），
+显式构建 `pmg_dbmanagerlifecycle_test` 和 `pmg_operationauthorization_test`，
+运行 CTest 筛选 `^(dbmanagerlifecycle|operationauthorization)$`；分别以开关 `OFF`、`ON`
+验证日常免密、账号权限以及操作密码框的拒绝、取消和放行行为。
+
 
 ### 共享工程测试数据
 

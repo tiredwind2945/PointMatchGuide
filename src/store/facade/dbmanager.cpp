@@ -130,6 +130,12 @@ bool DBManager::initConfig(const QString &dbPath)
 
     m_configStore.seedInitialAdministrator();
     m_configOpen = true;
+#if !POINTMATCH_ENABLE_TEST_SECURITY
+    // 本地身份只用于日常操作与报告署名，不冒充数据库中的已认证账号。
+    m_currentUser = UserInfo();
+    m_currentUser.username = QStringLiteral("本地操作员");
+    m_currentUser.role = QStringLiteral("本地使用");
+#endif
     return true;
 }
 
@@ -188,13 +194,17 @@ bool DBManager::changeCurrentPassword(const QString &newPassword)
 
 bool DBManager::canCurrentUser(UserPermission permission) const
 {
+#if !POINTMATCH_ENABLE_TEST_SECURITY
+    if (permission == UserPermission::Operate || permission == UserPermission::SignReport)
+        return m_configOpen;
+#endif
     if (m_currentUser.id <= 0 || !m_currentUser.enabled)
         return false;
     if (permission == UserPermission::ManageUsers)
-        return m_currentUser.role == QLatin1String("管理员");
+        return m_currentUser.role == QStringLiteral("管理员");
     if (permission == UserPermission::Operate || permission == UserPermission::SignReport)
-        return m_currentUser.role == QLatin1String("管理员")
-            || m_currentUser.role == QLatin1String("操作员");
+        return m_currentUser.role == QStringLiteral("管理员")
+            || m_currentUser.role == QStringLiteral("操作员");
     return false;
 }
 

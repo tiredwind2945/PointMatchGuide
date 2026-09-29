@@ -26,6 +26,12 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
     , ui(std::make_unique<Ui::Iec61850NetworkConfigWidget>())
 {
     ui->setupUi(this);
+    ui->btn_network_details->hide();
+    connect(ui->btn_network_details, &QPushButton::toggled, this, [this](bool expanded) {
+        ui->w_network_details->setVisible(expanded);
+        ui->btn_network_details->setText(expanded
+            ? QStringLiteral("IED 地址与协议参数  ▴") : QStringLiteral("IED 地址与协议参数  ▾"));
+    });
     ui->btn_dhcp_netcard->hide();
     ui->btn_dhcp_netcard->setStyleSheet(QStringLiteral("QToolButton { padding: 0; }"));
     connect(ui->btn_dhcp_netcard, &QToolButton::clicked, this, [this] {
@@ -42,7 +48,7 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
     ui->tbw_ied_addresses->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tbw_ied_addresses->setSelectionMode(QAbstractItemView::SingleSelection);
     ui->tbw_ied_addresses->verticalHeader()->hide();
-    ui->tbw_ied_addresses->horizontalHeader()->hide();
+    ui->tbw_ied_addresses->horizontalHeader()->show();
     // 列宽由内容一次性计算，不允许最后一列随刷新持续拉伸。
     ui->tbw_ied_addresses->horizontalHeader()->setStretchLastSection(false);
 
@@ -68,8 +74,8 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
             copyAction = menu.addAction(QStringLiteral("复制"));
             menu.addSeparator();
         }
-        QAction *selectAllAction = menu.addAction(QStringLiteral("全选"));
-        QAction *selectNoneAction = menu.addAction(QStringLiteral("全不选"));
+        QAction *selectAllAction = menu.addAction(QStringLiteral("选中显示项"));
+        QAction *selectNoneAction = menu.addAction(QStringLiteral("清空全部选择"));
         QAction *chosen = menu.exec(
             ui->tbw_ied_addresses->viewport()->mapToGlobal(pos));
         if (swapAction && chosen == swapAction)
@@ -90,22 +96,56 @@ Iec61850NetworkConfigWidget::Iec61850NetworkConfigWidget(QWidget *parent)
     // 避免现场网卡尚未启用或枚举暂时不完整时无法进入 B 网配置。
     connect(ui->chk_dual_network, &QCheckBox::toggled, this, [this](bool enabled) {
         applyBNetworkEnablement();
+        refreshIedAddressColumn();
+        refreshNetworkOverview();
         emit dualNetworkChanged(enabled);
     });
     connect(ui->rdo_network_a, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked)
+        if (checked) {
             emit networkSideChanged(false);
+            refreshIedAddressColumn();
+            refreshNetworkOverview();
+        }
     });
     connect(ui->rdo_network_b, &QRadioButton::toggled, this, [this](bool checked) {
-        if (checked)
+        if (checked) {
             emit networkSideChanged(true);
+            refreshIedAddressColumn();
+            refreshNetworkOverview();
+        }
     });
+    connect(ui->le_ied_search, &QLineEdit::textChanged,
+            this, [this] { refreshIedAddressColumn(); });
+    connect(ui->btn_ied_select_visible, &QToolButton::clicked,
+            this, [this] {
+                if (!m_channelPageLayout) { setAllIedsChecked(true); return; }
+                const auto rows = iedRows();
+                const bool all = !rows.isEmpty() && std::all_of(rows.cbegin(), rows.cend(),
+                    [](const Iec61850IedAddressRow &row) { return row.selected || (row.ipA.trimmed().isEmpty() && row.ipB.trimmed().isEmpty()); });
+                const QSignalBlocker blocker(ui->tbw_ied_addresses);
+                for (int i = 0; i < ui->tbw_ied_addresses->rowCount(); ++i) {
+                    auto *item = ui->tbw_ied_addresses->item(i, 0);
+                    if (item && (item->flags() & Qt::ItemIsEnabled))
+                        item->setCheckState(all ? Qt::Unchecked : Qt::Checked);
+                }
+                refreshIedAddressColumn();
+            });
+    connect(ui->btn_ied_clear_selection, &QToolButton::clicked,
+            this, [this] { setAllIedsChecked(false); });
+    connect(ui->tbw_ied_addresses, &QTableWidget::itemChanged,
+            this, [this] { refreshIedAddressColumn(); });
+    for (auto *field : {ui->le_ip, ui->le_mask, ui->le_gateway})
+        connect(field, &QLineEdit::textChanged, this, [this] { refreshNetworkOverview(); });
+    connect(ui->cmb_netcard, &QComboBox::currentTextChanged,
+            this, [this] { refreshNetworkOverview(); });
     applyBNetworkEnablement();
+    refreshNetworkOverview();
+    refreshIedAddressColumn();
 }
 
 void Iec61850NetworkConfigWidget::setDhcpRestoreVisible(bool visible)
 {
-    ui->btn_dhcp_netcard->setVisible(visible);
+    ui->btn_dhcp_netcard->setVisible(visible && !m_channelPageLayout);
 }
 
 void Iec61850NetworkConfigWidget::setDhcpRestoreEnabled(bool enabled)
@@ -132,6 +172,8 @@ void Iec61850NetworkConfigWidget::refreshNetworkCardsButtonIcon()
     };
     applyIcon(ui->btn_refresh_netcards, QStringLiteral(":/theme/refresh.svg"));
     applyIcon(ui->btn_dhcp_netcard, QStringLiteral(":/theme/restorenetwork.svg"));
+    applyIcon(ui->btn_ied_select_visible, QStringLiteral(":/theme/check.svg"));
+    applyIcon(ui->btn_ied_clear_selection, QStringLiteral(":/theme/listremove.svg"));
 }
 
 Iec61850NetworkConfigWidget::~Iec61850NetworkConfigWidget() = default;
@@ -150,6 +192,7 @@ void Iec61850NetworkConfigWidget::setFields(const Iec61850NetworkSettings &field
     ui->le_ip->setText(fields.ip);
     ui->le_mask->setText(fields.mask);
     ui->le_gateway->setText(fields.gateway);
+    refreshNetworkOverview();
     // 配置回填只通知展示层，不能触发系统 IP 回填而覆盖刚加载的配置。
     if (previousCard != this->fields().netcard)
         emit networkCardSelectionChanged(this->fields().netcard);
@@ -166,6 +209,7 @@ void Iec61850NetworkConfigWidget::setNetworkCards(const QStringList &cards)
     // 原网卡消失时清空选择，避免将旧 IP 配置静默关联到另一张网卡。
     if (!current.isEmpty() || hadCards)
         ui->cmb_netcard->setCurrentIndex(index);
+    refreshNetworkOverview();
     if (current.trimmed() != fields().netcard)
         emit networkCardSelectionChanged(fields().netcard);
 }
@@ -200,6 +244,7 @@ void Iec61850NetworkConfigWidget::setUseBNetwork(bool useB)
     ui->rdo_network_a->setChecked(!useB);
     ui->rdo_network_b->setChecked(useB);
     refreshIedAddressColumn();
+    refreshNetworkOverview();
 }
 
 bool Iec61850NetworkConfigWidget::dualNetworkEnabled() const
@@ -256,7 +301,8 @@ void Iec61850NetworkConfigWidget::setIedRows(
             row, 1, std::make_unique<QTableWidgetItem>(rows.at(row).name).release());
         // 名称和地址来自 SCD，只允许选择 IED，不能产生未写回数据源的表格编辑。
         ui->tbw_ied_addresses->item(row, 1)->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
-        ui->tbw_ied_addresses->setItem(row, 2, std::make_unique<QTableWidgetItem>().release());
+        for (int column = 2; column < 5; ++column)
+            ui->tbw_ied_addresses->setItem(row, column, std::make_unique<QTableWidgetItem>().release());
     }
     refreshIedAddressColumn();
 }
@@ -287,15 +333,10 @@ QStringList Iec61850NetworkConfigWidget::selectedIedNames() const
 QStringList Iec61850NetworkConfigWidget::selectedVisibleIedNames() const
 {
     QStringList names;
-    for (int row = 0; row < ui->tbw_ied_addresses->rowCount(); ++row) {
-        if (ui->tbw_ied_addresses->isRowHidden(row))
-            continue;
-        const auto *checked = ui->tbw_ied_addresses->item(row, 0);
-        const auto *name = ui->tbw_ied_addresses->item(row, 1);
-        if (checked && checked->checkState() == Qt::Checked && name
-            && !name->text().trimmed().isEmpty()) {
-            names.append(name->text().trimmed());
-        }
+    for (const auto &row : iedRows()) {
+        const QString ip = useBNetwork() ? row.ipB : row.ipA;
+        if (row.selected && !ip.trimmed().isEmpty() && !row.name.trimmed().isEmpty())
+            names.append(row.name.trimmed());
     }
     return names;
 }
@@ -303,15 +344,10 @@ QStringList Iec61850NetworkConfigWidget::selectedVisibleIedNames() const
 QStringList Iec61850NetworkConfigWidget::selectedVisibleIedIps() const
 {
     QStringList ips;
-    for (int row = 0; row < ui->tbw_ied_addresses->rowCount(); ++row) {
-        if (ui->tbw_ied_addresses->isRowHidden(row))
-            continue;
-        const auto *checked = ui->tbw_ied_addresses->item(row, 0);
-        const auto *ip = ui->tbw_ied_addresses->item(row, 2);
-        if (checked && checked->checkState() == Qt::Checked && ip
-            && !ip->text().trimmed().isEmpty()) {
-            ips.append(ip->text().trimmed());
-        }
+    for (const auto &row : iedRows()) {
+        const QString ip = useBNetwork() ? row.ipB : row.ipA;
+        if (row.selected && !ip.trimmed().isEmpty())
+            ips.append(ip.trimmed());
     }
     return ips;
 }
@@ -323,9 +359,11 @@ QString Iec61850NetworkConfigWidget::visibleIedAddressText() const
         if (ui->tbw_ied_addresses->isRowHidden(row))
             continue;
         const auto *name = ui->tbw_ied_addresses->item(row, 1);
-        const auto *ip = ui->tbw_ied_addresses->item(row, 2);
-        if (name)
-            lines.append(QStringLiteral("%1\t%2").arg(name->text(), ip ? ip->text() : QString{}));
+        if (!name) continue;
+        const auto &address = m_iedRows.at(row);
+        lines.append(dualNetworkEnabled()
+            ? QStringLiteral("%1\t%2\t%3").arg(name->text(), address.ipA, address.ipB)
+            : QStringLiteral("%1\t%2").arg(name->text(), useBNetwork() ? address.ipB : address.ipA));
     }
     return lines.join(QLatin1Char('\n'));
 }
@@ -342,31 +380,67 @@ int Iec61850NetworkConfigWidget::visibleIedCount() const
 
 void Iec61850NetworkConfigWidget::refreshIedAddressColumn()
 {
+    const bool dual = dualNetworkEnabled();
     const bool useB = useBNetwork();
-    int visibleCount = 0;
-    QSignalBlocker blocker(ui->tbw_ied_addresses);
-    const int count = qMin(m_iedRows.size(), ui->tbw_ied_addresses->rowCount());
-    for (int row = 0; row < count; ++row) {
-        const QString ip = useB ? m_iedRows.at(row).ipB : m_iedRows.at(row).ipA;
-        auto *item = ui->tbw_ied_addresses->item(row, 2);
-        if (!item) {
-            item = std::make_unique<QTableWidgetItem>().release();
-            ui->tbw_ied_addresses->setItem(row, 2, item);
+    const QString search = ui->le_ied_search->text().trimmed();
+    int visibleCount = 0, selectedCount = 0, incompleteCount = 0;
+    auto *table = ui->tbw_ied_addresses;
+    QSignalBlocker blocker(table);
+    table->setColumnHidden(2, !dual && useB);
+    table->setColumnHidden(3, !dual && !useB);
+    const auto rows = iedRows();
+    for (int row = 0; row < rows.size(); ++row) {
+        const auto &address = rows.at(row);
+        const bool missingA = address.ipA.trimmed().isEmpty();
+        const bool missingB = address.ipB.trimmed().isEmpty();
+        const bool incomplete = dual ? (missingA || missingB) : (useB ? missingB : missingA);
+        QString status;
+        if (missingA && missingB)
+            status = QStringLiteral("无 MMS 地址，不参与模拟");
+        else if (incomplete)
+            status = dual ? (missingA ? QStringLiteral("缺少 A 网地址") : QStringLiteral("缺少 B 网地址"))
+                          : QStringLiteral("当前网无地址，不参与模拟");
+        else
+            status = QStringLiteral("地址齐全");
+        const QStringList values{address.ipA, address.ipB, status};
+        for (int column = 2; column < 5; ++column) {
+            auto *item = table->item(row, column);
+            item->setText(values.at(column - 2));
+            item->setToolTip(column == 4
+                ? QStringLiteral("此处仅检查地址是否齐全；合法性、冲突和网络可用性在启动时统一校验。")
+                : values.at(column - 2));
+            item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
         }
-        item->setText(ip);
-        item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
-        ui->tbw_ied_addresses->setRowHidden(row, ip.trimmed().isEmpty());
-        if (!ip.trimmed().isEmpty())
-            ++visibleCount;
+        const bool matches = search.isEmpty() || address.name.contains(search, Qt::CaseInsensitive)
+            || address.ipA.contains(search) || address.ipB.contains(search);
+        table->setRowHidden(row, !matches);
+        visibleCount += matches ? 1 : 0;
+        // 单网无地址的勾选不进入服务范围；双网保留缺失侧并由启动校验拦截。
+        if (address.selected && (dual || !incomplete))
+            ++selectedCount;
+        if (address.selected && incomplete && (dual || (!missingA || !missingB)))
+            ++incompleteCount;
     }
-    resizeTableColumnsToContents(ui->tbw_ied_addresses);
-    ui->lbl_ied_hint->setText(
-        QStringLiteral("● %1网共%2个IED设备").arg(useB ? "B" : "A").arg(visibleCount));
+    if (m_channelPageLayout) {
+        const bool all = !rows.isEmpty() && std::all_of(rows.cbegin(), rows.cend(),
+            [](const Iec61850IedAddressRow &row) { return row.selected || (row.ipA.trimmed().isEmpty() && row.ipB.trimmed().isEmpty()); });
+        ui->btn_ied_select_visible->setText(all ? QStringLiteral("全不选") : QStringLiteral("全选"));
+        ui->btn_ied_select_visible->setToolTip(ui->btn_ied_select_visible->text());
+        ui->btn_ied_select_visible->setAccessibleName(ui->btn_ied_select_visible->text());
+    }
+    resizeTableColumnsToContents(table);
+    ui->lbl_ied_hint->setText(rows.isEmpty()
+        ? QStringLiteral("暂无 IED，请先导入 SCD。")
+        : QStringLiteral("共 %1 项 · 显示 %2 项 · 启动范围 %3 项 · 已勾选缺地址 %4 项")
+            .arg(rows.size()).arg(visibleCount).arg(selectedCount).arg(incompleteCount));
 }
 
 void Iec61850NetworkConfigWidget::setAllIedsChecked(bool checked)
 {
+    const QSignalBlocker blocker(ui->tbw_ied_addresses);
     for (int row = 0; row < ui->tbw_ied_addresses->rowCount(); ++row) {
+        if (checked && ui->tbw_ied_addresses->isRowHidden(row))
+            continue;
         const bool hasMmsAddress = row < m_iedRows.size()
             && (!m_iedRows.at(row).ipA.trimmed().isEmpty()
                 || !m_iedRows.at(row).ipB.trimmed().isEmpty());
@@ -375,4 +449,65 @@ void Iec61850NetworkConfigWidget::setAllIedsChecked(bool checked)
             item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
         }
     }
+    refreshIedAddressColumn();
+}
+
+void Iec61850NetworkConfigWidget::setNetworkOverview(
+    const Iec61850NetworkSettings &a, const Iec61850NetworkSettings &b)
+{
+    m_hasNetworkOverview = true;
+    m_overviewA = a;
+    m_overviewB = b;
+    refreshNetworkOverview();
+}
+
+void Iec61850NetworkConfigWidget::refreshNetworkOverview()
+{
+    ui->lbl_local_title->setText(useBNetwork()
+        ? QStringLiteral("正在编辑 B 网本机地址") : QStringLiteral("正在编辑 A 网本机地址"));
+    ui->lbl_network_overview->setVisible(m_hasNetworkOverview);
+    if (!m_hasNetworkOverview) return;
+    auto a = m_overviewA;
+    auto b = m_overviewB;
+    (useBNetwork() ? b : a) = fields();
+    const auto describe = [this](const QString &side, const Iec61850NetworkSettings &settings) {
+        const auto display = [](const QString &value) {
+            return value.isEmpty() ? QStringLiteral("未填写") : value;
+        };
+        const bool exists = ui->cmb_netcard->findText(settings.netcard) >= 0;
+        return QStringLiteral("%1 网：%2 · 主 IP %3 · 掩码 %4%5")
+            .arg(side, display(settings.netcard), display(settings.ip), display(settings.mask),
+                 !settings.netcard.isEmpty() && !exists ? QStringLiteral("（网卡未检测到）") : QString());
+    };
+    QStringList lines{QStringLiteral("配置草稿（不代表当前系统网络）")};
+    if (dualNetworkEnabled() || !useBNetwork()) lines.append(describe(QStringLiteral("A"), a));
+    if (dualNetworkEnabled() || useBNetwork()) lines.append(describe(QStringLiteral("B"), b));
+    ui->lbl_network_overview->setText(lines.join(QLatin1Char('\n')));
+}
+
+void Iec61850NetworkConfigWidget::setChannelPageLayout()
+{
+    m_channelPageLayout = true;
+    ui->lbl_local_title->hide();
+    ui->lbl_network_overview->hide();
+    ui->btn_network_details->setStyleSheet(QStringLiteral(
+        "border: none; text-align: left; padding: 10px 0; color: palette(text); background: transparent;"));
+    ui->btn_dhcp_netcard->hide();
+    ui->btn_network_details->show();
+    ui->w_network_details->hide();
+    ui->btn_ied_clear_selection->hide();
+    ui->btn_ied_select_visible->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    ui->lbl_ied_title->hide();
+    ui->lbl_network_hint->hide();
+    refreshIedAddressColumn();
+}
+
+void Iec61850NetworkConfigWidget::addProtocolSettingsControl(QWidget *control)
+{
+    ui->vl_network_details->addWidget(control);
+}
+
+void Iec61850NetworkConfigWidget::expandDetails()
+{
+    if (m_channelPageLayout) ui->btn_network_details->setChecked(true);
 }

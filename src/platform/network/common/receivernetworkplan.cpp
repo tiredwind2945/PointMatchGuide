@@ -74,14 +74,17 @@ QString ReceiverNetworkPlanPolicy::validate(const ReceiverNetworkPlan &plan)
                 || addresses.contains(peer.ip))
                 return QStringLiteral("%1 网接收方 IP 重复、与服务地址冲突，或网卡名称不合法。")
                     .arg(networkLeg.name);
-            const QString error = Iec61850NetworkValidation::validate(
-                {peer.interfaceName, peer.ip, networkLeg.mask, {}});
-            if (!error.isEmpty())
-                return error;
-            if (!Iec61850NetworkValidation::isSameSubnet(
-                    peer.ip, networkLeg.addresses.first(), networkLeg.mask))
-                return QStringLiteral("%1 网接收方 %2 不在服务地址所在网段。")
-                    .arg(networkLeg.name, peer.ip);
+            // 交换机上的接收方可位于不同网段；受控事务为每个源 IP 建立
+            // 同卡 /32 on-link 回程路由。直连模式仍保留原有同网段约束。
+            if (plan.directLink) {
+                const QString error = Iec61850NetworkValidation::validate(
+                    {peer.interfaceName, peer.ip, networkLeg.mask, {}});
+                if (!error.isEmpty()) return error;
+                if (!Iec61850NetworkValidation::isSameSubnet(
+                        peer.ip, networkLeg.addresses.first(), networkLeg.mask))
+                    return QStringLiteral("%1 网直连接收方 %2 不在服务地址所在网段。")
+                        .arg(networkLeg.name, peer.ip);
+            }
             if (plan.directLink ? legCards.contains(peer.interfaceName)
                                 : peer.interfaceName != networkLeg.carrier)
                 return QStringLiteral("直连接收方必须各用一张网卡；交换机接收方必须使用本网络腿的共享网卡。");

@@ -265,7 +265,7 @@ void StationRemoteCheckController::onStart()
                 .arg(m_engine->serverClientCount()));
         QMessageBox::warning(m_window, "自动对点",
             "对点链路未就绪：\n"
-            "1. 请在「通道建立」页面测试并连接 104 通道；\n"
+            "1. 请在「通道建立」页面配置并连接 104 通道；\n"
             "2. 请测试并启动 61850 服务；\n"
             "3. 请确认远动装置已经接入。");
         return;

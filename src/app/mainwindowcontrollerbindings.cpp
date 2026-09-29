@@ -170,17 +170,12 @@ ValidationView validation(Ui::MainWindow &ui)
 NetworkConfigView networkConfig(Ui::MainWindow &ui)
 {
     NetworkConfigView view;
-    view.btn_conntest_104 = ui.btn_conntest_104;
+    view.channelAddresses = {ui.le_104_remote_ip, ui.le_104_remote_ip_2, ui.le_104_remote_ip_3, ui.le_104_remote_ip_4};
     view.btn_netconfig_104 = ui.btn_netconfig_104;
-    view.btn_refresh_104_netcards = ui.btn_refresh_104_netcards;
-    view.btn_dhcp_104_netcard = ui.btn_dhcp_104_netcard;
-    view.cmb_104_netcard = ui.cmb_104_netcard;
     view.lbl_connstatus_104 = ui.lbl_connstatus_104;
     view.lbl_connstatus_61850 = ui.lbl_connstatus_61850;
+    view.lbl_networkoperation_61850 = ui.lbl_networkoperation_61850;
     view.le_104_asdu = ui.le_104_asdu;
-    view.le_104_gateway = ui.le_104_gateway;
-    view.le_104_ip = ui.le_104_ip;
-    view.le_104_mask = ui.le_104_mask;
     view.le_104_remote_ip = ui.le_104_remote_ip;
     view.le_104_remote_port = ui.le_104_remote_port;
     view.le_104_timeout = ui.le_104_timeout;
@@ -192,12 +187,17 @@ NetworkConfigView networkConfig(Ui::MainWindow &ui)
 ChannelConfigView channelConfig(Ui::MainWindow &ui)
 {
     ChannelConfigView view;
-    view.cmb_104_netcard = ui.cmb_104_netcard;
+    view.channelAddresses = {ui.le_104_remote_ip, ui.le_104_remote_ip_2, ui.le_104_remote_ip_3, ui.le_104_remote_ip_4};
+    view.channelEnabled = {ui.chk_104_channel_1, ui.chk_104_channel_2, ui.chk_104_channel_3, ui.chk_104_channel_4};
+    view.cmb_104_active_channel = ui.cmb_104_active_channel;
+    view.w_61850_timesync_host = ui.w_61850_timesync_host;
+    view.protocolSettingsControl = ui.btn_netconfig_advanced;
+    view.btn_104_protocol_parameters = ui.btn_104_protocol_parameters;
+    view.lbl_104_protocol_title = ui.lbl_104_protocol_title;
+    view.lbl_104_protocol_arrow = ui.lbl_104_protocol_arrow;
+    view.w_104_protocol_parameters = ui.w_104_protocol_parameters;
     view.cmb_104_sco_format = ui.cmb_104_sco_format;
     view.le_104_asdu = ui.le_104_asdu;
-    view.le_104_gateway = ui.le_104_gateway;
-    view.le_104_ip = ui.le_104_ip;
-    view.le_104_mask = ui.le_104_mask;
     view.le_104_remote_ip = ui.le_104_remote_ip;
     view.le_104_remote_port = ui.le_104_remote_port;
     view.le_104_timeout = ui.le_104_timeout;

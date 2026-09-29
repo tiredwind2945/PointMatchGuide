@@ -365,6 +365,8 @@ CREATE TABLE IF NOT EXISTS iec104_config
     asdu        INTEGER DEFAULT 1,
     cot         INTEGER DEFAULT 5000,
     sco_format  INTEGER DEFAULT 0,
+    channels_json TEXT DEFAULT '',
+    active_channel INTEGER DEFAULT 0,
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(project_id)
 );

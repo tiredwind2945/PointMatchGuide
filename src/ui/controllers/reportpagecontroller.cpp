@@ -618,6 +618,7 @@ bool ReportPageController::authorizeReportSignature(ReportData *signedData)
                              QStringLiteral("只读用户不能签署验收报告。"));
         return false;
     }
+#if POINTMATCH_ENABLE_TEST_SECURITY
     bool ok = false;
     const QString password = QInputDialog::getText(
         m_window, QStringLiteral("验收报告签署"),
@@ -634,6 +635,7 @@ bool ReportPageController::authorizeReportSignature(ReportData *signedData)
                              QStringLiteral("密码错误，报告未导出。"));
         return false;
     }
+#endif
     signedData->reportId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     signedData->signedBy = database.currentUsername();
     signedData->signedAt = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);

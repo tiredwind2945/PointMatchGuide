@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QCheckBox>
 #include <QPushButton>
+#include <QToolButton>
 #include <QLabel>
 #include <QLineEdit>
 #include <QRadioButton>
@@ -21,6 +22,7 @@ namespace {
 Iec61850ReceiverConfig exampleConfig()
 {
     auto config = Iec61850ReceiverConfigPolicy::defaults();
+    config.receivers.insert(1, {QStringLiteral("远动机2"), "remote", {}, {}, {}, true});
     config.switchInterface = "eth0";
     config.switchInterfaceB = "eth1";
     for (int row = 0; row < config.receivers.size(); ++row) {
@@ -53,6 +55,10 @@ private slots:
     void timeSyncValidationAndCodec();
     void threeClientRoles();
     void standaloneServicePlan();
+    void iedAddressOverviewAndMissingRows();
+    void iedSearchPreservesServiceSelection();
+    void networkOverviewTracksCurrentDraft();
+    void incompleteDualSelectionStillFailsPlan();
 };
 
 void Iec61850ReceiverConfigTest::threeReceiversAndSingleReceiver()
@@ -440,11 +446,20 @@ void Iec61850ReceiverConfigTest::dualSwitchPlan()
     QCOMPARE(plan.legs.at(1).carrier, QString("eth1"));
     QCOMPARE(plan.legs.at(0).peers.first().ip, QString("172.16.0.1"));
     QCOMPARE(plan.legs.at(1).peers.first().ip, QString("172.17.0.1"));
-    const Iec61850TimeSyncConfig timeSync{true, "172.16.0.50", "eth9"};
+    const Iec61850TimeSyncConfig timeSync{true, "172.16.0.50", "eth0"};
     QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(timeSync, &plan).isEmpty());
     QCOMPARE(plan.legs.at(0).peers.last().ip, QString("172.16.0.50"));
     QCOMPARE(plan.legs.at(0).peers.last().interfaceName, QString("eth0"));
     QCOMPARE(plan.legs.at(1).peers.size(), receivers.receivers.size());
+    const Iec61850TimeSyncConfig timeSyncB{true, "172.17.0.50", "eth1"};
+    QVERIFY(Iec61850TimeSyncConfigPolicy::appendToPlan(timeSyncB, &plan).isEmpty());
+    QCOMPARE(Iec61850TimeSyncConfigPolicy::sourceAddress(timeSyncB, plan), QString("172.17.0.100"));
+    QVERIFY(Iec61850TimeSyncConfigPolicy::validatePlanMembership(timeSyncB, plan).isEmpty());
+    QVERIFY(!Iec61850TimeSyncConfigPolicy::appendToPlan(
+        {true, "172.16.0.50", "missing-sntp-card"}, &plan).isEmpty());
+    QVERIFY(Iec61850TimeSyncConfigPolicy::sourceAddress(
+        {true, "172.16.0.50", "missing-sntp-card"}, plan).isEmpty());
+
     QVERIFY(Iec61850TimeSyncConfigPolicy::validatePlanMembership(timeSync, plan).isEmpty());
 
     QVector<Iec61850IedAddressRow> bulkIeds;
@@ -644,6 +659,105 @@ void Iec61850ReceiverConfigTest::standaloneServicePlan()
     request.legs[1].name = QStringLiteral("C网");
     request.legs[1].network.netcard = QStringLiteral("eth1");
     QVERIFY(!ReceiverNetworkPlanPolicy::buildServiceOnly(request, &plan).isEmpty());
+}
+
+void Iec61850ReceiverConfigTest::iedAddressOverviewAndMissingRows()
+{
+    Iec61850NetworkConfigWidget widget;
+    widget.setDualNetworkEnabled(true);
+    widget.setIedRows({{"Both", "172.16.0.20", "172.17.0.20", true},
+                       {"OnlyA", "172.16.0.21", {}, true},
+                       {"Process", {}, {}, true}});
+    auto *table = widget.findChild<QTableWidget *>("tbw_ied_addresses");
+    QCOMPARE(table->columnCount(), 5);
+    QVERIFY(!table->isColumnHidden(2));
+    QVERIFY(!table->isColumnHidden(3));
+    QCOMPARE(table->item(0, 2)->text(), QString("172.16.0.20"));
+    QCOMPARE(table->item(0, 3)->text(), QString("172.17.0.20"));
+    QVERIFY(table->item(1, 4)->text().contains("缺少 B"));
+    for (int row = 0; row < 3; ++row)
+        QVERIFY(!table->isRowHidden(row));
+    QVERIFY(!(table->item(2, 0)->flags() & Qt::ItemIsUserCheckable));
+    QCOMPARE(table->item(2, 0)->checkState(), Qt::Unchecked);
+    QCOMPARE(widget.selectedIedNames(), QStringList({"Both", "OnlyA"}));
+    widget.findChild<QRadioButton *>("rdo_network_b")->click();
+    QVERIFY(widget.findChild<QLabel *>("lbl_local_title")->text().contains("B 网"));
+    QCOMPARE(widget.selectedVisibleIedNames(), QStringList({"Both"}));
+    widget.setDualNetworkEnabled(false); // 返回单 A 网，仍保留行和选择。
+    QVERIFY(!widget.useBNetwork());
+    QVERIFY(table->isColumnHidden(3));
+    QCOMPARE(widget.selectedVisibleIedNames(), QStringList({"Both", "OnlyA"}));
+    widget.setIedRows({});
+    QCOMPARE(table->rowCount(), 0);
+    QVERIFY(widget.findChild<QLabel *>("lbl_ied_hint")->text().contains("请先导入 SCD"));
+}
+
+void Iec61850ReceiverConfigTest::iedSearchPreservesServiceSelection()
+{
+    Iec61850NetworkConfigWidget widget;
+    widget.setDualNetworkEnabled(true);
+    widget.setIedRows({{"First", "172.16.0.20", "172.17.0.20", true},
+                       {"Second", "172.16.0.21", "172.17.0.21", true}});
+    auto *search = widget.findChild<QLineEdit *>("le_ied_search");
+    auto *table = widget.findChild<QTableWidget *>("tbw_ied_addresses");
+    search->setText("no-match");
+    QCOMPARE(widget.visibleIedCount(), 0);
+    QCOMPARE(widget.selectedIedNames().size(), 2);
+    QCOMPARE(widget.selectedVisibleIedNames().size(), 2);
+    QCOMPARE(widget.selectedVisibleIedIps().size(), 2);
+    search->setText("first");
+    QVERIFY(!table->isRowHidden(0));
+    QVERIFY(table->isRowHidden(1));
+    QVERIFY(widget.visibleIedAddressText().contains("172.17.0.20"));
+    widget.findChild<QToolButton *>("btn_ied_clear_selection")->click();
+    QVERIFY(widget.selectedIedNames().isEmpty()); // 清空包括隐藏项。
+    widget.findChild<QToolButton *>("btn_ied_select_visible")->click();
+    QCOMPARE(widget.selectedIedNames(), QStringList({"First"}));
+    search->setText("172.17.0.21");
+    widget.findChild<QToolButton *>("btn_ied_select_visible")->click();
+    QCOMPARE(widget.selectedIedNames(), QStringList({"First", "Second"}));
+    widget.setDualNetworkEnabled(false);
+    QCOMPARE(widget.selectedVisibleIedNames().size(), 2);
+    QCOMPARE(widget.selectedVisibleIedIps(), QStringList({"172.16.0.20", "172.16.0.21"}));
+}
+
+void Iec61850ReceiverConfigTest::networkOverviewTracksCurrentDraft()
+{
+    Iec61850NetworkConfigWidget widget;
+    widget.setNetworkCards({"eth0", "eth1"});
+    const Iec61850NetworkSettings a{"eth0", "172.16.0.100", "255.255.255.0", {}};
+    const Iec61850NetworkSettings b{"eth1", "172.17.0.100", "255.255.255.0", {}};
+    widget.setFields(a);
+    widget.setNetworkOverview(a, b);
+    widget.setDualNetworkEnabled(true);
+    auto *summary = widget.findChild<QLabel *>("lbl_network_overview");
+    QVERIFY(summary->text().contains(a.ip));
+    QVERIFY(summary->text().contains(b.ip));
+    widget.findChild<QLineEdit *>("le_ip")->setText("172.16.0.101");
+    QVERIFY(summary->text().contains("172.16.0.101"));
+    QVERIFY(summary->text().contains(b.ip));
+    QVERIFY(summary->text().contains("草稿"));
+    widget.setNetworkCards({"eth0"});
+    QVERIFY(summary->text().contains("网卡未检测到"));
+    widget.setNetworkOverview({}, {});
+    QVERIFY(summary->text().contains("未填写"));
+}
+
+void Iec61850ReceiverConfigTest::incompleteDualSelectionStillFailsPlan()
+{
+    Iec61850NetworkConfigWidget widget;
+    widget.setDualNetworkEnabled(true);
+    widget.setIedRows({{"Complete", "172.16.0.20", "172.17.0.20", true},
+                       {"Incomplete", "172.16.0.21", {}, true}});
+    widget.findChild<QLineEdit *>("le_ied_search")->setText("172.17.0.20");
+    QVERIFY(widget.findChild<QTableWidget *>("tbw_ied_addresses")->isRowHidden(1));
+    ReceiverNetworkPlan plan;
+    const QString error = ReceiverNetworkPlanPolicy::build(exampleConfig(),
+        {"eth0", "172.16.0.100", "255.255.255.0", {}},
+        {"eth1", "172.17.0.100", "255.255.255.0", {}}, false, true,
+        widget.iedRows(), &plan);
+    QVERIFY(!error.isEmpty());
+    QVERIFY(error.contains("Incomplete"));
 }
 
 QTEST_MAIN(Iec61850ReceiverConfigTest)

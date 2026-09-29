@@ -2,6 +2,8 @@
 
 #include "iec61850networkvalidation.h"
 #include "receivernetworkplan.h"
+#include <QNetworkInterface>
+#include <QHostAddress>
 
 namespace {
 const QString kLocalClockMode = QStringLiteral("本地时钟");
@@ -31,8 +33,8 @@ QString Iec61850TimeSyncConfigPolicy::validateInput(
         serverIp, QStringLiteral("对时装置 IP"), true);
     if (!addressError.isEmpty())
         return addressError;
-    const QString interfaceName = directLink
-        ? config.interfaceName.trimmed() : carrierInterface.trimmed();
+    const QString interfaceName = config.interfaceName.trimmed().isEmpty() && !directLink
+        ? carrierInterface.trimmed() : config.interfaceName.trimmed();
     if (interfaceName.isEmpty()) {
         return directLink
             ? QStringLiteral("多网卡直连时必须选择对时网卡。")
@@ -41,48 +43,68 @@ QString Iec61850TimeSyncConfigPolicy::validateInput(
     return {};
 }
 
+namespace {
+const ReceiverNetworkLeg *selectedLeg(const Iec61850TimeSyncConfig &config,
+                                       const ReceiverNetworkPlan &plan)
+{
+    if (config.interfaceName.trimmed().isEmpty() || plan.directLink)
+        return ReceiverNetworkPlanPolicy::leg(plan, QStringLiteral("A"));
+    for (const auto &leg : plan.legs)
+        if (leg.carrier == config.interfaceName.trimmed()) return &leg;
+    return nullptr;
+}
+}
+
+QString Iec61850TimeSyncConfigPolicy::sourceAddress(
+    const Iec61850TimeSyncConfig &config, const ReceiverNetworkPlan &plan)
+{
+    if (const auto *leg = selectedLeg(config, plan))
+        return leg->addresses.value(0).trimmed();
+    // 独立对时网卡只使用操作系统已经配置的同网段地址，不创建别名或默认路由。
+    const QHostAddress server(config.serverIp);
+    for (const auto &card : QNetworkInterface::allInterfaces()) {
+        if (card.name() != config.interfaceName && card.humanReadableName() != config.interfaceName)
+            continue;
+        if (!(card.flags() & QNetworkInterface::IsUp)) return {};
+        for (const auto &entry : card.addressEntries()) {
+            if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol
+                && !entry.ip().isLoopback() && entry.ip() != server && entry.prefixLength() >= 0
+                && server.isInSubnet(entry.ip(), entry.prefixLength()))
+                return entry.ip().toString();
+        }
+    }
+    return {};
+}
+
 QString Iec61850TimeSyncConfigPolicy::appendToPlan(
     const Iec61850TimeSyncConfig &config, ReceiverNetworkPlan *plan)
 {
-    if (!plan)
-        return QStringLiteral("对时网络方案输出为空。");
-    const ReceiverNetworkLeg *aLeg = ReceiverNetworkPlanPolicy::leg(*plan, QStringLiteral("A"));
-    if (config.enabled && !aLeg)
-        return QStringLiteral("SNTP 对时固定使用 A 网，请先配置并启用 A 网。");
-    const QString inputError = validateInput(
-        config, plan->directLink, aLeg ? aLeg->carrier : QString());
-    if (!inputError.isEmpty() || !config.enabled)
-        return inputError;
-
-    const QString serverIp = config.serverIp.trimmed();
-    for (const auto &networkLeg : plan->legs) {
-        if (networkLeg.addresses.contains(serverIp))
-            return QStringLiteral("对时装置 IP 与 %1 网本机或 IED 服务 IP 冲突：%2")
-                .arg(networkLeg.name, serverIp);
-    }
-    const QString expectedInterface = plan->directLink
-        ? config.interfaceName.trimmed() : aLeg->carrier;
-    for (const auto &peer : aLeg->peers) {
-        if (peer.ip != serverIp)
-            continue;
-        // 远动机或监控后台可以同时提供 SNTP。复用已有对端和主机路由，
-        // 避免为了同一个物理设备向网络方案追加重复 IP。
-        if (peer.interfaceName == expectedInterface)
-            return {};
-        return QStringLiteral("对时装置 IP 已由接收方网卡 %1 使用，不能同时指定网卡 %2：%3")
-            .arg(peer.interfaceName, expectedInterface, serverIp);
-    }
-
-    ReceiverNetworkPlan result = *plan;
-    for (auto &networkLeg : result.legs) {
-        if (networkLeg.name == QStringLiteral("A")) {
-            networkLeg.peers.append({serverIp, expectedInterface});
-            break;
+    if (!plan) return QStringLiteral("对时网络方案输出为空。");
+    if (!config.enabled) return {};
+    const auto *leg = selectedLeg(config, *plan);
+    const QString error = validateInput(config, plan->directLink, leg ? leg->carrier : QString());
+    if (!error.isEmpty()) return error;
+    const QString ip = config.serverIp.trimmed();
+    const QString interface = config.interfaceName.trimmed().isEmpty() && leg
+        ? leg->carrier : config.interfaceName.trimmed();
+    for (const auto &network : plan->legs) {
+        if (network.addresses.contains(ip))
+            return QStringLiteral("对时装置 IP 与本机或 IED 服务 IP 冲突：") + ip;
+        for (const auto &peer : network.peers) {
+            if (peer.ip == ip)
+                return peer.interfaceName == interface ? QString()
+                    : QStringLiteral("对时装置 IP 已由另一张接收方网卡使用：") + ip;
         }
     }
+    if (!leg)
+        return sourceAddress(config, *plan).isEmpty()
+            ? QStringLiteral("所选对时网卡须已有与对时 IP 同网段的有效 IPv4 地址。") : QString();
+    const QString name = leg->name;
+    auto result = *plan;
+    for (auto &network : result.legs)
+        if (network.name == name) network.peers.append({ip, interface});
     const QString planError = ReceiverNetworkPlanPolicy::validate(result);
-    if (!planError.isEmpty())
-        return QStringLiteral("对时装置网络配置无效：") + planError;
+    if (!planError.isEmpty()) return QStringLiteral("对时装置网络配置无效：") + planError;
     *plan = result;
     return {};
 }
@@ -90,22 +112,23 @@ QString Iec61850TimeSyncConfigPolicy::appendToPlan(
 QString Iec61850TimeSyncConfigPolicy::validatePlanMembership(
     const Iec61850TimeSyncConfig &config, const ReceiverNetworkPlan &plan)
 {
-    const ReceiverNetworkLeg *aLeg = ReceiverNetworkPlanPolicy::leg(plan, QStringLiteral("A"));
-    if (config.enabled && !aLeg)
-        return QStringLiteral("SNTP 对时网络方案缺少 A 网。");
-    const QString inputError = validateInput(
-        config, plan.directLink, aLeg ? aLeg->carrier : QString());
-    if (!inputError.isEmpty() || !config.enabled)
-        return inputError;
-    const QString expectedInterface = plan.directLink
-        ? config.interfaceName.trimmed() : aLeg->carrier;
-    for (const auto &peer : aLeg->peers) {
-        if (peer.ip == config.serverIp.trimmed()
-            && peer.interfaceName == expectedInterface) {
-            return {};
+    if (!config.enabled) return {};
+    const auto *leg = selectedLeg(config, plan);
+    const QString error = validateInput(config, plan.directLink, leg ? leg->carrier : QString());
+    if (!error.isEmpty()) return error;
+    const QString interface = config.interfaceName.trimmed().isEmpty() && leg
+        ? leg->carrier : config.interfaceName.trimmed();
+    for (const auto &network : plan.legs) {
+        if (network.addresses.contains(config.serverIp.trimmed()))
+            return QStringLiteral("对时装置 IP 与本机或 IED 服务 IP 冲突。");
+        for (const auto &peer : network.peers) {
+            if (peer.ip == config.serverIp.trimmed())
+                return peer.interfaceName == interface ? QString()
+                    : QStringLiteral("对时网卡与受控网络方案不一致。");
         }
     }
-    return QStringLiteral("对时装置未包含在受控网络方案中。");
+    if (!leg && !sourceAddress(config, plan).isEmpty()) return {};
+    return QStringLiteral("对时装置未包含在受控网络方案中，或所选网卡没有可用源地址。");
 }
 
 QJsonObject Iec61850TimeSyncConfigPolicy::encode(

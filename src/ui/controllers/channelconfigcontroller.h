@@ -2,7 +2,11 @@
 
 #include <QObject>
 #include <QString>
+#include <array>
+class QCheckBox;
 
+class QLabel;
+class QToolButton;
 class QComboBox;
 class QLineEdit;
 class QWidget;
@@ -14,12 +18,17 @@ class Iec61850ReceiverConfigWidget;
 /// 通道配置控制器所需的最小页面控件集合。
 struct ChannelConfigView
 {
-    QComboBox *cmb_104_netcard = nullptr;
+    QToolButton *btn_104_protocol_parameters = nullptr;
+    QLabel *lbl_104_protocol_title = nullptr;
+    QLabel *lbl_104_protocol_arrow = nullptr;
+    QWidget *w_104_protocol_parameters = nullptr;
+    std::array<QLineEdit *, 4> channelAddresses{};
+    std::array<QCheckBox *, 4> channelEnabled{};
+    QComboBox *cmb_104_active_channel = nullptr;
+    QWidget *w_61850_timesync_host = nullptr;
+    QWidget *protocolSettingsControl = nullptr;
     QComboBox *cmb_104_sco_format = nullptr;
     QLineEdit *le_104_asdu = nullptr;
-    QLineEdit *le_104_gateway = nullptr;
-    QLineEdit *le_104_ip = nullptr;
-    QLineEdit *le_104_mask = nullptr;
     QLineEdit *le_104_remote_ip = nullptr;
     QLineEdit *le_104_remote_port = nullptr;
     QLineEdit *le_104_timeout = nullptr;
@@ -71,6 +80,8 @@ public:
     QString saveProtocol61850DialogSettings(int projectId);
 
 private:
+    void refresh104ParameterSummary();
+
     /// 即时校验并更新错误提示，保存入口也调用该方法拦截非法值。
     QString refreshClientReceiverValidation();
 

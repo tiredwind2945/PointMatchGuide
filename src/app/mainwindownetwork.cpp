@@ -20,10 +20,12 @@ void MainWindow::saveAndStart61850()
         QMessageBox::warning(this, "61850 网络", "请等待网络操作完成，并先停止 61850 服务。");
         return;
     }
+    ui->lbl_networkoperation_61850->setText(QStringLiteral("启动检查：正在校验配置"));
     const int projectId = DBManager::instance().currentProjectId();
     // 左侧 IED 与右侧接收方一起校验和保存；失败时不得操作系统网络或启动服务。
     const QString error = m_channelCtrl->saveReceiverNetworkConfig(projectId);
     if (!error.isEmpty()) {
+        ui->lbl_networkoperation_61850->setText(QStringLiteral("配置未应用：") + error);
         QMessageBox::warning(this, "61850 网络", error);
         return;
     }
@@ -31,6 +33,7 @@ void MainWindow::saveAndStart61850()
     m_netConfigCtrl->applyReceiverNetwork(true, false,
         [this](bool success, qintptr socket, const QString &detail) {
             if (!success) {
+                ui->lbl_networkoperation_61850->setText(QStringLiteral("最近网络操作失败：") + detail);
                 QMessageBox::warning(this, "61850 网络", detail);
                 return;
             }

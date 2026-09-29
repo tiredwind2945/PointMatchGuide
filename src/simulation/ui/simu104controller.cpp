@@ -43,31 +43,36 @@ void Simu104Controller::init()
     m_view.sp_simu104_bottom->setSizes(QList<int>() << 4000 << 6000);
 
     // ===== IEC104 Client =====
-    m_client = new Iec104Client(this);
-    m_view.lsw_simu104_frames->configure(simu104FrameFunctionFilters(),
-                                      QStringLiteral("IEC104报文"));
-    connect(m_client, &Iec104Client::stateChanged,
+    m_view.lsw_simu104_frames->configure(simu104FrameFunctionFilters(), QStringLiteral("IEC104报文"));
+    for (auto &client : m_clients) {
+        client = new Iec104Client(this);
+    connect(client, &Iec104Client::stateChanged,
             this, &Simu104Controller::onClientStateChanged);
-    connect(m_client, &Iec104Client::eventOccurred,
+    connect(client, &Iec104Client::eventOccurred,
             this, &Simu104Controller::onClientEvent);
-    connect(m_client, &Iec104Client::frameSent, this,
-            [this](const QByteArray &raw) {
+    connect(client, &Iec104Client::frameSent, this,
+            [this, client](const QByteArray &raw) {
+                if (client != m_client) return;
                 m_view.lsw_simu104_frames->enqueueFrame(
                     raw, true, raw.size(), {}, simu104FrameFunction(raw, m_giInProgress));
             });
-    connect(m_client, &Iec104Client::frameReceived, this,
-            [this](const QByteArray &raw) {
+    connect(client, &Iec104Client::frameReceived, this,
+            [this, client](const QByteArray &raw) {
+                if (client != m_client) return;
                 m_view.lsw_simu104_frames->enqueueFrame(
                     raw, false, raw.size(), {}, simu104FrameFunction(raw, m_giInProgress));
             });
-    connect(m_client, &Iec104Client::yxDataReceived,
+    connect(client, &Iec104Client::yxDataReceived,
             this, &Simu104Controller::onYXReceived);
-    connect(m_client, &Iec104Client::ycDataReceived,
+    connect(client, &Iec104Client::ycDataReceived,
             this, &Simu104Controller::onYCReceived);
-    connect(m_client, &Iec104Client::initializationComplete,
-            this, &Simu104Controller::initializationComplete);
-    connect(m_client, &Iec104Client::commandFinished,
+    connect(client, &Iec104Client::initializationComplete,
+            this, [this, client] { if (client == m_client) emit initializationComplete(); });
+    connect(client, &Iec104Client::commandFinished,
             this, &Simu104Controller::onCommandFinished);
+
+    }
+    m_client = m_clients[0];
 
     // ===== 状态栏定时刷新：在线时间 / 收发报文计数 =====
     m_statusTimer = new QTimer(this);
@@ -98,13 +103,16 @@ void Simu104Controller::init()
     //     eventOccurred 提供，避免总召/遥测连续变化时事件列表被刷屏。
 
     // 总召事件由页面统一记录；期间不逐点刷通信事件与表格选中状态。
-    connect(m_client, &Iec104Client::generalInterrogationStarted,
-            this, [this]() {
+    for (auto *client : m_clients) {
+    connect(client, &Iec104Client::generalInterrogationStarted,
+            this, [this, client]() {
+        if (client != m_client) return;
         m_giInProgress = true;
         appendEvent(QStringLiteral("总召开始"));
     });
-    connect(m_client, &Iec104Client::generalInterrogationComplete,
-            this, [this]() {
+    connect(client, &Iec104Client::generalInterrogationComplete,
+            this, [this, client]() {
+        if (client != m_client) return;
         if (m_proxy) {
             m_proxy->refresh();
             resizeTableColumnsToContents(m_view.tbv_simu104);
@@ -113,6 +121,7 @@ void Simu104Controller::init()
             appendEvent(QStringLiteral("总召结束"));
         m_giInProgress = false;
     });
+    }
 
     m_view.tbv_simu104->setModel(m_proxy);
     // 表头过滤行：先替换表头，再应用列宽策略；逐列输入即时过滤；
@@ -270,7 +279,8 @@ void Simu104Controller::reloadControlPointCombos()
 
 void Simu104Controller::shutdown()
 {
-    if (m_client) m_client->disconnect();
+    for (auto *client : m_clients)
+        if (client) client->disconnect();
     m_view.lsw_simu104_frames->discardPending();
     if (m_model) m_model->loadPoints({});
     reloadControlPointCombos();   // 点表已清空，下拉随之清空
@@ -297,7 +307,7 @@ void Simu104Controller::refreshIpLabels()
     const Iec104Config cfg = DBManager::instance().loadIec104Config(projectId);
 
     if (m_view.lbl_simu104_ip)
-        m_view.lbl_simu104_ip->setText(cfg.ip.isEmpty() ? "---" : cfg.ip);
+        m_view.lbl_simu104_ip->setText(QStringLiteral("系统自动选路"));
     if (m_view.lbl_simu104_remoteip)
         m_view.lbl_simu104_remoteip->setText(
             cfg.remoteIp.isEmpty() ? "---"
@@ -311,43 +321,56 @@ void Simu104Controller::appendEvent(const QString &event)
     qCInfo(PointMatchGuide::Logging::simulationCategory, "%s", qUtf8Printable(event));
 }
 
+bool Simu104Controller::anyChannelActive() const
+{
+    for (auto state : m_channelStates)
+        if (state != Iec104Client::Disconnected)
+            return true;
+    return false;
+}
+
 void Simu104Controller::onConnect()
 {
-    if (!m_client) return;
-    // 进入连接前刷新 IP 标签
-    refreshIpLabels();
-
-    // 从 IEC 104 配置读取远动地址。
-    int projectId = DBManager::instance().isProjectOpen()
-                     ? DBManager::instance().currentProjectId() : 0;
-    const Iec104Config cfg = DBManager::instance().loadIec104Config(projectId);
-    if (cfg.remoteIp.isEmpty() || cfg.remotePort <= 0) {
-        QMessageBox::warning(m_window, "连接", "请先在网络设置页配置远动IP和端口！");
+    if (!m_client || anyChannelActive()) return;
+    const int projectId = DBManager::instance().currentProjectId();
+    const auto cfg = DBManager::instance().loadIec104Config(projectId);
+    auto channels = cfg.channels;
+    if (channels.isEmpty())
+        channels.append({cfg.remoteIp, true});
+    if (channels.size() > 4 || cfg.activeChannel < 0 || cfg.activeChannel >= channels.size()
+        || !channels.at(cfg.activeChannel).enabled) {
+        QMessageBox::warning(m_window, "104 连接", "当前通道配置无效，请重新保存通道配置。");
         return;
     }
-
-    // 下发公共地址（ASDU）：接收校验与发送均使用该值，默认 1
-    m_client->setAsduAddr(static_cast<quint16>(cfg.asdu));
-
-    // 命令确认超时与 SCO/SEP 编码格式：从通道配置读取（连接建立前配置）
-    m_client->setCommandTimeoutMs(cfg.timeout > 0 ? cfg.timeout : 5000);
-    m_client->setCommandFormat(cfg.scoFormat == 1
-        ? Iec104Client::CmdFormatNARI : Iec104Client::CmdFormatStandard);
-
-    // 连接前预加载点表，避免总召数据找不到对应行而被丢弃
-    if (projectId > 0 && m_model)
-        loadProjectPoints(projectId);
-    // 点表公共地址与通道公共地址一致性校验（不一致时提示，避免数据静默丢失）
-
-    // 绑定通道配置的本机 IP（多网卡/A网隔离环境必须指定源地址）
-    m_client->setLocalAddress(cfg.ip);
-    m_client->connectTo(cfg.remoteIp, cfg.remotePort);
+    for (const auto &channel : channels) {
+        if (channel.enabled && channel.remoteIp.trimmed().isEmpty()) {
+            QMessageBox::warning(m_window, "104 连接", "已启用通道的远动机 IP 不能为空。");
+            return;
+        }
+    }
+    m_client = m_clients[cfg.activeChannel];
+    m_pendingYkIoa = m_pendingYtIoa = -1;
+    m_lastCmdIoa = 0;
+    m_giInProgress = false;
+    m_view.lsw_simu104_frames->discardPending();
+    if (projectId > 0 && m_model) loadProjectPoints(projectId);
+    refreshIpLabels();
+    for (int i = 0; i < channels.size(); ++i) {
+        if (!channels.at(i).enabled) continue;
+        auto *client = m_clients[i];
+        client->setAsduAddr(static_cast<quint16>(cfg.asdu));
+        client->setCommandTimeoutMs(cfg.timeout > 0 ? cfg.timeout : 3000);
+        client->setCommandFormat(cfg.scoFormat == 1
+            ? Iec104Client::CmdFormatNARI : Iec104Client::CmdFormatStandard);
+        client->setLocalAddress({});
+        client->connectTo(channels.at(i).remoteIp, cfg.remotePort);
+    }
 }
 
 void Simu104Controller::onDisconnect()
 {
-    if (m_client)
-        m_client->disconnect();
+    for (auto *client : m_clients)
+        if (client) client->disconnect();
 }
 
 void Simu104Controller::connectChannel()
@@ -529,6 +552,7 @@ void Simu104Controller::sendControl(bool preset, bool yt)
 void Simu104Controller::onCommandFinished(quint8 type, quint32 ioa, bool ok,
                                           const QString &desc, bool sequenced)
 {
+    if (sender() && sender() != m_client) return;
     const quint8 singleCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::SingleCommand);
     const quint8 setpointCommand = PowerComm::Iec104::toValue(PowerComm::Iec104::TypeId::ShortFloatSetpoint);
     if (type != singleCommand && type != setpointCommand)
@@ -816,6 +840,11 @@ bool Simu104Controller::confirmOffsetIfNeeded(int ioa, bool fromCombo,
 // 遥控/遥调二次认证：绑定当前登录身份；60 秒内复用认证但每次操作均留审计。
 bool Simu104Controller::requireLoginReauth(const QString &operation, int ioa)
 {
+#if !POINTMATCH_ENABLE_TEST_SECURITY
+    Q_UNUSED(operation);
+    Q_UNUSED(ioa);
+    return DBManager::instance().canCurrentUser(DBManager::UserPermission::Operate);
+#else
     auto &database = DBManager::instance();
     const QString target = QStringLiteral("IEC104 IOA=%1").arg(ioa);
     if (!database.canCurrentUser(DBManager::UserPermission::Operate)) {
@@ -855,10 +884,12 @@ bool Simu104Controller::requireLoginReauth(const QString &operation, int ioa)
     database.recordSecurityAudit(QStringLiteral("CONTROL_REAUTH_104"), target,
                                  operation, QStringLiteral("AUTHORIZED"));
     return true;
+#endif
 }
 
 void Simu104Controller::onClientEvent(const QString &event)
 {
+    if (sender() && sender() != m_client) return;
     // 页面只保留统一的总召开始/结束，过滤协议层的近义过程事件。
     if (shouldSuppressSimu104ProtocolEvent(event))
         return;
@@ -867,6 +898,21 @@ void Simu104Controller::onClientEvent(const QString &event)
 
 void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
 {
+    if (sender()) {
+        for (int i = 0; i < 4; ++i) {
+            if (sender() == m_clients[i]) {
+                m_channelStates[i] = state;
+                emit channelStateChanged(i, state);
+                break;
+            }
+        }
+        if (m_view.btn_simu104_connect)
+            m_view.btn_simu104_connect->setEnabled(!anyChannelActive());
+        if (m_view.btn_simu104_disconnect)
+            m_view.btn_simu104_disconnect->setEnabled(anyChannelActive());
+        if (sender() != m_client) return;
+    }
+
     // 通道配置页与对点工作页共享同一条真实 104 链路状态。
     emit clientStateChanged(state);
     if (!m_view.lbl_simu104_connstatus) return;
@@ -898,9 +944,8 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
 
     // 连接按钮随状态联动，避免重复点击
     const bool connected  = (state == Iec104Client::Connected);
-    const bool connecting = (state == Iec104Client::Connecting);
-    if (m_view.btn_simu104_connect)    m_view.btn_simu104_connect->setEnabled(!connected && !connecting);
-    if (m_view.btn_simu104_disconnect) m_view.btn_simu104_disconnect->setEnabled(connected || connecting);
+    if (m_view.btn_simu104_connect)    m_view.btn_simu104_connect->setEnabled(!anyChannelActive());
+    if (m_view.btn_simu104_disconnect) m_view.btn_simu104_disconnect->setEnabled(anyChannelActive());
     if (m_view.btn_simu104_reconnect)  m_view.btn_simu104_reconnect->setEnabled(connected);
 
     // 操作按钮（总召/时钟同步/测试帧/链路复位/遥控/遥调）仅连接后可用
@@ -917,6 +962,7 @@ void Simu104Controller::onClientStateChanged(Iec104Client::ConnState state)
 void Simu104Controller::onYXReceived(quint32 ioa, bool value, quint8 quality,
                                      const QDateTime &ts)
 {
+    if (sender() && sender() != m_client) return;
     const int pointIoa = static_cast<int>(ioa);
     m_model->updateYXValue(pointIoa, value, quality, ts);
     if (shouldDisplaySimu104ReceivedData(m_giInProgress)) {
@@ -935,6 +981,7 @@ void Simu104Controller::onYXReceived(quint32 ioa, bool value, quint8 quality,
 void Simu104Controller::onYCReceived(quint32 ioa, float value, quint8 quality,
                                      const QDateTime &ts)
 {
+    if (sender() && sender() != m_client) return;
     const int pointIoa = static_cast<int>(ioa);
     m_model->updateYCValue(pointIoa, value, quality, ts);
     if (shouldDisplaySimu104ReceivedData(m_giInProgress)) {

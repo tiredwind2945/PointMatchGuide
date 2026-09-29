@@ -130,3 +130,54 @@ if(WIN32)
     # Qt 5.15 Windows 的 QMessageBox 需要原生平台后端（与 support 回归一致）。
     set_tests_properties(projectmanager PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
 endif()
+
+# 通道页回归：真实 Qt 表单、Controller、临时工程库与回环 TCP；不启动主程序。
+get_target_property(PMG_CHANNEL_FORM_SOURCES pmg_uistyle_test SOURCES)
+list(FILTER PMG_CHANNEL_FORM_SOURCES EXCLUDE REGEX "uistyletest\\.(cpp|h)$")
+add_executable(pmg_channel104_test
+    test/ui/channel104test.cpp
+    app/mainwindowcontrollerbindings.cpp
+    ${PMG_CHANNEL_FORM_SOURCES}
+    ${PMG_PROJECT_MANAGER_STORE_SOURCES}
+    ui/controllers/networkconfigcontroller.cpp
+    ui/controllers/networkreceiverapply.cpp
+    ui/controllers/channelconfigcontroller.cpp
+    ui/controllers/channelconfigreceivernetwork.cpp
+    ui/controllers/receivernetworkapplycontroller.cpp
+    platform/network/common/networkinterfacequery.cpp
+    platform/network/common/iec61850dualnetworkpolicy.cpp
+    platform/network/common/managednetworktransaction.cpp
+    platform/privilege/privilegedprocesslauncher.cpp
+    platform/privilege/privilegedsockettransfer.cpp
+    platform/timesync/iec61850timesyncservice.cpp
+    platform/timesync/continuoussntprunner.cpp
+    logging/logcategories.cpp
+    simulation/ui/simu104controller.cpp
+    simulation/ui/simu104senddialog.cpp
+    simulation/models/simu104model.cpp
+    simulation/models/simu104filterproxy.cpp
+    ui/models/columnfilterproxymodel.cpp
+    simulation/core/simu104pointbuilder.cpp
+    ui/widgets/filterheaderview.cpp)
+if(WIN32)
+    target_sources(pmg_channel104_test PRIVATE platform/network/windows/windowsnetworkinterfacequery.cpp)
+    target_link_libraries(pmg_channel104_test PRIVATE iphlpapi ws2_32 shell32 dwmapi)
+else()
+    target_sources(pmg_channel104_test PRIVATE platform/network/linux/linuxnetworkinterfacequery.cpp)
+endif()
+target_include_directories(pmg_channel104_test PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(pmg_channel104_test PRIVATE
+    Qt5::Widgets Qt5::Network Qt5::Sql Qt5::Svg Qt5::Test
+    PowerComm::Data PowerComm::IEC104 PowerComm::TimeSync)
+set_target_properties(pmg_channel104_test PROPERTIES
+    AUTOMOC ON AUTOUIC ON AUTORCC ON
+    AUTOUIC_SEARCH_PATHS "${PROJECT_SOURCE_DIR}/app;${PROJECT_SOURCE_DIR}/ui/dialogs")
+add_test(NAME channel104 COMMAND pmg_channel104_test -o -,txt)
+set_tests_properties(channel104 PROPERTIES TIMEOUT 60 LABELS "ui;integration;network"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+if(WIN32)
+    set_tests_properties(channel104 PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
+endif()
+
+# 按当前测试安全开关验证操作拦截和密码对话框。
+add_subdirectory(test/ui/operationauthorization)

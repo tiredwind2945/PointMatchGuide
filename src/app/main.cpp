@@ -233,12 +233,15 @@ int main(int argc, char *argv[])
         QMessageBox::critical(nullptr, "数据库错误", "无法初始化配置数据库，程序将退出。");
         return 1;
     }
+
+#if POINTMATCH_ENABLE_TEST_SECURITY
     LoginDialog login;
     if (login.exec() != QDialog::Accepted) {
         exitTimer.start();
         qInfo("Exit: login cancelled; destroying windows");
         return 0;
     }
+#endif
 
     // 工程管理是统一入口；取消或关闭时不显示无工程的主页。
     MainWindow w(&logManager);

@@ -85,6 +85,7 @@ int main(int argc, char *argv[])
         config.sntpServer = QStringLiteral("172.16.0.50");
         config.sntpInterface = QStringLiteral("eth0");
         auto receivers = Iec61850ReceiverConfigPolicy::defaults();
+        receivers.receivers.insert(1, {QStringLiteral("远动机2"), "remote", {}, {}, {}, true});
         receivers.switchInterface = "eth0";
         receivers.switchInterfaceB = "eth1";
         receivers.receivers[0].ip = "172.16.0.1";

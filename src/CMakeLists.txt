@@ -15,13 +15,15 @@ endif()
 
 # 日常只构建主程序及其依赖；测试、诊断程序和编译回归需显式开启。
 option(BUILD_TESTING "构建 PointMatchGuide 测试和诊断程序" OFF)
+option(POINTMATCH_ENABLE_TEST_SECURITY "启用测试验收所需的登录、角色权限和密码复核" OFF)
 if(BUILD_TESTING)
     enable_testing()
 endif()
 
 # 构建布局：
 #   .build  —— 编译中间文件（CMakeFiles/obj/build.ninja 等，见 CMakePresets.json binaryDir）
-#   install —— 产物输出：exe/dll → install/bin，静态库 → install/lib/<config>
+#   install —— 程序/Windows DLL → install/bin，Linux 共享库 → install/lib，
+#              静态库 → install/lib/<config>；Debug 程序及共享库使用 debug 子目录。
 # 可用 -DDEP_ROOT=... 覆盖 install 位置。
 set(DEP_ROOT "${PROJECT_SOURCE_DIR}/../install" CACHE PATH "依赖与产物输出根目录")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${DEP_ROOT}/bin)
@@ -32,6 +34,14 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${DEP_ROOT}/bin/debug)
 else()
     set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${DEP_ROOT}/lib/release)
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${DEP_ROOT}/lib")
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${DEP_ROOT}/lib/debug")
+    endif()
+    # 保留 CMake 自动生成的构建 RPATH，使程序可找到独立目录中的共享库。
 endif()
 
 # 设置 C++ 标准。
@@ -187,6 +197,7 @@ endif()
 # 主目标只负责组装；各模块在 cmake/<module>.cmake 中维护自己的源码清单。
 add_executable(pointmatchguide WIN32)
 target_compile_definitions(pointmatchguide PRIVATE
+    POINTMATCH_ENABLE_TEST_SECURITY=$<BOOL:${POINTMATCH_ENABLE_TEST_SECURITY}>
     PMG_PRODUCT_VERSION=\"${PROJECT_VERSION}\")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/app.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/logging.cmake")

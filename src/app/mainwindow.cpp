@@ -200,6 +200,7 @@ void MainWindow::initUI()
     ui->frm_window_titlebar->hide();
 #endif
     ui->lbl_logo->setPixmap(QPixmap(":/resources/wiscomlogo.png").scaled(150, 50, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+#if POINTMATCH_ENABLE_TEST_SECURITY
     ui->btn_login->setText(DBManager::instance().currentUsername());
     ui->btn_login->setToolTip(
         QStringLiteral("当前用户：%1（%2）")
@@ -255,6 +256,9 @@ void MainWindow::initUI()
             QMessageBox::warning(this, QStringLiteral("修改密码"),
                                  QStringLiteral("密码保存失败。"));
     });
+#else
+    ui->btn_login->hide();
+#endif
     if (auto *themes = ThemeManager::applicationInstance())
         themes->bind(ui->btn_theme);
     const auto refreshLogIcon = [button = ui->btn_log] {
@@ -369,10 +373,10 @@ void MainWindow::initChannelConfigPage()
     // ---- 网络部分：网卡联动 / 连接测试 / A-B 网 / IED 表 ----
     m_netConfigCtrl->init();
 
-    // ---- IEC 104 / IEC 61850 保存并应用网络 ----
+    // ---- IEC 104 保存并连接 / IEC 61850 保存、应用网络并启动 ----
     connect(m_simu104Ctrl, &Simu104Controller::clientStateChanged,
             this, [this](Iec104Client::ConnState state) {
-        m_netConfigCtrl->setChannelActive(0, state != Iec104Client::Disconnected);
+        m_netConfigCtrl->setChannelActive(0, m_simu104Ctrl->anyChannelActive());
         switch (state) {
         case Iec104Client::Connected:
             m_netConfigCtrl->updateChannelConnStatus(0, "已连接");
@@ -385,13 +389,29 @@ void MainWindow::initChannelConfigPage()
             break;
         }
     });
+    connect(m_simu104Ctrl, &Simu104Controller::channelStateChanged, this,
+            [this](int channel, Iec104Client::ConnState state) {
+        const std::array<QLabel *, 4> labels{ui->lbl_104_channel_1, ui->lbl_104_channel_2,
+            ui->lbl_104_channel_3, ui->lbl_104_channel_4};
+        labels.at(channel)->setText(state == Iec104Client::Connected ? QStringLiteral("已连接")
+            : state == Iec104Client::Connecting ? QStringLiteral("连接中") : QStringLiteral("未连接"));
+        const bool active = m_simu104Ctrl->anyChannelActive();
+        m_netConfigCtrl->setChannelActive(0, active);
+        ui->cmb_104_active_channel->setEnabled(!active);
+        ui->cmb_104_active_channel->setToolTip(QStringLiteral("断开 104 连接后可切换当前通道，避免对点过程中混入其他通道数据。"));
+        ui->w_104_protocol_parameters->setEnabled(!active);
+        const std::array<QCheckBox *, 4> enabled{ui->chk_104_channel_1, ui->chk_104_channel_2,
+            ui->chk_104_channel_3, ui->chk_104_channel_4};
+        const std::array<QLineEdit *, 4> addresses{ui->le_104_remote_ip, ui->le_104_remote_ip_2,
+            ui->le_104_remote_ip_3, ui->le_104_remote_ip_4};
+        for (int i = 0; i < 4; ++i) {
+            enabled[i]->setEnabled(!active);
+            addresses[i]->setEnabled(!active && enabled[i]->isChecked());
+        }
+    });
     connect(ui->btn_netconfig_104, &QPushButton::clicked, this, [this]() {
         if (!DBManager::instance().isProjectOpen()) {
             QMessageBox::warning(this, "104应用配置", "请先打开工程！");
-            return;
-        }
-        if (!m_netConfigCtrl->is104TestPassed()) {
-            QMessageBox::warning(this, "104保存并连接", "请先完成当前远动地址的连接测试！");
             return;
         }
         int projectId = DBManager::instance().currentProjectId();
@@ -400,11 +420,8 @@ void MainWindow::initChannelConfigPage()
             QMessageBox::warning(this, "104应用配置", "104配置保存失败:\n" + err);
             return;
         }
-        // 本机 A 网配置确认生效后再启动真实 IEC 104 客户端，避免异步提权期间提前建链。
-        m_netConfigCtrl->applyNetConfig104([this]() {
-            if (m_simu104Ctrl)
-                m_simu104Ctrl->connectChannel();
-        });
+        if (m_simu104Ctrl)
+            m_simu104Ctrl->connectChannel();
     });
     connect(ui->btn_netconfig_advanced, &QPushButton::clicked, this, [this]() {
         // 弹出 61850 协议配置弹窗
@@ -706,7 +723,7 @@ void MainWindow::initializeOperationAuthorization()
             target, QString::fromLatin1(action), QString::fromUtf8(description));
     };
 
-    protect(ui->btn_netconfig_104, "APPLY_NETWORK_104", "保存并应用104网络配置");
+    protect(ui->btn_netconfig_104, "APPLY_NETWORK_104", "保存104配置并连接远动机");
     protect(ui->btn_netconfig_61850, "START_61850_SERVICE", "保存配置并启动61850服务");
     protect(ui->btn_netconfig_advanced, "CHANGE_61850_PROTOCOL", "修改61850协议参数");
     protect(ui->btn_61850_start, "START_61850_SERVICE", "启动61850服务");

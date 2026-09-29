@@ -2,6 +2,13 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
+
+struct Iec104ChannelConfig
+{
+    QString remoteIp;
+    bool enabled = false;
+};
 
 /// 每工程唯一的 IEC 104 客户端配置。
 struct Iec104Config
@@ -15,6 +22,8 @@ struct Iec104Config
     int timeout = 3000;
     int asdu = 1;
     int scoFormat = 0;
+    QVector<Iec104ChannelConfig> channels;
+    int activeChannel = 0;
 };
 
 /// 每工程唯一的 IEC 61850 服务配置。

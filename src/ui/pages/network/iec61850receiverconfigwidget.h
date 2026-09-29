@@ -14,6 +14,7 @@ class Iec61850ReceiverConfigWidget : public QWidget
 public:
     explicit Iec61850ReceiverConfigWidget(QWidget *parent = nullptr);
     ~Iec61850ReceiverConfigWidget() override;
+    void setChannelPageLayout(QWidget *timeSyncHost);
     Iec61850ReceiverConfig configuration() const;
     void setConfiguration(const Iec61850ReceiverConfig &config);
     Iec61850TimeSyncConfig timeSyncConfiguration() const;
@@ -32,7 +33,12 @@ public:
     QString validateConfiguration();
 signals:
     void configurationChanged();
+protected:
+    void changeEvent(QEvent *event) override;
 private:
+    void rebuildReceiverCards();
+    QWidget *m_cards = nullptr;
+    bool m_channelPageLayout = false;
     void appendReceiver(const Iec61850ReceiverEntry &receiver);
     void refreshMode();
     void refreshTimeSyncControls();
