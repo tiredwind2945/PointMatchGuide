@@ -27,6 +27,10 @@ Excel/PDF 导出前需要当前用户口令签署，导出后生成 SHA-256 完�
 
 ![验收报告界面](doc/images/readme-acceptance-report.png)
 
+## 网页交互原型
+
+交互原型位于 [`prototypes/v1/index.html`](prototypes/v1/index.html)，保留现有五步导航，并整合新版通道建立布局。可直接使用浏览器打开，运行说明与演示范围见 [原型说明](prototypes/README.md)。
+
 ## 核心能力
 
 - 工程管理：创建、打开和维护独立工程，保存工程模式、导入文件及通道配置。
