@@ -10,6 +10,8 @@
 #include <QQuickItem>
 #include <QLockFile>
 #include <QSignalSpy>
+#include <QClipboard>
+#include <QGuiApplication>
 
 class QmlValidationTest : public QObject
 {
@@ -156,6 +158,8 @@ private slots:
     {
         ProjectFixture f; QVERIFY(f.init()); QVERIFY(f.importScd()); QVERIFY(importRcd(f));
         ImportPageState imports; auto *validation = state(imports); QVERIFY(validation);
+        QCOMPARE(validation->stats().value("fileErrors").toInt(), 0);
+        QCOMPARE(validation->stats().value("problemPoints").toInt(), 0);
         QVERIFY(!validation->canStart());
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(!imports.busy());
         QVERIFY(validation->canStart()); validation->start();
@@ -164,6 +168,9 @@ private slots:
         QTRY_VERIFY(!validation->running()); QVERIFY(validation->completed());
         QVERIFY(validation->conclusion().contains("存在错误"));
         const auto stats = validation->stats();
+        QCOMPARE(stats.value("fileErrors").toInt(), 1);
+        QCOMPARE(stats.value("problemPoints").toInt(), 1);
+        QCOMPARE(stats.value("errors").toInt(), 2);
         validation->setTab(2); QCOMPARE(validation->totalRows(), 3);
         validation->setOnlyIssues(true); QCOMPARE(validation->rows().size(), 1);
         validation->setSearch("not-a-reference"); QVERIFY(validation->rows().isEmpty());
@@ -172,6 +179,8 @@ private slots:
         QVERIFY(!validation->checkedAt().isEmpty());
         imports.refresh(); QTRY_VERIFY(!imports.busy());
         QVERIFY(!validation->completed()); QVERIFY(validation->checkedAt().isEmpty());
+        QCOMPARE(validation->stats().value("fileErrors").toInt(), 0);
+        QCOMPARE(validation->stats().value("problemPoints").toInt(), 0);
         validation->start(); imports.closeProject();
         QTRY_VERIFY(!validation->running());
         QVERIFY(!validation->completed()); QVERIFY(validation->rows().isEmpty());
@@ -202,16 +211,39 @@ private slots:
         engine.load(QUrl("qrc:/qml/workflowshell.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *root = engine.rootObjects().first();
+        auto *scope = root->findChild<QObject *>("btn_validation_scope"); QVERIFY(scope);
+        auto *scopeDetails = root->findChild<QObject *>("panel_validation_scope_details"); QVERIFY(scopeDetails);
+        QVERIFY(!scope->property("checked").toBool());
+        QVERIFY(!scopeDetails->property("visible").toBool());
+        auto *scopeItem = qobject_cast<QQuickItem *>(scope); QVERIFY(scopeItem);
+        QTest::qWait(30);
+        QTest::mouseClick(qobject_cast<QQuickWindow *>(root), Qt::LeftButton, Qt::NoModifier,
+                          scopeItem->mapToScene(QPointF(scopeItem->width() / 2, scopeItem->height() / 2)).toPoint());
+        QTRY_VERIFY(scopeDetails->property("visible").toBool());
+        QTest::mouseClick(qobject_cast<QQuickWindow *>(root), Qt::LeftButton, Qt::NoModifier,
+                          scopeItem->mapToScene(QPointF(scopeItem->width() / 2, scopeItem->height() / 2)).toPoint());
+        QTRY_VERIFY(!scopeDetails->property("visible").toBool());
         auto *button = root->findChild<QObject *>("btn_validate"); QVERIFY(button);
         QVERIFY(button->property("enabled").toBool());
+        QCOMPARE(scope->property("height").toReal(), button->property("height").toReal());
+        QVERIFY(scope->property("x").toReal() < button->property("x").toReal());
         QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
         QVERIFY(!qobject_cast<QQuickWindow *>(root)->close());
         auto *exitMessage = root->findChild<QObject *>("dlg_workflow_message"); QVERIFY(exitMessage);
         QVERIFY(exitMessage->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(exitMessage, "close"));
         QTRY_VERIFY(!state(imports)->running()); QVERIFY(state(imports)->completed());
-        auto *issues = root->findChild<QObject *>("btn_validation_issues"); QVERIFY(issues);
-        QVERIFY(QMetaObject::invokeMethod(issues, "clicked")); QVERIFY(state(imports)->onlyIssues());
+        auto *errorCount = root->findChild<QObject *>("lbl_validation_error_count"); QVERIFY(errorCount);
+        auto *warningCount = root->findChild<QObject *>("lbl_validation_warning_count"); QVERIFY(warningCount);
+        QCOMPARE(errorCount->property("text").toString(), QString("文件错误  %1").arg(state(imports)->stats().value("fileErrors").toInt()));
+        QCOMPARE(warningCount->property("text").toString(), QString("警告  %1").arg(state(imports)->stats().value("warnings").toInt()));
+        auto *pointCount = root->findChild<QObject *>("lbl_validation_point_count"); QVERIFY(pointCount);
+        QCOMPARE(pointCount->property("text").toString(), QString("问题点  1"));
+        QVERIFY(!root->findChild<QObject *>("btn_validation_issues"));
+        auto *issues = qobject_cast<QQuickItem *>(root->findChild<QObject *>("chk_validation_issues")); QVERIFY(issues);
+        QTest::mouseClick(qobject_cast<QQuickWindow *>(root), Qt::LeftButton, Qt::NoModifier,
+                          issues->mapToScene(QPointF(issues->width() / 2, issues->height() / 2)).toPoint());
+        QTRY_VERIFY(state(imports)->onlyIssues());
         auto *tab = findItem(qobject_cast<QQuickWindow *>(root)->contentItem(), "btn_validation_tab_2"); QVERIFY(tab);
         QVERIFY(QMetaObject::invokeMethod(tab, "clicked")); QCOMPARE(state(imports)->tab(), 2);
         QCoreApplication::processEvents();
@@ -221,7 +253,33 @@ private slots:
         QVERIFY(details); QVERIFY(QMetaObject::invokeMethod(details, "clicked"));
         auto *dialog = root->findChild<QObject *>("dlg_validation_detail"); QVERIFY(dialog);
         QVERIFY(dialog->property("visible").toBool());
+        auto *copy = root->findChild<QObject *>("btn_validation_copy_detail"); QVERIFY(copy);
+        auto *detailText = root->findChild<QObject *>("txt_validation_detail"); QVERIFY(detailText);
+        QVERIFY(QMetaObject::invokeMethod(copy, "clicked"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), detailText->property("text").toString());
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        auto *testWindow = qobject_cast<QQuickWindow *>(root); QVERIFY(testWindow);
+        testWindow->resize(820, 600);
+        auto *resultView = qobject_cast<QQuickItem *>(list); QVERIFY(resultView);
+        QTRY_VERIFY(resultView->height() >= 46);
+        QTRY_VERIFY(resultView->mapToScene(QPointF(0, resultView->height())).y() <= testWindow->height());
+        auto *handle = findItem(testWindow->contentItem(), "drag_validation_column_0"); QVERIFY(handle);
+        auto *cell = findItem(testWindow->contentItem(), "cell_validation_title"); QVERIFY(cell);
+        const qreal originalWidth = cell->width();
+        const QPoint grip = handle->mapToScene(QPointF(handle->width() / 2, handle->height() / 2)).toPoint();
+        QTest::mousePress(testWindow, Qt::LeftButton, Qt::NoModifier, grip);
+        QTest::mouseMove(testWindow, grip + QPoint(60, 0), 30);
+        QTest::mouseRelease(testWindow, Qt::LeftButton, Qt::NoModifier, grip + QPoint(60, 0));
+        QTRY_VERIFY(qAbs(cell->width() - originalWidth - 60) < 2);
+        QCOMPARE(handle->parentItem()->width(), cell->width());
+        const QPoint resizedGrip = handle->mapToScene(QPointF(handle->width() / 2, handle->height() / 2)).toPoint();
+        QTest::mousePress(testWindow, Qt::LeftButton, Qt::NoModifier, resizedGrip);
+        QTest::mouseMove(testWindow, resizedGrip - QPoint(500, 0), 30);
+        QTest::mouseRelease(testWindow, Qt::LeftButton, Qt::NoModifier, resizedGrip - QPoint(500, 0));
+        QTRY_COMPARE(cell->width(), 64.0);
+        const QPoint resetGrip = handle->mapToScene(QPointF(handle->width() / 2, handle->height() / 2)).toPoint();
+        QTest::mouseDClick(testWindow, Qt::LeftButton, Qt::NoModifier, resetGrip);
+        QTRY_VERIFY(qAbs(cell->width() - originalWidth) < 2);
         workflow.setTheme(2); QCoreApplication::processEvents();
         workflow.setTheme(0);
         const auto capture = qEnvironmentVariable("PMG_QML_VALIDATION_CAPTURE");
@@ -229,6 +287,10 @@ private slots:
             auto *window = qobject_cast<QQuickWindow *>(root); QVERIFY(window);
             window->resize(1920, 1000); state(imports)->setOnlyIssues(false); state(imports)->setTab(0);
             QTest::qWait(150); QVERIFY(window->grabWindow().save(capture));
+            window->resize(820, 600); QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture + ".narrow.png"));
+            workflow.setTheme(2); QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture + ".dark.png"));
         }
         for (const auto &warning : warnings) qWarning() << warning;
         QCOMPARE(warnings.size(), 0);

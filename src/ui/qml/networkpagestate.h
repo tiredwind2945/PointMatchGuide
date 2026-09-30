@@ -21,6 +21,7 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(bool activeServer READ activeServer NOTIFY changed)
     Q_PROPERTY(bool protectsProject READ protectsProject NOTIFY changed)
     Q_PROPERTY(QVariantMap fields READ fields NOTIFY changed)
+    Q_PROPERTY(int channelCount READ channelCount NOTIFY changed)
     Q_PROPERTY(QVariantList channels READ channels NOTIFY changed)
     Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY changed)
     Q_PROPERTY(QVariantList ieds READ ieds NOTIFY changed)
@@ -41,6 +42,7 @@ public:
     bool activeServer() const;
     bool protectsProject() const { return m_busy || active104() || activeServer() || !m_preview.isEmpty(); }
     QVariantMap fields() const;
+    int channelCount() const { return m_channelCount; }
     QVariantList channels() const;
     QVariantList interfaces() const { return m_interfaces; }
     QVariantList ieds() const;
@@ -50,6 +52,7 @@ public:
     QString timeSyncStatus() const { return m_timeSyncStatus; }
     QString preview() const { return m_preview; }
     Q_INVOKABLE void setField(const QString &key, const QVariant &value);
+    Q_INVOKABLE void addChannel();
     Q_INVOKABLE void setChannel(int index, bool enabled, const QString &ip);
     Q_INVOKABLE void setReceiver(int index, const QString &key, const QString &value);
     Q_INVOKABLE void addReceiver();
@@ -98,5 +101,6 @@ private:
     QString m_serverStatus = QStringLiteral("服务端未启动");
     QString m_timeSyncStatus = QStringLiteral("未启用 · 使用本地时钟");
     bool m_ready = false, m_busy = false, m_loading = false, m_saveServer = false, m_restore = false;
+    int m_channelCount = 1;
     quint64 m_generation = 0, m_loadGeneration = 0;
 };

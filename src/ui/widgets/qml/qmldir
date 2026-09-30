@@ -4,3 +4,5 @@ Combo 1.0 combo.qml
 Tab 1.0 tab.qml
 CheckBox 1.0 checkbox.qml
 WindowChrome 1.0 windowchrome.qml
+ScrollBar 1.0 scrollbar.qml
+SpinBox 1.0 spinbox.qml

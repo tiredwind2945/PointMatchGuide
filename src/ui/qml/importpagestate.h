@@ -15,6 +15,7 @@ class SimulationPageState;
 class ReportPageState;
 class ProjectManagementState;
 class MasterStationMonitor;
+class FileContentState;
 
 struct CimeImportCompletion
 {
@@ -31,6 +32,7 @@ struct EngineeringImportCompletion
 class ImportPageState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QObject* fileContent READ fileContent CONSTANT)
     Q_PROPERTY(QObject* accounts READ accounts CONSTANT)
     Q_PROPERTY(QObject* masterMonitor READ masterMonitor CONSTANT)
     Q_PROPERTY(QObject* projects READ projects CONSTANT)
@@ -59,6 +61,7 @@ public:
     explicit ImportPageState(QObject *parent = nullptr);
     ~ImportPageState() override;
     AccountState *accounts() const { return m_accounts; }
+    QObject *fileContent() const;
     QObject *validation() const;
     QObject *network() const;
     QObject *simulation() const;
@@ -98,6 +101,7 @@ signals:
     void statusChanged();
     void previewChanged();
 private:
+    FileContentState *m_fileContent;
     AccountState *m_accounts;
     ValidationPageState *m_validation;
     NetworkPageState *m_network;

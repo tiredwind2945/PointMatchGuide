@@ -211,11 +211,17 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectstore.cpp
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/pointtablestore.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/common/core/projectmode.cpp
+        ${PMG_QML_SOURCE_ROOT}/store/pointdata/filecontentreader.h
+        ${PMG_QML_SOURCE_ROOT}/store/pointdata/filecontentreader.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecontentstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecontentstate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflowstate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/workflowstate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/quickwindowchrome.h
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/quickwindowchrome.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/windowchrome.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/spinbox.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/scrollbar.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/checkbox.qml
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/qmldir
         ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/button.qml

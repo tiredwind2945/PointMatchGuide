@@ -1,4 +1,6 @@
 #include <QStandardPaths>
+#include "platform/network/common/networkinterfacequery.h"
+#include <QSet>
 #include "test/projectdata/qmlimportfixture.h"
 #include "ui/qml/networkpagestate.h"
 #include "ui/qml/masterstationmonitor.h"
@@ -41,6 +43,42 @@ class QmlNetworkTest : public QObject
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle("Basic"); }
+    void interfaceSelectionPolicy()
+    {
+        QVector<NetworkInterfaceInfo> input;
+        for (const QString &name : {QString("eth0"), QString("eth0"), QString("enp3s0"),
+                 QString("VMware Network Adapter VMnet8"), QString("vEthernet (Default Switch)"),
+                 QString("vboxnet0"), QString("docker0"), QString("virbr0"),
+                 QString("Tailscale"), QString("本地连接* 1"), QString(), QString(" ")}) {
+            NetworkInterfaceInfo info;
+            info.name = name;
+            if (input.isEmpty()) { info.ip = "192.0.2.10"; info.netmask = "255.255.255.0"; }
+            input.append(info);
+        }
+        const auto choices = NetworkInterfaceQuery::physicalInterfaces(input);
+        QCOMPARE(choices.size(), 2);
+        QCOMPARE(choices[0].name, QString("eth0"));
+        QCOMPARE(choices[0].ip, QString("192.0.2.10"));
+        QCOMPARE(choices[0].netmask, QString("255.255.255.0"));
+        QCOMPARE(choices[1].name, QString("enp3s0"));
+        QVERIFY(choices[1].ip.isEmpty()); // Unconfigured physical cards remain selectable.
+        QVERIFY(NetworkInterfaceQuery::physicalInterfaces({}).isEmpty());
+        QVERIFY(NetworkInterfaceQuery::physicalInterfaces({input[3], input[4], input.last()}).isEmpty());
+
+        ImportPageState imports;
+        auto *state = network(imports);
+        state->refreshInterfaces();
+        QSet<QString> names;
+        for (const auto &entry : state->interfaces()) {
+            const auto row = entry.toMap();
+            const auto name = row.value("name").toString();
+            QVERIFY(!name.isEmpty());
+            QVERIFY(!names.contains(name));
+            QVERIFY(!NetworkInterfaceQuery::isVirtualInterfaceName(name));
+            QCOMPARE(row.value("title").toString(), name);
+            names.insert(name);
+        }
+    }
     void persistedMasterPoints()
     {
         ProjectFixture f; QVERIFY(f.init());
@@ -138,6 +176,7 @@ private slots:
             QVERIFY(n->message().contains("不使用"));
         }
         if (!client) {
+            n->addChannel(); QCOMPARE(n->channelCount(), 1);
             n->setField("port104", 1404); n->setChannel(0, true, "127.0.0.1"); n->connect104();
             QCOMPARE(n->fields(), fields); QCOMPARE(n->channels(), channels); QVERIFY(!n->busy()); QVERIFY(!n->active104());
             QVERIFY(n->message().contains("不使用"));
@@ -164,6 +203,36 @@ private slots:
         QVERIFY2(warnings.isEmpty(), warnings.isEmpty() ? "" : qPrintable(warnings.first().toString()));
         imports.closeProject(); QVERIFY(!n->channel104Supported()); QVERIFY(!n->serverSupported());
     }
+    void channelAdditionAndReload()
+    {
+        ProjectFixture f; QVERIFY(configure(f)); ImportPageState imports;
+        auto *n = network(imports);
+        n->addChannel(); QCOMPARE(n->channelCount(), 1);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
+        QCOMPARE(n->channelCount(), 1);
+        QVERIFY(n->channels().first().toMap().value("enabled").toBool());
+        n->setChannel(-1, true, "invalid"); n->setChannel(4, true, "invalid");
+        QCOMPARE(n->channelCount(), 1);
+        for (int count = 2; count <= 4; ++count) {
+            n->addChannel(); QCOMPARE(n->channelCount(), count);
+            const auto channel = n->channels()[count - 1].toMap();
+            QVERIFY(channel.value("enabled").toBool()); QVERIFY(channel.value("ip").toString().isEmpty());
+        }
+        const auto full = n->channels(); n->addChannel();
+        QCOMPARE(n->channelCount(), 4); QCOMPARE(n->channels(), full);
+        n->connect104(); QVERIFY(!n->busy()); QVERIFY(!n->active104()); QVERIFY(!n->message().isEmpty());
+        imports.closeProject(); QCOMPARE(n->channelCount(), 1);
+        auto snapshot = ChannelConfigRepository::read(f.directory.path()); QVERIFY(snapshot.error.isEmpty());
+        snapshot.client.channels = {{"192.0.2.1", true}, {}, {"192.0.2.3", false}, {}};
+        QVERIFY(ChannelConfigRepository::save(f.directory.path(), snapshot.client, snapshot.server, false).isEmpty());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
+        QCOMPARE(n->channelCount(), 3); QCOMPARE(n->channels()[2].toMap().value("ip").toString(), QString("192.0.2.3"));
+        imports.closeProject();
+        snapshot.client.channels[2] = {}; snapshot.client.activeChannel = 3;
+        QVERIFY(ChannelConfigRepository::save(f.directory.path(), snapshot.client, snapshot.server, false).isEmpty());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
+        QCOMPARE(n->channelCount(), 4); QCOMPARE(n->fields().value("activeChannel").toInt(), 3);
+    }
     void defaultsServerPersistenceAndCancellation()
     {
         ProjectFixture f; QVERIFY(configure(f)); ImportPageState imports;
@@ -178,6 +247,8 @@ private slots:
         n->setField("sntpIp", "192.0.2.100"); n->setField("sntpCard", "eth0");
         n->startServer(); QTRY_VERIFY(!n->busy()); QVERIFY2(!n->preview().isEmpty(), qPrintable(n->message()));
         QVERIFY(n->protectsProject()); QVERIFY(!n->activeServer());
+        const int countBeforePreviewEdit = n->channelCount(); n->addChannel();
+        QCOMPARE(n->channelCount(), countBeforePreviewEdit);
         imports.closeProject(); QVERIFY(imports.hasProject());
         n->confirmNetwork(false); QVERIFY(!n->protectsProject()); QVERIFY(!n->activeServer());
         auto saved = ChannelConfigRepository::read(f.directory.path());
@@ -469,11 +540,29 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *addChannel = find(window->contentItem(), "btn_network_add_channel"); QVERIFY(addChannel);
+        auto *active = find(window->contentItem(), "cmb_network_active"); QVERIFY(active);
+        QTRY_COMPARE(active->property("count").toInt(), 1);
+        QVERIFY(!find(window->contentItem(), "le_network_104_1"));
+        for (int count = 2; count <= 4; ++count) {
+            QVERIFY(QMetaObject::invokeMethod(addChannel, "clicked"));
+            QTRY_COMPARE(active->property("count").toInt(), count);
+            QVERIFY(find(window->contentItem(), QString("le_network_104_%1").arg(count - 1)));
+        }
+        QVERIFY(!addChannel->isEnabled());
+        auto *dual = find(window->contentItem(), "btn_network_dual"); QVERIFY(dual);
+        QVERIFY(QMetaObject::invokeMethod(dual, "clicked")); QVERIFY(n->fields().value("dual").toBool());
+        QVERIFY(find(window->contentItem(), "cmb_network_card_b")->isVisible());
+        auto *single = find(window->contentItem(), "btn_network_single"); QVERIFY(single);
+        QVERIFY(QMetaObject::invokeMethod(single, "clicked")); QVERIFY(!n->fields().value("dual").toBool());
+        QVERIFY(!find(window->contentItem(), "cmb_network_card_b")->isVisible());
         auto *protocol = find(window->contentItem(), "btn_network_protocol"); QVERIFY(protocol); QVERIFY(!protocol->property("expanded").toBool());
         QVERIFY(QMetaObject::invokeMethod(protocol, "clicked")); QVERIFY(protocol->property("expanded").toBool());
         QVERIFY(QMetaObject::invokeMethod(protocol, "clicked"));
         auto *add = find(window->contentItem(), "btn_network_add_receiver"); QVERIFY(add); QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
-        QCOMPARE(n->receivers().size(), 3); n->removeReceiver(2);
+        QCOMPARE(n->receivers().size(), 3);
+        auto *remove = find(window->contentItem(), "btn_network_remove_receiver_2"); QVERIFY(remove);
+        QVERIFY(QMetaObject::invokeMethod(remove, "clicked")); QCOMPARE(n->receivers().size(), 2);
         auto *all = find(window->contentItem(), "btn_network_ied_all"); QVERIFY(all); QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
         QCOMPARE(n->fields().value("selectedCount").toInt(), 0); QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
         auto *start = find(window->contentItem(), "btn_network_start_server"); QVERIFY(start); QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
@@ -481,8 +570,15 @@ private slots:
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog); QVERIFY(dialog->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(dialog, "reject")); QVERIFY(n->preview().isEmpty());
         workflow.setTheme(2); QCoreApplication::processEvents(); workflow.setTheme(0);
+        imports.closeProject(); imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
         const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
-        if (!capture.isEmpty()) { window->resize(1920,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture)); }
+        if (!capture.isEmpty()) {
+            window->resize(1920,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture));
+            window->resize(1200,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".medium.png"));
+            n->setField("dual", true); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".dual.png"));
+            workflow.setTheme(2); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".dark.png"));
+            window->resize(820,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".narrow.png"));
+        }
         for (const auto &warning : warnings) qWarning() << warning;
         QCOMPARE(warnings.size(), 0);
     }

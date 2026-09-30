@@ -27,6 +27,9 @@ NetworkInterfaceInfo find(const QString &interfaceName);
 /// 仅按名称识别常见虚拟网卡，保持原网络配置页的过滤规则。
 bool isVirtualInterfaceName(const QString &name);
 
+/// 从快照中过滤虚拟/空名称并按系统名称去重，保留首条记录和未配置 IPv4 的接口。
+QVector<NetworkInterfaceInfo> physicalInterfaces(const QVector<NetworkInterfaceInfo> &interfaces);
+
 /// 返回供网络配置界面选择的物理网卡名。
 QStringList physicalInterfaceNames(bool requireIpv4 = false);
 

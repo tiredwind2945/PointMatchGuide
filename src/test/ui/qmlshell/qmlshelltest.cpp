@@ -1,5 +1,6 @@
 #include <QStandardPaths>
 #include "ui/qml/workflowstate.h"
+#include "ui/qml/filecontentstate.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "ui/widgets/quickwindowchrome.h"
 #include "ui/qml/importpagestate.h"
@@ -346,6 +347,83 @@ private slots:
         QCOMPARE(QSqlDatabase::connectionNames(), connections);
         QCOMPARE(currentCime(ProjectOverviewReader::read(directory.path())).value(QStringLiteral("version")).toString(), QStringLiteral("2"));
     }
+    void fileContentReaderAndFilters()
+    {
+        QTemporaryDir directory;
+        QVERIFY(createProject(directory.path(), QStringLiteral("点位工程"), true));
+        QVERIFY(executeSql(directory.path(), "INSERT INTO ied(id,name) VALUES(1,'IED_A'),(2,'IED_B'),(3,'EMPTY')"));
+        QVERIFY(executeSql(directory.path(), "INSERT INTO scd_point(project_id,ied_id,ied_name,point_type,reference,description) VALUES(1,1,'IED_A',1,'IED_A/Alarm.stVal','报警'),(1,2,'IED_B',2,'IED_B/Voltage.mag','电压')"));
+        QVERIFY(executeSql(directory.path(), "UPDATE rcd_point SET name='Alarm',reference='IED_A/Alarm.stVal',negative=1 WHERE id=1"));
+        QVERIFY(executeSql(directory.path(), "INSERT INTO rcd_merged_member(project_id,rcd_point_id,sequence_no,reference,is_selected) VALUES(1,1,1,'IED_A/member.stVal',1)"));
+        QVERIFY(executeSql(directory.path(), "INSERT INTO project_file(file_type,version,file_name,file_path) VALUES(3,'1','model.e','/missing/model.e'),(4,'1','points.xlsx','/missing/points.xlsx')"));
+        QVERIFY(executeSql(directory.path(), "INSERT INTO master_point(project_id,master_point_no,name,point_type,ioa,asdu,ratio) VALUES(1,10,'电压',2,100,1,2.5)"));
+        QVERIFY(executeSql(directory.path(), "INSERT INTO cime_records(cime_type,mrid,name,path_name,file_md5) VALUES('Substation','station','测试站','/station','hash')"));
+        const auto connections = QSqlDatabase::connectionNames();
+        const auto scd = FileContentReader::read(directory.path(), 1);
+        QVERIFY2(scd.error.isEmpty(), qPrintable(scd.error));
+        QCOMPARE(scd.rows.size(), 2); QCOMPARE(scd.ieds.size(), 3);
+        QCOMPARE(scd.rows.first().cells.at(2), QStringLiteral("IED_A/Alarm.stVal"));
+        FileContentModel model;
+        model.replace(scd.rows);
+        model.filter(" voltage ", QStringLiteral("遥测"), "IED_B");
+        QCOMPARE(model.rowCount(), 1);
+        model.filter("Voltage", QStringLiteral("遥信"), "IED_B");
+        QCOMPARE(model.rowCount(), 0);
+        model.filter("", "", "EMPTY"); QCOMPARE(model.rowCount(), 0);
+        model.filter("", "", ""); QCOMPARE(model.rowCount(), 2);
+        QVERIFY(!model.data(model.index(99), Qt::UserRole + 1).isValid());
+        const auto rcd = FileContentReader::read(directory.path(), 2);
+        QVERIFY2(rcd.error.isEmpty(), qPrintable(rcd.error));
+        QCOMPARE(rcd.rows.size(), 3);
+        QCOMPARE(rcd.rows.first().cells.at(6), QStringLiteral("是"));
+        QVERIFY(rcd.rows.first().details.contains("IED_A/member.stVal"));
+        const auto master = FileContentReader::read(directory.path(), 4);
+        QVERIFY2(master.error.isEmpty(), qPrintable(master.error));
+        QCOMPARE(master.rows.size(), 1); QCOMPARE(master.rows.first().cells.at(5), QStringLiteral("2.5"));
+        const auto cime = FileContentReader::read(directory.path(), 3);
+        QVERIFY2(cime.error.isEmpty(), qPrintable(cime.error));
+        QCOMPARE(cime.rows.size(), 1); QCOMPARE(cime.rows.first().type, QStringLiteral("Substation"));
+        QVERIFY(executeSql(directory.path(), "DELETE FROM master_point"));
+        const auto empty = FileContentReader::read(directory.path(), 4);
+        QVERIFY(empty.error.isEmpty()); QVERIFY(empty.rows.isEmpty());
+        QVERIFY(!FileContentReader::read(directory.path(), 0).error.isEmpty());
+        QVERIFY(!FileContentReader::read(directory.filePath("missing"), 1).error.isEmpty());
+        QVERIFY(!QFileInfo::exists(directory.filePath("missing/project.db")));
+        QVERIFY(executeSql(directory.path(), "UPDATE project_file SET is_current=0 WHERE file_type=4"));
+        QVERIFY(!FileContentReader::read(directory.path(), 4).error.isEmpty());
+        QVERIFY(executeSql(directory.path(), "UPDATE project_file SET is_current=1 WHERE file_type=2"));
+        QVERIFY(!FileContentReader::read(directory.path(), 2).error.isEmpty());
+        QVERIFY(executeSql(directory.path(), "DROP TABLE scd_point"));
+        const auto broken = FileContentReader::read(directory.path(), 1);
+        QVERIFY(!broken.error.isEmpty()); QVERIFY(broken.rows.isEmpty()); QVERIFY(broken.ieds.isEmpty());
+        QCOMPARE(QSqlDatabase::connectionNames(), connections);
+    }
+    void fileContentRequestLifecycle()
+    {
+        QTemporaryDir directory;
+        QVERIFY(createProject(directory.path(), QStringLiteral("测试站"), true));
+        ImportPageState imports;
+        auto *content = qobject_cast<FileContentState *>(imports.fileContent());
+        QVERIFY(content);
+        content->openFile(2); QVERIFY(!content->error().isEmpty());
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy()); QVERIFY(imports.hasProject());
+        content->openFile(1);
+        content->openFile(2);
+        QTRY_VERIFY(!content->loading());
+        QVERIFY2(content->error().isEmpty(), qPrintable(content->error()));
+        QCOMPARE(content->total(), 3);
+        QCOMPARE(content->headers().first(), QStringLiteral("点号"));
+        content->openFile(2);
+        content->clear();
+        QTest::qWait(100);
+        QVERIFY(!content->loading()); QCOMPARE(content->total(), 0);
+        content->openFile(2);
+        imports.closeProject();
+        QTest::qWait(100);
+        QVERIFY(!content->loading()); QCOMPARE(content->total(), 0);
+        QVERIFY(content->headers().isEmpty());
+    }
     void windowTitleFollowsActiveProject()
     {
         WorkflowState state;
@@ -493,6 +571,24 @@ private slots:
             auto *path = dialog->findChild<QObject *>(QStringLiteral("txt_import_file_path"));
             QVERIFY(path);
             QCOMPARE(path->property("text").toString(), QStringLiteral("/current.rcd"));
+            auto *content = qobject_cast<FileContentState *>(imports.fileContent());
+            QVERIFY(content);
+            QTRY_VERIFY(!content->loading());
+            QVERIFY2(content->error().isEmpty(), qPrintable(content->error()));
+            QCOMPARE(content->total(), 3);
+            auto *pointsView = findItem(findItem, window->contentItem(), QStringLiteral("lsv_file_content_points"));
+            QVERIFY(pointsView);
+            QTRY_COMPARE(pointsView->property("count").toInt(), 3);
+            auto *searchField = dialog->findChild<QObject *>(QStringLiteral("le_file_content_search"));
+            QVERIFY(searchField);
+            searchField->setProperty("text", "no-such-point");
+            QTRY_COMPARE(pointsView->property("count").toInt(), 0);
+            searchField->setProperty("text", "");
+            QTRY_COMPARE(pointsView->property("count").toInt(), 3);
+            if (cycle == 0 && qEnvironmentVariableIsSet("PMG_QML_CONTENT_CAPTURE")) {
+                QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(qEnvironmentVariable("PMG_QML_CONTENT_CAPTURE")));
+            }
             QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
             imports.importCime(QUrl::fromLocalFile(cime));
             QVERIFY(imports.importing());
@@ -517,6 +613,23 @@ private slots:
                         state.setCurrentPage(page);
                         QTest::qWait(30);
                         QVERIFY(window->isVisible());
+                        auto *context = root->findChild<QObject *>(QStringLiteral("row_project_context"));
+                        QVERIFY(!context);
+                        if (page == 0) {
+                            auto *viewport = findItem(findItem, window->contentItem(), QStringLiteral("view_import_files"));
+                            QVERIFY(viewport);
+                            qreal totalHeight = 0;
+                            for (int index = 0; index < 4; ++index) {
+                                auto *card = findItem(findItem, window->contentItem(), QStringLiteral("card_import_file_%1").arg(index));
+                                QVERIFY(card);
+                                QVERIFY(card->height() >= card->implicitHeight());
+                                totalHeight += card->height();
+                            }
+                            const qreal available = viewport->property("availableHeight").toReal();
+                            QVERIFY(totalHeight >= available - 1);
+                            if (size.width() >= 1052)
+                                QVERIFY(qAbs(totalHeight - available) < 2);
+                        }
                         if (!captureDirectory.isEmpty())
                             QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/page%1-%2.png").arg(page).arg(size.width())));
                     }

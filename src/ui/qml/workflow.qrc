@@ -1,8 +1,13 @@
 <RCC><qresource prefix="/qml"><file>accountpanel.qml</file></qresource><qresource prefix="/qml"><file>logexportdialog.qml</file></qresource><qresource prefix="/qml"><file>logwindow.qml</file></qresource><qresource prefix="/qml"><file>masterstationpage.qml</file></qresource><qresource prefix="/qml"><file>projectmodepicker.qml</file><file alias="projectmanager.qml">projectmanager.qml</file><file alias="reportpage.qml">reportpage.qml</file>
 <file alias="backendverificationpage.qml">backendverificationpage.qml</file>
 <file alias="simulationpage.qml">simulationpage.qml</file>
+<file alias="assets/networktransfer.svg">../../resources/network/transfer.svg</file>
+<file alias="assets/networkserver.svg">../../resources/network/server.svg</file>
+<file alias="assets/networktransferdark.svg">../../resources/network/transferdark.svg</file>
+<file alias="assets/networkserverdark.svg">../../resources/network/serverdark.svg</file>
 <file alias="networkpage.qml">networkpage.qml</file>
 <file alias="validationpage.qml">validationpage.qml</file>
+<file>filecontentdialog.qml</file>
 <file alias="importpage.qml">importpage.qml</file>
 <file alias="assets/mode/stationremotecheck.png">../../resources/mode/stationremotecheck.png</file>
 <file alias="assets/mode/masterstationsimulation.png">../../resources/mode/masterstationsimulation.png</file>
@@ -15,6 +20,8 @@
 <file alias="assets/documentcime.svg">../../resources/import/documentcime.svg</file>
 <file alias="assets/locationgold.svg">../../resources/import/locationgold.svg</file>
 <file alias="assets/document.svg">../../resources/import/document.svg</file>
+<file alias="controls/spinbox.qml">../widgets/qml/spinbox.qml</file>
+<file alias="controls/scrollbar.qml">../widgets/qml/scrollbar.qml</file>
 <file alias="controls/checkbox.qml">../widgets/qml/checkbox.qml</file>
 <file alias="assets/chevrondown.svg">../../resources/theme/chevrondown.svg</file>
 <file alias="assets/chevrondowndark.svg">../../resources/login/chevrondown.svg</file>
@@ -38,7 +45,7 @@
 <file alias="assets/info.svg">../../resources/import/info.svg</file>
 <file alias="assets/eye.svg">../../resources/import/eye.svg</file>
 <file alias="workflowshell.qml">workflowshell.qml</file>
-<file alias="assets/wiscomlogo.png">../../resources/logo/wiscomlogo.png</file>
+<file alias="assets/wiscomlogo.svg">../../resources/logo/wiscomlogo.svg</file>
 <file alias="assets/log.svg">../../resources/theme/log.svg</file>
 <file alias="assets/palette.svg">../../resources/theme/palette.svg</file>
 <file alias="assets/help.svg">../../resources/theme/help.svg</file>

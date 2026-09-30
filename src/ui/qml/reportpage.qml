@@ -100,20 +100,22 @@ ColumnLayout {
                     syncView: table; Layout.fillWidth: true; clip: true
                     delegate: Rectangle {
                         required property var display
-                        implicitHeight: 46; implicitWidth: 180; color: page.colors.dark ? "#23334c" : "#f0f4fa"; border.color: page.colors.edge
+                        implicitHeight: 46; implicitWidth: 180; color: page.colors.dark ? "#23334c" : "#edf6ff"; border.color: page.colors.edge
                         Label { anchors.fill: parent; anchors.margins: 8; text: display; font.pixelSize: 13; color: page.colors.muted; verticalAlignment: Text.AlignVCenter }
                     }
                 }
                 TableView {
                     id: table; objectName: "tbv_report_results"; Layout.fillWidth: true; Layout.fillHeight: true; clip: true; model: page.report.table
-                    columnSpacing: 1; rowSpacing: 1
+                    columnSpacing: 0; rowSpacing: 0
                     columnWidthProvider: function(column) {return [90,Math.max(230,(table.width-767)/2),100,120,120,100,Math.max(250,(table.width-767)/2),230][column]}
                     rowHeightProvider: function(row) {return 46}
-                    ScrollBar.vertical: ScrollBar {} ScrollBar.horizontal: ScrollBar {}
+                    ScrollBar.vertical: Ui.ScrollBar { colors: page.colors } ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors }
                     delegate: Rectangle {
                         required property int row
                         required property var display
-                        implicitHeight: 46; implicitWidth: 180; color: row%2 ? (page.colors.dark ? "#182940" : "#f7f9fc") : page.colors.surface
+                        implicitHeight: 46; implicitWidth: 180; color: cellHover.hovered ? (page.colors.dark ? "#294363" : "#e8f3ff") : row%2 ? (page.colors.dark ? "#182940" : "#f7faff") : page.colors.surface
+                        HoverHandler { id: cellHover }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge; opacity: 0.5 }
                         Label { anchors.fill: parent; anchors.margins: 8; text: display; elide: Text.ElideRight; color: display==="通过" ? "#248360" : display==="异常" || display==="超时" ? "#cc5353" : page.colors.ink; verticalAlignment: Text.AlignVCenter }
                         MouseArea { anchors.fill: parent; onDoubleClicked: {page.report.showDetails(row);details.open()} }
                     }

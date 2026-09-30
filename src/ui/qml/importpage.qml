@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import "controls" as Ui
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -29,12 +30,15 @@ ColumnLayout {
     }
     Label { Layout.fillWidth: true; visible: text.length>0; text: page.imports.projects.historyError; color: page.colors.accent; wrapMode: Text.Wrap }
     ScrollView {
+        id: fileViewport
+        objectName: "view_import_files"
         Layout.fillWidth: true
         Layout.fillHeight: true
         contentWidth: availableWidth
         clip: true
         ColumnLayout {
-            width: parent.width
+            width: fileViewport.availableWidth
+            height: Math.max(implicitHeight, fileViewport.availableHeight)
             spacing: 0
             Repeater {
                 model: page.imports.files
@@ -44,8 +48,12 @@ ColumnLayout {
                     required property int index
                     readonly property bool compact: page.width < 1052
                     readonly property color fileColor: ["#1677ff", "#00b982", "#f5a623", "#7950e8"][index]
+                    objectName: "card_import_file_" + index
                     Layout.fillWidth: true
-                    implicitHeight: compact ? 286 : page.width >= 1552 ? (index === 0 ? 195 : 185) : (index === 0 ? 178 : 164)
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: implicitHeight
+                    Layout.preferredHeight: 1
+                    implicitHeight: compact ? 266 : 144
                     color: page.colors.surface
                     topLeftRadius: index === 0 ? 10 : 0
                     topRightRadius: index === 0 ? 10 : 0
@@ -121,10 +129,29 @@ ColumnLayout {
                             Layout.fillWidth: true
                             Layout.preferredWidth: card.compact ? 290 : importGrid.unitWidth * 1.12
                             Layout.maximumWidth: card.compact ? -1 : importGrid.unitWidth * 1.12
-                            implicitHeight: 112
+                            implicitHeight: 96
                             radius: 7
                             color: "transparent"
-                            border.color: page.colors.edge
+                            Shape {
+                                id: statisticsOutline
+                                anchors.fill: parent
+                                ShapePath {
+                                    strokeColor: page.colors.edge
+                                    strokeWidth: 1
+                                    strokeStyle: ShapePath.DashLine
+                                    dashPattern: [4, 3]
+                                    fillColor: "transparent"
+                                    startX: 7.5; startY: 0.5
+                                    PathLine { x: statisticsOutline.width - 7.5; y: 0.5 }
+                                    PathQuad { x: statisticsOutline.width - 0.5; y: 7.5; controlX: statisticsOutline.width - 0.5; controlY: 0.5 }
+                                    PathLine { x: statisticsOutline.width - 0.5; y: statisticsOutline.height - 7.5 }
+                                    PathQuad { x: statisticsOutline.width - 7.5; y: statisticsOutline.height - 0.5; controlX: statisticsOutline.width - 0.5; controlY: statisticsOutline.height - 0.5 }
+                                    PathLine { x: 7.5; y: statisticsOutline.height - 0.5 }
+                                    PathQuad { x: 0.5; y: statisticsOutline.height - 7.5; controlX: 0.5; controlY: statisticsOutline.height - 0.5 }
+                                    PathLine { x: 0.5; y: 7.5 }
+                                    PathQuad { x: 7.5; y: 0.5; controlX: 0.5; controlY: 0.5 }
+                                }
+                            }
                             GridLayout {
                                 anchors.fill: parent; anchors.margins: 7
                                 columns: 2; columnSpacing: 4; rowSpacing: 4
@@ -142,10 +169,14 @@ ColumnLayout {
                                             Rectangle { width: 16; height: 16; radius: 8; color: page.colors.dark ? "#294363" : "#eef5ff"
                                                 Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: ["#1677ff", "#00b982", "#f5a623", "#7950e8"][index] }
                                             }
-                                            Column {
+                                            Label { text: modelData; font.pixelSize: 13; color: page.colors.muted }
+                                            Label {
+                                                objectName: "lbl_import_count_" + card.modelData.fileType + "_" + index
                                                 Layout.fillWidth: true
-                                                Label { text: modelData; font.pixelSize: 13; color: page.colors.muted }
-                                                Label { objectName: "lbl_import_count_" + card.modelData.fileType + "_" + index; text: String(card.modelData.counts[modelData] ?? 0); font.pixelSize: 18; font.weight: Font.DemiBold; color: page.colors.ink }
+                                                text: String(card.modelData.counts[modelData] ?? 0)
+                                                horizontalAlignment: Text.AlignRight
+                                                elide: Text.ElideRight
+                                                font.pixelSize: 18; font.weight: Font.DemiBold; color: page.colors.ink
                                             }
                                         }
                                     }
@@ -182,17 +213,6 @@ ColumnLayout {
                                 colors: page.colors
                                 Layout.fillWidth: true
                                 implicitHeight: 42
-                                objectName: "btn_file_details_" + card.index
-                                text: "查看"
-                                outlined: true
-                                icon.source: "qrc:/qml/assets/eye.svg"
-                                enabled: card.modelData.loaded && !page.imports.busy
-                                onClicked: { details.file = card.modelData; details.open() }
-                            }
-                            Ui.Button {
-                                colors: page.colors
-                                Layout.fillWidth: true
-                                implicitHeight: 42
                                 objectName: "btn_import_file_" + card.modelData.fileType
                                 text: card.modelData.loaded ? "重新导入" : "导入"
                                 outlined: !card.modelData.loaded
@@ -201,6 +221,17 @@ ColumnLayout {
                                 ToolTip.visible: hovered
                                 ToolTip.text: card.modelData.title + " 导入"
                                 onClicked: { page.selectedFileType = card.modelData.fileType; fileDialog.open() }
+                            }
+                            Ui.Button {
+                                colors: page.colors
+                                Layout.fillWidth: true
+                                implicitHeight: 42
+                                objectName: "btn_file_details_" + card.index
+                                text: "查看"
+                                outlined: true
+                                icon.source: "qrc:/qml/assets/eye.svg"
+                                enabled: card.modelData.loaded && !page.imports.busy
+                                onClicked: details.showFile(card.modelData)
                             }
                         }
                     }
@@ -315,7 +346,7 @@ ColumnLayout {
                 Layout.fillHeight: true
                 clip: true
                 model: page.imports.iedChoices
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                 delegate: Ui.CheckBox { colors: page.colors;
                     required property int index
                     required property var modelData
@@ -396,30 +427,13 @@ ColumnLayout {
             }
         }
     }
-    Dialog {
+    Loader {
         id: details
-        objectName: "dlg_import_file"
-        property var file: ({})
-        title: (file.title || "") + " · 文件信息"
-        anchors.centerIn: parent
-        width: Math.min(640, Math.max(320, page.width - 32))
-        modal: true
-        standardButtons: Dialog.Close
-        ColumnLayout {
-            width: parent.width
-            spacing: 12
-            Label { text: "文件名：" + (details.file.fileName || ""); color: page.colors.ink; Layout.fillWidth: true; wrapMode: Text.Wrap }
-            Label { text: "版本：" + (details.file.version || ""); color: page.colors.ink }
-            Label { text: "导入时间：" + (details.file.importTime || ""); color: page.colors.ink }
-            Label { text: "数据库记录的文件路径"; color: page.colors.muted }
-            TextArea {
-                objectName: "txt_import_file_path"
-                Layout.fillWidth: true
-                text: details.file.filePath || ""
-                readOnly: true
-                selectByMouse: true
-                wrapMode: TextEdit.WrapAnywhere
-            }
+        visible: false
+        function showFile(file) {
+            if (!item) setSource("qrc:/qml/filecontentdialog.qml", {"state": page.imports.fileContent, "colors": page.colors, "parent": page.Overlay.overlay})
+            if (item) item.showFile(file)
         }
+        function close() { if (item) item.close() }
     }
 }

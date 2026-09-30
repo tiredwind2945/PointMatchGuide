@@ -1,4 +1,5 @@
 #include "platform/network/common/networkinterfacequery.h"
+#include <QSet>
 
 namespace NetworkInterfaceQuery {
 
@@ -24,6 +25,19 @@ bool isVirtualInterfaceName(const QString &name)
             return true;
     }
     return false;
+}
+
+QVector<NetworkInterfaceInfo> physicalInterfaces(const QVector<NetworkInterfaceInfo> &interfaces)
+{
+    QVector<NetworkInterfaceInfo> result;
+    QSet<QString> names;
+    for (const auto &info : interfaces) {
+        if (info.name.trimmed().isEmpty() || isVirtualInterfaceName(info.name) || names.contains(info.name))
+            continue;
+        names.insert(info.name);
+        result.append(info);
+    }
+    return result;
 }
 
 QStringList physicalInterfaceNames(bool requireIpv4)

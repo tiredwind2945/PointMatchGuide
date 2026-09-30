@@ -168,10 +168,13 @@ QVariantList ValidationPageState::rows() const
 int ValidationPageState::totalRows() const { return m_tab == 2 ? m_batch.coherence.size() : summaryRows().size(); }
 QVariantMap ValidationPageState::stats() const
 {
-    int issues = m_batch.files.errorCount, warnings = m_batch.files.warningCount;
-    for (const auto &r : m_batch.coherence) issues += isIssue(r.role);
+    int problemPoints = 0;
+    for (const auto &r : m_batch.coherence) problemPoints += isIssue(r.role);
+    const int issues = m_batch.files.errorCount + problemPoints;
+    const int warnings = m_batch.files.warningCount;
     return {{"files", m_batch.snapshot.categories.size()}, {"errors", issues}, {"warnings", warnings},
-            {"points", m_batch.coherence.size()}};
+            {"points", m_batch.coherence.size()}, {"fileErrors", m_batch.files.errorCount},
+            {"problemPoints", problemPoints}};
 }
 QString ValidationPageState::conclusion() const
 {

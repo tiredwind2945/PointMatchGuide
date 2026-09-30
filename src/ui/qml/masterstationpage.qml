@@ -131,7 +131,7 @@ ColumnLayout {
                 id: list
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                 model: page.monitor.table
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                 delegate: Rectangle {
                     id: pointRow
                     required property int index
@@ -183,7 +183,7 @@ ColumnLayout {
                 objectName: "list_master_records"
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                 model: page.diagnostics.table
-                ScrollBar.vertical: ScrollBar {}
+                ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                 onCountChanged: { if (followRecords.checked) positionViewAtEnd() }
                 delegate: Rectangle {
                     id: record

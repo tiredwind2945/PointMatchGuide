@@ -1,4 +1,5 @@
 import QtQuick
+import "controls" as Ui
 import QtQuick.Controls
 import QtQuick.Layouts
 
@@ -12,7 +13,7 @@ Dialog {
     width: Math.min(1360, parent.width - 48)
     height: Math.min(800, parent.height - 48)
     title: "运行日志"
-    footer: DialogButtonBox { Button { text: "关闭"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: dialog.close() } }
+    footer: DialogButtonBox { Ui.Button { colors: dialog.colors; text: "关闭"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: dialog.close() } }
     closePolicy: Popup.CloseOnEscape
     background: Rectangle { color: dialog.colors.surface; radius: 8; border.color: dialog.colors.edge }
     function applyFilter() { state.filter(level.currentIndex - 1, category.text, search.text) }
@@ -24,16 +25,16 @@ Dialog {
             color: dialog.colors.muted; wrapMode: Text.Wrap
         }
         RowLayout {
-            ComboBox { id: level; objectName: "cmb_log_level"; model: ["全部级别", "Debug", "Info", "Warning", "Error"]; onActivated: dialog.applyFilter(); Layout.preferredWidth: 130 }
-            TextField { id: category; objectName: "le_log_category"; placeholderText: "筛选模块"; color: dialog.colors.ink; placeholderTextColor: dialog.colors.muted; onTextChanged: dialog.applyFilter(); Layout.preferredWidth: 160 }
-            TextField { id: search; objectName: "le_log_search"; placeholderText: "搜索日志内容"; color: dialog.colors.ink; placeholderTextColor: dialog.colors.muted; onTextChanged: dialog.applyFilter(); Layout.fillWidth: true }
-            CheckBox { id: follow; text: "跟随最新"; checked: true }
+            Ui.Combo { colors: dialog.colors; id: level; objectName: "cmb_log_level"; model: ["全部级别", "Debug", "Info", "Warning", "Error"]; onActivated: dialog.applyFilter(); Layout.preferredWidth: 130 }
+            Ui.Field { colors: dialog.colors; id: category; objectName: "le_log_category"; placeholderText: "筛选模块"; color: dialog.colors.ink; placeholderTextColor: dialog.colors.muted; onTextChanged: dialog.applyFilter(); Layout.preferredWidth: 160 }
+            Ui.Field { colors: dialog.colors; id: search; objectName: "le_log_search"; placeholderText: "搜索日志内容"; color: dialog.colors.ink; placeholderTextColor: dialog.colors.muted; onTextChanged: dialog.applyFilter(); Layout.fillWidth: true }
+            Ui.CheckBox { colors: dialog.colors; id: follow; text: "跟随最新"; checked: true }
         }
         RowLayout {
             Label { text: "显示 " + dialog.state.visibleCount + " / " + dialog.state.count + " 条" + (dialog.state.dropped ? " · 已淘汰 " + dialog.state.dropped + " 条" : ""); color: dialog.colors.muted }
             Item { Layout.fillWidth: true }
-            Button { objectName: "btn_log_copy"; text: "复制筛选结果"; enabled: dialog.state.visibleCount > 0; onClicked: dialog.state.copyVisible() }
-            Button { objectName: "btn_log_clear"; text: "清空视图"; enabled: dialog.state.count > 0; onClicked: dialog.state.clear() }
+            Ui.Button { colors: dialog.colors; objectName: "btn_log_copy"; text: "复制筛选结果"; enabled: dialog.state.visibleCount > 0; onClicked: dialog.state.copyVisible() }
+            Ui.Button { colors: dialog.colors; objectName: "btn_log_clear"; text: "清空视图"; enabled: dialog.state.count > 0; onClicked: dialog.state.clear() }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: dialog.colors.edge }
         RowLayout {
@@ -47,7 +48,7 @@ Dialog {
             id: records
             Layout.fillWidth: true; Layout.fillHeight: true; clip: true
             model: dialog.state.table
-            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.vertical: Ui.ScrollBar { colors: dialog.colors }
             onCountChanged: if (dialog.visible && follow.checked) Qt.callLater(positionViewAtEnd)
             delegate: Rectangle {
                 id: entry

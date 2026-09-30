@@ -1,5 +1,6 @@
 #include "networkpagestate.h"
 #include "importpagestate.h"
+#include "platform/network/common/networkinterfacequery.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "platform/network/common/iec61850dualnetworkpolicy.h"
 #include <QtConcurrentRun>
@@ -113,7 +114,7 @@ void NetworkPageState::reload()
 {
     ++m_generation;
     if (m_loading) return;
-    m_ready = false; m_config = {}; m_selectedIeds.clear(); m_preview.clear();
+    m_ready = false; m_channelCount = 1; m_config = {}; m_selectedIeds.clear(); m_preview.clear();
     m_receivers = Iec61850ReceiverConfigPolicy::defaults();
     if (!m_imports->hasProject()) { m_message.clear(); emit changed(); return; }
     m_loading = true; m_loadGeneration = m_generation;
@@ -129,6 +130,10 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
     auto &client = m_config.client;
     if (client.channels.isEmpty()) client.channels = {{client.remoteIp, true}, {}, {}, {}};
     client.channels.resize(4); client.activeChannel = qBound(0, client.activeChannel, 3);
+    m_channelCount = client.activeChannel + 1;
+    for (int i = 0; i < client.channels.size(); ++i)
+        if (client.channels[i].enabled || !client.channels[i].remoteIp.isEmpty())
+            m_channelCount = qMax(m_channelCount, i + 1);
     QStringList names; for (const auto &ied : snapshot.ieds) names << ied.value("name").toString();
     m_selectedIeds = Iec61850DualNetworkPolicy::resolveSelectedIeds(names, snapshot.server.selectedIeds);
     m_receivers = Iec61850ReceiverConfigPolicy::defaults();
@@ -184,18 +189,28 @@ void NetworkPageState::refreshInterfaces()
 {
     if (busy() || activeServer()) return;
     m_interfaces.clear();
+    QVector<NetworkInterfaceInfo> interfaces;
     for (const auto &card : QNetworkInterface::allInterfaces()) {
-        if (card.flags().testFlag(QNetworkInterface::IsLoopBack)) continue;
-        QString ip, mask;
-        for (const auto &address : card.addressEntries()) if (address.ip().protocol() == QAbstractSocket::IPv4Protocol) {
-            ip = address.ip().toString(); mask = address.netmask().toString(); break;
-        }
+        if (card.flags().testFlag(QNetworkInterface::IsLoopBack)
+            || NetworkInterfaceQuery::isVirtualInterfaceName(card.name())
+            || NetworkInterfaceQuery::isVirtualInterfaceName(card.humanReadableName())) continue;
+        NetworkInterfaceInfo info;
 #ifdef Q_OS_WIN
-        const QString interfaceName = card.humanReadableName();
+        info.name = card.humanReadableName();
 #else
-        const QString interfaceName = card.name();
+        info.name = card.name();
 #endif
-        m_interfaces.append(QVariantMap{{"name", interfaceName}, {"title", card.humanReadableName() + " · " + card.name()}, {"ip", ip}, {"mask", mask}});
+        for (const auto &address : card.addressEntries()) {
+            if (address.ip().protocol() != QAbstractSocket::IPv4Protocol) continue;
+            info.ip = address.ip().toString();
+            info.netmask = address.netmask().toString();
+            break;
+        }
+        interfaces.append(info);
+    }
+    for (const auto &info : NetworkInterfaceQuery::physicalInterfaces(interfaces)) {
+        m_interfaces.append(QVariantMap{{"name", info.name}, {"title", info.name},
+                                       {"ip", info.ip}, {"mask", info.netmask}});
     }
     emit changed();
 }
@@ -209,7 +224,7 @@ void NetworkPageState::setField(const QString &key, const QVariant &value)
     else if (key == "asdu") c.asdu = number;
     else if (key == "timeout") c.timeout = number;
     else if (key == "format") c.scoFormat = number;
-    else if (key == "activeChannel") { if (number < 0 || number >= 4) return; c.activeChannel = number; }
+    else if (key == "activeChannel") { if (number < 0 || number >= 4) return; c.activeChannel = number; m_channelCount = qMax(m_channelCount, number + 1); }
     else if (key == "dual") s.dualNetworkEnabled = value.toBool();
     else if (key == "side") { if (text != "A" && text != "B") return; s.netType = text; }
     else if (key == "netcard" || key == "netcardB") {
@@ -232,10 +247,18 @@ void NetworkPageState::setField(const QString &key, const QVariant &value)
     else return;
     emit changed();
 }
+void NetworkPageState::addChannel()
+{
+    if (!editable(false) || m_channelCount >= 4) return;
+    m_config.client.channels[m_channelCount++] = {QString(), true};
+    emit changed();
+}
 void NetworkPageState::setChannel(int index, bool enabled, const QString &ip)
 {
     if (!editable(false) || index < 0 || index >= 4) return;
-    m_config.client.channels[index] = {ip.trimmed(), enabled}; emit changed();
+    m_config.client.channels[index] = {ip.trimmed(), enabled};
+    m_channelCount = qMax(m_channelCount, index + 1);
+    emit changed();
 }
 void NetworkPageState::setReceiver(int index, const QString &key, const QString &value)
 {

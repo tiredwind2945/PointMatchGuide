@@ -88,7 +88,7 @@ Dialog {
                             id: recentList; objectName: "lsv_recent_projects"
                             Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                             model: dialog.projects.recentProjects
-                            ScrollBar.vertical: ScrollBar {}
+                            ScrollBar.vertical: Ui.ScrollBar { colors: dialog.colors }
                             delegate: ItemDelegate {
                                 id: recent
                                 required property var modelData
@@ -127,13 +127,13 @@ Dialog {
                         ScrollView {
                             Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth; clip: true
                             ColumnLayout {
-                                width: parent.width; spacing: 20
-                                Label { objectName: "lbl_project_preview_name"; Layout.fillWidth: true; Layout.topMargin: 20; text: dialog.details.name || (dialog.projects.previewBusy ? "正在读取工程…" : "选择一个工程"); elide: Text.ElideRight; font.pixelSize: dialog.compact ? 28 : 40; font.bold: true; color: dialog.colors.ink }
+                                width: parent.width; spacing: 12
+                                Label { objectName: "lbl_project_preview_name"; Layout.fillWidth: true; Layout.topMargin: 20; text: dialog.details.name || (dialog.projects.previewBusy ? "正在读取工程…" : "选择一个工程"); elide: Text.ElideRight; font.pixelSize: 24; font.bold: true; color: dialog.colors.ink }
                                 Label { Layout.fillWidth: true; visible: text.length > 0; text: dialog.projects.previewError; wrapMode: Text.Wrap; color: "#c65050" }
                                 GridLayout {
                                     visible: !!dialog.details.name
-                                    Layout.fillWidth: true; Layout.topMargin: 10; Layout.bottomMargin: 18
-                                    columns: dialog.compact ? 1 : 2; columnSpacing: 32; rowSpacing: 26
+                                    Layout.fillWidth: true; Layout.bottomMargin: 18
+                                    columns: dialog.compact ? 1 : 2; columnSpacing: 32; rowSpacing: 12
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "变电站"; value: dialog.details.station || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "电压等级"; value: dialog.details.voltage || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "对点模式"; value: dialog.details.mode || "" }
@@ -141,7 +141,6 @@ Dialog {
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "创建时间"; value: dialog.details.createdAt || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "最后修改"; value: dialog.details.modifiedAt || ""; ToolTip.text: "工程数据库文件的修改时间"; ToolTip.visible: modifiedHover.hovered; HoverHandler { id: modifiedHover } }
                                 }
-                                Rectangle { Layout.fillWidth: true; height: 1; color: dialog.colors.edge }
                                 Label { text: "工程资料"; color: dialog.colors.ink; font.pixelSize: 19; font.bold: true }
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 0; visible: !!dialog.details.name

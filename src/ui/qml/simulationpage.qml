@@ -62,7 +62,7 @@ ColumnLayout {
                     Column { spacing: 5; Label { text: "范围"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: scope; model: ["全部 RCD 点","仅自动关联","仅人工关联","仅未关联","仅未测","仅失败"]; onActivated: page.applyFilter() } }
                     Column { spacing: 5; Label { text: "类型"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: type; objectName: "cmb_simulation_type"; model: ["遥信","遥测","遥控","遥调"]; onActivated: page.applyFilter() } }
                     Column { spacing: 5; Label { text: "测试值"; color: page.colors.muted } Field { id: testValue; width: 110; height: 34; text: "50" } }
-                    Column { spacing: 5; Label { text: "间隔（ms）"; color: page.colors.muted } SpinBox { id: interval; implicitWidth: 110; implicitHeight: 34; background: Rectangle { radius: 6; color: page.colors.surface; border.color: page.colors.edge } from: 100; to: 10000; value: 400; stepSize: 100; editable: true } }
+                    Column { spacing: 5; Label { text: "间隔（ms）"; color: page.colors.muted } Ui.SpinBox { colors: page.colors; id: interval; implicitWidth: 110; implicitHeight: 34; from: 100; to: 10000; value: 400; stepSize: 100; editable: true } }
                 }
                 Row {
                     spacing: 8; topPadding: 22
@@ -87,7 +87,7 @@ ColumnLayout {
                         required property var display
                         required property int index
                         implicitWidth: table.columnWidthProvider(index); implicitHeight: 66
-                        color: page.colors.dark ? "#23334c" : "#f0f4fa"
+                        color: page.colors.dark ? "#23334c" : "#edf6ff"
                         border.color: page.colors.edge
                         Label {
                             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
@@ -123,11 +123,11 @@ ColumnLayout {
                     id: table; objectName: "tbv_simulation_points"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true; model: page.simulation.table
-                    columnSpacing: 1; rowSpacing: 1
+                    columnSpacing: 0; rowSpacing: 0
                     columnWidthProvider: function(column) { const base = [55,90,70,200,240,260,90,90,90,90,220][column] || 100; return base + ([3,4,5,10].includes(column) ? Math.max(0,table.width-1515)/4 : 0) }
                     rowHeightProvider: function(row) { return 35 }
-                    ScrollBar.horizontal: ScrollBar {}
-                    ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors }
+                    ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                     delegate: Rectangle {
                         required property int row
                         required property int column
@@ -135,7 +135,9 @@ ColumnLayout {
                         required property bool chosen
                         required property bool executable
                         implicitWidth: table.columnWidthProvider(column); implicitHeight: 35
-                        color: row%2 ? (page.colors.dark ? "#182940" : "#f7f9fc") : page.colors.surface
+                        color: cellHover.hovered ? (page.colors.dark ? "#294363" : "#e8f3ff") : row%2 ? (page.colors.dark ? "#182940" : "#f7faff") : page.colors.surface
+                        HoverHandler { id: cellHover }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge; opacity: 0.5 }
                         Ui.CheckBox { colors: page.colors; anchors.centerIn: parent; visible: column===0; checked: chosen; enabled: executable && !page.simulation.running; onClicked: page.simulation.selectRow(row,checked) }
                         Label { anchors.fill: parent; anchors.margins: 8; visible: column!==0; text: display; color: display==="通过" ? "#248360" : display==="失败" || display==="超时" ? "#cc5353" : page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font.pixelSize: 12 }
                         MouseArea { anchors.fill: parent; enabled: column!==0; onDoubleClicked: {page.simulation.showDetails(row); details.open()} }

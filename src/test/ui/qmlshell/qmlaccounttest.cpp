@@ -167,6 +167,7 @@ private slots:
         QTRY_VERIFY(!projectManager->property("visible").toBool());
         QVERIFY(window->property("workspaceReady").toBool());
         auto *network=qobject_cast<NetworkPageState*>(imports.network());QTRY_VERIFY(!network->busy());
+        const int channelCount=network->channelCount();network->addChannel();QCOMPARE(network->channelCount(),channelCount);
         const auto fields=network->fields();network->setField("asdu",99);QCOMPARE(network->fields(),fields);
         network->connect104();network->startServer();QVERIFY(!network->active104());QVERIFY(!network->activeServer());QVERIFY(!accounts->pending());
         imports.prepareImport(1,QUrl::fromLocalFile("/nonexistent.scd"));QVERIFY(!imports.importing());

@@ -33,7 +33,7 @@ ColumnLayout {
                     Label { text: "名称阈值"; color: page.colors.ink; anchors.verticalCenter: parent.verticalCenter }
                     Ui.Field { colors: page.colors; id: threshold; text: "0.5"; implicitWidth: 90; enabled: !page.backend.busy && !page.backend.capturing; selectByMouse: true }
                     Label { text: "时间窗（秒）"; color: page.colors.ink; anchors.verticalCenter: parent.verticalCenter }
-                    SpinBox { id: windowSeconds; from: 1; to: 3600; value: 60; editable: true; enabled: !page.backend.busy && !page.backend.capturing }
+                    Ui.SpinBox { colors: page.colors; id: windowSeconds; from: 1; to: 3600; value: 60; editable: true; enabled: !page.backend.busy && !page.backend.capturing }
                     Action { objectName: "btn_backend_verify"; text: page.backend.busy ? "处理中…" : "开始比对"; primary: true; enabled: page.backend.canVerify; onClicked: page.backend.verify(threshold.text.trim().length ? Number(threshold.text) : NaN,windowSeconds.value) }
                 }
             }
@@ -52,22 +52,24 @@ ColumnLayout {
                     delegate: Rectangle {
                         required property var display
                         implicitHeight: 40; implicitWidth: 180
-                        color: page.colors.dark ? "#23334c" : "#f0f4fa"; border.color: page.colors.edge
+                        color: page.colors.dark ? "#23334c" : "#edf6ff"; border.color: page.colors.edge
                         Label { anchors.fill: parent; anchors.margins: 8; text: display; color: page.colors.ink; font.bold: true; verticalAlignment: Text.AlignVCenter }
                     }
                 }
                 TableView {
                     id: table; objectName: "tbv_backend_results"
                     Layout.fillWidth: true; Layout.fillHeight: true; model: page.backend.table; clip: true
-                    columnSpacing: 1; rowSpacing: 1
+                    columnSpacing: 0; rowSpacing: 0
                     columnWidthProvider: function(column) { if(view.currentIndex===0) return [90,240,100,110,200,200,200,140,140,140,220,160,300][column]; return Math.max(160,(table.width-8)/table.columns) }
                     rowHeightProvider: function(row) { return 38 }
-                    ScrollBar.horizontal: ScrollBar {} ScrollBar.vertical: ScrollBar {}
+                    ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors } ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                     delegate: Rectangle {
                         required property int row
                         required property var display
                         implicitHeight: 38; implicitWidth: 180
-                        color: row%2 ? (page.colors.dark ? "#182940" : "#f7f9fc") : page.colors.surface
+                        color: cellHover.hovered ? (page.colors.dark ? "#294363" : "#e8f3ff") : row%2 ? (page.colors.dark ? "#182940" : "#f7faff") : page.colors.surface
+                        HoverHandler { id: cellHover }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge; opacity: 0.5 }
                         Label { anchors.fill: parent; anchors.margins: 8; text: display; color: display==="一致" ? "#248360" : display==="可疑" || display==="未找到" || display==="未映射" ? "#cc5353" : page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter }
                         MouseArea { anchors.fill: parent; onDoubleClicked: {page.backend.showDetails(row);details.open()} }
                     }

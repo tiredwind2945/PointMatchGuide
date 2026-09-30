@@ -4,6 +4,7 @@ import QtQuick.Controls as Controls
 Controls.Button {
     id: control
     required property QtObject colors
+    property bool focusBorder: true
     implicitHeight: 48
     implicitWidth: contentItem.implicitWidth + 40
     leftPadding: 20
@@ -19,7 +20,7 @@ Controls.Button {
     }
     background: Rectangle {
         color: control.hovered ? (control.colors.dark ? "#294363" : "#e9eff8") : "transparent"
-        border.color: control.activeFocus ? control.colors.accent : "transparent"
+        border.color: control.focusBorder && control.activeFocus ? control.colors.accent : "transparent"
         Rectangle {
             anchors.bottom: parent.bottom
             anchors.left: parent.left

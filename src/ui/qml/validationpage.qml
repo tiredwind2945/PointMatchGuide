@@ -10,47 +10,72 @@ ScrollView {
     required property QtObject workflow
     contentWidth: availableWidth
     clip: true
+    ScrollBar.vertical: Ui.ScrollBar { colors: viewport.colors }
 ColumnLayout {
     id: page
     width: viewport.availableWidth
-    height: Math.max(880, viewport.availableHeight)
+    // Only very short windows or expanded scope need page scrolling.
+    height: Math.max(implicitHeight, viewport.availableHeight)
     readonly property QtObject imports: viewport.imports
     readonly property QtObject colors: viewport.colors
     readonly property QtObject workflow: viewport.workflow
     readonly property QtObject validation: imports.validation
-    spacing: 18
-    RowLayout {
-        Layout.fillWidth: true
-        ColumnLayout {
-            spacing: 4
-            Label { text: "静态校验"; font.pixelSize: 19; font.bold: true; color: page.colors.ink }
-            Label { text: "检查工程文件与点表关联，为后续通信及动态验证做好准备。"; color: page.colors.muted }
-        }
-        Item { Layout.fillWidth: true }
-        Ui.Button { colors: page.colors; text: "管理工程文件"; onClicked: page.workflow.currentPage = 0 }
-        Ui.Button { colors: page.colors;
-            objectName: "btn_validate"
-            text: page.validation.running ? "校验中…" : page.validation.completed ? "重新校验" : "开始校验"
-            enabled: page.validation.canStart
-            onClicked: page.validation.start()
-            padding: 12
-            contentItem: Text { text: parent.text; color: "white"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-            background: Rectangle { radius: 6; color: parent.enabled ? page.colors.accent : page.colors.muted }
-        }
+    readonly property bool narrow: width < 1052
+    readonly property var loadedFiles: imports.files.filter(file => file.loaded)
+    property var columnWidths: []
+    function columnWidth(column) {
+        const available = Math.max(680, results.width)
+        const defaults = [available * 0.22, available * 0.18, 110, available * 0.60 - 220, 110]
+        return columnWidths[column] === undefined ? defaults[column] : columnWidths[column]
+    }
+    function resizeColumn(column, width) {
+        const updated = columnWidths.slice()
+        updated[column] = Math.max(64, Math.min(2000, width))
+        columnWidths = updated
+    }
+    readonly property real tableWidth: [0, 1, 2, 3, 4].reduce((sum, column) => sum + columnWidth(column), 0)
+    spacing: 10
+    component ResultText: Label {
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        ToolTip.visible: truncated && (hover.hovered || activeFocus)
+        ToolTip.text: text
+        HoverHandler { id: hover }
     }
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: sources.implicitHeight + 40
+        implicitHeight: sources.implicitHeight + 24
         color: page.colors.surface; radius: 8; border.color: page.colors.edge
         ColumnLayout {
             id: sources
-            anchors.fill: parent; anchors.margins: 20; spacing: 16
+            anchors.fill: parent; anchors.margins: 12; spacing: 10
             RowLayout {
                 Label { text: "本次校验范围"; font.bold: true; color: page.colors.ink }
-                Item { Layout.fillWidth: true }
-                Label { text: "基于当前已导入文件"; color: page.colors.muted }
+                Label {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    text: page.loadedFiles.length ? page.loadedFiles.map(file => file.title).join("、") + " · " + page.loadedFiles.length + " 类文件" : "尚未导入文件"
+                    color: page.colors.muted; elide: Text.ElideRight
+                }
+                Ui.Button {
+                    id: scopeToggle
+                    objectName: "btn_validation_scope"
+                    colors: page.colors
+                    checkable: true; checked: false
+                    flat: true; implicitHeight: 40
+                    text: checked ? "收起范围 ▴" : "展开范围 ▾"
+                    Accessible.name: checked ? "收起本次校验范围" : "展开本次校验范围"
+                }
+                Ui.Button {
+                    colors: page.colors; primary: true
+                    objectName: "btn_validate"
+                    text: page.validation.running ? "校验中…" : page.validation.completed ? "重新校验" : "开始校验"
+                    enabled: page.validation.canStart
+                    onClicked: page.validation.start()
+                }
             }
             RowLayout {
+                objectName: "panel_validation_scope_details"
+                visible: scopeToggle.checked
                 spacing: 12
                 Repeater {
                     model: page.imports.files
@@ -64,7 +89,7 @@ ColumnLayout {
                         ColumnLayout {
                             anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 8; spacing: 8
                             RowLayout {
-                                Label { text: modelData.title; font.bold: true; color: page.colors.ink }
+                                ResultText { text: modelData.title; font.bold: true; color: page.colors.ink }
                                 Item { Layout.fillWidth: true }
                                 Label { text: modelData.loaded ? "已导入" : "未导入"; color: modelData.loaded ? page.colors.accent : page.colors.muted }
                             }
@@ -83,30 +108,9 @@ ColumnLayout {
             }
         }
     }
-    RowLayout {
-        spacing: 18
-        Repeater {
-            model: [
-                {title: "已校验文件", value: page.validation.completed ? page.validation.stats.files : "—", color: page.colors.ink},
-                {title: "错误 / 问题点", value: page.validation.completed ? page.validation.stats.errors : "—", color: "#dc6464"},
-                {title: "警告", value: page.validation.completed ? page.validation.stats.warnings : "—", color: "#bd8627"},
-                {title: "已校验 RCD 点", value: page.validation.completed ? page.validation.stats.points : "—", color: page.colors.accent}]
-            delegate: Rectangle {
-                required property var modelData
-                Layout.fillWidth: true; Layout.preferredWidth: 1
-                implicitHeight: 100
-                color: page.colors.surface; border.color: page.colors.edge; radius: 8
-                ColumnLayout {
-                    anchors.fill: parent; anchors.margins: 20; spacing: 8
-                    Label { text: modelData.title; color: page.colors.muted }
-                    Label { text: String(modelData.value); font.pixelSize: 25; font.bold: true; color: modelData.color }
-                }
-            }
-        }
-    }
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: conclusionRow.implicitHeight + 36
+        implicitHeight: Math.max(conclusionRow.implicitHeight, conclusionStats.implicitHeight) + 36
         color: page.validation.stats.errors > 0 ? (page.colors.dark ? "#3c2b2d" : "#fff5e9") : (page.colors.dark ? "#213854" : "#eaf1fc")
         border.color: "transparent"
         radius: 8
@@ -115,30 +119,68 @@ ColumnLayout {
             anchors.fill: parent; anchors.margins: 18; spacing: 12
             BusyIndicator { visible: page.validation.running; running: visible; Layout.preferredWidth: 30; Layout.preferredHeight: 30 }
             ColumnLayout {
-                Layout.fillWidth: true; spacing: 4
-                Label { text: page.validation.conclusion; font.bold: true; color: page.colors.ink }
-                Label { Layout.fillWidth: true; text: page.validation.status || "完成工程文件导入后，开始校验。"; color: page.colors.muted; wrapMode: Text.Wrap }
+                Layout.preferredWidth: Math.max(120, conclusionRow.width - conclusionStats.width - 24)
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: Layout.preferredWidth
+                spacing: 4
+                Label { Layout.fillWidth: true; text: page.validation.conclusion; font.bold: true; color: page.colors.ink; wrapMode: Text.Wrap }
+                Label { visible: !page.narrow || page.validation.running; Layout.fillWidth: true; text: page.validation.status || "完成工程文件导入后，开始校验。"; color: page.colors.muted; wrapMode: Text.Wrap }
             }
-            Ui.Button { colors: page.colors;
-                objectName: "btn_validation_issues"
-                visible: page.validation.completed && (page.validation.stats.errors > 0 || page.validation.stats.warnings > 0)
-                text: "定位问题 →"
-                onClicked: page.validation.locateIssues()
+            Item { Layout.fillWidth: true }
+
+        }
+        ColumnLayout {
+            id: conclusionStats
+            anchors.right: parent.right
+            anchors.rightMargin: 18
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            Label {
+                objectName: "lbl_validation_checked_at"
+                Layout.alignment: Qt.AlignRight
+                text: page.validation.checkedAt ? "最近校验：" + page.validation.checkedAt : "最近校验：未校验"
+                color: page.colors.muted; font.pixelSize: 12
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 20
+                Label {
+                    objectName: "lbl_validation_error_count"
+                    text: "文件错误  " + (page.validation.completed ? page.validation.stats.fileErrors : "—")
+                    color: !page.validation.completed || page.validation.stats.fileErrors === 0 ? page.colors.muted : page.colors.dark ? "#ff9292" : "#bc4040"
+                    font.bold: true
+                }
+                Label {
+                    objectName: "lbl_validation_point_count"
+                    text: "问题点  " + (page.validation.completed ? page.validation.stats.problemPoints : "—")
+                    color: !page.validation.completed || page.validation.stats.problemPoints === 0 ? page.colors.muted : page.colors.dark ? "#ff9292" : "#bc4040"
+                    font.bold: true
+                }
+                Label {
+                    objectName: "lbl_validation_warning_count"
+                    text: "警告  " + (page.validation.completed ? page.validation.stats.warnings : "—")
+                    color: !page.validation.completed || page.validation.stats.warnings === 0 ? page.colors.muted : page.colors.dark ? "#f1c16f" : "#916215"
+                    font.bold: true
+                }
             }
         }
     }
     Rectangle {
-        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 310
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: page.width < 720 ? 260 : 210
         color: page.colors.surface; border.color: page.colors.edge; radius: 8
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 12; spacing: 8
-            RowLayout {
+            GridLayout {
+                Layout.fillWidth: true
+                columns: page.width < 720 ? 1 : 2
+                columnSpacing: 16; rowSpacing: 4
                 RowLayout {
                     spacing: 0
                     Repeater {
                         model: ["校验总览", "文件校验", "一致性校验"]
                         delegate: Ui.Tab {
                             colors: page.colors
+                            focusBorder: false
                             required property int index
                             required property string modelData
                             objectName: "btn_validation_tab_" + index
@@ -148,35 +190,53 @@ ColumnLayout {
                         }
                     }
                 }
-                Item { Layout.fillWidth: true }
-                Label { text: page.validation.checkedAt ? "最近校验：" + page.validation.checkedAt : "未校验"; color: page.colors.muted }
-            }
-            RowLayout {
-                Label { text: ["校验总览", "文件校验", "一致性校验"][page.validation.tab]; font.bold: true; color: page.colors.ink }
-                Item { Layout.fillWidth: true }
-                Ui.CheckBox { colors: page.colors;
-                    objectName: "chk_validation_issues"
-                    text: "仅看问题"; checked: page.validation.onlyIssues
-                    onClicked: page.validation.onlyIssues = checked
-                }
-                Ui.Field { colors: page.colors;
-                    objectName: "le_validation_search"
-                    Layout.preferredWidth: 260
-                    placeholderText: "搜索校验项 / 点号 / 引用"
-                    text: page.validation.search
-                    onTextEdited: page.validation.search = text
+                RowLayout {
+                    Layout.fillWidth: true
+                    Item { Layout.fillWidth: true }
+                    Ui.CheckBox { colors: page.colors;
+                        objectName: "chk_validation_issues"
+                        text: "仅看问题"; checked: page.validation.onlyIssues
+                        onClicked: page.validation.onlyIssues = checked
+                    }
+                    Ui.Field { colors: page.colors;
+                        objectName: "le_validation_search"
+                        Layout.preferredWidth: 260
+                        placeholderText: "搜索校验项 / 点号 / 引用"
+                        text: page.validation.search
+                        onTextEdited: page.validation.search = text
+                    }
                 }
             }
             Rectangle {
-                Layout.fillWidth: true; implicitHeight: 46
+                Layout.fillWidth: true; implicitHeight: 34
                 color: page.colors.dark ? "#233852" : "#f4f7fb"
-                RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 12
-                    Label { text: "校验项目"; Layout.preferredWidth: results.width * 0.22; color: page.colors.muted }
-                    Label { text: "数据来源"; Layout.preferredWidth: results.width * 0.18; color: page.colors.muted }
-                    Label { text: "结果"; Layout.preferredWidth: 100; color: page.colors.muted }
-                    Label { text: "检查说明"; Layout.fillWidth: true; color: page.colors.muted }
-                    Label { text: "操作"; Layout.preferredWidth: 100; color: page.colors.muted }
+                clip: true
+                Row {
+                    x: -results.contentX
+                    Repeater {
+                        model: ["校验项目", "数据来源", "结果", "检查说明", "操作"]
+                        delegate: Item {
+                            id: headerCell
+                            required property int index
+                            required property string modelData
+                            width: page.columnWidth(index); height: 34
+                            Label { anchors.fill: parent; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: headerCell.modelData; elide: Text.ElideRight; color: page.colors.muted }
+                            Rectangle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 18; color: page.colors.edge }
+                            MouseArea {
+                                objectName: "drag_validation_column_" + headerCell.index
+                                anchors.right: parent.right; width: 10; height: parent.height
+                                cursorShape: Qt.SplitHCursor
+                                preventStealing: true
+                                property real pressX
+                                property real originalWidth
+                                onPressed: mouse => { pressX = mapToItem(null, mouse.x, mouse.y).x; originalWidth = headerCell.width }
+                                onPositionChanged: mouse => {
+                                    if (pressed) page.resizeColumn(headerCell.index, originalWidth + mapToItem(null, mouse.x, mouse.y).x - pressX)
+                                }
+                                onDoubleClicked: { const updated = page.columnWidths.slice(); delete updated[headerCell.index]; page.columnWidths = updated }
+                            }
+                        }
+                    }
                 }
             }
             ListView {
@@ -185,24 +245,27 @@ ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 clip: true
                 model: page.validation.rows
-                ScrollBar.vertical: ScrollBar {}
+                contentWidth: page.tableWidth
+                flickableDirection: Flickable.AutoFlickDirection
+                ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors }
+                ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                 delegate: Rectangle {
                     required property var modelData
-                    width: results.width; height: 58
+                    width: page.tableWidth; height: 46
                     color: modelData.issue ? (page.colors.dark ? "#382d38" : "#fff8f5") : "transparent"
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge }
-                    RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; spacing: 12
-                        Label { text: modelData.title; Layout.preferredWidth: results.width * 0.22; elide: Text.ElideRight; color: page.colors.ink; font.bold: true }
-                        Label { text: modelData.source; Layout.preferredWidth: results.width * 0.18; elide: Text.ElideRight; color: page.colors.muted }
-                        Label { text: modelData.result; Layout.preferredWidth: 100; elide: Text.ElideRight; color: !page.validation.completed ? page.colors.muted : modelData.issue ? (modelData.warning ? "#bd8627" : "#dc6464") : page.colors.accent }
-                        Label { text: modelData.description; Layout.fillWidth: true; elide: Text.ElideRight; color: page.colors.muted }
+                    Row {
+                        anchors.fill: parent
+                        ResultText { objectName: "cell_validation_title"; width: page.columnWidth(0); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.title; color: page.colors.ink; font.bold: true }
+                        ResultText { width: page.columnWidth(1); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.source; color: page.colors.muted }
+                        ResultText { width: page.columnWidth(2); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.result; color: !page.validation.completed ? page.colors.muted : modelData.issue ? (modelData.warning ? "#bd8627" : "#dc6464") : page.colors.accent }
+                        ResultText { width: page.columnWidth(3); height: parent.height; leftPadding: 12; rightPadding: 12; verticalAlignment: Text.AlignVCenter; text: modelData.description; color: page.colors.muted }
                         Ui.Button { colors: page.colors;
                             objectName: "btn_validation_detail"
                             leftPadding: 0; rightPadding: 0
                             flat: true
                             text: modelData.issue ? "查看问题" : "查看详情"
-                            Layout.preferredWidth: 100
+                            width: page.columnWidth(4); height: parent.height
                             enabled: page.validation.completed
                             onClicked: {
                                 if (modelData.coherence) { page.validation.tab = 2; return }
@@ -223,24 +286,26 @@ ColumnLayout {
             RowLayout {
                 Label { text: "显示 " + page.validation.rows.length + " / " + page.validation.totalRows + " 项"; color: page.colors.muted }
                 Item { Layout.fillWidth: true }
-                Label { text: "更换工程文件后需重新校验"; color: page.colors.muted }
             }
         }
-    }
-    RowLayout {
-        Label { Layout.fillWidth: true; text: "静态校验检查文件与映射；通信和动态响应在后续工作台验证。"; color: page.colors.muted; wrapMode: Text.Wrap }
-        Ui.Button { colors: page.colors; text: "前往通道建立 →"; onClicked: page.workflow.currentPage = 2 }
     }
     Dialog {
         id: detail
         objectName: "dlg_validation_detail"
         anchors.centerIn: parent
         width: Math.min(860, page.width - 24); height: Math.min(560, page.height - 24)
-        modal: true; standardButtons: Dialog.Close
+        modal: true
+        footer: DialogButtonBox {
+            Ui.Button {
+                colors: page.colors; text: "复制详情"
+                objectName: "btn_validation_copy_detail"
+                onClicked: { detailText.selectAll(); detailText.copy(); detailText.deselect() }
+            }
+            Ui.Button { colors: page.colors; text: "关闭"; onClicked: detail.close() }
+        }
         contentItem: ScrollView {
-            TextArea { id: detailText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink }
+            TextArea { id: detailText; objectName: "txt_validation_detail"; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink }
         }
     }
 }
-
 }

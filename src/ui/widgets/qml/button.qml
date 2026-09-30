@@ -4,7 +4,7 @@ import QtQuick.Controls as Controls
 Controls.Button {
     id: control
     required property QtObject colors
-    property bool primary: false
+    property bool primary: highlighted
     property bool outlined: false
     implicitWidth: Math.max(80, contentItem.implicitWidth + leftPadding + rightPadding)
     implicitHeight: 40
@@ -25,7 +25,7 @@ Controls.Button {
     palette.windowText: primary ? "white" : colors.accent
     background: Rectangle {
         radius: 6
-        color: control.primary ? (control.colors.dark ? "#356ccc" : control.colors.accent)
+        color: control.primary ? (control.down ? Qt.darker(control.colors.accent, 1.2) : control.hovered ? Qt.lighter(control.colors.accent, 1.1) : control.colors.accent)
             : control.down || control.hovered || control.checked ? (control.colors.dark ? "#294363" : "#edf3ff")
             : control.flat ? "transparent" : control.colors.surface
         border.color: control.activeFocus || control.outlined ? control.colors.accent

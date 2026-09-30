@@ -14,11 +14,14 @@ Controls.TextField {
     color: colors.ink
     placeholderTextColor: colors.muted
     selectByMouse: true
+    hoverEnabled: true
+    selectionColor: colors.accent
+    selectedTextColor: "white"
     opacity: enabled ? 1 : 0.5
     background: Rectangle {
         radius: 6
-        color: control.colors.dark ? "#19273b" : "#f6f8fc"
-        border.color: control.activeFocus ? control.colors.accent : control.colors.edge
+        color: control.readOnly || !control.enabled ? (control.colors.dark ? "#19273b" : "#f7faff") : control.colors.surface
+        border.color: control.activeFocus || control.hovered ? control.colors.accent : control.colors.edge
         border.width: control.activeFocus ? 2 : 1
     }
 }

@@ -112,7 +112,8 @@ ApplicationWindow {
                 anchors.bottomMargin: 16
                 spacing: window.width > 1100 ? 26 : 14
                 Image {
-                    source: "qrc:/qml/assets/wiscomlogo.png"
+                    source: "qrc:/qml/assets/wiscomlogo.svg"
+                    sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
                     Layout.preferredWidth: 150
                     Layout.preferredHeight: 48
                     fillMode: Image.PreserveAspectFit
@@ -270,6 +271,17 @@ ApplicationWindow {
                     Menu {
                         id: helpMenu
                         y: parent.height
+                        Menu {
+                            id: projectMenu
+                            title: "工程管理"
+                            MenuItem { objectName: "btn_new_project"; text: "新建工程…"; enabled: window.imports.accounts.canOperate && !window.imports.busy && !window.imports.projects.creating; onClicked: projectManager.item.showNew() }
+                            MenuItem { objectName: "btn_open_project"; text: imports.hasProject ? "切换工程…" : "打开工程…"; enabled: !window.imports.busy; onClicked: projectFolder.open() }
+                            MenuItem { objectName: "btn_recent_projects"; text: "最近工程…"; enabled: !window.imports.projects.creating; onClicked: projectManager.item.showRecent() }
+                            MenuSeparator {}
+                            MenuItem { objectName: "btn_refresh_project"; text: "刷新工程"; enabled: window.imports.hasProject && !window.imports.busy; onClicked: window.imports.refresh() }
+                            MenuItem { objectName: "btn_close_project"; text: "关闭工程"; enabled: !window.imports.importing && (window.imports.hasProject || window.imports.busy); onClicked: window.imports.closeProject() }
+                        }
+                        MenuSeparator {}
                         MenuItem {
                             text: "软件更新（暂不可用）"
                             onTriggered: { message.title = "软件更新"; messageText.text = "请使用正式发布的安装包更新软件。"; message.open() }
@@ -294,36 +306,8 @@ ApplicationWindow {
         anchors.leftMargin: 24
         anchors.rightMargin: 24
         anchors.bottomMargin: 20
+        anchors.topMargin: 20
         spacing: 0
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 58
-            Layout.leftMargin: 4
-            Layout.rightMargin: 4
-            spacing: 16
-            Label { text: imports.hasProject ? imports.projectName : "尚未打开工程"; color: window.ink; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: window.width * 0.4 }
-            Label { visible: imports.hasProject; text: "/"; color: window.muted }
-            Label { visible: imports.hasProject; text: imports.projectMode; color: window.muted; font.pixelSize: 13 }
-            Item { Layout.fillWidth: true }
-            Ui.Button {
-                colors: window
-                text: imports.hasProject ? "工程管理" : "打开 / 新建工程"
-                implicitHeight: 32
-                flat: true
-                onClicked: projectMenu.open()
-                Menu {
-                    id: projectMenu
-                    y: parent.height
-                    MenuItem { objectName: "btn_new_project"; text: "新建工程…"; enabled: window.imports.accounts.canOperate && !window.imports.busy && !window.imports.projects.creating; onClicked: projectManager.item.showNew() }
-                    MenuItem { objectName: "btn_open_project"; text: imports.hasProject ? "切换工程…" : "打开工程…"; enabled: !window.imports.busy; onClicked: projectFolder.open() }
-                    MenuItem { objectName: "btn_recent_projects"; text: "最近工程…"; enabled: !window.imports.projects.creating; onClicked: projectManager.item.showRecent() }
-                    MenuSeparator {}
-                    MenuItem { objectName: "btn_refresh_project"; text: "刷新工程"; enabled: window.imports.hasProject && !window.imports.busy; onClicked: window.imports.refresh() }
-                    MenuItem { objectName: "btn_close_project"; text: "关闭工程"; enabled: !window.imports.importing && (window.imports.hasProject || window.imports.busy); onClicked: window.imports.closeProject() }
-                }
-            }
-            Label { visible: window.imports.accounts.ready && !window.imports.accounts.canOperate; text: "只读用户 · 可查看工程与结果"; color: window.muted; font.pixelSize: 12 }
-        }
         Loader {
             Layout.fillWidth: true
             Layout.fillHeight: true

@@ -1,4 +1,5 @@
 #include "importpagestate.h"
+#include "filecontentstate.h"
 #include "validationpagestate.h"
 #include "networkpagestate.h"
 #include "simulationpagestate.h"
@@ -11,6 +12,8 @@
 #include <QDateTime>
 #include <QTimeZone>
 #include <QFileInfo>
+
+QObject *ImportPageState::fileContent() const { return m_fileContent; }
 
 bool ImportPageState::busy() const { return m_busy || m_projects->creating(); }
 
@@ -26,7 +29,7 @@ QObject *ImportPageState::network() const { return m_network; }
 
 QObject *ImportPageState::validation() const { return m_validation; }
 
-ImportPageState::ImportPageState(QObject *parent) : QObject(parent), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
+ImportPageState::ImportPageState(QObject *parent) : QObject(parent), m_fileContent(new FileContentState(this)), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
 {
     m_accounts->setLogoutGuard([this]{return !hasProject() && !busy() && !m_network->protectsProject() && !m_simulation->busy() && !m_report->busy() && !m_validation->running() && !m_masterMonitor->loading();});
     connect(m_accounts, &AccountState::changed, this, &ImportPageState::busyChanged);
