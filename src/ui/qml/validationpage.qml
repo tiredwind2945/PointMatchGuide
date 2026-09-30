@@ -166,9 +166,10 @@ ColumnLayout {
         }
     }
     Rectangle {
-        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: page.width < 720 ? 260 : 210
+        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: page.validation.tab !== 0 ? resultLayout.implicitHeight + 24 : page.width < 720 ? 260 : 210
         color: page.colors.surface; border.color: page.colors.edge; radius: 8
         ColumnLayout {
+            id: resultLayout
             anchors.fill: parent; anchors.margins: 12; spacing: 8
             GridLayout {
                 Layout.fillWidth: true
@@ -191,6 +192,7 @@ ColumnLayout {
                     }
                 }
                 RowLayout {
+                    visible: page.validation.tab === 0
                     Layout.fillWidth: true
                     Item { Layout.fillWidth: true }
                     Ui.CheckBox { colors: page.colors;
@@ -207,7 +209,20 @@ ColumnLayout {
                     }
                 }
             }
+            Loader {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Layout.minimumHeight: visible && item ? item.implicitHeight : 0
+                visible: page.validation.tab === 1
+                Component.onCompleted: setSource("qrc:/qml/filecheckpanel.qml", {"colors": page.colors, "validation": page.validation})
+            }
+            Loader {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Layout.minimumHeight: visible && item ? item.implicitHeight : 0
+                visible: page.validation.tab === 2
+                Component.onCompleted: setSource("qrc:/qml/coherencepanel.qml", {"colors": page.colors, "validation": page.validation})
+            }
             Rectangle {
+                visible: page.validation.tab === 0
                 Layout.fillWidth: true; implicitHeight: 34
                 color: page.colors.dark ? "#233852" : "#f4f7fb"
                 clip: true
@@ -241,6 +256,7 @@ ColumnLayout {
             }
             ListView {
                 id: results
+                visible: page.validation.tab === 0
                 objectName: "lsv_validation_results"
                 Layout.fillWidth: true; Layout.fillHeight: true
                 clip: true
@@ -284,6 +300,7 @@ ColumnLayout {
                 }
             }
             RowLayout {
+                visible: page.validation.tab === 0
                 Label { text: "显示 " + page.validation.rows.length + " / " + page.validation.totalRows + " 项"; color: page.colors.muted }
                 Item { Layout.fillWidth: true }
             }

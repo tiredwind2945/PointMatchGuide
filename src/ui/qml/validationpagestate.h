@@ -16,6 +16,8 @@ class ValidationPageState final : public QObject
     Q_PROPERTY(QString checkedAt READ checkedAt NOTIFY changed)
     Q_PROPERTY(QVariantMap stats READ stats NOTIFY changed)
     Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
+    Q_PROPERTY(QVariantList fileChecks READ fileChecks NOTIFY changed)
+    Q_PROPERTY(QVariantList coherencePoints READ coherenceRows NOTIFY changed)
     Q_PROPERTY(int totalRows READ totalRows NOTIFY changed)
     Q_PROPERTY(int tab READ tab WRITE setTab NOTIFY changed)
     Q_PROPERTY(bool onlyIssues READ onlyIssues WRITE setOnlyIssues NOTIFY changed)
@@ -45,6 +47,7 @@ signals:
 private:
     void invalidate();
     QVariantList summaryRows() const;
+    QVariantList fileChecks() const;
     QVariantList coherenceRows() const;
     ImportPageState *m_imports;
     QFutureWatcher<ValidationBatch> m_watcher;

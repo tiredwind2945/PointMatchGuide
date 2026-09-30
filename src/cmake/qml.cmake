@@ -155,6 +155,8 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/configuration/channelconfigrepository.h
         ${PMG_QML_SOURCE_ROOT}/store/configuration/channelconfigrepository.cpp
 
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecheckpanel.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/coherencepanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/validationpagestate.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/validationpagestate.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/validate/validationtask.h

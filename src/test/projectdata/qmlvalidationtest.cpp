@@ -8,6 +8,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QJSValue>
 #include <QLockFile>
 #include <QSignalSpy>
 #include <QClipboard>
@@ -168,10 +169,34 @@ private slots:
         QTRY_VERIFY(!validation->running()); QVERIFY(validation->completed());
         QVERIFY(validation->conclusion().contains("存在错误"));
         const auto stats = validation->stats();
+        const auto checks = validation->property("fileChecks").toList();
+        QVERIFY(!checks.isEmpty());
+        int fileErrors = 0;
+        for (const auto &value : checks) {
+            const auto check = value.toMap();
+            QVERIFY(!check.value("title").toString().startsWith("开始"));
+            QVERIFY(!check.value("code").toString().isEmpty());
+            QVERIFY(!check.value("location").toString().isEmpty());
+            fileErrors += check.value("level").toString() == "错误";
+        }
+        QCOMPARE(fileErrors, stats.value("fileErrors").toInt());
+
         QCOMPARE(stats.value("fileErrors").toInt(), 1);
         QCOMPARE(stats.value("problemPoints").toInt(), 1);
         QCOMPARE(stats.value("errors").toInt(), 2);
         validation->setTab(2); QCOMPARE(validation->totalRows(), 3);
+        const auto projected = validation->property("coherencePoints").toList();
+        QCOMPARE(projected.size(), 3);
+        for (const auto &value : projected) {
+            const auto point = value.toMap();
+            QVERIFY(!point.value("point").toString().isEmpty());
+            QVERIFY(!point.value("rcd").toString().isEmpty());
+            QVERIFY(!point.value("masterApplicable").toBool());
+            QVERIFY(point.contains("reasons"));
+            if (!point.value("scd").toString().isEmpty())
+                QVERIFY((QStringList{"IED1", "IED2"}.contains(point.value("ied").toString())));
+        }
+
         validation->setOnlyIssues(true); QCOMPARE(validation->rows().size(), 1);
         validation->setSearch("not-a-reference"); QVERIFY(validation->rows().isEmpty());
         QCOMPARE(validation->stats(), stats);
@@ -185,6 +210,30 @@ private slots:
         QTRY_VERIFY(!validation->running());
         QVERIFY(!validation->completed()); QVERIFY(validation->rows().isEmpty());
         QVERIFY(!validation->conclusion().contains("可进入"));
+    }
+    void pointProjectionKeepsScopeAndManualRole()
+    {
+        ProjectFixture f; QVERIFY(f.init()); QVERIFY(f.importScd()); QVERIFY(importRcd(f));
+        auto master = EngineeringImportTask::prepare(f.directory.path(), f.master(), 4);
+        QVERIFY(master.isValid()); QVERIFY(EngineeringImportTask::commit(master.prepared, {}, {0, 0, 0}).committed);
+        QVERIFY(exec(f, "UPDATE point_mapping SET manual_confirmed=1 WHERE rcd_point_id IN (SELECT id FROM rcd_point WHERE point_no=20)"));
+        ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(!imports.busy());
+        auto *validation = state(imports); validation->start();
+        QTRY_VERIFY(!validation->running()); QVERIFY(validation->completed());
+        bool manual = false;
+        for (const auto &value : validation->property("coherencePoints").toList()) {
+            const auto row = value.toMap();
+            QVERIFY(row.value("masterApplicable").toBool());
+            if (row.value("point").toString() == "20") {
+                manual = true;
+                QCOMPARE(row.value("role").toString(), QString("manual"));
+                QVERIFY(!row.value("issue").toBool());
+            }
+        }
+        QVERIFY(manual);
+        imports.closeProject();
+        QVERIFY(validation->property("coherencePoints").toList().isEmpty());
     }
     void destructionReleasesWorkerResources()
     {
@@ -247,6 +296,136 @@ private slots:
         auto *tab = findItem(qobject_cast<QQuickWindow *>(root)->contentItem(), "btn_validation_tab_2"); QVERIFY(tab);
         QVERIFY(QMetaObject::invokeMethod(tab, "clicked")); QCOMPARE(state(imports)->tab(), 2);
         QCoreApplication::processEvents();
+
+        auto *coherence = root->findChild<QObject *>("panel_coherence"); QVERIFY(coherence);
+        auto *pointList = root->findChild<QObject *>("lsv_coherence_results"); QVERIFY(pointList);
+        QVERIFY(!root->findChild<QObject *>("cmb_coherence_reason"));
+        const auto columnNames = coherence->property("columns").value<QJSValue>().toVariant().toStringList();
+        QCOMPARE(columnNames, (QStringList{"RCD 点号", "RCD 点名", "类型", "RCD Reference", "SCD Reference", "IED 名称", "主站点号", "主站点名", "IOA", "结果", "原因 / 说明"}));
+        auto *header = qobject_cast<QQuickItem *>(root->findChild<QObject *>("header_coherence")); QVERIFY(header);
+        QTest::mouseClick(qobject_cast<QQuickWindow *>(root), Qt::RightButton, Qt::NoModifier,
+                          header->mapToScene(QPointF(40, 18)).toPoint());
+        auto *columnMenu = root->findChild<QObject *>("menu_coherence_columns"); QVERIFY(columnMenu);
+        QTRY_VERIFY(columnMenu->property("visible").toBool());
+        auto *firstColumn = root->findChild<QObject *>("menu_coherence_column_0"); QVERIFY(firstColumn);
+        const qreal fullWidth = coherence->property("tableWidth").toReal();
+        const qreal frozenWidth = coherence->property("fixedWidth").toReal();
+        QVERIFY(coherence->setProperty("columnFilters", QVariantMap{{"0", "not-a-point"}}));
+        QTRY_COMPARE(pointList->property("count").toInt(), 0);
+        QVERIFY(QMetaObject::invokeMethod(firstColumn, "triggered"));
+        QTRY_COMPARE(coherence->property("tableWidth").toReal(), fullWidth - 100);
+        QCOMPARE(coherence->property("fixedWidth").toReal(), frozenWidth - 100);
+        QTRY_COMPARE(pointList->property("count").toInt(), 3);
+        QVERIFY(!firstColumn->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(firstColumn, "triggered"));
+        QTRY_COMPARE(coherence->property("tableWidth").toReal(), fullWidth);
+        for (int i = 0; i < columnNames.size(); ++i)
+            QVERIFY(QMetaObject::invokeMethod(coherence, "toggleColumn", Q_ARG(QVariant, i)));
+        // Always retain one visible column so the menu remains reachable.
+        QCOMPARE(coherence->property("tableWidth").toReal(), 230.0);
+        auto *showAll = root->findChild<QObject *>("menu_coherence_columns_all"); QVERIFY(showAll);
+        QVERIFY(QMetaObject::invokeMethod(showAll, "triggered"));
+        QCOMPARE(coherence->property("tableWidth").toReal(), fullWidth);
+        QVERIFY(QMetaObject::invokeMethod(columnMenu, "close"));
+        // The detailed workspace has independent filters; overview filtering must not hide points.
+        QTRY_COMPARE(pointList->property("count").toInt(), 3);
+        const auto beforeStats = state(imports)->stats();
+        QVERIFY(coherence->setProperty("roleFilter", "failed"));
+        QTRY_COMPARE(pointList->property("count").toInt(), 1);
+        QVERIFY(coherence->setProperty("search", "no-such-point"));
+        QTRY_COMPARE(pointList->property("count").toInt(), 0);
+        QVERIFY(QMetaObject::invokeMethod(coherence, "clearFilters"));
+        QTRY_COMPARE(pointList->property("count").toInt(), 3);
+        QVERIFY(coherence->setProperty("roleFilter", "pass"));
+        QTRY_COMPARE(pointList->property("count").toInt(), 2);
+        QCOMPARE(state(imports)->stats(), beforeStats);
+        QVERIFY(QMetaObject::invokeMethod(coherence, "clearFilters"));
+        QVERIFY(coherence->setProperty("typeFilter", "遥测"));
+        QTRY_COMPARE(pointList->property("count").toInt(), 1);
+        QVERIFY(coherence->setProperty("roleFilter", "pass"));
+        QTRY_COMPARE(pointList->property("count").toInt(), 0);
+        QVERIFY(QMetaObject::invokeMethod(coherence, "clearFilters"));
+        QVERIFY(coherence->setProperty("columnFilters", QVariantMap{{"0", "7"}}));
+        QTRY_COMPARE(pointList->property("count").toInt(), 1);
+        QVERIFY(QMetaObject::invokeMethod(coherence, "clearFilters"));
+        QVERIFY(coherence->setProperty("ascending", true));
+        auto visiblePoints = coherence->property("filteredRows").value<QJSValue>().toVariant().toList();
+        QCOMPARE(visiblePoints.first().toMap().value("point").toString(), QString("3"));
+        QVERIFY(coherence->setProperty("ascending", false));
+        visiblePoints = coherence->property("filteredRows").value<QJSValue>().toVariant().toList();
+        QCOMPARE(visiblePoints.first().toMap().value("point").toString(), QString("20"));
+
+        QVERIFY(QMetaObject::invokeMethod(coherence, "clearFilters"));
+        QCoreApplication::processEvents();
+        auto *pointDetail = findItem(qobject_cast<QQuickWindow *>(root)->contentItem(), "btn_coherence_detail");
+        QVERIFY(pointDetail); QVERIFY(QMetaObject::invokeMethod(pointDetail, "clicked"));
+        auto *pointDialog = root->findChild<QObject *>("dlg_coherence_detail"); QVERIFY(pointDialog);
+        QTRY_VERIFY(pointDialog->property("visible").toBool());
+        const auto detailCapture = qEnvironmentVariable("PMG_QML_VALIDATION_CAPTURE");
+        if (!detailCapture.isEmpty()) {
+            QTest::qWait(100);
+            QVERIFY(qobject_cast<QQuickWindow *>(root)->grabWindow().save(detailCapture + ".detail.png"));
+        }
+
+        auto *pointCopy = root->findChild<QObject *>("btn_coherence_copy"); QVERIFY(pointCopy);
+        QVERIFY(QMetaObject::invokeMethod(pointCopy, "clicked"));
+        QVERIFY(QGuiApplication::clipboard()->text().contains("RCD Reference"));
+        QVERIFY(QMetaObject::invokeMethod(pointDialog, "close"));
+        auto *coherenceGrip = findItem(qobject_cast<QQuickWindow *>(root)->contentItem(), "drag_coherence_column_0");
+        QVERIFY(coherenceGrip);
+        const QPoint startGrip = coherenceGrip->mapToScene(QPointF(coherenceGrip->width() / 2, coherenceGrip->height() / 2)).toPoint();
+        auto *coherenceWindow = qobject_cast<QQuickWindow *>(root);
+        QTest::mousePress(coherenceWindow, Qt::LeftButton, Qt::NoModifier, startGrip);
+        QTest::mouseMove(coherenceWindow, startGrip + QPoint(50, 0), 30);
+        QTest::mouseRelease(coherenceWindow, Qt::LeftButton, Qt::NoModifier, startGrip + QPoint(50, 0));
+        QTRY_VERIFY(qAbs(coherenceGrip->parentItem()->width() - 150) < 2);
+        // An invalidated batch must also dismiss any detail from that batch.
+        QVERIFY(QMetaObject::invokeMethod(pointDetail, "clicked"));
+        QVERIFY(pointDialog->property("visible").toBool());
+        imports.refresh(); QTRY_VERIFY(!imports.busy());
+        QTRY_VERIFY(!pointDialog->property("visible").toBool());
+        QTRY_COMPARE(pointList->property("count").toInt(), 0);
+        state(imports)->start(); QTRY_VERIFY(!state(imports)->running());
+        QVERIFY(state(imports)->completed());
+        state(imports)->setTab(1);
+        QCoreApplication::processEvents();
+        auto *filePanel = root->findChild<QObject *>("panel_filecheck"); QVERIFY(filePanel);
+        auto *fileList = root->findChild<QObject *>("lsv_filecheck_results"); QVERIFY(fileList);
+        const auto allChecks = state(imports)->property("fileChecks").toList();
+        QTRY_COMPARE(fileList->property("count").toInt(), allChecks.size());
+        auto fileRows = filePanel->property("filteredRows").value<QJSValue>().toVariant().toList();
+        QCOMPARE(fileRows.first().toMap().value("level").toString(), QString("错误"));
+        QVERIFY(filePanel->setProperty("sourceFilter", "引用关联"));
+        QVERIFY(filePanel->setProperty("levelFilter", "错误"));
+        QTRY_COMPARE(fileList->property("count").toInt(), 1);
+        QVERIFY(filePanel->setProperty("search", "not-a-rule"));
+        QTRY_COMPARE(fileList->property("count").toInt(), 0);
+        QVERIFY(QMetaObject::invokeMethod(filePanel, "clearFilters"));
+        QTRY_COMPARE(fileList->property("count").toInt(), allChecks.size());
+        auto *fileHeader = qobject_cast<QQuickItem *>(root->findChild<QObject *>("header_filecheck")); QVERIFY(fileHeader);
+        QTest::mouseClick(qobject_cast<QQuickWindow *>(root), Qt::RightButton, Qt::NoModifier,
+                          fileHeader->mapToScene(QPointF(40, 18)).toPoint());
+        auto *fileMenu = root->findChild<QObject *>("menu_filecheck_columns"); QVERIFY(fileMenu);
+        QTRY_VERIFY(fileMenu->property("visible").toBool());
+        const auto fileWidth = filePanel->property("tableWidth").toReal();
+        auto *fileColumn = root->findChild<QObject *>("menu_filecheck_column_4"); QVERIFY(fileColumn);
+        QVERIFY(QMetaObject::invokeMethod(fileColumn, "triggered"));
+        QCOMPARE(filePanel->property("tableWidth").toReal(), fileWidth - 155);
+        QVERIFY(QMetaObject::invokeMethod(fileColumn, "triggered"));
+        QCOMPARE(filePanel->property("tableWidth").toReal(), fileWidth);
+        QVERIFY(QMetaObject::invokeMethod(fileMenu, "close"));
+        auto *fileDetailButton = findItem(qobject_cast<QQuickWindow *>(root)->contentItem(), "btn_filecheck_detail");
+        QVERIFY(fileDetailButton); QVERIFY(QMetaObject::invokeMethod(fileDetailButton, "clicked"));
+        auto *fileDialog = root->findChild<QObject *>("dlg_filecheck_detail"); QVERIFY(fileDialog);
+        QTRY_VERIFY(fileDialog->property("visible").toBool());
+        auto *fileCopy = root->findChild<QObject *>("btn_filecheck_copy"); QVERIFY(fileCopy);
+        QVERIFY(QMetaObject::invokeMethod(fileCopy, "clicked"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), root->findChild<QObject *>("txt_filecheck_detail")->property("text").toString());
+        QVERIFY(QMetaObject::invokeMethod(fileDialog, "close"));
+        // Retain summary-table detail, copy and resize regression coverage.
+        state(imports)->setTab(0);
+        state(imports)->setSearch("引用关联校验");
+        QCoreApplication::processEvents();
         auto *list = root->findChild<QObject *>("lsv_validation_results"); QVERIFY(list);
         QCOMPARE(list->property("count").toInt(), 1);
         auto *details = findItem(qobject_cast<QQuickWindow *>(root)->contentItem(), "btn_validation_detail");
@@ -285,7 +464,16 @@ private slots:
         const auto capture = qEnvironmentVariable("PMG_QML_VALIDATION_CAPTURE");
         if (!capture.isEmpty()) {
             auto *window = qobject_cast<QQuickWindow *>(root); QVERIFY(window);
-            window->resize(1920, 1000); state(imports)->setOnlyIssues(false); state(imports)->setTab(0);
+            window->resize(1920, 1000); state(imports)->setOnlyIssues(false); state(imports)->setSearch(""); state(imports)->setTab(1);
+            QTest::qWait(150); QVERIFY(window->grabWindow().save(capture + ".files.png"));
+            state(imports)->setTab(2);
+            QTest::qWait(150); QVERIFY(window->grabWindow().save(capture + ".coherence.png"));
+            window->resize(820, 600); QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture + ".coherence.narrow.png"));
+            workflow.setTheme(2); QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(capture + ".coherence.dark.png"));
+            workflow.setTheme(0);
+            window->resize(1920, 1000); state(imports)->setTab(0);
             QTest::qWait(150); QVERIFY(window->grabWindow().save(capture));
             window->resize(820, 600); QTest::qWait(100);
             QVERIFY(window->grabWindow().save(capture + ".narrow.png"));

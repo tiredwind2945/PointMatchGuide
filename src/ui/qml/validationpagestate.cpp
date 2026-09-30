@@ -93,6 +93,12 @@ void ValidationPageState::locateIssues()
 QVariantList ValidationPageState::coherenceRows() const
 {
     QVariantList result;
+    QHash<QString, QString> ieds;
+    for (const auto &entry : m_batch.snapshot.coherence.scdEntries) {
+        const auto reference = RefMatcher::canonicalReference(entry.reference);
+        if (!ieds.contains(reference)) ieds.insert(reference, entry.iedName);
+        else if (ieds.value(reference) != entry.iedName) ieds[reference].clear();
+    }
     for (const auto &r : m_batch.coherence) {
         const auto &p = m_batch.snapshot.coherence.coherenceRows.at(r.rowIndex);
         const QString source = m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::RcdToScd
@@ -106,10 +112,47 @@ QVariantList ValidationPageState::coherenceRows() const
         auto item = row(p.type + " " + p.rcdPointNo + " · " + p.rcdName, source,
                        r.statusText, r.reason.isEmpty() ? p.rcdRef : r.reason, detail, isIssue(r.role));
         item["role"] = coherenceStatusName(r.role);
+        // Publish the frozen inputs, not values re-read from a potentially changed project.
+        item["point"] = p.rcdPointNo;
+        item["name"] = p.rcdName;
+        item["type"] = p.type;
+        item["rcd"] = p.rcdRef;
+        item["scd"] = p.scdRef;
+        item["masterPoint"] = p.masterPointNo;
+        item["masterName"] = p.masterName;
+        item["ioa"] = p.ioa;
+        item["masterApplicable"] = m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::RcdToScdToMaster;
+        item["ied"] = ieds.value(RefMatcher::canonicalReference(p.scdRef));
+        item["reasons"] = r.reason.split('|', Qt::SkipEmptyParts);
+        item["reason"] = r.reason.isEmpty() ? r.statusText : r.reason.split('|').join(QStringLiteral("；"));
+
         result.append(item);
     }
     return result;
 }
+QVariantList ValidationPageState::fileChecks() const
+{
+    QVariantList result;
+    for (const auto &item : m_batch.files.items) {
+        // Only suppress the workers' explicit start messages, not actual Info findings.
+        if (item.severity == ValidationSeverity::Info
+            && (item.title == QStringLiteral("开始校核") || item.title == QStringLiteral("开始 RCD → SCD 一致性校核"))) continue;
+        const QString severity = item.severity == ValidationSeverity::Error ? QStringLiteral("错误")
+            : item.severity == ValidationSeverity::Warning ? QStringLiteral("警告") : QStringLiteral("信息");
+        const QString source = categoryTitle(validationCategoryName(item.category));
+        const QString location = item.lineNumber > 0 ? QString::number(item.lineNumber) : QStringLiteral("—");
+        const QString object = item.pointType.isEmpty() ? item.objectName
+            : item.pointType + QStringLiteral(" · ") + item.objectName;
+        const QString detail = QStringLiteral("[%1] %2 · %3\n来源：%4\n对象：%5\n行号 / 记录：%6\n\n%7\n\n处理建议：%8")
+            .arg(severity, item.code, item.title, source, object, location, item.description,
+                 item.suggestion.isEmpty() ? QStringLiteral("未提供") : item.suggestion);
+        result.append(QVariantMap{{"level", severity}, {"rank", 2 - static_cast<int>(item.severity)},
+            {"source", source}, {"code", item.code}, {"title", item.title}, {"object", object},
+            {"location", location}, {"description", item.description}, {"suggestion", item.suggestion}, {"detail", detail}});
+    }
+    return result;
+}
+
 QVariantList ValidationPageState::summaryRows() const
 {
     QVariantList result;

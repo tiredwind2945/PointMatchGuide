@@ -6,6 +6,8 @@
 <file alias="assets/networktransferdark.svg">../../resources/network/transferdark.svg</file>
 <file alias="assets/networkserverdark.svg">../../resources/network/serverdark.svg</file>
 <file alias="networkpage.qml">networkpage.qml</file>
+<file alias="filecheckpanel.qml">filecheckpanel.qml</file>
+<file alias="coherencepanel.qml">coherencepanel.qml</file>
 <file alias="validationpage.qml">validationpage.qml</file>
 <file>filecontentdialog.qml</file>
 <file alias="importpage.qml">importpage.qml</file>

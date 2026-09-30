@@ -66,6 +66,8 @@ function renderValidation(){
  $('#validation-rows').innerHTML=rows.map(({c,i})=>`<tr class="${state.validated&&i===3?'validation-issue-row':''}"><td><strong>${c[0]}</strong></td><td>${c[1]}</td><td><span class="result-tag ${state.validated?(i===3?'fail':'pass'):'pending'}">${state.validated?(i===3?'! 需处理':'✓ 通过'):'待校验'}</span></td><td>${state.validated?c[2]:'尚未执行此项检查'}</td><td><button data-check-detail="${i}" ${!state.validated?'disabled':''}>${i===3?'查看问题':'查看详情'}</button></td></tr>`).join('')||'<tr><td colspan="5" class="validation-no-match">当前筛选下没有校验项目</td></tr>';
  $('#validation-visible').textContent=`显示 ${rows.length} / ${checks.length} 项`;
  $$('#validation-tabs button').forEach(b=>{b.classList.toggle('selected',b.dataset.validation===validation.tab);b.setAttribute('aria-pressed',String(b.dataset.validation===validation.tab))});
+ if(typeof renderCoherence==='function')renderCoherence();
+ if(typeof renderFileValidation==='function')renderFileValidation();
 }
 $('#validate').onclick=()=>{state.validated=true;validation.time=new Date().toLocaleString('sv-SE');renderValidation();log('静态校验完成：4 项通过，1 项需关注');toast('演示校验完成')};
 $('#validation-tabs').onclick=e=>{const b=e.target.closest('[data-validation]');if(b){validation.tab=b.dataset.validation;renderValidation()}};
