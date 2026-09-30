@@ -1,0 +1,123 @@
+#pragma once
+
+#include "store/metadata/projectoverviewreader.h"
+#include "projectdata/import/cimeimporttask.h"
+#include "projectdata/import/engineeringimporttask.h"
+#include "accountstate.h"
+#include <QFutureWatcher>
+#include <QObject>
+#include <QUrl>
+#include <QVariantList>
+
+class ValidationPageState;
+class NetworkPageState;
+class SimulationPageState;
+class ReportPageState;
+class ProjectManagementState;
+class MasterStationMonitor;
+
+struct CimeImportCompletion
+{
+    CimeImportResult result;
+    ProjectImportOverview overview;
+};
+struct EngineeringImportCompletion
+{
+    EngineeringImportResult result;
+    ProjectImportOverview overview;
+};
+
+/// QML 导入页编排：异步读取 Store 快照，仅向界面发布值对象。
+class ImportPageState final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QObject* accounts READ accounts CONSTANT)
+    Q_PROPERTY(QObject* masterMonitor READ masterMonitor CONSTANT)
+    Q_PROPERTY(QObject* projects READ projects CONSTANT)
+    Q_PROPERTY(QObject* report READ report CONSTANT)
+    Q_PROPERTY(QObject* simulation READ simulation CONSTANT)
+    Q_PROPERTY(QObject* network READ network CONSTANT)
+    Q_PROPERTY(QObject* validation READ validation CONSTANT)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(bool importing READ importing NOTIFY busyChanged)
+    Q_PROPERTY(bool canImportPointTable READ canImportPointTable NOTIFY projectChanged)
+    Q_PROPERTY(bool canImportCime READ canImportCime NOTIFY projectChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool awaitingConfirmation READ awaitingConfirmation NOTIFY previewChanged)
+    Q_PROPERTY(int pendingType READ pendingType NOTIFY previewChanged)
+    Q_PROPERTY(QVariantList iedChoices READ iedChoices NOTIFY previewChanged)
+    Q_PROPERTY(QVariantList offsetRows READ offsetRows NOTIFY previewChanged)
+    Q_PROPERTY(QString recognitionSummary READ recognitionSummary NOTIFY previewChanged)
+    Q_PROPERTY(bool hasProject READ hasProject NOTIFY projectChanged)
+    Q_PROPERTY(QString projectName READ projectName NOTIFY projectChanged)
+    Q_PROPERTY(QString projectDirectory READ projectDirectory NOTIFY projectChanged)
+    Q_PROPERTY(QString projectModeId READ projectModeId NOTIFY projectChanged)
+    Q_PROPERTY(QString projectMode READ projectMode NOTIFY projectChanged)
+    Q_PROPERTY(QVariantList files READ files NOTIFY projectChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+public:
+    explicit ImportPageState(QObject *parent = nullptr);
+    ~ImportPageState() override;
+    AccountState *accounts() const { return m_accounts; }
+    QObject *validation() const;
+    QObject *network() const;
+    QObject *simulation() const;
+    QObject *report() const;
+    QObject *projects() const;
+    QObject *masterMonitor() const;
+    bool canManageProject() const;
+    bool busy() const;
+    bool importing() const { return m_importing; }
+    bool canImportCime() const;
+    bool canImportPointTable() const;
+    QString status() const { return m_status; }
+    bool awaitingConfirmation() const { return m_awaitingConfirmation; }
+    int pendingType() const { return m_preview.fileType; }
+    QVariantList iedChoices() const;
+    QVariantList offsetRows() const;
+    QString recognitionSummary() const { return m_preview.recognitionSummary; }
+    bool hasProject() const { return m_overview.isValid(); }
+    QString projectName() const { return m_overview.name; }
+    QString projectDirectory() const { return m_overview.directory; }
+    QString projectMode() const;
+    QString projectModeId() const { return m_overview.mode; }
+    QVariantList files() const;
+    QString error() const { return m_error; }
+    Q_INVOKABLE void openProject(const QUrl &directory);
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void closeProject();
+    Q_INVOKABLE void importCime(const QUrl &sourceFile);
+    Q_INVOKABLE void prepareImport(int fileType, const QUrl &sourceFile);
+    Q_INVOKABLE void confirmImport(const QVariantList &iedIndexes, const QVariantList &offsets);
+    Q_INVOKABLE void cancelImport();
+signals:
+    void busyChanged();
+    void projectChanged();
+    void projectOpened(const QString &directory);
+    void errorChanged();
+    void statusChanged();
+    void previewChanged();
+private:
+    AccountState *m_accounts;
+    ValidationPageState *m_validation;
+    NetworkPageState *m_network;
+    SimulationPageState *m_simulation;
+    ReportPageState *m_report;
+    ProjectManagementState *m_projects;
+    MasterStationMonitor *m_masterMonitor;
+    void readProject(const QUrl &directory, bool remember);
+    bool m_recordRecent = false;
+    void setError(const QString &error);
+    QFutureWatcher<ProjectImportOverview> m_watcher;
+    QFutureWatcher<CimeImportCompletion> m_importWatcher;
+    QFutureWatcher<EngineeringImportPreview> m_prepareWatcher;
+    QFutureWatcher<EngineeringImportCompletion> m_commitWatcher;
+    EngineeringImportPreview m_preview;
+    ProjectImportOverview m_overview;
+    QString m_error;
+    QString m_status;
+    bool m_busy = false;
+    bool m_importing = false;
+    bool m_awaitingConfirmation = false;
+    bool m_discardResult = false;
+};

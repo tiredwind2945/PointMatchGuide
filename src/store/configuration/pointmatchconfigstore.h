@@ -15,7 +15,7 @@ public:
     void createTables();
 
     /// 读取当前工程的对点参数；未配置时返回默认值
-    PointMatchConfig load(int projectId) const;
+    PointMatchConfig load(int projectId, QString *error = nullptr) const;
 
     /// 保存当前工程的对点参数
     bool save(int projectId, const PointMatchConfig &cfg);

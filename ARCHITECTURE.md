@@ -153,9 +153,9 @@ pointmatchguide/
 
 ### 4.1 App 与 UI
 
-- `src/app`：程序入口、配置库初始化、主窗口和应用组装；`main.cpp` 只负责应用初始化和启动，`mainwindowcontrollerbindings.*` 是 `Ui::MainWindow` 到各 Controller 最小 View 的唯一适配点。
+- `src/app`：默认 Qt 6/QML 入口为 `qmlmain.cpp`；Qt 5/Widgets 兼容入口为 `main.cpp`，通过 `POINTMATCH_USE_LEGACY_WIDGETS=ON` 显式选择。兼容入口负责配置库初始化、主窗口和应用组装；`main.cpp` 只负责应用初始化和启动，`mainwindowcontrollerbindings.*` 是 `Ui::MainWindow` 到各 Controller 最小 View 的唯一适配点。
 - `src/app/mainwindow.ui`：五步工作流和主要页面布局。
-- 工程管理页是启动入口，并提供无需工程的“全部应用”；工具启动由 App 层连接请求信号。只有工程数据库成功打开后才进入对应工作页面，取消选择或关闭管理页退出应用，打开失败留在管理页。主页不提供无工程入口或工程切换入口。
+- Widgets 兼容入口的工程管理页是启动入口，并提供无需工程的“全部应用”；工具启动由 App 层连接请求信号。只有工程数据库成功打开后才进入对应工作页面，取消选择或关闭管理页退出应用，打开失败留在管理页。主页不提供无工程入口或工程切换入口。
 - `src/ui/context`：App 层向页面 Controller 提供的最小工程会话端口。
 - `src/ui/components`：主程序与独立工具共享的业务感知复合控件；只依赖共享值类型和 Widgets，不访问 Store、协议栈或应用会话状态。
 - `src/ui/dialogs`：跨页面共享的主程序业务对话框，界面优先由 `.ui` 文件定义；页面、模式和工具专属对话框分别放入对应的 `ui/pages/<page>`、`pointmatch/<mode>/ui` 和 `tools/<tool>`。
@@ -165,10 +165,19 @@ pointmatchguide/
   扫码传输是产品支持功能内部能力，不注册为独立应用。
 - `src/ui/pages`：主工作流页面、页面专属复合控件及对话框；跨页面纯视觉复用控件放入 `src/ui/widgets`。
 - `src/ui/theme`：主题选择、样式生成和应用，不读取工程业务状态。
+- `src/ui/qml`：默认 Qt 6/QML 表现层，包含五步导航、主题、工程导入文件总览、静态校验、通道建立、站内远动校核、后台验证及站内报告工作台。`ImportPageState` 在 QtConcurrent 任务中调用 Store 的 `ProjectOverviewReader`，只向 QML 发布值快照；QML 不直接访问数据库或协议。读取使用任务内独立的只读连接，在同一读事务内冻结工程信息、当前文件及点数；快照读取本身不建表、不更新最近工程或活动工程单例；成功的用户打开操作由工程管理状态另行登记最近工程，单纯刷新不登记。四类导入由 `projectdata/import` 的 `CimeImportTask`、`EngineeringImportTask` 复用现有 Worker。SCD 先预解析并选择 IED，RCD/主站点表预解析后确认偏移，主站模拟模式允许无 SCD 导入 RCD/主站点表，其他模式及 CIME 保留先有 SCD 的前置条件；稳定副本、数据替换、偏移保存、必要的映射重建和版本登记按原事务契约提交后才刷新页面。预览不持有数据库连接，取消或失败清理副本及工程导入锁；令牌仅允许提交一次。关闭工程丢弃在途读取结果，写入期间禁止关闭、切换和重复导入，销毁状态时等待任务释放连接。`src/app/qmlmain.cpp` 通过初始属性注入状态，QML 引擎先于状态销毁。该入口不加载 Widgets，现为 `pointmatchguide` 默认构建入口；Qt 5 与 Qt 6 使用独立构建目录，QML 尚未迁移的功能仍需显式构建 Widgets 兼容入口。保留 `PointMatchGuideQml` 配置命名空间，不自动合并旧配置库。安全开关开启时由 `AccountState` 完成登录、首次改密和操作授权后进入工作台。
 - `src/tools`：可从“全部应用”独立启动的工具及其专属 Core/Protocol/UI。
-- `src/ui/widgets`：可复用控件，不承载工程业务规则。
+- `src/ui/widgets`：可复用控件，不承载工程业务规则；`qml` 子目录提供由页面注入主题色的纯视觉 Qt Quick 控件，通过工作流 QRC 供默认入口复用。
 
 UI 只负责展示、采集输入和触发用例，不应包含协议编解码、SQL 或核心判定算法。
+
+QML 工程管理由 `ProjectManagementState` 编排新建、模式选择、最近工程读取、只读选中预览与移除快捷入口。预览复用 `ProjectOverviewReader` 的任务内独立只读连接，发布元数据及当前文件值快照；只在选择仍匹配时采纳结果，销毁时等待读取结束，预览不改变活动工程或最近打开记录。
+`store/facade/ProjectSessionRepository` 组合各工程 Store，在同级临时目录完成完整建表、
+工程记录和 INI 副本后发布新目录；不访问活动工程单例、不覆盖同名目标，失败只清理本次暂存目录。
+`store/metadata/RecentProjectRepository` 在任务线程独立连接 QML 配置库并复用 ConfigStore，
+只为成功打开且仍被会话接受的工程登记规范路径；移除记录不删除工程数据。
+QML 新建时可选择四种模式，尚未迁移的执行工作台在界面显式提示。创建期间禁止工程切换、
+通信启动和正常退出，其他界面仍以原有工程保护条件控制切换。
 
 ### 4.2 UI Controllers 与 Models
 
@@ -223,7 +232,7 @@ IEC 61850 装置模拟由主窗口“61850 装置模拟”页面提供：`Simu61
 - `common`：模式标识、`UiPolicy`、通信抽象、选择规则、值判定和公共适配；作为底层共享模块，不得反向依赖具体模式。
 - `report`：跨模式报告聚合入口，可以读取各模式公开结果和 Store 门面，但不得包含模式业务规则或依赖 UI。
 - `stationremotecheck`：站内远动校核及后台核对。
-- `masterstationsimulation`：主站模拟预验收独立工作台的生命周期编排，复用 `tools/iec104client` 的 IEC 104 客户端窗口。
+- `masterstationsimulation`：Widgets 主站模拟预验收独立工作台的生命周期编排，复用 `tools/iec104client` 的 IEC 104 客户端窗口。QML 入口由 `ui/qml/MasterStationMonitor` 消费 NetworkPageState 的当前通道事件，提供会话级接收监视、独立 RCD/Excel 点表加载、总召、遥控/遥调单步操作、报文/事件诊断及对时/链路操作，不产生验收判定或持久化结果。独立点表由模式 UI 层的 MasterStationPointImport 在工作线程调用 PowerComm::Data 解析临时副本，不要求 SCD，也不写工程资料；模型只消费点定义和接收值。工程点表由 `masterstationsimulation/store/MasterStationPointRepository` 在独立只读事务中读取当前文件及已保存地址，再由模式 UI 层校验为点定义；主站点表优先，无主站版本时使用 RCD，用户可显式选择一种，禁止合并两表。工程变更和通信目标切换使在途读取失效；通信启动后不得替换点表。 `MasterStationCommandState` 仅绑定当前客户端的协议门面，肯定预置确认后按冻结参数执行/撤销；一次维护一个已确认预置，断线和命令失败清除执行资格，不自动重发。 `MasterStationDiagnostics` 消费网络状态层仅针对当前通道转发的原始帧与事件，以有界会话模型展示本机记录时间；切换工程或通信目标清空。链路操作通过原协议门面执行，存在未结束的遥控/遥调上下文时拒绝，不将请求提交描述为远端成功。
 - `masterstationpointmatch`：主厂站自动对点、模式专属映射/报告和执行记录。
 - `sequenceforwarding`：顺序转发任务、执行记录、专属报告构建/导出和页面编排。
 
@@ -265,6 +274,13 @@ IEC 61850 装置模拟由主窗口“61850 装置模拟”页面提供：`Simu61
 `DBManager` 作为组合门面可以聚合 `pointmatch/*/store` 及其稳定值类型；该例外不允许 `store/metadata`、`store/configuration` 或 `store/pointdata` 依赖 PointMatch Core/UI，也不允许模式业务逻辑进入 DBManager。
 
 现存兼容边界：`MainWindow` 仍通过 `DBManager::buildRcdToScdMapping` 和 `buildMasterToRcdMapping` 间接调用 `projectdata/mapping/MappingRebuild`，因此当前存在 `App → store/facade → projectdata/mapping` 的兼容链。该入口不是允许扩展的依赖方向；新代码不得继续向 `DBManager` 增加映射业务，调用方应逐步迁移为由 Controller 或导入用例编排 `projectdata/mapping → Store`。
+
+QML 通道状态 `ui/qml/networkpagestate` 由导入状态持有，页面卸载不释放通信。通道显示和配置/启动权限统一消费 `ProjectMode::uiPolicy`：主站模拟仅 104，顺序转发仅 61850；无工程及未知模式均拒绝。隐藏的通道也由状态层阻止写配置或启动服务。配置快照和事务读写由
+`store/configuration/channelconfigrepository` 管理；104 四个公共 Client 独立运行，只将当前通道样本
+转给上层，不混合同 IOA 数据，不自动故障切换。61850 网络计划沿用平台纯规则；无 Widgets 的
+`platform/network/common/qmlnetworkoperation` 通过独立提权助手应用并验证网络后才启动公共 MMS Server。
+Linux 请求执行体 `receivernetworkhelper` 由两种 App 入口共用，Windows 复用原 broker；SNTP 生命周期
+与服务关联。通信运行或网络操作期间禁止工程数据切换，退出先停止协议/对时并回收助手。
 
 ### 4.8 平台与协议层
 
@@ -333,7 +349,7 @@ Protocol Facades → Qt Core/Network、第三方协议栈
 
 ## 6. 运行时与线程模型
 
-主线程运行 Qt 事件循环和全部 Widget。耗时工作与通信循环不得阻塞主线程。
+主线程运行 Qt 事件循环与 UI 状态，默认 QML 由 Qt Quick 管理场景渲染；Widgets 兼容入口的全部 Widget 位于主线程。耗时工作与通信循环不得阻塞主线程。
 
 | 运行单元 | 所在线程 | 通信方式 |
 | --- | --- | --- |
@@ -368,6 +384,10 @@ Protocol Facades → Qt Core/Network、第三方协议栈
   首次登录必须修改初始密码，并启用角色权限及操作口令复核。该开关独立于 `BUILD_TESTING`，
   不改变用户表结构、密码存储和底层账号验证规则。
 - 最近打开的工程。
+
+QML 账号由 `ui/qml/AccountState` 持有会话，`store/metadata/AccountRepository` 复用 ConfigStore 与 PasswordSecurity，不依赖 DBManager 或 Widgets。初始化、登录、改密、用户管理、密码复核在 QtConcurrent 中使用任务专属连接；账号变更和安全审计在同一事务提交，审计失败回滚且拒绝放行。短时权限检查重新读取有效账号与角色，不等待数据库锁；密码、散列不进入 UI 列表或审计。账号列表及最近 200 条审计仅管理员可读；禁止删除当前账号和最后一个启用的管理员。
+
+QML 的导入、新建、校验、后台验证、网络写入、通信命令、自动对点及报告导出在 C++ 状态入口执行角色校验。通信启动、网络恢复、104 总召/链路/遥控遥调、对点启动和报告签署另需口令复核；停止通信/任务保留直接操作能力。授权只在原对象、原动作的单次回调内消费，等待期间禁止改变工程、网络参数和对点选择，断线、对象销毁、快照失效或取消使待执行动作失效，不保留通用免密票据。密码散列异步计算；析构等待账号任务退出，QML 正常关闭在认证/授权过程中受保护。退出账号必须先关闭工程并结束工程相关任务，避免跨账号复用在途通信和结果；对点运行冻结登录者姓名，报告签署/封存记录真实身份。
 
 ### 7.2 `project.db`
 
@@ -419,6 +439,8 @@ RCD 与主站点表分别保存各自适用的四遥偏移参数；RCD 偏移只
 主站 XLS/XLSX 预解析直接消费 PowerCommCore 返回的工作表/表头诊断；偏移确认窗口
 展示实际选择的点号列、信号列和跳过行数量，不在 UI 层重复推断 Excel 结构。
 
+QML 新建工程在四模式轮播确认后必须选取 SCD。`projectdata/import/projectcreationtask` 通过 PowerComm::Data 提取稳定副本中的工程信息，再在暂存工程内复用 SCD 导入流程写入全部 IED 和点位；Store 门面负责将已登记文件路径改为最终目录并发布完整工程。未成功导入不发布、不进入工作台，失败清理私有暂存目录且不覆盖已有工程。此必选条件只约束 QML 新建工程，不改变已有主站模拟工程的独立点表操作边界。
+
 ### 8.2 静态校验
 
 ```text
@@ -429,10 +451,15 @@ RCD 与主站点表分别保存各自适用的四遥偏移参数；RCD 偏移只
 Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校验结果，不重新解释规则。
 主站点表的遥控工作表为可选输入；存在有效遥控数据时，重复点号、空信号和范围
 必须与遥信、遥测执行同等级校验。解析阶段跳过的无效点号和空信号行进入 Warning。
-同一校验批次先在主线程冻结文件路径、IED、SCD 引用和映射行快照，再分别交给文件校验与
+Widgets 同一校验批次先在主线程冻结文件路径、IED、SCD 引用和映射行快照，再分别交给文件校验与
 一致性校验 Worker；一致性结论保存在 Validate 层强类型结果模型中，Widget 只负责投影、
 筛选和导出展示，不作为门槛统计的数据源。分类、严重级别和一致性角色使用枚举表达，
 仅在 UI、日志和报告边界转换为稳定文本。
+QML 入口由 `ui/qml/validationpagestate` 编排 `projectdata/validate/validationtask`：
+任务线程通过 Store 在独立只读 SQL 事务中冻结同批次输入，再依次执行原文件和一致性 Worker；
+任务全程持有 QML 导入互斥锁。以 RCD 遥信/遥测为集合保留缺少映射记录的点；重复映射及读取失败
+中止批次。工程或导入数据变更使旧批次令牌失效，迟到结果不能发布到新工程；结果仅驻留内存，
+有效批次完成后保存最近校验时间。统计和筛选不改变原始严重级别及一致性角色。
 
 ### 8.3 自动对点
 
@@ -442,7 +469,19 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
               → 写回 PASS/FAIL/TIMEOUT → 下一点/重试/结束
 ```
 
-`PointMatchEngine` 负责状态机和任务顺序，协议门面只负责收发，`PtmVerifier` 只负责纯判定。
+`StationRemoteCheckEngine` 负责状态机和任务顺序，协议门面只负责收发，`PtmVerifier` 只负责纯判定。
+引擎通过 `StationRemoteCheckData` 获取映射/参数并保存结果；默认 Widgets 适配继续使用 DBManager，
+Qt 6/QML 适配使用 `stationremotecheck/store/StationRemoteCheckRepository` 的独立工程快照与 Store 写回。
+QML `SimulationPageState` 持有任务锁并管理任务生命周期，`QmlPointMatchTransport` 仅消费当前 104
+通道事件并按目标 IED association 判断 MMS 就绪。模式 `models` 只消费值对象并提供筛选/勾选，
+不接触 Store 或协议。QML 站内远动及后台验证工作台已接入，其他模式仍待迁移。
+
+QML `BackendVerificationState` 只采集引擎接受的正式任务遥信，由模式 Store 的
+`BackendVerificationRepository` 通过独立 SQL 连接保存轮次、事件及结果。模式 UI 层的
+`BackendVerificationTask` 持有工程操作锁，在后台编排日志解析、原有 `BackendVerifier`
+纯规则、Store 事务及模式内无 Widgets 的 Excel 明细导出；表格 Model 只消费值快照。
+替换日志与清空旧比对结果在同一事务中完成，采集未正常完成的轮次不可比对。
+该明细导出不替代下节的签署验收报告。
 
 ### 8.4 报告生成
 
@@ -460,6 +499,15 @@ Error、Warning、Info 的含义必须稳定，界面颜色和报告只消费校
 唯一完整性边界，校验以摘要和审计记录为准。
 
 正式模式没有主站侧结果时，不得用本地闭环结果冒充正式联调结论。
+
+Qt 6/QML 站内报告由 `pointmatch/report/PointMatchReportReader` 获取独立只读事务快照，
+`PointMatchReportBuilder::buildSnapshot` 与 Widgets 共用原统计规则；报告 Model 只消费值对象。
+当前以工程各点最近保存结果汇总，不虚构任务轮次。QML 状态负责后台读取、导出及生命周期，
+Excel 值对象 Writer 与原 PDF Writer 位于共享 `report`；跨模式报告导出编排位于 `pointmatch/report`。
+默认本地操作员导出使用原完整性封存，并通过 `store/metadata/ReportAuditStore` 在 QML 配置库
+追加签署/封存审计；校验同时匹配文件摘要和本机审计。已存在目标不覆盖，审计失败清理新文件。
+安全模式由 ReportPageState 复核当前账号密码后冻结签署身份，报告及审计保存真实用户名和用户 ID；没有授权身份的公开导出入口拒绝写出。其他模式报告仍沿用 Widgets。
+
 
 ### 8.5 顺序转发
 
@@ -479,17 +527,17 @@ Reference、失败原因和可确定的处理建议写入详情及悬浮提示�
 ## 9. 日志与可观测性
 
 系统日志使用 `QLoggingCategory` 分类；最终可执行程序在 `main()` 中安装并持有
-`PowerComm::Logging`，覆盖窗口创建、业务运行和数据库关闭阶段。完整协议报文、普通运行日志
+`PowerComm::Logging`，覆盖窗口创建、业务运行和数据库关闭阶段。默认 Qt 6 入口同样安装该公共运行时，工程快照变化时切换 context 目录；日志服务晚于 QML、工程状态及协议生产者析构。`ui/qml/LogPageState` 订阅批量 UI 通知，以最多 2000 行的纯值模型提供级别/模块/内容筛选、复制和清空视图，不直接读写日志文件，不将报文与性能流混入系统日志窗口。完整协议报文、普通运行日志
 与性能诊断日志分离；通用处理器、轮转和有界异步队列位于平台组件，产品侧
 `PointMatchGuide::Logging` 分类和 `logging/logconfiguration.*` 只定义产品分类、Release 规则
 和工程上下文路由。性能日志使用独立
 目录和独立写入队列，避免通信报文过载时丢失关键诊断时间线；常驻探针在 GUI 主线程检测
 事件循环迟到，并通过 `platform/diagnostics` 读取进程 CPU 与 RSS。探针保持每秒检测，活动期
 按分钟汇总、空闲期按 10 分钟汇总；进程周期汇总只进入全局性能目录，卡顿告警及工程/协议
-性能事件在工程打开期间同时进入工程性能目录。
+性能事件在工程打开期间同时进入工程性能目录。Qt 6 入口在安装日志及加载过滤规则后、构造工作流和 QML 引擎前启动同一 `PerformanceMonitor`，不依赖页面、工程或账号安全开关；作用域销毁时先完成页面及协议收尾，再停止探针，最后由日志服务排空最终性能记录。
 
 日志导出由 `logging/logarchive.*` 枚举全局和当前工程的三类已落盘日志，按日期选择后生成
-ZIP；它不操作正在运行的写入器，不排空队列，不修改源文件。ZIP 适配私有使用 Qt5 Gui
+ZIP；它不操作正在运行的写入器，不排空队列，不修改源文件。QML 的 `LogExportState` 与 Widgets 导出窗口复用该实现；QML 打开弹窗时冻结工程目录，后台枚举并默认选择系统日志，日期修改使旧选择失效。打包仅消费所选文件值快照，忙碌时禁止重复操作及正常退出，析构等待任务收尾。ZIP 适配私有使用 Qt5 Gui / Qt6 Core
 的 QZipWriter（现有 QXlsx 已要求该私有开发组件），不依赖 Widgets。每次最多 512 个文件、
 原始内容最多 64 MiB；二维码日志包最多 8 MiB。异步打包只持有文件值快照；二维码收发核心
 实例串行使用，单次最多一个图像编码任务，GUI 定时触发下一帧，关闭停止调度并等待在途任务收尾。
@@ -522,7 +570,7 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 `src/cmake/<module>.cmake` 通过 `target_sources` 维护所属模块的源码。测试目标继续由
 `src/test/tests.cmake` 和 `src/test/cmake/*tests.cmake` 独立组织，避免生产清单与测试清单相互混杂。
 当前产品版本由 `src/CMakeLists.txt` 的 `PROJECT_VERSION` 以目标私有编译定义注入 App，
-`main.cpp` 只负责写入 Qt 应用元数据；更完整的构建来源与打包校验仍属于版本管理规划。
+`qmlmain.cpp` 和兼容入口 `main.cpp` 写入 Qt 应用元数据；更完整的构建来源与打包校验仍属于版本管理规划。
 
 ## 11. 平台差异
 
@@ -541,10 +589,10 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 - QXlsx/libxls：由 PowerCommCore 分别用于 XLSX 与 XLS 主站点表解析；产品 UI 层使用 QXlsx 输出 Excel 报表。
 - PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850、文件传输、SCD、RCD、CIME 和主站点表解析，以及
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
-- Qt 5.15：事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。
+- Qt 6.8+：默认 QML 应用的事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象；Qt 5.15 用于 Widgets 兼容入口。
 - PowerCommFoundation：与 PowerCommCore 同属 PowerCommFramework 且组件间相互独立，通过 `PowerComm::QrTransfer` 提供 PCQR/1
   字节传输，通过 `PowerComm::EquipmentIcons` 提供跨产品设备 SVG，并通过
-  `PowerComm::Logging` 提供日志运行时；产品只启用这三个独立组件，不引入 Crypto、
+  `PowerComm::Logging` 提供日志运行时；Widgets 入口启用这三个独立组件，Qt 6 入口当前仅启用 Logging；不引入 Crypto、
   License、Updater。PowerCommCore 仍只输出 Qt 分类日志，不依赖 PowerCommFoundation。
 - ZXing-C++ 2.3.0：由 `cmake/supportdependencies.cmake` 显式接入 PowerCommFoundation 组件中的固定源码，
   私有用于二维码图像编码和集成测试解码，第三方类型不出现在产品公共接口中。
@@ -562,7 +610,9 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 
 ## 14. 程序退出
 
-程序退出时，App 通过作用域守卫保证窗口及控制器先析构，随后关闭工程库和
+默认 QML 入口退出时先销毁 QML 引擎和页面，再销毁注入状态、等待后台任务及协议收尾，随后停止性能探针、排空日志，最后销毁 QGuiApplication。工程状态析构先停止主站监视订阅并等待点表读取，随后拆除网络及工程快照，防止网络退出信号触发已失效工程数据的读取。
+
+Widgets 兼容入口退出时，App 通过作用域守卫保证窗口及控制器先析构，随后关闭工程库和
 配置库，最后销毁 QApplication。DBManager 移除命名连接前清空各 Store 的
 QSqlDatabase 副本；调用方须先结束查询并释放外部连接副本。静态单例在进程
 结束时不再访问 Qt 的全局连接表。启动取消、初始化失败也遵循同一清理顺序。

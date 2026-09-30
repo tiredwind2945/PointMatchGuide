@@ -45,7 +45,13 @@ public:
     bool setProjectFileCurrent(int fileType, int fileId);
     /// 按 file_type + file_path 删除工程文件记录（用于导入失败时撤销本次登记）
     bool deleteProjectFile(int fileType, const QString &filePath);
-    QVector<QVariantMap> getProjectFiles(int fileType = 0);
+    QVector<QVariantMap> getProjectFiles(int fileType = 0, QString *error = nullptr);
+
+    /// Caller owns the staging project and transaction; only internal registered file paths may move.
+    bool relocateProjectFiles(const QString &source, const QString &target, QString *error);
+
+    /// 只读打开要求恰好一条工程记录，不补建或修改数据库。
+    QVariantMap readProjectMetadata(QString *error = nullptr) const;
 
     /// 回填 SCD 文件版本信息（Edition/Header 版本/生成工具），按 file_path 定位 SCD 记录
     bool updateProjectFileScdVersion(const QString &filePath,

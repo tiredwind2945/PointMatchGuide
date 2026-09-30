@@ -1,0 +1,425 @@
+import QtQuick
+import "controls" as Ui
+import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
+
+ColumnLayout {
+    id: page
+    required property QtObject imports
+    required property QtObject colors
+    property int selectedFileType: 3
+    spacing: 16
+    Connections {
+        target: page.imports
+        function onProjectChanged() { details.close() }
+        function onPreviewChanged() {
+            if (page.imports.awaitingConfirmation) preparation.open()
+            else preparation.close()
+        }
+    }
+
+    Label {
+        objectName: "lbl_import_error"
+        Layout.fillWidth: true
+        visible: text.length > 0
+        text: page.imports.error
+        color: page.colors.dark ? "#ffaaaa" : "#b52c38"
+        wrapMode: Text.Wrap
+    }
+    Label { Layout.fillWidth: true; visible: text.length>0; text: page.imports.projects.historyError; color: page.colors.accent; wrapMode: Text.Wrap }
+    ScrollView {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        contentWidth: availableWidth
+        clip: true
+        ColumnLayout {
+            width: parent.width
+            spacing: 0
+            Repeater {
+                model: page.imports.files
+                delegate: Rectangle {
+                    id: card
+                    required property var modelData
+                    required property int index
+                    readonly property bool compact: page.width < 1052
+                    readonly property color fileColor: ["#1677ff", "#00b982", "#f5a623", "#7950e8"][index]
+                    Layout.fillWidth: true
+                    implicitHeight: compact ? 286 : page.width >= 1552 ? (index === 0 ? 195 : 185) : (index === 0 ? 178 : 164)
+                    color: page.colors.surface
+                    topLeftRadius: index === 0 ? 10 : 0
+                    topRightRadius: index === 0 ? 10 : 0
+                    bottomLeftRadius: index === 3 ? 10 : 0
+                    bottomRightRadius: index === 3 ? 10 : 0
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge }
+                    GridLayout {
+                        id: importGrid
+                        readonly property real unitWidth: (width - 3 * columnSpacing - 124) / 3.07
+                        anchors.fill: parent
+                        anchors.leftMargin: 26
+                        anchors.rightMargin: card.compact ? 26 : parent.width * 0.06
+                        anchors.topMargin: 24
+                        anchors.bottomMargin: 24
+                        columns: card.compact ? 2 : 4
+                        columnSpacing: card.compact ? 24 : Math.max(26, Math.min(88, page.width * 0.045))
+                        rowSpacing: 18
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: card.compact ? 280 : importGrid.unitWidth
+                            Layout.maximumWidth: card.compact ? -1 : importGrid.unitWidth
+                            spacing: 28
+                            Rectangle {
+                                Layout.preferredWidth: 72
+                                Layout.preferredHeight: 72
+                                radius: 17
+                                color: page.colors.dark ? "#233852" : ["#eef5ff", "#ebfaf5", "#fdf8ee", "#f6f2ff"][card.index]
+                                Image {
+                                    anchors.centerIn: parent
+                                    width: 56; height: 56
+                                    source: "qrc:/qml/assets/" + ["document.svg", "documentrcd.svg", "locationgold.svg", "documentcime.svg"][card.index]
+                                    // Rasterize the original SVG geometry at display resolution, including HiDPI.
+                                    sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+                                    sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+                                    fillMode: Image.PreserveAspectFit
+                                }
+                                Rectangle {
+                                    visible: card.modelData.fileType !== 4
+                                    anchors.right: parent.right; anchors.rightMargin: 10
+                                    anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+                                    width: extension.implicitWidth + 6; height: 19; radius: 3
+                                    color: card.fileColor; border.color: "white"
+                                    Text { id: extension; anchors.centerIn: parent; text: card.modelData.title; color: "white"; font.pixelSize: 10; font.bold: true }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                RowLayout {
+                                    spacing: 8
+                                    Label { text: card.modelData.fileType === 4 ? card.modelData.title : card.modelData.title.toLowerCase(); font.pixelSize: 21; font.weight: Font.DemiBold; color: page.colors.ink }
+                                    ToolButton {
+                                        icon.source: "qrc:/qml/assets/info.svg"; icon.color: page.colors.muted; icon.width: 16; icon.height: 16
+                                        implicitWidth: 24; implicitHeight: 24
+                                        Accessible.name: card.modelData.title + " 文件说明"
+                                        onClicked: { fileHelp.title = card.modelData.title + " 文件说明"; fileHelpText.text = ["SCD 描述站内 IED 及其点位。导入时选择 IED，确认后保存到工程。", "RCD 描述远动点位。导入时可确认点号偏移；站内远动校核需先导入 SCD。", "主站点表支持 XLS / XLSX。导入时确认工作表识别结果与点号偏移。", "CIME 导入需先有 SCD。替换后保留历史文件版本；导入点数不代表校验通过。"][card.index]; fileHelp.open() }
+                                    }
+                                }
+                                Label { text: card.modelData.fileType === 4 ? "主站点信息数据文件" : card.modelData.title + " 相关数据文件"; color: page.colors.muted; font.pixelSize: 14 }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: card.modelData.fileName || "尚未选择文件"
+                                    elide: Text.ElideMiddle
+                                    color: page.colors.muted
+                                    font.pixelSize: 13
+                                    ToolTip.visible: fileHover.hovered
+                                    ToolTip.text: card.modelData.filePath
+                                    HoverHandler { id: fileHover }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: card.compact ? 290 : importGrid.unitWidth * 1.12
+                            Layout.maximumWidth: card.compact ? -1 : importGrid.unitWidth * 1.12
+                            implicitHeight: 112
+                            radius: 7
+                            color: "transparent"
+                            border.color: page.colors.edge
+                            GridLayout {
+                                anchors.fill: parent; anchors.margins: 7
+                                columns: 2; columnSpacing: 4; rowSpacing: 4
+                                visible: card.modelData.loaded
+                                Repeater {
+                                    model: ["遥信", "遥测", "遥控", "遥调"]
+                                    delegate: Rectangle {
+                                        required property string modelData
+                                        required property int index
+                                        Layout.fillWidth: true; Layout.fillHeight: true
+                                        Layout.preferredWidth: 1
+                                        radius: 5; color: page.colors.surface; border.color: page.colors.edge
+                                        RowLayout {
+                                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; anchors.topMargin: 4; anchors.bottomMargin: 4; spacing: 12
+                                            Rectangle { width: 16; height: 16; radius: 8; color: page.colors.dark ? "#294363" : "#eef5ff"
+                                                Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: ["#1677ff", "#00b982", "#f5a623", "#7950e8"][index] }
+                                            }
+                                            Column {
+                                                Layout.fillWidth: true
+                                                Label { text: modelData; font.pixelSize: 13; color: page.colors.muted }
+                                                Label { objectName: "lbl_import_count_" + card.modelData.fileType + "_" + index; text: String(card.modelData.counts[modelData] ?? 0); font.pixelSize: 18; font.weight: Font.DemiBold; color: page.colors.ink }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                visible: !card.modelData.loaded
+                                anchors.centerIn: parent; spacing: 16
+                                Image { source: "qrc:/qml/assets/chartcolumnmuted.svg"; Layout.preferredWidth: 40; Layout.preferredHeight: 40; sourceSize: Qt.size(40 * Screen.devicePixelRatio, 40 * Screen.devicePixelRatio); fillMode: Image.PreserveAspectFit }
+                                Column { spacing: 12
+                                    Label { text: "导入后显示点位数量"; color: page.colors.muted; font.pixelSize: 13 }
+                                    Label { text: "遥信 / 遥测 / 遥控 / 遥调"; color: page.colors.muted; font.pixelSize: 12 }
+                                }
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: card.compact ? 210 : importGrid.unitWidth * 0.95
+                            spacing: 8
+                            Rectangle {
+                                implicitWidth: statusLabel.implicitWidth + 36; implicitHeight: 30; radius: 15
+                                color: card.modelData.loaded ? (page.colors.dark ? "#183f36" : "#e3f7ef") : (page.colors.dark ? "#482d36" : "#fff3e1")
+                                Label { id: statusLabel; anchors.centerIn: parent; text: card.modelData.loaded ? "已导入" : "待导入"; font.pixelSize: 15; color: card.modelData.loaded ? (page.colors.dark ? "#80dec0" : "#00a975") : (page.colors.dark ? "#ffacb5" : "#df890c") }
+                            }
+                            Label { text: card.modelData.importTime || "尚未选择文件"; color: page.colors.muted; font.pixelSize: 13 }
+                            Label { visible: card.modelData.loaded; text: "当前工程文件"; color: page.colors.ink; font.pixelSize: 13 }
+                        }
+                        ColumnLayout {
+                            Layout.preferredWidth: 124
+                            Layout.maximumWidth: card.compact ? 300 : 124
+                            Layout.fillWidth: card.compact
+                            spacing: 10
+                            Ui.Button {
+                                colors: page.colors
+                                Layout.fillWidth: true
+                                implicitHeight: 42
+                                objectName: "btn_file_details_" + card.index
+                                text: "查看"
+                                outlined: true
+                                icon.source: "qrc:/qml/assets/eye.svg"
+                                enabled: card.modelData.loaded && !page.imports.busy
+                                onClicked: { details.file = card.modelData; details.open() }
+                            }
+                            Ui.Button {
+                                colors: page.colors
+                                Layout.fillWidth: true
+                                implicitHeight: 42
+                                objectName: "btn_import_file_" + card.modelData.fileType
+                                text: card.modelData.loaded ? "重新导入" : "导入"
+                                outlined: !card.modelData.loaded
+                                icon.source: "qrc:/qml/assets/upload.svg"
+                                enabled: page.imports.accounts.canOperate && page.imports.hasProject && !page.imports.busy && (card.modelData.fileType === 1 || (card.modelData.fileType === 3 ? page.imports.canImportCime : page.imports.canImportPointTable))
+                                ToolTip.visible: hovered
+                                ToolTip.text: card.modelData.title + " 导入"
+                                onClicked: { page.selectedFileType = card.modelData.fileType; fileDialog.open() }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Label {
+        Layout.fillWidth: true
+        visible: text.length > 0
+        text: page.imports.status
+        color: page.colors.accent
+        wrapMode: Text.Wrap
+    }
+    Dialog {
+        id: fileHelp
+        anchors.centerIn: parent
+        width: Math.min(520, page.width - 32)
+        modal: true; standardButtons: Dialog.Ok
+        contentItem: Label { id: fileHelpText; color: page.colors.ink; wrapMode: Text.Wrap }
+    }
+    FileDialog {
+        id: fileDialog
+        title: "选择导入文件"
+        fileMode: FileDialog.OpenFile
+        nameFilters: page.selectedFileType === 1 ? ["SCD 文件 (*.scd *.SCD)"]
+                     : page.selectedFileType === 2 ? ["RCD 文件 (*.rcd *.RCD)"]
+                     : page.selectedFileType === 4 ? ["Excel 工作簿 (*.xlsx *.XLSX *.xls *.XLS)"]
+                     : ["CIME 文件 (*.cime *.CIME *.e *.E *.txt *.TXT)", "所有文件 (*)"]
+        onAccepted: {
+            if (page.selectedFileType === 3) confirmation.open()
+            else page.imports.prepareImport(page.selectedFileType, selectedFile)
+        }
+    }
+    Dialog {
+        id: confirmation
+        title: "导入 CIME"
+        anchors.centerIn: parent
+        width: Math.min(560, Math.max(320, page.width - 32))
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: page.imports.importCime(fileDialog.selectedFile)
+        contentItem: Label {
+            wrapMode: Text.WrapAnywhere
+            color: page.colors.ink
+            text: "将以所选文件替换当前 CIME 点表，并保留历史文件版本。解析或写入失败时保留原数据。\n\n" + fileDialog.selectedFile
+        }
+    }
+    Dialog {
+        id: preparation
+        objectName: "dlg_import_preparation"
+        property var selectedIeds: []
+        property var offsetValues: []
+        title: page.imports.pendingType === 1 ? "选择导入的 IED" : "确认点表偏移"
+        anchors.centerIn: parent
+        width: Math.min(820, Math.max(500, page.width - 32))
+        height: Math.min(620, Math.max(440, page.height - 24))
+        modal: true
+        closePolicy: Popup.CloseOnEscape
+        onOpened: {
+            selectedIeds = page.imports.iedChoices.map((item, index) => index)
+            offsetValues = page.imports.offsetRows.map(item => String(item.offset))
+            iedSearch.text = ""
+        }
+        onRejected: page.imports.cancelImport()
+        footer: DialogButtonBox {
+            Ui.Button { colors: page.colors; text: "取消"; onClicked: preparation.reject() }
+            Ui.Button { colors: page.colors;
+                objectName: "btn_confirm_import"
+                text: "确认导入"
+                enabled: page.imports.awaitingConfirmation && (page.imports.pendingType !== 1 || preparation.selectedIeds.length > 0)
+                onClicked: page.imports.confirmImport(preparation.selectedIeds, preparation.offsetValues)
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                text: page.imports.pendingType === 1
+                    ? "将替换原 IED、SCD 点位并重建映射；其他文件数据保留。"
+                    : "偏移量与点表数据将一起提交，并重建映射；失败时保留原数据。"
+                color: page.colors.muted
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                visible: page.imports.pendingType === 1
+                Layout.fillWidth: true
+                Ui.Field { colors: page.colors; id: iedSearch; Layout.fillWidth: true; placeholderText: "搜索 IED 名称或描述" }
+                Label { text: preparation.selectedIeds.length + " / " + page.imports.iedChoices.length; color: page.colors.muted }
+                Ui.Button { colors: page.colors;
+                    objectName: "btn_toggle_ieds"
+                    text: preparation.selectedIeds.length === page.imports.iedChoices.length ? "全不选" : "全选"
+                    onClicked: preparation.selectedIeds = preparation.selectedIeds.length === page.imports.iedChoices.length
+                        ? [] : page.imports.iedChoices.map((item, index) => index)
+                }
+            }
+            ScrollView {
+                visible: page.imports.pendingType === 1
+                Layout.fillWidth: true
+                Layout.preferredHeight: 85
+                TextArea {
+                    text: page.imports.recognitionSummary
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.Wrap
+                    color: page.colors.muted
+                }
+            }
+            ListView {
+                visible: page.imports.pendingType === 1
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: page.imports.iedChoices
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Ui.CheckBox { colors: page.colors;
+                    required property int index
+                    required property var modelData
+                    width: ListView.view.width
+                    visible: (modelData.name + modelData.description).toLowerCase().includes(iedSearch.text.toLowerCase())
+                    height: visible ? implicitHeight : 0
+                    text: modelData.name + " · " + modelData.count + " 点  " + modelData.addresses
+                    checked: preparation.selectedIeds.indexOf(index) >= 0
+                    ToolTip.visible: hovered
+                    ToolTip.text: modelData.description
+                    onClicked: {
+                        let selected = preparation.selectedIeds.slice()
+                        const position = selected.indexOf(index)
+                        if (position < 0) selected.push(index)
+                        else selected.splice(position, 1)
+                        preparation.selectedIeds = selected
+                    }
+                }
+            }
+            ColumnLayout {
+                visible: page.imports.pendingType !== 1
+                Layout.fillWidth: true
+                RowLayout {
+                    Label { text: "类型 / 数量"; Layout.preferredWidth: 120; color: page.colors.muted }
+                    Label { text: "原始最小点号"; Layout.preferredWidth: 140; color: page.colors.muted }
+                    Label { text: "偏移量（可为负数）"; Layout.preferredWidth: 160; color: page.colors.muted }
+                    Label { text: "导入后最小点号"; color: page.colors.muted }
+                }
+                Repeater {
+                    model: page.imports.offsetRows
+                    delegate: RowLayout {
+                        required property int index
+                        required property var modelData
+                        Label { text: modelData.title + " / " + modelData.count; Layout.preferredWidth: 120; color: page.colors.ink }
+                        Label { text: modelData.count ? modelData.minimum : "—"; Layout.preferredWidth: 140; color: page.colors.ink }
+                        Ui.Field { colors: page.colors;
+                            objectName: "le_import_offset_" + index
+                            Layout.preferredWidth: 160
+                            text: preparation.offsetValues[index] || "0"
+                            validator: IntValidator { bottom: -2147483648; top: 2147483647 }
+                            selectByMouse: true
+                            onTextEdited: {
+                                let values = preparation.offsetValues.slice()
+                                values[index] = text
+                                preparation.offsetValues = values
+                            }
+                        }
+                        Label {
+                            text: {
+                                const value = preparation.offsetValues[index]
+                                const offset = Number(value)
+                                return modelData.count && value !== undefined && String(value).trim().length > 0 && Number.isInteger(offset)
+                                    ? modelData.minimum + offset : "—"
+                            }
+                            color: page.colors.ink
+                        }
+                    }
+                }
+            }
+            ScrollView {
+                visible: page.imports.pendingType !== 1
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea {
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.Wrap
+                    text: page.imports.recognitionSummary || "偏移只修改点号，RCD 类型内转发顺序保持不变。"
+                    color: page.colors.muted
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: page.imports.error
+                color: page.colors.dark ? "#ffaaaa" : "#b52c38"
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+    Dialog {
+        id: details
+        objectName: "dlg_import_file"
+        property var file: ({})
+        title: (file.title || "") + " · 文件信息"
+        anchors.centerIn: parent
+        width: Math.min(640, Math.max(320, page.width - 32))
+        modal: true
+        standardButtons: Dialog.Close
+        ColumnLayout {
+            width: parent.width
+            spacing: 12
+            Label { text: "文件名：" + (details.file.fileName || ""); color: page.colors.ink; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Label { text: "版本：" + (details.file.version || ""); color: page.colors.ink }
+            Label { text: "导入时间：" + (details.file.importTime || ""); color: page.colors.ink }
+            Label { text: "数据库记录的文件路径"; color: page.colors.muted }
+            TextArea {
+                objectName: "txt_import_file_path"
+                Layout.fillWidth: true
+                text: details.file.filePath || ""
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+            }
+        }
+    }
+}

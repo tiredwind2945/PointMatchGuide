@@ -1,5 +1,9 @@
 # 进程诊断、网络执行、提权通信与时间同步等平台适配。
 target_sources(pointmatchguide PRIVATE
+    platform/network/common/qmlnetworkoperation.cpp
+    platform/network/common/qmlnetworkoperation.h
+    platform/network/common/receivernetworkhelper.cpp
+    platform/network/common/receivernetworkhelper.h
     platform/diagnostics/processmetrics.cpp
     platform/diagnostics/processmetrics.h
     platform/timesync/iec61850timesyncservice.cpp

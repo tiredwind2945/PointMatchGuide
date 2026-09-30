@@ -1,0 +1,187 @@
+#include "validationpagestate.h"
+#include "importpagestate.h"
+#include <QtConcurrentRun>
+#include <QDateTime>
+#include <QDir>
+#include <QSettings>
+
+namespace {
+QString categoryTitle(const QString &category)
+{
+    if (category == "PointTable") return QStringLiteral("主站点表");
+    if (category == "Mapping") return QStringLiteral("引用关联");
+    return category;
+}
+bool isIssue(CoherenceRowResult::Status status)
+{
+    return status == CoherenceRowResult::Status::Different || status == CoherenceRowResult::Status::Suspect
+        || status == CoherenceRowResult::Status::Unchecked;
+}
+QVariantMap row(const QString &title, const QString &source, const QString &result,
+               const QString &description, const QString &detail, bool issue, bool warning = false)
+{
+    return {{"title", title}, {"source", source}, {"result", result}, {"description", description},
+            {"detail", detail}, {"issue", issue}, {"warning", warning}};
+}
+}
+
+ValidationPageState::ValidationPageState(ImportPageState *imports)
+    : QObject(imports), m_imports(imports)
+{
+    connect(imports, &ImportPageState::projectChanged, this, &ValidationPageState::invalidate);
+    connect(imports, &ImportPageState::busyChanged, this, [this] {
+        if (m_imports->busy()) invalidate();
+        else emit changed();
+    });
+    connect(&m_watcher, &QFutureWatcher<ValidationBatch>::finished, this, [this] {
+        m_running = false;
+        if (!m_session.accepts(m_ticket, m_imports->projectDirectory())) { emit changed(); return; }
+        m_batch = m_watcher.result();
+        m_status = m_batch.error;
+        if (m_batch.completed) {
+            m_status = QStringLiteral("校验完成；更换工程文件后需重新校验。");
+            m_checkedAt = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+            QSettings info(QDir(m_imports->projectDirectory()).filePath("project_info.ini"), QSettings::IniFormat);
+            info.setValue("Validation/lastCheckTime", m_checkedAt);
+            info.sync();
+            if (info.status() != QSettings::NoError) m_status += QStringLiteral(" 最近校验时间保存失败。");
+        }
+        emit changed();
+    });
+}
+ValidationPageState::~ValidationPageState() { m_watcher.waitForFinished(); }
+void ValidationPageState::invalidate()
+{
+    m_session.invalidate();
+    m_batch = {}; m_checkedAt.clear();
+    m_status = QStringLiteral("尚未执行校验；本轮检查当前已导入文件及跨文件关联。");
+    emit changed();
+}
+bool ValidationPageState::canStart() const
+{
+    if (!m_imports->accounts()->canOperate() || !m_imports->hasProject() || m_imports->busy() || running()) return false;
+    for (const auto &f : m_imports->files()) if (f.toMap().value("loaded").toBool()) return true;
+    return false;
+}
+void ValidationPageState::start()
+{
+    if (!m_imports->accounts()->check()) return;
+    if (!canStart()) return;
+    m_session.invalidate();
+    m_ticket = m_session.ticket(m_imports->projectDirectory());
+    const auto ticket = m_ticket;
+    m_batch = {}; m_checkedAt.clear(); m_status = QStringLiteral("正在准备校验…");
+    m_running = true;
+    m_watcher.setFuture(QtConcurrent::run([this, ticket] {
+        return ValidationTask::run(ticket.project, [this, ticket](const QString &text) {
+            QMetaObject::invokeMethod(this, [this, ticket, text] {
+                if (m_session.accepts(ticket, m_imports->projectDirectory())) { m_status = text; emit changed(); }
+            }, Qt::QueuedConnection);
+        });
+    }));
+    emit changed();
+}
+void ValidationPageState::setTab(int tab)
+{ if (tab >= 0 && tab <= 2 && tab != m_tab) { m_tab = tab; emit changed(); } }
+void ValidationPageState::setOnlyIssues(bool enabled)
+{ if (enabled != m_onlyIssues) { m_onlyIssues = enabled; emit changed(); } }
+void ValidationPageState::setSearch(const QString &text)
+{ if (text != m_search) { m_search = text; emit changed(); } }
+void ValidationPageState::locateIssues()
+{ m_tab = 0; m_onlyIssues = true; m_search.clear(); emit changed(); }
+
+QVariantList ValidationPageState::coherenceRows() const
+{
+    QVariantList result;
+    for (const auto &r : m_batch.coherence) {
+        const auto &p = m_batch.snapshot.coherence.coherenceRows.at(r.rowIndex);
+        const QString source = m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::RcdToScd
+            ? QStringLiteral("RCD → SCD") : QStringLiteral("RCD → SCD → 主站点表");
+        QString detail = QStringLiteral("类型：%1\nRCD 点号：%2\nRCD 名称：%3\nRCD Reference：%4\nSCD Reference：%5")
+            .arg(p.type, p.rcdPointNo, p.rcdName, p.rcdRef, p.scdRef.isEmpty() ? QStringLiteral("未关联") : p.scdRef);
+        if (m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::RcdToScdToMaster)
+            detail += QStringLiteral("\n主站点号：%1\n主站名称：%2\nIOA：%3").arg(p.masterPointNo, p.masterName, p.ioa);
+        detail += QStringLiteral("\n\n结果：%1\n%2").arg(r.statusText, r.reason.split('|').join('\n'));
+        if (isIssue(r.role)) detail += QStringLiteral("\n\n处理建议：核对文件版本、IED 名称、数据引用与关联关系，修正后重新导入并校验。");
+        auto item = row(p.type + " " + p.rcdPointNo + " · " + p.rcdName, source,
+                       r.statusText, r.reason.isEmpty() ? p.rcdRef : r.reason, detail, isIssue(r.role));
+        item["role"] = coherenceStatusName(r.role);
+        result.append(item);
+    }
+    return result;
+}
+QVariantList ValidationPageState::summaryRows() const
+{
+    QVariantList result;
+    QStringList categories;
+    for (const auto &file : m_imports->files()) {
+        const auto f = file.toMap();
+        if (!f.value("loaded").toBool()) continue;
+        const int type = f.value("fileType").toInt();
+        categories << (type == 1 ? "SCD" : type == 2 ? "RCD" : type == 3 ? "CIME" : "PointTable");
+    }
+    if (categories.contains("SCD") && categories.contains("RCD")) categories << "Mapping";
+    for (const auto &category : categories) {
+        int errors = 0, warnings = 0;
+        QStringList details;
+        for (const auto &i : m_batch.files.items) {
+            if (validationCategoryName(i.category) != category) continue;
+            errors += i.severity == ValidationSeverity::Error;
+            warnings += i.severity == ValidationSeverity::Warning;
+            details << QStringLiteral("[%1] %2 · %3\n%4\n对象：%5%6%7")
+                .arg(validationSeverityName(i.severity), i.code, i.title, i.description, i.objectName,
+                     i.lineNumber > 0 ? QStringLiteral(" · 行/记录 %1").arg(i.lineNumber) : QString(),
+                     i.suggestion.isEmpty() ? QString() : "\n建议：" + i.suggestion);
+        }
+        result.append(row(categoryTitle(category) + "校验", category == "Mapping" ? "SCD / RCD" : categoryTitle(category),
+            !completed() ? "待校验" : errors ? "需处理" : warnings ? "有警告" : "未发现问题",
+            !completed() ? "尚未完成此项检查" : QStringLiteral("%1 个错误 · %2 个警告 · %3 条检查信息").arg(errors).arg(warnings).arg(details.size()),
+            details.join("\n\n"), errors || warnings, !errors && warnings));
+    }
+    if (categories.contains("RCD") && m_tab != 1) {
+        const auto points = coherenceRows();
+        int issues = 0;
+        for (const auto &p : points) issues += p.toMap().value("issue").toBool();
+        auto item = row("点表一致性校验", categories.contains("PointTable") ? "RCD → SCD → 主站点表" : "RCD → SCD",
+            !completed() ? "待校验" : issues ? "需处理" : points.isEmpty() ? "不适用" : "已完成",
+            !completed() ? "按 RCD 遥信、遥测逐点核对关联" : QStringLiteral("%1 个 RCD 点 · %2 个问题点；人工确认、合成点和网关监视分别标记").arg(points.size()).arg(issues),
+            {}, issues);
+        item["coherence"] = true;
+        result.append(item);
+    }
+    return result;
+}
+QVariantList ValidationPageState::rows() const
+{
+    QVariantList filtered;
+    const auto source = m_tab == 2 ? coherenceRows() : summaryRows();
+    for (const auto &value : source) {
+        const auto item = value.toMap();
+        if (m_onlyIssues && !item.value("issue").toBool()) continue;
+        const QString haystack = item.value("title").toString() + item.value("source").toString()
+            + item.value("description").toString() + item.value("detail").toString();
+        if (!haystack.contains(m_search.trimmed(), Qt::CaseInsensitive)) continue;
+        filtered.append(value);
+    }
+    return filtered;
+}
+int ValidationPageState::totalRows() const { return m_tab == 2 ? m_batch.coherence.size() : summaryRows().size(); }
+QVariantMap ValidationPageState::stats() const
+{
+    int issues = m_batch.files.errorCount, warnings = m_batch.files.warningCount;
+    for (const auto &r : m_batch.coherence) issues += isIssue(r.role);
+    return {{"files", m_batch.snapshot.categories.size()}, {"errors", issues}, {"warnings", warnings},
+            {"points", m_batch.coherence.size()}};
+}
+QString ValidationPageState::conclusion() const
+{
+    ValidationGateInput input;
+    for (const auto &category : m_batch.snapshot.categories) input.requiredCategories.insert(category);
+    if (completed()) input.completedCategories = input.requiredCategories;
+    input.running = running();
+    input.coherenceRequired = input.requiredCategories.contains("RCD");
+    input.coherenceComplete = completed();
+    input.errors = stats().value("errors").toInt(); input.warnings = stats().value("warnings").toInt();
+    if (!m_batch.error.isEmpty()) return QStringLiteral("校验未完成");
+    return validationGateText(input);
+}

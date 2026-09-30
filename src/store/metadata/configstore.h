@@ -35,7 +35,7 @@ public:
     /// 按路径新增或刷新最近工程；刷新后该工程位于最近工程列表首位。
     int addRecentProject(const QString &name, const QString &path,
                          const QString &stationName = QString());
-    QVector<RecentProject> getRecentProjects();
+    QVector<RecentProject> getRecentProjects(QString *error = nullptr);
     bool removeRecentProject(const QString &path);
     /// 更新最近工程记录的名称与变电站（路径不变，不刷新打开时间）
     bool updateRecentProject(const QString &path, const QString &name,

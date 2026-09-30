@@ -27,7 +27,7 @@ public:
     bool hasIEDs();
     void deleteAllIEDs();
     bool swapIedAbIp();
-    QVector<QVariantMap> loadIeds();
+    QVector<QVariantMap> loadIeds(QString *error = nullptr);
     QVector<QVariantMap> loadPointsByIed(int iedId);
     QVector<QVariantMap> loadAllPoints();
 
@@ -40,7 +40,7 @@ public:
                      const QString &daName, const QString &reference,
                      const QString &iedName = QString());
     QVector<ScdPointRecord> loadScdPoints(int projectId);
-    QVector<ScdPointRecord> loadAllScdPoints();
+    QVector<ScdPointRecord> loadAllScdPoints(QString *error = nullptr);
     QVector<ScdPointRecord> loadScdPointsByIed(int projectId, int iedId);
     ScdPointRecord loadScdPointByRef(int projectId, const QString &reference);
     QVector<ScdPointRecord> loadScdPointsByRefPrefix(int projectId, const QString &refPrefix);

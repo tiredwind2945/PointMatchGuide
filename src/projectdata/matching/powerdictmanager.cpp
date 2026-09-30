@@ -26,7 +26,9 @@ void PowerDictManager::loadSet(const QString& file,QSet<QString>& set)
     if(!f.open(QIODevice::ReadOnly)) return;
 
     QTextStream in(&f);
-    in.setCodec("UTF-8");   // 词典文件固定 UTF-8，避免随系统区域码误读
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    in.setCodec("UTF-8");
+#endif // Qt 6 QTextStream defaults to UTF-8.
     while(!in.atEnd())
     {
         QString line = in.readLine().trimmed();
@@ -41,7 +43,9 @@ void PowerDictManager::loadSynonym(const QString& file)
     if(!f.open(QIODevice::ReadOnly)) return;
 
     QTextStream in(&f);
-    in.setCodec("UTF-8");   // 词典文件固定 UTF-8，避免随系统区域码误读
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    in.setCodec("UTF-8");
+#endif // Qt 6 QTextStream defaults to UTF-8.
     while(!in.atEnd())
     {
         QString line = in.readLine().trimmed();

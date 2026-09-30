@@ -21,8 +21,9 @@ void PointMatchConfigStore::createTables()
     );
 }
 
-PointMatchConfig PointMatchConfigStore::load(int projectId) const
+PointMatchConfig PointMatchConfigStore::load(int projectId, QString *error) const
 {
+    if (error) error->clear();
     PointMatchConfig cfg;   // 默认值兜底
     QSqlQuery query(m_db);
     query.prepare("SELECT yc_error_threshold_pct, time_tolerance_sec, require_quality_good,"
@@ -36,6 +37,7 @@ PointMatchConfig PointMatchConfigStore::load(int projectId) const
         cfg.retryCount          = query.value(4).toInt();
         cfg.sendIntervalMs      = query.value(5).toInt();
     }
+    if (error && query.lastError().isValid()) *error = query.lastError().text();
     return cfg;
 }
 

@@ -78,8 +78,9 @@ void ChannelConfigStore::createTables()
     );
 }
 
-bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg)
+bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg, QString *error)
 {
+    if (error) error->clear();
     QJsonArray channels;
     for (const auto &channel : cfg.channels)
         channels.append(QJsonObject{{"ip", channel.remoteIp}, {"enabled", channel.enabled}});
@@ -112,14 +113,16 @@ bool ChannelConfigStore::saveIec104Config(int projectId, const Iec104Config &cfg
 
     if (!query.exec()) {
         qWarning() << "Save iec104_config failed:" << query.lastError().text();
+        if (error) *error = query.lastError().text();
         return false;
     }
     return true;
 }
 
 
-Iec104Config ChannelConfigStore::loadIec104Config(int projectId)
+Iec104Config ChannelConfigStore::loadIec104Config(int projectId, QString *error)
 {
+    if (error) error->clear();
     Iec104Config cfg;
     QSqlQuery query(m_db);
     query.prepare(
@@ -146,6 +149,7 @@ Iec104Config ChannelConfigStore::loadIec104Config(int projectId)
         }
         cfg.activeChannel = query.value(10).toInt();
     }
+    if (error && query.lastError().isValid()) *error = query.lastError().text();
     return cfg;
 }
 
@@ -154,8 +158,9 @@ Iec104Config ChannelConfigStore::loadIec104Config(int projectId)
 // ====================================================================
 
 
-bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61850Config &cfg)
+bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61850Config &cfg, QString *error)
 {
+    if (error) error->clear();
     QSqlQuery query(m_db);
     query.prepare(
         "INSERT INTO protocol_61850_config"
@@ -214,14 +219,16 @@ bool ChannelConfigStore::saveProtocol61850Config(int projectId, const Protocol61
 
     if (!query.exec()) {
         qWarning() << "Save protocol_61850_config failed:" << query.lastError().text();
+        if (error) *error = query.lastError().text();
         return false;
     }
     return true;
 }
 
 
-Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
+Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId, QString *error)
 {
+    if (error) error->clear();
     Protocol61850Config cfg;
     cfg.projectId = projectId;
     QSqlQuery query(m_db);
@@ -265,6 +272,7 @@ Protocol61850Config ChannelConfigStore::loadProtocol61850Config(int projectId)
         cfg.monitoringBackendInterface = query.value(22).toString();
         cfg.receiverNetworkJson = query.value(23).toString();
     }
+    if (error && query.lastError().isValid()) *error = query.lastError().text();
     return cfg;
 }
 

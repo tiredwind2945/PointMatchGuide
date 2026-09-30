@@ -129,8 +129,9 @@ bool IedStore::swapIedAbIp()
 // ====================================================================
 
 
-QVector<QVariantMap> IedStore::loadIeds()
+QVector<QVariantMap> IedStore::loadIeds(QString *error)
 {
+    if (error) error->clear();
     QVector<QVariantMap> result;
     QSqlQuery query(m_db);
     query.exec("SELECT id, name, description, manufacturer, access_point,"
@@ -152,6 +153,7 @@ QVector<QVariantMap> IedStore::loadIeds()
         ied["gateway_b"]    = query.value(10);
         result.append(ied);
     }
+    if (query.lastError().isValid() && error) *error = query.lastError().text();
     return result;
 }
 
@@ -307,8 +309,9 @@ QVector<ScdPointRecord> IedStore::loadScdPoints(int projectId)
 }
 
 
-QVector<ScdPointRecord> IedStore::loadAllScdPoints()
+QVector<ScdPointRecord> IedStore::loadAllScdPoints(QString *error)
 {
+    if (error) error->clear();
     QVector<ScdPointRecord> result;
     QSqlQuery query(m_db);
     query.exec(
@@ -337,6 +340,7 @@ QVector<ScdPointRecord> IedStore::loadAllScdPoints()
         r.remark      = query.value(14).toString();
         result.append(r);
     }
+    if (query.lastError().isValid() && error) *error = query.lastError().text();
     return result;
 }
 

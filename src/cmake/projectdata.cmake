@@ -1,11 +1,19 @@
 # 工程数据导入、校验、语义匹配与映射重建。
 target_sources(pointmatchguide PRIVATE
+    projectdata/validate/validationtask.h
+    projectdata/validate/validationtask.cpp
     projectdata/pointtypes.h
     projectdata/import/importdatabaseconnection.h
     projectdata/import/projectmanager.cpp
     projectdata/import/projectmanager.h
     projectdata/import/cimeimportworker.h
     projectdata/import/cimeimportworker.cpp
+    projectdata/import/projectcreationtask.h
+    projectdata/import/projectcreationtask.cpp
+    projectdata/import/engineeringimporttask.h
+    projectdata/import/engineeringimporttask.cpp
+    projectdata/import/cimeimporttask.h
+    projectdata/import/cimeimporttask.cpp
     projectdata/import/scdworker.h
     projectdata/import/excelimportworker.h
     projectdata/import/excelimportworker.cpp

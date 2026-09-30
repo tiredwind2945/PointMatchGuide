@@ -3,6 +3,8 @@
 #include <QDateTime>
 #include <QString>
 #include <QtGlobal>
+#include <QVector>
+#include "store/pointdata/pointdatarecords.h"
 
 /// 站内后台验证的一条模拟主站实收遥信。
 struct MasterStationYxEvent
@@ -46,4 +48,13 @@ struct BackendVerifyResult
     QString backendAction;
     QString status;
     QString note;
+};
+
+struct BackendVerificationSnapshot {
+    QString directory, sourceFile, state, error;
+    int runId = -1;
+    QVector<MasterStationYxEvent> master;
+    QVector<BackendHistoryEventRecord> history;
+    QVector<BackendVerifyResult> results;
+    QVector<PointMappingRecord> mappings;
 };

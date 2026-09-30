@@ -1,0 +1,375 @@
+#include "importpagestate.h"
+#include "validationpagestate.h"
+#include "networkpagestate.h"
+#include "simulationpagestate.h"
+#include "reportpagestate.h"
+#include "projectmanagementstate.h"
+#include "masterstationmonitor.h"
+#include "pointmatch/common/core/projectmode.h"
+
+#include <QtConcurrentRun>
+#include <QDateTime>
+#include <QTimeZone>
+#include <QFileInfo>
+
+bool ImportPageState::busy() const { return m_busy || m_projects->creating(); }
+
+QObject *ImportPageState::masterMonitor() const { return m_masterMonitor; }
+
+QObject *ImportPageState::projects() const { return m_projects; }
+
+QObject *ImportPageState::report() const { return m_report; }
+
+QObject *ImportPageState::simulation() const { return m_simulation; }
+
+QObject *ImportPageState::network() const { return m_network; }
+
+QObject *ImportPageState::validation() const { return m_validation; }
+
+ImportPageState::ImportPageState(QObject *parent) : QObject(parent), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
+{
+    m_accounts->setLogoutGuard([this]{return !hasProject() && !busy() && !m_network->protectsProject() && !m_simulation->busy() && !m_report->busy() && !m_validation->running() && !m_masterMonitor->loading();});
+    connect(m_accounts, &AccountState::changed, this, &ImportPageState::busyChanged);
+    connect(m_projects, &ProjectManagementState::changed, this, &ImportPageState::busyChanged);
+    connect(&m_watcher, &QFutureWatcher<ProjectImportOverview>::finished, this, [this] {
+        const auto result = m_watcher.result();
+        if (!m_discardResult) {
+            if (result.isValid()) {
+                m_overview = result;
+                emit projectChanged();
+                if (m_recordRecent) emit projectOpened(result.directory);
+            } else {
+                setError(result.error);
+            }
+        }
+        m_busy = false;
+        emit busyChanged();
+    });
+    connect(&m_importWatcher, &QFutureWatcher<CimeImportCompletion>::finished, this, [this] {
+        const auto completed = m_importWatcher.result();
+        setError({});
+        if (completed.result.committed) {
+            m_status = QStringLiteral("CIME 导入完成，共 %1 条记录。").arg(completed.result.saved);
+            if (completed.overview.isValid()) {
+                m_overview = completed.overview;
+                emit projectChanged();
+            } else {
+                setError(QStringLiteral("导入已提交，但页面刷新失败：%1。请重新刷新工程。").arg(completed.overview.error));
+            }
+        } else {
+            m_status.clear();
+            setError(completed.result.error);
+        }
+        m_importing = false;
+        m_busy = false;
+        emit statusChanged();
+        emit busyChanged();
+    });
+    connect(&m_prepareWatcher, &QFutureWatcher<EngineeringImportPreview>::finished, this, [this] {
+        m_preview = m_prepareWatcher.result();
+        if (m_preview.isValid()) {
+            m_awaitingConfirmation = true;
+            m_status = QStringLiteral("解析完成，请确认导入参数；确认前不会修改数据库。");
+        } else {
+            setError(m_preview.error);
+            m_status.clear();
+            m_busy = m_importing = false;
+        }
+        emit previewChanged();
+        emit statusChanged();
+        emit busyChanged();
+    });
+    connect(&m_commitWatcher, &QFutureWatcher<EngineeringImportCompletion>::finished, this, [this] {
+        const auto completed = m_commitWatcher.result();
+        setError({});
+        if (completed.result.committed) {
+            m_status = QStringLiteral("导入完成，已保存 %1 个%2。").arg(completed.result.saved)
+                .arg(m_preview.fileType == 1 ? QStringLiteral("IED") : QStringLiteral("点位"));
+            if (completed.overview.isValid()) {
+                m_overview = completed.overview;
+                emit projectChanged();
+            } else setError(QStringLiteral("导入已提交，但页面刷新失败：%1。请重新刷新。").arg(completed.overview.error));
+        } else {
+            m_status.clear();
+            setError(completed.result.error);
+        }
+        m_preview = {};
+        m_busy = m_importing = false;
+        emit previewChanged();
+        emit statusChanged();
+        emit busyChanged();
+    });
+}
+
+ImportPageState::~ImportPageState()
+{
+    // Stop monitor readers/subscriptions before network teardown can emit state changes
+    // and before the engineering snapshot members are destroyed.
+    delete m_masterMonitor;
+    m_masterMonitor = nullptr;
+    delete m_projects;
+    m_projects = nullptr;
+    delete m_report; // Finish exports before their engineering session is destroyed.
+    m_report = nullptr;
+    delete m_simulation; // Stop the engine while its protocol dependencies still exist.
+    m_simulation = nullptr;
+    // Reader captures only a path and owns its worker-thread SQL connection.
+    // Finish the read before QGuiApplication/SQL plugins are torn down.
+    delete m_network;
+    m_network = nullptr;
+    delete m_validation;
+    m_validation = nullptr;
+    m_watcher.waitForFinished();
+    m_importWatcher.waitForFinished();
+    m_prepareWatcher.waitForFinished();
+    m_commitWatcher.waitForFinished();
+    if (m_prepareWatcher.future().resultCount() > 0)
+        EngineeringImportTask::discard(m_prepareWatcher.result().prepared);
+}
+
+QString ImportPageState::projectMode() const
+{
+    if (!hasProject()) return {};
+    return ProjectMode::isValid(m_overview.mode)
+        ? ProjectMode::displayName(m_overview.mode)
+        : QStringLiteral("未知模式（%1）").arg(m_overview.mode);
+}
+
+bool ImportPageState::canImportCime() const
+{
+    if (!m_accounts->canOperate()) return false;
+    for (const auto &file : m_overview.files)
+        if (file.value(QStringLiteral("file_type")).toInt() == 1
+            && !file.value(QStringLiteral("file_path")).toString().isEmpty()) return true;
+    return false;
+}
+
+bool ImportPageState::canImportPointTable() const
+{
+    return m_accounts->canOperate() && hasProject() && (m_overview.mode == QLatin1String(ProjectMode::kMasterStationSimulation) || canImportCime());
+}
+
+QVariantList ImportPageState::files() const
+{
+    QVariantList rows;
+    const QStringList names{QStringLiteral("SCD"), QStringLiteral("RCD"),
+                            QStringLiteral("主站点表"), QStringLiteral("CIME")};
+    const QList<int> types{1, 2, 4, 3};
+    for (int index = 0; index < types.size(); ++index) {
+        const int type = types.at(index);
+        QVariantMap row{{QStringLiteral("title"), names.at(index)},
+                        {QStringLiteral("fileType"), type},
+                        {QStringLiteral("loaded"), false},
+                        {QStringLiteral("fileName"), QString()},
+                        {QStringLiteral("filePath"), QString()},
+                        {QStringLiteral("importTime"), QString()},
+                        {QStringLiteral("version"), QString()},
+                        {QStringLiteral("countsText"), QString()},
+                        {QStringLiteral("counts"), QVariantMap()},
+                        {QStringLiteral("status"), QStringLiteral("未导入")}};
+        for (const auto &file : m_overview.files) {
+            if (file.value(QStringLiteral("file_type")).toInt() != type) continue;
+            row[QStringLiteral("loaded")] = true;
+            row[QStringLiteral("fileName")] = file.value(QStringLiteral("file_name"));
+            row[QStringLiteral("filePath")] = file.value(QStringLiteral("file_path"));
+            row[QStringLiteral("version")] = file.value(QStringLiteral("version"));
+            auto time = QDateTime::fromString(file.value(QStringLiteral("create_time")).toString(),
+                                             QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+            time.setTimeZone(QTimeZone::utc());
+            row[QStringLiteral("importTime")] = time.isValid()
+                ? time.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QStringLiteral("未知时间");
+            QStringList counts;
+            QVariantMap countValues;
+            const auto pointCounts = m_overview.counts.value(type);
+            for (auto it = pointCounts.cbegin(); it != pointCounts.cend(); ++it) {
+                counts.append(QStringLiteral("%1  %2").arg(it.key()).arg(it.value()));
+                countValues.insert(it.key(), it.value());
+            }
+            row[QStringLiteral("counts")] = countValues;
+            row[QStringLiteral("countsText")] = counts.isEmpty() ? QStringLiteral("0 点") : counts.join(QStringLiteral("    /    "));
+            // The row represents committed metadata, not a fresh parse or validation result.
+            row[QStringLiteral("status")] = QStringLiteral("已导入");
+            break;
+        }
+        rows.append(row);
+    }
+    return rows;
+}
+
+void ImportPageState::setError(const QString &error)
+{
+    if (m_error == error) return;
+    m_error = error;
+    emit errorChanged();
+}
+
+void ImportPageState::openProject(const QUrl &directory) { readProject(directory, true); }
+
+bool ImportPageState::canManageProject() const
+{ return m_accounts->ready() && !m_accounts->locked() && !m_busy && !m_network->protectsProject() && !m_simulation->busy() && !m_report->exporting() && !m_projects->creating(); }
+
+void ImportPageState::readProject(const QUrl &directory, bool remember)
+{
+    if (!m_accounts->check(true)) return;
+    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_busy) return;
+    if (!directory.isLocalFile()) {
+        setError(QStringLiteral("请选择本机工程文件夹。"));
+        return;
+    }
+    setError({});
+    m_status.clear();
+    emit statusChanged();
+    m_discardResult = false;
+    m_busy = true;
+    emit busyChanged();
+    m_recordRecent = remember;
+    const QString path = directory.toLocalFile();
+    m_watcher.setFuture(QtConcurrent::run([path] { return ProjectOverviewReader::read(path); }));
+}
+
+void ImportPageState::refresh()
+{
+    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (hasProject()) readProject(QUrl::fromLocalFile(m_overview.directory), false);
+}
+
+void ImportPageState::closeProject()
+{
+    if (!m_accounts->check(true)) return;
+    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_importing) {
+        setError(QStringLiteral("正在导入，请等待完成后关闭工程。"));
+        return;
+    }
+    m_discardResult = true;
+    m_overview = {};
+    setError({});
+    m_status.clear();
+    emit statusChanged();
+    emit projectChanged();
+}
+
+void ImportPageState::importCime(const QUrl &sourceFile)
+{
+    if (!m_accounts->check()) return;
+    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_busy) return;
+    if (!hasProject() || !sourceFile.isLocalFile()) {
+        setError(QStringLiteral("请先打开工程并选择本机 CIME 文件。"));
+        return;
+    }
+    if (!canImportCime()) {
+        setError(QStringLiteral("请先导入 SCD 文件，再导入 CIME。"));
+        return;
+    }
+    setError({});
+    m_status = QStringLiteral("正在导入 CIME：复制文件、解析并写入数据库…");
+    m_importing = true;
+    m_busy = true;
+    emit statusChanged();
+    emit busyChanged();
+    const QString directory = m_overview.directory;
+    const QString file = sourceFile.toLocalFile();
+    m_importWatcher.setFuture(QtConcurrent::run([directory, file] {
+        CimeImportCompletion completed;
+        completed.result = CimeImportTask::run(directory, file);
+        if (completed.result.committed)
+            completed.overview = ProjectOverviewReader::read(directory);
+        return completed;
+    }));
+}
+
+QVariantList ImportPageState::iedChoices() const
+{
+    QVariantList choices;
+    for (const auto &ied : m_preview.ieds)
+        choices.append(QVariantMap{{QStringLiteral("name"), ied.name},
+                                   {QStringLiteral("description"), ied.description},
+                                   {QStringLiteral("addresses"), ied.addresses.join(QStringLiteral(" / "))},
+                                   {QStringLiteral("count"), ied.pointCount}});
+    return choices;
+}
+
+QVariantList ImportPageState::offsetRows() const
+{
+    QVariantList rows;
+    const QStringList titles{QStringLiteral("遥信"), QStringLiteral("遥测"), QStringLiteral("遥控"), QStringLiteral("遥调")};
+    for (int index = 0; index < m_preview.pointTypes.size(); ++index) {
+        const auto &summary = m_preview.pointTypes.at(index);
+        rows.append(QVariantMap{{QStringLiteral("title"), titles.at(index)},
+                                {QStringLiteral("count"), summary.pointCount},
+                                {QStringLiteral("minimum"), summary.minimumPointNo},
+                                {QStringLiteral("offset"), m_preview.offsets.value(index)}});
+    }
+    return rows;
+}
+
+void ImportPageState::prepareImport(int type, const QUrl &sourceFile)
+{
+    if (!m_accounts->check()) return;
+    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_busy) return;
+    if (!hasProject() || !sourceFile.isLocalFile() || (type != 1 && type != 2 && type != 4)) {
+        setError(QStringLiteral("请打开工程并选择有效的 SCD、RCD 或主站点表文件。")); return;
+    }
+    if (type != 1 && !canImportPointTable()) { setError(QStringLiteral("请先导入 SCD 文件。")); return; }
+    setError({});
+    m_busy = m_importing = true;
+    m_status = QStringLiteral("正在创建稳定副本并解析文件…");
+    emit statusChanged();
+    emit busyChanged();
+    const QString directory = m_overview.directory;
+    const QString source = sourceFile.toLocalFile();
+    m_prepareWatcher.setFuture(QtConcurrent::run([directory, source, type] {
+        return EngineeringImportTask::prepare(directory, source, type);
+    }));
+}
+
+void ImportPageState::confirmImport(const QVariantList &indexes, const QVariantList &values)
+{
+    if (!m_accounts->check()) return;
+    if (!m_awaitingConfirmation || !m_preview.isValid()) return;
+    QVector<int> selected, offsets;
+    const auto parseIntegers = [](const QVariantList &list, QVector<int> &output) {
+        for (const auto &value : list) {
+            bool ok = false;
+            const int number = value.toString().toInt(&ok);
+            if (!ok) return false;
+            output.append(number);
+        }
+        return true;
+    };
+    if (!parseIntegers(indexes, selected) || !parseIntegers(values, offsets)
+        || (m_preview.fileType == 1 && selected.isEmpty())
+        || (m_preview.fileType != 1 && offsets.size() != m_preview.pointTypes.size())) {
+        setError(QStringLiteral("至少选择一个 IED，偏移量须为有效的 32 位整数。")); return;
+    }
+    setError({});
+    m_awaitingConfirmation = false;
+    m_status = QStringLiteral("正在写入数据并重建映射，请等待完成…");
+    emit previewChanged();
+    emit statusChanged();
+    const auto prepared = m_preview.prepared;
+    const QString directory = m_overview.directory;
+    m_commitWatcher.setFuture(QtConcurrent::run([prepared, selected, offsets, directory] {
+        EngineeringImportCompletion completed;
+        completed.result = EngineeringImportTask::commit(prepared, selected, offsets);
+        if (completed.result.committed) completed.overview = ProjectOverviewReader::read(directory);
+        return completed;
+    }));
+}
+
+void ImportPageState::cancelImport()
+{
+    if (!m_awaitingConfirmation) return;
+    EngineeringImportTask::discard(m_preview.prepared);
+    m_preview = {};
+    m_awaitingConfirmation = false;
+    m_busy = m_importing = false;
+    m_status = QStringLiteral("已取消导入，原数据保持不变。");
+    setError({});
+    emit previewChanged();
+    emit statusChanged();
+    emit busyChanged();
+}

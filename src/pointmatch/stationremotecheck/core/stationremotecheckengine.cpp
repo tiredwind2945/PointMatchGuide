@@ -5,12 +5,13 @@
 #include "pointmatch/common/core/pointmatchtransport.h"
 #include "pointmatch/common/core/pointmatchselection.h"
 #include "stationremotecheckpolicy.h"
-#include "store/facade/dbmanager.h"
+
 #include "pointmatch/common/core/ptmverifier.h"
 
 StationRemoteCheckEngine::StationRemoteCheckEngine(PointMatchTransport *transport,
-                                   QObject *parent)
+                                   std::shared_ptr<StationRemoteCheckData> data, QObject *parent)
     : QObject(parent)
+    , m_data(std::move(data))
     , m_transport(transport)
 {
     m_timeoutTimer.setSingleShot(true);
@@ -49,7 +50,7 @@ void StationRemoteCheckEngine::start(int projectId, const QString &scope, int ty
         return;
     }
 
-    m_cfg = DBManager::instance().loadPointMatchConfig(projectId);
+    m_cfg = m_data->config(projectId);
     m_testValue = testValue;
     m_running = true;
     m_paused = false;
@@ -57,7 +58,7 @@ void StationRemoteCheckEngine::start(int projectId, const QString &scope, int ty
     m_pass = m_fail = 0;
     qCInfo(PointMatchGuide::Logging::pointMatchCategory,
            "开始对点 点数=%d 范围=%s 类型=%d 测试值=%f",
-           m_tasks.size(), qUtf8Printable(scope), typeFilter, testValue);
+           int(m_tasks.size()), qUtf8Printable(scope), typeFilter, testValue);
     startNext();
 }
 
@@ -68,7 +69,7 @@ void StationRemoteCheckEngine::startSelected(int projectId, const QVector<int> &
 
     m_tasks.clear();
     const auto mappings = selectPointMappings(
-        DBManager::instance().loadPointMappings(projectId), mappingIds);
+        m_data->mappings(projectId), mappingIds);
     for (const auto &m : mappings) {
         PtmTask task;
         if (buildTaskFromMapping(m, task))
@@ -79,7 +80,7 @@ void StationRemoteCheckEngine::startSelected(int projectId, const QVector<int> &
         return;
     }
 
-    m_cfg = DBManager::instance().loadPointMatchConfig(projectId);
+    m_cfg = m_data->config(projectId);
     m_testValue = testValue;
     m_running = true;
     m_paused = false;
@@ -87,19 +88,19 @@ void StationRemoteCheckEngine::startSelected(int projectId, const QVector<int> &
     m_pass = m_fail = 0;
     qCInfo(PointMatchGuide::Logging::pointMatchCategory,
            "开始选中点对点 点数=%d 测试值=%f",
-           m_tasks.size(), testValue);
+           int(m_tasks.size()), testValue);
     startNext();
 }
 
 bool StationRemoteCheckEngine::retest(int projectId, int mappingId, double testValue)
 {
     if (m_running) return false;
-    const auto mappings = DBManager::instance().loadPointMappings(projectId);
+    const auto mappings = m_data->mappings(projectId);
     for (const auto &m : mappings) {
         if (m.id != mappingId) continue;
         PtmTask t;
         if (!buildTaskFromMapping(m, t)) return false;
-        m_cfg = DBManager::instance().loadPointMatchConfig(projectId);
+        m_cfg = m_data->config(projectId);
         m_testValue = testValue;
         m_tasks = { t };
         m_running = true;
@@ -115,7 +116,7 @@ bool StationRemoteCheckEngine::retest(int projectId, int mappingId, double testV
 void StationRemoteCheckEngine::buildTasks(int projectId, const QString &scope, int typeFilter)
 {
     m_tasks.clear();
-    const auto mappings = DBManager::instance().loadPointMappings(projectId);
+    const auto mappings = m_data->mappings(projectId);
 
     for (const auto &m : mappings) {
         if (!StationRemoteCheckPolicy::matchesScope(m, scope)) continue;
@@ -424,8 +425,7 @@ bool StationRemoteCheckEngine::saveResult(const PtmResult &r)
     metadata.acceptanceTime = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
     metadata.channelResults = QStringLiteral("IEC104 IOA=%1；接收值=%2；结果=%3")
         .arg(r.ioa).arg(r.recv, r.status);
-    return DBManager::instance().updateMappingTestResult(
-        r.mappingId, r.status, r.sent, r.recv, r.error, r.reason, metadata);
+    return m_data->save(r, metadata);
 }
 
 void StationRemoteCheckEngine::onChannelStateChanged()

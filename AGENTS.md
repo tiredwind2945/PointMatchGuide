@@ -57,7 +57,7 @@
 
 ## 技术栈
 
-Qt 5.15、C++17、CMake、SQLite，支持 Windows 与 Linux。
+默认 Qt 6.8+ / QML，兼容入口 Qt 5.15 / Widgets；C++17、CMake、SQLite，支持 Windows 与 Linux。
 
 ---
 
@@ -90,7 +90,7 @@ Qt 5.15、C++17、CMake、SQLite，支持 Windows 与 Linux。
 - 通信和异步状态通知采用事件驱动，模块间解耦通知优先使用 signals/slots，不通过轮询 UI 状态驱动通信。
 - 非 QObject 业务对象优先使用智能指针；QObject 优先使用 Qt parent-child 管理生命周期。不得使用裸 `new/delete` 管理业务对象所有权，Qt 生命周期或第三方接口明确要求时除外。
 - 项目内部文本优先使用 `QString`，只在第三方接口或系统边界转换类型。
-- 新界面优先使用 `.ui` 文件；可复用纯视觉控件放入 `ui/widgets`，不得混入工程、点表或通信业务。
+- 默认界面使用 QML；Widgets 兼容入口新增界面优先使用 `.ui` 文件；可复用纯视觉控件放入 `ui/widgets`，不得混入工程、点表或通信业务。
 
 ---
 

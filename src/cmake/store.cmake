@@ -1,5 +1,17 @@
 # 通用持久化门面、元数据、配置与点数据访问。
 target_sources(pointmatchguide PRIVATE
+    store/metadata/accountrepository.cpp
+    store/metadata/accountrepository.h
+    store/facade/projectsessionrepository.cpp
+    store/facade/projectsessionrepository.h
+    store/metadata/recentprojectrepository.cpp
+    store/metadata/recentprojectrepository.h
+
+    store/metadata/reportauditstore.cpp
+    store/metadata/reportauditstore.h
+
+    store/configuration/channelconfigrepository.cpp
+    store/configuration/channelconfigrepository.h
     store/facade/dbmanager.cpp
     store/facade/dbmanager.h
     store/metadata/configstore.cpp
@@ -7,6 +19,8 @@ target_sources(pointmatchguide PRIVATE
     store/metadata/metadatatypes.h
     store/metadata/passwordsecurity.cpp
     store/metadata/passwordsecurity.h
+    store/metadata/projectoverviewreader.h
+    store/metadata/projectoverviewreader.cpp
     store/metadata/projectstore.cpp
     store/metadata/projectstore.h
     store/configuration/channelconfigstore.cpp

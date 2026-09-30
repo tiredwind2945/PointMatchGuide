@@ -27,6 +27,8 @@ Excel/PDF 导出前需要当前用户口令签署，导出后生成 SHA-256 完�
 
 ![验收报告界面](doc/images/readme-acceptance-report.png)
 
+Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/RSS，活动期按分钟汇总，空闲期每 10 分钟心跳，迟到达到 250 ms 写告警。性能文件保存于应用数据目录的 `logs/performance`，工程打开时卡顿告警也写入工程 `logs/performance`；可在“帮助 → 导出日志”中勾选导出，不进入普通日志列表。独立 Qt 6 测试目标 `pmg_qt6performance_test` 对应 CTest 用例 `qt6performance`。
+
 ## 网页交互原型
 
 交互原型位于 [`prototypes/v1/index.html`](prototypes/v1/index.html)，保留现有五步导航，并整合新版通道建立布局。可直接使用浏览器打开，运行说明与演示范围见 [原型说明](prototypes/README.md)。
@@ -102,7 +104,7 @@ Excel/PDF 导出前需要当前用户口令签署，导出后生成 SHA-256 完�
 
 ## 技术栈与依赖
 
-- C++17、CMake、Qt 5.15
+- C++17、CMake、Qt 6.8+ / QML（默认）；Qt 5.15 / Widgets（兼容入口）
 - Qt：Widgets、Xml、Network、WebSockets、Concurrent、Sql、Svg
 - SQLite（Qt SQL/QSQLITE）
 - [QXlsx](3rdparty/QXlsx)：XLSX 点表读取和报告导出；旧版 XLS 点表由 PowerCommCore 私有集成的 libxls 读取
@@ -134,69 +136,49 @@ Excel/PDF 导出前需要当前用户口令签署，导出后生成 SHA-256 完�
 
 ### 前置条件
 
-- CMake 3.22 或更高版本（与 PowerCommCore 的最低版本一致）
-- Qt 5.15 开发环境和 QSQLITE 插件
-- Windows：MSVC 2019 x64 + Ninja（仓库预设环境）
-- Linux：支持 C++17 的 GCC/Clang 及 Qt 5.15
-- 仓库同级目录中的完整 `PowerCommFramework` 源码（更名前的检出为 `powercommfoundation`，
-  两种同级命名都会被自动探测；可通过 `POWERCOMM_FRAMEWORK_SOURCE_DIR` 指定其他位置），
-  并已执行 `git -C ../PowerCommFramework submodule update --init --recursive` 初始化 Core 的
-  libxls 及 Foundation 的 ZXing-C++ 2.3.0 等依赖；Core 与 Foundation 仍分别从该仓库的
-  `core/` 和 `foundation/` 组件目录接入
-- 本仓库 `3rdparty/QXlsx` 源码（通过 `POWERCOMM_QXLSX_SOURCE_DIR`
-  指定其他位置）
+- CMake 3.22 或更高版本、C++17 编译器，以及与所选 Qt 安装匹配的工具链。
+- 默认入口使用 Qt 6.8+，需要 Quick、QuickControls2、QuickDialogs2、Svg、Sql、Concurrent、GuiPrivate 和 QSQLITE 插件。
+- 同级 `powercommframework/core` 及其第三方子模块；自定义位置使用 `PMG_QML_POWERCOMM_SOURCE_DIR`。
+- PowerCommCore 的 QXlsx/libxls 依赖须完整；QXlsx 可用 `POWERCOMM_QXLSX_SOURCE_DIR` 指定。
 
-### Windows 预设
-
-`src/CMakePresets.json` 是被 Git 忽略的本机配置，包含工具链绝对路径。以下预设名以本机配置为例；其他机器请配置自己的预设，或使用下方通用方式。
-
-```powershell
-cd src
-cmake --preset msvc2019-release
-cmake --build --preset msvc2019-release --parallel
-cd ..
-```
-
-本机 Release 构建预设同时指定 `pointmatchguide` 目标，因此即使已有缓存开启测试，也只编译主程序及其依赖；需要测试请使用下方独立测试预设。
-
-### 通用方式
+### 默认 Qt 6/QML 构建
 
 ```bash
-cmake -S src -B .build/release \
+cmake -S src -B .build/qt6-release \
   -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TESTING=OFF \
-  -DCMAKE_PREFIX_PATH=/path/to/Qt/5.15
-cmake --build .build/release
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.x/toolchain
+cmake --build .build/qt6-release --target pointmatchguide --parallel
 ```
 
-Unix Makefiles、Ninja 等单配置生成器未指定 `CMAKE_BUILD_TYPE` 时默认使用 `Release`；仍可显式传入 `Debug`、`RelWithDebInfo` 或 `MinSizeRel`。Visual Studio 等多配置生成器继续在构建阶段选择配置。
+默认目标仍为 `pointmatchguide`，入口已切到 `src/app/qmlmain.cpp`。Release 程序输出到
+`install/bin/pointmatchguide[.exe]`；Linux 共享库位于 `install/lib`，Windows DLL 与程序同目录。
+单配置生成器默认 Release；Debug 使用 `install/bin/debug` 与 `install/lib/debug`。
+`DEP_ROOT` 可覆盖产物根目录。Qt Creator 请选择 Qt 6 Kit，并使用新的构建目录；旧 Qt 5
+缓存不能直接复用。已有可执行文件不会因修改源码自动更新，需由开发者重新配置和构建。
 
-Linux 单配置构建的可执行文件输出到 `install/bin`，共享库（包括 QXlsx、ZXing）输出到
-`install/lib`，静态库输出到 `install/lib/release`；Debug 构建分别使用 `install/bin/debug`
-和 `install/lib/debug`。设置 `DEP_ROOT` 可以替换 `install` 根目录，构建产物通过 CMake
-自动生成的 RPATH 查找共享库。Windows 的 DLL 仍与可执行文件放在同一目录。
-旧构建留在 `install/bin` 的 `.so` 文件不会自动删除，重新构建成功后可清理对应的旧文件。
+Linux 本机只保留 `install/bin/build.sh` 构建入口，在该目录运行 `./build.sh`。脚本默认自动选择 `~/Qt/6.*/gcc_64` 下版本最高的 Qt 6，使用独立 `.build/linux-qt6-release` 目录，只构建主程序目标。也可设置 `QT6_ROOT`、`Qt6_DIR` 或 `CMAKE_PREFIX_PATH` 指定 Qt 6.8+；`BUILD_JOBS` 控制并行数。`./build.sh --dry-run` 仅打印命令，不配置或构建。该本机脚本随 `install/` 被 Git 忽略。
 
-若配置时提示找不到 PowerCommCore 或 PowerCommFoundation，默认框架目录是本仓库的同级目录，按
-`powercommframework` 与更名前的 `powercommfoundation` 依次探测。例如，
-`/home/epacs/Code/pointmatchguide/src/../../powercommframework` 指向
-`/home/epacs/Code/powercommframework`。请将完整框架源码放在该处，或在原配置命令中追加
-`-DPOWERCOMM_FRAMEWORK_SOURCE_DIR=/实际路径/powercommframework` 后重新配置。
-其 `core/`、`foundation/` 目录均须包含 `CMakeLists.txt`；后者的 `3rdparty/zxing-cpp`
-也须包含 `CMakeLists.txt`。
-若 ZXing 源码单独存放，同时指定 `-DPMG_ZXING_SOURCE_DIR=/实际路径/zxing-cpp`。
-依赖路径均保存在 CMake 缓存中；本次迁移前的默认框架、Core 与 ZXing 路径会在重新配置时自动更新，
-显式配置的自定义路径则继续保留。后续再次更换自定义位置时需显式更新对应缓存值。
+旧 `POINTMATCH_BUILD_QML_SHELL` 已废弃，不再控制入口；无论该旧缓存为 ON 还是 OFF，
+均默认选择 Qt 6。`PointMatchGuideQml` 配置命名空间保持不变，避免切换入口时丢失已保存
+的主题、最近工程和本机报告审计；不会自动合并旧 Widgets 配置库。
 
-默认 `BUILD_TESTING=OFF`，全量构建只生成 `pointmatchguide` 及其必要依赖，不构建测试、诊断程序或编译回归目标，也不要求 Qt Test 模块。Qt Creator 中可在项目的 CMake 配置里将 `BUILD_TESTING` 设为 `OFF` 后重新配置。
+### Qt 5/Widgets 兼容入口
 
-已有构建目录如果曾开启测试，需要显式传入 `-DBUILD_TESTING=OFF` 重新配置；不必清理已有产物。临时只构建主程序时，无论测试开关如何设置，都可以指定目标：
+未迁移功能仍可显式选择旧入口。请使用独立构建及产物目录：
 
 ```bash
-cmake --build .build/release --target pointmatchguide --parallel
+cmake -S src -B .build/widgets-release \
+  -DPOINTMATCH_USE_LEGACY_WIDGETS=ON \
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/5.15/toolchain \
+  -DDEP_ROOT="$PWD/install/widgets"
+cmake --build .build/widgets-release --target pointmatchguide --parallel
 ```
 
-`OFF` 默认值不会覆盖已有缓存，单独执行 `cmake --build` 也不会应用配置预设里的缓存变量；必须先重新配置。使用 Windows 预设时，将上述构建目录换为 `.build/msvc2019-release`，或在 `src` 目录使用 `cmake --build --preset msvc2019-release` 保留工具链环境。
+Widgets 依赖完整的 PowerCommFramework Core/Foundation，可通过
+`POWERCOMM_FRAMEWORK_SOURCE_DIR` 指定框架位置。原本机 Qt 5 预设需显式加入
+`POINTMATCH_USE_LEGACY_WIDGETS=ON`，或另建 Qt 6 预设。默认 `BUILD_TESTING=OFF`；
+启用后，Qt 6 入口注册 QML 测试，Qt 5 兼容入口注册原业务测试，不混用 Qt 大版本。
 
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
@@ -210,11 +192,33 @@ cmake --build .build/release --target pointmatchguide --parallel
 | `POWERCOMM_QXLSX_SOURCE_DIR` | `3rdparty/QXlsx` | PowerCommCore 主站点表解析和产品报表导出共用的 QXlsx 源码目录 |
 | `PMG_ZXING_SOURCE_DIR` | Foundation 组件的 `3rdparty/zxing-cpp` | 固定 ZXing-C++ 2.3.0，启用二进制 QR 编码器 |
 | `EXT_INC_DIR` | 仓库外共享 `inc` 目录 | 可选公共头文件目录 |
-| `Qt5_DIR` / `CMAKE_PREFIX_PATH` | 平台探测值 | Qt 5 CMake 包位置 |
+| `CMAKE_PREFIX_PATH` | 用户指定 | 默认 Qt 6 安装位置；兼容入口选择 Qt 5 |
+| `POINTMATCH_USE_LEGACY_WIDGETS` | `OFF` | 显式选择 Qt 5/Widgets 兼容入口 |
+| `PMG_QML_POWERCOMM_SOURCE_DIR` | 同级 `powercommframework/core` | 默认 Qt 6 入口的 PowerCommCore 源码位置 |
 
 默认 Release 主程序位于 `install/bin/pointmatchguide[.exe]`。
 
 ## 测试
+
+### Qt 6 / QML 迁移框架
+
+默认 `pointmatchguide` 现使用 Qt 6/QML 入口，以 `prototypes/v1` 为视觉与交互基准。
+旧 Widgets 入口需要显式选择 `POINTMATCH_USE_LEGACY_WIDGETS=ON`。
+当前实现五步导航、主题切换及独立主题设置保存，并支持工作模式轮播、新建工程、最近工程管理、只读打开工程、刷新导入文件总览和查看文件信息；QML 新建先确认模式，再必选 SCD 自动读取工程信息，实际导入成功后才发布并打开工程；已接入 SCD、RCD、主站 XLS/XLSX 点表及 CIME 导入与替换，支持 IED 选择、点号偏移确认和事务写库。静态校验已接入真实文件规则及跨文件一致性检查，支持范围总览、筛选与问题详情。通道页已接入四路 104、61850 网络方案、MMS 服务启停及 SNTP；数据模拟已接入站内远动校核及后台日志验证（导入、比对、持久化及 Excel 明细导出），站内报告已支持最近结果汇总、筛选、Excel/PDF 封存导出及本机审计校验；主站模拟已支持接收监视、独立点表、总召及遥控/遥调，其他模式仍待迁移。顶部日志已接入真实日志运行时，支持筛选、复制及清空视图，日志按原分类落盘；帮助菜单已支持按日期选择日志并导出本地 ZIP，二维码导出仍待迁移。入口切换不表示所有功能迁移或发布验收完成。
+需要 Qt 6.8 以上的 Quick、QuickControls2、QuickDialogs2、Svg、Sql、Concurrent 及 QSQLITE 插件；解析复用同级 `powercommframework/core` 的 `PowerComm::Data`，可通过 `PMG_QML_POWERCOMM_SOURCE_DIR` 指定源码位置；默认入口启用 Qt 6 数据解析、QXlsx/libxls、IEC104、LEGACY IEC61850Server 及 TimeSync；QXlsx 还需要所选 Qt 版本的 GuiPrivate 开发组件。请与 Qt 5 使用不同构建目录。尚未完成发布部署验证。
+迁移边界和后续步骤见 [迁移说明](src/docs/qt6qmlmigration.md)。
+
+日志 ZIP 归档使用 Qt 私有接口，Qt 6 构建环境需安装与运行库版本一致的 GuiPrivate/CorePrivate 开发组件。
+
+框架独立测试不配置或构建主程序，在仓库根目录执行（替换 Qt 安装位置）：
+
+```bash
+cmake -S src/test/ui/qmlshell -B .build/qmlshelltests -DCMAKE_PREFIX_PATH=<Qt6安装目录>
+cmake --build .build/qmlshelltests --target pmg_qmlshell_test pmg_qt6pointtablestore_test pmg_qmlengineeringimport_test pmg_qt6legacyxls_test pmg_qmlvalidation_test pmg_qt6coherence_test pmg_qmlnetwork_test pmg_qmlsimulation_test pmg_qmlbackendverification_test pmg_qmlreport_test pmg_qmlprojectmanagement_test pmg_qmlmastercommand_test pmg_qmllogging_test pmg_qmllogexport_test
+ctest --test-dir .build/qmlshelltests -R '^(qmlshell|qt6pointtablestore|qmlengineeringimport|qt6legacyxls|qmlvalidation|qt6coherence|qmlnetwork|qmlsimulation|qmlbackendverification|qmlreport|qmlprojectmanagement|qmlmastercommand|qmllogging|qmllogexport)$' --output-on-failure
+```
+
+### 现有业务测试
 
 测试源码按生产模块镜像放在 `src/test/<module>`，模块目标清单位于 `src/test/cmake`；`src/test/tests.cmake` 仅按稳定顺序加载这些清单。顶层 CMake 在 `BUILD_TESTING=ON` 时启用测试。建议使用独立构建目录和产物目录，避免切换测试开关或覆盖日常主程序产物。
 
@@ -222,10 +226,14 @@ cmake --build .build/release --target pointmatchguide --parallel
 
 日常构建默认 `POINTMATCH_ENABLE_TEST_SECURITY=OFF`：直接进入工程管理，隐藏账号菜单，
 操作和报告导出免输密码，报告署名为“本地操作员”。报告封存和完整性校验保持启用。
-需要验收登录、首次改密、角色权限及操作密码复核时，在 CMake 配置参数中添加
+Qt 6/QML 和 Qt 5/Widgets 入口均支持安全流程。需要登录、首次改密、角色权限及操作密码复核时，在 CMake 配置参数中添加
 `-DPOINTMATCH_ENABLE_TEST_SECURITY=ON`；恢复日常模式设为 `OFF`，重新配置并编译。
 Qt Creator 可在项目的 CMake 配置中设置同名选项。`BUILD_TESTING` 只控制自动化测试目标，
 不会自动开启这些安全流程；已有账号、密码及配置库结构不受此开关影响。
+
+QML 安全模式首次建立配置库时创建 `admin`，初始密码为 `admin123`，首次登录必须改为至少 10 位且同时含字母和数字的新密码。管理员可管理账号、查看安全审计；操作员可导入、校验、通信、对点和签署报告；只读用户只能查看。敏感操作弹窗复核当前账号密码，授权仅用于本次操作。退出账号前须关闭工程并结束相关任务；QML 使用自己的 `PointMatchGuideQml` 配置目录，不自动导入 Widgets 账号。
+
+Qt 6 账号回归使用独立入口 `src/test/ui/qmlshell`，在单独测试目录配置 `-DPOINTMATCH_ENABLE_TEST_SECURITY=ON`，显式构建 `pmg_qmlaccount_test` 并运行 `ctest -R '^qmlaccount$' --output-on-failure`；另一个 `OFF` 目录验证本地模式及原工作流。无需构建或运行主程序。
 
 此开关的独立回归可配置 `src/test/ui/operationauthorization`（Release，设置 Qt 路径），
 显式构建 `pmg_dbmanagerlifecycle_test` 和 `pmg_operationauthorization_test`，
@@ -255,6 +263,7 @@ Linux 等环境使用普通 CMake 参数配置同样的独立目录：
 cmake -S src -B .build/tests \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH=/path/to/Qt/5.15 \
+  -DPOINTMATCH_USE_LEGACY_WIDGETS=ON \
   -DBUILD_TESTING=ON \
   -DDEP_ROOT="$PWD/.build/tests/artifacts"
 cmake --build .build/tests --parallel
@@ -307,6 +316,8 @@ CMake 已按职责接入以下 CTest 用例：
 ./packaging/package_linux.sh --dir
 ```
 
+现有 `packaging/` 脚本仍适用于 Qt 5/Widgets 发布包，尚未迁移 Qt 6 QML 模块和插件部署；不要用这些脚本发布默认 Qt 6 程序。以下打包说明针对兼容入口。
+
 Windows 打包需要 `windeployqt`、7-Zip 和 MSVC `dumpbin.exe`（从 PATH 或 Visual Studio 自动探测，也可传 `-Dumpbin <路径>`）。脚本读取主程序和 Qt 插件的 DLL 导入表，递归从程序输出目录及 Qt bin 收集实际依赖的 ZXing、QXlsx 等 DLL；SQL 驱动只保留产品使用的 QSQLITE，避免把 PostgreSQL/ODBC 等未使用驱动及其客户端依赖带入发布包。系统组件由 Windows 提供，VC 运行库本地部署，依赖缺失或检查失败时停止打包。Linux 优先使用 `linuxdeployqt`，否则尝试通过 `ldd` 收集依赖。两条路径都会先通过 `ldd` 收集主程序及其传递依赖中的工程私有库（包括 ZXing、QXlsx），按加载名称复制实体文件到 `bin/`；Qt、ZXing、QXlsx 即使安装在系统库目录也会收集，其余系统目录下的基础库与图形驱动仍由目标机提供。打包机主程序依赖缺失、运行库复制失败或 `linuxdeployqt` 失败时停止打包。Linux 打包机须安装 `fcitx-frontend-qt5`，脚本会把 Fcitx 输入上下文插件及 Qt5DBus/FcitxQt5 依赖收入发布包并在缺失时停止打包；目录包应通过根目录的 `run.sh` 启动，以设置私有 Qt 插件路径和输入法模块。61850 内核要求可执行文件与 `etc/` 保持发布包中的相对位置。
 
 打包依赖收集可独立回归，无需构建或启动主程序：`bash src/test/packaging/linuxdependenciestest.sh`。Linux 配置测试时也会注册 CTest 用例 `linuxpackagingdependencies`（需要 Bash）。Windows 对应命令为 `powershell -NoProfile -ExecutionPolicy Bypass -File src/test/packaging/windowsdependenciestest.ps1`，CTest 用例为 `windowspackagingdependencies`。
@@ -331,3 +342,5 @@ Windows 打包需要 `windeployqt`、7-Zip 和 MSVC `dumpbin.exe`（从 PATH 或
 - `packaging/`：Windows/Linux 发布打包脚本与辅助资源。
 - `doc/`：面向用户、实施和运维的文档。
 - `testfile/`：示例工程文件、测试样本和协议冒烟数据。
+
+默认 Qt 6/QML 的主站模拟模式现提供会话级 104 接收监视（遥信/遥测、筛选、质量码、时标、总召）；支持无需 SCD 的会话级 RCD/Excel 点表加载及点名匹配；遥控/遥调已支持预置、执行及撤销；已接入原始报文与事件筛选、104 对时、TESTFR 及链路复位；网络页已按模式显示对应通道，支持无 SCD 导入 RCD/主站点表并持久保存，接收页自动读取工程点表和已保存偏移，可显式切换来源，详见 [迁移记录](src/docs/qt6qmlmigration.md)。

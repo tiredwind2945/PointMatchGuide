@@ -1,5 +1,27 @@
 # 四种对点模式及其共享契约、Core、Store、Report 和 UI 编排。
 target_sources(pointmatchguide PRIVATE
+    pointmatch/report/pointmatchreportdata.cpp
+    pointmatch/report/pointmatchreportreader.cpp
+    pointmatch/report/pointmatchreportreader.h
+    pointmatch/report/pointmatchreportexport.cpp
+    pointmatch/report/pointmatchreportexport.h
+    pointmatch/report/pointmatchreportmodel.cpp
+    pointmatch/report/pointmatchreportmodel.h
+
+    pointmatch/stationremotecheck/store/backendverificationrepository.h
+    pointmatch/stationremotecheck/store/backendverificationrepository.cpp
+    pointmatch/stationremotecheck/ui/backendverificationtask.h
+    pointmatch/stationremotecheck/ui/backendverificationtask.cpp
+    pointmatch/stationremotecheck/models/backendverificationmodel.h
+    pointmatch/stationremotecheck/models/backendverificationmodel.cpp
+    pointmatch/stationremotecheck/report/backendverificationexport.h
+    pointmatch/stationremotecheck/report/backendverificationexport.cpp
+
+    pointmatch/stationremotecheck/store/stationremotecheckrepository.h
+    pointmatch/stationremotecheck/store/stationremotecheckrepository.cpp
+    pointmatch/stationremotecheck/models/stationremotetablemodel.h
+    pointmatch/stationremotecheck/models/stationremotetablemodel.cpp
+
     pointmatch/common/core/projectmode.cpp
     pointmatch/common/core/projectmode.h
     pointmatch/common/core/ptmverifier.cpp
@@ -16,6 +38,8 @@ target_sources(pointmatchguide PRIVATE
     pointmatch/common/ui/projectmodedialog.ui
     pointmatch/report/pointmatchreportbuilder.cpp
     pointmatch/report/pointmatchreportbuilder.h
+    pointmatch/stationremotecheck/store/stationremotechecklegacy.cpp
+    pointmatch/stationremotecheck/core/stationremotecheckdata.h
     pointmatch/stationremotecheck/core/stationremotecheckengine.cpp
     pointmatch/stationremotecheck/core/stationremotecheckengine.h
     pointmatch/stationremotecheck/core/stationremotecheckpolicy.h

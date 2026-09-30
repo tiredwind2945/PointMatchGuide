@@ -157,8 +157,9 @@ int MappingStore::savePointMapping(int projectId,
 }
 
 
-QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
+QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId, QString *error)
 {
+    if (error) error->clear();
     QVector<PointMappingRecord> result;
     QSqlQuery query(m_db);
     query.prepare(
@@ -225,6 +226,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId)
             r.masterAsdu      = query.value(36).toInt();
             result.append(r);
         }
+    if (query.lastError().isValid() && error) *error = query.lastError().text();
     return result;
 }
 

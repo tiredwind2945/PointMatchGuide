@@ -1,0 +1,6 @@
+Button 1.0 button.qml
+Field 1.0 field.qml
+Combo 1.0 combo.qml
+Tab 1.0 tab.qml
+CheckBox 1.0 checkbox.qml
+WindowChrome 1.0 windowchrome.qml

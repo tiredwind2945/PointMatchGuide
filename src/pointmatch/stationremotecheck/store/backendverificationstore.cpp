@@ -2,6 +2,7 @@
 
 #include <QSqlQuery>
 #include <QVariant>
+#include <QSqlError>
 
 namespace {
 QString dateText(const QDateTime &value)
@@ -82,7 +83,7 @@ bool BackendVerificationStore::appendMasterEvent(int runId, const MasterStationY
 }
 
 bool BackendVerificationStore::replaceHistoryEvents(
-    int runId, const QVector<BackendHistoryEventRecord> &events, const QString &sourceFile)
+    int runId, const QVector<BackendHistoryEventRecord> &events, const QString &sourceFile, bool invalidateResults)
 {
     if (!m_db.transaction()) return false;
     QSqlQuery clear(m_db); clear.prepare("DELETE FROM backend_history_event WHERE run_id=?");
@@ -101,8 +102,13 @@ bool BackendVerificationStore::replaceHistoryEvents(
         insert.bindValue(9, event.action);
         if (!insert.exec()) { m_db.rollback(); return false; }
     }
+    if (invalidateResults) {
+        QSqlQuery results(m_db); results.prepare("DELETE FROM backend_verify_result WHERE run_id=?"); results.addBindValue(runId);
+        if (!results.exec()) { m_db.rollback(); return false; }
+    }
     QSqlQuery update(m_db);
-    update.prepare("UPDATE backend_verify_run SET source_file=? WHERE id=?");
+    update.prepare(invalidateResults ? "UPDATE backend_verify_run SET source_file=?,state='CAPTURED' WHERE id=?"
+                                     : "UPDATE backend_verify_run SET source_file=? WHERE id=?");
     update.addBindValue(sourceFile); update.addBindValue(runId);
     if (!update.exec()) { m_db.rollback(); return false; }
     return m_db.commit();
@@ -138,30 +144,35 @@ bool BackendVerificationStore::replaceResults(int runId, const QVector<BackendVe
     return m_db.commit();
 }
 
-int BackendVerificationStore::latestRunId(int projectId) const
+int BackendVerificationStore::latestRunId(int projectId, QString *error) const
 {
+    if (error) error->clear();
     QSqlQuery query(m_db);
     query.prepare("SELECT id FROM backend_verify_run WHERE project_id=? ORDER BY id DESC LIMIT 1");
     query.addBindValue(projectId);
-    return query.exec() && query.next() ? query.value(0).toInt() : -1;
+    if (!query.exec()) { if (error) *error = query.lastError().text(); return -1; }
+    return query.next() ? query.value(0).toInt() : -1;
 }
 
-QString BackendVerificationStore::sourceFile(int runId) const
+QString BackendVerificationStore::sourceFile(int runId, QString *error) const
 {
+    if (error) error->clear();
     QSqlQuery query(m_db);
     query.prepare("SELECT source_file FROM backend_verify_run WHERE id=?");
     query.addBindValue(runId);
-    return query.exec() && query.next() ? query.value(0).toString() : QString();
+    if (!query.exec()) { if (error) *error = query.lastError().text(); return {}; }
+    return query.next() ? query.value(0).toString() : QString();
 }
 
-QVector<MasterStationYxEvent> BackendVerificationStore::loadMasterEvents(int runId) const
+QVector<MasterStationYxEvent> BackendVerificationStore::loadMasterEvents(int runId, QString *error) const
 {
+    if (error) error->clear();
     QVector<MasterStationYxEvent> values;
     QSqlQuery query(m_db);
     query.prepare("SELECT ioa,value,quality,source_time,received_time FROM backend_master_yx_event "
                   "WHERE run_id=? ORDER BY event_index");
     query.addBindValue(runId);
-    if (!query.exec()) return values;
+    if (!query.exec()) { if (error) *error = query.lastError().text(); return values; }
     while (query.next()) {
         MasterStationYxEvent value;
         value.ioa = query.value(0).toUInt(); value.value = query.value(1).toBool();
@@ -172,14 +183,15 @@ QVector<MasterStationYxEvent> BackendVerificationStore::loadMasterEvents(int run
     return values;
 }
 
-QVector<BackendHistoryEventRecord> BackendVerificationStore::loadHistoryEvents(int runId) const
+QVector<BackendHistoryEventRecord> BackendVerificationStore::loadHistoryEvents(int runId, QString *error) const
 {
+    if (error) error->clear();
     QVector<BackendHistoryEventRecord> values;
     QSqlQuery query(m_db);
     query.prepare("SELECT seq,level,event_time,station,bay,device,object,action FROM backend_history_event "
                   "WHERE run_id=? ORDER BY event_index");
     query.addBindValue(runId);
-    if (!query.exec()) return values;
+    if (!query.exec()) { if (error) *error = query.lastError().text(); return values; }
     while (query.next()) {
         BackendHistoryEventRecord value;
         value.seq=query.value(0).toInt(); value.level=query.value(1).toString();
@@ -191,8 +203,9 @@ QVector<BackendHistoryEventRecord> BackendVerificationStore::loadHistoryEvents(i
     return values;
 }
 
-QVector<BackendVerifyResult> BackendVerificationStore::loadResults(int runId) const
+QVector<BackendVerifyResult> BackendVerificationStore::loadResults(int runId, QString *error) const
 {
+    if (error) error->clear();
     QVector<BackendVerifyResult> values;
     QSqlQuery query(m_db);
     query.prepare("SELECT mapping_id,master_event_index,backend_event_index,master_name,ioa,master_value,"
@@ -200,7 +213,7 @@ QVector<BackendVerifyResult> BackendVerificationStore::loadResults(int runId) co
                   "backend_object,backend_action,status,note FROM backend_verify_result "
                   "WHERE run_id=? ORDER BY result_index");
     query.addBindValue(runId);
-    if (!query.exec()) return values;
+    if (!query.exec()) { if (error) *error = query.lastError().text(); return values; }
     while (query.next()) {
         BackendVerifyResult r;
         r.mappingId=query.value(0).toInt(); r.masterEventIndex=query.value(1).toInt();
@@ -214,4 +227,13 @@ QVector<BackendVerifyResult> BackendVerificationStore::loadResults(int runId) co
         values.append(r);
     }
     return values;
+}
+
+QString BackendVerificationStore::runState(int runId, QString *error) const
+{
+    if (error) error->clear();
+    QSqlQuery query(m_db); query.prepare("SELECT state FROM backend_verify_run WHERE id=?"); query.addBindValue(runId);
+    if (!query.exec()) { if (error) *error=query.lastError().text(); return {}; }
+    if (!query.next()) { if (error) *error=QStringLiteral("后台验证轮次不存在"); return {}; }
+    return query.value(0).toString();
 }

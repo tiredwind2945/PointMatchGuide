@@ -16,14 +16,15 @@ public:
     bool finishRun(int runId);
     bool appendMasterEvent(int runId, const MasterStationYxEvent &event);
     bool replaceHistoryEvents(int runId, const QVector<BackendHistoryEventRecord> &events,
-                              const QString &sourceFile);
+                              const QString &sourceFile, bool invalidateResults = false);
     bool replaceResults(int runId, const QVector<BackendVerifyResult> &results);
 
-    int latestRunId(int projectId) const;
-    QString sourceFile(int runId) const;
-    QVector<MasterStationYxEvent> loadMasterEvents(int runId) const;
-    QVector<BackendHistoryEventRecord> loadHistoryEvents(int runId) const;
-    QVector<BackendVerifyResult> loadResults(int runId) const;
+    int latestRunId(int projectId, QString *error = nullptr) const;
+    QString runState(int runId, QString *error = nullptr) const;
+    QString sourceFile(int runId, QString *error = nullptr) const;
+    QVector<MasterStationYxEvent> loadMasterEvents(int runId, QString *error = nullptr) const;
+    QVector<BackendHistoryEventRecord> loadHistoryEvents(int runId, QString *error = nullptr) const;
+    QVector<BackendVerifyResult> loadResults(int runId, QString *error = nullptr) const;
 
 private:
     QSqlDatabase m_db;

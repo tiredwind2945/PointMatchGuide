@@ -242,14 +242,18 @@ int ConfigStore::addRecentProject(const QString &name, const QString &path,
 }
 
 
-QVector<RecentProject> ConfigStore::getRecentProjects()
+QVector<RecentProject> ConfigStore::getRecentProjects(QString *error)
 {
+    if (error) error->clear();
     QVector<RecentProject> list;
     QSqlQuery query(m_db);
     // SQLite CURRENT_TIMESTAMP 精度为秒；同一秒内连续打开多个工程时，
     // 使用最新插入的记录 ID 作为稳定的次级排序，确保刚打开的工程排在首位。
-    query.exec("SELECT id, name, path, station_name, last_open_time "
-               "FROM recent_projects ORDER BY last_open_time DESC, id DESC");
+    if (!query.exec("SELECT id, name, path, station_name, last_open_time "
+                    "FROM recent_projects ORDER BY last_open_time DESC, id DESC")) {
+        if (error) *error = query.lastError().text();
+        return list;
+    }
 
     while (query.next()) {
         RecentProject r;

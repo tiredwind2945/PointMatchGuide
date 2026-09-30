@@ -1,0 +1,138 @@
+import QtQuick
+import "controls" as Ui
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+
+ScrollView {
+    id: viewport
+    required property QtObject report
+    required property QtObject workflow
+    required property QtObject colors
+    contentWidth: availableWidth
+    clip: true
+ColumnLayout {
+    id: page
+    width: viewport.availableWidth
+    height: Math.max(820, viewport.availableHeight)
+    readonly property QtObject report: viewport.report
+    readonly property QtObject workflow: viewport.workflow
+    readonly property QtObject colors: viewport.colors
+    property int resultFilter: 0
+    onVisibleChanged: if (report) report.setActive(visible)
+    Component.onCompleted: report.setActive(visible)
+    spacing: 18
+    component Action: Ui.Button { colors: page.colors }
+    function applyFilter() { report.filter(resultFilter, type.currentIndex ? type.currentText : "", search.text) }
+    RowLayout {
+        Layout.fillWidth: true
+        ColumnLayout {
+            Layout.fillWidth: true
+            Label { objectName: "lbl_page_title"; text: "执行报告"; font.pixelSize: 19; font.bold: true; color: page.colors.ink }
+            Label { text: "查看当前工程最近保存结果，定位异常点位"; color: page.colors.muted }
+        }
+        Item { Layout.fillWidth: true }
+        Action { text: "返回工作台"; onClicked: page.workflow.currentPage=3 }
+        Action { objectName: "btn_report_refresh"; text: page.report.busy ? "处理中…" : "刷新"; enabled: !page.report.busy; onClicked: page.report.refresh() }
+        Action { text: "校验报告"; enabled: !page.report.busy; onClicked: verifyFile.open() }
+        Action { objectName: "btn_report_excel"; text: "导出 Excel"; primary: true; enabled: page.report.canExport; onClicked: excelFile.open() }
+        Action { objectName: "btn_report_pdf"; text: "导出 PDF"; enabled: page.report.canExport; onClicked: pdfFile.open() }
+    }
+    Label { Layout.fillWidth: true; text: page.report.message; visible: text.length>0; wrapMode: Text.Wrap; color: page.colors.accent }
+    Rectangle {
+        Layout.fillWidth: true; implicitHeight: 174; radius: 8; color: page.colors.surface; border.color: page.colors.edge
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 24; spacing: 16
+            RowLayout {
+                Label { text: page.report.summary.title || "尚无报告数据"; font.pixelSize: 18; font.bold: true; color: page.colors.ink; Layout.fillWidth: true }
+                Label { text: "当前工程 · 最近结果汇总"; color: page.colors.accent }
+            }
+            Label { text: "快照时间  " + (page.report.summary.generated || "—") + "    可测试点  " + page.report.summary.total + "    已执行  " + page.report.summary.executed; color: page.colors.muted }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 6; radius: 3; color: page.colors.edge
+                Rectangle { height: parent.height; radius: 3; width: parent.width * page.report.summary.executed / Math.max(1,page.report.summary.total); color: page.colors.accent }
+            }
+            Label { text: "逐点结果可能来自不同执行批次；通过率以已执行点计算，不代表本轮任务完成率。"; color: page.colors.muted }
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true; spacing: 18
+        Repeater {
+            model: [{label:"已通过",value:page.report.summary.pass},{label:"异常",value:page.report.summary.fail},{label:"未执行",value:page.report.summary.unexecuted},{label:"通过率（已执行）",value:page.report.summary.rate}]
+            Rectangle {
+                required property var modelData
+                Layout.fillWidth: true; implicitHeight: 100; radius: 8; color: page.colors.surface; border.color: page.colors.edge
+                Column { anchors.left: parent.left; anchors.leftMargin: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                    Label { text: modelData.label; color: page.colors.muted }
+                    Label { text: modelData.value; font.pixelSize: 26; font.bold: true; color: modelData.label === "异常" ? (page.colors.dark ? "#ff959c" : "#bd414c") : modelData.label === "已通过" ? (page.colors.dark ? "#5dd3ab" : "#138764") : page.colors.ink }
+                }
+            }
+        }
+    }
+    Rectangle {
+        visible: page.report.summary.fail>0; Layout.fillWidth: true; implicitHeight: 64; radius: 6
+        color: page.colors.dark ? "#392f28" : "#fff6ed"; border.color: "#ebc8a6"
+        RowLayout {
+            anchors.fill: parent; anchors.margins: 14
+            Label { Layout.fillWidth: true; text: page.report.summary.fail + " 个异常点位需要核查 · 检查原因与映射后返回工作台复测"; color: page.colors.ink; wrapMode: Text.Wrap }
+            Action { objectName: "btn_report_failures"; text: "查看异常点位 →"; onClicked: {page.resultFilter=1;type.currentIndex=0;search.clear();page.applyFilter()} }
+        }
+    }
+    Rectangle {
+        Layout.fillWidth: true; Layout.fillHeight: true; radius: 8; color: page.colors.surface; border.color: page.colors.edge
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 16; spacing: 12
+            RowLayout {
+                Label { text: "逐点验收明细"; font.bold: true; font.pixelSize: 17; color: page.colors.ink; Layout.fillWidth: true }
+                Label { text: "显示 " + page.report.summary.visible + " / " + page.report.summary.count + " 条"; color: page.colors.muted }
+            }
+            RowLayout {
+                Repeater { model: ["全部结果","异常","通过"]
+                    Action { required property int index; required property string modelData; text: modelData; checked: page.resultFilter===index; onClicked: {page.resultFilter=index;page.applyFilter()} }
+                }
+                Item { Layout.fillWidth: true }
+                Ui.Combo { colors: page.colors; id: type; model: ["全部类型","遥信","遥测","遥控","遥调"]; onActivated: page.applyFilter() }
+                Ui.Field { colors: page.colors; id: search; objectName: "le_report_search"; placeholderText: "搜索点名 / IOA / 原因"; implicitWidth: 250; onTextEdited: page.applyFilter() }
+                Action { objectName: "btn_report_clear"; text: "清除筛选"; onClicked: {page.resultFilter=0;type.currentIndex=0;search.clear();page.applyFilter()} }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
+                HorizontalHeaderView {
+                    syncView: table; Layout.fillWidth: true; clip: true
+                    delegate: Rectangle {
+                        required property var display
+                        implicitHeight: 46; implicitWidth: 180; color: page.colors.dark ? "#23334c" : "#f0f4fa"; border.color: page.colors.edge
+                        Label { anchors.fill: parent; anchors.margins: 8; text: display; font.pixelSize: 13; color: page.colors.muted; verticalAlignment: Text.AlignVCenter }
+                    }
+                }
+                TableView {
+                    id: table; objectName: "tbv_report_results"; Layout.fillWidth: true; Layout.fillHeight: true; clip: true; model: page.report.table
+                    columnSpacing: 1; rowSpacing: 1
+                    columnWidthProvider: function(column) {return [90,Math.max(230,(table.width-767)/2),100,120,120,100,Math.max(250,(table.width-767)/2),230][column]}
+                    rowHeightProvider: function(row) {return 46}
+                    ScrollBar.vertical: ScrollBar {} ScrollBar.horizontal: ScrollBar {}
+                    delegate: Rectangle {
+                        required property int row
+                        required property var display
+                        implicitHeight: 46; implicitWidth: 180; color: row%2 ? (page.colors.dark ? "#182940" : "#f7f9fc") : page.colors.surface
+                        Label { anchors.fill: parent; anchors.margins: 8; text: display; elide: Text.ElideRight; color: display==="通过" ? "#248360" : display==="异常" || display==="超时" ? "#cc5353" : page.colors.ink; verticalAlignment: Text.AlignVCenter }
+                        MouseArea { anchors.fill: parent; onDoubleClicked: {page.report.showDetails(row);details.open()} }
+                    }
+                    Column {
+                        anchors.centerIn: parent; visible: table.rows === 0; spacing: 14
+                        Label { anchors.horizontalCenter: parent.horizontalCenter; text: page.report.busy ? "正在读取已保存结果…" : "暂无符合条件的结果"; color: page.colors.ink; font.pixelSize: 16; font.weight: Font.DemiBold }
+                        Label { anchors.horizontalCenter: parent.horizontalCenter; text: "调整筛选条件，或在数据模拟工作台执行任务。"; color: page.colors.muted; font.pixelSize: 13 }
+                        Action { anchors.horizontalCenter: parent.horizontalCenter; text: "前往数据模拟 →"; onClicked: page.workflow.currentPage = 3 }
+                    }
+                }
+            }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "双击查看验收详情 · 后台事件核对：一致 " + page.report.summary.backendPass + " · 可疑 " + page.report.summary.backendSuspect + " · 未找到/未映射 " + page.report.summary.backendMissing + "。导出包含全部已执行点和最近已验证后台事件，不受筛选影响。"; color: page.colors.muted }
+            Label { Layout.fillWidth: true; text: page.report.exportedPath; visible: text.length>0; elide: Text.ElideMiddle; color: page.colors.accent }
+        }
+    }
+    FileDialog { id: excelFile; title: "导出 Excel 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "xlsx"; nameFilters: ["Excel 报告 (*.xlsx)"]; onAccepted: page.report.exportReport(selectedFile) }
+    FileDialog { id: pdfFile; title: "导出 PDF 验收报告（请选择新文件名）"; fileMode: FileDialog.SaveFile; defaultSuffix: "pdf"; nameFilters: ["PDF 报告 (*.pdf)"]; onAccepted: page.report.exportReport(selectedFile) }
+    FileDialog { id: verifyFile; title: "校验已封存报告"; nameFilters: ["验收报告 (*.xlsx *.pdf)"]; onAccepted: page.report.verifyReport(selectedFile) }
+    Dialog { id: details; title: "逐点验收详情"; anchors.centerIn: parent; width: Math.min(800,page.width-32); modal: true; standardButtons: Dialog.Close; contentItem: TextArea { text: page.report.detail; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } }
+}
+
+}

@@ -17,6 +17,9 @@
 class PointMatchReportBuilder
 {
 public:
+    /// 消费同一工程快照；metadata 仅提供模式和工程信息，统计沿用原有规则。
+    static ReportData buildSnapshot(ReportData metadata, const QVector<PointMappingRecord> &mappings,
+                                    const QVector<BackendVerifyResult> &backendResults = {});
     /// 构建报告数据；events 为空时后台验证列为空
     static ReportData build(const QString &projectDir, int projectId,
                             const QVector<HistoryEvent> &events,

@@ -77,6 +77,7 @@ target_link_libraries(pmg_mappingrebuild_test PRIVATE
     Qt5::Core
     Qt5::Sql
     Qt5::Concurrent
+    PowerComm::DataModel
 )
 add_test(NAME mappingrebuild COMMAND pmg_mappingrebuild_test)
 
@@ -96,7 +97,7 @@ target_include_directories(pmg_coherencecheckworker_test PRIVATE
 
     ${PROJECT_SOURCE_DIR}/projectdata/validate
 )
-target_link_libraries(pmg_coherencecheckworker_test PRIVATE Qt5::Core Qt5::Concurrent)
+target_link_libraries(pmg_coherencecheckworker_test PRIVATE Qt5::Core Qt5::Concurrent PowerComm::DataModel)
 set_target_properties(pmg_coherencecheckworker_test PROPERTIES
     AUTOMOC ON AUTOUIC OFF AUTORCC ON)
 add_test(NAME coherencecheckworker COMMAND pmg_coherencecheckworker_test)

@@ -1,0 +1,15 @@
+# Data and protocol public facades used by the default Qt 6 entry.
+set(PMG_QML_POWERCOMM_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../powercommframework/core"
+    CACHE PATH "PowerCommCore sources for the Qt 6 migration entry")
+if(NOT TARGET PowerComm::Data)
+    set(POWERCOMM_BUILD_PROFILE QT6_LEGACY CACHE STRING "" FORCE)
+    foreach(module IEC103 IEC61850_CLIENT GOOSE MODBUS UDP FILETRANSFER TESTS)
+        set(POWERCOMM_BUILD_${module} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    foreach(module IEC104 IEC61850 IEC61850_SERVER TIMESYNC)
+        set(POWERCOMM_BUILD_${module} ON CACHE BOOL "" FORCE)
+    endforeach()
+    set(POWERCOMM_BUILD_XLSX ON CACHE BOOL "" FORCE)
+    set(POWERCOMM_BUILD_DATA ON CACHE BOOL "" FORCE)
+    add_subdirectory("${PMG_QML_POWERCOMM_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/powercommdata" EXCLUDE_FROM_ALL)
+endif()

@@ -1,0 +1,102 @@
+#pragma once
+#include "store/configuration/channelconfigrepository.h"
+#include "platform/network/common/receivernetworkplan.h"
+#include "platform/network/common/qmlnetworkoperation.h"
+#include <powercomm/iec104/iec104client.h>
+#include <powercomm/iec61850/iec61850server.h>
+#include <QFutureWatcher>
+#include <QVariantList>
+#include <array>
+
+class ImportPageState;
+class NetworkPageState final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool canOperate READ canOperate NOTIFY changed)
+    Q_PROPERTY(bool channel104Supported READ channel104Supported NOTIFY changed)
+    Q_PROPERTY(bool serverSupported READ serverSupported NOTIFY changed)
+    Q_PROPERTY(bool ready READ ready NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool active104 READ active104 NOTIFY changed)
+    Q_PROPERTY(bool activeServer READ activeServer NOTIFY changed)
+    Q_PROPERTY(bool protectsProject READ protectsProject NOTIFY changed)
+    Q_PROPERTY(QVariantMap fields READ fields NOTIFY changed)
+    Q_PROPERTY(QVariantList channels READ channels NOTIFY changed)
+    Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY changed)
+    Q_PROPERTY(QVariantList ieds READ ieds NOTIFY changed)
+    Q_PROPERTY(QVariantList receivers READ receivers NOTIFY changed)
+    Q_PROPERTY(QString message READ message NOTIFY changed)
+    Q_PROPERTY(QString serverStatus READ serverStatus NOTIFY changed)
+    Q_PROPERTY(QString timeSyncStatus READ timeSyncStatus NOTIFY changed)
+    Q_PROPERTY(QString preview READ preview NOTIFY changed)
+public:
+    explicit NetworkPageState(ImportPageState *imports);
+    ~NetworkPageState() override;
+    bool canOperate() const;
+    bool channel104Supported() const;
+    bool serverSupported() const;
+    bool ready() const { return m_ready; }
+    bool busy() const { return m_busy || m_loading; }
+    bool active104() const;
+    bool activeServer() const;
+    bool protectsProject() const { return m_busy || active104() || activeServer() || !m_preview.isEmpty(); }
+    QVariantMap fields() const;
+    QVariantList channels() const;
+    QVariantList interfaces() const { return m_interfaces; }
+    QVariantList ieds() const;
+    QVariantList receivers() const;
+    QString message() const { return m_message; }
+    QString serverStatus() const { return m_serverStatus; }
+    QString timeSyncStatus() const { return m_timeSyncStatus; }
+    QString preview() const { return m_preview; }
+    Q_INVOKABLE void setField(const QString &key, const QVariant &value);
+    Q_INVOKABLE void setChannel(int index, bool enabled, const QString &ip);
+    Q_INVOKABLE void setReceiver(int index, const QString &key, const QString &value);
+    Q_INVOKABLE void addReceiver();
+    Q_INVOKABLE void removeReceiver(int index);
+    Q_INVOKABLE void selectIed(const QString &name, bool enabled);
+    Q_INVOKABLE void toggleAllIeds();
+    Q_INVOKABLE void refreshInterfaces();
+    Q_INVOKABLE void connect104();
+    Q_INVOKABLE void disconnect104();
+    Q_INVOKABLE void startServer();
+    Q_INVOKABLE void stopServer();
+    Q_INVOKABLE void confirmNetwork(bool accepted);
+    Q_INVOKABLE void restoreNetwork();
+    // Only this chosen client is exposed to later simulation/point-match adapters.
+    PowerComm::Iec104::Iec104Client *currentClient() const;
+    PowerComm::Iec61850::Iec61850Server *server() const { return m_server; }
+signals:
+    void serverAvailable();
+    void currentFrame(const QByteArray &raw, bool sent);
+    void currentEvent(const QString &event);
+    void currentYx(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
+    void currentYc(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
+    void changed();
+    void currentSample(const PowerComm::Iec104::PointSample &sample);
+private:
+    void reload();
+    void save(bool serverSection);
+    QString validate104() const;
+    QString prepareServer();
+    void launchServer(qintptr socket);
+    void applySnapshot(const ChannelConfigSnapshot &snapshot);
+    bool editable(bool serverSection) const;
+    ImportPageState *m_imports;
+    ChannelConfigSnapshot m_config;
+    Iec61850ReceiverConfig m_receivers;
+    ReceiverNetworkPlan m_plan;
+    Iec61850TimeSyncConfig m_sync;
+    QmlNetworkOperation m_network;
+    QFutureWatcher<ChannelConfigSnapshot> m_loader;
+    QFutureWatcher<QString> m_saver;
+    std::array<PowerComm::Iec104::Iec104Client *, 4> m_clients{};
+    PowerComm::Iec61850::Iec61850Server *m_server = nullptr;
+    QVariantList m_interfaces;
+    QStringList m_selectedIeds;
+    QString m_message, m_preview;
+    QString m_serverStatus = QStringLiteral("服务端未启动");
+    QString m_timeSyncStatus = QStringLiteral("未启用 · 使用本地时钟");
+    bool m_ready = false, m_busy = false, m_loading = false, m_saveServer = false, m_restore = false;
+    quint64 m_generation = 0, m_loadGeneration = 0;
+};

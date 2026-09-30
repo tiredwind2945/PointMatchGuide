@@ -5,6 +5,12 @@ project(PointMatchGuide
     LANGUAGES CXX
 )
 
+# Qt 6/QML is the default application. Use a separate build directory for Widgets.
+option(POINTMATCH_USE_LEGACY_WIDGETS "Build the legacy Qt 5 Widgets application" OFF)
+if(DEFINED POINTMATCH_BUILD_QML_SHELL)
+    message(DEPRECATION "POINTMATCH_BUILD_QML_SHELL is obsolete. Qt 6/QML is now the default; use POINTMATCH_USE_LEGACY_WIDGETS=ON for Qt 5.")
+endif()
+
 # Unix Makefiles、Ninja 等单配置生成器未指定构建类型时默认使用 Release。
 # 用户显式传入 Debug、RelWithDebInfo 或 MinSizeRel 时保留其选择；多配置生成器由构建阶段选择配置。
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
@@ -86,6 +92,23 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec104client
     ${CMAKE_CURRENT_SOURCE_DIR}/tools/iec104server
 )
+
+# Keep the product target and output path stable when switching the UI entry.
+if(NOT POINTMATCH_USE_LEGACY_WIDGETS)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Quick QuickControls2 QuickDialogs2 Svg Sql Concurrent)
+    include(cmake/qml.cmake)
+    add_executable(pointmatchguide WIN32)
+    target_sources(pointmatchguide PRIVATE ${PMG_QML_APPLICATION_SOURCES})
+    target_compile_definitions(pointmatchguide PRIVATE PMG_PRODUCT_VERSION=\"${PROJECT_VERSION}\")
+    pmg_add_qml_workflow(pointmatchguide)
+    install(TARGETS pointmatchguide RUNTIME DESTINATION bin)
+    if(BUILD_TESTING)
+        find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
+        set(PMG_SOURCE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+        include(test/cmake/qmltests.cmake)
+    endif()
+    return()
+endif()
 
 # 查找 Qt5 模块：不再硬编码路径。
 # 优先级：-DQt5_DIR / -DCMAKE_PREFIX_PATH > 平台已知安装位置回退。

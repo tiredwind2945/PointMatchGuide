@@ -20,7 +20,7 @@ public:
                          int scdPointId, int rcdPointId,
                          int masterPointId, int cimeRecordId,
                          double similarity, const QString &mappingStatus);
-    QVector<PointMappingRecord> loadPointMappings(int projectId);
+    QVector<PointMappingRecord> loadPointMappings(int projectId, QString *error = nullptr);
     /// 主厂站页面点表：以 master_point 为基准左关联映射，包含未映射主站点。
     QVector<MasterStationPointRecord> loadMasterStationPointTable(int projectId);
     /// 工程是否已有映射记录（打开工程时判断是否需要重建，用轻量 COUNT/LIMIT 避免全表加载）

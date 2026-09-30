@@ -43,7 +43,7 @@ QStringList decodeMergedErrors(const QString &json)
 }
 
 /// 将合成信号子量附加到 RCD 点记录；读取顺序就是公式展开顺序。
-void hydrateMergedMembers(const QSqlDatabase &db, QVector<RcdPointRecord> &points)
+void hydrateMergedMembers(const QSqlDatabase &db, QVector<RcdPointRecord> &points, QString *error = nullptr)
 {
     if (points.isEmpty())
         return;
@@ -55,6 +55,7 @@ void hydrateMergedMembers(const QSqlDatabase &db, QVector<RcdPointRecord> &point
     QSqlQuery query(db);
     if (!query.exec("SELECT rcd_point_id, reference, is_selected "
                     "FROM rcd_merged_member ORDER BY rcd_point_id, sequence_no, id")) {
+        assignError(error, query.lastError().text());
         qWarning() << "Load RCD merged members failed:" << query.lastError().text();
         return;
     }
@@ -314,8 +315,9 @@ QVector<RcdPointRecord> PointTableStore::loadRcdPoints(int projectId)
 }
 
 
-QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints()
+QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints(QString *error)
 {
+    if (error) error->clear();
     QVector<RcdPointRecord> result;
     QSqlQuery query(m_db);
     query.exec(
@@ -342,7 +344,8 @@ QVector<RcdPointRecord> PointTableStore::loadAllRcdPoints()
         r.mergedErrors = decodeMergedErrors(query.value(13).toString());
         result.append(r);
     }
-    hydrateMergedMembers(m_db, result);
+    hydrateMergedMembers(m_db, result, error);
+    if (query.lastError().isValid() && error) *error = query.lastError().text();
     return result;
 }
 
@@ -736,18 +739,23 @@ bool PointTableStore::replaceCimeRecords(const QVector<CimeRecord> &records, QSt
     return fail(QStringLiteral("CIME 写库失败，已回滚，原数据保持不变。"));
 }
 
-QMap<QString, qint64> PointTableStore::importedPointCounts(int fileType) const
+QMap<QString, qint64> PointTableStore::importedPointCounts(int fileType, QString *error) const
 {
+    if (error) error->clear();
     // 表名来自固定白名单，不接受用户提供的 SQL 片段。
     const QString table = fileType == 1 ? QStringLiteral("scd_point")
                         : fileType == 2 ? QStringLiteral("rcd_point")
                         : fileType == 3 ? QStringLiteral("cime_records")
                         : fileType == 4 ? QStringLiteral("master_point") : QString();
     QMap<QString, qint64> result;
-    if (table.isEmpty()) return result;
+    if (table.isEmpty()) {
+        if (error) *error = QStringLiteral("未知文件类型：%1").arg(fileType);
+        return result;
+    }
     const QString column = fileType == 3 ? QStringLiteral("cime_type") : QStringLiteral("point_type");
     QSqlQuery query(m_db);
     if (!query.exec(QStringLiteral("SELECT %1, COUNT(*) FROM %2 GROUP BY %1").arg(column, table))) {
+        if (error) *error = query.lastError().text();
         qWarning() << "Import point counts failed:" << query.lastError().text();
         return result;
     }

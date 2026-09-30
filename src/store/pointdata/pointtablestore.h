@@ -30,7 +30,7 @@ public:
                      const QString &privateInfo, const QStringList &mergedErrors = {},
                      QString *error = nullptr);
     QVector<RcdPointRecord> loadRcdPoints(int projectId);
-    QVector<RcdPointRecord> loadAllRcdPoints();
+    QVector<RcdPointRecord> loadAllRcdPoints(QString *error = nullptr);
     RcdPointRecord loadRcdPointByPointNo(int projectId, int pointNo);
     int saveRcdMergedMember(int projectId, int rcdPointId, int sequenceNo,
                            const QString &reference, bool selected,
@@ -61,7 +61,7 @@ public:
     /// 原子替换 CIME，任一记录失败均回滚，保留上一次成功导入的数据。
     bool replaceCimeRecords(const QVector<CimeRecord> &records, QString *error = nullptr);
     /// 按文件类型统计点数，不加载完整点表；类型编码同 project_file。
-    QMap<QString, qint64> importedPointCounts(int fileType) const;
+    QMap<QString, qint64> importedPointCounts(int fileType, QString *error = nullptr) const;
 
     /// 清空本表族数据（rcd_point + master_point + cime_records）
     void clearAll();

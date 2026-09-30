@@ -188,7 +188,7 @@ target_include_directories(pmg_stationremotecheckpolicy_test PRIVATE
     ${PROJECT_SOURCE_DIR}
 
 )
-target_link_libraries(pmg_stationremotecheckpolicy_test PRIVATE Qt5::Core)
+target_link_libraries(pmg_stationremotecheckpolicy_test PRIVATE Qt5::Core PowerComm::Common)
 set_target_properties(pmg_stationremotecheckpolicy_test PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 add_test(NAME stationremotecheckpolicy COMMAND pmg_stationremotecheckpolicy_test)
 
@@ -271,6 +271,8 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     platform/privilege/privilegedprocesslauncher.cpp
     platform/network/linux/linuxdirectlinkroutepolicy.cpp
     platform/network/linux/linuxdirectlinkroutepolicy.h
+    pointmatch/stationremotecheck/store/stationremotechecklegacy.cpp
+    pointmatch/stationremotecheck/core/stationremotecheckdata.h
     pointmatch/stationremotecheck/core/stationremotecheckengine.cpp
     pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
     pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
@@ -288,6 +290,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/masterstationpointmatch/report/masterstationreportbuilder.cpp
     pointmatch/masterstationpointmatch/report/masterstationreportbuilder.h
     pointmatch/report/pointmatchreportbuilder.cpp
+    pointmatch/report/pointmatchreportdata.cpp
     pointmatch/report/pointmatchreportbuilder.h
     pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.cpp
     pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h

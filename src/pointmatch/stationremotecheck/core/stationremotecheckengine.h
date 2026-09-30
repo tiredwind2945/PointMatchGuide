@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QObject>
+#include <memory>
+#include "stationremotecheckdata.h"
 #include <QVector>
 #include <QTimer>
 #include <QDateTime>
@@ -22,6 +24,9 @@ class StationRemoteCheckEngine : public QObject
 public:
     explicit StationRemoteCheckEngine(PointMatchTransport *transport,
                               QObject *parent = nullptr);
+
+    StationRemoteCheckEngine(PointMatchTransport *transport,
+                             std::shared_ptr<StationRemoteCheckData> data, QObject *parent);
 
     bool isRunning() const { return m_running; }
 
@@ -86,6 +91,7 @@ private:
             || m_current.pointType == PointType::YT;
     }
 
+    std::shared_ptr<StationRemoteCheckData> m_data;
     PointMatchTransport *m_transport = nullptr;
 
     QVector<PtmTask> m_tasks;

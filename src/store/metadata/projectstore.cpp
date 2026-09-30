@@ -227,8 +227,9 @@ bool ProjectStore::setProjectFileCurrent(int fileType, int fileId)
 }
 
 
-QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType)
+QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType, QString *error)
 {
+    if (error) error->clear();
     QVector<QVariantMap> result;
     QSqlQuery query(m_db);
 
@@ -264,10 +265,28 @@ QVector<QVariantMap> ProjectStore::getProjectFiles(int fileType)
             result.append(row);
         }
     } else {
+        if (error) *error = query.lastError().text();
         qWarning() << "getProjectFiles 查询失败:" << query.lastError().text()
                    << "fileType=" << fileType;
     }
     return result;
+}
+
+QVariantMap ProjectStore::readProjectMetadata(QString *error) const
+{
+    if (error) error->clear();
+    const int count = projectRecordCount(error);
+    if (count != 1) {
+        if (error && count >= 0)
+            *error = QStringLiteral("工程库必须恰好包含一条工程记录，实际为 %1 条。").arg(count);
+        return {};
+    }
+    QSqlQuery query(m_db);
+    if (!query.exec(QStringLiteral("SELECT name, point_match_mode, created_at FROM project WHERE id = 1")) || !query.next()) {
+        if (error) *error = QStringLiteral("无法读取工程信息：%1").arg(query.lastError().text());
+        return {};
+    }
+    return {{QStringLiteral("name"), query.value(0)}, {QStringLiteral("mode"), query.value(1)}, {QStringLiteral("createdAt"), query.value(2)}};
 }
 
 // ====================================================================
@@ -366,4 +385,26 @@ QString ProjectStore::projectMode() const
     if (!query.exec("SELECT point_match_mode FROM project LIMIT 1") || !query.next())
         return {};
     return query.value(0).toString();
+}
+
+bool ProjectStore::relocateProjectFiles(const QString &source, const QString &target, QString *error)
+{
+    const auto files = getProjectFiles(0, error);
+    if (error && !error->isEmpty()) return false;
+    for (const auto &file : files) {
+        const auto path = file.value("file_path").toString();
+        if (!path.startsWith(source + '/')) {
+            if (error) *error = QStringLiteral("工程暂存资料路径不属于新建工程。");
+            return false;
+        }
+        QSqlQuery query(m_db);
+        query.prepare("UPDATE project_file SET file_path=? WHERE id=?");
+        query.addBindValue(target + path.mid(source.size()));
+        query.addBindValue(file.value("id"));
+        if (!query.exec() || query.numRowsAffected() != 1) {
+            if (error) *error = QStringLiteral("工程资料路径更新失败：%1").arg(query.lastError().text());
+            return false;
+        }
+    }
+    return true;
 }
