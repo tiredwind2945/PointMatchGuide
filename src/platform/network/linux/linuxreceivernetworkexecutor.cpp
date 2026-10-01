@@ -1,4 +1,5 @@
 #include "linuxreceivernetworkexecutor.h"
+#include "platform/network/common/managednetworkrecovery.h"
 #include "platform/network/common/managednetworktransaction.h"
 #include "platform/network/linux/linuxnetworkresourcecodec.h"
 
@@ -315,7 +316,7 @@ QString LinuxReceiverNetworkExecutor::apply(const ReceiverNetworkPlan &plan, boo
         const auto data = QJsonDocument(object).toJson(QJsonDocument::Compact);
         if (output.write(data) != data.size() || !output.commit())
             return output.errorString();
-        return QString();
+        return ManagedNetworkRecovery::publish(object);
     };
     if (!restoreOnly)
         backend.verify = [plan]() { return verify(plan); };

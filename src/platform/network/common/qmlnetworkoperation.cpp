@@ -104,7 +104,7 @@ void QmlNetworkOperation::start(const ReceiverNetworkPlan &plan, const Iec61850T
         }
         if (m_output.size() > 1024 * 1024) m_output = m_output.right(1024 * 1024);
     });
-    connect(process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    connect(process, &QProcess::finished, this, [this, restore](int code, QProcess::ExitStatus status) {
         if (m_continuous) {
             m_continuous = false;
             if (!m_stopping) emit timeSyncStatus(QStringLiteral("持续对时助手已退出，请重新启动服务"));
@@ -112,8 +112,9 @@ void QmlNetworkOperation::start(const ReceiverNetworkPlan &plan, const Iec61850T
         }
         m_output += m_process->readAllStandardOutput(); m_error += m_process->readAllStandardError();
         const bool ok = code == 0 && status == QProcess::NormalExit;
-        complete(ok, ok ? QStringLiteral("网络已应用并回读验证") : QString::fromUtf8(m_error).trimmed().isEmpty()
-                 ? QStringLiteral("网络应用失败或管理员认证取消") : QString::fromUtf8(m_error).right(8192),
+        complete(ok, ok ? (restore ? QStringLiteral("临时网络配置已清理并回读验证") : QStringLiteral("网络已应用并回读验证"))
+                 : QString::fromUtf8(m_error).trimmed().isEmpty()
+                 ? (restore ? QStringLiteral("网络清理失败或管理员认证取消") : QStringLiteral("网络应用失败或管理员认证取消")) : QString::fromUtf8(m_error).right(8192),
                  ManagedNetworkFeedback::fromJson(QJsonDocument::fromJson(m_output).object()));
     });
     connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {

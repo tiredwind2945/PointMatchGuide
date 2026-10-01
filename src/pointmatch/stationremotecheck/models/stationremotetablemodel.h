@@ -21,10 +21,17 @@ public:
     const PointMappingRecord &row(int index) const;
     void apply(const PtmResult &result);
     void clearSessionResults();
+    void beginSession(const QVector<int> &mappingIds);
+    void setCurrentMapping(int mappingId);
+    void endSession();
 private:
     QVector<PointMappingRecord> m_rows;
     QSet<int> m_selected;
     QHash<int,int> m_byMapping;
+    QSet<int> m_sessionIds;
+    int m_currentMapping = 0;
+    bool m_hasSession = false;
+    bool m_sessionEnded = false;
     QHash<int,PtmResult> m_results;
 };
 class StationRemoteFilter final : public QSortFilterProxyModel
@@ -35,6 +42,7 @@ public:
     void filter(int type, const QString &scope, const QString &search, bool failedOnly);
     void setColumnFilter(int column, const QString &text);
     QString columnFilter(int column) const;
+    void clearColumnFilters();
 protected:
     bool filterAcceptsRow(int, const QModelIndex &) const override;
 private:

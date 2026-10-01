@@ -85,13 +85,16 @@ ColumnLayout {
         Ui.Button { colors: panel.colors; text: "清空筛选"; onClicked: panel.clearFilters() }
         Ui.Button { colors: panel.colors; text: "显示列"; onClicked: columnMenu.popup() }
     }
-    Menu {
+    Ui.Menu {
+        colors: panel.colors
         id: columnMenu
         objectName: "menu_filecheck_columns"
+        title: "显示列"
         palette.window: panel.colors.surface; palette.text: panel.colors.ink
         Instantiator {
             model: panel.columns
-            delegate: MenuItem {
+            delegate: Ui.MenuItem {
+                colors: panel.colors
                 required property int index
                 required property string modelData
                 objectName: "menu_filecheck_column_" + index
@@ -102,8 +105,8 @@ ColumnLayout {
             onObjectAdded: (index, object) => columnMenu.insertItem(index, object)
             onObjectRemoved: (index, object) => columnMenu.removeItem(object)
         }
-        MenuSeparator {}
-        MenuItem { text: "显示全部列"; objectName: "menu_filecheck_columns_all"; onTriggered: panel.hiddenColumns = ({}) }
+        Ui.MenuSeparator { colors: panel.colors }
+        Ui.MenuItem { colors: panel.colors; text: "显示全部列"; objectName: "menu_filecheck_columns_all"; onTriggered: panel.hiddenColumns = ({}) }
     }
     Item {
         id: header

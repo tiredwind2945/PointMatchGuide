@@ -124,6 +124,8 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/receivernetworkplan.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworktransaction.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworktransaction.cpp
+        ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworkrecovery.cpp
+        ${PMG_QML_SOURCE_ROOT}/platform/network/common/managednetworkrecovery.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkinterfacequery.h
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkinterfacequery.cpp
         ${PMG_QML_SOURCE_ROOT}/platform/network/common/networkdhcpconfiguration.h
@@ -155,6 +157,9 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/configuration/channelconfigrepository.h
         ${PMG_QML_SOURCE_ROOT}/store/configuration/channelconfigrepository.cpp
 
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menu.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menuitem.qml
+        ${PMG_QML_SOURCE_ROOT}/ui/widgets/qml/menuseparator.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/filecheckpanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/coherencepanel.qml
         ${PMG_QML_SOURCE_ROOT}/ui/qml/validationpagestate.h

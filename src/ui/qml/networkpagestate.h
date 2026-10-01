@@ -2,6 +2,7 @@
 #include "store/configuration/channelconfigrepository.h"
 #include "platform/network/common/receivernetworkplan.h"
 #include "platform/network/common/qmlnetworkoperation.h"
+#include "platform/network/common/managednetworkrecovery.h"
 #include <powercomm/iec104/iec104client.h>
 #include <powercomm/iec61850/iec61850server.h>
 #include <QFutureWatcher>
@@ -30,8 +31,11 @@ class NetworkPageState final : public QObject
     Q_PROPERTY(QString serverStatus READ serverStatus NOTIFY changed)
     Q_PROPERTY(QString timeSyncStatus READ timeSyncStatus NOTIFY changed)
     Q_PROPERTY(QString preview READ preview NOTIFY changed)
+    Q_PROPERTY(bool recoveryPending READ recoveryPending NOTIFY changed)
+    Q_PROPERTY(bool recoveryPreview READ recoveryPreview NOTIFY changed)
 public:
-    explicit NetworkPageState(ImportPageState *imports);
+    using RecoveryReader = std::function<ManagedNetworkRecoverySnapshot()>;
+    explicit NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader = {}, QmlNetworkOperation::Launcher launcher = {});
     ~NetworkPageState() override;
     bool canOperate() const;
     bool channel104Supported() const;
@@ -51,6 +55,8 @@ public:
     QString serverStatus() const { return m_serverStatus; }
     QString timeSyncStatus() const { return m_timeSyncStatus; }
     QString preview() const { return m_preview; }
+    bool recoveryPending() const { return m_recovery.needsRecovery(); }
+    bool recoveryPreview() const { return m_restore && !m_preview.isEmpty(); }
     Q_INVOKABLE void setField(const QString &key, const QVariant &value);
     Q_INVOKABLE void addChannel();
     Q_INVOKABLE void setChannel(int index, bool enabled, const QString &ip);
@@ -60,6 +66,7 @@ public:
     Q_INVOKABLE void selectIed(const QString &name, bool enabled);
     Q_INVOKABLE void toggleAllIeds();
     Q_INVOKABLE void refreshInterfaces();
+    Q_INVOKABLE void refreshRecovery();
     Q_INVOKABLE void connect104();
     Q_INVOKABLE void disconnect104();
     Q_INVOKABLE void startServer();
@@ -91,6 +98,8 @@ private:
     ReceiverNetworkPlan m_plan;
     Iec61850TimeSyncConfig m_sync;
     QmlNetworkOperation m_network;
+    RecoveryReader m_recoveryReader;
+    ManagedNetworkRecoverySnapshot m_recovery;
     QFutureWatcher<ChannelConfigSnapshot> m_loader;
     QFutureWatcher<QString> m_saver;
     std::array<PowerComm::Iec104::Iec104Client *, 4> m_clients{};

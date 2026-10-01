@@ -26,6 +26,8 @@
 <file alias="controls/scrollbar.qml">../widgets/qml/scrollbar.qml</file>
 <file alias="controls/checkbox.qml">../widgets/qml/checkbox.qml</file>
 <file alias="assets/chevrondown.svg">../../resources/theme/chevrondown.svg</file>
+<file alias="assets/networkrefresh.svg">../../resources/network/refresh.svg</file>
+<file alias="assets/networkcleanup.svg">../../resources/network/cleanup.svg</file>
 <file alias="assets/chevrondowndark.svg">../../resources/login/chevrondown.svg</file>
 <file alias="assets/fluentlicense.txt">../../resources/import/fluentlicense.txt</file>
 <file alias="assets/lucidelicense.txt">../../resources/import/lucidelicense.txt</file>
@@ -36,6 +38,9 @@
 <file alias="assets/windowrestore.svg">../../resources/theme/windowrestore.svg</file>
 <file alias="assets/windowclose.svg">../../resources/theme/windowclose.svg</file>
 <file alias="controls/qmldir">../widgets/qml/qmldir</file>
+<file alias="controls/menu.qml">../widgets/qml/menu.qml</file>
+<file alias="controls/menuitem.qml">../widgets/qml/menuitem.qml</file>
+<file alias="controls/menuseparator.qml">../widgets/qml/menuseparator.qml</file>
 <file alias="controls/button.qml">../widgets/qml/button.qml</file>
 <file alias="controls/field.qml">../widgets/qml/field.qml</file>
 <file alias="controls/combo.qml">../widgets/qml/combo.qml</file>

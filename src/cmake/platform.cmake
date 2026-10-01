@@ -30,6 +30,8 @@ target_sources(pointmatchguide PRIVATE
     platform/network/common/iec61850timesyncconfig.cpp
     platform/network/common/iec61850timesyncconfig.h
     platform/network/common/managednetworktransaction.cpp
+    platform/network/common/managednetworkrecovery.cpp
+    platform/network/common/managednetworkrecovery.h
     platform/network/common/managednetworktransaction.h
     platform/network/common/networkconfigurationexecutor.cpp
     platform/network/common/networkdhcpconfiguration.cpp

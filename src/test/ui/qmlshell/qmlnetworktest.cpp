@@ -79,6 +79,101 @@ private slots:
             names.insert(name);
         }
     }
+    void recoverySummary()
+    {
+        const QJsonObject address{{"kind", "address"}, {"key", "192.0.2.11"}, {"original", QJsonValue(QJsonValue::Null)},
+            {"applied", QJsonObject{{"dev", "eth0"}, {"local", "192.0.2.11"}}}};
+        const QJsonObject route{{"kind", "route"}, {"key", "203.0.113.30"}, {"original", QJsonValue(QJsonValue::Null)},
+            {"applied", QJsonObject{{"dev", "eth0"}, {"dst", "203.0.113.30/32"}}}};
+        const QJsonObject state{{"version", 1}, {"phase", "committed"}, {"resources", QJsonArray{address, route}}};
+        auto snapshot = ManagedNetworkRecovery::fromState(state);
+        QVERIFY(snapshot.known); QCOMPARE(snapshot.resources.size(), 2); QVERIFY(snapshot.needsRecovery());
+        QVERIFY(snapshot.preview().contains("eth0")); QVERIFY(snapshot.preview().contains("192.0.2.11"));
+        QVERIFY(snapshot.preview().contains("203.0.113.30")); QVERIFY(snapshot.preview().contains("之前工程"));
+        QVERIFY(!ManagedNetworkRecovery::fromState({}).needsRecovery());
+        auto borrowed = address; borrowed.insert("original", address.value("applied"));
+        QVERIFY(!ManagedNetworkRecovery::fromState({{"version",1},{"phase","committed"},{"resources",QJsonArray{borrowed}}}).needsRecovery());
+        // Even an interrupted cleanup must remain visible until its privileged transaction completes.
+        const QJsonObject change{{"kind", "address"}, {"key", "192.0.2.11"}, {"before", address.value("applied")}, {"after", QJsonValue(QJsonValue::Null)}};
+        snapshot = ManagedNetworkRecovery::fromState({{"version",1},{"phase","pending"},{"previous",state},{"changes",QJsonArray{change}}});
+        QVERIFY(snapshot.known); QCOMPARE(snapshot.resources.size(), 2); QVERIFY(snapshot.preview().contains("未完成事务"));
+    }
+    void invalidRecoverySummary_data()
+    {
+        QTest::addColumn<QJsonObject>("state");
+        QTest::newRow("version") << QJsonObject{{"version",2},{"phase","committed"},{"resources",QJsonArray{}}};
+        QTest::newRow("missing-resources") << QJsonObject{{"version",1},{"phase","committed"}};
+        QTest::newRow("malformed-resource") << QJsonObject{{"version",1},{"phase","committed"},{"resources",QJsonArray{QJsonObject{{"kind","address"}}}}};
+        QTest::newRow("pending-missing-previous") << QJsonObject{{"version",1},{"phase","pending"},{"changes",QJsonArray{}}};
+        const QJsonObject change{{"kind","address"},{"key","192.0.2.11"},{"before",QJsonValue(QJsonValue::Null)},{"after",QJsonObject{{"dev","eth0"}}}};
+        QTest::newRow("duplicate-pending") << QJsonObject{{"version",1},{"phase","pending"},
+            {"previous",QJsonObject{{"version",1},{"phase","committed"},{"resources",QJsonArray{}}}},{"changes",QJsonArray{change,change}}};
+    }
+    void invalidRecoverySummary()
+    {
+        QFETCH(QJsonObject, state);
+        const auto snapshot = ManagedNetworkRecovery::fromState(state);
+        QVERIFY(!snapshot.known); QVERIFY(snapshot.needsRecovery()); QVERIFY(!snapshot.error.isEmpty());
+        QVERIFY(snapshot.preview().contains("无法预先列出明细"));
+    }
+    void recoveryConfirmationAndCompletion()
+    {
+        ProjectFixture f; QVERIFY(configure(f)); ImportPageState imports;
+        ManagedNetworkRecoverySnapshot snapshot{true, {}, {QStringLiteral("辅助 IP：192.0.2.11 · 网卡 eth0")}};
+        QString mode = "failure"; int launches = 0;
+        NetworkPageState n(&imports, [&]{return snapshot;}, [&](QProcess *process, const QString &path) {
+            ++launches;
+            if (mode == "success") snapshot = {};
+            process->start(QCoreApplication::applicationFilePath(), {"--fake-network-helper", mode, path});
+        });
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n.ready());
+        n.restoreNetwork(); QVERIFY(n.recoveryPreview()); QVERIFY(n.preview().contains("192.0.2.11"));
+        n.confirmNetwork(false); QVERIFY(n.preview().isEmpty()); QCOMPARE(launches, 0);
+        QVERIFY(n.message().contains("已取消清理")); QVERIFY(n.recoveryPending());
+        n.restoreNetwork(); snapshot.resources.append("回程路由：203.0.113.30 · 网卡 eth0");
+        n.confirmNetwork(true); QCOMPARE(launches, 0); QVERIFY(n.preview().contains("203.0.113.30"));
+        QVERIFY(n.message().contains("范围已变化"));
+        n.confirmNetwork(true); QCOMPARE(launches, 1); QVERIFY(n.serverStatus().contains("正在清理"));
+        QTRY_VERIFY(!n.busy()); QVERIFY(n.serverStatus().contains("清理失败")); QVERIFY(n.recoveryPending()); QVERIFY(!n.activeServer());
+        mode = "success"; n.restoreNetwork(); n.confirmNetwork(true); QTRY_VERIFY(!n.busy());
+        QCOMPARE(launches, 2); QVERIFY(!n.recoveryPending()); QVERIFY(n.serverStatus().contains("已清理")); QVERIFY(!n.activeServer());
+        QVERIFY(n.message().contains("已清理")); QVERIFY(!n.message().contains("已应用"));
+        n.restoreNetwork(); QVERIFY(n.preview().isEmpty()); QVERIFY(n.message().contains("没有待清理")); QCOMPARE(launches, 2);
+    }
+    void recoveryQml()
+    {
+        ProjectFixture f; QVERIFY(configure(f)); ImportPageState imports; WorkflowState workflow;
+        ManagedNetworkRecoverySnapshot snapshot;
+        NetworkPageState n(&imports, [&]{return snapshot;});
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n.ready());
+        workflow.setCurrentPage(2);
+        QQmlApplicationEngine engine; QList<QQmlError> warnings;
+        connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &items){ warnings += items; });
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *loader = find(window->contentItem(), "page_network"); QVERIFY(loader);
+        auto *page = loader->property("item").value<QObject *>(); QVERIFY(page);
+        QVERIFY(page->setProperty("network", QVariant::fromValue(&n)));
+        auto *cleanup = find(window->contentItem(), "btn_network_cleanup"); QVERIFY(cleanup); QVERIFY(!cleanup->isVisible());
+        snapshot.resources = {"辅助 IP：192.0.2.11 · 网卡 eth0", "回程路由：203.0.113.30 · 网卡 eth0"};
+        n.refreshRecovery(); QVERIFY(cleanup->isVisible()); QVERIFY(cleanup->isEnabled());
+        const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
+        if (!capture.isEmpty()) { window->resize(1920,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".cleanup.png")); }
+        QVERIFY(QMetaObject::invokeMethod(cleanup, "clicked")); QVERIFY(n.recoveryPreview());
+        auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog);
+        QTRY_VERIFY(dialog->property("visible").toBool()); QCOMPARE(dialog->property("title").toString(), QString("清理临时网络配置"));
+        QVERIFY(n.preview().contains("保留原有网络配置"));
+        if (!capture.isEmpty()) { QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".cleanupdialog.png")); }
+        snapshot.resources.append("网卡启用状态：eth0");
+        QVERIFY(QMetaObject::invokeMethod(dialog, "accept"));
+        QTRY_VERIFY(dialog->property("visible").toBool()); QVERIFY(n.preview().contains("网卡启用状态"));
+        QVERIFY(n.message().contains("范围已变化")); QVERIFY(!n.busy());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "reject")); QVERIFY(n.preview().isEmpty());
+        snapshot = {}; n.refreshRecovery(); QVERIFY(!cleanup->isVisible());
+        snapshot.known = false; snapshot.error = "无法读取记录"; n.refreshRecovery(); QVERIFY(cleanup->isVisible());
+        QCOMPARE(warnings.size(), 0);
+    }
     void persistedMasterPoints()
     {
         ProjectFixture f; QVERIFY(f.init());
@@ -232,6 +327,37 @@ private slots:
         QVERIFY(ChannelConfigRepository::save(f.directory.path(), snapshot.client, snapshot.server, false).isEmpty());
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
         QCOMPARE(n->channelCount(), 4); QCOMPARE(n->fields().value("activeChannel").toInt(), 3);
+    }
+    void fixedServerDefaults_data()
+    {
+        QTest::addColumn<int>("savedPort"); QTest::addColumn<QString>("savedSide");
+        QTest::newRow("standard") << 102 << QString("A");
+        QTest::newRow("custom-port-single-b") << 8102 << QString("B");
+        QTest::newRow("zero-port-empty-side") << 0 << QString();
+        QTest::newRow("overflow-port-invalid-side") << 65536 << QString("invalid");
+        QTest::newRow("max-port-single-b") << 65535 << QString("B");
+    }
+    void fixedServerDefaults()
+    {
+        QFETCH(int, savedPort); QFETCH(QString, savedSide);
+        ProjectFixture f; QVERIFY(configure(f));
+        auto snapshot = ChannelConfigRepository::read(f.directory.path()); QVERIFY(snapshot.error.isEmpty());
+        snapshot.server.mmsPort = savedPort; snapshot.server.netType = savedSide;
+        QVERIFY(ChannelConfigRepository::save(f.directory.path(), snapshot.client, snapshot.server, true).isEmpty());
+        ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *n = network(imports); QTRY_VERIFY(n->ready());
+        QCOMPARE(n->fields().value("port").toInt(), 102);
+        QCOMPARE(n->fields().value("side").toString(), QString("A"));
+        n->setField("port", 8102); n->setField("side", "B");
+        n->setField("dual", true); n->setField("dual", false);
+        QCOMPARE(n->fields().value("port").toInt(), 102);
+        QCOMPARE(n->fields().value("side").toString(), QString("A"));
+        fillServer(n); n->startServer(); QTRY_VERIFY(!n->busy());
+        QVERIFY2(!n->preview().isEmpty(), qPrintable(n->message()));
+        n->confirmNetwork(false);
+        const auto saved = ChannelConfigRepository::read(f.directory.path()); QVERIFY(saved.error.isEmpty());
+        QCOMPARE(saved.server.mmsPort, 102); QCOMPARE(saved.server.netType, QString("A"));
+        QVERIFY(!saved.server.dualNetworkEnabled);
     }
     void defaultsServerPersistenceAndCancellation()
     {
@@ -540,13 +666,25 @@ private slots:
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        auto *sntp = find(window->contentItem(), "btn_network_sntp"); QVERIFY(sntp);
+        auto *sntpDetails = find(window->contentItem(), "grp_network_sntp_details"); QVERIFY(sntpDetails);
+        QVERIFY(!sntp->property("expanded").toBool()); QVERIFY(!sntpDetails->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(sntp, "clicked")); QVERIFY(sntpDetails->isVisible());
+        n->setField("sync", true);
+        QVERIFY(QMetaObject::invokeMethod(sntp, "clicked")); QVERIFY(!sntpDetails->isVisible());
+        QVERIFY(n->fields().value("sync").toBool());
+        n->setField("sync", false);
         auto *addChannel = find(window->contentItem(), "btn_network_add_channel"); QVERIFY(addChannel);
         auto *active = find(window->contentItem(), "cmb_network_active"); QVERIFY(active);
+        auto *activeSection = find(window->contentItem(), "grp_network_active"); QVERIFY(activeSection);
         QTRY_COMPARE(active->property("count").toInt(), 1);
+        QVERIFY(!activeSection->isVisible()); QVERIFY(!active->isVisible());
+        QCOMPARE(n->fields().value("activeChannel").toInt(), 0);
         QVERIFY(!find(window->contentItem(), "le_network_104_1"));
         for (int count = 2; count <= 4; ++count) {
             QVERIFY(QMetaObject::invokeMethod(addChannel, "clicked"));
             QTRY_COMPARE(active->property("count").toInt(), count);
+            QVERIFY(activeSection->isVisible()); QVERIFY(active->isVisible());
             QVERIFY(find(window->contentItem(), QString("le_network_104_%1").arg(count - 1)));
         }
         QVERIFY(!addChannel->isEnabled());
@@ -557,23 +695,77 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(single, "clicked")); QVERIFY(!n->fields().value("dual").toBool());
         QVERIFY(!find(window->contentItem(), "cmb_network_card_b")->isVisible());
         auto *protocol = find(window->contentItem(), "btn_network_protocol"); QVERIFY(protocol); QVERIFY(!protocol->property("expanded").toBool());
-        QVERIFY(QMetaObject::invokeMethod(protocol, "clicked")); QVERIFY(protocol->property("expanded").toBool());
-        QVERIFY(QMetaObject::invokeMethod(protocol, "clicked"));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          protocol->mapToScene(QPointF(protocol->width() / 2, protocol->height() / 2)).toPoint());
+        QTRY_VERIFY(protocol->property("expanded").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          protocol->mapToScene(QPointF(protocol->width() - 6, protocol->height() / 2)).toPoint());
+        QTRY_VERIFY(!protocol->property("expanded").toBool());
         auto *add = find(window->contentItem(), "btn_network_add_receiver"); QVERIFY(add); QVERIFY(QMetaObject::invokeMethod(add, "clicked"));
         QCOMPARE(n->receivers().size(), 3);
         auto *remove = find(window->contentItem(), "btn_network_remove_receiver_2"); QVERIFY(remove);
         QVERIFY(QMetaObject::invokeMethod(remove, "clicked")); QCOMPARE(n->receivers().size(), 2);
+        window->resize(1200, 650);
+        QVERIFY(protocol->setProperty("expanded", true));
+        auto *iedDetails = find(window->contentItem(), "btn_network_ieds"); QVERIFY(iedDetails);
+        QVERIFY(iedDetails->setProperty("expanded", true));
+        auto *clientScroll = find(window->contentItem(), "scv_network_client"); QVERIFY(clientScroll);
+        auto *serverScroll = find(window->contentItem(), "scv_network_server"); QVERIFY(serverScroll);
+        auto *clientFooter = find(window->contentItem(), "footer_network_client"); QVERIFY(clientFooter);
+        auto *serverFooter = find(window->contentItem(), "footer_network_server"); QVERIFY(serverFooter);
+        QCoreApplication::processEvents();
+        auto *clientFlick = qobject_cast<QQuickItem *>(clientScroll->property("contentItem").value<QObject *>()); QVERIFY(clientFlick);
+        auto *serverFlick = qobject_cast<QQuickItem *>(serverScroll->property("contentItem").value<QObject *>()); QVERIFY(serverFlick);
+        QTRY_VERIFY(clientFlick->property("contentHeight").toReal() > clientFlick->height());
+        QTRY_VERIFY(serverFlick->property("contentHeight").toReal() > serverFlick->height());
+        const auto clientPosition = clientFooter->mapToScene(QPointF());
+        const auto serverPosition = serverFooter->mapToScene(QPointF());
+        QVERIFY(clientFlick->setProperty("contentY", 80));
+        QVERIFY(serverFlick->setProperty("contentY", 100));
+        QCoreApplication::processEvents();
+        QCOMPARE(clientFooter->mapToScene(QPointF()), clientPosition);
+        QCOMPARE(serverFooter->mapToScene(QPointF()), serverPosition);
+        QVERIFY(clientFooter->mapToScene(QPointF(0, clientFooter->height())).y() <= window->height());
+        QVERIFY(serverFooter->mapToScene(QPointF(0, serverFooter->height())).y() <= window->height());
+        QVERIFY(clientFooter->mapToScene(QPointF()).y() >= clientFlick->mapToScene(QPointF(0, clientFlick->height())).y());
+        QVERIFY(serverFooter->mapToScene(QPointF()).y() >= serverFlick->mapToScene(QPointF(0, serverFlick->height())).y());
+        QVERIFY(protocol->setProperty("expanded", false));
+        QVERIFY(iedDetails->setProperty("expanded", false));
+        window->resize(1440, 900);
         auto *all = find(window->contentItem(), "btn_network_ied_all"); QVERIFY(all); QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
-        QCOMPARE(n->fields().value("selectedCount").toInt(), 0); QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
+        QCOMPARE(n->fields().value("selectedCount").toInt(), 0);
+        QCOMPARE(all->property("checkState").toInt(), int(Qt::Unchecked));
+        QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
+        QCOMPARE(all->property("checkState").toInt(), int(Qt::Checked));
+        QVERIFY(n->ieds().size() > 1);
+        n->selectIed(n->ieds().first().toMap().value("name").toString(), false);
+        QCOMPARE(all->property("checkState").toInt(), int(Qt::PartiallyChecked));
+        QVERIFY(QMetaObject::invokeMethod(all, "clicked"));
+        QCOMPARE(n->fields().value("selectedCount").toInt(), n->ieds().size());
+        QCOMPARE(all->property("checkState").toInt(), int(Qt::Checked));
         auto *start = find(window->contentItem(), "btn_network_start_server"); QVERIFY(start); QVERIFY(QMetaObject::invokeMethod(start, "clicked"));
         QTRY_VERIFY(!n->busy()); QVERIFY2(!n->preview().isEmpty(), qPrintable(n->message()));
         auto *dialog = window->findChild<QObject *>("dlg_network_preview"); QVERIFY(dialog); QVERIFY(dialog->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(dialog, "reject")); QVERIFY(n->preview().isEmpty());
         workflow.setTheme(2); QCoreApplication::processEvents(); workflow.setTheme(0);
         imports.closeProject(); imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n->ready());
+        QCOMPARE(n->channelCount(), 1);
+        QVERIFY(!activeSection->isVisible()); QVERIFY(!active->isVisible());
         const auto capture = qEnvironmentVariable("PMG_QML_NETWORK_CAPTURE");
         if (!capture.isEmpty()) {
             window->resize(1920,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture));
+            QVERIFY(protocol->setProperty("expanded", true));
+            QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".protocol.png"));
+            QVERIFY(protocol->setProperty("expanded", false));
+            window->resize(1440,650); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".short.png"));
+            window->resize(1920,1000);
+            QVERIFY(iedDetails->setProperty("expanded", true));
+            serverFlick->setProperty("contentY", 0);
+            QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".ieds.png"));
+            QVERIFY(iedDetails->setProperty("expanded", false));
+            QVERIFY(sntp->setProperty("expanded", true));
+            QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".sntp.png"));
+            QVERIFY(sntp->setProperty("expanded", false));
             window->resize(1200,1000); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".medium.png"));
             n->setField("dual", true); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".dual.png"));
             workflow.setTheme(2); QTest::qWait(100); QVERIFY(window->grabWindow().save(capture + ".dark.png"));

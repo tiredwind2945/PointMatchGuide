@@ -12,18 +12,91 @@ ScrollView {
     clip: true
 ColumnLayout {
     id: page
+    objectName: "panel_simulation"
     width: viewport.availableWidth
-    height: Math.max(700, viewport.availableHeight)
+    height: Math.max(700, viewport.availableHeight, implicitHeight)
     readonly property QtObject imports: viewport.imports
     readonly property QtObject workflow: viewport.workflow
     readonly property QtObject colors: viewport.colors
     readonly property QtObject simulation: imports.simulation
     readonly property QtObject network: imports.network
     property bool backendView: false
+    readonly property var columns: ["选择", "RCD 点号", "类型", "RCD 点名称", "RCD Reference", "61850 Reference", "测试值", "实际值", "最近状态", "误差(%)", "失败原因"]
+    readonly property var columnWidths: [55,90,70,200,240,260,90,90,120,90,220]
+    property var resizedColumnWidths: ({})
+    property var hiddenColumns: ({4: true, 5: true})
+    readonly property int visibleColumnCount: columns.length - Object.keys(hiddenColumns).length
     spacing: 12
     component Action: Ui.Button { colors: page.colors }
     component Field: Ui.Field { colors: page.colors }
-    function applyFilter() { page.simulation.filter(type.currentIndex+1, ["ALL","AUTO","MANUAL","UNMAPPED","UNTESTED","FAILED"][scope.currentIndex], search.text, failed.checked) }
+    function applyFilter() { page.simulation.filter([1,2,3,4,0][type.currentIndex], ["ALL","AUTO","MANUAL","UNMAPPED","UNTESTED","FAILED"][scope.currentIndex], search.text, failed.checked) }
+    function clearFilters() {
+        scope.currentIndex = 0; type.currentIndex = 4; search.text = ""; failed.checked = false
+        page.simulation.clearColumnFilters()
+        page.applyFilter()
+    }
+    function openDetails(row) { page.simulation.showDetails(row); details.open() }
+    function columnWidth(column) {
+        if (hiddenColumns[column]) return 0
+        if (resizedColumnWidths[column] !== undefined) return resizedColumnWidths[column]
+        const total = columnWidths.reduce((sum, width, index) => sum + (hiddenColumns[index] ? 0 : width), 0)
+        const flexible = [3,10].filter(index => !hiddenColumns[index])
+        return columnWidths[column] + (flexible.includes(column) ? Math.max(0,table.width-total)/flexible.length : 0)
+    }
+    function resizeColumn(column, width) {
+        const next = Object.assign({}, resizedColumnWidths)
+        next[column] = Math.max(column === 0 ? 40 : 64, Math.min(2000, width))
+        resizedColumnWidths = next
+    }
+    function resetColumnWidth(column) {
+        const next = Object.assign({}, resizedColumnWidths)
+        delete next[column]
+        resizedColumnWidths = next
+    }
+    function toggleColumn(index) {
+        if (!hiddenColumns[index] && visibleColumnCount <= 1) return
+        const next = Object.assign({}, hiddenColumns)
+        if (next[index]) delete next[index]
+        else next[index] = true
+        hiddenColumns = next
+    }
+    function updateColumnLayout() {
+        Qt.callLater(function() {
+            if (!table || !header) return
+            table.forceLayout()
+            header.forceLayout()
+            table.contentX = Math.min(table.contentX, Math.max(0, table.contentWidth - table.width))
+        })
+    }
+    onHiddenColumnsChanged: updateColumnLayout()
+    onResizedColumnWidthsChanged: updateColumnLayout()
+    TextEdit { id: cellCopy; visible: false; textFormat: TextEdit.PlainText }
+    Menu {
+        id: cellMenu
+        MenuItem { text: "复制单元格"; onTriggered: { cellCopy.selectAll(); cellCopy.copy(); cellCopy.deselect() } }
+    }
+    Ui.Menu {
+        id: columnMenu
+        colors: page.colors
+        objectName: "menu_simulation_columns"
+        title: "显示列"
+        Instantiator {
+            model: page.columns
+            delegate: Ui.MenuItem {
+                colors: page.colors
+                required property int index
+                required property string modelData
+                objectName: "menu_simulation_column_" + index
+                text: modelData; checkable: true; checked: !page.hiddenColumns[index]
+                enabled: page.hiddenColumns[index] === true || page.visibleColumnCount > 1
+                onTriggered: page.toggleColumn(index)
+            }
+            onObjectAdded: (index, object) => columnMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => columnMenu.removeItem(object)
+        }
+        Ui.MenuSeparator { colors: page.colors }
+        Ui.MenuItem { colors: page.colors; objectName: "menu_simulation_columns_all"; text: "显示全部列"; onTriggered: page.hiddenColumns = ({}) }
+    }
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: 48
@@ -41,114 +114,147 @@ ColumnLayout {
     Rectangle {
         visible: !page.backendView
         Layout.fillWidth: true; Layout.fillHeight: true
+        Layout.minimumHeight: simulationContent.implicitHeight + 32
         color: page.colors.surface; border.color: page.colors.edge; radius: 8
         ColumnLayout {
+            id: simulationContent
             anchors.fill: parent; anchors.margins: 16; spacing: 14
             RowLayout {
                 Label { text: "104 当前通道：远动机 " + (Number(page.network.fields.activeChannel)+1); color: page.colors.ink }
                 Label { text: page.network.channels[Number(page.network.fields.activeChannel)].status; color: page.colors.accent }
-                Label { text: "  ·  " + page.network.serverStatus; color: page.colors.muted }
+                Label { text: "  ·  61850：" + page.network.serverStatus; color: page.simulation.serverReady ? page.colors.ink : page.colors.muted }
+                Label { objectName: "lbl_simulation_receiver"; text: "接收方：" + (page.simulation.receiverReady ? "已接入" : "待接入"); color: page.simulation.receiverReady ? page.colors.ink : page.colors.muted }
                 Item { Layout.fillWidth: true }
-                Action { text: "通道配置"; onClicked: page.workflow.setCurrentPage(2) }
+                Action { objectName: "btn_simulation_channel"; text: "通道配置"; onClicked: page.workflow.currentPage = 2 }
                 Action { text: "停止通信服务"; enabled: !page.network.busy; onClicked: page.simulation.stopServices() }
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: page.colors.edge }
-            Flow {
-                Layout.fillWidth: true; spacing: 16
+            Item {
+                id: simulationToolbar
+                Layout.fillWidth: true
+                readonly property int controlHeight: 40
+                readonly property bool stacked: width < simulationFields.width + simulationActions.width + 16
+                implicitHeight: stacked ? simulationFields.height + 12 + simulationActions.height : simulationFields.height
                 Row {
                     id: simulationFields
                     spacing: 14
                     enabled: !page.simulation.running
-                    Column { spacing: 5; Label { text: "范围"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: scope; model: ["全部 RCD 点","仅自动关联","仅人工关联","仅未关联","仅未测","仅失败"]; onActivated: page.applyFilter() } }
-                    Column { spacing: 5; Label { text: "类型"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: type; objectName: "cmb_simulation_type"; model: ["遥信","遥测","遥控","遥调"]; onActivated: page.applyFilter() } }
-                    Column { spacing: 5; Label { text: "测试值"; color: page.colors.muted } Field { id: testValue; width: 110; height: 34; text: "50" } }
-                    Column { spacing: 5; Label { text: "间隔（ms）"; color: page.colors.muted } Ui.SpinBox { colors: page.colors; id: interval; implicitWidth: 110; implicitHeight: 34; from: 100; to: 10000; value: 400; stepSize: 100; editable: true } }
+                    Column { spacing: 6; Label { height: 20; text: "关联 / 结果范围"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: scope; height: simulationToolbar.controlHeight; model: ["全部关联状态","仅自动关联","仅人工关联","仅未关联","仅未测","仅失败 / 超时"]; onActivated: page.applyFilter() } }
+                    Column { spacing: 6; Label { height: 20; text: "类型"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: type; objectName: "cmb_simulation_type"; height: simulationToolbar.controlHeight; model: ["遥信","遥测","遥控","遥调","全部类型"]; onActivated: page.applyFilter() } }
+                    Column { visible: page.simulation.requiresTestValue; spacing: 6; Label { height: 20; text: "测试值"; color: page.colors.muted } Field { id: testValue; objectName: "le_simulation_testvalue"; Accessible.name: "遥测一次值 / 遥调设定值"; width: 110; height: simulationToolbar.controlHeight; text: "50" } }
+                    Column { spacing: 6; Label { height: 20; text: "间隔（ms）"; color: page.colors.muted } Ui.SpinBox { colors: page.colors; id: interval; width: 110; height: simulationToolbar.controlHeight; from: 100; to: 10000; value: 400; stepSize: 100; editable: true } }
                 }
                 Row {
-                    spacing: 8; topPadding: 22
-                    leftPadding: Math.max(0, page.width - simulationFields.width - 450)
-                    Action { objectName: "btn_simulation_start"; text: page.simulation.paused ? "▷ 继续" : "▷ 开始对点"; primary: true; enabled: page.imports.accounts.canOperate && page.simulation.ready && page.simulation.supported && (!page.simulation.busy || page.simulation.paused); onClicked: page.simulation.paused ? page.simulation.resume() : page.simulation.start(testValue.text, interval.value) }
-                    Action { text: "Ⅱ 暂停"; enabled: page.simulation.running && !page.simulation.paused; onClicked: page.simulation.pause() }
-                    Action { text: "□ 停止"; enabled: page.simulation.running; onClicked: page.simulation.stop() }
-                    Action { text: "刷新点表"; enabled: !page.simulation.busy && !page.simulation.loading; onClicked: page.simulation.reload() }
+                    id: simulationActions
+                    spacing: 8
+                    x: simulationToolbar.stacked ? 0 : simulationToolbar.width - width
+                    y: simulationToolbar.stacked ? simulationFields.height + 12 : simulationFields.height - height
+                    Action { height: simulationToolbar.controlHeight; objectName: "btn_simulation_start"; text: page.simulation.paused ? "▷ 继续" : "▷ 开始对点"; primary: true; enabled: page.imports.accounts.canOperate && (page.simulation.canStart || page.simulation.paused); onClicked: page.simulation.paused ? page.simulation.resume() : page.simulation.start(testValue.text, interval.value) }
+                    Action { height: simulationToolbar.controlHeight; text: "Ⅱ 暂停"; enabled: page.simulation.running && !page.simulation.paused; onClicked: page.simulation.pause() }
+                    Action { height: simulationToolbar.controlHeight; text: "□ 停止"; enabled: page.simulation.running; onClicked: page.simulation.stop() }
+                    Action { height: simulationToolbar.controlHeight; text: "刷新点表"; enabled: !page.simulation.busy && !page.simulation.loading; onClicked: page.simulation.reload() }
                 }
             }
-            Label { visible: type.currentIndex === 0; text: "遥信按原规则合/分变位；测试值用于遥测和遥调。"; color: page.colors.muted }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: page.simulation.requiresTestValue ? "测试值用于遥测的一次值和遥调设定值；遥信、遥控按原合/分规则执行。" : "遥信、遥控按原合/分规则执行，无需填写测试值。"; color: page.colors.muted }
             RowLayout {
                 Label { Layout.fillWidth: true; text: page.simulation.counts; color: page.colors.ink }
                 Ui.CheckBox { colors: page.colors; id: failed; text: "仅看失败"; enabled: !page.simulation.running; onClicked: page.applyFilter() }
-                Field { id: search; objectName: "le_simulation_search"; placeholderText: "搜索点名 / 点号 / Reference"; implicitWidth: 280; enabled: !page.simulation.running; onTextEdited: page.applyFilter() }
+                Field { id: search; objectName: "le_simulation_search"; placeholderText: "搜索点名 / 点号 / Reference"; implicitWidth: 280; height: 40; enabled: !page.simulation.running; onTextEdited: page.applyFilter() }
+                Action { objectName: "btn_simulation_clear"; text: "清空筛选"; enabled: !page.simulation.running; onClicked: page.clearFilters() }
+                Action { text: "显示列"; onClicked: columnMenu.popup() }
             }
             ColumnLayout {
                 Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
                 HorizontalHeaderView {
-                    id: header; syncView: table; Layout.fillWidth: true; clip: true
+                    id: header; objectName: "header_simulation"; syncView: table; Layout.fillWidth: true; clip: true
+                    TapHandler { acceptedButtons: Qt.RightButton; onTapped: eventPoint => columnMenu.popup(header, eventPoint.position.x, eventPoint.position.y) }
                     delegate: Rectangle {
+                        id: headerCell
                         required property var display
                         required property int index
-                        implicitWidth: table.columnWidthProvider(index); implicitHeight: 66
-                        color: page.colors.dark ? "#23334c" : "#edf6ff"
-                        border.color: page.colors.edge
+                        implicitWidth: table.columnWidthProvider(index); implicitHeight: 34
+                        color: page.colors.dark ? "#233852" : "#f4f7fb"
                         Label {
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                            anchors.leftMargin: 8; anchors.rightMargin: 8
-                            height: 35; visible: index !== 0
-                            text: display; color: page.colors.muted; verticalAlignment: Text.AlignVCenter; font.pixelSize: 12
+                            anchors.fill: parent
+                            leftPadding: 12; rightPadding: 12
+                            visible: index !== 0
+                            text: display; color: page.colors.muted; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                         }
+                        Rectangle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 18; color: page.colors.edge }
                         Ui.CheckBox {
                             colors: page.colors
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 6; visible: index === 0
+                            anchors.centerIn: parent
+                            width: 32; height: 32; visible: index === 0
                             enabled: !page.simulation.running
                             Accessible.name: "切换当前筛选点位的选择"
                             checkState: page.simulation.visibleSelectionState
                             onClicked: page.simulation.toggleVisible()
                         }
-                        Field {
-                            objectName: "le_simulation_column_" + index
-                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                            anchors.margins: 3
-                            height: 27; visible: index !== 0
-                            topPadding: 3; bottomPadding: 3; leftPadding: 6; rightPadding: 6
-                            font.pixelSize: 12
-                            text: page.simulation.columnFilters[index] || ""
-                            placeholderText: "筛选"
-                            Accessible.name: "筛选" + display
-                            enabled: !page.simulation.running
-                            onTextEdited: page.simulation.setColumnFilter(index, text)
+                        MouseArea {
+                            id: resizeHandle
+                            objectName: "drag_simulation_column_" + headerCell.index
+                            anchors.right: parent.right; width: 10; height: parent.height
+                            hoverEnabled: true
+                            cursorShape: Qt.SplitHCursor
+                            preventStealing: true
+                            property real startX
+                            property real startWidth
+                            ToolTip.visible: containsMouse && !pressed
+                            ToolTip.text: "左右拖动调整列宽；双击恢复默认宽度"
+                            Rectangle {
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                width: 2; height: 22; radius: 1
+                                visible: resizeHandle.containsMouse || resizeHandle.pressed
+                                color: page.colors.accent
+                            }
+                            onPressed: mouse => { startX = mapToItem(null, mouse.x, mouse.y).x; startWidth = headerCell.width }
+                            onPositionChanged: mouse => {
+                                if (pressed) page.resizeColumn(headerCell.index, startWidth + mapToItem(null, mouse.x, mouse.y).x - startX)
+                            }
+                            onDoubleClicked: page.resetColumnWidth(headerCell.index)
                         }
                     }
                 }
                 TableView {
                     id: table; objectName: "tbv_simulation_points"
                     Layout.fillWidth: true; Layout.fillHeight: true
+                    Layout.minimumHeight: 184
                     clip: true; model: page.simulation.table
                     columnSpacing: 0; rowSpacing: 0
-                    columnWidthProvider: function(column) { const base = [55,90,70,200,240,260,90,90,90,90,220][column] || 100; return base + ([3,4,5,10].includes(column) ? Math.max(0,table.width-1515)/4 : 0) }
-                    rowHeightProvider: function(row) { return 35 }
+                    columnWidthProvider: column => page.columnWidth(column)
+                    rowHeightProvider: function(row) { return 46 }
                     ScrollBar.horizontal: Ui.ScrollBar { colors: page.colors }
                     ScrollBar.vertical: Ui.ScrollBar { colors: page.colors }
                     delegate: Rectangle {
+                        id: pointCell
+                        objectName: "btn_simulation_detail_" + row + "_" + column
                         required property int row
                         required property int column
                         required property var display
                         required property bool chosen
                         required property bool executable
-                        implicitWidth: table.columnWidthProvider(column); implicitHeight: 35
-                        color: cellHover.hovered ? (page.colors.dark ? "#294363" : "#e8f3ff") : row%2 ? (page.colors.dark ? "#182940" : "#f7faff") : page.colors.surface
+                        required property string sessionText
+                        required property bool currentPoint
+                        implicitWidth: table.columnWidthProvider(column); implicitHeight: 46
+                        activeFocusOnTab: column !== 0
+                        Accessible.role: Accessible.Button
+                        Accessible.name: String(display) + (column === 8 ? "，" + sessionText : "")
+                        Accessible.description: "按 Enter 查看点位详情"
+                        Keys.onReturnPressed: page.openDetails(row)
+                        Keys.onEnterPressed: page.openDetails(row)
+                        color: currentPoint || activeFocus ? (page.colors.dark ? "#294363" : "#e8f3ff") : cellHover.hovered ? (page.colors.dark ? "#23334c" : "#edf6ff") : row%2 ? (page.colors.dark ? "#182940" : "#f7faff") : page.colors.surface
                         HoverHandler { id: cellHover }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge; opacity: 0.5 }
-                        Ui.CheckBox { colors: page.colors; anchors.centerIn: parent; visible: column===0; checked: chosen; enabled: executable && !page.simulation.running; onClicked: page.simulation.selectRow(row,checked) }
-                        Label { anchors.fill: parent; anchors.margins: 8; visible: column!==0; text: display; color: display==="通过" ? "#248360" : display==="失败" || display==="超时" ? "#cc5353" : page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font.pixelSize: 12 }
-                        MouseArea { anchors.fill: parent; enabled: column!==0; onDoubleClicked: {page.simulation.showDetails(row); details.open()} }
+                        Ui.CheckBox { colors: page.colors; anchors.centerIn: parent; visible: column===0; checked: chosen; enabled: executable && !page.simulation.running; Accessible.name: "选择点位第 " + (row+1) + " 行"; onClicked: page.simulation.selectRow(row,checked) }
+                        Label { anchors.fill: parent; anchors.margins: 8; anchors.bottomMargin: column===8 ? 23 : 8; visible: column!==0; text: display; color: column===8 && display==="通过" ? (page.colors.dark ? "#75d4ae" : "#248360") : column===8 && (display==="失败" || display==="超时") ? (page.colors.dark ? "#ff9c9c" : "#b63b3b") : page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 }
+                        Label { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; visible: column===8; text: page.simulation.paused && currentPoint ? "本轮已暂停" : sessionText; color: page.colors.muted; font.pixelSize: 11; elide: Text.ElideRight }
+                        ToolTip.visible: cellHover.hovered && column!==0 && String(display).length>0
+                        ToolTip.delay: 500
+                        ToolTip.text: String(display) + (column===8 ? " · " + sessionText : "") + "\n双击或按 Enter 查看详情；右键复制"
+                        MouseArea { anchors.fill: parent; enabled: column!==0; acceptedButtons: Qt.LeftButton | Qt.RightButton; onClicked: function(mouse) { pointCell.forceActiveFocus(); if (mouse.button === Qt.RightButton) { cellCopy.text = String(display); cellMenu.popup() } }; onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) page.openDetails(row) } }
                     }
                     Label { anchors.centerIn: parent; visible: table.rows===0; text: page.simulation.loading ? "正在加载点表…" : "没有符合条件的 RCD 点位"; color: page.colors.muted }
                 }
-            }
-            RowLayout {
-                Label { text: page.simulation.progress; color: page.colors.accent; Layout.fillWidth: true }
-                Label { text: "双击查看映射详情 · 列表包含历史结果"; color: page.colors.muted; font.pixelSize: 12 }
-                Action { text: "查看执行报告 →"; flat: true; onClicked: page.workflow.currentPage = 4 }
             }
         }
     }
@@ -158,7 +264,7 @@ ColumnLayout {
     }
     Ui.Button { colors: page.colors; id: eventToggle; visible: !page.backendView; text: (checked ? "⌃" : "⌄") + " 执行事件 · " + page.simulation.events.length + " 条"; checkable: true; flat: true }
     ScrollView { visible: !page.backendView && eventToggle.checked; Layout.fillWidth: true; Layout.preferredHeight: 110; TextArea { text: page.simulation.events.join("\n"); readOnly: true; color: page.colors.ink } }
-    Dialog { id: details; title: "点位与映射详情"; anchors.centerIn: parent; width: Math.min(800,page.width-30); modal: true; standardButtons: Dialog.Close; contentItem: TextArea { text: page.simulation.details; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } }
+    Dialog { id: details; objectName: "dlg_simulation_details"; title: "点位与映射详情"; anchors.centerIn: parent; width: Math.min(800,page.width-30); modal: true; standardButtons: Dialog.Close; contentItem: ColumnLayout { TextArea { id: detailText; Layout.fillWidth: true; text: page.simulation.details; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; color: page.colors.ink } Action { text: "复制详情"; onClicked: { detailText.selectAll(); detailText.copy(); detailText.deselect() } } } }
 }
 
 }

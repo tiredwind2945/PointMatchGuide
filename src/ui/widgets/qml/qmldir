@@ -6,3 +6,6 @@ CheckBox 1.0 checkbox.qml
 WindowChrome 1.0 windowchrome.qml
 ScrollBar 1.0 scrollbar.qml
 SpinBox 1.0 spinbox.qml
+Menu 1.0 menu.qml
+MenuItem 1.0 menuitem.qml
+MenuSeparator 1.0 menuseparator.qml

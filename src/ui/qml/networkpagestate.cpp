@@ -12,7 +12,9 @@
 using Client104 = PowerComm::Iec104::Iec104Client;
 using Server61850 = PowerComm::Iec61850::Iec61850Server;
 
-NetworkPageState::NetworkPageState(ImportPageState *imports) : QObject(imports), m_imports(imports), m_network(this)
+NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader, QmlNetworkOperation::Launcher launcher)
+    : QObject(imports), m_imports(imports), m_network(this, std::move(launcher)),
+      m_recoveryReader(recoveryReader ? std::move(recoveryReader) : RecoveryReader(ManagedNetworkRecovery::read))
 {
     connect(imports->accounts(), &AccountState::changed, this, &NetworkPageState::changed);
     connect(imports, &ImportPageState::projectChanged, this, &NetworkPageState::reload);
@@ -77,8 +79,9 @@ NetworkPageState::NetworkPageState(ImportPageState *imports) : QObject(imports),
     connect(&m_network, &QmlNetworkOperation::finished, this, [this](bool ok, qintptr socket, const QString &text) {
         m_busy = false; m_message = text;
         if (ok && !m_restore) launchServer(socket);
-        else if (!ok) m_serverStatus = QStringLiteral("网络未就绪 · 未启动服务");
-        else m_serverStatus = QStringLiteral("服务端已停止 · 临时网络已恢复");
+        else if (!ok) m_serverStatus = m_restore ? QStringLiteral("临时网络清理失败 · 请检查详情") : QStringLiteral("网络未就绪 · 未启动服务");
+        else m_serverStatus = QStringLiteral("服务端已停止 · 临时网络已清理");
+        refreshRecovery();
         emit changed();
     });
     refreshInterfaces();
@@ -127,6 +130,9 @@ void NetworkPageState::applySnapshot(const ChannelConfigSnapshot &snapshot)
     m_message = snapshot.error;
     if (!snapshot.error.isEmpty()) return;
     m_config = snapshot;
+    // These settings are fixed in the QML workflow, including saved configurations.
+    m_config.server.mmsPort = 102;
+    m_config.server.netType = QStringLiteral("A");
     auto &client = m_config.client;
     if (client.channels.isEmpty()) client.channels = {{client.remoteIp, true}, {}, {}, {}};
     client.channels.resize(4); client.activeChannel = qBound(0, client.activeChannel, 3);
@@ -212,6 +218,12 @@ void NetworkPageState::refreshInterfaces()
         m_interfaces.append(QVariantMap{{"name", info.name}, {"title", info.name},
                                        {"ip", info.ip}, {"mask", info.netmask}});
     }
+    refreshRecovery();
+}
+void NetworkPageState::refreshRecovery()
+{
+    if (m_busy || m_network.busy()) return;
+    m_recovery = m_recoveryReader();
     emit changed();
 }
 void NetworkPageState::setField(const QString &key, const QVariant &value)
@@ -226,7 +238,6 @@ void NetworkPageState::setField(const QString &key, const QVariant &value)
     else if (key == "format") c.scoFormat = number;
     else if (key == "activeChannel") { if (number < 0 || number >= 4) return; c.activeChannel = number; m_channelCount = qMax(m_channelCount, number + 1); }
     else if (key == "dual") s.dualNetworkEnabled = value.toBool();
-    else if (key == "side") { if (text != "A" && text != "B") return; s.netType = text; }
     else if (key == "netcard" || key == "netcardB") {
         if (key == "netcard") s.netcard = text; else s.netcardB = text;
         for (const auto &entry : m_interfaces) { const auto row = entry.toMap(); if (row.value("name") != value) continue;
@@ -237,7 +248,6 @@ void NetworkPageState::setField(const QString &key, const QVariant &value)
     else if (key == "ipB") s.localIpB = text;
     else if (key == "mask") s.localMask = text;
     else if (key == "maskB") s.localMaskB = text;
-    else if (key == "port") s.mmsPort = number;
     else if (key == "sync") {
         s.timeSync = Iec61850TimeSyncConfigPolicy::modeName(value.toBool());
         m_timeSyncStatus = value.toBool() ? QStringLiteral("已启用 · 随服务端启动对时") : QStringLiteral("未启用 · 使用本地时钟");
@@ -320,7 +330,6 @@ QString NetworkPageState::prepareServer()
     auto &s = m_config.server;
     if (m_selectedIeds.isEmpty()) return QStringLiteral("请至少选择一个 IED。");
     if (!QFileInfo(s.scdFile).isFile()) return QStringLiteral("请先导入有效的 SCD 文件。");
-    if (s.mmsPort < 1 || s.mmsPort > 65535) return QStringLiteral("MMS 端口应为 1–65535。");
     const auto configError = Iec61850DualNetworkPolicy::validateConfig(s);
     if (!configError.isEmpty()) return configError;
     m_receivers.switchInterface = s.netcard; m_receivers.switchInterfaceB = s.netcardB;
@@ -336,7 +345,7 @@ QString NetworkPageState::prepareServer()
             if ((s.dualNetworkEnabled || useB) && !b.isEmpty()) endpoints.append({name, b, "B"});
         }
     }
-    if (endpoints.isEmpty()) return QStringLiteral("所选 IED 在当前网侧没有服务 IP，请核对 SCD 或切换网侧。");
+    if (endpoints.isEmpty()) return QStringLiteral("所选 IED 没有服务 IP，请核对 SCD 中的地址。");
     auto error = Iec61850DualNetworkPolicy::validateBindings(endpoints, s.dualNetworkEnabled);
     if (!error.isEmpty()) return error;
     error = ReceiverNetworkPlanPolicy::build(m_receivers, {s.netcard,s.localIp,s.localMask,s.localGateway},
@@ -383,17 +392,30 @@ void NetworkPageState::confirmNetwork(bool accepted)
 {
     if (accepted && !m_imports->accounts()->check()) return;
     if (m_preview.isEmpty() || busy()) return;
+    if (!accepted) {
+        m_preview.clear();
+        m_message = m_restore ? QStringLiteral("已取消清理，网络配置保持不变。") : QStringLiteral("已取消网络应用，服务未启动。");
+        emit changed(); return;
+    }
+    if (m_restore) {
+        const auto current = m_recoveryReader();
+        const QString updated = current.preview();
+        m_recovery = current;
+        if (!current.needsRecovery()) { m_preview.clear(); m_message = QStringLiteral("没有待清理的临时网络配置。"); emit changed(); return; }
+        if (updated != m_preview) { m_preview = updated; m_message = QStringLiteral("清理范围已变化，请核对后重新确认。"); emit changed(); return; }
+    }
     m_preview.clear();
-    if (!accepted) { m_message = QStringLiteral("已取消网络应用，服务未启动。"); emit changed(); return; }
-    m_busy = true; m_serverStatus = QStringLiteral("正在应用网络与启动服务…");
+    m_busy = true; m_serverStatus = m_restore ? QStringLiteral("正在清理临时网络配置…") : QStringLiteral("正在应用网络与启动服务…");
     m_network.start(m_plan, m_restore ? Iec61850TimeSyncConfig{} : m_sync, quint16(m_config.server.mmsPort), m_restore);
     emit changed();
 }
 void NetworkPageState::restoreNetwork()
 {
     if (!serverSupported() || busy() || activeServer() || active104() || !m_preview.isEmpty()) return;
-    if (!m_imports->accounts()->authorize(this,"RESTORE_NETWORK",QStringLiteral("恢复本工具管理的网络配置"),[this]{restoreNetwork();})) return;
-    m_restore = true; m_preview = QStringLiteral("恢复本工具管理的辅助地址及路由，保留原有网络配置。"); emit changed();
+    refreshRecovery();
+    if (!recoveryPending()) { m_message = QStringLiteral("没有待清理的临时网络配置。"); emit changed(); return; }
+    if (!m_imports->accounts()->authorize(this,"RESTORE_NETWORK",QStringLiteral("清理本机临时网络配置"),[this]{restoreNetwork();})) return;
+    m_restore = true; m_preview = m_recovery.preview(); emit changed();
 }
 void NetworkPageState::launchServer(qintptr socket)
 {

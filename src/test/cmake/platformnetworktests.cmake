@@ -163,6 +163,7 @@ add_executable(pmg_windowsreceivernetwork_test
     platform/network/windows/windowsnetworkbroker.cpp
     platform/timesync/iec61850timesyncservice.cpp
     platform/network/windows/windowsnetworkstate.cpp
+    platform/network/common/managednetworkrecovery.cpp
     platform/network/windows/windowsnetworkrows.cpp
     platform/network/windows/windowsreceivernetworkexecutor.cpp
     platform/network/windows/windowsnetworkresourcepolicy.cpp
@@ -186,6 +187,7 @@ add_executable(pmg_linuxreceivernetwork_smoke
     platform/network/linux/linuxnetworkresourcecodec.cpp
     test/platform/network/linuxreceivernetworksmoketest.cpp
     platform/network/linux/linuxreceivernetworkexecutor.cpp
+    platform/network/common/managednetworkrecovery.cpp
     platform/network/common/managednetworktransaction.cpp
     platform/network/common/receivernetworkplan.cpp
     platform/network/common/iec61850receiverconfig.cpp

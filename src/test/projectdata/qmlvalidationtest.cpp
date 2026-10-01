@@ -307,6 +307,15 @@ private slots:
                           header->mapToScene(QPointF(40, 18)).toPoint());
         auto *columnMenu = root->findChild<QObject *>("menu_coherence_columns"); QVERIFY(columnMenu);
         QTRY_VERIFY(columnMenu->property("visible").toBool());
+        const auto menuCapture = qEnvironmentVariable("PMG_QML_VALIDATION_CAPTURE");
+        if (!menuCapture.isEmpty()) {
+            auto *menuWindow = qobject_cast<QQuickWindow *>(root);
+            QTest::qWait(100); QVERIFY(menuWindow->grabWindow().save(menuCapture + ".menu.png"));
+            workflow.setTheme(2); QTest::qWait(100);
+            QVERIFY(menuWindow->grabWindow().save(menuCapture + ".menu.dark.png"));
+            workflow.setTheme(0);
+        }
+
         auto *firstColumn = root->findChild<QObject *>("menu_coherence_column_0"); QVERIFY(firstColumn);
         const qreal fullWidth = coherence->property("tableWidth").toReal();
         const qreal frozenWidth = coherence->property("fixedWidth").toReal();

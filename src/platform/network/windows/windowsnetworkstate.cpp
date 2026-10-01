@@ -1,4 +1,5 @@
 #include "platform/network/windows/windowsnetworkstate.h"
+#include "platform/network/common/managednetworkrecovery.h"
 #include <QJsonDocument>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -90,7 +91,7 @@ QString WindowsNetworkState::transact(const QVector<ManagedNetworkResource> &des
         const auto data = QJsonDocument(object).toJson(QJsonDocument::Compact);
         const auto result = RegSetValueExW(handle, L"State", 0, REG_BINARY,
             reinterpret_cast<const BYTE *>(data.constData()), DWORD(data.size()));
-        return result == ERROR_SUCCESS ? QString() : QStringLiteral("无法写入网络恢复记录（%1）。").arg(result);
+        return result == ERROR_SUCCESS ? ManagedNetworkRecovery::publish(object) : QStringLiteral("无法写入网络恢复记录（%1）。").arg(result);
     };
     return ManagedNetworkTransaction::apply(desired, state, backend, feedback);
 #endif

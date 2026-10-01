@@ -174,7 +174,8 @@ ColumnLayout {
             onPositionChanged: mouse => { if (pressed) panel.resizeColumn(headerCell.column, startWidth + mapToItem(null, mouse.x, mouse.y).x - startX) }
         }
     }
-    Menu {
+    Ui.Menu {
+        colors: panel.colors
         id: columnMenu
         objectName: "menu_coherence_columns"
         title: "显示列"
@@ -182,7 +183,8 @@ ColumnLayout {
         palette.text: panel.colors.ink
         Instantiator {
             model: panel.columns
-            delegate: MenuItem {
+            delegate: Ui.MenuItem {
+                colors: panel.colors
                 required property int index
                 required property string modelData
                 objectName: "menu_coherence_column_" + index
@@ -194,8 +196,8 @@ ColumnLayout {
             onObjectAdded: (index, object) => columnMenu.insertItem(index, object)
             onObjectRemoved: (index, object) => columnMenu.removeItem(object)
         }
-        MenuSeparator {}
-        MenuItem { text: "显示全部列"; objectName: "menu_coherence_columns_all"; onTriggered: panel.hiddenColumns = ({}) }
+        Ui.MenuSeparator { colors: panel.colors }
+        Ui.MenuItem { colors: panel.colors; text: "显示全部列"; objectName: "menu_coherence_columns_all"; onTriggered: panel.hiddenColumns = ({}) }
     }
     Item {
         id: tableHeader

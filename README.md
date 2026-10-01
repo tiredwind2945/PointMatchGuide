@@ -157,6 +157,8 @@ cmake --build .build/qt6-release --target pointmatchguide --parallel
 `DEP_ROOT` 可覆盖产物根目录。Qt Creator 请选择 Qt 6 Kit，并使用新的构建目录；旧 Qt 5
 缓存不能直接复用。已有可执行文件不会因修改源码自动更新，需由开发者重新配置和构建。
 
+旧 Qt 5/Ubuntu 20.04 的 GitLab 自动构建与发布配置已移除；仓库目前未提供 Qt 6 CI 流水线。
+
 Linux 本机只保留 `install/bin/build.sh` 构建入口，在该目录运行 `./build.sh`。脚本默认自动选择 `~/Qt/6.*/gcc_64` 下版本最高的 Qt 6，使用独立 `.build/linux-qt6-release` 目录，只构建主程序目标。也可设置 `QT6_ROOT`、`Qt6_DIR` 或 `CMAKE_PREFIX_PATH` 指定 Qt 6.8+；`BUILD_JOBS` 控制并行数。`./build.sh --dry-run` 仅打印命令，不配置或构建。该本机脚本随 `install/` 被 Git 忽略。
 
 旧 `POINTMATCH_BUILD_QML_SHELL` 已废弃，不再控制入口；无论该旧缓存为 ON 还是 OFF，
