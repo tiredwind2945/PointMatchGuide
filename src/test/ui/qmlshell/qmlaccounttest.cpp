@@ -1,5 +1,10 @@
 #include "ui/qml/accountstate.h"
 #include "ui/qml/importpagestate.h"
+#include "ui/qml/mappingpagestate.h"
+#include "ui/qml/filecomparisonstate.h"
+#include "ui/qml/preacceptancestate.h"
+#include "ui/qml/masterstationpointmatchstate.h"
+#include "ui/qml/sequencemanualstate.h"
 #include "ui/qml/networkpagestate.h"
 #include "ui/qml/projectmanagementstate.h"
 #include "ui/qml/validationpagestate.h"
@@ -172,10 +177,27 @@ private slots:
         network->connect104();network->startServer();QVERIFY(!network->active104());QVERIFY(!network->activeServer());QVERIFY(!accounts->pending());
         imports.prepareImport(1,QUrl::fromLocalFile("/nonexistent.scd"));QVERIFY(!imports.importing());
         auto *validation=qobject_cast<ValidationPageState*>(imports.validation());validation->start();QVERIFY(!validation->running());
+        auto *mapping=qobject_cast<MappingPageState*>(imports.mappings());QTRY_VERIFY(!mapping->busy());QVERIFY(!mapping->editable());mapping->newMapping();mapping->save(1,0,0,"blocked");mapping->confirm(true);QVERIFY(!mapping->writing());
+        auto *preAcceptance=qobject_cast<PreAcceptanceState*>(imports.preAcceptance());QVERIFY(!preAcceptance->canStart());preAcceptance->start();preAcceptance->confirm("PASS","blocked");QVERIFY(!preAcceptance->active());
+        auto *comparison=qobject_cast<FileComparisonState*>(imports.fileComparison());QVERIFY(!comparison->canExport());comparison->exportReport(QUrl::fromLocalFile(fixture.directory.filePath("blocked.xlsx")));QVERIFY(!QFileInfo::exists(fixture.directory.filePath("blocked.xlsx")));
+        QVERIFY(!validation->canExport());validation->exportReport(0,QUrl::fromLocalFile(fixture.directory.filePath("blocked.xlsx")));QVERIFY(!validation->exporting());
         auto *projects=qobject_cast<ProjectManagementState*>(imports.projects());projects->createProject("blocked","","","","station_remote_check");QVERIFY(!projects->creating());
         auto *report=qobject_cast<ReportPageState*>(imports.report());QVERIFY(!report->canExport());
         accounts->logout();QVERIFY(accounts->authenticated()); // An open project cannot cross identities.
         imports.closeProject();QVERIFY(!imports.hasProject());
+        MasterStationPointMatchStore master;master.setDatabase(fixture.db);master.createTables();
+        SequenceForwardingStore sequence;sequence.setDatabase(fixture.db);sequence.createTables();
+        for(const QString &mode:{QString("master_station_point_match"),QString("sequence_forwarding")}){
+            QSqlQuery q(fixture.db);q.prepare("UPDATE project SET point_match_mode=?");q.addBindValue(mode);QVERIFY(q.exec());
+            imports.openProject(QUrl::fromLocalFile(fixture.directory.path()));QTRY_VERIFY(imports.hasProject());QTRY_VERIFY(!imports.pointMatchBusy());
+            auto *masterState=qobject_cast<MasterStationPointMatchState*>(imports.masterPointMatch());
+            auto *manual=qobject_cast<SequenceManualState*>(imports.sequenceManual());
+            masterState->start();manual->start();manual->setOffset(4.5);manual->send(0,1);manual->selectChild(0,0);
+            QVERIFY(!masterState->running());QVERIFY(!manual->active());QVERIFY(!accounts->pending());
+            QCOMPARE(manual->offset(),0.1);QCOMPARE(fixture.scalar("SELECT count(*) FROM sequence_forwarding_config").toInt(),0);
+            QCOMPARE(fixture.scalar("SELECT count(*) FROM sequence_forwarding_run").toInt(),0);
+            imports.closeProject();QVERIFY(!imports.hasProject());
+        }
         QTRY_VERIFY(projectManager->property("visible").toBool());
         accounts->logout();QTRY_VERIFY(!accounts->busy());QVERIFY(!accounts->authenticated());
         QTRY_VERIFY(!projectManager->property("visible").toBool());

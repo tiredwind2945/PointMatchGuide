@@ -7,6 +7,11 @@
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/pointtablestore.h"
 #include "store/pointdata/iedstore.h"
+#include "store/pointdata/mappingstore.h"
+#include "ui/context/workflowprerequisites.h"
+#include "pointmatch/stationremotecheck/store/backendverificationstore.h"
+#include "store/configuration/pointmatchconfigstore.h"
+#include "store/configuration/channelconfigstore.h"
 #include <QLockFile>
 #include <QSqlQuery>
 #include <QSqlError>
@@ -22,7 +27,7 @@
 class QmlShellTest : public QObject
 {
     Q_OBJECT
-    static bool createProject(const QString &directory, const QString &name = QStringLiteral("测试站"), bool scd = false)
+    static bool createProject(const QString &directory, const QString &name = QStringLiteral("测试站"), bool scd = false, bool mapped = false)
     {
         const QString connection = QUuid::createUuid().toString();
         bool ok = false;
@@ -39,6 +44,10 @@ class QmlShellTest : public QObject
                 IedStore ieds;
                 ieds.setDatabase(db);
                 ieds.createTables();
+                BackendVerificationStore backend; backend.setDatabase(db); backend.createTables();
+                PointMatchConfigStore config; config.setDatabase(db); config.createTables();
+                ChannelConfigStore channels; channels.setDatabase(db); channels.createTables();
+                MappingStore mappings; mappings.setDatabase(db); mappings.createTables();
                 QSqlQuery query(db);
                 query.prepare(QStringLiteral("INSERT INTO project(id,name) VALUES(1,?)"));
                 query.addBindValue(name);
@@ -47,8 +56,15 @@ class QmlShellTest : public QObject
                     && projects.saveProjectFile(2, QStringLiteral("2"), QStringLiteral("当前.rcd"), QStringLiteral("/current.rcd")) > 0
                     && query.exec(QStringLiteral("INSERT INTO rcd_point(project_id,order_index,point_no,point_type) VALUES(1,1,1,1),(1,2,2,1),(1,1,3,2)"));
                 if (!ok) qWarning() << query.lastError();
-                if (ok && scd)
+                if (ok && scd) {
                     ok = projects.saveProjectFile(1, QStringLiteral("1"), QStringLiteral("station.scd"), QStringLiteral("/station.scd")) > 0;
+                }
+                if (ok && mapped) {
+                    const int ied = ieds.saveIED("IED", "", "", "S1", "127.0.0.1");
+                    const int point = ieds.saveScdPoint(1, ied, "signal", "", 1, "ST", "LD0", "GGIO", "1", "Ind", "stVal", "IEDLD0/GGIO1$ST$Ind$stVal", "IED");
+                    ok = ok && mappings.savePointMapping(1, point, 1, 0, 0, 1, "AUTO") > 0;
+                    ok = ok && query.exec("UPDATE rcd_point SET name='signal',reference='IEDLD0/GGIO1$ST$Ind$stVal' WHERE id=1");
+                }
             }
         }
         QSqlDatabase::removeDatabase(connection);
@@ -94,6 +110,15 @@ private slots:
         QSignalSpy changed(&state, &WorkflowState::currentPageChanged);
         QCOMPARE(state.currentPage(), 0);
         QCOMPARE(state.pages().size(), 5);
+        state.setCurrentPage(4);
+        QCOMPARE(state.currentPage(), 0);
+        WorkflowPrerequisites prerequisites;
+        prerequisites.hasProject = true;
+        prerequisites.mode = ProjectMode::kStationRemoteCheck;
+        prerequisites.fileTypes = {1, 2};
+        prerequisites.simulationAvailable = true;
+        prerequisites.reportAvailable = true;
+        state.setNavigation(prerequisites.navigation());
         for (int page = 1; page < 5; ++page) {
             state.setCurrentPage(page);
             QCOMPARE(state.currentTitle(), state.pages().at(page));
@@ -104,6 +129,18 @@ private slots:
         state.setCurrentPage(5);
         QCOMPARE(state.currentPage(), 4);
         QCOMPARE(changed.size(), 4);
+        state.setNavigation({});
+        QCOMPARE(state.currentPage(), 4);
+        auto invalid = prerequisites.navigation();
+        invalid[0] = QVariantMap{{"available", false}};
+        state.setNavigation(invalid);
+        QCOMPARE(state.currentPage(), 4);
+        prerequisites.reportAvailable = false;
+        state.setNavigation(prerequisites.navigation());
+        QCOMPARE(state.currentPage(), 0);
+        QCOMPARE(changed.size(), 5);
+        state.setCurrentPage(4);
+        QCOMPARE(state.currentPage(), 0);
     }
     void themeContract()
     {
@@ -118,6 +155,49 @@ private slots:
         state.setTheme(3);
         QCOMPARE(state.theme(), 0);
         QCOMPARE(changed.size(), 3);
+    }
+    void themeMenuMatchesAppearance()
+    {
+        WorkflowState state;
+        ImportPageState imports;
+        QTemporaryDir directory;
+        QVERIFY(createProject(directory.path(), QStringLiteral("主题测试站"), true));
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{QStringLiteral("workflow"), QVariant::fromValue(&state)},
+                                     {QStringLiteral("imports"), QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject());
+        const QStringList names{QStringLiteral("标准主题"), QStringLiteral("浅色主题"), QStringLiteral("深色主题")};
+        auto *menu = window->findChild<QObject *>(QStringLiteral("menu_theme"));
+        QVERIFY(menu);
+        QList<QColor> backgrounds;
+        for (int theme = 0; theme < names.size(); ++theme) {
+            QQuickItem *item = nullptr;
+            // Menu delegates are reparented into the popup visual tree.
+            QVERIFY(QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, theme)));
+            QVERIFY(item);
+            QCOMPARE(item->objectName(), QStringLiteral("act_theme_%1").arg(theme));
+            QCOMPARE(item->property("text").toString(), names.at(theme));
+            QVERIFY(QMetaObject::invokeMethod(item, "triggered"));
+            QTRY_COMPARE(state.theme(), theme);
+            QTRY_VERIFY(item->property("checked").toBool());
+            QCOMPARE(window->property("standard").toBool(), theme == 0);
+            QCOMPARE(window->property("dark").toBool(), theme != 1);
+            QVERIFY(!backgrounds.contains(window->color()));
+            backgrounds.append(window->color());
+            const QString captureDirectory = qEnvironmentVariable("PMG_QML_THEME_CAPTURE_DIR");
+            if (!captureDirectory.isEmpty()) {
+                QTest::qWait(100);
+                QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/theme%1.png").arg(theme)));
+            }
+        }
+        QCOMPARE(warnings.size(), 0);
     }
     void readOnlyProjectOverview()
     {
@@ -470,7 +550,7 @@ private slots:
         QTemporaryDir source;
         const QString cime = source.filePath(QStringLiteral("points.e"));
         QVERIFY(writeFile(cime, cimeContent()));
-        QVERIFY(createProject(directory.path(), QStringLiteral("测试站"), true));
+        QVERIFY(createProject(directory.path(), QStringLiteral("测试站"), true, true));
         for (int cycle = 0; cycle < 2; ++cycle) {
             ImportPageState imports;
             QQmlApplicationEngine engine;
@@ -540,10 +620,10 @@ private slots:
             QTRY_VERIFY(!imports.busy());
             QVERIFY(imports.hasProject());
             QTRY_VERIFY(!projectManager->property("visible").toBool());
+            QTRY_VERIFY(state.canEnter(4));
             state.setCurrentPage(4);
-            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-                              importButton->mapToScene(QPointF(importButton->width() / 2,
-                                                               importButton->height() / 2)).toPoint());
+            QTRY_VERIFY(importButton->isVisible() && importButton->isEnabled());
+            clickControl(importButton); // Wait for startup-popup/window layout transitions before hit testing.
             QTRY_COMPARE(state.currentPage(), 0);
             imports.openProject(QUrl::fromLocalFile(directory.path()));
             QTRY_VERIFY(!imports.busy());
@@ -661,6 +741,7 @@ private slots:
             QTRY_VERIFY(root->property("dark").toBool());
             state.setTheme(1);
             QTRY_VERIFY(!root->property("dark").toBool());
+            QTRY_VERIFY(state.canEnter(4));
             state.setCurrentPage(4);
             QTRY_VERIFY(reportPage->property("visible").toBool());
             QVERIFY(!networkPage->property("visible").toBool());

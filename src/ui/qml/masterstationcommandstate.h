@@ -30,6 +30,7 @@ public:
     Q_INVOKABLE void cancel();
 signals:
     void changed();
+    void executionObserved(int pointType,quint32 ioa,const QString &value,bool success,const QString &description);
 private:
     struct Command { quint32 ioa = 0; bool setpoint = false; float value = 0; };
     void synchronize();

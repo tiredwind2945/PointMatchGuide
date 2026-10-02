@@ -282,7 +282,7 @@ private slots:
     }
     void qmlLayoutAndGuards(){
         ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;WorkflowState workflow;
-        imports.openProject(QUrl::fromLocalFile(f.directory.path()));auto *s=qobject_cast<SimulationPageState*>(imports.simulation());QTRY_VERIFY(s->ready());workflow.setCurrentPage(3);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));auto *s=qobject_cast<SimulationPageState*>(imports.simulation());QTRY_VERIFY(s->ready());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
         QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});
         engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());
         auto *window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(150);
@@ -319,13 +319,21 @@ private slots:
         QCOMPARE(search->property("text").toString(), QString());
         QCOMPARE(type->property("currentIndex").toInt(),4);
         QTest::qWait(50);
-        auto *cell=findItem(findItem,window->contentItem(),"btn_simulation_detail_0_3"); QVERIFY(cell);
+        auto *pointTable=findItem(findItem,window->contentItem(),"tbv_simulation_points"); QVERIFY(pointTable);
+        // TableView keeps pooled delegates alive; inspect the cell currently in the table.
+        const auto nameCell = [&] {
+            QQuickItem *item = nullptr;
+            if (!QMetaObject::invokeMethod(pointTable, "itemAtCell", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(QPoint, QPoint(3, 0))))
+                QTest::qFail("TableView cell lookup failed", __FILE__, __LINE__);
+            return item;
+        };
+        auto *cell=nameCell(); QVERIFY(cell);
         cell->forceActiveFocus(); QTest::keyClick(window,Qt::Key_Return);
         auto *detail=window->findChild<QObject*>("dlg_simulation_details"); QVERIFY(detail); QTRY_VERIFY(detail->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(detail,"close"));
+        QTRY_VERIFY(!detail->property("visible").toBool());
         auto *header=findItem(findItem,window->contentItem(),"header_simulation"); QVERIFY(header);
         auto *grip=findItem(findItem,window->contentItem(),"drag_simulation_column_3"); QVERIFY(grip);
-        const auto nameCell = [&] { return findItem(findItem,window->contentItem(),"btn_simulation_detail_0_3"); };
         const auto dragColumn = [&](int delta) {
             const QPoint start=grip->mapToScene(QPointF(grip->width()/2,grip->height()/2)).toPoint();
             QTest::mousePress(window,Qt::LeftButton,Qt::NoModifier,start);
@@ -342,6 +350,7 @@ private slots:
         QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, header->mapToScene(QPointF(120,20)).toPoint());
         auto *columnMenu=window->findChild<QObject *>("menu_simulation_columns"); QVERIFY(columnMenu);
         QTRY_VERIFY(columnMenu->property("visible").toBool());
+        QTRY_VERIFY(columnMenu->property("opened").toBool());
         auto *panel=window->findChild<QObject *>("panel_simulation"); QVERIFY(panel);
         const auto hidden = [&] { return panel->property("hiddenColumns").value<QJSValue>().toVariant().toMap(); };
         auto *nameColumn=window->findChild<QObject *>("menu_simulation_column_3"); QVERIFY(nameColumn);

@@ -23,7 +23,7 @@ Item {
         objectName: "frm_window_titlebar"
         width: parent.width
         height: 46
-        color: chrome.colors.dark ? "#0a235c" : chrome.colors.surface
+        color: chrome.colors.surface
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: chrome.colors.edge }
         MouseArea {
             objectName: "area_window_drag"
@@ -87,7 +87,7 @@ Item {
                     ToolTip.text: text
                     background: Rectangle {
                         radius: 5
-                        color: control.chromeHovered ? (control.modelData === "close" ? (control.down ? "#b82336" : "#df354a") : (chrome.colors.dark ? "#164b8b" : "#e8eef7")) : "transparent"
+                        color: control.chromeHovered ? (control.modelData === "close" ? (control.down ? "#b82336" : "#df354a") : (chrome.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f"))) : "transparent"
                     }
                     onClicked: {
                         if (modelData === "minimize") chrome.window.showMinimized()

@@ -17,6 +17,10 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
       m_recoveryReader(recoveryReader ? std::move(recoveryReader) : RecoveryReader(ManagedNetworkRecovery::read))
 {
     connect(imports->accounts(), &AccountState::changed, this, &NetworkPageState::changed);
+    connect(imports, &ImportPageState::busyChanged, this, [this]{
+        const bool frozen=parametersFrozen();if(frozen==m_lastFrozen)return;
+        m_lastFrozen=frozen;emit changed();
+    });
     connect(imports, &ImportPageState::projectChanged, this, &NetworkPageState::reload);
     connect(&m_loader, &QFutureWatcher<ChannelConfigSnapshot>::finished, this, [this] {
         m_loading = false;
@@ -39,6 +43,9 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                 if (!m_clients[i]) {
                     auto *client = new Client104(this); m_clients[i] = client;
                     client->setAutoReconnect(false);
+                    connect(client, &Client104::initializationComplete, this, [this,i] {
+                        if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentInitializationComplete();
+                    });
                     // Include handshake and disconnect diagnostics; these arrive outside Connected.
                     connect(client, &Client104::frameSent, this, [this, i](const QByteArray &raw) {
                         if (i == m_config.client.activeChannel) emit currentFrame(raw, true);
@@ -51,7 +58,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                     });
                     connect(client, &Client104::stateChanged, this, [this] { emit changed(); });
                     connect(client, &Client104::errorOccurred, this, [this, i](const PowerComm::Error &error) {
-                        m_message = QStringLiteral("远动机 %1：%2").arg(i + 1).arg(error.message); emit changed();
+                        m_message = QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(error.message); emit changed();
                     });
                     connect(client, &Client104::yxDataReceived, this, [this, i](quint32 ioa, bool value, quint8 quality, const QDateTime &ts) {
                         if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentYx(ioa, value, quality, ts);
@@ -89,7 +96,7 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
 NetworkPageState::~NetworkPageState()
 {
     m_loader.waitForFinished(); m_saver.waitForFinished();
-    disconnect104();
+    for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->shutdownAndWait(10000);
     m_network.stopTimeSync();
 }
@@ -100,6 +107,19 @@ bool NetworkPageState::active104() const
 }
 bool NetworkPageState::activeServer() const { return m_server && m_server->state() != Server61850::Stopped; }
 Client104 *NetworkPageState::currentClient() const { return m_clients.at(m_config.client.activeChannel); }
+bool NetworkPageState::parametersFrozen() const { return m_imports->pointMatchBusy(); }
+QVariantList NetworkPageState::sessions() const
+{
+    QVariantList out;
+    for(auto it=m_sessions.cbegin();it!=m_sessions.cend();++it){
+        auto row=it.value();QStringList controls;int enabled=0;
+        const auto rcbs=m_reportControls.value(it.key());
+        for(auto r=rcbs.cbegin();r!=rcbs.cend();++r){controls.append(r.key()+": "+(r.value()?"RptEna=1":"RptEna=0"));if(r.value())++enabled;}
+        controls.sort();row.insert("controls",controls.join(" · "));row.insert("enabledReports",enabled);out.append(row);
+    }
+    return out;
+}
+QString NetworkPageState::projectMode() const { return m_imports->projectModeId(); }
 bool NetworkPageState::canOperate() const { return m_imports->accounts()->canOperate() && !m_imports->accounts()->locked(); }
 bool NetworkPageState::channel104Supported() const
 {
@@ -112,7 +132,7 @@ bool NetworkPageState::serverSupported() const
         && ProjectMode::uiPolicy(m_imports->projectModeId()).channel61850;
 }
 bool NetworkPageState::editable(bool serverSection) const
-{ if (!m_imports->accounts()->canOperate() || m_imports->accounts()->locked()) return false; return (serverSection ? serverSupported() : channel104Supported()) && m_ready && !busy() && m_preview.isEmpty() && !(serverSection ? activeServer() : active104()); }
+{ if (!m_imports->accounts()->canOperate() || m_imports->accounts()->locked()) return false; return (serverSection ? serverSupported() : channel104Supported()) && m_ready && !parametersFrozen() && !busy() && m_preview.isEmpty() && !(serverSection ? activeServer() : active104()); }
 void NetworkPageState::reload()
 {
     ++m_generation;
@@ -318,8 +338,8 @@ QString NetworkPageState::validate104() const
     for (const auto &channel : c.channels) if (channel.enabled) {
         const QHostAddress address(channel.remoteIp);
         if (channel.remoteIp.split('.').size() != 4 || address.protocol() != QAbstractSocket::IPv4Protocol)
-            return QStringLiteral("请填写完整且有效的远动机 IPv4 地址。");
-        if (used.contains(channel.remoteIp)) return QStringLiteral("启用通道的远动机 IP 不能重复。");
+            return QStringLiteral("请填写完整且有效的 %1 IPv4 地址。").arg(projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch)?QStringLiteral("主站服务端"):QStringLiteral("远动机"));
+        if (used.contains(channel.remoteIp)) return QStringLiteral("启用通道的目标 IP 不能重复。");
         used.insert(channel.remoteIp);
     }
     if (used.isEmpty() || !c.channels.value(c.activeChannel).enabled) return QStringLiteral("请启用至少一个通道，并选择一个已启用的当前通道。");
@@ -386,7 +406,9 @@ void NetworkPageState::save(bool serverSection)
 }
 void NetworkPageState::connect104() { save(false); }
 void NetworkPageState::disconnect104()
-{ m_imports->accounts()->invalidate(this); for (auto *client : m_clients) if (client) client->disconnect(); emit changed(); }
+{
+    if (projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch) || projectMode()==QLatin1String(ProjectMode::kMasterStationSimulation)) { emit servicesStopRequested(); return; }
+    m_imports->accounts()->invalidate(this); for (auto *client : m_clients) if (client) client->disconnect(); emit changed(); }
 void NetworkPageState::startServer() { save(true); }
 void NetworkPageState::confirmNetwork(bool accepted)
 {
@@ -425,10 +447,27 @@ void NetworkPageState::launchServer(qintptr socket)
             m_serverStatus = state == Server61850::Running ? QStringLiteral("服务端运行中")
                 : state == Server61850::Starting ? QStringLiteral("服务端启动中…")
                 : state == Server61850::Stopping ? QStringLiteral("服务端停止中…") : QStringLiteral("服务端已停止");
-            if (state == Server61850::Stopped) m_network.stopTimeSync();
+            if (state == Server61850::Stopped) { m_network.stopTimeSync();m_sessions.clear();m_reportControls.clear();emit sessionsChanged(); }
             emit changed();
         });
         connect(m_server, &Server61850::errorOccurred, this, [this](const PowerComm::Error &error) { m_message = error.message; emit changed(); });
+        connect(m_server,&Server61850::associationConnected,this,[this](const auto &a){
+            m_sessions[a.associationId]={{"id",QString::number(a.associationId)},{"ied",a.iedName},{"accessPoint",a.accessPoint},{"leg",a.networkLeg},{"remoteIp",a.remoteIp},{"submitted",qulonglong(0)},{"last",""}};
+            emit sessionsChanged();
+        });
+        connect(m_server,&Server61850::associationDisconnected,this,[this](const auto &a){m_sessions.remove(a.associationId);m_reportControls.remove(a.associationId);emit sessionsChanged();});
+        connect(m_server,&Server61850::reportControlStateChanged,this,[this](const auto &r){
+            if(!m_sessions.contains(r.association.associationId))return;
+            m_reportControls[r.association.associationId][r.reportReference]=r.reportEnabled;emit sessionsChanged();
+        });
+        connect(m_server,&Server61850::trafficSnapshot,this,[this](const auto &snapshot){
+            for(const auto &r:snapshot.reports){
+                auto it=m_sessions.find(r.association.associationId);if(it==m_sessions.end())continue;
+                it.value()["submitted"]=qulonglong(r.submittedCount);
+                it.value()["last"]=r.lastSubmittedAt.toString("HH:mm:ss.zzz");
+            }
+            if(!snapshot.reports.isEmpty())emit sessionsChanged();
+        });
         emit serverAvailable();
     }
     const auto &s = m_config.server;
@@ -447,8 +486,17 @@ void NetworkPageState::launchServer(qintptr socket)
 }
 void NetworkPageState::stopServer()
 {
+    if (projectMode()==QLatin1String(ProjectMode::kMasterStationPointMatch) || projectMode()==QLatin1String(ProjectMode::kSequenceForwarding)) { emit servicesStopRequested(); return; }
     m_imports->accounts()->invalidate(this);
     if (busy()) return;
+    if (m_server) m_server->stopServer();
+    m_network.stopTimeSync(); emit changed();
+}
+
+void NetworkPageState::finishStopServices()
+{
+    m_imports->accounts()->invalidate(this);
+    for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->stopServer();
     m_network.stopTimeSync(); emit changed();
 }

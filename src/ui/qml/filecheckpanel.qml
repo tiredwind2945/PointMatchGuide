@@ -41,7 +41,7 @@ ColumnLayout {
         table.contentX = Math.min(table.contentX, Math.max(0, tableWidth - table.width))
     }
     function clearFilters() { sourceFilter = ""; levelFilter = ""; search = "" }
-    function tone(level) { return level === "错误" ? (colors.dark ? "#ff9292" : "#bc4040") : level === "警告" ? (colors.dark ? "#f1c16f" : "#916215") : colors.muted }
+    function tone(level) { return level === "错误" ? (colors.themeColor("#ff96a6", "#ce334d", "#ff889c")) : level === "警告" ? (colors.themeColor("#ffd082", "#c77800", "#ffae26")) : colors.muted }
     function openDetail(record) { detail.record = record; detail.open() }
     spacing: 8
     Flow {
@@ -122,7 +122,7 @@ ColumnLayout {
                     required property string modelData
                     visible: !panel.hiddenColumns[index]
                     width: panel.columnWidth(index); height: 36
-                    color: panel.colors.dark ? "#233852" : "#f4f7fb"
+                    color: panel.colors.themeColor("#123d7a", "#f8fafc", "#181f27")
                     Ui.Button {
                         colors: panel.colors; flat: true; width: parent.width; height: 36
                         leftPadding: 8; rightPadding: 8; font.pixelSize: 12
@@ -167,7 +167,7 @@ ColumnLayout {
             required property var modelData
             required property int index
             width: panel.tableWidth; height: 52
-            color: index % 2 ? (panel.colors.dark ? "#1c2c43" : "#fafbfd") : panel.colors.surface
+            color: index % 2 ? (panel.colors.themeColor("#123d7a", "#f6f8fb", "#181f27")) : panel.colors.surface
             activeFocusOnTab: true
             Keys.onReturnPressed: panel.openDetail(modelData)
             TapHandler { onDoubleTapped: panel.openDetail(recordRow.modelData) }

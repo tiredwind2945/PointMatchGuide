@@ -6,6 +6,7 @@
 #include "pointmatch/sequenceforwarding/core/sequenceforwarding.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "projectdata/matching/refmatcher.h"
+#include "pointmatch/sequenceforwarding/core/sequenceforwardingmapping.h"
 #include "projectdata/matching/gatewaynetworkpolicy.h" // 通信控制点没有 SCD 叶子，需单独展示与准入。
 #include "projectdata/import/projectmanager.h"
 #include "ui/widgets/filterheaderview.h"
@@ -41,6 +42,10 @@
 
 #include <memory>
 #include <utility>
+
+using SequenceForwardingMapping::findScdPoint;
+using SequenceForwardingMapping::usesMergedChild;
+using SequenceForwardingMapping::effectiveMapping;
 
 namespace {
 
@@ -319,46 +324,6 @@ QTableWidget *tableForType(const SequenceForwardingView &view, int pointType)
         ? view.tbw_sequence_forwarding_yx : view.tbw_sequence_forwarding_yc;
 }
 
-/// 使用与 MappingStore 一致的三级规则定位 SCD 点，避免页面与自动映射口径漂移。
-const ScdPointRecord *findScdPoint(const QString &reference,
-                                   const QHash<QString, ScdPointRecord> &scdByReference,
-                                   bool allowStateLeafCompatibility = true)
-{
-    auto it = scdByReference.constFind(reference);
-    if (it != scdByReference.constEnd())
-        return &it.value();
-
-    const QString normalized = RefMatcher::normalizeRcdRef(reference);
-    if (normalized != reference) {
-        it = scdByReference.constFind(normalized);
-        if (it != scdByReference.constEnd())
-            return &it.value();
-    }
-
-    const QString prefix = RefMatcher::extractLikePrefix(reference);
-    if (!prefix.isEmpty()) {
-        const ScdPointRecord *firstMatch = nullptr;
-        for (auto point = scdByReference.constBegin(); point != scdByReference.constEnd(); ++point) {
-            if (point.value().reference.startsWith(prefix)
-                && (!firstMatch || point.value().id < firstMatch->id)) {
-                // MappingStore 的 SCD 列表按 id 升序加载；前缀匹配保持同一确定性选择。
-                firstMatch = &point.value();
-            }
-        }
-        if (firstMatch)
-            return firstMatch;
-    }
-
-    // 部分 RCD 使用 "$general"，而 SCD FCDA 默认以 "$stVal" 保存同一状态值。
-    // 只替换最后一个叶子名，主路径（IED/LD/LN/FC/DO）仍必须按原规则匹配。
-    if (allowStateLeafCompatibility) {
-        const QString compatibleReference = RefMatcher::alternateStateLeafReference(reference);
-        if (!compatibleReference.isEmpty())
-            return findScdPoint(compatibleReference, scdByReference, false);
-    }
-    return nullptr;
-}
-
 struct ChildSignalPresentation {
     QString text;
     QString toolTip;
@@ -402,38 +367,6 @@ void syncChildSignalCell(QTableWidget *table, int row, QComboBox *combo)
         toolTip += QStringLiteral("\n原始 RCD Reference 已匹配 SCD，优先使用直连映射");
     cell->setToolTip(toolTip);
     combo->setToolTip(toolTip);
-}
-
-/// 仅当原始 RCD Reference 未命中 SCD 时，才使用合成信号选定的叶子子信号。
-bool usesMergedChild(const RcdPointRecord &rcd,
-                     const QHash<QString, ScdPointRecord> &scdByReference)
-{
-    return !rcd.selectedMergedReference.isEmpty()
-        && findScdPoint(rcd.reference, scdByReference) == nullptr;
-}
-
-/// 合成信号在原始 DST/DTS 未命中时，以当前选中的叶子子信号替代该引用。
-PointMappingRecord effectiveMapping(const RcdPointRecord &rcd,
-                                    PointMappingRecord mapping,
-                                    const QHash<QString, ScdPointRecord> &scdByReference)
-{
-    if (!usesMergedChild(rcd, scdByReference))
-        return mapping;
-
-    const ScdPointRecord *scd = findScdPoint(rcd.selectedMergedReference, scdByReference);
-    if (!scd) {
-        mapping.scdPointId = 0;
-        mapping.scdReference.clear();
-        mapping.scdPointType = PointType::Unknown;
-        mapping.iedName.clear();
-        return mapping;
-    }
-
-    mapping.scdPointId = scd->id;
-    mapping.scdReference = scd->reference;
-    mapping.scdPointType = scd->pointType;
-    mapping.iedName = scd->iedName;
-    return mapping;
 }
 
 }  // namespace

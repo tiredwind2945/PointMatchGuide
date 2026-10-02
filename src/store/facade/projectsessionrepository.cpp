@@ -1,4 +1,5 @@
 #include "projectsessionrepository.h"
+#include "pointmatch/masterstationsimulation/store/preacceptancestore.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/iedstore.h"
 #include "store/pointdata/pointtablestore.h"
@@ -33,14 +34,14 @@ QString initialize(const QString &path,const NewProjectRequest &request)
             if(!settings.exec("PRAGMA foreign_keys=ON")||!db.transaction())error=db.lastError().text();
             else {
                 createTables<ProjectStore>(db);createTables<IedStore>(db);createTables<PointTableStore>(db);
-                createTables<MappingStore>(db);createTables<MasterStationPointMatchStore>(db);
+                createTables<MappingStore>(db);createTables<PreAcceptanceStore>(db);createTables<MasterStationPointMatchStore>(db);
                 createTables<BackendVerificationStore>(db);createTables<SequenceForwardingStore>(db);
                 createTables<ChannelConfigStore>(db);createTables<PointMatchConfigStore>(db);createTables<PointTableImportConfigStore>(db);
                 // Store builders predate error-returning APIs. Refuse an incomplete database.
-                const QStringList required={"project","project_file","ied","scd_point","rcd_point","rcd_merged_member","master_point","point_table_import_config","cime_records","point_mapping","point_acceptance_record","backend_verify_run","backend_master_yx_event","backend_history_event","backend_verify_result","iec104_config","protocol_61850_config","point_match_config","master_station_point_match_run","master_station_point_match_result","sequence_forwarding_config","sequence_forwarding_run","sequence_forwarding_result","sequence_forwarding_attempt"};
+                const QStringList required={"master_simulation_run","master_simulation_event","master_simulation_confirmation","project","project_file","ied","scd_point","rcd_point","rcd_merged_member","master_point","point_table_import_config","cime_records","point_mapping","point_acceptance_record","backend_verify_run","backend_master_yx_event","backend_history_event","backend_verify_result","iec104_config","protocol_61850_config","point_match_config","master_station_point_match_run","master_station_point_match_result","sequence_forwarding_config","sequence_forwarding_run","sequence_forwarding_result","sequence_forwarding_attempt"};
                 const auto tables=db.tables();for(const auto &table:required)if(!tables.contains(table)){error=QStringLiteral("工程表初始化失败：%1").arg(table);break;}
                 QSqlQuery triggers(db);
-                if(error.isEmpty()&&(!triggers.exec("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('point_acceptance_no_update','point_acceptance_no_delete')")||!triggers.next()||triggers.value(0).toInt()!=2))error=QStringLiteral("验收记录保护初始化失败。");
+                if(error.isEmpty()&&(!triggers.exec("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('point_acceptance_no_update','point_acceptance_no_delete','master_simulation_basis_immutable','master_simulation_event_no_update','master_simulation_event_no_delete','master_simulation_confirmation_no_update','master_simulation_confirmation_no_delete')")||!triggers.next()||triggers.value(0).toInt()!=7))error=QStringLiteral("验收记录保护初始化失败。");
                 ProjectStore project;project.setDatabase(db);
                 if(error.isEmpty()&&project.ensureProject(request.name,request.station,request.mode)!=1)error=QStringLiteral("工程信息保存失败。");
                 if(error.isEmpty()){if(!db.commit())error=db.lastError().text();}else db.rollback();

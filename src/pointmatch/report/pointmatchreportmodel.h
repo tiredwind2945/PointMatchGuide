@@ -15,6 +15,7 @@ public:
     QString details(int row)const;
 private:
     void rebuild();
+    QStringList headers()const;
     QStringList cells(const ReportRow &row)const;
     ReportData m_data;
     QVector<int> m_visible;

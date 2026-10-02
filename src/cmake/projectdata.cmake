@@ -1,5 +1,9 @@
 # 工程数据导入、校验、语义匹配与映射重建。
 target_sources(pointmatchguide PRIVATE
+    projectdata/compare/filedifference.h
+    projectdata/compare/filedifference.cpp
+    projectdata/mapping/mappingmaintenance.h
+    projectdata/mapping/mappingmaintenance.cpp
     projectdata/validate/validationtask.h
     projectdata/validate/validationtask.cpp
     projectdata/pointtypes.h

@@ -23,7 +23,7 @@ void PointTableImportConfigStore::createTables()
     }
 }
 
-PointTableImportConfig PointTableImportConfigStore::load(int projectId, int fileType) const
+PointTableImportConfig PointTableImportConfigStore::load(int projectId, int fileType, QString *error) const
 {
     PointTableImportConfig config;
     config.fileType = fileType;
@@ -32,7 +32,8 @@ PointTableImportConfig PointTableImportConfigStore::load(int projectId, int file
                   "FROM point_table_import_config WHERE project_id=? AND file_type=?");
     query.addBindValue(projectId);
     query.addBindValue(fileType);
-    if (query.exec() && query.next()) {
+    if (!query.exec()) { if(error) *error=query.lastError().text(); return config; }
+    if (query.next()) {
         config.yxOffset = query.value(0).toInt();
         config.ycOffset = query.value(1).toInt();
         config.ykOffset = query.value(2).toInt();

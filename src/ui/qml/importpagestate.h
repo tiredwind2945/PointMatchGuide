@@ -11,11 +11,17 @@
 
 class ValidationPageState;
 class NetworkPageState;
+class PointMatchTransport;
 class SimulationPageState;
+class MasterStationPointMatchState;
+class SequenceManualState;
 class ReportPageState;
 class ProjectManagementState;
 class MasterStationMonitor;
 class FileContentState;
+class MappingPageState;
+class PreAcceptanceState;
+class FileComparisonState;
 
 struct CimeImportCompletion
 {
@@ -32,12 +38,18 @@ struct EngineeringImportCompletion
 class ImportPageState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QObject* preAcceptance READ preAcceptance CONSTANT)
+    Q_PROPERTY(QObject* mappings READ mappings CONSTANT)
+    Q_PROPERTY(QObject* fileComparison READ fileComparison CONSTANT)
     Q_PROPERTY(QObject* fileContent READ fileContent CONSTANT)
     Q_PROPERTY(QObject* accounts READ accounts CONSTANT)
     Q_PROPERTY(QObject* masterMonitor READ masterMonitor CONSTANT)
     Q_PROPERTY(QObject* projects READ projects CONSTANT)
     Q_PROPERTY(QObject* report READ report CONSTANT)
     Q_PROPERTY(QObject* simulation READ simulation CONSTANT)
+    Q_PROPERTY(QObject* masterPointMatch READ masterPointMatch CONSTANT)
+    Q_PROPERTY(QObject* sequenceManual READ sequenceManual CONSTANT)
+    Q_PROPERTY(bool pointMatchBusy READ pointMatchBusy NOTIFY busyChanged)
     Q_PROPERTY(QObject* network READ network CONSTANT)
     Q_PROPERTY(QObject* validation READ validation CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
@@ -57,14 +69,21 @@ class ImportPageState final : public QObject
     Q_PROPERTY(QString projectMode READ projectMode NOTIFY projectChanged)
     Q_PROPERTY(QVariantList files READ files NOTIFY projectChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(QVariantList workflowNavigation READ workflowNavigation NOTIFY workflowNavigationChanged)
 public:
-    explicit ImportPageState(QObject *parent = nullptr);
+    explicit ImportPageState(QObject *parent = nullptr, PointMatchTransport *masterTransport = nullptr, PointMatchTransport *sequenceTransport = nullptr, PointMatchTransport *preAcceptanceTransport = nullptr);
     ~ImportPageState() override;
     AccountState *accounts() const { return m_accounts; }
+    QObject *preAcceptance() const;
+    QObject *mappings() const;
+    QObject *fileComparison() const;
     QObject *fileContent() const;
     QObject *validation() const;
     QObject *network() const;
     QObject *simulation() const;
+    QObject *masterPointMatch() const;
+    QObject *sequenceManual() const;
+    bool pointMatchBusy() const;
     QObject *report() const;
     QObject *projects() const;
     QObject *masterMonitor() const;
@@ -86,6 +105,7 @@ public:
     QString projectModeId() const { return m_overview.mode; }
     QVariantList files() const;
     QString error() const { return m_error; }
+    QVariantList workflowNavigation() const;
     Q_INVOKABLE void openProject(const QUrl &directory);
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void closeProject();
@@ -100,12 +120,18 @@ signals:
     void errorChanged();
     void statusChanged();
     void previewChanged();
+    void workflowNavigationChanged();
 private:
+    MappingPageState *m_mappings=nullptr;
+    FileComparisonState *m_fileComparison=nullptr;
     FileContentState *m_fileContent;
     AccountState *m_accounts;
     ValidationPageState *m_validation;
     NetworkPageState *m_network;
     SimulationPageState *m_simulation;
+    MasterStationPointMatchState *m_masterPointMatch;
+    SequenceManualState *m_sequenceManual;
+    PreAcceptanceState *m_preAcceptance=nullptr;
     ReportPageState *m_report;
     ProjectManagementState *m_projects;
     MasterStationMonitor *m_masterMonitor;

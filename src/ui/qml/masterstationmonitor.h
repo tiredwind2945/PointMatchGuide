@@ -4,7 +4,6 @@
 #include <QDateTime>
 #include <QHash>
 #include <QFutureWatcher>
-#include <QUrl>
 #include "pointmatch/masterstationsimulation/ui/masterstationpointimport.h"
 class ImportPageState;
 class NetworkPageState;
@@ -49,8 +48,6 @@ public:
     Q_INVOKABLE void operate(const QString &operation);
     bool loading() const { return m_loading; }
     QString source() const { return m_source; }
-    Q_INVOKABLE void loadProjectPointTable(int fileType = 0);
-    Q_INVOKABLE void loadPointTable(const QUrl &file);
     QAbstractItemModel *table() { return &m_filter; }
     QString message() const { return m_message; }
     bool connected() const;
@@ -74,8 +71,7 @@ private:
     int m_channel = -1;
     QFutureWatcher<MasterStationPointImportResult> m_loader;
     quint64 m_generation = 0, m_loadGeneration = 0;
-    QString m_source, m_pendingSource;
+    QString m_source;
     bool m_loading = false;
-    bool m_projectLoad = false, m_reloadProject = false;
-    int m_projectType = 0;
+    bool m_reloadProject = false;
 };

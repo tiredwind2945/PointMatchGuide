@@ -506,3 +506,13 @@ void MappingStore::clearAll()
     QSqlQuery q(m_db);
     q.exec("DELETE FROM point_mapping");
 }
+
+bool MappingStore::resetMappingTestResult(int mappingId)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE point_mapping SET check_status='UNTESTED',last_test_time=NULL,test_value_sent=NULL,"
+                  "test_value_recv=NULL,test_error=NULL,test_reason=NULL,action_time=NULL,reset_time=NULL,"
+                  "acceptance_time=NULL,acceptor_name=NULL,channel_results=NULL WHERE id=?");
+    query.addBindValue(mappingId);
+    return query.exec() && query.numRowsAffected()==1;
+}

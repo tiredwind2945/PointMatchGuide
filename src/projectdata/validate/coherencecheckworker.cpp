@@ -33,6 +33,22 @@ void CoherenceCheckWorker::process()
     PowerDictManager::instance().loadFromResources();
     PowerPointEnginePro::init();
 
+    if(m_scope==CoherenceCheckScope::MasterToRcd){
+        QVector<CoherenceRowResult> results;
+        for(const auto &row:m_rows){
+            if(QThread::currentThread()->isInterruptionRequested()){emit finished({});return;}
+            CoherenceRowResult r;r.rowIndex=row.rowIndex;r.mappingId=row.mappingId;QStringList errors=row.mergedErrors;
+            if(row.masterName.trimmed().isEmpty())errors<<"主站点名为空";
+            if(!row.rcdPointNo.isEmpty() && row.rcdName.trimmed().isEmpty())errors<<"RCD 点名为空";
+            if(row.rcdPointNo.isEmpty())errors<<"RCD 缺失";
+            else{if(row.rcdType!=row.masterType)errors<<"类型不一致";if(row.ioa!=row.rcdIoa&&!row.manualConfirmed)errors<<"IOA 不一致";}
+            if(!errors.isEmpty()){r.role=CoherenceRowResult::Status::Different;r.statusText="不一致";r.reason=errors.join('|');r.failBackground=true;}
+            else if(row.manualConfirmed){r.role=CoherenceRowResult::Status::Manual;r.statusText="人工确认";r.reason="人工确认的主站与 RCD 关联";}
+            else if(row.rcdName.trimmed()==row.masterName.trimmed()){r.role=CoherenceRowResult::Status::Pass;r.statusText="一致";}
+            else{const double score=PowerPointEnginePro::match(row.masterName,row.rcdName);r.role=score<0.2?CoherenceRowResult::Status::Different:CoherenceRowResult::Status::Suspect;r.statusText=score<0.2?"名称不一致":"名称相似待确认";r.reason=QString("名称相似度 %1%").arg(score*100,0,'f',0);r.failBackground=score<0.2;}
+            results.append(r);
+        }emit finished(results);return;
+    }
     emit progressText("正在执行一致性校验...");
     // 构造器在主线程运行；大点集索引放到 process 中建立，避免阻塞界面。
     const RefMatcher::Index index(m_scdPoints, m_iedNames);

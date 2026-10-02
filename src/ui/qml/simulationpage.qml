@@ -173,7 +173,7 @@ ColumnLayout {
                         required property var display
                         required property int index
                         implicitWidth: table.columnWidthProvider(index); implicitHeight: 34
-                        color: page.colors.dark ? "#233852" : "#f4f7fb"
+                        color: page.colors.themeColor("#123d7a", "#f8fafc", "#181f27")
                         Label {
                             anchors.fill: parent
                             leftPadding: 12; rightPadding: 12
@@ -242,11 +242,11 @@ ColumnLayout {
                         Accessible.description: "按 Enter 查看点位详情"
                         Keys.onReturnPressed: page.openDetails(row)
                         Keys.onEnterPressed: page.openDetails(row)
-                        color: currentPoint || activeFocus ? (page.colors.dark ? "#294363" : "#e8f3ff") : cellHover.hovered ? (page.colors.dark ? "#23334c" : "#edf6ff") : row%2 ? (page.colors.dark ? "#182940" : "#f7faff") : page.colors.surface
+                        color: currentPoint || activeFocus ? (page.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : cellHover.hovered ? (page.colors.themeColor("#123d7a", "#f8fafc", "#181f27")) : row%2 ? (page.colors.themeColor("#1a315f", "#f6f8fb", "#151c23")) : page.colors.surface
                         HoverHandler { id: cellHover }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge; opacity: 0.5 }
                         Ui.CheckBox { colors: page.colors; anchors.centerIn: parent; visible: column===0; checked: chosen; enabled: executable && !page.simulation.running; Accessible.name: "选择点位第 " + (row+1) + " 行"; onClicked: page.simulation.selectRow(row,checked) }
-                        Label { anchors.fill: parent; anchors.margins: 8; anchors.bottomMargin: column===8 ? 23 : 8; visible: column!==0; text: display; color: column===8 && display==="通过" ? (page.colors.dark ? "#75d4ae" : "#248360") : column===8 && (display==="失败" || display==="超时") ? (page.colors.dark ? "#ff9c9c" : "#b63b3b") : page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 }
+                        Label { anchors.fill: parent; anchors.margins: 8; anchors.bottomMargin: column===8 ? 23 : 8; visible: column!==0; text: display; color: column===8 && display==="通过" ? (page.colors.themeColor("#62e7b2", "#248360", "#58e58c")) : column===8 && (display==="失败" || display==="超时") ? (page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")) : page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font.pixelSize: 13 }
                         Label { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; visible: column===8; text: page.simulation.paused && currentPoint ? "本轮已暂停" : sessionText; color: page.colors.muted; font.pixelSize: 11; elide: Text.ElideRight }
                         ToolTip.visible: cellHover.hovered && column!==0 && String(display).length>0
                         ToolTip.delay: 500

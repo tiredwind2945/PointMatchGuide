@@ -3,7 +3,6 @@ import "controls" as Ui
 import QtQuick.Controls
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 
 ScrollView {
     id: viewport
@@ -15,7 +14,7 @@ ScrollView {
 ColumnLayout {
     id: page
     width: viewport.availableWidth
-    height: Math.max(740, viewport.availableHeight)
+    height: Math.max(implicitHeight, viewport.availableHeight)
     objectName: "page_master_monitor"
     readonly property QtObject imports: viewport.imports
     readonly property QtObject workflow: viewport.workflow
@@ -24,6 +23,7 @@ ColumnLayout {
     readonly property QtObject commands: monitor.commands
     property bool commandPanel: false
     property bool diagnosticsView: false
+    property bool acceptanceView: false
     readonly property QtObject diagnostics: monitor.diagnostics
     readonly property QtObject network: imports.network
     spacing: 16
@@ -32,26 +32,23 @@ ColumnLayout {
         property bool active: false
         checked: active
     }
-    FileDialog {
-        id: pointFile
-        title: "加载主站模拟点表（本次会话）"
-        nameFilters: ["点表文件 (*.rcd *.xlsx *.xls)"]
-        onAccepted: page.monitor.loadPointTable(selectedFile)
-    }
     RowLayout {
-        Label { text: "主站模拟预验收 · 接收监视"; font.pixelSize: 20; font.bold: true; color: page.colors.ink }
+        Label { text: "主站模拟预验收"; font.pixelSize: 20; font.bold: true; color: page.colors.ink }
         Item { Layout.fillWidth: true }
         Ui.Button { colors: page.colors; objectName: "btn_master_clock"; text: "104 对时"; enabled: page.monitor.connected; onClicked: page.monitor.operate("clock") }
         Ui.Button { colors: page.colors; objectName: "btn_master_test"; text: "测试帧"; enabled: page.monitor.connected; onClicked: page.monitor.operate("test") }
         Ui.Button { colors: page.colors; objectName: "btn_master_reset"; text: "链路复位"; enabled: page.monitor.connected; onClicked: page.monitor.operate("reset") }
-        Ui.Button { colors: page.colors; text: "通道配置"; onClicked: page.workflow.setCurrentPage(2) }
+        Ui.Button { colors: page.colors; objectName: "btn_master_data_import"; text: "数据导入"; onClicked: page.workflow.currentPage = 0 }
+        Ui.Button { colors: page.colors; text: "通道配置"; onClicked: page.workflow.currentPage = 2 }
     }
-    Label { Layout.fillWidth: true; text: "由真实装置发点，本工具作为 104 主站接收。工程点表自动加载（主站点表优先），可切换 RCD，也可临时加载文件；无需 SCD。遥控/遥调需先预置，确认后再执行或撤销。"; wrapMode: Text.Wrap; color: page.colors.muted }
+    Label { Layout.fillWidth: true; text: "由真实装置发点，本工具作为 104 主站接收。点表仅在数据导入页导入，本页自动同步工程主站点表；RCD 仅用于配套校验。遥控/遥调需先预置，确认后再执行或撤销。"; wrapMode: Text.Wrap; color: page.colors.muted }
     RowLayout {
-        ViewTab { text: "点表"; active: !page.diagnosticsView; onClicked: page.diagnosticsView=false }
-        ViewTab { objectName: "btn_master_diagnostics"; text: "报文与事件"; active: page.diagnosticsView; onClicked: page.diagnosticsView=true }
+        ViewTab { objectName:"btn_master_preacceptance";text: "人工预验收"; active: page.acceptanceView; onClicked: {page.acceptanceView=true;page.diagnosticsView=false} }
+        ViewTab { text: "接收监视"; active: !page.diagnosticsView&&!page.acceptanceView; onClicked: {page.diagnosticsView=false;page.acceptanceView=false} }
+        ViewTab { objectName: "btn_master_diagnostics"; text: "报文与事件"; active: page.diagnosticsView; onClicked: {page.diagnosticsView=true;page.acceptanceView=false} }
         Label { Layout.fillWidth: true; text: page.monitor.message; color: page.colors.muted; wrapMode: Text.Wrap }
     }
+    PreAcceptancePanel {imports:page.imports;workflow:page.workflow;colors:page.colors;visible:page.acceptanceView;Layout.fillWidth:true;Layout.fillHeight:true}
     Controls.Dialog {
         id: presetDialog
         objectName: "dlg_master_preset"
@@ -91,7 +88,7 @@ ColumnLayout {
         Label { visible: page.commandPanel; Layout.fillWidth: true; text: page.commands.message; color: page.colors.accent; wrapMode: Text.Wrap }
     }
     Rectangle {
-        visible: !page.diagnosticsView
+        visible: !page.diagnosticsView&&!page.acceptanceView
         Layout.fillWidth: true; Layout.fillHeight: true
         color: page.colors.surface; radius: 8; border.color: page.colors.edge
         ColumnLayout {
@@ -100,18 +97,6 @@ ColumnLayout {
                 Label { text: "远动机 " + (Number(page.network.fields.activeChannel)+1); font.bold: true; color: page.colors.ink }
                 Label { text: page.monitor.connected ? "已连接 · 实时接收" : "未连接 · 保留会话数据"; color: page.monitor.connected ? page.colors.accent : page.colors.muted }
                 Item { Layout.fillWidth: true }
-                Ui.Button { colors: page.colors;
-                    objectName: "btn_master_project_points"
-                    text: "工程点表 ▾"
-                    enabled: !page.monitor.loading && !page.network.active104 && !page.network.busy && !page.imports.busy
-                    onClicked: projectPoints.open()
-                    Menu {
-                        id: projectPoints
-                        MenuItem { text: "使用工程主站点表"; onTriggered: page.monitor.loadProjectPointTable(4) }
-                        MenuItem { text: "使用工程 RCD"; onTriggered: page.monitor.loadProjectPointTable(2) }
-                    }
-                }
-                Ui.Button { colors: page.colors; objectName: "btn_master_import"; text: page.monitor.loading ? "加载中…" : "临时加载…"; enabled: !page.monitor.loading && !page.network.active104 && !page.network.busy && !page.imports.busy; onClicked: pointFile.open() }
                 Ui.Button { colors: page.colors; objectName: "btn_master_gi"; text: "总召"; enabled: page.monitor.connected; onClicked: page.monitor.interrogate() }
                 Ui.Button { colors: page.colors; text: "清空接收值"; enabled: page.monitor.count>0 && !page.monitor.loading; onClicked: page.monitor.clear() }
             }

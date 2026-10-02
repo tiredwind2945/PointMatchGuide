@@ -52,6 +52,20 @@ private slots:
         QVERIFY(q.exec("DROP TABLE backend_verify_run"));QVERIFY(!PointMatchReportReader::read(f.directory.path()).error.isEmpty());
         QTemporaryDir missing;QVERIFY(!PointMatchReportReader::read(missing.path()).error.isEmpty());QVERIFY(!QFileInfo::exists(missing.filePath("project.db")));
     }
+    void committedSnapshotDoesNotTakeOperationLock(){
+        ProjectFixture f;QVERIFY(configure(f));
+        const auto before=PointMatchReportReader::read(f.directory.path());QVERIFY(before.error.isEmpty());
+        QLockFile lock(f.directory.filePath(".qmlimport.lock"));QVERIFY(lock.tryLock());
+        QVERIFY(f.db.transaction());
+        QSqlQuery query(f.db);QVERIFY(query.exec("UPDATE point_mapping SET check_status='FAIL',last_test_time='2026-09-29 15:00:00'"));
+        const auto during=PointMatchReportReader::readCommitted(f.directory.path());
+        QVERIFY2(during.error.isEmpty(),qPrintable(during.error));
+        QCOMPARE(during.data.executed,before.data.executed);QCOMPARE(during.data.pass,before.data.pass);QCOMPARE(during.data.fail,before.data.fail);
+        QVERIFY(!PointMatchReportReader::read(f.directory.path()).error.isEmpty());
+        QVERIFY(f.db.commit());
+        const auto after=PointMatchReportReader::readCommitted(f.directory.path());
+        QVERIFY(after.error.isEmpty());QCOMPARE(after.data.pass,0);QVERIFY(after.data.fail>before.data.fail);
+    }
     void exportsAndTampering_data(){QTest::addColumn<QString>("format");QTest::newRow("excel")<<QString("xlsx");QTest::newRow("pdf")<<QString("pdf");}
     void exportsAndTampering(){
         QFETCH(QString,format);QTemporaryDir dir;const auto path=dir.filePath("report."+format),config=dir.filePath("config.db");
@@ -84,7 +98,7 @@ private slots:
     }
     void qmlAndLifecycle(){
         ProjectFixture f;QVERIFY(configure(f));ImportPageState imports;WorkflowState workflow;imports.openProject(QUrl::fromLocalFile(f.directory.path()));
-        auto*report=qobject_cast<ReportPageState*>(imports.report());QTRY_VERIFY(imports.hasProject());report->refresh();QTRY_VERIFY(report->canExport());workflow.setCurrentPage(4);
+        auto*report=qobject_cast<ReportPageState*>(imports.report());QTRY_VERIFY(imports.hasProject());report->refresh();QTRY_VERIFY(report->canExport());workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(4);
         QQmlApplicationEngine engine;QList<QQmlError>warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());auto*window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(100);
         const auto findItem=[](auto &&self,QQuickItem *item,const QString &name)->QQuickItem*{if(item->objectName()==name)return item;for(auto*child:item->childItems())if(auto*found=self(self,child,name))return found;return nullptr;};
         auto *failures=findItem(findItem,window->contentItem(),"btn_report_failures");QVERIFY(failures);QVERIFY(QMetaObject::invokeMethod(failures,"clicked"));QCOMPARE(report->summary().value("visible").toInt(),1);

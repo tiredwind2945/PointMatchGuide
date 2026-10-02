@@ -98,7 +98,7 @@ void SequenceForwardingStore::createTables()
                "ON sequence_forwarding_attempt(run_id, queue_index, attempt_no)");
 }
 
-SequenceForwardingConfig SequenceForwardingStore::loadConfig(int projectId) const
+SequenceForwardingConfig SequenceForwardingStore::loadConfig(int projectId, QString *error) const
 {
     SequenceForwardingConfig config;
     if (projectId <= 0)
@@ -107,7 +107,8 @@ SequenceForwardingConfig SequenceForwardingStore::loadConfig(int projectId) cons
     query.prepare("SELECT send_interval_ms,yc_value_offset,retry_count,transfer_mode "
                   "FROM sequence_forwarding_config WHERE project_id=?");
     query.addBindValue(projectId);
-    if (!query.exec() || !query.next())
+    if (!query.exec()) { if(error) *error=query.lastError().text(); return config; }
+    if (!query.next())
         return config;
     config.sendIntervalMs = query.value(0).toInt();
     config.ycValueOffset = query.value(1).toDouble();
@@ -345,7 +346,7 @@ SequenceForwardingRunRecord SequenceForwardingStore::loadLatestRun(int projectId
     return run;
 }
 
-QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadRuns(int projectId, int limit) const
+QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadRuns(int projectId, int limit, QString *error) const
 {
     QVector<SequenceForwardingRunRecord> runs;
     if (projectId <= 0 || limit <= 0)
@@ -358,7 +359,8 @@ QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadRuns(int proje
         "WHERE project_id=? AND state<>'RUNNING' ORDER BY id DESC LIMIT ?");
     query.addBindValue(projectId);
     query.addBindValue(limit);
-    if (!query.exec())
+    if (!query.exec()) { if(error) *error=query.lastError().text(); }
+    if (!query.isActive())
         return runs;
     while (query.next()) {
         SequenceForwardingRunRecord run;
@@ -419,7 +421,7 @@ QVector<SequenceForwardingRunRecord> SequenceForwardingStore::loadLatestRuns(int
     return runs;
 }
 
-QVector<SequenceForwardingResultRecord> SequenceForwardingStore::loadResults(int runId) const
+QVector<SequenceForwardingResultRecord> SequenceForwardingStore::loadResults(int runId, QString *error) const
 {
     QVector<SequenceForwardingResultRecord> results;
     if (runId <= 0)
@@ -430,7 +432,8 @@ QVector<SequenceForwardingResultRecord> SequenceForwardingStore::loadResults(int
         "point_type,point_name,rcd_reference,scd_reference,ied_name,status,sent_value,reason,finished_at "
         "FROM sequence_forwarding_result WHERE run_id=? ORDER BY queue_index");
     query.addBindValue(runId);
-    if (!query.exec())
+    if (!query.exec()) { if(error) *error=query.lastError().text(); }
+    if (!query.isActive())
         return results;
     while (query.next()) {
         SequenceForwardingResultRecord result;
@@ -480,7 +483,7 @@ bool SequenceForwardingStore::saveAttempt(const SequenceForwardingAttemptRecord 
     return query.isActive();
 }
 
-QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(int runId) const
+QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(int runId, QString *error) const
 {
     QVector<SequenceForwardingAttemptRecord> attempts;
     if (runId <= 0)
@@ -490,7 +493,8 @@ QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(i
                   "reason,started_at,finished_at FROM sequence_forwarding_attempt "
                   "WHERE run_id=? ORDER BY id");
     query.addBindValue(runId);
-    if (!query.exec())
+    if (!query.exec()) { if(error) *error=query.lastError().text(); }
+    if (!query.isActive())
         return attempts;
     while (query.next()) {
         SequenceForwardingAttemptRecord attempt;
@@ -511,7 +515,7 @@ QVector<SequenceForwardingAttemptRecord> SequenceForwardingStore::loadAttempts(i
 }
 
 QHash<int, SequenceForwardingAcceptanceProgress>
-SequenceForwardingStore::loadAcceptanceProgress(int projectId) const
+SequenceForwardingStore::loadAcceptanceProgress(int projectId, QString *error) const
 {
     QHash<int, SequenceForwardingAcceptanceProgress> progressByPoint;
     if (projectId <= 0)
@@ -529,7 +533,8 @@ SequenceForwardingStore::loadAcceptanceProgress(int projectId) const
         "INNER JOIN sequence_forwarding_run r ON r.id=a.run_id "
         "WHERE r.project_id=? AND a.success=1 GROUP BY a.rcd_point_id");
     query.addBindValue(projectId);
-    if (!query.exec())
+    if (!query.exec()) { if(error) *error=query.lastError().text(); }
+    if (!query.isActive())
         return progressByPoint;
     while (query.next()) {
         const int rcdPointId = query.value(0).toInt();

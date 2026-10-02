@@ -49,7 +49,7 @@ ColumnLayout {
         if (["masterPoint", "masterName", "ioa"].indexOf(keys[column]) >= 0 && !p.masterApplicable) return "不适用"
         return String(p[keys[column]] || (["scd", "masterPoint", "masterName"].indexOf(keys[column]) >= 0 ? "未关联" : "—"))
     }
-    function tone(p) { return group(p) === "failed" ? (colors.dark ? "#ff9292" : "#bc4040") : group(p) === "pass" ? (colors.dark ? "#80dec0" : "#138764") : colors.muted }
+    function tone(p) { return group(p) === "failed" ? (colors.themeColor("#ff96a6", "#ce334d", "#ff889c")) : group(p) === "pass" ? (colors.themeColor("#62e7b2", "#008a3d", "#58e58c")) : colors.muted }
     function resizeColumn(index, value) { const next = widths.slice(); next[index] = Math.max(64, Math.min(1000, value)); widths = next }
     function clearFilters() { typeFilter = ""; roleFilter = ""; search = ""; columnFilters = ({}) }
     function columnWidth(index) { return hiddenColumns[index] ? 0 : widths[index] }
@@ -79,8 +79,8 @@ ColumnLayout {
                 colors: panel.colors; flat: true; checkable: true
                 contentItem: Label {
                     text: metricButton.text; verticalAlignment: Text.AlignVCenter
-                    color: metricButton.modelData.key === "failed" ? (panel.colors.dark ? "#ff9292" : "#bc4040")
-                        : metricButton.modelData.key === "pass" ? (panel.colors.dark ? "#80dec0" : "#138764") : panel.colors.ink
+                    color: metricButton.modelData.key === "failed" ? (panel.colors.themeColor("#ff96a6", "#ce334d", "#ff889c"))
+                        : metricButton.modelData.key === "pass" ? (panel.colors.themeColor("#62e7b2", "#008a3d", "#58e58c")) : panel.colors.ink
                 }
                 objectName: "btn_coherence_metric_" + (modelData.key || "all")
                 visible: modelData.key !== "unchecked" || panel.counts.unchecked > 0
@@ -139,7 +139,7 @@ ColumnLayout {
         required property int column
         visible: !panel.hiddenColumns[column]
         width: panel.columnWidth(column); height: panel.showFilters ? 78 : 36
-        color: panel.colors.dark ? "#233852" : "#f4f7fb"
+        color: panel.colors.themeColor("#123d7a", "#f8fafc", "#181f27")
         Ui.Button {
             colors: panel.colors; flat: true; width: parent.width; height: 36
             leftPadding: 8; rightPadding: 8; font.pixelSize: 12
@@ -227,7 +227,7 @@ ColumnLayout {
             required property var modelData
             required property int index
             width: panel.tableWidth; height: 36
-            color: index % 2 ? (panel.colors.dark ? "#1c2c43" : "#fafbfd") : panel.colors.surface
+            color: index % 2 ? (panel.colors.themeColor("#123d7a", "#f6f8fb", "#181f27")) : panel.colors.surface
             activeFocusOnTab: true
             Keys.onReturnPressed: panel.openDetail(modelData)
             TapHandler { onDoubleTapped: panel.openDetail(pointRow.modelData) }
@@ -297,7 +297,7 @@ ColumnLayout {
                             required property string modelData
                             required property int index
                             Layout.fillWidth: true; Layout.preferredWidth: 1; implicitHeight: 245
-                            color: panel.colors.dark ? "#233852" : "#f4f7fb"; radius: 6
+                            color: panel.colors.themeColor("#123d7a", "#f8fafc", "#181f27"); radius: 6
                             ColumnLayout {
                                 anchors.fill: parent; anchors.margins: 14
                                 Label { text: modelData; font.bold: true; color: panel.colors.ink }

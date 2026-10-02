@@ -8,6 +8,7 @@ ApplicationWindow {
     id: window
     required property QtObject workflow
     required property QtObject imports
+    Binding { target: window.workflow; property: "navigation"; value: window.imports.workflowNavigation }
     objectName: "window_workflow"
     width: 1440
     height: 900
@@ -30,7 +31,7 @@ ApplicationWindow {
         height: window.height
     }
     onClosing: function(close) {
-        if (imports.accounts.busy || imports.accounts.pending || workflow.logExport.busy || imports.projects.creating || imports.importing || imports.report.exporting || imports.simulation.busy || imports.validation.running || imports.network.busy || imports.network.preview.length > 0) {
+        if (imports.accounts.busy || imports.accounts.pending || workflow.logExport.busy || imports.projects.creating || imports.importing || imports.report.exporting || imports.pointMatchBusy || imports.validation.running || imports.network.busy || imports.network.preview.length > 0) {
             close.accepted = false
             message.title = "任务执行中"
             messageText.text = "请等待后台操作完成，或关闭当前确认弹窗后再退出程序。"
@@ -77,20 +78,31 @@ ApplicationWindow {
     Loader { id: logWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logwindow.qml", {"state":window.workflow.logs,"colors":window}) }
     font.family: Qt.platform.os === "windows" ? "Microsoft YaHei" : "Noto Sans CJK SC"
     font.pixelSize: 14
-    readonly property bool dark: workflow.theme === 2
-    readonly property color surface: dark ? "#17243a" : "#ffffff"
-    readonly property color ink: dark ? "#dce7f7" : "#102e57"
-    readonly property color muted: dark ? "#9db0cc" : "#6c809f"
-    readonly property color edge: dark ? "#34465f" : "#d7e2f2"
-    readonly property color accent: dark ? "#79aaff" : "#285fc5"
-    color: dark ? "#101a2b" : workflow.theme === 1 ? "#f6f8fc" : "#f1f5fa"
+    // Qt5 standard is deep blue; both standard and dark need light foregrounds.
+    readonly property bool standard: workflow.theme === 0
+    readonly property bool dark: workflow.theme !== 1
+    function themeColor(standardColor, lightColor, darkColor) {
+        return workflow.theme === 0 ? standardColor : workflow.theme === 1 ? lightColor : darkColor
+    }
+    readonly property color surface: themeColor("#0a235c", "#ffffff", "#11171e")
+    readonly property color ink: themeColor("#f0fcff", "#0f172a", "#f4f5f7")
+    readonly property color muted: themeColor("#9fc4ff", "#64748b", "#a8afb9")
+    readonly property color edge: themeColor("#1a4d87", "#e2e8f0", "#303740")
+    readonly property color accent: themeColor("#40beff", "#1677ff", "#2383ff")
+    readonly property color primaryFill: themeColor("#0d59b0", "#1677ff", "#2383ff")
+    color: themeColor("#222d5a", "#f1f5f9", "#0d131a")
     palette.window: color
     palette.windowText: ink
     palette.text: ink
     palette.buttonText: ink
     palette.base: surface
+    palette.alternateBase: themeColor("#123d7a", "#f8fafc", "#181f27")
+    palette.placeholderText: muted
+    palette.toolTipBase: themeColor("#123d7a", "#f8fafc", "#181f27")
+    palette.toolTipText: ink
     palette.button: surface
-    palette.highlight: accent
+    palette.highlight: primaryFill
+    palette.highlightedText: "white"
 
     Loader {
         id: accountPanel; anchors.fill: parent; z: 10
@@ -127,7 +139,7 @@ ApplicationWindow {
                         height: 50
                         anchors.centerIn: parent
                         radius: 10
-                        color: window.dark ? "#1c2c43" : "#f3f6fa"
+                        color: window.themeColor("#123d7a", "#f8fafc", "#181f27")
                         RowLayout {
                             anchors.fill: parent
                             anchors.margins: 4
@@ -143,11 +155,16 @@ ApplicationWindow {
                                     Layout.preferredWidth: 1
                                     Layout.fillHeight: true
                                     checked: window.workflow.currentPage === index
+                                    readonly property var stepState: window.workflow.navigation[index]
+                                    enabled: stepState.available
                                     Accessible.name: modelData
+                                    Accessible.description: stepState.reason.length > 0 ? stepState.reason : stepState.complete ? "该步骤已有完成记录；检查与验收结论请查看页面。" : "可进入"
+                                    ToolTip.visible: hovered && stepState.reason.length > 0
+                                    ToolTip.text: stepState.reason
                                     onClicked: window.workflow.currentPage = index
                                     background: Rectangle {
                                         radius: 7
-                                        color: navigation.checked ? window.surface : navigation.hovered ? (window.dark ? "#294363" : "#e8eef7") : "transparent"
+                                        color: navigation.checked ? window.surface : navigation.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
                                         border.color: navigation.activeFocus ? window.accent : navigation.checked ? window.edge : "transparent"
                                     }
                                     contentItem: Row {
@@ -155,10 +172,11 @@ ApplicationWindow {
                                         leftPadding: Math.max(0, (width - number.width - label.width - spacing) / 2)
                                         Text {
                                             id: number
-                                            text: navigation.index + 1
+                                            text: navigation.stepState.complete ? "✓" : navigation.index + 1
                                             font.pixelSize: 11
                                             font.weight: Font.DemiBold
                                             color: navigation.checked ? window.accent : window.muted
+                                            opacity: navigation.enabled ? 1 : 0.5
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
                                         Text {
@@ -167,6 +185,7 @@ ApplicationWindow {
                                             font.pixelSize: window.width > 1100 ? 14 : 13
                                             font.weight: navigation.checked ? Font.DemiBold : Font.Normal
                                             color: navigation.checked ? window.accent : window.muted
+                                            opacity: navigation.enabled ? 1 : 0.5
                                             anchors.verticalCenter: parent.verticalCenter
                                         }
                                     }
@@ -206,7 +225,7 @@ ApplicationWindow {
                     icon.height: 18
                     background: Rectangle {
                         radius: 6
-                        color: parent.hovered ? (window.dark ? "#294363" : "#edf4ff") : window.surface
+                        color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface
                         border.color: parent.activeFocus ? window.accent : window.edge
                     }
                     icon.source: "qrc:/qml/assets/log.svg"
@@ -225,7 +244,7 @@ ApplicationWindow {
                     icon.height: 18
                     background: Rectangle {
                         radius: 6
-                        color: parent.hovered ? (window.dark ? "#294363" : "#edf4ff") : window.surface
+                        color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface
                         border.color: parent.activeFocus ? window.accent : window.edge
                     }
                     icon.source: "qrc:/qml/assets/palette.svg"
@@ -236,12 +255,14 @@ ApplicationWindow {
                     onClicked: themeMenu.open()
                     Menu {
                         id: themeMenu
+                        objectName: "menu_theme"
                         y: parent.height
                         Repeater {
-                            model: ["标准", "浅色模式", "深色模式"]
+                            model: ["标准主题", "浅色主题", "深色主题"]
                             delegate: MenuItem {
                                 required property int index
                                 required property string modelData
+                                objectName: "act_theme_" + index
                                 text: modelData
                                 checkable: true
                                 checked: window.workflow.theme === index
@@ -259,7 +280,7 @@ ApplicationWindow {
                     icon.height: 18
                     background: Rectangle {
                         radius: 6
-                        color: parent.hovered ? (window.dark ? "#294363" : "#edf4ff") : window.surface
+                        color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface
                         border.color: parent.activeFocus ? window.accent : window.edge
                     }
                     icon.source: "qrc:/qml/assets/help.svg"
@@ -331,7 +352,7 @@ ApplicationWindow {
             Layout.fillWidth: true; Layout.fillHeight: true
             visible: workflow.currentPage === 3
             id: simulationLoader
-            function loadPage() { setSource(window.imports.projectModeId === "master_station_simulation" ? "qrc:/qml/masterstationpage.qml" : "qrc:/qml/simulationpage.qml", {"imports": window.imports, "workflow": window.workflow, "colors": window}) }
+            function loadPage() { setSource(window.imports.projectModeId === "master_station_simulation" ? "qrc:/qml/masterstationpage.qml" : window.imports.projectModeId === "master_station_point_match" ? "qrc:/qml/masterstationpointmatchpage.qml" : window.imports.projectModeId === "sequence_forwarding" ? "qrc:/qml/sequencemanualpage.qml" : "qrc:/qml/simulationpage.qml", {"imports": window.imports, "workflow": window.workflow, "colors": window}) }
             Component.onCompleted: loadPage()
             Connections { target: window.imports; function onProjectChanged() { simulationLoader.loadPage() } }
         }
@@ -343,16 +364,19 @@ ApplicationWindow {
         }
     }
     footer: Rectangle {
+        objectName: "bar_workflow_status"
         visible: window.workspaceReady && !(projectManager.item && projectManager.item.visible)
         implicitHeight: 42
         color: window.surface
         Rectangle { width: parent.width; height: 1; color: window.edge }
         RowLayout {
+            id: statusRow
             anchors.fill: parent
             anchors.leftMargin: 24; anchors.rightMargin: 24
-            spacing: 16
+            spacing: 12
             Label {
-                Layout.fillWidth: true; Layout.preferredWidth: 1
+                Layout.maximumWidth: statusRow.width * 0.3
+                Layout.minimumWidth: 0
                 text: {
                     if (imports.accounts.enabled && imports.accounts.message.length > 0) return imports.accounts.message
                     if (!imports.hasProject) return "未打开工程"
@@ -362,6 +386,9 @@ ApplicationWindow {
                 elide: Text.ElideRight; font.pixelSize: 12; color: window.muted
             }
             Label {
+                Layout.maximumWidth: statusRow.width * 0.35
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
                 text: {
                     const states = []
                     if (imports.network.channel104Supported) states.push("104 已连接 " + imports.network.channels.filter(channel => channel.status === "已连接").length + " / 4")
@@ -371,9 +398,28 @@ ApplicationWindow {
                 font.pixelSize: 12; color: window.muted
             }
             Label {
-                Layout.fillWidth: true; Layout.preferredWidth: 1
-                text: "PointMatchGuide"
-                horizontalAlignment: Text.AlignRight; font.pixelSize: 12; color: window.muted
+                objectName: "lbl_workflow_blocked"
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                readonly property string details: window.workflow.navigationHint
+                text: window.workflow.navigation.map((step, index) => {
+                    if (index === 0 || step.available) return ""
+                    return index === 4 ? "暂无报告" : window.workflow.pages[index] + "待准备"
+                }).filter(text => text.length > 0).join(" · ")
+                textFormat: Text.PlainText
+                elide: Text.ElideRight; font.pixelSize: 12; color: window.muted
+                Accessible.description: details
+                ToolTip.visible: statusHover.hovered && details.length > 0
+                ToolTip.text: details
+                HoverHandler { id: statusHover }
+            }
+            Ui.Button {
+                colors: window; objectName: "btn_workflow_import"
+                flat: true; implicitHeight: 32; font.pixelSize: 12
+                leftPadding: 8; rightPadding: 8
+                text: "返回数据导入"
+                visible: window.workflow.navigationHint.length > 0 && window.workflow.currentPage !== 0
+                enabled: !window.imports.accounts.busy && !window.imports.accounts.pending
+                onClicked: window.workflow.currentPage = 0
             }
         }
     }

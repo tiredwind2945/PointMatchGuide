@@ -36,7 +36,7 @@ public:
                            const QString &reference, bool selected,
                            const QString &description = {}, const QString &alias = {},
                            QString *error = nullptr);
-    QVector<RcdMergedMemberRecord> loadRcdMergedMembers(int projectId);
+    QVector<RcdMergedMemberRecord> loadRcdMergedMembers(int projectId, QString *error = nullptr);
     bool selectRcdMergedMember(int projectId, int rcdPointId, int memberId);
     bool deleteRcdPoints(int projectId, QString *error = nullptr);
 
@@ -46,7 +46,7 @@ public:
                         const QString &description, int pointType,
                         int ioa, int asdu, double ratio = 1.0);
     QVector<MasterPointRecord> loadMasterPoints(int projectId);
-    QVector<MasterPointRecord> loadAllMasterPoints();
+    QVector<MasterPointRecord> loadAllMasterPoints(QString *error = nullptr);
     MasterPointRecord loadMasterPointByIoa(int projectId, int ioa);
     void deleteMasterPoints(int projectId);
 

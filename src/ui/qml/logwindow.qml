@@ -65,7 +65,7 @@ Dialog {
                     anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
                     spacing: 12
                     Label { text: entry.recordedAt; Layout.preferredWidth: 200; Layout.alignment: Qt.AlignTop; color: dialog.colors.muted; font.pixelSize: 12 }
-                    Label { text: ["Debug", "Info", "Warning", "Error"][entry.severity]; Layout.preferredWidth: 65; Layout.alignment: Qt.AlignTop; color: entry.severity >= 2 ? (dialog.colors.dark ? "#ffba8c" : "#a44816") : dialog.colors.ink }
+                    Label { text: ["Debug", "Info", "Warning", "Error"][entry.severity]; Layout.preferredWidth: 65; Layout.alignment: Qt.AlignTop; color: entry.severity >= 2 ? (dialog.colors.themeColor("#ffd082", "#a44816", "#ffba8c")) : dialog.colors.ink }
                     Label { text: entry.category; Layout.preferredWidth: 170; Layout.alignment: Qt.AlignTop; elide: Text.ElideRight; color: dialog.colors.muted }
                     TextArea { text: entry.message; readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; padding: 0; background: null; Layout.fillWidth: true; color: dialog.colors.ink }
                 }

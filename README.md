@@ -1,6 +1,6 @@
 # PointMatchGuide
 
-面向变电站自动化联调、验收与对点测试的桌面工具。程序围绕“站内远动校核、主站模拟预验收、主厂站自动对点”三种已交付模式完成工程数据解析、点表映射、静态校验、通信仿真、动态对点、后台核对与报告导出；“顺序转发模式”已接入模式选择、RCD 同类型顺序持久化、遥信/遥测双 Tab、手动综合批次、自动顺序执行、本地 IEC 61850 模型更新、执行记录持久化和报告导出。
+面向变电站自动化联调、验收与对点测试的桌面工具。程序围绕“站内远动校核、主站模拟预验收、主厂站自动对点”三种已交付模式完成工程数据解析、点表映射、静态校验、通信仿真、动态对点、后台核对与报告导出；“顺序转发模式”已接入模式选择、RCD 同类型顺序持久化、遥信/遥测双 Tab、手动综合批次、自动顺序执行、本地 IEC 61850 模型更新、执行记录持久化和报告导出。默认 Qt 6/QML 入口此次提供手动综合批次，自动顺序执行保留在 Qt 5/Widgets 兼容入口。
 
 当前产品发布版本为 `1.2.0`。`src/CMakeLists.txt` 是应用显示版本的当前构建来源，Windows/Linux 打包脚本与用户手册保持同一版本；本次联合发布使用 Git 标签 `v1.2`，并固定消费 PowerCommCore `v1.2`。发布内容见 [v1.2 发布说明](doc/发布说明-v1.2.md)。
 
@@ -41,7 +41,7 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 - 静态校验：校验单文件结构、字段约束及跨文件一致性，支持新旧 SCD/RCD 差异比较。
 - IEC 104：通过 PowerCommCore 的 Client/Server 门面完成总召、遥信/遥测接收及遥控/遥调处理。
 - IEC 61850：通过 PowerCommCore 的 MMS/P61850 门面提供 SCD/CID 建模、Server、Report、控制和 GOOSE 能力；MMS Server 支持单实例承载 A/B 双网，GOOSE 双网尚未实现。
-- 文件传输：独立工具通过 `PowerComm::FileTransfer` 浏览并下载 IEC 104 / IEC 61850 远端文件；产品侧只负责任务编排、状态和展示。
+- 文件传输（仅 Qt 5/Widgets 兼容入口）：独立工具通过 `PowerComm::FileTransfer` 浏览并下载 IEC 104 / IEC 61850 远端文件；产品侧只负责任务编排、状态和展示。
 - 61850 接收方网络：支持多远动机/后台列表；Windows/Linux 同网段单网 MMS 通过“保存并启动”统一保存 IED、接收方和可选 SNTP 对时装置配置，应用交换机/多网卡直连方案，首次对时成功后再启动服务；Linux 复用本次授权在程序运行期间持续对时。主页面和独立模拟器均以受控事务原子应用 A/B 网络；服务运行后持续监测 A/B 链路及服务 IP，单腿故障显示网络降级并自动识别恢复。保留失败回滚与切换时的旧资源清理；Windows 使用 UAC、原生网络 API 和运行期归属记录。真实网卡应用、系统校时权限、Linux 隔离内核冒烟和三客户端现场联调仍需在目标环境验收，操作边界见 [接收方网络应用](src/docs/接收方网络应用.md)。
 - 站内远动校核：按映射逐点激励 IEC 61850 数据，核对 IEC 104 接收值、品质和时标，并可结合后台日志验证。
 - 主厂站自动对点：接收主站侧 IEC 104 初始化和逐点数据，根据主站点表、RCD 和 SCD 映射更新 IEC 61850 模型。
@@ -60,7 +60,7 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 | 站内远动校核 | `station_remote_check` | 104 模拟主站 + 61850 装置模拟器 | 单机闭环动态校核和后台日志验证，默认模式 |
 | 主站模拟预验收 | `master_station_simulation` | IEC 104 模拟主站 | 配合继保仪或真实装置实发点位，完成厂站侧预验收和记录 |
 | 主厂站自动对点 | `master_station_point_match` | 104 接收 + 三表映射 + 61850 转发 | 接收主站侧初始化和逐点数据，完成厂站侧映射、转发、记录与报告 |
-| 顺序转发模式 | `sequence_forwarding` | 遥信/遥测双 Tab 顺序转发 | 部分实现：已支持自动同类型任务、手动综合批次、RCD 顺序更新、执行与尝试记录持久化及 Excel/PDF 报告；跳过、自动单点重发、全部置初值、复归和外部验收核对尚未交付 |
+| 顺序转发模式 | `sequence_forwarding` | 遥信/遥测双 Tab 顺序转发 | 部分实现：Qt 6 提供手动综合批次，自动同类型任务在 Qt 5 兼容入口；已支持 RCD 顺序更新、执行与尝试记录持久化及 Excel/PDF 报告；跳过、自动单点重发、全部置初值、复归和外部验收核对尚未交付 |
 
 完整业务边界见 [对点模式介绍](src/docs/架构/对点模式介绍.md)；工程文档的分类、状态和权威来源见 [工程文档索引](src/docs/README.md)。
 
@@ -90,13 +90,13 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 
 ## 使用流程
 
-启动后先进入工程管理页；“全部应用”可直接使用独立工具。成功打开工程后进入对应工作页面，打开失败留在管理页；取消或关闭工程管理页退出程序。
+启动后先进入工程管理页。当前 Qt 6/QML 版本不提供独立工具，“全部应用”仅保留于 Qt 5/Widgets 兼容入口。成功打开工程后进入对应工作页面，打开失败留在管理页；取消或关闭工程管理页退出程序。
 
 1. 新建工程并选择对点模式；顺序转发模式可按 RCD 同类型顺序预览并更新已映射的 IEC 61850 点，其余模式决定完整的必需文件、通信角色和页面组合。
 2. 按当前模式导入 SCD、RCD、主站点表和可选 CIME 文件。主站模拟预验收只强制要求主站点表，RCD 为可选校验资料。
 3. 执行文件及一致性校验，必要时人工修正映射。
 4. 根据模式配置 IEC 104、IEC 61850 及可选的后台通道。
-5. 启动对应工作台：站内远动校核、独立主站模拟预验收，或主厂站 104 接收转 61850 执行流程。
+5. 启动对应工作台：站内远动校核、数据模拟页内的主站模拟预验收，主厂站 104 接收转 61850，或顺序转发手动批次。
 6. 在报告页汇总当前模式允许的执行结果，以当前用户口令签署并导出只读
    Excel/PDF；归档时同时保留同名 `.sha256.json` 完整性清单。
 
@@ -206,9 +206,22 @@ Widgets 依赖完整的 PowerCommFramework Core/Foundation，可通过
 
 默认 `pointmatchguide` 现使用 Qt 6/QML 入口，以 `prototypes/v1` 为视觉与交互基准。
 旧 Widgets 入口需要显式选择 `POINTMATCH_USE_LEGACY_WIDGETS=ON`。
-当前实现五步导航、主题切换及独立主题设置保存，并支持工作模式轮播、新建工程、最近工程管理、只读打开工程、刷新导入文件总览和查看文件信息；QML 新建先确认模式，再必选 SCD 自动读取工程信息，实际导入成功后才发布并打开工程；已接入 SCD、RCD、主站 XLS/XLSX 点表及 CIME 导入与替换，支持 IED 选择、点号偏移确认和事务写库。静态校验已接入真实文件规则及跨文件一致性检查，支持范围总览、筛选与问题详情。通道页已接入四路 104、61850 网络方案、MMS 服务启停及 SNTP；数据模拟已接入站内远动校核及后台日志验证（导入、比对、持久化及 Excel 明细导出），站内报告已支持最近结果汇总、筛选、Excel/PDF 封存导出及本机审计校验；主站模拟已支持接收监视、独立点表、总召及遥控/遥调，其他模式仍待迁移。顶部日志已接入真实日志运行时，支持筛选、复制及清空视图，日志按原分类落盘；帮助菜单已支持按日期选择日志并导出本地 ZIP，二维码导出仍待迁移。入口切换不表示所有功能迁移或发布验收完成。
+Qt 6/QML 步骤按已导入文件、当前模式的有效映射和已保存报告数据开放；空工程可提前配置通道，其他受限步骤显示缺少条件，历史报告可独立查看。页面准入与开始执行分开检查，数据变更会重新计算可用状态。
+当前实现五步导航、主题切换及独立主题设置保存，并支持工作模式轮播、新建工程、最近工程管理、只读打开工程、刷新导入文件总览和查看文件信息；QML 新建先确认模式，再必选 SCD 自动读取工程信息，实际导入成功后才发布并打开工程；已接入 SCD、RCD、主站 XLS/XLSX 点表及 CIME 导入与替换，支持 IED 选择、点号偏移确认和事务写库。静态校验已接入真实文件规则及跨文件一致性检查，支持范围总览、筛选与问题详情。通道页已接入四路 104、61850 网络方案、MMS 服务启停及 SNTP；数据模拟已接入站内远动校核及后台日志验证（导入、比对、持久化及 Excel 明细导出），站内报告已支持最近结果汇总、筛选、Excel/PDF 封存导出及本机审计校验；主站模拟已支持接收监视、工程导入点表、总召及遥控/遥调，主厂站自动对点已接入初始化等待、104 接收映射转发及执行报告；顺序转发已接入遥信/遥测手动综合批次、合成子信号选择、执行及尝试记录和历史批次报告，自动转发暂不迁入 QML。顶部日志已接入真实日志运行时，支持筛选、复制及清空视图，日志按原分类落盘；帮助菜单已支持按日期选择日志并导出本地 ZIP，二维码导出仍待迁移。入口切换不表示所有功能迁移或发布验收完成。
 需要 Qt 6.8 以上的 Quick、QuickControls2、QuickDialogs2、Svg、Sql、Concurrent 及 QSQLITE 插件；解析复用同级 `powercommframework/core` 的 `PowerComm::Data`，可通过 `PMG_QML_POWERCOMM_SOURCE_DIR` 指定源码位置；默认入口启用 Qt 6 数据解析、QXlsx/libxls、IEC104、LEGACY IEC61850Server 及 TimeSync；QXlsx 还需要所选 Qt 版本的 GuiPrivate 开发组件。请与 Qt 5 使用不同构建目录。尚未完成发布部署验证。
 迁移边界和后续步骤见 [迁移说明](src/docs/qt6qmlmigration.md)。
+
+两种模式共用模式感知通道页：主厂站对点配置主站侧 104 Server 地址并启动本工具 61850 Server；顺序转发只显示 61850 通道。通道诊断按 MMS Association 展示 IED、A/B 网、RptEna、Report 提交统计；执行中的批次冻结配置，停止通信须先结算在途更新并保存记录。结果仅代表本地模型处理，不代替外部验收。
+
+Qt 6 主站模拟人工预验收在数据模拟页完成，直接使用通道页当前 104 Client；支持工程主站点表基准、接收与命令回执记录、通过/失败/未测人工确认及 Excel/PDF 批次报告。静态校验页提供文件/一致性结果导出、SCD/RCD 历史版本比较和人工映射新建、编辑、重置、确认/取消。点表仅在数据导入页加载并保存；接收监视和预验收统一读取工程主站点表，RCD 仅用于配套校验，接收数据不会自动判为通过。
+
+
+本次迁移专项验证：
+
+```bash
+cmake --build .build/qmlshelltests --target pmg_qmlpointmatchmodes_test pmg_qt6masterstationengine_test pmg_qt6sequenceengine_test
+ctest --test-dir .build/qmlshelltests -R '^(qmlpointmatchmodes|qt6masterstationengine|qt6sequenceengine|qt6sequencepolicy)$' --output-on-failure
+```
 
 日志 ZIP 归档使用 Qt 私有接口，Qt 6 构建环境需安装与运行库版本一致的 GuiPrivate/CorePrivate 开发组件。
 
@@ -216,8 +229,15 @@ Widgets 依赖完整的 PowerCommFramework Core/Foundation，可通过
 
 ```bash
 cmake -S src/test/ui/qmlshell -B .build/qmlshelltests -DCMAKE_PREFIX_PATH=<Qt6安装目录>
-cmake --build .build/qmlshelltests --target pmg_qmlshell_test pmg_qt6pointtablestore_test pmg_qmlengineeringimport_test pmg_qt6legacyxls_test pmg_qmlvalidation_test pmg_qt6coherence_test pmg_qmlnetwork_test pmg_qmlsimulation_test pmg_qmlbackendverification_test pmg_qmlreport_test pmg_qmlprojectmanagement_test pmg_qmlmastercommand_test pmg_qmllogging_test pmg_qmllogexport_test
-ctest --test-dir .build/qmlshelltests -R '^(qmlshell|qt6pointtablestore|qmlengineeringimport|qt6legacyxls|qmlvalidation|qt6coherence|qmlnetwork|qmlsimulation|qmlbackendverification|qmlreport|qmlprojectmanagement|qmlmastercommand|qmllogging|qmllogexport)$' --output-on-failure
+cmake --build .build/qmlshelltests --target pmg_qmlshell_test pmg_qmlengineeringworkflow_test pmg_qt6schemacontract_test pmg_qt6pointtablestore_test pmg_qmlengineeringimport_test pmg_qt6legacyxls_test pmg_qmlvalidation_test pmg_qt6coherence_test pmg_qmlnetwork_test pmg_qmlsimulation_test pmg_qmlbackendverification_test pmg_qmlreport_test pmg_qmlprojectmanagement_test pmg_qmlmastercommand_test pmg_qmllogging_test pmg_qmllogexport_test
+ctest --test-dir .build/qmlshelltests -R '^(qmlshell|qmlengineeringworkflow|qt6schemacontract|qt6pointtablestore|qmlengineeringimport|qt6legacyxls|qmlvalidation|qt6coherence|qmlnetwork|qmlsimulation|qmlbackendverification|qmlreport|qmlprojectmanagement|qmlmastercommand|qmllogging|qmllogexport)$' --output-on-failure
+```
+
+步骤准入专项回归：
+
+```bash
+cmake --build .build/qmlshelltests --target pmg_qmlworkflownavigation_test pmg_qmlshell_test
+ctest --test-dir .build/qmlshelltests -R '^(qmlworkflownavigation|qmlshell)$' --output-on-failure
 ```
 
 ### 现有业务测试
@@ -345,4 +365,4 @@ Windows 打包需要 `windeployqt`、7-Zip 和 MSVC `dumpbin.exe`（从 PATH 或
 - `doc/`：面向用户、实施和运维的文档。
 - `testfile/`：示例工程文件、测试样本和协议冒烟数据。
 
-默认 Qt 6/QML 的主站模拟模式现提供会话级 104 接收监视（遥信/遥测、筛选、质量码、时标、总召）；支持无需 SCD 的会话级 RCD/Excel 点表加载及点名匹配；遥控/遥调已支持预置、执行及撤销；已接入原始报文与事件筛选、104 对时、TESTFR 及链路复位；网络页已按模式显示对应通道，支持无 SCD 导入 RCD/主站点表并持久保存，接收页自动读取工程点表和已保存偏移，可显式切换来源，详见 [迁移记录](src/docs/qt6qmlmigration.md)。
+默认 Qt 6/QML 的主站模拟模式现提供会话级 104 接收监视（遥信/遥测、筛选、质量码、时标、总召）及人工预验收；点表只能在数据导入页导入，接收页和预验收自动读取已保存的工程主站点表及偏移，不提供临时加载或来源切换，RCD 仅作可选校验资料。已有工程支持无 SCD 导入主站点表及 RCD；遥控/遥调支持预置、执行及撤销，已接入原始报文与事件筛选、104 对时、TESTFR 及链路复位，网络页按模式显示对应通道，详见 [迁移记录](src/docs/qt6qmlmigration.md)。

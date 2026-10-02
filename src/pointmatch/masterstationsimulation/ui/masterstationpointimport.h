@@ -15,10 +15,9 @@ struct MasterStationPointImportResult
     QString source;
 };
 
-// Reads isolated file or engineering snapshots without database writes.
+// Reads saved engineering points only; source file loading belongs to data import.
 class MasterStationPointImport final
 {
 public:
-    static MasterStationPointImportResult read(const QString &path);
-    static MasterStationPointImportResult readProject(const QString &directory, int fileType = 0);
+    static MasterStationPointImportResult readProject(const QString &directory);
 };

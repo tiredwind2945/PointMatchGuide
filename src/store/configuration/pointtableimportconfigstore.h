@@ -11,7 +11,7 @@ public:
     void setDatabase(const QSqlDatabase &db) { m_db = db; }
 
     void createTables();
-    PointTableImportConfig load(int projectId, int fileType) const;
+    PointTableImportConfig load(int projectId, int fileType, QString *error = nullptr) const;
     bool save(int projectId, const PointTableImportConfig &config);
 
 private:

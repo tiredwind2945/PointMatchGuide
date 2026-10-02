@@ -1,0 +1,74 @@
+#pragma once
+#include "pointmatch/masterstationpointmatch/store/masterstationrepository.h"
+#include "pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h"
+#include "pointmatch/common/models/pointmatchtablemodel.h"
+#include <QFutureWatcher>
+#include <QLockFile>
+#include <memory>
+class ImportPageState;
+class QmlPointMatchTransport;
+class MasterStationPointMatchState final : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
+    Q_PROPERTY(bool ready READ ready NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool running READ running NOTIFY changed)
+    Q_PROPERTY(bool paused READ paused NOTIFY changed)
+    Q_PROPERTY(bool waiting READ waiting NOTIFY changed)
+    Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
+    Q_PROPERTY(bool canStop READ canStop NOTIFY changed)
+    Q_PROPERTY(bool persistenceFailed READ persistenceFailed NOTIFY changed)
+    Q_PROPERTY(QString message READ message NOTIFY changed)
+    Q_PROPERTY(QString counts READ counts NOTIFY changed)
+public:
+    explicit MasterStationPointMatchState(ImportPageState* imports, PointMatchTransport* transport = nullptr);
+    ~MasterStationPointMatchState() override;
+    QAbstractItemModel* table() { return &m_filter; }
+    bool ready() const { return m_ready; }
+    bool busy() const { return m_loading || m_writing || m_runId > 0 || running(); }
+    bool executing() const { return m_writing || m_runId > 0 || running(); }
+    bool running() const { return m_engine.isRunning(); }
+    bool paused() const { return m_engine.isPaused(); }
+    bool waiting() const { return m_engine.isWaitingInitialization(); }
+    bool canStart() const;
+    bool hasData() const { return m_ready && supported() && m_engine.validMappingCount() > 0; }
+    bool canStop() const { return running() || (m_runId > 0 && !m_writing); }
+    bool persistenceFailed() const { return m_persistenceFailed; }
+    QString message() const { return m_message; }
+    QString counts() const;
+    Q_INVOKABLE void reload();
+    Q_INVOKABLE void start();
+    Q_INVOKABLE void pause();
+    Q_INVOKABLE void stop();
+    Q_INVOKABLE void clear();
+    Q_INVOKABLE void stopServices();
+    Q_INVOKABLE void filter(int type, const QString& search, bool failuresOnly);
+signals:
+    void changed();
+    void resultsSaved();
+
+private:
+    void populate();
+    void apply(const MasterStationPointMatchResult& result);
+    void flush();
+    bool supported() const;
+    ImportPageState* m_imports;
+    PointMatchTransport* m_transport;
+    QmlPointMatchTransport* m_protocol;
+    MasterStationPointMatchEngine m_engine;
+    PointMatchTableModel m_model;
+    PointMatchTableFilter m_filter;
+    MasterStationSnapshot m_snapshot;
+    QHash<QString, QStringList> m_rowsByAddress;
+    MasterStationWrite m_request;
+    QFutureWatcher<MasterStationSnapshot> m_reader;
+    QFutureWatcher<MasterStationWriteResult> m_writer;
+    QVector<MasterStationPointMatchResult> m_pending;
+    std::unique_ptr<QLockFile> m_lock;
+    int m_runId = 0, m_received = 0, m_updated = 0, m_failed = 0, m_paused = 0;
+    quint64 m_generation = 0, m_readGeneration = 0;
+    bool m_ready = false, m_loading = false, m_writing = false, m_starting = false, m_stopServices = false,
+         m_stopping = false, m_persistenceFailed = false;
+    QString m_message, m_finishState;
+};

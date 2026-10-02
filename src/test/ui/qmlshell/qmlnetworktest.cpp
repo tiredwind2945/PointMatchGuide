@@ -3,6 +3,7 @@
 #include <QSet>
 #include "test/projectdata/qmlimportfixture.h"
 #include "ui/qml/networkpagestate.h"
+#include "ui/qml/qmlpointmatchtransport.h"
 #include "ui/qml/masterstationmonitor.h"
 #include "ui/qml/masterstationdiagnostics.h"
 #include "ui/qml/importpagestate.h"
@@ -146,7 +147,7 @@ private slots:
         ManagedNetworkRecoverySnapshot snapshot;
         NetworkPageState n(&imports, [&]{return snapshot;});
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(n.ready());
-        workflow.setCurrentPage(2);
+        workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(2);
         QQmlApplicationEngine engine; QList<QQmlError> warnings;
         connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &items){ warnings += items; });
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
@@ -182,11 +183,8 @@ private slots:
         auto rcd = EngineeringImportTask::prepare(f.directory.path(), f.rcd(), 2); QVERIFY(rcd.isValid());
         QVERIFY(EngineeringImportTask::commit(rcd.prepared, {}, {10,20,30,40}).committed);
         auto result = MasterStationPointImport::readProject(f.directory.path());
-        QVERIFY2(result.error.isEmpty(), qPrintable(result.error)); QCOMPARE(result.points.size(), 5);
-        QCOMPARE(result.points[0].ioa, 17u); QCOMPARE(result.points[2].ioa, 0x4000u+40u);
-        QCOMPARE(result.points[3].ioa, 60u); QCOMPARE(result.points[4].ioa, 80u);
-        QVERIFY(result.source.contains("RCD"));
-        QVERIFY(!MasterStationPointImport::readProject(f.directory.path(), 4).error.isEmpty());
+        QVERIFY(result.error.contains("数据导入")); QVERIFY(result.points.isEmpty());
+        QVERIFY(result.source.isEmpty()); // Optional RCD never replaces the master baseline.
         auto master = EngineeringImportTask::prepare(f.directory.path(), f.master(), 4); QVERIFY(master.isValid());
         QVERIFY(EngineeringImportTask::commit(master.prepared, {}, {100,200,300}).committed);
         result = MasterStationPointImport::readProject(f.directory.path());
@@ -201,16 +199,18 @@ private slots:
         auto *monitor = qobject_cast<MasterStationMonitor *>(imports.masterMonitor()); QVERIFY(monitor);
         QTRY_VERIFY(!imports.busy() && network(imports)->ready() && !monitor->loading());
         QTRY_COMPARE(monitor->count(), 3); QVERIFY(monitor->source().contains("主站点表"));
-        monitor->loadProjectPointTable(2); QTRY_VERIFY(!monitor->loading()); QCOMPARE(monitor->count(), 5);
-        QVERIFY(monitor->source().contains("RCD"));
-        monitor->loadProjectPointTable(4); QTRY_VERIFY(!monitor->loading()); QCOMPARE(monitor->count(), 3);
-        const QString source = monitor->source();
         QVERIFY(query.exec("UPDATE master_point SET ioa=0 WHERE point_type=1"));
-        monitor->loadProjectPointTable(4); QTRY_VERIFY(!monitor->loading());
-        QCOMPARE(monitor->count(), 3); QCOMPARE(monitor->source(), source); QVERIFY(monitor->message().contains("非法 IOA"));
+        imports.refresh();
+        QTRY_VERIFY(!imports.busy() && !monitor->loading());
+        QTRY_VERIFY(monitor->message().contains("非法 IOA"));
+        QCOMPARE(monitor->count(), 0); QVERIFY(monitor->source().isEmpty());
         QVERIFY(query.exec("UPDATE master_point SET ioa=101 WHERE point_type=1"));
-        monitor->loadProjectPointTable(2); imports.closeProject();
-        QTRY_VERIFY(!monitor->loading()); QCOMPARE(monitor->count(), 0); QVERIFY(monitor->source().isEmpty());
+        imports.refresh();
+        QTRY_VERIFY(!imports.busy() && network(imports)->ready() && !monitor->loading()); QTRY_COMPARE(monitor->count(), 3);
+        // A target change starts a point snapshot read; closing must discard its late result.
+        network(imports)->setField("asdu", 2); QVERIFY(monitor->loading());
+        imports.closeProject();
+        QTRY_VERIFY(!imports.busy() && !monitor->loading()); QCOMPARE(monitor->count(), 0); QVERIFY(monitor->source().isEmpty());
         imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         QTRY_VERIFY(!imports.busy() && network(imports)->ready() && !monitor->loading()); QTRY_COMPARE(monitor->count(), 3);
         QCOMPARE(f.rows("SELECT * FROM project_file ORDER BY id"), files);
@@ -223,8 +223,7 @@ private slots:
         ProjectFixture f; QVERIFY(f.init()); QSqlQuery query(f.db);
         QVERIFY(!MasterStationPointImport::readProject(f.directory.path()).error.isEmpty());
         QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
-        QVERIFY(MasterStationPointImport::readProject(f.directory.path()).error.isEmpty());
-        QVERIFY(!MasterStationPointImport::readProject(f.directory.path(), 99).error.isEmpty());
+        QVERIFY(MasterStationPointImport::readProject(f.directory.path()).error.contains("数据导入"));
         auto master = EngineeringImportTask::prepare(f.directory.path(), f.master(), 4); QVERIFY(master.isValid());
         QVERIFY(EngineeringImportTask::commit(master.prepared, {}, {0,0,0}).committed);
         QVERIFY(query.exec("UPDATE master_point SET ioa=16777216 WHERE point_type=1"));
@@ -277,7 +276,7 @@ private slots:
             QVERIFY(n->message().contains("不使用"));
         }
         QVERIFY(query.exec("SELECT COUNT(*) FROM iec104_config")); QVERIFY(query.next()); QCOMPARE(query.value(0).toInt(), 0);
-        WorkflowState workflow; workflow.setCurrentPage(2);
+        WorkflowState workflow; workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(2);
         QQmlApplicationEngine engine; QList<QQmlError> warnings;
         connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &items) { warnings += items; });
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
@@ -410,16 +409,20 @@ private slots:
     void fourRealConnectionsIsolateSamplesAndCommands_data()
     {
         QTest::addColumn<bool>("masterMode");
-        QTest::newRow("station") << false;
-        QTest::newRow("master") << true;
+        QTest::addColumn<bool>("masterMatch");
+        QTest::newRow("station") << false << false;
+        QTest::newRow("master") << true << false;
+        QTest::newRow("master-match") << false << true;
     }
     void fourRealConnectionsIsolateSamplesAndCommands()
     {
-        QFETCH(bool, masterMode);
+        QFETCH(bool, masterMode);QFETCH(bool, masterMatch);
         ProjectFixture f; QVERIFY(configure(f));
         if (masterMode) { QSqlQuery q(f.db); QVERIFY(q.exec("UPDATE project SET point_match_mode='master_station_simulation'")); }
+        if(masterMatch){QSqlQuery q(f.db);QVERIFY(q.exec("UPDATE project SET point_match_mode='master_station_point_match'"));}
         ImportPageState imports;
-        imports.openProject(QUrl::fromLocalFile(f.directory.path())); auto *n = network(imports); QTRY_VERIFY(n->ready());
+        imports.openProject(QUrl::fromLocalFile(f.directory.path())); auto *n = network(imports); QTRY_VERIFY(n->ready());QTRY_VERIFY(!imports.pointMatchBusy());
+        QmlPointMatchTransport adapter(n,&imports);QSignalSpy initialized(&adapter,&PointMatchTransport::initializationComplete);
         auto *monitor = qobject_cast<MasterStationMonitor *>(imports.masterMonitor());
         auto *diagnostics = qobject_cast<MasterStationDiagnostics *>(monitor->diagnostics());
         QTcpServer server; QVERIFY(server.listen(QHostAddress::AnyIPv4, 0));
@@ -444,6 +447,8 @@ private slots:
         diagnostics->filter("", "");
         QTcpSocket *current = nullptr;
         for (auto *peer : peers) { peer->readAll(); if (peer->localAddress().toIPv4Address() == QHostAddress("127.0.0.3").toIPv4Address()) current = peer; }
+        for(auto *peer:peers){peer->write(QByteArray::fromHex("680e0200000064010a00010000000014"));peer->flush();}
+        QTRY_COMPARE(initialized.size(),1);QTest::qWait(30);QCOMPARE(initialized.size(),1);
         QVERIFY(current); QVERIFY(n->currentClient()->sendRemoteControl(1, true)); QTRY_VERIFY(current->bytesAvailable() > 0);
         for (auto *peer : peers) if (peer != current) QCOMPARE(peer->bytesAvailable(), qint64(0));
         current->disconnectFromHost(); QTRY_VERIFY(!n->currentClient()->isConnected()); QVERIFY(n->active104());
@@ -467,35 +472,24 @@ private slots:
         QVERIFY(!model.data(model.index(1999), Qt::UserRole+1).toString().isEmpty());
         model.clear(); QCOMPARE(model.rowCount(), 0); QCOMPARE(model.dropped(), 0); QCOMPARE(filter.rowCount(), 0);
     }
-    void standalonePointTableParsing()
+    void sourceFilesAreNotLoaded()
     {
         ProjectFixture f;
-        const auto rcd = MasterStationPointImport::read(f.rcd());
-        QVERIFY2(rcd.error.isEmpty(), qPrintable(rcd.error)); QCOMPARE(rcd.points.size(), 5);
-        QCOMPARE(rcd.points[2].ioa, quint32(0x4014)); QCOMPARE(rcd.points[4].type, 4);
-        const auto excel = MasterStationPointImport::read(f.master());
-        QVERIFY2(excel.error.isEmpty(), qPrintable(excel.error)); QCOMPARE(excel.points.size(), 3);
-        QCOMPARE(excel.points[1].ioa, quint32(0x4001));
-        for (const QString &path : {QString("/missing/points.rcd"), f.write("bad.rcd", "not a point table"),
-                                   f.write("empty.xlsx", {}), f.write("wrong.txt", "text")}) {
-            const auto failed = MasterStationPointImport::read(path);
-            QVERIFY(!failed.error.isEmpty()); QVERIFY(failed.points.isEmpty());
-        }
-        QFile source(f.rcd()); QVERIFY(source.open(QIODevice::ReadOnly)); const auto bytes = source.readAll();
-        const auto duplicate = MasterStationPointImport::read(f.write("duplicate.rcd", QByteArray(bytes).replace("# 2 3 ", "# 2 7 ")));
-        QVERIFY(duplicate.error.contains("重复")); QVERIFY(duplicate.points.isEmpty());
-        const auto invalid = MasterStationPointImport::read(f.write("invalid.rcd", QByteArray(bytes).replace("# 9 7 ", "# 9 16777216 ")));
-        QVERIFY(!invalid.error.isEmpty()); QVERIFY(invalid.points.isEmpty());
-        QByteArray boundary = "<!Entity=RCD>\n<遥信转发信息>\n@ sn yxNo reference des alias type negative timeTag priv\n";
-        for (int n=1; n<=10001; ++n) boundary += "# " + QByteArray::number(n) + " " + QByteArray::number(n) + " IED/Ref signal NULL SinglePoint Positive true NULL\n";
-        boundary += "</遥信转发信息>\n";
-        const auto tooMany = MasterStationPointImport::read(f.write("large.rcd", boundary));
-        QVERIFY(tooMany.error.contains("10000")); QVERIFY(tooMany.points.isEmpty());
-        boundary.replace("# 10001 10001 IED/Ref signal NULL SinglePoint Positive true NULL\n", "");
-        const auto maximum = MasterStationPointImport::read(f.write("maximum.rcd", boundary));
-        QVERIFY(maximum.error.isEmpty()); QCOMPARE(maximum.points.size(), 10000);
-        QFile large(f.source.filePath("oversize.rcd")); QVERIFY(large.open(QIODevice::WriteOnly)); QVERIFY(large.resize(64*1024*1024+1)); large.close();
-        QVERIFY(MasterStationPointImport::read(large.fileName()).error.contains("64 MiB"));
+        QVERIFY(!f.master().isEmpty()); QVERIFY(!f.rcd().isEmpty());
+        const auto missing = MasterStationPointImport::readProject(f.directory.path());
+        QVERIFY(!missing.error.isEmpty()); QVERIFY(missing.points.isEmpty());
+        QVERIFY(!QFileInfo::exists(f.directory.filePath("project.db")));
+        QVERIFY(f.init());
+        QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
+        // Neither a source file nor unregistered rows count as a committed import.
+        QVERIFY(query.exec("INSERT INTO master_point(project_id,master_point_no,name,point_type,ioa) VALUES(1,1,'unregistered',1,7)"));
+        const auto unregistered = MasterStationPointImport::readProject(f.directory.path());
+        QVERIFY(unregistered.error.contains("数据导入")); QVERIFY(unregistered.points.isEmpty());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM project_file").toInt(), 0);
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_point").toInt(), 1);
+        const auto &meta = MasterStationMonitor::staticMetaObject;
+        QCOMPARE(meta.indexOfMethod("loadPointTable(QUrl)"), -1);
+        QCOMPARE(meta.indexOfMethod("loadProjectPointTable(int)"), -1);
     }
     void pointNamesAndUnreceivedValues()
     {
@@ -514,7 +508,7 @@ private slots:
         QCOMPARE(model.data(model.index(0), Qt::UserRole+6).toULongLong(), 0ULL);
         QCOMPARE(model.data(model.index(0), Qt::UserRole+8).toString(), QString("信号A"));
     }
-    void standalonePointTableSession()
+    void importedPointTableSession()
     {
         ProjectFixture f; QVERIFY(f.init());
         ChannelConfigStore configs; configs.setDatabase(f.db); configs.createTables();
@@ -522,22 +516,40 @@ private slots:
         ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto *n = network(imports); QTRY_VERIFY(n->ready());
         auto *monitor = qobject_cast<MasterStationMonitor *>(imports.masterMonitor()); QVERIFY(monitor);
-        monitor->loadPointTable(QUrl::fromLocalFile(f.rcd()));
-        QVERIFY(monitor->loading()); monitor->loadPointTable(QUrl::fromLocalFile(f.master()));
-        QTRY_COMPARE(monitor->count(), 5);
-        QCOMPARE(monitor->source(), QString("points.rcd")); QVERIFY(!imports.canImportCime());
-        monitor->search("信号A"); QCOMPARE(monitor->table()->rowCount(), 1); monitor->search("");
-        monitor->loadPointTable(QUrl::fromLocalFile(f.write("bad.rcd", "bad")));
-        QTRY_VERIFY(!monitor->loading()); QCoreApplication::processEvents();
-        QCOMPARE(monitor->count(), 5); QCOMPARE(monitor->source(), QString("points.rcd"));
-        monitor->loadPointTable(QUrl("https://example.com/points.rcd")); QVERIFY(monitor->message().contains("本地"));
-        monitor->clear(); QCOMPARE(monitor->count(), 5);
-        QVERIFY(q.exec("SELECT COUNT(*) FROM project_file")); QVERIFY(q.next()); QCOMPARE(q.value(0).toInt(), 0);
-        QVERIFY(q.exec("SELECT COUNT(*) FROM master_point")); QVERIFY(q.next()); QCOMPARE(q.value(0).toInt(), 0);
-        monitor->loadPointTable(QUrl::fromLocalFile(f.master()));
-        imports.closeProject(); QVERIFY(!imports.hasProject());
-        QTRY_VERIFY(!monitor->loading()); QCoreApplication::processEvents();
+        QTRY_VERIFY(!imports.busy());
         QCOMPARE(monitor->count(), 0); QVERIFY(monitor->source().isEmpty());
+        QVERIFY(monitor->message().contains("数据导入"));
+        QVERIFY(imports.canImportPointTable()); QVERIFY(!imports.canImportCime());
+        imports.prepareImport(2, QUrl::fromLocalFile(f.rcd()));
+        QTRY_VERIFY(imports.awaitingConfirmation()); imports.confirmImport({}, {10,20,30,40});
+        QTRY_VERIFY(!imports.busy() && !monitor->loading());
+        QCOMPARE(monitor->count(), 0); QVERIFY(monitor->source().isEmpty());
+        imports.prepareImport(4, QUrl::fromLocalFile(f.master()));
+        QTRY_VERIFY(imports.awaitingConfirmation()); imports.confirmImport({}, {100,200,300});
+        QTRY_VERIFY(!imports.busy() && !monitor->loading()); QTRY_COMPARE(monitor->count(), 3);
+        QVERIFY(monitor->source().contains("主站点表"));
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0,0), Qt::UserRole+2).toUInt(), 101u);
+        monitor->search("遥测信号"); QCOMPARE(monitor->table()->rowCount(), 1); monitor->search("");
+        const auto files = f.rows("SELECT * FROM project_file ORDER BY id");
+        const auto points = f.rows("SELECT * FROM master_point ORDER BY id");
+        imports.prepareImport(4, QUrl::fromLocalFile(f.write("empty.xlsx", {})));
+        QTRY_VERIFY(!imports.busy()); QVERIFY(!imports.awaitingConfirmation()); QVERIFY(!imports.error().isEmpty());
+        QCOMPARE(monitor->count(), 3); QCOMPARE(f.rows("SELECT * FROM project_file ORDER BY id"), files);
+        // Changing or deleting the original file cannot alter the saved definitions.
+        QVERIFY(!f.write("master.xlsx", "corrupt source").isEmpty());
+        imports.refresh(); QTRY_VERIFY(!imports.busy() && !monitor->loading()); QTRY_COMPARE(monitor->count(), 3);
+        monitor->clear(); QCOMPARE(monitor->count(), 3);
+        QCOMPARE(f.rows("SELECT * FROM master_point ORDER BY id"), points);
+        QCOMPARE(f.rows("SELECT * FROM project_file ORDER BY id"), files);
+        // A replacement can change definitions only after the data import commits.
+        imports.prepareImport(4, QUrl::fromLocalFile(f.master()));
+        QTRY_VERIFY(imports.awaitingConfirmation()); QCOMPARE(monitor->count(), 3);
+        QCOMPARE(monitor->table()->data(monitor->table()->index(0,0), Qt::UserRole+2).toUInt(), 101u);
+        imports.confirmImport({}, {50,60,70});
+        QTRY_VERIFY(!imports.busy() && !monitor->loading());
+        QTRY_COMPARE(monitor->table()->data(monitor->table()->index(0,0), Qt::UserRole+2).toUInt(), 51u);
+        imports.closeProject(); QVERIFY(!imports.hasProject());
+        QTRY_VERIFY(!monitor->loading()); QCOMPARE(monitor->count(), 0); QVERIFY(monitor->source().isEmpty());
     }
     void masterMonitorSession()
     {
@@ -557,7 +569,6 @@ private slots:
         QTRY_VERIFY(peer->bytesAvailable()>=6); peer->readAll();
         peer->write(QByteArray::fromHex("68040b000000")); peer->flush();
         QTRY_VERIFY(monitor->connected());
-        monitor->loadPointTable(QUrl::fromLocalFile(f.rcd())); QVERIFY(!monitor->loading()); QVERIFY(monitor->message().contains("断开"));
         peer->write(QByteArray::fromHex("680e0000000001010300010001000001")); peer->flush();
         QTRY_COMPARE(monitor->count(), 1);
         QCOMPARE(monitor->table()->data(monitor->table()->index(0, 0), Qt::UserRole+3).toString(), QString("1"));
@@ -569,13 +580,16 @@ private slots:
         monitor->search("遥测"); QCOMPARE(monitor->table()->rowCount(), 1);
         monitor->search("missing"); QCOMPARE(monitor->table()->rowCount(), 0);
         monitor->search(""); QCOMPARE(monitor->table()->rowCount(), 2);
-        workflow.setCurrentPage(3);
+        workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
         QQmlApplicationEngine engine; QList<QQmlError> warnings;
         connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &items) { warnings += items; });
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
         QTRY_VERIFY(find(window->contentItem(), "page_master_monitor"));
+        QVERIFY(!find(window->contentItem(), "btn_master_import"));
+        QVERIFY(!find(window->contentItem(), "btn_master_project_points"));
+        QVERIFY(find(window->contentItem(), "btn_master_data_import"));
         QTest::qWait(100); workflow.setTheme(2); QCoreApplication::processEvents();
         QVERIFY2(warnings.isEmpty(), warnings.isEmpty() ? "" : qPrintable(warnings.first().toString()));
         peer->readAll(); monitor->interrogate(); QTRY_VERIFY(peer->bytesAvailable()>0);
@@ -660,7 +674,7 @@ private slots:
     {
         ProjectFixture f; QVERIFY(configure(f)); ImportPageState imports; WorkflowState workflow;
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); auto *n = network(imports); QTRY_VERIFY(n->ready());
-        fillServer(n); workflow.setCurrentPage(2);
+        fillServer(n); workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(2);
         QQmlApplicationEngine engine; QList<QQmlError> warnings;
         connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &items) { warnings += items; });
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});

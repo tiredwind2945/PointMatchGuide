@@ -46,6 +46,7 @@ public:
     bool serverReady() const;
     bool receiverReady() const;
     bool canStart() const;
+    bool hasData() const;
     bool requiresTestValue() const;
     QString startHint() const;
     QString message() const { return m_message; }

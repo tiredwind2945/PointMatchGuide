@@ -10,6 +10,10 @@ class QmlPointMatchTransport final : public PointMatchTransport
     Q_OBJECT
 public:
     explicit QmlPointMatchTransport(NetworkPageState *network, QObject *parent = nullptr);
+    bool isAsyncPointReady(const QString &, int) const override;
+    PointMatchReadiness asyncPointReadiness(const QString &, int) const override;
+    quint64 requestUpdate(const QString &, int, const QVariant &, const QDateTime &) override;
+    void cancelUpdate(quint64) override;
     void setPoints(const QVector<PointMappingRecord> &points);
     bool is104Connected() const override;
     int commonAddress() const override;
@@ -30,5 +34,7 @@ private:
     void bindServer();
     NetworkPageState *m_network;
     QHash<QString, PointMappingRecord> m_points;
+    QHash<quint64,QPair<QString,QVariant>> m_pending;
+    QHash<QString,bool> m_gatewayValues;
     QHash<quint64, PowerComm::Iec61850::AssociationInfo> m_sessions;
 };

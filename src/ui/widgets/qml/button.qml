@@ -25,8 +25,8 @@ Controls.Button {
     palette.windowText: primary ? "white" : colors.accent
     background: Rectangle {
         radius: 6
-        color: control.primary ? (control.down ? Qt.darker(control.colors.accent, 1.2) : control.hovered ? Qt.lighter(control.colors.accent, 1.1) : control.colors.accent)
-            : control.down || control.hovered || control.checked ? (control.colors.dark ? "#294363" : "#edf3ff")
+        color: control.primary ? (control.down ? Qt.darker(control.colors.primaryFill, 1.2) : control.hovered ? Qt.lighter(control.colors.primaryFill, 1.1) : control.colors.primaryFill)
+            : control.down || control.hovered || control.checked ? (control.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f"))
             : control.flat ? "transparent" : control.colors.surface
         border.color: control.activeFocus || control.outlined ? control.colors.accent
             : control.primary ? color : control.flat ? "transparent" : control.colors.edge

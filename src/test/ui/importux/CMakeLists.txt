@@ -29,6 +29,7 @@ add_executable(pmg_importux_test
     ${PMG_IMPORT_SOURCE}/projectdata/mapping/mappingrebuild.cpp
     ${PMG_IMPORT_SOURCE}/report/excelreportwriter.cpp
     ${PMG_IMPORT_SOURCE}/store/facade/dbmanager.cpp
+    ${PMG_IMPORT_SOURCE}/pointmatch/masterstationsimulation/store/preacceptancestore.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/matching/refmatcher.cpp
     ${PMG_IMPORT_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
     ${PMG_IMPORT_SOURCE}/projectdata/matching/gatewaynetworkpolicy.cpp

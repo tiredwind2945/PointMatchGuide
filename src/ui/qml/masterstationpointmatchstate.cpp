@@ -1,0 +1,401 @@
+#include "masterstationpointmatchstate.h"
+#include "importpagestate.h"
+#include "networkpagestate.h"
+#include "qmlpointmatchtransport.h"
+#include "reportpagestate.h"
+#include "pointmatch/common/core/projectmode.h"
+#include "pointmatch/masterstationpointmatch/core/masterstationmappingpolicy.h"
+#include <QtConcurrentRun>
+#include <QDir>
+namespace
+{
+QString key(int type, quint32 ioa)
+{
+    return QString::number(type) + ":" + QString::number(ioa);
+}
+QString statusText(const QString& status)
+{
+    if (status == "UPDATED")
+        return QStringLiteral("模型已更新");
+    if (status == "PAUSED")
+        return QStringLiteral("暂停未转发");
+    return status;
+}
+const QStringList headers = { "序号", "类型", "RCD点号", "RCD点名", "接收值", "转换值", "IED",
+    "61850 Reference", "104品质", "状态", "说明", "时间" };
+}
+MasterStationPointMatchState::MasterStationPointMatchState(
+    ImportPageState* imports, PointMatchTransport* transport)
+    : QObject(imports)
+    , m_imports(imports)
+    , m_transport(transport
+              ? transport
+              : new QmlPointMatchTransport(qobject_cast<NetworkPageState*>(imports->network()), this))
+    , m_protocol(qobject_cast<QmlPointMatchTransport*>(m_transport))
+    , m_engine(m_transport)
+    , m_model(this)
+    , m_filter(this)
+{
+    m_filter.setSourceModel(&m_model);
+    connect(imports, &ImportPageState::projectChanged, this, &MasterStationPointMatchState::reload);
+    connect(imports->accounts(), &AccountState::changed, this, &MasterStationPointMatchState::changed);
+    connect(m_transport, &PointMatchTransport::channelStateChanged, this,
+        [this]
+        {
+            if (m_ready && !busy())
+            {
+                const auto previous = m_model.rows();
+                m_engine.setMappings(m_snapshot.mappings);
+                populate();
+                for (const auto& row : previous)
+                    if (row.status != "PENDING" && row.status != "UNMAPPED")
+                        m_model.apply(row);
+            }
+            emit changed();
+        });
+    connect(&m_reader, &QFutureWatcher<MasterStationSnapshot>::finished, this,
+        [this]
+        {
+            m_loading = false;
+            if (m_readGeneration != m_generation)
+            {
+                reload();
+                return;
+            }
+            m_snapshot = m_reader.result();
+            m_ready = m_snapshot.error.isEmpty();
+            m_message = m_snapshot.error;
+            if (m_protocol)
+                m_protocol->setPoints(m_snapshot.mappings);
+            m_engine.setMappings(m_snapshot.mappings);
+            populate();
+            for (const auto& r : m_snapshot.results)
+                apply(r);
+            emit changed();
+        });
+    connect(&m_writer, &QFutureWatcher<MasterStationWriteResult>::finished, this,
+        [this]
+        {
+            m_writing = false;
+            const auto r = m_writer.result();
+            if (!r.error.isEmpty())
+            {
+                m_persistenceFailed = true;
+                m_starting = false;
+                m_stopping = true;
+                m_finishState = "PERSISTENCE_FAILED";
+                m_engine.stop();
+                // The write transaction rolled back. Retain its records and lock until retry succeeds.
+                m_pending = m_request.results + m_pending;
+                if (!m_runId)
+                {
+                    m_stopping = false;
+                    m_lock.reset();
+                }
+                m_message = r.error + QStringLiteral(" 已停止派发；请修复数据库后重试保存。");
+            }
+            else if (m_starting)
+            {
+                m_runId = r.runId;
+                m_starting = false;
+                if (m_stopping)
+                    flush();
+                else
+                {
+                    QString error;
+                    if (!m_engine.start(&error))
+                    {
+                        m_message = error;
+                        m_stopping = true;
+                        m_finishState = "STOPPED";
+                        flush();
+                    }
+                }
+            }
+            else if (m_stopping && m_pending.isEmpty() && m_finishState.isEmpty())
+            {
+                m_runId = 0;
+                m_stopping = false;
+                m_persistenceFailed = false;
+                m_lock.reset();
+                m_message = m_request.finishState == "PERSISTENCE_FAILED"
+                    ? QStringLiteral("记录已重试保存，批次因持久化故障停止。")
+                    : QStringLiteral("转发已结束，记录已保存。");
+                emit resultsSaved();
+            }
+            else
+                flush();
+            if (m_stopServices && !busy())
+            {
+                m_stopServices = false;
+                qobject_cast<NetworkPageState*>(m_imports->network())->finishStopServices();
+            }
+            emit changed();
+        });
+    connect(&m_engine, &MasterStationPointMatchEngine::pointProcessed, this,
+        [this](const auto& r)
+        {
+            apply(r);
+            ++m_received;
+            if (r.status == "UPDATED")
+                ++m_updated;
+            else if (r.status == "PAUSED")
+                ++m_paused;
+            else
+                ++m_failed;
+            m_pending.append(r);
+            if (m_pending.size() > 4096)
+            {
+                m_message = QStringLiteral("记录写入积压，已停止转发。");
+                stop();
+            }
+            flush();
+            emit changed();
+        });
+    connect(&m_engine, &MasterStationPointMatchEngine::stateChanged, this,
+        [this](const QString& state)
+        {
+            if (!m_persistenceFailed)
+                m_message = state;
+            if (!running() && m_runId)
+            {
+                m_stopping = true;
+                if (m_finishState.isEmpty())
+                    m_finishState = state.contains("断开") ? "INTERRUPTED" : "STOPPED";
+                flush();
+            }
+            emit changed();
+        });
+}
+MasterStationPointMatchState::~MasterStationPointMatchState()
+{
+    disconnect(&m_engine, nullptr, this, nullptr);
+    m_reader.waitForFinished();
+    m_engine.stop();
+    m_writer.waitForFinished();
+    if (m_writer.future().resultCount() > 0)
+    {
+        const auto out = m_writer.result();
+        if (m_starting && out.error.isEmpty())
+            m_runId = out.runId;
+        if (m_writing && !out.error.isEmpty())
+            m_pending = m_request.results + m_pending;
+    }
+    if (m_runId)
+    {
+        MasterStationWrite r;
+        r.runId = m_runId;
+        r.results = m_pending;
+        r.finishState = "INTERRUPTED";
+        MasterStationRepository::write(m_imports->projectDirectory(), r);
+    }
+}
+bool MasterStationPointMatchState::supported() const
+{
+    return m_imports->projectModeId() == QLatin1String(ProjectMode::kMasterStationPointMatch);
+}
+bool MasterStationPointMatchState::canStart() const
+{
+    return supported() && m_ready && !busy() && !m_imports->busy()
+        && !qobject_cast<ReportPageState*>(m_imports->report())->exporting()
+        && m_imports->accounts()->canOperate() && m_engine.validMappingCount() > 0
+        && m_transport->is104Connected() && m_transport->is61850ServerRunning()
+        && m_transport->hasRequiredReportReceivers();
+}
+QString MasterStationPointMatchState::counts() const
+{
+    return QStringLiteral("点表 %1 · 正式接收 %2 · 模型更新 %3 · 异常 %4 · 暂停收到 %5")
+        .arg(m_snapshot.points.size())
+        .arg(m_received)
+        .arg(m_updated)
+        .arg(m_failed)
+        .arg(m_paused);
+}
+void MasterStationPointMatchState::reload()
+{
+    if (m_runId || m_writing || running())
+        return;
+    ++m_generation;
+    m_ready = false;
+    m_imports->accounts()->invalidate(this);
+    if (m_loading)
+        return;
+    m_snapshot = { };
+    m_model.load(headers, { });
+    if (!supported())
+    {
+        emit changed();
+        return;
+    }
+    m_loading = true;
+    m_readGeneration = m_generation;
+    const auto path = m_imports->projectDirectory();
+    m_reader.setFuture(QtConcurrent::run([path] { return MasterStationRepository::read(path); }));
+    emit changed();
+}
+void MasterStationPointMatchState::populate()
+{
+    QVector<PointMatchTableRow> rows;
+    m_rowsByAddress.clear();
+    QHash<QString, int> executableCounts;
+    QHash<int, QVector<PointMappingRecord>> mappings;
+    for (const auto& m : m_snapshot.mappings)
+    {
+        mappings[m.rcdPointId].append(m);
+        if (isMasterStationMappingExecutable(m, m_transport->commonAddress()))
+            ++executableCounts[key(m.rcdPointType, normalize104Ioa(m.rcdPointType, m.rcdPointNo))];
+    }
+    for (const auto& p : m_snapshot.points)
+    {
+        const auto candidates = mappings.value(p.id);
+        const auto m = candidates.value(0);
+        const auto address = key(p.pointType, normalize104Ioa(p.pointType, p.pointNo));
+        const bool ambiguous = candidates.size() > 1 || executableCounts.value(address) > 1;
+        const bool executable = !ambiguous && candidates.size() == 1
+            && isMasterStationMappingExecutable(m, m_transport->commonAddress());
+        QString reason;
+        if (ambiguous)
+            reason = QStringLiteral("映射歧义");
+        else if (!m.masterPointId)
+            reason = QStringLiteral("缺少主站关联");
+        else if (!m.scdPointId)
+            reason = QStringLiteral("缺少 SCD 关联");
+        else if (!executable)
+            reason = QStringLiteral("类型、公共地址、变比或映射状态无效");
+        PointMatchTableRow row;
+        row.key = address + ":" + QString::number(p.id);
+        m_rowsByAddress[address].append(row.key);
+        row.type = p.pointType;
+        row.status = executable ? "PENDING" : "UNMAPPED";
+        row.cells = { QString::number(rows.size() + 1), pointTypeName(p.pointType),
+            QString::number(p.pointNo), p.name, "", "", m.iedName, m.scdReference, "",
+            executable ? QStringLiteral("待接收") : QStringLiteral("不可转发"), reason, "" };
+        rows.append(row);
+    }
+    m_model.load(headers, rows);
+}
+void MasterStationPointMatchState::apply(const MasterStationPointMatchResult& r)
+{
+    const auto address = key(r.pointType, r.ioa);
+    auto keys = m_rowsByAddress.value(address);
+    if (keys.isEmpty())
+        keys.append(address + ":unknown");
+    for (const auto& rowKey : keys)
+    {
+        auto row = m_model.row(rowKey);
+        if (row.key.isEmpty())
+        {
+            row.key = rowKey;
+            row.type = r.pointType;
+            row.cells = QStringList { "", pointTypeName(r.pointType), "",
+                QStringLiteral("未知 IOA %1").arg(r.ioa), "", "", "", "", "", "", "", "" };
+        }
+        row.status = r.status;
+        row.cells[4] = r.receivedValue;
+        row.cells[5] = r.convertedValue;
+        if (!r.iedName.isEmpty())
+            row.cells[6] = r.iedName;
+        if (!r.reference.isEmpty())
+            row.cells[7] = r.reference;
+        row.cells[8] = QStringLiteral("0x%1").arg(r.quality, 2, 16, QChar('0'));
+        row.cells[9] = statusText(r.status);
+        row.cells[10] = r.reason;
+        row.cells[11] = r.timestamp.toString("yyyy-MM-dd HH:mm:ss.zzz");
+        m_model.apply(row);
+    }
+}
+void MasterStationPointMatchState::start()
+{
+    if (!canStart())
+        return;
+    if (!m_imports->accounts()->authorize(this, "START_MASTER_STATION_ACCEPTANCE",
+            QStringLiteral("开始主厂站 104 接收转 61850"), [this] { start(); }))
+        return;
+    m_lock = std::make_unique<QLockFile>(QDir(m_imports->projectDirectory()).filePath(".qmlimport.lock"));
+    m_lock->setStaleLockTime(0);
+    if (!m_lock->tryLock(0))
+    {
+        m_lock.reset();
+        m_message = QStringLiteral("工程正在执行其他任务。");
+        emit changed();
+        return;
+    }
+    m_received = m_updated = m_failed = m_paused = 0;
+    m_stopping = false;
+    m_persistenceFailed = false;
+    m_finishState.clear();
+    m_pending.clear();
+    m_starting = true;
+    m_writing = true;
+    MasterStationWrite r;
+    r.begin = true;
+    m_request = r;
+    const auto path = m_imports->projectDirectory();
+    m_writer.setFuture(QtConcurrent::run([path, r] { return MasterStationRepository::write(path, r); }));
+    emit changed();
+}
+void MasterStationPointMatchState::flush()
+{
+    if (m_writing || !m_runId)
+        return;
+    if (m_persistenceFailed)
+        return;
+    if (m_pending.isEmpty() && m_finishState.isEmpty())
+        return;
+    MasterStationWrite r;
+    r.runId = m_runId;
+    r.results = std::move(m_pending);
+    m_pending.clear();
+    if (m_stopping)
+    {
+        r.finishState = m_finishState;
+        m_finishState.clear();
+    }
+    m_request = r;
+    m_writing = true;
+    const auto path = m_imports->projectDirectory();
+    m_writer.setFuture(QtConcurrent::run([path, r] { return MasterStationRepository::write(path, r); }));
+}
+void MasterStationPointMatchState::pause()
+{
+    if (!m_imports->accounts()->check())
+        return;
+    if (paused())
+        m_engine.resume();
+    else
+        m_engine.pause();
+}
+void MasterStationPointMatchState::stop()
+{
+    m_imports->accounts()->invalidate(this);
+    m_persistenceFailed = false;
+    m_stopping = true;
+    if (m_finishState.isEmpty())
+        m_finishState = "STOPPED";
+    m_engine.stop();
+    flush();
+    emit changed();
+}
+void MasterStationPointMatchState::stopServices()
+{
+    m_stopServices = true;
+    m_finishState = "INTERRUPTED";
+    stop();
+    if (!executing())
+    {
+        m_stopServices = false;
+        qobject_cast<NetworkPageState*>(m_imports->network())->finishStopServices();
+    }
+}
+void MasterStationPointMatchState::clear()
+{
+    if (busy() || !m_imports->accounts()->check())
+        return;
+    populate();
+    m_received = m_updated = m_failed = m_paused = 0;
+    emit changed();
+}
+void MasterStationPointMatchState::filter(int type, const QString& s, bool f)
+{
+    m_filter.filter(type, s, f);
+}

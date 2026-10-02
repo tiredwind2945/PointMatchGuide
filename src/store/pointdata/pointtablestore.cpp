@@ -419,7 +419,7 @@ int PointTableStore::saveRcdMergedMember(int projectId, int rcdPointId, int sequ
     return query.lastInsertId().toInt();
 }
 
-QVector<RcdMergedMemberRecord> PointTableStore::loadRcdMergedMembers(int projectId)
+QVector<RcdMergedMemberRecord> PointTableStore::loadRcdMergedMembers(int projectId, QString *error)
 {
     QVector<RcdMergedMemberRecord> result;
     QSqlQuery query(m_db);
@@ -428,6 +428,7 @@ QVector<RcdMergedMemberRecord> PointTableStore::loadRcdMergedMembers(int project
                   "ORDER BY rcd_point_id, sequence_no, id");
     query.addBindValue(projectId);
     if (!query.exec()) {
+        if (error) *error = query.lastError().text();
         qWarning() << "Load RCD merged members failed:" << query.lastError().text();
         return result;
     }
@@ -576,15 +577,15 @@ QVector<MasterPointRecord> PointTableStore::loadMasterPoints(int /*projectId*/)
 }
 
 
-QVector<MasterPointRecord> PointTableStore::loadAllMasterPoints()
+QVector<MasterPointRecord> PointTableStore::loadAllMasterPoints(QString *error)
 {
     QVector<MasterPointRecord> result;
     QSqlQuery query(m_db);
-    query.exec(
+    if (!query.exec(
         "SELECT id, project_id, master_point_no, name, description,"
         "  point_type, ioa, asdu, ratio, remark"
         " FROM master_point ORDER BY master_point_no"
-    );
+    )) { if (error) *error = query.lastError().text(); return {}; }
 
     while (query.next()) {
         MasterPointRecord r;

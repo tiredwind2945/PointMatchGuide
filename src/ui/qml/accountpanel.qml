@@ -91,7 +91,7 @@ Item {
                         id: accountTab
                         required property string modelData
                         text: modelData
-                        background: Rectangle { radius: 5; color: accountTab.checked ? (panel.colors.dark ? "#294363" : "#eaf1ff") : panel.colors.surface; border.color: panel.colors.edge }
+                        background: Rectangle { radius: 5; color: accountTab.checked ? (panel.colors.themeColor("#164b8b", "#eaf2ff", "#1c2b3f")) : panel.colors.surface; border.color: panel.colors.edge }
                         contentItem: Text { text: accountTab.text; color: accountTab.checked ? panel.colors.accent : panel.colors.muted; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.bold: accountTab.checked }
                     }
                 }

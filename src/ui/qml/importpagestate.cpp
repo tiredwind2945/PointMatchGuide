@@ -1,8 +1,14 @@
 #include "importpagestate.h"
+#include "mappingpagestate.h"
+#include "preacceptancestate.h"
+#include "masterstationcommandstate.h"
+#include "filecomparisonstate.h"
 #include "filecontentstate.h"
 #include "validationpagestate.h"
 #include "networkpagestate.h"
 #include "simulationpagestate.h"
+#include "masterstationpointmatchstate.h"
+#include "sequencemanualstate.h"
 #include "reportpagestate.h"
 #include "projectmanagementstate.h"
 #include "masterstationmonitor.h"
@@ -12,6 +18,7 @@
 #include <QDateTime>
 #include <QTimeZone>
 #include <QFileInfo>
+#include "ui/context/workflowprerequisites.h"
 
 QObject *ImportPageState::fileContent() const { return m_fileContent; }
 
@@ -23,15 +30,42 @@ QObject *ImportPageState::projects() const { return m_projects; }
 
 QObject *ImportPageState::report() const { return m_report; }
 
+QObject *ImportPageState::preAcceptance() const {return m_preAcceptance;}
+QObject *ImportPageState::mappings() const {return m_mappings;}
+QObject *ImportPageState::fileComparison() const {return m_fileComparison;}
+QObject *ImportPageState::masterPointMatch() const { return m_masterPointMatch; }
+QObject *ImportPageState::sequenceManual() const { return m_sequenceManual; }
+bool ImportPageState::pointMatchBusy() const { return (m_preAcceptance && m_preAcceptance->executing()) || (m_mappings && m_mappings->writing()) || (m_fileComparison && m_fileComparison->exporting()) || (m_validation && m_validation->exporting()) || (m_simulation && m_simulation->busy()) || (m_masterPointMatch && m_masterPointMatch->executing()) || (m_sequenceManual && m_sequenceManual->executing()); }
+
 QObject *ImportPageState::simulation() const { return m_simulation; }
 
 QObject *ImportPageState::network() const { return m_network; }
 
 QObject *ImportPageState::validation() const { return m_validation; }
 
-ImportPageState::ImportPageState(QObject *parent) : QObject(parent), m_fileContent(new FileContentState(this)), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
+ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTransport, PointMatchTransport *sequenceTransport, PointMatchTransport *preAcceptanceTransport) : QObject(parent), m_fileContent(new FileContentState(this)), m_accounts(new AccountState(this)), m_validation(new ValidationPageState(this)), m_network(new NetworkPageState(this)), m_simulation(new SimulationPageState(this)), m_masterPointMatch(new MasterStationPointMatchState(this,masterTransport)), m_sequenceManual(new SequenceManualState(this,sequenceTransport)), m_preAcceptance(new PreAcceptanceState(this,preAcceptanceTransport)), m_report(new ReportPageState(this)), m_projects(new ProjectManagementState(this)), m_masterMonitor(new MasterStationMonitor(this))
 {
-    m_accounts->setLogoutGuard([this]{return !hasProject() && !busy() && !m_network->protectsProject() && !m_simulation->busy() && !m_report->busy() && !m_validation->running() && !m_masterMonitor->loading();});
+    connect(this, &ImportPageState::projectChanged, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_validation, &ValidationPageState::changed, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_simulation, &SimulationPageState::changed, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_masterPointMatch, &MasterStationPointMatchState::changed, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_sequenceManual, &SequenceManualState::changed, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_preAcceptance, &PreAcceptanceState::changed, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_report, &ReportPageState::changed, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_network, &NetworkPageState::changed, this, &ImportPageState::workflowNavigationChanged);
+    connect(m_preAcceptance,&PreAcceptanceState::changed,this,&ImportPageState::busyChanged);
+    connect(qobject_cast<MasterStationCommandState*>(m_masterMonitor->commands()),&MasterStationCommandState::executionObserved,m_preAcceptance,&PreAcceptanceState::commandObserved);
+    m_mappings=new MappingPageState(this);m_fileComparison=new FileComparisonState(this);
+    connect(m_mappings,&MappingPageState::changed,this,&ImportPageState::busyChanged);
+    connect(m_mappings,&MappingPageState::mappingsChanged,this,&ImportPageState::projectChanged);
+    connect(m_masterPointMatch, &MasterStationPointMatchState::changed, this, &ImportPageState::busyChanged);
+    connect(m_sequenceManual, &SequenceManualState::changed, this, &ImportPageState::busyChanged);
+    connect(m_network, &NetworkPageState::servicesStopRequested, this, [this]{
+        if(projectModeId()==QLatin1String(ProjectMode::kMasterStationSimulation))m_preAcceptance->stopServices();
+        else if(projectModeId()==QLatin1String(ProjectMode::kMasterStationPointMatch))m_masterPointMatch->stopServices();
+        else if(projectModeId()==QLatin1String(ProjectMode::kSequenceForwarding))m_sequenceManual->stopServices();
+    });
+    m_accounts->setLogoutGuard([this]{return !hasProject() && !busy() && !m_network->protectsProject() && !pointMatchBusy() && !m_report->busy() && !m_validation->running() && !m_masterMonitor->loading();});
     connect(m_accounts, &AccountState::changed, this, &ImportPageState::busyChanged);
     connect(m_projects, &ProjectManagementState::changed, this, &ImportPageState::busyChanged);
     connect(&m_watcher, &QFutureWatcher<ProjectImportOverview>::finished, this, [this] {
@@ -110,10 +144,15 @@ ImportPageState::~ImportPageState()
     // and before the engineering snapshot members are destroyed.
     delete m_masterMonitor;
     m_masterMonitor = nullptr;
+    delete m_mappings;m_mappings=nullptr;
+    delete m_fileComparison;m_fileComparison=nullptr;
     delete m_projects;
     m_projects = nullptr;
     delete m_report; // Finish exports before their engineering session is destroyed.
     m_report = nullptr;
+    delete m_preAcceptance;m_preAcceptance=nullptr;
+    delete m_masterPointMatch; m_masterPointMatch=nullptr;
+    delete m_sequenceManual; m_sequenceManual=nullptr;
     delete m_simulation; // Stop the engine while its protocol dependencies still exist.
     m_simulation = nullptr;
     // Reader captures only a path and owns its worker-thread SQL connection.
@@ -136,6 +175,26 @@ QString ImportPageState::projectMode() const
     return ProjectMode::isValid(m_overview.mode)
         ? ProjectMode::displayName(m_overview.mode)
         : QStringLiteral("未知模式（%1）").arg(m_overview.mode);
+}
+
+QVariantList ImportPageState::workflowNavigation() const
+{
+    WorkflowPrerequisites state;
+    state.hasProject = hasProject();
+    state.mode = projectModeId();
+    for (const auto &file : m_overview.files)
+        state.fileTypes.insert(file.value("file_type").toInt());
+    state.simulationAvailable = state.mode == QLatin1String(ProjectMode::kMasterStationSimulation)
+        ? m_preAcceptance->hasData() : state.mode == QLatin1String(ProjectMode::kMasterStationPointMatch)
+        ? m_masterPointMatch->hasData() : state.mode == QLatin1String(ProjectMode::kSequenceForwarding)
+        ? m_sequenceManual->hasData() : m_simulation->hasData();
+    state.reportAvailable = m_report->hasData();
+    state.validationCompleted = m_validation->completed();
+    const auto summary = m_report->summary();
+    state.executionCompleted = state.reportAvailable && summary.value("total").toInt() > 0
+        && summary.value("executed").toInt() == summary.value("total").toInt();
+    state.reportExported = !m_report->exportedPath().isEmpty();
+    return state.navigation();
 }
 
 bool ImportPageState::canImportCime() const
@@ -209,12 +268,12 @@ void ImportPageState::setError(const QString &error)
 void ImportPageState::openProject(const QUrl &directory) { readProject(directory, true); }
 
 bool ImportPageState::canManageProject() const
-{ return m_accounts->ready() && !m_accounts->locked() && !m_busy && !m_network->protectsProject() && !m_simulation->busy() && !m_report->exporting() && !m_projects->creating(); }
+{ return m_accounts->ready() && !m_accounts->locked() && !m_busy && !m_network->protectsProject() && !pointMatchBusy() && !m_report->exporting() && !m_projects->creating(); }
 
 void ImportPageState::readProject(const QUrl &directory, bool remember)
 {
     if (!m_accounts->check(true)) return;
-    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
     if (m_busy) return;
     if (!directory.isLocalFile()) {
         setError(QStringLiteral("请选择本机工程文件夹。"));
@@ -233,14 +292,14 @@ void ImportPageState::readProject(const QUrl &directory, bool remember)
 
 void ImportPageState::refresh()
 {
-    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
     if (hasProject()) readProject(QUrl::fromLocalFile(m_overview.directory), false);
 }
 
 void ImportPageState::closeProject()
 {
     if (!m_accounts->check(true)) return;
-    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
     if (m_importing) {
         setError(QStringLiteral("正在导入，请等待完成后关闭工程。"));
         return;
@@ -256,7 +315,7 @@ void ImportPageState::closeProject()
 void ImportPageState::importCime(const QUrl &sourceFile)
 {
     if (!m_accounts->check()) return;
-    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
     if (m_busy) return;
     if (!hasProject() || !sourceFile.isLocalFile()) {
         setError(QStringLiteral("请先打开工程并选择本机 CIME 文件。"));
@@ -311,7 +370,7 @@ QVariantList ImportPageState::offsetRows() const
 void ImportPageState::prepareImport(int type, const QUrl &sourceFile)
 {
     if (!m_accounts->check()) return;
-    if (m_network->protectsProject() || m_simulation->busy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
     if (m_busy) return;
     if (!hasProject() || !sourceFile.isLocalFile() || (type != 1 && type != 2 && type != 4)) {
         setError(QStringLiteral("请打开工程并选择有效的 SCD、RCD 或主站点表文件。")); return;

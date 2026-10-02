@@ -25,7 +25,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: text.length > 0
         text: page.imports.error
-        color: page.colors.dark ? "#ffaaaa" : "#b52c38"
+        color: page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
         wrapMode: Text.Wrap
     }
     Label { Layout.fillWidth: true; visible: text.length>0; text: page.imports.projects.historyError; color: page.colors.accent; wrapMode: Text.Wrap }
@@ -80,7 +80,7 @@ ColumnLayout {
                                 Layout.preferredWidth: 72
                                 Layout.preferredHeight: 72
                                 radius: 17
-                                color: page.colors.dark ? "#233852" : ["#eef5ff", "#ebfaf5", "#fdf8ee", "#f6f2ff"][card.index]
+                                color: page.colors.themeColor(["#153d73", "#124851", "#4b3d37", "#343969"][card.index], ["#eef5ff", "#ebfaf5", "#fdf8ee", "#f6f2ff"][card.index], "#181f27")
                                 Image {
                                     anchors.centerIn: parent
                                     width: 56; height: 56
@@ -166,7 +166,7 @@ ColumnLayout {
                                         radius: 5; color: page.colors.surface; border.color: page.colors.edge
                                         RowLayout {
                                             anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; anchors.topMargin: 4; anchors.bottomMargin: 4; spacing: 12
-                                            Rectangle { width: 16; height: 16; radius: 8; color: page.colors.dark ? "#294363" : "#eef5ff"
+                                            Rectangle { width: 16; height: 16; radius: 8; color: page.colors.themeColor("#164b8b", "#eef5ff", "#1c2b3f")
                                                 Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: ["#1677ff", "#00b982", "#f5a623", "#7950e8"][index] }
                                             }
                                             Label { text: modelData; font.pixelSize: 13; color: page.colors.muted }
@@ -198,8 +198,8 @@ ColumnLayout {
                             spacing: 8
                             Rectangle {
                                 implicitWidth: statusLabel.implicitWidth + 36; implicitHeight: 30; radius: 15
-                                color: card.modelData.loaded ? (page.colors.dark ? "#183f36" : "#e3f7ef") : (page.colors.dark ? "#482d36" : "#fff3e1")
-                                Label { id: statusLabel; anchors.centerIn: parent; text: card.modelData.loaded ? "已导入" : "待导入"; font.pixelSize: 15; color: card.modelData.loaded ? (page.colors.dark ? "#80dec0" : "#00a975") : (page.colors.dark ? "#ffacb5" : "#df890c") }
+                                color: card.modelData.loaded ? (page.colors.themeColor("#104b48", "#e5f7ee", "#153128")) : (page.colors.themeColor("#4b3d2c", "#fff4e3", "#392a14"))
+                                Label { id: statusLabel; anchors.centerIn: parent; text: card.modelData.loaded ? "已导入" : "待导入"; font.pixelSize: 15; color: card.modelData.loaded ? (page.colors.themeColor("#62e7b2", "#008a3d", "#58e58c")) : (page.colors.themeColor("#ffd082", "#c77800", "#ffae26")) }
                             }
                             Label { text: card.modelData.importTime || "尚未选择文件"; color: page.colors.muted; font.pixelSize: 13 }
                             Label { visible: card.modelData.loaded; text: "当前工程文件"; color: page.colors.ink; font.pixelSize: 13 }
@@ -422,7 +422,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: page.imports.error
-                color: page.colors.dark ? "#ffaaaa" : "#b52c38"
+                color: page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
                 wrapMode: Text.Wrap
             }
         }

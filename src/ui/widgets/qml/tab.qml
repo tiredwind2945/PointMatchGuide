@@ -19,7 +19,7 @@ Controls.Button {
         verticalAlignment: Text.AlignVCenter
     }
     background: Rectangle {
-        color: control.hovered ? (control.colors.dark ? "#294363" : "#e9eff8") : "transparent"
+        color: control.hovered ? (control.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
         border.color: control.focusBorder && control.activeFocus ? control.colors.accent : "transparent"
         Rectangle {
             anchors.bottom: parent.bottom

@@ -15,7 +15,7 @@ public:
     void setDatabase(const QSqlDatabase &db) { m_db = db; }
     void createTables();
 
-    SequenceForwardingConfig loadConfig(int projectId) const;
+    SequenceForwardingConfig loadConfig(int projectId, QString *error = nullptr) const;
     bool saveConfig(int projectId, const SequenceForwardingConfig &config);
 
     int beginRun(int projectId, int pointType, int totalCount,
@@ -33,15 +33,15 @@ public:
     bool markPointStarted(int runId, int queueIndex);
     bool saveResult(const SequenceForwardingResultRecord &result);
     bool saveAttempt(const SequenceForwardingAttemptRecord &attempt);
-    QVector<SequenceForwardingAttemptRecord> loadAttempts(int runId) const;
+    QVector<SequenceForwardingAttemptRecord> loadAttempts(int runId, QString *error = nullptr) const;
     /// 聚合工程内全部成功 attempt，恢复跨多轮的逐点验收进度。
     QHash<int, SequenceForwardingAcceptanceProgress> loadAcceptanceProgress(
-        int projectId) const;
+        int projectId, QString *error = nullptr) const;
     SequenceForwardingRunRecord loadLatestRun(int projectId) const;
     /// 按时间倒序读取可供报告页选择的历史运行。
-    QVector<SequenceForwardingRunRecord> loadRuns(int projectId, int limit = 100) const;
+    QVector<SequenceForwardingRunRecord> loadRuns(int projectId, int limit = 100, QString *error = nullptr) const;
     QVector<SequenceForwardingRunRecord> loadLatestRuns(int projectId) const;
-    QVector<SequenceForwardingResultRecord> loadResults(int runId) const;
+    QVector<SequenceForwardingResultRecord> loadResults(int runId, QString *error = nullptr) const;
     /// 工程重新打开时收口上次异常退出遗留的 RUNNING 运行。
     bool recoverInterruptedRuns(int projectId);
 

@@ -39,6 +39,7 @@ public:
     bool setMappingManualConfirmed(int mappingId, bool confirmed,
                                    const QString &operatorName);
     bool updateMappingCheckStatus(int mappingId, const QString &status);
+    bool resetMappingTestResult(int mappingId);
     bool updateMappingNotes(int mappingId, const QString &notes);
     /// 写回对点测试结果（状态/发送值/接收值/误差/时间）
     bool updateMappingTestResult(int mappingId, const QString &status,

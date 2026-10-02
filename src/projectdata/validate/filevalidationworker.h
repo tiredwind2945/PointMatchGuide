@@ -12,6 +12,8 @@
 struct ValidationDataSnapshot
 {
     QString projectDir;
+    QString mode;
+    QStringList rcdExtraPoints;
     QStringList categories;
     QString scdFile;
     QString rcdFile;

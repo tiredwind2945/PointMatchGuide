@@ -1,6 +1,7 @@
 #include "store/facade/dbmanager.h"
 
 #include "projectdata/mapping/mappingrebuild.h"
+#include "pointmatch/masterstationsimulation/store/preacceptancestore.h"
 
 #include <QSqlQuery>
 #include <QSqlError>
@@ -341,6 +342,16 @@ bool DBManager::openProject(const QString &projectDir)
     m_pointTableImportConfigStore.setDatabase(m_projectDb);
 
     m_projectStore.createTables();
+    const bool preAcceptanceCreated = [this] {
+        PreAcceptanceStore store;
+        store.setDatabase(m_projectDb);
+        return store.createTables();
+    }();
+    if (!preAcceptanceCreated) {
+        qCritical() << "Failed to create preacceptance schema";
+        closeProject();
+        return false;
+    }
 
     QString projectValidationError;
     if (!m_projectStore.validateSingleProject(&projectValidationError)) {

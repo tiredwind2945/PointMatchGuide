@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include "projectdata/compare/filedifference.h"
 #include <QMap>
 #include <QVector>
 #include <memory>
@@ -36,23 +37,13 @@ private slots:
 
 private:
     /// 单个文件解析后的键值记录（key → 字段表）
-    using RecordMap = QMap<QString, QMap<QString, QString>>;
-
-    struct DiffRow {
-        QString diffType;   // 新增 / 删除 / 修改
-        QString key;        // 点号 / Reference / IED名
-        QString kind;       // 遥信 / 遥测 / IED
-        QString field;      // 修改的字段名（新增/删除为空）
-        QString oldVal;
-        QString newVal;
-    };
-
-    bool collectScd(const QString &path, RecordMap *map, QString *err) const;
-    bool collectRcd(const QString &path, RecordMap *map, QString *err) const;
-    void computeDiff(const RecordMap &oldMap, const RecordMap &newMap,
-                     QVector<DiffRow> *rows) const;
+    using RecordMap = FileDifference::RecordMap;
+    using DiffRow = FileDifferenceRow;
+    static bool collectScd(const QString &p, RecordMap *m, QString *e) { return FileDifference::collectScd(p,m,e); }
+    static bool collectRcd(const QString &p, RecordMap *m, QString *e) { return FileDifference::collectRcd(p,m,e); }
+    static void computeDiff(const RecordMap &a,const RecordMap &b,QVector<DiffRow> *r) { FileDifference::computeDiff(a,b,r); }
     void refreshVersionCombo(QComboBox *combo, int fileType);
-    static QString recordSummary(const QMap<QString, QString> &fields);
+    static QString recordSummary(const QMap<QString, QString> &fields) { return FileDifference::recordSummary(fields); }
     void rebuildTables();
     void fillDiffList();
     void fillSideBySide();

@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QStringList>
+#include <QVariantList>
 #include "logpagestate.h"
 #include "logexportstate.h"
 
@@ -15,6 +16,8 @@ class WorkflowState final : public QObject
     Q_PROPERTY(int currentPage READ currentPage WRITE setCurrentPage NOTIFY currentPageChanged)
     Q_PROPERTY(int theme READ theme WRITE setTheme NOTIFY themeChanged)
     Q_PROPERTY(QString currentTitle READ currentTitle NOTIFY currentPageChanged)
+    Q_PROPERTY(QVariantList navigation READ navigation WRITE setNavigation NOTIFY navigationChanged)
+    Q_PROPERTY(QString navigationHint READ navigationHint NOTIFY navigationChanged)
 public:
     explicit WorkflowState(QObject *parent = nullptr);
     LogExportState *logExport() const { return m_logExport; }
@@ -25,14 +28,21 @@ public:
     int theme() const;
     void setCurrentPage(int page);
     void setTheme(int theme);
+    QVariantList navigation() const { return m_navigation; }
+    QString navigationHint() const;
+    void setNavigation(const QVariantList &navigation);
+    Q_INVOKABLE bool canEnter(int page) const;
+    Q_INVOKABLE QString blockedReason(int page) const;
 
 signals:
     void currentPageChanged();
     void themeChanged();
+    void navigationChanged();
 
 private:
     LogPageState *m_logs;
     LogExportState *m_logExport;
     int m_currentPage = 0;
     int m_theme = 0;
+    QVariantList m_navigation;
 };

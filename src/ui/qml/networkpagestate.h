@@ -8,11 +8,16 @@
 #include <QFutureWatcher>
 #include <QVariantList>
 #include <array>
+#include <QMap>
+#include <QHash>
 
 class ImportPageState;
 class NetworkPageState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool parametersFrozen READ parametersFrozen NOTIFY changed)
+    Q_PROPERTY(QVariantList sessions READ sessions NOTIFY sessionsChanged)
+    Q_PROPERTY(QString projectMode READ projectMode NOTIFY changed)
     Q_PROPERTY(bool canOperate READ canOperate NOTIFY changed)
     Q_PROPERTY(bool channel104Supported READ channel104Supported NOTIFY changed)
     Q_PROPERTY(bool serverSupported READ serverSupported NOTIFY changed)
@@ -37,6 +42,9 @@ public:
     using RecoveryReader = std::function<ManagedNetworkRecoverySnapshot()>;
     explicit NetworkPageState(ImportPageState *imports, RecoveryReader recoveryReader = {}, QmlNetworkOperation::Launcher launcher = {});
     ~NetworkPageState() override;
+    bool parametersFrozen() const;
+    QVariantList sessions() const;
+    QString projectMode() const;
     bool canOperate() const;
     bool channel104Supported() const;
     bool serverSupported() const;
@@ -71,13 +79,17 @@ public:
     Q_INVOKABLE void disconnect104();
     Q_INVOKABLE void startServer();
     Q_INVOKABLE void stopServer();
+    void finishStopServices();
     Q_INVOKABLE void confirmNetwork(bool accepted);
     Q_INVOKABLE void restoreNetwork();
     // Only this chosen client is exposed to later simulation/point-match adapters.
     PowerComm::Iec104::Iec104Client *currentClient() const;
     PowerComm::Iec61850::Iec61850Server *server() const { return m_server; }
 signals:
+    void sessionsChanged();
     void serverAvailable();
+    void currentInitializationComplete();
+    void servicesStopRequested();
     void currentFrame(const QByteArray &raw, bool sent);
     void currentEvent(const QString &event);
     void currentYx(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
@@ -105,10 +117,13 @@ private:
     std::array<PowerComm::Iec104::Iec104Client *, 4> m_clients{};
     PowerComm::Iec61850::Iec61850Server *m_server = nullptr;
     QVariantList m_interfaces;
+    QMap<quint64,QVariantMap> m_sessions;
+    QHash<quint64,QHash<QString,bool>> m_reportControls;
     QStringList m_selectedIeds;
     QString m_message, m_preview;
     QString m_serverStatus = QStringLiteral("服务端未启动");
     QString m_timeSyncStatus = QStringLiteral("未启用 · 使用本地时钟");
+    bool m_lastFrozen=false;
     bool m_ready = false, m_busy = false, m_loading = false, m_saveServer = false, m_restore = false;
     int m_channelCount = 1;
     quint64 m_generation = 0, m_loadGeneration = 0;

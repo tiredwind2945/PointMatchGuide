@@ -58,7 +58,7 @@ Dialog {
             description.text = data.description || ""
         }
     }
-    background: Rectangle { color: dialog.colors.dark ? "#101a2b" : "#f1f5fa" }
+    background: Rectangle { color: dialog.colors.color }
     header: Rectangle {
         implicitHeight: 78
         color: dialog.colors.surface
@@ -99,7 +99,7 @@ Dialog {
                                 onClicked: dialog.projects.selectProject(modelData.path)
                                 background: Rectangle {
                                     radius: 5
-                                    color: recent.highlighted ? (dialog.colors.dark ? "#233852" : "#eaf3ff") : recent.hovered ? (dialog.colors.dark ? "#1c2e47" : "#f6f8fc") : "transparent"
+                                    color: recent.highlighted ? (dialog.colors.themeColor("#123d7a", "#eaf2ff", "#181f27")) : recent.hovered ? (dialog.colors.themeColor("#1a315f", "#f7f9fc", "#151c23")) : "transparent"
                                     Rectangle { width: 4; height: parent.height; visible: recent.highlighted; color: dialog.colors.accent }
                                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: dialog.colors.edge; visible: !recent.highlighted }
                                 }
@@ -156,7 +156,7 @@ Dialog {
                                                 anchors.fill: parent; spacing: 20
                                                 Rectangle {
                                                     Layout.preferredWidth: 62; Layout.preferredHeight: 62; radius: 12
-                                                    color: dialog.colors.dark ? "#233852" : ["#eef5ff", "#ebfaf5", "#fdf8ee", "#f6f2ff"][fileRow.index]
+                                                    color: dialog.colors.themeColor(["#153d73", "#124851", "#4b3d37", "#343969"][fileRow.index], ["#eef5ff", "#ebfaf5", "#fdf8ee", "#f6f2ff"][fileRow.index], "#181f27")
                                                     Image { anchors.centerIn: parent; width: 48; height: 48; source: "qrc:/qml/assets/" + ["document.svg", "documentrcd.svg", "locationgold.svg", "documentcime.svg"][fileRow.index]; sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio); fillMode: Image.PreserveAspectFit }
                                                     Rectangle {
                                                         visible: fileRow.index !== 2; anchors.right: parent.right; anchors.rightMargin: 5; anchors.bottom: parent.bottom; anchors.bottomMargin: 5
@@ -224,7 +224,7 @@ Dialog {
                             }
                         }
                         Label { Layout.fillWidth: true; text: "创建时导入 SCD 中的全部 IED；导入完成后进入工程。其他资料可在数据导入页继续添加。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
-                        Label { Layout.fillWidth: true; visible: mode.currentIndex > 1; text: "此模式的 QML 执行工作台尚未迁移，执行任务请使用 Widgets 版本。"; wrapMode: Text.Wrap; color: dialog.colors.accent }
+                        Label { Layout.fillWidth: true; visible: dialog.projects.modes[mode.currentIndex].key === "sequence_forwarding"; text: "顺序转发当前提供手动批次。"; wrapMode: Text.Wrap; color: dialog.colors.accent }
                     }
                 }
             }

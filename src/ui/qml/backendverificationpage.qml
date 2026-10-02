@@ -52,7 +52,7 @@ ColumnLayout {
                     delegate: Rectangle {
                         required property var display
                         implicitHeight: 40; implicitWidth: 180
-                        color: page.colors.dark ? "#23334c" : "#edf6ff"; border.color: page.colors.edge
+                        color: page.colors.themeColor("#123d7a", "#f8fafc", "#181f27"); border.color: page.colors.edge
                         Label { anchors.fill: parent; anchors.margins: 8; text: display; color: page.colors.ink; font.bold: true; verticalAlignment: Text.AlignVCenter }
                     }
                 }
@@ -67,7 +67,7 @@ ColumnLayout {
                         required property int row
                         required property var display
                         implicitHeight: 38; implicitWidth: 180
-                        color: cellHover.hovered ? (page.colors.dark ? "#294363" : "#e8f3ff") : row%2 ? (page.colors.dark ? "#182940" : "#f7faff") : page.colors.surface
+                        color: cellHover.hovered ? (page.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : row%2 ? (page.colors.themeColor("#1a315f", "#f6f8fb", "#151c23")) : page.colors.surface
                         HoverHandler { id: cellHover }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge; opacity: 0.5 }
                         Label { anchors.fill: parent; anchors.margins: 8; text: display; color: display==="一致" ? "#248360" : display==="可疑" || display==="未找到" || display==="未映射" ? "#cc5353" : page.colors.ink; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter }

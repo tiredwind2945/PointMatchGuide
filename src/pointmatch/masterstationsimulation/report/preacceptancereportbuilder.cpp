@@ -1,0 +1,105 @@
+#include "preacceptancereportbuilder.h"
+#include "pointmatch/masterstationsimulation/core/preacceptancepolicy.h"
+#include "projectdata/pointtypes.h"
+#include <QHash>
+ReportData PreAcceptanceReportBuilder::build(const QString& name, const PreAcceptanceRun& run,
+    const QVector<PreAcceptanceEvent>& events, const QVector<PreAcceptanceConfirmation>& confirmations)
+{
+    ReportData d;
+    d.mode = "master_station_simulation";
+    d.projectName = name;
+    d.title = QStringLiteral("厂站侧模拟主站人工预验收报告（非外部调度主站正式验收）");
+    d.generatedTime = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+    d.runState = run.state;
+    d.runStartTime = run.startedAt.toString(Qt::ISODateWithMs);
+    d.runFinishTime = run.finishedAt.toString(Qt::ISODateWithMs);
+    d.contextNotes = { QStringLiteral("批次 %1 · 104 通道 %2 · %3 · 操作员 %4")
+                           .arg(run.id)
+                           .arg(run.channel + 1)
+                           .arg(run.endpoint, run.operatorName),
+        QStringLiteral("结果由现场人员确认；接收、执行回执不自动形成通过结论。") };
+    d.contextNotes.append(run.validationSummary);
+    for (const auto& v : run.files)
+    {
+        const auto f = v.toMap();
+        d.contextNotes.append(QStringLiteral("%1 · %2 · 版本 %3 · MD5 %4")
+                .arg(f.value("file_type").toInt() == 4 ? QStringLiteral("主站点表")
+                                                       : QStringLiteral("可选 RCD"),
+                    f.value("file_name").toString(), f.value("version").toString(),
+                    f.value("md5").toString()));
+    }
+    QHash<int, PreAcceptanceEvent> bySequence;
+    QHash<quint64, PreAcceptanceEvent> latest;
+    QHash<quint64, PreAcceptanceConfirmation> verdicts;
+    for (const auto& e : events)
+    {
+        bySequence[e.sequence] = e;
+        latest[PreAcceptancePolicy::key(e.type, e.ioa)] = e;
+        d.auditRows.append({ QString::number(e.sequence), pointTypeName(e.type), QString::number(e.ioa),
+            e.kind, e.value, QString::number(e.quality), e.success ? "成功" : "失败或未确认",
+            e.protocolTime.isValid() ? e.protocolTime.toString(Qt::ISODateWithMs)
+                                     : QStringLiteral("无协议时标"),
+            e.receivedAt.toString(Qt::ISODateWithMs), e.note });
+    }
+    d.auditHeaders
+        = { "序号", "类型", "IOA", "来源", "值", "品质", "回执", "协议时标", "本机记录时间", "说明" };
+    for (const auto& c : confirmations)
+        verdicts[PreAcceptancePolicy::key(c.type, c.ioa)] = c;
+    QVector<ReportTypeStat> stats;
+    for (int t = 1; t <= 4; ++t)
+    {
+        ReportTypeStat s;
+        s.type = pointTypeName(t);
+        stats.append(s);
+    }
+    for (const auto& p : run.points)
+    {
+        const auto key = PreAcceptancePolicy::key(p.pointType, p.ioa);
+        const auto c = verdicts.value(key);
+        const auto e = c.sampleSequence ? bySequence.value(c.sampleSequence) : latest.value(key);
+        ReportRow r;
+        r.name = p.name;
+        r.ioa = p.ioa;
+        r.type = pointTypeName(p.pointType);
+        r.status = c.status.isEmpty() ? QStringLiteral("UNTESTED") : c.status;
+        r.recv = e.value;
+        r.quality = e.sequence ? QStringLiteral("0x%1").arg(e.quality, 2, 16, QLatin1Char('0'))
+                               : QStringLiteral("—");
+        r.testTime = e.protocolTime.isValid() ? e.protocolTime.toString(Qt::ISODateWithMs)
+            : e.sequence                      ? QStringLiteral("无协议时标")
+                                              : QString();
+        r.acceptorName = c.operatorName;
+        r.acceptanceTime = c.acceptedAt.toString(Qt::ISODateWithMs);
+        r.reason = c.note;
+        if (r.reason.isEmpty())
+            r.reason = e.note;
+        if (p.pointType == 2 && e.sequence)
+        {
+            bool ok = false;
+            const double value = e.value.toDouble(&ok);
+            if (ok)
+                r.converted = QString::number(value * p.ratio, 'g', 12);
+        }
+        r.channelResults = run.endpoint;
+        r.ref = QStringLiteral("主站点号 %1").arg(p.masterPointNo);
+        d.rows.append(r);
+        auto& s = stats[p.pointType - 1];
+        ++s.total;
+        s.executed += r.status == "PASS" || r.status == "FAIL";
+        s.pass += r.status == "PASS";
+        s.fail += r.status == "FAIL";
+    }
+    for (auto& s : stats)
+    {
+        s.unexecuted = s.total - s.executed;
+        s.rate = s.executed ? 100.0 * s.pass / s.executed : 0;
+        d.total += s.total;
+        d.executed += s.executed;
+        d.pass += s.pass;
+        d.fail += s.fail;
+        d.unexecuted += s.unexecuted;
+    }
+    d.rate = d.executed ? 100.0 * d.pass / d.executed : 0;
+    d.typeStats = stats;
+    return d;
+}

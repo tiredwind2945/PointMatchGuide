@@ -5,6 +5,7 @@
 #include "report/reportintegrity.h"
 #include "store/metadata/reportauditstore.h"
 #include "pointmatch/common/core/projectmode.h"
+#include "pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -19,13 +20,19 @@ PointMatchReportExportResult PointMatchReportExport::write(ReportData data,const
 }
 PointMatchReportExportResult PointMatchReportExport::writeForUser(ReportData data,const QString &destination,const QString &configPath,const UserInfo &user)
 {
+    PointMatchReportSnapshot snapshot;snapshot.data=std::move(data);
+    return writeSnapshotForUser(std::move(snapshot),destination,configPath,user);
+}
+PointMatchReportExportResult PointMatchReportExport::writeSnapshotForUser(PointMatchReportSnapshot snapshot,const QString &destination,const QString &configPath,const UserInfo &user)
+{
+    auto &data=snapshot.data;
     PointMatchReportExportResult out;
 #if POINTMATCH_ENABLE_TEST_SECURITY
     AccountRequest request;request.kind=AccountRequest::Check;request.actor=user;
     const auto authorization=AccountRepository::run(configPath,request);
     if(!authorization.error.isEmpty()){out.error=authorization.error;return out;}
 #endif
-    if(data.mode!=QLatin1String(ProjectMode::kStationRemoteCheck)||data.rows.isEmpty()){out.error=QStringLiteral("没有可导出的站内验收结果。");return out;}
+    if(!snapshot.error.isEmpty() || !ProjectMode::isValid(data.mode) || data.rows.isEmpty()){out.error=QStringLiteral("没有可导出的执行结果。");return out;}
     const QFileInfo target(destination);const auto suffix=target.suffix().toLower();
     if(suffix!="xlsx"&&suffix!="pdf"){out.error=QStringLiteral("请选择 .xlsx 或 .pdf 文件。");return out;}
     const auto path=target.absoluteFilePath();const auto manifest=path+".sha256.json";
@@ -34,9 +41,16 @@ PointMatchReportExportResult PointMatchReportExport::writeForUser(ReportData dat
     if(!staging.isValid()){out.error=QStringLiteral("无法创建报告临时目录。");return out;}
     data.reportId=QUuid::createUuid().toString(QUuid::WithoutBraces);data.signedBy=user.id>0?user.username:QStringLiteral("本地操作员");data.signedAt=QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
     // The report is a saved engineering snapshot, not a synthetic current run.
-    data.title+=QStringLiteral("（最近结果汇总）");
+    if(data.mode==QLatin1String(ProjectMode::kStationRemoteCheck))data.title+=QStringLiteral("（最近结果汇总）");
     const auto temporary=staging.filePath(target.fileName());
-    const bool written=suffix=="xlsx"?ReportExcelWriter::write(data,temporary,&out.error):ReportPdfWriter::write(data,temporary,&out.error);
+    bool written=false;
+    if(data.mode==QLatin1String(ProjectMode::kSequenceForwarding)) {
+        if(!snapshot.sequenceRun.isValid()){out.error=QStringLiteral("缺少顺序转发批次快照。");return out;}
+        written=suffix=="xlsx"
+            ? SequenceForwardingReportExport::exportExcel(temporary,data.projectName,snapshot.sequenceRun,snapshot.sequenceResults,snapshot.sequenceAttempts,data.reportId,data.signedBy,data.signedAt)
+            : SequenceForwardingReportExport::exportPdf(data.projectName,snapshot.sequenceRun,snapshot.sequenceResults,snapshot.sequenceAttempts,temporary,&out.error,data.reportId,data.signedBy,data.signedAt);
+        if(!written && out.error.isEmpty())out.error=QStringLiteral("顺序转发报告导出失败。");
+    } else written=suffix=="xlsx"?ReportExcelWriter::write(data,temporary,&out.error):ReportPdfWriter::write(data,temporary,&out.error);
     if(!written)return out;
     ReportSealResult seal;
     if(!ReportIntegrity::seal(temporary,data.reportId,data.signedBy,data.signedAt,&seal)){out.error=seal.error;return out;}

@@ -156,3 +156,59 @@ set_tests_properties(qmlwindowchrome PROPERTIES TIMEOUT 60 LABELS "ui;qml;qt6"
 if(NOT WIN32)
     set_property(TEST qmlwindowchrome APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
+
+add_executable(pmg_qmlpointmatchmodes_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlpointmatchmodestest.cpp)
+pmg_add_qml_workflow(pmg_qmlpointmatchmodes_test)
+target_link_libraries(pmg_qmlpointmatchmodes_test PRIVATE Qt6::Test)
+add_test(NAME qmlpointmatchmodes COMMAND pmg_qmlpointmatchmodes_test)
+set_tests_properties(qmlpointmatchmodes PROPERTIES TIMEOUT 120 LABELS "ui;pointmatch;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
+add_executable(pmg_qt6masterstationengine_test
+    ${PMG_SOURCE_ROOT}/test/pointmatch/masterstationpointmatchenginetest.cpp
+    ${PMG_SOURCE_ROOT}/pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
+    ${PMG_SOURCE_ROOT}/pointmatch/common/core/pointmatchtransport.h)
+target_include_directories(pmg_qt6masterstationengine_test PRIVATE ${PMG_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
+target_link_libraries(pmg_qt6masterstationengine_test PRIVATE Qt6::Core)
+add_test(NAME qt6masterstationengine COMMAND pmg_qt6masterstationengine_test)
+
+add_executable(pmg_qt6sequenceengine_test
+    ${PMG_SOURCE_ROOT}/test/pointmatch/sequenceforwardingenginetest.cpp
+    ${PMG_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
+    ${PMG_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
+    ${PMG_SOURCE_ROOT}/projectdata/matching/gatewaynetworkpolicy.cpp
+    ${PMG_SOURCE_ROOT}/pointmatch/common/core/pointmatchtransport.h)
+target_include_directories(pmg_qt6sequenceengine_test PRIVATE ${PMG_SOURCE_ROOT} ${PMG_QML_POWERCOMM_INCLUDE_DIR})
+target_link_libraries(pmg_qt6sequenceengine_test PRIVATE Qt6::Core)
+add_test(NAME qt6sequenceengine COMMAND pmg_qt6sequenceengine_test --engine)
+add_test(NAME qt6sequencepolicy COMMAND pmg_qt6sequenceengine_test --policy)
+
+set_target_properties(pmg_qt6masterstationengine_test pmg_qt6sequenceengine_test PROPERTIES AUTOMOC ON)
+target_compile_features(pmg_qt6masterstationengine_test PRIVATE cxx_std_17)
+target_compile_features(pmg_qt6sequenceengine_test PRIVATE cxx_std_17)
+set_tests_properties(qt6masterstationengine qt6sequenceengine qt6sequencepolicy PROPERTIES TIMEOUT 60 LABELS "pointmatch;qt6")
+
+if(MSVC)
+    target_compile_options(pmg_qt6masterstationengine_test PRIVATE /utf-8)
+    target_compile_options(pmg_qt6sequenceengine_test PRIVATE /utf-8)
+endif()
+
+add_executable(pmg_qmlengineeringworkflow_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlengineeringworkflowtest.cpp)
+pmg_add_qml_workflow(pmg_qmlengineeringworkflow_test)
+target_link_libraries(pmg_qmlengineeringworkflow_test PRIVATE Qt6::Test QXlsx::QXlsx)
+add_test(NAME qmlengineeringworkflow COMMAND pmg_qmlengineeringworkflow_test)
+set_tests_properties(qmlengineeringworkflow PROPERTIES TIMEOUT 120 LABELS "ui;projectdata;pointmatch;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
+add_executable(pmg_qt6schemacontract_test ${PMG_SOURCE_ROOT}/test/store/schemacontracttest.cpp)
+pmg_add_qml_workflow(pmg_qt6schemacontract_test)
+target_compile_definitions(pmg_qt6schemacontract_test PRIVATE PMG_DATABASE_DIR="${PMG_SOURCE_ROOT}/../database")
+add_test(NAME qt6schemacontract COMMAND pmg_qt6schemacontract_test)
+set_tests_properties(qt6schemacontract PROPERTIES TIMEOUT 60 LABELS "store;qt6")
+
+add_executable(pmg_qmlworkflownavigation_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlworkflownavigationtest.cpp)
+pmg_add_qml_workflow(pmg_qmlworkflownavigation_test)
+target_link_libraries(pmg_qmlworkflownavigation_test PRIVATE Qt6::Test QXlsx::QXlsx)
+add_test(NAME qmlworkflownavigation COMMAND pmg_qmlworkflownavigation_test)
+set_tests_properties(qmlworkflownavigation PROPERTIES TIMEOUT 90 LABELS "ui;workflow;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")

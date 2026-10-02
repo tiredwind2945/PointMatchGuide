@@ -20,6 +20,6 @@ class MasterStationPointRepository final
 {
 public:
     // A single read transaction freezes current file metadata and stored addresses.
-    // Type 0 prefers the master table, falling back to RCD only when none is registered.
-    static MasterStationPointSnapshot read(const QString &directory, int fileType = 0);
+    // Only the master table registered by data import supplies point definitions.
+    static MasterStationPointSnapshot read(const QString &directory);
 };

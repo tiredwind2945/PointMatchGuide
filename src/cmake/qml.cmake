@@ -20,6 +20,55 @@ set(PMG_QML_PERFORMANCE_SOURCES
     ${PMG_QML_SOURCE_ROOT}/platform/diagnostics/processmetrics.h)
 function(pmg_add_qml_workflow target)
     target_sources(${target} PRIVATE
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/report/preacceptancereportbuilder.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/report/preacceptancereportbuilder.cpp
+
+        ${PMG_QML_SOURCE_ROOT}/ui/context/workflowprerequisites.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/preacceptancestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/preacceptancestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/preacceptancetypes.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/preacceptancestore.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/preacceptancestore.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/preacceptancerepository.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/store/preacceptancerepository.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/core/preacceptancepolicy.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/core/preacceptancepolicy.cpp
+
+        ${PMG_QML_SOURCE_ROOT}/projectdata/compare/filedifference.h
+        ${PMG_QML_SOURCE_ROOT}/projectdata/compare/filedifference.cpp
+        ${PMG_QML_SOURCE_ROOT}/projectdata/mapping/mappingmaintenance.h
+        ${PMG_QML_SOURCE_ROOT}/projectdata/mapping/mappingmaintenance.cpp
+        ${PMG_QML_SOURCE_ROOT}/report/tablereportwriter.h
+        ${PMG_QML_SOURCE_ROOT}/report/tablereportwriter.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/mappingpagestate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/mappingpagestate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecomparisonstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/filecomparisonstate.cpp
+
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationrepository.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationrepository.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwardingmapping.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwardingmapping.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/store/sequencemanualrepository.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/store/sequencemanualrepository.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationpointmatchstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/masterstationpointmatchstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/sequencemanualstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/sequencemanualstate.cpp
+        ${PMG_QML_SOURCE_ROOT}/store/metadata/projectdatabase.h
+        ${PMG_QML_SOURCE_ROOT}/store/metadata/projectdatabase.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/common/models/pointmatchtablemodel.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/common/models/pointmatchtablemodel.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/core/masterstationpointmatchengine.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/report/masterstationreportbuilder.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/report/masterstationreportbuilder.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwardingengine.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/core/sequenceforwardingengine.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.cpp
         ${PMG_QML_PERFORMANCE_SOURCES}
         ${PMG_QML_SOURCE_ROOT}/store/metadata/accountrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/accountrepository.h

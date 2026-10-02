@@ -165,8 +165,8 @@ pointmatchguide/
   扫码传输是产品支持功能内部能力，不注册为独立应用。
 - `src/ui/pages`：主工作流页面、页面专属复合控件及对话框；跨页面纯视觉复用控件放入 `src/ui/widgets`。
 - `src/ui/theme`：主题选择、样式生成和应用，不读取工程业务状态。
-- `src/ui/qml`：默认 Qt 6/QML 表现层，包含五步导航、主题、工程导入文件总览、静态校验、通道建立、站内远动校核、后台验证及站内报告工作台。`ImportPageState` 在 QtConcurrent 任务中调用 Store 的 `ProjectOverviewReader`，只向 QML 发布值快照；QML 不直接访问数据库或协议。读取使用任务内独立的只读连接，在同一读事务内冻结工程信息、当前文件及点数；快照读取本身不建表、不更新最近工程或活动工程单例；成功的用户打开操作由工程管理状态另行登记最近工程，单纯刷新不登记。四类导入由 `projectdata/import` 的 `CimeImportTask`、`EngineeringImportTask` 复用现有 Worker。SCD 先预解析并选择 IED，RCD/主站点表预解析后确认偏移，主站模拟模式允许无 SCD 导入 RCD/主站点表，其他模式及 CIME 保留先有 SCD 的前置条件；稳定副本、数据替换、偏移保存、必要的映射重建和版本登记按原事务契约提交后才刷新页面。预览不持有数据库连接，取消或失败清理副本及工程导入锁；令牌仅允许提交一次。关闭工程丢弃在途读取结果，写入期间禁止关闭、切换和重复导入，销毁状态时等待任务释放连接。`src/app/qmlmain.cpp` 通过初始属性注入状态，QML 引擎先于状态销毁。该入口不加载 Widgets，现为 `pointmatchguide` 默认构建入口；Qt 5 与 Qt 6 使用独立构建目录，QML 尚未迁移的功能仍需显式构建 Widgets 兼容入口。保留 `PointMatchGuideQml` 配置命名空间，不自动合并旧配置库。安全开关开启时由 `AccountState` 完成登录、首次改密和操作授权后进入工作台。
-- `src/tools`：可从“全部应用”独立启动的工具及其专属 Core/Protocol/UI。
+- `src/ui/qml`：默认 Qt 6/QML 表现层，包含五步导航、主题、工程导入文件总览、静态校验、通道建立、站内远动校核、后台验证、主厂站对点、顺序手动转发及模式报告工作台。`ImportPageState` 在 QtConcurrent 任务中调用 Store 的 `ProjectOverviewReader`，只向 QML 发布值快照；QML 不直接访问数据库或协议。读取使用任务内独立的只读连接，在同一读事务内冻结工程信息、当前文件及点数；快照读取本身不建表、不更新最近工程或活动工程单例；成功的用户打开操作由工程管理状态另行登记最近工程，单纯刷新不登记。四类导入由 `projectdata/import` 的 `CimeImportTask`、`EngineeringImportTask` 复用现有 Worker。SCD 先预解析并选择 IED，RCD/主站点表预解析后确认偏移，主站模拟模式允许无 SCD 导入 RCD/主站点表，其他模式及 CIME 保留先有 SCD 的前置条件；稳定副本、数据替换、偏移保存、必要的映射重建和版本登记按原事务契约提交后才刷新页面。预览不持有数据库连接，取消或失败清理副本及工程导入锁；令牌仅允许提交一次。关闭工程丢弃在途读取结果，写入期间禁止关闭、切换和重复导入，销毁状态时等待任务释放连接。`src/app/qmlmain.cpp` 通过初始属性注入状态，QML 引擎先于状态销毁。该入口不加载 Widgets，现为 `pointmatchguide` 默认构建入口；Qt 5 与 Qt 6 使用独立构建目录，QML 尚未迁移的功能仍需显式构建 Widgets 兼容入口。保留 `PointMatchGuideQml` 配置命名空间，不自动合并旧配置库。安全开关开启时由 `AccountState` 完成登录、首次改密和操作授权后进入工作台。
+- `src/tools`：仅 Qt 5/Widgets 兼容入口可从“全部应用”独立启动的工具及其专属 Core/Protocol/UI。当前 Qt 6 版本不提供独立工具入口，不依赖 `tools/iec104client`；主站 104 操作全部在数据模拟页完成。
 - `src/ui/widgets`：可复用控件，不承载工程业务规则；`qml` 子目录提供由页面注入主题色的纯视觉 Qt Quick 控件，通过工作流 QRC 供默认入口复用。
 
 UI 只负责展示、采集输入和触发用例，不应包含协议编解码、SQL 或核心判定算法。
@@ -176,7 +176,7 @@ QML 工程管理由 `ProjectManagementState` 编排新建、模式选择、最�
 工程记录和 INI 副本后发布新目录；不访问活动工程单例、不覆盖同名目标，失败只清理本次暂存目录。
 `store/metadata/RecentProjectRepository` 在任务线程独立连接 QML 配置库并复用 ConfigStore，
 只为成功打开且仍被会话接受的工程登记规范路径；移除记录不删除工程数据。
-QML 新建时可选择四种模式，尚未迁移的执行工作台在界面显式提示。创建期间禁止工程切换、
+QML 新建时可选择四种模式；顺序转发工作台当前只开放手动批次。创建期间禁止工程切换、
 通信启动和正常退出，其他界面仍以原有工程保护条件控制切换。
 
 ### 4.2 UI Controllers 与 Models
@@ -202,7 +202,7 @@ IEC 61850 装置模拟由主窗口“61850 装置模拟”页面提供：`Simu61
 
 ### 4.3 独立工具
 
-`src/tools` 按可独立启动的产品功能组织：
+`src/tools` 供 Qt 5/Widgets 兼容入口使用；当前 Qt 6 版本不交付独立工具。按可独立启动的产品功能组织：
 
 - `launcher`：工具注册和单实例窗口生命周期。
 - `iec104client` / `iec104server`：IEC 104 独立客户端和服务端。
@@ -232,7 +232,7 @@ IEC 61850 装置模拟由主窗口“61850 装置模拟”页面提供：`Simu61
 - `common`：模式标识、`UiPolicy`、通信抽象、选择规则、值判定和公共适配；作为底层共享模块，不得反向依赖具体模式。
 - `report`：跨模式报告聚合入口，可以读取各模式公开结果和 Store 门面，但不得包含模式业务规则或依赖 UI。
 - `stationremotecheck`：站内远动校核及后台核对。
-- `masterstationsimulation`：Widgets 主站模拟预验收独立工作台的生命周期编排，复用 `tools/iec104client` 的 IEC 104 客户端窗口。QML 入口由 `ui/qml/MasterStationMonitor` 消费 NetworkPageState 的当前通道事件，提供会话级接收监视、独立 RCD/Excel 点表加载、总召、遥控/遥调单步操作、报文/事件诊断及对时/链路操作，不产生验收判定或持久化结果。独立点表由模式 UI 层的 MasterStationPointImport 在工作线程调用 PowerComm::Data 解析临时副本，不要求 SCD，也不写工程资料；模型只消费点定义和接收值。工程点表由 `masterstationsimulation/store/MasterStationPointRepository` 在独立只读事务中读取当前文件及已保存地址，再由模式 UI 层校验为点定义；主站点表优先，无主站版本时使用 RCD，用户可显式选择一种，禁止合并两表。工程变更和通信目标切换使在途读取失效；通信启动后不得替换点表。 `MasterStationCommandState` 仅绑定当前客户端的协议门面，肯定预置确认后按冻结参数执行/撤销；一次维护一个已确认预置，断线和命令失败清除执行资格，不自动重发。 `MasterStationDiagnostics` 消费网络状态层仅针对当前通道转发的原始帧与事件，以有界会话模型展示本机记录时间；切换工程或通信目标清空。链路操作通过原协议门面执行，存在未结束的遥控/遥调上下文时拒绝，不将请求提交描述为远端成功。
+- `masterstationsimulation`：Qt 5/Widgets 兼容入口主站模拟预验收独立工作台的生命周期编排，复用 `tools/iec104client` 的 IEC 104 客户端窗口。QML 入口由 `ui/qml/MasterStationMonitor` 消费 NetworkPageState 的当前通道事件，提供会话级接收监视、工程主站点表展示、总召、遥控/遥调单步操作、报文/事件诊断及对时/链路操作，接收监视本身不产生验收判定或持久化结果。默认 Qt 6 版本的数据模拟页同时提供人工预验收面板，由 `PreAcceptanceState` 编排同一当前 104 通道；`masterstationsimulation/core/PreAcceptancePolicy` 校验主站工程基准及人工确认，Store 冻结批次主站点表、文件版本、静态校验摘要、通道与操作员，追加保存接收/执行回执及人工确认，模式 Report 构建厂站侧预验收报告。点表文件只能通过数据导入页加载并持久化；预验收与接收监视均以已导入工程主站点表为基准，RCD 只作可选校验资料，不提供临时加载、来源切换或 RCD 回退。收到数据或执行回执不会自动判为通过。断线结束为 INTERRUPTED，保存失败保留待提交事件并冻结工程直至重试。`masterstationsimulation/store/MasterStationPointRepository` 在独立只读事务中读取当前主站文件登记及已保存地址，再由模式 UI 层 MasterStationPointImport 校验为点定义；不重新解析源文件，不写工程资料。工程变更和通信目标切换使在途读取失效；通信启动后不得替换点表，断开后自动同步。 `MasterStationCommandState` 仅绑定当前客户端的协议门面，肯定预置确认后按冻结参数执行/撤销；一次维护一个已确认预置，断线和命令失败清除执行资格，不自动重发。 `MasterStationDiagnostics` 消费网络状态层仅针对当前通道转发的原始帧与事件，以有界会话模型展示本机记录时间；切换工程或通信目标清空。链路操作通过原协议门面执行，存在未结束的遥控/遥调上下文时拒绝，不将请求提交描述为远端成功。
 - `masterstationpointmatch`：主厂站自动对点、模式专属映射/报告和执行记录。
 - `sequenceforwarding`：顺序转发任务、执行记录、专属报告构建/导出和页面编排。
 
@@ -240,7 +240,7 @@ IEC 61850 装置模拟由主窗口“61850 装置模拟”页面提供：`Simu61
 三种模式 Controller 通过 `pointmatch/common/ui/pointmatchstatus.*` 投影状态级别、来源、
 结论、详细原因/处理建议和更新时间；App 层只负责激活当前模式来源，非当前模式的
 后台刷新不得覆盖当前提示。连接状态、运行进度和统计仍保留在模式页面内。
-主站模拟预验收使用独立工作台，当前不接入该共享底栏。
+Qt 5/Widgets 主站模拟预验收使用独立工作台；Qt 6 在数据模拟页展示独立的人工确认状态区，当前不接入该 Widgets 共享底栏。
 
 模式目录内部按需拆分 `core/`、`store/`、`report/`、`ui/`。模式 Core 不得依赖同模式 UI；模式专属报告只消费本模式的公开值对象，不主动查询 Store，也不依赖 Widget。底层跨模式复用必须提升到 `pointmatch/common` 或现有共享模块；读取多个模式结果的高层报告聚合归入 `pointmatch/report`，不得下沉到 `common`。通用协议模拟器、共享报告值对象/Writer 和 DB 门面不归入任一模式。
 
@@ -249,7 +249,8 @@ IEC 61850 装置模拟由主窗口“61850 装置模拟”页面提供：`Simu61
 - `PowerComm::Data`：解析 SCD、RCD、CIME、主站 Excel 点表和后台历史事件，产品侧不保留这些解析器副本。
 - `src/projectdata/import`：管理工程文件目录、复制、登记和导入事务，并在工作线程中编排 PowerComm::Data 解析和 Store 写入。
 - `src/projectdata/matching`：提供 Reference 和点名称语义匹配规则，供校验、映射及对点模式复用。
-- `src/projectdata/mapping`：在独立数据库连接上编排确定性映射重建；可以依赖 Store 接口，但不承担表级 CRUD。
+- `src/projectdata/compare`：通过 PowerComm::Data 公共解析门面构建 SCD/RCD 记录并计算版本差异，不依赖 Tools 或 UI；QML 在静态校验页比较稳定副本并导出完整差异快照。
+- `src/projectdata/mapping`：在独立数据库连接上编排确定性映射重建和人工映射维护；人工维护必须复核读取快照、点类型及 RCD 唯一聚合根，在同一事务更新关联、备注及人工标记。关联变更清除最近测试缓存，保留追加验收历史；可以依赖 Store 接口，但不承担表级 CRUD。
 - `src/projectdata/validate`：执行单文件及跨文件规则，并承载异步校验 Worker。
 - `src/report`：集中保存跨功能共享的报告值对象及 Excel/PDF Writer；模式统计与明细构建归入对应 `pointmatch/<mode>/report`，跨模式聚合入口归入 `pointmatch/report`。产品侧 Writer 可以适配现有 Widget 输入，但可复用报告规则应优先消费稳定数据结构，且不得将 `QTableWidget` 等 Widgets 类型下沉到 PowerCommCore。
 
@@ -443,7 +444,7 @@ RCD 与主站点表分别保存各自适用的四遥偏移参数；RCD 偏移只
 主站 XLS/XLSX 预解析直接消费 PowerCommCore 返回的工作表/表头诊断；偏移确认窗口
 展示实际选择的点号列、信号列和跳过行数量，不在 UI 层重复推断 Excel 结构。
 
-QML 新建工程在四模式轮播确认后必须选取 SCD。`projectdata/import/projectcreationtask` 通过 PowerComm::Data 提取稳定副本中的工程信息，再在暂存工程内复用 SCD 导入流程写入全部 IED 和点位；Store 门面负责将已登记文件路径改为最终目录并发布完整工程。未成功导入不发布、不进入工作台，失败清理私有暂存目录且不覆盖已有工程。此必选条件只约束 QML 新建工程，不改变已有主站模拟工程的独立点表操作边界。
+QML 新建工程在四模式轮播确认后必须选取 SCD。`projectdata/import/projectcreationtask` 通过 PowerComm::Data 提取稳定副本中的工程信息，再在暂存工程内复用 SCD 导入流程写入全部 IED 和点位；Store 门面负责将已登记文件路径改为最终目录并发布完整工程。未成功导入不发布、不进入工作台，失败清理私有暂存目录且不覆盖已有工程。此必选条件只约束 QML 新建工程；已有主站模拟工程仍可在数据导入页无 SCD 导入主站点表及可选 RCD。
 
 ### 8.2 静态校验
 
@@ -478,7 +479,7 @@ QML 入口由 `ui/qml/validationpagestate` 编排 `projectdata/validate/validati
 Qt 6/QML 适配使用 `stationremotecheck/store/StationRemoteCheckRepository` 的独立工程快照与 Store 写回。
 QML `SimulationPageState` 持有任务锁并管理任务生命周期，`QmlPointMatchTransport` 仅消费当前 104
 通道事件并按目标 IED association 判断 MMS 就绪。模式 `models` 只消费值对象并提供筛选/勾选，
-不接触 Store 或协议。QML 站内远动及后台验证工作台已接入，其他模式仍待迁移。
+不接触 Store 或协议。QML 站内远动及后台验证、主厂站对点和顺序手动转发工作台已接入。
 
 QML `BackendVerificationState` 只采集引擎接受的正式任务遥信，由模式 Store 的
 `BackendVerificationRepository` 通过独立 SQL 连接保存轮次、事件及结果。模式 UI 层的
@@ -506,14 +507,21 @@ QML `BackendVerificationState` 只采集引擎接受的正式任务遥信，由�
 
 Qt 6/QML 站内报告由 `pointmatch/report/PointMatchReportReader` 获取独立只读事务快照，
 `PointMatchReportBuilder::buildSnapshot` 与 Widgets 共用原统计规则；报告 Model 只消费值对象。
+步骤准入的后台读取使用 `readCommitted`，读取一致的已提交数据且不占工程任务锁；QML 状态以会话代次丢弃工程或输入变化前的结果。原 `read` 保留工程任务锁检查。
 当前以工程各点最近保存结果汇总，不虚构任务轮次。QML 状态负责后台读取、导出及生命周期，
 Excel 值对象 Writer 与原 PDF Writer 位于共享 `report`；跨模式报告导出编排位于 `pointmatch/report`。
 默认本地操作员导出使用原完整性封存，并通过 `store/metadata/ReportAuditStore` 在 QML 配置库
 追加签署/封存审计；校验同时匹配文件摘要和本机审计。已存在目标不覆盖，审计失败清理新文件。
-安全模式由 ReportPageState 复核当前账号密码后冻结签署身份，报告及审计保存真实用户名和用户 ID；没有授权身份的公开导出入口拒绝写出。其他模式报告仍沿用 Widgets。
+安全模式由 ReportPageState 复核当前账号密码后冻结签署身份，报告及审计保存真实用户名和用户 ID；没有授权身份的公开导出入口拒绝写出。主厂站报告复用模式 Builder 和共享 Writer；顺序报告按已结束的 run_id 选择独立快照，复用模式专属 Excel/PDF 导出，采用同一封存审计链。
 
+
+Qt 6 主厂站对点由 `ui/qml/MasterStationPointMatchState` 编排原引擎，`masterstationpointmatch/store/MasterStationRepository` 提供点表/映射/最近结果的只读快照与运行写回。开始前取得工程任务锁并持久创建运行；正式数据按 RCD 标准化 IOA 匹配，初始化期间不更新模型，不主动总召，暂停期间只记录未转发事件。结果在独立连接中批量串行保存；写入失败停止派发并保留记录和工程锁，显式重试可靠收口后才允许关闭工程。异常进程遗留运行在下一次开始前标记中断。
+
+QML 主厂站通道页将 104 对端标注为主站服务端，顺序模式只展示 61850。`NetworkPageState` 只转发当前 104 Client 的初始化完成和点样本；`QmlPointMatchTransport` 使用公共 PowerComm 门面映射同步处理与异步请求回执，不接触 Store。会话诊断消费 Association、RCB 状态事件及有界流量快照，独立于业务结果通知；Report 提交仅表示交给本地协议栈。活动任务冻结通道配置；停止服务先由模式状态停止派发、结算回执和持久化，再断开协议服务。
 
 ### 8.5 顺序转发
+
+Qt 6 当前只迁入手动流程：`ui/qml/SequenceManualState` 编排原异步引擎，`sequenceforwarding/store/SequenceManualRepository` 组合现有模式 Store 和点表 Store，任务内连接由 `store/metadata/ProjectDatabase` 管理。打开工程只读取；开始批次前在工程锁内恢复遗留运行并保存全量遥信/遥测可执行点快照。可见任务以主站点表为集合，合成子信号解析由 `sequenceforwarding/core/SequenceForwardingMapping` 同时供 Widgets/QML 使用。一次单点发送必须先保存 IN_PROGRESS，再提交协议请求；实际回执与尝试/结果事务保存结束后才解除发送互斥。未可靠保存的在途点由模式 Store 标记 UNKNOWN。遥信读取实时模型值反向变位，遥测仅成功后递增；一轮包含两类型，结束时提示未发送和遥信单状态覆盖，确认空批次取消记录。累计历史覆盖不替代本轮覆盖。Model 仅消费共享值行，QML 只负责显示、筛选、输入与触发用例。
 
 `Gate.LD0.<IED>.netAErr/netBErr` 通信控制遥信通过 PowerCommCore 公共门面控制对应 IED 的 A/B 网准入：合位断开现有连接并持续拒绝重连，分位解除禁用。禁用持续到显式分位或通信服务停止后重启；结束转发任务不自动解除，其他 IED 和另一网络不受影响。
 
@@ -638,3 +646,10 @@ QSqlDatabase 副本；调用方须先结束查询并释放外部连接副本。�
 - [104 协议解析](src/docs/104协议解析.md)：IEC 104 解析和交互细节。
 - [61850 数据模拟需求](src/docs/61850数据模拟需求设计.md)：IEC 61850 模拟需求。
 - [GOOSE 仿真说明](src/docs/GOOSE仿真说明.md)：GOOSE 发布订阅和平台要求。
+
+
+### Qt 6 主站模拟与校验配套的运行契约
+
+主站预验收只绑定 NetworkPageState 当前通道，不建立独立客户端窗口。点表仅在数据导入页加载并登记；数据模拟页只读同步工程主站点表，不提供临时文件加载或 RCD 来源切换。开始前拒绝已有未结束遥控/遥调上下文；批次期间冻结工程、目标通道与配置，结束前须结算或撤销命令。每次数据库任务创建线程内连接；只读基准/报告读取不建表。新建工程同时创建 `master_simulation_run`、`master_simulation_event`、`master_simulation_confirmation`，其表结构以 `database/projectschema.sql` 为准。事件、确认只追加，冻结基准不可更新；确认引用同批次事件。PASS 要求已知类型/IOA、本轮有效样本（接收品质正常或成功执行回执）及现场说明；缺少时标明确记录无协议时标。未知点保留在接收审计，不进入基准统计。
+
+主站模拟静态校验以主站点表及可选 RCD 为范围，不要求 SCD 或 CIME；以类型和规范化 IOA 对应 RCD，再检查名称，人工确认映射显式保留为 Manual。未导入 RCD 时比对跳过；RCD 多余点记录为警告。映射维护成功使整个工程数据世代变化，校验及模式工作台重新读取。校验结果及版本比较导出使用冻结快照，不受页面筛选影响；选择已有输出文件时拒绝覆盖。人工预验收通过率以人工确认点为分母，不代表外部调度主站正式验收。

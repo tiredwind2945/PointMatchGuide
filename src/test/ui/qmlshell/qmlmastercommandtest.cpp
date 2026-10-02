@@ -61,7 +61,12 @@ private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle("Basic"); }
     void diagnosticsAndLinkOperations()
     {
-        ProjectFixture f; QVERIFY(f.init()); ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
+        ProjectFixture f; QVERIFY(f.init());
+        ProjectStore files; files.setDatabase(f.db);
+        PointTableStore points; points.setDatabase(f.db);
+        QVERIFY(files.saveProjectFile(4, "1", "master.xlsx", f.master()) > 0);
+        QVERIFY(points.saveMasterPoint(1, 1, "signal", "", 1, 7, 1) > 0);
+        ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
         QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
         ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QTRY_VERIFY(network->ready());
@@ -85,7 +90,7 @@ private slots:
         QTRY_COMPARE(peer.frames.count(QByteArray::fromHex("680407000000")), 2); QTRY_VERIFY(monitor->connected());
         diagnostics->filter("事件", "复位"); QTRY_VERIFY(diagnostics->table()->rowCount()>0);
         diagnostics->filter("", "");
-        WorkflowState workflow; workflow.setCurrentPage(3); QQmlApplicationEngine engine; QList<QQmlError> warnings;
+        WorkflowState workflow; QTRY_VERIFY(imports.workflowNavigation().at(3).toMap().value("available").toBool()); workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3); QQmlApplicationEngine engine; QList<QQmlError> warnings;
         connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &items) { warnings += items; });
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
         engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
@@ -111,7 +116,12 @@ private slots:
     void commands()
     {
         QFETCH(bool, setpoint);
-        ProjectFixture f; QVERIFY(f.init()); ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
+        ProjectFixture f; QVERIFY(f.init());
+        ProjectStore files; files.setDatabase(f.db);
+        PointTableStore points; points.setDatabase(f.db);
+        QVERIFY(files.saveProjectFile(4, "1", "master.xlsx", f.master()) > 0);
+        QVERIFY(points.saveMasterPoint(1, 1, "signal", "", 1, 7, 1) > 0);
+        ChannelConfigStore config; config.setDatabase(f.db); config.createTables();
         QSqlQuery query(f.db); QVERIFY(query.exec("UPDATE project SET point_match_mode='master_station_simulation'"));
         ImportPageState imports; imports.openProject(QUrl::fromLocalFile(f.directory.path()));
         auto *network = qobject_cast<NetworkPageState *>(imports.network()); QTRY_VERIFY(network->ready());
@@ -122,7 +132,7 @@ private slots:
         network->setField("port104", peer.server.serverPort()); network->setField("timeout", 1000);
         for (int i=0; i<4; ++i) network->setChannel(i, i==0, "127.0.0.1");
         network->connect104(); QTRY_VERIFY(state->connected());
-        WorkflowState workflow; workflow.setCurrentPage(3);
+        WorkflowState workflow; QTRY_VERIFY(imports.workflowNavigation().at(3).toMap().value("available").toBool()); workflow.setNavigation(imports.workflowNavigation());workflow.setCurrentPage(3);
         QQmlApplicationEngine engine; QList<QQmlError> warnings;
         connect(&engine, &QQmlApplicationEngine::warnings, &engine, [&](const QList<QQmlError> &items) { warnings += items; });
         engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});

@@ -132,9 +132,13 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     painter.setFont(titleFont);
     const QString title = data.title.isEmpty()
         ? QStringLiteral("变电站自动对点验收报告") : data.title;
-    painter.drawText((pdf.width() - painter.fontMetrics().horizontalAdvance(title)) / 2,
-                     y + 18, title);
-    y += 26;
+    if (data.mode == QLatin1String(ReportModeText::kMasterStationSimulation)) {
+        painter.drawText(QRect(kMargin, y, usable, 56), Qt::AlignHCenter | Qt::TextWordWrap, title);
+        y += 62;
+    } else {
+        painter.drawText((pdf.width() - painter.fontMetrics().horizontalAdvance(title)) / 2, y + 18, title);
+        y += 26;
+    }
     painter.setFont(baseFont);
     painter.drawText(kMargin, y + 12,
         "生成时间：" + data.generatedTime +
@@ -156,7 +160,14 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
             kvRow(keys[i + 1], vals.value(i + 1), kMargin + half, half - 8);
         y += 19;
     }
-    if (data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch)) {
+    for (const auto &note : data.contextNotes) {
+        painter.setFont(smallFont);
+        const int height = qMax(18, painter.fontMetrics().boundingRect(QRect(0,0,usable,2000), Qt::TextWordWrap, note).height());
+        ensureSpace(height + 4);
+        painter.drawText(QRect(kMargin,y,usable,height), Qt::TextWordWrap, note);
+        y += height + 4;
+    }
+    if (data.mode == QLatin1String(ReportModeText::kMasterStationPointMatch) || data.mode == QLatin1String(ReportModeText::kMasterStationSimulation)) {
         kvRow(QStringLiteral("运行开始"), data.runStartTime, kMargin, usable / 2 - 8);
         kvRow(QStringLiteral("运行结束"), data.runFinishTime,
               kMargin + usable / 2, usable / 2 - 8);
@@ -182,6 +193,8 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
                                                   : QStringLiteral("不一致"));
     const QVector<int> statW = calcWidths(masterStation
         ? QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}
+        : masterSim
+        ? QVector<qreal>{0.16,0.17,0.17,0.16,0.17,0.17}
         : station
         ? QVector<qreal>{0.15, 0.14, 0.14, 0.14, 0.15, 0.14, 0.14}
         : QVector<qreal>{0.25, 0.25, 0.25, 0.25}, usable);
@@ -194,6 +207,10 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
     if (masterStation) {
         statHeaders << QStringLiteral("暂停期间收到");
         statValues << QString::number(data.paused);
+    }
+    if (masterSim) {
+        statHeaders = {"基准点数","已确认","人工通过","人工失败","未测","人工通过率"};
+        statValues = {QString::number(data.total),QString::number(data.executed),QString::number(data.pass),QString::number(data.fail),QString::number(data.unexecuted),data.executed?QString("%1%").arg(data.rate,0,'f',1):QStringLiteral("—")};
     }
     if (station) {
         statHeaders = QStringList{QStringLiteral("可测试"), QStringLiteral("已执行"),
@@ -232,17 +249,19 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
 
     // ================= 类型统计 =================
     sectionTitle(station ? "四、类型统计" : "三、类型统计");
-    const QVector<int> typeW = calcWidths(station
+    const QVector<int> typeW = calcWidths(station || masterSim
         ? QVector<qreal>{0.16, 0.17, 0.17, 0.16, 0.17, 0.17}
         : QVector<qreal>{0.2, 0.2, 0.2, 0.2, 0.2}, usable);
     tableRow(masterStation
         ? QStringList{"类型", "处理数", "更新成功", "处理失败", "成功率"}
+        : masterSim
+        ? QStringList{"类型", "基准点数", "已确认", "人工通过", "人工失败", "未测"}
         : station
         ? QStringList{"类型", "可测试", "已执行", "一致", "不一致", "未执行"}
         : QStringList{"类型", "总点数", "一致", "不一致", "通过率"},
         typeW, tableFont, true);
     for (const auto &s : data.typeStats) {
-        tableRow(station
+        tableRow(station || masterSim
             ? QStringList{s.type, QString::number(s.total), QString::number(s.executed),
                           QString::number(s.pass), QString::number(s.fail),
                           QString::number(s.unexecuted)}
@@ -304,6 +323,13 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         if (station)
             cells << r.backendStatus << r.backendObject << r.backendAction << r.backendTime;
         tableRow(cells, detailW, smallFont, false);
+    }
+    if(masterSim){
+        sectionTitle("人工确认与接收品质");const auto widths=calcWidths({0.07,0.1,0.1,0.13,0.14,0.14,0.32},usable);
+        tableRow({"IOA","类型","品质","协议时标","确认人","确认时间","现场说明"},widths,smallFont,true);
+        for(const auto &r:data.rows)tableRow({QString::number(r.ioa),r.type,r.quality,r.testTime,r.acceptorName,r.acceptanceTime,r.reason},widths,smallFont,false);
+        sectionTitle("104 接收与命令记录");const auto auditW=calcWidths({0.04,0.06,0.07,0.08,0.07,0.05,0.08,0.16,0.16,0.23},usable);
+        tableRow(data.auditHeaders,auditW,smallFont,true);for(const auto &r:data.auditRows)tableRow(r,auditW,smallFont,false);
     }
     if (data.rows.isEmpty())
         tableRow(masterStation

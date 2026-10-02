@@ -112,7 +112,7 @@ Dialog {
                         delegate: Rectangle {
                             required property string modelData
                             width: tableScroll.contentWidth / Math.max(1, dialog.state.headers.length); height: 38
-                            color: dialog.colors.dark ? "#243651" : "#edf3fc"
+                            color: dialog.colors.themeColor("#123d7a", "#f8fafc", "#181f27")
                             Label { anchors.fill: parent; anchors.margins: 8; text: modelData; color: dialog.colors.ink; font.bold: true }
                         }
                     }
@@ -130,7 +130,7 @@ Dialog {
                         required property var cells
                         required property string details
                         width: points.width; height: 38
-                        color: index % 2 ? (dialog.colors.dark ? "#1c2c43" : "#f7f9fc") : dialog.colors.surface
+                        color: index % 2 ? (dialog.colors.themeColor("#123d7a", "#f7f9fc", "#181f27")) : dialog.colors.surface
                         Row {
                             Repeater {
                                 model: pointRow.cells

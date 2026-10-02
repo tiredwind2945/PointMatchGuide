@@ -27,10 +27,13 @@ add_executable(pmg_sequenceforwardingselection_test
     ${PMG_SELECTION_SOURCE}/pointmatch/common/ui/pointmatchstatus.cpp
     ${PMG_SELECTION_SOURCE}/pointmatch/common/ui/pointmatchstatus.h
     ${PMG_SELECTION_SOURCE}/store/facade/dbmanager.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/masterstationsimulation/store/preacceptancestore.cpp
     ${PMG_SELECTION_SOURCE}/projectdata/matching/refmatcher.cpp
+    ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwardingmapping.cpp
     ${PMG_SELECTION_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
     ${PMG_SELECTION_SOURCE}/projectdata/matching/gatewaynetworkpolicy.cpp
     ${PMG_SELECTION_SOURCE}/store/metadata/configstore.cpp
+    ${PMG_SELECTION_SOURCE}/store/metadata/passwordsecurity.cpp
     ${PMG_SELECTION_SOURCE}/store/metadata/projectstore.cpp
     ${PMG_SELECTION_SOURCE}/store/configuration/channelconfigstore.cpp
     ${PMG_SELECTION_SOURCE}/store/pointdata/iedstore.cpp

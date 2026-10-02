@@ -4,7 +4,6 @@
 #include "masterstationcommandstate.h"
 #include "masterstationdiagnostics.h"
 #include <QtConcurrentRun>
-#include <QFileInfo>
 
 MasterStationMonitor::MasterStationMonitor(ImportPageState *imports)
     : QObject(imports), m_commands(new MasterStationCommandState(imports, this)), m_diagnostics(new MasterStationDiagnostics(imports, this)), m_imports(imports), m_network(qobject_cast<NetworkPageState *>(imports->network()))
@@ -16,13 +15,13 @@ MasterStationMonitor::MasterStationMonitor(ImportPageState *imports)
         const auto result = m_loader.result();
         m_loading = false;
         if (m_loadGeneration == m_generation) {
-            if (m_network->active104()) m_message = QStringLiteral("104 通道已启动，未替换点表；请断开后重新加载。");
-            else if (!result.error.isEmpty()) m_message = result.error;
+            if (m_network->active104()) {
+                m_reloadProject = true;
+                m_message = QStringLiteral("104 通道已启动，断开后自动同步工程主站点表。");
+            } else if (!result.error.isEmpty()) m_message = result.error;
             else {
-                m_model.replace(result.points); m_source = m_projectLoad ? result.source : m_pendingSource;
-                m_message = m_projectLoad
-                    ? QStringLiteral("已加载工程点表 %1 点（含已保存的偏移）。接收值仅在本次会话使用。").arg(result.points.size())
-                    : QStringLiteral("已加载 %1 点，等待接收；双击遥控/遥调点可填入命令面板。点表仅在本次会话使用。").arg(result.points.size());
+                m_model.replace(result.points); m_source = result.source;
+                m_message = QStringLiteral("已同步工程主站点表 %1 点（含已保存的偏移）。接收值仅在本次会话使用。").arg(result.points.size());
             }
         }
         tryLoadProject();
@@ -30,6 +29,7 @@ MasterStationMonitor::MasterStationMonitor(ImportPageState *imports)
     });
     connect(imports, &ImportPageState::projectChanged, this, [this] {
         ++m_generation;
+        m_source.clear(); m_model.replace({});
         m_reloadProject = true;
         synchronize();
     });
@@ -84,7 +84,6 @@ void MasterStationMonitor::synchronize()
     const QString endpoint = QStringLiteral("%1:%2/%3").arg(m_network->channels().value(channel).toMap().value("ip").toString(),
         fields.value("port104").toString(), fields.value("asdu").toString());
     if (m_directory != m_imports->projectDirectory() || m_channel != channel || m_endpoint != endpoint || m_mode != m_imports->projectModeId()) {
-        if (m_directory != m_imports->projectDirectory() || m_mode != m_imports->projectModeId()) m_projectType = 0;
         m_directory = m_imports->projectDirectory(); m_channel = channel; m_endpoint = endpoint;
         m_mode = m_imports->projectModeId();
         m_reloadProject = true;
@@ -143,26 +142,6 @@ void MasterStationValues::replace(const QVector<MasterStationPointDefinition> &p
     m_definitions = points;
     clear();
 }
-void MasterStationMonitor::loadPointTable(const QUrl &file)
-{
-    if (!m_imports->accounts()->check(true)) return;
-    if (loading()) return;
-    if (!m_imports->hasProject() || m_imports->projectModeId() != QStringLiteral("master_station_simulation") || m_imports->busy()) {
-        m_message = QStringLiteral("请先打开主站模拟工程并等待工程操作完成。"); emit changed(); return;
-    }
-    if (m_network->active104() || m_network->busy()) {
-        m_message = QStringLiteral("请先断开 104 通道后加载点表。"); emit changed(); return;
-    }
-    if (!file.isLocalFile()) { m_message = QStringLiteral("请选择本地点表文件。"); emit changed(); return; }
-    const QString path = file.toLocalFile();
-    m_reloadProject = false; m_projectLoad = false;
-    m_pendingSource = QFileInfo(path).fileName(); m_loadGeneration = m_generation;
-    m_message = QStringLiteral("正在加载点表…");
-    m_loading = true;
-    m_loader.setFuture(QtConcurrent::run([path] { return MasterStationPointImport::read(path); }));
-    emit changed();
-}
-
 void MasterStationMonitor::operate(const QString &operation)
 {
     if (!connected()) { m_message = QStringLiteral("请先连接当前 104 通道。"); emit changed(); return; }
@@ -185,37 +164,24 @@ void MasterStationMonitor::operate(const QString &operation)
     emit changed();
 }
 
-void MasterStationMonitor::loadProjectPointTable(int fileType)
-{
-    if (!m_imports->accounts()->check(true)) return;
-    if (loading() || m_imports->busy() || m_network->busy() || m_network->active104()) {
-        m_message = QStringLiteral("请先断开 104 通道并等待当前任务完成，再切换点表。"); emit changed(); return;
-    }
-    if (fileType != 0 && fileType != 2 && fileType != 4) {
-        m_message = QStringLiteral("不支持的工程点表类型。"); emit changed(); return;
-    }
-    m_projectType = fileType; m_reloadProject = true;
-    tryLoadProject();
-}
-
 void MasterStationMonitor::tryLoadProject()
 {
     if (!m_reloadProject || loading() || m_imports->busy() || m_network->busy() || m_network->active104()) return;
     m_reloadProject = false;
     if (!m_imports->hasProject() || m_imports->projectModeId() != QStringLiteral("master_station_simulation")) return;
-    if (!m_projectType) {
-        bool hasPoints = false;
-        for (const auto &value : m_imports->files()) {
-            const auto file = value.toMap();
-            const int type = file.value("fileType").toInt();
-            hasPoints |= (type == 2 || type == 4) && file.value("loaded").toBool();
-        }
-        if (!hasPoints) return;
+    bool hasPoints = false;
+    for (const auto &value : m_imports->files()) {
+        const auto file = value.toMap();
+        hasPoints |= file.value("fileType").toInt() == 4 && file.value("loaded").toBool();
     }
-    m_loading = true; m_projectLoad = true; m_loadGeneration = m_generation;
-    m_message = QStringLiteral("正在读取工程点表…");
+    if (!hasPoints) {
+        m_message = QStringLiteral("请在数据导入页导入主站点表。");
+        emit changed();
+        return;
+    }
+    m_loading = true; m_loadGeneration = m_generation;
+    m_message = QStringLiteral("正在同步工程主站点表…");
     const QString directory = m_imports->projectDirectory();
-    const int type = m_projectType;
-    m_loader.setFuture(QtConcurrent::run([directory, type] { return MasterStationPointImport::readProject(directory, type); }));
+    m_loader.setFuture(QtConcurrent::run([directory] { return MasterStationPointImport::readProject(directory); }));
     emit changed();
 }

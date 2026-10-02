@@ -14,8 +14,8 @@ Controls.MenuItem {
     opacity: enabled ? 1 : 0.45
     background: Rectangle {
         radius: 6
-        color: control.down ? (control.colors.dark ? "#35547a" : "#dfeaff")
-            : control.highlighted || control.hovered ? (control.colors.dark ? "#294363" : "#edf3ff") : "transparent"
+        color: control.down ? (control.colors.themeColor("#123f75", "#dbeafe", "#172c47"))
+            : control.highlighted || control.hovered ? (control.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
         border.color: control.visualFocus ? control.colors.accent : "transparent"
     }
     indicator: Rectangle {

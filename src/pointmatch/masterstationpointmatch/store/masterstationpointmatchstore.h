@@ -25,10 +25,11 @@ public:
     void createTables();
 
     int beginRun(int projectId);
+    bool recoverInterruptedRuns(int projectId);
     bool finishRun(int runId, const QString &state);
     bool saveResult(int runId, int projectId, const MasterStationPointMatchResult &result);
-    MasterStationPointMatchRunRecord loadLatestRun(int projectId) const;
-    QVector<MasterStationPointMatchResult> loadLatestResults(int projectId) const;
+    MasterStationPointMatchRunRecord loadLatestRun(int projectId, QString *error = nullptr) const;
+    QVector<MasterStationPointMatchResult> loadLatestResults(int projectId, QString *error = nullptr) const;
 
 private:
     QSqlDatabase m_db;

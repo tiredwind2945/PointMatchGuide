@@ -235,6 +235,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     tools/launcher/applauncherdialog.cpp
     tools/launcher/applauncherdialog.h
     tools/launcher/applauncherdialog.ui
+    projectdata/compare/filedifference.cpp
     tools/filediff/filediffdialog.cpp
     tools/filediff/filediffdialog.h
     tools/filediff/filediffdialog.ui
@@ -261,6 +262,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp
     pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h
     store/facade/dbmanager.cpp
+    pointmatch/masterstationsimulation/store/preacceptancestore.cpp
     platform/network/common/iec61850dualnetworkpolicy.cpp
     platform/network/common/iec61850networkhealth.cpp
     platform/network/common/iec61850clientreadinesspolicy.cpp
@@ -320,6 +322,7 @@ add_library(pmg_pointmatch_layer_compile_test OBJECT
     pointmatch/stationremotecheck/ui/stationremotecheckcontroller.cpp
     pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.cpp
     pointmatch/masterstationpointmatch/ui/masterstationpointmatchcontroller.h
+    pointmatch/sequenceforwarding/core/sequenceforwardingmapping.cpp
     pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp
     pointmatch/sequenceforwarding/ui/sequenceforwardingmanualsession.cpp
     pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp

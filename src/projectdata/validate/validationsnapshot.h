@@ -21,12 +21,13 @@ struct CoherenceRow
     QString masterPointNo;
     QString masterName;
     QString ioa;
+    QString rcdIoa;
     int rcdType = 0;
     int scdType = 0;
     int masterType = 0;
 };
 
-enum class CoherenceCheckScope { RcdToScd, RcdToScdToMaster };
+enum class CoherenceCheckScope { RcdToScd, RcdToScdToMaster, MasterToRcd };
 
 /// 一次静态校验批次的不可变输入；两个 Worker 只读取各自需要的字段。
 struct CoherenceSnapshot

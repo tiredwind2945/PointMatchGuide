@@ -118,6 +118,7 @@ void MasterStationCommandState::finished(quint8 type, quint32 ioa, bool ok, cons
         || !m_context.matches(ioa, type == toValue(TypeId::ShortFloatSetpoint))) return;
     const bool preset = m_context.isPreset, cancelled = m_context.isCancel;
     if (ok && preset) m_prepared = m_inflight;
+    if(!preset&&!cancelled)emit executionObserved(m_inflight.setpoint?4:3,ioa,QString::number(m_inflight.value,'g',9),ok,description);
     m_context.reset(); m_inflight = {};
     m_message = QStringLiteral("%1%2：%3%4")
         .arg(cancelled ? QStringLiteral("撤销") : preset ? QStringLiteral("预置") : QStringLiteral("执行"))

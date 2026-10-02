@@ -33,6 +33,7 @@ add_test(NAME storeintegration COMMAND pmg_storeintegration_test)
 
 add_executable(pmg_schemacontract_test
     test/store/schemacontracttest.cpp
+    pointmatch/masterstationsimulation/store/preacceptancestore.cpp
     store/metadata/configstore.cpp
     store/metadata/passwordsecurity.cpp
     store/metadata/projectstore.cpp

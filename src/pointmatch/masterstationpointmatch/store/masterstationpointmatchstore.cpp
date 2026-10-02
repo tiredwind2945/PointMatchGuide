@@ -84,7 +84,7 @@ bool MasterStationPointMatchStore::saveResult(int runId, int projectId,
     return query.isActive();
 }
 
-MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadLatestRun(int projectId) const
+MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadLatestRun(int projectId, QString *error) const
 {
     MasterStationPointMatchRunRecord run;
     QSqlQuery query(m_db);
@@ -92,7 +92,8 @@ MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadLatestRun(int
         "SELECT id,project_id,started_at,finished_at,state "
         "FROM master_station_point_match_run WHERE project_id=? ORDER BY id DESC LIMIT 1");
     query.addBindValue(projectId);
-    if (!query.exec() || !query.next())
+    if (!query.exec()) { if(error) *error=query.lastError().text(); return run; }
+    if (!query.next())
         return run;
     run.id = query.value(0).toInt();
     run.projectId = query.value(1).toInt();
@@ -102,7 +103,7 @@ MasterStationPointMatchRunRecord MasterStationPointMatchStore::loadLatestRun(int
     return run;
 }
 
-QVector<MasterStationPointMatchResult> MasterStationPointMatchStore::loadLatestResults(int projectId) const
+QVector<MasterStationPointMatchResult> MasterStationPointMatchStore::loadLatestResults(int projectId, QString *error) const
 {
     QVector<MasterStationPointMatchResult> results;
     QSqlQuery query(m_db);
@@ -112,7 +113,8 @@ QVector<MasterStationPointMatchResult> MasterStationPointMatchStore::loadLatestR
         "FROM master_station_point_match_result WHERE run_id=("
         " SELECT MAX(id) FROM master_station_point_match_run WHERE project_id=?) ORDER BY sequence");
     query.addBindValue(projectId);
-    if (!query.exec())
+    if (!query.exec()) { if(error) *error=query.lastError().text(); }
+    if (!query.isActive())
         return results;
     while (query.next()) {
         MasterStationPointMatchResult result;
@@ -132,4 +134,11 @@ QVector<MasterStationPointMatchResult> MasterStationPointMatchStore::loadLatestR
         results.append(result);
     }
     return results;
+}
+
+bool MasterStationPointMatchStore::recoverInterruptedRuns(int projectId)
+{
+    QSqlQuery query(m_db);
+    query.prepare("UPDATE master_station_point_match_run SET state='INTERRUPTED',finished_at=CURRENT_TIMESTAMP WHERE project_id=? AND state='RUNNING'");
+    query.addBindValue(projectId);return query.exec();
 }

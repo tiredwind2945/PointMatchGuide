@@ -9,3 +9,4 @@ SpinBox 1.0 spinbox.qml
 Menu 1.0 menu.qml
 MenuItem 1.0 menuitem.qml
 MenuSeparator 1.0 menuseparator.qml
+ValueTable 1.0 valuetable.qml

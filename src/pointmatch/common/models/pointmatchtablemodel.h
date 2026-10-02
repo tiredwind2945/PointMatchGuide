@@ -1,0 +1,53 @@
+#pragma once
+#include <QAbstractTableModel>
+#include <QSortFilterProxyModel>
+#include <QHash>
+#include <QVariantList>
+
+struct PointMatchTableRow
+{
+    QString key;
+    int type = 0;
+    QString status;
+    QStringList cells;
+    QVariantList choices;
+    int choice = -1;
+    bool choiceEnabled = false;
+};
+/// Shared presentation values only; no database or communication access.
+class PointMatchTableModel final : public QAbstractTableModel
+{
+    Q_OBJECT
+public:
+    explicit PointMatchTableModel(QObject* parent = nullptr);
+    int rowCount(const QModelIndex& parent = { }) const override;
+    int columnCount(const QModelIndex& parent = { }) const override;
+    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void load(const QStringList& headers, QVector<PointMatchTableRow> rows);
+    void apply(const PointMatchTableRow& row);
+    PointMatchTableRow row(const QString& key) const;
+    const QVector<PointMatchTableRow>& rows() const { return m_rows; }
+
+private:
+    QStringList m_headers;
+    QVector<PointMatchTableRow> m_rows;
+    QHash<QString, int> m_index;
+};
+class PointMatchTableFilter final : public QSortFilterProxyModel
+{
+    Q_OBJECT
+public:
+    explicit PointMatchTableFilter(QObject* parent = nullptr);
+    void filter(int type, const QString& search, bool failuresOnly);
+    QString keyAt(int row) const;
+
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex& parent) const override;
+
+private:
+    int m_type = 0;
+    QString m_search;
+    bool m_failuresOnly = false;
+};

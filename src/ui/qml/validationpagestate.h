@@ -3,11 +3,14 @@
 #include "projectdata/validate/validationstate.h"
 #include <QFutureWatcher>
 #include <QVariantList>
+#include <QUrl>
 
 class ImportPageState;
 class ValidationPageState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(bool exporting READ exporting NOTIFY changed)
+    Q_PROPERTY(bool canExport READ canExport NOTIFY changed)
     Q_PROPERTY(bool running READ running NOTIFY changed)
     Q_PROPERTY(bool canStart READ canStart NOTIFY changed)
     Q_PROPERTY(bool completed READ completed NOTIFY changed)
@@ -25,6 +28,9 @@ class ValidationPageState final : public QObject
 public:
     explicit ValidationPageState(ImportPageState *imports);
     ~ValidationPageState() override;
+    bool exporting() const {return m_exporting;}
+    bool canExport() const;
+    Q_INVOKABLE void exportReport(int kind,const QUrl &destination);
     bool running() const { return m_running; }
     bool canStart() const;
     bool completed() const { return m_batch.completed; }
@@ -32,6 +38,7 @@ public:
     QString conclusion() const;
     QString checkedAt() const { return m_checkedAt; }
     QVariantMap stats() const;
+    QStringList acceptanceSummary() const;
     QVariantList rows() const;
     int totalRows() const;
     int tab() const { return m_tab; }
@@ -51,6 +58,8 @@ private:
     QVariantList coherenceRows() const;
     ImportPageState *m_imports;
     QFutureWatcher<ValidationBatch> m_watcher;
+    QFutureWatcher<QString> m_exporter;
+    bool m_exporting=false;
     ValidationSession m_session;
     ValidationTicket m_ticket;
     ValidationBatch m_batch;

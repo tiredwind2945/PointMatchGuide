@@ -67,6 +67,13 @@ bool SimulationPageState::canStart() const
         && !qobject_cast<ReportPageState*>(m_imports->report())->exporting()
         && channel104Ready() && serverReady() && receiverReady() && !selectedMappingIds().isEmpty();
 }
+bool SimulationPageState::hasData() const
+{
+    if (!m_ready || !supported()) return false;
+    for (const auto &point : m_snapshot.rows)
+        if (StationRemoteCheckPolicy::hasRcdScdMapping(point)) return true;
+    return false;
+}
 QString SimulationPageState::startHint() const
 {
     if (m_loading) return QStringLiteral("正在加载点表…");

@@ -3,6 +3,7 @@
 #include <QString>
 #include <QVector>
 #include <QDateTime>
+#include <QStringList>
 
 /// 验收报告中的类型统计
 struct ReportTypeStat
@@ -90,6 +91,9 @@ struct ReportData
     QString signedBy;
     QString signedAt;
 
+    QStringList contextNotes;
+    QStringList auditHeaders;
+    QVector<QStringList> auditRows;
     QVector<ReportTypeStat> typeStats;
     QVector<ReportRow> rows;
     QVector<ReportBackendResult> backendResults; ///< 事件级结果，保留同一点多次变位

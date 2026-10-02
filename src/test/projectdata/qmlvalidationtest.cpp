@@ -252,6 +252,7 @@ private slots:
         ProjectFixture f; QVERIFY(f.init()); QVERIFY(f.importScd()); QVERIFY(importRcd(f));
         ImportPageState imports; WorkflowState workflow;
         imports.openProject(QUrl::fromLocalFile(f.directory.path())); QTRY_VERIFY(!imports.busy());
+        workflow.setNavigation(imports.workflowNavigation());
         workflow.setCurrentPage(1);
         QQmlApplicationEngine engine;
         QList<QQmlError> warnings;

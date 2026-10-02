@@ -1,5 +1,6 @@
 #include "validationpagestate.h"
 #include "importpagestate.h"
+#include "report/tablereportwriter.h"
 #include <QtConcurrentRun>
 #include <QDateTime>
 #include <QDir>
@@ -28,6 +29,7 @@ QVariantMap row(const QString &title, const QString &source, const QString &resu
 ValidationPageState::ValidationPageState(ImportPageState *imports)
     : QObject(imports), m_imports(imports)
 {
+    connect(&m_exporter,&QFutureWatcher<QString>::finished,this,[this]{m_exporting=false;m_status=m_exporter.result().isEmpty()?QStringLiteral("校验结果已导出。"):m_exporter.result();emit changed();emit m_imports->busyChanged();});
     connect(imports, &ImportPageState::projectChanged, this, &ValidationPageState::invalidate);
     connect(imports, &ImportPageState::busyChanged, this, [this] {
         if (m_imports->busy()) invalidate();
@@ -49,7 +51,7 @@ ValidationPageState::ValidationPageState(ImportPageState *imports)
         emit changed();
     });
 }
-ValidationPageState::~ValidationPageState() { m_watcher.waitForFinished(); }
+ValidationPageState::~ValidationPageState() { m_watcher.waitForFinished();m_exporter.waitForFinished(); }
 void ValidationPageState::invalidate()
 {
     m_session.invalidate();
@@ -59,7 +61,7 @@ void ValidationPageState::invalidate()
 }
 bool ValidationPageState::canStart() const
 {
-    if (!m_imports->accounts()->canOperate() || !m_imports->hasProject() || m_imports->busy() || running()) return false;
+    if (!m_imports->accounts()->canOperate() || !m_imports->hasProject() || m_imports->busy() || m_imports->pointMatchBusy() || running()) return false;
     for (const auto &f : m_imports->files()) if (f.toMap().value("loaded").toBool()) return true;
     return false;
 }
@@ -101,11 +103,12 @@ QVariantList ValidationPageState::coherenceRows() const
     }
     for (const auto &r : m_batch.coherence) {
         const auto &p = m_batch.snapshot.coherence.coherenceRows.at(r.rowIndex);
-        const QString source = m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::RcdToScd
+        const QString source = m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::MasterToRcd
+            ? QStringLiteral("主站点表 → 可选 RCD") : m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::RcdToScd
             ? QStringLiteral("RCD → SCD") : QStringLiteral("RCD → SCD → 主站点表");
         QString detail = QStringLiteral("类型：%1\nRCD 点号：%2\nRCD 名称：%3\nRCD Reference：%4\nSCD Reference：%5")
-            .arg(p.type, p.rcdPointNo, p.rcdName, p.rcdRef, p.scdRef.isEmpty() ? QStringLiteral("未关联") : p.scdRef);
-        if (m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::RcdToScdToMaster)
+            .arg(p.type, p.rcdPointNo, p.rcdName, p.rcdRef, m_batch.snapshot.coherence.coherenceScope==CoherenceCheckScope::MasterToRcd?QStringLiteral("不适用"):p.scdRef.isEmpty() ? QStringLiteral("未关联") : p.scdRef);
+        if (m_batch.snapshot.coherence.coherenceScope != CoherenceCheckScope::RcdToScd)
             detail += QStringLiteral("\n主站点号：%1\n主站名称：%2\nIOA：%3").arg(p.masterPointNo, p.masterName, p.ioa);
         detail += QStringLiteral("\n\n结果：%1\n%2").arg(r.statusText, r.reason.split('|').join('\n'));
         if (isIssue(r.role)) detail += QStringLiteral("\n\n处理建议：核对文件版本、IED 名称、数据引用与关联关系，修正后重新导入并校验。");
@@ -117,11 +120,11 @@ QVariantList ValidationPageState::coherenceRows() const
         item["name"] = p.rcdName;
         item["type"] = p.type;
         item["rcd"] = p.rcdRef;
-        item["scd"] = p.scdRef;
+        item["scd"] = m_batch.snapshot.coherence.coherenceScope==CoherenceCheckScope::MasterToRcd?QStringLiteral("不适用"):p.scdRef;
         item["masterPoint"] = p.masterPointNo;
         item["masterName"] = p.masterName;
         item["ioa"] = p.ioa;
-        item["masterApplicable"] = m_batch.snapshot.coherence.coherenceScope == CoherenceCheckScope::RcdToScdToMaster;
+        item["masterApplicable"] = m_batch.snapshot.coherence.coherenceScope != CoherenceCheckScope::RcdToScd;
         item["ied"] = ieds.value(RefMatcher::canonicalReference(p.scdRef));
         item["reasons"] = r.reason.split('|', Qt::SkipEmptyParts);
         item["reason"] = r.reason.isEmpty() ? r.statusText : r.reason.split('|').join(QStringLiteral("；"));
@@ -160,6 +163,7 @@ QVariantList ValidationPageState::summaryRows() const
     for (const auto &file : m_imports->files()) {
         const auto f = file.toMap();
         if (!f.value("loaded").toBool()) continue;
+        if(m_imports->projectModeId()=="master_station_simulation" && f.value("fileType").toInt()!=2 && f.value("fileType").toInt()!=4)continue;
         const int type = f.value("fileType").toInt();
         categories << (type == 1 ? "SCD" : type == 2 ? "RCD" : type == 3 ? "CIME" : "PointTable");
     }
@@ -185,13 +189,15 @@ QVariantList ValidationPageState::summaryRows() const
         const auto points = coherenceRows();
         int issues = 0;
         for (const auto &p : points) issues += p.toMap().value("issue").toBool();
-        auto item = row("点表一致性校验", categories.contains("PointTable") ? "RCD → SCD → 主站点表" : "RCD → SCD",
+        auto item = row("点表一致性校验", m_imports->projectModeId()=="master_station_simulation"?"主站点表 → 可选 RCD":categories.contains("PointTable") ? "RCD → SCD → 主站点表" : "RCD → SCD",
             !completed() ? "待校验" : issues ? "需处理" : points.isEmpty() ? "不适用" : "已完成",
             !completed() ? "按 RCD 遥信、遥测逐点核对关联" : QStringLiteral("%1 个 RCD 点 · %2 个问题点；人工确认、合成点和网关监视分别标记").arg(points.size()).arg(issues),
             {}, issues);
         item["coherence"] = true;
         result.append(item);
     }
+    if(m_imports->projectModeId()=="master_station_simulation" && !categories.contains("RCD"))
+        result.append(row("可选 RCD 一致性比对", "主站点表 → 可选 RCD", completed()?"已跳过":"可跳过", "未导入 RCD，可继续主站模拟人工预验收", {}, false, true));
     return result;
 }
 QVariantList ValidationPageState::rows() const
@@ -230,4 +236,25 @@ QString ValidationPageState::conclusion() const
     input.errors = stats().value("errors").toInt(); input.warnings = stats().value("warnings").toInt();
     if (!m_batch.error.isEmpty()) return QStringLiteral("校验未完成");
     return validationGateText(input);
+}
+
+bool ValidationPageState::canExport()const{return m_batch.completed&&!running()&&!exporting()&&!m_imports->busy()&&!m_imports->pointMatchBusy()&&m_imports->accounts()->canOperate()&&!m_imports->accounts()->locked();}
+void ValidationPageState::exportReport(int kind,const QUrl &url){
+    if(!canExport()||!url.isLocalFile()||(kind!=0&&kind!=1)||!m_imports->accounts()->check())return;
+    TableReport r;r.title=kind?QStringLiteral("工程一致性校验结果"):QStringLiteral("工程文件校验结果");
+    r.metadata={m_imports->projectName(),QStringLiteral("校验时间：")+m_checkedAt,QStringLiteral("校验范围：")+m_batch.snapshot.categories.join("、"),QStringLiteral("导出完整校验快照，不受页面筛选影响")};
+    if(!kind){r.headers={"来源","等级","规则","对象","类型","标题","说明","建议","行号"};for(const auto &i:m_batch.files.items)r.rows.append({validationCategoryName(i.category),validationSeverityName(i.severity),i.code,i.objectName,i.pointType,i.title,i.description,i.suggestion,QString::number(i.lineNumber)});}
+    else{r.headers={"RCD点号","类型","RCD点名","RCD引用","SCD引用","主站点号","主站点名","IOA","结论","说明"};for(const auto &i:m_batch.coherence){const auto &p=m_batch.snapshot.coherence.coherenceRows.value(i.rowIndex);r.rows.append({p.rcdPointNo,p.type,p.rcdName,p.rcdRef,p.scdRef,p.masterPointNo,p.masterName,p.ioa,i.statusText,i.reason});}}
+    const auto path=url.toLocalFile();m_exporting=true;m_exporter.setFuture(QtConcurrent::run([r,path]{return TableReportWriter::write(r,path);}));emit changed();emit m_imports->busyChanged();
+}
+
+QStringList ValidationPageState::acceptanceSummary() const
+{
+    if (!completed()) return {QStringLiteral("静态校验尚未执行或已失效；开始时仅完成数据库主站点表基础检查。")};
+    QStringList out{QStringLiteral("静态校验 %1 · %2").arg(m_checkedAt, conclusion())};
+    if (m_batch.snapshot.mode == "master_station_simulation" && !m_batch.snapshot.categories.contains("RCD"))
+        out.append(QStringLiteral("未导入可选 RCD，一致性比对已跳过。"));
+    for (const auto &v : fileChecks()) { const auto r=v.toMap();out.append(QStringLiteral("%1 %2 · %3 · %4").arg(r.value("level").toString(),r.value("code").toString(),r.value("title").toString(),r.value("description").toString())); }
+    for (const auto &v : coherenceRows()) { const auto r=v.toMap();out.append(r.value("title").toString()+" · "+r.value("result").toString()+" · "+r.value("reason").toString()); }
+    return out;
 }

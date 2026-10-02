@@ -1,5 +1,6 @@
 // 数据库 Schema 契约测试：权威 SQL、Store 运行时建表结果和设计文档字段覆盖必须一致。
 #include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
+#include "pointmatch/masterstationsimulation/store/preacceptancestore.h"
 #include "pointmatch/sequenceforwarding/store/sequenceforwardingstore.h"
 #include "pointmatch/stationremotecheck/store/backendverificationstore.h"
 #include "store/configuration/channelconfigstore.h"
@@ -393,6 +394,7 @@ QSet<QString> createRuntimeProjectSchema(const QString &connectionName,
             MasterStationPointMatchStore masterStation;
             BackendVerificationStore backend;
             SequenceForwardingStore sequence;
+            PreAcceptanceStore preAcceptance;
             ChannelConfigStore channel;
             PointMatchConfigStore pointMatchConfig;
             PointTableImportConfigStore importConfig;
@@ -403,6 +405,7 @@ QSet<QString> createRuntimeProjectSchema(const QString &connectionName,
             masterStation.setDatabase(database);
             backend.setDatabase(database);
             sequence.setDatabase(database);
+            preAcceptance.setDatabase(database);
             channel.setDatabase(database);
             pointMatchConfig.setDatabase(database);
             importConfig.setDatabase(database);
@@ -413,6 +416,7 @@ QSet<QString> createRuntimeProjectSchema(const QString &connectionName,
             masterStation.createTables();
             backend.createTables();
             sequence.createTables();
+            if (!preAcceptance.createTables()) fail(QStringLiteral("主站预验收建表失败"));
             channel.createTables();
             pointMatchConfig.createTables();
             importConfig.createTables();

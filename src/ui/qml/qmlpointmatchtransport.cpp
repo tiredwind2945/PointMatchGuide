@@ -2,10 +2,12 @@
 #include "networkpagestate.h"
 #include "projectdata/pointtypes.h"
 #include <cmath>
+#include "projectdata/matching/gatewaynetworkpolicy.h"
 
 QmlPointMatchTransport::QmlPointMatchTransport(NetworkPageState *network, QObject *parent)
     : PointMatchTransport(parent), m_network(network)
 {
+    connect(network, &NetworkPageState::currentInitializationComplete, this, &PointMatchTransport::initializationComplete);
     connect(network, &NetworkPageState::currentYx, this, &PointMatchTransport::yxReceived);
     connect(network, &NetworkPageState::currentYc, this, &PointMatchTransport::ycReceived);
     connect(network, &NetworkPageState::changed, this, &PointMatchTransport::channelStateChanged);
@@ -15,6 +17,23 @@ QmlPointMatchTransport::QmlPointMatchTransport(NetworkPageState *network, QObjec
 void QmlPointMatchTransport::bindServer()
 {
     auto *s = m_network->server(); if (!s) return;
+    using Server = PowerComm::Iec61850::Iec61850Server;
+    connect(s, &Server::dataUpdateDelayed, this, [this](quint64 id) { if(m_pending.contains(id)) emit updateDelayed(id); });
+    connect(s, &Server::dataUpdateFinished, this, [this](quint64 id, Server::DataUpdateResult result) {
+        if(!m_pending.contains(id)) return;
+        const auto update=m_pending.take(id);const auto ref=update.first;
+        UpdateResult outcome=UpdateResult::Rejected;
+        switch(result) {
+        case Server::DataUpdateResult::Updated:outcome=UpdateResult::Updated;break;
+        case Server::DataUpdateResult::Cancelled:outcome=UpdateResult::Cancelled;break;
+        case Server::DataUpdateResult::TimedOut:outcome=UpdateResult::TimedOut;break;
+        case Server::DataUpdateResult::Rejected:break;
+        }
+        // Network pseudo-points mirror only confirmed updates.
+        if(outcome==UpdateResult::Updated && gatewayNetworkTarget(ref).isValid())
+            m_gatewayValues[ref]=update.second.toBool();
+        emit updateFinished(id,outcome);
+    });
     connect(s, &PowerComm::Iec61850::Iec61850Server::associationConnected, this, [this](const PowerComm::Iec61850::AssociationInfo &a) {
         m_sessions.insert(a.associationId, a); emit channelStateChanged();
     });
@@ -22,7 +41,7 @@ void QmlPointMatchTransport::bindServer()
         m_sessions.remove(a.associationId); emit channelStateChanged();
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::stateChanged, this, [this] {
-        if (!is61850ServerRunning()) m_sessions.clear();
+        if (!is61850ServerRunning()) { m_sessions.clear(); m_gatewayValues.clear(); }
         emit channelStateChanged();
     });
     connect(s, &PowerComm::Iec61850::Iec61850Server::writeRequested, this, &QmlPointMatchTransport::onMmsWrite);
@@ -55,6 +74,10 @@ bool QmlPointMatchTransport::is61850PointReady(const QString &ref, int type) con
 }
 bool QmlPointMatchTransport::readYXValue(const QString &ref, bool &value) const
 {
+    if(gatewayNetworkTarget(ref).isValid()) {
+        if(asyncPointReadiness(ref,PointType::YX)!=PointMatchReadiness::Ready)return false;
+        value=m_gatewayValues.value(ref,false);return true;
+    }
     QVariant raw;
     if (!is61850PointReady(ref, PointType::YX) || !m_network->server()->readData(ref, &raw)) return false;
     value = raw.toBool(); return true;
@@ -73,3 +96,36 @@ void QmlPointMatchTransport::onMmsWrite(const QString &reference, const QVariant
     const int row=m_references.findRowByP6Ref(reference);
     emit mmsWriteReceived(row<0 ? reference : m_references.pointAt(row).reference,value);
 }
+
+PointMatchReadiness QmlPointMatchTransport::asyncPointReadiness(const QString &ref,int type) const
+{
+    if(!is61850ServerRunning())return PointMatchReadiness::ServerStopped;
+    const auto gate=gatewayNetworkTarget(ref);
+    if(gate.isValid()) {
+        if(type!=PointType::YX)return PointMatchReadiness::TypeMismatch;
+        for(const auto &entry:m_network->ieds()) {
+            const auto ied=entry.toMap();
+            if(ied.value("name").toString()==gate.iedName && ied.value("selected").toBool())return PointMatchReadiness::Ready;
+        }
+        return PointMatchReadiness::ReferenceUnavailable;
+    }
+    if(!m_points.contains(ref))return PointMatchReadiness::ReferenceUnavailable;
+    if(m_points.value(ref).scdPointType!=type)return PointMatchReadiness::TypeMismatch;
+    if(!hasRequiredReportReceivers())return PointMatchReadiness::ClientDisconnected;
+    if(!is61850PointChannelReady(ref,type))return PointMatchReadiness::IedDisconnected;
+    return PointMatchReadiness::Ready;
+}
+bool QmlPointMatchTransport::isAsyncPointReady(const QString &ref,int type)const
+{return asyncPointReadiness(ref,type)==PointMatchReadiness::Ready;}
+quint64 QmlPointMatchTransport::requestUpdate(const QString &ref,int type,const QVariant &value,const QDateTime &timestamp)
+{
+    if(!isAsyncPointReady(ref,type))return 0;
+    const auto gate=gatewayNetworkTarget(ref);
+    const auto id=gate.isValid()
+        ? m_network->server()->requestIedNetworkUpdate(gate.iedName,gate.networkLeg,!value.toBool())
+        : m_network->server()->requestDataUpdate(m_points.value(ref).iedName,ref,value,0,timestamp);
+    if(id)m_pending.insert(id,{ref,value});
+    return id;
+}
+void QmlPointMatchTransport::cancelUpdate(quint64 id)
+{if(m_network->server() && m_pending.contains(id))m_network->server()->cancelDataUpdate(id);}

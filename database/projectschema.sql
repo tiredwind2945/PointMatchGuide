@@ -545,3 +545,60 @@ CREATE TABLE IF NOT EXISTS sequence_forwarding_attempt
 
 CREATE INDEX IF NOT EXISTS idx_sequence_forwarding_attempt_run
 ON sequence_forwarding_attempt(run_id, queue_index, attempt_no);
+
+
+-- 模拟主站预验收：冻结主站点表及文件基准，接收/命令事件和人工确认只追加。
+CREATE TABLE IF NOT EXISTS master_simulation_run (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES project(id),
+    state TEXT NOT NULL CHECK(state IN ('RUNNING','COMPLETED','INCOMPLETE','INTERRUPTED')),
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    operator_name TEXT NOT NULL,
+    channel INTEGER NOT NULL CHECK(channel BETWEEN 0 AND 3),
+    endpoint TEXT NOT NULL,
+    points_json TEXT NOT NULL,
+    files_json TEXT NOT NULL,
+    validation_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS master_simulation_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES master_simulation_run(id),
+    sequence INTEGER NOT NULL CHECK(sequence > 0),
+    point_type INTEGER NOT NULL CHECK(point_type BETWEEN 1 AND 4),
+    ioa INTEGER NOT NULL CHECK(ioa BETWEEN 1 AND 16777215),
+    kind TEXT NOT NULL CHECK(kind IN ('RECEIVE','COMMAND')),
+    value TEXT NOT NULL,
+    quality INTEGER NOT NULL CHECK(quality BETWEEN 0 AND 255),
+    success INTEGER NOT NULL CHECK(success IN (0,1)),
+    protocol_time TEXT,
+    received_at TEXT NOT NULL,
+    note TEXT NOT NULL,
+    UNIQUE(run_id, sequence)
+);
+
+CREATE TABLE IF NOT EXISTS master_simulation_confirmation (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES master_simulation_run(id),
+    point_type INTEGER NOT NULL CHECK(point_type BETWEEN 1 AND 4),
+    ioa INTEGER NOT NULL CHECK(ioa BETWEEN 1 AND 16777215),
+    sample_sequence INTEGER,
+    status TEXT NOT NULL CHECK(status IN ('PASS','FAIL','UNTESTED')),
+    note TEXT NOT NULL,
+    operator_name TEXT NOT NULL,
+    accepted_at TEXT NOT NULL,
+    FOREIGN KEY(run_id,sample_sequence) REFERENCES master_simulation_event(run_id,sequence)
+);
+
+CREATE INDEX IF NOT EXISTS idx_master_simulation_confirmation ON master_simulation_confirmation(run_id,point_type,ioa,id);
+
+CREATE TRIGGER IF NOT EXISTS master_simulation_basis_immutable BEFORE UPDATE OF points_json,files_json,validation_json,started_at,operator_name,channel,endpoint ON master_simulation_run BEGIN SELECT RAISE(ABORT,'preacceptance basis is immutable'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_update BEFORE UPDATE ON master_simulation_event BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_delete BEFORE DELETE ON master_simulation_event BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_simulation_confirmation_no_update BEFORE UPDATE ON master_simulation_confirmation BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS master_simulation_confirmation_no_delete BEFORE DELETE ON master_simulation_confirmation BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END;

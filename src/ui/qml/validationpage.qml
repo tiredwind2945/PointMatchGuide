@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Dialogs
 import "controls" as Ui
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -34,6 +35,9 @@ ColumnLayout {
         columnWidths = updated
     }
     readonly property real tableWidth: [0, 1, 2, 3, 4].reduce((sum, column) => sum + columnWidth(column), 0)
+    FileDialog {id:exportDialog;title:page.validation.tab===2?"导出一致性校验":"导出文件校验";fileMode:FileDialog.SaveFile;nameFilters:["Excel (*.xlsx)"];onAccepted:page.validation.exportReport(page.validation.tab===2?1:0,selectedFile)}
+    Dialog {id:mappingDialog;objectName:"dlg_mapping_maintenance";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"人工映射维护";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:MappingPanel{imports:page.imports;colors:page.colors}}
+    Dialog {id:comparisonDialog;objectName:"dlg_file_comparison";parent:Overlay.overlay;anchors.centerIn:parent;modal:true;title:"工程文件版本比较";width:Math.min(1100,parent.width-32);height:Math.min(760,parent.height-112);standardButtons:Dialog.Close;contentItem:FileComparisonPanel{imports:page.imports;colors:page.colors}}
     spacing: 10
     component ResultText: Label {
         textFormat: Text.PlainText
@@ -65,6 +69,18 @@ ColumnLayout {
                     text: checked ? "收起范围 ▴" : "展开范围 ▾"
                     Accessible.name: checked ? "收起本次校验范围" : "展开本次校验范围"
                 }
+                Rectangle {
+                    Layout.preferredWidth: 1; Layout.preferredHeight: 24
+                    Layout.leftMargin: 6; Layout.rightMargin: 6
+                    color: page.colors.edge
+                }
+                Ui.Button {objectName:"btn_mapping_maintenance";colors:page.colors;text:"映射维护";onClicked:{page.imports.mappings.reload();mappingDialog.open()}}
+                Ui.Button {objectName:"btn_file_comparison";colors:page.colors;text:"版本比较";onClicked:{page.imports.fileComparison.reload();comparisonDialog.open()}}
+                Rectangle {
+                    Layout.preferredWidth: 1; Layout.preferredHeight: 24
+                    Layout.leftMargin: 6; Layout.rightMargin: 6
+                    color: page.colors.edge
+                }
                 Ui.Button {
                     colors: page.colors; primary: true
                     objectName: "btn_validate"
@@ -72,6 +88,7 @@ ColumnLayout {
                     enabled: page.validation.canStart
                     onClicked: page.validation.start()
                 }
+                Ui.Button {objectName:"btn_validation_export";colors:page.colors;text:"导出结果";enabled:page.validation.canExport;onClicked:exportDialog.open()}
             }
             RowLayout {
                 objectName: "panel_validation_scope_details"
@@ -111,7 +128,7 @@ ColumnLayout {
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: Math.max(conclusionRow.implicitHeight, conclusionStats.implicitHeight) + 36
-        color: page.validation.stats.errors > 0 ? (page.colors.dark ? "#3c2b2d" : "#fff5e9") : (page.colors.dark ? "#213854" : "#eaf1fc")
+        color: page.validation.stats.errors > 0 ? (page.colors.themeColor("#4b3d2c", "#fff4e3", "#392a14")) : (page.colors.themeColor("#153d73", "#e3efff", "#162b46"))
         border.color: "transparent"
         radius: 8
         RowLayout {
@@ -147,19 +164,19 @@ ColumnLayout {
                 Label {
                     objectName: "lbl_validation_error_count"
                     text: "文件错误  " + (page.validation.completed ? page.validation.stats.fileErrors : "—")
-                    color: !page.validation.completed || page.validation.stats.fileErrors === 0 ? page.colors.muted : page.colors.dark ? "#ff9292" : "#bc4040"
+                    color: !page.validation.completed || page.validation.stats.fileErrors === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
                     font.bold: true
                 }
                 Label {
                     objectName: "lbl_validation_point_count"
                     text: "问题点  " + (page.validation.completed ? page.validation.stats.problemPoints : "—")
-                    color: !page.validation.completed || page.validation.stats.problemPoints === 0 ? page.colors.muted : page.colors.dark ? "#ff9292" : "#bc4040"
+                    color: !page.validation.completed || page.validation.stats.problemPoints === 0 ? page.colors.muted : page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
                     font.bold: true
                 }
                 Label {
                     objectName: "lbl_validation_warning_count"
                     text: "警告  " + (page.validation.completed ? page.validation.stats.warnings : "—")
-                    color: !page.validation.completed || page.validation.stats.warnings === 0 ? page.colors.muted : page.colors.dark ? "#f1c16f" : "#916215"
+                    color: !page.validation.completed || page.validation.stats.warnings === 0 ? page.colors.muted : page.colors.themeColor("#ffd082", "#c77800", "#ffae26")
                     font.bold: true
                 }
             }
@@ -224,7 +241,7 @@ ColumnLayout {
             Rectangle {
                 visible: page.validation.tab === 0
                 Layout.fillWidth: true; implicitHeight: 34
-                color: page.colors.dark ? "#233852" : "#f4f7fb"
+                color: page.colors.themeColor("#123d7a", "#f8fafc", "#181f27")
                 clip: true
                 Row {
                     x: -results.contentX
@@ -268,7 +285,7 @@ ColumnLayout {
                 delegate: Rectangle {
                     required property var modelData
                     width: page.tableWidth; height: 46
-                    color: modelData.issue ? (page.colors.dark ? "#382d38" : "#fff8f5") : "transparent"
+                    color: modelData.issue ? (page.colors.themeColor("#4b253c", "#fff0f2", "#382029")) : "transparent"
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.colors.edge }
                     Row {
                         anchors.fill: parent

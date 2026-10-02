@@ -1,5 +1,16 @@
 # 四种对点模式及其共享契约、Core、Store、Report 和 UI 编排。
 target_sources(pointmatchguide PRIVATE
+    pointmatch/masterstationsimulation/report/preacceptancereportbuilder.h
+    pointmatch/masterstationsimulation/report/preacceptancereportbuilder.cpp
+
+    pointmatch/masterstationsimulation/store/preacceptancetypes.h
+    pointmatch/masterstationsimulation/store/preacceptancestore.h
+    pointmatch/masterstationsimulation/store/preacceptancestore.cpp
+    pointmatch/masterstationsimulation/store/preacceptancerepository.h
+    pointmatch/masterstationsimulation/store/preacceptancerepository.cpp
+    pointmatch/masterstationsimulation/core/preacceptancepolicy.h
+    pointmatch/masterstationsimulation/core/preacceptancepolicy.cpp
+
     pointmatch/report/pointmatchreportdata.cpp
     pointmatch/report/pointmatchreportreader.cpp
     pointmatch/report/pointmatchreportreader.h
@@ -80,4 +91,15 @@ target_sources(pointmatchguide PRIVATE
     pointmatch/sequenceforwarding/report/sequenceforwardingreportexport.h
     pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.cpp
     pointmatch/sequenceforwarding/report/sequenceforwardingreportbuilder.h
+)
+
+target_sources(pointmatchguide PRIVATE pointmatch/common/models/pointmatchtablemodel.h pointmatch/common/models/pointmatchtablemodel.cpp)
+
+target_sources(pointmatchguide PRIVATE
+    pointmatch/masterstationpointmatch/store/masterstationrepository.h
+    pointmatch/masterstationpointmatch/store/masterstationrepository.cpp
+    pointmatch/sequenceforwarding/core/sequenceforwardingmapping.h
+    pointmatch/sequenceforwarding/core/sequenceforwardingmapping.cpp
+    pointmatch/sequenceforwarding/store/sequencemanualrepository.h
+    pointmatch/sequenceforwarding/store/sequencemanualrepository.cpp
 )

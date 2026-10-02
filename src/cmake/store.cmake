@@ -38,3 +38,5 @@ target_sources(pointmatchguide PRIVATE
     store/pointdata/pointtablestore.cpp
     store/pointdata/pointtablestore.h
 )
+
+target_sources(pointmatchguide PRIVATE store/metadata/projectdatabase.h store/metadata/projectdatabase.cpp)

@@ -6,11 +6,13 @@ import QtQuick.Shapes
 
 ColumnLayout {
     id: page
+    readonly property bool masterMatch: network.projectMode === "master_station_point_match"
+    readonly property string remoteRole: masterMatch ? "主站服务端" : "远动机"
     required property QtObject network
     required property QtObject colors
     readonly property var f: network.fields
-    readonly property bool edit104: network.canOperate && network.channel104Supported && network.ready && !network.busy && !network.active104 && !network.preview
-    readonly property bool editServer: network.canOperate && network.serverSupported && network.ready && !network.busy && !network.activeServer && !network.preview
+    readonly property bool edit104: network.canOperate && network.channel104Supported && network.ready && !network.parametersFrozen && !network.busy && !network.active104 && !network.preview
+    readonly property bool editServer: network.canOperate && network.serverSupported && network.ready && !network.parametersFrozen && !network.busy && !network.activeServer && !network.preview
     readonly property bool wide: page.width >= 1052
     Component.onCompleted: network.refreshRecovery()
     spacing: 10
@@ -20,7 +22,7 @@ ColumnLayout {
         colors: page.colors
         background: Rectangle {
             radius: 6
-            color: page.colors.dark ? "#19273b" : fieldControl.onCard ? page.colors.surface : "#f6f8fc"
+            color: fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
             border.color: fieldControl.activeFocus ? page.colors.accent : page.colors.edge
             border.width: fieldControl.activeFocus ? 2 : 1
         }
@@ -31,7 +33,7 @@ ColumnLayout {
         colors: page.colors
         background: Rectangle {
             radius: 6
-            color: page.colors.dark ? "#19273b" : fieldControl.onCard ? page.colors.surface : "#f6f8fc"
+            color: fieldControl.onCard ? page.colors.surface : page.colors.themeColor("#0d2b63", "#f7f9fc", "#151c23")
             border.color: fieldControl.activeFocus ? page.colors.accent : page.colors.edge
             border.width: fieldControl.activeFocus ? 2 : 1
         }
@@ -88,7 +90,7 @@ ColumnLayout {
             anchors.fill: parent; anchors.margins: 24; spacing: 14
             Rectangle {
                 Layout.preferredWidth: 36; Layout.preferredHeight: 36
-                radius: 8; color: page.colors.dark ? "#294363" : "#e9f0ff"
+                radius: 8; color: page.colors.themeColor("#164b8b", "#eaf2ff", "#1c2b3f")
                 Image { anchors.centerIn: parent; width: 23; height: 23; source: panelHeader.imageSource; sourceSize: Qt.size(23 * Screen.devicePixelRatio, 23 * Screen.devicePixelRatio) }
             }
             ColumnLayout {
@@ -104,7 +106,7 @@ ColumnLayout {
         icon.source: "qrc:/qml/assets/plus.svg"
         icon.width: 14; icon.height: 14
         background: Rectangle {
-            radius: 6; color: addAction.hovered ? (page.colors.dark ? "#294363" : "#edf3ff") : "transparent"
+            radius: 6; color: addAction.hovered ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
             Shape {
                 anchors.fill: parent
                 ShapePath {
@@ -170,7 +172,7 @@ ColumnLayout {
     }
     GridLayout {
         Layout.fillWidth: true; Layout.fillHeight: true
-        columns: page.wide ? 2 : 1
+        columns: page.wide && page.network.channel104Supported && page.network.serverSupported ? 2 : 1
         columnSpacing: 22; rowSpacing: 10
             Rectangle {
                 objectName: "card_network_104"
@@ -184,7 +186,7 @@ ColumnLayout {
                     id: clientColumn
                     anchors.fill: parent
                     spacing: 0
-                    PanelHeader { title: "104 主站"; subtitle: "连接远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
+                    PanelHeader { title: page.masterMatch ? "104 厂站客户端" : "104 主站"; subtitle: page.masterMatch ? "连接主站服务端，接收初始化和对点数据" : "连接远动机，接收遥信与遥测"; imageSource: page.colors.dark ? "qrc:/qml/assets/networktransferdark.svg" : "qrc:/qml/assets/networktransfer.svg" }
                     Divider {}
                     ScrollView {
                         id: clientScroll
@@ -216,6 +218,7 @@ ColumnLayout {
                                     Entry { label: "公共地址"; field: "asdu"; numeric: true }
                                     Entry { label: "超时（ms）"; field: "timeout"; numeric: true }
                                     ColumnLayout {
+                                        visible: !page.masterMatch
                                         Label { text: "命令格式"; color: page.colors.muted }
                                         NetCombo {
                                             Layout.fillWidth: true
@@ -249,7 +252,7 @@ ColumnLayout {
                                             RowLayout {
                                                 Ui.CheckBox { colors: page.colors;
                                                     implicitHeight: 30
-                                                    text: "远动机 " + (index + 1)
+                                                    text: page.remoteRole + " " + (index + 1)
                                                     enabled: page.edit104
                                                     checked: channel.enabled
                                                     onClicked: page.network.setChannel(index, checked, channel.ip)
@@ -262,7 +265,7 @@ ColumnLayout {
                                                 Layout.fillWidth: true
                                                 enabled: page.edit104 && channel.enabled
                                                 text: channel.ip
-                                                placeholderText: "填写远动机 IP 地址"
+                                                placeholderText: "填写" + page.remoteRole + " IP 地址"
                                                 selectByMouse: true
                                                 onTextEdited: page.network.setChannel(index, channel.enabled, text)
                                             }
@@ -271,7 +274,7 @@ ColumnLayout {
                                 }
                                 AddAction {
                                     objectName: "btn_network_add_channel"
-                                    text: page.network.channelCount < 4 ? "添加远动机" : "已达 4 个远动机上限"
+                                    text: page.network.channelCount < 4 ? "添加" + page.remoteRole : "已达 4 个通道上限"
                                     enabled: page.edit104 && page.network.channelCount < 4
                                     onClicked: page.network.addChannel()
                                 }
@@ -279,12 +282,12 @@ ColumnLayout {
                                     objectName: "grp_network_active"
                                     Layout.fillWidth: true; spacing: 16
                                     visible: page.network.channelCount > 1
-                                    Label { text: page.network.serverSupported ? "当前通道 · 对点与遥控" : "当前通道 · 接收监视与遥控"; color: page.colors.muted }
+                                    Label { text: page.masterMatch ? "当前通道 · 主站数据接收" : page.network.serverSupported ? "当前通道 · 对点与遥控" : "当前通道 · 接收监视与遥控"; color: page.colors.muted }
                                     NetCombo {
                                         objectName: "cmb_network_active"
                                         Layout.maximumWidth: page.network.serverSupported ? page.width : 400
                                         Layout.fillWidth: true; enabled: page.edit104
-                                        model: Array.from({length: page.network.channelCount}, (_, i) => "远动机 " + (i + 1))
+                                        model: Array.from({length: page.network.channelCount}, (_, i) => page.remoteRole + " " + (i + 1))
                                         currentIndex: page.f.activeChannel
                                         onActivated: page.network.setField("activeChannel", currentIndex)
                                     }
@@ -364,7 +367,7 @@ ColumnLayout {
                                             background: Rectangle {
                                                 radius: 6
                                                 color: refreshCards.down || refreshCards.hovered || refreshCards.visualFocus
-                                                    ? (page.colors.dark ? "#294363" : "#edf3ff") : "transparent"
+                                                    ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
                                             }
                                         }
                                         Action {
@@ -385,12 +388,12 @@ ColumnLayout {
                                             background: Rectangle {
                                                 radius: 6
                                                 color: cleanupNetwork.down || cleanupNetwork.hovered || cleanupNetwork.visualFocus
-                                                    ? (page.colors.dark ? "#294363" : "#edf3ff") : "transparent"
+                                                    ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
                                             }
                                         }
                                         Rectangle {
                                             implicitWidth: 102; implicitHeight: 34; radius: 6
-                                            color: page.colors.dark ? "#19273b" : "#f6f8fc"
+                                            color: page.colors.themeColor("#1a315f", "#f7f9fc", "#151c23")
                                             Row {
                                                 anchors.centerIn: parent
                                                 Action { objectName: "btn_network_single"; implicitWidth: 48; implicitHeight: 28; leftPadding: 6; rightPadding: 6; topPadding: 4; bottomPadding: 4; text: "单网"; flat: true; checkable: true; checked: !page.f.dual; enabled: page.editServer; onClicked: page.network.setField("dual", false) }
@@ -445,7 +448,7 @@ ColumnLayout {
                                                 contentItem: Item {}
                                                 background: Rectangle {
                                                     radius: 6
-                                                    color: parent.down || parent.hovered ? (page.colors.dark ? "#294363" : "#edf3ff") : "transparent"
+                                                    color: parent.down || parent.hovered ? (page.colors.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : "transparent"
                                                 }
                                                 onClicked: page.network.toggleAllIeds()
                                             }
@@ -515,7 +518,7 @@ ColumnLayout {
                                         readonly property var receiver: page.network.receivers[index]
                                         Layout.fillWidth: true
                                         implicitHeight: receiverFields.implicitHeight + 20
-                                        color: page.colors.dark ? "#1d2e47" : "#f7f9fd"; radius: 7; border.color: page.colors.edge
+                                        color: page.colors.themeColor("#1a315f", "#f6f8fb", "#151c23"); radius: 7; border.color: page.colors.edge
                                         ColumnLayout {
                                             id: receiverFields
                                             anchors.fill: parent; anchors.margins: 10; spacing: 6
@@ -535,7 +538,7 @@ ColumnLayout {
                                                         Shape {
                                                             anchors.centerIn: parent; width: 18; height: 18
                                                             ShapePath {
-                                                                strokeColor: page.colors.dark ? "#ff7586" : "#dc3545"
+                                                                strokeColor: page.colors.themeColor("#ff96a6", "#ce334d", "#ff889c")
                                                                 strokeWidth: 1.8; capStyle: ShapePath.RoundCap; fillColor: "transparent"
                                                                 startX: 4; startY: 4
                                                                 PathLine { x: 14; y: 14 }
@@ -546,7 +549,7 @@ ColumnLayout {
                                                     }
                                                     background: Rectangle {
                                                         radius: 5
-                                                        color: removeReceiver.down ? (page.colors.dark ? "#603141" : "#ffdce2") : removeReceiver.hovered ? (page.colors.dark ? "#422b3b" : "#fff0f3") : "transparent"
+                                                        color: removeReceiver.down ? (page.colors.themeColor("#4b3d37", "#fbe7e9", "#432934")) : removeReceiver.hovered ? (page.colors.themeColor("#4b253c", "#fff0f2", "#382029")) : "transparent"
                                                         border.color: removeReceiver.visualFocus ? page.colors.accent : "transparent"
                                                     }
                                                 }
@@ -612,6 +615,28 @@ ColumnLayout {
         text: page.network.message
         color: page.colors.accent
         wrapMode: Text.Wrap
+    }
+    Ui.Button { colors: page.colors; visible: page.network.serverSupported; text: "MMS 会话诊断（" + page.network.sessions.length + "）"; onClicked: sessions.open() }
+    Dialog {
+        id: sessions; title: "Association、RptEna 与 Report 提交"
+        anchors.centerIn: parent; width: Math.min(900,page.width-32); height: Math.min(500,page.height-32)
+        standardButtons: Dialog.Close
+        contentItem: ScrollView {
+            ColumnLayout {
+                width: parent.width; spacing: 12
+                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Report 提交计数表示已交给本地协议栈，实收和业务处理请在接收系统核对。"; color: page.colors.muted }
+                Label { visible: page.network.sessions.length === 0; text: "当前没有 MMS Association"; color: page.colors.muted }
+                Repeater {
+                    model: page.network.sessions
+                    Label {
+                        required property var modelData
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink
+                        text: "Association " + modelData.id + " · " + modelData.ied + " / " + modelData.accessPoint + " · " + modelData.leg + " 网 · " + modelData.remoteIp
+                            + "\n已提交 " + modelData.submitted + " · 最近 " + modelData.last + " · 启用 RCB " + modelData.enabledReports + "\n" + (modelData.controls || "暂无 RCB 状态")
+                    }
+                }
+            }
+        }
     }
     Dialog {
         id: preview

@@ -37,7 +37,7 @@ Controls.ComboBox {
     }
     background: Rectangle {
         radius: 6
-        color: control.down ? (control.colors.dark ? "#294363" : "#e8f3ff") : control.colors.surface
+        color: control.down ? (control.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : control.colors.surface
         border.color: control.activeFocus || control.hovered || control.popup.visible ? control.colors.accent : control.colors.edge
         border.width: control.activeFocus ? 2 : 1
     }
@@ -57,7 +57,7 @@ Controls.ComboBox {
         }
         background: Rectangle {
             radius: 4
-            color: parent.highlighted ? (control.colors.dark ? "#294363" : "#e8f3ff") : "transparent"
+            color: parent.highlighted ? (control.colors.themeColor("#164b8b", "#e8f3ff", "#1c2b3f")) : "transparent"
         }
     }
     popup: Controls.Popup {

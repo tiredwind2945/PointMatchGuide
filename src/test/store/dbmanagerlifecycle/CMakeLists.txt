@@ -10,6 +10,7 @@ get_filename_component(PMG_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUT
 add_executable(pmg_dbmanagerlifecycle_test
     dbmanagerlifecycletest.cpp
     ${PMG_SOURCE}/store/facade/dbmanager.cpp
+    ${PMG_SOURCE}/pointmatch/masterstationsimulation/store/preacceptancestore.cpp
     ${PMG_SOURCE}/projectdata/mapping/mappingrebuild.cpp
     ${PMG_SOURCE}/projectdata/matching/refmatcher.cpp
     ${PMG_SOURCE}/pointmatch/sequenceforwarding/core/sequenceforwarding.cpp
