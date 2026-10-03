@@ -1,4 +1,4 @@
-# The Qt 6 entry uses the same public logging runtime as Widgets.
+# The Qt 6 application uses Foundation's public logging runtime.
 set(PMG_QML_FOUNDATION_SOURCE_DIR "${PMG_QML_POWERCOMM_SOURCE_DIR}/../foundation"
     CACHE PATH "PowerCommFoundation sources for the Qt 6 logging runtime")
 if(NOT TARGET PowerComm::Logging)

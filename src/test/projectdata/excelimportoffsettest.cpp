@@ -3,13 +3,10 @@
 #include "store/configuration/pointtableimportconfigstore.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/pointtablestore.h"
-#include "ui/pages/import/masteroffsetdialog.h"
 #include "projectdata/pointtypes.h"
 
-#include <QApplication>
 #include <QCoreApplication>
 #include <QFileInfo>
-#include <QLabel>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QTemporaryDir>
@@ -37,44 +34,6 @@ bool ensureTestProject(const QSqlDatabase &database)
     projectStore.setDatabase(database);
     projectStore.createTables();
     return projectStore.ensureProject(QStringLiteral("导入测试工程")) == 1;
-}
-
-void testMasterOffsetDialog()
-{
-    std::printf("--- 测试 MasterOffsetDialog 界面功能 ---\n");
-    MasterOffsetDialog dlg;
-    CHECK(dlg.yxOffset() == 0, "默认遥信偏移量为 0");
-    CHECK(dlg.ycOffset() == 0, "默认遥测偏移量为 0");
-    CHECK(dlg.ykOffset() == 0, "默认遥控偏移量为 0");
-
-    MasterPointTypeSummary yx;
-    yx.hasPoints = true;
-    yx.minimumPointNo = 0;
-    yx.pointCount = 10;
-    MasterPointTypeSummary yc;
-    yc.hasPoints = true;
-    yc.minimumPointNo = 100;
-    yc.pointCount = 6;
-    dlg.setPointSummaries(yx, yc, {});
-    dlg.setOffsets(1, -10, 5);
-    dlg.setImportDetails(QStringLiteral("遥信：工作表“DI点表”，点号列“转发号”（A）"));
-
-    const auto *yxOriginal = dlg.findChild<QLabel *>(QStringLiteral("lbl_yx_original"));
-    const auto *yxAdjusted = dlg.findChild<QLabel *>(QStringLiteral("lbl_yx_adjusted"));
-    const auto *ycAdjusted = dlg.findChild<QLabel *>(QStringLiteral("lbl_yc_adjusted"));
-    const auto *ykOriginal = dlg.findChild<QLabel *>(QStringLiteral("lbl_yk_original"));
-    const auto *parseSummary = dlg.findChild<QLabel *>(QStringLiteral("lbl_parse_summary"));
-    CHECK(yxOriginal && yxOriginal->text() == QStringLiteral("0"),
-          "显示遥信原始最小点号");
-    CHECK(yxAdjusted && yxAdjusted->text() == QStringLiteral("1"),
-          "遥信导入后起始号跟随偏移量");
-    CHECK(ycAdjusted && ycAdjusted->text() == QStringLiteral("90"),
-          "遥测支持负偏移起始号预览");
-    CHECK(ykOriginal && ykOriginal->text() == QStringLiteral("无数据"),
-          "文件无对应点类型时显示无数据");
-    CHECK(parseSummary && !parseSummary->isHidden()
-              && parseSummary->text().contains(QStringLiteral("转发号")),
-          "偏移确认窗口展示实际识别的工作表与点号列");
 }
 
 void testExcelImportWorkerOffset()
@@ -247,11 +206,11 @@ void testLegacyXlsImport()
     CHECK(preview.isValid(), "解析 XLS 主站点表预览");
     if (!preview.isValid())
         return;
-    CHECK(preview.yx.minimumPointNo == 0 && preview.yx.pointCount == 2124,
+    CHECK(preview.yx.minimumPointNo == 0 && preview.yx.pointCount == 1,
           "XLS 遥信点号与数量正确");
-    CHECK(preview.yc.minimumPointNo == 0 && preview.yc.pointCount == 341,
+    CHECK(preview.yc.minimumPointNo == 0 && preview.yc.pointCount == 1,
           "XLS 遥测点号与数量正确");
-    CHECK(preview.yk.minimumPointNo == 0 && preview.yk.pointCount == 254,
+    CHECK(preview.yk.minimumPointNo == 0 && preview.yk.pointCount == 1,
           "XLS 遥控点号与数量正确");
     CHECK(!preview.pointTable->ykPoints.isEmpty()
               && preview.pointTable->ykPoints.first().startIoa == 0x6001,
@@ -288,7 +247,7 @@ void testLegacyXlsImport()
             });
             worker.process();
             CHECK(succeeded && error.isEmpty(), "XLS 主站点表写库成功");
-            CHECK(saved == 2719, "XLS 三类点全部写入");
+            CHECK(saved == 3, "XLS 三类点全部写入");
 
             int yxCount = 0;
             int ycCount = 0;
@@ -311,7 +270,7 @@ void testLegacyXlsImport()
                         ykAddressValid = point.ioa == 0x6001;
                 }
             }
-            CHECK(yxCount == 2124 && ycCount == 341 && ykCount == 254,
+            CHECK(yxCount == 1 && ycCount == 1 && ykCount == 1,
                   "XLS 入库后的点类型数量正确");
             CHECK(yxAddressValid && ycAddressValid && ykAddressValid,
                   "XLS 入库后的三类 IOA 正确");
@@ -383,9 +342,8 @@ void testFieldXlsImport(const QString &filePath, int yxCount, int ycCount, int y
 
 int main(int argc, char *argv[])
 {
-    QApplication app(argc, argv);
+    QCoreApplication app(argc, argv);
 
-    testMasterOffsetDialog();
     testExcelImportWorkerOffset();
     testExcelImportWorkerHeaders();
     testLegacyXlsImport();

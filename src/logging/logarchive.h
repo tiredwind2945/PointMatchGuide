@@ -17,7 +17,6 @@ struct Result {
     QString error;
 };
 constexpr qint64 MaxSourceBytes = 64 * 1024 * 1024;
-constexpr qint64 MaxQrBytes = 8 * 1024 * 1024;
 
 // Only known log directories and dated log/rotation files are enumerated.
 QVector<File> listFiles(const QString &globalRoot, const QString &projectRoot,

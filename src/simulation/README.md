@@ -1,9 +1,8 @@
 # 模拟功能模块
 
-本目录集中保存主程序模拟页面与独立协议工具共享的 IEC 104/IEC 61850 模拟能力：
+本目录保留 QML 工作流使用的 IEC 104/IEC 61850 模拟值类型与 Model：
 
-- `core/`：稳定点快照、Store/解析结果转换器、报文分类、命令、映射、总召统计和通信事件容量规则；不得依赖 Qt Widgets。
-- `models/`：模拟点表 Model 与筛选代理；只接收 `core` 生成的值快照，不访问数据库或协议栈。
-- `ui/`：模拟页面 Controller 和 104 发送对话框；负责查询 Store、调用协议门面并把值快照交给 Model。
+- `core/`：稳定模拟值类型和 104 命令规则，不依赖 Qt Widgets。
+- `models/simu61850model.*`：MMS 模型点值及引用索引，只接收值快照，不访问数据库或协议栈。
 
-独立工具窗口适配仍位于 `tools`，通过公共 Controller/Model 复用模拟能力，不复制业务实现。
+页面编排位于 `ui/qml`，协议统一通过 PowerCommCore 公共门面调用。旧 Widgets 模拟 Controller、发送对话框和独立协议工具已退役。

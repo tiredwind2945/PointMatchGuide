@@ -9,7 +9,7 @@
 /// 配置库存储（config.db）：用户与最近工程
 ///
 /// 只负责 users / recent_projects 两张表的建表与增删改查，
-/// 数据库连接句柄由外部（DBManager）注入。
+/// 数据库连接句柄由调用方注入，每个线程使用独立连接。
 class ConfigStore
 {
 public:

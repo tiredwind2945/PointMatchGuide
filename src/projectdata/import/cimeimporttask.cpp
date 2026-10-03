@@ -41,7 +41,7 @@ CimeImportResult CimeImportTask::run(const QString &projectDirectory, const QStr
         result.error = QStringLiteral("无法创建 CIME 文件目录。");
         return result;
     }
-    // Unique directories avoid collisions with Widgets imports and previous versions.
+    // Unique directories avoid collisions with other imports and previous versions.
     // Only the worker transaction allocates the database version, after parsing succeeds.
     QTemporaryDir snapshot(base + QStringLiteral("/import-XXXXXX"));
     if (!snapshot.isValid()) {

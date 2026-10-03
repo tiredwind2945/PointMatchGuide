@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs as FileDialogs
 import "controls" as Ui
 
 Dialog {
@@ -11,6 +12,7 @@ Dialog {
     objectName: "dlg_import_file"
     title: (file.title || "") + " · 文件点位"
     modal: true
+    closePolicy: state.exporting ? Popup.NoAutoClose : Popup.CloseOnEscape
     anchors.centerIn: parent
     width: Math.min(1400, parent.width - 32)
     height: Math.min(820, parent.height - 100)
@@ -18,7 +20,17 @@ Dialog {
         height: 60; color: dialog.colors.surface
         Ui.Button {
             colors: dialog.colors
+            objectName: "btn_file_content_export"
+            text: dialog.state.exporting ? "正在导出…" : "导出当前筛选点表"
+            enabled: dialog.state.canExport
+            anchors.left: parent.left; anchors.leftMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            onClicked: saveFile.open()
+        }
+        Ui.Button {
+            colors: dialog.colors
             text: "关闭"; outlined: true
+            enabled: !dialog.state.exporting
             anchors.right: parent.right; anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
             onClicked: dialog.close()
@@ -26,9 +38,12 @@ Dialog {
     }
     background: Rectangle { color: dialog.colors.surface; radius: 10; border.color: dialog.colors.edge }
     function showFile(selectedFile) {
+        if (state.exporting) return
         file = selectedFile
         search.text = ""
         pointDetails.text = ""
+        typeFilter.currentIndex = 0
+        iedFilter.currentIndex = 0
         state.openFile(file.fileType)
         open()
     }
@@ -41,18 +56,28 @@ Dialog {
         target: dialog.state
         function onChanged() { if (!dialog.state.loading) dialog.applyFilter() }
     }
+    FileDialogs.FileDialog {
+        id: saveFile
+        objectName: "dlg_file_content_export"
+        title: "导出当前筛选点表"
+        fileMode: FileDialogs.FileDialog.SaveFile
+        nameFilters: ["Excel (*.xlsx)"]
+        onAccepted: dialog.state.exportReport(selectedFile)
+    }
     onClosed: state.clear()
     contentItem: ColumnLayout {
         spacing: 12
         Label {
             Layout.fillWidth: true
-            text: (dialog.file.fileName || "") + "    版本：" + (dialog.file.version || "") + "    导入时间：" + (dialog.file.importTime || "")
+            text: (dialog.state.currentFile.file_name || dialog.file.fileName || "")
+                + "    版本：" + (dialog.state.currentFile.version || dialog.file.version || "")
+                + "    导入时间：" + (dialog.state.currentFile.create_time || dialog.file.importTime || "")
             elide: Text.ElideMiddle; color: dialog.colors.ink; textFormat: Text.PlainText
         }
         TextField {
             objectName: "txt_import_file_path"
             Layout.fillWidth: true
-            text: dialog.file.filePath || ""
+            text: dialog.state.currentFile.file_path || dialog.file.filePath || ""
             readOnly: true; selectByMouse: true
             color: dialog.colors.muted
             background: Rectangle { color: "transparent" }
@@ -85,11 +110,41 @@ Dialog {
                 onTextChanged: dialog.applyFilter()
             }
         }
+        ScrollView {
+            Layout.fillWidth: true; Layout.preferredHeight: 100
+            visible: dialog.file.fileType === 1 && dialog.state.iedMetadata.length > 0
+            TextArea {
+                objectName: "txb_file_content_ied_metadata"
+                readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.WrapAnywhere; color: dialog.colors.ink
+                text: {
+                    const selected = iedFilter.currentIndex > 0 ? dialog.state.ieds[iedFilter.currentIndex] : ""
+                    return dialog.state.iedMetadata.filter(ied => !selected || ied.name === selected).map(ied =>
+                        "IED：" + ied.name + "  ·  厂商：" + (ied.manufacturer || "—")
+                        + "  ·  描述：" + (ied.description || "—")
+                        + "\nAccessPoint：" + (ied.access_point || "—")
+                        + "  ·  A 网 IP：" + (ied.ip || "—") + "  ·  B 网 IP：" + (ied.ip_b || "—")
+                    ).join("\n\n")
+                }
+            }
+        }
         Label {
             Layout.fillWidth: true
             visible: text.length > 0
             text: dialog.state.error
             color: "#c65050"; wrapMode: Text.Wrap; textFormat: Text.PlainText
+        }
+        Label {
+            objectName: "lbl_file_content_expression_status"
+            Layout.fillWidth: true; visible: text.length > 0
+            text: dialog.state.expressionStatus
+            color: dialog.colors.muted; wrapMode: Text.Wrap; textFormat: Text.PlainText
+        }
+        Label {
+            objectName: "lbl_file_content_export_status"
+            Layout.fillWidth: true; visible: text.length > 0
+            text: dialog.state.exportMessage
+            color: dialog.colors.accent; wrapMode: Text.Wrap; textFormat: Text.PlainText
         }
         Label {
             text: dialog.state.loading ? "正在读取已导入的点位…" : "符合 " + dialog.state.model.count + " / 总计 " + dialog.state.total
@@ -152,7 +207,7 @@ Dialog {
                                 let lines = []
                                 for (let i = 0; i < pointRow.cells.length; ++i)
                                     lines.push(dialog.state.headers[i] + "：" + pointRow.cells[i])
-                                if (pointRow.details.length) lines.push("合成子信号：\n" + pointRow.details)
+                                if (pointRow.details.length) lines.push(pointRow.details)
                                 pointDetails.text = lines.join("\n")
                             }
                         }

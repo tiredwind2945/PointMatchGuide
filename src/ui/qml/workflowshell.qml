@@ -31,7 +31,7 @@ ApplicationWindow {
         height: window.height
     }
     onClosing: function(close) {
-        if (imports.accounts.busy || imports.accounts.pending || workflow.logExport.busy || imports.projects.creating || imports.importing || imports.report.exporting || imports.pointMatchBusy || imports.validation.running || imports.network.busy || imports.network.preview.length > 0) {
+        if (imports.accounts.busy || imports.accounts.pending || workflow.logExport.busy || imports.projects.creating || imports.projects.protectsSession || imports.fileContent.exporting || imports.importing || imports.report.exporting || imports.pointMatchBusy || imports.validation.running || imports.network.busy || imports.network.preview.length > 0) {
             close.accepted = false
             message.title = "任务执行中"
             messageText.text = "请等待后台操作完成，或关闭当前确认弹窗后再退出程序。"
@@ -78,7 +78,7 @@ ApplicationWindow {
     Loader { id: logWindow; visible: false; Component.onCompleted: setSource("qrc:/qml/logwindow.qml", {"state":window.workflow.logs,"colors":window}) }
     font.family: Qt.platform.os === "windows" ? "Microsoft YaHei" : "Noto Sans CJK SC"
     font.pixelSize: 14
-    // Qt5 standard is deep blue; both standard and dark need light foregrounds.
+    // Standard is deep blue; both standard and dark need light foregrounds.
     readonly property bool standard: workflow.theme === 0
     readonly property bool dark: workflow.theme !== 1
     function themeColor(standardColor, lightColor, darkColor) {

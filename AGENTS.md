@@ -39,7 +39,7 @@
 - 优先采用简单、直接、可测试的实现；遵循 SOLID，但不得为架构形式引入无必要的抽象和复杂度。
 - 注释重点说明复杂逻辑、设计意图和特殊处理，不复述显而易见的代码。
 - 非模板、非纯值类型的新增类原则上将声明与实现拆分为 `.h/.cpp`；模板、轻量值类型或编译期实现可在理由明确时保持头文件实现。单个源码文件原则上不超过 2000 行。
-- 命名必须表达明确业务语义，不得把复杂业务逻辑持续堆入 `MainWindow`、大型 Widget 或万能类。
+- 命名必须表达明确业务语义，不得把复杂业务逻辑持续堆入大型页面状态或万能类。
 - 修改公共接口，或对协议、线程、数据库连接、对象生命周期存在不确定时，必须先检查调用方和现有实现。
 
 ---
@@ -57,7 +57,7 @@
 
 ## 技术栈
 
-默认 Qt 6.8+ / QML，兼容入口 Qt 5.15 / Widgets；C++17、CMake、SQLite，支持 Windows 与 Linux。
+Qt 6.8+ / QML 是唯一应用入口；C++17、CMake、SQLite，支持 Windows 与 Linux。Qt 5/Widgets 入口已退役；Qt6Core5Compat 仅用于 Qt 6 内的文本解码兼容，不代表保留 Qt 5 运行时。
 
 ---
 
@@ -68,11 +68,10 @@
 - `src/app`、`src/ui`：应用组装、主工作流页面和共享界面适配。
 - `src/pointmatch`：四种对点模式、共享契约、跨模式报告聚合及模式内 Core/Store/Report/UI。
 - `src/projectdata`：工程数据导入、校验、语义匹配和确定性映射重建。
-- `src/simulation`：104/61850 模拟规则、快照、Model 和页面编排。
+- `src/simulation`：共享模拟值类型、104 命令规则和 MMS 点值 Model；页面编排位于 `src/ui/qml`。
 - `src/store`：数据库组合门面、元数据、配置及通用点数据 CRUD；模式专属 Store 位于对应 `pointmatch/<mode>`。
 - `src/report`：跨功能共享的报告值对象与 Excel/PDF Writer。
 - `src/platform`、`src/integration/powercomm`：平台能力及 PowerCommCore 产品侧边界。
-- `src/tools`：可独立启动的工具及工具内 Core/Protocol/UI。
 - `src/cmake`、`src/test`、`database`：生产源码清单、镜像测试和 SQLite 目标表结构。
 
 ---
@@ -80,17 +79,16 @@
 ## 架构红线
 
 - Core、ProjectData、Store、Validate、平台规则和协议层不得依赖 Qt Widgets；协议回调不得直接更新 Widget。
-- `MainWindow` 只负责应用组装；页面 Controller 不得依赖 `MainWindow` 或 `Ui::MainWindow`，生成 UI 到 Controller 最小 View 的适配只位于 `app/mainwindowcontrollerbindings.*`。
+- `src/app/qmlmain.cpp` 只负责应用组装；QML 页面状态不得反向依赖 App，状态对象由入口注入，QML 不直接访问数据库或协议。
 - UI Controller 负责用例编排和异步生命周期，不是可复用业务规则的最终归属；Model 不得直接访问数据库或协议栈。
 - 业务层不得绕过 Store 拼接 SQL；Store 不得访问 Widget、弹出对话框或持有页面状态。
 - 每个线程使用独立的 `QSqlDatabase` 连接，禁止跨线程复用连接；跨线程优先传递值对象、不可变快照或明确注册的 Qt 元类型。
 - IEC 104、IEC 61850、GOOSE 和工程数据解析统一通过 PowerCommCore 公共门面提供；本仓库不得恢复协议栈或解析器副本，第三方类型不得扩散到 Core 和 UI。
 - 顶层不建立通用 `src/core`；共享代码必须归入职责最接近的功能模块。`pointmatch/common` 只承载具体模式可依赖的底层共享能力，不得反向依赖具体模式；读取多个模式结果的高层聚合归入 `pointmatch/report`。
-- 独立工具在各自目录内按需分层；除 `tools/launcher` 负责注册和创建窗口外，工具之间不得直接依赖，共享模块不得依赖 launcher。
 - 通信和异步状态通知采用事件驱动，模块间解耦通知优先使用 signals/slots，不通过轮询 UI 状态驱动通信。
 - 非 QObject 业务对象优先使用智能指针；QObject 优先使用 Qt parent-child 管理生命周期。不得使用裸 `new/delete` 管理业务对象所有权，Qt 生命周期或第三方接口明确要求时除外。
 - 项目内部文本优先使用 `QString`，只在第三方接口或系统边界转换类型。
-- 默认界面使用 QML；Widgets 兼容入口新增界面优先使用 `.ui` 文件；可复用纯视觉控件放入 `ui/widgets`，不得混入工程、点表或通信业务。
+- 界面使用 QML；可复用纯视觉 Qt Quick 控件及原生窗口适配放入 `ui/widgets`，不得混入工程、点表或通信业务，不引入 Qt Widgets。
 
 ---
 
@@ -108,7 +106,7 @@
 
 ## 变更同步约束
 
-- 新增生产源码必须加入所属 `src/cmake/<module>.cmake`；新增测试及目标必须加入对应的 `src/test/cmake/*tests.cmake`。
+- 新增生产源码必须加入当前 Qt 6 源码清单 `src/cmake/qml.cmake`；新增测试及目标必须加入对应的 `src/test/cmake/*tests.cmake`。
 - 数据库代码只面向当前表结构，不考虑历史库迁移；表结构变更必须同步修改对应的
   `database/configschema.sql` 或 `database/projectschema.sql`，并通过 Schema 契约测试。
 - 代码行为、目录职责、公共边界或运行流程变化导致现有文档失效，或引入需要记录的新契约时，必须同步更新 `ARCHITECTURE.md` 或 `src/docs/README.md` 指向的对应专题文档；系统级边界变化必须更新 `ARCHITECTURE.md`。仅恢复文档已明确规定的行为、且不改变既有契约的修复，无需为产生文档差异而改写文档。
@@ -129,31 +127,25 @@
 | 文件 | 全小写，多词直接连接，不使用下划线、中划线或大写 | `scdparser.cpp`、`simu104model.h` |
 | UI objectName | 控件缩写 + 业务语义，多词使用下划线 | `btn_ptm_start`、`lbl_connstatus_104` |
 
-Qt 控件缩写：
+QML 控件缩写（沿用已有 objectName 约定）：
 
 | 控件 | 缩写 |
 | --- | --- |
-| QLabel | lbl |
-| QCheckBox | chk |
-| QPushButton | btn |
-| QSpinBox | spb |
-| QToolButton | btn |
-| QComboBox | cmb |
-| QRadioButton | rdo |
-| QLineEdit | le |
-| QGroupBox | grp |
-| QTabWidget | tab |
-| QToolBox | tb |
-| QStackedWidget | stk |
-| QDialog | dlg |
-| QSlider | sld |
-| QScrollBar | scb |
-| QTextBrowser | txb |
-| QListView | lsv |
-| QListWidget | lsw |
-| QTableView | tbv |
-| QTableWidget | tbw |
-| QTreeView | tree |
-| QTreeWidget | tree |
-| QSplitter | sp |
+| Label | lbl |
+| CheckBox | chk |
+| Button / ToolButton | btn |
+| SpinBox | spb |
+| ComboBox | cmb |
+| RadioButton | rdo |
+| TextField | le |
+| GroupBox | grp |
+| TabBar | tab |
+| StackLayout | stk |
+| Dialog | dlg |
+| Slider | sld |
+| ScrollBar | scb |
+| TextArea | txb |
+| ListView | lsv |
+| TableView | tbv |
+| SplitView | sp |
 | 图表控件 | plot |

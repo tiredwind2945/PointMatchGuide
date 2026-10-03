@@ -5,7 +5,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 
-// Qt Quick equivalent of WindowChrome; no Widgets or project dependencies.
+// Platform window chrome for Qt Quick; no project dependencies.
 class QuickWindowChrome : public QQuickItem, public QAbstractNativeEventFilter
 {
     Q_OBJECT

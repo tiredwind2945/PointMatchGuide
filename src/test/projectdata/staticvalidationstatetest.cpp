@@ -1,14 +1,11 @@
 // 门槛/世代策略与实际Excel读写的回归测试，不启动产品程序。
 #include "projectdata/validate/validationstate.h"
 #include "projectdata/validate/pointtablevalidator.h"
-#include "report/excelreportwriter.h"
 #include "xlsxdocument.h"
-#include <QApplication>
+#include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QFile>
-#include <QTableWidget>
 #include <algorithm>
-#include <memory>
 #include <cstdio>
 
 namespace {
@@ -44,42 +41,14 @@ void checkState()
     input.errors = 0; input.warnings = 1;
     check(validationGateText(input).startsWith("⚠"), "warnings require confirmation");
 }
-void checkExportAndMaster()
+void checkMasterInput()
 {
     QTemporaryDir dir;
-    QTableWidget table(3, 4);
-    table.setHorizontalHeaderLabels({"点号", "主站点号", "主站名称", "结果"});
-    for (int row = 0; row < 3; ++row) for (int col = 0; col < 4; ++col)
-        table.setItem(row, col, std::make_unique<QTableWidgetItem>(QString("%1-%2").arg(row).arg(col)).release());
-    table.hideColumn(1); table.hideColumn(2); table.hideRow(0);
-    QVariantMap stats;
-    stats["totalError"] = 1;
-    stats["cats"] = QVariantMap{{"Mapping", QVariantMap{{"Error", 1}}}};
-    for (bool coherence : {false, true}) {
-        const QString path = dir.filePath(coherence ? "coherence.xlsx" : "files.xlsx");
-        const bool saved = coherence ? ExcelReportWriter::exportCoherenceReport(path, &table, stats)
-                                     : ExcelReportWriter::exportValidationReport(path, &table, stats);
-        check(saved, "report saved");
-        QXlsx::Document doc(path);
-        check(doc.load() && doc.selectSheet("校验数据"), "report readable");
-        check(doc.read(1, 2).toString() == "结果" && doc.read(2, 2).toString() == "1-3",
-              "visible headers and values align, hidden rows compact");
-        check(doc.read(3, 1).toString() == "2-0" && !doc.read(4, 1).isValid(), "no blank exported rows");
-        if (!coherence) {
-            doc.selectSheet("统计汇总");
-            bool mapping = false;
-            for (int row = 1; row < 20; ++row)
-                if (doc.read(row, 1).toString() == "Mapping"
-                    && doc.read(row, 2).toString() == "1 (100.0%)"
-                    && doc.read(row, 5).toInt() == 1) mapping = true;
-            check(mapping, "Mapping errors included in category totals");
-        }
-        const QString bad = dir.filePath("missing/report.xlsx");
-        check(!(coherence ? ExcelReportWriter::exportCoherenceReport(bad, &table, {})
-                          : ExcelReportWriter::exportValidationReport(bad, &table, {})), "save failure propagated");
-    }
     const QString corrupt = dir.filePath("corrupt.xlsx");
-    QFile file(corrupt); file.open(QIODevice::WriteOnly); file.write("not an xlsx file"); file.close();
+    QFile file(corrupt);
+    check(file.open(QIODevice::WriteOnly), "create invalid workbook fixture");
+    check(file.write("not an xlsx file") > 0, "write invalid workbook fixture");
+    file.close();
     ValidateResult invalid;
     PointTableValidator(corrupt).validate(invalid);
     check(invalid.errorCount > 0, "xlsx parse failure is an Error");
@@ -114,7 +83,7 @@ void checkExportAndMaster()
 }
 int main(int argc, char **argv)
 {
-    QApplication app(argc, argv);
-    checkState(); checkExportAndMaster();
+    QCoreApplication app(argc, argv);
+    checkState(); checkMasterInput();
     return failures ? 1 : 0;
 }

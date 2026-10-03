@@ -36,7 +36,7 @@ Dialog {
     height: parent.height
     padding: 24
     topPadding: 18
-    closePolicy: projects.creating || imports.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+    closePolicy: projects.creating || projects.protectsSession || imports.busy ? Popup.NoAutoClose : Popup.CloseOnEscape
     onOpened: projects.refresh()
     function showNew() { projects.clearScd(); creationStep = 0; if (mode.item) mode.item.currentIndex = 0; selectedTab = 1; open() }
     function showRecent() { selectedTab = 0; open() }
@@ -49,6 +49,21 @@ Dialog {
     }
     Connections {
         target: dialog.projects
+        function onChanged() {
+            const data = dialog.projects.pendingDetails
+            if (dialog.projects.pendingKind === 1 && !editProject.visible) {
+                editName.text = data.name || ""
+                editStation.text = data.station || ""
+                editVoltage.text = data.voltage || ""
+                editDescription.text = data.description || ""
+                editMode.currentIndex = dialog.projects.modes.findIndex(m => m.key === data.modeId)
+                editProject.open()
+            } else if (dialog.projects.pendingKind !== 1 && editProject.visible) editProject.close()
+            if (dialog.projects.pendingKind === 2 && !deleteProject.visible) {
+                deleteName.clear()
+                deleteProject.open()
+            } else if (dialog.projects.pendingKind !== 2 && deleteProject.visible) deleteProject.close()
+        }
         function onProjectCreated(directory) { dialog.openingProject = true }
         function onScdChanged() {
             const data = dialog.projects.scdInformation
@@ -96,6 +111,7 @@ Dialog {
                                 objectName: "btn_recent_project_" + index
                                 width: recentList.width; height: 100
                                 highlighted: modelData.path === dialog.projects.selectedPath
+                                enabled: !dialog.projects.protectsSession
                                 onClicked: dialog.projects.selectProject(modelData.path)
                                 background: Rectangle {
                                     radius: 5
@@ -138,9 +154,11 @@ Dialog {
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "电压等级"; value: dialog.details.voltage || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "对点模式"; value: dialog.details.mode || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "工程目录"; value: dialog.details.path || "" }
+                                    Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "厂商"; value: dialog.details.manufacturers || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "创建时间"; value: dialog.details.createdAt || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "最后修改"; value: dialog.details.modifiedAt || ""; ToolTip.text: "工程数据库文件的修改时间"; ToolTip.visible: modifiedHover.hovered; HoverHandler { id: modifiedHover } }
                                 }
+                                Label { Layout.fillWidth: true; visible: !!dialog.details.description; text: dialog.details.description || ""; wrapMode: Text.Wrap; color: dialog.colors.muted }
                                 Label { text: "工程资料"; color: dialog.colors.ink; font.pixelSize: 19; font.bold: true }
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 0; visible: !!dialog.details.name
@@ -175,7 +193,9 @@ Dialog {
                         Rectangle { Layout.fillWidth: true; height: 1; color: dialog.colors.edge }
                         RowLayout {
                             Layout.fillWidth: true; Layout.topMargin: 16
-                            Action { objectName: "btn_remove_recent"; text: "从列表移除"; flat: true; enabled: dialog.projects.selectedPath.length > 0 && dialog.imports.accounts.canOperate && !dialog.projects.busy; onClicked: dialog.projects.removeRecent(dialog.projects.selectedPath); ToolTip.visible: hovered; ToolTip.text: "仅移除最近工程记录，保留工程文件" }
+                            Action { objectName: "btn_remove_recent"; text: "从列表移除"; flat: true; enabled: dialog.projects.selectedPath.length > 0 && dialog.imports.accounts.canOperate && !dialog.projects.busy && !dialog.projects.protectsSession; onClicked: dialog.projects.removeRecent(dialog.projects.selectedPath); ToolTip.visible: hovered; ToolTip.text: "仅移除最近工程记录，保留工程文件" }
+                            Action { objectName: "btn_edit_selected_project"; text: "编辑"; flat: true; enabled: dialog.projects.canMaintain; onClicked: dialog.projects.prepareEdit(); ToolTip.visible: hovered; ToolTip.text: "编辑工程信息；当前工程须先关闭" }
+                            Action { objectName: "btn_delete_selected_project"; text: "删除工程"; flat: true; enabled: dialog.projects.canMaintain; onClicked: dialog.projects.prepareDelete(); ToolTip.visible: hovered; ToolTip.text: "确认后删除整个工程目录；当前工程须先关闭" }
                             Item { Layout.fillWidth: true }
                             Action { objectName: "btn_open_selected_project"; text: "打开工程"; primary: true; icon.source: "qrc:/qml/assets/folderopen.svg"; enabled: !!dialog.details.name && !dialog.projects.previewBusy && !dialog.projects.creating && !dialog.imports.busy; onClicked: dialog.openSelected() }
                         }
@@ -244,4 +264,62 @@ Dialog {
     FileDialog { id: newScdFile; title: "选择新建工程的 SCD 文件"; nameFilters: ["SCD 文件 (*.scd *.SCD)"]; onAccepted: dialog.projects.prepareScd(selectedFile) }
     FolderDialog { id: parentFolder; title: "选择工程保存目录"; currentFolder: dialog.projects.parentDirectory; onAccepted: dialog.projects.parentDirectory = selectedFolder }
     FolderDialog { id: existingFolder; title: "打开已有工程"; onAccepted: { dialog.openingProject = true; dialog.imports.openProject(selectedFolder) } }
+    Dialog {
+        id: editProject
+        objectName: "dlg_edit_project"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(640, parent.width - 32)
+        modal: true
+        title: "编辑工程信息"
+        closePolicy: dialog.projects.maintaining ? Popup.NoAutoClose : Popup.CloseOnEscape
+        background: Rectangle { color: dialog.colors.surface; border.color: dialog.colors.edge; radius: 8 }
+        onClosed: dialog.projects.cancelMaintenance()
+        contentItem: ColumnLayout {
+            spacing: 12
+            enabled: !dialog.projects.maintaining
+            Label { Layout.fillWidth: true; text: dialog.projects.pendingDetails.path || ""; wrapMode: Text.Wrap; textFormat: Text.PlainText; color: dialog.colors.muted }
+            Label { Layout.fillWidth: true; text: "保存只修改工程信息，目录和已导入点表保持不变。更换工作模式后，打开工程使用新的工作台。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
+            GridLayout {
+                columns: 2; Layout.fillWidth: true; columnSpacing: 12; rowSpacing: 12
+                Label { text: "工程名称 *"; color: dialog.colors.ink }
+                Ui.Field { id: editName; objectName: "le_edit_project_name"; colors: dialog.colors; Layout.fillWidth: true; maximumLength: 120 }
+                Label { text: "变电站 *"; color: dialog.colors.ink }
+                Ui.Field { id: editStation; objectName: "le_edit_project_station"; colors: dialog.colors; Layout.fillWidth: true; maximumLength: 200 }
+                Label { text: "电压等级"; color: dialog.colors.ink }
+                Ui.Field { id: editVoltage; objectName: "le_edit_project_voltage"; colors: dialog.colors; Layout.fillWidth: true; maximumLength: 100 }
+                Label { text: "工程说明"; color: dialog.colors.ink }
+                Ui.Field { id: editDescription; objectName: "le_edit_project_description"; colors: dialog.colors; Layout.fillWidth: true; maximumLength: 2000 }
+                Label { text: "工作模式"; color: dialog.colors.ink }
+                Ui.Combo { id: editMode; objectName: "cmb_edit_project_mode"; colors: dialog.colors; Layout.fillWidth: true; model: dialog.projects.modes; textRole: "name" }
+            }
+        }
+        footer: DialogButtonBox {
+            Ui.Button { colors: dialog.colors; text: "取消"; enabled: !dialog.projects.maintaining; onClicked: editProject.close() }
+            Ui.Button { colors: dialog.colors; objectName: "btn_save_project_edit"; text: dialog.projects.maintaining ? "保存中…" : "保存"; primary: true; enabled: !dialog.projects.maintaining && editName.text.trim().length > 0 && editStation.text.trim().length > 0 && editMode.currentIndex >= 0; onClicked: dialog.projects.saveEdit(editName.text, editStation.text, editVoltage.text, editDescription.text, dialog.projects.modes[editMode.currentIndex].key) }
+        }
+    }
+    Dialog {
+        id: deleteProject
+        objectName: "dlg_delete_project"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(600, parent.width - 32)
+        modal: true
+        title: "删除工程"
+        closePolicy: dialog.projects.maintaining ? Popup.NoAutoClose : Popup.CloseOnEscape
+        background: Rectangle { color: dialog.colors.surface; border.color: dialog.colors.edge; radius: 8 }
+        onClosed: dialog.projects.cancelMaintenance()
+        contentItem: ColumnLayout {
+            spacing: 14
+            Label { Layout.fillWidth: true; text: "将删除工程“" + (dialog.projects.pendingDetails.name || "") + "”及整个目录内的点表、报告和日志。此操作无法撤销。"; wrapMode: Text.Wrap; textFormat: Text.PlainText; color: dialog.colors.ink }
+            Label { Layout.fillWidth: true; text: dialog.projects.pendingDetails.path || ""; wrapMode: Text.Wrap; textFormat: Text.PlainText; color: dialog.colors.muted }
+            Label { Layout.fillWidth: true; text: "请输入工程名称确认删除："; color: dialog.colors.ink }
+            Ui.Field { id: deleteName; objectName: "le_delete_project_name"; colors: dialog.colors; Layout.fillWidth: true; enabled: !dialog.projects.maintaining; placeholderText: dialog.projects.pendingDetails.name || "" }
+        }
+        footer: DialogButtonBox {
+            Ui.Button { colors: dialog.colors; text: "取消"; enabled: !dialog.projects.maintaining; onClicked: deleteProject.close() }
+            Ui.Button { colors: dialog.colors; objectName: "btn_confirm_project_delete"; text: dialog.projects.maintaining ? "删除中…" : "确认删除整个工程"; enabled: !dialog.projects.maintaining && deleteName.text.length > 0 && deleteName.text === dialog.projects.pendingDetails.name; onClicked: dialog.projects.confirmDelete() }
+        }
+    }
 }

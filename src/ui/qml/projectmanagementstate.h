@@ -2,6 +2,7 @@
 #include "store/facade/projectsessionrepository.h"
 #include "store/metadata/recentprojectrepository.h"
 #include "store/metadata/projectoverviewreader.h"
+#include "store/facade/projectmaintenancerepository.h"
 #include "projectdata/import/projectcreationtask.h"
 #include <QFutureWatcher>
 #include <QVariantList>
@@ -19,6 +20,12 @@ class ProjectManagementState final : public QObject {
     Q_PROPERTY(QString previewError READ previewError NOTIFY previewChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool creating READ creating NOTIFY changed)
+    Q_PROPERTY(bool maintaining READ maintaining NOTIFY changed)
+    Q_PROPERTY(bool mutationPending READ mutationPending NOTIFY changed)
+    Q_PROPERTY(bool protectsSession READ protectsSession NOTIFY changed)
+    Q_PROPERTY(bool canMaintain READ canMaintain NOTIFY previewChanged)
+    Q_PROPERTY(int pendingKind READ pendingKind NOTIFY changed)
+    Q_PROPERTY(QVariantMap pendingDetails READ pendingDetails NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QString historyError READ historyError NOTIFY changed)
     Q_PROPERTY(QVariantList recentProjects READ recentProjects NOTIFY changed)
@@ -28,8 +35,14 @@ class ProjectManagementState final : public QObject {
 public:
     explicit ProjectManagementState(ImportPageState *imports);
     ~ProjectManagementState()override;
-    bool busy()const{return m_busy||m_creating||m_scdBusy;}
+    bool busy()const{return m_busy||m_creating||m_scdBusy||m_maintaining;}
     bool creating()const{return m_creating;}
+    bool maintaining() const { return m_maintaining; }
+    bool mutationPending() const { return m_pendingKind != 0; }
+    bool protectsSession() const { return maintaining() || mutationPending(); }
+    bool canMaintain() const;
+    int pendingKind() const { return m_pendingKind; }
+    QVariantMap pendingDetails() const;
     QString historyError()const{return m_historyError;}
     QString message()const{return m_message;}
     QVariantList recentProjects()const;
@@ -41,6 +54,12 @@ public:
     Q_INVOKABLE void createProject(const QString &name,const QString &station,const QString &voltage,const QString &description,const QString &mode);
     Q_INVOKABLE void openRecent(const QString &path);
     Q_INVOKABLE void removeRecent(const QString &path);
+    Q_INVOKABLE void prepareEdit();
+    Q_INVOKABLE void prepareDelete();
+    Q_INVOKABLE void cancelMaintenance();
+    Q_INVOKABLE void saveEdit(const QString &name, const QString &station, const QString &voltage,
+                              const QString &description, const QString &mode);
+    Q_INVOKABLE void confirmDelete();
     void remember(const QString &directory);
     Q_INVOKABLE void prepareScd(const QUrl &source);
     Q_INVOKABLE void clearScd();
@@ -64,7 +83,13 @@ private:
     bool m_scdBusy = false;
     quint64 m_scdGeneration = 0, m_readScdGeneration = 0;
     void startPreview();
-    QFutureWatcher<ProjectImportOverview> m_preview;
+    QFutureWatcher<ProjectMaintenanceSnapshot> m_preview;
+    ProjectMaintenanceSnapshot m_previewSnapshot, m_pendingSnapshot;
+    QFutureWatcher<ProjectMaintenanceResult> m_maintenance;
+    bool m_maintaining = false;
+    int m_pendingKind = 0;
+    void prepareMaintenance(int kind);
+    bool canSubmitMaintenance() const;
     QString m_selectedPath, m_readingPath, m_previewError;
     QVariantMap m_details;
     bool m_previewBusy = false;

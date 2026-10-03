@@ -18,7 +18,10 @@ FileContentSnapshot readSnapshot(QSqlDatabase &db, int fileType)
     const auto files = projects.getProjectFiles(fileType, &result.error);
     if (!result.error.isEmpty()) return result;
     int current = 0;
-    for (const auto &file : files) if (file.value("is_current").toBool()) ++current;
+    for (const auto &file : files) if (file.value("is_current").toBool()) {
+        ++current;
+        result.file = file;
+    }
     if (current != 1) {
         result.error = current == 0 ? QStringLiteral("尚未导入该文件。") : QStringLiteral("存在多个当前文件版本，无法确定点表。");
         return result;
@@ -30,8 +33,16 @@ FileContentSnapshot readSnapshot(QSqlDatabase &db, int fileType)
         sql = "SELECT ied_name,point_type,reference,fc,ld_inst,ln_class,do_name,da_name,description FROM scd_point ORDER BY ied_name,id";
         typeColumn = 1;
         QSqlQuery ieds(db);
-        if (!ieds.exec("SELECT name FROM ied ORDER BY name")) { result.error = ieds.lastError().text(); return result; }
-        while (ieds.next()) result.ieds.append(ieds.value(0).toString());
+        if (!ieds.exec("SELECT name,manufacturer,description,access_point,ip,ip_b FROM ied ORDER BY name,id")) {
+            result.error = ieds.lastError().text(); return result;
+        }
+        while (ieds.next()) {
+            result.ieds.append(ieds.value(0).toString());
+            result.iedMetadata.append({{"name",ieds.value(0)}, {"manufacturer",ieds.value(1)},
+                {"description",ieds.value(2)}, {"access_point",ieds.value(3)},
+                {"ip",ieds.value(4)}, {"ip_b",ieds.value(5)}});
+        }
+        if (ieds.lastError().isValid()) { result.error = ieds.lastError().text(); return result; }
     } else if (fileType == 2) {
         result.headers = {"点号", "类型", "名称", "描述", "别名", "Reference", "负序", "带时标", "子信号数"};
         sql = "SELECT point_no,point_type,name,description,alias,reference,negative,time_tag,"
@@ -76,7 +87,10 @@ FileContentSnapshot readSnapshot(QSqlDatabase &db, int fileType)
             row.ied = row.cells.first();
             if (!row.ied.isEmpty() && !result.ieds.contains(row.ied)) result.ieds.append(row.ied);
         }
-        if (fileType == 2) row.details = members.value(query.value(9).toInt()).join('\n');
+        if (fileType == 2) {
+            row.reference = query.value(5).toString();
+            row.details = members.value(query.value(9).toInt()).join('\n');
+        }
         types.insert(row.type);
         result.rows.append(std::move(row));
     }
@@ -103,6 +117,6 @@ FileContentSnapshot FileContentReader::read(const QString &directory, int fileTy
         db.close();
     }
     QSqlDatabase::removeDatabase(connection);
-    if (!result.error.isEmpty()) { result.rows.clear(); result.ieds.clear(); result.types.clear(); }
+    if (!result.error.isEmpty()) { result.rows.clear(); result.ieds.clear(); result.types.clear(); result.iedMetadata.clear(); }
     return result;
 }

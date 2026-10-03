@@ -96,6 +96,10 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/store/facade/projectsessionrepository.h
         ${PMG_QML_SOURCE_ROOT}/store/metadata/recentprojectrepository.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/recentprojectrepository.h
+        ${PMG_QML_SOURCE_ROOT}/store/facade/projectmaintenancerepository.cpp
+        ${PMG_QML_SOURCE_ROOT}/store/facade/projectmaintenancerepository.h
+        ${PMG_QML_SOURCE_ROOT}/projectdata/import/filecontenttask.cpp
+        ${PMG_QML_SOURCE_ROOT}/projectdata/import/filecontenttask.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/projectmanagementstate.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/projectmanagementstate.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.cpp

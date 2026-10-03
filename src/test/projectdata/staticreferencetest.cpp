@@ -142,8 +142,8 @@ void sampleSmoke(const QString &scdPath, const QString &rcdPath)
     CHECK(fileIssues == issues, "真实样本文件校验与共用引用规则结果一致");
     CHECK(ordinary + synthetic + gateway + rejected == rcd.yxList().size() + rcd.ycList().size(),
           "真实样本每个遥信/遥测点均获得结论");
-    std::printf("SAMPLE: IED=%d SCD=%d ordinary=%d synthetic=%d gateway=%d rejected=%d issues=%d\n",
-                names.size(), entries.size(), ordinary, synthetic, gateway, rejected, issues);
+    std::printf("SAMPLE: IED=%lld SCD=%lld ordinary=%d synthetic=%d gateway=%d rejected=%d issues=%d\n",
+                static_cast<long long>(names.size()), static_cast<long long>(entries.size()), ordinary, synthetic, gateway, rejected, issues);
     for (auto it = ruleCounts.cbegin(); it != ruleCounts.cend(); ++it)
         std::printf("SAMPLE RULE: %s=%d\n", qPrintable(it.key()), it.value());
 }

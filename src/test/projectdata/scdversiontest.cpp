@@ -1,8 +1,8 @@
 // SCD 版本/谱系解析单元测试（控制台程序，不依赖 GUI，无需网络）
 // 覆盖：
 //   1. Edition 1（2003 命名空间，无根 version）：edition / 命名空间 / Header 属性解析正确
-//   2. 厂商混合标记（2003 命名空间 + 根 version="2007"）：edition 仍判为 Ed1，
-//      validate() 产生「混合标记」Warning，且 Header 缺 version 产生 Warning
+//   2. Edition 2（2003 命名空间 + 根 version="2007"）：公共解析器按根版本判为 Ed2，
+//      不误报「混合标记」Warning，且 Header 缺 version 产生 Warning
 //   3. Edition 2（2007 命名空间）：edition 判定正确
 //   4. 缺 <Header>：validate() 产生 Warning，解析不崩溃
 //   5. 命名空间缺失：edition 判为「未知」并产生 Warning
@@ -73,7 +73,7 @@ int main()
         CHECK(v.rootVersion.isEmpty(), "Ed1: 根元素无 version 属性");
     }
 
-    // ---- 2. 厂商混合标记（南瑞风格：2003 命名空间 + 根 version="2007"）----
+    // ---- 2. Edition 2 沿用 2003 命名空间，根版本区分 Edition ----
     {
         const QString path = writeScd(dir, "hybrid.scd",
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -81,13 +81,13 @@ int main()
             "  <Header id=\"HYB\" version=\"\" revision=\"\" toolID=\"NREC_PCS-SCD_3.8.0 Release\"/>\n"
             "</SCL>\n");
         ScdParser p;
-        CHECK(p.parse(path), "混合标记文件解析成功");
+        CHECK(p.parse(path), "2003 命名空间 Edition 2 文件解析成功");
         const ScdVersionInfo &v = p.scdVersionInfo();
-        CHECK(v.edition == QStringLiteral("Edition 1"), "混合标记: edition 仍按命名空间判为 Ed1");
+        CHECK(v.edition == QStringLiteral("Edition 2"), "根版本 2007 将 2003 命名空间文件判为 Ed2");
         CHECK(v.rootVersion == QStringLiteral("2007"), "混合标记: 根元素 version=2007");
         const auto items = p.validate();
-        CHECK(hasSeverity(items, ScdValidationItem::Warning, QStringLiteral("混合标记")),
-              "混合标记: validate 产生 Warning");
+        CHECK(!hasSeverity(items, ScdValidationItem::Warning, QStringLiteral("混合标记")),
+              "合法的 Edition 2 命名空间与根版本不误报混合标记");
         CHECK(hasSeverity(items, ScdValidationItem::Warning, QStringLiteral("Header 缺少 version")),
               "混合标记: Header 缺 version 产生 Warning");
     }

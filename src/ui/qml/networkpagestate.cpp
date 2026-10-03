@@ -107,7 +107,7 @@ bool NetworkPageState::active104() const
 }
 bool NetworkPageState::activeServer() const { return m_server && m_server->state() != Server61850::Stopped; }
 Client104 *NetworkPageState::currentClient() const { return m_clients.at(m_config.client.activeChannel); }
-bool NetworkPageState::parametersFrozen() const { return m_imports->pointMatchBusy(); }
+bool NetworkPageState::parametersFrozen() const { return m_imports->busy() || m_imports->pointMatchBusy(); }
 QVariantList NetworkPageState::sessions() const
 {
     QVariantList out;
@@ -419,6 +419,7 @@ void NetworkPageState::confirmNetwork(bool accepted)
         m_message = m_restore ? QStringLiteral("已取消清理，网络配置保持不变。") : QStringLiteral("已取消网络应用，服务未启动。");
         emit changed(); return;
     }
+    if (parametersFrozen()) return;
     if (m_restore) {
         const auto current = m_recoveryReader();
         const QString updated = current.preview();
@@ -433,7 +434,7 @@ void NetworkPageState::confirmNetwork(bool accepted)
 }
 void NetworkPageState::restoreNetwork()
 {
-    if (!serverSupported() || busy() || activeServer() || active104() || !m_preview.isEmpty()) return;
+    if (!serverSupported() || parametersFrozen() || busy() || activeServer() || active104() || !m_preview.isEmpty()) return;
     refreshRecovery();
     if (!recoveryPending()) { m_message = QStringLiteral("没有待清理的临时网络配置。"); emit changed(); return; }
     if (!m_imports->accounts()->authorize(this,"RESTORE_NETWORK",QStringLiteral("清理本机临时网络配置"),[this]{restoreNetwork();})) return;

@@ -36,6 +36,9 @@ ProjectImportOverview ProjectOverviewReader::read(const QString &directory)
                 QSettings info(QDir(directory).filePath("project_info.ini"), QSettings::IniFormat);
                 result.metadata.insert("station", info.value("Info/stationName"));
                 result.metadata.insert("voltage", info.value("Info/voltageLevel"));
+                result.metadata.insert("description", info.value("Info/description"));
+                result.metadata.insert("manufacturers", info.value("Info/manufacturer"));
+                result.metadata.insert("modeId", metadata.value("mode"));
                 result.metadata.insert("modifiedAt", database.lastModified().toString("yyyy-MM-dd HH:mm"));
                 result.name = metadata.value(QStringLiteral("name")).toString();
                 result.mode = metadata.value(QStringLiteral("mode")).toString();

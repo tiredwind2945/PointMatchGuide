@@ -22,9 +22,6 @@ class StationRemoteCheckEngine : public QObject
 {
     Q_OBJECT
 public:
-    explicit StationRemoteCheckEngine(PointMatchTransport *transport,
-                              QObject *parent = nullptr);
-
     StationRemoteCheckEngine(PointMatchTransport *transport,
                              std::shared_ptr<StationRemoteCheckData> data, QObject *parent);
 

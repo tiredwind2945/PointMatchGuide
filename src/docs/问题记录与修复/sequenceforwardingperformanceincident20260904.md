@@ -1,6 +1,6 @@
 # 顺序转发长时间运行卡顿：问题记录与处理
 
-状态：代码修复已提交并推送；现场同负载长时间运行验收待完成。
+状态：历史问题与验证记录；代码修复已提交并推送，记录时现场同负载长时间运行验收待完成。Qt 5/Widgets 已于 2026-10-02 退役，本文不能作为当前入口或验收结果。
 
 适用版本：本次修复涉及的 Qt 5.15 / IEC 61850 LEGACY（P6/MMSLite）实现，以第 6 节提交为追溯依据。不能将旧后端的参数和验证结论直接套用到 libiec61850 后端。
 
@@ -41,7 +41,7 @@
 
 **处理：** 在表格重建时建立 `RCD 主键 → 展示行` 索引，按索引局部更新；手动批次期间避免每次单元格变化都扫描两张任务表；批次开始已保存的发送参数不在每次双击时重复保存。逐点尝试和结果仍及时落库，保留审计语义。
 
-代码入口：[sequenceforwardingtable.cpp](../pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp)、[sequenceforwardingcontroller.cpp](../pointmatch/sequenceforwarding/ui/sequenceforwardingcontroller.cpp)。对应提交：`pointmatchguide 0fd0068`。
+历史代码入口：`src/pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp`、`sequenceforwardingcontroller.cpp`，对应 `pointmatchguide 0fd0068`。旧 UI 已退役；可在仓库运行 `git show 0fd0068:src/pointmatch/sequenceforwarding/ui/sequenceforwardingtable.cpp` 检索修复时的实现。
 
 ### 3.2 会话表、隐藏页面和日志窗口持续消耗主线程
 
@@ -51,7 +51,7 @@
 
 Release 默认同时关闭 `log.*.debug`、`powercomm.*.debug` 和旧栈未分类的 `default.debug`，减少默认高频诊断开销。需要完整 MMS 报文时应按现场诊断需要开启相应分类。
 
-代码入口：[simu61850controllersessions.cpp](../../simulation/ui/simu61850controllersessions.cpp)、[framepreviewbuffer.cpp](../../ui/widgets/framepreviewbuffer.cpp)、[logwindow.cpp](../../ui/dialogs/logwindow.cpp)；日志运行时后来迁至 [PowerCommPlatform LogManager](../../../../powercomm-platform/src/logging/LogManager.cpp)。对应历史提交：`pointmatchguide 0fd0068`。
+历史代码入口：`src/simulation/ui/simu61850controllersessions.cpp`、`src/ui/widgets/framepreviewbuffer.cpp`、`src/ui/dialogs/logwindow.cpp`，对应 `pointmatchguide 0fd0068`，现已退役。日志运行时后来迁至 PowerCommPlatform，当前统一由 PowerCommFoundation Logging 提供；历史目录不作为当前源码链接。
 
 已有的保护也纳入核查：Core 每 200 ms 汇总通信快照、每窗口最多保留 8 帧预览；UI 待处理队列最多 500 帧、每帧最多 512 字节，每 100 ms 最多渲染 64 帧；原始帧列表最多 500 行；通信事件列表超过 1000 行时裁剪到 900 行。普通日志窗口则使用独立的 5000 行上限和每次 500 行的批量淘汰。上述数值属于不同层次，不能混为同一个缓存。Core 的 8 帧采样保护早于本次修复已存在，不记作本次新增。
 
@@ -61,7 +61,7 @@ Release 默认同时关闭 `log.*.debug`、`powercomm.*.debug` 和旧栈未分�
 
 **处理：** 加载/重建 Model 时建立 P6 引用及 `IED + Reference` 索引，回写按候选直接查索引；清空和重载同步更新索引，保留重复引用优先命中首行的语义，并修正 `$cVal$mag$f` 与 `$mag$f` 后缀的匹配顺序。
 
-代码入口：[simu61850model.cpp](../simulation/models/simu61850model.cpp)。对应提交：`pointmatchguide c009a15`。
+代码入口：[simu61850model.cpp](../../simulation/models/simu61850model.cpp)。对应提交：`pointmatchguide c009a15`。
 
 ### 3.4 RCB 展开后的定时器、订阅和内部对象开销
 
@@ -117,7 +117,7 @@ Core 入口：`3rdparty/61850/mmssrc/mmshandler.cpp`、`src/iec61850/ported61850
 | 偏差保护 | 最大允许偏差 5 分钟，超过阈值拒绝调整；该保护不等于平滑调频，也不证明阈值以内跳变没有业务影响 |
 | 需要现场核对 | 是否同时运行其他校时服务、是否频繁出现大偏差/失败、助手是否异常退出，以及这些时间点是否与 UI 迟到和 CPU/RSS 变化重合 |
 
-结论：正常周期对时不是目前证据支持的首要性能原因；异常校时、系统时间反复跳变以及辅助进程/磁盘问题仍属于待验证因素。源地址、日志和生命周期说明见[接收方网络应用](接收方网络应用.md)；实现入口为 [iec61850timesyncservice.cpp](../platform/timesync/iec61850timesyncservice.cpp)、[continuoussntprunner.cpp](../platform/timesync/continuoussntprunner.cpp)。
+结论：正常周期对时不是目前证据支持的首要性能原因；异常校时、系统时间反复跳变以及辅助进程/磁盘问题仍属于待验证因素。源地址、日志和生命周期说明见[当前接收方网络与对时契约](../架构/接收方网络与对时.md)；实现入口为 [iec61850timesyncservice.cpp](../../platform/timesync/iec61850timesyncservice.cpp)、[continuoussntprunner.cpp](../../platform/timesync/continuoussntprunner.cpp)。
 
 ## 5. 关键参数与行为代价
 
@@ -163,7 +163,7 @@ Core 入口：`3rdparty/61850/mmssrc/mmshandler.cpp`、`src/iec61850/ported61850
 | Core `powercomm_lifecycle_test` | Release 的定向 CTest 报告通过；Debug 首次 CTest 因缺少 DLL 报 `0xc0000135`，补充 `lib60870.dll` 等 PATH 后直接执行返回 0，但未保留逐用例输出或成功的 CTest 重跑记录，不计为同等完整的 Debug 回归证据 |
 | 产品侧相关测试 | 已有 `sequenceforwardingtable` 和 `iec61850uiburst`；后者含万帧突发期间 UI 事件响应、隐藏预览、缓存边界、引用索引/重载等用例。构建目标分别为 `pmg_sequenceforwardingtable_test`、`pmg_iec61850uiburst_test`，不能将构建目标名直接当作 CTest 名称 |
 
-新增用例见 Core `tests/testiec61850shutdown.cpp`，产品用例见 [sequenceforwardingtabletest.cpp](../test/pointmatch/sequenceforwardingtabletest.cpp) 和 [iec61850uibursttest.cpp](../test/tools/iec61850uibursttest.cpp)。测试执行须遵守根目录 `README.md` 与 `AGENTS.md`：仅构建指定独立测试目标、核对筛选用例实际运行，零用例和跳过不算通过。
+新增用例见 Core `tests/testiec61850shutdown.cpp`，历史产品用例为 `src/test/pointmatch/sequenceforwardingtabletest.cpp` 和 `src/test/tools/iec61850uibursttest.cpp`，随 Widgets 退役；可用 `git show 0fd0068:src/test/tools/iec61850uibursttest.cpp` 查阅记录时的用例。测试执行须遵守根目录 `README.md` 与 `AGENTS.md`：仅构建指定独立测试目标、核对筛选用例实际运行，零用例和跳过不算通过。
 
 尚未完成：现场同工程连续至少一天的对照、三接收方全部 IED 的真实 MMS/RCB 联调、慢客户端恢复/缓存溢出后的报告完整性、Linux 持续校时全天对照及卡顿时线程栈分析。不能以本机短时回归宣称上述场景已经全部验证。
 
@@ -176,6 +176,6 @@ Core 入口：`3rdparty/61850/mmssrc/mmshandler.cpp`、`src/iec61850/ported61850
 5. 对 NTP 按现场平台核查实际执行次数，将成功、超时和偏差与性能时间线关联。若需开/关对照，应在可控环境约定时间正确性要求，避免直接影响正在进行的现场验收。
 6. 保存同一时间段的性能日志、系统日志、按需开启的 MMS/104 报文日志和 NTP 日志。出现低 CPU 但滚轮仍卡时，补充主线程及协议线程栈，检查锁等待、同步调用和磁盘等待。
 
-独立性能日志位于全局及工程的 `logs/performance/YYYYMMDD.log`，重点关注 `event_loop_stall`、资源快照、`traffic_window`、Association/RCB/GI 事件；对时报文位于工程 `logs/communication/YYYYMMDD_ntp.log`。指标含义和轮转规则以[日志系统设计](架构/日志系统设计.md)为准。性能日志不包含调用栈，也尚不能替代协议内部每个队列的精确采样。
+独立性能日志位于全局及工程的 `logs/performance/YYYYMMDD.log`，重点关注 `event_loop_stall`、资源快照、`traffic_window`、Association/RCB/GI 事件；对时报文位于工程 `logs/communication/YYYYMMDD_ntp.log`。指标含义和轮转规则以[日志系统设计](../架构/日志系统设计.md)为准。性能日志不包含调用栈，也尚不能替代协议内部每个队列的精确采样。
 
 问题关闭以现场同负载长时间复验为依据：界面交互持续可用，资源不持续无界增长，三接收方通信与报告完整性符合约定，且对时没有出现与卡顿关联的异常。当前记录状态为“修复已提交，现场验收待完成”。

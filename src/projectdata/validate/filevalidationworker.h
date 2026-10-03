@@ -23,7 +23,7 @@ struct ValidationDataSnapshot
     CoherenceSnapshot coherence;
 };
 
-/// 文件校验工作线程（参照 ScdWorker 模式）
+/// 文件校验工作线程
 ///
 /// SCD/RCD/CIME/主站点表的解析与校验全部在工作线程执行，主线程事件循环
 /// 保持空闲，避免大文件校验期间界面卡顿。IED 列表由主线程预先从数据库

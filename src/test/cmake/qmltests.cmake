@@ -88,6 +88,13 @@ add_test(NAME qmlprojectmanagement COMMAND pmg_qmlprojectmanagement_test)
 set_tests_properties(qmlprojectmanagement PROPERTIES TIMEOUT 120 LABELS "ui;project;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 
+add_executable(pmg_qmlfilecontent_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlfilecontenttest.cpp)
+pmg_add_qml_workflow(pmg_qmlfilecontent_test)
+target_link_libraries(pmg_qmlfilecontent_test PRIVATE Qt6::Test QXlsx::QXlsx)
+add_test(NAME qmlfilecontent COMMAND pmg_qmlfilecontent_test)
+set_tests_properties(qmlfilecontent PROPERTIES TIMEOUT 120 LABELS "ui;import;qml;qt6"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
 add_executable(pmg_qmlmastercommand_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlmastercommandtest.cpp)
 pmg_add_qml_workflow(pmg_qmlmastercommand_test)
 target_link_libraries(pmg_qmlmastercommand_test PRIVATE Qt6::Test)
@@ -212,3 +219,6 @@ target_link_libraries(pmg_qmlworkflownavigation_test PRIVATE Qt6::Test QXlsx::QX
 add_test(NAME qmlworkflownavigation COMMAND pmg_qmlworkflownavigation_test)
 set_tests_properties(qmlworkflownavigation PROPERTIES TIMEOUT 90 LABELS "ui;workflow;qml;qt6"
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+
+include(${CMAKE_CURRENT_LIST_DIR}/qt6coretests.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/packagingtests.cmake)

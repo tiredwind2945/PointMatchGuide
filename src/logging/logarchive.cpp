@@ -86,7 +86,7 @@ LogArchive::Result LogArchive::create(const QVector<File> &files)
     QByteArray data;
     QBuffer buffer(&data);
     buffer.open(QIODevice::WriteOnly);
-    // Qt 5 Gui / Qt 6 Core ZIP implementation; keep the private API confined here.
+    // Keep the Qt 6 Core private ZIP API confined here.
     QZipWriter zip(&buffer);
     zip.setCompressionPolicy(QZipWriter::AlwaysCompress);
     for (const auto &entry : files) {

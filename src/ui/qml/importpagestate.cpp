@@ -22,7 +22,11 @@
 
 QObject *ImportPageState::fileContent() const { return m_fileContent; }
 
-bool ImportPageState::busy() const { return m_busy || m_projects->creating(); }
+bool ImportPageState::busy() const
+{
+    return m_busy || (m_projects && (m_projects->creating() || m_projects->protectsSession()))
+        || (m_fileContent && m_fileContent->exporting());
+}
 
 QObject *ImportPageState::masterMonitor() const { return m_masterMonitor; }
 
@@ -35,7 +39,7 @@ QObject *ImportPageState::mappings() const {return m_mappings;}
 QObject *ImportPageState::fileComparison() const {return m_fileComparison;}
 QObject *ImportPageState::masterPointMatch() const { return m_masterPointMatch; }
 QObject *ImportPageState::sequenceManual() const { return m_sequenceManual; }
-bool ImportPageState::pointMatchBusy() const { return (m_preAcceptance && m_preAcceptance->executing()) || (m_mappings && m_mappings->writing()) || (m_fileComparison && m_fileComparison->exporting()) || (m_validation && m_validation->exporting()) || (m_simulation && m_simulation->busy()) || (m_masterPointMatch && m_masterPointMatch->executing()) || (m_sequenceManual && m_sequenceManual->executing()); }
+bool ImportPageState::pointMatchBusy() const { return (m_preAcceptance && m_preAcceptance->executing()) || (m_mappings && m_mappings->writing()) || (m_fileComparison && m_fileComparison->exporting()) || (m_validation && m_validation->exporting()) || (m_simulation && m_simulation->busy()) || (m_masterPointMatch && m_masterPointMatch->executing()) || (m_sequenceManual && m_sequenceManual->executing()) || (m_fileContent && m_fileContent->exporting()); }
 
 QObject *ImportPageState::simulation() const { return m_simulation; }
 
@@ -68,6 +72,7 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
     m_accounts->setLogoutGuard([this]{return !hasProject() && !busy() && !m_network->protectsProject() && !pointMatchBusy() && !m_report->busy() && !m_validation->running() && !m_masterMonitor->loading();});
     connect(m_accounts, &AccountState::changed, this, &ImportPageState::busyChanged);
     connect(m_projects, &ProjectManagementState::changed, this, &ImportPageState::busyChanged);
+    connect(m_fileContent, &FileContentState::changed, this, &ImportPageState::busyChanged);
     connect(&m_watcher, &QFutureWatcher<ProjectImportOverview>::finished, this, [this] {
         const auto result = m_watcher.result();
         if (!m_discardResult) {
@@ -146,6 +151,8 @@ ImportPageState::~ImportPageState()
     m_masterMonitor = nullptr;
     delete m_mappings;m_mappings=nullptr;
     delete m_fileComparison;m_fileComparison=nullptr;
+    delete m_fileContent; // Finish file snapshots and exports before destroying the session.
+    m_fileContent = nullptr;
     delete m_projects;
     m_projects = nullptr;
     delete m_report; // Finish exports before their engineering session is destroyed.
@@ -268,12 +275,12 @@ void ImportPageState::setError(const QString &error)
 void ImportPageState::openProject(const QUrl &directory) { readProject(directory, true); }
 
 bool ImportPageState::canManageProject() const
-{ return m_accounts->ready() && !m_accounts->locked() && !m_busy && !m_network->protectsProject() && !pointMatchBusy() && !m_report->exporting() && !m_projects->creating(); }
+{ return m_accounts->ready() && !m_accounts->locked() && !m_busy && !m_network->protectsProject() && !pointMatchBusy() && !m_report->exporting() && !m_projects->creating() && !m_projects->maintaining(); }
 
 void ImportPageState::readProject(const QUrl &directory, bool remember)
 {
     if (!m_accounts->check(true)) return;
-    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating() || m_projects->protectsSession()) { setError(QStringLiteral("请先停止通信服务，并完成工程维护确认，等待网络、对点、后台验证或导出任务结束，再更换工程数据。")); return; }
     if (m_busy) return;
     if (!directory.isLocalFile()) {
         setError(QStringLiteral("请选择本机工程文件夹。"));
@@ -292,14 +299,14 @@ void ImportPageState::readProject(const QUrl &directory, bool remember)
 
 void ImportPageState::refresh()
 {
-    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating() || m_projects->protectsSession()) { setError(QStringLiteral("请先停止通信服务，并完成工程维护确认，等待网络、对点、后台验证或导出任务结束，再更换工程数据。")); return; }
     if (hasProject()) readProject(QUrl::fromLocalFile(m_overview.directory), false);
 }
 
 void ImportPageState::closeProject()
 {
     if (!m_accounts->check(true)) return;
-    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating() || m_projects->protectsSession()) { setError(QStringLiteral("请先停止通信服务，并完成工程维护确认，等待网络、对点、后台验证或导出任务结束，再更换工程数据。")); return; }
     if (m_importing) {
         setError(QStringLiteral("正在导入，请等待完成后关闭工程。"));
         return;
@@ -315,7 +322,7 @@ void ImportPageState::closeProject()
 void ImportPageState::importCime(const QUrl &sourceFile)
 {
     if (!m_accounts->check()) return;
-    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating() || m_projects->protectsSession()) { setError(QStringLiteral("请先停止通信服务，并完成工程维护确认，等待网络、对点、后台验证或导出任务结束，再更换工程数据。")); return; }
     if (m_busy) return;
     if (!hasProject() || !sourceFile.isLocalFile()) {
         setError(QStringLiteral("请先打开工程并选择本机 CIME 文件。"));
@@ -370,7 +377,7 @@ QVariantList ImportPageState::offsetRows() const
 void ImportPageState::prepareImport(int type, const QUrl &sourceFile)
 {
     if (!m_accounts->check()) return;
-    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating()) { setError(QStringLiteral("请先停止通信服务，并等待网络、对点、后台验证或报告任务结束，再更换工程数据。")); return; }
+    if (m_network->protectsProject() || pointMatchBusy() || m_report->exporting() || m_projects->creating() || m_projects->protectsSession()) { setError(QStringLiteral("请先停止通信服务，并完成工程维护确认，等待网络、对点、后台验证或导出任务结束，再更换工程数据。")); return; }
     if (m_busy) return;
     if (!hasProject() || !sourceFile.isLocalFile() || (type != 1 && type != 2 && type != 4)) {
         setError(QStringLiteral("请打开工程并选择有效的 SCD、RCD 或主站点表文件。")); return;

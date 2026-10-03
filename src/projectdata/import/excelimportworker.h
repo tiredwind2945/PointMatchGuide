@@ -12,7 +12,7 @@ class PointTableStore;
 class MappingStore;
 class IedStore;
 
-/// 主站点表导入工作线程（参照 ScdWorker 模式）
+/// 主站点表导入工作线程
 ///
 /// 解析 Excel + 写库 + 重建映射全部在工作线程执行，主线程事件循环保持空闲，
 /// 避免大表导入期间界面卡顿。工作线程内使用独立 SQLite 连接写库，

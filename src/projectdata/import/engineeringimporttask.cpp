@@ -135,7 +135,7 @@ EngineeringImportPreview EngineeringImportTask::prepare(const QString &directory
     copy.close();
 
     if (type == 1) {
-        // Use the public parser directly; ScdWorker creates QStandardItem trees for Widgets.
+        // The public parser returns value records for this import transaction.
         ScdParser parser;
         const auto parsed = parser.parse(registration.filePath);
         if (!parsed) { preview.error = parsed.error().message; return preview; }

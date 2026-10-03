@@ -133,7 +133,7 @@ private:
     SequenceManualState *m_sequenceManual;
     PreAcceptanceState *m_preAcceptance=nullptr;
     ReportPageState *m_report;
-    ProjectManagementState *m_projects;
+    ProjectManagementState *m_projects=nullptr;
     MasterStationMonitor *m_masterMonitor;
     void readProject(const QUrl &directory, bool remember);
     bool m_recordRecent = false;

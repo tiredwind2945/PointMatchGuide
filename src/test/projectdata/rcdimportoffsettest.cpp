@@ -7,13 +7,10 @@
 #include "store/pointdata/iedstore.h"
 #include "store/pointdata/mappingstore.h"
 #include "store/pointdata/pointtablestore.h"
-#include "ui/pages/import/masteroffsetdialog.h"
 
-#include <QApplication>
+#include <QCoreApplication>
 #include <QByteArray>
 #include <QFile>
-#include <QLabel>
-#include <QSpinBox>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -110,7 +107,7 @@ ImportResult runWorker(RcdImportWorker &worker)
     return result;
 }
 
-void testPreviewAndDialog(const QString &rcdPath)
+void testPreview(const QString &rcdPath)
 {
     const RcdPointTablePreview preview = loadRcdPointTablePreview(rcdPath);
     CHECK(preview.isValid(), "RCD 导入前预览解析成功");
@@ -121,21 +118,6 @@ void testPreviewAndDialog(const QString &rcdPath)
               && preview.yt.minimumPointNo == 40,
           "RCD 预览覆盖遥测、遥控和遥调起始号");
 
-    MasterOffsetDialog dialog;
-    dialog.setRcdMode();
-    dialog.setPointSummaries(preview.yx, preview.yc, preview.yk, preview.yt);
-    dialog.setOffsets(10, -2, 20, -4);
-    CHECK(dialog.windowTitle().contains(QStringLiteral("RCD")), "偏移窗口显示 RCD 标题");
-    CHECK(dialog.yxOffset() == 10 && dialog.ycOffset() == -2
-              && dialog.ykOffset() == 20 && dialog.ytOffset() == -4,
-          "RCD 四遥偏移可以独立回填");
-    const auto *ytOriginal = dialog.findChild<QLabel *>(QStringLiteral("lbl_yt_original"));
-    const auto *ytAdjusted = dialog.findChild<QLabel *>(QStringLiteral("lbl_yt_adjusted"));
-    const auto *ytOffset = dialog.findChild<QSpinBox *>(QStringLiteral("spb_yt_offset"));
-    CHECK(ytOffset && !ytOffset->isHidden(), "RCD 模式显示遥调偏移设置");
-    CHECK(ytOriginal && ytOriginal->text() == QStringLiteral("40")
-              && ytAdjusted && ytAdjusted->text() == QStringLiteral("36"),
-          "RCD 遥调导入后起始号实时预览");
 }
 
 void testWorkerOffsetAndRollback(QTemporaryDir &directory, const QString &rcdPath,
@@ -247,7 +229,7 @@ void testInvalidPreview(QTemporaryDir &directory)
 
 int main(int argc, char *argv[])
 {
-    QApplication app(argc, argv);
+    QCoreApplication app(argc, argv);
     QTemporaryDir directory;
     CHECK(directory.isValid(), "创建 RCD 偏移测试目录");
     if (!directory.isValid())
@@ -256,7 +238,7 @@ int main(int argc, char *argv[])
     const QString rcdPath = writeRcd(
         directory, QStringLiteral("offset.rcd"), validRcdContent());
     CHECK(!rcdPath.isEmpty(), "创建 RCD 偏移测试文件");
-    testPreviewAndDialog(rcdPath);
+    testPreview(rcdPath);
     testInvalidPreview(directory);
 
     const QString connectionName = QStringLiteral("rcd_offset_test_setup");

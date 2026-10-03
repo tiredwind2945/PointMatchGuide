@@ -1,6 +1,7 @@
 #include "projectmanagementstate.h"
 #include "importpagestate.h"
 #include "pointmatch/common/core/projectmode.h"
+#include "validationpagestate.h"
 #include <QtConcurrentRun>
 #include <QDir>
 #include <QFileInfo>
@@ -17,11 +18,16 @@ ProjectManagementState::ProjectManagementState(ImportPageState *imports):QObject
         if (!m_pendingRemember.isEmpty()) readOrRemember(m_pendingRemember.takeFirst());
         else if (m_pendingRefresh) { m_pendingRefresh = false; refresh(); }
     });
-    connect(&m_preview, &QFutureWatcher<ProjectImportOverview>::finished, this, [this] {
+    connect(imports, &ImportPageState::busyChanged, this, &ProjectManagementState::previewChanged);
+    connect(imports, &ImportPageState::projectChanged, this, &ProjectManagementState::previewChanged);
+    connect(imports, &ImportPageState::workflowNavigationChanged, this, &ProjectManagementState::previewChanged);
+    connect(imports->accounts(), &AccountState::changed, this, &ProjectManagementState::previewChanged);
+    connect(&m_preview, &QFutureWatcher<ProjectMaintenanceSnapshot>::finished, this, [this] {
         if (m_readingPath != m_selectedPath) { startPreview(); return; }
-        const auto result = m_preview.result();
+        m_previewSnapshot = m_preview.result();
+        const auto result = m_previewSnapshot.overview;
         m_previewBusy = false;
-        m_previewError = result.error;
+        m_previewError = m_previewSnapshot.error.isEmpty() ? result.error : m_previewSnapshot.error;
         if (result.isValid()) {
             m_details = result.metadata;
             m_details.insert("name", result.name);
@@ -40,6 +46,7 @@ ProjectManagementState::ProjectManagementState(ImportPageState *imports):QObject
             m_details.insert("files", files);
         }
         emit previewChanged();
+        emit changed();
     });
     QSettings settings;const auto folder=settings.value("ProjectsDir",QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
     m_parentDirectory=QUrl::fromLocalFile(folder);
@@ -47,7 +54,11 @@ ProjectManagementState::ProjectManagementState(ImportPageState *imports):QObject
     connect(&m_recents,&QFutureWatcher<RecentProjectSnapshot>::finished,this,[this]{
         m_busy=false;const auto result=m_recents.result();
         m_historyError=result.error.isEmpty()?QString():QStringLiteral("最近工程记录未更新：%1").arg(result.error);
-        if(result.error.isEmpty())m_projects=result.projects;else m_message=QStringLiteral("工程目录操作失败：%1").arg(result.error);
+        if(result.error.isEmpty())m_projects=result.projects;
+        else {
+            const auto error = QStringLiteral("工程目录操作失败：%1").arg(result.error);
+            m_message = m_message.isEmpty() ? error : m_message + QStringLiteral("\n") + error;
+        }
         if (result.error.isEmpty()) {
             bool found = false;
             for (const auto &project : m_projects) if (project.path == m_selectedPath) found = true;
@@ -66,8 +77,26 @@ ProjectManagementState::ProjectManagementState(ImportPageState *imports):QObject
         }else emit changed();
         if(m_pendingRefresh){m_pendingRefresh=false;refresh();}
     });
+    connect(&m_maintenance, &QFutureWatcher<ProjectMaintenanceResult>::finished, this, [this] {
+        const auto result = m_maintenance.result();
+        const int kind = m_pendingKind;
+        m_maintaining = false;
+        m_pendingKind = 0;
+        m_pendingSnapshot = {};
+        m_message = result.error.isEmpty()
+            ? (kind == 1 ? QStringLiteral("工程信息已保存，工程目录与点表保持不变。") : QStringLiteral("工程目录已删除。"))
+            : result.error;
+        if (result.directoryRemoved) {
+            m_selectedPath.clear(); m_details.clear(); m_previewSnapshot = {};
+            emit previewChanged();
+        }
+        emit changed();
+        emit previewChanged();
+        readOrRemember({});
+    });
 }
 ProjectManagementState::~ProjectManagementState(){
+    m_maintenance.waitForFinished();
     m_scdReader.waitForFinished();
     m_preview.waitForFinished();
     m_creation.waitForFinished();m_recents.waitForFinished();
@@ -85,17 +114,17 @@ QVariantList ProjectManagementState::modes()const{
         result.append(QVariantMap{{"key",key},{"name",ProjectMode::displayName(key)},{"description",descriptions[result.size()]},{"ready",ready},{"image",QString("qrc:/qml/assets/mode/%1.png").arg(images[result.size()])}});
     }return result;
 }
-void ProjectManagementState::setParentDirectory(const QUrl &path){if(m_creating||!path.isLocalFile())return;m_parentDirectory=path;emit changed();}
+void ProjectManagementState::setParentDirectory(const QUrl &path){if(m_creating||protectsSession()||!path.isLocalFile())return;m_parentDirectory=path;emit changed();}
 void ProjectManagementState::readOrRemember(const QString &directory){
     m_busy=true;const auto config=configPath();
     m_recents.setFuture(QtConcurrent::run([config,directory]{return directory.isEmpty()?RecentProjectRepository::read(config):RecentProjectRepository::remember(config,directory);}));emit changed();
 }
 void ProjectManagementState::refresh(){
-    if (!m_imports->accounts()->check(true)) return;if(busy()){m_pendingRefresh=true;return;}m_message.clear();readOrRemember({});}
+    if (!m_imports->accounts()->check(true)) return;if(busy()||mutationPending()){m_pendingRefresh=true;return;}m_message.clear();readOrRemember({});}
 void ProjectManagementState::remember(const QString &directory){if(busy()){m_pendingRemember.append(directory);return;}readOrRemember(directory);}
 void ProjectManagementState::createProject(const QString &name,const QString &station,const QString &voltage,const QString &description,const QString &mode){
     if (!m_imports->accounts()->check()) return;
-    if(busy())return;
+    if(busy()||mutationPending())return;
     if(!m_imports->canManageProject()){m_message=QStringLiteral("请先完成当前任务并停止通信，再新建工程。");emit changed();return;}
     if(!m_parentDirectory.isLocalFile()){m_message=QStringLiteral("请选择本机保存目录。");emit changed();return;}
     const NewProjectRequest request{m_parentDirectory.toLocalFile(),name.trimmed(),station.trimmed(),voltage.trimmed(),description.trimmed(),mode};
@@ -106,18 +135,20 @@ void ProjectManagementState::createProject(const QString &name,const QString &st
     m_creating=true;m_message=QStringLiteral("正在创建工程并导入 SCD…");emit changed();
     m_creation.setFuture(QtConcurrent::run([request, scd]{return ProjectCreationTask::create(request, scd);}));
 }
-void ProjectManagementState::openRecent(const QString &path){if(m_creating)return;m_imports->openProject(QUrl::fromLocalFile(path));}
+void ProjectManagementState::openRecent(const QString &path){if(m_creating||protectsSession())return;m_imports->openProject(QUrl::fromLocalFile(path));}
 void ProjectManagementState::removeRecent(const QString &path){
     if (!m_imports->accounts()->check()) return;
-    if(busy())return;m_busy=true;m_message.clear();const auto config=configPath();
+    if(busy()||mutationPending())return;m_busy=true;m_message.clear();const auto config=configPath();
     m_recents.setFuture(QtConcurrent::run([config,path]{return RecentProjectRepository::remove(config,path);}));emit changed();
 }
 
 void ProjectManagementState::selectProject(const QString &path)
 {
     if (!m_imports->accounts()->check(true)) return;
+    if (protectsSession()) return;
     m_selectedPath = path;
     m_details.clear();
+    m_previewSnapshot = {};
     m_previewError.clear();
     if (!m_preview.isRunning()) startPreview();
     else { m_previewBusy = !path.isEmpty(); emit previewChanged(); }
@@ -129,19 +160,19 @@ void ProjectManagementState::startPreview()
     emit previewChanged();
     if (m_selectedPath.isEmpty()) return;
     const auto path = m_selectedPath;
-    m_preview.setFuture(QtConcurrent::run([path] { return ProjectOverviewReader::read(path); }));
+    m_preview.setFuture(QtConcurrent::run([path] { return ProjectMaintenanceRepository::read(path); }));
 }
 
 void ProjectManagementState::clearScd()
 {
-    if (m_creating) return;
+    if (m_creating || protectsSession()) return;
     ++m_scdGeneration;
     m_scd = {};
     emit scdChanged();
 }
 void ProjectManagementState::prepareScd(const QUrl &source)
 {
-    if (!m_imports->accounts()->check() || busy()) return;
+    if (!m_imports->accounts()->check() || busy() || mutationPending()) return;
     clearScd();
     if (!source.isLocalFile()) {
         m_scd.error = QStringLiteral("请选择本机 SCD 文件。"); emit scdChanged(); return;
@@ -151,4 +182,85 @@ void ProjectManagementState::prepareScd(const QUrl &source)
     emit scdChanged(); emit changed();
     const auto path = source.toLocalFile();
     m_scdReader.setFuture(QtConcurrent::run([path] { return ProjectCreationTask::prepareScd(path); }));
+}
+
+bool ProjectManagementState::canMaintain() const
+{
+    return !busy() && !mutationPending() && !m_previewBusy && m_previewSnapshot.isValid()
+        && m_imports->accounts()->canOperate() && m_imports->canManageProject()
+        && !qobject_cast<ValidationPageState *>(m_imports->validation())->running()
+        && (!m_imports->hasProject() || m_imports->projectDirectory() != m_previewSnapshot.overview.directory);
+}
+
+QVariantMap ProjectManagementState::pendingDetails() const
+{
+    if (!mutationPending()) return {};
+    auto details = m_pendingSnapshot.overview.metadata;
+    details.insert("path", m_pendingSnapshot.overview.directory);
+    details.insert("name", m_pendingSnapshot.overview.name);
+    details.insert("modeId", m_pendingSnapshot.overview.mode);
+    details.insert("mode", ProjectMode::displayName(m_pendingSnapshot.overview.mode));
+    return details;
+}
+
+void ProjectManagementState::prepareMaintenance(int kind)
+{
+    if (!m_imports->accounts()->check()) return;
+    if (!canMaintain()) {
+        m_message = m_imports->hasProject() && m_imports->projectDirectory() == m_selectedPath
+            ? QStringLiteral("请先关闭当前工程，再编辑或删除该工程。")
+            : !m_previewSnapshot.error.isEmpty() ? m_previewSnapshot.error
+            : QStringLiteral("请等待工程详情读取、任务和通信结束，再操作选中工程。");
+        emit changed(); return;
+    }
+    // The confirmation owns this snapshot. Later selection changes cannot redirect an action.
+    m_pendingSnapshot = m_previewSnapshot;
+    m_pendingKind = kind;
+    m_message.clear();
+    emit changed(); emit previewChanged();
+}
+
+void ProjectManagementState::prepareEdit() { prepareMaintenance(1); }
+void ProjectManagementState::prepareDelete() { prepareMaintenance(2); }
+
+void ProjectManagementState::cancelMaintenance()
+{
+    if (m_maintaining) return;
+    m_pendingKind = 0; m_pendingSnapshot = {};
+    emit changed(); emit previewChanged();
+    if (m_pendingRefresh) { m_pendingRefresh = false; refresh(); }
+}
+
+bool ProjectManagementState::canSubmitMaintenance() const
+{
+    return mutationPending() && !busy() && !m_previewBusy && m_pendingSnapshot.isValid()
+        && m_imports->canManageProject()
+        && !qobject_cast<ValidationPageState *>(m_imports->validation())->running()
+        && (!m_imports->hasProject() || m_imports->projectDirectory() != m_pendingSnapshot.overview.directory);
+}
+
+void ProjectManagementState::saveEdit(const QString &name, const QString &station, const QString &voltage,
+                                     const QString &description, const QString &mode)
+{
+    if (m_pendingKind != 1 || !m_imports->accounts()->check() || !canSubmitMaintenance()) return;
+    const auto expected = m_pendingSnapshot;
+    const ProjectMetadataEdit edit{name.trimmed(), station.trimmed(), voltage.trimmed(), description.trimmed(), mode};
+    const auto config = configPath();
+    m_maintaining = true; m_message = QStringLiteral("正在保存工程信息…");
+    emit changed(); emit previewChanged();
+    m_maintenance.setFuture(QtConcurrent::run([expected, edit, config] {
+        return ProjectMaintenanceRepository::edit(expected, edit, config);
+    }));
+}
+
+void ProjectManagementState::confirmDelete()
+{
+    if (m_pendingKind != 2 || !m_imports->accounts()->check() || !canSubmitMaintenance()) return;
+    const auto expected = m_pendingSnapshot;
+    const auto config = configPath();
+    m_maintaining = true; m_message = QStringLiteral("正在删除已确认的工程目录…");
+    emit changed(); emit previewChanged();
+    m_maintenance.setFuture(QtConcurrent::run([expected, config] {
+        return ProjectMaintenanceRepository::remove(expected, config);
+    }));
 }

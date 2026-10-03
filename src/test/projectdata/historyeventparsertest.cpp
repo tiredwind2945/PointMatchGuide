@@ -30,7 +30,6 @@ bool writeUtf8(const QString &path, const QString &content)
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
         return false;
     QTextStream stream(&file);
-    stream.setCodec("UTF-8");
     stream << content;
     return stream.status() == QTextStream::Ok;
 }

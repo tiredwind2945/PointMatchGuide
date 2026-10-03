@@ -2,6 +2,7 @@
 #include "store/metadata/recentprojectrepository.h"
 #include "store/metadata/projectoverviewreader.h"
 #include "store/metadata/projectstore.h"
+#include "store/facade/projectmaintenancerepository.h"
 #include "ui/qml/importpagestate.h"
 #include "ui/qml/projectmanagementstate.h"
 #include "ui/qml/workflowstate.h"
@@ -22,14 +23,33 @@
 #include <QQuickItem>
 #include <QQmlApplicationEngine>
 #include <QRegularExpression>
+#include <QLockFile>
 #include <QUuid>
 
 class QmlProjectManagementTest final : public QObject {
     Q_OBJECT
+    QString m_caseConfigDirectory;
     static NewProjectRequest request(const QString&parent,const QString&name="新工程"){
         return {parent,name,"测试变电站","220 kV","工程测试","station_remote_check"};
     }
     static QByteArray contents(const QString &path){QFile f(path);if(!f.open(QIODevice::ReadOnly))return {};return f.readAll();}
+    static QVariant scalar(const QString &path, const QString &sql) {
+        const auto name = QUuid::createUuid().toString(); QVariant out;
+        {
+            auto db = QSqlDatabase::addDatabase("QSQLITE", name); db.setDatabaseName(path);
+            if (db.open()) { QSqlQuery query(db); if (query.exec(sql) && query.next()) out = query.value(0); }
+        }
+        QSqlDatabase::removeDatabase(name); return out;
+    }
+    static bool execute(const QString &path, const QStringList &statements) {
+        const auto name = QUuid::createUuid().toString(); bool ok = false;
+        {
+            auto db = QSqlDatabase::addDatabase("QSQLITE", name); db.setDatabaseName(path);
+            ok = db.open(); QSqlQuery query(db);
+            for (const auto &sql : statements) if (ok) ok = query.exec(sql);
+        }
+        QSqlDatabase::removeDatabase(name); return ok;
+    }
     static QString creationScd(ProjectFixture &fixture) {
         auto data = contents(fixture.scd());
         data.replace("<IED name=", "<IED manufacturer=\"Example\" name=");
@@ -38,6 +58,17 @@ class QmlProjectManagementTest final : public QObject {
     }
 private slots:
     void initTestCase(){QQuickStyle::setStyle("Basic");QStandardPaths::setTestModeEnabled(true);QCoreApplication::setApplicationName("QmlProjectManagementTest-"+QUuid::createUuid().toString(QUuid::WithoutBraces));}
+    void init() {
+        // Each case owns its account/recent-project namespace, including failed cases.
+        QCoreApplication::setApplicationName("QmlProjectManagementTest-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+        m_caseConfigDirectory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    }
+    void cleanup() {
+        QVERIFY(!m_caseConfigDirectory.isEmpty());
+        QVERIFY(QFileInfo(m_caseConfigDirectory).fileName().startsWith("QmlProjectManagementTest-"));
+        QVERIFY(QDir(m_caseConfigDirectory).removeRecursively());
+        m_caseConfigDirectory.clear();
+    }
     void createModes_data(){QTest::addColumn<QString>("mode");for(auto mode:{"station_remote_check","master_station_simulation","master_station_point_match","sequence_forwarding"})QTest::newRow(mode)<<QString(mode);}
     void createModes(){
         QFETCH(QString,mode);QTemporaryDir parent;auto r=request(parent.path());r.mode=mode;const auto result=ProjectSessionRepository::create(r);QVERIFY2(result.error.isEmpty(),qPrintable(result.error));
@@ -71,6 +102,227 @@ private slots:
         QVERIFY(!RecentProjectRepository::remember(config,dir.filePath("missing")).error.isEmpty());QCOMPARE(RecentProjectRepository::read(config).projects.size(),2);
         recent=RecentProjectRepository::remove(config,a.directory);QVERIFY(recent.error.isEmpty());QCOMPARE(recent.projects.size(),1);QVERIFY(QFileInfo::exists(a.directory+"/project.db"));
         QFile bad(dir.filePath("bad.db"));QVERIFY(bad.open(QIODevice::WriteOnly));bad.write("not sqlite");bad.close();QVERIFY(!RecentProjectRepository::read(bad.fileName()).error.isEmpty());
+    }
+    void metadataEditPreservesEngineeringAndUpdatesAllViews() {
+        QTemporaryDir parent;
+        const auto created = ProjectSessionRepository::create(request(parent.path(), "原工程"));
+        QVERIFY(created.error.isEmpty());
+        const auto config = parent.filePath("config.db"), database = created.directory + "/project.db";
+        QVERIFY(RecentProjectRepository::remember(config, created.directory).error.isEmpty());
+        const auto recentBefore = RecentProjectRepository::read(config).projects.first();
+        QVERIFY(execute(database, {"INSERT INTO rcd_point(project_id,order_index,point_no,point_type,name) VALUES(1,0,17,1,'原点表')"}));
+        const auto expected = ProjectMaintenanceRepository::read(created.directory);
+        QVERIFY2(expected.isValid(), qPrintable(expected.error));
+        ProjectMetadataEdit edit{"新工程名称", "新变电站", "500 kV", "更新后的工程说明", "sequence_forwarding"};
+        const auto result = ProjectMaintenanceRepository::edit(expected, edit, config);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QVERIFY(QFileInfo::exists(created.directory));
+        QVERIFY(!QFileInfo::exists(parent.filePath(edit.name)));
+        const auto overview = ProjectOverviewReader::read(created.directory);
+        QVERIFY(overview.isValid()); QCOMPARE(overview.name, edit.name); QCOMPARE(overview.mode, edit.mode);
+        QCOMPARE(overview.metadata.value("station").toString(), edit.station);
+        QCOMPARE(overview.metadata.value("description").toString(), edit.description);
+        QCOMPARE(overview.metadata.value("voltage").toString(), edit.voltage);
+        QCOMPARE(overview.metadata.value("modeId").toString(), edit.mode);
+        QCOMPARE(scalar(database, "SELECT description FROM project").toString(), edit.station);
+        QCOMPARE(scalar(database, "SELECT name FROM rcd_point WHERE point_no=17").toString(), QString("原点表"));
+        const auto recentAfter = RecentProjectRepository::read(config).projects.first();
+        QCOMPARE(recentAfter.name, edit.name); QCOMPARE(recentAfter.stationName, edit.station);
+        QCOMPARE(recentAfter.path, created.directory); QCOMPARE(recentAfter.id, recentBefore.id);
+        QCOMPARE(recentAfter.lastOpenTime, recentBefore.lastOpenTime);
+        QSettings info(created.directory + "/project_info.ini", QSettings::IniFormat);
+        QCOMPARE(info.value("Info/name").toString(), edit.name); QCOMPARE(info.value("Info/mode").toString(), edit.mode);
+        QCOMPARE(info.value("Info/description").toString(), edit.description);
+        QVERIFY(!info.value("Info/createTime").toString().isEmpty());
+    }
+    void maintenanceRejectsInvalidStaleAndLockedInputs() {
+        QTemporaryDir parent;
+        const auto created = ProjectSessionRepository::create(request(parent.path())); QVERIFY(created.error.isEmpty());
+        const auto config = parent.filePath("config.db"), database = created.directory + "/project.db";
+        QVERIFY(RecentProjectRepository::remember(config, created.directory).error.isEmpty());
+        const auto expected = ProjectMaintenanceRepository::read(created.directory); QVERIFY(expected.isValid());
+        const auto dbBytes = contents(database), iniBytes = contents(created.directory + "/project_info.ini");
+        ProjectMetadataEdit edit{"正常名称", "测试站", "220 kV", "说明", "station_remote_check"};
+        auto invalid = edit; invalid.name = "../escape";
+        QVERIFY(!ProjectMaintenanceRepository::edit(expected, invalid, config).error.isEmpty());
+        invalid = edit; invalid.mode = "unknown-mode";
+        QVERIFY(!ProjectMaintenanceRepository::edit(expected, invalid, config).error.isEmpty());
+        invalid = edit; invalid.description = QString(2001, 'x');
+        QVERIFY(!ProjectMaintenanceRepository::edit(expected, invalid, config).error.isEmpty());
+        invalid = edit; invalid.station.clear();
+        QVERIFY(!ProjectMaintenanceRepository::edit(expected, invalid, config).error.isEmpty());
+        QLockFile lock(created.directory + "/.qmlimport.lock"); lock.setStaleLockTime(0); QVERIFY(lock.tryLock());
+        QVERIFY(!ProjectMaintenanceRepository::edit(expected, edit, config).error.isEmpty());
+        QVERIFY(!ProjectMaintenanceRepository::remove(expected, config).error.isEmpty()); lock.unlock();
+        QCOMPARE(contents(database), dbBytes); QCOMPARE(contents(created.directory + "/project_info.ini"), iniBytes);
+        QSettings info(created.directory + "/project_info.ini", QSettings::IniFormat);
+        info.setValue("Info/description", "另一个任务已修改"); info.sync();
+        QVERIFY(!ProjectMaintenanceRepository::edit(expected, edit, config).error.isEmpty());
+        QVERIFY(!ProjectMaintenanceRepository::remove(expected, config).error.isEmpty());
+        QVERIFY(QFileInfo::exists(database)); QCOMPARE(RecentProjectRepository::read(config).projects.size(), 1);
+    }
+    void metadataCommitFailureRestoresIniAndDatabase() {
+        QTemporaryDir parent;
+        const auto created = ProjectSessionRepository::create(request(parent.path())); QVERIFY(created.error.isEmpty());
+        const auto config = parent.filePath("config.db"), database = created.directory + "/project.db";
+        QVERIFY(RecentProjectRepository::remember(config, created.directory).error.isEmpty());
+        QVERIFY(execute(database, {
+            "CREATE TABLE injected_parent(id INTEGER PRIMARY KEY)",
+            "CREATE TABLE injected_child(parent INTEGER REFERENCES injected_parent(id) DEFERRABLE INITIALLY DEFERRED)",
+            "CREATE TRIGGER injected_commit_failure AFTER UPDATE OF name ON project BEGIN INSERT INTO injected_child VALUES(999); END"}));
+        const auto expected = ProjectMaintenanceRepository::read(created.directory); QVERIFY(expected.isValid());
+        ProjectMetadataEdit edit{"无法提交", "新站", "500 kV", "不应保存", "sequence_forwarding"};
+        const auto result = ProjectMaintenanceRepository::edit(expected, edit, config);
+        QVERIFY(!result.error.isEmpty());
+        QCOMPARE(contents(created.directory + "/project_info.ini"), expected.iniContents);
+        QCOMPARE(scalar(database, "SELECT name FROM project").toString(), expected.overview.name);
+        QCOMPARE(scalar(database, "SELECT COUNT(*) FROM injected_child").toInt(), 0);
+        QCOMPARE(RecentProjectRepository::read(config).projects.first().name, expected.overview.name);
+    }
+    void safeDeleteRemovesOnlyConfirmedEngineeringDirectory() {
+        QTemporaryDir parent;
+        const auto a = ProjectSessionRepository::create(request(parent.path(), "待删除"));
+        const auto b = ProjectSessionRepository::create(request(parent.path(), "保留"));
+        QVERIFY(a.error.isEmpty()); QVERIFY(b.error.isEmpty());
+        const auto config = parent.filePath("config.db");
+        QVERIFY(RecentProjectRepository::remember(config, a.directory).error.isEmpty());
+        QVERIFY(RecentProjectRepository::remember(config, b.directory).error.isEmpty());
+        const auto snapshot = ProjectMaintenanceRepository::read(a.directory); QVERIFY(snapshot.isValid());
+        const auto result = ProjectMaintenanceRepository::remove(snapshot, config);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error)); QVERIFY(result.directoryRemoved);
+        QVERIFY(!QFileInfo::exists(a.directory)); QVERIFY(QFileInfo::exists(b.directory + "/project.db"));
+        const auto recent = RecentProjectRepository::read(config); QVERIFY(recent.error.isEmpty());
+        QCOMPARE(recent.projects.size(), 1); QCOMPARE(recent.projects.first().path, b.directory);
+        QVERIFY(QDir(parent.path()).entryList({".deletedproject-*"}, QDir::Dirs | QDir::Hidden).isEmpty());
+        QVERIFY(!ProjectMaintenanceRepository::remove(snapshot, config).error.isEmpty());
+        QVERIFY(!ProjectMaintenanceRepository::read(QDir::rootPath()).isValid());
+        QVERIFY(!ProjectMaintenanceRepository::read(parent.path()).isValid());
+        const auto invalid = parent.filePath("无效工程"); QVERIFY(QDir().mkpath(invalid));
+        QFile file(invalid + "/project.db"); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("invalid sqlite"); file.close();
+        QFile ini(invalid + "/project_info.ini"); QVERIFY(ini.open(QIODevice::WriteOnly)); ini.write("[Info]\nname=invalid\n"); ini.close();
+        QVERIFY(!ProjectMaintenanceRepository::read(invalid).isValid()); QVERIFY(QFileInfo::exists(file.fileName()));
+        QFile oversized(b.directory + "/project_info.ini"); QVERIFY(oversized.open(QIODevice::WriteOnly));
+        QVERIFY(oversized.write(QByteArray(1024 * 1024 + 1, 'x')) > 1024 * 1024); oversized.close();
+        const auto tooLarge = ProjectMaintenanceRepository::read(b.directory);
+        QVERIFY(!tooLarge.isValid()); QVERIFY(tooLarge.error.contains("大小"));
+    }
+    void deleteConfigFailureRetainsDirectoryAndShortcuts() {
+        QTemporaryDir parent;
+        const auto created = ProjectSessionRepository::create(request(parent.path())); QVERIFY(created.error.isEmpty());
+        const auto config = parent.filePath("config.db");
+        QVERIFY(RecentProjectRepository::remember(config, created.directory).error.isEmpty());
+        QVERIFY(execute(config, {"CREATE TRIGGER injected_delete BEFORE DELETE ON recent_projects BEGIN SELECT RAISE(ABORT,'injected failure'); END"}));
+        const auto snapshot = ProjectMaintenanceRepository::read(created.directory); QVERIFY(snapshot.isValid());
+        const auto result = ProjectMaintenanceRepository::remove(snapshot, config);
+        QVERIFY(!result.error.isEmpty()); QVERIFY(!result.directoryRemoved);
+        QVERIFY(QFileInfo::exists(created.directory + "/project.db"));
+        QCOMPARE(RecentProjectRepository::read(config).projects.size(), 1);
+    }
+#ifdef Q_OS_UNIX
+    void deleteRejectsSymbolicDirectoriesAndMembers() {
+        QTemporaryDir parent, outside;
+        const auto created = ProjectSessionRepository::create(request(parent.path())); QVERIFY(created.error.isEmpty());
+        const auto config = parent.filePath("config.db"); QVERIFY(RecentProjectRepository::remember(config, created.directory).error.isEmpty());
+        const auto linked = parent.filePath("linked"); QVERIFY(QFile::link(created.directory, linked));
+        QVERIFY(!ProjectMaintenanceRepository::read(linked).isValid());
+        QFile protectedFile(outside.filePath("keep.txt")); QVERIFY(protectedFile.open(QIODevice::WriteOnly)); protectedFile.write("protected"); protectedFile.close();
+        QVERIFY(QFile::link(outside.path(), created.directory + "/outside"));
+        const auto snapshot = ProjectMaintenanceRepository::read(created.directory); QVERIFY(snapshot.isValid());
+        const auto result = ProjectMaintenanceRepository::remove(snapshot, config);
+        QVERIFY(!result.error.isEmpty()); QVERIFY(!result.directoryRemoved);
+        QCOMPARE(contents(protectedFile.fileName()), QByteArray("protected"));
+        QVERIFY(QFileInfo::exists(created.directory + "/project.db"));
+        QVERIFY(QFile::remove(created.directory + "/outside")); QVERIFY(QFile::remove(linked));
+    }
+#endif
+    void maintenanceStateFreezesSelectionAndSessionUntilCancelOrCompletion() {
+        QTemporaryDir parent;
+        const auto a = ProjectSessionRepository::create(request(parent.path(), "工程甲"));
+        const auto b = ProjectSessionRepository::create(request(parent.path(), "工程乙"));
+        QVERIFY(a.error.isEmpty()); QVERIFY(b.error.isEmpty());
+        ImportPageState imports;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        QVERIFY(projects); projects->remember(a.directory); QTRY_VERIFY(!projects->busy());
+        projects->remember(b.directory); QTRY_VERIFY(!projects->busy());
+        projects->selectProject(a.directory); QTRY_VERIFY(!projects->previewBusy());
+        QTRY_VERIFY(projects->canMaintain());
+        projects->confirmDelete(); QVERIFY(QFileInfo::exists(a.directory)); // No prepared confirmation.
+        projects->prepareDelete(); QVERIFY(projects->mutationPending()); QVERIFY(imports.busy());
+        projects->selectProject(b.directory); QCOMPARE(projects->selectedPath(), a.directory);
+        QCOMPARE(projects->pendingDetails().value("path").toString(), a.directory);
+        imports.openProject(QUrl::fromLocalFile(b.directory)); QVERIFY(!imports.hasProject());
+        imports.prepareImport(1, QUrl::fromLocalFile(parent.filePath("missing.scd"))); QVERIFY(!imports.importing());
+        projects->cancelMaintenance(); QVERIFY(!projects->protectsSession()); QVERIFY(!imports.busy());
+        QVERIFY(QFileInfo::exists(a.directory));
+        imports.openProject(QUrl::fromLocalFile(b.directory)); QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject()); QTRY_VERIFY(!projects->busy());
+        projects->selectProject(b.directory); QTRY_VERIFY(!projects->previewBusy());
+        QVERIFY(!projects->canMaintain()); projects->prepareDelete(); QVERIFY(!projects->mutationPending());
+        QVERIFY(projects->message().contains("关闭"));
+        projects->selectProject(a.directory); QTRY_VERIFY(!projects->previewBusy()); QTRY_VERIFY(projects->canMaintain());
+        auto *network = qobject_cast<NetworkPageState *>(imports.network()); QTRY_VERIFY(!network->busy());
+        const auto fields = network->fields();
+        projects->prepareEdit(); QVERIFY(projects->mutationPending()); QVERIFY(network->parametersFrozen());
+        imports.closeProject(); QVERIFY(imports.hasProject());
+        imports.refresh(); QVERIFY(imports.error().contains("工程维护"));
+        network->setField("remotePort", 3333); QCOMPARE(network->fields(), fields);
+        network->startServer(); QVERIFY(!network->activeServer()); QVERIFY(network->preview().isEmpty());
+        projects->saveEdit("工程甲新名称", "新站", "500 kV", "说明", "sequence_forwarding");
+        QVERIFY(projects->maintaining()); QTRY_VERIFY(!projects->busy());
+        QVERIFY(!projects->mutationPending()); QCOMPARE(imports.projectDirectory(), b.directory);
+        QTRY_VERIFY(!projects->previewBusy()); QCOMPARE(projects->details().value("name").toString(), QString("工程甲新名称"));
+        projects->prepareDelete(); QVERIFY(projects->mutationPending()); projects->confirmDelete();
+        QVERIFY(projects->maintaining()); QTRY_VERIFY(!projects->busy());
+        QVERIFY(!QFileInfo::exists(a.directory)); QVERIFY(QFileInfo::exists(b.directory));
+        imports.closeProject(); QVERIFY(!imports.hasProject());
+    }
+    void maintenanceQmlDialogsRequireExplicitDeleteConfirmation() {
+        QTemporaryDir parent;
+        const auto created = ProjectSessionRepository::create(request(parent.path(), "界面待维护工程"));
+        QVERIFY(created.error.isEmpty());
+        ImportPageState imports; WorkflowState workflow;
+        auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
+        projects->remember(created.directory); QTRY_VERIFY(!projects->busy());
+        QQmlApplicationEngine engine; QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{"imports", QVariant::fromValue(&imports)}, {"workflow", QVariant::fromValue(&workflow)}});
+        engine.load(QUrl("qrc:/qml/workflowshell.qml")); QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first()); QVERIFY(window);
+        window->resize(1440, 1000);
+        std::function<QObject *(QObject *, const QString &)> find = [&](QObject *object, const QString &name) -> QObject * {
+            if (object->objectName() == name) return object;
+            for (auto *child : object->children()) if (auto *result = find(child, name)) return result;
+            if (auto *item = qobject_cast<QQuickItem *>(object))
+                for (auto *child : item->childItems()) if (auto *result = find(child, name)) return result;
+            return nullptr;
+        };
+        QTRY_VERIFY(!projects->busy()); projects->selectProject(created.directory);
+        QTRY_VERIFY(!projects->previewBusy()); QTRY_VERIFY(projects->canMaintain());
+        auto *edit = find(window, "btn_edit_selected_project"); QVERIFY(edit); QVERIFY(edit->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(edit, "clicked"));
+        auto *editDialog = find(window, "dlg_edit_project"); QVERIFY(editDialog); QTRY_VERIFY(editDialog->property("visible").toBool());
+        auto *name = find(window, "le_edit_project_name"); QVERIFY(name); QCOMPARE(name->property("text").toString(), QString("界面待维护工程"));
+        name->setProperty("text", "界面已维护工程");
+        auto *station = find(window, "le_edit_project_station"); QVERIFY(station); station->setProperty("text", "界面新站");
+        auto *description = find(window, "le_edit_project_description"); QVERIFY(description); description->setProperty("text", "界面编辑说明");
+        auto *mode = find(window, "cmb_edit_project_mode"); QVERIFY(mode); mode->setProperty("currentIndex", 3);
+        auto *save = find(window, "btn_save_project_edit"); QVERIFY(save); QVERIFY(save->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(save, "clicked")); QTRY_VERIFY(!projects->busy());
+        QTRY_VERIFY(!editDialog->property("visible").toBool()); QTRY_VERIFY(!projects->previewBusy());
+        QCOMPARE(projects->details().value("name").toString(), QString("界面已维护工程"));
+        QCOMPARE(projects->details().value("modeId").toString(), QString("sequence_forwarding"));
+        auto *remove = find(window, "btn_delete_selected_project"); QVERIFY(remove); QTRY_VERIFY(remove->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(remove, "clicked"));
+        auto *deleteDialog = find(window, "dlg_delete_project"); QVERIFY(deleteDialog); QTRY_VERIFY(deleteDialog->property("visible").toBool());
+        auto *confirm = find(window, "btn_confirm_project_delete"); auto *confirmationName = find(window, "le_delete_project_name");
+        QVERIFY(confirm); QVERIFY(confirmationName); QVERIFY(!confirm->property("enabled").toBool());
+        confirmationName->setProperty("text", "不匹配的工程名称"); QVERIFY(!confirm->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(deleteDialog, "close")); QTRY_VERIFY(!projects->mutationPending());
+        QVERIFY(QFileInfo::exists(created.directory + "/project.db"));
+        QVERIFY(QMetaObject::invokeMethod(remove, "clicked")); QTRY_VERIFY(deleteDialog->property("visible").toBool());
+        confirmationName->setProperty("text", "界面已维护工程"); QVERIFY(confirm->property("enabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(confirm, "clicked")); QTRY_VERIFY(!projects->busy());
+        QVERIFY(!QFileInfo::exists(created.directory)); QTRY_VERIFY(!deleteDialog->property("visible").toBool());
+        QCOMPARE(warnings.size(), 0);
     }
     void discardedOpenDoesNotRegister(){
         QTemporaryDir dir;const auto created=ProjectSessionRepository::create(request(dir.path()));QVERIFY(created.error.isEmpty());
@@ -358,7 +610,6 @@ private slots:
         if (!capture.isEmpty()) QVERIFY(window->grabWindow().save(capture));
         QCOMPARE(warnings.size(), 0);
     }
-    void cleanupTestCase(){QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).removeRecursively();}
 };
 QTEST_MAIN(QmlProjectManagementTest)
 #include "qmlprojectmanagementtest.moc"

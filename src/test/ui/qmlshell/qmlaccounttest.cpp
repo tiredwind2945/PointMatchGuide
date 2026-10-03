@@ -7,6 +7,7 @@
 #include "ui/qml/sequencemanualstate.h"
 #include "ui/qml/networkpagestate.h"
 #include "ui/qml/projectmanagementstate.h"
+#include "ui/qml/filecontentstate.h"
 #include "ui/qml/validationpagestate.h"
 #include "ui/qml/reportpagestate.h"
 #include "ui/qml/workflowstate.h"
@@ -203,6 +204,43 @@ private slots:
         QTRY_VERIFY(!projectManager->property("visible").toBool());
         QVERIFY(window->isVisible());
         QVERIFY2(warnings.isEmpty(), warnings.isEmpty()?"":qPrintable(warnings.first().toString()));
+    }
+    void projectMaintenanceAndFileExportRecheckRoles(){
+        QCoreApplication::setApplicationName("QmlAccountMaintenance-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+        ImportPageState imports;
+        auto *accounts=imports.accounts();
+        accounts->initialize();QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        accounts->login("admin","admin123");QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        accounts->changePassword("admin123",password());QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),20000);
+        QVERIFY(accounts->canOperate());
+        QTemporaryDir parent;
+        const NewProjectRequest request{parent.path(),"existing","station","220kV","description","station_remote_check"};
+        const auto created=ProjectSessionRepository::create(request);
+        QVERIFY2(created.error.isEmpty(),qPrintable(created.error));
+        imports.openProject(QUrl::fromLocalFile(created.directory));QTRY_VERIFY(!imports.busy());QVERIFY(imports.hasProject());
+        int writes=0;
+        FileContentState content(&imports,[](const QString &,int){
+            FileContentSnapshot snapshot;snapshot.headers={"点号"};
+            snapshot.rows.append(FileContentRow{{"1"},"遥信",{}, {}, {}});return snapshot;
+        },[&](const TableReport &,const QString &){++writes;return QString();});
+        content.openFile(2);QTRY_VERIFY(!content.loading());QVERIFY(content.canExport());
+        QVERIFY(sql(accounts->configPath(),"UPDATE users SET role='只读用户' WHERE username='admin'"));
+        content.exportReport(QUrl::fromLocalFile(parent.filePath("blocked.xlsx")));
+        QVERIFY(!content.exporting());QCOMPARE(writes,0);
+        QVERIFY(accounts->check(true));QVERIFY(!accounts->canOperate());
+        QVERIFY(!QFileInfo::exists(parent.filePath("blocked.xlsx")));
+        imports.closeProject();QVERIFY(!imports.hasProject());
+        auto *projects=qobject_cast<ProjectManagementState*>(imports.projects());
+        QTRY_VERIFY(!projects->busy());projects->selectProject(created.directory);QTRY_VERIFY(!projects->previewBusy());
+        QVERIFY(!projects->canMaintain());projects->prepareEdit();projects->prepareDelete();
+        QVERIFY(!projects->mutationPending());QVERIFY(QFileInfo::exists(created.directory));
+        QVERIFY(sql(accounts->configPath(),"UPDATE users SET role='管理员' WHERE username='admin'"));
+        QVERIFY(accounts->check());QTRY_VERIFY(!projects->busy());QVERIFY(projects->canMaintain());
+        projects->prepareEdit();QVERIFY(projects->mutationPending());
+        QVERIFY(sql(accounts->configPath(),"UPDATE users SET role='只读用户' WHERE username='admin'"));
+        projects->saveEdit("blocked","station","220kV","changed","master_station_simulation");
+        QVERIFY(!projects->maintaining());QCOMPARE(ProjectOverviewReader::read(created.directory).name,QString("existing"));
+        projects->cancelMaintenance();QVERIFY(!projects->mutationPending());
     }
     void authorizedProtocolAndReport(){
         QCoreApplication::setApplicationName("QmlAccountProtocol-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
