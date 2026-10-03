@@ -12,7 +12,7 @@ Qt 6.8+ 是唯一测试入口，测试源码按生产模块镜像组织：
 - `ui/qmlshell/`：QML 页面、状态、Model 和跨模块工作流。
 - `packaging/`：Linux/Windows 打包脚本与依赖闭包。
 
-`cmake/qmltests.cmake` 注册 QML 回归并加载 `qt6coretests.cmake` 的共享业务回归；`packagingtests.cmake` 注册当前平台的打包回归。旧 Qt 5 入口、Widgets UI 和独立工具测试已移除。新增测试必须加入相应清单。
+`cmake/qmltests.cmake` 注册 QML 回归并加载 `qt6coretests.cmake` 的共享业务回归；`packagingtests.cmake` 注册当前平台的打包回归。新增测试必须加入相应清单。
 
 独立配置与按需验证：
 

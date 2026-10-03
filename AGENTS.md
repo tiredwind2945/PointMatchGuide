@@ -57,7 +57,7 @@
 
 ## 技术栈
 
-Qt 6.8+ / QML 是唯一应用入口；C++17、CMake、SQLite，支持 Windows 与 Linux。Qt 5/Widgets 入口已退役；Qt6Core5Compat 仅用于 Qt 6 内的文本解码兼容，不代表保留 Qt 5 运行时。
+Qt 6.8+ / QML 是唯一应用入口；C++17、CMake、SQLite，支持 Windows 与 Linux。Qt6Core5Compat 用于工程文本解码。
 
 ---
 

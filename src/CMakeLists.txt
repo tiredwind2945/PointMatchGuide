@@ -5,11 +5,6 @@ project(PointMatchGuide
     LANGUAGES CXX
 )
 
-# Retired build caches must not silently select another application entry.
-if(POINTMATCH_USE_LEGACY_WIDGETS)
-    message(FATAL_ERROR "Qt 5/Widgets has been removed. Configure a fresh Qt 6.8+ build directory.")
-endif()
-
 # Unix Makefiles、Ninja 等单配置生成器未指定构建类型时默认使用 Release。
 # 用户显式传入 Debug、RelWithDebInfo 或 MinSizeRel 时保留其选择；多配置生成器由构建阶段选择配置。
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)

@@ -29,9 +29,8 @@ function Resolve-PmgWindowsBuild {
         [IO.Path]::GetFullPath($cache['CMAKE_HOME_DIRECTORY']).TrimEnd([char[]]'\/') -ine $source) {
         throw 'The build cache must belong to this repository production src directory.'
     }
-    if ($cache['POINTMATCH_USE_LEGACY_WIDGETS'] -match '^(1|ON|TRUE|YES)$' -or
-        -not $cache['Qt6_DIR'] -or $cache['Qt6_DIR'] -match '-NOTFOUND$') {
-        throw 'The build cache must select the default Qt 6/QML application, not Qt 5/Widgets.'
+    if (-not $cache['Qt6_DIR'] -or $cache['Qt6_DIR'] -match '-NOTFOUND$') {
+        throw 'The build cache must select a valid Qt 6 SDK.'
     }
     $multiConfig = -not [string]::IsNullOrWhiteSpace($cache['CMAKE_CONFIGURATION_TYPES'])
     if ($multiConfig) {
@@ -134,8 +133,8 @@ function Assert-PmgReleaseBinary {
     if (-not (Test-Path -LiteralPath $Binary -PathType Leaf)) { throw "Runtime binary not found: $Binary" }
     $name = [IO.Path]::GetFileName($Binary)
     foreach ($dependency in @($name) + $Imports) {
-        if ($dependency -match '^(Qt5|QXlsxQt5).*\.dll$') {
-            throw "Qt 5 runtime is forbidden in the Qt 6 package: $dependency ($Binary)"
+        if ($dependency -match '^(?:Qt|QXlsxQt|Fcitx(?:\d+)?Qt)(\d+).*\.dll$' -and $Matches[1] -ne '6') {
+            throw "Runtime must match Qt 6: $dependency ($Binary)"
         }
         if ($dependency -match '^(vcruntime\d+[^.]*d|msvcp\d+[^.]*d|ucrtbased)\.dll$') {
             throw "Debug runtime is forbidden: $dependency ($Binary)"

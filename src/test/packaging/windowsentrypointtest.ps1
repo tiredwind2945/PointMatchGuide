@@ -35,7 +35,6 @@ try {
         "CMAKE_HOME_DIRECTORY:INTERNAL=$(Join-Path $fixture 'src')",
         'CMAKE_BUILD_TYPE:STRING=Release',
         'CMAKE_PROJECT_VERSION:STATIC=1.2.3',
-        'POINTMATCH_USE_LEGACY_WIDGETS:BOOL=OFF',
         'BUILD_TESTING:BOOL=ON',
         "DEP_ROOT:PATH=$(Join-Path $fixture 'install')",
         "Qt6_DIR:PATH=$(Join-Path $sdk 'lib/cmake/Qt6')"
@@ -64,7 +63,7 @@ function Get-PmgDllImports {
     param([string]$Binary, [string]$Dumpbin)
     switch ([IO.Path]::GetFileName($Binary)) {
         'pointmatchguide.exe' {
-            if ($env:PMG_WINDOWS_FAILMODE -eq 'qt5') { return @('Qt5Core.dll') }
+            if ($env:PMG_WINDOWS_FAILMODE -eq 'runtime') { return @('Qt7Core.dll') }
             return @('Qt6Core.dll', 'Qt6Quick.dll')
         }
         'basicplugin.dll' { return @('Private.dll', 'vcruntime140.dll') }
@@ -177,7 +176,7 @@ function Invoke-PmgTool {
     Write-Host 'PASS: optional ZIP and default single-file SFX under repository dist using cached product version'
 
     $previousSfx = [IO.File]::ReadAllBytes($sfxPath)
-    foreach ($failureMode in @('qt5', 'build', 'deploy', 'qml', 'archive')) {
+    foreach ($failureMode in @('runtime', 'build', 'deploy', 'qml', 'archive')) {
         $arguments = @()
         if ($failureMode -eq 'build') { $arguments = @('-Build') }
         $result = Invoke-Entry -ExtraArguments $arguments -FailureMode $failureMode
@@ -185,7 +184,7 @@ function Invoke-PmgTool {
         Assert-True ([Convert]::ToBase64String([IO.File]::ReadAllBytes($sfxPath)) -eq [Convert]::ToBase64String($previousSfx)) "Previous SFX changed on failure: $failureMode"
         Assert-True (-not @(Get-ChildItem -LiteralPath (Join-Path $fixture 'dist') -Filter '.pmg_staging_*' -Force).Count) "Staging was not cleaned: $failureMode"
     }
-    Write-Host 'PASS: Qt 5/build/deployment/QML/archive failures return nonzero, preserve previous output and remove staging'
+    Write-Host 'PASS: Runtime/build/deployment/QML/archive failures return nonzero, preserve previous output and remove staging'
 } finally {
     foreach ($name in $savedEnvironment.Keys) {
         [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], 'Process')

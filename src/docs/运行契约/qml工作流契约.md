@@ -35,7 +35,7 @@ Qt 6/QML 五步按当前工程的数据条件开放，允许返回和跳转到�
 - `projectdata/import/engineeringimporttask.*` 负责 SCD/RCD/主站点表的预解析、确认提交与取消，复用 ScdParser、两类点表预览函数及三个原写库 Worker，不构造界面对象。
 - `projectdata/import/cimeimporttask.*` 在工作线程创建独立文件快照，复用原 `CimeImportWorker` 完成解析、数据替换和版本登记；不操作活动工程单例。
 - `cmake/qml.cmake` 统一维护新增源码与资源，供应用和独立测试复用。`qmldatadependencies.cmake` 通过 PowerCommCore 官方 CMake 入口启用 Qt 6 的 Data、IEC104、IEC61850Server（LEGACY）和 TimeSync 及必要依赖，不复制解析或协议源码。
-- Core、Store、ProjectData、Simulation 和 PowerComm 门面按实际 QML/共享规则依赖保留，旧 Widgets Controller 已删除。状态编排不将 QWidget 暴露给 QML，不把业务规则搬入 JavaScript。
+- Core、Store、ProjectData、Simulation 和 PowerComm 门面按实际 QML/共享规则依赖保留。状态编排不将 QWidget 暴露给 QML，不把业务规则搬入 JavaScript。
 
 QObject 状态的生命周期长于 QML 引擎；后台操作仍通过事件通知和值快照返回 GUI 线程，每线程独立数据库连接。CIME 导入开始后暂不提供取消：导入期间禁止工程关闭、切换、重复提交及正常窗口退出；析构等待任务完成。只读刷新期间仍允许关闭工程并丢弃读取结果。
 
@@ -111,7 +111,7 @@ Excel 导出使用模式内值对象 Writer，经内存生成和原子文件提�
 
 Excel 使用新增无 Widgets 的 `ReportExcelWriter` 输出总览、完整逐点验收明细和后台事件；PDF 复用 `ReportPdfWriter`。导出消费页面的完整快照，不受筛选影响，以本地操作员署名并生成唯一报告编号；开启安全模式时先复核账号密码，再以实际登录者署名。先在目标目录的临时子目录生成并封存，目标报告或清单已存在时拒绝覆盖；报告及 SHA-256 清单复制成功后，通过 `ReportAuditStore` 在 QML 应用配置目录的 `config.db` 原审计表中事务追加签署和封存记录。失败回收本次新文件，未完成审计不提示成功，不改变已有报告。没有新增表或工程字段。
 
-“校验报告”先验证报告与清单摘要，再匹配本机 QML 配置库的封存编号、路径和摘要。因此仅同时改写文件与旁边清单仍会校验失败；移动文件、跨机器或仅有旧 Widgets 审计库时不能宣称本机审计校验通过。文件摘要不等同于设备验收结论。
+“校验报告”先验证报告与清单摘要，再匹配本机 QML 配置库的封存编号、路径和摘要。因此仅同时改写文件与旁边清单仍会校验失败；移动文件、跨机器或缺少本机封存审计记录时不能宣称本机审计校验通过。文件摘要不等同于设备验收结论。
 
 ## 工程管理：新建、最近工程与维护
 
@@ -123,7 +123,7 @@ QML 工程管理是启动入口，工作台顶部工程栏也可打开同一管�
 
 `store/facade/ProjectSessionRepository` 组合工程 Store 按当前 Schema 完整建表，事务创建工程记录并检查所需表和验收保护触发器；不新建 Schema 变体。名称按跨平台文件夹规则拒绝路径穿越、保留名、特殊字符及超长输入；只在已有父目录的唯一临时子目录写数据库、目录结构和 `project_info.ini`。初始化成功后发布目录，同名文件/目录或并发创建冲突不覆盖；失败清理本次临时子目录。
 
-`ProjectManagementState` 后台执行创建和最近列表操作，新建期间禁止关闭/切换工程、通信启动及正常退出，析构等待任务收尾；成功发布后按原只读打开链路进入工程。失败保留原工程。最近记录通过 `RecentProjectRepository` 和 ConfigStore 使用独立配置库连接，成功用户打开被页面接收后才登记，失败、丢弃的打开及单纯刷新不登记。规范路径去重，沿用 ConfigStore 的最近时间和 ID 排序；路径失效仍展示并提供打开错误，移除只删除快捷记录。最近记录失败不撤销已成功打开的工程，错误在管理弹窗及导入页显示。使用 QML 的独立应用配置目录，不自动合并旧 Widgets 最近列表。
+`ProjectManagementState` 后台执行创建和最近列表操作，新建期间禁止关闭/切换工程、通信启动及正常退出，析构等待任务收尾；成功发布后按原只读打开链路进入工程。失败保留原工程。最近记录通过 `RecentProjectRepository` 和 ConfigStore 使用独立配置库连接，成功用户打开被页面接收后才登记，失败、丢弃的打开及单纯刷新不登记。规范路径去重，沿用 ConfigStore 的最近时间和 ID 排序；路径失效仍展示并提供打开错误，移除只删除快捷记录。最近记录失败不撤销已成功打开的工程，错误在管理弹窗及导入页显示。使用 QML 的独立应用配置目录。
 
 已关闭工程可通过“编辑工程信息”修改名称、厂站、电压、说明及工作模式，工程目录名和已导入资料路径保持原值。“删除工程”单独显示名称和绝对路径，确认后删除整个工程目录并移除最近记录；“移除最近记录”仍仅移除快捷入口。当前活动工程须先关闭。确认冻结所选工程快照，提交前核验目录、库和 INI 未变化，持有 `.qmlimport.lock`；拒绝根目录、公共目录、符号链接、不完整工程或含源码仓库的目录。编辑使用独立工程连接，并在事务内更新工程元数据和已有最近记录，原子写入 INI，失败回滚并恢复原 INI；错误明确展示。确认及写入期间阻止工程切换、导入、通信启动和正常退出，取消恢复原状态，析构等待维护任务完成。
 
@@ -225,8 +225,8 @@ AccountRepository 的每个调用拥有独立连接和事务，账号写入与�
 
 ## Qt 6 发布打包
 
-`packaging/package_windows.bat` 和 `packaging/package_linux.sh` 只发布默认 Qt 6.8+ / QML Release 入口。从显式生产构建目录读取 `CMakeCache.txt`，确认源码目录、Release 配置、Qt SDK、`DEP_ROOT` 和 `CMAKE_PROJECT_VERSION`；可选构建仅指定 `pointmatchguide` 目标。SDK 与缓存不一致、Qt 5 / Widgets / Debug 构建、产物位置错误或动态依赖缺失均停止，不猜测旧安装目录中的程序。
+`packaging/package_windows.bat` 和 `packaging/package_linux.sh` 只发布默认 Qt 6.8+ / QML Release 入口。从显式生产构建目录读取 `CMakeCache.txt`，确认源码目录、Release 配置、Qt SDK、`DEP_ROOT` 和 `CMAKE_PROJECT_VERSION`；可选构建仅指定 `pointmatchguide` 目标。SDK 与缓存不一致、不匹配的 SDK 或 Debug 构建、产物位置错误或动态依赖缺失均停止，不猜测旧安装目录中的程序。
 
-产品 QML、控件和图标保留 QRC 内嵌方式，打包只部署外部 Qt QML 模块。Windows 使用同一 SDK 的 `windeployqt --qmldir`，Linux 使用 `qmlimportscanner` 扫描页面和共享控件；递归检查所有部署的 QML / Qt 插件依赖，保留 QSQLITE，并包含 SVG 图像及图标引擎。Linux 仅将其他平台的间接可选样式视为可缺模块，源码直接导入缺失模块仍失败。包内 `bin/qt.conf` 指向自身 QML 和插件目录，Linux `run.sh` 同时定位 `bin/` 共享库。Windows 仍尊重用户设置的 Qt/QML 环境覆盖，运行发布包前应清除指向其他 SDK 的路径。输入法默认使用该 Qt 6 SDK 的 IBus / Compose，可显式要求匹配的 Fcitx 插件，不混入 Qt 5 或 Qt Creator 插件；继承的输入法未部署时，Linux 启动器回退到包内默认输入法。
+产品 QML、控件和图标保留 QRC 内嵌方式，打包只部署外部 Qt QML 模块。Windows 使用同一 SDK 的 `windeployqt --qmldir`，Linux 使用 `qmlimportscanner` 扫描页面和共享控件；递归检查所有部署的 QML / Qt 插件依赖，保留 QSQLITE，并包含 SVG 图像及图标引擎。Linux 仅将其他平台的间接可选样式视为可缺模块，源码直接导入缺失模块仍失败。包内 `bin/qt.conf` 指向自身 QML 和插件目录，Linux `run.sh` 同时定位 `bin/` 共享库。Windows 仍尊重用户设置的 Qt/QML 环境覆盖，运行发布包前应清除指向其他 SDK 的路径。输入法默认使用该 Qt 6 SDK 的 IBus / Compose，可显式要求匹配的 Fcitx 插件，只使用所选 SDK 的匹配插件；继承的输入法未部署时，Linux 启动器回退到包内默认输入法。
 
 目录包维持 `bin/../etc/` 相对路径且要求目录可写；单文件包在临时目录解压后启动。依赖校验及压缩成功后才发布完整包，失败不覆盖已有产物。Windows 保留单文件自解压和目录 / ZIP，Linux 保留 `.run` 和目录两种输出。脚本及模拟依赖回归注册于 `src/test/cmake/packagingtests.cmake`，可从 `src/test/packaging` 单独配置，也接入 Qt 6 测试配置。

@@ -104,13 +104,13 @@ try {
     }
     Write-Host 'PASS: only required SQLite SQL plugin is retained'
 
-    $script:imports['app.exe'] = @('Qt5Core.dll')
-    Expect-Failure 'Qt 5 runtime is forbidden'
-    $script:imports['app.exe'] = @('QXlsxQt5.dll')
-    Expect-Failure 'Qt 5 runtime is forbidden'
+    $script:imports['app.exe'] = @('Qt7Core.dll')
+    Expect-Failure 'Runtime must match Qt 6'
+    $script:imports['app.exe'] = @('QXlsxQt7.dll')
+    Expect-Failure 'Runtime must match Qt 6'
     $script:imports['app.exe'] = @('ucrtbased.dll')
     Expect-Failure 'Debug runtime is forbidden'
-    Write-Host 'PASS: Qt 5 and debug runtime imports stop packaging'
+    Write-Host 'PASS: Mismatched and debug runtime imports stop packaging'
 
     $repo = Join-Path $testRoot 'repo'
     $build = Join-Path $repo '.build/qt6-release'
@@ -123,7 +123,6 @@ try {
         "CMAKE_HOME_DIRECTORY:INTERNAL=$(Join-Path $repo 'src')",
         'CMAKE_BUILD_TYPE:STRING=Release',
         'CMAKE_PROJECT_VERSION:STATIC=1.2.3',
-        'POINTMATCH_USE_LEGACY_WIDGETS:BOOL=OFF',
         'BUILD_TESTING:BOOL=ON',
         "DEP_ROOT:PATH=$(Join-Path $testRoot 'custom output')",
         "Qt6_DIR:PATH=$(Join-Path $sdk 'lib/cmake/Qt6')"
@@ -139,8 +138,8 @@ try {
     Expect-ActionFailure { Resolve-PmgWindowsBuild -RepoRoot $repo } 'multi-config cache with CMAKE_BUILD_TYPE=Debug'
     Set-Content -LiteralPath $cachePath -Value ($cacheText.Replace('=Release', '=Debug'))
     Expect-ActionFailure { Resolve-PmgWindowsBuild -RepoRoot $repo } 'requires a Release'
-    Set-Content -LiteralPath $cachePath -Value ($cacheText.Replace('WIDGETS:BOOL=OFF', 'WIDGETS:BOOL=ON'))
-    Expect-ActionFailure { Resolve-PmgWindowsBuild -RepoRoot $repo } 'default Qt 6'
+    Set-Content -LiteralPath $cachePath -Value ($cacheText.Replace("Qt6_DIR:PATH=$(Join-Path $sdk 'lib/cmake/Qt6')", 'Qt6_DIR:PATH=Qt6_DIR-NOTFOUND'))
+    Expect-ActionFailure { Resolve-PmgWindowsBuild -RepoRoot $repo } 'valid Qt 6 SDK'
     Set-Content -LiteralPath $cachePath -Value ($cacheText.Replace((Join-Path $repo 'src'), (Join-Path $repo 'src/test')))
     Expect-ActionFailure { Resolve-PmgWindowsBuild -RepoRoot $repo } 'production src'
     Set-Content -LiteralPath $cachePath -Value $cacheText
@@ -185,7 +184,7 @@ try {
     $qt = Get-PmgQtSdk -ExpectedQtBin $qtBin
     Assert-True ($qt.Version -eq '6.10.0' -and $qt.QmlDirectory -eq $qtQml) 'Wrong Qt SDK'
     Expect-ActionFailure { Get-PmgQtSdk -QtBin (Join-Path $testRoot 'other') -ExpectedQtBin $qtBin } 'must match Qt6_DIR'
-    $script:qtVersion = '5.15.2'
+    $script:qtVersion = '7.0.0'
     Expect-ActionFailure { Get-PmgQtSdk -ExpectedQtBin $qtBin } 'Qt 6.8+'
     $script:qtVersion = '6.7.3'
     Expect-ActionFailure { Get-PmgQtSdk -ExpectedQtBin $qtBin } 'Qt 6.8+'
@@ -203,7 +202,7 @@ try {
     Expect-ActionFailure { Assert-PmgReleaseBinary -Binary (Join-Path $source 'app.exe') -QtBin $qtBin -Imports @('Qt6Cored.dll') } 'Debug Qt runtime'
     $script:imports['app.exe'] = @('Qt6Core.dll', 'Qt6Quick.dll')
     Assert-PmgQmlExecutable -Binary (Join-Path $source 'app.exe') -Dumpbin Test-Dumpbin -QtBin $qtBin -QtVersion '6.10.0'
-    $script:imports['app.exe'] = @('Qt6Core.dll', 'Qt6Widgets.dll')
+    $script:imports['app.exe'] = @('Qt6Core.dll', 'Qt6Network.dll')
     Expect-ActionFailure { Assert-PmgQmlExecutable -Binary (Join-Path $source 'app.exe') -Dumpbin Test-Dumpbin -QtBin $qtBin } 'Qt 6/QML application'
     Write-Host 'PASS: Qt 6.8 minimum, matching qmake/deploy/runtime SDK, actual QML executable, debug rejection and legitimate Quick3D name'
 

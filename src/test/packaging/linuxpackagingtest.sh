@@ -72,7 +72,7 @@ cat > "$TOOLS/ldd" <<'LDD'
 set -euo pipefail
 case "${FAKE_LDD_MODE:-}" in
 missing) echo 'libQt6Core.so.6 => not found'; exit 0 ;;
-qt5) echo 'libQt5Core.so.5 => /usr/lib/libQt5Core.so.5 (0x1234)'; exit 0 ;;
+runtime) echo 'libQt7Core.so.7 => /usr/lib/libQt7Core.so.7 (0x1234)'; exit 0 ;;
 failed) exit 1 ;;
 esac
 names=(libQt6Core.so.6 libQt6Quick.so.6 libQt6Qml.so.6)
@@ -123,7 +123,6 @@ write_cache() {
 CMAKE_HOME_DIRECTORY:INTERNAL=$FIXTURE_REPO/src
 CMAKE_BUILD_TYPE:STRING=Release
 CMAKE_PROJECT_VERSION:STATIC=9.8.7
-POINTMATCH_USE_LEGACY_WIDGETS:BOOL=OFF
 BUILD_TESTING:BOOL=ON
 Qt6_DIR:PATH=$FIXTURE_QT/lib/cmake/Qt6
 DEP_ROOT:PATH=$FIXTURE_DEP
@@ -187,13 +186,11 @@ mkdir -p "$FIXTURE_DEP/bin/Release"
 cp "$FIXTURE_DEP/bin/pointmatchguide" "$FIXTURE_DEP/bin/Release/pointmatchguide"
 expect_failure '多配置 Debug 输出根存在旧 Release 文件仍拒绝' --dir
 write_cache
-sed -i 's/POINTMATCH_USE_LEGACY_WIDGETS:BOOL=OFF/POINTMATCH_USE_LEGACY_WIDGETS:BOOL=ON/' "$FIXTURE_BUILD/CMakeCache.txt"
-expect_failure '拒绝 Widgets 缓存' --dir; write_cache
 sed -i "s|CMAKE_HOME_DIRECTORY:INTERNAL=.*|CMAKE_HOME_DIRECTORY:INTERNAL=$FIXTURE_REPO/src/ui|" "$FIXTURE_BUILD/CMakeCache.txt"
 expect_failure '拒绝独立测试构建缓存' --dir; write_cache
-FAKE_QT_VERSION=5.15.2 expect_failure '拒绝 Qt5 SDK' --dir
+FAKE_QT_VERSION=7.0.0 expect_failure 'SDK 必须匹配 Qt6' --dir
 FAKE_QT_VERSION=6.7.3 expect_failure '拒绝 Qt6.8 以下' --dir
-FAKE_LDD_MODE=qt5 expect_failure '拒绝 Qt5 动态依赖' --dir
+FAKE_LDD_MODE=runtime expect_failure '动态依赖必须匹配 Qt6' --dir
 FAKE_LDD_MODE=missing expect_failure '缺依赖停止' --dir
 FAKE_LDD_MODE=failed expect_failure 'ldd 工具失败停止' --dir
 FAKE_LDD_MODE=leak expect_failure '拒绝开发机 RUNPATH 泄漏' --dir
@@ -209,7 +206,7 @@ OTHER_QT="$TEST_ROOT/other kit"
 mkdir -p "$OTHER_QT"
 cp -R "$FIXTURE_QT/." "$OTHER_QT/"
 expect_failure '拒绝缓存与 Qt SDK 不一致' --dir --qt="$OTHER_QT"
-expect_failure '显式 Fcitx 不借用系统或 Qt5 插件' --dir --input-method=fcitx
+expect_failure '显式 Fcitx 只使用所选 SDK 的插件' --dir --input-method=fcitx
 mv "$FIXTURE_QT/plugins/platforminputcontexts/libibusplatforminputcontextplugin.so" "$FIXTURE_QT/plugins/platforminputcontexts/ibus.saved"
 expect_failure '显式 IBus 缺失停止' --dir --input-method=ibus
 if ! run_package --dir --input-method=auto; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
@@ -244,8 +241,3 @@ ln -s ../../shared "$FIXTURE_QT/qml/QtQuick/shared"
 if ! run_package --dir; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
 test -f "$PRODUCT/bin/qml/QtQuick/shared/shared.js"
 echo 'PASS: Qt SDK 内部 QML 目录链接完整部署'
-write_cache
-sed -i '/^POINTMATCH_USE_LEGACY_WIDGETS:/d' "$FIXTURE_BUILD/CMakeCache.txt"
-if ! run_package --dir; then cat "$TEST_ROOT/package.log" >&2; exit 1; fi
-test -f "$PRODUCT/bin/pointmatchguide"
-echo 'PASS: 退役后的构建缓存无需 Widgets 选项'

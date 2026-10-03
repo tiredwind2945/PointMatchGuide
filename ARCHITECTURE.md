@@ -4,7 +4,7 @@
 
 开发规范、命名规则和代码生成约束见 [AGENTS.md](AGENTS.md)；项目功能、构建与使用入口见 [README.md](README.md)。
 
-Qt 6.8+ / QML 是唯一应用入口。Qt 5/Widgets、独立工具、顺序自动转发及 QR 日志发送已退役；历史设计记录不表示当前交付能力。
+Qt 6.8+ / QML 是唯一应用入口。独立工具、顺序自动转发及 QR 日志发送不在产品范围内。
 
 状态约定：文中的“当前”“已实现”和“支持”表示现有能力；“待完善”“后续”和“演进”表示目标状态，不得据此假定对应实现已经存在。
 
@@ -179,7 +179,7 @@ IEC 61850 模型点值由 `simulation/models/Simu61850Model` 持有。装载快�
 
 ### 4.3 已退役范围
 
-Qt 5/Widgets 应用及其 MainWindow、Controller、`.ui`、QSS 和专属控件已移除。独立 IEC 104 Client/Server、文件传输、网络排障、独立文件差异工具、GOOSE 仿真及顺序自动转发不再作为产品入口保留；文件版本比较与主站 104 操作仍由 QML 工作流提供。
+独立 IEC 104 Client/Server、文件传输、网络排障、独立文件差异工具、GOOSE 仿真及顺序自动转发不再作为产品入口保留；文件版本比较与主站 104 操作仍由 QML 工作流提供。
 
 QR 日志发送、筛选日志 CSV、自定义 MMS 端口和关于窗口版本显示已明确退出当前范围。历史设计只用于追溯，不作为恢复旧源码或扩展当前能力的依据。共享规则、Store、Report、QML 使用的纯任务和 Model 按实际依赖保留；数据库 Schema 和 `PointMatchGuideQml` 配置命名空间不因界面退役改变。
 
@@ -542,20 +542,20 @@ ZIP；它不操作正在运行的写入器，不排空队列，不修改源文�
 平台差异应收敛在协议适配、网络辅助和打包层，业务规则与 Store 接口保持一致。
 
 发布脚本面向默认 Qt 6.8+ / QML Release 入口，从指定的生产 CMake 构建缓存确认源码、
-产物路径、版本及 Qt SDK，不从旧 Widgets 或 Debug 输出目录猜测可执行文件。
+产物路径、版本及 Qt SDK，不从 Debug 或其他构建目录猜测可执行文件。
 QRC 内嵌产品 QML 和资源；打包层扫描其外部 Qt QML 导入，并收集主程序、QML 插件及
-平台/图像/SQL 插件的动态依赖。Qt SDK 必须与构建一致，不混用 Qt 5 插件。
+平台/图像/SQL 插件的动态依赖。Qt SDK 必须与构建一致，只部署与所选 Qt 6 SDK 匹配的插件。
 目录包保持 `bin/` 与 `etc/` 相邻，QML 模块位于 `bin/qml/`；Linux 插件位于
 `bin/plugins/`，Windows 插件按类型位于 `bin/` 子目录。`qt.conf` 和 Linux 启动脚本
 定位包内依赖；61850 内核在 `bin/../etc/` 写配置，该目录须可写。
-依赖不完整时停止打包，已存在的发布产物保留。不提供 Qt 5/Widgets 构建或发布入口。
+依赖不完整时停止打包，已存在的发布产物保留。
 
 ## 12. 第三方边界
 
-- QXlsx/libxls：由 PowerCommCore 分别用于 XLSX 与 XLS 主站点表解析；产品 UI 层使用 QXlsx 输出 Excel 报表。
+- QXlsx/libxls：源码与集成由 PowerCommCore 统一维护，分别用于 XLSX 与 XLS 主站点表解析；产品 UI 层复用 `QXlsx::QXlsx` 输出 Excel 报表，本仓库不保存重复源码。
 - PowerCommCore：通过公开 Qt/领域门面提供 IEC 104、IEC 61850、文件传输、SCD、RCD、CIME 和主站点表解析，以及
   GOOSE，并在其内部封装 lib60870-C、SISCO MMSLite/P61850。
-- Qt 6.8+：唯一 QML 应用的事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。Qt6Core5Compat 用于工程文本解码，是 Qt 6 依赖，不保留 Qt 5 运行时。
+- Qt 6.8+：唯一 QML 应用的事件循环、UI、线程、网络、XML、SQL、测试和跨平台抽象。Qt6Core5Compat 用于工程文本解码。
 - PowerCommFoundation：与 PowerCommCore 同属 PowerCommFramework 且组件间独立；产品仅通过 `PowerComm::Logging` 使用公共日志运行时，不引入 QrTransfer、EquipmentIcons、Crypto、License 或 Updater。PowerCommCore 仍只输出 Qt 分类日志，不依赖 Foundation。
 
 第三方类型和回调应由 PowerCommCore 门面转换为 `QString`、Qt 值类型和领域事件，避免第三方 API 扩散到业务层。本项目自带组件的许可证要求见 [第三方组件说明](3rdparty/README.md)，通信依赖的授权由 PowerCommCore 统一管理。
@@ -587,6 +587,5 @@ QRC 内嵌产品 QML 和资源；打包层扫描其外部 Qt QML 导入，并收
 - [104 协议解析](src/docs/协议/104协议解析.md)：IEC 104 解析和交互细节。
 - [QML 工作流运行契约](src/docs/运行契约/qml工作流契约.md)：当前页面、任务及模式实现契约。
 - [接收方网络与对时](src/docs/架构/接收方网络与对时.md)：交换机方案、受控网络事务及 SNTP。
-- [用户与参考资料索引](doc/README.md)：操作说明、历史发布、标准及参考资料。
+- [用户与参考资料索引](doc/README.md)：操作说明、标准及参考资料。
 - [迁移验证记录](src/docs/验收记录/qt6qmlmigration.md)：分阶段验证、退役范围和待完成验收。
-- [GOOSE 仿真说明](src/docs/归档/GOOSE仿真说明.md)：已归档的旧 Widgets 发布订阅及平台记录，当前产品不启用。

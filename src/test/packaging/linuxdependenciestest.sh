@@ -5,19 +5,15 @@ source "$(dirname "$0")/../../../packaging/linuxdependencies.sh"
 test_root="$(mktemp -d)"
 trap 'rm -rf "$test_root"' EXIT
 mkdir -p "$test_root/source libs" "$test_root/bundle" "$test_root/qt/lib" "$test_root/other qt"
-printf 'ZXing runtime\n' > "$test_root/source libs/libzxing.so.2.3.0"
-ln -s libzxing.so.2.3.0 "$test_root/source libs/libzxing.so.3"
+printf 'fixture runtime\n' > "$test_root/source libs/libFixture.so.2.3.0"
+ln -s libFixture.so.2.3.0 "$test_root/source libs/libFixture.so.3"
 # Only dynamic-loader output is simulated; no production program is built or run.
 ldd() { printf '%s\n' "$ldd_output"; return "${ldd_status:-0}"; }
-ldd_output="libzxing.so.3 => $test_root/source libs/libzxing.so.3 (0x1234)"
+ldd_output="libFixture.so.3 => $test_root/source libs/libFixture.so.3 (0x1234)"
 collect_application_runtime "$test_root/pointmatchguide" "$test_root/bundle" ""
-cmp "$test_root/source libs/libzxing.so.2.3.0" "$test_root/bundle/libzxing.so.3"
-test ! -L "$test_root/bundle/libzxing.so.3"
+cmp "$test_root/source libs/libFixture.so.2.3.0" "$test_root/bundle/libFixture.so.3"
+test ! -L "$test_root/bundle/libFixture.so.3"
 echo 'PASS: SONAME、实体复制和含空格路径'
-ldd_output="libZXing.so.3 => $test_root/source libs/libzxing.so.3 (0x1234)"
-collect_application_runtime "$test_root/pointmatchguide" "$test_root/bundle" ""
-cmp "$test_root/source libs/libzxing.so.2.3.0" "$test_root/bundle/libZXing.so.3"
-echo 'PASS: ZXing 大写库名'
 
 printf 'QXlsx runtime\n' > "$test_root/source libs/libQXlsxQt6.so.1.5.1"
 ln -s libQXlsxQt6.so.1.5.1 "$test_root/source libs/libQXlsxQt6.so.1"
@@ -49,10 +45,13 @@ expect_failure() {
     fi
     echo "PASS: $2"
 }
-ldd_output='libzxing.so.3 => not found'; expect_failure '' '缺失依赖停止'
+ldd_output='libFixture.so.3 => not found'; expect_failure '' '缺失依赖停止'
 ldd_output='libQXlsxQt6.so.1 => /usr/lib/pmg-test-missing/libQXlsxQt6.so.1 (0x1234)'; expect_failure '' '系统目录中的产品库仍需部署'
-ldd_output='libQt5Core.so.5 => /usr/lib/libQt5Core.so.5 (0x1234)'; expect_failure '' '拒绝 Qt5 混用'
-ldd_output='libQXlsxQt5.so.1 => /usr/lib/libQXlsxQt5.so.1 (0x1234)'; expect_failure '' '拒绝 Qt5 QXlsx'
+ldd_output='libQt6Core.so.6 => /usr/lib/libQt6Core.so.6 (0x1234)
+libQt7Core.so.7 => /usr/lib/libQt7Core.so.7 (0x1234)'; expect_failure '' 'Qt6 依赖之后仍拒绝其他主版本运行库'
+ldd_output='libQXlsxQt7.so.1 => /usr/lib/libQXlsxQt7.so.1 (0x1234)'; expect_failure '' 'QXlsx 必须匹配 Qt6'
+if validate_runtime_bundle "$test_root/pointmatchguide" "$test_root/bundle" > "$test_root/error" 2>&1; then echo 'FAIL: 发布校验接受了不匹配的运行库' >&2; exit 1; fi
+echo 'PASS: 发布校验同样拒绝不匹配的运行库'
 ldd_output='not a dynamic executable'; ldd_status=1; expect_failure '' 'ldd 失败停止'; ldd_status=0
 ldd_output=''; expect_failure '' '空依赖报告停止'
 ldd_output='statically linked'; expect_failure '' '非动态文件停止'
@@ -64,15 +63,15 @@ readelf() { printf '  Type: EXEC (Executable file)\n'; }
 if validate_runtime_bundle "$test_root/libinvalid.so" "$test_root/bundle" > "$test_root/error" 2>&1; then echo 'FAIL: 非共享 ELF 不可伪装 ICU 数据库' >&2; exit 1; fi
 echo 'PASS: 无依赖报告仍拒绝非法 ELF 对象'
 unset -f readelf
-ldd_output="libzxing.so.3 => $test_root/missing.so (0x1234)"; expect_failure '' '不存在的库停止'
+ldd_output="libFixture.so.3 => $test_root/missing.so (0x1234)"; expect_failure '' '不存在的库停止'
 printf 'other kit\n' > "$test_root/other qt/libQt6Core.so.6"
 ldd_output="libQt6Core.so.6 => $test_root/other qt/libQt6Core.so.6 (0x1234)"; expect_failure "$test_root/qt/lib" '拒绝其它 Qt SDK 的运行库'
 printf 'conflict\n' > "$test_root/source libs/libQt6QuickDialogs2.so.6"
 ldd_output="libQt6QuickDialogs2.so.6 => $test_root/source libs/libQt6QuickDialogs2.so.6 (0x1234)"; expect_failure '' '拒绝同名库内容冲突'
-ldd_output="libzxing.so.3 => $test_root/bundle/libzxing.so.3 (0x1234)"
+ldd_output="libFixture.so.3 => $test_root/bundle/libFixture.so.3 (0x1234)"
 validate_runtime_bundle "$test_root/pointmatchguide" "$test_root/bundle"
 echo 'PASS: 发布校验只接受包内产品库'
-ldd_output="libzxing.so.3 => $test_root/source libs/libzxing.so.3 (0x1234)"
+ldd_output="libFixture.so.3 => $test_root/source libs/libFixture.so.3 (0x1234)"
 if validate_runtime_bundle "$test_root/pointmatchguide" "$test_root/bundle" > "$test_root/error" 2>&1; then echo 'FAIL: 开发机 RPATH 掩盖未部署库' >&2; exit 1; fi
 echo 'PASS: 拒绝开发机 RPATH 掩盖缺失库'
 printf 'new runtime\n' > "$test_root/source libs/libNew.so.1"

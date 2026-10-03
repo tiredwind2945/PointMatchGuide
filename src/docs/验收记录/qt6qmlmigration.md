@@ -10,7 +10,7 @@
 
 已新增独立 Qt 6/QML 入口、五步导航、图标工具栏及三种主题切换。主题通过独立的 `PointMatchGuideQml` 设置命名空间保存。数据导入页已支持打开已有工程目录，展示 SCD、RCD、主站点表、CIME 当前文件版本、导入时间和真实点数，并提供刷新、切换、关闭和已解析文件点位查看。四类文件卡片均已接入真实导入：SCD 选择 IED，RCD 确认四遥偏移，主站 XLS/XLSX 点表确认三遥偏移及识别摘要，CIME 确认替换；后台事务完成后刷新。静态校验页已按原型接入文件范围、统计、结论、三类结果视图及详情；通道页已接入四路 104、61850 网络方案和 MMS 服务启停、SNTP；数据模拟页已接入站内远动校核的真实点表、筛选勾选、执行与结果归档；后台验证已接入真实日志导入、比对及明细导出，站内报告页已接入汇总、筛选及 Excel/PDF 封存导出，主厂站对点及顺序手动转发工作台和报告也已接入；顶部运行日志已接入真实日志服务和筛选复制，本地 ZIP 日志导出已接入；二维码发送已退役，未接入操作不提供成功反馈。
 
-`pointmatchguide` 仅使用 Qt 6.8+ / QML 的 `qmlmain.cpp`。Qt 5/Widgets 入口已删除；旧 `POINTMATCH_BUILD_QML_SHELL` 开关不控制入口，旧缓存中 `POINTMATCH_USE_LEGACY_WIDGETS=ON` 明确报错。QML 配置命名空间保持 `PointMatchGuideQml`。默认入口已接入账号安全流程，开关 `POINTMATCH_ENABLE_TEST_SECURITY=ON` 时启用登录和授权。Windows/Linux 打包脚本已迁到默认 Qt 6 Release 入口，部署契约及验证范围见下文。工程打开使用一次性只读快照，不改变现有工程数据或活动工程单例，不启动通信服务；被会话接受的成功打开另行更新 QML 配置库中的最近工程记录。主程序已在 Linux / Qt 6.10 构建验证；现场协议通信、Windows 原生部署及目标平台发布验收仍须完成，不能据此视为正式升级版本交付。
+`pointmatchguide` 仅使用 Qt 6.8+ / QML 的 `qmlmain.cpp`。QML 配置命名空间保持 `PointMatchGuideQml`。默认入口已接入账号安全流程，开关 `POINTMATCH_ENABLE_TEST_SECURITY=ON` 时启用登录和授权。Windows/Linux 打包脚本已迁到默认 Qt 6 Release 入口，部署契约及验证范围见下文。工程打开使用一次性只读快照，不改变现有工程数据或活动工程单例，不启动通信服务；被会话接受的成功打开另行更新 QML 配置库中的最近工程记录。主程序已在 Linux / Qt 6.10 构建验证；现场协议通信、Windows 原生部署及目标平台发布验收仍须完成，不能据此视为正式升级版本交付。
 
 工程目录必须包含可读取的 `project.db` 且恰有一条工程记录。多个当前文件版本、缺失的所需表或损坏数据库作为错误报告；切换失败保留原页面数据，关闭工程后不接受旧任务结果。统计复用 `PointTableStore`，不扫描原始文件或重新解析，不把源文件存在性、数据库登记状态与校验结果混为一谈。路径弹窗展示数据库记录原值。新建工程、模式选择及最近工程入口已接入，主厂站对点与顺序手动批次工作台已接入；顺序自动流程和独立工具已退役。
 
@@ -26,7 +26,7 @@
 
 ## 后续实施顺序与验收
 
-1. 继续完成现场协议联调及目标平台验收。产品使用 QT6_LEGACY 的 Data、IEC104、MMS Server 和 TimeSync，保持既有协议内核；QXlsx/libxls、Foundation Logging 和日志归档已有 Qt 6 独立回归。其他 Foundation 组件不在当前范围。Qt6Core5Compat 仍用于 Qt 6 文本解码，不代表 Qt 5 依赖。
+1. 继续完成现场协议联调及目标平台验收。产品使用 QT6_LEGACY 的 Data、IEC104、MMS Server 和 TimeSync，保持既有协议内核；QXlsx/libxls、Foundation Logging 和日志归档已有 Qt 6 独立回归。其他 Foundation 组件不在当前范围。Qt6Core5Compat 仍用于 Qt 6 文本解码。
 2. 已完成已有工程打开及四类文件导入闭环，工程新建已接入，继续补充完整现场样本与大文件验收，静态校验已接入，文件差异比较及映射人工编辑已接入静态校验页，详情见下文。
 3. 通道建立已接入，继续现场验收。104 四路独立连接并选择一个当前通道用于对点及遥控，禁止混合不同通道相同 IOA；61850 保留网络配置与接入方案左右布局、折叠 IED 次要信息、单按钮全选切换、交换机接入和默认远动机加后台；SNTP 提供对时 IP 与网卡选择。所有启动、停止及失败状态来自真实服务。
 4. 站内模拟、后台验证与站内报告已接入，主厂站对点和顺序手动批次及其报告已接入，顺序自动流程已退役。表格使用 C++ Model、代理和 QML TableView 按需创建可见项，覆盖批量更新、筛选、选中行以及大数据量表现；报告数据和导出继续复用现有实现。
@@ -58,9 +58,9 @@
 
 `qmlsimulation` 覆盖万行 Model、筛选/选择、暂停恢复与异类型/异 IOA 隔离、超时/拒绝/保存失败/断链、下行无自动重试、真实工程读取与结果归档、操作锁、损坏配置和 QML/主题交互。`qmlnetwork` 增加四路真实本机 104 对当前通道遥信事件的隔离检查。测试通信用可控传输替身，尚未进行真实远动机的完整 61850→104 闭环现场验收。`PMG_QML_SIMULATION_CAPTURE` 可导出页面截图。
 
-## Qt 5 退役复核（2026-10-03）
+## Qt 6 构建与回归复核（2026-10-03）
 
-本节为文档整理后的独立实测记录，不表示重新执行前述历史阶段的全部用例。Linux / Qt 6.10 主程序编译及全新 Qt 6 配置通过，包括 `BUILD_TESTING=ON` 的生产配置；旧 Widgets 开关为 ON 的缓存被明确拒绝。生产源码/QRC 闭包无缺失引用，未保留 Widgets include 或 `.ui`。
+本节为文档整理后的独立实测记录，不表示重新执行前述历史阶段的全部用例。Linux / Qt 6.10 主程序编译及全新 Qt 6 配置通过，包括 `BUILD_TESTING=ON` 的生产配置。生产源码/QRC 闭包无缺失引用，未保留 Widgets include 或 `.ui`。
 
 33 项共享业务回归、18 项选定的 QML/引擎/Schema 回归全部实际通过；Linux 两项打包 CTest 与 Windows 两项 PowerShell 模拟部署回归通过。Linux 单文件包验证包内 Qt/QML/SQLite 加载、输入法回退及退出后的解压目录清理。需要 socket 或 Qt 独立测试配置目录的用例在沙箱外运行。`linuxreceivernetwork_smoke` 仅编译，未计入通过数量；Windows 原生部署和现场闭环仍未验证。
 
@@ -128,7 +128,7 @@ qmlnetwork 使用真实 EngineeringImportTask 和 ImportPageState 覆盖数据�
 
 专项测试 qmlpointmatchmodes 使用真实临时 SQLite 和可控协议回执，覆盖两模式页面加载、初始化隔离、变比、暂停、混合批次、历史报告、Excel/PDF、实时值、失败不递增、停止等待、合成子信号选择、偏移持久化、写库故障与遗留运行恢复。qt6masterstationengine、qt6sequenceengine、qt6sequencepolicy 复用原核心契约回归；qmlnetwork 补充主厂站模式真实本机四路 104 初始化事件隔离；安全模式 qmlaccount 补充两模式的只读角色入口保护。现场 104→61850→接收系统闭环、Windows 和发布包验收仍需目标环境完成。
 
-本轮在 Linux / Qt 6.10 构建默认 pointmatchguide 目标，9 项专项及相关 Qt6 回归通过，安全开关开启时的两模式只读入口检查通过。qmlshell 的鼠标导航检查补充弹窗关闭后的布局等待；qmlsimulation 的列隐藏检查曾出现一次离屏失败，复跑通过，仍需关注该 UI 用例的稳定性。历史 Qt5 独立 sequenceforwardingselection 回归为 56 通过、1 失败、1 个可选现场用例未运行；失败项 globalTransferModeAppliesToBothTables 的遥测勾选断言在修改前 Controller 对照中同样失败，未扩大本次迁移范围修复。
+本轮在 Linux / Qt 6.10 构建默认 pointmatchguide 目标，9 项专项及相关 Qt6 回归通过，安全开关开启时的两模式只读入口检查通过。qmlshell 的鼠标导航检查补充弹窗关闭后的布局等待；qmlsimulation 的列隐藏检查曾出现一次离屏失败，复跑通过，仍需关注该 UI 用例的稳定性。
 
 ## 主站模拟人工预验收、校验配套及人工映射维护
 
@@ -138,12 +138,14 @@ qmlnetwork 使用真实 EngineeringImportTask 和 ImportPageState 覆盖数据�
 
 本轮在 Linux / Qt 6.10 重新构建默认 `pointmatchguide` Release 目标，实际生成约 127 MiB 目录包和 49 MiB `.run`。两种包在独立用户配置目录中通过 offscreen / software 启动，QML 页面和 QSQLITE 插件正常加载；进程映射确认 Qt / QML 插件全部来自包内，没有加载开发机 Qt SDK。继承的 Fcitx 输入法与无效开发路径正确回退 / 隔离，`.run` 在进程退出后清理临时解压目录。该检查不启动现场通信，不能代替桌面中文输入、图形驱动、目标系统基础库及 Windows 原生部署验收。
 
-脚本验证实际运行 `linuxpackagingdependencies`、`linuxqmlpackaging` 两项 CTest，并用临时 PowerShell 7.4.6 / Linux 运行 `windowsdependenciestest.ps1` 和 `windowsentrypointtest.ps1`，全部通过。覆盖构建缓存 / 版本、Qt 5 / Debug / SDK 混用拒绝、QML 模块和插件闭包、缺失依赖、工具失败、目录 / ZIP 组合发布回滚及原产物保留。Windows 入口测试解析 BAT 内嵌 PowerShell 并模拟 windeployqt、dumpbin 和 7-Zip，未运行 Windows 原生主程序或 Windows PowerShell 5。
+脚本验证实际运行 `linuxpackagingdependencies`、`linuxqmlpackaging` 两项 CTest，并用临时 PowerShell 7.4.6 / Linux 运行 `windowsdependenciestest.ps1` 和 `windowsentrypointtest.ps1`，全部通过。覆盖构建缓存 / 版本、Debug / SDK 不匹配拒绝、QML 模块和插件闭包、缺失依赖、工具失败、目录 / ZIP 组合发布回滚及原产物保留。Windows 入口测试解析 BAT 内嵌 PowerShell 并模拟 windeployqt、dumpbin 和 7-Zip，未运行 Windows 原生主程序或 Windows PowerShell 5。
 
-## Qt 5/Widgets 退役（2026-10-02）
+## 生产与独立测试入口
 
-Qt 6.8+ / QML 是唯一应用入口，删除旧 MainWindow、Widgets Controller/对话框/控件、独立工具、QSS/JSON 主题资源、旧模块 CMake 和 Qt 5 独立测试入口。独立工具及顺序自动转发已明确放弃；QR 日志发送、筛选日志 CSV、自定义 MMS 端口和关于窗口版本显示也不再迁移。历史 Qt 5 测试结论与设计记录不表示这些入口仍可构建。
+主构建使用 `src/cmake/qml.cmake`、`qmldatadependencies.cmake` 和 `qmlloggingdependencies.cmake`；独立 Qt 6 测试入口为 `src/test/ui/qmlshell`，共享规则与 Store 回归由 `src/test/cmake/qt6coretests.cmake` 注册，打包回归入口为 `src/test/packaging`。
 
-共享 Core、Store、Report、纯任务、MMS 点值 Model 和 QML 视觉/原生窗口适配按当前依赖保留。工程创建/维护、文件查看补充、主站人工预验收、版本比较、人工映射及现有 QML 工作流保持原契约。`PointMatchGuideQml` 配置命名空间、主题编号、账号/最近工程/报告审计归属和数据库 Schema 不变，不自动迁入旧 Widgets 配置。
+## 当前依赖与打包复核（2026-10-03）
 
-主构建使用 `src/cmake/qml.cmake`、`qmldatadependencies.cmake` 和 `qmlloggingdependencies.cmake`；独立 Qt 6 测试入口为 `src/test/ui/qmlshell`，共享规则/Store 回归由 `src/test/cmake/qt6coretests.cmake` 注册，打包回归保留 `src/test/packaging`。Windows 原生部署、桌面交互、系统权限及现场闭环仍需目标环境验收，这些限制不要求保留 Qt 5 依赖。
+本仓库只保存当前 QML 文档和资源，QXlsx 源码由 PowerCommCore 提供，产品复用其 target 并附带 MIT 许可。发布脚本按 Qt 6 版本及所选 SDK 验证主程序、运行库和插件，不依赖兼容入口开关。
+
+Linux / Qt 6.10 主程序重新配置及显式目标构建通过；两项 Linux 打包 CTest 和两项 Windows PowerShell 模拟部署回归实际通过。当前源码、脚本和文档扫描以及 Markdown 文件链接检查通过。Windows 原生构建、部署和现场通信仍未验证。

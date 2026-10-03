@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Qt 6.8+ / QML Release deployment. No Qt5, Debug or arbitrary build-directory fallback.
+# Qt 6.8+ / QML Release deployment from the selected production build.
 # --build-dir=DIR (default .build/linux-qt6-release), --exe=FILE, --qt=PREFIX,
 # --out=DIR (default repo/dist), --dir, --build, --input-method=auto|ibus|compose|fcitx.
 if [ -z "${BASH_VERSION:-}" ]; then exec /usr/bin/env bash "$0" "$@"; fi
@@ -35,8 +35,6 @@ CACHE="$BUILD_DIR/CMakeCache.txt"
 cache_value() { awk -v key="$1" 'index($0,key ":")==1 {sub(/^[^=]*=/, "");sub(/\r$/, "");print;exit}' "$CACHE"; }
 source_directory="$(cache_value CMAKE_HOME_DIRECTORY)"
 [ "$(realpath -e -- "$source_directory")" = "$REPO_ROOT/src" ] || fail "不能使用独立测试或其他项目的构建目录。"
-legacy="$(cache_value POINTMATCH_USE_LEGACY_WIDGETS)"
-case "${legacy^^}" in ""|OFF|FALSE|NO|0) ;; *) fail "不能打包已退役的 Qt 5/Widgets 构建。" ;; esac
 configurations="$(cache_value CMAKE_CONFIGURATION_TYPES)"
 if [ -n "$configurations" ]; then
     [[ ";$configurations;" == *";Release;"* ]] || fail "多配置构建缺少 Release。"
@@ -201,7 +199,7 @@ PointMatchGuide $VERSION / Qt $qt_version / QML Release
 bin/ 与可写的 etc/ 必须相邻；p61850.ini 首次启动服务时生成。请部署到用户可写目录。
 Qt 插件和 QML 模块由 run.sh/qt.conf 指向包内路径；不继承开发机的库或模块搜索目录。
 默认输入法：$INPUT_METHOD。IBus 中文转换需要目标机运行 IBus；Compose 只提供组合键输入。
-Fcitx 需要使用 --input-method=fcitx 打包对应 Qt 6 插件；不从 Qt5 或 QtCreator 取插件。
+Fcitx 需要使用 --input-method=fcitx 打包与所选 Qt 6 SDK 匹配的插件。
 可用 QT_IM_MODULE 选择包内已部署的输入法；继承了未部署的模块时回退包内默认值。
 MMS 102/网络助手特权操作仍通过 pkexec 授权。用户配置保存在 Qt 用户配置目录。
 DOC_EOF

@@ -1,8 +1,8 @@
 # PointMatchGuide
 
-面向变电站自动化联调、验收与对点测试的桌面工具。程序围绕“站内远动校核、主站模拟预验收、主厂站自动对点”三种已交付模式完成工程数据解析、点表映射、静态校验、通信仿真、动态对点、后台核对与报告导出；“顺序转发模式”已接入模式选择、RCD 同类型顺序持久化、遥信/遥测手动综合批次、本地 IEC 61850 模型更新、执行记录持久化和报告导出。Qt 6.8+ / QML 是唯一入口；Qt 5/Widgets、独立工具和顺序自动转发已退役。
+面向变电站自动化联调、验收与对点测试的桌面工具。程序围绕“站内远动校核、主站模拟预验收、主厂站自动对点”三种已交付模式完成工程数据解析、点表映射、静态校验、通信仿真、动态对点、后台核对与报告导出；“顺序转发模式”已接入模式选择、RCD 同类型顺序持久化、遥信/遥测手动综合批次、本地 IEC 61850 模型更新、执行记录持久化和报告导出。Qt 6.8+ / QML 是唯一入口；独立工具和顺序自动转发不在产品范围内。
 
-当前构建版本元数据为 `1.2.0`，由 `src/CMakeLists.txt` 注入应用及 Windows/Linux 包名。历史联合发布标签 `v1.2` 和 PowerCommCore `v1.2` 的内容见 [v1.2 发布说明](doc/归档/发布说明v1.2.md)；该发布记录不表示当前 QML 主分支已完成现场或目标平台发布验收。
+当前构建版本元数据为 `1.2.0`，由 `src/CMakeLists.txt` 注入应用及 Windows/Linux 包名。现场及目标平台发布验收仍需完成。
 
 应用启动时由 CMake 的 `PROJECT_VERSION` 注入 `QCoreApplication::applicationVersion()`。进一步统一版本声明、构建来源与发布校验的待实施方案见 [版本管理设计](src/docs/演进方案/版本管理设计.md)，配套流程见 [版本管理使用说明](doc/版本管理使用说明.md)。
 
@@ -10,24 +10,16 @@
 
 ## 软件界面
 
-以下截图来自历史 Widgets v1.2，用于保留发布记录，不代表当前 QML 界面。当前五步工作流操作见[用户手册](doc/使用说明书.md)，交互演示见[网页原型](prototypes/README.md)。
+五步工作流操作见[用户手册](doc/使用说明书.md)，交互演示见[网页原型](prototypes/README.md)。
 
 数据导入页集中管理 SCD、RCD、主站点表和 CIME 文件，并展示各类点位数量及导入状态。
 
-![数据导入界面](doc/images/readme-data-import.png)
-
 静态校验页汇总工程文件状态、单文件校验结果和跨文件一致性检查结果。
-
-![静态校验界面](doc/images/readme-static-validation.png)
 
 自动对点工作区提供模式切换、执行参数、任务控制、逐点状态和通信服务状态。
 
-![自动对点界面](doc/images/readme-point-match.png)
-
 验收报告页汇总任务数量、成功率、逐点动作/复归/验收时间、验收人和异常明细。
 当前 QML 的 Excel/PDF 导出默认以本地操作员署名；仅安全开关开启时复核当前用户口令。导出成功后生成 SHA-256 完整性清单并将报告设为只读。
-
-![验收报告界面](doc/images/readme-acceptance-report.png)
 
 Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/RSS，活动期按分钟汇总，空闲期每 10 分钟心跳，迟到达到 250 ms 写告警。性能文件保存于应用数据目录的 `logs/performance`，工程打开时卡顿告警也写入工程 `logs/performance`；可在“帮助 → 导出日志”中勾选导出，不进入普通日志列表。独立 Qt 6 测试目标 `pmg_qt6performance_test` 对应 CTest 用例 `qt6performance`。
 
@@ -50,7 +42,7 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 - 结果输出：导出校验、文件差异、对点及后台比对结果，以及 Excel/PDF 验收报告。
 - 日志中心：按级别、模块和关键字查看、复制系统日志；性能诊断使用独立目录和写入队列，常驻探测主线程延迟、CPU/RSS，空闲时仅按 10 分钟写入全局心跳，工程目录保留卡顿及 IEC 61850 服务启动、Association 接入、总召和流量窗口等工程性能事件。
 - 帮助菜单：按日期选择全局/当前工程日志并导出 ZIP，支持包含性能诊断文件；软件内更新暂不可用。
-- 已退役范围：独立工具、顺序自动转发、QR 日志发送、筛选日志 CSV 导出、自定义 MMS 端口和关于窗口版本显示；不再提供 Qt 5/Widgets 构建入口。
+- 已退役范围：独立工具、顺序自动转发、QR 日志发送、筛选日志 CSV 导出、自定义 MMS 端口和关于窗口版本显示。
 
 > IEC 103 当前不是主程序已交付能力。后续如需接入，应通过 PowerCommCore 的公共门面实现。
 
@@ -101,19 +93,19 @@ Qt 6/QML 入口已启用常驻性能探针：每秒采样主线程延迟和 CPU/
 6. 在报告页汇总当前模式允许的执行结果并导出只读 Excel/PDF；默认署名本地操作员，
    安全开关开启时复核当前账号密码。归档时同时保留同名 `.sha256.json` 完整性清单。
 
-当前操作步骤见[使用说明书](doc/使用说明书.md)，开发契约见[QML 工作流说明](src/docs/运行契约/qml工作流契约.md)。旧 Widgets 操作保留在[历史用户手册](doc/归档/使用说明书widgets.md)。
+当前操作步骤见[使用说明书](doc/使用说明书.md)，开发契约见[QML 工作流说明](src/docs/运行契约/qml工作流契约.md)。
 
 ## 技术栈与依赖
 
 - C++17、CMake、Qt 6.8+ / QML
 - Qt：Quick、QuickControls2、QuickDialogs2、Core5Compat、Xml、Network、Concurrent、Sql、Svg；不依赖 Qt Widgets
 - SQLite（Qt SQL/QSQLITE）
-- [QXlsx](3rdparty/QXlsx)：XLSX 点表读取和报告导出；旧版 XLS 点表由 PowerCommCore 私有集成的 libxls 读取
+- QXlsx：由 PowerCommCore 统一集成，用于 XLSX 点表读取和报告导出；XLS 点表由其私有集成的 libxls 读取
 - [PowerCommCore](../powercommframework/core)：统一提供 IEC 60870-5-104、IEC 61850
   Client/Server、文件传输、GOOSE，以及 SCD、RCD、CIME、主站 Excel 点表解析；lib60870-C、
   MMSLite/P61850 均由该核心封装和管理。
 - [PowerCommFoundation](../powercommframework/foundation)：通过 `PowerComm::Logging` 提供公共日志运行时，不保存日志写盘器副本；产品不启用 QrTransfer、EquipmentIcons、Crypto、License 或 Updater。
-- Qt6Core5Compat：保留工程文本解码兼容能力，使用 Qt 6 库，不引入 Qt 5 运行时。
+- Qt6Core5Compat：保留工程文本解码兼容能力，使用 Qt 6 库。
 - Windows、Linux
 
 主站 XLS/XLSX 点表导入兼容点号、转发号、序号、顺序号以及受约束的顺序/编号表头，
@@ -154,18 +146,15 @@ cmake --build .build/qt6-release --target pointmatchguide --parallel
 默认目标仍为 `pointmatchguide`，入口已切到 `src/app/qmlmain.cpp`。Release 程序输出到
 `install/bin/pointmatchguide[.exe]`；Linux 共享库位于 `install/lib`，Windows DLL 与程序同目录。
 单配置生成器默认 Release；Debug 使用 `install/bin/debug` 与 `install/lib/debug`。
-`DEP_ROOT` 可覆盖产物根目录。Qt Creator 请选择 Qt 6 Kit，并使用新的构建目录；旧 Qt 5
-缓存不能直接复用。已有可执行文件不会因修改源码自动更新，需由开发者重新配置和构建。
+`DEP_ROOT` 可覆盖产物根目录。Qt Creator 请选择 Qt 6 Kit，并使用对应的构建目录。已有可执行文件不会因修改源码自动更新，需由开发者重新配置和构建。
 
 仓库目前未提供 Qt 6 CI 流水线。
 
 Linux 本机只保留 `install/bin/build.sh` 构建入口，在该目录运行 `./build.sh`。脚本默认自动选择 `~/Qt/6.*/gcc_64` 下版本最高的 Qt 6，使用独立 `.build/linux-qt6-release` 目录，只构建主程序目标。也可设置 `QT6_ROOT`、`Qt6_DIR` 或 `CMAKE_PREFIX_PATH` 指定 Qt 6.8+；`BUILD_JOBS` 控制并行数。`./build.sh --dry-run` 仅打印命令，不配置或构建。该本机脚本随 `install/` 被 Git 忽略。
 
-旧 `POINTMATCH_BUILD_QML_SHELL` 已废弃，不再控制入口；无论该旧缓存为 ON 还是 OFF，
-均默认选择 Qt 6。`PointMatchGuideQml` 配置命名空间保持不变，避免切换入口时丢失已保存
-的主题、最近工程和本机报告审计；不会自动合并旧 Widgets 配置库。
+`PointMatchGuideQml` 配置命名空间用于保存主题、最近工程和本机报告审计。
 
-Qt 5/Widgets 构建入口及旧源码清单已移除；旧缓存中 `POINTMATCH_USE_LEGACY_WIDGETS=ON` 会报错。请为 Qt 6 使用新构建目录，不复用 Qt 5 缓存。默认 `BUILD_TESTING=OFF`；显式开启后仅注册 Qt 6 测试。
+默认 `BUILD_TESTING=OFF`；显式开启后仅注册 Qt 6 测试。
 
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
@@ -185,10 +174,9 @@ Qt 5/Widgets 构建入口及旧源码清单已移除；旧缓存中 `POINTMATCH_
 ### Qt 6 / QML 工作流
 
 默认 `pointmatchguide` 现使用 Qt 6/QML 入口，以 `prototypes/v1` 为视觉与交互基准。
-Qt 5/Widgets 入口已移除。
 Qt 6/QML 步骤按已导入文件、当前模式的有效映射和已保存报告数据开放；空工程可提前配置通道，其他受限步骤显示缺少条件，历史报告可独立查看。页面准入与开始执行分开检查，数据变更会重新计算可用状态。
 当前实现五步导航、主题切换及独立主题设置保存，并支持工作模式轮播、新建工程、最近工程管理、已关闭工程信息编辑与目录删除、只读打开工程、刷新导入文件总览和查看文件信息；文件查看支持当前筛选点表 Excel 导出、原始 RCD 合成表达式和 SCD IED 元数据；QML 新建先确认模式，再必选 SCD 自动读取工程信息，实际导入成功后才发布并打开工程；已接入 SCD、RCD、主站 XLS/XLSX 点表及 CIME 导入与替换，支持 IED 选择、点号偏移确认和事务写库。静态校验已接入真实文件规则及跨文件一致性检查，支持范围总览、筛选与问题详情。通道页已接入四路 104、61850 网络方案、MMS 服务启停及 SNTP；数据模拟已接入站内远动校核及后台日志验证（导入、比对、持久化及 Excel 明细导出），站内报告已支持最近结果汇总、筛选、Excel/PDF 封存导出及本机审计校验；主站模拟已支持接收监视、工程导入点表、总召及遥控/遥调，主厂站自动对点已接入初始化等待、104 接收映射转发及执行报告；顺序转发已接入遥信/遥测手动综合批次、合成子信号选择、执行及尝试记录和历史批次报告，顺序自动转发已退役。顶部日志已接入真实日志运行时，支持筛选、复制及清空视图，日志按原分类落盘；帮助菜单已支持按日期选择日志并导出本地 ZIP，二维码导出已退役。入口切换不表示所有功能迁移或发布验收完成。
-需要 Qt 6.8 以上的 Quick、QuickControls2、QuickDialogs2、Svg、Sql、Concurrent 及 QSQLITE 插件；解析复用同级 `powercommframework/core` 的 `PowerComm::Data`，可通过 `PMG_QML_POWERCOMM_SOURCE_DIR` 指定源码位置；默认入口启用 Qt 6 数据解析、QXlsx/libxls、IEC104、LEGACY IEC61850Server 及 TimeSync；QXlsx 还需要所选 Qt 版本的 GuiPrivate 开发组件。不复用旧 Qt 5 构建目录。打包入口已迁到 Qt 6；Windows 原生部署及目标发行版验收仍需完成。
+需要 Qt 6.8 以上的 Quick、QuickControls2、QuickDialogs2、Svg、Sql、Concurrent 及 QSQLITE 插件；解析复用同级 `powercommframework/core` 的 `PowerComm::Data`，可通过 `PMG_QML_POWERCOMM_SOURCE_DIR` 指定源码位置；默认入口启用 Qt 6 数据解析、QXlsx/libxls、IEC104、LEGACY IEC61850Server 及 TimeSync；QXlsx 还需要所选 Qt 版本的 GuiPrivate 开发组件。打包入口已迁到 Qt 6；Windows 原生部署及目标发行版验收仍需完成。
 迁移边界和后续步骤见 [迁移验证记录](src/docs/验收记录/qt6qmlmigration.md)。
 
 两种模式共用模式感知通道页：主厂站对点配置主站侧 104 Server 地址并启动本工具 61850 Server；顺序转发只显示 61850 通道。通道诊断按 MMS Association 展示 IED、A/B 网、RptEna、Report 提交统计；执行中的批次冻结配置，停止通信须先结算在途更新并保存记录。结果仅代表本地模型处理，不代替外部验收。
@@ -233,7 +221,7 @@ Qt 6/QML 入口支持安全流程。需要登录、首次改密、角色权限�
 Qt Creator 可在项目的 CMake 配置中设置同名选项。`BUILD_TESTING` 只控制自动化测试目标，
 不会自动开启这些安全流程；已有账号、密码及配置库结构不受此开关影响。
 
-QML 安全模式首次建立配置库时创建 `admin`，初始密码为 `admin123`，首次登录必须改为至少 10 位且同时含字母和数字的新密码。管理员可管理账号、查看安全审计；操作员可导入、校验、通信、对点和签署报告；只读用户只能查看。敏感操作弹窗复核当前账号密码，授权仅用于本次操作。退出账号前须关闭工程并结束相关任务；QML 使用自己的 `PointMatchGuideQml` 配置目录，不自动导入 Widgets 账号。
+QML 安全模式首次建立配置库时创建 `admin`，初始密码为 `admin123`，首次登录必须改为至少 10 位且同时含字母和数字的新密码。管理员可管理账号、查看安全审计；操作员可导入、校验、通信、对点和签署报告；只读用户只能查看。敏感操作弹窗复核当前账号密码，授权仅用于本次操作。退出账号前须关闭工程并结束相关任务；QML 使用自己的 `PointMatchGuideQml` 配置目录。
 
 Qt 6 账号回归使用独立入口 `src/test/ui/qmlshell`，在单独测试目录配置 `-DPOINTMATCH_ENABLE_TEST_SECURITY=ON`，显式构建 `pmg_qmlaccount_test` 并运行 `ctest -R '^qmlaccount$' --output-on-failure`；另一个 `OFF` 目录验证本地模式及原工作流。无需构建或运行主程序。
 
@@ -243,11 +231,11 @@ Qt 6 账号回归使用独立入口 `src/test/ui/qmlshell`，在单独测试目�
 
 本仓库已有的 `testfile/` 和 `src/test/` 夹具继续服务独立构建及可重复的自动化测试，并保持最小、合成或脱敏。需要共享样本的本地或集成验证应显式准备同级仓库；新增、归类、改名及测试用途统一在 `powercommtestdata` 中维护，并遵循其 README 与 `SAMPLE_INDEX.md`。
 
-共享规则与 Store 测试也接入 `src/test/ui/qmlshell` 的 Qt 6 独立入口。目标和 CTest 名称以 `src/test/cmake/qmltests.cmake`、`src/test/cmake/qt6coretests.cmake` 为准；`ctest` 不会编译测试程序。只构建并运行本次改动涉及的目标和用例，示例见 [测试目录说明](src/test/README.md)。旧 Qt 5 测试入口和 Widgets UI 测试已移除。
+共享规则与 Store 测试也接入 `src/test/ui/qmlshell` 的 Qt 6 独立入口。目标和 CTest 名称以 `src/test/cmake/qmltests.cmake`、`src/test/cmake/qt6coretests.cmake` 为准；`ctest` 不会编译测试程序。只构建并运行本次改动涉及的目标和用例，示例见 [测试目录说明](src/test/README.md)。
 
 ## 打包与运行
 
-打包脚本面向默认 Qt 6.8+ / QML 的 Release 产物。先按上文配置生产构建目录；脚本从其 `CMakeCache.txt` 读取 Qt SDK、`DEP_ROOT` 和产品版本，校验产物位置，不接受 Qt 5、Widgets 或 Debug 构建。默认输出位于仓库 `dist/`。
+打包脚本面向默认 Qt 6.8+ / QML 的 Release 产物。先按上文配置生产构建目录；脚本从其 `CMakeCache.txt` 读取 Qt SDK、`DEP_ROOT` 和产品版本，校验产物位置，仅接受与 Qt 6 SDK 匹配的 Release 构建。默认输出位于仓库 `dist/`。
 
 ```powershell
 # Windows：复用 .build/qt6-release，生成单文件自解压程序
@@ -273,7 +261,7 @@ bash packaging/package_linux.sh --dir
 
 Windows 需要同一 Qt SDK 的 `windeployqt` 和 MSVC `dumpbin.exe`，单文件包还需要 7-Zip；`-QtBin`、`-SevenZip`、`-Dumpbin` 可指定工具路径。`windeployqt --qmldir` 扫描产品 QML，随后递归检查主程序、QML 和 Qt 插件的 DLL 导入，收集工程私有库及本地 VC 运行库；SQL 驱动只保留 QSQLITE。
 
-Linux 需要 Bash、Python 3、`ldd`、`readelf` 和同一 Qt SDK 的 `qmake` / `qmlimportscanner`。`--qt=<Qt安装根>` 可显式指定 SDK。脚本扫描 `src/ui/qml` 和共享 QML 控件的导入，复制外部 QML 模块及其运行资源，并递归收集主程序、QML 插件及平台、SVG、QSQLITE 等插件的动态依赖，不再依赖 Qt 5 Fcitx 或 `linuxdeployqt`。输入法默认部署同一 SDK 的 IBus / Compose；需 Fcitx 时使用 `--input-method=fcitx` 并安装匹配的 Qt 6 插件。
+Linux 需要 Bash、Python 3、`ldd`、`readelf` 和同一 Qt SDK 的 `qmake` / `qmlimportscanner`。`--qt=<Qt安装根>` 可显式指定 SDK。脚本扫描 `src/ui/qml` 和共享 QML 控件的导入，复制外部 QML 模块及其运行资源，并递归收集主程序、QML 插件及平台、SVG、QSQLITE 等插件的动态依赖，输入法默认部署同一 SDK 的 IBus / Compose；需 Fcitx 时使用 `--input-method=fcitx` 并安装匹配的 Qt 6 插件。
 
 两端通过 `qt.conf` 定位包内 Qt 插件和 QML 模块，依赖缺失或 SDK 混用时停止打包，失败保留已有发布产物。Linux 目录包通过根目录 `run.sh` 启动，以定位包内共享库及输入法；`.run` 在临时目录解压后启动并清理。61850 内核要求可执行文件与 `etc/` 保持包内相对位置，且 `etc/` 可写。系统基础库和图形驱动由目标系统提供，发布包仍须在目标平台验收。
 

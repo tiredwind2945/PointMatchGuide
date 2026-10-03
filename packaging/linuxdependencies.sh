@@ -10,6 +10,17 @@ linux_dependency_free_shared_object() {
     [[ "$header" =~ Type:[[:space:]]+DYN[[:space:]]+\(Shared[[:space:]]object[[:space:]]file\) ]]
 }
 
+linux_validate_qt_dependencies() {
+    local report="$1" file="$2" name=""
+    while read -r name _; do
+        if [[ "$name" =~ ^lib(Qt|QXlsxQt|Fcitx([0-9]+)?Qt)([0-9]+) ]] &&
+            [ "${BASH_REMATCH[3]}" != 6 ]; then
+            echo "错误：运行库版本不符合 Qt 6 部署要求：$name ($file)" >&2
+            return 1
+        fi
+    done <<< "$report"
+}
+
 linux_dependency_report() {
     local file="$1" destination="$2" qt_lib_dir="$3" report=""
     if ! report="$(LC_ALL=C LD_LIBRARY_PATH="$destination:$(dirname "$file"):$(dirname "$file")/../lib${qt_lib_dir:+:$qt_lib_dir}" ldd "$file" 2>&1)"; then
@@ -21,16 +32,13 @@ linux_dependency_report() {
         echo "错误：动态文件或依赖不可用 $file：$report" >&2
         return 1
     fi
-    if [[ "$report" == *"libQt5"* || "$report" == *"QXlsxQt5"* || "$report" == *"FcitxQt5"* || "$report" == *"Fcitx5Qt5"* ]]; then
-        echo "错误：Qt 6 发布包不能包含 Qt 5 依赖：$file" >&2
-        return 1
-    fi
+    linux_validate_qt_dependencies "$report" "$file" || return 1
     printf '%s\n' "$report"
 }
 
 linux_bundled_dependency() {
     case "$1" in
-        libQt6*.so*|libzxing.so*|libZXing.so*|libQXlsx*.so*|libFcitx*.so*|libfcitx*.so*|libibus-*.so*) return 0 ;;
+        libQt6*.so*|libQXlsx*.so*|libFcitx*.so*|libfcitx*.so*|libibus-*.so*) return 0 ;;
     esac
     case "$2" in
         /lib/*|/lib64/*|/usr/lib/*|/usr/lib64/*) return 1 ;;
@@ -73,10 +81,11 @@ validate_runtime_bundle() {
     if ! report="$(LC_ALL=C LD_LIBRARY_PATH="$destination" ldd "$file" 2>&1)"; then
         echo "错误：发布依赖校验失败 $file：$report" >&2; return 1
     fi
-    if [[ -z "$report" || "$report" == *"not found"* || "$report" == *"not a dynamic executable"* || "$report" == *"libQt5"* || "$report" == *"QXlsxQt5"* || "$report" == *"FcitxQt5"* || "$report" == *"Fcitx5Qt5"* ]] ||
+    if [[ -z "$report" || "$report" == *"not found"* || "$report" == *"not a dynamic executable"* ]] ||
         { [[ "$report" == *"statically linked"* ]] && ! linux_dependency_free_shared_object "$file"; }; then
-        echo "错误：发布包存在缺失或 Qt 5 依赖 $file：$report" >&2; return 1
+        echo "错误：发布包存在缺失或无效依赖 $file：$report" >&2; return 1
     fi
+    linux_validate_qt_dependencies "$report" "$file" || return 1
     bundle="$(realpath -e -- "$destination")" || return 1
     while read -r name arrow resolved; do
         [ "$arrow" = "=>" ] || continue

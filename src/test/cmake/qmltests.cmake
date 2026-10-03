@@ -1,4 +1,4 @@
-# Shared by the independent Qt 6 tests and the Qt 6 application with BUILD_TESTING; never mixed with Qt 5 targets.
+# Shared by the independent Qt 6 tests and the Qt 6 application with BUILD_TESTING.
 add_executable(pmg_qmlshell_test ${PMG_SOURCE_ROOT}/test/ui/qmlshell/qmlshelltest.cpp)
 pmg_add_qml_workflow(pmg_qmlshell_test)
 target_link_libraries(pmg_qmlshell_test PRIVATE Qt6::Test)
