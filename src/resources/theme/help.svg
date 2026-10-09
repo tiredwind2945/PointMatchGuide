@@ -1,8 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20" viewBox="0 0 30 20">
- <g fill="none" stroke="#273449" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="10" cy="10" r="7"/>
-  <path d="M8 7.5a2 2 0 0 1 4 .5c0 1.5-2 1.5-2 3"/>
-  <path d="m23 8 3 3 3-3"/>
- </g>
- <circle cx="10" cy="13.5" r=".8" fill="#273449"/>
+<!-- Lucide circle-question-mark (ISC): https://lucide.dev/icons/circle-question-mark; license: ../import/lucidelicense.txt -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
+     fill="none" stroke="#273449" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+ <circle cx="12" cy="12" r="10"/>
+ <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+ <path d="M12 17h.01"/>
 </svg>
