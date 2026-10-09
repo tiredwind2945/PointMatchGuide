@@ -18,6 +18,11 @@ ReportData PreAcceptanceReportBuilder::build(const QString& name, const PreAccep
                            .arg(run.channel + 1)
                            .arg(run.endpoint, run.operatorName),
         QStringLiteral("结果由现场人员确认；接收、执行回执不自动形成通过结论。") };
+    d.contextNotes.append(QStringLiteral("多通道比对：时间窗 %1 ms；遥测容差 %2% × max(1, 各通道绝对值最大值)；无协议时标时仅比较接收时间。").arg(run.comparisonWindowMs).arg(run.ycTolerancePct));
+    for (const auto& v : PreAcceptancePolicy::channels(run)) {
+        const auto channel=v.toMap();
+        d.contextNotes.append(QStringLiteral("参与通道 %1：%2").arg(channel.value("channel").toInt()+1).arg(channel.value("endpoint").toString()));
+    }
     d.contextNotes.append(run.validationSummary);
     for (const auto& v : run.files)
     {
@@ -28,21 +33,26 @@ ReportData PreAcceptanceReportBuilder::build(const QString& name, const PreAccep
                     f.value("file_name").toString(), f.value("version").toString(),
                     f.value("md5").toString()));
     }
+    QVector<PreAcceptanceEvent> lifecycle;
     QHash<int, PreAcceptanceEvent> bySequence;
+    QHash<quint64, QVector<PreAcceptanceEvent>> byPoint;
     QHash<quint64, PreAcceptanceEvent> latest;
     QHash<quint64, PreAcceptanceConfirmation> verdicts;
     for (const auto& e : events)
     {
+        if (e.kind == "LIFECYCLE") lifecycle.append(e);
         bySequence[e.sequence] = e;
+        byPoint[PreAcceptancePolicy::key(e.type,e.ioa)].append(e);
         latest[PreAcceptancePolicy::key(e.type, e.ioa)] = e;
-        d.auditRows.append({ QString::number(e.sequence), pointTypeName(e.type), QString::number(e.ioa),
+        const bool isLifecycle = e.kind == "LIFECYCLE";
+        d.auditRows.append({ QString::number(e.sequence), isLifecycle ? QStringLiteral("批次") : pointTypeName(e.type), isLifecycle ? QStringLiteral("—") : QString::number(e.ioa),
             e.kind, e.value, QString::number(e.quality), e.success ? "成功" : "失败或未确认",
             e.protocolTime.isValid() ? e.protocolTime.toString(Qt::ISODateWithMs)
                                      : QStringLiteral("无协议时标"),
-            e.receivedAt.toString(Qt::ISODateWithMs), e.note });
+            e.receivedAt.toString(Qt::ISODateWithMs), e.note, isLifecycle ? QStringLiteral("—") : QString::number(e.channel + 1) });
     }
     d.auditHeaders
-        = { "序号", "类型", "IOA", "来源", "值", "品质", "回执", "协议时标", "本机记录时间", "说明" };
+        = { "序号", "类型", "IOA", "来源", "值", "品质", "回执", "协议时标", "本机记录时间", "说明", "通道" };
     for (const auto& c : confirmations)
         verdicts[PreAcceptancePolicy::key(c.type, c.ioa)] = c;
     QVector<ReportTypeStat> stats;
@@ -80,7 +90,34 @@ ReportData PreAcceptanceReportBuilder::build(const QString& name, const PreAccep
             if (ok)
                 r.converted = QString::number(value * p.ratio, 'g', 12);
         }
-        r.channelResults = run.endpoint;
+        // 确认引用的序号也是多通道证据截止线，后续变化不重写已确认报告。
+        const int cutoff = c.sampleSequence ? c.sampleSequence : e.sequence;
+        const auto pointEvents=byPoint.value(key) + lifecycle;
+        const auto comparison=PreAcceptancePolicy::compare(run,pointEvents,p.pointType,p.ioa,cutoff);
+        r.channelResults=PreAcceptancePolicy::describe(run,comparison);
+        int resumeSequence = 0;
+        for (const auto& event : lifecycle)
+            if (event.value == "RESUME" && event.sequence <= cutoff) resumeSequence = qMax(resumeSequence, event.sequence);
+        if (p.pointType == 1) {
+            QStringList actions, resets;
+            for (const auto& v : PreAcceptancePolicy::channels(run)) {
+                const int channel=v.toMap().value("channel").toInt();
+                PreAcceptanceEvent action, reset;
+                for (const auto& event : pointEvents) {
+                    if (event.channel!=channel || event.type!=1 || event.ioa!=quint32(p.ioa)
+                        || event.sequence>cutoff || event.sequence<=resumeSequence || event.kind!="RECEIVE") continue;
+                    if (event.value=="1" && event.sequence>action.sequence) action=event;
+                    if (event.value=="0" && event.sequence>reset.sequence) reset=event;
+                }
+                auto time=[](const PreAcceptanceEvent& event) {
+                    return !event.sequence ? QStringLiteral("未收到") : event.protocolTime.isValid()
+                        ? event.protocolTime.toString(Qt::ISODateWithMs) : QStringLiteral("无协议时标");
+                };
+                actions << QStringLiteral("通道 %1：%2").arg(channel+1).arg(time(action));
+                resets << QStringLiteral("通道 %1：%2").arg(channel+1).arg(time(reset));
+            }
+            r.actionTime=actions.join("；"); r.resetTime=resets.join("；");
+        }
         r.ref = QStringLiteral("主站点号 %1").arg(p.masterPointNo);
         d.rows.append(r);
         auto& s = stats[p.pointType - 1];

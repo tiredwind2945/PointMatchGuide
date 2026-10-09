@@ -3,6 +3,7 @@
 #include "pointmatch/stationremotecheck/core/stationremotecheckpolicy.h"
 #include "pointmatch/common/core/projectmode.h"
 #include <QMap>
+#include "projectdata/matching/gatewaynetworkpolicy.h"
 
 namespace {
 
@@ -46,9 +47,12 @@ ReportData PointMatchReportBuilder::buildSnapshot(ReportData d, const QVector<Po
             : (m.rcdPointType != 0 ? m.rcdPointType
                                    : (m.masterPointType != 0 ? m.masterPointType
                                                             : m.scdPointType));
-        // 报告总数采用与自动对点页一致的“可测试点”口径。
+        // Special points remain in the acceptance denominator before their first execution.
+        const bool special = m.id>0 && m.rcdPointId>0 && type==PointType::YX
+            && StationRemoteCheckPolicy::protocolIoa(m)>0
+            && (m.rcdComposite || gatewayNetworkTarget(m.rcdReference).isValid());
         const bool testable = stationMode
-            ? StationRemoteCheckPolicy::hasRcdScdMapping(m)
+            ? (StationRemoteCheckPolicy::hasRcdScdMapping(m) || special)
             : (m.id > 0 && m.mappingStatus != QLatin1String("UNMAPPED")
                && type >= PointType::YX && type <= PointType::YT
                && m.masterPointType == type && m.scdPointType == type
@@ -79,7 +83,7 @@ ReportData PointMatchReportBuilder::buildSnapshot(ReportData d, const QVector<Po
                                  : (!m.masterPointName.isEmpty() ? m.masterPointName
                                                                 : m.rcdPointName);
         row.ioa    = stationMode ? StationRemoteCheckPolicy::protocolIoa(m) : m.masterIoa;
-        row.ref    = m.scdReference;
+        row.ref    = (m.testValueSent==QStringLiteral("合成逻辑") || m.testValueSent==QStringLiteral("通讯中断")) ? m.rcdReference : m.scdReference;
         row.type   = pointTypeName(type);
         row.sent   = m.testValueSent;
         row.recv   = m.testValueRecv;

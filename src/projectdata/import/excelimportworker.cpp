@@ -1,3 +1,4 @@
+#include "store/metadata/reacceptancestore.h"
 #include "excelimportworker.h"
 
 #include "projectdata/import/importdatabaseconnection.h"
@@ -131,11 +132,12 @@ void ExcelImportWorker::process()
                     error = conn.lastError().text();
                     return false;
                 }
-                bool writeOk = true;
+                const auto retest = m_fileRegistration.needsRegistration ? ReacceptanceStore::capture(conn, &error) : QVariantList{};
+                bool writeOk = error.isEmpty();
                 QSqlQuery clearMaster(conn);
                 clearMaster.prepare(QStringLiteral("DELETE FROM master_point WHERE project_id=?"));
                 clearMaster.addBindValue(m_projectId);
-                if (!clearMaster.exec()) {
+                if (writeOk && !clearMaster.exec()) {
                     error = QStringLiteral("清理旧主站点表失败：%1").arg(clearMaster.lastError().text());
                     writeOk = false;
                 }
@@ -213,6 +215,7 @@ void ExcelImportWorker::process()
                     if (!writeOk)
                         error = QStringLiteral("登记主站点表文件版本失败。");
                 }
+                if (writeOk && m_fileRegistration.needsRegistration) writeOk = ReacceptanceStore::create(conn, m_fileRegistration.fileType, retest, &error);
                 if (!writeOk || !conn.commit()) {
                     if (error.isEmpty())
                         error = QStringLiteral("主站点表写库失败，原数据保持不变：%1")

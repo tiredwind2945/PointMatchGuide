@@ -4,12 +4,18 @@
 #include "pointmatch/stationremotecheck/core/stationremotecheckengine.h"
 #include <QFutureWatcher>
 #include <QLockFile>
+#include "pointmatch/stationremotecheck/core/stationsequence.h"
+#include "pointmatch/stationremotecheck/core/yxbatch.h"
 class ImportPageState;
 class QmlPointMatchTransport;
 class BackendVerificationState;
 class SimulationPageState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantList compositePoints READ compositePoints NOTIFY changed)
+    Q_PROPERTY(QVariantList strategyBatches READ strategyBatches NOTIFY changed)
+    Q_PROPERTY(bool strategyActive READ strategyActive NOTIFY changed)
+    Q_PROPERTY(bool strategySaveFailed READ strategySaveFailed NOTIFY changed)
     Q_PROPERTY(QObject* backend READ backend CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
@@ -38,8 +44,12 @@ public:
     QObject *backend() const;
     bool busy() const;
     bool loading() const { return m_loading; }
-    bool running() const { return m_engine && m_engine->isRunning(); }
-    bool paused() const { return running() && m_engine->isPaused(); }
+    QVariantList compositePoints() const { return m_compositePointOptions; }
+    QVariantList strategyBatches() const { return m_strategyBatches; }
+    bool strategyActive() const { return (m_strategy && m_strategy->active()) || (m_sequence && m_sequence->active()); }
+    bool strategySaveFailed() const { return (m_strategy && m_strategy->failedSave()) || (m_sequence && m_sequence->failedSave()); }
+    bool running() const { return strategyActive() || (m_engine && m_engine->isRunning()); }
+    bool paused() const { return m_engine && m_engine->isRunning() && m_engine->isPaused(); }
     bool ready() const { return m_ready; }
     bool supported() const;
     bool channel104Ready() const;
@@ -63,6 +73,12 @@ public:
     Q_INVOKABLE void toggleVisible();
     Q_INVOKABLE void showDetails(int row);
     Q_INVOKABLE void start(const QString &testValue, int intervalMs);
+    Q_INVOKABLE void startSequence(const QString& kind, int holdMs, int timeoutMs, double offset, double tolerance, const QString& runId = {});
+    Q_INVOKABLE void startComposite(int mappingId, int holdMs, int timeoutMs);
+    Q_INVOKABLE void startStrategy(int holdMs, int timeoutMs, bool resume = false);
+    Q_INVOKABLE void startAutoReset(int holdMs, int timeoutMs, int delayMs, int toleranceMs, int skewMs, bool resume = false);
+    Q_INVOKABLE void retryStrategySave();
+    Q_INVOKABLE void resumeStrategyBatch(const QString& runId);
     Q_INVOKABLE void pause();
     Q_INVOKABLE void resume();
     Q_INVOKABLE void stop();
@@ -71,6 +87,8 @@ public:
 signals:
     void changed();
 private:
+    QVariantList buildCompositeOptions() const;
+    void startStrategyImpl(int holdMs, int timeoutMs, bool resume, const QVariantMap& autoResetSettings, const QString& batchId = {}, int compositeId = 0);
     void event(const QString &text);
     QVector<int> selectedMappingIds() const;
     BackendVerificationState *m_backend;
@@ -82,6 +100,10 @@ private:
     StationRemoteCheckSnapshot m_snapshot;
     QFutureWatcher<StationRemoteCheckSnapshot> m_loader;
     std::unique_ptr<StationRemoteCheckEngine> m_engine;
+    std::unique_ptr<YxBatch> m_strategy;
+    std::unique_ptr<StationSequence> m_sequence;
+    QVariantList m_strategyBatches, m_compositePointOptions;
+    bool m_stopServicesWanted = false;
     std::unique_ptr<QLockFile> m_lock;
     QString m_message, m_progress, m_details;
     QStringList m_events;

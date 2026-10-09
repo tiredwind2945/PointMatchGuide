@@ -1,3 +1,4 @@
+#include "store/metadata/reacceptancestore.h"
 #include "store/pointdata/mappingstore.h"
 
 #include "projectdata/pointtypes.h"
@@ -174,7 +175,9 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId, QStri
         "  mp.name AS master_name, mp.master_point_no AS master_no,"
         "  s.ied_name, mp.point_type AS master_type,"
         "  mp.ioa AS master_ioa, r.reference AS rcd_ref, mp.ratio AS master_ratio,"
-        "  m.manual_confirmed, mp.asdu AS master_asdu"
+        "  m.manual_confirmed, mp.asdu AS master_asdu,"
+        "  (EXISTS(SELECT 1 FROM rcd_merged_member rm WHERE rm.rcd_point_id=r.id)"
+        "   OR (r.merged_errors IS NOT NULL AND r.merged_errors <> '[]')) AS rcd_composite"
         " FROM point_mapping m"
         " LEFT JOIN scd_point s ON m.scd_point_id = s.id"
         " LEFT JOIN rcd_point r ON m.rcd_point_id = r.id"
@@ -224,6 +227,7 @@ QVector<PointMappingRecord> MappingStore::loadPointMappings(int projectId, QStri
             r.masterRatio    = query.value(34).toDouble();
             r.manualConfirmed = query.value(35).toInt() != 0;
             r.masterAsdu      = query.value(36).toInt();
+            r.rcdComposite   = query.value(37).toBool();
             result.append(r);
         }
     if (query.lastError().isValid() && error) *error = query.lastError().text();
@@ -412,9 +416,9 @@ bool MappingStore::updateMappingNotes(int mappingId, const QString &notes)
 bool MappingStore::updateMappingTestResult(int mappingId, const QString &status,
                                            const QString &sent, const QString &recv,
                                            double error, const QString &reason,
-                                           const PointAcceptanceMetadata &metadata)
+                                           const PointAcceptanceMetadata &metadata, bool ownTransaction)
 {
-    if (!m_db.transaction()) {
+    if (ownTransaction && !m_db.transaction()) {
         qWarning() << "Start mapping result transaction failed:" << m_db.lastError().text();
         return false;
     }
@@ -471,7 +475,8 @@ bool MappingStore::updateMappingTestResult(int mappingId, const QString &status,
         m_db.rollback();
         return false;
     }
-    return m_db.commit();
+    if (!ReacceptanceStore::recordMapping(m_db, archive.lastInsertId().toLongLong())) { m_db.rollback(); return false; }
+    return !ownTransaction || m_db.commit();
 }
 
 

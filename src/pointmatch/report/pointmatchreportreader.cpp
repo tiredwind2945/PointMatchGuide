@@ -1,3 +1,4 @@
+#include "store/metadata/reacceptancestore.h"
 #include "pointmatchreportreader.h"
 #include "pointmatch/masterstationsimulation/store/preacceptancestore.h"
 #include "pointmatch/masterstationsimulation/core/preacceptancepolicy.h"
@@ -73,6 +74,7 @@ PointMatchReportSnapshot PointMatchReportReader::readSnapshot(const QString &dir
                         if(out.error.isEmpty())out.data=PreAcceptanceReportBuilder::build(data.projectName,selected,events,confirmations);
                     }else out.data=data;
                 } else out.error=QStringLiteral("工程模式不支持执行报告。");
+                if(out.error.isEmpty())out.data.contextNotes.append(ReacceptanceStore::reportNotes(db,&out.error));
                 db.rollback();
                 return out;
             }
@@ -87,6 +89,7 @@ PointMatchReportSnapshot PointMatchReportReader::readSnapshot(const QString &dir
                 data.station=info.value("Info/stationName").toString();data.manufacturer=info.value("Info/manufacturer").toString();data.createTime=info.value("Info/createTime").toString();
                 data.title=QStringLiteral("站内远动校核验收报告");data.generatedTime=QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
                 out.data=PointMatchReportBuilder::buildSnapshot(data,points,results);
+                out.data.contextNotes.append(ReacceptanceStore::reportNotes(db,&out.error));
             }
             db.rollback();
         }

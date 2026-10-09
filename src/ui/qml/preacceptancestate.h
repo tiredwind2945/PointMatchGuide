@@ -4,11 +4,18 @@
 #include "pointmatch/common/core/pointmatchtransport.h"
 #include <QFutureWatcher>
 #include <QLockFile>
+#include <QTimer>
+#include <QMap>
 #include <memory>
 class ImportPageState;
 class PreAcceptanceState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantList resumableRuns READ resumableRuns NOTIFY changed)
+    Q_PROPERTY(QString channelSummary READ channelSummary NOTIFY changed)
+    Q_PROPERTY(QString alert READ alert NOTIFY changed)
+    Q_PROPERTY(int comparisonWindowMs READ comparisonWindowMs NOTIFY changed)
+    Q_PROPERTY(double ycTolerancePct READ ycTolerancePct NOTIFY changed)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
     Q_PROPERTY(bool active READ active NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
@@ -32,10 +39,17 @@ public:
     bool persistenceFailed() const { return m_persistenceFailed; }
     QString message() const { return m_message; }
     QString counts() const;
+    QString channelSummary() const;
+    QString alert() const { return m_alert; }
+    int comparisonWindowMs() const { return m_windowMs; }
+    double ycTolerancePct() const { return m_ycTolerance; }
+    Q_INVOKABLE void configureComparison(int windowMs, double tolerancePct);
     QVariantMap selection() const;
     QAbstractItemModel* table() { return &m_filter; }
     Q_INVOKABLE void reload();
     Q_INVOKABLE void start();
+    Q_INVOKABLE void resume(int runId);
+    QVariantList resumableRuns() const;
     Q_INVOKABLE void finish();
     Q_INVOKABLE void retrySave();
     Q_INVOKABLE void stopServices();
@@ -48,7 +62,11 @@ signals:
     void changed();
 
 private:
+    void startRun(int runId);
     void receive(PreAcceptanceEvent event);
+    bool channelsReady() const;
+    QVector<PreAcceptanceEvent> samples(quint64 key) const;
+    void checkComparisons();
     void populate(const QVector<MasterPointRecord>& points);
     void update(quint64 key);
     void flush();
@@ -62,6 +80,13 @@ private:
     QVector<PreAcceptanceEvent> m_pendingEvents;
     QVector<PreAcceptanceConfirmation> m_pendingConfirmations;
     QHash<quint64, PreAcceptanceEvent> m_latest;
+    QHash<quint64, QMap<int, PreAcceptanceEvent>> m_channelLatest;
+    QHash<quint64, QDateTime> m_deadlines;
+    QTimer m_comparisonTimer;
+    QString m_alert;
+    quint64 m_alertPoint = 0;
+    int m_windowMs = 1000;
+    double m_ycTolerance = 0.1;
     QHash<quint64, PreAcceptanceConfirmation> m_confirmed;
     QHash<quint64, MasterPointRecord> m_points;
     QHash<quint64, int> m_updates;
@@ -73,5 +98,5 @@ private:
     int m_sequence = 0;
     bool m_loading = false, m_ready = false, m_writing = false, m_starting = false, m_stopping = false,
          m_persistenceFailed = false, m_stopServices = false;
-    QString m_message, m_finishState;
+    QString m_message, m_finishState, m_operatorName;
 };

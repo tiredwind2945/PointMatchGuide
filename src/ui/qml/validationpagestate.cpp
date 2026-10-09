@@ -1,3 +1,4 @@
+#include "projectdata/report/staticreportexport.h"
 #include "validationpagestate.h"
 #include "importpagestate.h"
 #include "report/tablereportwriter.h"
@@ -54,6 +55,7 @@ ValidationPageState::ValidationPageState(ImportPageState *imports)
 ValidationPageState::~ValidationPageState() { m_watcher.waitForFinished();m_exporter.waitForFinished(); }
 void ValidationPageState::invalidate()
 {
+    m_imports->accounts()->invalidate(this);
     m_session.invalidate();
     m_batch = {}; m_checkedAt.clear();
     m_status = QStringLiteral("尚未执行校验；本轮检查当前已导入文件及跨文件关联。");
@@ -241,11 +243,14 @@ QString ValidationPageState::conclusion() const
 bool ValidationPageState::canExport()const{return m_batch.completed&&!running()&&!exporting()&&!m_imports->busy()&&!m_imports->pointMatchBusy()&&m_imports->accounts()->canOperate()&&!m_imports->accounts()->locked();}
 void ValidationPageState::exportReport(int kind,const QUrl &url){
     if(!canExport()||!url.isLocalFile()||(kind!=0&&kind!=1)||!m_imports->accounts()->check())return;
+    if (!m_imports->accounts()->authorize(this, "STATIC_REPORT", "签署静态校验记录", [this,kind,url]{exportReport(kind,url);})) return;
+    const auto configPath = m_imports->accounts()->configPath();
+    const auto user = m_imports->accounts()->identity();
     TableReport r;r.title=kind?QStringLiteral("工程一致性校验结果"):QStringLiteral("工程文件校验结果");
     r.metadata={m_imports->projectName(),QStringLiteral("校验时间：")+m_checkedAt,QStringLiteral("校验范围：")+m_batch.snapshot.categories.join("、"),QStringLiteral("导出完整校验快照，不受页面筛选影响")};
     if(!kind){r.headers={"来源","等级","规则","对象","类型","标题","说明","建议","行号"};for(const auto &i:m_batch.files.items)r.rows.append({validationCategoryName(i.category),validationSeverityName(i.severity),i.code,i.objectName,i.pointType,i.title,i.description,i.suggestion,QString::number(i.lineNumber)});}
     else{r.headers={"RCD点号","类型","RCD点名","RCD引用","SCD引用","主站点号","主站点名","IOA","结论","说明"};for(const auto &i:m_batch.coherence){const auto &p=m_batch.snapshot.coherence.coherenceRows.value(i.rowIndex);r.rows.append({p.rcdPointNo,p.type,p.rcdName,p.rcdRef,p.scdRef,p.masterPointNo,p.masterName,p.ioa,i.statusText,i.reason});}}
-    const auto path=url.toLocalFile();m_exporting=true;m_exporter.setFuture(QtConcurrent::run([r,path]{return TableReportWriter::write(r,path);}));emit changed();emit m_imports->busyChanged();
+    const auto path=url.toLocalFile();m_exporting=true;m_exporter.setFuture(QtConcurrent::run([r,path,configPath,user]{return StaticReportExport::write(r,path,configPath,user);}));emit changed();emit m_imports->busyChanged();
 }
 
 QStringList ValidationPageState::acceptanceSummary() const

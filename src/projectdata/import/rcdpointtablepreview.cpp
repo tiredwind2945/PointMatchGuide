@@ -54,7 +54,14 @@ RcdPointTablePreview loadRcdPointTablePreview(const QString &filePath)
     }
 
     auto pointTable = std::make_shared<RcdPointTableData>();
+    pointTable->mergedExpressions = parser.mergedExpressions();
     pointTable->yxPoints = parser.yxList();
+    for(const auto &point:pointTable->yxPoints) {
+        if(rcdYxPolarity(point.negative)<0) {
+            preview.error=QStringLiteral("遥信点 %1 的极性无效：%2；仅接受 Positive/Negative 或 0/1。").arg(point.yxNo).arg(point.negative);
+            return preview;
+        }
+    }
     pointTable->ycPoints = parser.ycList();
     pointTable->ykPoints = parser.ykList();
     pointTable->ytPoints = parser.ytList();
@@ -82,4 +89,12 @@ RcdPointTablePreview loadRcdPointTablePreview(const QString &filePath)
         pointTable->ytPoints, [](const YTInfo &point) { return point.ytNo; });
     preview.pointTable = std::move(pointTable);
     return preview;
+}
+
+int rcdYxPolarity(const QString &value)
+{
+    const auto token=value.trimmed();
+    if(token=="0" || token.compare("Positive",Qt::CaseInsensitive)==0)return 0;
+    if(token=="1" || token.compare("Negative",Qt::CaseInsensitive)==0)return 1;
+    return -1;
 }

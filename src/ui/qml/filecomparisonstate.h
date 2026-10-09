@@ -7,7 +7,7 @@
 class ImportPageState;
 struct FileComparisonSnapshot
 {
-    QVariantList versions;
+    QVariantList versions, reacceptance, retestTasks;
     FileDifference::RecordMap oldRecords, newRecords;
     QVector<FileDifferenceRow> differences;
     QString error, oldPath, newPath, oldHash, newHash;
@@ -16,6 +16,8 @@ struct FileComparisonSnapshot
 class FileComparisonState final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantList retestTasks READ retestTasks NOTIFY changed)
+    Q_PROPERTY(QVariantList reacceptance READ reacceptance NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool exporting READ exporting NOTIFY changed)
     Q_PROPERTY(bool canExport READ canExport NOTIFY changed)
@@ -29,6 +31,8 @@ public:
     bool busy() const { return m_reading || m_exporting; }
     bool exporting() const { return m_exporting; }
     bool canExport() const;
+    QVariantList retestTasks() const {return m_snapshot.retestTasks;}
+    QVariantList reacceptance() const {return m_snapshot.reacceptance;}
     QVariantList versions() const { return m_snapshot.versions; }
     QString message() const { return m_message; }
     QString detail() const { return m_detail; }

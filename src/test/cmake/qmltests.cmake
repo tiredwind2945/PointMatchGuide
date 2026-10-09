@@ -222,3 +222,14 @@ set_tests_properties(qmlworkflownavigation PROPERTIES TIMEOUT 90 LABELS "ui;work
 
 include(${CMAKE_CURRENT_LIST_DIR}/qt6coretests.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/packagingtests.cmake)
+
+add_executable(pmg_sftptransfer_test
+    ${PMG_SOURCE_ROOT}/test/platform/sftptransfertest.cpp
+    ${PMG_SOURCE_ROOT}/report/reportintegrity.cpp
+    ${PMG_SOURCE_ROOT}/platform/filetransfer/sftptransfer.cpp
+    ${PMG_SOURCE_ROOT}/platform/filetransfer/sftptransfer.h)
+set_target_properties(pmg_sftptransfer_test PROPERTIES AUTOMOC ON)
+target_include_directories(pmg_sftptransfer_test PRIVATE ${PMG_SOURCE_ROOT})
+target_link_libraries(pmg_sftptransfer_test PRIVATE Qt6::Core Qt6::Concurrent Qt6::Test)
+add_test(NAME sftptransfer COMMAND pmg_sftptransfer_test)
+set_tests_properties(sftptransfer PROPERTIES TIMEOUT 30 LABELS "platform;filetransfer;qt6")

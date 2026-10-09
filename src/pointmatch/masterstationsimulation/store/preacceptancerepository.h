@@ -2,7 +2,7 @@
 #include "preacceptancetypes.h"
 struct PreAcceptanceWrite
 {
-    bool begin = false;
+    bool begin = false, resume = false;
     int runId = 0;
     PreAcceptanceRun run;
     QVector<PreAcceptanceEvent> events;
@@ -14,6 +14,8 @@ struct PreAcceptanceCompletion
     int runId = 0;
     QString error;
     PreAcceptanceRun run;
+    int lastSequence = 0;
+    QVector<PreAcceptanceConfirmation> confirmations;
 };
 class PreAcceptanceRepository final
 {

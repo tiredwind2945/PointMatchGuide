@@ -559,22 +559,27 @@ CREATE TABLE IF NOT EXISTS master_simulation_run (
     endpoint TEXT NOT NULL,
     points_json TEXT NOT NULL,
     files_json TEXT NOT NULL,
-    validation_json TEXT NOT NULL
+    validation_json TEXT NOT NULL,
+    channels_json TEXT NOT NULL,
+    comparison_window_ms INTEGER NOT NULL CHECK(comparison_window_ms BETWEEN 10 AND 300000),
+    yc_tolerance_pct REAL NOT NULL CHECK(yc_tolerance_pct BETWEEN 0 AND 10)
 );
 
 CREATE TABLE IF NOT EXISTS master_simulation_event (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id INTEGER NOT NULL REFERENCES master_simulation_run(id),
     sequence INTEGER NOT NULL CHECK(sequence > 0),
-    point_type INTEGER NOT NULL CHECK(point_type BETWEEN 1 AND 4),
-    ioa INTEGER NOT NULL CHECK(ioa BETWEEN 1 AND 16777215),
-    kind TEXT NOT NULL CHECK(kind IN ('RECEIVE','COMMAND')),
+    point_type INTEGER NOT NULL CHECK(point_type BETWEEN 0 AND 4),
+    ioa INTEGER NOT NULL CHECK(ioa BETWEEN 0 AND 16777215),
+    kind TEXT NOT NULL CHECK(kind IN ('RECEIVE','COMMAND','LIFECYCLE')),
+    channel INTEGER NOT NULL CHECK(channel BETWEEN 0 AND 3),
     value TEXT NOT NULL,
     quality INTEGER NOT NULL CHECK(quality BETWEEN 0 AND 255),
     success INTEGER NOT NULL CHECK(success IN (0,1)),
     protocol_time TEXT,
     received_at TEXT NOT NULL,
     note TEXT NOT NULL,
+    CHECK((kind='LIFECYCLE' AND point_type=0 AND ioa=0) OR (kind!='LIFECYCLE' AND point_type BETWEEN 1 AND 4 AND ioa>0)),
     UNIQUE(run_id, sequence)
 );
 
@@ -593,7 +598,7 @@ CREATE TABLE IF NOT EXISTS master_simulation_confirmation (
 
 CREATE INDEX IF NOT EXISTS idx_master_simulation_confirmation ON master_simulation_confirmation(run_id,point_type,ioa,id);
 
-CREATE TRIGGER IF NOT EXISTS master_simulation_basis_immutable BEFORE UPDATE OF points_json,files_json,validation_json,started_at,operator_name,channel,endpoint ON master_simulation_run BEGIN SELECT RAISE(ABORT,'preacceptance basis is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS master_simulation_basis_immutable BEFORE UPDATE OF points_json,files_json,validation_json,started_at,operator_name,channel,endpoint,channels_json,comparison_window_ms,yc_tolerance_pct ON master_simulation_run BEGIN SELECT RAISE(ABORT,'preacceptance basis is immutable'); END;
 
 CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_update BEFORE UPDATE ON master_simulation_event BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END;
 
@@ -602,3 +607,60 @@ CREATE TRIGGER IF NOT EXISTS master_simulation_event_no_delete BEFORE DELETE ON 
 CREATE TRIGGER IF NOT EXISTS master_simulation_confirmation_no_update BEFORE UPDATE ON master_simulation_confirmation BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END;
 
 CREATE TRIGGER IF NOT EXISTS master_simulation_confirmation_no_delete BEFORE DELETE ON master_simulation_confirmation BEGIN SELECT RAISE(ABORT,'preacceptance audit is append-only'); END;
+
+-- 普通遥信策略检查点，只追加
+CREATE TABLE IF NOT EXISTS station_yx_strategy (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK(revision>0),
+    mapping_id INTEGER NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    UNIQUE(run_id,revision)
+);
+CREATE TRIGGER IF NOT EXISTS station_yx_strategy_no_update BEFORE UPDATE ON station_yx_strategy BEGIN SELECT RAISE(ABORT,'strategy audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS station_yx_strategy_no_delete BEFORE DELETE ON station_yx_strategy BEGIN SELECT RAISE(ABORT,'strategy audit is append-only'); END;
+
+-- 站内遥信批次检查点：与单点策略及结果原子提交，不修改历史记录。
+CREATE TABLE IF NOT EXISTS station_yx_batch (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK(revision>0),
+    snapshot_json TEXT NOT NULL,
+    UNIQUE(run_id,revision)
+);
+CREATE TRIGGER IF NOT EXISTS station_yx_batch_no_update BEFORE UPDATE ON station_yx_batch BEGIN SELECT RAISE(ABORT,'batch audit is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS station_yx_batch_no_delete BEFORE DELETE ON station_yx_batch BEGIN SELECT RAISE(ABORT,'batch audit is append-only'); END;
+
+-- 已由公共 RCD 解析门面提取的合成原始公式。
+CREATE TABLE IF NOT EXISTS rcd_logic_expression (
+    project_id INTEGER NOT NULL,
+    alias TEXT NOT NULL,
+    expression TEXT NOT NULL,
+    PRIMARY KEY(project_id,alias),
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
+);
+
+-- Version-bound reacceptance tasks
+CREATE TABLE IF NOT EXISTS reacceptance_task (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_id INTEGER NOT NULL REFERENCES project_file(id),
+    source TEXT NOT NULL CHECK(source IN ('mapping','manual')),
+    point_type INTEGER NOT NULL CHECK(point_type BETWEEN 1 AND 4),
+    ioa INTEGER NOT NULL CHECK(ioa BETWEEN 1 AND 16777215),
+    point_name TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    basis TEXT NOT NULL,
+    min_run_id INTEGER NOT NULL,
+    min_evidence_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','PASS','FAIL','SUPERSEDED')),
+    evidence_id INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at TEXT NOT NULL DEFAULT '',
+    UNIQUE(file_id,source,point_type,ioa)
+);
+CREATE TRIGGER IF NOT EXISTS reacceptance_basis_immutable
+BEFORE UPDATE OF file_id,source,point_type,ioa,point_name,reference,basis,min_run_id,min_evidence_id,created_at ON reacceptance_task
+BEGIN SELECT RAISE(ABORT,'reacceptance basis is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS reacceptance_no_delete
+BEFORE DELETE ON reacceptance_task
+BEGIN SELECT RAISE(ABORT,'reacceptance tasks cannot be deleted'); END;

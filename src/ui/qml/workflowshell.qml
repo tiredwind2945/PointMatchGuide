@@ -39,6 +39,12 @@ ApplicationWindow {
         }
     }
     readonly property bool workspaceReady: imports.accounts.ready && imports.hasProject
+    onWorkspaceReadyChanged: {
+        if (!workspaceReady) {
+            servicesPopup.close()
+            sftpDialog.close()
+        }
+    }
     function syncProjectEntry() {
         if (!projectManager.item) return
         if (!imports.accounts.ready) projectManager.item.close()
@@ -108,6 +114,103 @@ ApplicationWindow {
         id: accountPanel; anchors.fill: parent; z: 10
         Component.onCompleted: setSource("qrc:/qml/accountpanel.qml", {"state":window.imports.accounts,"colors":window})
     }
+    Popup {
+        id: servicesPopup
+        objectName: "popup_services"
+        parent: servicesButton
+        width: Math.min(360, window.width - 32)
+        x: servicesButton.width - width
+        y: servicesButton.height + 8
+        margins: 16
+        padding: 16
+        focus: true
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        onClosed: if (!sftpDialog.visible) servicesButton.forceActiveFocus()
+        background: Rectangle {
+            radius: 10
+            color: window.surface
+            border.color: window.edge
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label { text: "工具与服务"; color: window.ink; font.weight: Font.DemiBold }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: window.edge }
+            Label { text: "SFTP 文件传输"; color: window.ink; font.weight: Font.DemiBold }
+            Label {
+                Layout.fillWidth: true
+                text: "下载工程文件，上传记录与报告"
+                color: window.muted
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: window.imports.fileTransfer.statusText
+                    color: window.imports.fileTransfer.failed ? window.themeColor("#ff96a6", "#ce334d", "#ff889c") : window.muted
+                }
+                Ui.Button {
+                    objectName: "btn_service_sftp"
+                    colors: window
+                    text: "打开"
+                    Accessible.name: "打开 SFTP 文件传输"
+                    onClicked: {
+                        servicesPopup.close()
+                        sftpDialog.open()
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: window.imports.fileTransfer.busy ? "传输在后台执行，可打开查看或取消。" : window.imports.fileTransfer.unavailableReason
+                color: window.muted
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+    Dialog {
+        id: sftpDialog
+        objectName: "dlg_sftp_transfer"
+        parent: window.Overlay.overlay
+        title: "SFTP 文件传输"
+        readonly property int titleBarHeight: window.customChrome ? 46 : 0
+        width: Math.min(760, parent.width - 32)
+        height: Math.min(650, parent.height - titleBarHeight - 32)
+        x: (parent.width - width) / 2
+        y: titleBarHeight + (parent.height - titleBarHeight - height) / 2
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape
+        onClosed: servicesButton.forceActiveFocus()
+        background: Rectangle { radius: 10; color: window.surface; border.color: window.edge }
+        footer: Item {
+            implicitHeight: 64
+            Ui.Button {
+                objectName: "btn_sftp_close"
+                colors: window
+                text: "关闭"
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                onClicked: sftpDialog.close()
+            }
+        }
+        contentItem: ScrollView {
+            id: transferViewport
+            objectName: "view_sftp_fields"
+            contentWidth: availableWidth
+            clip: true
+            ScrollBar.vertical: Ui.ScrollBar { colors: window; policy: ScrollBar.AsNeeded; parent: transferViewport; anchors.right: parent.right }
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            FileTransferPanel {
+                width: transferViewport.availableWidth
+                imports: window.imports
+                colors: window
+            }
+        }
+    }
     header: Column {
         Item { width: 1; height: window.customChrome ? 46 : 0 }
         Rectangle {
@@ -126,7 +229,7 @@ ApplicationWindow {
                 Image {
                     source: "qrc:/qml/assets/wiscomlogo.svg"
                     sourceSize: Qt.size(width * Screen.devicePixelRatio, height * Screen.devicePixelRatio)
-                    Layout.preferredWidth: 150
+                    Layout.preferredWidth: window.width < 1000 ? 110 : 150
                     Layout.preferredHeight: 48
                     fillMode: Image.PreserveAspectFit
                 }
@@ -218,11 +321,53 @@ ApplicationWindow {
                 RowLayout {
                     spacing: 8
                 ToolButton {
+                    id: servicesButton
+                    objectName: "btn_services"
+                    Layout.preferredWidth: 36
+                    Layout.preferredHeight: 34
+                    padding: 6
+                    icon.width: 20
+                    icon.height: 20
+                    icon.source: "qrc:/qml/assets/services.svg"
+                    icon.color: window.ink
+                    background: Rectangle {
+                        radius: 6
+                        color: parent.hovered || servicesPopup.visible ? window.themeColor("#164b8b", "#edf4ff", "#1c2b3f") : window.surface
+                        border.color: parent.activeFocus ? window.accent : window.edge
+                    }
+                    Accessible.name: "工具与服务"
+                    Accessible.description: "SFTP 文件传输：" + window.imports.fileTransfer.statusText
+                    ToolTip.visible: hovered
+                    ToolTip.text: "工具与服务 · SFTP " + window.imports.fileTransfer.statusText
+                                  + (window.imports.fileTransfer.message.length > 0 ? "\n" + window.imports.fileTransfer.message : "")
+                    onClicked: servicesPopup.visible ? servicesPopup.close() : servicesPopup.open()
+                    Label {
+                        objectName: "lbl_services_status"
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        width: 13
+                        height: 13
+                        visible: window.imports.fileTransfer.busy || window.imports.fileTransfer.failed
+                        text: window.imports.fileTransfer.failed ? "!" : "…"
+                        font.pixelSize: 10
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: "white"
+                        Accessible.name: "SFTP " + window.imports.fileTransfer.statusText
+                        background: Rectangle {
+                            radius: 6
+                            color: window.imports.fileTransfer.failed ? "#ce334d" : window.primaryFill
+                        }
+                    }
+                }
+                ToolButton {
                     objectName: "btn_logs"
                     Layout.preferredWidth: 36
                     Layout.preferredHeight: 34
+                    padding: 6
                     icon.width: 20
-                    icon.height: 18
+                    icon.height: 20
                     background: Rectangle {
                         radius: 6
                         color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface
@@ -239,9 +384,9 @@ ApplicationWindow {
                     objectName: "btn_theme"
                     Layout.preferredWidth: 36
                     Layout.preferredHeight: 34
-                    padding: 3
-                    icon.width: 27
-                    icon.height: 18
+                    padding: 6
+                    icon.width: 20
+                    icon.height: 20
                     background: Rectangle {
                         radius: 6
                         color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface
@@ -275,9 +420,9 @@ ApplicationWindow {
                     objectName: "btn_help"
                     Layout.preferredWidth: 36
                     Layout.preferredHeight: 34
-                    padding: 3
-                    icon.width: 27
-                    icon.height: 18
+                    padding: 6
+                    icon.width: 20
+                    icon.height: 20
                     background: Rectangle {
                         radius: 6
                         color: parent.hovered ? (window.themeColor("#164b8b", "#edf4ff", "#1c2b3f")) : window.surface

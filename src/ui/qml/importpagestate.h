@@ -22,6 +22,7 @@ class FileContentState;
 class MappingPageState;
 class PreAcceptanceState;
 class FileComparisonState;
+class FileTransferState;
 
 struct CimeImportCompletion
 {
@@ -40,6 +41,7 @@ class ImportPageState final : public QObject
     Q_OBJECT
     Q_PROPERTY(QObject* preAcceptance READ preAcceptance CONSTANT)
     Q_PROPERTY(QObject* mappings READ mappings CONSTANT)
+    Q_PROPERTY(QObject* fileTransfer READ fileTransfer CONSTANT)
     Q_PROPERTY(QObject* fileComparison READ fileComparison CONSTANT)
     Q_PROPERTY(QObject* fileContent READ fileContent CONSTANT)
     Q_PROPERTY(QObject* accounts READ accounts CONSTANT)
@@ -76,6 +78,7 @@ public:
     AccountState *accounts() const { return m_accounts; }
     QObject *preAcceptance() const;
     QObject *mappings() const;
+    QObject *fileTransfer() const;
     QObject *fileComparison() const;
     QObject *fileContent() const;
     QObject *validation() const;
@@ -124,6 +127,7 @@ signals:
 private:
     MappingPageState *m_mappings=nullptr;
     FileComparisonState *m_fileComparison=nullptr;
+    FileTransferState *m_fileTransfer=nullptr;
     FileContentState *m_fileContent;
     AccountState *m_accounts;
     ValidationPageState *m_validation;

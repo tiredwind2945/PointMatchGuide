@@ -29,6 +29,15 @@ ColumnLayout {
     spacing: 12
     component Action: Ui.Button { colors: page.colors }
     component Field: Ui.Field { colors: page.colors }
+    function runStrategy(resume) {
+        if (strategyKind.currentIndex >= 3)
+            page.simulation.startSequence(strategyKind.currentIndex === 3 ? "COMM" : "YC", strategyHold.value, strategyTimeout.value, strategyKind.currentIndex === 3 ? 0 : Number(sequenceOffset.text), strategyKind.currentIndex === 3 ? 0 : Number(sequenceTolerance.text))
+        else if (strategyKind.currentIndex === 2)
+            page.simulation.startComposite(compositePoint.currentValue, strategyHold.value, strategyTimeout.value)
+        else if (strategyKind.currentIndex === 1)
+            page.simulation.startAutoReset(strategyHold.value, strategyTimeout.value, resetDelay.value, resetTolerance.value, resetSkew.value, resume)
+        else page.simulation.startSequence("YX", strategyHold.value, strategyTimeout.value, 0, 0)
+    }
     function applyFilter() { page.simulation.filter([1,2,3,4,0][type.currentIndex], ["ALL","AUTO","MANUAL","UNMAPPED","UNTESTED","FAILED"][scope.currentIndex], search.text, failed.checked) }
     function clearFilters() {
         scope.currentIndex = 0; type.currentIndex = 4; search.text = ""; failed.checked = false
@@ -142,7 +151,7 @@ ColumnLayout {
                     Column { spacing: 6; Label { height: 20; text: "关联 / 结果范围"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: scope; height: simulationToolbar.controlHeight; model: ["全部关联状态","仅自动关联","仅人工关联","仅未关联","仅未测","仅失败 / 超时"]; onActivated: page.applyFilter() } }
                     Column { spacing: 6; Label { height: 20; text: "类型"; color: page.colors.muted } Ui.Combo { colors: page.colors; id: type; objectName: "cmb_simulation_type"; height: simulationToolbar.controlHeight; model: ["遥信","遥测","遥控","遥调","全部类型"]; onActivated: page.applyFilter() } }
                     Column { visible: page.simulation.requiresTestValue; spacing: 6; Label { height: 20; text: "测试值"; color: page.colors.muted } Field { id: testValue; objectName: "le_simulation_testvalue"; Accessible.name: "遥测一次值 / 遥调设定值"; width: 110; height: simulationToolbar.controlHeight; text: "50" } }
-                    Column { spacing: 6; Label { height: 20; text: "间隔（ms）"; color: page.colors.muted } Ui.SpinBox { colors: page.colors; id: interval; width: 110; height: simulationToolbar.controlHeight; from: 100; to: 10000; value: 400; stepSize: 100; editable: true } }
+                    Column { spacing: 6; Label { height: 20; text: "间隔（ms）"; color: page.colors.muted } Ui.SpinBox { colors: page.colors; id: interval; width: 110; height: simulationToolbar.controlHeight; from: 10; to: 300000; value: 400; stepSize: 10; editable: true } }
                 }
                 Row {
                     id: simulationActions
@@ -150,12 +159,85 @@ ColumnLayout {
                     x: simulationToolbar.stacked ? 0 : simulationToolbar.width - width
                     y: simulationToolbar.stacked ? simulationFields.height + 12 : simulationFields.height - height
                     Action { height: simulationToolbar.controlHeight; objectName: "btn_simulation_start"; text: page.simulation.paused ? "▷ 继续" : "▷ 开始对点"; primary: true; enabled: page.imports.accounts.canOperate && (page.simulation.canStart || page.simulation.paused); onClicked: page.simulation.paused ? page.simulation.resume() : page.simulation.start(testValue.text, interval.value) }
-                    Action { height: simulationToolbar.controlHeight; text: "Ⅱ 暂停"; enabled: page.simulation.running && !page.simulation.paused; onClicked: page.simulation.pause() }
+                    Action { height: simulationToolbar.controlHeight; text: "Ⅱ 暂停"; enabled: page.simulation.running && !page.simulation.paused && !page.simulation.strategyActive; onClicked: page.simulation.pause() }
                     Action { height: simulationToolbar.controlHeight; text: "□ 停止"; enabled: page.simulation.running; onClicked: page.simulation.stop() }
                     Action { height: simulationToolbar.controlHeight; text: "刷新点表"; enabled: !page.simulation.busy && !page.simulation.loading; onClicked: page.simulation.reload() }
                 }
             }
             Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: page.simulation.requiresTestValue ? "测试值用于遥测的一次值和遥调设定值；遥信、遥控按原合/分规则执行。" : "遥信、遥控按原合/分规则执行，无需填写测试值。"; color: page.colors.muted }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: strategyKind.currentIndex === 3
+                    ? "通讯中断：使用工程全部可执行正极性 Gate.LD0.<IED>.netAErr/netBErr 点（不受表格勾选影响）。先全部中断，按点号恢复，最后全部正常校核；会实际切换 IED A/B 网络，停止不自动恢复。"
+                    : strategyKind.currentIndex === 4
+                    ? "遥测自动：仅勾选已映射遥测。先全部置零，按点号设置 RCD 点号+偏移量，最终全点复核。MMS 输入=目标/变比，104 校核目标工程值；每阶段均需全部启用通道总召和稳定保持。"
+                    : strategyKind.currentIndex === 2
+                    ? "布尔合成验收：输入更新成功后自动总召全部参与通道，核对目标点并等待总召完成。中断不自动清理输入。"
+                    : strategyKind.currentIndex === 1
+                    ? "延时自动复归：初始输出按 RCD 极性校核（正 0／反 1）；动作后保持 MMS 输入为 1，观察远动自然复归及稳定保持。判定保存后单独清理输入，清理不作为通过证据；停止或断线不自动清理。"
+                    : "全点遥信策略：先全部输入置零并总召校核，再按点号逐点 0→1→0，最后独立全点总召。输出按 RCD 极性校核；所有参与通道完整点集须一致。中断后不自动复归。"
+                color: page.colors.muted
+            }
+            RowLayout {
+                Label { text: "自动策略"; color: page.colors.muted }
+                Ui.Combo { id: strategyKind; objectName: "cmb_simulation_strategy"; colors: page.colors; model: ["主动 0→1→0", "延时自动复归", "合成逻辑", "通讯中断", "遥测自动"]; enabled: !page.simulation.busy && !page.imports.accounts.locked }
+                Item { Layout.fillWidth: true }
+            }
+            Ui.Combo {
+                id: compositePoint; objectName: "cmb_simulation_composite"; colors: page.colors; Layout.fillWidth: true
+                visible: strategyKind.currentIndex === 2; model: page.simulation.compositePoints; textRole: "label"; valueRole: "mappingId"
+                enabled: !page.simulation.busy && !page.imports.accounts.locked
+            }
+            RowLayout {
+                visible: strategyKind.currentIndex === 1
+                Label { text: "预期延时（ms）"; color: page.colors.muted }
+                Ui.SpinBox { id: resetDelay; colors: page.colors; from: 10; to: 300000; value: 1000; editable: true; enabled: !page.simulation.busy && !page.imports.accounts.locked }
+                Label { text: "允许偏差（ms）"; color: page.colors.muted }
+                Ui.SpinBox { id: resetTolerance; colors: page.colors; from: 0; to: 300000; value: 100; editable: true; enabled: !page.simulation.busy && !page.imports.accounts.locked }
+                Item { Layout.fillWidth: true }
+            }
+            RowLayout {
+                visible: strategyKind.currentIndex === 1
+                Label { text: "通道时差上限（ms）"; color: page.colors.muted }
+                Ui.SpinBox { id: resetSkew; colors: page.colors; from: 0; to: 300000; value: 100; editable: true; enabled: !page.simulation.busy && !page.imports.accounts.locked }
+                Item { Layout.fillWidth: true }
+            }
+            RowLayout {
+                visible: strategyKind.currentIndex === 4
+                Label { text: "点号偏移"; color: page.colors.muted }
+                TextField { id: sequenceOffset; objectName: "le_simulation_ycoffset"; text: "0.99"; enabled: !page.simulation.busy; Layout.preferredWidth: 100 }
+                Label { text: "绝对容差（104 工程值单位）"; color: page.colors.muted }
+                TextField { id: sequenceTolerance; objectName: "le_simulation_yctolerance"; text: "0.01"; enabled: !page.simulation.busy; Layout.preferredWidth: 100 }
+            }
+            RowLayout {
+                Label { text: strategyKind.currentIndex >= 3 ? "响应等待/稳定保持（ms）" : strategyKind.currentIndex === 1 ? "稳定保持（ms）" : "阶段保持（ms）"; color: page.colors.muted }
+                Ui.SpinBox { id: strategyHold; colors: page.colors; from: 10; to: 300000; value: 1000; editable: true; enabled: !page.simulation.busy }
+                Label { text: "阶段超时（ms）"; color: page.colors.muted }
+                Ui.SpinBox { id: strategyTimeout; colors: page.colors; from: 10; to: 300000; value: 5000; editable: true; enabled: !page.simulation.busy }
+                Item { Layout.fillWidth: true }
+            }
+            RowLayout {
+                Action { objectName: "btn_simulation_yxstrategy"; text: strategyKind.currentIndex === 3 ? "执行全部通信点" : strategyKind.currentIndex === 4 ? "执行遥测策略" : strategyKind.currentIndex === 2 ? "验收合成逻辑" : strategyKind.currentIndex === 1 ? "验收自动复归" : "执行 0→1→0"; enabled: page.imports.accounts.canOperate && !page.imports.accounts.locked && (strategyKind.currentIndex === 3 ? page.simulation.ready && !page.simulation.busy && page.simulation.channel104Ready && page.simulation.serverReady : strategyKind.currentIndex === 2 ? page.simulation.ready && !page.simulation.busy && page.simulation.channel104Ready && page.simulation.serverReady && page.simulation.receiverReady && compositePoint.currentIndex >= 0 : page.simulation.canStart); onClicked: page.runStrategy(false) }
+                Action { objectName: "btn_simulation_yxresume"; text: "继续所选批次"; enabled: page.imports.accounts.canOperate && !page.imports.accounts.locked && !page.simulation.busy && page.simulation.ready && page.simulation.channel104Ready && page.simulation.serverReady && strategyBatch.currentIndex >= 0 && page.simulation.strategyBatches[strategyBatch.currentIndex].state !== "COMPLETED"; onClicked: strategyResume.open() }
+                Action { text: "重试策略保存"; visible: page.simulation.strategySaveFailed; onClicked: page.simulation.retryStrategySave() }
+                Item { Layout.fillWidth: true }
+            }
+            Ui.Combo {
+                id: strategyBatch; objectName: "cmb_simulation_yxbatch"; colors: page.colors
+                Layout.fillWidth: true; model: page.simulation.strategyBatches; textRole: "label"; valueRole: "runId"
+                enabled: !page.simulation.busy && !page.imports.accounts.locked
+            }
+            Dialog {
+                id: strategyResume; parent: Overlay.overlay; anchors.centerIn: parent; modal: true
+                title: "确认现场状态后继验"; standardButtons: Dialog.Ok | Dialog.Cancel
+                width: Math.min(520, page.width)
+                height: Math.min(420, parent.height - 32)
+                contentItem: ScrollView {
+                    id: resumeViewport; contentWidth: availableWidth; clip: true
+                    Label { width: resumeViewport.availableWidth; wrapMode: Text.Wrap; text: (strategyBatch.currentIndex >= 0 ? page.simulation.strategyBatches[strategyBatch.currentIndex].detail + "\n\n" : "") + "请先确认现场装置和信号状态。继续使用原点集及参数。普通遥信跳过已通过点，从首个未通过点重做；通讯/遥测策略先重建并重新验证上次已验证全点状态，再执行剩余步骤；不会沿用旧反馈。当前筛选不改变原批次，文件、映射和通道必须保持一致。" }
+                }
+                onAccepted: page.simulation.resumeStrategyBatch(strategyBatch.currentValue)
+            }
             RowLayout {
                 Label { Layout.fillWidth: true; text: page.simulation.counts; color: page.colors.ink }
                 Ui.CheckBox { colors: page.colors; id: failed; text: "仅看失败"; enabled: !page.simulation.running; onClicked: page.applyFilter() }

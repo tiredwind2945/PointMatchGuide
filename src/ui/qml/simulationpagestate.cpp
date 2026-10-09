@@ -1,4 +1,10 @@
 #include "simulationpagestate.h"
+#include "pointmatch/stationremotecheck/store/yxstrategystore.h"
+#include "pointmatch/stationremotecheck/store/yxbatchstore.h"
+#include "pointmatch/stationremotecheck/core/yxcompositepolicy.h"
+#include "projectdata/matching/gatewaynetworkpolicy.h"
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "backendverificationstate.h"
 #include "reportpagestate.h"
 #include "importpagestate.h"
@@ -27,7 +33,9 @@ SimulationPageState::SimulationPageState(ImportPageState *imports, QObject *pare
         if (m_readGeneration!=m_generation) { reload(); return; }
         m_snapshot=m_loader.result(); m_message=m_snapshot.error; m_ready=m_message.isEmpty();
         m_model.load(m_snapshot.rows);
-        if (m_protocol) m_protocol->setPoints(m_snapshot.rows);
+        m_compositePointOptions=m_ready?buildCompositeOptions():QVariantList{};
+        m_strategyBatches= m_ready ? YxBatchStore::list(m_snapshot.directory) : QVariantList{};
+        if (m_protocol) m_protocol->setPoints(m_snapshot.protocolPoints);
         // ReportPageState is created after the default simulation state.
         connect(qobject_cast<ReportPageState*>(m_imports->report()), &ReportPageState::changed,
                 this, &SimulationPageState::changed, Qt::UniqueConnection);
@@ -130,7 +138,7 @@ void SimulationPageState::reload()
 {
     if (busy() || m_imports->accounts()->locked()) return;
     ++m_generation; if(m_loading) return;
-    m_ready=false; m_model.load({}); m_snapshot={}; m_details.clear(); m_events.clear(); m_pass=m_fail=0;
+    m_ready=false; m_model.load({}); m_snapshot={};m_strategyBatches.clear();m_compositePointOptions.clear(); m_details.clear(); m_events.clear(); m_pass=m_fail=0;
     m_progress.clear(); m_roundTotal=0;
     if(!m_imports->hasProject()) { m_message=QStringLiteral("请先打开工程。"); emit changed(); return; }
     m_loading=true; m_readGeneration=m_generation; const auto path=m_imports->projectDirectory();
@@ -175,7 +183,7 @@ void SimulationPageState::start(const QString &text, int interval)
     bool ok=false; const double value=needsValue ? text.toDouble(&ok) : 0.0;
     if(!m_ready || !supported()) m_message=QStringLiteral("本阶段支持站内远动校核工程，请先打开对应工程。");
     else if(ids.isEmpty()) m_message=QStringLiteral("请勾选至少一个可执行的点位。");
-    else if(interval<100 || interval>10000) m_message=QStringLiteral("请填写 100–10000 ms 的间隔。");
+    else if(interval<10 || interval>300000) m_message=QStringLiteral("请填写 10–300000 ms 的间隔。");
     else if(needsValue && (!ok || !std::isfinite(value) || std::abs(value)>1e30)) m_message=QStringLiteral("请填写有效测试值（有限数值，绝对值不超过 1e30）。");
     else if(!m_transport->is104Connected() || !m_transport->is61850ServerRunning() || !m_transport->hasRequiredReportReceivers()) m_message=QStringLiteral("请先连接当前 104 通道、启动 61850，并等待接收方接入。");
     else {
@@ -200,7 +208,114 @@ void SimulationPageState::start(const QString &text, int interval)
     }
     emit changed();
 }
-void SimulationPageState::pause() { if(running()) {m_engine->pause();m_progress=QStringLiteral("已暂停 · 继续后按原规则恢复当前点");emit changed();} }
+void SimulationPageState::pause() { if(running() && !strategyActive()) {m_engine->pause();m_progress=QStringLiteral("已暂停 · 继续后按原规则恢复当前点");emit changed();} }
 void SimulationPageState::resume() {if(!m_imports->accounts()->check())return;if(paused()) {m_engine->resume();m_progress=QStringLiteral("执行中");emit changed();} }
-void SimulationPageState::stop() {m_imports->accounts()->invalidate(this);if(running())m_engine->stop();}
-void SimulationPageState::stopServices() {stop(); auto *n=qobject_cast<NetworkPageState*>(m_imports->network());n->disconnect104();n->stopServer();}
+void SimulationPageState::stop() {m_imports->accounts()->invalidate(this);if(m_sequence && m_sequence->active())m_sequence->stop();else if(m_strategy && m_strategy->active())m_strategy->stop();else if(running())m_engine->stop();}
+void SimulationPageState::stopServices() {
+    m_stopServicesWanted=true; stop();
+    if(running()) return;
+    m_stopServicesWanted=false;
+    auto *n=qobject_cast<NetworkPageState*>(m_imports->network());n->disconnect104();n->stopServer();
+}
+
+QVariantList SimulationPageState::buildCompositeOptions() const
+{
+    QVariantList rows;
+    for(const auto& p:m_snapshot.rows)if(m_snapshot.composites.contains(p.id)) {
+        QString error=m_snapshot.composites.value(p.id).value("error").toString();
+        if(error.isEmpty())YxCompositePolicy::stages(m_snapshot.composites.value(p.id),&error);
+        rows.append(QVariantMap{{"mappingId",p.id},{"label",QStringLiteral("%1 · %2%3%4").arg(p.rcdPointNo).arg(p.rcdPointName,m_snapshot.composites.value(p.id).value("inverted").toBool()?QStringLiteral(" · 输出取反"):QString(),error.isEmpty()?QString():QStringLiteral(" · 不可执行：")+error)}});
+    }
+    return rows;
+}
+void SimulationPageState::startComposite(int mappingId,int holdMs,int timeoutMs)
+{ if(mappingId>0)startStrategyImpl(holdMs,timeoutMs,false,{}, {},mappingId); }
+void SimulationPageState::startStrategy(int holdMs,int timeoutMs,bool resume)
+{ startStrategyImpl(holdMs,timeoutMs,resume,{}); }
+void SimulationPageState::startAutoReset(int holdMs,int timeoutMs,int delayMs,int toleranceMs,int skewMs,bool resume)
+{ startStrategyImpl(holdMs,timeoutMs,resume,{{"delayMs",delayMs},{"toleranceMs",toleranceMs},{"skewMs",skewMs}}); }
+void SimulationPageState::resumeStrategyBatch(const QString& runId)
+{
+    if(runId.isEmpty() || !m_ready || busy() || m_loading)return;
+    QString error;const auto saved=YxBatchStore::read(m_snapshot.directory,runId,&error);
+    if(!error.isEmpty()){m_message=error;emit changed();return;}
+    if(!saved.value("sequence").toMap().isEmpty()) {
+        const auto settings=saved.value("sequence").toMap();
+        startSequence(settings.value("kind").toString(),settings.value("holdMs").toInt(),settings.value("timeoutMs").toInt(),settings.value("offset").toDouble(),settings.value("tolerance").toDouble(),runId);return;
+    }
+    startStrategyImpl(saved.value("holdMs").toInt(),saved.value("timeoutMs").toInt(),true,saved.value("autoReset").toMap(),runId);
+}
+void SimulationPageState::startStrategyImpl(int holdMs,int timeoutMs,bool resume,const QVariantMap& autoResetSettings,const QString& batchId,int compositeId)
+{
+    if(!m_ready || !supported() || m_loading || busy() || m_imports->busy()
+        || qobject_cast<ReportPageState*>(m_imports->report())->exporting()
+        || !channel104Ready() || !serverReady() || !receiverReady()
+        || !m_imports->accounts()->canOperate() || m_imports->accounts()->locked()) return;
+    auto ids=compositeId>0?QVector<int>{compositeId}:selectedMappingIds();
+    QVariantMap previous;
+    if(resume) {
+        previous=YxBatchStore::read(m_snapshot.directory,batchId,&m_message);
+        if(previous.isEmpty() || !m_message.isEmpty()){emit changed();return;}
+        if(!batchId.isEmpty()) {ids.clear();for(const auto& v:previous.value("points").toList())ids.append(v.toMap().value("mappingId").toInt());}
+    }
+    if(ids.isEmpty()){m_message=QStringLiteral("请勾选至少一个普通遥信。");emit changed();return;}
+    QVariantList points;
+    for(int id:ids) {
+        PointMappingRecord point;for(const auto& p:m_snapshot.rows)if(p.id==id){point=p;break;}
+        bool isComposite=compositeId==point.id;
+        for(const auto& v:previous.value("points").toList())if(v.toMap().value("mappingId").toInt()==point.id && !v.toMap().value("composite").toMap().isEmpty())isComposite=true;
+        if(!isComposite && (!m_snapshot.ordinaryYxMappingIds.contains(point.id) || point.rcdPointType!=1 || point.scdPointType!=1 || gatewayNetworkTarget(point.scdReference).isValid())) {
+            m_message=QStringLiteral("批次包含不可执行点；仅支持普通遥信，不支持遥控、合成或通信中断信号。");emit changed();return;
+        }
+        QVariantMap basis{{"mappingId",point.id},{"type",point.rcdPointType},{"ioa",StationRemoteCheckPolicy::protocolIoa(point)},
+            {"reference",point.scdReference},{"name",point.rcdPointName},{"ied",point.iedName},{"rcdId",point.rcdPointId},
+            {"scdId",point.scdPointId},{"rcdReference",point.rcdReference},{"files",m_snapshot.files}};
+        if(m_snapshot.invertedYxMappingIds.contains(point.id)) {
+            basis["inverted"]=true;
+        }
+        if(isComposite) {
+            const auto definition=m_snapshot.composites.value(point.id);
+            if(point.id<=0 || definition.isEmpty()){m_message=QStringLiteral("原合成点不存在，不能执行。");emit changed();return;}
+            basis["composite"]=definition;
+            basis["reference"]=definition.value("inputs").toList().value(0).toMap().value("reference");
+        }
+        basis=QJsonDocument(QJsonObject::fromVariantMap(basis)).object().toVariantMap();
+        m_message=YxStrategy::validate(basis,m_transport->acceptanceChannels(),holdMs,timeoutMs);
+        if(!m_message.isEmpty()){emit changed();return;}points.append(basis);
+    }
+    if(!m_imports->accounts()->authorize(this,"START_YX_STRATEGY",QStringLiteral("%1遥信策略批次：%2 点 · %3")
+        .arg(resume?QStringLiteral("继续"):QStringLiteral("新建")).arg(ids.size()).arg(!points.first().toMap().value("composite").toMap().isEmpty()?QStringLiteral("合成逻辑"):(autoResetSettings.isEmpty()?QStringLiteral("0→1→0"):QStringLiteral("延时自动复归"))),
+        [this,holdMs,timeoutMs,resume,autoResetSettings,batchId,compositeId]{startStrategyImpl(holdMs,timeoutMs,resume,autoResetSettings,batchId,compositeId);})) return;
+    m_lock=std::make_unique<QLockFile>(QDir(m_snapshot.directory).filePath(".qmlimport.lock"));m_lock->setStaleLockTime(0);
+    if(!m_lock->tryLock(0)){m_lock.reset();m_message=QStringLiteral("工程被其他任务占用。");emit changed();return;}
+    // 取得工程锁后重读，防止授权等待期间另一个进程推进了同一批次。
+    if(resume) {
+        previous=YxBatchStore::read(m_snapshot.directory,batchId,&m_message);
+        if(previous.isEmpty() || !m_message.isEmpty()){m_lock.reset();emit changed();return;}
+    }
+    const auto path=m_snapshot.directory;
+    m_strategy=std::make_unique<YxBatch>(m_transport,[path](const QVariantMap& batch,const QVariantMap& point){return YxBatchStore::save(path,batch,point);});
+    connect(m_strategy.get(),&YxBatch::changed,this,[this]{m_message=m_strategy->message();m_progress=m_message;emit changed();});
+    connect(m_strategy.get(),&YxBatch::pointStarted,this,[this](int id){m_model.setCurrentMapping(id);emit changed();});
+    connect(m_strategy.get(),&YxBatch::pointFinished,this,[this](const QVariantMap& saved){
+        const auto basis=saved.value("basis").toMap();PtmResult result;result.mappingId=basis.value("mappingId").toInt();result.name=basis.value("name").toString();
+        result.status=saved.value("state")=="PASS"?"PASS":"FAIL";result.sent=YxStrategyStore::strategyName(saved);result.reason=m_strategy->message();
+        m_model.apply(result);if(result.status=="PASS")++m_pass;else ++m_fail;event(result.reason);emit changed();
+    });
+    connect(m_strategy.get(),&YxBatch::finished,this,[this]{
+        m_model.endSession();m_lock.reset();m_strategyBatches=YxBatchStore::list(m_snapshot.directory);emit changed();
+        if(m_stopServicesWanted)stopServices();
+    });
+    m_pass=m_fail=0;for(const auto& r:previous.value("results").toList())if(r.toMap().value("state")=="PASS")++m_pass;
+    m_roundTotal=ids.size();m_model.beginSession(ids);
+    for(const auto& v:previous.value("results").toList())if(v.toMap().value("state")=="PASS") {
+        PtmResult result;result.mappingId=v.toMap().value("mappingId").toInt();result.status="PASS";
+        result.sent=autoResetSettings.isEmpty()?QStringLiteral("0→1→0"):QStringLiteral("延时自动复归");
+        result.reason=QStringLiteral("原批次已通过，本次继验保留。");m_model.apply(result);
+    }
+    if(!m_strategy->start(points,m_transport->acceptanceChannels(),holdMs,timeoutMs,m_imports->accounts()->username(),previous,autoResetSettings)) {
+        m_model.endSession();m_lock.reset();m_message=m_strategy->message();
+    }
+    emit changed();
+}
+void SimulationPageState::retryStrategySave() {if(m_sequence && m_sequence->active())m_sequence->retrySave();else if(m_strategy && m_strategy->active())m_strategy->retrySave();}

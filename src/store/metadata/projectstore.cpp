@@ -1,3 +1,4 @@
+#include "reacceptancestore.h"
 #include "store/metadata/projectstore.h"
 
 #include <QSqlQuery>
@@ -43,6 +44,8 @@ void ProjectStore::createTables()
         "  UNIQUE(file_type, version)"
         ")"
     );
+    QString error;
+    if (!ReacceptanceStore::createTables(m_db, &error)) qWarning() << "Retest schema failed:" << error;
 }
 
 QString ProjectStore::getNextFileVersion(int fileType)

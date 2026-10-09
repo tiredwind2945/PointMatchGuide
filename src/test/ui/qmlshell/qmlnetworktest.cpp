@@ -430,6 +430,8 @@ private slots:
         for (int i = 0; i < 4; ++i) n->setChannel(i, true, QString("127.0.0.%1").arg(i + 1));
         QSignalSpy samples(n, &NetworkPageState::currentSample);
         QSignalSpy currentYx(n, &NetworkPageState::currentYx);
+        QSignalSpy allYx(n, &NetworkPageState::channelYx);
+        QSignalSpy acceptedChannels(&adapter, &PointMatchTransport::channelYxReceived);
         n->connect104(); QTRY_VERIFY(!n->busy());
         QList<QTcpSocket *> peers;
         QTRY_VERIFY_WITH_TIMEOUT(([&] { while (server.hasPendingConnections()) peers << server.nextPendingConnection(); return peers.size() == 4; })(), 5000);
@@ -441,6 +443,12 @@ private slots:
         n->setField("activeChannel", 0); QCOMPARE(n->fields().value("activeChannel").toInt(), 2);
         imports.closeProject(); QVERIFY(imports.hasProject());
         for (auto *peer : peers) { peer->write(QByteArray::fromHex("680e0000000001010300010001000001")); peer->flush(); }
+        QTRY_COMPARE(allYx.size(), 4);
+        QTRY_COMPARE(acceptedChannels.size(), 4);
+        QCOMPARE(adapter.acceptanceChannels().size(), 4);
+        for (const auto& entry : adapter.acceptanceChannels()) QVERIFY(entry.toMap().value("connected").toBool());
+        QSet<int> sources; for (const auto &event : allYx) sources.insert(event[0].toInt());
+        QCOMPARE(sources, QSet<int>({0,1,2,3}));
         QTRY_COMPARE(samples.size(), 1); QCOMPARE(monitor->count(), masterMode ? 1 : 0); QTest::qWait(100); QCOMPARE(samples.size(), 1); QCOMPARE(currentYx.size(), 1);
         diagnostics->filter("RX", "01 01 03 00 01 00 01 00 00 01");
         QTRY_COMPARE(diagnostics->table()->rowCount(), masterMode ? 1 : 0);
@@ -449,8 +457,45 @@ private slots:
         for (auto *peer : peers) { peer->readAll(); if (peer->localAddress().toIPv4Address() == QHostAddress("127.0.0.3").toIPv4Address()) current = peer; }
         for(auto *peer:peers){peer->write(QByteArray::fromHex("680e0200000064010a00010000000014"));peer->flush();}
         QTRY_COMPARE(initialized.size(),1);QTest::qWait(30);QCOMPARE(initialized.size(),1);
+        QSignalSpy giSamples(&adapter,&PointMatchTransport::interrogationYxReceived);
+        QSignalSpy giMeasurements(&adapter,&PointMatchTransport::interrogationYcReceived);
+        QSignalSpy giFinished(&adapter,&PointMatchTransport::interrogationFinished);
+        QMap<int,quint64> requests;
+        QCOMPARE(adapter.requestInterrogation(-1),quint64(0));QCOMPARE(adapter.requestInterrogation(4),quint64(0));
+        for(int c=0;c<4;++c){requests[c]=adapter.requestInterrogation(c);QVERIFY(requests[c]);QCOMPARE(adapter.requestInterrogation(c),quint64(0));}
+        // 总召只有 COT=20 的遥信样本进入验收流，TEST/无效双点显式标记为坏品质。
+        PowerComm::Iec104::PointSample probe;probe.isStatus=true;probe.typeId=1;probe.ioa=1;probe.causeOfTransmission=3;
+        emit n->channelSample(0,probe);QCOMPARE(giSamples.size(),0);
+        probe.causeOfTransmission=20;probe.test=true;emit n->channelSample(0,probe);
+        QCOMPARE(giSamples.size(),1);QVERIFY(giSamples.last()[4].toUInt() & 0x80);
+        probe.test=false;probe.typeId=3;probe.doublePoint=0;emit n->channelSample(0,probe);
+        QCOMPARE(giSamples.size(),2);QVERIFY(giSamples.last()[4].toUInt() & 0x80);giSamples.clear();
+        auto measurement=probe;measurement.isStatus=false;measurement.typeId=13;measurement.measurement=12.99;measurement.quality=0;
+        emit n->channelSample(0,measurement);QCOMPARE(giMeasurements.size(),1);QCOMPARE(giMeasurements.last()[3].toDouble(),12.99);QCOMPARE(giMeasurements.last()[1].toULongLong(),requests.value(0));
+        measurement.causeOfTransmission=3;emit n->channelSample(0,measurement);QCOMPARE(giMeasurements.size(),1);
+        measurement.causeOfTransmission=20;measurement.test=true;emit n->channelSample(0,measurement);QVERIFY(giMeasurements.last()[4].toUInt() & 0x80);
+        measurement.test=false;measurement.qualityPresent=false;emit n->channelSample(0,measurement);QVERIFY(giMeasurements.last()[4].toUInt() & 0x80);
+        measurement.typeId=21;emit n->channelSample(0,measurement);QCOMPARE(giMeasurements.last()[4].toUInt(),0u);
+        for(auto *peer:peers) {
+            QTRY_VERIFY(peer->bytesAvailable()>=16);const auto request=peer->readAll();QVERIFY(request.contains(QByteArray::fromHex("64010600010000000014")));
+            peer->write(QByteArray::fromHex("680e0400020064010700010000000014"));
+            peer->write(QByteArray::fromHex("680e0600020001011400010001000001"));
+            peer->write(QByteArray::fromHex("680e0800020064010a00010000000014"));peer->flush();
+        }
+        QTRY_COMPARE(giSamples.size(),4);QTRY_COMPARE(giFinished.size(),4);
+        for(const auto &sample:giSamples){QCOMPARE(sample[1].toULongLong(),requests.value(sample[0].toInt()));QVERIFY(sample[3].toBool());QCOMPARE(sample[4].toUInt(),0u);}
+        for(const auto &end:giFinished){QCOMPARE(end[1].toULongLong(),requests.value(end[0].toInt()));QVERIFY(end[2].toBool());}
+        emit n->channelSample(0,probe);QCOMPARE(giSamples.size(),4);
         QVERIFY(current); QVERIFY(n->currentClient()->sendRemoteControl(1, true)); QTRY_VERIFY(current->bytesAvailable() > 0);
         for (auto *peer : peers) if (peer != current) QCOMPARE(peer->bytesAvailable(), qint64(0));
+        QTcpSocket *first=nullptr;for(auto *peer:peers)if(peer->localAddress().toIPv4Address()==QHostAddress("127.0.0.1").toIPv4Address())first=peer;
+        QVERIFY(first);const auto released=adapter.requestInterrogation(0);QVERIFY(released);
+        QTRY_VERIFY(first->bytesAvailable()>=16);first->readAll();adapter.releaseInterrogation(0,released);
+        QCOMPARE(adapter.requestInterrogation(0),quint64(0)); // 取消订阅不能绕过线上总召互斥
+        QSignalSpy wireEnd(n,&NetworkPageState::channelInterrogationFinished);
+        first->write(QByteArray::fromHex("680e0a00040064014700010000000014"));first->flush();
+        QTRY_COMPARE(wireEnd.size(),1);QVERIFY(!wireEnd[0][2].toBool());QCOMPARE(giFinished.size(),4);
+        QVERIFY(adapter.requestInterrogation(0));
         current->disconnectFromHost(); QTRY_VERIFY(!n->currentClient()->isConnected()); QVERIFY(n->active104());
         QVERIFY(!n->currentClient()->sendRemoteControl(1, true));
         n->disconnect104(); QTRY_VERIFY(!n->active104());

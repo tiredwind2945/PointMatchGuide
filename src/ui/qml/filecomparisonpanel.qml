@@ -22,7 +22,7 @@ ScrollView {
         readonly property QtObject state: imports.fileComparison
         property bool selectOld: true
         function versions() {
-            return state.versions.filter(f => Number(f.file_type) === (mode.currentIndex === 0 ? 1 : 2)).map(f
+            return state.versions.filter(f => Number(f.file_type) === (mode.currentIndex === 2 ? 4 : mode.currentIndex + 1)).map(f
                                                                                                              => ({
                                                                                                                      text: "版本 "
                                                                                                                            + f.version
@@ -34,7 +34,7 @@ ScrollView {
             Ui.Combo {
                 id: mode
                 colors: panel.colors
-                model: ["SCD 比较", "RCD 比较"]
+                model: ["SCD 比较", "RCD 比较", "监控信息表比较"]
                 enabled: !panel.state.busy
             }
             Label {
@@ -121,7 +121,7 @@ ScrollView {
                 text: "开始比较"
                 primary: true
                 enabled: !panel.state.busy
-                onClicked: panel.state.comparePaths(mode.currentIndex === 0 ? 1 : 2, oldPath.text,
+                onClicked: panel.state.comparePaths(mode.currentIndex + 1, oldPath.text,
                                                     newPath.text)
             }
             Ui.Field {
@@ -135,6 +135,28 @@ ScrollView {
                 text: "导出完整差异"
                 enabled: panel.state.canExport
                 onClicked: save.open()
+            }
+        }
+        Label {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; color: panel.colors.ink
+            text: panel.state.reacceptance.length ? "需重验清单（保守覆盖当前已通过点）：\n" + panel.state.reacceptance.slice(0,100).map(p => p.pointNo + " · " + p.name + " · " + p.reason).join("\n") + (panel.state.reacceptance.length > 100 ? "\n仅显示前 100 项，完整清单随差异导出。" : "") : ""
+            visible: panel.state.reacceptance.length > 0
+        }
+        RowLayout {
+            Button { objectName: "btn_retest_refresh"; text: "刷新重验任务"; enabled: !panel.state.busy; onClicked: panel.state.reload() }
+            Label { text: "新版本导入后自动建单，重新验收后刷新查看结果。"; color: panel.colors.ink }
+        }
+        ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 140
+            visible: panel.state.retestTasks.length > 0
+            TextArea {
+                objectName: "txb_retest_tasks"
+                readOnly: true
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.Wrap
+                color: panel.colors.ink
+                text: "版本重验任务（完整清单可导出）：\n" + panel.state.retestTasks.slice(0,100).map(p => "#" + p.id + " · 文件#" + p.fileId + " · " + p.source + "/" + p.type + " IOA " + p.ioa + " · " + p.name + " · " + ({PENDING:"待重验",PASS:"已完成",FAIL:"重验未通过"}[p.status] || p.status)).join("\n")
             }
         }
         Ui.ValueTable {
@@ -168,7 +190,7 @@ ScrollView {
         FileDialog {
             id: file
             title: "选择工程对比文件"
-            nameFilters: mode.currentIndex === 0 ? ["SCD (*.scd *.xml)"] : ["RCD (*.rcd *.txt *.xml)"]
+            nameFilters: mode.currentIndex === 0 ? ["SCD (*.scd *.xml)"] : mode.currentIndex === 1 ? ["RCD (*.rcd *.txt *.xml)"] : ["Excel (*.xls *.xlsx)"]
             onAccepted: panel.selectOld ? oldPath.text = String(selectedFile) : newPath.text = String(
                                               selectedFile)
 

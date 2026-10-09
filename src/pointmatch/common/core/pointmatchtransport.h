@@ -29,6 +29,10 @@ public:
     ~PointMatchTransport() override = default;
 
     virtual bool is104Connected() const = 0;
+    /// 独立带来源的接收流；旧的单通道适配器仍可使用 yxReceived/ycReceived。
+    virtual bool hasChannelSamples() const { return false; }
+    virtual QVariantList acceptanceChannels() const
+    { return {QVariantMap{{"channel", 0}, {"endpoint", QStringLiteral("当前通道")}, {"connected", is104Connected()}}}; }
     virtual int commonAddress() const = 0;
     virtual bool is61850ServerRunning() const = 0;
     virtual int clientCount() const = 0;
@@ -65,16 +69,28 @@ public:
     virtual quint64 requestUpdate(const QString &, int, const QVariant &, const QDateTime &)
     { return 0; }
     virtual void cancelUpdate(quint64) {}
+    /// 通道内单一总召；0 表示未提交。样本和终态必须异步携带请求编号。
+    virtual quint64 requestInterrogation(int) { return 0; }
+    /// 放弃结果订阅，不取消线上总召；底层忙时后续请求仍须拒绝。
+    virtual void releaseInterrogation(int, quint64) {}
+
     virtual bool sendRemoteControl(int ioa, bool close) = 0;
     virtual bool sendSetpoint(int ioa, double value) = 0;
 
 signals:
     void updateFinished(quint64 requestId, PointMatchTransport::UpdateResult result);
     void updateDelayed(quint64 requestId);
+    void interrogationYxReceived(int channel, quint64 requestId, quint32 ioa, bool value,
+                                 quint8 quality, const QDateTime &timestamp);
+    void interrogationYcReceived(int channel, quint64 requestId, quint32 ioa, double value,
+                                 quint8 quality, const QDateTime &timestamp);
+    void interrogationFinished(int channel, quint64 requestId, bool success, const QString &reason);
     /// 任一底层通道状态变化时通知业务引擎重新检查完整链路。
     void channelStateChanged();
     void yxReceived(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
     void ycReceived(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
+    void channelYxReceived(int channel, quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
+    void channelYcReceived(int channel, quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
     void initializationComplete();
     void mmsWriteReceived(const QString &reference, const QVariant &value);
 };

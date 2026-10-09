@@ -85,6 +85,7 @@ bool PointTableStore::validateRcdSchema(QString *error) const
         QString name;
         QStringList columns;
     } requiredTables[] = {
+        {QStringLiteral("rcd_logic_expression"), {QStringLiteral("project_id"), QStringLiteral("alias"), QStringLiteral("expression")}},
         {QStringLiteral("rcd_point"),
          {QStringLiteral("id"), QStringLiteral("project_id"), QStringLiteral("order_index"),
           QStringLiteral("point_no"), QStringLiteral("point_type"), QStringLiteral("name"),
@@ -134,6 +135,13 @@ bool PointTableStore::validateRcdSchema(QString *error) const
 void PointTableStore::createTables()
 {
     QSqlQuery query(m_db);
+    query.exec(R"SQL(CREATE TABLE IF NOT EXISTS rcd_logic_expression (
+    project_id INTEGER NOT NULL,
+    alias TEXT NOT NULL,
+    expression TEXT NOT NULL,
+    PRIMARY KEY(project_id,alias),
+    FOREIGN KEY(project_id) REFERENCES project(id) ON DELETE CASCADE
+))SQL");
     // ---- RCD 点表 ----
     query.exec(
         "CREATE TABLE IF NOT EXISTS rcd_point ("
@@ -504,6 +512,7 @@ bool PointTableStore::deleteRcdPoints(int projectId, QString *error)
         assignError(error, QStringLiteral("清理 RCD 合并成员失败：%1").arg(q.lastError().text()));
         return false;
     }
+    if (!replaceRcdExpressions(projectId, {}, error))return false;
     if (!q.prepare("DELETE FROM rcd_point WHERE project_id=?")) {
         assignError(error, QStringLiteral("准备清理 RCD 点表失败：%1").arg(q.lastError().text()));
         return false;
@@ -781,4 +790,24 @@ void PointTableStore::clearAll()
     q.exec("DELETE FROM rcd_point");
     q.exec("DELETE FROM master_point");
     q.exec("DELETE FROM cime_records");
+}
+
+bool PointTableStore::replaceRcdExpressions(int projectId,const QMap<QString,QString>& expressions,QString* error)
+{
+    if(projectId<=0){assignError(error,QStringLiteral("projectId 必须为正数。"));return false;}
+    QSqlQuery q(m_db);q.prepare("DELETE FROM rcd_logic_expression WHERE project_id=?");q.addBindValue(projectId);
+    if(!q.exec()){assignError(error,q.lastError().text());return false;}
+    for(auto it=expressions.cbegin();it!=expressions.cend();++it) {
+        q.prepare("INSERT INTO rcd_logic_expression(project_id,alias,expression) VALUES(?,?,?)");
+        q.addBindValue(projectId);q.addBindValue(it.key());q.addBindValue(it.value());
+        if(!q.exec()){assignError(error,q.lastError().text());return false;}
+    }
+    assignError(error,{});return true;
+}
+QMap<QString,QString> PointTableStore::loadRcdExpressions(int projectId,QString* error)
+{
+    assignError(error,{});QMap<QString,QString> out;QSqlQuery q(m_db);
+    q.prepare("SELECT alias,expression FROM rcd_logic_expression WHERE project_id=?");q.addBindValue(projectId);
+    if(!q.exec()){assignError(error,q.lastError().text());return {};}
+    while(q.next())out.insert(q.value(0).toString(),q.value(1).toString());return out;
 }

@@ -325,11 +325,46 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
         tableRow(cells, detailW, smallFont, false);
     }
     if(masterSim){
+        auto evidenceRow = [&](const QStringList& cells, const QVector<int>& widths, bool header) {
+            painter.setFont(smallFont);
+            const QFontMetrics fm(smallFont);
+            int height=18;
+            for(int i=0;i<cells.size();++i)
+                height=qMax(height,fm.boundingRect(QRect(0,0,widths[i]-6,2000),Qt::TextWrapAnywhere,cells[i]).height()+6);
+            ensureSpace(height);
+            painter.setPen(Qt::black);
+            int x=kMargin;
+            for(int i=0;i<cells.size();++i) {
+                if(header)painter.fillRect(x,y,widths[i],height,QColor(240,242,245));
+                painter.drawRect(x,y,widths[i],height);
+                painter.drawText(QRect(x+3,y+3,widths[i]-6,height-6),Qt::TextWrapAnywhere,cells[i]);
+                x+=widths[i];
+            }
+            y+=height;
+        };
+        ensureSpace(110);
         sectionTitle("人工确认与接收品质");const auto widths=calcWidths({0.07,0.1,0.1,0.13,0.14,0.14,0.32},usable);
-        tableRow({"IOA","类型","品质","协议时标","确认人","确认时间","现场说明"},widths,smallFont,true);
-        for(const auto &r:data.rows)tableRow({QString::number(r.ioa),r.type,r.quality,r.testTime,r.acceptorName,r.acceptanceTime,r.reason},widths,smallFont,false);
-        sectionTitle("104 接收与命令记录");const auto auditW=calcWidths({0.04,0.06,0.07,0.08,0.07,0.05,0.08,0.16,0.16,0.23},usable);
-        tableRow(data.auditHeaders,auditW,smallFont,true);for(const auto &r:data.auditRows)tableRow(r,auditW,smallFont,false);
+        evidenceRow({"IOA","类型","品质","协议时标","确认人","确认时间","现场说明"},widths,true);
+        for(const auto &r:data.rows)evidenceRow({QString::number(r.ioa),r.type,r.quality,r.testTime,r.acceptorName,r.acceptanceTime,r.reason},widths,false);
+        ensureSpace(100);
+        sectionTitle("多通道验收证据与遥信时序");
+        painter.setPen(Qt::black);
+        // 通道证据包含多行时标，不能使用会省略文本的紧凑表格。
+        for (const auto& r : data.rows) {
+            const QStringList paragraphs = {r.type + " · IOA " + QString::number(r.ioa) + " · " + r.name,
+                r.channelResults, QStringLiteral("动作：") + r.actionTime, QStringLiteral("复归：") + r.resetTime};
+            for (const auto& paragraph : paragraphs) for (const auto& line : paragraph.split('\n')) {
+                painter.setFont(smallFont);
+                const int height=qMax(18,painter.fontMetrics().boundingRect(QRect(0,0,usable,2000),Qt::TextWordWrap,line).height());
+                ensureSpace(height+4);
+                painter.drawText(QRect(kMargin,y,usable,height),Qt::TextWordWrap,line);
+                y+=height+4;
+            }
+            y+=6;
+        }
+        ensureSpace(110);
+        sectionTitle("104 接收与命令记录");const auto auditW=calcWidths({0.04,0.05,0.06,0.07,0.06,0.05,0.07,0.15,0.15,0.25,0.05},usable);
+        evidenceRow(data.auditHeaders,auditW,true);for(const auto &r:data.auditRows)evidenceRow(r,auditW,false);
     }
     if (data.rows.isEmpty())
         tableRow(masterStation
@@ -357,6 +392,15 @@ bool ReportPdfWriter::write(const ReportData &data, const QString &filePath,
                      traceW, smallFont, false);
     }
 
+    for (const auto& r : data.rows) if ((r.sent == QStringLiteral("0→1→0") || r.sent == QStringLiteral("延时自动复归") || r.sent == QStringLiteral("合成逻辑") || r.sent == QStringLiteral("通讯中断") || r.sent == QStringLiteral("遥测自动") || r.sent == QStringLiteral("全点遥信"))) {
+        ensureSpace(80);
+        sectionTitle(QStringLiteral("自动策略过程 · ") + r.name);
+        painter.setFont(smallFont); painter.setPen(Qt::black);
+        for (const auto& line : r.channelResults.split('\n')) {
+            const int height=qMax(18,painter.fontMetrics().boundingRect(QRect(0,0,usable,2000),Qt::TextWrapAnywhere,line).height()+4);
+            ensureSpace(height);painter.drawText(QRect(kMargin,y,usable,height),Qt::TextWrapAnywhere,line);y+=height;
+        }
+    }
     painter.end();
     return true;
 }

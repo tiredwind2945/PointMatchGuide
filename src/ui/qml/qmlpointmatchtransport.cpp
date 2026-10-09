@@ -12,6 +12,31 @@ QmlPointMatchTransport::QmlPointMatchTransport(NetworkPageState *network, QObjec
     connect(network, &NetworkPageState::currentYc, this, &PointMatchTransport::ycReceived);
     connect(network, &NetworkPageState::changed, this, &PointMatchTransport::channelStateChanged);
     connect(network, &NetworkPageState::serverAvailable, this, &QmlPointMatchTransport::bindServer);
+    connect(network, &NetworkPageState::channelYx, this, &PointMatchTransport::channelYxReceived);
+    connect(network, &NetworkPageState::channelYc, this, &PointMatchTransport::channelYcReceived);
+    connect(network,&NetworkPageState::channelSample,this,[this](int channel,const PowerComm::Iec104::PointSample &sample) {
+        if(!m_interrogations.contains(channel) || sample.causeOfTransmission!=20)return;
+        const bool single=sample.typeId==1 || sample.typeId==2 || sample.typeId==30;
+        const bool dual=sample.typeId==3 || sample.typeId==4 || sample.typeId==31;
+        const bool measured=sample.typeId==9 || sample.typeId==10 || sample.typeId==11 || sample.typeId==12
+            || sample.typeId==13 || sample.typeId==14 || sample.typeId==21 || sample.typeId==34 || sample.typeId==35 || sample.typeId==36;
+        if(!single && !dual && !measured)return;
+        quint8 quality=sample.quality;
+        if(sample.test || sample.negative || sample.timestamp.invalid || (!sample.qualityPresent && sample.typeId!=21)
+            || (dual && sample.doublePoint!=1 && sample.doublePoint!=2))quality|=0x80;
+        const QDateTime time(sample.timestamp.date,sample.timestamp.time);
+        if(measured) {
+            if(!std::isfinite(sample.measurement))quality|=0x80;
+            emit interrogationYcReceived(channel,m_interrogations.value(channel),sample.ioa,sample.measurement,quality,time);
+            return;
+        }
+        emit interrogationYxReceived(channel,m_interrogations.value(channel),sample.ioa,
+            single?sample.singlePoint:sample.doublePoint==2,quality,time);
+    });
+    connect(network,&NetworkPageState::channelInterrogationFinished,this,[this](int channel,quint64 id,bool success,const QString &reason) {
+        if(m_interrogations.value(channel)!=id || !id)return;
+        m_interrogations.remove(channel);emit interrogationFinished(channel,id,success,reason);
+    });
     bindServer();
 }
 void QmlPointMatchTransport::bindServer()
@@ -129,3 +154,30 @@ quint64 QmlPointMatchTransport::requestUpdate(const QString &ref,int type,const 
 }
 void QmlPointMatchTransport::cancelUpdate(quint64 id)
 {if(m_network->server() && m_pending.contains(id))m_network->server()->cancelDataUpdate(id);}
+
+QVariantList QmlPointMatchTransport::acceptanceChannels() const
+{
+    QVariantList result;
+    const auto channels = m_network->channels();
+    const auto fields = m_network->fields();
+    for (int i = 0; i < channels.size(); ++i) {
+        const auto c = channels[i].toMap();
+        if (!c.value("enabled").toBool()) continue;
+        result.append(QVariantMap{{"channel", i}, {"connected", c.value("connected")},
+            {"endpoint", QStringLiteral("%1:%2/%3").arg(c.value("ip").toString(),
+                fields.value("port104").toString(), fields.value("asdu").toString())}});
+    }
+    return result;
+}
+
+quint64 QmlPointMatchTransport::requestInterrogation(int channel)
+{
+    if(m_interrogations.contains(channel))return 0;
+    const auto id=m_network->requestInterrogation(channel);
+    if(id)m_interrogations.insert(channel,id);
+    return id;
+}
+void QmlPointMatchTransport::releaseInterrogation(int channel,quint64 id)
+{
+    if(m_interrogations.value(channel)==id)m_interrogations.remove(channel);
+}

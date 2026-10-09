@@ -43,6 +43,11 @@ PreAcceptanceSnapshot PreAcceptanceRepository::read(const QString& directory)
     if (!db.transaction())
         return { db.lastError().text() };
     auto s = loadBasis(db);
+    if (s.error.isEmpty()) {
+        PreAcceptanceStore store; store.setDatabase(db);
+        for (const auto& run : store.runs(false, &s.error))
+            if (run.state != "COMPLETED") s.resumableRuns.append(run);
+    }
     db.rollback();
     return s;
 }
@@ -50,6 +55,10 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
 {
     PreAcceptanceCompletion out;
     out.runId = r.runId;
+    if (r.resume && (r.begin || !r.events.isEmpty() || !r.confirmations.isEmpty() || !r.finishState.isEmpty())) {
+        out.error = QStringLiteral("继验必须独立完成后再提交样本和确认。");
+        return out;
+    }
     ProjectDatabase conn(directory, false);
     out.error = conn.error();
     if (!out.error.isEmpty())
@@ -63,7 +72,24 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
     PreAcceptanceStore store;
     store.setDatabase(db);
     bool ok = true;
-    if (r.begin)
+    if (r.resume)
+    {
+        const auto basis = loadBasis(db);
+        out.error = basis.error;
+        if (!out.error.isEmpty()) return out;
+        out.run = store.run(r.runId, &out.error);
+        if (!out.error.isEmpty()) return out;
+        auto current = r.run; current.points = basis.points; current.files = basis.files;
+        out.error = PreAcceptancePolicy::validateResume(out.run, current);
+        if (r.run.operatorName.trimmed().isEmpty()) out.error = QStringLiteral("继验操作员不能为空。");
+        if (!out.error.isEmpty()) return out;
+        ok = store.recoverInterrupted() && store.resume(r.runId, r.run.operatorName);
+        out.run.state = "RUNNING"; out.run.finishedAt = {};
+        out.lastSequence = store.lastSequence(r.runId, &out.error);
+        if (out.error.isEmpty()) out.confirmations = store.confirmations(r.runId, &out.error);
+        ok = ok && out.error.isEmpty();
+    }
+    else if (r.begin)
     {
         const auto basis = loadBasis(db);
         out.error = basis.error;
@@ -72,6 +98,9 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
         out.run = r.run;
         out.run.points = basis.points;
         out.run.files = basis.files;
+        out.run.channels = PreAcceptancePolicy::channels(out.run);
+        out.error = PreAcceptancePolicy::validateRun(out.run);
+        if (!out.error.isEmpty()) return out;
         ok = store.recoverInterrupted();
         if (ok)
             out.runId = store.begin(out.run);
@@ -88,9 +117,18 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
             return out;
         }
     }
+    int lastSequence = 0;
+    if (ok && !r.events.isEmpty()) {
+        lastSequence = store.lastSequence(out.runId, &out.error);
+        ok = out.error.isEmpty();
+    }
     for (const auto& e : r.events)
-        if (ok)
-            ok = store.saveEvent(out.runId, e);
+        if (ok) {
+            out.error = PreAcceptancePolicy::validateEvent(out.run, e);
+            if (e.sequence <= lastSequence) out.error = QStringLiteral("事件序号必须在已保存记录之后。");
+            ok = out.error.isEmpty() && store.saveEvent(out.runId, e);
+            lastSequence = e.sequence;
+        }
     if (ok && !r.confirmations.isEmpty())
     {
         const auto events = store.events(out.runId, &out.error);
@@ -104,8 +142,9 @@ PreAcceptanceCompletion PreAcceptanceRepository::write(const QString& directory,
         }
     }
     if (ok && !r.finishState.isEmpty())
-        ok = store.finish(out.runId, r.finishState);
-    if (!ok || !db.commit())
+        ok = store.finish(out.runId, r.finishState, r.run.operatorName.isEmpty() ? out.run.operatorName : r.run.operatorName);
+    if (ok && !r.finishState.isEmpty()) out.run = store.run(out.runId, &out.error);
+    if (!ok || !out.error.isEmpty() || !db.commit())
     {
         db.rollback();
         if (out.error.isEmpty())

@@ -20,6 +20,10 @@ set(PMG_QML_PERFORMANCE_SOURCES
     ${PMG_QML_SOURCE_ROOT}/platform/diagnostics/processmetrics.h)
 function(pmg_add_qml_workflow target)
     target_sources(${target} PRIVATE
+        ${PMG_QML_SOURCE_ROOT}/platform/filetransfer/sftptransfer.h
+        ${PMG_QML_SOURCE_ROOT}/platform/filetransfer/sftptransfer.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/filetransferstate.h
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/filetransferstate.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/report/preacceptancereportbuilder.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/masterstationsimulation/report/preacceptancereportbuilder.cpp
 
@@ -38,6 +42,8 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/projectdata/compare/filedifference.cpp
         ${PMG_QML_SOURCE_ROOT}/projectdata/mapping/mappingmaintenance.h
         ${PMG_QML_SOURCE_ROOT}/projectdata/mapping/mappingmaintenance.cpp
+        ${PMG_QML_SOURCE_ROOT}/projectdata/report/staticreportexport.h
+        ${PMG_QML_SOURCE_ROOT}/projectdata/report/staticreportexport.cpp
         ${PMG_QML_SOURCE_ROOT}/report/tablereportwriter.h
         ${PMG_QML_SOURCE_ROOT}/report/tablereportwriter.cpp
         ${PMG_QML_SOURCE_ROOT}/ui/qml/mappingpagestate.h
@@ -147,6 +153,21 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/ui/qml/qmlpointmatchtransport.h
         ${PMG_QML_SOURCE_ROOT}/ui/qml/qmlpointmatchtransport.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationremotecheckdata.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxautoresetpolicy.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxautoresetpolicy.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationsequence.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationsequence.cpp
+        ${PMG_QML_SOURCE_ROOT}/ui/qml/simulationsequence.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxbatch.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxbatch.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/yxbatchstore.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/yxbatchstore.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxcompositepolicy.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxcompositepolicy.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxstrategy.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/yxstrategy.cpp
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/yxstrategystore.h
+        ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/yxstrategystore.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationremotecheckengine.h
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/core/stationremotecheckengine.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/stationremotecheck/store/stationremotecheckrepository.h
@@ -268,6 +289,8 @@ function(pmg_add_qml_workflow target)
         ${PMG_QML_SOURCE_ROOT}/projectdata/import/cimeimportworker.cpp
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectoverviewreader.h
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectoverviewreader.cpp
+        ${PMG_QML_SOURCE_ROOT}/store/metadata/reacceptancestore.cpp
+        ${PMG_QML_SOURCE_ROOT}/store/metadata/reacceptancestore.h
         ${PMG_QML_SOURCE_ROOT}/store/metadata/projectstore.cpp
         ${PMG_QML_SOURCE_ROOT}/store/pointdata/pointtablestore.cpp
         ${PMG_QML_SOURCE_ROOT}/pointmatch/common/core/projectmode.cpp

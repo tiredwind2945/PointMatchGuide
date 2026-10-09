@@ -1,6 +1,8 @@
 // 数据库 Schema 契约测试：权威 SQL、Store 运行时建表结果和设计文档字段覆盖必须一致。
 #include "pointmatch/masterstationpointmatch/store/masterstationpointmatchstore.h"
 #include "pointmatch/masterstationsimulation/store/preacceptancestore.h"
+#include "pointmatch/stationremotecheck/store/yxstrategystore.h"
+#include "pointmatch/stationremotecheck/store/yxbatchstore.h"
 #include "pointmatch/sequenceforwarding/store/sequenceforwardingstore.h"
 #include "pointmatch/stationremotecheck/store/backendverificationstore.h"
 #include "store/configuration/channelconfigstore.h"
@@ -394,6 +396,10 @@ QSet<QString> createRuntimeProjectSchema(const QString &connectionName,
             MasterStationPointMatchStore masterStation;
             BackendVerificationStore backend;
             SequenceForwardingStore sequence;
+            YxBatchStore batch; batch.setDatabase(database);
+            if (!batch.createTables()) fail(QStringLiteral("遥信批次建表失败"));
+            YxStrategyStore strategy; strategy.setDatabase(database);
+            if (!strategy.createTables()) fail(QStringLiteral("遥信策略建表失败"));
             PreAcceptanceStore preAcceptance;
             ChannelConfigStore channel;
             PointMatchConfigStore pointMatchConfig;

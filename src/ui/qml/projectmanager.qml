@@ -156,9 +156,7 @@ Dialog {
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "工程目录"; value: dialog.details.path || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "厂商"; value: dialog.details.manufacturers || "" }
                                     Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "创建时间"; value: dialog.details.createdAt || "" }
-                                    Detail { Layout.fillWidth: true; Layout.preferredWidth: 1; caption: "最后修改"; value: dialog.details.modifiedAt || ""; ToolTip.text: "工程数据库文件的修改时间"; ToolTip.visible: modifiedHover.hovered; HoverHandler { id: modifiedHover } }
                                 }
-                                Label { Layout.fillWidth: true; visible: !!dialog.details.description; text: dialog.details.description || ""; wrapMode: Text.Wrap; color: dialog.colors.muted }
                                 Label { text: "工程资料"; color: dialog.colors.ink; font.pixelSize: 19; font.bold: true }
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 0; visible: !!dialog.details.name

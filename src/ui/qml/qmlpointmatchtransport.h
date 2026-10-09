@@ -14,8 +14,12 @@ public:
     PointMatchReadiness asyncPointReadiness(const QString &, int) const override;
     quint64 requestUpdate(const QString &, int, const QVariant &, const QDateTime &) override;
     void cancelUpdate(quint64) override;
+    quint64 requestInterrogation(int channel) override;
+    void releaseInterrogation(int channel, quint64 id) override;
     void setPoints(const QVector<PointMappingRecord> &points);
     bool is104Connected() const override;
+    bool hasChannelSamples() const override { return true; }
+    QVariantList acceptanceChannels() const override;
     int commonAddress() const override;
     bool is61850ServerRunning() const override;
     int clientCount() const override;
@@ -36,5 +40,6 @@ private:
     QHash<QString, PointMappingRecord> m_points;
     QHash<quint64,QPair<QString,QVariant>> m_pending;
     QHash<QString,bool> m_gatewayValues;
+    QHash<int,quint64> m_interrogations;
     QHash<quint64, PowerComm::Iec61850::AssociationInfo> m_sessions;
 };

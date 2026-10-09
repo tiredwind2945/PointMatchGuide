@@ -31,15 +31,20 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
     , m_filter(this)
 {
     m_filter.setSourceModel(&m_model);
+    m_comparisonTimer.setSingleShot(true);
+    connect(&m_comparisonTimer, &QTimer::timeout, this, &PreAcceptanceState::checkComparisons);
     connect(imports, &ImportPageState::projectChanged, this, &PreAcceptanceState::reload);
     connect(imports->accounts(), &AccountState::changed, this, &PreAcceptanceState::changed);
     connect(m_transport, &PointMatchTransport::channelStateChanged, this,
         [this]
         {
-            if (!m_transport->is104Connected() && (active() || m_starting))
+            if (!channelsReady() && (active() || m_starting)) {
+                m_alert = QStringLiteral("参与验收通道断线，本轮已中断；已保存记录可在报告查看，重连后可选择原批次继验。");
                 requestFinish("INTERRUPTED");
+            }
             emit changed();
         });
+    if (!m_transport->hasChannelSamples()) {
     connect(m_transport, &PointMatchTransport::yxReceived, this,
         [this](quint32 ioa, bool value, quint8 quality, const QDateTime& time)
         {
@@ -61,6 +66,17 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
             e.quality = quality;
             e.protocolTime = time;
             receive(e);
+        });
+    }
+    connect(m_transport, &PointMatchTransport::channelYxReceived, this,
+        [this](int channel, quint32 ioa, bool value, quint8 quality, const QDateTime& time) {
+            PreAcceptanceEvent e; e.channel=channel; e.type=1; e.ioa=ioa;
+            e.value=value ? "1" : "0"; e.quality=quality; e.protocolTime=time; receive(e);
+        });
+    connect(m_transport, &PointMatchTransport::channelYcReceived, this,
+        [this](int channel, quint32 ioa, float value, quint8 quality, const QDateTime& time) {
+            PreAcceptanceEvent e; e.channel=channel; e.type=2; e.ioa=ioa;
+            e.value=QString::number(value, 'g', 9); e.quality=quality; e.protocolTime=time; receive(e);
         });
     connect(&m_reader, &QFutureWatcher<PreAcceptanceSnapshot>::finished, this,
         [this]
@@ -106,13 +122,21 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
                 m_starting = false;
                 m_run = out.run;
                 m_run.id = out.runId;
-                m_sequence = 0;
+                m_sequence = out.lastSequence;
                 m_latest.clear();
+                m_channelLatest.clear();
+                m_deadlines.clear();
+                m_comparisonTimer.stop();
                 m_confirmed.clear();
+                for (const auto& c : out.confirmations)
+                    m_confirmed[PreAcceptancePolicy::key(c.type, c.ioa)] = c;
                 m_updates.clear();
                 m_selected = 0;
                 populate(m_run.points);
-                m_message = QStringLiteral("预验收已开始，请现场发点并人工确认。");
+                for (auto key : m_confirmed.keys()) update(key);
+                if (!channelsReady()) { m_stopping = true; m_finishState = "INTERRUPTED"; }
+                m_message = m_request.resume ? QStringLiteral("已恢复原批次；已有结论保留，请重新同步发点后继续确认。")
+                                             : QStringLiteral("预验收已开始，请现场发点并人工确认。");
             }
             for (const auto& c : m_request.confirmations)
             {
@@ -122,6 +146,9 @@ PreAcceptanceState::PreAcceptanceState(ImportPageState* imports, PointMatchTrans
             }
             if (!m_request.finishState.isEmpty())
             {
+                for (int i = m_basis.resumableRuns.size() - 1; i >= 0; --i)
+                    if (m_basis.resumableRuns[i].id == out.runId) m_basis.resumableRuns.removeAt(i);
+                if (out.run.state != "COMPLETED") m_basis.resumableRuns.prepend(out.run);
                 m_run = { };
                 m_stopping = false;
                 m_persistenceFailed = false;
@@ -159,6 +186,7 @@ PreAcceptanceState::~PreAcceptanceState()
     {
         PreAcceptanceWrite r;
         r.runId = m_run.id;
+        r.run.operatorName = m_operatorName;
         r.events = m_pendingEvents;
         r.confirmations = m_pendingConfirmations;
         r.finishState = "INTERRUPTED";
@@ -170,7 +198,7 @@ bool PreAcceptanceState::canStart() const
     auto* network = qobject_cast<NetworkPageState*>(m_imports->network());
     return m_imports->projectModeId() == "master_station_simulation" && m_ready && !busy()
         && !m_imports->busy() && !m_imports->pointMatchBusy() && m_imports->accounts()->canOperate()
-        && !m_imports->accounts()->locked() && m_transport->is104Connected() && !network->busy()
+        && !m_imports->accounts()->locked() && m_transport->is104Connected() && channelsReady() && !network->busy()
         && network->preview().isEmpty() && !qobject_cast<ReportPageState*>(m_imports->report())->exporting();
 }
 bool PreAcceptanceState::canConfirm() const
@@ -212,6 +240,10 @@ void PreAcceptanceState::reload()
     m_ready = false;
     m_basis = { };
     m_latest.clear();
+    m_channelLatest.clear();
+    m_deadlines.clear();
+    m_comparisonTimer.stop();
+    m_alert.clear();
     m_confirmed.clear();
     m_updates.clear();
     m_pendingEvents.clear();
@@ -246,11 +278,11 @@ void PreAcceptanceState::populate(const QVector<MasterPointRecord>& points)
         r.status = "PENDING";
         r.cells = { pointTypeName(p.pointType), QString::number(p.ioa), p.name, QString(),
             QStringLiteral("待接收"), QString(), QString(), QStringLiteral("未测"), QString(), QString(),
-            QString() };
+            QString(), QStringLiteral("待接收"), QString() };
         rows.append(r);
     }
     m_model.load({ "类型", "IOA", "主站点名", "104接收/命令值", "品质/回执", "协议时标", "接收次数",
-                     "人工结论", "现场说明", "确认人", "确认时间" },
+                     "人工结论", "现场说明", "确认人", "确认时间", "通道比对", "各通道样本" },
         std::move(rows));
 }
 void PreAcceptanceState::update(quint64 key)
@@ -284,12 +316,21 @@ void PreAcceptanceState::update(quint64 key)
         row.cells[9] = c.operatorName;
         row.cells[10] = c.acceptedAt.toString(Qt::ISODateWithMs);
     }
+    const auto comparison = PreAcceptancePolicy::compare(m_run, samples(key), row.type, quint32(key), e.sequence);
+    while (row.cells.size() < 13) row.cells.append(QString());
+    row.cells[11] = e.sequence ? (comparison.consistent ? QStringLiteral("一致（仍需人工确认）") : comparison.issue) : QStringLiteral("待接收");
+    row.cells[12] = PreAcceptancePolicy::describe(m_run, comparison);
+    if (active() && e.sequence && !comparison.consistent) row.status = "FAIL";
     m_model.apply(row);
 }
 void PreAcceptanceState::receive(PreAcceptanceEvent e)
 {
     if (!active() || m_stopping || m_persistenceFailed || e.ioa == 0 || e.ioa > 0xffffff)
         return;
+    bool included = false;
+    for (const auto& v : PreAcceptancePolicy::channels(m_run))
+        included |= v.toMap().value("channel").toInt() == e.channel;
+    if (!included) return;
     e.sequence = ++m_sequence;
     e.receivedAt = QDateTime::currentDateTimeUtc();
     const auto key = PreAcceptancePolicy::key(e.type, e.ioa);
@@ -300,9 +341,20 @@ void PreAcceptanceState::receive(PreAcceptanceEvent e)
     else if (e.kind == "RECEIVE" && !e.protocolTime.isValid())
         e.note = QStringLiteral("无协议时标");
     m_latest[key] = e;
+    m_channelLatest[key][e.channel] = e;
     ++m_updates[key];
     m_pendingEvents.append(e);
     update(key);
+    if (e.type <= 2) {
+        const auto comparison = PreAcceptancePolicy::compare(m_run, samples(key), e.type, e.ioa, e.sequence);
+        if (comparison.consistent) {
+            m_deadlines.remove(key);
+            if (m_alertPoint == key) { m_alert.clear(); m_alertPoint=0; }
+        } else if (!m_deadlines.contains(key)) {
+            m_deadlines[key] = e.receivedAt.addMSecs(m_run.comparisonWindowMs);
+            if (!m_comparisonTimer.isActive()) m_comparisonTimer.start(m_run.comparisonWindowMs);
+        }
+    }
     if (m_pendingEvents.size() > 4096 || m_latest.size() > 20000)
     {
         m_message = QStringLiteral("接收记录积压，停止预验收。");
@@ -318,12 +370,27 @@ void PreAcceptanceState::commandObserved(
     e.type = type;
     e.ioa = ioa;
     e.kind = "COMMAND";
+    e.channel = m_run.channel;
     e.value = value;
     e.success = success;
     e.note = description;
     receive(e);
 }
-void PreAcceptanceState::start()
+QVariantList PreAcceptanceState::resumableRuns() const
+{
+    QVariantList result;
+    for (const auto& r : m_basis.resumableRuns)
+        result.append(QVariantMap{{"id", r.id}, {"label", QStringLiteral("批次 %1 · %2 · %3")
+            .arg(r.id).arg(r.startedAt.toLocalTime().toString("yyyy-MM-dd HH:mm:ss"), r.state)}});
+    return result;
+}
+void PreAcceptanceState::start() { startRun(0); }
+void PreAcceptanceState::resume(int runId)
+{
+    if (runId <= 0) return;
+    startRun(runId);
+}
+void PreAcceptanceState::startRun(int runId)
 {
     if (!canStart())
         return;
@@ -336,7 +403,7 @@ void PreAcceptanceState::start()
         return;
     }
     if (!m_imports->accounts()->authorize(this, "START_MASTER_PREACCEPTANCE",
-            QStringLiteral("开始厂站侧模拟主站人工预验收"), [this] { start(); }))
+            QStringLiteral("开始或继续厂站侧模拟主站人工预验收"), [this, runId] { startRun(runId); }))
         return;
     m_lock = std::make_unique<QLockFile>(QDir(m_imports->projectDirectory()).filePath(".qmlimport.lock"));
     m_lock->setStaleLockTime(0);
@@ -347,23 +414,38 @@ void PreAcceptanceState::start()
         emit changed();
         return;
     }
+    if (runId > 0) {
+        bool found = false;
+        for (const auto& r : m_basis.resumableRuns) found |= r.id == runId;
+        if (!found) {
+            m_lock.reset(); m_message = QStringLiteral("未找到可继验批次，请刷新基准。"); emit changed(); return;
+        }
+    }
     m_starting = true;
     m_stopping = false;
     m_persistenceFailed = false;
     m_finishState.clear();
     m_request = { };
-    m_request.begin = true;
+    m_request.begin = runId == 0;
+    m_request.resume = runId > 0;
+    m_request.runId = runId;
     auto* network = qobject_cast<NetworkPageState*>(m_imports->network());
     m_request.run.channel = network->fields().value("activeChannel").toInt();
     const auto channel = network->channels().value(m_request.run.channel).toMap();
     m_request.run.endpoint = channel.value("ip").toString() + ":"
         + network->fields().value("port104").toString() + "/" + network->fields().value("asdu").toString();
+    m_request.run.channels = m_transport->acceptanceChannels();
+    for (auto& v : m_request.run.channels) { auto c=v.toMap(); c.remove("connected"); v=c; }
+    m_request.run.comparisonWindowMs = m_windowMs;
+    m_request.run.ycTolerancePct = m_ycTolerance;
+    m_alert.clear();
     m_request.run.validationSummary
         = qobject_cast<ValidationPageState*>(m_imports->validation())->acceptanceSummary();
     m_request.run.startedAt = QDateTime::currentDateTimeUtc();
     m_request.run.operatorName = m_imports->accounts()->identity().username;
     if (m_request.run.operatorName.isEmpty())
         m_request.run.operatorName = QStringLiteral("本地操作员");
+    m_operatorName = m_request.run.operatorName;
     m_writing = true;
     const auto path = m_imports->projectDirectory();
     const auto r = m_request;
@@ -380,9 +462,9 @@ void PreAcceptanceState::confirm(const QString& status, const QString& note)
     c.sampleSequence = m_latest.value(m_selected).sequence;
     c.status = status;
     c.note = note.trimmed();
-    c.operatorName = m_run.operatorName;
+    c.operatorName = m_operatorName;
     c.acceptedAt = QDateTime::currentDateTimeUtc();
-    const auto error = PreAcceptancePolicy::validateConfirmation(m_run, { m_latest.value(m_selected) }, c);
+    const auto error = PreAcceptancePolicy::validateConfirmation(m_run, samples(m_selected), c);
     if (!error.isEmpty())
     {
         m_message = error;
@@ -401,6 +483,7 @@ void PreAcceptanceState::flush()
         return;
     m_request = { };
     m_request.runId = m_run.id;
+    m_request.run.operatorName = m_operatorName;
     m_request.events = std::move(m_pendingEvents);
     m_pendingEvents.clear();
     m_request.confirmations = std::move(m_pendingConfirmations);
@@ -417,6 +500,8 @@ void PreAcceptanceState::requestFinish(const QString& state)
 {
     m_imports->accounts()->invalidate(this);
     m_stopping = true;
+    m_comparisonTimer.stop();
+    m_deadlines.clear();
     m_finishState = state;
     flush();
     emit changed();
@@ -476,4 +561,62 @@ void PreAcceptanceState::select(int row)
         m_selected = key;
         emit changed();
     }
+}
+
+bool PreAcceptanceState::channelsReady() const
+{
+    const auto live = m_transport->acceptanceChannels();
+    if (live.isEmpty()) return false;
+    for (const auto& v : live) if (!v.toMap().value("connected").toBool()) return false;
+    const auto required = active() ? m_run.channels : m_starting ? m_request.run.channels : QVariantList{};
+    for (const auto& v : required) {
+        bool found=false;
+        for (const auto& l : live)
+            found |= l.toMap().value("channel") == v.toMap().value("channel")
+                && l.toMap().value("endpoint") == v.toMap().value("endpoint");
+        if (!found) return false;
+    }
+    return true;
+}
+QVector<PreAcceptanceEvent> PreAcceptanceState::samples(quint64 key) const
+{
+    QVector<PreAcceptanceEvent> result;
+    for (const auto& e : m_channelLatest.value(key)) result.append(e);
+    return result;
+}
+QString PreAcceptanceState::channelSummary() const
+{
+    QStringList names;
+    const auto channels = active() ? m_run.channels : m_transport->acceptanceChannels();
+    for (const auto& v : channels) {
+        const auto c=v.toMap();
+        names << QStringLiteral("通道 %1 [%2]%3").arg(c.value("channel").toInt()+1)
+            .arg(c.value("endpoint").toString(), !active() && !c.value("connected").toBool() ? QStringLiteral(" 未连接") : QString());
+    }
+    return QStringLiteral("参与验收：%1").arg(names.join(QStringLiteral("；")));
+}
+void PreAcceptanceState::configureComparison(int windowMs, double tolerancePct)
+{
+    if (busy() || m_imports->accounts()->locked() || !m_imports->accounts()->canOperate()) return;
+    PreAcceptanceRun r; r.endpoint="配置"; r.comparisonWindowMs=windowMs; r.ycTolerancePct=tolerancePct;
+    m_message=PreAcceptancePolicy::validateRun(r);
+    if (m_message.isEmpty()) { m_windowMs=windowMs; m_ycTolerance=tolerancePct; }
+    emit changed();
+}
+void PreAcceptanceState::checkComparisons()
+{
+    if (!active() || m_stopping) return;
+    const auto now=QDateTime::currentDateTimeUtc();
+    int next=m_run.comparisonWindowMs;
+    for (auto it=m_deadlines.begin(); it!=m_deadlines.end();) {
+        const auto remaining=now.msecsTo(it.value());
+        if (remaining>0) { next=qMin(next,int(remaining)); ++it; continue; }
+        const auto key=it.key();
+        const auto c=PreAcceptancePolicy::compare(m_run,samples(key),int(key>>32),quint32(key),m_latest.value(key).sequence);
+        if (!c.consistent) { m_alertPoint=key; m_alert=QStringLiteral("%1 · IOA %2：%3").arg(pointTypeName(int(key>>32))).arg(quint32(key)).arg(c.issue); }
+        update(key);
+        it=m_deadlines.erase(it);
+    }
+    if (!m_deadlines.isEmpty()) m_comparisonTimer.start(qMax(1,next));
+    emit changed();
 }

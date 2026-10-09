@@ -1,6 +1,8 @@
 #include <QStandardPaths>
 #include "ui/qml/workflowstate.h"
 #include "ui/qml/filecontentstate.h"
+#include "ui/qml/filetransferstate.h"
+#include "ui/qml/reportpagestate.h"
 #include "pointmatch/common/core/projectmode.h"
 #include "ui/widgets/quickwindowchrome.h"
 #include "ui/qml/importpagestate.h"
@@ -22,7 +24,10 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
+#include <QScopeGuard>
+#include <QRegularExpression>
 #include <QtTest>
+#include <cstdio>
 
 class QmlShellTest : public QObject
 {
@@ -101,6 +106,37 @@ class QmlShellTest : public QObject
         }
         QSqlDatabase::removeDatabase(connection);
         return ok;
+    }
+    static QQuickItem *findVisualItem(QQuickItem *item, const QString &name)
+    {
+        if (item->objectName() == name) return item;
+        for (auto *child : item->childItems()) {
+            if (auto *found = findVisualItem(child, name)) return found;
+        }
+        return nullptr;
+    }
+    static bool itemIsInsideWindow(QQuickWindow *window, QQuickItem *item)
+    {
+        if (!item || !item->isVisible() || item->width() <= 0 || item->height() <= 0) return false;
+        const QRectF bounds(item->mapToScene(QPointF()), QSizeF(item->width(), item->height()));
+        return QRectF(QPointF(), QSizeF(window->size())).contains(bounds);
+    }
+    static bool clickItem(QQuickWindow *window, QQuickItem *item)
+    {
+        // Popup visibility precedes polish/reparenting; hit testing needs the settled visual position.
+        QTest::qWait(100);
+        if (!QTest::qWaitFor([window, item] { return itemIsInsideWindow(window, item) && item->isEnabled(); }))
+            return false;
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+        return true;
+    }
+    static QRectF popupBounds(QObject *popup)
+    {
+        auto *parent = popup->property("parent").value<QQuickItem *>();
+        const QPointF position(popup->property("x").toReal(), popup->property("y").toReal());
+        return QRectF(parent ? parent->mapToScene(position) : position,
+                      QSizeF(popup->property("width").toReal(), popup->property("height").toReal()));
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); QQuickStyle::setStyle(QStringLiteral("Basic")); }
@@ -198,6 +234,369 @@ private slots:
             }
         }
         QCOMPARE(warnings.size(), 0);
+    }
+    void servicesPopupAndTransferDialog()
+    {
+        WorkflowState workflow;
+        ImportPageState imports;
+        QTemporaryDir directory;
+        QTemporaryDir source;
+        QVERIFY(createProject(directory.path(), QStringLiteral("服务入口测试站"), true, true));
+        const QString cime = source.filePath(QStringLiteral("points.e"));
+        QVERIFY(writeFile(cime, cimeContent()));
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{QStringLiteral("workflow"), QVariant::fromValue(&workflow)},
+                                     {QStringLiteral("imports"), QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject());
+        auto *transfer = qobject_cast<FileTransferState *>(imports.fileTransfer());
+        auto *services = findVisualItem(window->contentItem(), QStringLiteral("btn_services"));
+        auto *popup = window->findChild<QObject *>(QStringLiteral("popup_services"));
+        auto *dialog = window->findChild<QObject *>(QStringLiteral("dlg_sftp_transfer"));
+        QVERIFY(transfer && services && popup && dialog);
+        QVERIFY(!findVisualItem(window->contentItem(), QStringLiteral("btn_import_sftp")));
+        QVERIFY(!popup->property("modal").toBool());
+        const QString captureDirectory = qEnvironmentVariable("PMG_QML_SERVICES_CAPTURE_DIR");
+        if (!captureDirectory.isEmpty()) {
+            QVERIFY(QDir().mkpath(captureDirectory));
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/normal.png")));
+        }
+        // The global entry remains usable from the report step.
+        QTRY_VERIFY(workflow.canEnter(4));
+        workflow.setCurrentPage(4);
+        QTRY_VERIFY(services->isVisible() && services->isEnabled());
+        QTest::qWait(50);
+        QVERIFY(clickItem(window, services));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        auto *openSftp = findVisualItem(window->contentItem(), QStringLiteral("btn_service_sftp"));
+        QVERIFY(openSftp && openSftp->isEnabled());
+        QTRY_VERIFY(itemIsInsideWindow(window, openSftp));
+        if (!captureDirectory.isEmpty()) {
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/popup.png")));
+        }
+        QVERIFY(clickItem(window, services));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QVERIFY(clickItem(window, services));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QVERIFY(clickItem(window, services));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QVERIFY(clickItem(window, openSftp));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(!popup->property("visible").toBool());
+        QCOMPARE(workflow.currentPage(), 4);
+        auto *host = findVisualItem(window->contentItem(), QStringLiteral("le_sftp_host"));
+        auto *user = findVisualItem(window->contentItem(), QStringLiteral("le_sftp_user"));
+        auto *remote = findVisualItem(window->contentItem(), QStringLiteral("le_sftp_remote"));
+        auto *local = findVisualItem(window->contentItem(), QStringLiteral("le_sftp_local"));
+        auto *start = findVisualItem(window->contentItem(), QStringLiteral("btn_sftp_transfer"));
+        auto *unavailable = findVisualItem(window->contentItem(), QStringLiteral("lbl_sftp_unavailable"));
+        auto *status = findVisualItem(window->contentItem(), QStringLiteral("lbl_sftp_status"));
+        auto *result = findVisualItem(window->contentItem(), QStringLiteral("lbl_sftp_message"));
+        auto *badge = findVisualItem(window->contentItem(), QStringLiteral("lbl_services_status"));
+        QVERIFY(host && user && remote && local && start && unavailable && status && result && badge);
+        QVERIFY(host->setProperty("text", QStringLiteral("bad host")));
+        QVERIFY(user->setProperty("text", QStringLiteral("operator")));
+        QVERIFY(remote->setProperty("text", QStringLiteral("/files/source.scd")));
+        const QString target = source.filePath(QStringLiteral("download.scd"));
+        QVERIFY(local->setProperty("text", target));
+        QVERIFY(start->isEnabled());
+        QVERIFY(clickItem(window, start));
+        QTRY_VERIFY(transfer->failed());
+        QVERIFY(!transfer->busy());
+        QVERIFY(!transfer->message().isEmpty());
+        QTRY_COMPARE(status->property("text").toString(), transfer->statusText());
+        QTRY_COMPARE(result->property("text").toString(), transfer->message());
+        QVERIFY(result->isVisible());
+        QTRY_VERIFY(badge->isVisible());
+        QCOMPARE(badge->property("text").toString(), QStringLiteral("!"));
+        const QString validationError = transfer->message();
+        if (!captureDirectory.isEmpty()) {
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/detail.png")));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        workflow.setCurrentPage(0);
+        QVERIFY(clickItem(window, services));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QVERIFY(clickItem(window, openSftp));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(host->property("text").toString(), QStringLiteral("bad host"));
+        QCOMPARE(user->property("text").toString(), QStringLiteral("operator"));
+        QCOMPARE(remote->property("text").toString(), QStringLiteral("/files/source.scd"));
+        QCOMPARE(local->property("text").toString(), target);
+        QCOMPARE(transfer->message(), validationError);
+        QCOMPARE(result->property("text").toString(), validationError);
+        QVERIFY(result->isVisible());
+        QVERIFY(transfer->failed());
+        imports.importCime(QUrl::fromLocalFile(cime));
+        QVERIFY(imports.importing());
+        QVERIFY(!transfer->canTransfer());
+        QVERIFY(!start->isEnabled());
+        QVERIFY(!transfer->unavailableReason().isEmpty());
+        QVERIFY(unavailable->isVisible());
+        QCOMPARE(unavailable->property("text").toString(), transfer->unavailableReason());
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY2(imports.error().isEmpty(), qPrintable(imports.error()));
+        QTRY_VERIFY(transfer->canTransfer() && start->isEnabled());
+        QTRY_VERIFY(!unavailable->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        window->resize(820, 600);
+        QTest::qWait(100);
+        const QRectF windowBounds(QPointF(0, 0), QSizeF(window->size()));
+        const QRectF servicesBounds(services->mapToScene(QPointF()), QSizeF(services->width(), services->height()));
+        QVERIFY(windowBounds.contains(servicesBounds));
+        for (int page = 0; page < workflow.pages().size(); ++page) {
+            auto *step = findVisualItem(window->contentItem(), QStringLiteral("btn_page_%1").arg(page));
+            QVERIFY(step && step->isVisible());
+            const QRectF stepBounds(step->mapToScene(QPointF()), QSizeF(step->width(), step->height()));
+            QVERIFY(windowBounds.contains(stepBounds));
+            QVERIFY(!stepBounds.intersects(servicesBounds));
+        }
+        QVERIFY(clickItem(window, services));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QVERIFY(windowBounds.contains(popupBounds(popup)));
+        QVERIFY(clickItem(window, openSftp));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(windowBounds.contains(popupBounds(dialog)));
+        QVERIFY(popupBounds(dialog).top() >= dialog->property("titleBarHeight").toInt());
+        auto *viewport = findVisualItem(window->contentItem(), QStringLiteral("view_sftp_fields"));
+        QVERIFY(viewport);
+        auto *flickable = viewport->property("contentItem").value<QQuickItem *>();
+        QVERIFY(flickable);
+        QVERIFY(flickable->setProperty("contentY", qMax(0.0, flickable->property("contentHeight").toReal() - flickable->height())));
+        QTRY_VERIFY(start->mapToItem(viewport, QPointF()).y() >= 0);
+        QTRY_VERIFY(start->mapToItem(viewport, QPointF()).y() + start->height() <= viewport->height());
+        if (!captureDirectory.isEmpty()) {
+            QTest::qWait(100);
+            QVERIFY(window->grabWindow().save(captureDirectory + QStringLiteral("/narrow.png")));
+        }
+        QCOMPARE(warnings.size(), 0);
+    }
+    void transferSurvivesDialogCloseAndProtectsSession()
+    {
+        QTemporaryDir directory;
+        QTemporaryDir second;
+        QTemporaryDir fakeDirectory;
+        QVERIFY(createProject(directory.path(), QStringLiteral("传输测试站"), true, true));
+        QVERIFY(createProject(second.path(), QStringLiteral("第二站")));
+#ifdef Q_OS_WIN
+        const QString program = fakeDirectory.filePath(QStringLiteral("sftp.exe"));
+#else
+        const QString program = fakeDirectory.filePath(QStringLiteral("sftp"));
+#endif
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), program));
+        QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray previousPath = qgetenv("PATH");
+        const QByteArray previousReady = qgetenv("PMG_QML_SFTP_READY");
+        const QByteArray previousMode = qgetenv("PMG_QML_SFTP_MODE");
+        auto restoreEnvironment = qScopeGuard([&] {
+            qputenv("PATH", previousPath);
+            if (previousReady.isNull()) qunsetenv("PMG_QML_SFTP_READY");
+            else qputenv("PMG_QML_SFTP_READY", previousReady);
+            if (previousMode.isNull()) qunsetenv("PMG_QML_SFTP_MODE");
+            else qputenv("PMG_QML_SFTP_MODE", previousMode);
+        });
+        const QString ready = fakeDirectory.filePath(QStringLiteral("ready"));
+        qputenv("PATH", fakeDirectory.path().toLocal8Bit() + QDir::listSeparator().toLatin1() + previousPath);
+        qputenv("PMG_QML_SFTP_READY", ready.toLocal8Bit());
+        qputenv("PMG_QML_SFTP_MODE", "wait");
+        WorkflowState workflow;
+        ImportPageState imports;
+        QQmlApplicationEngine engine;
+        QSignalSpy warnings(&engine, &QQmlEngine::warnings);
+        engine.setInitialProperties({{QStringLiteral("workflow"), QVariant::fromValue(&workflow)},
+                                     {QStringLiteral("imports"), QVariant::fromValue(&imports)}});
+        engine.load(QUrl(QStringLiteral("qrc:/qml/workflowshell.qml")));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject());
+        auto *transfer = qobject_cast<FileTransferState *>(imports.fileTransfer());
+        auto *services = findVisualItem(window->contentItem(), QStringLiteral("btn_services"));
+        auto *popup = window->findChild<QObject *>(QStringLiteral("popup_services"));
+        auto *dialog = window->findChild<QObject *>(QStringLiteral("dlg_sftp_transfer"));
+        QVERIFY(transfer && services && popup && dialog);
+        QTest::qWait(50);
+        QVERIFY(clickItem(window, services));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        auto *openSftp = findVisualItem(window->contentItem(), QStringLiteral("btn_service_sftp"));
+        QVERIFY(openSftp);
+        QVERIFY(clickItem(window, openSftp));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        const QString target = fakeDirectory.filePath(QStringLiteral("download.scd"));
+        transfer->transfer(QStringLiteral("host"), 22, QStringLiteral("operator"), {},
+                           QStringLiteral("/files/source.scd"), target, false);
+        QVERIFY(transfer->busy());
+        QTRY_VERIFY(QFile::exists(ready)); // The fake process is running, beyond asynchronous preparation.
+        auto *cancel = findVisualItem(window->contentItem(), QStringLiteral("btn_sftp_cancel"));
+        auto *badge = findVisualItem(window->contentItem(), QStringLiteral("lbl_services_status"));
+        QVERIFY(cancel && badge);
+        QVERIFY(cancel->isEnabled());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(transfer->busy());
+        QVERIFY(badge->isVisible());
+        QCOMPARE(badge->property("text").toString(), QStringLiteral("…"));
+        imports.closeProject();
+        QVERIFY(imports.hasProject());
+        QCOMPARE(imports.projectDirectory(), directory.path());
+        QVERIFY(!imports.error().isEmpty());
+        imports.openProject(QUrl::fromLocalFile(second.path()));
+        QCOMPARE(imports.projectDirectory(), directory.path());
+        QVERIFY(transfer->busy());
+        QVERIFY(!window->close());
+        QVERIFY(window->isVisible());
+        auto *message = window->findChild<QObject *>(QStringLiteral("dlg_workflow_message"));
+        QVERIFY(message && message->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(message, "close"));
+        QVERIFY(clickItem(window, services));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QVERIFY(clickItem(window, openSftp));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(cancel->isEnabled());
+        QVERIFY(clickItem(window, cancel));
+        QTRY_VERIFY(!transfer->busy());
+        QVERIFY(!transfer->failed());
+        QVERIFY(!transfer->message().isEmpty());
+        QCOMPARE(transfer->statusText(), QStringLiteral("已取消"));
+        QVERIFY(!QFileInfo::exists(target));
+        QTRY_VERIFY(transfer->canTransfer());
+        imports.openProject(QUrl::fromLocalFile(second.path()));
+        QTRY_VERIFY(!imports.busy());
+        QCOMPARE(imports.projectDirectory(), second.path());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        // Opening the next project also starts asynchronous channel/report snapshot reads.
+        QTRY_VERIFY(!imports.network()->property("busy").toBool());
+        QTRY_VERIFY(!imports.report()->property("busy").toBool());
+        QVERIFY(window->close());
+        QCOMPARE(warnings.size(), 0);
+    }
+    void fileTransferStatus_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("expectedStatus");
+        QTest::addColumn<bool>("expectedFailed");
+        QTest::newRow("successful-download") << QStringLiteral("download") << QStringLiteral("已完成") << false;
+        QTest::newRow("process-failure") << QStringLiteral("failure") << QStringLiteral("失败") << true;
+        QTest::newRow("missing-client") << QStringLiteral("missing") << QStringLiteral("失败") << true;
+        QTest::newRow("invalid-parameters") << QStringLiteral("invalid") << QStringLiteral("失败") << true;
+    }
+    void fileTransferStatus()
+    {
+        QFETCH(QString, mode);
+        QFETCH(QString, expectedStatus);
+        QFETCH(bool, expectedFailed);
+        QTemporaryDir directory;
+        const QByteArray previousPath = qgetenv("PATH");
+        const QByteArray previousMode = qgetenv("PMG_QML_SFTP_MODE");
+        auto restoreEnvironment = qScopeGuard([&] {
+            qputenv("PATH", previousPath);
+            if (previousMode.isNull()) qunsetenv("PMG_QML_SFTP_MODE");
+            else qputenv("PMG_QML_SFTP_MODE", previousMode);
+        });
+        if (mode == QStringLiteral("download") || mode == QStringLiteral("failure")) {
+#ifdef Q_OS_WIN
+            const QString program = directory.filePath(QStringLiteral("sftp.exe"));
+#else
+            const QString program = directory.filePath(QStringLiteral("sftp"));
+#endif
+            QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), program));
+            QVERIFY(QFile::setPermissions(program, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+            qputenv("PATH", directory.path().toLocal8Bit() + QDir::listSeparator().toLatin1() + previousPath);
+        } else {
+            qputenv("PATH", directory.path().toLocal8Bit());
+        }
+        qputenv("PMG_QML_SFTP_MODE", mode.toUtf8());
+        ImportPageState imports;
+        auto *transfer = qobject_cast<FileTransferState *>(imports.fileTransfer());
+        QVERIFY(transfer);
+        QSignalSpy changed(transfer, &FileTransferState::changed);
+        QCOMPARE(transfer->statusText(), QStringLiteral("待传输"));
+        QVERIFY(!transfer->failed());
+        QVERIFY(transfer->canTransfer());
+        const QString target = directory.filePath(QStringLiteral("download.scd"));
+        // A previous input error must be cleared when a fresh, valid attempt starts.
+        transfer->transfer(QStringLiteral("bad host"), 22, QStringLiteral("operator"), {},
+                           QStringLiteral("/source"), target, false);
+        QVERIFY(transfer->failed());
+        QCOMPARE(transfer->statusText(), QStringLiteral("失败"));
+        const QString inputError = transfer->message();
+        QVERIFY(!inputError.isEmpty());
+        transfer->transfer(QStringLiteral("host"), mode == QStringLiteral("invalid") ? 0 : 22,
+                           QStringLiteral("operator"), {}, QStringLiteral("/source"), target, false);
+        if (mode == QStringLiteral("download") || mode == QStringLiteral("failure")) {
+            QVERIFY(transfer->busy());
+            QVERIFY(!transfer->failed());
+            QCOMPARE(transfer->statusText(), QStringLiteral("传输中"));
+            QVERIFY(transfer->message() != inputError);
+        }
+        QTRY_VERIFY(!transfer->busy());
+        QCOMPARE(transfer->statusText(), expectedStatus);
+        QCOMPARE(transfer->failed(), expectedFailed);
+        QVERIFY(!transfer->message().isEmpty());
+        QVERIFY(transfer->canTransfer());
+        QVERIFY(changed.size() >= 2);
+        if (mode == QStringLiteral("download")) {
+            QFile output(target);
+            QVERIFY(output.open(QIODevice::ReadOnly));
+            QCOMPARE(output.readAll(), QByteArray("remote source"));
+        } else {
+            QVERIFY(!QFileInfo::exists(target));
+        }
+        if (mode == QStringLiteral("missing"))
+            QVERIFY(transfer->message().contains(QStringLiteral("未找到系统 OpenSSH sftp")));
+    }
+    void reportExportBlocksFileTransfer()
+    {
+        QTemporaryDir directory;
+        QTemporaryDir output;
+        QVERIFY(createProject(directory.path(), QStringLiteral("报告传输互斥测试站"), true, true));
+        QVERIFY(executeSql(directory.path(), QStringLiteral(
+            "UPDATE point_mapping SET check_status='PASS',last_test_time='2026-10-09 12:00:00',"
+            "test_value_sent='合',test_value_recv='合',acceptor_name='本地操作员',channel_results='远动机 1' "
+            "WHERE scd_point_id IS NOT NULL")));
+        ImportPageState imports;
+        imports.openProject(QUrl::fromLocalFile(directory.path()));
+        QTRY_VERIFY(!imports.busy());
+        QVERIFY(imports.hasProject());
+        auto *report = qobject_cast<ReportPageState *>(imports.report());
+        auto *transfer = qobject_cast<FileTransferState *>(imports.fileTransfer());
+        QVERIFY(report && transfer);
+        report->refresh();
+        QTRY_VERIFY(report->canExport());
+        QVERIFY(transfer->canTransfer());
+        QSignalSpy changed(transfer, &FileTransferState::changed);
+        const QString path = output.filePath(QStringLiteral("report.xlsx"));
+        report->exportReport(QUrl::fromLocalFile(path));
+        QVERIFY(report->exporting());
+        QVERIFY(!transfer->canTransfer());
+        QVERIFY(transfer->unavailableReason().contains(QStringLiteral("报告")));
+        QVERIFY(transfer->unavailableReason().contains(QStringLiteral("封存导出")));
+        const int changedWhileExporting = changed.size();
+        QVERIFY(changedWhileExporting > 0);
+        transfer->transfer(QStringLiteral("host"), 22, QStringLiteral("operator"), {},
+                           QStringLiteral("/source"), output.filePath(QStringLiteral("download.scd")), false);
+        QVERIFY(!transfer->busy());
+        QCOMPARE(transfer->message(), transfer->unavailableReason());
+        QTRY_VERIFY(!report->exporting());
+        QVERIFY2(QFileInfo::exists(path), qPrintable(report->message()));
+        QVERIFY(QFileInfo::exists(path + QStringLiteral(".sha256.json")));
+        QVERIFY(transfer->canTransfer());
+        QVERIFY(transfer->unavailableReason().isEmpty());
+        QVERIFY(changed.size() > changedWhileExporting);
     }
     void readOnlyProjectOverview()
     {
@@ -751,5 +1150,33 @@ private slots:
         }
     }
 };
-QTEST_MAIN(QmlShellTest)
+int main(int argc, char **argv)
+{
+    // Reuse this executable as a deterministic OpenSSH process substitute; no network is accessed.
+    if (argc > 1 && QByteArray(argv[1]) == "-b" && qEnvironmentVariableIsSet("PMG_QML_SFTP_MODE")) {
+        QCoreApplication app(argc, argv);
+        QFile input;
+        if (!input.open(stdin, QIODevice::ReadOnly)) return 10;
+        const QByteArray batch = input.readAll();
+        if (!batch.startsWith("get ") || !app.arguments().contains(QStringLiteral("-oStrictHostKeyChecking=yes"))) return 11;
+        const QString mode = qEnvironmentVariable("PMG_QML_SFTP_MODE");
+        if (mode == QStringLiteral("failure")) return 1;
+        if (mode == QStringLiteral("wait")) {
+            QFile ready(qEnvironmentVariable("PMG_QML_SFTP_READY"));
+            if (!ready.open(QIODevice::WriteOnly) || ready.write(batch) != batch.size()) return 12;
+            ready.close();
+            return app.exec(); // Remain in flight until the tested cancel path terminates the process.
+        }
+        if (mode != QStringLiteral("download")) return 13;
+        const auto match = QRegularExpression(QStringLiteral("get \"[^\"]+\" \"([^\"]+)\"\\n"))
+                               .match(QString::fromUtf8(batch));
+        if (!match.hasMatch()) return 14;
+        QFile output(match.captured(1));
+        if (!output.open(QIODevice::WriteOnly) || output.write("remote source") != 13) return 15;
+        return 0;
+    }
+    QGuiApplication app(argc, argv);
+    QmlShellTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "qmlshelltest.moc"

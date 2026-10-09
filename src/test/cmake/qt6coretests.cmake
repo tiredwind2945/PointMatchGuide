@@ -23,6 +23,7 @@ set(PMG_QT6_CORE_TEST_SOURCES
     platform/privilege/privilegedsockettransfer.cpp
     platform/timesync/iec61850timesyncservice.cpp
     store/metadata/configstore.cpp store/metadata/passwordsecurity.cpp
+    store/metadata/reacceptancestore.cpp
     store/metadata/projectstore.cpp store/pointdata/iedstore.cpp
     store/pointdata/pointtablestore.cpp store/pointdata/mappingstore.cpp
     store/configuration/channelconfigstore.cpp

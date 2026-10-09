@@ -41,11 +41,12 @@ public:
     bool updateMappingCheckStatus(int mappingId, const QString &status);
     bool resetMappingTestResult(int mappingId);
     bool updateMappingNotes(int mappingId, const QString &notes);
-    /// 写回对点测试结果（状态/发送值/接收值/误差/时间）
+    /// 写回对点测试结果（状态/发送值/接收值/误差/时间）。
+    /// ownTransaction=false 时调用方必须已开启事务并负责提交；失败仍回滚整个事务。
     bool updateMappingTestResult(int mappingId, const QString &status,
                                  const QString &sent, const QString &recv, double error,
                                  const QString &reason = QString(),
-                                 const PointAcceptanceMetadata &metadata = {});
+                                 const PointAcceptanceMetadata &metadata = {}, bool ownTransaction = true);
     /// 删除单条映射
     bool deletePointMapping(int mappingId);
     /// 删除指定工程的映射，供导入事务感知并回滚清理失败。

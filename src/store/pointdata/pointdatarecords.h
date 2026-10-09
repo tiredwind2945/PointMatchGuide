@@ -129,6 +129,7 @@ struct PointMappingRecord
     int masterAsdu = 0;
     double masterRatio = 1.0;
     QString rcdReference;
+    bool rcdComposite = false; // Point definition, independent of acceptance execution.
     QString iedName;
 };
 

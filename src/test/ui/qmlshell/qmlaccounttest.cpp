@@ -1,7 +1,9 @@
+#include "projectdata/report/staticreportexport.h"
 #include "ui/qml/accountstate.h"
 #include "ui/qml/importpagestate.h"
 #include "ui/qml/mappingpagestate.h"
 #include "ui/qml/filecomparisonstate.h"
+#include "ui/qml/filetransferstate.h"
 #include "ui/qml/preacceptancestate.h"
 #include "ui/qml/masterstationpointmatchstate.h"
 #include "ui/qml/sequencemanualstate.h"
@@ -24,6 +26,7 @@
 #include <QQuickStyle>
 #include <QStandardPaths>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QtTest>
@@ -135,6 +138,58 @@ private slots:
         state.confirmOperation(password());QTRY_VERIFY_WITH_TIMEOUT(!state.busy(),15000);QCOMPARE(calls,1);
         state.setLogoutGuard([]{return false;});state.logout();QVERIFY(state.authenticated());
         state.setLogoutGuard([]{return true;});state.logout();QTRY_VERIFY(!state.busy());QVERIFY(!state.authenticated());
+    }
+    void fileTransferAvailabilityAndAuthorization(){
+        QTemporaryDir directory;QVERIFY(directory.isValid());
+        const auto previousName=QCoreApplication::applicationName();
+        const auto previousPath=qgetenv("PATH");
+        auto restore=qScopeGuard([&]{
+            QCoreApplication::setApplicationName(previousName);
+            if(previousPath.isNull())qunsetenv("PATH");else qputenv("PATH",previousPath);
+        });
+        QCoreApplication::setApplicationName("QmlAccountTransfer-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+        // A missing client proves the authorized callback reached startup without any network or child process.
+        qputenv("PATH",directory.path().toLocal8Bit());
+        QVERIFY(QStandardPaths::findExecutable("sftp").isEmpty());
+        ImportPageState imports;
+        auto *accounts=imports.accounts();
+        auto *transfer=qobject_cast<FileTransferState*>(imports.fileTransfer());QVERIFY(transfer);
+        const auto target=directory.filePath("download.scd");
+        const auto request=[&]{transfer->transfer("host",22,"operator",{},"/source.scd",target,false);};
+        accounts->initialize();QTRY_VERIFY_WITH_TIMEOUT(accounts->initialized()&&!accounts->busy(),15000);
+        QVERIFY(!transfer->canTransfer());QVERIFY(transfer->unavailableReason().contains("登录"));
+        request();QCOMPARE(transfer->message(),transfer->unavailableReason());
+        QVERIFY(!accounts->pending());QVERIFY(!transfer->busy());
+        accounts->login("admin","admin123");QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        QVERIFY(accounts->mustChangePassword());QVERIFY(!transfer->canTransfer());
+        QVERIFY(transfer->unavailableReason().contains("初始密码"));
+        accounts->changePassword("admin123",password());QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),20000);
+        QTRY_VERIFY(transfer->canTransfer());QVERIFY(transfer->unavailableReason().isEmpty());
+        accounts->addUser("viewer",password(),"只读用户");QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        accounts->logout();QTRY_VERIFY(!accounts->busy());QVERIFY(!accounts->authenticated());
+        accounts->login("viewer",password());QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        QVERIFY(accounts->ready());QVERIFY(!transfer->canTransfer());
+        QVERIFY(transfer->unavailableReason().contains("权限"));
+        request();QCOMPARE(transfer->message(),transfer->unavailableReason());
+        QVERIFY(!accounts->pending());QVERIFY(!transfer->busy());QVERIFY(!QFileInfo::exists(target));
+        accounts->logout();QTRY_VERIFY(!accounts->busy());
+        accounts->login("admin",password());QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        QTRY_VERIFY(transfer->canTransfer());
+        request();QVERIFY(accounts->pending());QVERIFY(!transfer->canTransfer());
+        QVERIFY(transfer->unavailableReason().contains("授权"));
+        QVERIFY(!transfer->busy());QVERIFY(!transfer->failed());
+        accounts->confirmOperation("incorrect");QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        QVERIFY(accounts->pending());QVERIFY(!transfer->canTransfer());
+        QVERIFY(!transfer->busy());QVERIFY(!transfer->failed());QVERIFY(!QFileInfo::exists(target));
+        accounts->cancelOperation();QTRY_VERIFY(!accounts->busy());QVERIFY(!accounts->pending());
+        QTRY_VERIFY(transfer->canTransfer());
+        accounts->confirmOperation(password());QVERIFY(!transfer->failed());
+        request();QVERIFY(accounts->pending());
+        accounts->confirmOperation(password());QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);
+        QVERIFY(!accounts->pending());QVERIFY(!transfer->busy());QVERIFY(transfer->failed());
+        QCOMPARE(transfer->statusText(),QString("失败"));
+        QVERIFY(transfer->message().contains("未找到系统 OpenSSH sftp"));
+        QVERIFY(transfer->canTransfer());QVERIFY(!QFileInfo::exists(target));
     }
     void corruptedStoreFailsClosed(){
         QTemporaryDir dir;auto path=dir.filePath("config.db");QFile file(path);QVERIFY(file.open(QIODevice::WriteOnly));file.write("not a database");file.close();
@@ -279,6 +334,17 @@ private slots:
         accounts->confirmOperation(password());QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);QTRY_VERIFY_WITH_TIMEOUT(!report->busy(),15000);
         QCOMPARE(report->exportedPath(),destination);
         QFile manifest(destination+".sha256.json");QVERIFY(manifest.open(QIODevice::ReadOnly));const auto object=QJsonDocument::fromJson(manifest.readAll()).object();QCOMPARE(object.value("signed_by").toString(),QString("admin"));
+        auto *validation=qobject_cast<ValidationPageState*>(imports.validation());
+        QTRY_VERIFY(validation->canStart());validation->start();QTRY_VERIFY(!validation->running());QVERIFY(validation->canExport());
+        const auto staticPath=reportFixture.source.filePath("static.xlsx");
+        validation->exportReport(0,QUrl::fromLocalFile(staticPath));QVERIFY(accounts->pending());QVERIFY(!QFileInfo::exists(staticPath));
+        accounts->confirmOperation("wrong");QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);QVERIFY(!QFileInfo::exists(staticPath));
+        accounts->confirmOperation(password());QTRY_VERIFY_WITH_TIMEOUT(!accounts->busy(),15000);QTRY_VERIFY(!validation->exporting());
+        QVERIFY(PointMatchReportExport::verify(staticPath,accounts->configPath()).isEmpty());
+        QFile staticManifest(staticPath+".sha256.json");QVERIFY(staticManifest.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(staticManifest.readAll()).object().value("signed_by").toString(),QString("admin"));
+        TableReport denied;denied.title="denied";denied.headers={"result"};denied.rows={{"PASS"}};
+        QVERIFY(!StaticReportExport::write(denied,reportFixture.source.filePath("unsigned.xlsx"),accounts->configPath()).isEmpty());
         const auto audit=run(accounts->configPath(),AccountRequest::List,accounts->identity()).audit;
         int sealed=0;for(const auto &entry:audit)if(entry.action=="SEAL_REPORT"||entry.action=="SIGN_REPORT"){QCOMPARE(entry.userId,accounts->identity().id);QCOMPARE(entry.username,QString("admin"));++sealed;}QVERIFY(sealed>=2);
         QVERIFY(PointMatchReportExport::verify(destination,accounts->configPath()).isEmpty());

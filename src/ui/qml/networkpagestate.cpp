@@ -61,12 +61,18 @@ NetworkPageState::NetworkPageState(ImportPageState *imports, RecoveryReader reco
                         m_message = QStringLiteral("104 通道 %1：%2").arg(i + 1).arg(error.message); emit changed();
                     });
                     connect(client, &Client104::yxDataReceived, this, [this, i](quint32 ioa, bool value, quint8 quality, const QDateTime &ts) {
+                        if (m_clients[i]->isConnected()) emit channelYx(i, ioa, value, quality, ts);
                         if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentYx(ioa, value, quality, ts);
                     });
                     connect(client, &Client104::ycDataReceived, this, [this, i](quint32 ioa, float value, quint8 quality, const QDateTime &ts) {
+                        if (m_clients[i]->isConnected()) emit channelYc(i, ioa, value, quality, ts);
                         if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentYc(ioa, value, quality, ts);
                     });
+                    connect(client, &Client104::generalInterrogationFinished, this, [this,i](quint64 id,const PowerComm::Error &error) {
+                        emit channelInterrogationFinished(i,id,!error.isError(),error.message);
+                    });
                     connect(client, &Client104::pointSampleReceived, this, [this, i](const PowerComm::Iec104::PointSample &sample) {
+                        if (m_clients[i]->isConnected()) emit channelSample(i,sample);
                         if (i == m_config.client.activeChannel && m_clients[i]->isConnected()) emit currentSample(sample);
                     });
                 }
@@ -193,7 +199,7 @@ QVariantList NetworkPageState::channels() const
     for (int i = 0; i < 4; ++i) {
         const auto c = m_config.client.channels.value(i);
         const auto state = m_clients[i] ? m_clients[i]->state() : Client104::Disconnected;
-        rows.append(QVariantMap{{"enabled", c.enabled}, {"ip", c.remoteIp},
+        rows.append(QVariantMap{{"enabled", c.enabled}, {"ip", c.remoteIp}, {"connected", state == Client104::Connected},
             {"status", state == Client104::Connected ? "已连接" : state == Client104::Connecting ? "连接中" : "未连接"}});
     }
     return rows;
@@ -500,4 +506,10 @@ void NetworkPageState::finishStopServices()
     for (auto *client : m_clients) if (client) client->disconnect();
     if (m_server) m_server->stopServer();
     m_network.stopTimeSync(); emit changed();
+}
+
+quint64 NetworkPageState::requestInterrogation(int channel)
+{
+    if(channel<0 || channel>=4 || !m_config.client.channels[channel].enabled || !m_clients[channel])return 0;
+    return m_clients[channel]->requestGeneralInterrogation();
 }

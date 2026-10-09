@@ -7,6 +7,9 @@ struct PreAcceptanceRun
 {
     int id = 0, channel = 0;
     QString state, operatorName, endpoint;
+    QVariantList channels; // {channel, endpoint}：本批次参与通道，控制仍使用 channel。
+    int comparisonWindowMs = 1000;
+    double ycTolerancePct = 0.1;
     QDateTime startedAt, finishedAt;
     QVector<MasterPointRecord> points;
     QVariantList files;
@@ -14,7 +17,7 @@ struct PreAcceptanceRun
 };
 struct PreAcceptanceEvent
 {
-    int sequence = 0, type = 0;
+    int sequence = 0, type = 0, channel = 0;
     quint32 ioa = 0;
     QString kind = "RECEIVE", value, note;
     quint8 quality = 0;
@@ -34,6 +37,7 @@ struct PreAcceptanceSnapshot
     QVector<MasterPointRecord> points;
     QVariantList files;
     PreAcceptanceRun run;
+    QVector<PreAcceptanceRun> resumableRuns;
     QVector<PreAcceptanceEvent> events;
     QVector<PreAcceptanceConfirmation> confirmations;
 };

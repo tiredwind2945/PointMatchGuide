@@ -1,3 +1,8 @@
+#include "store/metadata/reacceptancestore.h"
+#include "projectdata/report/staticreportexport.h"
+#include "pointmatch/report/pointmatchreportexport.h"
+#include "report/reportintegrity.h"
+#include "ui/qml/accountstate.h"
 #include "test/projectdata/qmlimportfixture.h"
 #include "ui/qml/importpagestate.h"
 #include "ui/qml/preacceptancestate.h"
@@ -27,12 +32,17 @@
 #include <QStandardPaths>
 #include <QAbstractItemModelTester>
 #include <QSignalSpy>
+#include <limits>
 #include <xlsxcell.h>
 
 class AcceptanceTransport final : public PointMatchTransport
 {
 public:
     bool connected = true;
+    QVariantList multiChannels;
+    bool hasChannelSamples() const override { return !multiChannels.isEmpty(); }
+    QVariantList acceptanceChannels() const override
+    { return multiChannels.isEmpty() ? PointMatchTransport::acceptanceChannels() : multiChannels; }
     bool is104Connected() const override { return connected; }
     int commonAddress() const override { return 1; }
     bool is61850ServerRunning() const override { return false; }
@@ -132,6 +142,238 @@ class QmlEngineeringWorkflowTest final : public QObject
     }
 private slots:
     void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+
+    void multiChannelPolicyAndFrozenEvidence()
+    {
+        auto run=beginRequest().run;
+        MasterPointRecord point; point.pointType=1; point.ioa=7; point.name="遥信";
+        run.points={point};
+        QVector<PreAcceptanceEvent> events;
+        const auto now=QDateTime::currentDateTimeUtc();
+        for (int i=0;i<4;++i) {
+            run.channels.append(QVariantMap{{"channel",i},{"endpoint",QString("host%1").arg(i)}});
+            auto e=sample(i+1);e.channel=i;e.receivedAt=now.addMSecs(i);e.protocolTime=now;
+            events.append(e);
+        }
+        QVERIFY(PreAcceptancePolicy::validateRun(run).isEmpty());
+        auto c=verdict();c.sampleSequence=4;
+        QVERIFY(PreAcceptancePolicy::validateConfirmation(run,events,c).isEmpty());
+        auto missing=events;missing.removeLast();
+        QVERIFY(PreAcceptancePolicy::validateConfirmation(run,missing,c).size()>0);
+        auto mismatch=events;mismatch[0].value="0";
+        QVERIFY(PreAcceptancePolicy::validateConfirmation(run,mismatch,c).contains("不一致"));
+        mismatch=events;mismatch[0].quality=0x80;
+        QVERIFY(PreAcceptancePolicy::validateConfirmation(run,mismatch,c).contains("品质"));
+        mismatch=events;mismatch[0].protocolTime=now.addMSecs(-1001);
+        QVERIFY(PreAcceptancePolicy::validateConfirmation(run,mismatch,c).contains("时标"));
+        mismatch=events;mismatch[0].receivedAt=now.addMSecs(-1001);
+        QVERIFY(PreAcceptancePolicy::validateConfirmation(run,mismatch,c).contains("时间"));
+        mismatch=events;for(auto &e:mismatch)e.protocolTime={};
+        QVERIFY(PreAcceptancePolicy::validateConfirmation(run,mismatch,c).isEmpty());
+        // 后续坏样本不改写已引用的四路证据。
+        auto late=events[0];late.sequence=5;late.value="0";events.append(late);
+        QVERIFY(PreAcceptancePolicy::validateConfirmation(run,events,c).isEmpty());
+        const auto report=PreAcceptanceReportBuilder::build("工程",run,events,{c});
+        QVERIFY(report.rows[0].channelResults.contains("通道 4"));
+        QVERIFY(!report.rows[0].channelResults.contains("值=0"));
+        QVERIFY(report.rows[0].actionTime.contains("通道 4"));
+        QCOMPARE(report.auditRows[3].last(),QString("4"));
+        QTemporaryDir output; QVERIFY(output.isValid()); QString error;
+        const auto xlsx=output.filePath("multi.xlsx"), pdf=output.filePath("multi.pdf");
+        QVERIFY2(ReportExcelWriter::write(report,xlsx,&error),qPrintable(error));
+        QXlsx::Document workbook(xlsx);QVERIFY(workbook.load());
+        QVERIFY(workbook.selectSheet("人工预验收明细"));
+        QVERIFY(workbook.read(2,12).toString().contains("通道 4"));
+        QVERIFY(workbook.read(2,13).toString().contains("通道 4"));
+        QVERIFY(workbook.selectSheet("接收与命令记录"));
+        QCOMPARE(workbook.read(5,11).toString(),QString("4"));
+        QVERIFY2(ReportPdfWriter::write(report,pdf,&error),qPrintable(error));
+        const auto capture=qEnvironmentVariable("PMG_MULTICHANNEL_REPORT");
+        if(!capture.isEmpty()) { QVERIFY(QFile::copy(pdf,capture+".pdf")); QVERIFY(QFile::copy(xlsx,capture+".xlsx")); }
+
+        run.channels.append(run.channels[0]);
+        QVERIFY(!PreAcceptancePolicy::validateRun(run).isEmpty());
+        run.channels.removeLast();run.ycTolerancePct=std::numeric_limits<double>::quiet_NaN();
+        QVERIFY(!PreAcceptancePolicy::validateRun(run).isEmpty());
+    }
+    void multiChannelAnalogAndCommands()
+    {
+        auto run=beginRequest().run;
+        run.channels={QVariantMap{{"channel",0},{"endpoint","a"}},QVariantMap{{"channel",1},{"endpoint","b"}}};
+        auto a=sample(1,2),b=sample(2,2);b.channel=1;a.value="0";b.value="0.001";
+        QVERIFY(PreAcceptancePolicy::compare(run,{a,b},2,7,2).consistent);
+        b.value="0.0011";QVERIFY(!PreAcceptancePolicy::compare(run,{a,b},2,7,2).consistent);
+        b.value="nan";QVERIFY(!PreAcceptancePolicy::compare(run,{a,b},2,7,2).consistent);
+        a.value="-100";b.value="-100.05";QVERIFY(PreAcceptancePolicy::compare(run,{a,b},2,7,2).consistent);
+        a.kind="COMMAND";a.type=3;a.value="1";
+        QVERIFY(PreAcceptancePolicy::compare(run,{a},3,7,1).consistent);
+        a.channel=1;QVERIFY(!PreAcceptancePolicy::validateEvent(run,a).isEmpty());
+    }
+    void multiChannelPersistenceAndRejection()
+    {
+        ProjectFixture f;QVERIFY(prepare(f));
+        auto request=beginRequest();
+        for(int i=0;i<4;++i)request.run.channels.append(QVariantMap{{"channel",i},{"endpoint",QString("host%1").arg(i)}});
+        const auto started=PreAcceptanceRepository::write(f.directory.path(),request);
+        QVERIFY2(started.error.isEmpty(),qPrintable(started.error));
+        request={};request.runId=started.runId;
+        for(int i=0;i<4;++i){auto e=sample(i+1);e.channel=i;request.events.append(e);}
+        auto c=verdict();c.sampleSequence=4;request.confirmations={c};
+        QVERIFY(PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        PreAcceptanceStore store;store.setDatabase(f.db);
+        QCOMPARE(store.run(started.runId,nullptr).channels.size(),4);
+        QCOMPARE(store.events(started.runId,nullptr)[3].channel,3);
+        QSqlQuery q(f.db);QVERIFY(!q.exec("UPDATE master_simulation_run SET channels_json='[]'"));
+        request.events={sample(5)};request.events[0].channel=4;request.confirmations={};
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        QCOMPARE(store.events(started.runId,nullptr).size(),4);
+        request.events={sample(5)};request.events[0].value="0";c.sampleSequence=5;request.confirmations={c};
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        QCOMPARE(store.events(started.runId,nullptr).size(),4); // 事件与失败确认同事务回滚
+    }
+    void qmlMultiChannelAcceptanceAndNonCurrentDisconnect()
+    {
+        ProjectFixture f;QVERIFY(prepare(f));
+        AcceptanceTransport transport;
+        for(int i=0;i<4;++i)transport.multiChannels.append(QVariantMap{{"channel",i},{"endpoint",QString("host%1").arg(i)},{"connected",true}});
+        ImportPageState imports(nullptr,nullptr,nullptr,&transport);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto *state=qobject_cast<PreAcceptanceState*>(imports.preAcceptance());
+        QTRY_VERIFY(state->canStart());
+        auto offline=transport.multiChannels[3].toMap();offline["connected"]=false;transport.multiChannels[3]=offline;
+        QVERIFY(!state->canStart());offline["connected"]=true;transport.multiChannels[3]=offline;
+        state->configureComparison(30,0.1);state->start();QTRY_VERIFY(state->active());
+        QAbstractItemModelTester tester(state->table(),QAbstractItemModelTester::FailureReportingMode::QtTest);
+        const auto now=QDateTime::currentDateTimeUtc();
+        emit transport.channelYxReceived(0,7,true,0,now);
+        QTRY_VERIFY(state->alert().contains("缺报"));
+        state->select(0);state->confirm("PASS","现场核对");
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_confirmation").toInt(),0);
+        // 重新四路同步发点，不能用上一次超窗的样本拼成通过。
+        for(int i=0;i<4;++i)emit transport.channelYxReceived(i,7,true,0,now);
+        QTRY_VERIFY(state->canConfirm());state->confirm("PASS","四路核对");
+        QTRY_COMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_confirmation").toInt(),1);
+        QVERIFY(state->alert().isEmpty());
+        offline["connected"]=false;transport.multiChannels[3]=offline;emit transport.channelStateChanged();
+        QTRY_VERIFY(!state->active());
+        QCOMPARE(f.scalar("SELECT state FROM master_simulation_run").toString(),QString("INTERRUPTED"));
+        const auto report=PointMatchReportReader::read(f.directory.path());
+        QVERIFY2(report.error.isEmpty(),qPrintable(report.error));
+        QCOMPARE(report.data.pass,1);QVERIFY(report.data.rows[0].channelResults.contains("通道 4"));
+    }
+    void resumePreservesEvidenceAndRejectsOldSamples()
+    {
+        ProjectFixture f; QVERIFY(prepare(f));
+        auto request = beginRequest();
+        for (int i=0; i<4; ++i) request.run.channels.append(QVariantMap{{"channel",i},{"endpoint",QString("host%1").arg(i)}});
+        auto started = PreAcceptanceRepository::write(f.directory.path(), request);
+        QVERIFY2(started.error.isEmpty(), qPrintable(started.error));
+        PreAcceptanceWrite write; write.runId=started.runId;
+        for (int i=0; i<4; ++i) { auto e=sample(i+1); e.channel=i; write.events.append(e); }
+        auto c=verdict(); c.sampleSequence=4; write.confirmations={c}; write.finishState="INTERRUPTED";
+        QVERIFY(PreAcceptanceRepository::write(f.directory.path(),write).error.isEmpty());
+        const auto available=PreAcceptanceRepository::read(f.directory.path());
+        QCOMPARE(available.resumableRuns.size(),1);
+        request.begin=false; request.resume=true; request.runId=started.runId; request.run.operatorName="继验员";
+        auto changed=request; changed.run.comparisonWindowMs++;
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),changed).error.isEmpty());
+        changed=request; changed.run.channel=1;
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),changed).error.isEmpty());
+        changed=request; changed.run.channels.removeLast();
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),changed).error.isEmpty());
+        auto resumed=PreAcceptanceRepository::write(f.directory.path(),request);
+        QVERIFY2(resumed.error.isEmpty(),qPrintable(resumed.error));
+        QCOMPARE(resumed.runId,started.runId); QCOMPARE(resumed.lastSequence,6);
+        QCOMPARE(resumed.confirmations.size(),1); QCOMPARE(resumed.confirmations[0].operatorName,QString("测试员"));
+        PreAcceptanceStore store; store.setDatabase(f.db); QString error;
+        const auto frozenReport=PreAcceptanceReportBuilder::build("工程",resumed.run,store.events(started.runId,&error),resumed.confirmations);
+        QVERIFY(error.isEmpty()); QCOMPARE(frozenReport.pass,1);
+        QVERIFY(frozenReport.rows[0].channelResults.contains("通道 4"));
+        QVERIFY(!frozenReport.rows[0].channelResults.contains("缺报"));
+        write.events.clear(); write.finishState.clear();
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),write).error.isEmpty()); // old confirmation
+        auto e=sample(7); write.events={e}; c.sampleSequence=7; write.confirmations={c};
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),write).error.isEmpty()); // three old channels
+        write.confirmations.clear();
+        QVERIFY(PreAcceptanceRepository::write(f.directory.path(),write).error.isEmpty());
+        write.events.clear();
+        for (int i=1; i<4; ++i) { auto fresh=sample(7+i); fresh.channel=i; write.events.append(fresh); }
+        c.sampleSequence=10; c.operatorName="继验员"; write.confirmations={c}; write.finishState="INCOMPLETE";
+        QVERIFY(PreAcceptanceRepository::write(f.directory.path(),write).error.isEmpty());
+        const auto report=PointMatchReportReader::read(f.directory.path());
+        QVERIFY2(report.error.isEmpty(),qPrintable(report.error)); QCOMPARE(report.data.pass,1);
+        QCOMPARE(report.data.rows[0].acceptorName,QString("继验员"));
+        bool resumeFound=false;
+        for (const auto& row : report.data.auditRows) resumeFound |= row.contains("RESUME") && row.contains("继验员");
+        QVERIFY(resumeFound);
+        QSqlQuery q(f.db); QVERIFY(!q.exec("DELETE FROM master_simulation_event WHERE kind='LIFECYCLE'"));
+        QVERIFY(q.exec("UPDATE master_point SET ratio=3 WHERE point_type=2"));
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        QVERIFY(q.exec("UPDATE master_point SET ratio=2 WHERE point_type=2"));
+        QVERIFY(q.exec("UPDATE project_file SET version='v2' WHERE file_type=4"));
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+    }
+    void resumeAuditFailureRollsBack()
+    {
+        ProjectFixture f; QVERIFY(prepare(f));
+        auto request=beginRequest(); auto started=PreAcceptanceRepository::write(f.directory.path(),request);
+        QVERIFY(started.error.isEmpty());
+        PreAcceptanceWrite end; end.runId=started.runId; end.finishState="INTERRUPTED";
+        QVERIFY(PreAcceptanceRepository::write(f.directory.path(),end).error.isEmpty());
+        QSqlQuery q(f.db);
+        QVERIFY(q.exec("CREATE TRIGGER reject_resume BEFORE INSERT ON master_simulation_event WHEN NEW.value='RESUME' BEGIN SELECT RAISE(ABORT,'test audit failure'); END"));
+        request.begin=false; request.resume=true; request.runId=started.runId;
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        QCOMPARE(f.scalar("SELECT state FROM master_simulation_run").toString(),QString("INTERRUPTED"));
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_event").toInt(),1);
+        QVERIFY(q.exec("DROP TRIGGER reject_resume"));
+        QVERIFY(PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_event").toInt(),2);
+        QVERIFY(!q.exec("INSERT INTO master_simulation_event(run_id,sequence,point_type,ioa,kind,channel,value,quality,success,received_at,note) VALUES(1,3,1,7,'LIFECYCLE',0,'RESUME',0,1,'now','invalid')"));
+    }
+    void resumeCrashAndCompletedBoundaries()
+    {
+        ProjectFixture f; QVERIFY(prepare(f));
+        auto request=beginRequest(); auto started=PreAcceptanceRepository::write(f.directory.path(),request);
+        QVERIFY(started.error.isEmpty());
+        request.begin=false; request.resume=true; request.runId=started.runId;
+        auto resumed=PreAcceptanceRepository::write(f.directory.path(),request);
+        QVERIFY2(resumed.error.isEmpty(),qPrintable(resumed.error)); QCOMPARE(resumed.lastSequence,2);
+        QCOMPARE(f.scalar("SELECT value FROM master_simulation_event WHERE sequence=1").toString(),QString("RECOVER_INTERRUPTED"));
+        PreAcceptanceWrite end; end.runId=started.runId; end.finishState="COMPLETED";
+        QVERIFY(PreAcceptanceRepository::write(f.directory.path(),end).error.isEmpty());
+        QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        request.runId=999; QVERIFY(!PreAcceptanceRepository::write(f.directory.path(),request).error.isEmpty());
+        QVERIFY(PreAcceptanceRepository::read(f.directory.path()).resumableRuns.isEmpty());
+    }
+    void qmlResumeAfterReopenRequiresFreshChannels()
+    {
+        ProjectFixture f; QVERIFY(prepare(f)); AcceptanceTransport transport;
+        for(int i=0;i<4;++i) transport.multiChannels.append(QVariantMap{{"channel",i},{"endpoint",QString("host%1").arg(i)},{"connected",true}});
+        {
+            ImportPageState imports(nullptr,nullptr,nullptr,&transport);
+            imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+            auto* state=qobject_cast<PreAcceptanceState*>(imports.preAcceptance()); QTRY_VERIFY(state->canStart());
+            state->start(); QTRY_VERIFY(state->active());
+            for(int i=0;i<4;++i) emit transport.channelYxReceived(i,7,true,0,{});
+            state->select(0); QTRY_VERIFY(state->canConfirm()); state->confirm("PASS","原确认");
+            QTRY_COMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_confirmation").toInt(),1);
+            state->finish(); QTRY_VERIFY(!state->active());
+        }
+        ImportPageState imports(nullptr,nullptr,nullptr,&transport);
+        imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        auto* state=qobject_cast<PreAcceptanceState*>(imports.preAcceptance()); QTRY_VERIFY(state->canStart());
+        QCOMPARE(state->resumableRuns().size(),1); state->resume(1); QTRY_VERIFY(state->active());
+        QVERIFY(state->counts().contains("人工通过 1")); state->select(0); state->confirm("PASS","不能复用");
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_confirmation").toInt(),1);
+        emit transport.channelYxReceived(0,7,true,0,{}); state->confirm("PASS","仍然缺报");
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_confirmation").toInt(),1);
+        for(int i=1;i<4;++i) emit transport.channelYxReceived(i,7,true,0,{});
+        QTRY_VERIFY(state->canConfirm()); state->confirm("PASS","恢复后四路确认");
+        QTRY_COMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_confirmation").toInt(),2);
+        state->finish(); QTRY_VERIFY(!state->active());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_run").toInt(),1);
+    }
     void basisAndConfirmationBoundaries()
     {
         MasterPointRecord p;
@@ -210,7 +452,7 @@ private slots:
         QCOMPARE(report.data.pass, 1);
         QCOMPARE(report.data.unexecuted, 3);
         QCOMPARE(report.data.rows[0].name, QString("点1"));
-        QCOMPARE(report.data.auditRows.size(), 2);
+        QCOMPARE(report.data.auditRows.size(), 3);
         QVERIFY(report.data.contextNotes.contains("静态校验已跳过可选 RCD"));
         QString error;
         const auto xlsx = f.source.filePath("acceptance.xlsx");
@@ -221,7 +463,7 @@ private slots:
         QCOMPARE(workbook.read(2, 1).toString(), QString("PASS"));
         QCOMPARE(workbook.read(2, 2).toString(), QString("点1"));
         QVERIFY(workbook.selectSheet("接收与命令记录"));
-        QCOMPARE(workbook.dimension().lastRow(), 3);
+        QCOMPARE(workbook.dimension().lastRow(), 4);
         const auto pdf = f.source.filePath("acceptance.pdf");
         QVERIFY2(ReportPdfWriter::write(report.data, pdf, &error), qPrintable(error));
         QFile pdfFile(pdf);
@@ -318,6 +560,23 @@ private slots:
         r.rcdId = 999;
         QVERIFY(!MappingMaintenance::write(f.directory.path(), r).isEmpty());
     }
+    void extendedVersionComparison() {
+        ProjectFixture f;QVERIFY(f.init());QVERIFY(f.importScd());QString error;FileDifference::RecordMap rcd,master;
+        const auto prepared=EngineeringImportTask::prepare(f.directory.path(),f.rcd(),2);QVERIFY(prepared.isValid());QVERIFY(EngineeringImportTask::commit(prepared.prepared,{}, {0,0,0,0}).committed);
+        QSqlQuery query(f.db);QVERIFY(query.exec("UPDATE point_mapping SET check_status='PASS' WHERE rcd_point_id IS NOT NULL"));
+        QVERIFY(FileDifference::collectRcd(f.rcd(),&rcd,&error));QVERIFY(rcd.contains("YK#30"));QVERIFY(rcd.contains("YT#40"));
+        QVERIFY2(FileDifference::collectMaster(f.master(),&master,&error),qPrintable(error));QVERIFY(!master.isEmpty());
+        FileDifference::RecordMap a{{"point",{{"类型","点"},{"描述","same"}}}},b=a;b["point"]["新增字段"]="new";
+        QVector<FileDifferenceRow> rows;FileDifference::computeDiff(a,b,&rows);QCOMPARE(rows.size(),1);QCOMPARE(rows[0].field,QString("新增字段"));
+        ImportPageState imports;imports.openProject(QUrl::fromLocalFile(f.directory.path()));QTRY_VERIFY(imports.hasProject());
+        auto* state=qobject_cast<FileComparisonState*>(imports.fileComparison());QTRY_VERIFY(!state->busy());
+        const auto oldFile=f.master();QFile input(oldFile);QVERIFY(input.open(QIODevice::ReadOnly));const auto oldCopy=f.write("old.xlsx",input.readAll());input.close();
+        QXlsx::Document workbook(oldFile);QVERIFY(workbook.load());QVERIFY(workbook.selectSheet("遥信"));workbook.write(2,2,"改名");QVERIFY(workbook.save());
+        state->comparePaths(3,oldCopy,oldFile);QTRY_VERIFY(!state->busy());QVERIFY2(state->canExport(),qPrintable(state->message()));QVERIFY(state->table()->rowCount()>0);
+        QVERIFY(!state->reacceptance().isEmpty());const auto count=state->reacceptance().size();
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM point_mapping WHERE check_status='PASS'").toInt(),count);
+        state->comparePaths(3,"/missing.xlsx",oldFile);QTRY_VERIFY(!state->busy());QVERIFY(!state->canExport());QVERIFY(state->reacceptance().isEmpty());
+    }
     void fileDifferenceAndLiteralWorkbook()
     {
         FileDifference::RecordMap a { { "same", { { "类型", "点" }, { "描述", "旧" } } },
@@ -360,6 +619,108 @@ private slots:
         r.headers.clear();
         QVERIFY(!TableReportWriter::write(r, f.source.filePath("empty.xlsx")).isEmpty());
     }
+    void versionReacceptanceImportKinds_data() {
+        QTest::addColumn<int>("type");QTest::newRow("SCD")<<1;QTest::newRow("RCD")<<2;QTest::newRow("pointtable")<<4;
+    }
+    void versionReacceptanceImportKinds() {
+        QFETCH(int,type);ProjectFixture f;QVERIFY(f.init());QVERIFY(f.importScd());
+        BackendVerificationStore backend;backend.setDatabase(f.db);backend.createTables();
+        auto p=EngineeringImportTask::prepare(f.directory.path(),f.rcd(),2);QVERIFY(p.isValid());QVERIFY(EngineeringImportTask::commit(p.prepared,{}, {0,0,0,0}).committed);
+        MappingStore mappings;mappings.setDatabase(f.db);const auto points=mappings.loadPointMappings(1);QVERIFY(!points.isEmpty());
+        PointAcceptanceMetadata metadata;metadata.acceptorName="operator";metadata.acceptanceTime="2026-10-09T10:00:00Z";
+        QVERIFY(mappings.updateMappingTestResult(points.first().id,"PASS","1","1",0,"",metadata));
+        p=EngineeringImportTask::prepare(f.directory.path(),type==1?f.scd():type==2?f.rcd():f.master(),type);QVERIFY(p.isValid());
+        const auto result=EngineeringImportTask::commit(p.prepared,type==1?QVector<int>{0,1}:QVector<int>{},type==4?QVector<int>{0,0,0}:QVector<int>{0,0,0,0});
+        QVERIFY2(result.committed,qPrintable(result.error));
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM reacceptance_task WHERE status='PENDING'").toInt(),1);
+        const auto report=PointMatchReportReader::read(f.directory.path());QVERIFY2(report.error.isEmpty(),qPrintable(report.error));
+        QVERIFY(report.data.contextNotes.join("\n").contains("未完成 1 项"));
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM point_acceptance_record WHERE status='PASS'").toInt(),1);
+    }
+    void versionReacceptanceLifecycle() {
+        ProjectFixture f;QVERIFY(f.init());QVERIFY(f.importScd());
+        PreAcceptanceStore manual;manual.setDatabase(f.db);QVERIFY(manual.createTables());
+        const auto importRcd=[&]{
+            auto p=EngineeringImportTask::prepare(f.directory.path(),f.rcd(),2);
+            if(!p.isValid()){qWarning()<<p.error;return false;}
+            const auto result=EngineeringImportTask::commit(p.prepared,{}, {0,0,0,0});
+            if(!result.committed)qWarning()<<result.error;return result.committed;
+        };
+        QVERIFY(importRcd());
+        MappingStore mappings;mappings.setDatabase(f.db);auto points=mappings.loadPointMappings(1);
+        QVERIFY(!points.isEmpty());const auto point=points.first();
+        PointAcceptanceMetadata metadata;metadata.acceptorName="operator";metadata.acceptanceTime="2026-10-09T10:00:00Z";
+        QVERIFY(mappings.updateMappingTestResult(point.id,"PASS","1","1",0,"",metadata));
+        const auto oldEvidence=f.scalar("SELECT MAX(id) FROM point_acceptance_record").toLongLong();
+        const auto oldRun=manual.begin(beginRequest().run);QVERIFY(oldRun>0);
+        auto confirmation=verdict();confirmation.sampleSequence=0;QVERIFY(manual.confirm(oldRun,confirmation));
+        QVERIFY(importRcd());QString error;
+        auto tasks=ReacceptanceStore::tasks(f.db,&error);QVERIFY2(error.isEmpty(),qPrintable(error));QCOMPARE(tasks.size(),2);
+        for(const auto &v:tasks)QCOMPARE(v.toMap().value("status").toString(),QString("PENDING"));
+        const int firstTask=tasks.first().toMap().value("id").toInt();
+        QVERIFY(ReacceptanceStore::recordMapping(f.db,oldEvidence));
+        QCOMPARE(f.scalar("SELECT status FROM reacceptance_task WHERE source='mapping'").toString(),QString("PENDING"));
+        // Old batch confirmations cannot discharge a task created for a newer file basis.
+        QVERIFY(manual.confirm(oldRun,confirmation));
+        QCOMPARE(f.scalar("SELECT status FROM reacceptance_task WHERE source='manual'").toString(),QString("PENDING"));
+        const auto newRun=manual.begin(beginRequest().run);QVERIFY(newRun>oldRun);
+        confirmation.status="FAIL";QVERIFY(manual.confirm(newRun,confirmation));
+        QCOMPARE(f.scalar("SELECT status FROM reacceptance_task WHERE source='manual'").toString(),QString("FAIL"));
+        confirmation.status="PASS";QVERIFY(manual.confirm(newRun,confirmation));
+        QCOMPARE(f.scalar("SELECT status FROM reacceptance_task WHERE source='manual'").toString(),QString("PASS"));
+        points=mappings.loadPointMappings(1);int newId=0;
+        for(const auto &p:points)if(p.rcdPointType==point.rcdPointType && p.rcdPointNo==point.rcdPointNo)newId=p.id;
+        QVERIFY(newId>0);QVERIFY(mappings.updateMappingTestResult(newId,"FAIL","1","0",1,"mismatch",metadata));
+        QCOMPARE(f.scalar("SELECT status FROM reacceptance_task WHERE source='mapping'").toString(),QString("FAIL"));
+        QVERIFY(mappings.updateMappingTestResult(newId,"PASS","1","1",0,"",metadata));
+        QCOMPARE(f.scalar("SELECT status FROM reacceptance_task WHERE source='mapping'").toString(),QString("PASS"));
+        QVERIFY(f.scalar("SELECT evidence_id FROM reacceptance_task WHERE source='mapping'").toInt()>0);
+        const auto notes=ReacceptanceStore::reportNotes(f.db,&error).join("\n");QVERIFY(notes.contains("未完成 0 项"));
+        // New versions start a new task even when a previous version passed; unfinished tasks carry forward.
+        QVERIFY(importRcd());QVERIFY(importRcd());
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM reacceptance_task WHERE status='PENDING'").toInt(),2);
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM reacceptance_task WHERE status='SUPERSEDED'").toInt(),2);
+        QVERIFY(f.scalar(QString("SELECT COUNT(*) FROM reacceptance_task WHERE id=%1").arg(firstTask)).toInt()==1);
+        const auto beforeFiles=f.scalar("SELECT COUNT(*) FROM project_file").toInt(),beforeTasks=f.scalar("SELECT COUNT(*) FROM reacceptance_task").toInt();
+        QSqlQuery q(f.db);QVERIFY(q.exec("CREATE TRIGGER fail_retest BEFORE INSERT ON reacceptance_task BEGIN SELECT RAISE(ABORT,'injected'); END"));
+        QVERIFY(!importRcd());QCOMPARE(f.scalar("SELECT COUNT(*) FROM project_file").toInt(),beforeFiles);QCOMPARE(f.scalar("SELECT COUNT(*) FROM reacceptance_task").toInt(),beforeTasks);
+        QVERIFY(q.exec("DROP TRIGGER fail_retest"));
+        QVERIFY(!q.exec("UPDATE reacceptance_task SET basis='[]'"));QVERIFY(!q.exec("DELETE FROM reacceptance_task"));
+        // The persisted ledger is available after reopening, without performing a comparison again.
+        ImportPageState imports;imports.openProject(QUrl::fromLocalFile(f.directory.path()));
+        QTRY_VERIFY(imports.hasProject());QTRY_VERIFY(!imports.busy());
+        auto *comparison=qobject_cast<FileComparisonState*>(imports.fileComparison());QTRY_VERIFY(!comparison->busy());comparison->reload();QTRY_VERIFY(!comparison->busy());
+        QVERIFY(!comparison->retestTasks().isEmpty());QVERIFY(comparison->canExport());
+        const auto path=f.source.filePath("retests.xlsx");comparison->exportReport(QUrl::fromLocalFile(path));QTRY_VERIFY(!comparison->busy());
+        QVERIFY2(PointMatchReportExport::verify(path,imports.accounts()->configPath()).isEmpty(),qPrintable(comparison->message()));
+    }
+    void staticRecordSealing() {
+        ProjectFixture f;QVERIFY(f.init());
+        const auto config=f.source.filePath("audit.db");
+        TableReport report;report.title="静态校验";report.headers={"结论"};report.rows={{"PASS"}};
+        const auto path=f.source.filePath("sealed.xlsx");
+        auto error=StaticReportExport::write(report,path,config);QVERIFY2(error.isEmpty(),qPrintable(error));
+        QVERIFY(PointMatchReportExport::verify(path,config).isEmpty());
+        QVERIFY(!(QFile::permissions(path)&QFile::WriteOwner));
+        QVERIFY(!(QFile::permissions(path+".sha256.json")&QFile::WriteOwner));
+        QVERIFY(!StaticReportExport::write(report,path,config).isEmpty());
+        // A stranded manifest must not be overwritten or paired with a different report.
+        const auto occupied=f.source.filePath("occupied.xlsx");
+        QFile manifest(occupied+".sha256.json");QVERIFY(manifest.open(QIODevice::WriteOnly));manifest.write("existing");manifest.close();
+        QVERIFY(!StaticReportExport::write(report,occupied,config).isEmpty());QVERIFY(!QFileInfo::exists(occupied));
+        // Audit failure withdraws both newly published files.
+        const auto failed=f.source.filePath("failed.xlsx");
+        QVERIFY(!StaticReportExport::write(report,failed,f.source.path()).isEmpty());
+        QVERIFY(!QFileInfo::exists(failed));QVERIFY(!QFileInfo::exists(failed+".sha256.json"));
+        TableReport empty;QVERIFY(!StaticReportExport::write(empty,failed,config).isEmpty());QVERIFY(!QFileInfo::exists(failed));
+        QVERIFY(QFile::setPermissions(path,QFile::ReadOwner|QFile::WriteOwner));
+        QFile changed(path);QVERIFY(changed.open(QIODevice::Append));changed.write("tamper");changed.close();
+        QVERIFY(!PointMatchReportExport::verify(path,config).isEmpty());
+        // Replacing the digest does not replace the independently stored audit evidence.
+        QVERIFY(QFile::setPermissions(path+".sha256.json",QFile::ReadOwner|QFile::WriteOwner));
+        QVERIFY(ReportIntegrity::seal(path,"forged","operator","now"));
+        QVERIFY(ReportIntegrity::verify(path));QVERIFY(!PointMatchReportExport::verify(path,config).isEmpty());
+    }
     void qmlPreAcceptanceConnectionPersistenceAndCloseGuard()
     {
         ProjectFixture f;
@@ -397,7 +758,7 @@ private slots:
         const auto report = PointMatchReportReader::read(f.directory.path());
         QVERIFY2(report.error.isEmpty(), qPrintable(report.error));
         QCOMPARE(report.data.pass, 1);
-        QCOMPARE(report.data.auditRows.size(), 3);
+        QCOMPARE(report.data.auditRows.size(), 4);
     }
     void qmlPersistenceFailureRetainsRecordsAndRetry()
     {
@@ -420,7 +781,8 @@ private slots:
         QVERIFY(q.exec("DROP TRIGGER fail_event"));
         state->retrySave();
         QTRY_VERIFY(!state->active());
-        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_event").toInt(), 1);
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_event WHERE kind='RECEIVE'").toInt(), 1);
+        QCOMPARE(f.scalar("SELECT COUNT(*) FROM master_simulation_event WHERE kind='LIFECYCLE' AND value='INTERRUPTED'").toInt(), 1);
         QCOMPARE(f.scalar("SELECT state FROM master_simulation_run").toString(), QString("INTERRUPTED"));
     }
     void qmlManualCompletionAndValidationExport()
@@ -445,8 +807,9 @@ private slots:
         QTRY_VERIFY(!validation->exporting());
         QXlsx::Document workbook(exportPath);
         QVERIFY(workbook.load());
-        QCOMPARE(workbook.dimension().lastRow(), 11);
-        QCOMPARE(workbook.read(8, 9).toString(), QString("一致"));
+        QCOMPARE(workbook.dimension().lastRow(), 14);
+        QCOMPARE(workbook.read(11, 9).toString(), QString("一致"));
+        QVERIFY(PointMatchReportExport::verify(exportPath,imports.accounts()->configPath()).isEmpty());
         QTRY_VERIFY(state->canStart());
         state->start();
         QTRY_VERIFY(state->active());
@@ -597,15 +960,23 @@ private slots:
         state->exportReport(QUrl::fromLocalFile(report));
         QTRY_VERIFY(!state->busy());
         QVERIFY(QFileInfo::exists(report));
+        QVERIFY(PointMatchReportExport::verify(report,imports.accounts()->configPath()).isEmpty());
         QXlsx::Document book(report);
         QVERIFY(book.load());
-        QCOMPARE(book.dimension().lastRow(), count + 7);
+        QCOMPARE(book.dimension().lastRow(), count + 10);
+        QVERIFY(book.read(6,1).toString().startsWith("报告编号："));
+        QCOMPARE(book.read(7,1).toString(),QString("签署人：本地操作员"));
+        QVERIFY(book.read(8,1).toString().startsWith("签署时间："));
         state->comparePaths(1, a, "/nonexistent.scd");
         QTRY_VERIFY(!state->busy());
-        QVERIFY(state->canExport());
+        // 新比较失败后不得导出上一比较的重验候选，避免把旧结论当作新版本结果。
+        QVERIFY(!state->canExport());
         QVERIFY(state->message().contains("不存在"));
         state->filter("");
-        QCOMPARE(state->table()->rowCount(), count);
+        QCOMPARE(state->table()->rowCount(), 0);
+        QVERIFY(state->reacceptance().isEmpty());
+        state->comparePaths(1,a,b);QTRY_VERIFY(!state->busy());QVERIFY(state->canExport());
+        QCOMPARE(state->table()->rowCount(),count);
     }
 };
 QTEST_MAIN(QmlEngineeringWorkflowTest)

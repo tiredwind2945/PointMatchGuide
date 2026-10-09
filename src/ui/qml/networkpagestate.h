@@ -82,7 +82,7 @@ public:
     void finishStopServices();
     Q_INVOKABLE void confirmNetwork(bool accepted);
     Q_INVOKABLE void restoreNetwork();
-    // Only this chosen client is exposed to later simulation/point-match adapters.
+    quint64 requestInterrogation(int channel);
     PowerComm::Iec104::Iec104Client *currentClient() const;
     PowerComm::Iec61850::Iec61850Server *server() const { return m_server; }
 signals:
@@ -92,6 +92,10 @@ signals:
     void servicesStopRequested();
     void currentFrame(const QByteArray &raw, bool sent);
     void currentEvent(const QString &event);
+    void channelSample(int channel, const PowerComm::Iec104::PointSample &sample);
+    void channelInterrogationFinished(int channel, quint64 requestId, bool success, const QString &reason);
+    void channelYx(int channel, quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
+    void channelYc(int channel, quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
     void currentYx(quint32 ioa, bool value, quint8 quality, const QDateTime &timestamp);
     void currentYc(quint32 ioa, float value, quint8 quality, const QDateTime &timestamp);
     void changed();

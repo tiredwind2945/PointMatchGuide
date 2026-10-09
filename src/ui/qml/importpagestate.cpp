@@ -1,3 +1,4 @@
+#include "filetransferstate.h"
 #include "importpagestate.h"
 #include "mappingpagestate.h"
 #include "preacceptancestate.h"
@@ -36,10 +37,11 @@ QObject *ImportPageState::report() const { return m_report; }
 
 QObject *ImportPageState::preAcceptance() const {return m_preAcceptance;}
 QObject *ImportPageState::mappings() const {return m_mappings;}
+QObject *ImportPageState::fileTransfer() const {return m_fileTransfer;}
 QObject *ImportPageState::fileComparison() const {return m_fileComparison;}
 QObject *ImportPageState::masterPointMatch() const { return m_masterPointMatch; }
 QObject *ImportPageState::sequenceManual() const { return m_sequenceManual; }
-bool ImportPageState::pointMatchBusy() const { return (m_preAcceptance && m_preAcceptance->executing()) || (m_mappings && m_mappings->writing()) || (m_fileComparison && m_fileComparison->exporting()) || (m_validation && m_validation->exporting()) || (m_simulation && m_simulation->busy()) || (m_masterPointMatch && m_masterPointMatch->executing()) || (m_sequenceManual && m_sequenceManual->executing()) || (m_fileContent && m_fileContent->exporting()); }
+bool ImportPageState::pointMatchBusy() const { return (m_fileTransfer && m_fileTransfer->busy()) || (m_preAcceptance && m_preAcceptance->executing()) || (m_mappings && m_mappings->writing()) || (m_fileComparison && m_fileComparison->exporting()) || (m_validation && m_validation->exporting()) || (m_simulation && m_simulation->busy()) || (m_masterPointMatch && m_masterPointMatch->executing()) || (m_sequenceManual && m_sequenceManual->executing()) || (m_fileContent && m_fileContent->exporting()); }
 
 QObject *ImportPageState::simulation() const { return m_simulation; }
 
@@ -59,7 +61,7 @@ ImportPageState::ImportPageState(QObject *parent, PointMatchTransport *masterTra
     connect(m_network, &NetworkPageState::changed, this, &ImportPageState::workflowNavigationChanged);
     connect(m_preAcceptance,&PreAcceptanceState::changed,this,&ImportPageState::busyChanged);
     connect(qobject_cast<MasterStationCommandState*>(m_masterMonitor->commands()),&MasterStationCommandState::executionObserved,m_preAcceptance,&PreAcceptanceState::commandObserved);
-    m_mappings=new MappingPageState(this);m_fileComparison=new FileComparisonState(this);
+    m_mappings=new MappingPageState(this);m_fileComparison=new FileComparisonState(this);m_fileTransfer=new FileTransferState(this);
     connect(m_mappings,&MappingPageState::changed,this,&ImportPageState::busyChanged);
     connect(m_mappings,&MappingPageState::mappingsChanged,this,&ImportPageState::projectChanged);
     connect(m_masterPointMatch, &MasterStationPointMatchState::changed, this, &ImportPageState::busyChanged);
@@ -150,6 +152,7 @@ ImportPageState::~ImportPageState()
     delete m_masterMonitor;
     m_masterMonitor = nullptr;
     delete m_mappings;m_mappings=nullptr;
+    delete m_fileTransfer;m_fileTransfer=nullptr;
     delete m_fileComparison;m_fileComparison=nullptr;
     delete m_fileContent; // Finish file snapshots and exports before destroying the session.
     m_fileContent = nullptr;

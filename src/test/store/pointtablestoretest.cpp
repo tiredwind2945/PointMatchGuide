@@ -119,12 +119,23 @@ int main(int argc, char *argv[])
             && members.value(0).description == QStringLiteral("智能终端B事故总信号"),
             "选择切换不丢失描述");
 
+        QString formulaError;
+        const QMap<QString,QString> formulas{{"DST1","A|B"},{"DST2","!DST1"}};
+        ok &= require(store.replaceRcdExpressions(1,formulas,&formulaError), "保存合成公式");
+        ok &= require(store.loadRcdExpressions(1,&formulaError)==formulas, "嵌套公式原样往返");
+        ok &= require(store.replaceRcdExpressions(2,{{"OTHER","A&B"}},&formulaError), "保存其他工程公式");
+        ok &= require(!store.replaceRcdExpressions(0,formulas,&formulaError), "拒绝非法工程");
+        ok &= require(database.transaction(), "开启公式替换事务");
+        ok &= require(store.replaceRcdExpressions(1,{{"NEW","A&B"}},&formulaError), "替换公式");
+        ok &= require(database.rollback() && store.loadRcdExpressions(1,&formulaError)==formulas, "回滚恢复完整旧公式");
+
         // RCD 重导入只能清理当前工程，不能影响其他工程的顺序任务。
         QString deleteError;
         ok &= require(store.deleteRcdPoints(1, &deleteError) && deleteError.isEmpty(),
                       "删除当前工程 RCD 数据应成功");
         ok &= require(store.loadRcdPoints(1).isEmpty(), "删除当前工程的 RCD 点");
         ok &= require(store.loadRcdMergedMembers(1).isEmpty(), "重导入清理旧参与量及其描述");
+        ok &= require(store.loadRcdExpressions(1,&formulaError).isEmpty() && store.loadRcdExpressions(2,&formulaError).size()==1, "公式按工程清理");
         const auto otherProjectPoints = store.loadRcdPoints(2);
         ok &= require(otherProjectPoints.size() == 1
                           && otherProjectPoints.constFirst().pointNo == 3001,

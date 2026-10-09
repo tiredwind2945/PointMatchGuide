@@ -1,11 +1,20 @@
 #pragma once
 #include "pointmatch/stationremotecheck/core/stationremotecheckdata.h"
+#include <QSet>
+#include <QMap>
+#include <QVariantMap>
 
 struct StationRemoteCheckSnapshot {
     QVector<PointMappingRecord> rows;
     PointMatchConfig parameters;
     QString directory;
     QString channelDescription;
+    QVariantList files;
+    QSet<int> communicationMappingIds;
+    QSet<int> ordinaryYxMappingIds;
+    QSet<int> invertedYxMappingIds;
+    QMap<int, QVariantMap> composites;
+    QVector<PointMappingRecord> protocolPoints;
     QString operatorName = QStringLiteral("本地操作员");
     QString error;
 };

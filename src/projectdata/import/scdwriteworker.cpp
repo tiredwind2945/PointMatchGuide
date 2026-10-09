@@ -1,3 +1,4 @@
+#include "store/metadata/reacceptancestore.h"
 #include "scdwriteworker.h"
 
 #include "projectdata/import/importdatabaseconnection.h"
@@ -84,7 +85,8 @@ void ScdWriteWorker::process()
             emit finished(false, error, 0);
             return;
         }
-        bool writeOk = true;
+        const auto retest = m_fileRegistration.needsRegistration ? ReacceptanceStore::capture(conn, &error) : QVariantList{};
+        bool writeOk = error.isEmpty();
         const auto execSql = [&](const QString &sql, const QString &message) {
             QSqlQuery query(conn);
             if (query.exec(sql))
@@ -92,7 +94,7 @@ void ScdWriteWorker::process()
             error = message + QStringLiteral("：") + query.lastError().text();
             return false;
         };
-        writeOk = execSql(QStringLiteral("DELETE FROM point_mapping"),
+        writeOk = writeOk && execSql(QStringLiteral("DELETE FROM point_mapping"),
                           QStringLiteral("清理旧点映射失败"))
             && execSql(QStringLiteral("DELETE FROM scd_point"),
                        QStringLiteral("清理旧 SCD 点位失败"))
@@ -175,6 +177,7 @@ void ScdWriteWorker::process()
                 error = QStringLiteral("保存 SCD 版本信息失败。");
         }
 
+        if (writeOk && m_fileRegistration.needsRegistration) writeOk = ReacceptanceStore::create(conn, m_fileRegistration.fileType, retest, &error);
         const bool commitOk = writeOk && conn.commit();
         if (!commitOk) {
             if (writeOk)

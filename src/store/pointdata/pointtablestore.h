@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QSqlDatabase>
+#include <QMap>
 #include <QString>
 #include <QVector>
 #include <QMap>
@@ -20,6 +21,10 @@ public:
 
     /// 校验 RCD 导入所需的当前表结构；只诊断，不修改旧库。
     bool validateRcdSchema(QString *error = nullptr) const;
+
+    // 与点表替换共用调用方事务；失败由调用方回滚。
+    bool replaceRcdExpressions(int projectId, const QMap<QString, QString>& expressions, QString* error);
+    QMap<QString, QString> loadRcdExpressions(int projectId, QString* error);
 
     // ---- RCD Point ----
     int saveRcdPoint(int projectId,

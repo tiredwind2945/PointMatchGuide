@@ -15,6 +15,7 @@ StationRemoteCheckEngine::StationRemoteCheckEngine(PointMatchTransport *transpor
     , m_transport(transport)
 {
     m_timeoutTimer.setSingleShot(true);
+    m_intervalTimer.setTimerType(Qt::PreciseTimer);
     m_intervalTimer.setSingleShot(true);
     connect(&m_timeoutTimer, &QTimer::timeout, this, &StationRemoteCheckEngine::onTimeout);
     connect(&m_intervalTimer, &QTimer::timeout, this, &StationRemoteCheckEngine::startNext);

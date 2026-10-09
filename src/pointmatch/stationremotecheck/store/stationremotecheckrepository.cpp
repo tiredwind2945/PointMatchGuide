@@ -1,7 +1,10 @@
+#include "projectdata/matching/gatewaynetworkpolicy.h"
 #include "stationremotecheckrepository.h"
+#include "projectdata/matching/refmatcher.h"
 #include "store/metadata/projectstore.h"
 #include "store/pointdata/pointtablestore.h"
 #include "store/pointdata/mappingstore.h"
+#include "store/pointdata/iedstore.h"
 #include "store/configuration/pointmatchconfigstore.h"
 #include <QDir>
 #include <QFileInfo>
@@ -23,10 +26,19 @@ StationRemoteCheckSnapshot StationRemoteCheckRepository::read(const QString &dir
         if (!db.open() || !db.transaction()) s.error = db.lastError().text();
         else {
             ProjectStore project; project.setDatabase(db); project.readProjectMetadata(&s.error);
+            if(s.error.isEmpty()) for(const auto& file:project.getProjectFiles(0,&s.error))
+                if(file.value("is_current").toBool()) s.files.append(file);
             MappingStore mapping; mapping.setDatabase(db);
             const auto links = s.error.isEmpty() ? mapping.loadPointMappings(1, &s.error) : QVector<PointMappingRecord>{};
             PointTableStore points; points.setDatabase(db);
             const auto rcd = s.error.isEmpty() ? points.loadAllRcdPoints(&s.error) : QVector<RcdPointRecord>{};
+            QVariantMap expressions;
+            if(s.error.isEmpty()){const auto saved=points.loadRcdExpressions(1,&s.error);for(auto it=saved.cbegin();it!=saved.cend();++it)expressions[it.key()]=it.value();}
+            const auto members=s.error.isEmpty()?points.loadRcdMergedMembers(1,&s.error):QVector<RcdMergedMemberRecord>{};
+            IedStore ieds;ieds.setDatabase(db);const auto scd=s.error.isEmpty()?ieds.loadAllScdPoints(&s.error):QVector<ScdPointRecord>{};
+            QVector<RefMatcher::Entry> entries;QHash<int,ScdPointRecord> byId;
+            for(const auto& p:scd){entries.append({p.reference,p.fc,p.iedName,p.ldInst,p.id});byId[p.id]=p;}
+            const RefMatcher::Index index(entries);
             PointMatchConfigStore config; config.setDatabase(db);
             if (s.error.isEmpty()) s.parameters = config.load(1, &s.error);
             QHash<int, PointMappingRecord> byRcd;
@@ -40,7 +52,30 @@ StationRemoteCheckSnapshot StationRemoteCheckRepository::read(const QString &dir
                 row.rcdPointId = p.id; row.rcdPointNo = p.pointNo; row.rcdPointType = p.pointType;
                 row.rcdPointName = p.description.isEmpty() ? p.name : p.description; row.rcdReference = p.reference;
                 s.rows.append(row);
+                if(row.id>0 && p.pointType==1 && p.negative==0 && p.mergedReferences.isEmpty() && p.mergedErrors.isEmpty() && gatewayNetworkTarget(p.reference).isValid())
+                    s.communicationMappingIds.insert(row.id);
+                if(p.pointType==1 && (p.negative==0 || p.negative==1) && p.mergedReferences.isEmpty() && p.mergedErrors.isEmpty()
+                    && RefMatcher::signalKind(p.reference)==RefMatcher::SignalKind::Standard)
+                {
+                    s.ordinaryYxMappingIds.insert(row.id);
+                    if(p.negative==1)s.invertedYxMappingIds.insert(row.id);
+                }
+                if(p.pointType==1 && (!p.mergedReferences.isEmpty() || !p.mergedErrors.isEmpty())) {
+                    QVariantList inputs;QString problem=p.mergedErrors.join(QStringLiteral("；"));
+                    if(p.negative!=0 && p.negative!=1)problem=QStringLiteral("合成输出极性无效。");
+                    for(const auto& m:members)if(m.rcdPointId==p.id) {
+                        const auto match=index.match(m.reference);
+                        if(!match.complete() || RefMatcher::signalKind(m.reference)!=RefMatcher::SignalKind::Standard) {problem=QStringLiteral("子信号没有唯一完整 SCD 映射：%1").arg(m.reference);continue;}
+                        const auto child=byId.value(match.candidates[0].id);
+                        if(child.pointType!=1 || child.fc!="ST") {problem=QStringLiteral("当前仅支持布尔遥信参与量：%1").arg(m.reference);continue;}
+                        inputs.append(QVariantMap{{"alias",m.alias},{"reference",child.reference},{"scdId",child.id},{"ied",child.iedName}});
+                        PointMappingRecord protocol;protocol.scdPointId=child.id;protocol.scdReference=child.reference;protocol.scdPointType=1;protocol.iedName=child.iedName;s.protocolPoints.append(protocol);
+                    }
+                    s.composites[row.id]={{"root",p.reference},{"expressions",expressions},{"inputs",inputs},{"error",problem}};
+                    if(p.negative==1)s.composites[row.id]["inverted"]=true;
+                }
             }
+            s.protocolPoints+=s.rows;
             const auto &c = s.parameters;
             if (s.error.isEmpty() && (c.timeoutMs < 1 || c.timeoutMs > 600000 || c.retryCount < 0 || c.retryCount > 100
                 || c.sendIntervalMs < 0 || c.sendIntervalMs > 600000 || c.timeToleranceSec < 0

@@ -1,3 +1,4 @@
+#include "store/metadata/reacceptancestore.h"
 #include "rcdimportworker.h"
 
 #include "projectdata/import/importdatabaseconnection.h"
@@ -143,8 +144,11 @@ void RcdImportWorker::process()
         int tick = 0;
         bool writeOk = true;
         QString writeError;
-        if (!mapStore.deletePointMappings(m_projectId, &writeError)
-            || !ptStore.deleteRcdPoints(m_projectId, &writeError)) {
+        const auto retest = m_fileRegistration.needsRegistration ? ReacceptanceStore::capture(conn, &writeError) : QVariantList{};
+        writeOk = writeError.isEmpty();
+        if (writeOk && (!mapStore.deletePointMappings(m_projectId, &writeError)
+            || !ptStore.deleteRcdPoints(m_projectId, &writeError)
+            || !ptStore.replaceRcdExpressions(m_projectId, pointTable->mergedExpressions, &writeError))) {
             writeOk = false;
         }
         const auto saveMergedMembers = [&](int rcdPointId,
@@ -173,9 +177,10 @@ void RcdImportWorker::process()
                                  .arg(index + 1).arg(yx.yxNo).arg(m_yxOffset);
                 break;
             }
+            if(rcdYxPolarity(yx.negative)<0){writeOk=false;writeError=QStringLiteral("遥信极性无效，导入回滚。");break;}
             const int rcdPointId = ptStore.saveRcdPoint(
                 m_projectId, index + 1, pointNo, PointType::YX, yx.des, yx.des, yx.alias,
-                yx.reference, yx.negative.toInt(), yx.timeTag, yx.priv,
+                yx.reference, rcdYxPolarity(yx.negative), yx.timeTag, yx.priv,
                 pointTable->mergedErrorsByReference.value(yx.reference), &storeError);
             if (rcdPointId < 0) {
                 writeOk = false;
@@ -280,6 +285,7 @@ void RcdImportWorker::process()
             if (!writeOk)
                 writeError = QStringLiteral("登记 RCD 文件版本失败");
         }
+        if (writeOk && m_fileRegistration.needsRegistration) writeOk = ReacceptanceStore::create(conn, m_fileRegistration.fileType, retest, &writeError);
         const bool commitOk = writeOk && conn.commit();
         if (!commitOk) {
             if (writeOk)

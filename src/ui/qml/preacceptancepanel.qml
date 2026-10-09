@@ -41,11 +41,66 @@ ColumnLayout {
             onClicked: panel.workflow.currentPage = 4
         }
     }
+    RowLayout {
+        visible: panel.state.resumableRuns.length > 0 && !panel.state.active
+        Ui.Combo {
+            id: resumeRun
+            colors: panel.colors
+            objectName: "cmb_preacceptance_resume"
+            Layout.fillWidth: true
+            model: panel.state.resumableRuns
+            textRole: "label"
+            enabled: !panel.state.busy
+        }
+        Ui.Button {
+            colors: panel.colors
+            objectName: "btn_preacceptance_resume"
+            text: "继续所选批次"
+            enabled: panel.state.canStart && resumeRun.currentIndex >= 0
+            onClicked: panel.state.resume(panel.state.resumableRuns[resumeRun.currentIndex].id)
+        }
+    }
     Label {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: "以工程主站点表为基准。现场人员核对实际装置和后台后人工确认；接收值、命令回执均不自动判为通过。本结果不代表外部调度主站正式验收。"
         color: panel.colors.muted
+    }
+    Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: panel.state.channelSummary
+        color: panel.colors.ink
+    }
+    RowLayout {
+        Label { text: "比对时间窗（ms）"; color: panel.colors.muted }
+        Ui.SpinBox {
+            colors: panel.colors
+            from: 10; to: 300000; value: panel.state.comparisonWindowMs; editable: true
+            enabled: !panel.state.busy
+            onValueModified: panel.state.configureComparison(value, panel.state.ycTolerancePct)
+        }
+        Label { text: "遥测容差（%）"; color: panel.colors.muted }
+        Ui.Field {
+            colors: panel.colors
+            Layout.preferredWidth: 90
+            text: String(panel.state.ycTolerancePct)
+            enabled: !panel.state.busy
+            onEditingFinished: panel.state.configureComparison(panel.state.comparisonWindowMs, Number(text))
+        }
+    }
+    Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: "启用通道均连接后开始；遥信/遥测同时比对，遥控/遥调仅使用当前控制通道。遥测容差以 max(1, 各通道绝对值最大值) 为基准；无协议时标时仅比较接收时间。"
+        color: panel.colors.muted
+    }
+    Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: panel.state.alert
+        visible: text.length > 0
+        color: panel.colors.accent
     }
     Label {
         Layout.fillWidth: true
@@ -80,7 +135,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 180
-        widths: [80, 85, 240, 130, 120, 210, 90, 120, 260, 120, 210]
+        widths: [80, 85, 240, 130, 120, 210, 90, 120, 260, 120, 210, 240, 600]
         onRowClicked: function (row, column) {
             panel.state.select(row);
         }

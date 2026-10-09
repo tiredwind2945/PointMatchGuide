@@ -25,8 +25,14 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
         book.setColumnWidth(1,11,26);book.setColumnWidth(9,9,48);
     } else if(pre) {
         row(++n,{"运行状态",d.runState});row(++n,{"开始时间",d.runStartTime});row(++n,{"结束时间",d.runFinishTime});
-        book.addSheet(QStringLiteral("人工预验收明细"));row(1,{"人工结论","主站点名","IOA","类型","104接收/命令值","变比转换值","品质","协议时标","现场说明","确认人","确认时间","104通道"},true);
-        n=2;for(const auto &r:d.rows)row(n++,{r.status,r.name,QString::number(r.ioa),r.type,r.recv,r.converted,r.quality,r.testTime,r.reason,r.acceptorName,r.acceptanceTime,r.channelResults});book.setColumnWidth(1,12,28);
+        book.addSheet(QStringLiteral("人工预验收明细"));row(1,{"人工结论","主站点名","IOA","类型","104接收/命令值","变比转换值","品质","协议时标","现场说明","确认人","确认时间","104通道","各通道动作时间","各通道复归时间"},true);
+        QXlsx::Format evidenceFormat; evidenceFormat.setTextWrap(true);
+        n=2;for(const auto &r:d.rows) {
+            row(n,{r.status,r.name,QString::number(r.ioa),r.type,r.recv,r.converted,r.quality,r.testTime,r.reason,r.acceptorName,r.acceptanceTime,r.channelResults,r.actionTime,r.resetTime});
+            for(int i=0;i<3;++i)valid=book.currentWorksheet()->writeString(n,12+i,QStringList{r.channelResults,r.actionTime,r.resetTime}[i],evidenceFormat)&&valid;
+            book.setRowHeight(n, qMax(60, r.channelResults.count('\n') * 45 + 70)); ++n;
+        }
+        book.setColumnWidth(1,14,28); book.setColumnWidth(12,12,75); book.setColumnWidth(13,14,45);
     } else {
     book.addSheet(QStringLiteral("逐点验收明细"));
     row(1,{"结果","点名","IOA","类型","引用","测试值","实收值","误差","原因","测试时间","动作时间","复归时间","验收时间","验收人","通道结果"},true);
@@ -38,6 +44,13 @@ bool ReportExcelWriter::write(const ReportData &d,const QString &path,QString *e
     book.setColumnWidth(1,7,32);
     }
     if(!d.auditHeaders.isEmpty()){book.addSheet(QStringLiteral("接收与命令记录"));row(1,d.auditHeaders,true);n=2;for(const auto &r:d.auditRows)row(n++,r);book.setColumnWidth(1,d.auditHeaders.size(),28);}
+    bool hasStrategy=false;for(const auto& r:d.rows)hasStrategy |= (r.sent==QStringLiteral("0→1→0") || r.sent==QStringLiteral("延时自动复归") || r.sent==QStringLiteral("合成逻辑") || r.sent==QStringLiteral("通讯中断") || r.sent==QStringLiteral("遥测自动") || r.sent==QStringLiteral("全点遥信"));
+    if(hasStrategy) {
+        book.addSheet(QStringLiteral("自动策略过程"));row(1,{"点名","IOA","过程证据"},true);n=2;
+        for(const auto& r:d.rows) if((r.sent==QStringLiteral("0→1→0") || r.sent==QStringLiteral("延时自动复归") || r.sent==QStringLiteral("合成逻辑") || r.sent==QStringLiteral("通讯中断") || r.sent==QStringLiteral("遥测自动") || r.sent==QStringLiteral("全点遥信")))
+            for(const auto& line:r.channelResults.split('\n')) row(n++,{r.name,QString::number(r.ioa),line});
+        book.setColumnWidth(1,1,30);book.setColumnWidth(2,2,14);book.setColumnWidth(3,3,145);
+    }
     QBuffer bytes;
     if(!valid||!book.saveAs(&bytes)){if(error)*error=QStringLiteral("Excel 生成失败。");return false;}
     QSaveFile file(path);
