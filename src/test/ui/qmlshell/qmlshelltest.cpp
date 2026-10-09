@@ -1143,6 +1143,9 @@ private slots:
         QTRY_VERIFY(successDialog->property("visible").toBool());
         QCOMPARE(successDialog->property("title").toString(), QStringLiteral("导入成功"));
         QVERIFY(QMetaObject::invokeMethod(successDialog, "close"));
+        auto *currentCime = window->findChild<QObject *>(QStringLiteral("lbl_cime_current"));
+        QVERIFY(currentCime);
+        QTRY_VERIFY(currentCime->property("text").toString().contains(QStringLiteral("points.e")));
         QTRY_VERIFY(transfer->canTransfer() && start->isEnabled());
         QTRY_VERIFY(!unavailable->isVisible());
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));

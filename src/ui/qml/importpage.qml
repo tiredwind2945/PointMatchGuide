@@ -269,15 +269,22 @@ ColumnLayout {
     Dialog {
         id: confirmation
         title: "导入 CIME"
+        readonly property var currentFile: page.imports.files[3] || {}
         anchors.centerIn: parent
         width: Math.min(560, Math.max(320, page.width - 32))
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
         onAccepted: page.imports.importCime(fileDialog.selectedFile)
-        contentItem: Label {
-            wrapMode: Text.WrapAnywhere
-            color: page.colors.ink
-            text: "将以所选文件替换当前 CIME 点表，并保留历史文件版本。解析或写入失败时保留原数据。\n\n" + fileDialog.selectedFile
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label { objectName: "lbl_cime_current"; Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.ink
+                text: confirmation.currentFile.loaded
+                    ? "当前：" + confirmation.currentFile.fileName + "（版本 " + confirmation.currentFile.version + "），已登记 " + confirmation.currentFile.countsText + "。"
+                    : "当前尚未导入 CIME。" }
+            Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: page.colors.ink
+                text: "本次：" + decodeURIComponent(String(fileDialog.selectedFile).split("/").pop()) + "。新记录数需解析后才能确定。" }
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: page.colors.muted
+                text: "确认后将替换当前 CIME 数据并保留历史文件版本；解析或写入失败时保留原数据。" }
         }
     }
     Dialog {
@@ -308,6 +315,33 @@ ColumnLayout {
         }
         contentItem: ColumnLayout {
             spacing: 12
+            Label {
+                Layout.fillWidth: true
+                text: page.imports.importImpact.replacing
+                    ? "当前：" + page.imports.importImpact.previousFileName
+                      + "（版本 " + page.imports.importImpact.previousVersion + "），已保存 "
+                      + page.imports.importImpact.previousCount + " 个点。"
+                    : "当前尚未导入此类文件。"
+                color: page.colors.ink
+                wrapMode: Text.Wrap
+            }
+            Label {
+                Layout.fillWidth: true
+                readonly property int selectedPointCount: preparation.selectedIeds.reduce((total, index) => total + Number(page.imports.iedChoices[index]?.count || 0), 0)
+                text: "本次：" + page.imports.importImpact.sourceFileName + "，将保存 "
+                      + (page.imports.pendingType === 1 ? selectedPointCount : page.imports.importImpact.parsedCount)
+                      + " 个点" + (page.imports.pendingType === 1 ? "（按当前勾选的 IED 计算）" : "") + "。"
+                color: page.colors.ink
+                wrapMode: Text.Wrap
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: page.imports.importImpact.replacing
+                text: "重新导入将替换当前" + (page.imports.pendingType === 1 ? " SCD" : page.imports.pendingType === 2 ? " RCD" : "主站点表")
+                      + "并生成新版本；关联映射可能变化，已通过点可能生成待重验任务。导入后可在版本比较页查看确切清单。点数变化不是校验结论。"
+                color: page.colors.muted
+                wrapMode: Text.Wrap
+            }
             Label {
                 Layout.fillWidth: true
                 text: page.imports.pendingType === 1

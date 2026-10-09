@@ -217,6 +217,24 @@ private slots:
         QVERIFY2(retry.isValid(), qPrintable(retry.error));
         EngineeringImportTask::discard(retry.prepared);
     }
+    void replacementPreviewShowsCurrentAndIncomingCounts()
+    {
+        ProjectFixture fixture; QVERIFY(fixture.init()); QVERIFY(fixture.importScd());
+        ImportPageState state;
+        state.openProject(QUrl::fromLocalFile(fixture.directory.path()));
+        QTRY_VERIFY(!state.busy());
+        state.prepareImport(1, QUrl::fromLocalFile(fixture.scd()));
+        QTRY_VERIFY(state.awaitingConfirmation());
+        const auto impact = state.importImpact();
+        QVERIFY(impact.value("replacing").toBool());
+        QCOMPARE(impact.value("previousFileName").toString(), QString("station.scd"));
+        QCOMPARE(impact.value("sourceFileName").toString(), QString("station.scd"));
+        QCOMPARE(impact.value("previousCount").toLongLong(), qint64(2));
+        QCOMPARE(impact.value("parsedCount").toLongLong(), qint64(2));
+        QVERIFY(!impact.value("previousVersion").toString().isEmpty());
+        state.cancelImport();
+        QVERIFY(!state.awaitingConfirmation());
+    }
     void qmlConfirmation_data()
     {
         QTest::addColumn<int>("type"); QTest::addColumn<bool>("masterMode");
@@ -244,6 +262,9 @@ private slots:
         state.prepareImport(type, QUrl::fromLocalFile(source));
         QCOMPARE(state.importFolder(), QUrl::fromLocalFile(QFileInfo(source).absolutePath()));
         QTRY_VERIFY(state.awaitingConfirmation());
+        QVERIFY(!state.importImpact().value("replacing").toBool());
+        QCOMPARE(state.importImpact().value("sourceFileName").toString(), QFileInfo(source).fileName());
+        QVERIFY(state.importImpact().value("parsedCount").toLongLong() > 0);
         auto *dialog = engine.rootObjects().first()->findChild<QObject *>("dlg_import_preparation");
         QVERIFY(dialog); QTRY_VERIFY(dialog->property("visible").toBool());
         if (qEnvironmentVariableIsSet("PMG_QML_IMPORT_CAPTURE_DIR")) {

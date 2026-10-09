@@ -410,6 +410,16 @@ QVariantList ImportPageState::offsetRows() const
     return rows;
 }
 
+QVariantMap ImportPageState::importImpact() const
+{
+    return {{QStringLiteral("replacing"), m_preview.replacingCurrent},
+            {QStringLiteral("previousFileName"), m_preview.previousFileName},
+            {QStringLiteral("previousVersion"), m_preview.previousVersion},
+            {QStringLiteral("previousCount"), m_preview.previousCount},
+            {QStringLiteral("sourceFileName"), m_preview.sourceFileName},
+            {QStringLiteral("parsedCount"), m_preview.parsedCount}};
+}
+
 void ImportPageState::prepareImport(int type, const QUrl &sourceFile)
 {
     if (!m_accounts->check()) return;

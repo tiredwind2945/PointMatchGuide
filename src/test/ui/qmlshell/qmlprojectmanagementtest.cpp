@@ -364,10 +364,12 @@ private slots:
         QCOMPARE(prepared.information.value("description").toString(), QString("测试工程说明"));
         QCOMPARE(prepared.information.value("voltage").toString(), QString("220kV"));
         QCOMPARE(prepared.information.value("manufacturers").toString(), QString("Example"));
+        QCOMPARE(prepared.ieds.size(), 2);
+        QVERIFY(prepared.recognitionSummary.contains(QStringLiteral("SCD 解析检查")));
         const auto original = contents(source);
         QVERIFY(QFile::remove(source)); // Creation consumes the selected stable snapshot.
         auto data = request(parent.path(), "SCD工程"); data.mode = mode;
-        const auto result = ProjectCreationTask::create(data, prepared.prepared);
+        const auto result = ProjectCreationTask::create(data, prepared.prepared, {1});
         QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
         const auto overview = ProjectOverviewReader::read(result.directory);
         QVERIFY2(overview.isValid(), qPrintable(overview.error));
@@ -375,7 +377,8 @@ private slots:
         const auto registered = overview.files.first().value("file_path").toString();
         QVERIFY(registered.startsWith(result.directory + "/files/scd/"));
         QCOMPARE(contents(registered), original);
-        QCOMPARE(overview.counts.value(1).value("遥信"), qint64(2));
+        QCOMPARE(overview.counts.value(1).value("遥信"), qint64(1));
+        QCOMPARE(scalar(result.directory + "/project.db", "SELECT name FROM ied").toString(), QString("IED2"));
         QSettings info(result.directory + "/project_info.ini", QSettings::IniFormat);
         QCOMPARE(info.value("Info/manufacturer").toString(), QString("Example"));
         QVERIFY(QDir(parent.path()).entryList({".newproject-*"}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
@@ -387,15 +390,14 @@ private slots:
         QVERIFY(!ProjectCreationTask::prepareScd(fixture.write("bad.scd", "<SCL>")).isValid());
         QVERIFY(!ProjectCreationTask::prepareScd(fixture.write("wrong.scd", "<other/>")).isValid());
         auto data = request(parent.path());
-        QVERIFY(!ProjectCreationTask::create(data, {}).error.isEmpty());
+        QVERIFY(!ProjectCreationTask::create(data, {}, {}).error.isEmpty());
         const auto empty = ProjectCreationTask::prepareScd(fixture.write("empty.scd", "<SCL/>"));
-        QVERIFY(empty.isValid());
-        QVERIFY(!ProjectCreationTask::create(data, empty.prepared).error.isEmpty());
+        QVERIFY(!empty.isValid());
         QVERIFY(QDir(parent.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
         ImportPageState imports; auto *projects = qobject_cast<ProjectManagementState *>(imports.projects());
         projects->setParentDirectory(QUrl::fromLocalFile(parent.path()));
         for (const auto &mode : projects->modes()) {
-            projects->createProject("blocked", "站", "", "", mode.toMap().value("key").toString());
+            projects->createProject("blocked", "站", "", "", mode.toMap().value("key").toString(), {});
             QVERIFY(!projects->creating()); QVERIFY(!QFileInfo::exists(parent.filePath("blocked")));
         }
         const auto source = creationScd(fixture);
@@ -405,12 +407,17 @@ private slots:
         projects->prepareScd(QUrl::fromLocalFile(fixture.source.filePath("missing.scd")));QTRY_VERIFY(!projects->scdBusy());
         QVERIFY(!projects->scdReady());QVERIFY(!projects->scdError().isEmpty());
         const auto prepared = ProjectCreationTask::prepareScd(source);
-        auto a = QtConcurrent::run([=] { return ProjectCreationTask::create(data, prepared.prepared); });
-        auto b = QtConcurrent::run([=] { return ProjectCreationTask::create(data, prepared.prepared); });
+        QVERIFY(!ProjectCreationTask::create(data, prepared.prepared, {}).error.isEmpty());
+        QVERIFY(!ProjectCreationTask::create(data, prepared.prepared, {-1}).error.isEmpty());
+        QVERIFY(!ProjectCreationTask::create(data, prepared.prepared, {0, 0}).error.isEmpty());
+        QVERIFY(!ProjectCreationTask::create(data, prepared.prepared, {99}).error.isEmpty());
+        QVERIFY(QDir(parent.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+        auto a = QtConcurrent::run([=] { return ProjectCreationTask::create(data, prepared.prepared, {0, 1}); });
+        auto b = QtConcurrent::run([=] { return ProjectCreationTask::create(data, prepared.prepared, {0, 1}); });
         a.waitForFinished(); b.waitForFinished();
         QVERIFY(a.result().error.isEmpty() != b.result().error.isEmpty());
         const auto bytes = contents(parent.filePath(data.name + "/project.db"));
-        QVERIFY(!ProjectCreationTask::create(data, prepared.prepared).error.isEmpty());
+        QVERIFY(!ProjectCreationTask::create(data, prepared.prepared, {0, 1}).error.isEmpty());
         QCOMPARE(contents(parent.filePath(data.name + "/project.db")), bytes);
         QVERIFY(QDir(parent.path()).entryList({".newproject-*"}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
     }
@@ -527,11 +534,11 @@ private slots:
         ProjectFixture scdFixture; const auto scd = creationScd(scdFixture);
         QTemporaryDir dir;ImportPageState imports;WorkflowState workflow;auto *projects=qobject_cast<ProjectManagementState*>(imports.projects());QVERIFY(projects);projects->setParentDirectory(QUrl::fromLocalFile(dir.path()));
         projects->prepareScd(QUrl::fromLocalFile(scd));QTRY_VERIFY(!projects->scdBusy());QVERIFY(projects->scdReady());
-        projects->createProject("当前工程","测试站","220kV","","station_remote_check");QVERIFY(projects->creating());QVERIFY(imports.busy());imports.closeProject();QVERIFY(projects->creating());
+        projects->createProject("当前工程","测试站","220kV","","station_remote_check",{0, 1});QVERIFY(projects->creating());QVERIFY(imports.busy());imports.closeProject();QVERIFY(projects->creating());
         QTRY_VERIFY(imports.hasProject());QTRY_VERIFY(!projects->busy());QCOMPARE(projects->recentProjects().size(),1);QVERIFY(!imports.busy());const auto original=imports.projectDirectory();
         auto*network=qobject_cast<NetworkPageState*>(imports.network());QTRY_VERIFY(!network->busy());auto*report=qobject_cast<ReportPageState*>(imports.report());report->refresh();QTRY_VERIFY(!report->busy());QVERIFY(report->message().isEmpty());
         imports.openProject(QUrl::fromLocalFile(dir.filePath("missing")));QTRY_VERIFY(!imports.busy());QCOMPARE(imports.projectDirectory(),original);QCOMPARE(projects->recentProjects().size(),1);
-        projects->createProject("当前工程","","","","station_remote_check");QTRY_VERIFY(!projects->busy());QCOMPARE(imports.projectDirectory(),original);QVERIFY(!projects->message().isEmpty());
+        projects->createProject("当前工程","","","","station_remote_check",{});QTRY_VERIFY(!projects->busy());QCOMPARE(imports.projectDirectory(),original);QVERIFY(!projects->message().isEmpty());
         imports.refresh();QTRY_VERIFY(!imports.busy());
         QQmlApplicationEngine engine;QList<QQmlError> warnings;connect(&engine,&QQmlApplicationEngine::warnings,this,[&](const QList<QQmlError>&w){warnings+=w;});engine.setInitialProperties({{"imports",QVariant::fromValue(&imports)},{"workflow",QVariant::fromValue(&workflow)}});engine.load(QUrl("qrc:/qml/workflowshell.qml"));QVERIFY(!engine.rootObjects().isEmpty());auto*window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());QVERIFY(window);window->resize(1920,1000);QTest::qWait(100);
         std::function<QObject*(QObject*,const QString&)> find=[&](QObject*o,const QString&name)->QObject*{if(o->objectName()==name)return o;for(auto*c:o->children())if(auto*r=find(c,name))return r;if(auto*i=qobject_cast<QQuickItem*>(o))for(auto*c:i->childItems())if(auto*r=find(c,name))return r;return nullptr;};
@@ -574,13 +581,36 @@ private slots:
         QVERIFY(!create->property("enabled").toBool());
         QTRY_VERIFY(!projects->busy());
         projects->prepareScd(QUrl::fromLocalFile(scd));QTRY_VERIFY(!projects->scdBusy());QVERIFY(projects->scdReady());
+        QCOMPARE(projects->scdIeds().size(), 2);
         QCOMPARE(nameField->property("text").toString(),QString("大同"));
         QCOMPARE(find(window,"le_new_project_station")->property("text").toString(),QString("大同"));
         QCOMPARE(find(window,"le_new_project_voltage")->property("text").toString(),QString("220kV"));
+        auto *iedPicker = find(window, "dlg_new_project_ieds"); QVERIFY(iedPicker);
+        QTRY_VERIFY(iedPicker->property("visible").toBool());
+        auto *toggleIeds = find(window, "btn_new_project_toggle_ieds"); QVERIFY(toggleIeds);
+        QVERIFY(QMetaObject::invokeMethod(toggleIeds, "clicked"));
+        auto *confirmIeds = find(window, "btn_confirm_new_project_ieds"); QVERIFY(confirmIeds);
+        QVERIFY(!confirmIeds->property("enabled").toBool());
+        QVERIFY(create->property("enabled").toBool());
+        auto *cancelIeds = find(window, "btn_cancel_new_project_ieds"); QVERIFY(cancelIeds);
+        QVERIFY(QMetaObject::invokeMethod(cancelIeds, "clicked"));
+        QTRY_VERIFY(!iedPicker->property("visible").toBool());
+        QVERIFY(create->property("enabled").toBool());
+        auto *chooseIeds = find(window, "btn_choose_project_ieds"); QVERIFY(chooseIeds);
+        QVERIFY(QMetaObject::invokeMethod(chooseIeds, "clicked"));
+        QTRY_VERIFY(iedPicker->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(toggleIeds, "clicked"));
+        QVERIFY(create->property("enabled").toBool());
+        auto *secondIed = find(window, "chk_new_project_ied_1"); QVERIFY(secondIed);
+        QVERIFY(QMetaObject::invokeMethod(secondIed, "clicked"));
+        QVERIFY(QMetaObject::invokeMethod(confirmIeds, "clicked"));
+        QTRY_VERIFY(!iedPicker->property("visible").toBool());
+        QVERIFY(create->property("enabled").toBool());
         if(!screenshot.isEmpty()) { QTest::qWait(50); QVERIFY(window->grabWindow().save(screenshot+".form.png")); }
         QSignalSpy importSuccess(&imports, &ImportPageState::importSucceeded);
         nameField->setProperty("text","界面工程");mode->setProperty("currentIndex",1);QVERIFY(create->property("enabled").toBool());QVERIFY(QMetaObject::invokeMethod(create,"clicked"));QVERIFY(projects->creating());window->close();QVERIFY(window->isVisible());QTRY_COMPARE(imports.projectDirectory(),dir.filePath("界面工程"));QTRY_VERIFY(!projects->busy());QVERIFY(!dialog->property("visible").toBool());QCOMPARE(imports.projectMode(),QString("主站模拟预验收"));
         QTRY_COMPARE(importSuccess.size(), 1);
+        QCOMPARE(scalar(imports.projectDirectory() + "/project.db", "SELECT name FROM ied").toString(), QString("IED2"));
         QVERIFY(importSuccess.first().first().toString().contains("SCD 导入成功"));
         auto *successDialog = find(window, "dlg_workflow_message"); QVERIFY(successDialog);
         QTRY_VERIFY(successDialog->property("visible").toBool());

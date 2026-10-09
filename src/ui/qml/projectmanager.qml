@@ -13,6 +13,8 @@ Dialog {
     property int selectedTab: 0
     property int creationStep: 0
     property bool openingProject: false
+    property var selectedIeds: []
+    readonly property int selectedScdPointCount: selectedIeds.reduce((total, index) => total + Number(projects.scdIeds[index]?.count || 0), 0)
     signal documentationRequested()
     readonly property bool compact: width < 1100
     component Action: Ui.Button { colors: dialog.colors; font.pixelSize: 16; implicitHeight: 44 }
@@ -68,10 +70,15 @@ Dialog {
         function onProjectCreated(directory) { dialog.openingProject = true }
         function onScdChanged() {
             const data = dialog.projects.scdInformation
+            dialog.selectedIeds = dialog.projects.scdIeds.map((item, index) => index)
             name.text = data.name || ""
             station.text = data.station || ""
             voltage.text = data.voltage || ""
             description.text = data.description || ""
+            if (dialog.projects.scdReady && dialog.visible && dialog.selectedTab === 1 && dialog.creationStep === 1)
+                scdIedPicker.open()
+            else if (!dialog.projects.scdReady)
+                scdIedPicker.close()
         }
     }
     background: Rectangle { color: dialog.colors.color }
@@ -223,6 +230,18 @@ Dialog {
                             Action { objectName: "btn_new_project_scd"; text: dialog.projects.scdBusy ? "正在读取…" : "选择 SCD…"; enabled: !dialog.projects.busy; onClicked: { newScdFile.currentFolder = dialog.imports.importFolder; newScdFile.open() } }
                         }
                         Label { Layout.fillWidth: true; visible: text.length > 0; text: dialog.projects.scdError; wrapMode: Text.Wrap; color: "#c65050" }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: dialog.projects.scdReady
+                            Label {
+                                Layout.fillWidth: true
+                                text: "已选 " + dialog.selectedIeds.length + " / " + dialog.projects.scdIeds.length
+                                      + " 个 IED，约 " + dialog.selectedScdPointCount + " 个点"
+                                color: dialog.colors.ink
+                                wrapMode: Text.Wrap
+                            }
+                            Action { objectName: "btn_choose_project_ieds"; text: "选择 IED…"; onClicked: scdIedPicker.open() }
+                        }
                         GridLayout {
                             Layout.fillWidth: true; columns: 2; rowSpacing: 14; columnSpacing: 20
                             enabled: dialog.projects.scdReady && !dialog.projects.scdBusy
@@ -243,7 +262,7 @@ Dialog {
                                 Action { text: "选择…"; onClicked: parentFolder.open() }
                             }
                         }
-                        Label { Layout.fillWidth: true; text: "创建时导入 SCD 中的全部 IED；导入完成后进入工程。其他资料可在数据导入页继续添加。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
+                        Label { Layout.fillWidth: true; text: "创建时导入勾选的 IED；导入完成后进入工程。其他资料可在数据导入页继续添加。"; wrapMode: Text.Wrap; color: dialog.colors.muted }
                         Label { Layout.fillWidth: true; visible: dialog.projects.modes[mode.currentIndex].key === "sequence_forwarding"; text: "顺序转发当前提供手动批次。"; wrapMode: Text.Wrap; color: dialog.colors.accent }
                     }
                 }
@@ -257,13 +276,102 @@ Dialog {
             anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; spacing: 12
             Action { objectName: "btn_confirm_project_mode"; visible: dialog.creationStep === 0; primary: true; text: "选择此模式 · 下一步"; onClicked: dialog.creationStep = 1 }
             Action { visible: dialog.creationStep === 1; text: "上一步"; enabled: !dialog.projects.creating && !dialog.projects.scdBusy; onClicked: dialog.creationStep = 0 }
-            Action { objectName: "btn_create_project"; visible: dialog.creationStep === 1; primary: true; text: dialog.projects.creating ? "正在创建…" : "创建并打开"; enabled: dialog.imports.accounts.canOperate && !dialog.projects.busy && !dialog.imports.busy && dialog.projects.scdReady && name.text.trim().length > 0 && station.text.trim().length > 0; onClicked: { dialog.openingProject = true; dialog.projects.createProject(name.text, station.text, voltage.text, description.text, dialog.projects.modes[mode.currentIndex].key) } }
+            Action { objectName: "btn_create_project"; visible: dialog.creationStep === 1; primary: true; text: dialog.projects.creating ? "正在创建…" : "创建并打开"; enabled: dialog.imports.accounts.canOperate && !dialog.projects.busy && !dialog.imports.busy && dialog.projects.scdReady && dialog.selectedIeds.length > 0 && name.text.trim().length > 0 && station.text.trim().length > 0; onClicked: { dialog.openingProject = true; dialog.projects.createProject(name.text, station.text, voltage.text, description.text, dialog.projects.modes[mode.currentIndex].key, dialog.selectedIeds) } }
             Action { objectName: "btn_project_close"; text: "取消"; enabled: !dialog.projects.creating && !dialog.imports.busy; onClicked: { dialog.projects.clearScd(); dialog.selectedTab = 0 } }
         }
     }
     FileDialog { id: newScdFile; title: "选择新建工程的 SCD 文件"; nameFilters: ["SCD 文件 (*.scd *.SCD)"]; onAccepted: dialog.projects.prepareScd(selectedFile) }
     FolderDialog { id: parentFolder; title: "选择工程保存目录"; currentFolder: dialog.projects.parentDirectory; onAccepted: dialog.projects.parentDirectory = selectedFolder }
     FolderDialog { id: existingFolder; title: "打开已有工程"; onAccepted: { dialog.openingProject = true; dialog.imports.openProject(selectedFolder) } }
+    Dialog {
+        id: scdIedPicker
+        objectName: "dlg_new_project_ieds"
+        property var pendingIeds: []
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(820, parent.width - 32)
+        height: Math.min(620, parent.height - 32)
+        modal: true
+        title: "选择导入的 IED"
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { color: dialog.colors.surface; border.color: dialog.colors.edge; radius: 8 }
+        onOpened: {
+            pendingIeds = dialog.selectedIeds.slice()
+            scdIedSearch.text = ""
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                text: "已选 " + scdIedPicker.pendingIeds.length + " / " + dialog.projects.scdIeds.length
+                      + " 个 IED，约 " + scdIedPicker.pendingIeds.reduce((total, index) => total + Number(dialog.projects.scdIeds[index]?.count || 0), 0) + " 个点。"
+                color: dialog.colors.ink
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Ui.Field { id: scdIedSearch; colors: dialog.colors; Layout.fillWidth: true; placeholderText: "搜索 IED 名称或描述" }
+                Action {
+                    objectName: "btn_new_project_toggle_ieds"
+                    text: scdIedPicker.pendingIeds.length === dialog.projects.scdIeds.length ? "全不选" : "全选"
+                    onClicked: scdIedPicker.pendingIeds = scdIedPicker.pendingIeds.length === dialog.projects.scdIeds.length
+                        ? [] : dialog.projects.scdIeds.map((item, index) => index)
+                }
+            }
+            ListView {
+                objectName: "lsv_new_project_ieds"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: dialog.projects.scdIeds
+                ScrollBar.vertical: Ui.ScrollBar { colors: dialog.colors }
+                delegate: Ui.CheckBox {
+                    colors: dialog.colors
+                    required property int index
+                    required property var modelData
+                    objectName: "chk_new_project_ied_" + index
+                    width: ListView.view.width
+                    visible: (modelData.name + modelData.description).toLowerCase().includes(scdIedSearch.text.toLowerCase())
+                    height: visible ? implicitHeight : 0
+                    text: modelData.name + " · " + modelData.count + " 点  " + modelData.addresses
+                    checked: scdIedPicker.pendingIeds.indexOf(index) >= 0
+                    ToolTip.visible: hovered
+                    ToolTip.text: modelData.description
+                    onClicked: {
+                        let selected = scdIedPicker.pendingIeds.slice()
+                        const position = selected.indexOf(index)
+                        if (position < 0) selected.push(index)
+                        else selected.splice(position, 1)
+                        scdIedPicker.pendingIeds = selected
+                    }
+                }
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 72
+                TextArea {
+                    text: dialog.projects.scdRecognitionSummary
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.Wrap
+                    color: dialog.colors.muted
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Ui.Button { colors: dialog.colors; objectName: "btn_cancel_new_project_ieds"; text: "取消"; onClicked: scdIedPicker.reject() }
+            Ui.Button {
+                colors: dialog.colors
+                objectName: "btn_confirm_new_project_ieds"
+                text: "确定"
+                primary: true
+                enabled: scdIedPicker.pendingIeds.length > 0
+                onClicked: {
+                    dialog.selectedIeds = scdIedPicker.pendingIeds.slice()
+                    scdIedPicker.accept()
+                }
+            }
+        }
+    }
     Dialog {
         id: editProject
         objectName: "dlg_edit_project"

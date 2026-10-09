@@ -65,6 +65,7 @@ class ImportPageState final : public QObject
     Q_PROPERTY(QVariantList iedChoices READ iedChoices NOTIFY previewChanged)
     Q_PROPERTY(QVariantList offsetRows READ offsetRows NOTIFY previewChanged)
     Q_PROPERTY(QString recognitionSummary READ recognitionSummary NOTIFY previewChanged)
+    Q_PROPERTY(QVariantMap importImpact READ importImpact NOTIFY previewChanged)
     Q_PROPERTY(bool hasProject READ hasProject NOTIFY projectChanged)
     Q_PROPERTY(QString projectName READ projectName NOTIFY projectChanged)
     Q_PROPERTY(QString projectDirectory READ projectDirectory NOTIFY projectChanged)
@@ -104,6 +105,7 @@ public:
     QVariantList iedChoices() const;
     QVariantList offsetRows() const;
     QString recognitionSummary() const { return m_preview.recognitionSummary; }
+    QVariantMap importImpact() const;
     bool hasProject() const { return m_overview.isValid(); }
     QString projectName() const { return m_overview.name; }
     QString projectDirectory() const { return m_overview.directory; }

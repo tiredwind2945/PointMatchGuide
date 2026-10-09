@@ -21,6 +21,12 @@ struct EngineeringImportPreview
     QVector<ImportIedSummary> ieds;
     QVector<PointTableTypeSummary> pointTypes;
     QVector<int> offsets;
+    bool replacingCurrent = false;
+    QString previousFileName;
+    QString previousVersion;
+    qint64 previousCount = 0;
+    QString sourceFileName;
+    qint64 parsedCount = 0;
     QString recognitionSummary;
     QString error;
     // Owns the stable copy and project lock, but never a database connection or QObject.

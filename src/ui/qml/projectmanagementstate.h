@@ -13,6 +13,8 @@ class ProjectManagementState final : public QObject {
     Q_PROPERTY(bool scdBusy READ scdBusy NOTIFY scdChanged)
     Q_PROPERTY(bool scdReady READ scdReady NOTIFY scdChanged)
     Q_PROPERTY(QVariantMap scdInformation READ scdInformation NOTIFY scdChanged)
+    Q_PROPERTY(QVariantList scdIeds READ scdIeds NOTIFY scdChanged)
+    Q_PROPERTY(QString scdRecognitionSummary READ scdRecognitionSummary NOTIFY scdChanged)
     Q_PROPERTY(QString scdError READ scdError NOTIFY scdChanged)
     Q_PROPERTY(QString selectedPath READ selectedPath NOTIFY previewChanged)
     Q_PROPERTY(QVariantMap details READ details NOTIFY previewChanged)
@@ -51,7 +53,7 @@ public:
     QUrl parentDirectory()const{return m_parentDirectory;}
     void setParentDirectory(const QUrl &path);
     Q_INVOKABLE void refresh();
-    Q_INVOKABLE void createProject(const QString &name,const QString &station,const QString &voltage,const QString &description,const QString &mode);
+    Q_INVOKABLE void createProject(const QString &name,const QString &station,const QString &voltage,const QString &description,const QString &mode,const QVariantList &selectedIeds);
     Q_INVOKABLE void openRecent(const QString &path);
     Q_INVOKABLE void removeRecent(const QString &path);
     Q_INVOKABLE void prepareEdit();
@@ -66,6 +68,8 @@ public:
     bool scdBusy() const { return m_scdBusy; }
     bool scdReady() const { return m_scd.isValid(); }
     QVariantMap scdInformation() const { return m_scd.information; }
+    QVariantList scdIeds() const;
+    QString scdRecognitionSummary() const { return m_scd.recognitionSummary; }
     QString scdError() const { return m_scd.error; }
     Q_INVOKABLE void selectProject(const QString &path);
     QString selectedPath() const { return m_selectedPath; }

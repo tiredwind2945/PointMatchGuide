@@ -8,6 +8,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QDateTime>
+#include <QSet>
 ProjectManagementState::ProjectManagementState(ImportPageState *imports):QObject(imports),m_imports(imports)
 {
     connect(&m_scdReader, &QFutureWatcher<ProjectScdPreview>::finished, this, [this] {
@@ -122,7 +123,15 @@ void ProjectManagementState::readOrRemember(const QString &directory){
 void ProjectManagementState::refresh(){
     if (!m_imports->accounts()->check(true)) return;if(busy()||mutationPending()){m_pendingRefresh=true;return;}m_message.clear();readOrRemember({});}
 void ProjectManagementState::remember(const QString &directory){if(busy()){m_pendingRemember.append(directory);return;}readOrRemember(directory);}
-void ProjectManagementState::createProject(const QString &name,const QString &station,const QString &voltage,const QString &description,const QString &mode){
+QVariantList ProjectManagementState::scdIeds() const {
+    QVariantList rows;
+    for (const auto &ied : m_scd.ieds)
+        rows.append(QVariantMap{{"name", ied.name}, {"description", ied.description},
+                                {"addresses", ied.addresses.join(QStringLiteral(" / "))},
+                                {"count", ied.pointCount}});
+    return rows;
+}
+void ProjectManagementState::createProject(const QString &name,const QString &station,const QString &voltage,const QString &description,const QString &mode,const QVariantList &selectedIeds){
     if (!m_imports->accounts()->check()) return;
     if(busy()||mutationPending())return;
     if(!m_imports->canManageProject()){m_message=QStringLiteral("请先完成当前任务并停止通信，再新建工程。");emit changed();return;}
@@ -130,10 +139,22 @@ void ProjectManagementState::createProject(const QString &name,const QString &st
     const NewProjectRequest request{m_parentDirectory.toLocalFile(),name.trimmed(),station.trimmed(),voltage.trimmed(),description.trimmed(),mode};
     m_message=ProjectSessionRepository::validate(request);if(!m_message.isEmpty()){emit changed();return;}
     if (!m_scd.isValid()) { m_message = QStringLiteral("请先选择 SCD 并读取工程信息。"); emit changed(); return; }
+    QVector<int> indexes;
+    QSet<int> uniqueIndexes;
+    for (const auto &value : selectedIeds) {
+        bool ok = false;
+        const int index = value.toInt(&ok);
+        if (!ok || index < 0 || index >= m_scd.ieds.size() || uniqueIndexes.contains(index)) {
+            m_message = QStringLiteral("IED 选择无效，请重新选择。"); emit changed(); return;
+        }
+        uniqueIndexes.insert(index);
+        indexes.append(index);
+    }
+    if (indexes.isEmpty()) { m_message = QStringLiteral("请至少选择一个 IED。"); emit changed(); return; }
     if (station.trimmed().isEmpty()) { m_message = QStringLiteral("请确认变电站名称。"); emit changed(); return; }
     const auto scd = m_scd.prepared;
     m_creating=true;m_message=QStringLiteral("正在创建工程并导入 SCD…");emit changed();
-    m_creation.setFuture(QtConcurrent::run([request, scd]{return ProjectCreationTask::create(request, scd);}));
+    m_creation.setFuture(QtConcurrent::run([request, scd, indexes]{return ProjectCreationTask::create(request, scd, indexes);}));
 }
 void ProjectManagementState::openRecent(const QString &path){if(m_creating||protectsSession())return;m_imports->openProject(QUrl::fromLocalFile(path));}
 void ProjectManagementState::removeRecent(const QString &path){

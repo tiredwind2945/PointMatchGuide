@@ -91,6 +91,14 @@ EngineeringImportPreview EngineeringImportTask::prepare(const QString &directory
     }
     const auto project = ProjectOverviewReader::read(directory);
     if (!project.isValid()) { preview.error = project.error; return preview; }
+    for (const auto &file : project.files) {
+        if (file.value(QStringLiteral("file_type")).toInt() != type) continue;
+        preview.replacingCurrent = true;
+        preview.previousFileName = file.value(QStringLiteral("file_name")).toString();
+        preview.previousVersion = file.value(QStringLiteral("version")).toString();
+        for (const auto count : project.counts.value(type)) preview.previousCount += count;
+        break;
+    }
     if (type != 1 && project.mode != QStringLiteral("master_station_simulation")) {
         bool hasScd = false;
         for (const auto &file : project.files)
@@ -104,6 +112,7 @@ EngineeringImportPreview EngineeringImportTask::prepare(const QString &directory
         preview.error = QStringLiteral("请选择有效文件；主站点表只支持 XLS/XLSX 工作簿。");
         return preview;
     }
+    preview.sourceFileName = source.fileName();
     auto prepared = std::make_shared<PreparedEngineeringImport>();
     prepared->directory = project.directory;
     prepared->lock = std::make_unique<QLockFile>(QDir(project.directory).filePath(QStringLiteral(".qmlimport.lock")));
@@ -159,6 +168,7 @@ EngineeringImportPreview EngineeringImportTask::prepare(const QString &directory
             row.name = ied.name;
             row.description = ied.desc;
             row.pointCount = ied.points.size();
+            preview.parsedCount += row.pointCount;
             for (const auto &ap : ied.accessPoints) {
                 if (!ap.ip.isEmpty()) row.addresses.append(ap.ip);
                 if (!ap.ipB.isEmpty()) row.addresses.append(ap.ipB);
@@ -178,6 +188,8 @@ EngineeringImportPreview EngineeringImportTask::prepare(const QString &directory
         preview.pointTypes = {parsed.yx, parsed.yc, parsed.yk};
         preview.recognitionSummary = parsed.recognitionSummary;
     }
+    if (type != 1)
+        for (const auto &pointType : preview.pointTypes) preview.parsedCount += pointType.pointCount;
     if (type != 1) preview.offsets = readOffsets(project.directory, type, &preview.error);
     if (preview.error.isEmpty()) preview.prepared = prepared;
     return preview;

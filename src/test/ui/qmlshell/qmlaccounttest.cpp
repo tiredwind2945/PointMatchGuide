@@ -237,7 +237,7 @@ private slots:
         auto *preAcceptance=qobject_cast<PreAcceptanceState*>(imports.preAcceptance());QVERIFY(!preAcceptance->canStart());preAcceptance->start();preAcceptance->confirm("PASS","blocked");QVERIFY(!preAcceptance->active());
         auto *comparison=qobject_cast<FileComparisonState*>(imports.fileComparison());QVERIFY(!comparison->canExport());comparison->exportReport(QUrl::fromLocalFile(fixture.directory.filePath("blocked.xlsx")));QVERIFY(!QFileInfo::exists(fixture.directory.filePath("blocked.xlsx")));
         QVERIFY(!validation->canExport());validation->exportReport(0,QUrl::fromLocalFile(fixture.directory.filePath("blocked.xlsx")));QVERIFY(!validation->exporting());
-        auto *projects=qobject_cast<ProjectManagementState*>(imports.projects());projects->createProject("blocked","","","","station_remote_check");QVERIFY(!projects->creating());
+        auto *projects=qobject_cast<ProjectManagementState*>(imports.projects());projects->createProject("blocked","","","","station_remote_check",{});QVERIFY(!projects->creating());
         auto *report=qobject_cast<ReportPageState*>(imports.report());QVERIFY(!report->canExport());
         accounts->logout();QVERIFY(accounts->authenticated()); // An open project cannot cross identities.
         imports.closeProject();QVERIFY(!imports.hasProject());
